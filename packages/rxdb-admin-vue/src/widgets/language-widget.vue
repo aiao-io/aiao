@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { Check as CheckIcon, Languages as LanguagesIcon } from '@lucide/vue';
+import { Menu, MenuContent, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '@ui-sdk/vue/menu';
 import { computed } from 'vue';
 import { useAdminShell, useAdminStore, useAdminText } from '../context.js';
-import { blurActive, localeLabel } from './menu-widgets.js';
+import { MENU_CONTENT_CLASS, MENU_ITEM_CLASS } from '../menu-styles.js';
+import { localeLabel } from './menu-widgets.js';
 
 /**
- * 语言切换：列出运行时的可用语言，选择后写入偏好。只有一种语言时不渲染。
+ * 语言切换：列出运行时的可用语言，选择后写入偏好并关闭菜单。只有一种语言时不渲染。
  */
 const shell = useAdminShell();
 const t = useAdminText();
@@ -22,47 +24,40 @@ const current = computed(() => {
   return prefs.value.app.locale || shell.i18n.locale;
 });
 
-const select = (locale: string): void => {
-  shell.preferences.setPath('app.locale', locale);
-  blurActive();
-};
+const select = (locale: string): void => shell.preferences.setPath('app.locale', locale);
 </script>
 
 <template>
-  <div
-    v-if="locales.length >= 2"
-    class="dropdown dropdown-end"
-  >
-    <button
-      type="button"
-      tabindex="0"
+  <Menu v-if="locales.length >= 2">
+    <MenuTrigger
       class="btn btn-ghost btn-sm btn-square"
       :aria-label="t('widget.language')"
-      aria-haspopup="menu"
       data-testid="admin-widget-language"
     >
       <LanguagesIcon :size="18" />
-    </button>
-    <ul
-      tabindex="0"
-      role="menu"
-      class="dropdown-content menu bg-base-100 rounded-box z-50 w-48 p-2 shadow"
+    </MenuTrigger>
+    <MenuContent
+      align="end"
+      :class="`${MENU_CONTENT_CLASS} w-48`"
     >
-      <li
-        v-for="locale in locales"
-        :key="locale"
+      <MenuRadioGroup
+        :aria-label="t('widget.language')"
+        :value="current"
+        @value-change="select"
       >
-        <button
-          type="button"
-          role="menuitemradio"
-          :aria-checked="locale === current"
-          @click="select(locale)"
-          >{{ localeLabel(locale)
-          }}<CheckIcon
-            v-if="locale === current"
-            :size="14"
-        /></button>
-      </li>
-    </ul>
-  </div>
+        <MenuRadioItem
+          v-for="locale in locales"
+          :key="locale"
+          :value="locale"
+          close-on-select
+          :class="MENU_ITEM_CLASS"
+        >
+          {{ localeLabel(locale) }}
+          <MenuItemIndicator>
+            <CheckIcon :size="14" />
+          </MenuItemIndicator>
+        </MenuRadioItem>
+      </MenuRadioGroup>
+    </MenuContent>
+  </Menu>
 </template>

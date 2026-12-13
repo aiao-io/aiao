@@ -1,0 +1,260 @@
+{
+  "at": "2026-12-07T07:44:35.621Z",
+  "catalog": {
+    "productTables": 25,
+    "productViews": 15,
+    "policies": 31,
+    "grants": 213,
+    "columnGrants": 550,
+    "functions": 25,
+    "publication": [],
+    "role": {
+      "rolname": "admin_collaboration",
+      "rolsuper": false,
+      "rolinherit": false,
+      "rolcreaterole": false,
+      "rolcreatedb": false,
+      "rolreplication": false,
+      "rolbypassrls": false
+    }
+  },
+  "checks": {
+    "secondRunSucceeded": true,
+    "fullDumpIdentical": true,
+    "productDumpIdentical": true,
+    "catalogIdentical": true,
+    "dataUnchanged": true,
+    "rlsOnEveryProductTable": true,
+    "noProductTableInRealtimePublication": true,
+    "realtimeMessagePolicies": true,
+    "serviceRoleIsRestricted": true
+  },
+  "data": {
+    "admin_private.audit_archive": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.candidates": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.comments": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.commit_changes": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.commits": {
+      "rows": 1,
+      "md5": "b29dedc108a26efb6b786318d4689d60"
+    },
+    "admin_private.invitations": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.memberships": {
+      "rows": 1,
+      "md5": "decac294c13530ef4ce236b972672b76"
+    },
+    "admin_private.notifications": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.operations": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.policies": {
+      "rows": 1,
+      "md5": "8b7662dacaf626b2c49ff7383e63b483"
+    },
+    "admin_private.prs": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.record_keys": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.refs": {
+      "rows": 1,
+      "md5": "a545aa2034f83cedb959f66e43d43447"
+    },
+    "admin_private.reviews": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.schemas": {
+      "rows": 1,
+      "md5": "00cc19906f12f9a675adcab619de8ec0"
+    },
+    "admin_private.task_comparisons": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.task_states": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.tasks": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.threads": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.workspaces": {
+      "rows": 1,
+      "md5": "b51ff6c3c603b2ca14f8eafd5605c12a"
+    },
+    "public.admin_audit": {
+      "rows": 1,
+      "md5": "bc1ef1d4a0e1a25973026f464a1e6cbe"
+    },
+    "public.admin_changes": {
+      "rows": 0,
+      "md5": ""
+    },
+    "public.admin_shared": {
+      "rows": 1,
+      "md5": "1b2b5fbb2d561d3a5ef8bb9aea4bcdc9"
+    },
+    "public.admin_workspace_versions": {
+      "rows": 1,
+      "md5": "62608564270ba3d0ce234a2069ce6010"
+    },
+    "public.shared_records": {
+      "rows": 0,
+      "md5": ""
+    }
+  },
+  "directory": "acceptance/migration-check-20261207T074319",
+  "dumps": {
+    "full": {
+      "sha256": "824e1c5e5bf28a7a9910e2f8cb50ec514e144fca8e0479882e2e3f43c69c7431",
+      "bytes": 295374,
+      "lines": 8640
+    },
+    "product": {
+      "sha256": "15f72658f14d0c67a0c945b60e719dcbcfa36d6394064e48973e403afc0fcb39",
+      "bytes": 135012
+    }
+  },
+  "kind": "migration-check",
+  "migrations": [
+    {
+      "name": "202611160001_collaboration.sql",
+      "sha256": "f55609aaca2ba1a0d0c1ae4d41532fe6884044a96c93bfa04b1ac029d724059e"
+    },
+    {
+      "name": "202611170001_commit_store.sql",
+      "sha256": "931c5265211b7af32015466cf5701bb63def6b5ace97ffdec0e06fc6fb71a35f"
+    },
+    {
+      "name": "202611170002_workspace_tables.sql",
+      "sha256": "dcb241a023cec27c8de640609128ca7297da9d37133d6e1bc576b29482e106af"
+    },
+    {
+      "name": "202611170003_schema_manifests.sql",
+      "sha256": "19c2a81c68bc4ae8224127e8a6a8160867f6222767db7edbfeea266a41850090"
+    },
+    {
+      "name": "202611170004_supabase_native.sql",
+      "sha256": "72615fd6a5923fb63738a845e90475f6bda18c2611f85a1e17cd6b308750ba2b"
+    },
+    {
+      "name": "202611180001_service_role.sql",
+      "sha256": "177dd6aae8ba1cca3e16e4e2a64c720406b0c03f2552f08d97fa161b3f256489"
+    },
+    {
+      "name": "202611180002_exchange_commits.sql",
+      "sha256": "5097ef34be27db07453af7733c0811d4585d81eb1e55df4644b296d61bc0e046"
+    },
+    {
+      "name": "202611180003_audit_archive.sql",
+      "sha256": "7bc298086839f3aa56bfcef8b54654b37467cf79559d8ae1b93714b7086f815c"
+    },
+    {
+      "name": "202611290001_rxdb_caller_grants.sql",
+      "sha256": "6cd2e3eeb737a752faaa161d18fc544636e8bcbe0e85dca3bcce92d5746ed6c6"
+    },
+    {
+      "name": "202612010001_normalize_unique_keys.sql",
+      "sha256": "9b5202b0e191ead7376b957327ec8c684496edd80fd788ef806c36b6ce77900b"
+    },
+    {
+      "name": "202612020245_invitation_preview_decline.sql",
+      "sha256": "39e4669f5ddaf77bc66b0542b6e04a60e7a984250787ddbee379cbddb5143779"
+    },
+    {
+      "name": "202612020275_squash_merge.sql",
+      "sha256": "e50a27aa0abe97f8f6744f61fa8cef966f306e02ebec021405cfbad8a7d34ec9"
+    },
+    {
+      "name": "202612030239_exchange_remaining.sql",
+      "sha256": "7b402410d3d764a38dd7a31af7e5bdfae0a4ba6a937d356fb2338803caa1e904"
+    },
+    {
+      "name": "202612030258_commit_change_counts.sql",
+      "sha256": "736b032e8ae4da58fd3b981c7629e7519de6fe2384fe477482d9446e55056b16"
+    },
+    {
+      "name": "202612040253_branch_overview.sql",
+      "sha256": "98889bfe6fd2b3be00793de4ac97c8d70091e7bb5109107e104096ac1ecd42c8"
+    },
+    {
+      "name": "202612040256_branch_succession.sql",
+      "sha256": "19c864f28deec2da8c7c5de9e2104a2a47bf22a3c24f4289fb1a161af69eb098"
+    },
+    {
+      "name": "202612050253_branch_states.sql",
+      "sha256": "5c16081e84f547d2e4b4c3715be8be6262e4facb03cd480ca7d1a3a9dcdbd7e8"
+    },
+    {
+      "name": "202612060254_branch_transfer.sql",
+      "sha256": "87f9bfc8f57b2ae26c7cec53ffd675d1d3e6e8135c0b33482f9ab583607c3dae"
+    },
+    {
+      "name": "202612060259_audit_log.sql",
+      "sha256": "5d1f9316b40f6ca0ec50123305fe93d65ba3d9824ea00104724212352db5fdf5"
+    },
+    {
+      "name": "202612060263_auto_merge.sql",
+      "sha256": "54d0d6480384f183859a1a50f986536977f1028266b9902d5f3c39a64d98f0fa"
+    },
+    {
+      "name": "202612070248_quota.sql",
+      "sha256": "e180fe551e8caaf819f75049d74c5759831157b80984dd1bcf753449db9a1a58"
+    },
+    {
+      "name": "202612070249_mainline_seq.sql",
+      "sha256": "51f69f09f705eec2b3af4c19e15ab9b6142c9702e0acd422d5223d84de4facbc"
+    },
+    {
+      "name": "202612070257_succession_trace.sql",
+      "sha256": "5ad14f30fa82d68514c13b5630260c8aa586730b88ecf7ec2f35e170aaf5c8dd"
+    },
+    {
+      "name": "202612080265_review_inbox.sql",
+      "sha256": "00383365b4ec78db026301fbc7864b50b875842201c94ac4ef0a98a226152926"
+    },
+    {
+      "name": "202612090248_team_page_windows.sql",
+      "sha256": "19b7c3dac35036b685c8aa3daceadac83015618f6175587fd6917922902f689d"
+    },
+    {
+      "name": "202612090254_branch_changes_page.sql",
+      "sha256": "96d92aec167ee8be547becbe5be5019f01f5608b84dc3d9f85b0909817915d13"
+    },
+    {
+      "name": "202612090264_approval_retention.sql",
+      "sha256": "5932eaafb78c93a42a568cf550eee0932aa48276d3d019f25dd957d6ce145a21"
+    }
+  ],
+  "migrationsRoot": "../../supabase/migrations",
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据",
+  "secondRun": "ok"
+}

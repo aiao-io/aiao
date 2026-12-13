@@ -1,4 +1,5 @@
 import { Store, type ReadableStore } from '../store.js';
+import type { HeaderDensity } from './header-density.js';
 
 /** 外壳的瞬时界面状态，不持久化。 */
 export interface ShellUiState {
@@ -14,6 +15,10 @@ export interface ShellUiState {
   readonly refreshKey: number;
   /** 路由导航进行中（驱动顶部进度条与加载遮罩）。 */
   readonly navigating: boolean;
+  /** 应用是否提供了状态栏内容：由状态栏组件按扩展位是否有内容同步。 */
+  readonly hasStatusBar: boolean;
+  /** 顶栏的疏密档：由顶栏按自身宽度同步（侧栏与停靠的偏好面板都会挤窄它），渲染前默认完整。 */
+  readonly headerDensity: HeaderDensity;
 }
 
 const INITIAL: ShellUiState = {
@@ -22,7 +27,9 @@ const INITIAL: ShellUiState = {
   maximized: false,
   preferencesOpen: false,
   refreshKey: 0,
-  navigating: false
+  navigating: false,
+  hasStatusBar: false,
+  headerDensity: 'full'
 };
 
 /** 外壳瞬时界面状态的持有者与动作集合。 */
@@ -101,6 +108,22 @@ export class ShellUi implements ReadableStore<ShellUiState> {
    */
   setNavigating(navigating: boolean): void {
     this.#patch({ navigating });
+  }
+
+  /**
+   * 标记应用是否提供了状态栏内容；状态栏组件按左右扩展位是否有内容同步，布局据此决定是否渲染状态栏。
+   * @param hasStatusBar - 是否有内容。
+   */
+  setHasStatusBar(hasStatusBar: boolean): void {
+    this.#patch({ hasStatusBar });
+  }
+
+  /**
+   * 同步顶栏的疏密档；顶栏组件按自身宽度（`observeHeaderDensity`）回报。
+   * @param headerDensity - 疏密档。
+   */
+  setHeaderDensity(headerDensity: HeaderDensity): void {
+    this.#patch({ headerDensity });
   }
 
   #patch(patch: Partial<ShellUiState>): void {

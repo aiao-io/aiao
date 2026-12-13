@@ -46,11 +46,18 @@ vi.mock('@visactor/vtable', () => {
     getRecordByCell(_col: number, row: number): Row | undefined {
       return this.records[row - 1];
     }
+    getHeaderField(col: number): unknown {
+      return this.columns[col - 1]?.['field'];
+    }
     getColWidth(): number {
       return 120;
     }
     getRowHeight(): number {
       return 40;
+    }
+    getCellRelativeRect(_col: number, row: number): { top: number; height: number } {
+      const height = this.getRowHeight();
+      return { top: row * height, height };
     }
     getSelectedCellInfos(): Row[][] {
       return [];
@@ -190,20 +197,6 @@ describe('Admin 配置实体：真实 rxdb-entity-list / 详情 / 表单 / 表�
     // PGlite 把数据目录打包成 File/Blob 再读 arrayBuffer()；jsdom 的 File/Blob 没有该方法。
     vi.stubGlobal('Blob', NodeBlob);
     vi.stubGlobal('File', NodeFile);
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        observe(): void {
-          // jsdom 没有布局
-        }
-        unobserve(): void {
-          // jsdom 没有布局
-        }
-        disconnect(): void {
-          // jsdom 没有布局
-        }
-      }
-    );
     rxdb = new RxDB({
       dbName: `admin-config-entity-${Date.now()}`,
       context: { userId },
@@ -285,21 +278,20 @@ describe('Admin 配置实体：真实 rxdb-entity-list / 详情 / 表单 / 表�
     expect(root.querySelector('[aria-label="暂无数据"]')).not.toBeNull();
   });
 
-  /** 不填任何字段直接保存，返回错误面板。 */
-  const saveEmptyForm = async (dialog: HTMLElement): Promise<Element> => {
-    buttonIn(dialog, '保存')?.click();
-    return vi.waitFor(() => {
-      const panel = dialog.querySelector('[data-testid="entity-detail-errors"][role="alert"]');
-      expect(panel?.textContent?.trim()).toBeTruthy();
-      return panel!;
-    });
+  const fieldError = (dialog: HTMLElement, label: string) => {
+    const input = control(dialog, label);
+    const error = input.closest('fieldset')?.querySelector('[role="alert"]');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe(error?.id);
+    return error?.textContent;
   };
 
   it('新增表单：必填为空时保存被拒绝且不写入，错误可见', async () => {
     const fixture = await renderList({ workspaceId: workspaceA, fixedFormData: { workspaceId: workspaceA } });
     const dialog = await openCreateDialog(fixture);
 
-    await saveEmptyForm(dialog);
+    buttonIn(dialog, '保存')?.click();
+    await vi.waitFor(() => expect(fieldError(dialog, '标识')).toBeTruthy());
 
     expect(await allTemplates()).toEqual([]);
     expect(document.querySelector('rxdb-entity-detail')).not.toBeNull();
@@ -310,12 +302,11 @@ describe('Admin 配置实体：真实 rxdb-entity-list / 详情 / 表单 / 表�
     const fixture = await renderList({ workspaceId: workspaceA, fixedFormData: { workspaceId: workspaceA } });
     const dialog = await openCreateDialog(fixture);
 
-    const errors = await saveEmptyForm(dialog);
-
-    expect(errors.textContent).toContain('标识 是必填项');
-    expect(errors.textContent).toContain('标题 是必填项');
-    expect(errors.textContent).toContain('提示词 是必填项');
-    expect(errors.textContent).not.toContain('保存失败');
+    buttonIn(dialog, '保存')?.click();
+    await vi.waitFor(() => {
+      for (const label of ['标识', '标题', '提示词']) expect(fieldError(dialog, label)).toContain(`${label} 是必填项`);
+    });
+    expect(dialog.textContent).not.toContain('保存失败');
   });
 
   it('新增表单：补齐字段后保存，工作区由固定数据带入，并回到列表', async () => {
@@ -346,12 +337,7 @@ describe('Admin 配置实体：真实 rxdb-entity-list / 详情 / 表单 / 表�
     fill(dialog, '提示词', '生成海报');
     buttonIn(dialog, '保存')?.click();
 
-    const errors = await vi.waitFor(() => {
-      const panel = dialog.querySelector('[data-testid="entity-detail-errors"]');
-      expect(panel?.textContent).toContain('工作区');
-      return panel!;
-    });
-    expect(errors.textContent).toMatch(/格式|UUID/);
+    await vi.waitFor(() => expect(fieldError(dialog, '工作区')).toMatch(/格式|UUID/));
     expect(await allTemplates()).toEqual([]);
   });
 
@@ -367,9 +353,9 @@ describe('Admin 配置实体：真实 rxdb-entity-list / 详情 / 表单 / 表�
     buttonIn(dialog, '保存')?.click();
 
     await vi.waitFor(() =>
-      expect(dialog.querySelector('[data-testid="entity-detail-errors"][role="alert"]')?.textContent?.trim()).not.toBe(
-        ''
-      )
+      expect(
+        dialog.querySelector('[data-testid="entity-detail-errors"][role="alert"]')?.textContent?.trim()
+      ).toBeTruthy()
     );
     const rows = await allTemplates();
     expect(rows.map(row => [row.key, row.title])).toEqual([['hero', '原标题']]);

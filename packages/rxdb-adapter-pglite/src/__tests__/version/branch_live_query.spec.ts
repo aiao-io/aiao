@@ -68,6 +68,32 @@ describe('分支表的活查询跟得上建分支、删分支（US-222）', () =
     }
   });
 
+  it('切走之后，分支上插入又改过的行不再留在列表活查询里；切回来又出现', async () => {
+    await rxdb.versionManager.createBranch('edited');
+    await rxdb.versionManager.switchBranch('edited');
+    const todo = new Todo();
+    todo.title = 'first';
+    await todo.save();
+    // 改的时候 updatedAt 至少前进 1ms：身份缓存里的实例因此比插入时的那一版新
+    await new Promise(resolve => setTimeout(resolve, 5));
+    todo.title = 'second';
+    await todo.save();
+    let latest: string[] = [];
+    const subscription = rxdb.entityManager
+      .getRepository(Todo)
+      .findByCursor({ where: { combinator: 'and', rules: [] }, orderBy: [{ field: 'id', sort: 'asc' }], limit: 20 })
+      .subscribe(rows => (latest = rows.map(row => String(row.title))));
+    try {
+      await expect.poll(() => latest).toEqual(['second']);
+      await rxdb.versionManager.switchBranch('main');
+      await expect.poll(() => latest).toEqual([]);
+      await rxdb.versionManager.switchBranch('edited');
+      await expect.poll(() => latest).toEqual(['second']);
+    } finally {
+      subscription.unsubscribe();
+    }
+  });
+
   it.each(['entity', 'adapter'] as const)('%s 删除不记日志的实体后，活查询立即移除它', async mode => {
     const note = new UnloggedNote();
     note.title = 'unlogged';

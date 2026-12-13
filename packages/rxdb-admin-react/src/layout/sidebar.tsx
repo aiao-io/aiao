@@ -1,4 +1,5 @@
 import { SIDEBAR_WIDTH_RANGE, SidebarDrag, type MenuNode } from '@aiao/rxdb-admin';
+import { Button } from '@ui-sdk/react/button';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import {
   useEffect,
@@ -105,6 +106,10 @@ function SidebarResizer(): ReactElement {
 
 /** {@link Sidebar} 的属性。 */
 export interface SidebarProps {
+  /** 替代品牌区的内容。 */
+  readonly start?: ReactNode;
+  /** 替代侧栏底部折叠开关的内容。 */
+  readonly end?: ReactNode;
   /** 菜单树。 */
   readonly menu: readonly MenuNode<ReactNode>[];
   /** 品牌图标。 */
@@ -118,7 +123,7 @@ export interface SidebarProps {
  * @param props - 菜单与品牌。
  * @returns 侧栏元素；布局不需要侧栏时为空。
  */
-export function Sidebar({ menu, brandIcon, renderMenuExtra }: SidebarProps): ReactElement | null {
+export function Sidebar({ menu, brandIcon, renderMenuExtra, start, end }: SidebarProps): ReactElement | null {
   const shell = useAdminShell();
   const t = useAdminText();
   const layout = useAdminStore(shell.layout);
@@ -149,27 +154,30 @@ export function Sidebar({ menu, brandIcon, renderMenuExtra }: SidebarProps): Rea
           onMouseEnter={() => collapsed && prefs.sidebar.expandOnHover && shell.ui.setHoverExpanded(true)}
           onMouseLeave={() => shell.ui.setHoverExpanded(false)}
         >
-          {!layout.brandInHeader && <Brand icon={brandIcon} />}
+          {start ?? (!layout.brandInHeader && <Brand icon={brandIcon} />)}
           <div className='admin-sidebar-body'>
             <MenuTree nodes={menu} rail={rail} {...(renderMenuExtra ? { extra: renderMenuExtra } : {})} />
           </div>
-          {!mobile && (
-            <div className='admin-sidebar-footer'>
-              <button
-                type='button'
-                className='btn btn-ghost btn-sm btn-square'
-                aria-label={collapsed ? t('layout.expand') : t('layout.collapse')}
-                aria-expanded={!collapsed}
-                aria-controls='admin-sidebar'
-                data-testid='admin-sidebar-toggle'
-                onClick={() => shell.toggleSidebar()}
-              >
-                {collapsed ?
-                  <PanelLeftOpen size={16} />
-                : <PanelLeftClose size={16} />}
-              </button>
-            </div>
-          )}
+          {end != null ?
+            <div className='admin-sidebar-footer'>{end}</div>
+          : !mobile && (
+              <div className='admin-sidebar-footer'>
+                <Button
+                  type='button'
+                  className='btn btn-ghost btn-sm btn-square'
+                  aria-label={collapsed ? t('layout.expand') : t('layout.collapse')}
+                  aria-expanded={!collapsed}
+                  aria-controls='admin-sidebar'
+                  data-testid='admin-sidebar-toggle'
+                  onClick={() => shell.toggleSidebar()}
+                >
+                  {collapsed ?
+                    <PanelLeftOpen size={16} />
+                  : <PanelLeftClose size={16} />}
+                </Button>
+              </div>
+            )
+          }
           {prefs.sidebar.draggable && !collapsed && !mobile && <SidebarResizer />}
         </aside>
       </div>

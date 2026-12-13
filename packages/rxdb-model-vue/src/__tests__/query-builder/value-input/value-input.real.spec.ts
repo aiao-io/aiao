@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
+import { nextTick } from 'vue';
 import ValueInput from '../../../query-builder/value-input/ValueInput.vue';
 
 /**
@@ -23,15 +24,14 @@ type ValueInputVM = InstanceType<typeof ValueInput> & {
   enumSelectOptions: Array<{ value: string; label: string }>;
   onValueChange(value: unknown): void;
   onUuidChange(value: string): void;
-  onNumberInputChange(value: string): void;
-  onEnumArrayChange(event: Event): void;
-  isEnumSelected(opt: unknown): boolean;
+  selectedEnumValues: string[];
+  onNumberInputChange(value: number | null): void;
+  onEnumArrayChange(values: string[]): void;
   onEnumSelect(value: string): void;
-  onNativeDateChange(value: string): void;
-  onDateRangeStartChange(value: string): void;
-  onDateRangeEndChange(value: string): void;
-  onRangeMinChange(value: string): void;
-  onRangeMaxChange(value: string): void;
+  onDateChange(date: string | null): void;
+  onDateRangeChange(range: readonly [string, string] | null): void;
+  onRangeMinChange(value: number | null): void;
+  onRangeMaxChange(value: number | null): void;
   onArrayInputChange(value: string): void;
   handleWhereChange(where: { combinator: 'and' | 'or'; rules: unknown[] } | undefined): void;
 };
@@ -83,13 +83,13 @@ describe('ValueInput（真实组件）', () => {
     expect(host.viaCallback).toEqual(['hello']);
   });
 
-  it('onNumberInputChange 把空串转 null，其余转数字', async () => {
+  it('onNumberInputChange 透传数字，清空为 null', async () => {
     const host = render({ fieldType: 'number' });
     await host.wrapper.setProps({ valueChangeFn: (v: unknown) => host.viaCallback.push(v) });
-    host.vm.onNumberInputChange('42');
+    host.vm.onNumberInputChange(42);
     expect(host.wrapper.emitted('valueChange')?.at(-1)).toEqual([42]);
 
-    host.vm.onNumberInputChange('');
+    host.vm.onNumberInputChange(null);
     expect(host.wrapper.emitted('valueChange')?.at(-1)).toEqual([null]);
     expect(host.vm.currentValue).toBeNull();
   });
@@ -130,24 +130,24 @@ describe('ValueInput（真实组件）', () => {
   it('数值范围：两端齐全才 emit 区间，缺一端 emit 空数组', () => {
     const host = render({ fieldType: 'number', operator: 'between' });
 
-    host.vm.onRangeMinChange('1');
+    host.vm.onRangeMinChange(1);
     expect(host.wrapper.emitted('valueChange')?.at(-1)).toEqual([[]]);
 
-    host.vm.onRangeMaxChange('10');
+    host.vm.onRangeMaxChange(10);
     expect(host.wrapper.emitted('valueChange')?.at(-1)).toEqual([[1, 10]]);
 
-    host.vm.onRangeMaxChange('');
+    host.vm.onRangeMaxChange(null);
     expect(host.wrapper.emitted('valueChange')?.at(-1)).toEqual([[]]);
   });
 
-  it('日期范围：同样是两端齐全才 emit', () => {
+  it('日期范围：区间齐全 emit 两端，清空 emit 空数组', () => {
     const host = render({ fieldType: 'date', operator: 'between' });
 
-    host.vm.onDateRangeStartChange('2026-01-01');
-    expect(host.wrapper.emitted('valueChange')?.at(-1)).toEqual([[]]);
-
-    host.vm.onDateRangeEndChange('2026-12-31');
+    host.vm.onDateRangeChange(['2026-01-01', '2026-12-31']);
     expect(host.wrapper.emitted('valueChange')?.at(-1)).toEqual([['2026-01-01', '2026-12-31']]);
+
+    host.vm.onDateRangeChange(null);
+    expect(host.wrapper.emitted('valueChange')?.at(-1)).toEqual([[]]);
   });
 
   it('onArrayInputChange 按逗号切分并按字段类型转换', () => {
@@ -160,24 +160,14 @@ describe('ValueInput（真实组件）', () => {
     expect(numberHost.wrapper.emitted('valueChange')?.at(-1)).toEqual([[1, 2, 3]]);
   });
 
-  it('枚举单选 emit 选中值；多选从 select 读 selectedOptions', () => {
+  it('枚举单选 emit 选中值；多选 emit 选中数组', () => {
     const host = render({ fieldType: 'string', enumOptions: ['draft', 'published'] });
     host.vm.onEnumSelect('published');
     expect(host.wrapper.emitted('valueChange')?.at(-1)).toEqual(['published']);
 
-    const select = document.createElement('select');
-    select.multiple = true;
-    for (const v of ['draft', 'published']) {
-      const opt = document.createElement('option');
-      opt.value = v;
-      select.appendChild(opt);
-    }
-    (select.options[1] as HTMLOptionElement).selected = true;
-    host.vm.onEnumArrayChange({ target: select } as unknown as Event);
-
+    host.vm.onEnumArrayChange(['published']);
     expect(host.wrapper.emitted('valueChange')?.at(-1)).toEqual([['published']]);
-    expect(host.vm.isEnumSelected('published')).toBe(true);
-    expect(host.vm.isEnumSelected('draft')).toBe(false);
+    expect(host.vm.selectedEnumValues).toEqual(['published']);
   });
 
   it('enumSelectOptions 把原始枚举值转成 {value,label}', () => {
@@ -225,24 +215,24 @@ describe('ValueInput（真实组件）', () => {
     expect(nonArrayEnum.vm.currentValue).toEqual([]);
   });
 
-  it('onNativeDateChange 回显并 emit；空串走 value || "" 兜底', async () => {
+  it('onDateChange 回显并 emit；清空 emit 空串', async () => {
     const host = render({ fieldType: 'date' });
     await host.wrapper.setProps({ valueChangeFn: (v: unknown) => host.viaCallback.push(v) });
 
-    host.vm.onNativeDateChange('2026-01-01');
+    host.vm.onDateChange('2026-01-01');
     expect(host.vm.currentDateStr).toBe('2026-01-01');
     expect(host.wrapper.emitted('valueChange')?.at(-1)).toEqual(['2026-01-01']);
     expect(host.viaCallback.at(-1)).toBe('2026-01-01');
 
-    host.vm.onNativeDateChange('');
+    host.vm.onDateChange(null);
     expect(host.wrapper.emitted('valueChange')?.at(-1)).toEqual(['']);
     expect(host.viaCallback.at(-1)).toBe('');
   });
 
-  it('onRangeMinChange 空串归一为 null 后走缺端分支', () => {
+  it('onRangeMinChange 清空为 null 后走缺端分支', () => {
     const host = render({ fieldType: 'number', operator: 'between' });
 
-    host.vm.onRangeMinChange('');
+    host.vm.onRangeMinChange(null);
     expect(host.vm.rangeMin).toBeNull();
     expect(host.wrapper.emitted('valueChange')?.at(-1)).toEqual([[]]);
   });
@@ -281,5 +271,99 @@ describe('ValueInput（真实组件）', () => {
   it('销毁组件不抛错（子查询容器清理路径）', () => {
     const host = render();
     expect(() => host.wrapper.unmount()).not.toThrow();
+  });
+});
+
+describe('ValueInput 控件（DOM，与 React / Angular 同断言）', () => {
+  function mountInput(props: { fieldType: string; operator?: string; value?: unknown; enumOptions?: unknown[] }) {
+    const wrapper = mount(ValueInput, {
+      attachTo: document.body,
+      props: { operator: '=', value: '', ...props }
+    });
+    return {
+      wrapper,
+      container: wrapper.element.parentElement as HTMLElement,
+      emitted: () => (wrapper.emitted('valueChange') ?? []).map(e => e[0])
+    };
+  }
+
+  function numberInputs(container: HTMLElement): HTMLInputElement[] {
+    return [...container.querySelectorAll<HTMLInputElement>('[data-slot=number-input] input:not([type=hidden])')];
+  }
+
+  function dateInputs(container: HTMLElement): HTMLInputElement[] {
+    return [...container.querySelectorAll<HTMLInputElement>('[data-slot=date-picker-input]')];
+  }
+
+  async function commit(input: HTMLInputElement, text: string): Promise<void> {
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await nextTick();
+  }
+
+  it('各输入形态都不再渲染原生日期框、数字框与 select', () => {
+    const hosts = [
+      mountInput({ fieldType: 'number' }),
+      mountInput({ fieldType: 'number', operator: 'between' }),
+      mountInput({ fieldType: 'date' }),
+      mountInput({ fieldType: 'date', operator: 'between' }),
+      mountInput({ fieldType: 'string', operator: 'in', enumOptions: ['a', 'b'] })
+    ];
+    for (const host of hosts) {
+      expect(
+        host.wrapper.element.parentElement?.querySelector('input[type=date], input[type=number], select')
+      ).toBeNull();
+      host.wrapper.unmount();
+    }
+  });
+
+  it('数字输入提交时保留小数精度，不吸附到整数', async () => {
+    const host = mountInput({ fieldType: 'number' });
+    const [input] = numberInputs(host.container);
+    await commit(input, '4.5');
+    expect(host.emitted().at(-1)).toBe(4.5);
+    expect(input.value).toBe('4.5');
+    host.wrapper.unmount();
+  });
+
+  it('日期范围：一个区间日历，两端齐全才 emit', async () => {
+    const host = mountInput({ fieldType: 'date', operator: 'between' });
+    expect(host.container.querySelectorAll('[data-slot=date-picker]')).toHaveLength(1);
+    const [start, end] = dateInputs(host.container);
+    expect(start.getAttribute('aria-label')).toBe('开始日期');
+    expect(end.getAttribute('aria-label')).toBe('结束日期');
+
+    await commit(start, '2026-01-01');
+    expect(host.emitted()).toEqual([]);
+
+    await commit(end, '2026-12-31');
+    expect(host.emitted().at(-1)).toEqual(['2026-01-01', '2026-12-31']);
+    host.wrapper.unmount();
+  });
+
+  it('枚举多选经 Select 勾选 emit 数组', async () => {
+    const host = mountInput({ fieldType: 'string', operator: 'in', enumOptions: ['draft', 'published'] });
+    host.container.querySelector<HTMLElement>('[data-slot=select-trigger]')!.click();
+    await nextTick();
+    const published = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      option => option.textContent?.trim() === 'published'
+    )!;
+    published.click();
+    await nextTick();
+    expect(host.emitted().at(-1)).toEqual(['published']);
+    host.wrapper.unmount();
+  });
+
+  it('初始化回显日期与区间', () => {
+    const date = mountInput({ fieldType: 'date', value: '2026-07-26' });
+    expect(dateInputs(date.container)[0].value).toBe('2026/07/26');
+    date.wrapper.unmount();
+
+    const range = mountInput({ fieldType: 'date', operator: 'between', value: ['2026-01-01', '2026-02-01'] });
+    const [start, end] = dateInputs(range.container);
+    expect(start.value).toBe('2026/01/01');
+    expect(end.value).toBe('2026/02/01');
+    range.wrapper.unmount();
   });
 });

@@ -3,4 +3,5 @@
  * `export * from './entity-detail/entity-detail'`）。
  */
 export type { EntityDetailDialogData } from './entity-detail-types';
+export { default as EntityCreateDialog } from './EntityCreateDialog.vue';
 export { default as EntityDetail } from './EntityDetail.vue';

@@ -1,0 +1,968 @@
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { promisify } from 'node:util';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { taskCommit } from '../commit.testing.js';
+import type { Command, Identity, Records } from '../model.js';
+import { CollaborationReader } from '../reader.js';
+import { rolePresets } from '../roles.js';
+import { assetSchema, diffAssets } from '../schema.testing.js';
+import { applyMigrations } from './migrate.js';
+import { pgReadSource } from './pg-read.js';
+import { PgWorkspaceLoader, type Queryable } from './pg-workspace.js';
+import { installRealtime } from './realtime-fixture.js';
+import { CollaborationRepository } from './repository.js';
+import { gather } from './scope.js';
+
+/**
+ * 一步送审在真实 PostgreSQL 上的并发与事务边界（ADMIN-US-262 步骤一，D-19）：两个标签页同时送审只成一条；
+ * 审核中的变更请求随上传在同一事务里重新生成合并预览，提交之前别的连接看不到半截状态，生成失败时整个上传回滚。
+ * 用 Docker 起一次性的 PostgreSQL（与 `repository.integration.spec.ts` 同一镜像），只跑这一份时也自带建库与迁移。
+ */
+const run = promisify(execFile);
+const container = `admin-collaboration-submit-${randomUUID()}`;
+const admin: Identity = { id: randomUUID(), email: 'submit-admin@example.test', verified: true };
+let pool: pg.Pool;
+let repository: CollaborationRepository;
+let started = false;
+
+const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
+/** 时限内的结果：成功、失败或仍在等待；用于断言某个调用是否被行锁挡住。 */
+const outcomeWithin = (pending: Promise<unknown>, ms: number) =>
+  Promise.race([
+    pending.then(
+      () => 'resolved' as const,
+      () => 'rejected' as const
+    ),
+    new Promise<'pending'>(resolve => setTimeout(() => resolve('pending'), ms))
+  ]);
+const category = (name: string): Records[string] => ({ entity: 'AssetCategory', fields: { name } });
+
+/** 一个只有初始管理员的新工作台，带便捷的命令入口与按表读取的查询（不经只读投影，直接读私有表）。 */
+async function freshWorkspace(appId: string) {
+  const seed = {
+    teamId: randomUUID(),
+    appId,
+    name: 'Submit test',
+    bootstrapKey: randomUUID(),
+    admin,
+    schema: assetSchema
+  };
+  await repository.initialize(seed);
+  const scope = [seed.teamId, seed.appId];
+  const op = (data: Record<string, unknown>) => repository.operation(admin, seed.teamId, seed.appId, command(data));
+  const rows = async <T extends object>(sql: string, params: unknown[] = []) =>
+    (await pool.query<T>(sql, [...scope, ...params])).rows;
+  const root = (
+    await rows<{ id: string }>(
+      "SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'"
+    )
+  )[0].id;
+  /** 分支引用的头（已提交的值）。 */
+  const head = async (taskId: string) =>
+    (
+      await rows<{ head: string }>(
+        'SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+        [`tasks/${taskId}`]
+      )
+    )[0].head;
+  /** 分支名下的变更请求（已提交的值），按标识排序。 */
+  const prs = (taskId: string) =>
+    rows<{ id: string; status: string; revision: number; candidate_id: string | null }>(
+      `SELECT id, status, revision, candidate_id FROM admin_private.prs
+       WHERE team_id = $1 AND app_id = $2 AND task_id = $3 ORDER BY id`,
+      [taskId]
+    );
+  /** 变更请求的全部合并预览（已提交的值），按生成顺序。 */
+  const candidates = (prId: string) =>
+    rows<{ id: string; source: string; actor_id: string }>(
+      `SELECT id, source, actor_id FROM admin_private.candidates
+       WHERE team_id = $1 AND app_id = $2 AND pr_id = $3 ORDER BY seq`,
+      [prId]
+    );
+  return { seed, op, rows, root, head, prs, candidates };
+}
+
+/**
+ * 挂起点：在 admin_audit 插入满足 `condition` 的事件时，让写入它的事务等在一把咨询锁上，直到测试释放。
+ * 审计写在命令事务的末尾（业务行与引用已写、版本行未动），所以一条真实命令会停在事务中途、持有它已取得的全部行锁。
+ */
+async function suspend(name: string, condition: string) {
+  const key = Math.floor(Math.random() * 2 ** 31);
+  const holder = await pool.connect();
+  await holder.query('SELECT pg_advisory_lock($1)', [key]);
+  await pool.query(
+    `CREATE FUNCTION admin_private.${name}() RETURNS trigger LANGUAGE plpgsql AS $$
+     BEGIN PERFORM pg_advisory_xact_lock(${key}); RETURN NEW; END $$`
+  );
+  await pool.query(
+    `CREATE TRIGGER ${name} BEFORE INSERT ON public.admin_audit FOR EACH ROW WHEN (${condition})
+     EXECUTE FUNCTION admin_private.${name}()`
+  );
+  let released = false;
+  const release = async () => {
+    if (released) return;
+    released = true;
+    await holder.query('SELECT pg_advisory_unlock($1)', [key]);
+  };
+  return {
+    release,
+    drop: async () => {
+      await release();
+      holder.release();
+      await pool.query(`DROP TRIGGER IF EXISTS ${name} ON public.admin_audit`);
+      await pool.query(`DROP FUNCTION IF EXISTS admin_private.${name}()`);
+    }
+  };
+}
+
+describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一）', () => {
+  beforeAll(async () => {
+    const password = randomUUID();
+    await run('docker', [
+      'run',
+      '--rm',
+      '-d',
+      '--name',
+      container,
+      '-e',
+      `POSTGRES_PASSWORD=${password}`,
+      '-p',
+      '127.0.0.1::5432',
+      'supabase/postgres:17.6.1.136'
+    ]);
+    started = true;
+    const { stdout } = await run('docker', ['port', container, '5432']);
+    const port = Number(stdout.trim().split(':').at(-1));
+    const connection = { host: '127.0.0.1', port, password, database: 'postgres', connectionTimeoutMillis: 2000 };
+    pool = new pg.Pool({ ...connection, user: 'postgres', max: 6 });
+    await vi.waitFor(
+      async () => {
+        await pool.query('SELECT 1');
+      },
+      { timeout: 45000, interval: 500 }
+    );
+    // Realtime 的消息表与 realtime.send()：迁移在它上面建频道策略，命令事务经它广播（见 realtime-fixture.ts）
+    const superuser = new pg.Client({ ...connection, user: 'supabase_admin' });
+    await superuser.connect();
+    try {
+      await installRealtime(superuser);
+    } finally {
+      await superuser.end();
+    }
+    await applyMigrations(pool);
+    repository = new CollaborationRepository(pool);
+  }, 90000);
+  afterAll(async () => {
+    await pool?.end();
+    if (started) await run('docker', ['stop', container]);
+  }, 20000);
+
+  it('AC#1 的服务端部分：两个标签页同时送审同一条分支，先到的建出待审核的变更请求并带合并预览，后到的等分支锁、重来之后以 exists 拒绝；库里只有 1 条变更请求与 1 份预览', async () => {
+    const { op, root, head, prs, candidates } = await freshWorkspace('submit-race');
+    await op({ type: 'task', id: 'task', name: 'Task', expectedHead: root });
+    const commit = taskCommit({
+      id: 'task-1',
+      parent: root,
+      authorId: admin.id,
+      message: '第一版',
+      changes: diffAssets({}, { c: category('电脑') })
+    });
+    await op({ type: 'upload', register: null, taskId: 'task', expectedHead: root, commits: [commit] });
+    const source = await head('task');
+    const submit = (id: string) =>
+      op({ type: 'submit', id, taskId: 'task', title: '送审', description: '', expectedSource: source });
+    const paused = await suspend('pause_submit', `NEW.action = 'submit' AND NEW.details->'details'->>'id' = 'tab-one'`);
+    try {
+      // 第一个标签页停在事务中途：已建出变更请求与预览、持有分支引用的排他锁，尚未提交
+      const first = submit('tab-one');
+      await expect(outcomeWithin(first, 300)).resolves.toBe('pending');
+      // 第二个标签页等分支引用的锁，不会读到第一个尚未提交的变更请求而另建一条
+      const second = submit('tab-two');
+      await expect(outcomeWithin(second, 500)).resolves.toBe('pending');
+      expect(await prs('task')).toEqual([]);
+      await paused.release();
+      const created = await first;
+      expect(created).toMatchObject({ prId: 'tab-one', revision: 0, head: source, conflictCount: 0, checkCount: 0 });
+      await expect(second).rejects.toMatchObject({ code: 'exists' });
+      expect(await prs('task')).toEqual([
+        { id: 'tab-one', status: 'review', revision: 0, candidate_id: created['candidateId'] }
+      ]);
+      expect(await candidates('tab-one')).toEqual([{ id: created['candidateId'], source, actor_id: admin.id }]);
+    } finally {
+      await paused.drop();
+    }
+  }, 60000);
+
+  it('AC#5 的服务端部分：审核中的变更请求随上传在同一事务里重新生成合并预览——提交之前别的连接看到的仍是旧分支头与旧预览，提交之后两者一起出现；生成预览失败时整个上传回滚，分支头与预览都不变', async () => {
+    const { op, root, head, prs, candidates, rows } = await freshWorkspace('upload-regenerate');
+    // 无需审核：最后直接合并推送时生成的那份预览，核对它与按入库版本重算的结果一致
+    await op({ type: 'policy', stages: [], expectedVersion: 1 });
+    await op({ type: 'task', id: 'task', name: 'Task', expectedHead: root });
+    const v1: Records = { c: category('电脑') };
+    const v2: Records = { ...v1, d: category('显示器') };
+    const first = taskCommit({
+      id: 'v1',
+      parent: root,
+      authorId: admin.id,
+      message: 'v1',
+      changes: diffAssets({}, v1)
+    });
+    await op({ type: 'upload', register: null, taskId: 'task', expectedHead: root, commits: [first] });
+    const submitted = await op({
+      type: 'submit',
+      id: 'cr',
+      taskId: 'task',
+      title: '送审',
+      description: '',
+      expectedSource: 'v1'
+    });
+    const before = (await prs('task'))[0];
+    expect(before).toMatchObject({ status: 'review', candidate_id: submitted['candidateId'] });
+    const second = taskCommit({
+      id: 'v2',
+      parent: 'v1',
+      authorId: admin.id,
+      message: 'v2',
+      changes: diffAssets(v1, v2)
+    });
+    const paused = await suspend('pause_upload', `NEW.action = 'upload'`);
+    let result: Record<string, unknown>;
+    try {
+      const upload = op({ type: 'upload', register: null, taskId: 'task', expectedHead: 'v1', commits: [second] });
+      await expect(outcomeWithin(upload, 300)).resolves.toBe('pending');
+      // 事务停在中途：分支头已推进、新预览已写入，但还没提交，别的连接读到的仍是旧分支头与旧预览，没有缺预览的中间状态
+      expect(await head('task')).toBe('v1');
+      expect(await prs('task')).toEqual([before]);
+      expect(await candidates('cr')).toHaveLength(1);
+      await paused.release();
+      result = await upload;
+    } finally {
+      await paused.drop();
+    }
+    expect(result).toMatchObject({ head: 'v2', preview: { prId: 'cr', conflictCount: 0, checkCount: 0 } });
+    const regenerated = String((result['preview'] as Record<string, unknown>)['candidateId']);
+    expect(await head('task')).toBe('v2');
+    expect(await prs('task')).toEqual([
+      { id: 'cr', status: 'review', revision: before.revision + 1, candidate_id: regenerated }
+    ]);
+    expect((await candidates('cr')).map(row => [row.id, row.source])).toEqual([
+      [before.candidate_id, 'v1'],
+      [regenerated, 'v2']
+    ]);
+    // 生成预览失败（注入在预览行写入时）：上传与重算是同一个事务，分支头、变更请求与预览都保持上传之前的样子
+    await pool.query(
+      `CREATE FUNCTION admin_private.fail_preview() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN RAISE EXCEPTION 'injected preview failure'; END $$;
+       CREATE TRIGGER fail_preview BEFORE INSERT ON admin_private.candidates FOR EACH ROW
+       EXECUTE FUNCTION admin_private.fail_preview();`
+    );
+    try {
+      const third = taskCommit({
+        id: 'v3',
+        parent: 'v2',
+        authorId: admin.id,
+        message: 'v3',
+        changes: diffAssets(v2, { ...v2, e: category('键盘') })
+      });
+      await expect(
+        op({ type: 'upload', register: null, taskId: 'task', expectedHead: 'v2', commits: [third] })
+      ).rejects.toThrow(/injected preview failure/);
+    } finally {
+      await pool.query('DROP TRIGGER IF EXISTS fail_preview ON admin_private.candidates');
+      await pool.query('DROP FUNCTION IF EXISTS admin_private.fail_preview()');
+    }
+    expect(await head('task')).toBe('v2');
+    expect((await prs('task'))[0]).toMatchObject({ revision: before.revision + 1, candidate_id: regenerated });
+    expect(await candidates('cr')).toHaveLength(2);
+    expect((await pool.query("SELECT 1 FROM admin_private.commits WHERE id = 'v3'")).rows).toEqual([]);
+    // 推送时生成的预览照常合并：合并按入库的版本重算，与预览一致，主干得到 v2 的内容
+    await op({ type: 'merge', prId: 'cr', candidateId: regenerated, expectedSource: 'v2', expectedTarget: root });
+    const shared = await rows<{ record_id: string; fields: Record<string, unknown> }>(
+      'SELECT record_id, fields FROM public.shared_records WHERE team_id = $1 AND app_id = $2 ORDER BY record_id'
+    );
+    expect(shared.map(row => [row.record_id, row.fields['name']])).toEqual([
+      ['c', '电脑'],
+      ['d', '显示器']
+    ]);
+  }, 60000);
+
+  it('三类通知（ADMIN-US-262 步骤三）：送审写入的被请求审核、再次推送的有新版本与无需审核时的被请求合并都能入库（不需要迁移），收件人经只读投影读到本人的那几条，失效通知点名收件人；操作者自己没有', async () => {
+    const { seed, op, root } = await freshWorkspace('notices');
+    const workspace = { teamId: seed.teamId, appId: seed.appId, name: seed.name };
+    const reviewer: Identity = { id: randomUUID(), email: 'notice-reviewer@example.test', verified: true };
+    const editor: Identity = { id: randomUUID(), email: 'notice-editor@example.test', verified: true };
+    for (const [id, who, permissions] of [
+      ['reviewer', reviewer, rolePresets.reviewer],
+      ['editor', editor, rolePresets.editor]
+    ] as const) {
+      await op({
+        type: 'invite',
+        id,
+        email: who.email,
+        permissions,
+        tokenHash: `token-${id}`,
+        expiresAt: Date.now() + 3_600_000,
+        expectedVersion: 0
+      });
+      await repository.operation(
+        who,
+        seed.teamId,
+        seed.appId,
+        command({ type: 'accept_invite', id, tokenHash: `token-${id}` })
+      );
+    }
+    const asEditor = (data: Record<string, unknown>) =>
+      repository.operation(editor, seed.teamId, seed.appId, command(data));
+    const notices = async (who: Identity) =>
+      (await new CollaborationReader(() => pgReadSource(pool, who.id)).notices(workspace, who.id, 50)).notices.map(
+        notice => ({
+          kind: notice.kind,
+          prId: notice.prId,
+          userId: notice.userId
+        })
+      );
+    /** 工作区频道上最近一条失效通知里点名的通知收件人。 */
+    const lastNoticed = async () => {
+      const { rows } = await pool.query<{ payload: { noticeUserIds: string[] } }>(
+        `SELECT payload FROM realtime.messages WHERE topic = $1 AND extension = 'broadcast'
+         ORDER BY inserted_at DESC, id DESC LIMIT 1`,
+        [`collab:${seed.teamId}:${seed.appId}`]
+      );
+      return rows[0].payload.noticeUserIds;
+    };
+    // 编辑者送审：审核者收到被请求审核，送审人自己没有
+    await asEditor({ type: 'task', id: 'task', name: 'Task', expectedHead: root });
+    const v1: Records = { c: category('电脑') };
+    await asEditor({
+      type: 'upload',
+      register: null,
+      taskId: 'task',
+      expectedHead: root,
+      commits: [taskCommit({ id: 'n1', parent: root, authorId: editor.id, message: 'v1', changes: diffAssets({}, v1) })]
+    });
+    const submitted = await asEditor({
+      type: 'submit',
+      id: 'cr',
+      taskId: 'task',
+      title: '送审',
+      description: '',
+      expectedSource: 'n1'
+    });
+    expect(await lastNoticed()).toEqual(expect.arrayContaining([reviewer.id, admin.id]));
+    expect(await notices(reviewer)).toEqual([{ kind: 'review-requested', prId: 'cr', userId: reviewer.id }]);
+    expect(await notices(admin)).toEqual([{ kind: 'review-requested', prId: 'cr', userId: admin.id }]);
+    expect(await notices(editor)).toEqual([]);
+    // 审核者批准之后编辑者再次推送：审核者收到有新版本
+    await repository.operation(
+      reviewer,
+      seed.teamId,
+      seed.appId,
+      command({
+        type: 'review',
+        prId: 'cr',
+        candidateId: submitted['candidateId'],
+        expectedSource: 'n1',
+        decision: 'approve',
+        reason: '',
+        expectedRevision: 0
+      })
+    );
+    await asEditor({
+      type: 'upload',
+      register: null,
+      taskId: 'task',
+      expectedHead: 'n1',
+      commits: [
+        taskCommit({
+          id: 'n2',
+          parent: 'n1',
+          authorId: editor.id,
+          message: 'v2',
+          changes: diffAssets(v1, { ...v1, d: category('显示器') })
+        })
+      ]
+    });
+    expect(await lastNoticed()).toEqual([reviewer.id]);
+    expect(await notices(reviewer)).toEqual([
+      { kind: 'review-requested', prId: 'cr', userId: reviewer.id },
+      { kind: 'new-version', prId: 'cr', userId: reviewer.id }
+    ]);
+    // 无需审核：撤回再重新打开即请求合并，有合并权的管理员收到被请求合并
+    await op({ type: 'policy', stages: [], expectedVersion: 1 });
+    const withdrawn = await asEditor({ type: 'pr_state', prId: 'cr', status: 'closed', expectedRevision: 1 });
+    await asEditor({ type: 'pr_state', prId: 'cr', status: 'review', expectedRevision: withdrawn['revision'] });
+    expect((await notices(admin)).filter(notice => notice.kind !== 'protection')).toEqual([
+      { kind: 'review-requested', prId: 'cr', userId: admin.id },
+      { kind: 'merge-requested', prId: 'cr', userId: admin.id }
+    ]);
+    expect((await notices(reviewer)).map(notice => notice.kind)).not.toContain('merge-requested');
+  }, 60000);
+
+  /**
+   * 一键合并（ADMIN-US-262 步骤四）的工作台：主干保护为无需审核，另有一名合并者，他在主干上建了一条分支并推送了一个版本。
+   */
+  async function mergeReady(appId: string) {
+    const ready = await freshWorkspace(appId);
+    const merger: Identity = { id: randomUUID(), email: `${appId}-merger@example.test`, verified: true };
+    await ready.op({ type: 'policy', stages: [], expectedVersion: 1 });
+    await ready.op({
+      type: 'invite',
+      id: 'merger',
+      email: merger.email,
+      permissions: rolePresets.merger,
+      tokenHash: 'token-merger',
+      expiresAt: Date.now() + 3_600_000,
+      expectedVersion: 0
+    });
+    const as = (who: Identity, data: Record<string, unknown>, operationId: string = randomUUID()) =>
+      repository.operation(who, ready.seed.teamId, ready.seed.appId, { operationId, ...data } as Command);
+    await as(merger, { type: 'accept_invite', id: 'merger', tokenHash: 'token-merger' });
+    await as(merger, { type: 'task', id: 'tiaojia', name: '调价', expectedHead: ready.root });
+    const source = taskCommit({
+      id: `${appId}-v1`,
+      parent: ready.root,
+      authorId: merger.id,
+      message: 'v1',
+      changes: diffAssets({}, { c: category('电脑') })
+    });
+    await as(merger, {
+      type: 'upload',
+      register: null,
+      taskId: 'tiaojia',
+      expectedHead: ready.root,
+      commits: [source]
+    });
+    const merging = (operationId: string = randomUUID()) =>
+      as(
+        merger,
+        { type: 'merge_branch', taskId: 'tiaojia', title: '调价', description: '', expectedSource: source.commitId },
+        operationId
+      );
+    /** 主干头、这条分支名下的变更请求与库里的版本数（已提交的值）。 */
+    const facts = async () => ({
+      head: (
+        await ready.rows<{ head: string }>(
+          "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'"
+        )
+      )[0].head,
+      prs: await ready.prs('tiaojia'),
+      commits: (
+        await ready.rows<{ count: number }>(
+          'SELECT count(*)::int AS count FROM admin_private.commits WHERE team_id = $1 AND app_id = $2'
+        )
+      )[0].count
+    });
+    return { ...ready, merger, source, as, merging, facts };
+  }
+
+  it('AC#10 的服务端部分：一键合并在一个事务里建出变更请求、生成合并预览并写主干——主干多出 1 个单父版本（作者是合并人，说明 Merge 〈标题〉），变更请求已合并，审计记下策略修订号、合并人与新主干头；同一幂等键重发返回原回执，不多出版本与变更请求（AC#12）', async () => {
+    const { root, merger, merging, facts, rows } = await mergeReady('merge-branch');
+    const result = await merging('merge-key');
+    const after = await facts();
+    expect(after.head).toBe(result['head']);
+    expect(after.prs).toEqual([
+      { id: result['prId'], status: 'merged', revision: 1, candidate_id: result['candidateId'] }
+    ]);
+    const [version] = await rows<{ parent_ids: string[]; kind: string; author_id: string; message: string }>(
+      'SELECT parent_ids, kind, author_id, message FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND id = $3',
+      [after.head]
+    );
+    expect(version).toEqual({ parent_ids: [root], kind: 'normal', author_id: merger.id, message: 'Merge 调价' });
+    const [audit] = await rows<{
+      actor_id: string;
+      pr_id: string;
+      details: { details: { result: Record<string, unknown> } };
+    }>(
+      "SELECT actor_id, pr_id, details FROM public.admin_audit WHERE team_id = $1 AND app_id = $2 AND action = 'merge_branch'"
+    );
+    expect(audit).toMatchObject({
+      actor_id: merger.id,
+      pr_id: result['prId'],
+      details: { details: { result: { head: after.head, policy: { version: 2, stages: [] } } } }
+    });
+    expect(await merging('merge-key')).toEqual(result);
+    expect(await facts()).toEqual(after);
+  }, 60000);
+
+  it('AC#11 的服务端部分：打开对话框之后管理员改主干保护或改合并者的角色，先提交的一方决定一键合并按哪份策略与授权裁决——一键合并等治理行的锁，随后分别以 state、forbidden 被拒，主干、分支与变更请求都不变', async () => {
+    const policy = await mergeReady('merge-policy');
+    let before = await policy.facts();
+    const pausedPolicy = await suspend('pause_policy_change', `NEW.action = 'policy'`);
+    try {
+      // 改档的事务停在中途：持有治理行的排他锁；一键合并要治理行的共享锁，等它
+      const changing = policy.op({
+        type: 'policy',
+        stages: [{ id: 'review', name: '审核', minimum: 1, reviewers: [], after: [] }],
+        expectedVersion: 2
+      });
+      await expect(outcomeWithin(changing, 300)).resolves.toBe('pending');
+      const merging = policy.merging();
+      await expect(outcomeWithin(merging, 500)).resolves.toBe('pending');
+      await pausedPolicy.release();
+      await changing;
+      await expect(merging).rejects.toMatchObject({ code: 'state' });
+    } finally {
+      await pausedPolicy.drop();
+    }
+    expect(await policy.facts()).toEqual(before);
+
+    const role = await mergeReady('merge-role');
+    before = await role.facts();
+    const pausedRole = await suspend('pause_role_change', `NEW.action = 'member'`);
+    try {
+      const generation = (
+        await role.rows<{ generation: number }>(
+          'SELECT generation FROM admin_private.memberships WHERE team_id = $1 AND app_id = $2 AND user_id = $3',
+          [role.merger.id]
+        )
+      )[0].generation;
+      const demoting = role.op({
+        type: 'member',
+        userId: role.merger.id,
+        permissions: rolePresets.editor,
+        active: true,
+        expectedGeneration: generation
+      });
+      await expect(outcomeWithin(demoting, 300)).resolves.toBe('pending');
+      const merging = role.merging();
+      await expect(outcomeWithin(merging, 500)).resolves.toBe('pending');
+      await pausedRole.release();
+      await demoting;
+      await expect(merging).rejects.toMatchObject({ code: 'forbidden' });
+    } finally {
+      await pausedRole.drop();
+    }
+    expect(await role.facts()).toEqual(before);
+  }, 60000);
+
+  /**
+   * 步骤五（AC#13）的前置：无需审核；管理员的分支上，A 有审核者乙的退回修改、已撤回，B 审核中。交回在 A 上撤销乙的退回修改、乙在 B 上
+   * 退回修改与合并 B 三条命令，以及按写入顺序读出的分支审核记录。
+   */
+  async function sentBackThenWithdrawn(appId: string) {
+    const { seed, op, root, head, rows } = await freshWorkspace(appId);
+    await op({ type: 'policy', stages: [], expectedVersion: 1 });
+    const reviewer: Identity = { id: randomUUID(), email: `${appId}-reviewer@example.test`, verified: true };
+    await op({
+      type: 'invite',
+      id: 'reviewer',
+      email: reviewer.email,
+      permissions: rolePresets.reviewer,
+      tokenHash: 'token-reviewer',
+      expiresAt: Date.now() + 3_600_000,
+      expectedVersion: 0
+    });
+    await repository.operation(
+      reviewer,
+      seed.teamId,
+      seed.appId,
+      command({ type: 'accept_invite', id: 'reviewer', tokenHash: 'token-reviewer' })
+    );
+    // 撤销阻塞意见的人不能是变更请求作者（ADMIN-US-263，C05 修订第 ⑥ 项）：变更请求由管理员发起，由第二名管理员撤销
+    const manager: Identity = { id: randomUUID(), email: `${appId}-manager@example.test`, verified: true };
+    await op({
+      type: 'invite',
+      id: 'manager',
+      email: manager.email,
+      permissions: rolePresets.admin,
+      tokenHash: 'token-manager',
+      expiresAt: Date.now() + 3_600_000,
+      expectedVersion: 0
+    });
+    await repository.operation(
+      manager,
+      seed.teamId,
+      seed.appId,
+      command({ type: 'accept_invite', id: 'manager', tokenHash: 'token-manager' })
+    );
+    await op({ type: 'task', id: 'task', name: 'Task', expectedHead: root });
+    const commit = taskCommit({
+      id: 'task-1',
+      parent: root,
+      authorId: admin.id,
+      message: '第一版',
+      changes: diffAssets({}, { c: category('电脑') })
+    });
+    await op({ type: 'upload', register: null, taskId: 'task', expectedHead: root, commits: [commit] });
+    const source = await head('task');
+    const submit = async (id: string) =>
+      String(
+        (await op({ type: 'submit', id, taskId: 'task', title: id, description: '', expectedSource: source }))[
+          'candidateId'
+        ]
+      );
+    const sendBack = (prId: string, candidateId: string) =>
+      repository.operation(
+        reviewer,
+        seed.teamId,
+        seed.appId,
+        command({
+          type: 'review',
+          prId,
+          candidateId,
+          expectedSource: source,
+          decision: 'request_changes',
+          reason: '价格要再核对',
+          expectedRevision: 0
+        })
+      );
+    await sendBack('cr-a', await submit('cr-a'));
+    await op({ type: 'pr_state', prId: 'cr-a', status: 'closed', expectedRevision: 0 });
+    const candidateB = await submit('cr-b');
+    return {
+      reviewer,
+      dismissA: () =>
+        repository.operation(
+          manager,
+          seed.teamId,
+          seed.appId,
+          command({ type: 'dismiss', prId: 'cr-a', reviewerId: reviewer.id, reason: '乙已转岗', expectedRevision: 1 })
+        ),
+      sendBackB: () => sendBack('cr-b', candidateB),
+      mergeB: () =>
+        op({ type: 'merge', prId: 'cr-b', candidateId: candidateB, expectedSource: source, expectedTarget: root }),
+      decisions: () =>
+        rows<{ pr_id: string; decision: string }>(
+          'SELECT pr_id, decision FROM admin_private.reviews WHERE team_id = $1 AND app_id = $2 ORDER BY seq'
+        )
+    };
+  }
+
+  it('撤销阻塞意见与同一分支另一条上的退回修改按分支串行（ADMIN-US-262 步骤五，RV-01a2395349f87ff396e9b055e80350a7）：在已撤回的 A 上撤销乙的退回修改锁住分支名下的全部变更请求——撤销先停在事务中途时，乙在 B 上的退回修改等它提交，之后仍拦着 B；乙在 B 上的退回修改先停在中途时，撤销等它提交，随后按它以 state 被拒；两种先后之下合并 B 都以 review 被拒', async () => {
+    const first = await sentBackThenWithdrawn('dismiss-first');
+    const pausedDismiss = await suspend('pause_dismiss', `NEW.action = 'dismiss'`);
+    try {
+      // 撤销停在事务中途：已按读到的审核记录裁决、写下撤销，持有它取得的全部行锁，尚未提交
+      const dismissing = first.dismissA();
+      await expect(outcomeWithin(dismissing, 300)).resolves.toBe('pending');
+      // 乙在 B 上退回修改要锁 B，撤销锁着分支名下的全部变更请求：只能等撤销提交，不会排在它前面写下
+      const sendingBack = first.sendBackB();
+      await expect(outcomeWithin(sendingBack, 500)).resolves.toBe('pending');
+      await pausedDismiss.release();
+      await dismissing;
+      await sendingBack;
+    } finally {
+      await pausedDismiss.drop();
+    }
+    expect(await first.decisions()).toEqual([
+      { pr_id: 'cr-a', decision: 'request_changes' },
+      { pr_id: 'cr-a', decision: 'dismiss' },
+      { pr_id: 'cr-b', decision: 'request_changes' }
+    ]);
+    await expect(first.mergeB()).rejects.toMatchObject({
+      code: 'review',
+      details: { reviews: [{ prId: 'cr-b', reviewerId: first.reviewer.id }] }
+    });
+
+    const second = await sentBackThenWithdrawn('send-back-first');
+    const pausedSendBack = await suspend('pause_send_back', `NEW.action = 'review'`);
+    try {
+      // 乙在 B 上的退回修改停在事务中途：已写下、持有 B 的行锁，尚未提交
+      const sendingBack = second.sendBackB();
+      await expect(outcomeWithin(sendingBack, 300)).resolves.toBe('pending');
+      // 撤销要锁分支名下的全部变更请求（含 B）：等乙的退回修改提交，再按提交之后的审核记录裁决
+      const dismissing = second.dismissA();
+      await expect(outcomeWithin(dismissing, 500)).resolves.toBe('pending');
+      await pausedSendBack.release();
+      await sendingBack;
+      await expect(dismissing).rejects.toMatchObject({ code: 'state', message: '没有可撤销的阻塞意见' });
+    } finally {
+      await pausedSendBack.drop();
+    }
+    expect(await second.decisions()).toEqual([
+      { pr_id: 'cr-a', decision: 'request_changes' },
+      { pr_id: 'cr-b', decision: 'request_changes' }
+    ]);
+    await expect(second.mergeB()).rejects.toMatchObject({
+      code: 'review',
+      details: { reviews: [{ prId: 'cr-b', reviewerId: second.reviewer.id }] }
+    });
+  }, 90000);
+
+  it('AC#14 的服务端部分（RV-01a23953483779e695598ab503445471）：另存出的分支沿来源链读原分支名下的变更请求、审核记录与必须处理的讨论——「调价二」的一键合并被拒（review），详情写明拦在分支「Task」的 A 上，什么都不变；乙在 A 上批准、讨论解决之后一键合并成功', async () => {
+    const { seed, op, root, head, prs, rows } = await freshWorkspace('fork-lineage');
+    await op({ type: 'policy', stages: [], expectedVersion: 1 });
+    const reviewer: Identity = { id: randomUUID(), email: 'fork-lineage-reviewer@example.test', verified: true };
+    await op({
+      type: 'invite',
+      id: 'reviewer',
+      email: reviewer.email,
+      permissions: rolePresets.reviewer,
+      tokenHash: 'token-reviewer',
+      expiresAt: Date.now() + 3_600_000,
+      expectedVersion: 0
+    });
+    const asReviewer = (data: Record<string, unknown>) =>
+      repository.operation(reviewer, seed.teamId, seed.appId, command(data));
+    await asReviewer({ type: 'accept_invite', id: 'reviewer', tokenHash: 'token-reviewer' });
+    await op({ type: 'task', id: 'task', name: 'Task', expectedHead: root });
+    const first = { c: category('电脑') };
+    await op({
+      type: 'upload',
+      register: null,
+      taskId: 'task',
+      expectedHead: root,
+      commits: [
+        taskCommit({
+          id: 'task-1',
+          parent: root,
+          authorId: admin.id,
+          message: '第一版',
+          changes: diffAssets({}, first)
+        })
+      ]
+    });
+    const source = await head('task');
+    const { candidateId } = await op({
+      type: 'submit',
+      id: 'cr-a',
+      taskId: 'task',
+      title: '调价 A',
+      description: '',
+      expectedSource: source
+    });
+    const review = (decision: 'approve' | 'request_changes', expectedRevision: number) =>
+      asReviewer({
+        type: 'review',
+        prId: 'cr-a',
+        candidateId,
+        expectedSource: source,
+        decision,
+        reason: decision === 'approve' ? '' : '价格要再核对',
+        expectedRevision
+      });
+    await review('request_changes', 0);
+    await asReviewer({
+      type: 'thread',
+      id: 't-a',
+      prId: 'cr-a',
+      candidateId,
+      recordId: null,
+      field: null,
+      body: '采购价要附上报价单',
+      required: true,
+      mentions: []
+    });
+    // 另存为「调价二」：照常成功，记下来源
+    await op({
+      type: 'fork',
+      id: 'copy',
+      name: '调价二',
+      taskId: 'task',
+      expectedHead: source,
+      commits: [
+        taskCommit({
+          id: 'copy-1',
+          parent: source,
+          authorId: admin.id,
+          message: '另存',
+          changes: diffAssets(first, { ...first, d: category('键盘') })
+        })
+      ]
+    });
+    expect(
+      await rows<{ origin_task_id: string }>(
+        'SELECT origin_task_id FROM admin_private.tasks WHERE team_id = $1 AND app_id = $2 AND id = $3',
+        ['copy']
+      )
+    ).toEqual([{ origin_task_id: 'task' }]);
+    const mergeCopy = async () =>
+      op({
+        type: 'merge_branch',
+        taskId: 'copy',
+        title: '调价二',
+        description: '',
+        expectedSource: await head('copy')
+      });
+    const main = async () =>
+      (
+        await rows<{ head: string }>(
+          "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'"
+        )
+      )[0].head;
+    const where = { prId: 'cr-a', title: '调价 A', taskId: 'task', branch: 'Task' };
+    const before = { main: await main(), copy: await prs('copy'), task: await prs('task') };
+    await expect(mergeCopy()).rejects.toMatchObject({
+      code: 'review',
+      details: {
+        reviews: [{ ...where, reviewerId: reviewer.id }],
+        threads: [{ ...where, threadId: 't-a' }]
+      }
+    });
+    expect({ main: await main(), copy: await prs('copy'), task: await prs('task') }).toEqual(before);
+    await review('approve', 1);
+    await expect(mergeCopy()).rejects.toMatchObject({ code: 'thread', details: { reviews: [] } });
+    await op({ type: 'resolve_thread', threadId: 't-a', resolved: true, expectedRevision: 0 });
+    const merged = await mergeCopy();
+    expect(await prs('copy')).toEqual([expect.objectContaining({ id: merged['prId'], status: 'merged' })]);
+    expect(await prs('task')).toEqual([expect.objectContaining({ id: 'cr-a', status: 'review' })]);
+  }, 60000);
+
+  it('来源链在取锁之前一次读完、深度上限 100 层（RV-01a239c809df74599b501219fa5b274d）：递归查询一次往返读出分支与最多 100 条来源分支，从近到远；一键合并加载的查询条数与来源链深度无关，来源链在第一条行锁之前读完；超过 100 层时一键合并与合并以 limit 拒绝、什么都不变，读取写明来源链过长；正好 100 层照常判定', async () => {
+    const { seed, op, root, head, rows } = await freshWorkspace('deep-lineage');
+    await op({ type: 'policy', stages: [], expectedVersion: 1 });
+    const reviewer: Identity = { id: randomUUID(), email: 'deep-lineage-reviewer@example.test', verified: true };
+    await op({
+      type: 'invite',
+      id: 'reviewer',
+      email: reviewer.email,
+      permissions: rolePresets.reviewer,
+      tokenHash: 'token-reviewer',
+      expiresAt: Date.now() + 3_600_000,
+      expectedVersion: 0
+    });
+    const asReviewer = (data: Record<string, unknown>) =>
+      repository.operation(reviewer, seed.teamId, seed.appId, command(data));
+    await asReviewer({ type: 'accept_invite', id: 'reviewer', tokenHash: 'token-reviewer' });
+    await op({ type: 'task', id: 'task', name: 'Task', expectedHead: root });
+    await op({
+      type: 'upload',
+      register: null,
+      taskId: 'task',
+      expectedHead: root,
+      commits: [
+        taskCommit({
+          id: 'deep-1',
+          parent: root,
+          authorId: admin.id,
+          message: '第一版',
+          changes: diffAssets({}, { c: category('电脑') })
+        })
+      ]
+    });
+    const source = await head('task');
+    const { candidateId } = await op({
+      type: 'submit',
+      id: 'cr-a',
+      taskId: 'task',
+      title: '调价 A',
+      description: '',
+      expectedSource: source
+    });
+    await asReviewer({
+      type: 'review',
+      prId: 'cr-a',
+      candidateId,
+      expectedSource: source,
+      decision: 'request_changes',
+      reason: '价格要再核对',
+      expectedRevision: 0
+    });
+    // 逐层另存 101 层：`level-i` 另存自 `level-(i-1)`，`level-1` 另存自 Task。行的形状同另存写下的（来源、共同起点与任务引用），
+    // 直接写进私有表，免得逐条走命令
+    await rows(
+      `INSERT INTO admin_private.tasks (team_id, app_id, id, name, owner_id, base, origin_task_id)
+       SELECT $1, $2, 'level-' || i, '第 ' || i || ' 层', $3, $4, CASE WHEN i = 1 THEN 'task' ELSE 'level-' || (i - 1) END
+       FROM generate_series(1, 101) AS i ORDER BY i`,
+      [admin.id, root]
+    );
+    await rows(
+      `INSERT INTO admin_private.refs (team_id, app_id, ref, head)
+       SELECT $1, $2, 'tasks/level-' || i, $3 FROM generate_series(1, 101) AS i`,
+      [source]
+    );
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const statements: string[] = [];
+      const counting = {
+        query: (text: string, params?: unknown[]) => {
+          statements.push(text);
+          return client.query(text, params);
+        }
+      } as unknown as Queryable;
+      const fresh = () => {
+        statements.length = 0;
+        return new PgWorkspaceLoader(counting, seed.teamId, seed.appId);
+      };
+      let loader = fresh();
+      expect(await loader.taskLineage('level-3')).toEqual(['level-3', 'level-2', 'level-1', 'task']);
+      expect(statements).toHaveLength(1);
+      expect(loader.state.tasks['level-1']).toMatchObject({
+        name: '第 1 层',
+        originTaskId: 'task',
+        base: root,
+        head: source,
+        ownerId: admin.id
+      });
+      loader = fresh();
+      expect(await loader.taskLineage('level-101')).toEqual(
+        Array.from({ length: 101 }, (_, index) => `level-${101 - index}`)
+      );
+      expect(statements).toHaveLength(1);
+      expect(loader.state.tasks).not.toHaveProperty('task');
+      loader = fresh();
+      expect(await loader.taskLineage('missing')).toEqual([]);
+      // 一键合并的加载：查询条数与来源链深度无关，递归查询在第一条行锁之前
+      const gathered = async (taskId: string) => {
+        await gather(
+          fresh(),
+          admin,
+          command({ type: 'merge_branch', taskId, title: taskId, description: '', expectedSource: source }),
+          Date.now()
+        );
+        return [...statements];
+      };
+      const shallow = await gathered('level-1');
+      const deep = await gathered('level-100');
+      expect(deep).toHaveLength(shallow.length);
+      const recursive = deep.findIndex(sql => sql.includes('WITH RECURSIVE'));
+      expect(recursive).toBeGreaterThan(-1);
+      expect(recursive).toBeLessThan(deep.findIndex(sql => sql.includes('FOR UPDATE')));
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+    const mergeLevel = (taskId: string) =>
+      op({ type: 'merge_branch', taskId, title: taskId, description: '', expectedSource: source });
+    // 正好 100 层：第 100 条来源分支就是 Task，A 上乙的退回修改照样拦着
+    await expect(mergeLevel('level-100')).rejects.toMatchObject({
+      code: 'review',
+      details: { reviews: [{ prId: 'cr-a', title: '调价 A', taskId: 'task', branch: 'Task', reviewerId: reviewer.id }] }
+    });
+    const main = async () =>
+      (
+        await rows<{ head: string }>(
+          "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'"
+        )
+      )[0].head;
+    const tooLong = { code: 'limit', message: '来源链过长（超过 100 层），无法合并' };
+    await expect(mergeLevel('level-101')).rejects.toMatchObject(tooLong);
+    const deepPr = await op({
+      type: 'submit',
+      id: 'cr-d',
+      taskId: 'level-101',
+      title: '最深 D',
+      description: '',
+      expectedSource: source
+    });
+    await expect(
+      op({
+        type: 'merge',
+        prId: 'cr-d',
+        candidateId: deepPr['candidateId'],
+        expectedSource: source,
+        expectedTarget: root
+      })
+    ).rejects.toMatchObject(tooLong);
+    expect(await main()).toBe(root);
+    expect(
+      await rows<{ status: string }>(
+        'SELECT status FROM admin_private.prs WHERE team_id = $1 AND app_id = $2 AND id = $3',
+        ['cr-d']
+      )
+    ).toEqual([{ status: 'review' }]);
+    // 读取：经只读投影读到第 100 条来源分支就停，写明来源链过长
+    const reader = new CollaborationReader(() => pgReadSource(pool, admin.id));
+    const entry = { teamId: seed.teamId, appId: seed.appId, name: seed.name };
+    const team = await reader.team(entry, admin.id, { prs: 10, tasks: 1, notices: 1, taskIds: [], prIds: [] });
+    const detail = await reader.prDetail(
+      entry,
+      team.prs.find(pr => pr.id === 'cr-d')!,
+      team
+    );
+    expect(detail.governance).toMatchObject({ lineageTooLong: true, blockers: [], requests: [] });
+  }, 90000);
+});

@@ -78,6 +78,7 @@ export const NO_COVERAGE_PROJECTS = ['website', 'e2e-parity'];
  *
  * 来源：main 成功运行 40493402982、40453820388（2026-10-27），取可用冷测均值向上取整。
  * 2026-12-05 按 main run 47496181842 与全量 run 47485484393 的均值更新了耗时变化超过 20% 的项目。
+ * PR #228 的 48989478463、48998849905 两轮实测：校准 Admin 三端、协作包与低估超过一分钟的长任务。
  * 只量 Test step 内相邻串行任务的起始时间差；最后一个量到 Nx 完成行。
  * 排除缓存回放与 build/typecheck，项目内 test-node/test-env 的实测时间合并进 test 权重。
  * 分片项目（{@link SHARD_PROJECTS}）的权重不参与常规装箱，只用于 summary 与估算。
@@ -87,17 +88,19 @@ export const WEIGHTS = {
   // PR #129 run 41943297402：BOM 双后端浏览器覆盖率实测 1223.47s，不能再按新包 60s 装箱。
   'rxdb-plugin-bom': 1224,
   'rxdb-adapter-pglite': 996,
-  'rxdb-adapter-electron': 393,
-  'dev-rxdb-angular': 350,
+  'admin-collaboration': 658,
+  'rxdb-adapter-electron': 481,
+  'dev-rxdb-angular': 420,
   'rxdb-adapter-sqliteai': 125,
-  'rxdb-model-angular': 111,
+  'rxdb-model-angular': 265,
+  'aiao-model-design-web': 153,
   'rxdb-adapter-sqlite': 85,
   'rxdb-plugin-replay': 83,
   'rxdb-client-generator': 121,
   'rxdb-adapter-wa-sqlite': 86,
   'rxdb-devtools-panel': 83,
   'dev-rxdb-http-server': 139,
-  'rxdb-adapter-sqlite-wasm': 71,
+  'rxdb-adapter-sqlite-wasm': 226,
   'dev-rxdb-tauri': 59,
   rxdb: 55,
   'angular-todo': 54,
@@ -143,7 +146,7 @@ export const WEIGHTS = {
   'rxdb-plugin-search-vue': 4,
   'rxdb-plugin-tree': 4,
   'code-editor-react': 3,
-  'rxdb-admin-template-react': 3,
+  'rxdb-admin-template-react': 32,
   'recipes-domain': 3,
   'rxdb-adapter-tauri': 3,
   'rxdb-plugin-tree-react': 3,
@@ -163,8 +166,8 @@ export const WEIGHTS = {
   'rxdb-admin': 5,
   'rxdb-admin-angular': 65,
   'rxdb-admin-react': 11,
-  'rxdb-admin-template-angular': 29,
-  'rxdb-admin-template-vue': 5,
+  'rxdb-admin-template-angular': 181,
+  'rxdb-admin-template-vue': 38,
   'rxdb-admin-vue': 13,
   'rxdb-i18n': 17,
   'rxdb-i18n-angular': 5,

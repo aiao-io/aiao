@@ -173,7 +173,6 @@ describe('QueryGroup（真实组件）', () => {
       const addGroupBtn = buttonByText(container, '+ 分组');
       expect(addGroupBtn, '按钮必须仍然存在，不能静默消失').toBeTruthy();
       expect(addGroupBtn?.hasAttribute('disabled')).toBe(true);
-      expect(addGroupBtn?.getAttribute('aria-disabled')).toBe('true');
       expect(addGroupBtn?.getAttribute('title')).toContain('已达最大嵌套层级');
 
       const hint = container.querySelector('[role="status"]');
@@ -352,13 +351,16 @@ describe('QueryGroup（真实组件）', () => {
       const h = renderGroup({ rules: [rule('r1'), rule('r2')] as never }, { handler });
 
       act(() => {
-        handler.start('r1');
+        handler.start('r1', 88);
         handler.over('r2', 'before', true, 0);
       });
       const rows = [...h.container.querySelectorAll<HTMLElement>('.rxdb-drag-item')];
       expect(rows[0].classList.contains('dragging')).toBe(true);
       expect(rows[1].classList.contains('drop-target-before')).toBe(true);
       expect(rows[1].classList.contains('drop-target-after')).toBe(false);
+      const before = rows[1].querySelector<HTMLElement>('[data-rxdb-drop-placeholder="before"]');
+      expect(before?.style.height).toBe('88px');
+      expect(rows[1].firstElementChild).toBe(before);
 
       act(() => {
         handler.over('r2', 'after', true, 0);
@@ -366,6 +368,9 @@ describe('QueryGroup（真实组件）', () => {
       const after = [...h.container.querySelectorAll<HTMLElement>('.rxdb-drag-item')];
       expect(after[1].classList.contains('drop-target-after')).toBe(true);
       expect(after[1].classList.contains('drop-target-before')).toBe(false);
+      expect(after[1].lastElementChild?.getAttribute('data-rxdb-drop-placeholder')).toBe('after');
+      act(() => handler.end());
+      expect(h.container.querySelector('[data-rxdb-drop-placeholder]')).toBeNull();
     });
 
     it('drop-invalid 与 drop-target-into 类名', () => {
@@ -375,17 +380,19 @@ describe('QueryGroup（真实组件）', () => {
       const h = renderGroup(props, { handler });
 
       act(() => {
-        handler.start('r1');
+        handler.start('r1', 88);
         handler.over('r1', 'before', false, 0);
       });
       let rows = [...h.container.querySelectorAll<HTMLElement>('.rxdb-drag-item')];
       expect(rows[0].classList.contains('drop-invalid')).toBe(true);
+      expect(rows[0].querySelector('[data-rxdb-drop-placeholder]')).toBeNull();
 
       act(() => {
         handler.over('sub', 'into', true, 0);
       });
       rows = [...h.container.querySelectorAll<HTMLElement>('.rxdb-drag-item')];
       expect(rows[1].classList.contains('drop-target-into')).toBe(true);
+      expect(rows[1].querySelector<HTMLElement>('[data-rxdb-drop-placeholder="into"]')?.style.height).toBe('88px');
     });
   });
 

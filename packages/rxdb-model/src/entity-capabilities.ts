@@ -6,6 +6,8 @@
  *
  * 规则形式（`{ requires }`，US-029）的操作看授权快照：实体级看「有没有一个带该前缀的作用域有所需权限」，
  * 按行看「这一行所属的作用域有没有」，待建的行看「草稿所属的作用域有没有 create 所需的权限」。
+ * 取库级作用域的实体（`access: { scope: 'database' }`，US-039）三处都看本库的那一个作用域键
+ * （{@link EntityCapabilityContext.databaseScope}），不猜前缀。
  * 快照没传或还没取到时，规则形式一律关闭，与写入口的 fail-closed 同口径。
  */
 
@@ -14,9 +16,9 @@ import {
   getEntityAccessScope,
   getEntityPermission,
   getEntityPermissionRule,
-  type EntityAccessScope,
   type EntityMetadata,
   type EntityOperation,
+  type EntityPropertyAccessScope,
   type RxDBGrantSnapshot
 } from '@aiao/rxdb';
 
@@ -48,6 +50,13 @@ export interface EntityCapabilityContext {
    * 没传与快照未取到一样，规则形式一律关闭。界面要随快照变化重算（订阅 `rxdb.grants.snapshot$`）。
    */
   readonly grants?: RxDBGrantSnapshot;
+  /**
+   * 本库所属的作用域键（`rxdb.grants.databaseScope`，US-039）：取库级作用域的实体按它查快照
+   *
+   * @remarks
+   * 实体级、按行与待建的行都看这一个键。没传时这类实体的规则形式按缺权限关闭；按属性取作用域的实体不看它。
+   */
+  readonly databaseScope?: string;
 }
 
 /**
@@ -90,8 +99,12 @@ export type EntityWriteBlockedReason = 'read-only-instance' | 'grants-unknown';
 
 type Declared = Pick<EntityMetadata, 'permissions' | 'access'>;
 
-/** 规则形式的放行判据：快照已取到，看候选作用域里有没有所需权限 */
-type RuleAllows = (grants: RxDBGrantSnapshot, requires: string, scope: EntityAccessScope) => boolean;
+/** 按属性取作用域时的放行判据：快照已取到，看候选作用域里有没有所需权限 */
+type RuleAllows = (grants: RxDBGrantSnapshot, requires: string, scope: EntityPropertyAccessScope) => boolean;
+
+/** 库级作用域：实体级、按行、待建都看本库的那一个作用域键 */
+const databaseScopeAllows = (grants: RxDBGrantSnapshot, requires: string, databaseScope: string | undefined) =>
+  databaseScope !== undefined && databaseScope.length > 0 && grants.has(databaseScope, requires);
 
 const reasonOf = (
   metadata: Declared,
@@ -106,7 +119,11 @@ const reasonOf = (
   const { grants } = context;
   if (grants === undefined || grants.status === 'unknown') return 'grants-unknown';
   const scope = getEntityAccessScope(metadata);
-  return scope !== undefined && allows(grants, permission.requires, scope) ? undefined : 'missing-permission';
+  const permitted =
+    scope?.kind === 'database' ?
+      databaseScopeAllows(grants, permission.requires, context.databaseScope)
+    : scope !== undefined && allows(grants, permission.requires, scope);
+  return permitted ? undefined : 'missing-permission';
 };
 
 /** 实体级：快照里有一个带该前缀的作用域有所需权限（`user:` 区的 edit 不能让 `tenant:` 实体开入口） */

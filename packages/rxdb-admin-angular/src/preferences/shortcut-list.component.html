@@ -15,15 +15,18 @@
               <kbd class="kbd kbd-sm">{{ key }}</kbd>
             }
           </span>
-          <input
-            class="toggle toggle-sm"
+          <button
+            [attr.aria-label]="info.labelKey ? t(info.labelKey) : (info.label ?? info.id)"
             [attr.data-testid]="'pref-shortcut-' + info.id"
             [attr.id]="'prefs-shortcut-' + info.id"
             [checked]="!prefs().shortcuts.disabled.includes(info.id)"
+            [class]="switchClass"
             [disabled]="!prefs().shortcuts.enable"
-            (change)="onToggle($event, info.id)"
-            type="checkbox"
-          />
+            (checkedChange)="onToggle($event, info.id)"
+            uiSwitch
+          >
+            <span [class]="switchThumbClass" uiSwitchThumb></span>
+          </button>
         </span>
       </li>
     }

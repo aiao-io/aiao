@@ -2,6 +2,7 @@ import daisyThemes from 'daisyui/theme/object';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultPreferences } from '../../preferences/defaults.js';
 import { applyPatch } from '../../preferences/merge.js';
+import { TRANSITIONS } from '../../preferences/schema/values.js';
 import type { AdminPreferences } from '../../preferences/types.js';
 import { computeRootAttributes, computeThemeStyle, readableContentFor } from '../../theme/style.js';
 import { createSystemDarkStore, type MediaQueryLike } from '../../theme/system-theme.js';
@@ -153,9 +154,13 @@ describe('computeRootAttributes', () => {
     ).toBe('weak');
   });
 
-  it('紧凑密度写 data-compact；关闭过渡写 none', () => {
-    const attrs = computeRootAttributes(prefs({ app: { compact: true }, transition: { enable: false } }), 'dark');
+  it('紧凑密度写 data-compact；动画名选「无动画」写 none', () => {
+    const attrs = computeRootAttributes(prefs({ app: { compact: true }, transition: { name: 'none' } }), 'dark');
     expect(attrs).toEqual({ 'data-theme': 'dark', 'data-transition': 'none', 'data-compact': 'true' });
+  });
+
+  it.each(TRANSITIONS)('data-transition 就是动画名：%s', name => {
+    expect(computeRootAttributes(prefs({ transition: { name } }), 'light')['data-transition']).toBe(name);
   });
 });
 

@@ -1,0 +1,15 @@
+/**
+ * Tailwind source 注册入口（非编译产物）
+ *
+ * 协作界面是框架无关的原生 DOM，类名写在 TypeScript 源码里。三端应用在自己的 Tailwind 入口里引入本文件，
+ * Tailwind 才会扫描到这些类并生成对应的工具类与 daisyUI 组件样式：
+ *
+ *   @import '@rxdb-admin-template/collaboration/tailwind.css';
+ *
+ * 本包不输出 preflight / theme / daisyUI 主题，全部由应用决定。
+ */
+
+@source './src/client/**/*.ts';
+/* e2e 规格里的 Playwright 选择器（如 `[role="dialog"]:visible`）会被 Tailwind 的自动内容检测当成任意变体类名，
+   编出非法 CSS（`:is(role="dialog")`）并在 esbuild 报 css-syntax-error，因此整体排除扫描。 */
+@source not './e2e/**';

@@ -43,6 +43,21 @@ describe('RxDBAdapterSqlite', () => {
     expect(createSqliteClientMock).toHaveBeenCalledWith('adapter-db', options, expect.any(String));
   });
 
+  it.each([
+    [{ vfs: 'idb' }, 250],
+    [{ vfs: 'idb', idbLockTimeout: 700 }, 700],
+    [{ vfs: 'idb', sharedWorker: true }, undefined]
+  ] satisfies Array<[SqliteOptions, number | undefined]>)(
+    '主线程 IndexedDB 使用有界的默认锁等待，显式配置与 SharedWorker 保持各自的参数（US-241）',
+    async (options, expected) => {
+      const rxdb = { config: { dbName: 'adapter-db' } } as unknown as RxDB;
+      createSqliteClientMock.mockResolvedValueOnce({});
+      await new TestRxDBAdapterSqlite(rxdb, options).exposeCreateClient();
+      const forwarded = createSqliteClientMock.mock.lastCall?.[1] as SqliteOptions;
+      expect(forwarded.idbLockTimeout).toBe(expected);
+    }
+  );
+
   // 锁名同时决定两件事：事务在跨标签页的锁里排队，断开时交还持有者而不是关掉共用的连接
   describe('共用连接的判据与连接时实际走的 transport 一致', () => {
     const rxdb = { config: { dbName: 'adapter-db' } } as unknown as RxDB;

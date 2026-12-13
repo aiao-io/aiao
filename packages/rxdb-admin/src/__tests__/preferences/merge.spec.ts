@@ -162,6 +162,30 @@ describe('sanitizePreferences', () => {
     expect(color(7)).toBe('');
   });
 
+  describe('旧版本的「启用切换动画」开关（transition.enable）', () => {
+    const name = (raw: unknown): string => sanitizePreferences(raw, defaultPreferences).transition.name;
+
+    it('关闭等于「无动画」：并入动画名，不管旧值里的动画名是什么', () => {
+      expect(name({ transition: { enable: false } })).toBe('none');
+      expect(name({ transition: { enable: false, name: 'fade-up' } })).toBe('none');
+    });
+
+    it('开启（或没写）不改动画名；旧键本身一律丢弃，不留在偏好树里', () => {
+      expect(name({ transition: { enable: true, name: 'fade-up' } })).toBe('fade-up');
+      expect(name({ transition: { enable: true } })).toBe(defaultPreferences.transition.name);
+      expect(name({ transition: { name: 'fade-scale' } })).toBe('fade-scale');
+      const result = sanitizePreferences({ transition: { enable: false } }, defaultPreferences);
+      expect(result.transition).not.toHaveProperty('enable');
+      expect(result.transition).toEqual({ ...defaultPreferences.transition, name: 'none' });
+    });
+
+    it('只认明确的 false：别的类型的旧值不当成关闭', () => {
+      expect(name({ transition: { enable: 'no' } })).toBe(defaultPreferences.transition.name);
+      expect(name({ transition: { enable: 0 } })).toBe(defaultPreferences.transition.name);
+      expect(name({ transition: 'off' })).toBe(defaultPreferences.transition.name);
+    });
+  });
+
   it('部件顺序：去重、过滤未知键、补全缺失项', () => {
     const order = sanitizePreferences({ widget: { order: ['lock', 'lock', 'bogus', 'search'] } }, defaultPreferences)
       .widget.order;
@@ -184,6 +208,32 @@ describe('sanitizePreferences', () => {
       defaultPreferences
     ).widget.hidden;
     expect(hidden).toEqual(['lock']);
+  });
+
+  describe('自定义顶栏部件', () => {
+    const defaults = applyPatch(defaultPreferences, {
+      widget: { order: [...DEFAULT_WIDGET_ORDER, 'sync', 'bell'] }
+    });
+
+    it('默认树里的自定义键视为已登记：保留位置，缺失的补在末尾', () => {
+      const order = sanitizePreferences({ widget: { order: ['bell', 'search', 'bogus'] } }, defaults).widget.order;
+      expect(order.slice(0, 2)).toEqual(['bell', 'search']);
+      expect([...order].sort()).toEqual([...DEFAULT_WIDGET_ORDER, 'sync', 'bell'].sort());
+      expect(order.at(-1)).toBe('sync');
+    });
+
+    it('已保存的顺序里没有自定义键（登记之前的用户）时补在内置部件之后', () => {
+      const saved = { widget: { order: ['lock', ...DEFAULT_WIDGET_ORDER.filter(key => key !== 'lock')] } };
+      expect(sanitizePreferences(saved, defaults).widget.order.slice(-2)).toEqual(['sync', 'bell']);
+    });
+
+    it('不可隐藏的自定义部件即使被存成隐藏也会被忽略', () => {
+      const hidden = sanitizePreferences({ widget: { hidden: ['lock', 'sync', 'bell', 'bogus'] } }, defaults, {}, [
+        'preferences',
+        'sync'
+      ]).widget.hidden;
+      expect(hidden).toEqual(['lock', 'bell']);
+    });
   });
 
   it('快捷键关闭列表去重，非字符串数组回到默认', () => {

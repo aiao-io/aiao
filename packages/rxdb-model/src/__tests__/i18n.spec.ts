@@ -136,15 +136,16 @@ describe('model message catalogs', () => {
     const runtime = new I18n({ catalogs, deviceLocale: 'zh-Hans' });
     const table = { getCellOriginValue: () => null };
     setTableI18n(table, runtime);
-    const editor = new NumberEditor(true);
+    // 带实时校验提示的是 bigint 列的文本输入（小数与整数列用 ui-sdk 数字输入，提交时钳制对齐，不弹错误）
+    const editor = new NumberEditor(false, { bigint: true });
     editor.onStart(context(table) as never);
     const input = document.querySelector('input');
     if (!input) throw new Error('Missing number editor');
     input.value = 'bad';
     input.dispatchEvent(new Event('input'));
-    expect(document.body.textContent).toContain('请输入整数');
+    expect(document.body.textContent).toContain('请输入 64 位整数');
     await runtime.setLocale('en');
-    expect(document.body.textContent).toContain('Enter an integer');
+    expect(document.body.textContent).toContain('Enter a 64-bit integer');
     expect(input.value).toBe('bad');
     editor.onEnd();
     runtime.destroy();

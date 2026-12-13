@@ -38,6 +38,16 @@ import type { Commit } from '../commit/commit.entity.js';
 import { readCommitBranchRef } from '../commit/list-commits.js';
 import { writeCommit, type WriteCommitOutcome } from '../commit/write-commit.js';
 import { readActiveBranchToken, readBranchEntries, readWorkingTreeStateRow } from './capture-runtime.js';
+import { readConditionalUniqueMemberships } from './commit-batch-conditions.js';
+import { readCommitBatchRows, type CommitBatchSchema } from './commit-batch-rows.js';
+import {
+  assertCommitLimit,
+  planCommitBatches,
+  splitCommitBatches,
+  type CommitBatchPlan,
+  type WorkingTreeCommitBatch,
+  type WorkingTreeCommitLimit
+} from './commit-batches.js';
 import { findCommitConflict, type CommitConflict, type WorkingTreeCredentials } from './commit-conflict.js';
 import { commitActiveRestoreSession } from './restore-session-transitions.js';
 import type { WorkingTreeCommitEvent } from './working-tree-commit-event.js';
@@ -62,6 +72,15 @@ export interface CommitOptions extends WorkingTreeCredentials {
 
   /** 调用方的操作 id；同一次逻辑提交的重试必须带同一个值 */
   readonly operationId: string;
+
+  /**
+   * 单个提交的上限（US-324）；给了就把整棵工作树按序拆成若干连续提交，不给即今天的一次提交
+   *
+   * @remarks
+   * 只收上限，不收任何条目过滤：拆的是整棵工作树，最后一个提交之后工作树为空（epic-006「无选择性提交」）。
+   * 每一段是独立的事务；中途冲突或中断时已落库的段保留，剩余条目仍在工作树里，重读状态后再提交即接着拆。
+   */
+  readonly limit?: WorkingTreeCommitLimit;
 }
 
 /**
@@ -81,12 +100,26 @@ export type CommitResult =
       readonly changeSetCount: number;
       /** 推进之后的 HEAD revision */
       readonly headRevision: number;
+      /**
+       * 按上限拆出的全部提交，按落库顺序（US-324）；只在给了 `limit` 时出现
+       *
+       * @remarks
+       * 此时 `commitId` 是最后一个提交、`changeSetCount` 是各段之和、`headRevision` 是最后一段之后的值。
+       */
+      readonly batches?: readonly WorkingTreeCommitBatch[];
     }
   | {
       /** 三个捕获位中有一个对不上，本次提交一个字节都没落地 */
       readonly ok: false;
       /** 诊断值；**不入库**，也没有「清除冲突」的 API */
       readonly conflict: CommitConflict;
+      /**
+       * 冲突之前已经落库的段（US-324）；只在给了 `limit` 时出现，第一段就冲突时为空数组
+       *
+       * @remarks
+       * 已落库的段不回滚：每一段单独成立。剩余条目仍在工作树里，重读状态拿到新凭据后再提交即接着拆。
+       */
+      readonly batches?: readonly WorkingTreeCommitBatch[];
     };
 
 /**
@@ -176,19 +209,21 @@ const findReplayedCommit = async (
 const syncRowsAfterCommit = (
   ref: CommitBranchRef,
   state: WorkingTreeState,
-  next: { commitId: string; headRevision: number; workingTreeRevision: number }
+  next: { commitId: string; headRevision: number; workingTreeRevision: number; entryCount: number }
 ): void => {
   ref.headCommitId = next.commitId;
   ref.headRevision = next.headRevision;
   state.baseHeadCommitId = next.commitId;
   state.workingTreeRevision = next.workingTreeRevision;
-  state.entryCount = 0;
+  state.entryCount = next.entryCount;
 };
 
 /** {@link finishCommit} 的入参；单列成型只为把主函数的嵌套压在 3 层以内。 */
 interface FinishCommitInput {
   /** 本次提交的全部条目行，待整批删除 */
   readonly entries: readonly WorkingTreeEntry[];
+  /** 提交之后仍留在工作树里的条目数；整棵提交时为 0 */
+  readonly remaining: number;
   /** 事务内读出的 ref 行，落库后就地同步 */
   readonly ref: CommitBranchRef;
   /** 事务内读出的状态行，落库后就地同步 */
@@ -229,13 +264,20 @@ const finishCommit = async (executor: TransactionExecutor, input: FinishCommitIn
     buildWorkingTreeCommitTransitionSql(executor.tableRef(WorkingTreeState), {
       branchId: input.branchId,
       baseHeadCommitId: outcome.commit.id,
-      workingTreeRevision
+      workingTreeRevision,
+      entryCount: input.remaining
     })
   );
-  await commitActiveRestoreSession(executor, input.branchId);
+  // 恢复会话只在工作树确实整棵落进历史之后才结束：拆分提交的中间段之后工作树还不干净
+  if (input.remaining === 0) await commitActiveRestoreSession(executor, input.branchId);
 
   const headRevision = input.options.expectedHeadRevision + 1;
-  syncRowsAfterCommit(ref, state, { commitId: outcome.commit.id, headRevision, workingTreeRevision });
+  syncRowsAfterCommit(ref, state, {
+    commitId: outcome.commit.id,
+    headRevision,
+    workingTreeRevision,
+    entryCount: input.remaining
+  });
   return {
     result: { ok: true, commitId: outcome.commit.id, changeSetCount: outcome.commit.changeSetCount, headRevision },
     written: { commitId: outcome.commit.id, branchId: input.branchId }
@@ -335,5 +377,110 @@ export const runCommitWorkingTree = async (
     units: entries.map(toChangeUnit)
   });
 
-  return finishCommit(executor, { entries, ref, state, outcome, options, branchId: token.branchId });
+  return finishCommit(executor, { entries, remaining: 0, ref, state, outcome, options, branchId: token.branchId });
+};
+
+/** 以同一事务快照规划全部批次，供读取预览与真正提交共用。 */
+export async function readCommitBatches(
+  executor: TransactionExecutor,
+  schema: CommitBatchSchema,
+  branchId: string,
+  limit: WorkingTreeCommitLimit
+): Promise<CommitBatchPlan> {
+  assertCommitLimit(limit);
+  const entries = await readBranchEntries(executor, branchId);
+  const currentRows = await readCommitBatchRows(executor, schema, entries);
+  const memberships = await readConditionalUniqueMemberships(executor, schema, entries, currentRows);
+  const { ordered, previousBatch } = planCommitBatches(
+    entries,
+    (namespace, entity) => schema.getEntityMetadata(entity, namespace),
+    entry => currentRows.get(entry),
+    memberships
+  );
+  return splitCommitBatches(ordered, limit, toChangeUnit, previousBatch);
+}
+
+/**
+ * 拆分提交的一段（US-324）：{@link runCommitWorkingTreeBatch} 的结果
+ *
+ * @remarks
+ * 不在公开面上，是门面与命令体之间的接缝：门面靠 `remaining` 决定还要不要下一段，靠 `workingTreeRevision`
+ * 把下一段的凭据接上——下一段的期望值来自这一段亲手写下的值，不是另读一次库。
+ */
+export interface CommitBatchRun extends CommitRun {
+  /** 这一段之后仍在工作树里的条目数 */
+  readonly remaining: number;
+  /** 首段计算的批次，通过凭据核对后供后续段使用。 */
+  readonly plan?: CommitBatchPlan;
+  /** 这一段之后的工作树 revision */
+  readonly workingTreeRevision: number;
+}
+
+/**
+ * 按上限提交工作树的第一段（US-324）
+ *
+ * @param executor - 调用方那个写事务的执行器；本函数不自己开事务
+ * @param context - 见 {@link CommitWriteContext}
+ * @param message - 用户消息；每一段都用它
+ * @param options - 见 {@link CommitOptions}；`limit` 必填，三个捕获位是这一段的期望值
+ * @param schema - 当前库的元数据与实体注册表
+ * @param continuation - 首段之后继续同一个计划的位置
+ * @returns 见 {@link CommitBatchRun}
+ * @throws {@link CommitValidationError} 消息为空、或工作树是干净的（`empty_commit`）
+ * @throws {@link RxDBError} 有一条变更单元自己就超过字节上限
+ *
+ * @remarks
+ * 与 {@link runCommitWorkingTree} 同一套判定（损坏守卫、三个捕获位的 CAS、同事务写 commit 与清条目），差别只有两处：
+ * 只提交按依赖排好序之后的第一段；不认重放——拆分的每一段操作 id 由调用方的操作 id 加本段第一条条目的 id 派生，
+ * 冲突一律原样交回，由调用方重读状态后再拆。
+ */
+export const runCommitWorkingTreeBatch = async (
+  executor: TransactionExecutor,
+  context: CommitWriteContext,
+  message: string,
+  options: CommitOptions & { readonly limit: WorkingTreeCommitLimit },
+  schema: CommitBatchSchema,
+  continuation?: { readonly plan: CommitBatchPlan; readonly index: number }
+): Promise<CommitBatchRun> => {
+  const token = await readActiveBranchToken(executor);
+  await assertCommitGraphIntact(executor, token.branchId);
+  const ref = await readCommitBranchRef(executor, token.branchId);
+  const state = await readWorkingTreeStateRow(executor, token.branchId);
+  const conflict = findCommitConflict(options, {
+    token,
+    headRevision: ref.headRevision,
+    workingTreeRevision: state.workingTreeRevision
+  });
+  if (conflict) {
+    return {
+      result: { ok: false, conflict },
+      written: null,
+      remaining: state.entryCount,
+      workingTreeRevision: state.workingTreeRevision
+    };
+  }
+
+  const plan = continuation?.plan ?? (await readCommitBatches(executor, schema, token.branchId, options.limit));
+  const batch = plan[continuation?.index ?? 0] ?? [];
+  const outcome = await writeCommit(executor, context, {
+    branchId: token.branchId,
+    branchGeneration: ref.generation,
+    expectedHeadRevision: options.expectedHeadRevision,
+    kind: 'normal',
+    message,
+    author: options.authorId,
+    operationId: batch.length > 0 ? `${options.operationId}#${batch[0].id}` : options.operationId,
+    units: batch.map(toChangeUnit)
+  });
+  const remaining = state.entryCount - batch.length;
+  const run = await finishCommit(executor, {
+    entries: batch,
+    remaining,
+    ref,
+    state,
+    outcome,
+    options,
+    branchId: token.branchId
+  });
+  return { ...run, plan, remaining: state.entryCount, workingTreeRevision: state.workingTreeRevision };
 };

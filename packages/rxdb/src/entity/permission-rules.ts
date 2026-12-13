@@ -14,6 +14,9 @@
  * 前像在调用方的事务里按实体一次读（`WHERE id IN (…)`），读的是落库值（仓储读回之后实例的 `origin`，
  * 与手动排序读「落库值快照」同口径），不是内存里被改过的实例。读不到前像的行（库里已经没有）不判：
  * 存储层对它是空写。快照在全部前像读完之后取一次，整次调用按同一份快照判定；未取到时一律拒绝。
+ *
+ * 取库级作用域的实体（`access: { scope: 'database' }`，US-039）每一行都属于本库的作用域键
+ * （{@link GrantSnapshotSource.databaseScope}），三个操作都按它判，不读前像。
  */
 
 import type { RxDBGrantSnapshot } from '../grants/grant-snapshot.js';
@@ -40,7 +43,25 @@ import { collectMutationEntityTypes } from './primary-adapter.js';
 /** 判定时读的授权：在全部前像读完之后才取 `snapshot`，读前像期间设入的新快照也算数 */
 export interface GrantSnapshotSource {
   readonly snapshot: RxDBGrantSnapshot;
+  /**
+   * 本库所属的作用域键（`rxdb.grants.databaseScope`，US-039）：取库级作用域的实体按它判
+   *
+   * @remarks
+   * 没有时这类实体的写按「作用域没有值」拒绝；注册期校验已要求声明了库级作用域的实例给出它。
+   */
+  readonly databaseScope?: string | undefined;
 }
+
+/** 一次调用按同一份授权判定：快照与本库的作用域键 */
+interface Judgement {
+  readonly snapshot: RxDBGrantSnapshot;
+  readonly databaseScope: string | undefined;
+}
+
+const judgementOf = (grants: GrantSnapshotSource): Judgement => ({
+  snapshot: grants.snapshot,
+  databaseScope: grants.databaseScope
+});
 
 type Row = Readonly<Record<string, unknown>>;
 type Entity = InstanceType<EntityType>;
@@ -91,8 +112,24 @@ export const hasPermissionRule = (EntityType: EntityType, operation: EntityOpera
 
 const valueOf = (row: object, property: string): unknown => (row as Row)[property];
 
-const scopeKeyOf = ({ prefix }: EntityAccessScope, value: unknown): string | null =>
+const scopeKeyOf = (prefix: string, value: unknown): string | null =>
   typeof value === 'string' && value.length > 0 ? `${prefix}${value}` : null;
+
+/**
+ * 一行涉及的作用域键：按属性时由这一行的属性取值拼出（update 改了作用域时前像与写后是两个），去重；
+ * 库级作用域恒为本库的作用域键，与行无关
+ *
+ * @param values - 按属性时这一行作用域属性的取值；库级作用域不看
+ */
+const rowScopesOf = (
+  target: RuleTarget,
+  values: readonly unknown[],
+  { databaseScope }: Judgement
+): (string | null)[] => {
+  if (target.scope.kind === 'database') return [scopeKeyOf('', databaseScope)];
+  const { prefix } = target.scope;
+  return [...new Set(values.map(value => scopeKeyOf(prefix, value)))];
+};
 
 const reasonOf = (
   snapshot: RxDBGrantSnapshot,
@@ -109,12 +146,11 @@ const violationsOfRow = (
   target: RuleTarget,
   id: RxDBEntityId,
   values: readonly unknown[],
-  snapshot: RxDBGrantSnapshot
+  judgement: Judgement
 ): PermissionRuleViolation[] => {
   const { metadata, operation, rule } = target;
-  const scopes = [...new Set(values.map(value => scopeKeyOf(target.scope, value)))];
-  return scopes.flatMap(scope => {
-    const reason = reasonOf(snapshot, scope, rule.requires);
+  return rowScopesOf(target, values, judgement).flatMap(scope => {
+    const reason = reasonOf(judgement.snapshot, scope, rule.requires);
     if (reason === undefined) return [];
     return [
       { namespace: metadata.namespace, entity: metadata.name, operation, id, scope, requires: rule.requires, reason }
@@ -122,46 +158,56 @@ const violationsOfRow = (
   });
 };
 
+/** 按属性取作用域时，判定要读的那个属性；库级作用域不读任何属性 */
+const scopePropertyOf = (target: RuleTarget): string | undefined =>
+  target.scope.kind === 'property' ? target.scope.property : undefined;
+
 /** 写后的作用域取值：patch 给了、且属性不是 readonly（会真的写进库）时取 patch，否则沿用前像 */
-const afterValueOf = (target: RuleTarget, before: Row, patch: Row): unknown => {
-  const { property } = target.scope;
+const afterValueOf = (target: RuleTarget, property: string, before: Row, patch: Row): unknown => {
   const writable = target.metadata.propertyMap.get(property)?.readonly !== true;
   return writable && property in patch ? patch[property] : before[property];
 };
 
-const createViolations = (plan: EntityPlan, snapshot: RxDBGrantSnapshot): PermissionRuleViolation[] => {
+const createViolations = (plan: EntityPlan, judgement: Judgement): PermissionRuleViolation[] => {
   const target = plan.create;
   if (!target) return [];
+  const property = scopePropertyOf(target);
   return plan.creates.flatMap(entity =>
-    violationsOfRow(target, entity.id, [valueOf(entity, target.scope.property)], snapshot)
+    violationsOfRow(target, entity.id, property === undefined ? [] : [valueOf(entity, property)], judgement)
   );
 };
 
-const updateViolations = (plan: EntityPlan, preImages: PreImages, snapshot: RxDBGrantSnapshot) => {
+const updateViolations = (plan: EntityPlan, preImages: PreImages, judgement: Judgement) => {
   const target = plan.update;
   if (!target) return [];
+  const property = scopePropertyOf(target);
   return plan.updates.flatMap(({ entity, patch }) => {
+    if (property === undefined) return violationsOfRow(target, entity.id, [], judgement);
     const before = preImages.get(getRxDBEntityIdentityKey(entity.id));
     if (!before) return [];
-    const after = afterValueOf(target, before, patch ?? (getEntityStatus(entity).patch as Row));
-    return violationsOfRow(target, entity.id, [before[target.scope.property], after], snapshot);
+    const after = afterValueOf(target, property, before, patch ?? (getEntityStatus(entity).patch as Row));
+    return violationsOfRow(target, entity.id, [before[property], after], judgement);
   });
 };
 
-const deleteViolations = (plan: EntityPlan, preImages: PreImages, snapshot: RxDBGrantSnapshot) => {
+const deleteViolations = (plan: EntityPlan, preImages: PreImages, judgement: Judgement) => {
   const target = plan.remove;
   if (!target) return [];
+  const property = scopePropertyOf(target);
   return plan.removes.flatMap(entity => {
+    if (property === undefined) return violationsOfRow(target, entity.id, [], judgement);
     const before = preImages.get(getRxDBEntityIdentityKey(entity.id));
-    return before ? violationsOfRow(target, entity.id, [before[target.scope.property]], snapshot) : [];
+    return before ? violationsOfRow(target, entity.id, [before[property]], judgement) : [];
   });
 };
 
-/** 要读前像的 id：有规则的 update 与 delete，去重 */
+/** 要读前像的 id：按属性取作用域的 update 与 delete，去重；库级作用域不读前像 */
 const preImageIdsOf = (plan: EntityPlan): RxDBEntityId[] => {
+  const readsPreImage = (target: RuleTarget | undefined) =>
+    target !== undefined && scopePropertyOf(target) !== undefined;
   const ids = [
-    ...(plan.update ? plan.updates.map(write => write.entity.id) : []),
-    ...(plan.remove ? plan.removes.map(entity => entity.id) : [])
+    ...(readsPreImage(plan.update) ? plan.updates.map(write => write.entity.id) : []),
+    ...(readsPreImage(plan.remove) ? plan.removes.map(entity => entity.id) : [])
   ];
   return [...new Map(ids.map(id => [getRxDBEntityIdentityKey(id), id])).values()];
 };
@@ -199,12 +245,12 @@ const judge = async (
   for (const plan of plans) {
     loaded.push([plan, await readPreImages(repositoryOf(plan.EntityType), preImageIdsOf(plan))]);
   }
-  const snapshot = grants.snapshot;
+  const judgement = judgementOf(grants);
   throwIfDenied(
     loaded.flatMap(([plan, preImages]) => [
-      ...createViolations(plan, snapshot),
-      ...updateViolations(plan, preImages, snapshot),
-      ...deleteViolations(plan, preImages, snapshot)
+      ...createViolations(plan, judgement),
+      ...updateViolations(plan, preImages, judgement),
+      ...deleteViolations(plan, preImages, judgement)
     ])
   );
 };
@@ -266,7 +312,7 @@ export const assertCreateRule = <T extends EntityType>(
   grants: GrantSnapshotSource
 ): void => {
   const plan = planOf(EntityType, { creates: [entity], updates: [], removes: [] });
-  if (plan) throwIfDenied(createViolations(plan, grants.snapshot));
+  if (plan) throwIfDenied(createViolations(plan, judgementOf(grants)));
 };
 
 /**
@@ -318,7 +364,9 @@ export const assertReorderRule = <T extends EntityType>(
 ): void => {
   const target = ruleTargetOf(EntityType, 'update');
   if (!target) return;
+  const property = scopePropertyOf(target);
   const before = getEntityStatus(moving).origin as Row;
-  const after = afterValueOf(target, before, (placement ?? {}) as Row);
-  throwIfDenied(violationsOfRow(target, moving.id, [before[target.scope.property], after], grants.snapshot));
+  const values =
+    property === undefined ? [] : [before[property], afterValueOf(target, property, before, (placement ?? {}) as Row)];
+  throwIfDenied(violationsOfRow(target, moving.id, values, judgementOf(grants)));
 };

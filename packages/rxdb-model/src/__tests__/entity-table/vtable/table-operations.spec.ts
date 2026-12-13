@@ -1,9 +1,10 @@
 import type * as VTable from '@visactor/vtable';
 import type { ListTableConstructorOptions } from '@visactor/vtable';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   collectReorderedIds,
   patchDragIconForReadonlyRows,
+  preserveActionsColumnWidthOnResize,
   syncHeaderSortIcon,
   updateTableRecords
 } from '../../../entity-table/vtable/table-operations.js';
@@ -105,6 +106,109 @@ describe('collectReorderedIds', () => {
   });
 });
 
+describe('preserveActionsColumnWidthOnResize', () => {
+  it('restores the action width after a data column resize', () => {
+    const listeners = new Map<string, (event: { col: number }) => void>();
+    let actionWidth = 140;
+    const table = {
+      colCount: 3,
+      getHeaderField: (col: number) => ['id', 'updatedAt', 'actions'][col],
+      getColWidth: (col: number) => (col === 2 ? actionWidth : 160),
+      setColWidth: vi.fn((_col: number, width: number) => {
+        actionWidth = width;
+      }),
+      on: vi.fn((event: string, callback: (value: { col: number }) => void) => {
+        listeners.set(event, callback);
+      })
+    } as unknown as VTable.ListTable;
+
+    preserveActionsColumnWidthOnResize(table);
+    listeners.get('resize_column')!({ col: 1 });
+    actionWidth = 104;
+    listeners.get('resize_column_end')!({ col: 1 });
+    actionWidth = 104;
+    listeners.get('resize_column_end')!({ col: 2 });
+
+    expect(table.setColWidth).toHaveBeenLastCalledWith(2, 140);
+    expect(actionWidth).toBe(140);
+  });
+
+  describe('复位计时器', () => {
+    /** 三列表格（最后一列是操作列）的替身：`actionWidth` 就是操作列当前的宽度 */
+    function resizableTable() {
+      const listeners = new Map<string, (event: { col: number }) => void>();
+      const state = { actionWidth: 140 };
+      const table = {
+        colCount: 3,
+        getHeaderField: (col: number) => ['id', 'updatedAt', 'actions'][col],
+        getColWidth: (col: number) => (col === 2 ? state.actionWidth : 160),
+        setColWidth: vi.fn((_col: number, width: number) => {
+          state.actionWidth = width;
+        }),
+        on: vi.fn((event: string, callback: (value: { col: number }) => void) => {
+          listeners.set(event, callback);
+        })
+      } as unknown as VTable.ListTable;
+      preserveActionsColumnWidthOnResize(table);
+      const emit = (event: 'resize_column' | 'resize_column_end', col: number) => listeners.get(event)!({ col });
+      return { table, state, emit };
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('复位之前就开始下一次拖动：先清掉上一次的状态，按新拖的列重新捕获操作列宽度', () => {
+      const { state, emit } = resizableTable();
+      emit('resize_column', 1);
+      state.actionWidth = 104;
+      emit('resize_column_end', 1);
+      expect(state.actionWidth).toBe(140);
+
+      // 计时器还没到点：操作列此时的宽度（150）才是下一次拖动要守住的
+      state.actionWidth = 150;
+      emit('resize_column', 0);
+      state.actionWidth = 90;
+      emit('resize_column_end', 0);
+
+      expect(state.actionWidth).toBe(150);
+    });
+
+    it('复位之前就去拖操作列本身：不按上一次的数据列把它拉回旧宽度', () => {
+      const { table, state, emit } = resizableTable();
+      emit('resize_column', 1);
+      emit('resize_column_end', 1);
+      vi.mocked(table.setColWidth).mockClear();
+
+      emit('resize_column', 2);
+      state.actionWidth = 200;
+      emit('resize_column_end', 2);
+
+      expect(table.setColWidth).not.toHaveBeenCalled();
+      expect(state.actionWidth).toBe(200);
+    });
+
+    it('计时器到点之后复位：下一次拖动从头捕获', () => {
+      const { table, state, emit } = resizableTable();
+      emit('resize_column', 1);
+      emit('resize_column_end', 1);
+      vi.runAllTimers();
+      vi.mocked(table.setColWidth).mockClear();
+
+      emit('resize_column', 2);
+      state.actionWidth = 220;
+      emit('resize_column_end', 2);
+
+      expect(table.setColWidth).not.toHaveBeenCalled();
+      expect(state.actionWidth).toBe(220);
+    });
+  });
+});
+
 // ── updateTableRecords ───────────────────────────────────────────────────────
 
 describe('updateTableRecords', () => {
@@ -126,6 +230,22 @@ describe('updateTableRecords', () => {
     // After updateColumns, colCount is still 3, so widths restored
     expect(setColWidth).toHaveBeenCalledWith(1, 120);
     expect(setColWidth).toHaveBeenCalledWith(2, 200);
+  });
+
+  it('操作列更新后重新计算内容宽度，不恢复旧的操作列宽度', () => {
+    const setColWidth = vi.fn();
+    const table = {
+      colCount: 3,
+      getColWidth: vi.fn((col: number) => (col === 1 ? 150 : 100)),
+      setRecords: vi.fn(),
+      updateColumns: vi.fn(),
+      setColWidth
+    } as unknown as VTable.ListTable;
+    const columns = [{ field: 'name' }, { field: 'actions', width: 'auto' }] as TableColumns;
+
+    updateTableRecords(table, [], columns, columns);
+
+    expect(setColWidth).toHaveBeenCalledExactlyOnceWith(1, 150);
   });
 
   it('handles missing field gracefully', () => {

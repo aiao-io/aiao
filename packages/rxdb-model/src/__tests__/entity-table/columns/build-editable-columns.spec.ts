@@ -43,7 +43,7 @@ function makeArgs(record: Record<string, unknown>): StylePropertyFunctionArg {
   return {
     col: 1,
     row: 1,
-    table: { getRecordByCell: vi.fn().mockReturnValue(record) }
+    table: { getRecordByCell: vi.fn().mockReturnValue(record), measureText: vi.fn().mockReturnValue({ width: 36 }) }
   } as unknown as StylePropertyFunctionArg;
 }
 
@@ -424,7 +424,7 @@ describe('buildEditableColumns', () => {
 
     const actions = columns.at(-1) as Record<string, unknown>;
     expect(actions['title']).toBe('Actions');
-    expect(actions['width']).toBe(130); // 带查看按钮 → 更宽
+    expect(actions['width']).toBe('auto');
 
     const iconFn = actions['icon'] as (a: StylePropertyFunctionArg) => unknown[];
     const icons = iconFn(makeArgs({ id: '1' }));
@@ -467,6 +467,21 @@ describe('buildEditableColumns', () => {
     it('没传快照：规则形式的行一律不出删除', () => {
       expect(iconNames(buildEditableColumns(meta), { id: '1', tenantId: 'a' })).toEqual(['view-action']);
     });
+
+    it('库级作用域（US-039）：每一行都按本库的作用域键判，与行上的字段无关', () => {
+      const databaseScoped = makeMeta({
+        access: { scope: 'database' },
+        permissions: { create: { requires: 'edit' }, update: { requires: 'edit' }, delete: { requires: 'edit' } }
+      });
+      const team = RxDBGrantSnapshot.known([{ scope: 'team:t1', permissions: ['read', 'edit'] }], 'app', new Date(0));
+
+      expect(
+        iconNames(buildEditableColumns(databaseScoped, { grants: team, databaseScope: 'team:t1' }), { id: '1' })
+      ).toEqual(['view-action', 'delete-action', 'delete-action']);
+      expect(
+        iconNames(buildEditableColumns(databaseScoped, { grants: team, databaseScope: 'team:t2' }), { id: '1' })
+      ).toEqual(['view-action']);
+    });
   });
 
   it('只读实例（只读检出位，US-313）：属性列与外键列都不可编辑，操作列只剩查看', () => {
@@ -489,10 +504,18 @@ describe('buildEditableColumns', () => {
     expect(names).toEqual(['view-action']);
   });
 
-  it('uses a narrower actions column when the view label is disabled', () => {
+  it('透传操作列最大宽度，不设置最小宽度', () => {
+    const columns = buildEditableColumns(makeMeta(), { actionsMaxWidth: 180 });
+    const actions = columns.at(-1)!;
+    expect(actions.width).toBe('auto');
+    expect(actions.maxWidth).toBe(180);
+    expect(actions.minWidth).toBeUndefined();
+  });
+
+  it('关闭查看按钮后仍按剩余操作内容自动计算列宽', () => {
     const columns = buildEditableColumns(makeMeta(), { viewLabel: '' });
     const actions = columns.at(-1) as Record<string, unknown>;
-    expect(actions['width']).toBe(100);
+    expect(actions['width']).toBe('auto');
 
     const iconFn = actions['icon'] as (a: StylePropertyFunctionArg) => unknown[];
     expect(iconFn(makeArgs({ id: '1' }))).toHaveLength(2); // 仅删除

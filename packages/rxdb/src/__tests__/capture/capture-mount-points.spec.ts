@@ -249,7 +249,8 @@ function createPassthroughHook(): WorkingTreeCaptureHook {
     interceptSwitchBranch: (host, next, options) => next(options),
     interceptBulkWrite: (host, next) => next(),
     gateRawWrite: (sql, execute) => Promise.resolve(execute()),
-    gateExternalNotify: (entityName, namespace, notify) => notify()
+    gateExternalNotify: (entityName, namespace, notify) => notify(),
+    assertWritePreconditions: () => Promise.resolve()
   };
 }
 

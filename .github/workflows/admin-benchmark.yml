@@ -1,0 +1,98 @@
+name: Admin scale benchmark
+
+# 工作台目标规模复测（ADMIN-US-248 AC#1），只手动运行：规模基准要起数据库与 Edge Runtime 容器、批量造 5 万个主干版本，
+# 不在多人共用的开发机上跑。两个规模在一个 job 里先后跑，各起一个一次性的 supabase/postgres 容器（与集成测试、e2e 栈同一镜像）
+# 与 supabase/edge-runtime 容器（与线上同限额），被测命令全部经 Edge Function；脚本见
+# rxdb-admin-template/packages/collaboration/scripts/workbench-scale-benchmark.mjs。
+# 最后一步把目标规模与 1000 个版本的结果并排写进运行摘要，门槛项有超标时失败；两份结果 JSON 与摘要都作为 artifact 保留。
+#
+# 触发：gh workflow run admin-benchmark.yml --ref <分支> [-f samples=200] [-f cap_tiers=10000,5000]
+# workflow_dispatch 要求默认分支上有本文件：合入默认分支之前在工作分支上验证时，临时加一个只针对该分支的 push 触发。
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: 目标规模的主干版本数
+        required: false
+        default: '50000'
+      samples:
+        description: 每项的样本数（取 p95）
+        required: false
+        default: '200'
+      cap_tiers:
+        description: 合并已推送的分支的合并总量档位（逗号分隔，门槛按最大一档判定）
+        required: false
+        default: '10000'
+      cap_samples:
+        description: 合并总量每档的样本数
+        required: false
+        default: '200'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: true
+  NX_DAEMON: false
+  NX_NO_CLOUD: true
+  NODE_OPTIONS: --max-old-space-size=6144
+
+jobs:
+  scale:
+    name: scale benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      TARGET_VERSIONS: ${{ inputs.versions || '50000' }}
+      BENCH_SCALE_SAMPLES: ${{ inputs.samples || '200' }}
+      BENCH_SCALE_CAP_TIERS: ${{ inputs.cap_tiers || '10000' }}
+      BENCH_SCALE_CAP_SAMPLES: ${{ inputs.cap_samples || '200' }}
+      BENCH_LABEL: ${{ github.sha }} run ${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+      - uses: ./.github/actions/setup-workspace
+        with:
+          free-disk: 'true'
+      - uses: ./.github/actions/nx-cache-restore
+
+      - name: Pull images
+        run: |
+          docker pull -q supabase/postgres:17.6.1.136
+          docker pull -q supabase/edge-runtime:v1.74.0
+          nproc; free -g; df -h / | tail -1
+
+      # 两个规模在同一台 runner 上先后跑，增幅不受 runner 之间的硬件差异影响
+      - name: Run 1000-version baseline
+        env:
+          BENCH_SCALE_VERSIONS: '1000'
+          BENCH_OUT: ${{ github.workspace }}/scale-1000.json
+        run: pnpm exec nx run admin-collaboration:benchmark-scale --output-style=stream
+
+      - name: Run target scale
+        env:
+          BENCH_SCALE_VERSIONS: ${{ env.TARGET_VERSIONS }}
+          BENCH_OUT: ${{ github.workspace }}/scale-target.json
+        run: pnpm exec nx run admin-collaboration:benchmark-scale --output-style=stream
+
+      - name: Compare against the budget table
+        run: |
+          set -o pipefail
+          node rxdb-admin-template/packages/collaboration/scripts/workbench-scale-report.mjs scale-target.json scale-1000.json \
+            | tee scale-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: admin-scale-benchmark
+          path: |
+            scale-target.json
+            scale-1000.json
+            scale-summary.md
+          retention-days: 30
+          if-no-files-found: warn

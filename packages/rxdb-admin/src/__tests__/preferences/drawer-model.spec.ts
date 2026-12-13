@@ -109,12 +109,28 @@ describe('buildDrawerModel', () => {
       options: [
         { value: 'sidebar-nav', label: '侧栏导航' },
         { value: 'header-sidebar-nav', label: '顶栏 + 侧栏' },
-        { value: 'header-nav', label: '顶部导航' },
-        { value: 'full-content', label: '全屏内容' }
+        { value: 'header-nav', label: '顶部导航' }
       ]
     });
     expect(row('tabbar.styleType').control).toMatchObject({ preview: 'tabbar' });
     expect(row('transition.name').control).toMatchObject({ preview: 'transition' });
+  });
+
+  it('切换动画是六张卡片（无动画在最前），不再有单独的启用开关；卡片始终可点', () => {
+    const { row, model } = build();
+    const control = row('transition.name').control as { options: readonly { value: string; label: string }[] };
+    expect(control.options.map(option => [option.value, option.label])).toEqual([
+      ['none', '无动画'],
+      ['fade', '淡入'],
+      ['fade-slide', '滑入'],
+      ['fade-up', '上浮'],
+      ['fade-down', '下沉'],
+      ['fade-scale', '缩放']
+    ]);
+    expect(row('transition.name').enabled).toBe(true);
+    const paths = model.flatMap(tab => tab.sections.flatMap(section => section.rows.map(entry => entry.path)));
+    expect(paths).not.toContain('transition.enable');
+    expect(paths).toEqual(expect.arrayContaining(['transition.progress', 'transition.loading']));
   });
 
   it('动态来源：语言与时区选项来自输入，labelKey 与字面量都能解析', () => {

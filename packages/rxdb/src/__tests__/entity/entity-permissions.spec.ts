@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { EntityBase } from '../../entity/entity-base.js';
 import {
+  assertRxDBAccessOptions,
   assertSystemEntityPermissions,
   getEntityPermission,
   SYSTEM_ENTITY_PERMISSIONS
@@ -201,5 +202,25 @@ describe('US-027 AC#5 插件贡献的系统表必须声明完整', () => {
     rxdb.use(plugin);
 
     expect(() => rxdb.init()).toThrow(/rxdb\.UndeclaredProbe/);
+  });
+});
+
+describe('US-039 实例的库级作用域选项', () => {
+  const circular: Record<string, unknown> = { scope: 'team:t1' };
+  circular['self'] = circular;
+
+  it.each([
+    ['环状对象', circular, /\{ scope: "team:t1", self: object \}/],
+    ['带 BigInt 的值', { scope: 1n }, /\{ scope: bigint \}/],
+    ['作用域键为空串', { scope: '' }, /\{ scope: "" \}/],
+    ['不是对象', 'team:t1', /got "team:t1"/],
+    ['null', null, /got null/]
+  ])('%s：一律抛 RxDBError，报错写明收到的形状', (_label, access, shape) => {
+    expect(() => assertRxDBAccessOptions(access)).toThrow(RxDBError);
+    expect(() => assertRxDBAccessOptions(access)).toThrow(shape);
+  });
+
+  it('恰好一个非空字符串 scope 放行', () => {
+    expect(() => assertRxDBAccessOptions({ scope: 'team:t1' })).not.toThrow();
   });
 });

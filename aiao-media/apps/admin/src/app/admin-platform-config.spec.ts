@@ -324,13 +324,13 @@ it('未修正的小数积分不能按旧积分保存，改成整数后可重试'
   )!;
   const credits = field.querySelector('input')!;
   credits.value = '1.5';
-  credits.dispatchEvent(new Event('change'));
+  credits.dispatchEvent(new Event('input', { bubbles: true }));
   button('保存能力').click();
   await fixture.whenStable();
   expect(writes).toBe(0);
   expect(root.querySelector('[role=alert]')?.textContent).toContain('每次积分');
   credits.value = '3';
-  credits.dispatchEvent(new Event('change'));
+  credits.dispatchEvent(new Event('input', { bubbles: true }));
   button('保存能力').click();
   await fixture.whenStable();
   expect(writes).toBe(1);

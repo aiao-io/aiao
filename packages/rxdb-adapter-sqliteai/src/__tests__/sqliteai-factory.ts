@@ -99,19 +99,22 @@ export const sqliteaiFactory: AdapterFactory = {
 async function createSqliteaiAdapter(options?: Record<string, unknown>): Promise<QueryCountingSqliteaiAdapter> {
   const rawOptions = (options ?? {}) as SqliteaiOptions & {
     entities?: EntityType[];
+    /** 本库所属的作用域（US-039） */
+    access?: { readonly scope: string };
     persistent?: boolean;
     plugins?: readonly Plugin[];
     remoteAdapter?: string;
   };
   // `remoteAdapter` 与 `plugins` 必须在这里解构出去，不能留在 `adapterOptions` 里：那个对象整个
   // 展进 `SqliteaiOptions`，多带一个它不认识的键。
-  const { entities: entitiesOption, persistent, plugins = [], remoteAdapter, ...adapterOptions } = rawOptions;
+  const { entities: entitiesOption, persistent, plugins = [], remoteAdapter, access, ...adapterOptions } = rawOptions;
   const entities = (entitiesOption ?? []).slice();
   const dbName = `sqliteai-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const rxdb = new RxDB({
     dbName,
     context: { userId: 'userId' },
     entities,
+    ...(access === undefined ? {} : { access }),
     sync: {
       local: { adapter: 'sqliteai' },
       // 捕获侧一致性调用点要传 remote：清单里的 QueryCache 实体要求**库级** sync 两侧齐全，

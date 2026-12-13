@@ -747,11 +747,11 @@ describe('挂载点 3：switchBranch —— 拒绝在 next() 之前', () => {
   it('分支物化声明 ⇒ 照常切，但不产生任何单元、不推 revision', async () => {
     const stage = scene();
     stage.runtime.bindMountTarget(stage.target);
-    // 登记表 #1：`VersionManager.ts·switchBranch·branch_materialization` → `projection_rewrite`。
+    // 登记表 #1：`VersionManager.ts·#switch_once·branch_materialization` → `projection_rewrite`。
     // 判成 reject 的话，切分支这件事本身会失败。
     declareTrustedWrite(stage.target, {
       file: 'VersionManager.ts',
-      symbol: 'switchBranch',
+      symbol: '#switch_once',
       intent: TrustedWriteIntent.branch_materialization
     });
 
@@ -766,7 +766,7 @@ describe('挂载点 3：switchBranch —— 拒绝在 next() 之前', () => {
     stage.runtime.bindMountTarget(stage.target);
     declareTrustedWrite(stage.target, {
       file: 'VersionManager.ts',
-      symbol: 'switchBranch',
+      symbol: '#switch_once',
       intent: TrustedWriteIntent.branch_materialization
     });
 

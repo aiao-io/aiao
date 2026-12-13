@@ -1,0 +1,124 @@
+import { defineConfig, type PlaywrightTestConfig } from '@playwright/test';
+
+/**
+ * 三端协作 E2E 的两种目标：
+ * - 本机拓扑（默认）：`scripts/browser-server.mjs` 托管三端产物（默认 8306～8308）、起命令入口（`ADMIN_E2E_COMMANDS` 选 Node 或 Edge）
+ *   并提供夹具（8309），连本机隔离 Supabase 栈；`ADMIN_E2E_PORT_BASE` 另起一组端口、`ADMIN_E2E_OUTPUT_DIR` 另用一个输出目录，
+ *   可以与另一次运行并行；
+ * - 已部署目标（`ADMIN_E2E_TARGET=deployed`，ADMIN-US-217 AC#5）：三端都打部署出的前端地址（`ADMIN_E2E_WEB_URLS`，按 React、
+ *   Angular、Vue 的顺序以逗号分隔），不起 browser-server.mjs，只起 `scripts/deployed-fixtures.mjs`（夹具经部署栈的管理接口准备，
+ *   端口 `ADMIN_E2E_FIXTURES_PORT`）。另有几个只在这个目标下的项目：`rls`（PostgREST 层的 RLS 矩阵，不用浏览器）、`otp-<端>`
+ *   （真实发信的验证码登录与过期，需要 `ADMIN_E2E_MAIL_URL` 与 `ADMIN_E2E_OTP_EXPIRY_SECONDS`）与 `smoke-<端>`（回滚后的冒烟，
+ *   需要 `ADMIN_E2E_SMOKE_*`）。带 `@local-fixture` 的用例使用预演数据或专用前端构建，仅在本机拓扑运行。
+ * 用例经 `ADMIN_E2E_FIXTURES` 找到夹具服务，这里按目标设好，worker 进程继承。
+ */
+const deployed = process.env['ADMIN_E2E_TARGET'] === 'deployed';
+const frameworks = ['react', 'angular', 'vue'];
+/** 只在已部署目标下运行的用例文件。 */
+const deployedOnly = /deployed-(rls|otp|smoke)\.spec\.ts$/;
+/** ADMIN-US-226 的验证用例（`e2e/validation/`）：只由验证入口运行。 */
+const validationOnly = /validation\/.*\.spec\.ts$/;
+const validation = process.env['ADMIN_E2E_VALIDATION'] === '1';
+/** ADMIN-US-279 的误授权用例：对整个一次性栈做整库授权，只在单独的入口（`ADMIN_E2E_GUARD=1`）下出现，不与浏览器用例同栈并行。 */
+const guardOnly = /projection-guard\.spec\.ts$/;
+const guard = process.env['ADMIN_E2E_GUARD'] === '1';
+
+/** 本机拓扑的起始端口（`ADMIN_E2E_PORT_BASE`，默认 8306）：三端、夹具、命令入口与验证页依次占用之后的六个，见 `browser-server.mjs`。 */
+const portBase = Number(process.env['ADMIN_E2E_PORT_BASE'] ?? '8306');
+const local = (offset: number) => `http://127.0.0.1:${portBase + offset}`;
+
+function target(): Pick<PlaywrightTestConfig, 'webServer' | 'projects'> {
+  if (!deployed) {
+    process.env['ADMIN_E2E_FIXTURES'] = local(3);
+    return {
+      webServer: {
+        command: 'node scripts/browser-server.mjs',
+        // 测试服务只打印就绪行（含命令入口的运行模式与地址，见 ADMIN_E2E_COMMANDS）与错误，进测试日志便于核对跑的是哪个入口
+        stdout: 'pipe',
+        url: local(0),
+        reuseExistingServer: false,
+        gracefulShutdown: { signal: 'SIGTERM', timeout: 15000 },
+        timeout: 90000
+      },
+      projects: [
+        ...frameworks.map((name, index) => ({
+          name,
+          testIgnore: [deployedOnly, validationOnly, guardOnly],
+          use: { baseURL: local(index) }
+        })),
+        // 英文一遍（各故事 AC 的「界面语言中文与英文各一遍」）：浏览器语言 en-US，只跑带 @bilingual 标签的用例，
+        // 三端比对按语言分组（scripts/framework-parity.mjs）
+        ...frameworks.map((name, index) => ({
+          name: `${name}-en`,
+          grep: /@bilingual/,
+          testIgnore: [deployedOnly, validationOnly, guardOnly],
+          use: { baseURL: local(index), locale: 'en-US' }
+        })),
+        // ADMIN-US-226 的技术验证：只在验证入口（ADMIN_E2E_VALIDATION=1）下出现，打测试专用页，不计入三端比对
+        ...(validation ? [{ name: 'validation', testMatch: validationOnly, use: { baseURL: local(5) } }] : []),
+        // ADMIN-US-279 AC#1～AC#3：经 PostgREST 的误授权用例，只在它自己的入口（ADMIN_E2E_GUARD=1）下出现，不计入三端比对
+        ...(guard ? [{ name: 'guard', testMatch: guardOnly, use: { baseURL: local(0) } }] : [])
+      ]
+    };
+  }
+  const urls = (process.env['ADMIN_E2E_WEB_URLS'] ?? '').split(',').filter(Boolean);
+  const port = Number(process.env['ADMIN_E2E_FIXTURES_PORT']);
+  if (urls.length !== frameworks.length || !Number.isInteger(port))
+    throw new Error(
+      'ADMIN_E2E_TARGET=deployed needs ADMIN_E2E_WEB_URLS (react,angular,vue) and ADMIN_E2E_FIXTURES_PORT'
+    );
+  process.env['ADMIN_E2E_FIXTURES'] = `http://127.0.0.1:${port}`;
+  return {
+    webServer: {
+      command: 'node scripts/deployed-fixtures.mjs',
+      stdout: 'pipe',
+      url: `http://127.0.0.1:${port}/__ready`,
+      reuseExistingServer: false,
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 15000 },
+      timeout: 60000
+    },
+    projects: [
+      ...frameworks.map((name, index) => ({
+        name,
+        testIgnore: [deployedOnly, validationOnly, guardOnly],
+        grepInvert: /@local-fixture\b/,
+        use: { baseURL: urls[index] }
+      })),
+      { name: 'rls', testMatch: /deployed-rls\.spec\.ts$/, use: { baseURL: urls[0] } },
+      ...frameworks.map((name, index) => ({
+        name: `otp-${name}`,
+        testMatch: /deployed-otp\.spec\.ts$/,
+        use: { baseURL: urls[index] }
+      })),
+      ...frameworks.map((name, index) => ({
+        name: `smoke-${name}`,
+        testMatch: /deployed-smoke\.spec\.ts$/,
+        use: { baseURL: urls[index] }
+      }))
+    ]
+  };
+}
+
+const report = process.env['ADMIN_E2E_REPORT'];
+export default defineConfig({
+  testDir: './e2e',
+  // 用例经 `@aiao/rxdb-plugin-working-tree/exchange` 形成平台交换记录（ADMIN-US-221）。这份 tsconfig 不带 tsconfig.base.json 的 paths：
+  // 工作区包按包的 exports 解析到各自的 dist（与 Node 服务、Edge 产物一致），不把平台源码交给 Playwright 逐文件转译。
+  tsconfig: './e2e/tsconfig.json',
+  // 并行的另一次运行（另一组端口）用另一个输出目录，开跑时不清掉这次的失败现场
+  outputDir: process.env['ADMIN_E2E_OUTPUT_DIR'] ?? 'test-results',
+  fullyParallel: false,
+  workers: 1,
+  timeout: 90000,
+  use: {
+    headless: true,
+    locale: 'zh-CN',
+    actionTimeout: 10000,
+    navigationTimeout: 20000,
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure'
+  },
+  // 已部署目标另写 JSON 报告（`ADMIN_E2E_REPORT`），验收脚本据此把结果与发布 ID 一起记进证据
+  reporter: report ? [['list'], ['json', { outputFile: report }]] : [['list']],
+  ...target()
+});

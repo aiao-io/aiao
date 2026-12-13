@@ -31,7 +31,7 @@ interface TreeProps {
   readonly nodes: readonly Node[];
   readonly activeId: string | undefined;
   readonly open: ReadonlySet<string>;
-  readonly onToggle: (id: string, siblings: readonly string[]) => void;
+  readonly onToggle: (id: string) => void;
   readonly extra: RenderMenuExtra | undefined;
 }
 
@@ -63,7 +63,6 @@ function MenuLink({
 }
 
 function MenuItems({ nodes, activeId, open, onToggle, extra }: TreeProps): ReactElement {
-  const siblings = nodes.filter(node => node.children?.length).map(node => node.id);
   return (
     <>
       {nodes.map(node =>
@@ -73,7 +72,7 @@ function MenuItems({ nodes, activeId, open, onToggle, extra }: TreeProps): React
               <summary
                 onClick={event => {
                   event.preventDefault();
-                  onToggle(node.id, siblings);
+                  onToggle(node.id);
                 }}
               >
                 <span className='admin-menu-icon'>{node.icon}</span>
@@ -129,7 +128,7 @@ export interface MenuTreeProps {
 }
 
 /**
- * 侧栏菜单树：分组可折叠（手风琴由偏好控制），当前页高亮，折叠为图标轨时压平。
+ * 侧栏菜单树：分组可折叠，当前页高亮，折叠为图标轨时压平。
  * @param props - 菜单与形态。
  * @returns 菜单元素。
  */
@@ -167,9 +166,7 @@ export function MenuTree({ nodes, rail, extra }: MenuTreeProps): ReactElement {
           activeId={activeId}
           open={open}
           extra={extra}
-          onToggle={(id, siblings) =>
-            setOpen(current => toggleGroup(current, id, siblings, prefs.navigation.accordion))
-          }
+          onToggle={id => setOpen(current => toggleGroup(current, id))}
         />
       }
     </ul>

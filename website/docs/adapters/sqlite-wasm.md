@@ -22,6 +22,8 @@ npm install @aiao/rxdb @aiao/rxdb-adapter-sqlite-wasm @subframe7536/sqlite-wasm@
 | `opfs`       | OPFS `OPFSCoopSyncVFS`         | **必须 Worker** | 专用 Worker 中使用同步访问句柄 |
 | `fs-handle`  | 本地文件 `OPFSAnyContextVFS`   | 主线程 / Worker | OPFS FileHandle 或本地文件     |
 
+`idb` 与 `idb-memory` 都把库存成 `<库名>.sqlite.db`（同一套 IndexedDB 存储布局），库名（`rxdb.config.dbName`，含 `@0_1` 后缀）至多 46 字节（`SQLITE_WASM_IDB_MAX_DATABASE_NAME_BYTES`）：SQLite 要给回滚日志的 `-journal` 后缀留位置，路径连同它不能超过 VFS 的 64 字节。超出时连接在打开库之前报 `RxDBAdapterSqliteError`，写明上限与实际长度。按身份派生库名时把这个常量交给 `getRxDBIdentityDatabaseName` 的 `maxBytes`。
+
 ## 基础使用
 
 ```typescript

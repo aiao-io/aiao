@@ -5,7 +5,13 @@
  * 在实体表格上方提供筛选栏插槽（`filterBar`）与空态插槽（`emptyState`），
  * 透传全部事件给内部 {@link EntityTable}，并渲染筛选状态栏（filtered / total 计数）。
  */
-import type { BatchChangeItem, CellChangeEvent, EntityTableRecord, RowMoveEvent } from '@aiao/rxdb-model';
+import type {
+  BatchChangeItem,
+  CellChangeEvent,
+  EntityTableRecord,
+  RestoreRowFocusOptions,
+  RowMoveEvent
+} from '@aiao/rxdb-model';
 import type { ListTable, ListTableConstructorOptions } from '@visactor/vtable';
 import { computed, ref } from 'vue';
 import EntityTable from './EntityTable.vue';
@@ -106,13 +112,19 @@ const restoreRecords = (): void => {
   entityTable.value?.restoreRecords();
 };
 
+/** 关闭由行级键盘入口打开的对话框后把焦点放回原来那一行（委托给内部 EntityTable） */
+const restoreRowFocus = (options?: RestoreRowFocusOptions): void => {
+  entityTable.value?.restoreRowFocus(options);
+};
+
 defineExpose({
   entityTable,
   statusText,
   tableInstance,
   changeCellValue,
   redrawTheme,
-  restoreRecords
+  restoreRecords,
+  restoreRowFocus
 });
 </script>
 
@@ -164,7 +176,8 @@ defineExpose({
 
 <style scoped>
 .rxdb-query-table {
-  display: block;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   height: 100%;
 }

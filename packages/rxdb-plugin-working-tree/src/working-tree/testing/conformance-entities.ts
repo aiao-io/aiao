@@ -83,6 +83,12 @@ export const WORKING_TREE_CONFORMANCE_USER_ID = 'userId';
   properties: [
     { name: 'title', type: PropertyType.string },
     { name: 'body', type: PropertyType.string, nullable: true }
+  ],
+  checks: [
+    {
+      name: 'title_differs_from_body',
+      rule: { combinator: 'and', rules: [{ field: 'title', operator: '!=', ref: 'body' }] }
+    }
   ]
 })
 export class ConformanceNote extends EntityBase {

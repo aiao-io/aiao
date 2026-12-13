@@ -1,7 +1,7 @@
 ---
 id: US-516
 title: EBOM ↔ MBOM 映射与差异对比
-status: In Review
+status: Done
 priority: Low
 epic: epic-009-bom-domain-model
 created: 2026-09-22

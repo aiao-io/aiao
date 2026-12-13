@@ -1,9 +1,11 @@
 import type { FieldFormat, FieldOptions } from '@aiao/rxdb';
 import type { ColumnDefine, StylePropertyFunctionArg } from '@visactor/vtable/es/ts-types/index.js';
+import { dateFieldDisplay } from '../../entity-date.utils.js';
 import type { RelatedEntityItem } from '../../entity-form/interfaces.js';
 import { formatEntityFieldValue, parseEntityFieldValue } from '../../entity-value.utils.js';
 import { modelText, type ModelI18n } from '../../i18n.js';
 import { ColorEditor } from '../editors/color-editor.js';
+import { DateEditor } from '../editors/date-editor.js';
 import { EnumEditor, type EnumItem } from '../editors/enum-editor.js';
 import { KeyValueEditor } from '../editors/key-value-editor.js';
 import { MultiSelectEditor } from '../editors/multiselect-editor.js';
@@ -17,6 +19,7 @@ import { COLUMN_READONLY_KEY } from './column-writable.js';
 export const DELETE_COLOR = 'var(--entity-table-delete, #ef4444)';
 
 const DELETE_FALLBACK_COLOR = '#ef4444';
+const DELETE_LABEL_FONT = { fontSize: 12, fontFamily: 'sans-serif' };
 const SAFE_COLOR = /^[#\w(),.\-\s/%]+$/;
 
 // ── PropertyType 列构建器 ──────────────────────────────────────────────────────
@@ -109,6 +112,16 @@ export interface KVSchemaEntry {
   /** 是否可以为 null */
   nullable?: boolean;
 }
+
+/**
+ * 数字列是否按语言格式化显示。
+ *
+ * @remarks
+ * `number` 这一种 format 只带取值边界（`min` / `max` / `step`），没有显示语义：带上它是为了让编辑器与校验
+ * 知道边界，不该让表格从本地化的「1,234」退成原值「1234」。其余数字类 format（货币、百分比、评分、时长）
+ * 各有自己的显示规则，仍交给 {@link formatEntityFieldValue}。
+ */
+const localizesNumber = (format: FieldFormat | undefined): boolean => !format || format.kind === 'number';
 
 /**
  * 格式化日期值为本地字符串
@@ -321,7 +334,17 @@ export function buildPropertyColumn(config: PropertyColumnConfig): ColumnDefine 
       col['fieldFormat'] = (r: Record<string, unknown>) =>
         format ? formatEntityFieldValue('date', r[field], format) : formatDateValue(r[field], i18n);
       applyDefaultSizes(col, type, config.width);
-      if (!columnReadonly) col['editor'] = makeEditorForReadonly('date-editor');
+      if (!columnReadonly) {
+        // 纯日期 / 纯时间列各用一个对应显示方式的编辑器；日期时间列用全局注册的 date-editor
+        const display = dateFieldDisplay({ format });
+        if (display === 'datetime') {
+          col['editor'] = makeEditorForReadonly('date-editor');
+        } else {
+          const dateInst = new DateEditor(display);
+          col['editor'] = ((args: StylePropertyFunctionArg) =>
+            isReadonly(getCellRecord(args)) ? undefined : dateInst) as ColumnDefine['editor'];
+        }
+      }
       break;
 
     case 'stringArray': {
@@ -391,7 +414,7 @@ export function buildPropertyColumn(config: PropertyColumnConfig): ColumnDefine 
 
     case 'number':
       col['fieldFormat'] = (r: Record<string, unknown>) =>
-        i18n?.formatNumber && !format && typeof r[field] === 'number' ?
+        i18n?.formatNumber && localizesNumber(format) && typeof r[field] === 'number' ?
           i18n.formatNumber(r[field] as number)
         : formatEntityFieldValue('number', r[field], format);
       applyDefaultSizes(col, type, config.width);
@@ -409,7 +432,7 @@ export function buildPropertyColumn(config: PropertyColumnConfig): ColumnDefine 
 
     case 'integer':
       col['fieldFormat'] = (r: Record<string, unknown>) =>
-        i18n?.formatNumber && !format && typeof r[field] === 'number' ?
+        i18n?.formatNumber && localizesNumber(format) && typeof r[field] === 'number' ?
           i18n.formatNumber(r[field] as number)
         : formatEntityFieldValue('integer', r[field], format);
       applyDefaultSizes(col, type, config.width);
@@ -615,9 +638,10 @@ export function makeViewIcons(): unknown[] {
  * 生成删除按钮的图标选项（SVG 图标 + 文字标签）
  *
  * @param label 删除按钮文字
+ * @param labelWidth 文字实测宽度，供自动列宽计算使用
  * @returns 图标选项数组
  */
-export function makeDeleteIcons(label: string): unknown[] {
+export function makeDeleteIcons(label: string, labelWidth?: number): unknown[] {
   const deleteColor = resolveDeleteColor();
 
   return [
@@ -635,10 +659,11 @@ export function makeDeleteIcons(label: string): unknown[] {
     {
       type: 'text',
       content: label,
+      width: labelWidth,
       name: 'delete-action',
       positionType: 'contentLeft',
       cursor: 'pointer',
-      style: { fill: deleteColor, fontSize: 12 },
+      style: { fill: deleteColor, ...DELETE_LABEL_FONT },
       hover: { bgColor: 'rgba(239,68,68,0.12)' }
     }
   ];
@@ -661,6 +686,35 @@ export const switchDisabledForReadonly: SwitchDisableCallback = (args: StyleProp
  */
 export type RecordDeletePredicate = (record: Readonly<Record<string, unknown>>) => boolean;
 
+/** 行内操作：查看（打开详情）与删除，名字与画布图标 `view-action` / `delete-action` 一一对应。 */
+export type EntityRowAction = 'view' | 'delete';
+
+/** 操作列上登记的行内操作判定（键盘入口读它，与画布图标同一份判定）。 */
+interface RowActionsSpec {
+  readonly view: boolean;
+  readonly canDelete: RecordDeletePredicate;
+}
+
+/** 操作列定义上存放 {@link RowActionsSpec} 的键。 */
+const ROW_ACTIONS_KEY = '__rowActions';
+
+/**
+ * 某一行可用的行内操作：与操作列给这一行画出的图标同一判定。
+ *
+ * @param columns 表格列定义
+ * @param record 行记录
+ * @returns 按画布图标顺序排列的行内操作；表格没有操作列时为空
+ */
+export function getRowActions(
+  columns: readonly Record<string, unknown>[],
+  record: Readonly<Record<string, unknown>>
+): EntityRowAction[] {
+  const spec = columns.find(column => ROW_ACTIONS_KEY in column)?.[ROW_ACTIONS_KEY] as RowActionsSpec | undefined;
+  if (!spec) return [];
+  const actions: EntityRowAction[] = spec.view ? ['view'] : [];
+  return spec.canDelete(record) ? [...actions, 'delete'] : actions;
+}
+
 /**
  * 操作列：可选包含查看（view）和删除按钮
  *
@@ -668,29 +722,32 @@ export type RecordDeletePredicate = (record: Readonly<Record<string, unknown>>) 
  * @param deleteLabel 删除按钮文案
  * @param canDelete 逐行判定是否出删除按钮；与行是否只读无关（`update: 'system'` 的实体行只读仍可删）
  * @param viewLabel 查看按钮文案（可选，不传则只显示删除按钮，不可删的行因此无图标）
+ * @param options 操作列宽度选项，仅允许配置最大宽度
  * @returns 操作列定义（不承载实体数据，带列级只读标记，粘贴 / 清空不写入）
  */
 export function actionsColumn(
   title: string,
   deleteLabel: string,
   canDelete: RecordDeletePredicate,
-  viewLabel?: string
+  viewLabel?: string,
+  options: Pick<ColumnDefine, 'maxWidth'> = {}
 ): ColumnDefine {
-  const width = viewLabel ? 130 : 100;
   const col: ColumnDefine & Record<string, unknown> = {
     field: 'actions',
     title,
-    width,
-    maxWidth: width,
-    minWidth: width,
+    width: 'auto',
+    maxWidth: options.maxWidth,
     disableSelect: true,
     disableHeaderSelect: true,
     icon: ((args: StylePropertyFunctionArg) => {
       const record = getCellRecord(args);
       const viewIcons = viewLabel ? makeViewIcons() : [];
-      return record && canDelete(record) ? [...viewIcons, ...makeDeleteIcons(deleteLabel)] : viewIcons;
+      return record && canDelete(record) ?
+          [...viewIcons, ...makeDeleteIcons(deleteLabel, args.table.measureText(deleteLabel, DELETE_LABEL_FONT).width)]
+        : viewIcons;
     }) as ColumnDefine['icon']
   };
   col[COLUMN_READONLY_KEY] = true;
+  col[ROW_ACTIONS_KEY] = { view: Boolean(viewLabel), canDelete } satisfies RowActionsSpec;
   return col;
 }

@@ -1,7 +1,7 @@
 ---
 id: US-517
 title: 可配置销售 BOM：特征、选项与选择条件
-status: In Review
+status: Done
 priority: Low
 epic: epic-009-bom-domain-model
 created: 2026-09-22

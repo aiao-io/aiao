@@ -223,9 +223,9 @@ describe('已有会话时的 commit CAS 失败：两边都保留，conflicted �
   it('CommitOptions 上没有任何「选一边」的开关', () => {
     // 键集而不是点名：`force` / `theirs` / `ours` / `strategy` 只是几个想得到的名字。
     // 这五个之外的任何一个键，都是在问「冲突时听谁的」——而 v1 的答案是「听用户的，
-    // 而用户不在这个函数的参数表里」。
+    // 而用户不在这个函数的参数表里」。`limit`（US-324）只是单个提交的上限，与冲突时听谁的无关。
     expectTypeOf<keyof CommitOptions>().toEqualTypeOf<
-      'expectedBranch' | 'expectedHeadRevision' | 'expectedWorkingTreeRevision' | 'authorId' | 'operationId'
+      'expectedBranch' | 'expectedHeadRevision' | 'expectedWorkingTreeRevision' | 'authorId' | 'operationId' | 'limit'
     >();
   });
 

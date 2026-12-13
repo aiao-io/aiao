@@ -1,3 +1,4 @@
+import { Button } from '@ui-sdk/react/button';
 import { useModelI18n } from '../../i18n.js';
 /**
  * @fileoverview 子查询构建器组件（Angular `SubqueryBuilderComponent` 的 React 移植）。
@@ -162,12 +163,12 @@ export function SubqueryBuilder({
   };
 
   return (
-    <div className='rxdb-subquery-builder subquery-builder border-base-300 bg-base-200/50 p-2'>
+    <div className='rxdb-subquery-builder subquery-builder border-base-300 bg-base-200/50 border-l-2 p-2'>
       {!hasRules ?
         <div className='text-base-content/60 flex items-center gap-2'>
-          <button className='btn btn-ghost btn-xs' onClick={handleAddFirstRule} type='button'>
+          <Button className='btn btn-ghost btn-xs' onClick={handleAddFirstRule} type='button'>
             {t('text.cb29450db8')}
-          </button>
+          </Button>
           <span className='text-xs opacity-50'>{t('text.3d5c3c3dba')}</span>
         </div>
       : <>
@@ -184,9 +185,9 @@ export function SubqueryBuilder({
             onUpdateRule={onUpdateRule}
           />
           <div className='mt-2 flex justify-end'>
-            <button className='btn btn-ghost btn-xs text-error' onClick={handleClear} type='button'>
+            <Button className='btn btn-ghost btn-xs text-error' onClick={handleClear} type='button'>
               {t('text.1ef3de06b3')}
-            </button>
+            </Button>
           </div>
         </>
       }

@@ -43,16 +43,22 @@ describe('EntityDialog（真实组件）', () => {
     const { pane } = renderDialog();
     const toggle = pane.querySelector('[aria-label="全屏"]') as HTMLElement;
 
+    pane.style.maxHeight = 'calc(100dvh - 1rem)';
+
     fireEvent.click(toggle);
     expect(pane.querySelector('[aria-label="退出全屏"]')).toBeTruthy();
     expect(pane.style.width).toBe('100vw');
     expect(pane.style.height).toBe('100vh');
+    expect(pane.style.maxHeight).toBe('none');
+    expect(pane.style.translate).toBe('none');
 
     fireEvent.click(pane.querySelector('[aria-label="退出全屏"]') as HTMLElement);
     expect(pane.querySelector('[aria-label="全屏"]')).toBeTruthy();
     // 还原到存档的内联样式（存档时 width 为 720px）
     expect(pane.style.width).toBe('720px');
     expect(pane.style.height).toBe('80vh');
+    expect(pane.style.maxHeight).toBe('calc(100dvh - 1rem)');
+    expect(pane.style.translate).toBe('');
   });
 
   it('边缘拖拽缩放：mousedown → mousemove 改宽度 → mouseup 收尾', () => {
@@ -93,16 +99,17 @@ describe('EntityDialog（真实组件）', () => {
     fireEvent.mouseUp(document);
   });
 
-  it('拖拽起点已有 left/top 样式时按解析值参与计算', () => {
+  it('从居中位置缩放时保持面板起点', () => {
     const { pane } = renderDialog();
-    pane.style.left = '100px';
-    pane.style.top = '50px';
+    vi.spyOn(pane, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 0, 0));
 
     const e = pane.querySelector('.resize-e') as HTMLElement;
     fireEvent.mouseDown(e, { clientX: 100, clientY: 50, bubbles: true });
     fireEvent.mouseMove(document, { clientX: 160, clientY: 50 });
 
     expect(pane.style.width).toBe('400px');
+    expect(pane.style.left).toBe('100px');
+    expect(pane.style.top).toBe('50px');
     fireEvent.mouseUp(document);
   });
 
@@ -128,7 +135,15 @@ describe('EntityDialog（真实组件）', () => {
   it('遮罩点击与 Escape 关闭对话框（不触发 onCloseRequested，与 CDK 一致）', () => {
     const { closed, onDialogClose } = renderDialog();
 
-    fireEvent.click(document.querySelector('.rxdb-dialog-backdrop') as HTMLElement);
+    fireEvent.pointerDown(document.querySelector('.rxdb-dialog-backdrop') as HTMLElement, {
+      button: 0,
+      pointerType: 'mouse'
+    });
+
+    fireEvent.pointerUp(document.querySelector('.rxdb-dialog-backdrop') as HTMLElement, {
+      button: 0,
+      pointerType: 'mouse'
+    });
     expect(onDialogClose).toHaveBeenCalledTimes(1);
     expect(closed).toHaveLength(0);
 
@@ -151,14 +166,13 @@ describe('EntityDialog（真实组件）', () => {
 
   it('标题栏用同一指针拖拽面板，释放后不再随指针移动', () => {
     const { pane } = renderDialog();
-    pane.style.left = '100px';
-    pane.style.top = '50px';
+    vi.spyOn(pane, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 720, 600));
 
     const title = [...pane.querySelectorAll('span')].find(s => s.textContent === '标题') as HTMLElement;
     fireEvent.pointerDown(title, { pointerId: 1, clientX: 100, clientY: 100, button: 0 });
     expect(title.hasPointerCapture(1)).toBe(true);
     fireEvent.pointerMove(title, { pointerId: 2, clientX: 900, clientY: 900 });
-    expect(pane.style.left).toBe('100px');
+    expect(pane.style.left).toBe('');
     fireEvent.pointerMove(title, { pointerId: 1, clientX: 140, clientY: 120 });
     fireEvent.pointerUp(title, { pointerId: 1 });
     fireEvent.pointerMove(title, { pointerId: 1, clientX: 500, clientY: 500 });
@@ -173,8 +187,7 @@ describe('EntityDialog（真实组件）', () => {
       offsetWidth: { configurable: true, value: 720 },
       offsetHeight: { configurable: true, value: 600 }
     });
-    pane.style.left = '100px';
-    pane.style.top = '50px';
+    vi.spyOn(pane, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 720, 600));
 
     const title = [...pane.querySelectorAll('span')].find(s => s.textContent === '标题') as HTMLElement;
     fireEvent.pointerDown(title, { pointerId: 1, clientX: 100, clientY: 100, button: 0 });
@@ -190,8 +203,7 @@ describe('EntityDialog（真实组件）', () => {
 
   it.each(['pointerCancel', 'lostPointerCapture'] as const)('%s 终止拖拽，之后仍可关闭', event => {
     const { pane, onDialogClose } = renderDialog();
-    pane.style.left = '100px';
-    pane.style.top = '50px';
+    vi.spyOn(pane, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 720, 600));
     const title = [...pane.querySelectorAll('span')].find(s => s.textContent === '标题') as HTMLElement;
     fireEvent.pointerDown(title, { pointerId: 1, clientX: 100, clientY: 100, button: 0 });
     fireEvent.pointerMove(title, { pointerId: 1, clientX: 140, clientY: 120 });

@@ -27,7 +27,14 @@ import {
   resolveWatermarkContent,
   watermarkBackground
 } from '../../widgets/watermark.js';
-import { moveVisibleWidget, toggleWidgetHidden, visibleWidgets } from '../../widgets/widget-order.js';
+import {
+  moveHiddenWidget,
+  moveVisibleWidget,
+  moveWidgetToHidden,
+  moveWidgetToVisible,
+  toggleWidgetHidden,
+  visibleWidgets
+} from '../../widgets/widget-order.js';
 
 describe('部件排序', () => {
   const widget = (hidden: string[] = []) => ({
@@ -65,6 +72,113 @@ describe('部件排序', () => {
     expect(toggleWidgetHidden([], 'lock')).toEqual(['lock']);
     expect(toggleWidgetHidden(['lock'], 'lock')).toEqual([]);
     expect(toggleWidgetHidden([], 'preferences')).toEqual([]);
+  });
+
+  it('toggleWidgetHidden 按传入的不可隐藏集合保护自定义部件', () => {
+    const pinned = ['preferences', 'sync'];
+    expect(toggleWidgetHidden([], 'sync', pinned)).toEqual([]);
+    expect(toggleWidgetHidden(['sync'], 'sync', pinned)).toEqual(['sync']);
+    expect(toggleWidgetHidden([], 'presence', pinned)).toEqual(['presence']);
+  });
+
+  it('自定义部件参与可见列表与重排', () => {
+    const base = { order: [...defaultPreferences.widget.order, 'sync', 'bell'], hidden: ['lock'] };
+    expect(visibleWidgets(base).slice(-3)).toEqual(['preferences', 'sync', 'bell']);
+    const moved = moveVisibleWidget(base, 7, 0);
+    expect(moved.slice(0, 2)).toEqual(['sync', 'search']);
+    expect(moved.at(-1)).toBe('lock');
+  });
+
+  it('moveHiddenWidget 只在隐藏项内移动，可见项留在头部', () => {
+    const base = { order: [...defaultPreferences.widget.order, 'sync', 'bell'], hidden: ['lock', 'bell'] };
+    expect(moveHiddenWidget(base, 0, 1)).toEqual([
+      'search',
+      'language',
+      'timezone',
+      'theme',
+      'fullscreen',
+      'refresh',
+      'preferences',
+      'sync',
+      'bell',
+      'lock'
+    ]);
+    expect(moveHiddenWidget(base, 0, 0)).toEqual(base.order);
+    expect(moveHiddenWidget(base, -1, 0)).toEqual(base.order);
+  });
+
+  it('moveWidgetToHidden 把可见部件移进隐藏区的指定位置', () => {
+    const base = { order: [...defaultPreferences.widget.order, 'sync', 'bell'], hidden: ['lock'] };
+    expect(moveWidgetToHidden(base, 'sync', 1)).toEqual({
+      order: [
+        'search',
+        'language',
+        'timezone',
+        'theme',
+        'fullscreen',
+        'refresh',
+        'preferences',
+        'bell',
+        'lock',
+        'sync'
+      ],
+      hidden: ['lock', 'sync']
+    });
+    expect(moveWidgetToHidden(base, 'search', 0)).toEqual({
+      order: [
+        'language',
+        'timezone',
+        'theme',
+        'fullscreen',
+        'refresh',
+        'preferences',
+        'sync',
+        'bell',
+        'search',
+        'lock'
+      ],
+      hidden: ['search', 'lock']
+    });
+    // 已在隐藏区或不在列表里的部件原样返回
+    expect(moveWidgetToHidden(base, 'lock', 0)).toEqual(base);
+    expect(moveWidgetToHidden(base, 'nope', 0)).toEqual(base);
+  });
+
+  it('moveWidgetToVisible 把隐藏部件移回可见区的指定位置', () => {
+    const base = { order: [...defaultPreferences.widget.order, 'sync', 'bell'], hidden: ['lock'] };
+    expect(moveWidgetToVisible(base, 'lock', 2)).toEqual({
+      order: [
+        'search',
+        'language',
+        'lock',
+        'timezone',
+        'theme',
+        'fullscreen',
+        'refresh',
+        'preferences',
+        'sync',
+        'bell'
+      ],
+      hidden: []
+    });
+    expect(moveWidgetToVisible(base, 'lock', 0)).toEqual({
+      order: [
+        'lock',
+        'search',
+        'language',
+        'timezone',
+        'theme',
+        'fullscreen',
+        'refresh',
+        'preferences',
+        'sync',
+        'bell'
+      ],
+      hidden: []
+    });
+    // 已在可见区或不在列表里的部件原样返回
+    expect(moveWidgetToVisible(base, 'search', 0)).toEqual(base);
+    expect(moveWidgetToVisible(base, 'nope', 0)).toEqual(base);
   });
 });
 

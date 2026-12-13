@@ -1,0 +1,127 @@
+/**
+ * 站点根范围（ADMIN-US-237）：Service Worker 只应答空间地址与本机数据的路由（见 `collaboration-sw.js`），
+ * 其余地址照常走网络。旧版注册在 `/collaboration` 范围，升级后注销。
+ */
+const scope = '/';
+/** 旧版的注册范围。 */
+const retiredScope = '/collaboration';
+
+/** 等 Service Worker 进入终态：激活则完成，安装失败（redundant）则报错。 */
+function activation(worker: ServiceWorker): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const settle = () => {
+      if (worker.state !== 'activated' && worker.state !== 'redundant') return;
+      worker.removeEventListener('statechange', settle);
+      if (worker.state === 'activated') resolve();
+      else reject(new Error('离线页面缓存尚未激活'));
+    };
+    worker.addEventListener('statechange', settle);
+    settle();
+  });
+}
+
+/**
+ * 等注册对象里的 Service Worker 激活并返回它。
+ * 不用 navigator.serviceWorker.ready：它按页面创建时的 URL 匹配 scope，
+ * 从其他路由经 SPA 导航进入协作页时永远不会 resolve。
+ */
+async function activeWorker(registration: ServiceWorkerRegistration): Promise<ServiceWorker> {
+  const worker = registration.active ?? registration.installing ?? registration.waiting;
+  if (!worker) throw new Error('离线页面缓存尚未激活');
+  await activation(worker);
+  return worker;
+}
+
+/**
+ * 资源计时缓冲的条数（ADMIN-US-239）：交给离线外壳的清单取自 `performance.getEntriesByType('resource')`，浏览器默认只留 250 条，
+ * 满了之后的请求（懒加载分包、sqlite-wasm 资源）不再记录、因而漏缓存。本模块随外壳在首屏载入，载入时即调大。
+ */
+const resourceTimingBuffer = 5000;
+if (typeof performance !== 'undefined' && typeof performance.setResourceTimingBufferSize === 'function')
+  performance.setResourceTimingBufferSize(resourceTimingBuffer);
+
+/** 离线就绪标记在本机存储里的键：设备共用（资源缓存按站点，不分账号），值是预取时的应用版本。 */
+const readyKey = 'aiao.collaboration.offline-ready';
+
+/**
+ * 应用版本（ADMIN-US-239 AC#12）：页面上模块入口脚本的地址合在一起取摘要。构建产物的入口带内容哈希，入口按文件名引用各个分包，
+ * 任一分包换了文件名入口也随之变，所以发布新版本即得到新的版本标识；不需要另在构建里注入。
+ *
+ * @param page - 页面文档（默认当前文档；没有文档时只得到一个固定值）
+ * @returns 版本标识：字母、数字与连字符
+ */
+export function appVersion(page: Pick<Document, 'querySelectorAll'> | undefined = globalThis.document): string {
+  const sources =
+    page ? [...page.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')].map(s => s.src) : [];
+  // FNV-1a 32 位：只用来区分版本，不作安全用途
+  let hash = 0x811c9dc5;
+  for (const char of sources.sort().join('|')) {
+    hash ^= char.codePointAt(0) ?? 0;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `app-${hash.toString(16).padStart(8, '0')}`;
+}
+
+/** 存放就绪标记的存储（浏览器里是 `localStorage`）。 */
+export type OfflineReadyStorage = Pick<Storage, 'getItem' | 'setItem'>;
+
+/**
+ * 这一版应用是否已在此设备预取完、可离线使用：就绪标记记的是预取时的版本，版本相同才算。
+ *
+ * @param version - 当前应用版本
+ * @param storage - 本机存储
+ */
+export function offlineReadyFor(version: string, storage: OfflineReadyStorage = localStorage): boolean {
+  return storage.getItem(readyKey) === version;
+}
+
+/**
+ * 记下这一版应用已预取完、可离线使用。
+ *
+ * @param version - 预取时的应用版本
+ * @param storage - 本机存储
+ */
+export function markOfflineReady(version: string, storage: OfflineReadyStorage = localStorage): void {
+  storage.setItem(readyKey, version);
+}
+
+/**
+ * 只缓存外壳文档与静态资源，业务请求始终经过真实服务端或明确离线分支。资源写进这一版应用的一代缓存，完成后离线外壳删去其余各代
+ * （ADMIN-US-239 AC#12）。
+ *
+ * @param version - 应用版本（默认取当前页面的）
+ * @returns 是否交给离线外壳缓存了：离线或浏览器不支持 Service Worker 时不注册、交回 false
+ */
+export async function prepareOfflineShell(version: string = appVersion()): Promise<boolean> {
+  if (!navigator.onLine || !('serviceWorker' in navigator)) return false;
+  const registrations = await navigator.serviceWorker.getRegistrations();
+  await Promise.all(
+    registrations.filter(item => new URL(item.scope).pathname === retiredScope).map(item => item.unregister())
+  );
+  const registration = await navigator.serviceWorker.register('/collaboration-sw.js', { scope });
+  const worker = await activeWorker(registration);
+  const resources = () => new Set(performance.getEntriesByType('resource').map(entry => entry.name));
+  const initial = resources();
+  await cacheShell(worker, version, [...initial]);
+  // 接管之前已发出的脚本请求不会触发 Worker 的 fetch，加载完成后才出现在资源计时里。
+  const lateScripts = [...resources()].filter(url => url.endsWith('.js') && !initial.has(url));
+  if (lateScripts.length) await cacheShell(worker, version, lateScripts);
+  return true;
+}
+
+function cacheShell(worker: ServiceWorker, version: string, urls: string[]): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => {
+      channel.port1.close();
+      reject(new Error('离线页面缓存超时'));
+    }, 30000);
+    channel.port1.onmessage = event => {
+      clearTimeout(timer);
+      channel.port1.close();
+      if (event.data?.ok) resolve();
+      else reject(new Error('离线页面缓存失败'));
+    };
+    worker.postMessage({ type: 'cache-shell', urls, version }, [channel.port2]);
+  });
+}

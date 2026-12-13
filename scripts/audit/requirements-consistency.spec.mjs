@@ -266,6 +266,30 @@ test('Done 的 epic 不得持有 Backlog 故事；Backlog 的 epic 不得持有�
   assert.equal(offenders.filter(o => /epic 是 Backlog，但 US-00[12] 已是 Done/.test(o)).length, 2);
 });
 
+test('epic 数字编号不得重复，即使完整 id 不同', async () => {
+  const isolated = await mkdtemp(path.join(dir, 'epic-identity-'));
+  await scaffold(isolated);
+  await writeFile(
+    path.join(isolated, 'requirements/epics/epic-001-y.md'),
+    '---\nid: epic-001-y\nstatus: In Progress\n---\n'
+  );
+  const offenders = checkEpics(await collectEpics(isolated), await collectStories(isolated));
+  assert.equal(offenders.length, 1);
+  assert.match(offenders[0], /epic-001.*编号重复.*epic-001-x/);
+});
+
+test('epic 文件名必须与 frontmatter id 一致', async () => {
+  const isolated = await mkdtemp(path.join(dir, 'epic-identity-'));
+  await scaffold(isolated);
+  await writeFile(
+    path.join(isolated, 'requirements/epics/epic-002-y.md'),
+    '---\nid: epic-003-z\nstatus: In Progress\n---\n'
+  );
+  const offenders = checkEpics(await collectEpics(isolated), await collectStories(isolated));
+  assert.equal(offenders.length, 1);
+  assert.match(offenders[0], /epic-002-y.*文件名.*epic-003-z/);
+});
+
 test('epic 只顺带链接、不持有的故事不受状态约束；故事声明的 epic 必须反向链接它', async () => {
   await scaffold(dir, { epicStatus: 'Backlog' });
   await writeFile(
@@ -474,6 +498,34 @@ test('叙述词扫描认得「（已修）」「历史快照」与带日期的�
   assert.deepEqual(labels.toSorted(), ['历史快照', '带日期的标题', '已修 / 未修', '裸测试计数'].toSorted());
 });
 
+test('正文验收日期、评审轮次和粗体验收注记属于过程叙述，交付期限不误报', async () => {
+  await scaffold(dir);
+  await writeFile(
+    path.join(dir, 'requirements/stories/core/US-001-x.md'),
+    [
+      story('US-001', 'Done'),
+      '> **验收注记（2026-11-16）**：测试通过。',
+      '验证日期：2026-11-16。',
+      '第 2 轮评审修复了遗漏。',
+      '已于 **2026-11-16** 关闭。',
+      ''
+    ].join('\n')
+  );
+  await writeFile(
+    path.join(dir, 'requirements/stories/core/US-002-x.md'),
+    [story('US-002', 'Done'), '交付期限：2026-12-01；日期字段格式 YYYY-MM-DD。', ''].join('\n')
+  );
+  const hits = await scanNarrative(dir);
+  assert.deepEqual(
+    hits.map(hit => hit.rel),
+    ['requirements/stories/core/US-001-x.md']
+  );
+  assert.deepEqual(
+    hits[0].hits.map(([label]) => label).toSorted(),
+    ['带日期的验收记录', '第 N 轮复核 / 评审', '已于 X 日'].toSorted()
+  );
+});
+
 test('仓库现状：requirements 派生视图与 YAML 一致（回归护栏）', async () => {
   const root = path.resolve(import.meta.dirname, '../..');
   const { offenders } = await run({ root });
@@ -565,23 +617,70 @@ test('code-scanning 是告警跟踪记录，与 reviews 同样不受叙述词约
   );
 });
 
-test('Done 故事的 AC 表残留 ⬜ 被抓出；⚠️ 与 ✅ 放行；非 Done 不查', async () => {
+test('Done 故事的 AC 表残留 ⬜ 或 ⚠️ 都被抓出；✅ 放行；非 Done 不查', async () => {
   await scaffold(dir);
   await writeFile(
     path.join(dir, 'requirements/stories/core/US-001-x.md'),
     story('US-001', 'Done') +
-      '\n## 验收标准\n\n| # | 前置 | 操作 | 预期 | 状态 |\n| --- | --- | --- | --- | --- |\n| 1 | a | b | c | ⬜ |\n| 2 | a | b | c | ⚠️ 移出承诺范围 |\n| 3 | a | b | c | ✅ |\n'
+      '\n## 验收标准\n\n| # | 前置 | 操作 | 预期 | 状态 |\n| --- | --- | --- | --- | --- |\n| 1 | a | b | c | ⬜ |\n| 2 | a | b | c | ⚠️ 部分宿主证据待补 |\n| 3 | a | b | c | ✅ |\n'
   );
   await writeFile(
     path.join(dir, 'requirements/stories/core/US-003-x.md'),
     story('US-003', 'Backlog') +
-      '\n## 验收标准\n\n| # | 前置 | 操作 | 预期 | 状态 |\n| --- | --- | --- | --- | --- |\n| 1 | a | b | c | ⬜ |\n'
+      '\n## 验收标准\n\n| # | 前置 | 操作 | 预期 | 状态 |\n| --- | --- | --- | --- | --- |\n| 1 | a | b | c | ⬜ |\n| 2 | a | b | c | ⚠️ |\n'
   );
   const stories = await collectStories(dir);
   const offenders = checkAcSymbols(stories);
   assert.match(offenders.join('\n'), /US-001-x\.md: Done 故事的 AC 行仍标 ⬜/);
+  assert.match(offenders.join('\n'), /US-001-x\.md: Done 故事的 AC#2 仍标 ⚠️/);
   assert.doesNotMatch(offenders.join('\n'), /US-003/);
-  assert.equal((offenders.join('\n').match(/仍标 ⬜/g) ?? []).length, 1);
+  assert.equal(offenders.length, 2);
+});
+
+test('Done 的 ⚠️ 只在登记为候选时放行；带脚注的 ✅ 与证据表里的 ⚠️ 字样不算', () => {
+  const text =
+    '## 验收标准\n\n| 1 | 当前范围 | 操作 | 结果 | ✅ ³ |\n| 2 | 待准入范围 | 操作 | 结果 | ⚠️ 候选 |\n\n| 1 | 本包单测验收；真实宿主的 ⚠️ 见候选 AC#2 |\n';
+  const done = { rel: 'US-001.md', fm: { status: 'Done', candidate_acs: '[2]' }, text };
+  assert.deepEqual(checkAcSymbols([done]), []);
+});
+
+test('In Review 的当前承诺 AC 全部 ✅ 时被抓出：实现 PR 内直接标 Done', () => {
+  const allGreen = '## 验收标准\n\n| 1 | 前置 | 操作 | 结果 | ✅ |\n| 2 | 前置 | 操作 | 结果 | ✅ |\n';
+  const review = text => ({ rel: 'US-001.md', fm: { status: 'In Review' }, text });
+  assert.match(checkAcSymbols([review(allGreen)]).join('\n'), /US-001\.md: In Review 故事的当前承诺 AC 已全部 ✅/);
+
+  // 还有一条未 ✅ 的当前承诺 AC，就是 In Review 的正当理由。
+  for (const pending of ['⚠️ 待真机复验', '⬜'])
+    assert.deepEqual(checkAcSymbols([review(allGreen.replace('| ✅ |\n| 2', `| ${pending} |\n| 2`))]), []);
+
+  // 其他状态不受这条规则约束。
+  for (const status of ['Backlog', 'In Progress', 'Done', 'Blocked'])
+    assert.deepEqual(checkAcSymbols([{ rel: 'US-001.md', fm: { status }, text: allGreen }]), []);
+});
+
+test('In Review 不能靠候选 AC 或证据表撑着：候选不参与关闭，证据行不是 AC', () => {
+  const withCandidate = {
+    rel: 'US-001.md',
+    fm: { status: 'In Review', candidate_acs: '[2]' },
+    text: '## 验收标准\n\n| 1 | 当前范围 | 操作 | 结果 | ✅ |\n| 2 | 候选阶段 | 操作 | 结果 | ⚠️ 候选 |\n'
+  };
+  assert.match(checkAcSymbols([withCandidate]).join('\n'), /In Review 故事的当前承诺 AC 已全部 ✅/);
+
+  const withEvidenceTable = {
+    rel: 'US-002.md',
+    fm: { status: 'In Review' },
+    text: '## 验收标准\n\n| 1 | 前置 | 操作 | 结果 | ✅ |\n\n| 1 | 三端同名单测，失败路径只有单测 |\n'
+  };
+  assert.match(checkAcSymbols([withEvidenceTable]).join('\n'), /US-002\.md: In Review/);
+});
+
+test('没有数字编号 AC 行的 In Review 故事不判全绿（Given / When / Then 形态门禁读不到）', () => {
+  const speckit = {
+    rel: 'US-001.md',
+    fm: { status: 'In Review' },
+    text: '## 验收标准\n\n- **US1-AC1**：**Given** a，**When** b，**Then** c\n'
+  };
+  assert.deepEqual(checkAcSymbols([speckit]), []);
 });
 
 test('acIdsOf 只数验收标准节里带编号的行，节外与 Given/When 行不算', () => {
@@ -596,6 +695,50 @@ test('Done 的当前承诺通过后可保留明确登记的候选 AC 未验，�
   const current = { rel: 'US-001.md', fm: { status: 'Done', candidate_acs: '[2]' }, text };
   assert.deepEqual(checkAcSymbols([current]), []);
   assert.match(checkAcSymbols([{ ...current, text: text.replace('✅', '⬜') }]).join('\n'), /Done.*⬜/);
+});
+
+test('AC 状态明确标为候选或移出时必须登记 candidate_acs，各故事状态均适用', () => {
+  for (const status of ['Done', 'Backlog']) {
+    for (const label of ['⚠️ 候选', '⚠️ 移出承诺范围', '⬜ 候选阶段']) {
+      const current = {
+        rel: 'US-001.md',
+        fm: { status },
+        text: `## 验收标准\n\n| 1 | 当前范围 | 操作 | 结果 | ✅ |\n| 2 | 待准入范围 | 操作 | 结果 | ${label} |\n`
+      };
+      assert.match(checkAcSymbols([current]).join('\n'), /AC#2.*candidate_acs/);
+      assert.deepEqual(checkAcSymbols([{ ...current, fm: { status, candidate_acs: '[2]' } }]), []);
+    }
+  }
+});
+
+test('全部 AC 都登记为候选（当前承诺为空）的 In Review / Done 故事被抓出：不能靠候选同时绕开两条状态规则', () => {
+  const text =
+    '## 验收标准\n\n| 1 | 候选阶段 | 操作 | 结果 | ⬜ 候选 |\n| 2 | 候选阶段 | 操作 | 结果 | ⚠️ 移出承诺范围 |\n';
+  for (const status of ['In Review', 'Done']) {
+    const story = { rel: 'US-001.md', fm: { status, candidate_acs: '[1, 2]' }, text };
+    assert.match(checkAcSymbols([story]).join('\n'), new RegExp(`US-001\\.md: ${status} 故事的 AC 全部登记为候选`));
+  }
+
+  // 还没进入交付的状态可以整表都是候选。
+  for (const status of ['Backlog', 'In Progress'])
+    assert.deepEqual(checkAcSymbols([{ rel: 'US-001.md', fm: { status, candidate_acs: '[1, 2]' }, text }]), []);
+
+  // 有一条当前承诺 AC 就不是空承诺，回到原来的两条状态规则。
+  const withCurrent = {
+    rel: 'US-001.md',
+    fm: { status: 'In Review', candidate_acs: '[2]' },
+    text: text.replace('⬜ 候选', '⬜')
+  };
+  assert.deepEqual(checkAcSymbols([withCurrent]), []);
+});
+
+test('AC 证据说明提及其他候选编号时不要求把当前 AC 也登记为候选', () => {
+  const current = {
+    rel: 'US-001.md',
+    fm: { status: 'Done' },
+    text: '## 验收标准\n\n| 1 | 当前范围 | 操作 | 结果 | ✅ |\n\n| 1 | 本包单测验收；真实宿主为候选 AC#2 |\n'
+  };
+  assert.deepEqual(checkAcSymbols([current]), []);
 });
 
 test('候选 AC 登记必须是存在且不重复的整数，不能借无效登记绕过验收', () => {

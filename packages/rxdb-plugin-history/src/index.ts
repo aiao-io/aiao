@@ -29,6 +29,8 @@ export * from './plugin.js';
 // 作用域 undo/redo 撞上跨作用域事务时抛给调用方的结构化错误。
 // 选择谓词（isChangeInScope 等）是 HistoryManager 的内部实现，不进公开 API。
 export { RxDBCrossScopeTransactionError } from './scope-selection.js';
+// 切分支事务开始之前一直有写入落进来、重来几次仍对不上现场时抛给调用方：分支未切、零写入，可直接重试
+export { BranchSwitchInterruptedError, MAX_SWITCH_ACTION_ATTEMPTS } from './switch-actions-freshness.js';
 // 实例由插件装配，用户不自己 new，因此只转类型不转类。
 export type { VersionManager } from './VersionManager.js';
 // `compareBranches()` / `previewMerge()` 的入参与回答（US-312）：调用方按 `operation` / `conflict.kind`

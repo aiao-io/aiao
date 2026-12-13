@@ -1,0 +1,85 @@
+---
+id: US-041
+title: 授权快照的取得时间不借用 updatedAt：刷新改写那一行之后读回的仍是取得时间，交错的刷新按开始的先后定胜负
+status: Backlog
+priority: Low
+epic: epic-015-identity-scoped-sync
+created: 2026-11-29
+updated: 2026-11-29
+tags: [core, permission, grants, sqlite, pglite]
+---
+
+# 用户故事：授权快照的取得时间不借用 updatedAt
+
+## 作为/我想要/以便
+
+**作为** 用授权快照（US-029）判写权限、又让多个实例共用同一个本地库的应用开发者（例如同一个账号开了两个标签页）
+**我想要** 快照落库时记下的取得时间，读回来就是取得时间；交错的两次刷新照类说明的约定，后开始的那次胜出
+**以便** 后开始的刷新读到的更新的授权（例如刚发生的降权）不会被先开始、先写完的那次盖掉；离线重开读回的快照与关库前内存里的一致
+
+## 立项
+
+2026-11-29 US-238 的真栈用例 AC#2 发现：离线重开之后读回的 `snapshot.updatedAt` 与关库前内存里的不相等。起初误记成「本地 SQLite 的 UPDATE 重写 `updatedAt`」的核心问题；核对之后确认 UPDATE 时重写 `updatedAt` 是设计（owner 同日确认），问题在授权快照借用了这一列。
+
+## 现状
+
+1. **取得时间存在记账列里。** [`RxDBGrantState`](../../../packages/rxdb/src/grants/grant-state.ts) 的「取得时间」就是 `updatedAt` 列：
+
+   ```ts
+   { name: 'updatedAt', type: PropertyType.date, default: () => new Date() }
+   ```
+
+2. **`updatedAt` 是写入时刻，这是设计。** 核心把它列为不表达用户意图的簿记字段（[`ENTITY_BOOKKEEPING_FIELDS`](../../../packages/rxdb/src/entity/entity-bookkeeping.ts)）。SQLite 一族与 PGlite 的 `apply_updates`（[sqlite-core](../../../packages/rxdb-adapter-sqlite-core/src/rxdb_adapter_mutations.ts)、[pglite](../../../packages/rxdb-adapter-pglite/src/rxdb_adapter_mutations.ts)）在 UPDATE 时都写 `updatedAt: getMonotonicUpdatedAt(entity, now)`（同一行严格递增），patch 里给的值不算数；新建时保留显式给的值。LWW 同步、查询缓存的 `id@updatedAt` 指纹与过期事件判断（[`isStaleEventPayload`](../../../packages/rxdb/src/query/stale-event.utils.ts)）、撤销重做都依赖它是写入时刻，不能改。
+3. **改写之后存下的是写入时刻。** [`RxDBGrants.#persist()`](../../../packages/rxdb/src/grants/grants.ts) 第一次落库是新建，存下的是取得时间；之后是 `repository.update(existing, fields)`，存下的是写入时刻，比取得时间晚大约一次授权请求的往返加本地事务（`grants.set()` 走同一条路，只晚一次本地事务）。读回（`snapshotOfRow()`）与比较（`isOlder()`）都把这一列当取得时间。
+4. **后果。**
+   - 离线重开（`grants.load()`）读回的取得时间与关库前内存里的不同。
+   - 两个实例共用一个本地库、刷新交错时：A 先开始、先写完，库里记的是 A 的写入时刻；B 在 A 的请求途中开始（B 的取得时间早于 A 的写入时刻）、后写完。`#persist()` 判 B 比库里旧、不改写，B 的内存也采用库里 A 那一份。B 读到的是更晚的服务端授权，却被丢掉，直到下一次刷新。类说明的约定是后开始的那次胜出。
+5. **现有用例没暴露它。** [`grant-remote-source.spec.ts`](../../../packages/rxdb/src/__tests__/grants/grant-remote-source.spec.ts) 的「共享本地库的另一个实例刚写下更新的一行」跑在核心的替身适配器上，替身的 UPDATE 原样存下给的值。
+
+## 范围边界
+
+### In Scope
+
+- 授权快照落库时另记取得时间，读回与比较都用它；`updatedAt` 回到记账字段（写入时刻）。做法见技术笔记，实现前先定。
+- 本功能之前建的库里已有的快照照常读回、参与判定与离线沿用。
+- 真实适配器上的契约用例：SQLite 一族的共享套件（六个后端都跑）与 PGlite。
+
+### Out of Scope
+
+- 改适配器对 `updatedAt` 的记账：它是写入时刻，是设计。
+- 快照跨标签页广播：照旧每个实例各自设入或刷新（US-029 类说明「多标签页」）。
+
+## 验收标准
+
+| #   | 前置条件                                                              | 操作                     | 预期结果                                                          | 状态 |
+| --- | --------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------- | ---- |
+| 1   | 快照已落库，一次刷新改写了那一行                                      | 关库，离线重开           | 读回的取得时间与关库前内存里的相同（逐毫秒），授权与来源不变      | ⬜   |
+| 2   | 应用设入的快照（`grants.set()`）改写过一次                            | 关库重开                 | 同 AC#1                                                           | ⬜   |
+| 3   | 两个实例共用一个本地库；A 先开始刷新，B 在 A 的请求途中开始，A 先写完 | B 写完                   | 库里与两个实例的内存都是 B 读到的授权；B 的结果不被判成更旧       | ⬜   |
+| 4   | 同上，但 B 先开始、A 后开始                                           | 两次都写完               | A 胜出：后开始的那次胜出，与改动前同一条规则                      | ⬜   |
+| 5   | 本功能之前建的库里已有一行快照                                        | 升级后连接，之后刷新一次 | 旧行照常读回，判定与离线沿用不变；刷新之后读回的取得时间符合 AC#1 | ⬜   |
+| 6   | 六个 SQLite 系后端与 PGlite                                           | 跑同一组用例             | AC#1～#5 一致                                                     | ⬜   |
+
+状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
+
+验收证据：待实现。
+
+## 技术笔记
+
+- 影响面小：只在「多个实例共用一个本地库、刷新交错」时丢一次更新的结果，下一次刷新自愈；本地判定本就只是快速失败，服务端照旧裁决（US-029）。所以是 Low。
+- 实现前先定做法：
+  1. **取得时间单独一列**（如 `takenAt`）：语义最清楚。这是系统表结构变更，按 `RxDBSync.remoteBackendId` 的先例要升系统表结构版本，旧库连接时补列（旧行的取得时间取它的 `updatedAt`，不早于真实取得时间），升级后旧客户端拒绝打开该库，CHANGELOG 记 Breaking。
+  2. **改写走同一事务里的「删掉再新建」**：新建保留显式的 `updatedAt`，不改表结构，旧客户端照常打开。`rxdb_grant_state` 不写变更日志（`log: false`），删了重建不进历史、不推送。要先确认「新建保留显式 `updatedAt`」是 SQLite 一族与 PGlite 的约定而不是偶然，并在两边钉一条契约用例。
+  3. **取得时间并进 `grants` 那一列的 JSON**：不改表结构，但改了行内容的形状；旧版本读到新形状按「未取到」处理（fail-closed），新旧版本的标签页共用一个库时会来回改写。
+- 验收要落在真实适配器上：核心替身的 UPDATE 不重写 `updatedAt`，替身上的用例证明不了 AC#1～#4。
+
+## 实现文件
+
+- `packages/rxdb/src/grants/grant-state.ts`、`packages/rxdb/src/grants/grants.ts` — 落库、读回与比较
+- 视做法而定：系统表结构与迁移（`packages/rxdb/src/system/`），或两个适配器的新建契约
+- `packages/rxdb-adapter-sqlite-core/src/__tests__/` 的共享套件、`packages/rxdb-adapter-pglite/src/__tests__/` — 真实适配器上的用例
+
+## References
+
+- [US-029 按作用域的成员写权限](US-029-rbac-owner-role-permission.md)：授权快照、落库与「先后」约定
+- [US-238 Supabase 适配器只接身份与授权](../adapter/US-238-supabase-adapter-identity-grants-only.md)：发现这个问题的真栈用例

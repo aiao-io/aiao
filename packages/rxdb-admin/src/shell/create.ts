@@ -22,6 +22,7 @@ import { FullscreenController } from '../widgets/fullscreen.js';
 import { LockController } from '../widgets/lock.js';
 import { formatInTimezone, resolveTimezone, timezoneOptions } from '../widgets/timezone.js';
 import { resolveWatermarkContent, watermarkBackground } from '../widgets/watermark.js';
+import { createWidgetCatalog, isBuiltinWidget } from '../widgets/widget-catalog.js';
 import { visibleWidgets } from '../widgets/widget-order.js';
 import { builtinCommands, commandSource, menuSource, registerBuiltinShortcuts } from './builtins.js';
 import { computeLayoutVars, createRootBinding } from './root-binding.js';
@@ -56,7 +57,9 @@ export function createAdminShell<TIcon = unknown>(options: AdminShellOptions<TIc
   const themes = options.themes ?? pickThemes(['light', 'dark']);
   const extensions = options.extensions ?? [];
   const items = [...BUILTIN_PREFERENCE_ITEMS, ...extensions.map(extensionToItem)];
+  const widgetCatalog = createWidgetCatalog(options.widgets);
   const homeUrl = options.homeUrl ?? '/';
+  const tabKeyOfUrl = options.tabKey ?? tabKeyOf;
   const i18n =
     options.i18n ??
     createAdminI18n(undefined, options.host ? (options.host.window?.navigator?.language ?? 'zh-Hans') : undefined);
@@ -67,11 +70,12 @@ export function createAdminShell<TIcon = unknown>(options: AdminShellOptions<TIc
   const preferences = new PreferencesStore({
     storage: local,
     storageKey: `${prefix}.preferences`,
-    defaults: applyPatch(defaultPreferences, options.defaults),
+    defaults: applyPatch(applyPatch(defaultPreferences, { widget: { order: widgetCatalog.order } }), options.defaults),
     constraints: deriveConstraints(
       BUILTIN_PREFERENCE_ITEMS,
       themes.map(theme => theme.name)
     ),
+    pinnedWidgets: widgetCatalog.pinned,
     extensions,
     ...(options.migrateLegacy ? { migrateLegacy: options.migrateLegacy } : {}),
     ...(win ? { host: hostListeners(win) } : {})
@@ -101,7 +105,17 @@ export function createAdminShell<TIcon = unknown>(options: AdminShellOptions<TIc
   };
 
   const layout = derive([preferences, viewport.store, ui, menu], (prefs, isMobile, uiState, nodes) =>
-    deriveLayout({ prefs, isMobile, maximized: uiState.maximized, hasMenu: nodes.length > 0 })
+    deriveLayout({
+      prefs,
+      isMobile,
+      maximized: uiState.maximized,
+      hasMenu: nodes.length > 0,
+      hasStatusBar: uiState.hasStatusBar
+    })
+  );
+  const compactHeader = derive(
+    [viewport.store, ui],
+    (isMobile, uiState) => isMobile || uiState.headerDensity !== 'full'
   );
   const resolvedTheme = derive([preferences, systemDark.store], (prefs, dark) =>
     resolveThemeName(prefs.theme.name, dark, themes)
@@ -143,7 +157,8 @@ export function createAdminShell<TIcon = unknown>(options: AdminShellOptions<TIc
       visitHistory: prefs.tabbar.visitHistory
     })),
     storages: { session, local },
-    storageKey: `${prefix}.tabs`
+    storageKey: `${prefix}.tabs`,
+    keyOf: tabKeyOfUrl
   });
   const shortcuts = new ShortcutRegistry({ preferences, platform: detectPlatform(win?.navigator) });
   const palette = new PaletteController({ preferences, storage: local, recentsKey: `${prefix}.palette.recents` });
@@ -168,8 +183,10 @@ export function createAdminShell<TIcon = unknown>(options: AdminShellOptions<TIc
     currentUrl,
     layout,
     isMobile: viewport.store,
+    compactHeader,
     breadcrumb,
     widgets,
+    widgetCatalog,
     drawer,
     watermark,
     timezone,
@@ -194,6 +211,16 @@ export function createAdminShell<TIcon = unknown>(options: AdminShellOptions<TIc
     lock,
     fullscreen,
     t,
+    widgetInfo: key => {
+      const definition = widgetCatalog.custom.get(key);
+      return {
+        label:
+          isBuiltinWidget(key) ? t(`widget.${key}`)
+          : definition?.labelKey ? t(definition.labelKey)
+          : (definition?.label ?? key),
+        pinned: widgetCatalog.pinned.includes(key)
+      };
+    },
     syncRoute: url => {
       currentUrl.set(url);
       const title = menuTitleOf(menu.value, url);
@@ -205,6 +232,8 @@ export function createAdminShell<TIcon = unknown>(options: AdminShellOptions<TIc
     setMenu: nodes => {
       menu.set(nodes);
       tabs.retitle(url => menuTitleOf(nodes, url));
+      // 面板开着时页面组跟着新菜单走：首屏等登录守卫时菜单可能晚于面板打开才到
+      palette.refresh();
     },
     registerCommand: command => {
       if (customCommands.has(command.id)) throw new Error(`Command "${command.id}" is already registered`);
@@ -221,7 +250,7 @@ export function createAdminShell<TIcon = unknown>(options: AdminShellOptions<TIc
     closeRightTabs: key => closeOutcome(tabs.closeRight(key)),
     closeAllTabs: () => closeOutcome(tabs.closeAll()),
     openTabInNewWindow: key => {
-      const tab = tabs.value.tabs.find(candidate => candidate.key === tabKeyOf(key));
+      const tab = tabs.value.tabs.find(candidate => candidate.key === tabKeyOfUrl(key));
       if (tab) win?.open(tab.url, '_blank', 'noopener');
     },
     toggleSidebar: () => {

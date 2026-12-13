@@ -27,10 +27,10 @@ import { TrustedWriteIntent } from '../../trusted-write/trusted-write-intent.js'
 import type { TrustedWriteDeclaration } from '../../trusted-write/trusted-write-scope.js';
 import { declareTrustedWrite, takeDeclaredWrite } from '../../trusted-write/trusted-write-scope.js';
 
-/** 登记表 #1：`switchBranch` 的分支物化，入口为 `projection_rewrite`。 */
+/** 登记表 #1：`#switch_once` 的分支物化，入口为 `projection_rewrite`。 */
 const BRANCH_MATERIALIZATION: TrustedWriteDeclaration = {
   file: 'VersionManager.ts',
-  symbol: 'switchBranch',
+  symbol: '#switch_once',
   intent: TrustedWriteIntent.branch_materialization
 };
 

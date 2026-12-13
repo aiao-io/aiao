@@ -27,10 +27,7 @@ export const GENERAL_ITEMS: readonly PreferenceItem[] = [
     ...general('language'),
     control: { kind: 'select', options: { source: 'timezones' } }
   },
-  cardsItem(general('transition'), 'transition.name', TRANSITIONS, 'transition', {
-    enabledWhen: whenOn('transition.enable')
-  }),
-  switchItem(general('transition'), 'transition.enable'),
+  cardsItem(general('transition'), 'transition.name', TRANSITIONS, 'transition'),
   switchItem(general('transition'), 'transition.progress'),
   switchItem(general('transition'), 'transition.loading'),
   switchItem(general('title'), 'app.dynamicTitle'),

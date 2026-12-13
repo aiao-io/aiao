@@ -38,6 +38,7 @@ export * from './cold-replay.js';
 // 查询多一个 empty。放在核心而不是三个框架包里，是因为「commit 有没有空成功」这种问题
 // 一旦有三份答案，分歧只在用户那里暴露（tri-framework-api.md §1/§4）。
 export * from './async-state.js';
+export type { WorkingTreeCommitBatch, WorkingTreeCommitLimit } from './commit-batches.js';
 // 命令体本身点名导出：`runCommitWorkingTree` / `CommitRun` 是门面发 `commits$` 用的接缝，
 // 调用方拿到它只会绕开门面的门禁与事务（US-909 阶段 C）。
 export { commitWorkingTree, type CommitOptions, type CommitResult } from './commit-command.js';
@@ -45,12 +46,31 @@ export * from './commit-conflict.js';
 export * from './diff.js';
 export * from './discard-command.js';
 export * from './external-notify-gate.js';
+// 导入远端提交（US-319）：只出入参与结果类型。命令体 `importWorkingTreeCommits` 要调用方自带事务执行器与导入环境，
+// 那是门面的职责；被拒成因的两个枚举必须在公开面上——调用方不 import 它们，就只能在 `reason` 之后靠字符串比对认成因。
+export type {
+  CommitImportBatchProblem,
+  CommitImportEntityProblem,
+  CommitImportOptions,
+  CommitImportResult
+} from './import-command.js';
 export * from './raw-write-judgment.js';
 // 恢复（US-307）：命令体与它的预检各占一个模块，两个都在公开面上。
 // 预检要导出，是因为 `RestoreIncompatibility` 是 `restore()` 失败出口的**载荷**——调用方不 import
 // 它就只能在 `reason === 'incompatible_schema'` 之后靠鸭子类型读字段，而那正是漂移的起点。
 export * from './restore-command.js';
-export * from './restore-precheck.js';
+// 逐个点名而不是 `export *`：`readReplayPathChangeSets` 是 restore 命令体与预检共用的包内读法，不上公开面
+export {
+  checkRestoreCompatibility,
+  findFirstReplayIncompatibility,
+  selectRestoreReplayPath,
+  type RestoreCompatibility,
+  type RestoreIncompatibility,
+  type RestoreReplayDirection,
+  type RestoreVersionManifest,
+  type WorkingTreeRestoreEntityRef,
+  type WorkingTreeRestoreTarget
+} from './restore-precheck.js';
 export * from './status.js';
 // 切换分支的两道前置（US-308）。选项类型与 `WorkingTreeDirtyError` 必须在公开面上：
 // 前者是 `switchBranch(id, options)` 的**入参**，后者是它唯一的失败出口——调用方 import
@@ -74,3 +94,4 @@ export * from './working-tree-commands.js';
 export * from './working-tree-commit-event.js';
 export * from './write-entry-matrix.js';
 export * from './write-entry.js';
+export * from './write-preconditions.js';

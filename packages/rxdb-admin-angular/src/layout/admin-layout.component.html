@@ -1,6 +1,8 @@
 <ng-template #brandIconSlot><ng-content select="[brandIcon]" /></ng-template>
 <ng-template #headerStartSlot><ng-content select="[headerStart]" /></ng-template>
 <ng-template #headerEndSlot><ng-content select="[headerEnd]" /></ng-template>
+<ng-template #statusBarStartSlot><ng-content select="[statusBarStart]" /></ng-template>
+<ng-template #statusBarEndSlot><ng-content select="[statusBarEnd]" /></ng-template>
 
 <div
   class="admin-shell"
@@ -16,9 +18,24 @@
     (click)="skipToContent($event)"
     href="#layout-content"
   ></a>
-  <rxdb-admin-sidebar [brandIcon]="brandIconSlot" [menu]="menu()" [menuExtra]="menuExtra()" />
+  <rxdb-admin-sidebar
+    [brandIcon]="brandIconSlot"
+    [end]="sidebarEnd()"
+    [menu]="navigationMenu() ?? menu()"
+    [menuExtra]="menuExtra()"
+    [start]="sidebarStart()"
+  />
   <div class="admin-main" id="layout-container">
-    <rxdb-admin-header [brandIcon]="brandIconSlot" [end]="headerEndSlot" [menu]="menu()" [start]="headerStartSlot" />
+    <rxdb-admin-header
+      [alwaysToggleSidebar]="alwaysToggleSidebar()"
+      [brandIcon]="brandIconSlot"
+      [end]="headerEndSlot"
+      [hiddenWidgets]="hiddenHeaderWidgets()"
+      [menu]="navigationMenu() ?? menu()"
+      [menuToggle]="menuToggle()"
+      [start]="headerStartSlot"
+      [widgetSlot]="headerWidget()"
+    />
     <rxdb-admin-tabbar />
     <main class="admin-content" id="layout-content" #content tabindex="-1">
       <h1 class="admin-sr-only" [textContent]="pageTitle()" data-testid="admin-page-title"></h1>
@@ -38,6 +55,7 @@
       </div>
     </main>
     <rxdb-admin-footer />
+    <rxdb-admin-status-bar [end]="statusBarEndSlot" [start]="statusBarStartSlot" />
   </div>
   <rxdb-admin-watermark />
   <rxdb-admin-preferences-drawer />

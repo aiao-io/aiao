@@ -59,14 +59,18 @@ describe('EntityDialogComponent（真实组件）', () => {
   it('toggleFullscreen 写入 pane 全屏样式并可还原', async () => {
     const { component, pane } = await renderDialog();
 
+    pane.style.maxHeight = 'calc(100dvh - 1rem)';
+
     component.toggleFullscreen();
     expect(component.isFullscreen()).toBe(true);
     expect(pane.style.width).toBe('100vw');
     expect(pane.style.height).toBe('100vh');
+    expect(pane.style.maxHeight).toBe('none');
 
     component.toggleFullscreen();
     expect(component.isFullscreen()).toBe(false);
     expect(pane.style.width).toBe('');
+    expect(pane.style.maxHeight).toBe('calc(100dvh - 1rem)');
   });
 
   it('边缘拖拽缩放：mousedown → mousemove 改宽度 → mouseup 收尾', async () => {
@@ -108,7 +112,7 @@ describe('EntityDialogComponent（真实组件）', () => {
 });
 
 /**
- * 补充分支：西/南/北边缘缩放、拖拽起点已有 left/top、
+ * 补充分支：西/南/北边缘缩放、从居中位置缩放、
  * pane 未初始化时 startResize / toggleFullscreen 安全返回、
  * 无存档状态时 close 收起全屏。
  */
@@ -163,16 +167,18 @@ describe('EntityDialogComponent（分支收尾）', () => {
     document.dispatchEvent(new MouseEvent('mouseup', {}));
   });
 
-  it('拖拽起点已有 left/top 样式时按解析值参与计算', async () => {
+  it('从居中位置缩放时保持面板起点', async () => {
     const { fixture, pane } = await renderDialog();
-    pane.style.left = '100px';
-    pane.style.top = '50px';
+    vi.spyOn(pane, 'offsetLeft', 'get').mockReturnValue(100);
+    vi.spyOn(pane, 'offsetTop', 'get').mockReturnValue(50);
 
     const e = fixture.nativeElement.querySelector('.resize-e') as HTMLElement;
     e.dispatchEvent(new MouseEvent('mousedown', { clientX: 100, clientY: 50, bubbles: true }));
     document.dispatchEvent(new MouseEvent('mousemove', { clientX: 160, clientY: 50 }));
 
     expect(pane.style.width).toBe('400px');
+    expect(pane.style.left).toBe('100px');
+    expect(pane.style.top).toBe('50px');
     document.dispatchEvent(new MouseEvent('mouseup', {}));
   });
 

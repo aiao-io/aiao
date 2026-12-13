@@ -1,3 +1,9 @@
+import { Input } from '@ui-sdk/react/input';
+import { Select, SelectContent, SelectItem, SelectList, SelectTrigger } from '@ui-sdk/react/select';
+import { Switch } from '@ui-sdk/react/switch';
+import { Tooltip, TooltipArrow, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip';
+import { DatePickerField } from '../../controls/date-picker-field.js';
+import { NumberField } from '../../controls/number-field.js';
 import { useModelI18n } from '../../i18n.js';
 /**
  * @fileoverview 值输入组件（Angular `ValueInputComponent` 的 React 移植）。
@@ -23,7 +29,7 @@ import {
   type FieldMetadata,
   type QueryBuilderRuleGroup
 } from '@aiao/rxdb-model';
-import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type JSX } from 'react';
 import { PopoverSelect } from '../popover-select/popover-select';
 import { SubqueryBuilder } from '../subquery-builder/subquery-builder';
 
@@ -140,6 +146,29 @@ function initialStates(
   };
 }
 
+/** ui-sdk Tooltip 气泡样式：对齐 DaisyUI tooltip-top（neutral 底、圆角、小字号、居中、限宽）。 */
+const TOOLTIP_CONTENT_CLASS = 'bg-neutral text-neutral-content max-w-80 rounded-field px-2 py-1 text-center text-sm';
+
+/**
+ * 错误 tooltip 外壳：以 ui-sdk Tooltip 承载错误文案（hover / 焦点内可见，原 DaisyUI data-tip 语义）。
+ *
+ * Tooltip 常驻渲染并以 `disabled` 控制开关——trigger 与 Tooltip 之间切换元素类型会令 React
+ * 重挂输入子树（丢焦点、丢测试节点），因此无错误时也要保持同一结构。
+ * `delay={0}` 对齐原 CSS tooltip 的悬停即显；`closeOnPress={false}` 对齐 `:hover`/`:focus-within`
+ * 在交互期间持续显示的行为（Angular 侧同参）。
+ */
+function errorTooltip(message: string | undefined, trigger: JSX.Element): JSX.Element {
+  return (
+    <Tooltip closeOnPress={false} delay={0} disabled={!message}>
+      <TooltipTrigger render={trigger} />
+      <TooltipContent className={TOOLTIP_CONTENT_CLASS}>
+        <TooltipArrow className='bg-neutral' />
+        {message}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 /**
  * 值输入组件：按字段类型 + 操作符推导输入形态。
  */
@@ -209,28 +238,36 @@ export function ValueInput({
     onValueChange?.(nextValue);
   };
 
-  /** 数字输入变更：空串 → null，其余转数字。 */
-  const onNumberInputChange = (raw: string): void => {
-    const num = raw === '' ? null : Number(raw);
+  /** 数字输入变更：空为 null。 */
+  const onNumberInputChange = (num: number | null): void => {
     setCurrentValue(num);
     onValueChange?.(num);
   };
 
   /** 枚举多选变更。 */
-  const onEnumArrayChange = (event: React.ChangeEvent<HTMLSelectElement>): void => {
-    const selectedValues = Array.from(event.target.selectedOptions).map(option => option.value);
+  const onEnumArrayChange = (selectedValues: string[]): void => {
     setCurrentValue(selectedValues);
     onValueChange?.(selectedValues);
   };
 
-  /** 枚举选项是否选中。 */
-  const isEnumSelected = (option: unknown): boolean => Array.isArray(currentValue) && currentValue.includes(option);
+  /** 已选的枚举值（按字符串比较，与选项值同形）。 */
+  const selectedEnumValues = Array.isArray(currentValue) ? currentValue.map(String) : [];
 
-  /** 原生日期输入变更。 */
-  const onNativeDateChange = (raw: string): void => {
-    setCurrentDateStr(raw);
-    onValueChange?.(raw || '');
+  /** 日期输入变更：清空 emit 空串。 */
+  const onDateChange = (date: string | null): void => {
+    setCurrentDateStr(date ?? '');
+    onValueChange?.(date ?? '');
   };
+
+  /** 日期区间变更：两端齐全才是区间，清空 emit 空数组。 */
+  const onDateRangeChange = (range: readonly [string, string] | null): void => {
+    setDateRangeStart(range?.[0] ?? '');
+    setDateRangeEnd(range?.[1] ?? '');
+    onDateRangePartChange(range?.[0] ?? '', range?.[1] ?? '');
+  };
+
+  /** 数字值（非数字归一为 null）。 */
+  const asNumber = (raw: unknown): number | null => (typeof raw === 'number' ? raw : null);
 
   /** 日期范围变更（两端齐全才 emit 区间，缺一端 emit 空数组）。 */
   const onDateRangePartChange = (start: string, end: string): void => {
@@ -259,12 +296,10 @@ export function ValueInput({
     case 'none':
       return <span className='text-base-content/50 px-2 text-sm italic'>{t('text.c91721bbca')}</span>;
     case 'uuid':
-      return (
-        <div
-          data-tip={uuidError || errorMessage || null}
-          className={cn((uuidError || hasError) && 'tooltip tooltip-top')}
-        >
-          <input
+      return errorTooltip(
+        uuidError || errorMessage,
+        <div>
+          <Input
             className={cn('input input-sm font-mono', (hasError || !!uuidError) && 'input-error')}
             value={String(currentValue)}
             onChange={event => {
@@ -296,11 +331,11 @@ export function ValueInput({
       );
     case 'boolean':
       return (
-        <input
-          className='toggle toggle-sm'
+        <Switch
           checked={!!currentValue}
-          onChange={event => onValueChangeHandler(event.target.checked)}
-          type='checkbox'
+          className='toggle toggle-sm'
+          onCheckedChange={checked => onValueChangeHandler(checked)}
+          style={{ '--size': '1.25rem' } as CSSProperties}
         />
       );
     case 'enum':
@@ -314,110 +349,121 @@ export function ValueInput({
         />
       );
     case 'enum-array':
-      return (
-        <div data-tip={errorMessage || null} className={hasError ? 'tooltip tooltip-top' : ''}>
-          <select
-            className={cn('select select-sm', hasError && 'select-error')}
-            onChange={onEnumArrayChange}
-            multiple
-            style={{ minWidth: '12rem', minHeight: '6rem' }}
-          >
-            {enumOptions.map(option => {
-              const str = String(option);
-              return (
-                <option key={str} value={str} selected={isEnumSelected(option)}>
-                  {str}
-                </option>
-              );
-            })}
-          </select>
+      return errorTooltip(
+        errorMessage,
+        <div>
+          <Select multiple value={selectedEnumValues} onValueChange={next => onEnumArrayChange(next)}>
+            <SelectTrigger
+              aria-label={t('text.aff46a5acc')}
+              className={cn('select select-sm w-auto max-w-full min-w-48 text-start', hasError && 'select-error')}
+            >
+              <span className='truncate'>
+                {selectedEnumValues.length ? selectedEnumValues.join(', ') : t('text.aff46a5acc')}
+              </span>
+            </SelectTrigger>
+            <SelectContent
+              alignItemWithTrigger={false}
+              className='bg-base-100 rounded-box border-base-300 z-50 border shadow-xl'
+            >
+              <SelectList className='max-h-60 overflow-y-auto p-1'>
+                {enumOptions.map(option => {
+                  const str = String(option);
+                  return (
+                    <SelectItem
+                      key={str}
+                      value={str}
+                      label={str}
+                      className='data-[highlighted]:bg-base-200 data-[selected]:bg-primary/10 cursor-pointer rounded px-3 py-1 text-sm data-[selected]:font-semibold'
+                    >
+                      {str}
+                    </SelectItem>
+                  );
+                })}
+              </SelectList>
+            </SelectContent>
+          </Select>
         </div>
       );
     case 'range':
       if (fieldType === 'date') {
-        return (
-          <div className='flex items-center gap-2' data-tip={errorMessage || null}>
-            <input
-              className={cn('input input-sm', hasError && 'input-error')}
-              value={dateRangeStart}
-              onChange={event => {
-                setDateRangeStart(event.target.value);
-                onDateRangePartChange(event.target.value, dateRangeEnd);
-              }}
-              style={{ width: '9rem' }}
-              type='date'
-            />
-            <span className='text-base-content/50'>{t('text.65edbf9f1c')}</span>
-            <input
-              className={cn('input input-sm', hasError && 'input-error')}
-              value={dateRangeEnd}
-              onChange={event => {
-                setDateRangeEnd(event.target.value);
-                onDateRangePartChange(dateRangeStart, event.target.value);
-              }}
-              style={{ width: '9rem' }}
-              type='date'
+        return errorTooltip(
+          errorMessage,
+          <div className='w-72'>
+            <DatePickerField
+              endLabel={t('form.date.end')}
+              invalid={hasError}
+              label={t('form.date.start')}
+              mode='range'
+              size='sm'
+              value={dateRangeStart && dateRangeEnd ? [dateRangeStart, dateRangeEnd] : null}
+              onChange={range => onDateRangeChange(Array.isArray(range) ? [range[0], range[1]] : null)}
             />
           </div>
         );
       }
-      return (
-        <div className='flex items-center gap-2' data-tip={errorMessage || null}>
-          <input
-            className={cn('input input-sm', hasError && 'input-error')}
-            value={String(rangeMin ?? '')}
-            onChange={event => {
-              const min = event.target.value === '' ? null : Number(event.target.value);
+      return errorTooltip(
+        errorMessage,
+        <div className='flex items-center gap-2'>
+          <NumberField
+            className='w-32'
+            invalid={hasError}
+            label={t('text.b2dcdcfabb')}
+            placeholder={t('text.b2dcdcfabb')}
+            size='sm'
+            value={asNumber(rangeMin)}
+            onChange={min => {
               setRangeMin(min);
               onRangeChange(min, rangeMax);
             }}
-            placeholder={t('text.b2dcdcfabb')}
-            style={{ width: '7rem' }}
-            type='number'
           />
           <span className='text-base-content/50'>{t('text.65edbf9f1c')}</span>
-          <input
-            className={cn('input input-sm', hasError && 'input-error')}
-            value={String(rangeMax ?? '')}
-            onChange={event => {
-              const max = event.target.value === '' ? null : Number(event.target.value);
+          <NumberField
+            className='w-32'
+            invalid={hasError}
+            label={t('text.1e7a228207')}
+            placeholder={t('text.1e7a228207')}
+            size='sm'
+            value={asNumber(rangeMax)}
+            onChange={max => {
               setRangeMax(max);
               onRangeChange(rangeMin, max);
             }}
-            placeholder={t('text.1e7a228207')}
-            style={{ width: '7rem' }}
-            type='number'
           />
         </div>
       );
     case 'number':
-      return (
-        <div data-tip={errorMessage || null} className={hasError ? 'tooltip tooltip-top' : ''}>
-          <input
-            className={cn('input input-sm', hasError && 'input-error')}
-            value={String(currentValue ?? '')}
-            onChange={event => onNumberInputChange(event.target.value)}
+      return errorTooltip(
+        errorMessage,
+        <div>
+          <NumberField
+            className='w-40'
+            invalid={hasError}
+            label={t('text.9bc4dfa6ca')}
             placeholder={t('text.9bc4dfa6ca')}
-            type='number'
+            size='sm'
+            value={asNumber(currentValue)}
+            onChange={onNumberInputChange}
           />
         </div>
       );
     case 'date':
-      return (
-        <div data-tip={errorMessage || null} className={hasError ? 'tooltip tooltip-top' : ''}>
-          <input
-            className={cn('input input-sm', hasError && 'input-error')}
-            value={currentDateStr}
-            onChange={event => onNativeDateChange(event.target.value)}
-            style={{ width: '10rem' }}
-            type='date'
+      return errorTooltip(
+        errorMessage,
+        <div className='w-44'>
+          <DatePickerField
+            invalid={hasError}
+            label={t('form.date.value')}
+            size='sm'
+            value={currentDateStr || null}
+            onChange={date => onDateChange(typeof date === 'string' ? date : null)}
           />
         </div>
       );
     case 'array':
-      return (
-        <div data-tip={errorMessage || null} className={hasError ? 'tooltip tooltip-top' : ''}>
-          <input
+      return errorTooltip(
+        errorMessage,
+        <div>
+          <Input
             className={cn('input input-sm', hasError && 'input-error')}
             value={arrayInputValue}
             onChange={event => onArrayInputChange(event.target.value)}
@@ -428,9 +474,10 @@ export function ValueInput({
         </div>
       );
     default:
-      return (
-        <div data-tip={errorMessage || null} className={hasError ? 'tooltip tooltip-top' : ''}>
-          <input
+      return errorTooltip(
+        errorMessage,
+        <div>
+          <Input
             className={cn('input input-sm', hasError && 'input-error')}
             value={String(currentValue ?? '')}
             onChange={event => onValueChangeHandler(event.target.value)}

@@ -50,6 +50,8 @@ export interface PreferencesStoreOptions {
   readonly defaults?: AdminPreferences;
   /** 叶子取值约束，通常由 `deriveConstraints` 派生。 */
   readonly constraints?: PreferenceConstraints;
+  /** 不可隐藏的顶栏部件，缺省只有设置入口；登记了自定义部件时传 `WidgetCatalog.pinned`。 */
+  readonly pinnedWidgets?: readonly string[];
   /** 业务扩展偏好，默认值并入默认树。 */
   readonly extensions?: readonly PreferenceExtension[];
   /** 首次使用（存储为空）时读取旧版本键，返回要并入的偏好补丁。 */
@@ -84,6 +86,7 @@ export class PreferencesStore implements ReadableStore<AdminPreferences> {
   readonly #storage: StorageLike;
   readonly #key: string;
   readonly #constraints: PreferenceConstraints;
+  readonly #pinnedWidgets: readonly string[] | undefined;
   readonly #extensions: readonly PreferenceExtension[];
   readonly #debounceMs: number;
   readonly #host: PreferencesHost | undefined;
@@ -118,6 +121,7 @@ export class PreferencesStore implements ReadableStore<AdminPreferences> {
     this.#storage = options.storage;
     this.#key = options.storageKey ?? PREFERENCES_STORAGE_KEY;
     this.#constraints = options.constraints ?? {};
+    this.#pinnedWidgets = options.pinnedWidgets;
     this.#debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
     this.#host = options.host;
     const firstUse = this.#storage.getItem(this.#key) === null;
@@ -211,7 +215,7 @@ export class PreferencesStore implements ReadableStore<AdminPreferences> {
   }
 
   #normalize(tree: unknown): AdminPreferences {
-    const clean = sanitizePreferences(tree, this.defaults, this.#constraints);
+    const clean = sanitizePreferences(tree, this.defaults, this.#constraints, this.#pinnedWidgets);
     return { ...clean, extension: sanitizeExtensions(clean.extension, this.#extensions) };
   }
 

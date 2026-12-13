@@ -46,6 +46,10 @@
         "kind": "value"
       },
       {
+        "name": "buildFieldTreeView",
+        "kind": "value"
+      },
+      {
         "name": "buildFormFields",
         "kind": "value"
       },
@@ -75,6 +79,10 @@
       },
       {
         "name": "calcPopoverPosition",
+        "kind": "value"
+      },
+      {
+        "name": "calendarDateOf",
         "kind": "value"
       },
       {
@@ -158,6 +166,10 @@
         "kind": "value"
       },
       {
+        "name": "createEntityDirtyTracker",
+        "kind": "value"
+      },
+      {
         "name": "createEntityFormController",
         "kind": "value"
       },
@@ -171,6 +183,10 @@
       },
       {
         "name": "createEntityListHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "createEntityRowNavigator",
         "kind": "value"
       },
       {
@@ -246,6 +262,18 @@
         "kind": "both"
       },
       {
+        "name": "dateFieldDisplay",
+        "kind": "value"
+      },
+      {
+        "name": "DateFieldDisplay",
+        "kind": "type"
+      },
+      {
+        "name": "DateFieldParts",
+        "kind": "type"
+      },
+      {
         "name": "DEFAULT_COLUMN_SIZES",
         "kind": "value"
       },
@@ -279,6 +307,10 @@
       },
       {
         "name": "deriveWriteBlockedReason",
+        "kind": "value"
+      },
+      {
+        "name": "describeEntityRow",
         "kind": "value"
       },
       {
@@ -348,6 +380,14 @@
       {
         "name": "EntityDialogSnapshot",
         "kind": "type"
+      },
+      {
+        "name": "EntityDirtyListener",
+        "kind": "type"
+      },
+      {
+        "name": "EntityDirtyTracker",
+        "kind": "both"
       },
       {
         "name": "EntityFieldConfig",
@@ -422,6 +462,22 @@
         "kind": "type"
       },
       {
+        "name": "EntityRowAction",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRowActionIcon",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRowNavigator",
+        "kind": "both"
+      },
+      {
+        "name": "EntityRowNavigatorOptions",
+        "kind": "type"
+      },
+      {
         "name": "EntityTableConfig",
         "kind": "type"
       },
@@ -439,6 +495,26 @@
       },
       {
         "name": "EntityWriteBlockedReason",
+        "kind": "type"
+      },
+      {
+        "name": "EntityWriteConflictChoice",
+        "kind": "type"
+      },
+      {
+        "name": "EntityWriteConflictField",
+        "kind": "type"
+      },
+      {
+        "name": "EntityWriteConflictView",
+        "kind": "type"
+      },
+      {
+        "name": "EntityWriteGuard",
+        "kind": "both"
+      },
+      {
+        "name": "EntityWriteOutcome",
         "kind": "type"
       },
       {
@@ -482,6 +558,10 @@
         "kind": "type"
       },
       {
+        "name": "FieldTreeViewItem",
+        "kind": "type"
+      },
+      {
         "name": "FieldValidationError",
         "kind": "type"
       },
@@ -519,6 +599,10 @@
       },
       {
         "name": "formatEntityFieldValue",
+        "kind": "value"
+      },
+      {
+        "name": "formatEntitySaveError",
         "kind": "value"
       },
       {
@@ -602,6 +686,10 @@
         "kind": "value"
       },
       {
+        "name": "getRowActions",
+        "kind": "value"
+      },
+      {
         "name": "getTableContainer",
         "kind": "value"
       },
@@ -638,11 +726,19 @@
         "kind": "value"
       },
       {
+        "name": "isNumberStepSnap",
+        "kind": "value"
+      },
+      {
         "name": "isReadonly",
         "kind": "value"
       },
       {
         "name": "isReadonlyOrAddRow",
+        "kind": "value"
+      },
+      {
+        "name": "isRecordBaselineChangedError",
         "kind": "value"
       },
       {
@@ -655,6 +751,10 @@
       },
       {
         "name": "isRuleGroup",
+        "kind": "value"
+      },
+      {
+        "name": "isStaleActiveBranchError",
         "kind": "value"
       },
       {
@@ -850,6 +950,10 @@
         "kind": "value"
       },
       {
+        "name": "preserveActionsColumnWidthOnResize",
+        "kind": "value"
+      },
+      {
         "name": "PropertyColumnConfig",
         "kind": "type"
       },
@@ -934,6 +1038,10 @@
         "kind": "type"
       },
       {
+        "name": "readDateFieldParts",
+        "kind": "value"
+      },
+      {
         "name": "readRowMove",
         "kind": "value"
       },
@@ -970,7 +1078,23 @@
         "kind": "both"
       },
       {
+        "name": "RelationFieldActionContext",
+        "kind": "type"
+      },
+      {
+        "name": "renewEntityWriteExpectations",
+        "kind": "value"
+      },
+      {
+        "name": "RestoreRowFocusOptions",
+        "kind": "type"
+      },
+      {
         "name": "restoreTableRecords",
+        "kind": "value"
+      },
+      {
+        "name": "revalidateFormField",
         "kind": "value"
       },
       {
@@ -1128,11 +1252,19 @@
       {
         "name": "ValidationServiceOptions",
         "kind": "type"
+      },
+      {
+        "name": "writeDateFieldParts",
+        "kind": "value"
       }
     ],
     "./headless": [
       {
         "name": "buildFormFields",
+        "kind": "value"
+      },
+      {
+        "name": "calendarDateOf",
         "kind": "value"
       },
       {
@@ -1165,6 +1297,10 @@
       },
       {
         "name": "createEntityDialogHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "createEntityDirtyTracker",
         "kind": "value"
       },
       {
@@ -1202,6 +1338,18 @@
       {
         "name": "createSchemaFromEntity",
         "kind": "value"
+      },
+      {
+        "name": "dateFieldDisplay",
+        "kind": "value"
+      },
+      {
+        "name": "DateFieldDisplay",
+        "kind": "type"
+      },
+      {
+        "name": "DateFieldParts",
+        "kind": "type"
       },
       {
         "name": "deriveCreateCapability",
@@ -1270,6 +1418,14 @@
       {
         "name": "EntityDialogSnapshot",
         "kind": "type"
+      },
+      {
+        "name": "EntityDirtyListener",
+        "kind": "type"
+      },
+      {
+        "name": "EntityDirtyTracker",
+        "kind": "both"
       },
       {
         "name": "EntityFormController",
@@ -1392,6 +1548,10 @@
         "kind": "value"
       },
       {
+        "name": "isNumberStepSnap",
+        "kind": "value"
+      },
+      {
         "name": "isRule",
         "kind": "value"
       },
@@ -1480,6 +1640,10 @@
         "kind": "type"
       },
       {
+        "name": "readDateFieldParts",
+        "kind": "value"
+      },
+      {
         "name": "refreshFormValidationResult",
         "kind": "value"
       },
@@ -1490,6 +1654,14 @@
       {
         "name": "RelatedEntityProvider",
         "kind": "type"
+      },
+      {
+        "name": "RelationFieldActionContext",
+        "kind": "type"
+      },
+      {
+        "name": "revalidateFormField",
+        "kind": "value"
       },
       {
         "name": "RowCapabilities",
@@ -1529,6 +1701,10 @@
       },
       {
         "name": "validateForm",
+        "kind": "value"
+      },
+      {
+        "name": "writeDateFieldParts",
         "kind": "value"
       }
     ]

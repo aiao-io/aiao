@@ -35,7 +35,7 @@ export const shell = createAdminShell({
 ```ts
 createAdminShell({
   // ...
-  defaults: { navigation: { accordion: false } },
+  defaults: { sidebar: { collapsed: true } },
   migrateLegacy: storage => (storage.getItem('theme') === 'dark' ? { theme: { name: 'dark' } } : null)
 });
 ```
@@ -64,6 +64,24 @@ createAdminShell({
 shell.preferences.value.extension['searchPageSize']; // 读取
 shell.preferences.setPath('extension.searchPageSize', 10); // 写入（同样被清洗、持久化、跨标签同步）
 ```
+
+## 自定义顶栏部件
+
+内置的八个顶栏部件之外，应用可以登记自己的部件：它们与内置部件一起出现在偏好「布局」页签的「顶栏部件」列表里，拖动（与页签栏同样的占位和让位动画）或用上下方向键调整顺序，把一行拖到「已隐藏」列表上放下即隐藏、拖回可见列表放下即显示；登记时标记 `pinned` 的部件不可隐藏——和偏好入口一样，隐藏按钮禁用、拖到「已隐藏」列表上不接收，已保存的隐藏记录也会被忽略。部件的内容由布局的渲染入口按部件键提供（React 的 `renderHeaderWidget`、Vue 的 `header-widget` 作用域插槽、Angular 的 `headerWidget` 模板），位置与显隐由偏好里的顺序决定：
+
+```ts
+createAdminShell({
+  // ...
+  widgets: [
+    { key: 'sync', labelKey: 'app.widget.sync', pinned: true }, // 名称词条放在 `rxdb-admin` 命名空间的目录里
+    { key: 'presence', label: '在线成员' } // 没有 labelKey 时取字面量 label
+  ]
+});
+```
+
+部件键唯一、不得与内置部件重名，默认顺序排在内置部件之后、偏好入口最后。「已隐藏」列表常驻显示，没有隐藏项时是一行「拖到这里隐藏」的占位行。`shell.widgetCatalog` 给出默认顺序与不可隐藏集合，`shell.widgetInfo(key)` 给出偏好里显示的名称。页签栏与这个列表共用 `bindSortableList`：被拖项在原位留下虚线占位，相邻项滑动让位，放下时才写入偏好（`prefers-reduced-motion` 下没有动画）；应用自己的列表想要同样的排序效果，直接用它即可。
+
+顶栏的宽度会被侧栏与停靠在右侧的偏好面板挤窄，所以部件按**顶栏自己的宽度**（而不是视口宽度）收紧：顶栏把疏密档同步到 `.admin-header[data-density]`（`full` / `compact` / `minimal`，阈值 64rem 与 40rem，见 `headerDensityOf`），内置部件的样式据此收成图标；自定义部件用 `shell.compactHeader`（移动端宽度，或疏密档不是 `full` 时为真）决定要不要只显示图标，文字部分可以加 `admin-widget-text` 类，紧凑档下由样式收起。极简档还会收起面包屑与次要的内置部件（主题、语言、时区、全屏、刷新、锁屏），它们仍可在偏好面板与命令面板里使用。
 
 ## 首屏无闪烁
 
@@ -96,7 +114,9 @@ shell.shortcuts.register({ id: 'sync', combo: 'Mod+Shift+S', label: '立即同�
 
 ## 布局与样式契约
 
-四种布局模式（`sidebar-nav`、`header-sidebar-nav`、`header-nav`、`full-content`）由 `shell.layout` 推导：侧栏折叠为图标轨、悬停展开、拖拽调宽、移动端抽屉、内容最大化等状态都已算好，绑定只按它渲染。
+三种布局模式（`sidebar-nav`、`header-sidebar-nav`、`header-nav`）由 `shell.layout` 推导：侧栏折叠为图标轨、悬停展开、拖拽调宽、移动端抽屉、内容最大化等状态都已算好，绑定只按它渲染。
+
+底部状态栏的显示也由 `shell.layout` 给出：`showStatusBar` 只取决于应用是否提供了状态栏内容，不随页脚、内容最大化、布局模式与窄屏隐藏。「是否提供了内容」由三端的状态栏组件按左右扩展位同步，写进 `shell.ui`（`shell.ui.setHasStatusBar`）；独立搭建外壳时不必自己调用，用绑定的 `StatusBar` 即可。状态栏高度是 CSS 变量 `--admin-status-bar-height`（缺省 `1.75rem`），不提供偏好项。
 
 三端壳共享同一份样式契约 `@aiao/rxdb-admin/admin.css`：绝大部分位于 `@layer components`，只使用 daisyUI 的主题变量，应用可以在更高层覆盖。需要压过 daisyUI 的少数覆盖（偏好抽屉页签、侧栏菜单的宽度 / 圆角 / 图标轨）位于文件末尾的 `@layer utilities`：daisyUI 的规则在 `utilities` 的子层里，`components` 层写多高的特异性都会输。应用需自行启用 Tailwind 与 daisyUI，并在入口引入绑定包的 `tailwind.css`（让 Tailwind 扫描组件里用到的类）和本文件。
 

@@ -42,6 +42,8 @@ export interface TabsStoreOptions {
   readonly storages: { readonly session: StorageLike; readonly local: StorageLike };
   /** 存储键，缺省 {@link TABS_STORAGE_KEY}。 */
   readonly storageKey?: string;
+  /** 地址到页签键的映射，缺省 {@link tabKeyOf}：去掉查询串、哈希与末尾斜杠的路径。映射到同一个键的地址共用一个页签。 */
+  readonly keyOf?: (url: string) => string;
 }
 
 /** 关闭类操作的返回值：字符串 = 应跳转的地址；`null` = 没有页签可去；`undefined` = 无需跳转。 */
@@ -82,6 +84,7 @@ export class TabsStore implements ReadableStore<TabsState> {
   readonly #config: ReadableStore<TabsConfig>;
   readonly #storages: TabsStoreOptions['storages'];
   readonly #key: string;
+  readonly #keyOf: (url: string) => string;
   #persist: TabbarPersist;
   readonly #unsubscribe: () => void;
 
@@ -103,6 +106,7 @@ export class TabsStore implements ReadableStore<TabsState> {
     this.#config = options.config;
     this.#storages = options.storages;
     this.#key = options.storageKey ?? TABS_STORAGE_KEY;
+    this.#keyOf = options.keyOf ?? tabKeyOf;
     this.#persist = options.config.value.persist;
     this.#state = new Store(this.#restore());
     this.#unsubscribe = options.config.subscribe(config => this.#onConfig(config));
@@ -118,13 +122,13 @@ export class TabsStore implements ReadableStore<TabsState> {
   }
 
   /**
-   * 打开或激活页签（路由变化后调用）。
+   * 打开或激活页签（路由变化后调用）。已有同键页签（例如同一页面的子路径）时更新它的地址与标题，不新增页签。
    * @param url - 当前地址。
    * @param title - 标题。
    */
   open(url: string, title: string): void {
     const { maxCount, visitHistory } = this.#config.value;
-    const tab: TabItem = { key: tabKeyOf(url), url, title, pinned: false };
+    const tab: TabItem = { key: this.#keyOf(url), url, title, pinned: false };
     this.#apply(openTab(this.value, tab, { maxCount, visitHistory }));
   }
 

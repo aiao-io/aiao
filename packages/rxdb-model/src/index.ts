@@ -3,8 +3,10 @@
  * Aiao RxDB 的实体模型工具，供各框架共用。
  * @module @aiao/rxdb-model
  */
+export * from './entity-date.utils.js';
 export * from './entity-field.utils.js';
 export * from './entity-value.utils.js';
+export * from './number-input.utils.js';
 export * from './structural-equal.js';
 
 // 界面能力派生（US-027）
@@ -17,6 +19,8 @@ export * from './cn.js';
 export * from './entity-detail/detail-tabs.js';
 export * from './entity-detail/headless.js';
 export * from './entity-detail/interfaces.js';
+export * from './entity-detail/save-error.js';
+export * from './entity-detail/write-conflict.js';
 export * from './entity-dialog/headless.js';
 export * from './entity-table/headless.js';
 
@@ -29,6 +33,7 @@ export * from './entity-list/manual-order-list.js';
 export * from './entity-list/types.js';
 
 // Entity Form
+export * from './entity-form/dirty-tracker.js';
 export * from './entity-form/form-data.js';
 export * from './entity-form/form-fields.js';
 export * from './entity-form/form-validation.js';
@@ -51,6 +56,7 @@ export * from './entity-table/editors/relation-editor.js';
 export * from './entity-table/editors/safe-list-editor.js';
 export * from './entity-table/editors/tags-editor.js';
 export * from './entity-table/interfaces.js';
+export * from './entity-table/vtable/row-navigator.js';
 export * from './entity-table/vtable/table-clipboard.js';
 export * from './entity-table/vtable/table-factory.js';
 export * from './entity-table/vtable/table-keyboard.js';

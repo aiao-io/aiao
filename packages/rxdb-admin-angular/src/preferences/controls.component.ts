@@ -1,11 +1,34 @@
 import { getPath, type DrawerRow, type ResolvedControl } from '@aiao/rxdb-admin';
 import { ChangeDetectionStrategy, Component, computed, input, linkedSignal } from '@angular/core';
+import { Button } from '@ui-sdk/angular/button';
+import {
+  ColorPicker,
+  ColorPickerArea,
+  ColorPickerAreaThumb,
+  ColorPickerInput,
+  ColorPickerSlider,
+  ColorPickerSliderThumb,
+  ColorPickerSwatch
+} from '@ui-sdk/angular/color-picker';
+import { Input } from '@ui-sdk/angular/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/angular/popover';
+import { Select, SelectContent, SelectItem, SelectList, SelectTrigger } from '@ui-sdk/angular/select';
+import { Switch, SwitchThumb } from '@ui-sdk/angular/switch';
 import { injectAdminShell, injectAdminText } from '../context';
+import { SWITCH_CLASS, SWITCH_THUMB_CLASS } from '../menu-styles';
 import { AdminShortcutListComponent } from './shortcut-list.component';
 import { AdminThemeGridComponent } from './theme-grid.component';
 import { AdminWidgetListComponent } from './widget-list.component';
 
 type NumberSpec = Extract<ResolvedControl, { kind: 'number' }>;
+type SelectSpec = Extract<ResolvedControl, { kind: 'select' }>;
+
+/** 主色没设置时取色面板起步的颜色（外壳默认主色）。 */
+const DEFAULT_COLOR = '#167bff';
+
+/** 取色面板里滑块与色块的拖动圆点。 */
+const COLOR_THUMB_CLASS =
+  'absolute size-4 rounded-full border-2 border-white shadow [background:var(--color-picker-color)] [translate:-50%_-50%]';
 
 /** 需要独占一行（控件在标题下方）的控件种类。 */
 export const STACKED_KINDS: ReadonlySet<ResolvedControl['kind']> = new Set([
@@ -22,6 +45,7 @@ export const STACKED_KINDS: ReadonlySet<ResolvedControl['kind']> = new Set([
 @Component({
   selector: 'rxdb-admin-number-control',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Input],
   host: { style: 'display: contents' },
   template: `
     <span class="flex items-center gap-1">
@@ -38,6 +62,7 @@ export const STACKED_KINDS: ReadonlySet<ResolvedControl['kind']> = new Set([
         (input)="onInput($event)"
         (keydown)="onKeyDown($event)"
         type="number"
+        uiInput
       />
       @if (control().unit; as unit) {
         <span class="text-xs opacity-60" [textContent]="unit"></span>
@@ -93,6 +118,7 @@ export class AdminNumberControlComponent {
 @Component({
   selector: 'rxdb-admin-text-control',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Input],
   host: { style: 'display: contents' },
   template: `
     <input
@@ -106,6 +132,7 @@ export class AdminNumberControlComponent {
       (input)="onInput($event)"
       (keydown)="onKeyDown($event)"
       type="text"
+      uiInput
     />
   `
 })
@@ -143,7 +170,25 @@ export class AdminTextControlComponent {
     AdminShortcutListComponent,
     AdminTextControlComponent,
     AdminThemeGridComponent,
-    AdminWidgetListComponent
+    AdminWidgetListComponent,
+    Button,
+    ColorPicker,
+    ColorPickerArea,
+    ColorPickerAreaThumb,
+    ColorPickerInput,
+    ColorPickerSlider,
+    ColorPickerSliderThumb,
+    ColorPickerSwatch,
+    Popover,
+    PopoverContent,
+    PopoverTrigger,
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectList,
+    SelectTrigger,
+    Switch,
+    SwitchThumb
   ],
   host: { style: 'display: contents' },
   templateUrl: './controls.component.html'
@@ -152,15 +197,16 @@ export class AdminRowControlComponent {
   protected readonly t = injectAdminText();
   /** 当前值的文本形式（下拉、颜色等控件用）。 */
   protected readonly text = computed(() => String(this.row().value ?? ''));
+  protected readonly switchClass = SWITCH_CLASS;
+  protected readonly switchThumbClass = SWITCH_THUMB_CLASS;
+  protected readonly defaultColor = DEFAULT_COLOR;
+  protected readonly thumbClass = COLOR_THUMB_CLASS;
 
   /** 设置行。 */
   readonly row = input.required<DrawerRow>();
 
-  protected onSwitch(event: Event): void {
-    this.row().set((event.target as HTMLInputElement).checked);
-  }
-
-  protected onValue(event: Event): void {
-    this.row().set((event.target as HTMLInputElement | HTMLSelectElement).value);
+  /** 下拉触发按钮上显示的当前选项文字。 */
+  protected selectedLabel(options: SelectSpec['options']): string | undefined {
+    return options.find(option => option.value === this.text())?.label;
   }
 }

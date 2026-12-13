@@ -6,14 +6,15 @@ import LockScreen from '../lock/lock-screen.vue';
 import CommandPalette from '../palette/command-palette.vue';
 import PreferencesDrawer from '../preferences/preferences-drawer.vue';
 import Tabbar from '../tabbar/tabbar.vue';
-import type { AdminLayoutProps, RenderMenuExtra } from '../types.js';
+import type { AdminLayoutProps, RenderHeaderWidget, RenderMenuExtra } from '../types.js';
 import Watermark from '../watermark.vue';
 import Footer from './footer.vue';
 import Header from './header.vue';
 import Sidebar from './sidebar.vue';
+import StatusBar from './status-bar.vue';
 
 /**
- * 后台外壳布局：侧栏 / 顶栏 / 页签栏 / 内容区 / 页脚，外加偏好抽屉、命令面板、锁屏与水印。
+ * 后台外壳布局：侧栏 / 顶栏 / 页签栏 / 内容区 / 页脚 / 状态栏，外加偏好抽屉、命令面板、锁屏与水印。
  * 布局模式、尺寸、显隐全部由外壳偏好驱动；路由库无关，应用只需传入当前地址并在 `navigate` 回调里跳转。
  * 默认插槽是路由出口，刷新（`ui.refresh()`）会让它整体重建。
  */
@@ -26,10 +27,23 @@ defineSlots<{
   'brand-icon'?(): unknown;
   /** 菜单项右侧附加内容，如数量徽标；参数是菜单节点。 */
   'menu-extra'?: RenderMenuExtra;
+  /** 侧栏菜单上方的内容，替代品牌。 */
+  'sidebar-start'?(): unknown;
+  /** 侧栏底部的内容。传入后，折叠开关移到顶栏。 */
+  'sidebar-end'?(): unknown;
   /** 顶栏部件区之前的扩展内容。 */
   'header-start'?(): unknown;
   /** 顶栏部件区之后的扩展内容。 */
   'header-end'?(): unknown;
+  /**
+   * 应用登记的自定义顶栏部件（`AdminShellOptions.widgets`）的内容，对应 React 的 `renderHeaderWidget`；
+   * 参数是部件键，位置与显隐由偏好里的顺序决定。
+   */
+  'header-widget'?: RenderHeaderWidget;
+  /** 底部状态栏左侧的扩展内容；两侧都没有内容时不渲染状态栏。 */
+  'status-bar-start'?(): unknown;
+  /** 底部状态栏右侧的扩展内容；窄屏放不下时先于左侧收起。 */
+  'status-bar-end'?(): unknown;
 }>();
 
 const shell = useAdminShell();
@@ -39,6 +53,8 @@ const ui = useAdminStore(shell.ui);
 const prefs = useAdminStore(shell.preferences);
 const mobile = useAdminStore(shell.isMobile);
 const textRevision = useAdminStore(shell.text);
+// 可见导航树：缺省是完整菜单；完整菜单仍用于页签标题与命令面板
+const navigationMenu = computed(() => props.navigationMenu ?? props.menu);
 // 品牌名可能按宿主目录翻译（brand.titleKey），读文案修订号使语言切换后重新计算
 const pageTitle = computed(() => {
   void textRevision.value;
@@ -96,7 +112,19 @@ watch(
       href="#layout-content"
       >{{ t('layout.skipToContent') }}</a
     >
-    <Sidebar :menu="menu">
+    <Sidebar :menu="navigationMenu">
+      <template
+        v-if="$slots['sidebar-start']"
+        #start
+      >
+        <slot name="sidebar-start" />
+      </template>
+      <template
+        v-if="$slots['sidebar-end']"
+        #end
+      >
+        <slot name="sidebar-end" />
+      </template>
       <template
         v-if="$slots['brand-icon']"
         #brand-icon
@@ -117,7 +145,12 @@ watch(
       id="layout-container"
       class="admin-main"
     >
-      <Header :menu="menu">
+      <Header
+        :menu="navigationMenu"
+        :always-toggle-sidebar="$slots['sidebar-end'] != null"
+        :menu-toggle="menuToggle"
+        :hidden-widgets="hiddenHeaderWidgets"
+      >
         <template
           v-if="$slots['brand-icon']"
           #brand-icon
@@ -135,6 +168,15 @@ watch(
           #end
         >
           <slot name="header-end" />
+        </template>
+        <template
+          v-if="$slots['header-widget']"
+          #header-widget="slotProps"
+        >
+          <slot
+            name="header-widget"
+            v-bind="slotProps"
+          />
         </template>
       </Header>
       <Tabbar />
@@ -174,6 +216,20 @@ watch(
         </div>
       </main>
       <Footer />
+      <StatusBar>
+        <template
+          v-if="$slots['status-bar-start']"
+          #start
+        >
+          <slot name="status-bar-start" />
+        </template>
+        <template
+          v-if="$slots['status-bar-end']"
+          #end
+        >
+          <slot name="status-bar-end" />
+        </template>
+      </StatusBar>
     </div>
     <Watermark />
     <PreferencesDrawer />

@@ -26,7 +26,7 @@
     <li>
       @if (node.children?.length) {
         <details [open]="open().has(node.id)">
-          <summary (click)="toggle($event, node.id, nodes)">
+          <summary (click)="toggle($event, node.id)">
             <span class="admin-menu-icon">
               @if (node.icon) {
                 <svg [lucideIcon]="node.icon" [size]="16"></svg>

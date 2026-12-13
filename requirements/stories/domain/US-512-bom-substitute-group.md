@@ -1,7 +1,7 @@
 ---
 id: US-512
 title: 替代组与替代策略
-status: In Review
+status: Done
 priority: Low
 epic: epic-009-bom-domain-model
 created: 2026-09-22

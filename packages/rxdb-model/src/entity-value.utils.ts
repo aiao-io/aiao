@@ -1,4 +1,5 @@
 import type { FieldFormat } from '@aiao/rxdb';
+import { calendarDateOf } from './entity-date.utils.js';
 import type { EntityFieldConfig, EntityFieldType } from './entity-field.utils.js';
 import { modelText, type ModelI18n } from './i18n.js';
 
@@ -12,6 +13,14 @@ import { modelText, type ModelI18n } from './i18n.js';
  * UUID 字符串格式校验正则（不区分大小写）
  */
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * 把 ISO 日历日放到本地零点，供按本地语言格式化（`toLocaleDateString()` 显示的就是这个日历日）。
+ */
+function localDateOfCalendarDay(day: string): Date {
+  const [year, month, date] = day.split('-').map(Number);
+  return new Date(year, month - 1, date);
+}
 
 /**
  * 将原始值解析为 ISO 格式的日期字符串
@@ -252,7 +261,7 @@ export function formatEntityFieldValue(type: EntityFieldType | string, value: un
       const d = value instanceof Date ? value : new Date(value as string | number);
       if (isNaN(d.getTime())) return '';
       if (format?.kind === 'dateTime') {
-        if (format.display === 'date') return d.toLocaleDateString();
+        if (format.display === 'date') return localDateOfCalendarDay(calendarDateOf(d)).toLocaleDateString();
         if (format.display === 'time') return d.toLocaleTimeString();
         return d.toLocaleString();
       }

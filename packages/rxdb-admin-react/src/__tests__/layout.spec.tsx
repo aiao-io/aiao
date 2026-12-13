@@ -2,9 +2,10 @@ import { createAdminI18n } from '@aiao/rxdb-admin';
 import { createTestShell } from '@aiao/rxdb-admin/testing';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useLayoutEffect, type ReactNode } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AdminShellProvider } from '../context.js';
 import { AdminLayout } from '../layout/admin-layout.js';
+import { StatusBar } from '../layout/status-bar.js';
 import { fakeHasher, menu, mount } from './test-utils.js';
 
 afterEach(cleanup);
@@ -24,6 +25,41 @@ describe('AdminLayout', () => {
       expect(
         within(screen.getByTestId('admin-menu')).getByRole('link', { name: '搜索' }).getAttribute('aria-current')
       ).toBeNull();
+    });
+
+    it('侧栏自定义导航隐藏搜索页入口，顶栏保留搜索且页签仍有搜索页标题', () => {
+      const { shell, rerender } = mount(
+        {},
+        {
+          navigationMenu: menu.slice(0, 1),
+          hiddenHeaderWidgets: ['preferences'],
+          sidebarEnd: <button type='button'>设置</button>
+        }
+      );
+      expect(screen.queryByTestId('nav-search')).toBeNull();
+      expect(screen.getByTestId('admin-widget-search')).toBeTruthy();
+      expect(screen.queryByTestId('admin-widget-preferences')).toBeNull();
+      expect(screen.queryByTestId('admin-sidebar-toggle')).toBeNull();
+      expect(screen.getByTestId('admin-menu-toggle')).toBeTruthy();
+      expect(within(screen.getByTestId('admin-sidebar')).getByRole('button', { name: '设置' })).toBeTruthy();
+      rerender({ url: '/search' });
+      expect(shell.tabs.value.tabs.at(-1)?.title).toBe('搜索');
+    });
+
+    it('menuToggle 显式控制菜单开关：关闭时桌面端不显示，缺省按侧栏扩展内容推导', () => {
+      const { rerender } = mount({}, { sidebarEnd: <button type='button'>设置</button>, menuToggle: false });
+      expect(screen.queryByTestId('admin-menu-toggle')).toBeNull();
+      rerender({ menuToggle: true });
+      expect(screen.getByTestId('admin-menu-toggle')).toBeTruthy();
+      rerender({ menuToggle: undefined });
+      expect(screen.getByTestId('admin-menu-toggle')).toBeTruthy();
+      rerender({ sidebarEnd: undefined });
+      expect(screen.queryByTestId('admin-menu-toggle')).toBeNull();
+    });
+
+    it('menuToggle 关闭时移动端菜单开关仍在：侧栏是抽屉，没有开关就无法打开', () => {
+      mount({}, { sidebarEnd: <button type='button'>设置</button>, menuToggle: false }, { mobile: true });
+      expect(screen.getByTestId('admin-menu-toggle')).toBeTruthy();
     });
 
     it('菜单项的 testId 与分组按菜单声明展开', () => {
@@ -52,17 +88,19 @@ describe('AdminLayout', () => {
       expect(screen.getByTestId('admin-breadcrumb').textContent).toContain('搜索');
     });
 
-    it('分组可折叠；手风琴模式下同级只展开一个', () => {
-      const { shell } = mount();
+    it('分组可折叠，各分组互不影响', () => {
+      mount();
       const menuRoot = within(screen.getByTestId('admin-menu'));
       const group = menuRoot.getByText('实体').closest('summary') as HTMLElement;
+      const other = menuRoot.getByText('数据').closest('summary') as HTMLElement;
       fireEvent.click(group);
       expect((group.closest('details') as HTMLDetailsElement).open).toBe(false);
       fireEvent.click(group);
       expect((group.closest('details') as HTMLDetailsElement).open).toBe(true);
-      act(() => shell.preferences.setPath('navigation.accordion', true));
-      fireEvent.click(menuRoot.getByText('数据').closest('summary') as HTMLElement);
-      expect((group.closest('details') as HTMLDetailsElement).open).toBe(false);
+      // 收起同级的另一个分组，不会连带收起这一个
+      fireEvent.click(other);
+      expect((other.closest('details') as HTMLDetailsElement).open).toBe(false);
+      expect((group.closest('details') as HTMLDetailsElement).open).toBe(true);
     });
 
     it('菜单更新后新出现的 expanded 分组自动展开；用户收起过的分组保持收起', () => {
@@ -328,13 +366,6 @@ describe('AdminLayout', () => {
       expect(shell.preferences.value.sidebar.collapsed).toBe(true);
     });
 
-    it('full-content：没有侧栏与页脚，顶栏保留以便打开设置', () => {
-      mount({ defaults: { app: { layout: 'full-content' }, footer: { enable: true } } });
-      expect(screen.queryByTestId('admin-sidebar')).toBeNull();
-      expect(screen.queryByTestId('admin-footer')).toBeNull();
-      expect(screen.getByTestId('admin-widget-preferences')).toBeTruthy();
-    });
-
     it('侧栏被关闭时导航回退到顶栏水平菜单', () => {
       mount({ defaults: { sidebar: { enable: false } } });
       expect(screen.queryByTestId('admin-sidebar')).toBeNull();
@@ -378,6 +409,79 @@ describe('AdminLayout', () => {
       expect(screen.getByTestId('admin-shell').getAttribute('data-mobile')).toBe('false');
       act(() => fakeWindow.setMobile(true));
       expect(screen.getByTestId('admin-shell').getAttribute('data-mobile')).toBe('true');
+    });
+  });
+
+  describe('顶栏疏密', () => {
+    /** 可编程的 ResizeObserver：测试里手动触发回调，并记录观察 / 断开。 */
+    class FakeResizeObserver {
+      static instances: FakeResizeObserver[] = [];
+      observed: Element[] = [];
+      disconnected = false;
+      constructor(readonly callback: () => void) {
+        FakeResizeObserver.instances.push(this);
+      }
+      observe(target: Element): void {
+        this.observed.push(target);
+      }
+      unobserve(): void {
+        // 不使用
+      }
+      disconnect(): void {
+        this.disconnected = true;
+      }
+    }
+    const install = (): void => {
+      FakeResizeObserver.instances = [];
+      vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+      window.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+      document.documentElement.style.fontSize = '16px';
+    };
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      document.documentElement.style.fontSize = '';
+    });
+    const observerOf = (header: HTMLElement): FakeResizeObserver | undefined =>
+      FakeResizeObserver.instances.find(instance => instance.observed.includes(header));
+
+    it('顶栏带 data-density：缺省完整，跟随外壳的疏密档', () => {
+      const { shell } = mount();
+      const header = screen.getByTestId('admin-header');
+      expect(header.getAttribute('data-density')).toBe('full');
+      act(() => shell.ui.setHeaderDensity('compact'));
+      expect(header.getAttribute('data-density')).toBe('compact');
+      act(() => shell.ui.setHeaderDensity('minimal'));
+      expect(header.getAttribute('data-density')).toBe('minimal');
+    });
+
+    it('观察顶栏自身的宽度：回报的疏密档写进外壳', () => {
+      install();
+      const { shell } = mount();
+      const header = screen.getByTestId('admin-header');
+      const observer = observerOf(header);
+      expect(observer).toBeDefined();
+      for (const [width, density] of [
+        [1200, 'full'],
+        [900, 'compact'],
+        [500, 'minimal']
+      ] as const) {
+        vi.spyOn(header, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, 56));
+        act(() => observer?.callback());
+        expect(shell.ui.value.headerDensity).toBe(density);
+        expect(header.getAttribute('data-density')).toBe(density);
+      }
+    });
+
+    it('顶栏随内容最大化卸载时断开观察，再显示时重新观察', () => {
+      install();
+      const { shell } = mount();
+      const first = observerOf(screen.getByTestId('admin-header'));
+      act(() => shell.ui.toggleMaximize());
+      expect(screen.queryByTestId('admin-header')).toBeNull();
+      expect(first?.disconnected).toBe(true);
+      act(() => shell.ui.toggleMaximize());
+      const header = screen.getByTestId('admin-header');
+      expect(observerOf(header)?.disconnected).toBe(false);
     });
   });
 
@@ -438,6 +542,147 @@ describe('AdminLayout', () => {
       expect(screen.queryByTestId('admin-header')).toBeNull();
       expect(screen.queryByTestId('admin-sidebar')).toBeNull();
       expect(screen.getByTestId('admin-shell').getAttribute('data-maximized')).toBe('true');
+    });
+  });
+
+  describe('状态栏', () => {
+    const start = <span data-testid='status-start'>分支：main</span>;
+    const end = <span data-testid='status-end'>在线</span>;
+    const both = { statusBarStart: start, statusBarEnd: end };
+    const LAYOUTS = ['sidebar-nav', 'header-sidebar-nav', 'header-nav'] as const;
+    const follows = (earlier: HTMLElement, later: HTMLElement): boolean =>
+      Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+    it('没有传入任何扩展位内容时不渲染状态栏，也不留下空地标', () => {
+      const { shell } = mount();
+      expect(screen.queryByTestId('admin-status-bar')).toBeNull();
+      expect(screen.queryByRole('region', { name: '状态栏' })).toBeNull();
+      expect(shell.layout.value.showStatusBar).toBe(false);
+    });
+
+    it('左右扩展位各传入内容：左侧内容在左容器、右侧内容在右容器，DOM 顺序左先右后', () => {
+      mount({}, both);
+      const bar = screen.getByTestId('admin-status-bar');
+      const left = within(bar).getByTestId('admin-status-bar-start');
+      const right = within(bar).getByTestId('admin-status-bar-end');
+      expect(within(left).getByTestId('status-start').textContent).toBe('分支：main');
+      expect(within(right).getByTestId('status-end').textContent).toBe('在线');
+      expect(follows(left, right)).toBe(true);
+      expect(bar.className).toBe('admin-status-bar');
+      expect(left.className).toBe('admin-status-bar-start');
+      expect(right.className).toBe('admin-status-bar-end');
+    });
+
+    it('只传入一侧时状态栏照常渲染，另一侧容器为空', () => {
+      mount({}, { statusBarEnd: end });
+      expect(screen.getByTestId('admin-status-bar-start').childElementCount).toBe(0);
+      expect(within(screen.getByTestId('admin-status-bar-end')).getByTestId('status-end')).toBeTruthy();
+      cleanup();
+      mount({}, { statusBarStart: start });
+      expect(within(screen.getByTestId('admin-status-bar-start')).getByTestId('status-start')).toBeTruthy();
+      expect(screen.getByTestId('admin-status-bar-end').childElementCount).toBe(0);
+    });
+
+    it('扩展位内容后到时出现、撤走后消失，状态栏随之渲染与卸载', () => {
+      const { rerender } = mount();
+      expect(screen.queryByTestId('admin-status-bar')).toBeNull();
+      rerender({ statusBarEnd: end });
+      expect(screen.getByTestId('admin-status-bar')).toBeTruthy();
+      rerender({ statusBarEnd: undefined });
+      expect(screen.queryByTestId('admin-status-bar')).toBeNull();
+    });
+
+    it('三种布局模式下都渲染状态栏，且位于内容列、在内容区与页脚之后', () => {
+      const { shell } = mount({ defaults: { footer: { enable: true } } }, both);
+      for (const mode of LAYOUTS) {
+        act(() => shell.preferences.setPath('app.layout', mode));
+        const bar = screen.getByTestId('admin-status-bar');
+        expect(bar.closest('#layout-container'), mode).toBeTruthy();
+        expect(follows(screen.getByTestId('admin-page'), bar), mode).toBe(true);
+        expect(follows(screen.getByTestId('admin-header'), bar), mode).toBe(true);
+      }
+    });
+
+    it('页脚开启时状态栏在页脚之后；内容最大化隐藏页脚，状态栏仍在', () => {
+      const { shell } = mount({ defaults: { footer: { enable: true } } }, both);
+      const bar = (): HTMLElement => screen.getByTestId('admin-status-bar');
+      expect(follows(screen.getByTestId('admin-footer'), bar())).toBe(true);
+      act(() => shell.ui.toggleMaximize());
+      expect(screen.queryByTestId('admin-footer')).toBeNull();
+      expect(bar()).toBeTruthy();
+      act(() => shell.ui.toggleMaximize());
+    });
+
+    it('窄屏（移动端）下显示状态栏', () => {
+      const { fakeWindow } = mount({}, both);
+      act(() => fakeWindow.setMobile(true));
+      expect(screen.getByTestId('admin-shell').getAttribute('data-mobile')).toBe('true');
+      expect(screen.getByTestId('admin-status-bar')).toBeTruthy();
+      cleanup();
+      mount({}, both, { mobile: true });
+      expect(screen.getByTestId('admin-status-bar')).toBeTruthy();
+    });
+
+    it('状态栏是带可访问名称的 region 地标，名称是本地化文案并随语言切换', async () => {
+      const i18n = createAdminI18n('zh-Hans');
+      mount({ i18n }, both);
+      const bar = screen.getByRole('region', { name: '状态栏' });
+      expect(bar).toBe(screen.getByTestId('admin-status-bar'));
+      await act(async () => i18n.setLocale('en'));
+      expect(screen.getByRole('region', { name: 'Status bar' })).toBe(bar);
+      expect(screen.queryByRole('region', { name: '状态栏' })).toBeNull();
+    });
+
+    it('焦点顺序与视觉顺序一致：页脚链接之后依次是状态栏左侧、右侧', () => {
+      const focusable = {
+        statusBarStart: <button type='button'>分支：main</button>,
+        statusBarEnd: <button type='button'>在线</button>
+      };
+      mount(
+        { defaults: { footer: { enable: true }, copyright: { icp: '京ICP备1号', icpLink: 'https://beian.test' } } },
+        focusable
+      );
+      const container = document.getElementById('layout-container') as HTMLElement;
+      const tabbable = [...container.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')];
+      const footerLink = within(screen.getByTestId('admin-footer')).getByRole('link', { name: '京ICP备1号' });
+      const left = within(screen.getByTestId('admin-status-bar-start')).getByRole('button');
+      const right = within(screen.getByTestId('admin-status-bar-end')).getByRole('button');
+      expect(tabbable.slice(-2)).toEqual([left, right]);
+      expect(tabbable.indexOf(footerLink)).toBeLessThan(tabbable.indexOf(left));
+      expect(container.querySelector('[tabindex]:not([tabindex="-1"]):not([tabindex="0"])')).toBeNull();
+    });
+
+    it('null、false、空字符串与空数组不算内容', () => {
+      mount({}, { statusBarStart: null, statusBarEnd: false });
+      expect(screen.queryByTestId('admin-status-bar')).toBeNull();
+      cleanup();
+      mount({}, { statusBarStart: '', statusBarEnd: [] });
+      expect(screen.queryByTestId('admin-status-bar')).toBeNull();
+    });
+
+    it('状态栏组件可脱离 AdminLayout 单独使用：左右扩展位决定是否渲染', () => {
+      const { shell } = createTestShell<ReactNode>({ brand: { title: '工作台' }, lockHasher: fakeHasher });
+      const view = render(
+        <AdminShellProvider shell={shell}>
+          <StatusBar end={end} />
+        </AdminShellProvider>
+      );
+      expect(within(screen.getByTestId('admin-status-bar-end')).getByTestId('status-end')).toBeTruthy();
+      expect(shell.layout.value.showStatusBar).toBe(true);
+      view.rerender(
+        <AdminShellProvider shell={shell}>
+          <StatusBar />
+        </AdminShellProvider>
+      );
+      expect(screen.queryByTestId('admin-status-bar')).toBeNull();
+      expect(shell.layout.value.showStatusBar).toBe(false);
+    });
+
+    it('布局卸载后状态栏内容标记复位，换一个布局重新挂载不残留', () => {
+      const { shell, view } = mount({}, both);
+      expect(shell.ui.value.hasStatusBar).toBe(true);
+      view.unmount();
+      expect(shell.ui.value.hasStatusBar).toBe(false);
     });
   });
 

@@ -1,9 +1,12 @@
 import angular from '@analogjs/vite-plugin-angular';
+import { needsLinking } from '@angular/compiler-cli/linker';
+import angularLinker from '@angular/compiler-cli/linker/babel';
+import { transformAsync } from '@babel/core';
 import { crx } from '@crxjs/vite-plugin';
 import { nxReadySignal } from '@nx/vite/plugins/nx-ready-signal.plugin';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
-import { defineConfig, type PluginOption } from 'vite';
+import { defineConfig, type Plugin, type PluginOption } from 'vite';
 import zip from 'vite-plugin-zip-pack';
 import manifest, { DESKTOP_DEV_MODE } from './manifest.config.js';
 // JSON 模块只提供 default 导出：具名导入在 Vite 的 native config loader 下会直接报错。
@@ -19,6 +22,27 @@ import pkg from './package.json' with { type: 'json' };
  */
 const DESKTOP_DEV_OUT_DIR = 'dist-desktop-dev';
 
+// Analog 只链接 fesm20* 目录；ui-sdk 的部分编译产物在 dist 下，必须在构建时链接，扩展面板没有 JIT 编译器。
+const linkUiSdk: Plugin = {
+  name: 'link-ui-sdk-angular',
+  apply: 'build',
+  transform: {
+    filter: { id: /\/@ui-sdk\/angular\/dist\/.*\.js$/ },
+    async handler(code, filename) {
+      if (!needsLinking(filename, code)) return;
+      const result = await transformAsync(code, {
+        filename,
+        babelrc: false,
+        configFile: false,
+        plugins: [angularLinker],
+        sourceMaps: true
+      });
+      if (result?.code == null) throw new Error(`Angular 链接失败：${filename}`);
+      return { code: result.code, map: result.map };
+    }
+  }
+};
+
 export default defineConfig(({ command, mode }) => ({
   base: './',
   resolve: {
@@ -30,6 +54,7 @@ export default defineConfig(({ command, mode }) => ({
   },
   plugins: [
     crx({ manifest }) as PluginOption,
+    linkUiSdk,
     angular({
       jit: false,
       tsconfig: path.resolve(import.meta.dirname, 'tsconfig.app.json'),

@@ -1,4 +1,5 @@
-import type { WidgetKey } from '@aiao/rxdb-admin';
+import { isBuiltinWidget, type BuiltinWidgetKey, type WidgetKey } from '@aiao/rxdb-admin';
+import { Button } from '@ui-sdk/react/button';
 import {
   LockKeyhole,
   Maximize2,
@@ -11,7 +12,7 @@ import {
   Settings2,
   Sun
 } from 'lucide-react';
-import { Fragment, type ReactElement } from 'react';
+import { Fragment, type ReactElement, type ReactNode } from 'react';
 import { useAdminShell, useAdminStore, useAdminText } from '../context.js';
 import { LanguageWidget, TimezoneWidget } from './menu-widgets.js';
 
@@ -19,6 +20,7 @@ function IconButton({
   label,
   testId,
   pressed,
+  expanded,
   disabled,
   onClick,
   children
@@ -26,23 +28,25 @@ function IconButton({
   label: string;
   testId: string;
   pressed?: boolean;
+  expanded?: boolean;
   disabled?: boolean;
   onClick: () => void;
   children: ReactElement;
 }): ReactElement {
   return (
-    <button
+    <Button
       type='button'
       className='btn btn-ghost btn-sm btn-square'
       aria-label={label}
       title={label}
       aria-pressed={pressed}
+      aria-expanded={expanded}
       data-testid={testId}
       disabled={disabled}
       onClick={onClick}
     >
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -53,7 +57,7 @@ function SearchWidget(): ReactElement {
   // 可访问名称必须包含按钮上可见的全部文字（含键帽），否则语音控制用户喊不出按钮名（WCAG 2.5.3）
   const keys = shortcut?.enabled ? shortcut.keys : [];
   return (
-    <button
+    <Button
       type='button'
       className='btn btn-ghost btn-sm admin-search-trigger'
       aria-label={[t('widget.search'), ...keys].join(' ')}
@@ -74,7 +78,7 @@ function SearchWidget(): ReactElement {
           ))}
         </span>
       )}
-    </button>
+    </Button>
   );
 }
 
@@ -125,7 +129,7 @@ function FullscreenWidget(): ReactElement {
   );
 }
 
-function renderWidget(key: WidgetKey): ReactElement | null {
+function renderBuiltin(key: BuiltinWidgetKey): ReactElement {
   switch (key) {
     case 'search':
       return <SearchWidget />;
@@ -169,35 +173,44 @@ function LockWidget(): ReactElement {
 function PreferencesWidget(): ReactElement {
   const shell = useAdminShell();
   const t = useAdminText();
-  const hasDiff = useAdminStore(shell.preferences.hasDiff);
+  const { preferencesOpen } = useAdminStore(shell.ui);
   return (
     <IconButton
       label={t('widget.preferences')}
       testId='admin-widget-preferences'
-      onClick={() => shell.ui.setPreferencesOpen(true)}
+      expanded={preferencesOpen}
+      onClick={() => shell.ui.setPreferencesOpen(!preferencesOpen)}
     >
-      <span className='relative inline-flex'>
-        <Settings2 size={18} />
-        {hasDiff && <span className='admin-reset-dot absolute -top-1 -right-1' aria-hidden='true' />}
-      </span>
+      <Settings2 size={18} />
     </IconButton>
   );
 }
 
+/** {@link HeaderWidgets} 的属性。 */
+export interface HeaderWidgetsProps {
+  /** 已移到其他区域的部件。 */
+  readonly hidden?: readonly WidgetKey[];
+  /** 渲染应用登记的自定义部件（`AdminShellOptions.widgets`）；没有渲染入口或返回空时该部件不显示内容。 */
+  readonly renderWidget?: (key: WidgetKey) => ReactNode;
+}
+
 /**
- * 顶栏部件区：按偏好的顺序与显隐渲染。
+ * 顶栏部件区：按偏好的顺序与显隐渲染内置部件与应用登记的自定义部件。
+ * @param props - 已移到其他区域的部件与自定义部件的渲染入口。
  * @returns 部件容器。
  */
-export function HeaderWidgets(): ReactElement {
+export function HeaderWidgets({ hidden, renderWidget }: HeaderWidgetsProps = {}): ReactElement {
   const shell = useAdminShell();
   const keys = useAdminStore(shell.widgets);
   return (
     <div className='admin-widgets' data-testid='admin-widgets'>
-      {keys.map(key => (
-        <span key={key} className='admin-widget' data-widget={key}>
-          {renderWidget(key)}
-        </span>
-      ))}
+      {keys
+        .filter(key => !hidden?.includes(key))
+        .map(key => (
+          <span key={key} className='admin-widget' data-widget={key}>
+            {isBuiltinWidget(key) ? renderBuiltin(key) : renderWidget?.(key)}
+          </span>
+        ))}
     </div>
   );
 }

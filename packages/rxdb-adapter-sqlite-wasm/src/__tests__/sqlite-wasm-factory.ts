@@ -61,6 +61,8 @@ export const sqliteWasmFactory: AdapterFactory = {
 async function createSqliteWasmAdapter(options?: Record<string, unknown>) {
   const rawOptions = (options ?? {}) as {
     entities?: EntityType[];
+    /** 本库所属的作用域（US-039） */
+    access?: { readonly scope: string };
     persistent?: boolean;
     plugins?: readonly Plugin[];
     remoteAdapter?: string;
@@ -79,6 +81,7 @@ async function createSqliteWasmAdapter(options?: Record<string, unknown>) {
     dbName,
     context: { userId: 'userId' },
     entities,
+    ...(rawOptions.access === undefined ? {} : { access: rawOptions.access }),
     sync: {
       local: { adapter: 'sqlite-wasm' },
       // 捕获侧一致性调用点要传 remote：清单里的 QueryCache 实体要求**库级** sync 两侧齐全，

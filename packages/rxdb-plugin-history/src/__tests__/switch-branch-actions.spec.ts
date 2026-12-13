@@ -527,4 +527,58 @@ describe('get_switch_version_actions（逆向分支）', () => {
     // 重新插入的行要带上被撤销的那次更新的原值
     expect(actions.inserts.get(USER_KEY)?.patch).toEqual({ id: 'user-1', name: 'John' });
   });
+
+  it('逆向撤销「插入之后改过」的行：删除的 inversePatch 是起点（删除前）的整行，含最后一次修改的 updatedAt', () => {
+    // 切走时这条 DELETE 事件的 inversePatch 就是「删除前的完整快照」（核心事件契约）；带着插入时的旧 updatedAt，
+    // 活查询的陈旧事件守卫会把它当成迟到的删除丢掉，列表里留下已经不在库里的行
+    const insert = change({
+      id: 5,
+      type: 'INSERT',
+      patch: { id: 'user-1', name: 'John', age: 20, updatedAt: '2026-01-01T00:00:00.000Z' }
+    });
+    const rename = change({
+      id: 8,
+      type: 'UPDATE',
+      patch: { name: 'Jane', updatedAt: '2026-01-01T00:00:01.000Z' },
+      inversePatch: { name: 'John', updatedAt: '2026-01-01T00:00:00.000Z' }
+    });
+    const age = change({
+      id: 10,
+      type: 'UPDATE',
+      patch: { age: 25, updatedAt: '2026-01-01T00:00:02.000Z' },
+      inversePatch: { age: 20, updatedAt: '2026-01-01T00:00:01.000Z' }
+    });
+
+    const actions = get_switch_version_actions([insert, rename, age], false);
+
+    expect(actions.updates.size).toBe(0);
+    expect(actions.deletes.get(USER_KEY)?.inversePatch).toEqual({
+      id: 'user-1',
+      name: 'Jane',
+      age: 25,
+      updatedAt: '2026-01-01T00:00:02.000Z'
+    });
+  });
+
+  it('逆向合并多次 UPDATE：patch 是终点（最早一次修改之前）的值，inversePatch 是起点（最后一次修改之后）的值', () => {
+    const first = change({
+      id: 8,
+      type: 'UPDATE',
+      patch: { name: 'Jane', updatedAt: '2026-01-01T00:00:01.000Z' },
+      inversePatch: { name: 'John', updatedAt: '2026-01-01T00:00:00.000Z' }
+    });
+    const second = change({
+      id: 10,
+      type: 'UPDATE',
+      patch: { name: 'Jim', updatedAt: '2026-01-01T00:00:02.000Z' },
+      inversePatch: { name: 'Jane', updatedAt: '2026-01-01T00:00:01.000Z' }
+    });
+
+    const actions = get_switch_version_actions([first, second], false);
+
+    expect(actions.updates.get(USER_KEY)).toEqual({
+      patch: { name: 'John', updatedAt: '2026-01-01T00:00:00.000Z' },
+      inversePatch: { name: 'Jim', updatedAt: '2026-01-01T00:00:02.000Z' }
+    });
+  });
 });

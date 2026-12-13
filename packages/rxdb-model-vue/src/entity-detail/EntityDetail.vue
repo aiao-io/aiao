@@ -19,29 +19,39 @@ import type {
   DetailTableTab,
   EntityFormData,
   EntityInstance,
+  EntityWriteConflictChoice,
+  EntityWriteOutcome,
   FormFieldChangeEvent,
   FormFieldConfig,
   FormMode,
   FormValidationResult,
-  RelatedEntityProvider
+  RelatedEntityProvider,
+  RelationFieldActionContext
 } from '@aiao/rxdb-model';
 import {
   buildDetailTabs,
   buildFormFields,
+  createEntityDirtyTracker,
   entityToFormData,
+  EntityWriteGuard,
   formDataToEntityChanges,
+  formatEntitySaveError,
   localizeEntityFormFields,
   localizeEntityMetadata,
   refreshFormValidationResult,
+  revalidateFormField,
   validateForm
 } from '@aiao/rxdb-model';
 import { injectRxDBRef } from '@aiao/rxdb-vue';
+import { Button } from '@ui-sdk/vue/button';
+import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/vue/tabs';
 import type { Subscription } from 'rxjs';
 import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { ENTITY_DIALOG_CONTEXT } from '../entity-dialog/dialog-context';
 import EntityDialog from '../entity-dialog/EntityDialog.vue';
 import EntityForm from '../entity-form/EntityForm.vue';
 import EntityList from '../entity-list/EntityList.vue';
+import EntityWriteConflict from './EntityWriteConflict.vue';
 
 let nextDetailId = 0;
 
@@ -91,13 +101,29 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** 表单提交（create / 无实例透传路径） */
   formSubmitted: [data: EntityFormData];
+  /** 新记录实际保存成功后，返回记录 ID。 */
+  formCreated: [id: string];
   /** 表单取消 */
   formCancelled: [];
   /** 字段变更 */
   fieldChanged: [event: FormFieldChangeEvent];
   /** 校验错误 */
   validationErrors: [result: FormValidationResult];
+  /**
+   * 是否有未保存输入，状态变化时触发（模板里写作 `@dirty-change`）。
+   *
+   * 未保存输入指表单里还没保存的取值（改回原值就不算），以及关系页签里嵌套列表报告的同类输入与本地草稿；
+   * 判定在 `@aiao/rxdb-model` 的 `EntityDirtyTracker`。保存成功、把输入交给宿主（`formSubmitted`）、取消，
+   * 以及编辑目标换了（换记录、换库，旧目标上的输入随之作废）都回到 `false`；卸载时仍是 `true` 就在 `onBeforeUnmount` 里补发 `false`。
+   * 实体列表据此汇总成自己的 `dirty-change`。
+   */
+  dirtyChange: [dirty: boolean];
 }>();
+
+// ── 未保存输入（dirty-change）：判定在共享的 EntityDirtyTracker，表单字段变化、关系列表的报告与会话边界交给它，这里只接线 ──
+const dirtyTracker = createEntityDirtyTracker();
+const releaseDirty = dirtyTracker.subscribe(dirty => emit('dirtyChange', dirty));
+onBeforeUnmount(releaseDirty);
 
 const dialogContext = inject(ENTITY_DIALOG_CONTEXT, undefined);
 
@@ -116,6 +142,7 @@ watch(
     editFormChanges.value = {};
     formErrors.value = null;
     saveError.value = null;
+    dirtyTracker.reset();
   },
   { flush: 'sync' }
 );
@@ -134,7 +161,7 @@ const loadError = ref<string | null>(null);
 
 /** 落库失败：可读原因进错误面板（不再只进 console，US-104）。 */
 const saveErrorMessage = (error: unknown): string =>
-  t('text.6ba723c9e6', { p0: error instanceof Error ? error.message : String(error) });
+  formatEntitySaveError(error, metadataValue.value, formFieldsValue.value, modelI18n);
 
 /** 加载失败：可读原因进错误面板（与保存失败同形）。 */
 const loadErrorMessage = (error: unknown): string =>
@@ -149,6 +176,8 @@ watch(
   () => {
     editGeneration++;
     editFormChanges.value = {};
+    // 换了编辑目标：旧目标上的输入随之作废，未保存状态跟着清空
+    dirtyTracker.reset();
   },
   { flush: 'sync' }
 );
@@ -282,6 +311,43 @@ const formFieldsValue = computed<FormFieldConfig[]>(() => {
   return fields.map(f => (f.field in fixed ? { ...f, readonly: true } : f));
 });
 
+/**
+ * 写入守卫（US-547）：实例加载出来、草稿建出来的那一刻记下预期分支与基线，保存一律经它带前置条件。
+ * 实例与草稿换了就换一个守卫，旧的冲突现场随之作废。
+ */
+const editGuard = computed(() => {
+  const inst = entityInstance.value;
+  const database = rxdb.value;
+  return database && inst ? new EntityWriteGuard(database, inst, 'edit') : null;
+});
+const draftGuard = computed(() => {
+  const draft = draftEntity.value;
+  return draftDatabase && draft ? new EntityWriteGuard(draftDatabase, draft, 'create') : null;
+});
+/** 守卫是可变对象：选定、被拒之后递增，冲突区随之重算 */
+const conflictRevision = ref(0);
+/** 写入冲突区：没有冲突时为 `null` */
+const conflictView = computed(() => {
+  void conflictRevision.value;
+  const guard = isCreateMode.value ? draftGuard.value : editGuard.value;
+  return guard?.view(formFieldsValue.value, modelI18n) ?? null;
+});
+/** 还有冲突字段待选：保存不可用 */
+const conflictPending = computed(() => conflictView.value !== null && !conflictView.value.canSave);
+
+/** 冲突区里选定一个字段 */
+const chooseConflict = (field: string, choice: EntityWriteConflictChoice): void => {
+  const guard = isCreateMode.value ? draftGuard.value : editGuard.value;
+  guard?.choose(field, choice);
+  conflictRevision.value++;
+};
+
+/** 保存被拒：基线已变进入冲突区（不写错误行），其余进错误行 */
+const settleRejection = (outcome: Exclude<EntityWriteOutcome, { kind: 'saved' }>): void => {
+  saveError.value = outcome.kind === 'rejected' ? saveErrorMessage(outcome.error) : null;
+  conflictRevision.value++;
+};
+
 const formDataValue = computed<EntityFormData>(() => {
   if (isCreateMode.value) {
     // 等待数据库期间草稿尚未建出，宿主初始值先于草稿显示；其余情况界面与提交都只用 draftFormData
@@ -298,6 +364,10 @@ const formDataValue = computed<EntityFormData>(() => {
 const displayedFormErrors = computed(() =>
   formErrors.value ? refreshFormValidationResult(formErrors.value, formFieldsValue.value, modelI18n) : null
 );
+defineSlots<{
+  relationFieldAction?(context: RelationFieldActionContext): unknown;
+}>();
+
 const relatedEntityProviderValue = computed<RelatedEntityProvider | undefined>(() => props.relatedEntityProvider);
 
 // 公开访问器 - 优先级：直接 props > 路由推导
@@ -363,6 +433,11 @@ const selectTab = (key: string): void => {
   activeTabKey.value = key;
 };
 
+const requestTab = (key: string | null, details: { cancel(): void }): void => {
+  if (key !== null) selectTab(key);
+  if (key !== activeTabKey.value) details.cancel();
+};
+
 const onFormDataChanged = (data: EntityFormData): void => {
   draftFormData.value = data;
 };
@@ -378,13 +453,16 @@ const settleEditChanges = (submitted: EntityFormData): void => {
 
 const onFormSubmitted = (data: EntityFormData): void => {
   if (isEditPending.value) return;
-  // create 模式与无实例（纯表单数据透传）保持 delegate 语义：只 emit 由宿主处理
+  // create 模式与无实例（纯表单数据透传）保持 delegate 语义：只 emit 由宿主处理；输入交给宿主即不再算未保存
   if (isCreateMode.value) {
+    dirtyTracker.reset();
     emit('formSubmitted', data);
     return;
   }
   const inst = entityInstance.value;
-  if (!inst) {
+  const guard = editGuard.value;
+  if (!inst || !guard) {
+    dirtyTracker.reset();
     emit('formSubmitted', data);
     return;
   }
@@ -396,24 +474,25 @@ const onFormSubmitted = (data: EntityFormData): void => {
   const submitted = editFormChanges.value;
   const isCurrent = (): boolean =>
     generation === editGeneration && entityInstance.value === inst && rxdb.value === database;
-  inst
-    .save()
-    .then(() => {
-      if (!isCurrent()) return;
-      settleEditChanges(submitted);
-      dialogContext?.close('saved');
-      emit('formSubmitted', data);
-    })
-    .catch(e => {
-      if (!isCurrent()) return;
-      saveError.value = saveErrorMessage(e);
-    });
+  void guard.save().then(outcome => {
+    if (!isCurrent()) return;
+    if (outcome.kind !== 'saved') {
+      settleRejection(outcome);
+      return;
+    }
+    settleEditChanges(submitted);
+    dirtyTracker.reset();
+    // 先通知再关闭：对话框关闭会卸载本组件，Vue 对已卸载实例的 emit 直接丢弃，宿主就收不到这次保存。
+    emit('formSubmitted', data);
+    dialogContext?.close('saved');
+  });
 };
 
 const onFormCancelled = (): void => {
   editGeneration++;
   editFormChanges.value = {};
   cleanupDraftEntity();
+  dirtyTracker.reset();
   emit('formCancelled');
   dialogContext?.close();
 };
@@ -424,8 +503,9 @@ const onFieldChanged = (event: FormFieldChangeEvent): void => {
   } else if (databaseRef && props.entityId) {
     editFormChanges.value = { ...editFormChanges.value, [event.field]: event.value };
   }
-  formErrors.value = null;
+  formErrors.value = revalidateFormField(formErrors.value, formFieldsValue.value, event, modelI18n);
   saveError.value = null;
+  dirtyTracker.recordField(event);
   emit('fieldChanged', event);
 };
 
@@ -444,26 +524,28 @@ const onSave = (): void => {
     onValidationErrors(result);
     return;
   }
-  if (draftEntity.value) {
+  const guard = draftGuard.value;
+  if (draftEntity.value && guard) {
     syncDraftEntity();
     const draft = draftEntity.value;
     const database = rxdb.value;
     const generation = editGeneration;
     const isCurrent = (): boolean =>
       generation === editGeneration && draftEntity.value === draft && rxdb.value === database;
-    draft
-      .save()
-      .then(() => {
-        if (!isCurrent()) return;
-        draftEntity.value = null;
-        draftDatabase = undefined;
-        dialogContext?.close('saved');
-      })
-      .catch(e => {
-        if (!isCurrent()) return;
-        saveError.value = saveErrorMessage(e);
-      });
+    void guard.save().then(outcome => {
+      if (!isCurrent()) return;
+      if (outcome.kind !== 'saved') {
+        settleRejection(outcome);
+        return;
+      }
+      draftEntity.value = null;
+      draftDatabase = undefined;
+      dirtyTracker.reset();
+      emit('formCreated', String(draft.id));
+      dialogContext?.close('saved');
+    });
   } else {
+    dirtyTracker.reset();
     emit('formSubmitted', merged);
     dialogContext?.close();
   }
@@ -556,75 +638,87 @@ defineExpose({
       :title="dialogTitle ?? ''"
       @close-requested="onCancel"
     >
-      <!-- Tab Bar -->
-      <div
-        class="tabs tabs-border min-h-0 flex-1 overflow-x-auto"
-        role="tablist"
+      <Tabs
+        :value="activeTabKey"
+        class="flex min-h-0 flex-1 flex-col"
+        @value-change="requestTab"
       >
-        <template
+        <TabsList
+          :aria-label="dialogTitle"
+          class="tabs tabs-border shrink-0 flex-nowrap overflow-x-auto"
+        >
+          <TabsTab
+            v-for="tab in tabs"
+            :key="tab.key"
+            :aria-label="tab.label"
+            :value="tab.key"
+            class="tab"
+            :class="{ 'tab-active': tab.key === activeTabKey }"
+            >{{ tab.label }}</TabsTab
+          >
+        </TabsList>
+        <TabsPanel
           v-for="tab in tabs"
           :key="tab.key"
+          :value="tab.key"
+          class="border-base-300 bg-base-100 flex min-h-0 w-full flex-col border-t"
+          :class="tab.type === 'form' ? 'flex-1 overflow-auto p-4' : 'h-[70dvh] flex-auto overflow-hidden'"
+          keep-mounted
         >
-          <label class="tab">
-            <input
-              :aria-label="tab.label"
-              :checked="tab.key === activeTabKey"
-              :name="tabGroupName"
-              role="tab"
-              type="radio"
-              @change="selectTab(tab.key)"
-            />
-            {{ tab.label }}
-          </label>
-          <div
-            class="tab-content border-base-300 bg-base-100 order-1 flex w-full flex-col"
-            :class="tab.type === 'form' ? ['overflow-auto', { 'p-4': true }] : 'overflow-hidden'"
-            :hidden="tab.key !== activeTabKey"
+          <EntityForm
+            v-if="tab.type === 'form'"
+            :data="formDataValue"
+            :field-errors="displayedFormErrors?.errors"
+            :fields="formFieldsValue"
+            :mode="formModeValue"
+            :related-entity-provider="relatedEntityProviderValue"
+            :show-actions="!isCreateMode && !isEditPending"
+            :submit-disabled="conflictPending"
+            @field-changed="onFieldChanged"
+            @form-cancelled="onFormCancelled"
+            @form-submitted="onFormSubmitted"
+            @validation-errors="onValidationErrors"
           >
-            <EntityForm
-              v-if="tab.type === 'form'"
-              :data="formDataValue"
-              :fields="formFieldsValue"
-              :mode="formModeValue"
-              :related-entity-provider="relatedEntityProviderValue"
-              :show-actions="!isCreateMode && !isEditPending"
-              @field-changed="onFieldChanged"
-              @form-cancelled="onFormCancelled"
-              @form-submitted="onFormSubmitted"
-              @validation-errors="onValidationErrors"
-            />
-            <EntityList
-              v-if="tab.type === 'table' && rxdb"
-              :key="relationListKey"
-              :creation-chain="creationChain"
-              :draft-parent-entity="draftEntity"
-              :edit-chain="editChain"
-              :fixed-form-data="buildFixedFormData(tab as DetailTableTab)"
-              :fixed-query="buildFixedQuery(tab as DetailTableTab)"
-              :name="(tab as DetailTableTab).relatedEntityName"
-              :namespace="(tab as DetailTableTab).relatedNamespace"
-              :parent-entity="parentEntityForRelation"
-              :parent-relation-name="(tab as DetailTableTab).relationName"
-              :relation-kind="(tab as DetailTableTab).relationKind"
-            />
-          </div>
-        </template>
-      </div>
+            <template
+              v-if="$slots.relationFieldAction"
+              #relationFieldAction="context"
+            >
+              <slot
+                name="relationFieldAction"
+                v-bind="context"
+              />
+            </template>
+          </EntityForm>
+          <EntityList
+            v-if="tab.type === 'table' && rxdb"
+            :key="relationListKey"
+            :creation-chain="creationChain"
+            :draft-parent-entity="draftEntity"
+            :edit-chain="editChain"
+            :fixed-form-data="buildFixedFormData(tab as DetailTableTab)"
+            :fixed-query="buildFixedQuery(tab as DetailTableTab)"
+            :name="(tab as DetailTableTab).relatedEntityName"
+            :namespace="(tab as DetailTableTab).relatedNamespace"
+            :parent-entity="parentEntityForRelation"
+            :parent-relation-name="(tab as DetailTableTab).relationName"
+            :relation-kind="(tab as DetailTableTab).relationKind"
+            @dirty-change="(dirty: boolean) => dirtyTracker.setSource(`relation:${tab.key}`, dirty)"
+          />
+        </TabsPanel>
+      </Tabs>
 
-      <!-- 校验 / 保存错误面板（US-104）：只转发不渲染时用户看不到任何反馈 -->
+      <EntityWriteConflict
+        v-if="conflictView"
+        :view="conflictView"
+        @choose="chooseConflict"
+      />
+
       <div
-        v-if="formErrors !== null || saveError !== null || loadError !== null"
+        v-if="saveError !== null || loadError !== null"
         class="border-base-300 flex shrink-0 flex-col gap-1 border-t px-4 py-3 text-sm"
         data-testid="entity-detail-errors"
         role="alert"
       >
-        <span
-          v-for="error in displayedFormErrors?.errors ?? []"
-          :key="`${error.field}:${error.message}`"
-          class="text-error"
-        >
-          {{ error.message }}
-        </span>
         <span
           v-if="saveError !== null"
           class="text-error"
@@ -642,22 +736,22 @@ defineExpose({
         v-if="isCreateMode || isEditPending"
         class="border-base-300 flex shrink-0 justify-end gap-2 border-t px-4 py-3"
       >
-        <button
+        <Button
           class="btn"
           type="button"
           @click="onCancel"
         >
           {{ t('common.cancel') }}
-        </button>
-        <button
+        </Button>
+        <Button
           v-if="isCreateMode"
           class="btn btn-primary"
-          :disabled="isCreatePending"
+          :disabled="isCreatePending || conflictPending"
           type="button"
           @click="onSave"
         >
           {{ t('common.save') }}
-        </button>
+        </Button>
       </div>
     </EntityDialog>
   </div>
@@ -668,6 +762,7 @@ defineExpose({
   display: flex;
   flex-direction: column;
   height: 100%;
+  max-height: inherit;
   overflow: hidden;
 }
 </style>

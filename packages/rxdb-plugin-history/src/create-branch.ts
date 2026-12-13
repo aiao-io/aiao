@@ -9,6 +9,7 @@ import {
   RxDBError,
   type TransactionExecutor
 } from '@aiao/rxdb';
+import { firstValueFrom } from 'rxjs';
 import { VersionManager } from './VersionManager.js';
 
 /** {@link write_new_branch} 的入参：一条新分支在树上的位置，以及可选的点名提交。 */
@@ -80,7 +81,8 @@ export const write_new_branch = async (
  * @throws {@link RxDBError} 远端已有同名分支时
  *
  * @remarks
- * 没配远端、或远端适配器不支持查询时不查：这是一次尽力而为的预检，真正的互斥由本地主键约束兜底。
+ * 没配远端、远端还没连上（离线打开、连接失败）或远端适配器不支持查询时不查：这是一次尽力而为的预检，真正的互斥由本地
+ * 主键约束兜底。远端没连上时 `getRemoteRepositories()` 会一直等它连上，所以先看连接状态，不等。
  * 它是网络往返，调用方必须在事务**外**调它，理由见 {@link create_branch}。
  *
  * @internal
@@ -88,6 +90,7 @@ export const write_new_branch = async (
 export const assert_branch_id_free_on_remote = async (version: VersionManager, branchId: string): Promise<void> => {
   const remoteAdapterName = version.rxdb.config.sync?.remote?.adapter;
   if (!remoteAdapterName) return;
+  if (!(await firstValueFrom(version.rxdb.adapterConnected$(remoteAdapterName)))) return;
   const { adapter: remoteAdapter } = await version.getRemoteRepositories();
   if (!remoteAdapter.branchExists) return;
   if (await remoteAdapter.branchExists(branchId)) {

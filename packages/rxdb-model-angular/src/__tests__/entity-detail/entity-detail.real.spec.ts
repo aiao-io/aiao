@@ -1,4 +1,13 @@
-import { Entity, EntityBase, getEntityMetadata, PropertyType, RelationKind, RxDB, type EntityType } from '@aiao/rxdb';
+import {
+  Entity,
+  EntityBase,
+  getEntityMetadata,
+  PropertyType,
+  RelationKind,
+  RxDB,
+  RxDBUniqueViolationError,
+  type EntityType
+} from '@aiao/rxdb';
 import {
   buildDetailTabs,
   type EntityFormData,
@@ -215,27 +224,76 @@ describe('EntityDetailComponent（真实组件）', () => {
     expect(closeSpy).not.toHaveBeenCalled();
   });
 
-  it('校验失败与保存失败写入错误面板状态，修改字段后清空（US-104）', () => {
-    const { component } = createWithDialog(dialogData());
+  it('字段校验反馈贴近输入框，修正一个字段时保留其他错误（US-104）', () => {
+    const data = dialogData();
+    const { component, fixture } = createWithDialog({
+      ...data,
+      formFields: data.formFields!.map(field => ({ ...field, required: true })),
+      formData: { title: '', count: null }
+    });
+    const dialog: HTMLElement = fixture.nativeElement;
+    const title = dialog.querySelector<HTMLInputElement>('fieldset input[type="text"]')!;
+    const count = dialog.querySelector<HTMLInputElement>('fieldset [data-slot="number-input-control"]')!;
+    expect(title.hasAttribute('aria-invalid')).toBe(false);
 
     component.onSave();
-    expect(component.formErrors()?.errors[0]?.message).toContain('是必填项');
-    expect(component.saveError()).toBeNull();
+    fixture.detectChanges();
+    for (const input of [title, count]) {
+      const error = input.closest('fieldset')?.querySelector('[role="alert"]');
+      expect(error?.textContent).toContain('是必填项');
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(input.getAttribute('aria-describedby')).toBe(error?.id);
+    }
+    expect(dialog.querySelector('[data-testid="entity-detail-errors"]')).toBeNull();
 
-    component.onFieldChanged({ field: 'title', type: 'string', value: '第一组', previousValue: '' });
-    expect(component.formErrors()).toBeNull();
-    expect(component.saveError()).toBeNull();
+    title.value = '第一组';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+    title.dispatchEvent(new Event('change', { bubbles: true }));
+    fixture.detectChanges();
+    expect(title.closest('fieldset')?.querySelector('[role="alert"]')).toBeNull();
+    expect(title.hasAttribute('aria-describedby')).toBe(false);
+    expect(count.closest('fieldset')?.querySelector('[role="alert"]')?.textContent).toContain('是必填项');
   });
 
-  it('保存失败写入 saveError 状态且对话框不关闭（US-104）', async () => {
+  it.each([
+    ['其它写入失败', new Error('写入被拒'), '保存失败：写入被拒'],
+    [
+      '唯一字段冲突',
+      new RxDBUniqueViolationError(
+        'test',
+        'DetailGroup',
+        'title',
+        new Error('UNIQUE constraint failed: test$DetailGroup.title')
+      ),
+      '保存失败：标题已存在，请修改后重试。'
+    ]
+  ])('%s在对话框内给出可读反馈（US-104）', async (_, error, message) => {
     const { component } = createWithDialog(dialogData());
 
     component.onFieldChanged({ field: 'title', type: 'string', value: '落不进去', previousValue: '' });
+    vi.spyOn(repoOf(), 'create').mockRejectedValueOnce(error);
+    component.onSave();
+    await FLUSH();
+    expect(component.saveError()).toBe(message);
+    expect(closeSpy).not.toHaveBeenCalled();
+  });
+
+  it('保存失败后继续键入即清除错误面板，不必等失焦（与 React 的 onChange 同时机）', async () => {
+    const { component, fixture } = createWithDialog(dialogData());
+    const title = fixture.nativeElement.querySelector('form input[type="text"]') as HTMLInputElement;
+
+    title.value = '落不进去';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
     vi.spyOn(repoOf(), 'create').mockRejectedValueOnce(new Error('写入被拒'));
     component.onSave();
     await FLUSH();
-    expect(component.saveError()).toContain('保存失败：写入被拒');
-    expect(closeSpy).not.toHaveBeenCalled();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="entity-detail-errors"]')).not.toBeNull();
+
+    title.value = '改个名';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="entity-detail-errors"]')).toBeNull();
   });
 
   it('补齐必填后保存才落库：dialogRef.close(saved)、草稿清空', async () => {
@@ -438,11 +496,12 @@ describe('EntityDetailComponent（真实组件）', () => {
     expect(component.activeRelationName()).toBe('children');
   });
 
-  it('tab 可见文字随 radio 渲染（input 伪元素不渲染文字回归）', () => {
+  it('页签提供可见文字、选中状态和关联面板', () => {
     const { fixture } = createWithDialog(dialogData());
 
     const tabs = [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('[role="tab"]')];
-    expect(tabs.map(t => t.closest('label')?.textContent?.trim())).toEqual(['基本信息', '子项']);
+    expect(tabs.map(tab => tab.textContent?.trim())).toEqual(['基本信息', '子项']);
+    expect(tabs.map(tab => tab.getAttribute('aria-selected'))).toEqual(['true', 'false']);
   });
 
   it('buildFixedQuery 覆盖 MANY_TO_MANY 与不支持的关系类型', () => {
@@ -590,6 +649,20 @@ describe('EntityDetailComponent（真实组件）', () => {
     expect(submitted).toEqual([{ title: '已编辑', count: 2 }]);
   });
 
+  it('edit 对话框模式内部保存：先 emit formSubmitted 再关闭——真实 CDK 对话框关闭即销毁组件，之后的 emit 会被丢弃（NG0953）', async () => {
+    const inst = rxdb.entityManager.instantiate(DetailGroup as unknown as EntityType, { title: '待编辑', count: 1 });
+    await inst.save();
+
+    const { component, submitted } = createWithDialog(dialogData({ formMode: 'edit', entityId: inst.id }));
+    await FLUSH();
+    const deliveredAtClose: number[] = [];
+    closeSpy.mockImplementation(() => deliveredAtClose.push(submitted.length));
+
+    component.onFormSubmitted({ title: '已编辑', count: 2 });
+    await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledWith('saved'));
+    expect(deliveredAtClose).toEqual([1]);
+  });
+
   /** 把表单里当前显示为 `from` 的文本框改成 `to`：EntityForm 的文本框按 change 收值。 */
   const changeTextInput = (fixture: ComponentFixture<EntityDetailComponent>, from: string, to: string): void => {
     const input = fixture.debugElement
@@ -598,7 +671,7 @@ describe('EntityDetailComponent（真实组件）', () => {
       .find(el => el.value === from);
     if (!input) throw new Error(`找不到显示为「${from}」的文本框`);
     input.value = to;
-    input.dispatchEvent(new Event('change'));
+    input.dispatchEvent(new Event('input'));
   };
 
   it('edit 模式输入之后再跑变更检测，表单不被已加载实例重置：提交并落库的是用户输入', async () => {
@@ -691,5 +764,102 @@ describe('EntityDetailComponent（真实组件）', () => {
     expect(actionIconNames('Invoice')).toEqual(['view-action', 'delete-action']);
     expect(recordsOf('Contract').map(r => [r['id'], r['_readonly']])).toEqual([[contract.id, undefined]]);
     expect(actionIconNames('Contract')).toEqual(['view-action']);
+  });
+
+  describe('dirtyChange：表单与关系页签的未保存输入', () => {
+    /** 按顺序记下详情 dirtyChange 的每次输出。 */
+    const track = (component: EntityDetailComponent): boolean[] => {
+      const reports: boolean[] = [];
+      component.dirtyChange.subscribe(dirty => reports.push(dirty));
+      return reports;
+    };
+    const dialogs = (): HTMLElement[] => [...document.body.querySelectorAll<HTMLElement>('.cdk-dialog-container')];
+
+    it('表单里的输入经模板交给详情：输出 true，改回原值输出 false；取消时回到 false', () => {
+      const { fixture, component } = createWithDialog(dialogData());
+      const reports = track(component);
+      const title = fixture.nativeElement.querySelector('form input[type="text"]') as HTMLInputElement;
+      const type = (value: string): void => {
+        title.value = value;
+        title.dispatchEvent(new Event('input'));
+      };
+
+      type('甲');
+      type('');
+      type('乙');
+      expect(reports).toEqual([true, false, true]);
+
+      component.onCancel();
+      expect(reports).toEqual([true, false, true, false]);
+      expect(closeSpy).toHaveBeenCalled();
+    });
+
+    it('create 草稿保存成功回到 false', async () => {
+      const { component } = createWithDialog(dialogData());
+      const reports = track(component);
+      component.onFieldChanged({ field: 'title', type: 'string', value: '第一组', previousValue: '' });
+      component.onSave();
+      await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledWith('saved'));
+      expect(reports).toEqual([true, false]);
+    });
+
+    it('把输入交给宿主（delegateSave 的保存）即回到 false', () => {
+      const { component } = createWithDialog(dialogData({ delegateSave: true }));
+      const reports = track(component);
+      component.onFieldChanged({ field: 'title', type: 'string', value: '委托', previousValue: '' });
+      component.onSave();
+      expect(reports).toEqual([true, false]);
+    });
+
+    it('关系页签里嵌套列表的新增对话框有输入：汇总进详情，取消嵌套对话框后回到 false', async () => {
+      const { fixture, component } = createWithDialog(
+        dialogData({ formMode: 'edit', formData: { title: 'x', count: 0 } })
+      );
+      const reports = track(component);
+      await FLUSH();
+      fixture.detectChanges();
+      const nested = fixture.debugElement.query(By.directive(EntityListComponent))
+        .componentInstance as EntityListComponent;
+
+      nested.openCreateDialog();
+      await vi.waitFor(() => expect(dialogs()[0]?.querySelector('form input[type="text"]')).toBeTruthy());
+      const label = dialogs()[0]!.querySelector<HTMLInputElement>('form input[type="text"]')!;
+      label.value = '子项输入';
+      label.dispatchEvent(new Event('input'));
+      expect(reports).toEqual([true]);
+
+      [...dialogs()[0]!.querySelectorAll<HTMLButtonElement>('button')]
+        .find(b => b.textContent?.trim() === '取消')!
+        .click();
+      await vi.waitFor(() => expect(dialogs()).toHaveLength(0));
+      expect(reports).toEqual([true, false]);
+    });
+
+    it('编辑目标换了：旧记录上的输入随表单作废，回到 false', async () => {
+      const first = rxdb.entityManager.instantiate(DetailGroup as unknown as EntityType, { title: '记录一' });
+      const second = rxdb.entityManager.instantiate(DetailGroup as unknown as EntityType, { title: '记录二' });
+      await first.save();
+      await second.save();
+      const { fixture, component } = createWithRouteInputs('test', 'DetailGroup', first.id);
+      const reports = track(component);
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(fixture.debugElement.queryAll(By.css('input')).some(d => d.nativeElement.value === '记录一')).toBe(true);
+      });
+      changeTextInput(fixture, '记录一', '记录一改');
+      expect(reports).toEqual([true]);
+
+      fixture.componentRef.setInput('entityId', second.id);
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(reports).toEqual([true, false]));
+    });
+
+    it('销毁时仍有未保存输入：补发一次 false', () => {
+      const { fixture, component } = createWithDialog(dialogData());
+      const reports = track(component);
+      component.onFieldChanged({ field: 'title', type: 'string', value: '没保存', previousValue: '' });
+      fixture.destroy();
+      expect(reports).toEqual([true, false]);
+    });
   });
 });

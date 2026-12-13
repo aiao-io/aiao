@@ -1,3 +1,8 @@
+import { Button } from '@ui-sdk/react/button';
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox';
+import { Input } from '@ui-sdk/react/input';
+import { Switch } from '@ui-sdk/react/switch';
+import { Textarea } from '@ui-sdk/react/textarea';
 import { useModelI18n } from '../i18n.js';
 /**
  * @fileoverview 元数据驱动表单组件（Angular `EntityFormComponent` 的 React 移植）。
@@ -11,16 +16,24 @@ import { useModelI18n } from '../i18n.js';
  */
 import {
   cn,
+  dateFieldDisplay,
   formatEntityFieldValue,
   type EntityFormData,
   type FormFieldChangeEvent,
   type FormFieldConfig,
+  type FormFieldValidationError,
   type FormMode,
   type FormValidationResult,
   type RelatedEntityItem,
-  type RelatedEntityProvider
+  type RelatedEntityProvider,
+  type RelationFieldActionContext
 } from '@aiao/rxdb-model';
-import { useMemo, type JSX } from 'react';
+import { Check } from 'lucide-react';
+import { useId, useMemo, type JSX, type ReactNode } from 'react';
+import { ColorField } from '../controls/color-field.js';
+import { NumberField } from '../controls/number-field.js';
+import { FormDateField } from './form-date-field.js';
+import { FormSelect } from './form-select.js';
 import { useEntityForm } from './headless.js';
 
 /** {@link EntityForm} 的 props。 */
@@ -29,6 +42,8 @@ export interface EntityFormProps {
   fields: FormFieldConfig[];
   /** 表单数据（字段名 → 值）。 */
   data: EntityFormData;
+  /** 要在对应控件旁显示的字段错误。 */
+  fieldErrors?: readonly FormFieldValidationError[];
   /** 表单模式（view / edit / create），缺省 `view`。 */
   mode?: FormMode;
   /**
@@ -38,8 +53,12 @@ export interface EntityFormProps {
    * （`EntityList` 随关联列表资源的每次发射换新）。
    */
   relatedEntityProvider?: RelatedEntityProvider;
+  /** 渲染可编辑关联字段的扩展操作。 */
+  relationFieldAction?: (context: RelationFieldActionContext) => ReactNode;
   /** 是否渲染保存 / 取消按钮，缺省 `true`。 */
   showActions?: boolean;
+  /** 保存按钮不可用（如写入冲突还有字段待选，US-547）；为真时回车也不提交。缺省 `false`。 */
+  submitDisabled?: boolean;
   /** 字段值变更。 */
   onFieldChanged?: (event: FormFieldChangeEvent) => void;
   /** 校验通过后的提交。 */
@@ -48,41 +67,6 @@ export interface EntityFormProps {
   onFormCancelled?: () => void;
   /** 校验失败（解析失败或提交校验失败）。 */
   onValidationErrors?: (result: FormValidationResult) => void;
-}
-
-/**
- * 把日期类值格式化为原生日期/时间输入框的回显值（本地时区，等价 Angular DatePipe 默认时区）。
- */
-function dateToInputValue(value: unknown, pattern: 'yyyy-MM-dd' | 'HH:mm' | 'yyyy-MM-ddTHH:mm'): string {
-  if (!value) return '';
-  const date = value instanceof Date ? value : new Date(value as string);
-  if (Number.isNaN(date.getTime())) return '';
-  const pad = (n: number): string => String(n).padStart(2, '0');
-  const ymd = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-  const hm = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  if (pattern === 'yyyy-MM-dd') return ymd;
-  if (pattern === 'HH:mm') return hm;
-  return `${ymd}T${hm}`;
-}
-
-/** dateTime format 的显示模式映射到原生输入类型（Angular 侧 `dateInputType`）。 */
-function dateInputType(field: FormFieldConfig): 'date' | 'datetime-local' | 'time' {
-  const format = field.format;
-  if (format?.kind === 'dateTime') {
-    if (format.display === 'date') return 'date';
-    if (format.display === 'time') return 'time';
-  }
-  return 'datetime-local';
-}
-
-/** dateTime format 的显示模式映射到回显格式（Angular 侧 `datePipeFormat`）。 */
-function datePipeFormat(field: FormFieldConfig): 'yyyy-MM-dd' | 'HH:mm' | 'yyyy-MM-ddTHH:mm' {
-  const format = field.format;
-  if (format?.kind === 'dateTime') {
-    if (format.display === 'date') return 'yyyy-MM-dd';
-    if (format.display === 'time') return 'HH:mm';
-  }
-  return 'yyyy-MM-ddTHH:mm';
 }
 
 /** 数字类 format 的值域约束（min / max / step）。 */
@@ -161,9 +145,12 @@ function binaryToHex(value: unknown): string {
 export function EntityForm({
   fields,
   data,
+  fieldErrors,
   mode = 'view',
   relatedEntityProvider,
+  relationFieldAction,
   showActions = true,
+  submitDisabled = false,
   onFieldChanged,
   onFormSubmitted,
   onFormCancelled,
@@ -179,6 +166,11 @@ export function EntityForm({
     relatedEntityProvider
   });
   const formData = formSnapshot.data;
+  const formId = useId();
+  const errorMessages = useMemo(
+    () => new Map(fieldErrors?.map(({ field, message }) => [field, message])),
+    [fieldErrors]
+  );
 
   const editableFields = useMemo(() => fields.filter(field => !field.hidden), [fields]);
   const isReadonly = mode === 'view';
@@ -236,6 +228,7 @@ export function EntityForm({
   };
 
   const onSubmit = (): void => {
+    if (submitDisabled) return;
     const result = formController.submit();
     if (!result.valid) {
       onValidationErrors?.(result.result);
@@ -277,44 +270,48 @@ export function EntityForm({
   };
 
   /** 渲染单个字段的编辑控件。 */
-  const renderFieldInput = (field: FormFieldConfig): JSX.Element => {
+  const renderFieldInput = (field: FormFieldConfig, errorId: string | undefined): JSX.Element => {
     if (isReadonly || field.readonly === true) {
       return (
         <div className='input input-ghost flex min-h-10 items-center'>{displayValueMap.get(field.field) ?? ''}</div>
       );
     }
+    const errorAttributes = { 'aria-invalid': errorId ? true : undefined, 'aria-describedby': errorId };
+    const inputAttributes = { ...errorAttributes, 'aria-label': field.displayName };
     switch (field.type) {
       case 'boolean':
         return (
-          <input
-            className='toggle'
+          <Switch
+            {...inputAttributes}
             checked={!!formData[field.field]}
-            onChange={event => onFieldChange(field, event.target.checked)}
-            type='checkbox'
+            className='toggle'
+            onCheckedChange={checked => onFieldChange(field, checked)}
           />
         );
       case 'enum':
         return (
-          <select
-            className='select'
-            value={(formData[field.field] as string) ?? ''}
-            onChange={event => onFieldChange(field, event.target.value)}
-          >
-            {field.nullable && <option value=''>{t('text.98057319c7')}</option>}
-            {(field.enumValues ?? []).map(value => (
-              <option key={value} value={value} disabled={field.options?.[value]?.disabled === true}>
-                {field.options?.[value]?.label ?? value}
-              </option>
-            ))}
-          </select>
+          <FormSelect
+            errorId={errorId}
+            label={field.displayName}
+            placeholder={t('text.98057319c7')}
+            value={String(formData[field.field] ?? '')}
+            allowEmpty={field.nullable}
+            options={(field.enumValues ?? []).map(value => ({
+              value,
+              label: field.options?.[value]?.label ?? value,
+              disabled: field.options?.[value]?.disabled
+            }))}
+            onChange={value => onFieldChange(field, value)}
+          />
         );
       case 'date':
         return (
-          <input
-            className='input'
-            type={dateInputType(field)}
-            value={formData[field.field] ? dateToInputValue(formData[field.field], datePipeFormat(field)) : ''}
-            onChange={event => onFieldChange(field, event.target.value)}
+          <FormDateField
+            display={dateFieldDisplay(field)}
+            errorId={errorId}
+            label={field.displayName}
+            value={formData[field.field]}
+            onChange={value => onFieldChange(field, value)}
           />
         );
       case 'number':
@@ -322,15 +319,16 @@ export function EntityForm({
         const bounds = numericBounds(field);
         return (
           <div className='flex items-center gap-2'>
-            <input
-              className='input flex-1'
-              {...(bounds.max === undefined ? {} : { max: bounds.max })}
-              {...(bounds.min === undefined ? {} : { min: bounds.min })}
+            <NumberField
+              className='flex-1'
+              errorId={errorId}
+              label={field.displayName}
+              max={bounds.max}
+              min={bounds.min}
               placeholder={field.placeholder ?? ''}
-              step={bounds.step ?? (field.type === 'integer' ? '1' : 'any')}
-              value={(formData[field.field] as string | number) ?? ''}
-              onChange={event => onFieldChange(field, event.target.value)}
-              type='number'
+              step={bounds.step ?? (field.type === 'integer' ? 1 : undefined)}
+              value={typeof formData[field.field] === 'number' ? (formData[field.field] as number) : null}
+              onChange={value => onFieldChange(field, value)}
             />
             {numericUnitLabel(field) && <span className='label w-10 shrink-0'>{numericUnitLabel(field)}</span>}
           </div>
@@ -338,7 +336,8 @@ export function EntityForm({
       }
       case 'bigint':
         return (
-          <input
+          <Input
+            {...inputAttributes}
             className='input'
             placeholder={field.placeholder ?? ''}
             value={String(formData[field.field] ?? '')}
@@ -349,7 +348,8 @@ export function EntityForm({
         );
       case 'binary':
         return (
-          <textarea
+          <Textarea
+            {...inputAttributes}
             className='textarea min-h-16 font-mono'
             placeholder={field.placeholder ?? t('text.0f4507b76e')}
             value={binaryToHex(formData[field.field])}
@@ -362,13 +362,17 @@ export function EntityForm({
             <div className='flex flex-col gap-1'>
               {field.enumValues.map(value => (
                 <label className='flex items-center gap-2' key={value}>
-                  <input
-                    className='checkbox'
+                  <Checkbox
+                    {...errorAttributes}
                     checked={multiSelected(field, value)}
+                    className='checkbox before:content-none'
                     disabled={field.options?.[value]?.disabled === true}
-                    onChange={event => onMultiSelectChange(field, value, event.target.checked)}
-                    type='checkbox'
-                  />
+                    onCheckedChange={checked => onMultiSelectChange(field, value, checked === true)}
+                  >
+                    <CheckboxIndicator className='flex h-full w-full items-center justify-center'>
+                      <Check aria-hidden='true' className='size-3' />
+                    </CheckboxIndicator>
+                  </Checkbox>
                   {field.options?.[value]?.color && (
                     <span
                       className='inline-block h-2 w-2 rounded-full'
@@ -382,7 +386,8 @@ export function EntityForm({
           );
         }
         return (
-          <input
+          <Input
+            {...inputAttributes}
             className='input'
             placeholder={field.placeholder ?? t('text.07a7f1dd37')}
             value={((formData[field.field] as string[] | undefined) ?? []).join(', ')}
@@ -392,7 +397,8 @@ export function EntityForm({
         );
       case 'numberArray':
         return (
-          <input
+          <Input
+            {...inputAttributes}
             className='input'
             placeholder={field.placeholder ?? t('text.65c1f50349')}
             value={((formData[field.field] as number[] | undefined) ?? []).join(', ')}
@@ -404,7 +410,8 @@ export function EntityForm({
       case 'keyValue': {
         const raw = formData[field.field];
         return (
-          <textarea
+          <Textarea
+            {...inputAttributes}
             className='textarea min-h-24'
             placeholder={field.placeholder ?? 'JSON'}
             value={raw !== null && raw !== undefined ? JSON.stringify(raw) : ''}
@@ -417,18 +424,18 @@ export function EntityForm({
         const relatedItems = relatedItemsMap.get(field.field) ?? [];
         return (
           <>
-            <select
-              className='select'
-              value={(formData[field.field] as string) ?? ''}
-              onChange={event => onFieldChange(field, event.target.value)}
-            >
-              <option value=''>{t('text.98057319c7')}</option>
-              {relatedItems.map(item => (
-                <option key={item.id} value={item.id}>
-                  {item.displayName}
-                </option>
-              ))}
-            </select>
+            <div className='flex items-center gap-2'>
+              <FormSelect
+                errorId={errorId}
+                label={field.displayName}
+                placeholder={t('text.98057319c7')}
+                value={String(formData[field.field] ?? '')}
+                options={relatedItems.map(({ id, displayName }) => ({ value: id, label: displayName }))}
+                onChange={value => onFieldChange(field, value)}
+                allowEmpty
+              />
+              {relationFieldAction?.({ field, select: id => onFieldChange(field, id) })}
+            </div>
             {relatedItems.length === 0 && (
               <span className='text-warning text-xs' data-testid='relation-empty-hint'>
                 {t('text.5366e25b36', { p0: field.displayName })}
@@ -440,26 +447,18 @@ export function EntityForm({
       default:
         if (field.format?.kind === 'color') {
           return (
-            <div className='flex items-center gap-2'>
-              <input
-                className='h-9 w-12 cursor-pointer border-0 bg-transparent'
-                value={colorValue(formData[field.field])}
-                onChange={event => onFieldChange(field, event.target.value)}
-                type='color'
-              />
-              <input
-                className='input flex-1'
-                placeholder={field.placeholder ?? '#rrggbb'}
-                value={(formData[field.field] as string) ?? ''}
-                onChange={event => onFieldChange(field, event.target.value)}
-                type='text'
-              />
-            </div>
+            <ColorField
+              errorId={errorId}
+              label={field.displayName}
+              value={colorValue(formData[field.field])}
+              onChange={value => onFieldChange(field, value)}
+            />
           );
         }
         if (isTextareaFormat(field)) {
           return (
-            <textarea
+            <Textarea
+              {...inputAttributes}
               className='textarea min-h-16'
               placeholder={field.placeholder ?? ''}
               value={(formData[field.field] as string) ?? ''}
@@ -468,11 +467,12 @@ export function EntityForm({
           );
         }
         return (
-          <input
+          <Input
+            {...inputAttributes}
             className='input'
             placeholder={field.placeholder ?? ''}
             type={textInputType(field)}
-            value={(formData[field.field] as string | number) ?? ''}
+            value={String(formData[field.field] ?? '')}
             onChange={event => onFieldChange(field, event.target.value)}
           />
         );
@@ -491,32 +491,42 @@ export function EntityForm({
     <form
       className='grid grid-cols-1 gap-4 md:grid-cols-2'
       onSubmit={event => {
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         onSubmit();
       }}
     >
-      {editableFields.map(field => (
-        <fieldset
-          className={cn('fieldset', isWideField(field) && 'md:col-span-2')}
-          data-field={field.field}
-          key={field.field}
-        >
-          <legend className='fieldset-legend'>
-            {field.displayName}
-            {field.required && <span className='text-error'> *</span>}
-          </legend>
-          {renderFieldInput(field)}
-          {field.helpText && <p className='label'>{field.helpText}</p>}
-        </fieldset>
-      ))}
+      {editableFields.map(field => {
+        const error = errorMessages.get(field.field);
+        const errorId = error ? `${formId}-error-${field.field}` : undefined;
+        return (
+          <fieldset
+            className={cn('fieldset', isWideField(field) && 'md:col-span-2')}
+            data-field={field.field}
+            key={field.field}
+          >
+            <legend className='fieldset-legend'>
+              {field.displayName}
+              {field.required && <span className='text-error'> *</span>}
+            </legend>
+            {renderFieldInput(field, errorId)}
+            {errorId && (
+              <p className='text-error text-sm' id={errorId} role='alert'>
+                {error}
+              </p>
+            )}
+            {field.helpText && <p className='label'>{field.helpText}</p>}
+          </fieldset>
+        );
+      })}
       {!isReadonly && showActions && (
         <div className='flex justify-end gap-2 pt-2 md:col-span-2'>
-          <button className='btn' onClick={onCancel} type='button'>
+          <Button className='btn' onClick={onCancel} type='button'>
             {t('common.cancel')}
-          </button>
-          <button className='btn btn-primary' type='submit'>
+          </Button>
+          <Button className='btn btn-primary' disabled={submitDisabled} type='submit'>
             {t('common.save')}
-          </button>
+          </Button>
         </div>
       )}
     </form>

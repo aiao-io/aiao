@@ -152,8 +152,9 @@ export const branch_tip_point = async (
  * {@link find_switch_branch_step} 算，每一段的变更按方向正向或逆向折叠。另写一份同义计算，迟早会在
  * 「回滚标记算不算」「区间开不开」上与切换分叉，表现为对比说「一样」、切过去却不一样。
  *
- * 折叠结果里的 `inversePatch` 不是「起点上的值」：同一字段改过两次时，它会被后一条的反向补丁盖掉。
- * 要起点上的值，就反过来再算一次，取那一次的 `patch`。
+ * 正向段折叠出的 `inversePatch` 不是「起点上的值」：同一字段改过两次时，它会被后一条的反向补丁盖掉。
+ * 要起点上的值，就反过来再算一次，取那一次的 `patch`。逆向段（撤回来源分支上的变更）折叠出的 `inversePatch`
+ * 是起点上的值：撤销插入得到的删除带着删除前的整行，与 DELETE 事件「删除前的完整快照」的契约一致。
  *
  * @internal
  */
@@ -311,10 +312,12 @@ export const get_switch_version_actions = (
       switch (change.type) {
         case 'INSERT':
           // 浅拷贝的理由同正向分支：actions 不得持有 change 的补丁引用，
-          // 否则后续 Object.assign 合并会原地改写源 change（可能是 EntityManager 缓存实例）
+          // 否则后续 Object.assign 合并会原地改写源 change（可能是 EntityManager 缓存实例）。
+          // 插入之后又改过的行，删除的 inversePatch 是起点上的整行（插入时的值叠上之后各次修改的最终值）：
+          // 它就是 DELETE 事件的「删除前的完整快照」，只带插入时的值（含旧的 updatedAt）会被活查询当成迟到的删除丢掉
           actions.deletes.set(changeKey, {
             patch: null,
-            inversePatch: { ...change.patch! }
+            inversePatch: { ...change.patch!, ...actions.updates.get(changeKey)?.inversePatch }
           });
           actions.inserts.delete(changeKey);
           actions.updates.delete(changeKey);
@@ -326,12 +329,13 @@ export const get_switch_version_actions = (
             // 同时出现在 inserts 与 updates 两张表里。
             const existing = actions.inserts.get(changeKey) || actions.updates.get(changeKey);
             if (existing) {
-              // 反向合并：正向补丁用 inversePatch，反向补丁用 patch
+              // 反向合并：正向补丁用 inversePatch（越早的越接近终点，后到的覆盖），反向补丁用 patch——
+              // 它是起点上的值，降序先到的那条（最后一次修改）为准，更早的只补它没有的字段
               if (existing.patch && change.inversePatch) {
                 Object.assign(existing.patch, change.inversePatch);
               }
               if (existing.inversePatch && change.patch) {
-                Object.assign(existing.inversePatch, change.patch);
+                existing.inversePatch = { ...change.patch, ...existing.inversePatch };
               }
             } else {
               actions.updates.set(changeKey, {

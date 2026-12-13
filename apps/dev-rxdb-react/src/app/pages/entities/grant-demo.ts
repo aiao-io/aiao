@@ -11,8 +11,8 @@
 import {
   getEntityAccessScope,
   getEntityMetadata,
-  type EntityAccessScope,
   type EntityBase,
+  type EntityPropertyAccessScope,
   type EntityType,
   type RxDB,
   type RxDBGrant,
@@ -27,10 +27,10 @@ const DEMO_ENTITY = { namespace: 'public', name: 'TenantNote' } as const;
 /** 演示的两个作用域值：a 可编辑、b 只读 */
 const DEMO_SCOPE_VALUES = ['a', 'b'] as const;
 
-/** 演示面板操作的实体：类与它声明的作用域 */
+/** 演示面板操作的实体：类与它声明的按属性的作用域 */
 export interface GrantDemoTarget {
   readonly entity: EntityType;
-  readonly scope: EntityAccessScope;
+  readonly scope: EntityPropertyAccessScope;
 }
 
 /** 面板上的两组授权：`'a-editable'` 即「a 可编辑、b 只读」，`'a-revoked'` 即「收回 a 的 edit」 */
@@ -46,7 +46,7 @@ export type GrantDemoStatus =
  * @param entities - 实例注册的实体（`rxdb.config.entities`）
  * @param namespace - 列表页路由里的 namespace
  * @param name - 列表页路由里的实体名
- * @returns 是演示实体、且它声明了作用域时为演示目标；否则 `undefined`，页面不出面板
+ * @returns 是演示实体、且它按属性声明了作用域时为演示目标；否则 `undefined`，页面不出面板
  */
 export const findGrantDemoTarget = (
   entities: readonly EntityType[],
@@ -60,7 +60,7 @@ export const findGrantDemoTarget = (
   });
   if (entity === undefined) return undefined;
   const scope = getEntityAccessScope(getEntityMetadata(entity));
-  return scope === undefined ? undefined : { entity, scope };
+  return scope?.kind === 'property' ? { entity, scope } : undefined;
 };
 
 /**
@@ -70,7 +70,7 @@ export const findGrantDemoTarget = (
  * @param scope - 实体声明的作用域（取其中的前缀拼作用域键）
  * @returns 交给 `rxdb.grants.set()` 的授权
  */
-export const grantPreset = (preset: GrantPreset, { prefix }: EntityAccessScope): RxDBGrant[] => [
+export const grantPreset = (preset: GrantPreset, { prefix }: EntityPropertyAccessScope): RxDBGrant[] => [
   { scope: `${prefix}a`, permissions: preset === 'a-editable' ? ['read', 'edit'] : ['read'] },
   { scope: `${prefix}b`, permissions: ['read'] }
 ];

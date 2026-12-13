@@ -1,11 +1,8 @@
 import { RXDB_ANONYMOUS_SUBJECT } from '@aiao/rxdb';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseSession, SupabaseSessionSnapshot } from '@aiao/rxdb-adapter-supabase/session';
 
-/** 会话相关函数用到的认证能力子集，便于测试替身。 */
-export type SupabaseSessionAuth = Pick<
-  SupabaseClient['auth'],
-  'getSession' | 'signInAnonymously' | 'signInWithPassword' | 'signOut' | 'signUp'
->;
+/** demo 的登录与退出用到的会话层能力子集（US-237），便于测试替身。 */
+export type DemoSessionControl = Pick<SupabaseSession, 'signIn' | 'signOut'>;
 
 /**
  * demo 的身份种类。
@@ -59,32 +56,28 @@ export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
 ];
 
 /**
- * 读出当前会话属于谁，不替用户登录。
+ * 会话层的快照属于哪一类演示身份。
  *
- * @param auth - Supabase 客户端的 `auth`
- * @returns 没有会话是访客；有会话按是否匿名分成匿名用户与账号
- * @throws 读会话失败时透传 Supabase 的错误，不当成访客：当成访客就会打开另一个身份的库
+ * @param snapshot - 会话层（US-237）启动之后的快照；demo 启用了访客，没有会话就是访客
+ * @returns 没有登录用户是访客；登录用户按是否匿名分成匿名用户与账号
  *
  * @remarks
- * 访客的身份在本机就能确定，所以第一次打开不需要联网；登录状态保存在浏览器里，刷新后沿用。
+ * 会话层在线时以 Auth 确认过的用户为准，离线冷启动只沿用本机记下且未过期的身份；访客的身份在本机就能确定，第一次打开不需要联网。
  */
-export async function readSessionIdentity(auth: Pick<SupabaseSessionAuth, 'getSession'>): Promise<DemoSessionIdentity> {
-  const { data, error } = await auth.getSession();
-  if (error) throw error;
-  const user = data.session?.user;
+export function demoIdentityOf(snapshot: SupabaseSessionSnapshot): DemoSessionIdentity {
+  const user = snapshot.user;
   if (!user) return { kind: 'visitor', subject: RXDB_ANONYMOUS_SUBJECT, email: null };
-  return { kind: user.is_anonymous ? 'anonymous' : 'account', subject: user.id, email: user.email ?? null };
+  return { kind: user.anonymous ? 'anonymous' : 'account', subject: user.id, email: user.email };
 }
 
 /**
  * 退出登录，回到访客。
  *
  * @remarks
- * 只清本机会话（`scope: 'local'`），不吊销账号在别的设备上的登录，也不需要联网。
+ * 经会话层退出：只清本机会话（`scope: 'local'`），不吊销账号在别的设备上的登录，也不需要联网；同一个浏览器的其他标签页随之退出。
  */
-export async function signOutToVisitor(auth: Pick<SupabaseSessionAuth, 'signOut'>): Promise<void> {
-  const { error } = await auth.signOut({ scope: 'local' });
-  if (error) throw error;
+export async function signOutToVisitor(session: Pick<DemoSessionControl, 'signOut'>): Promise<void> {
+  await session.signOut();
 }
 
 /**
@@ -92,36 +85,37 @@ export async function signOutToVisitor(auth: Pick<SupabaseSessionAuth, 'signOut'
  *
  * @throws 部署没有开启匿名登录等情况下透传 Supabase 的错误
  */
-export async function signInAnonymousUser(auth: Pick<SupabaseSessionAuth, 'signInAnonymously'>): Promise<void> {
-  const { error } = await auth.signInAnonymously();
-  if (error) throw error;
+export async function signInAnonymousUser(session: Pick<DemoSessionControl, 'signIn'>): Promise<void> {
+  await session.signIn(auth => auth.signInAnonymously());
 }
 
 /**
  * 以预置账号登录；账号还不存在时注册。
  *
- * @param auth - Supabase 客户端的 `auth`
+ * @param session - 会话层：登录经它确认身份之后才算完成
  * @param account - 预置账号
- * @param onSignedUp - 注册成功、会话已经建好之后调用（加入默认租户）；之后再登录不再调用，
+ * @param onSignedUp - 注册拿到会话之后、交给会话层确认身份之前调用（加入默认租户）。不等确认：确认失败
+ *   （连不上 Auth 等）之后重试登录走的是已有账号，不会再注册，加入就再也补不上。之后再登录不再调用，
  *   演示过程中退出的租户不会因为重新登录又加回来
- * @throws 登录失败但不是凭据错误时原样抛出；注册后拿不到会话（部署要求邮箱确认）时报错
+ * @throws 登录失败但不是凭据错误时原样抛出；注册后拿不到会话（部署要求邮箱确认）时报错；加入默认租户失败时原样抛出
  */
 export async function signInDemoAccount(
-  auth: Pick<SupabaseSessionAuth, 'signInWithPassword' | 'signUp'>,
+  session: Pick<DemoSessionControl, 'signIn'>,
   account: DemoAccount,
   onSignedUp: () => Promise<void>
 ): Promise<void> {
   const credentials = { email: account.email, password: account.password };
-  const signedIn = await auth.signInWithPassword(credentials);
-  if (!signedIn.error) return;
-  if (signedIn.error.code !== 'invalid_credentials') throw signedIn.error;
-
-  const signedUp = await auth.signUp(credentials);
-  if (signedUp.error) throw signedUp.error;
-  if (!signedUp.data.session) {
-    throw new Error(
-      `${account.email} 注册后没有拿到会话：Supabase 项目开启了邮箱确认，演示账号需要关闭它（或开启自动确认）`
-    );
-  }
-  await onSignedUp();
+  await session.signIn(async auth => {
+    const signedIn = await auth.signInWithPassword(credentials);
+    if (!signedIn.error || signedIn.error.code !== 'invalid_credentials') return signedIn;
+    const created = await auth.signUp(credentials);
+    if (created.error) return created;
+    if (!created.data.session) {
+      throw new Error(
+        `${account.email} 注册后没有拿到会话：Supabase 项目开启了邮箱确认，演示账号需要关闭它（或开启自动确认）`
+      );
+    }
+    await onSignedUp();
+    return created;
+  });
 }

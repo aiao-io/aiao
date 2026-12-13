@@ -38,17 +38,17 @@ export function permissionPatternForUrl(value: string): string | null {
  * {@link DevToolsHostAccess} 的 Chrome 实现：按需站点权限 + inspected page 重载与注入求值。
  *
  * @remarks
- * `chrome.permissions` / `chrome.devtools.*` 全部止于本类，面板只认 token。
+ * 站点权限与主文档的判断止于 Chrome 宿主，面板只认 token。
  */
 @Injectable({ providedIn: 'root' })
 export class InspectedPageAccessService implements DevToolsHostAccess, OnDestroy {
   private readonly portService = inject(PortService);
   private readonly navigationListener = (url: string): void => {
-    this.portService.notifyNavigation();
     void this.refresh(url);
   };
   private revision = 0;
   private permissionPattern: string | null = null;
+  private documentId: string | null = null;
   private destroyed = false;
 
   readonly state = signal<InspectedPageAccessState>('checking');
@@ -70,26 +70,18 @@ export class InspectedPageAccessService implements DevToolsHostAccess, OnDestroy
     if (!pattern) return false;
     this.state.set('requesting');
     this.error.set(null);
-    if (!this.hasRuntimePermissionsApi()) {
-      this.state.set('granted');
-      this.portService.activateTab();
-      return true;
-    }
-    const granted = await chrome.permissions.request({ origins: [pattern] });
+    const granted = !this.hasRuntimePermissionsApi() || (await chrome.permissions.request({ origins: [pattern] }));
     // 本轮请求发起时绑定的 pattern 才算数：await 期间销毁或导航到另一 origin/不支持页面
     // 会推进 revision 并改写 permissionPattern，此时旧结果一律作废，不更新 state 也不 activate。
     // 同源导航（pattern 不变）revision 虽然也会推进，但旧请求对当前页面仍然有效，照常生效。
     if (this.destroyed || this.permissionPattern !== pattern) return false;
     // 授权结果比此前发起、尚未返回的 contains() 新：同源导航的那次查询可能在授权前就得出了 false，
     // 推进 revision 让它作废，否则它晚回时会把刚生效的 granted 改回 required。
-    this.revision++;
-    this.state.set(granted ? 'granted' : 'required');
-    if (!granted) {
-      this.error.set('未授予当前站点访问权限');
-      return false;
-    }
-    this.portService.activateTab();
-    return true;
+    const revision = ++this.revision;
+    if (granted) return this.activate(revision);
+    this.state.set('required');
+    this.error.set('未授予当前站点访问权限');
+    return false;
   }
 
   /** 重载 inspected page。 */
@@ -108,26 +100,54 @@ export class InspectedPageAccessService implements DevToolsHostAccess, OnDestroy
 
   private async refresh(url?: string): Promise<void> {
     const revision = ++this.revision;
+    const pattern = permissionPatternForUrl(url ?? (await this.getInspectedUrl()) ?? '');
+    if (revision !== this.revision) return;
+
+    let documentId: string | null = null;
+    if (pattern && pattern === this.permissionPattern && this.documentId !== null) {
+      documentId = await this.getInspectedDocumentId();
+      if (revision !== this.revision || documentId === this.documentId) return;
+    }
+
+    this.permissionPattern = pattern;
+    this.documentId = null;
+    if (url !== undefined) this.portService.notifyNavigation();
     this.state.set('checking');
     this.error.set(null);
-    const inspectedUrl = url ?? (await this.getInspectedUrl());
-    if (revision !== this.revision) return;
-    const pattern = permissionPatternForUrl(inspectedUrl ?? '');
-    this.permissionPattern = pattern;
     if (!pattern) {
       this.state.set('unsupported');
       return;
     }
-    if (!this.hasRuntimePermissionsApi()) {
-      if (revision !== this.revision) return;
-      this.state.set('granted');
-      this.portService.activateTab();
+    const granted = !this.hasRuntimePermissionsApi() || (await chrome.permissions.contains({ origins: [pattern] }));
+    if (revision !== this.revision) return;
+    if (!granted) {
+      this.state.set('required');
       return;
     }
-    const granted = await chrome.permissions.contains({ origins: [pattern] });
-    if (revision !== this.revision) return;
-    this.state.set(granted ? 'granted' : 'required');
-    if (granted) this.portService.activateTab();
+    await this.activate(revision, documentId);
+  }
+
+  private async activate(revision: number, documentId: string | null = null): Promise<boolean> {
+    const currentDocumentId = documentId ?? (await this.getInspectedDocumentId());
+    if (revision !== this.revision) return false;
+    this.documentId = currentDocumentId;
+    this.state.set('granted');
+    this.portService.activateTab();
+    return true;
+  }
+
+  /** 从主帧的注入结果读取浏览器分配的文档 ID。 */
+  private async getInspectedDocumentId(): Promise<string | null> {
+    try {
+      const [mainFrame] = await chrome.scripting.executeScript({
+        target: { tabId: chrome.devtools.inspectedWindow.tabId },
+        injectImmediately: true,
+        func: () => 0
+      });
+      return mainFrame?.documentId ?? null;
+    } catch {
+      return null;
+    }
   }
 
   /**

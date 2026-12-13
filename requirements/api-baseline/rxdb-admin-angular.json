@@ -62,12 +62,24 @@
         "kind": "both"
       },
       {
+        "name": "AdminStatusBarComponent",
+        "kind": "both"
+      },
+      {
         "name": "AdminTabbarComponent",
         "kind": "both"
       },
       {
         "name": "AdminWatermarkComponent",
         "kind": "both"
+      },
+      {
+        "name": "HeaderWidgetContext",
+        "kind": "type"
+      },
+      {
+        "name": "HeaderWidgetTemplate",
+        "kind": "type"
       },
       {
         "name": "injectAdminShell",

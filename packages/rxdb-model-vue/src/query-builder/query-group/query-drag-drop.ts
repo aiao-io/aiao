@@ -25,6 +25,8 @@ export interface QueryDragDropState {
   dropMode: QueryDropMode | null;
   isValidTarget: boolean;
   depth?: number;
+  /** 被拖项的高度，供落点占位使用。 */
+  draggedItemHeight?: number | undefined;
 }
 
 /**
@@ -42,8 +44,14 @@ export class QueryDragDropHandler {
   constructor(private readonly moveItemFn: (itemId: string, targetGroupId: string, targetIndex: number) => void) {}
 
   /** 开始拖拽：记录被拖项 */
-  start(itemId: string): void {
-    this.state.value = { draggedItemId: itemId, targetItemId: null, dropMode: null, isValidTarget: false };
+  start(itemId: string, draggedItemHeight?: number): void {
+    this.state.value = {
+      draggedItemId: itemId,
+      targetItemId: null,
+      dropMode: null,
+      isValidTarget: false,
+      draggedItemHeight
+    };
   }
 
   /** 拖拽经过目标：记录目标与放置模式；更深层的目标优先 */

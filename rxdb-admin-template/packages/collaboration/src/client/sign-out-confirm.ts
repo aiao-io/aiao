@@ -1,0 +1,156 @@
+/**
+ * 退出确认（ADMIN-US-234 AC#1、AC#2）：此设备上还有未推送的修改时，「退出账号」先弹确认，逐行列出分支名与项数，写明这些修改只保存在
+ * 此设备、退出不会删除、其他设备看不到；动作是取消、先去推送与仍然退出。
+ *
+ * @remarks
+ * 账号菜单在首屏的轻量入口里，不能为了读项数去加载协作包其余部分或打开团队库：汇总只读本机记录（{@link TaskLedger}，`localStorage`
+ * 同步可读），每条分支的未推送记录数由同步工作台内核在每次重算 ↑N 时写进它（口径同 ADMIN-US-229 的 ↑N）。「先去推送」把要切到的
+ * 分支记进会话存储，再导航到「我的修改」页；内核进入工作台之后读一次即清，切到那条分支（{@link takeGotoPush}）。
+ */
+import { alert, button, element, modal, modalActions } from './elements.js';
+import { TaskLedger, type LedgerStorage } from './task-ledger.js';
+import { tx } from './translate.js';
+import { unpushedExportButton } from './unpushed-exporter.js';
+
+/** 一条有未推送修改的分支（读本机记录，不打开团队库）。 */
+export interface UnpushedBranch {
+  /** 分支的云端标识（本机记录的键） */
+  readonly taskId: string;
+  /** 分支名（用户内容） */
+  readonly name: string;
+  /** 未推送记录数 */
+  readonly unpushed: number;
+}
+
+/**
+ * 当前账号在此设备上有未推送修改的分支，按建分支时间排列；别的账号的记录不读。
+ *
+ * @param storage - 本机记录所在的存储（浏览器里是 `localStorage`）
+ * @param userId - 当前账号
+ * @returns 有未推送修改的分支
+ */
+export function unpushedBranches(storage: LedgerStorage, userId: string): UnpushedBranch[] {
+  return new TaskLedger(storage)
+    .list(userId)
+    .filter(entry => entry.unpushed > 0)
+    .map(entry => ({ taskId: entry.context.taskId, name: entry.name, unpushed: entry.unpushed }));
+}
+
+/** 「先去推送」要切到的分支（会话存储，按账号一个键）。 */
+const gotoPushKey = (userId: string) => `admin-collaboration-goto-push:${userId}`;
+
+/**
+ * 记下「先去推送」要切到的分支，供进入工作台之后的内核读取。
+ *
+ * @param storage - 会话存储
+ * @param userId - 当前账号
+ * @param taskId - 第一条有未推送修改的分支
+ */
+export function requestGotoPush(storage: Pick<Storage, 'setItem'>, userId: string, taskId: string): void {
+  storage.setItem(gotoPushKey(userId), taskId);
+}
+
+/**
+ * 取出并清掉「先去推送」要切到的分支。
+ *
+ * @param storage - 会话存储
+ * @param userId - 当前账号
+ * @returns 分支的云端标识；没有时为 null
+ */
+export function takeGotoPush(storage: Pick<Storage, 'getItem' | 'removeItem'>, userId: string): string | null {
+  const taskId = storage.getItem(gotoPushKey(userId));
+  if (taskId !== null) storage.removeItem(gotoPushKey(userId));
+  return taskId;
+}
+
+/** 退出确认的结果。 */
+export type SignOutChoice = 'cancel' | 'push' | 'anyway' | 'device-data';
+
+/**
+ * 弹出退出确认：逐行列出有未推送修改的分支与项数；离线时写明不能推送、退出后要联网登录才能再打开这些修改，「先去推送」停用并读出
+ * 原因。按 Esc 与「取消」一样，会话与数据不变。
+ *
+ * @param branches - 有未推送修改的分支，至少一条
+ * @param online - 是否在线
+ * @param deviceData - 给出前往「此设备上的数据」的入口（共用电脑上从那里移除后退出，AC#1）
+ * @returns 用户的选择
+ */
+export function confirmSignOut(
+  branches: readonly UnpushedBranch[],
+  online: boolean,
+  deviceData = false
+): Promise<SignOutChoice> {
+  return new Promise(resolve => {
+    const { dialog, box, close } = modal('退出账号', {
+      icon: 'log-out',
+      description: '这些修改只保存在此设备：退出不会删除它们，其他设备看不到；同一账号在此设备重新登录后仍在。'
+    });
+    dialog.dataset['testid'] = 'sign-out-confirm';
+    const list = element('ul', '', 'list-disc space-y-1 ps-5 text-sm');
+    for (const branch of branches) {
+      const row = element('li', tx('{v0}：{v1} 项未推送的修改', { v0: branch.name, v1: branch.unpushed }), '', true);
+      row.dataset['testid'] = 'sign-out-confirm-row';
+      row.dataset['branchId'] = branch.taskId;
+      row.dataset['unpushed'] = String(branch.unpushed);
+      list.append(row);
+    }
+    box.append(list);
+    // 被浏览器挂起的后台标签页收不到也回不了询问（AC#2）：如实写明
+    box.append(
+      element(
+        'p',
+        '可能还有标签页没有应答（例如被浏览器挂起的后台标签页），其中未保存的输入在退出后会丢失',
+        'text-sm text-base-content/70'
+      )
+    );
+    const reasonId = `${dialog.getAttribute('aria-labelledby') ?? 'sign-out'}-push-reason`;
+    if (!online) {
+      const offline = element(
+        'p',
+        '当前离线，不能推送；退出后要联网登录才能再打开这些修改',
+        'text-sm text-warning-content'
+      );
+      offline.id = reasonId;
+      box.append(offline);
+    }
+    const settle = (choice: SignOutChoice) => {
+      close();
+      resolve(choice);
+    };
+    const cancel = button('取消', () => settle('cancel'), false, { tone: 'ghost', testid: 'sign-out-cancel' });
+    // 离线时停用但可聚焦并读出原因（同同步按钮的停用写法）
+    const push = button(
+      '先去推送',
+      () => {
+        if (online) settle('push');
+      },
+      false,
+      { tone: 'ghost', testid: 'sign-out-goto-push' }
+    );
+    if (!online) {
+      push.setAttribute('aria-disabled', 'true');
+      push.setAttribute('aria-describedby', reasonId);
+      push.classList.add('btn-disabled');
+    }
+    const anyway = button('仍然退出', () => settle('anyway'), false, {
+      tone: 'danger',
+      icon: 'log-out',
+      testid: 'sign-out-anyway'
+    });
+    const extra: HTMLElement[] = [];
+    if (deviceData)
+      extra.push(
+        button('此设备上的数据', () => settle('device-data'), false, {
+          tone: 'ghost',
+          icon: 'hard-drive',
+          testid: 'sign-out-device-data'
+        })
+      );
+    // 导出修改清单：一个文件覆盖这些分支（AC#1、AC#4），导出不改变任何修改
+    const exported = unpushedExportButton(message => box.append(alert(message, 'error')));
+    box.append(modalActions(cancel, exported, ...extra, push, anyway));
+    dialog.addEventListener('cancel', () => resolve('cancel'));
+    dialog.showModal();
+    cancel.focus();
+  });
+}

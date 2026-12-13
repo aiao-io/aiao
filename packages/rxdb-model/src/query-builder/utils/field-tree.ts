@@ -403,3 +403,33 @@ export function getDisplayNamePath(tree: FieldTreeNode[], value: string): string
 
   return displayParts.join('.');
 }
+
+/** 树选择器的渲染节点，区分字段路径相同的分支和存在性条件。 */
+export interface FieldTreeViewItem {
+  readonly value: string;
+  readonly label: string;
+  readonly node: FieldTreeNode;
+  readonly children?: FieldTreeViewItem[];
+}
+
+/** 为字段选择器裁剪树；命中子项时保留并展开祖先路径。 */
+export function buildFieldTreeView(nodes: FieldTreeNode[], search: string) {
+  const filter = search.trim().toLowerCase();
+  const expanded: string[] = [];
+  const byId = new Map<string, FieldTreeViewItem>();
+  const convert = (source: FieldTreeNode[]): FieldTreeViewItem[] => {
+    return source.flatMap(node => {
+      const children = node.children?.length ? convert(node.children) : undefined;
+      const matches = [node.label, node.displayName, node.description].some(text =>
+        text?.toLowerCase().includes(filter)
+      );
+      if (filter && !matches && !children?.length) return [];
+      const value = JSON.stringify([node.value, !!node.isExistsOption, !!node.isNullCheckOption]);
+      if (filter && children?.length) expanded.push(value);
+      const item = { value, label: node.displayName || node.label, node, children };
+      byId.set(value, item);
+      return [item];
+    });
+  };
+  return { items: convert(nodes), expanded, byId };
+}

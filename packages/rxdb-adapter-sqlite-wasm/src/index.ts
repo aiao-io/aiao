@@ -27,6 +27,7 @@ export type { GenerateSqlResult, RxDBAdapterSqliteBase } from '@aiao/rxdb-adapte
 
 // sqlite-wasm（@subframe7536/sqlite-wasm）专用导出。
 export { createSqliteClient } from './create_sqlite_client.js';
+export { SQLITE_WASM_IDB_MAX_DATABASE_NAME_BYTES } from './database-name.js';
 export { RxDBAdapterSqlite } from './RxDBAdapterSqlite.js';
 export { SQLITE_WASM_VFS_LIST, sqliteLoad } from './sqlite-load.utils.js';
 export type { SqliteOptions, SupportVFS } from './sqlite.interface.js';

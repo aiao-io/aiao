@@ -25,6 +25,13 @@ import {
   ViewContainerRef,
   type OutputRefSubscription
 } from '@angular/core';
+import type { DatePickerValue } from '@ui-sdk/angular/date-picker';
+import { Input } from '@ui-sdk/angular/input';
+import { Select, SelectContent, SelectItem, SelectList, SelectTrigger } from '@ui-sdk/angular/select';
+import { Switch, SwitchThumb } from '@ui-sdk/angular/switch';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/angular/tooltip';
+import { DatePickerFieldComponent } from '../../controls/date-picker-field.component';
+import { NumberFieldComponent } from '../../controls/number-field.component';
 import { useModelI18n } from '../../i18n';
 import { PopoverSelectComponent } from '../popover-select/popover-select.component';
 import type { SubqueryBuilderComponent } from '../subquery-builder/subquery-builder.component';
@@ -47,28 +54,49 @@ import type { SubqueryBuilderComponent } from '../subquery-builder/subquery-buil
 @Component({
   selector: 'rxdb-value-input',
   standalone: true,
-  imports: [CommonModule, PopoverSelectComponent],
+  imports: [
+    CommonModule,
+    DatePickerFieldComponent,
+    Input,
+    NumberFieldComponent,
+    PopoverSelectComponent,
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectList,
+    SelectTrigger,
+    Switch,
+    SwitchThumb,
+    Tooltip,
+    TooltipContent,
+    TooltipTrigger
+  ],
   template: `
     @switch (inputType()) {
       @case ('none') {
         <span class="text-base-content/50 px-2 text-sm italic">{{ t('text.c91721bbca') }}</span>
       }
       @case ('uuid') {
-        <div
-          [attr.data-tip]="uuidError() || errorMessage() || null"
-          [class.tooltip-top]="!!uuidError() || hasError()"
-          [class.tooltip]="!!uuidError() || hasError()"
-        >
-          <input
-            class="input input-sm font-mono"
-            [class.input-error]="hasError() || !!uuidError()"
-            [placeholder]="t('text.e2c752399e')"
-            [value]="$any(currentValue())"
-            (input)="onUuidChange($any($event.target).value)"
-            style="min-width: 16rem"
-            type="text"
-          />
-        </div>
+        <ng-container [closeOnPress]="false" [delay]="0" [disabled]="!uuidError() && !hasError()" uiTooltip>
+          <div uiTooltipTrigger>
+            <input
+              class="input input-sm font-mono"
+              [class.input-error]="hasError() || !!uuidError()"
+              [placeholder]="t('text.e2c752399e')"
+              [value]="$any(currentValue())"
+              (input)="onUuidChange($any($event.target).value)"
+              style="min-width: 16rem"
+              type="text"
+              uiInput
+            />
+          </div>
+          <div
+            class="bg-neutral text-neutral-content rounded-field max-w-80 px-2 py-1 text-center text-sm"
+            *uiTooltipContent
+          >
+            {{ uuidError() || errorMessage() }}
+          </div>
+        </ng-container>
       }
       @case ('subquery') {
         <div class="subquery-container w-full">
@@ -80,12 +108,15 @@ import type { SubqueryBuilderComponent } from '../subquery-builder/subquery-buil
         </div>
       }
       @case ('boolean') {
-        <input
+        <button
           class="toggle toggle-sm"
           [checked]="!!currentValue()"
-          (change)="onValueChange($any($event.target).checked)"
-          type="checkbox"
-        />
+          (checkedChange)="onValueChange($event)"
+          style="--size: calc(var(--size-selector, .25rem) * 5)"
+          uiSwitch
+        >
+          <span uiSwitchThumb></span>
+        </button>
       }
       @case ('enum') {
         <rxdb-popover-select
@@ -97,124 +128,181 @@ import type { SubqueryBuilderComponent } from '../subquery-builder/subquery-buil
         />
       }
       @case ('enum-array') {
-        <div [attr.data-tip]="errorMessage() || null" [class.tooltip-top]="hasError()" [class.tooltip]="hasError()">
-          <select
-            class="select select-sm"
-            [class.select-error]="hasError()"
-            (change)="onEnumArrayChange($event)"
-            multiple
-            style="min-width: 12rem; min-height: 6rem"
+        <ng-container [closeOnPress]="false" [delay]="0" [disabled]="!hasError()" uiTooltip>
+          <div uiTooltipTrigger>
+            <ng-container [value]="selectedEnumValues()" (valueChange)="onEnumArrayChange($event)" multiple uiSelect>
+              <button
+                class="select select-sm w-auto max-w-full min-w-48 text-start"
+                [attr.aria-label]="t('text.aff46a5acc')"
+                [class.select-error]="hasError()"
+                uiSelectTrigger
+              >
+                <span class="truncate">{{
+                  selectedEnumValues().length ? selectedEnumValues().join(', ') : t('text.aff46a5acc')
+                }}</span>
+              </button>
+              <div
+                class="bg-base-100 rounded-box border-base-300 z-50 border shadow-xl"
+                *uiSelectContent="{ alignItemWithTrigger: false }"
+              >
+                <div class="max-h-60 overflow-y-auto p-1" uiSelectList>
+                  @for (opt of enumOptions(); track opt) {
+                    <div
+                      class="data-[highlighted]:bg-base-200 data-[selected]:bg-primary/10 cursor-pointer rounded px-3 py-1 text-sm data-[selected]:font-semibold"
+                      [label]="'' + opt"
+                      [value]="'' + opt"
+                      uiSelectItem
+                    >
+                      {{ opt }}
+                    </div>
+                  }
+                </div>
+              </div>
+            </ng-container>
+          </div>
+          <div
+            class="bg-neutral text-neutral-content rounded-field max-w-80 px-2 py-1 text-center text-sm"
+            *uiTooltipContent
           >
-            @for (opt of enumOptions(); track opt) {
-              <option [selected]="isEnumSelected(opt)" [value]="opt">{{ opt }}</option>
-            }
-          </select>
-        </div>
+            {{ errorMessage() }}
+          </div>
+        </ng-container>
       }
       @case ('range') {
         @if (fieldType() === 'date') {
-          <div
-            class="flex items-center gap-2"
-            [attr.data-tip]="errorMessage() || null"
-            [class.tooltip-top]="hasError()"
-            [class.tooltip]="hasError()"
-          >
-            <input
-              class="input input-sm"
-              [class.input-error]="hasError()"
-              [value]="dateRangeStart()"
-              (change)="onDateRangeStartChange($any($event.target).value)"
-              style="width: 9rem"
-              type="date"
-            />
-            <span class="text-base-content/50">{{ t('text.65edbf9f1c') }}</span>
-            <input
-              class="input input-sm"
-              [class.input-error]="hasError()"
-              [value]="dateRangeEnd()"
-              (change)="onDateRangeEndChange($any($event.target).value)"
-              style="width: 9rem"
-              type="date"
-            />
-          </div>
+          <ng-container [closeOnPress]="false" [delay]="0" [disabled]="!hasError()" uiTooltip>
+            <div class="w-72" uiTooltipTrigger>
+              <rxdb-date-picker-field
+                [endLabel]="t('form.date.end')"
+                [invalid]="hasError()"
+                [label]="t('form.date.start')"
+                [value]="dateRangeValue()"
+                (valueChange)="onDateRangeChange(asRange($event))"
+                mode="range"
+                size="sm"
+              />
+            </div>
+            <div
+              class="bg-neutral text-neutral-content rounded-field max-w-80 px-2 py-1 text-center text-sm"
+              *uiTooltipContent
+            >
+              {{ errorMessage() }}
+            </div>
+          </ng-container>
         } @else {
-          <div
-            class="flex items-center gap-2"
-            [attr.data-tip]="errorMessage() || null"
-            [class.tooltip-top]="hasError()"
-            [class.tooltip]="hasError()"
-          >
-            <input
-              class="input input-sm"
-              [class.input-error]="hasError()"
-              [placeholder]="t('text.b2dcdcfabb')"
-              [value]="$any(rangeMin()) ?? ''"
-              (input)="onRangeMinChange($any($event.target).value)"
-              style="width: 7rem"
-              type="number"
-            />
-            <span class="text-base-content/50">{{ t('text.65edbf9f1c') }}</span>
-            <input
-              class="input input-sm"
-              [class.input-error]="hasError()"
-              [placeholder]="t('text.1e7a228207')"
-              [value]="$any(rangeMax()) ?? ''"
-              (input)="onRangeMaxChange($any($event.target).value)"
-              style="width: 7rem"
-              type="number"
-            />
-          </div>
+          <ng-container [closeOnPress]="false" [delay]="0" [disabled]="!hasError()" uiTooltip>
+            <div class="flex items-center gap-2" uiTooltipTrigger>
+              <rxdb-number-field
+                class="w-32"
+                [invalid]="hasError()"
+                [label]="t('text.b2dcdcfabb')"
+                [placeholder]="t('text.b2dcdcfabb')"
+                [value]="asNumber(rangeMin())"
+                (valueChange)="onRangeMinChange($event)"
+                size="sm"
+              />
+              <span class="text-base-content/50">{{ t('text.65edbf9f1c') }}</span>
+              <rxdb-number-field
+                class="w-32"
+                [invalid]="hasError()"
+                [label]="t('text.1e7a228207')"
+                [placeholder]="t('text.1e7a228207')"
+                [value]="asNumber(rangeMax())"
+                (valueChange)="onRangeMaxChange($event)"
+                size="sm"
+              />
+            </div>
+            <div
+              class="bg-neutral text-neutral-content rounded-field max-w-80 px-2 py-1 text-center text-sm"
+              *uiTooltipContent
+            >
+              {{ errorMessage() }}
+            </div>
+          </ng-container>
         }
       }
       @case ('number') {
-        <div [attr.data-tip]="errorMessage() || null" [class.tooltip-top]="hasError()" [class.tooltip]="hasError()">
-          <input
-            class="input input-sm"
-            [class.input-error]="hasError()"
-            [placeholder]="t('text.9bc4dfa6ca')"
-            [value]="$any(currentValue()) ?? ''"
-            (input)="onNumberInputChange($any($event.target).value)"
-            type="number"
-          />
-        </div>
+        <ng-container [closeOnPress]="false" [delay]="0" [disabled]="!hasError()" uiTooltip>
+          <div class="w-40" uiTooltipTrigger>
+            <rxdb-number-field
+              [invalid]="hasError()"
+              [label]="t('text.9bc4dfa6ca')"
+              [placeholder]="t('text.9bc4dfa6ca')"
+              [value]="asNumber(currentValue())"
+              (valueChange)="onNumberInputChange($event)"
+              size="sm"
+            />
+          </div>
+          <div
+            class="bg-neutral text-neutral-content rounded-field max-w-80 px-2 py-1 text-center text-sm"
+            *uiTooltipContent
+          >
+            {{ errorMessage() }}
+          </div>
+        </ng-container>
       }
       @case ('date') {
-        <div [attr.data-tip]="errorMessage() || null" [class.tooltip-top]="hasError()" [class.tooltip]="hasError()">
-          <input
-            class="input input-sm"
-            [class.input-error]="hasError()"
-            [value]="currentDateStr()"
-            (change)="onNativeDateChange($any($event.target).value)"
-            style="width: 10rem"
-            type="date"
-          />
-        </div>
+        <ng-container [closeOnPress]="false" [delay]="0" [disabled]="!hasError()" uiTooltip>
+          <div class="w-44" uiTooltipTrigger>
+            <rxdb-date-picker-field
+              [invalid]="hasError()"
+              [label]="t('form.date.value')"
+              [value]="currentDateStr() || null"
+              (valueChange)="onDateChange(asDate($event))"
+              size="sm"
+            />
+          </div>
+          <div
+            class="bg-neutral text-neutral-content rounded-field max-w-80 px-2 py-1 text-center text-sm"
+            *uiTooltipContent
+          >
+            {{ errorMessage() }}
+          </div>
+        </ng-container>
       }
       @case ('array') {
-        <div [attr.data-tip]="errorMessage() || null" [class.tooltip-top]="hasError()" [class.tooltip]="hasError()">
-          <input
-            class="input input-sm"
-            [class.input-error]="hasError()"
-            [placeholder]="t('text.ca6668dc4c')"
-            [value]="arrayInputValue()"
-            (input)="onArrayInputChange($any($event.target).value)"
-            style="width: 100%; min-width: 12rem"
-            type="text"
-          />
-        </div>
+        <ng-container [closeOnPress]="false" [delay]="0" [disabled]="!hasError()" uiTooltip>
+          <div uiTooltipTrigger>
+            <input
+              class="input input-sm"
+              [class.input-error]="hasError()"
+              [placeholder]="t('text.ca6668dc4c')"
+              [value]="arrayInputValue()"
+              (input)="onArrayInputChange($any($event.target).value)"
+              style="width: 100%; min-width: 12rem"
+              type="text"
+              uiInput
+            />
+          </div>
+          <div
+            class="bg-neutral text-neutral-content rounded-field max-w-80 px-2 py-1 text-center text-sm"
+            *uiTooltipContent
+          >
+            {{ errorMessage() }}
+          </div>
+        </ng-container>
       }
       @default {
-        <div [attr.data-tip]="errorMessage() || null" [class.tooltip-top]="hasError()" [class.tooltip]="hasError()">
-          <input
-            class="input input-sm"
-            [class.input-error]="hasError()"
-            [placeholder]="t('text.26cf65c431')"
-            [value]="$any(currentValue()) ?? ''"
-            (input)="onValueChange($any($event.target).value)"
-            style="width: 100%; min-width: 12rem"
-            type="text"
-          />
-        </div>
+        <ng-container [closeOnPress]="false" [delay]="0" [disabled]="!hasError()" uiTooltip>
+          <div uiTooltipTrigger>
+            <input
+              class="input input-sm"
+              [class.input-error]="hasError()"
+              [placeholder]="t('text.26cf65c431')"
+              [value]="$any(currentValue()) ?? ''"
+              (input)="onValueChange($any($event.target).value)"
+              style="width: 100%; min-width: 12rem"
+              type="text"
+              uiInput
+            />
+          </div>
+          <div
+            class="bg-neutral text-neutral-content rounded-field max-w-80 px-2 py-1 text-center text-sm"
+            *uiTooltipContent
+          >
+            {{ errorMessage() }}
+          </div>
+        </ng-container>
       }
     }
   `,
@@ -265,6 +353,17 @@ export class ValueInputComponent implements OnInit, OnDestroy {
   readonly currentDateStr = signal('');
   readonly dateRangeStart = signal('');
   readonly dateRangeEnd = signal('');
+  /** 已选的枚举值（按字符串比较，与选项值同形） */
+  readonly selectedEnumValues = computed(() => {
+    const value = this.currentValue();
+    return Array.isArray(value) ? value.map(String) : [];
+  });
+  /** 日期区间控件的值：两端齐全才是区间 */
+  readonly dateRangeValue = computed<[string, string] | null>(() => {
+    const start = this.dateRangeStart();
+    const end = this.dateRangeEnd();
+    return start && end ? [start, end] : null;
+  });
 
   readonly inputType = computed(() => coreGetInputType(this.fieldType(), this.operator(), this.enumOptions()));
   readonly enumSelectOptions = computed(() =>
@@ -352,26 +451,32 @@ export class ValueInputComponent implements OnInit, OnDestroy {
   }
 
   /** 数字输入变更 */
-  onNumberInputChange(value: string): void {
-    const num = value === '' ? null : Number(value);
+  onNumberInputChange(num: number | null): void {
     this.currentValue.set(num);
     this.valueChange.emit(num);
     this.valueChangeFn()?.(num);
   }
 
   /** 枚举多选变更 */
-  onEnumArrayChange(event: Event): void {
-    const select = event.target as HTMLSelectElement;
-    const selected = Array.from(select.selectedOptions).map(o => o.value);
+  onEnumArrayChange(selected: string[]): void {
     this.currentValue.set(selected);
     this.valueChange.emit(selected);
     this.valueChangeFn()?.(selected);
   }
 
-  /** 枚举选项是否选中 */
-  isEnumSelected(opt: unknown): boolean {
-    const val = this.currentValue();
-    return Array.isArray(val) && val.includes(opt);
+  /** 数字值（非数字归一为 null） */
+  asNumber(raw: unknown): number | null {
+    return typeof raw === 'number' ? raw : null;
+  }
+
+  /** 日期控件的单选值 */
+  asDate(value: DatePickerValue): string | null {
+    return typeof value === 'string' ? value : null;
+  }
+
+  /** 日期控件的区间值 */
+  asRange(value: DatePickerValue): [string, string] | null {
+    return Array.isArray(value) ? [value[0], value[1]] : null;
   }
 
   /** 枚举值选中（来自 PopoverSelectComponent） */
@@ -381,22 +486,17 @@ export class ValueInputComponent implements OnInit, OnDestroy {
     this.valueChangeFn()?.(value);
   }
 
-  /** 原生日期输入变更 */
-  onNativeDateChange(value: string): void {
-    this.currentDateStr.set(value);
-    this.valueChange.emit(value || '');
-    this.valueChangeFn()?.(value || '');
+  /** 日期输入变更：清空 emit 空串 */
+  onDateChange(date: string | null): void {
+    this.currentDateStr.set(date ?? '');
+    this.valueChange.emit(date ?? '');
+    this.valueChangeFn()?.(date ?? '');
   }
 
-  /** 日期范围起始变更 */
-  onDateRangeStartChange(value: string): void {
-    this.dateRangeStart.set(value);
-    this.onDateRangePartChange();
-  }
-
-  /** 日期范围结束变更 */
-  onDateRangeEndChange(value: string): void {
-    this.dateRangeEnd.set(value);
+  /** 日期区间变更：两端齐全才是区间，清空 emit 空数组 */
+  onDateRangeChange(range: readonly [string, string] | null): void {
+    this.dateRangeStart.set(range?.[0] ?? '');
+    this.dateRangeEnd.set(range?.[1] ?? '');
     this.onDateRangePartChange();
   }
 
@@ -413,14 +513,14 @@ export class ValueInputComponent implements OnInit, OnDestroy {
   }
 
   /** 范围最小值变更 */
-  onRangeMinChange(value: string): void {
-    this.rangeMin.set(value === '' ? null : Number(value));
+  onRangeMinChange(min: number | null): void {
+    this.rangeMin.set(min);
     this.onRangeChange();
   }
 
   /** 范围最大值变更 */
-  onRangeMaxChange(value: string): void {
-    this.rangeMax.set(value === '' ? null : Number(value));
+  onRangeMaxChange(max: number | null): void {
+    this.rangeMax.set(max);
     this.onRangeChange();
   }
 

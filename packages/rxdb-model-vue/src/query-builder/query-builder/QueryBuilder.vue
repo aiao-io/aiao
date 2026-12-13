@@ -11,7 +11,7 @@ import { useModelI18n } from '../../i18n';
  * - 拖拽重排规则和分组；
  * - 嵌套分组（最大 5 层）；
  * - 实时验证；
- * - Escape 键在有规则时清空全部条件。
+ * - 标题栏（标题、条件数、清空）固定在顶部，只滚条件区；新增条件 / 分组后滚到它并聚焦。
  */
 import {
   createQueryBuilderService,
@@ -21,6 +21,7 @@ import {
   type UIRule,
   type ValidationResult
 } from '@aiao/rxdb-model';
+import { Button } from '@ui-sdk/vue/button';
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import QueryGroup from '../query-group/QueryGroup.vue';
 import { QueryDragDropHandler, type UIRuleGroup } from '../query-group/query-drag-drop';
@@ -93,6 +94,13 @@ const hasRules = computed(() => {
   return !!group && group.rules.length > 0;
 });
 
+/** 分组里的条件数（含子分组）。 */
+const countRules = (group: UIRuleGroup): number =>
+  group.rules.reduce((total, item) => total + ('rules' in item ? countRules(item as UIRuleGroup) : 1), 0);
+
+/** 条件数（含子分组里的条件），显示在标题栏。 */
+const ruleCount = computed(() => (rootGroup.value ? countRules(rootGroup.value) : 0));
+
 // 监听字段变化并同步到服务：空列表同样同步——字段被撤下后，既有规则要立即按「字段不存在」校验，
 // 不能让服务留着界面上已经选不到的旧字段
 watch(fieldsComputed, fields => service.setFields(fields), { immediate: true });
@@ -146,18 +154,31 @@ onScopeDispose(() => {
   service.destroy();
 });
 
+/** 新增的条件 / 分组：滚到可见处并聚焦它的第一个选择器（加在子分组里时不一定在底部）。 */
+const revealItem = (id: string | undefined): void => {
+  if (!id) return;
+  setTimeout(() => {
+    const item = scrollContainer.value?.querySelector<HTMLElement>(`[data-rxdb-query-item="${id}"]`);
+    if (!item) return;
+    item.scrollIntoView?.({ block: 'nearest' });
+    (item.querySelector<HTMLElement>('[data-rxdb-query-picker]') ?? item.querySelector<HTMLElement>('button'))?.focus();
+  }, 0);
+};
+
 /** 添加第一个规则（用首个字段建规则） */
 const addFirstRule = (): void => {
   const firstField = fieldsComputed.value[0];
   if (firstField) {
-    service.addRule(undefined, {
-      field: firstField.name,
-      operator:
-        firstField.isRelation ? 'exists'
-        : firstField.type === 'keyValue' ? 'null'
-        : '=',
-      value: firstField.type === 'boolean' ? false : ''
-    });
+    revealItem(
+      service.addRule(undefined, {
+        field: firstField.name,
+        operator:
+          firstField.isRelation ? 'exists'
+          : firstField.type === 'keyValue' ? 'null'
+          : '=',
+        value: firstField.type === 'boolean' ? false : ''
+      })
+    );
   }
 };
 
@@ -168,14 +189,12 @@ const clearAll = (): void => {
 
 /** 添加规则到指定组 */
 const onAddRule = (event: { parentId: string; rule: Omit<UIRule, 'id'> }): void => {
-  service.addRule(event.parentId, event.rule);
-  scrollToBottom();
+  revealItem(service.addRule(event.parentId, event.rule));
 };
 
 /** 添加子组到指定组 */
 const onAddGroup = (parentId: string): void => {
-  service.addGroup(parentId);
-  scrollToBottom();
+  revealItem(service.addGroup(parentId));
 };
 
 /** 删除规则或组 */
@@ -193,20 +212,6 @@ const onUpdateCombinator = (event: { id: string; combinator: 'and' | 'or' }): vo
   service.updateGroupCombinator(event.id, event.combinator);
 };
 
-/** 键盘快捷键处理 */
-const onKeyDown = (event: KeyboardEvent): void => {
-  if (event.key === 'Escape' && hasRules.value) {
-    event.preventDefault();
-    clearAll();
-  }
-};
-
-const scrollToBottom = (): void => {
-  setTimeout(() => {
-    scrollContainer.value?.scrollTo({ top: scrollContainer.value.scrollHeight, behavior: 'smooth' });
-  }, 0);
-};
-
 defineExpose({
   hasRules,
   rootGroup,
@@ -215,7 +220,6 @@ defineExpose({
   dragDropHandler,
   addFirstRule,
   clearAll,
-  onKeyDown,
   onAddRule,
   onAddGroup,
   onRemoveItem,
@@ -226,44 +230,55 @@ defineExpose({
 
 <template>
   <div
-    class="rxdb-query-builder bg-base-100"
+    class="rxdb-query-builder bg-base-100 flex min-h-0 flex-1 flex-col"
     :aria-label="t('text.56a9f5c541')"
     role="search"
+    :style="{ 'max-height': height }"
     tabindex="0"
-    @keydown="onKeyDown"
   >
+    <!-- 标题栏不随条件滚动：标题、条件数与「清空」始终在顶部 -->
+    <div
+      class="mb-2 flex shrink-0 items-center justify-between gap-2"
+      data-rxdb-query-header
+    >
+      <h3
+        id="query-builder-title"
+        class="flex items-center gap-2 text-base"
+      >
+        {{ t('text.648fdced03') }}
+        <span
+          v-if="hasRules"
+          class="badge badge-ghost badge-sm"
+          :aria-label="t('filter.ruleCount', { count: ruleCount })"
+          data-rxdb-rule-count
+          >{{ ruleCount }}</span
+        >
+      </h3>
+      <div
+        class="flex gap-2"
+        :aria-label="t('text.7ed37bf1ef')"
+        role="toolbar"
+      >
+        <Button
+          v-if="hasRules"
+          class="btn btn-ghost btn-sm"
+          :aria-label="t('text.d5766fc7e7')"
+          :title="t('text.aa3624ed89')"
+          type="button"
+          @click="clearAll"
+          @keydown.enter="clearAll"
+        >
+          {{ t('text.1ef3de06b3') }}
+        </Button>
+      </div>
+    </div>
+
+    <!-- 只滚条件区 -->
     <div
       ref="scrollContainer"
-      class="overflow-y-auto"
-      :style="{ 'max-height': height }"
+      class="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      data-rxdb-query-scroll
     >
-      <!-- 标题栏 -->
-      <div class="mb-4 flex items-center justify-between">
-        <h3
-          id="query-builder-title"
-          class="text-base"
-        >
-          {{ t('text.648fdced03') }}
-        </h3>
-        <div
-          class="flex gap-2"
-          :aria-label="t('text.7ed37bf1ef')"
-          role="toolbar"
-        >
-          <button
-            v-if="hasRules"
-            class="btn btn-ghost btn-sm"
-            :aria-label="t('text.d5766fc7e7')"
-            :title="t('text.aa3624ed89')"
-            type="button"
-            @click="clearAll"
-            @keydown.enter="clearAll"
-          >
-            {{ t('text.1ef3de06b3') }}
-          </button>
-        </div>
-      </div>
-
       <!-- 空状态提示 -->
       <div
         v-if="!hasRules"
@@ -294,14 +309,14 @@ defineExpose({
           </svg>
         </div>
         <p class="mb-4"> {{ t('text.d9f64a68c4') }} </p>
-        <button
+        <Button
           class="btn btn-sm"
           :aria-label="t('text.25ed2ab519')"
           type="button"
           @click="addFirstRule"
         >
           {{ t('text.25ed2ab519') }}
-        </button>
+        </Button>
       </div>
 
       <!-- 根规则组 -->

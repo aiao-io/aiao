@@ -1,7 +1,7 @@
 ---
 id: US-520
 title: 工艺路线挂接与工序投料分摊
-status: In Review
+status: Done
 priority: Low
 epic: epic-009-bom-domain-model
 created: 2026-09-22

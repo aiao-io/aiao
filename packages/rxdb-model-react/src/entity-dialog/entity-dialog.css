@@ -6,6 +6,7 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+  max-height: inherit;
   overflow: hidden;
   background-color: var(--color-base-100, #ffffff);
   border-radius: var(--radius-md, 12px);

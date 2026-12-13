@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { DrawerRow, PreferencePreview, ResolvedOption } from '@aiao/rxdb-admin';
+import { Button } from '@ui-sdk/vue/button';
 
 /**
  * 卡片单选：每张卡片带一个示意预览；设置行被禁用时点击无效。
@@ -24,7 +25,7 @@ const select = (value: string): void => {
     role="group"
     :aria-label="row.label"
   >
-    <button
+    <Button
       v-for="option in options"
       :key="option.value"
       type="button"
@@ -39,7 +40,7 @@ const select = (value: string): void => {
         :data-value="option.value"
         aria-hidden="true"
         ><i /><i /><i /></span
-      >{{ option.label }}</button
+      >{{ option.label }}</Button
     >
   </div>
 </template>

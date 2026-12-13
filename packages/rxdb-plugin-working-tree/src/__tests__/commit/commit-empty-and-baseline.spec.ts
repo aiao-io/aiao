@@ -3,7 +3,7 @@
  *
  * @remarks
  * 契约见 `git show f9528e8f:specs/001-working-tree-commits/spec.md` FR-008 / FR-009 与
- * `src/commit/commit.entity.ts` 里 {@link CommitKind} 的 TSDoc。实现目标是
+ * `src/commit/commit.entity.ts` 里 {@link SystemCommitKind} 与 CommitKind 的 TSDoc。实现目标是
  * `src/commit/write-commit.ts`（T035）。
  *
  * 为什么这四组断言值得写：
@@ -31,7 +31,7 @@ import { computeChangeUnitFingerprint } from '../../commit/change-unit.js';
 import { CommitBranchRef } from '../../commit/commit-branch-ref.entity.js';
 import { CommitChangeSet } from '../../commit/commit-change-set.entity.js';
 import type { CommitWriteContext } from '../../commit/commit-context.js';
-import type { CommitKind } from '../../commit/commit.entity.js';
+import type { SystemCommitKind } from '../../commit/commit.entity.js';
 import { Commit } from '../../commit/commit.entity.js';
 import type { WriteCommitInput } from '../../commit/write-commit.js';
 import { CommitValidationError, SYSTEM_COMMIT_MESSAGES, writeCommit } from '../../commit/write-commit.js';
@@ -188,7 +188,7 @@ describe('普通 commit 不得为空（FR-009）', () => {
 });
 
 describe('两种系统根节点是唯一例外（FR-008/009）', () => {
-  const systemKinds: Exclude<CommitKind, 'normal'>[] = ['baseline', 'branch_baseline'];
+  const systemKinds: SystemCommitKind[] = ['baseline', 'branch_baseline'];
 
   for (const kind of systemKinds) {
     it(`${kind} 允许无作者、无用户消息且 ChangeSet 为空`, async () => {
@@ -252,19 +252,16 @@ describe('两种系统根节点是唯一例外（FR-008/009）', () => {
     });
   }
 
-  it('系统根节点带变更单元时照常写 ChangeSet——例外只放宽「允许为空」', async () => {
-    const scene = createScene();
-
-    const outcome = await writeCommit(
-      scene.probe.executor,
-      scene.context,
-      createWriteInput({ kind: 'branch_baseline', message: null, author: null, units: [createUnit()] })
-    );
-
-    if (outcome.status !== 'committed') throw new Error(`expected committed, got ${outcome.status}`);
-    expect(outcome.commit.changeSetCount).toBe(1);
-    expect(scene.probe.rowsOf(CommitChangeSet)).toHaveLength(1);
-  });
+  for (const kind of ['baseline', 'branch_baseline'] as const) {
+    it(`${kind} 带变更单元时被拒——交换契约要求系统根节点零单元，带单元的根节点写得下、却永远导不出去`, async () => {
+      // 与 `checkCommitExchangeBatch()` 的 `invalid_units` 同一条规则：本地放行而交换拒绝，两边单测各绿、节点永久同步不了
+      await expectRejectedBeforeWriting(
+        createScene(),
+        createWriteInput({ kind, message: null, author: null, units: [createUnit()] }),
+        'user_authored_system_commit'
+      );
+    });
+  }
 
   it('SYSTEM_COMMIT_MESSAGES 只覆盖两种系统根节点，且两条文案互不相同', () => {
     // 同一条文案 = 两种根节点在历史里长得一样，FR-044 的物化屏障就认不出 branch_baseline。

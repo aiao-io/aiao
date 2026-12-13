@@ -1,0 +1,440 @@
+import { Window } from 'happy-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CollaborationError, type Identity } from '../model.js';
+import type { Role } from '../roles.js';
+import { answerTabs } from './account-channel.js';
+import { mountAccount, type AccountMenuOptions } from './account-menu.js';
+import { workbenchDropper } from './device-copy.js';
+import type { ModalDialog } from './elements.js';
+import { registerWorkbenchLeaver } from './leave-workbench-entry.js';
+import type { AuthSession } from './session.js';
+import { ShellLocationSignal, type ShellLocation } from './shell-location.js';
+import { TaskLedger, type TaskEntry } from './task-ledger.js';
+import { accountHub, memoryStorage } from './team.testing.js';
+import { disposeUiSdkDom, installUiSdkDom } from './ui-sdk-dom.testing.js';
+
+let window: Window;
+beforeEach(async () => {
+  window = new Window();
+  await installUiSdkDom(window);
+  vi.stubGlobal('document', window.document);
+  vi.stubGlobal('KeyboardEvent', window.KeyboardEvent);
+  vi.stubGlobal('Node', window.Node);
+  // 「此设备上的数据」对话框把会话存储交给 device-copy（ADMIN-US-267）
+  vi.stubGlobal('sessionStorage', window.sessionStorage);
+});
+afterEach(async () => {
+  await disposeUiSdkDom();
+  vi.unstubAllGlobals();
+});
+class FakeSession extends EventTarget {
+  user: Identity | null = { id: 'alice', email: 'alice@example.test', verified: true };
+  online = true;
+  logout = vi.fn(async () => {
+    this.user = null;
+    this.dispatchEvent(new Event('change'));
+  });
+}
+function setup(
+  fake = new FakeSession(),
+  location = new ShellLocationSignal(),
+  current = '/dashboard?tab=1#top',
+  storage = { ledger: memoryStorage(), intents: memoryStorage() },
+  extra: Partial<AccountMenuOptions> = {}
+) {
+  const host = document.createElement('span');
+  document.body.append(host);
+  const navigate = vi.fn();
+  const dispose = mountAccount(host, {
+    session: fake as unknown as AuthSession,
+    location,
+    navigate,
+    currentUrl: () => current,
+    storage,
+    ...extra
+  });
+  const details = () => host.querySelector<HTMLDetailsElement>('details[data-testid="account-menu"]');
+  const item = (name: string) => [...host.querySelectorAll('button')].find(node => node.textContent === name)!;
+  return { host, fake, navigate, dispose, details, item };
+}
+
+describe('顶栏账号菜单', () => {
+  it('未登录时是「登录」：带着当前地址去登录页', () => {
+    const fake = new FakeSession();
+    fake.user = null;
+    const { item, navigate, details } = setup(fake);
+    expect(details()).toBeNull();
+    item('登录').click();
+    expect(navigate).toHaveBeenCalledWith('/login?redirect=%2Fdashboard%3Ftab%3D1#top');
+  });
+  it('当前地址带邀请片段时点「登录」：令牌只在登录页地址的片段里，不进查询参数（ADMIN-US-245，RV-01a2355815957495acce9fc833226e2d）', () => {
+    const fake = new FakeSession();
+    fake.user = null;
+    const { item, navigate } = setup(fake, undefined, '/space#join=%7B%22token%22%3A%22secret%22%7D');
+    item('登录').click();
+    const url = navigate.mock.calls[0]![0] as string;
+    expect(url.split('#')[0]).toBe('/login?redirect=%2Fspace');
+    expect(url.split('#')[0]).not.toMatch(/join|secret/);
+    expect(url).toContain('#join=');
+  });
+  it('登录后顶栏只显示头像：可访问名称与悬停提示带邮箱，邮箱只给读屏；展开后有邮箱与退出账号，没有空间清单（D-26、D-25）', () => {
+    const { details, item } = setup();
+    const summary = details()!.querySelector('summary')!;
+    expect(summary.getAttribute('aria-label')).toBeNull();
+    expect(summary.textContent).toBe('账号：Aalice@example.test');
+    expect(summary.title).toBe('alice@example.test');
+    expect(summary.querySelector('.avatar, [aria-hidden="true"]')?.textContent).toBe('A');
+    // 头像之外的文字都只给读屏：顶栏上看得见的只有头像
+    const visible = [...summary.children].filter(node => !node.classList.contains('sr-only'));
+    expect(visible.map(node => node.textContent)).toEqual(['A']);
+    expect(details()!.textContent).toContain('已登录');
+    details()!.open = true;
+    expect(details()!.querySelector('[data-testid="account-menu"] p')?.textContent).toBe('alice@example.test');
+    expect(item('工作台')).toBeUndefined();
+    expect(item('团队协作')).toBeUndefined();
+    expect(item('退出账号')).toBeDefined();
+  });
+  it('没有本机数据的入口：本机工作台库已下线（ADMIN-US-267 AC#2）', () => {
+    const { details, item, host } = setup();
+    details()!.open = true;
+    expect(host.querySelector('[data-testid="account-local-data"]')).toBeNull();
+    expect(details()!.textContent).not.toContain('本机数据');
+    expect(item('退出账号')).toBeDefined();
+  });
+  it('离线时说明正在使用上次验证过的身份', () => {
+    const fake = new FakeSession();
+    fake.online = false;
+    expect(setup(fake).details()!.textContent).toContain('离线 · 使用上次验证过的身份');
+  });
+  it('此设备有未推送修改时「退出账号」先弹确认（ADMIN-US-234 AC#1）：取消时会话不变；仍然退出才退出；先去推送记下第一条分支、到「我的修改」页，账号未退出', async () => {
+    const storage = { ledger: memoryStorage(), intents: memoryStorage() };
+    const ledger = new TaskLedger(storage.ledger);
+    const entry = (taskId: string, unpushed: number, createdAt: number): TaskEntry => ({
+      context: { userId: 'alice', teamId: 'team', appId: 'app', taskId },
+      name: taskId === 'a' ? '分支甲' : '分支乙',
+      nameSource: 'user',
+      base: 'root',
+      branchId: `task/${taskId}/1`,
+      remoteHead: 'root',
+      registered: true,
+      createdAt,
+      unpushed,
+      behind: 0,
+      uploads: [],
+      locked: false,
+      verifiedAt: 1
+    });
+    ledger.write(entry('a', 3, 1).context, () => entry('a', 3, 1));
+    ledger.write(entry('b', 1, 2).context, () => entry('b', 1, 2));
+    const { item, fake, navigate } = setup(undefined, undefined, undefined, storage);
+    const dialog = () => document.querySelector<ModalDialog>('[data-testid="sign-out-confirm"]');
+    const press = (testid: string) => dialog()!.querySelector<HTMLButtonElement>(`[data-testid="${testid}"]`)!.click();
+    item('退出账号').click();
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    expect(dialog()!.querySelectorAll('[data-testid="sign-out-confirm-row"]')).toHaveLength(2);
+    press('sign-out-cancel');
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(fake.logout).not.toHaveBeenCalled();
+    item('退出账号').click();
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    press('sign-out-goto-push');
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/my-changes'));
+    expect(storage.intents.getItem('admin-collaboration-goto-push:alice')).toBe('a');
+    expect(fake.logout).not.toHaveBeenCalled();
+    item('退出账号').click();
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    press('sign-out-anyway');
+    await vi.waitFor(() => expect(fake.logout).toHaveBeenCalledOnce());
+  });
+  it('浏览器已断网而全局会话的快照还停在在线：退出确认按此刻判定，写明离线、「先去推送」停用（ADMIN-US-234 AC#1）', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    const storage = { ledger: memoryStorage(), intents: memoryStorage() };
+    const ledger = new TaskLedger(storage.ledger);
+    const entry: TaskEntry = {
+      context: { userId: 'alice', teamId: 'team', appId: 'app', taskId: 'a' },
+      name: '分支甲',
+      nameSource: 'user',
+      base: 'root',
+      branchId: 'task/a/1',
+      remoteHead: 'root',
+      registered: true,
+      createdAt: 1,
+      unpushed: 1,
+      behind: 0,
+      uploads: [],
+      locked: false,
+      verifiedAt: 1
+    };
+    ledger.write(entry.context, () => entry);
+    const { item } = setup(undefined, undefined, undefined, storage);
+    item('退出账号').click();
+    const dialog = () => document.querySelector<ModalDialog>('[data-testid="sign-out-confirm"]');
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    expect(dialog()!.textContent).toContain('当前离线，不能推送');
+    expect(dialog()!.querySelector('[data-testid="sign-out-goto-push"]')!.getAttribute('aria-disabled')).toBe('true');
+  });
+  it('此设备没有未推送修改：不弹确认，直接退出', async () => {
+    const { item, fake } = setup();
+    item('退出账号').click();
+    await vi.waitFor(() => expect(fake.logout).toHaveBeenCalledOnce());
+    expect(document.querySelector('[data-testid="sign-out-confirm"]')).toBeNull();
+  });
+  it('退出账号经全局会话；被拒绝（例如还有没保存的输入）时原因显示在菜单里', async () => {
+    const fake = new FakeSession();
+    fake.logout.mockRejectedValueOnce(new CollaborationError('unsaved', '先在编辑界面里保存或取消未保存的输入'));
+    const { details, item, host } = setup(fake);
+    details()!.open = true;
+    item('退出账号').click();
+    await vi.waitFor(() => expect(host.textContent).toContain('先在编辑界面里保存或取消未保存的输入'));
+    expect(details()!.open).toBe(true);
+    item('退出账号').click();
+    await vi.waitFor(() => expect(details()).toBeNull());
+    expect(item('登录')).toBeDefined();
+  });
+  it('点在菜单外或按 Esc 收起', () => {
+    const { details, host } = setup();
+    details()!.open = true;
+    document.body.dispatchEvent(new window.Event('click', { bubbles: true }) as unknown as Event);
+    expect(details()!.open).toBe(false);
+    details()!.open = true;
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(details()!.open).toBe(false);
+  });
+  it('焦点已经 Tab 出菜单（或重绘后落在 body 上）时 Esc 仍能收起，且不把焦点从别处抢回开关', () => {
+    const { details, dispose } = setup();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    details()!.open = true;
+    outside.focus();
+    outside.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(details()!.open).toBe(false);
+    expect(document.activeElement).toBe(outside);
+    details()!.open = true;
+    const item = details()!.querySelector<HTMLButtonElement>('ul button')!;
+    item.focus();
+    item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(details()!.open).toBe(false);
+    expect(document.activeElement).toBe(details()!.querySelector('summary'));
+    dispose();
+    details()?.setAttribute('open', '');
+    expect(() =>
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    ).not.toThrow();
+  });
+});
+
+describe('账号菜单里的「我的角色」（ADMIN-US-241、契约 C12）', () => {
+  /** 位置信号里的工作台：角色来自工作台本机库的授权快照，授权未知时为空。 */
+  const workbench = (role: Role | null): ShellLocation => ({
+    kind: 'space',
+    teamId: 'team',
+    appId: 'assets',
+    name: '工作台甲',
+    role,
+    permissions: [],
+    loading: false,
+    databaseConnected: true
+  });
+  const roleRow = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-testid="account-role"]');
+
+  it('在工作台里显示我的角色，读位置信号里的授权快照；角色行在邮箱与登录状态之后，邮箱仍是菜单里第一行文字', () => {
+    const signal = new ShellLocationSignal();
+    signal.set(workbench('editor'));
+    const { host, details } = setup(new FakeSession(), signal);
+    expect(roleRow(host)?.textContent).toBe('我的角色：编辑者');
+    expect(roleRow(host)?.dataset['role']).toBe('editor');
+    expect(details()!.querySelector('p')?.textContent).toBe('alice@example.test');
+    expect(details()!.textContent).toContain('已登录');
+  });
+
+  it('另一个标签页的表单有未保存的输入：退出被拦下并指出是哪个页面，不弹确认、不退出（ADMIN-US-234 AC#2）', async () => {
+    const hub = accountHub();
+    answerTabs(hub.open(), 'tab-2', { state: () => ({ workbench: true, unsaved: true, path: '/workbench/entities' }) });
+    const { item, fake, details } = setup(undefined, undefined, undefined, undefined, {
+      channel: () => hub.open(),
+      askWait: 20
+    });
+    item('退出账号').click();
+    await vi.waitFor(() => expect(details()?.textContent).toContain('/workbench/entities'));
+    expect(details()?.textContent).toContain('有未保存的输入');
+    expect(fake.logout).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="sign-out-confirm"]')).toBeNull();
+  });
+  it('「此设备上的数据」：给出移除入口时菜单里有这一项，点它收起菜单并按需打开对话框（ADMIN-US-234 AC#5）', async () => {
+    const { host, details } = setup(undefined, undefined, undefined, undefined, {
+      deviceData: { teamDatabase: async () => (() => undefined) as never }
+    });
+    details()!.open = true;
+    host.querySelector<HTMLButtonElement>('[data-testid="account-device-data"]')!.click();
+    expect(details()!.open).toBe(false);
+    await vi.waitFor(() => expect(document.querySelector('[data-testid="device-data"]')).not.toBeNull());
+    const { host: plain } = setup();
+    expect(plain.querySelector('[data-testid="account-device-data"]')).toBeNull();
+  });
+  it('给出移除入口时登记移除工作台副本的入口（ADMIN-US-236 重新载入本机副本经它删库），卸载时撤销', () => {
+    const { dispose } = setup(undefined, undefined, undefined, undefined, {
+      deviceData: { teamDatabase: async () => (() => undefined) as never }
+    });
+    expect(workbenchDropper()).toBeTypeOf('function');
+    dispose();
+    expect(workbenchDropper()).toBeUndefined();
+  });
+  it('打开应用时有修改保存后超过 7 天还没推送：页面顶部提示一次，写明项数与天数；选稍后之后同一本机日期内再打开不弹，次日再弹（ADMIN-US-234 AC#8）', () => {
+    const storage = { ledger: memoryStorage(), intents: memoryStorage() };
+    const at = new Date(2026, 11, 10, 12).getTime();
+    const context = { userId: 'alice', teamId: 'team', appId: 'app', taskId: 'a' };
+    new TaskLedger(storage.ledger).write(context, () => ({
+      context,
+      name: '分支甲',
+      nameSource: 'user',
+      base: 'root',
+      branchId: 'task/a/1',
+      remoteHead: 'root',
+      registered: true,
+      createdAt: 1,
+      unpushed: 2,
+      unpushedSince: at - 8 * 86_400_000,
+      behind: 0,
+      uploads: [],
+      locked: false,
+      verifiedAt: 1
+    }));
+    const bar = () => document.querySelector<HTMLElement>('[data-placement="banner"] [data-testid="stale-reminder"]');
+    const first = setup(undefined, undefined, undefined, storage, { now: () => at });
+    expect(bar()?.textContent).toContain('有 2 项修改已在此设备上停留 8 天未推送');
+    bar()!.querySelector<HTMLElement>('[data-testid="stale-reminder-later"]')!.click();
+    expect(bar()).toBeNull();
+    first.dispose();
+    const again = setup(undefined, undefined, undefined, storage, { now: () => at + 3_600_000 });
+    expect(bar()).toBeNull();
+    again.dispose();
+    const tomorrow = setup(undefined, undefined, undefined, storage, { now: () => at + 86_400_000 });
+    expect(bar()).not.toBeNull();
+    // 去推送：记下最早的那条分支、到「我的修改」页
+    bar()!.querySelector<HTMLElement>('[data-testid="stale-reminder-push"]')!.click();
+    expect(storage.intents.getItem('admin-collaboration-goto-push:alice')).toBe('a');
+    expect(tomorrow.navigate).toHaveBeenCalledWith('/my-changes');
+    expect(bar()).toBeNull();
+    tomorrow.dispose();
+    // 阈值配置为 30 天：停留 10 天的不提醒
+    const strict = setup(undefined, undefined, undefined, storage, {
+      now: () => at + 2 * 86_400_000,
+      staleDays: 30
+    });
+    expect(bar()).toBeNull();
+    strict.dispose();
+  });
+  it('授权快照变化时不刷新即重绘：编辑者被改为只读成员，角色行随之变化，菜单的展开状态不变', () => {
+    const signal = new ShellLocationSignal();
+    signal.set(workbench('editor'));
+    const { host, details } = setup(new FakeSession(), signal);
+    details()!.open = true;
+    signal.set(workbench('viewer'));
+    expect(roleRow(host)?.textContent).toBe('我的角色：只读成员');
+    expect(roleRow(host)?.dataset['role']).toBe('viewer');
+    expect(details()!.open).toBe(true);
+    signal.set(workbench('custom'));
+    expect(roleRow(host)?.textContent).toBe('我的角色：自定义');
+  });
+
+  it('授权未知（角色为空）时显示「角色未知」，不臆造角色', () => {
+    const signal = new ShellLocationSignal();
+    signal.set(workbench(null));
+    const { host } = setup(new FakeSession(), signal);
+    expect(roleRow(host)?.textContent).toBe('角色未知');
+    expect(roleRow(host)?.dataset['role']).toBe('unknown');
+    signal.set(workbench('admin'));
+    expect(roleRow(host)?.textContent).toBe('我的角色：管理员');
+  });
+
+  it('在本机数据（不在工作台）时没有角色行；回到工作台后出现', () => {
+    const signal = new ShellLocationSignal();
+    const { host } = setup(new FakeSession(), signal);
+    expect(roleRow(host)).toBeNull();
+    signal.set(workbench('merger'));
+    expect(roleRow(host)?.textContent).toBe('我的角色：合并者');
+    signal.set({ kind: 'local' });
+    expect(roleRow(host)).toBeNull();
+  });
+
+  it('未登录时没有角色行；卸载之后位置信号的变化不再重绘菜单', () => {
+    const signal = new ShellLocationSignal();
+    signal.set(workbench('editor'));
+    const fake = new FakeSession();
+    fake.user = null;
+    const signedOut = setup(fake, signal);
+    expect(roleRow(signedOut.host)).toBeNull();
+    const { host, dispose } = setup(new FakeSession(), signal);
+    expect(roleRow(host)?.textContent).toBe('我的角色：编辑者');
+    dispose();
+    expect(() => signal.set(workbench('viewer'))).not.toThrow();
+    expect(host.children).toHaveLength(0);
+  });
+});
+
+describe('账号菜单里的「退出工作台」（ADMIN-US-272 AC#7、AC#8）', () => {
+  const workbench: ShellLocation = {
+    kind: 'space',
+    teamId: 'team',
+    appId: 'assets',
+    name: '工作台甲',
+    role: 'viewer',
+    permissions: [],
+    loading: false,
+    databaseConnected: true
+  };
+  const leaveItem = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('[data-testid="workbench-leave"]');
+
+  it('在工作台里、内核登记了退出流程时出现，排在「我的角色」之下、「退出账号」之上；不在工作台或没有登记时没有这一项', () => {
+    const signal = new ShellLocationSignal();
+    signal.set(workbench);
+    const { host } = setup(new FakeSession(), signal);
+    expect(leaveItem(host)).toBeNull();
+    const unregister = registerWorkbenchLeaver(vi.fn().mockResolvedValue(null));
+    const buttons = [...host.querySelectorAll('button')].map(node => node.textContent);
+    expect(buttons.indexOf('退出工作台')).toBeLessThan(buttons.indexOf('退出账号'));
+    expect(buttons.indexOf('退出工作台')).toBeGreaterThan(-1);
+    signal.set({ kind: 'local' });
+    expect(leaveItem(host)).toBeNull();
+    unregister();
+  });
+
+  it('点它交给退出流程（带应用内跳转）：打开了确认框时收起菜单；被拦下时原因显示在菜单里、菜单保持展开', async () => {
+    const signal = new ShellLocationSignal();
+    signal.set(workbench);
+    const leaver = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce('标签页「/entities」有未保存的输入：先在那里保存或取消，再退出');
+    const unregister = registerWorkbenchLeaver(leaver);
+    const { host, details, navigate } = setup(new FakeSession(), signal);
+    details()!.open = true;
+    leaveItem(host)!.click();
+    await vi.waitFor(() => expect(details()!.open).toBe(false));
+    expect(leaver).toHaveBeenCalledWith({ navigate });
+    details()!.open = true;
+    leaveItem(host)!.click();
+    await vi.waitFor(() => expect(details()?.textContent).toContain('有未保存的输入：先在那里保存或取消，再退出'));
+    expect(details()!.open).toBe(true);
+    unregister();
+  });
+
+  it('离线时保留、可聚焦但停用，带 data-disabled-reason="offline" 并读出需要联网；点它不交给退出流程', () => {
+    const signal = new ShellLocationSignal();
+    signal.set(workbench);
+    const leaver = vi.fn().mockResolvedValue(null);
+    const unregister = registerWorkbenchLeaver(leaver);
+    const fake = new FakeSession();
+    fake.online = false;
+    const { host } = setup(fake, signal);
+    const item = leaveItem(host)!;
+    expect(item.getAttribute('aria-disabled')).toBe('true');
+    expect(item.dataset['disabledReason']).toBe('offline');
+    expect(host.querySelector(`[id="${item.getAttribute('aria-describedby')}"]`)?.textContent).toBe(
+      '需要联网才能退出工作台'
+    );
+    item.click();
+    expect(leaver).not.toHaveBeenCalled();
+    unregister();
+  });
+});

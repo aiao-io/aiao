@@ -320,7 +320,7 @@ From `@aiao/rxdb-adapter-pglite`:
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `restorePGliteDatabase`          | `(source: ReadableStream<Uint8Array>, target: PGliteRestoreTarget, options?: PGliteRestoreOptions) => Promise<PGliteRestoreResult>` |
 | `cleanupIncompletePGliteRestore` | `(target: PGliteRestoreTarget) => Promise<boolean>`                                                                                 |
-| `verifyPGliteRestored`           | `(db: PGliteQueryable, manifest: RxDBBackupManifest) => Promise<void>`                                                              |
+| `verifyPGliteRestored`           | `(db: PGliteQueryable, manifest: RxDBBackupManifest, target: RxDB) => Promise<void>`                                                |
 | `PGliteRestoredDatabase`         | one-shot handle of an in-memory target (`consumed` / `close()`)                                                                     |
 | `PGLITE_BACKUP_LOCK_TIMEOUT_MS`  | `30_000`                                                                                                                            |
 | `PGLITE_EXCLUDED_FILES`          | set of runtime files not archived                                                                                                   |

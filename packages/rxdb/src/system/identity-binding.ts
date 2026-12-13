@@ -17,8 +17,9 @@
  */
 
 import { defer, from, switchMap, type Observable } from 'rxjs';
-import { RxDBError } from '../RxDBError.js';
 import type { QueryCacheRemoteAdapter } from '../repository/query-cache.interface.js';
+import { RxDBError } from '../RxDBError.js';
+import { RXDB_DB_NAME_SUFFIX } from '../version.js';
 import { sha256Hex } from './sha256.js';
 
 /**
@@ -125,11 +126,14 @@ export function getRxDBIdentityKey(identity: RxDBIdentity): string {
  *
  * @param baseName - 应用自己的库名（用户可读的逻辑名）
  * @param identity - 应用声明的身份
+ * @param options - `maxBytes`：本地后端对库名（`rxdb.config.dbName`，含 `@0_1` 后缀）的 UTF-8 字节上限，
+ *   例如 wa-sqlite 的 `WA_SQLITE_MAX_DATABASE_NAME_BYTES`；给了就在打开库之前校验
  * @returns `<baseName>-<身份键前 16 位>`：同一个身份恒得同一个名字，不同身份或不同后端互不相同，名字里不含用户 id 原文
- * @throws {@link RxDBError} 基础名为空，或身份声明不合法
+ * @throws {@link RxDBError} 基础名为空、身份声明不合法，或连同后缀超出 `maxBytes`（报错写明上限、实际长度与基础名最多多长）
  *
  * @remarks
- * 名字比基础名多 17 个字节。wa-sqlite 内置 VFS 的库名（含 `@0_1` 后缀）上限 49 字节，所以基础名要留在 28 字节以内。
+ * 名字比基础名多 17 个字节，后端看到的库名再多 `@0_1` 4 个字节。wa-sqlite 内置 VFS 的上限 49 字节，所以基础名要留在 28 字节以内。
+ * 超限时各后端在打开库那一刻报的错并不都说得清原因（sqlite-wasm 的 IndexedDB 文件系统只报打不开），给出 `maxBytes` 让它在算名字时就说清楚。
  *
  * @example
  * ```ts
@@ -142,12 +146,31 @@ export function getRxDBIdentityKey(identity: RxDBIdentity): string {
  * });
  * ```
  */
-export function getRxDBIdentityDatabaseName(baseName: string, identity: RxDBIdentity): string {
+export function getRxDBIdentityDatabaseName(
+  baseName: string,
+  identity: RxDBIdentity,
+  options?: { readonly maxBytes?: number }
+): string {
   if (typeof baseName !== 'string' || baseName.length === 0) {
     throw new RxDBError('getRxDBIdentityDatabaseName requires a non-empty base name.');
   }
   assertRxDBIdentity(identity);
-  return `${baseName}-${getRxDBIdentityKey(identity).slice(0, DATABASE_NAME_KEY_LENGTH)}`;
+  const name = `${baseName}-${getRxDBIdentityKey(identity).slice(0, DATABASE_NAME_KEY_LENGTH)}`;
+  if (options?.maxBytes !== undefined) assertDatabaseNameFits(baseName, name, options.maxBytes);
+  return name;
+}
+
+/** 后端看到的库名（`<库名>@0_1`）超出上限时报错，写明上限、实际长度与基础名最多还能多长。 */
+function assertDatabaseNameFits(baseName: string, name: string, maxBytes: number): void {
+  const bytes = (value: string) => new TextEncoder().encode(value).byteLength;
+  const actual = bytes(`${name}@${RXDB_DB_NAME_SUFFIX}`);
+  if (actual <= maxBytes) return;
+  const overhead = actual - bytes(baseName);
+  throw new RxDBError(
+    `Database name for this identity is ${actual} bytes including the @${RXDB_DB_NAME_SUFFIX} suffix, ` +
+      `but the local backend allows at most ${maxBytes} bytes. ` +
+      `Shorten the base name ${JSON.stringify(baseName)} to at most ${Math.max(maxBytes - overhead, 0)} bytes.`
+  );
 }
 
 const mismatchMessage = (

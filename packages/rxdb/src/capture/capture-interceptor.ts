@@ -21,7 +21,7 @@
  * **本文件归核心，不随 `@aiao/rxdb-plugin-working-tree` 走。** 它是`RxDBAdapterLocalBase`
  * 自己的装卸机制——`setWorkingTreeCaptureHook()` 直接调 {@link installWorkingTreeCapture}，
  * 搬进插件就等于核心 import 插件。{@link WorkingTreeCaptureHook} 因此只列**核心真正会调的**
- * 成员：四个挂载点、一次认领、两道转交门。域与实体归类不在其列——本文件一次都不读它们，
+ * 成员：四个挂载点、一次认领、三道转交门。域与实体归类不在其列——本文件一次都不读它们，
  * 列进来只会让核心替捕获语义的形状背书。插件那侧的实现类照常在契约之外多长成员
  * （`domain` / `targetClassOf`），那是它自己和它自己的套件之间的事。
  */
@@ -30,7 +30,9 @@ import type { Observable } from 'rxjs';
 import type { SwitchBranchOptions, TransactionFun } from '../rxdb-adapter.js';
 import type { SwitchVersionActions } from '../sync-contract/VersionManager.interface.js';
 import type { RxDBChange } from '../system/change.js';
+import type { TransactionExecutor } from '../transaction/transaction-executor.interface.js';
 import { WORKING_TREE_CAPTURE_MOUNT_POINT_METHODS } from './capture-mount-points.js';
+import type { WorkingTreeWritePreconditionCheck } from './write-preconditions.js';
 
 /**
  * 被拦截的批量写方法。
@@ -203,6 +205,19 @@ export interface WorkingTreeCaptureHook {
    * 类型上就是唯一写法；写成先派发再检查的话，拒绝也阻止不了事件已经发出去。
    */
   gateExternalNotify<T>(entityName: string, namespace: string | undefined, notify: () => T): T;
+
+  /**
+   * 转交门 3：一次带前置条件的普通写入（US-333）
+   *
+   * @param executor - 业务写所在的那个事务；核对在业务写之前、同一个事务里发生
+   * @param check - 预期分支与这次要写的行（含各自的基线）
+   * @throws 预期分支对不上、或某条记录的基线之后被改过时抛出；抛出即整笔回滚，业务写一次都没发生
+   *
+   * @remarks
+   * 核心只负责「在哪个事务里、什么时候调」：判据（激活行怎么读、字段怎么比）与错误类型都在能力插件。
+   * 不带前置条件的写根本不会走到这里，没有这扇门之前的写路径因此原样不变。
+   */
+  assertWritePreconditions(executor: TransactionExecutor, check: WorkingTreeWritePreconditionCheck): Promise<void>;
 }
 
 /** {@link installWorkingTreeCapture} 要改写的那个对象所需的最小面。 */

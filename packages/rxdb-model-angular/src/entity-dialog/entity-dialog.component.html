@@ -13,7 +13,11 @@
 <!-- Dialog Title Bar (drag handle + fullscreen toggle + close) -->
 @if (isInDialog) {
   <div class="border-base-300 flex shrink-0 items-center justify-between border-b px-4 py-2">
-    <span class="flex-1 cursor-grab text-base font-semibold select-none active:cursor-grabbing" cdkDragHandle>
+    <span
+      class="flex-1 cursor-grab text-base font-semibold select-none active:cursor-grabbing"
+      [id]="titleId"
+      cdkDragHandle
+    >
       {{ title() }}
     </span>
     <div class="flex items-center gap-1">
@@ -21,8 +25,9 @@
       <button
         class="btn btn-ghost btn-xs btn-square"
         [attr.aria-label]="isFullscreen() ? t('text.0f1505b6ad') : t('text.22ea3f47fe')"
-        (click)="toggleFullscreen()"
+        (action)="toggleFullscreen()"
         type="button"
+        uiButton
       >
         @if (isFullscreen()) {
           <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -38,8 +43,9 @@
       <button
         class="btn btn-ghost btn-xs btn-square"
         [attr.aria-label]="t('common.close')"
-        (click)="close()"
+        (action)="close()"
         type="button"
+        uiButton
       >
         <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path d="M18 6 6 18M6 6l12 12" />

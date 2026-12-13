@@ -3,9 +3,9 @@ id: US-713
 title: P2P demo 管理后台：管理员总览并处置账号与服务
 status: In Review
 priority: Medium
-epic: epic-011-p2p-file-share
+epic: epic-013-p2p-file-share
 created: 2026-11-05
-updated: 2026-11-05
+updated: 2026-12-01
 tags: [p2p, admin, supabase, cloudflare, demo]
 ---
 
@@ -103,7 +103,7 @@ Worker 经 wrangler 起（真 Durable Object、本地 R2），认证与清单同
 - **删除次序**：先 `p2p.admin_purge_account`（一条语句里清掉声明与设备登记）→ 踢在线设备 → Admin API 删账号；任何一步失败即停并回 502，重试安全。设备登记要先于账号删除清掉：设备一没，`p2p.owns_holder` 就拒绝该账号写任何新声明，设备握手也过不了，不会在清理与删除之间被写进新的孤儿声明。封禁是先封（新连接立即被拒）再踢。验证方式：admin.spec.ts「purges the account data … and only then deletes the account」，admin-schema.spec.ts。
 - **踢下线**：信令中枢新增 `roster()` 与 `evict()`，关闭码 4403；客户端把 4401 与 4403 都当作「凭据被拒」，进入 `rejected` 且不自动重连（自己重连只会再被拒或再被踢），设备面板据此提示「刷新页面或重新登录后再试，仍被拒绝请联系管理员」。房间的 `/admin/*` 只由 Worker 在验过管理员后以内部请求调用；公开的 `/api/signal` 把原请求交给房间，路径恒为 `/api/signal`，外部到不了。验证方式：router.spec.ts「never lets an outside request reach the signaling room administration paths」。
 - **数据库函数**（[p2p-schema.sql](../../../apps/dev-rxdb-p2p/supabase/p2p-schema.sql) 第 4 节）：`p2p.admin_account_stats()`、`p2p.admin_file_catalog()`、`p2p.admin_purge_account(uuid)`，复用 `p2p.holder_id` 派生；`EXECUTE` 只授予 `service_role`，并给 `service_role` 授最小的表权限（`devices` 的 SELECT / DELETE，清单的 SELECT / DELETE）。可重复执行。清单行的删除照常触发同步触发器、写进同步日志 `rxdb_change`，其他设备下一次拉取就能看到声明被撤回。验证方式：对隔离栈的真库，在会回滚的事务里以 `service_role` 清一个持有 2 条声明的账号，`rxdb_change` 多出 2 条 `DELETE`。
-- **部署**：线上要把 SQL 重新执行一遍，并写两个 secret（`scripts/admin-secrets.mjs | wrangler secret bulk`），步骤见 [README](../../../apps/dev-rxdb-p2p/README.md#部署到-cloudflare)。本地与 e2e 的接线：`scripts/dev-vars.mjs` 写入 service role key 与 `P2P_ADMIN_USER_IDS`，`scripts/e2e-admin-user.mjs` 在 Worker 启动前建好管理员并回报它的 id。
+- **部署**：线上要把 SQL 重新执行一遍，并写两个 secret（`apps/dev-rxdb-p2p/scripts/admin-secrets.mjs | wrangler secret bulk`），步骤见 [README](../../../apps/dev-rxdb-p2p/README.md#部署到-cloudflare)。本地与 e2e 的接线：`apps/dev-rxdb-p2p/scripts/dev-vars.mjs` 写入 service role key 与 `P2P_ADMIN_USER_IDS`，`apps/dev-rxdb-p2p/scripts/e2e-admin-user.mjs` 在 Worker 启动前建好管理员并回报它的 id。
 - **已知限制**：账号每页 50 个、副本一次最多列 1000 个（超出时界面提示被截断）；管理后台之外留下的孤儿声明不清；已签发的 Supabase access token 在 PostgREST / Realtime 上直到过期仍有效。
 
 ## 实现文件

@@ -1,0 +1,241 @@
+import { Entity, EntityBase, PropertyType, RelationKind, type EntityType } from '@aiao/rxdb';
+import { describe, expect, it } from 'vitest';
+import { channelManifest } from './channel-entities.js';
+import { assetEntities, planningEntities } from './client/team-entities.testing.js';
+import type { SchemaManifest } from './model.js';
+import {
+  checkSchemaManifest,
+  manifestDifferences,
+  parseSchemaLock,
+  planSchemaGeneration,
+  schemaFingerprint,
+  schemaLockEntry,
+  schemaShape,
+  unsupportedSchemaChanges,
+  type SchemaLock
+} from './schema-lock.js';
+
+const v1 = channelManifest(assetEntities, 1);
+const v2 = channelManifest([...assetEntities, ...planningEntities], 2);
+/** 已登记编号 2 的指纹表（含资产与 planning）。 */
+const lockedV2 = async (): Promise<SchemaLock> => ({
+  versions: [await schemaLockEntry(v1), await schemaLockEntry(v2)]
+});
+
+/** 改写一份清单的副本（各种改动的夹具）。 */
+function edited(manifest: SchemaManifest, schemaVersion: number, change: (copy: SchemaManifest) => void) {
+  const copy = structuredClone({ ...manifest, schemaVersion }) as SchemaManifest;
+  change(copy);
+  return copy;
+}
+const entityOf = (manifest: SchemaManifest, name: string) => manifest.entities.find(entity => entity.entity === name)!;
+const fieldsOf = (manifest: SchemaManifest, name: string) =>
+  entityOf(manifest, name).fields as unknown as Record<string, unknown>[];
+
+describe('数据模式清单的指纹表（ADMIN-US-246）', () => {
+  it('指纹只看清单内容（不含编号），与键的顺序无关；记录实体与各记录字段的取值类型，不记约束', async () => {
+    const reordered = JSON.parse(
+      JSON.stringify(v2, (_key, value: unknown) =>
+        value && typeof value === 'object' && !Array.isArray(value) ?
+          Object.fromEntries(Object.entries(value).reverse())
+        : value
+      )
+    ) as SchemaManifest;
+    expect(await schemaFingerprint(reordered)).toBe(await schemaFingerprint(v2));
+    expect(await schemaFingerprint({ ...v2, schemaVersion: 9 })).toBe(await schemaFingerprint(v2));
+    expect(await schemaFingerprint(v2)).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(await schemaFingerprint(v1)).not.toBe(await schemaFingerprint(v2));
+    expect(schemaShape(v2)).toEqual({
+      'assets/AssetCategory': { name: 'string', description: 'string' },
+      'assets/Asset': {
+        name: 'string',
+        status: 'string',
+        purchasePrice: 'number',
+        purchaseDate: 'date',
+        categoryId: 'uuid -> assets/AssetCategory'
+      },
+      'assets/AssetEvent': {
+        summary: 'string',
+        cost: 'number',
+        happenedAt: 'date',
+        assetId: 'uuid -> assets/Asset'
+      },
+      'planning/Project': { title: 'string', active: 'boolean' },
+      'planning/Milestone': { label: 'string', points: 'integer', due: 'date', projectId: 'uuid -> planning/Project' }
+    });
+    const tightened = edited(v2, 3, copy => {
+      fieldsOf(copy, 'Milestone').find(field => field['field'] === 'points')!['required'] = true;
+    });
+    expect(schemaShape(tightened)).toEqual(schemaShape(v2));
+    expect(await schemaFingerprint(tightened)).not.toBe(await schemaFingerprint(v2));
+  });
+
+  it('指纹表只收形状正确、编号严格递增的行', async () => {
+    const lock = await lockedV2();
+    expect(parseSchemaLock(JSON.parse(JSON.stringify(lock)))).toEqual(lock);
+    expect(() => parseSchemaLock({ versions: [...lock.versions].reverse() })).toThrow('strictly increasing');
+    expect(() => parseSchemaLock({ versions: [{ ...lock.versions[0], fingerprint: 'md5:1' }] })).toThrow('fingerprint');
+    expect(() => parseSchemaLock({ versions: [{ ...lock.versions[0], entities: { 'a/B': { c: 1 } } }] })).toThrow(
+      'entities'
+    );
+    expect(() => parseSchemaLock([])).toThrow('versions');
+  });
+});
+
+describe('本轮不支持的数据模式变更（ADMIN-US-246 AC#10）', () => {
+  // 已登记编号 2 的清单含资产与项目；四份改动各提高编号到 3，另把项目换一个命名空间
+  const changes: [string, SchemaManifest, string[]][] = [
+    [
+      '删掉项目实体',
+      channelManifest(assetEntities, 3),
+      ['planning/Project: workbench entity removed', 'planning/Milestone: workbench entity removed']
+    ],
+    [
+      '删掉资产的一个字段',
+      edited(v2, 3, copy => {
+        const asset = entityOf(copy, 'Asset') as unknown as { fields: Record<string, unknown>[] };
+        asset.fields = asset.fields.filter(field => field['field'] !== 'status');
+      }),
+      ['assets/Asset.status: field removed']
+    ],
+    [
+      '给资产加一个字段',
+      edited(v2, 3, copy => {
+        const asset = entityOf(copy, 'Asset') as unknown as { fields: Record<string, unknown>[] };
+        const status = asset.fields.find(field => field['field'] === 'status')!;
+        asset.fields.push({ ...status, field: 'serial', displayName: '序列号' });
+      }),
+      ['assets/Asset.serial: field added to an existing workbench entity']
+    ],
+    [
+      '把项目的一个字段改成另一种取值类型',
+      edited(v2, 3, copy => {
+        fieldsOf(copy, 'Project').find(field => field['field'] === 'active')!['valueType'] = 'string';
+      }),
+      ['planning/Project.active: value type changed from "boolean" to "string"']
+    ],
+    [
+      '把项目实体换一个命名空间',
+      edited(v2, 3, copy => {
+        (entityOf(copy, 'Project') as { namespace: string }).namespace = 'projects';
+        const milestones = fieldsOf(copy, 'Project').find(field => field['field'] === 'milestones')!;
+        (milestones['relation'] as Record<string, unknown>)['namespace'] = 'planning';
+        const project = fieldsOf(copy, 'Milestone').find(field => field['field'] === 'project')!;
+        (project['relation'] as Record<string, unknown>)['namespace'] = 'projects';
+      }),
+      [
+        'planning/Project: workbench entity moved to namespace "projects"',
+        'planning/Milestone.projectId: value type changed from "uuid -> planning/Project" to "uuid -> projects/Project"'
+      ]
+    ]
+  ];
+
+  it.each(changes)('%s：判为不支持，指出实体与字段并写明本轮不支持', async (_name, next, expected) => {
+    const lock = await lockedV2();
+    const found = unsupportedSchemaChanges(lock.versions[1], next);
+    expect(found.map(line => line.split(' — ')[0])).toEqual(expected);
+    for (const line of found) expect(line).toContain('not supported in this release');
+    const plan = await planSchemaGeneration(next, lock);
+    expect(plan).toEqual({ kind: 'rejected', problems: found });
+  });
+
+  it('新增工作台实体与只改约束（必填、唯一、枚举取值）是本轮支持的变更：追加一行指纹', async () => {
+    @Entity({
+      name: 'Tag',
+      namespace: 'planning',
+      tableName: 'lock_tag',
+      properties: [{ name: 'label', type: PropertyType.string, required: true }],
+      relations: [{ name: 'project', kind: RelationKind.MANY_TO_ONE, mappedEntity: 'Project', mappedProperty: 'tags' }]
+    })
+    class Tag extends EntityBase {}
+    const lock = await lockedV2();
+    const added = channelManifest([...assetEntities, ...planningEntities, Tag as EntityType], 3);
+    expect(unsupportedSchemaChanges(lock.versions[1], added)).toEqual([]);
+    const tightened = edited(v2, 3, copy => {
+      const label = fieldsOf(copy, 'Milestone').find(field => field['field'] === 'label')!;
+      Object.assign(label, { unique: true });
+    });
+    expect(unsupportedSchemaChanges(lock.versions[1], tightened)).toEqual([]);
+    const plan = await planSchemaGeneration(tightened, lock);
+    expect(plan).toEqual({
+      kind: 'append',
+      manifest: tightened,
+      lock: { versions: [...lock.versions, await schemaLockEntry(tightened)] }
+    });
+  });
+});
+
+describe('清单的生成与门禁（ADMIN-US-246 AC#2 第四种、AC#10）', () => {
+  it('生成：编号与内容都已登记时不追加；内容变了而编号没提高、编号低于已登记的、编号提高了内容却没变都判为失败', async () => {
+    const lock = await lockedV2();
+    expect(await planSchemaGeneration(v2, lock)).toEqual({ kind: 'current', manifest: v2 });
+    const sameVersion = edited(v2, 2, copy => {
+      fieldsOf(copy, 'Milestone').find(field => field['field'] === 'points')!['required'] = true;
+    });
+    const unchanged = await planSchemaGeneration(sameVersion, lock);
+    expect(unchanged).toMatchObject({ kind: 'rejected' });
+    expect(unchanged.kind === 'rejected' && unchanged.problems[0]).toContain(
+      'content changed but the schema version was not raised: version 2'
+    );
+    expect(await planSchemaGeneration({ ...v1, schemaVersion: 1 }, { versions: [lock.versions[1]] })).toMatchObject({
+      kind: 'rejected',
+      problems: ['schema version 1 is lower than the latest locked version 2']
+    });
+    expect(await planSchemaGeneration({ ...v2, schemaVersion: 3 }, lock)).toMatchObject({
+      kind: 'rejected',
+      problems: ['schema version raised to 3 but the content is the same as version 2']
+    });
+    expect(await planSchemaGeneration(v1, { versions: [] })).toEqual({
+      kind: 'append',
+      manifest: v1,
+      lock: { versions: [await schemaLockEntry(v1)] }
+    });
+  });
+
+  it('门禁：清单与按注册清单生成的结果不同时失败并指出差异；内容改了而编号不变、指纹表缺行或有更高的编号同样失败', async () => {
+    const lock = await lockedV2();
+    expect(await checkSchemaManifest(v2, JSON.parse(JSON.stringify(v2)), lock)).toEqual([]);
+    const handEdited = edited(v2, 2, copy => {
+      fieldsOf(copy, 'Asset').find(field => field['field'] === 'name')!['required'] = false;
+    });
+    const drift = await checkSchemaManifest(v2, handEdited, lock);
+    expect(drift[0]).toBe('schema/collaboration-schema.json differs from what the registration list generates:');
+    expect(drift).toContain('  assets/Asset.name.required: expected true, found false');
+    // 注册清单改了约束、清单也重新生成了，编号却没提高：指纹表里编号 2 的内容不是这一份
+    const regenerated = edited(v2, 2, copy => {
+      fieldsOf(copy, 'Asset').find(field => field['field'] === 'status')!['required'] = true;
+    });
+    expect(await checkSchemaManifest(regenerated, regenerated, lock)).toEqual([
+      expect.stringContaining('content changed but the schema version was not raised: version 2')
+    ]);
+    expect(await checkSchemaManifest(v2, v2, { versions: [lock.versions[0]] })).toEqual([
+      'the lock has no entry for schema version 2; raise WORKBENCH_SCHEMA_VERSION and run the generator'
+    ]);
+    expect(await checkSchemaManifest(v1, v1, lock)).toEqual([
+      'the lock already has schema version 2, higher than the built-in version 1'
+    ]);
+    expect(await checkSchemaManifest(v2, undefined, lock)).toEqual([
+      'schema/collaboration-schema.json is missing; run the generator'
+    ]);
+  });
+
+  it('差异按实体与字段列出：缺的与多的实体、字段，改了的键', () => {
+    expect(manifestDifferences(v2, v2)).toEqual([]);
+    expect(manifestDifferences(v2, { ...v2, schemaVersion: 1 })).toEqual(['schemaVersion: expected 2, found 1']);
+    expect(manifestDifferences(v2, v1)).toEqual([
+      'schemaVersion: expected 2, found 1',
+      'planning/Project: missing',
+      'planning/Milestone: missing'
+    ]);
+    expect(manifestDifferences(v1, { ...v2, schemaVersion: 1 })).toEqual([
+      'planning/Project: unexpected',
+      'planning/Milestone: unexpected'
+    ]);
+    const removed = edited(v2, 2, copy => {
+      const asset = entityOf(copy, 'Asset') as unknown as { fields: Record<string, unknown>[] };
+      asset.fields = asset.fields.filter(field => field['field'] !== 'status');
+    });
+    expect(manifestDifferences(v2, removed)).toEqual(['assets/Asset.status: missing']);
+    expect(manifestDifferences(v2, 'x')).toEqual(['the manifest is not a JSON object with schemaVersion and entities']);
+  });
+});

@@ -1,7 +1,7 @@
 import { useI18n, useI18nRuntime } from '@aiao/rxdb-i18n-vue';
 import { defaultModelI18n, type ModelI18n } from '@aiao/rxdb-model';
 
-/** 订阅宿主翻译运行时；缺省使用中文文案并保留原有值格式。 */
+/** 订阅宿主翻译运行时；缺省使用中文文案并保留原有值格式。`locale` 是当前生效语言，供日期等控件按语言显示。 */
 export function useModelI18n() {
   const provided = useI18nRuntime();
   const runtime = provided ?? defaultModelI18n;
@@ -15,6 +15,7 @@ export function useModelI18n() {
   };
   return {
     runtime: modelRuntime,
-    t: (key: string, params?: Record<string, unknown>): string => binding.t(key, params, 'rxdb-model')
+    t: (key: string, params?: Record<string, unknown>): string => binding.t(key, params, 'rxdb-model'),
+    locale: binding.locale
   };
 }

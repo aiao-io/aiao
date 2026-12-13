@@ -1,0 +1,275 @@
+{
+  "$comment": "每个产品迁移的回滚说明（ADMIN-US-217 AC#8）：能否回滚、对数据的影响与前向修复办法。新增迁移必须在这里登记，deploy-test 会核对；回滚脚本按发布清单列出目标发布之后新加的迁移与这里的说明。迁移只向前执行，不在回滚时撤销。",
+  "migrations": [
+    {
+      "name": "202611160001_collaboration.sql",
+      "summary": "首版协作结构：admin_private schema、治理行、成员、共享头、审计、逐记录变更日志、版本行与 can_read() 及读取策略（热表 admin_audit 的直读策略自 202612100259 起在那里定义）",
+      "reversible": false,
+      "previousRelease": "首个迁移，没有更早的发布",
+      "dataImpact": "删除即丢失全部协作数据；所有后续迁移都依赖它",
+      "rollback": "不回滚。应用回滚到任何发布都不需要撤销它",
+      "forwardFix": "结构问题写新的幂等迁移修正（ALTER … / CREATE OR REPLACE …），按流水线第 1 步执行"
+    },
+    {
+      "name": "202611170001_commit_store.sql",
+      "summary": "提交存储与共享记录物化：commits / commit_changes 与 shared_records",
+      "reversible": false,
+      "previousRelease": "不兼容：首版之前的发布按整行 JSONB 读写提交",
+      "dataImpact": "提交历史与共享记录都在这些表里，删除即丢失",
+      "rollback": "不回滚",
+      "forwardFix": "写新迁移修正；提交表结构此后由 202611180002 改为交换格式"
+    },
+    {
+      "name": "202611170002_workspace_tables.sql",
+      "summary": "工作区整行 JSONB 拆表：成员、策略、任务与引用、PR、候选、审核、讨论、通知、邀请、回执分表，审计加 seq 与筛选列，版本行加审计条数",
+      "reversible": false,
+      "previousRelease": "不兼容：拆表之前的发布读写 workspaces.state",
+      "dataImpact": "拆出的表承载全部协作状态，撤销即丢失",
+      "rollback": "不回滚",
+      "forwardFix": "写新迁移修正；回执过期按批清理，不需要人工处理"
+    },
+    {
+      "name": "202611170003_schema_manifests.sql",
+      "summary": "数据模式清单（按版本只追加）与共享记录的键索引 record_keys",
+      "reversible": false,
+      "previousRelease": "不兼容：之前的发布用写死的资产规则校验",
+      "dataImpact": "键索引可由共享记录重建；清单只追加，删除会让工作区失去数据模式",
+      "rollback": "不回滚",
+      "forwardFix": "清单错误经 schema 命令登记更高版本；键索引异常时登记同内容的新版本触发重建"
+    },
+    {
+      "name": "202611170004_supabase_native.sql",
+      "summary": "public 下的只读投影与读取函数、realtime.messages 的私有频道策略、can_manage() / can_read_topic()，删除 admin_presence",
+      "reversible": true,
+      "previousRelease": "兼容：只增加投影、函数与策略（admin_presence 在此之前已停用）",
+      "dataImpact": "投影与函数不存数据；删除 admin_presence 只丢在线状态（Presence 不再写库）",
+      "rollback": "可以回滚（DROP 这些视图、函数与 realtime.messages 上的两条策略），但当前前端读取全部经这些投影，回滚会让读取失败，通常不需要",
+      "forwardFix": "视图与函数都是 CREATE OR REPLACE，修正后重跑迁移即可"
+    },
+    {
+      "name": "202611180001_service_role.sql",
+      "summary": "协作专用角色 admin_collaboration（NOLOGIN）、最小表与列权限、只对它生效的 RLS 策略与广播函数 admin_private.broadcast()",
+      "reversible": true,
+      "previousRelease": "兼容：只新增角色与授权；回滚到用 postgres 连库的发布时它闲置",
+      "dataImpact": "不存数据；收回授权会让命令入口（只用这个角色连库）全部失败",
+      "rollback": "可以回滚（REVOKE 授权、DROP POLICY admin_collaboration_service、DROP FUNCTION admin_private.broadcast、DROP ROLE），前提是命令入口已改回其他连接；通常不需要",
+      "forwardFix": "权限不足时补 GRANT 写进新迁移；口令泄露时重设口令（流水线第 2 步换 ADMIN_SERVICE_PASSWORD）并更新函数密钥"
+    },
+    {
+      "name": "202611180002_exchange_commits.sql",
+      "summary": "提交改为平台 working-tree 的交换格式：commits / commit_changes 改表、admin_commits 投影与读取函数改写、新增下发接口 admin_commit_exchange()；遇到旧结构先清空全部协作数据",
+      "reversible": false,
+      "previousRelease": "不兼容：交换格式之前的发布按 parent_id 读写提交",
+      "dataImpact": "在旧结构上执行会清空全部协作数据（产品尚未部署，旧结构没有根提交）；在新结构上重跑不改数据",
+      "rollback": "不回滚：旧格式无法表示合并提交的两个父，回退会丢历史",
+      "forwardFix": "写新迁移修正；部署前确认目标库已是新结构（commits 没有 parent_id 列），否则先备份"
+    },
+    {
+      "name": "202611180003_audit_archive.sql",
+      "summary": "审计归档：归档表 admin_private.audit_archive、热表时间索引与归档函数 admin_private.archive_audit()；合并两表的只读投影 admin_audit_events 与审计分页的读取函数 admin_audit_page() 原在这里定义，自 202612060259_audit_log.sql 起移到那里（这里再建一遍，按名称顺序或倒序重跑时会建回六参数的旧签名与旧投影）",
+      "reversible": true,
+      "previousRelease": "兼容：只新增对象；上一版前端只读热表 admin_audit，归档过的事件在上一版里看不到（数据仍在归档表）",
+      "dataImpact": "归档只搬家不删除；撤销前必须先把归档表的行移回热表，否则直接 DROP 会丢失已归档的审计",
+      "rollback": "可以回滚：先按原 seq 把归档移回热表（INSERT INTO public.admin_audit(team_id, app_id, id, actor_id, action, details, created_at, seq, pr_id, thread_id) OVERRIDING SYSTEM VALUE SELECT team_id, app_id, id, actor_id, action, details, created_at, seq, pr_id, thread_id FROM admin_private.audit_archive），再 DROP FUNCTION admin_private.archive_audit、DROP TABLE admin_private.audit_archive、DROP INDEX public.admin_audit_age（投影 admin_audit_events 与读取函数 admin_audit_page 归 202612060259，先按那一条撤销）。应用回滚到上一版之前先停掉定期归档",
+      "forwardFix": "归档策略过激时调大 ADMIN_AUDIT_ARCHIVE_AFTER_DAYS / ADMIN_AUDIT_KEEP_LATEST；归档或分页函数有误时 CREATE OR REPLACE 修正"
+    },
+    {
+      "name": "202611290001_rxdb_caller_grants.sql",
+      "summary": "团队库的授权快照来源 public.rxdb_caller_grants()：按调用者自己的成员行交出 team:<团队>:app:<应用> 作用域上的六项权限，与 authorize() 同口径（成员启用、带 read、邮箱已验证），平台 Supabase 适配器在团队库连接与刷新时读它（ADMIN-US-224）",
+      "reversible": true,
+      "previousRelease": "兼容：只新增一个函数；上一版前端的团队库不连 Supabase 适配器，不调它",
+      "dataImpact": "不存数据；删除后团队库连接报 SupabaseConfigError（没有授权函数），团队任务打不开",
+      "rollback": "可以回滚（DROP FUNCTION public.rxdb_caller_grants()），前提是前端已回到团队库不连适配器的发布；通常不需要",
+      "forwardFix": "函数是 CREATE OR REPLACE，修正后重跑迁移即可"
+    },
+    {
+      "name": "202612010001_normalize_unique_keys.sql",
+      "summary": "键索引里唯一的布尔与日期键按归一后的取值改写（0 / 1 记为 false / true，有确定时刻的 ISO 日期记为 toISOString 形态），与协作包 uniqueValue() 同一规则；辅助函数在同一事务里建、用完即删",
+      "reversible": false,
+      "previousRelease": "不兼容：上一版服务端按落库原始形态记键、查键；回到上一版时已归一的布尔与日期键对不上它算出的键，这两类字段的重复取值会漏检",
+      "dataImpact": "只改写 admin_private.record_keys 的 value，共享记录与提交不动；改写后键相同的记录本来就是重复取值，不删不报，之后改动其中任一条的合并报「取值必须唯一」",
+      "rollback": "不回滚。若必须回到上一版，对受影响的工作区登记同内容的新清单版本，由上一版服务端按它的规则重建键索引",
+      "forwardFix": "规则修正时与 uniqueValue() 一起改，写新的幂等迁移重算；单个工作区的键索引异常时登记同内容的新清单版本触发重建"
+    },
+    {
+      "name": "202612020245_invitation_preview_decline.sql",
+      "summary": "邀请预览与拒绝邀请（ADMIN-US-245）：邀请状态约束加「已拒绝」；通知表变更请求列放开非空并加类别列 kind 与详情列 details，投影 admin_notifications 带出新列；新增只授给 authenticated 的邀请预览读取函数 public.admin_invitation_preview()（先核令牌摘要与已验证邮箱，只有可加入的邀请与已是成员的调用者得到内容，其余只有状态码）",
+      "reversible": true,
+      "previousRelease": "兼容：上一版服务端不写已拒绝的邀请与非变更请求类通知，新增的函数、列与状态它都不读；回到上一版之前先按下面的步骤清掉已拒绝的邀请与邀请被拒绝的通知，否则上一版的邀请记录把已拒绝显示成待接受，通知列表里没有变更请求的通知点开会失败",
+      "dataImpact": "不改已有数据：通知表已有的行取默认类别 change-request 与空详情；已拒绝的邀请与邀请被拒绝的通知是之后才产生的行",
+      "rollback": "可以回滚（通常不需要）：先把已拒绝的邀请改回已撤销（UPDATE admin_private.invitations SET state = 'revoked' WHERE state = 'declined'），删掉没有变更请求的通知（DELETE FROM admin_private.notifications WHERE pr_id IS NULL），再恢复约束与列（DROP FUNCTION public.admin_invitation_preview(text, text, text, text)；通知投影去掉 kind 与 details 后 DROP 两列并 SET NOT NULL pr_id；状态约束改回 pending、revoked、accepted 三种）",
+      "forwardFix": "函数与投影是 CREATE OR REPLACE，状态约束与列都是幂等的，修正后重跑迁移即可；预览口径要改时与 server/membership.ts 的 accept() 一起改"
+    },
+    {
+      "name": "202612020275_squash_merge.sql",
+      "summary": "压缩合并（ADMIN-US-275）：提交表形状约束 commits_exchange_shape 放宽，normal 版本允许带合并预览标识 candidate_id（单父的压缩合并版本）；读取函数 admin_commit_lineage() 的行带出 candidate_id（admin_commit_path() 同样改过，自 202612100254 起退役、定义已移除），血缘只穿过不带合并预览标识的 normal 版本，走到第一个主干版本（含它）为止",
+      "reversible": false,
+      "previousRelease": "不兼容：上一版服务端写双父的 merge 版本、只按种类认主干版本；上一版前端经新的 admin_commit_lineage() 读以压缩合并版本为起点的分支版本内容时报「找不到可信共同起点」，历史里压缩合并版本显示服务端的原始说明与「作者」",
+      "dataImpact": "不改已有数据：升级前的双父合并版本保持原样，新约束比旧约束宽，已有的行都满足；此后的合并写入单父的 normal 版本（带合并预览标识）",
+      "rollback": "不回滚：写入过压缩合并版本之后，旧约束（normal 不许带合并预览标识）加不回去，改写这些版本就是改写主干历史。若必须回到上一版，把读取函数 admin_commit_lineage() 改回 202611180002 的写法（血缘只停在 merge 与 baseline；admin_commit_path() 已在 202612100254 退役，上一版浏览器要它时按那条迁移的回滚说明重建）：上一版沿第一父穿过压缩合并版本走到根，内容照样算得对、只是更慢；压缩合并版本在上一版的历史里显示为原始说明「Merge 〈标题〉」",
+      "forwardFix": "约束先删后加、函数 CREATE OR REPLACE，都幂等，修正后重跑迁移即可；判定要改时与 src/derive.ts 的 onTrunk()、server/pg-store.ts 的 lineage() 一起改"
+    },
+    {
+      "name": "202612030239_exchange_remaining.sql",
+      "summary": "首次载入的进度（ADMIN-US-239）：下发接口 admin_commit_exchange() 的结果新增 remaining，即从已知版本之后到分支头还要下发的版本数（含本页，第一父链加合并带进来的侧枝版本）；只对可读成员返回",
+      "reversible": true,
+      "previousRelease": "兼容：上一版前端不读 remaining，多出的字段被忽略；上一版服务端返回的结果没有 remaining，新前端按「总数未知」显示已载入的版本数",
+      "dataImpact": "不改数据：只替换一个只读函数",
+      "rollback": "把函数改回 202611180002 的写法（去掉 remaining 一行）后重跑；前端在没有 remaining 时只显示已载入的版本数",
+      "forwardFix": "函数 CREATE OR REPLACE，签名与返回类型不变，修正后重跑迁移即可"
+    },
+    {
+      "name": "202612030258_commit_change_counts.sql",
+      "summary": "版本历史每行的「改了几条记录」（ADMIN-US-258）：新增只读读取函数 admin_commit_change_counts()，入参是工作区与一批版本标识（一次最多 100 个），返回每个版本改动的记录数（commit_changes 上按版本数不同的记录）；只对可读成员返回，只授权给 authenticated",
+      "reversible": true,
+      "previousRelease": "兼容：上一版前端不调这个函数；上一版服务端没有它时，新前端读记录数失败，历史行不显示记录数，其余照常",
+      "dataImpact": "不改数据：只新增一个只读函数",
+      "rollback": "DROP FUNCTION public.admin_commit_change_counts(text, text, text[]); 前端读不到记录数时不显示这一项",
+      "forwardFix": "函数 CREATE OR REPLACE，修正后重跑迁移即可；计数口径要改时与 src/reader.ts 的 changeCounts() 一起改"
+    },
+    {
+      "name": "202612040253_branch_overview.sql",
+      "summary": "分支页每行的概览（ADMIN-US-253）：新增只读读取函数 admin_branch_overview()，入参是工作区与一批分支标识（一次最多 50 个），返回每条分支的领先数与落后数（沿第一父链各自最多数到 101）、云端分支头版本的时间与名下最近一条变更请求；只返回这个工作区的分支，只对可读成员返回，只授权给 authenticated",
+      "reversible": true,
+      "previousRelease": "兼容：上一版前端不调这个函数；上一版服务端没有它时，新前端的分支页读不到领先、落后与最近推送，其余照常",
+      "dataImpact": "不改数据：只新增一个只读函数",
+      "rollback": "DROP FUNCTION public.admin_branch_overview(text, text, text[]); 分支页读不到概览时这几列不显示",
+      "forwardFix": "函数 CREATE OR REPLACE，修正后重跑迁移即可；计数口径要改时与 src/reader.ts 的 branchOverview() 一起改"
+    },
+    {
+      "name": "202612040256_branch_succession.sql",
+      "summary": "更新分支的接替关系（ADMIN-US-256）：分支表新增可空的接替自 succeeded_from（同工作区的分支）与原起点 origin_base（同工作区的版本），每条分支最多被接替一次（唯一部分索引），另存与接替只占其一；只读投影 admin_tasks 末尾追加接替自、原起点与现算的被谁接替 succeeded_by，可见范围不变；202611170004 对 admin_tasks 改为只在投影不存在时创建",
+      "reversible": true,
+      "previousRelease": "兼容：上一版服务端不写两列，新建的分支两列为空；上一版前端按列名读投影，多出的三列被忽略；新前端读到空值即没有接替关系、原起点未知",
+      "dataImpact": "不改已有数据：已有分支的两列为空；只新增列、外键、检查约束与索引，投影只追加列",
+      "rollback": "投影按 202611170004 的写法 DROP 后重建（去掉末尾三列，重新 GRANT SELECT 给 authenticated），再删 tasks_succeeded_once 索引、tasks_succession_check、两个外键与两列；已有的接替分支在回滚后成为没有来源的普通分支，原分支不再显示已被接替",
+      "forwardFix": "列与约束按目录判断后才加、索引 IF NOT EXISTS、投影 CREATE OR REPLACE 只追加列，修正后重跑迁移即可；投影的列要改时与 src/reader.ts 的 taskColumns 一起改"
+    },
+    {
+      "name": "202612050253_branch_states.sql",
+      "summary": "分支的可变状态（ADMIN-US-253）：新增状态表 admin_private.task_states（当前名称、当前所有者、归档时间、删除时间、状态修订号、最后一次变化的时间与操作者），专用角色只有 SELECT、INSERT 与这几列的 UPDATE、没有 DELETE，开启行级安全并建 admin_collaboration_service 策略；为每条存量分支回填一行；分支表加插入后触发器，新登记的分支在同一事务里得到初始状态行；只读投影 admin_tasks 的名称与所有者改从状态行取，末尾追加 archived_at、deleted_at、state_revision、state_changed_at、state_changed_by 与现算的 deleted、in_archive；202612040256 的投影语句改为只在投影还没有接替三列时执行",
+      "reversible": true,
+      "previousRelease": "兼容（有保留）：上一版服务端不读状态表，照旧按分支表的名称与所有者裁决，新建的分支由触发器照样得到状态行；但它不认识归档与删除——函数回到上一版之后，已归档、已删除的分支会重新接受上传、送审与重开，改过名的分支在命令结果与审计里显示登记时的名称。上一版前端按列名读投影，多出的列被忽略，名称显示改名后的",
+      "dataImpact": "不改已有数据：分支表的行、列与授权都不动，状态行按分支表回填；此后的改名、归档、恢复与删除只写状态行（删除是软删除，版本与审计保留）",
+      "rollback": "通常不回滚。必须撤销时：投影按 202612040256 的写法 DROP 后重建（名称与所有者取回分支表，去掉末尾七列，重新 GRANT SELECT 给 authenticated），再 DROP TRIGGER task_state_on_insert ON admin_private.tasks、DROP FUNCTION admin_private.task_state_on_insert()、DROP TABLE admin_private.task_states；撤销后改名丢失（显示登记时的名称），已归档、已删除的分支回到进行中",
+      "forwardFix": "表与索引 IF NOT EXISTS、授权先收回再授予、策略先删后建、回填 ON CONFLICT DO NOTHING、函数与触发器 CREATE OR REPLACE、投影 CREATE OR REPLACE 只追加列，修正后重跑迁移即可；投影的列要改时与 src/reader.ts 的 taskColumns、src/rows.ts 的 taskOf() 一起改，状态的裁决与 src/server/tasks.ts 一起改"
+    },
+    {
+      "name": "202612060254_branch_transfer.sql",
+      "summary": "分支移交与审核资格名单（ADMIN-US-254）：分支状态行加历任所有者 past_owners、版本作者 version_authors（只增不减的 text[]）与待接收移交的接收方、发起人、发起时间三列（同空同不空的检查约束），专用角色照旧只有 SELECT、INSERT 与可变列的 UPDATE；存量回填两份名单（历任所有者取登记所有者，版本作者沿分支头到起点的第一父链取作者）；状态行加插入前触发器，新登记的分支历任所有者取所有者本人；只读投影 admin_tasks 末尾追加这五列；202612050253 的投影语句改为只在投影还没有 in_archive 时执行",
+      "reversible": true,
+      "previousRelease": "兼容（有保留）：上一版服务端不读这五列，照旧只认当前所有者——函数回到上一版之后，移交过的分支由新所有者照常推送，但前任所有者与只写过版本的人重新能批准，待接收的移交停在状态行上无人能答复（再发布本版即恢复）。上一版前端按列名读投影，多出的列被忽略",
+      "dataImpact": "不改已有数据的含义：只新增列并按分支表与提交表回填名单；此后移交只写状态行，名单只增不减",
+      "rollback": "通常不回滚。必须撤销时：投影按 202612050253 的写法 DROP 后重建（去掉末尾五列，重新 GRANT SELECT 给 authenticated），DROP TRIGGER task_state_past_owner ON admin_private.task_states、DROP FUNCTION admin_private.task_state_past_owner()，再 ALTER TABLE admin_private.task_states DROP CONSTRAINT task_states_transfer 并 DROP 五列；撤销后移交过的分支所有者保持移交后的人，名单与待接收的移交丢失",
+      "forwardFix": "列 ADD COLUMN IF NOT EXISTS、检查约束按名判重、授权先收回再授予、回填只动两份名单都为空的行、函数与触发器 CREATE OR REPLACE、投影只在缺列时追加，修正后重跑迁移即可；投影的列要改时与 src/reader.ts 的 taskColumns、src/rows.ts 的 taskOf() 一起改，移交的裁决与 src/server/transfer.ts 一起改"
+    },
+    {
+      "name": "202612060259_audit_log.sql",
+      "summary": "审计日志的服务端筛选（ADMIN-US-259 步骤二）：热表与归档表各加四个索引——按动作、按操作者（排除订阅与标记通知已读的部分索引）、按操作者加动作，与不带筛选时沿用的部分索引；只读投影 admin_audit_events 两支排除升级前写下的订阅与标记通知已读；审计分页的读取函数 admin_audit_page() 换成多带动作名数组 p_actions（1～32 个）与操作者 p_actor_id 两个缺省为空的参数的签名，先删六参数的旧签名（两个重载并存时 PostgREST 按参数名调用无法裁决），任何条件下都不返回这两种动作，按动作筛选时对每个动作各自带上限地逆序取再合并，入参不合法报 22023，非成员仍只得到 NULL；授权不变（只给 authenticated）。投影与读取函数从 202611180003 移到这里。存量评论类事件的正文清除（ADMIN-US-259 步骤三，AC#9）：两张表里发起讨论、回复与编辑评论三种事件详情的 details.body 一个键删去，其余不动（自步骤三起审计详情按命令的白名单收录，不再写正文）",
+      "reversible": false,
+      "previousRelease": "兼容：上一版前端与服务端按参数名只传前六个参数，新参数有缺省值，照常解析到新签名，读到的结果与上一版相同，只是不再含升级前写下的订阅与标记通知已读（ADMIN-US-259 起这两类不再写审计）",
+      "dataImpact": "改数据（一次、不可恢复）：存量的发起讨论、回复与编辑评论事件，热表与归档表里详情的评论正文（details.body）删去，删去的正文不能恢复，评论本身仍在讨论表里（作者删除过的除外）；其余列与其余键不动，只动还带正文的行，重跑时一行不动。另新增索引、替换投影与读取函数；存量的订阅与标记通知已读行留在两张表里，只是不再经读取函数与投影读出；热表 admin_audit 的行级策略在这里未改，直读热表的口径由 202612100259 补齐（同样排除这些行）。建索引与清除正文在迁移事务里短暂锁住两张表的写入",
+      "rollback": "正文清除不回滚、也回滚不了（删去的正文不能恢复；需要原文时只能从执行前的备份另库查阅，不写回审计）。其余部分通常不回滚（上一版兼容）。必须撤销时：DROP FUNCTION public.admin_audit_page(text, text, bigint, integer, text, text, text[], text)，按上一版 202611180003_audit_archive.sql 的写法重建六参数的读取函数与不排除这两类的投影（重新 REVOKE ALL FROM PUBLIC, anon, authenticated, admin_collaboration，再 GRANT 给 authenticated），然后 DROP INDEX public.admin_audit_action、public.admin_audit_actor、public.admin_audit_actor_action、public.admin_audit_visible、admin_private.audit_archive_action、admin_private.audit_archive_actor、admin_private.audit_archive_actor_action、admin_private.audit_archive_visible；撤销后审计页的筛选读取失败。函数回到上一版之后旧引擎又会把评论正文写进新的审计，下次部署这条迁移时再清",
+      "forwardFix": "投影与函数 CREATE OR REPLACE、索引 IF NOT EXISTS、旧签名 DROP IF EXISTS，修正后重跑迁移即可；读取函数的参数表要改时先删旧签名再建（同这里的做法），并与 src/reader.ts 的 auditRows() 一起改；正文清除只删 details.body、只动还带它的行，重跑无害；要清的键改了时与 src/server/audit-details.ts 的白名单一起改"
+    },
+    {
+      "name": "202612060263_auto_merge.sql",
+      "summary": "通过后自动合并（ADMIN-US-263 步骤三）：变更请求表 admin_private.prs 新增可空的开启者 auto_merge_by、开启时的授权代次 auto_merge_generation 与开启时的来源头 auto_merge_source，检查约束 prs_auto_merge_complete 要求三列同空同非空；只读投影 admin_prs 末尾追加这三列，可见范围不变；202611170004 的 admin_prs 投影改为只在投影不存在时创建",
+      "reversible": true,
+      "previousRelease": "兼容：上一版服务端不读不写三列，新建与改动的变更请求三列为空，自动合并不会被触发；上一版前端按列名读投影，多出的三列被忽略",
+      "dataImpact": "不改已有数据：已有变更请求的三列为空；只新增列、检查约束，投影只追加列",
+      "rollback": "通常不回滚。必须撤销时：投影按 202611170004 的写法 DROP 后重建（去掉末尾三列，重新 GRANT SELECT 给 authenticated），再 ALTER TABLE admin_private.prs DROP CONSTRAINT prs_auto_merge_complete 与三列；撤销后已开启的自动合并全部丢失（批准到位时不再自动合并，由有合并权的成员手动合并）",
+      "forwardFix": "列 ADD COLUMN IF NOT EXISTS、约束按目录判断后才加、投影 CREATE OR REPLACE 只追加列，修正后重跑迁移即可；投影的列要改时与 src/rows.ts 的 prColumns、prOf() 与 src/server/pg-workspace.ts 的 prWrite 一起改"
+    },
+    {
+      "name": "202612070248_quota.sql",
+      "summary": "工作台的配额、用量与成员份额（ADMIN-US-248）：工作区行新增可空的配额覆盖值 quota_versions、quota_storage（检查约束 workspaces_quota_positive），只由部署命令设置、专用角色不可写；版本行 admin_workspace_versions 新增 mainline_versions、storage_bytes 并授专用角色这两列的 UPDATE；成员行新增 branch_versions、branch_bytes；存量回填（只动仍为 0 的行：主干版本数沿共享头第一父链计数，存储与成员分支用量按变更行 JSON 字节数近似）；只读投影 admin_workspaces 末尾追加四列，202611180002 的投影语句改为只在投影还没有 root 列时建",
+      "reversible": true,
+      "previousRelease": "兼容（有保留）：上一版服务端不读不写新列，用量在它运行期间不累加、配额不判定；上一版前端按列名读投影，多出的列被忽略",
+      "dataImpact": "不改已有业务数据：只新增列、约束与授权，存量回填只写新列；投影只追加列",
+      "rollback": "通常不回滚。必须撤销时：投影按 202611180002 的写法 DROP 后重建（去掉末尾四列，重新 GRANT SELECT 给 authenticated），REVOKE UPDATE (mainline_versions, storage_bytes) ON public.admin_workspace_versions FROM admin_collaboration，再删约束与六列；撤销后用量与配额覆盖值丢失，推送不再判定配额",
+      "forwardFix": "列 ADD COLUMN IF NOT EXISTS、约束按目录判断后才加、回填只动仍为 0 的行、投影 CREATE OR REPLACE 只追加列，修正后重跑迁移即可；投影的列要改时与 src/reader.ts 的 workspaceColumns 一起改，用量的写回与 src/server/pg-workspace.ts 的 publish()、memberUsage() 一起改"
+    },
+    {
+      "name": "202612070249_mainline_seq.sql",
+      "summary": "主干位置序号与按序号增量下发（ADMIN-US-248 AC#2、AC#3）：版本表 admin_private.commits 新增可空的 mainline_seq（主干第一父链上的位置，根为 0，唯一索引 commits_mainline_seq）与 merged_seq、side_rank（升级前双父合并版本带入的侧枝版本归组，索引 commits_merged_seq）；回填函数 admin_private.backfill_mainline() 为存量工作区编号与归组（只写还为空的行）；共享引用上的触发器 refs_number_mainline 在共享头前进时为新头编号（新头不延续主干时报错回滚）；下发函数 admin_commit_exchange() 改为按序号读主干、按 merged_seq 带出侧枝版本，签名与返回形状不变；分支概览 admin_branch_overview() 的 behind 改为序号相减（封顶 101 不变）",
+      "reversible": true,
+      "previousRelease": "兼容：上一版服务端不读三列，共享头前进时由触发器编号，与哪一版服务端无关；上一版前端按原形状读下发结果与分支概览，形状与口径都不变",
+      "dataImpact": "不改已有业务数据：只新增列、索引、触发器与函数，回填只写新增的三列",
+      "rollback": "列可以留着：DROP TRIGGER refs_number_mainline ON admin_private.refs，再按 202612030239_exchange_remaining.sql 与 202612040253_branch_overview.sql 重建下发函数与分支概览即可；回滚后下发与落后数回到沿父链计算，成本重新随主干历史增长",
+      "forwardFix": "列 ADD COLUMN IF NOT EXISTS、索引 IF NOT EXISTS、回填只动为空的行、函数与触发器 CREATE OR REPLACE，修正后重跑迁移即可；下发的形状要改时与 src/reader.ts 的 exchange() 一起改，侧枝归组的规则与 server/legacy-shape-fixture.ts 一起改"
+    },
+    {
+      "name": "202612070257_succession_trace.sql",
+      "summary": "接替留痕（ADMIN-US-257 步骤三）：合并预览表 admin_private.candidates 新增覆盖标注列 overrides（jsonb，非空，缺省空数组，插入时写定），只读投影 admin_candidates 末尾追加这一列，202611170004 的投影语句改为只在投影不存在时创建；新表 admin_private.task_comparisons（每次接替一行：接替分支、被接替分支、改指的变更请求、两个起点、覆盖了主干的更新的处数、与更新前相比三类不一致的总数与每类至多 500 处的明细、操作者与时间），专用角色只授 SELECT、INSERT，开启行级安全并只建 admin_collaboration_service 策略，202611180001 重跑时授回；只读投影 admin_task_comparisons 带 can_read 条件，只给登录用户读",
+      "reversible": true,
+      "previousRelease": "兼容：上一版服务端不读不写新列与新表，新生成的合并预览覆盖标注为空数组、接替不写比对；上一版前端按列名读投影，多出的列被忽略",
+      "dataImpact": "不改已有数据：存量合并预览的覆盖标注为空数组；只新增列、表、索引、策略、授权与投影，投影只追加列",
+      "rollback": "通常不回滚。必须撤销时：DROP VIEW public.admin_task_comparisons、DROP TABLE admin_private.task_comparisons（比对记录随之丢失）；投影 admin_candidates 按 202611170004 的写法 DROP 后重建（去掉末尾一列，重新 REVOKE ALL FROM PUBLIC, anon, authenticated 再 GRANT SELECT 给 authenticated），再 ALTER TABLE admin_private.candidates DROP COLUMN overrides；撤销后审核界面不再显示覆盖标注与「与更新前相比」",
+      "forwardFix": "列 ADD COLUMN IF NOT EXISTS、表与索引 IF NOT EXISTS、策略先删后建、投影 CREATE OR REPLACE 只追加列，修正后重跑迁移即可；列要改时与 src/rows.ts 的 candidateSummaryColumns、candidateOf()、src/server/pg-workspace.ts 的 candidates()、comparisons() 与 src/reader.ts 的 comparisons() 一起改"
+    },
+    {
+      "name": "202612080265_review_inbox.sql",
+      "summary": "待我审核（ADMIN-US-265 交付阶段 2）：新增只读读取函数 public.admin_review_inbox(p_team_id, p_app_id)，返回调用者在工作台里待审核的变更请求标识（有审批阶段时按审核资格、排除名单与最近一次结论是否仍针对当前内容判定；无需审核时为持有 merge、不是作者的成员列出待合并的），只对可读成员返回、只授权给 authenticated；变更请求表 admin_private.prs 新增索引 prs_status（工作区 + 状态）",
+      "reversible": true,
+      "previousRelease": "兼容：上一版前端与服务端不调用这个函数；新增的索引对上一版的读写透明",
+      "dataImpact": "不改数据：只新增读取函数、授权与索引；建索引在迁移事务里短暂锁住变更请求表的写入",
+      "rollback": "通常不回滚。必须撤销时：DROP FUNCTION public.admin_review_inbox(text, text)，DROP INDEX admin_private.prs_status；撤销后变更请求页的「待我审核」分组、铃铛的「待我审核」筛选与概览的待我审核数读取失败",
+      "forwardFix": "函数 CREATE OR REPLACE、索引 IF NOT EXISTS，修正后重跑迁移即可；口径要改时与 src/approval.ts 的审核资格与 server/read-projections.integration.spec.ts 的对照矩阵一起改，参数表要改时先删旧签名再建，并与 src/reader.ts 的 reviewInbox() 一起改"
+    },
+    {
+      "name": "202612090248_team_page_windows.sql",
+      "summary": "团队页三个窗口的读取函数（ADMIN-US-248 AC#1 目标规模复测的处置）：新增只读读取函数 public.admin_pr_page(p_team_id, p_app_id, p_before, p_limit, p_author_id)（p_author_id 缺省 NULL；给出时只列这名作者发起的，供 ADMIN-US-265 变更请求页「我发起的」「全部」分页，走新增索引 prs_author）、public.admin_task_page(p_team_id, p_app_id, p_owner_id, p_before, p_limit)、public.admin_notice_page(p_team_id, p_app_id, p_before, p_limit)，先判定一次成员资格（不可读返回 NULL），再在函数里按 seq 倒序、带上限（每页 1～500 行）地走索引取团队页的变更请求、某人当前名下的分支与本人的通知，可见范围与投影 admin_prs、admin_tasks、admin_notifications 相同；行是紧凑写法（列名同投影，空值、恒为 shared 的目标、空说明、只有作者的订阅名单、所有者、只有当前所有者的两份名单与收件人不写，读取层按约定还原）；分支状态表 admin_private.task_states 新增部分索引 task_states_moved（工作区 + 当前所有者，只含历任所有者多于一人的行）。只授权给 authenticated",
+      "reversible": true,
+      "previousRelease": "兼容：上一版前端经投影读团队页的窗口，不调用这三个函数；投影照旧保留；新增的部分索引对上一版的读写透明",
+      "dataImpact": "不改数据：只新增读取函数、授权与部分索引；建索引在迁移事务里短暂锁住分支状态表的写入",
+      "rollback": "通常不回滚。必须撤销时：DROP FUNCTION public.admin_pr_page(text, text, bigint, integer, text)、public.admin_task_page(text, text, text, bigint, integer)、public.admin_notice_page(text, text, bigint, integer)，DROP INDEX admin_private.task_states_moved、admin_private.prs_author；撤销后新前端的团队页读取失败，须同时回退到经投影读窗口的前端",
+      "forwardFix": "函数 CREATE OR REPLACE、索引 IF NOT EXISTS，修正后重跑迁移即可；行的紧凑约定要改时与 src/rows.ts 的 prRowOf()、taskRowOf()、noticeRowOf() 一起改，参数表要改时先删旧签名再建，并与 src/reader.ts 的 team()、notices()、prPage() 一起改"
+    },
+    {
+      "name": "202612090254_branch_changes_page.sql",
+      "summary": "团队分支的查看改动（ADMIN-US-254 AC#1）：新增只读读取函数 public.admin_commit_path_page(p_team_id, p_app_id, p_from, p_until, p_limit)，从 p_from 沿第一父往回取到 p_until（不含）或满 p_limit 个版本为止（每页 1～100，超出报 22023），返回与 admin_commit_path() 同形状的版本链、按远近排序；只对可读成员返回、只授权给 authenticated。浏览器的查看改动按页读分支自己的版本链，单次响应只与页大小有关",
+      "reversible": true,
+      "previousRelease": "兼容：上一版前端与服务端不调用这个函数",
+      "dataImpact": "不改数据：只新增读取函数与授权",
+      "rollback": "通常不回滚。必须撤销时：DROP FUNCTION public.admin_commit_path_page(text, text, text, text, integer)；撤销后浏览器读版本内容、合并预览内容、两个版本的对比与分支页的查看改动全部失败（202612100254 起版本链一律按页读）",
+      "forwardFix": "函数 CREATE OR REPLACE，修正后重跑迁移即可；参数表要改时先删旧签名再建，并与 src/reader.ts 的 branchChanges() 一起改"
+    },
+    {
+      "name": "202612090264_approval_retention.sql",
+      "summary": "ADMIN-US-264：审批策略保存 keep_approvals，合并预览保存 approval_base_id。两个只读投影在末尾增加相应字段。",
+      "reversible": false,
+      "previousRelease": "部署端与浏览器使用同一发布版本。回退前先关闭保留批准，使活动预览按新的策略修订重新审核。",
+      "dataImpact": "开关初始为关闭，批准基准为空时使用当前预览。分支、版本和已有审核记录不改写。",
+      "rollback": "保留新增列。由管理员关闭保留批准以生成新的策略修订，之后按发布回滚流程切换服务端和浏览器。",
+      "forwardFix": "修正后重跑迁移。投影字段与 reader.ts、rows.ts 同步，写入字段与 server/pg-workspace.ts 同步。"
+    },
+    {
+      "name": "202612100254_commit_path_retired.sql",
+      "summary": "整段版本链读取函数退役（ADMIN-US-254 AC#1 收尾）：删除 public.admin_commit_path(p_team_id, p_app_id, p_from, p_until)——它沿第一父链走完全程、没有深度与数量上限，任何可读成员调一次响应就随历史无界增长；浏览器读版本链（版本内容、合并预览内容、两个版本的对比、查看改动）全部改经按页读的 admin_commit_path_page()（202612090254，每页 1～100 个版本）。函数的定义同时从 202611180002 与 202612020275 移除，整套重跑不再建回它",
+      "reversible": true,
+      "previousRelease": "不兼容：上一版浏览器读版本内容、合并预览内容与两个版本的对比时调用 admin_commit_path()，函数删除之后这些读取在上一版里失败（PostgREST 报找不到函数）；回到上一版浏览器之前须先按「回滚」重建函数。上一版服务端不调用它，查看改动只用按页读的函数，都不受影响",
+      "dataImpact": "不改数据：只删除一个读取函数；它不存数据，也没有别的数据库对象依赖它",
+      "rollback": "通常不回滚。回滚应用到上一版浏览器时必须先重建函数，否则上一版的版本内容、合并预览内容与版本对比读取失败；依次执行（定义即 202612020275 移除它之前的写法，取自 git 历史）：CREATE OR REPLACE FUNCTION public.admin_commit_path(p_team_id text, p_app_id text, p_from text, p_until text) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$ SELECT (WITH RECURSIVE chain AS (SELECT c.id, c.first_parent AS parent_id, c.kind, c.candidate_id FROM admin_private.commits c WHERE c.team_id = p_team_id AND c.app_id = p_app_id AND c.id = p_from AND c.id IS DISTINCT FROM p_until UNION SELECT c.id, c.first_parent, c.kind, c.candidate_id FROM chain JOIN admin_private.commits c ON c.team_id = p_team_id AND c.app_id = p_app_id AND c.id = chain.parent_id WHERE c.id IS DISTINCT FROM p_until) SELECT coalesce(jsonb_agg(jsonb_build_object('id', id, 'parent_id', parent_id, 'kind', kind, 'candidate_id', candidate_id)), '[]'::jsonb) FROM chain) WHERE admin_private.can_read(p_team_id, p_app_id) $$; REVOKE ALL ON FUNCTION public.admin_commit_path(text, text, text, text) FROM PUBLIC, anon; GRANT EXECUTE ON FUNCTION public.admin_commit_path(text, text, text, text) TO authenticated; NOTIFY pgrst, 'reload schema'。重建的函数只为上一版浏览器服务，回到当前发布后下一次部署的迁移会再删掉它",
+      "forwardFix": "DROP FUNCTION IF EXISTS，修正后重跑迁移即可；读取版本链的入口要加能力时只改按页读的 admin_commit_path_page()（202612090254）与 src/reader.ts 的 content()，不再建不限长度的整段读取"
+    },
+    {
+      "name": "202612100259_audit_hot_read_policy.sql",
+      "summary": "热表直读策略与审计页同口径（ADMIN-US-259 步骤三第 5 项的存量残留）：热表 public.admin_audit 的行级策略 admin_audit_read 在成员资格（can_read）之外排除动作为 subscribe、read_notice 的行，与只读投影 admin_audit_events、读取函数 admin_audit_page() 的口径相同；策略的创建语句从 202611160001 移到这里，整套按名称顺序与倒序重跑都停在这一条",
+      "reversible": true,
+      "previousRelease": "兼容：上一版前端读审计走读取函数与投影，不直读热表；上一版服务端只往热表追加、不读它；策略只收窄登录成员直接读热表时的可见行（升级前写下的订阅与标记通知已读），不改授权",
+      "dataImpact": "不改数据：只重建一条行级策略；存量的订阅与标记通知已读行仍在热表里，只是登录成员直接读不到",
+      "rollback": "通常不回滚。必须撤销时：DROP POLICY admin_audit_read ON public.admin_audit，再 CREATE POLICY admin_audit_read ON public.admin_audit FOR SELECT TO authenticated USING (admin_private.can_read(team_id, app_id))；撤销后登录成员直接读热表又读得到那些存量行，下一次部署的迁移会重建为这里的写法",
+      "forwardFix": "策略先删后建，修正后重跑迁移即可；可见动作要变时与 202612060259 里投影 admin_audit_events、读取函数 admin_audit_page() 排除的动作清单一起改"
+    },
+    {
+      "name": "202612120279_read_only_projections.sql",
+      "summary": "只读投影结构上只读（ADMIN-US-279）：拒写触发器函数 admin_private.reject_projection_write()（权限错误 42501，原因写明投影只读）、辅助函数 admin_private.guard_projection(regclass) 与核对函数 admin_private.unguarded_projections()（列出没有恰好一个生效拒写触发器的视图，迁移核对读它），给 public 里每个 admin_* 视图挂上 INSTEAD OF INSERT OR UPDATE OR DELETE 的行级触发器 reject_write；误授权之后登录账号与访客也改不了成员、邀请、审核与通知。之后新建 admin_* 视图的迁移要在同一个迁移里调用 guard_projection()，迁移核对把关",
+      "reversible": true,
+      "previousRelease": "兼容：上一版前端只经投影读、经命令入口写，从不写投影；服务端以专用角色直接写 admin_private 的表，不经投影",
+      "dataImpact": "不改数据：只新建三个函数并在视图上挂触发器",
+      "rollback": "通常不回滚：撤销之后投影的写入又只靠表权限挡住。必须撤销时，对每个 public.admin_* 视图执行 DROP TRIGGER IF EXISTS reject_write ON public.<视图>，再 DROP FUNCTION IF EXISTS admin_private.unguarded_projections()、DROP FUNCTION IF EXISTS admin_private.guard_projection(regclass) 与 DROP FUNCTION IF EXISTS admin_private.reject_projection_write()；下一次部署的迁移会再挂上",
+      "forwardFix": "函数与触发器都是 CREATE OR REPLACE，修正后重跑迁移即可；某个视图漏了触发器（迁移核对 readOnlyGuardOnEveryProjection 失败并给出视图名）时，在新建或先删后建它的迁移末尾补 SELECT admin_private.guard_projection('public.<视图>')"
+    }
+  ]
+}

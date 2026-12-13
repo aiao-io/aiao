@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { findMenuPath } from '@aiao/rxdb-admin';
+import { bindTabbarDrag, bindTabbarOverflow, findMenuPath, type TabbarOverflow } from '@aiao/rxdb-admin';
 import { Pin as PinIcon, X as XIcon } from '@lucide/vue';
-import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue';
+import { Button } from '@ui-sdk/vue/button';
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
 import { useAdminShell, useAdminStore, useAdminText } from '../context.js';
 import { interceptNavigation } from '../layout/intercept-navigation.js';
-import HistoryMenu from './history-menu.vue';
+import OverflowMenu from './overflow-menu.vue';
 import TabContextMenu from './tab-context-menu.vue';
 import type { TabMenuAnchor } from './types.js';
 
 /**
- * 页签栏：多页签、固定、拖拽 / 键盘排序、右键菜单、中键关闭、滚轮横向滚动。
- * 偏好关闭或还没有页签时不渲染。
+ * 页签栏：多页签、固定、拖拽 / 键盘排序、右键菜单、中键关闭、滚轮横向滚动；
+ * 切换页面时自动滚到当前页签，放不下的页签收进最后的「更多页签」菜单。偏好关闭或还没有页签时不渲染。
  */
 const shell = useAdminShell();
 const t = useAdminText();
@@ -19,9 +20,30 @@ const prefs = useAdminStore(shell.preferences);
 const tabsState = useAdminStore(shell.tabs);
 const menu = useAdminStore(shell.menu);
 const anchor = shallowRef<TabMenuAnchor | null>(null);
-const dragKey = ref<string | null>(null);
-const dropKey = ref<string | null>(null);
 const scroller = useTemplateRef<HTMLUListElement>('scroller');
+const hiddenKeys = shallowRef<readonly string[]>([]);
+let overflow: TabbarOverflow | null = null;
+
+watch(
+  scroller,
+  (list, _previous, onCleanup) => {
+    if (!list) return;
+    const unbindDrag = bindTabbarDrag(list, shell.tabs, shell.preferences);
+    const binding = bindTabbarOverflow(list, shell.tabs, keys => {
+      hiddenKeys.value = keys;
+    });
+    overflow = binding;
+    onCleanup(() => {
+      overflow = null;
+      binding.dispose();
+      unbindDrag();
+    });
+  },
+  { flush: 'post' }
+);
+
+/** 没有完整显示的页签，按页签顺序。 */
+const hiddenTabs = computed(() => tabsState.value.tabs.filter(tab => hiddenKeys.value.includes(tab.key)));
 
 const rows = computed(() =>
   tabsState.value.tabs.map((tab, index) => ({
@@ -42,9 +64,10 @@ const openMenu = (key: string, x: number, y: number): void => {
 
 const move = (key: string, toIndex: number): void => shell.tabs.reorder(key, toIndex);
 
-const clearDrag = (): void => {
-  dragKey.value = null;
-  dropKey.value = null;
+// 被点的页签可能正是当前页签（被用户滚出了视口），此时切换页面没有任何变化，只能直接把它滚回来
+const selectHidden = (key: string): void => {
+  shell.activateTab(key);
+  overflow?.reveal(key);
 };
 
 const onKeyDown = (event: KeyboardEvent, key: string, index: number): void => {
@@ -78,25 +101,6 @@ const onAuxClick = (event: MouseEvent, key: string, pinned: boolean): void => {
   }
 };
 
-const onDragStart = (event: DragEvent, key: string): void => {
-  event.dataTransfer?.setData('text/plain', key);
-  dragKey.value = key;
-};
-
-const onDragOver = (event: DragEvent, key: string): void => {
-  if (dragKey.value === null) return;
-  event.preventDefault();
-  dropKey.value = key;
-};
-
-const onDrop = (event: DragEvent, target: string): void => {
-  event.preventDefault();
-  const source = dragKey.value;
-  clearDrag();
-  const to = tabsState.value.tabs.findIndex(tab => tab.key === target);
-  if (source && source !== target && to >= 0) move(source, to);
-};
-
 const onWheel = (event: WheelEvent): void => {
   if (prefs.value.tabbar.wheelable) scroller.value?.scrollBy?.({ left: event.deltaY });
 };
@@ -110,7 +114,6 @@ const onWheel = (event: WheelEvent): void => {
     :aria-label="t('tabbar.label')"
     data-testid="admin-tabbar"
   >
-    <HistoryMenu v-if="prefs.tabbar.visitHistory" />
     <ul
       ref="scroller"
       class="admin-tabbar-scroll"
@@ -122,17 +125,11 @@ const onWheel = (event: WheelEvent): void => {
         class="admin-tab"
         :data-active="active"
         :data-pinned="tab.pinned"
-        :data-dragging="dragKey === tab.key"
-        :data-drop-target="dropKey === tab.key && dragKey !== tab.key"
         data-testid="admin-tab"
         :draggable="prefs.tabbar.draggable"
         @contextmenu="onContextMenu($event, tab.key)"
         @mousedown="onMouseDown"
         @auxclick="onAuxClick($event, tab.key, tab.pinned)"
-        @dragstart="onDragStart($event, tab.key)"
-        @dragover="onDragOver($event, tab.key)"
-        @drop="onDrop($event, tab.key)"
-        @dragend="clearDrag"
       >
         <a
           class="admin-tab-title"
@@ -154,7 +151,7 @@ const onWheel = (event: WheelEvent): void => {
           />
           <span>{{ tab.title }}</span>
         </a>
-        <button
+        <Button
           v-if="!tab.pinned"
           type="button"
           class="admin-tab-close"
@@ -163,9 +160,13 @@ const onWheel = (event: WheelEvent): void => {
           @click="shell.closeTab(tab.key)"
         >
           <XIcon :size="12" />
-        </button>
+        </Button>
       </li>
     </ul>
+    <OverflowMenu
+      :tabs="hiddenTabs"
+      @select="selectHidden"
+    />
     <TabContextMenu
       v-if="anchor"
       :anchor="anchor"

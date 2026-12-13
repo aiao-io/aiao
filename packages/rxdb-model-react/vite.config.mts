@@ -54,6 +54,7 @@ export default defineConfig(() => ({
       },
       external: [
         /^@aiao\//,
+        /^@ui-sdk\//,
         'react',
         'react-dom',
         'react/jsx-runtime',

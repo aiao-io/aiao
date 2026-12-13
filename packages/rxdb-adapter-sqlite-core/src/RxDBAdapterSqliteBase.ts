@@ -350,6 +350,16 @@ const ensureBranchActiveKey = async (client: SqliteClientLike): Promise<void> =>
  *
  * 与 PGlite 侧 `system/migrate_system_schema.ts` 的同名步骤逐语义对齐，改动两端同改。
  */
+/**
+ * 事务序幕撞上写锁时的退避（毫秒）：同一个库文件的另一条连接（浏览器里另一个标签页）正在写时，`idb` 等 VFS 拿不到锁会立即报
+ * `database is locked`、不排队。序幕在事务体之前，一行没写，回滚之后重来是安全的；全部用完仍拿不到锁时照原错误失败。
+ */
+export const PRELUDE_BUSY_BACKOFF_MS = [25, 50, 100, 200, 400, 800, 1200] as const;
+
+/** 写锁被别的连接占着（SQLite 的 `SQLITE_BUSY`）。 */
+const is_sqlite_busy = (error: unknown): boolean =>
+  /database is locked|SQLITE_BUSY/i.test(error instanceof Error ? error.message : String(error));
+
 const rebuildWorktreeTableSetTriggers = async (
   client: SqliteClientLike,
   adapter: RxDBAdapterSqliteBase
@@ -1600,6 +1610,11 @@ export abstract class RxDBAdapterSqliteBase extends RxDBAdapterLocalBase impleme
     return undefined;
   }
 
+  /** 写事务序幕的 SQLite 忙重试耗尽时，由适配器提供对应的错误。 */
+  protected transactionBusyError(error: unknown): unknown {
+    return error;
+  }
+
   /**
    * 把一批远端行 UPSERT 进缓存表（按 SQLite 绑定上限分块）。
    *
@@ -2037,6 +2052,38 @@ export abstract class RxDBAdapterSqliteBase extends RxDBAdapterLocalBase impleme
     return client.execute(sql, bindings);
   }
 
+  /**
+   * 记日志的事务在序幕里装上的触发器：开头一份带本事务 ID（变更日志按事务归组），收尾一份不带、装回常态；不记日志时都是空串。
+   *
+   * @param executor - 本事务的执行器（读当前分支必须经它，见下）
+   * @param transactionLog - 是否记变更日志
+   */
+  async #transaction_log_triggers(
+    executor: SqliteTransactionExecutor,
+    transactionLog: boolean
+  ): Promise<{ log_begin: string; log_commit: string }> {
+    if (!transactionLog) return { log_begin: '', log_commit: '' };
+    const transactionId = uuid();
+    // 当前分支必须在 BEGIN 之后、在本事务里读（readCurrentBranchId 的契约）。先读后 BEGIN 时，
+    // 同一个库文件的另一条连接可以在两步之间切走分支并提交：这次写入被永久记进旧分支，
+    // 收尾还把旧分支的触发器装回去；BEGIN IMMEDIATE 的写锁护不到锁前的那次读。
+    // 回退成延迟 `BEGIN;` 的客户端同样成立：事务内这次读开启读事务——回滚日志模式下持 SHARED 锁，
+    // 别的连接提交不了；WAL 模式下别的连接若在本事务快照之后提交，本事务第一次写会以 `SQLITE_BUSY`
+    // （快照过期）失败，不会写进旧分支。
+    //
+    // 这次读**必须**经 executor。`versionManager.getCurrentBranch()` 走
+    // `branchRepository.find()` → `adapter.query()`，而本函数已经跑在 `#queue.addTask`
+    // 的事务任务里（并发度 1）—— 翻转后 `query()` 一律重新入队，会排在自己身后永久挂起。
+    // 而 `transactionLog` 默认 true，于是**每一个默认事务**都会挂，不是边缘场景。
+    // 绊线门禁：`rxdb-adapter-sqlite-wasm/src/__tests__/transaction-log-prelude.spec.ts`。
+    // 读失败走下面的回滚：事务此刻已开。
+    const currentBranchId = await read_current_branch_id(executor, this.tableSet);
+    return {
+      log_begin: generate_table_set_trigger_sql(this, this.tableSet, currentBranchId, transactionId),
+      log_commit: generate_table_set_trigger_sql(this, this.tableSet, currentBranchId)
+    };
+  }
+
   // transaction() 的实际执行体，由 #queue 串行调度（见 transaction() 注释）。
   async #run_transaction<T extends TransactionFun>(
     transactionFun: T,
@@ -2056,8 +2103,7 @@ export abstract class RxDBAdapterSqliteBase extends RxDBAdapterLocalBase impleme
     // 清空了另一个的挂起队列。身份必须在 BEGIN 之前定好，且 BEGIN/COMMIT/ROLLBACK 同用一个。
     const transactionEventId = uuid();
 
-    let log_begin = '';
-    let log_commit = '';
+    let log_commit: string;
     try {
       this.rxdb.dispatchEvent(new TransactionBeginEvent(transactionEventId));
 
@@ -2065,30 +2111,25 @@ export abstract class RxDBAdapterSqliteBase extends RxDBAdapterLocalBase impleme
 
       // 封成只读之后（只读检出位，US-313）开延迟事务：`BEGIN IMMEDIATE` 要拿写锁，`query_only` 下连读事务都开不了
       const beginSql = this.#read_only_sealed ? 'BEGIN;' : ((await client.beginTransactionSql?.()) ?? 'BEGIN;');
-      await client.execute(beginSql);
-      transactionMayBeActive = true;
-      await client.execute('PRAGMA defer_foreign_keys = ON;');
-
-      if (transactionLog) {
-        const transactionId = uuid();
-        // 当前分支必须在 BEGIN 之后、在本事务里读（readCurrentBranchId 的契约）。先读后 BEGIN 时，
-        // 同一个库文件的另一条连接可以在两步之间切走分支并提交：这次写入被永久记进旧分支，
-        // 收尾还把旧分支的触发器装回去；BEGIN IMMEDIATE 的写锁护不到锁前的那次读。
-        // 回退成延迟 `BEGIN;` 的客户端同样成立：事务内这次读开启读事务——回滚日志模式下持 SHARED 锁，
-        // 别的连接提交不了；WAL 模式下别的连接若在本事务快照之后提交，本事务第一次写会以 `SQLITE_BUSY`
-        // （快照过期）失败，不会写进旧分支。
-        //
-        // 这次读**必须**经 executor。`versionManager.getCurrentBranch()` 走
-        // `branchRepository.find()` → `adapter.query()`，而本函数已经跑在 `#queue.addTask`
-        // 的事务任务里（并发度 1）—— 翻转后 `query()` 一律重新入队，会排在自己身后永久挂起。
-        // 而 `transactionLog` 默认 true，于是**每一个默认事务**都会挂，不是边缘场景。
-        // 绊线门禁：`rxdb-adapter-sqlite-wasm/src/__tests__/transaction-log-prelude.spec.ts`。
-        // 读失败走下面的回滚：事务此刻已开。
-        const currentBranchId = await read_current_branch_id(executor, this.tableSet);
-        log_begin = generate_table_set_trigger_sql(this, this.tableSet, currentBranchId, transactionId);
-        log_commit = generate_table_set_trigger_sql(this, this.tableSet, currentBranchId);
+      // 序幕撞上同一个库文件另一条连接的写锁时回滚、退避重来（见 PRELUDE_BUSY_BACKOFF_MS）：此刻事务体还没执行、一行没写
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await client.execute(beginSql);
+          transactionMayBeActive = true;
+          await client.execute('PRAGMA defer_foreign_keys = ON;');
+          const triggers = await this.#transaction_log_triggers(executor, transactionLog);
+          log_commit = triggers.log_commit;
+          if (triggers.log_begin) await client.execute(triggers.log_begin);
+          break;
+        } catch (error: unknown) {
+          const delay = PRELUDE_BUSY_BACKOFF_MS[attempt];
+          if (!is_sqlite_busy(error)) throw error;
+          if (delay === undefined) throw this.transactionBusyError(error);
+          if (transactionMayBeActive) await client.execute('ROLLBACK');
+          transactionMayBeActive = false;
+          await new Promise(resolve => setTimeout(resolve, delay));
+        }
       }
-      if (log_begin) await client.execute(log_begin);
 
       // 传 executor 而非裸 client：持有它才算「在本事务内」。executor 保留 execute() 透传，
       // 既有的 `transaction(async tx => tx.execute(sql))` 写法不受影响。

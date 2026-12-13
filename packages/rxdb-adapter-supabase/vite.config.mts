@@ -45,10 +45,10 @@ export default defineConfig(() => ({
       transformMixedEsModules: true
     },
     lib: {
-      // 也可以是字典或多个入口数组。
-      entry: 'src/index.ts',
+      // `session` 是会话层（US-237）的子路径入口，与主入口共用身份 scope 的口径
+      entry: { index: 'src/index.ts', session: 'src/session.ts' },
       name: '@aiao/rxdb-adapter-supabase',
-      fileName: 'index',
+      fileName: (format: string, entryName: string) => `${entryName}.js`,
       // 改成你需要支持的格式。
       // 别忘了同步更新 package.json。
       formats: ['es' as const]

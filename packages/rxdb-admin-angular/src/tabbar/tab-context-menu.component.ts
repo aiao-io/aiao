@@ -4,13 +4,13 @@ import {
   Component,
   computed,
   DestroyRef,
-  ElementRef,
   inject,
   input,
-  output,
-  viewChild
+  output
 } from '@angular/core';
+import { Menu, MenuContent, MenuItem } from '@ui-sdk/angular/menu';
 import { injectAdminShell, injectAdminStore, injectAdminText } from '../context';
+import { MENU_CONTENT_CLASS, MENU_ITEM_CLASS } from '../menu-styles';
 
 /** 右键菜单的锚点：屏幕坐标与目标页签。 */
 export interface TabMenuAnchor {
@@ -31,18 +31,18 @@ interface Item {
 
 /**
  * 页签右键菜单：关闭 / 刷新 / 固定 / 新窗口 / 关闭一侧 / 关闭其他 / 关闭全部 / 内容最大化。
- * 打开后聚焦第一个可用项；Esc、点击菜单外、滚动与窗口失焦都会关闭；上下方向键在可用项之间循环。
+ * 以 ui-sdk 的受控 Menu 呈现，锚定在右键点上：键盘导航、Esc、点击菜单外与窗口失焦由 ui-sdk 处理，滚动时由本组件关闭。
+ * 停用的项仍可聚焦（`aria-disabled`），只是不能执行。
  */
 @Component({
   selector: 'rxdb-admin-tab-context-menu',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Menu, MenuContent, MenuItem],
   host: { style: 'display: contents' },
   templateUrl: './tab-context-menu.component.html'
 })
 export class AdminTabContextMenuComponent {
   readonly #shell = injectAdminShell();
-
-  private readonly menuElement = viewChild<ElementRef<HTMLElement>>('menu');
 
   protected readonly t = injectAdminText();
   protected readonly tabsState = injectAdminStore(this.#shell.tabs);
@@ -51,10 +51,10 @@ export class AdminTabContextMenuComponent {
   protected readonly index = computed(() => this.tabsState().tabs.findIndex(tab => tab.key === this.anchor().key));
   /** 目标页签；它已被关闭时为 `undefined`，菜单随之消失。 */
   protected readonly tab = computed(() => this.tabsState().tabs[this.index()]);
-  protected readonly position = computed(() => ({
-    left: Math.min(this.anchor().x, window.innerWidth - 190),
-    top: Math.min(this.anchor().y, window.innerHeight - 330)
-  }));
+  /** 弹层锚定的屏幕坐标点。 */
+  protected readonly point = computed(() => ({ x: this.anchor().x, y: this.anchor().y }));
+  protected readonly contentClass = MENU_CONTENT_CLASS;
+  protected readonly itemClass = MENU_ITEM_CLASS;
   protected readonly items = computed<Item[]>(() => {
     const tab = this.tab();
     if (!tab) return [];
@@ -127,53 +127,13 @@ export class AdminTabContextMenuComponent {
   constructor() {
     const destroyRef = inject(DestroyRef);
     afterNextRender(() => {
-      this.#enabledButtons()[0]?.focus();
-      destroyRef.onDestroy(this.#dismissOnOutside());
+      const close = (): void => this.closed.emit();
+      window.addEventListener('scroll', close, true);
+      destroyRef.onDestroy(() => window.removeEventListener('scroll', close, true));
     });
   }
 
-  protected choose(item: Item): void {
-    this.closed.emit();
-    item.run();
-  }
-
-  protected onKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      this.closed.emit();
-      return;
-    }
-    const delta =
-      event.key === 'ArrowDown' ? 1
-      : event.key === 'ArrowUp' ? -1
-      : 0;
-    if (delta === 0) return;
-    event.preventDefault();
-    const buttons = this.#enabledButtons();
-    const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    buttons[(current + delta + buttons.length) % buttons.length]?.focus();
-  }
-
-  /**
-   * 点击菜单外、滚动、窗口失焦时关闭菜单。
-   * @returns 移除监听的函数。
-   */
-  #dismissOnOutside(): () => void {
-    const close = (): void => this.closed.emit();
-    const dismiss = (event: Event): void => {
-      if (!(event.target instanceof Node) || !this.menuElement()?.nativeElement.contains(event.target)) close();
-    };
-    document.addEventListener('pointerdown', dismiss, true);
-    window.addEventListener('scroll', close, true);
-    window.addEventListener('blur', close);
-    return () => {
-      document.removeEventListener('pointerdown', dismiss, true);
-      window.removeEventListener('scroll', close, true);
-      window.removeEventListener('blur', close);
-    };
-  }
-
-  #enabledButtons(): HTMLButtonElement[] {
-    return [...(this.menuElement()?.nativeElement.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? [])];
+  protected onOpenChange(open: boolean): void {
+    if (!open) this.closed.emit();
   }
 }

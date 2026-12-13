@@ -247,6 +247,39 @@ export class CatalogItem extends EntityBase {}
 
 Declaration mistakes (a missing, nullable, or wrongly typed property; a rule without `access`; an empty `requires`; unknown keys...) fail in `RxDB.init()`, naming the entity, the key, and the reason.
 
+### One scope for the whole database {/* #database-scope */}
+
+When an app splits local databases by team, tenant, or project, every row in a database belongs to the same scope and entities carry no column for it (for example one local database per user, team, and app). Declare `access: { scope: 'database' }` on the entity and give the scope key on the instance when opening the database:
+
+```ts
+import { Entity, EntityBase, PropertyType, RxDB, SyncType } from '@aiao/rxdb';
+
+@Entity({
+  name: 'Asset',
+  properties: [{ name: 'name', type: PropertyType.string }],
+  access: { scope: 'database' },
+  permissions: {
+    create: { requires: 'edit' },
+    update: { requires: 'edit' },
+    delete: { requires: 'edit' }
+  }
+})
+export class Asset extends EntityBase {}
+
+const rxdb = new RxDB({
+  dbName,
+  access: { scope: `team:${teamId}` },
+  entities: [Asset],
+  sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' } }
+});
+```
+
+- **The instance gives the scope key**: `RxDBOptions.access.scope` is a non-empty string, validated and copied at construction and fixed afterwards; a different scope means a different database. `rxdb.grants.databaseScope` reads it.
+- **No pre-image is read**: create, update, and delete all check this one key against the snapshot, because the scope does not vary by row. An unknown snapshot rejects every write, one rejected row rejects the whole batch, and violations have the same shape as for a property scope, with `scope` set to the database's key.
+- **One form or the other**: `access.scope` is a single key, either `'database'` or `{ property, prefix }`; different entities in one instance may use different forms. Only a local primary is supported, as for property scopes.
+- **Configuration errors fail in `RxDB.init()`**: an entity that takes the database scope while the instance gives no `access.scope`, or any other string as `scope`, names the entity and the missing configuration; an empty `access.scope` fails at construction.
+- **The grant source is unchanged**: grants come from the remote when it reports them (Supabase's `rxdb_caller_grants()` just returns the `team:<teamId>` row), otherwise the app sets them with `rxdb.grants.set()`.
+
 ### How writes are checked
 
 The checks sit at the same public write entry points as `'system'`; system writes such as sync merges, undo / redo, foreign key cascades, and migrations are not checked.
@@ -315,12 +348,12 @@ The snapshot is stored in the system table `rxdb_grant_state` of the local datab
 
 The `EntityList` of all three frameworks subscribes to `rxdb.grants.snapshot$`, and the entry points for rule-form operations are recomputed whenever the snapshot changes, without reloading the page:
 
-| Entry point     | When it is offered                                                                                                                                                     |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "+ New"         | Some scope **with the entity's prefix** has the permission `create` requires: an `edit` on the caller's own `user:` scope does not offer "+ New" on a `tenant:` entity |
-| Editable row    | The row's scope has the permission `update` requires; otherwise the row carries `_readonly` and "View" opens in view mode                                              |
-| Row "Delete"    | The row's scope has the permission `delete` requires                                                                                                                   |
-| Drag reordering | For a manually ordered entity, a single read-only row turns dragging off for the whole table                                                                           |
+| Entry point     | When it is offered                                                                                                                                                                                                                                                   |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "+ New"         | Some scope **with the entity's prefix** has the permission `create` requires: an `edit` on the caller's own `user:` scope does not offer "+ New" on a `tenant:` entity; an entity with [one scope for the whole database](#database-scope) checks the database's key |
+| Editable row    | The row's scope has the permission `update` requires; otherwise the row carries `_readonly` and "View" opens in view mode                                                                                                                                            |
+| Row "Delete"    | The row's scope has the permission `delete` requires                                                                                                                                                                                                                 |
+| Drag reordering | For a manually ordered entity, a single read-only row turns dragging off for the whole table                                                                                                                                                                         |
 
 While the snapshot is unknown, every rule-form entry point is closed and the list says why at the top ("Permissions not loaded yet"); a read-only instance is explained the same way.
 
@@ -329,7 +362,7 @@ Build your own UI on the same derivation:
 ```ts
 import { deriveCreateCapability, deriveRowCapabilities, deriveWriteBlockedReason } from '@aiao/rxdb-model';
 
-const context = { readOnly: rxdb.readOnly, grants: rxdb.grants.snapshot };
+const context = { readOnly: rxdb.readOnly, grants: rxdb.grants.snapshot, databaseScope: rxdb.grants.databaseScope };
 const { canEdit, canDelete, editReason } = deriveRowCapabilities(metadata, row, context);
 // why not: 'read-only-instance' | 'system' | 'grants-unknown' | 'missing-permission'
 const blocked = deriveWriteBlockedReason(metadata, context); // 'read-only-instance' | 'grants-unknown' | undefined
@@ -338,6 +371,7 @@ const tenants = allTenants.filter(t => deriveCreateCapability(metadata, { tenant
 ```
 
 - Omitting `grants` is the same as an unknown snapshot: rule-form operations are closed. Applications that call `buildEditableColumns()` directly must pass `grants` and rebuild the columns when the snapshot changes; otherwise rule-form rows never offer "Delete".
+- Entities that take the database scope need `databaseScope` (`rxdb.grants.databaseScope`); without it they are closed as missing a permission. `buildEditableColumns()` accepts it too. The entity, every row, and new rows all check that one key, so an `edit` on another team does not open entry points here.
 - Per-row derivation looks at the row's **current** values, while the write entry points check the persisted pre-image; the two agree once the row is saved. The UI is only quick feedback; the write entry point has the final say (`PermissionDeniedError`, see [Violation list](#violation-list)).
 - `EntityList` has no batch delete; for the all-or-nothing rejection of `removeMany()` / `mutations()` see [How writes are checked](#how-writes-are-checked).
 
@@ -356,7 +390,7 @@ Local checks only make an unauthorized write fail on the spot, without leaving a
 
 Local checks and the server's decision must say the same thing, so three things have to line up:
 
-1. **The same scope key**: the key built from the entity's `access.scope` (`property: 'tenantId', prefix: 'tenant:'`) is the same string as `'tenant:' || tenant_id` in the write policies and the `scope` returned by `rxdb_caller_grants()`.
+1. **The same scope key**: the key built from the entity's `access.scope` (`property: 'tenantId', prefix: 'tenant:'`) is the same string as `'tenant:' || tenant_id` in the write policies and the `scope` returned by `rxdb_caller_grants()`; with one scope for the whole database it is the instance's `access.scope`.
 2. **The same required permission**: the rule's `requires: 'edit'` is the permission the write policies check (in the Supabase reference implementation: `= ANY((SELECT public.rxdb_caller_scopes('edit'))::text[])`).
 3. **The same grants**: the snapshot comes from `rxdb_caller_grants()`, and the write policies read it through `rxdb_caller_scopes()`; change the member table and both sides change on the next request.
 

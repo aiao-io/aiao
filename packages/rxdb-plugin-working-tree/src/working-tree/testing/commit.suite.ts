@@ -555,7 +555,9 @@ const restoreOnce = async (database: RxDB, commitId: string): Promise<WorkingTre
  */
 const discardWithFreshCredentials = async (database: RxDB): Promise<unknown> => {
   const credentials = credentialsOf(await readStatus(database));
-  return withTransaction(database, executor => discardWorkingTree(executor, credentials));
+  return withTransaction(database, (executor, adapter) =>
+    discardWorkingTree(executor, createCommitWriteContext(adapter), credentials)
+  );
 };
 
 /** 读 `rxdb_working_tree_restore_session` 全表；终态行也要数进来，「删掉了没有」全靠它。 */
@@ -578,13 +580,38 @@ const restoreBitsOf = (status: WorkingTreeStatus): unknown => ({
 const messageOfCommit = (rows: readonly Commit[], commitId: string | null): string | null =>
   rows.find(row => row.id === commitId)?.message ?? null;
 
+/**
+ * §2.6 那两次提交指向的实体主键：一个合法的 uuid。
+ *
+ * @remarks
+ * US-320 之后 restore / discard 会把差异回写进业务表，这两次提交的单元于是真的要变成一条
+ * `UPDATE conformance_notes … WHERE id = ?`。`EntityBase` 把 `id` 声明成 `PropertyType.uuid`，PGlite 建出来的是
+ * Postgres 的 `uuid` 列：`'note-1'` 这种可读假 id 在那一个后端上直接报 `22P02`，另外五个后端照常过——
+ * 套件自己造出的后端差异（与 `capture.suite.ts` 的 `newEntityId` 同一条理由）。
+ *
+ * 业务表里并没有这一行：本套件一次都不写 {@link ConformanceNote}（文件头第三段），回写因此是一次命中
+ * 零行的 UPDATE。§2.6 钉的是会话、HEAD 与历史的语义；业务表真的变成目标那样，由 `worktree.suite.ts`
+ * 「放弃与恢复回写业务表」在真实数据上证。
+ */
+const RESTORED_NOTE_ID = '01933f9e-4c1b-7000-8000-000000000317';
+
 /** 铺一条两节点的历史，返回较老的那个——它就是后面每条用例的恢复目标。 */
 const seedTwoCommits = async (database: RxDB, branchId: string): Promise<Commit> => {
   const older = expectCommitted(
-    await commitOnce(database, { branchId, operationId: uuid(), message: '被恢复的那一版', units: [buildUnit()] })
+    await commitOnce(database, {
+      branchId,
+      operationId: uuid(),
+      message: '被恢复的那一版',
+      units: [buildUnit({ entityId: RESTORED_NOTE_ID })]
+    })
   );
   expectCommitted(
-    await commitOnce(database, { branchId, operationId: uuid(), message: '当前 HEAD', units: [buildUnit()] })
+    await commitOnce(database, {
+      branchId,
+      operationId: uuid(),
+      message: '当前 HEAD',
+      units: [buildUnit({ entityId: RESTORED_NOTE_ID })]
+    })
   );
   return older;
 };

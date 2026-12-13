@@ -63,7 +63,7 @@ export function computeThemeStyle(prefs: AdminPreferences): Record<string, strin
 export function computeRootAttributes(prefs: AdminPreferences, resolvedTheme: string): Record<string, string> {
   const attributes: Record<string, string> = {
     'data-theme': resolvedTheme,
-    'data-transition': prefs.transition.enable ? prefs.transition.name : 'none'
+    'data-transition': prefs.transition.name
   };
   if (prefs.app.colorWeakMode) attributes['data-color-mode'] = 'weak';
   else if (prefs.app.colorGrayMode) attributes['data-color-mode'] = 'gray';

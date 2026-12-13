@@ -307,4 +307,163 @@ export function entityAccessRulesSuite(factory: AdapterFactory): void {
       SUITE_DEADLINE_MS
     );
   });
+
+  describe(`库级作用域的写权限（US-039） [${factory.name}]`, () => {
+    /** 库里每一行都属于实例的 access.scope：实体上没有作用域列 */
+    @Entity({
+      name: 'AccessTeamItem',
+      properties: [{ name: 'title', type: PropertyType.string }],
+      access: { scope: 'database' },
+      permissions: EDIT_RULES
+    })
+    class AccessTeamItem extends EntityBase {
+      declare title: string;
+    }
+
+    /** 同一个实例里按属性判的实体 */
+    @Entity({ name: 'AccessTenantItem', properties: PROPERTIES, access: ACCESS, permissions: EDIT_RULES })
+    class AccessTenantItem extends EntityBase {
+      declare title: string;
+      declare tenantId: string;
+    }
+
+    const TEAM = 'team:t1';
+    const EDITOR = [
+      { scope: TEAM, permissions: ['read', 'edit'] },
+      { scope: 'tenant:a', permissions: ['read', 'edit'] }
+    ];
+    const READER = [
+      { scope: TEAM, permissions: ['read'] },
+      { scope: 'tenant:a', permissions: ['read', 'edit'] }
+    ];
+    let adapter: RxDBAdapterSqliteBase | undefined;
+
+    const open = async (): Promise<RxDBAdapterSqliteBase> => {
+      adapter = await factory.createAdapter<RxDBAdapterSqliteBase>({
+        entities: [AccessTeamItem, AccessTenantItem],
+        access: { scope: TEAM }
+      });
+      return adapter;
+    };
+
+    afterEach(async () => {
+      if (!adapter) return;
+      const current = adapter;
+      adapter = undefined;
+      try {
+        await current.rxdb.disconnectAll();
+      } finally {
+        await factory.cleanupAdapter?.(current);
+      }
+    });
+
+    const draft = (db: RxDBAdapterSqliteBase, title = 'draft'): AccessTeamItem => {
+      const item = db.rxdb.entityManager.instantiate(AccessTeamItem);
+      item.title = title;
+      return item;
+    };
+
+    /** 经适配器落库：系统写，不判定 */
+    const seed = async (db: RxDBAdapterSqliteBase): Promise<AccessTeamItem> => {
+      const item = draft(db, 'seed');
+      await db.mutations({
+        create: new Map<EntityType, Set<EntityBase>>([[AccessTeamItem, new Set([item])]]),
+        update: new Map(),
+        remove: new Map()
+      });
+      return item;
+    };
+
+    const titleOf = async (db: RxDBAdapterSqliteBase, id: string): Promise<unknown> =>
+      (await rowsOf(db, `SELECT "title" FROM ${tableOf(AccessTeamItem)} WHERE "id" = ?`, [id]))[0]?.[0];
+
+    const changeCount = async (db: RxDBAdapterSqliteBase): Promise<number> =>
+      Number((await rowsOf(db, `SELECT count(*) FROM ${tableOf(RxDBChange)}`))[0][0]);
+
+    it(
+      'AC#1 本库有 edit：经公开写入口的增删改全部落库',
+      async () => {
+        const db = await open();
+        await db.rxdb.grants.set(EDITOR);
+        const repository = db.rxdb.entityManager.getRepository(AccessTeamItem);
+        const created = draft(db, 'created');
+        const updated = await seed(db);
+        const removed = await seed(db);
+
+        await repository.create(created);
+        await repository.update(updated, { title: 'changed' });
+        await removed.remove();
+
+        expect(await titleOf(db, created.id)).toBe('created');
+        expect(await titleOf(db, updated.id)).toBe('changed');
+        expect(await titleOf(db, removed.id)).toBeUndefined();
+      },
+      SUITE_DEADLINE_MS
+    );
+
+    it(
+      'AC#2 只有 read：三操作都被拒，违规的作用域是本库的；库里原样、没有新的变更日志',
+      async () => {
+        const db = await open();
+        await db.rxdb.grants.set(READER);
+        const stored = await seed(db);
+        const removable = await seed(db);
+        const before = await changeCount(db);
+        const fresh = draft(db);
+        stored.title = 'changed';
+
+        const denied = [
+          await rejectionOf(fresh.save()),
+          await rejectionOf(stored.save()),
+          await rejectionOf(removable.remove())
+        ];
+
+        expect(denied.flatMap(scopesOf)).toEqual([TEAM, TEAM, TEAM]);
+        expect(await titleOf(db, fresh.id)).toBeUndefined();
+        expect(await titleOf(db, stored.id)).toBe('seed');
+        expect(await titleOf(db, removable.id)).toBe('seed');
+        expect(await changeCount(db)).toBe(before);
+      },
+      SUITE_DEADLINE_MS
+    );
+
+    it(
+      'AC#2 批量里只有一条违规：整批不写，合规的按属性作用域那一行也没落库',
+      async () => {
+        const db = await open();
+        await db.rxdb.grants.set(READER);
+        const allowed = db.rxdb.entityManager.instantiate(AccessTenantItem);
+        allowed.title = 'tenant-row';
+        allowed.tenantId = 'a';
+        const team = draft(db);
+
+        const error = await rejectionOf(db.rxdb.entityManager.saveMany([allowed, team]));
+
+        expect(error.violations.filter(isPermissionRuleViolation).map(violation => violation.id)).toEqual([team.id]);
+        expect(await rowsOf(db, `SELECT "id" FROM ${tableOf(AccessTenantItem)}`)).toEqual([]);
+        expect(await titleOf(db, team.id)).toBeUndefined();
+      },
+      SUITE_DEADLINE_MS
+    );
+
+    it(
+      'AC#3 快照未取到：三操作都以授权未知被拒',
+      async () => {
+        const db = await open();
+        const stored = await seed(db);
+        const removable = await seed(db);
+        stored.title = 'changed';
+
+        for (const write of [draft(db).save(), stored.save(), removable.remove()]) {
+          const error = await rejectionOf(write);
+          expect(error.violations.filter(isPermissionRuleViolation).map(v => [v.scope, v.reason])).toEqual([
+            [TEAM, 'grants-unknown']
+          ]);
+        }
+        expect(await titleOf(db, stored.id)).toBe('seed');
+        expect(await titleOf(db, removable.id)).toBe('seed');
+      },
+      SUITE_DEADLINE_MS
+    );
+  });
 }

@@ -26,6 +26,7 @@
 
 import { RxDBError, type TransactionExecutor } from '@aiao/rxdb';
 import { readWorkingTreeStateRow } from './capture-runtime.js';
+import type { WorkingTreeCommitLimit } from './commit-batches.js';
 import { WorkingTreeEntry } from './working-tree-entry.entity.js';
 import type { WriteEntryOrigin } from './write-entry-matrix.js';
 import type { WorkingTreeEntryOperation } from './write-entry.js';
@@ -37,7 +38,7 @@ export type WorkingTreeDiffGranularity = 'entity' | 'transaction';
  * 一次 `diff()` 的可选项（contracts/core-api.md §3）。
  *
  * @remarks
- * **键集是封闭的**：四个键里没有任何一个指向第二个比较端。新增键之前先回答
+ * **键集是封闭的**：没有任何键指向第二个比较端。新增键之前先回答
  * 「它会不会让调用方问出一个 `commit()` 无法据以提交的问题」——`from` / `to` / `ref`
  * 都会，所以它们不在这里。
  */
@@ -53,6 +54,9 @@ export interface WorkingTreeDiffOptions {
 
   /** 上一页的 {@link WorkingTreeDiff.nextCursor}；从它之后接着读。**只在 `granularity: 'entity'` 下可用** */
   readonly cursor?: string;
+
+  /** 同时预览整棵工作树按该上限提交的批数，按 `commit()` 的依赖顺序和字节估算。 */
+  readonly commitLimit?: WorkingTreeCommitLimit;
 }
 
 /**
@@ -133,6 +137,9 @@ export interface WorkingTreeDiff {
 
   /** 续读游标；本页已到末尾时为 `null` */
   readonly nextCursor: string | null;
+
+  /** 整棵工作树对应的提交批数，只在传入 `commitLimit` 时返回。 */
+  readonly commitBatchCount?: number;
 }
 
 /** 摊平成 diff 条目；**逐字段挑**而不是展开整行，`sourceChangeId` 与 `id` 由此挡在外面。 */
@@ -265,7 +272,7 @@ const assertPageableGranularity = (granularity: WorkingTreeDiffGranularity, opti
  * 分支，而 conformance 套件与恢复路径需要摊开一条指定的分支。把读 active 分支放进这里的话，
  * 后两者就只能先切分支再 diff。
  *
- * **只认 {@link WorkingTreeDiffOptions} 里那四个键**，不把 `options` 整个并进查询条件：
+ * **只认 {@link WorkingTreeDiffOptions} 里声明的查询键**，不把 `options` 整个并进查询条件：
  * 并进去的话，调用方传的 `{ from: 'commit-a' }` 会变成一条针对不存在的 `from` 列的规则，
  * 而替身与真实后端对此的反应各不相同——有的抛错，有的静默地一行都匹配不到。
  */

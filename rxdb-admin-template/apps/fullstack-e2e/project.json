@@ -1,0 +1,96 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "implicitDependencies": [
+    "rxdb-admin-template-react",
+    "rxdb-admin-template-angular",
+    "rxdb-admin-template-vue",
+    "admin-collaboration"
+  ],
+  "name": "rxdb-admin-template-fullstack-e2e",
+  "projectType": "application",
+  "sourceRoot": "rxdb-admin-template/packages/collaboration/e2e",
+  "tags": ["product:admin-template", "scope:admin-template", "type:e2e"],
+  "targets": {
+    "e2e": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "target": "build-server",
+          "projects": ["admin-collaboration"]
+        },
+        {
+          "target": "build-edge",
+          "projects": ["admin-collaboration"]
+        },
+        {
+          "target": "build-e2e",
+          "projects": ["rxdb-admin-template-react"]
+        },
+        {
+          "target": "build-e2e",
+          "projects": ["rxdb-admin-template-angular", "rxdb-admin-template-vue"]
+        }
+      ],
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "bash scripts/e2e-own-stack.sh"
+      },
+      "metadata": {
+        "description": "Three-framework full-stack E2E entry (ADMIN-US-225): shell and collaboration specs in rxdb-admin-template/packages/collaboration/e2e run against React, Angular and Vue on a throwaway Supabase stack that has only the product migrations (never the shared per-checkout stack: its platform demo overrides rxdb_caller_grants()); the three framework results must match (framework-parity.mjs)"
+      },
+      "configurations": {
+        "edge": {
+          "env": {
+            "ADMIN_E2E_COMMANDS": "edge"
+          }
+        },
+        "react": {
+          "command": "bash scripts/e2e-own-stack.sh --project=react --project=react-en"
+        },
+        "guard": {
+          "env": {
+            "ADMIN_E2E_GUARD": "1"
+          },
+          "command": "bash scripts/e2e-own-stack.sh --project=guard"
+        }
+      }
+    },
+    "validation": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "target": "build-server",
+          "projects": ["admin-collaboration"]
+        },
+        {
+          "target": "build-edge",
+          "projects": ["admin-collaboration"]
+        },
+        {
+          "target": "build-e2e",
+          "projects": ["rxdb-admin-template-react"]
+        },
+        {
+          "target": "build-e2e",
+          "projects": ["rxdb-admin-template-angular", "rxdb-admin-template-vue"]
+        },
+        {
+          "target": "build-validation-page",
+          "projects": ["admin-collaboration"]
+        }
+      ],
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "bash scripts/e2e-own-stack.sh --project=validation",
+        "env": {
+          "ADMIN_E2E_VALIDATION": "1"
+        }
+      },
+      "metadata": {
+        "description": "ADMIN-US-226 technical validations (e2e/validation/) against the test-only page on the same throwaway Supabase stack; not part of the three-framework comparison"
+      }
+    }
+  }
+}

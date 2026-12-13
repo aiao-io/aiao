@@ -28,6 +28,7 @@
  * 这里的场景一律从 clean 工作树出发，且目标 commit 一律与当前客户端同 fingerprint。
  */
 
+import { getEntityMetadata } from '@aiao/rxdb';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { CommitChangeSet } from '../../commit/commit-change-set.entity.js';
 import { Commit } from '../../commit/commit.entity.js';
@@ -112,6 +113,23 @@ describe('恢复写回工作树，而不是移动 HEAD（FR-013、硬裁决 5）
       restored: 1,
       entries: 1
     });
+  });
+
+  it('重放路径上每个提交的 ChangeSet 只读一遍：兼容性预检读到的行就是撤销用的那一份，不再读第二遍', async () => {
+    const scene = createWorkingTreeScene({ headCommitId: 'c3', headRevision: 3 });
+    seedCommit(scene, 'c1');
+    seedCommit(scene, 'c2', ['c1']);
+    seedCommit(scene, 'c3', ['c2']);
+
+    expectOk(await restoreOnce(scene, { commitId: 'c1' }));
+
+    // 损坏守卫按层 `in` 批量读，不在此列；逐个提交按 `commitId = ?` 读的就是重放路径（c3、c2）
+    const perCommitReads = scene.probe.finds
+      .filter(call => call.entity === getEntityMetadata(CommitChangeSet).name)
+      .flatMap(call => call.where.rules as readonly { readonly operator?: string; readonly value?: unknown }[])
+      .filter(rule => rule.operator === '=')
+      .map(rule => rule.value);
+    expect(perCommitReads).toEqual(['c3', 'c2']);
   });
 
   it('HEAD 一格都不动', async () => {

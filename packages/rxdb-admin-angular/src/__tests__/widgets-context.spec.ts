@@ -131,35 +131,51 @@ describe('顶栏部件', () => {
     expect(shell.ui.value.preferencesOpen).toBe(true);
   });
 
-  it('偏好按钮在有改动时带红点', async () => {
+  it('偏好按钮不显示红点（有改动只在内页标记）', async () => {
     const { shell } = await mount();
-    expect(document.querySelector('[data-testid="admin-widget-preferences"] .admin-reset-dot')).toBeNull();
     await act(() => shell.preferences.setPath('app.compact', true));
-    expect(document.querySelector('[data-testid="admin-widget-preferences"] .admin-reset-dot')).toBeTruthy();
+    expect(document.querySelector('[data-testid="admin-widget-preferences"] .admin-reset-dot')).toBeNull();
   });
 
-  it('语言按钮：列出可用语言，选择后写入偏好并切换文案', async () => {
+  it('语言按钮：打开后列出可用语言，选择后写入偏好、关闭菜单并切换文案', async () => {
     const { shell } = await mount();
-    const menu = within(screen.getByTestId('admin-widget-language').parentElement as HTMLElement);
-    const items = menu.getAllByRole('menuitemradio');
-    expect(items.map(item => item.textContent)).toEqual(['English', '简体中文']);
+    expect(screen.queryByRole('menuitemradio')).toBeNull();
+    await fire.click(screen.getByTestId('admin-widget-language'));
+    const items = screen.getAllByRole('menuitemradio');
+    expect(items.map(item => item.textContent?.trim())).toEqual(['English', '简体中文']);
     expect(items[1].getAttribute('aria-checked')).toBe('true');
     await act(async () => fire.click(items[0]));
     expect(shell.preferences.value.app.locale).toBe('en');
+    expect(screen.queryByRole('menuitemradio')).toBeNull();
     await waitFor(() =>
       expect(screen.getByTestId('admin-widget-theme').getAttribute('aria-label')).toContain('Switch theme')
     );
+  });
+
+  it('语言菜单：Esc 关闭并把焦点还给按钮', async () => {
+    await mount();
+    const trigger = screen.getByTestId('admin-widget-language');
+    await fire.click(trigger);
+    expect(screen.getAllByRole('menuitemradio')).toHaveLength(2);
+    await fire.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(screen.queryByRole('menuitemradio')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 
   it('时区按钮：按钮显示偏移，列表分组，选择写入偏好，「跟随浏览器」清空', async () => {
     const { shell } = await mount({ defaults: { app: { timezone: 'Asia/Tokyo' } } });
     const button = screen.getByTestId('admin-widget-timezone');
     expect(button.textContent).toBe('GMT+9');
-    const menu = within(button.parentElement as HTMLElement);
-    expect(menu.getByRole('group', { name: '亚洲' })).toBeTruthy();
-    await fire.click(menu.getByRole('menuitemradio', { name: /Shanghai/ }));
+    await fire.click(button);
+    expect(screen.getByRole('group', { name: '亚洲' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: '时区' })).toBeTruthy();
+    for (const element of document.querySelectorAll('[role=menu] [aria-labelledby]')) {
+      expect(document.getElementById(element.getAttribute('aria-labelledby') ?? '')).not.toBeNull();
+    }
+    await fire.click(screen.getByRole('menuitemradio', { name: /Shanghai/ }));
     expect(shell.preferences.value.app.timezone).toBe('Asia/Shanghai');
-    await fire.click(menu.getByRole('menuitemradio', { name: '跟随浏览器' }));
+    await fire.click(button);
+    await fire.click(screen.getByRole('menuitemradio', { name: '跟随浏览器' }));
     expect(shell.preferences.value.app.timezone).toBe('');
   });
 
@@ -174,10 +190,10 @@ describe('顶栏部件', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-01-15T00:00:00Z'));
     await mount();
-    const menu = within(screen.getByTestId('admin-widget-timezone').parentElement as HTMLElement);
-    expect(menu.getByRole('menuitemradio', { name: /Tokyo/ }).textContent).toContain('09:00');
+    await fire.click(screen.getByTestId('admin-widget-timezone'));
+    expect(screen.getByRole('menuitemradio', { name: /Tokyo/ }).textContent).toContain('09:00');
     await act(() => void vi.advanceTimersByTime(60_000));
-    expect(menu.getByRole('menuitemradio', { name: /Tokyo/ }).textContent).toContain('09:01');
+    expect(screen.getByRole('menuitemradio', { name: /Tokyo/ }).textContent).toContain('09:01');
   });
 
   it('隐藏的部件不渲染', async () => {

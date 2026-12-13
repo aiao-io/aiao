@@ -199,7 +199,7 @@ async function readFilterRaw(page: Page): Promise<ParityFilterRaw> {
     .toLowerCase() as ParityFilterRaw['combinator'];
   const rules = await group.locator('.rxdb-query-rule').evaluateAll(ruleEls =>
     ruleEls.map(rule => {
-      const buttons = rule.querySelectorAll('button[popovertarget]');
+      const buttons = rule.querySelectorAll('button[data-rxdb-query-picker]');
       const field = (buttons[0]?.textContent ?? '').trim();
       const operator = (buttons[1]?.textContent ?? '').trim();
       const valueInput = rule.querySelector('input[placeholder="输入值"]');
@@ -274,28 +274,12 @@ test.describe('Entity Model Cross-Framework Parity', () => {
     await page.getByRole('button', { name: /^筛选/ }).click();
     await page.getByRole('button', { name: '添加第一个条件' }).click();
     const rule = page.locator('.rxdb-query-rule').first();
-    await rule.locator('button[popovertarget]').first().click();
-    await page.locator('[role="treeitem"][id$="-item-title"]').click();
-    await rule.locator('button[popovertarget]').nth(1).click();
-    // 原生 Popover 的显示是浏览器排队的 toggle task：触发按钮点击返回 ≠ 弹层已进 top layer；
-    // 此时全局点 [role=option] 可能命中尚未可交互的选项，点击被吞、操作符停在默认「等于」，
-    // 直到最后的 golden 对比才爆出来（后续 fill / readFilterRaw 都不会重试这次选择）。
-    // 收敛式等待：弹层开着就点「包含」，没开就重开弹层，按钮文本落定「包含」才算选中。
-    await expect
-      .poll(
-        async () => {
-          const operatorTrigger = rule.locator('button[popovertarget]').nth(1);
-          const operatorText = (await operatorTrigger.innerText()).trim();
-          if (operatorText !== '包含') {
-            const containsOption = page.locator('[popover]:popover-open [role="option"][id$="-opt-contains"]');
-            const clickTarget = (await containsOption.isVisible()) ? containsOption : operatorTrigger;
-            await clickTarget.click();
-          }
-          return operatorText;
-        },
-        { timeout: 15000 }
-      )
-      .toBe('包含');
+    await rule.locator('button[data-rxdb-query-picker]').first().click();
+    await page.locator('[role="treeitem"][data-rxdb-field="title"]').click();
+    const operator = rule.locator('button[data-rxdb-query-picker]').nth(1);
+    await operator.click();
+    await page.locator('[role="option"][data-rxdb-option="contains"]').click();
+    await expect(operator).toHaveText('包含');
     await rule.locator('input[placeholder="输入值"]').fill(FILTER_VALUE);
     const filter = await readFilterRaw(page);
 

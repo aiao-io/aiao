@@ -1,3 +1,4 @@
+import { Button } from '@ui-sdk/react/button';
 import { useModelI18n } from '../../i18n.js';
 /**
  * @fileoverview Query Builder 主组件（Angular `QueryBuilderComponent` 的 React 移植）。
@@ -72,6 +73,11 @@ function serviceStartingPoint<T>(
 /**
  * Query Builder 主组件。
  */
+/** 分组里的条件数（含子分组）。 */
+function countRules(group: UIRuleGroup): number {
+  return group.rules.reduce((total, item) => total + ('rules' in item ? countRules(item as UIRuleGroup) : 1), 0);
+}
+
 export function QueryBuilder<T extends object = Record<string, unknown>>({
   schema,
   fields = EMPTY_FIELDS,
@@ -174,19 +180,36 @@ export function QueryBuilder<T extends object = Record<string, unknown>>({
   }, [initialQuery]);
 
   const hasRules = !!rootGroup && rootGroup.rules.length > 0;
+  /** 条件数（含子分组里的条件），显示在标题栏。 */
+  const ruleCount = rootGroup ? countRules(rootGroup) : 0;
+
+  /** 新增的条件 / 分组：滚到可见处并聚焦它的第一个选择器（加在子分组里时不一定在底部）。 */
+  const revealItem = (id: string | undefined): void => {
+    if (!id) return;
+    setTimeout(() => {
+      const item = scrollContainerRef.current?.querySelector<HTMLElement>(`[data-rxdb-query-item="${id}"]`);
+      if (!item) return;
+      item.scrollIntoView?.({ block: 'nearest' });
+      (
+        item.querySelector<HTMLElement>('[data-rxdb-query-picker]') ?? item.querySelector<HTMLElement>('button')
+      )?.focus();
+    }, 0);
+  };
 
   /** 添加第一个规则。 */
   const addFirstRule = (): void => {
     const firstField = fieldsComputed[0];
     if (firstField) {
-      serviceRef.current?.addRule(undefined, {
-        field: firstField.name,
-        operator:
-          firstField.isRelation ? 'exists'
-          : firstField.type === 'keyValue' ? 'null'
-          : '=',
-        value: firstField.type === 'boolean' ? false : ''
-      });
+      revealItem(
+        serviceRef.current?.addRule(undefined, {
+          field: firstField.name,
+          operator:
+            firstField.isRelation ? 'exists'
+            : firstField.type === 'keyValue' ? 'null'
+            : '=',
+          value: firstField.type === 'boolean' ? false : ''
+        })
+      );
     }
   };
 
@@ -195,21 +218,12 @@ export function QueryBuilder<T extends object = Record<string, unknown>>({
     serviceRef.current?.clear();
   };
 
-  const scrollToBottom = (): void => {
-    setTimeout(() => {
-      const el = scrollContainerRef.current;
-      el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-    }, 0);
-  };
-
   const onAddRule = (event: { parentId: string; rule: Omit<UIRule, 'id'> }): void => {
-    serviceRef.current?.addRule(event.parentId, event.rule);
-    scrollToBottom();
+    revealItem(serviceRef.current?.addRule(event.parentId, event.rule));
   };
 
   const onAddGroup = (parentId: string): void => {
-    serviceRef.current?.addGroup(parentId);
-    scrollToBottom();
+    revealItem(serviceRef.current?.addGroup(parentId));
   };
 
   const onRemoveItem = (id: string): void => {
@@ -224,45 +238,52 @@ export function QueryBuilder<T extends object = Record<string, unknown>>({
     serviceRef.current?.updateGroupCombinator(event.id, event.combinator);
   };
 
-  /** 键盘快捷键处理：Escape 在有规则时清空（Angular 侧同语义）。 */
-  const onKeyDown = (event: React.KeyboardEvent): void => {
-    if (event.key === 'Escape' && hasRules) {
-      event.preventDefault();
-      clearAll();
-    }
-  };
-
   return (
     <div
-      className='rxdb-query-builder bg-base-100'
-      onKeyDown={onKeyDown}
+      className='rxdb-query-builder bg-base-100 flex min-h-0 flex-1 flex-col'
       aria-label={t('text.56a9f5c541')}
       role='search'
+      style={{ maxHeight: height }}
       tabIndex={0}
     >
-      <div className='overflow-y-auto' ref={scrollContainerRef} style={{ maxHeight: height }}>
-        <div className='mb-4 flex items-center justify-between'>
-          <h3 className='text-base' id='query-builder-title'>
-            {t('text.648fdced03')}
-          </h3>
-          <div className='flex gap-2' aria-label={t('text.7ed37bf1ef')} role='toolbar'>
-            {hasRules && (
-              <button
-                className='btn btn-ghost btn-sm'
-                onClick={clearAll}
-                onKeyDown={event => {
-                  if (event.key === 'Enter') clearAll();
-                }}
-                aria-label={t('text.d5766fc7e7')}
-                title={t('text.aa3624ed89')}
-                type='button'
-              >
-                {t('text.1ef3de06b3')}
-              </button>
-            )}
-          </div>
+      {/* 标题栏不随条件滚动：标题、条件数与「清空」始终在顶部 */}
+      <div className='mb-2 flex shrink-0 items-center justify-between gap-2' data-rxdb-query-header>
+        <h3 className='flex items-center gap-2 text-base' id='query-builder-title'>
+          {t('text.648fdced03')}
+          {hasRules && (
+            <span
+              className='badge badge-ghost badge-sm'
+              aria-label={t('filter.ruleCount', { count: ruleCount })}
+              data-rxdb-rule-count
+            >
+              {ruleCount}
+            </span>
+          )}
+        </h3>
+        <div className='flex gap-2' aria-label={t('text.7ed37bf1ef')} role='toolbar'>
+          {hasRules && (
+            <Button
+              className='btn btn-ghost btn-sm'
+              onClick={clearAll}
+              onKeyDown={event => {
+                if (event.key === 'Enter') clearAll();
+              }}
+              aria-label={t('text.d5766fc7e7')}
+              title={t('text.aa3624ed89')}
+              type='button'
+            >
+              {t('text.1ef3de06b3')}
+            </Button>
+          )}
         </div>
+      </div>
 
+      {/* 只滚条件区 */}
+      <div
+        className='min-h-0 flex-1 overflow-y-auto overscroll-contain'
+        ref={scrollContainerRef}
+        data-rxdb-query-scroll
+      >
         {!hasRules ?
           <div className='text-base-content/60 min-w-md py-8 text-center' aria-live='polite' role='status'>
             <div className='mb-2 flex justify-center' aria-hidden='true'>
@@ -280,9 +301,9 @@ export function QueryBuilder<T extends object = Record<string, unknown>>({
               </svg>
             </div>
             <p className='mb-4'>{t('text.d9f64a68c4')}</p>
-            <button className='btn btn-sm' onClick={addFirstRule} aria-label={t('text.25ed2ab519')} type='button'>
+            <Button className='btn btn-sm' onClick={addFirstRule} aria-label={t('text.25ed2ab519')} type='button'>
               {t('text.25ed2ab519')}
-            </button>
+            </Button>
           </div>
         : <QueryGroup
             allowCollapse={enableCollapse}

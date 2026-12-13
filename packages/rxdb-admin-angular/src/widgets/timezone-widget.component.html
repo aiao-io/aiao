@@ -1,53 +1,41 @@
-<div class="dropdown dropdown-end">
+<ng-container uiMenu>
   <button
     class="btn btn-ghost btn-sm gap-1"
     [attr.aria-label]="t('widget.timezone') + '：' + offset()"
-    aria-haspopup="menu"
     data-testid="admin-widget-timezone"
-    tabindex="0"
     type="button"
+    uiMenuTrigger
   >
     <svg [lucideIcon]="Clock" [size]="16"></svg>
     <span class="admin-widget-text text-xs" [textContent]="offset()"></span>
   </button>
-  <div
-    class="dropdown-content bg-base-100 rounded-box admin-popover-list z-50 mt-1 p-2 shadow"
-    role="menu"
-    tabindex="0"
-  >
-    <button
-      class="admin-popover-item"
-      [attr.aria-checked]="prefs().app.timezone === ''"
-      (click)="choose('')"
-      role="menuitemradio"
-      type="button"
+  <div *uiMenuContent="{ align: 'end' }" [class]="contentClass + ' admin-popover-list'">
+    <div
+      [attr.aria-label]="t('widget.timezone')"
+      [value]="prefs().app.timezone"
+      (valueChange)="choose($event)"
+      uiMenuRadioGroup
     >
-      <span [textContent]="t('prefs.option.app.timezone.system')"></span>
-      @if (prefs().app.timezone === '') {
-        <svg [lucideIcon]="Check" [size]="14"></svg>
-      }
-    </button>
-    @for (group of regions(); track group.region) {
-      <div [attr.aria-label]="t('timezone.region.' + group.region)" role="group">
-        <div class="admin-popover-group" [textContent]="t('timezone.region.' + group.region)"></div>
-        @for (entry of group.items; track entry.zone) {
-          <button
-            class="admin-popover-item"
-            [attr.aria-checked]="prefs().app.timezone === entry.zone"
-            (click)="choose(entry.zone)"
-            role="menuitemradio"
-            type="button"
-          >
-            <span>
-              {{ entry.city }}
-              @if (prefs().app.timezone === entry.zone) {
-                <svg class="ms-1 inline" [lucideIcon]="Check" [size]="14"></svg>
-              }
-            </span>
-            <span class="text-xs opacity-70">{{ timeIn(entry.zone) }} · {{ entry.offset }}</span>
-          </button>
-        }
+      <div [class]="itemClass" [closeOnSelect]="true" uiMenuRadioItem value="">
+        <span [textContent]="t('prefs.option.app.timezone.system')"></span>
+        <span *uiMenuItemIndicator><svg [lucideIcon]="Check" [size]="14"></svg></span>
       </div>
-    }
+      @for (group of regions(); track group.region) {
+        <div [attr.aria-label]="t('timezone.region.' + group.region)" uiMenuGroup>
+          <div [class]="groupLabelClass" [textContent]="t('timezone.region.' + group.region)" aria-hidden="true"></div>
+          @for (entry of group.items; track entry.zone) {
+            <div [class]="itemClass" [closeOnSelect]="true" [value]="entry.zone" uiMenuRadioItem>
+              <span>
+                {{ entry.city }}
+                <span class="ms-1 inline" *uiMenuItemIndicator>
+                  <svg class="inline" [lucideIcon]="Check" [size]="14"></svg>
+                </span>
+              </span>
+              <span class="text-xs opacity-70">{{ timeIn(entry.zone) }} · {{ entry.offset }}</span>
+            </div>
+          }
+        </div>
+      }
+    </div>
   </div>
-</div>
+</ng-container>

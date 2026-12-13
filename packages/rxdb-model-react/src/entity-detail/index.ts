@@ -3,4 +3,10 @@
  *
  * @module entity-detail
  */
-export { EntityDetail, type EntityDetailDialogData, type EntityDetailProps } from './entity-detail.js';
+export {
+  EntityCreateDialog,
+  EntityDetail,
+  type EntityCreateDialogProps,
+  type EntityDetailDialogData,
+  type EntityDetailProps
+} from './entity-detail.js';

@@ -1,0 +1,59 @@
+{
+  "data": {
+    "withReset": {
+      "prepared": {
+        "edits": [
+          "1b973789-e86f-4ecb-bf7c-4d430ea16726",
+          "1b973789-e86f-4ecb-bf7c-4d430ea16726",
+          "1b973789-e86f-4ecb-bf7c-4d430ea16726"
+        ],
+        "undoableBeforeStep": [1, 1, 1],
+        "undoCountAfter": 0
+      },
+      "afterRefresh": {
+        "undoCount": 0,
+        "changedByUndo": false,
+        "branch": "other"
+      },
+      "onEditedBranch": {
+        "undoCount": 0,
+        "changedByUndo": false,
+        "branch": "work"
+      },
+      "resetOnOpen": {
+        "undoCount": 0,
+        "changedByUndo": false,
+        "branch": "work"
+      }
+    },
+    "control": {
+      "prepared": {
+        "edits": [
+          "798a2464-76b6-4cb5-bd99-af63c1cea2ed",
+          "798a2464-76b6-4cb5-bd99-af63c1cea2ed",
+          "798a2464-76b6-4cb5-bd99-af63c1cea2ed"
+        ],
+        "undoableBeforeStep": [1, 2, 3],
+        "undoCountAfter": 0
+      },
+      "afterRefresh": {
+        "undoCount": 0,
+        "changedByUndo": false,
+        "branch": "other"
+      },
+      "onEditedBranch": {
+        "undoCount": 0,
+        "changedByUndo": false,
+        "branch": "work"
+      },
+      "resetOnOpen": {
+        "undoCount": 0,
+        "changedByUndo": false,
+        "branch": "work"
+      }
+    },
+    "passesWithoutReopenReset": true,
+    "passesWithReopenReset": true
+  },
+  "measuredAt": "2026-12-01T02:28:05.321Z"
+}

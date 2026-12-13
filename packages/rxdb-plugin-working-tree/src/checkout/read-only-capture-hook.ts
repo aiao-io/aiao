@@ -42,5 +42,7 @@ export const createReadOnlyCaptureHook = (): WorkingTreeCaptureHook => ({
   },
   gateExternalNotify: entityName => {
     throw new RxDBReadOnlyError('notifyExternalUpdate', entityName);
-  }
+  },
+  // 只读实例的公开写入口在碰事务之前就以只读拒绝；走到这里说明有人绕过了那一层，同样按只读拒绝
+  assertWritePreconditions: () => Promise.reject(new RxDBReadOnlyError('assertWritePreconditions'))
 });

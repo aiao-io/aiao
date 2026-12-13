@@ -1,7 +1,7 @@
 ---
 id: US-515
 title: 变更管理（ECN）驱动的生效期
-status: In Review
+status: Done
 priority: Low
 epic: epic-009-bom-domain-model
 created: 2026-09-22

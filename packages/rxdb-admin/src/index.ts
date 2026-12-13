@@ -4,6 +4,8 @@
  */
 export * from './bootstrap.js';
 export * from './i18n/index.js';
+export * from './layout/docked-panel.js';
+export * from './layout/header-density.js';
 export * from './layout/layout-state.js';
 export * from './layout/menu.js';
 export * from './layout/sidebar-drag.js';
@@ -20,8 +22,11 @@ export * from './preferences/types.js';
 export * from './shell/index.js';
 export * from './shortcuts/combo.js';
 export * from './shortcuts/registry.js';
+export * from './sortable/sortable-list.js';
 export * from './storage.js';
 export * from './store.js';
+export { bindTabbarDrag } from './tabs/tabbar-drag.js';
+export { bindTabbarOverflow, type TabbarOverflow } from './tabs/tabbar-overflow.js';
 export * from './tabs/tabs-ops.js';
 export * from './tabs/tabs-store.js';
 export * from './theme/style.js';
@@ -31,4 +36,5 @@ export * from './widgets/fullscreen.js';
 export * from './widgets/lock.js';
 export * from './widgets/timezone.js';
 export * from './widgets/watermark.js';
+export * from './widgets/widget-catalog.js';
 export * from './widgets/widget-order.js';

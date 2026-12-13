@@ -7,7 +7,7 @@
  * 直接调用组件方法的覆盖点。
  */
 import type { FieldMetadata, SchemaInfo, ValidationResult } from '@aiao/rxdb-model';
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import { Activity, StrictMode, type JSX } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { QueryBuilder, type RxDBQueryOutput } from '../../../query-builder/query-builder/query-builder';
@@ -116,17 +116,50 @@ describe('QueryBuilder（真实组件）', () => {
     expect(host.container.textContent).toContain('还没有任何查询条件');
   });
 
-  it('Escape 键在有规则时清空，无规则时不拦截', () => {
+  it('Escape 不清空条件，也不拦截（交给外层弹层关闭）', () => {
     addFirstRule(host);
     const builder = host.container.querySelector('.rxdb-query-builder') as HTMLElement;
+    const picker = builder.querySelector('.rxdb-query-rule [data-rxdb-query-picker]') as HTMLElement;
 
-    // fireEvent 返回 false 表示事件被 preventDefault 拦截
-    const withRules = fireEvent.keyDown(builder, { key: 'Escape' });
-    expect(withRules).toBe(false);
-    expect(host.container.textContent).toContain('还没有任何查询条件');
+    // fireEvent 返回 true 表示没有被 preventDefault 拦截
+    expect(fireEvent.keyDown(picker, { key: 'Escape' })).toBe(true);
+    expect(fireEvent.keyDown(builder, { key: 'Escape' })).toBe(true);
+    expect(builder.querySelectorAll('.rxdb-query-rule')).toHaveLength(1);
+  });
 
-    const withoutRules = fireEvent.keyDown(builder, { key: 'Escape' });
-    expect(withoutRules).toBe(true);
+  it('标题栏（标题、条件数、清空）在滚动区之外，固定在顶部', () => {
+    addFirstRule(host);
+    fireEvent.click(
+      [...host.container.querySelectorAll('button')].find(b => b.textContent?.includes('+ 条件')) as HTMLElement
+    );
+    const header = host.container.querySelector('[data-rxdb-query-header]') as HTMLElement;
+    const scroll = host.container.querySelector('[data-rxdb-query-scroll]') as HTMLElement;
+    expect(header.textContent).toContain('查询条件');
+    expect(header.querySelector('[data-rxdb-rule-count]')?.textContent).toBe('2');
+    expect(header.querySelector('[aria-label="清空所有查询条件"]')).toBeTruthy();
+    expect(scroll.contains(header)).toBe(false);
+    expect(scroll.classList.contains('overflow-y-auto')).toBe(true);
+    expect(scroll.querySelectorAll('.rxdb-query-rule')).toHaveLength(2);
+  });
+
+  it('根分组的工具栏（且 / 或、+ 条件、+ 分组）在滚动区里吸顶', () => {
+    addFirstRule(host);
+    const rootToolbar = host.container.querySelector('[data-rxdb-group-toolbar]') as HTMLElement;
+    expect(rootToolbar.textContent).toContain('+ 条件');
+    expect(rootToolbar.classList.contains('sticky')).toBe(true);
+    expect(rootToolbar.classList.contains('top-0')).toBe(true);
+  });
+
+  it('新增条件后聚焦它的字段选择器', async () => {
+    addFirstRule(host);
+    fireEvent.click(
+      [...host.container.querySelectorAll('button')].find(b => b.textContent?.includes('+ 条件')) as HTMLElement
+    );
+    const rules = host.container.querySelectorAll<HTMLElement>('.rxdb-query-rule');
+    const newest = rules[rules.length - 1];
+    await waitFor(() => {
+      expect(document.activeElement).toBe(newest.querySelector('[data-rxdb-query-picker]'));
+    });
   });
 
   it('「+ 分组」建子组，删除组按钮删掉它', () => {

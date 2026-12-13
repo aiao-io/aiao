@@ -58,10 +58,10 @@ const readPatch = (value: unknown): StoredPatch | undefined => {
 };
 
 /**
- * 在当前事务中读取一层提交的原始内容，保留编码态指纹口径。
+ * 在当前事务中读取一批提交的原始内容，保留编码态指纹口径。
  *
  * @param executor - 当前事务的执行器
- * @param commitIds - 当前非空遍历层的提交 ID
+ * @param commitIds - 本批提交的 ID；守卫每批至多十六个，可以跨遍历层
  * @returns 不进入实体缓存的持久化内容；兼容 PostgreSQL JSONB 与 SQLite JSON 文本。
  *   JSON 文本解析不了的行不抛错，以 {@link CommitIntegrityRow.unreadable} 交回，由守卫报成提交图损坏。
  */

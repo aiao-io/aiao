@@ -5,15 +5,18 @@ import type {
   EntityTableRecord,
   HeaderPositionChange,
   PendingWrite,
+  RestoreRowFocusOptions,
   RowMoveEvent
 } from '@aiao/rxdb-model';
 import {
   CellTooltipManager,
+  EntityRowNavigator,
   ROW_SERIES_COL_OFFSET,
   TableClipboardManager,
   collectDeleteWrites,
   collectReorderedIds,
   completeTableEdit,
+  createEntityRowNavigator,
   createListTable,
   createTheme,
   getCSSVariables,
@@ -46,6 +49,7 @@ import {
   untracked,
   viewChild
 } from '@angular/core';
+import { Toast, ToastRegion, ToastTitle, createToaster } from '@ui-sdk/angular/toast';
 import type { ListTableConstructorOptions } from '@visactor/vtable';
 import * as VTable from '@visactor/vtable';
 import { useModelI18n } from '../../i18n';
@@ -59,12 +63,13 @@ import { ENTITY_TABLE_CONFIG } from '../config';
  * - 剪贴板操作（Ctrl+C/V，TSV 格式）
  * - 拖拽排序
  * - 键盘导航（Enter 切换开关，Delete 清空单元格）
+ * - 行级键盘入口（画布之外的无障碍行：逐行定位、Enter 查看、删除按钮，US-546）
  * - 主题系统（daisyUI CSS 变量）
  * - 校验错误 tooltip
  */
 @Component({
   selector: 'rxdb-entity-table',
-  imports: [],
+  imports: [Toast, ToastRegion, ToastTitle],
   templateUrl: './entity-table.component.html',
   styleUrl: './entity-table.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -96,8 +101,12 @@ export class EntityTableComponent implements OnDestroy, EntityTableHandle {
   readonly #detectedDarkMode = signal(false);
   #stopObservingTheme: (() => void) | null = null;
   #container: HTMLElement | null = null;
+  #rowNavigator: EntityRowNavigator | null = null;
+  protected readonly readonlyEditToast = createToaster({ duration: 3000 });
 
   readonly tableContainer = viewChild<ElementRef<HTMLDivElement>>('tableContainer');
+  /** 行级键盘入口的宿主：在画布挂载容器之外，键盘事件不进画布的 keydown 处理（US-546）。 */
+  readonly rowNavHost = viewChild<ElementRef<HTMLDivElement>>('rowNavHost');
 
   // ── 输入 ──────────────────────────────────────────────────────────
   readonly records = input.required<EntityTableRecord[]>();
@@ -119,7 +128,9 @@ export class EntityTableComponent implements OnDestroy, EntityTableHandle {
 
   // ── 输出 ──────────────────────────────────────────────────────────
   readonly cellChanged = output<CellChangeEvent>();
+  /** 行删除（delete-action 图标，或行级键盘入口的删除按钮）。 */
   readonly rowDeleted = output<EntityTableRecord>();
+  /** 非删除类图标点击（行级键盘入口的 Enter 与查看按钮交出 `view-action`）。 */
   readonly iconClicked = output<{ name: string; record: EntityTableRecord }>();
   readonly batchUpdated = output<BatchChangeItem[]>();
   readonly rowReordered = output<string[]>();
@@ -178,6 +189,7 @@ export class EntityTableComponent implements OnDestroy, EntityTableHandle {
           }
           return;
         }
+        this.#rowNavigator?.update(records, columns as Record<string, unknown>[]);
         const columnsChanged = columns !== this.#prevColumns;
         if (columnsChanged) {
           updateTableRecords(this.#tableInstance, records, this.#prevColumns ?? columns, columns);
@@ -225,8 +237,18 @@ export class EntityTableComponent implements OnDestroy, EntityTableHandle {
     }
   }
 
+  /**
+   * 关闭由行级键盘入口打开的详情或删除确认之后，把焦点放回原来那一行（按记录标识）。
+   *
+   * @param options 回位选项；`removed: true` 表示这条记录已确认删除，焦点落到相邻行
+   */
+  restoreRowFocus(options?: RestoreRowFocusOptions): void {
+    this.#rowNavigator?.restoreFocus(options);
+  }
+
   ngOnDestroy(): void {
     this.#destroyed = true;
+    this.readonlyEditToast.dismiss();
     this.#tooltip.cleanup();
     this.#stopObservingTheme?.();
     this.#stopObservingTheme = null;
@@ -236,6 +258,8 @@ export class EntityTableComponent implements OnDestroy, EntityTableHandle {
     }
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
+    this.#rowNavigator?.destroy();
+    this.#rowNavigator = null;
     if (this.#tableInstance) {
       completeTableEdit(this.#tableInstance);
       this.#tableInstance.release();
@@ -253,7 +277,8 @@ export class EntityTableComponent implements OnDestroy, EntityTableHandle {
       this.columns(),
       this.#resolvedDarkMode(),
       this.tableOptions(),
-      this.modelI18n
+      this.modelI18n,
+      message => this.readonlyEditToast.info(message, { id: 'readonly-edit' })
     );
     this.#tableInstance = table;
     this.#prevRecords = records;
@@ -302,10 +327,17 @@ export class EntityTableComponent implements OnDestroy, EntityTableHandle {
     table.on('icon_click', (args: { name: string; col: number; row: number }) => {
       completeTableEdit(table);
       const record = table.getRecordByCell(args.col, args.row) as EntityTableRecord | undefined;
-      if (!record) return;
-      if (args.name === 'delete-action') this.rowDeleted.emit(record);
-      else this.iconClicked.emit({ name: args.name, record });
+      if (record) this.#dispatchIcon(args.name, record);
     });
+    this.#rowNavigator = createEntityRowNavigator({
+      host: this.rowNavHost()!.nativeElement,
+      table,
+      idField: this.idField(),
+      i18n: this.modelI18n,
+      onAction: (name, record) => this.#dispatchIcon(name, record),
+      loadMore: () => this.#requestMore()
+    });
+    this.#rowNavigator.update(this.records(), this.columns() as Record<string, unknown>[]);
     table.on('mouseenter_cell', (args: { col: number; row: number }) => this.#showCellError(args.col, args.row));
     table.on('mouseleave_cell', () => this.#tooltip.hide(v => this.#cellTooltip.set(v)));
     table.on('selected_cell', (args: { col: number; row: number }) => {
@@ -330,12 +362,7 @@ export class EntityTableComponent implements OnDestroy, EntityTableHandle {
         (args.scrollRatioY ?? 0) > 0.9 &&
         !this.loadingMore()
       ) {
-        const fn = this.loadMore();
-        if (fn) {
-          fn();
-        } else {
-          this.scrollNearBottom.emit();
-        }
+        this.#requestMore();
       }
     });
 
@@ -353,6 +380,19 @@ export class EntityTableComponent implements OnDestroy, EntityTableHandle {
         e
       );
     container.addEventListener('keydown', this.#containerKeydownHandler);
+  }
+
+  /** 行内操作分发：画布图标点击与行级键盘入口走同一条路径。 */
+  #dispatchIcon(name: string, record: EntityTableRecord): void {
+    if (name === 'delete-action') this.rowDeleted.emit(record);
+    else this.iconClicked.emit({ name, record });
+  }
+
+  /** 请求下一批：优先 loadMore，未提供时输出 scrollNearBottom。 */
+  #requestMore(): void {
+    const fn = this.loadMore();
+    if (fn) fn();
+    else this.scrollNearBottom.emit();
   }
 
   #getColDef(col: number): Record<string, unknown> | undefined {

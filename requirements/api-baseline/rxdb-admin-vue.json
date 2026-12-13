@@ -54,6 +54,10 @@
         "kind": "value"
       },
       {
+        "name": "HeaderWidgetsProps",
+        "kind": "type"
+      },
+      {
         "name": "interceptNavigation",
         "kind": "value"
       },
@@ -74,6 +78,10 @@
         "kind": "value"
       },
       {
+        "name": "RenderHeaderWidget",
+        "kind": "type"
+      },
+      {
         "name": "RenderMenuExtra",
         "kind": "type"
       },
@@ -84,6 +92,10 @@
       {
         "name": "SidebarProps",
         "kind": "type"
+      },
+      {
+        "name": "StatusBar",
+        "kind": "value"
       },
       {
         "name": "Tabbar",

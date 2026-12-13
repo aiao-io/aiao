@@ -2,6 +2,7 @@ import type { RxDB } from '@aiao/rxdb';
 import { describe, expect, it, vi } from 'vitest';
 import { SupabaseDataError } from '../errors.js';
 import { RxDBAdapterSupabase } from '../RxDBAdapterSupabase.js';
+import { syncedInstanceFields } from './synced-instance.js';
 
 interface QueryResponse {
   data: Record<string, unknown>[] | null;
@@ -12,7 +13,7 @@ interface QueryResponse {
 function createRxdb(): RxDB {
   return {
     context: { clientId: 'branch-contract-client' },
-    config: { entities: [] },
+    ...syncedInstanceFields(),
     schemaManager: { getEntityMetadata: vi.fn() },
     dispatchEvent: vi.fn(),
     // 适配器每次往返都往这儿报结局；本套件不判可达性，用桩避免真 monitor 的退避定时器漏进下个用例

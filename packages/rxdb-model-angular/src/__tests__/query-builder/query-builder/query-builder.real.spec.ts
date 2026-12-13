@@ -1,7 +1,7 @@
 import { PropertyType } from '@aiao/rxdb';
 import type { FieldMetadata, SchemaInfo, ValidationResult } from '@aiao/rxdb-model';
 import { TestBed } from '@angular/core/testing';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   QueryBuilderComponent,
   type RxDBQueryOutput
@@ -116,16 +116,60 @@ describe('QueryBuilderComponent（真实组件）', () => {
     expect(host.component.hasRules()).toBeFalsy();
   });
 
-  it('Escape 键在有规则时清空，无规则时不拦截', () => {
+  it('Escape 不清空条件，也不拦截（交给外层弹层关闭）', () => {
     host.component.addFirstRule();
-    const withRules = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
-    host.component.onKeyDown(withRules);
-    expect(withRules.defaultPrevented).toBe(true);
-    expect(host.component.hasRules()).toBeFalsy();
+    host.fixture.detectChanges();
+    const builder = host.fixture.nativeElement.querySelector('.rxdb-query-builder') as HTMLElement;
+    const picker = builder.querySelector('.rxdb-query-rule [data-rxdb-query-picker]') as HTMLElement;
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    picker.dispatchEvent(event);
+    host.fixture.detectChanges();
+    expect(event.defaultPrevented).toBe(false);
+    expect(host.component.rootGroup()?.rules.length).toBe(1);
+  });
 
-    const withoutRules = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
-    host.component.onKeyDown(withoutRules);
-    expect(withoutRules.defaultPrevented).toBe(false);
+  it('标题栏（标题、条件数、清空）在滚动区之外，固定在顶部', () => {
+    host.component.addFirstRule();
+    host.fixture.detectChanges();
+    const addRule = [...host.fixture.nativeElement.querySelectorAll('button')].find((button: HTMLElement) =>
+      button.textContent?.includes('+ 条件')
+    ) as HTMLElement;
+    addRule.click();
+    host.fixture.detectChanges();
+    const root = host.fixture.nativeElement as HTMLElement;
+    const header = root.querySelector('[data-rxdb-query-header]') as HTMLElement;
+    const scroll = root.querySelector('[data-rxdb-query-scroll]') as HTMLElement;
+    expect(header.textContent).toContain('查询条件');
+    expect(header.querySelector('[data-rxdb-rule-count]')?.textContent?.trim()).toBe('2');
+    expect(header.querySelector('[aria-label="清空所有查询条件"]')).toBeTruthy();
+    expect(scroll.contains(header)).toBe(false);
+    expect(scroll.classList.contains('overflow-y-auto')).toBe(true);
+    expect(scroll.querySelectorAll('.rxdb-query-rule')).toHaveLength(2);
+  });
+
+  it('根分组的工具栏（且 / 或、+ 条件、+ 分组）在滚动区里吸顶', () => {
+    host.component.addFirstRule();
+    host.fixture.detectChanges();
+    const rootToolbar = host.fixture.nativeElement.querySelector('[data-rxdb-group-toolbar]') as HTMLElement;
+    expect(rootToolbar.textContent).toContain('+ 条件');
+    expect(rootToolbar.classList.contains('sticky')).toBe(true);
+    expect(rootToolbar.classList.contains('top-0')).toBe(true);
+  });
+
+  it('新增条件后聚焦它的字段选择器', async () => {
+    document.body.appendChild(host.fixture.nativeElement);
+    host.component.addFirstRule();
+    host.fixture.detectChanges();
+    host.component.onAddRule({
+      parentId: host.component.rootGroup()!.id,
+      rule: { field: 'views', operator: '=', value: 1 }
+    });
+    host.fixture.detectChanges();
+    const rules = (host.fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('.rxdb-query-rule');
+    const newest = rules[rules.length - 1];
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(newest.querySelector('[data-rxdb-query-picker]'));
+    });
   });
 
   it('onAddGroup 建子组，onRemoveItem 删掉它', () => {

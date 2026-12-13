@@ -1,7 +1,7 @@
 ---
 id: US-519
 title: 扩展属性：jsonb 值 + attr_def 元数据 + 热字段提升
-status: In Review
+status: Done
 priority: Low
 epic: epic-009-bom-domain-model
 created: 2026-09-22

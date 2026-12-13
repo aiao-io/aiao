@@ -581,6 +581,17 @@ const UNSUPPORTED_PERMISSION_REASONS: ReadonlyMap<unknown, string> = new Map([
  */
 export type PermissionRuleRestrictionLookup = (repository: string) => string | undefined;
 
+/**
+ * 元数据校验要核对的实例配置（US-039）：只用到库级作用域
+ *
+ * @remarks
+ * 传实例的 `rxdb.config` 即可；`access` 缺省表示实例没给库级作用域键。
+ */
+export interface EntityMetadataValidationInstance {
+  /** 实例的 `RxDBOptions.access` */
+  readonly access?: { readonly scope: string } | undefined;
+}
+
 /** 判定规则形式能不能落在这个实体上要用到的上下文 */
 interface PermissionRuleContext {
   readonly metadata: EntityMetadata;
@@ -672,17 +683,26 @@ interface AccessIssue {
   readonly message: string;
 }
 
+/** `access.scope` 取库级作用域的写法（US-039） */
+const DATABASE_SCOPE = 'database';
+
 /** `access.scope` 自身的形状违规；合法为 `null` */
 const scopeShapeIssue = (scope: unknown): AccessIssue | null => {
+  if (scope === DATABASE_SCOPE) return null;
   if (!isPlainRecord(scope)) {
     return {
       field: 'access.scope',
-      message: `scope 必须是普通对象，形如 { property, prefix }，实际为 ${JSON.stringify(scope)}`
+      message:
+        `scope 只能是 '${DATABASE_SCOPE}'（取库级作用域）或普通对象 { property, prefix }（按行的属性取），` +
+        `实际为 ${JSON.stringify(scope)}`
     };
   }
   const unknownKeys = Object.keys(scope).filter(key => key !== 'property' && key !== 'prefix');
   if (unknownKeys.length > 0) {
-    return { field: 'access.scope', message: `不接受键 ${unknownKeys.join('、')}：只有 property / prefix` };
+    return {
+      field: 'access.scope',
+      message: `不接受键 ${unknownKeys.join('、')}：只有 property / prefix；要取库级作用域写 scope: '${DATABASE_SCOPE}'`
+    };
   }
   if (typeof scope['property'] !== 'string' || scope['property'].length === 0) {
     return {
@@ -730,8 +750,28 @@ const scopePropertyIssue = (metadata: EntityMetadata, name: string): string | nu
   return null;
 };
 
-/** 校验行所属作用域的声明（US-029）：形状在前，属性在后 */
-const validateAccess = (collector: ViolationCollector, metadata: EntityMetadata): void => {
+/**
+ * 库级作用域落不到这个实例上的原因；能落为 `null`（US-039）
+ *
+ * @remarks
+ * 不按实例校验（只校验装饰器声明）时不判：作用域键属于打开库的那个实例，不在实体元数据里。
+ */
+const databaseScopeIssue = (instance: EntityMetadataValidationInstance | undefined): string | null => {
+  if (instance === undefined) return null;
+  const scope = instance.access?.scope;
+  if (typeof scope === 'string' && scope.length > 0) return null;
+  return (
+    `实体取库级作用域（scope: '${DATABASE_SCOPE}'），实例却没给作用域键：` +
+    `打开库时在 RxDBOptions.access.scope 里给出，如 'team:<teamId>'`
+  );
+};
+
+/** 校验行所属作用域的声明（US-029、US-039）：形状在前，属性或实例的作用域键在后 */
+const validateAccess = (
+  collector: ViolationCollector,
+  metadata: EntityMetadata,
+  instance: EntityMetadataValidationInstance | undefined
+): void => {
   const access: unknown = metadata.access;
   if (access === undefined) return;
   const issue = accessShapeIssue(access);
@@ -739,9 +779,12 @@ const validateAccess = (collector: ViolationCollector, metadata: EntityMetadata)
     collector.add(issue.field, 'invalidAccess', issue.message);
     return;
   }
-  const property = (access as { scope: { property: string } }).scope.property;
-  const propertyIssue = scopePropertyIssue(metadata, property);
-  if (propertyIssue) collector.add('access.scope.property', 'invalidAccess', propertyIssue);
+  const scope = (access as { scope: { property: string } | typeof DATABASE_SCOPE }).scope;
+  const scopeIssue =
+    scope === DATABASE_SCOPE ? databaseScopeIssue(instance) : scopePropertyIssue(metadata, scope.property);
+  if (scopeIssue) {
+    collector.add(scope === DATABASE_SCOPE ? 'access.scope' : 'access.scope.property', 'invalidAccess', scopeIssue);
+  }
 };
 
 /** 手动排序键所在的字段名；固定，不可配置 */
@@ -957,6 +1000,8 @@ const validateAdvancedIndexes = (collector: ViolationCollector, metadata: Entity
  *   省略即核心不认识任何仓储限制
  * @param isPermissionRuleUnsupported - 仓储级规则形式限制查询，见 {@link PermissionRuleRestrictionLookup}。
  *   省略即核心不认识任何仓储限制
+ * @param instance - 实例配置里与校验相关的部分（`access`，US-039）；给了就核对取库级作用域的实体有没有作用域键，
+ *   省略即只看实体自己的声明
  * @returns 排序后的违规列表；无违规时为空数组
  *
  * @example
@@ -969,7 +1014,8 @@ export function validateEntityMetadata(
   metadata: EntityMetadata,
   databaseSync?: SyncOptions | EntitySyncResolver,
   isSyncTypeUnsupported?: SyncTypeRestrictionLookup,
-  isPermissionRuleUnsupported?: PermissionRuleRestrictionLookup
+  isPermissionRuleUnsupported?: PermissionRuleRestrictionLookup,
+  instance?: EntityMetadataValidationInstance
 ): readonly EntityMetadataValidationError[] {
   const collector = new ViolationCollector(metadata.namespace, metadata.name);
   const resolver = toEntitySyncResolver(databaseSync);
@@ -977,7 +1023,7 @@ export function validateEntityMetadata(
   metadata.computedPropertyMap.forEach(property => validateProperty(collector, property));
   metadata.relationMap.forEach(relation => validateRelation(collector, relation));
   validateSyncStrategy(collector, metadata, resolver, isSyncTypeUnsupported);
-  validateAccess(collector, metadata);
+  validateAccess(collector, metadata, instance);
   validatePermissions(collector, { metadata, sync: resolver.resolve(metadata), isPermissionRuleUnsupported });
   validateManualOrder(collector, metadata);
   validateChecks(collector, metadata);
@@ -1009,16 +1055,18 @@ export function formatMetadataViolations(errors: readonly EntityMetadataValidati
  * @param databaseSync - 数据库级 `rxdb.config.sync`，或实例解析器 `rxdb.entitySync`（含实例覆盖）
  * @param isSyncTypeUnsupported - 仓储级同步策略限制查询，见 {@link SyncTypeRestrictionLookup}
  * @param isPermissionRuleUnsupported - 仓储级规则形式限制查询，见 {@link PermissionRuleRestrictionLookup}
+ * @param instance - 实例配置里与校验相关的部分，见 {@link validateEntityMetadata}
  */
 export function validateEntityMetadataSet(
   metadataList: readonly EntityMetadata[],
   databaseSync?: SyncOptions | EntitySyncResolver,
   isSyncTypeUnsupported?: SyncTypeRestrictionLookup,
-  isPermissionRuleUnsupported?: PermissionRuleRestrictionLookup
+  isPermissionRuleUnsupported?: PermissionRuleRestrictionLookup,
+  instance?: EntityMetadataValidationInstance
 ): readonly EntityMetadataValidationError[] {
   return metadataList
     .flatMap(metadata =>
-      validateEntityMetadata(metadata, databaseSync, isSyncTypeUnsupported, isPermissionRuleUnsupported)
+      validateEntityMetadata(metadata, databaseSync, isSyncTypeUnsupported, isPermissionRuleUnsupported, instance)
     )
     .sort(compareViolations);
 }

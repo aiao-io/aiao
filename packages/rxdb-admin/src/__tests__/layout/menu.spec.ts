@@ -84,6 +84,38 @@ describe('findMenuPath', () => {
     expect(findMenuPath(nested, '/a/b/c').map(node => node.id)).toEqual(['g', 'ab']);
     expect(findMenuPath(nested, '/a/x').map(node => node.id)).toEqual(['a']);
   });
+
+  it('别名：列表页的详情在另一个前缀下（/pulls 与 /pull/:id）时仍归这一项；按路径段匹配，精度取命中的那一个', () => {
+    const nodes: MenuNode<string>[] = [
+      {
+        id: 'collab',
+        label: '协作',
+        children: [{ id: 'pulls', label: '变更请求', route: '/pulls', aliases: ['/pull'], icon: 'pr' }]
+      },
+      { id: 'special', label: '特别', route: '/pull/special' }
+    ];
+    expect(findMenuPath(nodes, '/pull/42?tab=files').map(node => node.id)).toEqual(['collab', 'pulls']);
+    expect(findMenuPath(nodes, '/pulls?state=closed').map(node => node.id)).toEqual(['collab', 'pulls']);
+    expect(findMenuPath(nodes, '/pull')).toHaveLength(2);
+    // 不是路径边界的前缀不算；更长的路由仍然优先
+    expect(findMenuPath(nodes, '/pullx/1')).toEqual([]);
+    expect(findMenuPath(nodes, '/pull/special/1').map(node => node.id)).toEqual(['special']);
+    // 标题、面包屑与图标都取这一项；面包屑的地址仍是它自己的路由（别名只用于匹配）
+    expect(menuTitleOf(nodes, '/pull/42')).toBe('变更请求');
+    expect(buildBreadcrumb(nodes, '/pull/42').at(-1)).toEqual({
+      id: 'pulls',
+      label: '变更请求',
+      icon: 'pr',
+      route: '/pulls'
+    });
+    expect(flattenMenu(nodes).map(node => node.route)).toEqual(['/pulls', '/pull/special']);
+  });
+
+  it('别名是根路径时不吞掉其他地址', () => {
+    const nodes: MenuNode[] = [{ id: 'x', label: 'X', route: '/x', aliases: ['/'] }];
+    expect(findMenuPath(nodes, '/y')).toEqual([]);
+    expect(findMenuPath(nodes, '/x/1').map(node => node.id)).toEqual(['x']);
+  });
 });
 
 describe('flattenMenu / menuTitleOf / findActiveRoot / landingRoute', () => {
@@ -141,18 +173,15 @@ describe('activeGroupIds / toggleGroup', () => {
   });
 
   it('展开 / 收起', () => {
-    const opened = toggleGroup(new Set(), 'a', ['a', 'b'], false);
+    const opened = toggleGroup(new Set(), 'a');
     expect([...opened]).toEqual(['a']);
-    expect([...toggleGroup(opened, 'a', ['a', 'b'], false)]).toEqual([]);
+    expect([...toggleGroup(opened, 'a')]).toEqual([]);
   });
 
-  it('手风琴：同级只保留一个展开，不影响其他层级', () => {
-    const next = toggleGroup(new Set(['a', 'x']), 'b', ['a', 'b'], true);
-    expect([...next].sort()).toEqual(['b', 'x']);
-  });
-
-  it('非手风琴：同级可同时展开', () => {
-    expect([...toggleGroup(new Set(['a']), 'b', ['a', 'b'], false)].sort()).toEqual(['a', 'b']);
+  it('各分组互不影响：展开一个不会收起其他已展开的分组，也不改动入参', () => {
+    const open = new Set(['a', 'x']);
+    expect([...toggleGroup(open, 'b')].sort()).toEqual(['a', 'b', 'x']);
+    expect([...open].sort()).toEqual(['a', 'x']);
   });
 });
 

@@ -18,6 +18,10 @@
         "kind": "type"
       },
       {
+        "name": "BranchSwitchInterruptedError",
+        "kind": "both"
+      },
+      {
         "name": "compute_switch_branch_actions",
         "kind": "value"
       },
@@ -47,6 +51,10 @@
       },
       {
         "name": "keep_table_set_actions",
+        "kind": "value"
+      },
+      {
+        "name": "MAX_SWITCH_ACTION_ATTEMPTS",
         "kind": "value"
       },
       {

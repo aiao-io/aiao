@@ -2,8 +2,21 @@ import '@analogjs/vitest-angular/setup-snapshots';
 import { setupTestBed } from '@analogjs/vitest-angular/setup-testbed';
 import '@analogjs/vitest-angular/setup-zone';
 import '@angular/compiler';
+import { beforeEach, vi } from 'vitest';
 
 setupTestBed({ zoneless: false });
+
+Object.defineProperty(performance, 'getEntriesByType', { configurable: true, value: (): PerformanceEntry[] => [] });
+
+class TestResizeObserver {
+  observe = vi.fn();
+  unobserve = vi.fn();
+  disconnect = vi.fn();
+}
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', TestResizeObserver);
+});
 
 if (!globalThis.crypto?.subtle || !globalThis.crypto.randomUUID) {
   let randomUuidCounter = 0;

@@ -1,32 +1,35 @@
 <rxdb-entity-dialog [title]="dialogTitle()" (closeRequested)="onCancel()">
-  <!-- Tab Bar -->
-  <div class="tabs tabs-border min-h-0 flex-1 overflow-x-auto" role="tablist">
-    @for (tab of tabs(); track tab.key) {
-      <label class="tab">
-        <input
+  <div class="flex min-h-0 flex-1 flex-col" [value]="activeTabKey()" (beforeValueChange)="requestTab($event)" uiTabs>
+    <div class="tabs tabs-border shrink-0 flex-nowrap overflow-x-auto" [attr.aria-label]="dialogTitle()" uiTabsList>
+      @for (tab of tabs(); track tab.key) {
+        <button
+          class="tab"
           [attr.aria-label]="tab.label"
-          [checked]="tab.key === activeTabKey()"
-          [name]="tabGroupName"
-          (change)="selectTab(tab.key)"
-          role="tab"
-          type="radio"
-        />
-        {{ tab.label }}
-      </label>
+          [class.tab-active]="tab.key === activeTabKey()"
+          [value]="tab.key"
+          uiTabsTab
+        >
+          {{ tab.label }}
+        </button>
+      }
+    </div>
+    @for (tab of tabs(); track tab.key) {
       <div
-        class="tab-content border-base-300 bg-base-100 order-1 flex w-full flex-col"
-        [class.overflow-auto]="tab.type === 'form'"
-        [class.overflow-hidden]="tab.type === 'table'"
-        [class.p-4]="tab.type === 'form'"
-        [hidden]="tab.key !== activeTabKey()"
+        class="border-base-300 bg-base-100 flex min-h-0 w-full flex-col border-t"
+        [class]="tab.type === 'form' ? 'flex-1 overflow-auto p-4' : 'h-[70dvh] flex-auto overflow-hidden'"
+        [value]="tab.key"
+        uiTabsPanel
       >
         @if (tab.type === 'form') {
           <rxdb-entity-form
             [data]="formDataValue"
+            [fieldErrors]="displayedFormErrors?.errors"
             [fields]="formFieldsValue"
             [mode]="formModeValue"
             [relatedEntityProvider]="relatedEntityProviderValue"
+            [relationFieldAction]="relationFieldActionValue"
             [showActions]="!isCreateMode() && !isEditPending()"
+            [submitDisabled]="conflictPending()"
             (fieldChanged)="onFieldChanged($event)"
             (formCancelled)="onFormCancelled()"
             (formSubmitted)="onFormSubmitted($event)"
@@ -45,22 +48,23 @@
             [parentEntity]="parentEntityForRelation()"
             [parentRelationName]="$any(tab).relationName"
             [relationKind]="$any(tab).relationKind"
+            (dirtyChange)="onRelationDirtyChange(tab.key, $event)"
           />
         }
       </div>
     }
   </div>
 
-  <!-- 校验 / 保存错误面板（US-104）：只转发不渲染时用户看不到任何反馈 -->
-  @if (formErrors() !== null || saveError() !== null || loadError() !== null) {
+  @if (conflictView(); as conflict) {
+    <rxdb-entity-write-conflict [view]="conflict" (choose)="chooseConflict($event.field, $event.choice)" />
+  }
+
+  @if (saveError() !== null || loadError() !== null) {
     <div
       class="border-base-300 flex shrink-0 flex-col gap-1 border-t px-4 py-3 text-sm"
       data-testid="entity-detail-errors"
       role="alert"
     >
-      @for (error of displayedFormErrors?.errors ?? []; track error.field + ':' + error.message) {
-        <span class="text-error">{{ error.message }}</span>
-      }
       @if (saveError() !== null) {
         <span class="text-error">{{ saveError() }}</span>
       }
@@ -73,9 +77,11 @@
   <!-- 保存/取消按钮在 tabs 下方：create 模式两者都有；编辑实体未就绪（加载中或失败）时只留取消 -->
   @if (isCreateMode() || isEditPending()) {
     <div class="border-base-300 flex shrink-0 justify-end gap-2 border-t px-4 py-3">
-      <button class="btn" (click)="onCancel()" type="button">{{ t('common.cancel') }}</button>
+      <button class="btn" (action)="onCancel()" type="button" uiButton>{{ t('common.cancel') }}</button>
       @if (isCreateMode()) {
-        <button class="btn btn-primary" (click)="onSave()" type="button">{{ t('common.save') }}</button>
+        <button class="btn btn-primary" [disabled]="conflictPending()" (action)="onSave()" type="button" uiButton>
+          {{ t('common.save') }}
+        </button>
       }
     </div>
   }

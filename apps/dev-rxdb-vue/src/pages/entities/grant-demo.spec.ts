@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { describeSnapshot, findGrantDemoTarget, grantPreset, seedScopedRows } from './grant-demo';
 
 const ENTITIES = [Todo, TenantNote] as unknown as EntityType[];
-const SCOPE = { property: 'tenantId', prefix: 'tenant:' };
+const SCOPE = { kind: 'property', property: 'tenantId', prefix: 'tenant:' } as const;
 
 /** 系统写收到的批：只关心 create 里落了哪些行 */
 interface SeedBatch {

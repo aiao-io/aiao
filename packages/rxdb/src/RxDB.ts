@@ -2,7 +2,7 @@ import { isPromise, LifecycleScope } from '@aiao/utils';
 import { BehaviorSubject, defer, distinctUntilChanged, filter, map, Observable, shareReplay, switchMap } from 'rxjs';
 import type { WorkingTreeCaptureHook } from './capture/capture-interceptor.js';
 import { EntityManager } from './entity/entity-manager.js';
-import { assertSystemEntityPermissions } from './entity/entity-permissions.js';
+import { assertRxDBAccessOptions, assertSystemEntityPermissions } from './entity/entity-permissions.js';
 import { EntityType } from './entity/entity.interface.js';
 import { SyncType } from './entity/metadata-options.interface.js';
 import { selectPrimaryAdapter } from './entity/primary-adapter.js';
@@ -702,6 +702,11 @@ export class RxDB {
     if (options.identity !== undefined) {
       assertRxDBIdentity(options.identity);
       this.#config.identity = { scope: options.identity.scope, subject: options.identity.subject };
+    }
+    // 库级作用域同一个理由（US-039）：构造时校验、取自有副本，调用方的对象不随配置一起被冻结
+    if (options.access !== undefined) {
+      assertRxDBAccessOptions(options.access);
+      this.#config.access = { scope: options.access.scope };
     }
     // 覆盖在这里就校验并快照：早于实体绑定与任何数据库写入，之后调用方改原对象也影响不到本实例。
     // 冻结数组与解析器索引出自同一次快照，共用同一批 `sync` 副本

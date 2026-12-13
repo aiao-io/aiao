@@ -5,6 +5,7 @@ import {
   getEntityMetadata,
   getEntityStatus,
   IRepository,
+  RxDBUniqueViolationError,
   toStorageConstraintViolationError,
   tryGetEntityStatus
 } from '@aiao/rxdb';
@@ -14,6 +15,7 @@ import { update_sql as generate_entity_update_sql } from '../entity/update_sql.j
 import { count_sql as generate_query_count_sql } from '../query/count_sql.js';
 import { find_sql as generate_query_find_sql } from '../query/find_sql.js';
 import { getMonotonicUpdatedAt, RxDBAdapterSqliteError } from '../sqlite-core.utils.js';
+import { get_table_name_by_metadata } from '../table-name-resolver.js';
 import { dispatch_unlogged_removals } from '../unlogged-removal-events.js';
 import { SqliteRepositoryBase } from './SqliteRepositoryBase.js';
 
@@ -81,8 +83,7 @@ export class SqliteRepository<T extends EntityType> extends SqliteRepositoryBase
     try {
       result = await this.adapter.writeQuery(sql, params);
     } catch (error) {
-      // 存储约束违约归一：CHECK → RxDBCheckViolationError、区间排他 → RxDBExclusionViolationError
-      throw toStorageConstraintViolationError(error, this.metadata, [entity as unknown as Record<string, unknown>]);
+      throw this.#normalizeWriteError(error, entity);
     }
     await this.addQueryCache(result, true, mark === undefined ? undefined : new Map([[entity, { submitted, mark }]]));
     return entity;
@@ -100,7 +101,7 @@ export class SqliteRepository<T extends EntityType> extends SqliteRepositoryBase
       try {
         result = await this.adapter.writeQuery(sql, params);
       } catch (error) {
-        throw toStorageConstraintViolationError(error, this.metadata, [entity as unknown as Record<string, unknown>]);
+        throw this.#normalizeWriteError(error, entity);
       }
       await this.mergeQueryCache(result, pending?.apply);
       return entity;
@@ -127,5 +128,19 @@ export class SqliteRepository<T extends EntityType> extends SqliteRepositoryBase
     }
     const meta = getEntityMetadata(entity);
     throw new RxDBAdapterSqliteError(`Remove Error${meta.name}(${entity.id}) not saved local.`);
+  }
+
+  #normalizeWriteError(error: unknown, entity: InstanceType<T>): unknown {
+    if (error instanceof Error) {
+      const conflict = /(?:^|": )UNIQUE constraint failed: ([^\r\n]+)$/.exec(error.message)?.[1];
+      const { metadata } = this;
+      const prefix = `${get_table_name_by_metadata(metadata, this.adapter.tableSet)}.`;
+      const field =
+        conflict?.startsWith(prefix) ? metadata.columnNameToPropertyName.get(conflict.slice(prefix.length)) : undefined;
+      if (field !== undefined && metadata.propertyMap.get(field)?.unique) {
+        return new RxDBUniqueViolationError(metadata.namespace, metadata.name, field, error);
+      }
+    }
+    return toStorageConstraintViolationError(error, this.metadata, [entity as unknown as Record<string, unknown>]);
   }
 }

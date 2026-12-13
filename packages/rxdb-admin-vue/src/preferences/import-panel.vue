@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Button } from '@ui-sdk/vue/button';
+import { Textarea } from '@ui-sdk/vue/textarea';
 import { ref } from 'vue';
 import { useAdminShell, useAdminText } from '../context.js';
 
@@ -31,7 +33,7 @@ const apply = (): void => {
     class="flex flex-col gap-2"
     data-testid="pref-import-panel"
   >
-    <textarea
+    <Textarea
       class="textarea textarea-sm h-28 w-full font-mono"
       :value="text"
       :placeholder="t('prefs.import.placeholder')"
@@ -46,18 +48,18 @@ const apply = (): void => {
       >{{ t('prefs.import.invalid') }}</p
     >
     <div class="flex justify-end gap-2">
-      <button
+      <Button
         type="button"
         class="btn btn-ghost btn-sm"
         @click="emit('done')"
-        >{{ t('prefs.import.cancel') }}</button
+        >{{ t('prefs.import.cancel') }}</Button
       >
-      <button
+      <Button
         type="button"
         class="btn btn-primary btn-sm"
         data-testid="pref-import-apply"
         @click="apply"
-        >{{ t('prefs.import.apply') }}</button
+        >{{ t('prefs.import.apply') }}</Button
       >
     </div>
   </div>

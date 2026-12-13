@@ -1,0 +1,241 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "admin-collaboration",
+  "projectType": "library",
+  "sourceRoot": "rxdb-admin-template/packages/collaboration/src",
+  "tags": ["scope:admin-template", "type:lib", "layer:domain"],
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "eslint . --max-warnings=0"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "vitest run"
+      },
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/rxdb-admin-template/apps/react/src/**/*",
+        "{workspaceRoot}/rxdb-admin-template/apps/angular/src/**/*",
+        "{workspaceRoot}/rxdb-admin-template/apps/vue/src/**/*",
+        "{workspaceRoot}/rxdb-admin-template/apps/react/app.config.json",
+        "{workspaceRoot}/rxdb-admin-template/apps/angular/app.config.json",
+        "{workspaceRoot}/rxdb-admin-template/apps/vue/app.config.json",
+        "{workspaceRoot}/rxdb-admin-template/apps/react/README.md",
+        "{workspaceRoot}/rxdb-admin-template/apps/angular/README.md",
+        "{workspaceRoot}/rxdb-admin-template/apps/vue/README.md",
+        "{workspaceRoot}/rxdb-admin-template/README.md",
+        "{workspaceRoot}/rxdb-admin-template/deploy/README.md",
+        "{workspaceRoot}/rxdb-admin-template/scripts/dev/**/*",
+        "{workspaceRoot}/rxdb-admin-template/deploy/scripts/lib/paths.mjs",
+        "{workspaceRoot}/rxdb-admin-template/schema/**/*",
+        "{workspaceRoot}/rxdb-admin-template/supabase/migrations/**/*",
+        "{workspaceRoot}/packages/rxdb-model-react/src/**/*",
+        "{workspaceRoot}/packages/rxdb-model-angular/src/**/*",
+        "{workspaceRoot}/packages/rxdb-model-vue/src/**/*"
+      ],
+      "dependsOn": ["build-server"]
+    },
+    "build-server": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "tsc -p tsconfig.server.json"
+      }
+    },
+    "build-edge": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "cache": true,
+      "inputs": ["default", "^production"],
+      "outputs": ["{workspaceRoot}/rxdb-admin-template/supabase/functions/admin-collaboration/dist"],
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "node scripts/build-edge.mjs"
+      }
+    },
+    "build-validation-page": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "cache": true,
+      "inputs": ["default", "^production"],
+      "outputs": ["{projectRoot}/dist/validation-page"],
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "node scripts/build-validation-page.mjs"
+      },
+      "metadata": {
+        "description": "ADMIN-US-226 test-only page (esbuild): opens a space database on sqlite-wasm main thread + IndexedDB for the technical validations; served only by the validation entry, never part of the three app builds"
+      }
+    },
+    "serve-api": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "node dist/server/server/main.js"
+      },
+      "dependsOn": ["build-server"],
+      "continuous": true
+    },
+    "serve-edge": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "node scripts/serve-edge.mjs"
+      },
+      "dependsOn": ["build-server", "build-edge"],
+      "continuous": true
+    },
+    "migrate": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "node dist/server/server/bootstrap.js --migrate"
+      },
+      "dependsOn": ["build-server"]
+    },
+    "service-role": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "node dist/server/server/bootstrap.js --service-password"
+      },
+      "dependsOn": ["build-server"]
+    },
+    "bootstrap": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "node dist/server/server/bootstrap.js"
+      },
+      "dependsOn": ["build-server"]
+    },
+    "audit-archive": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "node dist/server/server/bootstrap.js --archive-audit"
+      },
+      "dependsOn": ["build-server"]
+    },
+    "test-integration": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "vitest run --config vitest.integration.config.mts"
+      },
+      "dependsOn": ["build-edge"]
+    },
+    "test-deno": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "node scripts/deno-identity.mjs"
+      }
+    },
+    "benchmark-growth": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "node scripts/workspace-growth-benchmark.mjs"
+      }
+    },
+    "benchmark-edge": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server", "build-edge"],
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "node scripts/edge-resource-benchmark.mjs"
+      }
+    },
+    "benchmark-scale": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server", "build-edge"],
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "node scripts/workbench-scale-benchmark.mjs"
+      },
+      "metadata": {
+        "description": "ADMIN-US-248 AC#1: target-scale re-measurement (50k mainline versions, 10k records) with every measured command through the Edge Function; CI entry is .github/workflows/admin-benchmark.yml"
+      }
+    },
+    "benchmark-direct-push": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "node scripts/direct-push-benchmark.mjs"
+      },
+      "metadata": {
+        "description": "ADMIN-US-226 V6: direct-push composite command (branch, upload, change request, preview with checks, merge) inside one Edge Function request on 10k records / 1000 commits, measured with a measurement-only entry"
+      }
+    },
+    "e2e": {
+      "dependsOn": ["build-server"]
+    },
+    "e2e-deployed": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "playwright test --config playwright.config.ts",
+        "env": {
+          "ADMIN_E2E_TARGET": "deployed"
+        }
+      }
+    },
+    "schema-dry-run": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "node dist/server/server/bootstrap.js --schema-dry-run"
+      },
+      "metadata": {
+        "description": "ADMIN-US-246 步骤三：部署时演练（dry-run）或登记（register）数据模式，执行者是部署身份；需要 ADMIN_OWNER_DATABASE_URL、ADMIN_SCHEMA_FILE、ADMIN_TEAM_ID、ADMIN_APP_ID、ADMIN_RELEASE_ID"
+      }
+    },
+    "schema-register": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "node dist/server/server/bootstrap.js --schema-register"
+      },
+      "metadata": {
+        "description": "ADMIN-US-246 步骤三：部署时演练（dry-run）或登记（register）数据模式，执行者是部署身份；需要 ADMIN_OWNER_DATABASE_URL、ADMIN_SCHEMA_FILE、ADMIN_TEAM_ID、ADMIN_APP_ID、ADMIN_RELEASE_ID"
+      }
+    },
+    "set-quota": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "rxdb-admin-template/packages/collaboration",
+        "command": "node dist/server/server/bootstrap.js --set-quota"
+      },
+      "metadata": {
+        "description": "ADMIN-US-248：部署方设置工作台的配额覆盖值，执行者是部署身份；需要 ADMIN_OWNER_DATABASE_URL、ADMIN_TEAM_ID、ADMIN_APP_ID，可选 ADMIN_QUOTA_MAIN_VERSIONS、ADMIN_QUOTA_STORAGE_BYTES（空即取部署级默认值）与 ADMIN_RELEASE_ID"
+      }
+    }
+  }
+}

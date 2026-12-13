@@ -77,6 +77,52 @@
         "name": "SupabaseUnsupportedPropertyTypeError",
         "kind": "both"
       }
+    ],
+    "./session": [
+      {
+        "name": "SupabaseSession",
+        "kind": "both"
+      },
+      {
+        "name": "SupabaseSessionChannel",
+        "kind": "type"
+      },
+      {
+        "name": "SupabaseSessionError",
+        "kind": "both"
+      },
+      {
+        "name": "SupabaseSessionErrorCode",
+        "kind": "type"
+      },
+      {
+        "name": "SupabaseSessionOptions",
+        "kind": "type"
+      },
+      {
+        "name": "SupabaseSessionSnapshot",
+        "kind": "type"
+      },
+      {
+        "name": "SupabaseSessionStatus",
+        "kind": "type"
+      },
+      {
+        "name": "SupabaseSessionStorage",
+        "kind": "type"
+      },
+      {
+        "name": "SupabaseSessionUser",
+        "kind": "type"
+      },
+      {
+        "name": "SupabaseSignInAction",
+        "kind": "type"
+      },
+      {
+        "name": "SupabaseSignInResult",
+        "kind": "type"
+      }
     ]
   }
 }

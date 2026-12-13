@@ -34,7 +34,6 @@ export const DESKTOP_E2E_PROJECT = 'dev-rxdb-electron-e2e';
  *
  * 分组依据是 main run 47043026314 的 `Run E2E` 实测耗时（秒）：
  *   light   http 150、board 102、supabase 83、devtools-extension 78、p2p 35，合计约 450s
- *   admin   rxdb-admin-template-angular 209、-react 231、-vue 202，合计约 640s
  *   remote  supabase remote 548、p2p remote 226，合计约 770s，且只需拉起一次 Supabase 栈
  * angular 660、react 682、vue 582 与 electron 各自已接近 10 分钟，合并会拉长关键路径，保持独占。
  *
@@ -53,16 +52,30 @@ export const E2E_GROUPS = [
     ]
   },
   {
-    key: 'admin',
-    target: 'e2e',
-    projects: ['rxdb-admin-template-angular-e2e', 'rxdb-admin-template-react-e2e', 'rxdb-admin-template-vue-e2e']
-  },
-  {
     key: 'remote',
     target: 'e2e-remote',
     projects: ['dev-rxdb-supabase-e2e', 'dev-rxdb-p2p-e2e']
   }
 ];
+
+const ADMIN_FULLSTACK_PROJECT = 'rxdb-admin-template-fullstack-e2e';
+const ADMIN_FULLSTACK_FRAMEWORKS = ['react', 'angular', 'vue'];
+
+const adminFullstackJobs = () =>
+  ADMIN_FULLSTACK_FRAMEWORKS.flatMap(framework =>
+    [framework, `${framework}-en`].flatMap((playwrightProject, language) => {
+      const total = language === 0 ? 4 : 2;
+      return Array.from({ length: total }, (_, offset) => ({
+        key: `admin-fullstack-${playwrightProject}-${offset + 1}`,
+        label: `admin ${playwrightProject} ${offset + 1}/${total}`,
+        projects: ADMIN_FULLSTACK_PROJECT,
+        target: 'e2e',
+        supabase: false,
+        playwrightProject,
+        shard: `${offset + 1}/${total}`
+      }));
+    })
+  );
 
 const TARGETS = ['e2e', 'e2e-remote'];
 
@@ -110,6 +123,8 @@ export function planE2eJobs({ local, remote, desktopChanged, groups = E2E_GROUPS
     const pending = new Set(
       byTarget[target].filter(project => project && (project !== DESKTOP_E2E_PROJECT || desktopChanged))
     );
+
+    if (target === 'e2e' && pending.delete(ADMIN_FULLSTACK_PROJECT)) include.push(...adminFullstackJobs());
 
     for (const group of groups.filter(entry => entry.target === target)) {
       const members = group.projects.filter(project => pending.has(project) && project !== DESKTOP_E2E_PROJECT);

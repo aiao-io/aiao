@@ -1,6 +1,8 @@
 import type { MenuNode } from '@aiao/rxdb-admin';
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input, type TemplateRef } from '@angular/core';
 import { LucideDynamicIcon, LucidePanelLeftClose, LucidePanelLeftOpen } from '@lucide/angular';
+import { Button } from '@ui-sdk/angular/button';
 import { injectAdminShell, injectAdminStore, injectAdminText, type AdminIcon } from '../context';
 import { AdminBrandComponent } from './brand.component';
 import { AdminMenuTreeComponent, type MenuExtraTemplate } from './menu-tree.component';
@@ -12,7 +14,14 @@ import { AdminSidebarResizerComponent } from './sidebar-resizer.component';
 @Component({
   selector: 'rxdb-admin-sidebar',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminBrandComponent, AdminMenuTreeComponent, AdminSidebarResizerComponent, LucideDynamicIcon],
+  imports: [
+    AdminBrandComponent,
+    AdminMenuTreeComponent,
+    AdminSidebarResizerComponent,
+    Button,
+    LucideDynamicIcon,
+    NgTemplateOutlet
+  ],
   host: { style: 'display: contents' },
   templateUrl: './sidebar.component.html'
 })
@@ -38,6 +47,12 @@ export class AdminSidebarComponent {
 
   /** 品牌图标模板（没有 Logo 图片时显示）。 */
   readonly brandIcon = input<TemplateRef<unknown>>();
+
+  /** 侧栏菜单上方的内容模板，替代品牌区。 */
+  readonly start = input<TemplateRef<unknown>>();
+
+  /** 侧栏底部的内容模板；传入后，折叠开关移到顶栏。 */
+  readonly end = input<TemplateRef<unknown>>();
 
   /** 菜单项右侧附加内容的模板。 */
   readonly menuExtra = input<MenuExtraTemplate>();

@@ -13,6 +13,14 @@ cd "$DOCKER_DIR"
 # shellcheck source=./supabase-ci-identity.sh
 source ./supabase-ci-identity.sh
 
+# SUPABASE_CI_INIT=none 只起栈、不装参考 SQL：给「空项目上只部署某一套安装集」的回归用，由调用方自己装
+# （US-238 的 run-identity-grants-only-stack.sh）。先判再起栈，写错了不留下半个环境。
+ci_init="${SUPABASE_CI_INIT:-full}"
+if [ "$ci_init" != 'full' ] && [ "$ci_init" != 'none' ]; then
+  echo "🔴 SUPABASE_CI_INIT 只认 full / none：${ci_init}" >&2
+  exit 1
+fi
+
 echo "🚀 Starting isolated Supabase CI stack"
 echo "   project = $SUPABASE_CI_PROJECT_NAME"
 echo "   id      = $SUPABASE_CI_ID"
@@ -39,7 +47,11 @@ EOF
 echo "📡 Kong 端口已发布 127.0.0.1:${kong_port}（状态文件：${SUPABASE_CI_STATE_FILE}）"
 
 # 初始化发给刚起的这个隔离项目：项目名与配置文件和上面的 up 逐字一致，init-db.sh 不再自己猜。
-./init-db.sh -p "$SUPABASE_CI_PROJECT_NAME" -f docker-compose.ci.yml
+if [ "$ci_init" = 'full' ]; then
+  ./init-db.sh -p "$SUPABASE_CI_PROJECT_NAME" -f docker-compose.ci.yml
+else
+  echo "📦 SUPABASE_CI_INIT=none：不装参考 SQL，由调用方自己装"
+fi
 
 # 端口先于 Kong 开始监听发布出来：amd64 镜像在 Apple 芯片上靠模拟运行，Kong 要十几秒才健康，
 # 这段时间连上去只会收到连接重置。等 Kong 通过容器健康检查再退出，调用方拿到状态文件就能直接用；

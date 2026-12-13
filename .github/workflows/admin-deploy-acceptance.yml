@@ -1,0 +1,101 @@
+name: Admin deploy acceptance
+
+# 临时工作流（ADMIN-US-269 AC#3 收口用）：部署层与演练类入口会替换预演栈上在线的发布、清空数据卷，不在开发机上跑，交给 CI 的全新环境。
+# 顺序照 rxdb-admin-template/deploy/README.md 的验收表（migration-check 必须在干净栈上第一个跑）。每一步都在前面失败时照跑，
+# 一次看全结果。只在本文件自己变动时触发；要重跑把下面 rerun 的数字加一。收口之后删除本文件。
+# rerun: 4
+on:
+  push:
+    branches: [admin-template]
+    paths:
+      - .github/workflows/admin-deploy-acceptance.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: true
+  NX_DAEMON: false
+  NX_NO_CLOUD: true
+  NODE_OPTIONS: --max-old-space-size=6144
+
+jobs:
+  deploy:
+    name: deploy acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+      - uses: ./.github/actions/setup-workspace
+        with:
+          free-disk: 'true'
+      - uses: ./.github/actions/nx-cache-restore
+      - uses: ./.github/actions/playwright-chromium
+
+      - name: 1 migration-check（干净栈）
+        run: |
+          pnpm exec nx run rxdb-admin-template:local-up --output-style=stream
+          pnpm exec nx run rxdb-admin-template:migration-check --output-style=stream
+      - name: 2 deploy-local 与 failure-drill
+        if: ${{ !cancelled() }}
+        run: |
+          pnpm exec nx run rxdb-admin-template:deploy-local --output-style=stream
+          pnpm exec nx run rxdb-admin-template:failure-drill --output-style=stream
+      - name: 3 env-check 与 secrets-check
+        if: ${{ !cancelled() }}
+        run: |
+          pnpm exec nx run rxdb-admin-template:env-check --output-style=stream
+          pnpm exec nx run rxdb-admin-template:secrets-check --output-style=stream
+      - name: 4 e2e-local otp
+        if: ${{ !cancelled() }}
+        run: pnpm exec nx run rxdb-admin-template:e2e-local --output-style=stream -- --otp 20
+      - name: 5 e2e-local rls（三端全量由分片工作流负责）
+        if: ${{ !cancelled() }}
+        run: pnpm exec nx run rxdb-admin-template:e2e-local --output-style=stream -- --project rls
+      - name: 6 retention-check
+        if: ${{ !cancelled() }}
+        run: pnpm exec nx run rxdb-admin-template:retention-check --output-style=stream
+      - name: 7 monitor-drill
+        if: ${{ !cancelled() }}
+        run: pnpm exec nx run rxdb-admin-template:monitor-drill --output-style=stream
+      - name: 8 rollback-drill
+        if: ${{ !cancelled() }}
+        run: pnpm exec nx run rxdb-admin-template:rollback-drill --output-style=stream
+      - name: 9 benchmark-growth 与 benchmark-edge
+        if: ${{ !cancelled() }}
+        run: |
+          pnpm exec nx run admin-collaboration:benchmark-growth --output-style=stream
+          pnpm exec nx run admin-collaboration:benchmark-edge --output-style=stream
+
+      - name: Collect migration evidence
+        run: pnpm exec nx run rxdb-admin-template:collect-evidence --output-style=stream -- --out "$RUNNER_TEMP/admin-deploy-evidence"
+      - name: Upload migration evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: admin-migration-evidence
+          path: |
+            ${{ runner.temp }}/admin-deploy-evidence/ac1-migration-check.json
+            ${{ runner.temp }}/admin-deploy-evidence/ac1-product-schema.sql
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload e2e results on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: deploy-acceptance-e2e
+          path: |
+            rxdb-admin-template/packages/collaboration/test-results
+            rxdb-admin-template/deploy/local/.state/acceptance
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stack logs on failure
+        if: ${{ failure() }}
+        run: docker ps -a; docker compose -f rxdb-admin-template/deploy/local/docker-compose.yml logs --tail=200 2>&1 | tail -400 || true

@@ -50,6 +50,19 @@
         }
       }
     },
+    "test-identity-grants-only-stack": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "parallelism": false,
+      "dependsOn": ["^build"],
+      "options": {
+        "cwd": "packages/rxdb-adapter-supabase",
+        "command": "bash src/__tests__/run-identity-grants-only-stack.sh"
+      },
+      "metadata": {
+        "description": "US-238 AC#6: start a throwaway Supabase stack (its own SUPABASE_CI_ID, never this checkout's shared test stack) that has only the identity-and-grants install set docker/sql/production/rxdb-identity-grants-only.sql, check that no change-log object exists, run identity-grants-only-stack.spec.ts against it, then tear it down with down -v."
+      }
+    },
     "test": {
       "executor": "nx:run-commands",
       "dependsOn": [

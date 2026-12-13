@@ -13,22 +13,28 @@
       (mouseleave)="hoverOut()"
       data-testid="admin-sidebar"
     >
-      @if (!layout().brandInHeader) {
+      @if (start(); as startSlot) {
+        <ng-container [ngTemplateOutlet]="startSlot" />
+      } @else if (!layout().brandInHeader) {
         <rxdb-admin-brand [icon]="brandIcon()" />
       }
       <div class="admin-sidebar-body">
         <rxdb-admin-menu-tree [extra]="menuExtra()" [nodes]="menu()" [rail]="rail()" />
       </div>
-      @if (!mobile()) {
+      @if (end(); as endSlot) {
+        <div class="admin-sidebar-footer">
+          <ng-container [ngTemplateOutlet]="endSlot" />
+        </div>
+      } @else if (!mobile()) {
         <div class="admin-sidebar-footer">
           <button
             class="btn btn-ghost btn-sm btn-square"
             [attr.aria-expanded]="!collapsed()"
             [attr.aria-label]="collapsed() ? t('layout.expand') : t('layout.collapse')"
-            (click)="shell.toggleSidebar()"
+            (action)="shell.toggleSidebar()"
             aria-controls="admin-sidebar"
             data-testid="admin-sidebar-toggle"
-            type="button"
+            uiButton
           >
             @if (collapsed()) {
               <svg [lucideIcon]="PanelLeftOpen" [size]="16"></svg>

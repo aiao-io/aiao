@@ -10,35 +10,29 @@
   opacity: 0.4;
 }
 
-.rxdb-drag-item.drop-target-before::before {
-  content: '';
-  position: absolute;
-  top: -2px;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: oklch(0.6 0.2 250);
-  border-radius: 2px;
-  z-index: 1;
+[data-rxdb-drop-placeholder='into'] {
+  margin-inline-start: 1.5rem;
 }
 
-.rxdb-drag-item.drop-target-after::after {
-  content: '';
-  position: absolute;
-  bottom: -2px;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: oklch(0.6 0.2 250);
-  border-radius: 2px;
-  z-index: 1;
+/* 拖放占位：与页签栏、偏好里顶栏部件列表同一个样式，出现时按被拖项的高度展开（150ms，偏好减少动效时不动） */
+[data-rxdb-drop-placeholder] {
+  border-color: color-mix(in oklab, var(--color-primary) 70%, transparent);
+  border-radius: var(--radius-field, 0.5rem);
+  background: color-mix(in oklab, var(--color-primary) 12%, var(--color-base-100));
+  animation: rxdb-drop-placeholder-in 150ms ease;
 }
 
-.rxdb-drag-item.drop-target-into {
-  outline: 2px dashed oklch(0.6 0.2 250);
-  outline-offset: -2px;
-  border-radius: 0.5rem;
-  background: oklch(0.6 0.2 250 / 10%);
+@keyframes rxdb-drop-placeholder-in {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-rxdb-drop-placeholder] {
+    animation: none;
+  }
 }
 
 .rxdb-drag-item.drop-invalid {

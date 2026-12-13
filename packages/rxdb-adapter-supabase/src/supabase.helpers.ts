@@ -2,12 +2,18 @@
  * @fileoverview Supabase Adapter 的纯函数与常量
  *
  * 从 {@link RxDBAdapterSupabase} 抽出的无状态辅助逻辑：
- * 写响应验证、瞬时错误重试判定、快照过滤校验、属性支持校验、RLS / Realtime 配置常量。
+ * 写响应验证、瞬时错误重试判定、快照过滤校验、属性支持校验、经远端同步的实体判定、RLS / Realtime 配置常量。
  */
 
 import {
   EntityMetadata,
+  EntitySyncResolver,
+  EntityType,
+  getEntityMetadata,
+  getSyncConfig,
   IRxDBChange,
+  isSystemEntity,
+  needsPull,
   PropertyType,
   RemoteChangeRejection,
   RemoteChangeResult,
@@ -254,6 +260,31 @@ export function getUnsupportedProperty(
   }
 
   return undefined;
+}
+
+/**
+ * 经远端读写数据的业务实体（US-238）
+ *
+ * @param entities - 库里注册的实体（含 `SchemaManager` 补进来的系统表）
+ * @param entitySync - 实例的同步解析器（含 `syncOverrides`）
+ * @returns 生效配置带远端、且同步类型会从远端拉取（`Full` / `Filter` / `QueryCache` / 只读远程）的业务实体的元数据
+ *
+ * @remarks
+ * 连接时做不做 RLS 自检、订阅不订阅变更频道、问不问分区，同步入口放不放行，都按这一份判定，不各算一套。
+ * 系统表不算：纯本地簿记，远端没有它们。只存本地（`local`）与两侧都声明却是 `SyncType.None`（`none`）的实体不算：
+ * 它们从不碰远端。一个都没有的实例只为身份核对与授权快照连上 Supabase，服务端可以只部署授权函数。
+ *
+ * 不比实体配置里的远端名：日志同步一律经实例的远端（`config.sync.remote`）走，实体上的 `remote.adapter`
+ * 可以只是占位名，照样同步。
+ */
+export function supabaseSyncedEntities(
+  entities: readonly EntityType[],
+  entitySync: EntitySyncResolver
+): EntityMetadata[] {
+  return entities
+    .filter(entity => !isSystemEntity(entity))
+    .map(entity => getEntityMetadata(entity))
+    .filter(metadata => getSyncConfig(metadata, entitySync)?.remote !== undefined && needsPull(metadata, entitySync));
 }
 
 export interface SupabaseRlsCheckResult {

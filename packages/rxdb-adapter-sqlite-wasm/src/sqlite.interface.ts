@@ -43,7 +43,7 @@ interface SqliteOptionsBase extends IRxDBAdapterOptions {
 
   /**
    * `idb` 专用：锁超时（毫秒）
-   * @default Infinity
+   * @default 主线程为 250，Worker 传输为 Infinity
    */
   idbLockTimeout?: number;
 

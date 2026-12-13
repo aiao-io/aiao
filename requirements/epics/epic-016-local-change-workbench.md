@@ -1,6 +1,6 @@
 ---
 id: epic-016-local-change-workbench
-status: In Progress
+status: Done
 startDate: 2026-11-26
 targetDate: TBD
 owner: jimmy
@@ -89,12 +89,12 @@ US-233 与 US-318 是今天就踩得到的缺陷（推完一刷新徽标冒出�
 
 ## 目标
 
-- [ ] 推送、拉取、待推待拉数与被拒清单只有顶栏一处入口，三页不再各放一组；页面登记要哪几个按钮（[US-230](../stories/adapter/US-230-supabase-header-sync.md)）
-- [ ] 待拉数只数别人的、按区同步的按真实条数（[US-233](../stories/adapter/US-233-supabase-pullable-count-accuracy.md)、US-230）
-- [ ] 三页的撤销、重做、操作历史同一位置、同一外观、同一快捷键，作用域写在控件上（[US-231](../stories/adapter/US-231-supabase-unified-undo-history.md)）
-- [ ] 订单页能整条撤销跨实体的事务与级联删除，又不撤到别的页面（[US-316](../stories/collaboration/US-316-multi-repository-history-scope.md)、[US-318](../stories/collaboration/US-318-cascade-delete-one-transaction.md)、US-231）
-- [ ] 推送之前能看到会推哪些修改、每条改了什么，清单条数等于待推数（[US-317](../stories/collaboration/US-317-pushable-histories.md)、US-230）
-- [ ] 商品页默认单栏，「模拟服务端变更」按需从右侧打开，开着时仍能拉取并看到本机变化（[US-232](../stories/adapter/US-232-supabase-catalog-server-drawer.md)）
+- [x] 推送、拉取、待推待拉数与被拒清单只有顶栏一处入口，三页不再各放一组；页面登记要哪几个按钮（[US-230](../stories/adapter/US-230-supabase-header-sync.md)）
+- [x] 待拉数只数别人的、按区同步的按真实条数（[US-233](../stories/adapter/US-233-supabase-pullable-count-accuracy.md)、US-230）
+- [x] 三页的撤销、重做、操作历史同一位置、同一外观、同一快捷键，作用域写在控件上（[US-231](../stories/adapter/US-231-supabase-unified-undo-history.md)）
+- [x] 订单页能整条撤销跨实体的事务与级联删除，又不撤到别的页面（[US-316](../stories/collaboration/US-316-multi-repository-history-scope.md)、[US-318](../stories/collaboration/US-318-cascade-delete-one-transaction.md)、US-231）
+- [x] 推送之前能看到会推哪些修改、每条改了什么，清单条数等于待推数（[US-317](../stories/collaboration/US-317-pushable-histories.md)、US-230）
+- [x] 商品页默认单栏，「模拟服务端变更」按需从右侧打开，开着时仍能拉取并看到本机变化（[US-232](../stories/adapter/US-232-supabase-catalog-server-drawer.md)）
 
 ## 故事
 

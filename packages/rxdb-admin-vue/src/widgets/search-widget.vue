@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Search as SearchIcon } from '@lucide/vue';
+import { Button } from '@ui-sdk/vue/button';
 import { computed } from 'vue';
 import { useAdminShell, useAdminStore, useAdminText } from '../context.js';
 
@@ -19,7 +20,7 @@ const label = computed(() => [t('widget.search'), ...keys.value].join(' '));
 </script>
 
 <template>
-  <button
+  <Button
     type="button"
     class="btn btn-ghost btn-sm admin-search-trigger"
     :aria-label="label"
@@ -42,5 +43,5 @@ const label = computed(() => [t('widget.search'), ...keys.value].join(' '));
         <kbd class="kbd kbd-sm">{{ key }}</kbd>
       </template>
     </span>
-  </button>
+  </Button>
 </template>

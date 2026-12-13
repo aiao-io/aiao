@@ -10,7 +10,13 @@ import {
   type FieldValidationError
 } from '../entity-value.utils.js';
 import { cloneStructured } from '../structural-equal.js';
-import type { EntityFormData, FormFieldConfig, FormFieldValidationError, FormValidationResult } from './interfaces.js';
+import type {
+  EntityFormData,
+  FormFieldChangeEvent,
+  FormFieldConfig,
+  FormFieldValidationError,
+  FormValidationResult
+} from './interfaces.js';
 
 /**
  * 校验单个表单字段值
@@ -37,6 +43,23 @@ export function validateForm(fields: FormFieldConfig[], data: EntityFormData, i1
     if (error) errors.push({ ...error, reason: { kind: 'validation', value: cloneStructured(data[field.field]) } });
   }
   return { valid: errors.length === 0, errors };
+}
+
+/** 重新校验已有错误的变更字段，保留其他字段的反馈。 */
+export function revalidateFormField(
+  result: FormValidationResult | null,
+  fields: FormFieldConfig[],
+  { field, value }: FormFieldChangeEvent,
+  i18n?: ModelI18n
+): FormValidationResult | null {
+  if (!result?.errors.some(error => error.field === field)) return result;
+  const fieldResult = validateForm(
+    fields.filter(config => config.field === field),
+    { [field]: value },
+    i18n
+  );
+  const errors = [...result.errors.filter(error => error.field !== field), ...fieldResult.errors];
+  return errors.length > 0 ? { valid: false, errors } : null;
 }
 
 /**

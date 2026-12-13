@@ -343,6 +343,20 @@ export class RxDBCheckViolationError extends RxDBError {
   }
 }
 
+/** 单条实体写入违反了一个属性的唯一约束。 */
+export class RxDBUniqueViolationError extends RxDBError {
+  constructor(
+    readonly namespace: string,
+    readonly entity: string,
+    readonly field: string,
+    override readonly cause: Error
+  ) {
+    super(cause.message, { cause });
+    this.name = 'RxDBUniqueViolationError';
+    Object.setPrototypeOf(this, RxDBUniqueViolationError.prototype);
+  }
+}
+
 /**
  * 区间排他冲突里一维区间的双方取值（见 {@link RxDBExclusionViolationError}）。
  */

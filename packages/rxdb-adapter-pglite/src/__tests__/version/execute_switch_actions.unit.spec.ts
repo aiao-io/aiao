@@ -287,6 +287,23 @@ describe('execute_switch_actions unit edges', () => {
     expect(adapter.rxdb.dispatchEvent).toHaveBeenCalledWith(expect.any(EntityLocalRemovedEvent));
   });
 
+  it('dispatch delete prefers the returned row over the history inversePatch', async () => {
+    getEntityObjectFromResultMock.mockResolvedValue({ id: 't1', title: 'from-db' });
+    const adapter = makeAdapter();
+    const action = baseAction({
+      changes: new Map([['t1', { patch: { id: 't1' }, inversePatch: { id: 't1', title: 'from-history' } }]])
+    });
+
+    await dispatch_switch_events(adapter as never, {
+      deletes: [action as never],
+      inserts: [],
+      updates: []
+    });
+
+    const event = adapter.rxdb.dispatchEvent.mock.calls[0]?.[0] as EntityLocalRemovedEvent;
+    expect(event.entities.map(entity => [entity.id, entity.inversePatch?.['title']])).toEqual([['t1', 'from-db']]);
+  });
+
   it('keeps number and bigint returned rows distinct when building DELETE inverse patches', async () => {
     getEntityObjectFromResultMock.mockImplementation(async (_metadata: unknown, row: Record<string, unknown>) => row);
     const adapter = makeAdapter();

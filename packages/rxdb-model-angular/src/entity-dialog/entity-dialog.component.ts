@@ -11,14 +11,16 @@ import {
   output,
   signal
 } from '@angular/core';
+import { Button } from '@ui-sdk/angular/button';
 import { useModelI18n } from '../i18n';
+import { entityDialogTitleId } from './entity-dialog-container';
 
 /**
  * 对话框外壳组件（CDK Dialog 内使用）：支持拖拽（CdkDrag）、8 向缩放与全屏切换。
  */
 @Component({
   selector: 'rxdb-entity-dialog',
-  imports: [CdkDragHandle],
+  imports: [Button, CdkDragHandle],
   hostDirectives: [{ directive: CdkDrag, inputs: ['cdkDragBoundary'] }],
   templateUrl: './entity-dialog.component.html',
   styleUrl: './entity-dialog.component.scss',
@@ -34,13 +36,15 @@ export class EntityDialogComponent implements AfterViewInit {
 
   #pane: HTMLElement | null = null;
   #resizing = false;
-  #savedPaneState: { left: string; top: string; width: string; height: string } | null = null;
+  #savedPaneState: Pick<CSSStyleDeclaration, 'left' | 'top' | 'width' | 'height' | 'maxHeight'> | null = null;
+
+  protected readonly titleId = this.#dialogRef ? entityDialogTitleId(this.#dialogRef.id) : null;
 
   readonly title = input.required<string>();
   readonly closeRequested = output<void>();
 
   readonly isFullscreen = signal(false);
-  readonly isInDialog = !!inject(DialogRef, { optional: true });
+  readonly isInDialog = this.#dialogRef !== null;
 
   get t() {
     return this.#modelBinding.t;
@@ -82,22 +86,21 @@ export class EntityDialogComponent implements AfterViewInit {
         left: pane.style.left,
         top: pane.style.top,
         width: pane.style.width,
-        height: pane.style.height
+        height: pane.style.height,
+        maxHeight: pane.style.maxHeight
       };
       pane.style.left = '0';
       pane.style.top = '0';
       pane.style.width = '100vw';
       pane.style.height = '100vh';
+      pane.style.maxHeight = 'none';
       if (this.#cdkDrag) {
         this.#cdkDrag.disabled = true;
         this.#cdkDrag.setFreeDragPosition({ x: 0, y: 0 });
       }
     } else {
       if (this.#savedPaneState) {
-        pane.style.left = this.#savedPaneState.left;
-        pane.style.top = this.#savedPaneState.top;
-        pane.style.width = this.#savedPaneState.width;
-        pane.style.height = this.#savedPaneState.height;
+        Object.assign(pane.style, this.#savedPaneState);
         this.#savedPaneState = null;
       }
       if (this.#cdkDrag) this.#cdkDrag.disabled = false;
@@ -114,14 +117,16 @@ export class EntityDialogComponent implements AfterViewInit {
     const startY = e.clientY;
     const startW = pane.offsetWidth;
     const startH = pane.offsetHeight;
-    const startL = parseFloat(pane.style.left) || 0;
-    const startT = parseFloat(pane.style.top) || 0;
+    const startL = pane.offsetLeft;
+    const startT = pane.offsetTop;
     const minW = 400;
     const minH = 300;
 
     const onMove = (ev: MouseEvent) => {
       const dx = ev.clientX - startX;
       const dy = ev.clientY - startY;
+      pane.style.left = `${startL}px`;
+      pane.style.top = `${startT}px`;
       if (dir.includes('e')) pane.style.width = Math.max(minW, startW + dx) + 'px';
       if (dir.includes('w')) {
         const w = Math.max(minW, startW - dx);
@@ -148,13 +153,9 @@ export class EntityDialogComponent implements AfterViewInit {
     const pane = this.#el.nativeElement.closest<HTMLElement>('.cdk-overlay-pane');
     if (!pane) return;
     this.#pane = pane;
-    const rect = pane.getBoundingClientRect();
     if (this.#cdkDrag) this.#cdkDrag.setFreeDragPosition({ x: 0, y: 0 });
     pane.style.position = 'fixed';
-    pane.style.left = rect.left + 'px';
-    pane.style.top = rect.top + 'px';
     pane.style.margin = '0';
     pane.style.maxWidth = 'none';
-    pane.style.maxHeight = 'none';
   }
 }

@@ -167,7 +167,7 @@ describe('EntityDetailComponent 编辑目标切换（真实组件）', () => {
   /** tabs 下方页脚的按钮文字（对话框标题栏的图标按钮没有文字，不计入）。 */
   const footerButtons = (fixture: Fixture): string[] =>
     [...host(fixture).querySelectorAll('button')]
-      .filter(button => !button.closest('form'))
+      .filter(button => !button.closest('form, [role=tablist]'))
       .map(button => button.textContent?.trim() ?? '')
       .filter(text => text !== '');
 
@@ -178,7 +178,7 @@ describe('EntityDetailComponent 编辑目标切换（真实组件）', () => {
   function typeTitle(fixture: Fixture, title: string): void {
     const input = host(fixture).querySelector<HTMLInputElement>('form input[type="text"]')!;
     input.value = title;
-    input.dispatchEvent(new Event('change'));
+    input.dispatchEvent(new Event('input'));
   }
 
   /** 输入标题后回车提交：等待期间保存按钮已隐藏，回车照样触发表单提交。 */
@@ -190,7 +190,7 @@ describe('EntityDetailComponent 编辑目标切换（真实组件）', () => {
   /** 点击 tabs 下方页脚的按钮（create 模式的保存 / 取消）。 */
   function clickFooter(fixture: Fixture, text: '保存' | '取消'): void {
     [...host(fixture).querySelectorAll<HTMLButtonElement>('button')]
-      .filter(button => !button.closest('form'))
+      .filter(button => !button.closest('form, [role=tablist]'))
       .find(button => button.textContent?.trim() === text)!
       .click();
   }

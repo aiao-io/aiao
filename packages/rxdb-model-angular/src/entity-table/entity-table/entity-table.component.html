@@ -1,5 +1,21 @@
 <div class="relative h-full w-full overflow-hidden">
   <div class="absolute inset-0" #tableContainer></div>
+  <div class="rxdb-row-nav-host" #rowNavHost></div>
+  <section
+    class="px-3 pt-3"
+    #readonlyRegion="uiToastRegion"
+    [shortcut]="null"
+    [toaster]="readonlyEditToast"
+    align="center"
+    side="top"
+    uiToastRegion
+  >
+    @for (item of readonlyRegion.state().toasts; track item.toast.id) {
+      <li class="alert alert-info px-4 py-2 text-sm shadow-lg" [uiToast]="item.toast" data-testid="readonly-edit-toast">
+        <span uiToastTitle></span>
+      </li>
+    }
+  </section>
   @if (records().length === 0 && !loading()) {
     <div
       class="text-base-content/40 absolute inset-x-0 bottom-0 flex items-center justify-center text-sm"

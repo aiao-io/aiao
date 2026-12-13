@@ -311,9 +311,10 @@ export const get_primary_key_column = (metadata: EntityMetadata): string =>
  * RxDB SQLite 适配器错误类
  */
 export class RxDBAdapterSqliteError extends Error {
-  readonly code?: 'adapter_disconnected';
+  /** 适配器已断开，或独立连接尚未取得写锁便超过等待上限。 */
+  readonly code?: 'adapter_disconnected' | 'lock_timeout';
 
-  constructor(message: string, options?: ErrorOptions & { code?: 'adapter_disconnected' }) {
+  constructor(message: string, options?: ErrorOptions & { code?: RxDBAdapterSqliteError['code'] }) {
     super(message, options);
     this.name = 'RxDBAdapterSqliteError';
     this.code = options?.code;

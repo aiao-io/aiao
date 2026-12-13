@@ -98,6 +98,10 @@ rxdb.adapter(
 直接调用 `createSqliteClient` 时，先 `await client.disconnect()`，再调用包根入口导出的
 `releaseComlinkProxy(client)`；`RxDBAdapterSqlite` 已在 `disconnect()` 内自动完成代理释放。
 
+### 主线程 IndexedDB 的多连接写入
+
+使用 `vfs: 'idb'` 的主线程连接时，VFS 单次等待默认 250 毫秒，可用 `idbLockTimeout` 调整。写事务序幕遇到 `SQLITE_BUSY` 会依次退避 25、50、100、200、400、800、1200 毫秒，总退避上限 2775 毫秒。达到上限会抛出 `RxDBAdapterSqliteError`，`code` 为 `lock_timeout`。超时发生在业务事务回调执行之前。wa-sqlite 还会在 SQLite 执行层有限次重试 `SQLITE_BUSY`。
+
 ### 多个标签页共用一条连接（SharedWorker）
 
 SharedWorker 里放一个 `SqliteClient`、每个连上来的端口都 `expose` 它，多个标签页就共用这一条连接：事务按库名在一把跨标签页的

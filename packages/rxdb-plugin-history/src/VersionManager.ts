@@ -26,6 +26,7 @@ import {
   TrustedWriteIntent,
   type RxDBAdapterLocalBase,
   type RxDBBranchSwitchPreconditions,
+  type SwitchVersionActions,
   type TransactionExecutor
 } from '@aiao/rxdb';
 import {
@@ -42,10 +43,28 @@ import { merge_branch } from './merge-branch.js';
 import { PushInFlightRegistry } from './push-inflight.js';
 import { remove_branch } from './remove-branch.js';
 import { restore_entity } from './restore-entity.js';
+import {
+  assert_switch_actions_fresh,
+  BranchSwitchInterruptedError,
+  MAX_SWITCH_ACTION_ATTEMPTS,
+  type SwitchActionsFreshnessPlan
+} from './switch-actions-freshness.js';
 import { switch_branch_actions } from './switch-branch-actions.js';
 import { createSyncHistoryBridge, type SyncHistoryBridge } from './sync-history-bridge.js';
 import { keep_table_set_actions, table_set_scope } from './table-set-scope.js';
 import { getEarliestRecordAt, getRxDBChangeEventBranchId, getRxDBChangeEventId } from './version-manager.utils.js';
+/**
+ * 一次切分支的参数，交给每一次切换事务（{@link VersionManager} 的重来循环）。
+ */
+interface SwitchAttemptPlan extends SwitchActionsFreshnessPlan {
+  /** 切换前激活（或本检出位持有）的分支 */
+  readonly currentBranchId: string | null;
+  /** 调用方提出的前置条件 */
+  readonly preconditions: RxDBBranchSwitchPreconditions | undefined;
+  /** 适配器是否调过前置钩子 */
+  readonly probe: { prepared: boolean };
+}
+
 /**
  * 版本管理器
  *
@@ -349,8 +368,6 @@ export class VersionManager {
     let switchCommitted = false;
     // 声明挂在**适配器实例**上、取用即清除；下面的 catch 要靠它原路清掉。
     let declaredAdapter: RxDBAdapterLocalBase | undefined;
-    // 适配器是否真的调了 prepare。见下方「没调用就抛」那一段。
-    let prepared = false;
     try {
       this.rxdb.dispatchEvent(new SwitchBranchBeginEvent(branchId));
       // 问一句这次切换要不要整个交给某个能力贡献方（见 RxDBSystemContribution.takeOverBranchSwitch）。
@@ -365,36 +382,23 @@ export class VersionManager {
       const { adapter } = await this.getLocalRepositories();
       // 挂在可写检出位上时，增量从那套表持有的分支算起（主检出位上缺省就是激活的那一条，照旧不传），
       // 并只留这套表的成员：记日志却不进影子表的实体落回主表，照套会改主检出位的表（US-314 B2.2）
-      const actions = keep_table_set_actions(
+      const fromBranchId = tableSet.isMain ? undefined : currentBranch?.id;
+      const planned = keep_table_set_actions(
         this.rxdb,
-        await switch_branch_actions(this, branchId, tableSet.isMain ? undefined : currentBranch?.id),
+        await switch_branch_actions(this, branchId, fromBranchId),
         tableSet
       );
-      // 切分支重写的是实体表的**投影**，不是用户的编辑：矩阵行 4 要求它不产生工作树单元。
-      // 不声明的话挂载点只看见「有人在调 switchBranch」，与 undo/redo（行 6，必须产生单元）
-      // 完全同形，切一次分支就会把整批物化写记成一批未提交变更。
-      declareTrustedWrite(adapter, {
-        file: 'VersionManager.ts',
-        symbol: 'switchBranch',
-        intent: TrustedWriteIntent.branch_materialization
-      });
       declaredAdapter = adapter;
-      const result = await adapter.switchBranch({
-        branchId: branchId,
-        actions,
-        // 前置校验跑在切换事务**内部**（见 #prepare_branch_switch）。`targetBranchId` 用
-        // 适配器解析出来的那一个而不是这里的 `branchId`：省略分支的调用点上只有它是对的。
-        prepare: async ({ executor, targetBranchId }) => {
-          prepared = true;
-          if (executor.tableSet.suffix !== tableSet.suffix) {
-            throw new RxDBError('计算切分支增量期间表集已改变，请重新发起切换');
-          }
-          const [held] = await executor.getRepository(RxDBBranch).find({ where: tableSet.heldBranchWhere, limit: 1 });
-          if ((held?.id ?? null) !== (currentBranch?.id ?? null)) {
-            throw new RxDBError('计算切分支增量期间当前分支已改变，请重新发起切换');
-          }
-          await this.#prepare_branch_switch(executor, currentBranch?.id ?? null, targetBranchId, preconditions);
-        }
+      // 适配器是否真的调了 prepare。见下方「没调用就抛」那一段。
+      const probe = { prepared: false };
+      // 增量是在事务外算的，切换事务里会再核对一次、对不上就按事务里算出的新增量重来（见 switch-actions-freshness.ts）
+      const result = await this.#switch_with_fresh_actions(adapter, planned, {
+        branchId,
+        fromBranchId,
+        tableSet,
+        currentBranchId: currentBranch?.id ?? null,
+        preconditions,
+        probe
       });
       // 适配器的 switchBranch 内部包了事务（见各适配器 version/switch_branch.ts），
       // 走到这里说明已提交。此后任何失败都不该再发 Rollback —— 分支确实切过去了。
@@ -405,7 +409,7 @@ export class VersionManager {
       // 只是这一次切换没验过目标分支的提交图、没判过调用方提的条件、也没推进激活代际。
       // 上面那几步记账照做完 —— 分支确实切过去了，把内存视图留在旧分支只是再坏一件事；
       // 抛出只为一件事：不让这条契约违背被当成一次正常切换吞掉。
-      if (!prepared) {
+      if (!probe.prepared) {
         throw new RxDBError(
           `适配器 ${adapter.constructor.name} 的 switchBranch 没有调用 options.prepare：` +
             `分支已经切到 ${branchId}，但这次切换一条前置条件都没校验过。` +
@@ -682,6 +686,77 @@ export class VersionManager {
    * 各贡献方内部 await 的排布。一个贡献方都没有时这里是一次空循环——没装能力插件的库上，
    * 这条扩展不多开事务、也不多发一条查询。
    */
+  /**
+   * 套用切分支增量；切换事务里发现增量已对不上现场时，按事务里算出的新增量重来，最多
+   * {@link MAX_SWITCH_ACTION_ATTEMPTS} 次。
+   *
+   * @param adapter - 本地适配器
+   * @param planned - 事务外算好的增量
+   * @param plan - 这次切换的参数
+   * @throws {@link BranchSwitchInterruptedError} 连续 {@link MAX_SWITCH_ACTION_ATTEMPTS} 次都有写入落进来（分支未切、零写入）
+   */
+  async #switch_with_fresh_actions(
+    adapter: RxDBAdapterLocalBase,
+    planned: SwitchVersionActions,
+    plan: SwitchAttemptPlan
+  ): Promise<void> {
+    let actions = planned;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.#switch_once(adapter, actions, plan, attempt);
+      } catch (error) {
+        if (!(error instanceof BranchSwitchInterruptedError) || attempt >= MAX_SWITCH_ACTION_ATTEMPTS) throw error;
+        // 被拒的那笔事务一行没动；声明若没被取走就清掉，下一次重新声明
+        takeDeclaredWrite(adapter);
+        actions = error.fresh;
+      }
+    }
+  }
+
+  /**
+   * 一次切换事务：前置钩子里先核对表集与当前分支没变、增量仍对得上现场，再跑各贡献方的前置校验。
+   *
+   * @param adapter - 本地适配器
+   * @param actions - 这一次要套用的增量
+   * @param plan - 这次切换的参数
+   * @param attempt - 第几次
+   */
+  async #switch_once(
+    adapter: RxDBAdapterLocalBase,
+    actions: SwitchVersionActions,
+    plan: SwitchAttemptPlan,
+    attempt: number
+  ): Promise<void> {
+    // 切分支重写的是实体表的投影，不是用户的编辑：矩阵行 4 要求它不产生工作树单元。
+    // 不声明的话挂载点只看见「有人在调 switchBranch」，与 undo/redo（行 6，必须产生单元）
+    // 完全同形，切一次分支就会把整批物化写记成一批未提交变更。每次重来都要重新声明（取用即清除）。
+    declareTrustedWrite(adapter, {
+      file: 'VersionManager.ts',
+      symbol: '#switch_once',
+      intent: TrustedWriteIntent.branch_materialization
+    });
+    return adapter.switchBranch({
+      branchId: plan.branchId,
+      actions,
+      // 前置校验跑在切换事务**内部**（见 #prepare_branch_switch）。`targetBranchId` 用
+      // 适配器解析出来的那一个而不是这里的 `branchId`：省略分支的调用点上只有它是对的。
+      prepare: async ({ executor, targetBranchId }) => {
+        plan.probe.prepared = true;
+        if (executor.tableSet.suffix !== plan.tableSet.suffix) {
+          throw new RxDBError('计算切分支增量期间表集已改变，请重新发起切换');
+        }
+        const [held] = await executor
+          .getRepository(RxDBBranch)
+          .find({ where: plan.tableSet.heldBranchWhere, limit: 1 });
+        if ((held?.id ?? null) !== plan.currentBranchId) {
+          throw new RxDBError('计算切分支增量期间当前分支已改变，请重新发起切换');
+        }
+        await assert_switch_actions_fresh(this.rxdb, executor, actions, plan, attempt);
+        await this.#prepare_branch_switch(executor, plan.currentBranchId, targetBranchId, plan.preconditions);
+      }
+    });
+  }
+
   /**
    * 切换成立之后那几步与库无关的记账。
    *

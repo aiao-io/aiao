@@ -247,6 +247,39 @@ export class CatalogItem extends EntityBase {}
 
 声明写错（属性不存在、可空、类型不对，规则缺 `access`、`requires` 为空串、有未知键……）都在 `RxDB.init()` 报错，消息指出实体、键与原因。
 
+### 整库一个作用域 {/* #database-scope */}
+
+按团队、租户或项目分库时，库里每一行都属于同一个作用域，实体上没有承载作用域的列（例如每个「用户 × 团队 × 应用」一个本地库）。这时实体声明 `access: { scope: 'database' }`，打开库时在实例上给出作用域键：
+
+```ts
+import { Entity, EntityBase, PropertyType, RxDB, SyncType } from '@aiao/rxdb';
+
+@Entity({
+  name: 'Asset',
+  properties: [{ name: 'name', type: PropertyType.string }],
+  access: { scope: 'database' },
+  permissions: {
+    create: { requires: 'edit' },
+    update: { requires: 'edit' },
+    delete: { requires: 'edit' }
+  }
+})
+export class Asset extends EntityBase {}
+
+const rxdb = new RxDB({
+  dbName,
+  access: { scope: `team:${teamId}` },
+  entities: [Asset],
+  sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' } }
+});
+```
+
+- **作用域键由实例给**：`RxDBOptions.access.scope` 是非空字符串，构造时校验并取自有副本，之后不随运行时改变，换作用域就是换库；`rxdb.grants.databaseScope` 读得到它。
+- **判定不读前像**：create / update / delete 都按这一个键查快照，作用域不随行变化，update 与 delete 不读前像。快照未取到一律拒绝，批量任一行被拒整次拒绝，违规清单的形状与按属性的一样，`scope` 是本库的作用域键。
+- **两种写法二选一**：`access.scope` 只有一个键，写 `'database'` 或 `{ property, prefix }`；同一个实例里不同实体可以各用一种。同样只支持本地主端。
+- **配置错误在 `RxDB.init()` 报出**：实体取库级作用域而实例没给 `access.scope`、`scope` 写成别的字符串，消息指出实体与缺的配置；`access.scope` 为空串在构造时就报错。
+- **授权来源不变**：远端报告授权时来自远端（Supabase 的 `rxdb_caller_grants()` 返回 `team:<teamId>` 这一行即可），否则由应用 `rxdb.grants.set()` 设入。库里的数据不走日志同步、只要身份与授权时，见 Supabase 适配器的[只接身份与授权](../adapters/supabase.md#只接身份与授权)。
+
 ### 判定
 
 判定点与 `'system'` 相同，仍是公开写入口；同步合并、撤销 / 重做、外键级联、迁移这些系统写不判定。
@@ -315,12 +348,12 @@ rxdb.grants.snapshot$.subscribe(render); // 订阅时先交出当前值，之后
 
 三框架的 `EntityList` 订阅 `rxdb.grants.snapshot$`，规则形式的入口随快照即时重算，不用刷新页面：
 
-| 入口         | 什么时候出                                                                                                   |
-| ------------ | ------------------------------------------------------------------------------------------------------------ |
-| 「+ 新增」   | 快照里有一个**带该前缀**的作用域有 `create` 所需的权限：调用者 `user:` 区的 `edit` 不让 `tenant:` 实体开新增 |
-| 行可编辑     | 这一行的作用域上有 `update` 所需的权限；否则行挂 `_readonly`，「查看」以 view 模式打开                       |
-| 行的「删除」 | 这一行的作用域上有 `delete` 所需的权限                                                                       |
-| 拖拽排序     | 手动排序的实体只要有一行只读，整表不出拖拽                                                                   |
+| 入口         | 什么时候出                                                                                                                                                            |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 「+ 新增」   | 快照里有一个**带该前缀**的作用域有 `create` 所需的权限：调用者 `user:` 区的 `edit` 不让 `tenant:` 实体开新增；[整库一个作用域](#database-scope)的实体看本库的作用域键 |
+| 行可编辑     | 这一行的作用域上有 `update` 所需的权限；否则行挂 `_readonly`，「查看」以 view 模式打开                                                                                |
+| 行的「删除」 | 这一行的作用域上有 `delete` 所需的权限                                                                                                                                |
+| 拖拽排序     | 手动排序的实体只要有一行只读，整表不出拖拽                                                                                                                            |
 
 快照还没取到时，规则形式的入口全关，列表顶部说明原因（「还没取到授权」）；只读实例同样说明原因。
 
@@ -329,7 +362,7 @@ rxdb.grants.snapshot$.subscribe(render); // 订阅时先交出当前值，之后
 ```ts
 import { deriveCreateCapability, deriveRowCapabilities, deriveWriteBlockedReason } from '@aiao/rxdb-model';
 
-const context = { readOnly: rxdb.readOnly, grants: rxdb.grants.snapshot };
+const context = { readOnly: rxdb.readOnly, grants: rxdb.grants.snapshot, databaseScope: rxdb.grants.databaseScope };
 const { canEdit, canDelete, editReason } = deriveRowCapabilities(metadata, row, context);
 // 不能时的原因：'read-only-instance' | 'system' | 'grants-unknown' | 'missing-permission'
 const blocked = deriveWriteBlockedReason(metadata, context); // 'read-only-instance' | 'grants-unknown' | undefined
@@ -338,6 +371,7 @@ const tenants = allTenants.filter(t => deriveCreateCapability(metadata, { tenant
 ```
 
 - 不传 `grants` 与快照未取到一样，规则形式一律关闭。直接调 `buildEditableColumns()` 的应用要传 `grants`，并在快照变化时重建列，否则规则形式的行不出「删除」。
+- 取库级作用域的实体要传 `databaseScope`（`rxdb.grants.databaseScope`），否则按缺权限关闭；`buildEditableColumns()` 同样收它。实体级、按行与新建都看这一个键，别的团队有 `edit` 不会让本库开入口。
 - 按行派生看的是这一行**此刻**的值，写入口按持久化前像判定，保存之后两者一致。界面只是快速反馈，被拒以写入口为准（`PermissionDeniedError`，见[违规清单](#违规清单)）。
 - `EntityList` 没有批量删除入口；`removeMany()` / `mutations()` 的整批拒绝见[判定](#判定)。
 
@@ -356,7 +390,7 @@ const tenants = allTenants.filter(t => deriveCreateCapability(metadata, { tenant
 
 本机判定与服务端裁决要说同一件事，三处要对齐：
 
-1. **作用域键一致**：实体的 `access.scope`（`property: 'tenantId', prefix: 'tenant:'`）拼出的键，与写策略里的 `'tenant:' || tenant_id`、`rxdb_caller_grants()` 返回的 `scope` 是同一个字符串。
+1. **作用域键一致**：实体的 `access.scope`（`property: 'tenantId', prefix: 'tenant:'`）拼出的键，与写策略里的 `'tenant:' || tenant_id`、`rxdb_caller_grants()` 返回的 `scope` 是同一个字符串；整库一个作用域时是实例的 `access.scope`。
 2. **所需权限一致**：规则的 `requires: 'edit'` 与写策略判的权限相同（Supabase 参考实现：`= ANY((SELECT public.rxdb_caller_scopes('edit'))::text[])`）。
 3. **同一份授权**：快照来自 `rxdb_caller_grants()`，写策略经 `rxdb_caller_scopes()` 读的也是它，成员表改了，下一次请求两边一起变。
 

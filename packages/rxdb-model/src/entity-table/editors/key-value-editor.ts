@@ -3,10 +3,17 @@ import { ModelEditorI18n } from '../../i18n.js';
 import type { KVSchemaEntry } from '../columns/column-utils.js';
 import { readCellOrigin } from './cell-origin.js';
 import { DAISY_COLORS, positionOverlayPanel, refocusTable, scheduleEditorSetup } from './global-overlay-editor.js';
+import { createUiDateTimeField, isPopupEscape } from './ui-date-controls.js';
+import { ensureUiEditorStyles } from './ui-editor-styles.js';
+
+/** 值控件：原生输入 / 下拉，或日期项的组合控件（对外只读 `value`）。 */
+type ValueControl = HTMLInputElement | HTMLSelectElement | (HTMLElement & { readonly value: string });
+
+let panelSequence = 0;
 
 interface SchemaRow {
   keySelect: HTMLInputElement | HTMLSelectElement;
-  valueEl: HTMLInputElement | HTMLSelectElement;
+  valueEl: ValueControl;
   valueContainer: HTMLDivElement;
   hintEl: HTMLDivElement;
   rowEl: HTMLDivElement;
@@ -25,6 +32,7 @@ export class KeyValueEditor implements IEditor<unknown> {
   readonly #messages = new ModelEditorI18n();
   #value: Record<string, unknown> = {};
   #panel: HTMLDivElement | null = null;
+  #panelId = '';
   #schemaRows: SchemaRow[] = [];
   #rowsContainer: HTMLDivElement | null = null;
   #errorEl: HTMLDivElement | null = null;
@@ -62,7 +70,12 @@ export class KeyValueEditor implements IEditor<unknown> {
     this.#schemaRows = [];
     this.#abortController = new AbortController();
 
+    ensureUiEditorStyles();
     const panel = document.createElement('div');
+    // 日期项的日历弹层渲染进浮层（按 id 找到它），样式表也只对带标记的浮层生效
+    this.#panelId = `rxdb-key-value-editor-${++panelSequence}`;
+    panel.id = this.#panelId;
+    panel.dataset['rxdbUiEditor'] = 'key-value';
     panel.style.cssText = [
       'position:fixed',
       'z-index:9999',
@@ -182,6 +195,8 @@ export class KeyValueEditor implements IEditor<unknown> {
         e.stopPropagation();
         if (this.#commit()) this.#endEdit?.();
       } else if (e.key === 'Escape') {
+        // 日期项的日历打开时 Escape 交给 ui-sdk 关日历，不取消编辑
+        if (isPopupEscape(panel, e)) return;
         e.preventDefault();
         e.stopPropagation();
         this.#value = this.#initialValue;
@@ -391,7 +406,7 @@ export class KeyValueEditor implements IEditor<unknown> {
     container.scrollTop = container.scrollHeight;
   }
 
-  #buildValueEl(type?: string, value?: string, nullable?: boolean): HTMLInputElement | HTMLSelectElement {
+  #buildValueEl(type?: string, value?: string, nullable?: boolean): ValueControl {
     const v = value ?? '';
     if (type === 'boolean') {
       const sel = document.createElement('select');
@@ -415,31 +430,29 @@ export class KeyValueEditor implements IEditor<unknown> {
       return sel;
     }
 
-    const inp = document.createElement('input');
     if (type === 'date') {
-      inp.type = 'datetime-local';
-      if (v) {
-        try {
-          const d = new Date(v);
-          if (!isNaN(d.getTime())) {
-            inp.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-          } else {
-            inp.value = v;
-          }
-        } catch {
-          inp.value = v;
-        }
-      }
-    } else {
-      inp.type = type === 'number' || type === 'integer' ? 'number' : 'text';
-      if (type === 'integer') inp.step = '1';
-      inp.value = v;
-      this.#messages.bind(inp, 'placeholder', () =>
-        type === 'number' ? this.#messages.t('text.4bfe1bca2b')
-        : type === 'integer' ? this.#messages.t('text.3f07cdd588')
-        : this.#messages.t('common.enterValue')
-      );
+      // 日期项：ui-sdk 日期选择器加 24 小时制时间输入，值是按日期值约定写出的 ISO 时刻（空为 ''）
+      return createUiDateTimeField({
+        container: `#${this.#panelId}`,
+        labels: {
+          input: this.#messages.t('form.date.value'),
+          open: this.#messages.t('form.date.open'),
+          previousMonth: this.#messages.t('form.date.previousMonth'),
+          nextMonth: this.#messages.t('form.date.nextMonth'),
+          time: this.#messages.t('form.date.time')
+        },
+        value: v
+      });
     }
+    const inp = document.createElement('input');
+    inp.type = type === 'number' || type === 'integer' ? 'number' : 'text';
+    if (type === 'integer') inp.step = '1';
+    inp.value = v;
+    this.#messages.bind(inp, 'placeholder', () =>
+      type === 'number' ? this.#messages.t('text.4bfe1bca2b')
+      : type === 'integer' ? this.#messages.t('text.3f07cdd588')
+      : this.#messages.t('common.enterValue')
+    );
     return inp;
   }
 
@@ -554,6 +567,9 @@ export class KeyValueEditor implements IEditor<unknown> {
   }
 
   #commit(): boolean {
+    // 先让焦点离开浮层里的控件：日期项按键入的文字提交（浏览器里鼠标按下先于失焦）
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && this.#panel?.contains(active)) active.blur();
     if (!this.#validate()) return false;
     const result: Record<string, unknown> = {};
     for (const row of this.#schemaRows) {

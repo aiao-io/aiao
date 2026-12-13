@@ -65,14 +65,20 @@ describe('EntityDialog（真实组件）', () => {
     const { dialog, pane } = await renderDialog();
     const vm = dialog.vm as unknown as { isFullscreen: boolean; toggleFullscreen(): void };
 
+    pane.style.maxHeight = 'calc(100dvh - 1rem)';
+
     vm.toggleFullscreen();
     expect(vm.isFullscreen).toBe(true);
     expect(pane.style.width).toBe('100vw');
     expect(pane.style.height).toBe('100vh');
+    expect(pane.style.maxHeight).toBe('none');
+    expect(pane.style.translate).toBe('none');
 
     vm.toggleFullscreen();
     expect(vm.isFullscreen).toBe(false);
     expect(pane.style.width).toBe('');
+    expect(pane.style.maxHeight).toBe('calc(100dvh - 1rem)');
+    expect(pane.style.translate).toBe('');
   });
 
   it('边缘拖拽缩放：mousedown → mousemove 改宽度 → mouseup 收尾', async () => {
@@ -149,7 +155,7 @@ const BareContextHost = defineComponent({
 });
 
 /**
- * 补充分支：西/南/北边缘缩放、拖拽起点已有 left/top、
+ * 补充分支：西/南/北边缘缩放、从居中位置缩放、
  * pane 未初始化时 startResize / toggleFullscreen 安全返回、
  * 无存档状态时收起全屏。
  */
@@ -196,16 +202,17 @@ describe('EntityDialog（分支收尾）', () => {
     document.dispatchEvent(new MouseEvent('mouseup', {}));
   });
 
-  it('拖拽起点已有 left/top 样式时按解析值参与计算', async () => {
+  it('从居中位置缩放时保持面板起点', async () => {
     const { dialog, pane } = await renderDialog();
-    pane.style.left = '100px';
-    pane.style.top = '50px';
+    vi.spyOn(pane, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 0, 0));
 
     const e = dialog.element.querySelector('.resize-e') as HTMLElement;
     e.dispatchEvent(new MouseEvent('mousedown', { clientX: 100, clientY: 50, bubbles: true }));
     document.dispatchEvent(new MouseEvent('mousemove', { clientX: 160, clientY: 50 }));
 
     expect(pane.style.width).toBe('400px');
+    expect(pane.style.left).toBe('100px');
+    expect(pane.style.top).toBe('50px');
     document.dispatchEvent(new MouseEvent('mouseup', {}));
   });
 
@@ -245,7 +252,6 @@ describe('EntityDialog（分支收尾）', () => {
 
     // rAF 之后 #pane 就绪；再切一次收起：无存档状态走空分支
     await FLUSH();
-    expect(pane.style.position).toBe('fixed');
     expect(pane.style.width).not.toBe('100vw');
 
     vm.toggleFullscreen();

@@ -6,7 +6,7 @@
  */
 import type { FieldMetadata } from '@aiao/rxdb-model';
 import { fireEvent, render } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { OperatorSelector } from '../../../query-builder/operator-selector/operator-selector';
 
 describe('OperatorSelector（真实组件）', () => {
@@ -20,17 +20,14 @@ describe('OperatorSelector（真实组件）', () => {
         fieldMetadata={props.fieldMetadata}
       />
     );
-    const popover = utils.container.querySelector('[popover]') as HTMLElement;
-    popover.hidePopover = vi.fn();
-    popover.showPopover = vi.fn();
-    return { ...utils, popover };
+    return utils;
   }
 
   /** 读取当前操作符选项（渲染进 popover 的 option 按钮文本 = label）。 */
   function optionLabels(host: ReturnType<typeof renderSelector>): string[] {
-    return [...host.container.querySelectorAll('li[role="none"] button[role="option"]')].map(
-      b => b.textContent?.trim() ?? ''
-    );
+    fireEvent.click(host.container.querySelector('[data-rxdb-query-picker]')!);
+    const list = document.getElementById(host.container.querySelector('button')?.getAttribute('aria-controls') ?? '');
+    return [...(list?.querySelectorAll('[role="option"]') ?? [])].map(b => b.textContent?.trim() ?? '');
   }
 
   it('按字段类型从操作符注册表推导可选项', () => {
@@ -63,12 +60,10 @@ describe('OperatorSelector（真实组件）', () => {
     const host = render(
       <OperatorSelector fieldType='string' selectedOperator='=' onOperatorChange={op => changed.push(op)} />
     );
-    const popover = host.container.querySelector('[popover]') as HTMLElement;
-    popover.hidePopover = vi.fn();
 
     // 打开弹层（定位依赖 trigger rect），点击第一个选项（注册表首个操作符）
     fireEvent.click(host.container.querySelector('button')!);
-    const option = [...host.container.querySelectorAll('li[role="none"] button[role="option"]')][1];
+    const option = [...document.querySelectorAll('[role="option"]')][1];
     fireEvent.click(option);
 
     expect(changed.length).toBe(1);

@@ -5,8 +5,9 @@ status: Backlog
 priority: Low
 epic: epic-010-model-driven-admin-framework
 created: 2026-10-19
-updated: 2026-11-06
+updated: 2026-11-16
 tags: [domain, admin-framework, docs, consumer-example]
+candidate_acs: [1, 3]
 ---
 
 # 用户故事：独立消费接入示例与接入成本记录
@@ -19,18 +20,19 @@ tags: [domain, admin-framework, docs, consumer-example]
 
 ## 交付阶段
 
-| 阶段 | 内容                                                                  | 状态 |
-| ---- | --------------------------------------------------------------------- | ---- |
-| A    | 应用模板消费验证：只用发布产物接线实体页（录入 / 编辑 / 筛选 / 重开） | ⚠️   |
-| B    | 模板接入成本与独立重搭：实际业务新增代码、依赖、样式及复验入口        | ⚠️   |
+| 阶段      | 内容                                                         | 状态 |
+| --------- | ------------------------------------------------------------ | ---- |
+| A（候选） | 仓外隔离消费发布产物，跑通录入 / 编辑 / 筛选 / 重开（AC#1）  | ⚠️   |
+| B         | 模板实际业务接入成本（当前 AC#2）；试用者独立重搭为候选 AC#3 | ⚠️   |
 
-阶段归属：A 关闭 AC#1；B 关闭 AC#2 / #3。
+当前范围只承诺阶段 B 的 AC#2。候选 AC#1 / #3 由 `candidate_acs` 登记，
+在明确发布 tarball、具体业务任务、独立试用者与隔离环境后重新评审，解锁时移除登记；当前故事仍为 Backlog，不以 workspace 接线关闭任何候选。
 
 ## 范围边界
 
 ### In Scope
 
-- 接入载体为 `apps/rxdb-admin-template-react`；应用通过公开包入口接线引擎、模型 UI 与后台外壳
+- 接入载体为 `rxdb-admin-template/apps/react`；应用通过公开包入口接线引擎、模型 UI 与后台外壳
 - 公开发布产物的消费验证不依赖 workspace 源码、私有包模块或其他应用内部模块
 - 用模板跑通录入 / 编辑 / 筛选 / 刷新重开，记录同一实际业务任务的接入工作
 - 成本记录回答三件事：新增多少代码（行数按文件列出）、加了哪些依赖、样式怎么接入
@@ -40,7 +42,7 @@ tags: [domain, admin-framework, docs, consumer-example]
 
 - 从 schema 自动生成整个应用源码（首版不承诺）
 - 用总代码量直接比较最小 CRUD 页面与完整工作台的接入收益
-- 在当前应用孵化批次实施独立复制或仓外工程；AC#1 / #3 仍保留待验
+- 当前应用孵化批次不实施独立复制或仓外工程；AC#1 / #3 属候选范围，按交付阶段的准入条件解锁
 - 市场推广材料
 
 ## 验收标准
@@ -58,9 +60,9 @@ tags: [domain, admin-framework, docs, consumer-example]
 本故事是 [admin-framework 候选分析](../../domain-research/admin-framework.md) 首版边界第 5 条的落点，
 也是成功信号（具名试用者独立完成录入 / 编辑 / 筛选 / 重开 / 备份 / 恢复）的接入验收落点。
 
-应用载体是 [React Admin 模板](../../../apps/rxdb-admin-template-react/README.md)，当前在本仓库孵化，
-应用配置与业务扩展由 [ADMIN 应用故事](../../../apps/rxdb-admin-template-react/requirements/README.md) 管理。
-[`createWorkbenchDatabase`](../../../apps/rxdb-admin-template-react/src/app/rxdb/setup_rxdb.ts) 使用 sqlite-wasm
+应用载体是 [React Admin 模板](../../../rxdb-admin-template/apps/react/README.md)，当前在本仓库孵化，
+应用配置与业务扩展由 [ADMIN 应用故事](../../../rxdb-admin-template/requirements/README.md) 管理。
+`createWorkbenchDatabase`（随 ADMIN-US-267 删除） 使用 sqlite-wasm
 主线程 IndexedDB，固定该组合以支持全文搜索与备份恢复。
 
 仓库内构建与 e2e 只证明 workspace 接线及默认资产闭环。[成本记录](../../../website/docs/entity-model/admin-workbench-cost.md)
@@ -70,13 +72,13 @@ tags: [domain, admin-framework, docs, consumer-example]
 ## 价值待证
 
 本故事的长期目标已获 [epic-010 授权](../../epics/epic-010-model-driven-admin-framework.md#价值待证整个-epic)，
-不新增引擎抽象的首版范围沿用 owner 豁免。当前按 [应用孵化决策](../../../apps/rxdb-admin-template-react/requirements/decisions.md)
+不新增引擎抽象的首版范围沿用 owner 豁免。当前按 [应用孵化决策](../../../rxdb-admin-template/requirements/decisions.md)
 仅在仓库内推进，独立消费与实际接入成本保留 Backlog；进入实施前需明确发布产物、具体业务任务与试用者。
 
 ## 实现文件
 
-- `apps/rxdb-admin-template-react/` — 应用模板与默认资产场景，当前通过 workspace 接线孵化
-- `apps/rxdb-admin-template-react-e2e/` — 模板的本地浏览器闭环，不替代仓外安装验收
+- `rxdb-admin-template/apps/react/` — 应用模板与默认资产场景，当前通过 workspace 接线孵化
+- `rxdb-admin-template/apps/react-e2e/` — 模板的本地浏览器闭环，不替代仓外安装验收
 - `website/docs/entity-model/admin-workbench-cost.md` — 模板代码基线、依赖、样式与待验成本项
 
 ## References

@@ -138,7 +138,9 @@ vi.mock('../merge-branch.js', () => ({ merge_branch: doubles.delegates.mergeBran
 vi.mock('../remove-branch.js', () => ({ remove_branch: doubles.delegates.removeBranch }));
 vi.mock('../switch-branch-actions.js', () => ({
   get_switch_version_actions: doubles.delegates.getSwitchVersionActions,
-  switch_branch_actions: doubles.delegates.switchBranchActions
+  switch_branch_actions: doubles.delegates.switchBranchActions,
+  // 切换事务里核对增量（switch-actions-freshness.ts）用的同一份计算；本文件各用例的增量都是空集，按空集作答
+  compute_switch_branch_actions: async () => ({ inserts: new Map(), updates: new Map(), deletes: new Map() })
 }));
 
 type RepositoryStub = {

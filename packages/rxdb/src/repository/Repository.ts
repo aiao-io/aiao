@@ -1,4 +1,8 @@
 import { combineLatest, firstValueFrom, map, Observable, shareReplay, switchMap, tap } from 'rxjs';
+import type {
+  WorkingTreeWritePreconditionCheck,
+  WorkingTreeWritePreconditions
+} from '../capture/write-preconditions.js';
 import { assertEntityOperationAllowed } from '../entity/entity-permissions.js';
 import { EntityStaticType, EntityType } from '../entity/entity.interface.js';
 import { SyncOptions, SyncType } from '../entity/metadata-options.interface.js';
@@ -11,6 +15,11 @@ import {
 } from '../entity/permission-rules.js';
 import { selectPrimaryAdapterKind } from '../entity/primary-adapter.js';
 import { assertMountedTableSet } from '../entity/worktree-table-set-guard.js';
+import {
+  assertWritePreconditionsIn,
+  planWritePreconditions,
+  preconditionedWriteOf
+} from '../entity/write-preconditions-guard.js';
 import type { RawQueryResult, RxDBMutationsMap } from '../rxdb-adapter.js';
 import { REMOTE_ENTITY_INVALIDATED_EVENT, RemoteEntityInvalidatedEvent } from '../rxdb-events.js';
 import { getEntityMetadata, getEntityStatus, tryGetEntityStatus } from '../rxdb-utils.js';
@@ -454,19 +463,26 @@ export class Repository<T extends EntityType, RT extends IRepository<T> = IRepos
    * @throws {@link PermissionDeniedError} 实体声明 `create: 'system'`；或 create 是规则形式、新行的作用域上没有所需权限
    *   （授权快照未取到时一律拒绝，US-029）（以 rejected Promise 给出）
    * @throws {@link WorktreeTableSetMismatchError} 实体不是在本实例此刻挂的那套表上建出的（以 rejected Promise 给出）
+   * @throws 带了前置条件时：预期分支对不上，由能力插件抛出（`StaleActiveBranchError`）；一条都不写（US-333）
+   *
+   * @param preconditions - 写入前置条件（US-333）；不给时与今天逐字节一致。给了就只走本地主端、在一个事务里先核对再写
    */
-  async create(entity: InstanceType<T>): Promise<InstanceType<T>> {
+  async create(entity: InstanceType<T>, preconditions?: WorkingTreeWritePreconditions): Promise<InstanceType<T>> {
     // 判定在 `primary$` 之前：与主端选哪边无关，被拒时连适配器都不碰（US-027）
     this.#assertWritable('create');
     assertMountedTableSet(this.rxdb, [entity]);
     assertEntityOperationAllowed(this.EntityType, 'create');
     // 新行的作用域就在实例上，不用读库：与简写同一处、同样在碰适配器之前（US-029）
     assertCreateRule(this.EntityType, entity, this.rxdb.grants);
+    const check = this.#planPreconditions(preconditions, given => [
+      preconditionedWriteOf('create', entity, { ...entity }, given)
+    ]);
     const metadata = getEntityMetadata(this.EntityType);
     if (isManualOrderEntity(metadata)) {
       assertExplicitSortOrders(metadata.name, [entity]);
-      if (hasMissingSortOrder([entity])) return this.#createAppended(entity);
+      if (hasMissingSortOrder([entity])) return this.#createAppended(entity, check);
     }
+    if (check) return this.#createPreconditioned(entity, check);
     const observer = this.primary$.pipe(
       switchMap(repo => repo.create(entity)),
       tap(this._setLocal)
@@ -483,30 +499,44 @@ export class Repository<T extends EntityType, RT extends IRepository<T> = IRepos
    *   没有所需权限（授权快照未取到时一律拒绝，US-029）（以 rejected Promise 给出）
    * @throws {@link SortOrderError} 手动排序键不合法；改分组字段落在 remote-only / QueryCache 主端
    * @throws {@link WorktreeTableSetMismatchError} 实体不是在本实例此刻挂的那套表上读出的（以 rejected Promise 给出）
+   * @throws 带了前置条件时：预期分支对不上（`StaleActiveBranchError`），或要写的字段在基线之后被改成了别的值
+   *   （`WorkingTreeRecordBaselineChangedError`），由能力插件抛出；一条都不写（US-333）
+   *
+   * @param preconditions - 写入前置条件（US-333）；不给时与今天逐字节一致
    *
    * @remarks
    * 分组手动排序实体改了分组字段而没给 `sortOrder` 时，在主适配器事务内追加到新组末尾（US-028 AC#16）。
    * update 是规则形式时，读前像、判定与写入同在本地主适配器的一个事务里（US-029）。
+   * 带前置条件时同样如此：核对排在规则判定与写入之前，三者同一个事务。
    *
    * 门面在进主端之前先 `prepareUpdate(patch)` 占住编辑起点、结束时释放，自己不回填：回填由主端决定，
    * `patch` 引用与回填语义的契约见 {@link IRepository.update}。
    */
-  async update(entity: InstanceType<T>, patch: Partial<InstanceType<T>>): Promise<InstanceType<T>> {
+  async update(
+    entity: InstanceType<T>,
+    patch: Partial<InstanceType<T>>,
+    preconditions?: WorkingTreeWritePreconditions
+  ): Promise<InstanceType<T>> {
     this.#assertWritable('update');
     assertMountedTableSet(this.rxdb, [entity]);
     assertEntityOperationAllowed(this.EntityType, 'update');
+    const check = this.#planPreconditions(preconditions, given => [
+      preconditionedWriteOf('update', entity, { ...patch }, given)
+    ]);
     const metadata = getEntityMetadata(this.EntityType);
     if (isManualOrderEntity(metadata) && SORT_ORDER_FIELD in patch) {
       assertSortOrderKey(metadata.name, (patch as Record<string, unknown>)[SORT_ORDER_FIELD]);
     }
-    if (isRegroupWithoutKey(metadata, entity, patch)) return this.#updateRegrouped(entity, patch);
+    if (isRegroupWithoutKey(metadata, entity, patch)) return this.#updateRegrouped(entity, patch, check);
     const pending = getEntityStatus(entity).prepareUpdate(patch);
     const observer = this.primary$.pipe(
       switchMap(repo => repo.update(entity, patch)),
       tap(this._setLocal)
     );
     const update =
-      hasPermissionRule(this.EntityType, 'update') ? this.#updateGuarded(entity, patch) : firstValueFrom(observer);
+      check || hasPermissionRule(this.EntityType, 'update') ?
+        this.#updateGuarded(entity, patch, check)
+      : firstValueFrom(observer);
     return update.finally(pending.release);
   }
 
@@ -517,12 +547,16 @@ export class Repository<T extends EntityType, RT extends IRepository<T> = IRepos
    * @throws {@link PermissionDeniedError} 实体声明 `delete: 'system'`；或 delete 是规则形式、持久化前像的作用域上没有
    *   所需权限（授权快照未取到时一律拒绝，US-029）（以 rejected Promise 给出）
    * @throws {@link WorktreeTableSetMismatchError} 实体不是在本实例此刻挂的那套表上读出的（以 rejected Promise 给出）
+   * @throws 带了前置条件时：预期分支对不上，或基线之后这条记录被改过、已不存在，由能力插件抛出；一条都不写（US-333）
+   *
+   * @param preconditions - 写入前置条件（US-333）；不给时与今天逐字节一致
    */
-  async remove(entity: InstanceType<T>): Promise<InstanceType<T>> {
+  async remove(entity: InstanceType<T>, preconditions?: WorkingTreeWritePreconditions): Promise<InstanceType<T>> {
     this.#assertWritable('delete');
     assertMountedTableSet(this.rxdb, [entity]);
     assertEntityOperationAllowed(this.EntityType, 'delete');
-    if (hasPermissionRule(this.EntityType, 'delete')) return this.#removeGuarded(entity);
+    const check = this.#planPreconditions(preconditions, given => [preconditionedWriteOf('delete', entity, {}, given)]);
+    if (check || hasPermissionRule(this.EntityType, 'delete')) return this.#removeGuarded(entity, check);
     const observer = this.primary$.pipe(switchMap(repo => repo.remove(entity)));
     return firstValueFrom(observer);
   }
@@ -793,13 +827,17 @@ export class Repository<T extends EntityType, RT extends IRepository<T> = IRepos
    * 两次并发追加就会读到同一个尾键。所以只有这条路径改走事务，显式给键的创建照旧。
    * 事务失败时撤回赋上的键：留着它，重试会被当成显式键而跳过追加。
    */
-  async #createAppended(entity: InstanceType<T>): Promise<InstanceType<T>> {
+  async #createAppended(
+    entity: InstanceType<T>,
+    check: WorkingTreeWritePreconditionCheck | undefined
+  ): Promise<InstanceType<T>> {
     const adapter = await this.#manualOrderAdapter('缺键创建');
     const metadata = getEntityMetadata(this.EntityType);
     const restore = snapshotSortOrders([entity]);
     try {
       const created = await adapter.transaction(async executor => {
         assertMountedTableSet(this.rxdb, [entity]);
+        await assertWritePreconditionsIn(this.rxdb, executor, check);
         const repository = executor.getRepository(this.EntityType);
         await appendToGroupTails(repository, metadata, [{ row: entity, persisted: false }], []);
         return repository.create(entity);
@@ -819,11 +857,16 @@ export class Repository<T extends EntityType, RT extends IRepository<T> = IRepos
    * 新键并进 patch 一起写，不改调用方传进来的 patch；读尾键时排除这行自己。
    * 实例上与 patch 无关的未保存编辑不随这次写入落库，也不丢。
    */
-  async #updateRegrouped(entity: InstanceType<T>, patch: Partial<InstanceType<T>>): Promise<InstanceType<T>> {
+  async #updateRegrouped(
+    entity: InstanceType<T>,
+    patch: Partial<InstanceType<T>>,
+    check: WorkingTreeWritePreconditionCheck | undefined
+  ): Promise<InstanceType<T>> {
     const adapter = await this.#manualOrderAdapter('改分组字段');
     const metadata = getEntityMetadata(this.EntityType);
     const updated = await adapter.transaction(async executor => {
       assertMountedTableSet(this.rxdb, [entity]);
+      await assertWritePreconditionsIn(this.rxdb, executor, check);
       const repository = executor.getRepository(this.EntityType);
       await assertUpdateRule(repository, this.EntityType, entity, patch, this.rxdb.grants);
       const moving = regroupRow(metadata, entity, patch);
@@ -835,16 +878,21 @@ export class Repository<T extends EntityType, RT extends IRepository<T> = IRepos
   }
 
   /**
-   * update 是规则形式（US-029）：读前像、判定与写入同在本地主适配器的一个事务里
+   * update 是规则形式（US-029）或带了前置条件（US-333）：核对、读前像、判定与写入同在本地主适配器的一个事务里
    *
    * @remarks
-   * 只走本地主端：注册期校验已拒绝 remote-only 与 QueryCache 上的规则形式。前像按 id 在事务里读，
-   * 判定看的是它的落库值；被拒时事务回滚，一条都没写。
+   * 只走本地主端：注册期校验已拒绝 remote-only 与 QueryCache 上的规则形式，前置条件在 {@link #planPreconditions} 里拒绝。
+   * 前像按 id 在事务里读，判定看的是它的落库值；没有规则时判定不读库。被拒时事务回滚，一条都没写。
    */
-  async #updateGuarded(entity: InstanceType<T>, patch: Partial<InstanceType<T>>): Promise<InstanceType<T>> {
+  async #updateGuarded(
+    entity: InstanceType<T>,
+    patch: Partial<InstanceType<T>>,
+    check: WorkingTreeWritePreconditionCheck | undefined
+  ): Promise<InstanceType<T>> {
     const adapter = await firstValueFrom(this.rxdb.localAdapter$);
     const updated = await adapter.transaction(async executor => {
       assertMountedTableSet(this.rxdb, [entity]);
+      await assertWritePreconditionsIn(this.rxdb, executor, check);
       const repository = executor.getRepository(this.EntityType);
       await assertUpdateRule(repository, this.EntityType, entity, patch, this.rxdb.grants);
       return repository.update(entity, patch);
@@ -853,15 +901,52 @@ export class Repository<T extends EntityType, RT extends IRepository<T> = IRepos
     return updated;
   }
 
-  /** delete 是规则形式（US-029）：读前像、判定与删除同在本地主适配器的一个事务里 */
-  async #removeGuarded(entity: InstanceType<T>): Promise<InstanceType<T>> {
+  /** delete 是规则形式（US-029）或带了前置条件（US-333）：核对、读前像、判定与删除同在本地主适配器的一个事务里 */
+  async #removeGuarded(
+    entity: InstanceType<T>,
+    check: WorkingTreeWritePreconditionCheck | undefined
+  ): Promise<InstanceType<T>> {
     const adapter = await firstValueFrom(this.rxdb.localAdapter$);
     return adapter.transaction(async executor => {
       assertMountedTableSet(this.rxdb, [entity]);
+      await assertWritePreconditionsIn(this.rxdb, executor, check);
       const repository = executor.getRepository(this.EntityType);
       await assertDeleteRule(repository, this.EntityType, entity, this.rxdb.grants);
       return repository.remove(entity);
     });
+  }
+
+  /** 带前置条件的创建（US-333）：核对与写入同在本地主适配器的一个事务里 */
+  async #createPreconditioned(
+    entity: InstanceType<T>,
+    check: WorkingTreeWritePreconditionCheck
+  ): Promise<InstanceType<T>> {
+    const adapter = await firstValueFrom(this.rxdb.localAdapter$);
+    const created = await adapter.transaction(async executor => {
+      assertMountedTableSet(this.rxdb, [entity]);
+      await assertWritePreconditionsIn(this.rxdb, executor, check);
+      return executor.getRepository(this.EntityType).create(entity);
+    });
+    this._setLocal(created);
+    return created;
+  }
+
+  /**
+   * 在碰适配器之前把前置条件定格（US-333）
+   *
+   * @throws {@link RxDBError} 带了前置条件而主端是 remote-only 或 QueryCache：落库边界不在本地事务里，无从核对
+   */
+  #planPreconditions(
+    preconditions: WorkingTreeWritePreconditions | undefined,
+    writesOf: Parameters<typeof planWritePreconditions>[1]
+  ): WorkingTreeWritePreconditionCheck | undefined {
+    const check = planWritePreconditions(preconditions, writesOf);
+    if (check && (this.#isQueryCache || selectPrimaryAdapterKind(this.sync) === 'remote')) {
+      throw new RxDBError(
+        `${getEntityMetadata(this.EntityType).name} 的主端不是本地版本化存储：写入前置条件只能在本地写事务里核对`
+      );
+    }
+    return check;
   }
 
   /**

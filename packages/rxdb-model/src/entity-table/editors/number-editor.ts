@@ -1,7 +1,11 @@
+import '@ui-sdk/web/number-input';
 import type { EditContext, IEditor, RectProps } from '@visactor/vtable-editors';
 import { ModelEditorI18n } from '../../i18n.js';
+import { isNumberStepSnap } from '../../number-input.utils.js';
 import { readCellOrigin } from './cell-origin.js';
 import { DAISY_COLORS, refocusTable, scheduleEditorSetup } from './global-overlay-editor.js';
+import { TextNumberEditor } from './text-number-editor.js';
+import { ensureUiEditorStyles } from './ui-editor-styles.js';
 
 /** 数字编辑器的可选行为配置 */
 export interface NumberEditorOptions {
@@ -11,37 +15,30 @@ export interface NumberEditorOptions {
   min?: number;
   /** 最大值（含） */
   max?: number;
-  /** 取值步长（相对 min 对齐，容差 1e-8） */
+  /** 取值步长（相对 min 对齐） */
   step?: number;
 }
 
-/** 步长对齐判定容差：浮点除法残差小于它即视为对齐。 */
-const STEP_TOLERANCE = 1e-8;
-
-/** 有符号 64 位整数字面量（十进制） */
-const INTEGER_RE = /^-?\d+$/;
+/** 数字单元格编辑器的两种实现共有的形状。 */
+interface CellEditor {
+  readonly editorType: string;
+  onStart(ctx: EditContext<unknown>): void;
+  getValue(): number | bigint | null;
+  onEnd(): void;
+  isEditorElement(el: HTMLElement | EventTarget): boolean;
+  adjustPosition(rect: RectProps): void;
+}
 
 /**
  * 数字输入编辑器
  *
- * 在单元格上方弹出固定定位输入框，输入时实时校验并显示红色错误提示。
- * Enter / Tab 提交；Escape 恢复原值；点击外部提交，提交失败时恢复原值。
- * 支持整数 / 小数 / bigint 三种模式，并可按 min / max / step 约束值域。
+ * 小数与整数用 `@ui-sdk/web` 的数字输入覆盖在单元格上：键盘上下键、步进按钮按步长加减，按页面语言格式化显示；
+ * 提交时超出上下限的值拉回边界，整数与有显式步长的列对齐到步长，没有显式步长的小数保留输入的精度。
+ * bigint 模式（值是 64 位整数，放不进 JS number）仍是带校验提示的文本输入。
+ * Enter / Tab 提交；Escape 恢复原值；点击外部提交。
  */
 export class NumberEditor implements IEditor<unknown> {
-  readonly #messages = new ModelEditorI18n();
-  #value: number | bigint | null = null;
-  #originalValue: number | bigint | null = null;
-  #input: HTMLInputElement | null = null;
-  #tooltip: HTMLDivElement | null = null;
-  #container: HTMLElement | null = null;
-  #endEdit: (() => void) | null = null;
-  #outsideHandler: ((e: MouseEvent) => void) | null = null;
-  readonly #isInteger: boolean;
-  readonly #isBigint: boolean;
-  readonly #min: number | undefined;
-  readonly #max: number | undefined;
-  readonly #step: number | undefined;
+  readonly #impl: CellEditor;
 
   /** VTable 编辑器类型标识（注册到 VTable 的编辑器名） */
   readonly editorType: string;
@@ -53,263 +50,210 @@ export class NumberEditor implements IEditor<unknown> {
    * @param options - 可选行为配置（bigint 模式与值域约束）
    */
   constructor(isInteger = false, options: NumberEditorOptions = {}) {
-    this.#isInteger = isInteger;
-    this.#isBigint = options.bigint === true;
-    this.#min = options.min;
-    this.#max = options.max;
-    this.#step = options.step;
+    this.#impl =
+      options.bigint === true ? new TextNumberEditor(isInteger, options) : new UiNumberEditor(isInteger, options);
     this.editorType =
-      this.#isBigint ? 'bigint-editor'
-      : this.#isInteger ? 'integer-editor'
+      options.bigint === true ? 'bigint-editor'
+      : isInteger ? 'integer-editor'
       : 'number-editor';
   }
 
-  /** 创建并显示输入框与错误提示浮层，绑定输入校验与提交逻辑 */
+  /** 打开编辑器 */
+  onStart(ctx: EditContext<unknown>): void {
+    this.#impl.onStart(ctx);
+  }
+
+  /** 返回当前数值（bigint 模式下为 bigint），空值为 null */
+  getValue(): number | bigint | null {
+    return this.#impl.getValue();
+  }
+
+  /** 结束编辑：移除浮层并解绑全局点击事件 */
+  onEnd(): void {
+    this.#impl.onEnd();
+  }
+
+  /** 判断目标元素是否属于本编辑器 */
+  isEditorElement(el: HTMLElement | EventTarget): boolean {
+    return this.#impl.isEditorElement(el);
+  }
+
+  /** 按新的单元格矩形重新定位编辑器 */
+  adjustPosition(rect: RectProps): void {
+    this.#impl.adjustPosition(rect);
+  }
+}
+
+type NumberChangeEvent = CustomEvent<{ value: number | null; reason: string }>;
+
+let panelSequence = 0;
+
+/** `@ui-sdk/web` 数字输入实现的单元格编辑器（小数与整数）。 */
+class UiNumberEditor implements CellEditor {
+  readonly #messages = new ModelEditorI18n();
+  readonly #isInteger: boolean;
+  readonly #min: number | undefined;
+  readonly #max: number | undefined;
+  /** 显式步长；整数列缺省 1，小数列没有（提交时撤销吸附，保留精度） */
+  readonly #step: number | undefined;
+  #value: number | null = null;
+  #originalValue: number | null = null;
+  #current: number | null = null;
+  #panel: HTMLDivElement | null = null;
+  #container: HTMLElement | null = null;
+  #endEdit: (() => void) | null = null;
+  #outsideHandler: ((e: MouseEvent) => void) | null = null;
+
+  readonly editorType: string;
+
+  constructor(isInteger: boolean, options: NumberEditorOptions) {
+    this.#isInteger = isInteger;
+    this.#min = options.min;
+    this.#max = options.max;
+    this.#step = options.step ?? (isInteger ? 1 : undefined);
+    this.editorType = isInteger ? 'integer-editor' : 'number-editor';
+  }
+
   onStart(ctx: EditContext<unknown>): void {
     this.#messages.start(ctx.table);
+    ensureUiEditorStyles();
     const container = ctx.container as HTMLElement;
     this.#container = container;
     this.#endEdit = () => {
       refocusTable(container);
       ctx.endEdit();
     };
-    const origin = readCellOrigin(ctx);
+    this.#originalValue = this.#parseOrigin(readCellOrigin(ctx));
+    this.#value = this.#originalValue;
+    this.#current = this.#originalValue;
 
-    if (origin != null && origin !== '') {
-      const text = String(origin);
-      if (this.#isBigint && INTEGER_RE.test(text.trim())) {
-        this.#value = BigInt(text.trim());
-      } else if (!this.#isBigint) {
-        const n = this.#isInteger ? parseInt(text, 10) : parseFloat(text);
-        this.#value = isNaN(n) ? null : n;
-      } else {
-        this.#value = null;
-      }
-    } else {
-      this.#value = null;
-    }
-    this.#originalValue = this.#value;
-
-    const rect = ctx.referencePosition.rect;
-    const cRect = container.getBoundingClientRect();
-    const absLeft = cRect.left + rect.left;
-    const absTop = cRect.top + rect.top;
-    const w = Math.max(60, rect.width ?? 0);
-    const h = Math.max(24, rect.height ?? 0);
-
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.inputMode =
-      this.#isBigint ? 'numeric'
-      : this.#isInteger ? 'numeric'
-      : 'decimal';
-    input.value = this.#value != null ? String(this.#value) : '';
-    input.style.cssText = [
+    const panel = document.createElement('div');
+    panel.id = `rxdb-number-editor-${++panelSequence}`;
+    panel.dataset['rxdbUiEditor'] = 'number';
+    panel.style.cssText = [
       'position:fixed',
       'z-index:9999',
-      'padding:4px',
       'box-sizing:border-box',
+      'display:flex',
+      'align-items:center',
+      'padding:0 2px',
       `background:${DAISY_COLORS.bg}`,
       `color:${DAISY_COLORS.text}`,
-      'border-radius:0',
-      `border:2px solid ${DAISY_COLORS.primary}`,
-      'outline:none',
-      'font-size:13px',
-      `left:${absLeft}px`,
-      `top:${absTop}px`,
-      `width:${w}px`,
-      `height:${h}px`
+      `border:2px solid ${DAISY_COLORS.primary}`
     ].join(';');
-
-    const tooltip = document.createElement('div');
-    tooltip.style.cssText = [
-      'position:fixed',
-      'z-index:10000',
-      'padding:4px 8px',
-      'font-size:11px',
-      `color:${DAISY_COLORS.errorContent}`,
-      `background:${DAISY_COLORS.error}`,
-      'border-radius:4px',
-      'box-shadow:0 2px 8px rgba(0,0,0,.15)',
-      'white-space:nowrap',
-      'display:none',
-      'pointer-events:none',
-      `left:${absLeft}px`,
-      `top:${absTop + h + 2}px`
-    ].join(';');
-
-    const setError = (show: boolean, msg?: string) => {
-      if (show && msg) {
-        this.#messages.bindValue(tooltip, 'textContent', msg);
-        tooltip.style.display = 'block';
-        input.style.borderColor = DAISY_COLORS.error;
-      } else {
-        this.#messages.bind(tooltip, 'textContent', () => '');
-        tooltip.style.display = 'none';
-        input.style.borderColor = DAISY_COLORS.primary;
-      }
-    };
-
-    input.addEventListener('input', () => {
-      const v = input.value;
-      if (v !== '' && !this.#isValid(v)) {
-        setError(true, this.#typeErrorHint(false));
-      } else {
-        setError(false);
-      }
-    });
-
-    input.addEventListener('keydown', e => {
-      if (e.key === 'Enter' || e.key === 'Tab') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (this.#tryCommit(input.value)) {
-          this.#endEdit?.();
-        }
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        this.#value = this.#originalValue;
-        this.#endEdit?.();
-      }
-    });
-
-    document.body.appendChild(input);
-    document.body.appendChild(tooltip);
-    this.#input = input;
-    this.#tooltip = tooltip;
+    panel.appendChild(this.#createNumberInput());
+    panel.addEventListener('keydown', e => this.#onKeydown(e));
+    document.body.appendChild(panel);
+    this.#panel = panel;
+    this.adjustPosition(ctx.referencePosition.rect);
 
     this.#outsideHandler = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (target !== input && !tooltip.contains(target)) {
-        if (!this.#tryCommit(input.value)) {
-          this.#value = this.#originalValue;
-        }
-        this.#cleanup();
-        this.#endEdit?.();
-      }
+      if (panel.contains(e.target as Node)) return;
+      this.#commit();
     };
     scheduleEditorSetup(() => {
       if (!this.#outsideHandler) return;
       document.addEventListener('mousedown', this.#outsideHandler, { capture: true });
-      input.focus();
-      input.select();
+      const input = panel.querySelector<HTMLInputElement>('[data-slot=number-input-control]');
+      input?.focus();
+      input?.select();
     });
   }
 
-  /** 返回当前数值（bigint 模式下为 bigint），空值为 null */
-  getValue(): number | bigint | null {
+  getValue(): number | null {
     return this.#value;
   }
 
-  /** 移除输入框与提示浮层，解绑全局点击事件 */
   onEnd(): void {
     this.#messages.clear();
     this.#cleanup();
   }
 
-  /** 判断目标元素是否属于本编辑器（输入框或错误提示浮层） */
   isEditorElement(el: HTMLElement | EventTarget): boolean {
-    const node = el as Node;
-    return node === this.#input || this.#tooltip?.contains(node) === true;
+    return !!this.#panel?.contains(el as Node);
   }
 
-  /** 按新的单元格矩形重新定位输入框与错误提示浮层 */
   adjustPosition(rect: RectProps): void {
-    const input = this.#input;
+    const panel = this.#panel;
     const container = this.#container;
-    if (!input || !container) return;
+    if (!panel || !container) return;
     const cRect = container.getBoundingClientRect();
-    const absLeft = cRect.left + rect.left;
-    const absTop = cRect.top + rect.top;
-    const h = Math.max(24, rect.height ?? 0);
-    input.style.left = `${absLeft}px`;
-    input.style.top = `${absTop}px`;
-    if (this.#tooltip) {
-      this.#tooltip.style.left = `${absLeft}px`;
-      this.#tooltip.style.top = `${absTop + h + 2}px`;
-    }
+    panel.style.left = `${cRect.left + rect.left}px`;
+    panel.style.top = `${cRect.top + rect.top}px`;
+    panel.style.width = `${Math.max(100, rect.width ?? 0)}px`;
+    panel.style.height = `${Math.max(24, rect.height ?? 0)}px`;
   }
 
-  #isValid(v: string): boolean {
-    if (v.trim() === '') return true;
-    if (this.#isBigint) return INTEGER_RE.test(v.trim());
-    if (this.#isInteger) return INTEGER_RE.test(v.trim());
-    return !isNaN(Number(v.trim()));
+  #parseOrigin(origin: unknown): number | null {
+    if (origin === null || origin === undefined || origin === '') return null;
+    const text = String(origin);
+    const n = this.#isInteger ? parseInt(text, 10) : parseFloat(text);
+    return Number.isNaN(n) ? null : n;
   }
 
-  #typeErrorHint(detailed: boolean): string {
-    if (this.#isBigint) return detailed ? this.#messages.t('text.fdfb60afaf') : this.#messages.t('text.0f4733cf8c');
-    if (this.#isInteger) return detailed ? this.#messages.t('text.7e6e4335c4') : this.#messages.t('text.9c75115484');
-    return detailed ? this.#messages.t('text.3e3f6270ef') : this.#messages.t('text.d1e6c6f018');
-  }
+  #createNumberInput(): HTMLElement {
+    const numberInput = document.createElement('ui-number-input');
+    if (this.#min !== undefined) numberInput.setAttribute('min', String(this.#min));
+    if (this.#max !== undefined) numberInput.setAttribute('max', String(this.#max));
+    if (this.#step !== undefined) numberInput.setAttribute('step', String(this.#step));
+    if (this.#originalValue !== null) numberInput.setAttribute('default-value', String(this.#originalValue));
 
-  #boundsError(v: number | bigint): string | null {
-    // bigint 模式不携带 format，没有值域约束
-    if (this.#isBigint) return null;
-    const n = v as number;
-    if (this.#min !== undefined && n < this.#min) return this.#messages.t('text.ffd639a2f3', { p0: this.#min });
-    if (this.#max !== undefined && n > this.#max) return this.#messages.t('text.69594dd756', { p0: this.#max });
-    if (this.#step !== undefined && this.#min !== undefined) {
-      const steps = (n - this.#min) / this.#step;
-      if (Math.abs(steps - Math.round(steps)) >= STEP_TOLERANCE)
-        return this.#messages.t('text.2279bb8362', { p0: this.#step });
-    }
-    return null;
-  }
+    const decrement = document.createElement('ui-number-input-decrement');
+    decrement.appendChild(this.#stepButton('−', 'form.number.decrease'));
+    const controlHost = document.createElement('ui-number-input-control');
+    const input = document.createElement('input');
+    input.inputMode = this.#isInteger ? 'numeric' : 'decimal';
+    input.setAttribute('aria-label', this.#messages.t(this.#isInteger ? 'text.3f07cdd588' : 'text.4bfe1bca2b'));
+    controlHost.appendChild(input);
+    const increment = document.createElement('ui-number-input-increment');
+    increment.appendChild(this.#stepButton('+', 'form.number.increase'));
+    numberInput.append(decrement, controlHost, increment);
 
-  #tryCommit(v: string): boolean {
-    if (v.trim() === '') {
-      this.#value = null;
-      return true;
-    }
-    if (this.#isBigint) {
-      if (!INTEGER_RE.test(v.trim())) {
-        this.#showError(this.#typeErrorHint(true));
-        return false;
+    numberInput.addEventListener('valuechange', e => {
+      const { value, reason } = (e as NumberChangeEvent).detail;
+      // 没有显式步长时撤销提交那一次吸附，保留输入的精度
+      if (this.#step === undefined && reason === 'input-commit' && isNumberStepSnap(value, this.#current)) {
+        e.preventDefault();
+        return;
       }
-      const value = BigInt(v.trim());
-      const boundsError = this.#boundsError(value);
-      if (boundsError) {
-        this.#showError(boundsError);
-        return false;
-      }
-      this.#value = value;
-      return true;
-    }
-    if (this.#isInteger) {
-      if (!INTEGER_RE.test(v.trim())) {
-        this.#showError(this.#typeErrorHint(true));
-        return false;
-      }
-      this.#value = parseInt(v.trim(), 10);
-      return this.#commitNumber(this.#value);
-    }
-    const n = Number(v.trim());
-    if (isNaN(n)) {
-      this.#showError(this.#typeErrorHint(true));
-      return false;
-    }
-    this.#value = n;
-    return this.#commitNumber(n);
+      this.#current = value;
+    });
+    return numberInput;
   }
 
-  #commitNumber(n: number): boolean {
-    const boundsError = this.#boundsError(n);
-    if (boundsError) {
-      this.#showError(boundsError);
-      return false;
-    }
-    return true;
+  #stepButton(text: string, labelKey: string): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.setAttribute('aria-label', this.#messages.t(labelKey));
+    return button;
   }
 
-  #showError(message: string): void {
-    const tooltip = this.#tooltip;
-    const input = this.#input;
-    if (!tooltip || !input) return;
-    this.#messages.bindValue(tooltip, 'textContent', message);
-    tooltip.style.display = 'block';
-    input.style.borderColor = DAISY_COLORS.error;
+  #onKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.#commit();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.#value = this.#originalValue;
+      this.#finish();
+    }
+  }
+
+  /** 确认：先让焦点离开输入框（ui-sdk 按键入的文字解析、钳制、对齐），再取当前值 */
+  #commit(): void {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && this.#panel?.contains(active)) active.blur();
+    this.#value = this.#current;
+    this.#finish();
+  }
+
+  #finish(): void {
+    const endEdit = this.#endEdit;
+    this.#cleanup();
+    endEdit?.();
   }
 
   #cleanup(): void {
@@ -318,10 +262,8 @@ export class NumberEditor implements IEditor<unknown> {
       document.removeEventListener('mousedown', this.#outsideHandler, { capture: true });
       this.#outsideHandler = null;
     }
-    this.#input?.remove();
-    this.#input = null;
-    this.#tooltip?.remove();
-    this.#tooltip = null;
+    this.#panel?.remove();
+    this.#panel = null;
     this.#container = null;
   }
 }

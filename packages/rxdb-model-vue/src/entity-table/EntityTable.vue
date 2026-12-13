@@ -16,15 +16,18 @@ import type {
   EntityTableRecord,
   HeaderPositionChange,
   PendingWrite,
+  RestoreRowFocusOptions,
   RowMoveEvent
 } from '@aiao/rxdb-model';
 import {
   CellTooltipManager,
+  EntityRowNavigator,
   ROW_SERIES_COL_OFFSET,
   TableClipboardManager,
   collectDeleteWrites,
   collectReorderedIds,
   completeTableEdit,
+  createEntityRowNavigator,
   createListTable,
   createTheme,
   getCSSVariables,
@@ -41,6 +44,7 @@ import {
   updateTableRecords,
   changeCellValue as vtChangeCellValue
 } from '@aiao/rxdb-model';
+import { createToaster, Toast, ToastRegion, ToastTitle } from '@ui-sdk/vue/toast';
 import type { ListTable, ListTableConstructorOptions } from '@visactor/vtable';
 import * as VTable from '@visactor/vtable';
 import { inject, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
@@ -90,9 +94,9 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** 单元格变更 */
   cellChanged: [event: CellChangeEvent];
-  /** 行删除（delete-action 图标） */
+  /** 行删除（delete-action 图标，或行级键盘入口的删除按钮） */
   rowDeleted: [record: EntityTableRecord];
-  /** 图标点击（delete-action 之外的名字） */
+  /** 图标点击（delete-action 之外的名字；行级键盘入口的 Enter 与查看按钮交出 `view-action`） */
   iconClicked: [event: { name: string; record: EntityTableRecord }];
   /** 批量变更（剪贴板粘贴 / Delete 清空） */
   batchUpdated: [items: BatchChangeItem[]];
@@ -111,6 +115,9 @@ const config = inject(ENTITY_TABLE_CONFIG, undefined);
 /** 当前表格实例（初始化后为真实 VTable ListTable） */
 const tableInstance = shallowRef<ListTable | null>(null);
 const tableContainer = ref<HTMLElement | null>(null);
+/** 行级键盘入口的宿主：在画布挂载容器之外，键盘事件不进画布的 keydown 处理（US-546） */
+const rowNavHost = ref<HTMLElement | null>(null);
+let rowNavigator: EntityRowNavigator | null = null;
 const tableReady = ref(false);
 const cellTooltip = ref<{ x: number; y: number; content: string } | null>(null);
 const headerHeight = ref(40);
@@ -128,6 +135,7 @@ let stopObservingTheme: (() => void) | null = null;
 const detectedDarkMode = ref(false);
 const clipboard = new TableClipboardManager();
 const tooltip = new CellTooltipManager();
+const readonlyEditToast = createToaster({ duration: 3000 });
 
 const resolvedDarkMode = (): boolean => props.isDarkMode ?? detectedDarkMode.value;
 
@@ -150,7 +158,8 @@ const initTable = (container: HTMLElement): void => {
     props.columns,
     resolvedDarkMode(),
     props.tableOptions,
-    modelI18n
+    modelI18n,
+    message => readonlyEditToast.info(message, { id: 'readonly-edit' })
   );
   tableInstance.value = table;
   prevRecords = props.records;
@@ -177,6 +186,24 @@ const restoreRecords = (): void => {
   if (tableInstance.value && prevRecords) restoreTableRecords(tableInstance.value, prevRecords, committedRecords);
 };
 
+/** 关闭由行级键盘入口打开的详情或删除确认之后，把焦点放回原来那一行（按记录标识） */
+const restoreRowFocus = (options?: RestoreRowFocusOptions): void => {
+  rowNavigator?.restoreFocus(options);
+};
+
+/** 行内操作分发：画布图标点击与行级键盘入口走同一条路径 */
+const dispatchIcon = (name: string, record: EntityTableRecord): void => {
+  if (name === 'delete-action') emit('rowDeleted', record);
+  else emit('iconClicked', { name, record });
+};
+
+/** 请求下一批：优先 loadMore，未提供时输出 scrollNearBottom */
+const requestMore = (): void => {
+  const fn = props.loadMore;
+  if (fn) fn();
+  else emit('scrollNearBottom');
+};
+
 /** 重绘主题（isDarkMode / 自动探测变化时） */
 const redrawTheme = (): void => {
   if (tableInstance.value) {
@@ -197,10 +224,17 @@ const bindTableEvents = (table: VTable.ListTable, container: HTMLElement): void 
   table.on('icon_click', (args: { name: string; col: number; row: number }) => {
     completeTableEdit(table);
     const record = table.getRecordByCell(args.col, args.row) as EntityTableRecord | undefined;
-    if (!record) return;
-    if (args.name === 'delete-action') emit('rowDeleted', record);
-    else emit('iconClicked', { name: args.name, record });
+    if (record) dispatchIcon(args.name, record);
   });
+  rowNavigator = createEntityRowNavigator({
+    host: rowNavHost.value!,
+    table,
+    idField: props.idField,
+    i18n: modelI18n,
+    onAction: (name, record) => dispatchIcon(name, record),
+    loadMore: () => requestMore()
+  });
+  rowNavigator.update(props.records, props.columns as Record<string, unknown>[]);
   table.on('mouseenter_cell', (args: { col: number; row: number }) => showCellError(args.col, args.row));
   table.on('mouseleave_cell', () => tooltip.hide(v => (cellTooltip.value = v)));
   table.on('selected_cell', (args: { col: number; row: number }) => {
@@ -225,12 +259,7 @@ const bindTableEvents = (table: VTable.ListTable, container: HTMLElement): void 
       (args.scrollRatioY ?? 0) > 0.9 &&
       !props.loadingMore
     ) {
-      const fn = props.loadMore;
-      if (fn) {
-        fn();
-      } else {
-        emit('scrollNearBottom');
-      }
+      requestMore();
     }
   });
 
@@ -340,6 +369,7 @@ watch(
       }
       return;
     }
+    rowNavigator?.update(records, columns as Record<string, unknown>[]);
     const columnsChanged = columns !== prevColumns;
     if (columnsChanged) {
       updateTableRecords(tableInstance.value, records, prevColumns ?? columns, columns);
@@ -367,6 +397,7 @@ watch([() => props.isDarkMode, detectedDarkMode], () => {
 });
 
 onBeforeUnmount(() => {
+  readonlyEditToast.dismiss();
   tooltip.cleanup();
   stopObservingTheme?.();
   stopObservingTheme = null;
@@ -376,6 +407,8 @@ onBeforeUnmount(() => {
   }
   resizeObserver?.disconnect();
   resizeObserver = null;
+  rowNavigator?.destroy();
+  rowNavigator = null;
   if (tableInstance.value) {
     completeTableEdit(tableInstance.value);
     tableInstance.value.release();
@@ -392,7 +425,8 @@ defineExpose({
   cellTooltip,
   changeCellValue,
   redrawTheme,
-  restoreRecords
+  restoreRecords,
+  restoreRowFocus
 });
 </script>
 
@@ -402,6 +436,24 @@ defineExpose({
       ref="tableContainer"
       class="absolute inset-0"
     />
+    <div
+      ref="rowNavHost"
+      class="rxdb-row-nav-host"
+    />
+    <ToastRegion
+      :toaster="readonlyEditToast"
+      side="top"
+      align="center"
+      :shortcut="null"
+      class="px-3 pt-3"
+    >
+      <Toast
+        class="alert alert-info px-4 py-2 text-sm shadow-lg"
+        data-testid="readonly-edit-toast"
+      >
+        <ToastTitle />
+      </Toast>
+    </ToastRegion>
     <div
       v-if="records.length === 0 && !loading"
       class="text-base-content/40 absolute inset-x-0 bottom-0 flex items-center justify-center text-sm"

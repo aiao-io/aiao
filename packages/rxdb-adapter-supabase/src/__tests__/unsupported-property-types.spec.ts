@@ -77,6 +77,16 @@ class OtherRemoteBigIntRecord extends EntityBase {
   declare amount: bigint;
 }
 
+/** 两侧都声明却是 `SyncType.None`：从不碰远端（US-238），本地照样能存附件 */
+@Entity({
+  name: 'PairedBinaryDraft',
+  sync: { type: SyncType.None, local: { adapter: 'local' }, remote: { adapter: 'supabase' } },
+  properties: [{ name: 'attachment', type: PropertyType.binary }]
+})
+class PairedBinaryDraft extends EntityBase {
+  declare attachment: Uint8Array;
+}
+
 @Entity({
   name: 'LocalBigIntParent',
   sync: LOCAL_ONLY,
@@ -181,6 +191,18 @@ describe('Supabase unsupported property types', () => {
     await expect(adapter.connect()).resolves.toBe(adapter);
 
     expect(client.channel).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores binary on a paired SyncType.None entity: an identity-only instance still connects', async () => {
+    const { adapter, client } = createAdapter([PairedBinaryDraft], {
+      type: SyncType.None,
+      local: { adapter: 'local' },
+      remote: { adapter: 'supabase' }
+    });
+
+    await expect(adapter.connect()).resolves.toBe(adapter);
+    expect(() => adapter.getRepository(PairedBinaryDraft)).not.toThrow();
+    expect(client.channel).not.toHaveBeenCalled();
   });
 
   it('persists local-only new types while a supported Supabase entity is connected', async () => {

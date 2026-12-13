@@ -12,6 +12,7 @@ import type {
   EntityTableHandle,
   EntityTableRecord,
   QueryTableHandle,
+  RestoreRowFocusOptions,
   RowMoveEvent
 } from '@aiao/rxdb-model';
 import type { ListTable, ListTableConstructorOptions } from '@visactor/vtable';
@@ -127,6 +128,9 @@ export const QueryTable = forwardRef<QueryTableHandle, QueryTableProps>(function
       },
       restoreRecords(): void {
         entityTableRef.current?.restoreRecords();
+      },
+      restoreRowFocus(options?: RestoreRowFocusOptions): void {
+        entityTableRef.current?.restoreRowFocus(options);
       }
     }),
     []

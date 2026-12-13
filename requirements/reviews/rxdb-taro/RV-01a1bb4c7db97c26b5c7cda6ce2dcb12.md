@@ -68,7 +68,7 @@ pr: null
 - 输出快照：`0ffa3c419fcc59dc3e13d695ca4658116134bfa0`（仅写评审记录）
 - 状态：未登记 → Open
 - 结论：合法 banner/指令序言输入被 realm 注入改成非严格执行，入口拒绝门禁同源失效。
-- 验证：在共享工作区执行 `node /Users/jimmy/Documents/aiao/rxdb/.git/ai-review/v1/runs/full-main-20261108/parallel-001/ui/repro-taro-realm-strict-banner.mjs`，退出 0，四项断言均成立；未执行 Taro 构建或真机验证。
+- 验证：在共享工作区执行 `node .git/ai-review/v1/runs/full-main-20261108/parallel-001/ui/repro-taro-realm-strict-banner.mjs`，退出 0，四项断言均成立；未执行 Taro 构建或真机验证。
 - 剩余事项：修复序言识别和插入位置，补回归后 verify。
 
 ### EV-01a1c06465b572a681a3de9f85a3f001：修复

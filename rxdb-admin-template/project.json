@@ -1,0 +1,410 @@
+{
+  "$schema": "../node_modules/nx/schemas/project-schema.json",
+  "name": "rxdb-admin-template",
+  "projectType": "library",
+  "tags": ["product:admin-template", "scope:admin-template", "type:governance"],
+  "targets": {
+    "requirements-check": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node scripts/check-requirements.mjs"
+      }
+    },
+    "requirements-test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node --test scripts/check-requirements.spec.mjs"
+      }
+    },
+    "ac-continuity-check": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node scripts/check-ac-continuity.mjs"
+      }
+    },
+    "ac-continuity-test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node --test scripts/check-ac-continuity.spec.mjs"
+      }
+    },
+    "secrets-test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node --test scripts/check-secrets.spec.mjs"
+      }
+    },
+    "schema-manifest": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["rxdb", "rxdb-adapter-supabase", "rxdb-model", "rxdb-plugin-working-tree"],
+          "target": "build"
+        }
+      ],
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node scripts/schema-manifest.mjs"
+      },
+      "metadata": {
+        "description": "ADMIN-US-246: regenerate schema/collaboration-schema.json from the three apps' registration lists (entities/workbench-entities.ts) and append the new version to schema/collaboration-schema.lock.json; refuses unsupported schema changes and content changes without a version bump"
+      }
+    },
+    "schema-manifest-check": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["rxdb", "rxdb-adapter-supabase", "rxdb-model", "rxdb-plugin-working-tree"],
+          "target": "build"
+        }
+      ],
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node scripts/schema-manifest.mjs --check"
+      },
+      "metadata": {
+        "description": "ADMIN-US-246 gate: the manifest equals what the registration lists generate, the lock has the built-in version with the same content, and no unsupported change since the previous version"
+      }
+    },
+    "schema-manifest-test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["rxdb", "rxdb-adapter-supabase", "rxdb-model", "rxdb-plugin-working-tree"],
+          "target": "build"
+        }
+      ],
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node --test scripts/schema-manifest.spec.mjs"
+      }
+    },
+    "secrets-check": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["rxdb-admin-template-angular", "rxdb-admin-template-react", "rxdb-admin-template-vue"],
+          "target": "build"
+        }
+      ],
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node scripts/check-secrets.mjs --tracked --artifact ../dist/apps/rxdb-admin-template-angular --artifact apps/react/dist --artifact apps/vue/dist"
+      }
+    },
+    "secrets-check-tracked": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node scripts/check-secrets.mjs --tracked"
+      },
+      "metadata": {
+        "description": "ADMIN-US-217 AC#3 repository-side secret scan without the artifact half: secret values in the product root's git-tracked files. Needs no build, so it joins `test` and runs on every PR; `secrets-check` adds the three apps' build artifacts (server variable names, server modules bundled into the client) and needs the three builds first"
+      }
+    },
+    "local-up": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node deploy/scripts/local-stack.mjs up"
+      }
+    },
+    "local-down": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node deploy/scripts/local-stack.mjs down"
+      }
+    },
+    "local-status": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node deploy/scripts/local-stack.mjs status"
+      }
+    },
+    "deploy-local": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node deploy/scripts/deploy-local.mjs"
+      },
+      "dependsOn": ["local-up"]
+    },
+    "rollback-local": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node deploy/scripts/rollback-local.mjs"
+      }
+    },
+    "e2e-local": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node deploy/scripts/e2e-deployed.mjs"
+      }
+    },
+    "e2e-hosted": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "node rxdb-admin-template/deploy/scripts/e2e-hosted.mjs" }
+    },
+    "migration-check": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node deploy/scripts/migration-check.mjs"
+      }
+    },
+    "migration-schema-check": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "node rxdb-admin-template/deploy/scripts/migration-schema-check.mjs" }
+    },
+    "failure-drill": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node deploy/scripts/failure-drill.mjs"
+      }
+    },
+    "env-check": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node deploy/scripts/env-check.mjs"
+      }
+    },
+    "hosted-secrets-check": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "node rxdb-admin-template/deploy/scripts/hosted-secrets-check.mjs" }
+    },
+    "monitor-drill": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node deploy/scripts/monitor-drill.mjs"
+      },
+      "dependsOn": [
+        {
+          "projects": ["admin-collaboration"],
+          "target": "build-server"
+        }
+      ]
+    },
+    "retention-check": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node deploy/scripts/retention-check.mjs"
+      },
+      "dependsOn": [
+        {
+          "projects": ["admin-collaboration"],
+          "target": "build-server"
+        }
+      ]
+    },
+    "rollback-drill": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node deploy/scripts/rollback-drill.mjs"
+      },
+      "dependsOn": [
+        {
+          "projects": ["admin-collaboration"],
+          "target": "build-server"
+        }
+      ]
+    },
+    "collect-evidence": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node deploy/scripts/collect-evidence.mjs"
+      }
+    },
+    "deploy-test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node --test deploy/scripts/*.spec.mjs"
+      }
+    },
+    "dev-ports": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node scripts/dev/check-ports.mjs"
+      }
+    },
+    "dev-stack": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        "dev-ports",
+        {
+          "projects": ["admin-collaboration"],
+          "target": "build-server"
+        }
+      ],
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node scripts/dev/prepare.mjs"
+      }
+    },
+    "dev-api": {
+      "executor": "nx:run-commands",
+      "continuous": true,
+      "cache": false,
+      "dependsOn": ["dev-stack"],
+      "readyWhen": {
+        "url": "http://127.0.0.1:8088/health"
+      },
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node scripts/dev/api.mjs"
+      }
+    },
+    "dev-dashboard": {
+      "executor": "nx:run-commands",
+      "continuous": true,
+      "cache": false,
+      "dependsOn": ["dev-stack"],
+      "readyWhen": {
+        "url": "http://127.0.0.1:4209/"
+      },
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node scripts/dev/dashboard.mjs"
+      }
+    },
+    "dev": {
+      "executor": "nx:run-commands",
+      "continuous": true,
+      "cache": false,
+      "dependsOn": [
+        {
+          "target": "dev-dashboard",
+          "waitFor": "ready"
+        },
+        {
+          "target": "dev-api",
+          "waitFor": "ready"
+        },
+        {
+          "projects": ["rxdb-admin-template-react"],
+          "target": "serve",
+          "waitFor": "ready"
+        },
+        {
+          "projects": ["rxdb-admin-template-angular"],
+          "target": "serve",
+          "waitFor": "ready"
+        },
+        {
+          "projects": ["rxdb-admin-template-vue"],
+          "target": "serve",
+          "waitFor": "ready"
+        }
+      ],
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node scripts/dev/open-dashboard.mjs"
+      }
+    },
+    "dev-test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node --test scripts/dev/*.spec.mjs"
+      },
+      "dependsOn": [
+        {
+          "projects": ["admin-collaboration"],
+          "target": "build-server"
+        }
+      ]
+    },
+    "test": {
+      "executor": "nx:noop",
+      "dependsOn": [
+        "requirements-check",
+        "requirements-test",
+        "ac-continuity-check",
+        "ac-continuity-test",
+        "secrets-test",
+        "secrets-check-tracked",
+        "schema-manifest-test",
+        "schema-manifest-check",
+        "deploy-test",
+        "dev-test"
+      ]
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "eslint scripts deploy --ignore-pattern 'deploy/local/.state/**' --max-warnings=0"
+      }
+    },
+    "example-bundle-test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node --test scripts/audit-example-bundle.spec.mjs"
+      }
+    },
+    "example-bundle-audit": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        "rxdb-admin-template-angular:build",
+        "rxdb-admin-template-react:build",
+        "rxdb-admin-template-vue:build"
+      ],
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node scripts/audit-example-bundle.mjs"
+      },
+      "metadata": {
+        "description": "ADMIN-US-227 AC#6: the three apps' production builds must not contain the sync-group replacement examples"
+      }
+    }
+  }
+}

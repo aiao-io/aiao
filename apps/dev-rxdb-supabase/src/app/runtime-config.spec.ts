@@ -10,22 +10,12 @@ describe('runtime config', () => {
       })
     ).toEqual({
       url: 'https://example.supabase.co',
-      key: 'sb_publishable_example',
-      scope: 'https://example.supabase.co'
+      key: 'sb_publishable_example'
     });
   });
 
-  it('declares the identity scope in the same origin form the adapter reports', () => {
-    // 适配器的 callerIdentity() 按 new URL(url).origin 报告 scope，身份核对是严格相等：尾斜杠、路径段都会被判成换了身份
-    for (const url of [
-      'https://example.supabase.co/',
-      'https://example.supabase.co/rest/v1',
-      'HTTPS://Example.supabase.co'
-    ]) {
-      expect(readSupabaseConfig({ VITE_SUPABASE_URL: url, VITE_SUPABASE_KEY: 'sb_publishable_example' }).scope).toBe(
-        'https://example.supabase.co'
-      );
-    }
+  it('rejects a project URL that is not absolute', () => {
+    // 身份的 scope 由会话层按同一个 URL 算（与适配器 callerIdentity() 同口径），这里只挡配置错误
     expect(() =>
       readSupabaseConfig({ VITE_SUPABASE_URL: 'example.supabase.co', VITE_SUPABASE_KEY: 'sb_publishable_example' })
     ).toThrow('VITE_SUPABASE_URL');

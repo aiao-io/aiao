@@ -512,7 +512,11 @@ describe('VersionManager', () => {
           { id: 'main', activated: true },
           { id: 'feature', activated: false }
         ])
-        .mockResolvedValue([{ id: 'main', activated: true }]);
+        // 之后的读：切换事务里核对当前分支（取第一行）与重算增量（要两条分支都在）
+        .mockResolvedValue([
+          { id: 'main', activated: true },
+          { id: 'feature', activated: false }
+        ]);
       mockChangeRepository.find.mockResolvedValue([]);
     };
 

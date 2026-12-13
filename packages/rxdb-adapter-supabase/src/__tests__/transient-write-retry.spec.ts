@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SupabaseDataError } from '../errors.js';
 import { RxDBAdapterSupabase } from '../RxDBAdapterSupabase.js';
 import { RETRYABLE_SUPABASE_WRITE_MAX_ATTEMPTS } from '../supabase.helpers.js';
+import { syncedInstanceFields } from './synced-instance.js';
 
 type MockWriteResponse<T> = {
   data: T;
@@ -24,6 +25,7 @@ function createRpcAdapter(responses: Array<MockWriteResponse<unknown>>) {
   const client = { rpc } as unknown as SupabaseClient;
   const rxdb = {
     context: { userId: 'u1', clientId: 'c1' },
+    ...syncedInstanceFields(),
     schemaManager: { getEntityMetadata: () => undefined },
     // 适配器每次往返都往这儿报结局；本套件只判重试次数与错误分类，用桩避免真 monitor 的退避定时器漏进下个用例
     reachability: { report: () => undefined }
@@ -59,6 +61,7 @@ function createMockAdapter(responses: Array<MockWriteResponse<unknown>>) {
   const client = { from, schema } as unknown as SupabaseClient;
   const rxdb = {
     context: { userId: 'test-user' },
+    ...syncedInstanceFields(),
     reachability: { report: () => undefined }
   } as unknown as RxDB;
 
@@ -80,7 +83,7 @@ function createDeleteAdapter(response: MockWriteResponse<unknown>) {
   const client = { from, schema } as unknown as SupabaseClient;
   const rxdb = {
     context: {},
-    config: { entities: [] },
+    ...syncedInstanceFields(),
     reachability: { report: () => undefined }
   } as unknown as RxDB;
   return { adapter: new RxDBAdapterSupabase(rxdb, { client }), select };

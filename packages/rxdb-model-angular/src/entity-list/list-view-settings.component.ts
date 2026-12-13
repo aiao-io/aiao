@@ -1,32 +1,32 @@
 import { ListViewSettingsController, moveListViewItem, type ListViewField, type ListViewState } from '@aiao/rxdb-model';
 import {
-  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
-  DestroyRef,
-  ElementRef,
-  inject,
+  effect,
   input,
   output,
-  viewChild
+  viewChild,
+  type ElementRef
 } from '@angular/core';
+import { Button } from '@ui-sdk/angular/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/angular/popover';
+import { Switch, SwitchThumb } from '@ui-sdk/angular/switch';
+import { FormSelectComponent } from '../entity-form/form-select.component';
 import { useModelI18n } from '../i18n';
-
-let uidCounter = 0;
 
 /** 实体列表的字段、排序与分组配置面板。 */
 @Component({
   selector: 'rxdb-list-view-settings',
+  imports: [Button, FormSelectComponent, Popover, PopoverContent, PopoverTrigger, Switch, SwitchThumb],
   templateUrl: './list-view-settings.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class ListViewSettingsComponent {
+  #controller?: ListViewSettingsController;
   readonly #modelBinding = useModelI18n();
 
-  readonly #destroyRef = inject(DestroyRef);
-  private readonly root = viewChild.required<ElementRef<HTMLElement>>('settings');
-  readonly uid = `rxdb-list-settings-${++uidCounter}`;
+  private readonly fieldsPanel = viewChild<ElementRef<HTMLDivElement>>('fieldsPanel');
   readonly fields = input.required<ListViewField[]>();
   readonly value = input.required<ListViewState>();
   readonly valueChange = output<ListViewState>();
@@ -35,10 +35,18 @@ export class ListViewSettingsComponent {
   readonly visibleCount = computed(
     () => this.fields().filter(field => !this.value().hiddenFields.includes(field.field)).length
   );
-  readonly available = computed(() =>
-    this.fields().filter(field => field.sortable && !this.value().sorts.some(sort => sort.field === field.field))
+  readonly fieldOptions = computed(() =>
+    this.fields()
+      .filter(field => field.sortable)
+      .map(field => ({ value: field.field, label: field.title }))
   );
-  readonly sortable = computed(() => this.fields().filter(field => field.sortable));
+  readonly available = computed(() =>
+    this.fieldOptions().filter(option => !this.value().sorts.some(sort => sort.field === option.value))
+  );
+  readonly directions = computed(() => [
+    { value: 'asc', label: this.t('text.ca715c0d8d') },
+    { value: 'desc', label: this.t('text.4b77c35468') }
+  ]);
 
   get t() {
     return this.#modelBinding.t;
@@ -48,12 +56,19 @@ export class ListViewSettingsComponent {
   }
 
   constructor() {
-    afterNextRender(() => {
-      const controller = new ListViewSettingsController(this.root().nativeElement, {
+    effect(onCleanup => {
+      const panel = this.fieldsPanel()?.nativeElement;
+      if (!panel) return;
+      const controller = new ListViewSettingsController(panel, {
         fields: () => this.fields().map(field => field.field),
-        onReorder: fieldOrder => this.change({ fieldOrder })
+        onReorder: fieldOrder => this.change({ fieldOrder }),
+        positionPopover: false
       });
-      this.#destroyRef.onDestroy(() => controller.dispose());
+      this.#controller = controller;
+      onCleanup(() => {
+        controller.dispose();
+        this.#controller = undefined;
+      });
     });
   }
 
@@ -63,18 +78,16 @@ export class ListViewSettingsComponent {
   titleOf(field: string): string {
     return this.fields().find(item => item.field === field)?.title ?? field;
   }
-  toggleField(field: string, event: Event): void {
+  toggleField(field: string, checked: boolean): void {
     this.change({
       hiddenFields:
-        (event.target as HTMLInputElement).checked ?
-          this.value().hiddenFields.filter(name => name !== field)
-        : [...this.value().hiddenFields, field]
+        checked ? this.value().hiddenFields.filter(name => name !== field) : [...this.value().hiddenFields, field]
     });
   }
-  sortDirection(field: string, event: Event): void {
+  sortDirection(field: string, direction: string): void {
     this.change({
       sorts: this.value().sorts.map(sort =>
-        sort.field === field ? { ...sort, sort: (event.target as HTMLSelectElement).value as 'asc' | 'desc' } : sort
+        sort.field === field ? { ...sort, sort: direction as 'asc' | 'desc' } : sort
       )
     });
   }
@@ -84,12 +97,13 @@ export class ListViewSettingsComponent {
   removeSort(field: string): void {
     this.change({ sorts: this.value().sorts.filter(sort => sort.field !== field) });
   }
-  addSort(event: Event): void {
-    const select = event.target as HTMLSelectElement;
-    if (select.value) this.change({ sorts: [...this.value().sorts, { field: select.value, sort: 'asc' }] });
-    select.value = '';
+  addSort(field: string): void {
+    this.change({ sorts: [...this.value().sorts, { field, sort: 'asc' }] });
   }
-  group(event: Event): void {
-    this.change({ groupBy: (event.target as HTMLSelectElement).value || null });
+  group(field: string): void {
+    this.change({ groupBy: field || null });
+  }
+  protected closeFields(open: boolean): void {
+    if (!open) this.#controller?.cancelDrag();
   }
 }

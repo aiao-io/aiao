@@ -1,10 +1,12 @@
 import {
+  EntityData,
   EntityLocalCreatedEvent,
   EntityLocalRemovedEvent,
   EntityLocalUpdatedEvent,
   getEntityMetadata,
   getEntityType,
   RxDBChange,
+  RxDBEntityId,
   RxDBEntityLocalCreatedEventData,
   RxDBEntityLocalRemovedEventData,
   RxDBEntityLocalUpdatedEventData,
@@ -12,7 +14,7 @@ import {
   WorktreeTableSet
 } from '@aiao/rxdb';
 import type { RxDBAdapterSqliteBase } from '../RxDBAdapterSqliteBase.js';
-import { get_sql_value, quote_sql_identifier } from '../sqlite-core.utils.js';
+import { get_sql_value, getEntityObjectFromResult, quote_sql_identifier } from '../sqlite-core.utils.js';
 import { envelopePlaintextPatches } from '../system/encrypt-patch.js';
 import { get_table_name_by_metadata } from '../table-name-resolver.js';
 import { remove_entity_ids_from_cache, transaction_sqlite_result } from '../transaction_sqlite_result.js';
@@ -59,6 +61,8 @@ async function applySwitchWrite(tx: SqlStatementSink, action: SwitchVersionSqlIt
  */
 export async function applySwitchActions(tx: SqlStatementSink, switchAction: SwitchVersionSqlResult): Promise<void> {
   for (const deleteAction of switchAction.deletes) {
+    // 删除事件要用删除时行的真实状态（见 dispatch_switch_events）：在 DELETE 之前读回行。
+    deleteAction.successResults = await executeSqliteSelectStatements(tx, deleteAction.selectStatements);
     await executeSqliteStatements(tx, deleteAction.statements);
   }
   for (const updateAction of switchAction.updates.filter(action => action.beforeInserts)) {
@@ -144,6 +148,26 @@ export async function dispatch_switch_events(
     remove_entity_ids_from_cache(adapter, entityType, Array.from(deleteAction.ids));
 
     const metadata = deleteAction.metadata;
+    // 删除前读回的行（applySwitchActions 在 DELETE 之前执行的 capture SELECT）：
+    // 事件 inversePatch 用它——删除时行的真实状态，而不是历史的陈旧折叠快照。
+    // switch 重写不回写历史（getSwitchUpdatedAt），历史 updatedAt 可能早于实际行，
+    // 核心陈旧守卫（isStaleEntityRemoveEvent）会把带着旧快照的新鲜删除误判成乱序旧事件拦掉，
+    // 活查询视图因此留下已从库里删掉的行。读不回行（动作是手工构造的、行本来就不在）时退回历史快照。
+    const capturedById = new Map<RxDBEntityId, EntityData>();
+    if (deleteAction.successResults) {
+      for (const { columns, rows } of deleteAction.successResults.results) {
+        for (const row of rows) {
+          const captured = await getEntityObjectFromResult<EntityData>(
+            metadata,
+            columns,
+            row,
+            adapter.encryptionContext
+          );
+          const capturedId = captured['id'] as RxDBEntityId | undefined;
+          if (capturedId !== undefined && capturedId !== null) capturedById.set(capturedId, captured);
+        }
+      }
+    }
     const events: RxDBEntityLocalRemovedEventData[] = Array.from(deleteAction.ids).map(id => {
       const change = deleteAction.changes.get(id);
       return {
@@ -152,7 +176,7 @@ export async function dispatch_switch_events(
         type: 'DELETE',
         id,
         patch: null,
-        inversePatch: change?.inversePatch ?? {},
+        inversePatch: capturedById.get(id) ?? change?.inversePatch ?? {},
         recordAt: new Date(),
         ...tableSet.eventTagOf(metadata)
       };
@@ -166,8 +190,11 @@ export async function dispatch_switch_events(
     const entityType = getEntityType(insertAction.metadata);
     // forcedUpdate=true：恢复 INSERT 常常命中缓存里那个刚被标成 removed、字段停在删除前
     // 快照的旧引用。此刻数据库是权威，必须连同 origin 一起全量 hydrate（与下面 UPDATE
-    // 路径一致），否则 UI 继续显示旧数据，且下一次 patch 会把"恢复"误算成本地未保存修改（SQLC-019）
-    const result = await transaction_sqlite_result(adapter, entityType, insertAction.successResults, true);
+    // 路径一致），否则 UI 继续显示旧数据，且下一次 patch 会把"恢复"误算成本地未保存修改（SQLC-019）。
+    // mergeExternalChanges=true：缓存实体上还有未保存的修改时（例如一次已经发起、排在切换事务之后的保存）
+    // 基线前移到新分支的值、逐字段保留那些修改，不整行覆盖——整行覆盖会把修改写进基线、patch 清空，
+    // 那次保存随之成了空操作，平台报成功而修改不见了（Admin 阶段 0 验证 V4）。没有未保存修改的实体照旧整行覆盖。
+    const result = await transaction_sqlite_result(adapter, entityType, insertAction.successResults, true, false, true);
     const metadata = insertAction.metadata;
 
     const events: RxDBEntityLocalCreatedEventData[] = result.map(entity => {
@@ -190,7 +217,8 @@ export async function dispatch_switch_events(
   for (const updateAction of switchAction.updates) {
     if (!updateAction.successResults) continue;
     const entityType = getEntityType(updateAction.metadata);
-    const result = await transaction_sqlite_result(adapter, entityType, updateAction.successResults, true);
+    // 与上面 INSERT 同口径：有未保存修改的缓存实体逐字段避让，其余整行覆盖
+    const result = await transaction_sqlite_result(adapter, entityType, updateAction.successResults, true, false, true);
     const metadata = updateAction.metadata;
 
     const events: RxDBEntityLocalUpdatedEventData[] = result.map(entity => {

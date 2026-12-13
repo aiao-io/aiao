@@ -1,7 +1,7 @@
 ---
 id: US-518
 title: 序列与批次有效性
-status: In Review
+status: Done
 priority: Low
 epic: epic-009-bom-domain-model
 created: 2026-09-22

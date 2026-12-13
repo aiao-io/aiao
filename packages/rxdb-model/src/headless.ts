@@ -16,9 +16,11 @@ export {
   type EntityWriteBlockedReason,
   type RowCapabilities
 } from './entity-capabilities.js';
+export * from './entity-date.utils.js';
 export * from './entity-detail/headless.js';
 export * from './entity-detail/interfaces.js';
 export * from './entity-dialog/headless.js';
+export * from './entity-form/dirty-tracker.js';
 export * from './entity-form/form-data.js';
 export * from './entity-form/form-fields.js';
 export * from './entity-form/form-validation.js';
@@ -29,6 +31,7 @@ export * from './entity-list/types.js';
 export * from './entity-table/headless.js';
 export { modelText, type ModelI18n } from './i18n.js';
 export { modelEnMessages, modelMessages } from './messages.js';
+export * from './number-input.utils.js';
 export * from './query-builder/models/config.interface.js';
 export type { OperatorDefinition } from './query-builder/models/operator.interface.js';
 export * from './query-builder/models/query-builder-state.js';

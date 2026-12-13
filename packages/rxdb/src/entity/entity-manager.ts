@@ -1,5 +1,9 @@
 import { nextMicroTask } from '@aiao/utils';
 import { firstValueFrom } from 'rxjs';
+import type {
+  WorkingTreeWritePreconditionCheck,
+  WorkingTreeWritePreconditions
+} from '../capture/write-preconditions.js';
 import { Repository } from '../repository/Repository.js';
 import { RepositoryBase } from '../repository/RepositoryBase.js';
 import { RxDBMutationsMap } from '../rxdb-adapter.js';
@@ -43,6 +47,11 @@ import { collectMutationEntityTypes, isQueryCacheBatch, resolveBatchPrimaryAdapt
 import { createEntityProxy } from './proxy.js';
 import entity_relation_helper from './relation-helper.js';
 import { assertMutationsTableSet } from './worktree-table-set-guard.js';
+import {
+  assertWritePreconditionsIn,
+  planWritePreconditions,
+  preconditionedWritesOfMutations
+} from './write-preconditions-guard.js';
 
 /**
  * @fileoverview 实体管理器
@@ -136,7 +145,9 @@ export class EntityManager {
       this.rxdb.config.entities.map(EntityType => getEntityMetadata(EntityType)),
       this.rxdb.entitySync,
       (repository, type) => this.rxdb.getRepositoryConfig(repository)?.unsupportedSyncTypes?.[type],
-      repository => this.rxdb.getRepositoryConfig(repository)?.unsupportedPermissionRules
+      repository => this.rxdb.getRepositoryConfig(repository)?.unsupportedPermissionRules,
+      // 取库级作用域的实体要求实例给出作用域键（US-039）
+      this.rxdb.config
     );
     if (violations.length > 0) {
       throw new RxDBError(formatMetadataViolations(violations));
@@ -435,9 +446,14 @@ export class EntityManager {
    *
    * @template T 实体类型
    * @param data - 要保存的实体实例
+   * @param preconditions - 写入前置条件（US-333）：预期分支与记录基线；不给时与今天逐字节一致
    * @returns 保存后的实体实例
+   * @throws 带了前置条件时：预期分支不符或记录基线已变，由能力插件抛出；一条都不写
    */
-  async save<T extends EntityType>(entity: InstanceType<T>): Promise<InstanceType<T>> {
+  async save<T extends EntityType>(
+    entity: InstanceType<T>,
+    preconditions?: WorkingTreeWritePreconditions
+  ): Promise<InstanceType<T>> {
     const needSaveEntities = getNeedSaveEntities([entity]);
     const needRemoveEntities = getNeedRemoveEntities([entity]);
     // 单条与批量都走同一套判定：`resolveBatchPrimaryAdapter` 选主端，
@@ -446,14 +462,14 @@ export class EntityManager {
       const single = needSaveEntities[0];
       const status = getEntityStatus(single);
       if (status.local) {
-        await this.update(single);
+        await this.update(single, preconditions);
       } else {
-        await this.create(single);
+        await this.create(single, preconditions);
       }
     }
     // 单个删除
     else if (needSaveEntities.length === 0 && needRemoveEntities.length === 1) {
-      await this.remove(needRemoveEntities[0]);
+      await this.remove(needRemoveEntities[0], preconditions);
     }
     // 批量保存或删除
     else if (needSaveEntities.length || needRemoveEntities.length) {
@@ -461,7 +477,7 @@ export class EntityManager {
         needSaveEntities,
         needRemoveEntities
       });
-      await this.mutations(options);
+      await this.mutations(options, preconditions);
     }
     forgetRemovedJunctions([entity], needRemoveEntities);
     return entity;
@@ -469,10 +485,11 @@ export class EntityManager {
 
   /**
    * 批量保存
-   * @param entities
-   * @returns
+   * @param entities - 要保存的实体
+   * @param preconditions - 写入前置条件（US-333）：整批一份预期分支、逐条基线；任一条不符整批不写
+   * @returns 写入后的实体
    */
-  async saveMany<T extends EntityType>(entities: InstanceType<T>[]) {
+  async saveMany<T extends EntityType>(entities: InstanceType<T>[], preconditions?: WorkingTreeWritePreconditions) {
     const needSaveEntities = getNeedSaveEntities(entities);
     // 与 {@link save} 同口径：解绑多对多关系产生的待删 Junction 也要一并提交。
     // 从前这里硬写 `[]`，于是 `owner.tags$.remove(tag)` 之后走 saveMany 的批量路径
@@ -482,22 +499,23 @@ export class EntityManager {
       needSaveEntities,
       needRemoveEntities
     });
-    const saved = await this.mutations(options);
+    const saved = await this.mutations(options, preconditions);
     forgetRemovedJunctions(entities, needRemoveEntities);
     return saved;
   }
 
   /**
    * 批量删除
-   * @param entities
-   * @returns
+   * @param entities - 要删除的实体
+   * @param preconditions - 写入前置条件（US-333）：整批一份预期分支、逐条基线；任一条不符整批不删
+   * @returns 删除的实体
    */
-  async removeMany<T extends EntityType>(entities: InstanceType<T>[]) {
+  async removeMany<T extends EntityType>(entities: InstanceType<T>[], preconditions?: WorkingTreeWritePreconditions) {
     const options = getEntityMutations({
       needSaveEntities: [],
       needRemoveEntities: entities
     });
-    return this.mutations(options);
+    return this.mutations(options, preconditions);
   }
 
   /**
@@ -508,8 +526,13 @@ export class EntityManager {
    *   （US-029，前像与判定在写入的同一个事务里）；清单列出全部违规，一条都不写
    * @throws {@link SortOrderError} 手动排序键不合法，或缺键创建 / 改分组字段落在 remote-only / QueryCache 主端；一条都不写
    * @throws {@link WorktreeTableSetMismatchError} 批内有实体不是在本实例此刻挂的那套表上建出、读出的；一条都不写
+   * @throws {@link RxDBError} 带了前置条件而批次的主端不是本地版本化存储，或这个库没有启用提交能力；一条都不写
+   * @throws 带了前置条件时：预期分支不符，或批内有记录的基线已变（错误列出全部不符的条目），由能力插件抛出；一条都不写
+   *
+   * @param preconditions - 写入前置条件（US-333）；不给时写路径与今天逐字节一致。给了就在本地主适配器的一个事务里
+   *   先核对、再判定规则、再整批写入
    */
-  async mutations<T extends EntityType>(options: RxDBMutationsMap<T>) {
+  async mutations<T extends EntityType>(options: RxDBMutationsMap<T>, preconditions?: WorkingTreeWritePreconditions) {
     // 只读实例在一切判定之前拒绝（US-313）：只读检出位的快照库是另一条线建立时刻的数据，写进去对不上那条线
     if (this.rxdb.readOnly) throw new RxDBReadOnlyError('mutations');
     // 换挂之后旧的实体对象写不进另一套表（US-314 B2.4），与只读同一层、在一切写之前
@@ -527,15 +550,21 @@ export class EntityManager {
     const primary = resolveBatchPrimaryAdapter(EntityTypes, this.rxdb.entitySync);
     if (primary === null) return [];
     const queryCache = isQueryCacheBatch(EntityTypes, this.rxdb.entitySync);
+    const check = planWritePreconditions(preconditions, given =>
+      preconditionedWritesOfMutations(options as RxDBMutationsMap, given)
+    );
+    if (check && (primary.kind === 'remote' || queryCache)) {
+      throw new RxDBError('批次的主端不是本地版本化存储：写入前置条件只能在本地写事务里核对');
+    }
     if (needsSortOrderAppend(options as RxDBMutationsMap)) {
-      return this.#mutations_append_sort_orders(options, primary.kind === 'remote' || queryCache);
+      return this.#mutations_append_sort_orders(options, primary.kind === 'remote' || queryCache, check);
     }
     // 主端判定在前：这样「QueryCache + remote-only」报的是主端不一致，
     // 而不是被 `isQueryCacheBatch` 当成「版本化实体」误报（US-020 AC#5 / AC#6）。
     if (queryCache) {
       return this.#mutations_query_cache(options);
     }
-    if (hasRuleWrites(options as RxDBMutationsMap)) return this.#mutations_guarded(options);
+    if (check || hasRuleWrites(options as RxDBMutationsMap)) return this.#mutations_guarded(options, check);
     if (primary.kind === 'remote') return (await firstValueFrom(this.rxdb.remoteAdapter$)).mutations(options);
     const adapter = await firstValueFrom(this.rxdb.localAdapter$);
     const writers = this.#mutation_writers(EntityTypes);
@@ -550,18 +579,23 @@ export class EntityManager {
    *
    * @template T 实体类型
    * @param data - 要删除的实体实例
+   * @param preconditions - 写入前置条件（US-333）；不给时与今天逐字节一致
    * @returns 删除后的实体实例
    * @throws 如果删除失败，抛出错误
    */
-  async remove<T extends EntityType>(data: InstanceType<T>): Promise<InstanceType<T>> {
+  async remove<T extends EntityType>(
+    data: InstanceType<T>,
+    preconditions?: WorkingTreeWritePreconditions
+  ): Promise<InstanceType<T>> {
     const EntityType = data.constructor as EntityType;
-    // 被引用的实体：本地外键会级联删除或置空引用它的行。走批量写入，源删除与级联写入在同一个带事务号的事务里，
-    // 记成一个事务、撤销一次整组恢复（US-318）；单条删除不开事务，级联写入会各记各的
+    // 有外键会级联删除、置空或置默认引用它的行：走批量写入，源删除与级联写入在同一个带事务号的事务里，
+    // 记成一个事务、撤销一次整组恢复（US-318）；单条删除不开事务，级联写入会各记各的。
+    // 只被 RESTRICT / NO ACTION 外键引用的实体照常单条删除：没有级联写入，不该记成一条变更的事务
     if (this.#removes_in_transaction(EntityType)) {
-      await this.mutations(getEntityMutations({ needSaveEntities: [], needRemoveEntities: [data] }));
+      await this.mutations(getEntityMutations({ needSaveEntities: [], needRemoveEntities: [data] }), preconditions);
       return data;
     }
-    const entity = await this.#get_entity_repository(EntityType).remove(data);
+    const entity = await this.#get_entity_repository(EntityType).remove(data, preconditions);
     return entity;
   }
 
@@ -588,18 +622,22 @@ export class EntityManager {
    *
    * @template T 实体类型
    * @param data - 要创建的实体实例
+   * @param preconditions - 写入前置条件（US-333）；不给时与今天逐字节一致
    * @returns 创建后的实体实例
    * @throws 如果创建失败，抛出错误
    */
-  async create<T extends EntityType>(data: InstanceType<T>): Promise<InstanceType<T>> {
+  async create<T extends EntityType>(
+    data: InstanceType<T>,
+    preconditions?: WorkingTreeWritePreconditions
+  ): Promise<InstanceType<T>> {
     const EntityType = data.constructor as EntityType;
     // 多对多中间表的行 id 由两端派生（US-228），库里可能已经有同一对（关联过、只是没加载进内存）：
     // 走批量写，本地适配器遇到同 id 的行保留它、读回来交给这个实例，而不是报主键冲突
     if (this.rxdb.schemaManager.isJunctionEntity(EntityType)) {
-      await this.mutations(getEntityMutations({ needSaveEntities: [data], needRemoveEntities: [] }));
+      await this.mutations(getEntityMutations({ needSaveEntities: [data], needRemoveEntities: [] }), preconditions);
       return data;
     }
-    const entity = await this.#get_entity_repository(EntityType).create(data);
+    const entity = await this.#get_entity_repository(EntityType).create(data, preconditions);
     return entity;
   }
 
@@ -609,15 +647,19 @@ export class EntityManager {
    *
    * @template T 实体类型
    * @param data - 要更新的实体实例
+   * @param preconditions - 写入前置条件（US-333）；不给时与今天逐字节一致。没有真实变更时不写，也不核对
    * @returns 更新后的实体实例
    * @throws 如果更新失败，抛出错误
    */
-  async update<T extends EntityType>(data: InstanceType<T>): Promise<InstanceType<T>> {
+  async update<T extends EntityType>(
+    data: InstanceType<T>,
+    preconditions?: WorkingTreeWritePreconditions
+  ): Promise<InstanceType<T>> {
     const EntityType = data.constructor as EntityType;
     const status = getEntityStatus(data);
     // modified 只记录"被写过"，patch 为 {} 表示值已改回 origin，无真实变更，不产生 UPDATE
     if (status.modified && Object.keys(status.patch).length > 0) {
-      const entity = await this.#get_entity_repository(EntityType).update(data, status.patch);
+      const entity = await this.#get_entity_repository(EntityType).update(data, status.patch, preconditions);
       return entity;
     }
     return data;
@@ -698,9 +740,9 @@ export class EntityManager {
     return this.#get_entity_repository(EntityType);
   }
 
-  /** 删除要不要走批量写入的事务：实体被引用，且写的是本地库（远端与 QueryCache 的删除不经本地外键） */
+  /** 删除要不要走批量写入的事务：删它会让本地外键改写引用它的行，且写的是本地库（远端与 QueryCache 的删除不经本地外键） */
   #removes_in_transaction(EntityType: EntityType): boolean {
-    if (!this.rxdb.schemaManager.isReferenced(EntityType)) return false;
+    if (!this.rxdb.schemaManager.cascadesOnDelete(EntityType)) return false;
     const primary = resolveBatchPrimaryAdapter([EntityType], this.rxdb.entitySync);
     return primary?.kind === 'local' && !isQueryCacheBatch([EntityType], this.rxdb.entitySync);
   }
@@ -712,7 +754,8 @@ export class EntityManager {
    */
   async #mutations_append_sort_orders<T extends EntityType>(
     options: RxDBMutationsMap<T>,
-    unsupported: boolean
+    unsupported: boolean,
+    check: WorkingTreeWritePreconditionCheck | undefined
   ): Promise<InstanceType<T>[]> {
     if (unsupported) {
       throw new SortOrderError(
@@ -730,6 +773,7 @@ export class EntityManager {
     try {
       return await adapter.transaction(async executor => {
         assertMutationsTableSet(this.rxdb, options);
+        await assertWritePreconditionsIn(this.rxdb, executor, check);
         // 规则判定排在算键之前：被拒的批次不该先改实例上的排序键（US-029）
         await assertMutationRules(executor, options as RxDBMutationsMap, this.rxdb.grants);
         await appendBatchSortOrders(executor, options as RxDBMutationsMap);
@@ -763,16 +807,20 @@ export class EntityManager {
   }
 
   /**
-   * 批内有规则形式的写（US-029）：读前像、判定与整批写入同在本地主适配器的一个事务里
+   * 批内有规则形式的写（US-029）或带了前置条件（US-333）：核对、读前像、判定与整批写入同在本地主适配器的一个事务里
    *
    * @remarks
-   * 与适配器自己的 `mutations()` 同一个事务体（表集断言 + `executor.mutations()`），只在写之前多一步按行判定；
-   * 前像每个实体读一次。任一行被拒，事务回滚，一条都没写。
+   * 与适配器自己的 `mutations()` 同一个事务体（表集断言 + `executor.mutations()`），只在写之前多一步核对与按行判定；
+   * 前像每个实体读一次，没有规则写时不读。任一行被拒，事务回滚，一条都没写。
    */
-  async #mutations_guarded<T extends EntityType>(options: RxDBMutationsMap<T>): Promise<InstanceType<T>[]> {
+  async #mutations_guarded<T extends EntityType>(
+    options: RxDBMutationsMap<T>,
+    check: WorkingTreeWritePreconditionCheck | undefined
+  ): Promise<InstanceType<T>[]> {
     const adapter = await firstValueFrom(this.rxdb.localAdapter$);
     return adapter.transaction(async executor => {
       assertMutationsTableSet(this.rxdb, options);
+      await assertWritePreconditionsIn(this.rxdb, executor, check);
       await assertMutationRules(executor, options as RxDBMutationsMap, this.rxdb.grants);
       const EntityTypes = collectMutationEntityTypes(options as RxDBMutationsMap);
       return this.#write_mutations(executor, options, this.#mutation_writers(EntityTypes));

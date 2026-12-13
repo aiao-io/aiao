@@ -10,6 +10,7 @@ const input = (patch: object = {}, rest: Partial<Omit<LayoutInput, 'prefs'>> = {
   isMobile: false,
   maximized: false,
   hasMenu: true,
+  hasStatusBar: false,
   ...rest
 });
 
@@ -29,7 +30,8 @@ describe('deriveLayout', () => {
       showMenuToggle: false,
       showBreadcrumb: true,
       showTabbar: true,
-      showFooter: false
+      showFooter: false,
+      showStatusBar: false
     });
   });
 
@@ -51,16 +53,6 @@ describe('deriveLayout', () => {
       brandInHeader: true,
       showBreadcrumb: false,
       showMenuToggle: false
-    });
-  });
-
-  it('full-content：无侧栏、无页脚，保留顶栏以便打开设置', () => {
-    expect(deriveLayout(input({ app: { layout: 'full-content' }, footer: { enable: true } }))).toMatchObject({
-      mode: 'full-content',
-      showSidebar: false,
-      showFooter: false,
-      showHeader: true,
-      headerMenu: false
     });
   });
 
@@ -102,10 +94,6 @@ describe('deriveLayout', () => {
       });
     });
 
-    it('full-content 在移动端依然是全屏内容', () => {
-      expect(deriveLayout(input({ app: { layout: 'full-content' } }, { isMobile: true })).showSidebar).toBe(false);
-    });
-
     it('关闭侧栏的移动端没有水平菜单可回退，也没有菜单开关', () => {
       expect(deriveLayout(input({ sidebar: { enable: false } }, { isMobile: true }))).toMatchObject({
         showSidebar: false,
@@ -134,6 +122,53 @@ describe('deriveLayout', () => {
     expect(deriveLayout(input({ breadcrumb: { enable: false } })).showBreadcrumb).toBe(false);
   });
 
+  describe('状态栏', () => {
+    const MODES = ['sidebar-nav', 'header-sidebar-nav', 'header-nav'] as const;
+
+    it('应用没有提供内容时不显示，任何布局、窄屏与最大化下都一样', () => {
+      for (const mode of MODES) {
+        for (const isMobile of [false, true]) {
+          for (const maximized of [false, true]) {
+            const layout = deriveLayout(input({ app: { layout: mode } }, { isMobile, maximized }));
+            expect(layout.showStatusBar, `${mode} 窄屏=${isMobile} 最大化=${maximized}`).toBe(false);
+          }
+        }
+      }
+    });
+
+    it('应用提供了内容就显示：三种布局、窄屏、内容最大化都不隐藏', () => {
+      for (const mode of MODES) {
+        for (const isMobile of [false, true]) {
+          for (const maximized of [false, true]) {
+            const layout = deriveLayout(input({ app: { layout: mode } }, { isMobile, maximized, hasStatusBar: true }));
+            expect(layout.showStatusBar, `${mode} 窄屏=${isMobile} 最大化=${maximized}`).toBe(true);
+          }
+        }
+      }
+    });
+
+    it('不随页脚显隐：页脚开启、关闭或被最大化隐藏时状态栏都在', () => {
+      const withFooter = { footer: { enable: true } };
+      expect(deriveLayout(input(withFooter, { hasStatusBar: true }))).toMatchObject({
+        showFooter: true,
+        showStatusBar: true
+      });
+      expect(deriveLayout(input({ footer: { enable: false } }, { hasStatusBar: true }))).toMatchObject({
+        showFooter: false,
+        showStatusBar: true
+      });
+      expect(deriveLayout(input(withFooter, { hasStatusBar: true, maximized: true }))).toMatchObject({
+        showFooter: false,
+        showStatusBar: true
+      });
+    });
+
+    it('不随侧栏、页签与面包屑偏好隐藏，也不依赖有没有菜单', () => {
+      const prefs = { sidebar: { enable: false }, tabbar: { enable: false }, breadcrumb: { enable: false } };
+      expect(deriveLayout(input(prefs, { hasStatusBar: true, hasMenu: false })).showStatusBar).toBe(true);
+    });
+  });
+
   it('紧凑密度收紧顶栏高度；本来更矮则不变', () => {
     expect(deriveLayout(input({ app: { compact: true } })).headerHeight).toBe(44);
     expect(deriveLayout(input({ app: { compact: true }, header: { height: 40 } })).headerHeight).toBe(40);
@@ -155,8 +190,9 @@ describe('deriveLayout', () => {
 });
 
 describe('ShellUi', () => {
-  it('抽屉、悬停、最大化、偏好抽屉、刷新与导航状态', () => {
+  it('抽屉、悬停、最大化、偏好抽屉、刷新、导航与顶栏疏密状态', () => {
     const ui = new ShellUi();
+    expect(ui.value.headerDensity).toBe('full');
     ui.toggleDrawer();
     expect(ui.value.drawerOpen).toBe(true);
     ui.setDrawer(false);
@@ -166,13 +202,17 @@ describe('ShellUi', () => {
     ui.refresh();
     ui.refresh();
     ui.setNavigating(true);
+    ui.setHasStatusBar(true);
+    ui.setHeaderDensity('minimal');
     expect(ui.value).toEqual({
       drawerOpen: false,
       hoverExpanded: true,
       maximized: true,
       preferencesOpen: true,
       refreshKey: 2,
-      navigating: true
+      navigating: true,
+      hasStatusBar: true,
+      headerDensity: 'minimal'
     });
     ui.setMaximized(false);
     expect(ui.value.maximized).toBe(false);
@@ -184,6 +224,8 @@ describe('ShellUi', () => {
     ui.subscribe(listener);
     ui.setDrawer(false);
     ui.setNavigating(false);
+    ui.setHasStatusBar(false);
+    ui.setHeaderDensity('full');
     expect(listener).not.toHaveBeenCalled();
     ui.setDrawer(true);
     expect(listener).toHaveBeenCalledOnce();

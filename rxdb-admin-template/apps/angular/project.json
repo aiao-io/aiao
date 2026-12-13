@@ -1,0 +1,263 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "implicitDependencies": ["rxdb-admin-template"],
+  "name": "rxdb-admin-template-angular",
+  "prefix": "app",
+  "projectType": "application",
+  "sourceRoot": "rxdb-admin-template/apps/angular/src",
+  "tags": ["angular-app", "product:admin-template", "scope:admin-template", "type:app", "layer:ui"],
+  "targets": {
+    "build": {
+      "executor": "@angular/build:application",
+      "outputs": ["{options.outputPath}"],
+      "defaultConfiguration": "production",
+      "dependsOn": ["^build", "prepare-html"],
+      "options": {
+        "outputPath": "dist/apps/rxdb-admin-template-angular",
+        "browser": "rxdb-admin-template/apps/angular/src/main.ts",
+        "tsConfig": "rxdb-admin-template/apps/angular/tsconfig.app.json",
+        "assets": [
+          {
+            "glob": "**/*",
+            "input": "rxdb-admin-template/apps/angular/public"
+          },
+          {
+            "glob": "*.wasm",
+            "input": "packages/rxdb-adapter-sqlite-wasm/node_modules/@subframe7536/sqlite-wasm/dist",
+            "output": "sqlite-wasm/",
+            "followSymlinks": true
+          },
+          {
+            "glob": "collaboration-sw.js",
+            "input": "rxdb-admin-template/packages/collaboration/public",
+            "output": "/"
+          }
+        ],
+        "styles": ["rxdb-admin-template/apps/angular/src/styles.css"],
+        "index": {
+          "input": "rxdb-admin-template/apps/angular/.generated/index.html",
+          "output": "index.html"
+        },
+        "allowedCommonJsDependencies": [
+          "earcut",
+          "eventemitter3",
+          "lodash",
+          "path-browserify",
+          "reflect-metadata",
+          "ts-morph",
+          "mousetrap",
+          "simplify-geojson",
+          "pbf",
+          "point-in-polygon",
+          "@babel/runtime/regenerator"
+        ],
+        "externalDependencies": ["node:crypto"],
+        "define": {
+          "import.meta.env.DEV": "false"
+        }
+      },
+      "configurations": {
+        "production": {
+          "budgets": [
+            {
+              "type": "initial",
+              "maximumWarning": "2mb",
+              "maximumError": "3mb"
+            },
+            {
+              "type": "anyComponentStyle",
+              "maximumWarning": "4kb",
+              "maximumError": "8kb"
+            }
+          ],
+          "outputHashing": "all"
+        },
+        "development": {
+          "optimization": false,
+          "extractLicenses": false,
+          "sourceMap": true,
+          "define": {
+            "import.meta.env.DEV": "true"
+          }
+        },
+        "e2e": {
+          "outputPath": "dist/apps/rxdb-admin-template-angular-e2e",
+          "outputHashing": "all",
+          "fileReplacements": [
+            {
+              "replace": "rxdb-admin-template/apps/angular/src/app/app-config.ts",
+              "with": "rxdb-admin-template/apps/angular/src/e2e-fixture/app-config.ts"
+            },
+            {
+              "replace": "rxdb-admin-template/apps/angular/src/app/space-pages.ts",
+              "with": "rxdb-admin-template/apps/angular/src/e2e-fixture/space-pages.ts"
+            }
+          ]
+        }
+      }
+    },
+    "build-e2e": {
+      "executor": "@angular/build:application",
+      "cache": true,
+      "dependsOn": ["^build", "prepare-html"],
+      "inputs": ["production", "^production"],
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "outputPath": "dist/apps/rxdb-admin-template-angular-e2e",
+        "browser": "rxdb-admin-template/apps/angular/src/main.ts",
+        "tsConfig": "rxdb-admin-template/apps/angular/tsconfig.app.json",
+        "fileReplacements": [
+          {
+            "replace": "rxdb-admin-template/apps/angular/src/app/app-config.ts",
+            "with": "rxdb-admin-template/apps/angular/src/e2e-fixture/app-config.ts"
+          },
+          {
+            "replace": "rxdb-admin-template/apps/angular/src/app/space-pages.ts",
+            "with": "rxdb-admin-template/apps/angular/src/e2e-fixture/space-pages.ts"
+          }
+        ],
+        "assets": [
+          {
+            "glob": "**/*",
+            "input": "rxdb-admin-template/apps/angular/public"
+          },
+          {
+            "glob": "*.wasm",
+            "input": "packages/rxdb-adapter-sqlite-wasm/node_modules/@subframe7536/sqlite-wasm/dist",
+            "output": "sqlite-wasm/",
+            "followSymlinks": true
+          },
+          {
+            "glob": "collaboration-sw.js",
+            "input": "rxdb-admin-template/packages/collaboration/public",
+            "output": "/"
+          }
+        ],
+        "styles": ["rxdb-admin-template/apps/angular/src/styles.css"],
+        "index": {
+          "input": "rxdb-admin-template/apps/angular/.generated/index.html",
+          "output": "index.html"
+        },
+        "allowedCommonJsDependencies": [
+          "earcut",
+          "eventemitter3",
+          "lodash",
+          "path-browserify",
+          "reflect-metadata",
+          "ts-morph",
+          "mousetrap",
+          "simplify-geojson",
+          "pbf",
+          "point-in-polygon",
+          "@babel/runtime/regenerator"
+        ],
+        "externalDependencies": ["node:crypto"],
+        "define": {
+          "import.meta.env.DEV": "false"
+        },
+        "outputHashing": "all"
+      },
+      "metadata": {
+        "description": "Full-stack e2e build (ADMIN-US-242 AC#6): same app with src/app/app-config.ts and src/app/space-pages.ts replaced by the src/e2e-fixture/ modules via fileReplacements (a custom workbench page and spaceAccess declarations switched on per spec via localStorage), served by rxdb-admin-template-fullstack-e2e; never deployed"
+      }
+    },
+    "serve": {
+      "continuous": true,
+      "readyWhen": {
+        "signal": true
+      },
+      "executor": "@angular/build:dev-server",
+      "defaultConfiguration": "development",
+      "dependsOn": [
+        "prepare-html",
+        {
+          "target": "build",
+          "projects": ["rxdb-admin-angular", "rxdb-model-angular", "rxdb-angular", "rxdb-i18n-angular"]
+        }
+      ],
+      "options": {
+        "port": 4207,
+        "host": "127.0.0.1",
+        "prebundle": false,
+        "proxyConfig": "rxdb-admin-template/apps/angular/proxy.conf.cjs"
+      },
+      "configurations": {
+        "production": {
+          "buildTarget": "rxdb-admin-template-angular:build:production"
+        },
+        "development": {
+          "buildTarget": "rxdb-admin-template-angular:build:development"
+        }
+      }
+    },
+    "serve-static": {
+      "continuous": true,
+      "readyWhen": {
+        "signal": true
+      },
+      "dependsOn": ["build"],
+      "executor": "@nx/web:file-server",
+      "options": {
+        "buildTarget": "rxdb-admin-template-angular:build",
+        "port": 4207,
+        "staticFilePath": "dist/apps/rxdb-admin-template-angular/browser",
+        "spa": true
+      }
+    },
+    "requirements-check": {
+      "executor": "nx:noop",
+      "dependsOn": [
+        {
+          "target": "requirements-check",
+          "projects": ["rxdb-admin-template"]
+        }
+      ]
+    },
+    "requirements-test": {
+      "executor": "nx:noop",
+      "dependsOn": [
+        {
+          "target": "requirements-test",
+          "projects": ["rxdb-admin-template"]
+        }
+      ]
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build", "requirements-check", "requirements-test"],
+      "options": {
+        "cwd": "rxdb-admin-template/apps/angular",
+        "command": "vitest run --config vitest.config.mts",
+        "forwardAllArgs": true
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rxdb-admin-template/apps/angular",
+        "command": "eslint . --max-warnings=0"
+      }
+    },
+    "prepare-html": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "target": "build",
+          "projects": ["rxdb-admin"]
+        }
+      ],
+      "options": {
+        "command": "node --experimental-strip-types rxdb-admin-template/apps/angular/prepare-html.ts"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "options": {
+        "command": "tsc --build tsconfig.app.json tsconfig.spec.json --emitDeclarationOnly",
+        "cwd": "rxdb-admin-template/apps/angular"
+      }
+    }
+  }
+}

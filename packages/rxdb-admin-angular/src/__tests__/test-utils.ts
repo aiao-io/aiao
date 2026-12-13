@@ -1,7 +1,8 @@
-import type { AdminShellOptions, MenuNode, PasswordHasher } from '@aiao/rxdb-admin';
+import type { AdminShellOptions, MenuNode, PasswordHasher, WidgetKey } from '@aiao/rxdb-admin';
 import { createTestShell, type FakeWindowOptions, type TestShell } from '@aiao/rxdb-admin/testing';
 import { ChangeDetectionStrategy, Component, input, type Type } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { provideAdminShell, type AdminIcon } from '../context';
 import { AdminLayoutComponent } from '../layout/admin-layout.component';
 import { AdminPageDirective } from '../layout/admin-page.directive';
@@ -28,38 +29,80 @@ export const menu: MenuNode<AdminIcon>[] = [
 
 // ───────────────────────── 宿主与挂载 ─────────────────────────
 
-/** {@link mount} 默认挂载的宿主：`AdminLayout` + `*rxdbAdminPage` 页面内容（刷新时重建）。 */
+/**
+ * {@link mount} 默认挂载的宿主：`AdminLayout` + `*rxdbAdminPage` 页面内容（刷新时重建）。
+ * `withStatusBarStart` / `withStatusBarEnd` 控制是否投影状态栏左右扩展位，对应 React 的 `statusBarStart` / `statusBarEnd`；
+ * `withSidebarStart` / `withSidebarEnd` 控制是否传入侧栏上 / 下的模板输入，对应 React 的 `sidebarStart` / `sidebarEnd`；
+ * `withHeaderWidget` 控制是否传入自定义顶栏部件模板（渲染 `i[data-testid="custom-<键>"]`），对应 React 的 `renderHeaderWidget`。
+ */
 @Component({
   selector: 'rxdb-admin-test-host',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [AdminLayoutComponent, AdminPageDirective],
   template: `
+    <ng-template #sidebarStartTpl><b data-testid="sidebar-start">开始</b></ng-template>
+    <ng-template #sidebarEndTpl><b data-testid="sidebar-end">结束</b></ng-template>
     <ng-template #extra let-node>
       <b [attr.data-testid]="'badge-' + node.id">3</b>
     </ng-template>
+    <ng-template #widget let-key>
+      <i [attr.data-testid]="'custom-' + key" [textContent]="key"></i>
+    </ng-template>
     <rxdb-admin-layout
+      [headerWidget]="withHeaderWidget() ? widget : undefined"
+      [hiddenHeaderWidgets]="hiddenHeaderWidgets()"
       [menu]="menu()"
       [menuExtra]="withMenuExtra() ? extra : undefined"
+      [menuToggle]="menuToggle()"
       [navigating]="navigating()"
+      [navigationMenu]="navigationMenu()"
+      [sidebarEnd]="withSidebarEnd() ? sidebarEndTpl : undefined"
+      [sidebarStart]="withSidebarStart() ? sidebarStartTpl : undefined"
       [url]="url()"
     >
+      @if (withStatusBarStart()) {
+        <b data-testid="status-start" statusBarStart>分支：main</b>
+      }
+      @if (withStatusBarEnd()) {
+        <b data-testid="status-end" statusBarEnd>在线</b>
+      }
       <p *rxdbAdminPage data-testid="page">页面内容</p>
     </rxdb-admin-layout>
   `
 })
 export class TestHostComponent {
   readonly menu = input<readonly MenuNode<AdminIcon>[]>(menu);
+  readonly navigationMenu = input<readonly MenuNode<AdminIcon>[]>();
+  readonly hiddenHeaderWidgets = input<readonly WidgetKey[]>();
+  readonly withSidebarStart = input(false);
+  readonly withSidebarEnd = input(false);
+  readonly menuToggle = input<boolean>();
   readonly url = input('/entities/assets/Asset');
   readonly navigating = input(false);
   readonly withMenuExtra = input(false);
+  readonly withHeaderWidget = input(false);
+  readonly withStatusBarStart = input(false);
+  readonly withStatusBarEnd = input(false);
 }
 
-/** 宿主输入（对应 React 的 `AdminLayoutProps`；`withMenuExtra` 对应 `renderMenuExtra`）。 */
+/**
+ * 宿主输入（对应 React 的 `AdminLayoutProps`；`withMenuExtra` 对应 `renderMenuExtra`，`withHeaderWidget` 对应
+ * `renderHeaderWidget`，`withStatusBar*` 对应 `statusBar*`）。
+ */
 export interface HostProps {
   readonly menu: readonly MenuNode<AdminIcon>[];
+  readonly navigationMenu?: readonly MenuNode<AdminIcon>[];
+  readonly hiddenHeaderWidgets?: readonly WidgetKey[];
+  readonly withSidebarStart?: boolean;
+  readonly withSidebarEnd?: boolean;
+  /** 显式控制顶栏菜单开关的显示，缺省按「提供了 sidebarEnd」推导。 */
+  readonly menuToggle?: boolean;
   readonly url: string;
   readonly navigating: boolean;
   readonly withMenuExtra: boolean;
+  readonly withHeaderWidget: boolean;
+  readonly withStatusBarStart: boolean;
+  readonly withStatusBarEnd: boolean;
 }
 
 export interface MountedComponent<T> extends TestShell<AdminIcon> {
@@ -307,16 +350,6 @@ const mouse = (type: string, init: MouseEventInit, bubbles = true): MouseEvent =
 const keyboard = (type: string, init: KeyboardEventInit): KeyboardEvent =>
   new KeyboardEvent(type, { bubbles: true, cancelable: true, composed: true, ...init });
 
-function plainEvent(type: string, properties: Record<string, unknown> = {}): Event {
-  const event = new Event(type, { bubbles: true, cancelable: true });
-  for (const [name, value] of Object.entries(properties)) Object.defineProperty(event, name, { value });
-  return event;
-}
-
-export interface DragInit {
-  readonly dataTransfer?: { setData: (type: string, value: string) => void };
-}
-
 export const fire = {
   /** 派发任意事件。 */
   event: dispatch,
@@ -338,10 +371,6 @@ export const fire = {
   wheel: (target: Element, init: WheelEventInit = {}) =>
     dispatch(target, new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init })),
   blur: (target: Element) => dispatch(target, new FocusEvent('blur', { bubbles: false })),
-  dragStart: (target: Element, init: DragInit = {}) => dispatch(target, plainEvent('dragstart', { ...init })),
-  dragOver: (target: Element) => dispatch(target, plainEvent('dragover')),
-  drop: (target: Element) => dispatch(target, plainEvent('drop')),
-  dragEnd: (target: Element) => dispatch(target, plainEvent('dragend')),
   /** 写入控件的值并派发 `input` 与 `change`（对应 `fireEvent.change(el, { target: { value } })`）。 */
   change: async (target: Element, value: string): Promise<void> => {
     (target as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement).value = value;
@@ -349,3 +378,30 @@ export const fire = {
     await dispatch(target, new Event('change', { bubbles: true }));
   }
 };
+
+/** 菜单里一串页面，每个页面一个页签：`/p1`…`/pN`，标题「页1」…「页N」。 */
+export function pageMenu(count: number): MenuNode<AdminIcon>[] {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `p${index + 1}`,
+    label: `页${index + 1}`,
+    route: `/p${index + 1}`
+  }));
+}
+
+/** {@link stubTabbarLayout} 的几何（px）：视口宽、页签宽、页签间距。 */
+export const TABBAR_LAYOUT = { view: 250, tab: 100, gap: 10 } as const;
+
+/**
+ * happy-dom 没有布局引擎，「更多页签」要有页签的屏幕位置才测得了：给 `.admin-tabbar-scroll` 一个 {@link TABBAR_LAYOUT} 宽的视口，
+ * 页签按下标排成一行，位置随列表的 `scrollLeft` 移动。必须在挂载之前调用，用 `vi.restoreAllMocks()` 还原。
+ */
+export function stubTabbarLayout(): void {
+  const original = Element.prototype.getBoundingClientRect;
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const { view, tab, gap } = TABBAR_LAYOUT;
+    if (this.classList.contains('admin-tabbar-scroll')) return new DOMRect(0, 0, view, 32);
+    if (!this.classList.contains('admin-tab') || !this.parentElement) return original.call(this);
+    const list = this.parentElement;
+    return new DOMRect(Array.from(list.children).indexOf(this) * (tab + gap) - list.scrollLeft, 0, tab, 32);
+  });
+}

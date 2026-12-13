@@ -1,14 +1,19 @@
 import { TIMEZONE_REGIONS, buildTimezoneEntries, timeInZone } from '@aiao/rxdb-admin';
+import {
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuItemIndicator,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger
+} from '@ui-sdk/react/menu';
 import { Check, Clock, Languages } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { useAdminShell, useAdminStore, useAdminText } from '../context.js';
+import { MENU_CONTENT_CLASS, MENU_GROUP_LABEL_CLASS, MENU_ITEM_CLASS } from '../menu-styles.js';
 
 const TICK_MS = 30_000;
-
-function blurActive(): void {
-  const active = document.activeElement;
-  if (active instanceof HTMLElement) active.blur();
-}
 
 function localeLabel(locale: string): string {
   return new Intl.DisplayNames([locale], { type: 'language' }).of(locale) ?? locale;
@@ -26,36 +31,31 @@ export function LanguageWidget(): ReactElement | null {
   if (locales.length < 2) return null;
   const current = app.locale || shell.i18n.locale;
   return (
-    <div className='dropdown dropdown-end'>
-      <button
-        type='button'
-        tabIndex={0}
+    <Menu>
+      <MenuTrigger
         className='btn btn-ghost btn-sm btn-square'
         aria-label={t('widget.language')}
-        aria-haspopup='menu'
         data-testid='admin-widget-language'
       >
         <Languages size={18} />
-      </button>
-      <ul tabIndex={0} role='menu' className='dropdown-content menu bg-base-100 rounded-box z-50 w-48 p-2 shadow'>
-        {locales.map(locale => (
-          <li key={locale}>
-            <button
-              type='button'
-              role='menuitemradio'
-              aria-checked={locale === current}
-              onClick={() => {
-                shell.preferences.setPath('app.locale', locale);
-                blurActive();
-              }}
-            >
+      </MenuTrigger>
+      <MenuContent align='end' className={`${MENU_CONTENT_CLASS} w-48`}>
+        <MenuRadioGroup
+          aria-label={t('widget.language')}
+          value={current}
+          onValueChange={locale => shell.preferences.setPath('app.locale', locale)}
+        >
+          {locales.map(locale => (
+            <MenuRadioItem key={locale} value={locale} closeOnSelect className={MENU_ITEM_CLASS}>
               {localeLabel(locale)}
-              {locale === current && <Check size={14} />}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
+              <MenuItemIndicator>
+                <Check size={14} />
+              </MenuItemIndicator>
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
   );
 }
 
@@ -80,63 +80,49 @@ export function TimezoneWidget(): ReactElement {
   const regions = TIMEZONE_REGIONS.map(region => ({ region, items: entries.filter(entry => entry.region === region) }));
 
   return (
-    <div className='dropdown dropdown-end'>
-      <button
-        type='button'
-        tabIndex={0}
+    <Menu>
+      <MenuTrigger
         className='btn btn-ghost btn-sm gap-1'
         aria-label={`${t('widget.timezone')}：${currentEntry?.offset ?? current}`}
-        aria-haspopup='menu'
         data-testid='admin-widget-timezone'
       >
         <Clock size={16} />
         <span className='admin-widget-text text-xs'>{currentEntry?.offset ?? current}</span>
-      </button>
-      <div
-        tabIndex={0}
-        className='dropdown-content bg-base-100 rounded-box admin-popover-list z-50 mt-1 p-2 shadow'
-        role='menu'
-      >
-        <button
-          type='button'
-          role='menuitemradio'
-          aria-checked={app.timezone === ''}
-          className='admin-popover-item'
-          onClick={() => {
-            shell.preferences.setPath('app.timezone', '');
-            blurActive();
-          }}
+      </MenuTrigger>
+      <MenuContent align='end' className={`${MENU_CONTENT_CLASS} admin-popover-list`}>
+        <MenuRadioGroup
+          aria-label={t('widget.timezone')}
+          value={app.timezone}
+          onValueChange={zone => shell.preferences.setPath('app.timezone', zone)}
         >
-          <span>{t('prefs.option.app.timezone.system')}</span>
-          {app.timezone === '' && <Check size={14} />}
-        </button>
-        {regions.map(group => (
-          <div key={group.region} role='group' aria-label={t(`timezone.region.${group.region}`)}>
-            <div className='admin-popover-group'>{t(`timezone.region.${group.region}`)}</div>
-            {group.items.map(entry => (
-              <button
-                key={entry.zone}
-                type='button'
-                role='menuitemradio'
-                aria-checked={app.timezone === entry.zone}
-                className='admin-popover-item'
-                onClick={() => {
-                  shell.preferences.setPath('app.timezone', entry.zone);
-                  blurActive();
-                }}
-              >
-                <span>
-                  {entry.city}
-                  {app.timezone === entry.zone && <Check size={14} className='ms-1 inline' />}
-                </span>
-                <span className='text-xs opacity-70'>
-                  {timeInZone(entry.zone, now)} · {entry.offset}
-                </span>
-              </button>
-            ))}
-          </div>
-        ))}
-      </div>
-    </div>
+          <MenuRadioItem value='' closeOnSelect className={MENU_ITEM_CLASS}>
+            <span>{t('prefs.option.app.timezone.system')}</span>
+            <MenuItemIndicator>
+              <Check size={14} />
+            </MenuItemIndicator>
+          </MenuRadioItem>
+          {regions.map(group => (
+            <MenuGroup key={group.region} aria-label={t(`timezone.region.${group.region}`)}>
+              <div className={MENU_GROUP_LABEL_CLASS} aria-hidden='true'>
+                {t(`timezone.region.${group.region}`)}
+              </div>
+              {group.items.map(entry => (
+                <MenuRadioItem key={entry.zone} value={entry.zone} closeOnSelect className={MENU_ITEM_CLASS}>
+                  <span>
+                    {entry.city}
+                    <MenuItemIndicator className='ms-1 inline'>
+                      <Check size={14} className='inline' />
+                    </MenuItemIndicator>
+                  </span>
+                  <span className='text-xs opacity-70'>
+                    {timeInZone(entry.zone, now)} · {entry.offset}
+                  </span>
+                </MenuRadioItem>
+              ))}
+            </MenuGroup>
+          ))}
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
   );
 }

@@ -24,7 +24,7 @@ const transform = async (id: string, code = SOURCE): Promise<string | null> => {
 
 describe('rxdbClientGeneratorCliShebangPlugin', () => {
   it('recognizes POSIX, Windows, query, and file URL module ids', () => {
-    expect(isCliEntryModuleId('/Users/jimmy/rxdb/packages/rxdb-client-generator/src/cli/cli.ts')).toBe(true);
+    expect(isCliEntryModuleId('/Users/alice/rxdb/packages/rxdb-client-generator/src/cli/cli.ts')).toBe(true);
     expect(isCliEntryModuleId('D:/a/rxdb/rxdb/packages/rxdb-client-generator/src/cli/cli.ts')).toBe(true);
     expect(isCliEntryModuleId('D:\\a\\rxdb\\rxdb\\packages\\rxdb-client-generator\\src\\cli\\cli.ts')).toBe(true);
     expect(isCliEntryModuleId('D:/a/rxdb/rxdb/packages/rxdb-client-generator/src/cli/cli.ts?v=1')).toBe(true);
@@ -40,7 +40,7 @@ describe('rxdbClientGeneratorCliShebangPlugin', () => {
 
   it('strips the CLI shebang when Vite reports a Windows-style module id', async () => {
     const windowsId = 'D:/a/rxdb/rxdb/packages/rxdb-client-generator/src/cli/cli.ts';
-    const posixId = '/Users/jimmy/rxdb/packages/rxdb-client-generator/src/cli/cli.ts';
+    const posixId = '/Users/alice/rxdb/packages/rxdb-client-generator/src/cli/cli.ts';
     const backslashId = 'D:\\a\\rxdb\\rxdb\\packages\\rxdb-client-generator\\src\\cli\\cli.ts';
 
     expect(await transform(windowsId)).toBe(`\n${BODY}`);

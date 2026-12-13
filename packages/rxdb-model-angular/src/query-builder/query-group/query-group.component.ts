@@ -1,6 +1,7 @@
 import type { FieldMetadata, UIRule, ValidationError } from '@aiao/rxdb-model';
 import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import { Button } from '@ui-sdk/angular/button';
 import { useModelI18n } from '../../i18n';
 import { QueryRuleComponent } from '../query-rule/query-rule.component';
 
@@ -21,6 +22,8 @@ export interface QueryDragDropState {
   dropMode: QueryDropMode | null;
   isValidTarget: boolean;
   depth?: number;
+  /** 被拖项的高度，供落点占位使用。 */
+  draggedItemHeight?: number | undefined;
 }
 
 export class QueryDragDropHandler {
@@ -33,8 +36,14 @@ export class QueryDragDropHandler {
 
   constructor(private readonly moveItemFn: (itemId: string, targetGroupId: string, targetIndex: number) => void) {}
 
-  start(itemId: string): void {
-    this.state.set({ draggedItemId: itemId, targetItemId: null, dropMode: null, isValidTarget: false });
+  start(itemId: string, draggedItemHeight?: number): void {
+    this.state.set({
+      draggedItemId: itemId,
+      targetItemId: null,
+      dropMode: null,
+      isValidTarget: false,
+      draggedItemHeight
+    });
   }
 
   over(targetItemId: string, dropMode: QueryDropMode, isValid: boolean, depth: number): void {
@@ -90,18 +99,29 @@ export function calculateDropMode(clientY: number, rect: DOMRect, isGroup: boole
 @Component({
   selector: 'rxdb-query-group',
   standalone: true,
-  imports: [CommonModule, QueryRuleComponent],
+  imports: [Button, CommonModule, QueryRuleComponent],
   template: `
-    <div class="rxdb-query-group border-base-300 my-1 rounded-lg border p-2" [class.bg-base-200]="depth() % 2 === 1">
+    <div
+      class="rxdb-query-group border-base-300 my-1 rounded-lg border p-2"
+      [attr.data-rxdb-query-item]="group().id"
+      [class.bg-base-200]="depth() % 2 === 1"
+    >
       <!-- 组合器 + 操作按钮（同一行） -->
-      <div class="flex items-center gap-2" [class.mb-2]="!collapsed()">
+      <!-- 根分组的工具栏在条件区里吸顶：条件再多也能随时添加 -->
+      <div
+        class="flex items-center gap-2"
+        [class.mb-2]="!collapsed()"
+        [class]="depth() === 0 ? 'bg-base-100 sticky top-0 z-10 py-1' : ''"
+        data-rxdb-group-toolbar
+      >
         <div class="join">
           <button
             class="btn btn-xs join-item"
             [class.btn-ghost]="group().combinator !== 'and'"
             [class.btn-primary]="group().combinator === 'and'"
-            (click)="toggleCombinator('and')"
+            (action)="toggleCombinator('and')"
             type="button"
+            uiButton
           >
             AND
           </button>
@@ -109,8 +129,9 @@ export function calculateDropMode(clientY: number, rect: DOMRect, isGroup: boole
             class="btn btn-xs join-item"
             [class.btn-ghost]="group().combinator !== 'or'"
             [class.btn-primary]="group().combinator === 'or'"
-            (click)="toggleCombinator('or')"
+            (action)="toggleCombinator('or')"
             type="button"
+            uiButton
           >
             OR
           </button>
@@ -120,8 +141,9 @@ export function calculateDropMode(clientY: number, rect: DOMRect, isGroup: boole
           <button
             class="btn btn-ghost btn-xs btn-square"
             [title]="collapsed() ? t('text.00bd3960fe') : t('text.afd4b78353')"
-            (click)="toggleCollapse()"
+            (action)="toggleCollapse()"
             type="button"
+            uiButton
           >
             <svg
               class="h-3 w-3 transition-transform duration-200"
@@ -142,7 +164,9 @@ export function calculateDropMode(clientY: number, rect: DOMRect, isGroup: boole
         <div class="flex-1"></div>
 
         @if (!collapsed()) {
-          <button class="btn btn-ghost btn-xs" (click)="onAddRule()" type="button">{{ t('text.85bdca3be7') }}</button>
+          <button class="btn btn-ghost btn-xs" (action)="onAddRule()" type="button" uiButton>
+            {{ t('text.85bdca3be7') }}
+          </button>
 
           <!--
             ⚠️ 达到上限时保留按钮并禁用，而不是整个条件渲染掉。
@@ -151,11 +175,11 @@ export function calculateDropMode(clientY: number, rect: DOMRect, isGroup: boole
           -->
           <button
             class="btn btn-ghost btn-xs"
-            [attr.aria-disabled]="!canAddGroup()"
             [disabled]="!canAddGroup()"
             [title]="canAddGroup() ? null : nestingLimitHint()"
-            (click)="onAddGroup()"
+            (action)="onAddGroup()"
             type="button"
+            uiButton
           >
             {{ t('text.4431aae209') }}
           </button>
@@ -167,8 +191,9 @@ export function calculateDropMode(clientY: number, rect: DOMRect, isGroup: boole
             <button
               class="btn btn-ghost btn-xs btn-square text-base-content/40 hover:text-error"
               [title]="t('text.b85068a840')"
-              (click)="onRemove()"
+              (action)="onRemove()"
               type="button"
+              uiButton
             >
               ✕
             </button>
@@ -193,7 +218,15 @@ export function calculateDropMode(clientY: number, rect: DOMRect, isGroup: boole
                 (dragover)="onItemDragOver($event, item, idx, true)"
                 (drop)="onItemDrop($event, item, idx, true)"
               >
-                <div class="flex items-start gap-1">
+                @if (isDropTarget(item.id, 'before') && draggedItemHeight()) {
+                  <div
+                    class="border-primary bg-primary/10 rounded-md border border-dashed"
+                    [style.height.px]="draggedItemHeight()"
+                    aria-hidden="true"
+                    data-rxdb-drop-placeholder="before"
+                  ></div>
+                }
+                <div class="flex items-start gap-1" data-rxdb-drag-content>
                   @if (dragDropHandler()) {
                     <span
                       class="btn btn-ghost btn-xs btn-square text-base-content/30 hover:text-base-content/60 mt-1 cursor-grab"
@@ -219,6 +252,14 @@ export function calculateDropMode(clientY: number, rect: DOMRect, isGroup: boole
                     />
                   </div>
                 </div>
+                @if (draggedItemHeight() && (isDropTarget(item.id, 'after') || isDropTarget(item.id, 'into'))) {
+                  <div
+                    class="border-primary bg-primary/10 rounded-md border border-dashed"
+                    [attr.data-rxdb-drop-placeholder]="isDropTarget(item.id, 'into') ? 'into' : 'after'"
+                    [style.height.px]="draggedItemHeight()"
+                    aria-hidden="true"
+                  ></div>
+                }
               </div>
             } @else {
               <div
@@ -232,7 +273,15 @@ export function calculateDropMode(clientY: number, rect: DOMRect, isGroup: boole
                 (dragover)="onItemDragOver($event, item, idx, false)"
                 (drop)="onItemDrop($event, item, idx, false)"
               >
-                <div class="flex items-center gap-1">
+                @if (isDropTarget(item.id, 'before') && draggedItemHeight()) {
+                  <div
+                    class="border-primary bg-primary/10 rounded-md border border-dashed"
+                    [style.height.px]="draggedItemHeight()"
+                    aria-hidden="true"
+                    data-rxdb-drop-placeholder="before"
+                  ></div>
+                }
+                <div class="flex items-center gap-1" data-rxdb-drag-content>
                   @if (dragDropHandler()) {
                     <span
                       class="btn btn-ghost btn-xs btn-square text-base-content/30 hover:text-base-content/60 cursor-grab"
@@ -251,6 +300,14 @@ export function calculateDropMode(clientY: number, rect: DOMRect, isGroup: boole
                     />
                   </div>
                 </div>
+                @if (draggedItemHeight() && isDropTarget(item.id, 'after')) {
+                  <div
+                    class="border-primary bg-primary/10 rounded-md border border-dashed"
+                    [style.height.px]="draggedItemHeight()"
+                    aria-hidden="true"
+                    data-rxdb-drop-placeholder="after"
+                  ></div>
+                }
               </div>
             }
           }
@@ -272,34 +329,30 @@ export function calculateDropMode(clientY: number, rect: DOMRect, isGroup: boole
     .rxdb-drag-item.dragging {
       opacity: 0.4;
     }
-    .rxdb-drag-item.drop-target-before::before {
-      content: '';
-      position: absolute;
-      top: -2px;
-      left: 0;
-      right: 0;
-      height: 3px;
-      background: oklch(0.6 0.2 250);
-      border-radius: 2px;
-      z-index: 1;
+    [data-rxdb-drop-placeholder='into'] {
+      margin-inline-start: 1.5rem;
     }
-    .rxdb-drag-item.drop-target-after::after {
-      content: '';
-      position: absolute;
-      bottom: -2px;
-      left: 0;
-      right: 0;
-      height: 3px;
-      background: oklch(0.6 0.2 250);
-      border-radius: 2px;
-      z-index: 1;
+    /* 拖放占位：与页签栏、偏好里顶栏部件列表同一个样式，出现时按被拖项的高度展开（150ms，偏好减少动效时不动） */
+    [data-rxdb-drop-placeholder] {
+      border-color: color-mix(in oklab, var(--color-primary) 70%, transparent);
+      border-radius: var(--radius-field, 0.5rem);
+      background: color-mix(in oklab, var(--color-primary) 12%, var(--color-base-100));
+      animation: rxdb-drop-placeholder-in 150ms ease;
     }
-    .rxdb-drag-item.drop-target-into {
-      outline: 2px dashed oklch(0.6 0.2 250);
-      outline-offset: -2px;
-      border-radius: 0.5rem;
-      background: oklch(0.6 0.2 250 / 10%);
+
+    @keyframes rxdb-drop-placeholder-in {
+      from {
+        height: 0;
+        opacity: 0;
+      }
     }
+
+    @media (prefers-reduced-motion: reduce) {
+      [data-rxdb-drop-placeholder] {
+        animation: none;
+      }
+    }
+
     .rxdb-drag-item.drop-invalid {
       outline: 2px dashed oklch(0.6 0.2 30);
       outline-offset: -2px;
@@ -434,11 +487,9 @@ export class QueryGroupComponent {
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', item.id);
     const row = (event.target as HTMLElement).closest('.rxdb-drag-item') as HTMLElement | null;
-    if (row) {
-      const rect = row.getBoundingClientRect();
-      event.dataTransfer.setDragImage(row, event.clientX - rect.left, event.clientY - rect.top);
-    }
-    handler.start(item.id);
+    const rect = row?.getBoundingClientRect();
+    if (row && rect) event.dataTransfer.setDragImage(row, event.clientX - rect.left, event.clientY - rect.top);
+    handler.start(item.id, rect?.height);
   }
 
   onItemDragOver(event: DragEvent, item: UIRule | UIRuleGroup, index: number, isGroup: boolean): void {
@@ -446,8 +497,13 @@ export class QueryGroupComponent {
     event.stopPropagation();
     const handler = this.dragDropHandler();
     if (!handler || !event.dataTransfer) return;
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const dropMode = calculateDropMode(event.clientY, rect, isGroup);
+    const row = event.currentTarget as HTMLElement;
+    const placeholder = row.querySelector<HTMLElement>(':scope > [data-rxdb-drop-placeholder]');
+    const content = placeholder ? row.querySelector<HTMLElement>(':scope > [data-rxdb-drag-content]')! : row;
+    const dropMode =
+      placeholder && event.target === placeholder ?
+        (placeholder.dataset['rxdbDropPlaceholder'] as QueryDropMode)
+      : calculateDropMode(event.clientY, content.getBoundingClientRect(), isGroup);
     const draggedId = handler.state().draggedItemId;
     const isValid = !!draggedId && draggedId !== item.id && (dropMode !== 'into' || isGroup);
     event.dataTransfer.dropEffect = isValid ? 'move' : 'none';
@@ -495,5 +551,9 @@ export class QueryGroupComponent {
 
   onItemDragEnd(): void {
     this.dragDropHandler()?.end();
+  }
+
+  protected draggedItemHeight(): number | undefined {
+    return this.dragDropHandler()?.state().draggedItemHeight;
   }
 }

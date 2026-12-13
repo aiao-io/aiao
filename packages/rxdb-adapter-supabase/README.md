@@ -53,6 +53,11 @@ pnpm add @aiao/rxdb-adapter-wa-sqlite
 - `SupabaseSyncError` / `SupabaseConfigError` / `SupabaseNetworkError` / `SupabaseDataError` — 错误类型
 - `ADAPTER_NAME` — 常量 `'supabase'`
 
+子路径 `@aiao/rxdb-adapter-supabase/session`：
+
+- `SupabaseSession` — 会话层：一页一个 supabase-js 客户端，负责登录确认、会话恢复、离线身份、跨标签页的退出与换号、退出拦截，并按当前身份给出本地库名（US-237）。用法见[会话层文档](https://rxdb.aiao.io/docs/adapters/supabase#会话层)
+- `SupabaseSessionError` — 会话层错误，按 `code` 分支
+
 > ⚠️ 不存在 `createSupabaseAdapter()` / `createRxdb()` 这类工厂函数，请用下方的类 + `rxdb.adapter()` 注册方式。
 
 ### 错误类型的分工

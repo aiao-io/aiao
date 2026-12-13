@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SupabaseConfigError } from '../errors.js';
 import { RxDBAdapterSupabase } from '../RxDBAdapterSupabase.js';
 import { testJwt } from './realtime-test-tokens.js';
+import { syncedInstanceFields } from './synced-instance.js';
 
 const SCOPE = 'https://project-a.supabase.co';
 const USER_A = '00000000-0000-4000-8000-0000000000a1';
@@ -24,7 +25,11 @@ const createAdapter = (accessTokenValue: string | null) => {
   const realtime = { setAuth: vi.fn(async () => undefined), accessTokenValue };
   // 故意不给 `auth`：配了 accessToken 选项的客户端就是这个形状，访问它会抛
   const client = { realtime };
-  const adapter = new RxDBAdapterSupabase({} as RxDB, { client: client as never, supabaseUrl: SCOPE });
+  // 同步插件绑定本地库时才问 syncIdentity()：桩实例里得有实体经 Supabase 同步（US-238）
+  const adapter = new RxDBAdapterSupabase(syncedInstanceFields() as unknown as RxDB, {
+    client: client as never,
+    supabaseUrl: SCOPE
+  });
   return { adapter, realtime };
 };
 

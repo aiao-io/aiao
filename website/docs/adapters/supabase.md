@@ -306,6 +306,38 @@ class Document extends EntityBase {}
 
 `dev-rxdb-supabase` 的商品（`CatalogItem`）就是这样声明的：商品页的新建、编辑、删除按声明与授权快照逐行派生（`@aiao/rxdb-model` 的 `deriveRowCapabilities()` / `deriveCreateCapability()`），演示里没有自己的判定；员工在本机写当场 `PermissionDeniedError`，断网重开沿用上次的快照。
 
+#### 只接身份与授权
+
+库里的数据不走日志同步、只要平台的身份核对与授权快照时（例如共享数据只经服务端命令或审核合并改变），实体全部声明只存本地，实例照样配 Supabase 远端作授权快照的来源：
+
+```ts
+// 一个团队一个本地库：库里每一行都属于 team:<teamId>，实体上不必有团队列（整库一个作用域，US-039）
+@Entity({
+  name: 'TeamNote',
+  sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' } },
+  access: { scope: 'database' },
+  permissions: { create: { requires: 'edit' }, update: { requires: 'edit' }, delete: { requires: 'edit' } },
+  properties: [{ name: 'title', type: PropertyType.string }]
+})
+class TeamNote extends EntityBase {}
+
+const rxdb = new RxDB({
+  dbName,
+  identity: { scope: supabaseUrl, subject: userId },
+  access: { scope: `team:${teamId}` },
+  entities: [TeamNote],
+  sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' }, remote: { adapter: 'supabase' } }
+});
+```
+
+- **整库一个作用域**：上例的实体取库级作用域，写判定按实例的 `access.scope` 查快照、不读前像，三端 `EntityList` 同样按它显隐入口，见[整库一个作用域](/model-definition/permissions.md#database-scope)。服务端的 `rxdb_caller_grants()` 对团队成员返回 `team:<teamId>` 那一行即可。
+- **连接只调授权函数**：实例里没有实体经 Supabase 同步时，`connect()` 只调 `rxdb_caller_grants()`，不做 [RLS 自检](#rls-自检)、不订阅变更频道、不调 `rxdb_caller_buckets()`；之后的登录事件与令牌换人也不补订阅。身份核对、离线沿用快照与上一节一致。
+- **什么算经 Supabase 同步**：生效配置带远端，同步类型会从远端拉取（`Full`、`Filter`、`QueryCache` 或只读远程）。实例里有一个这样的实体，就按完整的日志同步连接。只存本地、两端都写却是 `SyncType.None` 的实体不算。实体上写的远端名不作数：日志同步一律经实例的远端（`sync.remote`）走。
+- **实体要显式写只存本地**：继承库级的 `SyncType.None` + 两端会被判成全量同步（让实体自己决定的默认），在实体上或 `syncOverrides` 里写 `{ type: SyncType.None, local }`。
+- **误调同步报配置错误**：`syncManager.pull()` / `push()` 等同步入口，以及适配器的日志方法（`backendId()`、`syncIdentity()`、日志的拉取与推送、分区的读取、分支的推送与拉取），都报 `SupabaseConfigError`，说明实例没有实体经 Supabase 同步，请求不打到服务端。
+- **本地分支照常建**：这样的实例从不把分支登记到远端，`branchExists()` 不发请求、答 `false`，history 插件在本地建分支之前的远端预检照常放行（装了 working-tree 的库照样切分支、建分支）。
+- **服务端只装授权函数**：`docker/sql/production/rxdb-identity-grants-only.sql`，再按自己的成员表覆盖 `rxdb_caller_grants()`，见[只接身份与授权：最小安装](../migration/supabase-member-permissions.md#只接身份与授权最小安装)。
+
 ### 规则之外的公开数据：在线浏览
 
 同步规则只把选中的公开行落到本机。没登录的访客还要能看到其余的公开数据时，另声明一个**只读浏览实体**：它映射服务端的公开视图，走 `SyncType.QueryCache`，以调用者身份在线查询，anon 不需要登录，也不需要匿名账号。
@@ -409,6 +441,8 @@ const rxdb = new RxDB({
 });
 ```
 
+用[会话层](#会话层)时，库名与 `identity` 由 `session.databaseName()` 与 `session.snapshot.identity` 给出，不必自己拼。
+
 同步第一次访问远端时还会在本地绑定身份。已绑定 A 的数据库被 B 或 anon 继续使用，会抛身份不匹配，不会发起远端请求，也不会修改本地行。应用应关闭当前实例，按当前 Supabase 会话重新计算数据库名，再打开对应身份的库。A 刷新 token 只要 `sub` 不变，就继续使用 A 的库。
 
 声明了 `identity` 时，会话先与声明的身份核对，对不上抛核心的 `RxDBIdentityMismatchError`，本地绑定不会被写错；没有声明时按第一次同步的会话绑定，之后对不上抛同步插件的 `IdentityMismatchError`。这份绑定同时记进库的身份绑定：应用之后改为声明 `identity` 打开同一个库，打开时按第一次同步的那个会话核对，声明成别的身份会被拒绝连接。`IdentityMismatchError` 是 `RxDBIdentityMismatchError` 的子类，按后者 catch 能接住两种情况：
@@ -474,6 +508,139 @@ rxdb.adapter('supabase', db => {
 按授权分区同步需要把应用里已经登录的 Supabase 客户端交给适配器。方式一创建的客户端没有应用会话，只适合公开区的只读 RPC 或 QueryCache。使用静态 `accessToken` 配置时，适配器会从 JWT 的 `sub` 绑定本地身份。
 :::
 
+### 方式三：用会话层（推荐）
+
+`SupabaseSession` 持有页面上唯一的 supabase-js 客户端，并按当前身份给出库名与 `identity`，见下面的[会话层](#会话层)：
+
+```typescript
+import { SupabaseSession } from '@aiao/rxdb-adapter-supabase/session';
+
+const session = new SupabaseSession({ url: 'https://your-project.supabase.co', key: 'your-anon-key', visitor: true });
+await session.start();
+
+rxdb.adapter('supabase', db => new RxDBAdapterSupabase(db, { client: session.client }));
+```
+
+## 会话层
+
+`@aiao/rxdb-adapter-supabase/session` 的 `SupabaseSession` 是应用连 Supabase 的标准逻辑：一页一个 supabase-js 客户端，负责登录确认、会话恢复、离线身份、跨标签页的退出与换号、退出拦截，并按当前身份给出本地库名。适配器与应用自己的 REST / RPC 调用用同一个客户端；身份的 `scope` 与适配器 `callerIdentity()` 用同一个函数从项目 URL 算出，逐字相同，按它命名的库通过[身份绑定](#为每个身份创建本地库)的核对。
+
+```typescript
+import { RxDB, SyncType } from '@aiao/rxdb';
+import { RxDBAdapterSupabase } from '@aiao/rxdb-adapter-supabase';
+import { SupabaseSession } from '@aiao/rxdb-adapter-supabase/session';
+import { RxDBAdapterWaSqlite, WA_SQLITE_MAX_DATABASE_NAME_BYTES } from '@aiao/rxdb-adapter-wa-sqlite';
+
+// visitor：没有会话时以 anon 身份访问公开数据；不启用时没有会话就是未登录，没有身份
+const session = new SupabaseSession({ url: 'https://your-project.supabase.co', key: 'your-anon-key', visitor: true });
+const { identity } = await session.start();
+if (!identity) throw new Error('visitor 模式下启动之后总有身份');
+
+const rxdb = new RxDB({
+  dbName: session.databaseName('notes', { maxBytes: WA_SQLITE_MAX_DATABASE_NAME_BYTES }),
+  identity,
+  entities: [Note],
+  sync: { type: SyncType.Full, local: { adapter: 'wa-sqlite' }, remote: { adapter: 'supabase' } }
+});
+rxdb.adapter('wa-sqlite', db => new RxDBAdapterWaSqlite(db));
+rxdb.adapter('supabase', db => new RxDBAdapterSupabase(db, { client: session.client }));
+
+// 换号：身份一变就整页重新载入，按新身份打开它自己的库
+session.identityChange$.subscribe(() => location.reload());
+```
+
+### 登录
+
+登录方式由应用选：`signIn()` 拿会话层的 `auth` 调 supabase-js 的登录方法，原样交回结果，再等 Auth 确认身份。只发验证码这类不建会话的调用直接用 `session.client.auth`：
+
+```typescript
+await session.client.auth.signInWithOtp({ email });
+await session.signIn(auth => auth.verifyOtp({ email, token, type: 'email' }));
+await session.signIn(auth => auth.signInWithPassword({ email, password }));
+await session.signIn(auth => auth.signInAnonymously());
+```
+
+`requireConfirmedEmail: true` 时邮箱验证过才算登录：没验证的账号（以及匿名用户）报 `email_not_confirmed`，会话层顺带清掉本机会话，不留半登录状态。登录方法交回的错误原样抛出，会话层自己的错误是 `SupabaseSessionError`，按 `code` 分支：
+
+| code                  | 含义                                               |
+| --------------------- | -------------------------------------------------- |
+| `not_started`         | `start()` 之前就要客户端、登录或退出               |
+| `no_identity`         | 未登录且没启用访客时要库名                         |
+| `no_session`          | 登录方法没交回会话（例如项目要求先确认邮箱的注册） |
+| `email_not_confirmed` | 要求邮箱已验证，而这个账号没验证                   |
+| `rejected`            | Auth 拒绝了这份会话（令牌无效、用户不在了）        |
+| `unreachable`         | 登录交回了会话，但确认身份时连不上 Auth            |
+| `superseded`          | 确认途中身份又变了（别的登录或退出抢先完成）       |
+
+### 状态与离线身份
+
+`session.snapshot`（以及 `snapshot$`，订阅时先收到一次）给出：
+
+- `status`：`starting`（`start()` 还没完成）、`signed-in`、`visitor`、`signed-out`；
+- `identity`：本机库的身份，登录用户的 `subject` 是用户 id，访客是 `RXDB_ANONYMOUS_SUBJECT`，未登录为 `null`；
+- `user`：登录用户的 id、邮箱与是否匿名；
+- `online`：当前身份由一次成功的 Auth 往来确认，离线或沿用本机记录时为 `false`；
+- `expiresAt`：登录身份的会话到期时刻（毫秒），在线时取会话的、离线时取本机记录的，令牌刷新后随之更新；没有登录用户时为 `null`。应用据此判定离线时还能解锁多久的本机数据；
+- `generation`：身份代次，`identity` 每变一次加一。
+
+在线时以 Auth `getUser` 确认过的用户为准，并在本机记下用户 id、邮箱、是否匿名与会话到期时刻，不存令牌。离线冷启动只沿用未过期的那份，不发任何网络请求；到期或缺失就是未登录（启用访客时是访客）。`start()` 之前快照就给出本机记下的最近一次身份（`status` 为 `starting`），应用可以在首屏之前同步建库，启动确认出别的人时随之发出身份变化。
+
+连不上 Auth（请求被中断、断网、网关 5xx）不算会话失效：按离线处理、沿用本机记录，也不清它；只有 Auth 明确拒绝才退出。网络恢复后调 `session.reconnect()` 刷新会话并重新确认。会话层只报告身份与在线状态，解锁哪些本机数据由应用按自己的规则决定。
+
+### 换号与跨标签页
+
+身份每变一次（登录、换号、退出，或启动确认出与本机记录不同的人），`generation` 加一、`identityChange$` 发出一次；上下线与重复确认不算。换号后整页重新载入，按新身份打开它自己的库；会话层不替应用换掉已经注入的 RxDB 实例。异步回调回来时用 `session.isCurrent(generation)` 比一下，旧身份的结果就丢掉；在途的同步响应不会落进别的身份的库，由身份绑定保证。
+
+同一个浏览器里，一个标签页主动退出，其他标签页经跨标签页通道随之退出，离线也一样；一个标签页登录或换号，supabase-js 把它广播给其他标签页，各自经 Auth 确认之后发出同一个身份变化。各标签页开着的库原样保留，本机数据不归会话层管。
+
+### 退出拦截
+
+拦截抛错就不退出，身份与本机会话都不变；撤销之后照常退出：
+
+```typescript
+const release = session.guardSignOut(() => {
+  if (form.dirty) throw new Error('还有没保存的输入');
+});
+await session.signOut(); // 只清本机会话（scope: 'local'），不吊销账号在别的设备上的登录
+release();
+```
+
+应用自己的后端拒绝了当前会话（例如命令入口对这个令牌报 401）时调 `session.invalidate()`：不跑拦截，清掉本机身份与本机会话，并通知其他标签页。
+
+### 库名上限
+
+`databaseName(baseName, { maxBytes })` 在算名字时就按本地后端的上限校验，超出时报错写明上限、实际长度与基础名最多多长，不用等到打开库那一刻报不透明的失败。名字比基础名多 17 个字节，后端看到的库名（`rxdb.config.dbName`）再多 `@0_1` 4 个字节：
+
+| 本地后端                         | 库名上限（含 `@0_1`） | 基础名最多 | 常量                                      |
+| -------------------------------- | --------------------- | ---------- | ----------------------------------------- |
+| wa-sqlite 内置 VFS               | 49 字节               | 28 字节    | `WA_SQLITE_MAX_DATABASE_NAME_BYTES`       |
+| sqlite-wasm idb / idb-memory VFS | 46 字节               | 25 字节    | `SQLITE_WASM_IDB_MAX_DATABASE_NAME_BYTES` |
+
+两个适配器连接时也按同一个上限校验。
+
+### 在三个框架里订阅
+
+会话层是框架无关的 RxJS 接口，没有框架绑定，三端用各自现有的方式订阅同一组状态与事件：
+
+```typescript
+// Angular
+const snapshot = toSignal(session.snapshot$, { initialValue: session.snapshot });
+
+// React
+const snapshot = useSyncExternalStore(
+  onChange => {
+    const subscription = session.snapshot$.subscribe(onChange);
+    return () => subscription.unsubscribe();
+  },
+  () => session.snapshot
+);
+
+// Vue
+const snapshot = shallowRef(session.snapshot);
+const subscription = session.snapshot$.subscribe(value => (snapshot.value = value));
+onScopeDispose(() => subscription.unsubscribe());
+```
+
 ## 配置选项
 
 ```typescript
@@ -505,7 +672,7 @@ interface SupabaseAdapterOptions extends IRxDBAdapterOptions {
 
 `connect()` 默认会尝试调用 `rxdb_check_rls` RPC，检查当前 RxDB 业务表是否启用了 Row Level Security。
 
-默认检查日志表 `rxdb_change`、分支表 `rxdb_branch`，以及经远端同步的业务实体映射的表或视图。同步插件等贡献的系统表（`rxdb_migration`、`rxdb_sync`、`rxdb_sync_bucket_progress` 等）只存本地，只存本地的业务实体也没有远端表，都不检查。`rlsCheck.tables` 给出的表原样检查。
+默认检查日志表 `rxdb_change`、分支表 `rxdb_branch`，以及经远端同步的业务实体映射的表或视图。同步插件等贡献的系统表（`rxdb_migration`、`rxdb_sync`、`rxdb_sync_bucket_progress` 等）只存本地，只存本地的业务实体（含两端都写却是 `SyncType.None` 的）也没有远端表，都不检查。实例里没有实体经远端同步时（[只接身份与授权](#只接身份与授权)）一张都不查、不调这个 RPC。`rlsCheck.tables` 给出的表原样检查。
 
 视图没有自己的 RLS。普通视图以属主权限执行，有它 `SELECT` 权的人都能绕过底层表的 RLS，所以与未开 RLS 的表一样报出；只有 `security_invoker` 视图沿用调用者的权限与 RLS，不报（例如[公开数据的浏览实体](#规则之外的公开数据在线浏览)映射的 `catalog_items_public`）。`rxdb_check_rls` 为此多返回一个 `securityInvoker`；没有升级参考 SQL 的服务端不返回它，映射到视图的实体一律被报出。普通视图改成 `CREATE OR REPLACE VIEW … WITH (security_invoker = true)` 重建。
 
@@ -522,6 +689,7 @@ interface SupabaseAdapterOptions extends IRxDBAdapterOptions {
 - 通知由参考 SQL 的语句级触发器 `rxdb_change_broadcast` 在日志落库后经 `realtime.send` 发出，同一 bucket 每 200 条变更聚合成一条。载荷只有元数据（`namespace`、`entity`、`entityId`、`type`、`branchId`、`clientId`、`createdAt`、`bucket`），**不带** `patch`、`inversePatch`、`beforeData`、`afterData`。
 - 频道是私有的：Realtime 加入时按 `realtime.messages` 的 RLS 策略以当前登录身份放行。旧日志频道只对 `authenticated` 开放，分区频道还要匹配 `rxdb_caller_buckets()`，任何频道都不开放客户端发送。适配器订阅前先调用 `client.realtime.setAuth()`，否则 Realtime 客户端带着 apikey（anon 的令牌）加入，会被拒绝。
 - 没登录时不订阅：令牌是 anon key、不是 JWT（如 `sb_publishable_` 开头的新式 key）或干脆没有时，`connect()` 只打一条 `console.info` 提示（访客是正式支持的身份，不算配置错误）、不发起订阅，也就不会反复重试；supabase-js 订阅后补报的 `INITIAL_SESSION` 不算身份变化，不会再建一遍。拉取与推送按每次请求的令牌鉴权，登录后立即可用；实时通知要在登录后再调一次 `rxdb.connect('supabase')` 开启。
+- 实例里没有实体经 Supabase 同步时不订阅（[只接身份与授权](#只接身份与授权)）：连接、登录事件与令牌换人都不建频道，也不调 `rxdb_caller_buckets()`。
 - 认不出调用者时也不订阅：令牌声称是已登录角色（如 `authenticated`）却没有 `sub`，多见于自行签发的令牌。适配器不知道该按谁的分区订阅，打一条警告后跳过；`callerIdentity()` 对这样的令牌同样拒绝回答，声明了 `identity` 的实例因此不会与远端交换数据。
 - 换了账号按新身份重建频道：用会话登录的客户端听 auth 事件；用 `accessToken` 回调的客户端没有 auth 事件，适配器在下一次同步问调用者身份、或再调 `rxdb.connect('supabase')` 时发现令牌换了主人，随即重建。
 - 同一个身份的分区变了（被加进或移出租户）也重建频道：同步每次按区拉取与统计待拉数都会读 `rxdb_caller_buckets()`，读到的分区与订阅时不同，就按新分区重新订阅，新分区的通知不必等断线重连，被撤销分区的频道随之退订。订阅时分区没读出来、只订了旧日志频道的，下一次读成功时同样补上。
@@ -925,6 +1093,10 @@ REVOKE ALL ON FUNCTION public.rxdb_caller_can_edit(text, text, jsonb) FROM PUBLI
 ### 装上成员权限
 
 已有部署在同一个事务里执行新版 `docker/sql/04-rxdb-utils-functions.sql`、自己的覆盖与生产权限脚本：04 装上 `rxdb_caller_grants()` 与 `rxdb_caller_scopes()`，同时把 `rxdb_caller_can_edit` 恢复成平台默认，覆盖要在生产权限脚本之前重新加载。只装平台默认、不覆盖时，每个登录用户只在自己的 user 区上有 `read + edit`，现有的写策略与同步都不受影响。要按成员权限分管理员与员工，先覆盖 `rxdb_caller_grants()`，再把写策略与历史判定改判 `edit`（[配置成员权限](#配置成员权限)），三者放进同一个事务。客户端无需升级；给实体声明作用域、让本机也按成员权限判定的客户端（[本机按成员权限判定](#本机按成员权限判定)），要等服务端装好之后再上线，否则连接报错。完整步骤见[迁移说明](../migration/supabase-member-permissions.md)。
+
+### 只接身份与授权的部署
+
+实例里没有实体经 Supabase 同步、只为身份核对与授权快照连上的项目（[只接身份与授权](#只接身份与授权)），服务端只执行 `docker/sql/production/rxdb-identity-grants-only.sql` 与自己对 `rxdb_caller_grants()` 的覆盖，不需要 01～04 与生产权限脚本；对象清单与成员表写法见[迁移说明](../migration/supabase-member-permissions.md#只接身份与授权最小安装)。
 
 ### 装上批量状态统计
 

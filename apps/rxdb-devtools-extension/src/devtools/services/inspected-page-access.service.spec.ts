@@ -63,6 +63,8 @@ describe('InspectedPageAccessService', () => {
   let navigationListener: ((url: string) => void) | null;
   let removeListener: ReturnType<typeof vi.fn>;
   let reload: ReturnType<typeof vi.fn>;
+  let documentId: string;
+  let executeScript: ReturnType<typeof vi.fn<() => Promise<{ frameId: number; documentId: string }[]>>>;
   // 非 `location.href` 的求值（即面板注入的脚本）返回的启动应答，由用例按需设定。
   let scriptStartup: unknown;
 
@@ -73,11 +75,15 @@ describe('InspectedPageAccessService', () => {
     navigationListener = null;
     removeListener = vi.fn();
     reload = vi.fn();
+    documentId = 'initial-document';
+    executeScript = vi.fn(async () => [{ frameId: 0, documentId }]);
     scriptStartup = undefined;
     vi.stubGlobal('chrome', {
       permissions: { contains, request },
+      scripting: { executeScript },
       devtools: {
         inspectedWindow: {
+          tabId: 42,
           reload,
           eval: vi.fn((expression: string, callback: (result: unknown) => void) => {
             callback(expression === 'location.href' ? 'https://example.com/app' : scriptStartup);
@@ -144,6 +150,71 @@ describe('InspectedPageAccessService', () => {
     expect(removeListener).toHaveBeenCalledOnce();
   });
 
+  it('保留站内路由切换时的权限状态和连接', async () => {
+    contains.mockResolvedValue(true);
+    const service = TestBed.inject(InspectedPageAccessService);
+    await vi.waitFor(() => expect(service.state()).toBe('granted'));
+
+    navigationListener?.('https://example.com/other-page?q=1#details');
+    await vi.waitFor(() => expect(executeScript).toHaveBeenCalledTimes(2));
+
+    expect(executeScript).toHaveBeenLastCalledWith(expect.objectContaining({ target: { tabId: 42 } }));
+    expect(service.state()).toBe('granted');
+    expect(port.notifyNavigation).not.toHaveBeenCalled();
+    expect(contains).toHaveBeenCalledOnce();
+    expect(port.activateTab).toHaveBeenCalledOnce();
+  });
+
+  it('同 URL 刷新后重连，新文档里的路由切换继续复用连接', async () => {
+    contains.mockResolvedValue(true);
+    TestBed.inject(InspectedPageAccessService);
+    await vi.waitFor(() => expect(port.activateTab).toHaveBeenCalledOnce());
+
+    documentId = 'reloaded-document';
+    navigationListener?.('https://example.com/app');
+    await vi.waitFor(() => expect(port.activateTab).toHaveBeenCalledTimes(2));
+    expect(port.notifyNavigation).toHaveBeenCalledOnce();
+
+    navigationListener?.('https://example.com/next');
+    await vi.waitFor(() => expect(executeScript).toHaveBeenCalledTimes(3));
+    expect(port.notifyNavigation).toHaveBeenCalledOnce();
+    expect(port.activateTab).toHaveBeenCalledTimes(2);
+  });
+
+  it('无法读取文档 ID 时重新检查站点权限', async () => {
+    contains.mockResolvedValueOnce(true);
+    const service = TestBed.inject(InspectedPageAccessService);
+    await vi.waitFor(() => expect(service.state()).toBe('granted'));
+
+    executeScript.mockRejectedValueOnce(new Error('Cannot access the inspected document'));
+    navigationListener?.('https://example.com/other-page');
+    await vi.waitFor(() => expect(service.state()).toBe('required'));
+
+    expect(port.notifyNavigation).toHaveBeenCalledOnce();
+    expect(port.activateTab).toHaveBeenCalledOnce();
+    expect(contains).toHaveBeenCalledTimes(2);
+  });
+
+  it('导航到受限页后丢弃旧文档探测结果', async () => {
+    contains.mockResolvedValue(true);
+    const service = TestBed.inject(InspectedPageAccessService);
+    await vi.waitFor(() => expect(service.state()).toBe('granted'));
+
+    const probe = Promise.withResolvers<{ frameId: number; documentId: string }[]>();
+    executeScript.mockReturnValueOnce(probe.promise);
+    navigationListener?.('https://example.com/other-page');
+    expect(executeScript).toHaveBeenCalledTimes(2);
+
+    navigationListener?.('chrome://settings');
+    probe.resolve([{ frameId: 0, documentId: 'stale-document' }]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(service.state()).toBe('unsupported');
+    expect(port.notifyNavigation).toHaveBeenCalledOnce();
+    expect(port.activateTab).toHaveBeenCalledOnce();
+    expect(contains).toHaveBeenCalledOnce();
+  });
+
   it('marks restricted pages as unsupported', async () => {
     const service = TestBed.inject(InspectedPageAccessService);
     navigationListener?.('chrome://settings');
@@ -157,24 +228,7 @@ describe('InspectedPageAccessService', () => {
     beforeEach(() => {
       // Electron 43+ 没有 chrome.permissions 命名空间：manifest 的静态 host permission
       // 在安装时即生效，不存在运行时授权模型。此处只把 permissions 字段摘掉，其余照旧。
-      vi.stubGlobal('chrome', {
-        devtools: {
-          inspectedWindow: {
-            reload,
-            eval: vi.fn((expression: string, callback: (result: unknown) => void) => {
-              callback(expression === 'location.href' ? 'https://example.com/app' : scriptStartup);
-            })
-          },
-          network: {
-            onNavigated: {
-              addListener: vi.fn((listener: (url: string) => void) => {
-                navigationListener = listener;
-              }),
-              removeListener
-            }
-          }
-        }
-      } as unknown as typeof chrome);
+      vi.stubGlobal('chrome', { devtools: chrome.devtools, scripting: { executeScript } });
     });
 
     it('treats static host permissions as granted and activates without asking', async () => {
@@ -230,8 +284,10 @@ describe('InspectedPageAccessService', () => {
           contains: containsImpl,
           request: vi.fn(() => grant.promise)
         },
+        scripting: { executeScript },
         devtools: {
           inspectedWindow: {
+            tabId: 42,
             eval: (_code: string, callback: (result: string) => void) => callback('https://old.example/app')
           },
           network: {

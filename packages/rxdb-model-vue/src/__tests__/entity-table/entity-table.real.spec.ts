@@ -2,7 +2,9 @@ import {
   type BatchChangeItem,
   type CellChangeEvent,
   type EntityTableRecord,
+  type RestoreRowFocusOptions,
   type RowMoveEvent,
+  actionsColumn,
   isRowDragEnabled
 } from '@aiao/rxdb-model';
 import { mount } from '@vue/test-utils';
@@ -46,6 +48,7 @@ type EntityTableVM = InstanceType<typeof EntityTable> & {
   changeCellValue(col: number, row: number, value: unknown): void;
   redrawTheme(): void;
   restoreRecords(): void;
+  restoreRowFocus(options?: RestoreRowFocusOptions): void;
 };
 
 describe('EntityTable（真实组件）', () => {
@@ -77,9 +80,11 @@ describe('EntityTable（真实组件）', () => {
       loading: boolean;
       loadingMore: boolean;
       loadMore: () => void;
-    }> = {}
+    }> = {},
+    attachTo?: HTMLElement
   ) {
     const wrapper = mount(EntityTable, {
+      attachTo,
       props: {
         records: inputs.records ?? RECORDS,
         columns: (inputs.columns ?? COLUMNS) as never,
@@ -406,5 +411,82 @@ describe('EntityTable（真实组件）', () => {
 
     expect(table.isReleased).toBe(true);
     expect(component.tableInstance).toBeNull();
+  });
+  describe('行级键盘入口（US-546）', () => {
+    const ACTION_COLUMNS = [
+      ...COLUMNS,
+      actionsColumn('操作', '删除', record => record['id'] !== 'r2', '查看')
+    ] as unknown as typeof COLUMNS;
+    const rowOf = (root: Element): HTMLElement => root.querySelector('[data-testid="entity-row"]')!;
+    const press = (target: Element, key: string): void => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    };
+
+    it('在画布挂载容器之外渲染当前行，读屏读得出位置与主要字段', () => {
+      const { wrapper, component } = render({ columns: ACTION_COLUMNS }, document.body);
+      const row = rowOf(wrapper.element);
+
+      expect((component.tableInstance as unknown as FakeListTable).container.contains(row)).toBe(false);
+      expect(row.getAttribute('role')).toBe('row');
+      expect(row.getAttribute('aria-label')).toBe('第 1 行，共 2 行：名称：Alice；启用：是；数量：1');
+      expect(wrapper.element.querySelector('[role="grid"]')?.getAttribute('aria-rowcount')).toBe('2');
+      wrapper.unmount();
+    });
+
+    it('Enter 走 iconClicked(view-action)，删除按钮走 rowDeleted：与指针点图标同一条分发路径', () => {
+      const { wrapper, iconClicked, rowDeleted } = render({ columns: ACTION_COLUMNS }, document.body);
+      const row = rowOf(wrapper.element);
+      row.focus();
+
+      press(row, 'Enter');
+      (wrapper.element as HTMLElement).querySelector<HTMLButtonElement>('[data-testid="entity-row-delete"]')!.click();
+
+      expect(iconClicked()).toEqual([{ name: 'view-action', record: RECORDS[0] }]);
+      expect(rowDeleted()).toEqual([RECORDS[0]]);
+      wrapper.unmount();
+    });
+
+    it('不可删的行没有删除按钮；行上的 Delete 不进画布的清除单元格处理', () => {
+      const { wrapper, component, batchUpdated } = render({ columns: ACTION_COLUMNS }, document.body);
+      (component.tableInstance as unknown as FakeListTable).selectedCellInfos = [[{ col: 1, row: 2, field: 'name' }]];
+      const row = rowOf(wrapper.element);
+      row.focus();
+
+      press(row, 'ArrowDown');
+      press(row, 'Delete');
+
+      expect(row.dataset['recordId']).toBe('r2');
+      expect(wrapper.element.querySelector('[data-testid="entity-row-delete"]')).toBeNull();
+      expect(batchUpdated()).toEqual([]);
+      wrapper.unmount();
+    });
+
+    it('到已加载区域末尾再按下调用 loadMore；restoreRowFocus 按记录标识回到原来那一行', async () => {
+      const loadMore = vi.fn();
+      const { wrapper, component } = render({ columns: ACTION_COLUMNS, loadMore }, document.body);
+      const row = rowOf(wrapper.element);
+      row.focus();
+      press(row, 'End');
+      press(row, 'ArrowDown');
+      expect(loadMore).toHaveBeenCalledTimes(1);
+
+      press(row, 'Enter');
+      row.blur();
+      await wrapper.setProps({ records: [RECORDS[1]!, RECORDS[0]!] });
+      component.restoreRowFocus();
+
+      expect(document.activeElement).toBe(row);
+      expect(row.dataset['recordId']).toBe('r2');
+      expect(row.getAttribute('aria-rowindex')).toBe('1');
+      wrapper.unmount();
+    });
+
+    it('卸载时移除这一层', () => {
+      const { wrapper } = render({ columns: ACTION_COLUMNS }, document.body);
+      const nav = wrapper.element.querySelector('[data-testid="entity-row-nav"]')!;
+      const host = nav.parentElement!;
+      wrapper.unmount();
+      expect(host.children).toHaveLength(0);
+    });
   });
 });

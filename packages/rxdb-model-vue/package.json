@@ -72,6 +72,7 @@
     "@aiao/rxdb-plugin-history": "workspace:*",
     "@aiao/rxdb-test": "workspace:*",
     "@aiao/rxdb-vue": "workspace:*",
+    "@aiao/rxdb-plugin-working-tree": "workspace:*",
     "vitest": "4.1.12",
     "vue": "^3.5.44"
   },
@@ -79,6 +80,8 @@
     "access": "public"
   },
   "dependencies": {
-    "@aiao/rxdb-i18n-vue": "workspace:^"
+    "@aiao/rxdb-i18n-vue": "workspace:^",
+    "@ui-sdk/core": "0.1.0-beta.25",
+    "@ui-sdk/vue": "0.1.0-beta.25"
   }
 }

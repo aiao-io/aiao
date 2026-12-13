@@ -113,6 +113,8 @@ class QueryCountingRustAdapter extends RxDBAdapterTauri {
 async function createRustAdapter(options?: Record<string, unknown>): Promise<QueryCountingRustAdapter> {
   const rawOptions = (options ?? {}) as {
     entities?: EntityType[];
+    /** 本库所属的作用域（US-039） */
+    access?: { readonly scope: string };
     plugins?: readonly Plugin[];
   };
   const entities = rawOptions.entities?.slice() ?? [];
@@ -121,6 +123,7 @@ async function createRustAdapter(options?: Record<string, unknown>): Promise<Que
     dbName: uniqueDbName(),
     context: { userId: 'userId' },
     entities,
+    ...(rawOptions.access === undefined ? {} : { access: rawOptions.access }),
     sync: {
       local: { adapter: TAURI_ADAPTER_NAME },
       type: SyncType.None

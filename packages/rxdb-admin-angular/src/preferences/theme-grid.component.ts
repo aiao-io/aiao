@@ -1,6 +1,7 @@
 import type { DrawerRow } from '@aiao/rxdb-admin';
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { LucideDynamicIcon, LucideMonitor } from '@lucide/angular';
+import { Button } from '@ui-sdk/angular/button';
 import { injectAdminShell } from '../context';
 
 /**
@@ -9,7 +10,7 @@ import { injectAdminShell } from '../context';
 @Component({
   selector: 'rxdb-admin-theme-grid',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LucideDynamicIcon],
+  imports: [Button, LucideDynamicIcon],
   host: { style: 'display: contents' },
   template: `
     <div class="admin-theme-grid" [attr.aria-label]="row().label" role="group">
@@ -19,8 +20,8 @@ import { injectAdminShell } from '../context';
           [attr.aria-pressed]="row().value === name"
           [attr.data-testid]="'pref-theme-' + name"
           [attr.data-theme]="name === 'system' ? null : name"
-          (click)="row().set(name)"
-          type="button"
+          (action)="row().set(name)"
+          uiButton
         >
           <span class="admin-theme-card-body">
             <span class="flex items-center gap-1">

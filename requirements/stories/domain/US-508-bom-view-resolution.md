@@ -1,7 +1,7 @@
 ---
 id: US-508
 title: BOM 视图解析：类型/组织/修订/生效期过滤
-status: In Review
+status: Done
 priority: Low
 epic: epic-009-bom-domain-model
 created: 2026-09-22

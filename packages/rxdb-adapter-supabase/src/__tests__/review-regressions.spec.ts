@@ -131,10 +131,13 @@ function createRealtimeAuth(
   };
 }
 
+/**
+ * @param entities - 实例的实体；默认一个经 Supabase 同步的 `Todo`：适配器只在实例里有实体经它同步时订阅变更、放行日志同步（US-238）
+ */
 function createAdapter(
   clientOverrides: Record<string, unknown> = {},
   options: Partial<SupabaseAdapterOptions> = {},
-  entities: EntityType[] = []
+  entities: EntityType[] = [Todo]
 ) {
   // 订阅私有频道前适配器会先 realtime.setAuth() 并看令牌是否属于已登录用户（US-225），桩客户端默认已登录
   const configuredAccessToken = clientOverrides.accessToken;

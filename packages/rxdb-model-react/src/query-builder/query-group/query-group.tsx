@@ -1,3 +1,4 @@
+import { Button } from '@ui-sdk/react/button';
 import { useModelI18n } from '../../i18n.js';
 /**
  * @fileoverview 查询规则组组件（Angular `QueryGroupComponent` 的 React 移植）。
@@ -31,6 +32,8 @@ export interface QueryDragDropState {
   dropMode: QueryDropMode | null;
   isValidTarget: boolean;
   depth?: number;
+  /** 被拖项的高度，供落点占位使用。 */
+  draggedItemHeight?: number | undefined;
 }
 
 const INITIAL_DRAG_STATE: QueryDragDropState = {
@@ -76,8 +79,8 @@ export class QueryDragDropHandler {
   };
 
   /** 记录被拖项。 */
-  start(itemId: string): void {
-    this.#set({ draggedItemId: itemId, targetItemId: null, dropMode: null, isValidTarget: false });
+  start(itemId: string, draggedItemHeight?: number): void {
+    this.#set({ draggedItemId: itemId, targetItemId: null, dropMode: null, isValidTarget: false, draggedItemHeight });
   }
 
   /** 记录目标与放置模式（更深层的 over 优先：浅层事件不覆盖深层目标）。 */
@@ -232,19 +235,22 @@ export function QueryGroup({
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', item.id);
     const row = (event.target as HTMLElement).closest('.rxdb-drag-item') as HTMLElement | null;
-    if (row) {
-      const rect = row.getBoundingClientRect();
-      event.dataTransfer.setDragImage(row, event.clientX - rect.left, event.clientY - rect.top);
-    }
-    dragDropHandler.start(item.id);
+    const rect = row?.getBoundingClientRect();
+    if (row && rect) event.dataTransfer.setDragImage(row, event.clientX - rect.left, event.clientY - rect.top);
+    dragDropHandler.start(item.id, rect?.height);
   };
 
   const onItemDragOver = (event: React.DragEvent, item: UIRule | UIRuleGroup, isGroup: boolean): void => {
     event.preventDefault();
     event.stopPropagation();
     if (!dragDropHandler || !event.dataTransfer) return;
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const dropMode = calculateDropMode(event.clientY, rect, isGroup);
+    const row = event.currentTarget as HTMLElement;
+    const placeholder = row.querySelector<HTMLElement>(':scope > [data-rxdb-drop-placeholder]');
+    const content = placeholder ? row.querySelector<HTMLElement>(':scope > [data-rxdb-drag-content]')! : row;
+    const dropMode =
+      placeholder && event.target === placeholder ?
+        (placeholder.dataset['rxdbDropPlaceholder'] as QueryDropMode)
+      : calculateDropMode(event.clientY, content.getBoundingClientRect(), isGroup);
     const draggedId = dragDropHandler.getState().draggedItemId;
     const isValid = !!draggedId && draggedId !== item.id && (dropMode !== 'into' || isGroup);
     event.dataTransfer.dropEffect = isValid ? 'move' : 'none';
@@ -306,6 +312,16 @@ export function QueryGroup({
     if (isDropTarget(item.id, 'after')) classes.push('drop-target-after');
     if (isDropTarget(item.id, 'before')) classes.push('drop-target-before');
     if (isDropTarget(item.id, 'into')) classes.push('drop-target-into');
+    const mode = handlerState.isValidTarget && handlerState.targetItemId === item.id ? handlerState.dropMode : null;
+    const placeholder =
+      mode && handlerState.draggedItemHeight ?
+        <div
+          aria-hidden='true'
+          className='border-primary bg-primary/10 rounded-md border border-dashed'
+          data-rxdb-drop-placeholder={mode}
+          style={{ height: handlerState.draggedItemHeight }}
+        />
+      : null;
 
     const dragHandle = dragDropHandler && (
       <span
@@ -328,7 +344,8 @@ export function QueryGroup({
           onDragOver={event => onItemDragOver(event, item, true)}
           onDrop={event => onItemDrop(event, item, index, true)}
         >
-          <div className='flex items-start gap-1'>
+          {mode === 'before' && placeholder}
+          <div className='flex items-start gap-1' data-rxdb-drag-content>
             {dragHandle}
             <div className='min-w-0 flex-1'>
               <QueryGroup
@@ -347,6 +364,7 @@ export function QueryGroup({
               />
             </div>
           </div>
+          {mode !== 'before' && placeholder}
         </div>
       );
     }
@@ -361,7 +379,8 @@ export function QueryGroup({
         onDragOver={event => onItemDragOver(event, item, false)}
         onDrop={event => onItemDrop(event, item, index, false)}
       >
-        <div className='flex items-center gap-1'>
+        {mode === 'before' && placeholder}
+        <div className='flex items-center gap-1' data-rxdb-drag-content>
           {dragHandle}
           <div className='min-w-0 flex-1'>
             <QueryRule
@@ -373,6 +392,7 @@ export function QueryGroup({
             />
           </div>
         </div>
+        {mode === 'after' && placeholder}
       </div>
     );
   };
@@ -380,10 +400,19 @@ export function QueryGroup({
   return (
     <div
       className={cn('rxdb-query-group border-base-300 my-1 rounded-lg border p-2', depth % 2 === 1 && 'bg-base-200')}
+      data-rxdb-query-item={group.id}
     >
-      <div className={cn('flex items-center gap-2', !collapsed && 'mb-2')}>
+      {/* 根分组的工具栏在条件区里吸顶：条件再多也能随时添加 */}
+      <div
+        className={cn(
+          'flex items-center gap-2',
+          !collapsed && 'mb-2',
+          depth === 0 && 'bg-base-100 sticky top-0 z-10 py-1'
+        )}
+        data-rxdb-group-toolbar
+      >
         <div className='join'>
-          <button
+          <Button
             className={cn('btn btn-xs join-item', group.combinator === 'and' ? 'btn-primary' : 'btn-ghost')}
             onClick={() => {
               if (group.combinator !== 'and') onUpdateCombinator?.({ id: group.id, combinator: 'and' });
@@ -391,8 +420,8 @@ export function QueryGroup({
             type='button'
           >
             AND
-          </button>
-          <button
+          </Button>
+          <Button
             className={cn('btn btn-xs join-item', group.combinator === 'or' ? 'btn-primary' : 'btn-ghost')}
             onClick={() => {
               if (group.combinator !== 'or') onUpdateCombinator?.({ id: group.id, combinator: 'or' });
@@ -400,11 +429,11 @@ export function QueryGroup({
             type='button'
           >
             OR
-          </button>
+          </Button>
         </div>
 
         {allowCollapse && (
-          <button
+          <Button
             className='btn btn-ghost btn-xs btn-square'
             title={collapsed ? t('text.00bd3960fe') : t('text.afd4b78353')}
             type='button'
@@ -421,27 +450,26 @@ export function QueryGroup({
             >
               <polyline points='6 9 12 15 18 9' />
             </svg>
-          </button>
+          </Button>
         )}
 
         <div className='flex-1' />
 
         {!collapsed && (
           <>
-            <button className='btn btn-ghost btn-xs' onClick={handleAddRule} type='button'>
+            <Button className='btn btn-ghost btn-xs' onClick={handleAddRule} type='button'>
               {t('text.85bdca3be7')}
-            </button>
+            </Button>
 
-            <button
+            <Button
               className='btn btn-ghost btn-xs'
-              aria-disabled={!canAddGroup}
               title={canAddGroup ? undefined : nestingLimitHint}
               disabled={!canAddGroup}
               onClick={handleAddGroup}
               type='button'
             >
               {t('text.4431aae209')}
-            </button>
+            </Button>
             {!canAddGroup && (
               <span className='text-base-content/50 text-xs' role='status'>
                 {nestingLimitHint}
@@ -449,14 +477,14 @@ export function QueryGroup({
             )}
 
             {depth > 0 && (
-              <button
+              <Button
                 className='btn btn-ghost btn-xs btn-square text-base-content/40 hover:text-error'
                 onClick={() => onRemoveItem?.(group.id)}
                 title={t('text.b85068a840')}
                 type='button'
               >
                 ✕
-              </button>
+              </Button>
             )}
           </>
         )}

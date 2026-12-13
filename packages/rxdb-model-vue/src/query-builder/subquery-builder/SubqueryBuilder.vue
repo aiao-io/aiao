@@ -15,6 +15,7 @@ import {
   type UIRule,
   type ValidationResult
 } from '@aiao/rxdb-model';
+import { Button } from '@ui-sdk/vue/button';
 import { computed, onScopeDispose, shallowRef, watch } from 'vue';
 import QueryGroup from '../query-group/QueryGroup.vue';
 import type { UIRuleGroup } from '../query-group/query-drag-drop';
@@ -180,18 +181,18 @@ defineExpose({
 </script>
 
 <template>
-  <div class="subquery-builder border-base-300 bg-base-200/50 p-2">
+  <div class="subquery-builder border-base-300 bg-base-200/50 border-l-2 p-2">
     <div
       v-if="!hasRules"
       class="text-base-content/60 flex items-center gap-2"
     >
-      <button
+      <Button
         class="btn btn-ghost btn-xs"
         type="button"
         @click="handleAddFirstRule"
       >
         {{ t('text.cb29450db8') }}
-      </button>
+      </Button>
       <span class="text-xs opacity-50">{{ t('text.3d5c3c3dba') }}</span>
     </div>
     <template v-else>
@@ -208,13 +209,13 @@ defineExpose({
         @update-rule="onUpdateRule"
       />
       <div class="mt-2 flex justify-end">
-        <button
+        <Button
           class="btn btn-ghost btn-xs text-error"
           type="button"
           @click="handleClear"
         >
           {{ t('text.1ef3de06b3') }}
-        </button>
+        </Button>
       </div>
     </template>
   </div>
@@ -226,5 +227,21 @@ defineExpose({
 .subquery-builder :deep(.rxdb-subquery-root-group) {
   border: 0;
   padding: 0;
+}
+
+/* 子条件已被外层缩进挤占宽度：每条子规则保持单行（字段 / 操作符 / 值 / 删除），
+   选择器与输入框允许收缩并截断，而不是换行成多排。 */
+.subquery-builder :deep(.rxdb-query-rule-row) {
+  flex-wrap: nowrap;
+}
+
+.subquery-builder :deep(.rxdb-query-rule-row > *) {
+  min-width: 0;
+}
+
+.subquery-builder :deep(.rxdb-query-rule-row [data-rxdb-query-picker]),
+.subquery-builder :deep(.rxdb-query-rule-row .input),
+.subquery-builder :deep(.rxdb-query-rule-row .select) {
+  min-width: 5rem !important;
 }
 </style>

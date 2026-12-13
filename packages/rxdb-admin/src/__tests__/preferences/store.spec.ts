@@ -96,6 +96,36 @@ describe('PreferencesStore', () => {
       expect(store.value.theme.name).toBe('system');
     });
 
+    it('已下线的布局模式（full-content）：读出来回到默认布局，不会卡在一个选不到的模式上', () => {
+      const storage = createMemoryStorage({
+        [PREFERENCES_STORAGE_KEY]: JSON.stringify({
+          version: PREFERENCES_VERSION,
+          values: { app: { layout: 'full-content' }, theme: { name: 'dark' } }
+        })
+      });
+      const { store } = create({ storage });
+      expect(store.value.app.layout).toBe(defaultPreferences.app.layout);
+      expect(store.value.theme.name).toBe('dark');
+    });
+
+    it('旧版本存下的「启用切换动画」关闭：读出来是「无动画」，下次改动时按新形状落盘', () => {
+      const storage = createMemoryStorage({
+        [PREFERENCES_STORAGE_KEY]: JSON.stringify({
+          version: PREFERENCES_VERSION,
+          values: { transition: { enable: false, name: 'fade-up' } }
+        })
+      });
+      const { store } = create({ storage });
+      expect(store.value.transition.name).toBe('none');
+      expect(store.value.transition).not.toHaveProperty('enable');
+      store.setPath('theme.name', 'dark');
+      store.flush();
+      expect(stored(storage)).toEqual({
+        version: PREFERENCES_VERSION,
+        values: { theme: { name: 'dark' }, transition: { name: 'none' } }
+      });
+    });
+
     it('自定义存储键与应用默认值', () => {
       const { store } = create({
         storageKey: 'my.prefs',
@@ -254,6 +284,17 @@ describe('PreferencesStore', () => {
       expect(store.value.app.compact).toBe(true);
       expect(store.value.sidebar.collapsed).toBe(false);
       expect(store.value.header.height).toBe(72);
+    });
+
+    it('importJson 与 update 收到旧版本的 transition.enable: false 同样按「无动画」处理', () => {
+      const { store } = create();
+      expect(store.importJson(JSON.stringify({ transition: { enable: false } }))).toEqual({ ok: true });
+      expect(store.value.transition.name).toBe('none');
+      store.update({ transition: { name: 'fade' } });
+      expect(store.value.transition.name).toBe('fade');
+      store.update({ transition: { enable: false } } as never);
+      expect(store.value.transition.name).toBe('none');
+      expect(JSON.parse(store.exportJson())).toEqual({ transition: { name: 'none' } });
     });
 
     it('importJson 拒绝非法 JSON 与非对象，且保持当前偏好', () => {

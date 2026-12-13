@@ -1,5 +1,8 @@
 @import 'tailwindcss';
 
+/* rxdb-model-react 组件模板里的工具类（与 dev-rxdb-vue 的 @source、dev-rxdb-angular 的 tailwind.css 引入对称） */
+@source '../../../packages/rxdb-model-react/src/';
+
 @plugin 'daisyui/index.js' {
   themes:
     light --default,

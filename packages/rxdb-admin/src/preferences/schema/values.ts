@@ -14,8 +14,7 @@ import type {
 export const LAYOUT_MODES = [
   'sidebar-nav',
   'header-sidebar-nav',
-  'header-nav',
-  'full-content'
+  'header-nav'
 ] as const satisfies readonly LayoutMode[];
 
 /** 圆角档位取值。 */
@@ -33,8 +32,17 @@ export const TABBAR_STYLES = ['chrome', 'plain', 'card', 'brisk'] as const satis
 /** 页签持久化取值。 */
 export const TABBAR_PERSISTS = ['off', 'session', 'local'] as const satisfies readonly TabbarPersist[];
 
-/** 页面切换动画取值。 */
-export const TRANSITIONS = ['fade', 'fade-slide', 'fade-up', 'fade-down'] as const satisfies readonly TransitionName[];
+/**
+ * 页面切换动画取值：「无动画」在最前，其余五种效果随后，六张卡片刚好排成对称的两行（每行三张）或三行（每行两张）。
+ */
+export const TRANSITIONS = [
+  'none',
+  'fade',
+  'fade-slide',
+  'fade-up',
+  'fade-down',
+  'fade-scale'
+] as const satisfies readonly TransitionName[];
 
 /** 内容区宽度约束取值。 */
 export const CONTENT_COMPACTS = ['off', 'wide'] as const satisfies readonly ContentCompact[];

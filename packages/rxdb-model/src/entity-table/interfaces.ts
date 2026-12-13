@@ -1,4 +1,5 @@
 import type { ListTable } from '@visactor/vtable';
+import type { RestoreRowFocusOptions } from './vtable/row-navigator.js';
 
 /**
  * 通用实体表记录基础接口
@@ -90,6 +91,14 @@ export interface EntityTableHandle {
   redrawTheme(): void;
   /** 把行恢复成最近一次交给表格的顺序（拖放被拒或落库失败时调用）。 */
   restoreRecords(): void;
+  /**
+   * 关闭由行级键盘入口打开的详情或删除确认之后，把焦点放回原来那一行（按记录标识，US-546）。
+   *
+   * @param options 回位选项；`removed: true` 表示这条记录已确认删除，焦点落到相邻行
+   *
+   * @remarks 指针点画布图标打开的对话框关闭时什么都不做。
+   */
+  restoreRowFocus(options?: RestoreRowFocusOptions): void;
 }
 
 /**

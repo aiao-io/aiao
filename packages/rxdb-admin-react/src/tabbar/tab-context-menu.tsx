@@ -1,5 +1,7 @@
-import { useEffect, useRef, type ReactElement, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Menu, MenuContent, MenuItem } from '@ui-sdk/react/menu';
+import { useEffect, type ReactElement } from 'react';
 import { useAdminShell, useAdminStore, useAdminText } from '../context.js';
+import { MENU_CONTENT_CLASS, MENU_ITEM_CLASS } from '../menu-styles.js';
 
 /** 右键菜单的锚点：屏幕坐标与目标页签。 */
 export interface TabMenuAnchor {
@@ -29,23 +31,12 @@ export function TabContextMenu({ anchor, onClose }: { anchor: TabMenuAnchor; onC
   const { tabs } = useAdminStore(shell.tabs);
   const ui = useAdminStore(shell.ui);
   const { tabbar } = useAdminStore(shell.preferences);
-  const ref = useRef<HTMLDivElement>(null);
   const index = tabs.findIndex(tab => tab.key === anchor.key);
   const tab = tabs[index];
 
   useEffect(() => {
-    ref.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
-    const dismiss = (event: Event): void => {
-      if (!(event.target instanceof Node) || !ref.current?.contains(event.target)) onClose();
-    };
-    document.addEventListener('pointerdown', dismiss, true);
     window.addEventListener('scroll', onClose, true);
-    window.addEventListener('blur', onClose);
-    return () => {
-      document.removeEventListener('pointerdown', dismiss, true);
-      window.removeEventListener('scroll', onClose, true);
-      window.removeEventListener('blur', onClose);
-    };
+    return () => window.removeEventListener('scroll', onClose, true);
   }, [onClose]);
 
   if (!tab) return <></>;
@@ -97,51 +88,29 @@ export function TabContextMenu({ anchor, onClose }: { anchor: TabMenuAnchor; onC
     : [])
   ];
 
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      onClose();
-      return;
-    }
-    const delta =
-      event.key === 'ArrowDown' ? 1
-      : event.key === 'ArrowUp' ? -1
-      : 0;
-    if (delta === 0) return;
-    event.preventDefault();
-    const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? [])];
-    const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    buttons[(current + delta + buttons.length) % buttons.length]?.focus();
-  };
-
   return (
-    <div
-      ref={ref}
-      className='admin-context-menu'
-      role='menu'
-      aria-label={tab.title}
-      data-testid='admin-tab-menu'
-      style={{ left: Math.min(anchor.x, window.innerWidth - 190), top: Math.min(anchor.y, window.innerHeight - 330) }}
-      onKeyDown={onKeyDown}
-    >
-      <ul className='menu menu-sm p-0'>
+    <Menu open onOpenChange={open => !open && onClose()}>
+      <MenuContent
+        anchor={{ x: anchor.x, y: anchor.y }}
+        side='bottom'
+        align='start'
+        aria-label={tab.title}
+        data-testid='admin-tab-menu'
+        className={MENU_CONTENT_CLASS}
+      >
         {items.map(item => (
-          <li key={item.id} className={item.disabled ? 'menu-disabled' : undefined}>
-            <button
-              type='button'
-              role='menuitem'
-              disabled={item.disabled}
-              data-testid={`admin-tab-menu-${item.id}`}
-              onClick={() => {
-                onClose();
-                item.run();
-              }}
-            >
-              {item.label}
-            </button>
-          </li>
+          <MenuItem
+            key={item.id}
+            value={item.id}
+            disabled={item.disabled}
+            data-testid={`admin-tab-menu-${item.id}`}
+            className={MENU_ITEM_CLASS}
+            onSelect={item.run}
+          >
+            {item.label}
+          </MenuItem>
         ))}
-      </ul>
-    </div>
+      </MenuContent>
+    </Menu>
   );
 }

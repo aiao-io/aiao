@@ -7,6 +7,8 @@ import type { InjectionKey } from 'vue';
  * 内容组件在 `close()` 时携带结果（如 `'saved'`），宿主据此决定是否刷新列表。
  */
 export interface EntityDialogContext {
+  /** 对话框面板所引用的可见标题 ID。 */
+  readonly titleId?: string;
   /**
    * 关闭对话框。
    *

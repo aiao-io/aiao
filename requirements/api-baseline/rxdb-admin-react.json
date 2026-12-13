@@ -54,6 +54,10 @@
         "kind": "value"
       },
       {
+        "name": "HeaderWidgetsProps",
+        "kind": "type"
+      },
+      {
         "name": "interceptNavigation",
         "kind": "value"
       },
@@ -83,6 +87,14 @@
       },
       {
         "name": "SidebarProps",
+        "kind": "type"
+      },
+      {
+        "name": "StatusBar",
+        "kind": "value"
+      },
+      {
+        "name": "StatusBarProps",
         "kind": "type"
       },
       {

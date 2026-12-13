@@ -75,19 +75,68 @@ export const getEntityPermissionRule = (
   return isEntityOperationRule(permission) ? permission : undefined;
 };
 
-/** 补齐了前缀的作用域声明 */
-export type EntityAccessScope = Required<EntityAccessScopeOptions>;
+/** 按行的属性取的作用域（US-029）：作用域键 = `prefix` + 行的属性值 */
+export interface EntityPropertyAccessScope extends Required<EntityAccessScopeOptions> {
+  readonly kind: 'property';
+}
+
+/** 库级作用域（US-039）：库里每一行都属于实例的 `RxDBOptions.access.scope`，作用域键由实例给出 */
+export interface EntityDatabaseAccessScope {
+  readonly kind: 'database';
+}
+
+/** 读出来的作用域声明：按 `kind` 区分按属性（`prefix` 已补齐）与库级两种 */
+export type EntityAccessScope = EntityPropertyAccessScope | EntityDatabaseAccessScope;
+
+const DATABASE_ACCESS_SCOPE: EntityDatabaseAccessScope = Object.freeze({ kind: 'database' });
 
 /**
- * 读取实体行所属作用域的声明（US-029）
+ * 读取实体行所属作用域的声明（US-029、US-039）
  *
  * @param metadata - 实体元数据
- * @returns `prefix` 已补齐（缺省 `''`）的声明；整条原型链都没声明 `access` 时为 `undefined`
+ * @returns 按属性时 `prefix` 已补齐（缺省 `''`）；`access: { scope: 'database' }` 为 `{ kind: 'database' }`；
+ *   整条原型链都没声明 `access` 时为 `undefined`
+ *
+ * @remarks
+ * 库级作用域的键不在实体元数据里：它属于打开库的那个实例（`rxdb.grants.databaseScope`）。
  */
 export const getEntityAccessScope = (metadata: Pick<EntityMetadata, 'access'>): EntityAccessScope | undefined => {
   const scope = metadata.access?.scope;
-  return scope === undefined ? undefined : { property: scope.property, prefix: scope.prefix ?? '' };
+  if (scope === undefined) return undefined;
+  if (scope === 'database') return DATABASE_ACCESS_SCOPE;
+  return { kind: 'property', property: scope.property, prefix: scope.prefix ?? '' };
 };
+
+/** 报错里描述一个值：字符串带引号原样给出，其余只给类型——描述本身不序列化，环状对象与 BigInt 也不会让它抛错 */
+const describeShallow = (value: unknown): string =>
+  typeof value === 'string' ? JSON.stringify(value)
+  : value === null ? 'null'
+  : typeof value;
+
+/** 报错里描述收到的 `access`：普通对象逐个键给出值的描述，只看一层 */
+const describeAccess = (access: unknown): string =>
+  isPlainRecord(access) ?
+    `{ ${Object.entries(access)
+      .map(([key, value]) => `${key}: ${describeShallow(value)}`)
+      .join(', ')} }`
+  : describeShallow(access);
+
+/**
+ * 校验实例的库级作用域选项（US-039）：恰好一个 `scope` 键、值是非空字符串
+ *
+ * @param access - `RxDBOptions.access`
+ * @throws {@link RxDBError} 形状不对
+ *
+ * @internal
+ */
+export function assertRxDBAccessOptions(access: unknown): asserts access is { readonly scope: string } {
+  const keys = isPlainRecord(access) ? Object.keys(access) : [];
+  const scope = isPlainRecord(access) ? access['scope'] : undefined;
+  if (keys.length === 1 && typeof scope === 'string' && scope.length > 0) return;
+  throw new RxDBError(
+    `RxDBOptions.access must be { scope } with one non-empty string, e.g. { scope: 'team:<teamId>' }; got ${describeAccess(access)}`
+  );
+}
 
 /**
  * 沿原型链按操作就近合并权限声明

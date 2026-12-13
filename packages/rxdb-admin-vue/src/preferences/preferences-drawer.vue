@@ -1,29 +1,37 @@
 <script setup lang="ts">
-import type { PreferenceTab } from '@aiao/rxdb-admin';
-import { X as XIcon } from '@lucide/vue';
-import { computed, ref, useTemplateRef } from 'vue';
-import { useAdminShell, useAdminStore, useAdminText } from '../context.js';
-import { closeOnBackdrop, useModalDialog } from '../use-dialog.js';
-import ImportPanel from './import-panel.vue';
-import PrefRow from './pref-row.vue';
+import { bindDockedPanel, type PreferenceTab } from '@aiao/rxdb-admin';
+import { Drawer, DrawerBackdrop, DrawerContent } from '@ui-sdk/vue/drawer';
+import { ref, useTemplateRef, watch } from 'vue';
+import { useAdminShell, useAdminStore } from '../context.js';
+import PreferencesPanel from './preferences-panel.vue';
 
 /**
- * 偏好抽屉：由 schema 驱动的五个页签，页脚提供重置 / 复制 / 导入配置。
- * 以原生模态 `<dialog>` 呈现，焦点陷阱、Esc 与背景惰性由浏览器负责。
+ * 偏好面板：由 schema 驱动的五个页签，页脚提供重置 / 复制 / 导入配置。
+ *
+ * 桌面端宽度下停靠在右侧，占据一列、界面随之变窄，这样调整顶栏部件等设置时能实时看到页面上的变化；
+ * 移动端宽度下仍是覆盖在页面上的模态抽屉（ui-sdk 抽屉：页面其余部分惰化、焦点陷在抽屉里，Esc、点击背景与关闭按钮都回写关闭状态）。
+ * 所在页签、导入状态在关闭再打开、以及跨过断点切换呈现方式时保留。
  */
 const shell = useAdminShell();
-const t = useAdminText();
 const ui = useAdminStore(shell.ui);
-const tabs = useAdminStore(shell.drawer);
-const hasDiff = useAdminStore(shell.preferences.hasDiff);
+const mobile = useAdminStore(shell.isMobile);
 const active = ref<PreferenceTab>('appearance');
 const importing = ref(false);
 const copyState = ref<'copy' | 'copied' | 'copyFailed'>('copy');
 
 const close = (): void => shell.ui.setPreferencesOpen(false);
-const dialog = useTemplateRef<HTMLDialogElement>('dialog');
-useModalDialog(dialog, () => ui.value.preferencesOpen, close);
-const current = computed(() => tabs.value.find(tab => tab.id === active.value) ?? tabs.value[0]);
+
+const dock = useTemplateRef<HTMLElement>('dock');
+const panel = useTemplateRef<InstanceType<typeof PreferencesPanel>>('panel');
+// 浏览器不替非模态面板管理焦点与 Esc：打开时焦点移到标题，关闭后还给打开前聚焦的元素；焦点在面板里（或已丢失）按 Esc 关闭
+watch(
+  dock,
+  (element, _previous, onCleanup) => {
+    const heading = panel.value?.title;
+    if (element && heading) onCleanup(bindDockedPanel(element, { focusTarget: heading, onEscape: close }));
+  },
+  { flush: 'post' }
+);
 
 const copy = async (): Promise<void> => {
   try {
@@ -39,119 +47,43 @@ const copy = async (): Promise<void> => {
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
-    class="admin-drawer"
+  <Drawer
+    v-if="mobile"
+    :open="ui.preferencesOpen"
+    side="end"
+    @open-change="(open: boolean) => !open && close()"
+  >
+    <DrawerBackdrop class="admin-overlay-backdrop" />
+    <DrawerContent
+      class="admin-drawer"
+      aria-labelledby="admin-prefs-title"
+      data-testid="admin-preferences"
+    >
+      <PreferencesPanel
+        v-model:active="active"
+        v-model:importing="importing"
+        :copy-state="copyState"
+        @close="close"
+        @copy="copy"
+      />
+    </DrawerContent>
+  </Drawer>
+  <aside
+    v-else-if="ui.preferencesOpen"
+    ref="dock"
+    class="admin-prefs-panel"
     aria-labelledby="admin-prefs-title"
     data-testid="admin-preferences"
-    @click="closeOnBackdrop($event, close)"
   >
-    <template v-if="ui.preferencesOpen">
-      <header class="flex items-center justify-between px-5 pt-4">
-        <h2
-          id="admin-prefs-title"
-          class="text-lg font-semibold"
-        >
-          {{ t('prefs.title') }}
-        </h2>
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm btn-square"
-          :aria-label="t('prefs.close')"
-          data-testid="pref-close"
-          @click="close"
-        >
-          <XIcon :size="16" />
-        </button>
-      </header>
-      <div
-        role="tablist"
-        class="tabs tabs-border admin-drawer-tabs px-5"
-      >
-        <button
-          v-for="tab in tabs"
-          :id="`prefs-tab-${tab.id}`"
-          :key="tab.id"
-          type="button"
-          role="tab"
-          :aria-selected="tab.id === current?.id"
-          aria-controls="prefs-panel"
-          :class="tab.id === current?.id ? 'tab tab-active' : 'tab'"
-          :data-testid="`pref-tab-${tab.id}`"
-          @click="active = tab.id"
-        >
-          {{ tab.label }}
-        </button>
-      </div>
-      <div
-        id="prefs-panel"
-        role="tabpanel"
-        :aria-labelledby="`prefs-tab-${current?.id}`"
-        class="admin-drawer-body"
-      >
-        <p
-          v-if="current?.sections.length === 0"
-          class="text-sm opacity-60"
-        >
-          {{ t('prefs.empty.extension') }}
-        </p>
-        <section
-          v-for="section in current?.sections"
-          :key="section.id"
-          class="admin-section"
-          :aria-labelledby="`prefs-section-${section.id}`"
-        >
-          <h3
-            :id="`prefs-section-${section.id}`"
-            class="admin-section-title"
-          >
-            {{ section.title }}
-          </h3>
-          <PrefRow
-            v-for="row in section.rows"
-            :key="row.id"
-            :row="row"
-          />
-        </section>
-      </div>
-      <footer class="admin-drawer-footer">
-        <ImportPanel
-          v-if="importing"
-          @done="importing = false"
-        />
-        <template v-else>
-          <button
-            type="button"
-            class="btn btn-ghost btn-sm"
-            data-testid="pref-reset"
-            @click="shell.preferences.reset()"
-            >{{ t('prefs.reset')
-            }}<span
-              v-if="hasDiff"
-              class="admin-reset-dot"
-              aria-hidden="true"
-              data-testid="pref-reset-dot"
-          /></button>
-          <span class="flex gap-1">
-            <button
-              type="button"
-              class="btn btn-ghost btn-sm"
-              data-testid="pref-import"
-              @click="importing = true"
-            >
-              {{ t('prefs.import') }}
-            </button>
-            <button
-              type="button"
-              class="btn btn-ghost btn-sm"
-              data-testid="pref-copy"
-              @click="copy"
-            >
-              {{ t(`prefs.${copyState}`) }}
-            </button>
-          </span>
-        </template>
-      </footer>
-    </template>
-  </dialog>
+    <div class="admin-prefs-inner">
+      <PreferencesPanel
+        ref="panel"
+        v-model:active="active"
+        v-model:importing="importing"
+        :copy-state="copyState"
+        @close="close"
+        @copy="copy"
+      />
+    </div>
+  </aside>
 </template>

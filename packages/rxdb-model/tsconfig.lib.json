@@ -22,10 +22,13 @@
   "include": ["src/**/*.ts"],
   "references": [
     {
+      "path": "../utils/tsconfig.lib.json"
+    },
+    {
       "path": "../rxdb-i18n/tsconfig.lib.json"
     },
     {
-      "path": "../utils/tsconfig.lib.json"
+      "path": "../rxdb-plugin-working-tree/tsconfig.lib.json"
     },
     {
       "path": "../rxdb/tsconfig.lib.json"

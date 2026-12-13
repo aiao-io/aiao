@@ -92,7 +92,11 @@ export class RxDBAdapterSqlite extends RxDBAdapterSqliteBase {
   }
 
   protected override async createClient(): Promise<SqliteClientLike> {
-    return createSqliteClient(this.#dbName, this.options, this.clientOwner);
+    const options =
+      this.#mainThreadIdb() && this.options.idbLockTimeout === undefined ?
+        { ...this.options, idbLockTimeout: 250 }
+      : this.options;
+    return createSqliteClient(this.#dbName, options, this.clientOwner);
   }
 
   /**
@@ -105,6 +109,16 @@ export class RxDBAdapterSqlite extends RxDBAdapterSqliteBase {
    */
   protected override sharedClientLockName(): string | undefined {
     return this.#transport.sharedWorker ? `rxdb-sqlite-shared-client:${ADAPTER_NAME}:${this.#dbName}` : undefined;
+  }
+
+  /** 主线程 IndexedDB 的写事务耗尽序幕退避时，交回可以重试的类型化超时。 */
+  protected override transactionBusyError(error: unknown): unknown {
+    if (!this.#mainThreadIdb()) return error;
+    return new RxDBAdapterSqliteError('等待 SQLite 跨连接写锁超时', { cause: error, code: 'lock_timeout' });
+  }
+
+  #mainThreadIdb(): boolean {
+    return !this.#transport.worker && !this.#transport.sharedWorker && (this.options.vfs ?? 'idb') === 'idb';
   }
 
   /** 本库存储的删法；`canDropStorage()` 与 `dropStorage()` 共用这一份，删不掉的 VFS 交回 `undefined`。 */

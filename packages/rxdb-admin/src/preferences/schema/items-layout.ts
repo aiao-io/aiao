@@ -34,7 +34,6 @@ export const LAYOUT_ITEMS: readonly PreferenceItem[] = [
   switchItem(place('sidebar'), 'sidebar.expandOnHover', { enabledWhen: whenOn('sidebar.enable') }),
   switchItem(place('sidebar'), 'sidebar.collapsedShowTitle', { enabledWhen: whenOn('sidebar.enable') }),
   switchItem(place('sidebar'), 'sidebar.draggable', { enabledWhen: whenOn('sidebar.enable') }),
-  switchItem(place('navigation'), 'navigation.accordion'),
   segmentedItem(place('navigation'), 'navigation.styleType', NAVIGATION_STYLES),
   numberItem(place('header'), 'header.height', { min: 40, max: 72, unit: 'px' }),
   segmentedItem(place('header'), 'header.menuAlign', MENU_ALIGNS),

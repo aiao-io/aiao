@@ -2525,6 +2525,12 @@
             "range": "workspace:^"
           },
           {
+            "kind": "peerDependencies",
+            "name": "@aiao/rxdb-plugin-working-tree",
+            "optional": true,
+            "range": "workspace:^"
+          },
+          {
             "kind": "dependencies",
             "name": "@aiao/utils",
             "optional": false,
@@ -3980,7 +3986,7 @@
       }
     ]
   },
-  "digest": "2dcc77ae0d0acde444573bcb4458c94eddee144b321e3f0747f9146570c34c60",
+  "digest": "74894b2c70695f066e649b6c9c8a1b482a2a31e202cdeed312e8c7e1c856bc61",
   "sample": {
     "compilerOptions": {
       "experimentalDecorators": true,

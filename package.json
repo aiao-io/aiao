@@ -301,6 +301,8 @@
     "aiao-desktop",
     "packages/*",
     "apps/*",
+    "rxdb-admin-template/apps/*",
+    "rxdb-admin-template/packages/*",
     "aiao-model-design/apps/*",
     "aiao-model-design/packages/*",
     "aiao-media",

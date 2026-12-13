@@ -1,4 +1,4 @@
-import { menuTitleOf, type MenuNode } from '@aiao/rxdb-admin';
+import { menuTitleOf, type MenuNode, type WidgetKey } from '@aiao/rxdb-admin';
 import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -8,7 +8,8 @@ import {
   effect,
   ElementRef,
   input,
-  viewChild
+  viewChild,
+  type TemplateRef
 } from '@angular/core';
 import { injectAdminShell, injectAdminStore, injectAdminText, type AdminIcon } from '../context';
 import { AdminLockScreenComponent } from '../lock/lock-screen.component';
@@ -16,12 +17,14 @@ import { AdminCommandPaletteComponent } from '../palette/command-palette.compone
 import { AdminPreferencesDrawerComponent } from '../preferences/preferences-drawer.component';
 import { AdminTabbarComponent } from '../tabbar/tabbar.component';
 import { AdminWatermarkComponent } from '../watermark.component';
+import { type HeaderWidgetTemplate } from '../widgets/header-widgets.component';
 import { AdminPageDirective } from './admin-page.directive';
 import { AdminFooterComponent } from './footer.component';
 import { AdminHeaderComponent } from './header.component';
 import { type MenuExtraTemplate } from './menu-tree.component';
 import { AdminRemountDirective } from './remount.directive';
 import { AdminSidebarComponent } from './sidebar.component';
+import { AdminStatusBarComponent } from './status-bar.component';
 
 const pathOf = (url: string): string => url.split(/[?#]/, 1)[0];
 
@@ -32,13 +35,17 @@ function restartEnterAnimation(element: HTMLElement): void {
 }
 
 /**
- * 后台外壳布局：侧栏 / 顶栏 / 页签栏 / 内容区 / 页脚，外加偏好抽屉、命令面板、锁屏与水印。
+ * 后台外壳布局：侧栏 / 顶栏 / 页签栏 / 内容区 / 页脚 / 状态栏，外加偏好抽屉、命令面板、锁屏与水印。
  * 布局模式、尺寸、显隐全部由外壳偏好驱动；路由库无关，应用只需传入当前地址并在 `navigate` 回调里跳转。
  *
  * @remarks
  * 内容投影：默认 `<ng-content>` 是页面内容（路由出口）；具名插槽 `[brandIcon]`（没有 Logo 图片时的品牌图标）、
- * `[headerStart]` / `[headerEnd]`（顶栏部件区前 / 后的扩展内容）。菜单项右侧附加内容用 `menuExtra` 模板输入，
- * 模板上下文是菜单节点（`let-node`）。
+ * `[headerStart]` / `[headerEnd]`（顶栏部件区前 / 后的扩展内容）、`[statusBarStart]` / `[statusBarEnd]`
+ * （底部状态栏左 / 右的扩展内容，两侧都没有内容时不渲染状态栏）。菜单项右侧附加内容用 `menuExtra` 模板输入，
+ * 模板上下文是菜单节点（`let-node`）。侧栏的扩展内容用 `sidebarStart` / `sidebarEnd` 模板输入：`sidebarStart`
+ * 替代品牌区，`sidebarEnd` 放在折叠开关的位置（传入后折叠开关移到顶栏，顶栏保留菜单开关）。
+ * 应用登记的自定义顶栏部件（`AdminShellOptions.widgets`）用 `headerWidget` 模板输入渲染，模板上下文是部件键
+ * （`let-key`），部件的位置与显隐由偏好里的顶栏部件顺序决定。
  *
  * **刷新 = 重挂载**：React 以 `key={refreshKey}` 重建内容区；Angular 无法重建 `<ng-content>` 投影的内容，
  * 所以把页面内容放进 `*rxdbAdminPage`（{@link AdminPageDirective}）后，`shell.ui.refresh()` 会销毁并重建该模板实例。
@@ -63,6 +70,7 @@ function restartEnterAnimation(element: HTMLElement): void {
     AdminPreferencesDrawerComponent,
     AdminRemountDirective,
     AdminSidebarComponent,
+    AdminStatusBarComponent,
     AdminTabbarComponent,
     AdminWatermarkComponent,
     NgTemplateOutlet
@@ -90,10 +98,30 @@ export class AdminLayoutComponent {
   });
   /** 刷新计数：变化时重建页面容器与 `*rxdbAdminPage` 模板实例。 */
   protected readonly refreshKey = computed(() => this.ui().refreshKey);
+  /** 侧栏底部被扩展位替换后，折叠开关移到顶栏。 */
+  protected readonly alwaysToggleSidebar = computed(() => this.sidebarEnd() !== undefined);
   protected readonly pageTemplate = contentChild(AdminPageDirective);
 
   /** 导航菜单。须是稳定引用（`computed` / 字段），每次变更检测都新建数组会反复触发外壳更新。 */
   readonly menu = input.required<readonly MenuNode<AdminIcon>[]>();
+
+  /** 可见导航树，缺省使用完整菜单。完整菜单仍用于页签标题与命令面板。 */
+  readonly navigationMenu = input<readonly MenuNode<AdminIcon>[]>();
+
+  /** 已移到其他区域的顶栏部件。 */
+  readonly hiddenHeaderWidgets = input<readonly WidgetKey[]>();
+
+  /** 渲染应用登记的自定义顶栏部件（`AdminShellOptions.widgets`）的模板，上下文是部件键；位置与显隐由偏好里的顺序决定。 */
+  readonly headerWidget = input<HeaderWidgetTemplate>();
+
+  /** 侧栏菜单上方的内容模板，替代品牌区。 */
+  readonly sidebarStart = input<TemplateRef<unknown>>();
+
+  /** 侧栏底部的内容模板；传入后，折叠开关移到顶栏。 */
+  readonly sidebarEnd = input<TemplateRef<unknown>>();
+
+  /** 显式控制顶栏菜单开关的显示，缺省按「提供了 sidebarEnd」推导；移动端始终显示。 */
+  readonly menuToggle = input<boolean>();
 
   /** 当前路由地址（路径 + 查询串），路由变化时外壳据此同步页签、标题与面包屑。 */
   readonly url = input.required<string>();

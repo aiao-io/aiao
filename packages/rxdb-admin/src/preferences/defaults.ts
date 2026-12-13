@@ -1,7 +1,7 @@
-import type { AdminPreferences, WidgetKey } from './types.js';
+import type { AdminPreferences, BuiltinWidgetKey } from './types.js';
 
-/** 顶栏部件的默认顺序。 */
-export const DEFAULT_WIDGET_ORDER: readonly WidgetKey[] = [
+/** 内置顶栏部件的默认顺序。 */
+export const DEFAULT_WIDGET_ORDER: readonly BuiltinWidgetKey[] = [
   'search',
   'language',
   'timezone',
@@ -12,8 +12,8 @@ export const DEFAULT_WIDGET_ORDER: readonly WidgetKey[] = [
   'preferences'
 ];
 
-/** 不允许被隐藏的部件：隐藏后设置入口只剩快捷键，关闭快捷键将无法再打开设置。 */
-export const PINNED_WIDGETS: readonly WidgetKey[] = ['preferences'];
+/** 内置部件里不允许被隐藏的：隐藏后设置入口只剩快捷键，关闭快捷键将无法再打开设置。 */
+export const PINNED_WIDGETS: readonly BuiltinWidgetKey[] = ['preferences'];
 
 /** 默认偏好。 */
 export const defaultPreferences: AdminPreferences = {
@@ -50,7 +50,7 @@ export const defaultPreferences: AdminPreferences = {
     collapsedShowTitle: false,
     draggable: true
   },
-  navigation: { styleType: 'rounded', accordion: true },
+  navigation: { styleType: 'rounded' },
   header: { height: 56, menuAlign: 'start' },
   breadcrumb: { enable: true, hideOnlyOne: false, showIcon: true, showHome: false, styleType: 'normal' },
   tabbar: {
@@ -75,7 +75,7 @@ export const defaultPreferences: AdminPreferences = {
     icpLink: ''
   },
   logo: { enable: true, source: '', showText: true },
-  transition: { enable: true, name: 'fade-slide', progress: true, loading: false },
+  transition: { name: 'fade-slide', progress: true, loading: false },
   palette: { maxResults: 8, recents: 5 },
   shortcuts: { enable: true, disabled: [] },
   widget: { order: [...DEFAULT_WIDGET_ORDER], hidden: [] },

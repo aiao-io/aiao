@@ -112,6 +112,14 @@ export interface RelatedEntityProvider {
   (entityName: string, namespace?: string): RelatedEntityItem[];
 }
 
+/** 可编辑关联字段的扩展操作上下文。 */
+export interface RelationFieldActionContext {
+  /** 当前关联字段。 */
+  field: FormFieldConfig;
+  /** 将已保存记录的 ID 写入主表单。 */
+  select: (id: string) => void;
+}
+
 /**
  * 关联实体条目
  */

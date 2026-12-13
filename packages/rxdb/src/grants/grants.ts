@@ -116,6 +116,17 @@ export class RxDBGrants {
   }
 
   /**
+   * 本库所属的作用域键（`RxDBOptions.access.scope`，US-039）；实例没给时为 `undefined`
+   *
+   * @remarks
+   * 实体声明 `access: { scope: 'database' }` 时，写判定与界面派生（`@aiao/rxdb-model` 的
+   * `EntityCapabilityContext.databaseScope`）都按这个键查快照。构造实例时就定下，不随运行时改变。
+   */
+  get databaseScope(): string | undefined {
+    return this.#rxdb.config.access?.scope;
+  }
+
+  /**
    * @param rxdb - 所属实例
    */
   constructor(rxdb: RxDB) {

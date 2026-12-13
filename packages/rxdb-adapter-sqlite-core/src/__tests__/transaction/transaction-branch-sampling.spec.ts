@@ -93,4 +93,46 @@ describe('记日志的默认事务按 BEGIN 之后的分支装触发器', () => 
     expect(begin).toBeGreaterThanOrEqual(0);
     expect(sqls.at(-1)).toBe('ROLLBACK');
   });
+
+  it('序幕（BEGIN、读分支、装触发器）撞上另一条连接的写锁（database is locked）：回滚后退避重来，事务体只执行一次', async () => {
+    const { client, sqls } = createSwitchedClient();
+    let busy = 2;
+    const execute = vi.mocked(client.execute).getMockImplementation()!;
+    vi.mocked(client.execute).mockImplementation(async (sql: string, bindings?: unknown[]) => {
+      if (sql.includes('CREATE TRIGGER') && busy > 0) {
+        busy -= 1;
+        sqls.push(sql);
+        throw new Error('sqlite-wasm execute() failed: database is locked');
+      }
+      return execute(sql, bindings as never);
+    });
+    const adapter = new BranchSamplingAdapter(createRxdbMock([Todo]), client);
+    const body = vi.fn(async () => 'done');
+
+    await expect(adapter.transaction(body)).resolves.toBe('done');
+
+    expect(body).toHaveBeenCalledTimes(1);
+    expect(sqls.filter(sql => sql === 'ROLLBACK')).toHaveLength(2);
+    expect(sqls.filter(sql => sql.startsWith('BEGIN'))).toHaveLength(3);
+    expect(sqls.at(-1)).toMatch(/COMMIT;$/);
+  });
+
+  it('写锁一直拿不到：有限次重来之后照原错误失败并回滚，事务体一次都不执行', async () => {
+    const { client, sqls } = createSwitchedClient();
+    const execute = vi.mocked(client.execute).getMockImplementation()!;
+    vi.mocked(client.execute).mockImplementation(async (sql: string, bindings?: unknown[]) => {
+      if (sql.includes('CREATE TRIGGER')) {
+        sqls.push(sql);
+        throw new Error('database is locked');
+      }
+      return execute(sql, bindings as never);
+    });
+    const adapter = new BranchSamplingAdapter(createRxdbMock([Todo]), client);
+    const body = vi.fn(async () => 'done');
+
+    await expect(adapter.transaction(body)).rejects.toThrow('database is locked');
+
+    expect(body).not.toHaveBeenCalled();
+    expect(sqls.at(-1)).toBe('ROLLBACK');
+  }, 20000);
 });

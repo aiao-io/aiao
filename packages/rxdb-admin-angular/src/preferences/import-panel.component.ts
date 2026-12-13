@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, output, signal } from '@angular/core';
+import { Button } from '@ui-sdk/angular/button';
+import { Textarea } from '@ui-sdk/angular/textarea';
 import { injectAdminShell, injectAdminText } from '../context';
 
 /**
@@ -7,6 +9,7 @@ import { injectAdminShell, injectAdminText } from '../context';
 @Component({
   selector: 'rxdb-admin-import-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Button, Textarea],
   host: { style: 'display: contents' },
   template: `
     <div class="flex flex-col gap-2" data-testid="pref-import-panel">
@@ -17,6 +20,7 @@ import { injectAdminShell, injectAdminText } from '../context';
         [value]="text()"
         (input)="onInput($event)"
         data-testid="pref-import-text"
+        uiTextarea
       ></textarea>
       @if (error()) {
         <p class="text-error text-sm" [textContent]="t('prefs.import.invalid')" role="alert"></p>
@@ -25,15 +29,15 @@ import { injectAdminShell, injectAdminText } from '../context';
         <button
           class="btn btn-ghost btn-sm"
           [textContent]="t('prefs.import.cancel')"
-          (click)="done.emit()"
-          type="button"
+          (action)="done.emit()"
+          uiButton
         ></button>
         <button
           class="btn btn-primary btn-sm"
           [textContent]="t('prefs.import.apply')"
-          (click)="apply()"
+          (action)="apply()"
           data-testid="pref-import-apply"
-          type="button"
+          uiButton
         ></button>
       </div>
     </div>

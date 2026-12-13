@@ -15,12 +15,25 @@ import type {
   EntityFormData,
   FormFieldChangeEvent,
   FormFieldConfig,
+  FormFieldValidationError,
   FormMode,
   FormValidationResult,
   RelatedEntityItem,
-  RelatedEntityProvider
+  RelatedEntityProvider,
+  RelationFieldActionContext
 } from '@aiao/rxdb-model';
-import { computed } from 'vue';
+import { dateFieldDisplay } from '@aiao/rxdb-model';
+import { computed, useId } from 'vue';
+import { Check } from '@lucide/vue';
+import { Button } from '@ui-sdk/vue/button';
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/vue/checkbox';
+import { Input } from '@ui-sdk/vue/input';
+import { Switch, SwitchThumb } from '@ui-sdk/vue/switch';
+import { Textarea } from '@ui-sdk/vue/textarea';
+import ColorField from '../controls/ColorField.vue';
+import NumberField from '../controls/NumberField.vue';
+import FormDateField from './FormDateField.vue';
+import FormSelect from './FormSelect.vue';
 import { useEntityForm } from './headless';
 
 const props = withDefaults(
@@ -29,15 +42,37 @@ const props = withDefaults(
     fields: FormFieldConfig[];
     /** 表单数据 */
     data: EntityFormData;
+    /** 要在对应控件旁显示的字段错误。 */
+    fieldErrors?: readonly FormFieldValidationError[];
     /** 表单模式 */
     mode?: FormMode;
     /** 关系实体候选提供者 */
     relatedEntityProvider?: RelatedEntityProvider;
     /** 是否渲染保存/取消操作按钮 */
     showActions?: boolean;
+    /** 保存按钮不可用（如写入冲突还有字段待选，US-547）；为真时回车也不提交 */
+    submitDisabled?: boolean;
   }>(),
-  { mode: 'view', showActions: true, relatedEntityProvider: undefined }
+  { mode: 'view', showActions: true, submitDisabled: false, relatedEntityProvider: undefined, fieldErrors: undefined }
 );
+
+const formId = useId();
+const fieldErrorsByName = computed(
+  () =>
+    new Map(
+      props.fieldErrors?.map(({ field, message }) => [
+        field,
+        {
+          id: `${formId}-error-${field}`,
+          message
+        }
+      ])
+    )
+);
+const inputAttributes = (field: FormFieldConfig, label = field.displayName) => {
+  const error = fieldErrorsByName.value.get(field.field);
+  return { 'aria-label': label, 'aria-invalid': error ? true : undefined, 'aria-describedby': error?.id } as const;
+};
 
 const emit = defineEmits<{
   /** 字段值变更 */
@@ -77,6 +112,10 @@ const editableFields = computed(() => props.fields.filter(f => !f.hidden));
 const isReadonly = computed(() => props.mode === 'view');
 
 /** 关系字段候选（field → 关联实体条目列表） */
+defineSlots<{
+  relationFieldAction?(context: RelationFieldActionContext): unknown;
+}>();
+
 const relatedItemsMap = computed(() => {
   const provider = props.relatedEntityProvider;
   const map = new Map<string, RelatedEntityItem[]>();
@@ -114,6 +153,7 @@ const onFieldChange = (field: FormFieldConfig, rawValue: unknown): void => {
 
 /** 表单提交：校验通过才 emit formSubmitted */
 const onSubmit = (): void => {
+  if (props.submitDisabled) return;
   const result = controller.submit();
   if (!result.valid) emit('validationErrors', result.result);
   else emit('formSubmitted', result.data);
@@ -140,26 +180,6 @@ const isWideField = (field: FormFieldConfig): boolean =>
 const isTextareaFormat = (field: FormFieldConfig): boolean => {
   const kind = field.format?.kind;
   return kind === 'multilineText' || kind === 'richText' || kind === 'code';
-};
-
-/** dateTime format 的显示模式映射到原生输入类型 */
-const dateInputType = (field: FormFieldConfig): 'date' | 'datetime-local' | 'time' => {
-  const format = field.format;
-  if (format?.kind === 'dateTime') {
-    if (format.display === 'date') return 'date';
-    if (format.display === 'time') return 'time';
-  }
-  return 'datetime-local';
-};
-
-/** dateTime format 的显示模式映射到日期格式（对齐 Angular DatePipe 格式） */
-const datePipeFormat = (field: FormFieldConfig): string => {
-  const format = field.format;
-  if (format?.kind === 'dateTime') {
-    if (format.display === 'date') return 'yyyy-MM-dd';
-    if (format.display === 'time') return 'HH:mm';
-  }
-  return 'yyyy-MM-ddTHH:mm';
 };
 
 /** 数字类 format 的值域约束（min / max / step） */
@@ -266,26 +286,17 @@ const arrayJoin = (value: unknown): string => (Array.isArray(value) ? value : []
 /** JSON 类字段的输入回显（null → 空串） */
 const jsonOrEmpty = (value: unknown): string => (value !== null ? JSON.stringify(value) : '');
 
-const pad2 = (n: number): string => String(n).padStart(2, '0');
+/** 数字控件的回显值（非数字为 null） */
+const numberValue = (field: FormFieldConfig): number | null => {
+  const v = formData.value[field.field];
+  return typeof v === 'number' ? v : null;
+};
+
 /** 输入控件的回显值（string / number 原样；null / undefined 回退空串；其余 String 化） */
 const displayInputValue = (field: FormFieldConfig): string | number => {
   const v = formData.value[field.field];
   if (v === null || v === undefined) return '';
   return typeof v === 'string' || typeof v === 'number' ? v : String(v);
-};
-
-/** 日期类字段的输入回显（对齐 Angular DatePipe 的 yyyy-MM-dd / HH:mm / yyyy-MM-ddTHH:mm） */
-const dateInputValue = (field: FormFieldConfig): string => {
-  const value = formData.value[field.field];
-  if (!value) return '';
-  const date = value instanceof Date ? value : new Date(String(value));
-  if (Number.isNaN(date.getTime())) return '';
-  const format = datePipeFormat(field);
-  const datePart = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
-  const timePart = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
-  if (format === 'yyyy-MM-dd') return datePart;
-  if (format === 'HH:mm') return timePart;
-  return `${datePart}T${timePart}`;
 };
 
 defineExpose({
@@ -301,8 +312,6 @@ defineExpose({
   isFieldReadonly,
   isWideField,
   isTextareaFormat,
-  dateInputType,
-  datePipeFormat,
   numericBounds,
   numericUnitLabel,
   enumOptionLabel,
@@ -326,6 +335,7 @@ defineExpose({
       :key="field.field"
       class="fieldset"
       :class="{ 'md:col-span-2': isWideField(field) }"
+      :data-field="field.field"
     >
       <legend class="fieldset-legend">
         {{ field.displayName
@@ -344,54 +354,53 @@ defineExpose({
       </div>
       <template v-else>
         <template v-if="field.type === 'boolean'">
-          <input
+          <Switch
+            v-bind="inputAttributes(field)"
             class="toggle"
             :checked="!!formData[field.field]"
-            type="checkbox"
-            @change="onFieldChange(field, ($event.target as HTMLInputElement).checked)"
-          />
+            @checked-change="checked => onFieldChange(field, checked)"
+          >
+            <SwitchThumb />
+          </Switch>
         </template>
-        <select
+        <FormSelect
           v-else-if="field.type === 'enum'"
-          class="select"
-          :value="displayInputValue(field)"
-          @change="onFieldChange(field, ($event.target as HTMLSelectElement).value)"
-        >
-          <option
-            v-if="field.nullable"
-            value=""
-          >
-            {{ t('text.98057319c7') }}
-          </option>
-          <option
-            v-for="val in field.enumValues ?? []"
-            :key="val"
-            :disabled="enumOptionDisabled(field, val)"
-            :value="val"
-          >
-            {{ enumOptionLabel(field, val) }}
-          </option>
-        </select>
-        <input
+          :error-id="fieldErrorsByName.get(field.field)?.id"
+          :label="field.displayName"
+          :value="String(displayInputValue(field))"
+          :allow-empty="!!field.nullable"
+          :placeholder="t('text.98057319c7')"
+          :options="
+            (field.enumValues ?? []).map(value => ({
+              value,
+              label: enumOptionLabel(field, value),
+              disabled: enumOptionDisabled(field, value)
+            }))
+          "
+          @value-change="value => onFieldChange(field, value)"
+        />
+        <FormDateField
           v-else-if="field.type === 'date'"
-          class="input"
-          :type="dateInputType(field)"
-          :value="dateInputValue(field)"
-          @change="onFieldChange(field, ($event.target as HTMLInputElement).value)"
+          :display="dateFieldDisplay(field)"
+          :error-id="inputAttributes(field)['aria-describedby']"
+          :label="field.displayName"
+          :value="formData[field.field]"
+          @value-change="(value: string | null) => onFieldChange(field, value)"
         />
         <div
           v-else-if="field.type === 'number'"
           class="flex items-center gap-2"
         >
-          <input
-            class="input flex-1"
+          <NumberField
+            class="flex-1"
+            :error-id="inputAttributes(field)['aria-describedby']"
+            :label="field.displayName"
             :max="numericBounds(field).max"
             :min="numericBounds(field).min"
             :placeholder="field.placeholder ?? ''"
-            :step="numericBounds(field).step ?? 'any'"
-            :value="displayInputValue(field)"
-            type="number"
-            @change="onFieldChange(field, ($event.target as HTMLInputElement).value)"
+            :step="numericBounds(field).step"
+            :value="numberValue(field)"
+            @value-change="(value: number | null) => onFieldChange(field, value)"
           />
           <span
             v-if="numericUnitLabel(field)"
@@ -403,15 +412,16 @@ defineExpose({
           v-else-if="field.type === 'integer'"
           class="flex items-center gap-2"
         >
-          <input
-            class="input flex-1"
+          <NumberField
+            class="flex-1"
+            :error-id="inputAttributes(field)['aria-describedby']"
+            :label="field.displayName"
             :max="numericBounds(field).max"
             :min="numericBounds(field).min"
             :placeholder="field.placeholder ?? ''"
-            :step="numericBounds(field).step ?? '1'"
-            :value="displayInputValue(field)"
-            type="number"
-            @change="onFieldChange(field, ($event.target as HTMLInputElement).value)"
+            :step="numericBounds(field).step ?? 1"
+            :value="numberValue(field)"
+            @value-change="(value: number | null) => onFieldChange(field, value)"
           />
           <span
             v-if="numericUnitLabel(field)"
@@ -419,17 +429,19 @@ defineExpose({
             >{{ numericUnitLabel(field) }}</span
           >
         </div>
-        <input
+        <Input
           v-else-if="field.type === 'bigint'"
+          v-bind="inputAttributes(field)"
           class="input"
           :placeholder="field.placeholder ?? ''"
-          :value="displayInputValue(field)"
+          :value="String(displayInputValue(field))"
           inputmode="numeric"
           type="text"
           @change="onFieldChange(field, ($event.target as HTMLInputElement).value)"
         />
-        <textarea
+        <Textarea
           v-else-if="field.type === 'binary'"
+          v-bind="inputAttributes(field)"
           class="textarea min-h-16 font-mono"
           :placeholder="field.placeholder ?? t('text.0f4507b76e')"
           :value="binaryToHex(formData[field.field])"
@@ -444,13 +456,20 @@ defineExpose({
             :key="val"
             class="flex items-center gap-2"
           >
-            <input
-              class="checkbox"
+            <Checkbox
+              v-bind="inputAttributes(field, enumOptionLabel(field, val))"
+              class="checkbox before:content-none"
               :checked="multiSelected(field, val)"
               :disabled="enumOptionDisabled(field, val)"
-              type="checkbox"
-              @change="onMultiSelectChange(field, val, ($event.target as HTMLInputElement).checked)"
-            />
+              @checked-change="checked => onMultiSelectChange(field, val, checked === true)"
+            >
+              <CheckboxIndicator class="flex h-full w-full items-center justify-center">
+                <Check
+                  class="size-3"
+                  aria-hidden="true"
+                />
+              </CheckboxIndicator>
+            </Checkbox>
             <span
               v-if="field.options?.[val]?.color"
               class="inline-block h-2 w-2 rounded-full"
@@ -459,51 +478,62 @@ defineExpose({
             <span>{{ enumOptionLabel(field, val) }}</span>
           </label>
         </div>
-        <input
+        <Input
           v-else-if="field.type === 'stringArray'"
+          v-bind="inputAttributes(field)"
           class="input"
           :placeholder="field.placeholder ?? t('text.07a7f1dd37')"
           :value="arrayJoin(formData[field.field] ?? [])"
           type="text"
           @change="onFieldChange(field, ($event.target as HTMLInputElement).value)"
         />
-        <input
+        <Input
           v-else-if="field.type === 'numberArray'"
+          v-bind="inputAttributes(field)"
           class="input"
           :placeholder="field.placeholder ?? t('text.65c1f50349')"
           :value="arrayJoin(formData[field.field] ?? [])"
           type="text"
           @change="onFieldChange(field, ($event.target as HTMLInputElement).value)"
         />
-        <textarea
+        <Textarea
           v-else-if="field.type === 'json'"
+          v-bind="inputAttributes(field)"
           class="textarea min-h-24"
           :placeholder="field.placeholder ?? 'JSON'"
           :value="jsonOrEmpty(formData[field.field])"
           @change="onFieldChange(field, ($event.target as HTMLTextAreaElement).value)"
         />
-        <textarea
+        <Textarea
           v-else-if="field.type === 'keyValue'"
+          v-bind="inputAttributes(field)"
           class="textarea min-h-24"
           :placeholder="field.placeholder ?? 'JSON'"
           :value="jsonOrEmpty(formData[field.field])"
           @change="onFieldChange(field, ($event.target as HTMLTextAreaElement).value)"
         />
         <template v-else-if="field.type === 'oneToOne' || field.type === 'manyToOne'">
-          <select
-            class="select"
-            :value="displayInputValue(field)"
-            @change="onFieldChange(field, ($event.target as HTMLSelectElement).value)"
-          >
-            <option value=""> {{ t('text.98057319c7') }} </option>
-            <option
-              v-for="item in relatedItemsMap.get(field.field) ?? []"
-              :key="item.id"
-              :value="item.id"
-            >
-              {{ item.displayName }}
-            </option>
-          </select>
+          <div class="flex items-center gap-2">
+            <FormSelect
+              :error-id="fieldErrorsByName.get(field.field)?.id"
+              :label="field.displayName"
+              :value="String(displayInputValue(field))"
+              :options="
+                (relatedItemsMap.get(field.field) ?? []).map(({ id, displayName }) => ({
+                  value: id,
+                  label: displayName
+                }))
+              "
+              :placeholder="t('text.98057319c7')"
+              allow-empty
+              @value-change="value => onFieldChange(field, value)"
+            />
+            <slot
+              name="relationFieldAction"
+              :field="field"
+              :select="(id: string) => onFieldChange(field, id)"
+            />
+          </div>
           <span
             v-if="(relatedItemsMap.get(field.field) ?? []).length === 0"
             class="text-warning text-xs"
@@ -512,40 +542,39 @@ defineExpose({
             {{ t('text.5366e25b36', { p0: field.displayName }) }}
           </span>
         </template>
-        <div
+        <ColorField
           v-else-if="field.format?.kind === 'color'"
-          class="flex items-center gap-2"
-        >
-          <input
-            class="h-9 w-12 cursor-pointer border-0 bg-transparent"
-            :value="colorValue(field)"
-            type="color"
-            @change="onFieldChange(field, ($event.target as HTMLInputElement).value)"
-          />
-          <input
-            class="input flex-1"
-            :placeholder="field.placeholder ?? '#rrggbb'"
-            :value="displayInputValue(field)"
-            type="text"
-            @input="onFieldChange(field, ($event.target as HTMLInputElement).value)"
-          />
-        </div>
-        <textarea
+          :error-id="inputAttributes(field)['aria-describedby']"
+          :label="field.displayName"
+          :value="colorValue(field)"
+          @value-change="(value: string) => onFieldChange(field, value)"
+        />
+        <Textarea
           v-else-if="isTextareaFormat(field)"
+          v-bind="inputAttributes(field)"
           class="textarea min-h-16"
           :placeholder="field.placeholder ?? ''"
-          :value="displayInputValue(field)"
-          @input="onFieldChange(field, ($event.target as HTMLTextAreaElement).value)"
+          :value="String(displayInputValue(field))"
+          @value-change="value => onFieldChange(field, value)"
         />
-        <input
+        <Input
           v-else
+          v-bind="inputAttributes(field)"
           class="input"
           :placeholder="field.placeholder ?? ''"
           :type="textInputType(field)"
-          :value="displayInputValue(field)"
-          @input="onFieldChange(field, ($event.target as HTMLInputElement).value)"
+          :value="String(displayInputValue(field))"
+          @value-change="value => onFieldChange(field, value)"
         />
       </template>
+      <p
+        v-if="fieldErrorsByName.has(field.field)"
+        :id="fieldErrorsByName.get(field.field)?.id"
+        class="text-error text-sm"
+        role="alert"
+      >
+        {{ fieldErrorsByName.get(field.field)?.message }}
+      </p>
       <p
         v-if="field.helpText"
         class="label"
@@ -557,19 +586,20 @@ defineExpose({
       v-if="!isReadonly && showActions"
       class="flex justify-end gap-2 pt-2 md:col-span-2"
     >
-      <button
+      <Button
         class="btn"
         type="button"
         @click="onCancel"
       >
         {{ t('common.cancel') }}
-      </button>
-      <button
+      </Button>
+      <Button
         class="btn btn-primary"
+        :disabled="submitDisabled"
         type="submit"
       >
         {{ t('common.save') }}
-      </button>
+      </Button>
     </div>
   </form>
 </template>

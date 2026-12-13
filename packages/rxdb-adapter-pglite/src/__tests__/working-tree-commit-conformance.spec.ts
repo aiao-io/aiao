@@ -27,7 +27,12 @@
 import { RxDB, SyncType } from '@aiao/rxdb';
 import { rxDBPluginHistory } from '@aiao/rxdb-plugin-history';
 import { rxDBPluginWorkingTree } from '@aiao/rxdb-plugin-working-tree';
-import { ConformanceNote, workingTreeCommitConformanceSuite } from '@aiao/rxdb-plugin-working-tree/testing';
+import {
+  ConformanceNote,
+  workingTreeCommitConformanceSuite,
+  workingTreeSwitchWindowConformanceSuite,
+  workingTreeWritePreconditionsConformanceSuite
+} from '@aiao/rxdb-plugin-working-tree/testing';
 import { afterEach } from 'vitest';
 
 import { RxDBAdapterPGlite } from '../RxDBAdapterPGlite.js';
@@ -39,7 +44,7 @@ afterEach(async () => {
   for (const database of pending) await database.disconnectAll();
 });
 
-workingTreeCommitConformanceSuite({
+const context = {
   name: 'PGlite',
   createDatabase: async () => {
     const database = new RxDB({
@@ -57,4 +62,10 @@ workingTreeCommitConformanceSuite({
     await database.workingTree.enable();
     return database;
   }
-});
+};
+
+workingTreeCommitConformanceSuite(context);
+// 同一个库再问一件事：切分支算完增量之后、切换事务开始之前落进来的写入不丢、不串分支
+workingTreeSwitchWindowConformanceSuite(context);
+// 同一个库再问：带预期分支与记录基线的写入，落库事务里对不上就整笔拒绝（US-333）
+workingTreeWritePreconditionsConformanceSuite(context);

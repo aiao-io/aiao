@@ -63,7 +63,7 @@ pr: null
 - 输出快照：`0ffa3c419fcc59dc3e13d695ca4658116134bfa0`（源码未改）
 - 状态：未登记 → Open
 - 结论：相同根因在 useWorkingTree 和 useWorktrees 两处复现，合并为一条 RV。
-- 验证：`node /Users/jimmy/Documents/aiao/rxdb/.git/ai-review/v1/runs/full-main-20261108/parallel-001/plugins/repro-working-tree-react-provider-aba.cjs`，5 秒上限，全部断言通过。首次从仓库根 require 插件因根未声明该包失败，改从 React 包自己的合法依赖上下文加载后复现成功；没有改依赖配置。
+- 验证：`node .git/ai-review/v1/runs/full-main-20261108/parallel-001/plugins/repro-working-tree-react-provider-aba.cjs`，5 秒上限，全部断言通过。首次从仓库根 require 插件因根未声明该包失败，改从 React 包自己的合法依赖上下文加载后复现成功；没有改依赖配置。
 - 剩余事项：补框架正式回归并修复入口归属判据，再 verify；未运行重型 Nx targets。
 
 ### EV-01a1bb4218667cc1b8dadc7f2970b45b：证据行号核验

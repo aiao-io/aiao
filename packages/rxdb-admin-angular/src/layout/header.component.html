@@ -1,19 +1,21 @@
 @if (layout().showHeader) {
   <header
     class="admin-header"
+    #header
+    [attr.data-density]="ui().headerDensity"
     [attr.data-menu-align]="prefs().header.menuAlign"
     [attr.data-theme]="semiDark()"
     data-testid="admin-header"
   >
-    @if (layout().showMenuToggle) {
+    @if (layout().showMenuToggle || ((menuToggle() ?? alwaysToggleSidebar()) && layout().showSidebar)) {
       <button
         class="btn btn-ghost btn-sm btn-square"
         [attr.aria-expanded]="expanded()"
         [attr.aria-label]="t('layout.toggleMenu')"
-        (click)="shell.toggleSidebar()"
+        (action)="shell.toggleSidebar()"
         aria-controls="admin-sidebar"
         data-testid="admin-menu-toggle"
-        type="button"
+        uiButton
       >
         <svg [lucideIcon]="Menu" [size]="18"></svg>
       </button>
@@ -31,7 +33,7 @@
     @if (start(); as startSlot) {
       <ng-container [ngTemplateOutlet]="startSlot" />
     }
-    <rxdb-admin-header-widgets />
+    <rxdb-admin-header-widgets [hidden]="hiddenWidgets()" [widgetSlot]="widgetSlot()" />
     @if (end(); as endSlot) {
       <ng-container [ngTemplateOutlet]="endSlot" />
     }

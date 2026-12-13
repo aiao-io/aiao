@@ -21,11 +21,10 @@ registers asset categories, assets, and maintenance records. The model UI provid
 [`createWorkbenchDatabase`](https://github.com/aiao-io/rxdb/blob/main/apps/rxdb-admin-template-react/src/app/rxdb/setup_rxdb.ts)
 uses sqlite-wasm on the main thread with IndexedDB to satisfy the current search and backup combination.
 
-The in-repo browser closed loop is covered by `rxdb-admin-template-react-e2e`:
+The in-repo browser closed loop is covered by the full-stack e2e project `rxdb-admin-template-fullstack-e2e` (throwaway Supabase stack, requires Docker):
 
 ```bash
-pnpm nx run rxdb-admin-template-react:build
-pnpm nx run rxdb-admin-template-react-e2e:e2e --workers=2
+pnpm nx run rxdb-admin-template-fullstack-e2e:e2e:react
 ```
 
 These commands validate the template wiring through workspace sources and in-repo dependencies; they do not prove the published tarballs install and run outside the repo.

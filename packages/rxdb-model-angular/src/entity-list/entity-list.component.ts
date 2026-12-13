@@ -10,6 +10,7 @@ import {
   buildListViewTableOptions,
   canReorderEntityList,
   commitRowMove,
+  createEntityDirtyTracker,
   createListViewState,
   deriveEntityCapabilities,
   deriveRowCapabilities,
@@ -31,18 +32,17 @@ import {
   type ListViewState,
   type ModelInfo,
   type RelatedEntityProvider,
+  type RelationFieldActionContext,
   type RowMoveEvent,
   type ValidationResult
 } from '@aiao/rxdb-model';
 import type { VersionManager } from '@aiao/rxdb-plugin-history';
 import { Dialog, DialogRef } from '@angular/cdk/dialog';
-import { CdkConnectedOverlay, CdkOverlayOrigin } from '@angular/cdk/overlay';
 import { isPlatformBrowser } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  DestroyRef,
   effect,
   ErrorHandler,
   forwardRef,
@@ -58,6 +58,7 @@ import {
   TemplateRef,
   untracked,
   viewChild,
+  type OnDestroy,
   type WritableSignal
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -68,13 +69,27 @@ import {
   LucideUndo2 as Undo2,
   LucideX as X
 } from '@lucide/angular';
+import {
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle
+} from '@ui-sdk/angular/alert-dialog';
+import { Button } from '@ui-sdk/angular/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/angular/popover';
 import type { ColumnsDefine, ListTableConstructorOptions } from '@visactor/vtable';
 import { of } from 'rxjs';
-import type { EntityDetailDialogData } from '../entity-detail/entity-detail';
+import {
+  EntityDetailComponent,
+  openEntityCreateDialog,
+  type EntityDetailDialogData
+} from '../entity-detail/entity-detail';
+import { entityDialogContainer } from '../entity-dialog/entity-dialog-container';
 import { EntityDialogComponent } from '../entity-dialog/entity-dialog.component';
 import { QueryTableComponent } from '../entity-table/query-table/query-table.component';
 import { useModelI18n } from '../i18n';
-import { QueryBuilderComponent } from '../query-builder/query-builder/query-builder.component';
+import { QueryBuilderComponent, type RxDBQueryOutput } from '../query-builder/query-builder/query-builder.component';
 import { ListViewSettingsComponent } from './list-view-settings.component';
 
 // 历史 / 撤销重做子系统在开源核心中被拆为 rxdb-plugin-history 插件（US-025）：
@@ -167,12 +182,19 @@ function parseInitialFilter(raw: string | undefined): FilterQuery | undefined {
   },
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    AlertDialog,
+    AlertDialogBackdrop,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogTitle,
+    Button,
     QueryTableComponent,
     ListViewSettingsComponent,
     QueryBuilderComponent,
     LucideDynamicIcon,
-    CdkConnectedOverlay,
-    CdkOverlayOrigin,
+    Popover,
+    PopoverContent,
+    PopoverTrigger,
     forwardRef(() => EntityListComponent),
     forwardRef(() => EntityDialogComponent)
   ]
@@ -182,24 +204,29 @@ function parseInitialFilter(raw: string | undefined): FilterQuery | undefined {
  * 撤销/重做（依赖 @aiao/rxdb-plugin-history）、筛选弹层（内嵌查询构建器）、
  * 级联新增与多对多选择模式。
  */
-export class EntityListComponent {
+export class EntityListComponent implements OnDestroy {
   readonly #modelBinding = useModelI18n();
 
   #m2mDialogRef: DialogRef<unknown, void> | null = null;
   /** 待确认删除的行；非空即弹层打开。 */
   readonly #deleteConfirmRecord = signal<EntityTableRecord | null>(null);
-  #deleteConfirmRef: DialogRef<unknown, void> | null = null;
   #saveToastTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 未保存输入（`dirtyChange`）的判定：对话框里的详情与本地草稿各报一个子来源，这里只接线。 */
+  readonly #dirty = createEntityDirtyTracker();
+  readonly #releaseDirty = this.#dirty.subscribe(dirty => this.dirtyChange.emit(dirty));
   // ── Service injections ────────────────────────────────────────────────
   readonly #rxdb = inject(RxDB);
   /** 授权快照（US-029）：规则形式的新增、编辑、删除按它逐行派生，变化时不刷新页面即生效 */
   readonly #grants = toSignal(this.#rxdb.grants.snapshot$, { initialValue: this.#rxdb.grants.snapshot });
-  /** 能力派生的实例侧上下文：只读实例与授权快照 */
-  readonly #capabilityContext = computed(() => ({ readOnly: this.#rxdb.readOnly, grants: this.#grants() }));
+  /** 能力派生的实例侧上下文：只读实例、授权快照与本库的作用域键（库级作用域的实体按它判，US-039） */
+  readonly #capabilityContext = computed(() => ({
+    readOnly: this.#rxdb.readOnly,
+    grants: this.#grants(),
+    databaseScope: this.#rxdb.grants.databaseScope
+  }));
   readonly #injector = inject(Injector);
   readonly #dialog = inject(Dialog);
   readonly #errorHandler = inject(ErrorHandler);
-  readonly #destroyRef = inject(DestroyRef);
 
   // ── Save coalescing ───────────────────────────────────────────────────
   readonly #pendingChanges = new Map<string, PendingEntityChange>();
@@ -240,7 +267,7 @@ export class EntityListComponent {
   readonly #columnsCache = computed(() => {
     this.t('common.actions');
     // 快照变了重建列：操作列的删除按行与快照派生（US-029）
-    const { readOnly, grants } = this.#capabilityContext();
+    const { readOnly, grants, databaseScope } = this.#capabilityContext();
     return new Map<string, ColumnsDefine>(
       this.#rxdb.config.entities.map(cls => {
         const meta = getEntityMetadata(cls);
@@ -250,6 +277,8 @@ export class EntityListComponent {
             i18n: this.modelI18n,
             readOnly,
             grants,
+            databaseScope,
+            actionsMaxWidth: this.actionsMaxWidth(),
             relatedItemsProviderFactory: (fkField, relatedEntityName) => {
               const relCls = [...this.#entityClsMap.values()].find(c => {
                 const m = getEntityMetadata(c);
@@ -377,23 +406,9 @@ export class EntityListComponent {
     ...buildListViewTableOptions(this.viewState(), this.baseTableColumns(), this.modelI18n)
   }));
 
-  /** CDK Overlay 定位策略：优先下方右对齐，其次上方右对齐 */
-  protected readonly overlayPositions = [
-    {
-      originX: 'end' as const,
-      originY: 'bottom' as const,
-      overlayX: 'end' as const,
-      overlayY: 'top' as const,
-      offsetY: 4
-    },
-    {
-      originX: 'end' as const,
-      originY: 'top' as const,
-      overlayX: 'end' as const,
-      overlayY: 'bottom' as const,
-      offsetY: -4
-    }
-  ];
+  protected readonly queryBuilderInitialQuery = computed(
+    () => this.filterQuery() as RxDBQueryOutput<Record<string, unknown>>
+  );
 
   protected readonly loadMore = computed(() => {
     const list = this.#currentList();
@@ -401,8 +416,12 @@ export class EntityListComponent {
   });
 
   // ── Route inputs ──────────────────────────────────────────────────────
+  protected readonly deleting = computed(() => this.#deleteConfirmRecord() !== null);
+
   readonly namespace = input.required<string>();
   readonly name = input.required<string>();
+  /** 操作列最大宽度；初始宽度随按钮内容自动计算。 */
+  readonly actionsMaxWidth = input<number | string>();
 
   /** 固定查询条件，与用户筛选条件做 AND 合并（用于关系属性过滤，如 ownerId = currentId） */
   readonly fixedQuery = input<FilterQuery | undefined>(undefined);
@@ -446,6 +465,22 @@ export class EntityListComponent {
   /** 选择模式：取消选择时触发 */
   readonly selectionCancelled = output<void>();
 
+  /**
+   * 列表打开的新增 / 编辑表单是否有未保存输入，状态变化时输出。
+   *
+   * @remarks
+   * 未保存输入指对话框里还没点保存的表单取值（改回原值就不算），以及关系页签里嵌套列表的同类输入、
+   * 随父实体一起保存的本地草稿；判定在 `@aiao/rxdb-model` 的 `EntityDirtyTracker`，三端同一套规则。
+   * 表单在 `change`（失焦或回车）时才提交取值，失焦之前的按键还不算输入。
+   * 只在状态真正变化时输出：保存成功、取消与关闭对话框都回到 `false`；组件销毁时仍是 `true` 就补发一次 `false`
+   * （在 `ngOnDestroy` 里发出，模板上的监听那时还在），宿主不会停在 `true`。
+   * 宿主据此在离开页面前提示、在同步或切换前拦下，React / Vue 端对应 `onDirtyChange` 属性与 `dirty-change` 事件。
+   */
+  readonly dirtyChange = output<boolean>();
+
+  /** 渲染新建表单中可编辑关联字段的扩展操作。 */
+  readonly relationFieldAction = input<TemplateRef<RelationFieldActionContext>>();
+
   // ── Reactive state ────────────────────────────────────────────────────
   readonly filterQuery: WritableSignal<FilterQuery> = linkedSignal(() => {
     this.namespace();
@@ -464,6 +499,8 @@ export class EntityListComponent {
   });
 
   readonly pendingQueryValid = signal(true);
+  /** 未填完整的条件处数（「确定」不可用时在按钮栏说明原因）。 */
+  readonly pendingErrorCount = signal(0);
 
   readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
@@ -542,10 +579,10 @@ export class EntityListComponent {
   readonly isM2m = computed(() => this.relationKind() === RelationKind.MANY_TO_MANY);
 
   readonly m2mSelectTpl = viewChild<TemplateRef<void>>('m2mSelectTpl');
-  /** 删除确认弹层模板（误删成本高，撤销入口不显眼）。 */
-  readonly deleteConfirmTpl = viewChild<TemplateRef<void>>('deleteConfirmTpl');
   /** 最近一次删除被存储层拒绝的原因（如仍被其他记录引用）；重新删除或切换实体时清除，`null` 为无错误 */
   readonly deleteError = signal<string | null>(null);
+  /** 给读屏的行级播报（删除成功，US-546）。 */
+  readonly rowAnnouncement = signal('');
   /** 保存成功 toast（2 秒自动消失）。 */
   readonly saveToast = signal(false);
 
@@ -623,14 +660,26 @@ export class EntityListComponent {
       this.selectedIds.set(new Set());
       this.#localDraftItems.set([]);
       this.pendingQueryValid.set(true);
+      this.pendingErrorCount.set(0);
       this.showFilterPopover.set(false);
       this.reorderError.set(null);
       this.deleteError.set(null);
-      this.#deleteConfirmRef?.close();
       this.#deleteConfirmRecord.set(null);
       this.#m2mDialogRef?.close();
       this.#m2mDialogRef = null;
     });
+
+    // 级联新增与多对多选择进本地草稿的记录随父实体一起保存，父实体保存之前同样是未保存内容
+    effect(() => this.#dirty.setSource('drafts', this.#localDraftItems().length > 0));
+  }
+
+  /**
+   * 取消未保存输入的订阅：仍是 `true` 就补发 `false`。
+   * @remarks 放在 `ngOnDestroy` 而不是 `DestroyRef` 回调：Angular 先调 `ngOnDestroy`，再清理模板监听与输出，
+   * 这时发出的 `false` 宿主还收得到。
+   */
+  ngOnDestroy(): void {
+    this.#releaseDirty();
   }
 
   // ── Event handlers ────────────────────────────────────────────────────
@@ -647,6 +696,14 @@ export class EntityListComponent {
   resetFilter(): void {
     this.pendingQuery.set({ ...EMPTY_FILTER });
     this.filterQuery.set({ ...EMPTY_FILTER });
+  }
+
+  /** 筛选弹层快捷键：Ctrl / ⌘ + Enter 在任意位置应用筛选（条件都填完整时）。 */
+  onFilterKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && this.pendingQueryValid()) {
+      event.preventDefault();
+      this.applyFilter();
+    }
   }
 
   @HostListener('keydown', ['$event'])
@@ -674,6 +731,7 @@ export class EntityListComponent {
 
   onValidationChange(result: ValidationResult): void {
     this.pendingQueryValid.set(result.valid);
+    this.pendingErrorCount.set(result.valid ? 0 : Math.max(1, result.errors?.length ?? 0));
   }
 
   onCellChanged(event: CellChangeEvent): void {
@@ -709,7 +767,7 @@ export class EntityListComponent {
   async onIconClicked(event: { name: string; record: EntityTableRecord }): Promise<void> {
     if (event.name === 'view-action') {
       this.viewEntity.emit(event.record);
-      await this.#openViewDialog(event.record);
+      this.#openViewDialog(event.record);
       return;
     }
     if (event.name !== 'delete-action') return;
@@ -721,30 +779,35 @@ export class EntityListComponent {
     const record = this.#deleteConfirmRecord();
     if (!record) return;
     // 弹层与确认状态在 await 前清空：二次点击被早退挡掉，恢复后也不会误关之后打开的新弹层
-    this.#deleteConfirmRef?.close();
     this.#deleteConfirmRecord.set(null);
     this.deleteError.set(null);
+    this.rowAnnouncement.set('');
     const id = record['id'] as string;
 
     const draftInst = this.#localDraftItems().find(i => i.id === id);
     if (draftInst) {
       this.#localDraftItems.update(items => items.filter(i => i.id !== id));
-    } else {
-      const inst = this.#instances().find(i => i.id === id);
-      if (inst) {
-        try {
-          await inst.remove();
-        } catch (e) {
-          // 确认弹层已关：存储层拒绝的原因（如仍被引用时外键 RESTRICT）留在列表上
-          this.deleteError.set(errorMessage(e));
-          this.#errorHandler.handleError(e);
-        }
-      }
+      this.#afterRowRemoved();
+      return;
+    }
+    const inst = this.#instances().find(i => i.id === id);
+    if (!inst) return;
+    try {
+      await inst.remove();
+      this.#afterRowRemoved();
+    } catch (e) {
+      // 确认弹层已关：存储层拒绝的原因（如仍被引用时外键 RESTRICT）留在列表上
+      this.deleteError.set(errorMessage(e));
+      this.queryTable()?.restoreRowFocus();
+      this.#errorHandler.handleError(e);
     }
   }
 
+  /** 取消删除确认：键盘触发时焦点回到原行（确认后弹层关闭不再走这里）。 */
   cancelDelete(): void {
-    this.#deleteConfirmRef?.close();
+    if (this.#deleteConfirmRecord() === null) return;
+    this.#deleteConfirmRecord.set(null);
+    this.queryTable()?.restoreRowFocus();
   }
 
   async onRowDeleted(event: EntityTableRecord): Promise<void> {
@@ -758,7 +821,12 @@ export class EntityListComponent {
     }
   }
 
-  async openCreateDialog(): Promise<void> {
+  /**
+   * 打开新建对话框：调用当下同步打开，表单数据在打开时快照（React / Vue 端 openCreateDialog 同语义）。
+   *
+   * @remarks 新增被阻断（无创建权限或 `creationChain` 已含当前实体）或没有可填字段时为 no-op。
+   */
+  openCreateDialog(): void {
     if (this.isCreateBlocked()) return;
 
     const fields = this.createFormFieldConfigs();
@@ -768,34 +836,26 @@ export class EntityListComponent {
     const meta = getEntityMetadata(cls);
     const relatedEntityProvider = this.#makeRelatedEntityProvider(this.draftParentEntity());
 
-    const { EntityDetailComponent } = await import('../entity-detail/entity-detail');
-    // 懒加载 chunk 期间组件可能已被销毁（如测试 teardown），销毁后不再打开对话框
-    if (this.#destroyRef.destroyed) return;
-
-    const dialogRef = this.#dialog.open(EntityDetailComponent, {
-      width: 'min(720px, calc(100vw - 1rem))',
-      minWidth: 'min(400px, calc(100vw - 1rem))',
-      height: '80vh',
-      minHeight: '300px',
-      panelClass: 'entity-detail-dialog',
-      data: {
-        metadata: meta,
-        formFields: fields,
-        formData: {},
-        formMode: 'create' as const,
-        relatedEntityProvider,
-        fixedFormData: this.fixedFormData(),
-        delegateSave: !!this.draftParentEntity(),
-        creationChain: this.creationChain()
-      } satisfies EntityDetailDialogData
+    const dialogRef = openEntityCreateDialog(this.#dialog, {
+      metadata: meta,
+      formFields: fields,
+      formData: {},
+      relatedEntityProvider,
+      relationFieldAction: this.relationFieldAction(),
+      fixedFormData: this.fixedFormData(),
+      delegateSave: !!this.draftParentEntity(),
+      creationChain: this.creationChain()
     });
 
     dialogRef.componentInstance!.formSubmitted.subscribe((result: EntityFormData) => {
       this.#handleCreateSubmit(result);
       dialogRef.close();
     });
+    dialogRef.componentInstance!.dirtyChange.subscribe(dirty => this.#dirty.setSource('create', dirty));
 
+    // 关闭（保存、取消、Escape、遮罩）即结束这次输入；详情销毁时也会补报 false
     dialogRef.closed.subscribe(result => {
+      this.#dirty.setSource('create', false);
       if (result === 'saved') {
         this.#currentList()?.refresh();
         this.#showSaveToast();
@@ -811,6 +871,7 @@ export class EntityListComponent {
     if (!tpl) return;
 
     const ref = this.#dialog.open(tpl, {
+      ...entityDialogContainer,
       width: 'min(720px, calc(100vw - 1rem))',
       minWidth: 'min(400px, calc(100vw - 1rem))',
       height: '70vh',
@@ -898,34 +959,28 @@ export class EntityListComponent {
 
   // ── Private helpers ───────────────────────────────────────────────────
 
-  /**
-   * 「查看」行 → 打开详情对话框：可写行走 edit 模式（内置弹窗修改），`_readonly` 行走 view 模式（无保存入口）。
-   * 关系 Tab 内嵌的列表同样走这里，套娃下钻；`editChain` 命中或未落库草稿时只 emit 不打开。
-   */
   #showSaveToast(): void {
     if (this.#saveToastTimer !== null) clearTimeout(this.#saveToastTimer);
     this.saveToast.set(true);
     this.#saveToastTimer = setTimeout(() => this.saveToast.set(false), 2000);
   }
 
-  /** 打开删除确认弹层。 */
-  #openDeleteConfirm(record: EntityTableRecord): void {
-    if (this.#deleteConfirmRef) return;
-    const tpl = this.deleteConfirmTpl();
-    if (!tpl) return;
-    this.#deleteConfirmRecord.set(record);
-    const ref = this.#dialog.open(tpl, {
-      width: 'min(420px, calc(100vw - 1rem))',
-      panelClass: 'entity-delete-confirm-dialog'
-    });
-    this.#deleteConfirmRef = ref;
-    ref.closed.subscribe(() => {
-      this.#deleteConfirmRef = null;
-      this.#deleteConfirmRecord.set(null);
-    });
+  /** 删除成功：读屏播报，键盘触发的删除把焦点落到相邻行（US-546）。 */
+  #afterRowRemoved(): void {
+    this.rowAnnouncement.set(this.t('list.row.deleted'));
+    this.queryTable()?.restoreRowFocus({ removed: true });
   }
 
-  async #openViewDialog(record: EntityTableRecord): Promise<void> {
+  /** 打开删除确认弹层。 */
+  #openDeleteConfirm(record: EntityTableRecord): void {
+    if (this.#deleteConfirmRecord() === null) this.#deleteConfirmRecord.set(record);
+  }
+
+  /**
+   * 「查看」行 → 打开详情对话框：可写行走 edit 模式（内置弹窗修改），`_readonly` 行走 view 模式（无保存入口）。
+   * 关系 Tab 内嵌的列表同样走这里，套娃下钻；`editChain` 命中或未落库草稿时只 emit 不打开。
+   */
+  #openViewDialog(record: EntityTableRecord): void {
     const id = record['id'];
     if (typeof id !== 'string' || !id) return;
     if (this.editChain().includes(id)) return;
@@ -937,15 +992,11 @@ export class EntityListComponent {
     const formMode = record['_readonly'] === true ? 'view' : 'edit';
     const fields = buildFormFields(meta, formMode, this.modelI18n);
 
-    const { EntityDetailComponent } = await import('../entity-detail/entity-detail');
-    // 懒加载 chunk 期间组件可能已被销毁（如测试 teardown），销毁后不再打开对话框
-    if (this.#destroyRef.destroyed) return;
-
     const dialogRef = this.#dialog.open(EntityDetailComponent, {
+      ...entityDialogContainer,
       width: 'min(720px, calc(100vw - 1rem))',
       minWidth: 'min(400px, calc(100vw - 1rem))',
-      height: '80vh',
-      minHeight: '300px',
+      maxHeight: 'calc(100dvh - 1rem)',
       panelClass: 'entity-detail-dialog',
       data: {
         metadata: meta,
@@ -957,8 +1008,11 @@ export class EntityListComponent {
         relatedEntityProvider: this.#makeRelatedEntityProvider(null)
       } satisfies EntityDetailDialogData
     });
+    dialogRef.componentInstance!.dirtyChange.subscribe(dirty => this.#dirty.setSource('view', dirty));
 
     dialogRef.closed.subscribe(result => {
+      this.#dirty.setSource('view', false);
+      this.queryTable()?.restoreRowFocus();
       if (result === 'saved') {
         this.#currentList()?.refresh();
         this.#showSaveToast();

@@ -12,6 +12,7 @@ import {
   sanitizeExtensions,
   validateExtensionValue
 } from '../../preferences/schema/index.js';
+import { TRANSITIONS } from '../../preferences/schema/values.js';
 
 const leafPaths = (node: unknown, prefix = ''): string[] => {
   if (!isRecord(node)) return [prefix];
@@ -51,6 +52,40 @@ describe('内置偏好项与默认树保持一致', () => {
   });
 });
 
+describe('页面切换动画', () => {
+  const item = BUILTIN_PREFERENCE_ITEMS.find(entry => entry.path === 'transition.name')!;
+
+  it('六个选项排成对称的两行或三行：无动画在最前，其余五种效果随后', () => {
+    expect(TRANSITIONS).toEqual(['none', 'fade', 'fade-slide', 'fade-up', 'fade-down', 'fade-scale']);
+    expect(TRANSITIONS).toHaveLength(6);
+    expect(item.control).toMatchObject({ kind: 'cards', preview: 'transition' });
+    const options = (item.control as { options: readonly { value: string }[] }).options;
+    expect(options.map(option => option.value)).toEqual([...TRANSITIONS]);
+  });
+
+  it('没有单独的「启用切换动画」开关：关闭动画就是选「无动画」', () => {
+    expect(BUILTIN_PREFERENCE_ITEMS.map(entry => entry.path)).not.toContain('transition.enable');
+    expect(getPath(defaultPreferences, 'transition.enable')).toBeUndefined();
+    expect(item.enabledWhen).toBeUndefined();
+  });
+
+  it('默认动画不变（滑入），取值约束认得「无动画」与「缩放」', () => {
+    expect(defaultPreferences.transition.name).toBe('fade-slide');
+    const constraints = deriveConstraints(BUILTIN_PREFERENCE_ITEMS, ['light', 'dark']);
+    expect(constraints['transition.name']).toEqual({ kind: 'enum', values: [...TRANSITIONS] });
+  });
+});
+
+describe('导航偏好', () => {
+  it('没有手风琴菜单：偏好树与偏好项里都没有它，已保存的旧值被清洗丢弃，菜单风格不受影响', () => {
+    const constraints = deriveConstraints(BUILTIN_PREFERENCE_ITEMS, ['light', 'dark']);
+    expect(getPath(defaultPreferences, 'navigation.accordion')).toBeUndefined();
+    expect(BUILTIN_PREFERENCE_ITEMS.map(entry => entry.path)).not.toContain('navigation.accordion');
+    const stored = { navigation: { accordion: true, styleType: 'plain' } };
+    expect(sanitizePreferences(stored, defaultPreferences, constraints).navigation).toEqual({ styleType: 'plain' });
+  });
+});
+
 describe('deriveConstraints', () => {
   const constraints = deriveConstraints(BUILTIN_PREFERENCE_ITEMS, ['light', 'dark']);
 
@@ -63,7 +98,7 @@ describe('deriveConstraints', () => {
     expect(constraints['theme.radius']).toMatchObject({ kind: 'enum', nullable: true });
     expect(constraints['app.layout']).toEqual({
       kind: 'enum',
-      values: ['sidebar-nav', 'header-sidebar-nav', 'header-nav', 'full-content']
+      values: ['sidebar-nav', 'header-sidebar-nav', 'header-nav']
     });
     expect(constraints['tabbar.persist']).toMatchObject({ kind: 'enum', values: ['off', 'session', 'local'] });
   });

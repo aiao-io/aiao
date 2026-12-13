@@ -9,7 +9,8 @@
  * 4. AC#8 批量任一行被拒整批不写，超过 100 行时前像也一行不漏；
  * 5. AC#9 适配器 / 执行器层、撤销重做、外键级联都不判定；
  * 6. AC#10 关库重开同一个库沿用上次的快照，另一个身份的库里没有它；AC#11 快照变化立即生效；
- * 7. 手动排序：重排与改分组字段（作用域就是分组字段）按 update 判。
+ * 7. 手动排序：重排与改分组字段（作用域就是分组字段）按 update 判；
+ * 8. US-039 库级作用域（文末）：每一行都属于实例的 `access.scope`，与 SQLite 系共享套件同一组断言。
  */
 
 import {
@@ -543,5 +544,176 @@ describe('US-029 阶段 B：规则形式的判定（PGlite）', () => {
       expect(scopesOf(error)).toEqual(['tenant:b']);
       expect(await rowOf(database, RuleCard, a0.id)).toEqual({ title: 'seed', tenantId: 'a' });
     });
+  });
+});
+
+/** 库里每一行都属于实例的 access.scope（US-039）：实体上没有作用域列 */
+@Entity({
+  name: 'RuleTeamItem',
+  tableName: 'rule_team_item',
+  properties: [{ name: 'title', type: PropertyType.string }],
+  access: { scope: 'database' },
+  permissions: EDIT_RULES
+})
+class RuleTeamItem extends EntityBase {
+  declare title: string;
+}
+
+/** 库级作用域的整表手动排序：重排按 update 判 */
+@Entity({
+  name: 'RuleTeamCard',
+  tableName: 'rule_team_card',
+  properties: [
+    { name: 'title', type: PropertyType.string },
+    { name: 'sortOrder', type: PropertyType.string }
+  ],
+  access: { scope: 'database' },
+  permissions: EDIT_RULES,
+  manualOrder: true
+})
+class RuleTeamCard extends EntityBase {
+  declare title: string;
+  declare sortOrder: string;
+}
+
+describe('US-039 库级作用域（PGlite）', () => {
+  const TEAM = 'team:t1';
+  const EDITOR = [
+    { scope: TEAM, permissions: ['read', 'edit'] },
+    { scope: 'tenant:a', permissions: ['read', 'edit'] }
+  ];
+  const READER = [
+    { scope: TEAM, permissions: ['read'] },
+    { scope: 'tenant:a', permissions: ['read', 'edit'] }
+  ];
+
+  const openTeamDatabase = async (): Promise<Database> => {
+    const rxdb = new RxDB({
+      dbName: generateDbName(),
+      context: { userId: 'test-user' },
+      access: { scope: TEAM },
+      entities: [RuleTeamItem, RuleTeamCard, RuleNote],
+      sync: { local: { adapter: 'pglite' }, type: SyncType.None }
+    });
+    rxdb.adapter('pglite', db => new RxDBAdapterPGlite(db, { store: 'memory' }));
+    rxdb.use(rxDBPluginHistory);
+    opened.push(rxdb);
+    await rxdb.connect('pglite');
+    return { rxdb, adapter: await rxdb.getAdapter('pglite') };
+  };
+
+  const teamDraft = (rxdb: RxDB, title = 'draft'): RuleTeamItem => {
+    const item = rxdb.entityManager.instantiate(RuleTeamItem);
+    item.title = title;
+    return item;
+  };
+
+  /** 经适配器落库：系统写，不判定 */
+  const seedTeam = async <T extends typeof RuleTeamItem | typeof RuleTeamCard>(
+    { rxdb, adapter }: Database,
+    EntityType: T,
+    fields: Record<string, unknown> = {}
+  ): Promise<InstanceType<T>> => {
+    const entity = Object.assign(rxdb.entityManager.instantiate(EntityType), { title: 'seed', ...fields });
+    await adapter.mutations({
+      create: new Map<EntityType, Set<EntityBase>>([[EntityType, new Set([entity])]]),
+      update: new Map(),
+      remove: new Map()
+    });
+    return entity as InstanceType<T>;
+  };
+
+  const titleOf = async ({ adapter }: Database, table: string, id: string): Promise<string | undefined> => {
+    const result = await adapter.internalQuery<{ title: string }>(
+      `SELECT "title" FROM "public"."${table}" WHERE "id" = $1`,
+      [id]
+    );
+    return result.rows[0]?.title;
+  };
+
+  it('AC#1 本库有 edit：经公开写入口的增删改全部落库', async () => {
+    const database = await openTeamDatabase();
+    await database.rxdb.grants.set(EDITOR);
+    const repository = database.rxdb.entityManager.getRepository(RuleTeamItem);
+    const created = teamDraft(database.rxdb, 'created');
+    const updated = await seedTeam(database, RuleTeamItem);
+    const removed = await seedTeam(database, RuleTeamItem);
+
+    await repository.create(created);
+    await repository.update(updated, { title: 'changed' });
+    await removed.remove();
+
+    expect(await titleOf(database, 'rule_team_item', created.id)).toBe('created');
+    expect(await titleOf(database, 'rule_team_item', updated.id)).toBe('changed');
+    expect(await titleOf(database, 'rule_team_item', removed.id)).toBeUndefined();
+  });
+
+  it('AC#2 只有 read：三操作都被拒，违规的作用域是本库的；库里原样、没有新的变更日志', async () => {
+    const database = await openTeamDatabase();
+    await database.rxdb.grants.set(READER);
+    const stored = await seedTeam(database, RuleTeamItem);
+    const removable = await seedTeam(database, RuleTeamItem);
+    const before = await changeCount(database);
+    const fresh = teamDraft(database.rxdb);
+    stored.title = 'changed';
+
+    const denied = [
+      await rejectionOf(fresh.save()),
+      await rejectionOf(stored.save()),
+      await rejectionOf(removable.remove())
+    ];
+
+    expect(denied.flatMap(scopesOf)).toEqual([TEAM, TEAM, TEAM]);
+    expect(await titleOf(database, 'rule_team_item', fresh.id)).toBeUndefined();
+    expect(await titleOf(database, 'rule_team_item', stored.id)).toBe('seed');
+    expect(await titleOf(database, 'rule_team_item', removable.id)).toBe('seed');
+    expect(await changeCount(database)).toBe(before);
+  });
+
+  it('AC#2 批量里只有一条违规：整批不写，合规的按属性作用域那一行也没落库', async () => {
+    const database = await openTeamDatabase();
+    await database.rxdb.grants.set(READER);
+    const allowed = draft(database.rxdb, RuleNote, 'a', 'tenant-row');
+    const team = teamDraft(database.rxdb);
+
+    const error = await rejectionOf(database.rxdb.entityManager.saveMany([allowed, team]));
+
+    expect(error.violations.filter(isPermissionRuleViolation).map(violation => violation.id)).toEqual([team.id]);
+    expect(await rowOf(database, RuleNote, allowed.id)).toBeUndefined();
+    expect(await titleOf(database, 'rule_team_item', team.id)).toBeUndefined();
+  });
+
+  it('AC#3 快照未取到：三操作都以授权未知被拒', async () => {
+    const database = await openTeamDatabase();
+    const stored = await seedTeam(database, RuleTeamItem);
+    const removable = await seedTeam(database, RuleTeamItem);
+    stored.title = 'changed';
+
+    for (const write of [teamDraft(database.rxdb).save(), stored.save(), removable.remove()]) {
+      const error = await rejectionOf(write);
+      expect(error.violations.filter(isPermissionRuleViolation).map(v => [v.scope, v.reason])).toEqual([
+        [TEAM, 'grants-unknown']
+      ]);
+    }
+    expect(await titleOf(database, 'rule_team_item', stored.id)).toBe('seed');
+    expect(await titleOf(database, 'rule_team_item', removable.id)).toBe('seed');
+  });
+
+  it('重排按 update 判、作用域取本库的：只有 read 被拒，有 edit 放行', async () => {
+    const database = await openTeamDatabase();
+    const first = await seedTeam(database, RuleTeamCard, { sortOrder: 'a0' });
+    const second = await seedTeam(database, RuleTeamCard, { sortOrder: 'a1' });
+    const repository = database.rxdb.entityManager.getRepository(RuleTeamCard);
+
+    await database.rxdb.grants.set(READER);
+    const error = await rejectionOf(repository.reorder(first.id, { prevId: second.id, nextId: null }));
+    expect(scopesOf(error)).toEqual([TEAM]);
+
+    await database.rxdb.grants.set(EDITOR);
+    await repository.reorder(first.id, { prevId: second.id, nextId: null });
+    const orders = await database.adapter.internalQuery<{ id: string }>(
+      `SELECT "id" FROM "public"."rule_team_card" ORDER BY "sortOrder"`
+    );
+    expect(orders.rows.map(row => row.id)).toEqual([second.id, first.id]);
   });
 });

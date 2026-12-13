@@ -1,128 +1,126 @@
 <script setup lang="ts">
 import { Search as SearchIcon } from '@lucide/vue';
-import { useTemplateRef, watch, type Component } from 'vue';
+import { Command, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList } from '@ui-sdk/vue/command';
+import { Dialog, DialogBackdrop, DialogContent } from '@ui-sdk/vue/dialog';
+import { computed, type Component } from 'vue';
 import { useAdminShell, useAdminStore, useAdminText } from '../context.js';
-import { closeOnBackdrop, useModalDialog } from '../use-dialog.js';
 
 /**
  * 命令面板：聚合菜单、命令与应用注册的来源（如全文搜索），键盘上下选择、回车执行。
- * 以原生模态 `<dialog>` 呈现；输入框是 combobox，结果是 listbox。
+ *
+ * ui-sdk 模态对话框承载 Command：输入框是 combobox、结果是 listbox，高亮、`aria-activedescendant`、方向键循环与输入法组合保护由
+ * Command 负责。查询、过滤、分组、最近使用与异步来源仍由面板模型（`shell.palette`）负责，所以 Command 关闭自己的过滤
+ * （`:filter="false"`），查询文字经 `:query` / `@query-change` 与模型同步，执行时按条目取值找回它在模型里的序号。
  */
 const shell = useAdminShell();
 const t = useAdminText();
 const state = useAdminStore(shell.palette);
-const field = useTemplateRef<HTMLInputElement>('field');
 
 const close = (): void => shell.palette.close();
-const dialog = useTemplateRef<HTMLDialogElement>('dialog');
-useModalDialog(dialog, () => state.value.open, close);
 
-watch(
-  () => state.value.open,
-  open => {
-    if (open) field.value?.focus();
-  },
-  { flush: 'post' }
+/** 条目在面板里的取值：分组标识加条目标识，同一条目出现在两个分组时也不重复。 */
+const entryValue = (groupId: string, itemId: string): string => `${groupId}:${itemId}`;
+
+const indexByValue = computed(
+  () =>
+    new Map(
+      state.value.groups.flatMap(group =>
+        group.entries.map(entry => [entryValue(group.id, entry.item.id), entry.index] as const)
+      )
+    )
 );
 
 const iconOf = (icon: unknown): Component | undefined => (icon ? (icon as Component) : undefined);
 
-const onInput = (event: Event): void => shell.palette.setQuery((event.target as HTMLInputElement).value);
+const onAction = (value: string): void => {
+  const index = indexByValue.value.get(value);
+  if (index !== undefined) void shell.palette.select(index);
+};
 
-const onKeyDown = (event: KeyboardEvent): void => {
-  // 输入法组合中的按键交给输入法；Safari 确认候选的回车在 compositionend 之后到达，isComposing 为 false、keyCode 为 229
-  if (event.isComposing || event.keyCode === 229) return;
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    event.preventDefault();
-    shell.palette.moveSelection(event.key === 'ArrowDown' ? 1 : -1);
-  } else if (event.key === 'Enter') {
-    event.preventDefault();
-    void shell.palette.select();
-  }
+// Command 的 Esc 先清空查询、再返回上一页；面板要的是 Esc 直接关闭：在捕获阶段先于 Command 处理
+const onKeyDownCapture = (event: KeyboardEvent): void => {
+  if (event.key !== 'Escape' || event.isComposing) return;
+  event.preventDefault();
+  event.stopPropagation();
+  close();
 };
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
-    class="admin-palette"
-    :aria-label="t('widget.search')"
-    data-testid="admin-palette"
-    @click="closeOnBackdrop($event, close)"
+  <Dialog
+    :open="state.open"
+    @open-change="(open: boolean) => !open && close()"
   >
-    <template v-if="state.open">
-      <div class="admin-palette-input">
-        <SearchIcon
-          :size="18"
-          aria-hidden="true"
-        />
-        <input
-          ref="field"
-          type="text"
-          role="combobox"
-          aria-expanded="true"
-          aria-controls="admin-palette-list"
-          :aria-activedescendant="state.total > 0 ? `admin-palette-option-${state.selectedIndex}` : undefined"
-          aria-autocomplete="list"
-          autocomplete="off"
-          :placeholder="t('palette.placeholder')"
-          :aria-label="t('palette.placeholder')"
-          :value="state.query"
-          data-testid="admin-palette-input"
-          @input="onInput"
-          @keydown="onKeyDown"
-        />
-      </div>
-      <div
-        id="admin-palette-list"
-        role="listbox"
-        class="admin-palette-list"
-        :aria-label="t('widget.search')"
+    <DialogBackdrop class="admin-overlay-backdrop" />
+    <DialogContent
+      class="admin-palette"
+      :aria-label="t('widget.search')"
+      data-testid="admin-palette"
+    >
+      <Command
+        :filter="false"
+        loop
+        :query="state.query"
+        @query-change="(query: string) => shell.palette.setQuery(query)"
+        @action="onAction"
+        @keydown.capture="onKeyDownCapture"
       >
-        <div
-          v-for="group in state.groups"
-          :key="group.id"
-          role="group"
-          :aria-label="group.labelKey ? t(group.labelKey) : group.label"
-        >
-          <div
-            class="admin-palette-group"
+        <div class="admin-palette-input">
+          <SearchIcon
+            :size="18"
             aria-hidden="true"
-          >
-            {{ group.labelKey ? t(group.labelKey) : group.label }}
-          </div>
-          <div
-            v-for="entry in group.entries"
-            :id="`admin-palette-option-${entry.index}`"
-            :key="`${group.id}:${entry.item.id}`"
-            role="option"
-            class="admin-palette-item"
-            :aria-selected="entry.index === state.selectedIndex"
-            data-testid="admin-palette-option"
-            @mousemove="entry.index !== state.selectedIndex && shell.palette.hover(entry.index)"
-            @click="shell.palette.select(entry.index)"
-          >
-            <component
-              :is="iconOf(entry.item.icon)"
-              v-if="iconOf(entry.item.icon)"
-              :size="16"
-            />
-            <span>
-              <template
-                v-for="(segment, index) in entry.segments"
-                :key="index"
-              >
-                <mark v-if="segment.match">{{ segment.text }}</mark>
-                <span v-else>{{ segment.text }}</span>
-              </template>
-            </span>
-            <span
-              v-if="entry.item.sublabel"
-              class="admin-palette-sub"
-              >{{ entry.item.sublabel }}</span
-            >
-          </div>
+          />
+          <CommandInput
+            autocomplete="off"
+            :placeholder="t('palette.placeholder')"
+            :aria-label="t('palette.placeholder')"
+            data-testid="admin-palette-input"
+          />
         </div>
+        <CommandList
+          class="admin-palette-list"
+          :aria-label="t('widget.search')"
+        >
+          <CommandGroup
+            v-for="group in state.groups"
+            :key="group.id"
+            :aria-label="group.labelKey ? t(group.labelKey) : group.label"
+          >
+            <CommandGroupLabel
+              class="admin-palette-group"
+              aria-hidden="true"
+            >
+              {{ group.labelKey ? t(group.labelKey) : group.label }}
+            </CommandGroupLabel>
+            <CommandItem
+              v-for="entry in group.entries"
+              :key="entryValue(group.id, entry.item.id)"
+              :value="entryValue(group.id, entry.item.id)"
+              class="admin-palette-item"
+              data-testid="admin-palette-option"
+            >
+              <component
+                :is="iconOf(entry.item.icon)"
+                v-if="iconOf(entry.item.icon)"
+                :size="16"
+              />
+              <span>
+                <template
+                  v-for="(segment, index) in entry.segments"
+                  :key="index"
+                >
+                  <mark v-if="segment.match">{{ segment.text }}</mark>
+                  <span v-else>{{ segment.text }}</span>
+                </template>
+              </span>
+              <span
+                v-if="entry.item.sublabel"
+                class="admin-palette-sub"
+                >{{ entry.item.sublabel }}</span
+              >
+            </CommandItem>
+          </CommandGroup>
+        </CommandList>
         <p
           v-if="state.total === 0 && !state.loading && state.mode === 'results'"
           class="admin-palette-empty"
@@ -144,15 +142,15 @@ const onKeyDown = (event: KeyboardEvent): void => {
         >
           {{ t('palette.failed') }}
         </p>
-      </div>
-      <div
-        class="admin-palette-footer"
-        aria-hidden="true"
-      >
-        <span><kbd class="kbd kbd-xs">↑</kbd> <kbd class="kbd kbd-xs">↓</kbd> {{ t('palette.hint.navigate') }}</span>
-        <span><kbd class="kbd kbd-xs">↵</kbd> {{ t('palette.hint.open') }}</span>
-        <span><kbd class="kbd kbd-xs">Esc</kbd> {{ t('palette.hint.close') }}</span>
-      </div>
-    </template>
-  </dialog>
+        <div
+          class="admin-palette-footer"
+          aria-hidden="true"
+        >
+          <span><kbd class="kbd kbd-xs">↑</kbd> <kbd class="kbd kbd-xs">↓</kbd> {{ t('palette.hint.navigate') }}</span>
+          <span><kbd class="kbd kbd-xs">↵</kbd> {{ t('palette.hint.open') }}</span>
+          <span><kbd class="kbd kbd-xs">Esc</kbd> {{ t('palette.hint.close') }}</span>
+        </div>
+      </Command>
+    </DialogContent>
+  </Dialog>
 </template>

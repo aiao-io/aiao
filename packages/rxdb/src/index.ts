@@ -36,6 +36,8 @@ export {
   isEntityOperationRule,
   isPermissionRuleViolation,
   type EntityAccessScope,
+  type EntityDatabaseAccessScope,
+  type EntityPropertyAccessScope,
   type PermissionRuleViolation,
   type PermissionRuleViolationReason,
   type PermissionViolation
@@ -95,6 +97,7 @@ export {
   validateEntityMetadata,
   validateEntityMetadataSet,
   type EntityMetadataValidationError,
+  type EntityMetadataValidationInstance,
   type FieldFormatConfigKey,
   type MetadataValidationRule,
   type RelationResolutionRule

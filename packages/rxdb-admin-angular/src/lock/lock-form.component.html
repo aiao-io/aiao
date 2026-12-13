@@ -1,17 +1,33 @@
 <form class="admin-lock-card" (submit)="onSubmit($event)">
   <rxdb-admin-lock-clock />
   <p class="text-sm opacity-70" [textContent]="hasPassword() ? t('lock.enterPassword') : t('lock.setPassword')"></p>
-  <input
-    class="input w-full"
-    #field
-    [attr.aria-label]="t('lock.placeholder')"
-    [attr.autocomplete]="hasPassword() ? 'current-password' : 'new-password'"
-    [placeholder]="t('lock.placeholder')"
+  <div
+    class="admin-lock-password"
+    [autoComplete]="hasPassword() ? 'current-password' : 'new-password'"
     [value]="password()"
-    (input)="onInput($event)"
-    data-testid="admin-lock-input"
-    type="password"
-  />
+    (valueChange)="onValue($event)"
+    uiPasswordInput
+  >
+    <input
+      class="input w-full"
+      [attr.aria-label]="t('lock.placeholder')"
+      [placeholder]="t('lock.placeholder')"
+      data-testid="admin-lock-input"
+      uiPasswordInputControl
+    />
+    <button
+      class="btn btn-ghost btn-xs btn-square"
+      #toggle="uiPasswordInputToggle"
+      [attr.aria-label]="t('lock.show')"
+      uiPasswordInputToggle
+    >
+      @if (toggle.state().visible) {
+        <svg [lucideIcon]="EyeOff" [size]="14" aria-hidden="true"></svg>
+      } @else {
+        <svg [lucideIcon]="Eye" [size]="14" aria-hidden="true"></svg>
+      }
+    </button>
+  </div>
   @if (error(); as reason) {
     <p
       class="text-error text-sm"
@@ -25,6 +41,7 @@
     [textContent]="hasPassword() ? t('lock.unlock') : t('lock.set')"
     data-testid="admin-lock-submit"
     type="submit"
+    uiButton
   ></button>
   @if (hasPassword()) {
     @if (confirmingReset()) {
@@ -33,18 +50,18 @@
         <button
           class="btn btn-error btn-sm"
           [textContent]="t('lock.forgotApply')"
-          (click)="reset()"
+          (action)="reset()"
           data-testid="admin-lock-reset-apply"
-          type="button"
+          uiButton
         ></button>
       </div>
     } @else {
       <button
         class="btn btn-ghost btn-sm"
         [textContent]="t('lock.forgot')"
-        (click)="confirmingReset.set(true)"
+        (action)="confirmingReset.set(true)"
         data-testid="admin-lock-forgot"
-        type="button"
+        uiButton
       ></button>
     }
   }

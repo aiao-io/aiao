@@ -34,6 +34,9 @@
       "path": "../rxdb-i18n-react/tsconfig.lib.json"
     },
     {
+      "path": "../rxdb-plugin-working-tree/tsconfig.lib.json"
+    },
+    {
       "path": "../rxdb-test/tsconfig.lib.json"
     },
     {

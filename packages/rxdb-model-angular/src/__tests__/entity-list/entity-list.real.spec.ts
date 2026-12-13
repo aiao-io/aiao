@@ -11,6 +11,7 @@ import {
 } from '@aiao/rxdb';
 import { isRowDragEnabled, type EntityTableRecord } from '@aiao/rxdb-model';
 import { Account, AuditLog, Contract, Invoice, Task, TenantNote, Todo } from '@aiao/rxdb-test/entities';
+import { Dialog } from '@angular/cdk/dialog';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -60,12 +61,24 @@ class ReadonlyFieldNote extends EntityBase {
   declare pinned: boolean;
 }
 
+/** 取库级作用域的实体（US-039）：库里每一行都属于实例的 `access.scope`，实体上没有作用域列 */
+@Entity({
+  name: 'TeamNote',
+  namespace: 'test',
+  access: { scope: 'database' },
+  permissions: { create: { requires: 'edit' }, update: { requires: 'edit' }, delete: { requires: 'edit' } },
+  properties: [{ name: 'title', type: PropertyType.string }]
+})
+class TeamNote extends EntityBase {
+  declare title: string;
+}
+
 /**
  * EntityListComponent —— **真实组件源码**。
  *
  * 覆盖 namespace/name → InfiniteScrollingList 无限滚动加载、行内编辑批量合并
  * （真实 VTable 事件 → cellChanged → #enqueue → entityManager.mutations）、
- * 撤销/重做（真实 @aiao/rxdb-plugin-history）、筛选弹层（CDK Overlay + QueryBuilder）、
+ * 撤销/重做（真实 @aiao/rxdb-plugin-history）、筛选弹层（QueryBuilder）、
  * 选择模式 selectionConfirmed 输出与行删除。数据源为 `@aiao/rxdb-test/entities` 的
  * Todo 实体 + 内存本地适配器，查询语义全部来自 @aiao/rxdb 核心。
  */
@@ -146,12 +159,20 @@ describe('EntityListComponent（真实组件）', () => {
   }
 
   /** 挂载列表组件并等待首页加载完成。 */
-  async function renderList(inputs: Partial<{ namespace: string; name: string; mode: 'default' | 'select' }> = {}) {
+  async function renderList(
+    inputs: Partial<{
+      namespace: string;
+      name: string;
+      mode: 'default' | 'select';
+      actionsMaxWidth: number | string;
+    }> = {}
+  ) {
     const fixture = TestBed.createComponent(EntityListComponent);
     const component = fixture.componentInstance;
     fixture.componentRef.setInput('namespace', inputs.namespace ?? 'public');
     fixture.componentRef.setInput('name', inputs.name ?? 'Todo');
     if (inputs.mode) fixture.componentRef.setInput('mode', inputs.mode);
+    fixture.componentRef.setInput('actionsMaxWidth', inputs.actionsMaxWidth);
     const confirmed: Array<Array<{ id: string }>> = [];
     const cancelled: unknown[] = [];
     const viewed: EntityTableRecord[] = [];
@@ -169,6 +190,18 @@ describe('EntityListComponent（真实组件）', () => {
     return queryTable.componentInstance.tableInstance as unknown as FakeListTable;
   }
 
+  it('操作列按内容自动计算宽度，并响应最大宽度设置变化', async () => {
+    const { fixture } = await renderList({ actionsMaxWidth: 180 });
+    const column = () => tableOf(fixture).columns.find(column => column['field'] === 'actions');
+    expect(column()).toMatchObject({ width: 'auto', maxWidth: 180 });
+    expect(column()?.['minWidth']).toBeUndefined();
+
+    fixture.componentRef.setInput('actionsMaxWidth', 120);
+    fixture.detectChanges();
+    await FLUSH();
+    expect(column()?.['maxWidth']).toBe(120);
+  });
+
   const repoOf = () => rxdb.entityManager.getRepository(Todo as unknown as EntityType);
 
   it('字段配置、查询排序与分组通过工具栏生效', async () => {
@@ -179,59 +212,79 @@ describe('EntityListComponent（真实组件）', () => {
     const originalFields = tableOf(fixture).columns.map(column => column['field']);
     const defaultIds = tableOf(fixture).records.map(record => record['id']);
     const title = String(tableOf(fixture).columns.find(column => column['field'] === 'title')?.['title']);
-    const control = (label: string) => root.querySelector(`[aria-label="${label}"]`) as HTMLInputElement;
+    const button = (text: string) =>
+      [...document.querySelectorAll('button')].find(item => item.textContent?.trim() === text)!;
+    const control = (label: string) => document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
     const settle = async () => {
       fixture.detectChanges();
       await FLUSH();
       fixture.detectChanges();
     };
-    const change = async (label: string, value: string) => {
-      const select = control(label);
-      select.value = value;
-      select.dispatchEvent(new Event('change', { bubbles: true }));
+    const open = async (label: string) => {
+      const trigger = [...root.querySelectorAll<HTMLButtonElement>('button[data-slot="popover-trigger"]')].find(item =>
+        item.textContent?.trim().startsWith(label)
+      )!;
+      if (trigger.getAttribute('aria-expanded') === 'true') return;
+      trigger.focus();
+      trigger.click();
       await settle();
     };
+    const pick = async (label: string, name: string) => {
+      const trigger = control(label);
+      trigger.focus();
+      trigger.click();
+      await settle();
+      const listbox = document.getElementById(trigger.getAttribute('aria-controls')!)!;
+      const option = [...listbox.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        item => item.textContent?.trim() === name
+      )!;
+      option.click();
+      await settle();
+    };
+    await open('字段配置');
     const queries = vi.spyOn(repoOf(), 'findByCursor');
-    control(`显示${title}`).checked = false;
-    control(`显示${title}`).dispatchEvent(new Event('change', { bubbles: true }));
+    control(`显示${title}`).click();
     await settle();
     expect(tableOf(fixture).columns.some(column => column['field'] === 'title')).toBe(false);
     expect(queries).not.toHaveBeenCalled();
     queries.mockRestore();
-    control(`显示${title}`).checked = true;
-    control(`显示${title}`).dispatchEvent(new Event('change', { bubbles: true }));
+    control(`显示${title}`).click();
     await settle();
     control(`拖动${title}排序`).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
     await settle();
-    expect(tableOf(fixture).columns[0]['field']).toBe('title');
-    await change('添加排序字段', 'title');
-    expect(tableOf(fixture).records.map(record => record['title'])).toEqual(['alpha', 'beta']);
-    await change(`${title}排序方向`, 'desc');
-    expect(tableOf(fixture).records.map(record => record['title'])).toEqual(['beta', 'alpha']);
+    expect(tableOf(fixture).columns.findIndex(column => column['field'] === 'title')).toBe(
+      originalFields.indexOf('title') - 1
+    );
+    await open('排序');
+    await pick('添加排序字段', title);
+    await vi.waitFor(() => expect(tableOf(fixture).records.map(record => record['title'])).toEqual(['alpha', 'beta']));
+    await pick(`${title}排序方向`, '降序');
+    await vi.waitFor(() => expect(tableOf(fixture).records.map(record => record['title'])).toEqual(['beta', 'alpha']));
     const completedTitle = String(tableOf(fixture).columns.find(column => column['field'] === 'completed')?.['title']);
-    await change('添加排序字段', 'completed');
-    await change(`${completedTitle}排序方向`, 'desc');
+    await pick('添加排序字段', completedTitle);
+    await pick(`${completedTitle}排序方向`, '降序');
+    expect(control(`${completedTitle}排序方向`).textContent?.trim()).toBe('降序');
     control(`提高${completedTitle}排序优先级`).click();
     await settle();
-    expect(tableOf(fixture).records.map(record => record['title'])).toEqual(['alpha', 'beta']);
+    await vi.waitFor(() => expect(tableOf(fixture).records.map(record => record['title'])).toEqual(['alpha', 'beta']));
     control(`移除${completedTitle}排序`).click();
     await settle();
-    expect(tableOf(fixture).records.map(record => record['title'])).toEqual(['beta', 'alpha']);
-    await change('分组字段', 'completed');
+    await vi.waitFor(() => expect(tableOf(fixture).records.map(record => record['title'])).toEqual(['beta', 'alpha']));
+    await open('分组');
+    await pick('分组字段', completedTitle);
     expect(tableOf(fixture).options['groupBy']).toEqual(['completed']);
     expect(tableOf(fixture).records).toHaveLength(2);
     expect(isRowDragEnabled(tableOf(fixture) as never)).toBe(false);
-    await change('分组字段', '');
+    await pick('分组字段', '不分组');
     expect(tableOf(fixture).options['groupBy']).toEqual([]);
-    const button = (text: string) =>
-      [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === text)!;
+    await open('排序');
     button('清除排序').click();
     await settle();
     expect(tableOf(fixture).records.map(record => record['id'])).toEqual(defaultIds);
-    const fields = [...root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    await open('字段配置');
+    const fields = [...document.querySelectorAll<HTMLButtonElement>('[role=switch]')];
     for (const field of fields.slice(1)) {
-      field.checked = false;
-      field.dispatchEvent(new Event('change', { bubbles: true }));
+      if (field.getAttribute('aria-checked') === 'true') field.click();
       await settle();
     }
     expect(fields[0].disabled).toBe(true);
@@ -239,7 +292,8 @@ describe('EntityListComponent（真实组件）', () => {
     button('重置字段').click();
     await settle();
     expect(tableOf(fixture).columns.map(column => column['field'])).toEqual(originalFields);
-    await change('分组字段', 'completed');
+    await open('分组');
+    await pick('分组字段', completedTitle);
     fixture.componentRef.setInput('name', 'Task');
     await settle();
     expect(tableOf(fixture).options['groupBy']).toEqual([]);
@@ -432,8 +486,11 @@ describe('EntityListComponent（真实组件）', () => {
     });
     component.openCreateDialog();
     fixture.detectChanges();
+    await vi.waitFor(() => expect(document.querySelector('button[data-rxdb-value]')).not.toBeNull());
+    document.querySelector<HTMLButtonElement>('button[data-rxdb-value]')!.click();
+    fixture.detectChanges();
     await vi.waitFor(() => {
-      const options = [...document.querySelectorAll('select option')].map(option => option.textContent?.trim());
+      const options = [...document.querySelectorAll('[role=option]')].map(option => option.textContent?.trim());
       expect(options).toContain('候选账户');
     });
   });
@@ -447,12 +504,11 @@ describe('EntityListComponent（真实组件）', () => {
     await FLUSH();
     expect(component.tableRecords()).toHaveLength(3);
 
-    // 打开弹层 → CDK Overlay 渲染真实 QueryBuilderComponent
+    // 打开筛选弹层，渲染真实 QueryBuilderComponent
     component.toggleFilterPopover();
     fixture.detectChanges();
-    const overlay = document.body.querySelector('.cdk-overlay-container');
-    expect(overlay).toBeTruthy();
-    expect(overlay?.textContent).toContain('确定');
+    const panel = document.querySelector('[role="dialog"][aria-label="筛选"]');
+    expect(panel?.textContent).toContain('确定');
 
     // 用户输入条件 → 应用 → 列表按真实 where 过滤
     component.onQueryChange({
@@ -480,17 +536,78 @@ describe('EntityListComponent（真实组件）', () => {
     expect(component.tableRecords()).toHaveLength(3);
   });
 
-  it('筛选弹层的可聚焦控件必须留在无障碍树内', async () => {
+  it('筛选弹层：条件未填完整时按钮栏说明原因；Ctrl+Enter 应用筛选', async () => {
+    await seedTodo('match-alpha');
+    await seedTodo('other');
     const { fixture, component } = await renderList();
     await FLUSH();
-
+    expect(component.tableRecords()).toHaveLength(2);
     component.toggleFilterPopover();
     fixture.detectChanges();
+    await fixture.whenStable();
+    const panel = document.querySelector<HTMLElement>('[role="dialog"][aria-label="筛选"]')!;
+    const ctrlEnter = (): void => {
+      panel.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true })
+      );
+    };
 
-    const overlay = document.body.querySelector('.cdk-overlay-container') as HTMLElement;
-    const focusables = overlay.querySelectorAll('button, input, select, textarea, [tabindex]');
-    expect(focusables.length).toBeGreaterThan(0);
-    expect(hiddenFocusablesIn(overlay)).toEqual([]);
+    component.onQueryChange({ combinator: 'and', rules: [{ field: 'title', operator: 'contains', value: '' }] });
+    component.onValidationChange({
+      valid: false,
+      errors: [{ field: 'title', rule: 'required', message: '值不能为空' }]
+    });
+    fixture.detectChanges();
+    expect(panel.querySelector('[data-rxdb-filter-hint]')?.textContent?.trim()).toBe('还有 1 处条件未填完整');
+    ctrlEnter();
+    await FLUSH();
+    expect(component.isQueryActive()).toBe(false);
+
+    component.onQueryChange({ combinator: 'and', rules: [{ field: 'title', operator: 'contains', value: 'match' }] });
+    component.onValidationChange({ valid: true });
+    fixture.detectChanges();
+    expect(panel.querySelector('[data-rxdb-filter-hint]')).toBeNull();
+    ctrlEnter();
+    await FLUSH();
+    await FLUSH();
+    expect(component.isQueryActive()).toBe(true);
+    expect(component.filteredCount()).toBe(1);
+  });
+
+  it('筛选弹层的可聚焦控件留在无障碍树内，只滚条件区、按钮栏固定在底部，Escape 关闭后焦点回到触发器', async () => {
+    const { fixture } = await renderList();
+    const host = fixture.nativeElement as HTMLElement;
+    const trigger = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === '筛选')!;
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    trigger.focus();
+    trigger.click();
+    await fixture.whenStable();
+
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const panel = document.querySelector<HTMLElement>('[role="dialog"][aria-label="筛选"]')!;
+    expect(panel.querySelectorAll('button, input, select, textarea, [tabindex]').length).toBeGreaterThan(0);
+    // 条件多时只滚条件区：弹层本身不滚动，标题栏在顶部、「确定」所在的按钮栏在底部，都在滚动区之外
+    const scroll = panel.querySelector('[data-rxdb-query-scroll]');
+    const header = panel.querySelector('[data-rxdb-query-header]');
+    const footer = panel.querySelector('[data-rxdb-filter-footer]');
+    const confirm = [...panel.querySelectorAll('button')].find(button => button.textContent?.trim() === '确定')!;
+    expect(scroll?.classList.contains('overflow-y-auto')).toBe(true);
+    expect(scroll?.contains(header)).toBe(false);
+    expect(footer?.contains(confirm)).toBe(true);
+    expect(scroll?.contains(confirm)).toBe(false);
+    expect(footer?.classList.contains('shrink-0')).toBe(true);
+    expect(panel.classList.contains('overflow-auto')).toBe(false);
+    expect(panel.classList.contains('flex-col')).toBe(true);
+    expect(confirm.getAttribute('aria-keyshortcuts')).toBe('Control+Enter Meta+Enter');
+    // 只有一个清空入口：顶部「清空」管草稿，按钮栏只剩「确定」
+    expect([...footer!.querySelectorAll('button')].map(button => button.textContent?.trim())).toEqual(['确定']);
+    expect(hiddenFocusablesIn(panel)).toEqual([]);
+
+    panel.focus();
+    panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await fixture.whenStable();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
   });
 
   it('选择模式：勾选后 selectionConfirmed 输出真实实体实例', async () => {
@@ -625,23 +742,183 @@ describe('EntityListComponent（真实组件）', () => {
     expect(viewed).toEqual([record]);
   });
 
-  it('view-action 懒加载对话框在组件销毁后不再打开（防 NG0205 竞态）', async () => {
-    await seedTodo('destroy-race');
+  it('view-action 与新增在调用当下同步打开对话框（不经懒加载 chunk，离线壳也能打开）', async () => {
+    await seedTodo('open-sync');
     const { fixture, component, viewed } = await renderList();
     await FLUSH();
     const record = component.tableRecords()[0];
+    const dialog = TestBed.inject(Dialog);
+    const dialogGone = () => vi.waitFor(() => expect(document.body.querySelector('.cdk-dialog-container')).toBeNull());
 
-    // 预热懒加载 chunk：让组件内 import() 在微任务内即完成，旧实现会在销毁后仍打开对话框
-    await import('../../entity-detail/entity-detail');
-
-    const openPromise = component.onIconClicked({ name: 'view-action', record });
-    fixture.destroy();
-    await openPromise;
-    await FLUSH();
-    await FLUSH();
-
+    // 不 await：详情对话框若藏在 import() 之后，调用返回时还没打开
+    component.onIconClicked({ name: 'view-action', record });
     expect(viewed).toEqual([record]);
-    expect(document.body.querySelector('.cdk-dialog-container')).toBeNull();
+    expect(dialog.openDialogs).toHaveLength(1);
+    dialog.closeAll();
+    await dialogGone();
+
+    component.openCreateDialog();
+    expect(dialog.openDialogs).toHaveLength(1);
+    dialog.closeAll();
+    await dialogGone();
+    fixture.destroy();
+  });
+
+  describe('US-546 行级键盘入口：只用键盘定位记录、打开详情、删除，焦点回到原来那一行', () => {
+    const rowEl = (): HTMLElement => document.querySelector<HTMLElement>('[data-testid="entity-row"]')!;
+    const press = (target: Element, key: string, fixture: ComponentFixture<EntityListComponent>): void => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      fixture.detectChanges();
+    };
+    const escape = (fixture: ComponentFixture<EntityListComponent>): void => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true, cancelable: true })
+      );
+      fixture.detectChanges();
+    };
+    const dialogEl = (): HTMLElement | null => document.body.querySelector('.cdk-dialog-container');
+
+    it('AC#2 / AC#4：Enter 打开与指针同一个详情对话框（同一条记录、edit 模式），Esc 关闭后焦点回到该行', async () => {
+      await seedTodo('kb-first');
+      await seedTodo('kb-second');
+      const { fixture, component, viewed } = await renderList();
+      await vi.waitFor(() => expect(component.tableRecords()).toHaveLength(2));
+      fixture.detectChanges();
+      const target = tableOf(fixture).records[1]!;
+
+      const row = rowEl();
+      row.focus();
+      press(row, 'ArrowDown', fixture);
+      expect(row.dataset['recordId']).toBe(target['id']);
+      press(row, 'Enter', fixture);
+
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(dialogEl()?.textContent).toContain('保存');
+        const inputs = [...document.body.querySelectorAll<HTMLInputElement>('.cdk-dialog-container input')];
+        expect(inputs.some(i => i.value === target['title'])).toBe(true);
+      });
+      expect(viewed).toEqual([expect.objectContaining({ id: target['id'] })]);
+
+      escape(fixture);
+      await vi.waitFor(() => expect(dialogEl()).toBeNull());
+      await vi.waitFor(() => {
+        expect(document.activeElement).toBe(rowEl());
+        expect(rowEl().dataset['recordId']).toBe(target['id']);
+      });
+      fixture.destroy();
+    });
+
+    it('AC#4：对话框打开期间列表重排（新记录插到前面），关闭后仍回到同一条记录所在的行', async () => {
+      await seedTodo('stay-a');
+      await seedTodo('stay-b');
+      const { fixture, component } = await renderList();
+      await vi.waitFor(() => expect(component.tableRecords()).toHaveLength(2));
+      fixture.detectChanges();
+      const target = tableOf(fixture).records[1]!;
+
+      const row = rowEl();
+      row.focus();
+      press(row, 'ArrowDown', fixture);
+      press(row, 'Enter', fixture);
+      await vi.waitFor(() => expect(dialogEl()).not.toBeNull());
+      await seedTodo('stay-new');
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(tableOf(fixture).records).toHaveLength(3);
+      });
+      const expectedIndex = tableOf(fixture).records.findIndex(r => r['id'] === target['id']) + 1;
+
+      escape(fixture);
+      await vi.waitFor(() => expect(dialogEl()).toBeNull());
+      await vi.waitFor(() => expect(document.activeElement).toBe(rowEl()));
+      expect(rowEl().dataset['recordId']).toBe(target['id']);
+      expect(rowEl().getAttribute('aria-rowindex')).toBe(String(expectedIndex));
+      fixture.destroy();
+    });
+
+    it('AC#3 / AC#6：只读行以查看方式打开（无保存入口、字段只读），没有删除入口；点关闭后焦点回到该行', async () => {
+      const { fixture, component } = await renderList({ namespace: 'rxdb', name: 'RxDBBranch' });
+      await vi.waitFor(() => expect(component.tableRecords().length).toBeGreaterThan(0));
+      fixture.detectChanges();
+      const record = tableOf(fixture).records[0]!;
+      expect(record['_readonly']).toBe(true);
+
+      const row = rowEl();
+      row.focus();
+      expect(document.querySelector('[data-testid="entity-row-delete"]')).toBeNull();
+      expect(document.querySelector('[data-testid="entity-row-view"]')).not.toBeNull();
+      press(row, 'Enter', fixture);
+
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        const form = document.body.querySelector('.cdk-dialog-container form');
+        expect(form?.textContent).toContain(record['id'] as string);
+        expect(form?.querySelectorAll('input, select, textarea')).toHaveLength(0);
+        expect(form?.textContent).not.toContain('保存');
+      });
+      document.body.querySelector<HTMLButtonElement>('.cdk-dialog-container button[aria-label="关闭"]')!.click();
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(dialogEl()).toBeNull());
+      await vi.waitFor(() => expect(document.activeElement).toBe(rowEl()));
+      expect(rowEl().dataset['recordId']).toBe(record['id']);
+      fixture.destroy();
+    });
+
+    it('AC#5：键盘删除走同一个确认弹层；取消回到原行，确认后焦点落到相邻行并播报删除成功', async () => {
+      await seedTodo('del-a');
+      await seedTodo('del-b');
+      await seedTodo('del-c');
+      const { fixture, component } = await renderList();
+      await vi.waitFor(() => expect(component.tableRecords()).toHaveLength(3));
+      fixture.detectChanges();
+      const [, victim, next] = tableOf(fixture).records;
+
+      const openDeleteConfirm = async (): Promise<void> => {
+        press(rowEl(), 'ArrowRight', fixture);
+        press(document.activeElement!, 'ArrowRight', fixture);
+        expect(document.activeElement?.getAttribute('data-testid')).toBe('entity-row-delete');
+        (document.activeElement as HTMLButtonElement).click();
+        fixture.detectChanges();
+        await vi.waitFor(() => {
+          fixture.detectChanges();
+          expect(document.querySelector('[data-testid="delete-confirm-submit"]')).not.toBeNull();
+        });
+      };
+
+      const row = rowEl();
+      row.focus();
+      press(row, 'ArrowDown', fixture);
+      await openDeleteConfirm();
+      await vi.waitFor(() => {
+        const dialog = document.querySelector('.entity-delete-confirm-dialog')!;
+        expect(dialog.contains(document.activeElement)).toBe(true);
+      });
+      document.querySelector<HTMLButtonElement>('[data-delete-cancel]')!.click();
+      fixture.detectChanges();
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(document.querySelector('[data-testid="delete-confirm-submit"]')).toBeNull();
+      });
+      await vi.waitFor(() => expect(document.activeElement).toBe(rowEl()));
+      expect(rowEl().dataset['recordId']).toBe(victim!['id']);
+
+      await openDeleteConfirm();
+      document.querySelector<HTMLButtonElement>('[data-testid="delete-confirm-submit"]')!.click();
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(tableOf(fixture).records).toHaveLength(2);
+      });
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(document.activeElement).toBe(rowEl());
+        expect(rowEl().dataset['recordId']).toBe(next!['id']);
+      });
+      expect(document.querySelector('[data-testid="entity-row-announcement"]')?.textContent?.trim()).toBe(
+        '已删除一条记录'
+      );
+      fixture.destroy();
+    });
   });
 
   it('列头排序驱动 cursor orderBy 重查（默认 id desc，点列头切换字段序）', async () => {
@@ -1244,6 +1521,94 @@ describe('EntityListComponent（真实组件）', () => {
         expect(fixture.nativeElement.textContent).not.toContain('+ 新增');
       });
     });
+
+    describe('US-039 库级作用域：每一行都按本库的作用域判', () => {
+      type TeamRow = EntityBase & { title: string };
+      let team: RxDB;
+      let rows: TeamRow[];
+
+      const EDITOR = [{ scope: 'team:t1', permissions: ['read', 'edit'] }];
+      /** 本库只有 read；别的团队有 edit：不算数 */
+      const READER = [
+        { scope: 'team:t1', permissions: ['read'] },
+        { scope: 'team:t2', permissions: ['read', 'edit'] }
+      ];
+
+      beforeEach(async () => {
+        const [Note] = cloneEntityClasses([TeamNote as unknown as EntityType]) as unknown as [
+          new (data: Partial<TeamRow>) => TeamRow
+        ];
+        team = createInMemoryRxdb([Note as unknown as EntityType], undefined, { access: { scope: 'team:t1' } });
+        await team.connect(IN_MEMORY_ADAPTER_NAME);
+        const { firstValueFrom } = await import('rxjs');
+        const teamAdapter = await firstValueFrom(team.localAdapter$);
+        rows = [new Note({ title: 'first' }), new Note({ title: 'second' })];
+        // 系统写：经适配器落库不判定
+        await teamAdapter.mutations({
+          create: new Map<EntityType, Set<EntityBase>>([[Note as unknown as EntityType, new Set(rows)]]),
+          update: new Map(),
+          remove: new Map()
+        });
+        TestBed.resetTestingModule();
+        TestBed.configureTestingModule({
+          providers: [provideZonelessChangeDetection(), { provide: RxDB, useValue: team }]
+        });
+      });
+
+      afterEach(async () => {
+        TestBed.resetTestingModule();
+        await team.disconnectAll();
+      });
+
+      const settle = async (fixture: ComponentFixture<EntityListComponent>): Promise<void> => {
+        await FLUSH();
+        fixture.detectChanges();
+        await FLUSH();
+      };
+
+      const expectEditable = (fixture: ComponentFixture<EntityListComponent>, component: EntityListComponent): void => {
+        expect(fixture.nativeElement.textContent).toContain('+ 新增');
+        for (const row of rows) {
+          const index = rowOf(component, row.id);
+          expect(component.tableRecords()[index - 1]['_readonly']).toBeUndefined();
+          expect(titleEditorOf(fixture, index)).toBeDefined();
+          expect(actionIconNames(fixture, index)).toEqual(['view-action', 'delete-action']);
+        }
+      };
+
+      const expectReadOnly = (fixture: ComponentFixture<EntityListComponent>, component: EntityListComponent): void => {
+        expect(fixture.nativeElement.textContent).not.toContain('+ 新增');
+        for (const row of rows) {
+          const index = rowOf(component, row.id);
+          expect(component.tableRecords()[index - 1]['_readonly']).toBe(true);
+          expect(titleEditorOf(fixture, index)).toBeUndefined();
+          expect(actionIconNames(fixture, index)).toEqual(['view-action']);
+        }
+      };
+
+      it('本库的作用域有 edit：新增放行，每一行都可编辑、可删', async () => {
+        await team.grants.set(EDITOR);
+        const { fixture, component } = await renderList({ namespace: 'test', name: 'TeamNote' });
+        await settle(fixture);
+
+        expectEditable(fixture, component);
+      });
+
+      it('降为 read 再升回：不重新挂载，新增隐藏、所有行只读、删除入口消失，升回后恢复', async () => {
+        await team.grants.set(EDITOR);
+        const { fixture, component } = await renderList({ namespace: 'test', name: 'TeamNote' });
+        await settle(fixture);
+        expectEditable(fixture, component);
+
+        await team.grants.set(READER);
+        await settle(fixture);
+        expectReadOnly(fixture, component);
+
+        await team.grants.set(EDITOR);
+        await settle(fixture);
+        expectEditable(fixture, component);
+      });
+    });
   });
 
   it('onQueryChange / onValidationChange 驱动筛选弹层状态与按钮可用性', async () => {
@@ -1808,5 +2173,124 @@ describe('EntityListComponent（真实组件）', () => {
     expect(viewed).toEqual([record]);
     expect(document.body.querySelector('.cdk-dialog-container')).toBeNull();
     fixture.destroy();
+  });
+
+  describe('dirtyChange：新增 / 编辑表单的未保存输入交给宿主', () => {
+    /** 挂载列表并按顺序记下 dirtyChange 的每次输出。 */
+    async function renderDirtyList() {
+      const rendered = await renderList();
+      const reports: boolean[] = [];
+      rendered.component.dirtyChange.subscribe(dirty => reports.push(dirty));
+      return { ...rendered, reports };
+    }
+    const dialog = (): HTMLElement | null => document.body.querySelector('.cdk-dialog-container');
+    /** 对话框表单里的 title 文本框（Todo 唯一的文本字段；Tab 是 radio，completed 是复选框）。 */
+    const titleInput = (): HTMLInputElement => dialog()!.querySelector<HTMLInputElement>('form input[type="text"]')!;
+    /** 把 title 文本框改成 `value`：表单按 change（失焦或回车）收值。 */
+    const typeTitle = (value: string): void => {
+      titleInput().value = value;
+      titleInput().dispatchEvent(new Event('input'));
+    };
+    const dialogButton = (text: string): HTMLButtonElement =>
+      [...dialog()!.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.trim() === text)!;
+    async function openCreate(component: EntityListComponent): Promise<void> {
+      component.openCreateDialog();
+      await vi.waitFor(() => expect(dialog()?.querySelector('form input[type="text"]')).toBeTruthy());
+    }
+    async function openEdit(component: EntityListComponent, title: string): Promise<void> {
+      await vi.waitFor(() => expect(component.tableRecords()).toHaveLength(1));
+      await component.onIconClicked({ name: 'view-action', record: component.tableRecords()[0]! });
+      await vi.waitFor(() =>
+        expect(dialog()?.querySelector<HTMLInputElement>('form input[type="text"]')?.value).toBe(title)
+      );
+    }
+
+    it('新增对话框随内容定高，最高不超过视口', async () => {
+      const { fixture, component } = await renderDirtyList();
+      await openCreate(component);
+      const overlay = dialog()!.closest<HTMLElement>('.cdk-overlay-pane')!;
+      expect(overlay.style.height).toBe('');
+      expect(overlay.style.minHeight).toBe('');
+      expect(overlay.style.maxHeight).toBe('calc(100dvh - 1rem)');
+      fixture.destroy();
+    });
+
+    it('新增对话框：输入后输出 true，继续输入不重复输出，取消后回到 false', async () => {
+      const { fixture, component, reports } = await renderDirtyList();
+      await openCreate(component);
+      expect(reports).toEqual([]);
+
+      typeTitle('甲');
+      typeTitle('甲乙');
+      expect(reports).toEqual([true]);
+
+      dialogButton('取消').click();
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      expect(reports).toEqual([true, false]);
+      fixture.destroy();
+    });
+
+    it('新增对话框：改回原值不算未保存；保存成功后回到 false，记录落库', async () => {
+      const { fixture, component, reports } = await renderDirtyList();
+      await openCreate(component);
+
+      typeTitle('甲');
+      typeTitle('');
+      expect(reports).toEqual([true, false]);
+
+      typeTitle('dirty-then-saved');
+      dialogButton('保存').click();
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      expect(reports).toEqual([true, false, true, false]);
+      await vi.waitFor(() =>
+        expect(component.tableRecords().map(record => record['title'])).toContain('dirty-then-saved')
+      );
+      fixture.destroy();
+    });
+
+    it('编辑对话框：修改后输出 true，点遮罩关闭回到 false，记录不变', async () => {
+      await seedTodo('edit-me');
+      const { fixture, component, reports } = await renderDirtyList();
+      await openEdit(component, 'edit-me');
+
+      typeTitle('edited-but-closed');
+      expect(reports).toEqual([true]);
+
+      document.body
+        .querySelector<HTMLElement>('.cdk-overlay-backdrop')!
+        .dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }));
+      document.body
+        .querySelector<HTMLElement>('.cdk-overlay-backdrop')!
+        .dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerType: 'mouse' }));
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      expect(reports).toEqual([true, false]);
+      expect(component.tableRecords().map(record => record['title'])).toEqual(['edit-me']);
+      fixture.destroy();
+    });
+
+    it('编辑对话框：保存成功回到 false', async () => {
+      await seedTodo('before-save');
+      const { fixture, component, reports } = await renderDirtyList();
+      await openEdit(component, 'before-save');
+
+      typeTitle('after-save');
+      dialogButton('保存').click();
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      expect(reports).toEqual([true, false]);
+      await vi.waitFor(() => expect(component.tableRecords().map(record => record['title'])).toEqual(['after-save']));
+      fixture.destroy();
+    });
+
+    it('销毁时仍有未保存输入：补发一次 false，宿主不会停在 true', async () => {
+      const { fixture, component, reports } = await renderDirtyList();
+      await openCreate(component);
+      typeTitle('没保存就离开');
+      expect(reports).toEqual([true]);
+
+      fixture.destroy();
+      expect(reports).toEqual([true, false]);
+      TestBed.inject(Dialog).closeAll();
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+    });
   });
 });

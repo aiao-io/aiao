@@ -1,7 +1,7 @@
 ---
 id: US-514
 title: 成本卷算
-status: In Review
+status: Done
 priority: Low
 epic: epic-009-bom-domain-model
 created: 2026-09-22

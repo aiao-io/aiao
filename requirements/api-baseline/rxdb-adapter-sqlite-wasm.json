@@ -34,6 +34,10 @@
         "kind": "both"
       },
       {
+        "name": "SQLITE_WASM_IDB_MAX_DATABASE_NAME_BYTES",
+        "kind": "value"
+      },
+      {
         "name": "SQLITE_WASM_VFS_LIST",
         "kind": "value"
       },

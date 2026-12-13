@@ -3,6 +3,7 @@ import type {
   CellChangeEvent,
   EntityTableRecord,
   QueryTableHandle,
+  RestoreRowFocusOptions,
   RowMoveEvent
 } from '@aiao/rxdb-model';
 import { ChangeDetectionStrategy, Component, computed, input, output, viewChild } from '@angular/core';
@@ -97,5 +98,10 @@ export class QueryTableComponent implements QueryTableHandle {
   /** 把行恢复成最近一次交给表格的顺序（委托给内部实体表格） */
   restoreRecords(): void {
     this.entityTable()?.restoreRecords();
+  }
+
+  /** 关闭由行级键盘入口打开的对话框后把焦点放回原来那一行（委托给内部实体表格） */
+  restoreRowFocus(options?: RestoreRowFocusOptions): void {
+    this.entityTable()?.restoreRowFocus(options);
   }
 }

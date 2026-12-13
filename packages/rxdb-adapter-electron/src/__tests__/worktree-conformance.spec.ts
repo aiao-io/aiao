@@ -11,7 +11,11 @@
 import type { RxDB } from '@aiao/rxdb';
 import type { AdapterCleanupTarget } from '@aiao/rxdb-adapter-sqlite-core/testing';
 import { rxDBPluginWorkingTree } from '@aiao/rxdb-plugin-working-tree';
-import { WORKTREE_CONFORMANCE_ENTITIES, worktreeConformanceSuite } from '@aiao/rxdb-plugin-working-tree/testing';
+import {
+  WORKTREE_CONFORMANCE_ENTITIES,
+  workingTreeCommitBatchesConformanceSuite,
+  worktreeConformanceSuite
+} from '@aiao/rxdb-plugin-working-tree/testing';
 import { afterAll, afterEach, expect } from 'vitest';
 
 import {
@@ -35,7 +39,7 @@ afterAll(() => {
   }
 });
 
-worktreeConformanceSuite({
+const context = {
   name: 'electron',
   createDatabase: async (): Promise<RxDB> => {
     const adapter = await electronAdapterFactory.createAdapter<AdapterCleanupTarget>({
@@ -46,4 +50,8 @@ worktreeConformanceSuite({
     await adapter.rxdb.workingTree.enable();
     return adapter.rxdb;
   }
-});
+};
+
+worktreeConformanceSuite(context);
+// 同一个库再问：工作树超过单个提交的上限时按序拆成连续提交，每个中间提交单独成立（US-324）
+workingTreeCommitBatchesConformanceSuite(context);

@@ -155,7 +155,7 @@ describe('CatalogItem：按作用域的成员写权限（US-234 阶段 B）', ()
   const metadata = getEntityMetadata(CatalogItem);
 
   it('一行属于 tenant:<tenantId>，增删改都要 edit：与 catalog-demo.sql 的写策略同口径', () => {
-    expect(getEntityAccessScope(metadata)).toEqual({ property: 'tenantId', prefix: 'tenant:' });
+    expect(getEntityAccessScope(metadata)).toEqual({ kind: 'property', property: 'tenantId', prefix: 'tenant:' });
     expect(
       (['create', 'update', 'delete'] as const).map(operation => getEntityPermission(metadata, operation))
     ).toEqual([{ requires: 'edit' }, { requires: 'edit' }, { requires: 'edit' }]);

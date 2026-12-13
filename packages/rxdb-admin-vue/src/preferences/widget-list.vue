@@ -1,130 +1,189 @@
 <script setup lang="ts">
 import {
+  bindSortableList,
+  moveHiddenWidget,
   moveVisibleWidget,
-  PINNED_WIDGETS,
+  moveWidgetToHidden,
+  moveWidgetToVisible,
   toggleWidgetHidden,
   visibleWidgets,
+  type AdminPreferences,
   type WidgetKey
 } from '@aiao/rxdb-admin';
 import { Eye as EyeIcon, EyeOff as EyeOffIcon, GripVertical as GripVerticalIcon } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { Button } from '@ui-sdk/vue/button';
+import { computed, useTemplateRef, watch } from 'vue';
 import { useAdminShell, useAdminStore, useAdminText } from '../context.js';
 
 /**
- * 顶栏部件的顺序与显隐：拖拽或上下方向键调整顺序，眼睛按钮切换显隐（设置入口不可隐藏）。
+ * 顶栏部件的顺序与显隐：拖动（与页签栏同样的占位与让位动画）或上下方向键调整顺序，眼睛按钮切换显隐；
+ * 把一行拖到「已隐藏」列表上放下即隐藏，把隐藏的行拖回可见列表放下即显示（设置入口与登记为不可隐藏的自定义部件不可隐藏）。
  */
 const shell = useAdminShell();
 const t = useAdminText();
 const prefs = useAdminStore(shell.preferences);
-const dragFrom = ref<number | null>(null);
-const dropTo = ref<number | null>(null);
+const textRevision = useAdminStore(shell.text);
+const list = useTemplateRef<HTMLUListElement>('list');
+const hiddenList = useTemplateRef<HTMLUListElement>('hiddenList');
+const { pinned } = shell.widgetCatalog;
 
-const visible = computed(() => visibleWidgets(prefs.value.widget));
-const hidden = computed(() => prefs.value.widget.order.filter(key => prefs.value.widget.hidden.includes(key)));
-
-const reorder = (from: number, to: number): void =>
-  shell.preferences.setPath('widget.order', moveVisibleWidget(prefs.value.widget, from, to));
-const toggle = (key: WidgetKey): void =>
-  shell.preferences.setPath('widget.hidden', toggleWidgetHidden(prefs.value.widget.hidden, key));
-
-const clearDrag = (): void => {
-  dragFrom.value = null;
-  dropTo.value = null;
+// 名称经 shell.widgetInfo 翻译（不走 t）：读文案修订号，语言切换后重新计算
+const rowsOf = (keys: readonly WidgetKey[]): { key: WidgetKey; label: string }[] => {
+  void textRevision.value;
+  return keys.map(key => ({ key, label: shell.widgetInfo(key).label }));
 };
+const visible = computed(() => rowsOf(visibleWidgets(prefs.value.widget)));
+const hidden = computed(() => rowsOf(prefs.value.widget.order.filter(key => prefs.value.widget.hidden.includes(key))));
 
-const onKeyDown = (event: KeyboardEvent, index: number): void => {
+const setWidget = (next: AdminPreferences['widget']): void => shell.preferences.setPath('widget', next);
+const reorderVisible = (from: number, to: number): void =>
+  shell.preferences.setPath('widget.order', moveVisibleWidget(shell.preferences.value.widget, from, to));
+const reorderHidden = (from: number, to: number): void =>
+  shell.preferences.setPath('widget.order', moveHiddenWidget(shell.preferences.value.widget, from, to));
+const toggle = (key: WidgetKey): void =>
+  shell.preferences.setPath('widget.hidden', toggleWidgetHidden(prefs.value.widget.hidden, key, pinned));
+const pinnedTitle = (key: WidgetKey): string | undefined =>
+  pinned.includes(key) ? t(key === 'preferences' ? 'prefs.widgets.pinned' : 'prefs.widgets.pinnedItem') : undefined;
+
+// 拖放与页签栏共用 bindSortableList：预览只动 DOM，放下才写偏好；拖动中偏好有变（含别处改动）就撤销预览。
+// 可见列表拖到「已隐藏」列表上放下即隐藏（不可隐藏的部件不接收），隐藏列表拖回可见列表放下即显示。
+const bindVisible = (element: HTMLUListElement): (() => void) =>
+  bindSortableList(element, {
+    itemSelector: '.admin-widget-row',
+    axis: 'y',
+    // 拖到最上或最下时指针常常越出列表：在整块部件区（含说明与已隐藏列表）里放手都算
+    zone: element.parentElement ?? element,
+    enabled: () => true,
+    keys: () => visibleWidgets(shell.preferences.value.widget),
+    onReorder: ({ from, to }) => reorderVisible(from, to),
+    sink: {
+      list: () => hiddenList.value ?? null,
+      itemSelector: '.admin-widget-row:not(.admin-widget-empty)',
+      accept: key => !pinned.includes(key),
+      onTransfer: (key, index) => setWidget(moveWidgetToHidden(shell.preferences.value.widget, key, index))
+    },
+    watch: cancel => shell.preferences.subscribe(() => cancel())
+  });
+
+const bindHidden = (element: HTMLUListElement): (() => void) =>
+  bindSortableList(element, {
+    itemSelector: '.admin-widget-row',
+    axis: 'y',
+    zone: element.parentElement ?? element,
+    enabled: () => true,
+    keys: () => shell.preferences.value.widget.order.filter(key => shell.preferences.value.widget.hidden.includes(key)),
+    onReorder: ({ from, to }) => reorderHidden(from, to),
+    sink: {
+      list: () => list.value ?? null,
+      onTransfer: (key, index) => setWidget(moveWidgetToVisible(shell.preferences.value.widget, key, index))
+    },
+    watch: cancel => shell.preferences.subscribe(() => cancel())
+  });
+
+watch(
+  [list, hiddenList],
+  ([visibleElement, hiddenElement], _previous, onCleanup) => {
+    const disposers: Array<() => void> = [];
+    if (visibleElement) disposers.push(bindVisible(visibleElement));
+    if (hiddenElement) disposers.push(bindHidden(hiddenElement));
+    if (disposers.length > 0) onCleanup(() => disposers.forEach(dispose => dispose()));
+  },
+  { flush: 'post' }
+);
+
+const onKeyDown = (event: KeyboardEvent, key: WidgetKey, inHidden: boolean): void => {
   const delta =
     event.key === 'ArrowUp' ? -1
     : event.key === 'ArrowDown' ? 1
     : 0;
   if (delta === 0 || event.target !== event.currentTarget) return;
   event.preventDefault();
-  // 键值在重排之前取：重排后同一下标指向的是邻居，要聚焦的是被移动的那一项
-  const key = visible.value[index];
-  reorder(index, index + delta);
+  // 下标按按键那一刻的偏好取，不用渲染时捕获的：连按时上一次重排可能还没渲染完
+  const keys =
+    inHidden ?
+      shell.preferences.value.widget.order.filter(item => shell.preferences.value.widget.hidden.includes(item))
+    : visibleWidgets(shell.preferences.value.widget);
+  const index = keys.indexOf(key);
+  (inHidden ? reorderHidden : reorderVisible)(index, index + delta);
   requestAnimationFrame(() => document.getElementById(`prefs-widget-${key}`)?.focus());
-};
-
-const onDragStart = (event: DragEvent, key: WidgetKey, index: number): void => {
-  // Firefox 没有拖拽数据就不会启动拖放
-  event.dataTransfer?.setData('text/plain', key);
-  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-  dragFrom.value = index;
-};
-
-const onDragOver = (event: DragEvent, index: number): void => {
-  if (dragFrom.value === null) return;
-  event.preventDefault();
-  dropTo.value = index;
-};
-
-const onDrop = (event: DragEvent, index: number): void => {
-  event.preventDefault();
-  if (dragFrom.value !== null && dragFrom.value !== index) reorder(dragFrom.value, index);
-  clearDrag();
 };
 </script>
 
 <template>
   <div data-testid="pref-widgets">
-    <p class="admin-row-hint mb-2">{{ t('prefs.widgets.dragHint') }}</p>
-    <ul :aria-label="t('prefs.widgets.visible')">
+    <ul
+      ref="list"
+      class="admin-widget-list"
+      :aria-label="t('prefs.widgets.visible')"
+    >
       <li
-        v-for="(key, index) in visible"
+        v-for="{ key, label } in visible"
         :id="`prefs-widget-${key}`"
         :key="key"
         class="admin-widget-row"
         tabindex="0"
         draggable="true"
         :data-testid="`pref-widget-${key}`"
-        :data-dragging="dragFrom === index"
-        :data-drop-target="dropTo === index && dragFrom !== index"
-        @keydown="onKeyDown($event, index)"
-        @dragstart="onDragStart($event, key, index)"
-        @dragover="onDragOver($event, index)"
-        @drop="onDrop($event, index)"
-        @dragend="clearDrag"
+        @keydown="onKeyDown($event, key, false)"
       >
         <GripVerticalIcon
           :size="16"
           class="admin-widget-handle"
           aria-hidden="true"
         />
-        <span class="grow">{{ t(`widget.${key}`) }}</span>
-        <button
+        <span class="grow">{{ label }}</span>
+        <Button
           type="button"
           class="btn btn-ghost btn-xs btn-square"
-          :aria-label="`${t('prefs.widgets.hide')}：${t(`widget.${key}`)}`"
-          :disabled="PINNED_WIDGETS.includes(key)"
-          :title="PINNED_WIDGETS.includes(key) ? t('prefs.widgets.pinned') : undefined"
+          :aria-label="`${t('prefs.widgets.hide')}：${label}`"
+          :disabled="pinned.includes(key)"
+          :title="pinnedTitle(key)"
           :data-testid="`pref-widget-toggle-${key}`"
           @click="toggle(key)"
         >
           <EyeIcon :size="14" />
-        </button>
+        </Button>
       </li>
     </ul>
-    <template v-if="hidden.length > 0">
-      <p class="admin-row-hint mt-3 mb-1">{{ t('prefs.widgets.hidden') }}</p>
-      <ul :aria-label="t('prefs.widgets.hidden')">
-        <li
-          v-for="key in hidden"
-          :key="key"
-          class="admin-widget-row"
-          :data-testid="`pref-widget-${key}`"
+    <p class="admin-row-hint mt-3 mb-1">{{ t('prefs.widgets.hidden') }}</p>
+    <ul
+      ref="hiddenList"
+      class="admin-widget-list"
+      :aria-label="t('prefs.widgets.hidden')"
+    >
+      <li
+        v-if="hidden.length === 0"
+        class="admin-widget-row admin-widget-empty"
+        aria-hidden="true"
+      >
+        {{ t('prefs.widgets.hiddenEmpty') }}
+      </li>
+      <li
+        v-for="{ key, label } in hidden"
+        :id="`prefs-widget-${key}`"
+        :key="key"
+        class="admin-widget-row"
+        tabindex="0"
+        draggable="true"
+        :data-testid="`pref-widget-${key}`"
+        @keydown="onKeyDown($event, key, true)"
+      >
+        <GripVerticalIcon
+          :size="16"
+          class="admin-widget-handle"
+          aria-hidden="true"
+        />
+        <span class="grow line-through opacity-60">{{ label }}</span>
+        <Button
+          type="button"
+          class="btn btn-ghost btn-xs btn-square"
+          :aria-label="`${t('prefs.widgets.show')}：${label}`"
+          :data-testid="`pref-widget-toggle-${key}`"
+          @click="toggle(key)"
         >
-          <span class="grow line-through opacity-60">{{ t(`widget.${key}`) }}</span>
-          <button
-            type="button"
-            class="btn btn-ghost btn-xs btn-square"
-            :aria-label="`${t('prefs.widgets.show')}：${t(`widget.${key}`)}`"
-            :data-testid="`pref-widget-toggle-${key}`"
-            @click="toggle(key)"
-          >
-            <EyeOffIcon :size="14" />
-          </button>
-        </li>
-      </ul>
-    </template>
+          <EyeOffIcon :size="14" />
+        </Button>
+      </li>
+    </ul>
   </div>
 </template>

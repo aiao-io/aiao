@@ -1,3 +1,4 @@
+import { Button } from '@ui-sdk/react/button';
 import { useModelI18n } from '../i18n.js';
 /**
  * @fileoverview Tab 式实体详情组件（Angular `EntityDetailComponent` 的 React 移植）。
@@ -18,6 +19,8 @@ import { getEntityMetadata, RelationKind, type EntityMetadata, type EntityType, 
 import type {
   DetailTableTab,
   EntityFormData,
+  EntityWriteConflictChoice,
+  EntityWriteOutcome,
   FormFieldChangeEvent,
   FormFieldConfig,
   FormMode,
@@ -28,32 +31,26 @@ import {
   buildDetailTabs,
   buildFormFields,
   cn,
+  createEntityDirtyTracker,
   entityToFormData,
+  EntityWriteGuard,
+  formatEntitySaveError,
   formDataToEntityChanges,
   localizeEntityFormFields,
   localizeEntityMetadata,
   refreshFormValidationResult,
+  revalidateFormField,
   validateForm
 } from '@aiao/rxdb-model';
 import { useHasRxDBProvider, useRxDBOptional } from '@aiao/rxdb-react';
-import {
-  Fragment,
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type JSX
-} from 'react';
-import { DialogContext } from '../dialog/dialog';
+import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { Dialog, DialogContext } from '../dialog/dialog';
 import { EntityDialog } from '../entity-dialog/entity-dialog';
-import { EntityForm } from '../entity-form/entity-form';
+import { EntityForm, type EntityFormProps } from '../entity-form/entity-form';
 import { EntityList, type EntityInstance } from '../entity-list/entity-list';
 import './entity-detail.css';
-
-let nextDetailId = 0;
+import { EntityWriteConflict } from './entity-write-conflict';
 
 /** 编辑目标：数据库、实体类、id、表单模式任一变化都是新目标。 */
 interface EditTarget {
@@ -105,6 +102,8 @@ export interface EntityDetailDialogData {
   editChain?: string[];
   /** 关系字段下拉的候选来源；候选变化时传入新的 provider 才会重算（见 `EntityForm` 同名 prop） */
   relatedEntityProvider?: RelatedEntityProvider;
+  /** 渲染可编辑关联字段的扩展操作。 */
+  relationFieldAction?: EntityFormProps['relationFieldAction'];
   /** 预填充的外键数据（不可编辑），用于级联新增场景 */
   fixedFormData?: EntityFormData;
   /** 委托保存：不创建草稿实体，仅 emit formSubmitted 让调用方处理 */
@@ -121,12 +120,24 @@ export interface EntityDetailProps extends Partial<EntityDetailDialogData> {
   name?: string;
   /** 表单提交。 */
   onFormSubmitted?: (data: EntityFormData) => void;
+  /** 新记录实际保存成功后，返回记录 ID。 */
+  onFormCreated?: (id: string) => void;
   /** 表单取消。 */
   onFormCancelled?: () => void;
   /** 字段变更。 */
   onFieldChanged?: (event: FormFieldChangeEvent) => void;
   /** 校验失败。 */
   onValidationErrors?: (result: FormValidationResult) => void;
+  /**
+   * 是否有未保存输入，状态变化时触发。
+   *
+   * @remarks
+   * 未保存输入指表单里还没保存的取值（改回原值就不算），以及关系页签里嵌套列表报告的同类输入与本地草稿；
+   * 判定在 `@aiao/rxdb-model` 的 `EntityDirtyTracker`。保存成功、把输入交给宿主（`onFormSubmitted`）、取消，
+   * 以及编辑目标换了（换记录、换库、换模式，旧目标上的输入随表单一起作废）都回到 `false`；卸载时仍是 `true` 就补发 `false`。
+   * 实体列表据此汇总成自己的 `onDirtyChange`。
+   */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 /**
@@ -141,14 +152,17 @@ export function EntityDetail({
   formData,
   formMode,
   relatedEntityProvider,
+  relationFieldAction,
   fixedFormData,
   delegateSave,
   creationChain,
   editChain,
   onFormSubmitted,
+  onFormCreated,
   onFormCancelled,
   onFieldChanged,
-  onValidationErrors
+  onValidationErrors,
+  onDirtyChange
 }: EntityDetailProps): JSX.Element {
   const { t, runtime: modelI18n } = useModelI18n();
 
@@ -158,7 +172,6 @@ export function EntityDetail({
   const dialog = useContext(DialogContext);
 
   /** 唯一的 radio group name，避免多个 EntityDetail 实例之间的 radio 冲突。 */
-  const [tabGroupName] = useState(() => `detail-tabs-${nextDetailId++}`);
 
   // 根据 namespace + name 查找对应实体类
   const entityCls = useMemo<EntityType | null>(() => {
@@ -215,6 +228,24 @@ export function EntityDetail({
     return () => subscription.unsubscribe();
   }, [editTarget]);
 
+  // ── 未保存输入（onDirtyChange）：判定在共享的 EntityDirtyTracker，这里只把表单字段变化、关系列表的报告与会话边界交给它 ──
+  // 回调经 ref 读最新值；订阅随 effect 建立与清理，卸载、StrictMode 回放与 <Activity> 隐藏时仍有未保存输入就补发 false
+  const [dirtyTracker] = useState(createEntityDirtyTracker);
+  const onDirtyChangeRef = useRef(onDirtyChange);
+  useEffect(() => {
+    onDirtyChangeRef.current = onDirtyChange;
+  }, [onDirtyChange]);
+  useEffect(() => dirtyTracker.subscribe(dirty => onDirtyChangeRef.current?.(dirty)), [dirtyTracker]);
+  // 编辑目标换了（换记录、换库、换模式）：旧目标上的输入随表单一起作废，未保存状态跟着清空。
+  // 例外是 create 模式里库首次就绪：等库期间的输入会并进随后建的草稿（见下方 draftTrigger），仍是未保存输入
+  const dirtyTargetRef = useRef(editTarget);
+  useEffect(() => {
+    const previous = dirtyTargetRef.current;
+    dirtyTargetRef.current = editTarget;
+    const draftArrived = previous.mode === 'create' && editTarget.mode === 'create' && previous.rxdb === undefined;
+    if (previous !== editTarget && !draftArrived) dirtyTracker.reset();
+  }, [dirtyTracker, editTarget]);
+
   /**
    * 编辑目标未就绪（有 Provider 但库未到或 source 创建失败、查询未发射或已失败）：拦截提交，表单内部动作隐藏，
    * tabs 下方只留取消。没有 Provider 时无从加载，`entityId` 只随表单数据透传，不算等待（Vue / Angular 同语义）。
@@ -252,7 +283,7 @@ export function EntityDetail({
   /** 校验错误面板：最近一次提交的校验结果（Angular/Vue 同语义）。 */
   const [formErrors, setFormErrors] = useState<FormValidationResult | null>(null);
   /** 保存失败原因（校验错误以外的落库错误）。 */
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<{ cause: unknown } | null>(null);
   /** 关系列表装配代次：换库时递增，关系 tab 的列表随之重建，旧库的列表状态不带进新库（Vue 侧 relationListKey）。 */
   const [relationListKey, setRelationListKey] = useState(0);
 
@@ -302,6 +333,34 @@ export function EntityDetail({
   /** 取消代次：取消之后，进行中的保存迟到的结果同样不再关闭对话框或发事件。 */
   const cancelGenerationRef = useRef(0);
 
+  /**
+   * 写入守卫（US-547）：实例加载出来、草稿建出来的那一刻记下预期分支与基线，保存一律经它带前置条件。
+   * 实例与草稿换了就换一个守卫，旧的冲突现场随之作废。
+   */
+  const editGuard = useMemo(
+    () => (editTarget.rxdb && entityInstance ? new EntityWriteGuard(editTarget.rxdb, entityInstance, 'edit') : null),
+    [editTarget.rxdb, entityInstance]
+  );
+  const draftGuard = useMemo(
+    () => (draftSession ? new EntityWriteGuard(draftSession.database, draftSession.entity, 'create') : null),
+    [draftSession]
+  );
+  const writeGuard = isCreateMode ? draftGuard : editGuard;
+  /** 守卫是可变对象：选定、被拒之后递增，触发重渲染 */
+  const [, setConflictRevision] = useState(0);
+  const chooseConflict = useCallback(
+    (field: string, choice: EntityWriteConflictChoice): void => {
+      writeGuard?.choose(field, choice);
+      setConflictRevision(revision => revision + 1);
+    },
+    [writeGuard]
+  );
+  /** 保存被拒：基线已变进入冲突区（不写错误行），其余进错误行 */
+  const settleRejection = useCallback((outcome: Exclude<EntityWriteOutcome, { kind: 'saved' }>): void => {
+    setSaveError(outcome.kind === 'rejected' ? { cause: outcome.error } : null);
+    setConflictRevision(revision => revision + 1);
+  }, []);
+
   const [activeTabKey, setActiveTabKey] = useState('basic');
 
   const metadataValue = useMemo<EntityMetadata | undefined>(() => {
@@ -338,6 +397,9 @@ export function EntityDetail({
   }, [isCreateMode, isCreatePending, draftFormData, fixedFormData, entityInstance, formFieldsValue, formData]);
 
   const displayedFormErrors = formErrors ? refreshFormValidationResult(formErrors, formFieldsValue, modelI18n) : null;
+  /** 写入冲突区（US-547）：没有冲突时为 `null`；还有字段待选时保存不可用 */
+  const conflictView = writeGuard?.view(formFieldsValue, modelI18n) ?? null;
+  const conflictPending = conflictView !== null && !conflictView.canSave;
 
   /** 弹框标题。 */
   const dialogTitle = (() => {
@@ -406,26 +468,21 @@ export function EntityDetail({
     [onValidationErrors]
   );
 
-  /** 落库失败：保留引擎错误原文，显示前按当前语言加前缀（US-104）。 */
-  const saveErrorMessage = useCallback(
-    (error: unknown): string => (error instanceof Error ? error.message : String(error)),
-    []
-  );
-
   /** 切 tab：create 模式切到关系 tab 前先校验界面上的数据并同步草稿（Angular / Vue 侧同语义）。 */
   const selectTab = useCallback(
-    (key: string): void => {
+    (key: string): boolean => {
       const targetTab = tabs.find(t => t.key === key);
       if (isCreateMode && targetTab?.type === 'table') {
         // 校验的是界面显示的数据：等库期间它含宿主初始值，与 draftFormData 不同
         const result = validateForm(formFieldsValue, formDataValue, modelI18n);
         if (!result.valid) {
           handleValidationErrors(result);
-          return;
+          return false;
         }
         syncDraftEntityRef.current();
       }
       setActiveTabKey(key);
+      return true;
     },
     [tabs, isCreateMode, formFieldsValue, formDataValue, handleValidationErrors, modelI18n]
   );
@@ -437,17 +494,20 @@ export function EntityDetail({
     setDraftSession(null);
   }, [draftSession]);
 
-  /** 表单提交：create 模式 delegate 语义只 emit；edit 模式内部保存并关闭（'saved'）。 */
+  /** 表单提交：create 模式 delegate 语义只 emit；edit 模式内部保存并关闭（'saved'）。输入交给宿主或保存成功即不再算未保存。 */
   const handleFormSubmitted = useCallback(
     (data: EntityFormData): void => {
       // 表单内部动作已隐藏，回车仍会提交：目标未就绪时既不能写旧实例，也不能当成透传成功
       if (isEditPending) return;
       if (isCreateMode) {
+        dirtyTracker.reset();
         onFormSubmitted?.(data);
         return;
       }
       const inst = entityInstance;
-      if (!inst) {
+      const guard = editGuard;
+      if (!inst || !guard) {
+        dirtyTracker.reset();
         onFormSubmitted?.(data);
         return;
       }
@@ -459,48 +519,52 @@ export function EntityDetail({
         cancels === cancelGenerationRef.current &&
         shownEditRef.current?.target === editTarget &&
         shownEditRef.current.instance === inst;
-      inst
-        .save()
-        .then(() => {
-          if (!isCurrent()) return;
-          dialog?.close('saved');
-          onFormSubmitted?.(data);
-        })
-        .catch(error => {
-          if (!isCurrent()) return;
-          setSaveError(saveErrorMessage(error));
-        });
+      void guard.save().then(outcome => {
+        if (!isCurrent()) return;
+        if (outcome.kind !== 'saved') {
+          settleRejection(outcome);
+          return;
+        }
+        dirtyTracker.reset();
+        // 先通知再关闭，与 Angular / Vue 同序：那两端关闭即卸载组件，之后的输出会被丢弃；三端的宿主看到同一个先后。
+        onFormSubmitted?.(data);
+        dialog?.close('saved');
+      });
     },
     [
       isEditPending,
       isCreateMode,
       entityInstance,
+      editGuard,
       editTarget,
       formFieldsValue,
       dialog,
+      dirtyTracker,
       onFormSubmitted,
-      saveErrorMessage
+      settleRejection
     ]
   );
 
-  /** 表单取消：作废进行中的保存，清理草稿缓存并 emit formCancelled。 */
+  /** 表单取消：作废进行中的保存，清理草稿缓存并 emit formCancelled；输入随之作废。 */
   const handleFormCancelled = useCallback((): void => {
     cancelGenerationRef.current++;
     cleanupDraftEntity();
+    dirtyTracker.reset();
     onFormCancelled?.();
     dialog?.close();
-  }, [cleanupDraftEntity, onFormCancelled, dialog]);
+  }, [cleanupDraftEntity, dirtyTracker, onFormCancelled, dialog]);
 
   const handleFieldChanged = useCallback(
     (event: FormFieldChangeEvent): void => {
       if (isCreateMode) {
         setDraftFormData(d => ({ ...d, [event.field]: event.value }));
       }
-      setFormErrors(null);
+      setFormErrors(errors => revalidateFormField(errors, formFieldsValue, event, modelI18n));
       setSaveError(null);
+      dirtyTracker.recordField(event);
       onFieldChanged?.(event);
     },
-    [isCreateMode, onFieldChanged]
+    [isCreateMode, dirtyTracker, onFieldChanged, formFieldsValue, modelI18n]
   );
 
   /** 外部保存按钮（create 模式）：校验 → 草稿落库（或 delegate emit）→ 关闭。 */
@@ -513,7 +577,7 @@ export function EntityDetail({
       handleValidationErrors(result);
       return;
     }
-    if (draftEntity) {
+    if (draftEntity && draftGuard) {
       syncDraftEntityRef.current();
       const cancels = cancelGenerationRef.current;
       // 与编辑保存同一套判据：保存期间取消、换库、草稿被换或卸载，迟到的结果属于旧草稿，
@@ -522,18 +586,19 @@ export function EntityDetail({
         cancels === cancelGenerationRef.current &&
         shownEditRef.current?.target === editTarget &&
         shownEditRef.current.draft === draftEntity;
-      draftEntity
-        .save()
-        .then(() => {
-          if (!isCurrent()) return;
-          setDraftSession(null);
-          dialog?.close('saved');
-        })
-        .catch(error => {
-          if (!isCurrent()) return;
-          setSaveError(saveErrorMessage(error));
-        });
+      void draftGuard.save().then(outcome => {
+        if (!isCurrent()) return;
+        if (outcome.kind !== 'saved') {
+          settleRejection(outcome);
+          return;
+        }
+        setDraftSession(null);
+        dirtyTracker.reset();
+        onFormCreated?.(String(draftEntity.id));
+        dialog?.close('saved');
+      });
     } else {
+      dirtyTracker.reset();
       onFormSubmitted?.(merged);
       dialog?.close();
     }
@@ -542,11 +607,14 @@ export function EntityDetail({
     formFieldsValue,
     formDataValue,
     draftEntity,
+    draftGuard,
     editTarget,
     dialog,
+    dirtyTracker,
     onFormSubmitted,
+    onFormCreated,
     handleValidationErrors,
-    saveErrorMessage,
+    settleRejection,
     modelI18n
   ]);
 
@@ -592,75 +660,85 @@ export function EntityDetail({
   return (
     <div className='rxdb-entity-detail'>
       <EntityDialog title={dialogTitle} onCloseRequested={handleCancel}>
-        {/* Tab Bar */}
-        <div className='tabs tabs-border min-h-0 flex-1 overflow-x-auto' role='tablist'>
-          {tabs.map(tab => (
-            <Fragment key={tab.key}>
-              <label className='tab'>
-                <input
-                  aria-label={tab.label}
-                  checked={tab.key === activeTabKey}
-                  name={tabGroupName}
-                  role='tab'
-                  type='radio'
-                  onChange={() => selectTab(tab.key)}
-                />
-                {tab.label}
-              </label>
-              <div
-                className={cn(
-                  'tab-content border-base-300 bg-base-100 order-1 flex w-full flex-col',
-                  tab.type === 'form' ? 'overflow-auto p-4' : 'overflow-hidden'
-                )}
-                hidden={tab.key !== activeTabKey}
+        <Tabs
+          value={activeTabKey}
+          onValueChange={(key, details) => {
+            if (key === null || !selectTab(key)) details.cancel();
+          }}
+          className='flex min-h-0 flex-1 flex-col'
+        >
+          <TabsList aria-label={dialogTitle} className='tabs tabs-border shrink-0 flex-nowrap overflow-x-auto'>
+            {tabs.map(tab => (
+              <TabsTab
+                key={tab.key}
+                value={tab.key}
+                aria-label={tab.label}
+                className={cn('tab', tab.key === activeTabKey && 'tab-active')}
               >
-                {/* 关系列表要读库：库未到或没有 Provider 时不装配（Vue 侧 v-if 同语义），换库按代次重建 */}
-                {tab.type === 'form' ?
-                  <EntityForm
-                    data={formDataValue}
-                    fields={formFieldsValue}
-                    mode={formModeValue}
-                    relatedEntityProvider={relatedEntityProvider}
-                    showActions={!isCreateMode && !isEditPending}
-                    onFieldChanged={handleFieldChanged}
-                    onFormCancelled={handleFormCancelled}
-                    onFormSubmitted={handleFormSubmitted}
-                    onValidationErrors={handleValidationErrors}
+                {tab.label}
+              </TabsTab>
+            ))}
+          </TabsList>
+          {tabs.map(tab => (
+            <TabsPanel
+              key={tab.key}
+              value={tab.key}
+              keepMounted
+              className={cn(
+                'border-base-300 bg-base-100 flex min-h-0 w-full flex-col border-t',
+                tab.type === 'form' ? 'flex-1 overflow-auto p-4' : 'h-[70dvh] flex-auto overflow-hidden'
+              )}
+            >
+              {/* 关系列表要读库：库未到或没有 Provider 时不装配（Vue 侧 v-if 同语义），换库按代次重建 */}
+              {tab.type === 'form' ?
+                <EntityForm
+                  data={formDataValue}
+                  fieldErrors={displayedFormErrors?.errors}
+                  fields={formFieldsValue}
+                  mode={formModeValue}
+                  relatedEntityProvider={relatedEntityProvider}
+                  relationFieldAction={relationFieldAction}
+                  showActions={!isCreateMode && !isEditPending}
+                  submitDisabled={conflictPending}
+                  onFieldChanged={handleFieldChanged}
+                  onFormCancelled={handleFormCancelled}
+                  onFormSubmitted={handleFormSubmitted}
+                  onValidationErrors={handleValidationErrors}
+                />
+              : rxdb && (
+                  <EntityList
+                    key={relationListKey}
+                    creationChain={creationChainValue}
+                    draftParentEntity={draftEntity}
+                    editChain={editChainValue}
+                    fixedFormData={buildFixedFormData(tab)}
+                    fixedQuery={buildFixedQuery(tab)}
+                    name={tab.relatedEntityName}
+                    namespace={tab.relatedNamespace}
+                    parentEntity={parentEntityForRelation}
+                    parentRelationName={tab.relationName}
+                    relationKind={tab.relationKind}
+                    onDirtyChange={dirty => dirtyTracker.setSource(`relation:${tab.key}`, dirty)}
                   />
-                : rxdb && (
-                    <EntityList
-                      key={relationListKey}
-                      creationChain={creationChainValue}
-                      draftParentEntity={draftEntity}
-                      editChain={editChainValue}
-                      fixedFormData={buildFixedFormData(tab)}
-                      fixedQuery={buildFixedQuery(tab)}
-                      name={tab.relatedEntityName}
-                      namespace={tab.relatedNamespace}
-                      parentEntity={parentEntityForRelation}
-                      parentRelationName={tab.relationName}
-                      relationKind={tab.relationKind}
-                    />
-                  )
-                }
-              </div>
-            </Fragment>
+                )
+              }
+            </TabsPanel>
           ))}
-        </div>
+        </Tabs>
 
-        {/* 校验 / 保存错误面板（US-104）：只转发不渲染时用户看不到任何反馈 */}
-        {(formErrors !== null || saveError !== null || loadError !== null) && (
+        {conflictView !== null && <EntityWriteConflict view={conflictView} onChoose={chooseConflict} />}
+
+        {(saveError !== null || loadError !== null) && (
           <div
             className='border-base-300 flex shrink-0 flex-col gap-1 border-t px-4 py-3 text-sm'
             data-testid='entity-detail-errors'
             role='alert'
           >
-            {displayedFormErrors?.errors.map(error => (
-              <span className='text-error' key={`${error.field}:${error.message}`}>
-                {error.message}
+            {saveError !== null && (
+              <span className='text-error'>
+                {formatEntitySaveError(saveError.cause, metadataValue, formFieldsValue, modelI18n)}
               </span>
-            ))}
-            {saveError !== null && <span className='text-error'>{t('text.6ba723c9e6', { p0: saveError })}</span>}
+            )}
             {loadError !== null && <span className='text-error'>{loadError}</span>}
           </div>
         )}
@@ -668,23 +746,45 @@ export function EntityDetail({
         {/* 保存/取消按钮在 tabs 下方：create 模式两者都有；编辑实体未就绪（加载中或失败）时只留取消 */}
         {(isCreateMode || isEditPending) && (
           <div className='border-base-300 flex shrink-0 justify-end gap-2 border-t px-4 py-3'>
-            <button className='btn' data-detail-cancel='true' onClick={handleCancel} type='button'>
+            <Button className='btn btn-ghost' data-detail-cancel='true' onClick={handleCancel} type='button'>
               {t('common.cancel')}
-            </button>
+            </Button>
             {isCreateMode && (
-              <button
+              <Button
                 className='btn btn-primary'
                 data-detail-save='true'
-                disabled={isCreatePending}
+                disabled={isCreatePending || conflictPending}
                 onClick={handleSave}
                 type='button'
               >
                 {t('common.save')}
-              </button>
+              </Button>
             )}
           </div>
         )}
       </EntityDialog>
     </div>
+  );
+}
+
+/** 实体新建弹窗的输入与关闭事件。 */
+export interface EntityCreateDialogProps extends Omit<EntityDetailProps, 'formMode'> {
+  /** 弹窗关闭时通知宿主，已保存时结果为 `'saved'`。 */
+  onClose: (result?: unknown) => void;
+}
+
+/** 打开标准实体新建表单，可在已有实体弹窗里继续使用。 */
+export function EntityCreateDialog({ onClose, ...detail }: EntityCreateDialogProps): JSX.Element {
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      width='min(720px, calc(100vw - 1rem))'
+      minWidth='min(400px, calc(100vw - 1rem))'
+      maxHeight='calc(100dvh - 1rem)'
+      className='entity-detail-dialog'
+    >
+      <EntityDetail {...detail} formMode='create' />
+    </Dialog>
   );
 }

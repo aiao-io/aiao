@@ -43,9 +43,17 @@ epic-001~006 按产品能力分组，[epic-009](epic-009-bom-domain-model.md) �
 - [US-528 独立消费接入示例与接入成本记录](../stories/domain/US-528-admin-consumer-example.md) (Low)
 - [US-529 实体列表视图配置：字段显隐、多字段排序与分组](../stories/domain/US-529-entity-list-view-settings.md) (Medium)
 - [US-530 后台外壳偏好中心：声明式 schema 驱动的偏好抽屉与外观设置](../stories/domain/US-530-admin-shell-preferences-appearance.md) (Medium)
-- [US-531 后台外壳布局：四种布局模式、侧栏图标轨、移动端抽屉与页签栏](../stories/domain/US-531-admin-shell-layout-tabbar.md) (Medium)
+- [US-531 后台外壳布局：三种布局模式、侧栏图标轨、移动端抽屉与页签栏](../stories/domain/US-531-admin-shell-layout-tabbar.md) (Medium)
 - [US-532 后台外壳快捷键、命令面板与扩展偏好项](../stories/domain/US-532-admin-shell-shortcuts-palette-extensions.md) (Medium)
 - [US-533 后台外壳顶栏部件、锁屏与通用设置：语言、时区、水印、版权页脚](../stories/domain/US-533-admin-shell-widgets-lock-general.md) (Medium)
+- [US-542 EntityList 外部只读入参、撤销开关与行装饰位：三端由宿主页面关掉写入口与撤销、给行加标记](../stories/domain/US-542-entity-list-external-readonly-undo-row-decoration.md) (Medium)
+- [US-543 AdminLayout 顶栏在弹性占位之前的扩展位：位置标识与面包屑同侧常驻](../stories/domain/US-543-admin-layout-header-leading-slot.md) (Low)
+- [US-544 外壳右侧面板插槽：宽屏是一栏，窄屏是带遮罩的抽屉](../stories/domain/US-544-admin-shell-right-panel-slot.md) (Low)
+- [US-545 AdminLayout 底部状态栏插槽：所有布局下常驻的位置与状态信息](../stories/domain/US-545-admin-layout-status-bar-slot.md) (Medium)
+- [US-546 EntityList 行内操作的键盘入口：只用键盘定位记录、打开详情、删除，焦点回到原来那一行](../stories/domain/US-546-entity-list-row-actions-keyboard.md) (Medium)
+- [US-547 实体表单的写入冲突：保存被拒时保留输入，按字段并排给出原值、当前值与我的修改](../stories/domain/US-547-entity-form-write-conflict.md) (High)
+- [US-548 实体表单、查询构造器与表格编辑器的输入控件换成 ui-sdk：日期、时间、数字、颜色](../stories/domain/US-548-model-inputs-ui-sdk.md) (Medium)
+- [US-549 三端 Admin 外壳的菜单、锁屏、命令面板、偏好抽屉与设置控件换成 ui-sdk](../stories/domain/US-549-admin-shell-ui-sdk.md) (Medium)
 
 ## 列表视图扩展
 
@@ -58,13 +66,23 @@ owner 批准的列表字段配置、排序和分组切片见
 owner 批准的后台外壳（偏好中心、布局与页签栏、快捷键 / 命令面板 / 扩展、顶栏部件 / 锁屏 / 通用设置）见
 [US-530](../stories/domain/US-530-admin-shell-preferences-appearance.md)～
 [US-533](../stories/domain/US-533-admin-shell-widgets-lock-general.md)。它落在新包族 `@aiao/rxdb-admin`（无头核心）与
-`-react` / `-vue` / `-angular` 三端壳，`apps/rxdb-admin-template-react` 是它的领域测试应用。外壳与路由库无关，
+`-react` / `-vue` / `-angular` 三端壳，`rxdb-admin-template/apps/react` 是它的领域测试应用。外壳与路由库无关，
 首版 US-526～529 的范围保持各自 story 定义。
+
+## Admin 同步工作台需要的扩展位
+
+Admin 的同步、空间与分支体验重做（[ADMIN-US-226](../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 立项）在三端 `EntityList` 与 `AdminLayout` 上缺三处扩展位：
+外部只读入参、撤销开关与行装饰位（[US-542](../stories/domain/US-542-entity-list-external-readonly-undo-row-decoration.md)），顶栏在弹性占位之前的扩展位（[US-543](../stories/domain/US-543-admin-layout-header-leading-slot.md)），
+外壳右侧面板插槽（[US-544](../stories/domain/US-544-admin-shell-right-panel-slot.md)）；2026-12-01 Admin 的 D-26 又提出底部状态栏插槽（[US-545](../stories/domain/US-545-admin-layout-status-bar-slot.md)）。Admin 的 D-25、D-26 之后，US-543、US-544 不再被 Admin 需要（空间切换器取消，分支芯片移到状态栏，同步中心改为页面）。四条都三端对称、不阻塞 Admin：Admin 各有不依赖平台交付的做法（写在各故事里）。
+2026-12-06 的需求评审与 Admin 的 D-29 又提出两处：EntityList 行内操作的键盘入口（[US-546](../stories/domain/US-546-entity-list-row-actions-keyboard.md)，只读成员与审核者只用键盘打不开记录详情，Admin ADMIN-US-238 AC#3 的前置），
+以及实体表单的写入冲突（[US-547](../stories/domain/US-547-entity-form-write-conflict.md)，依赖 [US-333](../stories/collaboration/US-333-write-preconditions-expected-branch-record-baseline.md) 的写入前置条件，ADMIN-US-250 的发布前置）。
+这两条同样三端对称，但与前四条不同：Admin 没有替代做法，产品已定不做替代实现，它们是对应 Admin 故事转通过或发布的前置。
+它们不在 owner 已批准的首版与外壳扩展范围内，留在 Backlog，由 owner 决定排期；US-546、US-547 是 Admin 的前置，排期时一并考虑。
 
 ## 应用模板孵化
 
-`apps/rxdb-admin-template-react` 同时作为 Admin 应用模板在当前仓库孵化。应用配置、业务替换、页面扩展与应用验收使用独立的
-[ADMIN 故事与路线图](../../apps/rxdb-admin-template-react/requirements/README.md)；本 Epic 继续维护可复用平台能力，
+`rxdb-admin-template` 产品由 Angular、React、Vue 三个应用共同组成，在 `rxdb-admin-template` 统一管理需求。应用配置、业务替换、页面扩展与产品验收使用独立的
+[ADMIN 故事与路线图](../../rxdb-admin-template/requirements/README.md)；本 Epic 继续维护可复用平台能力，
 不继承或代替应用故事状态。当前应用批次不实施独立复制或发行，完整应用生成与发布模板仍不在本 Epic 范围内。
 
 ## 价值待证（整个 Epic）

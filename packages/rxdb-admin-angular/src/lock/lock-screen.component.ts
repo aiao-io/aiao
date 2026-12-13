@@ -4,13 +4,14 @@ import {
   Component,
   computed,
   DestroyRef,
-  ElementRef,
   inject,
-  signal,
-  viewChild
+  signal
 } from '@angular/core';
+import { LucideDynamicIcon, LucideEye, LucideEyeOff } from '@lucide/angular';
+import { Button } from '@ui-sdk/angular/button';
+import { Dialog, DialogContent } from '@ui-sdk/angular/dialog';
+import { PasswordInput, PasswordInputControl, PasswordInputToggle } from '@ui-sdk/angular/password-input';
 import { injectAdminShell, injectAdminStore, injectAdminText } from '../context';
-import { AdminModalDirective } from '../use-dialog';
 
 /**
  * 锁屏的时钟：按所选时区与语言格式化，每秒刷新。
@@ -43,31 +44,34 @@ export class AdminLockClockComponent {
 @Component({
   selector: 'rxdb-admin-lock-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminLockClockComponent],
+  imports: [
+    AdminLockClockComponent,
+    Button,
+    LucideDynamicIcon,
+    PasswordInput,
+    PasswordInputControl,
+    PasswordInputToggle
+  ],
   host: { style: 'display: contents' },
   templateUrl: './lock-form.component.html'
 })
 export class AdminLockFormComponent {
   readonly #shell = injectAdminShell();
 
-  private readonly field = viewChild<ElementRef<HTMLInputElement>>('field');
-
+  protected readonly Eye = LucideEye;
+  protected readonly EyeOff = LucideEyeOff;
   protected readonly t = injectAdminText();
   protected readonly password = signal('');
   protected readonly error = signal<'wrong' | 'unavailable' | null>(null);
   protected readonly confirmingReset = signal(false);
-
-  constructor() {
-    afterNextRender(() => this.field()?.nativeElement.focus());
-  }
 
   /** 是否已设置锁屏密码；每次渲染读取，设置 / 重置密码后下一次渲染随之更新。 */
   protected hasPassword(): boolean {
     return this.#shell.lock.hasPassword();
   }
 
-  protected onInput(event: Event): void {
-    this.password.set((event.target as HTMLInputElement).value);
+  protected onValue(value: string): void {
+    this.password.set(value);
     this.error.set(null);
   }
 
@@ -96,26 +100,20 @@ export class AdminLockFormComponent {
 }
 
 /**
- * 锁屏：模态 `<dialog>` 遮住界面，Esc 不能关闭；未设置密码时先要求设置，忘记密码可重置（数据不受影响）。
- * 未锁定时 `<dialog>` 保持关闭。
+ * 锁屏：ui-sdk 模态对话框遮住界面（页面其余部分惰化、焦点陷在对话框里），不可关闭：Esc 与点击背景都无效，只有解锁才收起；
+ * 未设置密码时先要求设置，忘记密码可重置（数据不受影响）。未锁定时不渲染内容。
  */
 @Component({
   selector: 'rxdb-admin-lock-screen',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminLockFormComponent, AdminModalDirective],
+  imports: [AdminLockFormComponent, Dialog, DialogContent],
   host: { style: 'display: contents' },
   template: `
-    <dialog
-      class="admin-lock"
-      [attr.aria-label]="t('lock.title')"
-      [rxdbAdminModal]="locked()"
-      (cancel)="$event.preventDefault()"
-      data-testid="admin-lock"
-    >
-      @if (locked()) {
+    <ng-container [dismissible]="false" [open]="locked()" uiDialog>
+      <div class="admin-lock" *uiDialogContent [attr.aria-label]="t('lock.title')" data-testid="admin-lock">
         <rxdb-admin-lock-form />
-      }
-    </dialog>
+      </div>
+    </ng-container>
   `
 })
 export class AdminLockScreenComponent {

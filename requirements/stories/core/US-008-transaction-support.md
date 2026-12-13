@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: epic-001-core-mvp
 created: 2025-12-08
-updated: 2026-10-06
+updated: 2026-12-01
 tags: [core, transaction, acid]
 ---
 
@@ -35,7 +35,7 @@ tags: [core, transaction, acid]
 - PGlite 特有：`SET CONSTRAINTS ALL DEFERRED` 支持延迟约束检查
 - 事务串行：适配器 `transaction()` 经并发度 1 的队列串行执行；事务体内必须经 executor 写，事务内再调适配器 `transaction()` 会二次入队而永久挂起（事务内的 `runInTransaction()` 由 executor 门面映射为 `executor.run()` 复用当前事务）
 - 事务 ID 追踪：每个事务生成唯一 UUID，记录到 RxDBChange 表用于审计
-- 触发器动态注入：通过 `switch_transaction_id` 动态更新触发器中的事务 ID
+- 触发器动态注入：SQLite 系在每个记日志事务首尾经 `generate_table_set_trigger_sql()` 重建触发器、烙入事务 ID；PGlite 经 `switch_transaction_id` 更新触发器中的事务 ID
 - **事务执行器（C2）**：`TransactionExecutor` 是「本事务内」这条判据的唯一落点 —— `transaction(tx => tx.getRepository(X).create(...))`。直接 `entity.save()` 会落回适配器队列并永久挂起
 - **mergeChanges 契约**：放在 **executor** 上而非 `adapter.mergeChanges()` 加 executor 形参 —— 「持有 executor 才算在本事务内」必须只有一处判据；同步链路里 4 个事务体（`merge-branch` / `cleanup-expired` / `pull-batch` / `pull-repository`）的主力写都是它
 - **迁移形参**：`MigrationType.up(executor)` —— `up()` 是唯一能在事务体内运行的用户代码，必须把 executor 交给用户，否则迁移里的写无路可走
@@ -55,7 +55,7 @@ tags: [core, transaction, acid]
 - `packages/rxdb-adapter-wa-sqlite/src/RxDBAdapterSqlite.ts` — wa-sqlite 适配器，事务实现继承自 sqlite-core 的 `RxDBAdapterSqliteBase`
 - `packages/rxdb-adapter-sqlite-core/src/transaction_sqlite_result.ts` — SQLite 事务结果处理（`forcedUpdate` 时 `structuredClone` 写入 origin，防止 entity 与 origin 共享 `Uint8Array`）
 - `packages/rxdb-adapter-pglite/src/transaction_pglite_result.ts` — PGlite 事务结果处理（同上）
-- `packages/rxdb-adapter-sqlite-core/src/version/switch_transaction_id.ts` — SQLite 事务 ID 切换
+- `packages/rxdb-adapter-sqlite-core/src/table/trigger_sql.ts` — SQLite 事务 ID 烙入触发器（`generate_table_set_trigger_sql()`）
 - `packages/rxdb-adapter-pglite/src/version/switch_transaction_id.ts` — PGlite 事务 ID 切换
 
 ## 测试文件

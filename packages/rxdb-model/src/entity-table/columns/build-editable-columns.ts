@@ -38,6 +38,8 @@ export interface BuildEditableColumnsOptions {
   relatedItemsProviderFactory?: RelatedItemsProviderFactory;
   /** 操作列标题（默认「操作」） */
   actionsTitle?: string;
+  /** 操作列最大宽度；初始宽度根据实际按钮内容自动计算。 */
+  actionsMaxWidth?: ColumnDefine['maxWidth'];
   /** 删除按钮文案（默认「删除」） */
   deleteLabel?: string;
   /** 查看按钮文案（默认「查看」） */
@@ -55,6 +57,11 @@ export interface BuildEditableColumnsOptions {
    * 没传时规则形式的行一律不出删除。快照变了要重新构建列，操作列才会按新快照出图标。
    */
   grants?: RxDBGrantSnapshot;
+  /**
+   * 本库所属的作用域键（`rxdb.grants.databaseScope`，US-039）：取库级作用域的实体的删除按它判，
+   * 口径见 `EntityCapabilityContext.databaseScope`
+   */
+  databaseScope?: string;
 }
 
 function buildKeyValueSchema(prop: EntityPropertyMetadata): Record<string, KVSchemaEntry> {
@@ -133,19 +140,21 @@ export function buildEditableColumns(
   const {
     relatedItemsProviderFactory,
     i18n,
+    actionsMaxWidth,
     actionsTitle = modelText('common.actions', undefined, i18n),
     deleteLabel = modelText('common.delete', undefined, i18n),
     viewLabel = modelText('common.view', undefined, i18n),
     createdAtTitle = modelText('common.createdAt', undefined, i18n),
     updatedAtTitle = modelText('common.updatedAt', undefined, i18n),
     readOnly = false,
-    grants
+    grants,
+    databaseScope
   } = options;
 
   const metadata = localizeEntityMetadata(source, i18n);
   // 删除按行派生：简写与行无关、结论同实体级；规则形式看这一行的作用域（US-029）
   const canDeleteRecord = (record: Readonly<Record<string, unknown>>) =>
-    deriveRowCapabilities(source, record, { readOnly, grants }).canDelete;
+    deriveRowCapabilities(source, record, { readOnly, grants, databaseScope }).canDelete;
   // id 与时间戳列由系统维护：不挂编辑器，并打上列级只读标记，键盘 / 剪贴板 / 清空入口同样不写
   const columns: ColumnDefine[] = [{ field: 'id', title: 'ID', width: 260, sort: true, ...SYSTEM_COLUMN_READONLY }];
 
@@ -209,7 +218,7 @@ export function buildEditableColumns(
       fieldFormat: (r: Record<string, unknown>) => formatDateValue(r['updatedAt'], i18n),
       ...SYSTEM_COLUMN_READONLY
     },
-    actionsColumn(actionsTitle, deleteLabel, canDeleteRecord, viewLabel)
+    actionsColumn(actionsTitle, deleteLabel, canDeleteRecord, viewLabel, { maxWidth: actionsMaxWidth })
   );
 
   return columns;

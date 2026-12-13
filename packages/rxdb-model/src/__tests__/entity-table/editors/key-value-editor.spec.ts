@@ -39,6 +39,11 @@ function createEditContext(overrides: Partial<EditorContextLike> = {}): EditorCo
   };
 }
 
+/** ui-sdk 元素升级与渲染是异步的；本文件全程用假定时器，推进时间并清空微任务。 */
+const settle = async (): Promise<void> => {
+  await vi.advanceTimersByTimeAsync(50);
+};
+
 /** 数据行（含删除按钮的 grid 容器） */
 function getRows(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>('div')).filter(
@@ -67,6 +72,7 @@ describe('KeyValueEditor', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    document.documentElement.lang = 'zh-Hans';
     // happy-dom 在「先设 option.selected 再 appendChild」时把选中态记到错误的 option 上，
     // 与浏览器语义不符。按 DOM 规范修正 appendChild 后的 selectedIndex。
     originalAppendChild = HTMLSelectElement.prototype.appendChild;
@@ -267,7 +273,8 @@ describe('KeyValueEditor', () => {
       }
       expect(addBtn?.disabled).toBe(true);
 
-      const deleteBtn = getRows()[4].querySelector('button');
+      // 删除按钮是行的最后一格（日期项里还有日历按钮）
+      const deleteBtn = getRows()[4].lastElementChild;
       deleteBtn?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
       expect(getRows()).toHaveLength(4);
       expect(addBtn?.disabled).toBe(false);
@@ -351,17 +358,21 @@ describe('KeyValueEditor', () => {
       editor.onEnd();
     });
 
-    it('rejects an invalid date value', () => {
+    it('typing an invalid date keeps the previous date value', async () => {
+      const ctx = createEditContext({ value: { birthday: '2024-01-01T00:00:00.000Z' } });
       const editor = new KeyValueEditor(SCHEMA);
-      editor.onStart(createEditContext({ value: { birthday: '2024-01-01T00:00:00.000Z' } }) as never);
+      editor.onStart(ctx as never);
+      await settle();
 
-      // happy-dom 会静默清空 datetime-local 输入的非法值，先切到 text 以驱动验证分支
-      const valueEl = rowValueEl(getRows()[0]) as HTMLInputElement;
-      valueEl.type = 'text';
-      valueEl.value = 'not-a-date';
+      const input = document.querySelector<HTMLInputElement>('[data-slot=date-picker-input]')!;
+      input.value = 'not-a-date';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      await settle();
       findButton('确认')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
 
-      expect(document.body.textContent).toContain('请输入有效日期');
+      expect(ctx.endEdit).toHaveBeenCalled();
+      expect(editor.getValue()).toEqual({ birthday: '2024-01-01T00:00:00.000Z' });
 
       editor.onEnd();
     });
@@ -452,25 +463,61 @@ describe('KeyValueEditor', () => {
       editor.onEnd();
     });
 
-    it('formats date values into datetime-local inputs', () => {
+    it('renders date values in a date picker and a 24-hour time input', async () => {
+      const local = new Date(2024, 4, 5, 10, 0);
       const editor = new KeyValueEditor(SCHEMA);
-      editor.onStart(createEditContext({ value: { birthday: '2024-05-05T10:00:00.000Z' } }) as never);
+      editor.onStart(createEditContext({ value: { birthday: local.toISOString() } }) as never);
+      await settle();
 
-      const input = rowValueEl(getRows()[0]) as HTMLInputElement;
-      expect(input.type).toBe('datetime-local');
-      expect(input.value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+      expect(document.querySelector<HTMLInputElement>('[data-slot=date-picker-input]')?.value).toBe('2024/05/05');
+      expect(document.querySelector<HTMLInputElement>('[data-type=hour]')?.value).toBe('10');
+      expect(document.querySelector('input[type=datetime-local]')).toBeNull();
 
       editor.onEnd();
     });
 
-    it('keeps unparseable date values on the raw-value fallback path', () => {
+    it('shows unparseable date values as empty', async () => {
       const editor = new KeyValueEditor(SCHEMA);
       editor.onStart(createEditContext({ value: { birthday: 'not-a-date' } }) as never);
+      await settle();
 
-      const input = rowValueEl(getRows()[0]) as HTMLInputElement;
-      expect(input.type).toBe('datetime-local');
-      // happy-dom 会静默清空非法 datetime-local 值；真实浏览器中显示原始文本
-      expect(input.value === '' || input.value === 'not-a-date').toBe(true);
+      expect(document.querySelector<HTMLInputElement>('[data-slot=date-picker-input]')?.value).toBe('');
+
+      editor.onEnd();
+    });
+
+    it('commits a typed date with the original time as ISO', async () => {
+      const ctx = createEditContext({ value: { birthday: new Date(2024, 4, 5, 10, 0).toISOString() } });
+      const editor = new KeyValueEditor(SCHEMA);
+      editor.onStart(ctx as never);
+      await settle();
+
+      const input = document.querySelector<HTMLInputElement>('[data-slot=date-picker-input]')!;
+      input.value = '2024-06-01';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      await settle();
+      findButton('确认')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+
+      expect(editor.getValue()).toEqual({ birthday: new Date(2024, 5, 1, 10, 0).toISOString() });
+
+      editor.onEnd();
+    });
+
+    it('Escape while the calendar is open keeps editing; the calendar renders inside the panel', async () => {
+      const ctx = createEditContext({ value: { birthday: new Date(2024, 4, 5).toISOString() } });
+      const editor = new KeyValueEditor(SCHEMA);
+      editor.onStart(ctx as never);
+      await settle();
+
+      document.querySelector<HTMLElement>('[data-slot=date-picker-trigger]')!.click();
+      await settle();
+      const day = document.querySelector<HTMLElement>('[data-slot=calendar-day]')!;
+      expect(editor.isEditorElement(day)).toBe(true);
+      day.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await settle();
+
+      expect(ctx.endEdit).not.toHaveBeenCalled();
 
       editor.onEnd();
     });

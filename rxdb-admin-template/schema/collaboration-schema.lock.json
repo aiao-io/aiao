@@ -1,0 +1,60 @@
+{
+  "versions": [
+    {
+      "schemaVersion": 1,
+      "fingerprint": "sha256:6d07c32ccc4a0d0cc85b1e8a2a66e8f7e6c072b536102ab49a7f35d1748c86f9",
+      "entities": {
+        "assets/AssetCategory": {
+          "name": "string",
+          "description": "string"
+        },
+        "assets/Asset": {
+          "name": "string",
+          "status": "string",
+          "purchasePrice": "number",
+          "purchaseDate": "date",
+          "categoryId": "uuid -> assets/AssetCategory"
+        },
+        "assets/AssetEvent": {
+          "summary": "string",
+          "cost": "number",
+          "happenedAt": "date",
+          "assetId": "uuid -> assets/Asset"
+        }
+      }
+    },
+    {
+      "schemaVersion": 2,
+      "fingerprint": "sha256:a6c84664accdc3121652bee02f2b21233f51099edd09b5ef10753405c673d41e",
+      "entities": {
+        "assets/AssetCategory": {
+          "name": "string",
+          "description": "string"
+        },
+        "assets/Asset": {
+          "name": "string",
+          "status": "string",
+          "purchasePrice": "number",
+          "purchaseDate": "date",
+          "categoryId": "uuid -> assets/AssetCategory"
+        },
+        "assets/AssetEvent": {
+          "summary": "string",
+          "cost": "number",
+          "happenedAt": "date",
+          "assetId": "uuid -> assets/Asset"
+        },
+        "planning/Project": {
+          "name": "string",
+          "active": "boolean"
+        },
+        "planning/Milestone": {
+          "name": "string",
+          "points": "integer",
+          "due": "date",
+          "projectId": "uuid -> planning/Project"
+        }
+      }
+    }
+  ]
+}

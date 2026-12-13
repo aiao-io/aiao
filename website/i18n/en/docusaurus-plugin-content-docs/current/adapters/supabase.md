@@ -129,6 +129,8 @@ interface SupabaseAdapterOptions extends IRxDBAdapterOptions {
 
 `connect()` by default tries to call the `rxdb_check_rls` RPC, checking whether the current RxDB business tables have Row Level Security enabled.
 
+When no entity of the instance syncs through Supabase, there is nothing to check and the RPC is not called; see [Identity and grants only](#identity-and-grants-only).
+
 - If the RPC is installed and finds a table without RLS enabled, it logs a warning.
 - To block misconfiguration outright in development or CI, set `rlsCheck: { failureMode: 'throw' }`.
 - If your environment guarantees RLS itself, set `rlsCheck: false` to skip this step.
@@ -139,6 +141,7 @@ The SQL install scripts in the repository already include `rxdb_check_rls(jsonb)
 
 Through Supabase Realtime the adapter subscribes to `INSERT` events on the `RxDBChange` table, providing cross-client realtime sync:
 
+- When no entity of the instance syncs through Supabase, the adapter subscribes to nothing: connecting, sign-in events and token changes create no channel and never call `rxdb_caller_buckets()`; see [Identity and grants only](#identity-and-grants-only).
 - When the subscription state becomes `CHANNEL_ERROR`, `TIMED_OUT`, or `CLOSED`, the adapter reconnects automatically with exponential backoff.
 - After a successful resubscription, the backoff counter resets and the pullable count is recomputed from each repository's watermark.
 - The channels created together (the shared channel plus one per bucket) request that recount once, after every one of them has reported its subscription outcome, not once per channel. A channel that later rejoins on its own requests its own recount. Each recount checks the remote identity once and calls `rxdb_entity_sync_infos` and `rxdb_pending_change_counts` once; see [Sync status RPCs](#sync-status-rpcs).
@@ -369,6 +372,14 @@ local-only and use the SQLite family or PGlite; do not bypass the validation wit
 4. **Cursor sync**: based on auto-increment ids rather than timestamps, avoiding duplicate pulls
 
 ## Production deployment
+
+### Identity and grants only
+
+Some apps want only the platform's identity check and grant snapshot and do not sync data through Supabase (for example, shared data changes only through server commands or reviewed merges). Their entities are all local-only (`sync: { type: SyncType.None, local }` on the entity or in `syncOverrides`), while the instance still declares the Supabase remote as the source of grants. An entity syncs through Supabase when its effective sync config has a remote and its sync type reads the remote (`Full`, `Filter`, `QueryCache` or remote-only); an entity that declares both sides with `SyncType.None` does not. An entity that inherits the instance-level `SyncType.None` with both sides resolves to full sync, so local-only must be explicit. The remote adapter name on the entity does not matter: change-log sync always goes through the instance's `sync.remote`.
+
+For such an instance `connect()` calls only `rxdb_caller_grants()`: no RLS self-check, no change channels, no `rxdb_caller_buckets()`. Sync entry points (`syncManager.pull()` / `push()`) and the adapter's change-log methods (`backendId()`, `syncIdentity()`, pulling and pushing changes, bucket reads, pushing and pulling branches) throw `SupabaseConfigError` instead of reaching the server. Local branches still work: such an instance never registers branches on the remote, so `branchExists()` answers `false` without a request and the history plugin's remote pre-check before creating a local branch passes (a database with the working-tree plugin still switches and creates branches).
+
+The server needs only `docker/sql/production/rxdb-identity-grants-only.sql` (the platform default `rxdb_caller_grants()`, `rxdb_caller_scopes(text)` and their execute grants) plus your own `rxdb_caller_grants()` override that reads your membership table, in one transaction; 01–04 and the production permission script are not needed. `pnpm nx run rxdb-adapter-supabase:test-identity-grants-only-stack` re-checks this on a throwaway stack that has only that file.
 
 ### Make log id order equal commit order
 

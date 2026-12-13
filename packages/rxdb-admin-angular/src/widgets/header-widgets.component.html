@@ -1,114 +1,115 @@
 <div class="admin-widgets" data-testid="admin-widgets">
-  @for (key of keys(); track key) {
+  @for (key of visibleKeys(); track key) {
     <span class="admin-widget" [attr.data-widget]="key">
-      @switch (key) {
-        @case ('search') {
-          <button
-            class="btn btn-ghost btn-sm admin-search-trigger"
-            [attr.aria-label]="searchLabel()"
-            (click)="shell.palette.open()"
-            aria-haspopup="dialog"
-            data-testid="admin-widget-search"
-            type="button"
-          >
-            <svg [lucideIcon]="Search" [size]="16"></svg>
-            <span class="admin-search-label" [textContent]="t('widget.search')"></span>
-            @if (searchKeys().length > 0) {
-              {{ ' ' }}
-              <span class="ms-auto flex gap-0.5">
-                @for (cap of searchKeys(); track cap; let first = $first) {
-                  {{ first ? '' : ' ' }}
-                  <kbd class="kbd kbd-sm">{{ cap }}</kbd>
-                }
-              </span>
-            }
-          </button>
-        }
-        @case ('theme') {
-          <button
-            class="btn btn-ghost btn-sm btn-square"
-            [attr.aria-label]="themeLabel()"
-            [attr.title]="themeLabel()"
-            (click)="shell.theme.cycle()"
-            data-testid="admin-widget-theme"
-            type="button"
-          >
-            <svg [lucideIcon]="themeIcon()" [size]="18"></svg>
-          </button>
-        }
-        @case ('language') {
-          <rxdb-admin-language-widget />
-        }
-        @case ('timezone') {
-          <rxdb-admin-timezone-widget />
-        }
-        @case ('fullscreen') {
-          <button
-            class="btn btn-ghost btn-sm btn-square"
-            [attr.aria-label]="
-              fullscreenUnsupported() ? t('widget.fullscreenUnsupported')
-              : fullscreen() ? t('widget.exitFullscreen')
-              : t('widget.fullscreen')
-            "
-            [attr.aria-pressed]="fullscreen()"
-            [attr.title]="
-              fullscreenUnsupported() ? t('widget.fullscreenUnsupported')
-              : fullscreen() ? t('widget.exitFullscreen')
-              : t('widget.fullscreen')
-            "
-            [disabled]="fullscreenUnsupported()"
-            (click)="shell.fullscreen.toggle()"
-            data-testid="admin-widget-fullscreen"
-            type="button"
-          >
-            @if (fullscreen()) {
-              <svg [lucideIcon]="Minimize2" [size]="18"></svg>
-            } @else {
-              <svg [lucideIcon]="Maximize2" [size]="18"></svg>
-            }
-          </button>
-        }
-        @case ('refresh') {
-          <button
-            class="btn btn-ghost btn-sm btn-square"
-            [attr.aria-label]="t('widget.refresh')"
-            [attr.title]="t('widget.refresh')"
-            (click)="shell.ui.refresh()"
-            data-testid="admin-widget-refresh"
-            type="button"
-          >
-            <svg [lucideIcon]="RotateCw" [size]="18"></svg>
-          </button>
-        }
-        @case ('lock') {
-          <button
-            class="btn btn-ghost btn-sm btn-square"
-            [attr.aria-label]="t('widget.lock')"
-            [attr.title]="t('widget.lock')"
-            (click)="shell.lock.lock()"
-            data-testid="admin-widget-lock"
-            type="button"
-          >
-            <svg [lucideIcon]="LockKeyhole" [size]="18"></svg>
-          </button>
-        }
-        @case ('preferences') {
-          <button
-            class="btn btn-ghost btn-sm btn-square"
-            [attr.aria-label]="t('widget.preferences')"
-            [attr.title]="t('widget.preferences')"
-            (click)="shell.ui.setPreferencesOpen(true)"
-            data-testid="admin-widget-preferences"
-            type="button"
-          >
-            <span class="relative inline-flex">
-              <svg [lucideIcon]="Settings2" [size]="18"></svg>
-              @if (hasDiff()) {
-                <span class="admin-reset-dot absolute -top-1 -right-1" aria-hidden="true"></span>
+      @if (isBuiltin(key)) {
+        @switch (key) {
+          @case ('search') {
+            <button
+              class="btn btn-ghost btn-sm admin-search-trigger"
+              [attr.aria-label]="searchLabel()"
+              (action)="shell.palette.open()"
+              aria-haspopup="dialog"
+              data-testid="admin-widget-search"
+              uiButton
+            >
+              <svg [lucideIcon]="Search" [size]="16"></svg>
+              <span class="admin-search-label" [textContent]="t('widget.search')"></span>
+              @if (searchKeys().length > 0) {
+                {{ ' ' }}
+                <span class="ms-auto flex gap-0.5">
+                  @for (cap of searchKeys(); track cap; let first = $first) {
+                    {{ first ? '' : ' ' }}
+                    <kbd class="kbd kbd-sm">{{ cap }}</kbd>
+                  }
+                </span>
               }
-            </span>
-          </button>
+            </button>
+          }
+          @case ('theme') {
+            <button
+              class="btn btn-ghost btn-sm btn-square"
+              [attr.aria-label]="themeLabel()"
+              [attr.title]="themeLabel()"
+              (action)="shell.theme.cycle()"
+              data-testid="admin-widget-theme"
+              uiButton
+            >
+              <svg [lucideIcon]="themeIcon()" [size]="18"></svg>
+            </button>
+          }
+          @case ('language') {
+            <rxdb-admin-language-widget />
+          }
+          @case ('timezone') {
+            <rxdb-admin-timezone-widget />
+          }
+          @case ('fullscreen') {
+            <button
+              class="btn btn-ghost btn-sm btn-square"
+              [attr.aria-label]="
+                fullscreenUnsupported() ? t('widget.fullscreenUnsupported')
+                : fullscreen() ? t('widget.exitFullscreen')
+                : t('widget.fullscreen')
+              "
+              [attr.aria-pressed]="fullscreen()"
+              [attr.title]="
+                fullscreenUnsupported() ? t('widget.fullscreenUnsupported')
+                : fullscreen() ? t('widget.exitFullscreen')
+                : t('widget.fullscreen')
+              "
+              [disabled]="fullscreenUnsupported()"
+              (action)="shell.fullscreen.toggle()"
+              data-testid="admin-widget-fullscreen"
+              uiButton
+            >
+              @if (fullscreen()) {
+                <svg [lucideIcon]="Minimize2" [size]="18"></svg>
+              } @else {
+                <svg [lucideIcon]="Maximize2" [size]="18"></svg>
+              }
+            </button>
+          }
+          @case ('refresh') {
+            <button
+              class="btn btn-ghost btn-sm btn-square"
+              [attr.aria-label]="t('widget.refresh')"
+              [attr.title]="t('widget.refresh')"
+              (action)="shell.ui.refresh()"
+              data-testid="admin-widget-refresh"
+              uiButton
+            >
+              <svg [lucideIcon]="RotateCw" [size]="18"></svg>
+            </button>
+          }
+          @case ('lock') {
+            <button
+              class="btn btn-ghost btn-sm btn-square"
+              [attr.aria-label]="t('widget.lock')"
+              [attr.title]="t('widget.lock')"
+              (action)="shell.lock.lock()"
+              data-testid="admin-widget-lock"
+              uiButton
+            >
+              <svg [lucideIcon]="LockKeyhole" [size]="18"></svg>
+            </button>
+          }
+          @case ('preferences') {
+            <button
+              class="btn btn-ghost btn-sm btn-square"
+              [attr.aria-expanded]="ui().preferencesOpen"
+              [attr.aria-label]="t('widget.preferences')"
+              [attr.title]="t('widget.preferences')"
+              (action)="shell.ui.setPreferencesOpen(!ui().preferencesOpen)"
+              data-testid="admin-widget-preferences"
+              uiButton
+            >
+              <svg [lucideIcon]="Settings2" [size]="18"></svg>
+            </button>
+          }
+          @default never;
         }
+      } @else if (widgetSlot(); as slot) {
+        <ng-container [ngTemplateOutlet]="slot" [ngTemplateOutletContext]="{ $implicit: key }" />
       }
     </span>
   }

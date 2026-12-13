@@ -1,6 +1,21 @@
 import { getPath, type DrawerRow, type ResolvedControl } from '@aiao/rxdb-admin';
+import { Button } from '@ui-sdk/react/button';
+import {
+  ColorPicker,
+  ColorPickerArea,
+  ColorPickerAreaThumb,
+  ColorPickerInput,
+  ColorPickerSlider,
+  ColorPickerSliderThumb,
+  ColorPickerSwatch
+} from '@ui-sdk/react/color-picker';
+import { Input } from '@ui-sdk/react/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
+import { Select, SelectContent, SelectItem, SelectList, SelectTrigger } from '@ui-sdk/react/select';
+import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import { useState, type ReactElement, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useAdminShell, useAdminText } from '../context.js';
+import { SWITCH_CLASS, SWITCH_THUMB_CLASS } from '../menu-styles.js';
 import { ShortcutList } from './shortcut-list.js';
 import { ThemeGrid } from './theme-grid.js';
 import { WidgetList } from './widget-list.js';
@@ -42,7 +57,7 @@ function NumberControl({
 
   return (
     <span className='flex items-center gap-1'>
-      <input
+      <Input
         id={`prefs-${row.id}`}
         type='number'
         className='input input-sm w-28'
@@ -70,7 +85,7 @@ function TextControl({ row, placeholder }: { row: DrawerRow; placeholder: string
     setDraft(value);
   }
   return (
-    <input
+    <Input
       id={`prefs-${row.id}`}
       type='text'
       className='input input-sm w-56'
@@ -85,13 +100,20 @@ function TextControl({ row, placeholder }: { row: DrawerRow; placeholder: string
   );
 }
 
+/** 主色没设置时取色面板起步的颜色（外壳默认主色）。 */
+const DEFAULT_COLOR = '#167bff';
+
+/** 取色面板里滑块与色块的拖动圆点。 */
+const COLOR_THUMB_CLASS =
+  'absolute size-4 rounded-full border-2 border-white shadow [background:var(--color-picker-color)] [translate:-50%_-50%]';
+
 function ColorControl({ row, presets }: { row: DrawerRow; presets: readonly string[] }): ReactElement {
   const t = useAdminText();
   const value = String(row.value ?? '');
   return (
     <span className='flex flex-wrap items-center gap-2' role='group' aria-label={row.label}>
       {presets.map(color => (
-        <button
+        <Button
           key={color}
           type='button'
           className='admin-color-dot'
@@ -102,23 +124,44 @@ function ColorControl({ row, presets }: { row: DrawerRow; presets: readonly stri
           onClick={() => row.set(color)}
         />
       ))}
-      <input
-        type='color'
-        className='admin-color-input'
-        value={value || '#167bff'}
+      <ColorPicker
+        className='flex items-center gap-1'
+        format='hex'
+        value={value || DEFAULT_COLOR}
         aria-label={row.label}
-        data-testid='pref-color-input'
-        onChange={event => row.set(event.target.value)}
-      />
+        onValueCommit={next => row.set(next)}
+      >
+        <Popover>
+          <PopoverTrigger aria-label={t('prefs.color.open')} className='btn btn-square btn-xs border-base-300 p-0.5'>
+            <ColorPickerSwatch className='rounded-field size-full [background:var(--color-picker-color)]' />
+          </PopoverTrigger>
+          <PopoverContent className='bg-base-100 rounded-box border-base-300 z-50 flex w-56 flex-col gap-3 border p-3 shadow-xl'>
+            <ColorPickerArea className='rounded-field relative h-36 w-full [background:var(--color-area-background)]'>
+              <ColorPickerAreaThumb className={COLOR_THUMB_CLASS} />
+            </ColorPickerArea>
+            <ColorPickerSlider
+              channel='hue'
+              className='relative h-3 w-full rounded-full [background:linear-gradient(to_right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)]'
+            >
+              <ColorPickerSliderThumb className={`${COLOR_THUMB_CLASS} top-1/2`} />
+            </ColorPickerSlider>
+          </PopoverContent>
+        </Popover>
+        <ColorPickerInput
+          aria-label={row.label}
+          className='input input-xs w-24 font-mono'
+          data-testid='pref-color-input'
+        />
+      </ColorPicker>
       {value !== '' && (
-        <button
+        <Button
           type='button'
           className='btn btn-ghost btn-xs'
           data-testid='pref-color-reset'
           onClick={() => row.set('')}
         >
           {t('prefs.reset')}
-        </button>
+        </Button>
       )}
     </span>
   );
@@ -128,7 +171,7 @@ function CardsControl({ row, options, preview }: { row: DrawerRow; options: Opti
   return (
     <div className='admin-cards' role='group' aria-label={row.label}>
       {options.map(option => (
-        <button
+        <Button
           key={option.value}
           type='button'
           className='admin-card'
@@ -143,7 +186,7 @@ function CardsControl({ row, options, preview }: { row: DrawerRow; options: Opti
             <i />
           </span>
           {option.label}
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -159,38 +202,53 @@ export function RowControl({ row }: { row: DrawerRow }): ReactElement {
   switch (control.kind) {
     case 'switch':
       return (
-        <input
+        <Switch
           id={`prefs-${row.id}`}
-          type='checkbox'
-          className='toggle toggle-sm'
+          className={SWITCH_CLASS}
           checked={row.value === true}
           disabled={!row.enabled}
           data-testid={`pref-${row.path}`}
-          onChange={event => row.set(event.target.checked)}
-        />
+          onCheckedChange={checked => row.set(checked)}
+        >
+          <SwitchThumb className={SWITCH_THUMB_CLASS} />
+        </Switch>
       );
     case 'select':
       return (
-        <select
-          id={`prefs-${row.id}`}
-          className='select select-sm w-56'
-          value={String(row.value ?? '')}
-          disabled={!row.enabled}
-          data-testid={`pref-${row.path}`}
-          onChange={event => row.set(event.target.value)}
-        >
-          {control.options.map(option => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+        <Select value={String(row.value ?? '')} disabled={!row.enabled} onValueChange={next => row.set(next ?? '')}>
+          <SelectTrigger
+            id={`prefs-${row.id}`}
+            className='select select-sm w-56 justify-between text-start'
+            data-testid={`pref-${row.path}`}
+          >
+            <span className='truncate'>
+              {control.options.find(option => option.value === String(row.value ?? ''))?.label}
+            </span>
+          </SelectTrigger>
+          <SelectContent
+            alignItemWithTrigger={false}
+            className='bg-base-100 rounded-box border-base-300 z-50 min-w-(--anchor-width) border shadow-xl'
+          >
+            <SelectList className='max-h-60 overflow-y-auto p-1'>
+              {control.options.map(option => (
+                <SelectItem
+                  key={option.value}
+                  value={option.value}
+                  label={option.label}
+                  className='data-[highlighted]:bg-base-200 cursor-pointer rounded px-3 py-1 text-sm data-[selected]:font-semibold'
+                >
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectList>
+          </SelectContent>
+        </Select>
       );
     case 'segmented':
       return (
         <span className='join' role='group' aria-label={row.label}>
           {control.options.map(option => (
-            <button
+            <Button
               key={option.value}
               type='button'
               className={row.value === option.value ? 'btn btn-xs join-item btn-primary' : 'btn btn-xs join-item'}
@@ -200,7 +258,7 @@ export function RowControl({ row }: { row: DrawerRow }): ReactElement {
               onClick={() => row.set(option.value)}
             >
               {option.label}
-            </button>
+            </Button>
           ))}
         </span>
       );

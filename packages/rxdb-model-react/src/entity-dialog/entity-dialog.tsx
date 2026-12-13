@@ -13,6 +13,7 @@ import { useModelI18n } from '../i18n.js';
  *
  * @module entity-dialog
  */
+import { Button } from '@ui-sdk/react/button';
 import { useContext, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { DialogContext } from '../dialog/dialog';
 import './entity-dialog.css';
@@ -60,7 +61,10 @@ export function EntityDialog({ title, children, onCloseRequested }: EntityDialog
     left: number;
     top: number;
   } | null>(null);
-  const savedPaneStateRef = useRef<{ left: string; top: string; width: string; height: string } | null>(null);
+  const savedPaneStateRef = useRef<Pick<
+    CSSStyleDeclaration,
+    'left' | 'top' | 'width' | 'height' | 'maxHeight' | 'translate'
+  > | null>(null);
 
   /** 关闭：先通知宿主，再关闭对话框（Angular 侧 `closeRequested.emit()` → `dialogRef.close()`）。 */
   const close = (): void => {
@@ -80,19 +84,20 @@ export function EntityDialog({ title, children, onCloseRequested }: EntityDialog
         left: pane.style.left,
         top: pane.style.top,
         width: pane.style.width,
-        height: pane.style.height
+        height: pane.style.height,
+        maxHeight: pane.style.maxHeight,
+        translate: pane.style.translate
       };
       pane.style.left = '0';
       pane.style.top = '0';
       pane.style.width = '100vw';
       pane.style.height = '100vh';
+      pane.style.maxHeight = 'none';
+      pane.style.translate = 'none';
     } else {
       const saved = savedPaneStateRef.current;
       if (saved) {
-        pane.style.left = saved.left;
-        pane.style.top = saved.top;
-        pane.style.width = saved.width;
-        pane.style.height = saved.height;
+        Object.assign(pane.style, saved);
         savedPaneStateRef.current = null;
       }
     }
@@ -104,12 +109,13 @@ export function EntityDialog({ title, children, onCloseRequested }: EntityDialog
     if (!pane || isFullscreenRef.current || event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
+    const { left, top } = pane.getBoundingClientRect();
     dragStartRef.current = {
       pointerId: event.pointerId,
       x: event.clientX,
       y: event.clientY,
-      left: parseFloat(pane.style.left) || 0,
-      top: parseFloat(pane.style.top) || 0
+      left,
+      top
     };
   };
 
@@ -119,6 +125,7 @@ export function EntityDialog({ title, children, onCloseRequested }: EntityDialog
     if (!pane || !start || event.pointerId !== start.pointerId || isFullscreenRef.current) return;
     const maxLeft = Math.max(0, window.innerWidth - pane.offsetWidth);
     const maxTop = Math.max(0, window.innerHeight - pane.offsetHeight);
+    pane.style.translate = 'none';
     pane.style.left = `${Math.min(maxLeft, Math.max(0, start.left + event.clientX - start.x))}px`;
     pane.style.top = `${Math.min(maxTop, Math.max(0, start.top + event.clientY - start.y))}px`;
   };
@@ -138,14 +145,16 @@ export function EntityDialog({ title, children, onCloseRequested }: EntityDialog
     const startY = event.clientY;
     const startW = pane.offsetWidth;
     const startH = pane.offsetHeight;
-    const startL = parseFloat(pane.style.left) || 0;
-    const startT = parseFloat(pane.style.top) || 0;
+    const { left: startL, top: startT } = pane.getBoundingClientRect();
     const minW = 400;
     const minH = 300;
 
     const onMove = (moveEvent: MouseEvent): void => {
       const dx = moveEvent.clientX - startX;
       const dy = moveEvent.clientY - startY;
+      pane.style.translate = 'none';
+      pane.style.left = `${startL}px`;
+      pane.style.top = `${startT}px`;
       if (dir.includes('e')) pane.style.width = `${Math.max(minW, startW + dx)}px`;
       if (dir.includes('w')) {
         const w = Math.max(minW, startW - dx);
@@ -184,6 +193,7 @@ export function EntityDialog({ title, children, onCloseRequested }: EntityDialog
           {/* 标题栏（拖拽手柄 + 全屏切换 + 关闭） */}
           <div className='border-base-300 flex shrink-0 items-center justify-between border-b px-4 py-2'>
             <span
+              id={dialog.titleId}
               className='flex-1 cursor-grab touch-none text-base font-semibold select-none active:cursor-grabbing'
               onPointerDown={onTitlePointerDown}
               onPointerMove={onTitlePointerMove}
@@ -194,7 +204,7 @@ export function EntityDialog({ title, children, onCloseRequested }: EntityDialog
               {title}
             </span>
             <div className='flex items-center gap-1'>
-              <button
+              <Button
                 className='btn btn-ghost btn-xs btn-square'
                 aria-label={isFullscreen ? t('text.0f1505b6ad') : t('text.22ea3f47fe')}
                 type='button'
@@ -208,8 +218,8 @@ export function EntityDialog({ title, children, onCloseRequested }: EntityDialog
                     <path d='M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7' />
                   </svg>
                 }
-              </button>
-              <button
+              </Button>
+              <Button
                 className='btn btn-ghost btn-xs btn-square'
                 aria-label={t('common.close')}
                 type='button'
@@ -218,7 +228,7 @@ export function EntityDialog({ title, children, onCloseRequested }: EntityDialog
                 <svg className='h-4 w-4' fill='none' stroke='currentColor' strokeWidth='2' viewBox='0 0 24 24'>
                   <path d='M18 6 6 18M6 6l12 12' />
                 </svg>
-              </button>
+              </Button>
             </div>
           </div>
         </>

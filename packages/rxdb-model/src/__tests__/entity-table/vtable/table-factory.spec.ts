@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment happy-dom
+import { I18n } from '@aiao/rxdb-i18n';
+import type { ListTableConstructorOptions } from '@visactor/vtable';
+import { describe, expect, it, vi } from 'vitest';
 import {
   _resetEditorRegistry,
   buildTableOptions,
@@ -6,6 +9,36 @@ import {
   ensureBaseEditorRegistered,
   registerEditor
 } from '../../../entity-table/vtable/table-factory.js';
+import { modelEnMessages, modelMessages } from '../../../messages.js';
+
+vi.mock('@visactor/vtable', async importOriginal => ({
+  ...(await importOriginal<typeof import('@visactor/vtable')>()),
+  ListTable: class {
+    readonly #listeners = new Map<string, (event: object) => void>();
+    readonly colCount = 0;
+
+    constructor(
+      _container: HTMLElement,
+      private readonly options: ListTableConstructorOptions
+    ) {}
+
+    on(event: string, listener: (event: object) => void): void {
+      this.#listeners.set(event, listener);
+    }
+
+    fireListeners(event: string, payload: object): void {
+      this.#listeners.get(event)?.(payload);
+    }
+
+    getBodyColumnDefine(col: number) {
+      return this.options.columns?.[col];
+    }
+
+    release(): void {
+      this.#listeners.clear();
+    }
+  }
+}));
 
 describe('ensureBaseEditorRegistered', () => {
   it('does not throw on first call', () => {
@@ -68,7 +101,52 @@ describe('registerEditor', () => {
 });
 
 describe('createListTable', () => {
-  it('is a function', () => {
-    expect(typeof createListTable).toBe('function');
+  const readonlyRecord = { id: '1', name: 'test', _readonly: true };
+  const doubleClick = {
+    col: 0,
+    row: 1,
+    cellLocation: 'body',
+    field: 'name',
+    originData: readonlyRecord,
+    target: undefined
+  } as const;
+  const setup = (locale = 'zh-Hans') => {
+    const container = document.createElement('div');
+    const i18n = new I18n({
+      locale,
+      catalogs: [...modelMessages, { locale: 'en', namespace: 'rxdb-model', messages: modelEnMessages }]
+    });
+    const columns = [
+      { field: 'name', title: 'Name', editor: 'input-editor' },
+      { field: 'id', title: 'ID', _readonly: true }
+    ];
+    const notify = vi.fn();
+    const table = createListTable(container, [readonlyRecord], columns, false, undefined, i18n, notify);
+    return { table, notify };
+  };
+
+  it.each([
+    ['zh-Hans', '此记录仅可查看，无法编辑。'],
+    ['en', 'This record is read-only and cannot be edited.']
+  ])('notifies the host in %s when a read-only record is double-clicked', (locale, message) => {
+    const { table, notify } = setup(locale);
+    table.fireListeners('dblclick_cell', doubleClick);
+    expect(notify).toHaveBeenCalledExactlyOnceWith(message);
+    table.release();
+  });
+
+  it.each([
+    ['可编辑行', { originData: { id: '2', name: 'edit' } }],
+    ['列头', { row: 0, cellLocation: 'columnHeader' }],
+    ['系统列', { col: 1, field: 'id' }],
+    ['行号', { field: undefined }],
+    ['分组行', { originData: { ...readonlyRecord, vtableMerge: true } }],
+    ['新增行', { originData: { ...readonlyRecord, _isAddRow: true } }],
+    ['表格空白处', { originData: undefined }]
+  ] as const)('双击%s时不弹 Toast', (_name, event) => {
+    const { table, notify } = setup();
+    table.fireListeners('dblclick_cell', { ...doubleClick, ...event });
+    expect(notify).not.toHaveBeenCalled();
+    table.release();
   });
 });

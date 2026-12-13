@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { PanelLeftClose as PanelLeftCloseIcon, PanelLeftOpen as PanelLeftOpenIcon } from '@lucide/vue';
+import { Button } from '@ui-sdk/vue/button';
 import { computed } from 'vue';
 import { useAdminShell, useAdminStore, useAdminText } from '../context.js';
 import type { RenderMenuExtra, SidebarProps } from '../types.js';
@@ -17,6 +18,10 @@ defineSlots<{
   'brand-icon'?(): unknown;
   /** 菜单项右侧附加内容（徽标、计数）。 */
   'menu-extra'?: RenderMenuExtra;
+  /** 替代品牌区的内容。 */
+  start?(): unknown;
+  /** 替代侧栏底部折叠开关的内容。 */
+  end?(): unknown;
 }>();
 
 const shell = useAdminShell();
@@ -53,7 +58,10 @@ const onEnter = (): void => {
         @mouseenter="onEnter"
         @mouseleave="shell.ui.setHoverExpanded(false)"
       >
-        <Brand v-if="!layout.brandInHeader">
+        <template v-if="$slots.start">
+          <slot name="start" />
+        </template>
+        <Brand v-else-if="!layout.brandInHeader">
           <template
             v-if="$slots['brand-icon']"
             #icon
@@ -77,11 +85,16 @@ const onEnter = (): void => {
             </template>
           </MenuTree>
         </div>
+        <template v-if="$slots.end">
+          <div class="admin-sidebar-footer">
+            <slot name="end" />
+          </div>
+        </template>
         <div
-          v-if="!mobile"
+          v-else-if="!mobile"
           class="admin-sidebar-footer"
         >
-          <button
+          <Button
             type="button"
             class="btn btn-ghost btn-sm btn-square"
             :aria-label="collapsed ? t('layout.expand') : t('layout.collapse')"
@@ -98,7 +111,7 @@ const onEnter = (): void => {
               v-else
               :size="16"
             />
-          </button>
+          </Button>
         </div>
         <SidebarResizer v-if="prefs.sidebar.draggable && !collapsed && !mobile" />
       </aside>

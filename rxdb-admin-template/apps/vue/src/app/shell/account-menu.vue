@@ -1,0 +1,48 @@
+<script setup lang="ts">
+/** 外壳顶栏右侧的全局账号菜单（只显示头像，D-26）：邮箱与登录状态、「此设备上的数据」（ADMIN-US-234）与退出账号；本机工作台库已下线，没有本机数据的入口（ADMIN-US-267）。 */
+import { mountAccount } from '@rxdb-admin-template/collaboration/auth';
+import { onMounted, onUnmounted, useTemplateRef, watch } from 'vue';
+import { appConfig } from '../app-config';
+import { workbenchShell } from './workbench-shell';
+
+/** 是否挂在侧栏：账号菜单的弹出位置随之切换（侧栏账号块弹出在上方，顶栏头像弹出在下方）。 */
+const props = withDefaults(defineProps<{ readonly sidebar?: boolean }>(), { sidebar: false });
+
+const host = useTemplateRef<HTMLSpanElement>('host');
+let dispose: (() => void) | undefined;
+const mount = (): void => {
+  if (host.value)
+    dispose = mountAccount(host.value, {
+      translate: (key, values) => workbenchShell.i18n.t(key, values),
+      subscribeLanguage: listener => {
+        const sub = workbenchShell.i18n.changes$.subscribe(listener);
+        return () => sub.unsubscribe();
+      },
+      navigate: url => workbenchShell.navigate(url),
+      placement: props.sidebar ? 'sidebar' : 'header',
+      currentUrl: () => `${window.location.pathname}${window.location.search}${window.location.hash}`,
+      // 长期未推送提醒的阈值天数（ADMIN-US-234 AC#8）
+      staleDays: appConfig.staleUnpushedDays,
+      // 「此设备上的数据」（ADMIN-US-234）：工作台库的移除入口按需加载，不进首屏
+      deviceData: {
+        teamDatabase: () => import('../rxdb/team-database').then(module => module.createTeamDatabase)
+      }
+    });
+};
+onMounted(mount);
+// 挂载位置变化（换插槽）时重新挂载，弹出位置跟着走
+watch(
+  () => props.sidebar,
+  () => {
+    dispose?.();
+    mount();
+  }
+);
+onUnmounted(() => dispose?.());
+</script>
+<template>
+  <span
+    ref="host"
+    :class="sidebar ? 'workbench-account-trigger' : undefined"
+  ></span>
+</template>

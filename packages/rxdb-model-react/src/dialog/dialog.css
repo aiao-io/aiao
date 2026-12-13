@@ -10,6 +10,10 @@
 }
 
 .rxdb-dialog-pane {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
   display: flex;
   flex-direction: column;
   overflow: hidden;

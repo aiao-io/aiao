@@ -13,6 +13,7 @@ import { useModelI18n } from '../i18n';
  * - 边缘拖拽缩放与标题拖拽走真实 mousedown / mousemove / mouseup 事件链，最小宽高 400 / 300。
  */
 import { inject, onBeforeUnmount, onMounted, ref } from 'vue';
+import { Button } from '@ui-sdk/vue/button';
 import { ENTITY_DIALOG_CONTEXT } from './dialog-context';
 
 const props = defineProps<{
@@ -34,7 +35,8 @@ const isFullscreen = ref(false);
 
 let pane: HTMLElement | null = null;
 let resizing = false;
-let savedPaneState: { left: string; top: string; width: string; height: string } | null = null;
+let savedPaneState: Pick<CSSStyleDeclaration, 'left' | 'top' | 'width' | 'height' | 'maxHeight' | 'translate'> | null =
+  null;
 
 /** 拖拽（标题栏把手）活动句柄，卸载时收尾。 */
 let dragCleanup: (() => void) | null = null;
@@ -52,7 +54,6 @@ const toggleFullscreen = (): void => {
   const wasFullscreen = isFullscreen.value;
   isFullscreen.value = !wasFullscreen;
   const fullscreen = !wasFullscreen;
-  // 与 Angular 同语义：pane 由 rAF 的 initFixedPane 缓存，未初始化时只切换状态
   const currentPane = pane;
   if (!currentPane) return;
 
@@ -61,18 +62,19 @@ const toggleFullscreen = (): void => {
       left: currentPane.style.left,
       top: currentPane.style.top,
       width: currentPane.style.width,
-      height: currentPane.style.height
+      height: currentPane.style.height,
+      maxHeight: currentPane.style.maxHeight,
+      translate: currentPane.style.translate
     };
     currentPane.style.left = '0';
     currentPane.style.top = '0';
     currentPane.style.width = '100vw';
     currentPane.style.height = '100vh';
+    currentPane.style.maxHeight = 'none';
+    currentPane.style.translate = 'none';
   } else {
     if (savedPaneState) {
-      currentPane.style.left = savedPaneState.left;
-      currentPane.style.top = savedPaneState.top;
-      currentPane.style.width = savedPaneState.width;
-      currentPane.style.height = savedPaneState.height;
+      Object.assign(currentPane.style, savedPaneState);
       savedPaneState = null;
     }
   }
@@ -89,14 +91,16 @@ const startResize = (e: MouseEvent, dir: string): void => {
   const startY = e.clientY;
   const startW = currentPane.offsetWidth;
   const startH = currentPane.offsetHeight;
-  const startL = parseFloat(currentPane.style.left) || 0;
-  const startT = parseFloat(currentPane.style.top) || 0;
+  const { left: startL, top: startT } = currentPane.getBoundingClientRect();
   const minW = 400;
   const minH = 300;
 
   const onMove = (ev: MouseEvent): void => {
     const dx = ev.clientX - startX;
     const dy = ev.clientY - startY;
+    currentPane.style.translate = 'none';
+    currentPane.style.left = `${startL}px`;
+    currentPane.style.top = `${startT}px`;
     if (dir.includes('e')) currentPane.style.width = Math.max(minW, startW + dx) + 'px';
     if (dir.includes('w')) {
       const w = Math.max(minW, startW - dx);
@@ -127,12 +131,12 @@ const startDrag = (e: MouseEvent): void => {
   e.preventDefault();
   const startX = e.clientX;
   const startY = e.clientY;
-  const startL = parseFloat(currentPane.style.left) || 0;
-  const startT = parseFloat(currentPane.style.top) || 0;
+  const { left: startL, top: startT } = currentPane.getBoundingClientRect();
 
   const onMove = (ev: MouseEvent): void => {
     const maxLeft = Math.max(0, window.innerWidth - currentPane.offsetWidth);
     const maxTop = Math.max(0, window.innerHeight - currentPane.offsetHeight);
+    currentPane.style.translate = 'none';
     currentPane.style.left = Math.min(maxLeft, Math.max(0, startL + ev.clientX - startX)) + 'px';
     currentPane.style.top = Math.min(maxTop, Math.max(0, startT + ev.clientY - startY)) + 'px';
   };
@@ -146,23 +150,11 @@ const startDrag = (e: MouseEvent): void => {
   document.addEventListener('mouseup', onUp);
 };
 
-/** 固定 pane：把面板钉在当前布局位置（等价 Angular 的 #initFixedPane）。 */
-const initFixedPane = (): void => {
-  const currentPane = findPane();
-  if (!currentPane) return;
-  pane = currentPane;
-  const rect = currentPane.getBoundingClientRect();
-  currentPane.style.position = 'fixed';
-  currentPane.style.left = rect.left + 'px';
-  currentPane.style.top = rect.top + 'px';
-  currentPane.style.margin = '0';
-  currentPane.style.maxWidth = 'none';
-  currentPane.style.maxHeight = 'none';
-};
-
 onMounted(() => {
   if (!isInDialog) return;
-  requestAnimationFrame(() => initFixedPane());
+  requestAnimationFrame(() => {
+    pane = findPane();
+  });
 });
 
 onBeforeUnmount(() => {
@@ -226,6 +218,7 @@ defineExpose({
       class="border-base-300 flex shrink-0 items-center justify-between border-b px-4 py-2"
     >
       <span
+        :id="dialogContext?.titleId"
         class="flex-1 cursor-grab text-base font-semibold select-none active:cursor-grabbing"
         @mousedown="startDrag"
       >
@@ -233,7 +226,7 @@ defineExpose({
       </span>
       <div class="flex items-center gap-1">
         <!-- Fullscreen Toggle -->
-        <button
+        <Button
           class="btn btn-ghost btn-xs btn-square"
           :aria-label="isFullscreen ? t('text.0f1505b6ad') : t('text.22ea3f47fe')"
           type="button"
@@ -259,9 +252,9 @@ defineExpose({
           >
             <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
           </svg>
-        </button>
+        </Button>
         <!-- Close -->
-        <button
+        <Button
           class="btn btn-ghost btn-xs btn-square"
           :aria-label="t('common.close')"
           type="button"
@@ -276,7 +269,7 @@ defineExpose({
           >
             <path d="M18 6 6 18M6 6l12 12" />
           </svg>
-        </button>
+        </Button>
       </div>
     </div>
 
@@ -290,6 +283,7 @@ defineExpose({
   display: flex;
   flex-direction: column;
   height: 100%;
+  max-height: inherit;
   overflow: hidden;
   background-color: var(--color-base-100);
   border-radius: var(--radius-md);

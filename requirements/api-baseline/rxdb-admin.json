@@ -50,6 +50,22 @@
         "kind": "value"
       },
       {
+        "name": "bindDockedPanel",
+        "kind": "value"
+      },
+      {
+        "name": "bindSortableList",
+        "kind": "value"
+      },
+      {
+        "name": "bindTabbarDrag",
+        "kind": "value"
+      },
+      {
+        "name": "bindTabbarOverflow",
+        "kind": "value"
+      },
+      {
         "name": "BootstrapScriptOptions",
         "kind": "type"
       },
@@ -88,6 +104,10 @@
       {
         "name": "builtinCommands",
         "kind": "value"
+      },
+      {
+        "name": "BuiltinWidgetKey",
+        "kind": "type"
       },
       {
         "name": "cityOf",
@@ -178,6 +198,10 @@
         "kind": "value"
       },
       {
+        "name": "createWidgetCatalog",
+        "kind": "value"
+      },
+      {
         "name": "DAISYUI_THEMES",
         "kind": "value"
       },
@@ -216,6 +240,10 @@
       {
         "name": "diffPreferences",
         "kind": "value"
+      },
+      {
+        "name": "DockedPanelOptions",
+        "kind": "type"
       },
       {
         "name": "DrawerModelInput",
@@ -290,12 +318,32 @@
         "kind": "value"
       },
       {
+        "name": "HEADER_COMPACT_BELOW_REM",
+        "kind": "value"
+      },
+      {
+        "name": "HEADER_MINIMAL_BELOW_REM",
+        "kind": "value"
+      },
+      {
+        "name": "HeaderDensity",
+        "kind": "type"
+      },
+      {
+        "name": "headerDensityOf",
+        "kind": "value"
+      },
+      {
         "name": "HEX_COLOR_PATTERN",
         "kind": "value"
       },
       {
         "name": "ImportResult",
         "kind": "type"
+      },
+      {
+        "name": "isBuiltinWidget",
+        "kind": "value"
       },
       {
         "name": "isRecord",
@@ -394,7 +442,19 @@
         "kind": "value"
       },
       {
+        "name": "moveHiddenWidget",
+        "kind": "value"
+      },
+      {
         "name": "moveVisibleWidget",
+        "kind": "value"
+      },
+      {
+        "name": "moveWidgetToHidden",
+        "kind": "value"
+      },
+      {
+        "name": "moveWidgetToVisible",
         "kind": "value"
       },
       {
@@ -407,6 +467,10 @@
       },
       {
         "name": "nextThemeName",
+        "kind": "value"
+      },
+      {
+        "name": "observeHeaderDensity",
         "kind": "value"
       },
       {
@@ -678,6 +742,22 @@
         "kind": "both"
       },
       {
+        "name": "SortableAxis",
+        "kind": "type"
+      },
+      {
+        "name": "SortableListOptions",
+        "kind": "type"
+      },
+      {
+        "name": "SortableListSink",
+        "kind": "type"
+      },
+      {
+        "name": "SortableMove",
+        "kind": "type"
+      },
+      {
         "name": "splitHighlight",
         "kind": "value"
       },
@@ -704,6 +784,10 @@
       {
         "name": "TABBAR_STYLES",
         "kind": "value"
+      },
+      {
+        "name": "TabbarOverflow",
+        "kind": "type"
       },
       {
         "name": "TabbarPersist",
@@ -828,6 +912,18 @@
       {
         "name": "webCryptoHasher",
         "kind": "value"
+      },
+      {
+        "name": "WidgetCatalog",
+        "kind": "type"
+      },
+      {
+        "name": "WidgetDefinition",
+        "kind": "type"
+      },
+      {
+        "name": "WidgetInfo",
+        "kind": "type"
       },
       {
         "name": "WidgetKey",

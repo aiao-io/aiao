@@ -1,0 +1,38 @@
+@import 'tailwindcss';
+@import '@aiao/rxdb-model-angular/tailwind.css';
+@import '@aiao/rxdb-admin-angular/tailwind.css';
+@import '@aiao/rxdb-admin/admin.css';
+@import '@rxdb-admin-template/collaboration/tailwind.css';
+
+@plugin 'daisyui/index.js' {
+  themes:
+    light --default,
+    dark --prefersdark,
+    cupcake,
+    emerald,
+    corporate,
+    retro,
+    nord,
+    dracula,
+    night,
+    business;
+  root: ':is(:host, :root)';
+}
+
+@utility page-host {
+  @apply bg-base-100 flex h-full flex-col;
+}
+
+/* Tailwind v4 preflight 不再给裸 button 设手形，无 daisyUI .btn 类的按钮与 summary 触发器会退回默认箭头；禁用态由更高层的 DaisyUI 规则保持 not-allowed */
+@layer base {
+  button:not(:disabled):not([aria-disabled='true']),
+  summary {
+    cursor: pointer;
+  }
+}
+
+html,
+body,
+app-root {
+  height: 100%;
+}

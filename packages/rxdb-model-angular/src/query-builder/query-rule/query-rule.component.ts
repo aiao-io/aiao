@@ -11,6 +11,7 @@ import {
   signal,
   untracked
 } from '@angular/core';
+import { Button } from '@ui-sdk/angular/button';
 import { useModelI18n } from '../../i18n';
 import { DEFAULT_QUERY_BUILDER_THEME } from '../theme/default-query-builder-theme';
 import { QUERY_BUILDER_THEME } from '../theme/query-builder-theme.token';
@@ -35,10 +36,10 @@ export type UIRuleWithWhere = UIRule & {
 @Component({
   selector: 'rxdb-query-rule',
   standalone: true,
-  imports: [CommonModule, NgComponentOutlet],
+  imports: [Button, CommonModule, NgComponentOutlet],
   template: `
-    <div class="rxdb-query-rule group flex flex-col rounded p-1">
-      <div class="flex flex-wrap items-center gap-2">
+    <div class="rxdb-query-rule group flex flex-col rounded p-1" [attr.data-rxdb-query-item]="rule().id">
+      <div class="rxdb-query-rule-row flex flex-wrap items-center gap-2">
         <ng-container [ngComponentOutlet]="theme.fieldSelector" [ngComponentOutletInputs]="fieldSelectorInputs()" />
         <ng-container
           [ngComponentOutlet]="theme.operatorSelector"
@@ -49,8 +50,9 @@ export type UIRuleWithWhere = UIRule & {
             <button
               class="btn btn-ghost btn-xs"
               [title]="t('text.d7efba02db')"
-              (click)="onAddSubcondition()"
+              (action)="onAddSubcondition()"
               type="button"
+              uiButton
             >
               {{ t('text.cfd02b3e86') }}
             </button>
@@ -61,8 +63,9 @@ export type UIRuleWithWhere = UIRule & {
         <button
           class="btn btn-ghost btn-xs btn-square text-base-content/30 hover:text-error ml-auto"
           [title]="t('text.96d7b159d2')"
-          (click)="onRemove()"
+          (action)="onRemove()"
           type="button"
+          uiButton
         >
           ✕
         </button>

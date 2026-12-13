@@ -19,6 +19,14 @@ export type {
 
 // VTable 基础设施
 export {
+  EntityRowNavigator,
+  createEntityRowNavigator,
+  describeEntityRow,
+  type EntityRowActionIcon,
+  type EntityRowNavigatorOptions,
+  type RestoreRowFocusOptions
+} from './vtable/row-navigator.js';
+export {
   TableClipboardManager,
   applyClipboard,
   applySystemText,
@@ -39,6 +47,7 @@ export { handleTableKeydown, type KeyboardHandlerContext } from './vtable/table-
 export {
   collectReorderedIds,
   patchDragIconForReadonlyRows,
+  preserveActionsColumnWidthOnResize,
   syncHeaderSortIcon,
   updateTableRecords,
   type HeaderSortClick
@@ -89,12 +98,14 @@ export {
   disabledEditorForReadonly,
   formatDateValue,
   getCellRecord,
+  getRowActions,
   isReadonly,
   isReadonlyOrAddRow,
   makeDeleteIcons,
   makeEditorForReadonly,
   parsePropertyColumnValue,
   switchDisabledForReadonly,
+  type EntityRowAction,
   type KVSchemaEntry,
   type PropertyColumnConfig,
   type PropertyTypeString,

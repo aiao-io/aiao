@@ -1,6 +1,7 @@
-import { findMenuPath, type MenuNode } from '@aiao/rxdb-admin';
+import { findMenuPath, observeHeaderDensity, type MenuNode, type WidgetKey } from '@aiao/rxdb-admin';
+import { Button } from '@ui-sdk/react/button';
 import { ChevronDown, Menu } from 'lucide-react';
-import type { ReactElement, ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import { useAdminShell, useAdminStore, useAdminText } from '../context.js';
 import { HeaderWidgets } from '../widgets/header-widgets.js';
 import { interceptNavigation } from './menu-tree.js';
@@ -129,6 +130,14 @@ export function Breadcrumb(): ReactElement | null {
 
 /** {@link Header} 的属性。 */
 export interface HeaderProps {
+  /** 只要显示侧栏，就在顶栏保留开关。 */
+  readonly alwaysToggleSidebar?: boolean;
+  /** 显式控制菜单开关的显示（覆盖 {@link alwaysToggleSidebar} 的推导）；移动端始终显示。 */
+  readonly menuToggle?: boolean;
+  /** 已移到其他区域的部件。 */
+  readonly hiddenWidgets?: readonly WidgetKey[];
+  /** 渲染应用登记的自定义顶栏部件（`AdminShellOptions.widgets`），按偏好里的顺序夹在内置部件之间。 */
+  readonly renderWidget?: (key: WidgetKey) => ReactNode;
   /** 菜单树（顶部导航模式渲染为水平菜单）。 */
   readonly menu: readonly Node[];
   /** 品牌图标。 */
@@ -144,26 +153,43 @@ export interface HeaderProps {
  * @param props - 菜单与扩展槽。
  * @returns 顶栏元素；内容最大化时为空。
  */
-export function Header({ menu, brandIcon, start, end }: HeaderProps): ReactElement | null {
+export function Header({
+  menu,
+  brandIcon,
+  start,
+  end,
+  alwaysToggleSidebar,
+  menuToggle,
+  hiddenWidgets,
+  renderWidget
+}: HeaderProps): ReactElement | null {
   const shell = useAdminShell();
   const t = useAdminText();
   const layout = useAdminStore(shell.layout);
   const ui = useAdminStore(shell.ui);
   const prefs = useAdminStore(shell.preferences);
   const isDark = useAdminStore(shell.theme.isDark);
+  const header = useRef<HTMLElement>(null);
+  // 顶栏的宽度会被侧栏与停靠的偏好面板挤窄：按它自己的宽度（而不是视口）回报疏密档
+  useLayoutEffect(() => {
+    const element = header.current;
+    return element ? observeHeaderDensity(element, density => shell.ui.setHeaderDensity(density)) : undefined;
+  }, [shell, layout.showHeader]);
   if (!layout.showHeader) return null;
   const semiDark = layout.semiDarkHeader && !isDark ? shell.theme.darkName : undefined;
   const expanded = shell.isMobile.value ? ui.drawerOpen : !layout.sidebarCollapsed;
 
   return (
     <header
+      ref={header}
       className='admin-header'
+      data-density={ui.headerDensity}
       data-menu-align={prefs.header.menuAlign}
       data-theme={semiDark}
       data-testid='admin-header'
     >
-      {layout.showMenuToggle && (
-        <button
+      {(layout.showMenuToggle || ((menuToggle ?? alwaysToggleSidebar) && layout.showSidebar)) && (
+        <Button
           type='button'
           className='btn btn-ghost btn-sm btn-square'
           aria-label={t('layout.toggleMenu')}
@@ -173,14 +199,17 @@ export function Header({ menu, brandIcon, start, end }: HeaderProps): ReactEleme
           onClick={() => shell.toggleSidebar()}
         >
           <Menu size={18} />
-        </button>
+        </Button>
       )}
       {layout.brandInHeader && <Brand icon={brandIcon} />}
       {layout.headerMenu && <HeaderMenu nodes={menu} />}
       {layout.showBreadcrumb && <Breadcrumb />}
       <div className='admin-header-spacer' />
       {start}
-      <HeaderWidgets />
+      <HeaderWidgets
+        {...(hiddenWidgets ? { hidden: hiddenWidgets } : {})}
+        {...(renderWidget ? { renderWidget } : {})}
+      />
       {end}
     </header>
   );

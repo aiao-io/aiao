@@ -19,17 +19,18 @@ import type {
   EntityTableRecord,
   HeaderPositionChange,
   PendingWrite,
+  RestoreRowFocusOptions,
   RowMoveEvent
 } from '@aiao/rxdb-model';
 import {
   CellTooltipManager,
-  ROW_SERIES_COL_OFFSET,
-  TableClipboardManager,
   collectDeleteWrites,
   collectReorderedIds,
   completeTableEdit,
+  createEntityRowNavigator,
   createListTable,
   createTheme,
+  EntityRowNavigator,
   getCSSVariables,
   handleTableKeydown,
   isDocumentDarkMode,
@@ -38,12 +39,15 @@ import {
   patchDragIconForReadonlyRows,
   readRowMove,
   restoreTableRecords,
+  ROW_SERIES_COL_OFFSET,
   setCellSwitchState,
   setRowDragEnabled,
   syncHeaderSortIcon,
+  TableClipboardManager,
   updateTableRecords,
   changeCellValue as vtChangeCellValue
 } from '@aiao/rxdb-model';
+import { createToaster, Toast, ToastRegion, ToastTitle } from '@ui-sdk/react/toast';
 import type { ListTable, ListTableConstructorOptions } from '@visactor/vtable';
 import { forwardRef, useContext, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
 import { ENTITY_TABLE_CONFIG } from './config';
@@ -84,9 +88,9 @@ export interface EntityTableProps {
   emptyState?: ReactNode;
   /** 单元格变更。 */
   onCellChanged?: (event: CellChangeEvent) => void;
-  /** 行删除（delete-action 图标）。 */
+  /** 行删除（delete-action 图标，或行级键盘入口的删除按钮）。 */
   onRowDeleted?: (record: EntityTableRecord) => void;
-  /** 非删除类图标点击。 */
+  /** 非删除类图标点击（行级键盘入口的 Enter 与查看按钮交出 `view-action`）。 */
   onIconClicked?: (event: { name: string; record: EntityTableRecord }) => void;
   /** 批量变更（剪贴板粘贴 / Delete 清空）。 */
   onBatchUpdated?: (mutations: BatchChangeItem[]) => void;
@@ -136,6 +140,9 @@ export const EntityTable = forwardRef<EntityTableHandle, EntityTableProps>(funct
   const config = useContext(ENTITY_TABLE_CONFIG);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  /** 行级键盘入口的宿主：在画布挂载容器之外，键盘事件不进画布的 keydown 处理（US-546）。 */
+  const rowNavHostRef = useRef<HTMLDivElement>(null);
+  const rowNavigatorRef = useRef<EntityRowNavigator | null>(null);
   const tableRef = useRef<ListTable | null>(null);
   const prevColumnsRef = useRef<ListTableConstructorOptions['columns'] | null>(null);
   const prevRecordsRef = useRef<EntityTableRecord[] | null>(null);
@@ -149,6 +156,7 @@ export const EntityTable = forwardRef<EntityTableHandle, EntityTableProps>(funct
   const configRef = useRef(config);
 
   const [tableReady, setTableReady] = useState(false);
+  const [readonlyEditToast] = useState(() => createToaster({ duration: 3000 }));
   const [cellTooltip, setCellTooltip] = useState<CellTooltipState | null>(null);
   const [headerHeight, setHeaderHeight] = useState(40);
   const [detectedDarkMode, setDetectedDarkMode] = useState(false);
@@ -243,6 +251,7 @@ export const EntityTable = forwardRef<EntityTableHandle, EntityTableProps>(funct
     }
     const table = tableRef.current;
     if (!table) return;
+    rowNavigatorRef.current?.update(records, columns as Record<string, unknown>[]);
     const columnsChanged = columns !== prevColumnsRef.current;
     if (columnsChanged) {
       updateTableRecords(table, records, prevColumnsRef.current ?? columns, columns);
@@ -273,7 +282,8 @@ export const EntityTable = forwardRef<EntityTableHandle, EntityTableProps>(funct
       columnDefs,
       resolvedDarkModeRef.current,
       current.tableOptions,
-      modelI18n
+      modelI18n,
+      message => readonlyEditToast.info(message, { id: 'readonly-edit' })
     );
     tableRef.current = table;
     prevRecordsRef.current = current.records;
@@ -301,10 +311,17 @@ export const EntityTable = forwardRef<EntityTableHandle, EntityTableProps>(funct
     table.on('icon_click', (args: { name: string; col: number; row: number }) => {
       completeTableEdit(table);
       const record = table.getRecordByCell(args.col, args.row) as EntityTableRecord | undefined;
-      if (!record) return;
-      if (args.name === 'delete-action') propsRef.current.onRowDeleted?.(record);
-      else propsRef.current.onIconClicked?.({ name: args.name, record });
+      if (record) dispatchIcon(args.name, record);
     });
+    rowNavigatorRef.current = createEntityRowNavigator({
+      host: rowNavHostRef.current!,
+      table,
+      idField: current.idField,
+      i18n: modelI18n,
+      onAction: (name, record) => dispatchIcon(name, record),
+      loadMore: () => requestMore()
+    });
+    rowNavigatorRef.current.update(current.records, columnDefs as Record<string, unknown>[]);
     table.on('mouseenter_cell', (args: { col: number; row: number }) => showCellError(args.col, args.row));
     table.on('mouseleave_cell', () => {
       const tooltip = tooltipRef.current ?? (tooltipRef.current = new CellTooltipManager());
@@ -332,9 +349,7 @@ export const EntityTable = forwardRef<EntityTableHandle, EntityTableProps>(funct
         (args.scrollRatioY ?? 0) > 0.9 &&
         !propsRef.current.loadingMore
       ) {
-        const fn = propsRef.current.loadMore;
-        if (fn) fn();
-        else propsRef.current.onScrollNearBottom?.();
+        requestMore();
       }
     });
 
@@ -353,6 +368,19 @@ export const EntityTable = forwardRef<EntityTableHandle, EntityTableProps>(funct
       );
     containerKeydownHandlerRef.current = keydownHandler;
     container.addEventListener('keydown', keydownHandler);
+  }
+
+  /** 行内操作分发：画布图标点击与行级键盘入口走同一条路径。 */
+  function dispatchIcon(name: string, record: EntityTableRecord): void {
+    if (name === 'delete-action') propsRef.current.onRowDeleted?.(record);
+    else propsRef.current.onIconClicked?.({ name, record });
+  }
+
+  /** 请求下一批：优先 loadMore，未提供时输出 onScrollNearBottom。 */
+  function requestMore(): void {
+    const fn = propsRef.current.loadMore;
+    if (fn) fn();
+    else propsRef.current.onScrollNearBottom?.();
   }
 
   function getClipboard(): TableClipboardManager {
@@ -451,6 +479,9 @@ export const EntityTable = forwardRef<EntityTableHandle, EntityTableProps>(funct
         const table = tableRef.current;
         const records = prevRecordsRef.current;
         if (table && records) restoreTableRecords(table, records, committedRecordsRef.current);
+      },
+      restoreRowFocus(options?: RestoreRowFocusOptions): void {
+        rowNavigatorRef.current?.restoreFocus(options);
       }
     }),
     []
@@ -460,11 +491,14 @@ export const EntityTable = forwardRef<EntityTableHandle, EntityTableProps>(funct
   useEffect(() => {
     const container = containerRef.current;
     return () => {
+      readonlyEditToast.dismiss();
       tooltipRef.current?.cleanup();
       if (containerKeydownHandlerRef.current) {
         container?.removeEventListener('keydown', containerKeydownHandlerRef.current);
       }
       resizeObserverRef.current?.disconnect();
+      rowNavigatorRef.current?.destroy();
+      rowNavigatorRef.current = null;
       if (tableRef.current) {
         completeTableEdit(tableRef.current);
         tableRef.current.release();
@@ -474,11 +508,19 @@ export const EntityTable = forwardRef<EntityTableHandle, EntityTableProps>(funct
       // 时初始化 effect 读到的是最新一帧，不复位则守卫恒为 false、表格永不重建
       setTableReady(false);
     };
-  }, []);
+  }, [readonlyEditToast]);
 
   return (
     <div className='rxdb-entity-table relative h-full w-full overflow-hidden'>
       <div className='absolute inset-0' ref={containerRef} />
+      <div className='rxdb-row-nav-host' ref={rowNavHostRef} />
+      <ToastRegion toaster={readonlyEditToast} side='top' align='center' shortcut={null} className='px-3 pt-3'>
+        {() => (
+          <Toast className='alert alert-info px-4 py-2 text-sm shadow-lg' data-testid='readonly-edit-toast'>
+            <ToastTitle />
+          </Toast>
+        )}
+      </ToastRegion>
       {records.length === 0 && !loading && (
         <div
           className='text-base-content/40 absolute inset-x-0 bottom-0 flex items-center justify-center text-sm'

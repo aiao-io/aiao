@@ -33,7 +33,9 @@ const diffOf = (
 describe('只有 HEAD ↔ 工作树 一条轴（FR-005、硬裁决 2）', () => {
   it('WorkingTreeDiffOptions 的键集是封闭的，不含任何指向第二个比较端的入参', () => {
     // 键集而不是点名：点名只能挡住 from / to / base / target 这几个想得到的名字。
-    expectTypeOf<keyof WorkingTreeDiffOptions>().toEqualTypeOf<'granularity' | 'entities' | 'limit' | 'cursor'>();
+    expectTypeOf<keyof WorkingTreeDiffOptions>().toEqualTypeOf<
+      'granularity' | 'entities' | 'limit' | 'cursor' | 'commitLimit'
+    >();
   });
 
   it('运行期传入第二条轴的入参也不会被认领', async () => {

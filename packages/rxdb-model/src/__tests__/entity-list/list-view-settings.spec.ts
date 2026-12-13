@@ -78,12 +78,24 @@ describe('列表配置弹层与字段拖拽', () => {
 
   it('指针拖拽可跨多行重排，松手后清除拖拽提示', () => {
     const handle = root.querySelector<HTMLElement>('[data-list-view-drag="id"]')!;
+    vi.spyOn(handle.parentElement!, 'getBoundingClientRect').mockReturnValue(rect(0, 100, 320, 40));
     handle.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientY: 120 }));
     window.dispatchEvent(new PointerEvent('pointermove', { clientY: 200 }));
-    expect(root.querySelectorAll('[data-drop-target="true"]')).toHaveLength(1);
+    const rows = [...root.querySelectorAll<HTMLElement>('[data-list-view-field]')];
+    const placeholder = root.querySelector<HTMLElement>('[data-rxdb-drop-placeholder]');
+    expect(placeholder?.style.top).toBe('80px');
+    expect(placeholder?.style.height).toBe('40px');
+    const preview = root.querySelector<HTMLElement>('[data-rxdb-drag-preview]');
+    expect(preview?.textContent).toBe('id');
+    expect(preview?.inert).toBe(true);
+    expect(preview?.style.top).toBe('80px');
+    expect(rows.map(row => row.style.translate)).toEqual(['', '0 -40px', '0 -40px']);
+    expect(reordered).not.toHaveBeenCalled();
     window.dispatchEvent(new PointerEvent('pointerup', { clientY: 200 }));
     expect(reordered).toHaveBeenCalledWith(['title', 'completed', 'id']);
-    expect(root.querySelectorAll('[data-drop-target="true"]')).toHaveLength(0);
+    expect(root.querySelector('[data-rxdb-drop-placeholder]')).toBeNull();
+    expect(root.querySelector('[data-rxdb-drag-preview]')).toBeNull();
+    expect(rows.map(row => row.style.translate)).toEqual(['', '', '']);
   });
 
   it('触摸拖拽取消、Escape 或字段序列变化时不提交重排', () => {
@@ -94,6 +106,7 @@ describe('列表配置弹层与字段拖拽', () => {
     window.dispatchEvent(new PointerEvent('pointercancel'));
     start();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(root.querySelector('[data-rxdb-drop-placeholder]')).toBeNull();
     start();
     ids = ['title', 'id', 'completed'];
     window.dispatchEvent(new PointerEvent('pointerup', { clientY: 200 }));

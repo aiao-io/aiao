@@ -5,45 +5,15 @@
     [attr.data-style]="tabbar().styleType"
     data-testid="admin-tabbar"
   >
-    @if (tabbar().visitHistory && titled().length > 0) {
-      <div class="dropdown">
-        <button
-          class="btn btn-ghost btn-xs btn-square"
-          [attr.aria-label]="t('tabbar.history')"
-          aria-haspopup="menu"
-          data-testid="admin-tab-history"
-          tabindex="0"
-          type="button"
-        >
-          <svg [lucideIcon]="History" [size]="14"></svg>
-        </button>
-        <ul
-          class="dropdown-content menu menu-sm bg-base-100 rounded-box z-50 max-h-72 w-56 overflow-y-auto p-1 shadow"
-          tabindex="0"
-        >
-          @for (tab of titled(); track tab.key) {
-            <li>
-              <a [attr.href]="tab.url" [textContent]="tab.title" (click)="activate($event, tab.key)"></a>
-            </li>
-          }
-        </ul>
-      </div>
-    }
     <ul class="admin-tabbar-scroll" #scroller (wheel)="onWheel($event)">
       @for (tab of tabsState().tabs; track tab.key; let index = $index) {
         <li
           class="admin-tab"
           [attr.data-active]="tab.key === tabsState().activeKey"
-          [attr.data-dragging]="dragKey() === tab.key"
-          [attr.data-drop-target]="dropKey() === tab.key && dragKey() !== tab.key"
           [attr.data-pinned]="tab.pinned"
           [attr.draggable]="tabbar().draggable"
           (auxclick)="onAuxClick($event, tab.key, tab.pinned)"
           (contextmenu)="onContextMenu($event, tab.key)"
-          (dragend)="onDragEnd()"
-          (dragover)="onDragOver($event, tab.key)"
-          (dragstart)="onDragStart($event, tab.key)"
-          (drop)="onDrop($event, tab.key)"
           (mousedown)="onMouseDown($event)"
           data-testid="admin-tab"
         >
@@ -69,9 +39,9 @@
             <button
               class="admin-tab-close"
               [attr.aria-label]="t('tabbar.close') + '：' + tab.title"
-              (click)="close(tab.key)"
+              (action)="close(tab.key)"
               data-testid="admin-tab-close"
-              type="button"
+              uiButton
             >
               <svg [lucideIcon]="X" [size]="12"></svg>
             </button>
@@ -79,6 +49,30 @@
         </li>
       }
     </ul>
+    @if (hidden().length > 0) {
+      <ng-container uiMenu>
+        <button
+          class="btn btn-ghost btn-xs btn-square shrink-0"
+          [attr.aria-label]="t('tabbar.overflow')"
+          data-testid="admin-tab-overflow"
+          type="button"
+          uiMenuTrigger
+        >
+          <svg [lucideIcon]="ChevronDown" [size]="14"></svg>
+        </button>
+        <div *uiMenuContent="{ align: 'end' }" [class]="contentClass + ' max-h-72 w-56 overflow-y-auto'">
+          @for (tab of hidden(); track tab.key) {
+            <a
+              [attr.href]="tab.url"
+              [class]="itemClass"
+              [textContent]="tab.title"
+              (click)="selectHidden($event, tab.key)"
+              uiMenuItem
+            ></a>
+          }
+        </div>
+      </ng-container>
+    }
     @if (anchor(); as menuAnchor) {
       <rxdb-admin-tab-context-menu [anchor]="menuAnchor" (closed)="closeMenu()" />
     }

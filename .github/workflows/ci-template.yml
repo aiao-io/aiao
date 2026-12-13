@@ -129,6 +129,7 @@ jobs:
       has_test_browser: ${{ steps.plan.outputs.has_test_browser }}
       has_acceptance: ${{ steps.plan.outputs.has_acceptance }}
       has_e2e: ${{ steps.plan.outputs.has_e2e }}
+      has_admin_e2e_shards: ${{ steps.plan.outputs.has_admin_e2e_shards }}
       has_rust: ${{ steps.plan.outputs.has_rust }}
       has_extras: ${{ steps.plan.outputs.has_extras }}
       has_api_docs: ${{ steps.plan.outputs.has_api_docs }}
@@ -414,8 +415,9 @@ jobs:
           # dev-rxdb-electron-e2e 是唯一的桌面 e2e（tauri 的 smoke target 刻意不叫
           # e2e，只进发布链路），非桌面 PR 时被 DESKTOP_CHANGED 过滤掉 —— 它的
           # dependsOn 里有 electron-builder 打包，是 e2e 矩阵里最贵的条目。
+          # admin-collaboration 用产品专属的一次性栈，由 rxdb-admin-template-fullstack-e2e 覆盖。
           E2E_MATRIX=$(node scripts/ci/plan-e2e-jobs.mjs \
-            --local="$(jq -r 'join(",")' <<<"$E2E_JSON")" \
+            --local="$(jq -r 'map(select(. != "admin-collaboration")) | join(",")' <<<"$E2E_JSON")" \
             --remote="$(jq -r 'join(",")' <<<"$E2E_REMOTE_JSON")" \
             --desktop="$DESKTOP_CHANGED")
 
@@ -470,6 +472,7 @@ jobs:
             echo "has_test_browser=$(nonempty "$TEST_BROWSER")"
             echo "has_acceptance=$(nonempty "$ACCEPTANCE")"
             echo "has_e2e=$(jq -r '.include | length > 0' <<<"$E2E_MATRIX")"
+            echo "has_admin_e2e_shards=$(jq -r 'any(.include[]; .playwrightProject != null)' <<<"$E2E_MATRIX")"
             echo "has_rust=$(nonempty "$RUST")"
             echo "has_extras=$(nonempty "$EXTRAS")"
             echo "has_api_docs=$(jq -r 'length > 0' <<<"$API_DOCS_JSON")"
@@ -889,7 +892,8 @@ jobs:
     if: needs.setup.outputs.has_e2e == 'true'
     runs-on: ubuntu-latest
     # 带重试的 desktop 套件一次 ~35 分钟、最多 3 次；40 分钟会在 attempt 2 中途把 job 杀掉（表现为 cancelled）。
-    timeout-minutes: 150
+    # admin 全栈分片（matrix.playwrightProject 非空）沿用 65 分钟上限，其余 job 取 150。
+    timeout-minutes: ${{ matrix.playwrightProject != '' && 65 || 150 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.setup.outputs.e2e_matrix) }}
@@ -1024,6 +1028,7 @@ jobs:
       # 真正的清理由 Playwright 的 webServer 生命周期负责（进程组随 nx 退出一起收），
       # 而且 step 结束后整个 runner 就销毁了。留着只会让人以为这里有防线。
       - name: Run E2E
+        if: matrix.playwrightProject == ''
         env:
           PROJECTS: ${{ matrix.projects }}
           TARGET: ${{ matrix.target }}
@@ -1046,6 +1051,27 @@ jobs:
           fi
           pnpm "${args[@]}" || pnpm "${args[@]}" || pnpm "${args[@]}"
 
+      - name: Run admin fullstack E2E shard
+        if: matrix.playwrightProject != ''
+        env:
+          PROJECT: ${{ matrix.projects }}
+          PLAYWRIGHT_PROJECT: ${{ matrix.playwrightProject }}
+          SHARD: ${{ matrix.shard }}
+          ADMIN_E2E_REPORT: ${{ runner.temp }}/admin-e2e/${{ matrix.key }}.json
+        run: |
+          mkdir -p "$(dirname "$ADMIN_E2E_REPORT")"
+          pnpm exec nx run "$PROJECT:e2e" --output-style=stream -- --project="$PLAYWRIGHT_PROJECT" --shard="$SHARD" --workers=1
+
+      - name: Upload admin fullstack E2E result
+        if: ${{ !cancelled() && matrix.playwrightProject != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: parity-${{ matrix.key }}
+          path: ${{ runner.temp }}/admin-e2e/${{ matrix.key }}.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
       # 失败复盘用。web demo e2e 与 devtools 扩展 e2e 的 config 都是 `trace: { mode: 'retain-on-failure', screenshots: false }`：
       # 每次尝试都录，只留失败的尝试（重试转绿的用例，首次失败那次的 trace 也在）。
       # electron e2e 经 `_electron.launch()` 起应用，config 的 trace 对它不生效。
@@ -1063,6 +1089,10 @@ jobs:
           IFS=, read -r -a projects <<< "$PROJECTS"
           paths=("test-output/*-e2e/**")
           for project in "${projects[@]}"; do
+            if [[ "$project" == rxdb-admin-template-fullstack-e2e ]]; then
+              paths+=("rxdb-admin-template/packages/collaboration/test-results/**" "rxdb-admin-template/packages/collaboration/playwright-report/**")
+              continue
+            fi
             root=$(pnpm exec nx show project "$project" --json | jq -er '.root')
             paths+=("$root/test-output/playwright/**" "$root/playwright-report/**")
           done
@@ -1560,4 +1590,32 @@ jobs:
           fi
 
           echo
-          echo "✅ 全绿"
+          echo "✅ 前置任务通过"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.setup.outputs.has_admin_e2e_shards == 'true'
+        with:
+          filter: tree:0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: needs.setup.outputs.has_admin_e2e_shards == 'true'
+        with:
+          node-version-file: .nvmrc
+      - name: Download admin fullstack E2E results
+        if: needs.setup.outputs.has_admin_e2e_shards == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: parity-admin-fullstack-*
+          path: ${{ runner.temp }}/admin-e2e
+          merge-multiple: true
+      - name: Compare admin fullstack E2E results
+        if: needs.setup.outputs.has_admin_e2e_shards == 'true'
+        env:
+          E2E_MATRIX: ${{ needs.setup.outputs.e2e_matrix }}
+        run: |
+          set -euo pipefail
+          keys=$(jq -r '.include[] | select(.playwrightProject != null) | .key' <<<"$E2E_MATRIX")
+          reports=()
+          for key in $keys; do
+            reports+=("$RUNNER_TEMP/admin-e2e/$key.json")
+          done
+          node rxdb-admin-template/packages/collaboration/scripts/framework-parity.mjs "${reports[@]}"

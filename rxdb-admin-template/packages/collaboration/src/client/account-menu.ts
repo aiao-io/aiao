@@ -1,0 +1,365 @@
+import { demand } from '../model.js';
+import { roleLabel, type Role } from '../roles.js';
+import { askTabs, browserAccountChannel, pageId, type AccountChannel } from './account-channel.js';
+import { dropWorkbenchCopy, registerWorkbenchDropper } from './device-copy.js';
+import { registerDeviceDataOpener } from './device-data-entry.js';
+import { alert, avatar, button, dropdown, element, statusDot } from './elements.js';
+import { icon } from './icons.js';
+import { leaveWorkbenchItem, subscribeWorkbenchLeaver, workbenchLeaver } from './leave-workbench-entry.js';
+import { loginUrl } from './login-url.js';
+import { authSession, type AuthSession } from './session.js';
+import { shellLocation, type ShellLocationSignal } from './shell-location.js';
+import { confirmSignOut, requestGotoPush, unpushedBranches } from './sign-out-confirm.js';
+import { workbenchPath } from './space-directory.js';
+import { whenSpaceClosed, type SpaceLocks } from './space-lock.js';
+import { configureStaleDays, snooze, snoozedToday, staleReminder, staleUnpushed } from './stale-reminder.js';
+import type { LedgerStorage } from './task-ledger.js';
+import type { TeamDatabaseFactory } from './team-database.js';
+import { tx, useTranslation, type Translate } from './translate.js';
+import { subscribeUnpushedExporter } from './unpushed-exporter.js';
+
+/** 挂载顶栏账号菜单时的选项；三端应用传入的内容对称。 */
+export interface AccountMenuOptions {
+  /** 顶栏使用圆形头像；侧栏显示当前账号，菜单向上展开。 */
+  readonly placement?: 'header' | 'sidebar';
+  /** 全局登录会话，默认 {@link authSession}。 */
+  session?: AuthSession;
+  /** 应用的翻译函数，约定同 `mountCollaboration`。 */
+  translate?: Translate;
+  /** 订阅应用的语言切换，收到通知后重绘；返回取消订阅函数。 */
+  subscribeLanguage?: (listener: () => void) => () => void;
+  /** 应用内跳转。 */
+  navigate: (url: string) => void;
+  /** 当前地址（路径 + 查询 + 片段）：未登录时点「登录」，登录后回到这里；片段只进登录页地址的片段（{@link loginUrl}）。 */
+  currentUrl: () => string;
+  /** 外壳的位置信号（ADMIN-US-227），默认是全应用共用的 {@link shellLocation}：「我的角色」读其中工作台的角色。 */
+  location?: ShellLocationSignal;
+  /**
+   * 退出确认读写的本机存储（ADMIN-US-234），默认 `localStorage`（本机记录，读各分支的未推送记录数）与 `sessionStorage`
+   * （「先去推送」要切到的分支）；单测替换。
+   */
+  storage?: { readonly ledger: LedgerStorage; readonly intents: Pick<Storage, 'setItem'> };
+  /**
+   * 「此设备上的数据」（ADMIN-US-234 AC#5～AC#7）：工作台库的移除入口（应用的团队库工厂，按需加载）。给出时菜单里有「此设备上的数据」，
+   * 退出确认里有前往它的入口；对话框代码按需加载。本机工作台库已下线（ADMIN-US-267），对话框只列工作台副本
+   */
+  deviceData?: {
+    readonly teamDatabase: () => Promise<TeamDatabaseFactory>;
+  };
+  /** 按账号派生的标签页通道（ADMIN-US-234 AC#2），默认 BroadcastChannel；单测替换 */
+  channel?: (userId: string) => AccountChannel | undefined;
+  /** 等标签页回执询问的上限（毫秒）；单测调小 */
+  askWait?: number;
+  /** 长期未推送提醒的阈值天数（ADMIN-US-234 AC#8，应用配置 `staleUnpushedDays`），缺省 7 天；终端用户不能改 */
+  staleDays?: number;
+  /** 此刻（单测替换）；缺省 `Date.now` */
+  now?: () => number;
+}
+
+/**
+ * 后台外壳顶栏右侧的账号菜单（全局认证的入口）：未登录时是「登录」，登录后只显示头像（D-26：可访问名称与悬停提示带邮箱），
+ * 展开后有邮箱、登录状态与我的角色（ADMIN-US-241）、在工作台里时的「退出工作台」
+ * （ADMIN-US-272，排在「我的角色」之下、「退出账号」之上，与退出账号分开写明）与「退出账号」。
+ * 登录后直接进入工作台，没有空间清单（D-25）。
+ *
+ * @remarks
+ * 「我的角色」只订阅轻量入口里的位置信号，不导入同步工作台内核（菜单首屏就加载）：信号里的角色来自工作台本机库的授权快照，
+ * 快照变化时内核改写它，菜单随之重绘；授权未知（角色为空）时显示「角色未知」。
+ * 此设备有未推送的修改时先弹退出确认（ADMIN-US-234，只读本机记录，不打开团队库）；确认退出之后经全局会话：先跑登记过的
+ * 退出前检查（例如团队协作的编辑界面还有没保存的输入），被拒绝时原因显示在菜单里；
+ * 退出成功之后由应用的路由把页面带到登录页。点在菜单外或按 Esc 收起菜单。
+ * @param host 承载菜单的容器元素（外壳顶栏的扩展位）；卸载时清空。
+ * @param options 会话、翻译、跳转与菜单入口。
+ * @returns 卸载函数。
+ */
+export function mountAccount(host: HTMLElement, options: AccountMenuOptions): () => void {
+  useTranslation(options.translate);
+  const session = options.session ?? authSession();
+  const where = options.location ?? shellLocation;
+  const now = options.now ?? Date.now;
+  configureStaleDays(options.staleDays);
+  let failure = '';
+  let disposed = false;
+  /** 打开应用时的长期未推送提醒条（每次打开应用至多一次）；没弹或已收起时为 undefined */
+  let reminder: { readonly node: HTMLElement; readonly dispose: () => void } | undefined;
+  let reminded = false;
+  function render() {
+    if (disposed) return;
+    const open = host.querySelector<HTMLDetailsElement>('details')?.open ?? false;
+    host.replaceChildren(session.user ? menu(open) : signIn());
+    remind();
+  }
+  /**
+   * 打开应用时的长期未推送提醒（ADMIN-US-234 AC#8）：有修改保存后超过阈值天数还没推送时，页面顶部提示一次，写明项数与已停留的天数，
+   * 可去推送、导出或稍后；选「稍后」之后同一本机日期内不再弹出。只读本机记录，不联网。
+   */
+  function remind(): void {
+    const user = session.user;
+    if (reminded || !user) return;
+    const storage = options.storage ?? { ledger: localStorage, intents: sessionStorage };
+    const at = now();
+    const stale = staleUnpushed(storage.ledger, user.id, at);
+    if (!stale || snoozedToday(storage.ledger, user.id, at)) return;
+    reminded = true;
+    const close = () => {
+      reminder?.dispose();
+      reminder = undefined;
+    };
+    const build = () =>
+      staleReminder(stale, {
+        push: () => {
+          close();
+          requestGotoPush(storage.intents, user.id, stale.taskId);
+          options.navigate(workbenchPath('my-changes'));
+        },
+        later: () => {
+          close();
+          snooze(storage.ledger, user.id, now());
+        },
+        failed: message => reminder?.node.append(alert(message, 'error'))
+      });
+    const holder = element('div', '', 'fixed inset-x-4 top-16 z-50 mx-auto max-w-3xl shadow-lg');
+    holder.dataset['placement'] = 'banner';
+    holder.append(build());
+    // 内核登记导出函数之后换上可用的导出按钮
+    const unsubscribe = subscribeUnpushedExporter(() => holder.replaceChildren(build()));
+    document.body.append(holder);
+    reminder = {
+      node: holder,
+      dispose: () => {
+        unsubscribe();
+        holder.remove();
+      }
+    };
+  }
+  function signIn(): HTMLElement {
+    return button('登录', () => options.navigate(loginUrl(options.currentUrl())), false, {
+      tone: 'ghost',
+      icon: 'log-in'
+    });
+  }
+  function menu(open: boolean): HTMLElement {
+    const email = session.user!.email;
+    const sidebar = options.placement === 'sidebar';
+    const { details, summary, panel } = dropdown(
+      sidebar ? 'btn btn-ghost btn-sm w-full min-w-0 justify-start gap-2' : 'btn btn-ghost btn-sm btn-circle',
+      'div',
+      'z-50 w-72 space-y-2 rounded-box border border-base-300 bg-base-100 p-2 text-base-content shadow-lg',
+      sidebar ? 'start' : 'end'
+    );
+    if (sidebar) {
+      details.classList.add('block');
+      panel.classList.remove('top-full', 'mt-2');
+      panel.classList.add('bottom-full', 'mb-2', 'max-w-[calc(100vw-1rem)]');
+    }
+    details.setAttribute('data-testid', 'account-menu');
+    details.open = open;
+    // 顶栏只显示头像（D-26 第 2 项）：可访问名称由内容给出（「账号：」+ 邮箱，后者只给读屏），不用 aria-label，
+    // 免得与头像首字母这样的可见文字对不上；悬停提示是邮箱
+    summary.title = email;
+    summary.append(
+      element('span', tx('账号：{v0}', { v0: '' }), 'sr-only', true),
+      avatar(email, 'xs'),
+      element('span', email, sidebar ? 'workbench-account-name min-w-0 truncate' : 'sr-only', true)
+    );
+    const identity = element('div', '', 'flex items-center gap-3 px-2 py-2');
+    const text = element('div', '', 'min-w-0');
+    const status = element('p', '', 'flex items-center gap-1.5 text-xs text-base-content/70');
+    status.append(
+      statusDot(session.online ? 'success' : 'warning'),
+      element('span', session.online ? '已登录' : '离线 · 使用上次验证过的身份')
+    );
+    text.append(element('p', email, 'truncate text-sm font-medium', true), status);
+    const here = where.value;
+    if (here.kind === 'space') text.append(roleRow(here.role));
+    identity.append(avatar(email, 'md'), text);
+    const list = element('ul', '', 'menu w-full p-0');
+    if (options.deviceData) list.append(deviceDataItem());
+    // 退出工作台（ADMIN-US-272）：在工作台里、内核登记了退出流程时出现；离线时保留、停用并写明需要联网
+    const leaver = workbenchLeaver();
+    if (here.kind === 'space' && leaver) list.append(leaveWorkbenchItem(online(), () => void leave(leaver)));
+    const logout = element('li');
+    const out = element('button', '');
+    out.type = 'button';
+    out.append(icon('log-out'), element('span', '退出账号'));
+    out.addEventListener('click', () => void signOut());
+    logout.append(out);
+    list.append(logout);
+    panel.append(identity, element('div', '', 'h-px bg-base-300'), list);
+    if (failure) panel.append(alert(failure, 'warning'));
+    return details;
+  }
+  /**
+   * 「退出账号」（ADMIN-US-234 AC#1、AC#2）：此设备有未推送修改时先弹退出确认——取消什么都不做；先去推送记下第一条有未推送修改的
+   * 分支、收起菜单并到「我的修改」页（内核进入工作台之后切过去），账号不退出；仍然退出才经全局会话退出。
+   */
+  async function signOut(): Promise<void> {
+    failure = '';
+    const user = session.user;
+    const storage = options.storage ?? { ledger: localStorage, intents: sessionStorage };
+    if (user && (await otherTabUnsaved(user.id))) return;
+    const branches = user ? unpushedBranches(storage.ledger, user.id) : [];
+    const choice = branches.length ? await confirmSignOut(branches, online(), !!options.deviceData) : 'anyway';
+    if (choice === 'cancel') return;
+    if (choice === 'device-data') return openDeviceData();
+    if (choice === 'push') {
+      requestGotoPush(storage.intents, user!.id, branches[0].taskId);
+      const details = host.querySelector('details');
+      if (details) details.open = false;
+      options.navigate(workbenchPath('my-changes'));
+      return;
+    }
+    await session.logout().catch((error: unknown) => {
+      failure = error instanceof Error ? error.message : '操作失败';
+      render();
+    });
+  }
+  /**
+   * 退出前询问其他标签页（ADMIN-US-234 AC#2）：另一个标签页的表单有未保存的输入时拦下退出并指出是哪个页面，那个标签页的输入不丢；
+   * 本页的未保存输入由全局会话的退出前检查拦。没有应答的标签页（被浏览器挂起的）不当作没有未保存输入，退出确认里写明。
+   */
+  async function otherTabUnsaved(userId: string): Promise<boolean> {
+    const channel = (options.channel ?? browserAccountChannel)(userId);
+    if (!channel) return false;
+    const answers = await askTabs(channel, options.askWait).finally(() => channel.close());
+    const blocking = answers.find(answer => answer.unsaved && answer.from !== pageId);
+    if (!blocking) return false;
+    failure = tx('标签页「{v0}」有未保存的输入：先在那里保存或取消，再退出', { v0: blocking.path || '/' });
+    render();
+    return true;
+  }
+  /**
+   * 「退出工作台」（ADMIN-US-272）：交给内核登记的退出流程。被拦下（未保存的输入、待确认的请求核对不出结果）时原因显示在菜单里、
+   * 菜单保持展开；打开了确认框时收起菜单。
+   */
+  async function leave(leaver: NonNullable<ReturnType<typeof workbenchLeaver>>): Promise<void> {
+    failure = '';
+    const blocked = await leaver({ navigate: options.navigate }).catch((error: unknown) =>
+      error instanceof Error ? error.message : '操作失败'
+    );
+    const details = host.querySelector('details');
+    if (blocked === null) {
+      if (details) details.open = false;
+      return;
+    }
+    failure = blocked;
+    render();
+  }
+  /** 「此设备上的数据」：收起菜单，按需加载对话框（ADMIN-US-234 AC#5～AC#7）。 */
+  function deviceDataItem(): HTMLLIElement {
+    const item = element('li');
+    const link = element('button', '');
+    link.type = 'button';
+    link.dataset['testid'] = 'account-device-data';
+    link.append(icon('hard-drive'), element('span', '此设备上的数据'));
+    link.addEventListener('click', () => {
+      const details = host.querySelector('details');
+      if (details) details.open = false;
+      void openDeviceData();
+    });
+    item.append(link);
+    return item;
+  }
+  /**
+   * 此刻是否在线：全局会话的快照只在会话事件时更新，断网之后可能还停在「在线」，所以再看浏览器的联网状态（确认框里的离线说明按
+   * 此刻判定）。
+   */
+  function online(): boolean {
+    return globalThis.navigator?.onLine !== false && session.online;
+  }
+  async function openDeviceData(): Promise<void> {
+    const user = session.user;
+    const removal = options.deviceData;
+    if (!user || !removal) return;
+    const loaded = await import('./device-data.js').catch(() => null);
+    if (!loaded) {
+      // 对话框的代码还没进离线缓存而此刻离线（或加载失败）：在菜单里写明，不静默
+      failure = tx('「此设备上的数据」没有打开：联网后再试');
+      render();
+      const details = host.querySelector('details');
+      if (details) details.open = true;
+      return;
+    }
+    const { openDeviceData: open } = loaded;
+    const storage = options.storage?.ledger ?? localStorage;
+    await open({
+      userId: user.id,
+      identity: () => session.databaseIdentityFor(user.id),
+      storage,
+      session: sessionStorage,
+      teamDatabase: removal.teamDatabase,
+      channel: () => (options.channel ?? browserAccountChannel)(user.id),
+      estimate: typeof navigator.storage?.estimate === 'function' ? () => navigator.storage.estimate() : undefined,
+      online,
+      logout: () => session.logout(),
+      askWait: options.askWait
+    });
+  }
+  /** 「我的角色」：读位置信号里工作台的角色（授权快照），授权未知时写明角色未知（ADMIN-US-241）。 */
+  function roleRow(role: Role | null): HTMLElement {
+    const row = element(
+      'p',
+      role ? tx('我的角色：{v0}', { v0: tx(roleLabel(role)) }) : tx('角色未知'),
+      'text-xs text-base-content/70',
+      true
+    );
+    row.dataset['testid'] = 'account-role';
+    row.dataset['role'] = role ?? 'unknown';
+    return row;
+  }
+  const close = (event: Event) => {
+    const details = host.querySelector('details');
+    if (details?.open && !(event.target instanceof Node && details.contains(event.target))) details.open = false;
+  };
+  /** Esc 收起：挂在 document 上，焦点 Tab 出菜单或重绘后落到 body 上也能收起；焦点原本在菜单里时才交回开关。 */
+  const escape = (event: KeyboardEvent) => {
+    const details = host.querySelector('details');
+    if (event.key !== 'Escape' || !details?.open) return;
+    const inside = event.target instanceof Node && details.contains(event.target);
+    details.open = false;
+    if (inside) details.querySelector<HTMLElement>('summary')?.focus();
+  };
+  host.className = 'contents';
+  session.addEventListener('change', render);
+  const unsubscribeLocation = where.subscribe(render);
+  document.addEventListener('click', close);
+  document.addEventListener('keydown', escape);
+  const unsubscribeLanguage = options.subscribeLanguage?.(render);
+  // 内核登记或撤销退出流程时重绘：菜单早于内核挂载（ADMIN-US-272）
+  const unsubscribeLeaver = subscribeWorkbenchLeaver(render);
+  // 无权访问页上的「此设备上的数据」入口经这里打开同一个对话框（ADMIN-US-233 AC#4）
+  const unregisterOpener = options.deviceData ? registerDeviceDataOpener(() => void openDeviceData()) : undefined;
+  // 重新载入本机副本（ADMIN-US-236）经这里删库：工厂与本机库身份在菜单这里，删库的顺序与「此设备上的数据」的移除相同
+  const removal = options.deviceData;
+  const unregisterDropper =
+    removal ?
+      registerWorkbenchDropper(async scope => {
+        demand(session.user?.id === scope.userId, 'locked', '账号不匹配');
+        const locks = (globalThis.navigator as { locks?: SpaceLocks } | undefined)?.locks;
+        demand(locks, 'configuration', '此设备的存储不支持移除工作台副本');
+        const factory = await removal.teamDatabase();
+        await whenSpaceClosed(locks, scope, 3000, () =>
+          dropWorkbenchCopy(factory, scope, session.databaseIdentityFor(scope.userId))
+        );
+      })
+    : undefined;
+  // 首屏之后预取对话框的代码，让它进离线外壳的缓存：离线时也能打开「此设备上的数据」并移除副本（AC#6）。预取失败不影响什么，
+  // 点开时会再加载一次并写明结果
+  const preload =
+    options.deviceData ? setTimeout(() => void import('./device-data.js').catch(() => undefined), 0) : undefined;
+  render();
+  return () => {
+    disposed = true;
+    clearTimeout(preload);
+    unregisterOpener?.();
+    unregisterDropper?.();
+    reminder?.dispose();
+    session.removeEventListener('change', render);
+    unsubscribeLocation();
+    document.removeEventListener('click', close);
+    document.removeEventListener('keydown', escape);
+    unsubscribeLanguage?.();
+    unsubscribeLeaver();
+    host.replaceChildren();
+  };
+}

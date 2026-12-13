@@ -14,6 +14,7 @@ import { Todo } from '@aiao/rxdb-test/entities';
 import { describe, expect, it, vi } from 'vitest';
 import { SupabaseDataError } from '../errors.js';
 import { RxDBAdapterSupabase } from '../RxDBAdapterSupabase.js';
+import { syncedInstanceFields } from './synced-instance.js';
 
 /**
  * `dependsOn` 反查目标夹具：与 Todo 同命名空间（`public`）的另一张表，用于验证跨实体反查。
@@ -30,6 +31,7 @@ interface EntityMetadataFixture {
 function createRxdb(entities: EntityMetadataFixture[]): RxDB {
   return {
     context: { userId: 'test-user', clientId: 'local-client' },
+    ...syncedInstanceFields(),
     schemaManager: {
       getEntityMetadata: vi.fn((name: string, namespace: string) =>
         entities.find(item => item.name === name && item.namespace === (namespace || 'public'))

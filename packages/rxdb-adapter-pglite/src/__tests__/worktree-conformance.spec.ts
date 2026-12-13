@@ -15,6 +15,7 @@ import { rxDBPluginWorkingTree } from '@aiao/rxdb-plugin-working-tree';
 import {
   WORKING_TREE_CONFORMANCE_USER_ID,
   WORKTREE_CONFORMANCE_ENTITIES,
+  workingTreeCommitBatchesConformanceSuite,
   worktreeConformanceSuite
 } from '@aiao/rxdb-plugin-working-tree/testing';
 import { afterEach } from 'vitest';
@@ -50,8 +51,12 @@ const createDatabase = async (snapshotStore: 'memory' | 'idb'): Promise<RxDB> =>
   return database;
 };
 
-worktreeConformanceSuite({
+const context = {
   name: 'PGlite',
   createDatabase: () => createDatabase('memory'),
   createDatabaseWithPersistentSnapshots: () => createDatabase('idb')
-});
+};
+
+worktreeConformanceSuite(context);
+// 同一个库再问：工作树超过单个提交的上限时按序拆成连续提交，每个中间提交单独成立（US-324）
+workingTreeCommitBatchesConformanceSuite(context);

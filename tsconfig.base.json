@@ -58,6 +58,7 @@
       "@aiao/rxdb-adapter-sqliteai": ["./packages/rxdb-adapter-sqliteai/src/index.ts"],
       "@aiao/rxdb-adapter-sqliteai/testing": ["./packages/rxdb-adapter-sqliteai/src/testing.ts"],
       "@aiao/rxdb-adapter-supabase": ["./packages/rxdb-adapter-supabase/src/index.ts"],
+      "@aiao/rxdb-adapter-supabase/session": ["./packages/rxdb-adapter-supabase/src/session.ts"],
       "@aiao/rxdb-angular": ["./packages/rxdb-angular/src/index.ts"],
       "@aiao/rxdb-client-generator": ["./packages/rxdb-client-generator/src/index.ts"],
       "@aiao/rxdb-client-generator/testing": ["./packages/rxdb-client-generator/src/testing/index.ts"],
@@ -108,6 +109,7 @@
       "@aiao/rxdb-plugin-working-tree-angular": ["./packages/rxdb-plugin-working-tree-angular/src/index.ts"],
       "@aiao/rxdb-plugin-working-tree-react": ["./packages/rxdb-plugin-working-tree-react/src/index.ts"],
       "@aiao/rxdb-plugin-working-tree-vue": ["./packages/rxdb-plugin-working-tree-vue/src/index.ts"],
+      "@aiao/rxdb-plugin-working-tree/exchange": ["./packages/rxdb-plugin-working-tree/src/exchange.ts"],
       "@aiao/rxdb-plugin-working-tree/testing": [
         "./packages/rxdb-plugin-working-tree/src/working-tree/testing/index.ts"
       ],

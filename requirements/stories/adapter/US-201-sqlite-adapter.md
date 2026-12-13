@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-001-core-mvp
 created: 2025-12-08
-updated: 2026-10-06
+updated: 2026-12-01
 tags: [adapter, sqlite]
 ---
 
@@ -37,14 +37,15 @@ tags: [adapter, sqlite]
 - VFS 机制：由应用经 `vfs` 选项选择，默认 `IDBBatchAtomicVFS`；OPFS 系 VFS 与 IDB 系 VFS 的能力矩阵见 `WA_SQLITE_VFS_LIST`。不自动降级，OPFS 是否可用由应用用 `checkOPFSAvailable()`（`@aiao/utils`）判断后选择
 - 事务支持：完整 ACID 语义，支持事务锁防止嵌套
 - 触发器：`generate_table_trigger_sql()`（sqlite-core）动态生成变更记录触发器
-- 分支切换：`switch_transaction_id.ts` 动态更新事务 ID
+- 事务 ID：每个记日志事务的首尾由 `generate_table_set_trigger_sql()`（sqlite-core `table/trigger_sql.ts`）重建触发器，开头那次把事务 ID 烙进触发器
+- 分支切换：`switch_branch()`（sqlite-core `version/switch_branch.ts`）
 
 ## 实现文件
 
 - `packages/rxdb-adapter-sqlite-core/src/RxDBAdapterSqliteBase.ts` — SQLite 适配器核心（SQLite 系适配器共享）
 - `packages/rxdb-adapter-wa-sqlite/src/RxDBAdapterSqlite.ts` — wa-sqlite 后端绑定
 - `packages/rxdb-adapter-sqlite-core/src/transaction_sqlite_result.ts` — 事务结果处理
-- `packages/rxdb-adapter-sqlite-core/src/version/switch_transaction_id.ts` — 事务 ID 切换
+- `packages/rxdb-adapter-sqlite-core/src/table/trigger_sql.ts` — 变更记录触发器生成，`generate_table_set_trigger_sql()` 烙入事务 ID
 - `packages/rxdb-adapter-sqlite-core/src/version/switch_branch.ts` — 分支切换实现
 - `packages/rxdb-adapter-wa-sqlite/src/execute_helper.ts` — SQL 执行辅助
 
@@ -53,6 +54,6 @@ tags: [adapter, sqlite]
 - `packages/rxdb-adapter-sqlite-wasm/src/__tests__/RxDBAdapterSqlite.spec.ts` — 核心功能测试
 - `packages/rxdb-adapter-sqlite-core/src/__tests__/transaction_sqlite_result.spec.ts` — 事务测试
 
-## 参考
+## References
 
 - [文档: SQLite 适配器](../../../website/docs/adapters/sqlite.md)

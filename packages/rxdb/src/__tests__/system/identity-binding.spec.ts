@@ -87,6 +87,23 @@ describe('按身份算库名', () => {
   it('基础名为空时拒绝', () => {
     expect(() => getRxDBIdentityDatabaseName('', identityOf(USER_A))).toThrow(RxDBError);
   });
+
+  it('给了本地后端的库名上限：连同 `@0_1` 后缀量字节数，正好到上限放行，超一个字节就在打开库之前报错并写明上限与实际长度（US-237）', () => {
+    // 库名是 `<基础名>-<16 位十六进制>`，后端看到的是 `<库名>@0_1`：比基础名多 21 个字节
+    const base = 'a'.repeat(28);
+    expect(getRxDBIdentityDatabaseName(base, identityOf(USER_A), { maxBytes: 49 })).toBe(
+      getRxDBIdentityDatabaseName(base, identityOf(USER_A))
+    );
+    const long = 'a'.repeat(29);
+    expect(() => getRxDBIdentityDatabaseName(long, identityOf(USER_A), { maxBytes: 49 })).toThrow(RxDBError);
+    expect(() => getRxDBIdentityDatabaseName(long, identityOf(USER_A), { maxBytes: 49 })).toThrow(
+      /50 bytes.*at most 49 bytes.*at most 28 bytes/
+    );
+    // 按 UTF-8 字节数量，不按字符数：一个汉字三个字节
+    expect(() => getRxDBIdentityDatabaseName('库'.repeat(10), identityOf(USER_A), { maxBytes: 49 })).toThrow(
+      /51 bytes/
+    );
+  });
 });
 
 describe('身份声明的形状', () => {

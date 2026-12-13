@@ -8,6 +8,7 @@ import { compactChanges, type IRxDBChange, type RxDB } from '@aiao/rxdb';
 import { describe, expect, it, vi } from 'vitest';
 import { SupabaseConfigError } from '../errors.js';
 import { RxDBAdapterSupabase } from '../RxDBAdapterSupabase.js';
+import { syncedInstanceFields } from './synced-instance.js';
 
 const ENTITIES = [
   { namespace: 'shop', name: 'User', tableName: 'user' },
@@ -18,6 +19,7 @@ function createAdapter() {
   const rpc = vi.fn();
   const rxdb = {
     context: { userId: 'test-user', clientId: 'local-client' },
+    ...syncedInstanceFields(),
     schemaManager: {
       getEntityMetadata: vi.fn((name: string, namespace: string) =>
         ENTITIES.find(item => item.name === name && item.namespace === namespace)

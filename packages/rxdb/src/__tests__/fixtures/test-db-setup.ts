@@ -258,6 +258,8 @@ export interface TestDBOptions {
   entities?: EntityType[];
   /** 建只读实例（默认 `false`） */
   readOnly?: boolean;
+  /** 本库所属的作用域（US-039，默认不给） */
+  access?: RxDBOptions['access'];
 }
 
 /**
@@ -278,13 +280,15 @@ export async function createTestDB(options: TestDBOptions = {}): Promise<{
   const {
     dbName = `test-db-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     entities = TEST_ENTITIES,
-    readOnly
+    readOnly,
+    access
   } = options;
 
   const rxdbOptions: RxDBOptions = {
     dbName,
     entities,
     readOnly,
+    ...(access === undefined ? {} : { access }),
     sync: {
       local: {
         adapter: 'sqlite'

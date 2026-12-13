@@ -41,9 +41,9 @@ describe('ValueInput（真实组件）', () => {
     const el = host.container;
     if (el.textContent?.includes('无需输入值')) return 'none';
     if (el.querySelector('input[type=checkbox]')) return 'boolean';
-    if (el.querySelector('select')) return 'enum-array';
-    if (el.querySelector('input[type=number]')) return 'number';
-    if (el.querySelector('input[type=date]')) return 'date';
+    if (el.querySelector('[data-slot=select-trigger]')) return 'enum-array';
+    if (el.querySelector('[data-slot=number-input]')) return 'number';
+    if (el.querySelector('[data-slot=date-picker]')) return 'date';
     if (el.querySelector('.subquery-container')) return 'subquery';
     // enum 单选：popover 触发按钮（PopoverSelect）；文本形态没有按钮
     if (el.querySelector('button')) return 'enum';
@@ -62,6 +62,34 @@ describe('ValueInput（真实组件）', () => {
     expect(inputKind(renderInput({ fieldType: 'string', operator: 'null' }))).toBe('none');
   });
 
+  /** 数字控件的可见输入框（NumberInput 另有一个 hidden input）。 */
+  function numberInputs(container: HTMLElement): HTMLInputElement[] {
+    return [...container.querySelectorAll<HTMLInputElement>('[data-slot=number-input] input:not([type=hidden])')];
+  }
+
+  /** 日期控件的输入框（区间时为开始、结束两个）。 */
+  function dateInputs(container: HTMLElement): HTMLInputElement[] {
+    return [...container.querySelectorAll<HTMLInputElement>('[data-slot=date-picker-input]')];
+  }
+
+  function commit(input: HTMLInputElement, text: string): void {
+    fireEvent.change(input, { target: { value: text } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+  }
+
+  it('各输入形态都不再渲染原生日期框、数字框与 select', () => {
+    const hosts = [
+      renderInput({ fieldType: 'number' }),
+      renderInput({ fieldType: 'number', operator: 'between' }),
+      renderInput({ fieldType: 'date' }),
+      renderInput({ fieldType: 'date', operator: 'between' }),
+      renderInput({ fieldType: 'string', operator: 'in', enumOptions: ['a', 'b'] })
+    ];
+    for (const host of hosts) {
+      expect(host.container.querySelector('input[type=date], input[type=number], select')).toBeNull();
+    }
+  });
+
   it('文本输入变更走 onValueChange', () => {
     const host = renderInput();
     fireEvent.change(host.container.querySelector('input')!, { target: { value: 'hello' } });
@@ -71,12 +99,20 @@ describe('ValueInput（真实组件）', () => {
 
   it('数字输入把空串转 null，其余转数字', () => {
     const host = renderInput({ fieldType: 'number' });
-    const input = host.container.querySelector('input[type=number]')!;
+    const [input] = numberInputs(host.container);
     fireEvent.change(input, { target: { value: '42' } });
     expect(host.emitted.at(-1)).toBe(42);
 
     fireEvent.change(input, { target: { value: '' } });
     expect(host.emitted.at(-1)).toBeNull();
+  });
+
+  it('数字输入提交时保留小数精度，不吸附到整数', () => {
+    const host = renderInput({ fieldType: 'number' });
+    const [input] = numberInputs(host.container);
+    commit(input, '4.5');
+    expect(host.emitted.at(-1)).toBe(4.5);
+    expect(input.value).toBe('4.5');
   });
 
   it('UUID 输入去空白并转小写', () => {
@@ -109,7 +145,7 @@ describe('ValueInput（真实组件）', () => {
 
   it('数值范围：两端齐全才 emit 区间，缺一端 emit 空数组', () => {
     const host = renderInput({ fieldType: 'number', operator: 'between' });
-    const [min, max] = host.container.querySelectorAll('input[type=number]') as unknown as HTMLInputElement[];
+    const [min, max] = numberInputs(host.container);
 
     fireEvent.change(min, { target: { value: '1' } });
     expect(host.emitted.at(-1)).toEqual([]);
@@ -121,14 +157,17 @@ describe('ValueInput（真实组件）', () => {
     expect(host.emitted.at(-1)).toEqual([]);
   });
 
-  it('日期范围：同样是两端齐全才 emit', () => {
+  it('日期范围：一个区间日历，两端齐全才 emit', () => {
     const host = renderInput({ fieldType: 'date', operator: 'between' });
-    const [start, end] = host.container.querySelectorAll('input[type=date]') as unknown as HTMLInputElement[];
+    expect(host.container.querySelectorAll('[data-slot=date-picker]')).toHaveLength(1);
+    const [start, end] = dateInputs(host.container);
+    expect(start.getAttribute('aria-label')).toBe('开始日期');
+    expect(end.getAttribute('aria-label')).toBe('结束日期');
 
-    fireEvent.change(start, { target: { value: '2026-01-01' } });
-    expect(host.emitted.at(-1)).toEqual([]);
+    commit(start, '2026-01-01');
+    expect(host.emitted).toEqual([]);
 
-    fireEvent.change(end, { target: { value: '2026-12-31' } });
+    commit(end, '2026-12-31');
     expect(host.emitted.at(-1)).toEqual(['2026-01-01', '2026-12-31']);
   });
 
@@ -142,56 +181,56 @@ describe('ValueInput（真实组件）', () => {
     expect(numberHost.emitted.at(-1)).toEqual([1, 2, 3]);
   });
 
-  it('枚举单选经 popover 选择 emit 选中值；多选从 select 读 selectedOptions', () => {
+  it('枚举单选经 popover 选择 emit 选中值；多选经 Select 勾选 emit 数组', () => {
     const singleHost = renderInput({ fieldType: 'string', enumOptions: ['draft', 'published'] });
-    const popover = singleHost.container.querySelector('[popover]') as HTMLElement;
-    popover.hidePopover = vi.fn();
-    const optionBtn = [...singleHost.container.querySelectorAll('li[role="none"] button[role="option"]')].find(
+    fireEvent.click(singleHost.container.querySelector('[data-rxdb-query-picker]')!);
+    const optionBtn = [...document.querySelectorAll('[role="option"]')].find(
       b => b.textContent?.trim() === 'published'
     )!;
     fireEvent.click(optionBtn);
     expect(singleHost.emitted.at(-1)).toBe('published');
 
     const multiHost = renderInput({ fieldType: 'string', operator: 'in', enumOptions: ['draft', 'published'] });
-    const select = multiHost.container.querySelector('select') as HTMLSelectElement;
-    // selectedOptions 是只读 getter：先改 option.selected 再派发 change（浏览器语义）
-    (select.options[1] as HTMLOptionElement).selected = true;
-    fireEvent.change(select);
+    fireEvent.click(multiHost.container.querySelector('[data-slot=select-trigger]')!);
+    const published = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      option => option.textContent?.trim() === 'published'
+    )!;
+    fireEvent.click(published);
 
     expect(multiHost.emitted.at(-1)).toEqual(['published']);
   });
 
   it('初始化按输入形态回填既有值', () => {
     const range = renderInput({ fieldType: 'number', operator: 'between', value: [5, 9] });
-    const [min, max] = range.container.querySelectorAll('input[type=number]') as unknown as HTMLInputElement[];
+    const [min, max] = numberInputs(range.container);
     expect(min.value).toBe('5');
     expect(max.value).toBe('9');
 
     const dateRange = renderInput({ fieldType: 'date', operator: 'between', value: ['2026-01-01', '2026-02-01'] });
-    const [start, end] = dateRange.container.querySelectorAll('input[type=date]') as unknown as HTMLInputElement[];
-    expect(start.value).toBe('2026-01-01');
-    expect(end.value).toBe('2026-02-01');
+    const [start, end] = dateInputs(dateRange.container);
+    expect(start.value).toBe('2026/01/01');
+    expect(end.value).toBe('2026/02/01');
 
     const array = renderInput({ fieldType: 'string', operator: 'in', value: ['x', 'y'] });
     expect((array.container.querySelector('input') as HTMLInputElement).value).toBe('x, y');
 
     const date = renderInput({ fieldType: 'date', value: '2026-07-26' });
-    expect((date.container.querySelector('input[type=date]') as HTMLInputElement).value).toBe('2026-07-26');
+    expect(dateInputs(date.container)[0].value).toBe('2026/07/26');
 
     // number 字段的空串归一为 null，避免把 '' 当成 0
     const emptyNumber = renderInput({ fieldType: 'number', value: '' });
-    expect((emptyNumber.container.querySelector('input[type=number]') as HTMLInputElement).value).toBe('');
+    expect(numberInputs(emptyNumber.container)[0].value).toBe('');
   });
 
   it("日期输入变更回显并 emit；空串走 value || '' 兜底", () => {
-    const host = renderInput({ fieldType: 'date' });
-    const input = host.container.querySelector('input[type=date]') as HTMLInputElement;
+    const host = renderInput({ fieldType: 'date', value: '2025-12-01' });
+    const [input] = dateInputs(host.container);
 
-    fireEvent.change(input, { target: { value: '2026-01-01' } });
-    expect(input.value).toBe('2026-01-01');
+    commit(input, '2026-01-01');
+    expect(input.value).toBe('2026/01/01');
     expect(host.emitted.at(-1)).toBe('2026-01-01');
 
-    fireEvent.change(input, { target: { value: '' } });
+    commit(input, '');
     expect(host.emitted.at(-1)).toBe('');
   });
 
@@ -202,9 +241,9 @@ describe('ValueInput（真实组件）', () => {
 
     host.rerender(<ValueInput fieldType='number' operator='=' value='' onValueChange={v => host.emitted.push(v)} />);
 
-    expect(host.container.querySelector('input[type=number]')).toBeTruthy();
+    expect(host.container.querySelector('[data-slot=number-input]')).toBeTruthy();
     expect(host.emitted.length).toBeGreaterThan(0);
-    expect((host.container.querySelector('input[type=number]') as HTMLInputElement).value).toBe('');
+    expect(numberInputs(host.container)[0].value).toBe('');
   });
 
   it('handleWhereChange 同时 emit whereChange 回调', () => {

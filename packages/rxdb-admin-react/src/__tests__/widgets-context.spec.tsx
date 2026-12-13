@@ -97,35 +97,51 @@ describe('顶栏部件', () => {
     expect(shell.ui.value.preferencesOpen).toBe(true);
   });
 
-  it('偏好按钮在有改动时带红点', () => {
+  it('偏好按钮不显示红点（有改动只在内页标记）', () => {
     const { shell } = mount();
-    expect(document.querySelector('[data-testid="admin-widget-preferences"] .admin-reset-dot')).toBeNull();
     act(() => shell.preferences.setPath('app.compact', true));
-    expect(document.querySelector('[data-testid="admin-widget-preferences"] .admin-reset-dot')).toBeTruthy();
+    expect(document.querySelector('[data-testid="admin-widget-preferences"] .admin-reset-dot')).toBeNull();
   });
 
-  it('语言按钮：列出可用语言，选择后写入偏好并切换文案', async () => {
+  it('语言按钮：打开后列出可用语言，选择后写入偏好、关闭菜单并切换文案', async () => {
     const { shell } = mount();
-    const menu = within(screen.getByTestId('admin-widget-language').parentElement as HTMLElement);
-    const items = menu.getAllByRole('menuitemradio');
+    expect(screen.queryByRole('menuitemradio')).toBeNull();
+    await act(async () => fireEvent.click(screen.getByTestId('admin-widget-language')));
+    const items = screen.getAllByRole('menuitemradio');
     expect(items.map(item => item.textContent)).toEqual(['English', '简体中文']);
     expect(items[1].getAttribute('aria-checked')).toBe('true');
     await act(async () => fireEvent.click(items[0]));
     expect(shell.preferences.value.app.locale).toBe('en');
+    expect(screen.queryByRole('menuitemradio')).toBeNull();
     await vi.waitFor(() =>
       expect(screen.getByTestId('admin-widget-theme').getAttribute('aria-label')).toContain('Switch theme')
     );
   });
 
-  it('时区按钮：按钮显示偏移，列表分组，选择写入偏好，「跟随浏览器」清空', () => {
+  it('语言菜单：Esc 关闭并把焦点还给按钮', async () => {
+    mount();
+    const trigger = screen.getByTestId('admin-widget-language');
+    await act(async () => fireEvent.click(trigger));
+    expect(screen.getAllByRole('menuitemradio')).toHaveLength(2);
+    await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }));
+    expect(screen.queryByRole('menuitemradio')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('时区按钮：按钮显示偏移，列表分组，选择写入偏好，「跟随浏览器」清空', async () => {
     const { shell } = mount({ defaults: { app: { timezone: 'Asia/Tokyo' } } });
     const button = screen.getByTestId('admin-widget-timezone');
     expect(button.textContent).toBe('GMT+9');
-    const menu = within(button.parentElement as HTMLElement);
-    expect(menu.getByRole('group', { name: '亚洲' })).toBeTruthy();
-    fireEvent.click(menu.getByRole('menuitemradio', { name: /Shanghai/ }));
+    await act(async () => fireEvent.click(button));
+    expect(screen.getByRole('group', { name: '亚洲' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: '时区' })).toBeTruthy();
+    for (const element of document.querySelectorAll('[role=menu] [aria-labelledby]')) {
+      expect(document.getElementById(element.getAttribute('aria-labelledby') ?? '')).not.toBeNull();
+    }
+    await act(async () => fireEvent.click(screen.getByRole('menuitemradio', { name: /Shanghai/ })));
     expect(shell.preferences.value.app.timezone).toBe('Asia/Shanghai');
-    fireEvent.click(menu.getByRole('menuitemradio', { name: '跟随浏览器' }));
+    await act(async () => fireEvent.click(button));
+    await act(async () => fireEvent.click(screen.getByRole('menuitemradio', { name: '跟随浏览器' })));
     expect(shell.preferences.value.app.timezone).toBe('');
   });
 
@@ -136,14 +152,14 @@ describe('顶栏部件', () => {
     expect(button.getAttribute('aria-label')).toContain(button.textContent);
   });
 
-  it('时区列表每 30 秒刷新各地时间', () => {
+  it('时区列表每 30 秒刷新各地时间', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-01-15T00:00:00Z'));
     mount();
-    const menu = within(screen.getByTestId('admin-widget-timezone').parentElement as HTMLElement);
-    expect(menu.getByRole('menuitemradio', { name: /Tokyo/ }).textContent).toContain('09:00');
+    await act(async () => fireEvent.click(screen.getByTestId('admin-widget-timezone')));
+    expect(screen.getByRole('menuitemradio', { name: /Tokyo/ }).textContent).toContain('09:00');
     act(() => void vi.advanceTimersByTime(60_000));
-    expect(menu.getByRole('menuitemradio', { name: /Tokyo/ }).textContent).toContain('09:01');
+    expect(screen.getByRole('menuitemradio', { name: /Tokyo/ }).textContent).toContain('09:01');
   });
 
   it('隐藏的部件不渲染', () => {

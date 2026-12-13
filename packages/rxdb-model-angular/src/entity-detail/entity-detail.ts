@@ -4,29 +4,38 @@ import type {
   DetailTableTab,
   EntityFormData,
   EntityInstance,
+  EntityWriteConflictChoice,
+  EntityWriteOutcome,
   FormFieldChangeEvent,
   FormFieldConfig,
   FormMode,
   FormValidationResult,
-  RelatedEntityProvider
+  RelatedEntityProvider,
+  RelationFieldActionContext
 } from '@aiao/rxdb-model';
 import {
   buildDetailTabs,
   buildFormFields,
+  createEntityDirtyTracker,
   entityToFormData,
+  EntityWriteGuard,
+  formatEntitySaveError,
   formDataToEntityChanges,
   localizeEntityFormFields,
   localizeEntityMetadata,
   refreshFormValidationResult,
+  revalidateFormField,
   validateForm
 } from '@aiao/rxdb-model';
-import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import { Dialog, DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import type { TemplateRef } from '@angular/core';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
   ErrorHandler,
+  forwardRef,
   inject,
   input,
   linkedSignal,
@@ -34,12 +43,17 @@ import {
   signal,
   untracked,
   type EffectCleanupRegisterFn,
-  type InputSignal
+  type InputSignal,
+  type OnDestroy
 } from '@angular/core';
+import { Button } from '@ui-sdk/angular/button';
+import { Tabs, TabsList, TabsPanel, TabsTab, type TabsValueChange } from '@ui-sdk/angular/tabs';
+import { entityDialogContainer } from '../entity-dialog/entity-dialog-container';
 import { EntityDialogComponent } from '../entity-dialog/entity-dialog.component';
 import { EntityFormComponent } from '../entity-form/rxdb-entity-form-angular';
 import { EntityListComponent } from '../entity-list/entity-list.component';
 import { useModelI18n } from '../i18n';
+import { EntityWriteConflictComponent } from './entity-write-conflict';
 
 /** CDK Dialog 传入的数据结构 */
 export interface EntityDetailDialogData {
@@ -52,6 +66,8 @@ export interface EntityDetailDialogData {
   /** 已打开详情对话框的记录 id 栈（含当前记录），关系 tab 列表据此阻断无限套娃 */
   editChain?: string[];
   relatedEntityProvider?: RelatedEntityProvider;
+  /** 渲染可编辑关联字段的扩展操作。 */
+  relationFieldAction?: TemplateRef<RelationFieldActionContext>;
   /** 预填充的外键数据（不可编辑），用于级联新增场景 */
   fixedFormData?: EntityFormData;
   /** 委托保存：不创建草稿实体，仅 emit formSubmitted 让调用方处理 */
@@ -90,12 +106,23 @@ const loadErrorMessage = (error: unknown): string =>
  */
 @Component({
   selector: 'rxdb-entity-detail',
-  imports: [EntityFormComponent, EntityListComponent, EntityDialogComponent],
+  imports: [
+    Button,
+    EntityFormComponent,
+    // 实体列表静态引用本组件（打开详情与新建对话框），两者互相引用
+    forwardRef(() => EntityListComponent),
+    EntityDialogComponent,
+    EntityWriteConflictComponent,
+    Tabs,
+    TabsList,
+    TabsPanel,
+    TabsTab
+  ],
   templateUrl: './entity-detail.html',
   styleUrl: './entity-detail.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class EntityDetailComponent {
+export class EntityDetailComponent implements OnDestroy {
   readonly #modelBinding = useModelI18n();
 
   readonly #dialogRef = inject(DialogRef, { optional: true });
@@ -105,6 +132,10 @@ export class EntityDetailComponent {
 
   /** 创建模式下的草稿实体实例（立即创建，不保存） */
   #draftEntity: EntityInstance | null = null;
+
+  /** 未保存输入（`dirtyChange`）的判定：表单字段变化、关系列表的报告与会话边界交给它，这里只接线。 */
+  readonly #dirty = createEntityDirtyTracker();
+  readonly #releaseDirty = this.#dirty.subscribe(dirty => this.dirtyChange.emit(dirty));
 
   // 根据 namespace + name 查找对应实体类
   readonly #entityCls = computed<EntityType | null>(() => {
@@ -167,6 +198,21 @@ export class EntityDetailComponent {
   readonly #entityInstance = computed<EntityInstance | null>(() => this.#currentLoad()?.instance ?? null);
 
   /**
+   * 写入守卫（US-547）：实例加载出来、草稿建出来的那一刻记下预期分支与基线，保存一律经它带前置条件。
+   * 实例与草稿换了就换一个守卫，旧的冲突现场随之作废。
+   */
+  readonly #editGuard = computed(() => {
+    const inst = this.#entityInstance();
+    return this.#rxdb && inst ? new EntityWriteGuard(this.#rxdb, inst, 'edit') : null;
+  });
+  readonly #draftGuard = computed(() => {
+    const draft = this.draftEntitySignal();
+    return this.#rxdb && draft ? new EntityWriteGuard(this.#rxdb, draft, 'create') : null;
+  });
+  /** 守卫是可变对象：选定、被拒之后递增，冲突区随之重算 */
+  readonly #conflictRevision = signal(0);
+
+  /**
    * 交给 EntityForm 的表单数据。
    *
    * @remarks
@@ -207,6 +253,18 @@ export class EntityDetailComponent {
     () => this.#rxdb !== null && !this.isCreateMode() && !!this.#editTarget().id && this.#entityInstance() === null
   );
 
+  /** 写入冲突区：没有冲突时为 `null` */
+  protected readonly conflictView = computed(() => {
+    this.#conflictRevision();
+    const guard = this.isCreateMode() ? this.#draftGuard() : this.#editGuard();
+    return guard?.view(this.formFieldsValue, this.modelI18n) ?? null;
+  });
+  /** 还有冲突字段待选：保存不可用 */
+  protected readonly conflictPending = computed(() => {
+    const view = this.conflictView();
+    return view !== null && !view.canSave;
+  });
+
   // 路由参数输入（与 namespace/name/entityId 路由参数绑定）
   readonly namespace = input<string>();
   readonly name = input<string>();
@@ -221,6 +279,7 @@ export class EntityDetailComponent {
   readonly formData = input<EntityFormData>();
   readonly formMode = input<FormMode | undefined>(undefined);
   readonly relatedEntityProvider = input<RelatedEntityProvider>();
+  readonly relationFieldAction = input<TemplateRef<RelationFieldActionContext>>();
 
   /**
    * 已打开详情对话框的记录 id 栈（含当前记录）的 input。
@@ -245,9 +304,22 @@ export class EntityDetailComponent {
   readonly creationChainInput = input<string[] | undefined>(undefined, { alias: 'creationChain' });
 
   readonly formSubmitted = output<EntityFormData>();
+  /** 新记录实际保存成功后，返回记录 ID。 */
+  readonly formCreated = output<string>();
   readonly formCancelled = output<void>();
   readonly fieldChanged = output<FormFieldChangeEvent>();
   readonly validationErrors = output<FormValidationResult>();
+
+  /**
+   * 是否有未保存输入，状态变化时输出。
+   *
+   * @remarks
+   * 未保存输入指表单里还没保存的取值（改回原值就不算），以及关系页签里嵌套列表报告的同类输入与本地草稿；
+   * 判定在 `@aiao/rxdb-model` 的 `EntityDirtyTracker`。表单在 `change`（失焦或回车）时才提交取值。
+   * 保存成功、把输入交给宿主（`formSubmitted`）、取消，以及编辑目标换了（旧目标上的输入随表单一起作废）都回到 `false`；
+   * 销毁时仍是 `true` 就在 `ngOnDestroy` 里补发 `false`。实体列表据此汇总成自己的 `dirtyChange`。
+   */
+  readonly dirtyChange = output<boolean>();
 
   /** 是否使用外部保存模式（create 模式下，保存/取消按钮在 tabs 下面，而非 form 内） */
   readonly isCreateMode = computed(() => this.formModeValue === 'create');
@@ -345,6 +417,10 @@ export class EntityDetailComponent {
     return this.formMode() ?? this.#dialogData?.formMode ?? 'edit';
   }
 
+  get relationFieldActionValue(): TemplateRef<RelationFieldActionContext> | undefined {
+    return this.relationFieldAction() ?? this.#dialogData?.relationFieldAction;
+  }
+
   get relatedEntityProviderValue(): RelatedEntityProvider | undefined {
     return this.relatedEntityProvider() ?? this.#dialogData?.relatedEntityProvider;
   }
@@ -387,6 +463,15 @@ export class EntityDetailComponent {
     });
   }
 
+  /**
+   * 取消未保存输入的订阅：仍是 `true` 就补发 `false`。
+   * @remarks 放在 `ngOnDestroy` 而不是 `DestroyRef` 回调：Angular 先调 `ngOnDestroy`，再清理模板监听与输出，
+   * 这时发出的 `false` 宿主还收得到。
+   */
+  ngOnDestroy(): void {
+    this.#releaseDirty();
+  }
+
   selectTab(key: string): void {
     const targetTab = this.tabs().find(t => t.key === key);
     if (this.isCreateMode() && targetTab?.type === 'table') {
@@ -411,13 +496,16 @@ export class EntityDetailComponent {
   onFormSubmitted(data: EntityFormData): void {
     // 表单内部动作已隐藏，回车仍会提交：目标未就绪时既不能写旧实例，也不能当成透传成功
     if (this.isEditPending()) return;
-    // create 模式与无实例（纯表单数据透传）保持 delegate 语义：只 emit 由宿主处理
+    // create 模式与无实例（纯表单数据透传）保持 delegate 语义：只 emit 由宿主处理；输入交给宿主即不再算未保存
     if (this.isCreateMode()) {
+      this.#dirty.reset();
       this.formSubmitted.emit(data);
       return;
     }
     const inst = this.#entityInstance();
-    if (!inst) {
+    const guard = this.#editGuard();
+    if (!inst || !guard) {
+      this.#dirty.reset();
       this.formSubmitted.emit(data);
       return;
     }
@@ -427,22 +515,30 @@ export class EntityDetailComponent {
     const generation = this.#editGeneration;
     // 保存期间切了目标、取消或销毁：迟到的结果属于旧视图，不再关闭对话框、发事件或写错误面板
     const isCurrent = (): boolean => generation === this.#editGeneration && this.#entityInstance() === inst;
-    inst
-      .save()
-      .then(() => {
-        if (!isCurrent()) return;
-        this.#dialogRef?.close('saved');
-        this.formSubmitted.emit(data);
-      })
-      .catch(e => {
-        if (!isCurrent()) return;
-        this.saveError.set(this.#saveErrorMessage(e));
-      });
+    void guard.save().then(outcome => {
+      if (!isCurrent()) return;
+      if (outcome.kind !== 'saved') {
+        this.#settleRejection(outcome);
+        return;
+      }
+      this.#dirty.reset();
+      // 先通知再关闭：CDK 对话框关闭即销毁组件，之后的 emit 落在已销毁的 OutputRef 上（NG0953）、宿主收不到。
+      this.formSubmitted.emit(data);
+      this.#dialogRef?.close('saved');
+    });
+  }
+
+  /** 冲突区里选定一个字段 */
+  chooseConflict(field: string, choice: EntityWriteConflictChoice): void {
+    const guard = this.isCreateMode() ? this.#draftGuard() : this.#editGuard();
+    guard?.choose(field, choice);
+    this.#conflictRevision.update(revision => revision + 1);
   }
 
   onFormCancelled(): void {
     this.#editGeneration++;
     this.#cleanupDraftEntity();
+    this.#dirty.reset();
     this.formCancelled.emit();
     this.#dialogRef?.close();
   }
@@ -451,8 +547,9 @@ export class EntityDetailComponent {
     if (this.isCreateMode()) {
       this.draftFormData.update(d => ({ ...d, [event.field]: event.value }));
     }
-    this.formErrors.set(null);
+    this.formErrors.update(errors => revalidateFormField(errors, this.formFieldsValue, event, this.modelI18n));
     this.saveError.set(null);
+    this.#dirty.recordField(event);
     this.fieldChanged.emit(event);
   }
 
@@ -473,25 +570,27 @@ export class EntityDetailComponent {
       this.onValidationErrors(result);
       return;
     }
-    if (this.#draftEntity) {
+    const draftGuard = this.#draftGuard();
+    if (this.#draftEntity && draftGuard) {
       this.#syncDraftEntity();
       const draft = this.#draftEntity;
       const generation = this.#editGeneration;
       // 保存期间取消、换了草稿或销毁：迟到的结果属于旧草稿，不再清草稿、关闭对话框或写错误面板
       const isCurrent = (): boolean => generation === this.#editGeneration && this.#draftEntity === draft;
-      draft
-        .save()
-        .then(() => {
-          if (!isCurrent()) return;
-          this.#draftEntity = null;
-          this.draftEntitySignal.set(null);
-          this.#dialogRef?.close('saved');
-        })
-        .catch(e => {
-          if (!isCurrent()) return;
-          this.saveError.set(this.#saveErrorMessage(e));
-        });
+      void draftGuard.save().then(outcome => {
+        if (!isCurrent()) return;
+        if (outcome.kind !== 'saved') {
+          this.#settleRejection(outcome);
+          return;
+        }
+        this.#draftEntity = null;
+        this.draftEntitySignal.set(null);
+        this.#dirty.reset();
+        this.formCreated.emit(String(draft.id));
+        this.#dialogRef?.close('saved');
+      });
     } else {
+      this.#dirty.reset();
       this.formSubmitted.emit(merged);
       this.#dialogRef?.close();
     }
@@ -527,6 +626,16 @@ export class EntityDetailComponent {
     return undefined;
   }
 
+  /** 关系页签里的嵌套列表报告它的未保存输入（对话框里的表单、随父实体保存的本地草稿），按页签各记一个来源。 */
+  protected requestTab(change: TabsValueChange): void {
+    if (change.value !== null) this.selectTab(change.value);
+    if (change.value !== this.activeTabKey()) change.cancel();
+  }
+
+  protected onRelationDirtyChange(tabKey: string, dirty: boolean): void {
+    this.#dirty.setSource(`relation:${tabKey}`, dirty);
+  }
+
   /**
    * create 模式按需建内存草稿实体（不落库）。
    *
@@ -552,7 +661,11 @@ export class EntityDetailComponent {
    * 原因进错误面板。
    */
   #loadEditTarget(target: EditTarget, onCleanup: EffectCleanupRegisterFn): void {
-    onCleanup(() => this.#editGeneration++);
+    // 目标换了（或销毁）：旧目标上的输入随表单一起作废，未保存状态跟着清空
+    onCleanup(() => {
+      this.#editGeneration++;
+      this.#dirty.reset();
+    });
     const rxdb = this.#rxdb;
     const { cls, id } = target;
     if (!rxdb || !cls || !id) return;
@@ -590,8 +703,29 @@ export class EntityDetailComponent {
     this.draftEntitySignal.set(null);
   }
 
+  /** 保存被拒：基线已变进入冲突区（不写错误行），其余进错误行 */
+  #settleRejection(outcome: Exclude<EntityWriteOutcome, { kind: 'saved' }>): void {
+    this.saveError.set(outcome.kind === 'rejected' ? this.#saveErrorMessage(outcome.error) : null);
+    this.#conflictRevision.update(revision => revision + 1);
+  }
+
   /** 落库失败：可读原因进错误面板（不再只进 ErrorHandler，US-104）。 */
   #saveErrorMessage(error: unknown): string {
-    return this.t('text.6ba723c9e6', { p0: error instanceof Error ? error.message : String(error) });
+    return formatEntitySaveError(error, this.metadataValue, this.formFieldsValue, this.modelI18n);
   }
+}
+
+/** 打开标准实体新建表单，可在已有实体弹窗里继续使用。 */
+export function openEntityCreateDialog(
+  dialog: Dialog,
+  data: Omit<EntityDetailDialogData, 'formMode'>
+): DialogRef<unknown, EntityDetailComponent> {
+  return dialog.open(EntityDetailComponent, {
+    ...entityDialogContainer,
+    width: 'min(720px, calc(100vw - 1rem))',
+    minWidth: 'min(400px, calc(100vw - 1rem))',
+    maxHeight: 'calc(100dvh - 1rem)',
+    panelClass: 'entity-detail-dialog',
+    data: { ...data, formMode: 'create' } satisfies EntityDetailDialogData
+  });
 }

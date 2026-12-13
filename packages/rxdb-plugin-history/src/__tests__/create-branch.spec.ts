@@ -12,6 +12,7 @@ import {
   type TransactionExecutor,
   WorktreeTableSet
 } from '@aiao/rxdb';
+import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   assert_branch_id_free_on_remote,
@@ -148,6 +149,7 @@ describe('create_branch', () => {
       // 没换挂过的实例挂的是主表集：不点名来源时，父分支按它读（US-314 B1.4）
       rxdb: {
         config: { sync: syncConfig },
+        adapterConnected$: () => of(true),
         entityManager,
         systemContributions,
         worktreeTableSet: WorktreeTableSet.MAIN
@@ -375,9 +377,16 @@ describe('write_new_branch', () => {
 });
 
 describe('assert_branch_id_free_on_remote', () => {
-  const versionWith = (remote: SyncConfigStub['remote'], branchExists?: (branchId: string) => Promise<boolean>) => {
+  const versionWith = (
+    remote: SyncConfigStub['remote'],
+    branchExists?: (branchId: string) => Promise<boolean>,
+    connected = true
+  ) => {
     const getRemoteRepositories = vi.fn().mockResolvedValue({ adapter: branchExists ? { branchExists } : {} });
-    const version = { rxdb: { config: { sync: { remote } } }, getRemoteRepositories } as unknown as VersionManager;
+    const version = {
+      rxdb: { config: { sync: { remote } }, adapterConnected$: () => of(connected) },
+      getRemoteRepositories
+    } as unknown as VersionManager;
     return { version, getRemoteRepositories };
   };
 
@@ -387,6 +396,16 @@ describe('assert_branch_id_free_on_remote', () => {
     await expect(assert_branch_id_free_on_remote(version, 'taken')).rejects.toThrow(
       'Branch id (taken) already exists on remote'
     );
+  });
+
+  it('配了远端但还没连上（离线打开、连接失败）：不等它，一个请求都不发', async () => {
+    const branchExists = vi.fn(async () => true);
+    const { version, getRemoteRepositories } = versionWith({ adapter: 'supabase' }, branchExists, false);
+
+    await assert_branch_id_free_on_remote(version, 'free');
+
+    expect(getRemoteRepositories).not.toHaveBeenCalled();
+    expect(branchExists).not.toHaveBeenCalled();
   });
 
   it('没配远端：一个请求都不发', async () => {

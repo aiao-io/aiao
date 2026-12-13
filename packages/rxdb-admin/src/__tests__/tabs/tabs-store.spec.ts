@@ -26,6 +26,27 @@ describe('TabsStore', () => {
     expect(tabs.value.activeKey).toBe('/entities/assets/Asset');
   });
 
+  it('keyOf 把地址映射成页签键：映射到同一个键的地址共用一个页签，页签记着最近一次访问的地址与标题', () => {
+    const session = createMemoryStorage();
+    const local = createMemoryStorage();
+    const config = new Store<TabsConfig>({ persist: 'session', maxCount: 0, visitHistory: true });
+    // 子路径 /my-changes/history 并进主路径 /my-changes；其余照默认规则
+    const keyOf = (url: string) => {
+      const path = url.split(/[?#]/, 1)[0];
+      return path === '/my-changes/history' ? '/my-changes' : path;
+    };
+    const tabs = new TabsStore({ config, storages: { session, local }, keyOf });
+    tabs.open('/my-changes', '我的修改');
+    tabs.open('/pulls', '变更请求');
+    tabs.open('/my-changes/history?version=v1', '我的修改');
+    expect(tabs.value.tabs.map(tab => [tab.key, tab.url])).toEqual([
+      ['/my-changes', '/my-changes/history?version=v1'],
+      ['/pulls', '/pulls']
+    ]);
+    expect(tabs.value.activeKey).toBe('/my-changes');
+    expect(tabs.close('/my-changes')).toBe('/pulls');
+  });
+
   it('重复打开同一页不产生新状态，也不重复通知', () => {
     const { tabs } = setup();
     tabs.open('/a', 'A');

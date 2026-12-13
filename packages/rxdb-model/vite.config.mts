@@ -67,7 +67,8 @@ export default defineConfig(() => ({
     rolldownOptions: {
       // dts 插件生成声明文件天然比 Rolldown 原生链接阶段慢，抑制误报的 PLUGIN_TIMINGS 警告
       checks: { pluginTimings: false },
-      external: [/^@aiao\/rxdb-i18n/, '@aiao/rxdb', 'rxjs', 'rxjs/operators', /^@visactor\//],
+      // @ui-sdk 外置：与三端框架包共用一份 @ui-sdk/core，元素注册也只发生一次
+      external: [/^@aiao\/rxdb-i18n/, '@aiao/rxdb', 'rxjs', 'rxjs/operators', /^@visactor\//, /^@ui-sdk\//],
       input: {
         index: 'src/index.ts',
         headless: 'src/headless.ts'
@@ -90,6 +91,8 @@ export default defineConfig(() => ({
     globals: true,
     // 默认 node 环境；DOM 依赖的 spec 通过文件头 `// @vitest-environment happy-dom` 切换。
     include: ['{src,tests}/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
+    // happy-dom 没有 ElementInternals：补给 @ui-sdk/web 的可参与表单的元素（node 环境下什么都不做）
+    setupFiles: ['src/__tests__/testing/setup.ts'],
     reporters: ['default', 'junit'],
     outputFile: {
       junit: '../../coverage/packages/rxdb-model/junit.xml'

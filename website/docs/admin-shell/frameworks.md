@@ -87,7 +87,7 @@ export const shell = createAdminShell<Component>({
 </template>
 ```
 
-菜单是 `MenuNode<Component>[]`，图标用 `@lucide/vue` 组件，外壳按 16px 渲染。React 的 `brandIcon` / `renderMenuExtra` / `headerStart` / `headerEnd` 在 Vue 里是插槽 `brand-icon` / `menu-extra`（作用域参数 `{ node }`）/ `header-start` / `header-end`。读取外壳状态用 `useAdminStore(store)`（返回只读 `ref`），翻译用 `useAdminText()`。
+菜单是 `MenuNode<Component>[]`，图标用 `@lucide/vue` 组件，外壳按 16px 渲染。React 的 `brandIcon` / `renderMenuExtra` / `headerStart` / `headerEnd` / `statusBarStart` / `statusBarEnd` 在 Vue 里是插槽 `brand-icon` / `menu-extra`（作用域参数 `{ node }`）/ `header-start` / `header-end` / `status-bar-start` / `status-bar-end`。读取外壳状态用 `useAdminStore(store)`（返回只读 `ref`），翻译用 `useAdminText()`。
 
 **外壳不要放进 `ref()` / `reactive()`**：它是带 `#private` 字段的类实例，Vue 的深层代理读不到私有字段；`AdminShellProvider` 的 `shell` 在组件生命周期内不可替换，需要替换时给 Provider 加 `key`。
 
@@ -114,18 +114,57 @@ bootstrapApplication(App, { providers: [provideZonelessChangeDetection(), provid
 
 ## API 对照
 
-| 能力           | React                        | Vue                                 | Angular                                       |
-| -------------- | ---------------------------- | ----------------------------------- | --------------------------------------------- |
-| 提供外壳       | `<AdminShellProvider shell>` | `<AdminShellProvider :shell>`       | `provideAdminShell(shell)`                    |
-| 读取外壳       | `useAdminShell()`            | `useAdminShell()`                   | `injectAdminShell()`                          |
-| 订阅存储       | `useAdminStore(store)` → 值  | `useAdminStore(store)` → 只读 `ref` | `injectAdminStore(store)` → `Signal`          |
-| 外壳文案       | `useAdminText()`             | `useAdminText()`                    | `injectAdminText()`                           |
-| 布局           | `<AdminLayout>`              | `<AdminLayout>`                     | `<rxdb-admin-layout>`                         |
-| 菜单图标类型   | `ReactNode`                  | `Component`                         | `AdminIcon`                                   |
-| 路由出口       | `children`                   | 默认插槽                            | 默认投影；刷新重建需 `*rxdbAdminPage`         |
-| 品牌图标       | `brandIcon`                  | 插槽 `brand-icon`                   | 投影 `[brandIcon]`                            |
-| 菜单项附加内容 | `renderMenuExtra(node)`      | 插槽 `menu-extra`（`{ node }`）     | 输入 `menuExtra`（`TemplateRef`，`let-node`） |
-| 顶栏扩展       | `headerStart` / `headerEnd`  | 插槽 `header-start` / `header-end`  | 投影 `[headerStart]` / `[headerEnd]`          |
+| 能力           | React                             | Vue                                        | Angular                                         |
+| -------------- | --------------------------------- | ------------------------------------------ | ----------------------------------------------- |
+| 提供外壳       | `<AdminShellProvider shell>`      | `<AdminShellProvider :shell>`              | `provideAdminShell(shell)`                      |
+| 读取外壳       | `useAdminShell()`                 | `useAdminShell()`                          | `injectAdminShell()`                            |
+| 订阅存储       | `useAdminStore(store)` → 值       | `useAdminStore(store)` → 只读 `ref`        | `injectAdminStore(store)` → `Signal`            |
+| 外壳文案       | `useAdminText()`                  | `useAdminText()`                           | `injectAdminText()`                             |
+| 布局           | `<AdminLayout>`                   | `<AdminLayout>`                            | `<rxdb-admin-layout>`                           |
+| 菜单图标类型   | `ReactNode`                       | `Component`                                | `AdminIcon`                                     |
+| 路由出口       | `children`                        | 默认插槽                                   | 默认投影；刷新重建需 `*rxdbAdminPage`           |
+| 品牌图标       | `brandIcon`                       | 插槽 `brand-icon`                          | 投影 `[brandIcon]`                              |
+| 菜单项附加内容 | `renderMenuExtra(node)`           | 插槽 `menu-extra`（`{ node }`）            | 输入 `menuExtra`（`TemplateRef`，`let-node`）   |
+| 顶栏扩展       | `headerStart` / `headerEnd`       | 插槽 `header-start` / `header-end`         | 投影 `[headerStart]` / `[headerEnd]`            |
+| 自定义顶栏部件 | `renderHeaderWidget(key)`         | 作用域插槽 `header-widget`（`{ widget }`） | 输入 `headerWidget`（`TemplateRef`，`let-key`） |
+| 状态栏扩展     | `statusBarStart` / `statusBarEnd` | 插槽 `status-bar-start` / `status-bar-end` | 投影 `[statusBarStart]` / `[statusBarEnd]`      |
+
+### 底部状态栏
+
+`AdminLayout` 在页脚之下提供一条底部状态栏，左右各一个扩展位，装「当前分支、未推送项数、在线状态」这类必须常驻可见的位置与状态信息，不必挤进顶栏。入参名三端一致：
+
+```tsx
+// React
+<AdminLayout menu={menu} url={url} statusBarStart={<BranchChip />} statusBarEnd={<SyncStatus />}>
+  <Outlet />
+</AdminLayout>
+```
+
+```vue
+<!-- Vue -->
+<AdminLayout :menu="menu" :url="route.fullPath">
+  <template #status-bar-start><BranchChip /></template>
+  <template #status-bar-end><SyncStatus /></template>
+  <RouterView />
+</AdminLayout>
+```
+
+```html
+<!-- Angular -->
+<rxdb-admin-layout [menu]="menu" [url]="url()">
+  <app-branch-chip statusBarStart />
+  <app-sync-status statusBarEnd />
+  <router-outlet *rxdbAdminPage />
+</rxdb-admin-layout>
+```
+
+- **渲染**：两侧都没有内容时不渲染状态栏，不占高度；任一侧有内容就渲染，另一侧容器留空；内容后到或撤走时状态栏随之出现或卸载。React 里 `null`、`undefined`、布尔值、空字符串与空数组不算内容；Vue 里没写、`v-if` 为假或值为 `undefined` 的插槽不算；Angular 里投影位上至少有一个元素才算（`<ng-content>` 的投影内容无法在模板里直接探测，布局在每轮渲染之后检查扩展位里有没有元素），想按条件显示就在投影处用 `@if` 包住元素，纯文本请包进元素。三端语义一致：传入了就算有内容，不看它渲染出来是不是空的，要按条件显示就在传入处判断。
+- **位置**：内容列的最后一个子元素，页脚之下、贴住窗口底边；内容区高度自动扣除状态栏，滚到底最后一行不会被遮住。
+- **宽度**：与顶栏同宽。顶栏横跨整个窗口的布局（顶栏 + 侧栏、顶部导航、窄屏）里状态栏也横跨整个窗口；侧栏导航布局里它在内容列，侧栏仍占满整个高度。
+- **显示范围**：三种布局模式、内容最大化与窄屏（不大于 768px）下都显示；不随页脚、最大化或布局切换隐藏，也没有偏好项可以关掉它。页脚开启时页脚在内容区之后、状态栏在页脚之下。
+- **窄屏与放不下时的收起规则**：状态栏始终单行，不换行、不出现横向滚动条。左右两侧各是最小宽度为 0 的弹性容器，空间不足时先收缩右侧（右侧内容从右往左被裁掉，直到整侧收起），左侧保持自身宽度、至多占满整行；左右留白与间距在窄屏收紧。要显示省略号的文字，在自己的元素上加 `truncate`；必须保住的信息放左侧，次要信息放右侧。
+- **无障碍**：状态栏是 `role="region"` 地标，名称取自外壳文案 `layout.statusBar`（「状态栏」/ "Status bar"，随语言切换）。DOM 顺序即焦点与读屏顺序：内容区、页脚、状态栏左侧、状态栏右侧。
+- **契约**：根元素类名 `admin-status-bar`、`data-testid="admin-status-bar"`，左右容器 `admin-status-bar-start` / `admin-status-bar-end`；高度是 CSS 变量 `--admin-status-bar-height`（缺省 `1.75rem`）。`shell.layout.showStatusBar` 给出是否显示，`shell.ui.setHasStatusBar` 由绑定的状态栏组件按扩展位是否有内容同步；也可以单独使用 `StatusBar`（React / Vue）、`AdminStatusBarComponent`（Angular）搭建自定义外壳。
 
 ### 刷新 = 重挂载
 

@@ -7,7 +7,7 @@ import MenuItems from './menu-items.vue';
 import RailItems from './rail-items.vue';
 
 /**
- * 侧栏菜单树：分组可折叠（手风琴由偏好控制），当前页高亮，折叠为图标轨时压平。
+ * 侧栏菜单树：分组可折叠，当前页高亮，折叠为图标轨时压平。
  */
 const props = defineProps<MenuTreeProps>();
 
@@ -37,8 +37,8 @@ watch(
   }
 );
 
-const toggle = (id: string, siblings: readonly string[]): void => {
-  open.value = toggleGroup(open.value, id, siblings, prefs.value.navigation.accordion);
+const toggle = (id: string): void => {
+  open.value = toggleGroup(open.value, id);
 };
 </script>
 

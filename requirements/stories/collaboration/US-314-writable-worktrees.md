@@ -5,14 +5,14 @@ status: Done
 priority: Medium
 epic: epic-006-working-tree-commits
 created: 2026-10-17
-updated: 2026-10-28
+updated: 2026-12-01
 tags: [collaboration, branch, worktree, history, tri-framework]
 ---
 
 <!--
 INVEST 检查清单:
 - [x] Independent (独立): 建在 US-313 的检出位登记与生命周期之上；后台写入产品闭环不是本故事前置
-- [x] Negotiable (可协商): 存储方案已定为库内影子表（[对比](US-314-storage-options.md)）；多检出位下只有主检出位同步（owner 2026-10-21 定）
+- [x] Negotiable (可协商): 存储方案已定为库内影子表（[对比](US-314-storage-options.md)）；多检出位下只有主检出位同步（owner 确定的范围）
 - [x] Valuable (有价值): 支持多条工作线同时编辑与提交，并能从可达历史提交新建分支
 - [x] Estimable (可估算): 范围由阶段 A/B/C 与各自 AC 确定；存储代价见 [方案边界](US-314-storage-options.md#代价与边界)
 - [ ] Small (小): 按交付阶段 A～C 拆
@@ -94,6 +94,8 @@ INVEST 检查清单:
 
 - 系统 schema 8；已发布基线为 schema 7，下一次发布必须完成 7 → 8 的真实迁移门禁，见
   [release-plan](../../release-plan.md#下一次发布迁移发布schema-78)。故事代码交付不代替发布验收。
+  **待平台负责人改正**：源码常量 `RXDB_SYSTEM_SCHEMA_VERSION`（`packages/rxdb/src/system/migration.ts`）已是 9（9 号水位给 `RxDBSync` 补 `remoteBackendId`），
+  本条与实现文件里的「系统 schema 8」与它不一致；登记与改正范围见 [release-plan「开项：系统 schema 版本号与源码常量不一致」](../../release-plan.md#开项系统-schema-版本号与源码常量不一致)。
 - 库内影子表是选定方案，分库方案的否决理由见 [存储方案](US-314-storage-options.md)。主表集保留旧物理名；
   SQLite 影子表加表集后缀，PGlite 使用影子 schema。物理名只从适配器表名解析器产生，系统表、QueryCache 和无日志实体共享。
 - `WorktreeTableSet.heldBranchWhere` 决定实例当前分支。`RxDBBranch.activeKey` 区分主检出位哨兵和可写检出位持有键；
@@ -125,6 +127,9 @@ INVEST 检查清单:
 - 草稿缓存按表集隔离，主检出位保留原键；换挂等待旧分区写入落盘再装载新视图。全文索引由插件建表钩子与成员表同事务创建，查询、回填、清理随表集路由。
 - SharedWorker 的共用连接由库级 Web Lock 串行化；失去持有者的事务先回滚，断开只释放当前 owner，最后一个 owner 才关闭连接。
   SharedWorker 传输的备份/恢复仍不在支持范围。
+- 跨连接证据在 wa-sqlite 与 SharedWorker 共用连接上，不覆盖 sqlite-wasm 主线程 + IndexedDB：这个组合上一条连接挂主检出位、一条挂可写检出位时，
+  两条连接争同一个库文件的写锁、以 `database is locked` 失败（Admin ADMIN-US-226 的 V10 实测），由
+  [US-241](../adapter/US-241-sqlite-wasm-cross-connection-write-wait.md) 承接。
 
 ### 三端与验证
 
@@ -132,7 +137,9 @@ INVEST 检查清单:
 失败保留输入与错误；换挂清除旧详情、对比和选择。删除先确认并说明未提交改动留在分支；焦点、键盘、IME 与明暗主题可访问性由三端 e2e 守护。
 
 复验方式：下方实现文件中的检出位一致性套件、表集隔离/重建、共享连接、草稿、搜索与三端管理用例；不以一次执行数字作为当前通过证明。
-A/B/C 的代码交付事实不作为新场景的准入豁免；唯一留有明确例外记录的是 owner 对 B1 底座的先行解锁，不补造 B2/C 的价值评审记录。
+A/B/C 的代码交付事实不作为新场景的准入豁免；现有授权只覆盖阶段 B 的表集与持有键底座，
+后台持续写入等产品场景仍须按 epic-006 的准入条件独立评审，不从底座实现推导产品授权。Admin 并行编辑多个分支的场景（ADMIN-US-260）的评审状态见
+[epic-006「Admin 场景的准入评审」](../../epics/epic-006-working-tree-commits.md#admin-场景的准入评审)。
 
 ## 实现文件
 

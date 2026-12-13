@@ -91,8 +91,8 @@ describe('isRedactedErrorMessage', () => {
   });
 
   it('MUST reject absolute POSIX and Windows paths', () => {
-    expect(isRedactedErrorMessage('cannot read /Users/jimmy/db.sqlite')).toBe(false);
-    expect(isRedactedErrorMessage('cannot read C:\\Users\\jimmy\\db.sqlite')).toBe(false);
+    expect(isRedactedErrorMessage('cannot read /Users/alice/db.sqlite')).toBe(false);
+    expect(isRedactedErrorMessage('cannot read C:\\Users\\alice\\db.sqlite')).toBe(false);
     expect(isRedactedErrorMessage('cannot read \\\\server\\share')).toBe(false);
   });
 
@@ -122,7 +122,7 @@ describe('createDevToolsError', () => {
   });
 
   it('MUST refuse to emit a message that fails redaction', () => {
-    expect(() => createDevToolsError('operation_failed', { message: 'ENOENT /Users/jimmy/x' })).toThrow(/redact/iu);
+    expect(() => createDevToolsError('operation_failed', { message: 'ENOENT /Users/alice/x' })).toThrow(/redact/iu);
   });
 });
 

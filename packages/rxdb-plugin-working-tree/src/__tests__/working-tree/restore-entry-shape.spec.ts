@@ -160,8 +160,9 @@ describe('commit() 不接受只提交恢复结果子集的参数（FR-015 末句
   it('CommitOptions 的键集恰好是三个捕获位加 authorId / operationId', () => {
     // 恢复这个场景给了 selection 入参一个听起来最正当的理由——「我只是想把恢复的
     // 内容落下来」。FR-015 末句因此是一条独立要求，不是硬裁决 1 的复述。
+    // `limit`（US-324）只给上限，不挑子集：恢复出来的条目与其余条目一起按序拆完。
     expectTypeOf<keyof CommitOptions>().toEqualTypeOf<
-      'expectedBranch' | 'expectedHeadRevision' | 'expectedWorkingTreeRevision' | 'authorId' | 'operationId'
+      'expectedBranch' | 'expectedHeadRevision' | 'expectedWorkingTreeRevision' | 'authorId' | 'operationId' | 'limit'
     >();
   });
 

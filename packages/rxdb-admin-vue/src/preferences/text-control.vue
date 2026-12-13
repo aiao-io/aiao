@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { DrawerRow } from '@aiao/rxdb-admin';
+import { Input } from '@ui-sdk/vue/input';
 import { computed, ref, watch } from 'vue';
 
 /**
@@ -32,7 +33,7 @@ const onBlur = (): void => {
 </script>
 
 <template>
-  <input
+  <Input
     :id="`prefs-${row.id}`"
     type="text"
     class="input input-sm w-56"

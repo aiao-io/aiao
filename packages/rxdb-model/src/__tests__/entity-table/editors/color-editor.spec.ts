@@ -1,5 +1,11 @@
 // @vitest-environment happy-dom
 
+/**
+ * ColorEditor —— 表格颜色列的单元格编辑器（US-548 阶段 F）。
+ *
+ * 用 `@ui-sdk/web` 的取色器：色块按钮打开取色弹层（渲染在编辑器浮层里），文本框可输入任意 CSS 颜色，
+ * 值统一为 `#rrggbb`；「清除」按钮提交 null。
+ */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ColorEditor } from '../../../entity-table/editors/color-editor.js';
 
@@ -17,7 +23,6 @@ function createEditContext(overrides: Partial<EditorContextLike> = {}): EditorCo
   const container = document.createElement('div');
   container.tabIndex = 0;
   document.body.appendChild(container);
-
   return {
     col: 1,
     row: 1,
@@ -30,32 +35,35 @@ function createEditContext(overrides: Partial<EditorContextLike> = {}): EditorCo
   };
 }
 
-function getTextInput(): HTMLInputElement {
-  const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('body > input'));
-  const input = inputs.find(el => el.type === 'text');
-  if (!input) throw new Error('color text input not found');
-  return input;
+const settle = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 30));
+
+async function start(editor: ColorEditor, ctx: EditorContextLike): Promise<void> {
+  editor.onStart(ctx as never);
+  await settle();
 }
 
-function getPicker(): HTMLInputElement {
-  const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('body > input'));
-  const picker = inputs.find(el => el.type === 'color');
-  if (!picker) throw new Error('color picker not found');
-  return picker;
+function textInput(): HTMLInputElement | null {
+  return document.querySelector<HTMLInputElement>('[data-slot=color-picker-input]');
 }
 
 function keydown(target: EventTarget, key: string): void {
   target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 }
 
+async function commitText(text: string): Promise<void> {
+  const input = textInput()!;
+  input.value = text;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  keydown(input, 'Enter');
+  await settle();
+}
+
 describe('ColorEditor', () => {
   beforeEach(() => {
-    vi.useFakeTimers();
+    document.documentElement.lang = 'zh-Hans';
   });
 
   afterEach(() => {
-    vi.runOnlyPendingTimers();
-    vi.useRealTimers();
     vi.restoreAllMocks();
     document.body.innerHTML = '';
   });
@@ -64,151 +72,133 @@ describe('ColorEditor', () => {
     expect(new ColorEditor().editorType).toBe('color-editor');
   });
 
-  it('pre-fills the text input and picker from origin', () => {
+  it('pre-fills the text input from origin and uses no native color input', async () => {
     const editor = new ColorEditor();
-    editor.onStart(createEditContext({ value: '#22c55e' }) as never);
-    vi.advanceTimersByTime(10);
-
-    expect(getTextInput().value).toBe('#22c55e');
-    expect(getPicker().value).toBe('#22c55e');
-    expect(editor.getValue()).toBe('#22c55e');
-
+    await start(editor, createEditContext({ value: '#22C55E' }));
+    expect(textInput()?.value).toBe('#22c55e');
+    expect(document.querySelector('input[type=color]')).toBeNull();
+    expect(document.querySelector('[data-slot=popover-trigger]')?.getAttribute('aria-label')).toBe('打开取色器');
     editor.onEnd();
   });
 
-  it('normalizes an origin without the # prefix', () => {
+  it('normalizes an origin without the # prefix', async () => {
     const editor = new ColorEditor();
-    editor.onStart(createEditContext({ value: '22c55e' }) as never);
-    vi.advanceTimersByTime(10);
-
-    expect(getTextInput().value).toBe('#22c55e');
-    expect(editor.getValue()).toBe('#22c55e');
-
+    await start(editor, createEditContext({ value: '22c55e' }));
+    expect(textInput()?.value).toBe('#22c55e');
     editor.onEnd();
   });
 
-  it('treats an invalid origin as null', () => {
-    const editor = new ColorEditor();
-    editor.onStart(createEditContext({ value: '#zzz' }) as never);
-    vi.advanceTimersByTime(10);
-
-    expect(getTextInput().value).toBe('');
-    expect(editor.getValue()).toBeNull();
-
-    editor.onEnd();
+  it('keeps an empty origin as null when nothing changes', async () => {
+    for (const value of [null, '', 'not-a-color']) {
+      const ctx = createEditContext({ value });
+      const editor = new ColorEditor();
+      await start(editor, ctx);
+      keydown(textInput()!, 'Enter');
+      await settle();
+      expect(ctx.endEdit).toHaveBeenCalledTimes(1);
+      expect(editor.getValue()).toBeNull();
+      editor.onEnd();
+      document.body.innerHTML = '';
+    }
   });
 
-  it('commits a valid hex color on Enter', () => {
-    const ctx = createEditContext();
-    const editor = new ColorEditor();
-    editor.onStart(ctx as never);
-    vi.advanceTimersByTime(10);
-
-    const input = getTextInput();
-    input.value = '#abcdef';
-    keydown(input, 'Enter');
-
-    expect(ctx.endEdit).toHaveBeenCalledTimes(1);
-    expect(editor.getValue()).toBe('#abcdef');
-
-    editor.onEnd();
-  });
-
-  it('rejects an invalid hex color on Enter', () => {
-    const ctx = createEditContext();
-    const editor = new ColorEditor();
-    editor.onStart(ctx as never);
-    vi.advanceTimersByTime(10);
-
-    const input = getTextInput();
-    input.value = 'red';
-    keydown(input, 'Enter');
-
-    expect(ctx.endEdit).not.toHaveBeenCalled();
-
-    editor.onEnd();
-  });
-
-  it('syncs the text input when the picker changes', () => {
-    const editor = new ColorEditor();
-    editor.onStart(createEditContext() as never);
-    vi.advanceTimersByTime(10);
-
-    const picker = getPicker();
-    picker.value = '#112233';
-    picker.dispatchEvent(new Event('input', { bubbles: true }));
-
-    expect(getTextInput().value).toBe('#112233');
-
-    editor.onEnd();
-  });
-
-  it('commits null when the input is blank', () => {
+  it('commits any typed CSS color as #rrggbb on Enter', async () => {
     const ctx = createEditContext({ value: '#22c55e' });
     const editor = new ColorEditor();
-    editor.onStart(ctx as never);
-    vi.advanceTimersByTime(10);
-
-    const input = getTextInput();
-    input.value = '';
-    keydown(input, 'Enter');
-
+    await start(editor, ctx);
+    await commitText('red');
     expect(ctx.endEdit).toHaveBeenCalledTimes(1);
-    expect(editor.getValue()).toBeNull();
-
+    expect(editor.getValue()).toBe('#ff0000');
     editor.onEnd();
   });
 
-  it('Escape restores the original value', () => {
+  it('invalid text falls back to the current color', async () => {
     const ctx = createEditContext({ value: '#22c55e' });
     const editor = new ColorEditor();
-    editor.onStart(ctx as never);
-    vi.advanceTimersByTime(10);
+    await start(editor, ctx);
+    await commitText('nope');
+    expect(editor.getValue()).toBe('#22c55e');
+    editor.onEnd();
+  });
 
-    const input = getTextInput();
-    input.value = '#000000';
+  it('the clear button commits null', async () => {
+    const ctx = createEditContext({ value: '#22c55e' });
+    const editor = new ColorEditor();
+    await start(editor, ctx);
+    const clear = [...document.querySelectorAll('button')].find(button => button.textContent?.includes('清除'))!;
+    clear.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(ctx.endEdit).toHaveBeenCalledTimes(1);
+    expect(editor.getValue()).toBeNull();
+    editor.onEnd();
+  });
+
+  it('Escape restores the original value', async () => {
+    const ctx = createEditContext({ value: '#22c55e' });
+    const editor = new ColorEditor();
+    await start(editor, ctx);
+    const input = textInput()!;
+    input.value = 'blue';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
     keydown(input, 'Escape');
-
+    await settle();
     expect(ctx.endEdit).toHaveBeenCalledTimes(1);
     expect(editor.getValue()).toBe('#22c55e');
-
     editor.onEnd();
   });
 
-  it('outside mousedown commits a valid input', () => {
-    const ctx = createEditContext();
+  it('outside mousedown commits the typed color', async () => {
+    const ctx = createEditContext({ value: '#22c55e' });
     const editor = new ColorEditor();
-    editor.onStart(ctx as never);
-    vi.advanceTimersByTime(10);
-
-    getTextInput().value = '#abcdef';
-    document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-
+    await start(editor, ctx);
+    const input = textInput()!;
+    input.focus();
+    input.value = '#3b82f6';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     expect(ctx.endEdit).toHaveBeenCalledTimes(1);
-    expect(editor.getValue()).toBe('#abcdef');
-
+    expect(editor.getValue()).toBe('#3b82f6');
+    expect(textInput()).toBeNull();
     editor.onEnd();
   });
 
-  it('isEditorElement matches input, picker and tooltip', () => {
-    const ctx = createEditContext();
+  it('the picker popup renders inside the editor and keeps editing when clicked', async () => {
+    const ctx = createEditContext({ value: '#22c55e' });
     const editor = new ColorEditor();
-    editor.onStart(ctx as never);
-    vi.advanceTimersByTime(10);
+    await start(editor, ctx);
+    document.querySelector<HTMLElement>('[data-slot=popover-trigger]')!.click();
+    await settle();
+    const thumb = document.querySelector<HTMLElement>('[data-slot=color-picker-slider-thumb]')!;
+    expect(editor.isEditorElement(thumb)).toBe(true);
+    thumb.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    keydown(thumb, 'ArrowRight');
+    await settle();
+    expect(ctx.endEdit).not.toHaveBeenCalled();
+    keydown(thumb, 'Escape');
+    await settle();
+    expect(ctx.endEdit).not.toHaveBeenCalled();
+    keydown(textInput()!, 'Enter');
+    await settle();
+    expect(editor.getValue()).not.toBe('#22c55e');
+    expect(editor.getValue()).toMatch(/^#[0-9a-f]{6}$/);
+    editor.onEnd();
+  });
 
-    expect(editor.isEditorElement(getTextInput())).toBe(true);
-    expect(editor.isEditorElement(getPicker())).toBe(true);
+  it('isEditorElement reflects editor membership', async () => {
+    const ctx = createEditContext({ value: '#22c55e' });
+    const editor = new ColorEditor();
+    await start(editor, ctx);
+    expect(editor.isEditorElement(textInput()!)).toBe(true);
     expect(editor.isEditorElement(ctx.container)).toBe(false);
-
     editor.onEnd();
   });
 
-  it('onEnd removes the inputs', () => {
+  it('onEnd removes the editor and unbinds the outside listener', async () => {
+    const ctx = createEditContext({ value: '#22c55e' });
     const editor = new ColorEditor();
-    editor.onStart(createEditContext() as never);
-    vi.advanceTimersByTime(10);
-
+    await start(editor, ctx);
     editor.onEnd();
-    expect(document.querySelector('body > input')).toBeNull();
+    expect(textInput()).toBeNull();
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(ctx.endEdit).not.toHaveBeenCalled();
   });
 });

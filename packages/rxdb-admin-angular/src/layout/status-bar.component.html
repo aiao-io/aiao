@@ -1,0 +1,30 @@
+@if (layout().showStatusBar) {
+  <section
+    class="admin-status-bar"
+    [attr.aria-label]="t('layout.statusBar')"
+    data-testid="admin-status-bar"
+    role="region"
+  >
+    <div class="admin-status-bar-start" #slot data-testid="admin-status-bar-start">
+      @if (start(); as startSlot) {
+        <ng-container [ngTemplateOutlet]="startSlot" />
+      }
+    </div>
+    <div class="admin-status-bar-end" #slot data-testid="admin-status-bar-end">
+      @if (end(); as endSlot) {
+        <ng-container [ngTemplateOutlet]="endSlot" />
+      }
+    </div>
+  </section>
+} @else {
+  <div #slot hidden>
+    @if (start(); as startSlot) {
+      <ng-container [ngTemplateOutlet]="startSlot" />
+    }
+  </div>
+  <div #slot hidden>
+    @if (end(); as endSlot) {
+      <ng-container [ngTemplateOutlet]="endSlot" />
+    }
+  </div>
+}

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type { MenuNode } from '@aiao/rxdb-admin';
-import { computed, type Component } from 'vue';
+import type { Component } from 'vue';
 import type { RenderMenuExtra } from '../types.js';
 import MenuLink from './menu-link.vue';
 
-const props = withDefaults(
+withDefaults(
   defineProps<{
     /** 同一层的菜单节点。 */
     nodes: readonly MenuNode<Component>[];
@@ -17,8 +17,8 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-  /** 切换分组：分组 id 与同级的全部分组 id（手风琴用）。 */
-  toggle: [id: string, siblings: readonly string[]];
+  /** 切换分组：分组 id。 */
+  toggle: [id: string];
 }>();
 
 defineSlots<{
@@ -26,9 +26,7 @@ defineSlots<{
   extra?: RenderMenuExtra;
 }>();
 
-const siblings = computed(() => props.nodes.filter(node => node.children?.length).map(node => node.id));
-
-const forward = (id: string, groups: readonly string[]): void => emit('toggle', id, groups);
+const forward = (id: string): void => emit('toggle', id);
 </script>
 
 <template>
@@ -38,7 +36,7 @@ const forward = (id: string, groups: readonly string[]): void => emit('toggle', 
   >
     <li v-if="node.children?.length">
       <details :open="open.has(node.id)">
-        <summary @click.prevent="emit('toggle', node.id, siblings)">
+        <summary @click.prevent="emit('toggle', node.id)">
           <span class="admin-menu-icon"
             ><component
               :is="node.icon"

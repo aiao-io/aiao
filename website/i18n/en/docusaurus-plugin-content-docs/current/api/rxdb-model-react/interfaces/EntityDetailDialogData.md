@@ -115,3 +115,15 @@ relatedEntityProvider?: RelatedEntityProvider;
 Defined in: [packages/rxdb-model-react/src/entity-detail/entity-detail.tsx:107](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/rxdb-model-react/src/entity-detail/entity-detail.tsx#L107)
 
 Candidate source for the relation-field dropdown; candidates are recomputed only when a new provider is passed in (see the prop of the same name on `EntityForm`)
+
+---
+
+### relationFieldAction? \{#relationfieldaction\}
+
+```ts
+relationFieldAction?: (context: RelationFieldActionContext) => ReactNode;
+```
+
+Defined in: [packages/rxdb-model-react/src/entity-detail/entity-detail.tsx:101](https://github.com/aiao-io/rxdb/blob/399ca5340e9571cfe66d4a25ea54e48ad91482f1/packages/rxdb-model-react/src/entity-detail/entity-detail.tsx#L101)
+
+Renders extra actions for editable relation fields.

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { ShortcutInfo } from '@aiao/rxdb-admin';
+import { Switch, SwitchThumb } from '@ui-sdk/vue/switch';
 import { useAdminShell, useAdminStore, useAdminText } from '../context.js';
+import { SWITCH_CLASS, SWITCH_THUMB_CLASS } from '../menu-styles.js';
 
 /**
  * 已注册快捷键列表：键帽 + 单独启停（总开关关闭时整体禁用）。
@@ -11,9 +13,6 @@ const infos = useAdminStore(shell.shortcuts.list);
 const prefs = useAdminStore(shell.preferences);
 
 const labelOf = (info: ShortcutInfo): string => (info.labelKey ? t(info.labelKey) : (info.label ?? info.id));
-
-const onToggle = (event: Event, id: string): void =>
-  shell.shortcuts.setEnabled(id, (event.target as HTMLInputElement).checked);
 </script>
 
 <template>
@@ -49,15 +48,16 @@ const onToggle = (event: Event, id: string): void =>
             >{{ key }}</kbd
           >
         </span>
-        <input
+        <Switch
           :id="`prefs-shortcut-${info.id}`"
-          type="checkbox"
-          class="toggle toggle-sm"
+          :class="SWITCH_CLASS"
           :checked="!prefs.shortcuts.disabled.includes(info.id)"
           :disabled="!prefs.shortcuts.enable"
           :data-testid="`pref-shortcut-${info.id}`"
-          @change="onToggle($event, info.id)"
-        />
+          @checked-change="(checked: boolean) => shell.shortcuts.setEnabled(info.id, checked)"
+        >
+          <SwitchThumb :class="SWITCH_THUMB_CLASS" />
+        </Switch>
       </span>
     </li>
   </ul>

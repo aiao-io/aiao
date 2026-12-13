@@ -38,6 +38,10 @@
         "kind": "value"
       },
       {
+        "name": "assertWorkingTreeWritePreconditions",
+        "kind": "value"
+      },
+      {
         "name": "BranchNotMaterializedError",
         "kind": "both"
       },
@@ -72,6 +76,10 @@
       {
         "name": "CapturedWrite",
         "kind": "type"
+      },
+      {
+        "name": "captureWorkingTreeWriteBaseline",
+        "kind": "value"
       },
       {
         "name": "ChangeCaptureSource",
@@ -164,6 +172,34 @@
       {
         "name": "CommitErrorCode",
         "kind": "both"
+      },
+      {
+        "name": "CommitExchangeRecord",
+        "kind": "type"
+      },
+      {
+        "name": "CommitExportOptions",
+        "kind": "type"
+      },
+      {
+        "name": "CommitExportPage",
+        "kind": "type"
+      },
+      {
+        "name": "CommitImportBatchProblem",
+        "kind": "type"
+      },
+      {
+        "name": "CommitImportEntityProblem",
+        "kind": "type"
+      },
+      {
+        "name": "CommitImportOptions",
+        "kind": "type"
+      },
+      {
+        "name": "CommitImportResult",
+        "kind": "type"
       },
       {
         "name": "CommitKind",
@@ -303,6 +339,10 @@
       },
       {
         "name": "isCommitErrorCode",
+        "kind": "value"
+      },
+      {
+        "name": "isCommitExportPageEmpty",
         "kind": "value"
       },
       {
@@ -554,7 +594,15 @@
         "kind": "type"
       },
       {
+        "name": "WorkingTreeCommitBatch",
+        "kind": "type"
+      },
+      {
         "name": "WorkingTreeCommitEvent",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeCommitLimit",
         "kind": "type"
       },
       {
@@ -655,6 +703,22 @@
       },
       {
         "name": "WorkingTreeQueryState",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeRecordBaselineChangedError",
+        "kind": "both"
+      },
+      {
+        "name": "WorkingTreeRecordConflict",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeRecordConflictReason",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeRecordFieldConflict",
         "kind": "type"
       },
       {
@@ -838,6 +902,76 @@
         "kind": "type"
       }
     ],
+    "./exchange": [
+      {
+        "name": "checkCommitExchangeBatch",
+        "kind": "value"
+      },
+      {
+        "name": "CommitChangeUnitContent",
+        "kind": "type"
+      },
+      {
+        "name": "CommitChangeUnitOperation",
+        "kind": "type"
+      },
+      {
+        "name": "CommitChangeUnitOrigin",
+        "kind": "type"
+      },
+      {
+        "name": "CommitContentFingerprintInput",
+        "kind": "type"
+      },
+      {
+        "name": "CommitExchangeJsonError",
+        "kind": "both"
+      },
+      {
+        "name": "CommitExchangeJsonProblem",
+        "kind": "type"
+      },
+      {
+        "name": "CommitExchangeRecord",
+        "kind": "type"
+      },
+      {
+        "name": "CommitExchangeRecordJson",
+        "kind": "type"
+      },
+      {
+        "name": "CommitImportBatchFinding",
+        "kind": "type"
+      },
+      {
+        "name": "CommitImportBatchProblem",
+        "kind": "type"
+      },
+      {
+        "name": "CommitKind",
+        "kind": "type"
+      },
+      {
+        "name": "computeChangeUnitFingerprint",
+        "kind": "value"
+      },
+      {
+        "name": "computeCommitContentFingerprint",
+        "kind": "value"
+      },
+      {
+        "name": "computeCommitExchangeRecordFingerprint",
+        "kind": "value"
+      },
+      {
+        "name": "parseCommitExchangeRecord",
+        "kind": "value"
+      },
+      {
+        "name": "serializeCommitExchangeRecord",
+        "kind": "value"
+      }
+    ],
     "./testing": [
       {
         "name": "ConformanceCache",
@@ -872,7 +1006,23 @@
         "kind": "value"
       },
       {
+        "name": "exportWith",
+        "kind": "value"
+      },
+      {
+        "name": "IMPORT_OK",
+        "kind": "value"
+      },
+      {
+        "name": "IMPORT_RECORD",
+        "kind": "value"
+      },
+      {
         "name": "logWith",
+        "kind": "value"
+      },
+      {
+        "name": "REJECTED_IMPORTS",
         "kind": "value"
       },
       {
@@ -920,6 +1070,10 @@
         "kind": "value"
       },
       {
+        "name": "workingTreeCommitBatchesConformanceSuite",
+        "kind": "value"
+      },
+      {
         "name": "workingTreeCommitConformanceSuite",
         "kind": "value"
       },
@@ -934,6 +1088,14 @@
       {
         "name": "WorkingTreeManagerStub",
         "kind": "type"
+      },
+      {
+        "name": "workingTreeSwitchWindowConformanceSuite",
+        "kind": "value"
+      },
+      {
+        "name": "workingTreeWritePreconditionsConformanceSuite",
+        "kind": "value"
       },
       {
         "name": "WORKTREE_CONFORMANCE_ENTITIES",

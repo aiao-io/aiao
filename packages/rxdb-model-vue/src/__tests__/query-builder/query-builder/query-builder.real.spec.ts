@@ -1,7 +1,7 @@
 import { PropertyType } from '@aiao/rxdb';
 import type { FieldMetadata, SchemaInfo, ValidationResult } from '@aiao/rxdb-model';
 import { mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 import QueryBuilder from '../../../query-builder/query-builder/QueryBuilder.vue';
 import type { RxDBQueryOutput } from '../../../query-builder/query-builder/query-builder-types';
@@ -26,7 +26,6 @@ type QueryBuilderVM = InstanceType<typeof QueryBuilder> & {
   validationErrors: unknown[];
   addFirstRule(): void;
   clearAll(): void;
-  onKeyDown(event: KeyboardEvent): void;
   onAddRule(event: { parentId: string; rule: Record<string, unknown> }): void;
   onAddGroup(parentId: string): void;
   onRemoveItem(id: string): void;
@@ -143,16 +142,61 @@ describe('QueryBuilder（真实组件）', () => {
     expect(host.vm.hasRules).toBeFalsy();
   });
 
-  it('Escape 键在有规则时清空，无规则时不拦截', () => {
-    host.vm.addFirstRule();
-    const withRules = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
-    host.vm.onKeyDown(withRules);
-    expect(withRules.defaultPrevented).toBe(true);
-    expect(host.vm.hasRules).toBeFalsy();
+  it('Escape 不清空条件，也不拦截（交给外层弹层关闭）', async () => {
+    const dom = mount(QueryBuilder, { attachTo: document.body, props: { fields: FIELDS } });
+    dom.vm.addFirstRule();
+    await nextTick();
+    const builder = dom.element as HTMLElement;
+    const picker = builder.querySelector('.rxdb-query-rule [data-rxdb-query-picker]') as HTMLElement;
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    picker.dispatchEvent(event);
+    await nextTick();
+    expect(event.defaultPrevented).toBe(false);
+    expect(builder.querySelectorAll('.rxdb-query-rule')).toHaveLength(1);
+    dom.unmount();
+  });
 
-    const withoutRules = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
-    host.vm.onKeyDown(withoutRules);
-    expect(withoutRules.defaultPrevented).toBe(false);
+  it('标题栏（标题、条件数、清空）在滚动区之外，固定在顶部', async () => {
+    host.vm.addFirstRule();
+    await nextTick();
+    host.wrapper
+      .findAll('button')
+      .find(button => button.text().includes('+ 条件'))!
+      .element.click();
+    await nextTick();
+    const header = host.wrapper.element.querySelector('[data-rxdb-query-header]') as HTMLElement;
+    const scroll = host.wrapper.element.querySelector('[data-rxdb-query-scroll]') as HTMLElement;
+    expect(header.textContent).toContain('查询条件');
+    expect(header.querySelector('[data-rxdb-rule-count]')?.textContent?.trim()).toBe('2');
+    expect(header.querySelector('[aria-label="清空所有查询条件"]')).toBeTruthy();
+    expect(scroll.contains(header)).toBe(false);
+    expect(scroll.classList.contains('overflow-y-auto')).toBe(true);
+    expect(scroll.querySelectorAll('.rxdb-query-rule')).toHaveLength(2);
+  });
+
+  it('根分组的工具栏（且 / 或、+ 条件、+ 分组）在滚动区里吸顶', async () => {
+    host.vm.addFirstRule();
+    await nextTick();
+    const rootToolbar = host.wrapper.element.querySelector('[data-rxdb-group-toolbar]') as HTMLElement;
+    expect(rootToolbar.textContent).toContain('+ 条件');
+    expect(rootToolbar.classList.contains('sticky')).toBe(true);
+    expect(rootToolbar.classList.contains('top-0')).toBe(true);
+  });
+
+  it('新增条件后聚焦它的字段选择器', async () => {
+    const dom = mount(QueryBuilder, { attachTo: document.body, props: { fields: FIELDS } });
+    dom.vm.addFirstRule();
+    await nextTick();
+    dom
+      .findAll('button')
+      .find(button => button.text().includes('+ 条件'))!
+      .element.click();
+    await nextTick();
+    const newest = dom.findAll('.rxdb-query-rule').at(-1)!.element;
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(newest.querySelector('[data-rxdb-query-picker]'));
+    });
+    dom.unmount();
   });
 
   it('onAddGroup 建子组，onRemoveItem 删掉它', () => {

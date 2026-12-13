@@ -1,5 +1,5 @@
-import { RxDB, RXDB_ANONYMOUS_SUBJECT } from '@aiao/rxdb';
-import { DOCUMENT, inject, Injectable, signal } from '@angular/core';
+import { RxDB } from '@aiao/rxdb';
+import { DestroyRef, DOCUMENT, inject, Injectable, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { joinTenant } from './catalog/catalog-remote';
 import { currentIdentityChoice, describeIdentity } from './demo-identity';
@@ -14,8 +14,8 @@ import { Toasts } from './toasts';
  *
  * @remarks
  * 本地库在创建 RxDB 时按会话身份定下来（US-035），所以切换身份 = 登录或退出之后重新加载页面，
- * 由启动流程按新的会话打开那个身份自己的库。会话保存在浏览器里，所有标签页共用：
- * 别的标签页换了身份，本页还开着上一个身份的库，同步会被身份守卫拦下（报身份不匹配），这里提示重新加载。
+ * 由启动流程按新的会话打开那个身份自己的库。登录、退出与身份变化都经会话层（US-237），所有标签页共用浏览器里的会话：
+ * 别的标签页换了身份，会话层在本页发出同一个身份变化；本页还开着上一个身份的库，同步会被身份守卫拦下（报身份不匹配），这里提示重新加载。
  */
 @Injectable({ providedIn: 'root' })
 export class DemoSession {
@@ -24,7 +24,7 @@ export class DemoSession {
   readonly #toasts = inject(Toasts);
   readonly #switching = signal(false);
   readonly #sessionMoved = signal(false);
-  /** 浏览器里的会话最近一次报来的身份；还没有事件时就是本页打开的身份 */
+  /** 会话层最近一次确认的身份；还没有身份变化时就是本页打开的身份 */
   #sessionSubject: string | undefined;
 
   /** 远端模式的会话；本地模式（没有 Supabase 配置）为 `undefined` */
@@ -47,11 +47,12 @@ export class DemoSession {
     const prepared = this.prepared;
     if (!prepared) return;
     this.#sessionSubject = prepared.identity.subject;
-    prepared.client.auth.onAuthStateChange((_event, session) => {
-      this.#sessionSubject = session?.user.id ?? RXDB_ANONYMOUS_SUBJECT;
-      // 切换途中的事件由切换自己收尾：成功就重新加载，失败见 switchTo 的 catch
+    const subscription = prepared.supabase.identityChange$.subscribe(snapshot => {
+      this.#sessionSubject = snapshot.identity?.subject;
+      // 切换途中的变化由切换自己收尾：成功就重新加载，失败见 switchTo 的 catch
       if (this.#sessionSubject !== prepared.identity.subject && !this.#switching()) this.#sessionMoved.set(true);
     });
+    inject(DestroyRef).onDestroy(() => subscription.unsubscribe());
   }
 
   /**
@@ -88,10 +89,10 @@ export class DemoSession {
 }
 
 function signInAs(prepared: PreparedSession, choice: string): Promise<void> {
-  const auth = prepared.client.auth;
-  if (choice === 'visitor') return signOutToVisitor(auth);
-  if (choice === 'anonymous') return signInAnonymousUser(auth);
+  const session = prepared.supabase;
+  if (choice === 'visitor') return signOutToVisitor(session);
+  if (choice === 'anonymous') return signInAnonymousUser(session);
   const account = DEMO_ACCOUNTS.find(item => item.id === choice);
   if (!account) return Promise.reject(new Error(`未知的身份：${choice}`));
-  return signInDemoAccount(auth, account, () => joinTenant(prepared.client, account.tenantId));
+  return signInDemoAccount(session, account, () => joinTenant(prepared.client, account.tenantId));
 }

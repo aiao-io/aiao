@@ -20,6 +20,7 @@
  */
 
 import { METADATA } from '../rxdb.private.js';
+import type { EntityAccessOptions, EntityPermissionOptions } from './entity-options.interface.js';
 import type { EntityType } from './entity.interface.js';
 
 /** 不随类复制的三个内建静态名：复制它们会把克隆体的身份也一起盖掉。 */
@@ -71,8 +72,15 @@ function findMetadata(EntityClass: EntityType): object | undefined {
  */
 function cloneMetadata(metadata: object, options: CloneEntityClassesOptions): object {
   const cloned: object = Object.create(metadata);
-  if (options.log === false) {
-    Object.defineProperty(cloned, 'log', { value: false, enumerable: true, configurable: true, writable: true });
+  const own = (key: string, value: unknown): void => {
+    Object.defineProperty(cloned, key, { value, enumerable: true, configurable: true, writable: true });
+  };
+  if (options.log === false) own('log', false);
+  if (options.access !== undefined) own('access', options.access);
+  if (options.permissions !== undefined) {
+    // 与子类声明同一个就近规则：只覆盖给出的操作，其余沿用源类（源类没声明的取 'both'）
+    const inherited = (metadata as { permissions?: object }).permissions;
+    own('permissions', { create: 'both', update: 'both', delete: 'both', ...inherited, ...options.permissions });
   }
   const relationMap = (metadata as { relationMap?: unknown }).relationMap;
   if (relationMap instanceof Map) {
@@ -119,6 +127,26 @@ export interface CloneEntityClassesOptions {
    * 只读检出位的快照库用它：快照是另一条线建立时刻的数据，不在任何分支上，没有变更可记。
    */
   readonly log?: false;
+  /**
+   * 克隆体的访问声明（US-029、US-039），整份替换源类的 `access`
+   *
+   * @remarks
+   * 同一组业务实体在不同库里按不同口径判定时用它：按团队分库时，团队库里的克隆取库级作用域
+   * （`{ scope: 'database' }`，实例要给 `RxDBOptions.access.scope`），另一个库里的原类照旧不判。形状在 `RxDB.init()` 校验。
+   */
+  readonly access?: EntityAccessOptions;
+  /**
+   * 克隆体的写权限（US-027、US-029）：按操作覆盖在源类的声明之上，没给的操作沿用源类，与子类声明同一个就近规则
+   *
+   * @example
+   * ```ts
+   * cloneEntityClasses(entities, {
+   *   access: { scope: 'database' },
+   *   permissions: { create: { requires: 'edit' }, update: { requires: 'edit' }, delete: { requires: 'edit' } }
+   * });
+   * ```
+   */
+  readonly permissions?: EntityPermissionOptions;
 }
 
 /**

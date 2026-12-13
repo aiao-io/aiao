@@ -216,6 +216,10 @@ export const convertSwitchResultToSql = async (
       metadata,
       ids,
       statements,
+      // 删除前读回行（applySwitchActions 在 DELETE 之前执行）：删除事件要用删除时行的真实状态
+      // 做 inversePatch，而不是历史的陈旧折叠快照——switch 重写不回写历史（getSwitchUpdatedAt），
+      // 历史里的 updatedAt 可能早于实际行，核心的陈旧守卫会因此把新鲜删除误拦。
+      selectStatements: buildSelectStatements(metadata, tableSet, ids),
       changes: deleteChangesByEntity.get(key)!
     });
   }

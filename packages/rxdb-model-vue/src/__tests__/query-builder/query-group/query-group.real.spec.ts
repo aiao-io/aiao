@@ -466,17 +466,24 @@ describe('QueryGroup（模板与拖拽事件链补充）', () => {
       const el = h.wrapper.element as HTMLElement;
       const rows = [...el.querySelectorAll<HTMLElement>('.rxdb-drag-item')];
 
-      handler.start('r1');
+      handler.start('r1', 88);
       handler.over('r2', 'before', true, 0);
       await h.wrapper.vm.$nextTick();
       expect(rows[0].classList.contains('dragging')).toBe(true);
       expect(rows[1].classList.contains('drop-target-before')).toBe(true);
       expect(rows[1].classList.contains('drop-target-after')).toBe(false);
+      const before = rows[1].querySelector<HTMLElement>('[data-rxdb-drop-placeholder="before"]');
+      expect(before?.style.height).toBe('88px');
+      expect(rows[1].firstElementChild).toBe(before);
 
       handler.over('r2', 'after', true, 0);
       await h.wrapper.vm.$nextTick();
       expect(rows[1].classList.contains('drop-target-after')).toBe(true);
       expect(rows[1].classList.contains('drop-target-before')).toBe(false);
+      expect(rows[1].lastElementChild?.getAttribute('data-rxdb-drop-placeholder')).toBe('after');
+      handler.end();
+      await h.wrapper.vm.$nextTick();
+      expect(el.querySelector('[data-rxdb-drop-placeholder]')).toBeNull();
     });
 
     it('drop-invalid 与 drop-target-into 类名', async () => {
@@ -486,14 +493,16 @@ describe('QueryGroup（模板与拖拽事件链补充）', () => {
       const el = h.wrapper.element as HTMLElement;
       const rows = [...el.querySelectorAll<HTMLElement>('.rxdb-drag-item')];
 
-      handler.start('r1');
+      handler.start('r1', 88);
       handler.over('r1', 'before', false, 0);
       await h.wrapper.vm.$nextTick();
       expect(rows[0].classList.contains('drop-invalid')).toBe(true);
+      expect(rows[0].querySelector('[data-rxdb-drop-placeholder]')).toBeNull();
 
       handler.over('sub', 'into', true, 0);
       await h.wrapper.vm.$nextTick();
       expect(rows[1].classList.contains('drop-target-into')).toBe(true);
+      expect(rows[1].querySelector<HTMLElement>('[data-rxdb-drop-placeholder="into"]')?.style.height).toBe('88px');
     });
   });
 
@@ -541,7 +550,7 @@ describe('QueryGroup（模板与拖拽事件链补充）', () => {
         dragEvent({
           dataTransfer: { dropEffect: '' },
           clientY,
-          currentTarget: { getBoundingClientRect: rect } as unknown as EventTarget
+          currentTarget: Object.assign(document.createElement('div'), { getBoundingClientRect: rect })
         });
 
       let evt = makeEvt(10);
@@ -568,7 +577,7 @@ describe('QueryGroup（模板与拖拽事件链补充）', () => {
       const evt = dragEvent({
         dataTransfer: { dropEffect: '' },
         clientY: 10,
-        currentTarget: { getBoundingClientRect: rect } as unknown as EventTarget
+        currentTarget: Object.assign(document.createElement('div'), { getBoundingClientRect: rect })
       });
       h.vm.onItemDragOver(evt, rule('r1') as never, false);
 
@@ -682,7 +691,7 @@ describe('QueryGroup（拖拽分支收尾）', () => {
         stopPropagation: vi.fn(),
         dataTransfer: { dropEffect: '' },
         clientY,
-        currentTarget: { getBoundingClientRect: rect } as unknown as EventTarget
+        currentTarget: Object.assign(document.createElement('div'), { getBoundingClientRect: rect })
       }) as unknown as DragEvent;
 
     h.vm.onItemDragOver(makeEvt(10), rule('r2') as never, true);

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { getPath, type DrawerRow, type ResolvedControl } from '@aiao/rxdb-admin';
+import { Input } from '@ui-sdk/vue/input';
 import { ref, watch } from 'vue';
 import { useAdminShell } from '../context.js';
 
@@ -51,7 +52,7 @@ const commit = (): void => {
 
 <template>
   <span class="flex items-center gap-1">
-    <input
+    <Input
       :id="`prefs-${row.id}`"
       type="number"
       class="input input-sm w-28"

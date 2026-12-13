@@ -15,7 +15,9 @@ export type {
   AdminShellProviderProps,
   BrandProps,
   HeaderProps,
+  HeaderWidgetsProps,
   MenuTreeProps,
+  RenderHeaderWidget,
   RenderMenuExtra,
   SidebarProps
 } from './types.js';
@@ -38,7 +40,9 @@ export { default as HeaderMenu } from './layout/header-menu.vue';
 export { default as MenuTree } from './layout/menu-tree.vue';
 /** 侧栏：品牌、菜单树、折叠按钮、宽度拖拽；折叠时可悬停展开，移动端是抽屉。 */
 export { default as Sidebar } from './layout/sidebar.vue';
-/** 锁屏：模态 `<dialog>` 遮住界面，Esc 不能关闭。 */
+/** 状态栏：页脚之下、贴住窗口底边，左右各一个扩展位；两侧都没有内容时不渲染，所有布局与窄屏下都显示。 */
+export { default as StatusBar } from './layout/status-bar.vue';
+/** 锁屏：ui-sdk 模态对话框遮住界面，Esc 与点击背景都不能关闭。 */
 export { default as LockScreen } from './lock/lock-screen.vue';
 /** 命令面板：聚合菜单、命令与应用注册的来源，键盘上下选择、回车执行。 */
 export { default as CommandPalette } from './palette/command-palette.vue';
@@ -48,5 +52,5 @@ export { default as PreferencesDrawer } from './preferences/preferences-drawer.v
 export { default as Tabbar } from './tabbar/tabbar.vue';
 /** 水印：平铺的旋转文字覆盖层，不拦截任何交互。 */
 export { default as Watermark } from './watermark.vue';
-/** 顶栏部件区：按偏好的顺序与显隐渲染。 */
+/** 顶栏部件区：按偏好的顺序与显隐渲染内置部件与应用登记的自定义部件（`header-widget` 插槽）。 */
 export { default as HeaderWidgets } from './widgets/header-widgets.vue';

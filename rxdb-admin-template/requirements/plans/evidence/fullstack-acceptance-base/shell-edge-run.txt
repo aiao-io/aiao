@@ -1,0 +1,19 @@
+✅ 一次性栈就绪：http://localhost:55005（rxdb-supabase-admin-e2e-81618）
+[WebServer] Collaboration browser fixtures ready (commands: edge at http://127.0.0.1:55858/admin-collaboration)
+  ✓   1 [react] › e2e/shell/acceptance-base.spec.ts:23:1 › 角色夹具：五个角色账号在两个空间都是有效成员、权限与预设一致，追加账号不属于任何空间，七个账号都能用验证码登录（ADMIN-US-225 AC#1） (12.6s)
+  ✓   2 [react] › e2e/shell/acceptance-base.spec.ts:65:1 › 共享助手：双账号各自的上下文、同账号第二标签页、断网与恢复、命令入口返回 503（ADMIN-US-225 AC#3） (3.6s)
+  ✓   3 [react] › e2e/shell/bypass-forbidden.spec.ts:15:1 › 绕过界面被拒：只读成员推送、编辑者合并到主干、审核者带冲突选择生成合并预览，都以 403 forbidden 被拒且空间不变（ADMIN-US-225 AC#5） (5.6s)
+  ✓   4 [react] › e2e/shell/conflict-merge.spec.ts:6:1 › 非零冲突合并：作者逐项选择冲突取值生成合并预览，审核者批准、合并者合并，共享数据取所选的值且双方各自的修改都保留（ADMIN-US-225 AC#4，承载 ADMIN-US-211 AC#3） (7.2s)
+  ✓   5 [angular] › e2e/shell/acceptance-base.spec.ts:23:1 › 角色夹具：五个角色账号在两个空间都是有效成员、权限与预设一致，追加账号不属于任何空间，七个账号都能用验证码登录（ADMIN-US-225 AC#1） (9.8s)
+  ✓   6 [angular] › e2e/shell/acceptance-base.spec.ts:65:1 › 共享助手：双账号各自的上下文、同账号第二标签页、断网与恢复、命令入口返回 503（ADMIN-US-225 AC#3） (5.3s)
+  ✓   7 [angular] › e2e/shell/bypass-forbidden.spec.ts:15:1 › 绕过界面被拒：只读成员推送、编辑者合并到主干、审核者带冲突选择生成合并预览，都以 403 forbidden 被拒且空间不变（ADMIN-US-225 AC#5） (9.4s)
+  ✓   8 [angular] › e2e/shell/conflict-merge.spec.ts:6:1 › 非零冲突合并：作者逐项选择冲突取值生成合并预览，审核者批准、合并者合并，共享数据取所选的值且双方各自的修改都保留（ADMIN-US-225 AC#4，承载 ADMIN-US-211 AC#3） (13.1s)
+  ✓   9 [vue] › e2e/shell/acceptance-base.spec.ts:23:1 › 角色夹具：五个角色账号在两个空间都是有效成员、权限与预设一致，追加账号不属于任何空间，七个账号都能用验证码登录（ADMIN-US-225 AC#1） (15.0s)
+  ✓  10 [vue] › e2e/shell/acceptance-base.spec.ts:65:1 › 共享助手：双账号各自的上下文、同账号第二标签页、断网与恢复、命令入口返回 503（ADMIN-US-225 AC#3） (6.2s)
+  ✓  11 [vue] › e2e/shell/bypass-forbidden.spec.ts:15:1 › 绕过界面被拒：只读成员推送、编辑者合并到主干、审核者带冲突选择生成合并预览，都以 403 forbidden 被拒且空间不变（ADMIN-US-225 AC#5） (7.8s)
+  ✓  12 [vue] › e2e/shell/conflict-merge.spec.ts:6:1 › 非零冲突合并：作者逐项选择冲突取值生成合并预览，审核者批准、合并者合并，共享数据取所选的值且双方各自的修改都保留（ADMIN-US-225 AC#4，承载 ADMIN-US-211 AC#3） (9.6s)
+  12 passed (1.9m)
+🔎 核对：三端执行的用例文件、标题与结果一致（ADMIN-US-225 AC#7）
+✅ 三端全栈用例的文件、标题与结果一致
+🔎 核对：public 里 RxDB 的对象只有产品迁移的授权函数（ADMIN-US-224 AC#6）
+exit=0

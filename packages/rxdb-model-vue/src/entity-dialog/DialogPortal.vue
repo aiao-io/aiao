@@ -1,16 +1,6 @@
 <script lang="ts" setup>
-/**
- * 对话框浮层宿主（`@angular/cdk/dialog` 的包内替代）。
- *
- * 行为对齐 Angular 侧的 CDK Dialog 用法：
- * - Teleport 到 body 顶层渲染，`role="dialog"` + `aria-modal="true"`；
- * - Escape 关闭**最上层**打开的对话框（模块级栈，等价 CDK 的 OverlayKeyboardDispatcher）；
- * - 点击背景（面板外）关闭；面板内点击不关闭；
- * - 面板定位：按 width / height 在视口居中，随后由 EntityDialog 的固定 pane 初始化接管。
- *
- * 关闭时 emit `closed` 事件，携带关闭结果（如 `'saved'`）。
- */
-import { onBeforeUnmount, onMounted, provide, ref, type CSSProperties } from 'vue';
+import { Dialog, DialogBackdrop, DialogContent } from '@ui-sdk/vue/dialog';
+import { provide, useId, type CSSProperties } from 'vue';
 import { ENTITY_DIALOG_CONTEXT, type EntityDialogContext } from './dialog-context';
 
 const props = withDefaults(
@@ -23,10 +13,12 @@ const props = withDefaults(
     height?: string;
     /** 面板最小高度 */
     minHeight?: string;
+    /** 面板最大高度 */
+    maxHeight?: string;
     /** 面板附加 class（对齐 CDK Dialog 的 `panelClass`） */
     panelClass?: string;
   }>(),
-  { width: '', minWidth: '', height: '', minHeight: '', panelClass: '' }
+  { width: '', minWidth: '', height: '', minHeight: '', maxHeight: '', panelClass: '' }
 );
 
 const emit = defineEmits<{
@@ -34,82 +26,41 @@ const emit = defineEmits<{
   closed: [result?: unknown];
 }>();
 
-/** 打开中的对话框关闭函数栈；Escape 只关最上层（CDK OverlayKeyboardDispatcher 语义）。 */
-const dialogStack: Array<() => void> = [];
-let escapeBound = false;
-const ensureGlobalEscapeListener = (): void => {
-  if (escapeBound || typeof document === 'undefined') return;
-  escapeBound = true;
-  document.addEventListener('keydown', (e: KeyboardEvent) => {
-    if (e.key === 'Escape') dialogStack.at(-1)?.();
-  });
-};
-
 const close = (result?: unknown): void => {
   emit('closed', result);
 };
-provide(ENTITY_DIALOG_CONTEXT, { close } satisfies EntityDialogContext);
+const titleId = useId();
+provide(ENTITY_DIALOG_CONTEXT, { close, titleId } satisfies EntityDialogContext);
 
-const paneStyle = ref<CSSProperties>({
-  position: 'fixed',
-  left: '0px',
-  top: '0px',
+const paneStyle: CSSProperties = {
   width: props.width,
   minWidth: props.minWidth,
   height: props.height,
-  minHeight: props.minHeight
-});
-
-/** 将面板置于视口居中（CDK Dialog 默认全局居中策略）。 */
-const positionPane = (): void => {
-  const innerWidth = window.innerWidth;
-  const innerHeight = window.innerHeight;
-  const px = (value: string): number => (value.endsWith('px') ? parseFloat(value) : 0);
-  const vh = (value: string): number => (value.endsWith('vh') ? (parseFloat(value) / 100) * innerHeight : 0);
-  const widthPx = px(props.width) || 0;
-  const heightPx = vh(props.height) || px(props.height) || 0;
-  paneStyle.value = {
-    ...paneStyle.value,
-    left: widthPx > 0 ? `${Math.max(0, (innerWidth - widthPx) / 2)}px` : '0px',
-    top: heightPx > 0 ? `${Math.max(0, (innerHeight - heightPx) / 2)}px` : '0px'
-  };
+  minHeight: props.minHeight,
+  maxHeight: props.maxHeight
 };
 
-let stackEntry: (() => void) | undefined;
-
-onMounted(() => {
-  stackEntry = close;
-  dialogStack.push(stackEntry);
-  ensureGlobalEscapeListener();
-  requestAnimationFrame(() => positionPane());
-});
-
-onBeforeUnmount(() => {
-  if (stackEntry) {
-    const index = dialogStack.indexOf(stackEntry);
-    if (index >= 0) dialogStack.splice(index, 1);
-    stackEntry = undefined;
-  }
-});
+const onOpenChange = (open: boolean): void => {
+  if (!open) close();
+};
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      class="rxdb-dialog-overlay"
-      @click.self="close()"
+  <Dialog
+    :open="true"
+    @open-change="onOpenChange"
+  >
+    <DialogBackdrop class="rxdb-dialog-overlay" />
+    <DialogContent
+      :aria-labelledby="titleId"
+      initial-focus="content"
+      class="rxdb-dialog-pane"
+      :class="panelClass"
+      :style="paneStyle"
     >
-      <div
-        class="rxdb-dialog-pane"
-        :class="panelClass"
-        :style="paneStyle"
-        aria-modal="true"
-        role="dialog"
-      >
-        <slot />
-      </div>
-    </div>
-  </Teleport>
+      <slot />
+    </DialogContent>
+  </Dialog>
 </template>
 
 <style scoped>
@@ -121,6 +72,10 @@ onBeforeUnmount(() => {
 }
 
 .rxdb-dialog-pane {
+  position: fixed;
+  top: var(--rxdb-dialog-top, 50%);
+  left: var(--rxdb-dialog-left, 50%);
+  translate: var(--rxdb-dialog-translate, -50% -50%);
   display: flex;
   flex-direction: column;
 }

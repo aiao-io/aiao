@@ -1,7 +1,7 @@
 ---
 id: US-525
 title: BOM 端到端 demo：一份数据集走完全域
-status: In Review
+status: Done
 priority: Low
 epic: epic-009-bom-domain-model
 created: 2026-09-22

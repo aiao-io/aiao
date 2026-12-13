@@ -56,8 +56,9 @@ const expectOk = (result: CommitResult): Extract<CommitResult, { ok: true }> => 
 describe('签名里没有 selection 入参（硬裁决 1）', () => {
   it('CommitOptions 的键集是封闭的，不含任何「提交哪些」的字段', () => {
     // 键集而不是点名：点名只能挡住 units / paths / selection / only 这几个想得到的名字。
+    // `limit` 是单个提交的上限（US-324），不是选择：拆的仍是整棵工作树，最后一段之后工作树为空。
     expectTypeOf<keyof CommitOptions>().toEqualTypeOf<
-      'authorId' | 'operationId' | 'expectedBranch' | 'expectedHeadRevision' | 'expectedWorkingTreeRevision'
+      'authorId' | 'operationId' | 'expectedBranch' | 'expectedHeadRevision' | 'expectedWorkingTreeRevision' | 'limit'
     >();
   });
 

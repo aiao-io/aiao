@@ -106,8 +106,26 @@ async function dragRow(page: Page, from: number, to: number): Promise<void> {
   if (!start || !end) throw new Error(`第 ${from} 行没有拖动手柄或第 ${to} 行不在视口内`);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await page.mouse.move(start.x, end.y, { steps: 10 });
-  await page.mouse.up();
+  try {
+    await page.mouse.move(start.x, end.y, { steps: 10 });
+    await expect
+      .poll(() =>
+        tableCanvas(page).evaluate(element => {
+          type Mover = {
+            columnMoverBack: { attribute: { visible?: boolean; width: number; height: number } };
+            columnMoverLine: { attribute: { visible?: boolean } };
+          };
+          const table = (element as unknown as { __vtable__: { scenegraph: { component: { cellMover: Mover } } } })
+            .__vtable__;
+          const { columnMoverBack, columnMoverLine } = table.scenegraph.component.cellMover;
+          const { visible, width, height } = columnMoverBack.attribute;
+          return visible === true && width > 0 && height > 0 && columnMoverLine.attribute.visible === false;
+        })
+      )
+      .toBe(true);
+  } finally {
+    await page.mouse.up();
+  }
 }
 
 /**

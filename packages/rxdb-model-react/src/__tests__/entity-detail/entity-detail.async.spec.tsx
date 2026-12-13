@@ -708,7 +708,7 @@ describe('EntityDetail 编辑目标切换（真实组件）', () => {
     fireEvent.click(pane().querySelectorAll('[role="tab"]')[1]);
 
     expect(errorPanel()).toBeNull();
-    expect((pane().querySelectorAll('[role="tab"]')[1] as HTMLInputElement).checked).toBe(true);
+    expect(pane().querySelectorAll('[role="tab"]')[1].getAttribute('aria-selected')).toBe('true');
   });
 
   it('没有 Provider：带关系的实体照常渲染表单、不装配关系列表，保存照常透传', () => {
@@ -836,7 +836,7 @@ describe('EntityDetail 编辑目标切换（真实组件）', () => {
     expect(titlesOf(first.adapter)).toEqual([]);
   });
 
-  it.each(['保存失败', '校验失败'] as const)('编辑中直接换库：%s的错误面板随旧库清空', async failure => {
+  it.each(['保存失败', '校验失败'] as const)('编辑中直接换库：%s反馈随旧库清空', async failure => {
     const first = await createDatabase();
     const second = await createDatabase();
     const a = await saved(first.rxdb, SwitchItem, { title: '旧库记录' });
@@ -845,12 +845,14 @@ describe('EntityDetail 编辑目标切换（真实组件）', () => {
     await showing('旧库记录');
     if (failure === '保存失败') vi.spyOn(a, 'save').mockRejectedValueOnce(new Error('旧库写入被拒'));
     typeAndSubmit(failure === '保存失败' ? '会失败的修改' : '');
-    await waitFor(() => expect(errorPanel()).not.toBeNull());
+    const error = (): string | null =>
+      failure === '保存失败' ? errorPanel() : (pane().querySelector('fieldset [role="alert"]')?.textContent ?? null);
+    await waitFor(() => expect(error()).toContain(failure === '保存失败' ? '保存失败' : '是必填项'));
 
     detail.rerender({ database: second.rxdb });
     await showing('新库记录');
 
-    expect(errorPanel()).toBeNull();
+    expect(error()).toBeNull();
   });
 
   it('直接换库：关系 tab 的列表按新库重新装配，不沿用旧库的列表实例', async () => {

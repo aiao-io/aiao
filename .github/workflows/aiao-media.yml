@@ -48,6 +48,12 @@ jobs:
       AIAO_SUPABASE_STORAGE_URL: ${{ vars.AIAO_SUPABASE_STORAGE_URL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Reserve Supabase ports before outbound connections can claim them
+        run: |
+          set -euo pipefail
+          reserved=$(sysctl -n net.ipv4.ip_local_reserved_ports)
+          ports=$(awk -F= '/_PORT=[0-9]+$/ {print $2}' aiao-media/infra/supabase/ports.env | paste -sd, -)
+          sudo sysctl -w "net.ipv4.ip_local_reserved_ports=${reserved:+$reserved,}$ports"
       - uses: ./.github/actions/setup-workspace
       - uses: ./.github/actions/playwright-chromium
       - name: Check application, API, admin and e2e

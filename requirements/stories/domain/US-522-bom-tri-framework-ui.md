@@ -1,7 +1,7 @@
 ---
 id: US-522
 title: 三框架 BOM 编辑与展开视图
-status: In Review
+status: Done
 priority: Low
 epic: epic-009-bom-domain-model
 created: 2026-09-22

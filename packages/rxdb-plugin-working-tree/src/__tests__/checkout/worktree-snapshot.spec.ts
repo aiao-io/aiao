@@ -465,6 +465,7 @@ describe('sealSnapshot', () => {
     expect(adapter.sealWorktreeReadOnly).toHaveBeenCalledTimes(1);
     expect(install).toHaveBeenCalledTimes(1);
     expect(Object.keys(install.mock.calls[0][0] ?? {}).sort()).toEqual([
+      'assertWritePreconditions',
       'bindMountTarget',
       'gateExternalNotify',
       'gateRawWrite',

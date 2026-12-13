@@ -1,7 +1,7 @@
 ---
 id: US-524
 title: 工艺路线本体：工序、工作中心、工时与费率
-status: In Review
+status: Done
 priority: Low
 epic: epic-009-bom-domain-model
 created: 2026-09-22

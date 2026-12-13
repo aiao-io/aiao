@@ -1,28 +1,28 @@
 <script setup lang="ts">
-import { useTemplateRef } from 'vue';
+import { Dialog, DialogContent } from '@ui-sdk/vue/dialog';
 import { useAdminShell, useAdminStore, useAdminText } from '../context.js';
-import { useModalDialog } from '../use-dialog.js';
 import LockForm from './lock-form.vue';
 
 /**
- * 锁屏：模态 `<dialog>` 遮住界面，Esc 不能关闭；未设置密码时先要求设置，忘记密码可重置（数据不受影响）。
- * 未锁定时 `<dialog>` 保持关闭。
+ * 锁屏：ui-sdk 模态对话框遮住界面（页面其余部分惰化、焦点陷在对话框里），不可关闭：Esc 与点击背景都无效，只有解锁才收起；
+ * 未设置密码时先要求设置，忘记密码可重置（数据不受影响）。未锁定时不渲染内容。
  */
 const shell = useAdminShell();
 const t = useAdminText();
 const locked = useAdminStore(shell.lock.locked);
-const dialog = useTemplateRef<HTMLDialogElement>('dialog');
-useModalDialog(dialog, locked, () => undefined);
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
-    class="admin-lock"
-    :aria-label="t('lock.title')"
-    data-testid="admin-lock"
-    @cancel.prevent
+  <Dialog
+    :open="locked"
+    :dismissible="false"
   >
-    <LockForm v-if="locked" />
-  </dialog>
+    <DialogContent
+      class="admin-lock"
+      :aria-label="t('lock.title')"
+      data-testid="admin-lock"
+    >
+      <LockForm />
+    </DialogContent>
+  </Dialog>
 </template>

@@ -47,6 +47,22 @@ describe('SqliteClient 生命周期守卫', () => {
     expect(client.beginSystemMigrationTransactionSql()).toBe('BEGIN EXCLUSIVE;');
   });
 
+  it('idb 的 shared+hint 锁策略（默认）：写事务先发 write_hint 再 BEGIN IMMEDIATE，多个标签页的写者在起点排队，不在事务中途撞锁', async () => {
+    for (const [options, begin, migration] of [
+      [{ vfs: 'idb' }, 'PRAGMA write_hint;\nBEGIN IMMEDIATE;', 'PRAGMA write_hint;\nBEGIN EXCLUSIVE;'],
+      [{}, 'PRAGMA write_hint;\nBEGIN IMMEDIATE;', 'PRAGMA write_hint;\nBEGIN EXCLUSIVE;'],
+      [{ vfs: 'idb', idbLockPolicy: 'exclusive' }, 'BEGIN;', 'BEGIN EXCLUSIVE;'],
+      [{ vfs: 'memory' }, 'BEGIN;', 'BEGIN EXCLUSIVE;']
+    ] as const) {
+      const harness = createSqliteHarness();
+      mocks.sqliteLoad.mockResolvedValueOnce({ pointer: 31, sqlite: harness.sqlite, vfs: harness.vfs });
+      const client = new SqliteClient();
+      await client.init('db', options);
+      expect(client.beginTransactionSql(), JSON.stringify(options)).toBe(begin);
+      expect(client.beginSystemMigrationTransactionSql(), JSON.stringify(options)).toBe(migration);
+    }
+  });
+
   it('未初始化时 execute 给出明确错误', async () => {
     const client = new SqliteClient();
 

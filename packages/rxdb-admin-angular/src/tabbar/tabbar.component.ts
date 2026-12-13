@@ -1,61 +1,81 @@
-import { findMenuPath } from '@aiao/rxdb-admin';
+import { bindTabbarDrag, bindTabbarOverflow, findMenuPath, type TabbarOverflow } from '@aiao/rxdb-admin';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   ElementRef,
   inject,
   Injector,
   signal,
   viewChild
 } from '@angular/core';
-import { LucideDynamicIcon, LucideHistory, LucidePin, LucideX } from '@lucide/angular';
+import { LucideChevronDown, LucideDynamicIcon, LucidePin, LucideX } from '@lucide/angular';
+import { Button } from '@ui-sdk/angular/button';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/angular/menu';
 import { injectAdminShell, injectAdminStore, injectAdminText } from '../context';
 import { interceptNavigation } from '../layout/intercept-navigation';
+import { MENU_CONTENT_CLASS, MENU_ITEM_CLASS } from '../menu-styles';
 import { AdminTabContextMenuComponent, type TabMenuAnchor } from './tab-context-menu.component';
 
 /**
- * 页签栏：多页签、固定、拖拽 / 键盘排序、右键菜单、中键关闭、滚轮横向滚动。偏好关闭或还没有页签时不渲染。
+ * 页签栏：多页签、固定、拖拽 / 键盘排序、右键菜单、中键关闭、滚轮横向滚动；
+ * 切换页面时自动滚到当前页签，放不下的页签收进最后的「更多页签」菜单。偏好关闭或还没有页签时不渲染。
  */
 @Component({
   selector: 'rxdb-admin-tabbar',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminTabContextMenuComponent, LucideDynamicIcon],
+  imports: [AdminTabContextMenuComponent, Button, LucideDynamicIcon, Menu, MenuContent, MenuItem, MenuTrigger],
   host: { style: 'display: contents' },
   templateUrl: './tabbar.component.html'
 })
 export class AdminTabbarComponent {
   readonly #shell = injectAdminShell();
   readonly #injector = inject(Injector);
+  /** 没有完整显示出来的页签键，由 {@link bindTabbarOverflow} 报告。 */
+  readonly #hiddenKeys = signal<readonly string[]>([]);
+  #overflow: TabbarOverflow | null = null;
 
   private readonly scroller = viewChild<ElementRef<HTMLUListElement>>('scroller');
 
   protected readonly t = injectAdminText();
+  protected readonly contentClass = MENU_CONTENT_CLASS;
+  protected readonly itemClass = MENU_ITEM_CLASS;
   protected readonly layout = injectAdminStore(this.#shell.layout);
   protected readonly prefs = injectAdminStore(this.#shell.preferences);
   protected readonly tabsState = injectAdminStore(this.#shell.tabs);
   protected readonly menu = injectAdminStore(this.#shell.menu);
   protected readonly tabbar = computed(() => this.prefs().tabbar);
   protected readonly visible = computed(() => this.layout().showTabbar && this.tabsState().tabs.length > 0);
-  /** 访问历史里仍然开着的页签，最近访问的在前。 */
-  protected readonly titled = computed(() => {
-    const { tabs, history } = this.tabsState();
-    return history.flatMap(key => {
-      const tab = tabs.find(candidate => candidate.key === key);
-      return tab ? [tab] : [];
-    });
+  /** 没有完整显示出来的页签，按页签顺序。 */
+  protected readonly hidden = computed(() => {
+    const keys = this.#hiddenKeys();
+    return this.tabsState().tabs.filter(tab => keys.includes(tab.key));
   });
   /** 页签图标取自它所在地址对应的菜单节点。 */
   protected readonly icons = computed(
     () => new Map(this.tabsState().tabs.map(tab => [tab.key, findMenuPath(this.menu(), tab.url).at(-1)?.icon] as const))
   );
   protected readonly anchor = signal<TabMenuAnchor | null>(null);
-  protected readonly dragKey = signal<string | null>(null);
-  protected readonly dropKey = signal<string | null>(null);
-  protected readonly History = LucideHistory;
+  protected readonly ChevronDown = LucideChevronDown;
   protected readonly Pin = LucidePin;
   protected readonly X = LucideX;
+
+  constructor() {
+    effect(onCleanup => {
+      const list = this.scroller()?.nativeElement;
+      if (!list) return;
+      const unbindDrag = bindTabbarDrag(list, this.#shell.tabs, this.#shell.preferences);
+      const binding = bindTabbarOverflow(list, this.#shell.tabs, keys => this.#hiddenKeys.set(keys));
+      this.#overflow = binding;
+      onCleanup(() => {
+        this.#overflow = null;
+        binding.dispose();
+        unbindDrag();
+      });
+    });
+  }
 
   protected closeMenu(): void {
     this.anchor.set(null);
@@ -67,6 +87,14 @@ export class AdminTabbarComponent {
 
   protected activate(event: MouseEvent, key: string): void {
     interceptNavigation(event, () => this.#shell.activateTab(key));
+  }
+
+  /** 「更多页签」里的条目：被点的页签可能正是当前页签（被用户滚出了视口），此时切换页面没有任何变化，只能直接把它滚回来。 */
+  protected selectHidden(event: MouseEvent, key: string): void {
+    interceptNavigation(event, () => {
+      this.#shell.activateTab(key);
+      this.#overflow?.reveal(key);
+    });
   }
 
   protected onContextMenu(event: MouseEvent, key: string): void {
@@ -95,31 +123,6 @@ export class AdminTabbarComponent {
       event.preventDefault();
       this.#shell.closeTab(key);
     }
-  }
-
-  protected onDragStart(event: DragEvent, key: string): void {
-    event.dataTransfer?.setData('text/plain', key);
-    this.dragKey.set(key);
-  }
-
-  protected onDragOver(event: DragEvent, key: string): void {
-    if (this.dragKey() === null) return;
-    event.preventDefault();
-    this.dropKey.set(key);
-  }
-
-  protected onDrop(event: DragEvent, target: string): void {
-    event.preventDefault();
-    const source = this.dragKey();
-    this.dragKey.set(null);
-    this.dropKey.set(null);
-    const to = this.tabsState().tabs.findIndex(tab => tab.key === target);
-    if (source && source !== target && to >= 0) this.#shell.tabs.reorder(source, to);
-  }
-
-  protected onDragEnd(): void {
-    this.dragKey.set(null);
-    this.dropKey.set(null);
   }
 
   protected onWheel(event: WheelEvent): void {

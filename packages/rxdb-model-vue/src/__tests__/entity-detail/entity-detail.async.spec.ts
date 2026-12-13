@@ -357,7 +357,7 @@ describe('EntityDetail 异步数据库就绪', () => {
     expect(component.formDataValue['title']).toBe('派生字段中的初始值');
     expect(component.formDataValue['count']).toBe(7);
     expect((detail.get('form input[type="text"]').element as HTMLInputElement).value).toBe('派生字段中的初始值');
-    expect((detail.get('form input[type="number"]').element as HTMLInputElement).value).toBe('7');
+    expect((detail.get('form [data-slot="number-input-control"]').element as HTMLInputElement).value).toBe('7');
     await detail
       .findAll('button')
       .find(button => button.text() === '保存')!
@@ -759,12 +759,12 @@ describe('EntityDetail 异步数据库就绪', () => {
     mounted.push(wrapper);
 
     expect((wrapper.get('form input[type="text"]').element as HTMLInputElement).value).toBe('');
-    expect((wrapper.get('form input[type="number"]').element as HTMLInputElement).value).toBe('');
+    expect((wrapper.get('form [data-slot="number-input-control"]').element as HTMLInputElement).value).toBe('');
     await wrapper
       .findAll('button')
       .find(button => button.text() === '保存')!
       .trigger('click');
-    expect(wrapper.find('[data-testid="entity-detail-errors"]').text()).toContain('是必填项');
+    expect(wrapper.get('fieldset [role="alert"]').text()).toContain('是必填项');
     expect(wrapper.emitted('formSubmitted')).toBeUndefined();
 
     await wrapper.get('form input[type="text"]').setValue('由宿主保存');

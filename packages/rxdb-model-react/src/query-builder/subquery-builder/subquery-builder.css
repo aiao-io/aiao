@@ -6,3 +6,19 @@
   border: 0;
   padding: 0;
 }
+
+/* 子条件已被外层缩进挤占宽度：每条子规则保持单行（字段 / 操作符 / 值 / 删除），
+   选择器与输入框允许收缩并截断，而不是换行成多排。 */
+.rxdb-subquery-builder .rxdb-query-rule-row {
+  flex-wrap: nowrap;
+}
+
+.rxdb-subquery-builder .rxdb-query-rule-row > * {
+  min-width: 0;
+}
+
+.rxdb-subquery-builder .rxdb-query-rule-row [data-rxdb-query-picker],
+.rxdb-subquery-builder .rxdb-query-rule-row .input,
+.rxdb-subquery-builder .rxdb-query-rule-row .select {
+  min-width: 5rem !important;
+}

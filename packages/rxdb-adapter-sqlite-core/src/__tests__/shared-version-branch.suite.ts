@@ -233,6 +233,53 @@ export function versionBranchSuite(factory: AdapterFactory) {
           expect(() => dispatch_switch_events(adapter, switchAction)).not.toThrow();
         });
       });
+
+      describe('switch DELETE 事件的 inversePatch 用删除时行的状态', () => {
+        it('carry 重写把行抬到新 updatedAt 后，切回分支的删除事件不得被陈旧守卫拦掉', async () => {
+          const todo = new Todo();
+          todo.title = 'carried';
+          await todo.save();
+          const savedAt = todo.updatedAt as Date;
+
+          // 模拟 carry/settle 的重写：一次 switch UPDATE 经 getSwitchUpdatedAt 把行抬到
+          // 比历史记录更新的 updatedAt（switch 写不进历史是既定行为），缓存同步抬升。
+          const bump = emptyActions();
+          bump.updates.set(generateKey(todo), {
+            patch: { ...todo } as Partial<Todo>,
+            inversePatch: { ...todo } as Partial<Todo>
+          });
+          await execute_switch_actions(adapter, await convertSwitchResultToSql(adapter, bump));
+
+          // 前提：行与缓存的 updatedAt 已经高于 save 时记进历史的快照
+          const [bumped] = await adapter.getRepository(Todo).find({
+            where: { combinator: 'and', rules: [{ field: 'id', operator: '=', value: todo.id }] }
+          });
+          expect((bumped.updatedAt as Date).getTime()).toBeGreaterThan(savedAt.getTime());
+
+          let latest: string[] = [];
+          const subscription = rxdb.entityManager
+            .getRepository(Todo)
+            .findAll({ where: { combinator: 'and', rules: [] } })
+            .subscribe(rows => (latest = rows.map(row => String(row.title))));
+          try {
+            await expect.poll(() => latest).toEqual(['carried']);
+
+            // 切回原分支：删除动作的 inversePatch 按历史折叠，只带 save 时的旧 updatedAt。
+            // 触发器关着写（工作树物化与同步拉取同一个口径）：这行只有 dispatch_switch_events
+            // 派发的一条删除事件，没有触发器补发的"删除时行快照"事件。
+            const remove = emptyActions();
+            remove.deletes.set(generateKey(todo), {
+              patch: null,
+              inversePatch: { ...todo, updatedAt: savedAt } as Partial<Todo>
+            });
+            await execute_switch_actions(adapter, await convertSwitchResultToSql(adapter, remove), true);
+
+            await expect.poll(() => latest).toEqual([]);
+          } finally {
+            subscription.unsubscribe();
+          }
+        });
+      });
     });
 
     // ================================================================
@@ -1005,6 +1052,43 @@ export function versionBranchSuite(factory: AdapterFactory) {
           await expect.poll(() => latest).toEqual(['unlogged']);
           await note.remove();
           await expect.poll(() => latest).toEqual([]);
+        } finally {
+          subscription.unsubscribe();
+        }
+      });
+    });
+
+    // ================================================================
+    // 4c'. 切分支之后的业务实体活查询
+    // ================================================================
+    describe('切走之后，分支上插入又改过的行不再留在活查询里', () => {
+      afterEach(async () => {
+        if ((await rxdb.versionManager.getCurrentBranch())?.id !== 'main')
+          await rxdb.versionManager.switchBranch('main');
+        await cleanup_db(adapter);
+      });
+
+      it('列表活查询与库里一致：切走时撤回的删除带着删除前的整行，不被当成迟到的删除丢掉', async () => {
+        await rxdb.versionManager.createBranch('edited');
+        await rxdb.versionManager.switchBranch('edited');
+        const todo = new Todo();
+        todo.title = 'first';
+        await todo.save();
+        // 改的时候 updatedAt 至少前进 1ms：身份缓存里的实例因此比插入时的那一版新
+        await new Promise(resolve => setTimeout(resolve, 5));
+        todo.title = 'second';
+        await todo.save();
+        let latest: string[] = [];
+        const subscription = rxdb.entityManager
+          .getRepository(Todo)
+          .findByCursor({ where: { combinator: 'and', rules: [] }, orderBy: [{ field: 'id', sort: 'asc' }], limit: 20 })
+          .subscribe(rows => (latest = rows.map(row => String(row.title))));
+        try {
+          await expect.poll(() => latest).toEqual(['second']);
+          await rxdb.versionManager.switchBranch('main');
+          await expect.poll(() => latest).toEqual([]);
+          await rxdb.versionManager.switchBranch('edited');
+          await expect.poll(() => latest).toEqual(['second']);
         } finally {
           subscription.unsubscribe();
         }

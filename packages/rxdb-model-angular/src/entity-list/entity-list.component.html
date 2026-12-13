@@ -20,8 +20,9 @@
         [attr.aria-label]="t('text.63def656c9', { p0: undoCount() })"
         [disabled]="!canUndo()"
         [title]="undoHint()"
-        (click)="undo()"
+        (action)="undo()"
         type="button"
+        uiButton
       >
         <svg class="h-3.5 w-3.5" [lucideIcon]="Undo2"></svg>
         @if (undoCount(); as c) {
@@ -33,8 +34,9 @@
         [attr.aria-label]="t('text.a8e3b35a63', { p0: redoCount() })"
         [disabled]="!canRedo()"
         [title]="redoHint()"
-        (click)="redo()"
+        (action)="redo()"
         type="button"
+        uiButton
       >
         <svg class="h-3.5 w-3.5" [lucideIcon]="Redo2"></svg>
         @if (redoCount(); as c) {
@@ -48,84 +50,78 @@
       [value]="viewState()"
       (valueChange)="onViewSettingsChange($event)"
     />
-    <!-- 筛选 popover 触发器 -->
-    <div>
-      <button
-        class="btn btn-ghost btn-sm gap-1"
-        #filterTrigger="cdkOverlayOrigin"
-        [class.btn-active]="isQueryActive()"
-        (click)="toggleFilterPopover()"
-        cdkOverlayOrigin
-        type="button"
-      >
+    <div [modal]="true" [open]="showFilterPopover()" (openChange)="showFilterPopover.set($event)" uiPopover>
+      <button class="btn btn-ghost btn-sm gap-1" [class.btn-active]="isQueryActive()" type="button" uiPopoverTrigger>
         <svg class="h-4 w-4" [lucideIcon]="Funnel"></svg>
         {{ t('text.b5f15473fd') }}
         @if (isQueryActive()) {
           <span class="badge badge-primary badge-xs">{{ filterQuery().rules.length }}</span>
         }
       </button>
-      <ng-template
-        [cdkConnectedOverlayBackdropClass]="'cdk-overlay-transparent-backdrop'"
-        [cdkConnectedOverlayHasBackdrop]="true"
-        [cdkConnectedOverlayOpen]="showFilterPopover()"
-        [cdkConnectedOverlayOrigin]="filterTrigger"
-        [cdkConnectedOverlayPositions]="overlayPositions"
-        (backdropClick)="showFilterPopover.set(false)"
-        cdkConnectedOverlay
-      >
-        @if (queryBuilderFields().length > 0) {
-          <!--
-            面板**不能**带 aria-hidden：里面全是可聚焦控件（字段树选择、操作符、值输入、
-            重置 / 确定），aria-hidden 会把它们整片从无障碍树里摘掉 —— 屏幕阅读器读不到、
-            axe 的 aria-hidden-focus 判违规，基于 role 的定位（含 e2e 的 getByRole）也全部落空。
-            CDK 的 backdrop 是 overlay pane 的**兄弟节点**而非祖先，面板内的点击根本到不了
-            backdropClick，所以这里也不需要 stopPropagation（Vue 同为兄弟结构；只有 React
-            把面板套在 backdrop 里，那端的 stopPropagation 才是必需的）。
-          -->
-          <div
-            class="border-base-300 bg-base-100 max-h-[70dvh] max-w-[calc(100vw-1rem)] overflow-auto rounded-lg border p-3 shadow-lg"
-          >
+      @if (queryBuilderFields().length > 0) {
+        <div
+          class="border-base-300 bg-base-100 flex max-h-[min(70dvh,var(--available-height))] w-[min(48rem,calc(100vw-1rem))] flex-col overflow-hidden rounded-xl border p-3 shadow-xl"
+          *uiPopoverContent="{ align: 'end', sideOffset: 4 }"
+          [attr.aria-label]="t('text.b5f15473fd')"
+          (keydown)="onFilterKeydown($event)"
+        >
+          <!-- QueryBuilder 自己分标题栏与滚动的条件区；「重置 / 确定」按钮栏固定在底部 -->
+          <div class="flex min-h-0 flex-1 flex-col" data-rxdb-filter-body>
             <rxdb-query-builder
               [fields]="queryBuilderFields()"
-              [initialQuery]="$any(filterQuery())"
+              [initialQuery]="queryBuilderInitialQuery()"
               (queryChange)="onQueryChange($event)"
               (validationChange)="onValidationChange($event)"
             />
-            <div class="mt-3 flex justify-end gap-2">
-              <button class="btn btn-ghost btn-sm" (click)="resetFilter()" type="button">
-                {{ t('text.cb5d682bac') }}
-              </button>
-              <button
-                class="btn btn-primary btn-sm"
-                [disabled]="!pendingQueryValid()"
-                (click)="applyFilter()"
-                type="button"
-              >
-                {{ t('text.fac2a67ad8') }}
-              </button>
-            </div>
           </div>
-        }
-      </ng-template>
+          <div
+            class="border-base-300 mt-3 flex shrink-0 items-center justify-end gap-2 border-t pt-3"
+            data-rxdb-filter-footer
+          >
+            @if (!pendingQueryValid()) {
+              <span class="text-error mr-auto text-xs" data-rxdb-filter-hint role="status">
+                {{ t('filter.incomplete', { count: pendingErrorCount() }) }}
+              </span>
+            }
+            <button
+              class="btn btn-primary btn-sm"
+              [disabled]="!pendingQueryValid()"
+              (action)="applyFilter()"
+              aria-keyshortcuts="Control+Enter Meta+Enter"
+              title="Ctrl / ⌘ + Enter"
+              type="button"
+              uiButton
+            >
+              {{ t('text.fac2a67ad8') }}
+            </button>
+          </div>
+        </div>
+      }
     </div>
     <!-- 快捷清除筛选：有筛选时工具栏一键还原 -->
     @if (isQueryActive() && !isSelectMode()) {
-      <button class="btn btn-ghost btn-sm gap-1" (click)="resetFilter()" data-testid="clear-filter" type="button">
+      <button
+        class="btn btn-ghost btn-sm gap-1"
+        (action)="resetFilter()"
+        data-testid="clear-filter"
+        type="button"
+        uiButton
+      >
         <svg class="h-3.5 w-3.5" [lucideIcon]="X"></svg>
         {{ t('text.657d9cbf45') }}
       </button>
     }
     @if (!isCreateBlocked()) {
       @if (isSelectMode()) {
-        <button class="btn btn-sm btn-outline" (click)="openCreateDialog()" type="button">
+        <button class="btn btn-sm btn-outline" (action)="openCreateDialog()" type="button" uiButton>
           {{ t('text.e514cb19f5') }}
         </button>
       } @else if (isM2m()) {
-        <button class="btn btn-primary btn-sm" (click)="openM2mSelectDialog()" type="button">
+        <button class="btn btn-primary btn-sm" (action)="openM2mSelectDialog()" type="button" uiButton>
           {{ t('text.42bb5c118d') }}
         </button>
       } @else {
-        <button class="btn btn-primary btn-sm" (click)="openCreateDialog()" type="button">
+        <button class="btn btn-primary btn-sm" (action)="openCreateDialog()" type="button" uiButton>
           {{ t('text.a91e87b292') }}
         </button>
       }
@@ -194,12 +190,13 @@
       <span class="text-base-content/40 text-sm">{{ t('text.f2baa39ff0', { p0: displayName() }) }}</span>
     }
     <div class="flex gap-2">
-      <button class="btn btn-sm" (click)="cancelSelection()" type="button">{{ t('common.cancel') }}</button>
+      <button class="btn btn-sm" (action)="cancelSelection()" type="button" uiButton>{{ t('common.cancel') }}</button>
       <button
         class="btn btn-primary btn-sm"
         [disabled]="selectedCount() === 0"
-        (click)="confirmSelection()"
+        (action)="confirmSelection()"
         type="button"
+        uiButton
       >
         {{ t('text.72dde8dfef') }}
       </button>
@@ -207,18 +204,34 @@
   </div>
 }
 
+<!-- 行级播报（删除成功），读屏收到、不占视觉 -->
+<div class="sr-only" data-testid="entity-row-announcement" role="status">{{ rowAnnouncement() }}</div>
+
 <!-- M2M Selection Dialog Template -->
-<ng-template #deleteConfirmTpl>
-  <rxdb-entity-dialog [title]="t('text.fe43bc43c2')" (closeRequested)="cancelDelete()">
-    <p class="text-sm">{{ t('text.2ec52fff03', { p0: displayName() }) }}</p>
+<ng-container [open]="deleting()" (openChange)="!$event && cancelDelete()" uiAlertDialog>
+  <div class="fixed inset-0 bg-black/40" uiAlertDialogBackdrop></div>
+  <div
+    class="entity-delete-confirm-dialog border-base-300 bg-base-100 rounded-box fixed top-1/2 left-1/2 w-[min(420px,calc(100vw-1rem))] -translate-x-1/2 -translate-y-1/2 border p-4 shadow-xl"
+    *uiAlertDialogContent="{ initialFocus: '[data-delete-cancel]' }"
+  >
+    <h2 class="mb-2 font-semibold" uiAlertDialogTitle>{{ t('text.fe43bc43c2') }}</h2>
+    <p class="text-sm" uiAlertDialogDescription>{{ t('text.2ec52fff03', { p0: displayName() }) }}</p>
     <div class="flex justify-end gap-2 pt-3">
-      <button class="btn btn-sm" (click)="cancelDelete()" type="button">{{ t('common.cancel') }}</button>
-      <button class="btn btn-error btn-sm" (click)="confirmDelete()" data-testid="delete-confirm-submit" type="button">
+      <button class="btn btn-sm" (action)="cancelDelete()" data-delete-cancel type="button" uiButton>
+        {{ t('common.cancel') }}
+      </button>
+      <button
+        class="btn btn-error btn-sm"
+        (action)="confirmDelete()"
+        data-testid="delete-confirm-submit"
+        type="button"
+        uiButton
+      >
         {{ t('common.delete') }}
       </button>
     </div>
-  </rxdb-entity-dialog>
-</ng-template>
+  </div>
+</ng-container>
 
 <ng-template #m2mSelectTpl>
   <rxdb-entity-dialog [title]="t('text.7a8a11ead5') + displayName()" (closeRequested)="m2mCancelSelection()">

@@ -7,7 +7,7 @@
  * 只打桩 VTable 引擎与 happy-dom 缺失的浏览器 API（clipboard）。
  */
 import type { BatchChangeItem, CellChangeEvent, EntityTableRecord, RowMoveEvent } from '@aiao/rxdb-model';
-import { isRowDragEnabled } from '@aiao/rxdb-model';
+import { actionsColumn, isRowDragEnabled } from '@aiao/rxdb-model';
 import { act, render } from '@testing-library/react';
 import { Activity, StrictMode, createRef } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -432,6 +432,81 @@ describe('EntityTable（真实组件）', () => {
       expect(table?.isReleased).toBe(false);
       table?.emit('change_cell_value', { col: 1, row: 1, changedValue: 'Again' });
       expect(cellChanged).toEqual([{ col: 1, row: 1, field: 'name', value: 'Again', record: RECORDS[0] }]);
+    });
+  });
+  describe('行级键盘入口（US-546）', () => {
+    const ACTION_COLUMNS = [
+      ...COLUMNS,
+      actionsColumn('操作', '删除', record => record['id'] !== 'r2', '查看')
+    ] as unknown as typeof COLUMNS;
+    const rowOf = (root: HTMLElement): HTMLElement => root.querySelector('[data-testid="entity-row"]')!;
+    const press = (target: Element, key: string): void => {
+      act(() => {
+        target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      });
+    };
+
+    it('在画布挂载容器之外渲染当前行，读屏读得出位置与主要字段', () => {
+      const { container } = renderTable({ columns: ACTION_COLUMNS });
+      const row = rowOf(container);
+
+      expect(getLastListTable().container.contains(row)).toBe(false);
+      expect(row.getAttribute('role')).toBe('row');
+      expect(row.getAttribute('aria-label')).toBe('第 1 行，共 2 行：名称：Alice；启用：是；数量：1');
+      expect(container.querySelector('[role="grid"]')?.getAttribute('aria-rowcount')).toBe('2');
+    });
+
+    it('Enter 走 onIconClicked(view-action)，删除按钮走 onRowDeleted：与指针点图标同一条分发路径', () => {
+      const { container, iconClicked, rowDeleted } = renderTable({ columns: ACTION_COLUMNS });
+      const row = rowOf(container);
+      act(() => row.focus());
+
+      press(row, 'Enter');
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="entity-row-delete"]')!.click());
+
+      expect(iconClicked).toEqual([{ name: 'view-action', record: RECORDS[0] }]);
+      expect(rowDeleted).toEqual([RECORDS[0]]);
+    });
+
+    it('不可删的行没有删除按钮；行上的 Delete 不进画布的清除单元格处理', () => {
+      const { container, batchUpdated } = renderTable({ columns: ACTION_COLUMNS });
+      getLastListTable().selectedCellInfos = [[{ col: 1, row: 2, field: 'name' }]];
+      const row = rowOf(container);
+      act(() => row.focus());
+
+      press(row, 'ArrowDown');
+      press(row, 'Delete');
+
+      expect(row.dataset['recordId']).toBe('r2');
+      expect(container.querySelector('[data-testid="entity-row-delete"]')).toBeNull();
+      expect(batchUpdated).toEqual([]);
+    });
+
+    it('到已加载区域末尾再按下调用 loadMore；restoreRowFocus 按记录标识回到原来那一行', () => {
+      const loadMore = vi.fn();
+      const { container, ref, rerender } = renderTable({ columns: ACTION_COLUMNS, loadMore });
+      const row = rowOf(container);
+      act(() => row.focus());
+      press(row, 'End');
+      press(row, 'ArrowDown');
+      expect(loadMore).toHaveBeenCalledTimes(1);
+
+      press(row, 'Enter');
+      act(() => row.blur());
+      rerender(<EntityTable ref={ref} records={[RECORDS[1]!, RECORDS[0]!]} columns={ACTION_COLUMNS as never} />);
+      act(() => ref.current!.restoreRowFocus());
+
+      expect(document.activeElement).toBe(row);
+      expect(row.dataset['recordId']).toBe('r2');
+      expect(row.getAttribute('aria-rowindex')).toBe('1');
+    });
+
+    it('卸载时移除这一层', () => {
+      const { container, unmount } = renderTable({ columns: ACTION_COLUMNS });
+      const nav = container.querySelector('[data-testid="entity-row-nav"]')!;
+      const host = nav.parentElement!;
+      unmount();
+      expect(host.children).toHaveLength(0);
     });
   });
 });

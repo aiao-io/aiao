@@ -10,6 +10,8 @@ export interface LayoutInput {
   readonly maximized: boolean;
   /** 是否有导航菜单。 */
   readonly hasMenu: boolean;
+  /** 应用是否提供了状态栏内容（左右任一扩展位有内容）。 */
+  readonly hasStatusBar: boolean;
 }
 
 /** 推导出的布局，三端壳按它渲染，不再各自判断。 */
@@ -46,6 +48,8 @@ export interface LayoutState {
   readonly footerFixed: boolean;
   /** 页脚高度（px）。 */
   readonly footerHeight: number;
+  /** 是否显示底部状态栏：应用提供了内容就显示，不随页脚、内容最大化、布局模式与窄屏隐藏。 */
+  readonly showStatusBar: boolean;
   /** 内容区最大宽度（px），`null` 不限。 */
   readonly contentMaxWidth: number | null;
   /** 内容区四向内边距（px）。 */
@@ -71,12 +75,14 @@ const SIDEBAR_MODES: ReadonlySet<LayoutMode> = new Set(['sidebar-nav', 'header-s
  *
  * @remarks
  * 侧栏被关闭（`sidebar.enable = false`）时，导航自动回退到顶栏水平菜单，不会让用户失去导航入口。
- * @param input - 偏好、视口、最大化与菜单状态。
+ * 状态栏装的是必须常驻的位置与状态信息，用户不能关掉它：只要应用提供了内容（`hasStatusBar`）就显示，
+ * 与页脚、内容最大化、布局模式和窄屏都无关。
+ * @param input - 偏好、视口、最大化、菜单与状态栏内容状态。
  * @returns 布局。
  */
 export function deriveLayout(input: LayoutInput): LayoutState {
-  const { prefs, isMobile, maximized, hasMenu } = input;
-  const mode: LayoutMode = isMobile && prefs.app.layout !== 'full-content' ? 'sidebar-nav' : prefs.app.layout;
+  const { prefs, isMobile, maximized, hasMenu, hasStatusBar } = input;
+  const mode: LayoutMode = isMobile ? 'sidebar-nav' : prefs.app.layout;
   const sidebarMode = SIDEBAR_MODES.has(mode);
   const showSidebar = sidebarMode && prefs.sidebar.enable && hasMenu && !maximized;
   const headerMenu = hasMenu && !isMobile && (mode === 'header-nav' || (sidebarMode && !prefs.sidebar.enable));
@@ -99,9 +105,10 @@ export function deriveLayout(input: LayoutInput): LayoutState {
     showMenuToggle: showSidebar && (isMobile || mode === 'header-sidebar-nav'),
     showBreadcrumb: prefs.breadcrumb.enable && !headerMenu,
     showTabbar: prefs.tabbar.enable,
-    showFooter: prefs.footer.enable && !maximized && mode !== 'full-content',
+    showFooter: prefs.footer.enable && !maximized,
     footerFixed: prefs.footer.fixed,
     footerHeight: prefs.footer.height,
+    showStatusBar: hasStatusBar,
     contentMaxWidth: content.compact === 'wide' ? content.compactWidth : null,
     contentPadding: content.padding,
     semiDarkSidebar: prefs.theme.semiDarkSidebar,

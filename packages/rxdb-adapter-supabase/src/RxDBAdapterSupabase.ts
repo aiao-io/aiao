@@ -28,7 +28,7 @@ import type {
   RxDBMutationsMap,
   SwitchVersionActions
 } from '@aiao/rxdb';
-import { getEntityMetadata, getSyncConfig, RxDBAdapterRemoteBase, tryGetEntityStatus } from '@aiao/rxdb';
+import { getEntityMetadata, getSyncConfig, needsPull, RxDBAdapterRemoteBase, tryGetEntityStatus } from '@aiao/rxdb';
 import {
   createClient,
   RealtimeChannel,
@@ -60,6 +60,7 @@ import {
   group_by_type
 } from './RxDBAdapterSupabase.utils.js';
 import { resolve_supabase_schema } from './schema.utils.js';
+import { normalizeSupabaseScope } from './supabase-scope.js';
 import {
   ADAPTER_NAME,
   assertSnapshotFilterSupported,
@@ -75,6 +76,7 @@ import {
   RETRYABLE_SUPABASE_WRITE_MAX_ATTEMPTS,
   RETRYABLE_SUPABASE_WRITE_RETRY_DELAY_MS,
   SUPABASE_SDK_VERSION,
+  supabaseSyncedEntities,
   validateArrayResponse,
   validateMergeResponse,
   validateMutationsResponse,
@@ -148,6 +150,12 @@ const isChangeCount = (value: unknown): value is number =>
  * authenticated 只读已授权区。通用日志拉取、推送、分支登记与实时通知仍只对已登录身份开放。
  * 传入应用里已经登录的客户端，或使用带 JWT 的 `accessToken` 回调。只给 `supabaseUrl` + `supabaseKey`
  * 时适配器自建一个没有会话的客户端，只适合公开区只读 RPC 或直读业务表。
+ *
+ * 实例里没有实体经它同步（实体全部只存本地，共享数据由应用自己的服务端命令改变）时，适配器只接身份与授权（US-238）：
+ * 连接时不做 RLS 自检、不订阅变更频道、不问分区，服务端只需部署授权函数 `rxdb_caller_grants()`；
+ * 日志同步的方法（`backendId()`、`syncIdentity()`、日志的拉取与推送、分区的读取、分支的推送与拉取）报 {@link SupabaseConfigError}；
+ * `branchExists()` 不发请求、答 `false`：这样的实例从不把分支登记到远端，history 插件在本地建分支之前的远端预检照常放行。
+ * 经它同步的实体指生效配置带远端、同步类型会从远端拉取的业务实体：`Full`、`Filter`、`QueryCache` 与只读远程。
  *
  * @example
  * ```typescript
@@ -242,7 +250,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
 
       this.#realtimeState = 'connecting';
       this.#channels = (await this.#createRealtimeChannels()) ?? [];
-      // 没登录时不订阅：保持 idle，下一次 connect() 会按新的令牌重新判断
+      // 没登录、或实例里没有实体经这个远端同步（US-238）时不订阅：保持 idle，下一次 connect() 会按新的令牌重新判断
       if (this.#channels.length === 0) this.#realtimeState = 'idle';
     });
     return this;
@@ -283,6 +291,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
    * 不缓存：远端可能在连接期间被重建，同步插件每次与远端交换数据之前都要读到当前值。
    */
   async backendId(): Promise<string> {
+    this.#assertSyncsEntities('backendId');
     const { data, error, status } = await this.#client.rpc('rxdb_backend_id');
     assert_postgrest_ok(this.rxdb.reachability, { error, status }, 'Failed to get backend id');
     if (typeof data !== 'string' || data.length === 0) {
@@ -462,6 +471,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
     filter?: RuleGroup<unknown>,
     branchId?: string
   ): Promise<RemoteChange[]> {
+    this.#assertSyncsEntities('pullChanges');
     if (limit <= 0) return [];
 
     const scopes = this.#resolveRepositoryScopes(repositoryFilter);
@@ -549,6 +559,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
    * 没有订阅（未登录、尚未 `connect()`、已 `disconnect()`）时不动：订阅只由 `connect()` 发起。
    */
   async getCallerBuckets(): Promise<string[]> {
+    this.#assertSyncsEntities('getCallerBuckets');
     const { data, error, status } = await this.#client.rpc('rxdb_caller_buckets');
     assert_postgrest_ok(this.rxdb.reachability, { error, status }, 'Failed to resolve caller buckets');
     if (!Array.isArray(data) || !data.every(bucket => typeof bucket === 'string' && bucket.length > 0)) {
@@ -639,6 +650,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
    * @throws {SupabaseDataError} 远端返回的形状不对
    */
   async getEntitySyncInfo(namespace: string, entity: string): Promise<SupabaseEntitySyncInfo> {
+    this.#assertSyncsEntities('getEntitySyncInfo');
     const { data, error, status } = await this.#client.rpc('rxdb_entity_sync_info', {
       p_namespace: namespace,
       p_entity: entity
@@ -667,6 +679,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
   async getEntitySyncInfos(
     entities: readonly { namespace: string; entity: string }[]
   ): Promise<SupabaseEntitySyncInfo[]> {
+    this.#assertSyncsEntities('getEntitySyncInfos');
     if (entities.length === 0) return [];
     const { data, error, status } = await this.#client.rpc('rxdb_entity_sync_infos', {
       p_entities: entities.map(({ namespace, entity }) => ({ namespace, entity }))
@@ -699,6 +712,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
     probes: readonly SupabasePendingChangeProbe[],
     branchIds: readonly string[]
   ): Promise<number[]> {
+    this.#assertSyncsEntities('countPendingChanges');
     if (probes.length === 0) return [];
     const { data, error, status } = await this.#client.rpc('rxdb_pending_change_counts', {
       p_probes: probes.map(({ namespace, entity, bucket, afterId, excludeIds }) => ({
@@ -740,6 +754,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
     bucket: string,
     branchIds?: readonly string[]
   ): Promise<number> {
+    this.#assertSyncsEntities('getBucketSnapshotPoint');
     const { data, error, status } = await this.#client.rpc('rxdb_bucket_snapshot_point', {
       p_namespace: namespace,
       p_entity: entity,
@@ -779,6 +794,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
     branchIds: readonly string[],
     ids?: readonly number[]
   ): Promise<number> {
+    this.#assertSyncsEntities('getBucketChangeCount');
     const query = this.#client
       .from('rxdb_change')
       .select('id', { count: 'exact', head: true })
@@ -816,6 +832,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
     afterId: string | null,
     limit: number
   ): Promise<Record<string, unknown>[]> {
+    this.#assertSyncsEntities('pullBucketSnapshot');
     if (limit <= 0) return [];
     if (filter) assertSnapshotFilterSupported(filter);
     const { data, error, status } = await this.#client.rpc('rxdb_pull_bucket_snapshot', {
@@ -855,6 +872,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
     filter?: RuleGroup<unknown>,
     branchId?: string
   ): Promise<RemoteChange[]> {
+    this.#assertSyncsEntities('pullBucketChanges');
     if (limit <= 0) return [];
     if (filter) assertSnapshotFilterSupported(filter);
     // RPC 返回的是行集，同样受 max-rows 截断：按 id 游标翻页
@@ -895,6 +913,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
    * 一个令牌只有一个身份：本地库按它绑定、远端会话按它核对，两处同一编码，`service_role` 不会被记成 anon。
    */
   async syncIdentity(): Promise<SupabaseScopedSyncIdentity> {
+    this.#assertSyncsEntities('syncIdentity');
     return this.callerIdentity();
   }
 
@@ -924,6 +943,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
     count: number;
     latestChangeId: number;
   }> {
+    this.#assertSyncsEntities('getChangeCount');
     const scopes = this.#resolveRepositoryScopes(repositoryFilter);
     let query = this.#client.from('rxdb_change').select('id', { count: 'exact' }).gt('id', sinceId).is('bucket', null);
 
@@ -974,6 +994,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
     changes?: IRxDBChange[],
     options?: RemoteMergeOptions
   ): Promise<RemoteMergeResult> {
+    this.#assertSyncsEntities('mergeChanges');
     if (actions.inserts.size === 0 && actions.updates.size === 0 && actions.deletes.size === 0 && !changes?.length) {
       return { results: [] };
     }
@@ -1046,6 +1067,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
     limit: number = 1000,
     branchIds?: string[]
   ): Promise<RemoteChange[]> {
+    this.#assertSyncsEntities('pullChangesBatch');
     if (requests.length === 0) return [];
 
     // 单实体降级到 pullChanges
@@ -1098,6 +1120,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
   // ============================================
 
   override async pushBranches(branches: Record<string, unknown>[]): Promise<{ synced: number; skipped: string[] }> {
+    this.#assertSyncsEntities('pushBranches');
     if (branches.length === 0) {
       return { synced: 0, skipped: [] };
     }
@@ -1111,7 +1134,20 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
     return validatePushBranchesResponse(data);
   }
 
+  /**
+   * 远端有没有这条分支：history 插件在本地建分支之前的预检（远端已有同名分支就拒绝）
+   *
+   * @param branchId - 要建的分支 id
+   * @returns 远端的分支表里有没有它
+   * @throws `NetworkOfflineError` 连不上远端
+   *
+   * @remarks
+   * 实例里没有实体经这个远端同步（US-238）时不发请求、答 `false`：这样的实例从不把分支登记到远端
+   * （{@link RxDBAdapterSupabase.pushBranches} 与 {@link RxDBAdapterSupabase.pullBranches} 报配置错误），
+   * 本地建的分支谈不上与远端同名，服务端也可以根本没有分支表。只接身份与授权的实例照样建分支（例如装了 working-tree 的团队库）。
+   */
   override async branchExists(branchId: string): Promise<boolean> {
+    if (!this.#syncsEntities()) return false;
     const { count, error, status } = await this.#client
       .from('rxdb_branch')
       .select('id', { count: 'exact', head: true })
@@ -1123,6 +1159,7 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
   }
 
   override async pullBranches(): Promise<RemoteBranchInfo[]> {
+    this.#assertSyncsEntities('pullBranches');
     // 分支数超过 PostgREST 的 max-rows 时，单次 select 会被静默截断：
     // 缺失的分支在本地表现为「远端没有这个分支」，同步会据此做出错误的分支决策。
     const data = await select_all_pages(
@@ -1392,7 +1429,8 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
   #assertEntitySupported(EntityType: EntityType): void {
     const metadata = getEntityMetadata(EntityType);
     const sync = getSyncConfig(metadata, this.rxdb.entitySync);
-    if (sync?.remote?.adapter !== ADAPTER_NAME) return;
+    // 与 supabaseSyncedEntities 同一口径：不从远端拉取的实体（两侧都声明的 SyncType.None）从不碰远端，不查
+    if (sync?.remote?.adapter !== ADAPTER_NAME || !needsPull(metadata, this.rxdb.entitySync)) return;
 
     const property = getUnsupportedProperty(metadata, (entity, namespace) =>
       this.rxdb.schemaManager.getEntityMetadata(entity, namespace)
@@ -1400,6 +1438,30 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
     if (!property) return;
 
     throw new SupabaseUnsupportedPropertyTypeError(metadata.name, property.name, property.type);
+  }
+
+  /** 实例里有实体经这个远端同步，见 {@link supabaseSyncedEntities} */
+  #syncsEntities(): boolean {
+    return supabaseSyncedEntities(this.rxdb.config.entities, this.rxdb.entitySync).length > 0;
+  }
+
+  /**
+   * 同步方法的前置检查：实例里没有实体经这个远端同步时报配置错误，不把请求打到服务端（US-238）
+   *
+   * @param operation - 被调用的方法，写进错误信息
+   * @throws {SupabaseConfigError} 实例只接身份与授权
+   *
+   * @remarks
+   * 这样的实例在服务端可以只部署授权函数，日志表、分区与分支的 RPC 都不存在；不拦的话误调同步得到的是 PostgREST 的 404，
+   * 看不出是配置问题。身份（`callerIdentity()`）与授权（`callerGrants()`）不经这里。
+   */
+  #assertSyncsEntities(operation: string): void {
+    if (this.#syncsEntities()) return;
+    throw new SupabaseConfigError(
+      `${operation}: no entity of this RxDB instance syncs through the Supabase remote, so the adapter only verifies ` +
+        'the caller identity and reads grants, and the server may have no change-log SQL. To sync, give an entity a ' +
+        'sync type that reads the remote (Full, Filter, QueryCache or remote-only) together with a remote.'
+    );
   }
 
   async #verifyRlsConfiguration(): Promise<void> {
@@ -1484,15 +1546,17 @@ export class RxDBAdapterSupabase extends RxDBAdapterRemoteBase implements IRxDBA
    * caller buckets 查询失败时只保留未分区旧日志频道，订阅集合记为空。这样不会越权，拉取仍以 RPC 为准；
    * 之后任何一次成功的 {@link RxDBAdapterSupabase.getCallerBuckets}（同步每次分区拉取与待拉数统计都会调）
    * 发现读到的分区与空集对不上，会排队重建来补上分区频道，重连时也会再试一次。
-   * 令牌不属于已登录身份时不订阅，返回 `null`。
+   * 令牌不属于已登录身份时不订阅，返回 `null`；实例里没有实体经这个远端同步时同样不订阅，连令牌都不取（US-238）。
    *
    * 订阅时的分区集合记在 `#subscribedBuckets`，供 `getCallerBuckets()` 对账。本方法自己问分区时
    * `#channels` 一定是空的（`connect()`、轮换、重连都先清空频道再调用本方法），那一次问分区不会触发对账，
    * 重建不会递归；改动这几处调用顺序时要守住这一点。
    *
-   * @returns 订阅中的频道；未登录时为 `null`
+   * @returns 订阅中的频道；未登录或实例里没有实体经这个远端同步时为 `null`
    */
   async #createRealtimeChannels(): Promise<RealtimeChannel[] | null> {
+    // 只接身份与授权的实例没有要听的变更（US-238）：连接、登录事件与令牌换人触发的轮换都到此为止，一个请求都不发
+    if (!this.#syncsEntities()) return null;
     await this.#client.realtime.setAuth();
     const accessToken = this.#client.realtime.accessTokenValue;
     this.#realtimeIdentityKey = this.#identityKeyForToken(accessToken);
@@ -1876,12 +1940,4 @@ function resolveSupabaseScope(configuredUrl: string | undefined, client: Supabas
     );
   }
   return runtime ?? configured;
-}
-
-function normalizeSupabaseScope(value: string): string {
-  try {
-    return new URL(value.trim()).origin;
-  } catch {
-    throw new SupabaseConfigError(`Invalid Supabase project URL: ${value}`);
-  }
 }

@@ -115,7 +115,7 @@ test.describe('Entity Model Pages', () => {
       // 对话框内是 create 模式的实体详情（Tab + 表单）
       await expect(page.getByRole('tab', { name: '基本信息' })).toBeVisible();
       await expect(page.getByRole('group', { name: 'title' }).getByRole('textbox')).toBeVisible();
-      await expect(page.getByRole('group', { name: 'completed' }).getByRole('checkbox')).toBeVisible();
+      await expect(page.getByRole('group', { name: 'completed' }).getByRole('switch')).toBeVisible();
 
       await page.getByRole('group', { name: 'title' }).getByRole('textbox').fill('e2e-connected-todo');
       await page.getByRole('button', { name: '保存', exact: true }).click();
@@ -145,7 +145,7 @@ test.describe('Entity Model Pages', () => {
       await expect(undo).toBeEnabled();
     });
 
-    test('筛选弹层按条件重查，重置后恢复全量', async ({ page }) => {
+    test('筛选弹层按条件重查，清空后确定恢复全量', async ({ page }) => {
       await page.goto('/entities/public/Todo');
       await createTodo(page, 'e2e-filter-hit');
 
@@ -153,15 +153,16 @@ test.describe('Entity Model Pages', () => {
       // 弹层里的控件必须能按 role 定位：整片带上 aria-hidden 会让这一步连同读屏一起落空
       const apply = page.getByRole('button', { name: '确定' });
       await expect(apply).toBeVisible();
-      await expect(page.getByRole('button', { name: '重置' })).toBeVisible();
+      // 只有一个清空入口：顶部「清空」，按钮栏不再有「重置」
+      await expect(page.getByRole('button', { name: '重置' })).toHaveCount(0);
 
       // 组一条 title 包含 filter-hit 的规则（Todo 首字段是布尔 completed，需先切字段）
       await page.getByRole('button', { name: '添加第一个条件' }).click();
       const rule = page.locator('.rxdb-query-rule').first();
-      await rule.locator('button[popovertarget]').first().click();
-      await page.locator('[role="treeitem"][id$="-item-title"]').click();
-      await rule.locator('button[popovertarget]').nth(1).click();
-      await page.locator('[role="option"][id$="-opt-contains"]').click();
+      await rule.locator('button[data-rxdb-query-picker]').first().click();
+      await page.locator('[role="treeitem"][data-rxdb-field="title"]').click();
+      await rule.locator('button[data-rxdb-query-picker]').nth(1).click();
+      await page.locator('[role="option"][data-rxdb-option="contains"]').click();
       await rule.locator('input[placeholder="输入值"]').fill('filter-hit');
       await apply.click();
       await expect(page.getByText('1 条记录')).toBeVisible();
@@ -173,11 +174,34 @@ test.describe('Entity Model Pages', () => {
       await expect(page.getByText('0 条记录')).toBeVisible();
       await expect(page.getByTestId('entity-empty-state')).toBeVisible();
 
-      // 重置：计数徽标随筛选条件一起消失，列表恢复全量（resetFilter 不关闭弹层）
+      // 清空后确定：计数徽标随筛选条件一起消失，列表恢复全量
       await page.getByRole('button', { name: /^筛选/ }).click();
-      await page.getByRole('button', { name: '重置' }).click();
+      await page.getByRole('button', { name: '清空所有查询条件' }).click();
+      await apply.click();
       await expect(page.getByText('条记录')).toHaveCount(0);
       await expect(page.getByTestId('entity-empty-state')).toHaveCount(0);
+    });
+
+    test('查询规则拖动时按原高度占位，松手后清理占位', async ({ page }) => {
+      await page.goto('/entities/public/Todo');
+      await page.getByRole('button', { name: /^筛选/ }).click();
+      await page.getByRole('button', { name: '添加第一个条件' }).click();
+      await page.getByRole('button', { name: '+ 条件', exact: true }).click();
+      const rows = page.locator('.rxdb-drag-item');
+      const source = rows.first();
+      const target = rows.nth(1);
+      const sourceBox = (await source.boundingBox())!;
+      const targetBox = (await target.boundingBox())!;
+      const transfer = await page.evaluateHandle(() => new DataTransfer());
+      await source.locator('[draggable="true"]').dispatchEvent('dragstart', { dataTransfer: transfer });
+      await target.dispatchEvent('dragover', { dataTransfer: transfer, clientY: targetBox.y + targetBox.height - 2 });
+      const placeholder = target.locator('[data-rxdb-drop-placeholder="after"]');
+      await expect(placeholder).toBeVisible();
+      await expect.poll(async () => (await placeholder.boundingBox())?.height).toBe(sourceBox.height);
+      await placeholder.dispatchEvent('dragover', { dataTransfer: transfer });
+      await expect(placeholder).toBeVisible();
+      await placeholder.dispatchEvent('drop', { dataTransfer: transfer });
+      await expect(placeholder).toHaveCount(0);
     });
 
     test('系统表只读：无新增 / 删除入口，「查看」以 view 模式打开详情', async ({ page }) => {

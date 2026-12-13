@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
+import { Menu, MenuContent, MenuItem } from '@ui-sdk/vue/menu';
+import { computed, onBeforeUnmount, onMounted } from 'vue';
 import { useAdminShell, useAdminStore, useAdminText } from '../context.js';
+import { MENU_CONTENT_CLASS, MENU_ITEM_CLASS } from '../menu-styles.js';
 import type { TabMenuAnchor } from './types.js';
 
 interface Item {
@@ -12,7 +14,7 @@ interface Item {
 
 /**
  * 页签右键菜单：关闭 / 刷新 / 固定 / 新窗口 / 关闭一侧 / 关闭其他 / 关闭全部 / 内容最大化。
- * 打开时焦点落在第一项；Esc、点击菜单外、滚动、窗口失焦都会关闭（`close`）。
+ * 键盘移动、Esc、点击菜单外与窗口失焦由 ui-sdk Menu 处理；滚动页签栏会让锚点失效，由这里监听并关闭（`close`）。
  */
 const props = defineProps<{
   /** 菜单锚点。 */
@@ -29,14 +31,10 @@ const t = useAdminText();
 const tabsState = useAdminStore(shell.tabs);
 const ui = useAdminStore(shell.ui);
 const prefs = useAdminStore(shell.preferences);
-const root = useTemplateRef<HTMLDivElement>('root');
 
 const index = computed(() => tabsState.value.tabs.findIndex(candidate => candidate.key === props.anchor.key));
 const tab = computed(() => tabsState.value.tabs[index.value]);
-const position = computed(() => ({
-  left: `${Math.min(props.anchor.x, window.innerWidth - 190)}px`,
-  top: `${Math.min(props.anchor.y, window.innerHeight - 330)}px`
-}));
+const point = computed(() => ({ x: props.anchor.x, y: props.anchor.y }));
 
 const items = computed<Item[]>(() => {
   const current = tab.value;
@@ -94,73 +92,36 @@ const items = computed<Item[]>(() => {
 
 const close = (): void => emit('close');
 
-const dismiss = (event: Event): void => {
-  if (!(event.target instanceof Node) || !root.value?.contains(event.target)) close();
-};
+onMounted(() => window.addEventListener('scroll', close, true));
 
-onMounted(() => {
-  root.value?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
-  document.addEventListener('pointerdown', dismiss, true);
-  window.addEventListener('scroll', close, true);
-  window.addEventListener('blur', close);
-});
-
-onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', dismiss, true);
-  window.removeEventListener('scroll', close, true);
-  window.removeEventListener('blur', close);
-});
-
-const run = (item: Item): void => {
-  close();
-  item.run();
-};
-
-const onKeyDown = (event: KeyboardEvent): void => {
-  if (event.key === 'Escape') {
-    event.preventDefault();
-    close();
-    return;
-  }
-  const delta =
-    event.key === 'ArrowDown' ? 1
-    : event.key === 'ArrowUp' ? -1
-    : 0;
-  if (delta === 0) return;
-  event.preventDefault();
-  const buttons = [...(root.value?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? [])];
-  const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
-  buttons[(current + delta + buttons.length) % buttons.length]?.focus();
-};
+onBeforeUnmount(() => window.removeEventListener('scroll', close, true));
 </script>
 
 <template>
-  <div
+  <Menu
     v-if="tab"
-    ref="root"
-    class="admin-context-menu"
-    role="menu"
-    :aria-label="tab.title"
-    data-testid="admin-tab-menu"
-    :style="position"
-    @keydown="onKeyDown"
+    open
+    @open-change="open => !open && close()"
   >
-    <ul class="menu menu-sm p-0">
-      <li
+    <MenuContent
+      :anchor="point"
+      side="bottom"
+      align="start"
+      :aria-label="tab.title"
+      data-testid="admin-tab-menu"
+      :class="MENU_CONTENT_CLASS"
+    >
+      <MenuItem
         v-for="item in items"
         :key="item.id"
-        v-bind="item.disabled ? { class: 'menu-disabled' } : undefined"
+        :value="item.id"
+        :disabled="item.disabled"
+        :data-testid="`admin-tab-menu-${item.id}`"
+        :class="MENU_ITEM_CLASS"
+        @select="item.run"
       >
-        <button
-          type="button"
-          role="menuitem"
-          :disabled="item.disabled"
-          :data-testid="`admin-tab-menu-${item.id}`"
-          @click="run(item)"
-        >
-          {{ item.label }}
-        </button>
-      </li>
-    </ul>
-  </div>
+        {{ item.label }}
+      </MenuItem>
+    </MenuContent>
+  </Menu>
 </template>

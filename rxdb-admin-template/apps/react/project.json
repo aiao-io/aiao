@@ -1,0 +1,84 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "implicitDependencies": ["rxdb-admin-template"],
+  "name": "rxdb-admin-template-react",
+  "projectType": "application",
+  "sourceRoot": "rxdb-admin-template/apps/react/src",
+  "tags": ["react-app", "product:admin-template", "scope:admin-template", "type:app", "layer:ui"],
+  "targets": {
+    "serve": {
+      "dependsOn": [
+        {
+          "target": "build",
+          "projects": ["rxdb-admin"]
+        }
+      ]
+    },
+    "dev": {
+      "dependsOn": [
+        {
+          "target": "build",
+          "projects": ["rxdb-admin"]
+        }
+      ]
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rxdb-admin-template/apps/react",
+        "command": "eslint . --max-warnings=0"
+      }
+    },
+    "test": {
+      "dependsOn": ["^build", "requirements-check", "requirements-test", "test-profile"]
+    },
+    "requirements-check": {
+      "executor": "nx:noop",
+      "dependsOn": [
+        {
+          "target": "requirements-check",
+          "projects": ["rxdb-admin-template"]
+        }
+      ]
+    },
+    "requirements-test": {
+      "executor": "nx:noop",
+      "dependsOn": [
+        {
+          "target": "requirements-test",
+          "projects": ["rxdb-admin-template"]
+        }
+      ]
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "outputs": ["{projectRoot}/dist"],
+      "options": {
+        "cwd": "rxdb-admin-template/apps/react",
+        "command": "node ../../../node_modules/vite/bin/vite.js build"
+      }
+    },
+    "build-e2e": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["^build"],
+      "inputs": ["production", "^production"],
+      "outputs": ["{workspaceRoot}/dist/apps/rxdb-admin-template-react-e2e"],
+      "options": {
+        "cwd": "rxdb-admin-template/apps/react",
+        "command": "node ../../../node_modules/vite/bin/vite.js build --mode e2e --outDir ../../../dist/apps/rxdb-admin-template-react-e2e"
+      },
+      "metadata": {
+        "description": "Full-stack e2e build (ADMIN-US-242 AC#6): same app plus the src/e2e-fixture/ modules (a custom workbench page and spaceAccess declarations switched on per spec via localStorage), served by rxdb-admin-template-fullstack-e2e; never deployed"
+      }
+    },
+    "test-profile": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template/apps/react",
+        "command": "node --test scripts/dashboard-profile-layout.spec.mjs"
+      }
+    }
+  }
+}

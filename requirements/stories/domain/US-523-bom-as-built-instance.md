@@ -1,7 +1,7 @@
 ---
 id: US-523
 title: as-built / as-maintained 实例 BOM
-status: In Review
+status: Done
 priority: Low
 epic: epic-009-bom-domain-model
 created: 2026-09-22

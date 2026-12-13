@@ -1,7 +1,7 @@
 ---
 id: US-509
 title: DAG 约束与环路检测下沉存储层
-status: In Review
+status: Done
 priority: Low
 epic: epic-009-bom-domain-model
 created: 2026-09-22

@@ -12,6 +12,7 @@ import { useModelI18n } from '../../i18n';
  * - 删除组、递归嵌套显示、拖拽重排（before / after / into）。
  */
 import type { FieldMetadata, UIRule, ValidationError } from '@aiao/rxdb-model';
+import { Button } from '@ui-sdk/vue/button';
 import { computed, ref } from 'vue';
 import QueryRule from '../query-rule/QueryRule.vue';
 import { calculateDropMode, type QueryDragDropHandler, type QueryDropMode, type UIRuleGroup } from './query-drag-drop';
@@ -131,6 +132,8 @@ const isDropTarget = (itemId: string, mode: QueryDropMode): boolean => {
   return !!state && state.targetItemId === itemId && state.dropMode === mode && state.isValidTarget;
 };
 
+const draggedItemHeight = computed(() => props.dragDropHandler?.state.value.draggedItemHeight);
+
 const isDropInvalid = (itemId: string): boolean => {
   const state = props.dragDropHandler?.state.value;
   return !!state && state.targetItemId === itemId && !state.isValidTarget && !!state.draggedItemId;
@@ -143,11 +146,9 @@ const onItemDragStart = (event: DragEvent, item: UIRule | UIRuleGroup): void => 
   event.dataTransfer.effectAllowed = 'move';
   event.dataTransfer.setData('text/plain', item.id);
   const row = (event.target as HTMLElement).closest('.rxdb-drag-item') as HTMLElement | null;
-  if (row) {
-    const rect = row.getBoundingClientRect();
-    event.dataTransfer.setDragImage(row, event.clientX - rect.left, event.clientY - rect.top);
-  }
-  handler.start(item.id);
+  const rect = row?.getBoundingClientRect();
+  if (row && rect) event.dataTransfer.setDragImage(row, event.clientX - rect.left, event.clientY - rect.top);
+  handler.start(item.id, rect?.height);
 };
 
 const onItemDragOver = (event: DragEvent, item: UIRule | UIRuleGroup, isGroup: boolean): void => {
@@ -155,8 +156,13 @@ const onItemDragOver = (event: DragEvent, item: UIRule | UIRuleGroup, isGroup: b
   event.stopPropagation();
   const handler = props.dragDropHandler;
   if (!handler || !event.dataTransfer) return;
-  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-  const dropMode = calculateDropMode(event.clientY, rect, isGroup);
+  const row = event.currentTarget as HTMLElement;
+  const placeholder = row.querySelector<HTMLElement>(':scope > [data-rxdb-drop-placeholder]');
+  const content = placeholder ? row.querySelector<HTMLElement>(':scope > [data-rxdb-drag-content]')! : row;
+  const dropMode =
+    placeholder && event.target === placeholder ?
+      (placeholder.dataset['rxdbDropPlaceholder'] as QueryDropMode)
+    : calculateDropMode(event.clientY, content.getBoundingClientRect(), isGroup);
   const draggedId = handler.state.value.draggedItemId;
   const isValid = !!draggedId && draggedId !== item.id && (dropMode !== 'into' || isGroup);
   event.dataTransfer.dropEffect = isValid ? 'move' : 'none';
@@ -241,32 +247,34 @@ defineExpose({
   <div
     class="rxdb-query-group border-base-300 my-1 rounded-lg border p-2"
     :class="{ 'bg-base-200': depth % 2 === 1 }"
+    :data-rxdb-query-item="group.id"
   >
-    <!-- 组合器 + 操作按钮（同一行） -->
+    <!-- 组合器 + 操作按钮（同一行）；根分组的工具栏在条件区里吸顶：条件再多也能随时添加 -->
     <div
       class="flex items-center gap-2"
-      :class="{ 'mb-2': !collapsed }"
+      :class="{ 'mb-2': !collapsed, 'bg-base-100 sticky top-0 z-10 py-1': depth === 0 }"
+      data-rxdb-group-toolbar
     >
       <div class="join">
-        <button
+        <Button
           class="btn btn-xs join-item"
           :class="group.combinator !== 'and' ? 'btn-ghost' : 'btn-primary'"
           type="button"
           @click="toggleCombinator('and')"
         >
           AND
-        </button>
-        <button
+        </Button>
+        <Button
           class="btn btn-xs join-item"
           :class="group.combinator !== 'or' ? 'btn-ghost' : 'btn-primary'"
           type="button"
           @click="toggleCombinator('or')"
         >
           OR
-        </button>
+        </Button>
       </div>
 
-      <button
+      <Button
         v-if="allowCollapse"
         class="btn btn-ghost btn-xs btn-square"
         :title="collapsed ? t('text.00bd3960fe') : t('text.afd4b78353')"
@@ -286,30 +294,29 @@ defineExpose({
         >
           <polyline points="6 9 12 15 18 9" />
         </svg>
-      </button>
+      </Button>
 
       <div class="flex-1" />
 
       <template v-if="!collapsed">
-        <button
+        <Button
           class="btn btn-ghost btn-xs"
           type="button"
           @click="onAddRule"
         >
           {{ t('text.85bdca3be7') }}
-        </button>
+        </Button>
 
         <!-- 达到上限时保留按钮并禁用，而不是整个条件渲染掉（超出需给出可见原因） -->
-        <button
+        <Button
           class="btn btn-ghost btn-xs"
-          :aria-disabled="!canAddGroup"
           :disabled="!canAddGroup"
           :title="canAddGroup ? undefined : nestingLimitHint"
           type="button"
           @click="onAddGroup"
         >
           {{ t('text.4431aae209') }}
-        </button>
+        </Button>
         <span
           v-if="!canAddGroup"
           class="text-base-content/50 text-xs"
@@ -317,7 +324,7 @@ defineExpose({
           >{{ nestingLimitHint }}</span
         >
 
-        <button
+        <Button
           v-if="depth > 0"
           class="btn btn-ghost btn-xs btn-square text-base-content/40 hover:text-error"
           :title="t('text.b85068a840')"
@@ -325,7 +332,7 @@ defineExpose({
           @click="onRemove"
         >
           ✕
-        </button>
+        </Button>
       </template>
     </div>
 
@@ -351,8 +358,16 @@ defineExpose({
         @drop="onItemDrop($event, item, idx, isRuleGroup(item))"
       >
         <div
+          v-if="draggedItemHeight && isDropTarget(item.id, 'before')"
+          class="border-primary bg-primary/10 rounded-md border border-dashed"
+          :style="{ height: `${draggedItemHeight}px` }"
+          aria-hidden="true"
+          data-rxdb-drop-placeholder="before"
+        />
+        <div
           v-if="isRuleGroup(item)"
           class="flex items-start gap-1"
+          data-rxdb-drag-content
         >
           <span
             v-if="dragDropHandler"
@@ -381,6 +396,7 @@ defineExpose({
         <div
           v-else
           class="flex items-center gap-1"
+          data-rxdb-drag-content
         >
           <span
             v-if="dragDropHandler"
@@ -399,6 +415,13 @@ defineExpose({
             />
           </div>
         </div>
+        <div
+          v-if="draggedItemHeight && (isDropTarget(item.id, 'after') || isDropTarget(item.id, 'into'))"
+          class="border-primary bg-primary/10 rounded-md border border-dashed"
+          :style="{ height: `${draggedItemHeight}px` }"
+          aria-hidden="true"
+          :data-rxdb-drop-placeholder="isDropTarget(item.id, 'into') ? 'into' : 'after'"
+        />
       </div>
     </div>
 
@@ -421,35 +444,29 @@ defineExpose({
   opacity: 0.4;
 }
 
-.rxdb-drag-item.drop-target-before::before {
-  content: '';
-  position: absolute;
-  top: -2px;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: oklch(0.6 0.2 250);
-  border-radius: 2px;
-  z-index: 1;
+[data-rxdb-drop-placeholder='into'] {
+  margin-inline-start: 1.5rem;
 }
 
-.rxdb-drag-item.drop-target-after::after {
-  content: '';
-  position: absolute;
-  bottom: -2px;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: oklch(0.6 0.2 250);
-  border-radius: 2px;
-  z-index: 1;
+/* 拖放占位：与页签栏、偏好里顶栏部件列表同一个样式，出现时按被拖项的高度展开（150ms，偏好减少动效时不动） */
+[data-rxdb-drop-placeholder] {
+  border-color: color-mix(in oklab, var(--color-primary) 70%, transparent);
+  border-radius: var(--radius-field, 0.5rem);
+  background: color-mix(in oklab, var(--color-primary) 12%, var(--color-base-100));
+  animation: rxdb-drop-placeholder-in 150ms ease;
 }
 
-.rxdb-drag-item.drop-target-into {
-  outline: 2px dashed oklch(0.6 0.2 250);
-  outline-offset: -2px;
-  border-radius: 0.5rem;
-  background: oklch(0.6 0.2 250 / 10%);
+@keyframes rxdb-drop-placeholder-in {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-rxdb-drop-placeholder] {
+    animation: none;
+  }
 }
 
 .rxdb-drag-item.drop-invalid {

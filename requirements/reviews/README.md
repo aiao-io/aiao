@@ -21,6 +21,7 @@ reviews/
 - `project` 字段填真实 Nx 项目名；目录名 `projectKey` 是项目名去掉开头的 `@`、`/` 换成 `__`（`@aiao/source` → `aiao__source`），`node scripts/ai-review/ai-review.mjs projects` 会列出。
 - 新 ID 是 `RV-` 加无连字符 UUIDv7，用 `node scripts/ai-review/ai-review.mjs new-id` 生成；文件名可加 `-<英文 slug>`。旧的 `RV-001` 等编号继续有效，不为迁移重新编号。
 - 没有发现就不建目录，也不写空报告或「检查通过」条目。覆盖与进度存在本地 `<git common dir>/ai-review/v1/`，记录里不抄文件清单。
+- 引用本地复现脚本时，使用从仓库根目录执行的相对路径（如 `.git/ai-review/v1/runs/...`），不要写个人目录。复现产物不随 Git 提交；从其他 worktree 查找时，用 `git rev-parse --git-common-dir` 定位共享目录。
 
 ## 记录跟着代码走
 

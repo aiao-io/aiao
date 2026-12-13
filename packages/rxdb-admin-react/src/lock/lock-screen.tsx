@@ -1,6 +1,9 @@
+import { Button } from '@ui-sdk/react/button';
+import { Dialog, DialogContent } from '@ui-sdk/react/dialog';
+import { PasswordInput, PasswordInputControl, PasswordInputToggle } from '@ui-sdk/react/password-input';
+import { Eye, EyeOff } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { useAdminShell, useAdminStore, useAdminText } from '../context.js';
-import { useModalDialog } from '../use-dialog.js';
 
 function Clock(): ReactElement {
   const shell = useAdminShell();
@@ -37,71 +40,81 @@ function LockForm(): ReactElement {
     <form className='admin-lock-card' onSubmit={event => void submit(event)}>
       <Clock />
       <p className='text-sm opacity-70'>{hasPassword ? t('lock.enterPassword') : t('lock.setPassword')}</p>
-      <input
-        type='password'
-        className='input w-full'
-        autoFocus
+      <PasswordInput
+        className='admin-lock-password'
         autoComplete={hasPassword ? 'current-password' : 'new-password'}
-        placeholder={t('lock.placeholder')}
-        aria-label={t('lock.placeholder')}
         value={password}
-        data-testid='admin-lock-input'
-        onChange={event => {
-          setPassword(event.target.value);
+        onValueChange={next => {
+          setPassword(next);
           setError(null);
         }}
-      />
+      >
+        <PasswordInputControl
+          className='input w-full'
+          autoFocus
+          placeholder={t('lock.placeholder')}
+          aria-label={t('lock.placeholder')}
+          data-testid='admin-lock-input'
+        />
+        <PasswordInputToggle
+          className='btn btn-ghost btn-xs btn-square'
+          aria-label={t('lock.show')}
+          render={(props, state) => (
+            <button {...props}>
+              {state.visible ?
+                <EyeOff size={14} aria-hidden='true' />
+              : <Eye size={14} aria-hidden='true' />}
+            </button>
+          )}
+        />
+      </PasswordInput>
       {error && (
         <p role='alert' className='text-error text-sm' data-testid='admin-lock-error'>
           {error === 'wrong' ? t('lock.wrong') : t('lock.unavailable')}
         </p>
       )}
-      <button type='submit' className='btn btn-primary w-full' data-testid='admin-lock-submit'>
+      <Button type='submit' className='btn btn-primary w-full' data-testid='admin-lock-submit'>
         {hasPassword ? t('lock.unlock') : t('lock.set')}
-      </button>
+      </Button>
       {hasPassword &&
         (confirmingReset ?
           <div className='flex flex-col gap-2'>
             <p className='text-xs opacity-70'>{t('lock.forgotConfirm')}</p>
-            <button
+            <Button
               type='button'
               className='btn btn-error btn-sm'
               data-testid='admin-lock-reset-apply'
               onClick={() => shell.lock.resetPassword()}
             >
               {t('lock.forgotApply')}
-            </button>
+            </Button>
           </div>
-        : <button
+        : <Button
             type='button'
             className='btn btn-ghost btn-sm'
             data-testid='admin-lock-forgot'
             onClick={() => setConfirmingReset(true)}
           >
             {t('lock.forgot')}
-          </button>)}
+          </Button>)}
     </form>
   );
 }
 
 /**
- * 锁屏：模态 `<dialog>` 遮住界面，Esc 不能关闭；未设置密码时先要求设置，忘记密码可重置（数据不受影响）。
- * @returns 锁屏元素；未锁定时 `<dialog>` 保持关闭。
+ * 锁屏：ui-sdk 模态对话框遮住界面（页面其余部分惰化、焦点陷在对话框里），不可关闭：Esc 与点击背景都无效，只有解锁才收起；
+ * 未设置密码时先要求设置，忘记密码可重置（数据不受影响）。
+ * @returns 锁屏元素；未锁定时不渲染内容。
  */
 export function LockScreen(): ReactElement {
   const shell = useAdminShell();
   const t = useAdminText();
   const locked = useAdminStore(shell.lock.locked);
-  const ref = useModalDialog(locked, () => undefined);
   return (
-    <dialog
-      ref={ref}
-      className='admin-lock'
-      aria-label={t('lock.title')}
-      data-testid='admin-lock'
-      onCancel={event => event.preventDefault()}
-    >
-      {locked && <LockForm />}
-    </dialog>
+    <Dialog open={locked} dismissible={false}>
+      <DialogContent className='admin-lock' aria-label={t('lock.title')} data-testid='admin-lock'>
+        <LockForm />
+      </DialogContent>
+    </Dialog>
   );
 }

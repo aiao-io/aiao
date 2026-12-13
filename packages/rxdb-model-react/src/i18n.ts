@@ -2,7 +2,7 @@ import { useI18n, useI18nRuntime } from '@aiao/rxdb-i18n-react';
 import { defaultModelI18n, type ModelI18n } from '@aiao/rxdb-model';
 import { useCallback, useMemo } from 'react';
 
-/** 订阅宿主翻译运行时；缺省使用中文文案并保留原有值格式。 */
+/** 订阅宿主翻译运行时；缺省使用中文文案并保留原有值格式。`locale` 是当前生效语言，供日期等控件按语言显示。 */
 export function useModelI18n() {
   const provided = useI18nRuntime();
   const runtime = provided ?? defaultModelI18n;
@@ -26,5 +26,5 @@ export function useModelI18n() {
     },
     [translate, revision]
   );
-  return { runtime: modelRuntime, t };
+  return { runtime: modelRuntime, t, locale: binding.locale };
 }

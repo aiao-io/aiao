@@ -113,6 +113,8 @@ class QueryCountingElectronAdapter extends RxDBAdapterElectron {
 async function createDesktopAdapter(options?: Record<string, unknown>): Promise<QueryCountingElectronAdapter> {
   const rawOptions = (options ?? {}) as {
     entities?: EntityType[];
+    /** 本库所属的作用域（US-039） */
+    access?: { readonly scope: string };
     plugins?: readonly Plugin[];
     remoteAdapter?: string;
   };
@@ -122,6 +124,7 @@ async function createDesktopAdapter(options?: Record<string, unknown>): Promise<
     dbName: uniqueDbName(),
     context: { userId: 'userId' },
     entities,
+    ...(rawOptions.access === undefined ? {} : { access: rawOptions.access }),
     sync: {
       local: { adapter: ADAPTER_NAME },
       // 捕获侧一致性调用点要传 remote：清单里的 QueryCache 实体要求**库级** sync 两侧齐全，

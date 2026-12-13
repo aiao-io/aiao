@@ -1,101 +1,117 @@
-<dialog
-  class="admin-drawer"
-  [rxdbAdminModal]="ui().preferencesOpen"
-  (click)="onBackdropClick($event)"
-  (closed)="close()"
-  aria-labelledby="admin-prefs-title"
-  data-testid="admin-preferences"
->
-  @if (ui().preferencesOpen) {
-    <header class="flex items-center justify-between px-5 pt-4">
-      <h2 class="text-lg font-semibold" id="admin-prefs-title" [textContent]="t('prefs.title')"></h2>
-      <button
-        class="btn btn-ghost btn-sm btn-square"
-        [attr.aria-label]="t('prefs.close')"
-        (click)="close()"
-        data-testid="pref-close"
-        type="button"
-      >
-        <svg [lucideIcon]="X" [size]="16"></svg>
-      </button>
-    </header>
-    @let selected = current();
-    <div class="tabs tabs-border admin-drawer-tabs px-5" role="tablist">
+@if (mobile()) {
+  <ng-container [open]="ui().preferencesOpen" (beforeOpenChange)="onOpenChange($event)" side="end" uiDrawer>
+    <div class="admin-overlay-backdrop" *uiDrawerBackdrop></div>
+    <div class="admin-drawer" *uiDrawerContent aria-labelledby="admin-prefs-title" data-testid="admin-preferences">
+      <ng-container [ngTemplateOutlet]="panel" />
+    </div>
+  </ng-container>
+} @else if (ui().preferencesOpen) {
+  <aside
+    class="admin-prefs-panel"
+    (closed)="close()"
+    aria-labelledby="admin-prefs-title"
+    data-testid="admin-preferences"
+    rxdbAdminDockedPanel="#admin-prefs-title"
+  >
+    <div class="admin-prefs-inner">
+      <ng-container [ngTemplateOutlet]="panel" />
+    </div>
+  </aside>
+}
+
+<ng-template #panel>
+  <header class="flex items-center justify-between px-5 pt-4">
+    <h2 class="text-lg font-semibold" id="admin-prefs-title" [textContent]="t('prefs.title')" tabindex="-1"></h2>
+    <button
+      class="btn btn-ghost btn-sm btn-square"
+      [attr.aria-label]="t('prefs.close')"
+      (action)="close()"
+      data-testid="pref-close"
+      uiButton
+    >
+      <svg [lucideIcon]="X" [size]="16"></svg>
+    </button>
+  </header>
+  <div class="contents" [value]="current().id" (valueChange)="onTab($event)" uiTabs>
+    <div class="tabs tabs-border admin-drawer-tabs px-5" [attr.aria-label]="t('prefs.title')" uiTabsList>
       @for (tab of tabs(); track tab.id) {
         <button
           class="tab"
-          [attr.aria-selected]="tab.id === selected.id"
+          #tabRef="uiTabsTab"
           [attr.data-testid]="'pref-tab-' + tab.id"
-          [attr.id]="'prefs-tab-' + tab.id"
-          [class.tab-active]="tab.id === selected.id"
+          [class.tab-active]="tabRef.state().selected"
           [textContent]="tab.label"
-          (click)="active.set(tab.id)"
-          aria-controls="prefs-panel"
-          role="tab"
-          type="button"
+          [value]="tab.id"
+          uiTabsTab
         ></button>
       }
     </div>
-    <div class="admin-drawer-body" id="prefs-panel" [attr.aria-labelledby]="'prefs-tab-' + selected.id" role="tabpanel">
-      @if (selected.sections.length === 0) {
-        <p class="text-sm opacity-60" [textContent]="t('prefs.empty.extension')"></p>
-      }
-      @for (section of selected.sections; track section.id) {
-        <section class="admin-section" [attr.aria-labelledby]="'prefs-section-' + section.id">
-          <h3 class="admin-section-title" [attr.id]="'prefs-section-' + section.id" [textContent]="section.title"></h3>
-          @for (row of section.rows; track row.id) {
-            <div
-              class="admin-row"
-              [attr.data-disabled]="!row.enabled"
-              [attr.data-stacked]="isStacked(row)"
-              [attr.data-testid]="'pref-row-' + row.path"
-            >
-              <div>
-                @if (isLabelled(row)) {
-                  <label
-                    [attr.for]="'prefs-' + row.id"
-                    [class.admin-row-label]="!row.labelHidden"
-                    [class.admin-sr-only]="row.labelHidden"
-                    [textContent]="row.label"
-                  ></label>
-                }
-                @if (row.hint) {
-                  <p class="admin-row-hint" [textContent]="row.hint"></p>
-                }
+    @for (tab of tabs(); track tab.id) {
+      <div class="admin-drawer-body" [value]="tab.id" uiTabsPanel>
+        @if (tab.sections.length === 0) {
+          <p class="text-sm opacity-60" [textContent]="t('prefs.empty.extension')"></p>
+        }
+        @for (section of tab.sections; track section.id) {
+          <section class="admin-section" [attr.aria-labelledby]="'prefs-section-' + section.id">
+            <h3
+              class="admin-section-title"
+              [attr.id]="'prefs-section-' + section.id"
+              [textContent]="section.title"
+            ></h3>
+            @for (row of section.rows; track row.id) {
+              <div
+                class="admin-row"
+                [attr.data-disabled]="!row.enabled"
+                [attr.data-stacked]="isStacked(row)"
+                [attr.data-testid]="'pref-row-' + row.path"
+              >
+                <div>
+                  @if (isLabelled(row)) {
+                    <label
+                      [attr.for]="'prefs-' + row.id"
+                      [class.admin-row-label]="!row.labelHidden"
+                      [class.admin-sr-only]="row.labelHidden"
+                      [textContent]="row.label"
+                    ></label>
+                  }
+                  @if (row.hint) {
+                    <p class="admin-row-hint" [textContent]="row.hint"></p>
+                  }
+                </div>
+                <rxdb-admin-row-control [row]="row" />
               </div>
-              <rxdb-admin-row-control [row]="row" />
-            </div>
-          }
-        </section>
-      }
-    </div>
-    <footer class="admin-drawer-footer">
-      @if (importing()) {
-        <rxdb-admin-import-panel (done)="importing.set(false)" />
-      } @else {
-        <button class="btn btn-ghost btn-sm" (click)="shell.preferences.reset()" data-testid="pref-reset" type="button">
-          {{ t('prefs.reset') }}
-          @if (hasDiff()) {
-            <span class="admin-reset-dot" aria-hidden="true" data-testid="pref-reset-dot"></span>
-          }
-        </button>
-        <span class="flex gap-1">
-          <button
-            class="btn btn-ghost btn-sm"
-            [textContent]="t('prefs.import')"
-            (click)="importing.set(true)"
-            data-testid="pref-import"
-            type="button"
-          ></button>
-          <button
-            class="btn btn-ghost btn-sm"
-            [textContent]="t('prefs.' + copyState())"
-            (click)="copy()"
-            data-testid="pref-copy"
-            type="button"
-          ></button>
-        </span>
-      }
-    </footer>
-  }
-</dialog>
+            }
+          </section>
+        }
+      </div>
+    }
+  </div>
+  <footer class="admin-drawer-footer">
+    @if (importing()) {
+      <rxdb-admin-import-panel (done)="importing.set(false)" />
+    } @else {
+      <button class="btn btn-ghost btn-sm" (action)="shell.preferences.reset()" data-testid="pref-reset" uiButton>
+        {{ t('prefs.reset') }}
+        @if (hasDiff()) {
+          <span class="admin-reset-dot" aria-hidden="true" data-testid="pref-reset-dot"></span>
+        }
+      </button>
+      <span class="flex gap-1">
+        <button
+          class="btn btn-ghost btn-sm"
+          [textContent]="t('prefs.import')"
+          (action)="importing.set(true)"
+          data-testid="pref-import"
+          uiButton
+        ></button>
+        <button
+          class="btn btn-ghost btn-sm"
+          [textContent]="t('prefs.' + copyState())"
+          (action)="copy()"
+          data-testid="pref-copy"
+          uiButton
+        ></button>
+      </span>
+    }
+  </footer>
+</ng-template>

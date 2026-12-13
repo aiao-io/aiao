@@ -34,9 +34,15 @@ test.beforeAll(async () => {
   });
 });
 test.afterEach(async () => {
-  for (const key of adminDrafts) {
-    const result = await admin.from('media_content_drafts').delete().eq('kind', 'template').eq('key', key);
-    expect(result.error).toBeNull();
+  if (adminDrafts.size) {
+    for (const table of ['media_public_content', 'media_content_drafts']) {
+      const result = await admin
+        .from(table)
+        .delete()
+        .eq('kind', 'template')
+        .in('key', [...adminDrafts]);
+      expect(result.error).toBeNull();
+    }
   }
   adminDrafts.clear();
   for (const fixture of storageFixtures) await fixture.close();
@@ -1620,12 +1626,14 @@ async function openTemplates(page: Page) {
   return config;
 }
 
+const rightsLabels = { 'aiao-original-text-and-svg': 'Aiao 原创', 'community-reference': '社区参考' };
+
 /** 经模型驱动的新增弹窗创建一条模板；系统字段由页面固定带入。 */
 async function createTemplate(
   page: Page,
   values: { key: string; title: string; prompt: string },
   enable = false,
-  attribution?: { image: string; alt: string; author: string; source: string; rights: string }
+  attribution?: { image: string; alt: string; author: string; source: string; rights: keyof typeof rightsLabels }
 ) {
   await page
     .locator('app-admin-config-model rxdb-entity-list')
@@ -1646,12 +1654,12 @@ async function createTemplate(
     ]) {
       await dialog.getByRole('group', { name: label, exact: true }).getByRole('textbox').fill(value);
     }
-    await dialog
-      .getByRole('group', { name: '使用依据', exact: true })
-      .getByRole('combobox')
-      .selectOption(attribution.rights);
+    const rights = dialog.getByRole('combobox', { name: '使用依据', exact: true });
+    await rights.click();
+    await page.getByRole('option', { name: rightsLabels[attribution.rights], exact: true }).click();
+    await expect(rights).toHaveAttribute('data-rxdb-value', attribution.rights);
   }
-  if (enable) await dialog.getByRole('group', { name: /^启用/ }).getByRole('checkbox').check();
+  if (enable) await dialog.getByRole('switch', { name: '启用', exact: true }).check();
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).toHaveCount(0);
 }
@@ -1832,80 +1840,76 @@ test('配置分支发布：草稿合并到 main 后显式发布，回滚配置�
   const latest = config.locator('app-admin-config-commit');
   const { workspaceId } = await workspaceTemplates(user.id);
   adminDrafts.add(key);
-  try {
-    await config.getByRole('textbox', { name: '新分支' }).fill(key);
-    await config.getByRole('button', { name: '创建并切换' }).click();
-    await expect(config.getByTestId('config-active-branch')).toContainText(key);
-    await createTemplate(page, { key, title, prompt: '绘制分支海报' }, true, {
-      image: '/prompt-art/coffee-launch.svg',
-      alt: '海报',
-      author: 'Aiao',
-      source: 'Aiao 原创',
-      rights: 'aiao-original-text-and-svg'
-    });
-    await commitChanges(page, '分支草稿');
-    await config.getByRole('combobox', { name: '切换配置分支' }).selectOption('main');
-    await expect(config.getByTestId('config-active-branch')).toContainText('main');
-    const projections = await admin.from('media_config_projection_commits').select('id').eq('workspaceId', workspaceId);
-    expect(projections.error).toBeNull();
-    expect(projections.data).toEqual([]);
-    expect(await publicTemplate()).toBeNull();
+  await config.getByRole('textbox', { name: '新分支' }).fill(key);
+  await config.getByRole('button', { name: '创建并切换' }).click();
+  await expect(config.getByTestId('config-active-branch')).toContainText(key);
+  await createTemplate(page, { key, title, prompt: '绘制分支海报' }, true, {
+    image: '/prompt-art/coffee-launch.svg',
+    alt: '海报',
+    author: 'Aiao',
+    source: 'Aiao 原创',
+    rights: 'aiao-original-text-and-svg'
+  });
+  await commitChanges(page, '分支草稿');
+  await config.getByRole('combobox', { name: '切换配置分支' }).selectOption('main');
+  await expect(config.getByTestId('config-active-branch')).toContainText('main');
+  const projections = await admin.from('media_config_projection_commits').select('id').eq('workspaceId', workspaceId);
+  expect(projections.error).toBeNull();
+  expect(projections.data).toEqual([]);
+  expect(await publicTemplate()).toBeNull();
 
-    await config.getByRole('button', { name: `预览 ${key} → main` }).click();
-    await expect(config.getByTestId('config-merge-preview')).toContainText('可合并 1 项变更');
-    await config.getByRole('button', { name: '合并到当前分支' }).click();
-    await commitChanges(page, '合并分支海报');
-    await latest.getByRole('button', { name: '应用提交' }).click();
-    const publish = latest.getByRole('button', { name: '发布模板到灵感页' });
-    await expect(publish).toBeEnabled();
-    expect(await publicTemplate()).toBeNull();
-    await publish.click();
-    await expect(latest).toContainText('已发布');
-    expect(await publicTemplate()).toMatchObject({ id: key, title });
+  await config.getByRole('button', { name: `预览 ${key} → main` }).click();
+  await expect(config.getByTestId('config-merge-preview')).toContainText('可合并 1 项变更');
+  await config.getByRole('button', { name: '合并到当前分支' }).click();
+  await commitChanges(page, '合并分支海报');
+  await latest.getByRole('button', { name: '应用提交' }).click();
+  const publish = latest.getByRole('button', { name: '发布模板到灵感页' });
+  await expect(publish).toBeEnabled();
+  expect(await publicTemplate()).toBeNull();
+  await publish.click();
+  await expect(latest).toContainText('已发布');
+  expect(await publicTemplate()).toMatchObject({ id: key, title });
 
-    const rollbackIds: string[] = [];
-    await page.route('**/rest/v1/rpc/rollback_media_config_commit', async route => {
-      rollbackIds.push(route.request().postDataJSON().p_operation_id);
-      const reply = await route.fetch();
-      expect(reply.ok()).toBe(true);
-      if (rollbackIds.length === 1) await route.abort('failed');
-      else await route.fulfill({ response: reply });
-      await reply.dispose();
-    });
-    await latest.getByRole('button', { name: '执行安全回滚' }).click();
-    await expect(latest).toContainText('已发布的灵感目录保留当前版本');
-    await latest.getByRole('button', { name: '确认回滚' }).click();
-    await expect(latest.getByRole('button', { name: '执行安全回滚' })).toBeEnabled();
-    await latest.getByRole('button', { name: '执行安全回滚' }).click();
-    await latest.getByRole('button', { name: '确认回滚' }).click();
-    await expect(latest).toContainText('已回滚');
-    expect(rollbackIds).toHaveLength(2);
-    expect(rollbackIds[1]).toBe(rollbackIds[0]);
-    const audit = await admin
-      .from('media_admin_audit')
-      .select('id')
-      .eq('actor_id', user.id)
-      .eq('action', 'config-commit-rollback');
-    expect(audit.error).toBeNull();
-    expect(audit.data).toHaveLength(1);
-    await expect
-      .poll(async () => {
-        const records = await admin
-          .from('media_config_records')
-          .select('revision,deleted')
-          .eq('workspace_id', workspaceId);
-        expect(records.error).toBeNull();
-        return records.data;
-      })
-      .toEqual([{ revision: 2, deleted: true }]);
-    await page.reload();
-    await openTemplates(page);
-    await expect(latest).toContainText('已回滚');
-    await expect(latest.getByRole('button', { name: '执行安全回滚' })).toHaveCount(0);
-    expect(await publicTemplate()).toMatchObject({ id: key, title });
-  } finally {
-    expect((await admin.from('media_public_content').delete().eq('kind', 'template').eq('key', key)).error).toBeNull();
-  }
+  const rollbackIds: string[] = [];
+  await page.route('**/rest/v1/rpc/rollback_media_config_commit', async route => {
+    rollbackIds.push(route.request().postDataJSON().p_operation_id);
+    const reply = await route.fetch();
+    expect(reply.ok()).toBe(true);
+    if (rollbackIds.length === 1) await route.abort('failed');
+    else await route.fulfill({ response: reply });
+    await reply.dispose();
+  });
+  await latest.getByRole('button', { name: '执行安全回滚' }).click();
+  await expect(latest).toContainText('已发布的灵感目录保留当前版本');
+  await latest.getByRole('button', { name: '确认回滚' }).click();
+  await expect(latest.getByRole('button', { name: '执行安全回滚' })).toBeEnabled();
+  await latest.getByRole('button', { name: '执行安全回滚' }).click();
+  await latest.getByRole('button', { name: '确认回滚' }).click();
+  await expect(latest).toContainText('已回滚');
+  expect(rollbackIds).toHaveLength(2);
+  expect(rollbackIds[1]).toBe(rollbackIds[0]);
+  const audit = await admin
+    .from('media_admin_audit')
+    .select('id')
+    .eq('actor_id', user.id)
+    .eq('action', 'config-commit-rollback');
+  expect(audit.error).toBeNull();
+  expect(audit.data).toHaveLength(1);
+  await expect
+    .poll(async () => {
+      const records = await admin
+        .from('media_config_records')
+        .select('revision,deleted')
+        .eq('workspace_id', workspaceId);
+      expect(records.error).toBeNull();
+      return records.data;
+    })
+    .toEqual([{ revision: 2, deleted: true }]);
+  await page.reload();
+  await openTemplates(page);
+  await expect(latest).toContainText('已回滚');
+  await expect(latest.getByRole('button', { name: '执行安全回滚' })).toHaveCount(0);
+  expect(await publicTemplate()).toMatchObject({ id: key, title });
 });
 
 test('模板发布：后续提交保留待发布入口，发布旧版本保留署名，新模板使用编辑器填写的封面和来源', async ({
@@ -1924,7 +1928,7 @@ test('模板发布：后续提交保留待发布入口，发布旧版本保留�
     author: '外部作者',
     source: 'https://github.com/example/poster',
     rights: 'community-reference'
-  };
+  } as const;
   const legacy = {
     id: key,
     title: oldTitle,
@@ -2001,15 +2005,6 @@ test('模板发布：后续提交保留待发布入口，发布旧版本保留�
     await expect(added).toContainText(attribution.author);
   } finally {
     await visitor.close();
-    expect(
-      (
-        await admin
-          .from('media_public_content')
-          .delete()
-          .eq('kind', 'template')
-          .in('key', [key, key + '-b'])
-      ).error
-    ).toBeNull();
   }
 });
 

@@ -1,4 +1,5 @@
 import type { DrawerRow } from '@aiao/rxdb-admin';
+import { Button } from '@ui-sdk/react/button';
 import { Monitor } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { useAdminShell } from '../context.js';
@@ -14,7 +15,7 @@ export function ThemeGrid({ row }: { row: DrawerRow }): ReactElement {
   return (
     <div className='admin-theme-grid' role='group' aria-label={row.label}>
       {names.map(name => (
-        <button
+        <Button
           key={name}
           type='button'
           className='admin-theme-card'
@@ -35,7 +36,7 @@ export function ThemeGrid({ row }: { row: DrawerRow }): ReactElement {
               <i />
             </span>
           </span>
-        </button>
+        </Button>
       ))}
     </div>
   );

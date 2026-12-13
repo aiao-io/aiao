@@ -748,15 +748,37 @@ describe('RxDBAdapterSqliteBase', () => {
       expect(sqls[1]).toContain('COMMIT;');
     });
 
-    it('BEGIN 被另一个 writer 拒绝时不回滚未开启的事务，也不关闭连接', async () => {
-      const lockFailure = new Error('database is locked');
+    it('BEGIN 被另一个 writer 拒绝时不回滚未开启的事务、不关闭连接，退避后重开事务', async () => {
       let rejectBegin = true;
       const client = createClient({
         execute: vi.fn(async (sql: string) => {
           if (sql.startsWith('BEGIN') && rejectBegin) {
             rejectBegin = false;
-            throw lockFailure;
+            throw new Error('database is locked');
           }
+          if (sql === 'ROLLBACK') throw new Error('cannot rollback - no transaction is active');
+          return okResult(sql);
+        })
+      });
+      const callback = vi.fn(async () => 'done');
+      const adapter = new TestAdapter(createRxdbMock(), () => client);
+
+      await expect(adapter.transaction(callback, false)).resolves.toBe('done');
+
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(executedSqls(client)).not.toContain('ROLLBACK');
+      expect(executedSqls(client).filter(sql => sql.startsWith('BEGIN'))).toHaveLength(2);
+      expect(client.disconnect).not.toHaveBeenCalled();
+      await expect(adapter.query('SELECT after rejected BEGIN')).resolves.toMatchObject({
+        sql: 'SELECT after rejected BEGIN'
+      });
+    });
+
+    it('BEGIN 一直被另一个 writer 拒绝：有限次重开之后照原错误失败，不回滚未开启的事务，也不关闭连接', async () => {
+      const lockFailure = new Error('database is locked');
+      const client = createClient({
+        execute: vi.fn(async (sql: string) => {
+          if (sql.startsWith('BEGIN')) throw lockFailure;
           if (sql === 'ROLLBACK') throw new Error('cannot rollback - no transaction is active');
           return okResult(sql);
         })
@@ -774,7 +796,7 @@ describe('RxDBAdapterSqliteBase', () => {
       await expect(adapter.query('SELECT after rejected BEGIN')).resolves.toMatchObject({
         sql: 'SELECT after rejected BEGIN'
       });
-    });
+    }, 20_000);
 
     it('BEGIN 成功后事务配置失败时应该执行物理回滚', async () => {
       const setupFailure = new Error('defer foreign keys boom');

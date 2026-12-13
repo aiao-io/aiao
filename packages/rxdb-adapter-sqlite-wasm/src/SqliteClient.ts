@@ -39,6 +39,11 @@ export interface SqliteClientEvents {
   [SQLiteChangeType.SQLITE_UPDATE]: SqliteChangeEvent;
 }
 
+/** `idb` 在 `shared+hint` 锁策略下的写事务开始语句（见 {@link SqliteClient.beginTransactionSql}）。 */
+const WRITE_HINT_BEGIN_SQL = 'PRAGMA write_hint;\nBEGIN IMMEDIATE;';
+/** `idb` 在 `shared+hint` 锁策略下的系统迁移事务开始语句。 */
+const WRITE_HINT_SYSTEM_MIGRATION_BEGIN_SQL = 'PRAGMA write_hint;\nBEGIN EXCLUSIVE;';
+
 /**
  * 已打开的连接句柄
  *
@@ -79,6 +84,10 @@ interface ClientIdentity {
   /** `fs-handle` 的根目录：句柄经 postMessage 传来时每次都是新对象，按 `isSameEntry` 比 */
   readonly fsRoot: FileSystemDirectoryHandle | undefined;
 }
+
+/** 已打开的是 `idb`、锁策略是 `shared+hint`（两者都是默认值）：写事务要先发写提示（见 {@link SqliteClient.beginTransactionSql}）。 */
+const writeHint = (identity: ClientIdentity | undefined): boolean =>
+  !!identity && (identity.vfs ?? 'idb') === 'idb' && (identity.idbLockPolicy ?? 'shared+hint') === 'shared+hint';
 
 const IDENTITY_FIELDS = [
   'dbName',
@@ -321,12 +330,18 @@ export class SqliteClient extends EventDispatcher<SqliteClientEvents> {
     }
   }
 
+  /**
+   * 事务开始语句。`idb` 在 `shared+hint` 锁策略（默认）下先发 `PRAGMA write_hint`：VFS 由共享锁升到保留锁是「拿不到就立即失败」
+   * （免得两个持共享锁的连接互等），同一个库文件的另一条连接（另一个标签页）正在写时，延迟取锁的 `BEGIN` 会在事务中途的第一条写语句上
+   * 撞锁；有了写提示，VFS 在取共享锁之前先排队拿写提示锁，写者在起点排队，`IMMEDIATE` 再把保留锁挪到起点。与 wa-sqlite 适配器相同。
+   */
   beginTransactionSql(): string {
-    return 'BEGIN;';
+    return writeHint(this.#identity) ? WRITE_HINT_BEGIN_SQL : 'BEGIN;';
   }
 
+  /** 系统迁移事务的开始语句（最高强度的锁；写提示同 {@link SqliteClient.beginTransactionSql}）。 */
   beginSystemMigrationTransactionSql(): string {
-    return 'BEGIN EXCLUSIVE;';
+    return writeHint(this.#identity) ? WRITE_HINT_SYSTEM_MIGRATION_BEGIN_SQL : 'BEGIN EXCLUSIVE;';
   }
 
   /**

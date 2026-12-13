@@ -29,7 +29,7 @@ function railEntries(nodes: readonly Node[]): Array<Node | null> {
 }
 
 /**
- * 侧栏菜单树：分组可折叠（手风琴由偏好控制），当前页高亮，折叠为图标轨时压平。
+ * 侧栏菜单树：分组可折叠，当前页高亮，折叠为图标轨时压平。
  *
  * @remarks
  * 分组展开状态只在组件内保存：初始展开当前页所在分组与 `expanded` 分组；之后地址变化时补开当前页所在分组，
@@ -76,9 +76,8 @@ export class AdminMenuTreeComponent {
     interceptNavigation(event, () => this.#shell.navigate(node.route as string));
   }
 
-  protected toggle(event: Event, id: string, siblings: readonly Node[]): void {
+  protected toggle(event: Event, id: string): void {
     event.preventDefault();
-    const groups = siblings.filter(node => node.children?.length).map(node => node.id);
-    this.open.update(current => toggleGroup(current, id, groups, this.prefs().navigation.accordion));
+    this.open.update(current => toggleGroup(current, id));
   }
 }

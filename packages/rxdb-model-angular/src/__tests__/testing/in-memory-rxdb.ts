@@ -43,6 +43,7 @@ import {
   type RxDBEntityLocalRemovedEventData,
   type RxDBEntityLocalUpdatedEventData,
   type RxDBMutationsMap,
+  type RxDBOptions,
   type SwitchBranchOptions,
   type SwitchVersionActions,
   type TransactionExecutor,
@@ -715,12 +716,13 @@ export const IN_MEMORY_ADAPTER_NAME = 'memory';
 export function createInMemoryRxdb(
   entities: EntityType[],
   dbName: string = generateTestDbName('rxdb-model-angular'),
-  options: { readonly readOnly?: boolean } = {}
+  options: { readonly readOnly?: boolean; readonly access?: RxDBOptions['access'] } = {}
 ): RxDB {
   const rxdb = new RxDB({
     dbName,
     entities,
     readOnly: options.readOnly,
+    ...(options.access === undefined ? {} : { access: options.access }),
     sync: { type: SyncType.None, local: { adapter: IN_MEMORY_ADAPTER_NAME } }
   });
   rxdb.adapter(IN_MEMORY_ADAPTER_NAME, db => new InMemoryRxDBAdapter(db));

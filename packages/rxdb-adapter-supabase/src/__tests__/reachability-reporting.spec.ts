@@ -30,6 +30,7 @@ import {
 import { firstValueFrom } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RxDBAdapterSupabase } from '../RxDBAdapterSupabase.js';
+import { syncedInstanceFields } from './synced-instance.js';
 
 @Entity({ name: 'Probe', namespace: 'public', tableName: 'probe', properties: [] })
 class Probe extends EntityBase {}
@@ -97,7 +98,7 @@ function createHarness(response: unknown): Harness {
   const metadata = [getEntityMetadata(Probe)];
   const rxdb = {
     context: { userId: 'test-user', clientId: 'local-client' },
-    config: { entities: [Probe] },
+    ...syncedInstanceFields([Probe]),
     schemaManager: {
       getEntityType: vi.fn(() => Probe),
       getEntityMetadata: vi.fn((name: string, namespace: string) =>

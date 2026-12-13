@@ -6,13 +6,12 @@ import { effectScope, h, nextTick, shallowReactive, type Component } from 'vue';
 import { useAdminStore } from '../context.js';
 import AdminLayout from '../layout/admin-layout.vue';
 import { interceptNavigation } from '../layout/intercept-navigation.js';
-import { closeOnBackdrop } from '../use-dialog.js';
-import { act, screen, within } from './queries.js';
+import { act, screen, waitFor, within } from './queries.js';
 import { cleanup, mount, renderWithShell } from './test-utils.js';
 
 afterEach(cleanup);
 
-/** React 版用属性传入的扩展点（`brandIcon` / `renderMenuExtra` / `headerStart` / `headerEnd`），Vue 版是插槽；React 的用例没有覆盖它们，这里补上。 */
+/** React 版用属性传入的扩展点（`brandIcon` / `renderMenuExtra` / `renderHeaderWidget` / `headerStart` / `headerEnd`），Vue 版是插槽；React 的用例没有覆盖它们，这里补上。状态栏的扩展位见 layout.spec.ts，与 React 同名用例一一对应。 */
 describe('插槽', () => {
   const brandIcon = { 'brand-icon': () => h('u', { 'data-testid': 'brand-icon' }) };
 
@@ -46,6 +45,11 @@ describe('插槽', () => {
     expect(widgets.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('status-bar-start / status-bar-end 值为 undefined 等同于没有提供：不渲染状态栏', () => {
+    mount({}, { slots: { 'status-bar-start': undefined, 'status-bar-end': undefined } });
+    expect(screen.queryByTestId('admin-status-bar')).toBeNull();
+  });
+
   it('menu-extra：分组里的叶子与图标轨里都渲染，参数是菜单节点', () => {
     const slots = {
       'menu-extra': ({ node }: { node: { id: string } }) => h('b', { 'data-testid': `badge-${node.id}` })
@@ -57,6 +61,37 @@ describe('插槽', () => {
     cleanup();
     mount({}, { slots });
     expect(screen.getByTestId('badge-category')).toBeTruthy();
+  });
+
+  it('header-widget：经 Header 转发到部件区，参数是部件键；按偏好顺序包在 span.admin-widget 里，撤走插槽后只留空位', async () => {
+    const { shell, rerender } = mount(
+      {
+        widgets: [
+          { key: 'sync', label: '检查更新' },
+          { key: 'presence', label: '在线成员' }
+        ]
+      },
+      { slots: { 'header-widget': ({ widget }) => h('b', { 'data-testid': `custom-${widget}` }, widget) } }
+    );
+    const widgets = screen.getByTestId('admin-widgets');
+    const keys = () => [...widgets.querySelectorAll('.admin-widget')].map(node => node.getAttribute('data-widget'));
+    const content = (key: string) => widgets.querySelector(`.admin-widget[data-widget="${key}"]`)?.textContent;
+    expect(keys().slice(-3)).toEqual(['sync', 'presence', 'preferences']);
+    expect(within(widgets).getByTestId('custom-sync').parentElement?.getAttribute('data-widget')).toBe('sync');
+    expect(content('presence')).toBe('presence');
+    // 内置部件不经插槽
+    expect(screen.queryByTestId('custom-search')).toBeNull();
+    const order = shell.preferences.value.widget.order;
+    await act(() =>
+      shell.preferences.setPath('widget.order', ['presence', ...order.filter(key => key !== 'presence')])
+    );
+    expect(keys()[0]).toBe('presence');
+    await rerender({ hiddenHeaderWidgets: ['sync'] });
+    expect(keys()).not.toContain('sync');
+    expect(screen.queryByTestId('custom-sync')).toBeNull();
+    await rerender({ slots: {} });
+    expect(keys()[0]).toBe('presence');
+    expect(content('presence')).toBe('');
   });
 });
 
@@ -93,32 +128,23 @@ describe('布局输入变化', () => {
   });
 });
 
-describe('原生 dialog', () => {
+describe('ui-sdk 对话框', () => {
   it('挂载时已处于锁定（刷新前就在锁屏）则锁屏对话框直接打开', async () => {
     const local = createMemoryStorage();
     local.setItem('aiao.admin.lock', '1');
     mount({ storage: { local } });
-    await nextTick();
-    expect((screen.getByTestId('admin-lock') as HTMLDialogElement).open).toBe(true);
+    await waitFor(() => expect(screen.queryByTestId('admin-lock')).not.toBeNull());
     expect(screen.getByTestId('admin-lock-input')).toBeTruthy();
   });
 
   it('卸载后不再响应对话框事件', async () => {
-    const { shell, wrapper } = mount();
+    const { shell, wrapper } = mount({}, {}, { mobile: true });
     await act(() => shell.ui.setPreferencesOpen(true));
-    const drawer = screen.getByTestId('admin-preferences') as HTMLDialogElement;
+    await waitFor(() => expect(screen.queryByTestId('admin-preferences')).not.toBeNull());
+    const drawer = screen.getByTestId('admin-preferences');
     wrapper.unmount();
-    expect(() => drawer.dispatchEvent(new Event('cancel'))).not.toThrow();
+    expect(() => drawer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))).not.toThrow();
     expect(shell.ui.value.preferencesOpen).toBe(true);
-  });
-
-  it('closeOnBackdrop：只有点在对话框自身上才关闭', () => {
-    const close = vi.fn();
-    const dialog = {};
-    closeOnBackdrop({ target: {}, currentTarget: dialog }, close);
-    expect(close).not.toHaveBeenCalled();
-    closeOnBackdrop({ target: dialog, currentTarget: dialog }, close);
-    expect(close).toHaveBeenCalledOnce();
   });
 });
 

@@ -21,6 +21,7 @@ import {
   viewChild
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { Button } from '@ui-sdk/angular/button';
 import { useModelI18n } from '../../i18n';
 import { QueryDragDropHandler, QueryGroupComponent, type UIRuleGroup } from '../query-group/query-group.component';
 
@@ -41,6 +42,7 @@ export interface RxDBQueryOutput<T> {
  * - 拖拽重排规则和分组
  * - 嵌套分组（最大 5 层）
  * - 实时验证
+ * - 标题栏（标题、条件数、清空）固定在顶部，只滚条件区；新增条件 / 分组后滚到它并聚焦
  *
  * @example
  * ```html
@@ -53,35 +55,46 @@ export interface RxDBQueryOutput<T> {
 @Component({
   selector: 'rxdb-query-builder',
   standalone: true,
-  imports: [CommonModule, QueryGroupComponent],
+  imports: [Button, CommonModule, QueryGroupComponent],
   template: `
     <div
-      class="rxdb-query-builder bg-base-100"
+      class="rxdb-query-builder bg-base-100 flex min-h-0 flex-1 flex-col"
       [attr.aria-label]="t('text.56a9f5c541')"
-      (keydown)="onKeyDown($event)"
+      [style.max-height]="height()"
       role="search"
       tabindex="0"
     >
-      <div class="overflow-y-auto" #scrollContainer [style.max-height]="height()">
-        <!-- 标题栏 -->
-        <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base" id="query-builder-title">{{ t('text.648fdced03') }}</h3>
-          <div class="flex gap-2" [attr.aria-label]="t('text.7ed37bf1ef')" role="toolbar">
-            @if (hasRules()) {
-              <button
-                class="btn btn-ghost btn-sm"
-                [attr.aria-label]="t('text.d5766fc7e7')"
-                [title]="t('text.aa3624ed89')"
-                (click)="clearAll()"
-                (keydown.enter)="clearAll()"
-                type="button"
-              >
-                {{ t('text.1ef3de06b3') }}
-              </button>
-            }
-          </div>
+      <!-- 标题栏不随条件滚动：标题、条件数与「清空」始终在顶部 -->
+      <div class="mb-2 flex shrink-0 items-center justify-between gap-2" data-rxdb-query-header>
+        <h3 class="flex items-center gap-2 text-base" id="query-builder-title">
+          {{ t('text.648fdced03') }}
+          @if (hasRules()) {
+            <span
+              class="badge badge-ghost badge-sm"
+              [attr.aria-label]="t('filter.ruleCount', { count: ruleCount() })"
+              data-rxdb-rule-count
+              >{{ ruleCount() }}</span
+            >
+          }
+        </h3>
+        <div class="flex gap-2" [attr.aria-label]="t('text.7ed37bf1ef')" role="toolbar">
+          @if (hasRules()) {
+            <button
+              class="btn btn-ghost btn-sm"
+              [attr.aria-label]="t('text.d5766fc7e7')"
+              [title]="t('text.aa3624ed89')"
+              (action)="clearAll()"
+              type="button"
+              uiButton
+            >
+              {{ t('text.1ef3de06b3') }}
+            </button>
+          }
         </div>
+      </div>
 
+      <!-- 只滚条件区 -->
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain" #scrollContainer data-rxdb-query-scroll>
         <!-- 空状态提示 -->
         @if (!hasRules()) {
           <div class="text-base-content/60 min-w-md py-8 text-center" aria-live="polite" role="status">
@@ -101,7 +114,13 @@ export interface RxDBQueryOutput<T> {
               </svg>
             </div>
             <p class="mb-4">{{ t('text.d9f64a68c4') }}</p>
-            <button class="btn btn-sm" [attr.aria-label]="t('text.25ed2ab519')" (click)="addFirstRule()" type="button">
+            <button
+              class="btn btn-sm"
+              [attr.aria-label]="t('text.25ed2ab519')"
+              (action)="addFirstRule()"
+              type="button"
+              uiButton
+            >
               {{ t('text.25ed2ab519') }}
             </button>
           </div>
@@ -219,6 +238,12 @@ export class QueryBuilderComponent<T extends object> implements OnDestroy {
     return group && group.rules.length > 0;
   });
 
+  /** 条件数（含子分组里的条件），显示在标题栏。 */
+  readonly ruleCount = computed(() => {
+    const group = this.rootGroup();
+    return group ? countRules(group) : 0;
+  });
+
   get t() {
     return this.#modelBinding.t;
   }
@@ -285,14 +310,16 @@ export class QueryBuilderComponent<T extends object> implements OnDestroy {
   addFirstRule(): void {
     const firstField = this.fieldsComputed()[0];
     if (firstField) {
-      this.service.addRule(undefined, {
-        field: firstField.name,
-        operator:
-          firstField.isRelation ? 'exists'
-          : firstField.type === 'keyValue' ? 'null'
-          : '=',
-        value: firstField.type === 'boolean' ? false : ''
-      });
+      this.revealItem(
+        this.service.addRule(undefined, {
+          field: firstField.name,
+          operator:
+            firstField.isRelation ? 'exists'
+            : firstField.type === 'keyValue' ? 'null'
+            : '=',
+          value: firstField.type === 'boolean' ? false : ''
+        })
+      );
     }
   }
 
@@ -303,14 +330,12 @@ export class QueryBuilderComponent<T extends object> implements OnDestroy {
 
   /** 添加规则到指定组 */
   onAddRule(event: { parentId: string; rule: Omit<UIRule, 'id'> }): void {
-    this.service.addRule(event.parentId, event.rule);
-    this.scrollToBottom();
+    this.revealItem(this.service.addRule(event.parentId, event.rule));
   }
 
   /** 添加子组到指定组 */
   onAddGroup(parentId: string): void {
-    this.service.addGroup(parentId);
-    this.scrollToBottom();
+    this.revealItem(this.service.addGroup(parentId));
   }
 
   /** 删除规则或组 */
@@ -328,19 +353,21 @@ export class QueryBuilderComponent<T extends object> implements OnDestroy {
     this.service.updateGroupCombinator(event.id, event.combinator);
   }
 
-  /** 键盘快捷键处理 */
-  onKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && this.hasRules()) {
-      event.preventDefault();
-      this.clearAll();
-      return;
-    }
-  }
-
-  private scrollToBottom(): void {
+  /** 新增的条件 / 分组：滚到可见处并聚焦它的第一个选择器（加在子分组里时不一定在底部）。 */
+  private revealItem(id: string | undefined): void {
+    if (!id) return;
     setTimeout(() => {
-      const el = this.scrollContainer()?.nativeElement;
-      el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      const item = this.scrollContainer()?.nativeElement.querySelector<HTMLElement>(`[data-rxdb-query-item="${id}"]`);
+      if (!item) return;
+      item.scrollIntoView?.({ block: 'nearest' });
+      (
+        item.querySelector<HTMLElement>('[data-rxdb-query-picker]') ?? item.querySelector<HTMLElement>('button')
+      )?.focus();
     }, 0);
   }
+}
+
+/** 分组里的条件数（含子分组）。 */
+function countRules(group: UIRuleGroup): number {
+  return group.rules.reduce((total, item) => total + ('rules' in item ? countRules(item as UIRuleGroup) : 1), 0);
 }

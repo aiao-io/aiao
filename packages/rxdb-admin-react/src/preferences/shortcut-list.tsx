@@ -1,5 +1,7 @@
+import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import type { ReactElement } from 'react';
 import { useAdminShell, useAdminStore, useAdminText } from '../context.js';
+import { SWITCH_CLASS, SWITCH_THUMB_CLASS } from '../menu-styles.js';
 
 /**
  * 已注册快捷键列表：键帽 + 单独启停（总开关关闭时整体禁用）。
@@ -28,15 +30,16 @@ export function ShortcutList(): ReactElement {
                   </kbd>
                 ))}
               </span>
-              <input
+              <Switch
                 id={`prefs-shortcut-${info.id}`}
-                type='checkbox'
-                className='toggle toggle-sm'
+                className={SWITCH_CLASS}
                 checked={!shortcuts.disabled.includes(info.id)}
                 disabled={!shortcuts.enable}
                 data-testid={`pref-shortcut-${info.id}`}
-                onChange={event => shell.shortcuts.setEnabled(info.id, event.target.checked)}
-              />
+                onCheckedChange={checked => shell.shortcuts.setEnabled(info.id, checked)}
+              >
+                <SwitchThumb className={SWITCH_THUMB_CLASS} />
+              </Switch>
             </span>
           </li>
         );

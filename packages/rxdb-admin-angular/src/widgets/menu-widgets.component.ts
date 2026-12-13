@@ -9,14 +9,19 @@ import {
   signal
 } from '@angular/core';
 import { LucideCheck, LucideClock, LucideDynamicIcon, LucideLanguages } from '@lucide/angular';
+import {
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuItemIndicator,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger
+} from '@ui-sdk/angular/menu';
 import { injectAdminShell, injectAdminStore, injectAdminText } from '../context';
+import { MENU_CONTENT_CLASS, MENU_GROUP_LABEL_CLASS, MENU_ITEM_CLASS } from '../menu-styles';
 
 const TICK_MS = 30_000;
-
-function blurActive(): void {
-  const active = document.activeElement;
-  if (active instanceof HTMLElement) active.blur();
-}
 
 function localeLabel(locale: string): string {
   return new Intl.DisplayNames([locale], { type: 'language' }).of(locale) ?? locale;
@@ -28,30 +33,36 @@ function localeLabel(locale: string): string {
 @Component({
   selector: 'rxdb-admin-language-widget',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LucideDynamicIcon],
+  imports: [LucideDynamicIcon, Menu, MenuContent, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger],
   host: { style: 'display: contents' },
   template: `
     @if (locales().length >= 2) {
-      <div class="dropdown dropdown-end">
+      <ng-container uiMenu>
         <button
           class="btn btn-ghost btn-sm btn-square"
           [attr.aria-label]="t('widget.language')"
-          aria-haspopup="menu"
           data-testid="admin-widget-language"
-          tabindex="0"
           type="button"
+          uiMenuTrigger
         >
           <svg [lucideIcon]="Languages" [size]="18"></svg>
         </button>
-        <ul class="dropdown-content menu bg-base-100 rounded-box z-50 w-48 p-2 shadow" role="menu" tabindex="0">
-          @for (locale of locales(); track locale) {
-            <li>
-              <!-- prettier-ignore -->
-              <button type="button" role="menuitemradio" [attr.aria-checked]="locale === current()" (click)="choose(locale)">{{ localeLabel(locale) }}@if (locale === current()) {<svg [lucideIcon]="Check" [size]="14"></svg>}</button>
-            </li>
-          }
-        </ul>
-      </div>
+        <div *uiMenuContent="{ align: 'end' }" [class]="contentClass + ' w-48'">
+          <div
+            [attr.aria-label]="t('widget.language')"
+            [value]="current()"
+            (valueChange)="choose($event)"
+            uiMenuRadioGroup
+          >
+            @for (locale of locales(); track locale) {
+              <div [class]="itemClass" [closeOnSelect]="true" [value]="locale" uiMenuRadioItem>
+                {{ localeLabel(locale) }}
+                <span *uiMenuItemIndicator><svg [lucideIcon]="Check" [size]="14"></svg></span>
+              </div>
+            }
+          </div>
+        </div>
+      </ng-container>
     }
   `
 })
@@ -72,10 +83,11 @@ export class AdminLanguageWidgetComponent {
   protected readonly Languages = LucideLanguages;
   protected readonly Check = LucideCheck;
   protected readonly localeLabel = localeLabel;
+  protected readonly contentClass = MENU_CONTENT_CLASS;
+  protected readonly itemClass = MENU_ITEM_CLASS;
 
   protected choose(locale: string): void {
     this.#shell.preferences.setPath('app.locale', locale);
-    blurActive();
   }
 }
 
@@ -85,7 +97,16 @@ export class AdminLanguageWidgetComponent {
 @Component({
   selector: 'rxdb-admin-timezone-widget',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LucideDynamicIcon],
+  imports: [
+    LucideDynamicIcon,
+    Menu,
+    MenuContent,
+    MenuGroup,
+    MenuItemIndicator,
+    MenuRadioGroup,
+    MenuRadioItem,
+    MenuTrigger
+  ],
   host: { style: 'display: contents' },
   templateUrl: './timezone-widget.component.html'
 })
@@ -105,6 +126,9 @@ export class AdminTimezoneWidgetComponent {
   );
   protected readonly Clock = LucideClock;
   protected readonly Check = LucideCheck;
+  protected readonly contentClass = MENU_CONTENT_CLASS;
+  protected readonly itemClass = MENU_ITEM_CLASS;
+  protected readonly groupLabelClass = MENU_GROUP_LABEL_CLASS;
 
   constructor() {
     const destroyRef = inject(DestroyRef);
@@ -121,6 +145,5 @@ export class AdminTimezoneWidgetComponent {
 
   protected choose(zone: string): void {
     this.#shell.preferences.setPath('app.timezone', zone);
-    blurActive();
   }
 }

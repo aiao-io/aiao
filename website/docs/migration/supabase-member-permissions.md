@@ -54,6 +54,96 @@ WHERE (user_id, tenant_id) IN (SELECT user_id, tenant_id FROM app.tenant_admins)
 
 以后每次重新执行 04（例如别的升级），`rxdb_caller_grants()` 与 `rxdb_caller_can_edit` 都会回到平台默认：同第 1 步，把覆盖放进同一个事务、生产权限脚本之前。
 
+## 只接身份与授权：最小安装
+
+实例里没有实体经 Supabase 同步时（实体全部只存本地，共享数据由应用经自己的服务端命令改变，例如只经审核合并），适配器只为身份核对与授权快照连上 Supabase（US-238）：连接时只调 `rxdb_caller_grants()`，不做 RLS 自检、不订阅变更频道、不问分区，误调同步入口报 `SupabaseConfigError`。这样的项目不需要 01～04 与生产权限脚本，只装授权函数，自己的覆盖放在同一个事务里、文件之后：
+
+```bash
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
+  -f docker/sql/production/rxdb-identity-grants-only.sql \
+  -f path/to/your-caller-grants.sql
+```
+
+| 对象                                                                | 最小安装                                      | 完整安装         |
+| ------------------------------------------------------------------- | --------------------------------------------- | ---------------- |
+| `rxdb_caller_grants()`                                              | 需要：文件装上平台默认，按自己的成员表覆盖    | 04 装上平台默认  |
+| `rxdb_caller_scopes(p_permission text)`                             | 随文件装上；业务表的写策略经它判权限          | 04               |
+| 两个函数的执行权限                                                  | 随文件收回 `PUBLIC`，授给 anon、authenticated | 生产权限脚本     |
+| 日志表 `rxdb_change`、分支表 `rxdb_branch`、远端身份 `rxdb_backend` | 不需要                                        | 01               |
+| 拉取、推送与直写入口（`rxdb_pull_changes`、`rxdb_mutations` 等）    | 不需要：共享数据没有直写通道                  | 02、04           |
+| 分区 `rxdb_caller_buckets()` 与变更频道的 `realtime.messages` 策略  | 不需要                                        | 04、生产权限脚本 |
+| RLS 自检 `rxdb_check_rls(jsonb)`                                    | 不需要：没有要查的表                          | 04               |
+
+文件里的两个函数与 04 逐字相同（`rxdb-adapter-supabase` 的 `identity-grants-only.spec.ts` 检查），以后改为经 Supabase 同步时按完整安装执行 01～04 与生产权限脚本即可：04 把它们重建成同一份平台默认，自己的覆盖照第 1 步放进同一个事务、生产权限脚本之前。
+
+### 从自己的成员表给出授权
+
+函数以调用者身份执行（`SECURITY INVOKER`），成员表要让调用者读得到自己的那几行、读不到别人的。一个团队一个作用域键 `team:<团队 id>`：
+
+```sql
+CREATE TABLE IF NOT EXISTS public.team_members (
+  team_id text NOT NULL,
+  user_id uuid NOT NULL,
+  -- 取值限定在自己的权限集合里，缺省只读
+  permissions text[] NOT NULL DEFAULT ARRAY['read']::text[],
+  PRIMARY KEY (team_id, user_id)
+);
+ALTER TABLE public.team_members ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS team_members_read_own ON public.team_members;
+CREATE POLICY team_members_read_own ON public.team_members
+  FOR SELECT TO authenticated USING (user_id = auth.uid());
+REVOKE ALL ON public.team_members FROM anon, authenticated;
+GRANT SELECT ON public.team_members TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.rxdb_caller_grants()
+RETURNS TABLE (scope text, permissions text[])
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT 'user:' || auth.uid()::text, ARRAY['read', 'edit']::text[]
+  WHERE auth.uid() IS NOT NULL
+  UNION ALL
+  SELECT 'team:' || member.team_id, member.permissions
+  FROM public.team_members AS member
+  WHERE member.user_id = auth.uid()
+  ORDER BY 1
+$$;
+```
+
+成员与权限只经应用自己的服务端命令改（例如 `SECURITY DEFINER` 的邀请、改权限 RPC），客户端没有对成员表的写权限。`CREATE OR REPLACE` 保留函数原有的执行权限，不必再授一次。
+
+### 客户端
+
+实例照样配 Supabase 远端（授权快照的来源），实体各自声明只存本地。继承库级的 `SyncType.None` + 两端会被判成全量同步（让实体自己决定的默认），所以要在实体上或 `syncOverrides` 里显式写只存本地：
+
+```ts
+// 一个团队一个本地库：库里每一行都属于 team:<teamId>，实体上不必有团队列（整库一个作用域，US-039）
+@Entity({
+  name: 'TeamNote',
+  sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' } },
+  access: { scope: 'database' },
+  permissions: { create: { requires: 'edit' }, update: { requires: 'edit' }, delete: { requires: 'edit' } },
+  properties: [{ name: 'title', type: PropertyType.string }]
+})
+class TeamNote extends EntityBase {}
+
+const rxdb = new RxDB({
+  dbName,
+  identity: { scope: supabaseUrl, subject: userId },
+  access: { scope: `team:${teamId}` },
+  entities: [TeamNote],
+  sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' }, remote: { adapter: 'supabase' } }
+});
+```
+
+上例按团队分库，实体取库级作用域（`access: { scope: 'database' }`），作用域键由实例的 `access.scope` 给出，与[从自己的成员表给出授权](#从自己的成员表给出授权)里的 `'team:' || member.team_id` 是同一个字符串，见[整库一个作用域](/model-definition/permissions.md#database-scope)。
+
+经 Supabase 同步的实体指：生效配置带远端，同步类型会从远端拉取（`Full`、`Filter`、`QueryCache` 或只读远程）；两端都写却是 `SyncType.None` 的不算。实例里有一个这样的实体，适配器就按完整安装连接（自检、订阅变更频道与分区），服务端也要按完整安装部署。
+
+复验：`pnpm nx run rxdb-adapter-supabase:test-identity-grants-only-stack` 起一个只装本文件的一次性栈，核对库里没有日志同步的对象，再跑只接身份与授权的真栈用例，最后删掉这个栈。
+
 ## 验证
 
 以一个登录用户调 `rxdb_caller_grants()`，应得到自己的 `user:<auth.uid()>` 与 `{read,edit}`；覆盖之后还有所在租户的作用域与权限：

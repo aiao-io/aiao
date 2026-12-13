@@ -50,6 +50,7 @@ export interface PGliteExecuteResult<T = Record<string, unknown>> {
  * @param EntityType - 实体类型
  * @param result - PGlite 查询执行结果
  * @param forcedUpdate - 是否强制更新已存在的实体
+ * @param mergeExternalChanges - 已存在的实体按外部数据合并：有未保存修改的逐字段避让，没有的整行覆盖（优先于 `forcedUpdate`）
  * @returns 实体数组（新创建或重用的）
  *
  * @example
@@ -79,7 +80,8 @@ export const transaction_pglite_result = async <T extends EntityType>(
   adapter: RxDBAdapterPGlite,
   EntityType: T,
   result: PGliteExecuteResult,
-  forcedUpdate: boolean = false
+  forcedUpdate: boolean = false,
+  mergeExternalChanges: boolean = false
 ): Promise<InstanceType<T>[]> => {
   if (!result.rows || result.rows.length === 0) {
     return [];
@@ -114,7 +116,10 @@ export const transaction_pglite_result = async <T extends EntityType>(
         }
       });
 
-      if (forcedUpdate) {
+      if (mergeExternalChanges) {
+        // 外部数据落到已缓存实体：有未保存修改的逐字段避让、基线前移，没有的整行覆盖（EntityStatus.applyExternal）
+        getEntityStatus(entity).applyExternal(entityData);
+      } else if (forcedUpdate) {
         // 强制更新：覆盖所有字段
         const status = getEntityStatus(entity);
         status.origin = structuredClone(entityData);
@@ -130,7 +135,8 @@ export const transaction_pglite_result = async <T extends EntityType>(
 
     const status = getEntityStatus(entity);
     status.local = true;
-    status.modified = false;
+    // 外部合并已按 patch 重算过 modified，只有其余路径归零
+    if (!mergeExternalChanges) status.modified = false;
 
     entities.push(entity);
   }

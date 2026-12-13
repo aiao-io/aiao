@@ -45,7 +45,7 @@ export default defineConfig(() => ({
       output: {
         entryFileNames: chunkInfo => `${chunkInfo.name}.js`
       },
-      external: [/^@aiao\//, 'vue', 'rxjs', '@lucide/vue', '@visactor/vtable', '@visactor/vtable-editors']
+      external: [/^@aiao\//, /^@ui-sdk\//, 'vue', 'rxjs', '@lucide/vue', '@visactor/vtable', '@visactor/vtable-editors']
     }
   },
   test: {

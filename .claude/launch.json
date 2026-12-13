@@ -1,6 +1,14 @@
 {
   "configurations": [
     {
+      "name": "admin-template-proxy-4206",
+      "runtimeExecutable": "/Users/jimmy/.nvm/versions/node/v26.12.0/bin/node",
+      "runtimeArgs": [
+        "/Users/jimmy/Documents/aiao/rxdb/tmp/proxy-4206.mjs"
+      ],
+      "autoPort": true
+    },
+    {
       "name": "dev-rxdb-angular",
       "runtimeExecutable": "sh",
       "runtimeArgs": [
@@ -74,6 +82,55 @@
       "name": "dev-rxdb-angular-attach",
       "url": "http://localhost:4200",
       "port": 4200
+    },
+    {
+      "name": "admin-template-angular-4207-attach",
+      "url": "http://127.0.0.1:4207",
+      "port": 4207
+    },
+    {
+      "name": "admin-template-proxy-4207",
+      "runtimeExecutable": "/Users/jimmy/.nvm/versions/node/v26.12.0/bin/node",
+      "runtimeArgs": [
+        "/Users/jimmy/Documents/aiao/rxdb/tmp/proxy-4207.mjs"
+      ],
+      "autoPort": true
+    },
+    {
+      "name": "admin-template-proxy-4208",
+      "runtimeExecutable": "/Users/jimmy/.nvm/versions/node/v26.12.0/bin/node",
+      "runtimeArgs": [
+        "/Users/jimmy/Documents/aiao/rxdb/tmp/proxy-4208.mjs"
+      ],
+      "autoPort": true
+    },
+    {
+      "name": "admin-template-vue-4208-attach",
+      "url": "http://127.0.0.1:4208",
+      "port": 4208
+    },
+    {
+      "name": "admin-template-react-4206-attach",
+      "url": "http://127.0.0.1:4206",
+      "port": 4206
+    },
+    {
+      "name": "admin-template-react-4210",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "exec pnpm nx run rxdb-admin-template-react:dev --excludeTaskDependencies --port=4210 --bypass-lock"
+      ],
+      "port": 4210
+    },
+    {
+      "name": "admin-template-react-4210-direct",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/jimmy/Documents/aiao/rxdb/rxdb-admin-template/apps/react && export PATH=/Users/jimmy/.nvm/versions/node/v26.12.0/bin:$PATH && exec /Users/jimmy/.nvm/versions/node/v26.12.0/bin/node /Users/jimmy/Documents/aiao/rxdb/node_modules/.pnpm/vite@8.4.0_@types+node@26.6.11_esbuild@0.28.2_jiti@2.7.0_less@4.9.1_supports-color@8.1._4d218d9a080aab4bb3f2666419767797/node_modules/vite/bin/vite.js serve --port 4210 --bypass-lock"
+      ],
+      "port": 4210
     },
     {
       "name": "aiao-desktop-web",

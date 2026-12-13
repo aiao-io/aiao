@@ -14,6 +14,7 @@ import type { TabsStore } from '../tabs/tabs-store.js';
 import type { ThemeOption } from '../theme/themes.js';
 import type { FullscreenController } from '../widgets/fullscreen.js';
 import type { LockController, PasswordHasher } from '../widgets/lock.js';
+import type { WidgetCatalog, WidgetDefinition, WidgetInfo } from '../widgets/widget-catalog.js';
 
 /** 外壳依赖的浏览器宿主，缺省取全局对象；SSR 与测试可以不提供。 */
 export interface ShellHost {
@@ -33,6 +34,12 @@ export interface AdminShellOptions<TIcon = unknown> {
   readonly initialUrl?: string;
   /** 首页地址：关闭最后一个页签后回到这里，缺省 `/`。 */
   readonly homeUrl?: string;
+  /**
+   * 页签键：把地址映射成页签的身份，映射到同一个键的地址共用页签栏里的一个页签（页签记着最近一次访问的地址与标题，点它回到那里）。
+   * 缺省取去掉查询串、哈希与末尾斜杠的路径，即每个路径一个页签；一个页面有子路径（例如「我的修改」的 `/my-changes/history`）又不想分出第二个
+   * 页签时，把子路径映射到主路径。
+   */
+  readonly tabKey?: (url: string) => string;
   /** 品牌：用于侧栏 / 顶栏的应用名、动态标题与水印默认文案。 */
   readonly brand?: {
     readonly title: string;
@@ -49,6 +56,11 @@ export interface AdminShellOptions<TIcon = unknown> {
   readonly defaults?: DeepPartial<AdminPreferences>;
   /** 业务扩展偏好，显示在「拓展」页签。 */
   readonly extensions?: readonly PreferenceExtension[];
+  /**
+   * 业务自定义的顶栏部件：与内置部件一起出现在偏好「顶栏部件」的顺序与显隐列表里，按登记顺序排在内置部件之后；
+   * 内容由布局的渲染入口按部件键提供。
+   */
+  readonly widgets?: readonly WidgetDefinition[];
   /** 首次使用时从旧版本存储键迁移偏好。 */
   readonly migrateLegacy?: PreferencesStoreOptions['migrateLegacy'];
   /** 持久化介质，缺省取 `localStorage` / `sessionStorage`。 */
@@ -113,10 +125,17 @@ export interface AdminShell<TIcon = unknown> {
   readonly layout: ReadableStore<LayoutState>;
   /** 移动端宽度。 */
   readonly isMobile: ReadableStore<boolean>;
+  /**
+   * 顶栏是否需要收紧部件：移动端宽度，或顶栏被侧栏、停靠的偏好面板挤窄（疏密档不是 `full`）。
+   * 自定义顶栏部件据此只显示图标；内置部件由样式按顶栏的 `data-density` 属性收起，不必读它。
+   */
+  readonly compactHeader: ReadableStore<boolean>;
   /** 面包屑。 */
   readonly breadcrumb: ReadableStore<BreadcrumbItem<TIcon>[]>;
   /** 顶栏上可见的部件，按顺序。 */
   readonly widgets: ReadableStore<WidgetKey[]>;
+  /** 内置与自定义顶栏部件的汇总：默认顺序、不可隐藏集合与登记信息。 */
+  readonly widgetCatalog: WidgetCatalog;
   /** 偏好抽屉的视图模型。 */
   readonly drawer: ReadableStore<readonly DrawerTab[]>;
   /** 水印的 CSS `background-image` 值，未启用为空串。 */
@@ -149,6 +168,12 @@ export interface AdminShell<TIcon = unknown> {
    * @param params - ICU 参数。
    */
   t(key: string, params?: Record<string, unknown>): string;
+  /**
+   * 顶栏部件在偏好里的显示信息。
+   * @param key - 部件键，内置或登记过的自定义键。
+   * @returns 已翻译的名称与是否不可隐藏；未登记的键用部件键当名称。
+   */
+  widgetInfo(key: WidgetKey): WidgetInfo;
   /**
    * 路由变化后调用：同步当前地址、打开页签、收起移动端抽屉。
    * @param url - 当前地址。

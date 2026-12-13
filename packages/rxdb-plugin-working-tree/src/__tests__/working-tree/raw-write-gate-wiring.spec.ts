@@ -62,7 +62,8 @@ const hookStub = (domain: VersionedDomain): WorkingTreeCaptureHook => ({
   interceptMergeChanges: (host, next, actions, localChanges, disableTriggers) =>
     next(host, actions, localChanges, disableTriggers),
   interceptSwitchBranch: (_host, next, options) => next(options),
-  interceptBulkWrite: (_host, next) => next()
+  interceptBulkWrite: (_host, next) => next(),
+  assertWritePreconditions: () => Promise.resolve()
 });
 
 /** 测试里够不着的抽象成员；被调到就说明用例走错了路，所以抛而不是返回空值。 */

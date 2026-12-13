@@ -1,0 +1,15 @@
+admin-template-local|本地预演团队|1
+admin-template-local-direct|本地直接推送空间|3
+admin-template-local|editor@admin-template.local|{read,edit,comment}|1
+admin-template-local|merger@admin-template.local|{read,edit,comment,review,merge}|1
+admin-template-local|owner@admin-template.local|{read,edit,comment,review,merge,manage}|1
+admin-template-local|reviewer@admin-template.local|{read,comment,review}|1
+admin-template-local|viewer@admin-template.local|{read}|1
+admin-template-local-direct|editor@admin-template.local|{read,edit,comment}|1
+admin-template-local-direct|merger@admin-template.local|{read,edit,comment,review,merge}|1
+admin-template-local-direct|owner@admin-template.local|{read,edit,comment,review,merge,manage}|1
+admin-template-local-direct|reviewer@admin-template.local|{read,comment,review}|1
+admin-template-local-direct|viewer@admin-template.local|{read,comment}|2
+admin-template-local-direct|1|[{"id": "review", "name": "审核", "after": [], "minimum": 1, "reviewers": []}]
+admin-template-local-direct|2|[]
+admin-template-local-direct|3|[{"id": "review", "name": "审核", "after": [], "minimum": 1, "reviewers": []}]

@@ -165,6 +165,8 @@ docker/.supabase-ci-state.*.env
 .nx-test-task-graph.json
 .nx-test-prereqs.tsv
 
+rxdb-admin-template/apps/angular/.generated/
+
 # Aiao Media configuration examples
 !aiao-media/infra/supabase/.env.example
 .vitest

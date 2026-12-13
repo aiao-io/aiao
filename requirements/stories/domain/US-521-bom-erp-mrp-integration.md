@@ -1,7 +1,7 @@
 ---
 id: US-521
 title: ERP/MRP 集成契约
-status: In Review
+status: Done
 priority: Low
 epic: epic-009-bom-domain-model
 created: 2026-09-22

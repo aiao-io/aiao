@@ -57,12 +57,12 @@ describe('ValueInputComponent（真实组件）', () => {
     expect(host.viaCallback).toEqual(['hello']);
   });
 
-  it('onNumberInputChange 把空串转 null，其余转数字', () => {
+  it('onNumberInputChange 透传数字，清空为 null', () => {
     const host = render({ fieldType: 'number' });
-    host.component.onNumberInputChange('42');
+    host.component.onNumberInputChange(42);
     expect(host.emitted.at(-1)).toBe(42);
 
-    host.component.onNumberInputChange('');
+    host.component.onNumberInputChange(null);
     expect(host.emitted.at(-1)).toBeNull();
     expect(host.component.currentValue()).toBeNull();
   });
@@ -102,24 +102,24 @@ describe('ValueInputComponent（真实组件）', () => {
   it('数值范围：两端齐全才 emit 区间，缺一端 emit 空数组', () => {
     const host = render({ fieldType: 'number', operator: 'between' });
 
-    host.component.onRangeMinChange('1');
+    host.component.onRangeMinChange(1);
     expect(host.emitted.at(-1)).toEqual([]);
 
-    host.component.onRangeMaxChange('10');
+    host.component.onRangeMaxChange(10);
     expect(host.emitted.at(-1)).toEqual([1, 10]);
 
-    host.component.onRangeMaxChange('');
+    host.component.onRangeMaxChange(null);
     expect(host.emitted.at(-1)).toEqual([]);
   });
 
-  it('日期范围：同样是两端齐全才 emit', () => {
+  it('日期范围：区间齐全 emit 两端，清空 emit 空数组', () => {
     const host = render({ fieldType: 'date', operator: 'between' });
 
-    host.component.onDateRangeStartChange('2026-01-01');
-    expect(host.emitted.at(-1)).toEqual([]);
-
-    host.component.onDateRangeEndChange('2026-12-31');
+    host.component.onDateRangeChange(['2026-01-01', '2026-12-31']);
     expect(host.emitted.at(-1)).toEqual(['2026-01-01', '2026-12-31']);
+
+    host.component.onDateRangeChange(null);
+    expect(host.emitted.at(-1)).toEqual([]);
   });
 
   it('onArrayInputChange 按逗号切分并按字段类型转换', () => {
@@ -132,24 +132,14 @@ describe('ValueInputComponent（真实组件）', () => {
     expect(numberHost.emitted.at(-1)).toEqual([1, 2, 3]);
   });
 
-  it('枚举单选 emit 选中值；多选从 select 读 selectedOptions', () => {
+  it('枚举单选 emit 选中值；多选 emit 选中数组', () => {
     const host = render({ fieldType: 'string', enumOptions: ['draft', 'published'] });
     host.component.onEnumSelect('published');
     expect(host.emitted.at(-1)).toBe('published');
 
-    const select = document.createElement('select');
-    select.multiple = true;
-    for (const v of ['draft', 'published']) {
-      const opt = document.createElement('option');
-      opt.value = v;
-      select.appendChild(opt);
-    }
-    (select.options[1] as HTMLOptionElement).selected = true;
-    host.component.onEnumArrayChange({ target: select } as unknown as Event);
-
+    host.component.onEnumArrayChange(['published']);
     expect(host.emitted.at(-1)).toEqual(['published']);
-    expect(host.component.isEnumSelected('published')).toBe(true);
-    expect(host.component.isEnumSelected('draft')).toBe(false);
+    expect(host.component.selectedEnumValues()).toEqual(['published']);
   });
 
   it('enumSelectOptions 把原始枚举值转成 {value,label}', () => {
@@ -197,23 +187,23 @@ describe('ValueInputComponent（真实组件）', () => {
     expect(nonArrayEnum.component.currentValue()).toEqual([]);
   });
 
-  it("onNativeDateChange 回显并 emit；空串走 value || '' 兜底", () => {
+  it('onDateChange 回显并 emit；清空 emit 空串', () => {
     const host = render({ fieldType: 'date' });
 
-    host.component.onNativeDateChange('2026-01-01');
+    host.component.onDateChange('2026-01-01');
     expect(host.component.currentDateStr()).toBe('2026-01-01');
     expect(host.emitted.at(-1)).toBe('2026-01-01');
     expect(host.viaCallback.at(-1)).toBe('2026-01-01');
 
-    host.component.onNativeDateChange('');
+    host.component.onDateChange(null);
     expect(host.emitted.at(-1)).toBe('');
     expect(host.viaCallback.at(-1)).toBe('');
   });
 
-  it('onRangeMinChange 空串归一为 null 后走缺端分支', () => {
+  it('onRangeMinChange 清空为 null 后走缺端分支', () => {
     const host = render({ fieldType: 'number', operator: 'between' });
 
-    host.component.onRangeMinChange('');
+    host.component.onRangeMinChange(null);
     expect(host.component.rangeMin()).toBeNull();
     expect(host.emitted.at(-1)).toEqual([]);
   });
@@ -257,5 +247,100 @@ describe('ValueInputComponent（真实组件）', () => {
   it('销毁组件不抛错（子查询容器清理路径）', () => {
     const host = render();
     expect(() => host.fixture.destroy()).not.toThrow();
+  });
+});
+
+describe('ValueInputComponent 控件（DOM，与 React / Vue 同断言）', () => {
+  async function mountInput(props: { fieldType: string; operator?: string; value?: unknown; enumOptions?: unknown[] }) {
+    const fixture = TestBed.createComponent(ValueInputComponent);
+    fixture.componentRef.setInput('fieldType', props.fieldType);
+    fixture.componentRef.setInput('operator', props.operator ?? '=');
+    fixture.componentRef.setInput('value', props.value ?? '');
+    if (props.enumOptions) fixture.componentRef.setInput('enumOptions', props.enumOptions);
+    const emitted: unknown[] = [];
+    fixture.componentInstance.valueChange.subscribe(v => emitted.push(v));
+    document.body.appendChild(fixture.nativeElement);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    return { fixture, container: fixture.nativeElement as HTMLElement, emitted };
+  }
+
+  function numberInputs(container: HTMLElement): HTMLInputElement[] {
+    return [...container.querySelectorAll<HTMLInputElement>('[data-slot=number-input] input:not([type=hidden])')];
+  }
+
+  function dateInputs(container: HTMLElement): HTMLInputElement[] {
+    return [...container.querySelectorAll<HTMLInputElement>('[data-slot=date-picker-input]')];
+  }
+
+  async function commit(fixture: { whenStable(): Promise<unknown> }, input: HTMLInputElement, text: string) {
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await fixture.whenStable();
+  }
+
+  it('各输入形态都不再渲染原生日期框、数字框与 select', async () => {
+    const cases = [
+      { fieldType: 'number' },
+      { fieldType: 'number', operator: 'between' },
+      { fieldType: 'date' },
+      { fieldType: 'date', operator: 'between' },
+      { fieldType: 'string', operator: 'in', enumOptions: ['a', 'b'] }
+    ];
+    for (const props of cases) {
+      const host = await mountInput(props);
+      expect(host.container.querySelector('input[type=date], input[type=number], select')).toBeNull();
+      host.fixture.destroy();
+    }
+  });
+
+  it('数字输入提交时保留小数精度，不吸附到整数', async () => {
+    const host = await mountInput({ fieldType: 'number' });
+    const [input] = numberInputs(host.container);
+    await commit(host.fixture, input, '4.5');
+    expect(host.emitted.at(-1)).toBe(4.5);
+    expect(input.value).toBe('4.5');
+    host.fixture.destroy();
+  });
+
+  it('日期范围：一个区间日历，两端齐全才 emit', async () => {
+    const host = await mountInput({ fieldType: 'date', operator: 'between' });
+    expect(host.container.querySelectorAll('[data-slot=date-picker]')).toHaveLength(1);
+    const [start, end] = dateInputs(host.container);
+    expect(start.getAttribute('aria-label')).toBe('开始日期');
+    expect(end.getAttribute('aria-label')).toBe('结束日期');
+
+    await commit(host.fixture, start, '2026-01-01');
+    expect(host.emitted).toEqual([]);
+
+    await commit(host.fixture, end, '2026-12-31');
+    expect(host.emitted.at(-1)).toEqual(['2026-01-01', '2026-12-31']);
+    host.fixture.destroy();
+  });
+
+  it('枚举多选经 Select 勾选 emit 数组', async () => {
+    const host = await mountInput({ fieldType: 'string', operator: 'in', enumOptions: ['draft', 'published'] });
+    host.container.querySelector<HTMLElement>('[data-slot=select-trigger]')!.click();
+    await host.fixture.whenStable();
+    const published = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      option => option.textContent?.trim() === 'published'
+    )!;
+    published.click();
+    await host.fixture.whenStable();
+    expect(host.emitted.at(-1)).toEqual(['published']);
+    host.fixture.destroy();
+  });
+
+  it('初始化回显日期与区间', async () => {
+    const date = await mountInput({ fieldType: 'date', value: '2026-07-26' });
+    expect(dateInputs(date.container)[0].value).toBe('2026/07/26');
+    date.fixture.destroy();
+
+    const range = await mountInput({ fieldType: 'date', operator: 'between', value: ['2026-01-01', '2026-02-01'] });
+    const [start, end] = dateInputs(range.container);
+    expect(start.value).toBe('2026/01/01');
+    expect(end.value).toBe('2026/02/01');
+    range.fixture.destroy();
   });
 });

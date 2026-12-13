@@ -73,7 +73,7 @@ pr: null
 - 输出快照：`0ffa3c419fcc59dc3e13d695ca4658116134bfa0`（仅写评审记录）
 - 状态：未登记 → Open
 - 结论：重锚替换在途尾页时，最新用户加载编号被丢弃，三端缺少能复位 loading 的活订阅。
-- 验证：在共享工作区执行 `node /Users/jimmy/Documents/aiao/rxdb/.git/ai-review/v1/runs/full-main-20261108/parallel-001/ui/repro-infinite-scroll-reanchor-loading.mjs`，退出 0，实际输出及断言如上。未启动重型构建或全套单测。
+- 验证：在共享工作区执行 `node .git/ai-review/v1/runs/full-main-20261108/parallel-001/ui/repro-infinite-scroll-reanchor-loading.mjs`，退出 0，实际输出及断言如上。未启动重型构建或全套单测。
 - 剩余事项：三端统一修复加载完成责任并补时序回归，再按 verify 复核。
 
 ### EV-01a1be40772b7c99860ce6b319746076：修复

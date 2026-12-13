@@ -11,6 +11,7 @@ import { useModelI18n } from '../../i18n';
  * {@link QUERY_BUILDER_THEME} 注入（回退 {@link DEFAULT_QUERY_BUILDER_THEME}）。
  */
 import type { FieldMetadata, QueryBuilderRuleGroup, ValidationError } from '@aiao/rxdb-model';
+import { Button } from '@ui-sdk/vue/button';
 import { computed, inject, ref, watch } from 'vue';
 import { DEFAULT_QUERY_BUILDER_THEME } from '../theme/default-query-builder-theme';
 import { QUERY_BUILDER_THEME } from '../theme/query-builder-theme';
@@ -225,8 +226,11 @@ defineExpose({
 </script>
 
 <template>
-  <div class="rxdb-query-rule group flex flex-col rounded p-1">
-    <div class="flex flex-wrap items-center gap-2">
+  <div
+    class="rxdb-query-rule group flex flex-col rounded p-1"
+    :data-rxdb-query-item="rule.id"
+  >
+    <div class="rxdb-query-rule-row flex flex-wrap items-center gap-2">
       <component
         v-bind="fieldSelectorInputs"
         :is="theme.fieldSelector"
@@ -235,7 +239,7 @@ defineExpose({
         v-bind="operatorSelectorInputs"
         :is="theme.operatorSelector"
       />
-      <button
+      <Button
         v-if="isExistsOperator && !subqueryVisible"
         class="btn btn-ghost btn-xs"
         :title="t('text.d7efba02db')"
@@ -243,20 +247,20 @@ defineExpose({
         @click="onAddSubcondition"
       >
         {{ t('text.cfd02b3e86') }}
-      </button>
+      </Button>
       <component
         v-bind="valueInputInputs"
         :is="theme.valueInput"
         v-else-if="!isNoValueOperator"
       />
-      <button
+      <Button
         class="btn btn-ghost btn-xs btn-square text-base-content/30 hover:text-error ml-auto"
         :title="t('text.96d7b159d2')"
         type="button"
         @click="onRemove"
       >
         ✕
-      </button>
+      </Button>
     </div>
     <component
       v-bind="valueInputInputs"

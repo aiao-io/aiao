@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { DrawerRow } from '@aiao/rxdb-admin';
+import { Button } from '@ui-sdk/vue/button';
 import { Monitor as MonitorIcon } from '@lucide/vue';
 import { computed } from 'vue';
 import { useAdminShell } from '../context.js';
@@ -22,7 +23,7 @@ const names = computed(() => ['system', ...shell.theme.options.map(theme => them
     role="group"
     :aria-label="row.label"
   >
-    <button
+    <Button
       v-for="name in names"
       :key="name"
       type="button"
@@ -50,6 +51,6 @@ const names = computed(() => ['system', ...shell.theme.options.map(theme => them
           <i />
         </span>
       </span>
-    </button>
+    </Button>
   </div>
 </template>

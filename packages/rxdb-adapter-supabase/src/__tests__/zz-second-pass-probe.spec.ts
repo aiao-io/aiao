@@ -8,6 +8,7 @@ import { RxDBAdapterSupabase } from '../RxDBAdapterSupabase.js';
 import { SupabaseRepository } from '../SupabaseRepository.js';
 import { SupabaseTreeRepository } from '../SupabaseTreeRepository.js';
 import { SIGNED_IN_TOKEN } from './realtime-test-tokens.js';
+import { syncedInstanceFields } from './synced-instance.js';
 
 class FakeTreeEntity {
   id = '';
@@ -19,7 +20,7 @@ function createRxdb(entities: EntityType[] = []): RxDB {
   const metadata = entities.map(entity => getEntityMetadata(entity));
   return {
     context: { userId: 'test-user', clientId: 'local-client' },
-    config: { entities },
+    ...syncedInstanceFields(entities),
     schemaManager: {
       getEntityType: vi.fn(
         (name: string, namespace: string) =>
@@ -35,7 +36,8 @@ function createRxdb(entities: EntityType[] = []): RxDB {
   } as unknown as RxDB;
 }
 
-function createAdapter(clientOverrides: Record<string, unknown> = {}, entities: EntityType[] = []) {
+// 默认一个经 Supabase 同步的 Todo：适配器只在实例里有实体经它同步时订阅变更、放行日志同步（US-238）
+function createAdapter(clientOverrides: Record<string, unknown> = {}, entities: EntityType[] = [Todo]) {
   return new RxDBAdapterSupabase(createRxdb(entities), {
     // 订阅私有频道前适配器会先 realtime.setAuth()（US-225），桩客户端默认给一个
     client: {

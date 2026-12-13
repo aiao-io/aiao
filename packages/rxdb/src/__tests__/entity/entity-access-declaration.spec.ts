@@ -108,7 +108,7 @@ describe('US-029 读取作用域与规则', () => {
   it('作用域键前缀缺省为空串', () => {
     const metadata = transitionMetadata(options('Shelf', { access: { scope: { property: 'tenantId' } } }));
 
-    expect(getEntityAccessScope(metadata)).toEqual({ property: 'tenantId', prefix: '' });
+    expect(getEntityAccessScope(metadata)).toEqual({ kind: 'property', property: 'tenantId', prefix: '' });
   });
 
   it('规则形式与简写分得开', () => {
@@ -119,7 +119,7 @@ describe('US-029 读取作用域与规则', () => {
       })
     );
 
-    expect(getEntityAccessScope(metadata)).toEqual({ property: 'tenantId', prefix: 'tenant:' });
+    expect(getEntityAccessScope(metadata)).toEqual({ kind: 'property', property: 'tenantId', prefix: 'tenant:' });
     expect(getEntityPermissionRule(metadata, 'update')).toEqual({ requires: 'edit' });
     expect(getEntityPermissionRule(metadata, 'create')).toBeUndefined();
     expect(getEntityPermissionRule(metadata, 'delete')).toBeUndefined();
@@ -141,7 +141,7 @@ describe('US-029 AC#3 按操作就近继承，access 随继承', () => {
     );
 
     expect(meta.permissions).toEqual({ create: 'both', update: { requires: 'edit' }, delete: { requires: 'edit' } });
-    expect(getEntityAccessScope(meta)).toEqual({ property: 'tenantId', prefix: 'tenant:' });
+    expect(getEntityAccessScope(meta)).toEqual({ kind: 'property', property: 'tenantId', prefix: 'tenant:' });
     expect(validateEntityMetadata(meta, LOCAL_SYNC)).toEqual([]);
   });
 
@@ -156,7 +156,7 @@ describe('US-029 AC#3 按操作就近继承，access 随继承', () => {
       [parent]
     );
 
-    expect(getEntityAccessScope(meta)).toEqual({ property: 'ownerKey', prefix: 'user:' });
+    expect(getEntityAccessScope(meta)).toEqual({ kind: 'property', property: 'ownerKey', prefix: 'user:' });
   });
 
   it('装饰器路径同样按原型链继承', () => {
@@ -177,7 +177,7 @@ describe('US-029 AC#3 按操作就近继承，access 随继承', () => {
       update: { requires: 'edit' },
       delete: { requires: 'edit' }
     });
-    expect(getEntityAccessScope(metadata)).toEqual({ property: 'tenantId', prefix: 'tenant:' });
+    expect(getEntityAccessScope(metadata)).toEqual({ kind: 'property', property: 'tenantId', prefix: 'tenant:' });
   });
 });
 
