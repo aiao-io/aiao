@@ -31,7 +31,8 @@ async function agentSessionRoute(request: Request, env: EdgeEnvironment): Promis
 
 async function apiRoute(request: Request, env: EdgeEnvironment, path: string): Promise<Response> {
   if (path.startsWith('/bff/auth/')) return authRoute(request, env);
-  if (path === '/api/agent/config') return request.method === 'GET' ? agentConfig(env) : methodNotAllowed('GET');
+  if (path === '/api/agent/config')
+    return request.method === 'GET' ? agentConfig(env, request) : methodNotAllowed('GET');
   if (path === '/api/agent/session') return agentSessionRoute(request, env);
   return Response.json({ error: 'not_found' }, { status: 404 });
 }

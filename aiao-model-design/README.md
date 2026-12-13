@@ -28,7 +28,7 @@ Worker 接口：
 | `POST /bff/auth/signout`  | 退出当前登录                                                  | 清除会话 cookie             |
 | `GET /health`             | Worker 健康检查                                               | `{ "ok": true }`            |
 
-浏览器拿到会话令牌后，用 `@trigger.dev/sdk/chat` 的 `TriggerChatTransport` 直接连实例的会话流；写入接口检查同源，令牌只能读写该会话。未配置 Trigger.dev 或未登录时，设计器禁用 AI 入口并说明原因。迁移前的本地 AI 会话只读展示。
+浏览器拿到会话令牌后，用 `@trigger.dev/sdk/chat` 的 `TriggerChatTransport` 直接连实例的会话流；写入接口检查同源，令牌只能读写该会话。未配置 Trigger.dev 或未登录时，设计器禁用 AI 入口并说明原因。公网上的 Worker 配了开发环境密钥（`tr_dev_`）时，`/api/agent/config` 与 `/api/agent/session` 返回 503，见[部署](#部署)。迁移前的本地 AI 会话只读展示。
 
 ## 智能体
 
@@ -152,6 +152,19 @@ pnpm nx run aiao-model-design-agent:deploy -- --profile self-hosted
 
 部署前会先跑 agent 的测试与类型检查。
 
+### 智能体（Trigger.dev Cloud）
+
+不自建实例时用 Trigger.dev Cloud（`https://api.trigger.dev`）。先 `trigger login --profile default` 登录，在项目 **Production** 环境的环境变量里配置 `DEEPSEEK_API_KEY`（以及需要时的 `AGENT_MODEL`、`DEEPSEEK_BASE_URL`），再部署：
+
+```bash
+export TRIGGER_PROJECT_REF=proj_xxx
+pnpm nx run aiao-model-design-agent:deploy -- --profile default
+```
+
+`trigger deploy` 不指定环境时部署到 Production。不要在 `--` 后写 `--env`：它与 Nx `run-commands` 自己的 `env` 选项重名，Nx 会报 `Property 'env' does not match the schema`。`AGENT_MODEL` 必须写成 `provider:model`（如 `deepseek:deepseek-flash`），缺少 `provider:` 时每一轮都会在解析模型时抛错。
+
+部署后 `trigger projects list --profile default` 里该项目的 Production 一栏应有版本号，不能是 `Not deployed`：没有部署版本时，会话创建的 run 没有地方执行。
+
 ### Worker（Cloudflare）
 
 同一个 Worker 托管 web 的静态资源、认证和会话签发。先检查构建和 Worker 打包：
@@ -160,7 +173,7 @@ pnpm nx run aiao-model-design-agent:deploy -- --profile self-hosted
 pnpm nx run aiao-model-design-api:build
 ```
 
-在自己的 Cloudflare 账号登录并写入四个服务端 secret（`TRIGGER_SECRET_KEY` 用实例生产环境的密钥）：
+在自己的 Cloudflare 账号登录并写入四个服务端 secret。`TRIGGER_SECRET_KEY` 必须是**部署了智能体的那个项目的 Production 环境密钥**（实例或 Cloud 控制台的 API keys 页，`tr_prod_` 开头），Cloud 的 `TRIGGER_API_URL` 为 `https://api.trigger.dev`：
 
 ```bash
 pnpm --dir aiao-model-design/apps/api exec wrangler login
@@ -172,6 +185,14 @@ pnpm nx run aiao-model-design-api:deploy
 ```
 
 Worker 名称为 `aiao-model-design`。部署后访问 `/health`、`/api/agent/config`、`/login.html` 和 `/model-designer/canvas` 验证。不要把真实值写进 `wrangler.jsonc`。
+
+不要给线上 Worker 配开发环境密钥（`tr_dev_`）：开发环境的 run 只有本机 `trigger dev` 会话执行，线上用它时会话照常创建、AI 却一直没有反应，十分钟后 run 以 TTL 过期。Worker 只在本机回环地址（`localhost`、`127.0.0.1`）上接受开发环境密钥，其他地址上 `/api/agent/config` 与 `/api/agent/session` 返回 503 并说明原因。
+
+部署后的 AI 冒烟：`/api/agent/config` 返回 `enabled: true`；登录后在设计器里发一条消息，再确认 Production 里出现该会话的 run 且不是 `EXPIRED`：
+
+```bash
+pnpm --dir aiao-model-design/apps/agent exec trigger runs list --profile default --project-ref "$TRIGGER_PROJECT_REF" --env prod --task model-designer
+```
 
 ## 验证
 

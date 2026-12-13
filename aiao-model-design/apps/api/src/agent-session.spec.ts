@@ -8,13 +8,15 @@ const env: AgentEnvironment = { TRIGGER_SECRET_KEY: 'tr_secret', TRIGGER_API_URL
 const user = 'b1946ac9-2b4f-4a47-9c3e-7e6f1a0c5d21';
 const chatId = `md-${user}-0b5f2c8a-1d2e-4f3a-9b8c-7d6e5f4a3b2c`;
 
-function sessionRequest(body: unknown): Request {
-  return new Request('https://designer.example/api/agent/session', {
+function sessionRequest(body: unknown, origin = 'https://designer.example'): Request {
+  return new Request(`${origin}/api/agent/session`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: typeof body === 'string' ? body : JSON.stringify(body)
   });
 }
+
+const configRequest = (origin = 'https://designer.example') => new Request(`${origin}/api/agent/config`);
 
 beforeEach(() => {
   vi.stubGlobal('fetch', upstream);
@@ -34,7 +36,8 @@ describe('agentConfig', () => {
       import assert from 'node:assert/strict';
       const { agentConfig } = await import(process.argv[1]);
       const path = 'https://trigger.example.com/' + '/'.repeat(1_000_000) + 'segment';
-      const response = agentConfig({ TRIGGER_SECRET_KEY: 'fixture-secret', TRIGGER_API_URL: path + '////' });
+      const request = new Request('https://designer.example/api/agent/config');
+      const response = agentConfig({ TRIGGER_SECRET_KEY: 'fixture-secret', TRIGGER_API_URL: path + '////' }, request);
       assert.equal((await response.json()).apiUrl, path);
     `;
     await promisify(execFile)(
@@ -47,7 +50,7 @@ describe('agentConfig', () => {
   }, 10000);
 
   it('配置齐全时返回实例地址与任务 ID，不含密钥', async () => {
-    const response = agentConfig(env);
+    const response = agentConfig(env, configRequest());
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await response.json()).toEqual({ enabled: true, apiUrl: 'https://trigger.example.com', task: AGENT_TASK });
   });
@@ -57,8 +60,73 @@ describe('agentConfig', () => {
     ['缺少实例地址', { TRIGGER_SECRET_KEY: 'tr_secret' }],
     ['值为空白', { TRIGGER_SECRET_KEY: ' ', TRIGGER_API_URL: ' ' }]
   ])('%s时不可用', async (_name, config) => {
-    expect(await agentConfig(config).json()).toEqual({ enabled: false });
+    expect(await agentConfig(config, configRequest()).json()).toEqual({ enabled: false });
   });
+});
+
+describe('开发环境密钥', () => {
+  const developmentKey = 'tr_dev_sk_0123456789abcdefghij';
+  const development: AgentEnvironment = { ...env, TRIGGER_SECRET_KEY: developmentKey };
+
+  it('部署在公网的 Worker 拒绝：它创建的 run 没有 worker 执行，只会等到 TTL 过期', async () => {
+    const response = agentConfig(development, configRequest());
+    expect(response.status).toBe(503);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toMatchObject({
+      type: 'server',
+      status: 503,
+      message: expect.stringContaining('development environment key')
+    });
+  });
+
+  it('响应不泄漏密钥', async () => {
+    expect(await agentConfig(development, configRequest()).text()).not.toContain(developmentKey);
+    const session = await startAgentSession(sessionRequest({ chatId }), development, user);
+    expect(await session.text()).not.toContain(developmentKey);
+  });
+
+  it.each([
+    'http://localhost:8788',
+    'http://127.0.0.1:8788',
+    'http://127.1.2.3:8788',
+    'http://[::1]:8788',
+    'http://designer.localhost:4400',
+    'http://localhost.:8788',
+    'http://designer.localhost.:4400'
+  ])('本机 %s 上的 `nx dev` 允许：本地 `trigger dev` 会话会执行 run', async origin => {
+    expect(await agentConfig(development, configRequest(origin)).json()).toEqual({
+      enabled: true,
+      apiUrl: 'https://trigger.example.com',
+      task: AGENT_TASK
+    });
+    expect((await startAgentSession(sessionRequest({ chatId }, origin), development, user)).status).toBe(200);
+  });
+
+  it.each([
+    'https://designer.example',
+    'https://aiao-model-design.aiao.io',
+    'https://127.0.0.1.evil.example',
+    'https://localhost.evil.example',
+    'http://10.0.0.5:8788'
+  ])('%s 不是本机回环地址，按公网处理', async origin => {
+    expect(agentConfig(development, configRequest(origin)).status).toBe(503);
+  });
+
+  it('签发会话同样拒绝，且不调用实例', async () => {
+    const response = await startAgentSession(sessionRequest({ chatId }), development, user);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ type: 'server', status: 503 });
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it.each(['tr_prod_0123456789abcdefghij', 'tr_stg_0123456789abcdefghij', 'tr_preview_0123456789abcdefghij'])(
+    '非开发环境密钥 %s 在公网照常签发',
+    async key => {
+      const production: AgentEnvironment = { ...env, TRIGGER_SECRET_KEY: key };
+      expect(agentConfig(production, configRequest()).status).toBe(200);
+      expect((await startAgentSession(sessionRequest({ chatId }), production, user)).status).toBe(200);
+    }
+  );
 });
 
 describe('startAgentSession', () => {

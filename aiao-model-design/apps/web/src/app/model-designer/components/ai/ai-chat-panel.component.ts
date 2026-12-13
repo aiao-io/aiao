@@ -303,8 +303,10 @@ export class AiChatPanelComponent {
   /** 阻塞消息 */
   protected readonly blockingMessage = computed(() => {
     const notice = this.notice();
-    if (notice) return this.t().ai[NOTICE_KEYS[notice]];
-    return this.awaitingAnswer() ? this.t().ai.awaitingAnswer : '';
+    if (!notice) return this.awaitingAnswer() ? this.t().ai.awaitingAnswer : '';
+    const message = this.t().ai[NOTICE_KEYS[notice]];
+    const detail = this.noticeDetail();
+    return notice === 'unavailable' && detail ? `${message}: ${detail}` : message;
   });
 
   /** 是否可以发送（停止中不允许发送） */
@@ -320,6 +322,9 @@ export class AiChatPanelComponent {
 
   /** AI 入口不可用的原因；为空时可以发送 */
   readonly notice = input<AgentNotice>(null);
+
+  /** 「服务不可用」时网关给出的具体原因，追加在提示后面 */
+  readonly noticeDetail = input<string | null>(null);
 
   /** 当前轮在等用户回答提问 */
   readonly awaitingAnswer = input(false);

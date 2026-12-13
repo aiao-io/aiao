@@ -239,15 +239,18 @@ describe('AgentConversationService', () => {
     const service = setup({ gateway: override === undefined ? gateway : (override as AgentGateway | null) });
     await ready(service);
     expect(service.notice()).toBe(expected);
+    expect(service.noticeDetail()).toBeNull();
   });
 
-  it('网关报错时说明不可用', async () => {
+  it('网关报错时说明不可用，并带上网关给出的原因', async () => {
     gateway.config = async () => {
       throw new Error('down');
     };
     const service = setup();
     await ready(service);
     expect(service.availability()).toEqual({ kind: 'unavailable', message: 'down' });
+    expect(service.notice()).toBe('unavailable');
+    expect(service.noticeDetail()).toBe('down');
   });
 
   it('新会话连接本人的 chatId，发送时带上快照，工具输出写进 AI 分支并在轮末保存', async () => {

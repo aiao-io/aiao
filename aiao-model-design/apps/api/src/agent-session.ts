@@ -9,6 +9,8 @@ export const AGENT_TASK = 'model-designer';
 
 const CHAT_ID_PATTERN = /^md-[A-Za-z0-9_-]+$/;
 const NO_STORE = { 'cache-control': 'no-store' };
+/** Trigger.dev 开发环境密钥的前缀，覆盖 `tr_dev_…` 与新版 `tr_dev_sk_…`。 */
+const DEVELOPMENT_KEY_PREFIX = 'tr_dev_';
 
 interface AgentConfig {
   apiUrl: string;
@@ -29,11 +31,33 @@ function failure(type: string, message: string, status: number): Response {
   return Response.json({ type, message, status }, { status, headers: NO_STORE });
 }
 
+/** 本机回环地址：`nx dev` 的 Worker 只会在这里被访问；主机名末尾的点（`localhost.`）是同一个地址。 */
+function isLoopback(url: URL): boolean {
+  const host = url.hostname.replace(/\.$/, '');
+  return host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(host);
+}
+
+/**
+ * 开发环境密钥创建的 run 只有本机的 `trigger dev` 会话在执行。
+ *
+ * 部署在公网的 Worker 用它，会话照常创建、令牌照常签发，run 却永远排不上 worker，十分钟后以 TTL 过期，
+ * 用户只看到 AI 没有反应。所以公网上直接拒绝，把原因摆在配置接口里。
+ */
+function developmentKeyProblem(config: AgentConfig, request: Request): string | null {
+  if (!config.secret.startsWith(DEVELOPMENT_KEY_PREFIX) || isLoopback(new URL(request.url))) return null;
+  return (
+    'TRIGGER_SECRET_KEY is a development environment key: its runs only start while a local `trigger dev` ' +
+    'session is attached. A deployed Worker needs the production environment key of the project the agent is deployed to.'
+  );
+}
+
 /** 设计器据此决定是否启用 AI 入口，以及会话流连接哪个实例。 */
-export function agentConfig(env: AgentEnvironment): Response {
+export function agentConfig(env: AgentEnvironment, request: Request): Response {
   const config = configOf(env);
-  const body = config ? { enabled: true, apiUrl: config.apiUrl, task: AGENT_TASK } : { enabled: false };
-  return Response.json(body, { headers: NO_STORE });
+  if (!config) return Response.json({ enabled: false }, { headers: NO_STORE });
+  const problem = developmentKeyProblem(config, request);
+  if (problem) return failure('server', problem, 503);
+  return Response.json({ enabled: true, apiUrl: config.apiUrl, task: AGENT_TASK }, { headers: NO_STORE });
 }
 
 async function readChatId(request: Request): Promise<string | null> {
@@ -85,6 +109,8 @@ export async function startAgentSession(request: Request, env: AgentEnvironment,
   if (!chatId.startsWith(prefix)) return failure('unauthorized', 'Chat belongs to another user', 403);
   const config = configOf(env);
   if (!config) return failure('server', 'Model agent is not configured', 503);
+  const problem = developmentKeyProblem(config, request);
+  if (problem) return failure('server', problem, 503);
   const upstream = await createSession(config, chatId);
   if (upstream?.status === 409) return failure('conflict', 'Agent session is closed', 409);
   if (!upstream?.ok) return failure('server', 'Agent session service is unavailable', 502);

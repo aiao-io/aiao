@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: MODEL-EPIC-001
 created: 2026-11-11
-updated: 2026-11-15
+updated: 2026-12-13
 tags: [worker, trigger-dev, deploy, auth]
 dependsOn: []
 capabilities: []
@@ -35,21 +35,23 @@ capabilities: []
 
 ## 验收标准
 
-| #   | 前置条件                                      | 操作                                               | 预期结果                                                                                                       | 状态 |
-| --- | --------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | Worker 未配置 `TRIGGER_SECRET_KEY` 或实例地址 | 请求 `GET /api/agent/config`                       | 返回 `{ enabled: false }`，不暴露任何密钥                                                                      | ✅   |
-| 2   | 已配置                                        | 请求 `GET /api/agent/config`                       | 返回实例地址与任务 ID `model-designer`                                                                         | ✅   |
-| 3   | 未登录                                        | `POST /api/agent/session`                          | 401，不调用 Trigger.dev                                                                                        | ✅   |
-| 4   | 已登录，`chatId` 属于本人                     | `POST /api/agent/session`                          | Worker 以密钥调用实例的 `POST /api/v1/sessions`（externalId 为 `chatId`、`trigger: preload`），只返回会话令牌  | ✅   |
-| 5   | 已登录，`chatId` 前缀不是本人用户 ID          | `POST /api/agent/session`                          | 403，不调用 Trigger.dev                                                                                        | ✅   |
-| 6   | 实例不可达或返回错误                          | `POST /api/agent/session`                          | 502，错误信息不含密钥                                                                                          | ✅   |
-| 7   | 跨站页面                                      | 向 `/api/agent/session` 发写请求                   | 403，沿用同源检查                                                                                              | ✅   |
-| 8   | 旧客户端                                      | 请求 `/api/ai/model/generate` 或 `/chat`           | 404，Worker 环境不再声明模型密钥                                                                               | ✅   |
-| 9   | 本地                                          | 运行 Worker 的类型检查、测试（覆盖率 ≥ 80%）与打包 | 全部通过                                                                                                       | ✅   |
-| 10  | 自建实例已部署智能体                          | 真实浏览器登录后发送第一条消息                     | 会话创建成功，回复从实例的会话流到达（真实环境）                                                               | ✅   |
-| 11  | 自建实例                                      | 按 README 部署智能体                               | 部署成功；部署镜像里的索引与运行进程能加载 `trigger.config.ts`（项目 ref 由 CLI 覆盖占位值，配置不读环境变量） | ✅   |
+| #   | 前置条件                                      | 操作                                                       | 预期结果                                                                                                                                                            | 状态 |
+| --- | --------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 1   | Worker 未配置 `TRIGGER_SECRET_KEY` 或实例地址 | 请求 `GET /api/agent/config`                               | 返回 `{ enabled: false }`，不暴露任何密钥                                                                                                                           | ✅   |
+| 2   | 已配置                                        | 请求 `GET /api/agent/config`                               | 返回实例地址与任务 ID `model-designer`                                                                                                                              | ✅   |
+| 3   | 未登录                                        | `POST /api/agent/session`                                  | 401，不调用 Trigger.dev                                                                                                                                             | ✅   |
+| 4   | 已登录，`chatId` 属于本人                     | `POST /api/agent/session`                                  | Worker 以密钥调用实例的 `POST /api/v1/sessions`（externalId 为 `chatId`、`trigger: preload`），只返回会话令牌                                                       | ✅   |
+| 5   | 已登录，`chatId` 前缀不是本人用户 ID          | `POST /api/agent/session`                                  | 403，不调用 Trigger.dev                                                                                                                                             | ✅   |
+| 6   | 实例不可达或返回错误                          | `POST /api/agent/session`                                  | 502，错误信息不含密钥                                                                                                                                               | ✅   |
+| 7   | 跨站页面                                      | 向 `/api/agent/session` 发写请求                           | 403，沿用同源检查                                                                                                                                                   | ✅   |
+| 8   | 旧客户端                                      | 请求 `/api/ai/model/generate` 或 `/chat`                   | 404，Worker 环境不再声明模型密钥                                                                                                                                    | ✅   |
+| 9   | 本地                                          | 运行 Worker 的类型检查、测试（覆盖率 ≥ 80%）与打包         | 全部通过                                                                                                                                                            | ✅   |
+| 10  | 自建实例已部署智能体                          | 真实浏览器登录后发送第一条消息                             | 会话创建成功，回复从实例的会话流到达（真实环境）                                                                                                                    | ✅   |
+| 11  | 自建实例                                      | 按 README 部署智能体                                       | 部署成功；部署镜像里的索引与运行进程能加载 `trigger.config.ts`（项目 ref 由 CLI 覆盖占位值，配置不读环境变量）                                                      | ✅   |
+| 12  | 公网 Worker，密钥是开发环境密钥（`tr_dev_`）  | `GET /api/agent/config` 或已登录 `POST /api/agent/session` | 503 并说明应换 Production 环境密钥，不调用实例，响应不含密钥；设计器的 AI 面板显示这条原因（开发环境的 run 只有本机 `trigger dev` 会话执行，线上会排队到 TTL 过期） | ✅   |
+| 13  | 本机回环地址上的 `nx dev` Worker              | 同上                                                       | 开发环境密钥照常可用；`tr_prod_`、`tr_stg_`、`tr_preview_` 密钥在任何地址上都不受影响                                                                               | ✅   |
 
-验收证据入口：`apps/api/src/agent-session.spec.ts`、`apps/api/src/edge/router.spec.ts`（模拟 fetch）、`apps/api/scripts/test-worker.mjs`（wrangler 本地运行时 + 出站代理 + Chromium）、`aiao-model-design-api:build`。#10 已在本机自建实例上用真实 Chromium 和本地 Supabase 账号验收：会话签发成功，回复经实例 S2 会话流到达，并在画布写入 Customer。#11 由实例上的真实部署验收。汇总见[验收台账](../../verification-report.md)。
+验收证据入口：`apps/api/src/agent-session.spec.ts`、`apps/api/src/edge/router.spec.ts`（模拟 fetch；#12、#13）、`agent-conversation.service.spec.ts` 与 `ai-chat-panel.component.spec.ts`（#12 的原因显示）、`apps/api/scripts/test-worker.mjs`（wrangler 本地运行时 + 出站代理 + Chromium）、`aiao-model-design-api:build`。#10 已在本机自建实例上用真实 Chromium 和本地 Supabase 账号验收：会话签发成功，回复经实例 S2 会话流到达，并在画布写入 Customer。#11 由实例上的真实部署验收。汇总见[验收台账](../../verification-report.md)。
 
 ## 技术笔记
 

@@ -16,6 +16,7 @@ import type { AiOperationState } from '../../../services/ai-state.types';
 function createComponent(overrides?: {
   operationState?: AiOperationState;
   notice?: AgentNotice;
+  noticeDetail?: string | null;
   awaitingAnswer?: boolean;
   activeSessionId?: string;
 }) {
@@ -23,10 +24,12 @@ function createComponent(overrides?: {
     const c = new AiChatPanelComponent();
     const opState = signal<AiOperationState>(overrides?.operationState ?? 'idle');
     const notice = signal<AgentNotice>(overrides?.notice ?? null);
+    const noticeDetail = signal<string | null>(overrides?.noticeDetail ?? null);
     const awaitingAnswer = signal(overrides?.awaitingAnswer ?? false);
     const activeSession = signal<string | undefined>(overrides?.activeSessionId);
     Object.defineProperty(c, 'operationState', { value: opState, writable: false });
     Object.defineProperty(c, 'notice', { value: notice, writable: false });
+    Object.defineProperty(c, 'noticeDetail', { value: noticeDetail, writable: false });
     Object.defineProperty(c, 'awaitingAnswer', { value: awaitingAnswer, writable: false });
     Object.defineProperty(c, 'activeSessionId', { value: activeSession, writable: false });
     return { component: c, opState, notice, awaitingAnswer, activeSession };
@@ -79,6 +82,23 @@ describe('AiChatPanelComponent', () => {
       ['read-only', DEFAULT_TRANSLATIONS.ai.noticeReadOnly]
     ] as const)('should explain the %s notice', (notice, message) => {
       const { component } = createComponent({ notice });
+      expect(component['blockingMessage']()).toBe(message);
+    });
+
+    it('should append the gateway reason to the unavailable notice', () => {
+      const { component } = createComponent({ notice: 'unavailable', noticeDetail: 'development environment key' });
+      expect(component['blockingMessage']()).toBe(
+        `${DEFAULT_TRANSLATIONS.ai.noticeUnavailable}: development environment key`
+      );
+    });
+
+    it.each([
+      ['loading', DEFAULT_TRANSLATIONS.ai.noticeLoading],
+      ['unconfigured', DEFAULT_TRANSLATIONS.ai.noticeUnconfigured],
+      ['signed-out', DEFAULT_TRANSLATIONS.ai.noticeSignedOut],
+      ['read-only', DEFAULT_TRANSLATIONS.ai.noticeReadOnly]
+    ] as const)('should not append a reason to the %s notice', (notice, message) => {
+      const { component } = createComponent({ notice, noticeDetail: 'ignored' });
       expect(component['blockingMessage']()).toBe(message);
     });
 

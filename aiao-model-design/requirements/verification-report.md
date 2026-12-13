@@ -10,6 +10,7 @@
 | MODEL-US-002 #1～8         | 模拟 fetch                           | [agent-session.spec.ts](../apps/api/src/agent-session.spec.ts)、[router.spec.ts](../apps/api/src/edge/router.spec.ts)                                                                                                                           | 通过：配置、未登录、本人与他人的 `chatId`、实例故障、跨站写入、旧接口 404                                   |
 | MODEL-US-002 #4、#5、#8    | 真实 Worker 运行时                   | [test-worker.mjs](../apps/api/scripts/test-worker.mjs)：wrangler 本地运行时，经出站代理访问模拟的 Supabase 与 Trigger.dev，Chromium 走登录流程                                                                                                  | 通过                                                                                                        |
 | MODEL-US-002 #9            | 类型检查 / 测试 / 打包               | `aiao-model-design-api` 的 `typecheck`、`test`、`build`                                                                                                                                                                                         | 通过；api 2 个文件 59 例（语句 100%、分支 97.94%），Worker 打包 11.48 KiB                                   |
+| MODEL-US-002 #12、#13      | 模拟 fetch                           | [agent-session.spec.ts](../apps/api/src/agent-session.spec.ts)「开发环境密钥」、[router.spec.ts](../apps/api/src/edge/router.spec.ts)：公网地址拒绝开发环境密钥并返回 503，本机回环地址与 `tr_prod_` / `tr_stg_` / `tr_preview_` 密钥不受影响   | 通过；api 2 个文件 80 例；AI 面板显示网关原因见 web 的会话服务与面板单测                                    |
 | MODEL-US-101 #1～10        | 纯函数 / 离线智能体                  | `aiao-model-design-agent:test` 与 `aiao-model-design-model-ops:test`：[chat.spec.ts](../apps/agent/src/chat.spec.ts)（`mockChatAgent` + `MockLanguageModelV4`）、工具、模型解析、私有包测试；各自的 `typecheck`                                 | 通过；agent 6 个文件 52 例（语句 93.07%、分支 82.95%）、model-ops 5 个文件 21 例（语句 98.05%、分支 88.2%） |
 | MODEL-US-101 #12           | 离线智能体                           | [client-data.spec.ts](../apps/agent/src/client-data.spec.ts)；[chat.spec.ts](../apps/agent/src/chat.spec.ts) 的「会话预热」：不带 clientData 启动                                                                                               | 通过                                                                                                        |
 | MODEL-US-102 #1、#2、#4～7 | 假传输 + 真实 SQLite                 | [agent-conversation.service.spec.ts](../apps/web/src/app/model-designer/__tests__/services/agent-conversation.service.spec.ts)、[agent-model-store.spec.ts](../apps/web/src/app/model-designer/__tests__/integration/agent-model-store.spec.ts) | 通过                                                                                                        |
@@ -101,3 +102,26 @@
 - 执行 `pnpm nx run aiao-model-design-web-e2e:e2e --output-style=stream` 通过。测试使用 Web 生产构建产物和 Chromium，验证设计器入口、创建实体、刷新后从 IndexedDB 恢复实体，以及切换到表格视图。
 - `aiao-model-design:verify` 已接入 `aiao-model-design-web-e2e:e2e`，后续产品聚合门禁会自动执行这条浏览器 smoke test。
 - 当前 Web 单元测试为 66 个测试文件、627 个测试；覆盖率为语句 80.03%、分支 64.33%、函数 77.90%、行 82.93%。本轮补充了表格记录构建、单元格变更、表格列定义、画布同步、表格 Shell 与设计器状态服务测试，产品门禁已通过，分支与函数覆盖率债务仍待继续收敛。
+
+## 2026-12-13 线上 AI 无法执行：复盘与修复
+
+线上设计器（`aiao-model-design.aiao.io`）的画布、表格与登录都正常，登录后 AI 建模却没有任何回应。排查在 Trigger.dev Cloud（项目 `test`，`proj_ileswxbjqspiwsjvtqor`）与 Cloudflare 上做：
+
+- `GET /api/agent/config` 返回 `enabled: true`、`apiUrl: https://api.trigger.dev`，Worker 的 `TRIGGER_SECRET_KEY` 等 secret 都在，所以界面上看不出任何异常。
+- Development 环境有 3 条 `model-designer` run，标签是设计器的会话，全部 `EXPIRED`（`Run expired because the TTL (10m) was reached`），没有版本也没有开始时间；Production 没有任何 run，项目的 Production 一栏是 `Not deployed`。
+- Production 环境变量里 `AGENT_MODEL=deepseek-v4-flash`：缺少 `provider:` 前缀，`resolveModel` 会抛「模型规格应写成 provider:model」。
+
+三处叠在一起：Worker 配的是 **Development** 环境密钥，会话创建的 run 只在开发环境排队，等不到本机的 `trigger dev`；Production 从没部署过智能体；就算换成 Production 密钥，第一轮也会因为模型规格错误而失败。
+
+处理（线上，2026-12-13 12:31～12:35（UTC+8），本机 `default` profile 与 wrangler 登录态）：
+
+| 步骤                                                                                                   | 结果                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `trigger env set AGENT_MODEL deepseek:deepseek-flash --env prod`                                       | 旧值 `deepseek-v4-flash` 已换掉                                                                                                                            |
+| `pnpm nx run aiao-model-design-agent:deploy -- --profile default`                                      | 部署 `20261213.1`（node-24），Production 不再是 `Not deployed`                                                                                             |
+| Worker 的 `TRIGGER_SECRET_KEY` 换成该项目 Production 环境密钥（`wrangler secret put`，值不落盘不回显） | 新 Worker 版本 `212564ff-…` 已 100% 发布；`/api/agent/config` 仍返回 `enabled: true`                                                                       |
+| 冒烟：用 Production 密钥按 Worker 的方式建会话，再用 `TriggerChatTransport` 发一轮建模请求             | 会话 201、`pendingVersion=false`；run 在 Production 以 `20261213.1` 执行，`add_entities`、`validate_model` 输出与助手回复到达，一轮 6.8 s；冒烟 run 已取消 |
+
+没有覆盖的：用线上真实账号登录后在设计器里发消息的浏览器复核。这需要生产 Supabase 账号，按 README 的「部署后的 AI 冒烟」由维护者做一次，并确认 Production 里出现该会话的 run 且不是 `EXPIRED`。
+
+代码侧同步补了两处，防止同类问题再无声出现（MODEL-US-002 #12、#13）：公网上的 Worker 配了 `tr_dev_` 开发环境密钥时，`/api/agent/config` 与 `/api/agent/session` 返回 503 并说明原因，只有本机回环地址允许开发环境密钥；README 补了 Trigger.dev Cloud 的部署步骤，并注明：经 Nx 部署时不能在 `--` 后写 `--env`（与 `run-commands` 自己的 `env` 选项重名，报 `Property 'env' does not match the schema`），`trigger deploy` 默认就是 Production。守卫随 PR 合并后需要重新部署 Worker 才在线上生效。

@@ -158,6 +158,12 @@ export class AgentConversationService {
     return availability === 'ready' ? null : availability;
   });
 
+  /** AI 入口「不可用」时网关给出的原因，例如 Worker 配了不能用的密钥；其余状态为空 */
+  readonly noticeDetail = computed<string | null>(() => {
+    const availability = this.#availability();
+    return availability.kind === 'unavailable' ? availability.message : null;
+  });
+
   constructor() {
     effect(() => {
       const designId = this.#modelDesign.activeDesign()?.id;

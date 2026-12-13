@@ -73,6 +73,20 @@ describe('只暴露智能体会话签发和必要认证', () => {
     expect(response.status).toBe(405);
     expect(response.headers.get('allow')).toBe('GET');
   });
+  it('公网上的 Worker 拒绝开发环境密钥：配置与签发都返回 503，且不请求实例', async () => {
+    const development = { ...env, TRIGGER_SECRET_KEY: 'tr_dev_sk_0123456789abcdefghij' };
+    const config = await run(request('/api/agent/config'), development);
+    expect(config.status).toBe(503);
+    expect(await config.text()).not.toContain('tr_dev_sk_0123456789abcdefghij');
+    const session = await run(post('/api/agent/session', { chatId }, { cookie: 'access_token=user-jwt' }), development);
+    expect(session.status).toBe(503);
+    expect(triggerCalls()).toHaveLength(0);
+  });
+  it('本机开发的 Worker 允许开发环境密钥', async () => {
+    const development = { ...env, TRIGGER_SECRET_KEY: 'tr_dev_sk_0123456789abcdefghij' };
+    const config = await run(new Request('http://127.0.0.1:8788/api/agent/config'), development);
+    expect(await config.json()).toMatchObject({ enabled: true });
+  });
   it('只接受 POST 会话请求', async () => {
     const response = await run(request('/api/agent/session'));
     expect(response.status).toBe(405);
