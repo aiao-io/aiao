@@ -2,7 +2,7 @@
 id: MODEL-EPIC-001
 status: Done
 startDate: 2026-11-11
-targetDate: 2026-11-15
+targetDate: 2026-12-14
 owner: jimmy
 ---
 
@@ -20,6 +20,7 @@ owner: jimmy
 - [x] 设计器接入持久会话，工具产出幂等写入 AI 分支，刷新可续（[MODEL-US-102](../stories/agent/MODEL-US-102-designer-durable-session.md)）。
 - [x] 两轮之间的手动修改回读给智能体（[MODEL-US-103](../stories/agent/MODEL-US-103-manual-edit-readback.md)）。
 - [x] 需求不清时先提问再建模（[MODEL-US-104](../stories/agent/MODEL-US-104-clarifying-questions.md)）。
+- [x] AI 面板打开即可对话，按发生顺序呈现回复与操作，在面板里审阅、合并或丢弃 AI 的修改（[MODEL-US-105](../stories/agent/MODEL-US-105-chat-panel-experience.md)）。
 
 ## 故事
 
@@ -31,6 +32,7 @@ owner: jimmy
 - [MODEL-US-102 设计器接入持久会话](../stories/agent/MODEL-US-102-designer-durable-session.md) (High)
 - [MODEL-US-103 手动修改回读](../stories/agent/MODEL-US-103-manual-edit-readback.md) (Medium)
 - [MODEL-US-104 需求澄清提问](../stories/agent/MODEL-US-104-clarifying-questions.md) (Medium)
+- [MODEL-US-105 AI 对话面板体验](../stories/agent/MODEL-US-105-chat-panel-experience.md) (High)
 
 ## 非目标
 

@@ -70,6 +70,69 @@
         }
       }
     },
+    "build-agent-fixture": {
+      "executor": "@angular/build:application",
+      "cache": true,
+      "inputs": ["production", "^production", "{projectRoot}/src/e2e-fixture/**/*"],
+      "outputs": ["{options.outputPath}"],
+      "defaultConfiguration": "production",
+      "metadata": {
+        "description": "AI 面板浏览器测试与本地预览用的构建：src/app/agent-providers.ts 经 fileReplacements 换成 src/e2e-fixture/ 的脚本化智能体，不连 Worker 与 Trigger.dev；从不部署"
+      },
+      "options": {
+        "outputPath": "dist/aiao-model-design/apps/web-agent-fixture",
+        "browser": "aiao-model-design/apps/web/src/main.ts",
+        "tsConfig": "aiao-model-design/apps/web/tsconfig.app.json",
+        "inlineStyleLanguage": "scss",
+        "externalDependencies": ["node:http2"],
+        "allowedCommonJsDependencies": [
+          "@google-cloud/precise-date",
+          "@jsonhero/path",
+          "@vercel/oidc",
+          "cssfontparser",
+          "debug",
+          "eventemitter3",
+          "geobuf",
+          "geojson-dissolve",
+          "gifuct-js",
+          "humanize-duration",
+          "lodash/get",
+          "lottie-web",
+          "mousetrap",
+          "pbf",
+          "pdf",
+          "simplify-geojson"
+        ],
+        "assets": [
+          {
+            "glob": "**/*",
+            "input": "aiao-model-design/apps/web/public"
+          },
+          {
+            "glob": "*.wasm",
+            "input": "node_modules/@subframe7536/sqlite-wasm/dist",
+            "output": "sqlite-wasm"
+          }
+        ],
+        "styles": ["aiao-model-design/apps/web/src/styles.scss"],
+        "fileReplacements": [
+          {
+            "replace": "aiao-model-design/apps/web/src/app/agent-providers.ts",
+            "with": "aiao-model-design/apps/web/src/e2e-fixture/agent-providers.ts"
+          }
+        ]
+      },
+      "configurations": {
+        "production": {
+          "outputHashing": "all"
+        },
+        "development": {
+          "optimization": false,
+          "extractLicenses": false,
+          "sourceMap": true
+        }
+      }
+    },
     "dev": {
       "executor": "@angular/build:dev-server",
       "continuous": true,
@@ -100,6 +163,10 @@
         "migration": {
           "buildTarget": "aiao-model-design-web:build:development",
           "port": 4201
+        },
+        "agent-fixture": {
+          "buildTarget": "aiao-model-design-web:build-agent-fixture:development",
+          "port": 4430
         }
       },
       "options": {

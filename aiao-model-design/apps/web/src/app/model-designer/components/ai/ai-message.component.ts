@@ -1,191 +1,137 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
-import { AlertCircle, Bot, Check, Copy, Loader2, LucideAngularModule, User } from 'lucide-angular';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+  ViewEncapsulation
+} from '@angular/core';
+import { Check, CircleCheck, Copy, LucideAngularModule } from 'lucide-angular';
 import { MODEL_DESIGNER_TRANSLATIONS } from '../../i18n/translations';
+import type { ChatAnswer, ChatMessageBlock, ChatMessageItem } from './ai-chat.types';
+import { fillTemplate } from './ai-format';
 import { renderAiMarkdown } from './ai-markdown';
+import { AiToolGroupComponent } from './ai-tool-group.component';
 
-/** 一次工具调用在消息里的卡片 */
-export interface ChatToolCard {
-  id: string;
-  /** 工具名，界面按翻译表显示 */
-  name: string;
-  state: 'running' | 'done' | 'failed';
-  /** 成功时的摘要或失败原因 */
-  summary: string;
-}
-
-/** 智能体向用户提出的问题 */
-export interface ChatQuestion {
-  toolCallId: string;
-  question: string;
-  options: { id: string; label: string; description?: string }[];
-  /** 已选择的选项文字；未回答时为空 */
-  answer?: string;
-}
-
-/** 用户对提问的回答 */
-export interface ChatAnswer {
-  toolCallId: string;
-  optionId: string;
-  label: string;
-}
-
-/** 消息数据结构 */
-export interface ChatMessageItem {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  createdAt?: string;
-  isStreaming?: boolean;
-  tools?: ChatToolCard[];
-  question?: ChatQuestion;
-}
+/** 渲染用的内容块：正文先转成受限 Markdown HTML。 */
+type RenderedBlock = Exclude<ChatMessageBlock, { kind: 'text' }> | { kind: 'text'; id: string; html: string };
 
 /**
  * AI 消息组件
  *
- * 使用角色头像、Markdown 内容和消息级复制操作，流式消息保留实时光标。
+ * 用户消息是右侧气泡，按原文显示；助手消息不加头像与气泡，按发生顺序排列正文、操作组与提问，
+ * 本轮进行中时在末尾写明此刻在做什么。复制按钮常驻，触屏设备也能用。
  */
 @Component({
   selector: 'lib-ai-message',
-  imports: [LucideAngularModule],
+  imports: [LucideAngularModule, AiToolGroupComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <article
-      class="group flex w-full gap-3"
-      [attr.aria-label]="isUser() ? t().ai.userRole : t().ai.assistantRole"
-      [class.flex-row-reverse]="isUser()"
-    >
-      <div
-        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
-        [class.bg-base-200]="!isUser()"
-        [class.bg-primary]="isUser()"
-        [class.text-primary-content]="isUser()"
-        [class.text-primary]="!isUser()"
-      >
-        @if (isUser()) {
-          <lucide-icon [img]="UserIcon" aria-hidden="true" size="16" />
-        } @else {
-          <lucide-icon [img]="BotIcon" aria-hidden="true" size="16" />
-        }
+    @if (isUser()) {
+      <div class="flex justify-end">
+        <div
+          class="bg-base-200 text-base-content max-w-[88%] rounded-2xl rounded-br-md px-3.5 py-2 text-sm leading-6 break-words whitespace-pre-wrap"
+          [attr.aria-label]="t().ai.userRole"
+          [textContent]="message().content"
+          [title]="messageTime()"
+          data-role="user"
+        ></div>
       </div>
-
-      <div class="flex max-w-[92%] min-w-0 flex-1 flex-col" [class.items-end]="isUser()">
-        <div class="text-base-content/50 mb-1 flex items-center gap-2 px-1 text-[11px]">
-          <span class="font-medium">{{ isUser() ? t().ai.userRole : t().ai.assistantRole }}</span>
-          @if (messageTime(); as time) {
-            <time [attr.datetime]="message().createdAt">{{ time }}</time>
+    } @else {
+      <article
+        class="flex min-w-0 flex-col gap-2"
+        [attr.aria-busy]="message().isStreaming ? 'true' : null"
+        [attr.aria-label]="t().ai.assistantRole"
+        data-role="assistant"
+      >
+        @for (block of blocks(); track block.id) {
+          @switch (block.kind) {
+            @case ('text') {
+              <div
+                class="ai-message-content text-sm leading-6 break-words"
+                [innerHTML]="block.html"
+                data-block="text"
+              ></div>
+            }
+            @case ('tools') {
+              <lib-ai-tool-group [live]="!!message().isStreaming" [tools]="block.tools" data-block="tools" />
+            }
+            @case ('question') {
+              <fieldset
+                class="border-primary/25 bg-primary/5 rounded-xl border px-3 pt-1 pb-3"
+                [attr.aria-label]="block.question.question"
+                data-block="question"
+              >
+                <legend class="px-1 text-sm font-medium">{{ block.question.question }}</legend>
+                @if (block.question.answer; as answered) {
+                  <p class="flex items-start gap-2 text-sm">
+                    <lucide-icon class="text-success mt-1 shrink-0" [img]="AnsweredIcon" aria-hidden="true" size="14" />
+                    <span class="text-base-content/60 shrink-0">{{ t().ai.answered }}</span>
+                    <span class="min-w-0 font-medium break-words">{{ answered }}</span>
+                  </p>
+                } @else {
+                  <div class="flex flex-col gap-2">
+                    @for (option of block.question.options; track option.id) {
+                      <button
+                        class="btn btn-outline btn-sm h-auto min-h-9 w-full flex-col items-start gap-0 py-1.5 text-left font-normal"
+                        [disabled]="answerDisabled()"
+                        (click)="
+                          answer.emit({
+                            toolCallId: block.question.toolCallId,
+                            optionId: option.id,
+                            label: option.label
+                          })
+                        "
+                        type="button"
+                      >
+                        <span class="font-medium">{{ option.label }}</span>
+                        @if (option.description) {
+                          <span class="text-xs opacity-70">{{ option.description }}</span>
+                        }
+                      </button>
+                    }
+                  </div>
+                  <p class="text-base-content/55 mt-2 text-xs">{{ t().ai.questionHint }}</p>
+                }
+              </fieldset>
+            }
           }
-        </div>
+        }
 
-        @if (message().content || message().isStreaming) {
-          <div
-            class="min-w-0 rounded-2xl px-4 py-3 text-sm leading-6 shadow-sm"
-            [attr.aria-live]="message().isStreaming ? 'polite' : null"
-            [class.bg-base-200]="!isUser()"
-            [class.bg-primary]="isUser()"
-            [class.rounded-tl-md]="!isUser()"
-            [class.rounded-tr-md]="isUser()"
-            [class.text-primary-content]="isUser()"
-          >
-            @if (message().content) {
-              <div class="ai-message-content" [innerHTML]="renderedContent()"></div>
-            } @else {
-              <span class="inline-flex items-center gap-1" aria-label="{{ t().ai.generating }}">
-                <span class="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.2s]"></span>
-                <span class="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:-0.1s]"></span>
-                <span class="h-1.5 w-1.5 animate-bounce rounded-full bg-current"></span>
-              </span>
-            }
-            @if (message().isStreaming && message().content) {
-              <span class="ml-1 inline-block animate-pulse align-baseline">▍</span>
-            }
+        @if (activityLabel(); as label) {
+          <div class="text-base-content/60 flex items-center gap-2 text-xs" role="status">
+            <span class="loading loading-dots loading-xs" aria-hidden="true"></span>
+            <span>{{ label }}</span>
           </div>
         }
 
-        @if (message().tools?.length) {
-          <ul class="mt-2 flex w-full flex-col gap-1" [attr.aria-label]="t().ai.toolCalls">
-            @for (tool of message().tools; track tool.id) {
-              <li
-                class="border-base-300 bg-base-100 flex items-start gap-2 rounded-lg border px-2.5 py-1.5 text-xs"
-                [attr.data-state]="tool.state"
-              >
-                @switch (tool.state) {
-                  @case ('running') {
-                    <lucide-icon class="mt-0.5 shrink-0 animate-spin" [img]="LoaderIcon" aria-hidden="true" size="13" />
-                  }
-                  @case ('done') {
-                    <lucide-icon class="text-success mt-0.5 shrink-0" [img]="CheckIcon" aria-hidden="true" size="13" />
-                  }
-                  @case ('failed') {
-                    <lucide-icon class="text-error mt-0.5 shrink-0" [img]="AlertIcon" aria-hidden="true" size="13" />
-                  }
-                }
-                <div class="min-w-0">
-                  <span class="font-medium">{{ t().ai.tools[tool.name] ?? tool.name }}</span>
-                  @if (tool.summary) {
-                    <p class="text-base-content/65 break-words whitespace-pre-line">{{ tool.summary }}</p>
-                  }
-                </div>
-              </li>
-            }
-          </ul>
-        }
-
-        @if (message().question; as question) {
-          <fieldset
-            class="border-primary/30 bg-primary/5 mt-2 w-full rounded-xl border p-3"
-            [disabled]="!!question.answer || answerDisabled()"
-          >
-            <legend class="px-1 text-sm font-medium">{{ question.question }}</legend>
-            <div class="flex flex-col gap-2">
-              @for (option of question.options; track option.id) {
-                <button
-                  class="btn btn-sm h-auto min-h-9 flex-col items-start gap-0 py-1.5 text-left"
-                  [class.btn-outline]="question.answer !== option.label"
-                  [class.btn-primary]="question.answer === option.label"
-                  (click)="answer.emit({ toolCallId: question.toolCallId, optionId: option.id, label: option.label })"
-                  type="button"
-                >
-                  <span>{{ option.label }}</span>
-                  @if (option.description) {
-                    <span class="text-xs font-normal opacity-70">{{ option.description }}</span>
-                  }
-                </button>
-              }
-            </div>
-          </fieldset>
-        }
-
-        @if (message().content && !message().isStreaming) {
-          <div
-            class="mt-1 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
-          >
+        @if (!message().isStreaming && message().content) {
+          <div class="text-base-content/45 -mt-1 flex items-center gap-2 text-[11px]">
             <button
-              class="btn btn-ghost btn-xs text-base-content/60 h-7 min-h-7 gap-1 px-2"
+              class="btn btn-ghost btn-xs text-base-content/55 hover:text-base-content h-6 min-h-6 gap-1 px-1.5 font-normal"
               [attr.aria-label]="copied() ? t().ai.copiedMessage : t().ai.copyMessage"
-              [title]="copied() ? t().ai.copiedMessage : t().ai.copyMessage"
               (click)="onCopy()"
               type="button"
             >
-              @if (copied()) {
-                <lucide-icon [img]="CheckIcon" aria-hidden="true" size="13" />
-                {{ t().ai.copiedMessage }}
-              } @else {
-                <lucide-icon [img]="CopyIcon" aria-hidden="true" size="13" />
-                {{ t().ai.copyMessage }}
-              }
+              <lucide-icon [img]="copied() ? CheckIcon : CopyIcon" aria-hidden="true" size="12" />
+              {{ copied() ? t().ai.copiedMessage : t().ai.copyMessage }}
             </button>
+            @if (messageTime(); as time) {
+              <time [attr.datetime]="message().createdAt">{{ time }}</time>
+            }
           </div>
         }
-      </div>
-    </article>
+      </article>
+    }
   `,
+  // 正文是 innerHTML 插进来的元素，不带组件的样式作用域属性：仿真封装下这些选择器一个也匹配不上
+  // （列表没有圆点、段落没有间距）。所以不封装，选择器都以 .ai-message-content 开头，不会影响别处。
+  encapsulation: ViewEncapsulation.None,
+  host: { class: 'block' },
   styles: [
     `
-      :host {
-        display: block;
-      }
-
       .ai-message-content :where(p) {
         margin: 0 0 0.65rem;
       }
@@ -194,11 +140,15 @@ export interface ChatMessageItem {
         margin-bottom: 0;
       }
 
-      .ai-message-content :where(h3) {
-        margin: 0 0 0.5rem;
+      .ai-message-content :where(h3, h4, h5) {
+        margin: 0.75rem 0 0.4rem;
         font-size: 0.95rem;
-        font-weight: 700;
+        font-weight: 600;
         line-height: 1.45;
+      }
+
+      .ai-message-content :where(:first-child) {
+        margin-top: 0;
       }
 
       .ai-message-content :where(ul, ol) {
@@ -220,36 +170,37 @@ export interface ChatMessageItem {
 
       .ai-message-content :where(blockquote) {
         margin: 0.5rem 0;
-        border-left: 3px solid color-mix(in srgb, currentColor 35%, transparent);
+        border-left: 3px solid color-mix(in srgb, currentColor 25%, transparent);
         padding-left: 0.75rem;
         opacity: 0.85;
       }
 
       .ai-message-content :where(code) {
         border-radius: 0.35rem;
-        background: color-mix(in srgb, currentColor 12%, transparent);
-        padding: 0.12rem 0.35rem;
+        background: color-mix(in srgb, currentColor 9%, transparent);
+        padding: 0.1rem 0.35rem;
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 0.88em;
+        font-size: 0.86em;
       }
 
       .ai-message-content :where(pre) {
+        margin: 0.5rem 0;
         max-width: 100%;
         overflow-x: auto;
-        border-radius: 0.65rem;
-        background: color-mix(in srgb, currentColor 10%, transparent);
-        padding: 0.75rem;
+        border-radius: 0.6rem;
+        background: color-mix(in srgb, currentColor 7%, transparent);
+        padding: 0.7rem 0.8rem;
       }
 
       .ai-message-content :where(pre code) {
         display: block;
-        overflow-x: auto;
         background: transparent;
         padding: 0;
         white-space: pre;
       }
 
       .ai-message-content :where(a) {
+        color: var(--color-primary);
         text-decoration: underline;
         text-underline-offset: 2px;
       }
@@ -258,16 +209,31 @@ export interface ChatMessageItem {
 })
 export class AiMessageComponent {
   protected readonly t = inject(MODEL_DESIGNER_TRANSLATIONS);
-  protected readonly UserIcon = User;
-  protected readonly BotIcon = Bot;
   protected readonly CopyIcon = Copy;
   protected readonly CheckIcon = Check;
-  protected readonly LoaderIcon = Loader2;
-  protected readonly AlertIcon = AlertCircle;
+  protected readonly AnsweredIcon = CircleCheck;
   protected readonly copied = signal(false);
 
   protected readonly isUser = computed(() => this.message().role === 'user');
-  protected readonly renderedContent = computed(() => renderAiMarkdown(this.message().content));
+
+  /** 内容块；旧会话没有块，整段正文当作一块 */
+  protected readonly blocks = computed<RenderedBlock[]>(() => {
+    const message = this.message();
+    const blocks = message.blocks ?? [{ kind: 'text', id: message.id, text: message.content }];
+    return blocks.map(block =>
+      block.kind === 'text' ? { kind: 'text', id: block.id, html: renderAiMarkdown(block.text) } : block
+    );
+  });
+
+  protected readonly activityLabel = computed(() => {
+    const activity = this.message().activity;
+    if (!activity) return '';
+    const ai = this.t().ai;
+    return activity.kind === 'tool' ?
+        fillTemplate(ai.toolRunning, { tool: ai.tools[activity.name] ?? activity.name })
+      : ai.thinking;
+  });
+
   protected readonly messageTime = computed(() => {
     const createdAt = this.message().createdAt;
     if (!createdAt) return '';
@@ -277,7 +243,7 @@ export class AiMessageComponent {
 
   readonly message = input.required<ChatMessageItem>();
 
-  /** 生成中或已提交时禁用提问的选项 */
+  /** 生成中时禁用提问的选项 */
   readonly answerDisabled = input(false);
 
   /** 用户选择了提问的一个选项 */

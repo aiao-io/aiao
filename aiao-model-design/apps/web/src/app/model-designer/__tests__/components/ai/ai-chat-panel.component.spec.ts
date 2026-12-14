@@ -1,263 +1,215 @@
 import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
-import { describe, expect, it, vi } from 'vitest';
-
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { describe, expect, it } from 'vitest';
 import { AiChatPanelComponent } from '../../../components/ai/ai-chat-panel.component';
-import { DEFAULT_TRANSLATIONS, MODEL_DESIGNER_TRANSLATIONS } from '../../../i18n/translations';
-import type { AgentNotice } from '../../../services/agent-conversation.service';
-import type { AiOperationState } from '../../../services/ai-state.types';
+import type { ChatMessageItem } from '../../../components/ai/ai-chat.types';
+import type { ChatSessionItem } from '../../../components/ai/ai-session-list.component';
+import { MODEL_DESIGNER_TRANSLATIONS } from '../../../i18n/translations';
+import { ZH_TRANSLATIONS } from '../../../i18n/zh';
 
-/**
- * Angular 21 JIT (Vitest/happy-dom) 不支持 signal inputs 的模板绑定测试（NG0303），
- * 采用 class-level 测试：通过 Object.defineProperty 覆盖 InputSignal 为可写 signal，
- * 验证 computed signals 和方法逻辑。DOM 渲染测试由 E2E 覆盖。
- */
+const ai = ZH_TRANSLATIONS.ai;
 
-function createComponent(overrides?: {
-  operationState?: AiOperationState;
-  notice?: AgentNotice;
-  noticeDetail?: string | null;
-  awaitingAnswer?: boolean;
-  activeSessionId?: string;
-}) {
-  return TestBed.runInInjectionContext(() => {
-    const c = new AiChatPanelComponent();
-    const opState = signal<AiOperationState>(overrides?.operationState ?? 'idle');
-    const notice = signal<AgentNotice>(overrides?.notice ?? null);
-    const noticeDetail = signal<string | null>(overrides?.noticeDetail ?? null);
-    const awaitingAnswer = signal(overrides?.awaitingAnswer ?? false);
-    const activeSession = signal<string | undefined>(overrides?.activeSessionId);
-    Object.defineProperty(c, 'operationState', { value: opState, writable: false });
-    Object.defineProperty(c, 'notice', { value: notice, writable: false });
-    Object.defineProperty(c, 'noticeDetail', { value: noticeDetail, writable: false });
-    Object.defineProperty(c, 'awaitingAnswer', { value: awaitingAnswer, writable: false });
-    Object.defineProperty(c, 'activeSessionId', { value: activeSession, writable: false });
-    return { component: c, opState, notice, awaitingAnswer, activeSession };
+const sessions: ChatSessionItem[] = [
+  { id: 's1', name: '博客模型', lastUsedAt: '2026-12-14T08:00:00.000Z' },
+  { id: 's2', name: '订单模型', lastUsedAt: '2026-12-13T08:00:00.000Z' }
+];
+
+const messages: ChatMessageItem[] = [
+  { id: 'u1', role: 'user', content: '设计一个博客' },
+  { id: 'a1', role: 'assistant', content: '好的', blocks: [{ kind: 'text', id: 'a1-0', text: '好的' }] }
+];
+
+const OUTPUTS = [
+  'sendMessage',
+  'abortGeneration',
+  'retryRequest',
+  'newChat',
+  'selectSession',
+  'deleteSession',
+  'answerQuestion',
+  'refreshAgent',
+  'confirmMerge',
+  'discardChanges',
+  'dismissOutcome',
+  'closePanel'
+] as const;
+
+function render(inputs: Record<string, unknown> = {}) {
+  TestBed.configureTestingModule({
+    imports: [AiChatPanelComponent],
+    providers: [{ provide: MODEL_DESIGNER_TRANSLATIONS, useValue: signal(ZH_TRANSLATIONS) }]
   });
+  const fixture = TestBed.createComponent(AiChatPanelComponent);
+  for (const [key, value] of Object.entries({ sessions, ...inputs })) fixture.componentRef.setInput(key, value);
+  fixture.detectChanges();
+  document.body.append(fixture.nativeElement);
+  const events: string[] = [];
+  const view = fixture.componentInstance as unknown as Record<
+    string,
+    { subscribe(fn: (value: unknown) => void): void }
+  >;
+  for (const name of OUTPUTS) {
+    view[name].subscribe(value => events.push(value === undefined ? name : `${name}:${JSON.stringify(value)}`));
+  }
+  const host = fixture.nativeElement as HTMLElement;
+  return { fixture, host, events };
+}
+
+function button(host: HTMLElement, name: string): HTMLButtonElement {
+  const found = [...host.querySelectorAll('button')].find(
+    item => item.getAttribute('aria-label') === name || item.textContent?.trim() === name
+  );
+  if (!found) throw new Error(`没有找到按钮「${name}」`);
+  return found;
+}
+
+function click(fixture: ComponentFixture<unknown>, target: HTMLElement) {
+  target.click();
+  fixture.detectChanges();
 }
 
 describe('AiChatPanelComponent', () => {
-  beforeEach(() => {
-    TestBed.configureTestingModule({
-      providers: [{ provide: MODEL_DESIGNER_TRANSLATIONS, useValue: signal(DEFAULT_TRANSLATIONS) }]
-    });
+  it('没有活跃会话时直接是可输入的新对话，头部只有一层', () => {
+    const { host } = render();
+    expect(host.querySelectorAll('header')).toHaveLength(1);
+    expect(host.querySelector('header h2')?.textContent?.trim()).toBe(ai.newChat);
+    expect(host.querySelector('lib-ai-empty-state')).not.toBeNull();
+    expect((host.querySelector('textarea') as HTMLTextAreaElement).disabled).toBe(false);
+    expect(host.querySelector(`a[aria-label="${ai.account}"]`)?.getAttribute('href')).toBe('/login.html');
   });
 
-  describe('canInput computed', () => {
-    it('should return true when idle', () => {
-      const { component } = createComponent({ operationState: 'idle' });
-      expect(component['canInput']()).toBe(true);
-    });
-
-    it('should return true when previewing', () => {
-      const { component } = createComponent({ operationState: 'previewing' });
-      expect(component['canInput']()).toBe(true);
-    });
-
-    it('should return false when generating', () => {
-      const { component } = createComponent({ operationState: 'generating' });
-      expect(component['canInput']()).toBe(false);
-    });
-
-    it.each(['loading', 'unconfigured', 'signed-out', 'unavailable', 'read-only'] as const)(
-      'should return false when notice is %s',
-      notice => {
-        const { component } = createComponent({ notice });
-        expect(component['canInput']()).toBe(false);
-      }
-    );
-
-    it('should return false while a question awaits an answer', () => {
-      const { component } = createComponent({ awaitingAnswer: true });
-      expect(component['canInput']()).toBe(false);
-    });
+  it('点建议填进输入框并聚焦，发送后发出消息', () => {
+    const { fixture, host, events } = render({ entityCount: 0 });
+    click(fixture, button(host, ai.suggestionBlog));
+    const textarea = host.querySelector('textarea') as HTMLTextAreaElement;
+    expect(textarea.value).toBe(ai.suggestionBlog);
+    expect(document.activeElement).toBe(textarea);
+    click(fixture, button(host, ai.send));
+    expect(events).toEqual([`sendMessage:${JSON.stringify(ai.suggestionBlog)}`]);
   });
 
-  describe('blockingMessage computed', () => {
-    it.each([
-      ['loading', DEFAULT_TRANSLATIONS.ai.noticeLoading],
-      ['unconfigured', DEFAULT_TRANSLATIONS.ai.noticeUnconfigured],
-      ['signed-out', DEFAULT_TRANSLATIONS.ai.noticeSignedOut],
-      ['unavailable', DEFAULT_TRANSLATIONS.ai.noticeUnavailable],
-      ['read-only', DEFAULT_TRANSLATIONS.ai.noticeReadOnly]
-    ] as const)('should explain the %s notice', (notice, message) => {
-      const { component } = createComponent({ notice });
-      expect(component['blockingMessage']()).toBe(message);
-    });
+  it('对话记录在面板内切换：选会话后回到对话，返回按钮回到对话', () => {
+    const { fixture, host, events } = render();
+    click(fixture, button(host, ai.history));
+    expect(host.querySelector('header h2')?.textContent?.trim()).toBe(ai.history);
+    expect(host.querySelector('lib-ai-session-list')).not.toBeNull();
+    expect(host.querySelector('textarea')).toBeNull();
 
-    it('should append the gateway reason to the unavailable notice', () => {
-      const { component } = createComponent({ notice: 'unavailable', noticeDetail: 'development environment key' });
-      expect(component['blockingMessage']()).toBe(
-        `${DEFAULT_TRANSLATIONS.ai.noticeUnavailable}: development environment key`
-      );
-    });
+    click(fixture, button(host, ai.backToChat));
+    expect(host.querySelector('lib-ai-session-list')).toBeNull();
 
-    it.each([
-      ['loading', DEFAULT_TRANSLATIONS.ai.noticeLoading],
-      ['unconfigured', DEFAULT_TRANSLATIONS.ai.noticeUnconfigured],
-      ['signed-out', DEFAULT_TRANSLATIONS.ai.noticeSignedOut],
-      ['read-only', DEFAULT_TRANSLATIONS.ai.noticeReadOnly]
-    ] as const)('should not append a reason to the %s notice', (notice, message) => {
-      const { component } = createComponent({ notice, noticeDetail: 'ignored' });
-      expect(component['blockingMessage']()).toBe(message);
-    });
-
-    it('should ask to answer the pending question first', () => {
-      const { component } = createComponent({ awaitingAnswer: true });
-      expect(component['blockingMessage']()).toBe(DEFAULT_TRANSLATIONS.ai.awaitingAnswer);
-    });
-
-    it('should return empty string when no blocking condition', () => {
-      const { component } = createComponent();
-      expect(component['blockingMessage']()).toBe('');
-    });
+    click(fixture, button(host, ai.history));
+    click(fixture, host.querySelector('[data-session="s2"] button') as HTMLButtonElement);
+    expect(events).toEqual(['selectSession:"s2"']);
+    expect(host.querySelector('lib-ai-session-list')).toBeNull();
   });
 
-  describe('canSend computed', () => {
-    it('should return false when input is empty', () => {
-      const { component } = createComponent();
-      expect(component['canSend']()).toBe(false);
-    });
-
-    it('should return false when input is whitespace only', () => {
-      const { component } = createComponent();
-      component['inputValue'].set('   ');
-      expect(component['canSend']()).toBe(false);
-    });
-
-    it('should return true when input has content and canInput', () => {
-      const { component } = createComponent();
-      component['inputValue'].set('Create a blog');
-      expect(component['canSend']()).toBe(true);
-    });
-
-    it('should return false when input has content but the agent is unavailable', () => {
-      const { component } = createComponent({ notice: 'signed-out' });
-      component['inputValue'].set('Create a blog');
-      expect(component['canSend']()).toBe(false);
-    });
+  it('新对话与关闭按钮', () => {
+    const { fixture, host, events } = render({ activeSessionId: 's1', messages });
+    expect(host.querySelector('header h2')?.textContent?.trim()).toBe('博客模型');
+    click(fixture, button(host, ai.newChat));
+    click(fixture, button(host, ai.closePanel));
+    expect(events).toEqual(['newChat', 'closePanel']);
   });
 
-  describe('onSend method', () => {
-    it('should emit sendMessage with trimmed value', () => {
-      const { component } = createComponent();
-      let emitted: string | undefined;
-      component.sendMessage.subscribe((v: string) => (emitted = v));
-
-      component['inputValue'].set('  Create a blog  ');
-      component['onSend']();
-
-      expect(emitted).toBe('Create a blog');
-    });
-
-    it('should clear input after sending', () => {
-      const { component } = createComponent();
-      component.sendMessage.subscribe(() => void 0);
-      component['inputValue'].set('Hello');
-      component['onSend']();
-
-      expect(component['inputValue']()).toBe('');
-    });
-
-    it('should not emit when input is empty', () => {
-      const { component } = createComponent();
-      let emitted = false;
-      component.sendMessage.subscribe(() => (emitted = true));
-
-      component['inputValue'].set('');
-      component['onSend']();
-
-      expect(emitted).toBe(false);
-    });
+  it('有消息时显示消息列表', () => {
+    const { host } = render({ activeSessionId: 's1', messages });
+    expect(host.querySelectorAll('lib-ai-message')).toHaveLength(2);
+    expect(host.querySelector('lib-ai-empty-state')).toBeNull();
   });
 
-  describe('composition and suggestions', () => {
-    it('should not submit while a Chinese input method is composing', () => {
-      const { component } = createComponent();
-      let emitted = false;
-      component.sendMessage.subscribe(() => (emitted = true));
-      component['inputValue'].set('模型');
-      component['onCompositionStart']();
-      component['onEnterKey'](new KeyboardEvent('keydown', { key: 'Enter' }));
-
-      expect(emitted).toBe(false);
+  it('一轮失败时显示原因与重试，AI 分支存在时也显示', () => {
+    const { fixture, host, events } = render({
+      activeSessionId: 's1',
+      messages,
+      turnError: '模型服务超时',
+      operationState: 'previewing',
+      hasPendingChanges: true
     });
-
-    it('should expose empty-state suggestions for the single conversation entry', () => {
-      const { component } = createComponent();
-
-      expect(component['promptSuggestions']()).toEqual([
-        DEFAULT_TRANSLATIONS.ai.suggestionGenerateModel,
-        DEFAULT_TRANSLATIONS.ai.suggestionRefineEntity,
-        DEFAULT_TRANSLATIONS.ai.suggestionExplainModel
-      ]);
-    });
-
-    it('should fill the input when a suggestion is selected', () => {
-      const { component } = createComponent();
-      component['onSuggestion']('解释当前模型');
-
-      expect(component['inputValue']()).toBe('解释当前模型');
-    });
+    const alert = host.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain(ai.turnFailed);
+    expect(alert.textContent).toContain('模型服务超时');
+    click(fixture, button(host, ai.retry));
+    expect(events).toEqual(['retryRequest']);
   });
 
-  describe('onEnterKey method', () => {
-    it('should send on plain Enter when canSend', () => {
-      const { component } = createComponent();
-      let emitted = false;
-      component.sendMessage.subscribe(() => (emitted = true));
-      component['inputValue'].set('test');
-
-      const event = new KeyboardEvent('keydown', { key: 'Enter', shiftKey: false });
-      const preventDefaultSpy = vi.spyOn(event, 'preventDefault');
-      component['onEnterKey'](event);
-
-      expect(emitted).toBe(true);
-      expect(preventDefaultSpy).toHaveBeenCalled();
-    });
-
-    it('should not send on Shift+Enter', () => {
-      const { component } = createComponent();
-      let emitted = false;
-      component.sendMessage.subscribe(() => (emitted = true));
-      component['inputValue'].set('test');
-
-      const event = new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true });
-      component['onEnterKey'](event);
-
-      expect(emitted).toBe(false);
-    });
+  it('生成中不显示重试；会话服务的错误同样显示', () => {
+    const { host } = render({ turnError: '超时', operationState: 'generating', agentError: '磁盘已满' });
+    expect(host.textContent).toContain('磁盘已满');
+    expect([...host.querySelectorAll('button')].some(item => item.textContent?.trim() === ai.retry)).toBe(false);
   });
 
-  describe('onInput method', () => {
-    it('should update inputValue from event target', () => {
-      const { component } = createComponent();
-      const textarea = document.createElement('textarea');
-      textarea.value = 'new text';
-      const event = new Event('input');
-      Object.defineProperty(event, 'target', { value: textarea });
-      component['onInput'](event);
+  it('AI 分支有写入时显示审阅条，生成中禁用合并', () => {
+    const diff = { added: [{ type: 'entity', name: 'Post' }], modified: [], deleted: [] };
+    const idle = render({ hasPendingChanges: true, branchDiff: diff, operationState: 'previewing' });
+    click(idle.fixture, button(idle.host, ai.merge));
+    click(idle.fixture, button(idle.host, ai.discard));
+    expect(idle.events).toEqual(['confirmMerge', 'discardChanges']);
+    TestBed.resetTestingModule();
 
-      expect(component['inputValue']()).toBe('new text');
-    });
+    const busy = render({ hasPendingChanges: true, branchDiff: diff, operationState: 'generating' });
+    expect(button(busy.host, ai.merge).disabled).toBe(true);
   });
 
-  describe('currentView computed', () => {
-    it('should return list when no active session', () => {
-      const { component } = createComponent();
-      expect(component['currentView']()).toBe('list');
-    });
+  it('合并后提示结果，可以关掉', () => {
+    const { fixture, host, events } = render({ reviewOutcome: { kind: 'merged', count: 7 } });
+    expect(host.textContent).toContain('已把 7 项修改合并进模型');
+    click(fixture, button(host, ai.dismiss));
+    expect(events).toEqual(['dismissOutcome']);
+  });
 
-    it('should return chat when active session is set', () => {
-      const { component } = createComponent({ activeSessionId: 'session-1' });
-      expect(component['currentView']()).toBe('chat');
-    });
+  it('生成中输入框可编辑，停止按钮发出停止', () => {
+    const { fixture, host, events } = render({ activeSessionId: 's1', messages, operationState: 'generating' });
+    expect((host.querySelector('textarea') as HTMLTextAreaElement).disabled).toBe(false);
+    click(fixture, button(host, ai.stopGenerating));
+    expect(events).toEqual(['abortGeneration']);
+    expect(button(host, ai.stopping).disabled).toBe(true);
+  });
 
-    it('should switch from chat to list when session is cleared', () => {
-      const { component, activeSession } = createComponent({ activeSessionId: 'session-1' });
-      expect(component['currentView']()).toBe('chat');
-      activeSession.set(undefined);
-      expect(component['currentView']()).toBe('list');
-    });
+  it('AI 入口不可用时空状态说明原因，输入框禁用并以原因作提示', () => {
+    const { host } = render({ notice: 'signed-out' });
+    const textarea = host.querySelector('textarea') as HTMLTextAreaElement;
+    expect(textarea.disabled).toBe(true);
+    expect(textarea.placeholder).toBe(ai.noticeSignedOutTitle);
+    expect(host.querySelector('a[href="/login.html"]')).not.toBeNull();
+  });
+
+  it('旧会话只读：显示消息与说明，输入框禁用', () => {
+    const { host } = render({ activeSessionId: 'legacy-1', messages, notice: 'read-only' });
+    expect(host.querySelectorAll('lib-ai-message')).toHaveLength(2);
+    expect(host.textContent).toContain(ai.noticeReadOnly);
+    expect((host.querySelector('textarea') as HTMLTextAreaElement).disabled).toBe(true);
+  });
+
+  it('提问待回答时输入框提示直接输入回答', () => {
+    const { host } = render({ activeSessionId: 's1', messages, awaitingAnswer: true });
+    expect((host.querySelector('textarea') as HTMLTextAreaElement).placeholder).toBe(ai.answerPlaceholder);
+  });
+
+  it('输入框里的撤销、重做留给文字编辑，不冒泡到设计器的模型撤销', () => {
+    const { host } = render();
+    const seen: string[] = [];
+    const listener = (event: KeyboardEvent) => seen.push(event.key);
+    document.addEventListener('keydown', listener);
+    const textarea = host.querySelector('textarea') as HTMLTextAreaElement;
+    for (const init of [
+      { key: 'z', metaKey: true },
+      { key: 'z', ctrlKey: true, shiftKey: true },
+      { key: 'y', ctrlKey: true },
+      { key: 'j', metaKey: true }
+    ]) {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }));
+    }
+    document.removeEventListener('keydown', listener);
+    expect(seen).toEqual(['j']);
+  });
+
+  it('面板显示出来时聚焦输入框', () => {
+    const { fixture, host } = render({ visible: false });
+    const textarea = host.querySelector('textarea') as HTMLTextAreaElement;
+    expect(document.activeElement).not.toBe(textarea);
+    fixture.componentRef.setInput('visible', true);
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(textarea);
   });
 });

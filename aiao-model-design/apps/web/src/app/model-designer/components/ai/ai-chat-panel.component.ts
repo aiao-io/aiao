@@ -1,318 +1,264 @@
 import {
+  afterNextRender,
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
-  ElementRef,
   inject,
+  Injector,
   input,
+  linkedSignal,
   output,
   signal,
+  untracked,
   viewChild
 } from '@angular/core';
 import {
-  AlertCircle,
   ArrowLeft,
-  Database,
-  Loader2,
+  CircleAlert,
+  CircleCheck,
+  CircleUser,
+  History,
   LucideAngularModule,
-  MessageSquare,
-  Plus,
-  RotateCcw,
-  Send,
-  Sparkles,
-  Square
+  SquarePen,
+  X
 } from 'lucide-angular';
 import { MODEL_DESIGNER_TRANSLATIONS } from '../../i18n/translations';
-import type { AgentNotice } from '../../services/agent-conversation.service';
+import type { AgentNotice, ReviewOutcome } from '../../services/agent-conversation.service';
 import type { BranchDiff } from '../../services/ai-branch.service';
 import type { AiOperationState } from '../../services/ai-state.types';
+import type { ChatAnswer, ChatMessageItem } from './ai-chat.types';
+import { AiComposerComponent } from './ai-composer.component';
+import { AiEmptyStateComponent } from './ai-empty-state.component';
+import { fillTemplate } from './ai-format';
 import { AiMessageListComponent } from './ai-message-list.component';
-import { type ChatAnswer, type ChatMessageItem } from './ai-message.component';
+import { AiReviewBarComponent } from './ai-review-bar.component';
 import { AiSessionListComponent, type ChatSessionItem } from './ai-session-list.component';
-import { BranchManagerComponent, type BranchItem } from './branch-manager.component';
-
-const NOTICE_KEYS = {
-  loading: 'noticeLoading',
-  unconfigured: 'noticeUnconfigured',
-  'signed-out': 'noticeSignedOut',
-  unavailable: 'noticeUnavailable',
-  'read-only': 'noticeReadOnly'
-} as const;
 
 /**
- * AI 对话面板组件
+ * AI 对话面板
  *
- * 参考 NextChat 的工作流组织聊天：会话列表、上下文标题栏、消息工作区、
- * 快捷提示和多行输入工具栏，同时承接模型生成与变更预览的专属能力。
+ * 只有一层头部（会话名、对话记录、新对话、账号、关闭）。没有活跃会话时就是可输入的新对话，
+ * 发送第一条消息时由会话服务建会话；对话记录是面板内的一个视图。输入框上方依次是失败原因、
+ * 合并或丢弃的结果，以及 AI 分支的审阅条。
  */
 @Component({
   selector: 'lib-ai-chat-panel',
-  imports: [LucideAngularModule, AiMessageListComponent, AiSessionListComponent, BranchManagerComponent],
+  imports: [
+    LucideAngularModule,
+    AiComposerComponent,
+    AiEmptyStateComponent,
+    AiMessageListComponent,
+    AiReviewBarComponent,
+    AiSessionListComponent
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (currentView() === 'list') {
-      <section class="bg-base-100 flex min-h-0 flex-1 flex-col">
-        <header class="border-base-300 flex items-center justify-between gap-3 border-b px-4 py-3">
-          <div class="flex min-w-0 items-center gap-3">
-            <div class="bg-primary/10 text-primary flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
-              <lucide-icon [img]="SparklesIcon" aria-hidden="true" size="18" />
-            </div>
-            <div class="min-w-0">
-              <h2 class="truncate text-sm font-semibold">{{ t().ai.sessionList }}</h2>
-              <p class="text-base-content/50 truncate text-xs">{{ t().ai.sessionListHint }}</p>
-            </div>
-          </div>
+    <section class="bg-base-100 flex min-h-0 flex-1 flex-col">
+      <header class="border-base-300 flex h-12 shrink-0 items-center gap-0.5 border-b px-2">
+        @if (view() === 'history') {
           <button
-            class="btn btn-primary btn-sm shrink-0 gap-1"
-            [attr.aria-label]="t().ai.newSession"
-            (click)="createSessionEvent.emit()"
+            class="btn btn-ghost btn-sm btn-square shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            [attr.aria-label]="t().ai.backToChat"
+            [title]="t().ai.backToChat"
+            (click)="showChat()"
             type="button"
           >
-            <lucide-icon [img]="PlusIcon" aria-hidden="true" size="15" />
-            <span class="hidden sm:inline">{{ t().ai.newSession }}</span>
+            <lucide-icon [img]="BackIcon" aria-hidden="true" size="16" />
           </button>
-        </header>
+          <h2 class="min-w-0 flex-1 truncate px-1.5 text-sm font-semibold">{{ t().ai.history }}</h2>
+        } @else {
+          <button
+            class="btn btn-ghost btn-sm btn-square shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            [attr.aria-label]="t().ai.history"
+            [title]="t().ai.history"
+            (click)="view.set('history')"
+            type="button"
+          >
+            <lucide-icon [img]="HistoryIcon" aria-hidden="true" size="16" />
+          </button>
+          <h2 class="min-w-0 flex-1 truncate px-1.5 text-sm font-semibold" [title]="title()">{{ title() }}</h2>
+        }
+        <button
+          class="btn btn-ghost btn-sm btn-square shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+          [attr.aria-label]="t().ai.newChat"
+          [title]="t().ai.newChat"
+          (click)="onNewChat()"
+          type="button"
+        >
+          <lucide-icon [img]="NewChatIcon" aria-hidden="true" size="16" />
+        </button>
+        <a
+          class="btn btn-ghost btn-sm btn-square shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+          [attr.aria-label]="t().ai.account"
+          [title]="t().ai.account"
+          href="/login.html"
+        >
+          <lucide-icon [img]="AccountIcon" aria-hidden="true" size="16" />
+        </a>
+        <button
+          class="btn btn-ghost btn-sm btn-square shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+          [attr.aria-label]="t().ai.closePanel"
+          [title]="t().ai.closePanel"
+          (click)="closePanel.emit()"
+          type="button"
+        >
+          <lucide-icon [img]="CloseIcon" aria-hidden="true" size="16" />
+        </button>
+      </header>
 
-        <div class="border-base-300 bg-base-200/35 border-b px-4 py-3">
-          <div class="text-base-content/65 flex items-center gap-2 text-xs">
-            <lucide-icon [img]="DatabaseIcon" aria-hidden="true" size="14" />
-            <span>{{ t().ai.modelContext }}</span>
-            @if (selectedEntityName()) {
-              <span class="text-base-content/35">·</span>
-              <span class="text-primary truncate font-medium">{{ selectedEntityName() }}</span>
-            }
-          </div>
-        </div>
-
+      @if (view() === 'history') {
         <lib-ai-session-list
           class="min-h-0 flex-1"
           [activeSessionId]="activeSessionId()"
           [sessions]="sessions()"
-          (createSession)="createSessionEvent.emit()"
-          (deleteSession)="deleteSessionEvent.emit($event)"
-          (selectSession)="selectSessionEvent.emit($event)"
+          (deleteSession)="deleteSession.emit($event)"
+          (newChat)="onNewChat()"
+          (selectSession)="onSelectSession($event)"
         />
-      </section>
-    } @else {
-      <section class="bg-base-100 flex min-h-0 flex-1 flex-col">
-        <header class="border-base-300 flex min-w-0 items-center gap-2 border-b px-3 py-2.5">
-          <button
-            class="btn btn-ghost btn-sm btn-square shrink-0"
-            [attr.aria-label]="t().ai.backToSessions"
-            [title]="t().ai.backToSessions"
-            (click)="backToList.emit()"
-            type="button"
-          >
-            <lucide-icon [img]="ArrowLeftIcon" aria-hidden="true" size="16" />
-          </button>
-          <div class="min-w-0 flex-1">
-            <div class="flex min-w-0 items-center gap-2">
-              <h2 class="truncate text-sm font-semibold">{{ currentSessionName() }}</h2>
-              <span class="badge badge-ghost badge-sm hidden shrink-0 gap-1 sm:inline-flex">
-                <lucide-icon [img]="SparklesIcon" aria-hidden="true" size="11" />
-                {{ t().ai.agentLabel }}
-              </span>
-            </div>
-            @if (selectedEntityName()) {
-              <p class="text-base-content/50 truncate text-xs">
-                {{ t().ai.currentEntity }} · {{ selectedEntityName() }}
-              </p>
-            }
-          </div>
-          <button
-            class="btn btn-ghost btn-sm btn-square shrink-0"
-            [attr.aria-label]="t().ai.newSession"
-            [title]="t().ai.newSession"
-            (click)="createSessionEvent.emit()"
-            type="button"
-          >
-            <lucide-icon [img]="PlusIcon" aria-hidden="true" size="16" />
-          </button>
-        </header>
-
-        <lib-ai-message-list
-          class="min-h-0 flex-1"
-          [answerDisabled]="operationState() === 'generating'"
-          [emptyDescription]="t().ai.emptyDescription"
-          [emptyTitle]="t().ai.emptyTitle"
-          [isAborting]="isAborting()"
-          [messages]="messages()"
-          [operationState]="operationState()"
-          [promptSuggestions]="promptSuggestions()"
-          (answer)="answerQuestion.emit($event)"
-          (selectSuggestion)="onSuggestion($event)"
-        />
-
-        @if (operationState() === 'previewing') {
-          <div class="border-base-300 bg-base-200/70 max-h-64 overflow-hidden border-t px-3 py-2">
-            <lib-branch-manager
-              [branchDiff]="branchDiff()"
-              [branches]="branches()"
-              [currentBranchId]="currentBranchId()"
-              (compareBranch)="compareBranch.emit($event)"
-              (confirmMerge)="confirmMerge.emit()"
-              (discardChanges)="discardChanges.emit()"
-              (switchBranch)="onBranchSwitch($event)"
-            />
-          </div>
+      } @else {
+        @if (messages().length > 0 || isGenerating()) {
+          <lib-ai-message-list
+            class="min-h-0 flex-1"
+            [answerDisabled]="isGenerating()"
+            [messages]="messages()"
+            (answer)="answerQuestion.emit($event)"
+          />
+        } @else {
+          <lib-ai-empty-state
+            class="min-h-0 flex-1"
+            [entityCount]="entityCount()"
+            [notice]="notice()"
+            [noticeDetail]="noticeDetail()"
+            [sessions]="sessions()"
+            (retry)="refreshAgent.emit()"
+            (selectSession)="onSelectSession($event)"
+            (selectSuggestion)="onSuggestion($event)"
+            (showHistory)="view.set('history')"
+          />
         }
 
-        <footer class="border-base-300 bg-base-100 border-t p-3">
-          @if (blockingMessage(); as message) {
-            <div class="text-warning mb-2 flex flex-wrap items-center gap-2 text-xs" role="status">
-              <lucide-icon [img]="AlertCircleIcon" aria-hidden="true" size="14" />
-              <span>{{ message }}</span>
-              @if (notice() === 'signed-out') {
-                <a class="link link-primary" href="/login.html">{{ t().ai.signIn }}</a>
-              }
-              @if (notice() === 'unavailable') {
-                <button class="btn btn-ghost btn-xs" (click)="refreshAgent.emit()" type="button">
+        <footer class="flex shrink-0 flex-col gap-2 px-3 pt-1 pb-3">
+          @if (notice() === 'read-only') {
+            <p class="text-base-content/55 px-1 text-xs" role="status">{{ t().ai.noticeReadOnly }}</p>
+          }
+          @if (turnError(); as error) {
+            <div
+              class="border-error/30 bg-error/5 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs"
+              role="alert"
+            >
+              <lucide-icon class="text-error mt-0.5 shrink-0" [img]="AlertIcon" aria-hidden="true" size="14" />
+              <span class="min-w-0 flex-1 leading-5 break-words">{{ t().ai.turnFailed }}{{ error }}</span>
+              @if (!isGenerating()) {
+                <button class="btn btn-outline btn-error btn-xs shrink-0" (click)="retryRequest.emit()" type="button">
                   {{ t().ai.retry }}
                 </button>
               }
             </div>
           }
           @if (agentError(); as error) {
-            <div class="text-error mb-2 flex items-start gap-2 text-xs" role="alert">
-              <lucide-icon class="mt-0.5 shrink-0" [img]="AlertCircleIcon" aria-hidden="true" size="14" />
-              <span class="break-words">{{ t().ai.agentError }}{{ error }}</span>
+            <div
+              class="border-warning/40 bg-warning/5 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs"
+              role="alert"
+            >
+              <lucide-icon class="text-warning mt-0.5 shrink-0" [img]="AlertIcon" aria-hidden="true" size="14" />
+              <span class="min-w-0 flex-1 leading-5 break-words">{{ t().ai.agentError }}{{ error }}</span>
             </div>
           }
-          @if (hasError() && operationState() === 'idle') {
-            <button class="btn btn-outline btn-sm mb-2 w-full gap-2" (click)="retryRequest.emit()" type="button">
-              <lucide-icon [img]="RotateCcwIcon" aria-hidden="true" size="14" />
-              {{ t().ai.retry }}
-            </button>
+          @if (outcomeText(); as text) {
+            <div class="bg-success/10 flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs" role="status">
+              <lucide-icon class="text-success shrink-0" [img]="DoneIcon" aria-hidden="true" size="14" />
+              <span class="min-w-0 flex-1">{{ text }}</span>
+              <button
+                class="btn btn-ghost btn-xs btn-square shrink-0"
+                [attr.aria-label]="t().ai.dismiss"
+                [title]="t().ai.dismiss"
+                (click)="dismissOutcome.emit()"
+                type="button"
+              >
+                <lucide-icon [img]="CloseIcon" aria-hidden="true" size="12" />
+              </button>
+            </div>
           }
-
-          <div class="border-base-300 focus-within:border-primary rounded-2xl border shadow-sm transition-colors">
-            <div class="text-base-content/50 flex items-center gap-2 px-3 pt-2 text-[11px]">
-              <span class="badge badge-ghost badge-xs gap-1">
-                <lucide-icon [img]="SparklesIcon" aria-hidden="true" size="11" />
-                {{ t().ai.agentLabel }}
-              </span>
-              @if (selectedEntityName()) {
-                <span class="truncate">{{ t().ai.currentEntity }}: {{ selectedEntityName() }}</span>
-              }
-              <span class="ml-auto hidden shrink-0 sm:inline">{{ t().ai.inputHint }}</span>
-            </div>
-
-            <textarea
-              class="max-h-48 min-h-20 w-full resize-none bg-transparent px-3 py-2 text-sm leading-6 outline-none"
-              #chatInput
-              [attr.aria-label]="t().ai.inputPlaceholder"
-              [disabled]="!canInput()"
-              [placeholder]="t().ai.inputPlaceholder"
-              [value]="inputValue()"
-              (compositionend)="onCompositionEnd()"
-              (compositionstart)="onCompositionStart()"
-              (input)="onInput($event)"
-              (keydown.enter)="onEnterKey($event)"
-              rows="3"
-            ></textarea>
-
-            <div class="text-base-content/50 flex items-center justify-between gap-2 px-3 pb-2">
-              <span class="truncate text-[11px]">
-                @if (operationState() === 'generating') {
-                  {{ isAborting() ? t().ai.stopping : t().ai.generating }}
-                } @else {
-                  {{ t().ai.inputHint }}
-                }
-              </span>
-              @if (operationState() === 'generating') {
-                <button
-                  class="btn btn-error btn-sm btn-circle shrink-0"
-                  [attr.aria-label]="t().ai.stopGenerating"
-                  [disabled]="isAborting()"
-                  [title]="t().ai.stopGenerating"
-                  (click)="onAbort()"
-                  type="button"
-                >
-                  @if (isAborting()) {
-                    <lucide-icon class="animate-spin" [img]="Loader2Icon" aria-hidden="true" size="16" />
-                  } @else {
-                    <lucide-icon [img]="StopIcon" aria-hidden="true" size="16" />
-                  }
-                </button>
-              } @else {
-                <button
-                  class="btn btn-primary btn-sm btn-circle shrink-0"
-                  [attr.aria-label]="t().ai.send"
-                  [disabled]="!canSend()"
-                  [title]="t().ai.send"
-                  (click)="onSend()"
-                  type="button"
-                >
-                  <lucide-icon [img]="SendIcon" aria-hidden="true" size="16" />
-                </button>
-              }
-            </div>
-          </div>
+          @if (hasPendingChanges()) {
+            <lib-ai-review-bar
+              [busy]="isGenerating()"
+              [diff]="branchDiff()"
+              (discard)="discardChanges.emit()"
+              (merge)="confirmMerge.emit()"
+            />
+          }
+          <lib-ai-composer
+            [(value)]="draft"
+            [aborting]="isAborting()"
+            [awaitingAnswer]="awaitingAnswer()"
+            [busy]="isGenerating()"
+            [disabled]="notice() !== null"
+            [placeholder]="placeholder()"
+            (send)="onSend($event)"
+            (stop)="onAbort()"
+          />
         </footer>
-      </section>
-    }
+      }
+    </section>
   `,
-  styles: [':host { display: flex; min-height: 0; height: 100%; flex: 1; flex-direction: column; }']
+  styles: [':host { display: flex; min-height: 0; height: 100%; flex: 1; flex-direction: column; }'],
+  host: { '(keydown)': 'onKeydown($event)' }
 })
 export class AiChatPanelComponent {
-  /** 中止请求进行中（本地乐观状态，直到 operationState 离开 generating） */
-  readonly #isAborting = signal(false);
-  readonly #isComposing = signal(false);
-  readonly #textareaEl = signal<HTMLTextAreaElement | null>(null);
-  protected readonly textareaRef = viewChild<ElementRef<HTMLTextAreaElement>>('chatInput');
-
-  protected readonly SendIcon = Send;
-  protected readonly Loader2Icon = Loader2;
-  protected readonly AlertCircleIcon = AlertCircle;
-  protected readonly ArrowLeftIcon = ArrowLeft;
-  protected readonly PlusIcon = Plus;
-  protected readonly RotateCcwIcon = RotateCcw;
-  protected readonly StopIcon = Square;
-  protected readonly SparklesIcon = Sparkles;
-  protected readonly DatabaseIcon = Database;
-  protected readonly MessageSquareIcon = MessageSquare;
+  readonly #injector = inject(Injector);
+  /** 点了停止、本轮还没结束；本轮一结束或新一轮开始就复位 */
+  readonly #aborting = linkedSignal({ source: () => this.operationState() === 'generating', computation: () => false });
   protected readonly t = inject(MODEL_DESIGNER_TRANSLATIONS);
+  protected readonly HistoryIcon = History;
+  protected readonly BackIcon = ArrowLeft;
+  protected readonly NewChatIcon = SquarePen;
+  protected readonly AccountIcon = CircleUser;
+  protected readonly CloseIcon = X;
+  protected readonly AlertIcon = CircleAlert;
+  protected readonly DoneIcon = CircleCheck;
 
-  /** 输入值 */
-  protected readonly inputValue = signal('');
+  protected readonly composer = viewChild(AiComposerComponent);
+  protected readonly messageList = viewChild(AiMessageListComponent);
 
-  /** 是否正在停止中（仅在 generating 状态下有意义） */
-  protected readonly isAborting = computed(() => this.#isAborting() && this.operationState() === 'generating');
+  /** 面板内的视图：对话或对话记录 */
+  protected readonly view = signal<'chat' | 'history'>('chat');
 
-  /** 当前视图：列表 or 对话详情（由 activeSessionId 推导） */
-  protected readonly currentView = computed(() => (this.activeSessionId() ? 'chat' : 'list'));
+  /** 输入框里的草稿；面板常驻，关掉抽屉再打开也还在 */
+  protected readonly draft = signal('');
 
-  /** 当前会话标题 */
-  protected readonly currentSessionName = computed(
-    () => this.sessions().find(session => session.id === this.activeSessionId())?.name ?? this.t().ai.newSession
+  protected readonly isGenerating = computed(() => this.operationState() === 'generating');
+
+  protected readonly isAborting = computed(() => this.#aborting() && this.isGenerating());
+
+  protected readonly title = computed(
+    () => this.sessions().find(session => session.id === this.activeSessionId())?.name ?? this.t().ai.newChat
   );
 
-  /** 空会话快捷提示 */
-  protected readonly promptSuggestions = computed(() => {
+  protected readonly placeholder = computed(() => {
     const ai = this.t().ai;
-    return [ai.suggestionGenerateModel, ai.suggestionRefineEntity, ai.suggestionExplainModel];
+    switch (this.notice()) {
+      case 'loading':
+        return ai.noticeLoading;
+      case 'signed-out':
+        return ai.noticeSignedOutTitle;
+      case 'unconfigured':
+        return ai.noticeUnconfiguredTitle;
+      case 'unavailable':
+        return ai.noticeUnavailableTitle;
+      case 'read-only':
+        return ai.noticeReadOnly;
+      default:
+        return this.awaitingAnswer() ? ai.answerPlaceholder : ai.inputPlaceholder;
+    }
   });
 
-  /** 是否可以输入 */
-  protected readonly canInput = computed(() => {
-    if (this.notice() || this.awaitingAnswer()) return false;
-    const state = this.operationState();
-    return state === 'idle' || state === 'previewing' || this.isAborting();
+  protected readonly outcomeText = computed(() => {
+    const outcome = this.reviewOutcome();
+    if (!outcome) return '';
+    const ai = this.t().ai;
+    return outcome.kind === 'merged' ? fillTemplate(ai.mergedOutcome, { count: outcome.count }) : ai.discardedOutcome;
   });
-
-  /** 阻塞消息 */
-  protected readonly blockingMessage = computed(() => {
-    const notice = this.notice();
-    if (!notice) return this.awaitingAnswer() ? this.t().ai.awaitingAnswer : '';
-    const message = this.t().ai[NOTICE_KEYS[notice]];
-    const detail = this.noticeDetail();
-    return notice === 'unavailable' && detail ? `${message}: ${detail}` : message;
-  });
-
-  /** 是否可以发送（停止中不允许发送） */
-  protected readonly canSend = computed(
-    () => this.canInput() && this.inputValue().trim().length > 0 && !this.isAborting()
-  );
 
   /** 消息列表 */
   readonly messages = input<ChatMessageItem[]>([]);
@@ -323,139 +269,99 @@ export class AiChatPanelComponent {
   /** AI 入口不可用的原因；为空时可以发送 */
   readonly notice = input<AgentNotice>(null);
 
-  /** 「服务不可用」时网关给出的具体原因，追加在提示后面 */
+  /** 「服务不可用」时网关给出的具体原因 */
   readonly noticeDetail = input<string | null>(null);
 
   /** 当前轮在等用户回答提问 */
   readonly awaitingAnswer = input(false);
 
-  /** 最近一次 AI 操作失败的原因 */
+  /** 上一轮失败的原因（模型或会话流报错），可重试 */
+  readonly turnError = input<string | null>(null);
+
+  /** 会话服务自身的操作失败的原因（保存、写入、合并等） */
   readonly agentError = input<string | null>(null);
 
-  /** 会话列表 */
+  /** 会话列表（按最近使用排序） */
   readonly sessions = input<ChatSessionItem[]>([]);
 
-  /** 当前活跃会话 ID */
+  /** 当前活跃会话 ID；为空时是新对话 */
   readonly activeSessionId = input<string>();
 
-  /** 选中实体名称（注入上下文） */
-  readonly selectedEntityName = input<string>();
+  /** 当前模型的实体数，决定空状态给哪一组建议 */
+  readonly entityCount = input(0);
 
-  /** 是否有最近的错误（显示重试按钮） */
-  readonly hasError = input(false);
+  /** AI 分支有待合并的修改 */
+  readonly hasPendingChanges = input(false);
 
-  /** 分支列表（由编排器提供） */
-  readonly branches = input<BranchItem[]>([{ id: 'main', parentId: null }]);
+  /** AI 分支相对 fork 时的变更 */
+  readonly branchDiff = input<BranchDiff>({ added: [], modified: [], deleted: [] });
 
-  /** 当前分支 ID */
-  readonly currentBranchId = input('main');
+  /** 最近一次合并或丢弃的结果 */
+  readonly reviewOutcome = input<ReviewOutcome | null>(null);
 
-  /** 当前分支对比结果（有则展示 BranchDiffView） */
-  readonly branchDiff = input<BranchDiff | undefined>(undefined);
+  /** 面板当前是否可见；变为可见时聚焦输入框 */
+  readonly visible = input(false);
 
-  /** 用户发送消息 */
   readonly sendMessage = output<string>();
-
-  /** 确认合并 */
-  readonly confirmMerge = output<void>();
-
-  /** 丢弃变更 */
-  readonly discardChanges = output<void>();
-
-  /** 重试上次请求 */
-  readonly retryRequest = output<void>();
-
-  /** 切换会话 */
-  readonly selectSessionEvent = output<string>();
-
-  /** 创建会话 */
-  readonly createSessionEvent = output<void>();
-
-  /** 删除会话 */
-  readonly deleteSessionEvent = output<string>();
-
-  /** 回答智能体的提问 */
-  readonly answerQuestion = output<ChatAnswer>();
-
-  /** 重新确认 AI 服务是否可用 */
-  readonly refreshAgent = output<void>();
-
-  /** 中止生成 */
   readonly abortGeneration = output<void>();
+  readonly retryRequest = output<void>();
+  readonly newChat = output<void>();
+  readonly selectSession = output<string>();
+  /** 请求删除一条对话（由宿主确认） */
+  readonly deleteSession = output<string>();
+  readonly answerQuestion = output<ChatAnswer>();
+  readonly refreshAgent = output<void>();
+  readonly confirmMerge = output<void>();
+  /** 请求丢弃 AI 的修改（由宿主确认） */
+  readonly discardChanges = output<void>();
+  readonly dismissOutcome = output<void>();
+  readonly closePanel = output<void>();
 
-  /** 返回会话列表 */
-  readonly backToList = output<void>();
-
-  /** 展示分支对比（含分支 ID） */
-  readonly compareBranch = output<string>();
-
-  protected onInput(event: Event): void {
-    const element = event.target as HTMLTextAreaElement;
-    this.#textareaEl.set(element);
-    this.inputValue.set(element.value);
-    this.#resizeTextarea(element);
+  constructor() {
+    // 面板变为可见、或从对话记录回到对话时聚焦输入框
+    afterRenderEffect(() => {
+      const composer = this.composer();
+      if (this.visible() && composer) untracked(() => composer.focus());
+    });
   }
 
-  protected onCompositionStart(): void {
-    this.#isComposing.set(true);
+  /**
+   * 面板里输入框的撤销、重做（⌘/Ctrl+Z、⌘/Ctrl+Shift+Z、⌘/Ctrl+Y）留给文字编辑：
+   * 设计器在 document 上监听这些键做模型撤销，不拦下来就会在打字时撤销模型。
+   */
+  protected onKeydown(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    const editing = target?.tagName === 'TEXTAREA' || target?.tagName === 'INPUT';
+    const key = event.key.toLowerCase();
+    if (editing && (event.metaKey || event.ctrlKey) && (key === 'z' || key === 'y')) event.stopPropagation();
   }
 
-  protected onCompositionEnd(): void {
-    this.#isComposing.set(false);
+  protected onSend(text: string): void {
+    this.sendMessage.emit(text);
+    this.messageList()?.scrollToBottom();
   }
 
-  protected onEnterKey(event: Event): void {
-    const keyboardEvent = event as KeyboardEvent;
-    if (
-      keyboardEvent.isComposing ||
-      keyboardEvent.keyCode === 229 ||
-      this.#isComposing() ||
-      keyboardEvent.shiftKey ||
-      keyboardEvent.altKey ||
-      keyboardEvent.ctrlKey ||
-      keyboardEvent.metaKey
-    ) {
-      return;
-    }
-    if (!this.canSend()) return;
-    event.preventDefault();
-    this.onSend();
-  }
-
-  protected onSend(): void {
-    const value = this.inputValue().trim();
-    if (!value) return;
-    this.#isAborting.set(false);
-    this.sendMessage.emit(value);
-    this.inputValue.set('');
-    const element = this.#textareaEl() ?? this.textareaRef()?.nativeElement;
-    if (element) {
-      element.value = '';
-      this.#resizeTextarea(element);
-    }
-  }
-
-  protected onSuggestion(value: string): void {
-    this.inputValue.set(value);
-    const element = this.#textareaEl() ?? this.textareaRef()?.nativeElement;
-    if (!element) return;
-    element.value = value;
-    this.#resizeTextarea(element);
-    element.focus();
+  protected onSuggestion(text: string): void {
+    this.composer()?.fill(text);
   }
 
   protected onAbort(): void {
-    this.#isAborting.set(true);
+    this.#aborting.set(true);
     this.abortGeneration.emit();
   }
 
-  /** 切换到 main 分支 = 丢弃 AI 变更 */
-  protected onBranchSwitch(branchId: string): void {
-    if (branchId === 'main') this.discardChanges.emit();
+  protected onSelectSession(id: string): void {
+    this.selectSession.emit(id);
+    this.view.set('chat');
   }
 
-  #resizeTextarea(element: HTMLTextAreaElement): void {
-    element.style.height = 'auto';
-    element.style.height = `${Math.min(element.scrollHeight, 192)}px`;
+  protected onNewChat(): void {
+    this.newChat.emit();
+    this.showChat();
+  }
+
+  protected showChat(): void {
+    this.view.set('chat');
+    afterNextRender(() => this.composer()?.focus(), { injector: this.#injector });
   }
 }

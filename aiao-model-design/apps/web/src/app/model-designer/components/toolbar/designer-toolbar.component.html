@@ -42,8 +42,16 @@
   </div>
 
   <details class="dropdown dropdown-end shrink-0" #mobileActions>
-    <summary class="btn btn-ghost btn-square min-h-11 min-w-11 list-none" [attr.aria-label]="t().toolbar.moreActions">
+    <summary
+      class="btn btn-ghost btn-square relative min-h-11 min-w-11 list-none"
+      [attr.aria-label]="
+        aiPending() ? t().toolbar.moreActions + ' · ' + t().toolbar.aiPending : t().toolbar.moreActions
+      "
+    >
       <lucide-icon class="h-5 w-5" [img]="MoreHorizontal" aria-hidden="true" />
+      @if (aiPending()) {
+        <span class="bg-warning absolute top-2 right-2 h-2 w-2 rounded-full" aria-hidden="true"></span>
+      }
     </summary>
     <ul class="menu dropdown-content bg-base-100 border-base-300 z-50 mt-1 w-56 border p-2 shadow-lg">
       <li>
@@ -85,7 +93,10 @@
       <li>
         <button (click)="toggleAi.emit(); closeMobileActions(mobileActions)" type="button">
           <lucide-icon class="h-4 w-4" [img]="BotMessageSquare" aria-hidden="true" />
-          AI
+          {{ t().toolbar.ai }}
+          @if (aiPending()) {
+            <span class="badge badge-warning badge-sm ml-auto">{{ t().toolbar.aiPending }}</span>
+          }
         </button>
       </li>
     </ul>
@@ -163,8 +174,24 @@
     {{ t().toolbar.generateSql }}
   </button>
   <div class="divider divider-horizontal mx-0.5 h-5 self-center"></div>
-  <button class="btn btn-accent btn-xs" (click)="toggleAi.emit()" type="button">
+  <button
+    class="btn btn-accent btn-xs relative"
+    [attr.aria-label]="aiLabel()"
+    [attr.aria-pressed]="aiOpen()"
+    [class.btn-active]="aiOpen()"
+    [title]="t().toolbar.aiTitle"
+    (click)="toggleAi.emit()"
+    data-testid="toolbar-ai"
+    type="button"
+  >
     <lucide-icon class="h-3.5 w-3.5" [img]="BotMessageSquare" aria-hidden="true" />
-    AI
+    {{ t().toolbar.ai }}
+    @if (aiPending()) {
+      <span
+        class="bg-warning border-base-200 absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full border-2"
+        aria-hidden="true"
+        data-ai-pending
+      ></span>
+    }
   </button>
 </div>

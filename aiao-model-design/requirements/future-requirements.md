@@ -13,3 +13,4 @@
 - **多标签页协作**：同一会话在多个标签页打开时的认领与只读切换（`multiTab`）。
 - **嵌套属性与显式表名**：让工具覆盖 keyValue 子属性、`tableName` / `columnName` 与关系的 `onUpdate`。
 - **用量与成本可视化**：按轮记录 token 与费用，供用户和智能体查询。
+- **选中实体作为对话上下文**：发送时把画布上选中的实体随快照发给智能体，回读块里注明，用户说「这个实体」时不必再报名字。需要改智能体的 clientData 与提示词并重新部署；[MODEL-US-105](stories/agent/MODEL-US-105-chat-panel-experience.md) 先去掉了暗示「AI 知道当前实体」的标签。

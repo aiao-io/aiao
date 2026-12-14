@@ -11,7 +11,7 @@
 | 目录                                     | Nx 项目                       | 运行时              | 职责                                                                                                         |
 | ---------------------------------------- | ----------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------ |
 | [apps/web](apps/web)                     | `aiao-model-design-web`       | 浏览器（Angular）   | 模型的真相源（本地 RxDB）；每轮把模型快照发给智能体，把工具产出按 `toolCallId` 幂等写进 AI 分支              |
-| [apps/web-e2e](apps/web-e2e)             | `aiao-model-design-web-e2e`   | 浏览器测试          | 运行生产 Web 构建产物的 Chromium smoke test，验证入口、模型持久化与视图切换                                  |
+| [apps/web-e2e](apps/web-e2e)             | `aiao-model-design-web-e2e`   | 浏览器测试          | Chromium 用例：生产构建的冒烟（入口、模型持久化、视图切换）；脚本化智能体构建上的 AI 面板流程                |
 | [apps/api](apps/api)                     | `aiao-model-design-api`       | Cloudflare Worker   | 静态资源、Supabase 登录会话、为本人的会话签发 Trigger.dev 令牌；不持有模型密钥                               |
 | [apps/agent](apps/agent)                 | `aiao-model-design-agent`     | Trigger.dev（Node） | `chat.agent` 持久会话；在草稿上执行建模工具，校验失败把原因还给模型                                          |
 | [packages/model-ops](packages/model-ops) | `aiao-model-design-model-ops` | 无（纯函数）        | `@aiao-model-design/model-ops`：web 与 agent 共用的快照类型、操作、校验、差异与概要                          |
@@ -119,6 +119,8 @@ pnpm nx run aiao-model-design:supabase-down     # 停止容器，保留数据卷
 ### 其他运行方式
 
 只改前端、不需要登录时用 `pnpm nx serve aiao-model-design-web`（<http://localhost:4200>，不需要 Docker）；开发代理默认把 `/api/**` 和 `/bff/**` 交给 `http://127.0.0.1:8788`，可用 `MODEL_DESIGN_API_URL` 指定其他 Worker 地址。迁移预览配置使用 4201 端口：`pnpm nx run aiao-model-design-web:serve:migration`。
+
+不接 Worker 与 Trigger.dev 也能走完 AI 面板的流程：`pnpm nx run aiao-model-design-web:serve:agent-fixture`（<http://localhost:4430>）用 `src/e2e-fixture/` 的脚本化智能体替换网关与会话传输，按消息里的关键词回放写好的回复——「博客」建三个实体、「订单」先提问、「失败」中途报错、「慢」是一段长回复，其余问题按当前模型回答。在浏览器控制台执行 `localStorage.setItem("md-agent-fixture", "signed-out")`（或 `unconfigured`、`unavailable`）后刷新，可看 AI 入口不可用的三种状态；`md-agent-fixture-speed` 调回复快慢（默认 1，越大越慢）。这个构建（`build-agent-fixture`）只用于浏览器测试与本地预览，从不部署。
 
 按生产形态在本地预览（Worker 托管 web 的构建产物，登录走 `.dev.vars` 里配置的 Supabase 项目）：
 

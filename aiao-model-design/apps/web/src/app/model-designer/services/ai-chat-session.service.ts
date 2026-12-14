@@ -1,7 +1,7 @@
 import { type UUID } from '@aiao/rxdb';
 import { useFindAll } from '@aiao/rxdb-angular';
 import { Injectable, type Signal, computed } from '@angular/core';
-import type { ChatMessageItem } from '../components/ai/ai-message.component';
+import type { ChatMessageItem } from '../components/ai/ai-chat.types';
 import type { ChatSessionItem } from '../components/ai/ai-session-list.component';
 import { ChatMessage, ChatSession } from '../models/index.js';
 

@@ -196,8 +196,11 @@ export type RelationFieldErrors = Map<string, Set<RelationFieldError>>;
 
 /** AI 抽屉适配器接口 */
 export interface AiDrawerAdapter {
+  /** 抽屉是否打开；面板据此在打开时聚焦输入框 */
+  readonly isOpen: Signal<boolean>;
   toggle(): void;
   open(): void;
+  close(): void;
   registerContent(templateRef: TemplateRef<unknown>): void;
   clearContent(): void;
 }

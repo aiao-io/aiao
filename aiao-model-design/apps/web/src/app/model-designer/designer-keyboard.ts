@@ -19,6 +19,8 @@ export interface KeyboardContext {
   onUndo: () => void;
   onRedo: () => void;
   onEntitiesDeleted: (ids: string[]) => void;
+  /** ⌘/Ctrl+J：开关 AI 面板 */
+  onToggleAi: () => void;
 }
 
 /** Space 键临时模式切换状态 */
@@ -41,6 +43,13 @@ export function handleKeydown(e: KeyboardEvent, ctx: KeyboardContext, state: Spa
 
   const meta = e.metaKey || e.ctrlKey;
   const key = e.key.toLowerCase();
+
+  // 在输入框里也生效：⌘/Ctrl+J 不是任何文本编辑快捷键
+  if (meta && !e.shiftKey && key === 'j') {
+    e.preventDefault();
+    ctx.onToggleAi();
+    return;
+  }
 
   if (meta && !e.shiftKey && key === 'z') {
     e.preventDefault();

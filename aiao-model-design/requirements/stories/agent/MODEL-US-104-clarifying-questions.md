@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: MODEL-EPIC-001
 created: 2026-11-11
-updated: 2026-11-15
+updated: 2026-12-14
 tags: [agent, human-in-the-loop]
 dependsOn: [MODEL-US-102]
 capabilities: []
@@ -31,7 +31,7 @@ capabilities: []
 
 ### Out of Scope
 
-- 自由文本回答（用户可直接发送新消息代替）；需要审批才能执行的工具（AI 分支合并已经承担审批）。
+- 自由文本回答：由 [MODEL-US-105](MODEL-US-105-chat-panel-experience.md) #6 补上，待回答时输入框里的文字作为回答回填；需要审批才能执行的工具（AI 分支合并已经承担审批）。
 
 ## 验收标准
 
@@ -46,7 +46,7 @@ capabilities: []
 
 ## 技术笔记
 
-做法对应 Trigger.dev 的 human-in-the-loop 模式：省略 `execute` 的工具会让 `streamText` 以待处理的工具调用结束。前端 `addToolOutput` 后显式调用一次不带消息的 `sendMessage()` 续轮，续轮同样先带上最新快照。不用 AI SDK 的 `lastAssistantMessageIsCompleteWithToolCalls` 自动续轮：它只排除 `providerExecuted` 的工具，对服务端执行的建模工具同样成立，一轮恰好以工具调用收尾时会反复重发。等待回答期间禁止自由输入，避免把带未完成工具调用的消息发给智能体。
+做法对应 Trigger.dev 的 human-in-the-loop 模式：省略 `execute` 的工具会让 `streamText` 以待处理的工具调用结束。前端 `addToolOutput` 后显式调用一次不带消息的 `sendMessage()` 续轮，续轮同样先带上最新快照。不用 AI SDK 的 `lastAssistantMessageIsCompleteWithToolCalls` 自动续轮：它只排除 `providerExecuted` 的工具，对服务端执行的建模工具同样成立，一轮恰好以工具调用收尾时会反复重发。等待回答期间不发新的用户消息，避免把带未完成工具调用的消息发给智能体；MODEL-US-105 起，这期间输入框里发送的文字作为回答回填（`optionId` 为 `custom`），同样不产生新的用户消息。
 
 ## 实现文件
 

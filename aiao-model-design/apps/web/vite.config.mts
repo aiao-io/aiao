@@ -33,7 +33,16 @@ export default defineConfig(({ mode }) => ({
       provider: 'v8' as const,
       reporter: ['text-summary', 'json-summary', 'lcovonly'],
       include: ['src/**/*.ts'],
-      exclude: ['**/index.ts', '**/public-api.ts', '**/dist/**', '**/*.spec.ts', '**/test-setup.ts', '**/__tests__/**']
+      exclude: [
+        '**/index.ts',
+        '**/public-api.ts',
+        '**/dist/**',
+        '**/*.spec.ts',
+        '**/test-setup.ts',
+        '**/__tests__/**',
+        // 脚本化智能体只进 build-agent-fixture 构建，由浏览器用例覆盖
+        'src/e2e-fixture/**'
+      ]
     },
     projects: [
       {

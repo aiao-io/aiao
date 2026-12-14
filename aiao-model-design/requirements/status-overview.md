@@ -6,16 +6,16 @@
 
 | 状态           | 数量 |
 | -------------- | ---- |
-| ✅ Done        | 8    |
+| ✅ Done        | 9    |
 | 🚧 In Progress | 0    |
 | 👀 In Review   | 0    |
 | 📝 Backlog     | 0    |
 | 🚫 Blocked     | 0    |
-| **合计**       | 8    |
+| **合计**       | 9    |
 
 ## 进行中（0 条）
 
-全部 8 条 story 的验收标准均已有离线测试或真实本地环境证据。
+全部 9 条 story 的验收标准均已有离线测试、浏览器用例或真实本地环境证据。
 
 ## 待评审（0 条）
 
@@ -31,6 +31,7 @@
 - ✅ [MODEL-US-102 设计器接入持久会话](stories/agent/MODEL-US-102-designer-durable-session.md)
 - ✅ [MODEL-US-103 手动修改回读](stories/agent/MODEL-US-103-manual-edit-readback.md)
 - ✅ [MODEL-US-104 需求澄清提问](stories/agent/MODEL-US-104-clarifying-questions.md)
+- ✅ [MODEL-US-105 AI 对话面板体验](stories/agent/MODEL-US-105-chat-panel-experience.md)
 
 ### MODEL-EPIC-002 产品工程结构
 

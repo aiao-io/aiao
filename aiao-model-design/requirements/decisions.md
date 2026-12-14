@@ -44,6 +44,8 @@ TDD 的主力是离线测试：共享纯函数单测，`mockChatAgent` 配合模
 
 需要真实自建实例、真实 DeepSeek 或真实浏览器会话流的 AC 单独成行，拿到真实环境证据前保持待验，并记在[验收台账](verification-report.md)。离线证据不能代替真实环境证据。
 
+AI 面板的界面交互（2026-12-14，[MODEL-US-105](stories/agent/MODEL-US-105-chat-panel-experience.md)）在浏览器层验收：web 的 `build-agent-fixture` 构建用 fileReplacements 把 `src/app/agent-providers.ts` 换成 `src/e2e-fixture/` 的脚本化智能体（网关与会话传输），按消息关键词回放预先写好的回复，工具产出照常写进本地 RxDB 的 AI 分支；`aiao-model-design-web-e2e` 在它上面跑 Chromium 用例，生产构建的冒烟用例不变。这一层证明界面与会话服务、AI 分支的接线，不证明智能体或模型的行为；本地预览用 `pnpm nx run aiao-model-design-web:serve:agent-fixture`（4430 端口）。
+
 ## D-08：AI 分支的 fork 记录持久化
 
 数据库的检出分支会持久化，刷新页面后仍停在 AI 分支上。会话服务的分支状态如果只在内存里，合并入口会消失，续流写入还会在 AI 分支上再 fork 一层，合并时只合回外层的 AI 分支。所以 fork 时把分支、父分支与 fork 前的快照写进 `AgentBranch`（`log: false`，停在 AI 分支上也读得到），合并或丢弃后删除。服务启动时若当前检出的是 AI 分支，就按这条记录恢复预览；找不到记录时说明原因，交给用户在分支管理里处理，不去猜父分支。

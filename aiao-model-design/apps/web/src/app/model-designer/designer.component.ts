@@ -86,6 +86,9 @@ export default class DesignerComponent {
   protected readonly X = X;
   protected readonly navigatorOpen = signal(false);
 
+  /** AI 抽屉是否打开 */
+  protected readonly aiOpen = computed(() => this.#aiDrawer?.isOpen() ?? false);
+
   readonly isDarkMode = computed(() => this.#config?.isDarkMode() ?? false);
 
   /** 从当前路由 URL 推导 viewMode */
@@ -155,7 +158,8 @@ export default class DesignerComponent {
         selectedEntityIds: () => this.state.selectedEntityIds(),
         onUndo: () => this.state.onUndo(),
         onRedo: () => this.state.onRedo(),
-        onEntitiesDeleted: ids => this.state.onEntitiesDeleted(ids)
+        onEntitiesDeleted: ids => this.state.onEntitiesDeleted(ids),
+        onToggleAi: () => this.onToggleAi()
       };
       fromEvent<KeyboardEvent>(document, 'keydown')
         .pipe(takeUntilDestroyed(destroyRef))
@@ -170,10 +174,31 @@ export default class DesignerComponent {
     this.#aiDrawer?.toggle();
   }
 
-  /** 展示分支 Diff：打开 AI 抽屉 */
-  onCompareBranch(branchId: string) {
-    void branchId;
-    this.#aiDrawer?.open();
+  onCloseAi() {
+    this.#aiDrawer?.close();
+  }
+
+  /** 删除一条 AI 对话：先确认，模型不受影响 */
+  async onDeleteSession(id: string) {
+    const name = this.agent.sessions().find(session => session.id === id)?.name ?? '';
+    const confirmed = await this.#confirmDialog.confirm({
+      title: this.t().ai.deleteSession,
+      message: this.t().ai.deleteSessionMessage.replace('{name}', name),
+      confirmText: this.t().ai.deleteSession,
+      danger: true
+    });
+    if (confirmed) await this.agent.deleteSession(id);
+  }
+
+  /** 丢弃 AI 分支上的修改：不可撤销，先确认 */
+  async onDiscardChanges() {
+    const confirmed = await this.#confirmDialog.confirm({
+      title: this.t().ai.discardTitle,
+      message: this.t().ai.discardMessage,
+      confirmText: this.t().ai.discard,
+      danger: true
+    });
+    if (confirmed) await this.agent.discard();
   }
 
   /** Navigator 选中实体 → 导航到对应路由 */

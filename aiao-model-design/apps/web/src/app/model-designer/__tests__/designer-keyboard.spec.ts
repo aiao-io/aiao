@@ -26,6 +26,7 @@ function createCtx(overrides?: Partial<KeyboardContext>): KeyboardContext {
     onUndo: vi.fn(),
     onRedo: vi.fn(),
     onEntitiesDeleted: vi.fn(),
+    onToggleAi: vi.fn(),
     ...overrides
   };
 }
@@ -35,6 +36,26 @@ function createState(overrides?: Partial<SpaceHoldState>): SpaceHoldState {
 }
 
 describe('handleKeydown', () => {
+  it.each([
+    ['⌘J', { metaKey: true }],
+    ['Ctrl+J', { ctrlKey: true }]
+  ])('%s 开关 AI 面板，在输入框里也生效', (_name, modifiers) => {
+    const ctx = createCtx();
+    const e = createEvent({ key: 'j', target: document.createElement('textarea'), ...modifiers });
+
+    handleKeydown(e, ctx, createState());
+
+    expect(ctx.onToggleAi).toHaveBeenCalledTimes(1);
+    expect(e.preventDefault).toHaveBeenCalled();
+  });
+
+  it('不带修饰键或带 Shift 的 J 不开关 AI 面板', () => {
+    const ctx = createCtx();
+    handleKeydown(createEvent({ key: 'j' }), ctx, createState());
+    handleKeydown(createEvent({ key: 'J', metaKey: true, shiftKey: true }), ctx, createState());
+    expect(ctx.onToggleAi).not.toHaveBeenCalled();
+  });
+
   it('Space 在 select 模式下切换到 move', () => {
     const ctx = createCtx();
     const state = createState();

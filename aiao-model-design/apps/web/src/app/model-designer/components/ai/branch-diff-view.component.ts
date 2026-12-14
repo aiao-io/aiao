@@ -1,82 +1,103 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { LucideAngularModule, Pencil, Plus, Trash2 } from 'lucide-angular';
 import { MODEL_DESIGNER_TRANSLATIONS } from '../../i18n/translations';
 import type { BranchDiff, DiffItem } from '../../services/ai-branch.service';
 
+type DiffKind = 'added' | 'modified' | 'deleted';
+
 interface EntityDiffGroup {
   name: string;
-  items: (DiffItem & { diffKind: 'added' | 'modified' | 'deleted' })[];
+  /** 实体本身的变更（新增、修改或删除实体），标在组名旁 */
+  entityKind?: DiffKind;
+  /** 实体下属性、关系、索引的变更 */
+  items: (DiffItem & { diffKind: DiffKind })[];
 }
 
+const KIND_SIGN: Record<DiffKind, string> = { added: '+', modified: '~', deleted: '−' };
+const KIND_TEXT: Record<DiffKind, string> = { added: 'text-success', modified: 'text-warning', deleted: 'text-error' };
+const KIND_BADGE: Record<DiffKind, string> = {
+  added: 'badge-success',
+  modified: 'badge-warning',
+  deleted: 'badge-error'
+};
+
 /**
- * 分支对比视图组件
+ * AI 分支的变更列表
  *
- * 展示两个分支间的差异摘要，按实体分组。
+ * 按实体分组：实体本身的新增、修改或删除标在组名旁，属性、关系与索引的变更逐条列出，类型用翻译表里的名称。
  */
 @Component({
   selector: 'lib-branch-diff-view',
-  imports: [LucideAngularModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (diff()) {
-      <div class="flex w-full flex-col gap-2 overflow-y-auto">
+    @if (groups().length) {
+      <ul class="flex flex-col gap-2.5">
         @for (group of groups(); track group.name) {
-          <div class="border-base-300 border p-3">
-            <div class="mb-2 font-mono text-sm font-bold">{{ group.name }}</div>
-            @for (item of group.items; track $index) {
-              <div class="flex items-center gap-2 py-1 text-xs">
-                <lucide-icon [class]="kindColor(item.diffKind)" [img]="kindIcon(item.diffKind)" size="12" />
-                <span [class]="kindColor(item.diffKind)">{{ t().ai[item.diffKind] }}</span>
-                <span class="text-base-content/70">{{ item.type }}: {{ item.name }}</span>
-              </div>
+          <li [attr.data-entity]="group.name">
+            <div class="flex items-center gap-2 text-xs">
+              <span class="font-mono font-semibold">{{ group.name }}</span>
+              @if (group.entityKind; as kind) {
+                <span class="badge badge-soft badge-xs" [class]="badge(kind)" data-entity-kind>{{ t().ai[kind] }}</span>
+              }
+            </div>
+            @if (group.items.length) {
+              <ul class="mt-1 flex flex-col gap-0.5 pl-1">
+                @for (item of group.items; track $index) {
+                  <li class="flex min-w-0 items-baseline gap-1.5 text-xs" [attr.data-kind]="item.diffKind">
+                    <span class="w-3 shrink-0 text-center font-mono font-semibold" [class]="color(item.diffKind)">{{
+                      sign(item.diffKind)
+                    }}</span>
+                    <span class="text-base-content/50 shrink-0">{{ typeLabel(item.type) }}</span>
+                    <span class="min-w-0 truncate font-mono">{{ item.name }}</span>
+                  </li>
+                }
+              </ul>
             }
-          </div>
+          </li>
         }
-
-        @if (groups().length === 0) {
-          <div class="text-base-content/50 p-4 text-center text-sm">{{ t().ai.noChanges }}</div>
-        }
-      </div>
+      </ul>
+    } @else {
+      <p class="text-base-content/50 text-xs">{{ t().ai.noChanges }}</p>
     }
   `
 })
 export class BranchDiffViewComponent {
   protected readonly t = inject(MODEL_DESIGNER_TRANSLATIONS);
-  protected readonly PlusIcon = Plus;
-  protected readonly PencilIcon = Pencil;
-  protected readonly Trash2Icon = Trash2;
 
-  readonly diff = input<BranchDiff>();
+  readonly diff = input<BranchDiff>({ added: [], modified: [], deleted: [] });
 
   readonly groups = computed<EntityDiffGroup[]>(() => {
-    const d = this.diff();
-    if (!d) return [];
-
+    const diff = this.diff();
     const map = new Map<string, EntityDiffGroup>();
-
-    const addItems = (items: DiffItem[], kind: 'added' | 'modified' | 'deleted') => {
+    const groupOf = (name: string): EntityDiffGroup => {
+      const group = map.get(name) ?? { name, items: [] };
+      map.set(name, group);
+      return group;
+    };
+    const collect = (items: DiffItem[], kind: DiffKind) => {
       for (const item of items) {
-        const groupName = item.type === 'entity' ? item.name : (item.entityId ?? 'unknown');
-        const group = map.get(groupName) ?? { name: groupName, items: [] };
-        group.items.push({ ...item, diffKind: kind });
-        map.set(groupName, group);
+        if (item.type === 'entity') groupOf(item.name).entityKind = kind;
+        else groupOf(item.entityId ?? '').items.push({ ...item, diffKind: kind });
       }
     };
-
-    addItems(d.added, 'added');
-    addItems(d.modified, 'modified');
-    addItems(d.deleted, 'deleted');
-
+    collect(diff.added, 'added');
+    collect(diff.modified, 'modified');
+    collect(diff.deleted, 'deleted');
     return [...map.values()];
   });
 
-  protected kindIcon(kind: 'added' | 'modified' | 'deleted') {
-    const map = { added: Plus, modified: Pencil, deleted: Trash2 };
-    return map[kind];
+  protected typeLabel(type: string): string {
+    return this.t().ai.diffTypes[type] ?? type;
   }
 
-  protected kindColor(kind: 'added' | 'modified' | 'deleted'): string {
-    const map = { added: 'text-success', modified: 'text-warning', deleted: 'text-error' };
-    return map[kind];
+  protected sign(kind: DiffKind): string {
+    return KIND_SIGN[kind];
+  }
+
+  protected color(kind: DiffKind): string {
+    return KIND_TEXT[kind];
+  }
+
+  protected badge(kind: DiffKind): string {
+    return KIND_BADGE[kind];
   }
 }

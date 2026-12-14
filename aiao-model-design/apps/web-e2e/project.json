@@ -7,7 +7,7 @@
   "tags": ["scope:model-design", "type:e2e"],
   "targets": {
     "e2e": {
-      "dependsOn": ["aiao-model-design-web:build"]
+      "dependsOn": ["aiao-model-design-web:build", "aiao-model-design-web:build-agent-fixture"]
     }
   }
 }

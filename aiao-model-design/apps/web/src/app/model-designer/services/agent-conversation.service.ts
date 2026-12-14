@@ -5,12 +5,12 @@ import { computed, effect, inject, Injectable, InjectionToken, signal, untracked
 import type { ChatSessionPersistedState } from '@trigger.dev/sdk/chat';
 import type { UIMessage } from 'ai';
 import type { ChatSessionItem } from '../components/ai/ai-session-list.component';
-import type { BranchItem } from '../components/ai/branch-manager.component';
 import { AGENT_GATEWAY } from '../interfaces/designer.interface';
 import { toBranchDiff } from './agent-branch-diff';
 import { AgentConversationRepository, AgentModelStore, type ConversationRecord } from './agent-conversation-repository';
 import {
   ASK_USER_TOOL,
+  CUSTOM_ANSWER_ID,
   pendingQuestion,
   toChatItems,
   unappliedToolOutputs,
@@ -48,6 +48,22 @@ export type AgentNotice = 'loading' | 'unconfigured' | 'signed-out' | 'unavailab
 
 /** 新会话的默认名称，第一条消息发送后改成消息开头。 */
 export const NEW_SESSION_NAME = '新会话';
+
+/** 会话名最多取消息开头的这么多个字符。 */
+const SESSION_TITLE_LENGTH = 30;
+
+/** 用第一条消息的开头作会话名：空白折成一个空格，过长时截断。 */
+function sessionTitle(text: string): string {
+  const value = text.replace(/\s+/g, ' ');
+  return value.length > SESSION_TITLE_LENGTH ? `${value.slice(0, SESSION_TITLE_LENGTH)}…` : value;
+}
+
+/** 合并或丢弃 AI 分支之后的结果，面板据此给出提示；下一轮开始或用户关闭时清掉。 */
+export interface ReviewOutcome {
+  kind: 'merged' | 'discarded';
+  /** 处理掉的变更条数 */
+  count: number;
+}
 
 interface OpenConversation {
   record: ConversationRecord;
@@ -103,6 +119,7 @@ export class AgentConversationService {
   readonly #forkBase = signal<ModelSnapshot | null>(null);
   readonly #sessionDiff = signal<BranchDiff>({ added: [], modified: [], deleted: [] });
   readonly #error = signal<string | null>(null);
+  readonly #reviewOutcome = signal<ReviewOutcome | null>(null);
   /** 发送、回答、重试从点下去就算忙：准备这一轮（等写入队列、读快照）时连点也不会重复提交 */
   readonly #preparing = signal(false);
   #queue: Promise<void> = Promise.resolve();
@@ -117,12 +134,15 @@ export class AgentConversationService {
   /** 最近一次 AI 操作失败的原因：发送前构建快照失败，或写入 AI 分支失败 */
   readonly error = this.#error.asReadonly();
   readonly sessionDiff = this.#sessionDiff.asReadonly();
+  /** 最近一次合并或丢弃 AI 分支的结果 */
+  readonly reviewOutcome = this.#reviewOutcome.asReadonly();
 
   /** 当前会话是迁移前的旧会话（只读） */
   readonly readOnly = computed(() => this.activeSessionId() !== undefined && this.#record() === undefined);
   readonly status = computed(() => this.#active()?.chat.status ?? 'ready');
   readonly busy = computed(() => this.#preparing() || this.status() === 'submitted' || this.status() === 'streaming');
-  readonly hasError = computed(() => this.#active()?.chat.error !== undefined);
+  /** 当前会话上一轮失败的原因（模型或会话流报错）；重试或下一轮开始时清掉 */
+  readonly turnError = computed(() => this.#active()?.chat.error?.message ?? null);
   /** 当前轮在等用户回答提问 */
   readonly awaitingAnswer = computed(() => pendingQuestion(this.#active()?.chat.messages ?? []) !== undefined);
   readonly currentBranchId = computed(() => this.#aiBranch()?.branchId ?? null);
@@ -131,15 +151,6 @@ export class AgentConversationService {
   readonly operationState = computed<AiOperationState>(() => {
     if (this.busy()) return 'generating';
     return this.#aiBranch() ? 'previewing' : 'idle';
-  });
-
-  readonly branches = computed<BranchItem[]>(() => {
-    const branch = this.#aiBranch();
-    if (!branch) return [{ id: 'main', parentId: null }];
-    return [
-      { id: branch.parentBranchId, parentId: null },
-      { id: branch.branchId, parentId: branch.parentBranchId }
-    ];
   });
 
   readonly sessions = computed<ChatSessionItem[]>(() => {
@@ -195,31 +206,33 @@ export class AgentConversationService {
     if (record && !this.#active()) this.#open(record);
   }
 
+  /** 新建并打开一个空会话；AI 入口不可用时什么也不做。发送时没有活跃会话也走这里。 */
   async createSession(): Promise<void> {
-    await this.#loading;
-    const designId = this.#modelDesign.activeDesign()?.id;
-    if (!designId) return;
-    await this.#guarded(async () => {
-      const record = await this.#repository.create(designId, NEW_SESSION_NAME);
-      this.#records.update(list => [record, ...list]);
-      this.selectSession(record.id);
-    });
+    await this.#guarded(async () => void (await this.#openNewSession(NEW_SESSION_NAME)));
   }
 
   selectSession(id: string): void {
     this.#active.set(null);
+    this.#reviewOutcome.set(null);
     this.activeSessionId.set(id);
     const record = this.#record();
     if (record) this.#open(record);
   }
 
-  backToList(): void {
+  /** 回到新对话：不建会话记录，发送第一条消息时才建。 */
+  startNewChat(): void {
     this.#active.set(null);
+    this.#reviewOutcome.set(null);
     this.activeSessionId.set(undefined);
   }
 
+  /** 关掉合并或丢弃之后的结果提示。 */
+  dismissOutcome(): void {
+    this.#reviewOutcome.set(null);
+  }
+
   async deleteSession(id: string): Promise<void> {
-    if (this.activeSessionId() === id) this.backToList();
+    if (this.activeSessionId() === id) this.startNewChat();
     await this.#guarded(async () => {
       if (!this.#records().some(record => record.id === id)) return this.#legacy.deleteSession(id);
       const open = this.#opened.get(id);
@@ -230,14 +243,21 @@ export class AgentConversationService {
     });
   }
 
+  /**
+   * 发送一条消息。
+   *
+   * 没有活跃会话时先建一个以消息开头命名的会话；智能体的提问还没回答时，这段文字作为自由回答回填。
+   */
   async send(text: string): Promise<void> {
-    const active = this.#active();
     const value = text.trim();
-    if (!active || !value || this.busy() || this.awaitingAnswer()) return;
+    if (!value || this.busy() || this.readOnly()) return;
+    const question = pendingQuestion(this.#active()?.chat.messages ?? []);
+    if (question) return this.answer(question, { optionId: CUSTOM_ANSWER_ID, label: value });
     await this.#startTurn(async () => {
+      const active = this.#active() ?? (await this.#openNewSession(sessionTitle(value)));
+      if (!active) return;
       await this.#prepareTurn(active);
-      if (active.record.name === NEW_SESSION_NAME)
-        active.record.name = value.length > 30 ? `${value.slice(0, 30)}…` : value;
+      if (active.record.name === NEW_SESSION_NAME) active.record.name = sessionTitle(value);
       await active.chat.sendMessage({ text: value });
     });
   }
@@ -282,7 +302,7 @@ export class AgentConversationService {
     await this.#guarded(async () => {
       await this.#queue;
       await this.#branch.mergeAiBranch(branch.branchId, branch.parentBranchId);
-      this.#clearBranch();
+      this.#settleBranch('merged');
       await this.#repository.removeBranch(branch.branchId);
     });
   }
@@ -293,7 +313,7 @@ export class AgentConversationService {
     await this.#guarded(async () => {
       await this.#queue;
       await this.#branch.discardAiBranch(branch.branchId, branch.parentBranchId);
-      this.#clearBranch();
+      this.#settleBranch('discarded');
       await this.#repository.removeBranch(branch.branchId);
     });
   }
@@ -322,9 +342,20 @@ export class AgentConversationService {
   }
 
   async #loadRecords(designId: string | undefined): Promise<void> {
-    this.backToList();
+    this.startNewChat();
     this.#records.set([]);
     if (designId) this.#records.set(await this.#repository.list(designId));
+  }
+
+  /** 建一个会话记录并打开；AI 入口不可用或没有打开的设计时返回 `null`，不留空记录。 */
+  async #openNewSession(name: string): Promise<OpenConversation | null> {
+    await this.#loading;
+    const designId = this.#modelDesign.activeDesign()?.id;
+    if (!designId || this.#availability().kind !== 'ready') return null;
+    const record = await this.#repository.create(designId, name);
+    this.#records.update(list => [record, ...list]);
+    this.selectSession(record.id);
+    return this.#active();
   }
 
   #open(record: ConversationRecord): void {
@@ -465,6 +496,7 @@ export class AgentConversationService {
   /** 开始一轮的操作（发送、回答、重试）：从调用起就算忙，结束（含失败）后才放开。 */
   async #startTurn(task: () => Promise<void>): Promise<void> {
     this.#preparing.set(true);
+    this.#reviewOutcome.set(null);
     await this.#guarded(task);
     this.#preparing.set(false);
   }
@@ -481,7 +513,10 @@ export class AgentConversationService {
     this.#records.update(list => list.map(record => (record.id === open.record.id ? { ...open.record } : record)));
   }
 
-  #clearBranch(): void {
+  /** 合并或丢弃之后：清掉分支状态，记下处理了几条变更供面板提示。 */
+  #settleBranch(kind: ReviewOutcome['kind']): void {
+    const diff = this.#sessionDiff();
+    this.#reviewOutcome.set({ kind, count: diff.added.length + diff.modified.length + diff.deleted.length });
     this.#aiBranch.set(null);
     this.#forkBase.set(null);
     this.#sessionDiff.set({ added: [], modified: [], deleted: [] });

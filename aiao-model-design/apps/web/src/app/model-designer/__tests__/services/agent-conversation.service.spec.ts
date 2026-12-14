@@ -289,7 +289,53 @@ describe('AgentConversationService', () => {
     });
     expect(saved?.cursor).not.toHaveProperty('isStreaming');
     expect(saved?.messages.map(message => message.role)).toEqual(['user', 'assistant']);
-    expect(service.messages().at(-1)).toMatchObject({ content: '好了。', tools: [{ id: 'c1', state: 'done' }] });
+    expect(service.messages().at(-1)).toMatchObject({
+      content: '好了。',
+      blocks: [
+        { kind: 'tools', tools: [{ id: 'c1', state: 'done' }] },
+        { kind: 'text', text: '好了。' }
+      ]
+    });
+  });
+
+  it('没有活跃会话时发送：先建以消息开头命名的会话，再发出这条消息', async () => {
+    const service = setup();
+    await ready(service);
+    expect(service.activeSessionId()).toBeUndefined();
+
+    await service.send('  设计一个博客\n  带评论和标签，再加上作者与分类，文章要能置顶和定时发布  ');
+
+    expect(service.activeSessionId()).toBe('conversation-1');
+    expect(repository.rows.get('conversation-1')?.name).toBe(
+      '设计一个博客 带评论和标签，再加上作者与分类，文章要能置顶和…'
+    );
+    expect(transports).toHaveLength(1);
+    expect(transports[0].sends).toHaveLength(1);
+    expect(service.sessions()[0]).toMatchObject({ id: 'conversation-1' });
+  });
+
+  it('AI 入口不可用时发送不建会话', async () => {
+    gateway.currentUserId = async () => null;
+    const service = setup();
+    await ready(service);
+    await service.send('设计一个博客');
+    expect(repository.rows.size).toBe(0);
+    expect(transports).toHaveLength(0);
+  });
+
+  it('新对话回到空状态，不建空会话记录；再次发送时另建会话', async () => {
+    const service = setup();
+    await ready(service);
+    await service.send('第一个');
+    await vi.waitFor(() => expect(service.busy()).toBe(false));
+
+    service.startNewChat();
+
+    expect(service.activeSessionId()).toBeUndefined();
+    expect(service.messages()).toEqual([]);
+    expect(repository.rows.size).toBe(1);
+    await service.send('第二个');
+    expect(service.activeSessionId()).toBe('conversation-2');
   });
 
   it('同一工具输出重复到达只写一次，写入后的差异来自 fork 时的快照', async () => {
@@ -365,7 +411,10 @@ describe('AgentConversationService', () => {
     await vi.waitFor(() => expect(service.sessions().map(item => item.id)).toContain('conversation-1'));
     service.selectSession('conversation-1');
     expect(service.awaitingAnswer()).toBe(true);
-    expect(service.messages().at(-1)?.question).toMatchObject({ toolCallId: 'q1', answer: undefined });
+    expect(service.messages().at(-1)?.blocks?.at(-1)).toMatchObject({
+      kind: 'question',
+      question: { toolCallId: 'q1', answer: undefined }
+    });
     await vi.waitFor(() => expect(service.busy()).toBe(false));
     await service.answer('q1', { optionId: 'a', label: '直接' });
     expect(transports[0].sends).toHaveLength(1);
@@ -428,8 +477,6 @@ describe('AgentConversationService', () => {
     ]);
     await service.send('加商品');
     expect(service.awaitingAnswer()).toBe(true);
-    await service.send('被忽略');
-    expect(transports[0].sends).toHaveLength(1);
 
     await service.answer('q1', { optionId: 'b', label: '经明细' });
 
@@ -438,6 +485,68 @@ describe('AgentConversationService', () => {
     expect(lastPart).toMatchObject({ state: 'output-available', output: { optionId: 'b', label: '经明细' } });
     expect(transports[0].clientData).toHaveLength(2);
     expect(service.awaitingAnswer()).toBe(false);
+  });
+
+  it('提问待回答时发送的文字作为自由回答回填，并开始下一轮', async () => {
+    const service = setup();
+    await ready(service);
+    await service.createSession();
+    transports[0].responses.push([
+      { type: 'start', messageId: 'a1' },
+      { type: 'start-step' },
+      {
+        type: 'tool-input-available',
+        toolCallId: 'q1',
+        toolName: 'ask_user',
+        input: { question: '怎么关联？', options: [{ id: 'a', label: '直接' }] }
+      },
+      { type: 'finish-step' },
+      { type: 'finish' }
+    ]);
+    await service.send('加商品');
+    expect(service.awaitingAnswer()).toBe(true);
+
+    await service.send('  经明细，明细上还要记录折扣  ');
+
+    expect(transports[0].sends).toHaveLength(2);
+    const lastPart = transports[0].sends[1].at(-1)?.parts.at(-1) as { state: string; output: unknown };
+    expect(lastPart).toMatchObject({
+      state: 'output-available',
+      output: { optionId: 'custom', label: '经明细，明细上还要记录折扣' }
+    });
+    expect(transports[0].sends[1].filter(message => message.role === 'user')).toHaveLength(1);
+    expect(service.awaitingAnswer()).toBe(false);
+    expect(
+      service
+        .messages()
+        .at(-1)
+        ?.blocks?.find(block => block.kind === 'question')
+    ).toMatchObject({
+      question: { answer: '经明细，明细上还要记录折扣' }
+    });
+  });
+
+  it('一轮失败时给出原因；AI 分支存在时也能重试，重试开始即清掉原因', async () => {
+    const service = setup();
+    await ready(service);
+    await service.createSession();
+    transports[0].responses.push(
+      turn('a1', toolOutput('c1', 'remove_entities', { ok: true, ops: removeOrder, summary: 'x' })),
+      [{ type: 'start', messageId: 'a2' }, { type: 'start-step' }, { type: 'error', errorText: '模型服务超时' }],
+      turn('a3', text('好了。'))
+    );
+    await service.send('删订单');
+    await vi.waitFor(() => expect(service.currentBranchId()).toBe('ai-1'));
+    expect(service.turnError()).toBeNull();
+
+    await service.send('再加个索引');
+
+    await vi.waitFor(() => expect(service.turnError()).toBe('模型服务超时'));
+    expect(service.busy()).toBe(false);
+    expect(service.operationState()).toBe('previewing');
+    await service.retry();
+    expect(transports[0].sends).toHaveLength(3);
+    await vi.waitFor(() => expect(service.turnError()).toBeNull());
   });
 
   it('重新打开有游标的会话时续流，并补写之前没写入的工具输出', async () => {
@@ -467,7 +576,7 @@ describe('AgentConversationService', () => {
     expect(transports[0].options.cursor).toEqual({ publicAccessToken: 'pat', lastEventId: 'evt-3' });
     await vi.waitFor(() => expect(writes).toEqual([removeOrder]));
     expect(transports[0].reconnects).toBe(1);
-    service.backToList();
+    service.startNewChat();
     service.selectSession('conversation-1');
     expect(transports).toHaveLength(1);
   });
@@ -481,11 +590,16 @@ describe('AgentConversationService', () => {
     );
     await service.send('删');
     await vi.waitFor(() => expect(service.currentBranchId()).toBe('ai-1'));
+    expect(service.reviewOutcome()).toBeNull();
     await service.confirmMerge();
     expect(branch.mergeAiBranch).toHaveBeenCalledWith('ai-1', 'main');
     expect(service.operationState()).toBe('idle');
+    expect(service.reviewOutcome()).toEqual({ kind: 'merged', count: 1 });
     await service.discard();
     expect(branch.discardAiBranch).not.toHaveBeenCalled();
+    expect(service.reviewOutcome()).toEqual({ kind: 'merged', count: 1 });
+    await service.send('继续');
+    expect(service.reviewOutcome()).toBeNull();
   });
 
   it('丢弃时切回父分支', async () => {
@@ -499,7 +613,10 @@ describe('AgentConversationService', () => {
     await vi.waitFor(() => expect(service.currentBranchId()).toBe('ai-1'));
     await service.discard();
     expect(branch.discardAiBranch).toHaveBeenCalledWith('ai-1', 'main');
-    expect(service.branches()).toEqual([{ id: 'main', parentId: null }]);
+    expect(service.currentBranchId()).toBeNull();
+    expect(service.reviewOutcome()).toEqual({ kind: 'discarded', count: 1 });
+    service.dismissOutcome();
+    expect(service.reviewOutcome()).toBeNull();
   });
 
   it('写入失败时记录原因，不会反复重试', async () => {

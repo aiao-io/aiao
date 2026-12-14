@@ -1,9 +1,20 @@
 import { hasModelOps, type ModelOp } from '@aiao-model-design/model-ops';
 import type { ChatStatus, UIMessage } from 'ai';
-import type { ChatMessageItem, ChatQuestion, ChatToolCard } from '../components/ai/ai-message.component';
+import type {
+  ChatActivity,
+  ChatMessageBlock,
+  ChatMessageItem,
+  ChatQuestion,
+  ChatToolCard
+} from '../components/ai/ai-chat.types';
 
 /** 提问工具名，与智能体注册表一致。 */
 export const ASK_USER_TOOL = 'ask_user';
+
+/** 用户不选选项、直接输入回答时回填的选项 ID；`ask_user` 的输出 schema 接受任意字符串。 */
+export const CUSTOM_ANSWER_ID = 'custom';
+
+type Part = UIMessage['parts'][number];
 
 interface ToolPart {
   type: string;
@@ -14,12 +25,20 @@ interface ToolPart {
   errorText?: string;
 }
 
+function isToolPart(part: Part): part is ToolPart & Part {
+  return part.type.startsWith('tool-');
+}
+
 function toolParts(message: UIMessage): ToolPart[] {
-  return message.parts.filter((part): part is ToolPart & UIMessage['parts'][number] => part.type.startsWith('tool-'));
+  return message.parts.filter(isToolPart);
 }
 
 function toolName(part: ToolPart): string {
   return part.type.slice('tool-'.length);
+}
+
+function isTextPart(part: Part): part is Extract<Part, { type: 'text' }> {
+  return part.type === 'text';
 }
 
 function outputText(output: unknown): string {
@@ -44,27 +63,61 @@ function question(part: ToolPart): ChatQuestion | undefined {
   return { toolCallId: part.toolCallId, question: input.question, options: input.options, answer };
 }
 
-function toItem(message: UIMessage, isStreaming: boolean): ChatMessageItem {
-  const parts = toolParts(message);
-  const asking = parts.find(part => toolName(part) === ASK_USER_TOOL);
-  const content = message.parts
-    .flatMap(part => (part.type === 'text' ? [part.text] : []))
+/** 把一条助手消息的片段按顺序收成块：相邻正文合成一段，相邻的工具调用合成一组。 */
+function blocksOf(message: UIMessage): ChatMessageBlock[] {
+  const blocks: ChatMessageBlock[] = [];
+  for (const part of message.parts) {
+    const last = blocks.at(-1);
+    if (isTextPart(part)) {
+      if (!part.text.trim()) continue;
+      if (last?.kind === 'text') last.text = `${last.text}\n\n${part.text}`;
+      else blocks.push({ kind: 'text', id: `${message.id}-${blocks.length}`, text: part.text });
+    } else if (isToolPart(part) && toolName(part) === ASK_USER_TOOL) {
+      const asked = question(part);
+      if (asked) blocks.push({ kind: 'question', id: part.toolCallId, question: asked });
+    } else if (isToolPart(part)) {
+      if (last?.kind === 'tools') last.tools.push(toolCard(part));
+      else blocks.push({ kind: 'tools', id: part.toolCallId, tools: [toolCard(part)] });
+    }
+  }
+  return blocks;
+}
+
+/** 流式消息此刻在做什么：看最后一个有内容的片段。 */
+function activityOf(message: UIMessage): ChatActivity | undefined {
+  const last = message.parts.findLast(part => part.type !== 'step-start' && !(isTextPart(part) && !part.text.trim()));
+  if (last && isTextPart(last) && last.state === 'streaming') return undefined;
+  if (last && isToolPart(last) && toolName(last) !== ASK_USER_TOOL && toolCard(last).state === 'running') {
+    return { kind: 'tool', name: toolName(last) };
+  }
+  return { kind: 'thinking' };
+}
+
+function textOf(message: UIMessage): string {
+  return message.parts
+    .flatMap(part => (isTextPart(part) ? [part.text] : []))
     .filter(text => text.trim())
     .join('\n\n');
-  return {
+}
+
+function toItem(message: UIMessage, isStreaming: boolean): ChatMessageItem {
+  const item: ChatMessageItem = {
     id: message.id,
     role: message.role === 'user' ? 'user' : 'assistant',
-    content,
-    isStreaming,
-    tools: parts.filter(part => toolName(part) !== ASK_USER_TOOL).map(toolCard),
-    ...(asking ? { question: question(asking) } : {})
+    content: textOf(message),
+    isStreaming
   };
+  if (item.role === 'user') return item;
+  item.blocks = blocksOf(message);
+  if (isStreaming) item.activity = activityOf(message);
+  return item;
 }
 
 /**
- * 把会话的 UI 消息映射为面板的消息项：正文合并成 Markdown，工具调用写成卡片，提问写成问题与选项。
+ * 把会话的 UI 消息映射为面板的消息项：助手消息按发生顺序分成正文、工具操作组与提问，
+ * 正文另合并成一份 Markdown 供复制。
  *
- * 生成中且助手还没开口时，补一条空的流式助手消息作为占位。
+ * 生成中且助手还没开口时，补一条空的流式助手消息作为「思考中」的占位。
  */
 export function toChatItems(messages: readonly UIMessage[], status: ChatStatus): ChatMessageItem[] {
   const busy = status === 'submitted' || status === 'streaming';
@@ -72,8 +125,16 @@ export function toChatItems(messages: readonly UIMessage[], status: ChatStatus):
   const items = visible.map((message, index) =>
     toItem(message, busy && index === visible.length - 1 && message.role === 'assistant')
   );
-  if (busy && items.at(-1)?.role !== 'assistant')
-    items.push({ id: 'pending-assistant', role: 'assistant', content: '', isStreaming: true, tools: [] });
+  if (busy && items.at(-1)?.role !== 'assistant') {
+    items.push({
+      id: 'pending-assistant',
+      role: 'assistant',
+      content: '',
+      isStreaming: true,
+      blocks: [],
+      activity: { kind: 'thinking' }
+    });
+  }
   return items;
 }
 

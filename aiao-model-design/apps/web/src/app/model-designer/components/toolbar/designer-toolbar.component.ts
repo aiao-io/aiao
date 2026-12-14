@@ -37,6 +37,11 @@ export class DesignerToolbarComponent {
   protected readonly t = inject(MODEL_DESIGNER_TRANSLATIONS);
   /** 工具栏主标题：优先当前实体名，未选中实体时回退为模型名 */
   protected readonly displayName = computed(() => this.entityName() ?? this.modelName() ?? this.t().toolbar.untitled);
+  /** AI 按钮的无障碍名称：有待合并的修改时一并读出 */
+  protected readonly aiLabel = computed(() => {
+    const toolbar = this.t().toolbar;
+    return this.aiPending() ? `${toolbar.ai} · ${toolbar.aiPending}` : toolbar.ai;
+  });
 
   readonly modelName = input<string>();
   /** 当前选中实体名（只读展示，不再承担切换入口） */
@@ -48,6 +53,10 @@ export class DesignerToolbarComponent {
   readonly redoDisabled = input(true);
   readonly entityCount = input(0);
   readonly isOffline = input(false);
+  /** AI 面板是否打开 */
+  readonly aiOpen = input(false);
+  /** AI 分支有待合并的修改：AI 按钮带标记，面板关着也看得到 */
+  readonly aiPending = input(false);
   readonly viewModeChange = output<ViewMode>();
   readonly addEntity = output<void>();
   readonly generateCode = output<void>();

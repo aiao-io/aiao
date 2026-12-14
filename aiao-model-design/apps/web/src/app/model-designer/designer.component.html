@@ -64,6 +64,8 @@
 
       <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
         <lib-designer-toolbar
+          [aiOpen]="aiOpen()"
+          [aiPending]="agent.currentBranchId() !== null"
           [entityCount]="state.entities().length"
           [entityName]="state.selectedEntity()?.name"
           [modelName]="state.activeDesignName()"
@@ -114,33 +116,34 @@
   }
 </div>
 
-<!-- AI Chat Panel template for drawer content injection -->
+<!-- AI 对话面板：注册进 AI 抽屉显示 -->
 <ng-template #aiChatPanelTpl>
   <lib-ai-chat-panel
     [activeSessionId]="agent.activeSessionId()"
     [agentError]="agent.error()"
     [awaitingAnswer]="agent.awaitingAnswer()"
     [branchDiff]="agent.sessionDiff()"
-    [branches]="agent.branches()"
-    [currentBranchId]="agent.currentBranchId() ?? 'main'"
-    [hasError]="agent.hasError()"
+    [entityCount]="state.entities().length"
+    [hasPendingChanges]="agent.currentBranchId() !== null"
     [messages]="agent.messages()"
     [notice]="agent.notice()"
     [noticeDetail]="agent.noticeDetail()"
     [operationState]="agent.operationState()"
-    [selectedEntityName]="$safeNavigationMigration(state.selectedEntity()?.name)"
+    [reviewOutcome]="agent.reviewOutcome()"
     [sessions]="agent.sessions()"
+    [turnError]="agent.turnError()"
+    [visible]="aiOpen()"
     (abortGeneration)="agent.stop()"
     (answerQuestion)="agent.answer($event.toolCallId, $event)"
-    (backToList)="agent.backToList()"
-    (compareBranch)="onCompareBranch($event)"
+    (closePanel)="onCloseAi()"
     (confirmMerge)="agent.confirmMerge()"
-    (createSessionEvent)="agent.createSession()"
-    (deleteSessionEvent)="agent.deleteSession($event)"
-    (discardChanges)="agent.discard()"
+    (deleteSession)="onDeleteSession($event)"
+    (discardChanges)="onDiscardChanges()"
+    (dismissOutcome)="agent.dismissOutcome()"
+    (newChat)="agent.startNewChat()"
     (refreshAgent)="agent.refreshAvailability()"
     (retryRequest)="agent.retry()"
-    (selectSessionEvent)="agent.selectSession($event)"
+    (selectSession)="agent.selectSession($event)"
     (sendMessage)="agent.send($event)"
   />
 </ng-template>
