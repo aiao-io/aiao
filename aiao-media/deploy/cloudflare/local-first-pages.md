@@ -80,12 +80,16 @@ pnpm nx run aiao-media:deploy --skipRemoteCache
 
 配置源为 `../../apps/api/wrangler.json`，名称 `aiao-media`。部署脚本在 Git 忽略的 `.wrangler/local-first` 中生成实际配置并调用固定版本 Wrangler。发布成功后，以 CLI 返回的真实 URL、version ID、deployment ID 为准，不能预先假定 workers.dev 子域名。
 
-首次发布代理任务前，账号所有者先在 Cloudflare 控制台完成 R2 订阅流程，再创建私有 bucket 与生命周期规则（不开放公开访问）：
+首次发布代理任务前，账号所有者先在 Cloudflare 控制台完成 R2 订阅流程，再创建两个私有 bucket 与各自的生命周期规则（不开放公开访问）：
 
 ```sh
 pnpm --dir aiao-media/apps/web exec wrangler r2 bucket create aiao-media-relay-results
 pnpm --dir aiao-media/apps/web exec wrangler r2 bucket lifecycle add aiao-media-relay-results relay-results-1d --expire-days 1
+pnpm --dir aiao-media/apps/web exec wrangler r2 bucket create aiao-media-relay-inputs
+pnpm --dir aiao-media/apps/web exec wrangler r2 bucket lifecycle add aiao-media-relay-inputs relay-inputs-1d --expire-days 1
 ```
+
+`aiao-media-relay-inputs`（绑定 `MEDIA_INPUTS`）暂存 ASR 上传的 WAV。任务结束、失败或放弃时由任务删除；上传后没有建任务、或建任务前就关掉了页面的对象不经过任务，只靠这条规则回收。引用 10 分钟后失效只是拒绝读取，不会删除对象。已经建好这个 bucket 的部署补执行它的 `lifecycle add` 即可。
 
 `media-relay-v1` 迁移新增 `RelayTask` 类后，`wrangler rollback` 不能再回到加类之前的版本。因此分两次发布：第一次只带服务端（DO 类、R2 绑定与任务接口），前端仍是旧版本；用 `wrangler deployments status` 和任务接口确认可用后，第二次发布前端切换。前端出问题时回滚到第一次发布，两次发布之间没有类生命周期变化。发布不传 `--durable-objects-code-update-mode immediate`，默认 300 秒的代码更新延迟覆盖 180 秒上游超时。
 

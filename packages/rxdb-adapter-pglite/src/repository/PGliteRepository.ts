@@ -17,6 +17,7 @@ import { getMonotonicUpdatedAt, RxdbAdapterPGliteError } from '../pglite.utils.j
 import { generate_count_sql, generate_find_sql } from '../query/query_sql.js';
 import { dispatchUnloggedRemovals } from '../unlogged-removal-events.js';
 import { PGliteRepositoryBase } from './PGliteRepositoryBase.js';
+import { toUniqueViolationError } from './unique-violation.js';
 
 export class PGliteRepository<T extends EntityType> extends PGliteRepositoryBase<T> implements IRepository<T> {
   async get(id: EntityStaticType<T, 'idType'>): Promise<InstanceType<T>> {
@@ -68,8 +69,7 @@ export class PGliteRepository<T extends EntityType> extends PGliteRepositoryBase
     try {
       result = await this.adapter.writeQuery(sql, params);
     } catch (error) {
-      // 存储约束违约归一：CHECK（23514）→ RxDBCheckViolationError、区间排他（23P01）→ RxDBExclusionViolationError
-      throw toStorageConstraintViolationError(error, this.metadata, [entity as unknown as Record<string, unknown>]);
+      throw this.#normalizeWriteError(error, entity);
     }
     await this.addQueryCache(result, true, mark === undefined ? undefined : new Map([[entity, { submitted, mark }]]));
     return entity;
@@ -87,7 +87,7 @@ export class PGliteRepository<T extends EntityType> extends PGliteRepositoryBase
       try {
         result = await this.adapter.writeQuery(sql, params);
       } catch (error) {
-        throw toStorageConstraintViolationError(error, this.metadata, [entity as unknown as Record<string, unknown>]);
+        throw this.#normalizeWriteError(error, entity);
       }
       await this.addQueryCache(result, true, pending?.apply);
       return entity;
@@ -113,5 +113,15 @@ export class PGliteRepository<T extends EntityType> extends PGliteRepositoryBase
     status.local = false;
 
     return entity;
+  }
+
+  /**
+   * 写入违约归一：唯一属性冲突（23505）→ RxDBUniqueViolationError，与 sqlite-core 仓储同一契约；
+   * 其余交给存储约束归一：CHECK（23514）→ RxDBCheckViolationError、区间排他（23P01）→ RxDBExclusionViolationError。
+   */
+  #normalizeWriteError(error: unknown, entity: InstanceType<T>): unknown {
+    const unique = toUniqueViolationError(error, this.metadata);
+    if (unique !== error) return unique;
+    return toStorageConstraintViolationError(error, this.metadata, [entity as unknown as Record<string, unknown>]);
   }
 }

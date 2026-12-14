@@ -203,10 +203,12 @@ export default class DesignerComponent {
   }
 
   async onModelSelected(id: string) {
+    if (this.#keepAiPreview(id)) return;
     this.modelDesign.load(id);
   }
 
   async onModelCreated(name: string) {
+    if (this.#keepAiPreview(null)) return;
     await this.state.run('Create model', () => this.state.modelDesign.create(name));
   }
 
@@ -230,6 +232,17 @@ export default class DesignerComponent {
     });
     if (!confirmed) return;
     await this.state.run('Delete model', () => this.state.modelDesign.remove(id));
+  }
+
+  /**
+   * 当前模型的 AI 变更还没合并或丢弃时留在这个模型上：整个库都检出在 AI 分支上，切走后的修改也会进这条分支。
+   * 说明原因并打开 AI 面板，由用户先合并或丢弃。
+   */
+  #keepAiPreview(targetDesignId: string | null): boolean {
+    if (!this.agent.blocksModelSwitch(targetDesignId)) return false;
+    this.state.lastError.set(this.t().ai.pendingBranchBlocksSwitch);
+    this.#aiDrawer?.open();
+    return true;
   }
 
   #activatedChildRoute() {

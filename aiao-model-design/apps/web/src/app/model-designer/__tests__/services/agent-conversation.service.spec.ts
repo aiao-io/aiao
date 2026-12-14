@@ -157,6 +157,7 @@ describe('AgentConversationService', () => {
   let gateway: AgentGateway;
   let legacyDelete: ReturnType<typeof vi.fn>;
   let activeDesign: WritableSignal<{ id: string }>;
+  let loadDesign: ReturnType<typeof vi.fn>;
 
   function setup(overrides: { gateway?: AgentGateway | null } = {}) {
     TestBed.configureTestingModule({
@@ -185,7 +186,7 @@ describe('AgentConversationService', () => {
           provide: AGENT_TRANSPORT_FACTORY,
           useValue: (options: AgentTransportOptions) => transports[transports.push(new FakeTransport(options)) - 1]
         },
-        { provide: ModelDesignService, useValue: { activeDesign } },
+        { provide: ModelDesignService, useValue: { activeDesign, load: loadDesign } },
         {
           provide: AiChatSessionService,
           useValue: {
@@ -213,6 +214,7 @@ describe('AgentConversationService', () => {
     failWrite = null;
     legacyDelete = vi.fn(async () => undefined);
     activeDesign = signal({ id: 'design-1' });
+    loadDesign = vi.fn((id: string) => activeDesign.set({ id }));
     branch = {
       forkAiBranch: vi.fn(async () => ({ branchId: 'ai-1', parentBranchId: 'main' })),
       mergeAiBranch: vi.fn(async () => undefined),
@@ -649,6 +651,113 @@ describe('AgentConversationService', () => {
     await service.confirmMerge();
     expect(branch.mergeAiBranch).toHaveBeenCalledWith('ai-7', 'main');
     expect(repository.branches.size).toBe(0);
+  });
+
+  it('模型 A 的 AI 分支还没合并或丢弃时，模型 B 的 AI 不发送、不复用这条分支', async () => {
+    const service = setup();
+    await ready(service);
+    await service.createSession();
+    transports[0].responses.push(
+      turn('a1', toolOutput('c1', 'remove_entities', { ok: true, ops: removeOrder, summary: 'x' }))
+    );
+    await service.send('删订单');
+    await vi.waitFor(() => expect(service.currentBranchId()).toBe('ai-1'));
+
+    activeDesign.set({ id: 'design-2' });
+    TestBed.tick();
+    await vi.waitFor(() => expect(service.sessions().map(item => item.id)).not.toContain('conversation-1'));
+    await service.createSession();
+    const addTag: ModelOp[] = [
+      { op: 'addEntity', entity: { id: 'e-tag', name: 'Tag', displayName: null, entityNamespace: null } }
+    ];
+    transports[1].responses.push(turn('a2', toolOutput('c2', 'add_entities', { ok: true, ops: addTag, summary: 'x' })));
+    await service.send('加标签');
+
+    expect(service.error()).toContain('另一个模型');
+    expect(transports[1].sends).toHaveLength(0);
+    expect(writes).toEqual([removeOrder]);
+    expect(branch.forkAiBranch).toHaveBeenCalledTimes(1);
+  });
+
+  it('模型 B 补写工具输出时，不写进模型 A 的 AI 分支，也不标记为已写入', async () => {
+    const addTag: ModelOp[] = [
+      { op: 'addEntity', entity: { id: 'e-tag', name: 'Tag', displayName: null, entityNamespace: null } }
+    ];
+    const pending = await repository.create('design-2', '模型 B 的旧轮');
+    const persisted = repository.rows.get(pending.id) as ConversationRecord;
+    persisted.messages = [
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: '加标签' }] },
+      {
+        id: 'a1',
+        role: 'assistant',
+        parts: [
+          {
+            type: 'tool-add_entities',
+            toolCallId: 'c9',
+            state: 'output-available',
+            input: {},
+            output: { ok: true, ops: addTag, summary: 'x' }
+          }
+        ] as UIMessage['parts']
+      }
+    ];
+    const service = setup();
+    await ready(service);
+    await service.createSession();
+    transports[0].responses.push(
+      turn('a1', toolOutput('c1', 'remove_entities', { ok: true, ops: removeOrder, summary: 'x' }))
+    );
+    await service.send('删订单');
+    await vi.waitFor(() => expect(service.currentBranchId()).toBe('ai-1'));
+
+    activeDesign.set({ id: 'design-2' });
+    TestBed.tick();
+    await vi.waitFor(() => expect(service.sessions().map(item => item.id)).toContain(pending.id));
+    service.selectSession(pending.id);
+
+    await vi.waitFor(() => expect(service.error()).toContain('另一个模型'));
+    expect(writes).toEqual([removeOrder]);
+    expect(branch.forkAiBranch).toHaveBeenCalledTimes(1);
+    expect(repository.rows.get(pending.id)?.appliedToolCallIds).toEqual([]);
+  });
+
+  it('AI 分支没合并或丢弃时，不离开它所属的模型：切到别的模型或新建模型都拦下', async () => {
+    const service = setup();
+    await ready(service);
+    expect(service.blocksModelSwitch('design-2')).toBe(false);
+    await service.createSession();
+    transports[0].responses.push(
+      turn('a1', toolOutput('c1', 'remove_entities', { ok: true, ops: removeOrder, summary: 'x' }))
+    );
+    await service.send('删订单');
+    await vi.waitFor(() => expect(service.aiBranchDesignId()).toBe('design-1'));
+
+    expect(service.blocksModelSwitch('design-2')).toBe(true);
+    expect(service.blocksModelSwitch(null)).toBe(true);
+    expect(service.blocksModelSwitch('design-1')).toBe(false);
+    activeDesign.set({ id: 'design-2' });
+    expect(service.blocksModelSwitch('design-3')).toBe(false);
+    activeDesign.set({ id: 'design-1' });
+
+    await service.discard();
+    expect(service.aiBranchDesignId()).toBeNull();
+    expect(service.blocksModelSwitch('design-2')).toBe(false);
+  });
+
+  it('刷新后停在别的模型上：恢复 AI 分支时切回它所属的模型', async () => {
+    activeDesign.set({ id: 'design-2' });
+    branch.activeAiBranchId.mockResolvedValue('ai-7');
+    await repository.saveBranch({
+      branchId: 'ai-7',
+      parentBranchId: 'main',
+      modelDesignId: 'design-1',
+      forkBase: sampleShop()
+    });
+    const service = setup();
+    await ready(service);
+    await vi.waitFor(() => expect(service.currentBranchId()).toBe('ai-7'));
+    expect(loadDesign).toHaveBeenCalledWith('design-1');
+    expect(service.aiBranchDesignId()).toBe('design-1');
   });
 
   it('停在 AI 分支上却找不到 fork 记录时说明原因，不恢复预览', async () => {

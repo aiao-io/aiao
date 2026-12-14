@@ -22,6 +22,11 @@ export interface CapabilityCommand {
   entry: Record<string, unknown>;
 }
 
+/** 去掉接口路径首尾空白与末尾的 `/`，与服务端解析能力目录同一口径：`/speech_to_text/` 就是 `/speech_to_text`。 */
+function canonicalPath(value: string): string {
+  return value.trim().replace(/(?<=.)\/+$/, '');
+}
+
 @Component({
   selector: 'app-admin-capability-editor',
   imports: [EntityFormComponent, FormsModule],
@@ -205,7 +210,7 @@ export class AdminCapabilityEditorComponent {
       (!row || this.replaceConnection) &&
       this.operation() === 'speech-to-text' &&
       this.protocol === 'minimax' &&
-      this.path.endsWith('/speech_to_text') &&
+      canonicalPath(this.path).endsWith('/speech_to_text') &&
       Number(data['maxDurationMs']) > MINIMAX_ASR_MAX_DURATION_MS
     ) {
       this.error.set('MiniMax 语音转文字最长支持 500 秒，请降低输入时长上限。');
@@ -229,7 +234,7 @@ export class AdminCapabilityEditorComponent {
       Object.assign(changes, {
         protocol: this.protocol,
         baseUrl: url.href.replace(/\/+$/, ''),
-        path: this.path.trim(),
+        path: canonicalPath(this.path),
         model: this.model.trim()
       });
     }

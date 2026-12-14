@@ -33,6 +33,16 @@ const upstreamModel = /^[a-zA-Z0-9._:-]{1,128}$/;
 const secretName = /^[A-Z][A-Z0-9_]{0,79}$/;
 const pathValue = /^\/[a-zA-Z0-9._~!$&'()*+,;=:@%/-]{1,180}$/;
 
+/**
+ * 去掉接口路径末尾的 `/`，与 `base()` 去掉供应商地址末尾 `/` 同一口径。
+ *
+ * MiniMax 原生协议按路径后缀识别（`/t2a_v2`、`/speech_to_text`），`/t2a_v2/` 与 `/t2a_v2` 是同一个接口；
+ * 不规范化就会按 OpenAI 兼容协议发出请求，并绕过 MiniMax 转写的 500 秒上限。
+ */
+function canonicalPath(value: string): string {
+  return value.replace(/(?<=.)\/+$/, '');
+}
+
 function publicCapability(value: PrivateMediaCapability): MediaCapability {
   const publicValue = { ...value } as Record<string, unknown>;
   for (const key of privateKeys) Reflect.deleteProperty(publicValue, key);
@@ -95,7 +105,7 @@ function parseConfig(env: WorkerEnv): MediaCapabilityConfig {
       baseUrl,
       model: value['model'],
       secret: value['secret'],
-      ...(value['path'] !== undefined ? { path: value['path'] } : {})
+      ...(value['path'] !== undefined ? { path: canonicalPath(value['path'] as string) } : {})
     } as PrivateMediaCapability;
     privateCapabilities.push(privateValue);
     publicCapabilities.push(publicCapability(privateValue));

@@ -335,3 +335,34 @@ it('未修正的小数积分不能按旧积分保存，改成整数后可重试'
   await fixture.whenStable();
   expect(writes).toBe(1);
 });
+
+it('MiniMax 转写接口路径带末尾斜杠时照样限制 500 秒，并按去掉末尾斜杠的路径保存', async () => {
+  const entries: Record<string, unknown>[] = [];
+  const catalog = { revision: 0, models: [], capabilities: [] };
+  const { fixture, root, button } = await render(async (_path, method, body?: Record<string, unknown>) => {
+    if (method !== 'PUT' || !body) return catalog;
+    entries.push(body['entry'] as Record<string, unknown>);
+    return { revision: 1 };
+  });
+  button('新增能力').click();
+  await fixture.whenStable();
+  const type = (input: HTMLInputElement, value: string) => {
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  type(root.querySelector<HTMLInputElement>('[name="providerPath"]')!, '/speech_to_text/');
+  type(root.querySelector<HTMLInputElement>('input[type=password]')!, crypto.randomUUID());
+  const duration = Array.from(root.querySelectorAll('fieldset'))
+    .find(item => item.querySelector('legend')?.textContent?.includes('输入时长上限'))!
+    .querySelector('input')!;
+  type(duration, '600000');
+  button('保存能力').click();
+  await fixture.whenStable();
+  expect(entries).toHaveLength(0);
+  expect(root.querySelector('[role=alert]')?.textContent).toContain('500 秒');
+  type(duration, '500000');
+  button('保存能力').click();
+  await fixture.whenStable();
+  expect(entries).toHaveLength(1);
+  expect(entries[0]['path']).toBe('/speech_to_text');
+});

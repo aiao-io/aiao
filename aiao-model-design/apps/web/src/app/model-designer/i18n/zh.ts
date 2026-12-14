@@ -246,6 +246,7 @@ export const ZH_TRANSLATIONS: ModelDesignerTranslations = {
     signIn: '登录',
     agentError: 'AI 操作未完成：',
     awaitingAnswer: '请先回答上面的问题',
+    pendingBranchBlocksSwitch: '当前模型还有没合并或丢弃的 AI 变更，请先在 AI 面板里合并或丢弃，再切换或新建模型',
     legacySession: '旧会话',
     toolCalls: '工具调用',
     tools: {

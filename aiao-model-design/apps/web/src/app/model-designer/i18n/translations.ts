@@ -247,6 +247,8 @@ export interface ModelDesignerTranslations {
     signIn: string;
     agentError: string;
     awaitingAnswer: string;
+    /** AI 分支没合并或丢弃时拦下切换、新建模型的原因 */
+    pendingBranchBlocksSwitch: string;
     legacySession: string;
     toolCalls: string;
     /** 智能体工具名到显示名，键与 agent/tools 注册表一致 */
@@ -503,6 +505,8 @@ export const DEFAULT_TRANSLATIONS: ModelDesignerTranslations = {
     signIn: 'Sign in',
     agentError: 'AI operation did not complete: ',
     awaitingAnswer: 'Answer the question above first',
+    pendingBranchBlocksSwitch:
+      'This model has AI changes that are not merged or discarded yet. Merge or discard them in the AI panel before switching to or creating another model.',
     legacySession: 'Legacy',
     toolCalls: 'Tool calls',
     tools: {

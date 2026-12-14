@@ -60,6 +60,19 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** 正在预览的 AI 分支：分支、父分支与它 fork 时所属的模型。 */
+interface AiBranchState {
+  branchId: string;
+  parentBranchId: string;
+  modelDesignId: string;
+}
+
+/**
+ * 检出的 AI 分支属于别的模型时拒绝写入。版本管理器切的是整个库的分支，不按模型隔离：
+ * 另一个模型的写入会混进这条分支，合并或丢弃时一起生效。
+ */
+const OTHER_MODEL_BRANCH = '另一个模型还有没合并或丢弃的 AI 变更，请先回到那个模型合并或丢弃，再让 AI 修改当前模型';
+
 /** 只保存续流需要的字段；不存 `isStreaming`，由服务端判断这一轮是否还在进行。 */
 function cursorOf(state: ChatSessionPersistedState | undefined | null): ChatSessionPersistedState | null {
   return state ? { publicAccessToken: state.publicAccessToken, lastEventId: state.lastEventId } : null;
@@ -86,7 +99,7 @@ export class AgentConversationService {
   readonly #records = signal<ConversationRecord[]>([]);
   readonly #opened = new Map<string, OpenConversation>();
   readonly #active = signal<OpenConversation | null>(null);
-  readonly #aiBranch = signal<{ branchId: string; parentBranchId: string } | null>(null);
+  readonly #aiBranch = signal<AiBranchState | null>(null);
   readonly #forkBase = signal<ModelSnapshot | null>(null);
   readonly #sessionDiff = signal<BranchDiff>({ added: [], modified: [], deleted: [] });
   readonly #error = signal<string | null>(null);
@@ -113,6 +126,8 @@ export class AgentConversationService {
   /** 当前轮在等用户回答提问 */
   readonly awaitingAnswer = computed(() => pendingQuestion(this.#active()?.chat.messages ?? []) !== undefined);
   readonly currentBranchId = computed(() => this.#aiBranch()?.branchId ?? null);
+  /** 正在预览的 AI 分支 fork 时所属的模型；没有 AI 分支时为 `null` */
+  readonly aiBranchDesignId = computed(() => this.#aiBranch()?.modelDesignId ?? null);
   readonly operationState = computed<AiOperationState>(() => {
     if (this.busy()) return 'generating';
     return this.#aiBranch() ? 'previewing' : 'idle';
@@ -283,6 +298,17 @@ export class AgentConversationService {
     });
   }
 
+  /**
+   * 切到另一个模型（`null` 表示新建模型）会不会离开正在预览 AI 变更的模型。
+   *
+   * AI 分支没合并或丢弃时，整个库都检出在这条分支上：这期间别的模型的修改也会写进它，丢弃时一起丢掉。
+   * 所以当前显示的正是 AI 分支所属的模型时，先合并或丢弃，才能切走或新建模型。
+   */
+  blocksModelSwitch(targetDesignId: string | null): boolean {
+    const designId = this.#aiBranch()?.modelDesignId;
+    return designId !== undefined && designId === this.#modelDesign.activeDesign()?.id && designId !== targetDesignId;
+  }
+
   async #resolveAvailability(): Promise<AgentAvailability> {
     if (!this.#gateway) return { kind: 'unconfigured' };
     try {
@@ -351,7 +377,9 @@ export class AgentConversationService {
   }
 
   async #prepareTurn(open: OpenConversation): Promise<void> {
+    await this.#restoring;
     await this.#queue;
+    this.#assertBranchModel(open.record.modelDesignId);
     const model = await this.#store.snapshot(open.record.modelDesignId);
     const edits = open.record.baseline ? describeChanges(diffSnapshots(open.record.baseline, model)) : [];
     open.transport.setClientData({ model, edits });
@@ -382,28 +410,38 @@ export class AgentConversationService {
     if (base) this.#sessionDiff.set(toBranchDiff(diffSnapshots(base, await this.#store.snapshot(designId))));
   }
 
+  /** 已有 AI 分支时，只接收它所属模型的写入。 */
+  #assertBranchModel(designId: string): void {
+    const branch = this.#aiBranch();
+    if (branch && branch.modelDesignId !== designId) throw new Error(OTHER_MODEL_BRANCH);
+  }
+
   /** 首次写入时 fork，并把分支与 fork 前的模型记下来，刷新页面后据此恢复。 */
   async #ensureBranch(designId: string): Promise<void> {
     await this.#restoring;
+    this.#assertBranchModel(designId);
     if (this.#aiBranch()) return;
     const forkBase = await this.#store.snapshot(designId);
     const branch = await this.#branch.forkAiBranch(designId);
-    this.#aiBranch.set(branch);
+    this.#aiBranch.set({ ...branch, modelDesignId: designId });
     this.#forkBase.set(forkBase);
     this.#guard.setPendingBranch(designId);
     await this.#repository.saveBranch({ ...branch, modelDesignId: designId, forkBase });
   }
 
-  /** 刷新页面后数据库仍停在 AI 分支上：按 fork 记录恢复预览，后续写入接着这条分支。 */
+  /**
+   * 刷新页面后数据库仍停在 AI 分支上：按 fork 记录恢复预览，并打开它所属的模型，后续写入接着这条分支。
+   */
   async #restoreBranch(): Promise<void> {
     const branchId = await this.#branch.activeAiBranchId();
     if (!branchId) return;
     const record = await this.#repository.findBranch(branchId);
     if (!record)
       throw new Error(`当前停在 AI 分支 ${branchId} 上，但找不到它的 fork 记录，请在分支管理里合并或丢弃这条分支`);
-    this.#aiBranch.set({ branchId, parentBranchId: record.parentBranchId });
+    this.#aiBranch.set({ branchId, parentBranchId: record.parentBranchId, modelDesignId: record.modelDesignId });
     this.#forkBase.set(record.forkBase);
     this.#guard.setPendingBranch(record.modelDesignId);
+    if (this.#modelDesign.activeDesign()?.id !== record.modelDesignId) this.#modelDesign.load(record.modelDesignId);
     await this.#refreshDiff(record.modelDesignId);
   }
 

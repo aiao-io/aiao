@@ -17,7 +17,7 @@
 - 既有 schema 28 使用安装页的 `upgrade-platform-capability.sql` 升到 29。新旧 Admin 都可使用 `media_admin_platform_configuration_self_write`，三参数版本通过 `p_change` 标识单条操作。数据库在同一把目录锁内比对修订、合并目标并写入审计。遇到版本冲突，重新读取后再修改。
 - `media_platform_configuration` 仅授予服务端 `service_role` 读取权限；普通管理员只能通过受保护 RPC 保存配置并读取去除私密字段的摘要。API Key、供应商地址、上游型号和请求路径不会进入 RxDB 同步表、浏览器产物或公开 `/api/models`、`/api/media/capabilities` 响应。
 - 图片模型的 `sizes/aspectRatios/qualities/complexities/counts`、Gemini 的 `imageOptions/thinkingLevels`，以及 ASR、TTS、音乐、视频的输入输出限制都由后台目录声明。未配置或停用能力时，接口明确返回不可用。
-- Cloudflare 配置 `RELAY_TASKS` Durable Object 与私有 `RELAY_RESULTS` R2 bucket。不开公开访问，配置 1 天生命周期规则；应用 24 小时清理前先确认账本终态，账本故障保留任务与密文并重试释放。国内 Node 使用持久 SQLite 与加密文件目录，启动时恢复 alarm。
+- Cloudflare 配置 `RELAY_TASKS` Durable Object 与私有 `RELAY_RESULTS`、`MEDIA_INPUTS` 两个 R2 bucket。都不开公开访问，各配置 1 天生命周期规则；应用 24 小时清理前先确认账本终态，账本故障保留任务与密文并重试释放；上传后没有建任务的临时输入只靠生命周期规则回收。国内 Node 使用持久 SQLite 与加密文件目录，启动时恢复 alarm。
 - 浏览器接单带平台会话、公开模型 ID、提示词、单张模型参数、可选的短暂参考图片和设备任务令牌；后续查询、结果、确认与删除只用设备令牌。数量拆成独立单图任务顺序接单和结算。结果以 AES-GCM 密文暂存，成功保存本机后删除；保存失败保留原结果供续接。正式部署步骤见 [Cloudflare 发布](../cloudflare/local-first-pages.md#正式发布)与[国内部署](../../requirements/plans/dual-region-deployment.md)。
 
 ## 账号与跨设备同步

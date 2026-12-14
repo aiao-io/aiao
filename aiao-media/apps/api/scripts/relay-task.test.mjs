@@ -202,6 +202,23 @@ test('后台配音配置通过校验，页面任务向 MiniMax 提交所选参�
   assert.equal(t.calls.length, 1);
 });
 
+test('MiniMax 配音接口路径带末尾斜杠时按规范路径走原生协议', async context => {
+  const envelope = {
+    base_resp: { status_code: 0 },
+    data: { status: 2, audio: Buffer.from(miniMaxWav).toString('hex') },
+    trace_id: 'minimax-tts-request'
+  };
+  const config = validatePlatformConfiguration([], [{ ...miniMaxSpeech, path: '/t2a_v2/' }]);
+  const t = mediaSetup(context, () => Response.json(envelope), config.capabilities);
+  assert.equal((await t.create(speechRequest)).status, 202);
+  await t.settled();
+  assert.equal(t.calls[0].url, 'https://api.minimax.cn/v1/t2a_v2');
+  const body = JSON.parse(t.calls[0].init.body);
+  assert.deepEqual(body.voice_setting, { voice_id: speechRequest.voiceId, speed: 1.2 });
+  assert.equal(body.output_format, 'hex');
+  assert.equal((await t.view()).status, 'received');
+});
+
 const miniMaxAsr = {
   ...JSON.parse(fixtureMediaEnvironment().MEDIA_PLATFORM_CAPABILITIES).capabilities.find(
     item => item.operation === 'speech-to-text'
@@ -212,9 +229,9 @@ const miniMaxAsr = {
   parameters: { languages: ['zh', 'en', 'en-US'] }
 };
 
-async function submitMiniMaxAsr(context, wav, language) {
+async function submitMiniMaxAsr(context, wav, language, path = miniMaxAsr.path) {
   const t = mediaSetup(context, () => Response.json({ text: '转写文本', duration: 0.2, trace_id: 'asr_01' }), [
-    miniMaxAsr
+    { ...miniMaxAsr, path }
   ]);
   t.env.MEDIA_INPUTS = r2Bucket();
   const uploaded = await worker.fetch(
@@ -238,14 +255,32 @@ async function submitMiniMaxAsr(context, wav, language) {
   return { t, accepted };
 }
 
-test('已导入宽松目录时仍在调用 MiniMax 之前拒绝超过 500 秒的 WAV', async context => {
-  const wav = fixtureWav(125_010);
-  const header = new DataView(wav.buffer);
-  header.setUint32(24, 8000, true);
-  header.setUint32(28, 16000, true);
-  const { t, accepted } = await submitMiniMaxAsr(context, wav, null);
-  assert.equal(accepted.status, 400);
-  assert.equal(t.calls.length, 0);
+for (const path of ['/speech_to_text', '/speech_to_text/']) {
+  test(`已导入宽松目录时仍在调用 MiniMax 之前拒绝超过 500 秒的 WAV（接口路径 ${path}）`, async context => {
+    const wav = fixtureWav(125_010);
+    const header = new DataView(wav.buffer);
+    header.setUint32(24, 8000, true);
+    header.setUint32(28, 16000, true);
+    const { t, accepted } = await submitMiniMaxAsr(context, wav, null, path);
+    assert.equal(accepted.status, 400);
+    assert.equal(t.calls.length, 0);
+  });
+}
+
+test('MiniMax 转写接口路径带末尾斜杠时按规范路径走原生协议', async context => {
+  const wav = fixtureWav(200);
+  const { t, accepted } = await submitMiniMaxAsr(context, wav, 'en-US', '/speech_to_text/');
+  assert.equal(accepted.status, 202);
+  await t.settled();
+  assert.equal(t.calls.length, 1);
+  const { url, init } = t.calls[0];
+  assert.equal(url, miniMaxAsr.baseUrl + '/speech_to_text');
+  assert.equal(new Headers(init.headers).get('language'), 'en');
+  assert.equal(init.body.get('response_format'), 'json');
+  assert.equal(init.body.get('model'), 'asr-1.0');
+  const view = await t.view();
+  assert.equal(view.status, 'received');
+  assert.equal(view.result.language, 'en-US');
 });
 
 for (const [language, expectedHeader] of [
