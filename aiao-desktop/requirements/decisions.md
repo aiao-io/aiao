@@ -352,3 +352,14 @@ Aiao Desktop 的首个原生安装版使用 Tauri 2 作为桌面宿主，首版�
 - 断开即忘记：显式「断开连接」同时清除记住的配对码；配对被拒（401）自动清除并提示重新输入；网关未运行保留记录并提示重试。
 - 打开行为：打开 cladue 窗口时自动连接最近成功配对的本机网关。关闭窗口或退出应用保留记录，设置页可以直接切换到其他已保存端口。只有固定配对码能重复使用。
 - 存储与备份：配对码写入本地库 Preferences 键 `cladue.pairing.v1`（按本机端口或登记 ID 与来源保存），并排除出桌面备份归档，恢复备份时不还原（落实 [D-31](#d-31远程网关的授权边界) 的「固定码不得进入桌面备份」）。
+
+## D-34：安装版的外部链接、下载与网页内嵌
+
+状态：已接受并实现（2026-12-14 用户确认；随 [ADESK-US-010](stories/platform/ADESK-US-010-tauri-install-and-launch.md) AC#8 引擎矩阵自检补齐，按产品规则对齐 GitHub Desktop 与浏览器的默认行为）。
+
+2026-12-14 在 macOS WKWebView 上的自检实测：宿主不处理时，可信点击后的 `window.open` 仍返回空，`<a download>` 被宿主取消，引擎不支持 `credentialless` 框。外部链接、「在浏览器中打开」、Finder「下载文件」、GitHub 下载 ZIP 与 Freeform 导出 PNG 因此都会静默失败，Safari 也无法内嵌普通网页。[修复前的自检报告](evidence/2026-12-14/macos-engine-check-before-host-fix.json) · [修复后的自检报告](evidence/2026-12-14/macos-engine-check.json)
+
+- 外部链接：主窗口（含其中的集成应用）请求新窗口时，带主机名、不带凭据的 http(s) 地址交给系统默认浏览器，应用内不开新窗口；`about:`、`file:`、`javascript:`、自定义协议一律拒绝。这落实了 [D-28](#d-28文件类型关联与打开方式) 末条「唤起系统浏览器归 Tauri 版」中的外链部分；唤起系统 Preview 仍不承诺。
+- 下载：网页发起的下载按引擎给出的建议名存进系统「下载」文件夹，重名时由引擎加序号、不覆盖，与 Chrome、WebView2 的默认行为一致；结束后桌面提示存下的文件名或下载失败。备份导出仍走系统保存面板（[ADESK-US-011](stories/platform/ADESK-US-011-tauri-local-workspace-migration.md)）。
+- 网页内嵌：跨源隔离的桌面页面只有在引擎支持 `credentialless` 框时才内嵌普通网站；不支持时 Safari 说明原因并提供「在浏览器中打开」，不把被拦下的空白框当作已加载。
+- GitHub 网页授权（OAuth）依赖应用内弹窗，安装版按上条不开应用内新窗口，因此不可用：安装版点「登录 GitHub.com」时直接说明原因，并提示改用「使用令牌」以个人访问令牌登录。

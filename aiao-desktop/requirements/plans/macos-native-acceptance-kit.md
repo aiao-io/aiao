@@ -6,6 +6,7 @@
 
 ## 整机断网首次启动（US-010 #3、#7 的 macOS 部分）
 
+0. 独立 HOME 只隔离原生工作区。WebKit 网站数据（localStorage、IndexedDB、OPFS 与缩略图缓存）按应用标识存在真实用户目录的 `~/Library/WebKit/io.aiao.desktop.workspace-test/` 与 `~/Library/Caches/io.aiao.desktop.workspace-test/`，此前各次隔离候选运行都写入过这里（2026-12-14 引擎自检时实测）。断网首启前由人把这两个目录移到别处（不要删除），首启后再记录它们是否重新生成；不移开时只能记为「原生工作区首启」，不能记为整机全新首启。
 1. 先在联网时准备本地已核验的候选包和两个空白测试目录：安装目录、测试 HOME。记录应用标识、版本、架构、包摘要和安装后摘要；不要打开这个副本预热工作区。使用[包含 Mac 白窗修复的 `0.1.2` 候选](../evidence/2026-12-06/macos-inactive-window-paint.json)，应用标识是 `io.aiao.desktop.workspace-test`。已核对内嵌 Web 入口和样式；以本轮[离线候选指纹](../evidence/2026-12-06/macos-offline-kit-inactive-window-candidate.json)为准，不与[同版本旧套件](../evidence/2026-12-06/macos-offline-kit-maps-streamline-candidate.json)混用。
 2. 由人在 Mac 本地断开实际网络路径（Wi‑Fi、有线、手机共享、VPN 等活跃链路），避免远程会话失联后无法恢复。记录断网前后及第二次启动时的网络状态；验证此时外部请求失败。只阻止候选进程联网、只拦浏览器请求，或只关 Wi‑Fi 而有线仍连通，都不算整机断网。
 3. 在断网状态下从已安装副本启动，确认独立窗口、登录和 Finder 可用，打开本地示例文稿并在测试工作区存入新的标记正文并修改外观。试开一个明确需要联网的入口，记录它如何提示或失败，不把缓存内容记作联网成功。

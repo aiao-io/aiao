@@ -58,6 +58,18 @@ export function isSameOrigin(url: string, origin: string): boolean {
   return new URL(url).origin === origin;
 }
 
+/**
+ * 桌面是跨源隔离页面（COEP `require-corp`，D-05）：普通网站不带 CORP 响应头，只能放进 `credentialless` 框里加载。
+ * 不支持 `credentialless` 的引擎（安装版在 macOS 用的系统 WKWebView，见 ADESK-US-010 AC#8 自检）会拦下这些框、
+ * 只留下空白，这时不能把网页当作已加载，要如实说明并给出在浏览器中打开的入口。
+ */
+export function canEmbedSites(
+  scope: { readonly crossOriginIsolated?: boolean },
+  iframe: object = HTMLIFrameElement.prototype
+): boolean {
+  return scope.crossOriginIsolated !== true || 'credentialless' in iframe;
+}
+
 /** 补全协议，用于分享与「在新窗口打开」。 */
 export const externalUrl = (url: string): string => (/^https?:/.test(url) ? url : `https://${url}`);
 

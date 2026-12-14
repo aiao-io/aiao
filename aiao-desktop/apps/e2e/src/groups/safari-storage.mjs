@@ -117,9 +117,27 @@ async function verifyTabReordering(page, safari, address) {
   await expect(labels).toHaveText(['Apple', 'Start Page', 'storage.example.test']);
 }
 
+/**
+ * 安装版的 WKWebView 不支持 credentialless 框（ADESK-US-010 AC#8 自检、D-34）。去掉这个属性模拟该引擎：
+ * Safari 不能把普通网站放进跨源隔离页面，应如实提示并给出可用键盘到达的「在浏览器中打开」，而不是留下空白框。
+ */
+async function verifyUnembeddable(page, safari, address) {
+  const url = 'https://unembeddable.example.test/page';
+  await page.evaluate(() => delete HTMLIFrameElement.prototype.credentialless);
+  await address.fill(url);
+  await address.press('Enter');
+  const panel = safari.locator('[data-unembeddable]');
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('h3')).toHaveText('Safari can’t show unembeddable.example.test here');
+  await expect(safari.locator('iframe.sf-frame')).toHaveCount(0);
+  const open = panel.getByRole('button', { name: 'Open in Browser' });
+  await expect(open).toHaveAttribute('data-openext', url);
+  await expect(open).toHaveAttribute('tabindex', '0');
+}
+
 export const safariStorage = {
   name: 'safari-storage',
-  description: 'Safari 侧栏间距、地址栏建议、标签拖动、内置收藏及历史写入重试',
+  description: 'Safari 侧栏间距、地址栏建议、标签拖动、内置收藏、历史写入重试及不能内嵌时的提示',
   keys: [
     'safariStorage.defaultFavourites',
     'safariStorage.historyRetry',
@@ -128,7 +146,8 @@ export const safariStorage = {
     'safariStorage.persisted',
     'safariStorage.sidebarSpacing',
     'safariStorage.smartSearch',
-    'safariStorage.tabReordering'
+    'safariStorage.tabReordering',
+    'safariStorage.unembeddable'
   ],
   async run(session) {
     const { page, context, helpers } = session;
@@ -184,6 +203,7 @@ export const safariStorage = {
     await add();
     await expect(page.locator('#toast')).toHaveText('Already in Favourites');
     await verifyTabReordering(page, safari, address);
+    await verifyUnembeddable(page, safari, address);
     await page.reload();
     await helpers.restored();
     expect(await count('safari_history_entry')).toBe(1);
@@ -197,7 +217,8 @@ export const safariStorage = {
         persisted: true,
         sidebarSpacing: true,
         smartSearch: true,
-        tabReordering: true
+        tabReordering: true,
+        unembeddable: true
       }
     };
   }

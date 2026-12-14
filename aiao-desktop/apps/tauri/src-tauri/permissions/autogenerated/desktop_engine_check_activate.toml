@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-engine-check-activate"
+description = "Enables the desktop_engine_check_activate command without any pre-configured scope."
+commands.allow = ["desktop_engine_check_activate"]
+
+[[permission]]
+identifier = "deny-desktop-engine-check-activate"
+description = "Denies the desktop_engine_check_activate command without any pre-configured scope."
+commands.deny = ["desktop_engine_check_activate"]

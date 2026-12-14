@@ -5,6 +5,7 @@ import { createDesktopStorageFilesystem } from '@aiao/rxdb-plugin-storage/deskto
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
+import type { NativeDownloadHost, NativeDownloadNotice } from '../services/native-downloads';
 import type { NativeDesktopExitHost, NativeExitRequest } from '../services/native-exit';
 import type { NativeUpdateCheck, NativeUpdateHost, SavedNativeInstaller } from '../services/native-update';
 import { dataLocation, requireRestoreGeneration } from './desktop-data-location';
@@ -143,6 +144,12 @@ export const tauriExitHost: NativeDesktopExitHost = {
     listen<NativeExitRequest>('desktop-exit-requested', event => listener(event.payload), { target: 'main' }),
   pending: () => invoke<NativeExitRequest | null>('desktop_exit_pending'),
   resolve: (request, approved) => invoke<void>('desktop_resolve_exit', { request, approved })
+};
+
+/** 宿主把 WebView 的下载存进系统「下载」文件夹（external.rs），结束时发 `desktop-download`。 */
+export const tauriDownloadHost: NativeDownloadHost = {
+  listen: listener =>
+    listen<NativeDownloadNotice>('desktop-download', event => listener(event.payload), { target: 'main' })
 };
 
 export const tauriUpdateHost: NativeUpdateHost = {

@@ -3,6 +3,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Aiao Desktop",
         "width": 1280,
         "height": 820,

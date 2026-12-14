@@ -10,6 +10,7 @@ import { INITIAL_WORKSPACE_SHA256 } from './app/data/desktop-starter-version';
 import { destroyDesktopI18n, shouldAwaitZhCatalog, warmDesktopZhCatalog } from './app/i18n/desktop-i18n';
 import { destroyGithubAppI18n } from './app/i18n/github-app-i18n';
 import { DESKTOP_LAYOUT_SESSION_ID } from './app/services/browser-session-restore';
+import { NATIVE_DOWNLOAD_HOST } from './app/services/native-downloads';
 import { NATIVE_EXIT_HOST } from './app/services/native-exit';
 import { NATIVE_UPDATE_HOST } from './app/services/native-update';
 
@@ -44,6 +45,7 @@ export async function prepareDesktop(native: boolean, nonce: string | undefined)
   if (tauri) {
     config.providers.push(
       { provide: NATIVE_EXIT_HOST, useValue: tauri.tauriExitHost },
+      { provide: NATIVE_DOWNLOAD_HOST, useValue: tauri.tauriDownloadHost },
       { provide: NATIVE_UPDATE_HOST, useValue: tauri.tauriUpdateHost },
       // 安装版工作区在宿主中独占持有，进程重开后仍是同一个桌面会话。
       { provide: DESKTOP_LAYOUT_SESSION_ID, useValue: 'native-desktop' }

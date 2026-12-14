@@ -440,6 +440,19 @@
               </div>
             </div>
           }
+          @case ('unembeddable') {
+            <div class="sf-blocked" data-unembeddable>
+              <div class="ico"><svg appIcon="g-globe"></svg></div>
+              <h3>{{ i18n.t('apps.safari.unembeddable.title', { host: hostOf(page.url) }) }}</h3>
+              <p>{{ i18n.t('apps.safari.unembeddable.body') }}</p>
+              <div style="display: flex; gap: 9px; margin-top: 6px">
+                <button class="btn pri" [attr.data-openext]="page.url" tabindex="0">
+                  {{ i18n.t('apps.safari.frame.openInBrowser') }}
+                </button>
+                <button class="btn" data-goto="" tabindex="0">{{ i18n.t('apps.safari.startPage') }}</button>
+              </div>
+            </div>
+          }
           @case ('player') {
             <iframe
               class="sf-frame"

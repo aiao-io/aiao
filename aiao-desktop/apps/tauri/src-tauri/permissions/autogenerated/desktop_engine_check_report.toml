@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-engine-check-report"
+description = "Enables the desktop_engine_check_report command without any pre-configured scope."
+commands.allow = ["desktop_engine_check_report"]
+
+[[permission]]
+identifier = "deny-desktop-engine-check-report"
+description = "Denies the desktop_engine_check_report command without any pre-configured scope."
+commands.deny = ["desktop_engine_check_report"]

@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod backup;
+mod engine_check;
 mod exit;
+mod external;
 mod file_drag;
 mod registry;
 mod updater;
@@ -11,6 +13,7 @@ use aiao_rxdb_tauri::commands::{self, DesktopHost};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use tauri::webview::PageLoadEvent;
 use tauri::Manager;
 use workspace::Workspace;
 
@@ -169,6 +172,10 @@ async fn desktop_save_backup(window: tauri::WebviewWindow) -> Result<bool, Strin
 }
 
 fn main() {
+    let engine_plan = engine_check::plan_from_env().unwrap_or_else(|message| {
+        eprintln!("{message}");
+        std::process::exit(engine_check::CONFIG_EXIT_CODE);
+    });
     let context = tauri::generate_context!();
     let builder = tauri::Builder::default()
         .manage(WorkspaceState::default())
@@ -180,6 +187,16 @@ fn main() {
     } else {
         builder
     };
+    let builder = match engine_plan {
+        Some(check) => builder.manage(check).on_page_load(|webview, payload| {
+            if payload.event() == PageLoadEvent::Finished && webview.label() == MAIN_WINDOW {
+                if let Some(check) = webview.try_state::<engine_check::EngineCheck>() {
+                    check.inject(webview);
+                }
+            }
+        }),
+        None => builder,
+    };
     #[cfg(target_os = "macos")]
     let builder = builder.menu(exit::mac_menu).on_menu_event(|app, event| {
         if event.id() == exit::QUIT_ITEM {
@@ -187,6 +204,27 @@ fn main() {
         }
     });
     builder
+        .setup(|app| {
+            if app.try_state::<engine_check::EngineCheck>().is_some() {
+                engine_check::grant(app.handle())?;
+                engine_check::spawn_watchdog(app.handle().clone());
+            }
+            // 主窗口在配置里是 `create: false`：从同一份配置建窗，才能装上新窗口与下载的处理。
+            let config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|window| window.label == MAIN_WINDOW)
+                .ok_or("The main window is missing from the configuration")?
+                .clone();
+            external::attach(tauri::WebviewWindowBuilder::from_config(
+                app.handle(),
+                &config,
+            )?)
+            .build()?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::rxdb_desktop_request,
             desktop_workspace_path,
@@ -204,6 +242,8 @@ fn main() {
             exit::desktop_request_exit,
             exit::desktop_exit_pending,
             exit::desktop_resolve_exit,
+            engine_check::desktop_engine_check_report,
+            engine_check::desktop_engine_check_activate,
         ])
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } if window.label() == MAIN_WINDOW => {

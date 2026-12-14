@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 import {
+  canEmbedSites,
   decodeHtmlFile,
   faviconOf,
   filePathOf,
@@ -25,6 +26,18 @@ describe('faviconOf', () => {
 
   it('未内置的站点仍查询 DuckDuckGo', () => {
     expect(faviconOf('example.com')).toBe('https://icons.duckduckgo.com/ip3/example.com.ico');
+  });
+});
+
+describe('canEmbedSites', () => {
+  it('跨源隔离页面只有在引擎支持 credentialless 框时才能内嵌普通网站', () => {
+    expect(canEmbedSites({ crossOriginIsolated: true }, { credentialless: false })).toBe(true);
+    expect(canEmbedSites({ crossOriginIsolated: true }, {})).toBe(false);
+  });
+
+  it('没有跨源隔离的页面不受 COEP 限制，照常内嵌', () => {
+    expect(canEmbedSites({ crossOriginIsolated: false }, {})).toBe(true);
+    expect(canEmbedSites({}, {})).toBe(true);
   });
 });
 

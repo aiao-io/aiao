@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DESKTOP_APP_MANIFESTS } from '../apps/app-manifests';
 import { FakeOrbitInstance } from '../testing/fake-orbit';
-import { serveGitHubOAuth, supportsGitHubOAuth } from './github-oauth';
+import { githubWebSignInAvailable, serveGitHubOAuth, supportsGitHubOAuth } from './github-oauth';
 
 const desktop = 'https://desktop.aiao.io';
 const code = 'https://vscode.aiao.io';
@@ -95,5 +95,14 @@ describe('桌面的 GitHub 授权桥', () => {
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     expect(instance.handlers.has(method)).toBe(false);
     expect(channel.close).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('GitHub 网页授权的可用范围', () => {
+  it('浏览器版可以开授权弹窗，安装版不在应用内开新窗口（D-34），只能用个人访问令牌', () => {
+    expect(githubWebSignInAvailable('https://desktop.aiao.io/')).toBe(true);
+    expect(githubWebSignInAvailable('http://127.0.0.1:4411/')).toBe(true);
+    expect(githubWebSignInAvailable('tauri://localhost/')).toBe(false);
+    expect(githubWebSignInAvailable('http://tauri.localhost/')).toBe(false);
   });
 });

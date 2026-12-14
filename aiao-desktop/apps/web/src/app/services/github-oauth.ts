@@ -1,8 +1,18 @@
 import type { OrbitInstance, OrbitValue } from '@aiao/orbit';
+
+import { isNativeDesktop } from '../data/desktop-runtime';
 import type { WebAppManifest } from './desktop-apps';
 
 const CODE_ORIGIN = 'https://vscode.aiao.io';
 const GITHUB_AUTHORIZE = 'https://github.com/login/oauth/authorize';
+
+/**
+ * GitHub 网页授权要在应用内打开授权弹窗。安装版把新窗口一律交给系统浏览器或拒绝（D-34），
+ * 回跳页也不在安装版的来源下，所以安装版只能用个人访问令牌登录。
+ */
+export function githubWebSignInAvailable(address: string): boolean {
+  return !isNativeDesktop(address);
+}
 
 /** 不为第三方或目录安装的应用注册 OAuth 操作。 */
 export function supportsGitHubOAuth(app: WebAppManifest): boolean {

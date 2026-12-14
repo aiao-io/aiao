@@ -1,0 +1,308 @@
+{
+  "$comment": "ADESK-US-010 AC#8 引擎矩阵自检的探针清单：报告必须逐项给出这里的每个 id。productUse 写依赖该能力的产品功能，sources 指向产品里的使用处；改探针时同步 src-tauri/src/engine_check.js。",
+  "probes": [
+    {
+      "id": "env.page",
+      "area": "environment",
+      "productUse": "页面来源、安全上下文、跨源隔离、UA 与系统外观，判读其余各项的前提",
+      "sources": ["aiao-desktop/apps/web/src/app/data/desktop-runtime.ts"]
+    },
+    {
+      "id": "clipboard.read.noActivation",
+      "area": "engine-matrix",
+      "productUse": "集成应用经 MessagePort 请求宿主读剪贴板；产品按 UA 对 WebKit 撤下 clipboard:read",
+      "sources": ["aiao-desktop/apps/web/src/app/services/browser-app-support.ts"]
+    },
+    {
+      "id": "clipboard.read.activation",
+      "area": "engine-matrix",
+      "productUse": "同上，宿主页面本身持有用户激活时的读取结果",
+      "sources": ["aiao-desktop/apps/web/src/app/services/browser-app-support.ts"]
+    },
+    {
+      "id": "clipboard.permission",
+      "area": "engine-matrix",
+      "productUse": "剪贴板读权限的查询结果（不读取、不记录剪贴板内容）",
+      "sources": ["aiao-desktop/apps/web/src/app/services/browser-app-support.ts"]
+    },
+    {
+      "id": "blob.image",
+      "area": "engine-matrix",
+      "productUse": "跨源隔离页面里用 blob: 地址显示图片（壁纸图层、图片预览改用 data: 的原因）",
+      "sources": [
+        "aiao-desktop/apps/web/src/app/shared/image-url.ts",
+        "aiao-desktop/apps/web/src/app/services/wallpaper.ts"
+      ]
+    },
+    {
+      "id": "blob.fetch",
+      "area": "engine-matrix",
+      "productUse": "跨源隔离页面里 fetch blob: 地址",
+      "sources": ["aiao-desktop/apps/web/src/app/shared/image-url.ts"]
+    },
+    {
+      "id": "blob.worker",
+      "area": "engine-matrix",
+      "productUse": "跨源隔离页面里从 blob: 地址启动 Worker（CSP worker-src 允许 blob:）",
+      "sources": ["aiao-desktop/apps/tauri/src-tauri/tauri.conf.json"]
+    },
+    {
+      "id": "blob.media",
+      "area": "engine-matrix",
+      "productUse": "跨源隔离页面里用 blob: 地址播放音频与视频（音乐、语音备忘录、预览视频、播客、TV）",
+      "sources": [
+        "aiao-desktop/apps/web/src/app/apps/music/local-music-playback.ts",
+        "aiao-desktop/apps/web/src/app/apps/voice-memos/voice-memos.ts",
+        "aiao-desktop/apps/web/src/app/apps/preview/preview.ts"
+      ]
+    },
+    {
+      "id": "data.image",
+      "area": "engine-matrix",
+      "productUse": "图片预览使用的 data: 地址",
+      "sources": ["aiao-desktop/apps/web/src/app/shared/image-url.ts"]
+    },
+    {
+      "id": "pointerLock.activation",
+      "area": "engine-matrix",
+      "productUse": "游戏「几猫3A大作」鼠标视角；失败时游戏退回拖动视角",
+      "sources": ["aiao-desktop/apps/web/public/saltline.html"]
+    },
+    {
+      "id": "iframe.credentialless.feature",
+      "area": "engine-matrix",
+      "productUse": "Safari 应用用 credentialless iframe 在跨源隔离页面里加载普通网站",
+      "sources": ["aiao-desktop/apps/web/src/app/apps/safari/safari.html"]
+    },
+    {
+      "id": "iframe.credentialless.load",
+      "area": "engine-matrix",
+      "productUse": "同上，实际加载一个不带 CORP 的外部 HTTPS 页面时可观察到的结果",
+      "sources": ["aiao-desktop/apps/web/src/app/apps/safari/safari.html"]
+    },
+    {
+      "id": "isolation.sharedArrayBuffer",
+      "area": "engine-matrix",
+      "productUse": "终端本地 Shell 需要 crossOriginIsolated 与 SharedArrayBuffer（D-05）",
+      "sources": ["aiao-desktop/apps/web/src/app/apps/terminal/terminal-tab.ts"]
+    },
+    {
+      "id": "window.open.activation",
+      "area": "engine-matrix",
+      "productUse": "GitHub 授权弹窗、Safari「在浏览器中打开」、TextEdit 链接用 window.open 打开新窗口",
+      "sources": [
+        "aiao-desktop/apps/web/src/app/services/github-oauth.ts",
+        "aiao-desktop/apps/web/src/app/apps/safari/safari.ts",
+        "aiao-desktop/apps/web/src/app/apps/textedit/textedit.ts"
+      ]
+    },
+    {
+      "id": "download.anchor",
+      "area": "engine-matrix",
+      "productUse": "Finder「下载文件」、GitHub ZIP、Freeform 导出 PNG 用 <a download> 落盘",
+      "sources": [
+        "aiao-desktop/apps/web/src/app/services/file-export.ts",
+        "aiao-desktop/apps/web/src/app/apps/github/github.ts",
+        "aiao-desktop/apps/web/src/app/apps/freeform/freeform.ts"
+      ]
+    },
+    {
+      "id": "csp.eval.main",
+      "area": "engine-matrix",
+      "productUse": "安装版 CSP 不放行 unsafe-eval：页面里的 new Function 应被拒绝",
+      "sources": ["aiao-desktop/apps/tauri/src-tauri/tauri.conf.json"]
+    },
+    {
+      "id": "csp.eval.worker",
+      "area": "engine-matrix",
+      "productUse": "终端（Vivari）的 Worker 使用 new Function / eval；blob: Worker 是否继承页面 CSP",
+      "sources": ["aiao-desktop/apps/web/src/app/vm/virtual-machine.ts"]
+    },
+    {
+      "id": "wasm.instantiate",
+      "area": "engine-matrix",
+      "productUse": "WASM 模块（SQLite、终端运行时）依赖 CSP 的 wasm-unsafe-eval",
+      "sources": ["aiao-desktop/apps/tauri/src-tauri/tauri.conf.json"]
+    },
+    {
+      "id": "serviceWorker.api",
+      "area": "engine-matrix",
+      "productUse": "安装版不注册 Service Worker；只记录 API 是否存在",
+      "sources": ["aiao-desktop/apps/web/src/app/app.config.ts"]
+    },
+    {
+      "id": "storage.opfs.writable",
+      "area": "storage",
+      "productUse": "GitHub 工作台 OPFS、终端镜像与缩略图缓存写入 OPFS",
+      "sources": [
+        "aiao-desktop/apps/web/src/app/services/github-volume-binding.ts",
+        "aiao-desktop/apps/web/src/app/data/desktop-restore.worker.ts"
+      ]
+    },
+    {
+      "id": "storage.opfs.syncAccess",
+      "area": "storage",
+      "productUse": "Worker 里的 OPFS 同步句柄（网页版 SQLite 与终端镜像）",
+      "sources": ["aiao-desktop/apps/web/src/app/data/lock-retry.ts"]
+    },
+    {
+      "id": "storage.indexedDB",
+      "area": "storage",
+      "productUse": "IndexedDB（令牌与部分应用缓存）",
+      "sources": [
+        "aiao-desktop/apps/web/src/app/services/github/github-session-store.ts",
+        "aiao-desktop/apps/web/src/app/data/desktop-starter-browser.ts"
+      ]
+    },
+    {
+      "id": "storage.localStorage",
+      "area": "storage",
+      "productUse": "活动工作区指针、偏好与游戏存档",
+      "sources": [
+        "aiao-desktop/apps/web/src/app/data/desktop-data-location.ts",
+        "aiao-desktop/apps/web/src/app/shared/startup-wallpaper.ts"
+      ]
+    },
+    {
+      "id": "storage.webLocks",
+      "area": "storage",
+      "productUse": "跨标签页启动锁与偏好写锁（navigator.locks）",
+      "sources": [
+        "aiao-desktop/apps/web/src/app/data/tab-sync.ts",
+        "aiao-desktop/apps/web/src/app/data/desktop-location-guard.ts"
+      ]
+    },
+    {
+      "id": "storage.broadcastChannel",
+      "area": "storage",
+      "productUse": "多窗口与多标签页的实时互通",
+      "sources": ["aiao-desktop/apps/web/src/app/data/tab-sync.ts"]
+    },
+    {
+      "id": "storage.estimate",
+      "area": "storage",
+      "productUse": "磁盘工具的存储健康与空间估计",
+      "sources": [
+        "aiao-desktop/apps/web/src/app/services/desktop-backup.ts",
+        "aiao-desktop/apps/web/src/app/apps/finder/finder.ts"
+      ]
+    },
+    {
+      "id": "fileSystem.directoryPicker",
+      "area": "storage",
+      "productUse": "选择本机文件夹（showDirectoryPicker）；只做存在性检测，不弹面板",
+      "sources": ["aiao-desktop/apps/web/src/app/apps/github/github.ts"]
+    },
+    {
+      "id": "media.audioContext",
+      "area": "media",
+      "productUse": "音乐、语音备忘录与游戏的 Web Audio 解码与播放",
+      "sources": [
+        "aiao-desktop/apps/web/src/app/apps/music/synth.ts",
+        "aiao-desktop/apps/web/src/app/apps/clock/clock-tone.ts"
+      ]
+    },
+    {
+      "id": "media.canPlayType",
+      "area": "media",
+      "productUse": "预览、音乐与播客可播放的媒体格式",
+      "sources": ["aiao-desktop/apps/web/src/app/apps/shelf/tv/tv-playback.ts"]
+    },
+    {
+      "id": "media.recorder",
+      "area": "media",
+      "productUse": "语音备忘录录音格式（audio/webm、audio/mp4、audio/ogg）",
+      "sources": ["aiao-desktop/apps/web/src/app/apps/voice-memos/voice-capture.ts"]
+    },
+    {
+      "id": "media.getUserMedia",
+      "area": "media",
+      "productUse": "语音备忘录录音入口；只检测 API，不申请麦克风",
+      "sources": ["aiao-desktop/apps/web/src/app/apps/voice-memos/voice-capture.ts"]
+    },
+    {
+      "id": "graphics.webgl2",
+      "area": "graphics",
+      "productUse": "游戏的 WebGL2 渲染",
+      "sources": ["aiao-desktop/apps/web/public/saltline.html"]
+    },
+    {
+      "id": "graphics.webgpu",
+      "area": "graphics",
+      "productUse": "本地模型聊天的 WebGPU 推理（US-133）",
+      "sources": ["aiao-desktop/apps/web/src/app/apps/local-chat/local-chat.worker.ts"]
+    },
+    {
+      "id": "graphics.offscreenCanvas",
+      "area": "graphics",
+      "productUse": "缩略图与图片解码（OffscreenCanvas、createImageBitmap）",
+      "sources": [
+        "aiao-desktop/apps/web/src/app/shared/image-thumbnail.ts",
+        "aiao-desktop/apps/web/src/app/services/photo-encoder.ts"
+      ]
+    },
+    {
+      "id": "fullscreen.api",
+      "area": "platform",
+      "productUse": "游戏与预览的全屏",
+      "sources": ["aiao-desktop/apps/web/src/app/services/window-manager.ts"]
+    },
+    {
+      "id": "crypto.subtle",
+      "area": "platform",
+      "productUse": "内容摘要（备份校验、初始卷与文件哈希）",
+      "sources": ["aiao-desktop/apps/web/src/app/data/desktop-backup-archive.ts"]
+    },
+    {
+      "id": "crypto.randomUUID",
+      "area": "platform",
+      "productUse": "记录与会话标识",
+      "sources": [
+        "aiao-desktop/apps/web/src/app/data/tab-sync.ts",
+        "aiao-desktop/apps/web/src/app/disk/rxdb-disk-store.ts"
+      ]
+    },
+    {
+      "id": "dom.inert",
+      "area": "platform",
+      "productUse": "模态面板打开时让背景不可聚焦（inert）",
+      "sources": ["aiao-desktop/apps/web/src/app/shared/focus-trap.ts"]
+    },
+    {
+      "id": "dom.observers",
+      "area": "platform",
+      "productUse": "窗口与列表尺寸、虚拟滚动（ResizeObserver、IntersectionObserver）",
+      "sources": [
+        "aiao-desktop/apps/web/src/app/shared/resizable-sidebar.ts",
+        "aiao-desktop/apps/web/src/app/shared/file-thumbnail.ts"
+      ]
+    },
+    {
+      "id": "dom.idleAndClone",
+      "area": "platform",
+      "productUse": "空闲时预热（requestIdleCallback）与结构化克隆",
+      "sources": [
+        "aiao-desktop/apps/web/src/app/shared/idle.ts",
+        "aiao-desktop/apps/web/src/app/apps/freeform/freeform-surface.ts"
+      ]
+    },
+    {
+      "id": "stream.compression",
+      "area": "platform",
+      "productUse": "备份与初始卷的解压（DecompressionStream）",
+      "sources": [
+        "aiao-desktop/apps/web/src/app/data/desktop-starter-browser.ts",
+        "aiao-desktop/apps/web/src/app/services/git/git-object.ts"
+      ]
+    },
+    {
+      "id": "css.features",
+      "area": "platform",
+      "productUse": "桌面样式依赖的 CSS 特性（backdrop-filter、:has、容器查询、color-mix、light-dark、dvh 等）",
+      "sources": [
+        "aiao-desktop/apps/web/src/styles.scss",
+        "aiao-desktop/apps/web/src/app/components/desktop-shell.scss"
+      ]
+    }
+  ]
+}

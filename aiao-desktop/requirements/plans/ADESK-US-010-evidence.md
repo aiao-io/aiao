@@ -2,6 +2,16 @@
 
 [用户故事](../stories/platform/ADESK-US-010-tauri-install-and-launch.md)
 
+2026-12-14 AC#8 引擎矩阵自检的 macOS 半边：在本机 macOS 27.2.1（Apple M1 Max）用隔离候选 `0.1.0` 跑新增的 [`engine-check`](../../apps/tauri/README.md#引擎矩阵自检)，宿主在安装包自己的页面里逐项探测 [42 项能力](../../apps/tauri/engine-check-probes.json)，报告完整并通过校验。WebKit `22625.2.8.11.9`、Tauri 2.12.5，来源 `tauri://localhost`，`crossOriginIsolated=true`；最终轮的正式 Web 入口为 `main-PVOGMOXN.js`，基于 main `2d0224ad2` 加本分支改动（网页带 `@tauri-apps/api` 2.13.0，宿主仍是 Tauri 2.12.5）；修复前与中间几轮基于 `f291a9f59`，各自的入口记在报告里。需要激活的三项用宿主进程内合成的系统鼠标事件（`isTrusted=true`），不是物理输入设备；经 LaunchServices 启动的那两轮窗口有焦点。[最终报告](../evidence/2026-12-14/macos-engine-check.json) · [修复前报告](../evidence/2026-12-14/macos-engine-check-before-host-fix.json) · [首轮有焦点的报告](../evidence/2026-12-14/macos-engine-check-launchservices-first.json)
+
+- **按 UA 剪贴板读取**：WKWebView 的 UA 是 `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)`，不带 Chrome 标记，产品据此对集成应用撤下 `clipboard:read`。实测任何读取都会弹出系统「粘贴」确认，等待期间整个页面的计时器都不运行：无激活读取两轮分别卡住约 128.5 / 129.9 秒后以 `NotAllowedError` 拒绝，另一轮有焦点时卡满看门狗的 10 分钟（[超时报告](../evidence/2026-12-14/macos-engine-check-clipboard-timeout.json)）；带一次可信点击的读取在最终轮卡住超过 25 秒，由宿主收尾记录；前两轮它排在被拒的无激活读取之后，约 2.5～5 秒即被拒绝。不支持查询 `clipboard-read` 权限。静默的宿主读取在这个引擎里做不到，与撤下决定一致。
+- **跨源隔离下的 `blob:`**：`<img>`、`<audio>` 与 Worker 能加载 `blob:` 地址，`fetch(blob:)` 失败（`Load failed`）；blob Worker 内不是跨源隔离，没有 `SharedArrayBuffer`。
+- **指针锁定**：窗口有焦点、点击可信时，`requestPointerLock` 收到 `pointerlockerror`；窗口没有焦点时报 `WrongDocumentError`。游戏按既有逻辑退回拖动视角。
+- **`credentialless` iframe**：属性不存在、写上去也不反射。加载 example.com 时 `load` 事件照常触发，这一条区分不出是否被 COEP 拦下，只作观察值。
+- **其余**：可信点击后 `window.open` 仍返回空；页面没有 `SharedArrayBuffer`（终端本地 Shell 的既有提示适用）；CSP 拒绝页面与 blob Worker 里的 `new Function`；没有 `showDirectoryPicker`、`requestIdleCallback`（产品已有定时器退路）。OPFS（含 Worker 同步句柄）、IndexedDB、Web Locks、BroadcastChannel、WebGL2、WebGPU（apple）、Web Audio、MediaRecorder（webm/opus 与 mp4）、全屏、CompressionStream 及产品用到的 CSS 特性均可用。
+
+修复前的一轮查出两处静默失败和一处不支持：宿主不处理新窗口时 `window.open` 返回空、没有任何窗口（`target=_blank` 链接走同一个系统回调），`<a download>` 被取消、下载文件夹里没有文件；Safari 内嵌普通网页依赖的 `credentialless` 不受支持。按 [D-34](../decisions.md#d-34安装版的外部链接下载与网页内嵌) 补齐：主窗口改由宿主按同一份配置建出，http(s) 链接交给系统默认浏览器，下载存进系统「下载」文件夹并在桌面提示结果，Safari 在不支持 `credentialless` 的引擎里提示并提供「在浏览器中打开」。最终轮 `download.anchor` 在测试 HOME 的「下载」文件夹读到文件。另查明两处取证条件：空白测试 HOME 没有「下载」文件夹时 WebKit 写入失败（宿主现在先建目录）；WebKit 网站数据不随 HOME 隔离，见 [macOS 断网清单](macos-native-acceptance-kit.md)第 0 步。系统浏览器实际被唤起、下载提示的界面文字和人工点击下的指针锁定未在本轮验证。Windows WebView2 半边待 [CI 工作流](../../../.github/workflows/aiao-desktop-engine-check.yml)与[实机交接](windows-native-acceptance-kit.md#引擎矩阵自检us-010-ac8)。
+
 2026-12-06 补验后台重开：在本机 macOS 27.2.1 arm64 上用已迁移工作区的独立副本启动签名隔离候选。默认策略 **4/4**、`throttle` **3/3** 持续白窗；仅 macOS 主窗口禁用节流后，**4/4** 未激活仍进入可见登录页。取样来自真实系统窗口，不是 DOM 截图；其中直接执行、系统启动及后台启动均已覆盖。没有改变快捷键、权限、安全策略或 Windows 配置。本轮不算跨 schema 迁移、整机离线或正式分发。[回执和截图](../evidence/2026-12-06/macos-inactive-window-paint.json)
 
 同一白窗修复版另用一个空 HOME 做联网实机演练：首次启动进入开机到登录的过渡，重开完整登录界面；两个进程均正常退出，原生库及登记库快检通过，188 条目录记录、96 个文件体和种子时间一致。联网负例继续拒绝使用预留套件启动，预留 HOME 未写入。回执校验能接受当前独立指纹并拒绝同版本旧指纹；自动回执不能替代整机断网存稿、外观和重开读回。[演练与回执正反例](../evidence/2026-12-06/macos-inactive-window-clean-home-rehearsal.json)。

@@ -17,6 +17,8 @@ fn main() {
             "desktop_request_exit",
             "desktop_exit_pending",
             "desktop_resolve_exit",
+            "desktop_engine_check_report",
+            "desktop_engine_check_activate",
         ]),
     ))
     .expect("build desktop workspace permissions");

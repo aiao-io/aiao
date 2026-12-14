@@ -54,6 +54,7 @@ import { SafariTabDrag, TabReorder } from './safari-tab-drag';
 import { SafariTab, blankTab, indexAfterClose, moveTab, setTabPinned, tabKeyTarget } from './safari-tabs';
 import {
   LOCAL_SITES,
+  canEmbedSites,
   decodeHtmlFile,
   externalUrl,
   favColor,
@@ -860,6 +861,7 @@ export class SafariApp {
   private frame(url: string): SafariPage {
     const address = resolveUrl(url);
     if (isSameOrigin(address, location.origin)) return { type: 'same-origin', url: address };
+    if (!canEmbedSites(globalThis)) return { type: 'unembeddable', url: address };
     return { type: 'frame', url: address, src: this.sanitizer.bypassSecurityTrustResourceUrl(address) };
   }
 

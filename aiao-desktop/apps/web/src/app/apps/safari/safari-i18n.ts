@@ -72,6 +72,9 @@ export const SAFARI_EN = {
   'apps.safari.toolbar.share': 'Share',
   'apps.safari.toolbar.showTabOverview': 'Show Tab Overview',
   'apps.safari.toolbar.sidebar': 'Sidebar',
+  'apps.safari.unembeddable.body':
+    'The installed app’s system web engine can’t load ordinary websites inside this isolated desktop. Open the page in your browser instead.',
+  'apps.safari.unembeddable.title': 'Safari can’t show {host} here',
   'apps.safari.untitled': 'Untitled',
   'apps.safari.wiki.license': 'Text is available under CC BY-SA 4.0.',
   'apps.safari.wikiError.body': "No network, or that article doesn''t exist.",
@@ -149,6 +152,9 @@ export const SAFARI_ZH = {
   'apps.safari.toolbar.share': '共享',
   'apps.safari.toolbar.showTabOverview': '显示标签页概览',
   'apps.safari.toolbar.sidebar': '边栏',
+  'apps.safari.unembeddable.body':
+    '安装版使用的系统网页引擎不能在这个隔离的桌面里载入普通网站。请在浏览器中打开这个网页。',
+  'apps.safari.unembeddable.title': '无法在此处显示 {host}',
   'apps.safari.untitled': '无标题',
   'apps.safari.wiki.license': '文字内容按 CC BY-SA 4.0 提供。',
   'apps.safari.wikiError.body': '没有网络连接，或者该条目不存在。',

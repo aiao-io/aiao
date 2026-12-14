@@ -84,6 +84,14 @@
         "command": "node aiao-desktop/apps/tauri/verify-offline-evidence.mjs"
       }
     },
+    "engine-check": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [],
+      "options": {
+        "command": "node aiao-desktop/apps/tauri/engine-check.mjs"
+      }
+    },
     "verify-embedded-web": {
       "executor": "nx:run-commands",
       "cache": false,

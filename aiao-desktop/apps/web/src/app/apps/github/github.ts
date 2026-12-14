@@ -78,6 +78,7 @@ import {
   type GitStatus,
   type GitStatusEntry
 } from '../../services/github-git-backend';
+import { githubWebSignInAvailable } from '../../services/github-oauth';
 import {
   branchBaseOf,
   GITHUB_SESSION_EXPIRED_MESSAGE,
@@ -1658,6 +1659,10 @@ export class GithubApp {
 
   protected loginWithOAuth(): void {
     if (this.authBusy()) return;
+    if (!githubWebSignInAvailable(location.href)) {
+      this.authError.set(this.i18n.t('apps.github.webSignInUnavailableInstalled'));
+      return;
+    }
     const attempt = new AbortController();
     this.oauthAttempt.set(attempt);
     const timeout = AbortSignal.timeout(120_000);
@@ -2061,7 +2066,8 @@ export class GithubApp {
     };
     const url = urls[target];
     if (!url) return;
-    if (!window.open(url, '_blank', 'noopener,noreferrer')) this.notice.set('请允许打开外部页面后重试');
+    // 带 noopener 的 window.open 按规范总是返回 null，不能据此判断被拦截；安装版由宿主交给系统浏览器（D-34）。
+    window.open(url, '_blank', 'noopener,noreferrer');
   }
 
   private async restoreLastRepository(): Promise<void> {

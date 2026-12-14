@@ -24,7 +24,10 @@ name = "aiao_rxdb_tauri"
 # 只有 `commands.rs` 用得到：`#[tauri::command]`、`AppHandle`、`State`、`spawn_blocking`。
 # 其余模块（引擎、协议、路由、文件宿主）对 tauri 零依赖，stdio 测试宿主正是靠这一点
 # 原样复用它们。
-tauri = { version = "=2.13.0", features = [] }
+# 库只声明下限，具体版本由各宿主应用在自己的 Cargo.toml 精确钉住：aiao-desktop 受 drag 2.1.1
+# （Linux 侧 gtk 0.18）牵制停在 2.12.5，dev-rxdb-tauri 与 aiao-media 已是 2.13.0。钉成 `=` 会让
+# 停在旧版的宿主整个解析失败。
+tauri = { version = ">=2.12.5, <3", features = [] }
 serde = { version = "1", features = ["derive"] }
 # 线协议是 JSON：本 crate 要自己解析 renderer 请求、构造应答，不能只靠 tauri 的 IPC 层。
 serde_json = "1"

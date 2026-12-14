@@ -338,3 +338,17 @@ test('宿主只给本地桌面窗口最小的 SQLite、文件和事件权限', a
   assert.match(app.security.csp, /(?:^|; )style-src-attr 'unsafe-inline'(?:;|$)/u);
   assert.match(app.security.csp, /(?:^|; )script-src 'self' 'wasm-unsafe-eval'(?:;|$)/u);
 });
+
+test('主窗口由宿主从同一份配置建出，并装上外链与下载处理（US-010 AC#6、AC#8）', async () => {
+  const [config, macos, main] = await Promise.all([
+    readJson(resolve(configDir, 'tauri.conf.json')),
+    readJson(resolve(configDir, 'tauri.macos.conf.json')),
+    readFile(resolve(configDir, 'src/main.rs'), 'utf8')
+  ]);
+  assert.equal(config.app.windows[0].create, false);
+  assert.equal(macos.app.windows[0].create, false);
+  assert.match(
+    main,
+    /external::attach\(tauri::WebviewWindowBuilder::from_config\(\s*app\.handle\(\),\s*&config,?\s*\)\?\)/u
+  );
+});

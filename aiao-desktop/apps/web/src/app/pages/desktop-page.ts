@@ -39,6 +39,7 @@ import { ImageThumbnailCache } from '../services/image-thumbnail-cache';
 import { InstalledApplications } from '../services/installed-applications';
 import { isMenuCommand } from '../services/menu';
 import { MenuBarMenus } from '../services/menu-bar-menus';
+import { NATIVE_DOWNLOAD_HOST, connectNativeDownloads } from '../services/native-downloads';
 import {
   NATIVE_EXIT_HOST,
   type NativeExitIntent,
@@ -151,6 +152,7 @@ export class DesktopPage {
   private readonly fs = inject(FileSystem);
   private readonly widgets = inject(DesktopWidgets);
   private readonly nativeExit = inject(NATIVE_EXIT_HOST, { optional: true });
+  private readonly nativeDownloads = inject(NATIVE_DOWNLOAD_HOST, { optional: true });
 
   protected readonly wm = inject(WindowManager);
   protected readonly layout = inject(WindowLayoutStore);
@@ -169,6 +171,7 @@ export class DesktopPage {
     const desktopData = inject(DesktopData);
     const i18nRuntime = inject(I18N);
     this.bindNativeExit(desktopData);
+    this.bindNativeDownloads();
     void desktopData.ready
       .then(
         () => i18nRuntime.init(),
@@ -325,6 +328,18 @@ export class DesktopPage {
       });
     };
     inject(DestroyRef).onDestroy(connectNativeExit(host, approve, error => this.reportNativeExitError(error)));
+  }
+
+  /** 安装版的下载由宿主存进「下载」文件夹，WebView 没有下载条：结果用桌面提示告诉用户。 */
+  private bindNativeDownloads(): void {
+    const host = this.nativeDownloads;
+    if (!host) return;
+    const stop = connectNativeDownloads(
+      host,
+      ({ key, params }) => this.toast.show(key, params),
+      error => console.warn('Native download results are unavailable.', error)
+    );
+    inject(DestroyRef).onDestroy(stop);
   }
 
   private reportNativeExitError(error: unknown): void {

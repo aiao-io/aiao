@@ -1,0 +1,89 @@
+name: Aiao Desktop Engine Check
+
+# ADESK-US-010 AC#8 的自动化证据层（2026-12-09 Q8 拍板：Windows 以 CI runner 的自动化证据为主，
+# 另需至少一次真实设备的人工记录）。在 windows-latest 的 WebView2 与 macos-latest 的 WKWebView 上
+# 打出隔离标识的调试候选（内嵌正式网页），以自检模式启动，逐项探测引擎能力，校验报告完整后上传。
+#
+# 只在改动安装版宿主或本文件时运行，也可手动触发：引擎能力不随普通网页改动变化，
+# 需要用当前网页复验时手动触发即可。
+#
+# 不代替安装包的实机安装验收，也不代替人工点击：runner 上没有用户，需要用户激活的三项
+# （指针锁定、新窗口、带激活的剪贴板读取）在 Windows 记为 not-run，在 macOS 用宿主进程内
+# 合成的系统鼠标事件（报告里 activation=native 标明）。
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/aiao-desktop-engine-check.yml'
+      - 'aiao-desktop/apps/tauri/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aiao-desktop-engine-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: true
+  NX_DAEMON: false
+  NX_TUI: false
+  # Nx Cloud 因免费额度用尽而被硬关，详见 ci-template.yml 里的长注释。
+  NX_NO_CLOUD: true
+  NODE_OPTIONS: '--max-old-space-size=6144'
+
+jobs:
+  engine-check:
+    name: engine-check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # Windows 上 Tauri 依赖树冷编译约 20-30 分钟，再加正式网页构建；75 是下界不是余量。
+    timeout-minutes: 75
+    strategy:
+      # 两个引擎各自独立：一端失败不该掩盖另一端的证据。
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+
+      - uses: ./.github/actions/setup-workspace
+      - uses: ./.github/actions/nx-cache-restore
+
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: stable
+
+      - name: Build the production web app
+        shell: bash
+        run: pnpm exec nx run aiao-desktop-web:build --output-style=stream
+
+      # 按平台打隔离标识的调试候选：macOS 出 ad-hoc 封存的 .app，Windows 出 NSIS 安装器与同一份
+      # target/debug/aiao-desktop.exe。--excludeTaskDependencies 跳过 tauri-candidate 前置的
+      # 打包工具单测（它们随 PR 门禁的 affected test 运行），这里只要产物；网页已在上一步建好。
+      - name: Build the isolated candidate
+        shell: bash
+        run: pnpm exec nx run aiao-desktop-tauri:tauri-candidate --excludeTaskDependencies --output-style=stream -- --isolated
+
+      - name: Run the engine check
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p engine-check
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            candidate="aiao-desktop/apps/tauri/src-tauri/target/debug/bundle/macos/Aiao Desktop Workspace Test.app"
+          else
+            candidate="aiao-desktop/apps/tauri/src-tauri/target/debug/aiao-desktop.exe"
+          fi
+          node aiao-desktop/apps/tauri/engine-check.mjs run "$candidate" "$PWD/engine-check/${{ matrix.os }}.json"
+
+      - name: Upload the engine check evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: engine-check-${{ matrix.os }}
+          path: engine-check/
+          if-no-files-found: warn
+          retention-days: 30

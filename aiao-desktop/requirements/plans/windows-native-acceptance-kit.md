@@ -121,6 +121,20 @@ pnpm nx run aiao-desktop-tauri:verify-migration-workspace -- \
 
 `fixture.json` 的 `windowsRuntime: not-run` 是固定边界：制作、校验或复制这两份工作区不会执行任何 Windows 验收。[历史工具演练](../evidence/2026-12-06/native-migration-fixture-tool-rehearsal.json)和[新旧 schema 对照](../evidence/2026-12-06/native-migration-fixture-schema-rehearsal.json)用 Mac 隔离候选的工作区副本验证夹具生成与触发器正反例，不替代 Windows 运行时。
 
+## 引擎矩阵自检（US-010 AC#8）
+
+安装隔离候选后、开始其他路径前运行一次，确认 WebView2 上的引擎能力。测试机不需要 Node；用 PowerShell 设置两个环境变量后启动已安装的应用（安装目录以安装器实际显示为准）：
+
+```powershell
+$dir = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("aiao-engine-check-" + (Get-Date -Format yyyyMMddHHmmss)))
+$env:AIAO_DESKTOP_ENGINE_CHECK_REPORT = Join-Path $dir 'report.json'
+$env:AIAO_DESKTOP_ENGINE_CHECK_ACTIVATION = 'manual'
+Start-Process -Wait -FilePath "$env:LOCALAPPDATA\Aiao Desktop Workspace Test\aiao-desktop.exe"
+Get-FileHash -Algorithm SHA256 $env:AIAO_DESKTOP_ENGINE_CHECK_REPORT
+```
+
+窗口左上角出现蓝色按钮时用实际鼠标点击，共三次（指针锁定、新窗口、剪贴板读取）。若弹出新窗口、权限或下载提示，记录原文后关闭，不改设备策略。应用写完报告会自行退出；退出码 0 表示探针跑完，2 表示超时，3 表示环境变量写错。把 `report.json` 与摘要带回取证主机，用 `engine-check -- verify` 校验并归档（见 [安装版说明](../../apps/tauri/README.md#引擎矩阵自检)），同时记录 Windows 版本、WebView2 版本与安装器摘要。CI runner 上的同一报告只作自动化证据层，不代替这一次实机记录。
+
 ## 证据交付
 
 每条路径登记「通过／失败／未运行」、版本前后、安装包摘要、系统窗口截图、错误原文和重试结果。落盘文件仅归档测试数据的相对路径及摘要，去掉用户名、凭据和无关用户文件。签名的正式安装包、官方更新源及受支持架构清单另按 [安装版发布说明](../../apps/tauri/README.md) 取证。正式 EXE 还须在 Windows 上运行 [最终安装器分发检查](../../apps/tauri/README.md#windows-正式安装包分发门禁)，用发布端预先锁定的安装器和发布者证书摘要；将回执与实际安装记录分别归档。只有系统确认前取消、交叉构建或安装器能被解包时，对应的中断或发布 AC 仍未通过。

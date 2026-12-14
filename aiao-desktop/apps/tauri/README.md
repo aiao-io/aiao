@@ -36,6 +36,28 @@ pnpm nx run aiao-desktop-tauri:verify-embedded-web -- \
 
 核对 Windows 交叉构建时，把 Cargo 目录改为 `target/x86_64-pc-windows-msvc/debug/build/`，传入从每个 NSIS 安装包提取的 `aiao-desktop.exe`，而不是安装器本身。可一次传入两个版本的应用可执行文件。任务确认原生改写的 `index.html` 指向预期的入口和样式，再确认 JS 和 CSS 的解压字节与 Web 产物完全相同，且三个资源的打包字节实际存在于每个可执行文件。任何一个文件不符时退出非零。它不重建产物，也不代替系统签名、WebView 启动和实机验收。若变更了按需加载的功能，可在可执行文件参数之后追加 `--asset=chunk-<hash>.js`（可重复指定不同文件），核对指定模块的解压字节和链接位置。若变更了初始工作区，可追加 `--asset=initial-workspace/volume-<sha256>.bin.gz`，同时检查 gzip 解压后的卷与文件名摘要一致，再核对包内 gzip 文件的完整字节。未指定的附加资源不在检查范围内；通过只证明归档在包内，不证明原生运行时使用该归档。
 
+## 引擎矩阵自检
+
+[US-010 AC#8](../../requirements/stories/platform/ADESK-US-010-tauri-install-and-launch.md) 要求在 macOS 的 WKWebView 与 Windows 的 WebView2 上逐项取得引擎能力证据。安装包自带自检模式：设置 `AIAO_DESKTOP_ENGINE_CHECK_REPORT`（尚不存在的报告文件绝对路径）启动应用后，宿主在主窗口加载完成时注入探针，逐项探测并写出 JSON 报告后退出。探针运行在正常启动的同一页面里，CSP 与跨源隔离响应头不变；探针清单与依赖它的产品功能见 [`engine-check-probes.json`](engine-check-probes.json)。不读取、不记录剪贴板内容。两个自检命令不在随包发布的 capability 里，只在自检模式下由宿主在运行时授权。
+
+macOS 上对隔离候选运行。工具经 LaunchServices（`open -n -W --env`）启动，窗口与用户打开时一样拿到焦点；原生工作区写进临时 HOME，WebKit 网站数据的位置见下文「权限与本地数据」：
+
+```bash
+pnpm nx run aiao-desktop-tauri:engine-check -- run \
+  'aiao-desktop/apps/tauri/src-tauri/target/debug/bundle/macos/Aiao Desktop Workspace Test.app' \
+  /absolute/path/to/new-evidence.json
+```
+
+指针锁定、新窗口和带激活的剪贴板读取需要一次用户激活。macOS 默认 `--activation=native`：宿主在进程内向 WKWebView 合成系统鼠标点击，证据里记为合成事件，不代表物理输入设备。`--activation=manual` 改为等人点击页面左上角的按钮（每项最多 120 秒），`--activation=none` 把这三项记为未运行。
+
+Windows 测试机不需要 Node：安装隔离候选后在 PowerShell 设置报告路径与 `AIAO_DESKTOP_ENGINE_CHECK_ACTIVATION=manual`，启动已安装的应用并按提示点击三次；应用写出报告后自行退出。把报告带回有 Node 26 的取证主机校验：
+
+```bash
+pnpm nx run aiao-desktop-tauri:engine-check -- verify /path/to/report.json /absolute/path/to/new-evidence.json
+```
+
+WKWebView 读剪贴板会弹系统「粘贴」确认并卡住整个页面，两项剪贴板读取因此排在最后：页面在宿主规定的时限内没有新进度时，由宿主把这一项记为页面被卡住、其余记为未运行，并写出报告（`finalizedBy: host`）。报告缺项、重复、状态不可识别、未完成或没有 WebView 版本时命令退出非零。看门狗在 10 分钟内没有收到报告时写出 `timedOut`（附最后一次进度，指出卡在哪一项）并以 2 退出；环境变量配错以 3 退出且不建窗。
+
 ## macOS 整机离线验收
 
 在仓库根目录运行 `pnpm nx run aiao-desktop-tauri:macos-offline-kit -- <隔离候选.app>`。它校验并复制候选，准备独立空 HOME。`check-offline-kit` 可在断网前核对已锁定的包、脚本和空 HOME；不启动应用。按 [macOS 整机离线清单](../../requirements/plans/macos-native-acceptance-kit.md) 在本机断网、启动、存稿、重开和取证。不要在远程会话中断网。
@@ -121,5 +143,7 @@ pnpm nx run aiao-desktop-tauri:verify-live-release -- \
 - 打包时保留 Tauri 的脚本哈希与样式 nonce 注入。Angular 使用开机样式的同一个 nonce 加载组件样式；`style-src-attr` 只允许模板样式属性，不放开任意 `<style>` 或内联脚本。菜单、Finder 和 TextEdit 的 [正式产物与 macOS 回归](../../requirements/evidence/2026-12-02/native-csp-regression.json) 不代表所有原生应用功能已验收。
 - 安装版的「磁盘工具」显示系统应用数据目录下的 `workspace/`，例如 macOS 的 `~/Library/Application Support/io.aiao.desktop/workspace/`。原生 SQLite 数据库、文件体与活动代际分别保存在 `rxdb-data/`、`rxdb-files/` 和 `workspace-state.sqlite`。目录不可用时不会回退到浏览器存储。
 - 只有包内主窗口可以使用目录、代际管理和 SQLite/文件体 IPC。没有通用文件权限，也不给远程集成应用访问；同一个安装工作区由一个应用进程独占。
+- 主窗口由宿主按 `tauri.conf.json` 里同一份窗口配置建出（配置为 `create: false`），以便处理新窗口和下载（[D-34](../../requirements/decisions.md#d-34安装版的外部链接下载与网页内嵌)）：网页或集成应用请求打开的 http(s) 链接交给系统默认浏览器，应用内不开新窗口，其他协议一律拒绝；网页发起的下载存进系统「下载」文件夹，重名时加序号、不覆盖，桌面提示存下的文件名或失败。Safari 在不支持 `credentialless` 框的引擎里不内嵌普通网站，改为提示并提供「在浏览器中打开」。
+- 测试用的独立 HOME 只隔离应用数据目录里的 `workspace/`。WebKit 的网站数据（`tauri://localhost` 的 localStorage、IndexedDB、OPFS 与缩略图缓存）由系统按应用标识放在真实用户目录的 `~/Library/WebKit/<应用标识>/` 和 `~/Library/Caches/<应用标识>/`，不随 HOME 改变；同一隔离标识的各次运行共用它。需要「全新首启」时先把这两个目录移到别处。
 - 浏览器保留各自来源的工作区，与安装版不自动同步。完整备份用于显式迁移，不包含远程应用数据、第三方凭据和终端运行时镜像。macOS 隔离候选已实测 [Open 面板选包与退出重开](../../requirements/evidence/2026-12-02/native-workspace-open-panel.json)，也已在候选包实测 [Save 面板导出、取消和 Chromium 回读](../../requirements/evidence/2026-12-05/macos-native-backup-export-return.json)。正式安装包、Windows 与剩余故障验收见 [US-011](../../requirements/stories/platform/ADESK-US-011-tauri-local-workspace-migration.md)。
 - macOS 候选的 `tauri://localhost` 在此前实测缺少本机 Terminal 所需的 `SharedArrayBuffer`。Finder 与 Dock 可启动；[原生目录初次实测](../../requirements/evidence/2026-12-02/native-workspace-candidate.json)和[此前仍用 WebView 存储的候选](../../requirements/evidence/2026-12-02/tauri-product-candidate.json)使用了不同的存储实现。

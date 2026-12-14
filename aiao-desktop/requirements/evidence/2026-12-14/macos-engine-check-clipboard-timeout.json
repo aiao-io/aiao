@@ -1,0 +1,66 @@
+{
+  "story": "ADESK-US-010",
+  "acceptance": "AC#8",
+  "date": "2026-12-14",
+  "scope": "Raw report of a LaunchServices run (window focused) whose page stayed blocked in the no-activation clipboard read until the 10-minute host watchdog fired. Kept as evidence for the blocking behaviour; it is not a completed engine check.",
+  "source": {
+    "baseCommit": "f291a9f59",
+    "workingTree": "uncommitted engine-check, D-34 host and web changes",
+    "webEntry": "main-XGUQYD6T.js",
+    "note": "Before the clipboard reads moved to the end behind the host guard. The checkpoint shows env.page done and clipboard.read.noActivation running; the native workspace in the test HOME was never created because the page was blocked from the start."
+  },
+  "reportSha256": "6f8d5a6d98352af8f03d5ef5064c5dcb42031931802abf5f462014d67aca6be8",
+  "report": {
+    "activation": "native",
+    "host": {
+      "appVersion": "0.1.0",
+      "arch": "aarch64",
+      "identifier": "io.aiao.desktop.workspace-test",
+      "os": "macos",
+      "productName": "Aiao Desktop Workspace Test",
+      "tauriVersion": "2.12.5",
+      "webviewVersion": "22625.2.8.11.9"
+    },
+    "probes": [
+      {
+        "detail": {
+          "brands": null,
+          "colorScheme": "light",
+          "crossOriginIsolated": true,
+          "devicePixelRatio": 2,
+          "focused": true,
+          "hardwareConcurrency": 8,
+          "hover": true,
+          "isSecureContext": true,
+          "language": "zh-CN",
+          "languages": [
+            "zh-CN"
+          ],
+          "onLine": true,
+          "origin": "tauri://localhost",
+          "platform": "MacIntel",
+          "pointerFine": true,
+          "protocol": "tauri:",
+          "reducedMotion": false,
+          "screen": {
+            "height": 1329,
+            "width": 2056
+          },
+          "timeZone": "Asia/Shanghai",
+          "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+          "viewport": {
+            "height": 788,
+            "width": 1280
+          },
+          "visibility": "visible"
+        },
+        "id": "env.page",
+        "ms": 1,
+        "status": "info"
+      }
+    ],
+    "running": "clipboard.read.noActivation",
+    "schema": 1,
+    "status": "timedOut"
+  }
+}

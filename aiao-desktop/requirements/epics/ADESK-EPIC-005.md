@@ -22,7 +22,11 @@ owner: jimmy
 - [ ] 用户可以把已有浏览器工作区显式迁移到安装版，并在安装版中继续处理本地文件和应用数据（[ADESK-US-011](../stories/platform/ADESK-US-011-tauri-local-workspace-migration.md)）
 - [ ] 用户升级或卸载安装版时不会因版本失败或默认操作丢失本地数据（[ADESK-US-012](../stories/platform/ADESK-US-012-tauri-update-and-uninstall.md)）
 
-## 当前验收结论（2026-12-06）
+## 当前验收结论（2026-12-14）
+
+**引擎矩阵自检（US-010 AC#8）的 macOS 半边已取证。** 安装包内置自检模式，在 WKWebView 上逐项记录 42 项能力：剪贴板读取会弹系统粘贴确认并卡住页面，`blob:` 的 `fetch` 失败，指针锁定与 `credentialless` 不支持。修复前同一自检查出新窗口与下载两处静默失败、Safari 内嵌依赖的 `credentialless` 不受支持，已按 [D-34](../decisions.md#d-34安装版的外部链接下载与网页内嵌) 补齐并在最终轮验证下载落盘。Windows WebView2 半边待 CI 与实机。[验收记录](../plans/ADESK-US-010-evidence.md) · [最终报告](../evidence/2026-12-14/macos-engine-check.json)
+
+## 2026-12-06 验收结论
 
 [同步后的原生回归](../evidence/2026-12-06/picker-import-native-recheck.json)：Tauri 适配器类型检查通过，一致性 765 通过、9 跳过，Rust 宿主 25/25。重新核对了 Mac 空 HOME 与 Windows ZIP 摘要；没有执行整机断网或 Windows 安装。两处浏览器夹具修复不改变原生安装候选。
 
@@ -95,7 +99,7 @@ macOS 发行构建已隔离每次运行的 Cargo 缓存，并在编译与打包�
 ## 剩余验收顺序
 
 1. **当前 Mac**：用[已独立锁定摘要的 arm64 `0.1.2` 候选](../evidence/2026-12-06/macos-offline-kit-inactive-window-candidate.json)，按[本机离线清单](../plans/macos-native-acceptance-kit.md#整机断网首次启动us-010-37-的-macos-部分)，在整机断网下从空工作区首启、保存文稿、正常退出，再断网重开并读回。同机即可，不要求第二台 Mac。Web 回环和主进程禁网是另外两项证据，不能替代这里的整机断网。已通过的跨 schema 读回与退出使用另一份 HOME，不占用空工作区。
-2. **Windows x64**：用已核验摘要的 `0.1.1` → `0.1.2` 候选，在 [Windows 实机清单](../plans/windows-native-acceptance-kit.md)中逐项登记安装、WebView2、离线、迁移、升级及卸载。[实际 ZIP 与解压核对](../evidence/2026-12-06/windows-native-transfer-verifier.json)已完成，不能抵扣实机验收。
+2. **Windows x64**：用已核验摘要的 `0.1.1` → `0.1.2` 候选，在 [Windows 实机清单](../plans/windows-native-acceptance-kit.md)中逐项登记安装、WebView2、离线、迁移、升级及卸载；含 D-34 外链与下载的新候选另跑[引擎矩阵自检](../plans/windows-native-acceptance-kit.md#引擎矩阵自检us-010-ac8)（人工点击三次），CI 的 [engine-check 工作流](../../../.github/workflows/aiao-desktop-engine-check.yml)只作自动化证据层。[实际 ZIP 与解压核对](../evidence/2026-12-06/windows-native-transfer-verifier.json)已完成，不能抵扣实机验收。
 3. **正式分发**：确认[支持矩阵、签名渠道与实机证据口径（Q6～Q8）](../plans/2026-12-01-unfinished-stories-review.md)，再使用正式签名（macOS 还须公证）和官方 HTTPS 更新源进行发行包复验。已暂存的两个平台候选均不是正式发行物。 [Mac 系统分发负例](../evidence/2026-12-06/macos-maps-streamline-distribution-assessment.json)中，严格整包校验通过，但权限对照后仍缺正式签名和公证票据。 [最终 DMG 分发门禁](../../apps/tauri/README.md#macos-正式安装包分发门禁)已在真实未签名演练 DMG 上验证拒绝路径；[负例和测试范围](../evidence/2026-12-06/macos-final-dmg-distribution-gate.json)不代替获准正式包的通过回执。 [包内主程序权限门禁](../evidence/2026-12-06/macos-final-dmg-executable-mode-gate.json)已在两个真实只读挂载的演练 DMG 上验证 `0700` 拒绝、`0755` 通过；签名及公证调用使用替身，不计正式分发。 [Windows 最终 EXE 分发门禁](../../apps/tauri/README.md#windows-正式安装包分发门禁)已补齐并在 Mac 验证拒绝错误平台及签名结果校验；Windows 系统验签和签名正例待正式包实测。 [验证范围](../evidence/2026-12-06/windows-final-installer-distribution-gate.json)。
 
 ## 故事
