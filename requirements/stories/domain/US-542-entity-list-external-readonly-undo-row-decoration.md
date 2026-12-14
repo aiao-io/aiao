@@ -24,13 +24,13 @@ tags: [domain, admin-framework, rxdb-model, entity-list, tri-framework, admin]
 ## Admin 踩到的症状
 
 - **写闸门。** 拉取期间要挡住实体页的写入，`EntityList` 没有外部写闸门，[ADMIN-US-250](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md) 只能整页盖遮罩；V4 证明遮罩挡不住不经界面的在途保存（平台侧由 [US-323](../collaboration/US-323-switch-branch-writes-never-lost.md) 修）。
-- **只读期间。** 空间归档或成员降权期间，[ADMIN-US-244](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md)、[ADMIN-US-233](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-233-permission-change-feedback.md) 要让列表只读，只能改授权快照去掉 edit。
+- **只读期间。** 成员降权期间，[ADMIN-US-233](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-233-permission-change-feedback.md) 要让列表只读，只能改授权快照去掉 edit。空间归档期间的只读原属 [ADMIN-US-244](../../../rxdb-admin-template/requirements/archive/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md) 与 ADMIN-US-271，两条都已撤回并归档（[Admin D-38](../../../rxdb-admin-template/requirements/decisions.md#d-38撤回受阻的五条故事并归档)）。
 - **撤销开关。** 撤销按钮直接读 `versionManager.history()`，团队空间里导入、推送、切分支之前的步骤不该被撤销；V7 通过，Admin 改为「三步之后清栈、每次打开空间库后也清一次」代替开关。
 - **行装饰位。** 行级的「未推送」标记没有挂载点，Admin 把它移出本轮，信息改在同步中心（[ADMIN-US-231](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-231-sync-center.md)）与侧栏徽标呈现。[ADMIN-US-238](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-238-team-space-entity-pages.md)、[ADMIN-US-246](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-246-entity-space-declaration-schema-rollout.md) 的实体页同样受这三点约束。
 
 ## 平台交付前 Admin 的做法
 
-写闸门用遮罩代替（ADMIN-US-250）；空间归档或降权期间的只读用授权快照去掉 edit 代替（ADMIN-US-244、ADMIN-US-233，ADMIN-US-271 同样用授权快照，不等平台）；V7 通过，清撤销栈代替撤销开关；行级未推送标记移出本轮。
+写闸门用遮罩代替（ADMIN-US-250）；降权期间的只读用授权快照去掉 edit 代替（ADMIN-US-233，不等平台；空间归档所在的 ADMIN-US-244、ADMIN-US-271 已撤回并归档，Admin D-38）；V7 通过，清撤销栈代替撤销开关；行级未推送标记移出本轮。
 
 ## 现状
 

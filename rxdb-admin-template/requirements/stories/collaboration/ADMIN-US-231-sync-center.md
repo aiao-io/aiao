@@ -57,7 +57,7 @@ capabilities: [rxdb:US-306, rxdb:US-320, rxdb:US-319]
 - 逐条放弃与勾选式部分推送：平台的放弃与存版本都作用于整棵工作树，根 epic-006 已裁决不做选择性提交；单独的「提交」动词不出现
 - 同步中心的右侧一栏、带遮罩的抽屉、顶栏开关与「身份与位置」区块：D-26 改为独立页面；账号与角色在账号菜单，在线状态在状态标识
 - 在线成员：D-26 改为留在变更请求页页眉（[ADMIN-US-265](ADMIN-US-265-review-inbox-notifications-presence-in-shell.md)），不进本页
-- 直接推送的「已上传、尚未进入主干」：D-25 取消（[ADMIN-US-261](ADMIN-US-261-direct-push-to-main.md) 不交付）
+- 直接推送的「已上传、尚未进入主干」：D-25 取消（[ADMIN-US-261](../../archive/collaboration/ADMIN-US-261-direct-push-to-main.md) 不交付）
 - 跨空间汇总：D-25 取消，只有一个工作台
 - 行级未推送标记：依赖 EntityList 的行装饰位（平台缺口，不立项），不做
 - 本机库页面（`/local/…`）上的「我的修改」：不出现，侧栏入口只在工作台
@@ -186,7 +186,7 @@ capabilities: [rxdb:US-306, rxdb:US-320, rxdb:US-319]
 - 相关：[ADMIN-US-227 同步工作台内核、三端同名绑定与顶栏同步组](ADMIN-US-227-sync-workbench-kernel-bindings-header.md)（内核、同步按钮的判定、需要处理条目的最小形状与存储、`diff()`）
 - 相关：[ADMIN-US-226 阶段 0 技术验证与平台缺口立项](ADMIN-US-226-tech-validation-platform-gap-stories.md)（V7 决定「放弃修改」的确认框措辞）
 - 相关：[ADMIN-US-256 更新分支：把主干新版本并进仅在此设备或未送审的分支](ADMIN-US-256-update-branch-local-or-unreviewed.md)（被接替后待拉取按接替分支计）
-- 相关：[ADMIN-US-262 一步送审与请求合并](ADMIN-US-262-one-step-submit-request-merge.md)（页底挂载点上的送审、请求合并与一键合并到主干）、[ADMIN-US-258 版本历史、对比与恢复](ADMIN-US-258-version-history-compare-restore.md)（历史页签里本分支与主干的版本）；[ADMIN-US-261](ADMIN-US-261-direct-push-to-main.md) 随 D-25 不交付，[ADMIN-US-265](ADMIN-US-265-review-inbox-notifications-presence-in-shell.md) 的在线成员不进本页
+- 相关：[ADMIN-US-262 一步送审与请求合并](ADMIN-US-262-one-step-submit-request-merge.md)（页底挂载点上的送审、请求合并与一键合并到主干）、[ADMIN-US-258 版本历史、对比与恢复](ADMIN-US-258-version-history-compare-restore.md)（历史页签里本分支与主干的版本）；[ADMIN-US-261](../../archive/collaboration/ADMIN-US-261-direct-push-to-main.md) 随 D-25 不交付，[ADMIN-US-265](ADMIN-US-265-review-inbox-notifications-presence-in-shell.md) 的在线成员不进本页
 - 相关：[ADMIN-US-232 需要处理：分叉、结果不确定与会话过期](ADMIN-US-232-needs-attention-divergence-uncertain-session.md)
 - 相关：[ADMIN-US-234 只在此设备的内容：退出拦截、导出与移除](ADMIN-US-234-device-only-content-protection.md)
 - 相关：[ADMIN-US-237 进入共享工作台、路由与上下文恢复](ADMIN-US-237-space-switcher-routes-restore.md)（工作台路由清单）

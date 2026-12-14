@@ -5,10 +5,11 @@
 - `rxdb-admin-template-react`
 - `rxdb-admin-template-angular`
 - `rxdb-admin-template-vue`
+- `rxdb-admin-template-storefront`：用户端（ADMIN-US-283、ADMIN-US-285、ADMIN-US-286），Angular 一个页面：访客看公开商品，登录的普通用户有购物车与订单；数据自动进出本机，没有推送、拉取入口。它不是管理端的第四个实现，三端对称不适用
 - 对应的三端 E2E 应用
-- `rxdb-admin-template-fullstack-e2e`：三端全栈用例入口（ADMIN-US-225），只有项目配置，用例在协作包的 `e2e/`，在只装产品迁移的一次性 Supabase 栈上三端各跑一遍；隐式依赖三端应用与协作包，改动任一端都会被 affected 选中
+- `rxdb-admin-template-fullstack-e2e`：三端全栈用例入口（ADMIN-US-225），只有项目配置，用例在协作包的 `e2e/`，在按安装清单先装平台日志同步 SQL、再装产品迁移的一次性 Supabase 栈上（ADMIN-US-281）三端各跑一遍；隐式依赖三端应用与协作包，改动任一端都会被 affected 选中
 
-三端应用的源码位于本产品 `apps/{angular,react,vue}/`；三端浏览器用例都跑全栈基座，用例在 `packages/collaboration/e2e/`（应用既有用例在 `e2e/app/`，ADMIN-US-267），Nx 入口与配置在 `apps/fullstack-e2e/`。产品根只使用仓库现有 Nx workspace，不创建独立 workspace 或锁文件。
+三端应用的源码位于本产品 `apps/{angular,react,vue}/`，用户端在 `apps/storefront/`（用例在 `packages/collaboration/e2e/storefront/`，Playwright 项目 `storefront`、`storefront-en`，不参与三端比对；管理端三端各配用户端的全流程用例在 `e2e/fullflow/`，Playwright 项目 `fullflow-react`、`fullflow-angular`、`fullflow-vue`，三端逐步比对，本机只跑一部分时设 `ADMIN_E2E_PARITY_FULLFLOW=optional`）；三端浏览器用例都跑全栈基座，用例在 `packages/collaboration/e2e/`（应用既有用例在 `e2e/app/`，ADMIN-US-267），Nx 入口与配置在 `apps/fullstack-e2e/`。产品根只使用仓库现有 Nx workspace，不创建独立 workspace 或锁文件。
 
 产品级需求唯一真相源是本目录的 `requirements/`。三端不能各自复制产品故事、状态总览或路线图；三端独有的实现入口写在同一条产品故事的“实现文件”中。
 

@@ -25,13 +25,15 @@ describe('数据模式清单与注册清单一致（ADMIN-US-246）', () => {
     expect(await checkSchemaManifest(generated, readSchemaFile('collaboration-schema.json'), lock)).toEqual([]);
   });
 
-  it('注册清单就是工作台实体的唯一声明：清单里的实体逐个就是注册的实体，资产与 planning 都在，没有只在本机的实体', () => {
+  it('注册清单就是工作台实体的唯一声明：清单里的实体逐个就是注册的实体，资产、planning 与商品都在，没有只在本机的实体', () => {
     const manifest = readSchemaFile('collaboration-schema.json') as {
       entities: { namespace: string; entity: string }[];
     };
     const registered = ENTITIES.map(entity => getEntityMetadata(entity)).map(item => `${item.namespace}/${item.name}`);
     expect(manifest.entities.map(item => `${item.namespace}/${item.entity}`)).toEqual(registered);
-    expect(registered).toEqual(expect.arrayContaining(['assets/Asset', 'planning/Project', 'planning/Milestone']));
+    expect(registered).toEqual(
+      expect.arrayContaining(['assets/Asset', 'planning/Project', 'planning/Milestone', 'catalog/CatalogItem'])
+    );
   });
 
   it('注册的每个实体在协作界面都有标签（中文原文），英文在协作词条表里', () => {

@@ -9,5 +9,5 @@
     "lib": ["es2025", "dom"],
     "types": ["node"]
   },
-  "include": ["**/*.ts"]
+  "include": ["**/*.ts", "../playwright.config.ts"]
 }

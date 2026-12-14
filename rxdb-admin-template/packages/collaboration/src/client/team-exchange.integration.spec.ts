@@ -3,18 +3,15 @@ import {
   computeCommitExchangeRecordFingerprint,
   type CommitExchangeRecord
 } from '@aiao/rxdb-plugin-working-tree/exchange';
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
-import pg from 'pg';
+import type pg from 'pg';
 import { firstValueFrom } from 'rxjs';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Command, Identity } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
-import { applyMigrations } from '../server/migrate.js';
 import { pgReads } from '../server/reads.testing.js';
-import { installRealtime } from '../server/realtime-fixture.js';
 import { CollaborationRepository } from '../server/repository.js';
+import { registerUsers, startTestDatabase, type TestDatabase } from '../server/test-database.testing.js';
 import { TaskLedger, type Context } from './task-ledger.js';
 import { openTeamDatabase } from './team-database.js';
 import { assetEntities } from './team-entities.testing.js';
@@ -24,16 +21,14 @@ import { memoryStorage } from './team.testing.js';
 
 /**
  * ADMIN-US-221 客户端与真实服务端之间的协议：团队库是 Node 里启用了 working-tree 的 PGlite（history + working-tree），
- * 服务端是临时 Docker PostgreSQL 上的协作仓储（迁移、专用的命令事务），下发经与浏览器同一个 `CollaborationReader`
+ * 服务端是临时 Docker PostgreSQL 上的协作仓储（经安装清单安装、专用的命令事务），下发经与浏览器同一个 `CollaborationReader`
  * 以 authenticated 角色读 `admin_commit_exchange()`。证明的是协议与提交身份：服务端接受本机提交（指纹、前像、作者都过），
  * 下发的记录能原样导入，第二台设备的提交 ID、父链与作者与服务端一致。PGlite 与浏览器里 sqlite-wasm 的落库形态不同，
  * 取值形态以 e2e（真实浏览器 + sqlite-wasm）为准。
  */
-const run = promisify(execFile);
-const container = `admin-team-exchange-${randomUUID()}`;
+let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
-let started = false;
 const admin: Identity = { id: randomUUID(), email: 'team-exchange@example.test', verified: true };
 const teamId = randomUUID();
 const appId = 'assets';
@@ -50,43 +45,10 @@ const remoteTask = async (id: string) =>
   (await pgReads(pool).read(admin, teamId, appId)).tasks.find(task => task.id === id)!;
 
 beforeAll(async () => {
-  const password = randomUUID();
-  await run('docker', [
-    'run',
-    '--rm',
-    '-d',
-    '--name',
-    container,
-    '-e',
-    `POSTGRES_PASSWORD=${password}`,
-    '-p',
-    '127.0.0.1::5432',
-    'supabase/postgres:17.6.1.136'
-  ]);
-  started = true;
-  const { stdout } = await run('docker', ['port', container, '5432']);
-  const connection = {
-    host: '127.0.0.1',
-    port: Number(stdout.trim().split(':').at(-1)),
-    password,
-    database: 'postgres',
-    connectionTimeoutMillis: 2000
-  };
-  pool = new pg.Pool({ ...connection, user: 'postgres', max: 6 });
-  await vi.waitFor(
-    async () => {
-      await pool.query('SELECT 1');
-    },
-    { timeout: 45000, interval: 500 }
-  );
-  const superuser = new pg.Client({ ...connection, user: 'supabase_admin' });
-  await superuser.connect();
-  try {
-    await installRealtime(superuser);
-  } finally {
-    await superuser.end();
-  }
-  await applyMigrations(pool);
+  db = await startTestDatabase({ name: 'admin-team-exchange' });
+  pool = db.pool;
+  // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的管理员登记为已验证
+  await registerUsers(db, [admin]);
   repository = new CollaborationRepository(pool);
   await repository.initialize({
     teamId,
@@ -98,10 +60,9 @@ beforeAll(async () => {
   });
   await op({ type: 'policy', stages: [], expectedVersion: 1 });
   root = (await pgReads(pool).branch(admin, teamId, appId)).root;
-}, 90000);
+}, 120_000);
 afterAll(async () => {
-  await pool?.end();
-  if (started) await run('docker', ['stop', container]);
+  await db?.stop();
 }, 20000);
 
 const devices: TeamTasks[] = [];

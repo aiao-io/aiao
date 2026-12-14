@@ -7,6 +7,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter, type RouteRecordNormalized, type Router } from 'vue-router';
 import { routes } from './router';
+import { SPACE_PAGES } from './space-pages';
 
 /** 路由表里的页面都是懒加载的，这里换成占位页：路由表的结构与重定向不依赖真实页面（它们各有各的用例）。 */
 vi.mock('./pages/space-page.vue', () => ({ default: { render: () => null } }));
@@ -54,7 +55,9 @@ describe('工作台的路由（ADMIN-US-237，D-25：占用站点根下的业务
       'entities',
       ...deliveredSpaceRoutes.filter(route => route.section !== 'entities').map(route => route.path),
       // 下线的段（ADMIN-US-265）：重定向
-      ...retiredSpaceRoutes.map(route => route.path)
+      ...retiredSpaceRoutes.map(route => route.path),
+      // 登记进工作台的自定义页面（模板自带订单页，ADMIN-US-284）
+      ...SPACE_PAGES.map(page => page.segment)
     ]);
     const undelivered = spaceRoutes.filter(route => !route.page);
     // 分支页（ADMIN-US-253）交付之后，清单里登记的段都已交付

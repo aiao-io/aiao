@@ -105,6 +105,85 @@ describe('本机分支记录：只记同步与解锁需要的元数据，记录�
     expect(ledger.list('bob').map(item => item.locked)).toEqual([false]);
   });
 
+  it('解锁一个工作台：联网确认同一账号仍有权限之后，这个账号在这个工作台的全部条目一起解锁，验证时间不动；别的工作台、别的账号仍锁着（契约 C01）', () => {
+    const ledger = new TaskLedger(memoryStorage());
+    ledger.write(context('a'), () => entry('a'));
+    ledger.write(context('b'), () => ({ ...entry('b'), verifiedAt: 0 }));
+    ledger.write(context('c', 'alice', 'other'), () => entry('c', 'alice', 'other', 3));
+    ledger.write(context('d', 'bob'), () => entry('d', 'bob'));
+    ledger.lock('alice');
+    ledger.lock('bob');
+    ledger.unlock({ userId: 'alice', teamId: 'team', appId: 'app' }, ledger.lockStamp('alice'));
+    expect(ledger.list('alice').map(item => [item.context.taskId, item.locked, item.verifiedAt])).toEqual([
+      ['a', false, 1],
+      ['b', false, 0],
+      ['c', true, 1]
+    ]);
+    expect(ledger.list('bob').map(item => item.locked)).toEqual([true]);
+  });
+
+  it('锁定戳：每次锁定加一（没有条目时也加），按账号分开；同一份存储上的另一个账本读到同一个值（另一个标签页），条目照常列出、不把它当成条目', () => {
+    const storage = memoryStorage();
+    const ledger = new TaskLedger(storage);
+    ledger.write(context('a'), () => entry('a'));
+    expect([ledger.lockStamp('alice'), ledger.lockStamp('bob')]).toEqual([0, 0]);
+    ledger.lock('alice');
+    new TaskLedger(storage).lock('alice');
+    ledger.lock('bob');
+    expect([ledger.lockStamp('alice'), ledger.lockStamp('bob')]).toEqual([2, 1]);
+    expect(new TaskLedger(storage).lockStamp('alice')).toBe(2);
+    expect(ledger.list('alice').map(item => [item.context.taskId, item.locked])).toEqual([['a', true]]);
+    expect(ledger.list('bob')).toEqual([]);
+  });
+
+  it('解锁带着读取发出之前的锁定戳：读取在途期间又锁过（另一个标签页退出、被移出）时不解锁，戳没变时照常解锁（契约 C01 修订第 ⑥ 项）', () => {
+    const storage = memoryStorage();
+    const ledger = new TaskLedger(storage);
+    const scope = { userId: 'alice', teamId: 'team', appId: 'app' };
+    ledger.write(context('a'), () => entry('a'));
+    ledger.lock('alice');
+    const sent = ledger.lockStamp('alice');
+    new TaskLedger(storage).lock('alice');
+    ledger.unlock(scope, sent);
+    expect(ledger.read(context('a'))?.locked).toBe(true);
+    ledger.unlock(scope, ledger.lockStamp('alice'));
+    expect(ledger.read(context('a'))?.locked).toBe(false);
+  });
+
+  it('联网确认之后写下一条分支：锁定戳没变时解除锁定、记下验证时间；确认用的读取发出之后又锁过时写成锁定的、验证时间不动，锁定之后才写下的新条目同样锁上（契约 C01 修订第 ⑥ 项）', () => {
+    const storage = memoryStorage();
+    const ledger = new TaskLedger(storage);
+    ledger.write(context('a'), () => entry('a'));
+    ledger.lock('alice');
+    const sent = ledger.lockStamp('alice');
+    new TaskLedger(storage).lock('alice');
+    expect(ledger.confirm(ledger.read(context('a'))!, sent)).toMatchObject({ locked: true, verifiedAt: 1 });
+    expect(ledger.read(context('a'))).toMatchObject({ locked: true, verifiedAt: 1 });
+    expect(ledger.confirm({ ...entry('b'), verifiedAt: 0 }, sent)).toMatchObject({ locked: true, verifiedAt: 0 });
+    expect(ledger.read(context('b'))).toMatchObject({ locked: true, verifiedAt: 0 });
+
+    const now = ledger.lockStamp('alice');
+    const before = Date.now();
+    ledger.confirm(ledger.read(context('a'))!, now);
+    expect(ledger.read(context('a'))?.locked).toBe(false);
+    expect(ledger.read(context('a'))!.verifiedAt).toBeGreaterThanOrEqual(before);
+    // 别的条目不动
+    expect(ledger.read(context('b'))?.locked).toBe(true);
+  });
+
+  it('锁定戳在存储里损坏（不是非负整数）时按 0 读，下一次锁定从 1 记起', () => {
+    for (const broken of ['x', '-3', '1.5', 'Infinity', '']) {
+      const storage = memoryStorage();
+      const ledger = new TaskLedger(storage);
+      ledger.lock('alice');
+      const key = [...storage.keys()].find(item => item.startsWith('admin-collaboration-lock-stamp-v1:'))!;
+      storage.setItem(key, broken);
+      expect(ledger.lockStamp('alice'), broken).toBe(0);
+      ledger.lock('alice');
+      expect(ledger.lockStamp('alice'), broken).toBe(1);
+    }
+  });
+
   it('存储里的一条损坏（不是 JSON、不是对象）时按没有这条处理：离线冷启动与退出不再报错，下一次写入覆盖坏值', () => {
     for (const broken of ['[{"context"', '[1]', 'null', '"text"']) {
       const storage = memoryStorage();

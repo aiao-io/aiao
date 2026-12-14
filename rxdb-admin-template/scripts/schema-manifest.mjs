@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { format, resolveConfig } from 'prettier';
 
 const productRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const workspaceRoot = path.resolve(productRoot, '..');
@@ -42,6 +43,11 @@ export function serialize(value) {
   return `${JSON.stringify(sorted, null, 2)}\n`;
 }
 
+/** 写盘的样子：serialize 的结果再按仓库的 prettier 配置排版（短数组收成一行），生成后不必再跑格式化。 */
+async function printable(value, file) {
+  return format(serialize(value), { ...(await resolveConfig(file)), filepath: file });
+}
+
 /** 读 JSON 文件；文件不在时为 undefined。 */
 async function readJson(file) {
   try {
@@ -51,6 +57,19 @@ async function readJson(file) {
     throw new Error(`${path.relative(productRoot, file)}: ${error.message}`, { cause: error });
   }
 }
+
+/**
+ * 懒加载的模块不打进来：自定义页面（`SPACE_PAGES` 的 `load()`）以动态导入给出，指向各框架的页面文件（`.vue` 等），
+ * 生成清单只读实体与页面的段名和菜单，从不调用 `load()`。
+ */
+const lazyModulesExternal = {
+  name: 'lazy-modules-external',
+  setup(builder) {
+    builder.onResolve({ filter: /.*/ }, args =>
+      args.kind === 'dynamic-import' ? { path: args.path, external: true } : undefined
+    );
+  }
+};
 
 /**
  * 把一份注册清单与协作包的生成函数打成一个 Node 模块并导入：注册清单的模块在导入时跑三端的启动期校验，实体类与生成函数用同一份
@@ -79,6 +98,7 @@ async function loadDeclaration(entry, outDir, index) {
     // 夹具在临时目录里：裸模块名照样从仓库的 node_modules 解析
     nodePaths: [path.join(workspaceRoot, 'node_modules'), path.join(collaborationSource, '..', 'node_modules')],
     banner: { js: "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);" },
+    plugins: [lazyModulesExternal],
     logLevel: 'error'
   });
   return import(pathToFileURL(outfile).href);
@@ -142,12 +162,12 @@ export async function runSchemaManifest(options = {}) {
     if (plan.kind === 'rejected') return { ok: false, lines: plan.problems, wrote: [] };
     const wrote = [];
     if (serialize(plan.manifest) !== (committed === undefined ? undefined : serialize(committed))) {
-      await writeFile(manifestFile, serialize(plan.manifest));
+      await writeFile(manifestFile, await printable(plan.manifest, manifestFile));
       wrote.push(manifestFile);
     }
     const nextLock = plan.kind === 'append' ? plan.lock : lock;
     if (lockValue === undefined || plan.kind === 'append') {
-      await writeFile(lockFile, serialize(nextLock));
+      await writeFile(lockFile, await printable(nextLock, lockFile));
       wrote.push(lockFile);
     }
     return { ok: true, lines: [], wrote, version: manifest.schemaVersion, appended: plan.kind === 'append' };

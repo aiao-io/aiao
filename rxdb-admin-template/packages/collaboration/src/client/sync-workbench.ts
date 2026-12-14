@@ -625,12 +625,12 @@ export class SyncWorkbench {
    */
   #reconnectKey: string | null = null;
   /**
-   * 本页收到断网事件的次数（ADMIN-US-252）：一次离线到在线可能有几次重连同时在路上（断网与联网事件各触发一次），
-   * 按它判断迟到的重连还属不属于用户关闭提示的那一次
+   * 这一次离线到在线的转换里已经出过、或已关闭过联网提示（ADMIN-US-252 AC#9）：同一次转换只出一次。浏览器连发 `online` 事件时会有
+   * 两次重连在途；网络抖动时没关闭的旧提示随云端确认先回来，而这次转换的出提示还在途（重连收尾、重算 ↑N）；云端不通时还有按退避
+   * 重试的重连。不论本页还是同一工作台的另一个标签页关闭了它，在途的那些都不能把它再弹回来。新的一次转换才清掉：控制器由在线变为
+   * 离线，或控制器离线时浏览器报告断网、联网；云端不通而重连失败不算。
    */
-  #offlinePeriod = 0;
-  /** 关闭联网提示时的 {@link #offlinePeriod}：同一次里迟到完成的重连不再出提示；本页没关闭过时为 -1 */
-  #dismissedPeriod = -1;
+  #reconnectRaised = false;
   /** 浏览器报告在线、而云端没确认（会话层仍离线）时的下一次重连（ADMIN-US-252 AC#9） */
   #retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** 下一次重连前等待的毫秒数：每次没连上翻倍，至多 {@link retryLimitMs} */
@@ -665,8 +665,8 @@ export class SyncWorkbench {
   /**
    * 联网提示（ADMIN-US-252，`sync-reconnect`）：本页从离线回到在线（云端确认之后）、当前分支有未推送的修改且有编辑权时出一次，写明
    * 当前分支待推送的项数与待拉取的版本数（每次现读，网络抖动时同一条里的数字跟着变）。又断网时不显示（它写的是已恢复联网），没关闭的
-   * 那一条在下次联网时回来；关闭之后、同一工作台其他标签页关闭之后、或 ↑N 归零之后为 null，下一次离线到在线才再出。不是一轮推送或
-   * 拉取：不改轮次、不进最近活动。
+   * 那一条在下次联网时回来，但联网后的授权快照里没有编辑权时不回来（AC#6）；关闭之后、同一工作台其他标签页关闭之后、或 ↑N 归零之后
+   * 为 null，下一次离线到在线才再出。不是一轮推送或拉取：不改轮次、不进最近活动。
    */
   get reconnect(): SyncReconnect | null {
     const key = this.#reconnectKey;
@@ -675,6 +675,7 @@ export class SyncWorkbench {
     if (!key || !controller || !this.#state.online || !branch || branch.state === 'trunk' || !this.#pushable)
       return null;
     if (key !== reconnectStorageKey(controller) || this.#deps.storage.getItem(key) !== 'open') return null;
+    if (this.#access.feature('push').state !== 'available') return null;
     return {
       branch: branch.name,
       local: branch.state === 'local',
@@ -813,13 +814,16 @@ export class SyncWorkbench {
     this.#deps.session.signOut();
   }
 
-  /** 关闭联网提示（ADMIN-US-252）：按工作台记在本机，同一工作台的其他标签页经 `storage` 事件一并收起。 */
+  /**
+   * 关闭联网提示（ADMIN-US-252）：按工作台记在本机，同一工作台的其他标签页经 `storage` 事件一并收起。关闭的可能是上一次没关闭、
+   * 随云端确认先回来的那条，这次转换的出提示还在途：一并算作这次已经出过，在途的那次不再把它弹回来（AC#9）。
+   */
   dismissReconnect(): void {
     const key = this.#reconnectKey;
     if (!key) return;
     this.#deps.storage.setItem(key, 'dismissed');
     this.#reconnectKey = null;
-    this.#dismissedPeriod = this.#offlinePeriod;
+    this.#reconnectRaised = true;
     this.#publish();
   }
 
@@ -1705,7 +1709,11 @@ export class SyncWorkbench {
   /** 接上控制器：变化重绘、联网监听、回到前台与本机写入时重算、退出拦截。 */
   #attach(controller: CollaborationController): () => void {
     const { events, visibility, session } = this.#deps;
+    // 控制器由在线变为离线是新的一次离线到在线转换的开始（ADMIN-US-252 AC#9）：只在这个边沿清掉「已出过」，云端不通、重连失败时不清
+    let seenOnline = controller.online;
     const changed = () => {
+      if (seenOnline && !controller.online) this.#reconnectRaised = false;
+      seenOnline = controller.online;
       this.#followAttention(controller);
       this.#followQuota(controller);
       this.#followLocalCopy(controller);
@@ -1724,19 +1732,23 @@ export class SyncWorkbench {
       clearTimeout(this.#retryTimer);
       this.#retryDelay = retryFirstMs;
       const wasOffline = !controller.online || !navigator.onLine;
-      if (!navigator.onLine) {
-        controller.online = false;
-        this.#offlinePeriod++;
-      }
+      // 控制器离线时浏览器报告断网或联网：同样是新的一次转换（云端一直不通、控制器没在线过时，上面的边沿不会出现）
+      if (wasOffline) this.#reconnectRaised = false;
+      if (!navigator.onLine) controller.online = false;
       controller.changed();
       // 账号菜单里的「退出工作台」随之重绘：离线时停用，恢复联网后不刷新即可用（ADMIN-US-272 AC#8）
       notifyWorkbenchLeaver();
       void this.#reconnect(controller, wasOffline);
     };
-    // 其他标签页关闭了联网提示（ADMIN-US-252）：一并收起
+    // 其他标签页关闭了这个工作台的联网提示（ADMIN-US-252）：一并收起，并同本页关闭一样算作这次转换已经出过（AC#9）
     const storage = (event: Event) => {
       const key = (event as StorageEvent).key;
-      if (key === null || key.startsWith(reconnectPrefix)) this.#publish();
+      if (key !== null && !key.startsWith(reconnectPrefix)) return;
+      if (key !== null && key === reconnectStorageKey(controller) && this.#deps.storage.getItem(key) === 'dismissed') {
+        this.#reconnectKey = null;
+        this.#reconnectRaised = true;
+      }
+      this.#publish();
     };
     const foreground = () => {
       if (visibility?.visibilityState !== 'hidden') this.#queueRecount();
@@ -1829,12 +1841,13 @@ export class SyncWorkbench {
 
   /**
    * 出联网提示（ADMIN-US-252）：当前分支有未推送的修改、推送按功能权限表可用（失去编辑权时不出，AC#6）。这个工作台的提示还开着
-   * （没关闭过）时不另出一条，沿用它；这一次离线到在线里已经关闭过时不再出（迟到完成的重连不能把它重新打开）。
+   * （没关闭过）时不另出一条，沿用它；这一次离线到在线的转换里已经出过或关闭过时不再出（`#reconnectRaised`：迟到完成的重连不能
+   * 把它重新打开）。
    */
   #raiseReconnect(controller: CollaborationController): void {
     const key = reconnectStorageKey(controller);
-    if (!key || !this.#pushable || this.#access.feature('push').state !== 'available') return;
-    if (this.#dismissedPeriod === this.#offlinePeriod) return;
+    if (this.#reconnectRaised || !key || !this.#pushable || this.#access.feature('push').state !== 'available') return;
+    this.#reconnectRaised = true;
     this.#deps.storage.setItem(key, 'open');
     this.#reconnectKey = key;
     this.#publish();
@@ -1878,7 +1891,7 @@ export class SyncWorkbench {
     this.#pullableSpace = '';
     this.#checkedAt = null;
     this.#reconnectKey = null;
-    this.#dismissedPeriod = -1;
+    this.#reconnectRaised = false;
     clearTimeout(this.#retryTimer);
     this.#retryDelay = retryFirstMs;
   }

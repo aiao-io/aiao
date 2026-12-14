@@ -4,6 +4,7 @@
     "rxdb-admin-template-react",
     "rxdb-admin-template-angular",
     "rxdb-admin-template-vue",
+    "rxdb-admin-template-storefront",
     "admin-collaboration"
   ],
   "name": "rxdb-admin-template-fullstack-e2e",
@@ -29,7 +30,11 @@
         },
         {
           "target": "build-e2e",
-          "projects": ["rxdb-admin-template-angular", "rxdb-admin-template-vue"]
+          "projects": ["rxdb-admin-template-angular", "rxdb-admin-template-vue", "rxdb-admin-template-storefront"]
+        },
+        {
+          "target": "build-e2e-shop",
+          "projects": ["rxdb-admin-template-storefront"]
         }
       ],
       "options": {
@@ -37,7 +42,7 @@
         "command": "bash scripts/e2e-own-stack.sh"
       },
       "metadata": {
-        "description": "Three-framework full-stack E2E entry (ADMIN-US-225): shell and collaboration specs in rxdb-admin-template/packages/collaboration/e2e run against React, Angular and Vue on a throwaway Supabase stack that has only the product migrations (never the shared per-checkout stack: its platform demo overrides rxdb_caller_grants()); the three framework results must match (framework-parity.mjs)"
+        "description": "Three-framework full-stack E2E entry (ADMIN-US-225): shell and collaboration specs in rxdb-admin-template/packages/collaboration/e2e run against React, Angular and Vue (storefront specs in e2e/storefront run against the storefront app as the storefront / storefront-en projects, ADMIN-US-283/285/286) on a throwaway Supabase stack (never the shared per-checkout stack: its platform demo overrides rxdb_caller_grants()) that gets no platform reference SQL, test fixtures or demo; browser-server.mjs installs it through the install manifest (ADMIN-US-281): the platform log-sync SQL (docker/sql 01, 02, 04 and the production grants script, one transaction) first, then every product migration, then the install-set check; the three framework results must match (framework-parity.mjs)"
       },
       "configurations": {
         "edge": {
@@ -90,6 +95,29 @@
       },
       "metadata": {
         "description": "ADMIN-US-226 technical validations (e2e/validation/) against the test-only page on the same throwaway Supabase stack; not part of the three-framework comparison"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "dependsOn": [
+        {
+          "target": "build-server",
+          "projects": ["admin-collaboration"]
+        }
+      ],
+      "inputs": [
+        "^production",
+        "{workspaceRoot}/rxdb-admin-template/packages/collaboration/e2e/**/*",
+        "{workspaceRoot}/rxdb-admin-template/packages/collaboration/playwright.config.ts",
+        "{workspaceRoot}/rxdb-admin-template/packages/collaboration/src/**/*",
+        "{workspaceRoot}/tsconfig.base.json"
+      ],
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "tsc -p rxdb-admin-template/packages/collaboration/e2e/tsconfig.json --noEmit"
+      },
+      "metadata": {
+        "description": "全栈 e2e 的类型检查（playwright 只转译不查类型）：packages/collaboration/e2e 下的用例、夹具与 playwright.config.ts，按 strict 编译不产出；用例导入协作包与 @aiao 各包的产物，先构建 admin-collaboration:build-server"
       }
     }
   }

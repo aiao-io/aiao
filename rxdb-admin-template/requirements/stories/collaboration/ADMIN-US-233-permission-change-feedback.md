@@ -52,7 +52,7 @@ capabilities: [rxdb:US-029, rxdb:US-039]
 - 主干保护级别变化带来的入口变化（[ADMIN-US-243](ADMIN-US-243-space-settings-protection-stages.md)）
 - 主动退出工作台（入口在账号菜单，标识 `workbench-leave`）后的无权访问页（[ADMIN-US-272](ADMIN-US-272-leave-space-succession.md) 复用本故事的页面并加「已退出」的写法）
 - 给已被移出的成员发站内通知或邮件：失去查看权后读不到工作台的任何内容，不在本轮
-- D-25 取消：被移出后回到另一个空间或空间列表；直接推送空间里失去合并权后，主干位置上的修改转成命名分支（[ADMIN-US-261](ADMIN-US-261-direct-push-to-main.md) 不交付，保存第一条修改一律得到分支，失去合并权按 AC#2 处理）；空间归档时的条目（[ADMIN-US-271](ADMIN-US-271-space-rename-archive-restore.md) 不交付）
+- D-25 取消：被移出后回到另一个空间或空间列表；直接推送空间里失去合并权后，主干位置上的修改转成命名分支（[ADMIN-US-261](../../archive/collaboration/ADMIN-US-261-direct-push-to-main.md) 不交付，保存第一条修改一律得到分支，失去合并权按 AC#2 处理）；空间归档时的条目（[ADMIN-US-271](../../archive/collaboration/ADMIN-US-271-space-rename-archive-restore.md) 不交付）
 - 远程抹除已缓存在设备上的数据：契约 C01 不承诺，不在本轮
 - 已锁定副本里的修改清单导出：锁定期间不展示内容（C01），不在本轮
 
@@ -164,7 +164,7 @@ capabilities: [rxdb:US-029, rxdb:US-039]
 - 前序阶段：[ADMIN-US-235 合并之后的本机落地](ADMIN-US-235-after-merge-local-landing.md)（通知扣除机制）、[ADMIN-US-249 工作分支：保存即有分支与顶栏分支芯片](ADMIN-US-249-working-branch-and-branch-chip.md)（上下文区、修改清零规则）、[ADMIN-US-250 本机一致性保护：多标签页、切换与拉取期间不写错分支、撤销边界](ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md)（独占段）
 - 同阶段：[ADMIN-US-243 主干保护](ADMIN-US-243-space-settings-protection-stages.md)、[ADMIN-US-272 退出工作台与接任](ADMIN-US-272-leave-space-succession.md)（在类别列上登记各自的通知；272 复用无权访问页上的说明）
 - 后续：[ADMIN-US-265 变更请求收件箱、通知与在线成员进入外壳](ADMIN-US-265-review-inbox-notifications-presence-in-shell.md)（铃铛）、[ADMIN-US-262 一步送审与请求合并](ADMIN-US-262-one-step-submit-request-merge.md)（被请求审核等通知类别；无需审核时的合并到主干）
-- D-25 不交付：[ADMIN-US-261 直接推送到主干](ADMIN-US-261-direct-push-to-main.md)、[ADMIN-US-271 空间改名、归档与恢复](ADMIN-US-271-space-rename-archive-restore.md)
+- D-25 不交付：[ADMIN-US-261 直接推送到主干](../../archive/collaboration/ADMIN-US-261-direct-push-to-main.md)、[ADMIN-US-271 空间改名、归档与恢复](../../archive/collaboration/ADMIN-US-271-space-rename-archive-restore.md)
 - 验证：[ADMIN-US-226 阶段 0 技术验证与平台缺口立项](ADMIN-US-226-tech-validation-platform-gap-stories.md)（已打开表单在授权变化时的行为）
 - 旧故事：[ADMIN-US-203 团队操作权限与服务端隔离](ADMIN-US-203-permission-server-isolation.md)（AC#6 的客户端行为在降权情形下由本故事修订）
 - 旧故事：[ADMIN-US-224 团队库接入标准 Supabase 适配器：身份核对、成员授权快照与按权限显隐](ADMIN-US-224-team-database-standard-grants.md)（AC#2 的后半句由本故事修订）

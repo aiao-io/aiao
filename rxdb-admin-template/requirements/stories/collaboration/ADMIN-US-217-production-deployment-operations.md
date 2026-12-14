@@ -64,6 +64,8 @@ capabilities: []
 
 上云时按部署手册「上线前在真实环境要做的事」逐项复验：托管的 SMTP 与发件域名、Supavisor 与 TLS、静态托管的改写与回退、监控告警、备份与 PITR、托管函数的冷启动与 CPU 计量。这次复验由 [ADMIN-US-270](ADMIN-US-270-hosted-supabase-reverification.md) 承载，不是本故事的关闭条件（D-12 第 3 条）。
 
+接替注记（去向与证据入口以[旧 AC 连续性对照表](../../ac-continuity.md#admin-us-217-协作服务生产部署与运维闭环)为准）：AC#1 的前置「干净的 Supabase 项目」由 [ADMIN-US-281](ADMIN-US-281-mixed-install-set.md) 改为先装平台日志 SQL 的项目：迁移核对按安装清单连续安装两次，数据摘要另含平台的登记表与日志表（ADMIN-US-281 AC#8）。
+
 ## 技术笔记
 
 - 本故事排在协作后端收敛之后（[D-09](../../decisions.md#d-09协作后端收敛方向)）：差量提交、拆表与有界命令成本由 [ADMIN-US-218](ADMIN-US-218-delta-commits-bounded-cost.md) 交付，RLS 读取、Broadcast、Presence 与本地 JWT 校验由 [ADMIN-US-219](ADMIN-US-219-supabase-native-read-realtime.md) 交付，只部署 Supabase 的形态由 [ADMIN-US-220](ADMIN-US-220-supabase-only-deployment.md) 交付。本故事在部署环境中验证它们的预算与保留策略（AC#6），不再在首版整行 JSONB 上治理状态增长。

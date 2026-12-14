@@ -8,6 +8,7 @@ import {
   branchChip,
   branchMenuNames,
   checkUpdates,
+  clickDisabled,
   createRecord,
   createTask,
   enterWorkbench,
@@ -318,7 +319,7 @@ test(
     await expect.poll(() => uploads).toBe(1);
     await action(page).focus();
     await page.keyboard.press('Enter');
-    await action(page).click({ force: true });
+    await clickDisabled(action(page));
     await expect(pushDialog(page)).toHaveCount(0);
     expect(uploads).toBe(1);
     await expect(group(page)).toHaveAttribute('data-sync-round', round!);
@@ -383,7 +384,7 @@ test(
     const before = commands.length;
     await push.focus();
     await page.keyboard.press('Enter');
-    await push.click({ force: true });
+    await clickDisabled(push);
     expect(commands.length).toBe(before);
     await release();
     await context.close();
@@ -491,7 +492,7 @@ test(
     await action(page).focus();
     await expect(action(page)).toBeFocused();
     await page.keyboard.press('Enter');
-    await action(page).click({ force: true });
+    await clickDisabled(action(page));
     await expect(pushDialog(page)).toHaveCount(0);
     expect(page.url()).toBe(here);
     expect(commands.length).toBe(before);
@@ -518,7 +519,7 @@ test(
     const here = page.url();
     await action(page).focus();
     await page.keyboard.press('Enter');
-    await action(page).click({ force: true });
+    await clickDisabled(action(page));
     await expect(pushDialog(page)).toHaveCount(0);
     expect(page.url()).toBe(here);
     expect(commands.length).toBe(before);
@@ -578,7 +579,7 @@ test(
     await expect(status(page)).toHaveText(t('同步中'));
     await action(page).focus();
     await page.keyboard.press('Enter');
-    await action(page).click({ force: true });
+    await clickDisabled(action(page));
     await expect(pushDialog(page)).toHaveCount(0);
     await expect(group(page)).toHaveAttribute('data-sync-round', String(first + 1));
     release();

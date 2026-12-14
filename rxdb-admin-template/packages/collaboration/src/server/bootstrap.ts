@@ -7,14 +7,18 @@ import { parseSchemaManifest } from '../schema.js';
 import { archiveAudit, auditArchivePolicy } from './audit-archive.js';
 import { bootstrapTask, initialProtection, schemaExitCode } from './bootstrap-task.js';
 import { quotaSettings } from './config.js';
-import { applyMigrations } from './migrate.js';
+import { verifyInstallSet } from './install-check.js';
+import { installAdmin } from './install.js';
 import { CollaborationRepository } from './repository.js';
 import { servicePasswordStatement } from './service-role.js';
 
 /**
  * 部署期的一次性命令行，以迁移所有者的连接（`ADMIN_OWNER_DATABASE_URL`，Supabase 的 postgres 角色，直连或 session 模式）执行，
  * 不在命令入口里运行：
- * - `--migrate`：按文件名顺序执行全部迁移；
+ * - `--install`：按安装清单安装（ADMIN-US-281）：先判定库的起点，空库首次安装、已装好的库升级，只装了产品迁移或平台对象装到一半的库
+ *   停止并报告；平台的日志同步 SQL 同一个事务，之后全量执行产品迁移，最后做安装集核对，核对不通过时退出状态非零（流水线不发布）；
+ *   演练时 `ADMIN_INSTALL_FAIL_AFTER=<平台脚本>` 让安装在执行完那份脚本之后失败（整个平台事务回滚）；
+ * - `--verify-install`：只做安装集核对，逐条列出偏差；
  * - `--service-password`：设置协作专用数据库角色的口令并允许它登录（口令取自 `ADMIN_SERVICE_PASSWORD`，只以 SCRAM 校验值发给数据库）；
  * - `--schema-dry-run` / `--schema-register`：部署时演练或登记数据模式（ADMIN-US-246 步骤三）：读 `ADMIN_SCHEMA_FILE` 的清单、
  *   `ADMIN_TEAM_ID`、`ADMIN_APP_ID` 与发布标识 `ADMIN_RELEASE_ID`，执行者是部署身份。报告写到终端（会升级、已是最新或不能升级，不能升级时
@@ -35,8 +39,25 @@ const task = bootstrapTask(process.argv.slice(2));
 const protection = initialProtection(process.env['ADMIN_INITIAL_PROTECTION']);
 const pool = new pg.Pool({ connectionString: required('ADMIN_OWNER_DATABASE_URL'), max: 1 });
 try {
-  if (task === 'migrate') {
-    console.info('Collaboration migrations applied:', (await applyMigrations(pool)).join(', '));
+  if (task === 'install' || task === 'verify-install') {
+    const client = await pool.connect();
+    try {
+      if (task === 'install') {
+        // 演练用的注入点（ADMIN-US-281 AC#12）：执行完这份平台脚本之后失败，整个平台事务回滚、不执行产品迁移
+        const failAfter = process.env['ADMIN_INSTALL_FAIL_AFTER'] || undefined;
+        const report = await installAdmin(client, { log: line => console.info(line), failAfter });
+        console.info(`Collaboration install (${report.mode}) applied: ${report.migrations.join(', ')}`);
+      }
+      const deviations = await verifyInstallSet(client);
+      if (deviations.length) {
+        console.error(
+          `Install set check failed (${deviations.length}):\n${deviations.map(line => `  - ${line}`).join('\n')}`
+        );
+        process.exitCode = 1;
+      } else console.info('Install set check passed');
+    } finally {
+      client.release();
+    }
   } else if (task === 'service-password') {
     await pool.query(await servicePasswordStatement(required('ADMIN_SERVICE_PASSWORD')));
     console.info('Collaboration service role can log in with the new password');

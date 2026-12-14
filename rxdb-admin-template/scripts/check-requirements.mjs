@@ -15,10 +15,11 @@ import {
 const STORY_ID = /^ADMIN-US-\d{3}$/;
 const EPIC_ID = /^ADMIN-EPIC-\d{3}$/;
 /**
- * 产品成员：三端应用与三端全栈用例项目（ADMIN-US-225，入口在协作包的 e2e/）。三端应用的既有用例已随 ADMIN-US-267 步骤一搬进全栈基座
- * （`packages/collaboration/e2e/app/`），不再有单独的应用用例项目。
+ * 产品成员：三端应用、用户端（ADMIN-US-283，Angular 一端，不是管理端的第四个实现）与三端全栈用例项目（ADMIN-US-225，入口在协作包的
+ * e2e/）。三端应用的既有用例已随 ADMIN-US-267 步骤一搬进全栈基座（`packages/collaboration/e2e/app/`），不再有单独的应用用例项目；
+ * 用户端的用例同在全栈基座（`packages/collaboration/e2e/storefront/`）。
  */
-const PRODUCT_MEMBERS = ['angular', 'react', 'vue', 'fullstack-e2e'];
+const PRODUCT_MEMBERS = ['angular', 'react', 'vue', 'storefront', 'fullstack-e2e'];
 
 async function markdownFiles(dir) {
   const entries = await readdir(dir, { withFileTypes: true });

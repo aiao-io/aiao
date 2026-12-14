@@ -8,7 +8,8 @@
  * 4. 按回滚预案回滚到 A（`rollback-local.mjs --to A`）；
  * 5. 断言：函数与三端都回到 A；共享头、修订号、审计总数与共享记录与回滚前完全相同（两条记录都在）；在 A 上再合并第三条记录
  *    「回滚之后的分类」照常成功；
- * 6. e2e 冒烟：对三端各跑 `deployed-smoke.spec.ts`，在浏览器里登录、打开演练团队，三条记录都在共享数据里。
+ * 6. e2e 冒烟：对三端各跑 `deployed-smoke.spec.ts`，在浏览器里登录、打开演练团队，三条记录都在共享数据里。冒烟算通过要看它追加进
+ *    `.state/acceptance.jsonl` 的那一条记录：没有失败、没有跳过、至少一例通过、运行前后核对的都是发布 A（`lib/e2e-run.mjs` 的 `smokeOutcome`）。
  * 结果写到 `.state/acceptance/rollback-drill-<时刻>.json`；结束时删除演练团队和临时账号（`--keep` 保留）。
  */
 import { randomUUID } from 'node:crypto';
@@ -17,12 +18,15 @@ import path from 'node:path';
 import pg from 'pg';
 import { workspaceTables } from '../../packages/collaboration/scripts/e2e-fixtures.mjs';
 import { adminClient, command, readerFor, signIn, taskCommit } from './lib/clients.mjs';
+import { smokeOutcome } from './lib/e2e-run.mjs';
 import { loadEnv, ownerDatabaseUrl } from './lib/env.mjs';
 import { deploymentsFile, productRoot, schemaFile, siteRoot, stateRoot } from './lib/paths.mjs';
 import { run } from './lib/process.mjs';
 import { linkedRelease, readRecords } from './lib/releases.mjs';
 
 const names = ['回滚前的分类', '新版本期间的分类', '回滚之后的分类'];
+/** `e2e-deployed.mjs` 追加运行记录的文件：冒烟追加的那一条决定冒烟的结论。 */
+const acceptanceFile = path.join(stateRoot, 'acceptance.jsonl');
 
 async function removeFixture(owner, auth, teamId, accountId) {
   const client = await owner.connect();
@@ -137,7 +141,9 @@ async function main() {
     result.afterRollbackWrite = await snapshot();
 
     console.info('e2e 冒烟：三端登录并核对共享数据');
-    await run(
+    // 冒烟的结论看它追加的运行记录（ADMIN-US-270 AC#10）：正常退出还不够，用例自行跳过、跑在别的发布上都不算通过
+    const known = (await readRecords(acceptanceFile)).length;
+    const smokeError = await run(
       'node',
       [
         path.join(productRoot, 'deploy', 'scripts', 'e2e-deployed.mjs'),
@@ -157,9 +163,14 @@ async function main() {
         }
       }
     ).then(
-      () => (result.smoke = 'passed'),
-      error => (result.smoke = `failed: ${error.message}`)
+      () => null,
+      error => error
     );
+    result.smoke = smokeOutcome({
+      error: smokeError,
+      runs: (await readRecords(acceptanceFile)).slice(known),
+      release: releaseA
+    });
     const records = await readRecords(deploymentsFile);
     result.rollbackRecord = records.filter(record => record.result === 'rolled_back').at(-1);
     const sameRecords = list => names.slice(0, 2).every(name => list.records.some(item => item.endsWith(`:${name}`)));

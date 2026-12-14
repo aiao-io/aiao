@@ -1,7 +1,9 @@
 /**
  * nx dev 的本地栈准备（`rxdb-admin-template:dev-stack`），每次启动都执行，全部幂等：
  * 1. 确认 Docker 在运行，起本地 Supabase 栈（与发布预演共用 `deploy/local/`，含 Studio；首次运行生成 `.env.local`）；
- * 2. 以迁移所有者执行全部迁移、设协作专用角色的口令，等 PostgREST 读到协作的只读投影；
+ * 2. 以迁移所有者按安装清单安装（ADMIN-US-281：平台的日志同步 SQL 同一个事务，再全部产品迁移，最后安装集核对）、设协作专用角色的口令，
+ *    等 PostgREST 读到协作的只读投影。ADMIN-US-281 之前建的本地栈只装了产品迁移，安装步骤会停止并提示从零重建
+ *    （`pnpm nx run rxdb-admin-template:local-down -- --volumes`，或开发导航的「重置数据」）；
  * 3. 按稳定键初始化一个工作台（D-25：一个部署一个工作台；已有即返回），初始管理员是本地栈的初始管理员，主干保护为可信初始化的
  *    默认档「需要审核」（一个审核阶段）；两种进入主干的流程靠切换主干保护覆盖（ADMIN-US-237、ADMIN-US-243）；
  * 4. 其余测试账号在 Auth 里备好（邮箱已验证），不是有效成员的经邀请与接受邀请加入工作台。
@@ -25,7 +27,7 @@ export const developmentSpaces = [deployedWorkspace];
 const keyOf = space => ({ teamId: space.teamId, appId: space.appId });
 
 /**
- * 按顺序执行准备步骤（每一步都可替换，测试注入替身），返回执行过的迁移与这次加入工作台的账号。
+ * 按顺序执行准备步骤（每一步都可替换，测试注入替身），返回执行过的产品迁移与这次加入工作台的账号。
  *
  * @param {Record<string, (...args: any[]) => Promise<any>>} steps
  * @returns {Promise<{ migrations: string[], added: Array<{ workspace: string, emails: string[] }> }>}
@@ -35,7 +37,7 @@ export async function prepareDevelopment(steps) {
   await steps.startStack();
   const secrets = await steps.loadEnv();
   const owner = await steps.readOwner();
-  const migrations = await steps.migrate();
+  const migrations = await steps.install();
   await steps.setServicePassword(secrets.ADMIN_SERVICE_PASSWORD);
   await steps.waitForProjections(secrets.ANON_KEY);
   for (const space of developmentSpaces)
@@ -86,14 +88,44 @@ function waitForProjections(anonKey) {
   );
 }
 
-/** 协作包的服务端产物（`admin-collaboration:build-server`）：迁移、专用角色口令、仓储与数据模式清单的解析，与部署用的是同一份。 */
+/** 协作包的服务端产物（`admin-collaboration:build-server`）：安装清单、安装集核对、专用角色口令、仓储与数据模式清单的解析，与部署用的是同一份。 */
 async function collaborationServer() {
   const root = path.join(productRoot, 'packages/collaboration/dist/server');
   const load = module => import(pathToFileURL(path.join(root, module)).href);
-  const [migrate, serviceRole, repository, schema] = await Promise.all(
-    ['server/migrate.js', 'server/service-role.js', 'server/repository.js', 'schema.js'].map(load)
+  const [install, installCheck, serviceRole, repository, schema] = await Promise.all(
+    ['server/install.js', 'server/install-check.js', 'server/service-role.js', 'server/repository.js', 'schema.js'].map(
+      load
+    )
   );
-  return { ...migrate, ...serviceRole, ...repository, ...schema };
+  return { ...install, ...installCheck, ...serviceRole, ...repository, ...schema };
+}
+
+/**
+ * 按安装清单安装并核对（与发布流水线第 1 步同一套）：只装了产品迁移的旧本地栈停止并提示从零重建；核对有偏差时逐条列出并失败。
+ *
+ * @param {any} server 协作包的服务端产物
+ * @param {import('pg').Pool} pool 迁移所有者的连接池
+ */
+export async function installDevelopment(server, pool) {
+  const client = await pool.connect();
+  try {
+    const report = await server.installAdmin(client, { log: line => console.info(`安装：${line}`) }).catch(error => {
+      if (error?.name === 'InstallRefused')
+        throw new Error(
+          `${error.message}\n本地开发栈从零重建：pnpm nx run rxdb-admin-template:local-down -- --volumes，再 pnpm nx dev rxdb-admin-template（会清空本地数据）`,
+          { cause: error }
+        );
+      throw error;
+    });
+    const deviations = await server.verifyInstallSet(client);
+    if (deviations.length)
+      throw new Error(
+        `安装集核对失败（${deviations.length} 处）：\n${deviations.map(line => `  - ${line}`).join('\n')}`
+      );
+    return report.migrations;
+  } finally {
+    client.release();
+  }
 }
 
 async function main(resetData) {
@@ -114,7 +146,7 @@ async function main(resetData) {
         const { ownerEmail, ownerId } = JSON.parse(await readFile(stackFile, 'utf8'));
         return { id: ownerId, email: ownerEmail, verified: true };
       },
-      migrate: () => server.applyMigrations(database()),
+      install: () => installDevelopment(server, database()),
       setServicePassword: async password =>
         void (await database().query(await server.servicePasswordStatement(password))),
       waitForProjections,
@@ -132,7 +164,7 @@ async function main(resetData) {
       },
       ensureMemberships: input => ensureMemberships({ ...input, repository: repository() })
     });
-    console.info(`迁移已执行：${migrations.join('、')}`);
+    console.info(`安装集核对通过，产品迁移已执行：${migrations.join('、')}`);
     for (const space of developmentSpaces)
       console.info(`工作台「${space.name}」（${space.teamId} / ${space.appId}）已就绪`);
     console.info(

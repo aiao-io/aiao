@@ -9,18 +9,20 @@
 /**
  * 导航分组名的中文目录（`workbench` 命名空间）。
  *
- * 键约定：`nav.<namespace>`，`<namespace>` 是业务实体的命名空间（`assets`、`planning`），值是工作台侧栏里该命名空间那一组的名称，
+ * 键约定：`nav.<namespace>`，`<namespace>` 是业务实体的命名空间（`assets`、`planning`、`catalog`），值是工作台侧栏里该命名空间那一组的名称，
  * 由 `shell/workbench-menu` 的实体分组按 `labelKey` 读取。
  */
 export const domainZhMessages = {
   'nav.assets': '资产管理',
-  'nav.planning': '项目管理'
+  'nav.planning': '项目管理',
+  'nav.catalog': '商品管理'
 };
 
 /** 与 {@link domainZhMessages} 逐键对齐的英文导航分组名目录。 */
 export const domainEnMessages: Record<keyof typeof domainZhMessages, string> = {
   'nav.assets': 'Asset management',
-  'nav.planning': 'Project management'
+  'nav.planning': 'Project management',
+  'nav.catalog': 'Catalog'
 };
 
 /**
@@ -60,7 +62,13 @@ export const domainModelZhMessages = {
   'entity.planning.Milestone.property.name': '名称',
   'entity.planning.Milestone.property.points': '点数',
   'entity.planning.Milestone.property.due': '截止',
-  'entity.planning.Milestone.relation.project': '项目'
+  'entity.planning.Milestone.relation.project': '项目',
+  'entity.catalog.CatalogItem.displayName': '商品',
+  'entity.catalog.CatalogItem.property.name': '名称',
+  'entity.catalog.CatalogItem.property.category': '分类',
+  'entity.catalog.CatalogItem.property.price': '售价',
+  'entity.catalog.CatalogItem.property.cost': '成本价',
+  'entity.catalog.CatalogItem.property.visibility': '可见范围'
 };
 
 /** 与 {@link domainModelZhMessages} 逐键对齐的英文实体显示名目录。 */
@@ -89,5 +97,11 @@ export const domainModelEnMessages: Record<keyof typeof domainModelZhMessages, s
   'entity.planning.Milestone.property.name': 'Name',
   'entity.planning.Milestone.property.points': 'Points',
   'entity.planning.Milestone.property.due': 'Due date',
-  'entity.planning.Milestone.relation.project': 'Project'
+  'entity.planning.Milestone.relation.project': 'Project',
+  'entity.catalog.CatalogItem.displayName': 'Products',
+  'entity.catalog.CatalogItem.property.name': 'Name',
+  'entity.catalog.CatalogItem.property.category': 'Category',
+  'entity.catalog.CatalogItem.property.price': 'Price',
+  'entity.catalog.CatalogItem.property.cost': 'Cost',
+  'entity.catalog.CatalogItem.property.visibility': 'Visibility'
 };

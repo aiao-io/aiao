@@ -2,12 +2,13 @@
 
 `rxdb-admin-template` 是由 React、Angular、Vue 三个 Nx 应用共同组成的 Admin 产品模板。三个应用提供等价的用户能力和浏览器验收入口，产品需求、状态、路线图和验收记录集中在本目录的 [requirements](requirements/README.md)。
 
-| 产品组成       | Nx 项目                                                 |
-| -------------- | ------------------------------------------------------- |
-| React 应用     | [`rxdb-admin-template-react`](apps/react/README.md)     |
-| Angular 应用   | [`rxdb-admin-template-angular`](apps/angular/README.md) |
-| Vue 应用       | [`rxdb-admin-template-vue`](apps/vue/README.md)         |
-| 三端浏览器验收 | `rxdb-admin-template-fullstack-e2e`                     |
+| 产品组成       | Nx 项目                                                       |
+| -------------- | ------------------------------------------------------------- |
+| React 应用     | [`rxdb-admin-template-react`](apps/react/README.md)           |
+| Angular 应用   | [`rxdb-admin-template-angular`](apps/angular/README.md)       |
+| Vue 应用       | [`rxdb-admin-template-vue`](apps/vue/README.md)               |
+| 用户端         | [`rxdb-admin-template-storefront`](apps/storefront/README.md) |
+| 三端浏览器验收 | `rxdb-admin-template-fullstack-e2e`                           |
 
 ## 产品目录
 
@@ -24,6 +25,7 @@ rxdb-admin-template/
     ├── angular/
     ├── react/
     ├── vue/
+    ├── storefront/        # 用户端：Angular 一个页面（公开商品、购物车、我的订单），不是管理端的第四个实现
     └── fullstack-e2e/     # 三端全栈用例的 Nx 入口（用例在 packages/collaboration/e2e/）
 ```
 
@@ -37,7 +39,7 @@ rxdb-admin-template/
 pnpm nx dev rxdb-admin-template
 ```
 
-一条命令依次完成：检查固定端口 → 起本地 Supabase 栈（与[发布预演](deploy/README.md)共用，含 Studio 与本地收件服务）→ 执行迁移、设协作专用角色口令、按稳定键初始化一个工作台（主干保护为需要审核）并预置测试账号 → 起协作命令服务与三端开发服务器 → 全部就绪后自动打开[开发导航](http://127.0.0.1:4209/)。每一步都幂等，再次启动保留已有数据。
+一条命令依次完成：检查固定端口 → 起本地 Supabase 栈（与[发布预演](deploy/README.md)共用，含 Studio 与本地收件服务）→ 按安装清单安装（平台的日志 SQL 在前、产品迁移在后，装完安装集核对）、设协作专用角色口令、按稳定键初始化一个工作台（主干保护为需要审核）并预置测试账号 → 起协作命令服务与三端开发服务器 → 全部就绪后自动打开[开发导航](http://127.0.0.1:4209/)。每一步都幂等，再次启动保留已有数据。
 
 开发导航集中展示各服务的入口与运行状态、测试账号与每个账号收到的最新验证码、数据库连接信息、常用命令与文档入口，只监听 `127.0.0.1`，不进入任何构建产物。登录是邮箱验证码，没有密码；验证码邮件发到本地收件服务，不会发出真实邮件：
 
@@ -53,13 +55,14 @@ pnpm nx dev rxdb-admin-template
 | ---------------------- | ------------------------------------------------------------------------- |
 | React / Angular / Vue  | <http://127.0.0.1:4206>、<http://127.0.0.1:4207>、<http://127.0.0.1:4208> |
 | 开发导航               | <http://127.0.0.1:4209/>                                                  |
+| 用户端                 | <http://127.0.0.1:4210>                                                   |
 | 协作命令服务（Node）   | <http://127.0.0.1:8088/health>                                            |
 | Supabase 网关          | <http://127.0.0.1:4500>                                                   |
 | Supabase Studio        | <http://127.0.0.1:4503>                                                   |
 | 本地收件服务           | <http://127.0.0.1:4502>                                                   |
 | PostgreSQL / PgBouncer | `127.0.0.1:4501` / `127.0.0.1:4504`                                       |
 
-在开发导航点击「重置数据」并确认，会清空本地数据库、认证账号和测试邮件。导航会重新执行迁移，初始化默认工作台和测试账号。完成后请重新登录工作台。
+在开发导航点击「重置数据」并确认，会清空本地数据库、认证账号和测试邮件。导航会按安装清单重新安装，初始化默认工作台和测试账号。ADMIN-US-281 之前建的本地栈只装了产品迁移，安装步骤会停止并提示从零重建：点「重置数据」，或 `pnpm nx run rxdb-admin-template:local-down -- --volumes` 之后再 `pnpm nx dev rxdb-admin-template`。完成后请重新登录工作台。
 
 端口固定，被占用时直接报错、不换号，登记在 [scripts/dev/services.mjs](scripts/dev/services.mjs)，测试账号定义在 [scripts/dev/accounts.mjs](scripts/dev/accounts.mjs)。Ctrl-C 停止三端、协作命令服务与开发导航，Docker 容器继续运行并保留数据；停栈用 `pnpm nx run rxdb-admin-template:local-down`，加 `-- --volumes` 连数据一起清空。`AIAO_DEV_OPEN=false` 不自动打开浏览器，`--tui=false` 输出普通日志。改了协作包的服务端代码（`packages/collaboration/src/server`）要重启。
 
@@ -90,6 +93,10 @@ pnpm nx run rxdb-admin-template-vue:requirements-check
 
 产品需求不把底层公共包的完成状态当作三端产品能力已经完成。产品级故事在 [requirements/stories](requirements/stories/) 中描述用户行为、三端验收和实现归属；公共能力仍由仓库根 [requirements](../requirements/README.md) 管理。
 
+## 用户端
+
+[用户端](apps/storefront/README.md)（ADMIN-US-283、ADMIN-US-285、ADMIN-US-286）是产品的另一个应用：Angular 一个页面，有商品、购物车与我的订单三个区。访客不用登录就能看公开商品，普通用户用邮箱验证码登录之后有自己的购物车与订单；数据自动进出本机，页面没有推送、拉取、刷新入口，离线也能看、能改购物车、能结算。管理端三端不为它改动，仍然全站先登录。`pnpm nx dev rxdb-admin-template` 一并起它的开发服务器（4210，4209 是开发导航）；单独起用 `pnpm nx serve rxdb-admin-template-storefront`。
+
 ## 接入一组新业务
 
 资产样例（分类 → 资产 → 维护记录，命名空间 `assets`）之外的业务按下面这条路径接入，三端各改一份、内容相同。第二组业务 planning 夹具（项目 → 里程碑，命名空间 `planning`，[ADMIN-US-101](requirements/stories/domain/ADMIN-US-101-replace-sample-domain.md)）就是照这条路径接的，可以对照着看：
@@ -117,6 +124,6 @@ pnpm nx run rxdb-admin-template-vue:requirements-check
 
 三个应用的工作台页面使用同一个产品私有包，支持按角色邀请、在分支上修改、双设备分叉恢复、变更请求、字段讨论、合并预览审批和原子合并。登录是全局的：全局登录页、路由守卫与外壳顶栏的账号菜单（只显示头像）共用协作包的全局会话（`@rxdb-admin-template/collaboration/auth`），工作台只跟随它的身份。
 
-本机工作台库已下线（[ADMIN-US-267](requirements/stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md)）：外壳不再创建、打开或探测本机库，`/local/…` 子树、账号菜单里的本机数据入口与「此设备上的数据」里的本机数据一行都已删去，每个人只面对共享工作台这一份数据。模板因此必须部署协作迁移与命令入口才能使用，最小部署面见[部署手册](deploy/README.md)。
+本机工作台库已下线（[ADMIN-US-267](requirements/stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md)）：外壳不再创建、打开或探测本机库，`/local/…` 子树、账号菜单里的本机数据入口与「此设备上的数据」里的本机数据一行都已删去，每个人只面对共享工作台这一份数据。模板因此必须部署安装集（平台的日志 SQL 与产品迁移）与命令入口才能使用，最小部署面见[部署手册](deploy/README.md)。
 
 协作 API 需要 Supabase Auth 与 PostgreSQL。服务配置、迁移、可信初始化、测试入口和当前容量边界见 [协作包运行说明](packages/collaboration/README.md)，首版实现与验收的历史记录见 [协作记录](requirements/plans/collaboration-implementation.md)，现行边界以协作包运行说明为准。

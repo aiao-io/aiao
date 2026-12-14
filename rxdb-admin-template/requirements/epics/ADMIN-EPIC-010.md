@@ -1,6 +1,6 @@
 ---
 id: ADMIN-EPIC-010
-status: In Progress
+status: Done
 startDate: TBD
 targetDate: TBD
 owner: jimmy
@@ -25,7 +25,6 @@ owner: jimmy
 
 本清单只列范围，状态见 [status-overview](../status-overview.md)。
 
-- [ADMIN-US-266 个人空间：每个账号自带、推送即上云](../stories/collaboration/ADMIN-US-266-personal-space.md) (Medium)
 - [ADMIN-US-267 本机工作台库下线](../stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md) (Medium)
 - [ADMIN-US-268 工作台的导出与云端重建](../stories/collaboration/ADMIN-US-268-backup-restore-cloud-reconcile.md) (Low)
 
@@ -33,6 +32,6 @@ owner: jimmy
 
 - 迁移或自动上传旧本机数据
 - 旧本机数据的过渡窗口与旧备份文件的处置，工作台副本从备份文件恢复（D-29 不提供）
-- 个人空间（D-25 取消，ADMIN-US-266 不交付）
+- 个人空间（D-25 取消，ADMIN-US-266 已归档，见 D-38）
 - 个人数据走另一条通道
 - 云端备份与备份文件加密

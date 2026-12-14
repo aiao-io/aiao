@@ -52,7 +52,7 @@ capabilities: []
 - 审核一屏布局、合并条件清单、在改动上直接评论（[ADMIN-US-263](ADMIN-US-263-single-screen-review-merge-checklist.md)）；本故事的标注做成差异表的行级标注，它重排布局时原样复用
 - 审核资格名单本身与分支移交（[ADMIN-US-254](ADMIN-US-254-team-branches-transfer.md)）
 - 审计条目的可读文案与筛选（[ADMIN-US-259](ADMIN-US-259-space-audit-log.md)）；「有新版本」通知类别（ADMIN-US-262）；铃铛、筛选与收件箱（[ADMIN-US-265](ADMIN-US-265-review-inbox-notifications-presence-in-shell.md)）。本故事不新增通知类别
-- 工作树内的停用与出路（[ADMIN-US-260](ADMIN-US-260-worktree-parallel-editing-management.md) 的动作表）；本故事放开审核中的分支后，工作树里的更新分支仍然停用
+- 工作树内的停用与出路（[ADMIN-US-260](../../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md) 的动作表）：260 已撤回并归档（[D-38](../../decisions.md#d-38撤回受阻的五条故事并归档)），Admin 不开工作树，不做
 - 合并者或管理员替所有者更新分支：不提供，只有所有者能更新（C09）；合并者仍可以在合并预览里处理冲突（C04）
 
 ## 验收标准
@@ -115,7 +115,7 @@ capabilities: []
 - **审核资格**。C05 修订的第 ① 项要求不合格的人包含被接替各条原分支的历任所有者与版本作者。两份名单由 ADMIN-US-254 引入（本故事以它为前置），并入由本故事实现：接替登记在同一事务里把被接替分支状态行上的两份名单并入接替分支的状态行（接替分支上重放出来的版本只有接替者一名作者，原分支的作者靠这一步带过来）。连续多次接替时逐次并入，名单因此覆盖整条接替链。ADMIN-US-256 不做，阶段 4 还没有名单；这一步与 254 的发布顺序见「交付阶段」步骤一。阶段 4 登记的接替不需要回填，254 的回填也不沿接替关系：254 之前分支不能移交，`fork` 也只允许所有者本人，原分支与接替分支的所有者与全部版本作者都是同一人，已被「不能批准自己的变更请求」排除。作者不能批准自己的变更请求是现有规则（`approval.ts` 与 `governance.ts` 的 `review()`），改指不改变作者。
 - **不改的部分**。`fork` 命令不动（AC#7 是回归）；`upload`、`pr_state` 对已被接替分支的拒绝来自 ADMIN-US-256（AC#8 的重新打开）；合并命令不动，合并版本的两个父仍是当时的主干头与接替分支的头。
 - 需在 ADMIN-US-226 验证：与 ADMIN-US-256 相同，本机重放的结果与服务端合并预览逐字一致（V5）。它保证正常路径下「与更新前相比」只出现更新时一并推送的修改。不通过时本故事与 256 一起标 Blocked、整体改期。
-- **工作树内的行为**（ADMIN-US-260 交付后，C11）。放开审核中的分支不改变工作树里的规则：在额外工作树里挂着的审核中分支，更新分支停用，原因码 `worktree`，写明先移除此工作树、在主工作树切到这条分支后更新；送审、审核与在变更请求里处理冲突照常可用，合并成功后不快进。所挂分支在另一台设备被接替时，工作树标签页照常推导出「已被接替」、变更请求的来源随改指显示为接替分支；跟到接替分支与把修改搬过去都要导入或切换，停用并写明先移除此工作树（ADMIN-US-256 的 `succeeded` 条目）。取舍以 260 的动作表为准。
+- **工作树内的行为**（C11；ADMIN-US-260 已撤回（D-38），Admin 不开工作树，本条不再适用，留作设计记录）。放开审核中的分支不改变工作树里的规则：在额外工作树里挂着的审核中分支，更新分支停用，原因码 `worktree`，写明先移除此工作树、在主工作树切到这条分支后更新；送审、审核与在变更请求里处理冲突照常可用，合并成功后不快进。所挂分支在另一台设备被接替时，工作树标签页照常推导出「已被接替」、变更请求的来源随改指显示为接替分支；跟到接替分支与把修改搬过去都要导入或切换，停用并写明先移除此工作树（ADMIN-US-256 的 `succeeded` 条目）。取舍以 260 的动作表为准。
 - **三端对称**。标注、摘要与筛选是协作包里的原生 DOM，三端不各写一份。testid：`diff-flag`（`data-flag` 取 `overrides-main`、`added-on-update`、`changed-on-update`）、`diff-flag-filter`、`update-compare-summary`、`update-compare-missing`；登记进 ADMIN-US-227 的契约。文案进 `messages.ts` 的词条目录。
 
 ## 实现文件
@@ -160,6 +160,6 @@ capabilities: []
 - 前置：[ADMIN-US-208 数据 PR 讨论、评论与变更定位](ADMIN-US-208-data-pr-discussion-comments.md)
 - 前置：[ADMIN-US-254 团队分支：看见同事在改什么，并能移交](ADMIN-US-254-team-branches-transfer.md)（审核资格名单；接替时的并入由本故事实现）
 - 前置：[ADMIN-US-226 阶段 0 技术验证与平台缺口立项](ADMIN-US-226-tech-validation-platform-gap-stories.md)（V5 重放逐字一致）
-- 相关：[ADMIN-US-255 看得懂的差异与冲突处理](ADMIN-US-255-readable-diff-conflict-resolution.md)（差异表的行级标注位）、[ADMIN-US-229 顶栏显式推送](ADMIN-US-229-explicit-push.md)（首次登记声明原起点）、[ADMIN-US-230 顶栏显式拉取：主干落地并立即可见](ADMIN-US-230-explicit-pull-visible.md)（主干版本说明的格式化 `versionLabel()`）、[ADMIN-US-233 权限变化的即时反馈](ADMIN-US-233-permission-change-feedback.md)（通知的类别列）、[ADMIN-US-258 版本历史、对比与恢复](ADMIN-US-258-version-history-compare-restore.md)、[ADMIN-US-259 审计日志](ADMIN-US-259-space-audit-log.md)、[ADMIN-US-260 工作树：为另一条分支开独立编辑位并集中管理](ADMIN-US-260-worktree-parallel-editing-management.md)（工作树内的停用与出路）
+- 相关：[ADMIN-US-255 看得懂的差异与冲突处理](ADMIN-US-255-readable-diff-conflict-resolution.md)（差异表的行级标注位）、[ADMIN-US-229 顶栏显式推送](ADMIN-US-229-explicit-push.md)（首次登记声明原起点）、[ADMIN-US-230 顶栏显式拉取：主干落地并立即可见](ADMIN-US-230-explicit-pull-visible.md)（主干版本说明的格式化 `versionLabel()`）、[ADMIN-US-233 权限变化的即时反馈](ADMIN-US-233-permission-change-feedback.md)（通知的类别列）、[ADMIN-US-258 版本历史、对比与恢复](ADMIN-US-258-version-history-compare-restore.md)、[ADMIN-US-259 审计日志](ADMIN-US-259-space-audit-log.md)、[ADMIN-US-260 工作树：为另一条分支开独立编辑位并集中管理](../../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（工作树内的停用与出路）
 - 在本故事之上：[ADMIN-US-262 一步送审与请求合并](ADMIN-US-262-one-step-submit-request-merge.md)、[ADMIN-US-263 审核一屏完成：合并条件清单、批准并合并与自动合并](ADMIN-US-263-single-screen-review-merge-checklist.md)、[ADMIN-US-264 主干无冲突前进时保留已有批准（空间开关）](ADMIN-US-264-keep-approvals-on-clean-advance.md)、[ADMIN-US-265 变更请求收件箱、通知与在线成员进入外壳](ADMIN-US-265-review-inbox-notifications-presence-in-shell.md)
 - 相关旧故事：[ADMIN-US-209 数据 PR 审核、批准与要求修改](ADMIN-US-209-review-approval.md)、[ADMIN-US-211 三方冲突检测与合并预览](ADMIN-US-211-three-way-conflict-preview.md)、[ADMIN-US-212 有权限合并与原子提交](ADMIN-US-212-authorized-atomic-merge.md)、[ADMIN-US-213 提交历史、合并审计与版本恢复草稿](ADMIN-US-213-history-audit-restore.md)、[ADMIN-US-218 差量提交与有界命令成本](ADMIN-US-218-delta-commits-bounded-cost.md)、[ADMIN-US-217 协作服务生产部署与运维闭环](ADMIN-US-217-production-deployment-operations.md)、[ADMIN-US-220 协作服务只部署 Supabase 即可运行](ADMIN-US-220-supabase-only-deployment.md)

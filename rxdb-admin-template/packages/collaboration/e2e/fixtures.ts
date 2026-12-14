@@ -1,3 +1,5 @@
+import { test } from '@playwright/test';
+
 /**
  * 夹具服务的地址：由 `playwright.config.ts` 按测试目标设好——本机拓扑是 `browser-server.mjs` 的 8309，
  * 已部署目标（ADMIN-US-217 AC#5）是 `deployed-fixtures.mjs` 监听的 `ADMIN_E2E_FIXTURES_PORT`。不经那份配置运行时直接报错。
@@ -43,12 +45,23 @@ export async function roleFixture(
   },
   extra = 0,
   protection: Protection = 'review',
-  schema: 'current' | 'older' = 'current'
+  schema: 'current' | 'older' = 'current',
+  /**
+   * 这个工作台成为栈上部署的那一个（商品只发布它的，用户下的订单落进它，ADMIN-US-282、ADMIN-US-286）。只有本机一次性栈提供：
+   * 已部署目标上夹具拒绝，不接管真实部署的工作台，三端用例里用到它的带 `@local-fixture`（用户端的项目本来只在本机拓扑）。整个栈只有
+   * 一个部署的工作台，同一轮里的用例必须串行（单个 worker），否则后建的会抢走先建的；夹具服务另以咨询锁挡住同一个栈上的另一轮用例。
+   */
+  deployed = false
 ): Promise<RoleFixture> {
+  if (deployed && test.info().config.workers !== 1)
+    throw new Error('Specs that take over the deployed workbench must run with a single worker (workers: 1)');
   // 五个账号、一个工作台与四次邀请和接受是一串串行的命令，整轮负载下会超过请求的默认时限
-  const response = await request.get(`${fixtures}/__roles?extra=${extra}&protection=${protection}&schema=${schema}`, {
-    timeout: 60_000
-  });
+  const response = await request.get(
+    `${fixtures}/__roles?extra=${extra}&protection=${protection}&schema=${schema}${deployed ? '&deployed=1' : ''}`,
+    {
+      timeout: 60_000
+    }
+  );
   if (!response.ok()) throw new Error(`Role fixture failed: ${response.status()}`);
   return (await response.json()) as RoleFixture;
 }
@@ -83,4 +96,57 @@ export async function setQuota(
   });
   const response = await request.get(`${fixtures}/__set-quota?${query.toString()}`, { timeout: 60_000 });
   if (!response.ok()) throw new Error(`Set quota failed: ${response.status()}`);
+}
+
+/** 夹具写入的一张用户订单（ADMIN-US-287）。 */
+export interface CustomerOrderFixture {
+  id: string;
+  number: string;
+  amount: number;
+  status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
+  note?: string;
+  /** 下单人：一个真实账号（角色夹具的 `extra`，不是工作台成员） */
+  customerId: string;
+  /** 下单人的脱敏邮箱 */
+  customerEmail: string;
+  items: { id: string; name: string; unitPrice: number; quantity: number }[];
+}
+
+/**
+ * 以服务端身份写入用户下的订单（`/__customer-orders`，ADMIN-US-287 的夹具）：管理端的订单命令不接受来源与下单人，用户端的下单命令归
+ * ADMIN-US-286，用例借它造出带下单人的订单。只有本机隔离栈提供。
+ */
+export async function customerOrders(
+  request: { get(url: string, options?: { timeout?: number }): Promise<{ ok(): boolean; status(): number }> },
+  workbench: RoleSpace,
+  orders: readonly CustomerOrderFixture[]
+): Promise<void> {
+  const query = new URLSearchParams({
+    teamId: workbench.teamId,
+    appId: workbench.appId,
+    orders: JSON.stringify(orders)
+  });
+  const response = await request.get(`${fixtures}/__customer-orders?${query.toString()}`, { timeout: 60_000 });
+  if (!response.ok()) throw new Error(`Customer orders failed: ${response.status()}`);
+}
+
+/** 订单命令的上限（ADMIN-US-284 AC#23）：一张订单至多几条订单项、单行数量的上限。 */
+export interface OrderLimits {
+  items?: number;
+  quantity?: number;
+}
+
+/**
+ * 调整订单命令的上限（`/__order-limits`，ADMIN-US-284 AC#23 的夹具）：没给的一项取默认值，不给参数即恢复默认（一张订单至多 20 条订单项、
+ * 单行数量至多 999）。整个栈共用一份，调低的用例在 `finally` 里恢复默认。只有本机隔离栈提供。
+ */
+export async function orderLimits(
+  request: { get(url: string, options?: { timeout?: number }): Promise<{ ok(): boolean; status(): number }> },
+  limits: OrderLimits = {}
+): Promise<void> {
+  const query = new URLSearchParams(
+    Object.entries(limits).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)]]))
+  );
+  const response = await request.get(`${fixtures}/__order-limits?${query.toString()}`, { timeout: 60_000 });
+  if (!response.ok()) throw new Error(`Order limits failed: ${response.status()}`);
 }

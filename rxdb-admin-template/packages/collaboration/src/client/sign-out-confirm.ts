@@ -70,15 +70,19 @@ export type SignOutChoice = 'cancel' | 'push' | 'anyway' | 'device-data';
  * 弹出退出确认：逐行列出有未推送修改的分支与项数；离线时写明不能推送、退出后要联网登录才能再打开这些修改，「先去推送」停用并读出
  * 原因。按 Esc 与「取消」一样，会话与数据不变。
  *
- * @param branches - 有未推送修改的分支，至少一条
+ * 订单库里未推送的订单操作另起一行写明条数（ADMIN-US-284 AC#12）：它们不属于任何分支，同样只保存在此设备。
+ *
+ * @param branches - 有未推送修改的分支；没有时 `orders` 至少为 1
  * @param online - 是否在线
  * @param deviceData - 给出前往「此设备上的数据」的入口（共用电脑上从那里移除后退出，AC#1）
+ * @param orders - 未推送（含结果待确认）的订单操作数，读订单库的本机记录（`order-copy.ts`）
  * @returns 用户的选择
  */
 export function confirmSignOut(
   branches: readonly UnpushedBranch[],
   online: boolean,
-  deviceData = false
+  deviceData = false,
+  orders = 0
 ): Promise<SignOutChoice> {
   return new Promise(resolve => {
     const { dialog, box, close } = modal('退出账号', {
@@ -92,6 +96,12 @@ export function confirmSignOut(
       row.dataset['testid'] = 'sign-out-confirm-row';
       row.dataset['branchId'] = branch.taskId;
       row.dataset['unpushed'] = String(branch.unpushed);
+      list.append(row);
+    }
+    if (orders) {
+      const row = element('li', tx('订单：{v0} 个未推送的订单操作', { v0: orders }), '', true);
+      row.dataset['testid'] = 'sign-out-confirm-orders';
+      row.dataset['unpushed'] = String(orders);
       list.append(row);
     }
     box.append(list);

@@ -409,6 +409,84 @@ describe('会话锁定', () => {
     await tasks.logout();
     await rm(directory, { recursive: true, force: true });
   });
+
+  describe('联网确认早于另一个标签页的锁定（契约 C01 修订第 ⑥ 项，内存团队库）', () => {
+    const scope = { userId: admin.id, teamId: 'team', appId: 'assets' };
+    /** 一个标签页（内存团队库）：已进入空间、停在一条分支上；同一份存储上的另一个账本是同一浏览器的另一个标签页。 */
+    async function tab() {
+      const database = new MemoryTeamDatabase(scope);
+      const storage = memoryStorage();
+      const tasks = new TeamTasks(new TaskLedger(storage), async () => database);
+      opened.push(tasks);
+      await tasks.login(admin.id);
+      await tasks.enterSpace(scope, async () => ({ head: database.branch().head, more: false, commits: [] }));
+      const landed = await tasks.locate(scope);
+      // 上次联网验证在很久以前：核对得出这次有没有记下验证时间
+      tasks.ledger.write(landed.context, current => ({ ...current!, verifiedAt: 1 }));
+      return { database, storage, tasks, landed, otherTab: new TaskLedger(storage) };
+    }
+
+    it('定位置带着确认用的团队页读取发出之前的锁定戳：读取在途期间另一个标签页锁上了副本，停到的分支仍锁着、验证时间不动；之后再发出的读取照常解锁', async () => {
+      const { tasks, landed, otherTab } = await tab();
+      const sent = tasks.ledger.lockStamp(admin.id);
+      otherTab.lock(admin.id);
+      const again = await tasks.locate(scope, { lockStamp: sent });
+      expect(again.context).toEqual(landed.context);
+      expect(tasks.ledger.read(landed.context)).toMatchObject({ locked: true, verifiedAt: 1 });
+      await tasks.locate(scope, { lockStamp: tasks.ledger.lockStamp(admin.id) });
+      expect(tasks.ledger.read(landed.context)?.locked).toBe(false);
+      expect(tasks.ledger.read(landed.context)!.verifiedAt).toBeGreaterThan(1);
+    });
+
+    it('定位置途中另一个标签页锁上了副本：不给锁定戳时按调用这一刻的，这次定位置不撤回那次锁定', async () => {
+      const { database, tasks, landed, otherTab } = await tab();
+      const gate = Promise.withResolvers<void>();
+      const branchIds = database.branchIds.bind(database);
+      const reading = vi.spyOn(database, 'branchIds').mockImplementationOnce(async () => {
+        await gate.promise;
+        return branchIds();
+      });
+      const locating = tasks.locate(scope);
+      await vi.waitFor(() => expect(reading).toHaveBeenCalled());
+      otherTab.lock(admin.id);
+      gate.resolve();
+      expect((await locating).context).toEqual(landed.context);
+      expect(tasks.ledger.read(landed.context)).toMatchObject({ locked: true, verifiedAt: 1 });
+    });
+
+    it('打开分支（联网验证之后）带着确认用的读取发出之前的锁定戳：期间另一个标签页锁上了副本，打开的分支仍锁着；戳没变时照常解锁', async () => {
+      const { tasks, otherTab } = await tab();
+      const created = await tasks.createLocal(scope, '盘点', 'user');
+      const task = { id: created.context.taskId, name: '盘点', base: created.base, head: created.base };
+      const unused = async () => {
+        throw new Error('已有的分支不下载');
+      };
+      await tasks.trunk(scope);
+      const sent = tasks.ledger.lockStamp(admin.id);
+      otherTab.lock(admin.id);
+      expect((await tasks.prepare(created.context, task, unused, sent)).context).toEqual(created.context);
+      expect(tasks.ledger.read(created.context)?.locked).toBe(true);
+      await tasks.prepare(created.context, task, unused, tasks.ledger.lockStamp(admin.id));
+      expect(tasks.ledger.read(created.context)?.locked).toBe(false);
+    });
+
+    it('本页的动作（回到「主干」位置）途中另一个标签页锁上了副本：停到的分支不被这次动作解锁', async () => {
+      const { database, tasks, landed, otherTab } = await tab();
+      await tasks.createLocal(scope, '盘点', 'user');
+      const gate = Promise.withResolvers<void>();
+      const branchIds = database.branchIds.bind(database);
+      const reading = vi.spyOn(database, 'branchIds').mockImplementationOnce(async () => {
+        await gate.promise;
+        return branchIds();
+      });
+      const returning = tasks.trunk(scope);
+      await vi.waitFor(() => expect(reading).toHaveBeenCalled());
+      otherTab.lock(admin.id);
+      gate.resolve();
+      expect((await returning).context).toEqual(landed.context);
+      expect(tasks.ledger.read(landed.context)?.locked).toBe(true);
+    });
+  });
 });
 
 describe('换一套业务实体：协作代码不改即可编辑、同步与合并（ADMIN-US-221 AC#4）', () => {

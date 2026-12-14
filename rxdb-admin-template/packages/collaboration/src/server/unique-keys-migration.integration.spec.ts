@@ -1,26 +1,22 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
-import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Identity, Records } from '../model.js';
 import { planningSchema, uniqueFormsSchema } from '../planning.testing.js';
 import { canonical } from '../records.js';
 import { recordKeys } from '../schema.js';
-import { applyMigrations, readMigrations } from './migrate.js';
-import { installRealtime } from './realtime-fixture.js';
+import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
+import { startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
  * 迁移 `202612010001_normalize_unique_keys.sql` 按协作包 `uniqueValue()` 的同一规则改写已有的唯一键：
  * 旧版按落库原始形态记键（布尔的 0 / 1、日期的各种 ISO 写法），新版写入归一后的键；两边不一致时新写入的 `1` 记成 `true`，
  * 与旧记录的 `1` 对不上，重复取值反而漏检。这里把一批取值按旧版的形态直接写进键索引，跑迁移，逐条比对它与 `recordKeys()` 的结果。
  */
-const run = promisify(execFile);
-const container = `admin-unique-keys-${randomUUID()}`;
 const migrationName = '202612010001_normalize_unique_keys.sql';
+let db: TestDatabase;
 let pool: pg.Pool;
-let started = false;
 
 const admin: Identity = { id: randomUUID(), email: 'keys-admin@example.test', verified: true };
 const slots = { teamId: randomUUID(), appId: 'slots' };
@@ -92,43 +88,8 @@ const expectedIndex = (records: Records, schema = uniqueFormsSchema) =>
     .sort();
 
 beforeAll(async () => {
-  const password = randomUUID();
-  await run('docker', [
-    'run',
-    '--rm',
-    '-d',
-    '--name',
-    container,
-    '-e',
-    `POSTGRES_PASSWORD=${password}`,
-    '-p',
-    '127.0.0.1::5432',
-    'supabase/postgres:17.6.1.136'
-  ]);
-  started = true;
-  const { stdout } = await run('docker', ['port', container, '5432']);
-  const connection = {
-    host: '127.0.0.1',
-    port: Number(stdout.trim().split(':').at(-1)),
-    password,
-    database: 'postgres',
-    connectionTimeoutMillis: 2000
-  };
-  pool = new pg.Pool({ ...connection, user: 'postgres', max: 4 });
-  await vi.waitFor(
-    async () => {
-      await pool.query('SELECT 1');
-    },
-    { timeout: 45000, interval: 500 }
-  );
-  const superuser = new pg.Client({ ...connection, user: 'supabase_admin' });
-  await superuser.connect();
-  try {
-    await installRealtime(superuser);
-  } finally {
-    await superuser.end();
-  }
-  await applyMigrations(pool);
+  db = await startTestDatabase({ name: 'admin-unique-keys', poolSize: 4 });
+  pool = db.pool;
   const repository = new CollaborationRepository(pool);
   await repository.initialize({
     ...slots,
@@ -149,8 +110,7 @@ beforeAll(async () => {
 }, 120000);
 
 afterAll(async () => {
-  await pool?.end();
-  if (started) await run('docker', ['rm', '-f', container]);
+  await db?.stop();
 });
 
 describe('唯一键归一迁移', () => {

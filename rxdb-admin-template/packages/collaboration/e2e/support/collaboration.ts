@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { testPointsKey } from '../../src/client/test-points.js';
 import { fillSettled, showMainMenu } from './editor.js';
 import { t } from './i18n.js';
@@ -101,6 +101,23 @@ export const syncGroup = (page: Page) => page.getByTestId('workbench-sync-group'
 /** 同步组里唯一的同步按钮（ADMIN-US-227，D-26）：`data-action` 为 `pull`、`push` 或 `check`。 */
 export const syncAction = (page: Page) => syncGroup(page).getByTestId('sync-action');
 export const syncCheckedAt = (page: Page) => page.getByTestId('sync-checked-at');
+/**
+ * 点一下原生 DOM 渲染的停用控件（`aria-disabled`），证明点了不动：Playwright 把 `aria-disabled` 看作不可用，只能强制点。
+ * @remarks
+ * 同步组与「我的修改」页每次内核发布都整块重建，按钮随之换成新的。强制点击不等待，定位到按钮之后、取点击位置之前按钮恰好被换掉时，
+ * Playwright 报「Element is not visible」且不再重试；这时还没有发出点击，重新定位再点一次。其余错误照常抛出。
+ * @param control - 停用的控件
+ */
+export async function clickDisabled(control: Locator): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await control.click({ force: true });
+      return;
+    } catch (error) {
+      if (attempt >= 5 || !(error instanceof Error) || !error.message.includes('Element is not visible')) throw error;
+    }
+  }
+}
 /** 主动核对远端状态。测试入口也能在主按钮显示推送或拉取时刷新元数据。 */
 export async function checkUpdates(page: Page) {
   const group = syncGroup(page);

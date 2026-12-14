@@ -31,7 +31,7 @@
 ## 协作、部署与示例实体替换
 
 - 非资产业务替换（ADMIN-US-101）按 D-13 用 planning 夹具验收：三端 e2e 的 `planning-domain.spec.ts` 覆盖导航、增删改、关联筛选、搜索与命令面板、Dashboard、刷新重开与备份恢复，三端完整用例集（含默认资产回归）通过。
-- [ADMIN-US-201～ADMIN-US-216](status-overview.md) 已有本地实现和分层验证，详见 [协作记录](plans/collaboration-implementation.md)；ADMIN-US-201 的 AC#2 / #3、ADMIN-US-217 与 ADMIN-US-220 AC#1 按 D-12 在本地自托管 Supabase 预演栈上验收（以发布 `r20261129-062347-de83d51` 的代码从零复验，证据 `deploy/evidence/local-preview-2026-11-29/`）；托管环境的复验由 [ADMIN-US-270](stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md) 承载。
+- [ADMIN-US-201～ADMIN-US-216](status-overview.md) 已有本地实现和分层验证，详见 [协作记录](plans/collaboration-implementation.md)；ADMIN-US-201 的 AC#2 / #3、ADMIN-US-217 与 ADMIN-US-220 AC#1 按 D-12 在本地自托管 Supabase 预演栈上验收（以发布 `r20261129-062347-de83d51` 的代码从零复验，证据 `deploy/evidence/local-preview-2026-11-29/`）；上线复验由 [ADMIN-US-270](stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md) 在 CI 的全新预演栈上完成（D-39）。
 - ADMIN-US-222（本机库按账号隔离）已在本地三端验收：三端单测、协作包单测与三端各自完整的 e2e 用例集通过，备份按账号恢复依赖平台 US-040；ADMIN-US-223（全局会话改用平台会话层）已在本地三端验收：协作包单测、协作 e2e 与三端 app e2e 全部通过；ADMIN-US-224（团队库接入标准适配器、按权限显隐）已在本地三端验收：协作包单测与集成用例（授权函数与 `authorize()` 的六项权限矩阵）、三端工厂单测、三端 app 单测与协作 e2e 全部通过，协作 e2e 跑在只装产品迁移的一次性栈上。
 
 ## 同步、空间与分支体验重做（阶段 0）
@@ -41,7 +41,7 @@
 | ADMIN-US-225 #1、#3～#5、#7 | 三端浏览器（一次性栈，Node 与 Edge） | `pnpm nx run rxdb-admin-template-fullstack-e2e:e2e`、`pnpm nx run rxdb-admin-template-fullstack-e2e:e2e -c edge`；外壳用例 `packages/collaboration/e2e/shell/`，共享助手 `e2e/support/`，角色夹具 `/__roles`，三端比对 `scripts/framework-parity.mjs` | 2026-12-01 完整入口 72 项全部通过、三端比对一致；外壳用例在 Edge 下 12 项通过；故意失败的一次以非零退出、留下 trace 与截图、栈整栈删除（[证据](plans/evidence/fullstack-acceptance-base/full-node-run.txt)）                               |
 | ADMIN-US-225 #2             | 本地开发栈 / 单测                    | `node scripts/dev/prepare.mjs` 两次；`pnpm nx run rxdb-admin-template:dev-test`                                                                                                                                                                       | 第二次退出码 0、不新增账号成员与空间、管理员改过的权限与审批阶段保持（[证据](plans/evidence/fullstack-acceptance-base/ac2-state-after-run2.txt)）                                                                                          |
 | ADMIN-US-225 #6             | Nx 项目图                            | `pnpm nx show projects --affected --withTarget e2e --files=<文件>`                                                                                                                                                                                    | 只改一端外壳即选中全栈用例项目，只改本机数据用例只选中三个应用用例项目（[证据](plans/evidence/fullstack-acceptance-base/ac6-affected.txt)）                                                                                                |
-| ADMIN-US-269 #1、#2、#4、#5 | 临时目录正负夹具 / 当前对照表        | `pnpm nx run rxdb-admin-template:ac-continuity-check`、`pnpm nx run rxdb-admin-template:ac-continuity-test`（均挂在产品根 `test`）；对照表 [ac-continuity.md](ac-continuity.md)                                                                       | 219 行旧 AC 逐行登记（保留 180 行、其中 29 行部分接替，接替 35 行，作废 4 行；数字以[对照表](ac-continuity.md)为准，它变动时同批改这里）；负例覆盖缺行多行、处置非法、指向不存在、关键短语对不上、证据入口缺失或被跳过、部分接替缺一类入口 |
+| ADMIN-US-269 #1、#2、#4、#5 | 临时目录正负夹具 / 当前对照表        | `pnpm nx run rxdb-admin-template:ac-continuity-check`、`pnpm nx run rxdb-admin-template:ac-continuity-test`（均挂在产品根 `test`）；对照表 [ac-continuity.md](ac-continuity.md)                                                                       | 219 行旧 AC 逐行登记（保留 180 行、其中 31 行部分接替，接替 35 行，作废 4 行；数字以[对照表](ac-continuity.md)为准，它变动时同批改这里）；负例覆盖缺行多行、处置非法、指向不存在、关键短语对不上、证据入口缺失或被跳过、部分接替缺一类入口 |
 | ADMIN-US-269 #3             | 证据入口复跑                         | 对照表登记的全部入口                                                                                                                                                                                                                                  | 见 ADMIN-US-269 的验收证据                                                                                                                                                                                                                 |
 
 ## 平台前置复验
@@ -73,9 +73,24 @@ ADMIN-US-264 的最终回归通过 3,015 项协作单测、15 项 PostgreSQL 集
 
 ## 尚未证明
 
-- 混合写入与访客读取（[D-36](decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读)，ADMIN-US-280～287）：八条故事都未开工，没有任何故事层的验收证据（同批立项的 ADMIN-US-279 已交付，证据见故事）。[混合写入设计验证记录](plans/mixed-write-verification.md)是立项之前在一次性栈上对设计疑点的验证，证据层是服务端引擎、PostgREST 与客户端协议，没有三端界面，不作为这些故事的验收；用户端的三条（ADMIN-US-283、285、286）与管理端的订单管理（ADMIN-US-287）连设计验证也没有覆盖。
 - 独立复制、仓外安装、正式部署或发行；当前继续在本仓库孵化。
-- 托管 Supabase 上的生产 SMTP 投递、发件域名、监控告警与备份 PITR：按 D-12 不是已交付故事的关闭条件，由 ADMIN-US-270 承载；本地自托管 Supabase 预演栈已验证真实 Auth 会话、邮件投递、RLS、双设备协作、PostgreSQL 原子合并、发布与回滚。
+- 托管 Supabase 上的生产 SMTP 投递、发件域名、监控告警与备份 PITR：按 D-12 与 D-39 不是任何故事的关闭条件，留在部署手册第 10 节的上线清单；本地自托管 Supabase 预演栈已验证真实 Auth 会话、邮件投递、RLS、双设备协作、PostgreSQL 原子合并、发布与回滚。
+
+## 混合写入与访客读取
+
+2026-12-13，分支 `claude/rxdb-admin-template-features-43826c`（提交 `b2342c589`～`88ee5d542`）。服务端集成用例跑在共用夹具 `test-database.testing.ts` 起的临时 PostgreSQL 上，经安装清单先装平台的日志同步 SQL、再装产品迁移。身份按 PostgREST 的做法注入（`SET LOCAL ROLE` 加令牌声明），不经网关与 Realtime。故事里写的是经 REST、订阅、页面或流水线的 AC，单凭这一层只标 ⚠️。
+
+| 故事与 AC                                                                                         | 验证层级                           | 入口                                                                                                                                                                                                                                    | 当前结论                                                                           |
+| ------------------------------------------------------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| ADMIN-US-280 #1～#5、#7、#10                                                                      | 服务端集成用例 / 迁移静态核对      | [read-policy.integration.spec.ts](../packages/collaboration/src/server/read-policy.integration.spec.ts)、[read-policy-migrations.spec.ts](../packages/collaboration/tests/read-policy-migrations.spec.ts)                               | 通过；#1、#2、#5 的一次性栈一半与 #7 的干净栈 `migration-check` 见表后             |
+| ADMIN-US-281 #2～#6、#8、#9、#11～#14                                                             | 服务端集成用例 / 入口核对          | [install.integration.spec.ts](../packages/collaboration/src/server/install.integration.spec.ts)、[install-entries.spec.ts](../packages/collaboration/tests/install-entries.spec.ts)，`pnpm nx run admin-collaboration:test-integration` | 通过，20 个文件、274 项；预演栈上的同一组演练见表后的部署验收                      |
+| ADMIN-US-282 #1～#12、#15～#17                                                                    | 服务端集成用例（协作引擎真实合并） | [catalog-publish.integration.spec.ts](../packages/collaboration/src/server/catalog-publish.integration.spec.ts)                                                                                                                         | 通过；#11、#12 的网关一侧另由 `e2e/shell/catalog.spec.ts` 第二条在本地完整栈上通过 |
+| ADMIN-US-284 #1～#6、#9、#14、#15、#17～#19、#21～#23；ADMIN-US-287 #2、#3、#5、#6、#12、#14、#15 | 服务端集成用例                     | [orders.integration.spec.ts](../packages/collaboration/src/server/orders.integration.spec.ts)                                                                                                                                           | 通过；界面与订单库一半见表后的全栈 e2e                                             |
+| ADMIN-US-285 #2、#7、#8、#10、#11、#17、#18；ADMIN-US-286 #1～#3、#5～#14、#16、#17、#20、#23     | 服务端集成用例                     | [storefront.integration.spec.ts](../packages/collaboration/src/server/storefront.integration.spec.ts)                                                                                                                                   | 通过，含安全评审的五条回归；用户端一半见表后的全栈 e2e                             |
+
+经网关、Realtime、页面与流水线的一半：部署验收在 `8458ed322` 上的运行 [49111420981](https://github.com/aiao-io/rxdb/actions/runs/49111420981) 九步全部成功（干净预演栈上的安装与安装集核对、发布与失败注入、密钥检查、OTP、RLS、保留期、监控、回滚与规模），含 `/shop/` 下的用户端，结构基线换成这次的导出（`deploy/evidence/local-preview-2026-12-13/`）。全栈 e2e 在 `3df7946f8` 上的 PR CI 运行 [49127494951](https://github.com/aiao-io/rxdb/actions/runs/49127494951) 全部分片通过：管理端 `react`、`angular`、`vue` 与各自的 `-en`，用户端 `storefront` 与 `storefront-en`，全流程 `fullflow-react`、`fullflow-angular`、`fullflow-vue`，以及三端比对；每一片跑完都执行安装集核对。`8458ed322` 之后的提交只改文档、CI 分片与 bom 的 spec-typecheck 配置，产品代码没有变。八条故事都已标 Done。
+
+逐条 AC 的证据以各故事的验收证据为准。
 
 ## 产品根需求迁移
 

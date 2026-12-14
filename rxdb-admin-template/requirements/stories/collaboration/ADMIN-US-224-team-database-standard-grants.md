@@ -68,6 +68,8 @@ capabilities: [rxdb:US-029, rxdb:US-039, rxdb:US-238]
 
 复验：`pnpm nx run admin-collaboration:test`、`pnpm nx run admin-collaboration:test-integration`、`pnpm nx run rxdb-admin-template-fullstack-e2e:e2e` 与三端 `pnpm nx run-many -t test -p rxdb-admin-template-react rxdb-admin-template-angular rxdb-admin-template-vue`。
 
+接替注记（去向与证据入口以[旧 AC 连续性对照表](../../ac-continuity.md#admin-us-224-团队库接入标准-supabase-适配器身份核对成员授权快照与按权限显隐)为准）：AC#6 只被接替一部分（对照表记为保留）：前置「只部署产品迁移」与预期里「也没有 `rxdb_mutations` 等直写入口」由 [ADMIN-US-281](ADMIN-US-281-mixed-install-set.md) 改写——一个部署只有一种安装集，含平台的日志 SQL；「连接团队库只调用 `rxdb_caller_grants()`，没有变更频道订阅与日志表自检」不变，由 ADMIN-US-281 AC#7 承接。
+
 ## 技术笔记
 
 - 团队库在打开任务时才懒加载；授权快照随团队库存取，所以只有团队库打开之后才有离线可用的权限。团队列表等页面继续在线读成员列表，不为它们另存一份。

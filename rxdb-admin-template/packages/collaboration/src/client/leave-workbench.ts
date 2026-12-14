@@ -9,8 +9,9 @@
  * 3. 按原幂等键核对此设备在工作台的每条待确认请求（ADMIN-US-232）：退出之后已不是成员，回执再也读不到。已被接受的按成功处理、条目消失；
  *    服务端没有收到的推送，修改仍在本机、计入未推送项数；不带分支的（评论、审核结论、成员与设置的修改）在确认框里逐条写明退出后不会再
  *    发出。任何一条查不出结果（离线、超时）就停下、不打开确认框，写明结果仍不知道的条数（这一条与之后没核对的）、先联网确认；
- * 4. 读名下进行中的分支与变更请求（C09 阶段 3 的口径，同移除成员的确认框），以及此设备的未推送项数（读本机记录，同退出账号的确认）；
- *    名下的工作读不到时不打开确认框，写明读取失败的原因（与第 3 步的核对分开报告）。
+ * 4. 读名下进行中的分支与变更请求（C09 阶段 3 的口径，同移除成员的确认框），以及此设备的未推送项数与这个工作台未推送的订单操作数
+ *    （读本机记录，同退出账号的确认；订单库与工作台副本一起锁定，ADMIN-US-284 AC#11、契约 C14）；名下的工作读不到时不打开确认框，
+ *    写明读取失败的原因（与第 3 步的核对分开报告）。
  *
  * 退出之后不再有六项俱全的有效成员时（唯一的管理员，另有只持有成员管理的自定义成员也一样），确认框里必须先选接任者，判定与服务端是同一个
  * 不变式函数（`roles.ts` 的 `dropsLastFullMember()`）。确认时先发一条 `member` 把接任者设为管理员，再发退出；两条各自幂等，前一条成功、
@@ -24,6 +25,7 @@ import type { CollaborationController } from './controller.js';
 import { alert, button, element, modal, modalActions, select, withUserContent, type ModalDialog } from './elements.js';
 import { readableError } from './error-text.js';
 import type { LeaveContext } from './leave-workbench-entry.js';
+import { orderCopies } from './order-copy.js';
 import { commandName, type PendingRequest } from './pending-requests.js';
 import { unpushedBranches } from './sign-out-confirm.js';
 import { workbenchPath } from './space-directory.js';
@@ -87,6 +89,8 @@ export interface LeaveConfirmInput {
   readonly userId: string;
   /** 此设备上工作台的未推送项数（各分支的 ↑N 之和） */
   readonly unpushed: number;
+  /** 此设备上这个工作台的订单库里未推送（含结果待确认）的订单操作数（读订单库的本机记录） */
+  readonly orders: number;
   /** 名下进行中的分支数与变更请求数 */
   readonly owned: { readonly branches: number; readonly requests: number };
   /** 此浏览器开着工作台的标签页数（含本页）；问不到时为 null，不写 */
@@ -131,6 +135,24 @@ function effectLines(input: LeaveConfirmInput, failed: (message: string) => void
   );
   unpushed.dataset['count'] = String(input.unpushed);
   if (input.unpushed) unpushed.append(document.createTextNode(' '), unpushedExportButton(failed));
+  const lines = [unpushed];
+  // 订单操作不属于任何分支，同样只在此设备：退出后订单库与工作台副本一起锁定（ADMIN-US-284 AC#11、契约 C14）
+  if (input.orders) {
+    const orders = effectLine(
+      'orders',
+      element(
+        'span',
+        tx(
+          '此设备有 {v0} 个未推送的订单操作：退出后订单库与工作台副本一起锁定、保留在此设备，不会推送；重新加入并联网验证之后才能继续推送',
+          { v0: input.orders }
+        ),
+        '',
+        true
+      )
+    );
+    orders.dataset['count'] = String(input.orders);
+    lines.push(orders);
+  }
   const { branches, requests } = input.owned;
   const owned = effectLine(
     'owned',
@@ -148,7 +170,7 @@ function effectLines(input: LeaveConfirmInput, failed: (message: string) => void
   );
   owned.dataset['branches'] = String(branches);
   owned.dataset['requests'] = String(requests);
-  const lines = [unpushed, owned];
+  lines.push(owned);
   for (const request of input.unsent)
     lines.push(
       effectLine(
@@ -370,6 +392,9 @@ export async function startLeave(deps: LeaveWorkbenchDeps, context: LeaveContext
       members: snapshot.members,
       userId: user.id,
       unpushed: unpushedBranches(deps.storage, user.id).reduce((sum, branch) => sum + branch.unpushed, 0),
+      orders: orderCopies(deps.storage, user.id)
+        .filter(copy => copy.teamId === workspace.teamId && copy.appId === workspace.appId)
+        .reduce((sum, copy) => sum + copy.unpushed, 0),
       owned,
       tabs,
       unsent

@@ -1,6 +1,6 @@
 ---
 id: ADMIN-EPIC-004
-status: In Progress
+status: Done
 startDate: 2026-11-17
 targetDate: TBD
 owner: jimmy
@@ -24,8 +24,8 @@ owner: jimmy
 - [x] 迁移、发布、真实邮箱证据、部署后协作验收与长期运行护栏（[ADMIN-US-217](../stories/collaboration/ADMIN-US-217-production-deployment-operations.md)）。
 - [x] 团队任务草稿落在平台 working-tree，编辑复用模型驱动界面（[ADMIN-US-221](../stories/collaboration/ADMIN-US-221-task-drafts-on-working-tree.md)）。
 - [x] `public` 里的 `admin_*` 只读投影在结构上拒绝写入，不取决于表权限（[ADMIN-US-279](../stories/collaboration/ADMIN-US-279-read-only-projection-views.md)，[D-36](../decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读) 第 7 项）。
-- [ ] 读策略与授权函数同口径：授权函数不认的成员经只读投影也读不到（[ADMIN-US-280](../stories/collaboration/ADMIN-US-280-read-policy-matches-grants.md)）。
-- [ ] 上线到托管 Supabase 时，按部署手册把只能在托管环境验证的事项逐项复验（[ADMIN-US-270](../stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md)，价值待证，决定上云时解锁）。
+- [x] 读策略与授权函数同口径：授权函数不认的成员经只读投影也读不到（[ADMIN-US-280](../stories/collaboration/ADMIN-US-280-read-policy-matches-grants.md)）。
+- [x] 上线复验：部署手册里本地能验证的事项在 CI 的全新预演栈上逐项复验并留证据，只有托管环境才有的事项留作上线清单（[ADMIN-US-270](../stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md)，D-39）。
 
 ## 故事
 
@@ -36,7 +36,7 @@ owner: jimmy
 - [ADMIN-US-220 协作服务只部署 Supabase 即可运行](../stories/collaboration/ADMIN-US-220-supabase-only-deployment.md) (High)
 - [ADMIN-US-217 协作服务生产部署与运维闭环](../stories/collaboration/ADMIN-US-217-production-deployment-operations.md) (High)
 - [ADMIN-US-221 团队任务草稿落在 RxDB 工作树](../stories/collaboration/ADMIN-US-221-task-drafts-on-working-tree.md) (Medium)
-- [ADMIN-US-270 托管 Supabase 上线复验](../stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md) (Medium)
+- [ADMIN-US-270 上线复验：在本地预演栈上核对配置、发布、邮件、监控、回滚与备份](../stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md) (Medium)
 - [ADMIN-US-279 只读投影结构上只读：误授权之后登录账号也改不了成员与审核数据](../stories/collaboration/ADMIN-US-279-read-only-projection-views.md) (High)
 - [ADMIN-US-280 读策略与授权函数同口径：邮箱未验证的成员读不到工作台数据](../stories/collaboration/ADMIN-US-280-read-policy-matches-grants.md) (Medium)
 

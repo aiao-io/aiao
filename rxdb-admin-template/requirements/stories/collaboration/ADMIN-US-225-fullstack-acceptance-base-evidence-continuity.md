@@ -24,7 +24,7 @@ capabilities: []
 - 交付阶段：阶段 0，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-006](../../epics/ADMIN-EPIC-006.md)。承接的旧验收：无。旧 AC 的逐行对照表与保留 AC 的用例清单归 [ADMIN-US-269](ADMIN-US-269-ac-continuity-table-evidence-check.md)：两者的评审对象与关闭条件不同，对照表要随新故事的 AC 演进反复更新，不挡阶段 1 在本基座上写用例。
 - 现状是两套浏览器用例，各缺一半。三端应用用例（`apps/react-e2e/src/` 的 11 个用例文件，`apps/angular-e2e/e2e.config.ts` 与 `apps/vue-e2e/e2e.config.ts` 把 `testDir` 指向同一目录）跑在模拟认证服务 `apps/react-e2e/auth/e2e-auth-server.mjs` 上：没有命令入口，只读投影一律返回空，进不了任何团队空间（D-10 第 5 条）。协作用例（`packages/collaboration/e2e/` 下 `collaboration.spec.ts` 的 19 条与 `date-import.spec.ts` 的 1 条）跑在 `scripts/e2e-own-stack.sh` 起的一次性栈上，三端各跑一遍（D-11 第 5 条），但只覆盖 /collaboration 页。团队空间进入外壳（D-17）之后，菜单、路由、顶栏与实体页的用例两套都接不住。
 - 接线有缺口：只改某一端应用的外壳源码时，`nx affected` 选中的是该应用和三个应用用例项目（以 `apps/react/src/app/shell/workbench-menu.tsx` 实测），不含 `admin-collaboration`；唯一带真实后端的入口 `rxdb-admin-template-fullstack-e2e:e2e` 不会运行。
-- 夹具不够用。`packages/collaboration/scripts/e2e-fixtures.mjs` 的 `/__fixture` 每次建管理员、审核者、第二审核者三个账号，一个默认策略（一个审核阶段）的工作区和一个只有管理员的隔离团队，只给审核者发一份邀请；本地开发种子 `scripts/dev/accounts.mjs` 有管理员、编辑者、审核者、只读成员四个账号和一个团队。两处都没有合并者，也没有零审批阶段的空间与不属于任何空间的账号。现有用例在用例里临时清空审批阶段，并由管理员反复改同一个账号的权限来覆盖显隐，阶段 3 的五角色差异（[ADMIN-US-241](ADMIN-US-241-role-presets-member-management.md)、[ADMIN-US-242](ADMIN-US-242-role-based-visibility.md)）与新账号、非成员的路径（[ADMIN-US-240](ADMIN-US-240-first-use-guidance-empty-states.md)、[ADMIN-US-244](ADMIN-US-244-self-serve-team-space-lifecycle.md)、[ADMIN-US-245](ADMIN-US-245-role-based-invite-landing-card.md)）无从验收。
+- 夹具不够用。`packages/collaboration/scripts/e2e-fixtures.mjs` 的 `/__fixture` 每次建管理员、审核者、第二审核者三个账号，一个默认策略（一个审核阶段）的工作区和一个只有管理员的隔离团队，只给审核者发一份邀请；本地开发种子 `scripts/dev/accounts.mjs` 有管理员、编辑者、审核者、只读成员四个账号和一个团队。两处都没有合并者，也没有零审批阶段的空间与不属于任何空间的账号。现有用例在用例里临时清空审批阶段，并由管理员反复改同一个账号的权限来覆盖显隐，阶段 3 的五角色差异（[ADMIN-US-241](ADMIN-US-241-role-presets-member-management.md)、[ADMIN-US-242](ADMIN-US-242-role-based-visibility.md)）与新账号、非成员的路径（[ADMIN-US-240](ADMIN-US-240-first-use-guidance-empty-states.md)、[ADMIN-US-244](../../archive/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md)、[ADMIN-US-245](ADMIN-US-245-role-based-invite-landing-card.md)）无从验收。
 - 冲突没有浏览器证据。现有用例对合并只断言「未解决冲突：0 · 检查错误：0」，冲突选择一律是空数组；[ADMIN-US-211](ADMIN-US-211-three-way-conflict-preview.md) AC#3 的逐项选择只有引擎层证据。阶段 4 重做冲突界面（[ADMIN-US-255](ADMIN-US-255-readable-diff-conflict-resolution.md)）之前，要先在现有界面上留下一条非零冲突合并的三端用例。
 
 ## 范围边界
@@ -46,7 +46,7 @@ capabilities: []
 - 本机数据用例（`apps/react-e2e/src/`）改跑真实后端：继续用模拟认证服务；在个人空间上复验归 [ADMIN-US-267](ADMIN-US-267-migrate-local-data-into-personal-space.md)。
 - 种子与开发导航里已有账号职责说明的术语切换：[ADMIN-US-228](ADMIN-US-228-terminology-switch-e2e-migration.md)。本故事只新增合并者账号（职责说明直接用计划的用户词）与第二个空间。
 - 角色常量：由 [ADMIN-US-227](ADMIN-US-227-sync-workbench-kernel-bindings-header.md) 在协作包新增，种子、夹具与初始管理员改为引用它属 [ADMIN-US-241](ADMIN-US-241-role-presets-member-management.md)。
-- 自助创建空间：夹具与种子仍经可信初始化建空间，自助路径归 [ADMIN-US-244](ADMIN-US-244-self-serve-team-space-lifecycle.md)。
+- 自助创建空间：夹具与种子仍经可信初始化建空间，自助路径归 [ADMIN-US-244](../../archive/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md)。
 - 技术验证与性能、规模基准：[ADMIN-US-226](ADMIN-US-226-tech-validation-platform-gap-stories.md)、[ADMIN-US-248](ADMIN-US-248-space-scale-quota-retention.md)。ADMIN-US-226 的验证用例在同一份 Playwright 配置里另设项目，不计入本故事的三端比对。
 - 云上托管项目复验：按 D-12 不是关闭条件，不在本轮。
 
@@ -90,7 +90,7 @@ capabilities: []
 
 - 在 `scripts/e2e-fixtures.mjs` 的 `fixtureService()` 增加一条角色夹具路由，返回五个账号（各带一次性验证码）与两个空间；请求可带追加账号数，追加的账号与现有夹具一样经 `auth.admin.createUser()` 建出、带验证码，不加入任何空间，供新账号、非成员与邮箱不匹配的受邀人这类路径使用。`/__fixture` 的行为原样保留，现有用例不动。`scripts/deployed-fixtures.mjs` 共用同一个 `fixtureService()`，两种目标都可用；清理沿用它的 `removeRows()` 与 `removeUsers()`。
 - 只用现有入口，不新增服务端命令与迁移：空间经 `CollaborationRepository.initialize()` 建，默认策略是一个审核阶段（`src/server/engine.ts` 的 `bootstrap()`）；直接推送空间由管理员再发一条 `policy` 命令把审批阶段清空（`stages: []`，`src/server/membership.ts` 接受零阶段，现有用例也这样做）；成员经 `invite` 与 `accept_invite` 两条命令加入，与界面上邀请、接受是同一条写路径。
-- 直接推送空间在本阶段只是「零审批阶段的空间」，合并仍走变更请求；推送即进入主干的命令由 [ADMIN-US-261](ADMIN-US-261-direct-push-to-main.md) 交付，届时夹具不变。
+- 直接推送空间在本阶段只是「零审批阶段的空间」，合并仍走变更请求；推送即进入主干的命令由 [ADMIN-US-261](../../archive/collaboration/ADMIN-US-261-direct-push-to-main.md) 交付，届时夹具不变。
 - 角色的权限组合取计划「角色与显隐」的五个预设：管理员 = 六项；合并者 = read、edit、comment、review、merge；编辑者 = read、edit、comment；审核者 = read、comment、review；只读成员 = read。本故事交付时协作包还没有角色常量，组合放在 `scripts/dev/accounts.mjs`（`accounts.spec.mjs` 已对照 `packages/collaboration/src/model.ts` 的 `permissions`），夹具从它取。ADMIN-US-227 在协作包新增 `src/roles.ts` 之后，由 ADMIN-US-241 把种子、角色夹具、`/__fixture` 里审核者的权限与服务端初始管理员改为引用那一份，取值不变，与本故事「`/__fixture` 原样保留」不冲突。
 - 种子：`scripts/dev/accounts.mjs` 的 `memberAccounts` 加合并者；`scripts/dev/prepare.mjs` 的 `prepareDevelopment()` 今天只初始化 `deployedWorkspace`（`deploy/scripts/lib/paths.mjs`），改为再初始化一个稳定键的直接推送空间。幂等靠现有机制：`initialize()` 对同一稳定键返回既有空间且不重置策略；清空审批阶段的 `policy` 命令带 `expectedVersion: 1`，策略被改过之后命令以 `stale` 被拒，种子把 `stale` 当作已处理、其他错误照常报错；`ensureMemberships()` 只给还不是有效成员的账号发邀请。
 - 开发导航（`scripts/dev/dashboard.mjs`、`dashboard.html`）的账号表来自 `developmentAccounts`，合并者随之出现；第二个空间要另加一行。
@@ -99,7 +99,7 @@ capabilities: []
 
 - `e2e/collaboration.spec.ts` 文件内的私有函数 `login`、`logout`、`api`、`act`、`rest`、`rpc`、`state`、`anotherDevice` 与编辑区操作（`createRecord`、`listRecords` 等）移到 `e2e/support/`（新增）并导出，原用例改为引用，断言不改。
 - `api()` 就是绕过界面的入口：以页面里的会话向 `/collaboration-api/workspaces/:团队/:应用/commands` 发命令。负例助手断言两件事：响应是 403 与错误码 `forbidden`（`src/server/handler.ts` 的状态码映射）；命令前后经只读投影读到的空间状态（分支、版本、主干头、变更请求）相同。被拒的命令不写审计。后续每条按角色隐藏入口的故事都用它写负例。
-- 今天「推送」对应 `task`（建分支，`src/server/tasks.ts` 要求 edit）与 `upload`（上传版本）两条命令，「合并到主干」对应 `merge`（要求 merge），「生成合并预览」对应 `candidate`；`candidate` 只接受变更请求作者（有 edit）或有 merge 的成员（`src/server/governance.ts` 的 `candidateGuards()`），审核者带冲突选择调用即被拒。[ADMIN-US-229](ADMIN-US-229-explicit-push.md)、[ADMIN-US-261](ADMIN-US-261-direct-push-to-main.md) 改命令形态时，负例换成新命令，助手不变。
+- 今天「推送」对应 `task`（建分支，`src/server/tasks.ts` 要求 edit）与 `upload`（上传版本）两条命令，「合并到主干」对应 `merge`（要求 merge），「生成合并预览」对应 `candidate`；`candidate` 只接受变更请求作者（有 edit）或有 merge 的成员（`src/server/governance.ts` 的 `candidateGuards()`），审核者带冲突选择调用即被拒。[ADMIN-US-229](ADMIN-US-229-explicit-push.md)、[ADMIN-US-261](../../archive/collaboration/ADMIN-US-261-direct-push-to-main.md) 改命令形态时，负例换成新命令，助手不变。
 - 双账号是两个浏览器上下文（现有用例已有 `browser.newContext()` 的写法），断网用上下文的 `setOffline()`（现有用例已有）；同账号第二标签页是同一上下文的 `newPage()`，现有用例里没有，是新写法。三者收成助手后供 [ADMIN-US-232](ADMIN-US-232-needs-attention-divergence-uncertain-session.md)、[ADMIN-US-250](ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md)、[ADMIN-US-252](ADMIN-US-252-offline-start.md) 使用。
 - 让命令入口返回错误：用浏览器上下文的 `route()` 拦截发往 `/collaboration-api/workspaces/*/*/commands` 的接下来 n 次请求，按参数返回 503 或 500，不转发到命令入口，所以空间状态不变；撤销拦截后恢复正常。供 [ADMIN-US-232](ADMIN-US-232-needs-attention-divergence-uncertain-session.md)（服务暂不可用与自动重发）、[ADMIN-US-240](ADMIN-US-240-first-use-guidance-empty-states.md)（失败的首次推送）写失败路径。
 
@@ -149,5 +149,5 @@ capabilities: []
 - 相关旧故事：[ADMIN-US-211 三方冲突检测与合并预览](ADMIN-US-211-three-way-conflict-preview.md)（AC#3 由本故事的非零冲突合并用例承载）
 - 同批：[ADMIN-US-269 旧 AC 连续性对照表与证据入口校验](ADMIN-US-269-ac-continuity-table-evidence-check.md)（登记本故事首批外壳用例承载的旧 AC）
 - 后续：[ADMIN-US-226 阶段 0 技术验证与平台缺口立项](ADMIN-US-226-tech-validation-platform-gap-stories.md)、[ADMIN-US-227 同步工作台内核、三端同名绑定与顶栏同步组](ADMIN-US-227-sync-workbench-kernel-bindings-header.md)（角色常量）、[ADMIN-US-228 术语一次切换与协作用例迁移](ADMIN-US-228-terminology-switch-e2e-migration.md)、[ADMIN-US-241 角色预设与成员管理](ADMIN-US-241-role-presets-member-management.md)、[ADMIN-US-255 看得懂的差异与冲突处理](ADMIN-US-255-readable-diff-conflict-resolution.md)
-- 用到追加账号与错误注入的故事：[ADMIN-US-232](ADMIN-US-232-needs-attention-divergence-uncertain-session.md)、[ADMIN-US-240](ADMIN-US-240-first-use-guidance-empty-states.md)、[ADMIN-US-242](ADMIN-US-242-role-based-visibility.md)、[ADMIN-US-244](ADMIN-US-244-self-serve-team-space-lifecycle.md)、[ADMIN-US-245](ADMIN-US-245-role-based-invite-landing-card.md)
+- 用到追加账号与错误注入的故事：[ADMIN-US-232](ADMIN-US-232-needs-attention-divergence-uncertain-session.md)、[ADMIN-US-240](ADMIN-US-240-first-use-guidance-empty-states.md)、[ADMIN-US-242](ADMIN-US-242-role-based-visibility.md)、[ADMIN-US-244](../../archive/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md)、[ADMIN-US-245](ADMIN-US-245-role-based-invite-landing-card.md)
 - [验收台账](../../verification-report.md)

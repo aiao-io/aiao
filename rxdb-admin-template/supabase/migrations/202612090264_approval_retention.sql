@@ -19,7 +19,7 @@ CREATE OR REPLACE VIEW public.admin_workspaces WITH (security_barrier = true) AS
   JOIN admin_private.policies p ON p.team_id = w.team_id AND p.app_id = w.app_id AND p.version = w.policy_version
   JOIN admin_private.refs r ON r.team_id = w.team_id AND r.app_id = w.app_id AND r.ref = 'shared'
   JOIN public.admin_workspace_versions v ON v.team_id = w.team_id AND v.app_id = w.app_id
-  WHERE m.user_id = auth.uid()::text AND m.can_read;
+  WHERE m.user_id = auth.uid()::text AND m.can_read AND admin_private.caller_verified();
 
 CREATE OR REPLACE VIEW public.admin_candidates WITH (security_barrier = true) AS
   SELECT c.team_id, c.app_id, c.id, c.pr_id, c.base, c.source, c.target, c.schema_version, c.policy_version,

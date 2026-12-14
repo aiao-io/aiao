@@ -1,9 +1,7 @@
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rxdb-plugin-working-tree/exchange';
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
-import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { diffRecords } from '../changes.js';
 import { uuidv7 } from '../commit.js';
 import { taskCommit, testCreatedAt, unitsOf } from '../commit.testing.js';
@@ -20,24 +18,23 @@ import { assetSchema, diffAssets } from '../schema.testing.js';
 import { schemaExitCode } from './bootstrap-task.js';
 import { rootMessage } from './engine.js';
 import { historyAdmin, replayHistory, type HistoryDriver } from './history.testing.js';
-import { applyMigrations, readMigrations } from './migrate.js';
+import { rerunProductMigrations } from './install.js';
+import { readMigrations } from './migrate.js';
 import { PgCommitStore } from './pg-store.js';
 import { advance, emptyState, PgWorkspaceWriter, receiptSweepLimit } from './pg-workspace.js';
 import { noEffects } from './plan.js';
 import { pgReads } from './reads.testing.js';
-import { installRealtime } from './realtime-fixture.js';
 import { CollaborationRepository } from './repository.js';
 import { stateChanges } from './state-changes.js';
-const run = promisify(execFile);
-const container = `admin-collaboration-${randomUUID()}`;
+import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 const admin: Identity = { id: randomUUID(), email: 'admin@example.test', verified: true };
 /** 部署身份（ADMIN-US-246）：数据模式只由它登记。 */
 const deployer: Identity = { id: 'deploy:release-1', email: '', verified: true, deploy: 'release-1' };
+let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
 /** 读取经浏览器同一条路径：public 下的只读投影与读取函数，以 authenticated 角色加 JWT 声明读取（见 reads.testing.ts）。 */
 let projected: ReturnType<typeof pgReads>;
-let started = false;
 const input = {
   teamId: randomUUID(),
   appId: 'assets',
@@ -130,46 +127,16 @@ async function removeWorkspace(workspace: { teamId: string; appId: string }) {
 }
 describe('PostgreSQL transaction and RLS boundary', () => {
   beforeAll(async () => {
-    const password = randomUUID();
-    await run('docker', [
-      'run',
-      '--rm',
-      '-d',
-      '--name',
-      container,
-      '-e',
-      `POSTGRES_PASSWORD=${password}`,
-      '-p',
-      '127.0.0.1::5432',
-      'supabase/postgres:17.6.1.136'
-    ]);
-    started = true;
-    const { stdout } = await run('docker', ['port', container, '5432']);
-    const port = Number(stdout.trim().split(':').at(-1));
-    const connection = { host: '127.0.0.1', port, password, database: 'postgres', connectionTimeoutMillis: 2000 };
-    pool = new pg.Pool({ ...connection, user: 'postgres', max: 5 });
-    await vi.waitFor(
-      async () => {
-        await pool.query('SELECT 1');
-      },
-      { timeout: 45000, interval: 500 }
-    );
-    // Realtime 的消息表与 realtime.send()：迁移在它上面建频道策略，命令事务经它广播（见 realtime-fixture.ts）
-    const superuser = new pg.Client({ ...connection, user: 'supabase_admin' });
-    await superuser.connect();
-    try {
-      await installRealtime(superuser);
-    } finally {
-      await superuser.end();
-    }
-    await applyMigrations(pool);
+    db = await startTestDatabase({ name: 'admin-collaboration', poolSize: 5 });
+    pool = db.pool;
+    // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的管理员登记为已验证
+    await registerUsers(db, [admin, historyAdmin]);
     repository = new CollaborationRepository(pool);
     projected = pgReads(pool);
     await repository.initialize(input);
-  }, 60000);
+  }, 120_000);
   afterAll(async () => {
-    await pool?.end();
-    if (started) await run('docker', ['stop', container]);
+    await db?.stop();
   }, 20000);
   it('initializes once without resetting permissions, and rejects mismatched seed ownership', async () => {
     const root = await rootOf(input);
@@ -1021,7 +988,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     expect(await projection()).toEqual(projected253);
     expect(await triggers()).toBe(1);
     expect(await pastOwnerTriggers()).toBe(1);
-    expect(await applyMigrations(pool)).toEqual(migrations.map(migration => migration.name));
+    expect(await rerunProductMigrations(pool)).toEqual(migrations.map(migration => migration.name));
     expect(await schemaSignature()).toEqual(before);
     expect(await projection()).toEqual(projected253);
     expect(await triggers()).toBe(1);

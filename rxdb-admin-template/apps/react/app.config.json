@@ -9,8 +9,13 @@
       "title": "Model-driven data workbench"
     }
   },
+  "spaceAccess": {
+    "space-orders": {
+      "requires": ["read"]
+    }
+  },
   "staleUnpushedDays": 7,
   "storagePrefix": "aiao.workbench",
   "title": "模型驱动数据工作台",
-  "visibleNamespaces": ["assets", "planning"]
+  "visibleNamespaces": ["assets", "planning", "catalog"]
 }

@@ -16,7 +16,7 @@ import { run } from '../../deploy/scripts/lib/process.mjs';
 import { developmentAccounts } from './accounts.mjs';
 import { untilStopped } from './lifecycle.mjs';
 import { latestCode } from './mail.mjs';
-import { apiUrl, appUrl, apps, dashboard, dashboardUrl, host, stack } from './services.mjs';
+import { apiUrl, appUrl, apps, dashboard, dashboardUrl, host, stack, storefront } from './services.mjs';
 
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ENTITIES[char]);
@@ -76,6 +76,7 @@ export function dashboardValues({ secrets, workspaceRoot: root, branch, accounts
     REACT_URL: app.react,
     ANGULAR_URL: app.angular,
     VUE_URL: app.vue,
+    STOREFRONT_URL: appUrl(storefront),
     API_URL: apiUrl,
     GATEWAY_URL: stack.gateway,
     STUDIO_URL: stack.studio,
@@ -156,7 +157,7 @@ export function probeTcp(port, { timeout = 1500 } = {}) {
  */
 export async function serviceStatus({ anonKey, http = probeHttp, tcp = probeTcp }) {
   const probes = {
-    ...Object.fromEntries(apps.map(app => [app.id, () => http(`${appUrl(app)}/`)])),
+    ...Object.fromEntries([...apps, storefront].map(app => [app.id, () => http(`${appUrl(app)}/`)])),
     api: () => http(`${apiUrl}/health`),
     gateway: () =>
       http(`${stack.gateway}/auth/v1/health`, { headers: { apikey: anonKey, authorization: `Bearer ${anonKey}` } }),

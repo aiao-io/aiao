@@ -9,6 +9,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { routes } from './router';
+import { SPACE_PAGES } from './space-pages';
 
 /**
  * 路由表的结构与重定向（ADMIN-US-237，D-25：一个部署一个工作台，占用站点根下的业务路由）。页面都换成占位：路由表的结构与
@@ -67,7 +68,9 @@ describe('工作台的路由（ADMIN-US-237，D-25：占用站点根下的业务
       'entities',
       ...deliveredSpaceRoutes.filter(route => route.section !== 'entities').map(route => route.path),
       // 下线的段（ADMIN-US-265）：重定向
-      ...retiredSpaceRoutes.map(route => route.path)
+      ...retiredSpaceRoutes.map(route => route.path),
+      // 登记进工作台的自定义页面（模板自带订单页，ADMIN-US-284）
+      ...SPACE_PAGES.map(page => page.segment)
     ]);
     expect(shell.at(-1)?.path).toBe('*');
     const undelivered = spaceRoutes.filter(route => !route.page);

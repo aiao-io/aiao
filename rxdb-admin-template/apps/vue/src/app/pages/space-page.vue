@@ -88,6 +88,8 @@ const keyOf = (value: RxDB) => {
 };
 // 实体页与登记进工作台的自定义页面（ADMIN-US-242 AC#6）都渲染在工作台库的出口里
 const entities = computed(() => ['entities', 'page'].includes(spaceRouteOf(route.path, SPACE_PAGES).location.section));
+// 停在主干镜像上只停用实体页：自定义页面（如订单页，订单库与分支无关，ADMIN-US-287）不随分支停用
+const customPage = computed(() => spaceRouteOf(route.path, SPACE_PAGES).location.section === 'page');
 let dispose: (() => void) | undefined;
 onMounted(() => {
   if (host.value)
@@ -140,6 +142,6 @@ onUnmounted(() => {
         v-if="entities && database"
         :key="keyOf(database)"
         :database="database"
-        :blocked="blocked" /></SpaceAccessGate
+        :blocked="blocked && !customPage" /></SpaceAccessGate
   ></div>
 </template>

@@ -15,6 +15,7 @@ const documents = [
   'apps/react/README.md',
   'apps/angular/README.md',
   'apps/vue/README.md',
+  'apps/storefront/README.md',
   'scripts/dev/dashboard.html'
 ] as const;
 

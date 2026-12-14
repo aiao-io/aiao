@@ -36,6 +36,9 @@
       "path": "../../../packages/rxdb-react/tsconfig.lib.json"
     },
     {
+      "path": "../../../packages/rxdb-plugin-sync/tsconfig.lib.json"
+    },
+    {
       "path": "../../../packages/rxdb-plugin-history/tsconfig.lib.json"
     },
     {

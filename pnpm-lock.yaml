@@ -3836,6 +3836,9 @@ importers:
       '@aiao/rxdb-plugin-search-angular':
         specifier: workspace:*
         version: link:../../../packages/rxdb-plugin-search-angular
+      '@aiao/rxdb-plugin-sync':
+        specifier: workspace:*
+        version: link:../../../packages/rxdb-plugin-sync
       '@aiao/rxdb-test':
         specifier: workspace:*
         version: link:../../../packages/rxdb-test
@@ -3915,6 +3918,9 @@ importers:
       '@aiao/rxdb-plugin-search-react':
         specifier: workspace:*
         version: link:../../../packages/rxdb-plugin-search-react
+      '@aiao/rxdb-plugin-sync':
+        specifier: workspace:*
+        version: link:../../../packages/rxdb-plugin-sync
       '@aiao/rxdb-react':
         specifier: workspace:*
         version: link:../../../packages/rxdb-react
@@ -3934,6 +3940,52 @@ importers:
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))
+      daisyui:
+        specifier: ^5.8.3
+        version: 5.8.3
+      tailwindcss:
+        specifier: ^4.3.5
+        version: 4.3.5
+
+  rxdb-admin-template/apps/storefront:
+    dependencies:
+      '@aiao/rxdb':
+        specifier: workspace:*
+        version: link:../../../packages/rxdb
+      '@aiao/rxdb-adapter-sqlite-wasm':
+        specifier: workspace:*
+        version: link:../../../packages/rxdb-adapter-sqlite-wasm
+      '@aiao/rxdb-adapter-supabase':
+        specifier: workspace:*
+        version: link:../../../packages/rxdb-adapter-supabase
+      '@aiao/rxdb-i18n':
+        specifier: workspace:*
+        version: link:../../../packages/rxdb-i18n
+      '@aiao/rxdb-i18n-angular':
+        specifier: workspace:*
+        version: link:../../../packages/rxdb-i18n-angular
+      '@aiao/rxdb-plugin-history':
+        specifier: workspace:*
+        version: link:../../../packages/rxdb-plugin-history
+      '@aiao/rxdb-plugin-sync':
+        specifier: workspace:*
+        version: link:../../../packages/rxdb-plugin-sync
+      '@angular/common':
+        specifier: 22.3.3
+        version: 22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2)
+      '@angular/core':
+        specifier: 22.3.3
+        version: 22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4)
+      '@angular/platform-browser':
+        specifier: 22.3.3
+        version: 22.3.3(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))
+      rxjs:
+        specifier: ^7.8.2
+        version: 7.8.2
+    devDependencies:
+      '@tailwindcss/postcss':
+        specifier: ^4.3.5
+        version: 4.3.5
       daisyui:
         specifier: ^5.8.3
         version: 5.8.3
@@ -3979,6 +4031,9 @@ importers:
       '@aiao/rxdb-plugin-search-vue':
         specifier: workspace:*
         version: link:../../../packages/rxdb-plugin-search-vue
+      '@aiao/rxdb-plugin-sync':
+        specifier: workspace:*
+        version: link:../../../packages/rxdb-plugin-sync
       '@aiao/rxdb-test':
         specifier: workspace:*
         version: link:../../../packages/rxdb-test
@@ -4028,6 +4083,9 @@ importers:
       '@aiao/rxdb-plugin-history':
         specifier: workspace:*
         version: link:../../../packages/rxdb-plugin-history
+      '@aiao/rxdb-plugin-sync':
+        specifier: workspace:*
+        version: link:../../../packages/rxdb-plugin-sync
       '@aiao/rxdb-plugin-working-tree':
         specifier: workspace:*
         version: link:../../../packages/rxdb-plugin-working-tree

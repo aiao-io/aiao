@@ -1,0 +1,956 @@
+{
+  "$comment": "ADMIN-US-281 安装集核对的基线：一次干净安装（平台 01、02、04 与生产权限脚本，再全部产品迁移）之后 public 的函数、表与视图、触发器、策略、三个产品覆盖与平台登记表里的同步登记。由 install.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异",
+  "functions": {
+    "admin_audit_page(p_team_id text, p_app_id text, p_before bigint, p_limit integer, p_pr_id text, p_thread_id text, p_actions text[], p_actor_id text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_branch_overview(p_team_id text, p_app_id text, p_task_ids text[])": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_commit_change_counts(p_team_id text, p_app_id text, p_commit_ids text[])": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_commit_changes(p_team_id text, p_app_id text, p_commit_ids text[], p_record_ids text[])": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_commit_exchange(p_team_id text, p_app_id text, p_ref text, p_known text[], p_limit integer)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_commit_history(p_team_id text, p_app_id text, p_from text, p_until text, p_limit integer)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_commit_lineage(p_team_id text, p_app_id text, p_id text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_commit_path_page(p_team_id text, p_app_id text, p_from text, p_until text, p_limit integer)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_invitation_preview(p_team_id text, p_app_id text, p_invitation_id text, p_token_hash text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_notice_page(p_team_id text, p_app_id text, p_before bigint, p_limit integer)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_order_command(p_command jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_pr_page(p_team_id text, p_app_id text, p_before bigint, p_limit integer, p_author_id text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_review_inbox(p_team_id text, p_app_id text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_shared_records(p_team_id text, p_app_id text, p_record_ids text[])": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "admin_task_page(p_team_id text, p_app_id text, p_owner_id text, p_before bigint, p_limit integer)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rxdb_assert_push_integrity(p_upserts jsonb, p_deletes jsonb, p_changes jsonb, p_skip_sync boolean, p_updates jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_assert_snapshot_filter_columns(p_filter jsonb, p_columns text[])": {
+      "executableBy": ["anon", "authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_backend_id()": {
+      "executableBy": ["admin_collaboration", "anon", "authenticated"],
+      "securityDefiner": true
+    },
+    "rxdb_batch_delete(p_table text, p_schema text, p_ids text[])": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_batch_update(p_table text, p_schema text, p_data jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_batch_update_rows(p_table text, p_schema text, p_data jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_batch_upsert(p_table text, p_schema text, p_data jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_bucket_snapshot_point(p_namespace text, p_entity text, p_bucket text, p_branch_ids text[])": {
+      "executableBy": ["anon", "authenticated"],
+      "securityDefiner": true
+    },
+    "rxdb_caller_buckets()": {
+      "executableBy": ["anon", "authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_caller_can_edit(p_namespace text, p_entity text, p_row jsonb)": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rxdb_caller_can_edit_default(p_namespace text, p_entity text, p_row jsonb)": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rxdb_caller_grants()": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rxdb_caller_scopes(p_permission text)": {
+      "executableBy": ["anon", "authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_change_broadcast()": {
+      "executableBy": [],
+      "securityDefiner": true
+    },
+    "rxdb_change_serialize_append()": {
+      "executableBy": ["admin_collaboration", "anon", "authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_check_rls(p_tables jsonb)": {
+      "executableBy": ["admin_collaboration", "anon", "authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_claim_branch(p_branch_id text)": {
+      "executableBy": [],
+      "securityDefiner": true
+    },
+    "rxdb_enable_sync_for_branch(p_branches jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rxdb_enable_sync_for_table(p_table_name text, p_namespace text, p_entity_name text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_entity_history(p_namespace text, p_entity text, p_entity_id text, p_after_id bigint, p_limit integer)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rxdb_entity_sync_info(p_namespace text, p_entity text)": {
+      "executableBy": ["anon", "authenticated"],
+      "securityDefiner": true
+    },
+    "rxdb_entity_sync_infos(p_entities jsonb)": {
+      "executableBy": ["anon", "authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_execute_batch_update(p_table text, p_schema text, p_data jsonb, p_return_rows boolean)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_existing_ids(p_table text, p_schema text, p_ids text[])": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rxdb_id_array_type(p_table text, p_schema text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_insert_changes(p_changes jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rxdb_jsonb_matches_filter(p_document jsonb, p_filter jsonb)": {
+      "executableBy": ["anon", "authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_jsonb_matches_rule(p_document jsonb, p_rule jsonb)": {
+      "executableBy": ["anon", "authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_jsonb_pick(p_value jsonb, p_keys text[])": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rxdb_log_change_trigger()": {
+      "executableBy": ["admin_collaboration", "anon", "authenticated"],
+      "securityDefiner": true
+    },
+    "rxdb_mutations(p_upserts jsonb, p_deletes jsonb, p_changes jsonb, p_skip_sync boolean, p_updates jsonb, p_receipts boolean, p_deferred_columns jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_mutations_apply_group(p_op text, p_schema text, p_table text, p_items jsonb, p_skip_sync boolean)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_mutations_apply_groups(p_groups jsonb, p_entities jsonb, p_ops text[], p_skip_sync boolean, p_receipts boolean, p_deferred jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_mutations_deferred_columns(p_deferred_columns jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_mutations_depends_on(p_schema text, p_table text, p_constraint text, p_item jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_mutations_fill_deferred(p_deferred jsonb, p_entities jsonb, p_receipts boolean)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_mutations_replay_group(p_op text, p_schema text, p_table text, p_items jsonb, p_skip_sync boolean)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_pending_change_counts(p_probes jsonb, p_branch_ids text[])": {
+      "executableBy": ["anon", "authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_pull_bucket_changes(p_since_id integer, p_limit integer, p_namespace text, p_entity text, p_bucket text, p_branch_id text, p_filter jsonb)": {
+      "executableBy": ["anon", "authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_pull_bucket_snapshot(p_namespace text, p_entity text, p_bucket text, p_filter jsonb, p_after_id text, p_limit integer)": {
+      "executableBy": ["anon", "authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_pull_changes(p_since_id integer, p_limit integer, p_namespace text, p_entity text, p_branch_id text, p_filter jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_record_change_history(p_change_id integer, p_namespace text, p_entity text, p_entity_id text, p_bucket text, p_type text, p_patch jsonb, p_inverse_patch jsonb, p_before jsonb, p_after jsonb, p_source text)": {
+      "executableBy": [],
+      "securityDefiner": true
+    },
+    "rxdb_rotate_backend_id()": {
+      "executableBy": ["admin_collaboration", "anon", "authenticated"],
+      "securityDefiner": true
+    },
+    "rxdb_selectable_columns(p_namespace text, p_table text)": {
+      "executableBy": ["anon", "authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_selectable_row_expression(p_columns text[])": {
+      "executableBy": ["anon", "authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_server_version()": {
+      "executableBy": ["admin_collaboration", "anon", "authenticated"],
+      "securityDefiner": false
+    },
+    "rxdb_strip_bucket_change_payload()": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
+    "rxdb_update_timestamp_trigger()": {
+      "executableBy": ["admin_collaboration", "anon", "authenticated"],
+      "securityDefiner": false
+    },
+    "storefront_cancel_order(p_command jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "storefront_cart_key()": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "storefront_place_order(p_order jsonb)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "update_updated_at_column()": {
+      "executableBy": ["admin_collaboration", "anon", "authenticated"],
+      "securityDefiner": false
+    }
+  },
+  "overrides": {
+    "rxdb_caller_buckets()": "6c88c1f4d70a9c47750ffcfb79732e1c",
+    "rxdb_caller_can_edit(p_namespace text, p_entity text, p_row jsonb)": "c5ba6ad7cd31518e870f34d39dbc4eab",
+    "rxdb_caller_grants()": "7ea451414eef5fce669e36f90d36a210"
+  },
+  "policies": {
+    "public.admin_audit:admin_audit_read": {
+      "command": "SELECT",
+      "roles": ["authenticated"],
+      "using": "47d6ed161a8a9677d12055ae787d401b",
+      "check": null
+    },
+    "public.admin_audit:admin_collaboration_service": {
+      "command": "ALL",
+      "roles": ["admin_collaboration"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "public.admin_changes:admin_changes_read": {
+      "command": "SELECT",
+      "roles": ["authenticated"],
+      "using": "7d2d69e155e5eacc6dbb7e61225f8f92",
+      "check": null
+    },
+    "public.admin_changes:admin_collaboration_service": {
+      "command": "ALL",
+      "roles": ["admin_collaboration"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "public.admin_order_items:admin_order_items_read": {
+      "command": "SELECT",
+      "roles": ["authenticated"],
+      "using": "8d66cb466617e5fcd8a9fb62a832d698",
+      "check": null
+    },
+    "public.admin_orders:admin_orders_read": {
+      "command": "SELECT",
+      "roles": ["authenticated"],
+      "using": "8d66cb466617e5fcd8a9fb62a832d698",
+      "check": null
+    },
+    "public.admin_shared:admin_collaboration_service": {
+      "command": "ALL",
+      "roles": ["admin_collaboration"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "public.admin_shared:admin_shared_read": {
+      "command": "SELECT",
+      "roles": ["authenticated"],
+      "using": "7d2d69e155e5eacc6dbb7e61225f8f92",
+      "check": null
+    },
+    "public.admin_workspace_versions:admin_collaboration_service": {
+      "command": "ALL",
+      "roles": ["admin_collaboration"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "public.admin_workspace_versions:admin_workspace_versions_read": {
+      "command": "SELECT",
+      "roles": ["authenticated"],
+      "using": "7d2d69e155e5eacc6dbb7e61225f8f92",
+      "check": null
+    },
+    "public.published_catalog_items:published_catalog_items_read": {
+      "command": "SELECT",
+      "roles": ["anon", "authenticated"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": null
+    },
+    "public.rxdb_backend:rxdb_backend_read": {
+      "command": "SELECT",
+      "roles": ["anon", "authenticated"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": null
+    },
+    "public.rxdb_branch:rxdb_branch_read": {
+      "command": "SELECT",
+      "roles": ["authenticated"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": null
+    },
+    "public.rxdb_change:rxdb_change_read_by_bucket": {
+      "command": "SELECT",
+      "roles": ["anon", "authenticated"],
+      "using": "7d38f1d593366143674f903e5a0461ef",
+      "check": null
+    },
+    "public.shared_records:admin_collaboration_service": {
+      "command": "ALL",
+      "roles": ["admin_collaboration"],
+      "using": "b326b5062b2f0e69046810717534cb09",
+      "check": "b326b5062b2f0e69046810717534cb09"
+    },
+    "public.shared_records:shared_records_read": {
+      "command": "SELECT",
+      "roles": ["authenticated"],
+      "using": "7d2d69e155e5eacc6dbb7e61225f8f92",
+      "check": null
+    },
+    "public.storefront_cart_items:storefront_cart_items_delete": {
+      "command": "DELETE",
+      "roles": ["authenticated"],
+      "using": "5dbb343d79ef4616e9813e78d0cef896",
+      "check": null
+    },
+    "public.storefront_cart_items:storefront_cart_items_insert": {
+      "command": "INSERT",
+      "roles": ["authenticated"],
+      "using": null,
+      "check": "acd1c96d47f9bb404d85d6d969b63681"
+    },
+    "public.storefront_cart_items:storefront_cart_items_read": {
+      "command": "SELECT",
+      "roles": ["authenticated"],
+      "using": "ecc9e9223754e450ca4e1e888087af77",
+      "check": null
+    },
+    "public.storefront_cart_items:storefront_cart_items_update": {
+      "command": "UPDATE",
+      "roles": ["authenticated"],
+      "using": "5dbb343d79ef4616e9813e78d0cef896",
+      "check": "acd1c96d47f9bb404d85d6d969b63681"
+    },
+    "public.storefront_my_orders:storefront_my_orders_read": {
+      "command": "SELECT",
+      "roles": ["authenticated"],
+      "using": "ecc9e9223754e450ca4e1e888087af77",
+      "check": null
+    },
+    "realtime.messages:admin_collaboration_presence": {
+      "command": "INSERT",
+      "roles": ["authenticated"],
+      "using": null,
+      "check": "ac58afb59e33f117667c082ce6cfe900"
+    },
+    "realtime.messages:admin_collaboration_read": {
+      "command": "SELECT",
+      "roles": ["authenticated"],
+      "using": "82fe72cb3897186d561315514ee5539e",
+      "check": null
+    },
+    "realtime.messages:rxdb_changes_receive": {
+      "command": "SELECT",
+      "roles": ["authenticated"],
+      "using": "121fa0c6f0b86151880b84d7f330563e",
+      "check": null
+    }
+  },
+  "registrations": {
+    "public.AdminOrder": {
+      "table": "public.admin_orders",
+      "bucketColumn": "rxdb_bucket"
+    },
+    "public.AdminOrderItem": {
+      "table": "public.admin_order_items",
+      "bucketColumn": "rxdb_bucket"
+    },
+    "public.CartItem": {
+      "table": "public.storefront_cart_items",
+      "bucketColumn": "rxdb_bucket"
+    },
+    "public.MyOrder": {
+      "table": "public.storefront_my_orders",
+      "bucketColumn": "rxdb_bucket"
+    },
+    "public.PublishedCatalogItem": {
+      "table": "public.published_catalog_items",
+      "bucketColumn": "rxdb_bucket"
+    }
+  },
+  "relations": {
+    "admin_audit": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": ["INSERT"]
+      }
+    },
+    "admin_audit_events": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_audit_seq_seq": {
+      "kind": "S",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["USAGE", "SELECT", "UPDATE"],
+        "anon": ["USAGE", "SELECT", "UPDATE"],
+        "admin_collaboration": []
+      }
+    },
+    "admin_candidates": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_changes": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": ["INSERT"]
+      }
+    },
+    "admin_comments": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_commits": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_invitations": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_members": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_notifications": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_order_items": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_orders": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_prs": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_receipts": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_reviews": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_schemas": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_shared": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": ["SELECT"]
+      }
+    },
+    "admin_task_comparisons": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_tasks": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_threads": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_workspace_versions": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": ["SELECT"]
+      }
+    },
+    "admin_workspaces": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "published_catalog_items": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": ["SELECT"],
+        "admin_collaboration": []
+      }
+    },
+    "rxdb_backend": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": ["SELECT", "REFERENCES", "TRIGGER"],
+        "anon": ["SELECT", "REFERENCES", "TRIGGER"],
+        "admin_collaboration": []
+      }
+    },
+    "rxdb_branch": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "rxdb_branch_owner": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "rxdb_change": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": ["SELECT"],
+        "admin_collaboration": []
+      }
+    },
+    "rxdb_change_history": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "rxdb_change_history_id_seq": {
+      "kind": "S",
+      "rls": false,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "rxdb_change_id_seq": {
+      "kind": "S",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "rxdb_sync_entity": {
+      "kind": "r",
+      "rls": false,
+      "privileges": {
+        "authenticated": [],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "shared_records": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": ["SELECT", "INSERT", "UPDATE", "DELETE"]
+      }
+    },
+    "storefront_cart_items": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": ["SELECT", "INSERT", "UPDATE", "DELETE"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    },
+    "storefront_my_orders": {
+      "kind": "r",
+      "rls": true,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "admin_collaboration": []
+      }
+    }
+  },
+  "triggers": {
+    "admin_audit_events.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_candidates.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_comments.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_commits.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_invitations.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_members.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_notifications.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_order_items.admin_order_items_workspace_immutable": {
+      "function": "admin_private.order_workspace_immutable()",
+      "type": 19,
+      "enabled": true
+    },
+    "admin_order_items.rxdb_sync_trigger": {
+      "function": "rxdb_log_change_trigger()",
+      "type": 29,
+      "enabled": true
+    },
+    "admin_order_items.rxdb_timestamp_trigger": {
+      "function": "rxdb_update_timestamp_trigger()",
+      "type": 19,
+      "enabled": true
+    },
+    "admin_orders.admin_orders_workspace_immutable": {
+      "function": "admin_private.order_workspace_immutable()",
+      "type": 19,
+      "enabled": true
+    },
+    "admin_orders.rxdb_sync_trigger": {
+      "function": "rxdb_log_change_trigger()",
+      "type": 29,
+      "enabled": true
+    },
+    "admin_orders.rxdb_timestamp_trigger": {
+      "function": "rxdb_update_timestamp_trigger()",
+      "type": 19,
+      "enabled": true
+    },
+    "admin_prs.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_receipts.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_reviews.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_schemas.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_task_comparisons.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_tasks.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_threads.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_workspaces.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "published_catalog_items.rxdb_sync_trigger": {
+      "function": "rxdb_log_change_trigger()",
+      "type": 29,
+      "enabled": true
+    },
+    "published_catalog_items.rxdb_timestamp_trigger": {
+      "function": "rxdb_update_timestamp_trigger()",
+      "type": 19,
+      "enabled": true
+    },
+    "rxdb_branch.update_rxdb_branch_updated_at": {
+      "function": "update_updated_at_column()",
+      "type": 19,
+      "enabled": true
+    },
+    "rxdb_change.admin_guard_pushed_log": {
+      "function": "admin_private.guard_pushed_log()",
+      "type": 7,
+      "enabled": true
+    },
+    "rxdb_change.admin_reject_branch_log": {
+      "function": "admin_private.reject_branch_log()",
+      "type": 23,
+      "enabled": true
+    },
+    "rxdb_change.rxdb_change_broadcast": {
+      "function": "rxdb_change_broadcast()",
+      "type": 4,
+      "enabled": true
+    },
+    "rxdb_change.rxdb_change_rotate_backend_id": {
+      "function": "rxdb_rotate_backend_id()",
+      "type": 32,
+      "enabled": true
+    },
+    "rxdb_change.rxdb_change_serialize_append": {
+      "function": "rxdb_change_serialize_append()",
+      "type": 6,
+      "enabled": true
+    },
+    "rxdb_change.rxdb_change_strip_bucket_payload": {
+      "function": "rxdb_strip_bucket_change_payload()",
+      "type": 23,
+      "enabled": true
+    },
+    "rxdb_change.update_rxdb_change_updated_at": {
+      "function": "update_updated_at_column()",
+      "type": 19,
+      "enabled": true
+    },
+    "shared_records.check_catalog_item": {
+      "function": "admin_private.check_catalog_item()",
+      "type": 23,
+      "enabled": true
+    },
+    "shared_records.publish_catalog_item": {
+      "function": "admin_private.publish_catalog_item()",
+      "type": 29,
+      "enabled": true
+    },
+    "storefront_cart_items.check_cart_quantity": {
+      "function": "admin_private.check_cart_quantity()",
+      "type": 23,
+      "enabled": true
+    },
+    "storefront_cart_items.count_cart_delete": {
+      "function": "admin_private.count_cart_delete()",
+      "type": 9,
+      "enabled": true
+    },
+    "storefront_cart_items.count_cart_write": {
+      "function": "admin_private.count_cart_write()",
+      "type": 21,
+      "enabled": true
+    },
+    "storefront_cart_items.rxdb_sync_trigger": {
+      "function": "rxdb_log_change_trigger()",
+      "type": 29,
+      "enabled": true
+    },
+    "storefront_cart_items.rxdb_timestamp_trigger": {
+      "function": "rxdb_update_timestamp_trigger()",
+      "type": 19,
+      "enabled": true
+    },
+    "storefront_my_orders.rxdb_sync_trigger": {
+      "function": "rxdb_log_change_trigger()",
+      "type": 29,
+      "enabled": true
+    },
+    "storefront_my_orders.rxdb_timestamp_trigger": {
+      "function": "rxdb_update_timestamp_trigger()",
+      "type": 19,
+      "enabled": true
+    }
+  }
+}

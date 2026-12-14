@@ -16,6 +16,7 @@
     "@aiao/rxdb-plugin-history": "workspace:*",
     "@aiao/rxdb-plugin-search": "workspace:*",
     "@aiao/rxdb-plugin-search-vue": "workspace:*",
+    "@aiao/rxdb-plugin-sync": "workspace:*",
     "@aiao/rxdb-test": "workspace:*",
     "@aiao/rxdb-vue": "workspace:*",
     "@lucide/vue": "^1.91.0",

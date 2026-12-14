@@ -74,6 +74,8 @@ Angular / React / Vue 三端 `test` 目标均以前置任务执行这两道产�
 
 ## 多应用产品归属
 
-`rxdb-admin-template/requirements/` 是 `ADMIN-*` 需求唯一真相源。三个应用、对应 E2E 与三端全栈用例项目（`rxdb-admin-template-fullstack-e2e`）共用故事、Epic 和派生视图；各框架的实现入口和独立验收证据写在同一故事中。门禁脚本统一位于产品根目录的 `scripts/`，禁止在任一子应用恢复独立 `requirements/` 副本。
+`rxdb-admin-template/requirements/` 是 `ADMIN-*` 需求唯一真相源。管理端的三个应用、用户端（`rxdb-admin-template-storefront`，ADMIN-US-283）、对应 E2E 与三端全栈用例项目（`rxdb-admin-template-fullstack-e2e`）共用故事、Epic 和派生视图；各框架的实现入口和独立验收证据写在同一故事中。门禁脚本统一位于产品根目录的 `scripts/`，禁止在任一子应用恢复独立 `requirements/` 副本。
 
-产品项目 `rxdb-admin-template` 只承载需求治理任务，业务运行时和 Nx 应用名继续由三个现有项目管理。新增框架或运行时应先更新产品归属、Nx 依赖、校验入口和同一故事的验收边界。
+用户端是产品的另一个应用（Angular 一端、一个页面），不是管理端的第四个实现，三端对称不适用（契约 C14「用户端」）。它只依赖平台公共包，不导入管理端应用的 `src/*`，管理端三端的产物里也没有用户端的代码；它的用例在全栈基座的 `packages/collaboration/e2e/storefront/`，由 Playwright 项目 `storefront` 与 `storefront-en` 运行，不参与三端比对。管理端三端各配同一个用户端的全流程用例（ADMIN-US-286 AC#18）在 `packages/collaboration/e2e/fullflow/`，由 `fullflow-react`、`fullflow-angular`、`fullflow-vue` 三个项目运行，三端的结果逐步比对（`packages/collaboration/scripts/framework-parity.mjs` 的全流程一组，缺步、跳过或结果不同都算失败）。完整入口（`e2e-own-stack.sh` 不带 `--project`）与 PR CI 的比对步骤要求这一组有用例；本机用 `--grep` 只跑一部分时设 `ADMIN_E2E_PARITY_FULLFLOW=optional` 明示，与英文一组的 `ADMIN_E2E_PARITY_ENGLISH=optional` 同理。已部署目标没有用户端与全流程项目。
+
+产品项目 `rxdb-admin-template` 只承载需求治理任务，业务运行时和 Nx 应用名继续由各应用项目管理。新增框架或运行时应先更新产品归属、Nx 依赖、校验入口和同一故事的验收边界。

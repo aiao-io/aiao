@@ -20,6 +20,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { legacyLocalMatcher, legacySpaceMatcher, routes, workbenchIndex } from './app.routes';
 import { requireLogin, requireSpaceLeave } from './shell/auth-gate';
+import { SPACE_PAGES } from './space-pages';
 
 /** 路由占位页：重定向的目标只需要能匹配到路由。 */
 @Component({ selector: 'app-route-stub', template: '' })
@@ -75,7 +76,9 @@ describe('应用路由表（ADMIN-US-237：站点根是工作台；本机工作�
       'entities',
       ...deliveredSpaceRoutes.filter(route => route.section !== 'entities').map(route => route.path),
       // 下线的段（ADMIN-US-265）：重定向
-      ...retiredSpaceRoutes.map(route => route.path)
+      ...retiredSpaceRoutes.map(route => route.path),
+      // 登记进工作台的自定义页面（模板自带订单页，ADMIN-US-284）
+      ...SPACE_PAGES.map(page => page.segment)
     ]);
     expect(workbench.children?.[0]).toMatchObject({ pathMatch: 'full', redirectTo: workbenchIndex });
     expect(paths(childOf('entities', workbench).children)).toEqual([':namespace/:name']);

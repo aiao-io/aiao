@@ -21,6 +21,8 @@ import type { AttentionStorage } from './attention.js';
 import { clearWorkbenchStorage, dropWorkbenchCopy, workbenchCopy, type WorkbenchCopy } from './device-copy.js';
 import { alert, button, element, modal, modalActions } from './elements.js';
 import { dateTime } from './format.js';
+import { clearOrderCopy, orderCopies, type OrderCopy } from './order-copy.js';
+import type { OrderDatabaseFactory } from './order-database.js';
 import { whenSpaceClosed, type SpaceLocks } from './space-lock.js';
 import { persistenceNote, persistenceOf } from './storage-persistence.js';
 import { TaskLedger, type LedgerStorage, type SpaceScope } from './task-ledger.js';
@@ -40,6 +42,11 @@ export interface DeviceDataOptions {
   readonly session: Pick<Storage, 'key' | 'length' | 'removeItem'>;
   /** 应用的团队库工厂（按需加载）：移除工作台副本用它建未连接的实例删库；不给时工作台副本那一行不能移除 */
   readonly teamDatabase?: () => Promise<TeamDatabaseFactory>;
+  /**
+   * 应用的订单库工厂（按需加载，ADMIN-US-284 AC#12）：移除工作台副本时用它建未连接的实例、一起删掉这个工作台的订单库。不给时订单库那一行
+   * 照常列出，移除工作台副本时不动订单库
+   */
+  readonly orderDatabase?: () => Promise<OrderDatabaseFactory>;
   /** 按账号派生的标签页通道；运行时没有时不询问 */
   readonly channel: () => AccountChannel | undefined;
   /** 本站点占用存储的估算（`navigator.storage.estimate()`）；没有时不显示占用 */
@@ -113,6 +120,9 @@ export function openDeviceData(options: DeviceDataOptions): Promise<void> {
     const persisted = persistenceOf(options.storage, options.userId);
     const rows = element('ul', '', 'divide-y divide-base-300 rounded-box border border-base-300');
     if (copy) rows.append(workbenchRow(copy));
+    // 订单库（ADMIN-US-284 AC#12）：与工作台副本一起移除、一起锁定，只列出条数，不单独移除
+    const orders = copy && ordersOf(copy);
+    if (copy && orders) rows.append(orderRow(orders, copy.locked));
     const parts: HTMLElement[] = [];
     if (persisted !== null) {
       const note = element('p', '', 'text-sm text-base-content/70');
@@ -165,6 +175,27 @@ export function openDeviceData(options: DeviceDataOptions): Promise<void> {
           testid: 'device-data-remove'
         })
       );
+    return row;
+  };
+
+  /** 这个工作台的订单库记录（打开过订单页才有）。 */
+  const ordersOf = (copy: WorkbenchCopy): OrderCopy | null =>
+    orderCopies(options.storage, options.userId).find(
+      item => item.teamId === copy.teamId && item.appId === copy.appId
+    ) ?? null;
+
+  const orderRow = (orders: OrderCopy, locked: boolean) => {
+    const row = element('li', '', 'flex flex-wrap items-center gap-2 px-3 py-2');
+    row.dataset['testid'] = 'device-data-row';
+    row.dataset['rowKind'] = 'orders';
+    row.dataset['state'] = locked ? 'locked' : 'normal';
+    row.dataset['unpushed'] = String(orders.unpushed);
+    const text = element('div', '', 'min-w-0 flex-1 space-y-0.5');
+    text.append(element('p', '订单库', 'font-medium'));
+    const facts = [tx('未推送的订单操作 {v0} 个', { v0: orders.unpushed }), tx(locked ? '已锁定' : '正常')];
+    text.append(element('p', facts.join(tx('；')), 'text-sm text-base-content/70', true));
+    text.append(element('p', '移除工作台副本时一起移除', 'text-xs text-base-content/70'));
+    row.append(text);
     return row;
   };
 
@@ -229,13 +260,18 @@ export function openDeviceData(options: DeviceDataOptions): Promise<void> {
       const locks = options.locks ?? (globalThis.navigator as { locks?: SpaceLocks } | undefined)?.locks;
       demand(locks, 'configuration', '此设备的存储不支持移除工作台副本');
       // 仍有页面开着这个库时不发出删除：IndexedDB 被挡住的删除取消不了，库一放开就会被删掉，副本与记录就对不上了
-      await whenSpaceClosed(locks, scopeOf(copy), options.closeWait ?? 3000, () =>
-        dropWorkbenchCopy(factory, scopeOf(copy), options.identity())
-      );
+      const orders = ordersOf(copy);
+      const orderFactory = orders && options.orderDatabase ? await options.orderDatabase() : null;
+      await whenSpaceClosed(locks, scopeOf(copy), options.closeWait ?? 3000, async () => {
+        // 订单库先删（ADMIN-US-284 AC#12）：它删不掉时工作台副本与记录都不动，可以重试
+        if (orderFactory) await dropWorkbenchCopy(orderFactory, scopeOf(copy), options.identity());
+        await dropWorkbenchCopy(factory, scopeOf(copy), options.identity());
+      });
     } catch (error) {
       if (channel) keepTabs(channel);
       throw error;
     }
+    if (options.orderDatabase) clearOrderCopy(options.storage, scopeOf(copy));
     clearWorkbenchStorage(options.storage, scopeOf(copy));
   };
 
@@ -246,7 +282,8 @@ export function openDeviceData(options: DeviceDataOptions): Promise<void> {
       const answers = await askOthers(channel);
       if (!answers) return;
       const others = answers.filter(answer => answer.workbench && answer.from !== pageId).length;
-      if (!retry && !(await confirmRemove(copy, others, options.online()))) return;
+      const orders = ordersOf(copy)?.unpushed ?? 0;
+      if (!retry && !(await confirmRemove(copy, others, options.online(), orders))) return;
       busy = true;
       render();
       await dropCopy(copy, channel, answers);
@@ -308,7 +345,7 @@ export function openDeviceData(options: DeviceDataOptions): Promise<void> {
 
   const confirmAll = async () => {
     const copy = workbenchCopy(options.storage, options.userId);
-    if (!(await confirmRemoveAll(copy))) return;
+    if (!(await confirmRemoveAll(copy, (copy && ordersOf(copy)?.unpushed) ?? 0))) return;
     await removeAll();
   };
 
@@ -338,6 +375,7 @@ function clearAccount(options: DeviceDataOptions): void {
     scopes.set(JSON.stringify([teamId, appId]), { userId, teamId, appId });
   }
   for (const scope of scopes.values()) clearWorkbenchStorage(storage, scope);
+  for (const orders of orderCopies(storage, userId)) clearOrderCopy(storage, { userId, ...orders });
   storage.removeItem(`admin-collaboration-persistence:${userId}`);
   const drafts: string[] = [];
   for (let index = 0; index < session.length; index++) {
@@ -348,8 +386,8 @@ function clearAccount(options: DeviceDataOptions): void {
   for (const key of drafts) session.removeItem(key);
 }
 
-/** 移除工作台副本前的确认（AC#5、AC#6）。 */
-function confirmRemove(copy: WorkbenchCopy, others: number, online: boolean): Promise<boolean> {
+/** 移除工作台副本前的确认（AC#5、AC#6）；订单库一起移除，写明将丢失的订单操作条数（ADMIN-US-284 AC#12）。 */
+function confirmRemove(copy: WorkbenchCopy, others: number, online: boolean, orders: number): Promise<boolean> {
   return new Promise(resolve => {
     const { dialog, box, close } = modal('移除工作台副本', {
       icon: 'trash-2',
@@ -365,6 +403,12 @@ function confirmRemove(copy: WorkbenchCopy, others: number, online: boolean): Pr
       const rebuild = element('li', '从云端重建只取回已推送的内容；未推送的修改只能凭导出的清单人工补回');
       rebuild.dataset['testid'] = 'device-data-remove-rebuild';
       lines.append(loss, rebuild);
+    }
+    if (orders) {
+      const loss = element('li', tx('订单库一起移除：将永久丢失 {v0} 个未推送的订单操作', { v0: orders }), '', true);
+      loss.dataset['testid'] = 'device-data-remove-orders';
+      loss.dataset['unpushed'] = String(orders);
+      lines.append(loss);
     }
     if (others) {
       const tabs = element('li', tx('有 {v0} 个标签页开着工作台，移除时它们会离开', { v0: others }), '', true);
@@ -398,8 +442,8 @@ function confirmRemove(copy: WorkbenchCopy, others: number, online: boolean): Pr
   });
 }
 
-/** 全部移除并退出前的二次确认（AC#7）。 */
-function confirmRemoveAll(copy: WorkbenchCopy | null): Promise<boolean> {
+/** 全部移除并退出前的二次确认（AC#7）；订单库的未推送订单操作另列一行（ADMIN-US-284 AC#12）。 */
+function confirmRemoveAll(copy: WorkbenchCopy | null, orders: number): Promise<boolean> {
   return new Promise(resolve => {
     const { dialog, box, close } = modal('全部移除并退出', {
       icon: 'log-out',
@@ -417,6 +461,13 @@ function confirmRemoveAll(copy: WorkbenchCopy | null): Promise<boolean> {
       item.dataset['testid'] = 'device-data-remove-all-item';
       item.dataset['rowKind'] = 'workbench';
       item.dataset['unpushed'] = String(copy.unpushed);
+      lines.append(item);
+    }
+    if (orders) {
+      const item = element('li', tx('订单库：将永久丢失 {v0} 个未推送的订单操作', { v0: orders }), '', true);
+      item.dataset['testid'] = 'device-data-remove-all-item';
+      item.dataset['rowKind'] = 'orders';
+      item.dataset['unpushed'] = String(orders);
       lines.append(item);
     }
     box.append(lines);

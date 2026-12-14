@@ -12,6 +12,7 @@ import {
   workbenchLeaver
 } from './leave-workbench-entry.js';
 import { openLeaveConfirm, startLeave, successorRule, type LeaveController } from './leave-workbench.js';
+import { recordOrderCopy } from './order-copy.js';
 import type { PendingRequest } from './pending-requests.js';
 import { TaskLedger, type TaskEntry } from './task-ledger.js';
 import { memoryStorage } from './team.testing.js';
@@ -130,6 +131,7 @@ describe('退出确认框（ADMIN-US-272 AC#1、AC#5、AC#6、AC#8）', () => {
     members: [admin, editor],
     userId: 'editor',
     unpushed: 2,
+    orders: 0,
     owned: { branches: 1, requests: 1 },
     tabs: 2,
     unsent: [pending('op-comment', 'reply', null)]
@@ -160,6 +162,18 @@ describe('退出确认框（ADMIN-US-272 AC#1、AC#5、AC#6、AC#8）', () => {
     expect(dialog()!.textContent).toContain('重新加入需要新的邀请');
     expect(find('leave-successor')).toBeNull();
     expect(find('leave-confirm-submit')!.getAttribute('aria-disabled')).toBe('false');
+  });
+
+  it('此设备还有未推送的订单操作（ADMIN-US-284 AC#11、契约 C14）：另起一行写明条数，退出后订单库与工作台副本一起锁定、留在此设备', () => {
+    openLeaveConfirm({ ...input, orders: 3 }, actions());
+    const lines = effects();
+    expect(lines.map(([effect]) => effect)).toEqual(['unpushed', 'orders', 'owned', 'unsent', 'tabs']);
+    expect(lines[1][1]).toBe(
+      '此设备有 3 个未推送的订单操作：退出后订单库与工作台副本一起锁定、保留在此设备，不会推送；重新加入并联网验证之后才能继续推送'
+    );
+    expect(
+      find('leave-confirm-effect')!.parentElement!.querySelector('[data-effect="orders"]')!.getAttribute('data-count')
+    ).toBe('3');
   });
 
   it('普通成员确认：只发退出，不改任何人的角色；成功后关闭确认框', async () => {
@@ -249,6 +263,10 @@ describe('退出之前的拦截与核对（ADMIN-US-272 AC#1、AC#4、AC#8）', 
     const ledger = new TaskLedger(storage);
     ledger.write(entry('a', 2).context, () => entry('a', 2));
     ledger.write(entry('b', 1).context, () => entry('b', 1));
+    // 订单库的本机记录：只计本账号在这个工作台的（别的工作台、别的账号的不计）
+    recordOrderCopy(storage, { userId: 'editor', teamId: 'team', appId: 'assets' }, 2);
+    recordOrderCopy(storage, { userId: 'editor', teamId: 'team', appId: 'other' }, 5);
+    recordOrderCopy(storage, { userId: 'admin', teamId: 'team', appId: 'assets' }, 7);
     const { controller, requests, typed } = controllerOf();
     requests.push(
       pending('op-upload', 'upload', 'a'),
@@ -271,6 +289,7 @@ describe('退出之前的拦截与核对（ADMIN-US-272 AC#1、AC#4、AC#8）', 
     expect(controller.reader.ownedWork).toHaveBeenCalledWith(workspace, 'editor');
     expect(effects()).toEqual([
       ['unpushed', expect.stringContaining('此设备有 1 项未推送的修改')],
+      ['orders', expect.stringContaining('此设备有 2 个未推送的订单操作')],
       ['owned', expect.stringContaining('你名下有 1 条进行中的分支、1 条进行中的变更请求')],
       ['unsent', '评论没有送达：退出后不会再发出'],
       ['tabs', '此浏览器有 2 个标签页开着工作台，确认后都会离开']

@@ -2,6 +2,10 @@
  * 汇总本地预演的证据（ADMIN-US-217），Nx 目标 `rxdb-admin-template:collect-evidence`（`-- --out <目录> [--force]`，默认
  * `deploy/evidence/local-preview-<日期>/`）：从 `.state/` 取各验收脚本最近一次的结果、发布记录与对部署地址跑的 e2e 记录，
  * 写成可以入库的 JSON（每个 AC 一份）与产品结构导出 `ac1-product-schema.sql`。
+ * ADMIN-US-270（D-39，本地版）的结果另以 `us270-` 开头，不与上面按 ADMIN-US-217 的 AC 编号的 `ac*-` 文件撞名：
+ * `us270-ac11-backup-drill.json`（`backup-drill` 的整库备份与恢复）、`us270-ac7-edge-resource.json` 与 `us270-growth.json`
+ * （`admin-collaboration:benchmark-edge` 与 `benchmark-growth` 的报告：两个基准只在设了 `BENCH_OUT` 时写报告，CI 的部署验收
+ * 把它指到 `.state/acceptance/benchmark-edge-<时刻>.json` 与 `benchmark-growth-<时刻>.json`；本机要收集时同样设好再跑）。
  * 输出目录：不存在或为空就直接写；非空时只有在 `deploy/evidence/` 之下并加 `--force` 才先清空再写，其余一律报错退出、
  * 不删任何东西（默认目录同一天重跑也是如此：已有证据不静默抹掉，见 `lib/evidence-target.mjs`）。
  * 先把要写的内容全部取到手，再动输出目录：缺哪项验收结果时，已有的证据原样留着。
@@ -26,6 +30,9 @@ async function latest(prefix) {
 }
 const readJson = async file => JSON.parse(await readFile(file, 'utf8'));
 const note = '本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据';
+/** 两个基准在自己起的临时容器（同一镜像的 PostgreSQL 与 edge-runtime）里跑，不打预演栈。 */
+const benchmarkNote =
+  '基准自己起的临时 PostgreSQL 与 edge-runtime 容器（与预演栈同一镜像）上的结果，⚠️ 不能替代真实部署环境的证据';
 /** 回滚演练里的浏览器冒烟（`smoke-<端>` 项目）：归到 AC#8。 */
 const isSmoke = run => run.kind === 'smoke' || run.args.some(arg => String(arg).startsWith('smoke-'));
 
@@ -54,7 +61,16 @@ async function main() {
       note,
       ...(await readJson(await latest('rollback-drill-'))),
       smokeRuns: runs.filter(isSmoke)
-    }
+    },
+    'us270-ac11-backup-drill.json': {
+      note: `${note}；逻辑备份恢复到同一服务器上的新库，不是平台的每日物理备份与按时间点恢复`,
+      ...(await readJson(await latest('backup-drill-')))
+    },
+    'us270-ac7-edge-resource.json': {
+      note: `${benchmarkNote}；托管平台的冷启动与 CPU 计量不在本地验证`,
+      ...(await readJson(await latest('benchmark-edge-')))
+    },
+    'us270-growth.json': { note: benchmarkNote, ...(await readJson(await latest('benchmark-growth-'))) }
   };
   const env = await loadEnv();
   const values = secretNames.filter(name => name !== 'ANON_KEY').map(name => [name, env[name]]);

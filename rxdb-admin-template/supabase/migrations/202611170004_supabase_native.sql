@@ -31,12 +31,14 @@ CREATE OR REPLACE FUNCTION admin_private.can_manage(wanted_team text, wanted_app
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT EXISTS (SELECT 1 FROM admin_private.memberships m WHERE m.team_id = wanted_team
     AND m.app_id = wanted_app AND m.user_id = auth.uid()::text AND m.can_read AND 'manage' = ANY (m.permissions))
+    AND admin_private.caller_verified()
 $$;
 -- 当前用户能否读私有频道 collab:<团队>:<应用>：可读成员才能订阅广播、读取与上报在线状态。
 CREATE OR REPLACE FUNCTION admin_private.can_read_topic(wanted_topic text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT EXISTS (SELECT 1 FROM admin_private.memberships m WHERE m.user_id = auth.uid()::text AND m.can_read
     AND 'collab:' || m.team_id || ':' || m.app_id = wanted_topic)
+    AND admin_private.caller_verified()
 $$;
 REVOKE ALL ON FUNCTION admin_private.can_manage(text, text), admin_private.can_read_topic(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION admin_private.can_manage(text, text), admin_private.can_read_topic(text) TO authenticated;

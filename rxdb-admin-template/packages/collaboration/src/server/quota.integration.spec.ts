@@ -1,28 +1,27 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
-import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import { CollaborationError, type Command, type Identity, type QuotaSettings } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { applyMigrations } from './migrate.js';
 import { defaultQuota } from './quota.js';
-import { installRealtime } from './realtime-fixture.js';
 import { CollaborationRepository } from './repository.js';
+import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
  * 工作台的配额与用量（ADMIN-US-248）在真实 PostgreSQL 上的证据：迁移加上的用量列由命令事务累加（版本行的存储、成员行的分支用量），命令路径
  * 读得到它们并按配额拒绝（云端零残留）；同一成员两条并发上传同时越过本人份额时只有一条成功；部署命令设置配额覆盖值、以部署身份写审计并推进
  * 修订号，之后的判定按新值；投影 `admin_workspaces` 带出用量与覆盖值。
  */
-const run = promisify(execFile);
-const container = `admin-quota-${randomUUID()}`;
+let db: TestDatabase;
 let pool: pg.Pool;
-let started = false;
 
-const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
+/** 用例之间会复用同一个称呼：邮箱带上标识的前缀，在认证服务的用户表里唯一（auth.users.email 有唯一约束）。 */
+const person = (name: string): Identity => {
+  const id = randomUUID();
+  return { id, email: `${name}-${id.slice(0, 8)}@example.test`, verified: true };
+};
 const scoped = (space: { teamId: string; appId: string }) => [space.teamId, space.appId];
 
 /** 一个新工作台，按给定的部署级配额：管理员加一名编辑者。 */
@@ -30,6 +29,8 @@ async function workbench(quota: Partial<QuotaSettings>) {
   const repository = new CollaborationRepository(pool, { quota: { ...defaultQuota, ...quota } });
   const admin = person('quota-admin');
   const editor = person('quota-editor');
+  // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，两名成员都登记为已验证
+  await registerUsers(db, [admin, editor]);
   const space = { teamId: randomUUID(), appId: 'assets' };
   await repository.initialize({ ...space, name: 'Quota', bootstrapKey: randomUUID(), admin, schema: assetSchema });
   const op = (who: Identity, data: Record<string, unknown>) =>
@@ -115,48 +116,12 @@ const rejection = async (work: Promise<unknown>) => {
 };
 
 beforeAll(async () => {
-  const password = randomUUID();
-  await run('docker', [
-    'run',
-    '--rm',
-    '-d',
-    '--name',
-    container,
-    '-e',
-    `POSTGRES_PASSWORD=${password}`,
-    '-p',
-    '127.0.0.1::5432',
-    'supabase/postgres:17.6.1.136'
-  ]);
-  started = true;
-  const { stdout } = await run('docker', ['port', container, '5432']);
-  const connection = {
-    host: '127.0.0.1',
-    port: Number(stdout.trim().split(':').at(-1)),
-    password,
-    database: 'postgres',
-    connectionTimeoutMillis: 2000
-  };
-  pool = new pg.Pool({ ...connection, user: 'postgres', max: 6 });
-  await vi.waitFor(
-    async () => {
-      await pool.query('SELECT 1');
-    },
-    { timeout: 45000, interval: 500 }
-  );
-  const superuser = new pg.Client({ ...connection, user: 'supabase_admin' });
-  await superuser.connect();
-  try {
-    await installRealtime(superuser);
-  } finally {
-    await superuser.end();
-  }
-  await applyMigrations(pool);
+  db = await startTestDatabase({ name: 'admin-quota' });
+  pool = db.pool;
 }, 120_000);
 
 afterAll(async () => {
-  await pool?.end();
-  if (started) await run('docker', ['rm', '-f', container]);
+  await db?.stop();
 });
 
 describe('配额与用量在 PostgreSQL 上（ADMIN-US-248）', () => {

@@ -6,7 +6,9 @@ export { followSessionAccount, type AccountFollowHandlers, type FollowedSession 
 export { mountAccount, type AccountMenuOptions } from './client/account-menu.js';
 export { carriesInvitation } from './client/invitation-link.js';
 export { mountLogin, type LoginPageOptions } from './client/login-page.js';
+// 订单页的登记（ADMIN-US-284）：三端 `space-pages.ts` 在首屏就读它
 export { loginUrl } from './client/login-url.js';
+export { ORDER_PAGE } from './client/order-page-entry.js';
 export { mountPushableBadge, type PushableBadgeModule, type PushableBadgeOptions } from './client/pushable-badge.js';
 export {
   recordFilterParam,

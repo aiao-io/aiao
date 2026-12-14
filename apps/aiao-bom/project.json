@@ -91,6 +91,8 @@
     },
     "spec-typecheck": {
       "executor": "nx:run-commands",
+      "dependsOn": ["^build", "^typecheck"],
+      "inputs": ["default", "^production"],
       "options": {
         "command": "tsc --project apps/aiao-bom/tsconfig.spec.json --noEmit"
       }

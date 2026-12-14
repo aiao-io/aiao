@@ -67,7 +67,7 @@ D-25、D-26 里下面几项按评审推荐写成，故事已按它们改写；�
 
 ## 故事改动清单
 
-2026-12-01～02 已按本清单改写完毕：各故事背景首条写明改了什么，旧 AC 连续性对照表的锚点与 ADMIN-US-227 的 testid 登记表同批更新。处置分五种：保留（只把「空间」读作工作台，或改几处措辞）、改写（AC 要改）、并入（内容移到另一条）、新增、不交付。不交付的故事照 [ADMIN-US-260](../stories/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md) 的先例标 Blocked，正文首段写明由 D-25 取消、本轮不交付，编号不复用，文件保留以免断链。改写已 `Done` 故事的 AC 时，按 [CONVENTIONS](../CONVENTIONS.md) 在接替故事交付的同一个 PR 里于原 AC 旁注明。
+2026-12-01～02 已按本清单改写完毕：各故事背景首条写明改了什么，旧 AC 连续性对照表的锚点与 ADMIN-US-227 的 testid 登记表同批更新。处置分五种：保留（只把「空间」读作工作台，或改几处措辞）、改写（AC 要改）、并入（内容移到另一条）、新增、不交付。不交付的故事照 [ADMIN-US-260](../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md) 的先例标 Blocked，正文首段写明由 D-25 取消、本轮不交付，编号不复用，文件保留以免断链。这四条不交付的故事与 ADMIN-US-260 之后按 [D-38](../decisions.md#d-38撤回受阻的五条故事并归档) 撤回，移入 `archive/collaboration/`。改写已 `Done` 故事的 AC 时，按 [CONVENTIONS](../CONVENTIONS.md) 在接替故事交付的同一个 PR 里于原 AC 旁注明。
 
 ### ADMIN-EPIC-006 显式同步与外壳同步工作台
 
@@ -98,13 +98,13 @@ D-25、D-26 里下面几项按评审推荐写成，故事已按它们改写；�
 | [ADMIN-US-241](../stories/collaboration/ADMIN-US-241-role-presets-member-management.md)          | 改写   | 入口为「成员与权限」；我的角色改在账号菜单显示                                                                                                                                                                       |
 | [ADMIN-US-242](../stories/collaboration/ADMIN-US-242-role-based-visibility.md)                   | 改写   | 功能权限表去掉「适用空间」一列；登记设置组的四个入口                                                                                                                                                                 |
 | [ADMIN-US-243](../stories/collaboration/ADMIN-US-243-space-settings-protection-stages.md)        | 改写   | 改为「主干保护」入口；三档改为无需审核、需要审核、多级审批；默认档由可信初始化给出；删去直接推送相关的 AC                                                                                                            |
-| [ADMIN-US-244](../stories/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md)         | 不交付 | 自助创建取消；其中主动退出与退出时的不变式并入 ADMIN-US-272                                                                                                                                                          |
+| [ADMIN-US-244](../archive/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md)         | 不交付 | 自助创建取消；其中主动退出与退出时的不变式并入 ADMIN-US-272                                                                                                                                                          |
 | [ADMIN-US-245](../stories/collaboration/ADMIN-US-245-role-based-invite-landing-card.md)          | 改写   | 拆成「邀请成员」「邀请记录」两个入口；落地卡片显示工作台名；预览读取函数与拒绝邀请命令的独立安全评审保留（原属 D-21）                                                                                                |
 | [ADMIN-US-246](../stories/collaboration/ADMIN-US-246-entity-space-declaration-schema-rollout.md) | 改写   | 改为「实体接入工作台」，是本机库下线的前提；planning 夹具在这里登记为工作台实体                                                                                                                                      |
 | [ADMIN-US-247](../stories/collaboration/ADMIN-US-247-team-space-search-dashboard.md)             | 改写   | 改为「工作台的搜索、概览与命令面板」，是本机库下线的前提，去掉「价值待证」（V8 已通过）                                                                                                                              |
 | [ADMIN-US-248](../stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md)             | 改写   | 标题改为「工作台规模、配额与保留」，用量区挪到设置组第五项 `/usage`；删去直接推送与个人空间的条目                                                                                                                    |
 | [ADMIN-US-259](../stories/collaboration/ADMIN-US-259-space-audit-log.md)                         | 保留   | 改名「审计日志」                                                                                                                                                                                                     |
-| [ADMIN-US-271](../stories/collaboration/ADMIN-US-271-space-rename-archive-restore.md)            | 不交付 | 工作台不提供改名、归档与恢复                                                                                                                                                                                         |
+| [ADMIN-US-271](../archive/collaboration/ADMIN-US-271-space-rename-archive-restore.md)            | 不交付 | 工作台不提供改名、归档与恢复                                                                                                                                                                                         |
 | [ADMIN-US-272](../stories/collaboration/ADMIN-US-272-leave-space-succession.md)                  | 改写   | 改为「退出工作台与接任」，接住 ADMIN-US-244 的退出部分                                                                                                                                                               |
 
 ### ADMIN-EPIC-008 分支与工作树
@@ -121,7 +121,7 @@ D-25、D-26 里下面几项按评审推荐写成，故事已按它们改写；�
 
 | 故事                                                                                                  | 处置   | 要改的内容                                                                                                          |
 | ----------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------- |
-| [ADMIN-US-261](../stories/collaboration/ADMIN-US-261-direct-push-to-main.md)                          | 不交付 | 直接推送取消；「对自己已推送的分支合并到主干」并入 ADMIN-US-262                                                     |
+| [ADMIN-US-261](../archive/collaboration/ADMIN-US-261-direct-push-to-main.md)                          | 不交付 | 直接推送取消；「对自己已推送的分支合并到主干」并入 ADMIN-US-262                                                     |
 | [ADMIN-US-262](../stories/collaboration/ADMIN-US-262-one-step-submit-request-merge.md)                | 改写   | 加入无需审核档的一键「合并到主干」（自 ADMIN-US-261 并入）；入口在「我的修改」页与分支菜单                          |
 | [ADMIN-US-263](../stories/collaboration/ADMIN-US-263-single-screen-review-merge-checklist.md)         | 保留   | 缺人时的出路「改用直接推送」改为「改为无需审核」                                                                    |
 | [ADMIN-US-264](../stories/collaboration/ADMIN-US-264-keep-approvals-on-clean-advance.md)              | 保留   | 「改为直接推送时随之关闭」读作无需审核                                                                              |
@@ -132,7 +132,7 @@ D-25、D-26 里下面几项按评审推荐写成，故事已按它们改写；�
 
 | 故事                                                                                            | 处置   | 要改的内容                                                                                                                       |
 | ----------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| [ADMIN-US-266](../stories/collaboration/ADMIN-US-266-personal-space.md)                         | 不交付 | 没有个人空间                                                                                                                     |
+| [ADMIN-US-266](../archive/collaboration/ADMIN-US-266-personal-space.md)                         | 不交付 | 没有个人空间                                                                                                                     |
 | [ADMIN-US-267](../stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md) | 改写   | 改为「本机工作台库下线」：以 ADMIN-US-246、247、268 交付为前提，不迁移旧数据（不打开、不迁移、不删除），三端应用用例改跑全栈基座 |
 | [ADMIN-US-268](../stories/collaboration/ADMIN-US-268-backup-restore-cloud-reconcile.md)         | 改写   | 改为工作台的备份恢复与云端对账，是本机库下线的前提（V9 已通过）；D-29 再收窄为未推送修改的可读导出与从云端重建，不提供文件恢复   |
 

@@ -121,7 +121,7 @@ D-32 之后历史并进「我的修改」页的历史页签（[ADMIN-US-276](ADM
 - 恢复的独占段沿用 `TeamTasks.guarded()` 的「切换」操作：另一个标签页的遮罩写「正在切换分支」，没有恢复专用的文字（`SpaceOperation` 另有故事在改）。
 - 功能权限表里 `restore-version` 的命令仍只登记 `task`：恢复改为纯本机后，安全边界是推送时的登记与上传；加登记上传要在 `e2e/shell/role-bypass.spec.ts` 补一条探针，本故事的绕过界面负例写在新用例里（登记分支与带登记的上传）。
 - AC#5「数据模式不认识」：全栈里造不出本应用不认识的实体或字段的主干版本（服务端按数据模式校验写入），只在 `controller.spec.ts`（提示）与平台的 `incompatible_schema` 结果上覆盖。
-- 未做：已被接替的分支「更新前的历史」入口（随 ADMIN-US-256、ADMIN-US-257）；工作树占用下的停用（C11，随 ADMIN-US-260）；一万条记录规模下恢复的耗时基准。
+- 未做：已被接替的分支「更新前的历史」入口（随 ADMIN-US-256、ADMIN-US-257）；工作树占用下的停用（C11，原随 ADMIN-US-260；260 已撤回（[D-38](../../decisions.md#d-38撤回受阻的五条故事并归档)），不再需要）；一万条记录规模下恢复的耗时基准。
 - 旧用例 `e2e/collaboration.spec.ts` 的两条恢复用例要改到新入口，改完之前这两条会失败：主流程那条恢复的是此设备主干的最新版本，现在入口停用，改为断言停用原因、再恢复更早的一个版本；「恢复历史版本」那条改点「恢复到此版本」并在确认框里确认，分支名与变更请求标题改为「恢复到 合并：第一版」。
 
 ## 交付阶段
@@ -158,7 +158,7 @@ D-32 之后历史并进「我的修改」页的历史页签（[ADMIN-US-276](ADM
 - **只读成员与功能权限表**。在 [ADMIN-US-242](ADMIN-US-242-role-based-visibility.md) 的 `space-features.ts` 里登记：历史页的菜单与路由需要 `read`；「恢复到此版本」需要 `edit`（C08；功能权限表不再有「适用空间」一列，C12）；恢复入口无权时隐藏，对应的服务端命令是登记分支与上传版本，负例标题对应 AC#8。入口按这张表显隐，内核在第 1 步再判一次；这两处都是界面层。安全边界在服务端：没有 `edit` 的会话登记分支与上传版本被 `authorize()` 拒绝（`server/access.ts`）。
 - **离线**。时间线、版本改动与对比都要读云端；离线时只显示本次会话已读到的内容（`CommitHistory` 与 `client/content-cache.ts` 的内存缓存），其余入口停用并写明原因。恢复是本机动作，离线可用，目标是否在本机由平台 `restore()` 的返回值裁决。
 - **规模**。恢复把整库与目标版本的差异写进工作树，万级记录下的耗时没有数据，[ADMIN-US-248](ADMIN-US-248-space-scale-quota-retention.md) 的基准里也没有这一档，由本故事自己测：交付时在 sqlite-wasm 加 IndexedDB 上对 1 万条记录的差异测一次恢复的耗时，结果与复验命令写进验收证据；超过 ADMIN-US-226 V2 给拉取定的同一门槛（p95 3 秒）时，确认框写明差异的条数与可能需要较长时间，遮罩显示进行中。单个版本上限是协作包的两条限制，不是平台限制：`records.ts` 的 `maxChanges`（10000 项）与 `commit.ts` 的 `requestBodyLimit`（单个请求体 4 MiB）；差异超过它们时，推送按 ADMIN-US-229 的超限分批处理，本故事不另设上限。
-- **工作树内**（C11）。历史页在工作树标签页里同样可读，浏览与对比照常；「尚未拉取」按 ADMIN-US-230 记在本机记录里的本机主干头判定。恢复要切到主干镜像并新建分支，工作树里不能切换与新建分支，恢复入口停用但可聚焦，原因与 [ADMIN-US-260](ADMIN-US-260-worktree-parallel-editing-management.md) 动作表里「恢复到此版本」一行一致（回主工作树操作），并带「在主工作树打开此页面」。两条故事谁后交付由谁补这一处与对应用例。
+- **工作树内**（C11）。历史页在工作树标签页里同样可读，浏览与对比照常；「尚未拉取」按 ADMIN-US-230 记在本机记录里的本机主干头判定。恢复要切到主干镜像并新建分支，工作树里不能切换与新建分支，恢复入口停用但可聚焦，原因与 [ADMIN-US-260](../../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md) 动作表里「恢复到此版本」一行一致（回主工作树操作），并带「在主工作树打开此页面」。ADMIN-US-260 已撤回（D-38），Admin 不开工作树，本条不再适用，不补这一处与对应用例。
 - **现有证据**。「在主干版本处建分支再 `restore()` 到更早的版本」已有浏览器级证据（`e2e/collaboration.spec.ts` 的「恢复历史版本」用例，sqlite-wasm 加 IndexedDB），本故事不新增需在 ADMIN-US-226 验证的假设；该用例随本故事改到新入口与新落点，登记进 ADMIN-US-228 的迁移清单。
 - **三端对称**。历史页、对比面板与恢复确认框是协作包里的一份原生 DOM，数据与命令经 ADMIN-US-227 的内核，三端沿用 ADMIN-US-237 的分区宿主，不各写一份。testid：页面 `history-page`（D-32 起是「我的修改」页历史页签的左栏），位置选择器 `history-position`（随 D-32 取消，见 ADMIN-US-276），行 `history-row`（带 `data-version-id`、`data-pulled`、`data-kind`，取值 `merge`、`branch`），动作 `history-compare`、`history-restore`，对比结果 `history-compare-result`，确认框 `history-restore-confirm`；「我的修改」页历史页签的内容 `my-changes-history`（页签本身由 ADMIN-US-231 登记），待拉取一组沿用 ADMIN-US-231 的 `my-changes-incoming`，本故事加上本分支与主干两组 `my-changes-history-group`（带 `data-group`：`branch`、`main`），行沿用 `history-row`，跳转 `my-changes-history-open`（随 D-32 取消）；登记进 ADMIN-US-227 的契约。停用的入口用 `aria-disabled` 加原因。文案进 `messages.ts` 的词条目录。
 
@@ -201,7 +201,7 @@ D-32 之后历史并进「我的修改」页的历史页签（[ADMIN-US-276](ADM
 - 前置：[ADMIN-US-235 合并之后的本机落地](ADMIN-US-235-after-merge-local-landing.md)（合并后的结果提示经同一个 `versionLabel()`）
 - 前置：[ADMIN-US-227 同步工作台内核、三端同名绑定与顶栏同步组](ADMIN-US-227-sync-workbench-kernel-bindings-header.md)
 - 前置：[ADMIN-US-237 进入共享工作台、路由与上下文恢复](ADMIN-US-237-space-switcher-routes-restore.md)（历史页的地址 `/history`）
-- 相关：[ADMIN-US-260 工作树：为另一条分支开独立编辑位并集中管理](ADMIN-US-260-worktree-parallel-editing-management.md)（工作树内恢复入口停用）
+- 相关：[ADMIN-US-260 工作树：为另一条分支开独立编辑位并集中管理](../../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（工作树内恢复入口停用）
 - 相关：[ADMIN-US-253 分支管理：列表、改名、归档、恢复与删除](ADMIN-US-253-branch-management.md)、[ADMIN-US-254 团队分支：看见同事在改什么，并能移交](ADMIN-US-254-team-branches-transfer.md)（分支列表与净改动）、[ADMIN-US-255 看得懂的差异与冲突处理](ADMIN-US-255-readable-diff-conflict-resolution.md)（差异的呈现）、[ADMIN-US-259 审计日志](ADMIN-US-259-space-audit-log.md)、[ADMIN-US-262 一步送审与请求合并](ADMIN-US-262-one-step-submit-request-merge.md)（无需审核时的一键「合并到主干」）、[ADMIN-US-275 压缩合并](ADMIN-US-275-squash-merge-single-parent-main.md)（主干版本只有单父，升级前的合并版本保持原样）
 - 旧故事：[ADMIN-US-221 团队任务草稿落在 RxDB 工作树](ADMIN-US-221-task-drafts-on-working-tree.md)（AC#5 恢复落在工作树，保留）、[ADMIN-US-218 差量提交与有界命令成本](ADMIN-US-218-delta-commits-bounded-cost.md)
 - 平台能力：[US-306 工作树与提交操作](../../../../requirements/stories/collaboration/US-306-working-tree-commits.md)（`status()`）

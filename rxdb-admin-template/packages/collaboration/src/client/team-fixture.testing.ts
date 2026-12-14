@@ -52,6 +52,8 @@ interface GrantsServer {
 /**
  * 团队库连授权来源用的桩会话（ADMIN-US-224）：客户端只像团队项目那样有 `rxdb_caller_grants()`（产品迁移），
  * 别的 RPC 一律按「服务端没部署」应答，表访问与频道直接报错；每一次请求都记在 `requests`。
+ * 授权函数与产品迁移对邮箱已验证的调用者的应答相同：这个团队应用的那一行，加上调用者自己的个人分区 `user:<令牌主体>`
+ * （read 与 edit，ADMIN-US-285 用户端的购物车用它），按作用域排序。管理端只按团队应用判定，个人分区那一行不该改变任何结果。
  *
  * @param scope - 团队库的作用域：授权函数交出这个团队应用的那一行
  * @param permissions - 调用者在这个团队应用上的权限；`set()` 改它，模拟服务端调整成员权限
@@ -75,7 +77,14 @@ export function grantsSession(
         error: { code: 'PGRST202', message: 'Could not find the function public.rxdb_caller_grants' },
         status: 404
       }
-    : { data: [{ scope: teamAccessScope(scope), permissions: granted }], error: null, status: 200 };
+    : {
+        data: [
+          { scope: teamAccessScope(scope), permissions: granted },
+          { scope: `user:${server.subject ?? scope.userId}`, permissions: ['read', 'edit'] }
+        ],
+        error: null,
+        status: 200
+      };
   const client = {
     supabaseUrl: teamIdentity(scope).scope,
     rpc: async (name: string) => {

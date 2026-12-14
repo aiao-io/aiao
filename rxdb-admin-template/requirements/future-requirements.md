@@ -46,7 +46,7 @@ Admin 模板通用能力：
 
 ### 同步、空间与分支体验重做移出本轮的候选
 
-[ADMIN-EPIC-006](epics/ADMIN-EPIC-006.md)～[ADMIN-EPIC-010](epics/ADMIN-EPIC-010.md) 立项时明确不做、留作候选的能力；取舍理由见[实施计划](plans/sync-workbench-redesign-tasks.md#已考虑并否决的做法)与各故事的 Out of Scope。原候选里的自助创建团队、主干版本时间线与两版本对比已分别立项为 [ADMIN-US-244](stories/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md) 与 [ADMIN-US-258](stories/collaboration/ADMIN-US-258-version-history-compare-restore.md)；2026-12-01 的 [D-25](decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 废除空间之后，ADMIN-US-244 不交付，下列候选里与空间有关的几条相应改写。
+[ADMIN-EPIC-006](epics/ADMIN-EPIC-006.md)～[ADMIN-EPIC-010](epics/ADMIN-EPIC-010.md) 立项时明确不做、留作候选的能力；取舍理由见[实施计划](plans/sync-workbench-redesign-tasks.md#已考虑并否决的做法)与各故事的 Out of Scope。原候选里的自助创建团队、主干版本时间线与两版本对比已分别立项为 [ADMIN-US-244](archive/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md) 与 [ADMIN-US-258](stories/collaboration/ADMIN-US-258-version-history-compare-restore.md)；2026-12-01 的 [D-25](decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 废除空间之后，ADMIN-US-244 不交付，下列候选里与空间有关的几条相应改写。
 
 - 数据范围级的账号差异：不同账号看到不同记录或字段。本轮的差异只到协作动作与菜单页面级，D-25 之后也没有拆空间这条出路，需要隔离数据时各自部署一套；要做需要新的授权模型，并让提交通道支持按分区下发。
 - 私有分支：已推送的分支对工作台内有查看权的成员可读（D-24）。要做私有分支，提交需记所属分支，并收紧全部读面。
@@ -54,7 +54,7 @@ Admin 模板通用能力：
 - 勾选式部分推送与逐条放弃：推送与放弃都作用于当前位置的全部修改；与上面的记录级部分提交是同一件事。平台没有选择性提交（根 epic-006 的非目标已裁决），本轮只为超过单个版本上限的修改立「超限拆分」。
 - 行级「未推送」标记：等平台给三端 `EntityList` 行装饰位；本轮信息在「我的修改」页与侧栏徽标。
 - 合进主干以外的分支：变更请求第一期只合入主干（D-25）。出现「先汇总再进主干」的实际场景时立项，届时要引入分支级的合入权，放宽分支版本单父的约束并改合并基。
-- 工作树内拉取与更新分支：等平台支持在可写检出位里导入提交；本轮回主工作树处理。为同事的分支或此设备尚未取回的分支新建工作树同样不在本轮（ADMIN-US-260）。
+- 工作树内拉取与更新分支、为同事的分支或此设备尚未取回的分支新建工作树：不再是候选。ADMIN-US-260 已按 [D-38](decisions.md#d-38撤回受阻的五条故事并归档) 撤回并归档，Admin 不提供工作树。
 - 基于同事的分支新建分支、多人共写同一条分支。
 - 同屏并排对比两条分支的完整数据。
 - 更细的恢复：只恢复选中的几条记录，或只撤销某一个版本而保留其后的版本；本轮恢复是整体回到某个主干版本（ADMIN-US-258）。

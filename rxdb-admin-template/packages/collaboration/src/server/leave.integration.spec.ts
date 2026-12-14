@@ -1,15 +1,12 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
-import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import { CollaborationError, type Command, type Identity, type Permission } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { applyMigrations } from './migrate.js';
-import { installRealtime } from './realtime-fixture.js';
 import { CollaborationRepository } from './repository.js';
+import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
  * 退出工作台（ADMIN-US-272）在真实 PostgreSQL 上的证据：退出命令走仓储的命令事务（治理行排他锁、按成员计数的读取、写回与广播），
@@ -17,11 +14,9 @@ import { CollaborationRepository } from './repository.js';
  * 分支与变更请求不计入），没有时不写；撤权事件随同一事务广播；退出者经只读投影再也读不到成员表与通知。唯一的管理员不先接任即退出、
  * 只剩本人一名成员时退出都被拒，成员表与审计不变；先把编辑者设为管理员再退出则两条依次生效。
  */
-const run = promisify(execFile);
-const container = `admin-leave-${randomUUID()}`;
+let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
-let started = false;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
 const topic = (workspace: { teamId: string; appId: string }) => `collab:${workspace.teamId}:${workspace.appId}`;
@@ -29,6 +24,8 @@ const topic = (workspace: { teamId: string; appId: string }) => `collab:${worksp
 /** 一个新工作台：管理员加上 `others` 里按角色预设加入的成员（自定义权限加入之后由管理员改）。 */
 async function workbench(admin: Identity, others: readonly [Identity, readonly Permission[]][] = []) {
   const space = { teamId: randomUUID(), appId: 'assets' };
+  // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，工作台的成员都登记为已验证
+  await registerUsers(db, [admin, ...others.map(([who]) => who)]);
   await repository.initialize({ ...space, name: 'Leave', bootstrapKey: randomUUID(), admin, schema: assetSchema });
   const op = (who: Identity, data: Record<string, unknown>) =>
     repository.operation(who, space.teamId, space.appId, { operationId: randomUUID(), ...data } as Command);
@@ -147,49 +144,13 @@ const rejection = async (work: Promise<unknown>) => {
 };
 
 beforeAll(async () => {
-  const password = randomUUID();
-  await run('docker', [
-    'run',
-    '--rm',
-    '-d',
-    '--name',
-    container,
-    '-e',
-    `POSTGRES_PASSWORD=${password}`,
-    '-p',
-    '127.0.0.1::5432',
-    'supabase/postgres:17.6.1.136'
-  ]);
-  started = true;
-  const { stdout } = await run('docker', ['port', container, '5432']);
-  const connection = {
-    host: '127.0.0.1',
-    port: Number(stdout.trim().split(':').at(-1)),
-    password,
-    database: 'postgres',
-    connectionTimeoutMillis: 2000
-  };
-  pool = new pg.Pool({ ...connection, user: 'postgres', max: 6 });
-  await vi.waitFor(
-    async () => {
-      await pool.query('SELECT 1');
-    },
-    { timeout: 45000, interval: 500 }
-  );
-  const superuser = new pg.Client({ ...connection, user: 'supabase_admin' });
-  await superuser.connect();
-  try {
-    await installRealtime(superuser);
-  } finally {
-    await superuser.end();
-  }
-  await applyMigrations(pool);
+  db = await startTestDatabase({ name: 'admin-leave' });
+  pool = db.pool;
   repository = new CollaborationRepository(pool);
 }, 120_000);
 
 afterAll(async () => {
-  await pool?.end();
-  if (started) await run('docker', ['rm', '-f', container]);
+  await db?.stop();
 });
 
 describe('退出工作台在 PostgreSQL 上（ADMIN-US-272）', () => {

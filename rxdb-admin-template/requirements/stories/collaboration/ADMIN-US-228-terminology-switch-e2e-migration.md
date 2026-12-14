@@ -171,7 +171,7 @@ capabilities: []
 - 前置（按术语表重写旧界面，步骤二等它们合入）：[ADMIN-US-229 顶栏显式推送](ADMIN-US-229-explicit-push.md)、[ADMIN-US-230 顶栏显式拉取](ADMIN-US-230-explicit-pull-visible.md)（另交付主干版本说明的格式化函数）、[ADMIN-US-237 进入共享工作台、路由与上下文恢复](ADMIN-US-237-space-switcher-routes-restore.md)、[ADMIN-US-238 实体页](ADMIN-US-238-team-space-entity-pages.md)、[ADMIN-US-249 工作分支与分支芯片](ADMIN-US-249-working-branch-and-branch-chip.md)
 - 边界相邻：[ADMIN-US-241 角色预设与成员管理](ADMIN-US-241-role-presets-member-management.md)、[ADMIN-US-243 主干保护：三档与审批阶段配置](ADMIN-US-243-space-settings-protection-stages.md)、[ADMIN-US-263 审核一屏完成](ADMIN-US-263-single-screen-review-merge-checklist.md)
 - 阶段 1 原样保留、之后改写的界面：[ADMIN-US-255 看得懂的差异与冲突处理](ADMIN-US-255-readable-diff-conflict-resolution.md)（采用来源、保留目标、自定义）、[ADMIN-US-258 版本历史、对比与恢复](ADMIN-US-258-version-history-compare-restore.md)（历史分区）、[ADMIN-US-262 一步送审与请求合并](ADMIN-US-262-one-step-submit-request-merge.md)（创建或查看变更请求的旧入口）
-- 英文用词「Main worktree」的使用方：[ADMIN-US-260 工作树](ADMIN-US-260-worktree-parallel-editing-management.md)
+- 英文用词「Main worktree」的原定使用方：[ADMIN-US-260 工作树](../../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（已随 [D-38](../../decisions.md#d-38撤回受阻的五条故事并归档) 撤回归档）
 - 阶段 1 由 ADMIN-US-238 留在实体页上方、阶段 2 才移走的旧入口：[ADMIN-US-231 我的修改](ADMIN-US-231-sync-center.md)、[ADMIN-US-232 需要处理](ADMIN-US-232-needs-attention-divergence-uncertain-session.md)、[ADMIN-US-239 首次载入、离线浏览与从本机数据导入](ADMIN-US-239-first-load-offline-import-local.md)
 - 改写现有用例的其他故事：[ADMIN-US-252 离线开工](ADMIN-US-252-offline-start.md)（主流程的离线一步）、[ADMIN-US-233 权限变化的即时反馈](ADMIN-US-233-permission-change-feedback.md)（降权与撤权两条）、[ADMIN-US-217 协作服务生产部署与运维闭环](ADMIN-US-217-production-deployment-operations.md)（smoke 承载的 AC#8）
 - 词条运行时与门禁的来源：[ADMIN-US-003 完整客户端国际化接入](../platform/ADMIN-US-003-client-i18n.md)

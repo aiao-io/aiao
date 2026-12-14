@@ -1,0 +1,661 @@
+{
+  "allowedRestoreFailures": [
+    {
+      "extension": "pg_cron",
+      "schema": "cron",
+      "reason": "pg_cron 只能建在 cron.database_name 指定的库（postgres）里，恢复库里建扩展报 can only create extension in database；作业定义随之不恢复"
+    },
+    {
+      "extension": "pg_net",
+      "schema": "net",
+      "reason": "pg_net 的后台进程只服务 pg_net.database_name 指定的库（postgres）；恢复库里没建成时，net 下的请求队列与响应表随之不恢复"
+    }
+  ],
+  "at": "2026-12-13T21:07:03.508Z",
+  "backup": {
+    "snapshot": "0000002C-000000D9-1",
+    "digestSeconds": 0.031
+  },
+  "backupSeconds": 0.148,
+  "checks": {
+    "drillCompleted": true,
+    "backupHasData": true,
+    "digestCoversScope": true,
+    "dumpReadable": true,
+    "restoreErrorsAllowed": true,
+    "restoredMatchesBackup": true,
+    "sequencesMatch": true,
+    "restoreDatabaseDropped": true,
+    "dumpFileRemoved": true
+  },
+  "cleanup": {
+    "restoreDatabaseDropped": true,
+    "dumpFileRemoved": true,
+    "keptDump": null,
+    "errors": []
+  },
+  "dumpBytes": 736919,
+  "kind": "backup-drill",
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据；逻辑备份恢复到同一服务器上的新库，不是平台的每日物理备份与按时间点恢复",
+  "release": "r20261213-203429-ab5cb93",
+  "restore": {
+    "exitCode": 0,
+    "ignoredReported": 0,
+    "allowedErrors": [],
+    "unexpectedErrors": [],
+    "notices": [],
+    "warnings": [],
+    "unparsed": []
+  },
+  "restoreDatabase": "admin_restore_drill",
+  "restoreSeconds": 0.776,
+  "rowCount": 73,
+  "scope": {
+    "schemas": ["public", "admin_private"],
+    "tables": ["auth.users", "auth.identities"]
+  },
+  "sequenceCount": 15,
+  "sequences": {
+    "admin_private.candidates_seq_seq": {
+      "backup": "62",
+      "restored": "62",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.comments_seq_seq": {
+      "backup": "221",
+      "restored": "221",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.commits_seq_seq": {
+      "backup": "201",
+      "restored": "201",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.customer_order_number": {
+      "backup": null,
+      "restored": null,
+      "restoredMatchesBackup": true
+    },
+    "admin_private.invitations_seq_seq": {
+      "backup": "111",
+      "restored": "111",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.memberships_seq_seq": {
+      "backup": "190",
+      "restored": "190",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.notifications_seq_seq": {
+      "backup": "10126",
+      "restored": "10126",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.prs_seq_seq": {
+      "backup": "47",
+      "restored": "47",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.reviews_seq_seq": {
+      "backup": "33",
+      "restored": "33",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.task_comparisons_seq_seq": {
+      "backup": null,
+      "restored": null,
+      "restoredMatchesBackup": true
+    },
+    "admin_private.tasks_seq_seq": {
+      "backup": "60",
+      "restored": "60",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.threads_seq_seq": {
+      "backup": "215",
+      "restored": "215",
+      "restoredMatchesBackup": true
+    },
+    "public.admin_audit_seq_seq": {
+      "backup": "50712",
+      "restored": "50712",
+      "restoredMatchesBackup": true
+    },
+    "public.rxdb_change_history_id_seq": {
+      "backup": "2",
+      "restored": "2",
+      "restoredMatchesBackup": true
+    },
+    "public.rxdb_change_id_seq": {
+      "backup": "2",
+      "restored": "2",
+      "restoredMatchesBackup": true
+    }
+  },
+  "source": {
+    "database": "postgres",
+    "user": "supabase_admin",
+    "format": "pg_dump --format=custom（同一快照上算摘要）"
+  },
+  "steps": [
+    {
+      "name": "备份：导出快照、pg_dump 整库、同一快照上算摘要",
+      "seconds": 0.295
+    },
+    {
+      "name": "建恢复库 admin_restore_drill（template0）",
+      "seconds": 0.214
+    },
+    {
+      "name": "恢复：pg_restore",
+      "seconds": 0.776
+    },
+    {
+      "name": "恢复库上算摘要",
+      "seconds": 0.134
+    },
+    {
+      "name": "清理：删除 admin_restore_drill 与备份文件",
+      "seconds": 0.328
+    }
+  ],
+  "tableCount": 45,
+  "tables": {
+    "admin_private.audit_archive": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.candidates": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.cart_keys": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.cart_limits": {
+      "backup": {
+        "rows": 1,
+        "md5": "586fe0ca197b2ba4d6dd5b915b8bd833"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "586fe0ca197b2ba4d6dd5b915b8bd833"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.cart_writes": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.checkout_limits": {
+      "backup": {
+        "rows": 1,
+        "md5": "36ac1e5a0591883fb6688a6d96a01106"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "36ac1e5a0591883fb6688a6d96a01106"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.checkout_placements": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.comments": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.commit_changes": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.commits": {
+      "backup": {
+        "rows": 1,
+        "md5": "417fd317b8d9b620f71ddbc1e69bbcf4"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "417fd317b8d9b620f71ddbc1e69bbcf4"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.invitations": {
+      "backup": {
+        "rows": 1,
+        "md5": "b2d1f0b0fe322ae093e1755388733e76"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "b2d1f0b0fe322ae093e1755388733e76"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.memberships": {
+      "backup": {
+        "rows": 1,
+        "md5": "08b0021c4e4b96d4e00e5fe44d59321e"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "08b0021c4e4b96d4e00e5fe44d59321e"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.notifications": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.operations": {
+      "backup": {
+        "rows": 1,
+        "md5": "6e01b771683ea0c50df418f7ff53482f"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "6e01b771683ea0c50df418f7ff53482f"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.order_limits": {
+      "backup": {
+        "rows": 1,
+        "md5": "8a4d9b9ae22ccf117c0e004eb4b89ef2"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "8a4d9b9ae22ccf117c0e004eb4b89ef2"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.order_receipts": {
+      "backup": {
+        "rows": 1,
+        "md5": "dd61fb8ffabcbde733eb9066e1c65320"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "dd61fb8ffabcbde733eb9066e1c65320"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.policies": {
+      "backup": {
+        "rows": 1,
+        "md5": "8b7662dacaf626b2c49ff7383e63b483"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "8b7662dacaf626b2c49ff7383e63b483"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.prs": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.record_keys": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.refs": {
+      "backup": {
+        "rows": 1,
+        "md5": "6b5b92cd39b1587799e23f4c9b5c3491"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "6b5b92cd39b1587799e23f4c9b5c3491"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.reviews": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.schemas": {
+      "backup": {
+        "rows": 1,
+        "md5": "8ef4a200cf34e682f45b8f7c5262f791"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "8ef4a200cf34e682f45b8f7c5262f791"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.task_comparisons": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.task_states": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.tasks": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.threads": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.workspaces": {
+      "backup": {
+        "rows": 1,
+        "md5": "15a7a1974d2bba3d44a84915da383ff8"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "15a7a1974d2bba3d44a84915da383ff8"
+      },
+      "restoredMatchesBackup": true
+    },
+    "auth.identities": {
+      "backup": {
+        "rows": 22,
+        "md5": "fad2251532de6eecfa0a25130a8777fd"
+      },
+      "restored": {
+        "rows": 22,
+        "md5": "fad2251532de6eecfa0a25130a8777fd"
+      },
+      "restoredMatchesBackup": true
+    },
+    "auth.users": {
+      "backup": {
+        "rows": 22,
+        "md5": "3c561cb628f1da61fda5641dc0272f1a"
+      },
+      "restored": {
+        "rows": 22,
+        "md5": "3c561cb628f1da61fda5641dc0272f1a"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.admin_audit": {
+      "backup": {
+        "rows": 2,
+        "md5": "9174d293721cc3e3af750db27859d0fa"
+      },
+      "restored": {
+        "rows": 2,
+        "md5": "9174d293721cc3e3af750db27859d0fa"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.admin_changes": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.admin_order_items": {
+      "backup": {
+        "rows": 1,
+        "md5": "f489f8cca2ebe3c5c4d63a859042fbef"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "f489f8cca2ebe3c5c4d63a859042fbef"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.admin_orders": {
+      "backup": {
+        "rows": 1,
+        "md5": "9a7fa4d9d2a956667687428989fe285f"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "9a7fa4d9d2a956667687428989fe285f"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.admin_shared": {
+      "backup": {
+        "rows": 1,
+        "md5": "85d1f14b0437d7b01e58d5068eb392d9"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "85d1f14b0437d7b01e58d5068eb392d9"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.admin_workspace_versions": {
+      "backup": {
+        "rows": 1,
+        "md5": "690996512617ed167dc92c4fc64d0161"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "690996512617ed167dc92c4fc64d0161"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.published_catalog_items": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.rxdb_backend": {
+      "backup": {
+        "rows": 1,
+        "md5": "7849e18ec78040ec0230b9e310d6c522"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "7849e18ec78040ec0230b9e310d6c522"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.rxdb_branch": {
+      "backup": {
+        "rows": 1,
+        "md5": "a857f7b0997612f9c2b83b5ea15eda39"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "a857f7b0997612f9c2b83b5ea15eda39"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.rxdb_branch_owner": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.rxdb_change": {
+      "backup": {
+        "rows": 2,
+        "md5": "f6fe24792b761073519435676a522e95"
+      },
+      "restored": {
+        "rows": 2,
+        "md5": "f6fe24792b761073519435676a522e95"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.rxdb_change_history": {
+      "backup": {
+        "rows": 2,
+        "md5": "63c6c66be208ae898d942a50edefb962"
+      },
+      "restored": {
+        "rows": 2,
+        "md5": "63c6c66be208ae898d942a50edefb962"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.rxdb_sync_entity": {
+      "backup": {
+        "rows": 5,
+        "md5": "c616e8b504f963580062e16b5002e9f4"
+      },
+      "restored": {
+        "rows": 5,
+        "md5": "c616e8b504f963580062e16b5002e9f4"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.shared_records": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.storefront_cart_items": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.storefront_my_orders": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    }
+  },
+  "tocEntries": 1175
+}

@@ -304,6 +304,9 @@
       "path": "./rxdb-admin-template/packages/collaboration"
     },
     {
+      "path": "./rxdb-admin-template/apps/storefront"
+    },
+    {
       "path": "./aiao-model-design/apps/agent"
     },
     {

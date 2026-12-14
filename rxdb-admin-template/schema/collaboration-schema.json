@@ -710,7 +710,163 @@
           }
         }
       ]
+    },
+    {
+      "dtoVersion": 1,
+      "entity": "CatalogItem",
+      "namespace": "catalog",
+      "fields": [
+        {
+          "field": "id",
+          "displayName": "ID",
+          "source": "system",
+          "cardinality": "single",
+          "valueType": "uuid",
+          "readonly": true,
+          "nullable": false,
+          "required": false,
+          "unique": true,
+          "encrypted": false,
+          "sortable": false,
+          "primary": true
+        },
+        {
+          "field": "createdAt",
+          "displayName": "创建时间",
+          "source": "system",
+          "cardinality": "single",
+          "valueType": "date",
+          "readonly": true,
+          "nullable": false,
+          "required": false,
+          "unique": false,
+          "encrypted": false,
+          "sortable": false
+        },
+        {
+          "field": "updatedAt",
+          "displayName": "更新时间",
+          "source": "system",
+          "cardinality": "single",
+          "valueType": "date",
+          "readonly": true,
+          "nullable": false,
+          "required": false,
+          "unique": false,
+          "encrypted": false,
+          "sortable": false
+        },
+        {
+          "field": "createdBy",
+          "displayName": "创建者",
+          "source": "system",
+          "cardinality": "single",
+          "valueType": "string",
+          "readonly": true,
+          "nullable": true,
+          "required": false,
+          "unique": false,
+          "encrypted": false,
+          "sortable": false,
+          "searchable": false,
+          "primary": false
+        },
+        {
+          "field": "updatedBy",
+          "displayName": "更新者",
+          "source": "system",
+          "cardinality": "single",
+          "valueType": "string",
+          "readonly": true,
+          "nullable": true,
+          "required": false,
+          "unique": false,
+          "encrypted": false,
+          "sortable": false,
+          "searchable": false,
+          "primary": false
+        },
+        {
+          "field": "name",
+          "displayName": "名称",
+          "source": "property",
+          "cardinality": "single",
+          "valueType": "string",
+          "readonly": false,
+          "nullable": false,
+          "required": true,
+          "unique": false,
+          "encrypted": false,
+          "sortable": false,
+          "searchable": true,
+          "primary": false
+        },
+        {
+          "field": "category",
+          "displayName": "分类",
+          "source": "property",
+          "cardinality": "single",
+          "valueType": "string",
+          "readonly": false,
+          "nullable": false,
+          "required": true,
+          "unique": false,
+          "encrypted": false,
+          "sortable": false,
+          "searchable": true,
+          "primary": false
+        },
+        {
+          "field": "price",
+          "displayName": "售价",
+          "source": "property",
+          "cardinality": "single",
+          "valueType": "number",
+          "format": {
+            "kind": "number",
+            "min": 0
+          },
+          "readonly": false,
+          "nullable": false,
+          "required": true,
+          "unique": false,
+          "encrypted": false,
+          "sortable": false
+        },
+        {
+          "field": "cost",
+          "displayName": "成本价",
+          "source": "property",
+          "cardinality": "single",
+          "valueType": "number",
+          "format": {
+            "kind": "number",
+            "min": 0
+          },
+          "readonly": false,
+          "nullable": true,
+          "required": false,
+          "unique": false,
+          "encrypted": false,
+          "sortable": false
+        },
+        {
+          "field": "visibility",
+          "displayName": "可见范围",
+          "source": "property",
+          "cardinality": "single",
+          "valueType": "enum",
+          "readonly": false,
+          "nullable": true,
+          "required": false,
+          "unique": false,
+          "encrypted": false,
+          "sortable": false,
+          "searchable": false,
+          "enum": ["internal", "public"]
+        }
+      ]
     }
   ],
-  "schemaVersion": 2
+  "schemaVersion": 3
 }

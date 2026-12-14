@@ -1,0 +1,190 @@
+{
+  "at": "2026-12-13T21:03:27.287Z",
+  "checks": {
+    "returns500Internal": true,
+    "declineReturns500Internal": true,
+    "responseHasNoDetails": true,
+    "collectorReceived": true,
+    "logSinkReceived": true,
+    "releaseAndPath": true,
+    "redactedPlaceholders": true,
+    "noSensitiveValues": true,
+    "healthHasNoSecrets": true,
+    "healthOk": true,
+    "databaseOutageReported": true,
+    "authOutageReported": true,
+    "recovered": true
+  },
+  "collector": {
+    "events": 2,
+    "report": {
+      "at": "2026-12-13T21:03:45.809Z",
+      "entry": "edge",
+      "release": "r20261213-203429-ab5cb93",
+      "source": "request",
+      "request": {
+        "method": "POST",
+        "path": "/admin-collaboration/workspaces/admin-template-local/assets/commands"
+      },
+      "error": {
+        "name": "error",
+        "message": "monitor drill fault for [email] code [digits] token [jwt]",
+        "code": "P0001",
+        "detail": "Key (email)=([email]) rejected by the drill",
+        "stack": "error: monitor drill fault for [email] code [digits] token [jwt]\n    at file:///var/tmp/sb-compile-edge-runtime/admin-collaboration/dist/collaboration.js:11:14652\n    at eventLoopTick (ext:core/01_core.js:175:7)\n    at async Pe (file:///var/tmp/sb-compile-edge-runtime/admin-collaboration/dist/collaboration.js:135:320)\n    at async nl.save (file:///var/tmp/sb-compile-edge-runtime/admin-collaboration/dist/collaboration.js:139:1638)\n    at async zI (file:///var/tmp/sb-compile-edge-runtime/admin-collaboration/dist/collaboration.js:196:16157)\n    at async cl.transaction (file:///var/tmp/sb-compile-edge-runtime/admin-collaboration/dist/collaboration.js:213:221)\n    at async cl.operation (file:///var/tmp/sb-compile-edge-runtime/admin-collaboration/dist/collaboration.js:204:214)\n    at async g5 (file:///var/tmp/sb-compile-edge-runtime/admin-collaboration/dist/collaboration.js:16:94465)\n    at async Object.handler (file:///var/tmp/sb-compile-edge-runtime/admin-collaboration/dist/collaboration.js:16:93483)\n    at async mapped (ext:runtime/http.js:246:20)"
+      }
+    }
+  },
+  "declineFault": {
+    "status": 500,
+    "body": {
+      "error": "internal",
+      "message": "服务暂时不可用，请稍后按原请求重试",
+      "details": {}
+    }
+  },
+  "fault": {
+    "status": 500,
+    "body": {
+      "error": "internal",
+      "message": "服务暂时不可用，请稍后按原请求重试",
+      "details": {}
+    }
+  },
+  "functions": "r20261213-203429-ab5cb93",
+  "health": {
+    "direct": {
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "entry": "edge",
+        "release": "r20261213-203429-ab5cb93",
+        "checks": {
+          "database": {
+            "status": "ok",
+            "latencyMs": 2
+          },
+          "auth": {
+            "status": "ok",
+            "latencyMs": 3
+          }
+        }
+      }
+    },
+    "viaSites": {
+      "react": {
+        "status": 200,
+        "body": {
+          "status": "ok",
+          "entry": "edge",
+          "release": "r20261213-203429-ab5cb93",
+          "checks": {
+            "database": {
+              "status": "ok",
+              "latencyMs": 2
+            },
+            "auth": {
+              "status": "ok",
+              "latencyMs": 3
+            }
+          }
+        }
+      },
+      "angular": {
+        "status": 200,
+        "body": {
+          "status": "ok",
+          "entry": "edge",
+          "release": "r20261213-203429-ab5cb93",
+          "checks": {
+            "database": {
+              "status": "ok",
+              "latencyMs": 2
+            },
+            "auth": {
+              "status": "ok",
+              "latencyMs": 3
+            }
+          }
+        }
+      },
+      "vue": {
+        "status": 200,
+        "body": {
+          "status": "ok",
+          "entry": "edge",
+          "release": "r20261213-203429-ab5cb93",
+          "checks": {
+            "database": {
+              "status": "ok",
+              "latencyMs": 2
+            },
+            "auth": {
+              "status": "ok",
+              "latencyMs": 3
+            }
+          }
+        }
+      }
+    },
+    "leaked": []
+  },
+  "kind": "monitor",
+  "leaked": [],
+  "logs": {
+    "lines": 2,
+    "sample": "ADMIN_ERROR {\"at\":\"2026-12-13T21:03:45.809Z\",\"entry\":\"edge\",\"release\":\"r20261213-203429-ab5cb93\",\"source\":\"request\",\"request\":{\"method\":\"POST\",\"path\":\"/admin-collaboration/workspaces/admin-template-local/assets/commands\"},\"error\":{\"name\":\"error\",\"message\":\"monitor drill fault for [email] code [digits] token [jwt]\",\"code\":\"P0001\",\"detail\":\"Key (email)=([email]) rejected by the drill\",\"stack\":\"error: monitor drill fault for [email] code [digits] token [jwt]\\n    at file:///var/tmp/sb-compile-edge-runtime/admin-collaboration/dist/collaboration.js:11:14652\\n    at eventLoopTick (ext:core/01_core.js:175:7)\\n    at async Pe (file:///var/tmp/sb-compile-edge-runtime/admin-collaboration/dist/collaboration.js:135:320)\\n    at async nl.save (file:///var/tmp/sb-compile-edge-runtime/admin-collaboration/dist/collaboration.js:139:1638)\\n    at async zI (file:///var/tmp/sb-compile-edge-runtime/admin-collaboration/dist/collaboration.js:196:16157)\\n    at async cl.transaction (file:///var/tmp/sb-compile-edge-runtime/admin-collaboration/dist/collaboration.js:213:221)\\n    at async cl.operation (file:///var/tmp/sb-compile-edge-runtime/admin-collaboration/dist/collaboration.js:204:214)\\n    at async g5 (file:///var/tmp/sb-compile-edge-runtime/admin-collaboration/dist/collaboration.js:16:94465)\\n    at async Object.handler (file:///var/tmp/sb-compile-edge-runtime/admin-collaboration/dist/collaboration.js:16:93483)\\n    at async mapped (ext:runtime/http.js:246:20)\"}}"
+  },
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据",
+  "outages": {
+    "database": {
+      "status": "unavailable",
+      "entry": "edge",
+      "release": "r20261213-203429-ab5cb93",
+      "checks": {
+        "database": {
+          "status": "unavailable",
+          "latencyMs": 8,
+          "reason": "error",
+          "code": "ENOTFOUND"
+        },
+        "auth": {
+          "status": "ok",
+          "latencyMs": 1
+        }
+      }
+    },
+    "auth": {
+      "status": "unavailable",
+      "entry": "edge",
+      "release": "r20261213-203429-ab5cb93",
+      "checks": {
+        "database": {
+          "status": "ok",
+          "latencyMs": 1
+        },
+        "auth": {
+          "status": "unavailable",
+          "latencyMs": 3002,
+          "reason": "timeout"
+        }
+      }
+    },
+    "recovered": {
+      "status": "ok",
+      "entry": "edge",
+      "release": "r20261213-203429-ab5cb93",
+      "checks": {
+        "database": {
+          "status": "ok",
+          "latencyMs": 1
+        },
+        "auth": {
+          "status": "ok",
+          "latencyMs": 2
+        }
+      }
+    }
+  },
+  "release": "r20261213-203429-ab5cb93"
+}

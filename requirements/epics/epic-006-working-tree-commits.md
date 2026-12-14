@@ -1074,16 +1074,17 @@ US-312 提供分支对比与合并覆盖预览，US-313 提供完整只读数据
 
 ### Admin 场景的准入评审
 
-Admin 的 [ADMIN-US-260](../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（同一用户用可写检出位并行编辑多个分支）按本 Epic 的准入条件发起评审；
-Admin D-22 把它列为工作树的三项前置之一，另两项由 [ADMIN-US-226](../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 的 V10 在浏览器里实测。
+Admin 的 [ADMIN-US-260](../../rxdb-admin-template/requirements/archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（同一用户用可写检出位并行编辑多个分支）原定按本 Epic 的准入条件发起评审；
+Admin D-22 曾把它列为工作树的三项前置之一，另两项由 [ADMIN-US-226](../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 的 V10 在浏览器里实测。
+ADMIN-US-260 已撤回并归档（[Admin D-38](../../rxdb-admin-template/requirements/decisions.md#d-38撤回受阻的五条故事并归档)），D-22 不再适用，这次评审不再发起；下表保留撤回时各项的结论。
 
 | 项                                      | 结论         | 依据                                                                                                                                                                                                  |
 | --------------------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 准入评审                                | **待评审**   | 需要平台负责人评审，尚未进行；本轮不评，随 ADMIN-US-260 重新排期一起发起                                                                                                                              |
+| 准入评审                                | **不再发起** | 没有进行；ADMIN-US-260 撤回后不再为 Admin 发起（Admin D-38）                                                                                                                                          |
 | sqlite-wasm 主线程 + IndexedDB 存储组合 | 场景复验通过 | V10 独立跑 6 次，两个页面各累计 120 轮且零次报锁。共用主检出位与超时回滚已通过 [US-241](../stories/adapter/US-241-sqlite-wasm-cross-connection-write-wait.md) 的验收。                                |
 | 可写检出位内导出并上传                  | 通过         | `exportCommits()` 导出的版本经 Admin 命令入口上传，服务端接受；可写检出位内导入（`not_main_checkout`）立为 [US-328](../stories/collaboration/US-328-import-commits-in-writable-checkout.md)，价值待证 |
 
-产品负责人已确认 ADMIN-US-260 本轮不交付：Admin 不出现任何工作树界面，分支管理（ADMIN-US-253、ADMIN-US-254）不受影响。US-241 已通过验收，ADMIN-US-260 仍需平台准入评审与重新排期。
+Admin 不提供工作树，不出现任何工作树界面，分支管理（ADMIN-US-253、ADMIN-US-254）不受影响。US-241 已通过验收；可写检出位以后出现新的产品场景，按本 Epic 的准入条件另行评审。
 本节的评审只针对 Admin 这一个场景，不改变上表「明确不承诺」一列与「三类场景」里场景三的结论。
 
 非目标里「暂存区与任何形式的选择性提交」保持已裁决。Admin 的单个版本有上限（条数与请求体），超限时的出路只立

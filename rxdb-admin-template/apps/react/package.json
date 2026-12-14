@@ -16,6 +16,7 @@
     "@aiao/rxdb-plugin-history": "workspace:*",
     "@aiao/rxdb-plugin-search": "workspace:*",
     "@aiao/rxdb-plugin-search-react": "workspace:*",
+    "@aiao/rxdb-plugin-sync": "workspace:*",
     "@aiao/rxdb-react": "workspace:*",
     "@aiao/rxdb-test": "workspace:*",
     "@rxdb-admin-template/collaboration": "workspace:*",

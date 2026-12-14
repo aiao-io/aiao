@@ -5,7 +5,8 @@
  */
 import type { Permission } from '../model.js';
 import { roleIds, rolePresets } from '../roles.js';
-import { noSpaceAccess, type SpaceAccessDeclarations, type SpaceGrants } from '../space-features.js';
+import { type SpaceAccessDeclarations, type SpaceGrants } from '../space-features.js';
+import { ORDER_PAGE } from './order-page-entry.js';
 import {
   deliveredSpaceRoutes,
   filterSpaceMenu,
@@ -36,24 +37,35 @@ function menuIds(menu: readonly SpaceMenuLike[]): string[] {
 }
 
 /**
+ * 模板自带的所需权限声明：订单页要 read（ADMIN-US-284，三端 `app.config.json` 的 `spaceAccess` 逐项相同）。
+ */
+export const templateSpaceAccess: SpaceAccessDeclarations = Object.freeze({
+  [ORDER_PAGE.menu.key]: { requires: ['read'] }
+});
+
+/**
  * 参照：与三端同构的工作台菜单（顶层的概览、搜索与「我的修改」，按命名空间分的实体组「资产管理」「项目管理」，「协作」组与「设置」组，
- * 各项取路由清单里已交付的段），经同一个过滤函数按授权与声明过滤之后的标识集合。
+ * 各项取路由清单里已交付的段，模板自带的订单页接在「协作」组末尾），经同一个过滤函数按授权与声明过滤之后的标识集合。
  *
  * @param grants - 授权
- * @param declarations - 所需权限的声明（默认模板没有）
+ * @param declarations - 所需权限的声明（默认是模板自带的那一份）
  * @returns 排好序的菜单标识（不含实体菜单项）
  */
 export function expectedSpaceMenuIds(
   grants: SpaceGrants,
-  declarations: SpaceAccessDeclarations = noSpaceAccess
+  declarations: SpaceAccessDeclarations = templateSpaceAccess
 ): string[] {
-  const items = (group: SpaceMenuGroup) =>
-    deliveredSpaceRoutes.flatMap(route => (route.menu?.group === group ? [{ id: route.menu.key }] : []));
+  const pages = (group: SpaceMenuGroup) => (ORDER_PAGE.menu.group === group ? [{ id: ORDER_PAGE.menu.key }] : []);
+  const items = (group: SpaceMenuGroup) => [
+    ...deliveredSpaceRoutes.flatMap(route => (route.menu?.group === group ? [{ id: route.menu.key }] : [])),
+    ...pages(group)
+  ];
   const reference: SpaceMenuLike[] = [
     ...items('top'),
-    // 实体菜单按命名空间分成两组（资产管理 / 项目管理）：实体项来自应用的实体清单，这里放占位实体（比对时实体项会被去掉，只看分组标识）
+    // 实体菜单按命名空间分组（资产管理 / 项目管理 / 商品管理）：实体项来自应用的实体清单，这里放占位实体（比对时实体项会被去掉，只看分组标识）
     { id: 'space-assets', children: [{ id: `${spaceEntityMenuPrefix}contract/Asset` }] },
     { id: 'space-planning', children: [{ id: `${spaceEntityMenuPrefix}contract/Plan` }] },
+    { id: 'space-catalog', children: [{ id: `${spaceEntityMenuPrefix}contract/Item` }] },
     ...(['collaboration', 'settings'] as const).map(group => ({ id: `space-${group}`, children: items(group) }))
   ];
   return menuIds(filterSpaceMenu(reference, grants, declarations));

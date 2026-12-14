@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { deployedWorkspace, ownerEmail } from '../../deploy/scripts/lib/paths.mjs';
 import { memberAccounts } from './accounts.mjs';
-import { developmentSpaces, prepareDevelopment } from './prepare.mjs';
+import { developmentSpaces, installDevelopment, prepareDevelopment } from './prepare.mjs';
 
 const secrets = {
   ANON_KEY: 'anon',
@@ -28,7 +28,7 @@ function steps(overrides = {}) {
       startStack: record('stack'),
       loadEnv: record('env', secrets),
       readOwner: record('owner', owner),
-      migrate: record('migrate', ['0001.sql']),
+      install: record('install', ['0001.sql']),
       setServicePassword: record('servicePassword'),
       waitForProjections: record('projections'),
       initialize: record('initialize'),
@@ -50,7 +50,7 @@ function steps(overrides = {}) {
 }
 
 describe('nx dev 的本地栈准备', () => {
-  it('依次起栈、迁移、设专用角色口令、等只读投影、初始化团队、准备账号与成员', async () => {
+  it('依次起栈、按安装清单安装、设专用角色口令、等只读投影、初始化团队、准备账号与成员', async () => {
     const { calls, steps: injected } = steps();
     await prepareDevelopment(injected);
     assert.deepEqual(
@@ -60,7 +60,7 @@ describe('nx dev 的本地栈准备', () => {
         'stack',
         'env',
         'owner',
-        'migrate',
+        'install',
         'servicePassword',
         'projections',
         'initialize',
@@ -131,14 +131,41 @@ describe('nx dev 的本地栈准备', () => {
 
   it('任一步失败即停止，后面的步骤不执行', async () => {
     const { calls, steps: injected } = steps({
-      migrate: async () => {
-        throw new Error('迁移失败');
+      install: async () => {
+        throw new Error('安装步骤停止：起点是「product-only」');
       }
     });
-    await assert.rejects(prepareDevelopment(injected), /迁移失败/);
+    await assert.rejects(prepareDevelopment(injected), /安装步骤停止/);
     assert.deepEqual(
       calls.map(([name]) => name),
       ['docker', 'stack', 'env', 'owner']
     );
+  });
+});
+
+describe('本地开发的安装步骤（ADMIN-US-281）', () => {
+  const pool = { connect: async () => ({ release: () => undefined }) };
+  it('只装了产品迁移的旧本地栈：停止并提示从零重建，不做核对', async () => {
+    let verified = false;
+    const refused = Object.assign(new Error('安装步骤停止：起点是「product-only」'), { name: 'InstallRefused' });
+    const server = {
+      installAdmin: async () => {
+        throw refused;
+      },
+      verifyInstallSet: async () => {
+        verified = true;
+        return [];
+      }
+    };
+    await assert.rejects(installDevelopment(server, pool), /local-down -- --volumes/);
+    assert.equal(verified, false);
+  });
+  it('安装之后核对有偏差：逐条列出并失败；没有偏差时返回执行过的产品迁移', async () => {
+    const server = {
+      installAdmin: async () => ({ migrations: ['a.sql'] }),
+      verifyInstallSet: async () => ['row level security disabled on rxdb_change']
+    };
+    await assert.rejects(installDevelopment(server, pool), /row level security disabled/);
+    assert.deepEqual(await installDevelopment({ ...server, verifyInstallSet: async () => [] }, pool), ['a.sql']);
   });
 });

@@ -1,17 +1,16 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Audit, AuditPage, AuditQuery, Command, Identity } from '../model.js';
 import { CollaborationReader } from '../reader.js';
 import { assetSchema } from '../schema.testing.js';
 import { archiveAudit } from './audit-archive.js';
-import { applyMigrations, readMigrations } from './migrate.js';
+import { rerunProductMigrations } from './install.js';
+import { readMigrations } from './migrate.js';
 import { pgReadSource } from './pg-read.js';
-import { installRealtime } from './realtime-fixture.js';
 import { CollaborationRepository } from './repository.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
+import { registerUsers, startTestDatabase, type TestConnection, type TestDatabase } from './test-database.testing.js';
 
 /**
  * ADMIN-US-217 AC#6 的审计归档：热表 public.admin_audit 里满足策略（早于若干天，或不在本工作区最新的若干条之内）的事件，
@@ -20,12 +19,10 @@ import { servicePasswordStatement, serviceRole } from './service-role.js';
  * 归档表与归档函数对客户端角色与协作专用角色一概不可用；审计总数（admin_workspace_versions.audit_count）不随归档变化。
  * 用例按顺序共享同一个库：每一步的策略作用于全部工作区，所以各工作区的事件量与时间都按顺序设计成只有当前用例的工作区受影响。
  */
-const run = promisify(execFile);
-const container = `admin-audit-archive-${randomUUID()}`;
-let started = false;
+let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
-let connection: { host: string; port: number; password: string; database: string };
+let connection: TestConnection;
 
 type Workspace = { teamId: string; appId: string };
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
@@ -233,37 +230,11 @@ async function signature() {
 }
 
 beforeAll(async () => {
-  const password = randomUUID();
-  await run('docker', [
-    'run',
-    '--rm',
-    '-d',
-    '--name',
-    container,
-    '-e',
-    `POSTGRES_PASSWORD=${password}`,
-    '-p',
-    '127.0.0.1::5432',
-    'supabase/postgres:17.6.1.136'
-  ]);
-  started = true;
-  const { stdout } = await run('docker', ['port', container, '5432']);
-  connection = { host: '127.0.0.1', port: Number(stdout.trim().split(':').at(-1)), password, database: 'postgres' };
-  pool = new pg.Pool({ ...connection, user: 'postgres', max: 6, connectionTimeoutMillis: 2000 });
-  await vi.waitFor(
-    async () => {
-      await pool.query('SELECT 1');
-    },
-    { timeout: 45000, interval: 500 }
-  );
-  const superuser = new pg.Client({ ...connection, user: 'supabase_admin' });
-  await superuser.connect();
-  try {
-    await installRealtime(superuser);
-  } finally {
-    await superuser.end();
-  }
-  await applyMigrations(pool);
+  db = await startTestDatabase({ name: 'admin-audit-archive' });
+  pool = db.pool;
+  connection = db.connection;
+  // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的账号都登记为已验证
+  await registerUsers(db, [admin, outsider, revoked]);
   repository = new CollaborationRepository(pool);
   for (const [target, owner] of [
     [aged, admin],
@@ -301,10 +272,9 @@ beforeAll(async () => {
     events('crowded', 300, index => 300 - index, { pr: 5, thread: 7 })
   );
   initialVersions = await versions();
-}, 90000);
+}, 120_000);
 afterAll(async () => {
-  await pool?.end();
-  if (started) await run('docker', ['stop', container]);
+  await db?.stop();
 }, 20000);
 
 describe('ADMIN-US-217 AC#6：审计按策略归档且仍可查询', () => {
@@ -495,8 +465,8 @@ describe('ADMIN-US-217 AC#6：审计按策略归档且仍可查询', () => {
       ).rows.map(row => row.signature);
     const single = ['admin_audit_page(text,text,bigint,integer,text,text,text[],text)'];
     expect(await pageSignatures()).toEqual(single);
-    await applyMigrations(pool);
-    await applyMigrations(pool);
+    await rerunProductMigrations(pool);
+    await rerunProductMigrations(pool);
     expect(await signature()).toEqual(before);
     expect(await pageSignatures()).toEqual(single);
     for (const migration of [...(await readMigrations())].reverse()) await pool.query(migration.sql);
@@ -878,7 +848,7 @@ describe('ADMIN-US-259 AC#9：存量评论类事件的正文清除（20261206025
     expect(after.find(row => row.id === 'pr-a')!.details.details).toMatchObject({ description: '旧说明' });
     await pool.query(migration.sql);
     expect(await rowsOf(legacy)).toEqual(after);
-    await applyMigrations(pool);
+    await rerunProductMigrations(pool);
     expect(await rowsOf(legacy)).toEqual(after);
   }, 60000);
 

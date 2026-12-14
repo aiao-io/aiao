@@ -16,6 +16,7 @@ name: CI Template (Reusable)
 #          ├─ test-browser ─────┼─ coverage ────┤
 #          ├─ acceptance ───────┘               ├─ gate
 #          ├─ e2e (每个 app / target 一个 job) ─┤
+#          ├─ integration (Docker 集成用例) ────┤
 #          ├─ rust (clippy + test + 一致性) ────┤
 #          ├─ extras (文档 / 密钥 / AI 样例) ───┤
 #          └─ benchmark ────────────────────────┘
@@ -119,6 +120,7 @@ jobs:
       test_projects: ${{ steps.plan.outputs.test_projects }}
       test_browser_projects: ${{ steps.plan.outputs.test_browser_projects }}
       acceptance_matrix: ${{ steps.plan.outputs.acceptance_matrix }}
+      integration_projects: ${{ steps.plan.outputs.integration_projects }}
       rust_projects: ${{ steps.plan.outputs.rust_projects }}
       extras_projects: ${{ steps.plan.outputs.extras_projects }}
       test_matrix: ${{ steps.plan.outputs.test_matrix }}
@@ -128,6 +130,7 @@ jobs:
       has_tests: ${{ steps.plan.outputs.has_tests }}
       has_test_browser: ${{ steps.plan.outputs.has_test_browser }}
       has_acceptance: ${{ steps.plan.outputs.has_acceptance }}
+      has_integration: ${{ steps.plan.outputs.has_integration }}
       has_e2e: ${{ steps.plan.outputs.has_e2e }}
       has_admin_e2e_shards: ${{ steps.plan.outputs.has_admin_e2e_shards }}
       has_rust: ${{ steps.plan.outputs.has_rust }}
@@ -149,7 +152,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      # Nx Cloud 关停开关（下游 9 个 job 的 NX_NO_CLOUD override 全部读这个 output）。
+      # Nx Cloud 关停开关（下游 10 个 job 的 NX_NO_CLOUD override 全部读这个 output）。
       #
       # 2026-09-03 起钉死 true。原因不是 nx.json 的 nxCloudId 坏了——它有效，
       # `GET /nx-cloud/ping` 带 `Nx-Cloud-Id: 6a7b30a94caecff9b5bf52d6` 返回 200，
@@ -328,6 +331,9 @@ jobs:
           TEST_JSON=$(projects_json test)
           TEST_BROWSER_JSON=$(projects_json test-browser)
           ACCEPTANCE_JSON=$(projects_json coverage-acceptance)
+          # 要 Docker 的集成用例（*.integration.spec.ts，见 integration job）。它的 inputs 列全了用例读的包外文件
+          # （产品迁移、平台 SQL、安装集基线、数据模式），只改迁移的 PR 也会选中它。
+          INTEGRATION_JSON=$(projects_json test-integration)
           E2E_JSON=$(projects_json e2e)
           E2E_REMOTE_JSON=$(projects_json e2e-remote)
           RUST_JSON=$(projects_json cargo-test)
@@ -387,6 +393,7 @@ jobs:
           TEST=$(jq -r 'sort | join(",")' <<<"$TEST_JSON")
           TEST_BROWSER=$(jq -r 'sort | join(",")' <<<"$TEST_BROWSER_JSON")
           ACCEPTANCE=$(jq -r 'sort | join(",")' <<<"$ACCEPTANCE_JSON")
+          INTEGRATION=$(jq -r 'sort | join(",")' <<<"$INTEGRATION_JSON")
           RUST=$(jq -r 'sort | join(",")' <<<"$RUST_JSON")
 
           # extras：七个不属于常规 lane 的 target，共用一个 job。前三个此前完全没进过 CI。
@@ -462,6 +469,7 @@ jobs:
             echo "test_projects=$TEST"
             echo "test_browser_projects=$TEST_BROWSER"
             echo "acceptance_matrix=$ACCEPTANCE_MATRIX"
+            echo "integration_projects=$INTEGRATION"
             echo "rust_projects=$RUST"
             echo "extras_projects=$EXTRAS"
             echo "test_matrix=$TEST_MATRIX"
@@ -471,6 +479,7 @@ jobs:
             echo "has_tests=$(nonempty "$TEST")"
             echo "has_test_browser=$(nonempty "$TEST_BROWSER")"
             echo "has_acceptance=$(nonempty "$ACCEPTANCE")"
+            echo "has_integration=$(nonempty "$INTEGRATION")"
             echo "has_e2e=$(jq -r '.include | length > 0' <<<"$E2E_MATRIX")"
             echo "has_admin_e2e_shards=$(jq -r 'any(.include[]; .playwrightProject != null)' <<<"$E2E_MATRIX")"
             echo "has_rust=$(nonempty "$RUST")"
@@ -497,6 +506,7 @@ jobs:
             echo "| test | $(jq -r 'length' <<<"$TEST_JSON") | \`$TEST\` |"
             echo "| test-browser | $(jq -r 'length' <<<"$TEST_BROWSER_JSON") | \`$TEST_BROWSER\` |"
             echo "| coverage-acceptance | $(jq -r 'length' <<<"$ACCEPTANCE_JSON") | \`$ACCEPTANCE\` |"
+            echo "| test-integration | $(jq -r 'length' <<<"$INTEGRATION_JSON") | \`$INTEGRATION\` |"
             echo "| e2e | $(jq -r '.include | length' <<<"$E2E_MATRIX") | \`$(jq -r '.include | map(.projects + ":" + .target) | join(", ")' <<<"$E2E_MATRIX")\` |"
             echo "| rust | $(jq -r 'length' <<<"$RUST_JSON") | \`$RUST\` |"
             echo "| extras | $(jq -r 'length' <<<"$EXTRAS_JSON") | \`$EXTRAS\` |"
@@ -873,6 +883,54 @@ jobs:
             coverage/**/junit.xml
           retention-days: 7
           if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # test-integration：要 Docker 的集成用例。目前只有 admin-collaboration 有这个 target：每个 *.integration.spec.ts
+  # 起自己的一次性 supabase/postgres 容器、经安装清单装平台 SQL 与产品迁移；命令契约用例另起 PgBouncer 与加载
+  # Edge Function 产物的 supabase/edge-runtime 容器（产物由 target 的 dependsOn build-edge 建，build-edge 再 dependsOn ^build）。
+  # 协作包的 vitest.config 把它们排除在 `test` 之外，此前没有任何 CI 入口，ADMIN-US-280～287 的集成证据只靠手跑。
+  #
+  # 单开 job 而不是并进 test lane：ubuntu-latest 自带 Docker，但镜像要先拉（supabase/postgres 一份就近 1 GB），
+  # 用例按文件串行（vitest.integration.config.mts 的 fileParallelism: false），装进 LPT 装箱只会拖长某条 lane。
+  # 不产覆盖率，不进 coverage job。
+  integration:
+    name: test (integration)
+    needs: setup
+    if: needs.setup.outputs.has_integration == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NX_NO_CLOUD: ${{ needs.setup.outputs.nx_no_cloud }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+      - uses: ./.github/actions/setup-workspace
+        with:
+          # 三个夹具镜像加上依赖包的构建产物
+          free-disk: 'true'
+      - uses: ./.github/actions/nx-cache-restore
+
+      - uses: ./.github/actions/build-task-prerequisites
+        with:
+          targets: test-integration
+          projects: ${{ needs.setup.outputs.integration_projects }}
+
+      # 先把测试夹具用的镜像拉下来：用例里 `docker run` 会顺带拉，但拉取时间会算进第一个起容器的钩子或用例
+      # （有的用例在 it 里起库，超时 20 秒）。镜像与夹具里的常量一致（test-database.testing.ts、edge-fixture.ts、
+      # contract-stack.testing.ts），scripts/ci/integration-job.spec.mjs 核对这一点。
+      - name: Pull integration images
+        run: |
+          set -euo pipefail
+          docker pull -q supabase/postgres:17.6.1.136
+          docker pull -q supabase/edge-runtime:v1.74.0
+          docker pull -q edoburu/pgbouncer@sha256:8638aa563607256d3c7440437534195f1066a92b68015d89ae9d6b935b444a6d
+
+      # --parallel=1：用例自己起容器，多个项目并行只会在 4 vCPU 上互相抢；Edge Function 的构建由 nx 按 dependsOn 补齐。
+      - name: Run integration tests
+        env:
+          PROJECTS: ${{ needs.setup.outputs.integration_projects }}
+        run: pnpm exec nx run-many -t test-integration -p "$PROJECTS" --output-style=stream --parallel=1
 
   # ---------------------------------------------------------------------------
   # E2E：矩阵由 setup 里的 scripts/ci/plan-e2e-jobs.mjs 生成。重任务每个 (应用, target) 一个 job，
@@ -1508,7 +1566,7 @@ jobs:
   # 新增 job 时必须同步加进 needs 和下面的断言列表 —— 漏加 = 那个门禁不再拦任何东西。
   gate:
     name: gate
-    needs: [setup, lint, build, test, test-browser, acceptance, e2e, rust, extras, benchmark, coverage]
+    needs: [setup, lint, build, test, test-browser, acceptance, integration, e2e, rust, extras, benchmark, coverage]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1535,6 +1593,7 @@ jobs:
           check test         "${{ needs.test.result }}"
           check test-browser "${{ needs.test-browser.result }}"
           check acceptance   "${{ needs.acceptance.result }}"
+          check integration  "${{ needs.integration.result }}"
           check e2e          "${{ needs.e2e.result }}"
           check rust         "${{ needs.rust.result }}"
           check extras       "${{ needs.extras.result }}"
@@ -1556,13 +1615,14 @@ jobs:
           # run-many 模式（main 分支 / 手动全量）下，每一类 job 都必然有项目可跑。
           # 任何一个 has_* 为 false 都只可能是项目图或过滤条件出了问题。
           if [ "${{ inputs.run_mode }}" = "run-many" ]; then
-            for flag in has_checks has_builds has_tests has_test_browser has_acceptance has_e2e has_rust has_extras; do
+            for flag in has_checks has_builds has_tests has_test_browser has_acceptance has_integration has_e2e has_rust has_extras; do
               case "$flag" in
                 has_checks) value="${{ needs.setup.outputs.has_checks }}" ;;
                 has_builds) value="${{ needs.setup.outputs.has_builds }}" ;;
                 has_tests) value="${{ needs.setup.outputs.has_tests }}" ;;
                 has_test_browser) value="${{ needs.setup.outputs.has_test_browser }}" ;;
                 has_acceptance) value="${{ needs.setup.outputs.has_acceptance }}" ;;
+                has_integration) value="${{ needs.setup.outputs.has_integration }}" ;;
                 has_e2e) value="${{ needs.setup.outputs.has_e2e }}" ;;
                 has_rust) value="${{ needs.setup.outputs.has_rust }}" ;;
                 has_extras) value="${{ needs.setup.outputs.has_extras }}" ;;
@@ -1577,13 +1637,14 @@ jobs:
           # affected 模式：改了 packages/ apps/ modules/ 下的源码，却一个测试项目
           # 都没被算进来，说明 nx-set-shas 的 base/head 或项目图坏了。
           # 只改 docs/ 或根配置时 code_changed=false，此时 has_tests=false 是正常的。
-          # 四类测试任一有项目即可：只改 apps/*-e2e 时没有 test target，只有 e2e 矩阵。
+          # 五类测试任一有项目即可：只改 apps/*-e2e 时没有 test target，只有 e2e 矩阵。
           if [ "${{ needs.setup.outputs.code_changed }}" = "true" ] \
             && [ "${{ needs.setup.outputs.has_tests }}" != "true" ] \
             && [ "${{ needs.setup.outputs.has_test_browser }}" != "true" ] \
             && [ "${{ needs.setup.outputs.has_acceptance }}" != "true" ] \
+            && [ "${{ needs.setup.outputs.has_integration }}" != "true" ] \
             && [ "${{ needs.setup.outputs.has_e2e }}" != "true" ]; then
-            echo "❌ 本次改动落在 packages/ apps/ modules/ 内，但 affected 没算出任何测试项目（test / test-browser / acceptance / e2e）。"
+            echo "❌ 本次改动落在 packages/ apps/ modules/ 内，但 affected 没算出任何测试项目（test / test-browser / acceptance / integration / e2e）。"
             echo "   多半是 nx-set-shas 的 base/head 没解析对（浅克隆？base 分支没 fetch？），"
             echo "   或者项目图坏了。这类情况会让 CI 一片绿却什么都没测，必须拦住。"
             exit 1

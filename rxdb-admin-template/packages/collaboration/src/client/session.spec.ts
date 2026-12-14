@@ -1,7 +1,10 @@
 import { createClient, type Session } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CollaborationError } from '../model.js';
+import { workbenchCopy } from './device-copy.js';
 import { AuthSession, authSession } from './session.js';
+import { TaskLedger, type TaskEntry } from './task-ledger.js';
+import { memoryStorage } from './team.testing.js';
 
 vi.mock('@supabase/supabase-js', () => ({ createClient: vi.fn() }));
 const sessions: AuthSession[] = [];
@@ -284,6 +287,102 @@ describe('全局登录会话', () => {
     expect(authSession('/shared-test')).not.toBe(authSession('/another-test'));
     authSession('/shared-test').dispose();
     authSession('/another-test').dispose();
+  });
+});
+
+describe('冷启动没有确认出本机记下的账号：锁定它在此设备上的工作台副本（契约 C01，ADMIN-US-280 AC#6）', () => {
+  const workbench = { teamId: 'team', appId: 'app', name: '资产工作台' };
+  const branch = (userId: string, taskId: string, unpushed: number): TaskEntry => ({
+    context: { userId, teamId: 'team', appId: 'app', taskId },
+    name: `分支${taskId}`,
+    nameSource: 'user',
+    base: 'root',
+    branchId: `task/${taskId}/1`,
+    remoteHead: 'root',
+    registered: false,
+    createdAt: 1,
+    unpushed,
+    behind: 0,
+    uploads: [],
+    locked: false,
+    verifiedAt: 1
+  });
+  /** 此设备：alice 在线登录过一次（本机记下了她的身份），留有两条分支（未推送 1 项）；bob 也留有一条。 */
+  async function device() {
+    const storage = memoryStorage();
+    vi.stubGlobal('localStorage', storage);
+    authClient('alice');
+    await create().session.initialize();
+    const ledger = new TaskLedger(storage);
+    ledger.rememberWorkbench('alice', workbench);
+    ledger.write(branch('alice', 'a', 0).context, () => branch('alice', 'a', 0));
+    ledger.write(branch('alice', 'b', 1).context, () => branch('alice', 'b', 1));
+    ledger.rememberWorkbench('bob', workbench);
+    ledger.write(branch('bob', 'c', 2).context, () => branch('bob', 'c', 2));
+    return { storage, ledger };
+  }
+  const locks = (ledger: TaskLedger, userId: string) => ledger.list(userId).map(entry => entry.locked);
+
+  it('Auth 拒绝了本机会话（邮箱已改成未验证）：回到未登录，alice 的分支记录全部锁定、未推送的修改留着，「此设备上的数据」里那一行是已锁定；bob 的不动', async () => {
+    const { storage, ledger } = await device();
+    authClient('alice', false);
+    const { session } = create();
+    await session.initialize();
+    expect(session.user).toBeNull();
+    expect(locks(ledger, 'alice')).toEqual([true, true]);
+    expect(workbenchCopy(storage, 'alice')).toMatchObject({ locked: true, unpushed: 1 });
+    expect(locks(ledger, 'bob')).toEqual([false]);
+  });
+  it('本机会话缺失（没有可恢复的会话）、离线冷启动时本机身份已过期：同样锁定；记下的身份照旧在离线时保留，联网后可以重新确认', async () => {
+    const { ledger } = await device();
+    const { auth } = authClient('alice');
+    auth.getSession.mockResolvedValueOnce({ data: { session: null as unknown as Session }, error: null });
+    await create().session.initialize();
+    expect(locks(ledger, 'alice')).toEqual([true, true]);
+
+    const { ledger: offline } = await device();
+    const grant = JSON.parse(localStorage.getItem(RECORD_KEY)!);
+    localStorage.setItem(RECORD_KEY, JSON.stringify({ ...grant, expiresAt: 1 }));
+    vi.stubGlobal('navigator', { onLine: false });
+    const { session } = create();
+    await session.initialize();
+    expect(session.user).toBeNull();
+    expect(locks(offline, 'alice')).toEqual([true, true]);
+    expect(localStorage.getItem(RECORD_KEY)).not.toBeNull();
+  });
+  it('确认出的是本机记下的同一个账号（在线确认、离线沿用未过期的身份、连不上 Auth 按离线沿用）：不锁；从没登录过的设备什么都不动', async () => {
+    const { ledger } = await device();
+    authClient('alice');
+    await create().session.initialize();
+    vi.stubGlobal('navigator', { onLine: false });
+    await create().session.initialize();
+    vi.stubGlobal('navigator', { onLine: true });
+    const { auth } = authClient('alice');
+    auth.getUser.mockResolvedValue({
+      data: { user: null },
+      error: Object.assign(new Error('Failed to fetch'), { name: 'AuthRetryableFetchError', status: 0 })
+    } as never);
+    const { session } = create();
+    await session.initialize();
+    expect([session.user?.id, session.online]).toEqual(['alice', false]);
+    expect(locks(ledger, 'alice')).toEqual([false, false]);
+
+    // 本机没有记下的身份（从没登录过、或已经退出）：没有要锁的账号，别人的记录不动
+    const fresh = new TaskLedger(memoryStorage());
+    vi.stubGlobal('localStorage', fresh.storage);
+    fresh.write(branch('bob', 'c', 2).context, () => branch('bob', 'c', 2));
+    authClient('alice', false);
+    await create().session.initialize();
+    expect(locks(fresh, 'bob')).toEqual([false]);
+  });
+  it('确认出的是另一个账号（同一浏览器换了号）：锁定本机记下的那个账号，确认出的账号不锁', async () => {
+    const { ledger } = await device();
+    authClient('bob');
+    const { session } = create();
+    await session.initialize();
+    expect(session.user?.id).toBe('bob');
+    expect(locks(ledger, 'alice')).toEqual([true, true]);
+    expect(locks(ledger, 'bob')).toEqual([false]);
   });
 });
 

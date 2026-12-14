@@ -61,6 +61,10 @@ let installed: Window | null = null;
 /**
  * 用例结束时收拾 {@link installUiSdkDom} 装的窗口：把文档里的元素摘掉（元素断开后 ui-sdk 才停掉它的监听与定时任务），
  * 等它排下的 0 毫秒定时任务跑完，再中止窗口里剩下的异步任务。要 `await`，并在 `vi.unstubAllGlobals()` 之前调用，不然它们晚到的回调会在全局都撤掉之后才跑。
+ *
+ * @remarks
+ * 中止只清得掉窗口自己的定时任务（`window.setTimeout`、`requestAnimationFrame`）。ui-sdk 用的是 Node 的 `setTimeout`，排得更久的任务
+ * （例如下拉 300 毫秒后查自己有没有名称）照样会在全局撤掉之后跑；它们先查元素还连在文档上没有，所以必须先把元素摘掉。
  */
 export async function disposeUiSdkDom(): Promise<void> {
   if (!installed) return;

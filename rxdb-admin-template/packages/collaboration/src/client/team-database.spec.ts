@@ -437,10 +437,14 @@ describe('团队库的授权快照：标准 Supabase 适配器只接身份与授
 
     expect(grants.requests).toEqual(['rpc:rxdb_caller_grants']);
     expect(database.rxdb.grants.databaseScope).toBe(teamAccessScope(scope));
+    // 授权函数另交出邮箱已验证的调用者自己的个人分区（ADMIN-US-285，用户端的购物车）；快照照收，判定只看这个团队应用
     expect(database.rxdb.grants.snapshot).toMatchObject({
       status: 'known',
       source: 'remote',
-      grants: [{ scope: teamAccessScope(scope), permissions: ['edit', 'read'] }]
+      grants: [
+        { scope: teamAccessScope(scope), permissions: ['edit', 'read'] },
+        { scope: `user:${scope.userId}`, permissions: ['edit', 'read'] }
+      ]
     });
     expect(database.permits('edit')).toBe(true);
     expect(database.permits('manage')).toBe(false);

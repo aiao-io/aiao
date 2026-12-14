@@ -1,9 +1,19 @@
 import type { ProtectionLevel } from '../protection.js';
 import type { SchemaRegistration } from './repository.js';
 
-/** 部署命令行（`bootstrap.ts`）的任务：执行迁移、设置专用角色口令、归档审计、数据模式的演练与登记（ADMIN-US-246），或初始化一个团队工作区。 */
+/**
+ * 部署命令行（`bootstrap.ts`）的任务：按安装清单安装（平台的日志同步 SQL 与产品迁移，ADMIN-US-281）、只做安装集核对、
+ * 设置专用角色口令、归档审计、数据模式的演练与登记（ADMIN-US-246），或初始化一个团队工作区。
+ */
 export type BootstrapTask =
-  'migrate' | 'service-password' | 'archive-audit' | 'schema-dry-run' | 'schema-register' | 'set-quota' | 'initialize';
+  | 'install'
+  | 'verify-install'
+  | 'service-password'
+  | 'archive-audit'
+  | 'schema-dry-run'
+  | 'schema-register'
+  | 'set-quota'
+  | 'initialize';
 
 /**
  * 解析初始化的初始主干保护（环境变量 `ADMIN_INITIAL_PROTECTION`，ADMIN-US-243 AC#14）：不给或给空串时为 undefined，由引擎取缺省的
@@ -20,7 +30,8 @@ export function initialProtection(value: string | undefined): Exclude<Protection
 }
 
 const flags: Readonly<Record<string, Exclude<BootstrapTask, 'initialize'>>> = {
-  '--migrate': 'migrate',
+  '--install': 'install',
+  '--verify-install': 'verify-install',
   '--service-password': 'service-password',
   '--archive-audit': 'archive-audit',
   '--schema-dry-run': 'schema-dry-run',

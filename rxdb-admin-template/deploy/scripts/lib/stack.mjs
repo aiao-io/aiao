@@ -1,11 +1,12 @@
 /**
  * 本地预演栈上的发布动作（ADMIN-US-217 AC#2 / AC#8）：发布流水线（`deploy-local.mjs`）与回滚（`rollback-local.mjs`）共用——
- * 让某个发布的函数上线、读函数的健康检查、核对静态站点送出的页面、发布前的健康检查、迁移清单与 git 状态。
+ * 让某个发布的函数上线、读函数的健康检查、核对静态站点送出的页面（含子路径下的用户端）、核对管理端产物里没有用户端的代码、
+ * 发布前的健康检查、迁移清单与 git 状态。
  */
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { frameworks, local, migrationsRoot, productRoot, releasesRoot, siteRoot } from './paths.mjs';
+import { frameworks, local, migrationsRoot, productRoot, releasesRoot, siteRoot, storefrontPath } from './paths.mjs';
 import { compose, request, run, waitFor } from './process.mjs';
 import { pointLink, pointToRelease } from './releases.mjs';
 
@@ -89,6 +90,126 @@ function firstScript(html) {
   return /<script[^>]+src="([^"]+)"/.exec(html)?.[1];
 }
 
+/** 用户端离线外壳的 Service Worker 脚本（`apps/storefront/public/`，注册见 `apps/storefront/src/app/data/offline-shell.ts`）。 */
+export const storefrontServiceWorker = 'storefront-sw.js';
+
+/**
+ * 用户端独有的标记（ADMIN-US-283 AC#11「管理端三端的产物里没有用户端的代码」）：用户端打进产物的字符串（RPC 名、表名、离线外壳的
+ * 脚本名与缓存前缀、本机存储键的前缀与库名），压缩之后照样留在产物里。管理端三端的源码、协作包的客户端与共享代码、管理端外壳的
+ * Service Worker 里一个都没有，用户端的源码里每个都有（`admin-isolation.spec.mjs` 两边都核对）；管理端产物里出现任何一个，
+ * 就是用户端的模块或文件进了管理端的产物。
+ */
+export const storefrontMarkers = /** @type {const} */ ([
+  'storefront_place_order',
+  'storefront_cancel_order',
+  'storefront_cart_key',
+  'storefront_cart_items',
+  'storefront_my_orders',
+  'storefront_pending_operations',
+  storefrontServiceWorker,
+  'storefront-shell',
+  'aiao.storefront',
+  'storefront-user',
+  'storefront-visitor'
+]);
+
+/** 读的产物：脚本、页面、样式、JSON、Web 应用清单与源码映射；wasm、图片、字体等二进制文件不读。 */
+const textArtifact = /\.(?:[cm]?js|html|css|json|webmanifest|map)$/;
+
+/**
+ * 一个管理端发布目录里的用户端代码：逐个读文本产物，文件内容或相对路径里有 {@link storefrontMarkers} 的任一个即记一处。
+ * 站点根下的子路径目录（{@link storefrontPath}，与管理端同源、放在子路径下部署时用户端的产物在这里）是用户端自己的，不扫。
+ * @param {string} webRoot 一个管理端的发布目录（`releases/<发布 ID>/web/<端>`，或经 `staged` / `current` 链接的同一目录）
+ * @returns {Promise<{ files: number, leaks: { file: string, marker: string }[] }>} 读过的文件数与每一处（文件相对发布目录）
+ */
+export async function storefrontLeaks(webRoot) {
+  const nested = path.join(webRoot, storefrontPath);
+  const entries = await readdir(webRoot, { recursive: true, withFileTypes: true });
+  const files = entries
+    .filter(entry => entry.isFile() && textArtifact.test(entry.name))
+    .map(entry => path.join(entry.parentPath, entry.name))
+    .filter(file => !file.startsWith(nested));
+  const leaks = [];
+  for (const file of files) {
+    const relative = path.relative(webRoot, file);
+    const text = await readFile(file, 'utf8');
+    for (const marker of storefrontMarkers)
+      if (text.includes(marker) || relative.includes(marker)) leaks.push({ file: relative, marker });
+  }
+  return { files: files.length, leaks };
+}
+
+/**
+ * 管理端产物里没有用户端的代码（ADMIN-US-283 AC#11）：第 7 步对经 `staged` 链接的三端预览目录、第 8 步对切换后经 `current` 链接的目录。
+ * 有任一处即抛错，写明文件与标记；一个可读的文本产物都没有时同样抛错（空目录证明不了什么）。
+ * @param {string} webRoot 一个管理端的发布目录
+ * @returns {Promise<{ files: number, isolation: 'ok' }>}
+ */
+export async function checkAdminIsolation(webRoot) {
+  const { files, leaks } = await storefrontLeaks(webRoot);
+  if (!files) throw new Error(`管理端产物（${webRoot}）里没有可核对的文件`);
+  if (leaks.length)
+    throw new Error(
+      `管理端产物（${webRoot}）里有用户端的代码：${leaks.map(({ file, marker }) => `${file}（${marker}）`).join('、')}`
+    );
+  return { files, isolation: 'ok' };
+}
+
+/**
+ * 第 5 步构建用户端的 Nx 命令：默认的生产配置，Angular 的 `baseHref` 设为子路径 {@link storefrontPath}（与管理端同源部署），
+ * 产物仍在 `storefrontBuild`。托管上单独一个源时去掉这个参数（base href 回到 `/`）。
+ */
+export const storefrontBuildCommand = [
+  'run',
+  'rxdb-admin-template-storefront:build:production',
+  `--baseHref=${storefrontPath}`
+];
+
+/** 用户端读公开配置的地址：`apps/storefront/app.config.json` 的 `configPath`（同源的绝对路径）。 */
+async function storefrontConfigPath() {
+  const file = path.join(productRoot, 'apps', 'storefront', 'app.config.json');
+  return JSON.parse(await readFile(file, 'utf8')).configPath;
+}
+
+/** 一个页面的 base href。 */
+const baseHref = html => /<base href="([^"]*)"/.exec(html)?.[1];
+
+/** 按 JavaScript 下发（模块脚本与 Service Worker 的注册都严格检查 MIME）。 */
+const servesScript = response => response.ok && (response.headers.get('content-type') ?? '').includes('javascript');
+
+/**
+ * 用户端在某个站点子路径下的核对（第 7 步对发布预览、第 8 步对切换后的当前版本）：首页就是发布目录里的那一份（逐字节相同）；
+ * 产物按子路径构建（base href）；子路径下没有对应文件的地址回到用户端的首页，不落到管理端的外壳；脚本与离线外壳的 Service Worker
+ * 按 JavaScript 下发；经同一个源的改写取到的公开配置指向本栈的 Supabase 与 anon key。任一项不过即抛错。
+ * @param {{ origin: string, release: string, supabaseUrl: string, anonKey: string }} target 站点的源、发布目录与预期的公开配置
+ * @param {(url: string) => Promise<Response>} [fetcher]
+ */
+export async function checkStorefront({ origin, release, supabaseUrl, anonKey }, fetcher = request) {
+  const site = new URL(storefrontPath, origin).href;
+  const expected = await readFile(path.join(release, 'web', 'storefront', 'index.html'), 'utf8');
+  const index = await fetcher(site);
+  if (!index.ok || (await index.text()) !== expected) throw new Error(`用户端（${site}）送出的首页不是本次发布的`);
+  const base = baseHref(expected);
+  if (base !== storefrontPath)
+    throw new Error(`用户端的产物没按子路径构建：base href 是 ${base}，应是 ${storefrontPath}`);
+  const route = await fetcher(new URL('missing-page', site).href);
+  if (!route.ok || (await route.text()) !== expected)
+    throw new Error(`用户端子路径下的地址没有回到用户端的首页：${route.status}`);
+  const script = firstScript(expected);
+  if (!script) throw new Error('用户端首页没有脚本');
+  const asset = await fetcher(new URL(script, site).href);
+  if (!servesScript(asset)) throw new Error(`用户端的脚本不可用：${asset.status} ${asset.headers.get('content-type')}`);
+  const worker = await fetcher(new URL(storefrontServiceWorker, site).href);
+  if (!servesScript(worker))
+    throw new Error(`用户端离线外壳的 Service Worker 不可用：${worker.status} ${worker.headers.get('content-type')}`);
+  const configUrl = new URL(await storefrontConfigPath(), site).href;
+  const response = await fetcher(configUrl);
+  const config = response.ok ? await response.json() : null;
+  if (config?.supabaseUrl !== supabaseUrl || config?.supabaseKey !== anonKey)
+    throw new Error(`用户端经 ${configUrl} 取到的公开配置不对：${response.status}`);
+  return { site, index: 'ok', base: 'ok', route: 'ok', script, serviceWorker: 'ok', config: 'ok' };
+}
+
 /** 核对某个地址送出的首页就是某个发布目录里的那一份（逐字节相同）。 */
 export async function servesRelease(base, file) {
   const response = await request(`${base}/`);
@@ -96,7 +217,8 @@ export async function servesRelease(base, file) {
 }
 
 /**
- * 第 7 步的健康检查：函数、Supabase 各服务与三端预览，全部通过才算健康。返回各项结果（写进发布记录）。
+ * 第 7 步的健康检查：函数、Supabase 各服务、三端预览、挂在三端预览子路径下的用户端，以及三端预览的产物里没有用户端的代码，
+ * 全部通过才算健康。返回各项结果（写进发布记录）。
  * @param {Record<string, string>} secrets
  * @param {string} id
  */
@@ -137,5 +259,17 @@ export async function healthChecks(secrets, id) {
       throw new Error(`${framework} 预览经改写访问的函数不是本次发布：${health.release}`);
     checks[framework] = { index: 'ok', route: 'ok', script, config: 'ok', rewrite: 'ok' };
   }
+  checks.storefront = {};
+  for (const framework of frameworks)
+    checks.storefront[framework] = await checkStorefront({
+      origin: local.staged[framework],
+      release: path.join(releasesRoot, id),
+      supabaseUrl: local.supabaseUrl,
+      anonKey: secrets.ANON_KEY
+    });
+  // 预览站点送出的三端目录（经 staged 链接，与 nginx 的 root 相同）里没有用户端的代码
+  checks.isolation = {};
+  for (const framework of frameworks)
+    checks.isolation[framework] = await checkAdminIsolation(path.join(siteRoot, 'staged', 'web', framework));
   return checks;
 }

@@ -3,7 +3,7 @@
  *
  * 目录约定（`deploy/local/.state/` 不进仓库）：
  * - `site/`：静态站点与函数共用的发布状态，挂进 nginx（只读）与函数容器——
- *   `releases/<发布 ID>/{web/{react,angular,vue},functions/admin-collaboration,release.json}`、
+ *   `releases/<发布 ID>/{web/{react,angular,vue,storefront},functions/admin-collaboration,release.json}`、
  *   `current`（当前版本）、`staged`（正在发布的预览）与 `functions`（当前在线的函数）三个相对符号链接；
  * - `private/`（700）：生成的 Kong 声明式配置与 PgBouncer 口令文件，含密钥；
  * - `monitor/`：错误收集器写下的 `errors.jsonl`（报告已脱敏）；
@@ -41,6 +41,18 @@ export const webBuilds = {
   angular: path.join(workspaceRoot, 'dist', 'apps', 'rxdb-admin-template-angular', 'browser'),
   vue: path.join(productRoot, 'apps', 'vue', 'dist')
 };
+/**
+ * 用户端（ADMIN-US-283）的构建产物目录：Angular 一个页面，随发布目录发布到 `web/storefront/`。它不是管理端的第四个实现，
+ * 不在 {@link frameworks} 里：没有自己的端口，挂在三端站点的子路径 {@link storefrontPath} 下，第 7、8 步另外核对它。
+ */
+export const storefrontBuild = path.join(workspaceRoot, 'dist', 'apps', 'rxdb-admin-template-storefront', 'browser');
+/**
+ * 用户端在静态站点上的子路径（与管理端同源部署）：第 5 步构建的 base href、`deploy/local/nginx.conf` 的 location 与第 7、8 步的
+ * 核对共用这一个值。挂在三端每个站点下（当前版本 4510～4512、发布预览 4513～4515），送出同一状态（current / staged）的
+ * `web/storefront`；用户端的公开配置走同一个源的 `/collaboration-api/config`，离线外壳的 scope 就是这个子路径。
+ * 子路径不能与工作台的路由同名。
+ */
+export const storefrontPath = '/shop/';
 /** 三端顺序：React、Angular、Vue（端口依次递增）。 */
 export const frameworks = /** @type {const} */ (['react', 'angular', 'vue']);
 
@@ -76,7 +88,15 @@ export const local = {
   /** 三端当前版本的地址。 */
   web: Object.fromEntries(frameworks.map(name => [name, `http://127.0.0.1:${ports.current[name]}`])),
   /** 三端发布预览的地址。 */
-  staged: Object.fromEntries(frameworks.map(name => [name, `http://127.0.0.1:${ports.staged[name]}`]))
+  staged: Object.fromEntries(frameworks.map(name => [name, `http://127.0.0.1:${ports.staged[name]}`])),
+  /** 用户端当前版本的地址：三端站点各自的子路径 {@link storefrontPath}（同源）。 */
+  storefront: Object.fromEntries(
+    frameworks.map(name => [name, `http://127.0.0.1:${ports.current[name]}${storefrontPath}`])
+  ),
+  /** 用户端发布预览的地址。 */
+  stagedStorefront: Object.fromEntries(
+    frameworks.map(name => [name, `http://127.0.0.1:${ports.staged[name]}${storefrontPath}`])
+  )
 };
 /**
  * 预演与本地开发的工作台（D-25：一个部署一个工作台）：可信初始化登记的工作区（稳定键，初始化幂等）。默认策略一个审核阶段，

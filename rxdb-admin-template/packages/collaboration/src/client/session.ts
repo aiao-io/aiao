@@ -1,9 +1,14 @@
 import type { RxDBIdentity } from '@aiao/rxdb';
-import { SupabaseSession, SupabaseSessionError } from '@aiao/rxdb-adapter-supabase/session';
+import {
+  SupabaseSession,
+  SupabaseSessionError,
+  type SupabaseSessionSnapshot
+} from '@aiao/rxdb-adapter-supabase/session';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Subscription } from 'rxjs';
 import { CollaborationError, demand, type Identity } from '../model.js';
 import { CollaborationApi } from './api.js';
+import { TaskLedger } from './task-ledger.js';
 
 /** 提示的语气：一般说明、成功、需要留意（如实时连接中断）与失败。 */
 export type MessageTone = 'info' | 'success' | 'warning' | 'error';
@@ -126,6 +131,8 @@ export class AuthSession extends EventTarget {
   /**
    * @param base 协作 HTTP 接口的路径前缀（公开配置从 `${base}/config` 读取）。
    * @param loadConfig 读取公开配置；默认经协作命令入口读取。
+   * @param lockCopies 锁定一个账号在此设备上的工作台副本（{@link TaskLedger.lock}）：冷启动没有确认出本机记下的账号时调用；默认锁
+   *   `localStorage` 里的本机分支记录。
    */
   constructor(
     readonly base: string,
@@ -134,7 +141,8 @@ export class AuthSession extends EventTarget {
         base,
         async () => '',
         () => 0
-      ).config()
+      ).config(),
+    private readonly lockCopies: (userId: string) => void = userId => new TaskLedger(localStorage).lock(userId)
   ) {
     super();
     this.adoptCached();
@@ -285,9 +293,30 @@ export class AuthSession extends EventTarget {
   private async start(): Promise<void> {
     const config = await this.resolveConfig();
     const platform = this.adopt(config);
-    await platform.start();
+    // 冷启动之前本机记下的账号（平台会话层启动之前的快照，到期了也照给）
+    const recorded = platform.snapshot.status === 'starting' ? platform.snapshot.user?.id : undefined;
+    try {
+      await platform.start();
+    } finally {
+      this.lockUnconfirmed(platform.snapshot, recorded);
+    }
     this.ready = true;
     this.refresh();
+  }
+
+  /**
+   * 冷启动且会话已过期、缺失或无已验证上下文（契约 C01）：启动结束时没有确认出本机记下的那个账号——Auth 拒绝了本机会话（包括邮箱已不再
+   * 验证）、本机会话缺失、离线时本机身份已过期，或确认出的是另一个账号——就锁定原账号在此设备上的工作台副本：分支记录与团队库都保留、
+   * 不展示，「此设备上的数据」里那一行为已锁定；同一账号联网重新登录、确认仍有权限之后解锁（{@link TaskLedger.unlock}）。
+   * 拒绝之后清本机会话失败、启动随之抛错时照样锁；启动还没有结果（例如 supabase-js 没加载出来）时不动。
+   *
+   * @param snapshot - 启动结束（或失败）时平台会话层的快照
+   * @param recorded - 启动之前本机记下的账号；没有记下时为 undefined
+   */
+  private lockUnconfirmed(snapshot: SupabaseSessionSnapshot, recorded: string | undefined): void {
+    if (recorded === undefined || snapshot.status === 'starting') return;
+    if (snapshot.status === 'signed-in' && snapshot.user?.id === recorded) return;
+    this.lockCopies(recorded);
   }
 
   /**

@@ -1483,12 +1483,8 @@ test('空间库经标准适配器读授权快照：编辑者照常写入、连�
   expect(granted.length).toBeGreaterThan(0);
   expect(new Set(granted)).toEqual(new Set(['rpc/rxdb_caller_grants']));
   expect(traffic.joins()).toEqual([]);
-  // 团队的 Supabase 项目只部署产品迁移：日志同步的表与直写函数根本不存在（经管理员的页面问，不混进成员页面的请求记录）
-  expect(await rpc(page, fixture, 'rxdb_mutations', {})).toMatchObject({ status: 404, body: { code: 'PGRST202' } });
-  expect(await rest(page, fixture, 'rxdb_change?select=id&limit=1')).toMatchObject({
-    status: 404,
-    body: { code: 'PGRST205' }
-  });
+  // ADMIN-US-281 AC#7：安装集里有平台的日志同步 SQL（日志表与直写函数都在），工作台副本的实体仍只存本地：上面记下的请求只有授权函数，
+  // 没有变更频道订阅、没有日志表自检，也不调用 rxdb_mutations（改写了 ADMIN-US-224 AC#6 的「这些对象根本不存在」）
   // AC#2：降为只读。成员变化的失效通知到达，重读授权快照：不刷新页面，写入口一并消失；降权但仍有查看权时留在工作台与这条分支，
   // 不再锁定（ADMIN-US-233 AC#1 修订了「随后按现有规则锁定」那半句）
   await act(page, fixture, {

@@ -23,9 +23,9 @@ tags: [collaboration, worktree, multi-tab, admin]
 
 ## 价值待证
 
-唯一的使用方 [ADMIN-US-260](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（工作树并行编辑）本轮不交付（V10 不通过，产品负责人已确认），今天没有用户踩到。按 [CONVENTIONS「价值待证」](../../CONVENTIONS.md#价值待证)留在立项池。
+原唯一的使用方 [ADMIN-US-260](../../../rxdb-admin-template/requirements/archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（工作树并行编辑）在 V10 不通过后不交付（产品负责人已确认），现已撤回并归档（[Admin D-38](../../../rxdb-admin-template/requirements/decisions.md#d-38撤回受阻的五条故事并归档)），今天没有用户踩到。按 [CONVENTIONS「价值待证」](../../CONVENTIONS.md#价值待证)留在立项池。
 
-**解锁条件**：ADMIN-US-260 重新排期（前置为 [US-241](../adapter/US-241-sqlite-wasm-cross-connection-write-wait.md) 交付与 epic-006 的 Admin 场景准入评审通过）。
+**解锁条件**：出现需要它的新产品场景，即应用要列出工作树并标明「已在别的标签页打开」，且该场景通过 epic-006 的准入评审（[US-241](../adapter/US-241-sqlite-wasm-cross-connection-write-wait.md) 已交付）。Admin 的 ADMIN-US-260 已撤回，不再作解锁依据。
 
 ## Admin 原设计的做法
 

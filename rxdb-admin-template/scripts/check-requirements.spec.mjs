@@ -7,10 +7,10 @@ import { test } from 'node:test';
 import { checkRequirements } from './check-requirements.mjs';
 
 /**
- * 产品成员：三端应用与三端全栈用例项目（ADMIN-US-225）；三端应用的既有用例已随 ADMIN-US-267 步骤一搬进全栈基座，不再有单独的应用
- * 用例项目，与 `check-requirements.mjs` 的 `PRODUCT_MEMBERS` 一致。
+ * 产品成员：三端应用、用户端（ADMIN-US-283）与三端全栈用例项目（ADMIN-US-225）；三端应用的既有用例已随 ADMIN-US-267 步骤一搬进全栈基座，
+ * 不再有单独的应用用例项目，与 `check-requirements.mjs` 的 `PRODUCT_MEMBERS` 一致。
  */
-const productMembers = ['angular', 'react', 'vue', 'fullstack-e2e'];
+const productMembers = ['angular', 'react', 'vue', 'storefront', 'fullstack-e2e'];
 
 const FIRST = 'stories/platform/ADMIN-US-001-first.md';
 const SECOND = 'stories/platform/ADMIN-US-002-second.md';

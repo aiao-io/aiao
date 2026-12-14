@@ -39,6 +39,7 @@
     "@aiao/rxdb-adapter-supabase": "workspace:*",
     "@aiao/rxdb-model": "workspace:*",
     "@aiao/rxdb-plugin-history": "workspace:*",
+    "@aiao/rxdb-plugin-sync": "workspace:*",
     "@aiao/rxdb-plugin-working-tree": "workspace:*",
     "@supabase/supabase-js": "^2.120.0",
     "@ui-sdk/core": "0.1.0-beta.25",

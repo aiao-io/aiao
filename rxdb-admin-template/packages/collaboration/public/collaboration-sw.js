@@ -2,7 +2,7 @@
  * 离线外壳（ADMIN-US-237，D-25 改写）：站点根范围，应答三类导航——工作台路由（站点根与路由清单里的段，含
  * `/dashboard`、`/search`）、本机数据子树 `/local/…`，以及旧地址 `/s`、`/s/…`、
  * `/collaboration`（由客户端重定向），共用一份外壳文档、一个固定的缓存键；登录页与其他地址不应答。
- * 资源只缓存同源、不带查询参数的静态资源，协作接口与其他业务请求不经缓存。
+ * 资源只缓存同源、不带查询参数、在管理端产物位置上的静态资源，协作接口、其他业务请求与同源子路径下另一个应用的资源不经缓存。
  *
  * 缓存按应用版本分代（ADMIN-US-239 AC#12）：页面交来的版本标识决定写进哪一代（`<前缀>:<版本>`），新一代预取完成后删去其余各代；
  * 按请求缓存的资源写进最新的一代（`caches.keys()` 按创建顺序排列，最后一个以前缀开头的就是最新的），离线时从新到旧逐代查找。
@@ -20,7 +20,10 @@ async function generations() {
 /** 页面交来的版本标识：字母、数字、下划线与连字符，至多 64 个字符；不合格时不分代，写进最新的一代。 */
 const versionOf = value =>
   typeof value === 'string' && /^[\w-]{1,64}$/.test(value) ? `${PREFIX}:${value}` : undefined;
-/** 工作台路由的第一级段：与 client/space-directory.ts 的路由清单一致（单测逐段核对），外加工作台页面的地址。 */
+/**
+ * 工作台路由的第一级段：与 client/space-directory.ts 的路由清单一致（单测逐段核对），外加工作台页面的地址与三端登记进工作台的页面
+ * （client/order-page-entry.ts 的订单页）。
+ */
 const workbenchSegments = [
   'entities',
   'my-changes',
@@ -36,7 +39,8 @@ const workbenchSegments = [
   'protection',
   'dashboard',
   'search',
-  'usage'
+  'usage',
+  'orders'
 ];
 const under = (pathname, root) => pathname === root || pathname.startsWith(`${root}/`);
 const navigable = url =>
@@ -45,9 +49,20 @@ const navigable = url =>
   under(url.pathname, '/local') ||
   under(url.pathname, '/s') ||
   url.pathname === '/collaboration';
+/**
+ * 管理端产物里放静态资源的目录：Angular 的产物在站点根与 `sqlite-wasm/`、`media/` 下，React 与 Vue（Vite）的在 `assets/` 下。
+ * 同源部署时另一个应用（用户端，ADMIN-US-283 AC#13）放在一个子路径下（例如 `/shop/`），它的资源不在这些位置：外壳不拦截、
+ * 不缓存、离线也不回放，交给那个应用自己的外壳。子路径因此不能与这几个目录同名。
+ */
+const assetDirectories = ['assets', 'sqlite-wasm', 'media'];
+const ownLocation = pathname => {
+  const [first, ...rest] = pathname.slice(1).split('/');
+  return rest.length === 0 || assetDirectories.includes(first);
+};
 const asset = url =>
   url.origin === self.location.origin &&
   !url.pathname.startsWith('/collaboration-api') &&
+  ownLocation(url.pathname) &&
   /\.(js|css|woff2?|wasm|ico)$/.test(url.pathname) &&
   !url.search;
 self.addEventListener('install', event => {

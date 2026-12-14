@@ -48,7 +48,7 @@ capabilities: []
 - 推送确认条上「谁能看到」的说明（[ADMIN-US-229](ADMIN-US-229-explicit-push.md)）；本故事的首次推送说明出现在推送成功之后
 - 本机数据（`/local/…`）的开始页：不变
 - 跨设备记住「已看过」、重新显示已关闭说明的入口：不在本轮
-- D-25 取消：自助创建团队空间、创建向导与创建上限的三种呈现（[ADMIN-US-244](ADMIN-US-244-self-serve-team-space-lifecycle.md) 不交付）；空间切换器里「还没有团队空间」一行；空间列表页与切换器里置顶的个人空间（[ADMIN-US-266](ADMIN-US-266-personal-space.md) 不交付）；直接推送时主干位置上的说明（[ADMIN-US-261](ADMIN-US-261-direct-push-to-main.md) 不交付）
+- D-25 取消：自助创建团队空间、创建向导与创建上限的三种呈现（[ADMIN-US-244](../../archive/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md) 不交付）；空间切换器里「还没有团队空间」一行；空间列表页与切换器里置顶的个人空间（[ADMIN-US-266](../../archive/collaboration/ADMIN-US-266-personal-space.md) 不交付）；直接推送时主干位置上的说明（[ADMIN-US-261](../../archive/collaboration/ADMIN-US-261-direct-push-to-main.md) 不交付）
 
 ## 验收标准
 
@@ -147,4 +147,4 @@ capabilities: []
 - 落点所在的故事：[ADMIN-US-227 同步工作台内核、三端同名绑定与顶栏同步组](ADMIN-US-227-sync-workbench-kernel-bindings-header.md)（内核状态、`sync-result`、`useSpaceAccess()`）
 - 同阶段：[ADMIN-US-245 邀请：按角色、落地卡片一键加入](ADMIN-US-245-role-based-invite-landing-card.md)、[ADMIN-US-241 角色预设与成员管理](ADMIN-US-241-role-presets-member-management.md)、[ADMIN-US-233 权限变化的即时反馈](ADMIN-US-233-permission-change-feedback.md)（无权访问页）
 - 边界相邻：[ADMIN-US-228 术语一次切换与协作用例迁移](ADMIN-US-228-terminology-switch-e2e-migration.md)、[ADMIN-US-262 一步送审与请求合并](ADMIN-US-262-one-step-submit-request-merge.md)（无需审核时的合并到主干）、[ADMIN-US-267 本机工作台库下线](ADMIN-US-267-migrate-local-data-into-personal-space.md)
-- D-25 不交付：[ADMIN-US-244 自助创建团队空间](ADMIN-US-244-self-serve-team-space-lifecycle.md)、[ADMIN-US-261 直接推送到主干](ADMIN-US-261-direct-push-to-main.md)、[ADMIN-US-266 个人空间](ADMIN-US-266-personal-space.md)
+- D-25 不交付：[ADMIN-US-244 自助创建团队空间](../../archive/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md)、[ADMIN-US-261 直接推送到主干](../../archive/collaboration/ADMIN-US-261-direct-push-to-main.md)、[ADMIN-US-266 个人空间](../../archive/collaboration/ADMIN-US-266-personal-space.md)

@@ -4,11 +4,9 @@ import {
   serializeCommitExchangeRecord,
   type CommitExchangeRecord
 } from '@aiao/rxdb-plugin-working-tree/exchange';
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
-import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listedInStages, reviewExclusion } from '../approval.js';
 import { withFingerprint } from '../commit.js';
 import { taskCommit, unitsOf } from '../commit.testing.js';
@@ -32,14 +30,13 @@ import {
 import { recordKeys } from '../schema.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { mergeMessage } from './governance.js';
-import { applyMigrations } from './migrate.js';
 import { pgReadSource } from './pg-read.js';
 import { PgCommitStore } from './pg-store.js';
 import { emptyState, PgWorkspaceWriter } from './pg-workspace.js';
 import { noEffects } from './plan.js';
-import { installRealtime } from './realtime-fixture.js';
 import { CollaborationRepository } from './repository.js';
 import { stateChanges } from './state-changes.js';
+import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
  * ADMIN-US-219 的数据库边界：public 下的只读投影与读取函数按成员资格裁决可见范围（跨团队、跨应用、被撤成员、匿名一律读不到，
@@ -47,11 +44,9 @@ import { stateChanges } from './state-changes.js';
  * 只让可读成员接收广播与在线状态、只能上报在线状态；命令事务提交后才有广播，回滚则没有，载荷只含修订号、类别与标识。
  * 身份按 PostgREST 与 Realtime 的做法注入：`SET LOCAL ROLE` 加 `request.jwt.claims`。
  */
-const run = promisify(execFile);
-const container = `admin-projections-${randomUUID()}`;
+let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
-let started = false;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
 const admin = person('matrix-admin');
@@ -217,43 +212,10 @@ let root = '';
 const uploaded: Record<string, Commit> = {};
 
 beforeAll(async () => {
-  const password = randomUUID();
-  await run('docker', [
-    'run',
-    '--rm',
-    '-d',
-    '--name',
-    container,
-    '-e',
-    `POSTGRES_PASSWORD=${password}`,
-    '-p',
-    '127.0.0.1::5432',
-    'supabase/postgres:17.6.1.136'
-  ]);
-  started = true;
-  const { stdout } = await run('docker', ['port', container, '5432']);
-  const connection = {
-    host: '127.0.0.1',
-    port: Number(stdout.trim().split(':').at(-1)),
-    password,
-    database: 'postgres',
-    connectionTimeoutMillis: 2000
-  };
-  pool = new pg.Pool({ ...connection, user: 'postgres', max: 6 });
-  await vi.waitFor(
-    async () => {
-      await pool.query('SELECT 1');
-    },
-    { timeout: 45000, interval: 500 }
-  );
-  const superuser = new pg.Client({ ...connection, user: 'supabase_admin' });
-  await superuser.connect();
-  try {
-    await installRealtime(superuser);
-  } finally {
-    await superuser.end();
-  }
-  await applyMigrations(pool);
+  db = await startTestDatabase({ name: 'admin-projections' });
+  pool = db.pool;
+  // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的账号都登记为已验证
+  await registerUsers(db, [admin, reviewer, revoked, outsider, sideApp]);
   repository = new CollaborationRepository(pool);
   const seed = (workspace: { teamId: string; appId: string }, owner: Identity, name: string) =>
     repository.initialize({ ...workspace, name, bootstrapKey: randomUUID(), admin: owner, schema: assetSchema });
@@ -350,10 +312,9 @@ beforeAll(async () => {
   });
   await op(reviewer, { type: 'reply', threadId: 'thread', body: 'Matrix reply', mentions: [] });
   await op(admin, { type: 'member', userId: revoked.id, permissions: [], active: false, expectedGeneration: 1 });
-}, 90000);
+}, 120_000);
 afterAll(async () => {
-  await pool?.end();
-  if (started) await run('docker', ['stop', container]);
+  await db?.stop();
 }, 20000);
 
 describe('ADMIN-US-219 public read projections and private channel authorization', () => {
@@ -917,6 +878,7 @@ describe('ADMIN-US-219 broadcast invalidation in the command transaction', () =>
 
   it('broadcasts a revocation event in the same transaction that removes the read permission', async () => {
     const member = person('matrix-short-lived');
+    await registerUsers(db, [member]);
     await op(admin, {
       type: 'invite',
       id: 'short-lived',
@@ -1717,6 +1679,7 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
   const everyone = () => Object.values(people);
 
   beforeAll(async () => {
+    await registerUsers(db, everyone());
     await repository.initialize({
       ...inbox,
       name: 'Inbox',

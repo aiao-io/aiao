@@ -28,6 +28,8 @@ capabilities: [rxdb:US-306, rxdb:US-319]
 
 # 用户故事：直接推送到主干
 
+> 2026-12-13 归档。D-25 取消直接推送，主干只经变更请求的压缩合并改变；代码里没有这条故事的实现，直接推送的 Edge 资源基准留作 ADMIN-US-226 的验证证据。正文记录当时的设计。见 [D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 与 [D-38](../../decisions.md#d-38撤回受阻的五条故事并归档)。
+
 ## 作为/我想要/以便
 
 **作为** 直接推送空间里有合并权的成员（管理员、合并者）
@@ -37,13 +39,13 @@ capabilities: [rxdb:US-306, rxdb:US-319]
 ## 背景
 
 - **D-29 改写（2026-12-06）**：本故事仍不交付，下文只是立项记录；待确认请求按 [D-29](../../decisions.md#d-29多标签页写入待确认请求与本机库下线按-git-的做法收口) 第 2 项（[C13](../../collaboration-contract.md#待确认请求不停用命令)）不再停用命令，所以技术笔记里三处旧口径随之改写：更新分支之前旧键的结果已经确定的前提、直接推送与合并到主干「声明为会拦同分支命令的类型」、停用原因表里的 `pending-request`（同批一并去掉 `restore-unreconciled`，D-29 第 3 项取消了文件恢复）。不改变不交付的结论，AC 与状态不变。
-- **不交付（2026-12-01）**：[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 取消直接推送。主干保护改为无需审核、需要审核、多级审批三档，无需审核时同时持有 edit 与 merge 的所有者对自己已推送的分支一键「合并到主干」（[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)「主干保护与一键合并」），这一部分并入 [ADMIN-US-262](ADMIN-US-262-one-step-submit-request-merge.md)。在主干位置推送即进入主干、隐式分支与隐式变更请求、「已上传、尚未进入主干」的中间状态都不做。产品负责人已于 2026-12-01 确认；本故事标 Blocked、不交付，编号不复用，下文保留作立项记录。处置见[统一工作台改动清单](../../plans/unified-workbench-tasks.md)。
-- 交付阶段：阶段 4，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-009](../../epics/ADMIN-EPIC-009.md)。开工有三项前提：[ADMIN-US-226](ADMIN-US-226-tech-validation-platform-gap-stories.md) 的 V5（本机重放与服务端合并预览逐字一致）、V6（复合命令放得进 Edge Function），以及 [ADMIN-US-248](ADMIN-US-248-space-scale-quota-retention.md) 第一步的规模复测。V6 或规模复测不达标时，本故事与 [ADMIN-US-266](ADMIN-US-266-personal-space.md) 按契约 C10 不进入本轮；V5 不通过时本故事标 Blocked，差异消除并复验后解除（226 对 V5 的处置）。
+- **不交付（2026-12-01）**：[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 取消直接推送。主干保护改为无需审核、需要审核、多级审批三档，无需审核时同时持有 edit 与 merge 的所有者对自己已推送的分支一键「合并到主干」（[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)「主干保护与一键合并」），这一部分并入 [ADMIN-US-262](../../stories/collaboration/ADMIN-US-262-one-step-submit-request-merge.md)。在主干位置推送即进入主干、隐式分支与隐式变更请求、「已上传、尚未进入主干」的中间状态都不做。产品负责人已于 2026-12-01 确认；本故事标 Blocked、不交付，编号不复用，下文保留作立项记录。处置见[统一工作台改动清单](../../plans/unified-workbench-tasks.md)。
+- 交付阶段：阶段 4，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-009](../../epics/ADMIN-EPIC-009.md)。开工有三项前提：[ADMIN-US-226](../../stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 的 V5（本机重放与服务端合并预览逐字一致）、V6（复合命令放得进 Edge Function），以及 [ADMIN-US-248](../../stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md) 第一步的规模复测。V6 或规模复测不达标时，本故事与 [ADMIN-US-266](ADMIN-US-266-personal-space.md) 按契约 C10 不进入本轮；V5 不通过时本故事标 Blocked，差异消除并复验后解除（226 对 V5 的处置）。
 - 承接的旧验收：ADMIN-US-212 AC#4（免审批合并的入口形态）。旧故事保持 Done 留档，本故事交付时在对应旧 AC 旁注明接替关系。该 AC 的服务端语义不变：零个审批阶段只免去批准人数，冲突、检查、退回修改与必须处理的讨论照旧拦截，审计记下策略修订号与合并人；变的是入口，由「对一条变更请求点合并」改为「推送」。
 - 现状（服务端）：零个审批阶段今天只让合并不要求批准（协作包 `rxdb-admin-template/packages/collaboration/src/` 下的 `server/governance.ts`：零个阶段时 `progress()` 是空列表，`mergeGuards()` 的「各阶段都已满足」判定恒为真，本节其余路径同此前缀）。修改进入主干仍要依次发六条命令：`task`、`upload`、`pr`、`pr_state`、`candidate`、`merge`，各是一个事务；`merge` 要求变更请求先处于待审核，并把三方合并重算一遍、与预览存下的变更逐字比对。
-- 现状（界面）：同一名有合并权的成员要点「新建任务」「同步」「创建 PR…」「请求审核」「生成合并候选并检查」「合并到共享数据」六处（`client/workspace-view.ts`、`client/task-view.ts`、`client/pr-view.ts`）。合并成功后本机数据不变，要等下一个任务打开时才拉到新主干（由 [ADMIN-US-235](ADMIN-US-235-after-merge-local-landing.md) 改为合并后立即落地）。
+- 现状（界面）：同一名有合并权的成员要点「新建任务」「同步」「创建 PR…」「请求审核」「生成合并候选并检查」「合并到共享数据」六处（`client/workspace-view.ts`、`client/task-view.ts`、`client/pr-view.ts`）。合并成功后本机数据不变，要等下一个任务打开时才拉到新主干（由 [ADMIN-US-235](../../stories/collaboration/ADMIN-US-235-after-merge-local-landing.md) 改为合并后立即落地）。
 - 规则来源：计划「先定的方向」第 2 项（2026-11-30 已按推荐确认）：推送永远推我所在的位置，直接推送空间里有合并权的人推送即进入主干。细则见[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)：C10（直接推送的六个条件、单次上限、「已上传、尚未进入主干」）、C06 的补充（直接推送也是服务端合并命令，客户端仍无直写）、C07（↑N 在主干位置的口径、显式边界的唯一例外）、C09（保存时不得名、隐式分支与隐式变更请求默认不列出）；方向见[决策](../../decisions.md#d-14单一数据通道) D-15、D-16、D-19。
-- Edge 限额是每个请求 CPU 硬限 2 秒、内存 256 MB。一万条记录、1000 个版本的空间里，改动一万条时上传、生成预览、合并三个请求分别用 318、572、1068 毫秒 CPU（[协作包运行说明](../../../packages/collaboration/README.md)「资源余量」，即 [ADMIN-US-220](ADMIN-US-220-supabase-only-deployment.md) AC#3 的交换格式复测）。三者相加约 1.96 秒，贴着硬限；5000 条一档只有交换格式之前的数字（161、383、650 毫秒，相加约 1.2 秒）。三步并进一个请求后的耗时没有实测，单次上限因此是待验证的数字，默认 5000 条记录。
+- Edge 限额是每个请求 CPU 硬限 2 秒、内存 256 MB。一万条记录、1000 个版本的空间里，改动一万条时上传、生成预览、合并三个请求分别用 318、572、1068 毫秒 CPU（[协作包运行说明](../../../packages/collaboration/README.md)「资源余量」，即 [ADMIN-US-220](../../stories/collaboration/ADMIN-US-220-supabase-only-deployment.md) AC#3 的交换格式复测）。三者相加约 1.96 秒，贴着硬限；5000 条一档只有交换格式之前的数字（161、383、650 毫秒，相加约 1.2 秒）。三步并进一个请求后的耗时没有实测，单次上限因此是待验证的数字，默认 5000 条记录。
 
 ## 范围边界
 
@@ -65,15 +67,15 @@ capabilities: [rxdb:US-306, rxdb:US-319]
 ### Out of Scope
 
 - 客户端直写主干：不做（C06），直接推送仍是服务端合并命令
-- 没有合并权的成员一步「请求合并」（[ADMIN-US-262](ADMIN-US-262-one-step-submit-request-merge.md)）；本故事交付时他们沿用现有的变更请求入口
-- 把其他成员的分支一步并进主干：不提供，经变更请求由有合并权的成员合并（现有的变更请求页，阶段 6 起为 [ADMIN-US-263](ADMIN-US-263-single-screen-review-merge-checklist.md)）
-- 同字段冲突的逐项选择界面（[ADMIN-US-255](ADMIN-US-255-readable-diff-conflict-resolution.md)）与更新分支（[ADMIN-US-256](ADMIN-US-256-update-branch-local-or-unreviewed.md)）；本故事只把被拒的推送引到这条出路
-- 三档主干保护的设置（[ADMIN-US-243](ADMIN-US-243-space-settings-protection-stages.md)）与新建空间的默认档（[ADMIN-US-244](ADMIN-US-244-self-serve-team-space-lifecycle.md)）
-- 空间配额与位置序号（[ADMIN-US-248](ADMIN-US-248-space-scale-quota-retention.md)）；本故事在复合命令里调用它的配额判定。隐式记录由本故事产生，它们的标记、保留期与归档也由本故事交付
-- 合并之后本机落地的机制本身（[ADMIN-US-235](ADMIN-US-235-after-merge-local-landing.md)）；结果不确定的确认与重试（[ADMIN-US-232](ADMIN-US-232-needs-attention-divergence-uncertain-session.md)）
-- 历史与审计的可读呈现（[ADMIN-US-258](ADMIN-US-258-version-history-compare-restore.md)、[ADMIN-US-259](ADMIN-US-259-space-audit-log.md)）；团队分支列表（[ADMIN-US-254](ADMIN-US-254-team-branches-transfer.md)）
-- 首次说明的记忆、触发与关闭（[ADMIN-US-240](ADMIN-US-240-first-use-guidance-empty-states.md)）；本故事只补主干位置的文案与它的关闭记忆
-- 退出确认、移除副本确认与「此设备上的数据」本身（[ADMIN-US-234](ADMIN-US-234-device-only-content-protection.md)）；本故事只在本机记录里写下已上传、尚未进入主干的项数，供它扣除
+- 没有合并权的成员一步「请求合并」（[ADMIN-US-262](../../stories/collaboration/ADMIN-US-262-one-step-submit-request-merge.md)）；本故事交付时他们沿用现有的变更请求入口
+- 把其他成员的分支一步并进主干：不提供，经变更请求由有合并权的成员合并（现有的变更请求页，阶段 6 起为 [ADMIN-US-263](../../stories/collaboration/ADMIN-US-263-single-screen-review-merge-checklist.md)）
+- 同字段冲突的逐项选择界面（[ADMIN-US-255](../../stories/collaboration/ADMIN-US-255-readable-diff-conflict-resolution.md)）与更新分支（[ADMIN-US-256](../../stories/collaboration/ADMIN-US-256-update-branch-local-or-unreviewed.md)）；本故事只把被拒的推送引到这条出路
+- 三档主干保护的设置（[ADMIN-US-243](../../stories/collaboration/ADMIN-US-243-space-settings-protection-stages.md)）与新建空间的默认档（[ADMIN-US-244](ADMIN-US-244-self-serve-team-space-lifecycle.md)）
+- 空间配额与位置序号（[ADMIN-US-248](../../stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md)）；本故事在复合命令里调用它的配额判定。隐式记录由本故事产生，它们的标记、保留期与归档也由本故事交付
+- 合并之后本机落地的机制本身（[ADMIN-US-235](../../stories/collaboration/ADMIN-US-235-after-merge-local-landing.md)）；结果不确定的确认与重试（[ADMIN-US-232](../../stories/collaboration/ADMIN-US-232-needs-attention-divergence-uncertain-session.md)）
+- 历史与审计的可读呈现（[ADMIN-US-258](../../stories/collaboration/ADMIN-US-258-version-history-compare-restore.md)、[ADMIN-US-259](../../stories/collaboration/ADMIN-US-259-space-audit-log.md)）；团队分支列表（[ADMIN-US-254](../../stories/collaboration/ADMIN-US-254-team-branches-transfer.md)）
+- 首次说明的记忆、触发与关闭（[ADMIN-US-240](../../stories/collaboration/ADMIN-US-240-first-use-guidance-empty-states.md)）；本故事只补主干位置的文案与它的关闭记忆
+- 退出确认、移除副本确认与「此设备上的数据」本身（[ADMIN-US-234](../../stories/collaboration/ADMIN-US-234-device-only-content-protection.md)）；本故事只在本机记录里写下已上传、尚未进入主干的项数，供它扣除
 - 个人空间固定为直接推送（[ADMIN-US-266](ADMIN-US-266-personal-space.md)）
 - 额外工作树里的推送与合并（[ADMIN-US-260](ADMIN-US-260-worktree-parallel-editing-management.md)，阶段 5）：工作树挂的总是命名分支，推送只到分支，进入主干用本故事的「合并到主干」；本故事只写明规则，见技术笔记
 - 推送前强制先拉取、勾选部分修改推送：不做
@@ -283,17 +285,17 @@ capabilities: [rxdb:US-306, rxdb:US-319]
 - [协作共享契约](../../collaboration-contract.md)：C06 的补充、C07（计量与显式边界的例外）、C09（隐式分支）、C10
 - [决策 D-14～D-24](../../decisions.md#d-14单一数据通道)：D-15、D-16、D-19
 - [ADMIN-EPIC-009](../../epics/ADMIN-EPIC-009.md)
-- 前置：[ADMIN-US-243 主干保护：三档与审批阶段配置](ADMIN-US-243-space-settings-protection-stages.md)
-- 前置：[ADMIN-US-229 顶栏显式推送](ADMIN-US-229-explicit-push.md)
-- 前置：[ADMIN-US-230 顶栏显式拉取：主干落地并立即可见](ADMIN-US-230-explicit-pull-visible.md)
-- 前置：[ADMIN-US-256 更新分支：把主干新版本并进仅在此设备或未送审的分支](ADMIN-US-256-update-branch-local-or-unreviewed.md)
-- 前置：[ADMIN-US-248 工作台规模、配额与保留](ADMIN-US-248-space-scale-quota-retention.md)
-- 前置：[ADMIN-US-212 有权限合并与原子提交](ADMIN-US-212-authorized-atomic-merge.md)（AC#4 的入口形态由本故事接替）
-- 前置：[ADMIN-US-235 合并之后的本机落地](ADMIN-US-235-after-merge-local-landing.md)
-- 前置（验证）：[ADMIN-US-226 阶段 0 技术验证与平台缺口立项](ADMIN-US-226-tech-validation-platform-gap-stories.md)（V5、V6）
-- 前置：[ADMIN-US-231 我的修改：未推送的记录、待拉取的版本与需要处理](ADMIN-US-231-sync-center.md)（待推送清单里的标记）、[ADMIN-US-242 按角色显隐](ADMIN-US-242-role-based-visibility.md)（功能权限表与契约矩阵）
-- 前序阶段：[ADMIN-US-227 同步工作台内核、三端同名绑定与顶栏同步组](ADMIN-US-227-sync-workbench-kernel-bindings-header.md)、[ADMIN-US-228 术语切换](ADMIN-US-228-terminology-switch-e2e-migration.md)、[ADMIN-US-249 工作分支：保存即有分支与顶栏分支芯片](ADMIN-US-249-working-branch-and-branch-chip.md)、[ADMIN-US-250 本机一致性保护](ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md)（推送段与独占段）、[ADMIN-US-232 需要处理](ADMIN-US-232-needs-attention-divergence-uncertain-session.md)、[ADMIN-US-233 权限变化的即时反馈](ADMIN-US-233-permission-change-feedback.md)（失去合并权时的位置切换由本故事负责）、[ADMIN-US-234 只在此设备的内容](ADMIN-US-234-device-only-content-protection.md)（「未推送 n 项，只存在于此设备」；已上传的项数从中扣除）、[ADMIN-US-240 首次使用引导与空态](ADMIN-US-240-first-use-guidance-empty-states.md)（首次说明的机制；主干位置的文案由本故事补）、[ADMIN-US-255 看得懂的差异与冲突处理](ADMIN-US-255-readable-diff-conflict-resolution.md)
-- 后续：[ADMIN-US-262 一步送审与请求合并](ADMIN-US-262-one-step-submit-request-merge.md)、[ADMIN-US-263 审核一屏完成](ADMIN-US-263-single-screen-review-merge-checklist.md)、[ADMIN-US-266 个人空间：每个账号自带、推送即上云](ADMIN-US-266-personal-space.md)、[ADMIN-US-258 版本历史、对比与恢复](ADMIN-US-258-version-history-compare-restore.md)、[ADMIN-US-259 审计日志](ADMIN-US-259-space-audit-log.md)（事件文案登记表）、[ADMIN-US-260 工作树](ADMIN-US-260-worktree-parallel-editing-management.md)（工作树内的推送与合并到主干）
-- 既有测量：[ADMIN-US-220 协作服务只部署 Supabase 即可运行](ADMIN-US-220-supabase-only-deployment.md)（AC#3）、[ADMIN-US-218 差量提交与有界命令成本](ADMIN-US-218-delta-commits-bounded-cost.md)
+- 前置：[ADMIN-US-243 主干保护：三档与审批阶段配置](../../stories/collaboration/ADMIN-US-243-space-settings-protection-stages.md)
+- 前置：[ADMIN-US-229 顶栏显式推送](../../stories/collaboration/ADMIN-US-229-explicit-push.md)
+- 前置：[ADMIN-US-230 顶栏显式拉取：主干落地并立即可见](../../stories/collaboration/ADMIN-US-230-explicit-pull-visible.md)
+- 前置：[ADMIN-US-256 更新分支：把主干新版本并进仅在此设备或未送审的分支](../../stories/collaboration/ADMIN-US-256-update-branch-local-or-unreviewed.md)
+- 前置：[ADMIN-US-248 工作台规模、配额与保留](../../stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md)
+- 前置：[ADMIN-US-212 有权限合并与原子提交](../../stories/collaboration/ADMIN-US-212-authorized-atomic-merge.md)（AC#4 的入口形态由本故事接替）
+- 前置：[ADMIN-US-235 合并之后的本机落地](../../stories/collaboration/ADMIN-US-235-after-merge-local-landing.md)
+- 前置（验证）：[ADMIN-US-226 阶段 0 技术验证与平台缺口立项](../../stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)（V5、V6）
+- 前置：[ADMIN-US-231 我的修改：未推送的记录、待拉取的版本与需要处理](../../stories/collaboration/ADMIN-US-231-sync-center.md)（待推送清单里的标记）、[ADMIN-US-242 按角色显隐](../../stories/collaboration/ADMIN-US-242-role-based-visibility.md)（功能权限表与契约矩阵）
+- 前序阶段：[ADMIN-US-227 同步工作台内核、三端同名绑定与顶栏同步组](../../stories/collaboration/ADMIN-US-227-sync-workbench-kernel-bindings-header.md)、[ADMIN-US-228 术语切换](../../stories/collaboration/ADMIN-US-228-terminology-switch-e2e-migration.md)、[ADMIN-US-249 工作分支：保存即有分支与顶栏分支芯片](../../stories/collaboration/ADMIN-US-249-working-branch-and-branch-chip.md)、[ADMIN-US-250 本机一致性保护](../../stories/collaboration/ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md)（推送段与独占段）、[ADMIN-US-232 需要处理](../../stories/collaboration/ADMIN-US-232-needs-attention-divergence-uncertain-session.md)、[ADMIN-US-233 权限变化的即时反馈](../../stories/collaboration/ADMIN-US-233-permission-change-feedback.md)（失去合并权时的位置切换由本故事负责）、[ADMIN-US-234 只在此设备的内容](../../stories/collaboration/ADMIN-US-234-device-only-content-protection.md)（「未推送 n 项，只存在于此设备」；已上传的项数从中扣除）、[ADMIN-US-240 首次使用引导与空态](../../stories/collaboration/ADMIN-US-240-first-use-guidance-empty-states.md)（首次说明的机制；主干位置的文案由本故事补）、[ADMIN-US-255 看得懂的差异与冲突处理](../../stories/collaboration/ADMIN-US-255-readable-diff-conflict-resolution.md)
+- 后续：[ADMIN-US-262 一步送审与请求合并](../../stories/collaboration/ADMIN-US-262-one-step-submit-request-merge.md)、[ADMIN-US-263 审核一屏完成](../../stories/collaboration/ADMIN-US-263-single-screen-review-merge-checklist.md)、[ADMIN-US-266 个人空间：每个账号自带、推送即上云](ADMIN-US-266-personal-space.md)、[ADMIN-US-258 版本历史、对比与恢复](../../stories/collaboration/ADMIN-US-258-version-history-compare-restore.md)、[ADMIN-US-259 审计日志](../../stories/collaboration/ADMIN-US-259-space-audit-log.md)（事件文案登记表）、[ADMIN-US-260 工作树](ADMIN-US-260-worktree-parallel-editing-management.md)（工作树内的推送与合并到主干）
+- 既有测量：[ADMIN-US-220 协作服务只部署 Supabase 即可运行](../../stories/collaboration/ADMIN-US-220-supabase-only-deployment.md)（AC#3）、[ADMIN-US-218 差量提交与有界命令成本](../../stories/collaboration/ADMIN-US-218-delta-commits-bounded-cost.md)
 - 平台能力：[US-306 工作树与提交操作](../../../../requirements/stories/collaboration/US-306-working-tree-commits.md)
 - 平台能力：[US-319 导入远端提交：保留提交身份并快进分支头](../../../../requirements/stories/collaboration/US-319-remote-commit-import.md)

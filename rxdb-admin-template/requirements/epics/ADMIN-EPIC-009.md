@@ -1,6 +1,6 @@
 ---
 id: ADMIN-EPIC-009
-status: In Progress
+status: Done
 startDate: TBD
 targetDate: TBD
 owner: jimmy
@@ -14,7 +14,7 @@ owner: jimmy
 
 ## 为什么单列一个 Epic
 
-改动服务端审核与合并语义，需要独立安全评审：发现登记在仓库根 `requirements/reviews/admin-collaboration/`，评审范围、快照与结论写进各故事的验收证据，有未关闭的发现不合入。2026-12-01 的 [D-25](../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 取消直接推送（ADMIN-US-261 标 Blocked、不交付），无需审核档的一键「合并到主干」并入 ADMIN-US-262；压缩合并（ADMIN-US-275）改变合并版本的形状，开工前先核实服务端现状。方案与顺序见[统一工作台改动清单](../plans/unified-workbench-tasks.md)，规则见 [D-19](../decisions.md#d-19审核绑定与合并权不被便捷入口放宽)、D-25 与[共享契约](../collaboration-contract.md#下一版规则)的 C04～C06、C12。
+改动服务端审核与合并语义，需要独立安全评审：发现登记在仓库根 `requirements/reviews/admin-collaboration/`，评审范围、快照与结论写进各故事的验收证据，有未关闭的发现不合入。2026-12-01 的 [D-25](../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 取消直接推送（ADMIN-US-261 当时标 Blocked、不交付，后按 [D-38](../decisions.md#d-38撤回受阻的五条故事并归档) 归档），无需审核档的一键「合并到主干」并入 ADMIN-US-262；压缩合并（ADMIN-US-275）改变合并版本的形状，开工前先核实服务端现状。方案与顺序见[统一工作台改动清单](../plans/unified-workbench-tasks.md)，规则见 [D-19](../decisions.md#d-19审核绑定与合并权不被便捷入口放宽)、D-25 与[共享契约](../collaboration-contract.md#下一版规则)的 C04～C06、C12。
 
 ## 目标
 
@@ -29,7 +29,6 @@ owner: jimmy
 
 本清单只列范围，状态见 [status-overview](../status-overview.md)。
 
-- [ADMIN-US-261 直接推送到主干](../stories/collaboration/ADMIN-US-261-direct-push-to-main.md) (High)
 - [ADMIN-US-262 一步送审与请求合并](../stories/collaboration/ADMIN-US-262-one-step-submit-request-merge.md) (High)
 - [ADMIN-US-263 审核一屏完成：合并条件清单、批准并合并与自动合并](../stories/collaboration/ADMIN-US-263-single-screen-review-merge-checklist.md) (High)
 - [ADMIN-US-264 主干无冲突前进时保留已有批准（空间开关）](../stories/collaboration/ADMIN-US-264-keep-approvals-on-clean-advance.md) (Low)
@@ -39,7 +38,7 @@ owner: jimmy
 
 ## 非目标
 
-- 直接推送到主干（D-25 取消，ADMIN-US-261 不交付）
+- 直接推送到主干（D-25 取消，ADMIN-US-261 已归档，见 D-38）
 - 合进主干以外的分支（D-25，有实际场景时另立故事）
 - 放宽服务端权威合并
 - 取消不可变合并预览

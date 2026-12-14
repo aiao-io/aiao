@@ -288,7 +288,7 @@ describe('服务状态探测', () => {
     assert.deepEqual(await probeTcp(await freePort()), { state: 'down' });
   });
 
-  it('汇总三端、协作命令服务、网关、Studio、收件服务、收集器、数据库与连接池', async () => {
+  it('汇总三端、用户端、协作命令服务、网关、Studio、收件服务、收集器、数据库与连接池', async () => {
     const seen = [];
     const http = async (url, options = {}) => {
       seen.push({ url, headers: options.headers });
@@ -300,6 +300,7 @@ describe('服务状态探测', () => {
       'react',
       'angular',
       'vue',
+      'storefront',
       'api',
       'gateway',
       'studio',

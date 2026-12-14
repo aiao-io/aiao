@@ -183,10 +183,10 @@ test(
     const fixture = await roleFixture(page.request);
     await login(page, fixture.accounts.viewer);
     await enterWorkbench(page);
-    // 注册清单就是工作台实体（ADMIN-US-246）：资产三个与 planning 两个
+    // 注册清单就是工作台实体（ADMIN-US-246）：资产三个、planning 两个与商品一个（ADMIN-US-282）
     const links = page.getByTestId('space-entity-nav-link');
-    await expect(links).toHaveCount(5);
-    for (let index = 0; index < 5; index++) {
+    await expect(links).toHaveCount(6);
+    for (let index = 0; index < (await links.count()); index++) {
       await links.nth(index).click();
       await expect(page).toHaveURL(/\/entities\/[^/]+\/[^/]+$/);
       await expect(editor(page).locator('canvas').first()).toBeVisible();

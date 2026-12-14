@@ -17,6 +17,7 @@
     "@aiao/rxdb-plugin-history": "workspace:*",
     "@aiao/rxdb-plugin-search": "workspace:*",
     "@aiao/rxdb-plugin-search-angular": "workspace:*",
+    "@aiao/rxdb-plugin-sync": "workspace:*",
     "@aiao/rxdb-test": "workspace:*",
     "@angular/cdk": "22.3.3",
     "@angular/common": "22.3.3",

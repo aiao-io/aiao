@@ -4,6 +4,8 @@ import { TestBed } from '@angular/core/testing';
 import type { AccountMenuOptions } from '@rxdb-admin-template/collaboration/auth';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWorkbenchI18n } from '../i18n/workbench-i18n';
+import { createOrderDatabase } from '../rxdb/order-database';
+import { createTeamDatabase } from '../rxdb/team-database';
 import { AccountMenu } from './account-menu';
 
 const mocks = vi.hoisted(() => ({
@@ -48,7 +50,10 @@ describe('顶栏的账号菜单（ADMIN-US-237 AC#12）', () => {
     await render();
     const { options } = lastMount();
     expect(Object.keys(options)).not.toContain('localDataPath');
-    expect(Object.keys(options.deviceData ?? {})).toEqual(['teamDatabase']);
+    // 订单库（ADMIN-US-284 AC#12）与工作台副本一起移除：两个工厂都按需加载，交出的就是本应用的工厂
+    expect(Object.keys(options.deviceData ?? {})).toEqual(['teamDatabase', 'orderDatabase']);
+    expect(await options.deviceData!.teamDatabase!()).toBe(createTeamDatabase);
+    expect(await options.deviceData!.orderDatabase!()).toBe(createOrderDatabase);
   });
 
   it('侧栏模式：placement 是 sidebar，触发器带侧栏样式', async () => {

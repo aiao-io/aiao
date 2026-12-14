@@ -43,10 +43,12 @@ Edge Function 的三个身份校验变量用 `ADMIN_` 前缀：Supabase 不接�
 2. **账号删除后的残留窗口**：在 Auth 里删除账号不会让已签发的 access token 失效。它在过期前仍能通过本服务、PostgREST 与 Realtime 的本地验签，残留窗口最长等于 access token 有效期；缩短有效期即收窄窗口。需要立即切断时，先在工作台里撤销该成员（见下一条）。
 3. **工作台级撤权即时生效**：撤权命令的事务完成后，下一条命令的成员校验、PostgREST 的每次读取（投影条件按成员行判定）立即拒绝；同一事务广播撤权事件，其他成员的页面立即把他移出在线列表，他自己的页面立即锁定；他若绕过页面继续监听频道，Realtime 在他下次刷新令牌或重连时按 RLS 重新鉴权并关闭频道，最迟到令牌过期为止，期间频道里只有修订号、类别与标识，没有业务内容。
 
-迁移、设置专用角色口令与初始化是部署期的一次性步骤，以迁移所有者（Supabase 的 postgres 角色）的连接 `ADMIN_OWNER_DATABASE_URL` 在可信环境里执行，命令入口拿不到这个连接。先应用迁移（按文件名顺序执行 `supabase/migrations/` 下的全部文件，每个文件幂等，可重复执行；托管 Supabase 也可用 `supabase db push`）：
+安装、设置专用角色口令与初始化是部署期的一次性步骤，以迁移所有者（Supabase 的 postgres 角色）的连接 `ADMIN_OWNER_DATABASE_URL` 在可信环境里执行，命令入口拿不到这个连接。先按安装清单安装（ADMIN-US-281，`src/server/install.ts`）：判定库的起点，空库首次安装、已装好的库升级，平台的日志 SQL（仓库根 `docker/sql` 的 01、02、04 与生产权限脚本）同一个事务，再按文件名顺序执行 `supabase/migrations/` 下的全部文件（每个文件幂等），最后安装集核对，有偏差时逐条列出并以非零退出。不要用 `supabase db push`：它只推产品迁移，绕过安装清单。起点判定、升级顺序与误跑系统表脚本之后的恢复见[部署手册](../../deploy/README.md#安装清单升级顺序与安装集核对admin-us-281)：
 
 ```bash
-NX_NO_CLOUD=true pnpm nx run admin-collaboration:migrate
+NX_NO_CLOUD=true pnpm nx run admin-collaboration:install
+# 只做安装集核对
+NX_NO_CLOUD=true pnpm nx run admin-collaboration:verify-install
 ```
 
 迁移只建 NOLOGIN、无口令的专用角色；部署步骤设置它的口令并允许登录（口令取自 `ADMIN_SERVICE_PASSWORD`，只以 SCRAM-SHA-256 校验值发给数据库，明文不进 SQL 与数据库日志；也可以在 Supabase 的 SQL 编辑器里执行 `ALTER ROLE admin_collaboration WITH LOGIN PASSWORD '<口令>'`）：
@@ -70,7 +72,7 @@ NX_NO_CLOUD=true pnpm nx run admin-collaboration:serve-api
 
 部署步骤（在 `rxdb-admin-template/` 目录执行 Supabase CLI；按这个顺序编排的发布流水线、失败即停、回滚与本地预演栈见 [部署与运维手册](../../deploy/README.md)，真实项目上的证据由 ADMIN-US-217 承接）：
 
-1. **迁移**：`supabase db push`（或上文的 `admin-collaboration:migrate`）。
+1. **安装**：上文的 `admin-collaboration:install`（平台的日志 SQL、产品迁移与安装集核对）。
 2. **专用角色口令**：`ADMIN_OWNER_DATABASE_URL=… ADMIN_SERVICE_PASSWORD=<随机长口令> pnpm nx run admin-collaboration:service-role`。
 3. **构建并部署函数**：`pnpm nx run admin-collaboration:build-edge`，然后 `supabase functions deploy admin-collaboration --no-verify-jwt --project-ref <ref>`。不在网关校验 JWT：`GET /config` 不带令牌，命令入口自己按 JWKS 本地验签（比网关多校验 `role` 与 `aud`），预检请求也直接交给函数。
 4. **函数密钥**：`supabase secrets set --project-ref <ref> ADMIN_DATABASE_URL='postgres://admin_collaboration.<ref>:<口令>@<Supavisor 主机>:6543/postgres' ADMIN_JWKS_URL=https://<ref>.supabase.co/auth/v1/.well-known/jwks.json ADMIN_JWT_ISSUER=https://<ref>.supabase.co/auth/v1 ADMIN_ALLOWED_ORIGINS=https://<工作台域名>`。`SUPABASE_URL` 与 `SUPABASE_ANON_KEY` 由平台注入，不用设置。
@@ -191,7 +193,7 @@ NX_NO_CLOUD=true pnpm nx run admin-collaboration:serve-api
 团队分支上的修改落在平台 working-tree 上（ADMIN-US-221）：编辑、保存、形成版本、放弃、恢复、另存与跨设备续作都用平台的 API，协作包只负责与服务端交换版本和界面状态。代码在 `src/client/team-database.ts`（工作台库的打开与约定）、`team-tasks.ts`（本机动作）、`task-ledger.ts`（本机分支账本）；分支状态与动作在分支菜单里（`branch-chip.ts`、`branch-context.ts` 的上下文与落后说明、`fork-dialog.ts` 的另存为新分支），实体页上方只在需要时标出未保存的输入与历史恢复（`entity-notes.ts`，D-28）。
 
 - **工作台库**：应用经 `mountCollaboration` 的 `createTeamDatabase` 提供工厂，按「用户 × 工作台」（`userId` × `teamId` × `appId`）与本机库身份返回一个尚未初始化的 RxDB：配置一律用 `teamDatabaseOptions(前缀, 作用域, 身份, 业务实体, 本地适配器名)` 生成（应用实体的克隆、`context.userId` 是真实用户、`identity` 原样设成交给它的身份、库级作用域、`SyncType.None` 且实体显式只存本地、远端是授权来源），工厂再装 history 插件、登记与本机数据库相同的 sqlite-wasm `vfs: 'idb'`。身份由协作包从全局会话取（`AuthSession.databaseIdentity()`：Supabase 项目 URL 的 origin 加账号 id，与 `rxdb-adapter-supabase` 的 `callerIdentity()` 同一口径），库按它绑定，换了账号就打不开别人的工作台库（ADMIN-US-222、平台 US-035）；会话已经不是作用域里的用户时按会话失效处理。库名用 `teamDatabaseName(前缀, 作用域)`：前缀加作用域的 80 位散列。不把三项原样拼进库名，是因为 sqlite-wasm 的 IndexedDB 文件系统路径上限 64 字节（`mxPathname`，回滚日志文件名 `<库名>@0_1.sqlite.db-journal` 要放得下，库名至多 41 个字符），而且带冒号的库名会被当成 URL 协议。协作包在连接前装上 working-tree 插件并 `enableIfEmpty()`（`enable()` 是库级、不可逆的开关，所以工作台库与本机数据库分库）；第一次打开分支时打开工作台库，退出、锁定时先卸载编辑界面再关库，库里的数据保留。工厂交回的库不合约定（见 `TeamDatabaseFactory`）时打开报 `configuration`。
-- **授权**（ADMIN-US-224）：工作台库整库属于一个工作台（`teamId` × `appId`）——`RxDBOptions.access.scope` 是 `teamAccessScope(作用域)`（`team:<团队 ID>:app:<应用 ID>`），克隆的实体取库级作用域（平台 US-039）、增删改要 `edit`，本机数据库注册的原类照旧没有规则（`cloneEntityClasses()` 的 `access` / `permissions` 选项）。授权快照来自平台标准链路：协作包以全局会话的同一个 Supabase 客户端登记 `RxDBAdapterSupabase`（`TEAM_GRANTS_ADAPTER`），实体都只存本地，适配器因此只接身份与授权（平台 US-238：只调 `rxdb_caller_grants()`，不做日志表自检、不订阅变更频道，服务端只部署产品迁移）；身份经过联网确认时打开工作台库就连上它、读一次快照，快照随库落盘，离线重开沿用上次在线取到的那份，从没取到过时写入口全关（授权未知）。成员有变化的失效通知到达、整页重读之后，控制器先重读快照、再检查编辑权限：降权时三端 `EntityList` 先随快照变成只读，分支随后按现有规则锁定（D-10 第 3 条）。协作界面里按当前用户权限显隐的入口（本人的分支列表、没有分支时的提示、建变更请求、从历史版本恢复）在工作台库已打开时读这份快照（`controller.permits()`），工作台库没打开时按在线读到的成员列表；成员与权限分区仍按成员列表。本机判定只是快速失败，服务端的 `authorize()` 照旧裁决每条命令。
+- **授权**（ADMIN-US-224）：工作台库整库属于一个工作台（`teamId` × `appId`）——`RxDBOptions.access.scope` 是 `teamAccessScope(作用域)`（`team:<团队 ID>:app:<应用 ID>`），克隆的实体取库级作用域（平台 US-039）、增删改要 `edit`，本机数据库注册的原类照旧没有规则（`cloneEntityClasses()` 的 `access` / `permissions` 选项）。授权快照来自平台标准链路：协作包以全局会话的同一个 Supabase 客户端登记 `RxDBAdapterSupabase`（`TEAM_GRANTS_ADAPTER`），实体都只存本地，适配器因此只接身份与授权（平台 US-238：只调 `rxdb_caller_grants()`，不做日志表自检、不订阅变更频道；服务端按安装清单装了平台的日志 SQL，工作台库的实体仍只存本地，ADMIN-US-281 AC#7）；身份经过联网确认时打开工作台库就连上它、读一次快照，快照随库落盘，离线重开沿用上次在线取到的那份，从没取到过时写入口全关（授权未知）。成员有变化的失效通知到达、整页重读之后，控制器先重读快照、再检查编辑权限：降权时三端 `EntityList` 先随快照变成只读，分支随后按现有规则锁定（D-10 第 3 条）。协作界面里按当前用户权限显隐的入口（本人的分支列表、没有分支时的提示、建变更请求、从历史版本恢复）在工作台库已打开时读这份快照（`controller.permits()`），工作台库没打开时按在线读到的成员列表；成员与权限分区仍按成员列表。本机判定只是快速失败，服务端的 `authorize()` 照旧裁决每条命令。
 - **本机分支**：`main` 是主干的镜像，只经 `importCommits()` 推进，用户不在上面编辑；每个分支在 working-tree 里是一条本机分支（`task/<分支 ID>/<随机后缀>`），从分支的共同起点（`main` 上的主干版本）`createBranchFromCommit()` 建出，再导入分支在服务端已有的版本——第二台设备上的版本 ID、父链与作者因此与服务端一致（ADMIN-US-206 AC#2），工作树是干净的，导入的版本不会被记成拉取者的版本。打开分支就是切到它的本机分支；同一个工作台库同一时刻只编辑一个分支。
 - **下发**：`CollaborationReader.exchange()` 一页一页读（`known` 是本机当前头，`more` 时把这一页的头加进去接着读），每一页原样交给 `importCommits()`；第一次导入从服务端的根开始，换掉本机启用时写下的基线。
 - **状态**：未保存是表单里还没点「保存」的输入，属于应用的编辑界面；修改是工作树里的条目（`status().entryCount`）；未推送的版本是远端头之后的本机版本；三者都没有即已推送。分支视图把后三种分开显示，并列出共同起点之后的本机版本（ID、作者、第一父、是否已推送）。工作台库的每次本地写入都会触发一次分支状态重读（工作树没有变更流）。
@@ -482,7 +484,7 @@ NX_NO_CLOUD=true pnpm nx run-many -t typecheck,lint -p admin-collaboration
 
 **已部署目标**（ADMIN-US-217 AC#5）：`ADMIN_E2E_TARGET=deployed` 时（Nx 目标 `admin-collaboration:e2e-deployed`），三端都打部署出的前端地址（`ADMIN_E2E_WEB_URLS`），不起 `browser-server.mjs`，只起 `scripts/deployed-fixtures.mjs`：账号与验证码经部署栈的 Auth 管理接口（service key），工作台经初始化步骤（迁移所有者连接），邀请经部署出的命令入口、令牌来自真实的验证码登录；两种目标的夹具是同一份实现（`scripts/e2e-fixtures.mjs`）。这个目标下另有 `rls`（PostgREST 与 Realtime 层的 RLS 矩阵，`e2e/deployed-rls.spec.ts`）、`otp-<端>`（真实发信的验证码登录与过期）与 `smoke-<端>`（回滚后的冒烟）几个项目。对本地预演栈跑用 `pnpm nx run rxdb-admin-template:e2e-local`（见 [部署与运维手册](../../deploy/README.md)）。
 
-**三端浏览器测试跑在一次性 Supabase 栈上**（2026-11-29 owner 定）：`e2e` 经 `scripts/e2e-own-stack.sh` 每次起一个新的隔离栈（另一个 `SUPABASE_CI_ID`，不装平台的参考 SQL，只补这套 compose 自己的 `shop` / `p2p` 空 schema 并等 Realtime 建好 `realtime.messages`），`browser-server.mjs` 在它上面执行产品迁移，跑完核对库里 RxDB 的对象只有 `rxdb_caller_grants`（使用模板的项目只部署产品迁移，ADMIN-US-224 AC#6），最后整栈 `down -v`。不在本 checkout 的共享测试栈上跑：那里的平台演示覆盖着同一个 `rxdb_caller_grants()`，平台的租户用例依赖它。参数原样交给 Playwright。
+**三端浏览器测试跑在一次性 Supabase 栈上**（2026-11-29 owner 定）：`e2e` 经 `scripts/e2e-own-stack.sh` 每次起一个新的隔离栈（另一个 `SUPABASE_CI_ID`，不装平台的参考 SQL 与测试夹具，只补这套 compose 自己的 `shop` / `p2p` 空 schema 并等 Realtime 建好 `realtime.messages`），`browser-server.mjs` 在它上面按安装清单安装（平台的日志 SQL 在前、产品迁移在后，装完做安装集核对，ADMIN-US-281），跑完由 `scripts/verify-install-stack.mjs` 再做一次安装集核对，最后整栈 `down -v`。协作包的集成用例同样经安装清单在临时库上安装（`src/server/test-database.testing.ts`）。不在本 checkout 的共享测试栈上跑：那里的平台演示覆盖着同一个 `rxdb_caller_grants()`，平台的租户用例依赖它。参数原样交给 Playwright。
 
 `test-integration` 里的命令契约测试（`contract.integration.spec.ts`）对 Node 入口与 Edge Function 入口各跑一遍同一套用例并要求结果逐项一致：两个入口都以专用角色经 transaction 模式的 PgBouncer 连一个干净的临时库，Edge Function 跑在按线上限额起的 `supabase/edge-runtime` 容器里。`e2e -c edge`（即 `ADMIN_E2E_COMMANDS=edge`）让三端的命令改打本机 Edge Function，不起任何 Node 协作服务。`test-deno` 把 `identity.spec.ts` 原样打包，先用 `deno test`、再在 Edge Runtime 的 worker 里各跑一遍。
 

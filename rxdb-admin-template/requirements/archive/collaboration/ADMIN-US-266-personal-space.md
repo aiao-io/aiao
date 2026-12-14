@@ -26,6 +26,8 @@ capabilities: [rxdb:US-035, rxdb:US-306]
 
 # 用户故事：个人空间：每个账号自带、推送即上云
 
+> 2026-12-13 归档。D-25 取消个人空间，每人在共享工作台里自己的分支上修改与推送；代码里没有这条故事的实现。正文记录当时的设计。见 [D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 与 [D-38](../../decisions.md#d-38撤回受阻的五条故事并归档)。
+
 ## 作为/我想要/以便
 
 **作为** 没有被任何人邀请、只想管好自己数据的登录用户
@@ -43,12 +45,12 @@ capabilities: [rxdb:US-035, rxdb:US-306]
 
 ## 背景
 
-- **不交付（2026-12-01）**：[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 取消个人空间：一个部署只有一个共享工作台，每人在自己的分支上修改与推送；本机工作台库在工作台具备它的全部功能之后由 [ADMIN-US-267](ADMIN-US-267-migrate-local-data-into-personal-space.md) 下线，不并入个人空间，旧数据不迁。产品负责人已于 2026-12-01 确认；本故事标 Blocked、不交付，编号不复用，下文保留作立项记录。处置见[统一工作台改动清单](../../plans/unified-workbench-tasks.md)。
-- 交付阶段：阶段 8，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-010](../../epics/ADMIN-EPIC-010.md)。承接的旧验收：无。整个 Epic 需产品负责人单独确认（计划「待产品负责人确认的决策」第 4 项）：不确认则阶段 8 取消，空间切换器长期保留「本机数据（未同步）」，个人数据跨设备只能靠备份文件。另有一条硬前提：契约 C10 写明个人空间以 [ADMIN-US-226](ADMIN-US-226-tech-validation-platform-gap-stories.md) 的直接推送验证与 [ADMIN-US-248](ADMIN-US-248-space-scale-quota-retention.md) 的规模复测都在预算之内为条件，任一项不通过本故事不进入本轮。
+- **不交付（2026-12-01）**：[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 取消个人空间：一个部署只有一个共享工作台，每人在自己的分支上修改与推送；本机工作台库在工作台具备它的全部功能之后由 [ADMIN-US-267](../../stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md) 下线，不并入个人空间，旧数据不迁。产品负责人已于 2026-12-01 确认；本故事标 Blocked、不交付，编号不复用，下文保留作立项记录。处置见[统一工作台改动清单](../../plans/unified-workbench-tasks.md)。
+- 交付阶段：阶段 8，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-010](../../epics/ADMIN-EPIC-010.md)。承接的旧验收：无。整个 Epic 需产品负责人单独确认（计划「待产品负责人确认的决策」第 4 项）：不确认则阶段 8 取消，空间切换器长期保留「本机数据（未同步）」，个人数据跨设备只能靠备份文件。另有一条硬前提：契约 C10 写明个人空间以 [ADMIN-US-226](../../stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 的直接推送验证与 [ADMIN-US-248](../../stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md) 的规模复测都在预算之内为条件，任一项不通过本故事不进入本轮。
 - 现状（个人数据不上云）：三端 `apps/{react,angular,vue}/src/app/rxdb/setup_rxdb.ts` 的 `createWorkbenchDatabase()` 给每个账号开一个 sqlite-wasm（IndexedDB）本机库，库级同步为 `SyncType.None`，不登记任何远端适配器；换设备只能在备份页（三端 `pages/backup-page.*`）导出再恢复。
 - 现状（没有只属于一个人的空间）：空间要么由可信初始化脚本创建，要么（阶段 3 起）由用户自助创建团队空间（[ADMIN-US-244](ADMIN-US-244-self-serve-team-space-lifecycle.md)）。治理表 `admin_private.workspaces` 没有类型列，成员、邀请、主干保护对所有空间一视同仁；新账号登录后要先建空间或接受邀请才有可上云的地方。
 - 规则依据：[决策 D-14～D-24](../../decisions.md#d-14单一数据通道) 中的 D-14（个人空间同样走提交交换与服务端合并，不另开日志同步）、D-21（自动创建个人空间与自助建团队空间只经同一条定义者函数）；[共享契约的下一版规则](../../collaboration-contract.md#下一版规则) C08（个人空间只有本人一名成员、固定为管理员、不能邀请，其他账号经界面或读取接口都读不到任何内容）与 C10（固定为直接推送，服务端拒绝修改它的主干保护，单次上限、中间状态与配额同样适用）。
-- 与同 Epic 两条故事的分工：本故事只让个人空间存在并可用。交付后同一账号在一台设备上有两处个人数据：个人空间与原来的「本机数据（未同步）」，两者是互不相通的两个本机库（C08）。把旧本机数据搬进个人空间、让原工作台地址指向个人空间归 [ADMIN-US-267](ADMIN-US-267-migrate-local-data-into-personal-space.md)；个人空间的备份恢复归 [ADMIN-US-268](ADMIN-US-268-backup-restore-cloud-reconcile.md)。
+- 与同 Epic 两条故事的分工：本故事只让个人空间存在并可用。交付后同一账号在一台设备上有两处个人数据：个人空间与原来的「本机数据（未同步）」，两者是互不相通的两个本机库（C08）。把旧本机数据搬进个人空间、让原工作台地址指向个人空间归 [ADMIN-US-267](../../stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md)；个人空间的备份恢复归 [ADMIN-US-268](../../stories/collaboration/ADMIN-US-268-backup-restore-cloud-reconcile.md)。
 
 ## 范围边界
 
@@ -66,16 +68,16 @@ capabilities: [rxdb:US-035, rxdb:US-306]
 
 ### Out of Scope
 
-- 旧本机数据的搬入、原工作台地址指向个人空间、工作台库下线：[ADMIN-US-267](ADMIN-US-267-migrate-local-data-into-personal-space.md)。本故事交付时不自动导入、不自动上传任何本机数据
-- 个人空间的备份恢复：[ADMIN-US-268](ADMIN-US-268-backup-restore-cloud-reconcile.md)
+- 旧本机数据的搬入、原工作台地址指向个人空间、工作台库下线：[ADMIN-US-267](../../stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md)。本故事交付时不自动导入、不自动上传任何本机数据
+- 个人空间的备份恢复：[ADMIN-US-268](../../stories/collaboration/ADMIN-US-268-backup-restore-cloud-reconcile.md)
 - 把个人空间升级为团队空间、把个人空间的数据搬进团队空间：不在本轮。需要协作时新建团队空间
 - 个人数据走日志同步或 RLS 直写：不做（D-14）
-- 哪些实体进个人空间：与团队空间相同，由 [ADMIN-US-246](ADMIN-US-246-entity-space-declaration-schema-rollout.md) 的声明决定；246 交付前只有资产样例的三个实体
+- 哪些实体进个人空间：与团队空间相同，由 [ADMIN-US-246](../../stories/collaboration/ADMIN-US-246-entity-space-declaration-schema-rollout.md) 的声明决定；246 交付前只有资产样例的三个实体
 - 直接推送的确认条、冲突与检查不通过的处置、单次上限与「已上传、尚未进入主干」：[ADMIN-US-261](ADMIN-US-261-direct-push-to-main.md)，个人空间原样沿用
-- 配额的计量、设置页用量区与超限条目本身：[ADMIN-US-248](ADMIN-US-248-space-scale-quota-retention.md)；按账号或全站的总量配额不在本轮
+- 配额的计量、设置页用量区与超限条目本身：[ADMIN-US-248](../../stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md)；按账号或全站的总量配额不在本轮
 - 删除个人空间、注销账号时清除云端数据：不在本轮（C08 不提供永久删除）
 - 把个人空间里的单条数据分享给别人：不做，空间内没有行级读隔离，只能建团队空间
-- 个人空间的搜索与概览：随 [ADMIN-US-247](ADMIN-US-247-team-space-search-dashboard.md)，与团队空间同时出现或同时不出现
+- 个人空间的搜索与概览：随 [ADMIN-US-247](../../stories/collaboration/ADMIN-US-247-team-space-search-dashboard.md)，与团队空间同时出现或同时不出现
 
 ### 前置的平台能力
 
@@ -107,7 +109,7 @@ capabilities: [rxdb:US-035, rxdb:US-306]
 - **个人空间就是一个空间**。服务端它是一行工作区加一行成员，客户端它是一个按「身份 × 空间 × 应用」派生的空间库：`client/team-database.ts` 的 `openTeamDatabase()` 照常调用应用的 `createTeamDatabase(scope, identity)`，库名由 `teamDatabaseName()` 把用户、空间、应用三项散列进去，与工作台库（`getRxDBIdentityDatabaseName(基础名, 身份)`）不同名，互不相干。推送、拉取、分支、历史、同步中心、修复都走团队空间的同一份代码，本故事不为个人空间写第二套。
 - **类型列与唯一约束（新迁移）**。`admin_private.workspaces` 加类型列（`team` / `personal`，默认 `team`，存量空间全部是 `team`）；在 ADMIN-US-244 新增的创建者列上建部分唯一索引，条件是类型为 `personal`，每个账号至多一个。只读投影 `public.admin_workspaces`（迁移 `202611180002_exchange_commits.sql`）带出类型，供切换器置顶与取名。专用角色 `admin_collaboration` 对类型列只读（列级 `SELECT`），不能改。迁移幂等，登记进 `rxdb-admin-template/deploy/migrations.json`，目录快照与 `server/service-role.integration.spec.ts` 的权限断言同批更新（ADMIN-US-217 AC#1、ADMIN-US-220 AC#4 复验）。
 - **复用建空间函数**。ADMIN-US-244 的定义者函数增加类型入参。类型为 `personal` 时：不统计也不受每个账号的团队空间上限约束；按创建者幂等——该创建者已有个人空间时返回已有的那个，不看请求的幂等键（`operationId`）；没有时与团队空间一样由函数生成空间标识（`gen_random_uuid()` 的文本形式）新建。创建命令不带空间标识，带了即按请求字段不合法拒绝（ADMIN-US-244，`server/input.ts` 的 `object()` 拒绝未登记的字段），所以个人空间的标识不由客户端给出，也不由用户标识推导，不存在可被别人抢先占用的个人空间标识。并发由函数里按创建者取的事务级咨询锁串行，唯一索引是第二道保证。函数仍只做工作区行、主干头、版本行三处插入（D-21）。
-- **创建命令**。沿用 ADMIN-US-244 的创建路径：`server/handler.ts` 先用调用者自己的令牌经 `identities.confirm()` 向 Auth 确认邮箱已验证，再进 `server/repository.ts` 的自助创建方法。`server/engine.ts` 的 `bootstrap()`（244 已把初始审批阶段与审计动作做成入参）传零个审批阶段与个人空间自己的审计动作（建议名 `create_personal_space`），审计里能分清是自动建的个人空间还是自助建的团队空间。这个动作名不是命令类型名，[ADMIN-US-259](ADMIN-US-259-space-audit-log.md) 完备性测试的全集里没有它，按 259 的约定由本故事补两处：动作名作为服务端导出常量，追加进 `server/input.ts` 导出的「不经命令产生的审计动作」清单（259 交付时有 `bootstrap` 与 ADMIN-US-248 的设置配额两项）；在 `client/audit-text.ts` 登记文案「创建了个人空间」，类别为「空间」。漏登记时审计页显示「未登记的事件」，完备性测试失败（AC#1）。名称不落库（`name` 列存空串；244 的名称规则「去掉首尾空白后 1～64 个字符」对个人空间不适用，创建命令的名称字段对个人空间必须为空），界面按类型显示词条「个人空间」并随语言切换；凡是显示空间名的位置（切换器、退出确认、「此设备上的数据」、通知）走同一个取名函数。数据模式清单用随函数打包的那一份（244）。
+- **创建命令**。沿用 ADMIN-US-244 的创建路径：`server/handler.ts` 先用调用者自己的令牌经 `identities.confirm()` 向 Auth 确认邮箱已验证，再进 `server/repository.ts` 的自助创建方法。`server/engine.ts` 的 `bootstrap()`（244 已把初始审批阶段与审计动作做成入参）传零个审批阶段与个人空间自己的审计动作（建议名 `create_personal_space`），审计里能分清是自动建的个人空间还是自助建的团队空间。这个动作名不是命令类型名，[ADMIN-US-259](../../stories/collaboration/ADMIN-US-259-space-audit-log.md) 完备性测试的全集里没有它，按 259 的约定由本故事补两处：动作名作为服务端导出常量，追加进 `server/input.ts` 导出的「不经命令产生的审计动作」清单（259 交付时有 `bootstrap` 与 ADMIN-US-248 的设置配额两项）；在 `client/audit-text.ts` 登记文案「创建了个人空间」，类别为「空间」。漏登记时审计页显示「未登记的事件」，完备性测试失败（AC#1）。名称不落库（`name` 列存空串；244 的名称规则「去掉首尾空白后 1～64 个字符」对个人空间不适用，创建命令的名称字段对个人空间必须为空），界面按类型显示词条「个人空间」并随语言切换；凡是显示空间名的位置（切换器、退出确认、「此设备上的数据」、通知）走同一个取名函数。数据模式清单用随函数打包的那一份（244）。
 - **什么时候创建**。本机数据路由的首屏不加载内核（ADMIN-US-227 AC#2），所以不在登录后立刻建。两个时机：空间切换器展开并在线读到成员投影里没有个人空间时；进入个人空间路由时。两处都发同一条幂等的创建命令，成功后把空间标识记进 ADMIN-US-237 的切换器缓存。切换器里的「个人空间」一行是静态的，不依赖云端是否已建；点它时缓存里还没有空间标识，就先在线确保创建再进入。离线且缓存里没有个人空间标识时，落到 237 的不可进入说明页（`space-unavailable`，原因 `offline-first-entry`），文案换成个人空间的说法。
 - **固定形态的服务端强制**。`model.ts` 的 `Workspace` 增加类型，`server/pg-workspace.ts` 读它。`server/engine.ts` 的 `plan()` 与 `execute()` 在授权之后、分派之前，对类型为 `personal` 的空间拒绝两类命令：一是功能权限表里适用空间为团队空间的各行对应的命令——今天的 `invite`、`revoke_invite`、`member`（以及无从发生的 `accept_invite`），变更请求与讨论的 `pr`、`pr_state`、`candidate`、`review`、`dismiss`、`merge`、`thread`、`reply`、`edit_comment`、`resolve_thread`、`subscribe`，以及之后的故事新增的改名、归档、恢复（ADMIN-US-271）、退出（ADMIN-US-272）、移交（ADMIN-US-254）、送审与请求合并（ADMIN-US-262）、批准并合并与开启自动合并（ADMIN-US-263）；二是 `policy`（C10：个人空间的主干保护不能改，空间设置一行本身适用全部空间）。错误码单列，客户端据此写明原因。照常放行的是 `task`、`upload`、`fork`、`schema`（ADMIN-US-246 的部署登记）、`read_notice` 与 ADMIN-US-261 的两条命令 `direct_push`（直接推送）和 `merge_branch`（命名分支「合并到主干」，均为暂名）；后两者在命令内部建出的变更请求（直接推送的是隐式的）不经上面这些命令类型。这是状态检查，与 244 的「已归档」检查放在同一处，不改 `server/access.ts` 的 `authorize()` 口径。`server/engine.spec.ts` 按 `model.ts` 的命令清单逐条断言放行或拒绝，并与 ADMIN-US-242 的 `server/space-features.contract.spec.ts` 对照适用空间一列，新增命令时漏判即失败。
 - **读隔离不新增机制，新增的是证明**。全部只读投影与读取函数都按成员关系过滤（`admin_private.can_read()`，或 `m.user_id = auth.uid() AND m.can_read`，迁移 `202611170004_supabase_native.sql`、`202611180002_exchange_commits.sql`），实时私有频道由 `realtime.messages` 上的策略按成员裁决，`public.rxdb_caller_grants()`（迁移 `202611290001_rxdb_caller_grants.sql`）只交出调用者自己的成员行。个人空间只有一行成员，隔离由这些现有机制得到。本故事在 `server/read-projections.integration.spec.ts` 与 `rxdb-admin-template/packages/collaboration/e2e/deployed-rls.spec.ts` 各加一组以个人空间为对象的非成员用例，逐个投影、逐个读取函数、命令入口与频道断言；命令入口对非成员与对不存在的空间返回同一种拒绝（今天 `server/service.ts` 的 `runCommand()` 对不存在的空间、`server/access.ts` 的 `authorize()` 对非成员都是 `forbidden` 加同一句文案，保持）。
@@ -158,17 +160,17 @@ capabilities: [rxdb:US-035, rxdb:US-306]
 - [ADMIN-EPIC-010](../../epics/ADMIN-EPIC-010.md)
 - 前置：[ADMIN-US-244 自助创建团队空间与空间生命周期](ADMIN-US-244-self-serve-team-space-lifecycle.md)（建空间函数、创建者列、创建命令）
 - 前置：[ADMIN-US-261 直接推送到主干](ADMIN-US-261-direct-push-to-main.md)
-- 前置：[ADMIN-US-238 工作台的实体页](ADMIN-US-238-team-space-entity-pages.md)
-- 前置：[ADMIN-US-234 只在此设备的内容：退出拦截、导出与移除](ADMIN-US-234-device-only-content-protection.md)
-- 前置：[ADMIN-US-248 工作台规模、配额与保留](ADMIN-US-248-space-scale-quota-retention.md)（规模复测结论决定本故事是否进入本轮）
-- 前置：[ADMIN-US-242 按角色显隐：菜单、路由、顶栏与页面入口同一口径](ADMIN-US-242-role-based-visibility.md)（功能权限表与适用空间一列）
-- 前置：[ADMIN-US-226 阶段 0 技术验证与平台缺口立项](ADMIN-US-226-tech-validation-platform-gap-stories.md)（V6 决定直接推送与本故事是否进入本轮）
-- 前置：[ADMIN-US-240 首次使用引导与空态](ADMIN-US-240-first-use-guidance-empty-states.md)（空间列表页的引导排在个人空间卡片之下）
-- 前置：[ADMIN-US-258 版本历史、对比与恢复](ADMIN-US-258-version-history-compare-restore.md)（直接推送版本在历史里的呈现）
-- 前置：[ADMIN-US-259 审计日志](ADMIN-US-259-space-audit-log.md)（审计文案登记表与完备性测试）
-- 前置：[ADMIN-US-265 变更请求收件箱、通知与在线成员进入外壳](ADMIN-US-265-review-inbox-notifications-presence-in-shell.md)（铃铛与在线成员在个人空间不渲染）
-- 相关：[ADMIN-US-237 进入共享工作台、路由与上下文恢复](ADMIN-US-237-space-switcher-routes-restore.md)（切换器、缓存与不可进入说明页）、[ADMIN-US-243 主干保护：三档与审批阶段配置](ADMIN-US-243-space-settings-protection-stages.md)（设置页）、[ADMIN-US-246 实体接入工作台：声明、启动期校验与数据模式升级](ADMIN-US-246-entity-space-declaration-schema-rollout.md)、[ADMIN-US-254 团队分支：看见同事在改什么，并能移交](ADMIN-US-254-team-branches-transfer.md)（移交、「团队分支」分区与「全部成员」筛选在个人空间不适用）、[ADMIN-US-262 一步送审与请求合并](ADMIN-US-262-one-step-submit-request-merge.md)、[ADMIN-US-263 审核一屏完成：合并条件清单、批准并合并与自动合并](ADMIN-US-263-single-screen-review-merge-checklist.md)（这两条的命令在个人空间被拒）、[ADMIN-US-225 三端全栈验收基座、角色预置账号与旧验收证据连续性](ADMIN-US-225-fullstack-acceptance-base-evidence-continuity.md)
-- 后续：[ADMIN-US-267 本机工作台库下线](ADMIN-US-267-migrate-local-data-into-personal-space.md)、[ADMIN-US-268 工作台的导出与云端重建](ADMIN-US-268-backup-restore-cloud-reconcile.md)
-- 旧故事：[ADMIN-US-222 本机库按账号隔离：工作台库与团队库按身份命名并绑定](ADMIN-US-222-identity-bound-local-databases.md)（个人空间库同样按身份绑定）、[ADMIN-US-220 协作服务只部署 Supabase 即可运行](ADMIN-US-220-supabase-only-deployment.md)（专用角色权限清单复验）、[ADMIN-US-219 协作读取、实时与身份校验改用 Supabase 原生能力](ADMIN-US-219-supabase-native-read-realtime.md)（只读投影与频道授权）
+- 前置：[ADMIN-US-238 工作台的实体页](../../stories/collaboration/ADMIN-US-238-team-space-entity-pages.md)
+- 前置：[ADMIN-US-234 只在此设备的内容：退出拦截、导出与移除](../../stories/collaboration/ADMIN-US-234-device-only-content-protection.md)
+- 前置：[ADMIN-US-248 工作台规模、配额与保留](../../stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md)（规模复测结论决定本故事是否进入本轮）
+- 前置：[ADMIN-US-242 按角色显隐：菜单、路由、顶栏与页面入口同一口径](../../stories/collaboration/ADMIN-US-242-role-based-visibility.md)（功能权限表与适用空间一列）
+- 前置：[ADMIN-US-226 阶段 0 技术验证与平台缺口立项](../../stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)（V6 决定直接推送与本故事是否进入本轮）
+- 前置：[ADMIN-US-240 首次使用引导与空态](../../stories/collaboration/ADMIN-US-240-first-use-guidance-empty-states.md)（空间列表页的引导排在个人空间卡片之下）
+- 前置：[ADMIN-US-258 版本历史、对比与恢复](../../stories/collaboration/ADMIN-US-258-version-history-compare-restore.md)（直接推送版本在历史里的呈现）
+- 前置：[ADMIN-US-259 审计日志](../../stories/collaboration/ADMIN-US-259-space-audit-log.md)（审计文案登记表与完备性测试）
+- 前置：[ADMIN-US-265 变更请求收件箱、通知与在线成员进入外壳](../../stories/collaboration/ADMIN-US-265-review-inbox-notifications-presence-in-shell.md)（铃铛与在线成员在个人空间不渲染）
+- 相关：[ADMIN-US-237 进入共享工作台、路由与上下文恢复](../../stories/collaboration/ADMIN-US-237-space-switcher-routes-restore.md)（切换器、缓存与不可进入说明页）、[ADMIN-US-243 主干保护：三档与审批阶段配置](../../stories/collaboration/ADMIN-US-243-space-settings-protection-stages.md)（设置页）、[ADMIN-US-246 实体接入工作台：声明、启动期校验与数据模式升级](../../stories/collaboration/ADMIN-US-246-entity-space-declaration-schema-rollout.md)、[ADMIN-US-254 团队分支：看见同事在改什么，并能移交](../../stories/collaboration/ADMIN-US-254-team-branches-transfer.md)（移交、「团队分支」分区与「全部成员」筛选在个人空间不适用）、[ADMIN-US-262 一步送审与请求合并](../../stories/collaboration/ADMIN-US-262-one-step-submit-request-merge.md)、[ADMIN-US-263 审核一屏完成：合并条件清单、批准并合并与自动合并](../../stories/collaboration/ADMIN-US-263-single-screen-review-merge-checklist.md)（这两条的命令在个人空间被拒）、[ADMIN-US-225 三端全栈验收基座、角色预置账号与旧验收证据连续性](../../stories/collaboration/ADMIN-US-225-fullstack-acceptance-base-evidence-continuity.md)
+- 后续：[ADMIN-US-267 本机工作台库下线](../../stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md)、[ADMIN-US-268 工作台的导出与云端重建](../../stories/collaboration/ADMIN-US-268-backup-restore-cloud-reconcile.md)
+- 旧故事：[ADMIN-US-222 本机库按账号隔离：工作台库与团队库按身份命名并绑定](../../stories/collaboration/ADMIN-US-222-identity-bound-local-databases.md)（个人空间库同样按身份绑定）、[ADMIN-US-220 协作服务只部署 Supabase 即可运行](../../stories/collaboration/ADMIN-US-220-supabase-only-deployment.md)（专用角色权限清单复验）、[ADMIN-US-219 协作读取、实时与身份校验改用 Supabase 原生能力](../../stories/collaboration/ADMIN-US-219-supabase-native-read-realtime.md)（只读投影与频道授权）
 - 平台能力：[US-035 每个身份一个本地库：打开时核对身份，换账号不混数据](../../../../requirements/stories/core/US-035-identity-bound-local-database.md)
 - 平台能力：[US-306 工作树与提交操作](../../../../requirements/stories/collaboration/US-306-working-tree-commits.md)

@@ -1,7 +1,7 @@
 ---
 id: ADMIN-EPIC-011
-status: Backlog
-startDate: TBD
+status: Done
+startDate: 2026-12-13
 targetDate: TBD
 owner: jimmy
 ---
@@ -26,13 +26,13 @@ ADMIN-US-281、ADMIN-US-282、ADMIN-US-284、ADMIN-US-285、ADMIN-US-286 与 ADM
 
 ## 目标
 
-- [ ] 安装集加入平台的日志同步 SQL，授权与分区各只有一个来源，装完有核对（[ADMIN-US-281](../stories/collaboration/ADMIN-US-281-mixed-install-set.md)）
-- [ ] 商品作为工作台实体仅经变更请求进主干，公开商品随合并写进只读的公开投影（[ADMIN-US-282](../stories/collaboration/ADMIN-US-282-catalog-via-pr-public-projection.md)）
-- [ ] 用户端是独立的 Angular 应用，只有一个页面，访客经只读的访客库看公开投影，内容自动更新（[ADMIN-US-283](../stories/collaboration/ADMIN-US-283-visitor-public-catalog-page.md)）
-- [ ] 订单服务端优先：订单与订单项只经服务端命令写入，按工作台分区、按成员权限裁决；成员本机的订单库装只读副本与离线时记下的操作，三端有订单页（[ADMIN-US-284](../stories/collaboration/ADMIN-US-284-direct-write-orders.md)）
-- [ ] 管理端的订单页升级为订单管理：成员按状态筛选并处理用户下的订单；订单不分分支，成员在哪条分支上看到与处理的都是同一批（[ADMIN-US-287](../stories/collaboration/ADMIN-US-287-admin-order-management.md)）
-- [ ] 登录的普通用户在用户端有购物车：直写在自己的个人分区，跨设备自动同步（[ADMIN-US-285](../stories/collaboration/ADMIN-US-285-storefront-login-cart.md)）
-- [ ] 用户下单（离线也能发起），订单进工作台由成员处理，结果自动回到用户端；管理端三端各配用户端跑通同一份全流程用例（[ADMIN-US-286](../stories/collaboration/ADMIN-US-286-storefront-checkout-my-orders.md)）
+- [x] 安装集加入平台的日志同步 SQL，授权与分区各只有一个来源，装完有核对（[ADMIN-US-281](../stories/collaboration/ADMIN-US-281-mixed-install-set.md)）
+- [x] 商品作为工作台实体仅经变更请求进主干，公开商品随合并写进只读的公开投影（[ADMIN-US-282](../stories/collaboration/ADMIN-US-282-catalog-via-pr-public-projection.md)）
+- [x] 用户端是独立的 Angular 应用，只有一个页面，访客经只读的访客库看公开投影，内容自动更新（[ADMIN-US-283](../stories/collaboration/ADMIN-US-283-visitor-public-catalog-page.md)）
+- [x] 订单服务端优先：订单与订单项只经服务端命令写入，按工作台分区、按成员权限裁决；成员本机的订单库装只读副本与离线时记下的操作，三端有订单页（[ADMIN-US-284](../stories/collaboration/ADMIN-US-284-direct-write-orders.md)）
+- [x] 管理端的订单页升级为订单管理：成员按状态筛选并处理用户下的订单；订单不分分支，成员在哪条分支上看到与处理的都是同一批（[ADMIN-US-287](../stories/collaboration/ADMIN-US-287-admin-order-management.md)）
+- [x] 登录的普通用户在用户端有购物车：直写在自己的个人分区，跨设备自动同步（[ADMIN-US-285](../stories/collaboration/ADMIN-US-285-storefront-login-cart.md)）
+- [x] 用户下单（离线也能发起），订单进工作台由成员处理，结果自动回到用户端；管理端三端各配用户端跑通同一份全流程用例（[ADMIN-US-286](../stories/collaboration/ADMIN-US-286-storefront-checkout-my-orders.md)）
 
 ## 故事
 
@@ -46,7 +46,7 @@ ADMIN-US-281、ADMIN-US-282、ADMIN-US-284、ADMIN-US-285、ADMIN-US-286 与 ADM
 - [ADMIN-US-285 用户端登录与购物车：普通用户的购物车直写在个人分区，跨设备自动同步](../stories/collaboration/ADMIN-US-285-storefront-login-cart.md) (Medium)
 - [ADMIN-US-286 用户端下单与我的订单：结算是服务端命令、离线也能发起，订单进工作台由成员处理，结果自动回到用户端](../stories/collaboration/ADMIN-US-286-storefront-checkout-my-orders.md) (Medium)
 
-实施顺序见[实施计划](../plans/mixed-write-tasks.md#实施切片)。
+实施顺序见[实施计划](../plans/mixed-write-tasks.md#实施切片)，落地时与设计的差别见[实现记录](../plans/mixed-write-tasks.md#实现记录2026-12-13)。
 
 ## 非目标
 

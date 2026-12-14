@@ -29,13 +29,28 @@ CREATE TABLE IF NOT EXISTS public.admin_workspace_versions (
   team_id text NOT NULL, app_id text NOT NULL, revision bigint NOT NULL,
   PRIMARY KEY(team_id, app_id), FOREIGN KEY(team_id, app_id) REFERENCES admin_private.workspaces(team_id, app_id)
 );
+-- 读取判定与授权函数 rxdb_caller_grants()、引擎的 authorize() 同口径（ADMIN-US-280）：成员启用、带 read、邮箱已验证。
+-- 邮箱验证读 GoTrue 维护的 auth.users.email_confirmed_at，用 plpgsql：函数体在调用时才解析，没有认证服务的临时库也能执行本迁移。
+-- 读取判定的加固版本是每一处的唯一定义：本文件与之后定义或改写读取判定的迁移（202611170004 的 can_manage / can_read_topic、
+-- admin_workspaces 的三处定义、202612080265 的审核收件箱）都直接写成加固后的版本，全量重跑到任何一个文件都不会换回只看成员行的版本；
+-- 202612130280 在末尾核对这一点。
+CREATE OR REPLACE FUNCTION admin_private.caller_verified()
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  RETURN EXISTS (SELECT 1 FROM auth.users u WHERE u.id = auth.uid() AND u.email_confirmed_at IS NOT NULL);
+END
+$$;
+REVOKE ALL ON FUNCTION admin_private.caller_verified() FROM PUBLIC, anon;
 CREATE OR REPLACE FUNCTION admin_private.can_read(wanted_team text, wanted_app text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT EXISTS (SELECT 1 FROM admin_private.memberships m WHERE m.team_id = wanted_team
     AND m.app_id = wanted_app AND m.user_id = auth.uid()::text AND m.can_read)
+    AND admin_private.caller_verified()
 $$;
 REVOKE ALL ON FUNCTION admin_private.can_read(text, text) FROM PUBLIC, anon;
 GRANT USAGE ON SCHEMA admin_private TO authenticated;
+-- 视图条件里直接调用它（admin_workspaces），调用者要有执行权；它只回答调用者自己的邮箱是否已验证
+GRANT EXECUTE ON FUNCTION admin_private.caller_verified() TO authenticated;
 GRANT EXECUTE ON FUNCTION admin_private.can_read(text, text) TO authenticated;
 REVOKE ALL ON ALL TABLES IN SCHEMA admin_private FROM PUBLIC, anon, authenticated;
 ALTER TABLE admin_private.workspaces ENABLE ROW LEVEL SECURITY;

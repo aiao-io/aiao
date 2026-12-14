@@ -2,7 +2,8 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 
 /**
  * 已部署目标上的邮箱验证码（ADMIN-US-217 AC#4 预演）：在部署出的工作台上请求验证码，GoTrue 经 SMTP 发信，测试从**本地收件服务**
- * （inbucket，不是真实邮箱）的 API 读邮件里的验证码并登录；另取一码等它按调短的有效期过期，提交被拒，重新请求后可用。
+ * （inbucket，不是真实邮箱）的 API 读邮件里的验证码并登录，邮件的主题与正文都是产品模板（ADMIN-US-270 AC#1、AC#5：只有验证码，
+ * 没有登录链接）；另取一码等它按调短的有效期过期，提交被拒，重新请求后可用。
  * 只在预演脚本调短验证码有效期时运行：需要 `ADMIN_E2E_MAIL_URL`（收件服务）与 `ADMIN_E2E_OTP_EXPIRY_SECONDS`（与 Auth 的
  * `GOTRUE_MAILER_OTP_EXP` 一致），否则跳过。项目 `otp-<端>` 各对一个部署出的前端跑一遍。
  */
@@ -14,9 +15,12 @@ interface Mail {
   subject: string;
   date: string;
 }
-/** 等收件箱里出现一封比 `seen` 都新的验证码邮件，返回它的 6 位验证码与邮件 ID。 */
+/**
+ * 等收件箱里出现一封比 `seen` 都新的验证码邮件，返回它的 6 位验证码。正文必须是产品模板（`deploy/local/templates/`）：
+ * 有「你的一次性验证码」，没有任何链接（GoTrue 的默认模板同样带 6 位验证码，但还有指向 `/auth/v1/verify` 的登录链接）。
+ */
 async function nextCode(request: APIRequestContext, mailbox: string, seen: Set<string>) {
-  let found: { id: string; code: string } | undefined;
+  let found: { id: string; code: string; html: string } | undefined;
   await expect(async () => {
     const list = (await (await request.get(`${mail}/api/v1/mailbox/${mailbox}`)).json()) as Mail[];
     const fresh = list.filter(item => !seen.has(item.id) && item.subject === 'Admin 模板登录验证码');
@@ -26,9 +30,12 @@ async function nextCode(request: APIRequestContext, mailbox: string, seen: Set<s
     };
     const code = /\b(\d{6})\b/.exec(message.body.html)?.[1];
     expect(code, '邮件里有 6 位验证码').toBeTruthy();
-    found = { id: fresh.at(-1)!.id, code: code! };
+    found = { id: fresh.at(-1)!.id, code: code!, html: message.body.html };
   }).toPass({ timeout: 20_000 });
   seen.add(found!.id);
+  expect(found!.html, '正文是产品模板').toContain('你的一次性验证码');
+  expect(found!.html, '正文没有链接').not.toContain('href=');
+  expect(found!.html, '正文没有登录验证地址').not.toContain('/auth/v1/verify');
   return found!.code;
 }
 async function requestCode(page: Page, email: string) {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   branchStateWords,
   glossary,
+  orderWords,
   protectionLevelWords,
   retiredTermsEn,
   retiredTermsZh,
@@ -38,6 +39,19 @@ describe('术语表与停用说法判定（ADMIN-US-228，D-25 改写）', () =>
     expect(collaborationEnglish['已被接替']).toBe('Superseded');
     expect(retiredTermsZh('已被接替')).toEqual([]);
     expect(retiredTermsEn('Superseded')).toEqual([]);
+  });
+
+  it('订单入口的用词（ADMIN-US-284 技术笔记）：推送订单与拉取订单、入口旁的「直接生效，不经变更请求」，英文与词条表一致，没有停用说法', () => {
+    expect(orderWords).toEqual({
+      push: { zh: '推送订单', en: 'Push orders' },
+      pull: { zh: '拉取订单', en: 'Pull orders' },
+      direct: { zh: '直接生效，不经变更请求', en: 'Applies directly, no change request' }
+    });
+    for (const word of Object.values(orderWords)) {
+      expect(collaborationEnglish[word.zh]).toBe(word.en);
+      expect(retiredTermsZh(word.zh)).toEqual([]);
+      expect(retiredTermsEn(word.en)).toEqual([]);
+    }
   });
 
   it('中文：停用说法报出位置；落在允许搭配里的不算', () => {

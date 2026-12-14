@@ -116,6 +116,8 @@ export default function SpacePage() {
   // 实体页与登记进工作台的自定义页面（ADMIN-US-242 AC#6）都渲染在工作台库的出口里
   const section = spaceRouteOf(location.pathname, SPACE_PAGES).location.section;
   const entities = (section === 'entities' || section === 'page') && !!database;
+  // 停在主干镜像上只停用实体页：自定义页面（如订单页，订单库与分支无关，ADMIN-US-287）不随分支停用
+  const inert = blocked && section === 'entities';
   return (
     <div className='flex min-h-0 flex-1 flex-col' data-testid='space-page'>
       {/* 路由的门（ADMIN-US-242）：包住协作界面与实体页出口；不放行时内容区是无权访问页，地址不变 */}
@@ -123,7 +125,7 @@ export default function SpacePage() {
         <div ref={host} />
         {entities && (
           <div className='flex min-h-0 flex-1 flex-col' data-testid='space-entities'>
-            {blocked && (
+            {inert && (
               <p
                 className='alert alert-warning alert-soft mx-4 mt-2 text-sm'
                 role='status'
@@ -132,7 +134,7 @@ export default function SpacePage() {
                 {t('space.entityBlocked')}
               </p>
             )}
-            <div className='flex min-h-0 flex-1 flex-col' inert={blocked}>
+            <div className='flex min-h-0 flex-1 flex-col' inert={inert}>
               <RxDBProvider key={keyOf(database)} db={database}>
                 <Outlet />
               </RxDBProvider>

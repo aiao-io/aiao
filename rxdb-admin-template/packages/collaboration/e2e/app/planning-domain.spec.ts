@@ -58,13 +58,15 @@ test.describe('第二组业务：planning 夹具（ADMIN-US-101）', () => {
     await openApp(page, workbench, '/entities/planning/Project');
     const catalog = page.getByTestId('admin-menu');
     // 工作台菜单实体组的链接；有未推送的修改时可访问名称后面跟着条数，按子串匹配；导航里只有业务实体，没有 rxdb 命名空间的系统实体
-    await expect(catalog.getByTestId('space-entity-nav-link')).toHaveCount(5);
+    // 资产三个、planning 两个与商品一个（ADMIN-US-282）
+    await expect(catalog.getByTestId('space-entity-nav-link')).toHaveCount(6);
     await expect(catalog.getByTestId('space-entity-nav-link')).toContainText([
       '资产',
       '资产分类',
       '维护记录',
       '里程碑',
-      '项目'
+      '项目',
+      '商品'
     ]);
     await seedPlanning(page);
     await expectListHasRows(page, { name: '灰度上线' });

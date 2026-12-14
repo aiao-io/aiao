@@ -69,7 +69,7 @@ capabilities: []
 - 本机库页面（`/local/…`）上的铃铛：不出现
 - 顶栏在线成员：D-26 改为留在变更请求页页眉，不进顶栏，窄屏时也不挪进「我的修改」页或别处
 - 空间切换器上各空间的待我审核数与它的缓存、按全部空间返回条数的读取函数：D-25 取消（没有空间切换器）
-- 个人空间（[ADMIN-US-266](ADMIN-US-266-personal-space.md)）不渲染铃铛与在线成员、跨空间合并的通知列表、切换空间时的隔离：D-25 取消（没有个人空间，只有一个工作台）
+- 个人空间（[ADMIN-US-266](../../archive/collaboration/ADMIN-US-266-personal-space.md)）不渲染铃铛与在线成员、跨空间合并的通知列表、切换空间时的隔离：D-25 取消（没有个人空间，只有一个工作台）
 - 直接推送产生的隐式变更请求的排除：D-25 取消（没有直接推送，也就没有隐式变更请求）
 - 在线位置里的所在分支字段（ADMIN-US-254）；本故事只在页眉补上人数与头像并扩大上报范围
 - 变更请求详情页（ADMIN-US-263）；送审与请求合并的动作（ADMIN-US-262）
@@ -223,6 +223,6 @@ capabilities: []
 - 相关：[ADMIN-US-227 同步工作台内核、三端同名绑定与顶栏同步组](ADMIN-US-227-sync-workbench-kernel-bindings-header.md)（内核、`headerEnd`、顶栏只留全局入口与 testid 契约）
 - 前置（阶段 3、4）：[ADMIN-US-243 主干保护：三档与审批阶段配置](ADMIN-US-243-space-settings-protection-stages.md)、[ADMIN-US-245 邀请：按角色、落地卡片一键加入](ADMIN-US-245-role-based-invite-landing-card.md)（主干保护变更、邀请被拒绝的通知类别）、[ADMIN-US-248 规模、配额与保留](ADMIN-US-248-space-scale-quota-retention.md)（列表读取的规模预算、用量接近上限通知）
 - 相关：[ADMIN-US-242 按角色显隐：菜单、路由、顶栏与页面入口同一口径](ADMIN-US-242-role-based-visibility.md)（通知去向按功能权限表判定）、[ADMIN-US-247 工作台的搜索、概览与命令面板](ADMIN-US-247-team-space-search-dashboard.md)（概览读同一个待我审核数）
-- 不再相关（D-25 不交付）：[ADMIN-US-261 直接推送到主干](ADMIN-US-261-direct-push-to-main.md)（没有隐式变更请求）、[ADMIN-US-244 自助创建团队空间与空间生命周期](ADMIN-US-244-self-serve-team-space-lifecycle.md)、[ADMIN-US-266 个人空间](ADMIN-US-266-personal-space.md)
+- 不再相关（D-25 不交付）：[ADMIN-US-261 直接推送到主干](../../archive/collaboration/ADMIN-US-261-direct-push-to-main.md)（没有隐式变更请求）、[ADMIN-US-244 自助创建团队空间与空间生命周期](../../archive/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md)、[ADMIN-US-266 个人空间](../../archive/collaboration/ADMIN-US-266-personal-space.md)
 - 相关：[ADMIN-US-228 术语一次切换与协作用例迁移](ADMIN-US-228-terminology-switch-e2e-migration.md)、[ADMIN-US-225 三端全栈验收基座、角色预置账号与旧验收证据连续性](ADMIN-US-225-fullstack-acceptance-base-evidence-continuity.md)、[ADMIN-US-232 需要处理：分叉、结果不确定与会话过期](ADMIN-US-232-needs-attention-divergence-uncertain-session.md)
 - 旧故事：[ADMIN-US-219 协作读取、实时与身份校验改用 Supabase 原生能力](ADMIN-US-219-supabase-native-read-realtime.md)（广播、Presence 与补齐机制，不变）

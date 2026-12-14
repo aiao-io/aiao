@@ -56,7 +56,7 @@ const ENTITY_VISIBILITY: WorkbenchEntityVisibility = { namespaces: WORKBENCH_NAM
       <div #host></div>
       @if (entities()) {
         @for (database of databases(); track keyOf(database)) {
-          <app-space-database [blocked]="blocked()" [database]="database" />
+          <app-space-database [blocked]="blocked() && !customPage()" [database]="database" />
         }
       }
     </app-space-access-gate>
@@ -75,6 +75,8 @@ export default class SpacePage {
     const section = spaceRouteOf(this.path(), SPACE_PAGES).location.section;
     return section === 'entities' || section === 'page';
   });
+  /** 当前地址是不是登记进工作台的自定义页面：停在主干镜像上只停用实体页，自定义页面（如订单页，ADMIN-US-287）不随分支停用。 */
+  readonly customPage = computed(() => spaceRouteOf(this.path(), SPACE_PAGES).location.section === 'page');
   /** 0 或 1 个库：按库实例重建出口。 */
   readonly databases = computed(() => {
     const database = this.database();

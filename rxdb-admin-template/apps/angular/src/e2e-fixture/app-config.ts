@@ -16,12 +16,15 @@ const declarations = fixtureAccess as unknown as Readonly<Record<E2EFixtureMode,
 /** 用例写进开关的长期未推送阈值（ADMIN-US-234 AC#8）：没写时为 null，沿用 `app.config.json`。 */
 const staleDays = e2eStaleDays();
 
+/** 正式配置 `app.config.json`：夹具在它上面叠加。 */
+const baseConfig = config as AppConfig;
+
 /**
- * 用例构建里替换 `app/app-config.ts` 的夹具：夹具开关打开时在 `app.config.json` 的配置上加一份 `spaceAccess`（ADMIN-US-242 AC#6），
+ * 用例构建里替换 `app/app-config.ts` 的夹具：夹具开关打开时在 `app.config.json` 的 `spaceAccess` 上叠加夹具的声明（ADMIN-US-242 AC#6；订单页的声明保留），
  * 阈值开关写了天数时换掉 `staleUnpushedDays`（ADMIN-US-234 AC#8）；开关都没打开时就是 `app.config.json` 本身。
  */
 export const appConfig: AppConfig = {
-  ...(config as AppConfig),
-  ...(E2E_FIXTURE_MODE !== null && { spaceAccess: declarations[E2E_FIXTURE_MODE] }),
+  ...baseConfig,
+  ...(E2E_FIXTURE_MODE !== null && { spaceAccess: { ...baseConfig.spaceAccess, ...declarations[E2E_FIXTURE_MODE] } }),
   ...(staleDays !== null && { staleUnpushedDays: staleDays })
 };

@@ -26,6 +26,8 @@ export default defineConfig(() => ({
     environment: 'happy-dom',
     include: ['{src,tests}/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
     setupFiles: ['src/test-setup.ts'],
+    // 与 React、Vue 绑定一致：每条用例都要建库、走一轮真实存储，CI 满载时单条会超过默认的 5 秒
+    testTimeout: 15000,
     reporters: ['default'],
     coverage: {
       enabled: true,

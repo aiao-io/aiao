@@ -9,6 +9,7 @@ import {
   branchChip,
   branchMenuNames,
   checkUpdates,
+  clickDisabled,
   createRecord,
   createTask,
   directWrite,
@@ -427,7 +428,7 @@ test('当前分支的版本记录损坏（commit-graph 注入点）：点推送�
   const reasonId = await syncAction(page).getAttribute('aria-describedby');
   await expect(page.locator(`[id="${reasonId}"]`)).toContainText(t('本机副本需要修复'));
   await expectPullBlocked(page);
-  await syncAction(page).click({ force: true });
+  await clickDisabled(syncAction(page));
   await expect(pushDialog(page)).toHaveCount(0);
   expect(uploads).toBe(0);
 });

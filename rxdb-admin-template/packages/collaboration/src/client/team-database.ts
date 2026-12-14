@@ -234,9 +234,11 @@ const utf8 = new TextEncoder();
  * 前缀太长、放不下散列（三端的前缀至多 20 个字节，按 UTF-8 计）或含冒号时抛出 `configuration`。
  * @param prefix 应用给出的前缀，通常是它的本机库名；不能含冒号。
  * @param scope 用户 × 团队 × 应用。
+ * @param kind 同一作用域下的另一种本机库（订单库，ADMIN-US-284）：参与散列、不加长库名，前缀的上限与工作台副本相同；不给时是工作台副本
  */
-export function teamDatabaseName(prefix: string, scope: TeamScope): string {
-  const name = `${prefix}-${scopeHash(JSON.stringify([scope.userId, scope.teamId, scope.appId]))}`;
+export function teamDatabaseName(prefix: string, scope: TeamScope, kind?: 'orders'): string {
+  const parts = [scope.userId, scope.teamId, scope.appId, ...(kind ? [kind] : [])];
+  const name = `${prefix}-${scopeHash(JSON.stringify(parts))}`;
   demand(
     utf8.encode(name).length <= teamDatabaseNameLimit && !prefix.includes(':'),
     'configuration',

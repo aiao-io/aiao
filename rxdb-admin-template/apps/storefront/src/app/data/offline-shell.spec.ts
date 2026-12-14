@@ -1,0 +1,169 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import { describe, expect, it, vi } from 'vitest';
+import { shellRegistration, storefrontVersion } from './offline-shell';
+
+/** 两个外壳都是纯脚本：在带假全局对象的沙箱里加载，直接驱动它们注册的事件处理器。 */
+const storefrontScript = readFileSync(join(import.meta.dirname, '../../../public/storefront-sw.js'), 'utf8');
+/** 管理端的外壳（协作包），用来核对它不接管用户端的地址（ADMIN-US-283 AC#13）。 */
+const adminScript = readFileSync(
+  join(import.meta.dirname, '../../../../../packages/collaboration/public/collaboration-sw.js'),
+  'utf8'
+);
+const origin = 'https://shop.example';
+type Handler = (event: unknown) => void;
+
+function loadWorker(script: string, scope: string) {
+  const handlers = new Map<string, Handler>();
+  // 默认网络正常：应答一个空页面（只核对是否由外壳处理，不关心内容）
+  const fetcher = vi.fn(async () => new Response(''));
+  const cache = { addAll: vi.fn().mockResolvedValue(undefined), put: vi.fn(), match: vi.fn() };
+  const caches = {
+    open: vi.fn().mockResolvedValue(cache),
+    keys: vi.fn().mockResolvedValue([] as string[]),
+    delete: vi.fn().mockResolvedValue(true)
+  };
+  const self = {
+    location: { origin },
+    registration: { scope: `${origin}${scope}` },
+    addEventListener: (type: string, handler: Handler) => handlers.set(type, handler),
+    skipWaiting: vi.fn(),
+    clients: { claim: vi.fn() }
+  };
+  runInNewContext(script, { self, caches, URL, fetch: fetcher });
+  return { handlers, cache, caches, fetcher };
+}
+
+/** 构造 fetch 事件；没有调用 respondWith 说明请求不由这个外壳处理。 */
+function request(url: string, mode = 'navigate') {
+  let answered = false;
+  const event = {
+    request: { url, method: 'GET', mode },
+    respondWith: (response: Promise<Response>) => {
+      answered = true;
+      void response.catch(() => undefined);
+    },
+    waitUntil: (task: Promise<unknown>) => void task.catch(() => undefined)
+  };
+  return { event, answered: () => answered };
+}
+
+const handles = (worker: ReturnType<typeof loadWorker>, url: string, mode = 'navigate') => {
+  const fetch = request(url, mode);
+  worker.handlers.get('fetch')!(fetch.event);
+  return fetch.answered();
+};
+
+describe('用户端的离线外壳（ADMIN-US-283 AC#4～AC#6、AC#13）', () => {
+  it('注册在页面所在的目录：同源部署在 /shop/ 时 scope 是 /shop/，单独部署时是站点根', () => {
+    expect(shellRegistration(`${origin}/shop/`)).toEqual({
+      script: `${origin}/shop/storefront-sw.js`,
+      scope: '/shop/'
+    });
+    expect(shellRegistration(`${origin}/`)).toEqual({ script: `${origin}/storefront-sw.js`, scope: '/' });
+  });
+
+  it('只应答自己 scope 之内的导航与静态资源；公开配置、带查询参数的与 scope 之外的地址不经它', () => {
+    const worker = loadWorker(storefrontScript, '/shop/');
+    expect(handles(worker, `${origin}/shop/`)).toBe(true);
+    expect(handles(worker, `${origin}/shop/main-ABC.js`, 'no-cors')).toBe(true);
+    expect(handles(worker, `${origin}/shop/sqlite-wasm/wa-sqlite-async.wasm`, 'no-cors')).toBe(true);
+    expect(handles(worker, `${origin}/shop/main-ABC.js?v=1`, 'no-cors')).toBe(false);
+    expect(handles(worker, `${origin}/collaboration-api/config`, 'no-cors')).toBe(false);
+    // 管理端的地址不归用户端的外壳
+    expect(handles(worker, `${origin}/`)).toBe(false);
+    expect(handles(worker, `${origin}/entities/assets/Asset`)).toBe(false);
+    expect(handles(worker, `${origin}/main-XYZ.js`, 'no-cors')).toBe(false);
+    expect(handles(worker, 'https://supabase.example/rest/v1/rpc/rxdb_pull', 'no-cors')).toBe(false);
+  });
+
+  it('管理端外壳的导航回退不接管用户端的地址（同源部署在 /shop/）', () => {
+    const admin = loadWorker(adminScript, '/');
+    expect(handles(admin, `${origin}/shop/`)).toBe(false);
+    expect(handles(admin, `${origin}/shop`)).toBe(false);
+    expect(handles(admin, `${origin}/shop/anything`)).toBe(false);
+    // 对照：管理端自己的工作台路由照常由它应答
+    expect(handles(admin, `${origin}/entities/assets/Asset`)).toBe(true);
+  });
+
+  it('缓存前缀与管理端不同：激活时只清自己前缀下的旧缓存', async () => {
+    const worker = loadWorker(storefrontScript, '/shop/');
+    worker.caches.keys.mockResolvedValue([
+      'admin-collaboration-shell-v4:app-1',
+      'admin-collaboration-shell-v3',
+      'storefront-shell-v0',
+      'storefront-shell-v1:storefront-1'
+    ]);
+    const tasks: Promise<unknown>[] = [];
+    worker.handlers.get('activate')!({ waitUntil: (task: Promise<unknown>) => tasks.push(task) });
+    await Promise.all(tasks);
+    expect(worker.caches.delete.mock.calls.map(([name]) => name)).toEqual(['storefront-shell-v0']);
+  });
+
+  it('同一 scope 的页面交来清单时缓存外壳与静态资源，写进这一版的一代，删去自己前缀的其余各代', async () => {
+    const worker = loadWorker(storefrontScript, '/shop/');
+    worker.caches.keys.mockResolvedValue([
+      'storefront-shell-v1:old',
+      'storefront-shell-v1:storefront-new',
+      'admin-collaboration-shell-v4:app-1'
+    ]);
+    const port = { postMessage: vi.fn() };
+    const tasks: Promise<unknown>[] = [];
+    worker.handlers.get('message')!({
+      origin,
+      source: { url: `${origin}/shop/` },
+      data: {
+        type: 'cache-shell',
+        version: 'storefront-new',
+        urls: [`${origin}/shop/main-A.js`, `${origin}/main-admin.js`, `${origin}/shop/x.js?v=1`]
+      },
+      ports: [port],
+      waitUntil: (task: Promise<unknown>) => tasks.push(task)
+    });
+    await Promise.all(tasks);
+    expect(worker.caches.open).toHaveBeenCalledWith('storefront-shell-v1:storefront-new');
+    expect(worker.cache.addAll).toHaveBeenCalledWith([`${origin}/shop/`, `${origin}/shop/main-A.js`]);
+    expect(worker.caches.delete.mock.calls.map(([name]) => name)).toEqual(['storefront-shell-v1:old']);
+    expect(port.postMessage).toHaveBeenCalledWith({ ok: true });
+  });
+
+  it('scope 之外的页面发来的清单不理会', () => {
+    const worker = loadWorker(storefrontScript, '/shop/');
+    const tasks: Promise<unknown>[] = [];
+    worker.handlers.get('message')!({
+      origin,
+      source: { url: `${origin}/entities` },
+      data: { type: 'cache-shell', urls: [] },
+      ports: [],
+      waitUntil: (task: Promise<unknown>) => tasks.push(task)
+    });
+    expect(tasks).toEqual([]);
+  });
+
+  it('离线时导航回放外壳文档', async () => {
+    const worker = loadWorker(storefrontScript, '/shop/');
+    worker.fetcher.mockRejectedValue(new TypeError('Failed to fetch'));
+    worker.caches.keys.mockResolvedValue(['storefront-shell-v1:storefront-1']);
+    const shell = new Response('<html>shell</html>');
+    worker.cache.match.mockImplementation(async (key: unknown) => (key === `${origin}/shop/` ? shell : undefined));
+    let answer: Promise<Response> | undefined;
+    worker.handlers.get('fetch')!({
+      request: { url: `${origin}/shop/?q=1`, method: 'GET', mode: 'navigate' },
+      respondWith: (response: Promise<Response>) => {
+        answer = response;
+      },
+      waitUntil: () => undefined
+    });
+    expect(await answer).toBe(shell);
+  });
+
+  it('应用版本取自模块入口脚本的地址', () => {
+    const page = (sources: string[]) =>
+      ({
+        querySelectorAll: () => sources.map(src => ({ src }))
+      }) as unknown as Pick<Document, 'querySelectorAll'>;
+    expect(storefrontVersion(page(['/main-A.js']))).toMatch(/^storefront-[0-9a-f]{8}$/);
+    expect(storefrontVersion(page(['/main-A.js']))).not.toBe(storefrontVersion(page(['/main-B.js'])));
+  });
+});

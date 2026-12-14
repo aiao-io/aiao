@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
+import { ORDER_PAGE } from './order-page-entry.js';
 import { spaceRoutes } from './space-directory.js';
 
 /** Service Worker 是 public/ 下的纯脚本：在带假全局对象的沙箱里加载，直接驱动它注册的事件处理器。 */
@@ -157,6 +158,18 @@ describe('协作页面的离线 Service Worker：请求拦截', () => {
     }
   });
 
+  it('三端登记进工作台的页面（订单页 `/orders`，ADMIN-US-284）也由外壳应答：离线时直接打开它照样冷启动', async () => {
+    for (const path of [`/${ORDER_PAGE.segment}`, `/${ORDER_PAGE.segment}?status=pending`]) {
+      const { handlers, fetcher, cache } = loadWorker();
+      fetcher.mockRejectedValue(new TypeError('Failed to fetch'));
+      cache.match.mockResolvedValue(new Response('<html>shell</html>'));
+      const { event, answer } = request(`${origin}${path}`, { mode: 'navigate' });
+      handlers.get('fetch')!(event);
+      expect(answer(), path).toBeDefined();
+      expect(await (await answer())!.text(), path).toBe('<html>shell</html>');
+    }
+  });
+
   it('激活时清掉旧版的外壳缓存（v1～v3），按应用版本分的各代与别的缓存不动', async () => {
     const { handlers, caches } = loadWorker();
     caches.keys.mockResolvedValue([
@@ -302,5 +315,52 @@ describe('协作页面的离线 Service Worker：请求拦截', () => {
     const { event, answer } = request(url, init);
     handlers.get('fetch')!(event);
     expect(answer()).toBeUndefined();
+  });
+});
+
+describe('协作页面的离线 Service Worker：同源部署的另一个应用（ADMIN-US-283 AC#13）', () => {
+  it.each([
+    ['站点根下的入口与分包', `${origin}/main-ABC.js`],
+    ['站点根下的样式', `${origin}/styles-ABC.css`],
+    ['站点根下的图标', `${origin}/favicon.ico`],
+    ['Vite 产物目录', `${origin}/assets/index-ABC.js`],
+    ['Vite 产物目录的子目录', `${origin}/assets/fonts/inter.woff2`],
+    ['sqlite-wasm 目录', `${origin}/sqlite-wasm/wa-sqlite-async.wasm`],
+    ['Angular 的媒体目录', `${origin}/media/inter.woff2`]
+  ])('管理端自己产物里的资源照常网络优先、写进外壳缓存：%s', async (_name, url) => {
+    const { handlers, cache, fetcher } = loadWorker();
+    fetcher.mockResolvedValue(new Response('asset'));
+    const { event, answer, background } = request(url);
+    handlers.get('fetch')!(event);
+    expect(await (await answer())!.text()).toBe('asset');
+    await background();
+    expect(cache.put).toHaveBeenCalledWith(event.request, expect.any(Response));
+  });
+
+  it.each([
+    ['用户端的入口', `${origin}/shop/main-ABC.js`],
+    ['用户端的样式', `${origin}/shop/styles-ABC.css`],
+    ['用户端的 wasm', `${origin}/shop/sqlite-wasm/wa-sqlite-async.wasm`],
+    ['用户端的图标', `${origin}/shop/favicon.ico`],
+    ['部署在别的子路径', `${origin}/store/chunk-ABC.js`]
+  ])('子路径下另一个应用的资源不拦截、不缓存、离线也不由它回放：%s', (_name, url) => {
+    const { handlers, caches } = loadWorker();
+    const { event, answer } = request(url);
+    handlers.get('fetch')!(event);
+    expect(answer()).toBeUndefined();
+    expect(caches.open).not.toHaveBeenCalled();
+  });
+
+  it('页面交来的清单里子路径下另一个应用的资源不预取', async () => {
+    const { handlers, cache } = loadWorker();
+    const { event, settled } = cacheShell({ url: `${origin}/entities` }, [
+      `${origin}/main-ABC.js`,
+      `${origin}/assets/index-ABC.js`,
+      `${origin}/shop/main-ABC.js`,
+      `${origin}/shop/sqlite-wasm/wa-sqlite-async.wasm`
+    ]);
+    handlers.get('message')!(event);
+    await settled();
+    expect(cache.addAll).toHaveBeenCalledWith([`${origin}/`, `${origin}/main-ABC.js`, `${origin}/assets/index-ABC.js`]);
   });
 });

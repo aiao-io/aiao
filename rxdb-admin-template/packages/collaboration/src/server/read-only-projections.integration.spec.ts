@@ -1,14 +1,12 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
-import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import { permissions, type Command, type Identity, type Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { applyMigrations } from './migrate.js';
-import { installRealtime } from './realtime-fixture.js';
+import { rerunProductMigrations } from './install.js';
 import { CollaborationRepository } from './repository.js';
+import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
  * ADMIN-US-279：`public` 里的 `admin_*` 只读投影在结构上只读，不取决于表权限。
@@ -20,11 +18,9 @@ import { CollaborationRepository } from './repository.js';
  *
  * 数据库层的验证是 AC#1～AC#3 的补充，不替代带 PostgREST 的一次性栈上以真实账号的复验（`e2e/projection-guard.spec.ts`，入口 `rxdb-admin-template-fullstack-e2e:e2e:guard`）。
  */
-const run = promisify(execFile);
-const container = `admin-read-only-projections-${randomUUID()}`;
+let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
-let started = false;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
 const admin = person('guard-admin');
@@ -153,50 +149,10 @@ async function misgrant(): Promise<void> {
 }
 
 beforeAll(async () => {
-  const password = randomUUID();
-  await run('docker', [
-    'run',
-    '--rm',
-    '-d',
-    '--name',
-    container,
-    '-e',
-    `POSTGRES_PASSWORD=${password}`,
-    '-p',
-    '127.0.0.1::5432',
-    'supabase/postgres:17.6.1.136'
-  ]);
-  started = true;
-  const { stdout } = await run('docker', ['port', container, '5432']);
-  const connection = {
-    host: '127.0.0.1',
-    port: Number(stdout.trim().split(':').at(-1)),
-    password,
-    database: 'postgres',
-    connectionTimeoutMillis: 2000
-  };
-  pool = new pg.Pool({ ...connection, user: 'postgres', max: 4 });
-  await vi.waitFor(
-    async () => {
-      await pool.query('SELECT 1');
-    },
-    { timeout: 45000, interval: 500 }
-  );
-  const superuser = new pg.Client({ ...connection, user: 'supabase_admin' });
-  await superuser.connect();
-  try {
-    await installRealtime(superuser);
-    // 授权函数按 GoTrue 维护的邮箱验证列判定：裸镜像的 auth.users 没有它，这里补上并登记每个人（同 caller-grants 的集成用例）
-    await superuser.query('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz');
-    for (const who of [admin, reader, reviewer])
-      await superuser.query('INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())', [
-        who.id,
-        who.email
-      ]);
-  } finally {
-    await superuser.end();
-  }
-  await applyMigrations(pool);
+  db = await startTestDatabase({ name: 'admin-read-only-projections', poolSize: 4 });
+  pool = db.pool;
+  // 授权函数按 GoTrue 维护的邮箱验证列判定：临时库没有 GoTrue，这里登记每个人（同 caller-grants 的集成用例）
+  await registerUsers(db, [admin, reader, reviewer]);
   repository = new CollaborationRepository(pool);
   // AC#4 的数据库层部分：下面整条协作链路都经引擎以专用角色写私有表，跑在已加固的库上
   await repository.initialize({ ...own, name: 'Guard', bootstrapKey: randomUUID(), admin, schema: assetSchema });
@@ -270,10 +226,9 @@ beforeAll(async () => {
     expectedSource: 'commit-1',
     expectedTarget: root
   });
-}, 90000);
+}, 120_000);
 afterAll(async () => {
-  await pool?.end();
-  if (started) await run('docker', ['stop', container]);
+  await db?.stop();
 }, 20000);
 
 describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () => {
@@ -311,7 +266,11 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
       [own.teamId, own.appId]
     );
     expect(audit.rows[0].count).toBe(0);
-    const grants = await read<{ permissions: string[] }>(reader, 'SELECT permissions FROM public.rxdb_caller_grants()');
+    // 工作台的授权仍只有 read（ADMIN-US-285 之后另有调用者自己的个人分区 user:<id>，不属于工作台）
+    const grants = await read<{ permissions: string[] }>(
+      reader,
+      "SELECT permissions FROM public.rxdb_caller_grants() WHERE scope LIKE 'team:%'"
+    );
     expect(grants.map(row => row.permissions)).toEqual([['read']]);
   });
 
@@ -375,7 +334,7 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
   });
 
   it('re-running the product migrations takes the mistaken grants back', async () => {
-    await applyMigrations(pool);
+    await rerunProductMigrations(pool);
     const { rows } = await pool.query<{ relation: string; grantee: string; privilege: string }>(
       `SELECT c.relname AS relation, g.grantee, p.privilege
        FROM pg_catalog.pg_class c,
@@ -417,7 +376,7 @@ describe('ADMIN-US-279 AC#5: the guard is part of the migrated structure', () =>
 
   it('keeps the structure unchanged when the migrations run again', async () => {
     const before = await structure();
-    await applyMigrations(pool);
+    await rerunProductMigrations(pool);
     expect(await structure()).toEqual(before);
   });
 });

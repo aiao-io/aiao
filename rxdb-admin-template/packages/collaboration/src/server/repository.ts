@@ -56,8 +56,29 @@ const begin = [
  */
 function surfaced(error: unknown): unknown {
   if (error instanceof RetryCommand) return unavailable('conflict');
+  const rejected = publishRejection(error);
+  if (rejected) return rejected;
   const reason = unavailableReason(error);
   return reason ? unavailable(reason) : error;
+}
+/**
+ * 公开商品的发布触发器拒绝写主干（ADMIN-US-282，迁移 202612130282，SQLSTATE `ZA282`）：商品的记录标识不是规范的小写 UUID，
+ * 已被别的工作台占用，或公开商品的售价放不进公开投影（`price-range`）。合并整体回滚，转成可读的失败（不是并发冲突，不重试）。并发的两个合并撞上同一个标识时，后到的一方先以
+ * 唯一冲突（23505）重试，重试时对方已提交，触发器的核对随之给出「已被占用」。
+ */
+function publishRejection(error: unknown): CollaborationError | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const { code, constraint } = error as Error & { code?: unknown; constraint?: unknown };
+  // 重试用尽仍撞上商品标识的唯一索引：对方一直没有提交完，按已被占用报出
+  if (code === '23505' && constraint === 'shared_records_catalog_item_id')
+    return new CollaborationError('invalid', '商品的记录标识已被别的工作台占用', { reason: 'id-taken' });
+  if (code !== 'ZA282') return undefined;
+  const reason = (error as Error & { detail?: unknown }).detail;
+  if (reason === 'price-range')
+    return new CollaborationError('invalid', '公开商品的售价超出范围：最多 10 位整数、2 位小数', { reason });
+  return reason === 'id-taken' ?
+      new CollaborationError('invalid', '商品的记录标识已被别的工作台占用', { reason })
+    : new CollaborationError('invalid', '商品的记录标识必须是规范的小写 UUID', { reason });
 }
 
 /**

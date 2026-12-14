@@ -121,8 +121,8 @@ test(
     const fixture = await roleFixture(page.request, 0, 'none');
     await login(page, fixture.accounts.admin);
     await enterWorkbench(page);
-    // 侧栏的实体组就是注册清单：资产三个与 planning 两个，没有只在本机的实体
-    await expect(page.getByTestId('space-entity-nav-link')).toHaveCount(5);
+    // 侧栏的实体组就是注册清单：资产三个、planning 两个与商品一个（ADMIN-US-282），没有只在本机的实体
+    await expect(page.getByTestId('space-entity-nav-link')).toHaveCount(6);
     await expect(entityLink(page, 'planning/Project')).toHaveCount(1);
     await expect(entityLink(page, 'planning/Milestone')).toHaveCount(1);
 

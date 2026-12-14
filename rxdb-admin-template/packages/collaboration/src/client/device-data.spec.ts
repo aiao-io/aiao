@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { answerTabs, type TabState } from './account-channel.js';
 import { openDeviceData, type DeviceDataOptions } from './device-data.js';
+import { orderCopies, recordOrderCopy } from './order-copy.js';
+import type { OrderDatabaseFactory } from './order-database.js';
 import { SpaceLock, spaceKey } from './space-lock.js';
 import { MemoryChannelHub, MemoryLocks } from './space-lock.testing.js';
 import { TaskLedger, type TaskEntry } from './task-ledger.js';
@@ -37,8 +39,11 @@ const entry = (taskId: string, unpushed: number, userId = 'alice'): TaskEntry =>
   verifiedAt: 1
 });
 
-/** 此设备上 alice 有工作台副本（3 项未推送）与本机数据，bob 也有一份副本。 */
-function scene(overrides: Partial<DeviceDataOptions> = {}) {
+/** 此设备上 alice 有工作台副本（3 项未推送）与本机数据，bob 也有一份副本；`prepare` 在打开对话框之前再往本机记录里写东西。 */
+function scene(
+  overrides: Partial<DeviceDataOptions> = {},
+  prepare?: (storage: ReturnType<typeof memoryStorage>) => void
+) {
   const storage = memoryStorage();
   const session = memoryStorage();
   const ledger = new TaskLedger(storage);
@@ -48,6 +53,7 @@ function scene(overrides: Partial<DeviceDataOptions> = {}) {
   ledger.rememberWorkbench('bob', { teamId: 'team', appId: 'app', name: '资产工作台' });
   ledger.write(entry('b', 5, 'bob').context, () => entry('b', 5, 'bob'));
   session.setItem('admin-collaboration-form:x', '{}');
+  prepare?.(storage);
   const hub = accountHub();
   const dropStorage = vi.fn(async () => undefined);
   const factory = vi.fn(() => ({
@@ -251,5 +257,101 @@ describe('全部移除并退出（ADMIN-US-234 AC#7）', () => {
     q('device-data-retry')!.click();
     await vi.waitFor(() => expect(logout).toHaveBeenCalledOnce());
     expect(dropStorage).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('订单库（ADMIN-US-284 AC#12）', () => {
+  /** alice 打开过订单页：订单库里有 2 个未推送的订单操作；bob 也有一份订单库记录。 */
+  function withOrders(orderDatabase = true, prepare?: (ledger: TaskLedger) => void) {
+    const dropOrders = vi.fn(async () => undefined);
+    const orders = vi.fn(() => ({
+      config: { sync: { local: { adapter: 'sqlite-wasm' } } },
+      getAdapter: async () => ({ dropStorage: dropOrders })
+    }));
+    const view = scene(
+      orderDatabase ? { orderDatabase: async () => orders as unknown as OrderDatabaseFactory } : {},
+      storage => {
+        recordOrderCopy(storage, { userId: 'alice', teamId: 'team', appId: 'app' }, 2);
+        recordOrderCopy(storage, { userId: 'bob', teamId: 'team', appId: 'app' }, 4);
+        prepare?.(new TaskLedger(storage));
+      }
+    );
+    return { ...view, dropOrders, orders };
+  }
+
+  it('列出订单库与它的未推送条数，状态跟随工作台副本；别的账号的不列', async () => {
+    const { all } = withOrders();
+    await settle();
+    const rows = all('device-data-row');
+    expect(rows.map(row => [row.dataset['rowKind'], row.dataset['state'], row.dataset['unpushed']])).toEqual([
+      ['workbench', 'normal', '3'],
+      ['orders', 'normal', '2']
+    ]);
+    expect(rows[1].textContent).toContain('未推送的订单操作 2 个');
+  });
+
+  it('被移出或退出账号之后（工作台副本已锁定）：订单库那一行同样写明已锁定、仍列出未推送条数，可以随工作台副本移除（AC#11）', async () => {
+    const { all, q, dropOrders } = withOrders(true, ledger => ledger.lock('alice'));
+    await settle();
+    const rows = all('device-data-row');
+    expect(rows.map(row => [row.dataset['rowKind'], row.dataset['state'], row.dataset['unpushed']])).toEqual([
+      ['workbench', 'locked', '3'],
+      ['orders', 'locked', '2']
+    ]);
+    expect(rows[1].textContent).toContain('已锁定');
+    q('device-data-remove')!.click();
+    await settle();
+    const confirm = q('device-data-remove-confirm')!;
+    expect(q('device-data-remove-orders', confirm)?.dataset['unpushed']).toBe('2');
+    q('device-data-confirm', confirm)!.click();
+    await vi.waitFor(() => expect(q('device-data-removed')).not.toBeNull());
+    expect(dropOrders).toHaveBeenCalledOnce();
+  });
+
+  it('移除工作台副本时两个库一起移除：确认框写明将丢失的订单操作条数；订单库先删，之后清订单库的记录', async () => {
+    const { q, all, dropStorage, dropOrders, orders, storage } = withOrders();
+    q('device-data-remove')!.click();
+    await settle();
+    const confirm = q('device-data-remove-confirm')!;
+    expect(q('device-data-remove-orders', confirm)?.dataset['unpushed']).toBe('2');
+    q('device-data-confirm', confirm)!.click();
+    await vi.waitFor(() => expect(q('device-data-removed')).not.toBeNull());
+    expect(orders).toHaveBeenCalledWith(
+      { userId: 'alice', teamId: 'team', appId: 'app' },
+      { scope: 'https://backend.example', subject: 'alice' }
+    );
+    expect(dropOrders.mock.invocationCallOrder[0]).toBeLessThan(dropStorage.mock.invocationCallOrder[0]);
+    expect(all('device-data-row')).toEqual([]);
+    expect(orderCopies(storage, 'alice')).toEqual([]);
+    expect(orderCopies(storage, 'bob')).toHaveLength(1);
+  });
+
+  it('订单库删不掉时工作台副本与两边的记录都不动，可以重试', async () => {
+    const { q, dropStorage, dropOrders, storage, ledger } = withOrders();
+    dropOrders.mockRejectedValueOnce(new Error('删不掉'));
+    q('device-data-remove')!.click();
+    await settle();
+    q('device-data-confirm', q('device-data-remove-confirm')!)!.click();
+    await vi.waitFor(() => expect(q('device-data-failure')).not.toBeNull());
+    expect(dropStorage).not.toHaveBeenCalled();
+    expect(orderCopies(storage, 'alice')).toHaveLength(1);
+    expect(ledger.list('alice')).toHaveLength(1);
+  });
+
+  it('全部移除并退出：确认框另列订单库将丢失的条数，移除之后清掉当前账号的订单库记录', async () => {
+    const { q, logout, storage, dropOrders } = withOrders();
+    q('device-data-remove-all')!.click();
+    await settle();
+    const confirm = q('device-data-remove-all-confirm')!;
+    const items = [...confirm.querySelectorAll<HTMLElement>('[data-testid="device-data-remove-all-item"]')];
+    expect(items.map(item => [item.dataset['rowKind'], item.dataset['unpushed']])).toEqual([
+      ['workbench', '3'],
+      ['orders', '2']
+    ]);
+    q('device-data-confirm', confirm)!.click();
+    await vi.waitFor(() => expect(logout).toHaveBeenCalledOnce());
+    expect(dropOrders).toHaveBeenCalledOnce();
+    expect(orderCopies(storage, 'alice')).toEqual([]);
+    expect(orderCopies(storage, 'bob')).toHaveLength(1);
   });
 });

@@ -47,11 +47,11 @@ capabilities: [rxdb:US-306, rxdb:US-319, rxdb:US-320]
 
 ### Out of Scope
 
-- 在主干位置推送即进入主干：D-25 取消（[ADMIN-US-261](ADMIN-US-261-direct-push-to-main.md) 不交付）；推送一律只到分支，主干不变
+- 在主干位置推送即进入主干：D-25 取消（[ADMIN-US-261](../../archive/collaboration/ADMIN-US-261-direct-push-to-main.md) 不交付）；推送一律只到分支，主干不变
 - 送审、请求合并与无需审核档的一键「合并到主干」（[ADMIN-US-262](ADMIN-US-262-one-step-submit-request-merge.md)，入口在「我的修改」页与分支菜单，不进顶栏）；阶段 1 沿用上下文区里现有的变更请求创建入口
 - 分叉、结果不确定、会话过期的「需要处理」条目，分叉后该分支的推送停用，以及「放弃本机修改并跟上」（[ADMIN-US-232](ADMIN-US-232-needs-attention-divergence-uncertain-session.md)）；本故事只保证被拒后不覆盖、不丢，并指向阶段 1 保留的「另存为新分支…」
 - 同一工作台多个标签页同时推送只生效一次、推送期间其他标签页仍可保存（ADMIN-US-250 AC#5）；本故事的推送在它的推送段里执行
-- 工作树标签页里的推送（[ADMIN-US-260](ADMIN-US-260-worktree-parallel-editing-management.md)）：只到所挂的分支，不进推送段、不拿跨标签页的锁，超限拆分也不进独占段；走本故事的同一条推送路径
+- 工作树标签页里的推送：[D-38](../../decisions.md#d-38撤回受阻的五条故事并归档) 撤回（[ADMIN-US-260](../../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md) 撤回归档），Admin 不提供工作树
 - 工作台已达配额时推送被拒的提示内容与「超过配额」的需要处理条目（[ADMIN-US-248](ADMIN-US-248-space-scale-quota-retention.md)）；本故事只保证被拒时云端零变化、修改保留并仍计入 ↑N
 - 离线保存与离线新建分支（[ADMIN-US-252](ADMIN-US-252-offline-start.md)）
 - 「我的修改」页：待推送清单、页底的推送说明与按钮、「放弃修改」与「上次未完成上传的版本」（[ADMIN-US-231](ADMIN-US-231-sync-center.md)）
@@ -129,7 +129,7 @@ ADMIN-US-227 交付时内核的 `push` 执行今天的 `sync()`；本故事在�
 
 1. 检查未保存输入（现 `assertSaved()`）。被拦下时调用 ADMIN-US-238 的实体页登记的定位函数，把焦点移回打开着的表单；今天只有布尔值 `unsavedInput`。
 2. 离线或 ↑0 直接返回，不调用 `commit()`。今天 `upload()` 先 `commit()` 再判断离线并提示「已形成提交，联网验证后可同步」，这条路径删除。
-3. 进入 ADMIN-US-250 的推送段：其他标签页的推送、拉取与切换分支被挡住，保存不挡，不起遮罩；拿不到锁时按停用原因 `running` 拒绝，不排队。两个标签页共用同一个团队库与同一份本机记录（`client/task-ledger.ts`，存在 `localStorage`，后写者为准）；没有这道锁，第二个标签页会用旧的 `expectedHead` 再发一次上传，被 `server/tasks.ts` 的 `upload()` 判成分叉。工作树标签页（ADMIN-US-260）跳过这一步：所挂分支只在它这一个标签页打开，不会有第二个推送者，它不拿跨标签页的锁，但仍响应通道的 `release`。
+3. 进入 ADMIN-US-250 的推送段：其他标签页的推送、拉取与切换分支被挡住，保存不挡，不起遮罩；拿不到锁时按停用原因 `running` 拒绝，不排队。两个标签页共用同一个团队库与同一份本机记录（`client/task-ledger.ts`，存在 `localStorage`，后写者为准）；没有这道锁，第二个标签页会用旧的 `expectedHead` 再发一次上传，被 `server/tasks.ts` 的 `upload()` 判成分叉。原定工作树标签页（ADMIN-US-260）跳过这一步，随 260 撤回（D-38）取消。
 4. 超限预检（见「超限分批」），再 `commit()`。说明改用确认条或「我的修改」页底部说明框里的文字（今天固定为任务名）。说明不能为空（数据库约束 `commits_message_present`），上限 10000 字符（`commit.ts` 的 `assertProductRules()`）；用户清空时落回自动摘要。自动摘要按实体汇总新增、修改、删除的条数。
 5. 分支未登记时带上登记信息；`TeamTasks.nextUpload()` 取批（每次请求最多 100 个版本、4 MiB）、发送、`acknowledge()`，逻辑沿用。
 6. 成功后调用 `versionManager.resetSessionState()` 清撤销栈（D-16），重算计数，轮次号加一，给出结果提示。
@@ -229,7 +229,8 @@ ADMIN-US-227 交付时内核的 `push` 执行今天的 `sync()`；本故事在�
 - 旧故事：[ADMIN-US-221 团队任务草稿落在 RxDB 工作树](ADMIN-US-221-task-drafts-on-working-tree.md)
 - 旧故事：[ADMIN-US-222 本机库按账号隔离：工作台库与团队库按身份命名并绑定](ADMIN-US-222-identity-bound-local-databases.md)（导出件库随团队库按身份隔离）
 - 后续：[ADMIN-US-231 我的修改](ADMIN-US-231-sync-center.md)（页底的推送）、[ADMIN-US-232 需要处理：分叉、结果不确定与会话过期](ADMIN-US-232-needs-attention-divergence-uncertain-session.md)、[ADMIN-US-234 只在此设备的内容：退出拦截、导出与移除](ADMIN-US-234-device-only-content-protection.md)（移除副本时删导出件库）、[ADMIN-US-236 本机副本自检与修复](ADMIN-US-236-local-copy-self-check-repair.md)（损坏分支上推送的停用原因）、[ADMIN-US-252 离线开工](ADMIN-US-252-offline-start.md)
-- 后续：[ADMIN-US-256 更新分支：把主干新版本并进仅在此设备或未送审的分支](ADMIN-US-256-update-branch-local-or-unreviewed.md)（登记信息加原起点）、[ADMIN-US-260 工作树：为另一条分支开独立编辑位并集中管理](ADMIN-US-260-worktree-parallel-editing-management.md)（工作树内的推送）、[ADMIN-US-262 一步送审与请求合并](ADMIN-US-262-one-step-submit-request-merge.md)（结果提示的下一步，含自 [ADMIN-US-261](ADMIN-US-261-direct-push-to-main.md) 并入的一键合并到主干）
+- 后续：[ADMIN-US-256 更新分支：把主干新版本并进仅在此设备或未送审的分支](ADMIN-US-256-update-branch-local-or-unreviewed.md)（登记信息加原起点）、[ADMIN-US-262 一步送审与请求合并](ADMIN-US-262-one-step-submit-request-merge.md)（结果提示的下一步，含自 [ADMIN-US-261](../../archive/collaboration/ADMIN-US-261-direct-push-to-main.md) 并入的一键合并到主干）
+- D-38 撤回：[ADMIN-US-260 工作树：为另一条分支开独立编辑位并集中管理](../../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（原定的工作树内推送）
 - 验证与复测：[ADMIN-US-226 阶段 0 技术验证与平台缺口立项](ADMIN-US-226-tech-validation-platform-gap-stories.md)、[ADMIN-US-248 规模、配额与保留](ADMIN-US-248-space-scale-quota-retention.md)
 - 平台能力：[US-306 工作树与提交操作](../../../../requirements/stories/collaboration/US-306-working-tree-commits.md)
 - 平台能力：[US-319 导入远端提交：保留提交身份并快进分支头](../../../../requirements/stories/collaboration/US-319-remote-commit-import.md)

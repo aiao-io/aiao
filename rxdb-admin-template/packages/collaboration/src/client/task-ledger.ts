@@ -558,9 +558,54 @@ export class TaskLedger {
     const kept = branches.map(({ id, name, state }) => ({ id, name, state }));
     this.storage.setItem(remoteBranchesKey(scope), JSON.stringify(kept));
   }
-  /** 锁定一个用户的全部条目（退出账号）：条目与团队库都保留，离线冷启动不再解锁它们，直到联网重新验证。 */
+  /**
+   * 锁定一个用户的全部条目（退出账号、被移出、退出工作台）：条目与团队库都保留，离线冷启动不再解锁它们，直到联网重新验证。锁定戳
+   * （{@link lockStamp}）先加一：同一浏览器里别的标签页在这之前发出、之后才读到的团队页据此不解锁。
+   */
   lock(userId: string): void {
+    this.storage.setItem(lockStampKey(userId), String(this.lockStamp(userId) + 1));
     for (const entry of this.list(userId)) this.write(entry.context, current => ({ ...current!, locked: true }));
+  }
+  /**
+   * 这个用户在此设备上的锁定戳：每次 {@link lock} 加一，同一份存储上的各个标签页共用，从不清除。联网读取团队页之前记下它，读到之后
+   * 交给 {@link unlock}：期间锁过（另一个标签页退出工作台、被告知已被移出、退出账号）时那份读取不算确认。没锁过、或存储里的值不是
+   * 非负整数时为 0。
+   */
+  lockStamp(userId: string): number {
+    const value = Number(this.storage.getItem(lockStampKey(userId)));
+    return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+  }
+  /**
+   * 解锁一个用户在一个工作台的全部条目（契约 C01「在线刷新会话或重新认证、确认同一用户仍有权限后解锁」）：联网读到这个工作台之后调用，
+   * 退出、会话失效或被移出时锁上的分支一起解锁，不只是落脚的那一条。只清锁定，验证时间不动（从没联网验证过的离线照旧打不开）；
+   * 别的工作台、别的账号不动。读取发出之后又锁过（锁定戳与 `stamp` 不同）时什么也不做：那份读取早于这次锁定，不能把它撤回。
+   *
+   * @param scope - 用户 × 团队 × 应用
+   * @param stamp - 读取发出之前的锁定戳（{@link lockStamp}）
+   */
+  unlock(scope: SpaceScope, stamp: number): void {
+    if (this.lockStamp(scope.userId) !== stamp) return;
+    const locked = this.list(scope.userId).filter(
+      entry => entry.locked && entry.context.teamId === scope.teamId && entry.context.appId === scope.appId
+    );
+    for (const entry of locked) this.write(entry.context, current => ({ ...current!, locked: false }));
+  }
+  /**
+   * 联网确认之后写下一条分支（契约 C01「在线刷新会话或重新认证、确认同一用户仍有权限后解锁」）：停到、打开或重建一条分支时经这里解除它的
+   * 锁定、记下验证时间。锁定戳仍是确认用的那次读取发出之前的（`stamp`）才算确认；期间锁过（另一个标签页退出工作台、被告知已被移出、
+   * 退出账号）时那份确认早于这次锁定，条目写成锁定的、验证时间不动——锁定之后才写下的条目没被那次锁定覆盖到，同样锁上（修订第 ⑥ 项）。
+   *
+   * @param entry - 要写下的条目（本机记录里的，或刚建好的分支）
+   * @param stamp - 确认用的读取发出之前的锁定戳（{@link lockStamp}）
+   * @returns 写下的条目
+   */
+  confirm(entry: TaskEntry, stamp: number): TaskEntry {
+    const confirmed = this.lockStamp(entry.context.userId) === stamp;
+    return this.write(entry.context, current =>
+      confirmed ?
+        { ...entry, locked: false, verifiedAt: Date.now() }
+      : { ...entry, locked: true, verifiedAt: current?.verifiedAt ?? entry.verifiedAt }
+    );
   }
   /**
    * 这个工作台的待确认请求（ADMIN-US-232），按首次发出时间排列；每条单独成键（按幂等键），多个标签页交错写不互相覆盖。
@@ -803,6 +848,8 @@ export interface WorkbenchRecord {
 const workbenchKey = (userId: string) => `admin-collaboration-workbench-v1:${JSON.stringify([userId])}`;
 /** 身份主动退出了工作台的标记的存储键（ADMIN-US-272）。 */
 const leftKey = (userId: string) => `admin-collaboration-left-v1:${JSON.stringify([userId])}`;
+/** 身份的锁定戳（{@link TaskLedger.lockStamp}）的存储键：不在分支条目的键前缀下，列出条目时不会碰到它。 */
+const lockStampKey = (userId: string) => `admin-collaboration-lock-stamp-v1:${JSON.stringify([userId])}`;
 /** 上次在线读到的主干保护（ADMIN-US-243）：策略修订号、阶段配置与读取时间（毫秒时间戳）。 */
 export interface CachedProtection {
   readonly version: number;

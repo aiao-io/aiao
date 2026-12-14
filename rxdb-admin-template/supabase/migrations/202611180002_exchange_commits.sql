@@ -91,7 +91,7 @@ DO $$ BEGIN
       JOIN admin_private.policies p ON p.team_id = w.team_id AND p.app_id = w.app_id AND p.version = w.policy_version
       JOIN admin_private.refs r ON r.team_id = w.team_id AND r.app_id = w.app_id AND r.ref = 'shared'
       JOIN public.admin_workspace_versions v ON v.team_id = w.team_id AND v.app_id = w.app_id
-      WHERE m.user_id = auth.uid()::text AND m.can_read;
+      WHERE m.user_id = auth.uid()::text AND m.can_read AND admin_private.caller_verified();
   END IF;
 END $$;
 -- 提交元数据：交换记录去掉单元与内容指纹（指纹只随下发接口交出）；created_at 按 toISOString() 的写法（UTC、毫秒）

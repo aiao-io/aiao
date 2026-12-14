@@ -55,6 +55,46 @@
           "projectId": "uuid -> planning/Project"
         }
       }
+    },
+    {
+      "schemaVersion": 3,
+      "fingerprint": "sha256:3ae98d97dbbc6eb894c42d5ef727f99d39cac31cff5718dc389255417a274d98",
+      "entities": {
+        "assets/AssetCategory": {
+          "name": "string",
+          "description": "string"
+        },
+        "assets/Asset": {
+          "name": "string",
+          "status": "string",
+          "purchasePrice": "number",
+          "purchaseDate": "date",
+          "categoryId": "uuid -> assets/AssetCategory"
+        },
+        "assets/AssetEvent": {
+          "summary": "string",
+          "cost": "number",
+          "happenedAt": "date",
+          "assetId": "uuid -> assets/Asset"
+        },
+        "planning/Project": {
+          "name": "string",
+          "active": "boolean"
+        },
+        "planning/Milestone": {
+          "name": "string",
+          "points": "integer",
+          "due": "date",
+          "projectId": "uuid -> planning/Project"
+        },
+        "catalog/CatalogItem": {
+          "name": "string",
+          "category": "string",
+          "price": "number",
+          "cost": "number",
+          "visibility": "enum"
+        }
+      }
     }
   ]
 }

@@ -32,7 +32,9 @@ export class AccountMenu {
         staleDays: appConfig.staleUnpushedDays,
         // 「此设备上的数据」（ADMIN-US-234）：工作台库的移除入口按需加载，不进首屏
         deviceData: {
-          teamDatabase: () => import('../rxdb/team-database').then(module => module.createTeamDatabase)
+          teamDatabase: () => import('../rxdb/team-database').then(module => module.createTeamDatabase),
+          // 订单库（ADMIN-US-284 AC#12）：移除工作台副本时一起移除，同样按需加载
+          orderDatabase: () => import('../rxdb/order-database').then(module => module.createOrderDatabase)
         }
       });
       destroy.onDestroy(dispose);

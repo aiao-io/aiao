@@ -13,8 +13,10 @@ import { buildSpaceMenu } from './workbench-menu';
  */
 const mocks = vi.hoisted(() => ({ shell: { i18n: undefined as unknown } }));
 vi.mock('./workbench-shell', () => ({ workbenchShell: mocks.shell }));
-vi.mock('../space-pages', () => ({
+vi.mock('../space-pages', async importOriginal => ({
   SPACE_PAGES: [
+    // 模板自带的订单页（ADMIN-US-284）：`app.config.json` 的 `spaceAccess` 声明了它，登记表里少了它启动期校验即报错
+    ...(await importOriginal<typeof import('../space-pages')>()).SPACE_PAGES,
     {
       segment: 'report',
       menu: { key: 'space-report', label: '报表', group: 'collaboration' },

@@ -85,9 +85,9 @@ describe('应用配置接线', () => {
 });
 
 describe('所需权限的声明（ADMIN-US-242 AC#6，三端同一组正负例）', () => {
-  it('默认模板不声明任何项；合法的声明（工作台实体或登记的页面、六项之内的权限）原样通过', () => {
-    expect(appConfig.spaceAccess).toBeUndefined();
-    expect(SPACE_ACCESS).toEqual({});
+  it('模板只声明订单页要 read（ADMIN-US-284）；合法的声明（工作台实体或登记的页面、六项之内的权限）原样通过', () => {
+    expect(appConfig.spaceAccess).toEqual({ 'space-orders': { requires: ['read'] } });
+    expect(SPACE_ACCESS).toEqual({ 'space-orders': { requires: ['read'] } });
     expect(validateSpaceAccess({ 'assets/AssetCategory': { requires: ['merge'] } }, WORKBENCH_ACCESS_TARGETS)).toEqual({
       'assets/AssetCategory': { requires: ['merge'] }
     });
@@ -143,10 +143,16 @@ class FixtureVault extends EntityBase {}
 class FixtureTask extends EntityBase {}
 
 describe('注册实体进工作台的启动期校验（ADMIN-US-246 AC#2，三端同名用例）', () => {
-  it('默认的注册清单（资产与 planning）都能进工作台：校验通过，工作台的实体清单就是注册清单', () => {
+  it('默认的注册清单（资产、planning 与商品）都能进工作台：校验通过，工作台的实体清单就是注册清单', () => {
     expect(validateWorkbenchDeclarations(ENTITIES, undefined, WORKBENCH_ACCESS_TARGETS)).toEqual({});
     expect(WORKBENCH_ACCESS_TARGETS.entities).toEqual(
-      expect.arrayContaining(['assets/AssetCategory', 'assets/Asset', 'assets/AssetEvent', 'planning/Project'])
+      expect.arrayContaining([
+        'assets/AssetCategory',
+        'assets/Asset',
+        'assets/AssetEvent',
+        'planning/Project',
+        'catalog/CatalogItem'
+      ])
     );
     expect(WORKBENCH_ACCESS_TARGETS.entities).toHaveLength(ENTITIES.length);
   });

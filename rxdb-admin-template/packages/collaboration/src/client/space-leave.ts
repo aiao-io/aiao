@@ -74,14 +74,27 @@ export function spaceUnsavedPath(): string | null {
   return unsavedAt;
 }
 
+/** 页面里不在对话框中、此刻有未保存输入的控件带的标记（{@link markUnsavedInput}）。 */
+const unsavedInputAttribute = 'data-unsaved-input';
+
 /**
- * 焦点回到打开着的表单：原生对话框或 ARIA 对话框（三端实体列表的详情对话框不一定是 `<dialog>`）。被未保存的输入拦下的动作
- * （离开空间、切换分支、推送、拉取）都这样把用户带回表单。
+ * 标出（或撤掉）一个不在对话框里、此刻有未保存输入的控件（订单页详情里的处理备注，ADMIN-US-287 AC#11）：被未保存的输入拦下的动作由
+ * {@link focusOpenForm} 把焦点带回它。
+ *
+ * @param control - 控件
+ * @param unsaved - 有没有未保存的输入
+ */
+export function markUnsavedInput(control: HTMLElement, unsaved: boolean): void {
+  control.toggleAttribute(unsavedInputAttribute, unsaved);
+}
+
+/**
+ * 焦点回到打开着的表单：原生对话框或 ARIA 对话框（三端实体列表的详情对话框不一定是 `<dialog>`）；没有打开着的对话框时，回到页面里
+ * 标出有未保存输入的控件（{@link markUnsavedInput}）。被未保存的输入拦下的动作（离开空间、切换分支、推送、拉取）都这样把用户带回表单。
  */
 export function focusOpenForm(): void {
-  document
-    .querySelector<HTMLElement>(
-      ':is(dialog[open], [role="dialog"]) :is(input, textarea, select):not([type="hidden"]):not([disabled])'
-    )
-    ?.focus();
+  const inDialog = document.querySelector<HTMLElement>(
+    ':is(dialog[open], [role="dialog"]) :is(input, textarea, select):not([type="hidden"]):not([disabled])'
+  );
+  (inDialog ?? document.querySelector<HTMLElement>(`[${unsavedInputAttribute}]:not([disabled])`))?.focus();
 }

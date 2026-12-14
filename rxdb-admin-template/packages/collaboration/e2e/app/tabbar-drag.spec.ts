@@ -24,7 +24,7 @@ test('页签拖拽显示完整页签和占位，邻近页签动画让位', async
 
   await target.evaluate(tab => {
     tab.addEventListener('transitionrun', event => {
-      if (event.propertyName === 'translate') tab.setAttribute('data-drag-animated', 'true');
+      if ((event as TransitionEvent).propertyName === 'translate') tab.setAttribute('data-drag-animated', 'true');
     });
   });
 

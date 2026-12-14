@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { local, ports } from '../../deploy/scripts/lib/paths.mjs';
-import { api, apiUrl, apps, dashboard, dashboardUrl, devOrigins, host, stack } from './services.mjs';
+import { api, apiUrl, apps, dashboard, dashboardUrl, devOrigins, host, stack, storefront } from './services.mjs';
 
 const product = path.resolve(import.meta.dirname, '../..');
 const read = relative => readFile(path.join(product, relative), 'utf8');
@@ -30,17 +30,28 @@ describe('本地开发的固定入口', () => {
     assert.equal(options.host, host);
   });
 
-  it('登记的 Nx 项目名与各端 project.json 一致', async () => {
-    for (const app of apps) assert.equal((await project(`apps/${app.id}`)).name, app.project);
+  it('用户端开发服务器的端口与登记一致（4209 是开发导航，用户端用 4210）', async () => {
+    const options = (await project('apps/storefront')).targets.serve.options;
+    assert.equal(options.port, storefront.port);
+    assert.equal(options.host, host);
+    assert.equal(storefront.port, 4210);
   });
 
-  it('三端开发服务器的 /collaboration-api 默认代理到协作命令服务', async () => {
-    const configs = [...viteApps.map(app => `apps/${app.id}/vite.config.mts`), 'apps/angular/proxy.conf.cjs'];
+  it('登记的 Nx 项目名与各端 project.json 一致', async () => {
+    for (const app of [...apps, storefront]) assert.equal((await project(`apps/${app.id}`)).name, app.project);
+  });
+
+  it('三端与用户端开发服务器的 /collaboration-api 默认代理到协作命令服务', async () => {
+    const configs = [
+      ...viteApps.map(app => `apps/${app.id}/vite.config.mts`),
+      'apps/angular/proxy.conf.cjs',
+      'apps/storefront/proxy.conf.cjs'
+    ];
     for (const file of configs) assert.ok((await read(file)).includes(`?? '${apiUrl}'`), file);
   });
 
   it('固定端口互不冲突，也不落在本地栈独占的 4500～4529', () => {
-    const fixed = [...apps.map(app => app.port), api.port, dashboard.port];
+    const fixed = [...apps.map(app => app.port), storefront.port, api.port, dashboard.port];
     assert.equal(new Set(fixed).size, fixed.length);
     for (const port of fixed) assert.ok(port < 4500 || port > 4529, String(port));
   });
@@ -56,10 +67,10 @@ describe('本地开发的固定入口', () => {
     });
   });
 
-  it('浏览器来源覆盖三端开发服务器的 127.0.0.1 与 localhost 两种写法', () => {
+  it('浏览器来源覆盖三端与用户端开发服务器的 127.0.0.1 与 localhost 两种写法', () => {
     assert.deepEqual(
       devOrigins,
-      apps.flatMap(app => [`http://127.0.0.1:${app.port}`, `http://localhost:${app.port}`])
+      [...apps, storefront].flatMap(app => [`http://127.0.0.1:${app.port}`, `http://localhost:${app.port}`])
     );
   });
 
@@ -70,12 +81,12 @@ describe('本地开发的固定入口', () => {
 });
 
 describe('产品根 dev 目标的接线', () => {
-  it('等开发导航、协作命令服务与三端都就绪后再打开导航', async () => {
+  it('等开发导航、协作命令服务、三端与用户端都就绪后再打开导航', async () => {
     const { targets } = await project('.');
     assert.deepEqual(targets.dev.dependsOn, [
       { target: 'dev-dashboard', waitFor: 'ready' },
       { target: 'dev-api', waitFor: 'ready' },
-      ...apps.map(app => ({ projects: [app.project], target: 'serve', waitFor: 'ready' }))
+      ...[...apps, storefront].map(app => ({ projects: [app.project], target: 'serve', waitFor: 'ready' }))
     ]);
   });
 

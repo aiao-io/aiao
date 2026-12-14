@@ -1,31 +1,26 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
-import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import type { Command, Identity, Records } from '../model.js';
 import { CollaborationReader } from '../reader.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { applyMigrations } from './migrate.js';
 import { pgReadSource } from './pg-read.js';
 import { PgWorkspaceLoader, type Queryable } from './pg-workspace.js';
-import { installRealtime } from './realtime-fixture.js';
 import { CollaborationRepository } from './repository.js';
 import { gather } from './scope.js';
+import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
  * 一步送审在真实 PostgreSQL 上的并发与事务边界（ADMIN-US-262 步骤一，D-19）：两个标签页同时送审只成一条；
  * 审核中的变更请求随上传在同一事务里重新生成合并预览，提交之前别的连接看不到半截状态，生成失败时整个上传回滚。
- * 用 Docker 起一次性的 PostgreSQL（与 `repository.integration.spec.ts` 同一镜像），只跑这一份时也自带建库与迁移。
+ * 用 Docker 起一次性的 PostgreSQL（`test-database.testing.ts`，与其余集成用例同一镜像），只跑这一份时也自带建库，并经安装清单安装。
  */
-const run = promisify(execFile);
-const container = `admin-collaboration-submit-${randomUUID()}`;
 const admin: Identity = { id: randomUUID(), email: 'submit-admin@example.test', verified: true };
+let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
-let started = false;
 
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
 /** 时限内的结果：成功、失败或仍在等待；用于断言某个调用是否被行锁挡住。 */
@@ -119,44 +114,14 @@ async function suspend(name: string, condition: string) {
 
 describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一）', () => {
   beforeAll(async () => {
-    const password = randomUUID();
-    await run('docker', [
-      'run',
-      '--rm',
-      '-d',
-      '--name',
-      container,
-      '-e',
-      `POSTGRES_PASSWORD=${password}`,
-      '-p',
-      '127.0.0.1::5432',
-      'supabase/postgres:17.6.1.136'
-    ]);
-    started = true;
-    const { stdout } = await run('docker', ['port', container, '5432']);
-    const port = Number(stdout.trim().split(':').at(-1));
-    const connection = { host: '127.0.0.1', port, password, database: 'postgres', connectionTimeoutMillis: 2000 };
-    pool = new pg.Pool({ ...connection, user: 'postgres', max: 6 });
-    await vi.waitFor(
-      async () => {
-        await pool.query('SELECT 1');
-      },
-      { timeout: 45000, interval: 500 }
-    );
-    // Realtime 的消息表与 realtime.send()：迁移在它上面建频道策略，命令事务经它广播（见 realtime-fixture.ts）
-    const superuser = new pg.Client({ ...connection, user: 'supabase_admin' });
-    await superuser.connect();
-    try {
-      await installRealtime(superuser);
-    } finally {
-      await superuser.end();
-    }
-    await applyMigrations(pool);
+    db = await startTestDatabase({ name: 'admin-collaboration-submit' });
+    pool = db.pool;
+    // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的管理员登记为已验证
+    await registerUsers(db, [admin]);
     repository = new CollaborationRepository(pool);
-  }, 90000);
+  }, 120_000);
   afterAll(async () => {
-    await pool?.end();
-    if (started) await run('docker', ['stop', container]);
+    await db?.stop();
   }, 20000);
 
   it('AC#1 的服务端部分：两个标签页同时送审同一条分支，先到的建出待审核的变更请求并带合并预览，后到的等分支锁、重来之后以 exists 拒绝；库里只有 1 条变更请求与 1 份预览', async () => {
@@ -293,6 +258,8 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const workspace = { teamId: seed.teamId, appId: seed.appId, name: seed.name };
     const reviewer: Identity = { id: randomUUID(), email: 'notice-reviewer@example.test', verified: true };
     const editor: Identity = { id: randomUUID(), email: 'notice-editor@example.test', verified: true };
+    // 两人都经只读投影读本人的通知：登记为已验证（ADMIN-US-280）
+    await registerUsers(db, [reviewer, editor]);
     for (const [id, who, permissions] of [
       ['reviewer', reviewer, rolePresets.reviewer],
       ['editor', editor, rolePresets.editor]

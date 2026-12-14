@@ -270,6 +270,60 @@
       "dataImpact": "不改数据：只新建三个函数并在视图上挂触发器",
       "rollback": "通常不回滚：撤销之后投影的写入又只靠表权限挡住。必须撤销时，对每个 public.admin_* 视图执行 DROP TRIGGER IF EXISTS reject_write ON public.<视图>，再 DROP FUNCTION IF EXISTS admin_private.unguarded_projections()、DROP FUNCTION IF EXISTS admin_private.guard_projection(regclass) 与 DROP FUNCTION IF EXISTS admin_private.reject_projection_write()；下一次部署的迁移会再挂上",
       "forwardFix": "函数与触发器都是 CREATE OR REPLACE，修正后重跑迁移即可；某个视图漏了触发器（迁移核对 readOnlyGuardOnEveryProjection 失败并给出视图名）时，在新建或先删后建它的迁移末尾补 SELECT admin_private.guard_projection('public.<视图>')"
+    },
+    {
+      "name": "202612130280_read_policy_verified.sql",
+      "summary": "读策略与授权函数同口径（ADMIN-US-280）：读取判定 can_read() / can_manage() / can_read_topic()、admin_workspaces 视图与审核收件箱都要求调用者邮箱已验证（admin_private.caller_verified()，读 auth.users.email_confirmed_at），加固后的定义直接写在定义它们的旧迁移里（全量重跑不回退）；本迁移新增核对函数 admin_private.unverified_read_paths()（列出读成员行却没有核对邮箱验证的函数与视图）并在有遗漏时失败",
+      "reversible": true,
+      "previousRelease": "兼容：上一版前端只读得到自己有权读的工作台；收紧之后邮箱未验证的成员读不到，与授权函数、命令入口的口径一致",
+      "dataImpact": "不改数据：只替换判定函数与视图条件、新建两个私有函数",
+      "rollback": "通常不回滚：撤销即恢复「授权函数不认、读取放行」的口子。必须撤销时把六个旧迁移里的 caller_verified() 条件去掉并重跑全部迁移，再 DROP FUNCTION IF EXISTS admin_private.unverified_read_paths()",
+      "forwardFix": "函数与视图都是 CREATE OR REPLACE，修正后重跑安装步骤即可；核对失败时按报出的函数或视图补上 can_read() 判定或 caller_verified()"
+    },
+    {
+      "name": "202612130281_caller_buckets.sql",
+      "summary": "安装集加入平台的日志同步 SQL（ADMIN-US-281）：覆盖平台的分区函数 public.rxdb_caller_buckets()（plpgsql，访客先返回 public；登录账号得到 public、自己的 user: 区与自己持有 read 的工作台，分区键就是作用域键，与授权函数同口径），新增登记同步的辅助步骤 admin_private.ensure_sync_registration(表, 实体)（没登记过才调平台的登记函数，一致时什么都不做，有偏差时失败并指出映射、分区列或触发器）与显式修复 admin_private.repair_sync_registration(表, 实体)；在平台日志表 public.rxdb_change 上挂两个触发器：admin_reject_branch_log（admin_private.reject_branch_log()，拒绝非主干分支的日志）与 admin_guard_pushed_log（admin_private.guard_pushed_log()，推送期间写下的日志只收调用者自己的购物车，空删除计入购物车的写入次数）",
+      "reversible": true,
+      "previousRelease": "兼容：上一版没有分区实体，分区函数只被平台的分区日志与私有频道读；平台默认版本只交出 public 与调用者自己的 user: 区",
+      "dataImpact": "不改数据：替换一个函数，新建四个私有函数，在平台日志表上挂两个触发器",
+      "rollback": "通常不回滚：撤销之后成员读不到工作台分区的日志与快照，任何登录账号都能借推送入口往别人的分区写日志（安全评审 RV-01a26df6546b…）。必须撤销时先按倒序回滚 202612130286～202612130282，再在一个事务里执行 `DROP TRIGGER IF EXISTS admin_guard_pushed_log ON public.rxdb_change; DROP TRIGGER IF EXISTS admin_reject_branch_log ON public.rxdb_change; DROP FUNCTION IF EXISTS admin_private.guard_pushed_log, admin_private.reject_branch_log, admin_private.ensure_sync_registration, admin_private.repair_sync_registration;`，最后在一个事务里重跑平台的同步函数脚本与生产权限脚本（把分区函数换回平台默认）",
+      "forwardFix": "函数与触发器都是 CREATE OR REPLACE，修正后重跑安装步骤即可；安装步骤升级时在平台 SQL 的同一个事务里按原样重建产品的三个覆盖，再全量重跑产品迁移"
+    },
+    {
+      "name": "202612130282_public_catalog.sql",
+      "summary": "商品仅经变更请求进主干，公开商品随合并发布（ADMIN-US-282）：公开投影 public.published_catalog_items（记录标识、名称、分类、售价，分区恒为 public，登记日志，只有读策略）；shared_records 上的 BEFORE 触发器 check_catalog_item（商品标识只收规范的小写 UUID、跨工作台唯一，拒绝以 SQLSTATE ZA282 报出）与 AFTER 触发器 publish_catalog_item（只发布部署的那一个工作台、可见范围为 public 的商品，只在名称、分类、售价变化时写投影；售价放不进投影时以 ZA282 price-range 拒绝）；部分唯一索引 shared_records_catalog_item_id；存量冲突时迁移失败并报告；每次执行按差集修复投影",
+      "reversible": true,
+      "previousRelease": "兼容：上一版没有商品实体，触发器对其他实体的行直接返回",
+      "dataImpact": "新建一张投影表；修复只增删改与主干不一致的行。主干记录不改",
+      "rollback": "可以回滚（先回滚 202612130286）：在一个事务里执行 `DROP TRIGGER IF EXISTS publish_catalog_item ON public.shared_records; DROP TRIGGER IF EXISTS check_catalog_item ON public.shared_records; DROP INDEX IF EXISTS public.shared_records_catalog_item_id; DROP TABLE IF EXISTS public.published_catalog_items; DROP FUNCTION IF EXISTS admin_private.publish_catalog_item, admin_private.check_catalog_item, admin_private.deployed_workspace, admin_private.canonical_uuid; DELETE FROM public.rxdb_sync_entity WHERE namespace = 'public' AND entity = 'PublishedCatalogItem';`。访客的本机副本随之拉不到商品。登记要一起删，否则重新部署时重建的表没有日志触发器，登记的辅助步骤报偏差、整个安装步骤停在这里。重新部署时 ensure_sync_registration 按「没登记过」重新登记，平台的登记函数随之删掉这个实体的旧日志；已经拉取过的副本留着旧行，直到这些行再有变化",
+      "forwardFix": "函数与触发器都是 CREATE OR REPLACE，修正后重跑安装步骤即可（回滚之后重跑即重建投影并按差集回填）；存量冲突由部署方清理记录之后重跑"
+    },
+    {
+      "name": "202612130284_orders.sql",
+      "summary": "订单服务端优先与订单管理（ADMIN-US-284、ADMIN-US-287）：订单与订单项 public.admin_orders / admin_order_items（按工作台分区，登记日志，对登录角色只读；订单项以同工作台的复合外键指向订单并级联删除，工作台归属不能修改）；状态、处理备注、来源与下单人；订单命令 public.admin_order_command(jsonb)（定义者权限，只授给登录角色：发起人就是调用者、按幂等键去重返回原回执、按 edit 裁决，改单与删除带修订号，确认、完成、取消与处理备注对两种来源都按状态机裁决，用户订单明细与金额不可改、只有已取消的能删且要 manage，成员建的订单不受这些约束（带修订号的改单也能改状态），按规则拒绝以回执返回）；回执与上限表；订单变化的钩子 admin_private.order_changed()",
+      "reversible": true,
+      "previousRelease": "兼容：上一版没有订单",
+      "dataImpact": "新建订单、订单项、回执与上限表；撤销即丢失全部订单",
+      "rollback": "可以回滚（先回滚 202612130286），订单随之丢失，通常不需要：在一个事务里执行 `DROP TABLE IF EXISTS public.admin_order_items, public.admin_orders, admin_private.order_receipts, admin_private.order_limits; DROP FUNCTION IF EXISTS public.admin_order_command, admin_private.order_apply, admin_private.order_changed, admin_private.order_check_items, admin_private.order_check_amount, admin_private.order_reject, admin_private.order_workspace_immutable, admin_private.ensure_index, admin_private.ensure_row_security, admin_private.ensure_read_policy; DELETE FROM public.rxdb_sync_entity WHERE namespace = 'public' AND entity IN ('AdminOrder', 'AdminOrderItem');`。登记要一起删，否则重新部署时重建的表没有日志触发器，登记的辅助步骤报偏差、整个安装步骤停在这里。重新部署时 ensure_sync_registration 按「没登记过」重新登记，平台的登记函数随之删掉这个实体的旧日志；已经拉取过的副本留着旧行，直到这些行再有变化",
+      "forwardFix": "函数都是 CREATE OR REPLACE，修正后重跑安装步骤即可；上限改 admin_private.order_limits"
+    },
+    {
+      "name": "202612130285_storefront_cart.sql",
+      "summary": "用户端的购物车（ADMIN-US-285）：public.storefront_cart_items（个人分区 user:<用户>，登记日志；只有本人读写，写后的行记在本人名下）、每个账号的购物车密钥 admin_private.cart_keys 与只返回本人密钥的 public.storefront_cart_key()、行数、单行数量与每分钟写入次数的上限（触发器 check_cart_quantity、count_cart_write 与 count_cart_delete 以权限错误按记录拒绝，推送写下的删除也在删掉那一行时计数；计数经 admin_private.tally_cart_write()，时间窗只向前走）",
+      "reversible": true,
+      "previousRelease": "兼容：上一版没有购物车",
+      "dataImpact": "新建购物车、密钥、上限与写入计数表；撤销即丢失全部购物车",
+      "rollback": "可以回滚（先回滚 202612130286），购物车随之丢失：在一个事务里执行 `DROP TABLE IF EXISTS public.storefront_cart_items, admin_private.cart_keys, admin_private.cart_limits, admin_private.cart_writes; DROP FUNCTION IF EXISTS public.storefront_cart_key, admin_private.check_cart_quantity, admin_private.count_cart_write, admin_private.count_cart_delete, admin_private.tally_cart_write; DELETE FROM public.rxdb_sync_entity WHERE namespace = 'public' AND entity = 'CartItem';`。登记要一起删，否则重新部署时重建的表没有日志触发器，登记的辅助步骤报偏差、整个安装步骤停在这里。日志表上的守卫（202612130281）找不到计数函数时不再给删除计数。重新部署时 ensure_sync_registration 按「没登记过」重新登记，平台的登记函数随之删掉这个实体的旧日志；已经拉取过的副本留着旧行，直到这些行再有变化",
+      "forwardFix": "函数与策略都可重复执行，修正后重跑安装步骤；上限改 admin_private.cart_limits"
+    },
+    {
+      "name": "202612130286_storefront_checkout.sql",
+      "summary": "用户端下单与我的订单（ADMIN-US-286）：订单副本 public.storefront_my_orders（个人分区，只读）；下单 public.storefront_place_order(jsonb) 与取消 public.storefront_cancel_order(jsonb)（定义者权限，只授给登录角色：邮箱已验证、发起人就是调用者；先写订单拿到平台的日志锁再在锁内核对公开投影；不公开与不存在的商品同一种拒绝；按规则拒绝以 SQLSTATE ZA286 报出）；上限与下单记录；覆盖 order_changed() 维护副本；每次执行按差集修复副本",
+      "reversible": true,
+      "previousRelease": "兼容：上一版没有用户订单；订单命令经 order_changed() 的空版本运行",
+      "dataImpact": "新建副本、上限与下单记录表；副本可由工作台的用户订单重建",
+      "rollback": "可以回滚，已有的用户订单留在工作台：在一个事务里执行 `DROP FUNCTION IF EXISTS public.storefront_place_order, public.storefront_cancel_order, admin_private.storefront_caller, admin_private.checkout_reject, admin_private.checkout_prior, admin_private.checkout_product, admin_private.my_order_items, admin_private.my_order_in_sync, admin_private.mask_email; DROP TABLE IF EXISTS public.storefront_my_orders, admin_private.checkout_limits, admin_private.checkout_placements; DROP SEQUENCE IF EXISTS admin_private.customer_order_number; CREATE OR REPLACE FUNCTION admin_private.order_changed(p_order_id uuid) RETURNS void LANGUAGE plpgsql SET search_path = '' AS $$ BEGIN RETURN; END $$; DELETE FROM public.rxdb_sync_entity WHERE namespace = 'public' AND entity = 'MyOrder';`（订单变化的钩子换回 202612130284 的空版本）。rxdb_caller_can_edit() 的覆盖留着：它只让订单副本的变更历史不对用户开放，其余交回平台默认，副本删掉之后留下的历史照样看不到处理订单的成员。登记要一起删，否则重新部署时重建的表没有日志触发器，登记的辅助步骤报偏差、整个安装步骤停在这里。重新部署时 ensure_sync_registration 按「没登记过」重新登记，平台的登记函数随之删掉这个实体的旧日志；已经拉取过的副本留着旧行，直到这些行再有变化",
+      "forwardFix": "函数都是 CREATE OR REPLACE，修正后重跑安装步骤即可；副本偏离时重跑安装步骤即按差集修复"
     }
   ]
 }

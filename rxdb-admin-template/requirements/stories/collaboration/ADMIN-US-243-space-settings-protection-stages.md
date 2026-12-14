@@ -47,7 +47,7 @@ capabilities: []
 
 ### Out of Scope
 
-- 直接推送、单次上限与「已上传、尚未进入主干」，以及改档时主干位置上的修改与分批途中的分支：D-25 取消（[ADMIN-US-261](ADMIN-US-261-direct-push-to-main.md) 不交付）；无需审核时的一键「合并到主干」（[ADMIN-US-262](ADMIN-US-262-one-step-submit-request-merge.md)）
+- 直接推送、单次上限与「已上传、尚未进入主干」，以及改档时主干位置上的修改与分批途中的分支：D-25 取消（[ADMIN-US-261](../../archive/collaboration/ADMIN-US-261-direct-push-to-main.md) 不交付）；无需审核时的一键「合并到主干」（[ADMIN-US-262](ADMIN-US-262-one-step-submit-request-merge.md)）
 - 「保留已有批准」开关，含改为无需审核时开关随之关闭（[ADMIN-US-264](ADMIN-US-264-keep-approvals-on-clean-advance.md)）
 - 保护级别变化或主干前进之后合并预览的惰性重算与「预览待刷新」的机制与实现（[ADMIN-US-262](ADMIN-US-262-one-step-submit-request-merge.md)，已交付）；本故事的 AC#3 只验改档这一条触发路径上的结果
 - 批准自动归入阶段、合并条件清单、变更请求上「没有可以批准的成员」的出路（[ADMIN-US-263](ADMIN-US-263-single-screen-review-merge-checklist.md)）；本故事只在「主干保护」页按每个阶段各自判断合格审核者够不够，263 交付时改为把全部阶段放在一起、一人只计一个阶段判断

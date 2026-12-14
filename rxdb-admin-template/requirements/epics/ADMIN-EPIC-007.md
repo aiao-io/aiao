@@ -1,6 +1,6 @@
 ---
 id: ADMIN-EPIC-007
-status: In Progress
+status: Done
 startDate: TBD
 targetDate: TBD
 owner: jimmy
@@ -36,13 +36,11 @@ owner: jimmy
 - [ADMIN-US-241 角色预设与成员管理](../stories/collaboration/ADMIN-US-241-role-presets-member-management.md) (High)
 - [ADMIN-US-242 按角色显隐：菜单、路由、顶栏与页面入口同一口径](../stories/collaboration/ADMIN-US-242-role-based-visibility.md) (High)
 - [ADMIN-US-243 主干保护：三档与审批阶段配置](../stories/collaboration/ADMIN-US-243-space-settings-protection-stages.md) (High)
-- [ADMIN-US-244 自助创建团队空间](../stories/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md) (High)
 - [ADMIN-US-245 邀请：按角色、落地卡片一键加入](../stories/collaboration/ADMIN-US-245-role-based-invite-landing-card.md) (Medium)
 - [ADMIN-US-246 实体接入工作台：声明、启动期校验与数据模式升级](../stories/collaboration/ADMIN-US-246-entity-space-declaration-schema-rollout.md) (Medium)
 - [ADMIN-US-247 工作台的搜索、概览与命令面板](../stories/collaboration/ADMIN-US-247-team-space-search-dashboard.md) (Medium)
 - [ADMIN-US-248 工作台规模、配额与保留](../stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md) (High)
 - [ADMIN-US-259 审计日志](../stories/collaboration/ADMIN-US-259-space-audit-log.md) (Medium)
-- [ADMIN-US-271 空间改名、归档与恢复](../stories/collaboration/ADMIN-US-271-space-rename-archive-restore.md) (Medium)
 - [ADMIN-US-272 退出工作台与接任](../stories/collaboration/ADMIN-US-272-leave-space-succession.md) (High)
 - [ADMIN-US-278 协作界面的下拉、输入框、复选框与开关、模态对话框换成 ui-sdk](../stories/collaboration/ADMIN-US-278-collaboration-controls-ui-sdk.md) (Medium)
 
@@ -51,6 +49,6 @@ owner: jimmy
 - 实体级、行级或字段级读隔离（需要隔离数据时各自部署一套）
 - 访客与匿名身份
 - 一个部署里有多个工作台、组织层级与跨工作台共享
-- 自助创建工作台，工作台的改名、归档、恢复与删除（D-25 取消，ADMIN-US-244、271 不交付）
+- 自助创建工作台，工作台的改名、归档、恢复与删除（D-25 取消，ADMIN-US-244、271 已归档，见 D-38）
 - 私有分支开关
 - 系统代发邀请邮件

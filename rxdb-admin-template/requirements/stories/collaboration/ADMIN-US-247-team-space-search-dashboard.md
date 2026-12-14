@@ -52,7 +52,7 @@ capabilities: [rxdb:US-306, rxdb:US-702]
 - 工作台的路由与实体页本身：[ADMIN-US-237](ADMIN-US-237-space-switcher-routes-restore.md)、[ADMIN-US-238](ADMIN-US-238-team-space-entity-pages.md)。
 - 实体接入工作台：[ADMIN-US-246](ADMIN-US-246-entity-space-declaration-schema-rollout.md)；搜索与统计卡随注册的实体自动派生。
 - 工作台的导出与云端重建：[ADMIN-US-268](ADMIN-US-268-backup-restore-cloud-reconcile.md)（D-29 之后不提供从备份文件恢复）。工作台概览的备份快捷入口指向 `/backup`（导出页），只在 268 交付之后给出（此前 `/backup` 重定向到本机库的备份页，工作台概览不指向它）；两条故事谁后交付由谁接上。
-- 工作树页面本身：[ADMIN-US-260](ADMIN-US-260-worktree-parallel-editing-management.md)。工作树子树里的搜索与概览随本故事的路由段一起出现，行为见技术笔记。
+- 工作树页面与工作树子树里的搜索、概览：[D-38](../../decisions.md#d-38撤回受阻的五条故事并归档) 撤回（[ADMIN-US-260](../../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md) 撤回归档），Admin 不提供工作树
 - 本机库子树（`/local/…`）里的搜索、概览与命令面板：下线之前行为不变，随 ADMIN-US-267 删去。
 
 ### 前置的平台能力
@@ -135,8 +135,7 @@ capabilities: [rxdb:US-306, rxdb:US-702]
 
 **工作树子树**
 
-- ADMIN-US-260 的工作树子树（路由前缀以 237 改写后的路由清单为准）由同一份路由清单生成同一组段，概览与搜索随之出现，不另写页面。工作树标签页里，搜索与统计卡读所挂分支的检出位：搜索插件按当前表集取影子表建索引与查询（`packages/rxdb-plugin-search/src/plugin.ts` 读 `rxdb.worktreeTableSet`，平台用例 `worktree-search.suite.ts`）。
-- 同步状态区取该标签页内核的同一组值，与它的同步按钮和分支芯片一致；待拉取一项附上停用原因表里 `worktree` 的同一句（ADMIN-US-227 的表，ADMIN-US-260 登记），不另写提示。
+- 随 ADMIN-US-260 撤回（D-38）取消：Admin 不提供工作树，没有工作树子树。
 
 **命令面板**
 
@@ -183,6 +182,7 @@ capabilities: [rxdb:US-306, rxdb:US-702]
 - 前提验证：[ADMIN-US-226 阶段 0 技术验证与平台缺口立项](ADMIN-US-226-tech-validation-platform-gap-stories.md)（V1、V8，缺口 6 与缺口 22）
 - 以本故事为前提：[ADMIN-US-267 本机工作台库下线](ADMIN-US-267-migrate-local-data-into-personal-space.md)
 - 前置：[ADMIN-US-231「我的修改」页](ADMIN-US-231-sync-center.md)（AC#3 点开的修改与历史页签）
-- 相关：[ADMIN-US-237 进入共享工作台、路由与上下文恢复](ADMIN-US-237-space-switcher-routes-restore.md)（站点根下的路由与本机库子树）、[ADMIN-US-246 实体接入工作台](ADMIN-US-246-entity-space-declaration-schema-rollout.md)、[ADMIN-US-258 版本历史、对比与恢复](ADMIN-US-258-version-history-compare-restore.md)、[ADMIN-US-260 工作树：为另一条分支开独立编辑位并集中管理](ADMIN-US-260-worktree-parallel-editing-management.md)、[ADMIN-US-268 工作台的导出与云端重建](ADMIN-US-268-backup-restore-cloud-reconcile.md)（概览的备份快捷入口）
+- 相关：[ADMIN-US-237 进入共享工作台、路由与上下文恢复](ADMIN-US-237-space-switcher-routes-restore.md)（站点根下的路由与本机库子树）、[ADMIN-US-246 实体接入工作台](ADMIN-US-246-entity-space-declaration-schema-rollout.md)、[ADMIN-US-258 版本历史、对比与恢复](ADMIN-US-258-version-history-compare-restore.md)、[ADMIN-US-268 工作台的导出与云端重建](ADMIN-US-268-backup-restore-cloud-reconcile.md)（概览的备份快捷入口）
+- D-38 撤回：[ADMIN-US-260 工作树：为另一条分支开独立编辑位并集中管理](../../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)
 - 本机库的同类能力：[ADMIN-US-101 示例实体替换与元数据贯通](../domain/ADMIN-US-101-replace-sample-domain.md)（搜索与命令面板从实体元数据派生）
 - 平台能力：[US-306 工作树与提交操作](../../../../requirements/stories/collaboration/US-306-working-tree-commits.md)、[US-702 全文搜索](../../../../requirements/stories/future/US-702-full-text-search.md)

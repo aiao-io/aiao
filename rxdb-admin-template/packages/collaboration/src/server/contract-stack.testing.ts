@@ -10,14 +10,15 @@ import type { Identity } from '../model.js';
 import { startEdgeFunction, type EdgeFunction } from './edge-fixture.js';
 import { nodeServer } from './http.js';
 import { createIdentities } from './identity.js';
-import { applyMigrations } from './migrate.js';
 import { installRealtime } from './realtime-fixture.js';
 import { CollaborationRepository } from './repository.js';
 import { collaborationRuntime, nodeEntry, type CollaborationRuntime } from './runtime.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
+import { installOn } from './test-database.testing.js';
 
 /**
- * 命令契约测试的拓扑（ADMIN-US-220 AC#2）：一个干净的临时 PostgreSQL（迁移、Realtime 的消息表与函数、专用角色与随机口令），
+ * 命令契约测试的拓扑（ADMIN-US-220 AC#2）：一个干净的临时 PostgreSQL（Realtime 的消息表与函数，经安装清单装平台的日志同步 SQL
+ * 与产品迁移，专用角色与随机口令），
  * 前面是 transaction 模式的 PgBouncer（与 Supavisor 的 transaction 模式同样的约束：连接不保留会话状态、不转发启动参数、
  * 不支持跨事务的预编译语句），两个命令入口都以专用角色经它连库：
  * - Node 入口：本进程里的 node:http 服务器；
@@ -215,7 +216,8 @@ export async function startContractStack(): Promise<ContractStack> {
     } finally {
       await superuser.end();
     }
-    await applyMigrations(owner);
+    // 经安装清单安装（ADMIN-US-281 AC#13）：平台 SQL 在前、产品迁移在后，在连接池借出的单个连接上开事务
+    await installOn(owner);
     const servicePassword = randomUUID();
     await owner.query(await servicePasswordStatement(servicePassword));
     const pooler = await startPooler(network, servicePassword);

@@ -7,6 +7,7 @@ import { mountAccount, type AccountMenuOptions } from './account-menu.js';
 import { workbenchDropper } from './device-copy.js';
 import type { ModalDialog } from './elements.js';
 import { registerWorkbenchLeaver } from './leave-workbench-entry.js';
+import { recordOrderCopy } from './order-copy.js';
 import type { AuthSession } from './session.js';
 import { ShellLocationSignal, type ShellLocation } from './shell-location.js';
 import { TaskLedger, type TaskEntry } from './task-ledger.js';
@@ -145,6 +146,23 @@ describe('顶栏账号菜单', () => {
     await vi.waitFor(() => expect(dialog()).not.toBeNull());
     press('sign-out-anyway');
     await vi.waitFor(() => expect(fake.logout).toHaveBeenCalledOnce());
+  });
+  it('只有未推送的订单操作时也先弹退出确认：另起一行写明条数；先去推送到订单页（ADMIN-US-284 AC#12）', async () => {
+    const storage = { ledger: memoryStorage(), intents: memoryStorage() };
+    recordOrderCopy(storage.ledger, { userId: 'alice', teamId: 'team', appId: 'app' }, 2);
+    recordOrderCopy(storage.ledger, { userId: 'bob', teamId: 'team', appId: 'app' }, 5);
+    const { item, fake, navigate } = setup(undefined, undefined, undefined, storage);
+    const dialog = () => document.querySelector<ModalDialog>('[data-testid="sign-out-confirm"]');
+    item('退出账号').click();
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    expect(dialog()!.querySelectorAll('[data-testid="sign-out-confirm-row"]')).toHaveLength(0);
+    const orders = dialog()!.querySelector<HTMLElement>('[data-testid="sign-out-confirm-orders"]')!;
+    expect(orders.dataset['unpushed']).toBe('2');
+    expect(orders.textContent).toBe('订单：2 个未推送的订单操作');
+    dialog()!.querySelector<HTMLButtonElement>('[data-testid="sign-out-goto-push"]')!.click();
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/orders'));
+    expect(storage.intents.getItem('admin-collaboration-goto-push:alice')).toBeNull();
+    expect(fake.logout).not.toHaveBeenCalled();
   });
   it('浏览器已断网而全局会话的快照还停在在线：退出确认按此刻判定，写明离线、「先去推送」停用（ADMIN-US-234 AC#1）', async () => {
     vi.stubGlobal('navigator', { onLine: false });

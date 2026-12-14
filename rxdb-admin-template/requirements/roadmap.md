@@ -2,13 +2,13 @@
 
 当前在本仓库孵化 Angular / React / Vue 三端模板，未来独立导出暂不进入实施批次。状态见 [status-overview](status-overview.md)，不在本页维护第二份状态。
 
-## 当前状态：首批 30 条已交付，下一批 51 条进行中（4 条按 D-25 不交付）
+## 当前状态：首批 30 条与混合写入 9 条已交付；下一批 51 条交付 46 条，5 条按 D-38 撤回并归档
 
 首批 30 条 `ADMIN-*` 故事都已 `Done`；下一批见[同步、空间与分支体验重做](#同步空间与分支体验重做)。部署与真实邮件相关的验收按 [D-12](decisions.md#d-12验收环境用本地自托管-supabase) 在本地自托管 Supabase 预演栈上完成，示例实体替换按 [D-13](decisions.md#d-13示例实体替换用-planning-夹具验收) 用 planning 夹具验收。之后要做的不是故事的关闭条件：
 
-- **上云**：产品尚未部署到托管 Supabase。真正部署时按[部署手册](../deploy/README.md)「上线前在真实环境要做的事」逐项复验（托管 SMTP 与发件域名、静态托管、监控告警、备份与 PITR 等），由 [ADMIN-US-270](stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md) 承载（价值待证，决定上云时解锁），不重开已交付的故事。
+- **上云**：产品尚未部署到托管 Supabase。上线复验按 [D-39](decisions.md#d-39上线复验改为在本地预演栈上验证admin-us-270) 已在本地预演栈上完成（[ADMIN-US-270](stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md)）；真正部署时只剩托管环境才有的事项，按[部署手册](../deploy/README.md)「上线前在真实环境要做的事」逐项做（托管 SMTP 与发件域名、静态托管、监控告警、备份与 PITR 等），不重开已交付的故事。
 - **协作服务端迁到平台**：仅经 PR 的可复用能力在平台 epic-017（US-321 / US-322 / US-239，价值待证），平台交付之前不迁移；协作包随下面这批故事演进（D-14 修订 D-11 第 3 条）。
-- **混合写入与访客读取**：[D-36](decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读) 立项的 9 条故事里 ADMIN-US-279 已交付，其余 8 条在 Backlog（其中用户端的 3 条与管理端订单管理的 1 条来自 D-36 在 2026-12-12 的修订），顺序见[混合写入与访客读取](#混合写入与访客读取)。
+- **混合写入与访客读取**：[D-36](decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读) 立项的 9 条故事都已交付（其中用户端的 3 条与管理端订单管理的 1 条来自 D-36 在 2026-12-12 的修订），顺序与后续的基准见[混合写入与访客读取](#混合写入与访客读取)。
 
 ## 收口计划
 
@@ -18,7 +18,7 @@
 
 - **收口**：除下列范围调整与暂缓项之外所有未 `Done` 的故事，连同上面四条平台前置。
 - **首发范围**按 [D-31](decisions.md#d-31首发无需旧版本升级) 归档两条旧版本升级故事。
-- **本轮不做，状态不变**：按 D-25 不交付的 ADMIN-US-244、261、266、271，等待平台准入评审的 ADMIN-US-260（均为 Blocked）。ADMIN-US-270 等决定使用托管 Supabase 后复验。
+- **本轮不做**：按 D-25 不交付的 ADMIN-US-244、261、266、271 与工作树 ADMIN-US-260 已按 [D-38](decisions.md#d-38撤回受阻的五条故事并归档) 撤回并归档。ADMIN-US-270 按 [D-39](decisions.md#d-39上线复验改为在本地预演栈上验证admin-us-270) 改为在本地预演栈上验证并已交付。
 
 ### 现状要点（2026-12-06 核对）
 
@@ -55,7 +55,7 @@
 
 ## 同步、空间与分支体验重做
 
-方向见 [D-14～D-24](decisions.md#d-14单一数据通道)（「先定的方向」八项已于 2026-11-30 按推荐确认），方案比较、信息架构、旧故事处置、平台缺口与待产品负责人确认的决策见[实施计划](plans/sync-workbench-redesign-tasks.md)，归属 [ADMIN-EPIC-006](epics/ADMIN-EPIC-006.md)～[ADMIN-EPIC-010](epics/ADMIN-EPIC-010.md)。全产品只走提交交换加服务端权威合并一条通道；向 dev-rxdb-supabase 对齐的是顶栏「拉取 ↓N / 推送 ↑N / 同步中心」的交互形态，不是数据通道。共用规则见[共享契约的下一版规则](collaboration-contract.md#下一版规则)。52 条故事（含 2026-12-01 新增的 ADMIN-US-275 与 2026-12-08 新增的 ADMIN-US-276、ADMIN-US-277，其中 ADMIN-US-244、261、266、271 按 D-25 不交付）按下面的阶段顺序交付（进度见[状态总览](status-overview.md)）；同一阶段内的先后以[实施计划「分阶段交付」](plans/sync-workbench-redesign-tasks.md#分阶段交付)的依赖序为准，下列各阶段的排列不表示开工顺序。阶段 1～6 不依赖平台新能力，工作树按 D-22 的三项前置决定去留；阶段 0 的技术验证决定各故事按原设计交付、改做法还是改 Blocked，开工以验证为前提的故事在结论出来之前保持 Backlog（D-23）。2026-12-01 的 D-25、D-26 改了这一批的方向：取消空间、个人空间与直接推送，改为压缩合并，外壳减负。受影响故事的处置与新的实施顺序见[统一工作台改动清单](plans/unified-workbench-tasks.md)，下列阶段在故事改写之后再调整。
+方向见 [D-14～D-24](decisions.md#d-14单一数据通道)（「先定的方向」八项已于 2026-11-30 按推荐确认），方案比较、信息架构、旧故事处置、平台缺口与待产品负责人确认的决策见[实施计划](plans/sync-workbench-redesign-tasks.md)，归属 [ADMIN-EPIC-006](epics/ADMIN-EPIC-006.md)～[ADMIN-EPIC-010](epics/ADMIN-EPIC-010.md)。全产品只走提交交换加服务端权威合并一条通道；向 dev-rxdb-supabase 对齐的是顶栏「拉取 ↓N / 推送 ↑N / 同步中心」的交互形态，不是数据通道。共用规则见[共享契约的下一版规则](collaboration-contract.md#下一版规则)。52 条故事（含 2026-12-01 新增的 ADMIN-US-275 与 2026-12-08 新增的 ADMIN-US-276、ADMIN-US-277，其中 ADMIN-US-244、261、266、271 按 D-25 不交付，这四条与 ADMIN-US-260 已按 [D-38](decisions.md#d-38撤回受阻的五条故事并归档) 撤回并归档）按下面的阶段顺序交付（进度见[状态总览](status-overview.md)）；同一阶段内的先后以[实施计划「分阶段交付」](plans/sync-workbench-redesign-tasks.md#分阶段交付)的依赖序为准，下列各阶段的排列不表示开工顺序。阶段 1～6 不依赖平台新能力，工作树已按 D-38 撤回、Admin 不提供；阶段 0 的技术验证决定各故事按原设计交付、改做法还是改 Blocked，开工以验证为前提的故事在结论出来之前保持 Backlog（D-23）。2026-12-01 的 D-25、D-26 改了这一批的方向：取消空间、个人空间与直接推送，改为压缩合并，外壳减负。受影响故事的处置与新的实施顺序见[统一工作台改动清单](plans/unified-workbench-tasks.md)，下列阶段在故事改写之后再调整。
 
 2026-12-03 确认按线上同步交付共享工作台。实体页减负与撤下本机数据导入排在阶段 1，在线人数进 Header 在阶段 6 评估。相关故事随交付更新。[D-28](decisions.md#d-28线上同步与实体页减负)
 
@@ -97,31 +97,31 @@ ADMIN-US-238 同批验收三端的 `/entities/assets/Asset` 及同类实体页�
 - [ADMIN-US-242](stories/collaboration/ADMIN-US-242-role-based-visibility.md) 按角色显隐：菜单、路由、顶栏与页面入口同一口径
 - [ADMIN-US-233](stories/collaboration/ADMIN-US-233-permission-change-feedback.md) 权限变化的即时反馈
 - [ADMIN-US-243](stories/collaboration/ADMIN-US-243-space-settings-protection-stages.md) 主干保护：三档与审批阶段配置
-- [ADMIN-US-244](stories/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md) 自助创建团队空间（D-25 不交付，Blocked）
-- [ADMIN-US-271](stories/collaboration/ADMIN-US-271-space-rename-archive-restore.md) 空间改名、归档与恢复（D-25 不交付，Blocked）
+- [ADMIN-US-244](archive/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md) 自助创建团队空间（D-25 不交付，D-38 归档）
+- [ADMIN-US-271](archive/collaboration/ADMIN-US-271-space-rename-archive-restore.md) 空间改名、归档与恢复（D-25 不交付，D-38 归档）
 - [ADMIN-US-272](stories/collaboration/ADMIN-US-272-leave-space-succession.md) 退出工作台与接任
 - [ADMIN-US-245](stories/collaboration/ADMIN-US-245-role-based-invite-landing-card.md) 邀请：按角色、落地卡片一键加入
 - [ADMIN-US-240](stories/collaboration/ADMIN-US-240-first-use-guidance-empty-states.md) 首次使用引导与空态
 
 ### 阶段 4：冲突看得懂、分支可更新
 
-ADMIN-US-261 随 D-25 不交付（Blocked），无需审核档的一键「合并到主干」并入 ADMIN-US-262。
+ADMIN-US-261 随 D-25 不交付（D-38 归档），无需审核档的一键「合并到主干」并入 ADMIN-US-262。
 
 - [ADMIN-US-255](stories/collaboration/ADMIN-US-255-readable-diff-conflict-resolution.md) 看得懂的差异与冲突处理
 - [ADMIN-US-256](stories/collaboration/ADMIN-US-256-update-branch-local-or-unreviewed.md) 更新分支：把主干新版本并进仅在此设备或未送审的分支
 - [ADMIN-US-248](stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md) 工作台规模、配额与保留
-- [ADMIN-US-261](stories/collaboration/ADMIN-US-261-direct-push-to-main.md) 直接推送到主干（D-25 不交付，Blocked）
+- [ADMIN-US-261](archive/collaboration/ADMIN-US-261-direct-push-to-main.md) 直接推送到主干（D-25 不交付，D-38 归档）
 
 ### 阶段 5：分支与工作树一等公民
 
-ADMIN-US-260 按 D-22 的三项前置（ADMIN-US-226 的 V10）决定去留，结论为本轮不交付时标 Blocked，其余分支管理照常交付。
+ADMIN-US-260 已按 [D-38](decisions.md#d-38撤回受阻的五条故事并归档) 撤回并归档，Admin 不提供工作树，D-22 的三项前置不再适用；其余分支管理照常交付。
 
 - [ADMIN-US-253](stories/collaboration/ADMIN-US-253-branch-management.md) 分支管理：列表、改名、归档、恢复与删除
 - [ADMIN-US-254](stories/collaboration/ADMIN-US-254-team-branches-transfer.md) 团队分支：看见同事在改什么，并能移交
 - [ADMIN-US-257](stories/collaboration/ADMIN-US-257-succeed-reviewed-branch-with-trace.md) 接替已送审的分支并留痕
 - [ADMIN-US-258](stories/collaboration/ADMIN-US-258-version-history-compare-restore.md) 版本历史、对比与恢复
 - [ADMIN-US-259](stories/collaboration/ADMIN-US-259-space-audit-log.md) 审计日志
-- [ADMIN-US-260](stories/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md) 工作树：为另一条分支开独立编辑位并集中管理
+- [ADMIN-US-260](archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md) 工作树：为另一条分支开独立编辑位并集中管理（D-38 撤回并归档）
 - [ADMIN-US-276](stories/collaboration/ADMIN-US-276-github-style-collaboration-pages.md) 协作三页照 GitHub Desktop 与 GitHub 改版：我的修改与历史合成一页、审计与分支页（[D-32](decisions.md#d-32协作三页照-github-desktop-与-github-改版我的修改与历史合成一页审计照拉取请求分支页照-branches)，2026-12-08 新增）
 
 ### 阶段 6：审核精简
@@ -145,7 +145,7 @@ ADMIN-US-247 以 ADMIN-US-226 的 V8 通过为开工前提，不通过时改 Blo
 
 ADMIN-US-267 在 ADMIN-US-246、ADMIN-US-247 交付与 ADMIN-US-268 收窄后的两项（未推送修改的可读导出、从云端重建）交付后下线本机工作台库，下线后三端应用用例改跑全栈基座。旧本机数据依 D-25 留在原处，不做过渡窗口与旧备份的处置。ADMIN-US-266 随 D-25 不交付。D-29 已定工作台副本不提供从备份文件恢复：ADMIN-US-268 收窄为导出与云端重建，未推送的修改只能凭导出的清单人工补回，V9 不再是它的前提。
 
-- [ADMIN-US-266](stories/collaboration/ADMIN-US-266-personal-space.md) 个人空间：每个账号自带、推送即上云（D-25 不交付，Blocked）
+- [ADMIN-US-266](archive/collaboration/ADMIN-US-266-personal-space.md) 个人空间：每个账号自带、推送即上云（D-25 不交付，D-38 归档）
 - [ADMIN-US-267](stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md) 本机工作台库下线
 - [ADMIN-US-268](stories/collaboration/ADMIN-US-268-backup-restore-cloud-reconcile.md) 工作台的导出与云端重建
 
@@ -185,7 +185,7 @@ ADMIN-US-267 在 ADMIN-US-246、ADMIN-US-247 交付与 ADMIN-US-268 收窄后的
 1. [ADMIN-US-220](stories/collaboration/ADMIN-US-220-supabase-only-deployment.md) 命令入口改为 Edge Function，只部署 Supabase：从零建起的预演栈上执行迁移、部署函数、初始化之后，三端协作 e2e 经部署地址全部通过。
 2. [ADMIN-US-217](stories/collaboration/ADMIN-US-217-production-deployment-operations.md) 迁移、发布、邮件、部署后三端协作验收与运维护栏：以发布 `r20261129-062347-de83d51` 的代码从零复验，AC#1～#8 全部通过（证据 `deploy/evidence/local-preview-2026-11-29/`）。
 
-上线到托管 Supabase 时的复验由 [ADMIN-US-270](stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md) 承载：价值待证，决定上云时解锁，不是上面两条的关闭条件。
+上线复验由 [ADMIN-US-270](stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md) 在本地预演栈上完成（D-39）；只有托管环境才有的事项留在部署手册第 10 节的上线清单，不是上面两条的关闭条件。
 
 ## Supabase 接入标准化
 
@@ -199,7 +199,7 @@ ADMIN-US-267 在 ADMIN-US-246、ADMIN-US-247 交付与 ADMIN-US-268 收窄后的
 
 ## 混合写入与访客读取
 
-方向见 [D-36](decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读) 与 [D-37](decisions.md#d-37本地优先订单服务端优先本机可离线)（本地优先：订单服务端优先、本机可离线），规则见[共享契约](collaboration-contract.md#c14写入模式直写实体与公开投影) C14，设计、顺序与按推荐写成待确认的几项见[实施计划](plans/mixed-write-tasks.md)，立项之前的设计验证见[验证记录](plans/mixed-write-verification.md)。ADMIN-US-279 已交付，其余八条在 Backlog，没有开工；直写与公开投影交付之前，产品仍是全部数据只走提交交换、全站先登录，上一节「不改用日志同步与直写」对仅经 PR 的实体继续成立。
+方向见 [D-36](decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读) 与 [D-37](decisions.md#d-37本地优先订单服务端优先本机可离线)（本地优先：订单服务端优先、本机可离线），规则见[共享契约](collaboration-contract.md#c14写入模式直写实体与公开投影) C14，设计、顺序与按推荐写成待确认的几项见[实施计划](plans/mixed-write-tasks.md)，立项之前的设计验证见[验证记录](plans/mixed-write-verification.md)。九条故事都已交付。服务端先落地：安装清单与安装集核对、读取判定同口径、分区函数、公开投影与发布触发器、订单命令、购物车与下单，迁移 `202612130280`～`202612130286` 都有服务端集成用例，独立安全评审的六条发现都已在独立复核之后关闭。随后是三端订单页、用户端应用与全流程用例，全栈 e2e 在 PR CI 上通过；各条的证据见[状态总览](status-overview.md#admin-epic-011-混合写入与访客读取)所列的故事，落地时与设计的差别见[实施计划的实现记录](plans/mixed-write-tasks.md#实现记录2026-12-13)。管理端三端仍然全站先登录，上一节「不改用日志同步与直写」对仅经 PR 的实体继续成立。
 
 两条安全收口归 [ADMIN-EPIC-004](epics/ADMIN-EPIC-004.md)，不等其余故事：
 

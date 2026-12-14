@@ -29,6 +29,7 @@ import {
   ScrollText,
   Search,
   Shield,
+  ShoppingBag,
   Tags,
   UserPlus,
   Users,
@@ -47,7 +48,8 @@ const ENTITY_ICONS: Record<string, JSX.Element> = {
   AssetCategory: <Tags size={16} />,
   AssetEvent: <Wrench size={16} />,
   Project: <FolderKanban size={16} />,
-  Milestone: <Flag size={16} />
+  Milestone: <Flag size={16} />,
+  CatalogItem: <ShoppingBag size={16} />
 };
 
 /** 工作台实体组菜单项 id 的前缀（ADMIN-US-238）：协作包的同一个常量（所需权限声明按它找到实体）。 */
@@ -96,7 +98,8 @@ const ENTITY_GROUPS: readonly {
   readonly labelKey: keyof typeof domainZhMessages;
 }[] = [
   { id: 'space-assets', namespace: 'assets', labelKey: 'nav.assets' },
-  { id: 'space-planning', namespace: 'planning', labelKey: 'nav.planning' }
+  { id: 'space-planning', namespace: 'planning', labelKey: 'nav.planning' },
+  { id: 'space-catalog', namespace: 'catalog', labelKey: 'nav.catalog' }
 ];
 
 /**

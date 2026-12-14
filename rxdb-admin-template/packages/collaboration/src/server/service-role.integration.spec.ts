@@ -1,13 +1,12 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { assetSchema } from '../schema.testing.js';
-import { applyMigrations, readMigrations } from './migrate.js';
-import { installRealtime } from './realtime-fixture.js';
+import { rerunProductMigrations } from './install.js';
+import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
+import { startTestDatabase, type TestConnection, type TestDatabase } from './test-database.testing.js';
 
 /**
  * 协作专用数据库角色的权限边界（ADMIN-US-220 AC#4）：它能执行全部命令（见 `contract.integration.spec.ts` 的「全部 28 种命令」，
@@ -15,11 +14,10 @@ import { servicePasswordStatement, serviceRole } from './service-role.js';
  * 改不了表结构与行级策略、读不到初始化密钥、不能改写只追加的表、不能直接写 realtime、不能借别的角色的身份；
  * 迁移里没有口令，角色只在部署步骤设置口令之后才能登录。
  */
-const run = promisify(execFile);
-const container = `admin-service-role-${randomUUID()}`;
-let started = false;
+let db: TestDatabase;
 let owner: pg.Pool;
-let connection: { host: string; port: number; database: string };
+/** 临时库的连接参数；以专用角色连接时口令换成部署步骤设置的 `password`。 */
+let connection: TestConnection;
 let password: string;
 /** 部署步骤设置口令之前角色的属性与登录结果（beforeAll 里记下，第一个用例断言）。 */
 let initial: { attributes: Record<string, unknown>; login: string };
@@ -66,37 +64,9 @@ async function asService(sql: string, params: unknown[] = []): Promise<string> {
 }
 
 beforeAll(async () => {
-  const ownerPassword = randomUUID();
-  await run('docker', [
-    'run',
-    '--rm',
-    '-d',
-    '--name',
-    container,
-    '-e',
-    `POSTGRES_PASSWORD=${ownerPassword}`,
-    '-p',
-    '127.0.0.1::5432',
-    'supabase/postgres:17.6.1.136'
-  ]);
-  started = true;
-  const { stdout } = await run('docker', ['port', container, '5432']);
-  connection = { host: '127.0.0.1', port: Number(stdout.trim().split(':').at(-1)), database: 'postgres' };
-  owner = new pg.Pool({ ...connection, user: 'postgres', password: ownerPassword, max: 3 });
-  await vi.waitFor(
-    async () => {
-      await owner.query('SELECT 1');
-    },
-    { timeout: 45000, interval: 500 }
-  );
-  const superuser = new pg.Client({ ...connection, user: 'supabase_admin', password: ownerPassword });
-  await superuser.connect();
-  try {
-    await installRealtime(superuser);
-  } finally {
-    await superuser.end();
-  }
-  await applyMigrations(owner);
+  db = await startTestDatabase({ name: 'admin-service-role', poolSize: 3 });
+  owner = db.pool;
+  connection = db.connection;
   firstAcls = await acls();
   await new CollaborationRepository(owner).initialize({
     ...workspace,
@@ -119,10 +89,9 @@ beforeAll(async () => {
   initial = { attributes: await attributesOf(), login };
   // 部署步骤：设置口令并允许登录
   await owner.query(await servicePasswordStatement(password));
-}, 60000);
+}, 120_000);
 afterAll(async () => {
-  await owner?.end();
-  if (started) await run('docker', ['stop', container]);
+  await db?.stop();
 });
 
 describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-220 AC#4）', () => {
@@ -223,7 +192,7 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
       'SELECT succeeded_by FROM public.admin_tasks'
     ])
       expect(await asService(sql), sql).toMatch(/permission denied/);
-    await applyMigrations(owner);
+    await rerunProductMigrations(owner);
     expect(await grants()).toEqual(['INSERT', 'SELECT']);
   });
   it('分支的可变状态（ADMIN-US-253）：专用角色对 task_states 只有 SELECT、INSERT 与七列的 UPDATE，改不了标识三列、不能删除；anon 与 authenticated 没有任何权限；登记分支时插入后触发器以专用角色的权限写下初始状态行；重跑迁移后授权不变', async () => {
@@ -306,7 +275,7 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
       await client.query('ROLLBACK');
       await client.end();
     }
-    await applyMigrations(owner);
+    await rerunProductMigrations(owner);
     expect(await grants()).toEqual(expected);
   });
   it('单独重跑 202611180001 后专用角色的表与列权限逐项不变：之后的迁移在 admin_private 里建的表（分支的可变状态，ADMIN-US-253）在同一个事务里授回，按名称重跑全部迁移期间命令入口不失去权限', async () => {
@@ -418,7 +387,7 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
        WHERE grantee = $1 ORDER BY 1, 2, 3`,
       [serviceRole]
     );
-    await applyMigrations(owner);
+    await rerunProductMigrations(owner);
     const after = await owner.query(
       `SELECT table_schema, table_name, privilege_type FROM information_schema.role_table_grants
        WHERE grantee = $1 ORDER BY 1, 2, 3`,
@@ -437,7 +406,7 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
   it('第一次迁移之后再重复执行，schema、表与函数的 ACL 逐项相同（含顺序），结构导出因此逐字节一致（ADMIN-US-217 AC#1）', async () => {
     // pg_dump 按 ACL 数组的顺序逐条写 GRANT：语义相同但顺序变了，两次导出就不一样。上一个用例已经重跑过一次，这里再跑一次，
     // 两次重跑之后都与第一次执行之后（beforeAll 里记下）逐项相同
-    await applyMigrations(owner);
+    await rerunProductMigrations(owner);
     expect(await acls()).toEqual(firstAcls);
     expect(firstAcls.find(row => row.name === 'schema admin_private')?.acl).toContain('admin_collaboration=U/');
   });

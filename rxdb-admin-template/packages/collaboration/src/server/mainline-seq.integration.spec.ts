@@ -1,17 +1,15 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
-import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import type { Command, Identity, Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { rewriteAsLegacyMerge } from './legacy-shape-fixture.js';
-import { applyMigrations, migrationsDirectory, readMigrations } from './migrate.js';
-import { installRealtime } from './realtime-fixture.js';
+import { migrationsDirectory, readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
+import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
  * 主干位置序号与按序号增量下发（ADMIN-US-248 AC#2、AC#3）在真实 PostgreSQL 上的证据：
@@ -23,11 +21,9 @@ import { CollaborationRepository } from './repository.js';
  *   以别名装进库里作参照）逐个相同。
  * 下发函数以登录成员的身份读（`SET LOCAL ROLE authenticated` 加 `request.jwt.claims`，同 PostgREST）。
  */
-const run = promisify(execFile);
-const container = `admin-mainline-${randomUUID()}`;
+let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
-let started = false;
 
 const admin: Identity = { id: randomUUID(), email: 'mainline-admin@example.test', verified: true };
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
@@ -166,50 +162,16 @@ async function installReference() {
 }
 
 beforeAll(async () => {
-  const password = randomUUID();
-  await run('docker', [
-    'run',
-    '--rm',
-    '-d',
-    '--name',
-    container,
-    '-e',
-    `POSTGRES_PASSWORD=${password}`,
-    '-p',
-    '127.0.0.1::5432',
-    'supabase/postgres:17.6.1.136'
-  ]);
-  started = true;
-  const { stdout } = await run('docker', ['port', container, '5432']);
-  const connection = {
-    host: '127.0.0.1',
-    port: Number(stdout.trim().split(':').at(-1)),
-    password,
-    database: 'postgres',
-    connectionTimeoutMillis: 2000
-  };
-  pool = new pg.Pool({ ...connection, user: 'postgres', max: 6 });
-  await vi.waitFor(
-    async () => {
-      await pool.query('SELECT 1');
-    },
-    { timeout: 45000, interval: 500 }
-  );
-  const superuser = new pg.Client({ ...connection, user: 'supabase_admin' });
-  await superuser.connect();
-  try {
-    await installRealtime(superuser);
-  } finally {
-    await superuser.end();
-  }
-  await applyMigrations(pool);
+  db = await startTestDatabase({ name: 'admin-mainline' });
+  pool = db.pool;
+  // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的管理员登记为已验证
+  await registerUsers(db, [admin]);
   await installReference();
   repository = new CollaborationRepository(pool);
 }, 120_000);
 
 afterAll(async () => {
-  await pool?.end();
-  if (started) await run('docker', ['rm', '-f', container]);
+  await db?.stop();
 });
 
 describe('主干位置序号与按序号增量下发（ADMIN-US-248）', () => {

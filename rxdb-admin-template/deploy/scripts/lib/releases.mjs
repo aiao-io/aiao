@@ -72,7 +72,7 @@ export async function restoreLink(site, name, previous) {
 }
 
 /**
- * 发布流水线第 8 步的核心：原子切换 current，核对三端送出的是新发布，再撤掉 staged 预览链接。
+ * 发布流水线第 8 步的核心：原子切换 current，核对三端（与它们子路径下的用户端）送出的是新发布，再撤掉 staged 预览链接。
  *
  * 失败的两种情形：
  * - 切换之前（注入点 `checkpoint()`）：什么都没改，没有登记补偿；

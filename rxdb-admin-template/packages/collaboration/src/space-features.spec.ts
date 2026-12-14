@@ -168,7 +168,7 @@ describe('判定纯函数（AC#7、AC#9：入参只有授权状态与权限集�
 
   it('五个预设与一名自定义成员（查看、评论、合并权）可用的功能逐项与表相符（AC#2）', () => {
     // 退出工作台（ADMIN-US-272）只要求是有效成员：每个角色都有
-    expect(availableFor(preset('viewer'))).toEqual(['browse', 'browse-changes', 'leave-workbench']);
+    expect(availableFor(preset('viewer'))).toEqual(['browse', 'browse-changes', 'leave-workbench', 'orders-browse']);
     expect(availableFor(preset('reviewer'))).toEqual([
       'browse',
       'browse-changes',
@@ -177,7 +177,8 @@ describe('判定纯函数（AC#7、AC#9：入参只有授权状态与权限集�
       'mark-required',
       'resolve-thread',
       'review',
-      'leave-workbench'
+      'leave-workbench',
+      'orders-browse'
     ]);
     expect(availableFor(preset('editor'))).toEqual([
       'browse',
@@ -199,13 +200,26 @@ describe('判定纯函数（AC#7、AC#9：入参只有授权状态与权限集�
       'restore-version',
       'comment',
       'resolve-thread',
-      'leave-workbench'
+      'leave-workbench',
+      'orders-browse',
+      'orders-write'
     ]);
     const merger = availableFor(preset('merger'));
     expect(merger).toEqual(
       spaceFeatures
         .map(f => f.key)
-        .filter(key => !['dismiss-blocker', 'members', 'invite', 'invitations', 'protection', 'usage'].includes(key))
+        .filter(
+          key =>
+            ![
+              'dismiss-blocker',
+              'members',
+              'invite',
+              'invitations',
+              'protection',
+              'usage',
+              'orders-delete-cancelled'
+            ].includes(key)
+        )
     );
     expect(availableFor(preset('admin'))).toEqual(spaceFeatures.map(feature => feature.key));
     // 自定义成员：有评论与合并到主干，没有写入口与批准（AC#2）
@@ -235,7 +249,7 @@ describe('判定纯函数（AC#7、AC#9：入参只有授权状态与权限集�
 
   it('授权未知时写入口全部关闭、原因码 grants-unknown，浏览不受影响（AC#4）', () => {
     // 退出工作台（ADMIN-US-272）与浏览同属「有效成员即可」的行：授权未知时不关，能否退出由服务端按成员关系裁决
-    expect(availableFor(unknown)).toEqual(['browse', 'browse-changes', 'leave-workbench']);
+    expect(availableFor(unknown)).toEqual(['browse', 'browse-changes', 'leave-workbench', 'orders-browse']);
     expect(spaceFeatureState('push', unknown)).toEqual({ state: 'disabled', reason: 'grants-unknown' });
     expect(spaceFeatureState('write', unknown)).toEqual({ state: 'disabled', reason: 'grants-unknown' });
     expect(spaceFeatureState('members', unknown)).toEqual({ state: 'hidden', reason: 'grants-unknown' });

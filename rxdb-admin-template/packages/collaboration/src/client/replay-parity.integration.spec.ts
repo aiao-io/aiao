@@ -1,23 +1,20 @@
 import { getEntityMetadata, type EntityType, type RxDB } from '@aiao/rxdb';
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rxdb-plugin-working-tree/exchange';
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
-import pg from 'pg';
+import type pg from 'pg';
 import { firstValueFrom } from 'rxjs';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { diffRecords } from '../changes.js';
 import { checkRecords } from '../checks.js';
 import type { ChangeSet, Command, Commit, Identity, Records, Resolution } from '../model.js';
 import { mergeRecords } from '../records.js';
 import { namespaceOf, systemFieldOf } from '../schema.js';
 import { assetSchema } from '../schema.testing.js';
-import { applyMigrations } from '../server/migrate.js';
 import { pgReads } from '../server/reads.testing.js';
-import { installRealtime } from '../server/realtime-fixture.js';
 import { CollaborationRepository } from '../server/repository.js';
+import { registerUsers, startTestDatabase, type TestDatabase } from '../server/test-database.testing.js';
 import { readLocalRecords } from './local-records.testing.js';
 import { openTeamDatabase, type TeamDatabase } from './team-database.js';
 import { assetEntities } from './team-entities.testing.js';
@@ -34,11 +31,9 @@ import { grantsSession, pgliteTeamFactory, teamIdentity } from './team-fixture.t
  * 检查不通过（撞唯一键、引用已删除的记录）时本机不写入、分支不动。可以写入的场景再把重放后的分支存成版本、推送并生成合并预览：
  * 推送被接受，新的预览没有冲突、检查通过。结论与数据写进验证记录（`v5-replay-parity.json`）。
  */
-const run = promisify(execFile);
-const container = `admin-replay-parity-${randomUUID()}`;
+let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
-let started = false;
 const admin: Identity = { id: randomUUID(), email: 'replay-parity@example.test', verified: true };
 const teamId = randomUUID();
 const appId = 'assets';
@@ -51,43 +46,10 @@ const namespace = namespaceOf(assetSchema);
 const results: Record<string, unknown>[] = [];
 
 beforeAll(async () => {
-  const password = randomUUID();
-  await run('docker', [
-    'run',
-    '--rm',
-    '-d',
-    '--name',
-    container,
-    '-e',
-    `POSTGRES_PASSWORD=${password}`,
-    '-p',
-    '127.0.0.1::5432',
-    'supabase/postgres:17.6.1.136'
-  ]);
-  started = true;
-  const { stdout } = await run('docker', ['port', container, '5432']);
-  const connection = {
-    host: '127.0.0.1',
-    port: Number(stdout.trim().split(':').at(-1)),
-    password,
-    database: 'postgres',
-    connectionTimeoutMillis: 2000
-  };
-  pool = new pg.Pool({ ...connection, user: 'postgres', max: 6 });
-  await vi.waitFor(
-    async () => {
-      await pool.query('SELECT 1');
-    },
-    { timeout: 45000, interval: 500 }
-  );
-  const superuser = new pg.Client({ ...connection, user: 'supabase_admin' });
-  await superuser.connect();
-  try {
-    await installRealtime(superuser);
-  } finally {
-    await superuser.end();
-  }
-  await applyMigrations(pool);
+  db = await startTestDatabase({ name: 'admin-replay-parity' });
+  pool = db.pool;
+  // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的管理员登记为已验证
+  await registerUsers(db, [admin]);
   repository = new CollaborationRepository(pool);
   await repository.initialize({
     teamId,
@@ -99,7 +61,7 @@ beforeAll(async () => {
   });
   // 免审批：B 与 T 由管理员直接合并进主干
   await op({ type: 'policy', stages: [], expectedVersion: 1 });
-}, 90000);
+}, 120_000);
 
 afterAll(async () => {
   const file = path.resolve(
@@ -108,8 +70,7 @@ afterAll(async () => {
   );
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, `${JSON.stringify({ measuredAt: new Date().toISOString(), data: results }, null, 2)}\n`);
-  await pool?.end();
-  if (started) await run('docker', ['stop', container]);
+  await db?.stop();
 }, 20000);
 
 /** 一个任务提交（平台交换记录）：唯一的父是 `parent`，单元共用提交 ID，指纹由平台函数计算。 */

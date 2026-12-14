@@ -30,6 +30,9 @@ export function run(command, args, options = {}) {
     });
     let stdout = '';
     let stderr = '';
+    // 按 UTF-8 解码整条流：一个多字节字符被拆在两块里时由解码器拼回，不会各自解成替换字符
+    child.stdout?.setEncoding('utf8');
+    child.stderr?.setEncoding('utf8');
     child.stdout?.on('data', chunk => (stdout += chunk));
     child.stderr?.on('data', chunk => (stderr += chunk));
     if (options.input !== undefined) child.stdin.end(options.input);

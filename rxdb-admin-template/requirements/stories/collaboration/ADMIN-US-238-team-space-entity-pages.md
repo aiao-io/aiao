@@ -60,7 +60,7 @@ capabilities: [rxdb:US-029, rxdb:US-039, rxdb:US-306, rxdb:US-546]
 - 让更多实体接入工作台（[ADMIN-US-246](ADMIN-US-246-entity-space-declaration-schema-rollout.md)，planning 夹具在那里登记为工作台实体）；今天接入工作台的只有资产样例的三个实体
 - 单条记录的独立地址：不在本轮，用筛选入参代替
 - 本机数据实体页（`/local/entities/…`，ADMIN-US-237）的行为：不变
-- D-25 取消：工作台不提供归档，只读说明没有「空间已归档」的写法（[ADMIN-US-271](ADMIN-US-271-space-rename-archive-restore.md) 不交付）
+- D-25 取消：工作台不提供归档，只读说明没有「空间已归档」的写法（[ADMIN-US-271](../../archive/collaboration/ADMIN-US-271-space-rename-archive-restore.md) 不交付）
 
 ### 前置的平台能力
 

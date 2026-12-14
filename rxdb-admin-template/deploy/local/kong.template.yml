@@ -39,6 +39,8 @@ plugins:
         - http://localhost:4207
         - http://127.0.0.1:4208
         - http://localhost:4208
+        - http://127.0.0.1:4210
+        - http://localhost:4210
       methods: [GET, HEAD, PUT, PATCH, POST, DELETE, OPTIONS]
       headers:
         [

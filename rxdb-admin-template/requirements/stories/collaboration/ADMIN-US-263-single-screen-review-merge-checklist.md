@@ -69,7 +69,7 @@ capabilities: []
 - 主干无冲突前进后保留已有批准（[ADMIN-US-264](ADMIN-US-264-keep-approvals-on-clean-advance.md)）
 - 合并成功之后的本机落地与「回到主干」（[ADMIN-US-235](ADMIN-US-235-after-merge-local-landing.md)）；结果不确定的确认与重试（[ADMIN-US-232](ADMIN-US-232-needs-attention-divergence-uncertain-session.md)）
 - 顶栏通知铃铛、「待我审核」筛选与变更请求列表的分组（[ADMIN-US-265](ADMIN-US-265-review-inbox-notifications-presence-in-shell.md)）；被请求审核、被请求合并与有新版本三类通知的写入（ADMIN-US-262）。本故事登记的五类通知在铃铛交付前出现在现有通知入口里
-- 主干保护三档与阶段配置（[ADMIN-US-243](ADMIN-US-243-space-settings-protection-stages.md)）；无需审核时对自己已推送的分支一键「合并到主干」（[ADMIN-US-262](ADMIN-US-262-one-step-submit-request-merge.md)）；直接推送：D-25 取消（[ADMIN-US-261](ADMIN-US-261-direct-push-to-main.md) 不交付）
+- 主干保护三档与阶段配置（[ADMIN-US-243](ADMIN-US-243-space-settings-protection-stages.md)）；无需审核时对自己已推送的分支一键「合并到主干」（[ADMIN-US-262](ADMIN-US-262-one-step-submit-request-merge.md)）；直接推送：D-25 取消（[ADMIN-US-261](../../archive/collaboration/ADMIN-US-261-direct-push-to-main.md) 不交付）
 - 退回修改、撤销阻塞意见、必须处理的讨论的聚合规则：不变（[ADMIN-US-209](ADMIN-US-209-review-approval.md)、[ADMIN-US-208](ADMIN-US-208-data-pr-discussion-comments.md)，契约 C05）；撤销阻塞意见只多一条回避（见 In Scope）
 - 作者批准自己的变更请求：不提供
 - 自动合并在批准以外的时机触发（必须处理的讨论被解决、阻塞意见被撤销、合并预览被刷新之后条件才凑齐）：不在本轮，这些情形由有合并权的成员手动合并
@@ -116,7 +116,7 @@ D-33 之后变更请求详情照 GitHub 分对话、版本、改动三个页签�
 2. 批准归入阶段与撤销阻塞意见的回避：`review` 命令与阶段进度的推导、「后续阶段可以审核了」通知，「主干保护」页的提示同步改口径；`dismiss` 拒绝排除名单上的人。对应 AC#4，AC#3 的场景二与「主干保护」页的警告，以及 AC#7 里撤销阻塞意见的部分。
 3. 批准并合并与自动合并：两条新命令、一条迁移、「自动合并已失效」通知、审计文案登记。对应 AC#5、AC#6 与 AC#7 的其余部分。
 
-三步可以分开合入；全部 AC 通过后故事才标 Done，并重跑 [ADMIN-US-260](ADMIN-US-260-worktree-parallel-editing-management.md) 的 AC#5（工作树内送审与合并）。第 2、3 步改动服务端的审核与合并语义，按 [ADMIN-EPIC-009](../../epics/ADMIN-EPIC-009.md) 的要求各自先过独立安全评审：范围是归入规则与补位、批准门、排除名单（含第四类）在批准并合并与撤销阻塞意见上的判定、批准并合并的整笔原子性与加锁顺序、自动合并的开启授权与合并前复核、标记的清除时机；做法同 [ADMIN-US-264](ADMIN-US-264-keep-approvals-on-clean-advance.md)，有未关闭的发现不合入。
+三步可以分开合入；全部 AC 通过后故事才标 Done；原定同时重跑 [ADMIN-US-260](../../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md) 的 AC#5（工作树内送审与合并），260 已撤回并归档（[D-38](../../decisions.md#d-38撤回受阻的五条故事并归档)），不再重跑。第 2、3 步改动服务端的审核与合并语义，按 [ADMIN-EPIC-009](../../epics/ADMIN-EPIC-009.md) 的要求各自先过独立安全评审：范围是归入规则与补位、批准门、排除名单（含第四类）在批准并合并与撤销阻塞意见上的判定、批准并合并的整笔原子性与加锁顺序、自动合并的开启授权与合并前复核、标记的清除时机；做法同 [ADMIN-US-264](ADMIN-US-264-keep-approvals-on-clean-advance.md)，有未关闭的发现不合入。
 
 ## 技术笔记
 
@@ -254,7 +254,7 @@ D-33 之后变更请求详情照 GitHub 分对话、版本、改动三个页签�
 - 打开带讨论标识的通知时，等地址跟上（导航到 `/changes/<标识>`（D-33 起是 `/pull/<标识>`）之后的那次重绘）再把焦点移到那条讨论上；之后无关的整页重绘（详情懒加载、实时更新）把焦点还给重绘后的同一元素：挂载方的 `render()` 除带标签的输入框与可展开区之外，按 `id`、没有 `id` 时按界面里唯一的 `data-testid` 找回（停用的合并按钮、清单上的一项、讨论都在内），重绘前或重绘后找不到唯一的那一个时不另找别处、焦点留在 body，同一次重绘里别的逻辑（通知定位讨论）已经移过焦点时不抢回（`src/client/mount.spec.ts` 的「与本人无关的整页重绘（详情懒加载、实时）不把焦点丢到 body：……（AC#2）」与「重绘前后找不到唯一的那一个、或同一次重绘里别的逻辑……（AC#2）」）。理由：地址跟上之前移过去的焦点会随导航的重绘丢到 body；键盘停在停用的合并按钮上、或按下它之后停在清单上的那一项上时，打开之后陆续读到的内容引起的重绘不能把焦点丢掉（AC#2「按钮可聚焦」「焦点落到清单上的那一项」；e2e16 的 Angular 一端即因此失败）。
 - 已合并的变更请求在合并条件一节只写一句「变更请求已合并，合并条件不再判定」，不逐项列出；已关闭（已撤回）的照常逐项列出。理由：合并是终态，逐项会写成「未满足：不在审核中」加八项「等前面的条件满足后判定」，读起来像还差条件；已关闭的可以重新打开，上面的退回修改与讨论还要能撤销与处理（ADMIN-US-262 AC#13）。
 - 带讨论标识的通用通知改写为「讨论里有新的意见」（原为「讨论里有新的意见或提及了你」）。理由：被提及另有一类，通用的这一条只发给没被提及的订阅者；升级前写下的、当时被提及的旧通知读成「有新的意见」同样属实。
-- 完成条件里的「重跑 ADMIN-US-260 的 AC#5」延后：ADMIN-US-260 按 D-27 不在本轮范围（Blocked），工作树里的送审与合并本轮无法构建与复验，等它解封之后补跑。理由：不让本故事的完成卡在本轮不做的故事上，其余 AC 照常验收。
+- 完成条件里的「重跑 ADMIN-US-260 的 AC#5」延后：ADMIN-US-260 按 D-27 不在本轮范围（Blocked），工作树里的送审与合并本轮无法构建与复验，当时定为等它解封之后补跑。理由：不让本故事的完成卡在本轮不做的故事上，其余 AC 照常验收。260 已撤回（D-38），不再补跑。
 
 ## 实现文件
 
@@ -310,7 +310,7 @@ D-33 之后变更请求详情照 GitHub 分对话、版本、改动三个页签�
 - 相关：[ADMIN-US-243 主干保护：三档与审批阶段配置](ADMIN-US-243-space-settings-protection-stages.md)（「主干保护」页、阶段配置与合格审核者提示，改为无需审核的去处）、[ADMIN-US-245 邀请：按角色、落地卡片一键加入](ADMIN-US-245-role-based-invite-landing-card.md)（「邀请成员」页，邀请审核者的去处）
 - 相关：[ADMIN-US-232 需要处理：分叉、结果不确定与会话过期](ADMIN-US-232-needs-attention-divergence-uncertain-session.md)、[ADMIN-US-227 同步工作台内核、三端同名绑定与顶栏同步组](ADMIN-US-227-sync-workbench-kernel-bindings-header.md)（停用按钮的写法与 testid 契约）、[ADMIN-US-250 本机一致性保护：多标签页、切换与拉取期间不写错分支、撤销边界](ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md)（落地的独占段）
 - 相关：[ADMIN-US-230 顶栏显式拉取：主干落地并立即可见](ADMIN-US-230-explicit-pull-visible.md)（主干版本「合并：〈标题〉」与合并人的格式化）、[ADMIN-US-257 接替已送审的分支并留痕](ADMIN-US-257-succeed-reviewed-branch-with-trace.md)（改动表上的两种标注）、[ADMIN-US-259 审计日志](ADMIN-US-259-space-audit-log.md)（事件文案登记表）
-- 相关：[ADMIN-US-260 工作树：为另一条分支开独立编辑位并集中管理](ADMIN-US-260-worktree-parallel-editing-management.md)（工作树内的合并不快进）、[ADMIN-US-275 压缩合并：每次合并在主干上只留一个单父版本](ADMIN-US-275-squash-merge-single-parent-main.md)（批准并合并与自动合并写入的主干版本形状）
+- 相关：[ADMIN-US-260 工作树：为另一条分支开独立编辑位并集中管理](../../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（工作树内的合并不快进）、[ADMIN-US-275 压缩合并：每次合并在主干上只留一个单父版本](ADMIN-US-275-squash-merge-single-parent-main.md)（批准并合并与自动合并写入的主干版本形状）
 - 相关：[ADMIN-US-226 阶段 0 技术验证与平台缺口立项](ADMIN-US-226-tech-validation-platform-gap-stories.md)（V6）、[ADMIN-US-225 三端全栈验收基座、角色预置账号与旧验收证据连续性](ADMIN-US-225-fullstack-acceptance-base-evidence-continuity.md)
 - 后续：[ADMIN-US-264 主干无冲突前进时保留已有批准（空间开关）](ADMIN-US-264-keep-approvals-on-clean-advance.md)、[ADMIN-US-265 变更请求收件箱、通知与在线成员进入外壳](ADMIN-US-265-review-inbox-notifications-presence-in-shell.md)（铃铛与待我审核）
 - 旧故事：[ADMIN-US-208 数据 PR 讨论、评论与变更定位](ADMIN-US-208-data-pr-discussion-comments.md)（AC#1 由本故事接替）、[ADMIN-US-214 评论通知与增强讨论协作](ADMIN-US-214-comment-notifications.md)（提及与通知）

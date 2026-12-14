@@ -2,14 +2,15 @@ import type { CollaborationLabels } from '@rxdb-admin-template/collaboration';
 
 /**
  * 协作编辑器里各实体的标签：沿用协作界面一直使用的简短标签（中文原文，由协作词条表翻译）。planning 夹具注册即进工作台
- * （ADMIN-US-246），项目与里程碑同样在这里给标签。
+ * （ADMIN-US-246），项目与里程碑、商品（ADMIN-US-282）同样在这里给标签。
  */
 const entityLabels: Readonly<Record<string, string>> = {
   AssetCategory: '分类',
   Asset: '资产',
   AssetEvent: '维护记录',
   Project: '项目',
-  Milestone: '里程碑'
+  Milestone: '里程碑',
+  CatalogItem: '商品'
 };
 
 /**

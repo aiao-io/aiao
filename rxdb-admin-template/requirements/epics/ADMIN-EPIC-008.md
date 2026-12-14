@@ -1,6 +1,6 @@
 ---
 id: ADMIN-EPIC-008
-status: In Progress
+status: Done
 startDate: TBD
 targetDate: TBD
 owner: jimmy
@@ -14,7 +14,7 @@ owner: jimmy
 
 ## 为什么单列一个 Epic
 
-产品负责人的独立诉求，含本机一致性这一承重风险：拉取要临时切到主干镜像，本机主干靠锁、遮罩、清栈与修复四道产品措施保护，多标签页并发以 ADMIN-US-226 的 V3、V4 为准；更新分支依赖本机重放与服务端合并预览逐字一致（V5）。工作树以 D-22 的三项前置为条件，结论为本轮不交付时 ADMIN-US-260 标 Blocked，分支管理不受影响。方案与分阶段顺序见[计划](../plans/sync-workbench-redesign-tasks.md)，规则见 [D-16、D-20、D-22](../decisions.md#d-14单一数据通道) 与[共享契约](../collaboration-contract.md#下一版规则)的 C09、C11。
+产品负责人的独立诉求，含本机一致性这一承重风险：拉取要临时切到主干镜像，本机主干靠锁、遮罩、清栈与修复四道产品措施保护，多标签页并发以 ADMIN-US-226 的 V3、V4 为准；更新分支依赖本机重放与服务端合并预览逐字一致（V5）。工作树原以 D-22 的三项前置为条件；ADMIN-US-260 已按 [D-38](../decisions.md#d-38撤回受阻的五条故事并归档) 撤回并归档，Admin 不提供工作树，分支管理不受影响。方案与分阶段顺序见[计划](../plans/sync-workbench-redesign-tasks.md)，规则见 [D-16、D-20、D-22](../decisions.md#d-14单一数据通道) 与[共享契约](../collaboration-contract.md#下一版规则)的 C09、C11。
 
 ## 目标
 
@@ -23,7 +23,6 @@ owner: jimmy
 - [x] 更新分支与看得懂的冲突处理：同字段冲突用业务语言逐项选择；已送审的分支更新后变更请求随接替分支保留，覆盖与差异留痕（[ADMIN-US-255](../stories/collaboration/ADMIN-US-255-readable-diff-conflict-resolution.md)、[ADMIN-US-256](../stories/collaboration/ADMIN-US-256-update-branch-local-or-unreviewed.md)、[ADMIN-US-257](../stories/collaboration/ADMIN-US-257-succeed-reviewed-branch-with-trace.md)）
 - [x] 版本历史可回看、可对比、可恢复（[ADMIN-US-258](../stories/collaboration/ADMIN-US-258-version-history-compare-restore.md)）
 - [x] 协作三页用熟悉的方式呈现：「我的修改」与历史像 GitHub Desktop 那样合在一页，审计照 GitHub 的拉取请求，分支页照 GitHub 的 branches 页（[ADMIN-US-276](../stories/collaboration/ADMIN-US-276-github-style-collaboration-pages.md)，[D-32](../decisions.md#d-32协作三页照-github-desktop-与-github-改版我的修改与历史合成一页审计照拉取请求分支页照-branches)）
-- [ ] 工作树：为另一条分支开独立编辑位并集中管理；D-22 的三项前置全部通过才交付，否则标为 Blocked（[ADMIN-US-260](../stories/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)）
 
 ## 故事
 
@@ -38,7 +37,6 @@ owner: jimmy
 - [ADMIN-US-256 更新分支：把主干新版本并进仅在此设备或未送审的分支](../stories/collaboration/ADMIN-US-256-update-branch-local-or-unreviewed.md) (High)
 - [ADMIN-US-257 接替已送审的分支并留痕](../stories/collaboration/ADMIN-US-257-succeed-reviewed-branch-with-trace.md) (Medium)
 - [ADMIN-US-258 版本历史、对比与恢复](../stories/collaboration/ADMIN-US-258-version-history-compare-restore.md) (Medium)
-- [ADMIN-US-260 工作树：为另一条分支开独立编辑位并集中管理](../stories/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md) (High)
 - [ADMIN-US-273 新建分支时带走已推送分支上的未推送修改](../stories/collaboration/ADMIN-US-273-carry-pushed-branch-changes-to-new-branch.md) (Medium)
 - [ADMIN-US-276 协作三页照 GitHub Desktop 与 GitHub：我的修改与历史合成一页、审计与分支页改版](../stories/collaboration/ADMIN-US-276-github-style-collaboration-pages.md) (High)
 
@@ -50,4 +48,5 @@ owner: jimmy
 - 服务端原地更新合并
 - 删除或改写已接受的版本
 - 行级未推送标记
+- 工作树：为另一条分支开独立编辑位并集中管理（ADMIN-US-260 撤回并归档，见 D-38）
 - 工作树内拉取与更新分支

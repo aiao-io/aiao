@@ -27,7 +27,7 @@ export type ImportRejection = Exclude<CommitImportResult, { ok: true }>;
 
 /**
  * 导入被拒的归类：本机副本需要修复（误写或重新载入）；工作树有修改（先处理本机修改）；分叉（ADMIN-US-232）；捕获位过期（期间有并发
- * 动作）；下发内容或数据模式的问题；不归本故事（工作树检出位，ADMIN-US-260）。
+ * 动作）；下发内容或数据模式的问题；不归本故事（工作树检出位：Admin 不开工作树，ADMIN-US-260 已撤回）。
  */
 export type ImportVerdict =
   | { readonly kind: 'local-copy'; readonly subkind: LocalCopySubkind }

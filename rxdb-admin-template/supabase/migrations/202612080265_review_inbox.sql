@@ -23,7 +23,8 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     SELECT jsonb_agg(p.id ORDER BY p.seq)
     FROM admin_private.prs p
     JOIN admin_private.memberships m
-      ON m.team_id = p.team_id AND m.app_id = p.app_id AND m.user_id = auth.uid()::text AND m.active
+      ON m.team_id = p.team_id AND m.app_id = p.app_id AND m.user_id = auth.uid()::text AND m.can_read
+        AND admin_private.caller_verified()
     JOIN admin_private.workspaces w ON w.team_id = p.team_id AND w.app_id = p.app_id
     JOIN admin_private.policies pol
       ON pol.team_id = w.team_id AND pol.app_id = w.app_id AND pol.version = w.policy_version

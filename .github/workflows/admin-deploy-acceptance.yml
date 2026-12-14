@@ -1,9 +1,15 @@
 name: Admin deploy acceptance
 
-# 临时工作流（ADMIN-US-269 AC#3 收口用）：部署层与演练类入口会替换预演栈上在线的发布、清空数据卷，不在开发机上跑，交给 CI 的全新环境。
+# 本地预演栈上的部署验收：ADMIN-US-217 与 ADMIN-US-270（D-12；D-39 把 ADMIN-US-270 的上线复验改为在本地预演栈上验证，
+# 这个工作流在全新的预演栈上全部通过即可关闭它）。部署层与演练类入口会替换预演栈上在线的发布、清空数据卷，不在开发机上跑，
+# 交给 CI 的全新环境。
 # 顺序照 rxdb-admin-template/deploy/README.md 的验收表（migration-check 必须在干净栈上第一个跑）。每一步都在前面失败时照跑，
-# 一次看全结果。只在本文件自己变动时触发；要重跑把下面 rerun 的数字加一。收口之后删除本文件。
-# rerun: 4
+# 一次看全结果。全部通过后收集证据（collect-evidence 写到 $RUNNER_TEMP/admin-deploy-evidence，写完逐字节搜密钥原值），整个目录
+# 作为制品 admin-deploy-evidence 保留 30 天；失败时只上传 e2e 结果、.state/acceptance 与两份记录，不上传整个 .state（private/ 有密钥）。
+# 用时：此前约 13 分钟。第 5 步改为三端协作 e2e 加 RLS（Playwright 单 worker；ADMIN-US-217 在 11-18、11-29 的预演证据里
+# 55～61 例用了 6～12 分钟，CI 上按两倍估约 25 分钟），加上第 10 步的备份演练（一两分钟），估计 40～45 分钟，90 分钟上限仍够。
+# 只在本文件自己变动时触发；要重跑把下面 rerun 的数字加一。
+# rerun: 5
 on:
   push:
     branches: [admin-template]
@@ -56,9 +62,9 @@ jobs:
       - name: 4 e2e-local otp
         if: ${{ !cancelled() }}
         run: pnpm exec nx run rxdb-admin-template:e2e-local --output-style=stream -- --otp 20
-      - name: 5 e2e-local rls（三端全量由分片工作流负责）
+      - name: 5 e2e-local 三端协作 e2e 与 RLS（打部署地址）
         if: ${{ !cancelled() }}
-        run: pnpm exec nx run rxdb-admin-template:e2e-local --output-style=stream -- --project rls
+        run: pnpm exec nx run rxdb-admin-template:e2e-local --output-style=stream -- --project react --project angular --project vue --project rls e2e/collaboration.spec.ts e2e/deployed-rls.spec.ts
       - name: 6 retention-check
         if: ${{ !cancelled() }}
         run: pnpm exec nx run rxdb-admin-template:retention-check --output-style=stream
@@ -70,23 +76,31 @@ jobs:
         run: pnpm exec nx run rxdb-admin-template:rollback-drill --output-style=stream
       - name: 9 benchmark-growth 与 benchmark-edge
         if: ${{ !cancelled() }}
+        # 报告写进 .state/acceptance（collect-evidence 从那里取、过密钥扫描），不直接写进证据目录：
+        # collect-evidence 拒绝往已有文件的 --out 目录里写
         run: |
-          pnpm exec nx run admin-collaboration:benchmark-growth --output-style=stream
-          pnpm exec nx run admin-collaboration:benchmark-edge --output-style=stream
+          acceptance="$GITHUB_WORKSPACE/rxdb-admin-template/deploy/local/.state/acceptance"
+          mkdir -p "$acceptance"
+          BENCH_LABEL='admin-deploy-acceptance' BENCH_OUT="$acceptance/benchmark-growth-$(date -u +%Y%m%dT%H%M%S).json" \
+            pnpm exec nx run admin-collaboration:benchmark-growth --output-style=stream
+          BENCH_OUT="$acceptance/benchmark-edge-$(date -u +%Y%m%dT%H%M%S).json" \
+            pnpm exec nx run admin-collaboration:benchmark-edge --output-style=stream
+      - name: 10 backup-drill
+        if: ${{ !cancelled() }}
+        run: pnpm exec nx run rxdb-admin-template:backup-drill --output-style=stream
 
-      - name: Collect migration evidence
+      - name: Collect deploy evidence
         run: pnpm exec nx run rxdb-admin-template:collect-evidence --output-style=stream -- --out "$RUNNER_TEMP/admin-deploy-evidence"
-      - name: Upload migration evidence
+      - name: Upload deploy evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: admin-migration-evidence
-          path: |
-            ${{ runner.temp }}/admin-deploy-evidence/ac1-migration-check.json
-            ${{ runner.temp }}/admin-deploy-evidence/ac1-product-schema.sql
-          retention-days: 7
+          name: admin-deploy-evidence
+          path: ${{ runner.temp }}/admin-deploy-evidence
+          retention-days: 30
           if-no-files-found: error
 
-      - name: Upload e2e results on failure
+      # 只传这几样：.state/private 有由 .env.local 生成的 Kong 配置（含 API key）与 PgBouncer 口令文件，整个 .state 不能上传
+      - name: Upload results on failure
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -94,6 +108,8 @@ jobs:
           path: |
             rxdb-admin-template/packages/collaboration/test-results
             rxdb-admin-template/deploy/local/.state/acceptance
+            rxdb-admin-template/deploy/local/.state/acceptance.jsonl
+            rxdb-admin-template/deploy/local/.state/deployments.jsonl
           retention-days: 7
           if-no-files-found: ignore
       - name: Stack logs on failure

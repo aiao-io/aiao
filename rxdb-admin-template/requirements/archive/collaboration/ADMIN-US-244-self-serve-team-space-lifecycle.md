@@ -13,6 +13,8 @@ capabilities: []
 
 # 用户故事：自助创建团队空间
 
+> 2026-12-13 归档。D-25 废除空间，一个部署只有一个由部署方建立的共享工作台，不提供自助创建；代码里没有这条故事的实现。正文记录当时的设计。见 [D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 与 [D-38](../../decisions.md#d-38撤回受阻的五条故事并归档)。
+
 ## 作为/我想要/以便
 
 **作为** 想和同事一起维护一份数据的登录用户
@@ -21,11 +23,11 @@ capabilities: []
 
 ## 背景
 
-- **不交付（2026-12-01）**：[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 废除空间，一个部署只有一个共享工作台，由部署方经可信初始化建立，不提供自助创建（[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)「一个工作台」）。产品负责人已于 2026-12-01 确认；本故事标 Blocked、不交付，编号不复用，下文保留作立项记录。主动退出与「退出之后仍至少有一名六项俱全的有效成员」并入 [ADMIN-US-272](ADMIN-US-272-leave-space-succession.md)，受邀人的默认角色归 [ADMIN-US-245](ADMIN-US-245-role-based-invite-landing-card.md)。处置见[统一工作台改动清单](../../plans/unified-workbench-tasks.md)。
-- 交付阶段：阶段 3，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-007](../../epics/ADMIN-EPIC-007.md)。阶段 3 的出口之一是「新账号不经运维完成创建空间 → 邀请 → 对方加入；自助建空间通过安全评审」，其中邀请与加入归 [ADMIN-US-245](ADMIN-US-245-role-based-invite-landing-card.md)。空间建好之后的改名、归档与恢复归 [ADMIN-US-271](ADMIN-US-271-space-rename-archive-restore.md)，成员退出与接任归 [ADMIN-US-272](ADMIN-US-272-leave-space-succession.md)，三条同在阶段 3、各自交付，出口里的「新账号自助建空间」与「通过安全评审」只靠本故事。
+- **不交付（2026-12-01）**：[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 废除空间，一个部署只有一个共享工作台，由部署方经可信初始化建立，不提供自助创建（[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)「一个工作台」）。产品负责人已于 2026-12-01 确认；本故事标 Blocked、不交付，编号不复用，下文保留作立项记录。主动退出与「退出之后仍至少有一名六项俱全的有效成员」并入 [ADMIN-US-272](../../stories/collaboration/ADMIN-US-272-leave-space-succession.md)，受邀人的默认角色归 [ADMIN-US-245](../../stories/collaboration/ADMIN-US-245-role-based-invite-landing-card.md)。处置见[统一工作台改动清单](../../plans/unified-workbench-tasks.md)。
+- 交付阶段：阶段 3，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-007](../../epics/ADMIN-EPIC-007.md)。阶段 3 的出口之一是「新账号不经运维完成创建空间 → 邀请 → 对方加入；自助建空间通过安全评审」，其中邀请与加入归 [ADMIN-US-245](../../stories/collaboration/ADMIN-US-245-role-based-invite-landing-card.md)。空间建好之后的改名、归档与恢复归 [ADMIN-US-271](ADMIN-US-271-space-rename-archive-restore.md)，成员退出与接任归 [ADMIN-US-272](../../stories/collaboration/ADMIN-US-272-leave-space-succession.md)，三条同在阶段 3、各自交付，出口里的「新账号自助建空间」与「通过安全评审」只靠本故事。
 - 现状：空间只能由运维创建。部署期命令行 `server/bootstrap.ts`（协作包 `rxdb-admin-template/packages/collaboration/src/` 下，本节其余路径同此前缀）以迁移所有者的连接调用 `CollaborationRepository.initialize()`，一个事务写下治理行、第一版审批策略、数据模式、初始管理员、主干起点、主干头与版本行。命令入口用的专用数据库角色 `admin_collaboration` 对治理行、主干头投影与版本行都没有 INSERT 权限（迁移 `202611180001_service_role.sql`），浏览器没有任何创建入口。没有空间的账号登录后只看到「暂无可访问团队，请接受邀请。登录不会自动成为管理员。」（`client/team-picker.ts`）。
 - 为什么要变：阶段 1～2 的空间靠种子或脚本预置，新账号没有空间可进。[D-21](../../decisions.md) 决定自助创建走窄口径：只新增一条定义者函数，负责专用角色做不了的三处插入，并在函数内强制每个账号的上限与幂等；其余初始化行仍由引擎以专用角色写入；可信初始化脚本保留。契约 C01、C06、C08、C10 的对应修订见[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)。这是对「专用角色不能新建工作区」这一最小权限设计的一次有意放宽，须单独通过安全评审（AC#9）。
-- 承接的旧验收：ADMIN-US-202 AC#2（无团队只能等待邀请）。它的「显示可访问的空间」由 [ADMIN-US-237](ADMIN-US-237-space-switcher-routes-restore.md) 接替，本故事只给「无空间」增加自助创建这条路；「不自动成为管理员、不进入别人的数据」继续成立。ADMIN-US-202 AC#10、AC#11 的可信初始化入口保留。[ADMIN-US-220](ADMIN-US-220-supabase-only-deployment.md) AC#4 的专用角色权限清单因本故事更新后复验。旧故事保持 Done 留档，本故事交付时在对应旧 AC 旁注明接替关系。
+- 承接的旧验收：ADMIN-US-202 AC#2（无团队只能等待邀请）。它的「显示可访问的空间」由 [ADMIN-US-237](../../stories/collaboration/ADMIN-US-237-space-switcher-routes-restore.md) 接替，本故事只给「无空间」增加自助创建这条路；「不自动成为管理员、不进入别人的数据」继续成立。ADMIN-US-202 AC#10、AC#11 的可信初始化入口保留。[ADMIN-US-220](../../stories/collaboration/ADMIN-US-220-supabase-only-deployment.md) AC#4 的专用角色权限清单因本故事更新后复验。旧故事保持 Done 留档，本故事交付时在对应旧 AC 旁注明接替关系。
 
 ## 范围边界
 
@@ -45,15 +47,15 @@ capabilities: []
 - 组织层级、跨空间共享与计费：不在本轮（Epic 007 非目标）
 - 永久删除空间：不在本轮；契约 C08 规定不提供
 - 空间改名、归档与恢复：[ADMIN-US-271](ADMIN-US-271-space-rename-archive-restore.md)
-- 成员退出与接任：[ADMIN-US-272](ADMIN-US-272-leave-space-succession.md)
+- 成员退出与接任：[ADMIN-US-272](../../stories/collaboration/ADMIN-US-272-leave-space-succession.md)
 - 个人空间的自动创建：[ADMIN-US-266](ADMIN-US-266-personal-space.md)，它复用本故事的建空间函数
-- 邀请成员与受邀加入：[ADMIN-US-245](ADMIN-US-245-role-based-invite-landing-card.md)；本故事只在创建成功的提示里给出邀请入口
-- 空间切换器、空间路由与无权访问页本身：[ADMIN-US-237](ADMIN-US-237-space-switcher-routes-restore.md)；本故事在切换器里增加「创建团队空间…」入口与同名空间的区分
-- 没有空间时的引导页与空的空间的空态：[ADMIN-US-240](ADMIN-US-240-first-use-guidance-empty-states.md)；本故事提供它要读的「自助创建是否开放、已创建数与上限」
-- 空间设置页本身与创建之后修改主干保护：[ADMIN-US-243](ADMIN-US-243-space-settings-protection-stages.md)
-- 需要审核的空间里没有人能批准时，变更请求页上的说明与出路：[ADMIN-US-263](ADMIN-US-263-single-screen-review-merge-checklist.md)（阶段 6）；本故事只在创建成功的提示里写明
-- 审计页与事件的可读句式：[ADMIN-US-259](ADMIN-US-259-space-audit-log.md)；本故事只在现有的审计动作标签里补创建的名称
-- 每个空间的版本数与存储配额：[ADMIN-US-248](ADMIN-US-248-space-scale-quota-retention.md)
+- 邀请成员与受邀加入：[ADMIN-US-245](../../stories/collaboration/ADMIN-US-245-role-based-invite-landing-card.md)；本故事只在创建成功的提示里给出邀请入口
+- 空间切换器、空间路由与无权访问页本身：[ADMIN-US-237](../../stories/collaboration/ADMIN-US-237-space-switcher-routes-restore.md)；本故事在切换器里增加「创建团队空间…」入口与同名空间的区分
+- 没有空间时的引导页与空的空间的空态：[ADMIN-US-240](../../stories/collaboration/ADMIN-US-240-first-use-guidance-empty-states.md)；本故事提供它要读的「自助创建是否开放、已创建数与上限」
+- 空间设置页本身与创建之后修改主干保护：[ADMIN-US-243](../../stories/collaboration/ADMIN-US-243-space-settings-protection-stages.md)
+- 需要审核的空间里没有人能批准时，变更请求页上的说明与出路：[ADMIN-US-263](../../stories/collaboration/ADMIN-US-263-single-screen-review-merge-checklist.md)（阶段 6）；本故事只在创建成功的提示里写明
+- 审计页与事件的可读句式：[ADMIN-US-259](../../stories/collaboration/ADMIN-US-259-space-audit-log.md)；本故事只在现有的审计动作标签里补创建的名称
+- 每个空间的版本数与存储配额：[ADMIN-US-248](../../stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md)
 - 注册限制与反滥用：不在本轮；部署者可以把上限设为 0 关闭自助创建
 
 ### 前置的平台能力
@@ -94,8 +96,8 @@ capabilities: []
   6. 插入治理行（空间标识、名称、创建者、幂等键、数据模式版本、策略版本）、主干头投影（初值为传入的起点版本标识）与版本行，返回空间标识。
 - **命令入口怎么接**。`server/handler.ts` 的 `route()` 今天只认 `POST /workspaces/:teamId/:appId/commands`，`server/service.ts` 的 `runCommand()` 在工作区不存在时一律 `forbidden`。创建不走这条路径：新增 `POST /spaces`，请求体是创建命令，只有名称、主干保护档位与 `operationId` 三个字段（ADMIN-US-266 再加空间类型），不带空间标识与应用标识；带了即按「请求字段不合法」拒绝（`server/input.ts` 的 `object()` 今天就拒绝未登记的字段）。`operationId` 就是幂等键，向导在每次点创建时生成（`crypto.randomUUID()`），重试时复用；请求发出后到回执返回之前，向导停用「创建」并忽略重复提交（连点、表单回车），免得一次填写铸出两个幂等键、建出两个同名空间（AC#1）；结果返回服务端分配的空间标识与部署的应用标识，客户端据此进入新空间。处理分三步：
   1. 邮箱确认：本地验签得到的身份 `verified` 恒为 true（`server/identity.ts` 的 `checkClaims()`），只证明会话有效。创建与接受邀请一样先走 `identities.confirm()`，用调用者自己的令牌向 Auth 确认邮箱已验证，不用 service role；同时核对应答里的 `banned_until`，晚于当前时间即按账号已封禁拒绝（D-21）。
-  2. 应用标识与数据模式清单由部署给出，不由浏览器指定：`rxdb-admin-template/packages/collaboration/scripts/build-edge.mjs` 今天不打包清单，`server/bootstrap.ts` 从 `ADMIN_SCHEMA_FILE` 读文件。改为清单与应用标识随函数打包（Node 入口从环境读同一份），创建命令一律用部署的应用标识，浏览器无从指定；应用标识经 `GET /config` 下发给浏览器。装配结果经 `server/runtime.ts` 放进 `EngineOptions`（`server/engine.ts`，今天只有 `checks` 一项，增加部署清单与应用标识两项）：创建命令用它写第一版数据模式；[ADMIN-US-246](ADMIN-US-246-entity-space-declaration-schema-rollout.md) 的部署登记与客户端判定比较的也是这一份清单，测试照旧经 `EngineOptions` 注入夹具清单。
-  3. `server/repository.ts` 增加创建方法：一个事务里先用 `server/engine.ts` 的 `rootCommit()` 生成起点版本，以它的标识调建空间函数，取得空间标识（幂等命中时直接返回既有空间，不写其余各行）；再以这个空间标识与起点版本调 `bootstrap()`（它今天在内部生成起点，改为可接收外部传入的起点），复用 `create()` 里其余各行的写入。`server/engine.ts` 的 `bootstrap()` 今天把策略写死为一个审核阶段、审计动作写死为 `bootstrap`，改为接收初始阶段与审计动作：可信初始化仍为 `bootstrap`，自助创建取创建命令的类型名（与其余命令同样以命令类型为审计动作，ADMIN-US-259 的完备性测试从命令清单即可取到）。初始阶段取 [ADMIN-US-243](ADMIN-US-243-space-settings-protection-stages.md) 新增的 `protection.ts` 里的 `stagesFor()`：直接推送为空数组，需要审核为与今天默认策略逐字相同的一个阶段。两条路径共用同一段建行代码，初始行逐项相同（工作区版本行的 `revision` 为 0、`audit_count` 为 1），AC#8 的结构比对据此成立。
+  2. 应用标识与数据模式清单由部署给出，不由浏览器指定：`rxdb-admin-template/packages/collaboration/scripts/build-edge.mjs` 今天不打包清单，`server/bootstrap.ts` 从 `ADMIN_SCHEMA_FILE` 读文件。改为清单与应用标识随函数打包（Node 入口从环境读同一份），创建命令一律用部署的应用标识，浏览器无从指定；应用标识经 `GET /config` 下发给浏览器。装配结果经 `server/runtime.ts` 放进 `EngineOptions`（`server/engine.ts`，今天只有 `checks` 一项，增加部署清单与应用标识两项）：创建命令用它写第一版数据模式；[ADMIN-US-246](../../stories/collaboration/ADMIN-US-246-entity-space-declaration-schema-rollout.md) 的部署登记与客户端判定比较的也是这一份清单，测试照旧经 `EngineOptions` 注入夹具清单。
+  3. `server/repository.ts` 增加创建方法：一个事务里先用 `server/engine.ts` 的 `rootCommit()` 生成起点版本，以它的标识调建空间函数，取得空间标识（幂等命中时直接返回既有空间，不写其余各行）；再以这个空间标识与起点版本调 `bootstrap()`（它今天在内部生成起点，改为可接收外部传入的起点），复用 `create()` 里其余各行的写入。`server/engine.ts` 的 `bootstrap()` 今天把策略写死为一个审核阶段、审计动作写死为 `bootstrap`，改为接收初始阶段与审计动作：可信初始化仍为 `bootstrap`，自助创建取创建命令的类型名（与其余命令同样以命令类型为审计动作，ADMIN-US-259 的完备性测试从命令清单即可取到）。初始阶段取 [ADMIN-US-243](../../stories/collaboration/ADMIN-US-243-space-settings-protection-stages.md) 新增的 `protection.ts` 里的 `stagesFor()`：直接推送为空数组，需要审核为与今天默认策略逐字相同的一个阶段。两条路径共用同一段建行代码，初始行逐项相同（工作区版本行的 `revision` 为 0、`audit_count` 为 1），AC#8 的结构比对据此成立。
 - **数据模式清单在阶段 3～7 之间不变**。从本故事起新建的空间取随函数打包的清单，存量空间停在各自已登记的那一份，而面向全部空间的部署登记与不一致提示要到 ADMIN-US-246（阶段 7）才有。所以 246 交付之前不变更数据模式清单（计划「阶段 3」），两类空间的数据模式因此一致；需要变更时先交付 246 的部署登记。
 - **向导的两档**。向导只提供直接推送与需要审核两档：多级审批没有规范形态（`stagesFor()` 不给它默认阶段），要逐阶段配置，创建后到 ADMIN-US-243 的设置页修改。按人数预选：1～2 人为直接推送，3 人及以上为需要审核（C10）；用户手动改选后不再随人数跳动。创建命令只接收档位，服务端按 `stagesFor()` 展开，不接收浏览器拼出的阶段配置；单测断言两档各自的 `protectionOf(stagesFor(档))` 等于该档，设置页与审计显示的档位因此与向导所选一致。
 - **需要审核一档的缺人提示**。需要审核的默认策略是一个阶段、所需 1 人、不限名单（`server/engine.ts` 的 `bootstrap()`），作者不能审核自己的变更请求（`server/governance.ts` 的 `review()`）。刚建好的空间只有创建者一人，ADMIN-US-245 给需要审核空间的受邀默认角色又是编辑者（没有 review），所以不提示的话，创建者第一次送审就没有人能批准，而变更请求页上的缺人说明与出路要到 ADMIN-US-263（阶段 6）才有，ADMIN-US-243 设置页的「恰好等于所需人数」提示创建者也不会去看。条件只看所选档位，不另读成员：选需要审核时，创建成功的结果提示加一句「空间里还没有能批准你修改的人，至少再邀请一名审核者、合并者或管理员，你自己发起的变更请求才有人能批准」（三个角色都持有 review，C08）；直接推送一档没有这一句。提示里的「邀请成员」打开 ADMIN-US-245 的邀请表单并把焦点放在角色下拉上，默认角色仍按 245 的规则给出，本故事不改。阶段 3～5 之间关掉提示之后只剩设置页的提示，变更请求页上没有第二处说明，这一段空档登记在计划的「分阶段与过渡」。
@@ -108,7 +110,7 @@ capabilities: []
 - **邮箱未验证与账号已封禁的用例层级**。产品只有邮箱验证码登录，界面上到不了「会话有效但邮箱未确认」的状态；封禁之前签发的访问令牌在过期前调用认证服务的用户接口仍返回 200，只在应答里带 `banned_until`，所以建空间函数除了看邮箱已确认，还要看 `banned_until` 是否晚于当前时间（D-21）。AC#7 的这两项都在命令契约测试里注入认证服务的应答来验证（`server/contract.integration.spec.ts`，Node 与 Edge 两个入口各跑一遍）。
 - **三端对称**。向导是协作包的一份原生 DOM（`client/elements.ts` 的 `modal()`），由 ADMIN-US-237 的切换器与 ADMIN-US-240 的引导页调用；创建成功之后的跳转由三端各自的路由响应内核的同名事件，事件名与载荷进对称性测试。文案进 `messages.ts` 的词条目录。
 - **testid**（登记进 ADMIN-US-227 的契约）：切换器里的 `space-create`（停用时带 `data-disabled-reason`：`offline`、`limit`）；向导 `space-create-wizard`，内含 `space-create-name`、`space-create-size`（「几个人一起用」）、`space-create-protection`（带 `data-level`）、`space-create-submit`、`space-create-retry`，以及结果提示里的 `space-create-invite` 与需要审核一档的缺人提示 `space-create-reviewer-hint`；同名空间名称后的标识片段 `space-name-disambiguator`。
-- **用例账号**。没有任何空间的新账号与邮箱不匹配的账号取 [ADMIN-US-225](ADMIN-US-225-fullstack-acceptance-base-evidence-continuity.md) 角色夹具的追加账号。上限为 0 的部署在同一基座上构造：夹具服务今天已经用迁移所有者的连接建空间与清理（`rxdb-admin-template/packages/collaboration/scripts/browser-server.mjs` 把基于它的 `CollaborationRepository` 交给同目录 `e2e-fixtures.mjs` 的 `fixtureService()`），本故事加一条改写上限设置的夹具路由，走同一连接，用例结束时还原，不另起一套栈。AC#2 里甲「已不是管理员」的空间由用例以另一名管理员的会话调用改角色命令构造。
+- **用例账号**。没有任何空间的新账号与邮箱不匹配的账号取 [ADMIN-US-225](../../stories/collaboration/ADMIN-US-225-fullstack-acceptance-base-evidence-continuity.md) 角色夹具的追加账号。上限为 0 的部署在同一基座上构造：夹具服务今天已经用迁移所有者的连接建空间与清理（`rxdb-admin-template/packages/collaboration/scripts/browser-server.mjs` 把基于它的 `CollaborationRepository` 交给同目录 `e2e-fixtures.mjs` 的 `fixtureService()`），本故事加一条改写上限设置的夹具路由，走同一连接，用例结束时还原，不另起一套栈。AC#2 里甲「已不是管理员」的空间由用例以另一名管理员的会话调用改角色命令构造。
 - **与 ADMIN-US-266 的衔接**。阶段 8 由 [ADMIN-US-266](ADMIN-US-266-personal-space.md) 给同一条建空间函数加类型入参、类型列与按创建者的唯一约束；个人空间按创建者幂等、不计入团队空间上限，这几项由 266 实现并列入它追加的安全评审。个人空间的标识同样由函数生成，请求里没有空间标识可以忽略，也就没有可被别人抢先建出的个人空间标识。本故事不建类型列，上限只统计自助创建的团队空间；函数留出的衔接点是创建者列、由函数分配标识、`bootstrap()` 的初始阶段、起点版本与审计动作入参。
 
 ## 实现文件
@@ -147,12 +149,12 @@ capabilities: []
 - [协作共享契约](../../collaboration-contract.md)：C01 的修订②④、C06 的补充③、C08「角色与权限」、C10「个人空间与默认值」
 - [决策 D-14～D-24](../../decisions.md#d-14单一数据通道)：D-21；D-06 第 7 条（被 D-21 修订）
 - [ADMIN-EPIC-007](../../epics/ADMIN-EPIC-007.md)
-- 前置：[ADMIN-US-241 角色预设与成员管理](ADMIN-US-241-role-presets-member-management.md)（管理员角色常量）
-- 前置：[ADMIN-US-243 主干保护：三档与审批阶段配置](ADMIN-US-243-space-settings-protection-stages.md)（三档主干保护、`stagesFor()`、设置页）
-- 前置：[ADMIN-US-220 协作服务只部署 Supabase 即可运行](ADMIN-US-220-supabase-only-deployment.md)（专用角色与两个入口的契约测试）
-- 同阶段：[ADMIN-US-245 邀请：按角色、落地卡片一键加入](ADMIN-US-245-role-based-invite-landing-card.md)（同批安全评审）、[ADMIN-US-271 空间改名、归档与恢复](ADMIN-US-271-space-rename-archive-restore.md)、[ADMIN-US-272 退出工作台与接任](ADMIN-US-272-leave-space-succession.md)、[ADMIN-US-240 首次使用引导与空态](ADMIN-US-240-first-use-guidance-empty-states.md)（读已创建数与上限）、[ADMIN-US-242 按角色显隐：菜单、路由、顶栏与页面入口同一口径](ADMIN-US-242-role-based-visibility.md)
-- 前序阶段：[ADMIN-US-237 进入共享工作台、路由与上下文恢复](ADMIN-US-237-space-switcher-routes-restore.md)（切换器与缓存）、[ADMIN-US-227 同步工作台内核、三端同名绑定与顶栏同步组](ADMIN-US-227-sync-workbench-kernel-bindings-header.md)（testid 契约）、[ADMIN-US-225 三端全栈验收基座、角色预置账号与旧验收证据连续性](ADMIN-US-225-fullstack-acceptance-base-evidence-continuity.md)（追加账号）
-- 后续：[ADMIN-US-266 个人空间：每个账号自带、推送即上云](ADMIN-US-266-personal-space.md)（复用建空间函数）、[ADMIN-US-259 审计日志](ADMIN-US-259-space-audit-log.md)（新事件的可读文案）、[ADMIN-US-246 实体接入工作台：声明、启动期校验与数据模式升级](ADMIN-US-246-entity-space-declaration-schema-rollout.md)（随函数打包的部署清单）、[ADMIN-US-263 审核一屏完成：合并条件清单、批准并合并与自动合并](ADMIN-US-263-single-screen-review-merge-checklist.md)（变更请求页上没有人能批准时的说明与出路）
-- 旧故事：[ADMIN-US-202 团队邀请、成员与工作区选择](ADMIN-US-202-team-membership-workspace.md)（AC#2 增加自助路径；AC#10、AC#11 保留）
-- 旧故事：[ADMIN-US-203 团队操作权限与服务端隔离](ADMIN-US-203-permission-server-isolation.md)（AC#5 直写一律拒绝，继续成立）
-- 旧故事：[ADMIN-US-217 协作服务生产部署与运维闭环](ADMIN-US-217-production-deployment-operations.md)（迁移幂等与目录快照复验）
+- 前置：[ADMIN-US-241 角色预设与成员管理](../../stories/collaboration/ADMIN-US-241-role-presets-member-management.md)（管理员角色常量）
+- 前置：[ADMIN-US-243 主干保护：三档与审批阶段配置](../../stories/collaboration/ADMIN-US-243-space-settings-protection-stages.md)（三档主干保护、`stagesFor()`、设置页）
+- 前置：[ADMIN-US-220 协作服务只部署 Supabase 即可运行](../../stories/collaboration/ADMIN-US-220-supabase-only-deployment.md)（专用角色与两个入口的契约测试）
+- 同阶段：[ADMIN-US-245 邀请：按角色、落地卡片一键加入](../../stories/collaboration/ADMIN-US-245-role-based-invite-landing-card.md)（同批安全评审）、[ADMIN-US-271 空间改名、归档与恢复](ADMIN-US-271-space-rename-archive-restore.md)、[ADMIN-US-272 退出工作台与接任](../../stories/collaboration/ADMIN-US-272-leave-space-succession.md)、[ADMIN-US-240 首次使用引导与空态](../../stories/collaboration/ADMIN-US-240-first-use-guidance-empty-states.md)（读已创建数与上限）、[ADMIN-US-242 按角色显隐：菜单、路由、顶栏与页面入口同一口径](../../stories/collaboration/ADMIN-US-242-role-based-visibility.md)
+- 前序阶段：[ADMIN-US-237 进入共享工作台、路由与上下文恢复](../../stories/collaboration/ADMIN-US-237-space-switcher-routes-restore.md)（切换器与缓存）、[ADMIN-US-227 同步工作台内核、三端同名绑定与顶栏同步组](../../stories/collaboration/ADMIN-US-227-sync-workbench-kernel-bindings-header.md)（testid 契约）、[ADMIN-US-225 三端全栈验收基座、角色预置账号与旧验收证据连续性](../../stories/collaboration/ADMIN-US-225-fullstack-acceptance-base-evidence-continuity.md)（追加账号）
+- 后续：[ADMIN-US-266 个人空间：每个账号自带、推送即上云](ADMIN-US-266-personal-space.md)（复用建空间函数）、[ADMIN-US-259 审计日志](../../stories/collaboration/ADMIN-US-259-space-audit-log.md)（新事件的可读文案）、[ADMIN-US-246 实体接入工作台：声明、启动期校验与数据模式升级](../../stories/collaboration/ADMIN-US-246-entity-space-declaration-schema-rollout.md)（随函数打包的部署清单）、[ADMIN-US-263 审核一屏完成：合并条件清单、批准并合并与自动合并](../../stories/collaboration/ADMIN-US-263-single-screen-review-merge-checklist.md)（变更请求页上没有人能批准时的说明与出路）
+- 旧故事：[ADMIN-US-202 团队邀请、成员与工作区选择](../../stories/collaboration/ADMIN-US-202-team-membership-workspace.md)（AC#2 增加自助路径；AC#10、AC#11 保留）
+- 旧故事：[ADMIN-US-203 团队操作权限与服务端隔离](../../stories/collaboration/ADMIN-US-203-permission-server-isolation.md)（AC#5 直写一律拒绝，继续成立）
+- 旧故事：[ADMIN-US-217 协作服务生产部署与运维闭环](../../stories/collaboration/ADMIN-US-217-production-deployment-operations.md)（迁移幂等与目录快照复验）

@@ -1,27 +1,49 @@
 /**
  * 密钥与部署环境核对（ADMIN-US-217 AC#3），Nx 目标 `rxdb-admin-template:env-check`，对本地预演栈当前在线的发布执行：
  *
- * 1. 部署出去的三端产物（`current` 指向的发布）：用 `scripts/check-secrets.mjs` 的产物规则扫（服务端角色 JWT、`sb_secret_`、
+ * 1. 部署出去的三端与用户端产物（`current` 指向的发布，用户端在 `web/storefront`）：用 `scripts/check-secrets.mjs` 的产物规则扫（服务端角色 JWT、`sb_secret_`、
  *    带口令的连接串、PEM 私钥、服务端变量名），再逐字节搜 `.env.local` 里每一个密钥的原值；函数产物也搜原值（它是服务端代码，
  *    可以出现变量名，但不能把任何密钥打进产物）；
  * 2. 产品根里会被提交的文件（已跟踪的加上未忽略的新文件）：值规则 + 密钥原值；
  * 3. 部署环境：逐个容器读环境变量（docker inspect），确认服务端密钥只出现在需要它的服务端容器里、函数容器的连接串与密钥都来自
  *    `.env.local`，静态站点容器没有任何密钥（以 `--studio` 起栈时 meta、studio 容器同样核对，没带时它们不存在、跳过；
  *    容器矩阵见 `lib/container-secrets.mjs`）；三端经 `/collaboration-api/config` 下发的只有公开地址与 anon key；
- * 4. `.env.local` 权限为 600、被 git 忽略且未被跟踪。
- * 报告只写变量名、文件与规则，不写任何密钥的值。结果写到 `.state/acceptance/env-check-<时刻>.json`。
+ * 4. `.env.local` 权限为 600、被 git 忽略且未被跟踪；
+ * 5. 部署配置（ADMIN-US-270 AC#1，报告的 `configuration`，判定逻辑在 `lib/config-check.mjs`）：
+ *    - `jwksPublicOnly`：不带 apikey 读网关上的 `/auth/v1/.well-known/jwks.json`，只有 ES256 / RS256 公钥，没有私钥分量与对称密钥；
+ *    - `accessToken`：以初始管理员的真实验证码登录（Auth 管理接口签码再 verify，直接走 HTTP，不依赖协作包的构建产物），
+ *      access token 以 ES256 签发、kid 在公开的 JWKS 里、签发者是网关的 `/auth/v1`、有效期 600～900 秒；
+ *    - `commandEntryRejectsHs256`：把同一份声明与 kid 用 `JWT_SECRET` 另签成 HS256，命令入口回 401；原令牌提交同一条
+ *      不受支持的探测命令回 409 invalid（过了验签），两次都不写入任何东西；
+ *    - `postgrestMaxRows`：rest 容器的 `PGRST_DB_MAX_ROWS` 不小于 500；
+ *    - `mail`：auth 容器配置了 SMTP 主机与每个邮件模板，`GOTRUE_MAILER_AUTOCONFIRM` 为 false。
+ * 报告只写变量名、文件、规则与公开的配置值（算法、kid、地址、数字），不写任何密钥的值与令牌。
+ * 结果写到 `.state/acceptance/env-check-<时刻>.json`。
  */
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { scanArtifacts, scanFiles } from '../../scripts/check-secrets.mjs';
+import {
+  evaluateAccessToken,
+  evaluateCommandEntry,
+  evaluateJwks,
+  evaluateMail,
+  evaluatePostgrest,
+  forgeHs256,
+  issueAccessToken,
+  probeCommandEntry,
+  summarizeConfiguration
+} from './lib/config-check.mjs';
 import { auditContainerSecrets, containersToCheck, secretValues } from './lib/container-secrets.mjs';
 import { composeServices } from './lib/docker.mjs';
 import { loadEnv } from './lib/env.mjs';
 import {
   composeProject,
+  deployedWorkspace,
   envFile,
   frameworks,
   local,
+  ownerEmail,
   productRoot,
   releasesRoot,
   siteRoot,
@@ -70,12 +92,40 @@ async function containerEnv(service) {
   );
 }
 
+/**
+ * 部署配置的五项核对（ADMIN-US-270 AC#1）：读公开的 JWKS、以初始管理员登录取 access token、以 HS256 伪造令牌与原令牌各提交一次
+ * 探测命令、读 rest 与 auth 容器的环境。返回报告的 `configuration` 一节与问题列表；令牌只在内存里，不进报告与输出。
+ * @param {Record<string, string>} env `.env.local` 的内容
+ */
+async function checkConfiguration(env) {
+  const response = await request(`${local.supabaseUrl}/auth/v1/.well-known/jwks.json`);
+  const jwks = evaluateJwks(response.status, response.ok ? await response.json() : null);
+  const token = await issueAccessToken(request, {
+    supabaseUrl: local.supabaseUrl,
+    anonKey: env.ANON_KEY,
+    serviceKey: env.SERVICE_ROLE_KEY,
+    email: ownerEmail
+  });
+  const probe = bearer =>
+    probeCommandEntry(request, { functionUrl: local.functionUrl, workspace: deployedWorkspace, token: bearer });
+  return summarizeConfiguration({
+    jwks,
+    accessToken: evaluateAccessToken(token, { kids: jwks.kids, issuer: `${local.supabaseUrl}/auth/v1` }),
+    commandEntry: evaluateCommandEntry({
+      hs256: await probe(forgeHs256(token, env.JWT_SECRET)),
+      es256: await probe(token)
+    }),
+    postgrest: evaluatePostgrest(await containerEnv('rest')),
+    mail: evaluateMail(await containerEnv('auth'))
+  });
+}
+
 async function main() {
   const env = await loadEnv();
   const values = secretValues(env);
   const release = await linkedRelease(siteRoot, 'current');
   if (!release) throw new Error('还没有在线的发布：先 deploy-local');
-  const web = frameworks.map(name => path.join(releasesRoot, release, 'web', name));
+  const web = [...frameworks, 'storefront'].map(name => path.join(releasesRoot, release, 'web', name));
   const problems = [];
   const relative = file => path.relative(productRoot, file);
 
@@ -110,6 +160,9 @@ async function main() {
     noSharedSecret: fn.ADMIN_JWT_SECRET === undefined
   };
   for (const [name, ok] of Object.entries(derived)) if (!ok) problems.push(`函数容器的 ${name} 不是按部署环境配置的`);
+
+  const { configuration, problems: configurationProblems } = await checkConfiguration(env);
+  problems.push(...configurationProblems);
 
   const configs = {};
   for (const framework of frameworks) {
@@ -149,6 +202,7 @@ async function main() {
     anonKeyInArtifacts: anonInArtifacts,
     containers,
     functionEnvironment: derived,
+    configuration,
     publicConfig: configs,
     envFile: envFileCheck,
     problems
@@ -163,6 +217,8 @@ async function main() {
   );
   for (const [service, info] of Object.entries(containers))
     console.info(`  ${service.padEnd(9)} 密钥：${info.secrets.length ? info.secrets.join('、') : '无'}`);
+  for (const [name, ok] of Object.entries(configuration.checks))
+    console.info(`  部署配置 ${name.padEnd(24)} ${ok ? '通过' : '不通过'}`);
   if (problems.length) {
     for (const problem of problems) console.error(`❌ ${problem}`);
     process.exitCode = 1;

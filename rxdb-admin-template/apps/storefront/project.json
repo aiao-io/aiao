@@ -1,0 +1,232 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "implicitDependencies": ["rxdb-admin-template"],
+  "name": "rxdb-admin-template-storefront",
+  "prefix": "app",
+  "projectType": "application",
+  "sourceRoot": "rxdb-admin-template/apps/storefront/src",
+  "tags": ["angular-app", "product:admin-template", "scope:admin-template", "type:app", "layer:ui"],
+  "targets": {
+    "build": {
+      "executor": "@angular/build:application",
+      "outputs": ["{options.outputPath}"],
+      "defaultConfiguration": "production",
+      "dependsOn": ["^build"],
+      "options": {
+        "outputPath": "dist/apps/rxdb-admin-template-storefront",
+        "browser": "rxdb-admin-template/apps/storefront/src/main.ts",
+        "tsConfig": "rxdb-admin-template/apps/storefront/tsconfig.app.json",
+        "index": "rxdb-admin-template/apps/storefront/src/index.html",
+        "assets": [
+          {
+            "glob": "**/*",
+            "input": "rxdb-admin-template/apps/storefront/public"
+          },
+          {
+            "glob": "*.wasm",
+            "input": "packages/rxdb-adapter-sqlite-wasm/node_modules/@subframe7536/sqlite-wasm/dist",
+            "output": "sqlite-wasm/",
+            "followSymlinks": true
+          }
+        ],
+        "styles": ["rxdb-admin-template/apps/storefront/src/styles.css"],
+        "allowedCommonJsDependencies": ["@babel/runtime/regenerator"],
+        "externalDependencies": ["node:crypto"],
+        "define": {
+          "import.meta.env.DEV": "false"
+        }
+      },
+      "configurations": {
+        "production": {
+          "budgets": [
+            {
+              "type": "initial",
+              "maximumWarning": "2mb",
+              "maximumError": "3mb"
+            },
+            {
+              "type": "anyComponentStyle",
+              "maximumWarning": "4kb",
+              "maximumError": "8kb"
+            }
+          ],
+          "outputHashing": "all"
+        },
+        "development": {
+          "optimization": false,
+          "extractLicenses": false,
+          "sourceMap": true,
+          "define": {
+            "import.meta.env.DEV": "true"
+          }
+        }
+      }
+    },
+    "build-e2e": {
+      "executor": "@angular/build:application",
+      "cache": true,
+      "dependsOn": ["^build"],
+      "inputs": ["production", "^production"],
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "outputPath": "dist/apps/rxdb-admin-template-storefront-e2e",
+        "browser": "rxdb-admin-template/apps/storefront/src/main.ts",
+        "tsConfig": "rxdb-admin-template/apps/storefront/tsconfig.app.json",
+        "index": "rxdb-admin-template/apps/storefront/src/index.html",
+        "fileReplacements": [
+          {
+            "replace": "rxdb-admin-template/apps/storefront/src/app/app-config.ts",
+            "with": "rxdb-admin-template/apps/storefront/src/e2e-fixture/app-config.ts"
+          }
+        ],
+        "assets": [
+          {
+            "glob": "**/*",
+            "input": "rxdb-admin-template/apps/storefront/public"
+          },
+          {
+            "glob": "*.wasm",
+            "input": "packages/rxdb-adapter-sqlite-wasm/node_modules/@subframe7536/sqlite-wasm/dist",
+            "output": "sqlite-wasm/",
+            "followSymlinks": true
+          }
+        ],
+        "styles": ["rxdb-admin-template/apps/storefront/src/styles.css"],
+        "allowedCommonJsDependencies": ["@babel/runtime/regenerator"],
+        "externalDependencies": ["node:crypto"],
+        "define": {
+          "import.meta.env.DEV": "false"
+        },
+        "outputHashing": "all"
+      },
+      "metadata": {
+        "description": "Full-stack e2e build (ADMIN-US-283/285/286): the storefront with src/app/app-config.ts replaced by src/e2e-fixture/app-config.ts (a 5-second auto-sync period instead of 60 seconds; a test may set another period for one page by writing seconds to localStorage 'storefront-e2e.sync-interval-seconds' before it loads), served by rxdb-admin-template-fullstack-e2e; never deployed"
+      }
+    },
+    "build-e2e-shop": {
+      "executor": "@angular/build:application",
+      "cache": true,
+      "dependsOn": ["^build"],
+      "inputs": ["production", "^production"],
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "outputPath": "dist/apps/rxdb-admin-template-storefront-e2e-shop",
+        "baseHref": "/shop/",
+        "browser": "rxdb-admin-template/apps/storefront/src/main.ts",
+        "tsConfig": "rxdb-admin-template/apps/storefront/tsconfig.app.json",
+        "index": "rxdb-admin-template/apps/storefront/src/index.html",
+        "fileReplacements": [
+          {
+            "replace": "rxdb-admin-template/apps/storefront/src/app/app-config.ts",
+            "with": "rxdb-admin-template/apps/storefront/src/e2e-fixture/app-config.ts"
+          }
+        ],
+        "assets": [
+          {
+            "glob": "**/*",
+            "input": "rxdb-admin-template/apps/storefront/public"
+          },
+          {
+            "glob": "*.wasm",
+            "input": "packages/rxdb-adapter-sqlite-wasm/node_modules/@subframe7536/sqlite-wasm/dist",
+            "output": "sqlite-wasm/",
+            "followSymlinks": true
+          }
+        ],
+        "styles": ["rxdb-admin-template/apps/storefront/src/styles.css"],
+        "allowedCommonJsDependencies": ["@babel/runtime/regenerator"],
+        "externalDependencies": ["node:crypto"],
+        "define": {
+          "import.meta.env.DEV": "false"
+        },
+        "outputHashing": "all"
+      },
+      "metadata": {
+        "description": "Same-origin full-stack e2e build (ADMIN-US-283 AC#10/AC#13, ADMIN-US-285 AC#12): the build-e2e storefront built with base href '/shop/' (the --base-href /shop/ deployment in deploy/README.md), served by rxdb-admin-template-fullstack-e2e under /shop/ on the same origin as an admin app; never deployed"
+      }
+    },
+    "serve": {
+      "continuous": true,
+      "readyWhen": {
+        "signal": true
+      },
+      "executor": "@angular/build:dev-server",
+      "defaultConfiguration": "development",
+      "options": {
+        "port": 4210,
+        "host": "127.0.0.1",
+        "prebundle": false,
+        "proxyConfig": "rxdb-admin-template/apps/storefront/proxy.conf.cjs"
+      },
+      "configurations": {
+        "production": {
+          "buildTarget": "rxdb-admin-template-storefront:build:production"
+        },
+        "development": {
+          "buildTarget": "rxdb-admin-template-storefront:build:development"
+        }
+      }
+    },
+    "requirements-check": {
+      "executor": "nx:noop",
+      "dependsOn": [
+        {
+          "target": "requirements-check",
+          "projects": ["rxdb-admin-template"]
+        }
+      ]
+    },
+    "requirements-test": {
+      "executor": "nx:noop",
+      "dependsOn": [
+        {
+          "target": "requirements-test",
+          "projects": ["rxdb-admin-template"]
+        }
+      ]
+    },
+    "admin-isolation-check": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template/apps/storefront",
+        "command": "node --test scripts/check-admin-isolation.spec.mjs"
+      },
+      "metadata": {
+        "description": "ADMIN-US-283 AC#11: no admin app (rxdb-admin-template-angular/react/vue) depends on or bundles the storefront, judged on the Nx project graph (transitive) plus the admin apps' target options and root config files; runs with every storefront test, whose inputs include the admin apps and the collaboration package so that an edit there selects it under task-level affected"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build", "requirements-check", "requirements-test", "admin-isolation-check"],
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/rxdb-admin-template/apps/angular/**/*",
+        "{workspaceRoot}/rxdb-admin-template/apps/react/**/*",
+        "{workspaceRoot}/rxdb-admin-template/apps/vue/**/*",
+        "{workspaceRoot}/rxdb-admin-template/packages/**/*"
+      ],
+      "options": {
+        "cwd": "rxdb-admin-template/apps/storefront",
+        "command": "vitest run --config vitest.config.mts",
+        "forwardAllArgs": true
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rxdb-admin-template/apps/storefront",
+        "command": "eslint . --max-warnings=0"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "options": {
+        "command": "tsc --build tsconfig.app.json tsconfig.spec.json --emitDeclarationOnly",
+        "cwd": "rxdb-admin-template/apps/storefront"
+      }
+    }
+  }
+}

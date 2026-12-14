@@ -25,7 +25,7 @@ import { diffRecords } from '../dist/server/changes.js';
 import { uuidv7, withFingerprint } from '../dist/server/commit.js';
 import { namespaceOf, parseSchemaManifest } from '../dist/server/schema.js';
 import { startEdgeFunction } from '../dist/server/server/edge-fixture.js';
-import { applyMigrations } from '../dist/server/server/migrate.js';
+import { installAdmin } from '../dist/server/server/install.js';
 import { installRealtime } from '../dist/server/server/realtime-fixture.js';
 import { CollaborationRepository } from '../dist/server/server/repository.js';
 import { servicePasswordStatement, serviceRole } from '../dist/server/server/service-role.js';
@@ -128,7 +128,10 @@ export const connection = (host, port, user, password) => {
   return url.href;
 };
 
-/** 起数据库容器并装好迁移。容器与连接池一建好就登记进 cleanups：后续步骤（装 Realtime、迁移）失败时也能清理，不泄漏容器与网络。 */
+/**
+ * 起数据库容器并经安装清单安装（ADMIN-US-281 AC#13：平台的日志同步 SQL 在前、产品迁移在后）。容器与连接池一建好就登记进 cleanups：
+ * 后续步骤（装 Realtime、安装）失败时也能清理，不泄漏容器与网络。
+ */
 export async function startDatabase(network, cleanups) {
   const container = `admin-edge-bench-db-${randomUUID().slice(0, 8)}`;
   const password = randomUUID();
@@ -162,10 +165,23 @@ export async function startDatabase(network, cleanups) {
   await superuser.connect();
   try {
     await installRealtime(superuser);
+    // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：裸镜像的 auth.users 没有 GoTrue 维护的验证列，补上并把读取用的管理员登记为已验证
+    await superuser.query('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz');
+    await superuser.query(
+      `INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())
+       ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, email_confirmed_at = EXCLUDED.email_confirmed_at`,
+      [admin.id, admin.email]
+    );
   } finally {
     await superuser.end();
   }
-  await applyMigrations(owner);
+  // 安装在同一个连接上开事务，不能直接传连接池
+  const client = await owner.connect();
+  try {
+    await installAdmin(client);
+  } finally {
+    client.release();
+  }
   const servicePassword = randomUUID();
   await owner.query(await servicePasswordStatement(servicePassword));
   return { owner, service: connection('db', 5432, serviceRole, servicePassword) };

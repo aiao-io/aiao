@@ -1,0 +1,17 @@
+{
+  "brandTitle": "商店",
+  "configPath": "/collaboration-api/config",
+  "description": "公开商品、购物车与我的订单：不用登录就能看商品，数据自动更新，离线也能看",
+  "locales": {
+    "en": {
+      "brandTitle": "Shop",
+      "description": "Public products, cart and orders: browse without signing in; data updates on its own and stays readable offline.",
+      "title": "Shop"
+    }
+  },
+  "storagePrefix": "aiao.storefront",
+  "syncIntervalSeconds": 60,
+  "title": "商店",
+  "userDbName": "storefront-user",
+  "visitorDbName": "storefront-visitor"
+}

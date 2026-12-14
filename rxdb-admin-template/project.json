@@ -247,6 +247,17 @@
         }
       ]
     },
+    "backup-drill": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "rxdb-admin-template",
+        "command": "node deploy/scripts/backup-drill.mjs"
+      },
+      "metadata": {
+        "description": "ADMIN-US-270 AC#11 (local, D-39): whole-database pg_dump of the preview stack taken on an exported snapshot with a per-table digest on the same snapshot, restored into a new database admin_restore_drill on the same server; every table's digest must match, only the single-database extensions (pg_cron, pg_net) may fail to restore; writes .state/acceptance/backup-drill-<ts>.json and always drops the restore database. Runs in CI on a fresh stack (admin-deploy-acceptance.yml)"
+      }
+    },
     "collect-evidence": {
       "executor": "nx:run-commands",
       "cache": false,
@@ -337,6 +348,11 @@
         },
         {
           "projects": ["rxdb-admin-template-vue"],
+          "target": "serve",
+          "waitFor": "ready"
+        },
+        {
+          "projects": ["rxdb-admin-template-storefront"],
           "target": "serve",
           "waitFor": "ready"
         }

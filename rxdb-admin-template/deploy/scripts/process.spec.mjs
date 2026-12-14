@@ -17,4 +17,15 @@ describe('部署脚本子进程', () => {
     });
     assert.equal(output, 'ready');
   });
+
+  it('多字节字符被拆在两块输出里时照样拼回原字符（整库导出按字节比较）', async () => {
+    const script = [
+      "const bytes = Buffer.from('等之前', 'utf8');",
+      'process.stdout.write(bytes.subarray(0, 4));',
+      'process.stderr.write(bytes.subarray(0, 4));',
+      'setTimeout(() => { process.stdout.write(bytes.subarray(4)); process.stderr.write(bytes.subarray(4)); }, 50);'
+    ].join(' ');
+    const output = await run(process.execPath, ['-e', script], { capture: true, combined: true, quiet: true });
+    assert.equal(output, '等之前等之前');
+  });
 });

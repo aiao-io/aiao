@@ -35,7 +35,7 @@ import { uuidv7, withFingerprint } from '../dist/server/commit.js';
 import { CollaborationReader } from '../dist/server/reader.js';
 import { rolePresets } from '../dist/server/roles.js';
 import { namespaceOf, parseSchemaManifest } from '../dist/server/schema.js';
-import { applyMigrations } from '../dist/server/server/migrate.js';
+import { installAdmin } from '../dist/server/server/install.js';
 import { pgReadSource } from '../dist/server/server/pg-read.js';
 import { installRealtime } from '../dist/server/server/realtime-fixture.js';
 import { CollaborationRepository } from '../dist/server/server/repository.js';
@@ -227,7 +227,10 @@ async function measureBulk(context) {
   };
 }
 
-/** 起数据库容器并装好迁移。容器与连接池一建好就登记进 cleanups：后续步骤（装 Realtime、迁移）失败时也能清理，不泄漏容器。 */
+/**
+ * 起数据库容器并经安装清单安装（ADMIN-US-281 AC#13：平台的日志同步 SQL 在前、产品迁移在后）。容器与连接池一建好就登记进 cleanups：
+ * 后续步骤（装 Realtime、安装）失败时也能清理，不泄漏容器。
+ */
 async function startDatabase(cleanups) {
   const container = `admin-collaboration-bench-${randomUUID()}`;
   const password = randomUUID();
@@ -266,15 +269,28 @@ async function startDatabase(cleanups) {
       await new Promise(resolve => setTimeout(resolve, 500));
     }
   }
-  // 命令事务经 realtime.send() 广播：先按 Realtime 的定义装上消息表与函数，再执行迁移
+  // 命令事务经 realtime.send() 广播：先按 Realtime 的定义装上消息表与函数，再安装（生产权限脚本要在消息表上建频道策略）
   const superuser = new pg.Client({ host: '127.0.0.1', port, user: 'supabase_admin', password, database: 'postgres' });
   await superuser.connect();
   try {
     await installRealtime(superuser);
+    // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：裸镜像的 auth.users 没有 GoTrue 维护的验证列，补上并把读取用的管理员登记为已验证
+    await superuser.query('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz');
+    await superuser.query(
+      `INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())
+       ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, email_confirmed_at = EXCLUDED.email_confirmed_at`,
+      [admin.id, admin.email]
+    );
   } finally {
     await superuser.end();
   }
-  await applyMigrations(pool);
+  // 安装在同一个连接上开事务，不能直接传连接池
+  const client = await pool.connect();
+  try {
+    await installAdmin(client);
+  } finally {
+    client.release();
+  }
   return pool;
 }
 

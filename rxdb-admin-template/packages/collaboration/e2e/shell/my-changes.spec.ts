@@ -202,23 +202,37 @@ test('照 GitHub Desktop 的一页（ADMIN-US-276 AC#1、AC#2）：侧栏没有�
   // 右栏默认是第一行的字段差异；两栏左右并排
   await expect(rowsOf(page).first()).toHaveAttribute('aria-selected', 'true');
   await expect(detail(page).getByTestId('my-changes-field').first()).toBeVisible();
-  const [left, right] = await Promise.all([sidebar.boundingBox(), detail(page).boundingBox()]);
-  expect(left!.x + left!.width).toBeLessThanOrEqual(right!.x + 1);
+  // 布局量的是此刻的位置：页面随同步重绘时节点会被换掉（boundingBox 不等待、量到 null），整组量法失败就重量
+  await expect(async () => {
+    const [left, right] = await Promise.all([sidebar.boundingBox(), detail(page).boundingBox()]);
+    expect(left).not.toBeNull();
+    expect(right).not.toBeNull();
+    expect(left!.x + left!.width).toBeLessThanOrEqual(right!.x + 1);
+  }).toPass({ timeout: 10_000 });
   // 「隐藏相同项」在右栏顶部的最右边（不在左栏的筛选栏里）；树形 / 列表切换在筛选栏的最后一个，在「放弃修改」右边
   const hideSame = detail(page).getByTestId('my-changes-hide-same');
   await expect(hideSame).toBeVisible();
   await expect(sidebar.getByTestId('my-changes-hide-same')).toHaveCount(0);
-  const [toggle, panel] = await Promise.all([hideSame.boundingBox(), detail(page).boundingBox()]);
-  expect(panel!.x + panel!.width - (toggle!.x + toggle!.width)).toBeLessThan(40);
-  expect(toggle!.y - panel!.y).toBeLessThan(48);
-  const [discardBox, viewBox, filterBox] = await Promise.all([
-    sidebar.getByTestId('my-changes-discard').boundingBox(),
-    sidebar.getByTestId('my-changes-view-mode').boundingBox(),
-    sidebar.getByTestId('my-changes-filter').boundingBox()
-  ]);
-  expect(discardBox!.x).toBeGreaterThanOrEqual(filterBox!.x + filterBox!.width - 1);
-  expect(viewBox!.x).toBeGreaterThanOrEqual(discardBox!.x + discardBox!.width - 1);
-  expect(Math.abs(viewBox!.y + viewBox!.height / 2 - (discardBox!.y + discardBox!.height / 2))).toBeLessThan(2);
+  await expect(async () => {
+    const [toggle, panel] = await Promise.all([hideSame.boundingBox(), detail(page).boundingBox()]);
+    expect(toggle).not.toBeNull();
+    expect(panel).not.toBeNull();
+    expect(panel!.x + panel!.width - (toggle!.x + toggle!.width)).toBeLessThan(40);
+    expect(toggle!.y - panel!.y).toBeLessThan(48);
+  }).toPass({ timeout: 10_000 });
+  await expect(async () => {
+    const [discardBox, viewBox, filterBox] = await Promise.all([
+      sidebar.getByTestId('my-changes-discard').boundingBox(),
+      sidebar.getByTestId('my-changes-view-mode').boundingBox(),
+      sidebar.getByTestId('my-changes-filter').boundingBox()
+    ]);
+    expect(discardBox).not.toBeNull();
+    expect(viewBox).not.toBeNull();
+    expect(filterBox).not.toBeNull();
+    expect(discardBox!.x).toBeGreaterThanOrEqual(filterBox!.x + filterBox!.width - 1);
+    expect(viewBox!.x).toBeGreaterThanOrEqual(discardBox!.x + discardBox!.width - 1);
+    expect(Math.abs(viewBox!.y + viewBox!.height / 2 - (discardBox!.y + discardBox!.height / 2))).toBeLessThan(2);
+  }).toPass({ timeout: 10_000 });
   // 筛选框按显示名过滤，只留匹配的行
   await fillSettled(sidebar.getByTestId('my-changes-filter'), '桌面乙');
   await expect(rowsOf(page)).toHaveCount(1);

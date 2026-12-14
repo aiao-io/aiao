@@ -1,8 +1,14 @@
 import { Window } from 'happy-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { installUiSdkDom } from './ui-sdk-dom.testing.js';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { disposeUiSdkDom, installUiSdkDom } from './ui-sdk-dom.testing.js';
 
-afterEach(() => vi.unstubAllGlobals());
+// 先收拾窗口再撤全局：留在文档里的下拉 300 毫秒后还会查自己有没有名称，那时要用的全局（`CSS`）已经撤掉了
+afterEach(async () => {
+  await disposeUiSdkDom();
+  vi.unstubAllGlobals();
+});
+// 等过下拉那 300 毫秒的检查再结束本文件：收拾的顺序一旦错了，每次都在这里报出未处理的错误，而不是看机器忙不忙
+afterAll(() => new Promise(resolve => setTimeout(resolve, 350)));
 
 describe('installUiSdkDom', () => {
   for (const round of [1, 2, 3]) {

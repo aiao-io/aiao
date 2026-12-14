@@ -1,16 +1,13 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
-import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { permissions, teamAccessScope, type Command, type Identity, type Member, type Permission } from '../model.js';
 import { roleOf } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
 import { authorize } from './access.js';
-import { applyMigrations } from './migrate.js';
 import { emptyState } from './pg-workspace.js';
-import { installRealtime } from './realtime-fixture.js';
 import { CollaborationRepository } from './repository.js';
+import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
  * ADMIN-US-224 AC#7：团队库的授权快照来源 `public.rxdb_caller_grants()` 与领域引擎的 `authorize()` 同口径。
@@ -19,11 +16,9 @@ import { CollaborationRepository } from './repository.js';
  * 两边读同一份成员数据（`admin_private.memberships` 与 `auth.users` 的邮箱验证），对六项权限逐项比对：同一个人在同一个团队应用上，
  * 函数交出的权限里有它 ⇔ `authorize()` 放行。身份按 PostgREST 的做法注入（同 `read-projections.integration.spec.ts`）。
  */
-const run = promisify(execFile);
-const container = `admin-caller-grants-${randomUUID()}`;
+let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
-let started = false;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
 const admin = person('grants-admin');
@@ -122,52 +117,13 @@ const engineAllows = (members: Record<string, Member>, workspace: { teamId: stri
 };
 
 beforeAll(async () => {
-  const password = randomUUID();
-  await run('docker', [
-    'run',
-    '--rm',
-    '-d',
-    '--name',
-    container,
-    '-e',
-    `POSTGRES_PASSWORD=${password}`,
-    '-p',
-    '127.0.0.1::5432',
-    'supabase/postgres:17.6.1.136'
-  ]);
-  started = true;
-  const { stdout } = await run('docker', ['port', container, '5432']);
-  const connection = {
-    host: '127.0.0.1',
-    port: Number(stdout.trim().split(':').at(-1)),
-    password,
-    database: 'postgres',
-    connectionTimeoutMillis: 2000
-  };
-  pool = new pg.Pool({ ...connection, user: 'postgres', max: 4 });
-  await vi.waitFor(
-    async () => {
-      await pool.query('SELECT 1');
-    },
-    { timeout: 45000, interval: 500 }
+  db = await startTestDatabase({ name: 'admin-caller-grants', poolSize: 4 });
+  pool = db.pool;
+  // GoTrue 维护的邮箱验证列由临时库按 GoTrue 的口径补上，这里登记每个人：只有 unverified 的邮箱未验证
+  await registerUsers(
+    db,
+    people.map(who => ({ ...who, verified: who !== unverified }))
   );
-  const superuser = new pg.Client({ ...connection, user: 'supabase_admin' });
-  await superuser.connect();
-  try {
-    await installRealtime(superuser);
-    // GoTrue 维护的邮箱验证列：裸镜像的 auth.users 没有它，这里按 GoTrue 的口径补上并登记每个人
-    await superuser.query('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz');
-    for (const who of people) {
-      await superuser.query('INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, $3)', [
-        who.id,
-        who.email,
-        who === unverified ? null : new Date()
-      ]);
-    }
-  } finally {
-    await superuser.end();
-  }
-  await applyMigrations(pool);
   repository = new CollaborationRepository(pool);
   for (const workspace of workspaces) {
     await repository.initialize({
@@ -224,11 +180,10 @@ beforeAll(async () => {
     "UPDATE admin_private.memberships SET permissions = ARRAY['edit'] WHERE team_id = $1 AND app_id = $2 AND user_id = $3",
     [own.teamId, own.appId, noRead.id]
   );
-}, 90000);
+}, 120_000);
 
 afterAll(async () => {
-  await pool?.end();
-  if (started) await run('docker', ['stop', container]);
+  await db?.stop();
 });
 
 describe('rxdb_caller_grants() 与 authorize() 同口径（ADMIN-US-224 AC#7）', () => {
@@ -256,14 +211,18 @@ describe('rxdb_caller_grants() 与 authorize() 同口径（ADMIN-US-224 AC#7）'
     expect(granted).toBe(6 + 6 + 2 + 1 + 3 + 1);
   });
 
-  it('作用域键是团队库的库级作用域；只交出调用者自己的成员行，被撤、没有 read、邮箱未验证与非成员都没有', async () => {
+  // ADMIN-US-285 起，邮箱已验证的账号另得到自己的个人分区 user:<id>（read 与 edit），不属于任何工作台；邮箱未验证的什么都没有
+  it('作用域键是团队库的库级作用域；只交出调用者自己的成员行，被撤、没有 read、邮箱未验证与非成员都没有工作台的授权', async () => {
+    const personal = (who: Identity) => ({ scope: `user:${who.id}`, permissions: ['read', 'edit'] });
     expect(await grantsOf(editor)).toEqual([
       { scope: teamAccessScope(own), permissions: ['read', 'edit'] },
-      { scope: teamAccessScope(otherApp), permissions: ['read'] }
+      { scope: teamAccessScope(otherApp), permissions: ['read'] },
+      personal(editor)
     ]);
-    for (const who of [revoked, noRead, unverified, outsider]) {
-      expect(await grantsOf(who), who.email).toEqual([]);
+    for (const who of [revoked, noRead, outsider]) {
+      expect(await grantsOf(who), who.email).toEqual([personal(who)]);
     }
+    expect(await grantsOf(unverified)).toEqual([]);
   });
 
   it('未登录（anon）调用被拒：函数只授给 authenticated', async () => {

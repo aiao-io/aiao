@@ -38,17 +38,25 @@ describe('侧栏菜单上的未推送条数（ADMIN-US-231）', () => {
     expect(myChanges?.testId).toBe('space-my-changes');
     expect(pushableBadgeOf('space-my-changes')).toEqual({});
     const entities = menu.flatMap(node =>
-      node.id === 'space-assets' || node.id === 'space-planning' ? (node.children ?? []) : []
+      ['space-assets', 'space-planning', 'space-catalog'].includes(node.id) ? (node.children ?? []) : []
     );
     expect(entities.map(node => pushableBadgeOf(node.id))).toEqual([
       { entity: 'assets/Asset' },
       { entity: 'assets/AssetCategory' },
       { entity: 'assets/AssetEvent' },
       { entity: 'planning/Milestone' },
-      { entity: 'planning/Project' }
+      { entity: 'planning/Project' },
+      { entity: 'catalog/CatalogItem' }
     ]);
-    for (const id of ['space-changes', 'space-assets', 'space-planning', 'entity:assets/Asset', 'dashboard'])
-      expect(pushableBadgeOf(id)).toBeUndefined();
+    const unbadged = [
+      'space-changes',
+      'space-assets',
+      'space-planning',
+      'space-catalog',
+      'entity:assets/Asset',
+      'dashboard'
+    ];
+    for (const id of unbadged) expect(pushableBadgeOf(id)).toBeUndefined();
   });
 
   it('宿主把实体交给协作包的徽标，翻译委托工作台运行时；卸载时释放', async () => {

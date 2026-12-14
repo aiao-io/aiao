@@ -1,0 +1,154 @@
+import {
+  cloneEntityClasses,
+  RxDB,
+  RXDB_ANONYMOUS_SUBJECT,
+  SyncType,
+  type EntitySyncOverride,
+  type EntityType,
+  type RxDBIdentity
+} from '@aiao/rxdb';
+import { RxDBAdapterSqlite } from '@aiao/rxdb-adapter-sqlite-wasm';
+import { RxDBAdapterSupabase } from '@aiao/rxdb-adapter-supabase';
+import type { SupabaseSession } from '@aiao/rxdb-adapter-supabase/session';
+import { rxDBPluginHistory } from '@aiao/rxdb-plugin-history';
+import { rxDBPluginSync } from '@aiao/rxdb-plugin-sync';
+import { CartItem, CartKey, MyOrder, PendingOperation, PublishedCatalogItem } from '../model/entities';
+import type { PublicConfig } from './public-config';
+
+/** 本地适配器：sqlite-wasm 主线程 + IndexedDB，与管理端的工作台副本相同。 */
+export const LOCAL_ADAPTER = 'sqlite-wasm';
+/** 远端适配器：Supabase 的日志同步。 */
+export const REMOTE_ADAPTER = 'supabase';
+
+const local = { adapter: LOCAL_ADAPTER };
+const remote = { adapter: REMOTE_ADAPTER };
+
+/** 会话层持有的 Supabase 客户端：适配器与应用自己的 RPC 调用都用它。 */
+export type SessionClient = SupabaseSession['client'];
+/** 经日志同步的实体：拉取（只读副本）与推送（购物车）都走它；服务端按分区给数据。 */
+const synced = (entity: EntityType): EntitySyncOverride => ({ entity, sync: { type: SyncType.Full, local, remote } });
+/** 只在本机的实体：显式写只存本地（继承库级的 None + 两端会被判成全量同步）。 */
+const localOnly = (entity: EntityType): EntitySyncOverride => ({ entity, sync: { type: SyncType.None, local } });
+
+/**
+ * Supabase 项目在身份里的 `scope`：项目 URL 的 origin，与适配器的 `callerIdentity()` 同口径。
+ *
+ * @param config - 公开配置
+ */
+export const supabaseScope = (config: PublicConfig): string => new URL(config.supabaseUrl).origin;
+
+/** sqlite-wasm 的 wasm 地址：构建把它拷到站点下的 `sqlite-wasm/`（project.json 的 assets），按页面的 base 解析。 */
+const wasmUrl = (): string => new URL('sqlite-wasm/wa-sqlite-async.wasm', document.baseURI).href;
+
+function withLocalAdapter(rxdb: RxDB): RxDB {
+  return rxdb.adapter(LOCAL_ADAPTER, db => new RxDBAdapterSqlite(db, { vfs: 'idb', wasmUrl: wasmUrl() }));
+}
+
+function withRemoteAdapter(rxdb: RxDB, client: () => Promise<SessionClient>): RxDB {
+  return rxdb.adapter(REMOTE_ADAPTER, async db => new RxDBAdapterSupabase(db, { client: await client() }));
+}
+
+/**
+ * 访客库（ADMIN-US-283）：不绑定账号的只读本机库，库名固定，只登记公开商品这一个只读实体，经 `public` 分区同步。
+ *
+ * @remarks
+ * 访客与登录的用户看到的公开商品都来自这个库。它用一个没有会话的 Supabase 客户端（访客会话层的客户端，公开配置里的地址与公开密钥），
+ * 身份是匿名主体（`anon`），不保存也不刷新令牌；登录与否都不会让它换身份。访客加入不了私有频道，没有实时通知，靠自动同步的时机拉取。
+ * 尚未连接：调用方先连本地适配器（离线可看），远端在自动同步时再连。
+ *
+ * @param name - 库名（`app.config.json` 的 `visitorDbName`）
+ * @param config - 公开配置
+ * @param anonClient - 取没有会话的客户端（只在连远端时调用）
+ * @returns 尚未连接的访客库
+ */
+export function createVisitorDatabase(
+  name: string,
+  config: PublicConfig,
+  anonClient: () => Promise<SessionClient>
+): RxDB {
+  const identity: RxDBIdentity = { scope: supabaseScope(config), subject: RXDB_ANONYMOUS_SUBJECT };
+  const rxdb = new RxDB({
+    dbName: name,
+    identity,
+    entities: [PublishedCatalogItem],
+    sync: { type: SyncType.None, local, remote },
+    syncOverrides: [synced(PublishedCatalogItem)]
+  });
+  rxdb.use(rxDBPluginHistory).use(rxDBPluginSync);
+  return withRemoteAdapter(withLocalAdapter(rxdb), anonClient);
+}
+
+/** 用户库登记的实体（每个实例一份克隆：同一个实体类不能注册到两个 RxDB 实例，退出时删库要另建一个实例）。 */
+export interface UserEntities {
+  readonly CartItem: typeof CartItem;
+  readonly MyOrder: typeof MyOrder;
+  readonly PendingOperation: typeof PendingOperation;
+  readonly CartKey: typeof CartKey;
+}
+
+/** 用户库与它登记的实体类。 */
+export interface UserDatabase {
+  readonly rxdb: RxDB;
+  readonly entities: UserEntities;
+}
+
+/**
+ * 用户库（ADMIN-US-285、ADMIN-US-286）：按身份建的本机库，库名带账号身份的摘要，换一个账号就是另一个库。
+ *
+ * @remarks
+ * - 购物车（可写）与订单副本（只读）经日志同步，服务端只给本人的个人分区 `user:<用户>`；
+ * - 待提交的下单与取消、购物车密钥只在本机；
+ * - 库绑定这个身份（平台 US-035）：换了账号就打不开；写入人取 `context.userId`，推送时服务端核对它就是调用者；
+ * - 远端用会话层持有的那一个 Supabase 客户端（与登录同一个），登录的用户能加入自己个人分区的私有频道，别的设备的改动靠实时通知。
+ *
+ * @param name - 库名（会话层按身份算出，`session.databaseName()`）
+ * @param identity - 本机库的身份
+ * @param client - 会话层的 Supabase 客户端
+ * @returns 尚未连接的用户库
+ */
+export function createUserDatabase(
+  name: string,
+  identity: RxDBIdentity,
+  client: () => Promise<SessionClient>
+): UserDatabase {
+  const [cart, orders, operations, keys] = cloneEntityClasses([CartItem, MyOrder, PendingOperation, CartKey]);
+  const entities: UserEntities = {
+    CartItem: cart as typeof CartItem,
+    MyOrder: orders as typeof MyOrder,
+    PendingOperation: operations as typeof PendingOperation,
+    CartKey: keys as typeof CartKey
+  };
+  const rxdb = new RxDB({
+    dbName: name,
+    identity,
+    context: { userId: identity.subject },
+    entities: [cart, orders, operations, keys],
+    sync: { type: SyncType.None, local, remote },
+    syncOverrides: [synced(cart), synced(orders), localOnly(operations), localOnly(keys)]
+  });
+  rxdb.use(rxDBPluginHistory).use(rxDBPluginSync);
+  return { rxdb: withRemoteAdapter(withLocalAdapter(rxdb), client), entities };
+}
+
+/** 能删存储的本地适配器（平台 `RxDBAdapterLocalBase.dropStorage()`）。 */
+interface DroppableAdapter {
+  dropStorage(): Promise<void>;
+}
+
+const droppable = (adapter: object): adapter is DroppableAdapter =>
+  typeof (adapter as Partial<DroppableAdapter>).dropStorage === 'function';
+
+/**
+ * 删掉此设备上这个账号的用户库（退出时，ADMIN-US-285 AC#9）：按同一个库名与身份建一个未连接的实例，取本地适配器删库。
+ * 调用方先关掉开着的那个实例；库还被别的连接占着时平台抛错。
+ *
+ * @param name - 库名
+ * @param identity - 身份
+ * @throws 本地适配器不支持删库、或删除失败时抛错
+ */
+export async function dropUserDatabase(name: string, identity: RxDBIdentity): Promise<void> {
+  const { rxdb } = createUserDatabase(name, identity, () => Promise.reject(new Error('not connected')));
+  const adapter: object = await rxdb.getAdapter(LOCAL_ADAPTER);
+  if (!droppable(adapter)) throw new Error('The local adapter cannot drop its storage.');
+  await adapter.dropStorage();
+}

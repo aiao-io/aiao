@@ -8,13 +8,15 @@ import { roleFixture, type RoleFixture } from './fixtures.js';
  * ADMIN-US-279 AC#1～AC#3 在带 PostgREST 的一次性栈上以真实账号验证：`public` 里的 `admin_*` 只读投影在结构上只读，不取决于表权限。
  *
  * 只在项目 `guard` 里运行（`ADMIN_E2E_GUARD=1`，入口 `rxdb-admin-template-fullstack-e2e:e2e:guard`）：用例会对整个栈做一次误授权，
- * 不能与三端的浏览器用例同栈并行。栈由 `scripts/e2e-own-stack.sh` 新起、只装产品迁移，跑完整栈 `down -v`。
+ * 不能与三端的浏览器用例同栈并行。栈由 `scripts/e2e-own-stack.sh` 新起、按安装清单装好（平台的日志同步 SQL 与产品迁移，ADMIN-US-281），
+ * 跑完做安装集核对、整栈 `down -v`。
  *
  * 1. 角色夹具给出一个工作台与五个角色账号；管理员与只读成员以真实验证码会话登录（GoTrue 签发的令牌）。
  * 2. 以迁移所有者经 `docker exec … psql` 记下 `admin_private` 全部表与五张产品表的内容摘要，再模拟误授权：与平台系统表脚本
  *    `docker/sql/01-rxdb-system-tables.sql` 末尾相同的整库 `GRANT ALL`（只发这几条授权，不执行平台脚本本身）。
  * 3. 经网关的 PostgREST 以只读成员与访客写：AC#1 成员行提权与降权，AC#2 每个 `admin_*` 视图，AC#3 五张产品表。
- * 4. 内容摘要前后相同；最后按部署手册的恢复办法重跑全部产品迁移，`anon` 与 `authenticated` 对投影与产品表不再有写权限。
+ * 4. 内容摘要前后相同；最后按部署手册的恢复顺序先重跑平台的生产权限脚本、再重跑全部产品迁移，`anon` 与 `authenticated` 对投影与
+ *    产品表不再有写权限（整库授权同样落在平台的日志表上，由生产权限脚本收回，跑完的安装集核对把关）。
  */
 test.skip(process.env['ADMIN_E2E_GUARD'] !== '1', '只在 guard 项目里运行：用例会对整个一次性栈做误授权');
 
@@ -22,6 +24,7 @@ const permissions = ['read', 'edit', 'comment', 'review', 'merge', 'manage'];
 const productTables = ['shared_records', 'admin_shared', 'admin_changes', 'admin_audit', 'admin_workspace_versions'];
 const readOnly = /admin projections are read-only/;
 const migrations = new URL('../../../supabase/migrations/', import.meta.url);
+const productionGrants = new URL('../../../../docker/sql/production/rxdb-change-grants.sql', import.meta.url);
 
 /** 以迁移所有者在一次性栈的数据库容器里执行 SQL（标准输入传入），返回无格式输出。 */
 function psql(sql: string): Promise<string> {
@@ -74,8 +77,12 @@ const writeGrants = () =>
     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'v', 'p')
       AND (c.relname LIKE 'admin\\_%' OR c.relname = 'shared_records') AND has_table_privilege(g.grantee, c.oid, p.privilege);`);
 
-/** 部署手册的恢复办法：按文件名重跑全部产品迁移（每个文件自带事务且幂等，同 `applyMigrations()`）。 */
+/**
+ * 部署手册的恢复顺序（ADMIN-US-281）：先在一个事务里重跑平台的生产权限脚本（收回整库授权对平台日志表、分支表与远端身份表的放宽），
+ * 再按文件名重跑全部产品迁移（每个文件自带事务且幂等）。
+ */
 async function rerunMigrations(): Promise<void> {
+  await psql(`BEGIN;\n${await readFile(productionGrants, 'utf8')}\nCOMMIT;`);
   const names = (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort();
   for (const name of names) await psql(await readFile(new URL(name, migrations), 'utf8'));
 }

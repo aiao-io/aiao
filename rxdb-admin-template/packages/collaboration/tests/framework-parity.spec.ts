@@ -94,22 +94,29 @@ const allEnglish = (file: string, title: string, status: Status = 'expected') =>
     project => [file, title, project, status] as [string, string, string, Status]
   );
 
+const allFullflow = (file: string, title: string, status: Status = 'expected') =>
+  (['fullflow-react', 'fullflow-angular', 'fullflow-vue'] as const).map(
+    project => [file, title, project, status] as [string, string, string, Status]
+  );
+/** 完整拓扑里全流程一组的一条用例（英文一组的用例只关心中英两组时带上它，免得全流程一组的零用例混进期望）。 */
+const flow = allFullflow('fullflow/a.spec.ts', '上架');
+
 describe('英文一组（各故事 AC 的「界面语言中文与英文各一遍」）', () => {
   it('完整拓扑里英文一组与中文一组同样必须有用例：三个 -en 项目一条都没跑时失败', () => {
-    const errors = compareBilingualFrameworks(report(all('shell/a.spec.ts', '甲')));
+    const errors = compareBilingualFrameworks(report([...all('shell/a.spec.ts', '甲'), ...flow]));
     expect(errors).toEqual(['react-en 没有执行任何用例', 'angular-en 没有执行任何用例', 'vue-en 没有执行任何用例']);
   });
 
   it('中文与英文两组都有用例、各自三端一致时通过', () => {
     const errors = compareBilingualFrameworks(
-      report([...all('shell/a.spec.ts', '甲'), ...allEnglish('shell/a.spec.ts', '甲')])
+      report([...all('shell/a.spec.ts', '甲'), ...allEnglish('shell/a.spec.ts', '甲'), ...flow])
     );
     expect(errors).toEqual([]);
   });
 
   it('只有一端的英文项目跑了用例时，另两端写明没有执行任何用例与缺少的用例', () => {
     const errors = compareBilingualFrameworks(
-      report([...all('shell/a.spec.ts', '甲'), ['shell/a.spec.ts', '甲', 'react-en', 'expected']])
+      report([...all('shell/a.spec.ts', '甲'), ['shell/a.spec.ts', '甲', 'react-en', 'expected'], ...flow])
     );
     expect(errors).toEqual([
       'angular-en 没有执行任何用例',
@@ -128,7 +135,8 @@ describe('英文一组（各故事 AC 的「界面语言中文与英文各一遍
         ...all('shell/b.spec.ts', '乙'),
         ['shell/b.spec.ts', '乙', 'react-en', 'expected'],
         ['shell/b.spec.ts', '乙', 'angular-en', 'unexpected'],
-        ['shell/b.spec.ts', '乙', 'vue-en', 'expected']
+        ['shell/b.spec.ts', '乙', 'vue-en', 'expected'],
+        ...flow
       ])
     );
     expect(errors).toEqual([
@@ -140,8 +148,8 @@ describe('英文一组（各故事 AC 的「界面语言中文与英文各一遍
   it('已部署目标只有中文三端、没有 -en 项目：compareFrameworks 只要求中文一组，英文一组出现时照常比对', () => {
     const deployed = report([...all('shell/a.spec.ts', '甲'), ['deployed-rls.spec.ts', 'RLS', 'rls', 'expected']]);
     expect(compareFrameworks(deployed)).toEqual([]);
-    // 同一份报告按完整拓扑的口径就是缺英文：零用例是失败，不是放行
-    expect(compareBilingualFrameworks(deployed)).toHaveLength(3);
+    // 同一份报告按完整拓扑的口径就是缺英文与全流程：零用例是失败，不是放行
+    expect(compareBilingualFrameworks(deployed)).toHaveLength(6);
     const partial = report([...all('shell/a.spec.ts', '甲'), ['shell/a.spec.ts', '甲', 'react-en', 'expected']]);
     expect(compareFrameworks(partial)).toEqual([
       'angular-en 缺少用例：shell/a.spec.ts › 外壳 › 甲',
@@ -159,18 +167,18 @@ describe('英文一组（各故事 AC 的「界面语言中文与英文各一遍
       writeFileSync(file, JSON.stringify(report(cases)));
       return spawnSync(process.execPath, [script, file], {
         encoding: 'utf8',
-        env: { ...process.env, ADMIN_E2E_PARITY_ENGLISH: undefined, ...env }
+        env: { ...process.env, ADMIN_E2E_PARITY_ENGLISH: undefined, ADMIN_E2E_PARITY_FULLFLOW: undefined, ...env }
       });
     }
 
-    it('中英两组都一致时以 0 退出', () => {
-      const result = run('both', [...all('shell/a.spec.ts', '甲'), ...allEnglish('shell/a.spec.ts', '甲')]);
+    it('中英两组与全流程一组都一致时以 0 退出', () => {
+      const result = run('both', [...all('shell/a.spec.ts', '甲'), ...allEnglish('shell/a.spec.ts', '甲'), ...flow]);
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('✅');
     });
 
     it('英文一组零用例时以非零状态退出并写明是哪三个项目，同时提示怎样明示「本轮没有英文用例」', () => {
-      const result = run('chinese-only', all('shell/a.spec.ts', '甲'));
+      const result = run('chinese-only', [...all('shell/a.spec.ts', '甲'), ...flow]);
       expect(result.status).toBe(1);
       for (const project of ['react-en', 'angular-en', 'vue-en'])
         expect(result.stderr).toContain(`${project} 没有执行任何用例`);
@@ -179,10 +187,10 @@ describe('英文一组（各故事 AC 的「界面语言中文与英文各一遍
 
     it('只跑了部分用例的调试可以用 ADMIN_E2E_PARITY_ENGLISH=optional 明示本轮不要求英文一组；英文一组出现时仍照常比对', () => {
       const english = { ADMIN_E2E_PARITY_ENGLISH: 'optional' };
-      expect(run('optional', all('shell/a.spec.ts', '甲'), english).status).toBe(0);
+      expect(run('optional', [...all('shell/a.spec.ts', '甲'), ...flow], english).status).toBe(0);
       const partial = run(
         'optional-partial',
-        [...all('shell/a.spec.ts', '甲'), ...allEnglish('shell/a.spec.ts', '甲').slice(0, 2)],
+        [...all('shell/a.spec.ts', '甲'), ...allEnglish('shell/a.spec.ts', '甲').slice(0, 2), ...flow],
         english
       );
       expect(partial.status).toBe(1);
@@ -194,6 +202,102 @@ describe('英文一组（各故事 AC 的「界面语言中文与英文各一遍
       expect(result.status).not.toBe(0);
       expect(result.stderr).toContain('ADMIN_E2E_PARITY_ENGLISH');
       expect(run('required', all('shell/a.spec.ts', '甲'), { ADMIN_E2E_PARITY_ENGLISH: 'required' }).status).toBe(1);
+    });
+  });
+});
+
+describe('全流程一组（ADMIN-US-286 AC#18：管理端三端各配同一个用户端）', () => {
+  const both = [...all('shell/a.spec.ts', '甲'), ...allEnglish('shell/a.spec.ts', '甲')];
+
+  it('完整拓扑里全流程一组同样必须有用例：三个 fullflow- 项目一条都没跑时失败', () => {
+    expect(compareBilingualFrameworks(report(both))).toEqual([
+      'fullflow-react 没有执行任何用例',
+      'fullflow-angular 没有执行任何用例',
+      'fullflow-vue 没有执行任何用例'
+    ]);
+  });
+
+  it('每一步是一条用例，三端逐步比对：某一端某一步结果不同、之后的步骤被跳过，都逐条写明', () => {
+    const errors = compareBilingualFrameworks(
+      report([
+        ...both,
+        ...allFullflow('fullflow/a.spec.ts', '上架'),
+        ['fullflow/a.spec.ts', '结算', 'fullflow-react', 'expected'],
+        ['fullflow/a.spec.ts', '结算', 'fullflow-angular', 'unexpected'],
+        ['fullflow/a.spec.ts', '结算', 'fullflow-vue', 'expected'],
+        ['fullflow/a.spec.ts', '处理', 'fullflow-react', 'expected'],
+        ['fullflow/a.spec.ts', '处理', 'fullflow-angular', 'skipped'],
+        ['fullflow/a.spec.ts', '处理', 'fullflow-vue', 'expected']
+      ])
+    );
+    expect(errors).toEqual([
+      '三端结果不一致：fullflow/a.spec.ts › 外壳 › 结算（fullflow-react: expected，fullflow-angular: unexpected，fullflow-vue: expected）',
+      'fullflow-angular 跳过了用例：fullflow/a.spec.ts › 外壳 › 处理'
+    ]);
+  });
+
+  it('全流程的用例只在全流程一组里比对，不算作中文三端缺少的用例；某一端缺一步时写明', () => {
+    const errors = compareBilingualFrameworks(
+      report([
+        ...both,
+        ...allFullflow('fullflow/a.spec.ts', '上架'),
+        ['fullflow/a.spec.ts', '隔离', 'fullflow-react', 'expected'],
+        ['fullflow/a.spec.ts', '隔离', 'fullflow-vue', 'expected']
+      ])
+    );
+    expect(errors).toEqual(['fullflow-angular 缺少用例：fullflow/a.spec.ts › 外壳 › 隔离']);
+  });
+
+  it('已部署目标没有用户端，也就没有全流程一组：compareFrameworks 不要求它，出现时照常比对', () => {
+    expect(compareFrameworks(report(all('shell/a.spec.ts', '甲')))).toEqual([]);
+    expect(
+      compareFrameworks(
+        report([...all('shell/a.spec.ts', '甲'), ['fullflow/a.spec.ts', '上架', 'fullflow-vue', 'expected']])
+      )
+    ).toEqual([
+      'fullflow-react 缺少用例：fullflow/a.spec.ts › 外壳 › 上架',
+      'fullflow-angular 缺少用例：fullflow/a.spec.ts › 外壳 › 上架'
+    ]);
+  });
+
+  describe('命令行入口', () => {
+    const script = fileURLToPath(new URL('../scripts/framework-parity.mjs', import.meta.url));
+    const directory = mkdtempSync(join(tmpdir(), 'framework-parity-flow-'));
+    afterAll(() => rmSync(directory, { recursive: true, force: true }));
+
+    function run(name: string, cases: [string, string, string, Status][], env: Record<string, string> = {}) {
+      const file = join(directory, `${name}.json`);
+      writeFileSync(file, JSON.stringify(report(cases)));
+      return spawnSync(process.execPath, [script, file], {
+        encoding: 'utf8',
+        env: { ...process.env, ADMIN_E2E_PARITY_ENGLISH: undefined, ADMIN_E2E_PARITY_FULLFLOW: undefined, ...env }
+      });
+    }
+
+    it('全流程一组零用例时以非零状态退出并写明是哪三个项目，同时提示怎样明示「本轮没有全流程用例」', () => {
+      const result = run('no-flow', both);
+      expect(result.status).toBe(1);
+      for (const project of ['fullflow-react', 'fullflow-angular', 'fullflow-vue'])
+        expect(result.stderr).toContain(`${project} 没有执行任何用例`);
+      expect(result.stderr).toContain('ADMIN_E2E_PARITY_FULLFLOW=optional');
+    });
+
+    it('只跑了部分用例的调试可以用 ADMIN_E2E_PARITY_FULLFLOW=optional 明示；全流程一组出现时仍照常比对', () => {
+      const optional = { ADMIN_E2E_PARITY_FULLFLOW: 'optional' };
+      expect(run('flow-optional', both, optional).status).toBe(0);
+      const partial = run(
+        'flow-optional-partial',
+        [...both, ...allFullflow('fullflow/a.spec.ts', '上架').slice(0, 2)],
+        optional
+      );
+      expect(partial.status).toBe(1);
+      expect(partial.stderr).toContain('fullflow-vue 缺少用例：fullflow/a.spec.ts › 外壳 › 上架');
+    });
+
+    it('声明只认 required 与 optional：写错了直接报错', () => {
+      const result = run('flow-typo', both, { ADMIN_E2E_PARITY_FULLFLOW: 'skip' });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('ADMIN_E2E_PARITY_FULLFLOW');
     });
   });
 });

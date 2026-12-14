@@ -3936,6 +3936,135 @@ describe('联网提示（ADMIN-US-252）', () => {
     expect(workbench.reconnect?.pushable).toBe(3);
   });
 
+  it('同一次恢复联网里有两次重连在途（浏览器连发 online 事件）：先完成的那次出提示，关闭之后后完成的那次不再把它弹回来；下一次离线到在线照常再出（AC#9）', async () => {
+    const { workbench, controller, events } = await offlineOnLocal(['a', 'b']);
+    vi.stubGlobal('navigator', { onLine: true });
+    const confirms: (() => void)[] = [];
+    controller.reconnect.mockImplementation(
+      () =>
+        new Promise<undefined>(resolve => {
+          confirms.push(() => {
+            controller.online = true;
+            controller.changed();
+            resolve(undefined);
+          });
+        })
+    );
+    events.dispatchEvent(new Event('online'));
+    events.dispatchEvent(new Event('online'));
+    await flush();
+    expect(confirms).toHaveLength(2);
+    confirms[0]();
+    await vi.waitFor(() => expect(workbench.reconnect?.pushable).toBe(2));
+    workbench.dismissReconnect();
+    expect(workbench.reconnect).toBeNull();
+    confirms[1]();
+    await flush();
+    expect(workbench.reconnect).toBeNull();
+    controller.reconnect.mockImplementation(async () => undefined);
+    await goOffline(controller, events);
+    await goOnline(controller, events);
+    await vi.waitFor(() => expect(workbench.reconnect?.pushable).toBe(2));
+  });
+
+  /**
+   * 网络抖动：第一条提示没关闭就断网，离线期间又存了一条，再恢复联网。云端一确认在线（控制器标为在线并发布），没关闭的旧提示就回来，
+   * 而这次转换的重连还没收尾（之后还要重算 ↑N 才走到出提示）。返回放行收尾的函数；此时旧提示已经显示、数字是最新的。
+   */
+  async function jitterWithRaisePending(storage = memoryStorage()) {
+    const opened = await offlineOnLocal(['a', 'b'], storage);
+    const { workbench, controller, events } = opened;
+    await goOnline(controller, events);
+    expect(workbench.reconnect?.pushable).toBe(2);
+    await goOffline(controller, events);
+    controller.database!.branches.get('main')!.entries.push(unit('c'));
+    controller.changed();
+    await flush();
+    vi.stubGlobal('navigator', { onLine: true });
+    let finish!: () => void;
+    controller.reconnect.mockImplementationOnce(async () => {
+      controller.online = true;
+      controller.changed();
+      await new Promise<void>(resolve => (finish = resolve));
+    });
+    events.dispatchEvent(new Event('online'));
+    await flush();
+    expect(workbench.reconnect?.pushable).toBe(3);
+    return { ...opened, finish: () => finish() };
+  }
+
+  const reconnectKeys = (storage: ReturnType<typeof memoryStorage>) =>
+    [...storage.keys()].filter(key => key.startsWith('admin-collaboration-reconnect-v1:'));
+  const reconnectValues = (storage: ReturnType<typeof memoryStorage>) =>
+    reconnectKeys(storage).map(key => storage.getItem(key));
+
+  it('抖动之后没关闭的旧提示随云端确认先回来，这次转换的出提示还在途时被关闭：在途的那次不把它弹回来；下一次离线到在线照常再出（AC#9）', async () => {
+    const storage = memoryStorage();
+    const { workbench, controller, events, finish } = await jitterWithRaisePending(storage);
+    workbench.dismissReconnect();
+    expect(workbench.reconnect).toBeNull();
+    finish();
+    await flush();
+    expect(workbench.reconnect).toBeNull();
+    expect(reconnectValues(storage)).toEqual(['dismissed']);
+    await goOffline(controller, events);
+    await goOnline(controller, events);
+    expect(workbench.reconnect?.pushable).toBe(3);
+  });
+
+  it('同上，但关闭的是同一工作台的另一个标签页（storage 事件）：本页在途的出提示也不把它弹回来；下一次离线到在线照常再出（AC#3、AC#9）', async () => {
+    const storage = memoryStorage();
+    const { workbench, controller, events, finish } = await jitterWithRaisePending(storage);
+    const [key] = reconnectKeys(storage);
+    storage.setItem(key, 'dismissed');
+    events.dispatchEvent(storageEvent(key));
+    expect(workbench.reconnect).toBeNull();
+    finish();
+    await flush();
+    expect(workbench.reconnect).toBeNull();
+    expect(reconnectValues(storage)).toEqual(['dismissed']);
+    await goOffline(controller, events);
+    await goOnline(controller, events);
+    expect(workbench.reconnect?.pushable).toBe(3);
+  });
+
+  it('本页云端不通、按退避重试时，同一工作台的另一个标签页先连上并关闭了提示；本页之后又失败一次才连上：不再出；下一次离线到在线照常再出（AC#3、AC#9）', async () => {
+    const storage = memoryStorage();
+    const { workbench, controller, events } = await offlineOnLocal(['a', 'b'], storage);
+    await goOnline(controller, events);
+    expect(workbench.reconnect?.pushable).toBe(2);
+    const [key] = reconnectKeys(storage);
+    await goOffline(controller, events);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.stubGlobal('navigator', { onLine: true });
+    const cloudReachable = (reachable: boolean) =>
+      controller.reconnect.mockImplementation(async () => {
+        controller.online = reachable;
+        controller.changed();
+      });
+    cloudReachable(false);
+    events.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(workbench.state.online).toBe(false);
+    storage.setItem(key, 'dismissed');
+    events.dispatchEvent(storageEvent(key));
+    const attempts = controller.reconnect.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(retryFirstMs);
+    expect(controller.reconnect).toHaveBeenCalledTimes(attempts + 1);
+    expect(workbench.state.online).toBe(false);
+    cloudReachable(true);
+    await vi.advanceTimersByTimeAsync(retryFirstMs * 2);
+    for (let index = 0; index < 5; index++) await vi.advanceTimersByTimeAsync(0);
+    expect(workbench.state.online).toBe(true);
+    expect(workbench.reconnect).toBeNull();
+    expect(reconnectValues(storage)).toEqual(['dismissed']);
+    vi.useRealTimers();
+    controller.reconnect.mockImplementation(async () => undefined);
+    await goOffline(controller, events);
+    await goOnline(controller, events);
+    expect(workbench.reconnect?.pushable).toBe(2);
+  });
+
   it('关闭之后，同一次离线到在线里迟到完成的重连不把提示重新打开；下一次离线到在线照常再出（AC#3、AC#9）', async () => {
     const { workbench, controller, events } = await offlineOnLocal(['a', 'b']);
     await goOnline(controller, events);
@@ -3957,6 +4086,23 @@ describe('联网提示（ADMIN-US-252）', () => {
     await goOffline(controller, events);
     await goOnline(controller, events);
     expect(workbench.reconnect?.pushable).toBe(2);
+  });
+
+  it('第一条提示没关闭就断网，恢复联网后授权快照里已没有编辑权：没关闭的旧提示不回来，推送按没有编辑权停用（AC#6、AC#9）', async () => {
+    const { workbench, controller, events } = await offlineOnLocal(['a', 'b']);
+    await goOnline(controller, events);
+    expect(workbench.reconnect?.pushable).toBe(2);
+    await goOffline(controller, events);
+    vi.stubGlobal('navigator', { onLine: true });
+    controller.reconnect.mockImplementationOnce(async () => {
+      controller.database!.grants = ['read', 'comment'];
+      controller.online = true;
+      controller.changed();
+    });
+    events.dispatchEvent(new Event('online'));
+    await flush();
+    expect(workbench.state.pushDisabledReason?.code).toBe('no-edit');
+    expect(workbench.reconnect).toBeNull();
   });
 
   it('同一工作台的另一个标签页关闭了提示：经 storage 事件一并收起，不各弹一次（AC#3）', async () => {

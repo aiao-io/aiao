@@ -169,11 +169,11 @@ capabilities: [rxdb:US-012, rxdb:US-319, rxdb:US-313]
 - 给已有实体加字段不在本轮：平台不会自动加列，要靠 `RxDBOptions.migrations`，`teamDatabaseOptions()` 今天不接收迁移脚本，本机库（`setup_rxdb.ts`）也没有传，启用版本能力的库加列之后切分支与导入也没有验收。清单门禁拦下这类变更；平台的加列能力验证通过后另立故事。
 - 启用了版本能力的库在加表之后切分支、导入、放弃修改是否正常，没有验收；ADMIN-US-226 不在十项验证里做，划给本故事。本故事开工的第一步先验证「加表」，通过才继续。
 
-**工作树（[ADMIN-US-260](ADMIN-US-260-worktree-parallel-editing-management.md)）**
+**工作树（[ADMIN-US-260](../../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)，已随 D-38 撤回）**
 
 - 可写检出位的登记行记着开它时那套表的指纹：成员实体的结构并上各插件建表集钩子的指纹（`packages/rxdb/src/RxDB.ts` 的 `worktreeTableSetFingerprint()`）。新增实体后指纹不符，工作树下次挂上时 `mount()` 在同一笔事务里按新结构整套重建，分支上的修改从变更日志重放回来（`packages/rxdb-plugin-working-tree/src/checkout/worktree-manager.ts` 的 `#rebuild`）。步骤一的开工验证同时覆盖：一个带未推送修改的工作树在加表之后挂上成功、修改逐条不变。
-- 应用较新时，工作树标签页与主工作树一样只能浏览，停用原因与常驻说明相同；只读实例上能否挂可写检出位，与导入、切分支一并在步骤二开工前验证，不能时工作树标签页显示 ADMIN-US-260 的打不开页并写明数据模式待升级。
-- 叠不上新结构的增量（新加没有默认值的必填列、列改名）让重建失败，报 `schema_rebuild_failed`，检出位原样；260 的打不开页给出移除，主工作树切到这条分支同样会失败。本轮只承诺新增实体，走不到这一步；将来放开「加列」时，文档要求新字段先以可空字段发布，与「收紧约束分两次发布」同一条规则。
+- 工作树标签页在应用较新时的浏览限制与打不开页随 ADMIN-US-260 撤回（[D-38](../../decisions.md#d-38撤回受阻的五条故事并归档)）取消。
+- 叠不上新结构的增量（新加没有默认值的必填列、列改名）让重建失败，报 `schema_rebuild_failed`，检出位原样，主工作树切到这条分支同样会失败。本轮只承诺新增实体，走不到这一步；将来放开「加列」时，文档要求新字段先以可空字段发布，与「收紧约束分两次发布」同一条规则。
 
 **三端对称**
 
@@ -221,7 +221,8 @@ capabilities: [rxdb:US-012, rxdb:US-319, rxdb:US-313]
 - 前置：[ADMIN-US-238 实体页](ADMIN-US-238-team-space-entity-pages.md)
 - 前置：[ADMIN-US-218 差量提交与有界命令成本](ADMIN-US-218-delta-commits-bounded-cost.md)（AC#7：校验由清单驱动）
 - 承接：[ADMIN-US-101 示例实体替换与元数据贯通](../domain/ADMIN-US-101-replace-sample-domain.md) AC#1
-- 相关：[ADMIN-US-217 协作服务生产部署与运维闭环](ADMIN-US-217-production-deployment-operations.md)、[ADMIN-US-226 阶段 0 技术验证与平台缺口立项](ADMIN-US-226-tech-validation-platform-gap-stories.md)、[ADMIN-US-227 同步工作台内核、三端同名绑定与顶栏同步组](ADMIN-US-227-sync-workbench-kernel-bindings-header.md)、[ADMIN-US-239 首次载入、离线浏览与从本机数据导入](ADMIN-US-239-first-load-offline-import-local.md)、[ADMIN-US-242 按角色显隐](ADMIN-US-242-role-based-visibility.md)、[ADMIN-US-247 工作台的搜索、概览与命令面板](ADMIN-US-247-team-space-search-dashboard.md)、[ADMIN-US-248 工作台规模、配额与保留](ADMIN-US-248-space-scale-quota-retention.md)（部署身份的固定标识）、[ADMIN-US-250 本机一致性保护](ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md)、[ADMIN-US-259 审计日志](ADMIN-US-259-space-audit-log.md)、[ADMIN-US-260 工作树：为另一条分支开独立编辑位并集中管理](ADMIN-US-260-worktree-parallel-editing-management.md)
+- 相关：[ADMIN-US-217 协作服务生产部署与运维闭环](ADMIN-US-217-production-deployment-operations.md)、[ADMIN-US-226 阶段 0 技术验证与平台缺口立项](ADMIN-US-226-tech-validation-platform-gap-stories.md)、[ADMIN-US-227 同步工作台内核、三端同名绑定与顶栏同步组](ADMIN-US-227-sync-workbench-kernel-bindings-header.md)、[ADMIN-US-239 首次载入、离线浏览与从本机数据导入](ADMIN-US-239-first-load-offline-import-local.md)、[ADMIN-US-242 按角色显隐](ADMIN-US-242-role-based-visibility.md)、[ADMIN-US-247 工作台的搜索、概览与命令面板](ADMIN-US-247-team-space-search-dashboard.md)、[ADMIN-US-248 工作台规模、配额与保留](ADMIN-US-248-space-scale-quota-retention.md)（部署身份的固定标识）、[ADMIN-US-250 本机一致性保护](ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md)、[ADMIN-US-259 审计日志](ADMIN-US-259-space-audit-log.md)
+- D-38 撤回：[ADMIN-US-260 工作树：为另一条分支开独立编辑位并集中管理](../../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)
 - 以本故事为前提：[ADMIN-US-267 本机工作台库下线](ADMIN-US-267-migrate-local-data-into-personal-space.md)
 - 文档：[产品 README](../../../README.md)、[协作包运行说明](../../../packages/collaboration/README.md)、[部署手册](../../../deploy/README.md)
 - 平台能力：[US-012 扩展字段语义与前端通信契约](../../../../requirements/stories/core/US-012-field-semantic-metadata.md)、[US-319 导入远端提交：保留提交身份并快进分支头](../../../../requirements/stories/collaboration/US-319-remote-commit-import.md)、[US-313 只读检出位](../../../../requirements/stories/collaboration/US-313-read-only-checkout.md)

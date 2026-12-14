@@ -23,6 +23,9 @@
       "path": "../../../packages/rxdb-plugin-search/tsconfig.lib.json"
     },
     {
+      "path": "../../../packages/rxdb-plugin-sync/tsconfig.lib.json"
+    },
+    {
       "path": "../../../packages/rxdb-plugin-history/tsconfig.lib.json"
     },
     {

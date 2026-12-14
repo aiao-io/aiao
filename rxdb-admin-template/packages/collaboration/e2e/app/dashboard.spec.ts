@@ -30,8 +30,8 @@ test.describe('资产工作台 Dashboard', () => {
     await expect(page.getByTestId('dashboard-connection-status')).toHaveCount(0);
     await expect(page.getByTestId('dashboard-empty')).toBeVisible();
     expect(wasmRequests).toHaveLength(1);
-    // 资产样例三张、planning 夹具两张（ADMIN-US-101）
-    await expect(page.getByTestId('dashboard-metric-card')).toHaveCount(5);
+    // 资产样例三张、planning 夹具两张（ADMIN-US-101）、商品一张（ADMIN-US-282）
+    await expect(page.getByTestId('dashboard-metric-card')).toHaveCount(6);
     // 统计卡是按钮、没有 href：点开进入该实体在站点根下的页面，再经侧栏回到概览
     await metricCard(page, 'assets/AssetCategory').click();
     await expect(page).toHaveURL(/\/entities\/assets\/AssetCategory$/);

@@ -25,7 +25,7 @@ tags: [adapter, sqlite-wasm, indexeddb, multi-tab, worktree, admin]
 
 - **主检出位 + 可写检出位（V10）。** 同一浏览器上下文的两个页面，一个挂主检出位、一个挂可写检出位，各自写入、存版本、切分支，主检出位同时拉取：成功的写入都留在各自的分支上、互不改动，但两条连接争同一个库文件的写锁，主检出位 20 轮里 10 轮、可写检出位 20 轮里 17 轮以 `database is locked` 失败（失败语句含触发器建表与激活版本号的 `UPDATE`）。
 - **两个标签页共用主检出位、不加协调（V3）。** 甲 161 轮报 `database is locked`。
-- **受阻的产品故事。** [ADMIN-US-260](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（工作树并行编辑）本轮不交付并标 Blocked，产品负责人已确认；共用主检出位的多标签页靠 [ADMIN-US-250](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md) 的跨标签页锁把写入串行起来才避开。
+- **受影响的产品故事。** [ADMIN-US-260](../../../rxdb-admin-template/requirements/archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（工作树并行编辑）当时因此不交付并标 Blocked（产品负责人已确认），后已撤回并归档（[Admin D-38](../../../rxdb-admin-template/requirements/decisions.md#d-38撤回受阻的五条故事并归档)），Admin 不提供工作树；共用主检出位的多标签页靠 [ADMIN-US-250](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md) 的跨标签页锁把写入串行起来才避开。
 
 ## 平台交付前 Admin 的做法
 

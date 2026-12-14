@@ -1,8 +1,6 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
-import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import {
   CollaborationError,
@@ -15,9 +13,8 @@ import {
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { parseCommand } from './input.js';
-import { applyMigrations } from './migrate.js';
-import { installRealtime } from './realtime-fixture.js';
 import { CollaborationRepository } from './repository.js';
+import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
  * 批准并合并与通过后自动合并（ADMIN-US-263 交付阶段第 3 步）在真实 PostgreSQL 上的证据：命令走仓储的命令事务（加载与加锁、写回、审计与
@@ -25,18 +22,22 @@ import { CollaborationRepository } from './repository.js';
  * 读得到；批准到位时以开启者的身份合并（主干版本的作者是开启者），开启者失去合并权时只记批准、清掉三列并写「自动合并已失效」；推送新版本时
  * 清掉并在推送的审计上登记变更请求；与撤权、推送并发时按提交先后裁决，不出现「合并了但开启者已没有合并权」或「来源已变却合并了旧来源」。
  */
-const run = promisify(execFile);
-const container = `admin-auto-merge-${randomUUID()}`;
+let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
-let started = false;
 
-const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
+/** 用例之间会复用同一个称呼：邮箱带上标识的前缀，在认证服务的用户表里唯一（auth.users.email 有唯一约束）。 */
+const person = (name: string): Identity => {
+  const id = randomUUID();
+  return { id, email: `${name}-${id.slice(0, 8)}@example.test`, verified: true };
+};
 const scoped = (space: { teamId: string; appId: string }) => [space.teamId, space.appId];
 
 /** 一个新工作台：管理员加上按角色预设加入的成员。 */
 async function workbench(admin: Identity, others: readonly [Identity, readonly Permission[]][]) {
   const space = { teamId: randomUUID(), appId: 'assets' };
+  // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，工作台的成员都登记为已验证
+  await registerUsers(db, [admin, ...others.map(([who]) => who)]);
   await repository.initialize({ ...space, name: 'Auto merge', bootstrapKey: randomUUID(), admin, schema: assetSchema });
   const op = (who: Identity, data: Record<string, unknown>) =>
     repository.operation(who, space.teamId, space.appId, { operationId: randomUUID(), ...data } as Command);
@@ -218,49 +219,13 @@ const rejection = async (work: Promise<unknown>) => {
 };
 
 beforeAll(async () => {
-  const password = randomUUID();
-  await run('docker', [
-    'run',
-    '--rm',
-    '-d',
-    '--name',
-    container,
-    '-e',
-    `POSTGRES_PASSWORD=${password}`,
-    '-p',
-    '127.0.0.1::5432',
-    'supabase/postgres:17.6.1.136'
-  ]);
-  started = true;
-  const { stdout } = await run('docker', ['port', container, '5432']);
-  const connection = {
-    host: '127.0.0.1',
-    port: Number(stdout.trim().split(':').at(-1)),
-    password,
-    database: 'postgres',
-    connectionTimeoutMillis: 2000
-  };
-  pool = new pg.Pool({ ...connection, user: 'postgres', max: 6 });
-  await vi.waitFor(
-    async () => {
-      await pool.query('SELECT 1');
-    },
-    { timeout: 45000, interval: 500 }
-  );
-  const superuser = new pg.Client({ ...connection, user: 'supabase_admin' });
-  await superuser.connect();
-  try {
-    await installRealtime(superuser);
-  } finally {
-    await superuser.end();
-  }
+  db = await startTestDatabase({ name: 'admin-auto-merge' });
+  pool = db.pool;
   repository = new CollaborationRepository(pool);
-  await applyMigrations(pool);
 }, 120_000);
 
 afterAll(async () => {
-  await pool?.end();
-  if (started) await run('docker', ['rm', '-f', container]);
+  await db?.stop();
 });
 
 describe('批准并合并与通过后自动合并在 PostgreSQL 上（ADMIN-US-263 AC#5、AC#6）', () => {

@@ -15,6 +15,17 @@ export const apps = [
   { id: 'vue', name: 'Vue', project: 'rxdb-admin-template-vue', port: 4208 }
 ];
 
+/**
+ * 用户端（ADMIN-US-283）的开发服务器：Angular 一个页面，`/collaboration-api` 同样代理到协作命令服务（只读公开配置）。
+ * 4209 是开发导航，用户端用 4210。
+ */
+export const storefront = {
+  id: 'storefront',
+  name: '用户端',
+  project: 'rxdb-admin-template-storefront',
+  port: 4210
+};
+
 /** 协作命令服务（Node 入口），三端开发服务器 `/collaboration-api` 的默认代理目标。 */
 export const api = { name: '协作命令服务', port: 8088 };
 
@@ -25,8 +36,11 @@ export const appUrl = app => `http://${host}:${app.port}`;
 export const apiUrl = `http://${host}:${api.port}`;
 export const dashboardUrl = `http://${host}:${dashboard.port}/`;
 
-/** 浏览器打开三端开发服务器时的来源：网关 CORS 与协作命令服务都按这一份放行。 */
-export const devOrigins = apps.flatMap(app => [`http://127.0.0.1:${app.port}`, `http://localhost:${app.port}`]);
+/** 浏览器打开三端与用户端开发服务器时的来源：网关 CORS 与协作命令服务都按这一份放行。 */
+export const devOrigins = [...apps, storefront].flatMap(app => [
+  `http://127.0.0.1:${app.port}`,
+  `http://localhost:${app.port}`
+]);
 
 /** 本地 Supabase 栈：网关（Auth / REST / Realtime / Functions）、收件服务、错误收集器、Studio、数据库直连与连接池。 */
 export const stack = {

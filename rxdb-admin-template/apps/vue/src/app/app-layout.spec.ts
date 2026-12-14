@@ -186,6 +186,7 @@ describe('外壳布局：工作台（ADMIN-US-237；本机工作台库已下线�
         'space-search',
         'space-assets',
         'space-planning',
+        'space-catalog',
         'space-collaboration'
       ]);
       expect(routes().every(route => !route.startsWith('/local'))).toBe(true);
@@ -196,6 +197,7 @@ describe('外壳布局：工作台（ADMIN-US-237；本机工作台库已下线�
         'space-my-changes',
         'space-assets',
         'space-planning',
+        'space-catalog',
         'space-collaboration'
       ]);
       expect(navigationRoutes()).not.toContain('/search');
@@ -209,6 +211,7 @@ describe('外壳布局：工作台（ADMIN-US-237；本机工作台库已下线�
         'space-search',
         'space-assets',
         'space-planning',
+        'space-catalog',
         'space-collaboration',
         'space-settings'
       ]);
@@ -218,6 +221,7 @@ describe('外壳布局：工作台（ADMIN-US-237；本机工作台库已下线�
         'space-my-changes',
         'space-assets',
         'space-planning',
+        'space-catalog',
         'space-collaboration'
       ]);
       expect(navigationRoutes()).not.toContain('/members');
@@ -230,6 +234,7 @@ describe('外壳布局：工作台（ADMIN-US-237；本机工作台库已下线�
         'space-search',
         'space-assets',
         'space-planning',
+        'space-catalog',
         'space-collaboration'
       ]);
       expect(navigationGroups()).toEqual([
@@ -237,6 +242,7 @@ describe('外壳布局：工作台（ADMIN-US-237；本机工作台库已下线�
         'space-my-changes',
         'space-assets',
         'space-planning',
+        'space-catalog',
         'space-collaboration'
       ]);
     });
@@ -272,6 +278,7 @@ describe('外壳布局：工作台（ADMIN-US-237；本机工作台库已下线�
         'space-my-changes',
         'space-assets',
         'space-planning',
+        'space-catalog',
         'space-collaboration'
       ]);
       expect(layout()?.dataset['slots']).not.toContain('sidebar-start');

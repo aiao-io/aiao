@@ -16,6 +16,8 @@
     },
     "spec-typecheck": {
       "executor": "nx:run-commands",
+      "dependsOn": ["^build", "^typecheck"],
+      "inputs": ["default", "^production"],
       "options": {
         "command": "tsc --build modules/bom-workspace/tsconfig.spec.json --pretty false"
       }

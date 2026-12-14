@@ -7,6 +7,9 @@ import { alert, avatar, button, dropdown, element, statusDot } from './elements.
 import { icon } from './icons.js';
 import { leaveWorkbenchItem, subscribeWorkbenchLeaver, workbenchLeaver } from './leave-workbench-entry.js';
 import { loginUrl } from './login-url.js';
+import { unpushedOrders } from './order-copy.js';
+import type { OrderDatabaseFactory } from './order-database.js';
+import { ORDER_PAGE } from './order-page-entry.js';
 import { authSession, type AuthSession } from './session.js';
 import { shellLocation, type ShellLocationSignal } from './shell-location.js';
 import { confirmSignOut, requestGotoPush, unpushedBranches } from './sign-out-confirm.js';
@@ -45,6 +48,8 @@ export interface AccountMenuOptions {
    */
   deviceData?: {
     readonly teamDatabase: () => Promise<TeamDatabaseFactory>;
+    /** 应用的订单库工厂（按需加载，ADMIN-US-284 AC#12）：移除工作台副本时一起移除订单库；不给时只列、不移除订单库 */
+    readonly orderDatabase?: () => Promise<OrderDatabaseFactory>;
   };
   /** 按账号派生的标签页通道（ADMIN-US-234 AC#2），默认 BroadcastChannel；单测替换 */
   channel?: (userId: string) => AccountChannel | undefined;
@@ -199,13 +204,18 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
     const storage = options.storage ?? { ledger: localStorage, intents: sessionStorage };
     if (user && (await otherTabUnsaved(user.id))) return;
     const branches = user ? unpushedBranches(storage.ledger, user.id) : [];
-    const choice = branches.length ? await confirmSignOut(branches, online(), !!options.deviceData) : 'anyway';
+    // 订单库里未推送的订单操作同样只在此设备（ADMIN-US-284 AC#12）：只读本机记录，不打开订单库
+    const orders = user ? unpushedOrders(storage.ledger, user.id) : 0;
+    const choice =
+      branches.length || orders ? await confirmSignOut(branches, online(), !!options.deviceData, orders) : 'anyway';
     if (choice === 'cancel') return;
     if (choice === 'device-data') return openDeviceData();
     if (choice === 'push') {
-      requestGotoPush(storage.intents, user!.id, branches[0].taskId);
       const details = host.querySelector('details');
       if (details) details.open = false;
+      // 先去推送：有分支的未推送修改时到「我的修改」页，只有订单操作时到订单页
+      if (!branches.length) return options.navigate(`/${ORDER_PAGE.segment}`);
+      requestGotoPush(storage.intents, user!.id, branches[0].taskId);
       options.navigate(workbenchPath('my-changes'));
       return;
     }
@@ -288,6 +298,7 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
       storage,
       session: sessionStorage,
       teamDatabase: removal.teamDatabase,
+      orderDatabase: removal.orderDatabase,
       channel: () => (options.channel ?? browserAccountChannel)(user.id),
       estimate: typeof navigator.storage?.estimate === 'function' ? () => navigator.storage.estimate() : undefined,
       online,
