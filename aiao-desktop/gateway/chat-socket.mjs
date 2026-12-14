@@ -1,6 +1,7 @@
 import { channel as diagnosticChannel } from 'node:diagnostics_channel';
 import { addAbortListener } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
+import { filesChannel } from './files-channel.mjs';
 import { overlayChannel } from './overlay-channel.mjs';
 import { shellChannel } from './shell-channel.mjs';
 import { turnChannel } from './turn-channel.mjs';
@@ -35,6 +36,7 @@ function codingCapabilities(config) {
 function connect(socket, authorize, config, writer, terminal) {
   let lease;
   let shell;
+  let files;
   let listener;
   let host;
   let hostLease;
@@ -155,6 +157,11 @@ function connect(socket, authorize, config, writer, terminal) {
     }
     if (lease) {
       if (shell.command(frame)) return;
+      if (frame.kind.startsWith('files_')) {
+        if (!files) send({ kind: 'files_error', requestId: frame.requestId ?? null, error: 'disabled' });
+        else files.command(frame);
+        return;
+      }
       if (frame.kind === 'coding_detach') {
         projectId = undefined;
         return swapCoding(config.projects || config.codingDisabled ? undefined : config);
@@ -175,6 +182,7 @@ function connect(socket, authorize, config, writer, terminal) {
     }
     writer.socket = socket;
     shell = terminal.connect(send, lease);
+    files = config.files && filesChannel(config.files, send);
     clearTimeout(timeout);
     listener = addAbortListener(lease, () => stop());
     socket.send(
@@ -185,6 +193,7 @@ function connect(socket, authorize, config, writer, terminal) {
         ...(config.projects && { projectSelection: true }),
         ...(config.historyRetained && { historyRetained: true }),
         ...(config.shellRuntime && { isolatedShell: true }),
+        ...(config.files && { files: true }),
         ...(config.codingDisabled && { codingDisabled: true }),
         ...(channel && { settings: channel.settings() }),
         ...(config.worktreePath && { worktreePath: config.worktreePath })
@@ -196,6 +205,7 @@ function connect(socket, authorize, config, writer, terminal) {
     socket.once('close', async code => {
       clearTimeout(timeout);
       listener?.[Symbol.dispose]();
+      files?.close();
       if (host) return resolve();
       codingLifetime.abort();
       if (writer.socket === socket) writer.socket = null;

@@ -1,0 +1,65 @@
+{
+  "dateLocal": "2026-12-14",
+  "story": "ADESK-US-219",
+  "acceptance": "AC#14（确认卡延迟）— 本机回环演练，不是 A/B 两机局域网验收",
+  "scope": "Single Mac loopback rehearsal of the LAN acceptance kit files segment. Not cross-device evidence.",
+  "environment": {
+    "os": "macOS 27.2.1",
+    "node": "v26.12.0",
+    "browser": "Chromium 160.0.8195.19"
+  },
+  "fixture": {
+    "gateway": "gateway/browser/lan-instrument.mjs（TLS 回环 127.0.0.1:4499，SPKI 钉扎；无模型凭据与 Docker，只开远程文件；授权目录 = 合成 Git 工作树）",
+    "desktop": "gateway/browser/lan-latency.mjs --skip text,permission,terminal,overlay（正式构建顶替 https://desktop.aiao.io）",
+    "operation": "在「远程文件」选中 edit.txt，连续 30 次「Duplicate」→ 确认卡出现即记 A 机时间 → Deny；网关在发卡前一刻经诊断通道记 B 机时间",
+    "endpoint": "卡上「Allow」按钮完全可见（IntersectionObserver threshold 1）"
+  },
+  "clock": {
+    "beforeBounds": {
+      "lowerMs": -1,
+      "upperMs": 2
+    },
+    "afterBounds": {
+      "lowerMs": -1,
+      "upperMs": 2
+    },
+    "upperMs": 2
+  },
+  "samplesMs": [
+    19.57,
+    26.58,
+    6.79,
+    6.68,
+    6.79,
+    7.54,
+    7.57,
+    31.56,
+    7.29,
+    7.15,
+    7.71,
+    7.76,
+    7.64,
+    8.38,
+    8.72,
+    29.57,
+    9.09,
+    28.52,
+    8.49,
+    28.05,
+    28.61,
+    29.05,
+    8.82,
+    9.56,
+    10.13,
+    10.06,
+    28.97,
+    30.74,
+    29.79,
+    29.58
+  ],
+  "p95Ms": 30.74,
+  "thresholdMs": 300,
+  "passed": true,
+  "scriptFix": "lan-latency.mjs 的目标登记仍按旧版设置面板（[data-sec=\"network\"]、表单常驻、行内直接填配对码），在现行面板上 30 秒超时；改为远程目标独立分节、先点 Add target、目标行先点 Pair… 再填码，四个旧分段共用这段登记流程。",
+  "notCovered": "A/B 两机同局域网的 P95 ≤ 300 ms 仍待按 LAN 验收套件取证。"
+}

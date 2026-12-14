@@ -20,3 +20,4 @@
 - [2026-12-01 未完成故事评审](2026-12-01-unfinished-stories-review.md)：US-108、Tauri 三条与远程四条的范围、依赖、安全与可行性问题，以及待拍板事项。
 - [Gateway CLI 与 Web 配置](gateway-cli-tasks.md)记录独立发包、无终端运行和管理页的验收。
 - [cladue 远程编码首版计划](cladue-github-workflow-tasks.md)：指定工作树编码、GitHub 提交交接与桌面客户端复刻。
+- [远程文件管理设计](2026-12-09-remote-file-management.md)：远程文件的浏览、操作与复制，Q1～Q8 已于 2026-12-14 拍板，由 [ADESK-US-219](../stories/application/ADESK-US-219-remote-files.md) 承接。

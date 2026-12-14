@@ -1,0 +1,71 @@
+@let current = item();
+<section class="rf-organize" [attr.aria-label]="i18n.t('apps.remoteFiles.organize')" data-remote-files-organize>
+  <h3>{{ i18n.t('apps.remoteFiles.organize') }}</h3>
+  @if (current.folder) {
+    <form class="rf-inline" (submit)="$event.preventDefault(); createFolder(folderName)">
+      <label>
+        {{ i18n.t('apps.remoteFiles.folderName') }}
+        <input #folderName [disabled]="!connected()" autocomplete="off" required tabindex="0" />
+      </label>
+      <button class="btn" [disabled]="!connected()" tabindex="0" type="submit">
+        {{ i18n.t('apps.remoteFiles.newFolder') }}
+      </button>
+    </form>
+    <div class="rf-actions">
+      <button
+        class="btn"
+        #uploadButton
+        [disabled]="!connected()"
+        (click)="upload(uploadButton)"
+        tabindex="0"
+        type="button"
+      >
+        {{ i18n.t('apps.remoteFiles.upload') }}
+      </button>
+    </div>
+  } @else if (current.entry?.version) {
+    <div class="rf-actions">
+      <button
+        class="btn"
+        #replaceButton
+        [disabled]="!connected()"
+        (click)="replace(replaceButton)"
+        tabindex="0"
+        type="button"
+      >
+        {{ i18n.t('apps.remoteFiles.replace') }}
+      </button>
+    </div>
+  }
+  @if (!isRoot()) {
+    <form class="rf-inline" (submit)="$event.preventDefault(); rename(newName)">
+      <label>
+        {{ i18n.t('apps.remoteFiles.newName') }}
+        <input #newName [disabled]="!connected()" [value]="name()" autocomplete="off" required tabindex="0" />
+      </label>
+      <button class="btn" [disabled]="!connected()" tabindex="0" type="submit">
+        {{ i18n.t('apps.remoteFiles.rename') }}
+      </button>
+    </form>
+    @if (destinations().length) {
+      <form class="rf-inline" (submit)="$event.preventDefault(); move(destination.value)">
+        <label>
+          {{ i18n.t('apps.remoteFiles.moveTo') }}
+          <select #destination [disabled]="!connected()" tabindex="0">
+            @for (path of destinations(); track path) {
+              <option [value]="path">{{ destinationLabel(path) }}</option>
+            }
+          </select>
+        </label>
+        <button class="btn" [disabled]="!connected()" tabindex="0" type="submit">
+          {{ i18n.t('apps.remoteFiles.move') }}
+        </button>
+      </form>
+    }
+    <div class="rf-actions">
+      <button class="btn rf-danger" [disabled]="!connected()" (click)="remove()" tabindex="0" type="button">
+        {{ i18n.t('apps.remoteFiles.delete') }}
+      </button>
+    </div>
+  }
+</section>

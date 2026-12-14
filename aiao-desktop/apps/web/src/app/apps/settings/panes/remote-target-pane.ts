@@ -26,7 +26,12 @@ export class RemoteTargetPane {
   protected readonly coding = useCodingI18n();
   protected readonly chat = inject(CODING_SESSION);
   protected readonly registry = inject(RemoteTargets);
-  protected readonly capKeys = { coding: 'targets.coding', terminal: 'targets.terminal', overlay: 'targets.overlay' };
+  protected readonly capKeys = {
+    coding: 'targets.coding',
+    terminal: 'targets.terminal',
+    overlay: 'targets.overlay',
+    files: 'targets.files'
+  };
   protected readonly capabilities = TARGET_CAPABILITIES;
   protected readonly adding = signal(false);
   protected readonly pairingTarget = signal<string | null>(null);

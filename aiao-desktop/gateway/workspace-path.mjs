@@ -4,6 +4,9 @@ import { join } from 'node:path';
 const sensitive = /(?:credential|secret|password|token|^id_|^\.env|\.(?:pem|key|p12|pfx|kdbx|jks)$)/iu;
 const device = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu;
 
+/** 凭据、密钥与环境文件一类的名字：模型写入与远程文件浏览都不放行。 */
+export const sensitiveFileName = name => sensitive.test(name);
+
 export function allowedFileName(name) {
   return (
     typeof name === 'string' &&

@@ -1,0 +1,52 @@
+{
+  "acceptance": {
+    "AC10": "目标下拉里「Shell only · https://shell.example.invalid (no Files access)」是不可选项；「Open Network Settings…」打开「设置」的远程目标面板。只授 Files 的目标连接后显示身份与「Connected. Showing the authorized folders.」。",
+    "AC11": "确认卡等待中的远程复制在掐断连接后立刻标为「Failed: the connection was lost」，确认卡撤下，状态为「Connection lost. Reconnect to catch up on the changes.」；断线期间远程新增 offline.txt、删除 plain.txt，点「Reconnect」后按游标补齐（新文件出现、删除的行消失），被掐断的复制没有重放（远程没有 plain 2.txt）。",
+    "AC12": "上传 Desktop/prasenx.txt 到 archive：确认卡「Upload “prasenx.txt” (…) to “archive”?」，允许后逐块上传、网关按摘要校验后落盘；同一文件再上传到 docs 时网关在授权目录里找到同内容，任务注明「no bytes were sent」，两份字节一致；用本机文件覆盖 archive/renamed.txt 时确认卡写明替换并强调不可撤销，允许后带版本原子替换。",
+    "AC13": "新建 archive、report.txt 改名为 renamed.txt、移动进 archive 都先弹确认卡，完成后选中跟到新位置；删除 archive 的确认卡写「Delete the folder “archive” and the 2 items in it?」与「This can’t be undone. The gateway keeps no Trash.」，Esc 拒绝后远程不变，允许后整个删除；藏着 .git 的 project 在发卡之前就被网关拒绝（refused），.git 保留。冻结索引的 zh-CN 用例里，带旧版本改名在发卡前得到「操作失败：文件已变化，等索引更新后重试」。整理面板、删除确认卡与传输列表同屏的 axe 扫描 0 违规。",
+    "AC14": "未测：确认卡延迟 P95 是局域网档门槛，需 A/B 两机按 LAN 套件取证。"
+  },
+  "command": "pnpm nx run aiao-desktop:gateway-files-browser-test",
+  "dateLocal": "2026-12-14",
+  "environment": {
+    "os": "macOS 27.2.1",
+    "node": "v26.12.0",
+    "playwright": "1.66.0",
+    "browser": "Chromium 160.0.8195.19",
+    "desktopBuild": "aiao-desktop-web:build（正式构建，严格模板检查通过）",
+    "gateway": "回环网关（startLoopback）+ filesIndex（临时授权目录，去抖 100 ms）；网关 WebSocket 经 Playwright routeWebSocket 转发，测试可掐断"
+  },
+  "method": "同一回环网关上登记两个目标：只授 Files 的「Files box」与只授 Terminal 的「Shell only」。打开「远程文件」后依次做新建文件夹、改名、移动、上传本机文件（「下载」里没有的 Desktop/prasenx.txt）、同内容再上传、用本机文件覆盖、删除文件夹（先 Esc 拒绝再允许）、删除藏着 .git 的文件夹；最后在确认卡等待时掐断网关连接，断线期间在远程新增、删除文件，再点「重连」。用例同时断言页面没有未捕获异常或 Angular ERROR 日志。",
+  "notCovered": "局域网档：A/B 两机的登记目标接入、异机断线补齐与确认卡延迟 P95（AC#14）；上传取消在浏览器里没有单独点（由通道与会话单测覆盖）；人工 VoiceOver。",
+  "relatedChecks": {
+    "webUnit": "aiao-desktop-web:test 271 个文件 3409 条全部通过（新增协议确认卡解析 3 条、会话整理与分块上传 2 条、上传任务 1 条）",
+    "gatewayUnit": "aiao-desktop:gateway-test 180 条全部通过，覆盖率门禁通过；新增索引层新建/改名/移动/删除/上传 4 条、通道层确认卡与收块 4 条",
+    "foundDuringTest": "整理面板的输出最初叫 select，与原生 DOM 的 select 事件同名：输入框里的文字被选中时事件冒泡到宿主元素，窗口把 Event 当成行键，状态行随之消失。已改名为 followRow，并让浏览器回归在出现未捕获异常或 ERROR 日志时失败。"
+  },
+  "runs": [
+    {
+      "run": 1,
+      "passed": true,
+      "ms": 7238
+    },
+    {
+      "run": 2,
+      "passed": true,
+      "ms": 8146
+    },
+    {
+      "run": 3,
+      "passed": true,
+      "ms": 7583
+    },
+    {
+      "run": "final",
+      "passed": true,
+      "ms": 7095,
+      "note": "收尾重构（整理面板改用 rootName 输入、成员顺序）后与阶段 A 两个用例一起重跑"
+    }
+  ],
+  "stage": "B（本机档先行；局域网档待 LAN 套件）",
+  "source": "开发分支：main 2d0224ad2 + 当时未合并的 PR #286（安装版引擎自检）+ 本功能改动；PR 分支只含本功能改动",
+  "story": "ADESK-US-219"
+}

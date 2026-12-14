@@ -1,7 +1,7 @@
 import { computed, inject, Injectable } from '@angular/core';
 import { Preferences } from '../data/preferences';
 
-export const TARGET_CAPABILITIES = ['coding', 'terminal', 'overlay'] as const;
+export const TARGET_CAPABILITIES = ['coding', 'terminal', 'overlay', 'files'] as const;
 export type TargetCapability = (typeof TARGET_CAPABILITIES)[number];
 export interface RemoteTarget {
   readonly id: string;

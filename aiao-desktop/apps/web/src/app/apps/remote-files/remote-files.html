@@ -1,0 +1,403 @@
+@let status = session.status();
+@let current = session.target();
+@let rows = listing().rows;
+
+<header class="tb tall rf-toolbar" data-drag>
+  <app-traffic-lights />
+  <span class="rf-title">{{ i18n.t('apps.remoteFiles.name') }}</span>
+  <div class="sfield rf-search" data-nodrag>
+    <svg appIcon="g-search"></svg>
+    <input
+      #filter
+      [attr.aria-label]="i18n.t('apps.remoteFiles.filter')"
+      [placeholder]="i18n.t('apps.remoteFiles.filter')"
+      [value]="query()"
+      (input)="query.set(filter.value)"
+      (keydown)="filterKey($event)"
+      data-remote-files-filter
+      tabindex="0"
+      type="search"
+    />
+  </div>
+</header>
+
+<section class="rf-connection" [attr.aria-label]="i18n.t('apps.remoteFiles.connection')">
+  @if (current) {
+    <p class="rf-identity" data-remote-files-target>
+      {{ current.name }} · {{ current.system }} · {{ current.address }}
+    </p>
+  }
+  @if (statusText(); as text) {
+    <p class="rf-status" [attr.data-status]="status" data-remote-files-status role="status">{{ text }}</p>
+  }
+  @if (showPairing()) {
+    @if (registered().length) {
+      <form class="rf-pair" (submit)="$event.preventDefault(); connect(code)">
+        <label>
+          {{ i18n.t('apps.remoteFiles.targetLabel') }}
+          <select #choice (change)="choose(choice.value)" required tabindex="0">
+            <option [selected]="!selectedTarget()" value="">{{ i18n.t('apps.remoteFiles.chooseRemote') }}</option>
+            @for (item of registered(); track item.id) {
+              @if (item.capabilities.includes('files')) {
+                <option [selected]="selectedTarget() === item.id" [value]="item.id">
+                  {{ item.name }} · {{ item.address }}
+                </option>
+              } @else {
+                <option [value]="item.id" disabled>
+                  {{ i18n.t('apps.remoteFiles.notAuthorized', { name: item.name + ' · ' + item.address }) }}
+                </option>
+              }
+            }
+          </select>
+        </label>
+        <label [hidden]="existingPairing()">
+          {{ i18n.t('apps.remoteFiles.codeLabel') }}
+          <input
+            #code
+            [disabled]="existingPairing()"
+            [required]="!existingPairing()"
+            autocomplete="off"
+            tabindex="0"
+            type="password"
+          />
+        </label>
+        <button class="btn" [disabled]="!target()" tabindex="0" type="submit">
+          {{ i18n.t('apps.remoteFiles.connect') }}
+        </button>
+      </form>
+    } @else {
+      <p class="rf-status">{{ i18n.t('apps.remoteFiles.noTargets') }}</p>
+    }
+    <button class="btn" (click)="openSettings()" data-remote-files-settings tabindex="0" type="button">
+      {{ i18n.t('apps.remoteFiles.openSettings') }}
+    </button>
+  } @else {
+    <div class="rf-pair">
+      @if (status === 'disconnected') {
+        <button class="btn" (click)="session.reconnect()" tabindex="0" type="button">
+          {{ i18n.t('apps.remoteFiles.reconnect') }}
+        </button>
+        <button class="btn" (click)="session.resetPairing()" tabindex="0" type="button">
+          {{ i18n.t('apps.remoteFiles.pairAgain') }}
+        </button>
+      } @else {
+        <button class="btn" (click)="disconnect()" tabindex="0" type="button">
+          {{ i18n.t('apps.remoteFiles.disconnect') }}
+        </button>
+      }
+    </div>
+  }
+  @if (session.syncError(); as error) {
+    <p class="rf-alert" role="alert">{{ i18n.t('apps.remoteFiles.syncFailed', { reason: reason(error) }) }}</p>
+  }
+  @if (session.truncated() && showTree()) {
+    <p class="rf-note" data-remote-files-truncated>{{ i18n.t('apps.remoteFiles.truncated') }}</p>
+  }
+</section>
+
+@if (session.confirmations().length) {
+  <section
+    class="rf-cards"
+    [attr.aria-label]="i18n.t('apps.remoteFiles.confirm.title', { target: current?.name ?? '' })"
+  >
+    @for (card of session.confirmations(); track card.id) {
+      <form
+        class="rf-card"
+        #card
+        [attr.aria-describedby]="'rf-card-text-' + card.id"
+        [attr.aria-label]="i18n.t('apps.remoteFiles.confirm.title', { target: current?.name ?? '' })"
+        (keydown.escape)="decide(card, false)"
+        (submit)="$event.preventDefault(); decide(card, true)"
+        data-remote-files-confirm
+        tabindex="-1"
+      >
+        <p class="rf-card-text" [id]="'rf-card-text-' + card.id">
+          {{ confirmationText(card) }}
+          @if (irreversible(card)) {
+            <strong class="rf-irreversible">{{ i18n.t('apps.remoteFiles.confirm.irreversible') }}</strong>
+          }
+        </p>
+        <p class="rf-note">{{ i18n.t('apps.remoteFiles.confirm.timeout') }}</p>
+        <div class="rf-card-actions">
+          <button class="btn" (click)="decide(card, false)" tabindex="0" type="button">
+            {{ i18n.t('apps.remoteFiles.confirm.deny') }}
+          </button>
+          <button class="btn pri" tabindex="0" type="submit">{{ i18n.t('apps.remoteFiles.confirm.allow') }}</button>
+        </div>
+      </form>
+    }
+  </section>
+}
+
+<div class="rf-main">
+  <div class="rf-tree scroll">
+    @if (showTree()) {
+      @if (rows.length) {
+        <div
+          class="rf-rows"
+          [attr.aria-busy]="status === 'connecting'"
+          [attr.aria-label]="i18n.t('apps.remoteFiles.files')"
+          data-remote-files-tree
+          role="tree"
+        >
+          @for (row of rows; track row.key; let index = $index) {
+            <div
+              class="rf-row"
+              #treeItem
+              [attr.aria-describedby]="noteOf(row.entry) ? 'rf-note-' + index : null"
+              [attr.aria-expanded]="row.folder && !filtering() ? expanded().has(row.key) : null"
+              [attr.aria-level]="row.depth + 1"
+              [attr.aria-selected]="selectedKey() === row.key"
+              [attr.data-remote-files-row]="row.key"
+              [attr.tabindex]="focusKey() === row.key ? 0 : -1"
+              [class.inert]="!row.folder && !operable(row.entry)"
+              [class.on]="selectedKey() === row.key"
+              [style.--rf-depth]="row.depth"
+              [title]="row.path || row.name"
+              (click)="activate(row, index)"
+              (keydown)="treeKey($event, row, index)"
+              role="treeitem"
+            >
+              @if (row.folder && !filtering()) {
+                <svg class="rf-chev" [appIcon]="expanded().has(row.key) ? 'g-chev-d' : 'g-chev-r'"></svg>
+              } @else {
+                <span class="rf-chev"></span>
+              }
+              <svg class="rf-icon" [appIcon]="row.folder ? 'g-folder-g' : 'g-docs'"></svg>
+              <span class="rf-name">{{ row.name }}</span>
+              @if (noteOf(row.entry); as note) {
+                <span class="rf-badge" [id]="'rf-note-' + index" aria-hidden="true">{{ note }}</span>
+              }
+            </div>
+          }
+        </div>
+        @if (listing().hidden; as hidden) {
+          <p class="rf-note rf-more">{{ i18n.t('apps.remoteFiles.moreRows', { count: hidden }) }}</p>
+        }
+      } @else {
+        <p class="rf-empty">
+          {{ i18n.t(filtering() ? 'apps.remoteFiles.noMatches' : 'apps.remoteFiles.notIndexed') }}
+        </p>
+      }
+    }
+  </div>
+
+  <section class="rf-detail scroll" [attr.aria-label]="i18n.t('apps.remoteFiles.details')" data-remote-files-detail>
+    @if (selected(); as entry) {
+      <h2 class="rf-file">{{ entry.path }}</h2>
+      <dl class="rf-meta">
+        <dt>{{ i18n.t('apps.remoteFiles.size') }}</dt>
+        <dd>{{ sizeOf(entry.size) }}</dd>
+        <dt>{{ i18n.t('apps.remoteFiles.modified') }}</dt>
+        <dd>{{ dateOf(entry.mtime) }}</dd>
+      </dl>
+      @if (noteOf(entry); as note) {
+        <p class="rf-note" data-remote-files-inert>{{ i18n.t('apps.remoteFiles.notOperable') }} · {{ note }}</p>
+      } @else {
+        <div class="rf-actions">
+          <button
+            class="btn"
+            [disabled]="!session.connected()"
+            (click)="copyToDownloads(entry)"
+            tabindex="0"
+            type="button"
+          >
+            {{ i18n.t('apps.remoteFiles.copyToDownloads') }}
+          </button>
+          <button
+            class="btn"
+            #copyButton
+            [disabled]="!session.connected()"
+            (click)="copyTo(entry, copyButton)"
+            tabindex="0"
+            type="button"
+          >
+            {{ i18n.t('apps.remoteFiles.copyTo') }}
+          </button>
+        </div>
+        <form class="rf-remote-copy" (submit)="$event.preventDefault(); copyOnRemote(entry)">
+          <fieldset>
+            <legend>{{ i18n.t('apps.remoteFiles.remoteCopy') }}</legend>
+            <label>
+              {{ i18n.t('apps.remoteFiles.remoteDestination') }}
+              <select #destination (change)="remoteDestination.set(destination.value)" tabindex="0">
+                @for (path of directories(); track path) {
+                  <option [selected]="remoteDestination() === path" [value]="path">
+                    {{ destinationLabel(entry.root, path) }}
+                  </option>
+                }
+              </select>
+            </label>
+            <button class="btn" [disabled]="!session.connected()" tabindex="0" type="submit">
+              {{ i18n.t('apps.remoteFiles.remoteCopyAction') }}
+            </button>
+          </fieldset>
+        </form>
+      }
+    } @else if (selectedItem(); as item) {
+      <h2 class="rf-file" data-remote-files-folder>{{ item.path || rootName(item.root) }}</h2>
+      <p class="rf-note">{{ i18n.t('apps.remoteFiles.folderDetails') }}</p>
+    } @else {
+      <p class="rf-empty">{{ i18n.t('apps.remoteFiles.selectFile') }}</p>
+    }
+    @if (organizable() && selectedItem(); as item) {
+      <app-remote-files-organize
+        [connected]="session.connected()"
+        [directories]="folderDirectories()"
+        [item]="item"
+        [rootName]="rootName(item.root)"
+        [session]="session"
+        [transfers]="transfers"
+        (changed)="operation.set($event)"
+        (followRow)="follow($event)"
+      />
+    }
+    @if (operationText(); as text) {
+      <p
+        class="rf-note"
+        [attr.role]="operation()?.state === 'failed' ? 'alert' : 'status'"
+        [class.rf-alert]="operation()?.state === 'failed'"
+        data-remote-files-op
+      >
+        {{ text }}
+      </p>
+    }
+    @if (selected(); as entry) {
+      @if (!noteOf(entry)) {
+        <div
+          class="rf-preview"
+          [attr.aria-busy]="preview()?.loading === true"
+          [attr.aria-label]="i18n.t('apps.remoteFiles.preview', { name: entry.path })"
+          data-remote-files-preview
+          role="region"
+          tabindex="0"
+        >
+          @if (preview(); as state) {
+            @if (state.loading) {
+              <p class="rf-note">{{ i18n.t('apps.remoteFiles.previewLoading') }}</p>
+            } @else {
+              @switch (state.preview.kind) {
+                @case ('text') {
+                  @if (state.preview.kind === 'text' && state.preview.text) {
+                    <pre data-remote-files-text>{{ state.preview.text }}</pre>
+                  } @else {
+                    <p class="rf-note">{{ i18n.t('apps.remoteFiles.preview.empty') }}</p>
+                  }
+                }
+                @case ('binary') {
+                  <p class="rf-note" data-remote-files-placeholder="binary">
+                    {{ i18n.t('apps.remoteFiles.preview.binary') }}
+                  </p>
+                }
+                @case ('tooLarge') {
+                  <p class="rf-note" data-remote-files-placeholder="tooLarge">
+                    {{ i18n.t('apps.remoteFiles.preview.tooLarge') }}
+                  </p>
+                }
+                @case ('error') {
+                  @if (state.preview.kind === 'error') {
+                    <p class="rf-alert" [attr.data-error]="state.preview.code" role="alert">
+                      {{ i18n.t('apps.remoteFiles.preview.failed', { reason: reason(state.preview.code) }) }}
+                    </p>
+                  }
+                }
+              }
+            }
+          } @else {
+            <p class="rf-note">{{ i18n.t('apps.remoteFiles.previewOffline') }}</p>
+          }
+        </div>
+      }
+    }
+  </section>
+</div>
+
+<section
+  class="rf-transfers scroll"
+  [attr.aria-label]="i18n.t('apps.remoteFiles.transfers')"
+  data-remote-files-transfers
+>
+  <h2>{{ i18n.t('apps.remoteFiles.transfers') }}</h2>
+  @if (transfers.items().length) {
+    <ul role="list">
+      @for (transfer of transfers.items(); track transfer.id) {
+        @let name = transferName(transfer);
+        <li class="rf-transfer" [attr.data-remote-transfer]="transfer.id" [attr.data-status]="transfer.status">
+          <div class="rf-transfer-head">
+            <span class="rf-transfer-name" [id]="'rf-transfer-' + transfer.id">{{ name }}</span>
+            <span class="rf-note">
+              {{ i18n.t(`apps.remoteFiles.transfer.${transfer.kind}`) }}
+              · {{ transfer.result ?? transfer.destination }}
+            </span>
+          </div>
+          @if (transfers.progress().get(transfer.id); as progress) {
+            <progress
+              [attr.aria-label]="i18n.t('apps.remoteFiles.transfer.progress', { name })"
+              [max]="progress.total || 1"
+              [value]="progress.done"
+            ></progress>
+          }
+          <p class="rf-transfer-status" [class.rf-alert]="transfer.status === 'failed'">{{ statusOf(transfer) }}</p>
+          @if (transfer.zeroTransfer && transfer.status === 'done') {
+            <p class="rf-note" data-remote-files-zero-transfer>
+              {{
+                i18n.t(
+                  transfer.kind === 'upload' ?
+                    'apps.remoteFiles.transfer.zeroUpload'
+                  : 'apps.remoteFiles.transfer.zeroTransfer'
+                )
+              }}
+            </p>
+          }
+          <div class="rf-transfer-actions">
+            @if (transfer.status === 'running') {
+              <button
+                class="btn"
+                [attr.aria-describedby]="'rf-transfer-' + transfer.id"
+                (click)="transfers.cancel(transfer.id)"
+                tabindex="0"
+                type="button"
+              >
+                {{ i18n.t('apps.remoteFiles.transfer.cancel') }}
+              </button>
+            } @else {
+              @if (transfer.status !== 'done') {
+                <button
+                  class="btn"
+                  [attr.aria-describedby]="'rf-transfer-' + transfer.id"
+                  [disabled]="!session.connected()"
+                  (click)="transfers.retry(transfer)"
+                  tabindex="0"
+                  type="button"
+                >
+                  {{ i18n.t('apps.remoteFiles.transfer.retry') }}
+                </button>
+              } @else if (transfer.kind === 'download') {
+                <button
+                  class="btn"
+                  [attr.aria-describedby]="'rf-transfer-' + transfer.id"
+                  (click)="reveal(transfer)"
+                  tabindex="0"
+                  type="button"
+                >
+                  {{ i18n.t('apps.remoteFiles.transfer.reveal') }}
+                </button>
+              }
+              <button
+                class="btn"
+                [attr.aria-describedby]="'rf-transfer-' + transfer.id"
+                (click)="transfers.dismiss(transfer.id)"
+                tabindex="0"
+                type="button"
+              >
+                {{ i18n.t('apps.remoteFiles.transfer.dismiss') }}
+              </button>
+            }
+          </div>
+        </li>
+      }
+    </ul>
+  } @else {
+    <p class="rf-note">{{ i18n.t('apps.remoteFiles.transfers.empty') }}</p>
+  }
+</section>

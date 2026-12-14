@@ -114,6 +114,18 @@ node aiao-desktop/gateway/operator-cli.mjs
 
 运行 `pnpm nx run aiao-desktop:gateway-shell-browser-test` 验证正式构建。提供上述 Docker 变量后，该命令同时检验真实 PTY、尺寸、中断和本机时延，并通过 `docker` CLI 核对旧容器在网关重启时已经回收。`pnpm nx run aiao-desktop:gateway-shell-verify` 可直接检验网关与 Docker。
 
+### 远程文件
+
+[ADESK-US-219](../requirements/stories/application/ADESK-US-219-remote-files.md) 的网关侧（[D-35](../requirements/decisions.md#d-35远程文件管理的协议与授权边界)）。在目标机器设置 `AIAO_FILES_ROOTS` 为一个或多个逗号分隔的绝对目录；未设置时回退 `AIAO_CODING_WORKTREE`，再回退 `AIAO_OVERLAY_WORKTREE`，都没有就不开放。只开放远程文件时可以省略模型凭据，配对用网关显示的一次性配对码。启用后 `ready` 帧带 `files: true`。
+
+- 索引：`files_index { requestId, since?, limit? }` 返回 `{ cursor, reset, more, truncated, roots, upserts, removals }`。不带游标或游标来自别的网关进程时 `reset: true`，桌面应先清掉这个网关的旧索引。目录变化后网关推送 `files_changed { cursor }`；监听漏掉的变化按 10 秒一次的快照比对补上。推送以游标是否前进为准：某个客户端先拉增量、变化已记进快照时，其余已连接的客户端仍会收到推送。
+- 读：`files_stat { root, path }` 返回大小、修改时间、版本与 SHA-256；`files_read { root, path, version, offset, length }` 单次不超过 64 KiB，按版本校验。读族不经确认。
+- 写：`files_copy { root, path, version, destination }` 先推送 `files_confirm`，桌面回 `files_decision { id, allow }`，60 秒没有回答视为拒绝；允许后推送 `files_progress`，完成时回 `files_copied { path }`，重名按 Finder 规则追加序号，绝不覆盖。`files_cancel { requestId }` 取消挂起的确认或进行中的复制。
+- 整理：`files_mkdir { root, parent, name }`、`files_rename { root, path, version?, name }`、`files_move { root, path, version?, destination }`、`files_delete { root, path, version? }` 先核对（文件要带 `files_stat` 读到的版本，目录不带；版本不符回 `conflict`，名字已被占用回 `exists`），再推送确认卡，完成回 `files_done { path }`。删除确认卡带 `entry` 与文件大小或文件夹条目数；文件夹子树里有受保护或敏感的名字时整个拒绝。网关不建回收站。
+- 上传：`files_upload { root, destination, name, size, hash, replace? }`（不超过 256 MiB）先核对目标并按大小与 SHA-256 在授权目录里找同内容文件，再推送确认卡；命中时直接复制并回 `files_uploaded { path, deduped: true }`，否则回 `files_upload_ready`，桌面按偏移顺序发 `files_upload_chunk { offset, data }`（解码后单块不超过 24 KiB），网关逐块回 `files_upload_ack { written }`，收满后校验长度与摘要才落盘。`replace` 为读到的版本时原子替换同名文件，否则重名按 Finder 规则改名。取消、乱序块或 60 秒收不到新块都放弃并删掉临时文件。
+- 拒绝：`.git`、`.ssh`、凭据与密钥文件等受保护或敏感的名字不出现在索引里；符号链接、硬链接与特殊文件标为不可操作；越界、链接或过期版本一律返回 `files_error { error: refused | missing | conflict }`，裁决在网关进行，不依赖界面。
+- 桌面侧：内置应用「远程文件」（`apps/web/src/app/apps/remote-files/`）。索引、传输任务与经手内容存在独立的本地库 `<桌面库名>-remote-files-v1`，不进 Finder 投影与桌面备份。`pnpm nx run aiao-desktop:gateway-files-browser-test` 对正式桌面构建跑 Chromium 回归：登记只授 Files 的目标、键盘浏览、预览占位、复制到「下载」并经 Finder 取回核对字节、同内容免传、确认卡拒绝与允许、增量更新、刷新后恢复与中断任务重试，冻结索引下的 conflict / refused / missing 原因、无授权目录与 zh-CN 文案，以及整理、上传、覆盖、删除与掐断连接后的重连补齐；含两次 axe 扫描，页面出现未捕获异常即失败。
+
 ### 局域网延迟测量
 
 在采样窗口前后各请求八次已授权的 `GET /session`。浏览器记录发出和收到响应的 Unix 毫秒值，从响应头 `Aiao-Gateway-Time` 读取网关时间。用「网关时间减浏览器收到时间」与「网关时间减浏览器发出时间」作为偏差区间，每侧再留 1 ms 取整量，分别取前、后各八次的区间交集。前后区间不相交时，这轮样本需要重采。取前后两个上界中较大的值，修正网关事件到浏览器显示的时延，连续采集 30 次，按第 29 个排序值核对 P95 门槛。保留每次校时与事件时间戳，由同一浏览器采集终点。

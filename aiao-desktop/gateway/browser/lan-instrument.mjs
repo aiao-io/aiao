@@ -7,6 +7,8 @@ import { createInterface } from 'node:readline';
 import { Transform } from 'node:stream';
 import { OVERLAY_HOST_SEND_CHANNEL } from '../chat-socket.mjs';
 import { connectDockerShell } from '../docker-shell-runtime.mjs';
+import { FILES_CONFIRM_CHANNEL } from '../files-channel.mjs';
+import { filesIndex, filesRoots } from '../files-index.mjs';
 import { startGateway } from '../loopback.mjs';
 import { operatorWorkspace } from '../operator-workspace.mjs';
 import { modelBase } from '../operator.mjs';
@@ -21,6 +23,7 @@ import { tlsListenerOptions } from '../tls-listener.mjs';
  * 额外环境变量：
  *   LAN_TS_PORT    时间戳端点端口（默认 4601，随网关监听 B 机指定接口，仅内网验收使用）
  *   LAN_EDIT_FILE  编辑驱动写入的工作树文件名（默认 edit.txt）
+ *   AIAO_FILES_ROOTS 远程文件的授权目录（逗号分隔，默认回显工作树），US-219 AC#14 的确认卡延迟段用
  * 端点：
  *   GET  /events    SSE，每行一个 JSON 事件（B 机时间戳）
  *   POST /edit      {"text":"..."} 覆写工作树里的 LAN_EDIT_FILE
@@ -157,7 +160,12 @@ async function main() {
   const shell = socketPath || imageId ? { socketPath, imageId } : undefined;
   const { stdin: input, stdout: output } = process;
   if (!input.isTTY || !output.isTTY) throw new Error('Run the gateway in an interactive terminal without redirects.');
-  if (!apiKey && !shell) throw new Error('Set ANTHROPIC_API_KEY in the operator terminal.');
+  if (!overlayRoot) throw new Error('Set AIAO_OVERLAY_WORKTREE for the LAN acceptance kit.');
+  const roots = process.env.AIAO_FILES_ROOTS?.split(',')
+    .map(path => path.trim())
+    .filter(Boolean) ?? [overlayRoot];
+  const files = await filesIndex(await filesRoots(roots));
+  /* 没有模型凭据也没有隔离 shell 时只开远程文件：A 机只能跑 files 段，其余段会报 coding_disabled。 */
 
   const hub = eventHub();
   const editFile = process.env.LAN_EDIT_FILE ?? 'edit.txt';
@@ -170,12 +178,13 @@ async function main() {
   channel('aiao.desktop.gateway.file-permission').subscribe(event =>
     hub.publish({ kind: 'file-permission', at: now(), event })
   );
+  channel(FILES_CONFIRM_CHANNEL).subscribe(event => hub.publish({ kind: 'files-confirm', at: now(), event }));
   const shellRuntime = shell && instrumentShell(await connectDockerShell(shell), hub.publish);
 
   let gateway;
   let workspace;
   if (!apiKey) {
-    gateway = await startGateway(origin, { shellRuntime, codingDisabled: true }, tls);
+    gateway = await startGateway(origin, { shellRuntime, files, codingDisabled: true }, tls);
   } else {
     workspace = await operatorWorkspace(origin, historyRoot);
     const { directory } = workspace;
@@ -194,7 +203,15 @@ async function main() {
       const capture = overlayRoot ? instrumentCapture(overlayCapture(overlayRoot), hub.publish) : undefined;
       const started = await startGateway(
         origin,
-        { cwd: directory, env, readRepository, capture, shellRuntime, historyRetained: historyRoot !== undefined },
+        {
+          cwd: directory,
+          env,
+          readRepository,
+          capture,
+          shellRuntime,
+          files,
+          historyRetained: historyRoot !== undefined
+        },
         tls
       );
       let closing;
@@ -204,7 +221,6 @@ async function main() {
       throw error;
     }
   }
-  if (!overlayRoot) throw new Error('Set AIAO_OVERLAY_WORKTREE for the LAN acceptance kit.');
   const timestamps = await startTimestampServer(hub, {
     overlayRoot,
     editFile,
@@ -238,6 +254,7 @@ async function main() {
     terminal.close();
     input.pause();
     await gateway.close();
+    files.close();
     await timestamps[Symbol.asyncDispose]();
   }
 }

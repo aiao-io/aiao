@@ -61,12 +61,20 @@ describe('应用登记表', () => {
       ids.filter(id => DESKTOP_APP_MANIFESTS[id as keyof typeof DESKTOP_APP_MANIFESTS].kind === kind);
     expect(byKind('system')).toEqual(['launchpad', 'trash']);
     expect(byKind('web')).toEqual(['vscode']);
-    expect(byKind('builtin')).toHaveLength(34);
+    expect(byKind('builtin')).toHaveLength(35);
     expect(DESKTOP_APP_MANIFESTS.coding).toMatchObject({
       kind: 'builtin',
       single: true,
       name: 'cladue',
       icon: 'app-cladue'
+    });
+    expect(DESKTOP_APP_MANIFESTS['remote-files']).toMatchObject({
+      kind: 'builtin',
+      single: true,
+      nameKey: 'apps.remoteFiles.name',
+      icon: 'app-remote-files',
+      showInApplications: true,
+      defaultPinned: false
     });
   });
 

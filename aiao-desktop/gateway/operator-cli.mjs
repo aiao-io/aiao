@@ -30,6 +30,9 @@ async function main() {
     pairingCode: model.pairingCode,
     codingRoot: process.env.AIAO_CODING_WORKTREE,
     overlayRoot: process.env.AIAO_OVERLAY_WORKTREE,
+    filesRoots: process.env.AIAO_FILES_ROOTS?.split(',')
+      .map(path => path.trim())
+      .filter(Boolean),
     models: choices.models,
     efforts: choices.efforts,
     shell

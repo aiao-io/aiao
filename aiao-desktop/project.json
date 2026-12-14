@@ -50,7 +50,12 @@
     "gateway-lan-latency": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": [{ "projects": ["aiao-desktop-web"], "target": "build" }],
+      "dependsOn": [
+        {
+          "projects": ["aiao-desktop-web"],
+          "target": "build"
+        }
+      ],
       "options": {
         "cwd": "aiao-desktop",
         "command": "node gateway/browser/lan-latency.mjs"
@@ -59,7 +64,12 @@
     "gateway-lan-echo": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": [{ "projects": ["aiao-desktop-web"], "target": "build" }],
+      "dependsOn": [
+        {
+          "projects": ["aiao-desktop-web"],
+          "target": "build"
+        }
+      ],
       "options": {
         "cwd": "aiao-desktop",
         "command": "node gateway/browser/overlay-host/lan-echo.mjs"
@@ -76,10 +86,29 @@
     "gateway-shell-browser-test": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": [{ "projects": ["aiao-desktop-web"], "target": "build" }],
+      "dependsOn": [
+        {
+          "projects": ["aiao-desktop-web"],
+          "target": "build"
+        }
+      ],
       "options": {
         "cwd": "aiao-desktop",
         "command": "node --test --test-concurrency=1 gateway/browser/remote-terminal.spec.mjs"
+      }
+    },
+    "gateway-files-browser-test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["aiao-desktop-web"],
+          "target": "build"
+        }
+      ],
+      "options": {
+        "cwd": "aiao-desktop",
+        "command": "node --test --test-concurrency=1 gateway/browser/remote-files.spec.mjs"
       }
     },
     "audit-secrets": {
@@ -160,7 +189,10 @@
           "projects": ["aiao-desktop-e2e"],
           "target": "e2e-aiao-code-files"
         },
-        { "projects": ["aiao-desktop-gateway"], "target": "browser-test" },
+        {
+          "projects": ["aiao-desktop-gateway"],
+          "target": "browser-test"
+        },
         "gateway-browser-test",
         "gateway-overlay-recovery-test",
         "gateway-overlay-host-test"
@@ -282,7 +314,12 @@
     "gateway-overlay-recovery-test": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": [{ "projects": ["aiao-desktop-web"], "target": "build" }],
+      "dependsOn": [
+        {
+          "projects": ["aiao-desktop-web"],
+          "target": "build"
+        }
+      ],
       "options": {
         "cwd": "aiao-desktop",
         "command": "node --test --test-concurrency=1 gateway/browser/overlay-*.check.mjs"
@@ -305,7 +342,12 @@
     "gateway-projects-browser-test": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": [{ "projects": ["aiao-desktop-web"], "target": "build" }],
+      "dependsOn": [
+        {
+          "projects": ["aiao-desktop-web"],
+          "target": "build"
+        }
+      ],
       "options": {
         "cwd": "aiao-desktop",
         "command": "node --test gateway/browser/projects.spec.mjs"

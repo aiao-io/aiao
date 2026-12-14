@@ -22,6 +22,7 @@ Aiao Desktop 作为本地控制面和仿真显示面，让用户在当前桌面�
 - [ ] 提供连接远程 Claude Code 的客户端应用：聊天式界面、实时状态（思考/工具调用/token）、权限确认与会话管理（[ADESK-US-213](../stories/application/ADESK-US-213-remote-coding-client.md)）。
 - [ ] 仅向本地回显远程工作区未提交变更，git 提交后清理 overlay 数据（[ADESK-US-214](../stories/application/ADESK-US-214-working-tree-overlay-sync.md)）。
 - [ ] 在桌面 Terminal 里连接远程目标执行命令，与客户端、编辑器回显共同组成远程控制面（[ADESK-US-215](../stories/application/ADESK-US-215-remote-terminal.md)）。
+- [ ] 在桌面浏览、预览、复制与整理授权远程目录里的文件（[ADESK-US-219](../stories/application/ADESK-US-219-remote-files.md)）。
 
 ## 故事
 
@@ -33,11 +34,12 @@ Aiao Desktop 作为本地控制面和仿真显示面，让用户在当前桌面�
 - [ADESK-US-215 远程终端](../stories/application/ADESK-US-215-remote-terminal.md) (High)
 - [ADESK-US-217 cladue 设置与退出](../stories/application/ADESK-US-217-cladue-settings-and-quit.md) (High)
 - [ADESK-US-218 cladue 记住配对](../stories/application/ADESK-US-218-cladue-remember-pairing.md) (Medium)
+- [ADESK-US-219 远程文件管理：浏览、操作与复制](../stories/application/ADESK-US-219-remote-files.md) (High)
 
 ## 非目标
 
 - 当前浏览器版或 PWA 自动获得远程执行能力。
 - 把任意公网地址或未知机器变成无需授权的远程代理。
 - 像素级复制整台远程操作系统桌面，以及音频、摄像头、USB 和操作系统级设备转发。
-- 把远程应用数据自动写入本地虚拟磁盘、桌面备份或本地应用数据库（[ADESK-US-214](../stories/application/ADESK-US-214-working-tree-overlay-sync.md) 的未提交变更 overlay 同步除外：overlay 集合只同步元数据 + 外置载荷，不进入 Finder 虚拟磁盘投影与桌面备份，提交后清理；经 US-413 通道注入工作台会话的未提交改动按该会话的存储与备份语义处理）。
+- 把远程应用数据自动写入本地虚拟磁盘、桌面备份或本地应用数据库（[ADESK-US-214](../stories/application/ADESK-US-214-working-tree-overlay-sync.md) 的未提交变更 overlay 同步除外：overlay 集合只同步元数据 + 外置载荷，不进入 Finder 虚拟磁盘投影与桌面备份，提交后清理；经 US-413 通道注入工作台会话的未提交改动按该会话的存储与备份语义处理；[ADESK-US-219](../stories/application/ADESK-US-219-remote-files.md) 的远程文件索引、去重与任务集合存本地 RxDB 但不进 Finder 投影与备份，只有用户显式复制到本地的文件才是普通 Finder 文件）。
 - 为远程机器提供 root、管理员或超出应用授权范围的隐式权限。

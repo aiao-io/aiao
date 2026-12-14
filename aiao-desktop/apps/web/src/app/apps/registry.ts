@@ -31,6 +31,7 @@ const BUILTIN_LOADERS: Readonly<Record<BuiltinAppId, AppLoader>> = {
   github: loadGithubApp,
   coding: () => import('./coding/coding').then(m => m.RemoteCodingApp),
   'local-chat': () => import('./local-chat/local-chat').then(m => m.LocalChatApp),
+  'remote-files': () => import('./remote-files/remote-files').then(m => m.RemoteFilesApp),
   calculator: () => import('./calculator/calculator').then(m => m.CalculatorApp),
   about: () => import('./about/about').then(m => m.AboutApp),
   textedit: () => import('./textedit/textedit').then(m => m.TextEditApp),

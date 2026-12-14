@@ -5,7 +5,7 @@ status: In Progress
 priority: High
 epic: ADESK-EPIC-006
 created: 2026-11-22
-updated: 2026-12-03
+updated: 2026-12-14
 tags: [application, remote, simulator, scheduler, claude, finder, network]
 dependsOn: [ADESK-US-201, ADESK-US-202, ADESK-US-206, ADESK-US-207]
 capabilities: []
@@ -41,7 +41,7 @@ capabilities: []
 | ---- | ------------------------------------ | --------------- | ------------------------------ | ---- |
 | A    | 远程目标登记、能力声明与连接会话底座 | AC#1～AC#4 通过 | US-201、US-202、US-206、US-207 | ⚠️   |
 
-后续阶段沿用原场景边界：远程 Finder 只读取授权目录及用户选中的文件；远程网络结果要标明目标和出口；同会话操作按序，重连不重放已确认的不可逆操作。需要实际远程目标的行为证据，阶段 A 的登记或本机网关测试不能替代。Claude 会话单独由 US-213 验收。
+远程文件的浏览与复制已另立 [ADESK-US-219](ADESK-US-219-remote-files.md)，本故事只为它补 `files` 能力声明与登记勾选。后续阶段沿用原场景边界：远程 Finder 只读取授权目录及用户选中的文件；远程网络结果要标明目标和出口；同会话操作按序，重连不重放已确认的不可逆操作。需要实际远程目标的行为证据，阶段 A 的登记或本机网关测试不能替代。Claude 会话单独由 US-213 验收。
 
 ## 验收标准
 

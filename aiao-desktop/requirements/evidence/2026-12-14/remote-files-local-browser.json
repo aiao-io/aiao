@@ -1,0 +1,80 @@
+{
+  "dateLocal": "2026-12-14",
+  "story": "ADESK-US-219",
+  "stage": "A（本机档）",
+  "source": "开发分支：main 2d0224ad2 + 当时未合并的 PR #286（安装版引擎自检）+ 本功能改动；PR 分支只含本功能改动",
+  "command": "pnpm nx run aiao-desktop:gateway-files-browser-test",
+  "environment": {
+    "os": "macOS 27.2.1",
+    "node": "v26.12.0",
+    "playwright": "1.66.0",
+    "browser": "Chromium 160.0.8195.19",
+    "desktopBuild": "aiao-desktop-web:build（正式构建，严格模板检查通过）",
+    "gateway": "回环网关（startLoopback）+ filesIndex（临时授权目录）"
+  },
+  "method": "在本机 Chromium 打开正式构建，经「设置 → 远程目标」登记只授 Files 的目标，再打开「远程文件」配对连接。授权目录是临时目录：普通文件、子目录、8 字节二进制、630 KB 文本，以及 .ssh/、.env、api-token.txt（应隐藏）、符号链接、FIFO 与一对硬链接（应标为不可操作）。测试一的网关去抖 100 ms，验证实时增量；测试二的网关去抖与兜底轮询都设为 10 分钟，桌面拿到索引后网关不再推送变化，用来制造「界面以为还是旧版本」的请求。",
+  "runs": [
+    {
+      "run": 1,
+      "tests": [
+        {
+          "name": "浏览、预览、复制到本机与去重、远程复制经确认卡、刷新后恢复",
+          "passed": true,
+          "ms": 8756
+        },
+        {
+          "name": "版本、链接与缺失的拒绝原因；无授权目录；zh-CN",
+          "passed": true,
+          "ms": 4017
+        }
+      ]
+    },
+    {
+      "run": 2,
+      "tests": [
+        {
+          "name": "浏览、预览、复制到本机与去重、远程复制经确认卡、刷新后恢复",
+          "passed": true,
+          "ms": 8794
+        },
+        {
+          "name": "版本、链接与缺失的拒绝原因；无授权目录；zh-CN",
+          "passed": true,
+          "ms": 4047
+        }
+      ]
+    },
+    {
+      "run": 3,
+      "tests": [
+        {
+          "name": "浏览、预览、复制到本机与去重、远程复制经确认卡、刷新后恢复",
+          "passed": true,
+          "ms": 8628
+        },
+        {
+          "name": "版本、链接与缺失的拒绝原因；无授权目录；zh-CN",
+          "passed": true,
+          "ms": 4014
+        }
+      ]
+    }
+  ],
+  "acceptance": {
+    "AC1": "目录树顶层为授权目录名，展开后依次为 docs、big.log、image.bin、link.txt（Symbolic link）、pipe（Special file）、plain.txt、report.txt、twin1.txt / twin2.txt（File with multiple hard links）；.ssh、.env、api-token.txt 不出现。网关不开 files 能力时状态为「这个网关没有开放授权目录，文件管理不可用。」，目录树不渲染。",
+    "AC2": "远程新增 notes/todo.txt、追加 report.txt、删除 docs/guide.md 后，树按游标更新：新目录与文件出现、删除的行消失、report.txt 只有一行；选中的 report.txt 按新版本重新预览为两行原文。",
+    "AC3": "report.txt、docs/guide.md 按原文预览；image.bin 显示二进制占位与「8 bytes」；big.log 显示超限占位与「630 KB」；符号链接显示「Not available for file operations · Symbolic link」且没有复制入口。",
+    "AC4": "「Copy to Downloads」落成 Users/stevejobs/Downloads/report.txt，经 Finder 的「Download File」取回的字节与远程原文一致；传输行显示完成状态与结果路径，「Show in Finder」在 Finder 里选中该文件。回环上 630 KB 以内的拉取在点到「取消」之前就结束，进度上报与下一块之前生效的取消由传输单测覆盖；失败原因与重试见 AC7、AC8。",
+    "AC5": "再次复制同一内容：结果为「report 2.txt」，任务注明复用本机副本、未经网关传字节（复用前对本地文件重算 SHA-256 与远程摘要一致）；在 Finder 用 ⌘⌫ 删掉该副本后再复制，改为重新拉取。",
+    "AC6": "远程复制先弹确认卡并取得焦点，文案「Copy “report.txt” (14 bytes) to “docs”?」；Esc 拒绝后任务为「Failed: declined on the confirmation card」，远程没有 docs/report.txt；允许后生成 docs/report.txt，同目录复制生成「report 2.txt」，内容与原文一致。",
+    "AC7": "索引冻结后：追加 docs/guide.md 再预览 → conflict「无法预览：文件已变化，等索引更新后重试」；plain.txt 换成指向 /etc/hosts 的符号链接再预览 → refused「无法预览：网关拒绝了这个路径」（界面仍以为是普通文件，越界由网关裁决）；删除 image.bin 后预览 → missing，复制到「下载」→「失败：文件已不存在」。",
+    "AC8": "确认卡等待中的远程复制在刷新桌面后标为「Interrupted. Retry to start it again.」；窗口恢复后自动选回上次的目标、不连网关即显示保存的索引（含刷新前的增量）与「Failed: declined on the confirmation card」任务；重新配对后重试中断任务并允许，生成 todo.txt。",
+    "AC9": "只用键盘：过滤框 ↓ 进入树、→ 展开、↓ 移动、Enter 预览、← 回上级与收起；确认卡出现即取得焦点，Esc 拒绝；不可操作条目的说明经 aria-describedby 读出；axe 扫描（树、详情、传输列表与确认卡同屏）0 违规；zh-CN 下登记、连接、状态与原因文案均为中文。"
+  },
+  "relatedChecks": {
+    "webUnit": "aiao-desktop-web:test 270 个文件 3403 条全部通过（含远程文件会话 9、传输 9、目录树 5、预览 4、写本地 3，以及中英目录覆盖门禁）",
+    "gatewayUnit": "aiao-desktop:gateway-test 172 条全部通过，覆盖率门禁通过；新增回归：别的客户端先拉增量后，去抖到期仍通知订阅者（旧实现 5 秒内无通知）",
+    "axeViolations": 0
+  },
+  "notCovered": "阶段 B（局域网档登记目标接入、断线补齐的异机验证、上传、重命名/移动/新建/删除、确认卡延迟 P95）不在本次范围。"
+}

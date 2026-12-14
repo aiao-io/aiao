@@ -480,6 +480,20 @@ export const DESKTOP_APP_MANIFESTS = {
     minH: 340,
     single: true
   },
+  'remote-files': {
+    id: 'remote-files',
+    name: 'Remote Files',
+    nameKey: 'apps.remoteFiles.name',
+    icon: 'app-remote-files',
+    kind: 'builtin',
+    bundleId: 'io.aiao.desktop.remote-files',
+    ...preinstalled,
+    w: 980,
+    h: 640,
+    minW: 640,
+    minH: 400,
+    single: true
+  },
   saltline: {
     id: 'saltline',
     name: '几猫3A大作',

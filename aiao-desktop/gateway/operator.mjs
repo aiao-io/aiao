@@ -2,6 +2,7 @@ import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { codingWorktree } from './coding-worktree.mjs';
 import { connectDockerShell } from './docker-shell-runtime.mjs';
+import { filesIndex, filesRoots as resolveFilesRoots } from './files-index.mjs';
 import { startGateway } from './loopback.mjs';
 import { operatorWorkspace } from './operator-workspace.mjs';
 import { overlayCapture } from './overlay-capture.mjs';
@@ -38,20 +39,31 @@ export async function operatorGateway(
     loopbackPort,
     shell,
     models,
-    efforts
+    efforts,
+    filesRoots
   } = {}
 ) {
   if (apiKey && authToken) throw new Error('Set only one of ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN.');
   const coding = Boolean(apiKey || authToken);
-  if (!coding && !shell) throw new Error('Set ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN in the operator terminal.');
+  if (!coding && !shell && !filesRoots?.length)
+    throw new Error('Set ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN in the operator terminal.');
   if (projectsRoot && (codingRoot || overlayRoot)) throw new Error('Select a projects root or a single worktree.');
   const endpoint = coding ? modelBase(baseUrl) : undefined;
   const worktree = coding && codingRoot ? await codingWorktree(codingRoot) : undefined;
   if (worktree && overlayRoot && (await realpath(codingRoot)) !== (await realpath(overlayRoot)))
     throw new Error('Coding and overlay must use the same worktree');
   const shellRuntime = shell && (await connectDockerShell(shell));
-  if (!coding) return startGateway(origin, { shellRuntime, codingDisabled: true, pairingCode }, tls);
-  const options = { shellRuntime, pairingCode, loopbackPort, historyRetained: historyRoot !== undefined };
+  /* ADESK-US-219（D-35）：远程文件只开放显式授权的目录；未设置时回退编码工作树，再回退回显工作树。 */
+  const filesPaths = filesRoots?.length ? filesRoots : [codingRoot ?? overlayRoot].filter(Boolean);
+  const files = filesPaths.length ? await filesIndex(await resolveFilesRoots(filesPaths)) : undefined;
+  const withFiles = gateway => {
+    if (!files) return gateway;
+    let closing;
+    return { ...gateway, close: () => (closing ??= gateway.close().finally(() => files.close())) };
+  };
+  if (!coding)
+    return withFiles(await startGateway(origin, { shellRuntime, codingDisabled: true, pairingCode, files }, tls));
+  const options = { shellRuntime, pairingCode, loopbackPort, historyRetained: historyRoot !== undefined, files };
   async function openWorkspace(worktree, overlayRoot, projectId) {
     const workspace = await operatorWorkspace(origin, historyRoot, worktree?.selected, projectId, transcriptRoot);
     const { directory, projectName, transcriptDirectory } = workspace;
@@ -99,7 +111,7 @@ export async function operatorGateway(
         return workspace;
       }
     };
-    const gateway = await startGateway(origin, { ...options, projects }, tls);
+    const gateway = withFiles(await startGateway(origin, { ...options, projects }, tls));
     let closing;
     return {
       ...gateway,
@@ -117,7 +129,7 @@ export async function operatorGateway(
   const workspace = await openWorkspace(worktree, overlayRoot);
   try {
     const { close, ...context } = workspace;
-    const gateway = await startGateway(origin, { ...options, ...context }, tls);
+    const gateway = withFiles(await startGateway(origin, { ...options, ...context }, tls));
     let closing;
     return {
       ...gateway,

@@ -27,7 +27,12 @@ export class CodingEnvironmentDialog {
 
   protected readonly coding = useCodingI18n();
   protected readonly i18n = useTargetCatalog();
-  protected readonly capKeys = { coding: 'targets.coding', terminal: 'targets.terminal', overlay: 'targets.overlay' };
+  protected readonly capKeys = {
+    coding: 'targets.coding',
+    terminal: 'targets.terminal',
+    overlay: 'targets.overlay',
+    files: 'targets.files'
+  } satisfies Record<(typeof TARGET_CAPABILITIES)[number], string>;
   protected readonly capabilities = TARGET_CAPABILITIES;
   protected readonly adding = signal(false);
   protected readonly saving = signal(false);

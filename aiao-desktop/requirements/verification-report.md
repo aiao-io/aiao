@@ -1,5 +1,15 @@
 # Aiao Desktop 验收台账
 
+## 2026-12-14 US-219 远程文件阶段 A（本机档）
+
+在开发分支（main `2d0224ad2` 加当时未合并的 #286 与本功能改动）上，本机 macOS 27.2.1（Node 26.12.0，Playwright 1.66.0，Chromium 160.0.8195.19）对正式 Web 构建运行 `pnpm nx run aiao-desktop:gateway-files-browser-test`，连跑 **3 轮 2/2 全部通过**。用例在「设置」登记只授 Files 的回环网关目标后打开新的内置应用「远程文件」：键盘进入目录树（敏感名不出现，符号链接、FIFO 与硬链接带不可操作说明）、文本原文与二进制 / 超限占位、复制到「下载」并经 Finder「下载文件」取回核对字节、同内容再复制不经网关传字节（复用前重算 SHA-256）且本地副本删掉后改为重新拉取、远程复制的确认卡 Esc 拒绝与允许（同目录按 Finder 规则改名）、远程增删改后按游标增量更新、刷新桌面后保存的索引与失败原因仍在且等待确认的任务标为中断并可重试；第二个用例冻结网关推送，在 zh-CN 下得到 conflict / refused（文件被换成指向授权目录外的符号链接）/ missing 三种原因，以及无授权目录网关的「能力不可用」。树、详情、传输列表与确认卡同屏的 axe 扫描 0 违规。[证据](evidence/2026-12-14/remote-files-local-browser.json)
+
+同批 `aiao-desktop-web:test` **3403/3403**（270 个文件），`aiao-desktop:gateway-test` **172/172**（覆盖率门禁通过）。实现中查出网关推送的一处缺口：去抖到期时以「这次重扫有没有变化」决定推送，某个客户端先拉增量就会吞掉其他客户端的推送；改为按游标是否前进推送，回归用例在旧实现上 5 秒内收不到通知、新实现通过。
+
+未覆盖：阶段 B（局域网档的登记目标接入、异机断线补齐、上传与整理、确认卡延迟 P95）；浏览器回归里没有点下载的「取消」（回环上拉取太快，由传输单测覆盖）；人工 VoiceOver。
+
+同日继续把阶段 B 的功能做完并先在本机档验证：网关补齐新建文件夹、改名、移动、删除（删除前数清条目，子树藏着 `.git` 等受保护名字时整个拒绝）与分块上传（按大小 + SHA-256 在授权目录里协商同内容，命中不传字节；覆盖带版本原子替换），全部经确认卡；桌面新增整理面板、未授权目标的不可选项与登记入口。同一条浏览器回归新增第三个用例，并经 Playwright 转发网关 WebSocket 在确认卡等待时掐断连接：进行中的复制标为失败且不重放，重连后断线期间的增删按游标补齐。3 个用例连跑 3 轮通过；`aiao-desktop-web:test` **3409/3409**（271 个文件），`aiao-desktop:gateway-test` **180/180**。回归里查出整理面板的输出与原生 `select` 事件同名（输入框选中文字时冒泡到宿主，窗口把 Event 当行键），已改名并让回归在页面出现未捕获异常时失败。[阶段 B 本机档证据](evidence/2026-12-14/remote-files-stage-b-local-browser.json)。AC#10～AC#13 标 ⚠️，局域网档与 AC#14 的确认卡延迟待按 LAN 套件在两机取证。为此在 LAN 套件里加了 files 段（插桩网关发卡前一刻记 B 机时间，A 机记卡上「Allow」完全可见），本机回环演练 30 个样本 P95 30.74 ms；演练时发现 A 机脚本的目标登记还按旧版设置面板，在现行面板上超时，已改为现行流程（四个旧分段同受影响）。[回环演练](evidence/2026-12-14/remote-files-lan-loopback-rehearsal.json)。
+
 ## 2026-12-14 US-010 AC#8 引擎矩阵自检（macOS 半边）与安装版外链、下载补齐
 
 在 `2d0224ad2`（main，含 #274 依赖升级）加本分支改动上，本机 macOS 27.2.1（Apple M1 Max，Node 26.12.0）构建正式 Web `main-PVOGMOXN.js` 与隔离候选 `0.1.0`（宿主 Tauri 2.12.5），运行 `node aiao-desktop/apps/tauri/engine-check.mjs run <候选.app> <证据.json>`。宿主在安装包自己的页面里逐项探测 42 项能力（WebKit `22625.2.8.11.9`），最终轮报告 **27 支持、10 不支持、1 部分、3 观察、1 未运行**；需要激活的项用宿主进程内合成的系统鼠标事件，不代表物理输入。结论逐项见 [US-010 验收记录](plans/ADESK-US-010-evidence.md)：剪贴板读取会弹系统「粘贴」确认并卡住整个页面（无激活两轮约 128.5 / 129.9 秒后拒绝，另一轮卡满 10 分钟，[超时报告](evidence/2026-12-14/macos-engine-check-clipboard-timeout.json)；与按 UA 撤下 `clipboard:read` 一致）；`blob:` 的图片、媒体与 Worker 可用而 `fetch` 失败；指针锁定在有焦点时也被拒；`credentialless` 不支持。[最终报告](evidence/2026-12-14/macos-engine-check.json) · [修复前报告](evidence/2026-12-14/macos-engine-check-before-host-fix.json) · [首轮有焦点的报告](evidence/2026-12-14/macos-engine-check-launchservices-first.json)
