@@ -32,10 +32,24 @@ async function names(page: Page): Promise<string[]> {
   return ((await listRecords(page, ['name'])) ?? []).map(record => String(record['name'])).sort();
 }
 
+/**
+ * 实体页列表已载入：画布上的表格读到了记录，或显示了空态。刚刷新时表格还没挂上、或挂上了还在加载，这时读到的空列表不是真实数据，
+ * 拿它当基准会把随后载入的记录误判成快捷键改了数据。
+ */
+async function expectListLoaded(page: Page) {
+  const empty = editor(page).getByTestId('entity-empty-state');
+  await expect
+    .poll(async () => ((await listRecords(page, ['name'])) ?? []).length > 0 || (await empty.isVisible()), {
+      timeout: 15_000
+    })
+    .toBe(true);
+}
+
 /** 撤销按钮不可用，焦点在实体页上按撤销快捷键也不改变任何数据、不改变 ↑N。 */
 async function expectNoUndo(page: Page) {
   await entityTab(page, '资产分类');
   await expect(undoButton(page)).toBeDisabled();
+  await expectListLoaded(page);
   const before = await names(page);
   const unpushed = await branchChip(page).innerText();
   await editor(page)

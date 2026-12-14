@@ -18,43 +18,43 @@
 
 框架绑定采用 `peerDependencies`，因此由你的应用决定框架的具体次/补丁版本，只要落在下表范围内即可。
 
-| 框架    | 绑定包                                   | 框架 peer 要求                                                                                                                       | RxJS     |
-| :------ | :--------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------- | :------- |
-| Angular | `@aiao/rxdb-angular`                     | `@angular/core 22.2.4`、`@angular/platform-browser 22.2.4`                                                                           | `^7.8.2` |
-| React   | `@aiao/rxdb-react`                       | `react ^19.3.0`、`react-dom ^19.3.0`                                                                                                 | `^7.8.0` |
-| Vue     | `@aiao/rxdb-vue`                         | `vue ^3.5.43`                                                                                                                        | `^7.8.0` |
-| Angular | `@aiao/rxdb-model-angular`               | `@angular/cdk 22.2.6`、`@angular/common 22.2.4`、`@angular/core 22.2.4`、`@angular/forms 22.2.4`、`@angular/platform-browser 22.2.4` | `^7.8.2` |
-| React   | `@aiao/rxdb-model-react`                 | `react ^19.3.0`                                                                                                                      | `^7.8.2` |
-| Vue     | `@aiao/rxdb-model-vue`                   | `vue ^3.5.43`                                                                                                                        | `^7.8.2` |
-| Angular | `@aiao/rxdb-admin-angular`               | `@angular/common 22.2.3`、`@angular/core 22.2.3`、`@angular/platform-browser 22.2.3`                                                 | `^7.8.2` |
-| React   | `@aiao/rxdb-admin-react`                 | `react ^19.0.0`                                                                                                                      | `^7.8.2` |
-| Vue     | `@aiao/rxdb-admin-vue`                   | `vue ^3.5.43`                                                                                                                        | `^7.8.2` |
-| Angular | `@aiao/rxdb-i18n-angular`                | `@angular/core 22.2.4`                                                                                                               | `^7.8.2` |
-| React   | `@aiao/rxdb-i18n-react`                  | `react ^19.3.0`                                                                                                                      | `^7.8.2` |
-| Vue     | `@aiao/rxdb-i18n-vue`                    | `vue ^3.5.43`                                                                                                                        | `^7.8.2` |
-| Angular | `@aiao/rxdb-plugin-board-angular`        | `@angular/common 22.2.4`、`@angular/core 22.2.4`、`@angular/forms 22.2.4`                                                            | `^7.8.2` |
-| React   | `@aiao/rxdb-plugin-board-react`          | `react ^19.0.0`                                                                                                                      | `^7.8.2` |
-| Vue     | `@aiao/rxdb-plugin-board-vue`            | `vue ^3.5.0`                                                                                                                         | `^7.8.2` |
-| Angular | `@aiao/rxdb-plugin-bom-angular`          | `@angular/core 22.2.4`                                                                                                               | `^7.8.2` |
-| React   | `@aiao/rxdb-plugin-bom-react`            | `react ^19.3.0`                                                                                                                      | `^7.8.2` |
-| Vue     | `@aiao/rxdb-plugin-bom-vue`              | `vue ^3.5.43`                                                                                                                        | `^7.8.2` |
-| Angular | `@aiao/rxdb-plugin-search-angular`       | `@angular/core 22.2.4`                                                                                                               | `^7.8.2` |
-| React   | `@aiao/rxdb-plugin-search-react`         | `react ^19.3.0`                                                                                                                      | `^7.8.2` |
-| Vue     | `@aiao/rxdb-plugin-search-vue`           | `vue ^3.5.43`                                                                                                                        | `^7.8.2` |
-| Angular | `@aiao/rxdb-plugin-working-tree-angular` | `@angular/core 22.2.4`                                                                                                               | `^7.8.2` |
-| React   | `@aiao/rxdb-plugin-working-tree-react`   | `react ^19.3.0`                                                                                                                      | `^7.8.2` |
-| Vue     | `@aiao/rxdb-plugin-working-tree-vue`     | `vue ^3.5.43`                                                                                                                        | `^7.8.2` |
-| Angular | `@aiao/rxdb-plugin-replay-angular`       | `@angular/core 22.2.4`                                                                                                               | —        |
-| React   | `@aiao/rxdb-plugin-replay-react`         | `react ^19.3.0`                                                                                                                      | —        |
-| Vue     | `@aiao/rxdb-plugin-replay-vue`           | `vue ^3.5.43`                                                                                                                        | —        |
-| Angular | `@aiao/rxdb-plugin-tree-angular`         | `@angular/core 22.2.4`                                                                                                               | `^7.8.2` |
-| React   | `@aiao/rxdb-plugin-tree-react`           | `react ^19.3.0`                                                                                                                      | `^7.8.2` |
-| Vue     | `@aiao/rxdb-plugin-tree-vue`             | `vue ^3.5.43`                                                                                                                        | `^7.8.2` |
-| Angular | `@aiao/code-editor-angular`              | `@angular/common 22.2.4`、`@angular/core 22.2.4`、`@angular/forms 22.2.4`、`@angular/platform-browser 22.2.4`                        | —        |
-| React   | `@aiao/code-editor-react`                | `react ^19.3.0`、`react-dom ^19.3.0`                                                                                                 | —        |
-| Vue     | `@aiao/code-editor-vue`                  | `vue ^3.5.43`                                                                                                                        | —        |
+| 框架    | 绑定包                                   | 框架 peer 要求                                                                                                                            | RxJS     |
+| :------ | :--------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- | :------- |
+| Angular | `@aiao/rxdb-angular`                     | `@angular/core ^22.3.3`、`@angular/platform-browser ^22.3.3`                                                                              | `^7.8.2` |
+| React   | `@aiao/rxdb-react`                       | `react ^19.3.0`、`react-dom ^19.3.0`                                                                                                      | `^7.8.0` |
+| Vue     | `@aiao/rxdb-vue`                         | `vue ^3.5.43`                                                                                                                             | `^7.8.0` |
+| Angular | `@aiao/rxdb-model-angular`               | `@angular/cdk ^22.3.3`、`@angular/common ^22.3.3`、`@angular/core ^22.3.3`、`@angular/forms ^22.3.3`、`@angular/platform-browser ^22.3.3` | `^7.8.2` |
+| React   | `@aiao/rxdb-model-react`                 | `react ^19.3.0`                                                                                                                           | `^7.8.2` |
+| Vue     | `@aiao/rxdb-model-vue`                   | `vue ^3.5.43`                                                                                                                             | `^7.8.2` |
+| Angular | `@aiao/rxdb-admin-angular`               | `@angular/common ^22.3.3`、`@angular/core ^22.3.3`、`@angular/platform-browser ^22.3.3`                                                   | `^7.8.2` |
+| React   | `@aiao/rxdb-admin-react`                 | `react ^19.0.0`                                                                                                                           | `^7.8.2` |
+| Vue     | `@aiao/rxdb-admin-vue`                   | `vue ^3.5.43`                                                                                                                             | `^7.8.2` |
+| Angular | `@aiao/rxdb-i18n-angular`                | `@angular/core ^22.3.3`                                                                                                                   | `^7.8.2` |
+| React   | `@aiao/rxdb-i18n-react`                  | `react ^19.3.0`                                                                                                                           | `^7.8.2` |
+| Vue     | `@aiao/rxdb-i18n-vue`                    | `vue ^3.5.43`                                                                                                                             | `^7.8.2` |
+| Angular | `@aiao/rxdb-plugin-board-angular`        | `@angular/common ^22.3.3`、`@angular/core ^22.3.3`、`@angular/forms ^22.3.3`                                                              | `^7.8.2` |
+| React   | `@aiao/rxdb-plugin-board-react`          | `react ^19.0.0`                                                                                                                           | `^7.8.2` |
+| Vue     | `@aiao/rxdb-plugin-board-vue`            | `vue ^3.5.0`                                                                                                                              | `^7.8.2` |
+| Angular | `@aiao/rxdb-plugin-bom-angular`          | `@angular/core ^22.3.3`                                                                                                                   | `^7.8.2` |
+| React   | `@aiao/rxdb-plugin-bom-react`            | `react ^19.3.0`                                                                                                                           | `^7.8.2` |
+| Vue     | `@aiao/rxdb-plugin-bom-vue`              | `vue ^3.5.43`                                                                                                                             | `^7.8.2` |
+| Angular | `@aiao/rxdb-plugin-search-angular`       | `@angular/core ^22.3.3`                                                                                                                   | `^7.8.2` |
+| React   | `@aiao/rxdb-plugin-search-react`         | `react ^19.3.0`                                                                                                                           | `^7.8.2` |
+| Vue     | `@aiao/rxdb-plugin-search-vue`           | `vue ^3.5.43`                                                                                                                             | `^7.8.2` |
+| Angular | `@aiao/rxdb-plugin-working-tree-angular` | `@angular/core ^22.3.3`                                                                                                                   | `^7.8.2` |
+| React   | `@aiao/rxdb-plugin-working-tree-react`   | `react ^19.3.0`                                                                                                                           | `^7.8.2` |
+| Vue     | `@aiao/rxdb-plugin-working-tree-vue`     | `vue ^3.5.43`                                                                                                                             | `^7.8.2` |
+| Angular | `@aiao/rxdb-plugin-replay-angular`       | `@angular/core ^22.3.3`                                                                                                                   | —        |
+| React   | `@aiao/rxdb-plugin-replay-react`         | `react ^19.3.0`                                                                                                                           | —        |
+| Vue     | `@aiao/rxdb-plugin-replay-vue`           | `vue ^3.5.43`                                                                                                                             | —        |
+| Angular | `@aiao/rxdb-plugin-tree-angular`         | `@angular/core ^22.3.3`                                                                                                                   | `^7.8.2` |
+| React   | `@aiao/rxdb-plugin-tree-react`           | `react ^19.3.0`                                                                                                                           | `^7.8.2` |
+| Vue     | `@aiao/rxdb-plugin-tree-vue`             | `vue ^3.5.43`                                                                                                                             | `^7.8.2` |
+| Angular | `@aiao/code-editor-angular`              | `@angular/common ^22.3.3`、`@angular/core ^22.3.3`、`@angular/forms ^22.3.3`、`@angular/platform-browser ^22.3.3`                         | —        |
+| React   | `@aiao/code-editor-react`                | `react ^19.3.0`、`react-dom ^19.3.0`                                                                                                      | —        |
+| Vue     | `@aiao/code-editor-vue`                  | `vue ^3.5.43`                                                                                                                             | —        |
 
-Angular 包目前仍使用精确 peer，各包的要求可能不同：例如 `rxdb-admin-angular` 仍声明 `22.2.3`，其余表中 Angular 绑定声明 `22.2.4`。工作区通过 overrides 使用 Angular `22.2.4`，这不代表外部消费者可以忽略发布包的 peer 要求。统一 peer 区间的工作见 [US-602](https://github.com/aiao-io/rxdb/blob/main/requirements/stories/tooling/US-602-ai-comprehensible-artifacts.md)。
+Angular 绑定的 `@angular/*` peer 统一为 `^22.3.3`：下限是工作区构建与测试所用的版本，接受 22.x 内之后的补丁与次版本，写法与 React / Vue 绑定的 caret 区间一致。工作区通过 overrides 固定使用 Angular `22.3.3`，发布消费验证（`scripts/audit/release-consumers.mjs`）也按这个版本安装；低于下限或跨到 23 的版本不在声明范围内。
 
 ## `@aiao/rxdb` × 适配器 / 插件
 

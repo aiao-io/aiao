@@ -174,8 +174,10 @@ test('失败与取消的终帧同样携带 sessionId，客户端可保留会话�
 for (const outcome of ['cancelled', 'failed']) {
   test(`有转录的首次${outcome}回合可以用原会话续聊`, { timeout: 20_000 }, async t => {
     let follow = false;
+    const saved = Promise.withResolvers();
     const config = await modelFixture(t, (body, res) => {
-      if (follow || outcome === 'cancelled') return textReply(body, res, follow);
+      if (follow) return textReply(body, res);
+      if (outcome === 'cancelled') return saved.promise.then(() => textReply(body, res, false));
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'fixture rejection' } })
@@ -183,7 +185,9 @@ for (const outcome of ['cancelled', 'failed']) {
     });
     let done = Promise.withResolvers();
     let interrupted = false;
+    let sessionId;
     const channel = turnChannel(config, frame => {
+      if (frame.kind === 'started') sessionId = frame.sessionId;
       if (frame.kind === 'text' && !follow && !interrupted) {
         interrupted = true;
         channel.command({ kind: 'cancel', turnId: frame.turnId });
@@ -192,6 +196,12 @@ for (const outcome of ['cancelled', 'failed']) {
     });
     try {
       channel.command({ kind: 'prompt', text: 'Remember the first task context.' });
+      /* CLI 约每 100ms 批量写一次转录，替身模型却即时回字：先等首轮提示写进转录，再放出回字。 */
+      await t.waitFor(
+        async () => assert.equal(await readHistory(config, { kind: 'has_transcript', id: sessionId }), true),
+        { timeout: 5_000 }
+      );
+      saved.resolve();
       const first = await done.promise;
       assert.equal(first.kind, outcome);
       assert.equal(first.canResume, true);

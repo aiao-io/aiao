@@ -3936,6 +3936,29 @@ describe('联网提示（ADMIN-US-252）', () => {
     expect(workbench.reconnect?.pushable).toBe(3);
   });
 
+  it('关闭之后，同一次离线到在线里迟到完成的重连不把提示重新打开；下一次离线到在线照常再出（AC#3、AC#9）', async () => {
+    const { workbench, controller, events } = await offlineOnLocal(['a', 'b']);
+    await goOnline(controller, events);
+    expect(workbench.reconnect?.pushable).toBe(2);
+    // 断网事件触发的那次重连迟迟不回；联网事件的重连先由云端确认、出提示
+    let settle!: () => void;
+    controller.reconnect.mockImplementationOnce(
+      () => new Promise<undefined>(resolve => (settle = () => resolve(undefined)))
+    );
+    await goOffline(controller, events);
+    await goOnline(controller, events);
+    expect(workbench.reconnect?.pushable).toBe(2);
+    workbench.dismissReconnect();
+    expect(workbench.reconnect).toBeNull();
+    // 迟到的那次重连这才回来：仍是同一次离线到在线，已关闭的提示不再出
+    settle();
+    await flush();
+    expect(workbench.reconnect).toBeNull();
+    await goOffline(controller, events);
+    await goOnline(controller, events);
+    expect(workbench.reconnect?.pushable).toBe(2);
+  });
+
   it('同一工作台的另一个标签页关闭了提示：经 storage 事件一并收起，不各弹一次（AC#3）', async () => {
     const storage = memoryStorage();
     const { workbench, controller, events } = await offlineOnLocal(['a'], storage);

@@ -1,6 +1,6 @@
 # Aiao 包组合知识（v0.0.28）
 
-事实摘要：`74894b2c70695f066e649b6c9c8a1b482a2a31e202cdeed312e8c7e1c856bc61`。本文件由事实源、manifest、插件源码与已验证样例生成。
+事实摘要：`83ac2dd3fd65ad6dca1426401b08c6a6bd150f8798c4a638e4874aa5055c7d0a`。本文件由事实源、manifest、插件源码与已验证样例生成。
 安装清单只包含此发布标签树里的包；工作区新增能力见同目录 JSON 的 development 部分。
 情景的插件组合与下方样例取自工作区源码（样例在 CI 中执行过），可能新于此发布标签。
 
@@ -180,7 +180,7 @@ shared-impl 与 capability 不占后端槽位，tool 与 standalone 不要求 Rx
 
 ```sh
 pnpm add @aiao/rxdb@^0.0.28 @aiao/rxdb-adapter-pglite@^0.0.28 @aiao/rxdb-plugin-history@^0.0.28
-pnpm add -D typescript@~6.0.3 @types/node@^26.6.11 @types/emscripten@^1.41.6
+pnpm add -D typescript@~6.0.3 @types/node@^26.6.12 @types/emscripten@^1.41.6
 ```
 
 ```json

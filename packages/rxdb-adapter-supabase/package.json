@@ -59,7 +59,7 @@
   "peerDependencies": {
     "@aiao/rxdb": "workspace:^",
     "@aiao/rxdb-plugin-tree": "workspace:^",
-    "@supabase/supabase-js": "^2.119.2",
+    "@supabase/supabase-js": "^2.120.0",
     "rxjs": "^7.8.2"
   },
   "devDependencies": {

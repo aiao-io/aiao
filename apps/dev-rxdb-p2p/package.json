@@ -8,6 +8,6 @@
     "name": "dev-rxdb-p2p"
   },
   "devDependencies": {
-    "wrangler": "^4.165.0"
+    "wrangler": "^4.173.1"
   }
 }

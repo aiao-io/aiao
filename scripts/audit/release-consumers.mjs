@@ -154,10 +154,10 @@ const COMBOS = [
       react: '^19.3.0',
       'react-dom': '^19.3.0',
       vue: '^3.5.43',
-      '@angular/core': '22.2.4',
-      '@angular/common': '22.2.4',
-      '@angular/platform-browser': '22.2.4',
-      '@angular/compiler': '22.2.4',
+      '@angular/core': '22.3.3',
+      '@angular/common': '22.3.3',
+      '@angular/platform-browser': '22.3.3',
+      '@angular/compiler': '22.3.3',
       ngxtension: '^7.0.1'
     }
   },
@@ -182,11 +182,11 @@ const COMBOS = [
       react: '^19.3.0',
       'react-dom': '^19.3.0',
       vue: '^3.5.43',
-      '@angular/core': '22.2.4',
-      '@angular/common': '22.2.4',
-      '@angular/forms': '22.2.4',
-      '@angular/platform-browser': '22.2.4',
-      '@angular/compiler': '22.2.4'
+      '@angular/core': '22.3.3',
+      '@angular/common': '22.3.3',
+      '@angular/forms': '22.3.3',
+      '@angular/platform-browser': '22.3.3',
+      '@angular/compiler': '22.3.3'
     }
   },
   {
@@ -207,11 +207,11 @@ const COMBOS = [
       'lucide-react': '^1.47.0',
       vue: '^3.5.43',
       '@lucide/vue': '^1.63.0',
-      '@angular/core': '22.2.3',
-      '@angular/common': '22.2.3',
-      '@angular/platform-browser': '22.2.3',
-      '@angular/compiler': '22.2.3',
-      '@lucide/angular': '1.77.0'
+      '@angular/core': '22.3.3',
+      '@angular/common': '22.3.3',
+      '@angular/platform-browser': '22.3.3',
+      '@angular/compiler': '22.3.3',
+      '@lucide/angular': '1.91.0'
     }
   },
   {

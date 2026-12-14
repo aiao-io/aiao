@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@ai-sdk/angular": "3.0.64",
+    "@ai-sdk/angular": "3.0.195",
     "@aiao-model-design/model-ops": "workspace:*",
-    "@trigger.dev/sdk": "4.8.3",
-    "ai": "7.0.64"
+    "@trigger.dev/sdk": "4.9.7",
+    "ai": "7.1.5"
   }
 }

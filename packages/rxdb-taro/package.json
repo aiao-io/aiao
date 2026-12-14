@@ -75,7 +75,7 @@
   },
   "devDependencies": {
     "@aiao/rxdb-adapter-miniprogram": "workspace:*",
-    "vite": "8.3.8"
+    "vite": "8.4.2"
   },
   "peerDependenciesMeta": {
     "vite": {

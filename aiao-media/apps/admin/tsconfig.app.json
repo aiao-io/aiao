@@ -1,7 +1,8 @@
 {
   "compilerOptions": {
     "outDir": "../../../dist/out-tsc",
-    "types": []
+    "types": [],
+    "rewriteRelativeImportExtensions": true
   },
   "exclude": ["src/**/*.spec.ts", "src/**/*.test.ts", "src/app/nx-welcome.ts"],
   "extends": "./tsconfig.json",

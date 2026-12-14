@@ -13,15 +13,15 @@
     "@aiao/rxdb-plugin-querycache": "workspace:*",
     "@aiao/rxdb-plugin-sync": "workspace:*",
     "@aiao/rxdb-plugin-working-tree": "workspace:*",
-    "@hono/swagger-ui": "^0.6.2",
-    "@hono/zod-openapi": "^1.6.3",
-    "@supabase/supabase-js": "^2.119.0",
-    "hono": "^4.13.17",
+    "@hono/swagger-ui": "^0.6.3",
+    "@hono/zod-openapi": "^1.6.4",
+    "@supabase/supabase-js": "^2.120.0",
+    "hono": "^4.13.26",
     "rxjs": "^7.8.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261108.1",
-    "wrangler": "4.152.0"
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "wrangler": "4.173.1"
   }
 }

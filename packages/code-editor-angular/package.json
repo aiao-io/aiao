@@ -30,14 +30,14 @@
   },
   "peerDependencies": {
     "@aiao/code-editor": "workspace:^",
-    "@angular/common": "22.2.4",
-    "@angular/core": "22.2.4",
-    "@angular/forms": "22.2.4",
-    "@angular/platform-browser": "22.2.4"
+    "@angular/common": "^22.3.3",
+    "@angular/core": "^22.3.3",
+    "@angular/forms": "^22.3.3",
+    "@angular/platform-browser": "^22.3.3"
   },
   "devDependencies": {
     "@aiao/code-editor": "workspace:*",
-    "@angular/compiler": "22.2.4",
+    "@angular/compiler": "22.3.3",
     "vitest": "4.1.11"
   },
   "publishConfig": {

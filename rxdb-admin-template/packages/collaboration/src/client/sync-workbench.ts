@@ -624,6 +624,13 @@ export class SyncWorkbench {
    * null
    */
   #reconnectKey: string | null = null;
+  /**
+   * 本页收到断网事件的次数（ADMIN-US-252）：一次离线到在线可能有几次重连同时在路上（断网与联网事件各触发一次），
+   * 按它判断迟到的重连还属不属于用户关闭提示的那一次
+   */
+  #offlinePeriod = 0;
+  /** 关闭联网提示时的 {@link #offlinePeriod}：同一次里迟到完成的重连不再出提示；本页没关闭过时为 -1 */
+  #dismissedPeriod = -1;
   /** 浏览器报告在线、而云端没确认（会话层仍离线）时的下一次重连（ADMIN-US-252 AC#9） */
   #retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** 下一次重连前等待的毫秒数：每次没连上翻倍，至多 {@link retryLimitMs} */
@@ -812,6 +819,7 @@ export class SyncWorkbench {
     if (!key) return;
     this.#deps.storage.setItem(key, 'dismissed');
     this.#reconnectKey = null;
+    this.#dismissedPeriod = this.#offlinePeriod;
     this.#publish();
   }
 
@@ -1716,7 +1724,10 @@ export class SyncWorkbench {
       clearTimeout(this.#retryTimer);
       this.#retryDelay = retryFirstMs;
       const wasOffline = !controller.online || !navigator.onLine;
-      if (!navigator.onLine) controller.online = false;
+      if (!navigator.onLine) {
+        controller.online = false;
+        this.#offlinePeriod++;
+      }
       controller.changed();
       // 账号菜单里的「退出工作台」随之重绘：离线时停用，恢复联网后不刷新即可用（ADMIN-US-272 AC#8）
       notifyWorkbenchLeaver();
@@ -1818,11 +1829,12 @@ export class SyncWorkbench {
 
   /**
    * 出联网提示（ADMIN-US-252）：当前分支有未推送的修改、推送按功能权限表可用（失去编辑权时不出，AC#6）。这个工作台的提示还开着
-   * （没关闭过）时不另出一条，沿用它。
+   * （没关闭过）时不另出一条，沿用它；这一次离线到在线里已经关闭过时不再出（迟到完成的重连不能把它重新打开）。
    */
   #raiseReconnect(controller: CollaborationController): void {
     const key = reconnectStorageKey(controller);
     if (!key || !this.#pushable || this.#access.feature('push').state !== 'available') return;
+    if (this.#dismissedPeriod === this.#offlinePeriod) return;
     this.#deps.storage.setItem(key, 'open');
     this.#reconnectKey = key;
     this.#publish();
@@ -1866,6 +1878,7 @@ export class SyncWorkbench {
     this.#pullableSpace = '';
     this.#checkedAt = null;
     this.#reconnectKey = null;
+    this.#dismissedPeriod = -1;
     clearTimeout(this.#retryTimer);
     this.#retryDelay = retryFirstMs;
   }

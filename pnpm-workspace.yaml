@@ -65,20 +65,22 @@ minimumReleaseAgeExclude:
 overrides:
   '@babel/core@7': ^7.29.7
   '@electric-sql/pglite': 0.5.12
-  '@angular/cdk': 22.2.6
-  '@angular/common': 22.2.4
-  '@angular/core': 22.2.4
-  '@angular/forms': 22.2.4
-  '@angular/platform-browser': 22.2.4
+  '@angular/cdk': 22.3.3
+  '@angular/common': 22.3.3
+  '@angular/core': 22.3.3
+  '@angular/forms': 22.3.3
+  '@angular/platform-browser': 22.3.3
   '@codemirror/language': ^6.13.1
   '@codemirror/state': ^6.7.6
   '@codecov/bundler-plugin-core>zod': 4.6.6
-  '@codemirror/view': 6.44.2
+  '@codemirror/view': 6.44.3
+  'app-builder-lib>tar': 8.1.8
   '@jimp/core>mkdirp': ^0.5.6
   '@jimp/core>phin': ^3.7.1
   '@jimp/jpeg>jpeg-js': ^0.4.4
   miniprogram-automator>debug: ^4.4.3
-  '@lucide/angular': 1.82.0
+  'node-gyp>tar': 8.1.8
+  '@lucide/angular': 1.91.0
   '@prisma/config@6>deepmerge-ts': ^8.0.0
   trigger.dev>zod: ^4.6.7
   '@tarojs/helper>esbuild': ^0.25.12
@@ -99,7 +101,7 @@ overrides:
   dev-rxdb-miniprogram>react-dom: ^18.3.1
   dompurify@3: ^3.4.16
   effect: 3.22.4
-  engine.io-client>ws: ^8.23.0
+  engine.io-client>ws: ^8.23.2
   fast-uri@3: ^3.1.8
   follow-redirects: ^1.16.2
   geojson-flatten>minimist: ^1.2.8
@@ -122,7 +124,7 @@ overrides:
   react-dom: ^19.3.0
   sass-embedded: 1.104.1
   serialize-javascript: ^7.1.2
-  sharp: ^0.35.5
+  sharp: ^0.35.6
   shell-quote@1: ^1.11.0
   smol-toml: ^1.9.0
   sockjs>uuid: ^11.1.1
@@ -134,7 +136,7 @@ overrides:
   vitest: 4.1.11
   vitest>@opentelemetry/api: '-'
   '@supabase/supabase-js>@opentelemetry/api': '-'
-  vue: ^3.5.43
+  vue: ^3.5.47
   yaml@1: ^1.10.3
 patchedDependencies:
   '@easyops-cn/docusaurus-search-local@0.55.3': patches/@easyops-cn__docusaurus-search-local@0.55.3.patch

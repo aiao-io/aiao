@@ -28,9 +28,9 @@
     "@aiao/rxdb-test": "workspace:*",
     "@aiao/utils": "workspace:*",
     "@modules/orbit": "workspace:*",
-    "@tanstack/react-virtual": "^3.14.28",
+    "@tanstack/react-virtual": "^3.14.34",
     "clsx": "^2.1.1",
-    "lucide-react": "^1.82.0",
+    "lucide-react": "^1.91.0",
     "react-use": "^17.6.1"
   },
   "devDependencies": {

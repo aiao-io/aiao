@@ -13,7 +13,7 @@
     "@angular/common": ">=21.0.6",
     "@angular/core": ">=21.0.6",
     "@angular/forms": ">=21.0.6",
-    "@lucide/angular": "^1.16.0",
+    "@lucide/angular": "^1.91.0",
     "@modules/angular": "workspace:*",
     "rxjs": "^7.8.2"
   },

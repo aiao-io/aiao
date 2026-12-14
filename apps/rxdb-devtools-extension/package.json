@@ -10,25 +10,25 @@
   },
   "dependencies": {
     "@aiao/rxdb-devtools": "workspace:*",
-    "@angular/cdk": "22.2.6",
-    "@angular/common": "22.2.4",
-    "@angular/compiler": "22.2.4",
-    "@angular/core": "22.2.4",
-    "@angular/platform-browser": "22.2.4",
-    "@angular/router": "22.2.4",
-    "@lucide/angular": "1.77.0",
+    "@angular/cdk": "22.3.3",
+    "@angular/common": "22.3.3",
+    "@angular/compiler": "22.3.3",
+    "@angular/core": "22.3.3",
+    "@angular/platform-browser": "22.3.3",
+    "@angular/router": "22.3.3",
+    "@lucide/angular": "1.91.0",
     "rxjs": "^7.8.2",
     "tslib": "^2.9.1"
   },
   "devDependencies": {
-    "@analogjs/vite-plugin-angular": "^2.9.7",
-    "@analogjs/vitest-angular": "^2.9.7",
+    "@analogjs/vite-plugin-angular": "^2.9.8",
+    "@analogjs/vitest-angular": "^2.9.8",
     "@crxjs/vite-plugin": "^3.0.0",
     "@tailwindcss/vite": "^4.3.5",
-    "@types/chrome": "^0.3.8",
+    "@types/chrome": "^0.3.10",
     "daisyui": "^5.8.3",
     "tailwindcss": "^4.3.5",
-    "vite": "8.3.8",
+    "vite": "8.4.2",
     "vite-plugin-zip-pack": "^1.2.4"
   }
 }

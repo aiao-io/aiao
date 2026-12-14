@@ -13,6 +13,7 @@ import {
   FTS_BIGRAM_SQL_FUNCTION,
   get_cached_regexp,
   indexTextForFts,
+  isOpfsAccessHandleBusy,
   MAX_BATCH_WAIT_MS,
   releaseComlinkProxy,
   releaseOpfsCoopSyncHandles,
@@ -30,6 +31,27 @@ import type { LoadModuleOptions } from './sqlite.interface.js';
 // SQLite 常量内联（@subframe7536/sqlite-wasm/constant 运行时由 wa-sqlite 提供，但类型未导出）
 const SQLITE_UTF8 = 1;
 const SQLITE_DETERMINISTIC = 0x800;
+const OPFS_EXECUTE_RETRY_DELAYS_MS = [50, 100, 200, 400, 800, 1600] as const;
+
+const isOpfsAccessHandleError = (error: unknown): boolean => {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes('createSyncAccessHandle') || message.includes('Access Handles cannot be created');
+};
+
+const executeOpfsWithRetry = async <T>(execute: () => Promise<T>, fileName: string): Promise<T> => {
+  let lastError: unknown;
+  for (const delay of OPFS_EXECUTE_RETRY_DELAYS_MS) {
+    try {
+      return await execute();
+    } catch (error) {
+      if (!isOpfsAccessHandleError(error)) throw error;
+      lastError = error;
+      await new Promise<void>(resolve => setTimeout(resolve, delay));
+      if (!(await isOpfsAccessHandleBusy(fileName))) return await execute();
+    }
+  }
+  throw lastError;
+};
 
 export { BATCH_TIMEOUT };
 
@@ -380,7 +402,11 @@ export class SqliteClient extends EventDispatcher<SqliteClientEvents> {
    */
   async execute(sql: string, bindings?: SQLiteCompatibleType[]): Promise<SqliteResult> {
     const connection = this.#ready_connection();
-    return this.#queue.addTask(() => executeHelper(connection.sqlite, connection.db, sql, bindings));
+    const execute = () => executeHelper(connection.sqlite, connection.db, sql, bindings);
+    const identity = this.#identity;
+    return this.#queue.addTask(
+      identity?.vfs === 'opfs' ? () => executeOpfsWithRetry(execute, `${identity.dbName}.sqlite`) : execute
+    );
   }
 
   #hold(owner: string | undefined): void {

@@ -11,7 +11,12 @@ const transform = async (id: string, code = SOURCE): Promise<string | null> => {
   if (typeof hook !== 'function') {
     throw new Error('Expected transform hook');
   }
-  const result: unknown = await hook.call({} as never, code, id);
+  const result: unknown = await hook.call({} as never, code, id, {
+    moduleType: 'js',
+    rawId: id,
+    attributes: {},
+    phase: 'evaluation'
+  });
   if (typeof result === 'string') {
     return result;
   }

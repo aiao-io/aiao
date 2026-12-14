@@ -19,10 +19,10 @@ name = "dev_rxdb_tauri_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "=2.7.4", features = [] }
+tauri-build = { version = "=2.8.1", features = [] }
 
 [dependencies]
-tauri = { version = "=2.12.5", features = [] }
+tauri = { version = "=2.13.0", features = [] }
 serde = { version = "1", features = ["derive"] }
 # 自检报告是 JSON（`selfcheck.rs`），前端契约测试断言的就是它的形状。
 serde_json = "1"

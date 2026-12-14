@@ -12,7 +12,7 @@
     "@angular/common": "^22.0.0",
     "@angular/core": "^22.0.0",
     "@angular/router": "^22.0.0",
-    "@lucide/angular": "^1.16.0",
+    "@lucide/angular": "^1.91.0",
     "@visactor/vtable": "~1.26.5",
     "rxjs": "^7.8.2"
   },
