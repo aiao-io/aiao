@@ -18,6 +18,38 @@ call, with the consequence of self-locking rather than an error.
 
 ## Methods
 
+### assertWritePreconditions() \{#assertwritepreconditions\}
+
+```ts
+assertWritePreconditions(executor, check): Promise<void>;
+```
+
+Defined in: [packages/rxdb/src/capture/capture-interceptor.ts:220](https://github.com/aiao-io/rxdb/blob/2ba9ed877b96eac67a957d9d3b9d3761ec8f37a2/packages/rxdb/src/capture/capture-interceptor.ts#L220)
+
+Hand-off gate 3: one ordinary write that carries preconditions (US-333)
+
+#### Parameters
+
+| Parameter  | Type                                                                                             | Description                                                                                                          |
+| ---------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `executor` | [`TransactionExecutor`](TransactionExecutor.md)                                                  | The transaction the business write runs in; the check happens before the business write, inside the same transaction |
+| `check`    | [`WorkingTreeWritePreconditionCheck`](/api/rxdb/interfaces/WorkingTreeWritePreconditionCheck.md) | The expected branch and the rows about to be written (each with its baseline)                                        |
+
+#### Returns
+
+`Promise`&lt;`void`&gt;
+
+#### Throws
+
+Thrown when the expected branch does not match, or when a record has been modified since its baseline; throwing rolls back the whole write, and the business write never happens
+
+#### Remarks
+
+Core is only responsible for "which transaction, and when to call": the criteria (how to read the active row, how to compare fields) and the error types all live in the capability plugin.
+A write without preconditions never reaches this gate, so the write path from before this gate existed is unchanged.
+
+---
+
 ### bindMountTarget() \{#bindmounttarget\}
 
 ```ts

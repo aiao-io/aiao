@@ -143,6 +143,7 @@ const COMBOS = [
       'utils',
       'rxdb',
       'rxdb-adapter-sqlite-core',
+      'rxdb-adapter-encrypted',
       'rxdb-client-generator',
       'rxdb-plugin-graph',
       'rxdb-angular',
@@ -236,6 +237,7 @@ const COMBOS = [
       'utils',
       'rxdb',
       'rxdb-adapter-pglite',
+      'rxdb-adapter-encrypted',
       'rxdb-plugin-history',
       'rxdb-client-generator',
       'rxdb-plugin-tree'

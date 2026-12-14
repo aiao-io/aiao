@@ -74,6 +74,7 @@ module.exports = {
     '../packages/rxdb-client-generator',
     '../packages/rxdb-devtools',
     '../packages/rxdb-taro',
+    '../packages/orbit',
     '../packages/utils'
     // 说明：rxdb-test 为测试夹具/套件包（供消费者编写测试），非产品公开 API，
     // 故不纳入 API 参考以避免噪音。
