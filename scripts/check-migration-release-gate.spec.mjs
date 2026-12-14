@@ -601,6 +601,20 @@ test('签入的 migration-release.json 通过结构校验', async () => {
     await readFile(new URL('../requirements/migration-release.json', import.meta.url), 'utf8')
   );
   const { version } = JSON.parse(await readFile(new URL('../packages/rxdb/package.json', import.meta.url), 'utf8'));
+  // 只校验清单结构：常量替身按清单声明的升级位推出，不拿 passingHooks 里固定的 4/2 冒充源码常量；
+  // 真实的 tag 常量与源码常量比对由 CI 的门禁执行。
+  const { systemSchemaUpgrade, changeCodecUpgrade } = manifest.release;
+  const declaredConstants = {
+    systemSchemaVersion: BRIDGE_CONSTANTS.systemSchemaVersion + (systemSchemaUpgrade ? 1 : 0),
+    changeCodecVersion: BRIDGE_CONSTANTS.changeCodecVersion + (changeCodecUpgrade ? 1 : 0)
+  };
 
-  assert.deepEqual(validateManifest(manifest, { ...passingHooks, packageVersion: version }), []);
+  assert.deepEqual(
+    validateManifest(manifest, {
+      ...passingHooks,
+      releaseVersionConstants: declaredConstants,
+      packageVersion: version
+    }),
+    []
+  );
 });

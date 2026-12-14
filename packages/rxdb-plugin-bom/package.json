@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rxdb-plugin-bom",
-  "version": "0.0.26",
+  "version": "0.0.29",
   "description": "BOM (bill of materials) domain entities, write-protocol triggers and decimal quantity contract for Aiao RxDB.",
   "homepage": "https://rxdb.aiao.io/docs/plugins",
   "bugs": {

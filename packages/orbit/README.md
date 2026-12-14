@@ -1,6 +1,6 @@
 # @aiao/orbit
 
-Orbit 是仓内独立维护的 Web 应用隔离运行内核。名称取自“轨道”：桌面承载多个独立运行的应用。代码、协议、构建和 Angular / React / Vue 适配均由本仓维护，当前包为 private。
+Orbit 是仓内独立维护的 Web 应用隔离运行内核。名称取自“轨道”：桌面承载多个独立运行的应用。代码、协议、构建和 Angular / React / Vue 适配均由本仓维护，自 0.0.29 起发布到 npm。
 
 设计灵感与起始基线来自 [Wujie](https://github.com/Tencent/wujie)，固定参考提交为 `c45932998c0602f34454df8d3e29f4d33a38446a`。本实现按桌面需求重构职责与协议，不依赖上游 npm 包，也不承诺上游 API 兼容；后续以 Orbit 的契约独立演进。来源、上游许可、保留/删除清单和兼容边界见 [UPSTREAM.md](UPSTREAM.md)。
 

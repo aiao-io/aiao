@@ -1,19 +1,19 @@
 {
   "$schemaVersion": 1,
   "bridge": {
-    "tag": null,
-    "version": null
+    "tag": "v0.0.28",
+    "version": "0.0.28"
   },
   "oldBundlePolicy": {
-    "strategy": null,
-    "minimumVersion": null,
-    "enforced": false
+    "strategy": "force-update",
+    "minimumVersion": "0.0.29",
+    "enforced": true
   },
   "release": {
-    "kind": "normal",
-    "version": "0.0.28",
+    "kind": "migration",
+    "version": "0.0.29",
     "protocolVersion": 1,
-    "systemSchemaUpgrade": false,
+    "systemSchemaUpgrade": true,
     "changeCodecUpgrade": false
   }
 }

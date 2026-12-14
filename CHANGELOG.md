@@ -1,4 +1,11 @@
-## Unreleased
+## 0.0.29 (2026-12-14)
+
+### 迁移发布（系统 schema 7 → 9）
+
+- 这是 `v0.0.28` 之后的第一次迁移发布：系统表结构从 7 升到 9（8：`RxDBChange.tableSetSuffix`；9：`RxDBSync.remoteBackendId`），change codec 仍为 1。新客户端打开旧库时自动升级；**升级后的库，0.0.28 及更早的客户端会拒绝打开**（`UnsupportedRxDBSystemVersionError`）。
+- 旧 bundle 策略为 `force-update`，最低版本 `0.0.29`：同一份数据库的所有客户端（含 Web 应用的旧缓存 bundle、桌面安装版）须一起升级到 0.0.29。
+- 0.0.28 留下的进行中恢复会话须在升级前用旧版本 `discard()` 掉（见下方 `rxdb-plugin-working-tree` 条目与 [working-tree-discard-restore](https://rxdb.aiao.io/docs/migration/working-tree-discard-restore)）。
+- 首次发布到 npm：`@aiao/orbit`、`@aiao/rxdb-admin`（含 `-angular` / `-react` / `-vue`）、`@aiao/rxdb-i18n`（含三端）、`@aiao/rxdb-plugin-board`（含三端）、`@aiao/rxdb-plugin-bom`（含三端）、`@aiao/rxdb-plugin-p2p`。
 
 ### ⚠️ Breaking Changes
 

@@ -1,6 +1,6 @@
 {
   "name": "@aiao/code-editor-angular",
-  "version": "0.0.28",
+  "version": "0.0.29",
   "description": "Angular integration for the Aiao CodeMirror 6 editor.",
   "homepage": "https://rxdb.aiao.io/docs/code-editor",
   "bugs": {

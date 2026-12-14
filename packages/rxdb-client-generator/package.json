@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rxdb-client-generator",
-  "version": "0.0.28",
+  "version": "0.0.29",
   "description": "Type-safe client and repository generator for Aiao RxDB models.",
   "homepage": "https://rxdb.aiao.io/docs/client-generator",
   "bugs": {

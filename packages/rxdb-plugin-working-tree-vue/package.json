@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rxdb-plugin-working-tree-vue",
-  "version": "0.0.28",
+  "version": "0.0.29",
   "description": "Vue bindings for the Aiao RxDB working tree and commit history plugin.",
   "homepage": "https://rxdb.aiao.io/docs/plugins",
   "bugs": {

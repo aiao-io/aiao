@@ -1,7 +1,6 @@
 {
   "name": "@aiao/orbit",
-  "version": "0.0.1",
-  "private": true,
+  "version": "0.0.29",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -52,8 +51,23 @@
     }
   },
   "dependencies": {},
-  "description": "Orbit：仓内维护的 Web 应用隔离运行内核。",
+  "description": "Orbit: isolated runtime kernel for embedding web apps (micro-frontends) in Aiao desktop shells.",
+  "homepage": "https://rxdb.aiao.io",
+  "bugs": {
+    "url": "https://github.com/aiao-io/rxdb/issues"
+  },
+  "keywords": [
+    "aiao",
+    "orbit",
+    "micro-frontend",
+    "sandbox"
+  ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/rxdb.git",
+    "directory": "packages/orbit"
+  },
   "sideEffects": false,
   "devDependencies": {
     "@angular/core": "^22.3.3",
@@ -84,5 +98,8 @@
     "third-party",
     "ARCHITECTURE.md",
     "THIRD-PARTY-LICENSE.txt"
-  ]
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }

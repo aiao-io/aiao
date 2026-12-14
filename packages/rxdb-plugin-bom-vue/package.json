@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rxdb-plugin-bom-vue",
-  "version": "0.0.26",
+  "version": "0.0.29",
   "description": "Vue bindings and components for the Aiao RxDB BOM plugin.",
   "homepage": "https://rxdb.aiao.io/docs/plugins",
   "bugs": {

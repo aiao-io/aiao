@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rxdb-admin",
-  "version": "0.0.28",
+  "version": "0.0.29",
   "description": "Framework-agnostic admin shell core for Aiao RxDB: preferences, theme, layout, tabs, shortcuts, command palette and extensions.",
   "homepage": "https://rxdb.aiao.io/docs",
   "bugs": {

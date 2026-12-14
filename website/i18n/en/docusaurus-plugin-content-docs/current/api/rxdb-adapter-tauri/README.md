@@ -24,7 +24,7 @@ It lives in [`rust/`](https://github.com/aiao-io/rxdb/tree/main/packages/rxdb-ad
 ```toml
 # src-tauri/Cargo.toml
 [dependencies]
-aiao-rxdb-tauri = `{ git = "https://github.com/aiao-io/rxdb", tag = "v0.0.28" }`
+aiao-rxdb-tauri = `{ git = "https://github.com/aiao-io/rxdb", tag = "v0.0.29" }`
 ```
 
 For limitations and roadmap see [`rust/README.md`](https://github.com/aiao-io/rxdb/blob/main/packages/rxdb-adapter-tauri/rust/README.md).

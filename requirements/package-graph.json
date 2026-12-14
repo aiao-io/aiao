@@ -33,6 +33,15 @@
       "framework": "vue"
     },
     {
+      "name": "@aiao/orbit",
+      "description": "Web 应用隔离运行内核：把独立部署的 B/S 应用以微前端方式放进桌面外壳的窗口里运行，每个应用一个原生 iframe 文档，带协作 SDK 与 Angular / React / Vue 适配。",
+      "role": "standalone",
+      "hosts": ["browser", "electron", "tauri"],
+      "slots": [],
+      "framework": null,
+      "notes": "设计参考 Tencent/wujie 后独立重写，来源与许可见包内 UPSTREAM.md、THIRD-PARTY-LICENSE.txt。"
+    },
+    {
       "name": "@aiao/rxdb",
       "description": "面向 Local-first 应用的 TypeScript 数据库核心。通过装饰器驱动的实体定义，自动生成类型安全的 Repository 与响应式查询 API，让你在浏览器中直接运行 SQLite，以接近原生 App 的方式构建离线优先、数据驱动的 Web 应用。",
       "role": "core",

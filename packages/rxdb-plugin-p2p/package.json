@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rxdb-plugin-p2p",
-  "version": "0.0.28",
+  "version": "0.0.29",
   "description": "LAN peer-to-peer sessions and large file sharing for Aiao RxDB.",
   "license": "MIT",
   "type": "module",

@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rxdb-adapter-http",
-  "version": "0.0.28",
+  "version": "0.0.29",
   "description": "HTTP remote adapter for RxDB QueryCache: JSON RuleGroup over your own REST API.",
   "homepage": "https://rxdb.aiao.io/docs/adapters/http",
   "bugs": {

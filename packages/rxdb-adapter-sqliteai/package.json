@@ -1,6 +1,6 @@
 {
   "name": "@aiao/rxdb-adapter-sqliteai",
-  "version": "0.0.28",
+  "version": "0.0.29",
   "description": "SQLiteAI adapter with vector and AI functions for Aiao RxDB.",
   "homepage": "https://rxdb.aiao.io/docs/adapters/sqliteai",
   "bugs": {

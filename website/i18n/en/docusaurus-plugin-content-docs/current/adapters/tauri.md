@@ -17,7 +17,7 @@ The host crate lives in [`rust/`](https://github.com/aiao-io/rxdb/tree/main/pack
 ```toml
 # src-tauri/Cargo.toml
 [dependencies]
-aiao-rxdb-tauri = { git = "https://github.com/aiao-io/rxdb", tag = "v0.0.28" }
+aiao-rxdb-tauri = { git = "https://github.com/aiao-io/rxdb", tag = "v0.0.29" }
 ```
 
 See [`rust/README.md`](https://github.com/aiao-io/rxdb/blob/main/packages/rxdb-adapter-tauri/rust/README.md) for the limitations and plans.
