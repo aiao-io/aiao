@@ -11,6 +11,15 @@ name: Dependency review
 on:
   pull_request:
     branches: [main]
+    paths:
+      - 'package.json'
+      - '**/package.json'
+      - '**/Cargo.lock'
+      - '**/Cargo.toml'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'patches/**'
+      - '.github/dependabot.yml'
 
 permissions:
   contents: read

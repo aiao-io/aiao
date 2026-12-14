@@ -23,8 +23,42 @@ name: CodeQL
 on:
   push:
     branches: [main]
+    paths:
+      - '**/*.cjs'
+      - '**/*.cts'
+      - '**/*.js'
+      - '**/*.jsx'
+      - '**/*.mjs'
+      - '**/*.mts'
+      - '**/*.ts'
+      - '**/*.tsx'
+      - '**/*.vue'
+      - 'package.json'
+      - '**/package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/actions/**'
+      - '.github/workflows/**'
+      - '.github/codeql/**'
   pull_request:
     branches: [main]
+    paths:
+      - '**/*.cjs'
+      - '**/*.cts'
+      - '**/*.js'
+      - '**/*.jsx'
+      - '**/*.mjs'
+      - '**/*.mts'
+      - '**/*.ts'
+      - '**/*.tsx'
+      - '**/*.vue'
+      - 'package.json'
+      - '**/package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/actions/**'
+      - '.github/workflows/**'
+      - '.github/codeql/**'
   schedule:
     # 周一 05:47 UTC。避开整点：所有人都写 `0 5 * * 1`，GitHub 的排队会把
     # 整点任务推迟几十分钟。分钟数取个零头，实际起跑反而更准时。

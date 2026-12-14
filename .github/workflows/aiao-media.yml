@@ -35,7 +35,8 @@ env:
 
 concurrency:
   group: aiao-media-${{ github.ref }}
-  cancel-in-progress: false
+  # PR 同一分支的新提交会取代旧提交，手动部署仍保持串行且不取消。
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:

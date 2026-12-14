@@ -129,6 +129,20 @@ test('真实分组表：一个 (项目, target) 不会同时登记在两个组�
   assert.ok(E2E_GROUPS.every(group => !group.projects.includes(DESKTOP_E2E_PROJECT)));
 });
 
+test('两个短 E2E 合并成一个 job', () => {
+  const { include } = plan(['aiao-model-design-web-e2e', 'aiao-vscode-e2e'], [], { groups: E2E_GROUPS });
+
+  assert.deepEqual(include, [
+    {
+      key: 'short',
+      label: 'short: model-design-web, vscode',
+      projects: 'aiao-model-design-web-e2e,aiao-vscode-e2e',
+      target: 'e2e',
+      supabase: false
+    }
+  ]);
+});
+
 test('CLI 输出可直接喂给 strategy.matrix 的 JSON，e2e-remote 带上 supabase 标记', () => {
   const result = runCli(
     '--local=dev-rxdb-angular-e2e,dev-rxdb-electron-e2e',

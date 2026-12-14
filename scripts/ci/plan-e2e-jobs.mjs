@@ -34,6 +34,7 @@ export const DESKTOP_E2E_PROJECT = 'dev-rxdb-electron-e2e';
  *
  * 分组依据是 main run 47043026314 的 `Run E2E` 实测耗时（秒）：
  *   light   http 150、board 102、supabase 83、devtools-extension 78、p2p 35，合计约 450s
+ *   short   model-design 12、vscode 132，合计约 144s
  *   remote  supabase remote 548、p2p remote 226，合计约 770s，且只需拉起一次 Supabase 栈
  * angular 660、react 682、vue 582 与 electron 各自已接近 10 分钟，合并会拉长关键路径，保持独占。
  *
@@ -50,6 +51,11 @@ export const E2E_GROUPS = [
       'rxdb-devtools-extension-e2e',
       'dev-rxdb-p2p-e2e'
     ]
+  },
+  {
+    key: 'short',
+    target: 'e2e',
+    projects: ['aiao-model-design-web-e2e', 'aiao-vscode-e2e']
   },
   {
     key: 'remote',
