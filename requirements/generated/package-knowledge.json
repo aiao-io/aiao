@@ -2811,116 +2811,6 @@
         "version": "0.0.29"
       },
       {
-        "description": "> Implements: [US-507 BOM 图骨架](https://github.com/aiao-io/rxdb/blob/main/requirements/stories/domain/US-507-bom-graph-skeleton.md)（epic-009 BOM 领域模型首轮切片）",
-        "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
-        "hosts": [
-          "browser",
-          "node"
-        ],
-        "implementationDependencies": [
-          {
-            "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
-            "optional": false,
-            "range": "workspace:^"
-          },
-          {
-            "kind": "dependencies",
-            "name": "@aiao/utils",
-            "optional": false,
-            "range": "workspace:^"
-          }
-        ],
-        "name": "@aiao/rxdb-plugin-bom",
-        "plugin": {
-          "class": "RxDBPluginBom",
-          "factory": "rxDBPluginBom",
-          "source": "src/plugin.ts"
-        },
-        "role": "plugin",
-        "slots": [],
-        "version": "0.0.29"
-      },
-      {
-        "description": "BOM 的 angular 绑定、树与行编辑器。",
-        "framework": "angular",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
-        "hosts": [
-          "browser"
-        ],
-        "implementationDependencies": [
-          {
-            "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
-            "optional": false,
-            "range": "workspace:^"
-          },
-          {
-            "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-bom",
-            "optional": false,
-            "range": "workspace:^"
-          }
-        ],
-        "name": "@aiao/rxdb-plugin-bom-angular",
-        "role": "binding",
-        "slots": [],
-        "version": "0.0.29"
-      },
-      {
-        "description": "BOM 的 react 绑定、树与行编辑器。",
-        "framework": "react",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
-        "hosts": [
-          "browser"
-        ],
-        "implementationDependencies": [
-          {
-            "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
-            "optional": false,
-            "range": "workspace:^"
-          },
-          {
-            "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-bom",
-            "optional": false,
-            "range": "workspace:^"
-          }
-        ],
-        "name": "@aiao/rxdb-plugin-bom-react",
-        "role": "binding",
-        "slots": [],
-        "version": "0.0.29"
-      },
-      {
-        "description": "BOM 的 vue 绑定、树与行编辑器。",
-        "framework": "vue",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
-        "hosts": [
-          "browser"
-        ],
-        "implementationDependencies": [
-          {
-            "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
-            "optional": false,
-            "range": "workspace:^"
-          },
-          {
-            "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-bom",
-            "optional": false,
-            "range": "workspace:^"
-          }
-        ],
-        "name": "@aiao/rxdb-plugin-bom-vue",
-        "role": "binding",
-        "slots": [],
-        "version": "0.0.29"
-      },
-      {
         "description": "> Implements: [US-503 图数据插件](https://github.com/aiao-io/rxdb/blob/main/requirements/stories/plugin/US-503-graph-data.md)",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/plugins",
@@ -4002,7 +3892,7 @@
       }
     ]
   },
-  "digest": "3576f3b388bf937bb863db4baef3a4f92175ba5166877978e42756f7c9c38b79",
+  "digest": "904466e397ced831528375860a893ab19611cd6f8aed1e154059d7ba5b9715ff",
   "sample": {
     "compilerOptions": {
       "experimentalDecorators": true,

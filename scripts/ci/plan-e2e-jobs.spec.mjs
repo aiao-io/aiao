@@ -129,14 +129,14 @@ test('真实分组表：一个 (项目, target) 不会同时登记在两个组�
   assert.ok(E2E_GROUPS.every(group => !group.projects.includes(DESKTOP_E2E_PROJECT)));
 });
 
-test('两个短 E2E 合并成一个 job', () => {
-  const { include } = plan(['aiao-model-design-web-e2e', 'aiao-vscode-e2e'], [], { groups: E2E_GROUPS });
+test('真实分组表：轻量 E2E 合并成一个 job', () => {
+  const { include } = plan(['dev-rxdb-http-e2e', 'dev-rxdb-board-e2e'], [], { groups: E2E_GROUPS });
 
   assert.deepEqual(include, [
     {
-      key: 'short',
-      label: 'short: model-design-web, vscode',
-      projects: 'aiao-model-design-web-e2e,aiao-vscode-e2e',
+      key: 'light',
+      label: 'light: board, http',
+      projects: 'dev-rxdb-board-e2e,dev-rxdb-http-e2e',
       target: 'e2e',
       supabase: false
     }

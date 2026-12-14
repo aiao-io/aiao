@@ -1,9 +1,0 @@
-{
-  "dateLocal": "2026-12-03",
-  "sha": "26bb1a0e6",
-  "command": "pnpm nx run aiao-desktop-tauri:test-native && pnpm nx run aiao-desktop-tauri:tauri-candidate",
-  "method": "Tauri 三故事（US-010/011/012）的自动化门禁：原生单测走 cargo test --locked --bin aiao-desktop，候选打包与清单校验走 node package.mjs candidate。两段顺序执行，任一失败即整体失败。",
-  "testNative": { "tasks": 27, "succeeded": 27, "cached": 25 },
-  "tauriCandidate": { "tasks": 28, "succeeded": 28, "cached": 25 },
-  "passed": true
-}

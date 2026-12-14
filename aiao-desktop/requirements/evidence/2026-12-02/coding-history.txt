@@ -1,9 +1,0 @@
-独立转录目录的分页读取，经新配对查看历史、回放问题与回答、恢复后一轮。
-✔ 网关可从自己独立的 Claude 转录目录分页读取会话与消息 (2233.391958ms)
-ℹ pass 23
- NX   Successfully ran target gateway-test for project aiao-desktop
-ℹ pass 1
-  Expected substring: "Which theme?"
-✔ Launchpad → pair → ask and answer → usage → cancel → revoke (12193.679417ms)
-ℹ pass 2
- NX   Successfully ran target gateway-browser-test for project aiao-desktop and 25 tasks it depends on

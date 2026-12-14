@@ -21,7 +21,7 @@ capabilities: []
 
 ## 背景
 
-- 依据 [D-32](../../decisions.md#d-32协作三页照-github-desktop-与-github-改版我的修改与历史合成一页审计照拉取请求分支页照-branches)（2026-12-08 产品负责人提出）。参照物：012-web-desktop-product 分支 `aiao-desktop/apps/web/src/app/apps/github/` 模拟的 GitHub Desktop（左栏 Changes / History 两个页签、右栏详情）、GitHub 的拉取请求列表与详情页、GitHub 的 branches 页。
+- 依据 [D-32](../../decisions.md#d-32协作三页照-github-desktop-与-github-改版我的修改与历史合成一页审计照拉取请求分支页照-branches)（2026-12-08 产品负责人提出）。参照物：[aiao-desktop](https://github.com/aiao-io/aiao-desktop) 仓库 `apps/web/src/app/apps/github/` 模拟的 GitHub Desktop（左栏 Changes / History 两个页签、右栏详情）、GitHub 的拉取请求列表与详情页、GitHub 的 branches 页。
 - 规则、权限、命令与数据不变，只改呈现与入口位置。协作界面是协作包里写一份的原生 DOM，三端同时生效；按 [D-30](../../decisions.md#d-30本轮收口只以-react-端验收angular-与-vue-不作为放行条件) 只在 React 上验收。
 - 本故事接替：[ADMIN-US-258](ADMIN-US-258-version-history-compare-restore.md) AC#1 里「从侧栏进入历史」、AC#2「按位置查看别的分支」与 AC#12 里「在历史页查看、页签里没有恢复入口」；[ADMIN-US-231](ADMIN-US-231-sync-center.md) AC#6 里「在历史页签聚焦页底的按钮」（推送框只在修改页签）；[ADMIN-US-253](ADMIN-US-253-branch-management.md) AC#1 里「我的分支去历史页查看改动」。各处已在原 AC 旁写明接替。
 

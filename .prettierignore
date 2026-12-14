@@ -13,7 +13,6 @@ out-tsc/
 test-output/
 playwright-report/
 **/.wrangler/
-**/public/prompt-runtime/
 .env*
 
 # Cargo 构建产物（crate 内 .gitignore 对 Prettier / nx format 无效）
@@ -54,21 +53,4 @@ requirements/generated/
 # 主包 Agent Skill 同为逐字节门禁校验的生成物（US-602 C），Prettier 改写会让门禁失配。
 packages/rxdb/skills/
 
-# 随 aiao-desktop 原样发布的单文件游戏（打包产物，ADESK-US-103），不格式化。
-aiao-desktop/apps/web/public/saltline.html
-
 .angular
-
-# Python 运行时锁文件由 runtimes.json 的 SHA-256 逐字节校验，随产物原样发布。
-aiao-desktop/scripts/vivari/python-lock.json
-
-# 保留原始浏览器报告的字节；证据目录中的手写说明仍检查格式。
-/aiao-desktop/requirements/evidence/**/*.json
-
-# Windrose 原始快照与 BOM 生成证据按字节保存，不作为可读源码格式化。
-apps/aiao-bom/fixtures/windrose-2026-11-13/
-apps/aiao-bom-e2e/src/fixtures/
-apps/aiao-bom/public/data/
-apps/aiao-bom/requirements/evidence/
-apps/aiao-bom/requirements/plans/aiao-bom-data-audit-2026-11-13.json
-apps/aiao-bom/public/draco/

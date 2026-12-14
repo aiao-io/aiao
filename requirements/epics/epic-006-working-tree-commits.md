@@ -961,7 +961,7 @@ US-314 已提供独立可写检出位和三端操作面；主检出位、分支�
 #### 场景二：不切换就预览或对比
 
 US-312 提供分支对比与合并覆盖预览，US-313 提供完整只读数据快照。不覆盖 BOM ECN 的业务差异单位与维度，
-领域合同仍由 [US-515](../stories/domain/US-515-bom-change-management.md) 定义。
+领域合同由 [aiao-bom](https://github.com/aiao-io/aiao-bom) 的 US-515 定义。
 
 #### 场景三：隔离的写入方
 

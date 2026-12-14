@@ -61,11 +61,11 @@ describe('SQLite 宿主版本门槛（AC#7）', () => {
   });
 
   it('消息列出全部会触发门槛的声明种类并点名声明它们的实体：纯热字段应用不再被提示只删 checks', () => {
-    const hotOnly = () => assertSqliteHostVersion('3.46.0', ['BomItem', 'BomLineOccurrence']);
+    const hotOnly = () => assertSqliteHostVersion('3.46.0', ['InventoryItem', 'InventoryLine']);
     expect(hotOnly).toThrow(
       /declarative storage constraints \(checks, exclusions, conditional unique indexes, generated columns, advanced indexes\)/
     );
-    expect(hotOnly).toThrow(/declared by: BomItem, BomLineOccurrence/);
+    expect(hotOnly).toThrow(/declared by: InventoryItem, InventoryLine/);
     expect(hotOnly).toThrow(/entityStorage overrides/);
     expect(hotOnly).not.toThrow(/remove 'checks'/);
   });

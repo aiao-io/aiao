@@ -45,7 +45,7 @@
 | 运行时 | 浏览器 (OPFS/IDB) + Node 26+ + Electron + Tauri               |
 
 > [!NOTE]
-> ⚠️ API 仍在演进中，生产使用前请锁定版本并关注 [迁移指南](https://rxdb.aiao.io/docs/migration/)。当前交付状态 [150/201 已交付](requirements/status-overview.md)；需求交付状态以状态概览与各 story 的 YAML 为准。
+> ⚠️ API 仍在演进中，生产使用前请锁定版本并关注 [迁移指南](https://rxdb.aiao.io/docs/migration/)。当前交付状态 [131/182 已交付](requirements/status-overview.md)；需求交付状态以状态概览与各 story 的 YAML 为准。
 
 支持与反馈：可复现的 bug 请提交 [Bug Issue](https://github.com/aiao-io/rxdb/issues/new?template=bug_report.yml)，功能建议提交 [Feature Issue](https://github.com/aiao-io/rxdb/issues/new?template=feature_request.yml)，使用问题请提交 [Question Issue](https://github.com/aiao-io/rxdb/issues/new?template=question.yml)。
 
@@ -136,7 +136,7 @@ await new Todo({ title: '读完 README' }).save();
 - [框架集成](https://rxdb.aiao.io/docs/frameworks/)
 - [实体模型 UI](website/docs/entity-model/README.md)与[Headless 实体能力](website/docs/entity-model/headless.md)
 - [后台外壳](website/docs/admin-shell/README.md)与[客户端国际化](website/docs/i18n/README.md)
-- [任务看板](website/docs/plugins/rxdb-plugin-board/README.md)、[P2P 会话及文件共享](website/docs/plugins/rxdb-plugin-p2p/README.md)与 [BOM 工作台](apps/aiao-bom/README.md)
+- [任务看板](website/docs/plugins/rxdb-plugin-board/README.md)与 [P2P 会话及文件共享](website/docs/plugins/rxdb-plugin-p2p/README.md)
 - [数据库适配器](https://rxdb.aiao.io/docs/adapters/)
 - [code-editor](https://rxdb.aiao.io/docs/code-editor/)
 - [迁移指南](https://rxdb.aiao.io/docs/migration/)
@@ -201,13 +201,23 @@ aiao/
 | [后台外壳（US-530～533）](requirements/epics/epic-010-model-driven-admin-framework.md)                                                                                | 外壳实现与三端测试已接入；验收和代码评审待收口，仓外消费验证另行推进。         |
 | [客户端国际化（US-911）](requirements/stories/future/US-911-client-i18n.md)                                                                                           | A～D 已实现，三端 / 四运行时等验证已记录，等待代码评审。                       |
 | [任务看板](requirements/epics/epic-011-task-board-domain-model.md)                                                                                                    | 领域模型与三端视图待评审，恢复异常分支及 demo 验收仍有缺口。                   |
-| [P2P 文件共享](requirements/epics/epic-011-p2p-file-share.md)                                                                                                         | 浏览器协议与会话已接入；Electron / Tauri 宿主和剩余验收继续推进。              |
+| [P2P 文件共享](requirements/epics/epic-013-p2p-file-share.md)                                                                                                         | 浏览器协议与会话已接入；Electron / Tauri 宿主和剩余验收继续推进。              |
 | [多端小程序（US-211）](requirements/stories/adapter/US-211-multi-miniprogram-platforms.md)与[Taro 插件（US-219）](requirements/stories/adapter/US-219-taro-plugin.md) | 实验性支持，设备证据与当前 Taro 版本的外部安装验收仍待补齐。                   |
 | [声明式存储约束（US-030）](requirements/stories/core/US-030-declarative-storage-constraints.md)                                                                       | A～C 已实现并待评审，阶段 D 仍为候选。                                         |
 
+## 基于 RxDB 的应用
+
+基于 RxDB 孵化的产品已迁出到各自的仓库，这里不再保留它们的源码、需求与规格：
+
+- [Aiao Desktop](https://github.com/aiao-io/aiao-desktop)：浏览器里的 macOS 风格桌面
+- [Aiao Media](https://github.com/aiao-io/aiao-media)：本地优先的图片创作应用
+- [Aiao Model Design](https://github.com/aiao-io/aiao-model-design)：带持久 AI 建模智能体的模型设计器
+- [Aiao Code](https://github.com/aiao-io/aiao-vscode)：浏览器内的开发工作台（[vscode.aiao.io](https://vscode.aiao.io)）
+- [Aiao BOM](https://github.com/aiao-io/aiao-bom)：BOM 工作台与 `@aiao/rxdb-plugin-bom*` 插件族
+
 ## 路线图
 
-排期、前置与可开工条件见[路线图](requirements/roadmap.md)；BOM、后台框架、任务看板与 P2P 等范围按各 Epic 和用户故事推进。
+排期、前置与可开工条件见[路线图](requirements/roadmap.md)；后台框架、任务看板与 P2P 等范围按各 Epic 和用户故事推进。
 
 ### 阶段 1 → 1.0 发布
 

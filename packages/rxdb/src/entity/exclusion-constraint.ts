@@ -51,14 +51,14 @@ export interface EntityExclusionRangeOptions {
  * @Entity({
  *   exclusions: [{
  *     name: 'occurrence_no_overlap',
- *     equal: ['bomLineId'],
+ *     equal: ['lineId'],
  *     ranges: [
  *       { from: 'effectiveFrom', to: 'effectiveTo', bounds: '[)' },
  *       { from: 'unitFrom', to: 'unitTo', bounds: '[]' }
  *     ]
  *   }]
  * })
- * class BomLineOccurrence extends EntityBase {}
+ * class LineOccurrence extends EntityBase {}
  * ```
  */
 export interface EntityExclusionMetadataOptions {

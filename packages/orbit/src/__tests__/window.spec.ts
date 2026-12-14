@@ -80,13 +80,13 @@ describe('窗口协议（对齐 Tauri 的 getCurrentWindow）', () => {
     expect(appWindow.state).toEqual(initial);
     await appWindow.minimize();
     await appWindow.toggleMaximize();
-    await appWindow.setTitle('demo — Aiao Code');
+    await appWindow.setTitle('demo — Editor');
     await appWindow.setDecorations(false);
     await appWindow.close();
     expect(windowHost.calls).toEqual([
       ['minimize'],
       ['toggleMaximize'],
-      ['setTitle', 'demo — Aiao Code'],
+      ['setTitle', 'demo — Editor'],
       ['setDecorations', false],
       ['close']
     ]);

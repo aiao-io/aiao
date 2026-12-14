@@ -388,7 +388,7 @@ export interface EntityMetadataOptions {
    *   exclusions: [
    *     {
    *       name: 'occurrence_no_overlap',
-   *       equal: ['bomLineId'],
+   *       equal: ['lineId'],
    *       ranges: [
    *         { from: 'effectiveFrom', to: 'effectiveTo', bounds: '[)' },
    *         { from: 'unitFrom', to: 'unitTo', bounds: '[]' }
@@ -396,7 +396,7 @@ export interface EntityMetadataOptions {
    *     }
    *   ]
    * })
-   * class BomLineOccurrence extends EntityBase {}
+   * class LineOccurrence extends EntityBase {}
    * ```
    */
   exclusions?: EntityExclusionMetadataOptions[];

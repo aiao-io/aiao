@@ -62,7 +62,7 @@ Board / Column / Task 是应用领域模型。它消费现有实体、仓储、�
 
 **解锁记录（2026-10-19，owner 决定）**：范围共 8 条，**仅 US-534～US-540 共 7 条解锁**。
 驱动者是需要一款完整、可操作的任务看板演示应用（`apps/dev-rxdb-board`，US-540 阶段 A～B）；
-按演示价值入场，先例见 [epic-009](epic-009-bom-domain-model.md#价值待证整个-epic)。
+按演示价值入场，先例是 BOM 领域（原 epic-009，已迁到 [aiao-bom](https://github.com/aiao-io/aiao-bom)）。
 
 本仓没有已知看板缺陷支撑这些新增领域模型与流程；
 [CONVENTIONS「病灶数 ≥ 抽象数」](../CONVENTIONS.md#价值待证) 按 owner 决定豁免。

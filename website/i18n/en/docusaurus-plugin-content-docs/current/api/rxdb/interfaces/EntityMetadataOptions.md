@@ -176,7 +176,7 @@ regardless of order — are not supported and must be done in two steps through 
   exclusions: [
     {
       name: 'occurrence_no_overlap',
-      equal: ['bomLineId'],
+      equal: ['lineId'],
       ranges: [
         { from: 'effectiveFrom', to: 'effectiveTo', bounds: '[)' },
         `{ from: 'unitFrom', to: 'unitTo', bounds: '[]' }`
@@ -184,7 +184,7 @@ regardless of order — are not supported and must be done in two steps through 
     }
   ]
 })
-class BomLineOccurrence extends EntityBase {}
+class LineOccurrence extends EntityBase {}
 ```
 
 ---

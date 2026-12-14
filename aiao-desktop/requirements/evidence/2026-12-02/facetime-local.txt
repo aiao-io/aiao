@@ -1,7 +1,0 @@
-✓ local-facetime  8.1s
-检查组 1 个，总耗时 8.1s（引擎 chromium，并行 1）
-{"localFaceTime":{"scope":true,"createRecovery":true,"durationRecovery":true,"noDeviceOrCall":true}}
-
-
-
- NX   Successfully ran target e2e for project aiao-desktop-e2e

@@ -17,9 +17,9 @@ owner: jimmy
 
 ## 为什么单列一个 Epic
 
-epic-001~006 按产品能力分组，[epic-009](epic-009-bom-domain-model.md) 是 BOM 业务领域模型。本 Epic 是
+epic-001~006 按产品能力分组。本 Epic 是
 **开发者工具向的领域解决方案**：一层建立在 rxdb-model 四包与三端 demo 实体页面之上的产品化组装
-（布局 / 导航 / 权限接线 / 备份接线 / 接入示例）。与 BOM 不同，首版**不新增引擎抽象**——它复用已交付
+（布局 / 导航 / 权限接线 / 备份接线 / 接入示例）。首版**不新增引擎抽象**——它复用已交付
 组件，验证的是「定义实体之后少写了多少 CRUD」这一接入成本主张
 （候选分析见 [admin-framework.md](../domain-research/admin-framework.md)）。
 

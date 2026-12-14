@@ -64,7 +64,7 @@ Related projects include [Jazz](https://jazz.tools/), [LiveStore](https://github
 | Hosts            | Browser, Node.js 26+, Electron, and Tauri                                         |
 
 > [!NOTE]
-> The API is still evolving. Pin versions before production use and follow the [migration guide](https://rxdb.aiao.io/en/docs/migration/). The status overview tracks progress ([150/201 delivered](requirements/status-overview.md)).
+> The API is still evolving. Pin versions before production use and follow the [migration guide](https://rxdb.aiao.io/en/docs/migration/). The status overview tracks progress ([131/182 delivered](requirements/status-overview.md)).
 
 Support and feedback are welcome. Use the [bug report](https://github.com/aiao-io/rxdb/issues/new?template=bug_report.yml), [feature request](https://github.com/aiao-io/rxdb/issues/new?template=feature_request.yml), or [question form](https://github.com/aiao-io/rxdb/issues/new?template=question.yml).
 
@@ -123,7 +123,7 @@ pnpm nx serve dev-rxdb-react
 pnpm nx serve dev-rxdb-vue
 ```
 
-Other useful examples include the [BOM workbench](apps/aiao-bom/README.md), the Admin templates, the Board demo, the P2P demo, the HTTP and Supabase demos, the Electron and Tauri hosts, and the DevTools extension.
+Other useful examples include the Admin templates, the Board demo, the P2P demo, the HTTP and Supabase demos, the Electron and Tauri hosts, and the DevTools extension.
 
 ```sh
 pnpm nx serve rxdb-admin-template-angular
@@ -170,7 +170,13 @@ The project is working toward a stable 1.0 release. Current work focuses on publ
 
 ## Applications
 
-[Aiao Media](aiao-media/apps/web/README.md) is a local-first image creation app incubated in this repository, with product requirements, deployment and browser validation. Run it with `pnpm nx run aiao-media:serve`.
+Products incubated on top of RxDB have moved to their own repositories, which consume the `@aiao/*` packages from this one:
+
+- [Aiao Desktop](https://github.com/aiao-io/aiao-desktop): a macOS-style desktop that runs in the browser.
+- [Aiao Media](https://github.com/aiao-io/aiao-media): a local-first image creation app.
+- [Aiao Model Design](https://github.com/aiao-io/aiao-model-design): a model designer with a durable AI modeling agent.
+- [Aiao Code](https://github.com/aiao-io/aiao-vscode): an in-browser development workbench ([vscode.aiao.io](https://vscode.aiao.io)).
+- [Aiao BOM](https://github.com/aiao-io/aiao-bom): a BOM workbench and the `@aiao/rxdb-plugin-bom*` packages.
 
 ## Contributing
 

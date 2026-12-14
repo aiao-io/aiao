@@ -1,7 +1,0 @@
-ERROR: Coverage for statements (78.04%) does not meet global threshold (80%) for src/app/apps/coding/coding-session.ts
-
- ✓ |aiao-desktop-web| src/app/apps/coding/coding-session.spec.ts (9 tests) 25ms
- Test Files  202 passed (202)
-      Tests  2708 passed (2708)
- NX   Successfully ran targets test, typecheck, lint for project aiao-desktop-web and 45 tasks it depends on
-coding-session.ts: statements 192/205 (93.65%)

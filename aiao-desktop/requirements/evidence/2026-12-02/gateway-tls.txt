@@ -1,8 +1,0 @@
-2026-12-02，US-210 / US-213 加密入口，本机自动化。
-命令：NX_NO_CLOUD=true pnpm nx run-many --targets=gateway-test,audit-secrets --projects=aiao-desktop --parallel=1
-网关测试 50/50 通过，行覆盖 95.70%，分支 90.58%，函数 95.28%。构建产物密钥扫描通过。
-证书由测试进程临时签发，IP SAN 为 127.0.0.1，验证后清理。HTTPS 参与验证的两端都在本机。
-已验证可信证书配对、HTTPS 会话探测、WSS 认证帧、撤销后 WSS 关闭码 1008 与旧凭据再次请求返回 401。
-不受信的证书、错误的证书目标地址、错误的 Host、错误的桌面来源及非 HTTPS 的远程桌面来源均被拒绝。缺少 TLS 配置项、通配绑定、公网绑定与无效端口被拒绝。
-远程部署、浏览器到另一台机器的连接、跨机断线恢复与局域网 30 次延迟仍待真实授权设备。
-正式桌面 Chromium 回归：固定 dist/adesk-responsive-wallpaper/browser，执行 aiao-desktop:gateway-browser-test，6/6 通过。临时证书仅在该测试浏览器中按公钥指纹受信，桌面和已登记网关分别通过不同回环端口提供 HTTPS。登记、刷新、错误配对码、重新连接、收发回复与中断追赶通过。目标登记用例耗时 20.44 秒。

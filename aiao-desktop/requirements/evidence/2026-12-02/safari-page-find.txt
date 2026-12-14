@@ -1,5 +1,0 @@
-> nx run aiao-desktop-e2e:e2e --group=external-content
-✓ external-content  9.8s
-检查组 1 个，总耗时 9.8s（引擎 chromium，并行 1）
-{"externalContent":{"pageListsEveryHost":true,"safariHintShown":true,"reachableOffline":true},"safari":{"noReader":true,"liveWebsite":true,"formsWork":true,"findScope":true,"navigation":true,"credentialless":true,"isolationPreserved":true,"externalBrowserLink":true}}
- NX   Successfully ran target e2e for project aiao-desktop-e2e and 25 tasks it depends on

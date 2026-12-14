@@ -1,5 +1,0 @@
-MEDIA_SUPABASE_URL=https://your-project.supabase.co
-MEDIA_SUPABASE_ANON_KEY=sb_publishable_replace_me
-MEDIA_SUPABASE_SERVICE_ROLE_KEY=replace_in_worker_secrets
-# 图片模型、ASR、TTS、音乐和视频能力由 Admin「媒体平台」页面配置。
-# 本文件只提供 Worker 连接 Supabase 所需的基础凭据。

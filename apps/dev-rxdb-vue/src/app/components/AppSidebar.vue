@@ -96,12 +96,6 @@ const menus: MenuItem[] = [
   },
   {
     type: 'link',
-    title: 'BOM 编辑与展开',
-    path: '/bom-view',
-    icon: ListTree
-  },
-  {
-    type: 'link',
     title: 'Headless',
     path: '/headless',
     icon: Layers

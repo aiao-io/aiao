@@ -1,14 +1,8 @@
 packages:
-  - 'aiao-desktop'
   - 'packages/*'
   - 'apps/*'
   - 'rxdb-admin-template/apps/*'
   - 'rxdb-admin-template/packages/*'
-  - 'aiao-model-design/apps/*'
-  - 'aiao-model-design/packages/*'
-  - 'aiao-media'
-  - 'aiao-media/apps/*'
-  - 'aiao-media/packages/*'
   # modules/ 其余成员只靠 tsconfig paths 被消费，不必进 workspace；orbit 与 recipes-domain 是例外：
   # orbit 给 Docusaurus 的 webpack 走 node_modules 软链；recipes-domain 给 dev-rxdb-http-server
   # 的 Node 类型剥离直跑（`node src/main.ts` 不认 tsconfig paths，只能顺着 node_modules 找 dist）。
@@ -17,7 +11,6 @@ packages:
   - 'website'
   - 'benchmarks'
 allowBuilds:
-  '@depot/cli': false
   '@parcel/watcher': true
   '@swc/core': true
   '@tarojs/binding': false
@@ -41,27 +34,6 @@ gitShallowHosts:
   - github.com
   - gitlab.com
   - bitbucket.org
-minimumReleaseAgeExclude:
-  - '@codingame/monaco-vscode-api@39.0.3'
-  - '@codingame/monaco-vscode-base-service-override@39.0.3'
-  - '@codingame/monaco-vscode-bulk-edit-service-override@39.0.3'
-  - '@codingame/monaco-vscode-configuration-service-override@39.0.3'
-  - '@codingame/monaco-vscode-editor-api@39.0.3'
-  - '@codingame/monaco-vscode-environment-service-override@39.0.3'
-  - '@codingame/monaco-vscode-extension-api@39.0.3'
-  - '@codingame/monaco-vscode-extensions-service-override@39.0.3'
-  - '@codingame/monaco-vscode-files-service-override@39.0.3'
-  - '@codingame/monaco-vscode-host-service-override@39.0.3'
-  - '@codingame/monaco-vscode-keybindings-service-override@39.0.3'
-  - '@codingame/monaco-vscode-layout-service-override@39.0.3'
-  - '@codingame/monaco-vscode-model-service-override@39.0.3'
-  - '@codingame/monaco-vscode-notifications-service-override@39.0.3'
-  - '@codingame/monaco-vscode-quickaccess-service-override@39.0.3'
-  - '@codingame/monaco-vscode-storage-service-override@39.0.3'
-  - '@codingame/monaco-vscode-theme-service-override@39.0.3'
-  - '@codingame/monaco-vscode-view-common-service-override@39.0.3'
-  - '@codingame/monaco-vscode-views-service-override@39.0.3'
-  - '@codingame/monaco-vscode-languages-service-override@39.0.3'
 overrides:
   '@babel/core@7': ^7.29.7
   '@electric-sql/pglite': 0.5.12
@@ -81,8 +53,6 @@ overrides:
   miniprogram-automator>debug: ^4.4.3
   'node-gyp>tar': 8.1.8
   '@lucide/angular': 1.91.0
-  '@prisma/config@6>deepmerge-ts': ^8.0.0
-  trigger.dev>zod: ^4.6.7
   '@tarojs/helper>esbuild': ^0.25.12
   '@tarojs/plugin-doctor>glob': ^10.5.0
   '@tarojs/plugin-framework-react>vite': 6.4.4
@@ -100,21 +70,15 @@ overrides:
   dev-rxdb-miniprogram>react: ^18.3.1
   dev-rxdb-miniprogram>react-dom: ^18.3.1
   dompurify@3: ^3.4.16
-  effect: 3.22.4
-  engine.io-client>ws: ^8.23.2
   fast-uri@3: ^3.1.8
   follow-redirects: ^1.16.2
   geojson-flatten>minimist: ^1.2.8
-  giget@1>tar: ^7.5.22
   handlebars@4: ^4.7.10
   image-size@2: ^2.0.3
   joi@17: ^17.13.8
   js-yaml@4: ^4.3.2
   katex@0.16: 0.18.11
   lodash-es: ^4.18.1
-  # 1.0.1 保留 RoughJS 使用的曲线实现和子路径，与 Plait 共用同一版本。
-  'points-on-path@0.2.1>points-on-curve': 1.0.1
-  'roughjs@4.6.6>points-on-curve': 1.0.1
   postcss-selector-parser@6: ^7.1.6
   postman-collection>uuid: ^11.1.1
   query-string>decode-uri-component: 0.5.1
@@ -134,14 +98,11 @@ overrides:
   typescript: 6.0.3
   undici@7: ^7.29.1
   vitest: 4.1.11
-  vitest>@opentelemetry/api: '-'
-  '@supabase/supabase-js>@opentelemetry/api': '-'
   vue: ^3.5.47
   yaml@1: ^1.10.3
 patchedDependencies:
   '@easyops-cn/docusaurus-search-local@0.55.3': patches/@easyops-cn__docusaurus-search-local@0.55.3.patch
   '@tarojs/vite-runner@4.3.3': patches/@tarojs__vite-runner@4.3.3.patch
-  '@vivari/core@1.4.0': patches/@vivari__core@1.4.0.patch
   typescript@6.0.3: patches/typescript@6.0.3.patch
 peerDependencyRules:
   allowedVersions:
@@ -151,46 +112,3 @@ peerDependencyRules:
     react-dom>react: '18'
     react-reconciler>react: '18'
 strictPeerDependencies: false
-
-packageExtensions:
-  # Plait 的发布包共享 Angular 与 Slate 相关依赖，补齐未声明的运行时导入。
-  '@plait/angular-board@0.94.1':
-    dependencies:
-      '@plait/angular-text': 0.94.1
-      '@plait/common': 0.94.1
-      '@plait/core': 0.94.1
-      roughjs: ^4.6.6
-      rxjs: ^7.8.0
-      slate-angular: 22.0.2
-  '@plait/angular-text@0.94.1':
-    dependencies:
-      '@plait/text-plugins': 0.94.1
-      is-hotkey: ^0.2.0
-  '@plait/common@0.94.1':
-    dependencies:
-      '@plait/core': 0.94.1
-      is-hotkey: ^0.2.0
-      slate: 0.117.2
-  '@plait/draw@0.94.1':
-    dependencies:
-      '@plait/common': 0.94.1
-      '@plait/core': 0.94.1
-      '@plait/text-plugins': 0.94.1
-      is-hotkey: ^0.2.0
-      points-on-curve: ^1.0.0
-      slate: 0.117.2
-  '@plait/mind@0.94.1':
-    dependencies:
-      '@plait/common': 0.94.1
-      '@plait/core': 0.94.1
-      '@plait/layouts': 0.94.1
-      '@plait/text-plugins': 0.94.1
-      is-hotkey: ^0.2.0
-      points-on-curve: ^1.0.0
-      slate: 0.117.2
-  '@plait/text-plugins@0.94.1':
-    dependencies:
-      '@plait/common': 0.94.1
-      '@plait/core': 0.94.1
-      is-hotkey: ^0.2.0
-      slate: 0.117.2

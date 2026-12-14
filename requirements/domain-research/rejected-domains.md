@@ -25,7 +25,7 @@
 ### 海量多重图网络（电网拓扑、供应链网络）
 
 **否决理由**：图插件同一对节点间只允许一条边（`sourceId_targetId` 组合唯一索引），
-多重边缺口刚被 BOM 认领（[US-507](../stories/domain/US-507-bom-graph-skeleton.md)），
+多重边缺口由 BOM 领域自建 schema 承担（已迁到 [aiao-bom](https://github.com/aiao-io/aiao-bom)），
 短期只支持单边；「写入期拒绝成环」只在 BOM 这类 DAG 领域成立，是领域约束不是插件能力
 （[capability-matrix](../capability-matrix.md) 已知的需求覆盖缺口）。
 

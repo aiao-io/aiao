@@ -1,9 +1,0 @@
-webview:Started:tauri://localhost/index.html?boot=0&fixture=no-access
-webview:Finished:tauri://localhost/index.html?boot=0&fixture=no-access
-progress:
-launchpad
-{"phase":"no-access","code":0,"signal":null,"detail":{"hasReload":true,"message":"安装版工作区不可用Aiao Desktop 无法打开安装版工作区：Permission denied (os error 13)保留现有数据文件夹。关闭其他 Aiao Desktop 实例，检查磁盘空间及文件夹权限，然后重新载入。 重新载入","offersErase":false,"ok":true,"origin":"tauri://localhost","phase":"no-access","reload":false,"stage":"launchpad","steps":["launchpad"]},"stderr":"webview:Started:tauri://localhost/index.html?boot=0&fixture=no-access\nwebview:Finished:tauri://localhost/index.html?boot=0&fixture=no-access\nprogress:launchpad"}
-webview:Started:tauri://localhost/index.html?boot=0&fixture=read
-webview:Finished:tauri://localhost/index.html?boot=0&fixture=read
-progress:verify
-{"phase":"read","code":0,"signal":null,"detail":{"bodyVerified":true,"file":"Browser Migration Fixture.txt","ok":true,"origin":"tauri://localhost","phase":"read","previousAbsent":true,"reload":false,"setting":"dark","stage":"verify","steps":["verify"]},"stderr":"webview:Started:tauri://localhost/index.html?boot=0&fixture=read\nwebview:Finished:tauri://localhost/index.html?boot=0&fixture=read\nprogress:verify"}

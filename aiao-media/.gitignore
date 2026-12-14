@@ -1,4 +1,0 @@
-**/.wrangler/
-.dev.vars
-infra/supabase/kong.yml
-apps/api/dist-node/

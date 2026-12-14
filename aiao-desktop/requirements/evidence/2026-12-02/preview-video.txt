@@ -1,8 +1,0 @@
-✓ content-actions  13.5s
-✓ preview-video  5.7s
-检查组 2 个，总耗时 19.2s（引擎 chromium，并行 1）
-{"contentActions":{"unavailableContentDisabled":true,"noViolations":[],"pdfTextInClipboard":true,"keyboardMenu":true,"copyFailureAndRecovery":true,"selectedDocumentPrint":true,"printFailureAndCleanup":true,"imageNameAndPrint":true,"mailTextAndPrint":true,"photoAddressInClipboard":true},"previewVideo":{"decodesDiskBytes":true,"playAndPause":true,"releasesSource":true,"rejectsInvalidMovie":true}}
-
-
-
- NX   Successfully ran target e2e for project aiao-desktop-e2e

@@ -235,7 +235,7 @@ RxDB 实例，它的历史不包含宿主其他页面的写入。
 - [US-031 树形实体迁移到排序模块](../core/US-031-tree-sortable-migration.md) — 树的落点判定是三个 demo 各一份的同名拷贝，看板改为核心包一份
 - [US-028 可排序实体](../core/US-028-sortable-entity.md) — 三端 Playwright 真实拖拽验收先例（阶段 B）
 - [US-027 实体操作权限模型](../core/US-027-entity-permission-model.md) — `deriveEntityCapabilities()` 派生
-- [US-522 BOM 三框架 UI](US-522-bom-tri-framework-ui.md) — 领域三框架绑定的同型故事
+- [aiao-bom](https://github.com/aiao-io/aiao-bom) 的 US-522 BOM 三框架 UI — 领域三框架绑定的同型故事
 - [GitHub Projects 文档](https://docs.github.com/en/issues/planning-and-tracking-with-projects/learning-about-projects) — 交互参照：卡片内联编辑、列头菜单、键盘操作
 - [roadmap 零散收尾项](../../roadmap.md#零散收尾项不成故事随手可带) — T049 / T050 对拍口径
 - [PR #139](https://github.com/aiao-io/rxdb/pull/139)

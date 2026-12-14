@@ -1,1 +1,0 @@
-Operator controlling terminal: port, code issuance, revoke/reissue, clean exit: PASS (no model request).

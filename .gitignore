@@ -89,9 +89,7 @@ packages/rxdb-model-angular/styles.css
 
 # Binary WASM files (downloaded at build time)
 *.wasm
-!apps/aiao-bom/public/draco/draco_decoder.wasm
 !packages/rxdb-adapter-miniprogram/assets/wa-sqlite.wasm
-!aiao-desktop/apps/web/public/github-git/*.wasm
 # 支付宝探针 Worker 里 MYWebAssembly 只认代码包内路径，这份 add 模块是实验输入，不是构建产物
 !apps/dev-rxdb-miniprogram-alipay-probe/static/wasm/*.wasm
 
@@ -141,7 +139,6 @@ benchmarks/reports/rxdb-plugin-search-*.md
 # Working-tree benchmark 的单次运行产物（benchmarks/node/working-tree/working-tree.bench.ts 每跑一次重写）。
 # 需要签入的是 working-tree-reference/ 下按比值画像分份的冻结基线，不是它。
 benchmarks/reports/working-tree-latest.json
-benchmarks/reports/bom-latest.json
 
 __screenshots__/
 
@@ -167,20 +164,5 @@ docker/.supabase-ci-state.*.env
 
 rxdb-admin-template/apps/angular/.generated/
 
-# Aiao Media configuration examples
-!aiao-media/infra/supabase/.env.example
 .vitest
-
-# aiao-model-design 本地 Trigger.dev 自托管状态
-aiao-model-design/infra/trigger/.env
-aiao-model-design/infra/trigger/registry/auth.htpasswd
-!aiao-model-design/infra/trigger/.env.example
-aiao-media/prod_test/*
-
-# Aiao Media 本地 Wrangler 数据、桌面构建产物和前端生成文件
-/aiao-media/apps/api/.wrangler/
-/aiao-media/apps/desktop/desktop-dist/
-/aiao-media/apps/web/public/app-config.js
-/aiao-media/apps/web/public/prompt-runtime/
-
 .vitest-attachments/

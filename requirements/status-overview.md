@@ -8,12 +8,12 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 150  |
+| ✅ Done        | 131  |
 | 🚧 In Progress | 13   |
 | 👀 In Review   | 4    |
 | 📝 Backlog     | 34   |
 | 🚫 Blocked     | 0    |
-| **合计**       | 201  |
+| **合计**       | 182  |
 
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
@@ -182,28 +182,6 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-014 插件作用域契约](stories/core/US-014-plugin-scope-contract.md)
 - ✅ [US-015 插件依赖声明与按需装卸](stories/core/US-015-plugin-inject-dependency.md)
 
-### [BOM 领域模型](epics/epic-009-bom-domain-model.md)
-
-- ✅ [US-507 BOM 图骨架：物料、修订与多重边 BOM 行](stories/domain/US-507-bom-graph-skeleton.md)
-- ✅ [US-508 BOM 视图解析：类型/组织/修订/生效期过滤](stories/domain/US-508-bom-view-resolution.md)
-- ✅ [US-509 DAG 约束与环路检测下沉存储层](stories/domain/US-509-bom-dag-cycle-detection.md)
-- ✅ [US-510 多级展开与 where-used 反查](stories/domain/US-510-bom-multilevel-explosion.md)
-- ✅ [US-511 展开数量正确性：用量语义、三类损耗、虚拟件穿透](stories/domain/US-511-bom-quantity-semantics.md)
-- ✅ [US-512 替代组与替代策略](stories/domain/US-512-bom-substitute-group.md)
-- ✅ [US-513 联产品与副产品：多输出物料流](stories/domain/US-513-bom-coproduct-byproduct.md)
-- ✅ [US-514 成本卷算](stories/domain/US-514-bom-cost-rollup.md)
-- ✅ [US-515 变更管理（ECN）驱动的生效期](stories/domain/US-515-bom-change-management.md)
-- ✅ [US-516 EBOM ↔ MBOM 映射与差异对比](stories/domain/US-516-ebom-mbom-mapping.md)
-- ✅ [US-517 可配置销售 BOM：特征、选项与选择条件](stories/domain/US-517-configurable-sales-bom.md)
-- ✅ [US-518 序列与批次有效性](stories/domain/US-518-bom-unit-lot-effectivity.md)
-- ✅ [US-519 扩展属性：jsonb 值 + attr_def 元数据 + 热字段提升](stories/domain/US-519-bom-extension-attributes.md)
-- ✅ [US-520 工艺路线挂接与工序投料分摊](stories/domain/US-520-bom-routing-operation.md)
-- ✅ [US-521 ERP/MRP 集成契约](stories/domain/US-521-bom-erp-mrp-integration.md)
-- ✅ [US-522 三框架 BOM 编辑与展开视图](stories/domain/US-522-bom-tri-framework-ui.md)
-- ✅ [US-523 as-built / as-maintained 实例 BOM](stories/domain/US-523-bom-as-built-instance.md)
-- ✅ [US-524 工艺路线本体：工序、工作中心、工时与费率](stories/domain/US-524-routing-master-model.md)
-- ✅ [US-525 BOM 端到端 demo：一份数据集走完全域](stories/domain/US-525-bom-end-to-end-demo.md)
-
 ### [模型驱动后台管理框架](epics/epic-010-model-driven-admin-framework.md)
 
 - ✅ [US-526 模型驱动数据工作台：预置 schema 的录入 / 编辑 / 筛选闭环](stories/domain/US-526-admin-workbench.md)
@@ -316,7 +294,6 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 
 ## 前置阻塞（不体现在 Blocked 计数里）
 
-- BOM按已授权切片推进，后续故事仍受各自前置约束；联产品、热路径与可选索引保留独立准入。
 - US-910留在立项池，不因Backlog状态自动获得开工授权。US-603 已获授权并进入本轮执行。
 - 成员权限（批次 11）：US-029 阶段 C 以 US-234 阶段 A 为前置；US-234 的演示部分排在 epic-016 的页面骨架（US-230 阶段 A、US-231 阶段 A、US-232）之后。
 - P2P（US-704～707）已解锁，协议层的内存测试不替代真实宿主验收；依赖身份的验收等 US-704 选定认证宿主。US-708 会话层随 PR #172 交付。

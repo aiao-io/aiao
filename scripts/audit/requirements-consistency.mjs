@@ -1368,7 +1368,7 @@ const EVIDENCE_COUNTS = [
  *
  * - 只看证据区，区外的正文（立项背景、技术笔记）不管；
  * - 行内代码与代码块不算——领域数据里的日期（生效日、`as_of_date`）写成行内代码即可；
- * - 表格行里的日期不算：AC 的前置条件与预期结果常带领域日期，BOM 的十几条故事都是这样。
+ * - 表格行里的日期不算：AC 的前置条件与预期结果常带领域日期，领域类故事尤其如此。
  *
  * @param {string} text story 全文
  * @returns {{date: number, count: number}}

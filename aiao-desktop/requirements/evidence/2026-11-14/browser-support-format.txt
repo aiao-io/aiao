@@ -1,3 +1,0 @@
-aiao-desktop/requirements/capability-matrix.md
-aiao-desktop/requirements/evidence/2026-11-14/browser-support.md
-aiao-desktop/requirements/verification-report.md

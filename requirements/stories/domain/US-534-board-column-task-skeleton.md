@@ -99,7 +99,7 @@ demo 层的既有库组合验收归 US-540 AC#7。
 就有两个真相源，`task.board_id ≠ task.column.board_id` 的漂移没有任何一方会报错。单一真相源是
 column 归属：board 由 column 推导，跨列移动的归属变更只改一个外键（US-028 跨组移动的既有路径），
 仍要在领域入口校验源、目标列同板。实体属性使用 `boardId` / `columnId`，对应存储列
-`board_id` / `column_id`。BOM 的结构归属列用存储层触发器拒绝改写（[US-507](US-507-bom-graph-skeleton.md)
+`board_id` / `column_id`。BOM 的结构归属列用存储层触发器拒绝改写（[aiao-bom](https://github.com/aiao-io/aiao-bom) 的 US-507
 AC#13），是因为改归属会悄悄改变判环图；看板没有图的完整性要守，`column.board_id` 不可改落到
 应用层写入口。看板创建、编辑、移动、删除统一经过领域服务；通用表单也必须接该服务，不能
 用通用仓储保存绕过校验。直连 SQL 与适配器接口属于受信维护入口，只由外键守引用存在性；
@@ -108,7 +108,7 @@ AC#13），是因为改归属会悄悄改变判环图；看板没有图的完整
 **为什么列序也是一个排序域。** Trello 支持拖列。列序以 `boardId` 为分组字段声明排序域即可，
 与 task 的按列排序域同一条引擎路径，不新增任何原语。
 
-**落点：新建 `packages/rxdb-plugin-board`**（新建包而非扩现有插件，先例是 BOM 的 `packages/rxdb-plugin-bom`，
+**落点：新建 `packages/rxdb-plugin-board`**（新建包而非扩现有插件，先例是 BOM 的 rxdb-plugin-bom 包（已迁到 [aiao-bom](https://github.com/aiao-io/aiao-bom)），
 owner 确定采用此包边界）。核心包零框架依赖，承载实体、仓储、领域服务、落点换算、搜索源、恢复状态机与
 `./testing` 种子；三框架绑定是 `rxdb-plugin-board-{angular,react,vue}` 三个独立包，与 search / tree / replay
 同构（[US-539](US-539-board-tri-framework-ui.md)）。看板实体放在独立命名空间 `board`。**不复用 `rxdb-test`
@@ -149,6 +149,6 @@ Board / Column / 跨列移动产品，看板需要自己的三个实体；同一
 - [epic-011 任务看板领域模型](../../epics/epic-011-task-board-domain-model.md)
 - [US-028 可排序实体](../core/US-028-sortable-entity.md) — 前置：分组排序域（阶段 D ✅）、`reorder()`、默认排序带分组字段
 - [US-001 定义数据模型](../core/US-001-model-definition.md)、[US-005 关系映射](../core/US-005-relationship-mapping.md)、[US-008 事务支持](../core/US-008-transaction-support.md) — 已交付底座
-- [US-507 BOM 图骨架](US-507-bom-graph-skeleton.md) — 结构归属列先例（看板选择应用层而非触发器，理由见技术笔记）
+- [aiao-bom](https://github.com/aiao-io/aiao-bom) 的 US-507 BOM 图骨架 — 结构归属列先例（看板选择应用层而非触发器，理由见技术笔记）
 - [domain-research 任务看板](../../domain-research/task-board.md) — 冻结的设计依据
 - [PR #139](https://github.com/aiao-io/rxdb/pull/139)

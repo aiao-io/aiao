@@ -16,7 +16,7 @@ The rule syntax reuses `RuleGroup` from queries (`combinator` + `rules`), narrow
 import { Entity, EntityBase, PropertyType } from '@aiao/rxdb';
 
 @Entity({
-  name: 'BomLine',
+  name: 'Line',
   properties: [
     // Property-level syntactic sugar: compiles to an entity-level CHECK named qty
     { name: 'qty', type: PropertyType.integer, nullable: true, check: { operator: '>', value: 0 } },
@@ -53,7 +53,7 @@ import { Entity, EntityBase, PropertyType } from '@aiao/rxdb';
     }
   ]
 })
-export class BomLine extends EntityBase {}
+export class Line extends EntityBase {}
 ```
 
 - The only operators are `=` `!=` `<` `>` `<=` `>=` `in` `notIn` `between` `notBetween` `null` `notNull`. `contains` / `startsWith` / `exists`, relation paths, and JSON / key-value / binary / encrypted columns fail at declaration time.
@@ -94,9 +94,9 @@ export class ItemRevision extends EntityBase {}
 
 ```ts
 @Entity({
-  name: 'BomOccurrence',
+  name: 'LineOccurrence',
   properties: [
-    { name: 'bomLineId', type: PropertyType.uuid },
+    { name: 'lineId', type: PropertyType.uuid },
     { name: 'effectiveFrom', type: PropertyType.date, nullable: true },
     { name: 'effectiveTo', type: PropertyType.date, nullable: true },
     { name: 'unitFrom', type: PropertyType.integer, nullable: true },
@@ -105,7 +105,7 @@ export class ItemRevision extends EntityBase {}
   exclusions: [
     {
       name: 'occurrence_no_overlap',
-      equal: ['bomLineId'],
+      equal: ['lineId'],
       ranges: [
         { from: 'effectiveFrom', to: 'effectiveTo', bounds: '[)' }, // left-closed, right-open: an end touching the next start does not overlap
         { from: 'unitFrom', to: 'unitTo', bounds: '[]' } // both closed: adjacent 136 and 137 do not overlap
@@ -113,7 +113,7 @@ export class ItemRevision extends EntityBase {}
     }
   ]
 })
-export class BomOccurrence extends EntityBase {}
+export class LineOccurrence extends EntityBase {}
 ```
 
 - Range dimensions only accept `date` / `integer` / `bigint` columns, and `bounds` can only be `'[)'` or `'[]'`. A NULL endpoint means that side is unbounded.

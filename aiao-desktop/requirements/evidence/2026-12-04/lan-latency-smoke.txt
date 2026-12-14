@@ -1,6 +1,0 @@
-2026-12-04 局域网延迟采样脚本 overlay 段本机冒烟（生产拓扑：桌面顶替 https://desktop.aiao.io、TLS 网关回环 4499、SPKI 钉扎、lan-instrument 时间戳端点）。
-
-{"measurement":"lan-overlay-capture-to-row","samplesMs":[54.21,62.88,56.42,61.5,59.14,64,61.48,57.44,60.48,74.48,60.33,54.45,55.4,55.73,61.29,61.78,52.07,45.61,50.53,55.46,53.22,58.31,56.78,106.22,58.51,58.84,63.88,59.73,61.35,58.69],"p95Ms":74.48,"thresholdMs":1000}
-{"measurement":"lan-acceptance-summary","segments":{"overlay":74.48}}
-
-判定：P95 74.48 ms < 1 s，通过。text/permission/terminal 三段的模型替身与 Docker PTY 依赖留待异机实测。

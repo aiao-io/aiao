@@ -48,7 +48,7 @@ describe('托管存储目录的语义比对', () => {
   });
 
   it('索引列清单不被 JSON 字面键中的逗号或嵌套函数拆开', () => {
-    const expressions = storageIndexExpressions(`CREATE INDEX "sx_lookup" ON "bom$item" ((${scalar}), "id")`);
+    const expressions = storageIndexExpressions(`CREATE INDEX "sx_lookup" ON "inventory$item" ((${scalar}), "id")`);
     expect(expressions).toHaveLength(2);
     expect(storageExpressionIdentity(expressions[0])).toBe(storageExpressionIdentity(scalar));
     expect(storageExpressionIdentity(expressions[1])).toBe(storageExpressionIdentity('"id"'));
@@ -109,8 +109,8 @@ describe('托管存储目录的语义比对', () => {
     });
     expect(generatedColumnDefinitions(metadata, 'sqlite')[0]).toMatch(/GENERATED ALWAYS AS .* VIRTUAL$/);
     expect(generatedColumnDefinitions(metadata, 'postgres')[0]).toMatch(/GENERATED ALWAYS AS .* STORED$/);
-    const sqlite = advancedIndexStatements(metadata, 'sqlite', '"bom$item"');
-    const postgres = advancedIndexStatements(metadata, 'postgres', '"bom"."item"');
+    const sqlite = advancedIndexStatements(metadata, 'sqlite', '"inventory$item"');
+    const postgres = advancedIndexStatements(metadata, 'postgres', '"inventory"."item"');
     expect(sqlite).toHaveLength(2);
     expect(postgres).toHaveLength(3);
     expect(sqlite.every(sql => !sql.includes(' USING '))).toBe(true);

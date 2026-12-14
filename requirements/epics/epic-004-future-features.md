@@ -81,7 +81,7 @@ owner: jimmy
 - [US-911 客户端国际化 / 本地化](../stories/future/US-911-client-i18n.md) — UI 文案与 locale 状态：ICU 消息引擎（intl-messageformat）+ 三端 `useI18n()`；locale 状态须先比较现成 PersistedState 与非版本化实体方案，验证通知及历史边界；rxdb-model 去硬编码（默认 zh-Hans 目录随包发布）；阶段 D 目录走 QueryCache 分发、独立后置
 - [US-025 核心包子系统按插件边界外移](../stories/core/US-025-core-plugin-extraction.md) — QueryCache / 跨 tab 网关 / 历史分支 / 推拉同步 / 树实体逐阶段外移为插件包；搬消费者不搬 changelog 原语；阶段 B 起前置 US-015 的 `plugin:*` 依赖解析
 - [US-506 website 插件文档补齐（history / sync / querycache）](../stories/plugin/US-506-website-plugin-docs.md) — US-025 拆包三插件的文档站手册页、侧边栏导航与 typedoc 收录，含 flatten 重写坏链修复；`site-build` 已绿
-- [US-030 实体元数据层的声明式存储约束](../stories/core/US-030-declarative-storage-constraints.md) — 四阶段A～D全部交付并Done：CHECK、条件唯一、双端区间排他、生成列/表达式索引及索引方法；最终完整affected、Tauri和8包严格覆盖率通过，见[验收](../../specs/021-bom-closure/closure-map.md)。
+- [US-030 实体元数据层的声明式存储约束](../stories/core/US-030-declarative-storage-constraints.md) — 四阶段A～D全部交付并Done：CHECK、条件唯一、双端区间排他、生成列/表达式索引及索引方法；最终完整affected、Tauri和8包严格覆盖率通过，见[验收](https://github.com/aiao-io/aiao-bom/blob/main/specs/021-bom-closure/closure-map.md)。
 - [US-031 树形实体迁移到排序模块](../stories/core/US-031-tree-sortable-migration.md) — 三端 demo 的树改用新建的可排序树实体（`parentId` 分组；旧的四个树实体不改），新建、批量添加、删除提升子节点与拖放改走 US-028 排序模块；症状可复现（三处撞键），三端行为已分叉；A 新实体与创建类写入 → B 拖放与显示顺序；前置 US-028 阶段 A + D
 - [US-226 Supabase 待拉数按记录计：一个事务一条](../stories/adapter/US-226-supabase-pull-count-records.md) — 本地待推数已按记录计；远端日志补记 `transactionId`、广播带上它、按记录重算，对端批量 10 条显示 1 条待拉
 - [US-032 跨 Tab 增量 UPDATE 的活查询刷新](../stories/core/US-032-cross-tab-update-live-query.md) — where 字段不完整时回 SQL，避免冷缓存或残缺缓存下的 count 与 find 系查询静默过期；保留既有事件协议
@@ -94,5 +94,5 @@ owner: jimmy
 > 故 US-208 从 US-207 拆出。US-020 / US-212 / US-023 / US-213 / US-214 / US-021 / US-022 / US-215 / US-218 / US-220 保留在本 Epic 的历史范围内；Epic 归属按用户目标和当前范围维护，新增承诺需要同步目标与关闭条件。US-021 / US-022 / US-215 是
 > US-214 的产出（约束 14 禁止 US-214 改 `src/`，故每条产物缺陷另开故事）。
 > US-030 归本 Epic 而非 epic-001 / epic-005：那两个 Epic 都已 `Done`，不得持有未完成故事；
-> 它从 [epic-009](epic-009-bom-domain-model.md) 拆出，因为这四类约束能力与 BOM 场景无关，
+> 它从 BOM 领域 Epic（原 epic-009，已迁到 [aiao-bom](https://github.com/aiao-io/aiao-bom)）拆出，因为这四类约束能力与 BOM 场景无关，
 > 埋在 BOM Epic 里会让它只能等 BOM 的驱动场景。

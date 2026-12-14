@@ -39,7 +39,7 @@ describe('存储声明规范化的只读生成列 Map', () => {
     const child = transitionMetadata(
       {
         name: 'ChildStorage',
-        namespace: 'bom',
+        namespace: 'inventory',
         generatedColumns: [override, childOnly]
       },
       [parent]
@@ -55,7 +55,7 @@ describe('存储声明规范化的只读生成列 Map', () => {
 
   it('子类不声明生成列时仍继承父 Map，不能以空的本类数组丢掉父项', () => {
     const parent = storageMetadata({ generatedColumns: [inherited] });
-    const child = transitionMetadata({ name: 'InheritedStorage', namespace: 'bom' }, [parent]);
+    const child = transitionMetadata({ name: 'InheritedStorage', namespace: 'inventory' }, [parent]);
     expect(generatedColumnsOf(child)).toEqual([inherited]);
     expect(child.generatedColumnMap.get(inherited.name)).toEqual(inherited);
   });
@@ -69,8 +69,8 @@ describe('存储声明规范化的只读生成列 Map', () => {
 
   it('两个子类的声明快照相互独立，不会通过嵌套表达式污染父类', () => {
     const parent = storageMetadata({ generatedColumns: [inherited] });
-    const first = transitionMetadata({ name: 'FirstChild', namespace: 'bom' }, [parent]);
-    const second = transitionMetadata({ name: 'SecondChild', namespace: 'bom' }, [parent]);
+    const first = transitionMetadata({ name: 'FirstChild', namespace: 'inventory' }, [parent]);
+    const second = transitionMetadata({ name: 'SecondChild', namespace: 'inventory' }, [parent]);
     first.generatedColumnMap.get(inherited.name)!.expression.key = 'only_first_child';
     expect(second.generatedColumnMap.get(inherited.name)?.expression.key).toBe(inherited.expression.key);
     expect(parent.generatedColumnMap.get(inherited.name)?.expression.key).toBe(inherited.expression.key);
@@ -113,7 +113,7 @@ describe('存储声明注册期聚合校验', () => {
       ['title', 'invalidGeneratedColumn']
     ]);
     const message = formatMetadataViolations(errors);
-    expect(message).toContain('bom.StorageItem.raw_hot');
+    expect(message).toContain('inventory.StorageItem.raw_hot');
     expect(message).toContain('invalidGeneratedColumn');
     expect(message).toContain('bad_gin');
   });

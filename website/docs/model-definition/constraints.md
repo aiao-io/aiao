@@ -16,7 +16,7 @@ SQLite family 与 PGlite 的行为一致，违约时抛同一个错误类。远�
 import { Entity, EntityBase, PropertyType } from '@aiao/rxdb';
 
 @Entity({
-  name: 'BomLine',
+  name: 'Line',
   properties: [
     // 属性级语法糖：编译成名为 qty 的实体级 CHECK
     { name: 'qty', type: PropertyType.integer, nullable: true, check: { operator: '>', value: 0 } },
@@ -53,7 +53,7 @@ import { Entity, EntityBase, PropertyType } from '@aiao/rxdb';
     }
   ]
 })
-export class BomLine extends EntityBase {}
+export class Line extends EntityBase {}
 ```
 
 - 操作符只有 `=` `!=` `<` `>` `<=` `>=` `in` `notIn` `between` `notBetween` `null` `notNull`；`contains` / `startsWith` / `exists`、关系路径、JSON / 键值 / 二进制 / 加密列在声明期就报错。
@@ -94,9 +94,9 @@ export class ItemRevision extends EntityBase {}
 
 ```ts
 @Entity({
-  name: 'BomOccurrence',
+  name: 'LineOccurrence',
   properties: [
-    { name: 'bomLineId', type: PropertyType.uuid },
+    { name: 'lineId', type: PropertyType.uuid },
     { name: 'effectiveFrom', type: PropertyType.date, nullable: true },
     { name: 'effectiveTo', type: PropertyType.date, nullable: true },
     { name: 'unitFrom', type: PropertyType.integer, nullable: true },
@@ -105,7 +105,7 @@ export class ItemRevision extends EntityBase {}
   exclusions: [
     {
       name: 'occurrence_no_overlap',
-      equal: ['bomLineId'],
+      equal: ['lineId'],
       ranges: [
         { from: 'effectiveFrom', to: 'effectiveTo', bounds: '[)' }, // 左闭右开：首尾相接不算重叠
         { from: 'unitFrom', to: 'unitTo', bounds: '[]' } // 两端闭合：136 与 137 相邻不算重叠
@@ -113,7 +113,7 @@ export class ItemRevision extends EntityBase {}
     }
   ]
 })
-export class BomOccurrence extends EntityBase {}
+export class LineOccurrence extends EntityBase {}
 ```
 
 - 区间维只接受 `date` / `integer` / `bigint` 列，`bounds` 只能是 `'[)'` 或 `'[]'`。端点为 NULL 即该侧无界。

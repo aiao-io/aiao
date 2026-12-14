@@ -110,7 +110,7 @@ const stop = appWindow?.trackDragRegions(document); // 对应 data-tauri-drag-re
 
 ## 桌面能力
 
-`@aiao/orbit/desktop` 是给桌面类宿主用的统一系统能力协议（Aiao Desktop 的 `DesktopAppContext` 与 remote-web 共用）：宿主用 `desktopProps(capabilities)` 把清单授予的能力放进启动属性、用 `serveDesktop(instance, host, { capabilities, onError })` 登记请求；应用用 `getDesktop(client)` 拿到能力（宿主不提供时为 undefined，相当于普通网页）。旧的 `@aiao/orbit/window`（逐方法协议）继续可用，已发布的应用不用改；新接入的应用用本节的统一接口。
+`@aiao/orbit/desktop` 是给桌面类宿主用的统一系统能力协议（[Aiao Desktop](https://github.com/aiao-io/aiao-desktop) 的 `DesktopAppContext` 与 remote-web 共用）：宿主用 `desktopProps(capabilities)` 把清单授予的能力放进启动属性、用 `serveDesktop(instance, host, { capabilities, onError })` 登记请求；应用用 `getDesktop(client)` 拿到能力（宿主不提供时为 undefined，相当于普通网页）。旧的 `@aiao/orbit/window`（逐方法协议）继续可用，已发布的应用不用改；新接入的应用用本节的统一接口。
 
 ```ts
 // 宿主：每个实例一份 DesktopHost，绑定到这个实例的窗口
@@ -122,7 +122,7 @@ const server = serveDesktop(instance, host, {
 // 应用
 import { DesktopError, getDesktop } from '@aiao/orbit/desktop';
 const desktop = getDesktop(client);
-await desktop?.window.setTitle('demo — Aiao Code');
+await desktop?.window.setTitle('demo — Editor');
 try {
   await desktop?.appearance.set({ appearance: 'dark' }); // 需要另外声明 appearance:write
 } catch (error) {

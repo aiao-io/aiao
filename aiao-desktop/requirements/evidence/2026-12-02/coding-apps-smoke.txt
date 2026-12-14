@@ -1,7 +1,0 @@
-✓ apps  33.2s
-检查组 1 个，总耗时 33.2s（引擎 chromium，并行 1）
-{"everyAppOpens":true,"unopened":[],"searchEnterUsesCurrentQuery":true,"pageTurnAnimates":true}
-
-
-
- NX   Successfully ran target e2e for project aiao-desktop-e2e and 25 tasks it depends on

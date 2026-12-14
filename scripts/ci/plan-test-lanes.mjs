@@ -85,15 +85,12 @@ export const NO_COVERAGE_PROJECTS = ['website', 'e2e-parity'];
  * 不要拿缓存命中或本地机器耗时回填。
  */
 export const WEIGHTS = {
-  // PR #129 run 41943297402：BOM 双后端浏览器覆盖率实测 1223.47s，不能再按新包 60s 装箱。
-  'rxdb-plugin-bom': 1224,
   'rxdb-adapter-pglite': 996,
   'admin-collaboration': 658,
   'rxdb-adapter-electron': 481,
   'dev-rxdb-angular': 420,
   'rxdb-adapter-sqliteai': 125,
   'rxdb-model-angular': 265,
-  'aiao-model-design-web': 153,
   'rxdb-adapter-sqlite': 85,
   'rxdb-plugin-replay': 83,
   'rxdb-client-generator': 121,

@@ -13,8 +13,6 @@
     "@aiao/rxdb-i18n-react": "workspace:^",
     "@aiao/rxdb-model": "workspace:*",
     "@aiao/rxdb-model-react": "workspace:*",
-    "@aiao/rxdb-plugin-bom": "workspace:*",
-    "@aiao/rxdb-plugin-bom-react": "workspace:*",
     "@aiao/rxdb-plugin-graph": "workspace:*",
     "@aiao/rxdb-plugin-history": "workspace:*",
     "@aiao/rxdb-plugin-search": "workspace:*",

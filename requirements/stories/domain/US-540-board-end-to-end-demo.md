@@ -46,7 +46,7 @@ INVEST 检查清单:
 ### In Scope
 
 - **`apps/dev-rxdb-board`**：Angular demo，看板页（列 + 卡片 + 拖拽 + 详情面板 + 备份入口），
-  阶段 B 在同页接入板内搜索与结果区；端口 `127.0.0.1:4312`（4310 / 4311 留给 BOM demo）。
+  阶段 B 在同页接入板内搜索与结果区；端口 `127.0.0.1:4312`（4310 / 4311 留给已迁出的 BOM demo）。
   首轮闭环用 sqlite-wasm 主线程 `vfs: 'idb'` 持久化连接，刷新后重连同一库，不用内存库冒充重开恢复
 - **一份确定性种子数据集**：主板「rxdb 1.0 发布计划」4 列**共 12 条任务**，分布为 5 / 4 / 3 / 0，
   含标签与截止日；同一数据集另含隔离板及文本同词任务，供切板、删除隔离与搜索分页验证。落
@@ -72,7 +72,7 @@ INVEST 检查清单:
 
 - **可复用的三框架绑定**（→ [US-539](US-539-board-tri-framework-ui.md)）：本故事交付的是**一个
   应用**，不是**一套绑定**。单端即可，先例是 [US-214](../adapter/US-214-http-browser-demo.md)
-  （`status: Done`，只有 Angular 前端），BOM 的 [US-525](US-525-bom-end-to-end-demo.md) 同样按单端规划。
+  （`status: Done`，只有 Angular 前端），BOM 的 US-525（[aiao-bom](https://github.com/aiao-io/aiao-bom)）同样按单端规划。
   三端对称是 US-539 的关闭条件，不是本故事的
 - **团队同步演示**（US-541 价值待证）与**评论 / @ 提醒**——不进演示
 - **性能基准**：种子数据集按「覆盖全部硬用例」设计，不按「压出规模」设计
@@ -132,7 +132,7 @@ IndexedDB 里，Node 侧的 Nx target 写不进去，所以不设 `reset` / `see
 不让种子到期状态随执行日期漂移。
 
 **单端即可。** US-214（HTTP demo，Angular，已 Done）是单端交付、三端对称另由绑定故事关闭的先例，
-BOM 的 US-525 同样按单端规划。本故事照此划界：`apps/dev-rxdb-board` 是 Angular 应用，三端对称是 US-539 的事。
+BOM 的 US-525（[aiao-bom](https://github.com/aiao-io/aiao-bom)）同样按单端规划。本故事照此划界：`apps/dev-rxdb-board` 是 Angular 应用，三端对称是 US-539 的事。
 
 **恢复必须有独立启动路径。** 初次进入可在 `connect()` 与装载演示数据前选择新建、装载演示数据或恢复；
 已连接库的恢复先断开，再恢复到新库名并整页重载，读回成功才保存新的活动位置，失败回到旧库，不覆盖源数据。
@@ -162,7 +162,7 @@ AC#6 验两条成功路径，AC#8 验失败后保留源库并继续写入；清�
 
 - [epic-011 任务看板领域模型](../../epics/epic-011-task-board-domain-model.md)
 - [US-534](US-534-board-column-task-skeleton.md) / [US-535](US-535-cross-column-move-ordering.md) / [US-536](US-536-task-detail-editing.md) / [US-537](US-537-board-backup-restore.md) / [US-538](US-538-board-task-search.md) / [US-539](US-539-board-tri-framework-ui.md) — 前置
-- [US-525 BOM 端到端 demo](US-525-bom-end-to-end-demo.md) — 同型故事：确定性种子、既有库重开、单端划界
+- [aiao-bom](https://github.com/aiao-io/aiao-bom) 的 US-525 BOM 端到端 demo — 同型故事：确定性种子、既有库重开、单端划界
 - [US-214 HTTP 适配器浏览器端到端 demo](../adapter/US-214-http-browser-demo.md) — 单端先例
 - [domain-research 底线判据](../../domain-research/README.md#底线判据) — 坑 ① 备份一等公民
 - [GitHub Projects 文档](https://docs.github.com/en/issues/planning-and-tracking-with-projects/learning-about-projects) — demo 的卡片与列头交互参照

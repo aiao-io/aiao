@@ -41,7 +41,9 @@
 
 ## 实际应用
 
-`aiao-media/apps/web` 是独立 Angular 产品，应用私有代码不要求 React/Vue 对称实现。可复用包与领域 UI 的公共能力继续遵循三框架规则；其余产品约束见应用目录的 AGENTS.md。
+`apps/dev-rxdb-p2p`（Aiao Pool）是独立 Angular 产品，应用私有代码不要求 React/Vue 对称实现。可复用包与领域 UI 的公共能力继续遵循三框架规则；其余产品约束见应用目录的 AGENTS.md。
+
+Aiao Desktop、Aiao Media、Aiao Model Design、Aiao Code、Aiao BOM 已迁出到各自的仓库（见 [README](README.md#applications)），本仓库不再维护它们的代码与需求。
 
 ## 候选领域合并治理
 

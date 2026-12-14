@@ -11,7 +11,7 @@ Entity-level exclusion range declaration.
   exclusions: [
     {
       name: 'occurrence_no_overlap',
-      equal: ['bomLineId'],
+      equal: ['lineId'],
       ranges: [
         { from: 'effectiveFrom', to: 'effectiveTo', bounds: '[)' },
         `{ from: 'unitFrom', to: 'unitTo', bounds: '[]' }`
@@ -19,7 +19,7 @@ Entity-level exclusion range declaration.
     }
   ]
 })
-class BomLineOccurrence extends EntityBase {}
+class LineOccurrence extends EntityBase {}
 ```
 
 ## Properties

@@ -8,13 +8,15 @@ Aiao Pool 的桌面端、跨网中继、扩展渠道与商业化的产品方向�
 
 本目录维护平台与可复用领域能力。应用级产品需求由各应用或产品组独立管理，使用 `<APP>-US-XXX` 编号，独立统计和验收；通用治理规则见[应用级需求与项目治理办法](application-governance.md)，初始化模板见[应用级需求模板](app-template/README.md)。底层能力通过带作用域的引用关联，不复制故事状态。
 
-Aiao Media 的产品需求位于 [aiao-media/requirements](../aiao-media/requirements/README.md)，使用 `MEDIA-US-*` 编号，独立统计和验收。
-
-Aiao Media 的 Web、Tauri、Cloudflare 后端与管理页面、免费/收费生图和队列、自有 Supabase/平台同步及目录演进，统一见[未来功能需求与目录规划](../aiao-media/requirements/future-requirements.md)。
-
 - [Admin 三端产品模板](../rxdb-admin-template/requirements/README.md)（`ADMIN-US-*`）：三端共用产品根目录统一管理配置、业务扩展和数据协作需求，公共后台框架能力继续由 epic-010 管理。
-- [模型设计器持久建模智能体](../aiao-model-design/requirements/README.md)（`MODEL-US-*`）：建模 AI 改为运行在自建 Trigger.dev 上的持久智能体，版本控制等底层能力继续由平台故事管理。
-- [Aiao Desktop](../aiao-desktop/requirements/README.md)（`ADESK-US-*`）：Angular 实现的 macOS 风格浏览器桌面，产品根目录下由 web 与 e2e 两个 Nx 应用组成。
+
+Aiao Desktop、Aiao Media、Aiao Model Design、Aiao Code 与 Aiao BOM 已迁出到各自的仓库，产品需求、规格与验收记录随之迁出，不再在本仓库维护：
+
+- [aiao-io/aiao-desktop](https://github.com/aiao-io/aiao-desktop)（`ADESK-US-*`）
+- [aiao-io/aiao-media](https://github.com/aiao-io/aiao-media)（`MEDIA-US-*`）
+- [aiao-io/aiao-model-design](https://github.com/aiao-io/aiao-model-design)（`MODEL-US-*`）
+- [aiao-io/aiao-vscode](https://github.com/aiao-io/aiao-vscode)（US-404～US-413）
+- [aiao-io/aiao-bom](https://github.com/aiao-io/aiao-bom)（`BOM-US-*`，以及原平台编号 US-507～US-525 的 BOM 领域故事与 epic-009）
 
 ## 术语
 
@@ -32,13 +34,13 @@ Aiao Media 的 Web、Tauri、Cloudflare 后端与管理页面、免费/收费生
 
 ### 应用需求
 
-应用产品需求独立管理，不进入平台故事统计。应用管理规则见 [app-template/README.md](app-template/README.md)；BOM 工作台见 [Aiao BOM 应用需求](../apps/aiao-bom/requirements/README.md)。共享 BOM 插件与集成样本继续在本目录管理。
+应用产品需求独立管理，不进入平台故事统计。应用管理规则见 [app-template/README.md](app-template/README.md)。
 
 ## 大故事用「交付阶段」，不用子故事文件
 
 个别 story 因 INVEST「Small」不成立而体量偏大。这类 story **仍是一个文件、一条状态**，
 在正文里用 `## 交付阶段` 表把交付切成 A / B / C…，AC 表按阶段分段编号，实现文件表加「阶段」列。
-现有 51 条：[US-012](stories/core/US-012-field-semantic-metadata.md)、[US-015](stories/core/US-015-plugin-inject-dependency.md)、[US-020](stories/core/US-020-querycache-repository.md)、[US-023](stories/core/US-023-querycache-remote-invalidation.md)、[US-025](stories/core/US-025-core-plugin-extraction.md)、[US-027](stories/core/US-027-entity-permission-model.md)、[US-028](stories/core/US-028-sortable-entity.md)、[US-029](stories/core/US-029-rbac-owner-role-permission.md)、[US-030](stories/core/US-030-declarative-storage-constraints.md)、[US-031](stories/core/US-031-tree-sortable-migration.md)、[US-033](stories/core/US-033-identity-scoped-read-sync.md)、[US-038](stories/core/US-038-bidirectional-one-to-one-sync.md)、[US-207](stories/adapter/US-207-desktop-local-database.md)、[US-210](stories/adapter/US-210-tauri-sqlite-local-database.md)、[US-211](stories/adapter/US-211-multi-miniprogram-platforms.md)、[US-212](stories/adapter/US-212-http-adapter.md)、[US-214](stories/adapter/US-214-http-browser-demo.md)、[US-216](stories/adapter/US-216-server-side-rxdb.md)、[US-217](stories/adapter/US-217-local-database-backup-restore.md)、[US-218](stories/adapter/US-218-supabase-rls-push-integrity.md)、[US-219](stories/adapter/US-219-taro-plugin.md)、[US-227](stories/adapter/US-227-supabase-relational-sync-demo.md)、[US-228](stories/adapter/US-228-supabase-many-to-many-sync.md)、[US-230](stories/adapter/US-230-supabase-header-sync.md)、[US-231](stories/adapter/US-231-supabase-unified-undo-history.md)、[US-234](stories/adapter/US-234-supabase-tenant-member-permissions.md)、[US-305](stories/collaboration/US-305-commit-graph-head.md)、[US-306](stories/collaboration/US-306-working-tree-commits.md)、[US-313](stories/collaboration/US-313-read-only-checkout.md)、[US-314](stories/collaboration/US-314-writable-worktrees.md)、[US-403](stories/ui/US-403-entity-components-headless.md)、[US-507](stories/domain/US-507-bom-graph-skeleton.md)、[US-510](stories/domain/US-510-bom-multilevel-explosion.md)、[US-511](stories/domain/US-511-bom-quantity-semantics.md)、[US-513](stories/domain/US-513-bom-coproduct-byproduct.md)、[US-524](stories/domain/US-524-routing-master-model.md)、[US-525](stories/domain/US-525-bom-end-to-end-demo.md)、[US-526](stories/domain/US-526-admin-workbench.md)、[US-527](stories/domain/US-527-admin-backup-restore.md)、[US-528](stories/domain/US-528-admin-consumer-example.md)、[US-539](stories/domain/US-539-board-tri-framework-ui.md)、[US-540](stories/domain/US-540-board-end-to-end-demo.md)、[US-548](stories/domain/US-548-model-inputs-ui-sdk.md)、[US-602](stories/tooling/US-602-ai-comprehensible-artifacts.md)、[US-705](stories/future/US-705-p2p-byte-transfer.md)、[US-707](stories/future/US-707-p2p-cross-runtime-e2e.md)、[US-712](stories/future/US-712-p2p-lan-hub.md)、[US-904](stories/future/US-904-devtools-native-storage-contract.md)、[US-909](stories/future/US-909-session-replay-debugging.md)、[US-910](stories/future/US-910-data-i18n.md)、[US-911](stories/future/US-911-client-i18n.md)。
+现有 45 条：[US-012](stories/core/US-012-field-semantic-metadata.md)、[US-015](stories/core/US-015-plugin-inject-dependency.md)、[US-020](stories/core/US-020-querycache-repository.md)、[US-023](stories/core/US-023-querycache-remote-invalidation.md)、[US-025](stories/core/US-025-core-plugin-extraction.md)、[US-027](stories/core/US-027-entity-permission-model.md)、[US-028](stories/core/US-028-sortable-entity.md)、[US-029](stories/core/US-029-rbac-owner-role-permission.md)、[US-030](stories/core/US-030-declarative-storage-constraints.md)、[US-031](stories/core/US-031-tree-sortable-migration.md)、[US-033](stories/core/US-033-identity-scoped-read-sync.md)、[US-038](stories/core/US-038-bidirectional-one-to-one-sync.md)、[US-207](stories/adapter/US-207-desktop-local-database.md)、[US-210](stories/adapter/US-210-tauri-sqlite-local-database.md)、[US-211](stories/adapter/US-211-multi-miniprogram-platforms.md)、[US-212](stories/adapter/US-212-http-adapter.md)、[US-214](stories/adapter/US-214-http-browser-demo.md)、[US-216](stories/adapter/US-216-server-side-rxdb.md)、[US-217](stories/adapter/US-217-local-database-backup-restore.md)、[US-218](stories/adapter/US-218-supabase-rls-push-integrity.md)、[US-219](stories/adapter/US-219-taro-plugin.md)、[US-227](stories/adapter/US-227-supabase-relational-sync-demo.md)、[US-228](stories/adapter/US-228-supabase-many-to-many-sync.md)、[US-230](stories/adapter/US-230-supabase-header-sync.md)、[US-231](stories/adapter/US-231-supabase-unified-undo-history.md)、[US-234](stories/adapter/US-234-supabase-tenant-member-permissions.md)、[US-305](stories/collaboration/US-305-commit-graph-head.md)、[US-306](stories/collaboration/US-306-working-tree-commits.md)、[US-313](stories/collaboration/US-313-read-only-checkout.md)、[US-314](stories/collaboration/US-314-writable-worktrees.md)、[US-403](stories/ui/US-403-entity-components-headless.md)、[US-526](stories/domain/US-526-admin-workbench.md)、[US-527](stories/domain/US-527-admin-backup-restore.md)、[US-528](stories/domain/US-528-admin-consumer-example.md)、[US-539](stories/domain/US-539-board-tri-framework-ui.md)、[US-540](stories/domain/US-540-board-end-to-end-demo.md)、[US-548](stories/domain/US-548-model-inputs-ui-sdk.md)、[US-602](stories/tooling/US-602-ai-comprehensible-artifacts.md)、[US-705](stories/future/US-705-p2p-byte-transfer.md)、[US-707](stories/future/US-707-p2p-cross-runtime-e2e.md)、[US-712](stories/future/US-712-p2p-lan-hub.md)、[US-904](stories/future/US-904-devtools-native-storage-contract.md)、[US-909](stories/future/US-909-session-replay-debugging.md)、[US-910](stories/future/US-910-data-i18n.md)、[US-911](stories/future/US-911-client-i18n.md)。
 
 > 判据是**正文里有阶段表**，不是 `status`——列表里既有 `Done` 也有 `Backlog`。核对方式：`grep -rl "交付阶段" requirements/stories/`（`node scripts/audit/requirements-consistency.mjs` 会比对本清单）。
 
@@ -127,7 +129,6 @@ Epic：
 - [epic-006 本地工作树与提交历史](epics/epic-006-working-tree-commits.md)
 - [epic-007 公开 API 门禁](epics/epic-007-public-api-gates.md)
 - [epic-008 生命周期作用域](epics/epic-008-lifecycle-scope.md)
-- [epic-009 BOM 领域模型](epics/epic-009-bom-domain-model.md)
 - [epic-010 模型驱动后台管理框架](epics/epic-010-model-driven-admin-framework.md)
 - [epic-011 任务看板领域模型](epics/epic-011-task-board-domain-model.md)
 - [epic-012 P2P 会话与局域网协作](epics/epic-012-p2p-lan-collaboration.md)

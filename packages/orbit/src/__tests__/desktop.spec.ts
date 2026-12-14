@@ -532,7 +532,7 @@ describe('serveDesktop 与 getDesktop：统一信封', () => {
   it('窗口：读取状态、改标题、最小化、还原、缩放、关闭、标题栏开关、拖动区，参数原样到宿主', async () => {
     const { desktop, calls } = setup();
     expect(await desktop.window.getState()).toEqual(windowState);
-    await desktop.window.setTitle('demo — Aiao Code');
+    await desktop.window.setTitle('demo — Editor');
     await desktop.window.minimize();
     await desktop.window.restore();
     await desktop.window.toggleMaximize();
@@ -542,7 +542,7 @@ describe('serveDesktop 与 getDesktop：统一信封', () => {
     await desktop.window.close();
     expect(calls).toEqual([
       ['window.getState'],
-      ['window.setTitle', 'demo — Aiao Code'],
+      ['window.setTitle', 'demo — Editor'],
       ['window.minimize'],
       ['window.restore'],
       ['window.toggleMaximize'],
@@ -702,7 +702,7 @@ describe('serveDesktop 与 getDesktop：统一信封', () => {
       projectId: 'work1',
       hostPageUrl: 'http://127.0.0.1:4411/overlay-host.html',
       ticket: 'a'.repeat(43),
-      ticketOrigin: 'https://vscode.aiao.io',
+      ticketOrigin: 'https://code.example',
       expiresAt: 1_700_000_000_000
     };
     instance.emit(OVERLAY_BINDING_EVENT, valid);

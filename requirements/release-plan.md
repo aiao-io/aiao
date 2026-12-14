@@ -63,15 +63,6 @@ Admin [ADMIN-US-226](../rxdb-admin-template/requirements/stories/collaboration/A
 0.0.28 留下的进行中恢复会话必须在升级前用旧版本 `discard()` 掉：它们的条目不是相对 HEAD 的差异，新版本照着回写会退到别处。
 说明与迁移步骤见 CHANGELOG Unreleased 与 [working-tree-discard-restore](../website/docs/migration/working-tree-discard-restore.md)。
 
-### ⑤ BOM 四包的发布范围
-
-`@aiao/rxdb-plugin-bom` 与三框架绑定已在 [package-graph.json](package-graph.json) 的 development 中登记，
-受 API 基线保护；当前 `v0.0.28` 发布树没有这些包，本分支实现不等于 npm 首发已经发生。
-发布前须核对 registry 与最终版本，四包的 `workspace:^` core peer 要与同期核心产物一起验证，
-不能向旧 core `0.0.28` 单独补发需要新声明面的包。领域与公共包按 [AGENTS.md](../AGENTS.md#候选领域合并治理)
-在同一 PR 中统一评审验证，发布仍以最终 main 与待发布提交为准。
-BOM 本机性能门禁见 [benchmarks/README](../benchmarks/README.md#bom-基准手动门禁)，不冒充共享 CI 已执行的性能证据。
-
 ## 下一次发布：迁移发布（schema 7→8）
 
 | 字段                                          | 要求                                                                                                  |

@@ -501,7 +501,7 @@ export class EntityStatus<T extends EntityType> implements IEntityStatus<T> {
    * @returns `apply` 合入本次 UPDATE 的回填行；`release` 结束本轮，结束后可用同一补丁重新尝试
    *
    * @remarks
-   * **补丁按引用识别**：快照以 `patch` 对象为键，门面、验证层（如 BOM 仓储）与适配器各自调用本方法，
+   * **补丁按引用识别**：快照以 `patch` 对象为键，门面、验证层（如校验类仓储）与适配器各自调用本方法，
    * 靠同一个引用取到同一份快照。中间层不得克隆或重建 `patch`——换了引用，适配器那一层会另起快照，
    * 门面之后、写入之前的编辑（含改回原值）在回填时不再受保护，被回填行静默盖掉。
    *

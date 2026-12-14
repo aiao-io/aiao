@@ -259,9 +259,6 @@ jobs:
       - name: Requirements consistency gate
         run: pnpm audit:requirements
 
-      - name: Aiao BOM requirements gate
-        run: pnpm nx run-many --projects=aiao-bom --targets=requirements-check,requirements-test --parallel=1 --skipRemoteCache --output-style=static
-
       # 校验 **PR 标题**而不是分支上的中间提交：本仓库走 squash merge，
       # 落到 main 的只有 GitHub 用 PR 标题生成的那一条（`main` 上的
       # `feat(...): ... (#7)` 就是这么来的）。理由详见 scripts/commit-lint.mjs 头注释。
@@ -949,7 +946,7 @@ jobs:
     needs: setup
     if: needs.setup.outputs.has_e2e == 'true'
     runs-on: ubuntu-latest
-    # 带重试的 desktop 套件一次 ~35 分钟、最多 3 次；40 分钟会在 attempt 2 中途把 job 杀掉（表现为 cancelled）。
+    # e2e 带重试（Run E2E 最多尝试 3 次），上限要容得下三次尝试，否则会在后一次中途把 job 杀掉（表现为 cancelled）。
     # admin 全栈分片（matrix.playwrightProject 非空）沿用 65 分钟上限，其余 job 取 150。
     timeout-minutes: ${{ matrix.playwrightProject != '' && 65 || 150 }}
     strategy:
@@ -966,9 +963,6 @@ jobs:
           free-disk: 'true'
       - uses: ./.github/actions/nx-cache-restore
       - uses: ./.github/actions/playwright-chromium
-      - name: Install additional BOM browsers
-        if: matrix.projects == 'aiao-bom-e2e'
-        run: timeout 600 pnpm exec nx run aiao-bom-e2e:install-browsers --output-style=stream
 
       # Electron 没有 headless 模式。`dev-rxdb-electron-e2e` 拉起的是 electron-builder
       # 的真实产物，主进程一定要连上一个 X server —— ubuntu-latest 上没有，于是
@@ -1090,10 +1084,6 @@ jobs:
         env:
           PROJECTS: ${{ matrix.projects }}
           TARGET: ${{ matrix.target }}
-          AIAO_PLAYWRIGHT_CHANNEL: ${{ matrix.projects == 'aiao-media-e2e' && 'chromium' || '' }}
-          # 桌面冒烟（game 组）：CI 慢机上真游戏以软件 WebGL ~1fps 渲染、主线程饱和，
-          # 生命周期检查改用替身页（信号链路照常验证，真帧证据留本地与强机）。其余项目忽略此变量。
-          E2E_GAME_STANDIN: '1'
           # dev-rxdb-electron-e2e 的 21 个依赖任务已在上面全部建完，这里必须排除任务依赖：
           # 不排除的话 electron-package-dir 会重跑，把刚配好的 SUID 助手连同整个
           # linux-unpacked/ 一起覆盖（见上面 Build E2E dependencies 的注释）。
@@ -1101,8 +1091,7 @@ jobs:
           EXCLUDE_DEPS: ${{ matrix.projects == 'dev-rxdb-electron-e2e' && '--excludeTaskDependencies' || '' }}
         run: |
           set -euo pipefail
-          # 各项目串行运行。aiao-desktop-e2e 的 target 也会串行执行内部检查组。
-          # runner 时序漂移会影响多套 E2E，失败时最多尝试三次。
+          # 各项目串行运行。runner 时序漂移会影响多套 E2E，失败时最多尝试三次。
           args=(exec nx run-many -t "$TARGET" -p "$PROJECTS" --output-style=stream --parallel=1)
           if [ -n "$EXCLUDE_DEPS" ]; then
             args+=("$EXCLUDE_DEPS")

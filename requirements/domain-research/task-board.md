@@ -39,4 +39,4 @@ US-027 的实体操作约束不代替按人授权；评论 / @ 提醒的消息�
 
 - 出现具名团队「离线拖拽任务、回网后互相覆盖」的具体症状（价值待证判据）
 - 或 owner 决定做「下一个完整演示应用」——演示价值入场（先例：BOM 由完整功能演示应用驱动，
-  见 [epic-009](../epics/epic-009-bom-domain-model.md) 解锁记录）
+  已迁到 [aiao-bom](https://github.com/aiao-io/aiao-bom)）

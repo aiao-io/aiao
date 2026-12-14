@@ -20,7 +20,7 @@ tags: [domain, board, supabase, sync, collaboration]
 ## 价值待证
 
 **本故事不随 [epic-011 解锁记录](../../epics/epic-011-task-board-domain-model.md#价值待证整个-epic)
-解锁，保持价值待证**（与 BOM 的 US-513 阶段 B 同型）。入场条件是
+解锁，保持价值待证**（与 [aiao-bom](https://github.com/aiao-io/aiao-bom) 的 US-513 阶段 B 同型）。入场条件是
 [domain-research 的判据](../../domain-research/task-board.md#入场条件什么信号才值得立项)：
 **出现具名团队「离线拖拽任务、回网后互相覆盖」的具体症状**，或 owner 决定把演示推进到团队版。
 写出具体症状之前不得凭 Epic 惯性排期（CONVENTIONS「价值待证」）。

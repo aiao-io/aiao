@@ -61,13 +61,13 @@ apps/<app>/
 
 ## 根需求与应用需求的关系
 
-| 内容                                        | 归属                        | 编号示例             |
-| ------------------------------------------- | --------------------------- | -------------------- |
-| RxDB 核心行为、适配器、插件、跨框架公共能力 | 根 `requirements/`          | `US-203`             |
-| 某个应用如何接入平台能力                    | 应用/产品 `requirements/`   | `MEDIA-US-203`       |
-| 应用界面、账号、部署、本机数据和端到端行为  | 应用/产品 `requirements/`   | `MEDIA-US-201`       |
-| 可发布 npm 包的公开 API、版本和兼容性       | 根需求与包自身门禁          | `US-601` 等          |
-| 应用私有模块或包的内部结构                  | 应用/产品目录与 `AGENTS.md` | `@aiao-media/domain` |
+| 内容                                        | 归属                        | 编号示例                             |
+| ------------------------------------------- | --------------------------- | ------------------------------------ |
+| RxDB 核心行为、适配器、插件、跨框架公共能力 | 根 `requirements/`          | `US-203`                             |
+| 某个应用如何接入平台能力                    | 应用/产品 `requirements/`   | `ADMIN-US-222`                       |
+| 应用界面、账号、部署、本机数据和端到端行为  | 应用/产品 `requirements/`   | `ADMIN-US-201`                       |
+| 可发布 npm 包的公开 API、版本和兼容性       | 根需求与包自身门禁          | `US-601` 等                          |
+| 应用私有模块或包的内部结构                  | 应用/产品目录与 `AGENTS.md` | `@rxdb-admin-template/collaboration` |
 
 应用故事引用根能力时，在 frontmatter 的 `capabilities` 中使用带作用域的引用，例如：
 
@@ -81,7 +81,7 @@ capabilities:
 
 ## 编号和状态
 
-应用或产品先选择一个稳定短前缀，例如 `MEDIA`、`POOL` 或 `ADMIN`：
+应用或产品先选择一个稳定短前缀，例如 `POOL` 或 `ADMIN`：
 
 ```text
 story: <APP>-US-XXX
@@ -154,7 +154,7 @@ type:e2e
 @<product-scope>/testkit
 ```
 
-例如 Aiao Media 使用：
+例如 Admin Template 的协作包使用 `@rxdb-admin-template/collaboration`；已迁出的 [Aiao Media](https://github.com/aiao-io/aiao-media) 使用：
 
 ```text
 @aiao-media/domain
@@ -199,4 +199,4 @@ type:e2e
 
 [RxDB Admin Template](../rxdb-admin-template/README.md) 是多应用产品的落地示例：三端共用 `ADMIN-*` 需求和产品根门禁，应用测试依赖同一产品任务，并对需求副本和 affected 范围进行校验。需求统一验收记录见 [产品迁移验证](../rxdb-admin-template/requirements/plans/product-requirements-verification.md)。
 
-当前 Aiao Media 的应用需求位于 [`aiao-media/requirements/`](../aiao-media/requirements/)，是本办法的一个应用级实践示例；它的业务状态和验收仍由 `MEDIA-US-*` story 管理。
+Aiao Media 的应用需求已随产品迁到 [aiao-io/aiao-media](https://github.com/aiao-io/aiao-media/tree/main/requirements)，仍是本办法的一个应用级实践示例；它的业务状态和验收由该仓库的 `MEDIA-US-*` story 管理。

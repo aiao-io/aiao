@@ -245,7 +245,7 @@ are not supported and must be done in two steps through an intermediate value.
   exclusions: [
     {
       name: 'occurrence_no_overlap',
-      equal: ['bomLineId'],
+      equal: ['lineId'],
       ranges: [
         { from: 'effectiveFrom', to: 'effectiveTo', bounds: '[)' },
         `{ from: 'unitFrom', to: 'unitTo', bounds: '[]' }`
@@ -253,7 +253,7 @@ are not supported and must be done in two steps through an intermediate value.
     }
   ]
 })
-class BomLineOccurrence extends EntityBase {}
+class LineOccurrence extends EntityBase {}
 ```
 
 #### Overrides

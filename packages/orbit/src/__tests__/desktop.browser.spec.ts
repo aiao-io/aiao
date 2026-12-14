@@ -134,13 +134,13 @@ describe('桌面能力协议（真实 iframe 与端口）', () => {
     const { ask, calls, listeners } = await mount(['window', 'menu', 'appearance']);
     expect(await ask('capabilities')).toEqual({ ok: true, value: ['window', 'menu', 'appearance'] });
     expect(await ask('window.getState')).toEqual({ ok: true, value: state });
-    expect(await ask('window.setTitle', 'demo — Aiao Code')).toEqual({ ok: true, value: null });
+    expect(await ask('window.setTitle', 'demo — Editor')).toEqual({ ok: true, value: null });
     const menus: DesktopMenu[] = [{ label: 'File', items: [{ id: 'open', label: 'Open…', key: '⌘O' }] }];
     expect(await ask('menu.set', menus as unknown as OrbitValue)).toEqual({ ok: true, value: null });
     expect(await ask('appearance.get')).toEqual({ ok: true, value: look });
     expect(calls).toEqual([
       ['window.getState'],
-      ['window.setTitle', 'demo — Aiao Code'],
+      ['window.setTitle', 'demo — Editor'],
       ['menu.set', menus],
       ['appearance.get']
     ]);

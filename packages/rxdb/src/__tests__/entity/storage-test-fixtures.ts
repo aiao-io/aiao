@@ -6,7 +6,7 @@ import { PropertyType } from '../../entity/property-types.interface.js';
 export const storageMetadata = (overrides: Partial<EntityMetadataOptions> = {}) =>
   transitionMetadata({
     name: 'StorageItem',
-    namespace: 'bom',
+    namespace: 'inventory',
     tableName: 'item',
     properties: [
       { name: 'id', type: PropertyType.uuid, primary: true },

@@ -108,7 +108,7 @@ describe('declaresStorageConstraints', () => {
 });
 
 describe('declaresStorageConstraints（存储覆盖的热字段声明）', () => {
-  it('只声明生成列与高级索引（BOM 热字段形态）同样触发能力与宿主版本门槛', () => {
+  it('只声明生成列与高级索引（热字段形态）同样触发能力与宿主版本门槛', () => {
     const hot = storageMetadata({
       generatedColumns: [
         {

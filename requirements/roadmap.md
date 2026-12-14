@@ -7,7 +7,7 @@
 
 | 状态           | 数量   |
 | :------------- | :----- |
-| ✅ Done        | 150    |
+| ✅ Done        | 131    |
 | 🚧 In Progress | 13     |
 | 👀 In Review   | 4      |
 | 📝 Backlog     | 34     |
@@ -25,7 +25,6 @@
 | [US-211](stories/adapter/US-211-multi-miniprogram-platforms.md)                                                                                                         | 🚧 In Progress | 按平台矩阵核对剩余设备验证、demo 走查与公开支持边界                                                    | 批次 3   |
 | [US-403](stories/ui/US-403-entity-components-headless.md)                                                                                                               | 🚧 In Progress | 独立构建产物消费、Angular secondary entry 与三框架质量门禁待收口                                       | 批次 3   |
 | [US-219](stories/adapter/US-219-taro-plugin.md)                                                                                                                         | 👀 In Review   | 当前 Taro 版本的外部安装与开发者工具验收证据                                                           | 批次 3   |
-| [epic-009 BOM](epics/epic-009-bom-domain-model.md)（19 条）                                                                                                             | 📝 Backlog     | 先首轮切片与贯穿应用，再按前置推进；候选优化不自动解锁                                                 | 批次 4   |
 | [US-528](stories/domain/US-528-admin-consumer-example.md)                                                                                                               | 📝 Backlog     | 由 React Admin 模板承接公开包消费与成本验证；仓外闭环和实际业务增量均待验，本轮仅仓内孵化              | 批次 5   |
 | [US-537](stories/domain/US-537-board-backup-restore.md)                                                                                                                 | 🚧 In Progress | 恢复中配额不足、关闭页面后重开的注入分支（AC#9）                                                       | 批次 6   |
 | [US-540](stories/domain/US-540-board-end-to-end-demo.md)                                                                                                                | 🚧 In Progress | demo 既有库初态（AC#7）与无搜索插件构建（AC#12）                                                       | 批次 6   |
@@ -57,15 +56,6 @@
 | 并行收尾 | US-211 / US-219 | 当前构建/工具/设备矩阵可复验，未验证的设备与平台不扩大支持声明                |
 
 US-211/219 有人工宿主验收，不用单元测试通过替代。
-
-### 批次 4：BOM 统一验收与合并
-
-结构、解析、数量、联产、路线成本、ECN、映射、热字段、实例和三框架绑定已在本分支实现。
-US-518 AC#12 的 API/SQL 空批次写入守卫与旧库兼容已有双后端定向回归；旧空集合读取语义保持不变。
-[PR #129](https://github.com/aiao-io/rxdb/pull/129) 已将 US-507～US-525 和公共前置 US-030 一起合入主干。
-验收记录见[任务清单](../apps/aiao-bom/requirements/plans/bom-completion-tasks.md)，故事索引见 [epic-009](epics/epic-009-bom-domain-model.md)。
-
-查询闭包剪枝没有进入默认读路径，不把尚未证明的优化收益写成已交付承诺。
 
 ### 批次 5：模型驱动后台首版（epic-010 已解锁）
 

@@ -66,8 +66,8 @@ test('重任务被拆散到不同 lane，而不是堆在一起', () => {
   assert.notEqual(laneOf('heavy'), laneOf('heavy2'));
 });
 
-test('真实权重：Admin 协作、Electron、Angular 示例与 BOM 的长任务分别运行', () => {
-  const heavy = ['admin-collaboration', 'rxdb-adapter-electron', 'dev-rxdb-angular', 'rxdb-plugin-bom'];
+test('真实权重：Admin 协作、Electron 与 Angular 示例的长任务分别运行', () => {
+  const heavy = ['admin-collaboration', 'rxdb-adapter-electron', 'dev-rxdb-angular'];
   const projects = [
     ...heavy,
     'rxdb-model-angular',

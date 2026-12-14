@@ -28,7 +28,9 @@ tags: [core, schema, integrity]
 
 阶段归属：A 关闭 AC#1 / #2 / #7～#9 / #11 / #15～#17，以及 AC#6 / #10 的 CHECK 部分；B 关闭 AC#3 与 AC#6 / #10 的条件唯一部分；
 C 关闭 AC#4 / #12～#14 与 AC#6 / #10 的区间排他部分；D 关闭 AC#5。AC#11 / #15 的命名规则与 AC#16 的漂移扫描范围在 A 定下，B / C 沿用。
-表达式索引归阶段D，不进B。阶段D及其US-519热字段提升消费均已实现，功能与门禁证据见[spec023验收](../../../specs/023-bom-hot-fields/validation.md)。
+表达式索引归阶段D，不进B。阶段D及其US-519热字段提升消费均已实现，功能与门禁证据见 [aiao-bom 的 spec023 验收](https://github.com/aiao-io/aiao-bom/blob/main/specs/023-bom-hot-fields/validation.md)。
+
+> 下文出现的 US-507～US-525、epic-009 与 spec 编号是 BOM 领域的故事、史诗与规格，已随 BOM 迁到 [aiao-io/aiao-bom](https://github.com/aiao-io/aiao-bom)；本仓库不再保留它们。
 
 ## 范围边界
 
@@ -50,7 +52,7 @@ C 关闭 AC#4 / #12～#14 与 AC#6 / #10 的区间排他部分；D 关闭 AC#5�
 - 插件自有的写入期触发器（图可达性这类跨行判定）——机制已有先例，见技术笔记
 - 跨行聚合（位号计数、替代组概率合计、工序分摊合计、ECN 整批校验）——落在 BOM 头的 `draft → released` 发布转移上，见技术笔记
 - 跨表断言（ASSERTION）与延迟约束——区间排他按行即时检查，见技术笔记「区间排他的声明与语义」
-- 集合值维度的排他（如 [US-518](../domain/US-518-bom-unit-lot-effectivity.md) 的批次集合 `lot_codes`）——PG GiST 无数组运算符类，见同一节
+- 集合值维度的排他（如 US-518 的批次集合 `lot_codes`）——PG GiST 无数组运算符类，见同一节
 - 同步拉取遇本地约束拒绝远端行时的隔离 / 跳过策略——今天唯一冲突已是同一行为，见技术笔记「与既有写入路径的交互」
 - 远端适配器（`supabase` / `http`）的约束下沉——那侧的 DDL 不由本仓掌控
 - 已有表的约束自动补建与表重建——由用户迁移承担，见技术笔记「约束命名与已有表漂移」
@@ -93,8 +95,8 @@ C 关闭 AC#4 / #12～#14 与 AC#6 / #10 的区间排他部分；D 关闭 AC#5�
 声明与语义见下文「区间排他的声明与语义」。
 
 **SQLite 版本门槛是阶段 C 与插件触发器的共同前置。** SQLite 的 `RAISE(ABORT, msg)` 在 3.47.0（2024-10-21）之前只接受字符串字面量，
-触发器拼不出「冲突区间」「环路径」「位号数与 `qty`」这类动态消息——AC#4、[US-509](../domain/US-509-bom-dag-cycle-detection.md) AC#1、
-[US-507](../domain/US-507-bom-graph-skeleton.md) AC#5 都依赖它。
+触发器拼不出「冲突区间」「环路径」「位号数与 `qty`」这类动态消息——AC#4、US-509 AC#1、
+US-507 AC#5 都依赖它。
 门槛由 [`SQLITE_MIN_HOST_VERSION` / `assertSqliteHostVersion()`](../../../packages/rxdb-adapter-sqlite-core/src/system/sqlite-version.ts)
 定义，`RxDBAdapterSqliteBase` 每次连接读取一次 `SELECT sqlite_version()`，按实际宿主版本判定，不从包版本猜测。
 Tauri 的 [`rust/Cargo.toml`](../../../packages/rxdb-adapter-tauri/rust/Cargo.toml) 使用 **rusqlite 0.33**，
@@ -116,9 +118,9 @@ Tauri 的 [`rust/Cargo.toml`](../../../packages/rxdb-adapter-tauri/rust/Cargo.to
 AC#1 / #4 的「消息骨架一致」指归一后的类与字段一致，不要求两后端原生文本相同。
 
 插件自有触发器沿用同一前缀格式 `rxdb:<kind>:<detail>`（PG 侧 `RAISE EXCEPTION` 用同一文本），错误类归插件：
-环 → `BomCycleError`（[US-509](../domain/US-509-bom-dag-cycle-detection.md)），发布转移聚合 → `BomPublishValidationError`、
-已发布头协议外写入 → `BomWriteProtocolError`（[US-507](../domain/US-507-bom-graph-skeleton.md) AC#5 / #10、
-[US-515](../domain/US-515-bom-change-management.md)）。
+环 → `BomCycleError`（US-509），发布转移聚合 → `BomPublishValidationError`、
+已发布头协议外写入 → `BomWriteProtocolError`（US-507 AC#5 / #10、
+US-515）。
 
 **CHECK 的声明语法。** 不自造表达式 DSL：复用查询 [`RuleGroup`](../../../packages/rxdb/src/repository/query.interface.ts) 的形状
 （`combinator` + `rules` 递归），按 CHECK 只看单行的性质收窄，另补一种查询里没有的比较：
@@ -229,7 +231,7 @@ indexes: [
   PGlite 适配器直调的 `saveMany` 是按类型一条多行 UPSERT（不经 `mutations`），同一口径落在行序上：已在库里的行（收窄类最前）排在新行之前，违约同样归一。
   两行**互换**区间这类终态合法、却无论顺序都经过重叠的操作不支持，调用方经中间值分两步写。
 - **集合维不支持**：PG GiST 对 `int[]` / `text[]` 无默认运算符类（探针确认），NULL 在 `EXCLUDE` 里又永不冲突，表达不了「NULL = 全部批次」。
-  [US-518](../domain/US-518-bom-unit-lot-effectivity.md) 的批次维由它启动时另行决定，本故事只交付标量区间维。
+  US-518 的批次维由它启动时另行决定，本故事只交付标量区间维。
   排他声明不带条件、对整表生效：日期、序列都相交而批次集合不相交的两条发生项（US-518 AC#10）同样会被拒，
   所以 US-518 能否消费阶段 C，也取决于那次裁决（见其技术笔记「三维判定的落点」）。
 
@@ -267,12 +269,12 @@ PG 虽能 `ADD CONSTRAINT`，但老数据违约时，启动就成了一次无界
 消息点名实体与约束名，运维才看得见是哪一行卡住。
 
 **插件自有触发器不在本故事内。** 图可达性这类判定要读整张边表，装不进声明式约束；
-它按 FTS 的先例由插件自己发 DDL，归 [US-509](../domain/US-509-bom-dag-cycle-detection.md)。
+它按 FTS 的先例由插件自己发 DDL，归 US-509。
 本故事只负责「元数据能表达的约束」这一层。
 
 **跨行聚合也不是 CHECK 的消费方。** CHECK 只看单行；「位号数 = `qty`」「概率合计为 1」这类聚合若逐行校验，
 第一条录入就必然失败，合法聚合永远建不出来。epic-009 把它们统一放在 `bom_header` 的 `draft → released` 状态转移上，
-由插件触发器整组校验（[US-507](../domain/US-507-bom-graph-skeleton.md) AC#5 / #10），与图可达性同属插件自有触发器，不进本故事。
+由插件触发器整组校验（US-507 AC#5 / #10），与图可达性同属插件自有触发器，不进本故事。
 
 ## 价值待证
 
@@ -280,7 +282,7 @@ A～C 沿用 owner 对存储约束的授权；完整 BOM 范围包含阶段 D �
 本分支 A～D 均已有实现，阶段 D 的生成列、表达式与索引方法验证见
 [`generated-column.spec.ts`](../../../packages/rxdb/src/__tests__/entity/generated-column.spec.ts)、
 [`advanced-index.spec.ts`](../../../packages/rxdb/src/__tests__/entity/advanced-index.spec.ts) 与
-[spec023 验收](../../../specs/023-bom-hot-fields/validation.md)。
+[aiao-bom 的 spec023 验收](https://github.com/aiao-io/aiao-bom/blob/main/specs/023-bom-hot-fields/validation.md)。
 后端缺某项能力时显式拒绝该声明，不把热字段优化当作基础扩展属性的前置。
 
 owner 确认的约束仍有效：同步拉取遇本地约束拒绝不做隔离；区间排他支持「截旧 + 新开」重放，
@@ -306,13 +308,13 @@ owner 确认的约束仍有效：同步拉取遇本地约束拒绝不做隔离�
 ## References
 
 - [epic-004 未来功能](../../epics/epic-004-future-features.md)
-- [epic-009 BOM 领域模型](../../epics/epic-009-bom-domain-model.md) — 当前全部消费方
+- BOM 领域模型（原 epic-009，已迁到 [aiao-bom](https://github.com/aiao-io/aiao-bom)）— 当前全部消费方
 - [`EntityIndexMetadataOptions`](../../../packages/rxdb/src/entity/property-types.interface.ts) — 现有索引声明面
 
 ## 最终验收
 
-当前功能验收材料见[BOM验收结果](../../../specs/021-bom-closure/closure-map.md)；历史命令结果不替代最新分支的 CI 门禁。
+当前功能验收材料见 [aiao-bom 的 BOM 验收结果](https://github.com/aiao-io/aiao-bom/blob/main/specs/021-bom-closure/closure-map.md)；历史命令结果不替代最新分支的 CI 门禁。
 
 ## 验收依据
 
-当前验收结论见[BOM最终验收](../../../specs/021-bom-closure/closure-map.md)，阶段记录见[验收留档](../../../specs/021-bom-closure/story-validation-history.md#us-030)。
+当前验收结论见 [aiao-bom 的 BOM 最终验收](https://github.com/aiao-io/aiao-bom/blob/main/specs/021-bom-closure/closure-map.md)，阶段记录见[验收留档](https://github.com/aiao-io/aiao-bom/blob/main/specs/021-bom-closure/story-validation-history.md#us-030)。

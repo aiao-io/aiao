@@ -18,8 +18,8 @@ import type { WorkspaceSender } from './workspace-transfer.js';
 import { workspaceReceiver, workspaceSender, WorkspaceTransferError } from './workspace-transfer.js';
 
 /*
- * 桌面能力协议（ADESK-US-206「能力契约」）：应用经 Orbit 请求宿主的 window / menu / app / appearance，
- * 以及 notification / clipboard / filesystem。内置应用与远程应用共用同一套能力名称、参数校验、
+ * 桌面能力协议（aiao-io/aiao-desktop 的 ADESK-US-206「能力契约」）：应用经 Orbit 请求宿主的
+ * window / menu / app / appearance，以及 notification / clipboard / filesystem。内置应用与远程应用共用同一套能力名称、参数校验、
  * 成功结果与错误码——宿主侧用 `serveDesktop` 把一个 `DesktopHost` 接到 Orbit 实例上，
  * 内置应用直接调用同一个 `DesktopHost`，所以两条路径的语义不会分叉。
  *
@@ -31,13 +31,13 @@ import { workspaceReceiver, workspaceSender, WorkspaceTransferError } from './wo
 /** 启动属性里放桌面能力信息（清单授予的能力）的键；没有它说明宿主不提供桌面能力。 */
 export const DESKTOP_PROP = 'orbit.desktop';
 
-/** 桌面传给 Aiao Code 的当前工作区标识；只传不透明的 projectId。 */
+/** 桌面（aiao-io/aiao-desktop）传给 Aiao Code（aiao-io/aiao-vscode）的当前工作区标识；只传不透明的 projectId。 */
 export const DESKTOP_WORKSPACE_PROJECT_ID_PROP = 'aiao-desktop.workspace-project-id';
 
 /** 宿主请求编辑器定位同一工作区中的相对文件路径。 */
 export const OPEN_WORKSPACE_FILE_METHOD = 'aiao-desktop.workspace.open-file';
 
-/** 桌面推给 Aiao Code 的 overlay 回显绑定事件；载荷是一次性宿主票据与网关宿主页地址。 */
+/** 桌面推给 Aiao Code（aiao-io/aiao-vscode）的 overlay 回显绑定事件；载荷是一次性宿主票据与网关宿主页地址。 */
 export const OVERLAY_BINDING_EVENT = 'aiao-desktop.overlay.binding';
 
 /** 宿主票据的写法与配对令牌一致：43 位 base64url，不进 URL、日志或桌面备份。 */
