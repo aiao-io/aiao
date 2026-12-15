@@ -212,6 +212,24 @@ describe('preserveActionsColumnWidthOnResize', () => {
 // ── updateTableRecords ───────────────────────────────────────────────────────
 
 describe('updateTableRecords', () => {
+  it.each([0, 1])('自动填满时更新同序字段，不把旧的自动列宽写成手动列宽（原有 %i 行）', recordsCount => {
+    const table = {
+      recordsCount,
+      autoFillWidth: true,
+      colCount: 3,
+      getColWidth: vi.fn().mockReturnValue(90),
+      setRecords: vi.fn(),
+      updateColumns: vi.fn(),
+      setColWidth: vi.fn()
+    } as unknown as VTable.ListTable;
+    const columns = [{ field: 'number' }, { field: 'actions', width: 'auto' }] as TableColumns;
+    const records = [{ number: 'S20261215-000010' }];
+    updateTableRecords(table, records, columns, [...columns]);
+    expect(table.setRecords).toHaveBeenCalledWith(records);
+    expect(table.updateColumns).toHaveBeenCalledWith(columns);
+    expect(table.setColWidth).not.toHaveBeenCalled();
+  });
+
   it('preserves column widths by field name', () => {
     const setColWidth = vi.fn();
     const table = {

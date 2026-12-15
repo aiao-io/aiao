@@ -171,6 +171,23 @@ const type = (node: HTMLElement | null, value: string) => {
 };
 
 describe('订单页的入口与说明（ADMIN-US-284 AC#1、AC#13）', () => {
+  it('开库期间直接发布列表字段和停用的推拉入口，不闪现第二个标题或空数据提示', async () => {
+    const { host } = await mount({ wait: false });
+    expect(host.querySelector('h1')).toBeNull();
+    expect(query('orders-loading')?.getAttribute('role')).toBe('status');
+    const initial = source();
+    expect(initial).toMatchObject({ displayName: '订单', records: [], loading: true });
+    expect(initial.create).toBeUndefined();
+    expect(initial.history).toBeUndefined();
+    expect(query('orders-push')).toMatchObject({ disabled: true });
+    expect(query('orders-pull')).toMatchObject({ disabled: true });
+    await vi.waitFor(() => expect(query('orders-loading')).toBeNull());
+    expect(source().fields).toEqual(initial.fields);
+    expect(source().loading).toBeFalsy();
+    expect(source().create).toBeDefined();
+    expect(query('orders-pull')).toMatchObject({ disabled: false });
+  });
+
   it('页面在首次异步打开之前卸载，不再创建订单库', async () => {
     const opened = vi.fn();
     const unmount = mountOrderPage(document.createElement('div'), {
@@ -669,6 +686,88 @@ describe('订单管理（ADMIN-US-287 AC#1～AC#4、AC#11）', () => {
     expect(query('orders-email-failure')).toBeNull();
   });
 
+  it('查看、切换和关闭详情不替换列表快照或工具栏按钮', async () => {
+    const { orders } = await seeded();
+    const initial = source();
+    const pull = query('orders-pull');
+    await open(orders.pending.id);
+    await open(orders.member.id);
+    await click(query('orders-close-detail'));
+    expect(source()).toBe(initial);
+    expect(query('orders-pull')).toBe(pull);
+  });
+
+  it('列表删除另一张订单保留正在处理的详情和备注，清空后仍能切换订单', async () => {
+    const { orders } = await seeded();
+    await open(orders.pending.id);
+    type(query('orders-note-input'), '待核对');
+    await source().remove!(orders.member.id);
+    expect(rowOf(orders.member.id)).toBeUndefined();
+    expect(query('orders-detail')?.dataset['orderId']).toBe(orders.pending.id);
+    expect(query('orders-note-input')).toMatchObject({ value: '待核对' });
+    type(query('orders-note-input'), '');
+    await open(orders.confirmed.id);
+    expect(query('orders-detail')?.dataset['orderId']).toBe(orders.confirmed.id);
+  });
+
+  it('当前订单有未保存备注时，列表和详情都不能删除，清空后可删除并打开其他订单', async () => {
+    const { orders } = await seeded();
+    await open(orders.member.id);
+    type(query('orders-note-input'), '待核对');
+    expect(source().canDelete!(orders.member.id)).toBe(false);
+    expect(query('orders-delete')).toMatchObject({ disabled: true });
+    await source().remove!(orders.member.id);
+    expect(rowOf(orders.member.id)).toBeDefined();
+    type(query('orders-note-input'), '');
+    expect(source().canDelete!(orders.member.id)).toBe(true);
+    expect(query('orders-delete')).toMatchObject({ disabled: false });
+    await click(query('orders-delete'));
+    expect(query('orders-detail')).toBeNull();
+    await open(orders.pending.id);
+    expect(query('orders-detail')?.dataset['orderId']).toBe(orders.pending.id);
+  });
+
+  it('删除排队期间只锁定目标订单，切换后保留另一张订单的新备注', async () => {
+    const { store, orders } = await seeded();
+    const id = orders.member.id;
+    const gate = Promise.withResolvers<void>();
+    const add = store.addOperation.bind(store);
+    vi.spyOn(store, 'addOperation').mockImplementationOnce(async operation => {
+      await gate.promise;
+      await add(operation);
+    });
+    await open(id);
+    const previous = source();
+    const deleting = previous.remove!(id);
+    expect(query('orders-note-input')).toBeNull();
+    expect(query('orders-edit')).toBeNull();
+    expect(previous.canEdit!(id)).toBe(false);
+    expect(previous.canDelete!(id)).toBe(false);
+    await previous.update!(id, { amount: 99 });
+    await previous.remove!(id);
+    await open(orders.pending.id);
+    type(query('orders-note-input'), '今天发货');
+    gate.resolve();
+    await deleting;
+    expect(store.operations.map(item => item.change.type)).toEqual(['delete']);
+    expect(query('orders-note-input')).toMatchObject({ value: '今天发货' });
+    expect(query('orders-detail')?.dataset['orderId']).toBe(orders.pending.id);
+  });
+
+  it('详情删除失败后恢复同一张订单的输入和操作', async () => {
+    const { store, orders } = await seeded();
+    const gate = Promise.withResolvers<void>();
+    vi.spyOn(store, 'addOperation').mockReturnValueOnce(gate.promise);
+    await open(orders.member.id);
+    query('orders-delete')!.click();
+    expect(query('orders-note-input')).toBeNull();
+    gate.reject(new Error('写入失败'));
+    await vi.waitFor(() => expect(query('orders-notice')?.textContent).toContain('写入失败'));
+    expect(query('orders-note-input')).not.toBeNull();
+    expect(source().canEdit!(orders.member.id)).toBe(true);
+    expect(source().canDelete!(orders.member.id)).toBe(true);
+  });
+
   it('填写中的备注不会被关闭详情或切换订单静默丢弃', async () => {
     const { orders } = await seeded();
     await open(orders.pending.id);
@@ -940,6 +1039,37 @@ describe('打开与卸载', () => {
     expect(host.childElementCount).toBe(0);
   });
 
+  it('首次读取快照失败时退出加载、释放库和锁，重试后恢复列表', async () => {
+    const store = new MemoryOrderStore(new FakeOrderServer());
+    vi.spyOn(store, 'load').mockRejectedValueOnce(new Error('订单读取失败'));
+    const { held, opened } = await mount({ store, wait: false });
+    await vi.waitFor(() => expect(query('orders-open-failed')?.textContent).toContain('订单读取失败'));
+    expect(query('orders-loading')).toBeNull();
+    expect(query('orders-push')).toBeNull();
+    expect(currentSource).toBeNull();
+    expect(store.closed).toBe(true);
+    expect(held).toEqual([]);
+    await click(query('orders-retry'));
+    expect(opened).toHaveBeenCalledTimes(2);
+    expect(query('orders-open-failed')).toBeNull();
+    expect(source().loading).toBeFalsy();
+    expect(query('orders-pull')).toMatchObject({ disabled: false });
+  });
+
+  it('首次读取期间失去查看权，迟到的读取失败不覆盖锁定状态', async () => {
+    const store = new MemoryOrderStore(new FakeOrderServer());
+    const gate = Promise.withResolvers<Awaited<ReturnType<typeof store.load>>>();
+    const load = vi.spyOn(store, 'load').mockReturnValueOnce(gate.promise);
+    const { workbench, held } = await mount({ store, wait: false });
+    await vi.waitFor(() => expect(load).toHaveBeenCalledOnce());
+    workbench.set({ permissions: [] });
+    gate.reject(new Error('旧订单库读取失败'));
+    await vi.waitFor(() => expect(held).toEqual([]));
+    expect(query('orders-locked')).not.toBeNull();
+    expect(query('orders-open-failed')).toBeNull();
+    expect(currentSource).toBeNull();
+  });
+
   it('订单库打不开时写明原因', async () => {
     const host = document.createElement('div');
     document.body.append(host);
@@ -955,6 +1085,8 @@ describe('打开与卸载', () => {
       }
     });
     await vi.waitFor(() => expect(query('orders-open-failed')!.textContent).toContain('订单库配置不正确'));
+    expect(currentSource).toBeNull();
+    expect(query('orders-loading')).toBeNull();
   });
 
   it('另一个标签页记下的操作（订单库的变更事件）不刷新即显示', async () => {

@@ -236,6 +236,20 @@ describe('EntityList（真实组件）', () => {
     return child.findComponent(QueryTable).vm.tableInstance as unknown as FakeListTable;
   }
 
+  it('独立数据源首屏显示列表工具栏，加载完成才显示空态', async () => {
+    const source = { displayName: '工单', fields: [], records: [], view: vi.fn() };
+    const { wrapper } = mountWithRxDB(EntityList, rxdb, {
+      props: { namespace: 'public', name: 'Ticket', dataSource: { ...source, loading: true } }
+    });
+    mounted.push(wrapper);
+    expect(wrapper.get('[data-entity-list-toolbar]').text()).toContain('工单');
+    expect(wrapper.find('.loading-spinner').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="entity-empty-state"]').exists()).toBe(false);
+    await wrapper.setProps({ dataSource: source });
+    expect(wrapper.find('.loading-spinner').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="entity-empty-state"]').exists()).toBe(true);
+  });
+
   it('操作列按内容自动计算宽度，并响应最大宽度设置变化', async () => {
     const { wrapper, child } = await renderList({ actionsMaxWidth: 180 });
     const column = () => tableOf(child).columns.find(column => column['field'] === 'actions');

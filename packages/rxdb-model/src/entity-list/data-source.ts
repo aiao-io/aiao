@@ -12,6 +12,8 @@ export interface EntityListDataSource {
   readonly displayName: string;
   /** 按默认顺序公开的字段，查询构造器与表格共用。 */
   readonly fields: readonly FieldMetadata[];
+  /** 首次加载中，显示表头和加载提示，暂不显示空态。 */
+  readonly loading?: boolean;
   /** 完整的本机投影，按默认顺序排列。 */
   readonly records: readonly (EntityTableRecord & { readonly id: string })[];
   /** 仅改变单元格展示，查询和排序仍使用原始值。 */

@@ -190,6 +190,38 @@ describe('EntityListComponent（真实组件）', () => {
     return queryTable.componentInstance.tableInstance as unknown as FakeListTable;
   }
 
+  it('同一实体切换到独立数据源时，加载状态立即跟随新快照', async () => {
+    const { component, fixture } = await renderList();
+    expect(component.isInitialLoading()).toBe(false);
+    fixture.componentRef.setInput('dataSource', {
+      displayName: '待办',
+      fields: [],
+      records: [],
+      loading: true,
+      view: vi.fn()
+    });
+    expect(component.isInitialLoading()).toBe(true);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="entity-empty-state"]')).toBeNull();
+  });
+
+  it('独立数据源首屏显示列表工具栏，加载完成才显示空态', async () => {
+    const source = { displayName: '工单', fields: [], records: [], view: vi.fn() };
+    const fixture = TestBed.createComponent(EntityListComponent);
+    fixture.componentRef.setInput('namespace', 'public');
+    fixture.componentRef.setInput('name', 'Ticket');
+    fixture.componentRef.setInput('dataSource', { ...source, loading: true });
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('[data-entity-list-toolbar]')?.textContent).toContain('工单');
+    expect(root.querySelector('.loading-spinner')).not.toBeNull();
+    expect(root.querySelector('[data-testid="entity-empty-state"]')).toBeNull();
+    fixture.componentRef.setInput('dataSource', source);
+    fixture.detectChanges();
+    expect(root.querySelector('.loading-spinner')).toBeNull();
+    expect(root.querySelector('[data-testid="entity-empty-state"]')).not.toBeNull();
+  });
+
   it('操作列按内容自动计算宽度，并响应最大宽度设置变化', async () => {
     const { fixture } = await renderList({ actionsMaxWidth: 180 });
     const column = () => tableOf(fixture).columns.find(column => column['field'] === 'actions');

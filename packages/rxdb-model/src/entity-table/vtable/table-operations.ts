@@ -90,7 +90,7 @@ export function collectReorderedIds(table: VTable.ListTable, idField: string): s
 }
 
 /**
- * 更新表格数据并恢复数据列宽；操作列按内容重新计算宽度。
+ * 自动填满且字段顺序不变时，交给表格保留手动列宽并重测其余列。字段换位时按字段名恢复数据列宽。
  *
  * @param table 目标表格实例
  * @param records 更新后的行数据
@@ -104,15 +104,19 @@ export function updateTableRecords(
   newColumns: ListTableConstructorOptions['columns']
 ): void {
   const prevCols = prevColumns as { field?: string }[];
-  const colCount = table.colCount;
+  const newColDefs = newColumns as { field?: string }[] | undefined;
+  const autoLayout =
+    table.autoFillWidth &&
+    prevCols.length === newColDefs?.length &&
+    prevCols.every((column, index) => column.field === newColDefs[index].field);
   const widthByField = new Map<string, number>();
-  for (let col = 1; col < colCount; col++) {
+  for (let col = 1; !autoLayout && col < table.colCount; col++) {
     const field = prevCols[col - 1]?.field;
     if (field && field !== 'actions') widthByField.set(field, table.getColWidth(col));
   }
   table.setRecords(records);
   if (newColumns) table.updateColumns(newColumns as never);
-  const newColDefs = newColumns as { field?: string }[] | undefined;
+  if (!widthByField.size) return;
   const newColCount = table.colCount;
   for (let col = 1; col < newColCount; col++) {
     const field = newColDefs?.[col - 1]?.field;

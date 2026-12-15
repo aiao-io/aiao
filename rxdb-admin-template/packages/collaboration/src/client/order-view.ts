@@ -51,7 +51,7 @@ import {
 } from './order-database.js';
 import { readOrderEmails } from './order-emails.js';
 import { AdminOrder, AdminOrderItem, ORDER_MODEL } from './order-entities.js';
-import { orderListSource } from './order-list.js';
+import { orderListSchema, orderListSource } from './order-list.js';
 import { orderMessage } from './order-messages.js';
 import { pageStatusSlot, type createPageSlot } from './page-slot.js';
 import { authSession, type AuthSession } from './session.js';
@@ -225,6 +225,7 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
   let releaseTools: (() => void) | undefined;
   let releaseStatus: (() => void) | undefined;
   const page: PageState = { selected: null, note: null, notice: null };
+  const removing = new Set<string>();
   let book: OrderBook | null = null;
   let database: OrderDatabase | null = null;
   /** 开着的订单库属于哪个「身份 × 工作台」 */
@@ -289,20 +290,55 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
     );
   };
 
+  const hasUnsavedNote = (id: string) => page.note?.orderId === id && !!page.note.text;
+
+  const publishSource = () => {
+    if (!book) return;
+    const current = book;
+    options.onSource(
+      orderListSource(current, emails, {
+        create: openCreate,
+        view: select,
+        hasUnsavedNote,
+        removing,
+        remove: async order => {
+          if (current === book) await removeOrder(order);
+        },
+        undo: () => void act(() => current.undo()),
+        redo: () => void act(() => current.redo())
+      })
+    );
+  };
+
+  const clearList = () => {
+    if (!releaseTools) return;
+    releaseTools();
+    releaseStatus?.();
+    releaseTools = undefined;
+    releaseStatus = undefined;
+    options.onSource(null);
+  };
+
+  const renderDetail = (state: OrderBookState) => {
+    const messages = element('div', '', 'col-span-full row-start-1 max-h-52 overflow-auto');
+    messages.append(...notices(state));
+    root.replaceChildren(messages, ...(page.selected ? [detail(state)] : []));
+  };
+
   const render = () => {
     if (disposed) return;
-    const title = element('h1', '订单', 'text-sm font-medium');
-    title.id = 'orders-title';
-    if (failure) {
-      root.replaceChildren(title, failed(failure));
-      return;
-    }
-    if (locked && !book) {
-      root.replaceChildren(title, lockedNote());
+    if (failure || (locked && !book)) {
+      clearList();
+      const message = failure ? failed(failure) : lockedNote();
+      if (failure) message.append(button('重试', retryOpen, false, { testid: 'orders-retry' }));
+      message.classList.add('col-span-full');
+      root.replaceChildren(message);
       return;
     }
     if (!book?.state.ready) {
-      root.replaceChildren(title, loadingNote());
+      options.onSource({ ...orderListSchema(), loading: true, records: [], view: select });
+      renderSlots();
+      root.replaceChildren(loadingNote());
       return;
     }
     const state = book.state;
@@ -313,24 +349,9 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
         active.dataset['testid']
       : undefined;
     syncEmails(state);
-    const current = book;
-    options.onSource(
-      orderListSource(current, emails, {
-        create: openCreate,
-        view: select,
-        remove: async order => {
-          if (current !== book) return;
-          await removeOrder(order);
-          render();
-        },
-        undo: () => void act(() => current.undo()),
-        redo: () => void act(() => current.redo())
-      })
-    );
-    const messages = element('div', '', 'col-span-full row-start-1 max-h-52 overflow-auto');
-    messages.append(...notices(state));
+    publishSource();
     renderSlots(state);
-    root.replaceChildren(messages, ...(page.selected ? [detail(state)] : []));
+    renderDetail(state);
     if (focused) {
       const selector = `[data-testid="${focused}"]`;
       (tools.querySelector<HTMLElement>(selector) ?? root.querySelector<HTMLElement>(selector))?.focus({
@@ -350,12 +371,14 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
     render();
   };
 
-  const renderSlots = (state: OrderBookState): void => {
+  const renderSlots = (state?: OrderBookState): void => {
+    const busy = !state || state.running !== null;
+    const offline = state?.online === false;
     const pushBlocked =
-      !state.online ? '需要联网才能推送订单'
-      : !state.canEdit ? '没有编辑权，不能推送订单操作'
+      offline ? '需要联网才能推送订单'
+      : state?.canEdit === false ? '没有编辑权，不能推送订单操作'
       : null;
-    const push = button(orderWords.push.zh, () => act(() => book!.push()), !!pushBlocked || state.running !== null, {
+    const push = button(orderWords.push.zh, () => act(() => book!.push()), busy || !!pushBlocked, {
       tone: 'ghost',
       icon: 'cloud-upload',
       testid: 'orders-push'
@@ -367,7 +390,7 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
           clearEmails();
           await book!.pull();
         }),
-      !state.online || state.running !== null,
+      busy || offline,
       {
         tone: 'ghost',
         icon: 'cloud-download',
@@ -378,7 +401,7 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
     push.title = tx(orderWords.direct.zh);
     hint.id = 'orders-direct-hint';
     hint.dataset['testid'] = 'orders-direct-hint';
-    const reasons = [pushBlocked, !state.online ? '需要联网才能拉取订单' : null].filter(Boolean) as string[];
+    const reasons = [pushBlocked, offline ? '需要联网才能拉取订单' : null].filter(Boolean) as string[];
     const blocked = toned(
       'p',
       reasons.map(reason => tx(reason)).join(tx('；')),
@@ -389,9 +412,10 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
     blocked.hidden = !reasons.length;
     blocked.id = 'orders-push-blocked';
     push.setAttribute('aria-describedby', reasons.length ? blocked.id : hint.id);
-    if (!state.online) pull.setAttribute('aria-describedby', blocked.id);
+    if (offline) pull.setAttribute('aria-describedby', blocked.id);
     tools.replaceChildren(push, pull, hint, blocked);
     releaseTools ??= options.toolbar.show(tools);
+    if (!state) return;
     const waiting = state.orders.filter(order => order.source === 'customer' && order.status === 'pending').length;
     const pending = statusItem('orders-pending-customers', 'clock', '待处理 {v0}', waiting);
     const unpushed = statusItem('orders-unpushed', 'cloud-upload', '未推送 {v0}', state.unpushed);
@@ -496,15 +520,16 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
   };
 
   const select = (orderId: string | null) => {
+    if (!book?.state.ready) return;
     if (page.note?.text && orderId !== page.selected) {
       page.notice = '请先保存或清空当前订单的处理备注';
-      render();
+      renderDetail(book.state);
       root.querySelector<HTMLElement>('[data-testid="orders-note-input"]')?.focus();
       return;
     }
     page.notice = null;
     page.selected = orderId;
-    render();
+    renderDetail(book.state);
   };
 
   const detail = (state: OrderBookState): HTMLElement => {
@@ -589,7 +614,7 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
       hint.dataset['testid'] = 'orders-note-hint';
       block.append(hint);
     }
-    if (!state.canEdit || !transitionTarget(order.status, 'note')) return block;
+    if (!state.canEdit || removing.has(order.id) || !transitionTarget(order.status, 'note')) return block;
     const id = `orders-note-${order.id}`;
     const label = element('label', '处理备注', 'text-sm font-medium');
     label.htmlFor = id;
@@ -601,16 +626,24 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
     // 处理备注不在对话框里：有未保存的输入时标出来，被拦下的切换分支与离开把焦点带回这里（ADMIN-US-287 AC#11）
     markUnsavedInput(input, input.value !== '');
     input.addEventListener('input', () => {
-      page.note = { orderId: order.id, text: input.value };
-      markUnsavedInput(input, input.value !== '');
-      setDirty(input.value !== '');
+      if (!root.contains(input)) return;
+      const hadNote = hasUnsavedNote(order.id);
+      const hasNote = input.value !== '';
+      page.note = hasNote ? { orderId: order.id, text: input.value } : null;
+      markUnsavedInput(input, hasNote);
+      setDirty(hasNote);
+      if (hadNote === hasNote) return;
+      const remove = root.querySelector<HTMLButtonElement>('[data-testid="orders-delete"]');
+      if (!remove) return;
+      remove.disabled = hasNote;
+      publishSource();
     });
     block.append(label, input);
     return block;
   };
 
   const detailActions = (order: OrderView, state: OrderBookState): HTMLElement[] => {
-    if (!state.canEdit) return [];
+    if (!state.canEdit || removing.has(order.id)) return [];
     const bar = element('div', '', 'flex flex-wrap gap-2');
     for (const action of transitionButtons) {
       if (!transitionTarget(order.status, action.type)) continue;
@@ -622,7 +655,7 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
       );
     if (ORDER_MODEL.canDelete(order, state.canManage))
       bar.append(
-        button('删除订单', () => act(() => removeOrder(order)), false, {
+        button('删除订单', () => act(() => removeOrder(order)), hasUnsavedNote(order.id), {
           tone: 'danger',
           icon: 'trash-2',
           testid: 'orders-delete'
@@ -646,8 +679,17 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
     });
 
   const removeOrder = async (order: OrderView) => {
-    await book!.remove(order.id);
-    page.selected = null;
+    const current = book;
+    if (!current || removing.has(order.id) || hasUnsavedNote(order.id)) return;
+    removing.add(order.id);
+    render();
+    try {
+      await current.remove(order.id);
+      if (book === current && page.selected === order.id) page.selected = null;
+    } finally {
+      removing.delete(order.id);
+      if (book === current) render();
+    }
   };
 
   /** 新建或修改订单的表单（原生对话框）：保存记下一个操作，取消丢弃输入。 */
@@ -756,12 +798,8 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
   const close = (): Promise<void> => {
     const closing = { book, database, release };
     toast.dismiss();
-    releaseTools?.();
-    releaseStatus?.();
-    releaseTools = undefined;
-    releaseStatus = undefined;
+    clearList();
     clearEmails();
-    options.onSource(null);
     book = null;
     database = null;
     scope = null;
@@ -775,6 +813,12 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
       closing.release();
     });
     return closed;
+  };
+
+  const retryOpen = () => {
+    failure = null;
+    render();
+    follow();
   };
 
   const open = async (target: SpaceScope) => {
@@ -834,9 +878,17 @@ export function mountOrderPage(host: HTMLElement, options: OrderPageOptions): ()
       previous = pending;
       render();
     });
-    await book.reload();
+    try {
+      await current.reload();
+    } catch (error) {
+      if (book !== current) return;
+      failure = error instanceof Error && error.message ? error.message : '订单库没有打开';
+      void close();
+      render();
+      return;
+    }
+    if (book !== current) return;
     if (online()) await opened.refreshPullable().catch(() => undefined);
-    render();
     // 打开期间工作台或会话变了：照此刻的再判一次（锁定、重读授权）
     follow();
   };
@@ -867,7 +919,7 @@ function holdOpen(locks: SpaceLocks | undefined, scope: SpaceScope): () => void 
 }
 
 const loadingNote = (): HTMLElement => {
-  const node = element('p', '正在打开订单…', 'text-sm text-base-content/70');
+  const node = element('p', '正在打开订单…', 'sr-only');
   node.setAttribute('role', 'status');
   node.dataset['testid'] = 'orders-loading';
   return node;

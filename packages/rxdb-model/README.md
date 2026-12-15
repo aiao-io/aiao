@@ -68,7 +68,7 @@ Read the [English entity model guide](https://rxdb.aiao.io/en/docs/entity-model/
 
 ## Independent list data sources
 
-Angular, React and Vue `EntityList` accept an optional `dataSource` of type `EntityListDataSource`. An application can keep the current RxDB provider and publish a separate, complete in-memory projection for one list. Replace the snapshot when its records, permissions or history change. Omit `dataSource` to use the existing repository and its history.
+Angular, React and Vue `EntityList` accept an optional `dataSource` of type `EntityListDataSource`. An application can keep the current RxDB provider and publish a separate, complete in-memory projection for one list. Use `loading: true` with empty `records` to show the toolbar and column headers while the first snapshot loads. Replace the snapshot when its records, permissions or history change. Omit `dataSource` to use the existing repository and its history.
 
 The standard toolbar, query builder, grouping, keyboard navigation and table work with both sources. `fields` defines the visible schema. `editable`, `canEdit` and `update` must all allow an edit. `canDelete` and `remove` control deletion. `view` and `create` open the host's business workflows. Enforce permissions again when handling a command. A source without `history` has no undo or redo actions.
 

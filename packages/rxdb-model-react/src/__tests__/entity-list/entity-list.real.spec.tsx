@@ -153,6 +153,22 @@ describe('EntityList（真实组件）', () => {
     return getLastListTable();
   }
 
+  it('独立数据源首屏显示列表工具栏，加载完成才显示空态', async () => {
+    const source = { displayName: '工单', fields: [], records: [], view: vi.fn() };
+    const list = (loading: boolean) => (
+      <RxDBProvider db={rxdb}>
+        <EntityList namespace='public' name='Ticket' dataSource={{ ...source, loading }} />
+      </RxDBProvider>
+    );
+    const { container, rerender } = render(list(true));
+    expect(container.querySelector('[data-entity-list-toolbar]')?.textContent).toContain('工单');
+    expect(container.querySelector('.loading-spinner')).not.toBeNull();
+    expect(container.querySelector('[data-testid="entity-empty-state"]')).toBeNull();
+    rerender(list(false));
+    expect(container.querySelector('.loading-spinner')).toBeNull();
+    expect(container.querySelector('[data-testid="entity-empty-state"]')).not.toBeNull();
+  });
+
   it('操作列按内容自动计算宽度，并响应最大宽度设置变化', async () => {
     const { rerender } = await renderList({ actionsMaxWidth: 180 });
     const column = () => getLastListTable().columns.find(column => column['field'] === 'actions');

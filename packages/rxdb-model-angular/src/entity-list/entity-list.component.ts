@@ -322,7 +322,8 @@ export class EntityListComponent implements OnDestroy {
   readonly #undoBarrier = toSignal(this.#vHistory.undoBarrier$, { initialValue: null });
   readonly #redoBarrier = toSignal(this.#vHistory.redoBarrier$, { initialValue: null });
   readonly #entityKey = computed(() => `${this.namespace()}:${this.name()}`);
-  readonly #currentList = signal<InfiniteScrollingList<EntityType> | undefined>(undefined);
+  readonly #repositoryList = signal<InfiniteScrollingList<EntityType> | undefined>(undefined);
+  readonly #currentList = computed(() => (this.dataSource() ? undefined : this.#repositoryList()));
 
   readonly #instances = computed<EntityInstance[]>(() => {
     const list = this.#currentList();
@@ -550,7 +551,7 @@ export class EntityListComponent implements OnDestroy {
 
   readonly isInitialLoading = computed(() => {
     const list = this.#currentList();
-    return list ? list.isLoading() && list.value().length === 0 : false;
+    return list ? list.isLoading() && list.value().length === 0 : !!this.dataSource()?.loading;
   });
 
   readonly isLoadingMore = computed(() => {
@@ -659,10 +660,10 @@ export class EntityListComponent implements OnDestroy {
       .subscribe(key => {
         const cls = key ? this.#entityClsMap.get(key) : undefined;
         if (!key || !cls) {
-          this.#currentList.set(undefined);
+          this.#repositoryList.set(undefined);
           return;
         }
-        this.#currentList.set(this.#getOrCreateList(key, cls));
+        this.#repositoryList.set(this.#getOrCreateList(key, cls));
       });
 
     effect(() => {

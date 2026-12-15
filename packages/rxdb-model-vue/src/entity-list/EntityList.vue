@@ -484,7 +484,7 @@ const filteredCount = computed(() =>
 
 const isInitialLoading = computed(() => {
   const list = currentList.value;
-  return list ? list.isLoading.value && list.value.value.length === 0 : false;
+  return list ? list.isLoading.value && list.value.value.length === 0 : !!props.dataSource?.loading;
 });
 
 const isLoadingMore = computed(() => {
