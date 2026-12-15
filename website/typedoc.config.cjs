@@ -74,6 +74,8 @@ module.exports = {
     '../packages/rxdb-client-generator',
     '../packages/rxdb-devtools',
     '../packages/rxdb-taro',
+    // orbit 有多个公开子路径（client / window / desktop / react / vue / angular），
+    // 入口由 packages/orbit/typedoc.json 覆盖下面的 packageOptions.entryPoints。
     '../packages/orbit',
     '../packages/utils'
     // 说明：rxdb-test 为测试夹具/套件包（供消费者编写测试），非产品公开 API，
