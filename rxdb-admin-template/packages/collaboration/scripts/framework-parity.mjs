@@ -6,14 +6,15 @@
  * 只在已部署目标下运行的项目（`rls`、`otp-*`、`smoke-*`）、用户端自己的项目（`storefront`、`storefront-en`）与 ADMIN-US-226 的验证项目
  * 不参与比较。
  *
- * 两组都必须有用例：各故事 AC 承诺「界面语言中文与英文各一遍」，三个 -en 项目一条都没跑（`@bilingual` 标签被批量误删、-en 项目的
- * grep 配置改坏）时，英文一遍的覆盖就静默消失了，比对必须因此失败，不能把「英文一组没有用例」当成常态放行。唯一合法的例外是已部署
- * 目标（托管验收，见 `deploy/scripts/e2e-hosted.mjs`）：它的 Playwright 配置里本来就没有 -en 项目，由它调用显式写明口径的
+ * 完整拓扑下两组都必须有用例：各故事 AC 承诺「界面语言中文与英文各一遍」，三个 -en 项目一条都没跑（`@bilingual` 标签被批量误删、-en 项目的
+ * grep 配置改坏）时，英文一遍的覆盖就静默消失了，比对必须因此失败，不能把「英文一组没有用例」当成常态放行。已部署
+ * 目标（托管验收，见 `deploy/scripts/e2e-hosted.mjs`）的 Playwright 配置里没有 -en 项目，调用显式写明口径的
  * {@link compareFrameworks}。命令行入口（`e2e-own-stack.sh` 的完整入口与 CI 的三端比对）默认就要求英文一组；只跑了部分用例的本机调试
  * （`--grep`、某个不带 `@bilingual` 的新用例文件）英文项目本来就可能没有用例，用环境变量 `ADMIN_E2E_PARITY_ENGLISH=optional` 明示，
  * 取值只认 `required` / `optional`，写错直接报错。全流程一组同理：完整入口与 CI 都要求它有用例（已部署目标没有用户端，也就没有这一组），
  * 只跑了部分用例的本机调试用 `ADMIN_E2E_PARITY_FULLFLOW=optional` 明示。
  *
+ * CI 只改用户端时显式指定 `ADMIN_E2E_SCOPE=storefront`，只要求全流程一组，三端必须逐步一致。
  * 用法：`node scripts/framework-parity.mjs <report.json> [<report.json> ...]`；有差异时逐条列出并以非零状态退出。
  */
 import { readFile } from 'node:fs/promises';
@@ -74,11 +75,11 @@ function compareGroup(outcomes, group, required) {
 
 /**
  * @param {{ suites?: object[] }[]} reports Playwright JSON 报告
- * @param {{ english: boolean, fullflow: boolean }} options `english` / `fullflow` 为 true 时英文一组 / 全流程一组也必须有用例；
+ * @param {{ chinese?: boolean, english: boolean, fullflow: boolean }} options `english` / `fullflow` 为 true 时英文一组 / 全流程一组也必须有用例；
  *   没有默认值，调用方必须明示本次运行有没有这两组
  * @returns {string[]}
  */
-function compareReports(reports, { english, fullflow }) {
+function compareReports(reports, { chinese = true, english, fullflow }) {
   const duplicates = [];
   const outcomes = collect(
     reports.flatMap(report => report.suites ?? []),
@@ -88,7 +89,7 @@ function compareReports(reports, { english, fullflow }) {
   );
   const errors = [
     ...duplicates,
-    ...compareGroup(outcomes, frameworks, true),
+    ...compareGroup(outcomes, frameworks, chinese),
     ...compareGroup(outcomes, englishFrameworks, english),
     ...compareGroup(outcomes, fullflowFrameworks, fullflow)
   ];
@@ -139,15 +140,20 @@ const optionalHints = [
 async function main() {
   const files = process.argv.slice(2);
   if (files.length === 0) throw new Error('Usage: node scripts/framework-parity.mjs <report.json> [<report.json> ...]');
-  const required = {
-    english: requires(process.env, 'ADMIN_E2E_PARITY_ENGLISH'),
-    fullflow: requires(process.env, 'ADMIN_E2E_PARITY_FULLFLOW')
-  };
+  const scope = process.env.ADMIN_E2E_SCOPE ?? 'all';
+  if (!['all', 'storefront'].includes(scope)) throw new Error(`无法识别的 ADMIN_E2E_SCOPE=${scope}`);
+  const required =
+    scope === 'storefront' ?
+      { chinese: false, english: false, fullflow: true }
+    : {
+        english: requires(process.env, 'ADMIN_E2E_PARITY_ENGLISH'),
+        fullflow: requires(process.env, 'ADMIN_E2E_PARITY_FULLFLOW')
+      };
   const reports = await Promise.all(files.map(async file => JSON.parse(await readFile(file, 'utf8'))));
   const errors = compareReports(reports, required);
   if (errors.length) {
     const hint = optionalHints
-      .filter(([group]) => required[group])
+      .filter(([group]) => scope === 'all' && required[group])
       .map(
         ([, variable, group]) =>
           `只跑了部分用例、本轮确实没有${group}用例时，设置 ${variable}=optional 明示（完整入口与 CI 不要设）\n`

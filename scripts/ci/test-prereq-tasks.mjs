@@ -1,7 +1,7 @@
 /**
  * scripts/ci/test-prereq-tasks.mjs
  *
- * 从 `nx run-many -t test -p <lane 的项目> --graph=<file>` 导出的任务图里，取出测试任务之外的
+ * 从 `nx run-many -t test -p <lane 的项目> --graph=<file>` 导出的任务图里，取出测试任务之外可缓存的
  * 前置任务（`^build`、`typecheck`、`spec-typecheck`…），按 target 分组输出，供 CI 的 test lane
  * 在跑测试之前以 `--parallel=3` 先把它们建完。
  *
@@ -13,7 +13,7 @@
  *   test lane 以 `--parallel=1` 串行跑测试（各 vitest 任务自己已经多 worker 并行，再叠一层 Nx 并行
  *   会在 4 vCPU 上互相抢核）。但 `--parallel` 管的是整张任务图，测试依赖的那批构建也跟着串行：
  *   PR #101 上最重的一条 lane 光建依赖就花了 301s，而 build job 用 `--parallel=3` 建同一批包。
- *   先单独并行跑完前置任务，测试那一步就全部命中本地缓存。
+ *   只预热可缓存的任务。不可缓存的治理检查等依赖由测试阶段的 Nx 任务图执行，避免预热时再跑一遍。
  *
  * 用法：
  *   node scripts/ci/test-prereq-tasks.mjs <task-graph.json> [--cacheable-builds-only]
@@ -49,8 +49,8 @@ export function prereqTargets(graph, { cacheableBuildsOnly = false } = {}) {
 
   const byTarget = new Map();
   for (const { target, cache } of Object.values(tasks)) {
-    if (cacheableBuildsOnly && (target.target !== 'build' || cache !== true)) continue;
-    if (isTestTarget(target.target)) continue;
+    if (cache !== true || isTestTarget(target.target)) continue;
+    if (cacheableBuildsOnly && target.target !== 'build') continue;
     const projects = byTarget.get(target.target) ?? new Set();
     projects.add(target.project);
     byTarget.set(target.target, projects);

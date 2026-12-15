@@ -63,7 +63,7 @@ export const MEMORY_TARGET = 'test-memory';
 
 /**
  * test 目标不采集覆盖率的项目：`website` 与 `e2e-parity`（三端对拍的共享归一化）跑的是
- * `node --test` 脚本测，不经 vitest，`--coverage` 对它们不起作用，也不在覆盖率门禁的范围里
+ * `node --test` 脚本测，`rxdb-admin-template` 只聚合治理脚本。三者都不经 vitest，也不在覆盖率门禁的范围里
  * （门禁只看 packages/）。
  *
  * 它和别的包同 lane 时无所谓；但只改 website 的 PR 会让它单独成 lane，此时 lane
@@ -71,7 +71,7 @@ export const MEMORY_TARGET = 'test-memory';
  * 所以按 lane 标 `coverage`：整条 lane 都在这张表里才标 false，上传步骤据此跳过；
  * 混进任何一个 vitest 项目就标 true，照旧严格要求产物 —— 不把 error 放宽成 warn。
  */
-export const NO_COVERAGE_PROJECTS = ['website', 'e2e-parity'];
+export const NO_COVERAGE_PROJECTS = ['website', 'e2e-parity', 'rxdb-admin-template'];
 
 /**
  * 各项目 test 任务的实测耗时（秒），只用于 lane 装箱。
@@ -79,6 +79,7 @@ export const NO_COVERAGE_PROJECTS = ['website', 'e2e-parity'];
  * 来源：main 成功运行 40493402982、40453820388（2026-10-27），取可用冷测均值向上取整。
  * 2026-12-05 按 main run 47496181842 与全量 run 47485484393 的均值更新了耗时变化超过 20% 的项目。
  * PR #228 的 48989478463、48998849905 两轮实测：校准 Admin 三端、协作包与低估超过一分钟的长任务。
+ * main 49443395856 补入管理台治理任务组与用户端的耗时。
  * 只量 Test step 内相邻串行任务的起始时间差；最后一个量到 Nx 完成行。
  * 排除缓存回放与 build/typecheck，项目内 test-node/test-env 的实测时间合并进 test 权重。
  * 分片项目（{@link SHARD_PROJECTS}）的权重不参与常规装箱，只用于 summary 与估算。
@@ -163,7 +164,9 @@ export const WEIGHTS = {
   'rxdb-admin': 5,
   'rxdb-admin-angular': 65,
   'rxdb-admin-react': 11,
+  'rxdb-admin-template': 15,
   'rxdb-admin-template-angular': 181,
+  'rxdb-admin-template-storefront': 22,
   'rxdb-admin-template-vue': 38,
   'rxdb-admin-vue': 13,
   'rxdb-i18n': 17,

@@ -176,8 +176,19 @@ test('Supabase lane 照常标 coverage: true', () => {
   assert.equal(result.include[0].coverage, true);
 });
 
-test('真实常量：不采集覆盖率的项目只有两个 node --test 项目', () => {
-  assert.deepEqual(NO_COVERAGE_PROJECTS, ['website', 'e2e-parity']);
+test('只有管理台需求变更时，治理脚本单独成 lane，不上传不存在的覆盖率', () => {
+  assert.deepEqual(NO_COVERAGE_PROJECTS, ['website', 'e2e-parity', 'rxdb-admin-template']);
+  assert.equal(plan(['rxdb-admin-template']).include[0].coverage, false);
+  assert.equal(plan(['rxdb-admin-template', 'admin-collaboration'], { laneCount: 1 }).include[0].coverage, true);
+});
+
+test('管理台根项目和用户端按实测耗时装箱', () => {
+  const missing = [];
+  planTestLanes({
+    projects: ['rxdb-admin-template', 'rxdb-admin-template-storefront'],
+    warn: names => missing.push(...names)
+  });
+  assert.deepEqual(missing, []);
 });
 
 test('真实常量自洽：Supabase 项目非空、lane 数为正', () => {

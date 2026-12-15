@@ -313,6 +313,12 @@ check-workspace.mjs              →  .env 初始化 + rxdb-test 预构建（pos
 - **做什么**：Node 自带 test runner，覆盖 `parseArgs`（参数校验 / 边界）、`formatNxLog`（ANSI 剥离 + `\r` 合并 + 空行压缩 + 超长截断）、`parseNxLog`（scheduled / succeeded / cached / failed / skipped / flaky / 缓存百分比 / Nx 时长 / Playwright trace）、`renderReport`（失败任务 / 不稳定任务两段的字段排版）。
 - **何时手动跑**：改了 `test-all-log.mjs` 的解析或报告样式。
 
+### `ci/select-run-mode.mjs` 与 `ci/projects-by-target.mjs`
+
+- `main` 推送用最近一次成功的 `main` 推送作基线，累计中间失败、取消和排队提交的变更。手动运行、没有可信成功祖先、检出版本不符，以及 `main` 上修改工作区配置、CI、Docker 或未知路径时走全量。
+- `setup` 一次导出 Nx 项目图。全量从图中按目标取项目，增量只调用一次 `nx affected --explain`，按目标拆分直接受影响的任务。依赖由各 job 的 Nx 任务图补齐。
+- 工作流摘要列出实际模式、基线、Admin E2E 范围与任务矩阵。怀疑依赖漏报时，可在 Actions 手动运行 `main` 做全量校验。
+
 ### `ci/plan-test-lanes.mjs`
 
 - **触发**：`.github/workflows/ci-template.yml` 的 `setup` job；本地调试用
@@ -326,7 +332,7 @@ check-workspace.mjs              →  .env 初始化 + rxdb-test 预构建（pos
   只进 job 名 `test (<label>)`，报出这条 lane 最重的项目 + 还有几个 —— `test (t1)` 在 PR 的
   checks 列表里等于没说，红了得点进去才知道是哪个包。两者的映射打进 `setup` 的 job summary。
 - **为什么不在 workflow 里写死项目名**：写死的清单会在新增包时静默漏测。这里从
-  `nx show projects` 的实际输出分桶，权重表里没有的新包按 60s 估算并**打印告警**。
+  Nx 项目图或增量任务列表分桶，权重表里没有的新包按 60s 估算并**打印告警**。
 - **改它要同步改什么**：`WEIGHTS` 只取 CI `Test` step 内未命中缓存的测试任务实测秒数，剔除
   build / typecheck 等前置任务，同项目的 `test-node` / `test-env` 合并计算。它只影响分桶是否均衡，
   不影响正确性；跑一轮 CI 后把偏差大的值补回来即可，**别拿本地耗时填**。
@@ -354,6 +360,7 @@ check-workspace.mjs              →  .env 初始化 + rxdb-test 预构建（pos
 - **做什么**：把本次 affected 的 `e2e` / `e2e-remote` 任务分到 CI job。`E2E_GROUPS` 里登记的短任务合进
   同一个 job、`--parallel=1` 串行跑；没登记的任务（angular / react / vue 这类重任务、新增的 e2e 应用）各自独占。
   `dev-rxdb-electron-e2e` 永远独占（workflow 里的 SUID 沙箱步骤按单项目写死），`--desktop=false` 时跳过。
+- 仅修改用户端 `apps/storefront/src/` 或 `e2e/{storefront,fullflow}/` 中的 `.spec.ts` 时，若 Nx 选中了 Admin 全栈任务，`--admin-scope=storefront` 保留用户端中英文 5 片和三端全流程 3 片。三端仍逐步比对。共享辅助文件、夹具、SQL 及混合变更保留全部 29 片。
 - **为什么要分组**：GitHub 免费计划同时最多 20 个 Linux job。一个任务一个 job 时一轮 CI 有 30 多个 job，
   单个 PR 就会自己排队；一半 e2e 只跑 1~4 分钟，却各付约 1 分钟的 checkout + install。
 - **改它要同步改什么**：分组依据是脚本头注释里的实测耗时；某组合计超过最慢 test lane（约 20 分钟）时拆开，

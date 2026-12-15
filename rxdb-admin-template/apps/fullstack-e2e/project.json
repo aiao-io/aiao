@@ -15,6 +15,12 @@
     "e2e": {
       "executor": "nx:run-commands",
       "cache": false,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/rxdb-admin-template/packages/collaboration/e2e/**/*",
+        "{workspaceRoot}/docker/**/*"
+      ],
       "dependsOn": [
         {
           "target": "build-server",

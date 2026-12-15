@@ -211,3 +211,26 @@ test('管理台全栈为三端中英文、用户端与三端各配用户端的�
   assert.ok(jobs.every(job => job.target === 'e2e' && !job.supabase));
   assert.equal(include.filter(job => job.projects === 'solo-e2e').length, 1);
 });
+
+test('仅用户端受影响时仍排齐中英文五片和三端全流程，其他 E2E 照常跑', () => {
+  const args = ['--local=rxdb-admin-template-fullstack-e2e,solo-e2e', '--remote=', '--desktop=false'];
+  const result = runCli(...args, '--admin-scope=storefront');
+  assert.equal(result.status, 0, result.stderr);
+  const { include } = JSON.parse(result.stdout);
+  assert.deepEqual(
+    include.map(job => job.playwrightProject ?? job.projects),
+    [
+      'storefront',
+      'storefront',
+      'storefront',
+      'storefront-en',
+      'storefront-en',
+      'fullflow-react',
+      'fullflow-angular',
+      'fullflow-vue',
+      'solo-e2e'
+    ]
+  );
+  assert.notEqual(runCli(...args, '--admin-scope=typo').status, 0);
+  assert.equal(JSON.parse(runCli(...args, '--admin-scope=all').stdout).include.length, 30);
+});

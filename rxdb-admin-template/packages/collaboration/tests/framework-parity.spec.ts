@@ -274,6 +274,19 @@ describe('全流程一组（ADMIN-US-286 AC#18：管理端三端各配同一个�
       });
     }
 
+    it('用户端增量不要求管理端中英文报告，仍要求三端完整执行全流程并逐步一致', () => {
+      const scope = { ADMIN_E2E_SCOPE: 'storefront' };
+      const cases = allFullflow('fullflow/a.spec.ts', '上架');
+      expect(run('storefront', cases, scope).status).toBe(0);
+      expect(run('all', cases, { ADMIN_E2E_SCOPE: 'all' }).status).toBe(1);
+      expect(run('typo', [...both, ...cases], { ADMIN_E2E_SCOPE: 'typo' }).status).not.toBe(0);
+      expect(run('empty', [], scope).status).toBe(1);
+      expect(run('partial', cases.slice(0, 2), scope).stderr).toContain('fullflow-vue 缺少用例');
+      expect(
+        run('skipped', [...cases.slice(0, 2), ['fullflow/a.spec.ts', '上架', 'fullflow-vue', 'skipped']], scope).stderr
+      ).toContain('fullflow-vue 跳过了用例');
+    });
+
     it('全流程一组零用例时以非零状态退出并写明是哪三个项目，同时提示怎样明示「本轮没有全流程用例」', () => {
       const result = run('no-flow', both);
       expect(result.status).toBe(1);

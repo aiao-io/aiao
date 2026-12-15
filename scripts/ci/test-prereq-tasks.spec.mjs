@@ -10,13 +10,13 @@ import { prereqTargets } from './test-prereq-tasks.mjs';
 
 const cliPath = fileURLToPath(new URL('./test-prereq-tasks.mjs', import.meta.url));
 
-/** `nx run-many --graph=<file>` 写出的任务图形状：只用到 `tasks.tasks[*].target`。 */
+/** `nx run-many --graph=<file>` 写出的任务图形状：用到 `tasks.tasks[*]` 的 target 与 cache。 */
 const taskGraph = ids => ({
   tasks: {
     tasks: Object.fromEntries(
       ids.map(id => {
         const [project, target, configuration] = id.split(':');
-        return [id, { id, target: { project, target, ...(configuration ? { configuration } : {}) } }];
+        return [id, { id, cache: true, target: { project, target, ...(configuration ? { configuration } : {}) } }];
       })
     )
   }
@@ -58,6 +58,17 @@ test('只是以 test 开头的非测试 target 不受影响', () => {
   assert.deepEqual(prereqTargets(graph), [{ target: 'testbed-build', projects: ['a'] }]);
 });
 
+test('普通 lane 也只预热能命中缓存的前置任务，治理脚本和未声明缓存的任务由 test 自己带起', () => {
+  const graph = taskGraph(['app:test', 'app:deploy-test', 'app:build-server', 'core:build', 'core:typecheck']);
+  graph.tasks.tasks['app:deploy-test'].cache = false;
+  delete graph.tasks.tasks['app:build-server'].cache;
+
+  assert.deepEqual(prereqTargets(graph), [
+    { target: 'build', projects: ['core'] },
+    { target: 'typecheck', projects: ['core'] }
+  ]);
+});
+
 test('只有测试任务时没有前置任务', () => {
   assert.deepEqual(prereqTargets(taskGraph(['a:test', 'b:test'])), []);
 });
@@ -74,15 +85,7 @@ test('只预构建可缓存 build，覆盖率用例、基准和不缓存前置�
     'sqlite:coverage-acceptance',
     'benchmarks:bench-working-tree'
   ]);
-  for (const id of [
-    'core:build',
-    'search:coverage',
-    'search:test-browser',
-    'sqlite:coverage-acceptance',
-    'benchmarks:bench-working-tree'
-  ]) {
-    graph.tasks.tasks[id].cache = true;
-  }
+  delete graph.tasks.tasks['legacy:build'].cache;
   graph.tasks.tasks['fresh:build'].cache = false;
 
   assert.deepEqual(prereqTargets(graph, { cacheableBuildsOnly: true }), [{ target: 'build', projects: ['core'] }]);

@@ -88,8 +88,8 @@ const adminShards = (playwrightProject, total) =>
     shard: `${offset + 1}/${total}`
   }));
 
-const adminFullstackJobs = () => [
-  ...ADMIN_FULLSTACK_FRAMEWORKS.flatMap(framework =>
+const adminFullstackJobs = scope => [
+  ...(scope === 'storefront' ? [] : ADMIN_FULLSTACK_FRAMEWORKS).flatMap(framework =>
     [framework, `${framework}-en`].flatMap((playwrightProject, language) =>
       adminShards(playwrightProject, language === 0 ? 4 : 3)
     )
@@ -137,10 +137,12 @@ const soloJob = (project, target) => ({
  * @param {string[]} options.local 本次有 `e2e` target 且受影响的项目
  * @param {string[]} options.remote 本次有 `e2e-remote` target 且受影响的项目
  * @param {boolean} options.desktopChanged 桌面链路是否被本次改动触碰；false 时不跑 {@link DESKTOP_E2E_PROJECT}
+ * @param {'all' | 'storefront'} [options.adminScope] 用户端增量保留用户端中英文和三端全流程
  * @param {{ key: string, target: string, projects: string[] }[]} [options.groups] 分组表
  * @returns {{ include: { key: string, label: string, projects: string, target: string, supabase: boolean }[] }}
  */
-export function planE2eJobs({ local, remote, desktopChanged, groups = E2E_GROUPS }) {
+export function planE2eJobs({ local, remote, desktopChanged, groups = E2E_GROUPS, adminScope = 'all' }) {
+  if (!['all', 'storefront'].includes(adminScope)) throw new Error(`无法识别的 --admin-scope=${adminScope}`);
   const byTarget = { e2e: local, 'e2e-remote': remote };
   const include = [];
 
@@ -149,7 +151,7 @@ export function planE2eJobs({ local, remote, desktopChanged, groups = E2E_GROUPS
       byTarget[target].filter(project => project && (project !== DESKTOP_E2E_PROJECT || desktopChanged))
     );
 
-    if (target === 'e2e' && pending.delete(ADMIN_FULLSTACK_PROJECT)) include.push(...adminFullstackJobs());
+    if (target === 'e2e' && pending.delete(ADMIN_FULLSTACK_PROJECT)) include.push(...adminFullstackJobs(adminScope));
 
     for (const group of groups.filter(entry => entry.target === target)) {
       const members = group.projects.filter(project => pending.has(project) && project !== DESKTOP_E2E_PROJECT);
@@ -200,7 +202,12 @@ const main = argv => {
     fail(`--desktop 必须是 true 或 false，收到 ${JSON.stringify(desktop)}`);
   }
 
-  const plan = planE2eJobs({ local: splitList(local), remote: splitList(remote), desktopChanged: desktop === 'true' });
+  const plan = planE2eJobs({
+    local: splitList(local),
+    remote: splitList(remote),
+    desktopChanged: desktop === 'true',
+    adminScope: readFlag(argv, 'admin-scope')
+  });
   process.stdout.write(`${JSON.stringify(plan)}\n`);
 };
 

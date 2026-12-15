@@ -112,6 +112,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
+      run_mode: ${{ steps.plan.outputs.run_mode }}
+      admin_scope: ${{ steps.plan.outputs.admin_scope }}
       check_projects: ${{ steps.plan.outputs.check_projects }}
       lint_projects: ${{ steps.plan.outputs.lint_projects }}
       typecheck_projects: ${{ steps.plan.outputs.typecheck_projects }}
@@ -128,6 +130,7 @@ jobs:
       has_checks: ${{ steps.plan.outputs.has_checks }}
       has_builds: ${{ steps.plan.outputs.has_builds }}
       has_tests: ${{ steps.plan.outputs.has_tests }}
+      has_lane_coverage: ${{ steps.plan.outputs.has_lane_coverage }}
       has_test_browser: ${{ steps.plan.outputs.has_test_browser }}
       has_acceptance: ${{ steps.plan.outputs.has_acceptance }}
       has_integration: ${{ steps.plan.outputs.has_integration }}
@@ -190,14 +193,15 @@ jobs:
         with:
           save-metadata-cache: 'true'
 
-      - uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5
+      - id: shas
+        uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5
 
       # project graph 构建失败要在这里就炸，而不是让 8 个下游 job 各炸一次。
       - name: Validate Nx project graph
         timeout-minutes: 2
         run: |
           set -euo pipefail
-          if ! pnpm exec nx show projects >/dev/null; then
+          if ! pnpm exec nx graph --file="$RUNNER_TEMP/projects.json"; then
             echo "❌ Project graph 构建失败"
             pnpm exec nx report || true
             exit 1
@@ -289,16 +293,30 @@ jobs:
       - name: Plan jobs
         id: plan
         env:
-          # 只在 inputs.is_pr 为真的分支里用得到；非 PR 事件下它是空串，
-          # 那两处 diff 也不会执行 —— 不需要、也不该给它兜一个默认分支。
           BASE_REF: ${{ github.base_ref }}
+          REQUESTED_MODE: ${{ inputs.run_mode }}
+          IS_PR: ${{ inputs.is_pr }}
+          NO_PREVIOUS_BUILD: ${{ steps.shas.outputs.noPreviousBuild }}
         run: |
           set -euo pipefail
 
-          if [ "${{ inputs.run_mode }}" = "affected" ]; then SEL=(--affected); else SEL=(); fi
+          SCOPE=$(node scripts/ci/select-run-mode.mjs)
+          RUN_MODE=$(jq -er '.mode' <<<"$SCOPE")
+          ADMIN_SCOPE=$(jq -er '.admin' <<<"$SCOPE")
+          # 一次展开所有目标，避免对同一批文件反复启动 Nx。分组前只保留 affected，不把依赖当成变更。
+          TARGETS=(
+            lint typecheck spec-typecheck build test test-browser coverage-acceptance test-integration test-memory
+            e2e e2e-remote cargo-test check-doc-code api-docs audit-secrets audit-lazy-backend
+            ai-example release-consumers headless-consumer search-ci bench-working-tree-ci bench-sortable-batch
+          )
+          if [ "$RUN_MODE" = "affected" ]; then
+            pnpm exec nx affected -t "${TARGETS[@]}" --base="$NX_BASE" --head="$NX_HEAD" --explain="$RUNNER_TEMP/affected.json"
+            TASKS=$(node scripts/ci/projects-by-target.mjs < "$RUNNER_TEMP/affected.json")
+          else
+            TASKS=$(node scripts/ci/projects-by-target.mjs "${TARGETS[@]}" < "$RUNNER_TEMP/projects.json")
+          fi
 
-          # 注意必须走 --json：`nx show projects` 在非 TTY 下输出 JSON 数组，
-          # 空集是字面量 `[]` 而不是空串，用 `[ -z ... ]` 判空会永远为假。
+          # 未查询的目标直接报错，已查询且没有任务的目标返回空数组。
           #
           # 这里**不再**整体 --exclude=website,benchmarks。当初排除它们是因为担心
           # `--coverage.*` 这些 lane 参数打到非 vitest 的 target 上（website:test 是
@@ -308,7 +326,9 @@ jobs:
           # 排除的代价是实打实的：website / benchmarks 的 lint 和 typecheck 在 CI 里
           # 一次都没跑过。
           projects_json() {
-            pnpm exec nx show projects "${SEL[@]}" --withTarget="$1" --json
+            jq -ce --arg targets "$1" '
+              [($targets | split(","))[] as $t | (.[$t] // error("未查询目标 " + $t))[]] | unique
+            ' <<<"$TASKS"
           }
 
           LINT_JSON=$(projects_json lint)
@@ -324,7 +344,7 @@ jobs:
           # 且被 Nx 自己标成 flaky；串行单独跑同一条命令则是绿的。
           # website 的 lint / typecheck 仍在上面的 CHECK 集里，文档代码块和 TypeDoc
           # 由 extras job 的 check-doc-code / api-docs 覆盖，整站构建留给发布链路。
-          BUILD_JSON=$(pnpm exec nx show projects "${SEL[@]}" --withTarget=build --exclude=website --json)
+          BUILD_JSON=$(projects_json build | jq -c 'map(select(. != "website"))')
           TEST_JSON=$(projects_json test)
           TEST_BROWSER_JSON=$(projects_json test-browser)
           ACCEPTANCE_JSON=$(projects_json coverage-acceptance)
@@ -351,7 +371,7 @@ jobs:
           # 的过滤（见下）。全部是 AND 过滤而非替换 affected：桌面 job 要跑，必须
           # affected 包含它**且**桌面链路变了。粒度免费：electron-only 的 PR 不会跑
           # rust（affected 本就不含 tauri 项目），tauri-only 的 PR 不会跑 electron e2e，
-          # 核心-only 的 PR 三个全跳。run-many（main 分支）恒为 true，全量照旧。
+          # 核心-only 的 PR 三个全跳。main 只按 Nx 输入筛选，不套 PR 的额外路径过滤。
           DESKTOP_PATHS=(
             'apps/dev-rxdb-tauri/' 'apps/dev-rxdb-tauri-e2e/'
             'apps/dev-rxdb-electron/' 'apps/dev-rxdb-electron-e2e/'
@@ -362,10 +382,9 @@ jobs:
             'packages/rxdb-plugin-storage/' 'modules/rxdb-devtools-panel/'
           )
           DESKTOP_CHANGED=false
-          if [ "${{ inputs.run_mode }}" = "run-many" ]; then
+          if [ "$IS_PR" != "true" ] || [ "$RUN_MODE" = "run-many" ]; then
             DESKTOP_CHANGED=true
-          elif [ "${{ inputs.is_pr }}" = "true" ] && \
-               [ -n "$(git diff --name-only "origin/$BASE_REF...HEAD" -- "${DESKTOP_PATHS[@]}")" ]; then
+          elif [ -n "$(git diff --name-only "origin/$BASE_REF...HEAD" -- "${DESKTOP_PATHS[@]}")" ]; then
             DESKTOP_CHANGED=true
           fi
 
@@ -423,10 +442,11 @@ jobs:
           E2E_MATRIX=$(node scripts/ci/plan-e2e-jobs.mjs \
             --local="$(jq -r 'map(select(. != "admin-collaboration")) | join(",")' <<<"$E2E_JSON")" \
             --remote="$(jq -r 'join(",")' <<<"$E2E_REMOTE_JSON")" \
+            --admin-scope="$ADMIN_SCOPE" \
             --desktop="$DESKTOP_CHANGED")
 
           # 有 test-memory target 的项目（按子进程 RSS 判内存的用例）另开一条 lane，见 plan-test-lanes.mjs 的 MEMORY_TARGET。
-          MEMORY=$(jq -r 'sort | join(",")' <<<"$(projects_json test-memory)")
+          MEMORY=$(projects_json test-memory | jq -r 'sort | join(",")')
           TEST_MATRIX=$(node scripts/ci/plan-test-lanes.mjs --projects="$TEST" --memory-projects="$MEMORY")
           ACCEPTANCE_MATRIX=$(jq -c '{project: sort}' <<<"$ACCEPTANCE_JSON")
 
@@ -450,14 +470,19 @@ jobs:
           # 只可能是 affected 算错了（错误的 base SHA、project graph 断链）。
           # gate 拿这个和 has_tests 对撞，见那边的注释。
           CODE_CHANGED=false
-          if [ "${{ inputs.is_pr }}" = "true" ] && \
-             [ -n "$(git diff --name-only "origin/$BASE_REF...HEAD" -- 'packages/' 'apps/' 'modules/')" ]; then
-            CODE_CHANGED=true
+          if [ "$RUN_MODE" = "affected" ]; then
+            # PR 用独立的 base 分支核对 nx-set-shas，main 覆盖从上次成功到本轮的所有提交。
+            range="$NX_BASE..HEAD"
+            if [ "$IS_PR" = "true" ]; then range="origin/$BASE_REF...HEAD"; fi
+            paths=$(git diff --no-renames --name-only "$range" -- packages/ apps/ modules/ rxdb-admin-template/)
+            if [ -n "$paths" ]; then CODE_CHANGED=true; fi
           fi
 
           nonempty() { [ -n "$1" ] && echo true || echo false; }
 
           {
+            echo "run_mode=$RUN_MODE"
+            echo "admin_scope=$ADMIN_SCOPE"
             echo "check_projects=$CHECK"
             echo "lint_projects=$LINT"
             echo "typecheck_projects=$TYPECHECK"
@@ -474,6 +499,7 @@ jobs:
             echo "has_checks=$(nonempty "$CHECK")"
             echo "has_builds=$(nonempty "$BUILD")"
             echo "has_tests=$(nonempty "$TEST")"
+            echo "has_lane_coverage=$(jq -r 'any(.include[]; .coverage)' <<<"$TEST_MATRIX")"
             echo "has_test_browser=$(nonempty "$TEST_BROWSER")"
             echo "has_acceptance=$(nonempty "$ACCEPTANCE")"
             echo "has_integration=$(nonempty "$INTEGRATION")"
@@ -490,7 +516,9 @@ jobs:
           # 写进 job summary：某个 job 显示 skipped 时，能一眼看出是「真的没受影响」
           # 还是「affected 算错了」。这是 gate 之外唯一能发现静默漏测的地方。
           {
-            echo "### CI plan (\`${{ inputs.run_mode }}\`)"
+            echo "### CI plan (\`$RUN_MODE\`)"
+            echo
+            echo "Admin E2E scope: \`$ADMIN_SCOPE\`"
             echo
             echo "affected base (nx-set-shas): \`${NX_BASE:-未设置}\`"
             echo
@@ -508,7 +536,7 @@ jobs:
             echo "| rust | $(jq -r 'length' <<<"$RUST_JSON") | \`$RUST\` |"
             echo "| extras | $(jq -r 'length' <<<"$EXTRAS_JSON") | \`$EXTRAS\` |"
             echo
-            echo "desktop_chain_changed: \`$DESKTOP_CHANGED\`（false 时 e2e (electron) / rust / audit-lazy-backend 不参与过滤）"
+            echo "desktop_chain_changed: \`$DESKTOP_CHANGED\`（false 时跳过 e2e (electron) / rust / audit-lazy-backend）"
             echo
             echo "need_benchmark: \`$NEED_BENCHMARK\`"
 
@@ -639,7 +667,7 @@ jobs:
       # 没受影响的依赖包 hash 不变，缓存里有就直接回放；只有这个 job 回写缓存，
       # lint job 里跑过的 typecheck 存不进去。不在关键路径上：build job 约 7 分钟，最慢的 test lane 约 20 分钟。
       - name: Typecheck (cache warm-up, main only)
-        if: ${{ github.ref == 'refs/heads/main' }}
+        if: ${{ github.ref == 'refs/heads/main' && needs.setup.outputs.has_checks == 'true' }}
         env:
           PROJECTS: ${{ needs.setup.outputs.check_projects }}
         run: pnpm exec nx run-many -t typecheck spec-typecheck -p "$PROJECTS" --output-style=stream --parallel=3
@@ -705,7 +733,7 @@ jobs:
       #
       # 测试依赖的构建先以 `--parallel=3`（与 build job 相同）单独跑完：`--parallel=1` 管的是整张任务图，
       # 不拆开的话 `^build` / typecheck 也跟着串行，PR #101 上最重的一条 lane 光建依赖就花了 301s。
-      # 拆开后测试那一步全部命中本地缓存，测试本身照旧串行。
+      # 只预热可缓存的前置任务，治理脚本等不缓存的依赖仍由测试那一步串行执行。
       - name: Build test prerequisites
         env:
           PROJECTS: ${{ matrix.projects }}
@@ -1168,7 +1196,7 @@ jobs:
   #
   # if 里的 desktop_chain_changed 是路径过滤：tauri crate 与 JS core 没有编译期耦合，
   # 改 packages/rxdb/src 之类时 affected 会经 rxdb-adapter-tauri 的 test-conformance
-  # （dependsOn ^build）连坐到这里，白付一遍 cargo 编译。run-many（main）恒为 true，
+  # （dependsOn ^build）连坐到这里，白付一遍 cargo 编译。main 不套 PR 的路径过滤，
   # 判定逻辑与路径清单见 setup 的 plan step。
   rust:
     name: rust
@@ -1402,7 +1430,9 @@ jobs:
   coverage:
     name: coverage
     needs: [setup, test, test-browser, acceptance]
-    if: ${{ !cancelled() && needs.setup.result == 'success' && needs.setup.outputs.has_tests == 'true' }}
+    if: >-
+      ${{ !cancelled() && needs.setup.result == 'success' &&
+      (needs.setup.outputs.has_lane_coverage == 'true' || needs.setup.outputs.has_test_browser == 'true' || needs.setup.outputs.has_acceptance == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # 全流水线唯一需要 id-token 的 job：codecov-action 的 use_oidc: true。
@@ -1601,9 +1631,9 @@ jobs:
           # gate 照样全绿 —— 一次什么都没跑的 CI 和一次全过的 CI 长得一模一样。
           # 下面两条断言就是为了把这两种情况区分开。
 
-          # run-many 模式（main 分支 / 手动全量）下，每一类 job 都必然有项目可跑。
+          # run-many 模式（手动或强制全量）下，每一类 job 都必然有项目可跑。
           # 任何一个 has_* 为 false 都只可能是项目图或过滤条件出了问题。
-          if [ "${{ inputs.run_mode }}" = "run-many" ]; then
+          if [ "${{ needs.setup.outputs.run_mode }}" = "run-many" ]; then
             for flag in has_checks has_builds has_tests has_test_browser has_acceptance has_integration has_e2e has_rust has_extras; do
               case "$flag" in
                 has_checks) value="${{ needs.setup.outputs.has_checks }}" ;;
@@ -1623,7 +1653,7 @@ jobs:
             done
           fi
 
-          # affected 模式：改了 packages/ apps/ modules/ 下的源码，却一个测试项目
+          # affected 模式：改了 packages/ apps/ modules/ rxdb-admin-template/ 下的源码，却一个测试项目
           # 都没被算进来，说明 nx-set-shas 的 base/head 或项目图坏了。
           # 只改 docs/ 或根配置时 code_changed=false，此时 has_tests=false 是正常的。
           # 五类测试任一有项目即可：只改 apps/*-e2e 时没有 test target，只有 e2e 矩阵。
@@ -1633,7 +1663,7 @@ jobs:
             && [ "${{ needs.setup.outputs.has_acceptance }}" != "true" ] \
             && [ "${{ needs.setup.outputs.has_integration }}" != "true" ] \
             && [ "${{ needs.setup.outputs.has_e2e }}" != "true" ]; then
-            echo "❌ 本次改动落在 packages/ apps/ modules/ 内，但 affected 没算出任何测试项目（test / test-browser / acceptance / integration / e2e）。"
+            echo "❌ 本次改动落在 packages/ apps/ modules/ rxdb-admin-template/ 内，但 affected 没算出任何测试项目（test / test-browser / acceptance / integration / e2e）。"
             echo "   多半是 nx-set-shas 的 base/head 没解析对（浅克隆？base 分支没 fetch？），"
             echo "   或者项目图坏了。这类情况会让 CI 一片绿却什么都没测，必须拦住。"
             exit 1
@@ -1661,6 +1691,7 @@ jobs:
         if: needs.setup.outputs.has_admin_e2e_shards == 'true'
         env:
           E2E_MATRIX: ${{ needs.setup.outputs.e2e_matrix }}
+          ADMIN_E2E_SCOPE: ${{ needs.setup.outputs.admin_scope }}
         run: |
           set -euo pipefail
           keys=$(jq -r '.include[] | select(.playwrightProject != null) | .key' <<<"$E2E_MATRIX")

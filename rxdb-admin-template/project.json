@@ -1,6 +1,9 @@
 {
   "$schema": "../node_modules/nx/schemas/project-schema.json",
   "name": "rxdb-admin-template",
+  "namedInputs": {
+    "production": ["default", "!{projectRoot}/requirements/**/*.md"]
+  },
   "projectType": "library",
   "tags": ["product:admin-template", "scope:admin-template", "type:governance"],
   "targets": {

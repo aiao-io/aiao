@@ -22,11 +22,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # 全量跑（run-many），不走 affected —— main 上的绿必须代表整仓都过。
+  # 推送从上次成功的 main 累计变更。手动运行、缺少可信基线或改动公共基础设施时走全量。
   ci:
     uses: ./.github/workflows/ci-template.yml
     with:
-      run_mode: run-many
+      run_mode: ${{ github.event_name == 'push' && 'affected' || 'run-many' }}
       is_pr: false
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
