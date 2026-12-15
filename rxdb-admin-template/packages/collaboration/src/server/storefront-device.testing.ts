@@ -26,6 +26,8 @@ import type pg from 'pg';
 export interface GatewayCaller {
   readonly id: string;
   readonly pool: pg.Pool;
+  /** 经网关调用的函数名，按调用的先后记下（ADMIN-US-288 的请求预算）；不给时不记。 */
+  readonly calls?: string[];
 }
 
 /** 远端函数的一份签名（只取网关要用的）。 */
@@ -149,6 +151,7 @@ function parameterOf(value: unknown, type: string): unknown {
  */
 async function rpc(caller: GatewayCaller, name: string, args: Row = {}): Promise<RpcReply> {
   if (!identifier.test(name)) throw new Error(`unexpected function ${name}`);
+  caller.calls?.push(name);
   const keys = Object.keys(args).filter(key => args[key] !== undefined);
   const signature = pick(await signaturesOf(caller.pool, name), keys);
   if (!signature) {

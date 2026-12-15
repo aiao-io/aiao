@@ -16,7 +16,7 @@ export default defineConfig(() => ({
     server: { deps: { inline: [/@ui-sdk/] } },
     reporters: ['default'],
     coverage: {
-      reportsDirectory: './test-output/vitest/coverage',
+      reportsDirectory: '../../../coverage/rxdb-admin-template/packages/collaboration',
       provider: 'v8' as const
     }
   }

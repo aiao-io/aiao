@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AutoSync, type AutoSyncEnvironment, type SyncTrigger } from './auto-sync';
+import { AutoSync, type AutoSyncEnvironment, type SyncRound, type SyncScope } from './auto-sync';
 
 /** 假的运行环境：可见性与在线状态由用例改，事件由用例派发。 */
 function environment() {
@@ -37,15 +37,23 @@ function environment() {
 
 const minute = 60_000;
 
+/** 一轮的时机：一个时机原样写，补跑合并的几个时机按到来的先后用 `+` 连起来。 */
+const triggersOf = ({ triggers }: SyncRound): string => [...triggers].join('+');
+
 describe('自动同步的编排（ADMIN-US-283、ADMIN-US-285）', () => {
-  let rounds: SyncTrigger[];
-  let round: (trigger: SyncTrigger) => Promise<void>;
+  let rounds: string[];
+  let scopes: SyncScope[];
+  /** 一轮：记下时机与请求的范围，照请求的范围跑完。 */
+  let round: (request: SyncRound) => Promise<SyncScope>;
 
   beforeEach(() => {
     vi.useFakeTimers();
     rounds = [];
-    round = async trigger => {
-      rounds.push(trigger);
+    scopes = [];
+    round = async request => {
+      rounds.push(triggersOf(request));
+      scopes.push(request.scope);
+      return request.scope;
     };
   });
   afterEach(() => {
@@ -143,17 +151,19 @@ describe('自动同步的编排（ADMIN-US-283、ADMIN-US-285）', () => {
     sync.stop();
   });
 
-  it('同一时刻只跑一轮：进行中的请求合成一轮补跑', async () => {
+  it('同一时刻只跑一轮：进行中的请求合成一轮补跑，补跑带上期间的全部时机（ADMIN-US-288 AC#5）', async () => {
     const { env } = environment();
     const gates: (() => void)[] = [];
     let concurrent = 0;
     let peak = 0;
-    const slow = async (trigger: SyncTrigger) => {
+    const slow = async (request: SyncRound): Promise<SyncScope> => {
       concurrent++;
       peak = Math.max(peak, concurrent);
-      rounds.push(trigger);
+      rounds.push(triggersOf(request));
+      scopes.push(request.scope);
       await new Promise<void>(resolve => gates.push(resolve));
       concurrent--;
+      return request.scope;
     };
     const sync = new AutoSync(slow, { intervalMs: minute, debounceMs: 800, environment: env });
     sync.start();
@@ -162,15 +172,43 @@ describe('自动同步的编排（ADMIN-US-283、ADMIN-US-285）', () => {
     const a = sync.request('realtime');
     const b = sync.request('online');
     const c = sync.request('action');
+    const d = sync.request('online');
     expect(a).toBe(b);
     expect(b).toBe(c);
+    expect(c).toBe(d);
     gates.shift()?.();
     await settle();
-    expect(rounds).toEqual(['open', 'realtime']);
+    expect(rounds).toEqual(['open', 'realtime+online+action']);
+    expect(scopes).toEqual(['full', 'full']);
     gates.shift()?.();
     await a;
     expect(peak).toBe(1);
     expect(sync.status.running).toBe(false);
+    sync.stop();
+  });
+
+  it('补跑之前浏览器离线了：不跑这一轮，记下离线；联网恢复另起一轮', async () => {
+    const page = environment();
+    let release = () => undefined as void;
+    const sync = new AutoSync(
+      async request => {
+        rounds.push(triggersOf(request));
+        if (rounds.length === 1) await new Promise<void>(resolve => (release = resolve));
+        return request.scope;
+      },
+      { intervalMs: minute, debounceMs: 800, environment: page.env }
+    );
+    sync.start();
+    await settle();
+    const followUp = sync.request('realtime');
+    page.state.online = false;
+    release();
+    await followUp;
+    expect(rounds).toEqual(['open']);
+    expect(sync.status.offline).toBe(true);
+    page.goOnline();
+    await settle();
+    expect(rounds).toEqual(['open', 'online']);
     sync.stop();
   });
 
@@ -179,9 +217,10 @@ describe('自动同步的编排（ADMIN-US-283、ADMIN-US-285）', () => {
     let failing = true;
     const onError = vi.fn();
     const sync = new AutoSync(
-      async trigger => {
-        rounds.push(trigger);
+      async request => {
+        rounds.push(triggersOf(request));
         if (failing) throw new TypeError('Failed to fetch');
+        return request.scope;
       },
       { intervalMs: minute, debounceMs: 800, environment: env, onError }
     );
@@ -244,5 +283,151 @@ describe('自动同步的编排（ADMIN-US-283、ADMIN-US-285）', () => {
     page.show();
     await vi.advanceTimersByTimeAsync(minute * 3);
     expect(rounds).toEqual(['open']);
+  });
+});
+
+describe('按时机选一轮的范围（ADMIN-US-288）', () => {
+  let rounds: string[];
+  let scopes: SyncScope[];
+  /** 下一轮失败（抛错）。 */
+  let failNext: boolean;
+  /** 调用方把这一轮升级成完整同步。 */
+  let upgrade: boolean;
+  let round: (request: SyncRound) => Promise<SyncScope>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    rounds = [];
+    scopes = [];
+    failNext = false;
+    upgrade = false;
+    round = async request => {
+      rounds.push(triggersOf(request));
+      scopes.push(request.scope);
+      if (failNext) {
+        failNext = false;
+        throw new TypeError('Failed to fetch');
+      }
+      return upgrade ? 'full' : request.scope;
+    };
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+  /** 打开页面、第一轮（完整）成功之后的自动同步。 */
+  async function opened(): Promise<AutoSync> {
+    const { env } = environment();
+    const sync = new AutoSync(request => round(request), { intervalMs: minute, debounceMs: 800, environment: env });
+    sync.start();
+    await settle();
+    return sync;
+  }
+  /** 本机改动、去抖到点、这一轮跑完。 */
+  async function localChange(sync: AutoSync): Promise<void> {
+    sync.localChanged();
+    await vi.advanceTimersByTimeAsync(800);
+  }
+
+  it('本页完整同步成功过、状态正常：只有本机改动的一轮请求购物车范围，它成功之后内容时间与状态都不变（AC#1）', async () => {
+    const sync = await opened();
+    const fullAt = sync.status.lastSuccessAt;
+    expect(fullAt).toBe(Date.now());
+    await vi.advanceTimersByTimeAsync(5_000);
+    await localChange(sync);
+    expect(rounds).toEqual(['open', 'local']);
+    expect(scopes).toEqual(['full', 'cart']);
+    expect(sync.status).toMatchObject({ running: false, unreachable: false, lastSuccessAt: fullAt });
+    // 别的时机照旧是完整一轮，成功之后更新内容时间
+    await vi.advanceTimersByTimeAsync(minute - 5_800);
+    expect(rounds).toEqual(['open', 'local', 'interval']);
+    expect(scopes).toEqual(['full', 'cart', 'full']);
+    expect(sync.status.lastSuccessAt).toBe(Date.now());
+    sync.stop();
+  });
+
+  it('本页还没有完整同步成功过（本机记着上次的内容时间也一样）：本机改动请求完整范围（AC#3）', async () => {
+    const { env } = environment();
+    const sync = new AutoSync(request => round(request), {
+      intervalMs: minute,
+      debounceMs: 800,
+      environment: env,
+      lastSuccessAt: 1234
+    });
+    await sync.request('local');
+    expect(scopes).toEqual(['full']);
+    expect(sync.status.lastSuccessAt).toBe(Date.now());
+    await sync.request('local');
+    expect(scopes).toEqual(['full', 'cart']);
+  });
+
+  it('上一轮失败（暂时连不上）：本机改动请求完整范围，成功之后提示消失、内容时间更新（AC#3）', async () => {
+    const sync = await opened();
+    failNext = true;
+    await vi.advanceTimersByTimeAsync(minute);
+    expect(sync.status.unreachable).toBe(true);
+    const failedAt = sync.status.lastSuccessAt;
+    await localChange(sync);
+    expect(rounds).toEqual(['open', 'interval', 'local']);
+    expect(scopes).toEqual(['full', 'full', 'full']);
+    expect(sync.status.unreachable).toBe(false);
+    expect(sync.status.lastSuccessAt).toBeGreaterThan(failedAt ?? 0);
+    sync.stop();
+  });
+
+  it('购物车这一轮失败：状态为暂时连不上、内容时间不变；下一次本机改动请求完整范围（AC#4）', async () => {
+    const sync = await opened();
+    const fullAt = sync.status.lastSuccessAt;
+    failNext = true;
+    await localChange(sync);
+    expect(scopes).toEqual(['full', 'cart']);
+    expect(sync.status).toMatchObject({ unreachable: true, offline: false, lastSuccessAt: fullAt });
+    await localChange(sync);
+    expect(scopes).toEqual(['full', 'cart', 'full']);
+    expect(sync.status.unreachable).toBe(false);
+    sync.stop();
+  });
+
+  it('补跑只合并了本机改动：请求购物车范围；还合并了别的时机：请求完整范围（AC#5）', async () => {
+    const gates: (() => void)[] = [];
+    round = async request => {
+      rounds.push(triggersOf(request));
+      scopes.push(request.scope);
+      await new Promise<void>(resolve => gates.push(resolve));
+      return request.scope;
+    };
+    const sync = await opened();
+    gates.shift()?.();
+    await settle();
+    void sync.request('realtime');
+    const onlyLocal = sync.request('local');
+    void sync.request('local');
+    gates.shift()?.();
+    await settle();
+    gates.shift()?.();
+    await onlyLocal;
+    expect(rounds).toEqual(['open', 'realtime', 'local']);
+    expect(scopes).toEqual(['full', 'full', 'cart']);
+    const mixed = sync.request('realtime');
+    void sync.request('local');
+    void sync.request('interval');
+    gates.shift()?.();
+    await settle();
+    gates.shift()?.();
+    await mixed;
+    expect(rounds).toEqual(['open', 'realtime', 'local', 'realtime', 'local+interval']);
+    expect(scopes).toEqual(['full', 'full', 'cart', 'full', 'full']);
+    sync.stop();
+  });
+
+  it('调用方把购物车范围升级成完整一轮：按完整一轮更新内容时间与状态（AC#2）', async () => {
+    const sync = await opened();
+    await vi.advanceTimersByTimeAsync(5_000);
+    upgrade = true;
+    await localChange(sync);
+    expect(scopes).toEqual(['full', 'cart']);
+    expect(sync.status.lastSuccessAt).toBe(Date.now());
+    sync.stop();
   });
 });

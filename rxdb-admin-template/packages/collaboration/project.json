@@ -19,6 +19,7 @@
         "command": "vitest run"
       },
       "cache": true,
+      "outputs": ["{workspaceRoot}/coverage/{projectRoot}"],
       "inputs": [
         "default",
         "^production",

@@ -2,13 +2,13 @@
 
 当前在本仓库孵化 Angular / React / Vue 三端模板，未来独立导出暂不进入实施批次。状态见 [status-overview](status-overview.md)，不在本页维护第二份状态。
 
-## 当前状态：首批 30 条与混合写入 9 条已交付；下一批 51 条交付 46 条，5 条按 D-38 撤回并归档
+## 当前状态：首批 30 条与混合写入 10 条已交付；下一批 51 条交付 46 条，5 条按 D-38 撤回并归档
 
 首批 30 条 `ADMIN-*` 故事都已 `Done`；下一批见[同步、空间与分支体验重做](#同步空间与分支体验重做)。部署与真实邮件相关的验收按 [D-12](decisions.md#d-12验收环境用本地自托管-supabase) 在本地自托管 Supabase 预演栈上完成，示例实体替换按 [D-13](decisions.md#d-13示例实体替换用-planning-夹具验收) 用 planning 夹具验收。之后要做的不是故事的关闭条件：
 
 - **上云**：产品尚未部署到托管 Supabase。上线复验按 [D-39](decisions.md#d-39上线复验改为在本地预演栈上验证admin-us-270) 已在本地预演栈上完成（[ADMIN-US-270](stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md)）；真正部署时只剩托管环境才有的事项，按[部署手册](../deploy/README.md)「上线前在真实环境要做的事」逐项做（托管 SMTP 与发件域名、静态托管、监控告警、备份与 PITR 等），不重开已交付的故事。
 - **协作服务端迁到平台**：仅经 PR 的可复用能力在平台 epic-017（US-321 / US-322 / US-239，价值待证），平台交付之前不迁移；协作包随下面这批故事演进（D-14 修订 D-11 第 3 条）。
-- **混合写入与访客读取**：[D-36](decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读) 立项的 9 条故事都已交付（其中用户端的 3 条与管理端订单管理的 1 条来自 D-36 在 2026-12-12 的修订），顺序与后续的基准见[混合写入与访客读取](#混合写入与访客读取)。
+- **混合写入与访客读取**：[D-36](decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读) 立项的 9 条故事与之后追加的用户端同步优化（ADMIN-US-288）都已交付（其中用户端的 3 条与管理端订单管理的 1 条来自 D-36 在 2026-12-12 的修订），顺序与后续的基准见[混合写入与访客读取](#混合写入与访客读取)。
 
 ## 收口计划
 
@@ -199,14 +199,14 @@ ADMIN-US-267 在 ADMIN-US-246、ADMIN-US-247 交付与 ADMIN-US-268 收窄后的
 
 ## 混合写入与访客读取
 
-方向见 [D-36](decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读) 与 [D-37](decisions.md#d-37本地优先订单服务端优先本机可离线)（本地优先：订单服务端优先、本机可离线），规则见[共享契约](collaboration-contract.md#c14写入模式直写实体与公开投影) C14，设计、顺序与按推荐写成待确认的几项见[实施计划](plans/mixed-write-tasks.md)，立项之前的设计验证见[验证记录](plans/mixed-write-verification.md)。九条故事都已交付。服务端先落地：安装清单与安装集核对、读取判定同口径、分区函数、公开投影与发布触发器、订单命令、购物车与下单，迁移 `202612130280`～`202612130286` 都有服务端集成用例，独立安全评审的六条发现都已在独立复核之后关闭。随后是三端订单页、用户端应用与全流程用例，全栈 e2e 在 PR CI 上通过；各条的证据见[状态总览](status-overview.md#admin-epic-011-混合写入与访客读取)所列的故事，落地时与设计的差别见[实施计划的实现记录](plans/mixed-write-tasks.md#实现记录2026-12-13)。管理端三端仍然全站先登录，上一节「不改用日志同步与直写」对仅经 PR 的实体继续成立。
+方向见 [D-36](decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读) 与 [D-37](decisions.md#d-37本地优先订单服务端优先本机可离线)（本地优先：订单服务端优先、本机可离线），规则见[共享契约](collaboration-contract.md#c14写入模式直写实体与公开投影) C14，设计、顺序与按推荐写成待确认的几项见[实施计划](plans/mixed-write-tasks.md)，立项之前的设计验证见[验证记录](plans/mixed-write-verification.md)。十条故事都已交付（ADMIN-US-288 是 2026-12-14 追加的）。服务端先落地：安装清单与安装集核对、读取判定同口径、分区函数、公开投影与发布触发器、订单命令、购物车与下单，迁移 `202612130280`～`202612130286` 都有服务端集成用例，独立安全评审的六条发现都已在独立复核之后关闭。随后是三端订单页、用户端应用与全流程用例，全栈 e2e 在 PR CI 上通过；各条的证据见[状态总览](status-overview.md#admin-epic-011-混合写入与访客读取)所列的故事，落地时与设计的差别见[实施计划的实现记录](plans/mixed-write-tasks.md#实现记录2026-12-13)。管理端三端仍然全站先登录，上一节「不改用日志同步与直写」对仅经 PR 的实体继续成立。
 
 两条安全收口归 [ADMIN-EPIC-004](epics/ADMIN-EPIC-004.md)，不等其余故事：
 
 1. [ADMIN-US-279](stories/collaboration/ADMIN-US-279-read-only-projection-views.md) 只读投影结构上只读：现在只装产品迁移的部署就有这个口子，最先做；它也是 ADMIN-US-281 的前置。
 2. [ADMIN-US-280](stories/collaboration/ADMIN-US-280-read-policy-matches-grants.md) 读策略与授权函数同口径：与其余故事没有依赖，单独排期。
 
-其余七条归 [ADMIN-EPIC-011](epics/ADMIN-EPIC-011.md)，按依赖顺序：
+其余八条归 [ADMIN-EPIC-011](epics/ADMIN-EPIC-011.md)，按依赖顺序：
 
 1. [ADMIN-US-281](stories/collaboration/ADMIN-US-281-mixed-install-set.md) 安装集加入平台的日志同步 SQL、分区函数与安装集核对，前置 279。
 2. [ADMIN-US-282](stories/collaboration/ADMIN-US-282-catalog-via-pr-public-projection.md) 商品仅经变更请求进主干，公开商品随合并发布到公开投影，前置 281。
@@ -215,6 +215,7 @@ ADMIN-US-267 在 ADMIN-US-246、ADMIN-US-247 交付与 ADMIN-US-268 收窄后的
 5. [ADMIN-US-287](stories/collaboration/ADMIN-US-287-admin-order-management.md) 管理端订单管理：订单的状态与处理备注，成员按状态筛选并处理用户下的订单；订单不分分支，前置 284。
 6. [ADMIN-US-285](stories/collaboration/ADMIN-US-285-storefront-login-cart.md) 用户端的登录与购物车：购物车直写在用户的个人分区，跨设备自动同步，前置 283。
 7. [ADMIN-US-286](stories/collaboration/ADMIN-US-286-storefront-checkout-my-orders.md) 用户下单（离线也能发起）、订单进工作台、处理结果回到用户端，带管理端三端各配用户端的全流程串联用例，前置 285 与 287。
+8. [ADMIN-US-288](stories/collaboration/ADMIN-US-288-storefront-scoped-auto-sync.md) 用户端按时机选同步范围：只改了购物车时这一轮只同步购物车，一次加购的平台请求从 25 / 28 次降到 16 / 18 次，前置 285 与 286。来自 Supabase 第二轮标准化讨论稿第 5 节的建议 1；建议 2～4 改公共包，另立平台故事。
 
 用户端一条线（283、285）与管理端一条线（284、287）可以并行，在 286 汇合。用户端只做 Angular 一端，管理端三端仍然全站先登录。ADMIN-US-281、282、284、285、286、287 以独立安全评审通过为交付前提。根 epic-015 与 epic-017 的措辞修订随 D-36 起草，产品负责人与平台负责人签字后生效。
 

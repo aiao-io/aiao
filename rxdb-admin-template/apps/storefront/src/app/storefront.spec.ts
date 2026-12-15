@@ -83,6 +83,12 @@ class FakeTable {
     this.#changes.next();
   }
 
+  /** 别的标签页写进同一个库的行：库里有了，这一页的活查询还没赶上（不发出），现查才看得到。 */
+  putUnseen(data: Fields): void {
+    const record = this.record(data);
+    this.#rows.set(record.id, record);
+  }
+
   /** 平台把被拒的新增行对齐成云端的状态（云端没有这一行）：直接移除，不算本机的写入。 */
   drop(id: string): void {
     this.#rows.delete(id);
@@ -271,6 +277,19 @@ async function signedInWithLamp(): Promise<{ store: Storefront; tables: UserTabl
 }
 
 const lampLine: CheckoutLine = { productId: LAMP, name: '台灯', unitPrice: 10, quantity: 2 };
+
+/** 平台上报的一条购物车被拒（`SyncRejection`），服务端的消息原文写明是哪一种上限。 */
+const rejection = (entityId: string, op: SyncRejection['op'], message: string): SyncRejection => ({
+  namespace: 'public',
+  entity: 'CartItem',
+  entityId,
+  op,
+  code: '42501',
+  reason: 'denied',
+  message,
+  at: new Date(),
+  changeIds: [1]
+});
 
 beforeEach(() => {
   localStorage.clear();
@@ -498,18 +517,6 @@ describe('两台设备离线各改同一行，数量取后改的那一次（ADMI
 });
 
 describe('购物车的改动被服务端按记录拒绝：每处给一句写明是哪一件、什么原因的提示（ADMIN-US-285 AC#7、AC#18）', () => {
-  /** 平台上报的一条被拒（`SyncRejection`），服务端的消息原文写明是哪一种上限。 */
-  const rejection = (entityId: string, op: SyncRejection['op'], message: string): SyncRejection => ({
-    namespace: 'public',
-    entity: 'CartItem',
-    entityId,
-    op,
-    code: '42501',
-    reason: 'denied',
-    message,
-    at: new Date(),
-    changeIds: [1]
-  });
   /** 实时通知（待拉数涨了）触发一轮自动同步。 */
   let pending = 0;
   const notifyRound = (user: ReturnType<typeof fakeRxdb>) => user.versionManager.pullableCount$.next(++pending);
@@ -747,5 +754,195 @@ describe('退出（ADMIN-US-285 AC#9）', () => {
     // 再试一次就能退出
     expect(await target.logout()).toBe(true);
     expect(session.signOut).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('只改了购物车时这一轮只同步购物车（ADMIN-US-288）', () => {
+  /** 本机改动去抖是真的 800 ms：等这一轮的第一步出现，再等它跑完。 */
+  const debounced = { timeout: 3_000 };
+
+  /** 各个同步入口到现在被调了几次。 */
+  function calls(user: ReturnType<typeof fakeRxdb>) {
+    return {
+      catalog: visitor.syncManager.pullRepository.mock.calls.length,
+      cartPulls: user.syncManager.pullRepository.mock.calls.length,
+      pushes: user.syncManager.pushRepository.mock.calls.length,
+      fullPulls: user.syncManager.pull.mock.calls.length,
+      orders: session.client.rpc.mock.calls.filter(([name]) => name === 'storefront_place_order').length
+    };
+  }
+
+  /** 数本机的待推清单被现查了几次（行为不变）。 */
+  function countPushableReads(user: ReturnType<typeof fakeRxdb>): { count: number } {
+    const reads = { count: 0 };
+    const original = user.versionManager.pushableHistories$;
+    user.versionManager.pushableHistories$ = defer(() => {
+      reads.count++;
+      return original;
+    });
+    return reads;
+  }
+
+  it('加入一件商品、去抖到点：先拉购物车、再推送、再拉购物车对账；不拉公开商品与个人分区、不提交订单，内容时间不变（AC#1）', async () => {
+    const { store: target } = await signedInWithLamp();
+    const [user] = opened;
+    const syncedAt = target.catalogSyncedAt();
+    const before = calls(user);
+    expect(await target.addToCart(BULB)).toBe('added');
+    await vi.waitFor(() => expect(calls(user).cartPulls).toBe(before.cartPulls + 2), debounced);
+    await settled(target);
+    expect(calls(user)).toEqual({ ...before, cartPulls: before.cartPulls + 2, pushes: before.pushes + 1 });
+    const cart = ['public', 'CartItem', { fetchAll: true }];
+    expect(user.syncManager.pullRepository.mock.calls.slice(before.cartPulls)).toEqual([cart, cart]);
+    const [pullFirst, pullAfter] = user.syncManager.pullRepository.mock.invocationCallOrder.slice(before.cartPulls);
+    const push = user.syncManager.pushRepository.mock.invocationCallOrder.at(-1)!;
+    expect(pullFirst).toBeLessThan(push);
+    expect(push).toBeLessThan(pullAfter!);
+    expect(target.catalogSyncedAt()).toBe(syncedAt);
+    expect(target.sync()).toMatchObject({ running: false, offline: false, unreachable: false });
+  });
+
+  it.each(['queued', 'applied'] as const)(
+    '本机有一条 %s 的下单（另一个标签页刚记下）：改购物车之后走完整一轮，提交并在拉回订单副本之后结清（AC#2）',
+    async state => {
+      const { store: target, tables } = await signedInWithLamp();
+      const [user] = opened;
+      const orderId = crypto.randomUUID();
+      if (state === 'applied') serverOrders.push({ id: orderId, items: [lampLine] });
+      tables.PendingOperation.putUnseen({
+        kind: 'checkout',
+        state,
+        orderId,
+        key: orderId,
+        initiator: USER,
+        queuedAt: Date.now(),
+        lines: [lampLine],
+        reason: null,
+        reasonText: null,
+        productId: null,
+        limit: null,
+        number: state === 'applied' ? 'S-1' : null
+      });
+      // 页面的信号还没看到这一条：这一轮要现查用户库
+      expect(target.operations()).toEqual([]);
+      const before = calls(user);
+      expect(await target.addToCart(BULB)).toBe('added');
+      await vi.waitFor(() => expect(calls(user).fullPulls).toBe(before.fullPulls + 1), debounced);
+      await settled(target);
+      expect(calls(user)).toMatchObject({
+        catalog: before.catalog + 1,
+        orders: before.orders + (state === 'queued' ? 1 : 0)
+      });
+      expect(serverOrders.map(order => order.id)).toEqual([orderId]);
+      expect(tables.PendingOperation.rows()).toEqual([]);
+      expect(target.orders().map(order => order.id)).toEqual([orderId]);
+    }
+  );
+
+  it('上一轮暂时连不上：改购物车之后走完整一轮，成功之后提示消失、内容时间更新（AC#3）', async () => {
+    const { store: target } = await signedInWithLamp();
+    const [user] = opened;
+    visitor.syncManager.pullRepository.mockResolvedValueOnce({ failures: [{ error: new Error('fetch failed') }] });
+    user.versionManager.pullableCount$.next(1);
+    await vi.waitFor(() => expect(target.sync().unreachable).toBe(true));
+    await settled(target);
+    const syncedAt = target.catalogSyncedAt()!;
+    const before = calls(user);
+    expect(await target.addToCart(BULB)).toBe('added');
+    await vi.waitFor(() => expect(calls(user).fullPulls).toBe(before.fullPulls + 1), debounced);
+    await settled(target);
+    expect(calls(user).catalog).toBe(before.catalog + 1);
+    expect(target.sync().unreachable).toBe(false);
+    expect(target.catalogSyncedAt()).toBeGreaterThan(syncedAt);
+  });
+
+  it('购物车这一轮推送失败：状态为暂时连不上、内容时间不变，不拉个人分区；下一次改购物车走完整一轮（AC#4）', async () => {
+    const { store: target } = await signedInWithLamp();
+    const [user] = opened;
+    const syncedAt = target.catalogSyncedAt();
+    user.syncManager.pushRepository.mockResolvedValueOnce({
+      rejected: 0,
+      failures: [{ error: new TypeError('Failed to fetch') }]
+    });
+    const before = calls(user);
+    expect(await target.addToCart(BULB)).toBe('added');
+    await vi.waitFor(() => expect(target.sync().unreachable).toBe(true), debounced);
+    await settled(target);
+    expect(calls(user)).toMatchObject({
+      catalog: before.catalog,
+      fullPulls: before.fullPulls,
+      pushes: before.pushes + 1
+    });
+    expect(target.catalogSyncedAt()).toBe(syncedAt);
+    expect(await target.addToCart(BULB)).toBe('added');
+    await vi.waitFor(() => expect(calls(user).fullPulls).toBe(before.fullPulls + 1), debounced);
+    await settled(target);
+    expect(calls(user).catalog).toBe(before.catalog + 1);
+    expect(target.sync().unreachable).toBe(false);
+  });
+
+  it('一轮进行中先后来了实时通知与联网恢复：补跑一轮完整同步，会话离线时先重连（AC#5）', async () => {
+    const { store: target } = await signedInWithLamp();
+    const [user] = opened;
+    let release = () => undefined as void;
+    const gate = new Promise<void>(resolve => (release = resolve));
+    visitor.syncManager.pullRepository.mockImplementationOnce(async () => {
+      await gate;
+      return { failures: [] };
+    });
+    const before = calls(user);
+    user.versionManager.pullableCount$.next(1);
+    await vi.waitFor(() => expect(calls(user).catalog).toBe(before.catalog + 1));
+    session.snapshot.online = false;
+    user.versionManager.pullableCount$.next(2);
+    window.dispatchEvent(new Event('online'));
+    release();
+    await vi.waitFor(() => expect(calls(user).fullPulls).toBe(before.fullPulls + 2));
+    await settled(target);
+    expect(session.reconnect).toHaveBeenCalledTimes(1);
+    expect(calls(user).catalog).toBe(before.catalog + 2);
+  });
+
+  it('加入一件商品、紧接着在线结算：结算那一轮完整同步、先推上购物车再提交；去抖到点时没有可推的改动，这一轮不发同步请求（AC#6）', async () => {
+    const { store: target } = await signedInWithLamp();
+    const [user] = opened;
+    const reads = countPushableReads(user);
+    const before = calls(user);
+    expect(await target.addToCart(BULB)).toBe('added');
+    await target.checkout([lampLine]);
+    const checkedOut = calls(user);
+    expect(checkedOut).toMatchObject({
+      catalog: before.catalog + 1,
+      pushes: before.pushes + 1,
+      fullPulls: before.fullPulls + 1,
+      orders: before.orders + 1
+    });
+    const pushed = user.syncManager.pushRepository.mock.invocationCallOrder.at(-1)!;
+    const placed = session.client.rpc.mock.calls.findIndex(([name]) => name === 'storefront_place_order');
+    expect(pushed).toBeLessThan(session.client.rpc.mock.invocationCallOrder[placed]!);
+    const readsBefore = reads.count;
+    await vi.waitFor(() => expect(reads.count).toBe(readsBefore + 1), debounced);
+    await settled(target);
+    expect(calls(user)).toEqual(checkedOut);
+    expect(target.sync().unreachable).toBe(false);
+  });
+
+  it('购物车这一轮里被服务端按记录拒绝的改动照常给一句写明是哪一件、什么原因的提示（AC#7）', async () => {
+    const { store: target, tables, lampRow } = await signedInWithLamp();
+    catalog.put({ id: LAMP, name: '台灯', category: '灯具', price: 10 });
+    const [user] = opened;
+    user.syncManager.pushRepository.mockImplementationOnce(async () => {
+      tables.CartItem.unpushed = 0;
+      user.syncState.reportRejections([rejection(lampRow, 'UPDATE', 'cart writes are limited to 60 per minute')]);
+      return { rejected: 1, failures: [] };
+    });
+    const before = calls(user);
+    await target.setQuantity(lampRow, 3);
+    await vi.waitFor(() => expect(target.notices()).toHaveLength(1), debounced);
+    await settled(target);
+    expect(target.notices().map(item => item.notice)).toEqual([
+      { key: 'notice.cart.rate', params: { name: '台灯', limit: 60 } }
+    ]);
+    expect(calls(user)).toMatchObject({ catalog: before.catalog, fullPulls: before.fullPulls });
   });
 });

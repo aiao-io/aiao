@@ -603,6 +603,76 @@ describe('购物车已到行数上限，一轮拉取购物车的途中又加入�
   });
 });
 
+/**
+ * ADMIN-US-288 的请求预算：用户端只改了购物车时，那一轮只同步购物车（`apps/storefront/src/app/storefront.ts` 的 `#cartRound`），
+ * 先拉取购物车、再推送、再拉一次购物车对账。这里照这个次序在平台真实的日志同步上数经网关调用的函数，固定为回归基线。
+ * - 普通用户能读公开与个人两个分区，有一个可读工作台的成员多一个工作台分区；拉取按分区逐个遍历，所以成员每次拉取多一次空查。
+ * - 远端身份（`rxdb_backend_id`）在每次往返落库的前后各核对一次，推后对账取回本机刚推上去的那条变更时再核对一次。
+ * - 平台按实体限定分区、合并元数据往返之后（Supabase 第二轮标准化讨论稿第 5 节的建议 2、3），这些数会变小，届时同步改这里。
+ */
+describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）', () => {
+  const devices: StorefrontDevice[] = [];
+  afterEach(async () => {
+    for (const device of devices.splice(0)) await device.rxdb.destroy();
+  });
+
+  /** 只同步购物车的一轮，交回这一轮经网关调用的各个函数的次数。 */
+  async function cartRound(device: StorefrontDevice, calls: string[]): Promise<Record<string, number>> {
+    const { syncManager } = device.rxdb;
+    calls.length = 0;
+    expect((await syncManager.pullRepository('public', 'CartItem', { fetchAll: true })).failures).toEqual([]);
+    expect(await syncManager.pushRepository('public', 'CartItem')).toMatchObject({ rejected: 0, failures: [] });
+    expect((await syncManager.pullRepository('public', 'CartItem', { fetchAll: true })).failures).toEqual([]);
+    const counts: Record<string, number> = {};
+    for (const name of calls) counts[name] = (counts[name] ?? 0) + 1;
+    return counts;
+  }
+
+  /**
+   * 一台设备同步过一轮之后（快照已经拉完）再加入一件商品，数这一轮。
+   *
+   * @param member - 另有一个可读工作台（工作台的编辑者）
+   */
+  async function addOneAfterSynced(member: boolean): Promise<Record<string, number>> {
+    const shopper = person(member ? 'budget-member' : 'budget-shopper');
+    await registerUsers(db, [shopper]);
+    if (member) {
+      const admin = person('budget-admin');
+      await registerUsers(db, [admin]);
+      await workbenchWithEditor(admin, shopper);
+    }
+    const key = await keyOf(shopper);
+    const calls: string[] = [];
+    const device = await openStorefrontDevice({ id: shopper.id, pool: db.pool, calls });
+    devices.push(device);
+    await device.rxdb.connect('supabase');
+    await edit(device, shopper, cartRowId(key, products.lamp), products.lamp, 1);
+    await cartRound(device, calls);
+    await edit(device, shopper, cartRowId(key, products.bulb), products.bulb, 1);
+    return cartRound(device, calls);
+  }
+
+  it('普通用户（公开与个人两个分区）：共 16 次，只有一次写入', async () => {
+    expect(await addOneAfterSynced(false)).toEqual({
+      rxdb_backend_id: 7,
+      rxdb_entity_sync_info: 2,
+      rxdb_caller_buckets: 2,
+      rxdb_pull_bucket_changes: 4,
+      rxdb_mutations: 1
+    });
+  });
+
+  it('有一个可读工作台的成员（多一个工作台分区）：共 18 次，两次拉取各多一次空查', async () => {
+    expect(await addOneAfterSynced(true)).toEqual({
+      rxdb_backend_id: 7,
+      rxdb_entity_sync_info: 2,
+      rxdb_caller_buckets: 2,
+      rxdb_pull_bucket_changes: 6,
+      rxdb_mutations: 1
+    });
+  });
+});
+
 describe('探不出别人的购物车（AC#17）', () => {
   it('成员与 B 由 A 的用户标识与公开商品按平台关联行的公式与别的公开规则算出标识：探针回答不存在，经推送入口改写与改写一条不存在的行结果相同，A 的购物车不变', async () => {
     const [alice, bob] = [person('probe-alice'), person('probe-bob')];

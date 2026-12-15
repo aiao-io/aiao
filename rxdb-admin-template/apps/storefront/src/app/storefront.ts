@@ -41,7 +41,7 @@ import {
 } from './model/operation-queue';
 import { ordersView, pendingCheckoutLines, type OrderReplica } from './model/orders-view';
 import { asUuid } from './model/uuid';
-import { AutoSync, type AutoSyncStatus } from './sync/auto-sync';
+import { AutoSync, type AutoSyncStatus, type SyncRound, type SyncScope } from './sync/auto-sync';
 
 /** 整页的阶段：启动中、可用、首次打开却连不上（需要联网）、部署没配好。 */
 export type StorefrontPhase = 'starting' | 'ready' | 'first-open-offline' | 'misconfigured';
@@ -138,7 +138,8 @@ const recordOf = (operation: PendingOperation): OperationRecord => ({
  * - 启动：读公开配置（离线时用缓存）→ 打开访客库的本地部分（离线可看）→ 启动登录会话（离线时沿用本机记录）→ 登录了就打开这个
  *   身份的用户库 → 开始自动同步，并注册离线外壳。
  * - 自动同步的一轮：访客库拉取公开商品；登录了另先拉取购物车、再推送购物车（被拒的给一句提示，本机已回到云端的状态）、按顺序提交
- *   待提交的下单与取消、拉取个人分区，最后清掉已生效的操作。页面没有任何同步入口。
+ *   待提交的下单与取消、拉取个人分区，最后清掉已生效的操作。只改了购物车时这一轮只同步购物车（ADMIN-US-288，见 `#round`）。
+ *   页面没有任何同步入口。
  * - 身份变了（在这一页或别的页登录、退出、换号）整页重新载入，按新身份打开它自己的库。
  */
 @Injectable({ providedIn: 'root' })
@@ -246,7 +247,7 @@ export class Storefront {
       await this.#openUser(asUuid(snapshot.user.id), snapshot.user.email, snapshot.identity);
     // 身份变了（这一页或别的页登录、退出、换号）：整页重新载入，按新身份打开它自己的库
     this.#subscriptions.push(this.#session.identityChange$.subscribe(() => location.reload()));
-    this.#autoSync = new AutoSync(trigger => this.#round(trigger === 'online'), {
+    this.#autoSync = new AutoSync(round => this.#round(round), {
       intervalMs: appConfig.syncIntervalSeconds * 1000,
       debounceMs: 800,
       environment: { document, window, online: () => navigator.onLine, now: () => Date.now() },
@@ -580,8 +581,48 @@ export class Storefront {
     );
   }
 
-  /** 一轮自动同步：访客库与用户库各自失败都不影响另一个，有一个失败这一轮就算失败（暂时连不上）。 */
-  async #round(reconnect: boolean): Promise<void> {
+  /**
+   * 一轮自动同步（ADMIN-US-288）：请求只同步购物车、已登录、本机没有待提交或已生效未结清的下单与取消时，只同步购物车；
+   * 其余是完整一轮。
+   *
+   * @remarks
+   * 待提交的操作在这一轮开始时现查用户库，不读页面的信号：另一个标签页可能刚记下一笔结算。`applied` 也算：它要等完整一轮
+   * 拉回订单副本才结清（ADMIN-US-286 AC#9）。
+   *
+   * @returns 实际跑的范围
+   */
+  async #round({ triggers, scope }: SyncRound): Promise<SyncScope> {
+    const user = this.#user;
+    if (scope === 'cart' && user && !(await this.#operationsOutstanding(user))) {
+      await this.#cartRound(user);
+      return 'cart';
+    }
+    await this.#fullRound(triggers.has('online'));
+    return 'full';
+  }
+
+  /** 用户库里有没有还要服务端或完整一轮处理的下单与取消（`queued`、`sending`、`applied`）。 */
+  async #operationsOutstanding(user: OpenUser): Promise<boolean> {
+    return (await this.#operationStore(user).list()).some(operation => operation.state !== 'rejected');
+  }
+
+  /**
+   * 只同步购物车的一轮（ADMIN-US-288）：先拉取、再推送购物车（同 `#pushCart`），再拉一次购物车对账；不拉公开商品与个人分区的
+   * 其余内容，不提交下单与取消。
+   *
+   * @remarks
+   * 开头现查本机的待推清单：读到 0（这次改动已经由别的一轮推上去了，例如紧接着的结算）时整轮跳过；读不出来时按可能有处理，照常同步。
+   */
+  async #cartRound(user: OpenUser): Promise<void> {
+    if ((await this.#unpushedCartChanges(user)) === 0) return;
+    await user.rxdb.connect(REMOTE_ADAPTER);
+    const pushFailure = await this.#pushCart(user);
+    if (pushFailure !== undefined) throw pushFailure;
+    assertSynced(await user.rxdb.syncManager.pullRepository('public', 'CartItem', { fetchAll: true }));
+  }
+
+  /** 完整一轮：访客库与用户库各自失败都不影响另一个，有一个失败这一轮就算失败（暂时连不上）。 */
+  async #fullRound(reconnect: boolean): Promise<void> {
     const failures: unknown[] = [];
     await this.#visitorRound().catch((error: unknown) => failures.push(error));
     const user = this.#user;
