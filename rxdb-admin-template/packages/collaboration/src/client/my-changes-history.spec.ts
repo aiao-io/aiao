@@ -10,6 +10,7 @@ import {
   historyDetail,
   historyList,
   historyTabState,
+  historyTimeline,
   type HistoryTab,
   type MyChangesHistorySource
 } from './my-changes-history.js';
@@ -116,7 +117,7 @@ interface Options {
   permissions?: string[];
   selected?: string | null;
   incoming?: IncomingVersions | null;
-  /** 主干历史还没读过：同步读 `commitHistory` 得到 undefined，等 `loadCommitHistory` 读完才有（历史页签不列已拉取的版本，没有页面替确认框先读） */
+  /** 主干历史还没读过：同步读 `commitHistory` 得到 undefined，等 `loadCommitHistory` 读完才有 */
   coldHistory?: boolean;
   /** 主干历史的第一页只有 v3、v2，更早的 v1 经 `loadEarlierCommits` 接上 */
   firstPageOnly?: boolean;
@@ -138,7 +139,11 @@ function setup(options: Options = {}) {
   };
   const histories: Record<string, { commits: CommitSummary[]; hasEarlier: boolean } | undefined> = {
     shared: { commits: ['v3', 'v2', 'v1'].map(id => summary(contents[id])), hasEarlier: false },
-    'task:x': { commits: ['x2', 'x1'].map(id => summary(contents[id])), hasEarlier: false }
+    main: { commits: (options.branch ? ['v1'] : ['v2', 'v1']).map(id => summary(contents[id])), hasEarlier: false },
+    branch: {
+      commits: options.branch?.remoteHead === 'x2' ? [summary(contents['x2']), summary(contents['x1'])] : [],
+      hasEarlier: false
+    }
   };
   if (options.firstPageOnly)
     histories['shared'] = { commits: ['v3', 'v2'].map(id => summary(contents[id])), hasEarlier: true };
@@ -170,8 +175,8 @@ function setup(options: Options = {}) {
     get online() {
       return local.online;
     },
-    commitHistory: (position: { branch: 'shared' } | { taskId: string }) =>
-      'taskId' in position ? histories[`task:${position.taskId}`]
+    commitHistory: (position: { branch: 'shared' } | { local: 'branch' | 'main' }) =>
+      'local' in position ? histories[position.local]
       : warm ? histories['shared']
       : undefined,
     loadCommitHistory: vi.fn(async (position: { branch: 'shared' } | { taskId: string }) => {
@@ -220,6 +225,7 @@ function setup(options: Options = {}) {
   document.body.append(host);
   const tab = (): HistoryTab => ({
     source: source as unknown as MyChangesHistorySource,
+    timeline: historyTimeline(source as unknown as MyChangesHistorySource, options.incoming ?? null),
     state,
     sync: { ...sync, online: local.online } as unknown as SyncWorkbenchState,
     incoming: options.incoming ?? null,
@@ -280,24 +286,55 @@ function setup(options: Options = {}) {
   };
 }
 
-describe('历史页签的列表（2026-12-11 起只有待拉取的一组）', () => {
-  it('不列本分支与主干的本地版本：停在「主干」或停在分支上都只有待拉取的一组，没有组、行与组上说明', () => {
-    const trunk = setup();
-    trunk.draw();
-    expect(trunk.all('my-changes-history-group')).toEqual([]);
-    expect(trunk.all('history-row')).toEqual([]);
-    expect(trunk.q('my-changes-history')).toBeUndefined();
-    const branch = setup({ branch: { name: '调价', remoteHead: 'x2', base: 'v1' } });
-    branch.draw();
-    expect(branch.all('my-changes-history-group')).toEqual([]);
-    expect(branch.all('history-row')).toEqual([]);
-    const localOnly = setup({ branch: { name: '草', remoteHead: 'v1', base: 'v1', registered: false } });
-    localOnly.draw();
-    expect(localOnly.q('my-changes-history-local')).toBeUndefined();
-    localOnly.local.online = false;
-    localOnly.draw();
-    expect(localOnly.q('history-unread')).toBeUndefined();
-    expect(localOnly.q('history-offline')).toBeUndefined();
+describe('历史页签的列表', () => {
+  it('同步完成后按新到旧列出已拉取的主干版本，选中后显示改动与恢复入口', () => {
+    const value = setup({ incoming: { groups: [] } });
+    value.sync.pullable = 0;
+    value.draw();
+    expect(value.all('history-row').map(row => row.dataset['versionId'])).toEqual(['v2', 'v1']);
+    expect(firstVersion(value.tab())).toBe('v2');
+    expect(value.row('v2')?.dataset['pulled']).toBe('true');
+    expect(value.row('v2')?.textContent).toContain('合并：标题 v2');
+    value.row('v1')!.click();
+    expect(value.q('history-detail')?.dataset['versionId']).toBe('v1');
+    expect(value.q('history-outside')).toBeUndefined();
+    expect(value.q('my-changes-field')?.textContent).toContain('Before');
+    expect(value.q('history-restore')?.hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  it('当前分支的版本之后接上起点及更早的主干历史，未推送的分支也能看到起点', () => {
+    const value = setup({ branch: { name: '调价', remoteHead: 'x2', base: 'v1' }, selected: 'x1' });
+    value.draw();
+    expect(value.all('history-row').map(row => row.dataset['versionId'])).toEqual(['x2', 'x1', 'v1']);
+    expect(value.row('x1')?.dataset['located']).toBe('true');
+    expect(value.q('history-restore')?.dataset['disabledReason']).toBe('branch-version');
+    expect(value.q('history-branch')?.dataset['disabledReason']).toBe('branch-version');
+    const local = setup({ branch: { name: '草', remoteHead: 'v1', base: 'v1', registered: false } });
+    local.draw();
+    expect(local.all('history-row').map(row => row.dataset['versionId'])).toEqual(['v1']);
+  });
+
+  it('按分支、主干的顺序分页，离线保留已读到的行，冷启动写明需要联网', async () => {
+    const value = setup({ branch: { name: '调价', remoteHead: 'x2', base: 'v1' } });
+    value.histories['branch'] = { commits: [summary(value.contents['x2'])], hasEarlier: true };
+    value.draw();
+    expect(value.all('history-row').map(row => row.dataset['versionId'])).toEqual(['x2']);
+    value.q('history-earlier')!.click();
+    await flush();
+    expect(value.source.loadEarlierCommits).toHaveBeenCalledWith({ local: 'branch' });
+    value.histories['branch']!.hasEarlier = false;
+    value.histories['main']!.hasEarlier = true;
+    value.draw();
+    value.q('history-earlier')!.click();
+    await flush();
+    expect(value.source.loadEarlierCommits).toHaveBeenCalledWith({ local: 'main' });
+    value.local.online = false;
+    value.draw();
+    expect(value.q('history-earlier')).toBeUndefined();
+    expect(value.row('x2')).toBeDefined();
+    value.histories['branch'] = undefined;
+    value.draw();
+    expect(value.q('history-offline')?.textContent).toBe('需要联网才能读取版本历史');
   });
 
   it('待拉取一组：主干与当前分支分开，行标明尚未拉取；组上写数量、不写上次检查时间；读到的少于 ↓N 时写明另有几个更早的版本并可继续载入；拉取入口执行内核的拉取', async () => {
@@ -340,12 +377,16 @@ describe('历史页签的列表（2026-12-11 起只有待拉取的一组）', ()
     expect(value.calls).toEqual(['more', 'pull']);
   });
 
-  it('没有待拉取的版本：只留组标题，不写「已是最新」', () => {
+  it('没有待拉取的版本时隐藏空组，确实没有历史才提示没有版本', () => {
     const value = setup({ incoming: { groups: [] } });
     value.sync.pullable = 0;
     value.draw();
     expect(value.q('my-changes-up-to-date')).toBeUndefined();
-    expect(value.q('my-changes-incoming')?.textContent).toBe('待拉取的版本');
+    expect(value.q('my-changes-incoming')).toBeUndefined();
+    expect(value.q('history-empty')).toBeUndefined();
+    value.histories['main'] = { commits: [], hasEarlier: false };
+    value.draw();
+    expect(value.q('history-empty')?.textContent).toBe('这条分支还没有版本');
   });
 
   it('没有选中时第一个版本是待拉取的第一条；方向键在行之间移动并选中，只有选中的那一行在 Tab 序列里', () => {

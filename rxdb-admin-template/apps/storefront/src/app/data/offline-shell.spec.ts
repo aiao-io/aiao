@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { describe, expect, it, vi } from 'vitest';
-import { shellRegistration, storefrontVersion } from './offline-shell';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { prepareStorefrontShell, shellRegistration, storefrontVersion } from './offline-shell';
 
 /** 两个外壳都是纯脚本：在带假全局对象的沙箱里加载，直接驱动它们注册的事件处理器。 */
 const storefrontScript = readFileSync(join(import.meta.dirname, '../../../public/storefront-sw.js'), 'utf8');
@@ -55,6 +55,44 @@ const handles = (worker: ReturnType<typeof loadWorker>, url: string, mode = 'nav
   return fetch.answered();
 };
 
+describe('页面准备离线外壳', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('离线回访或浏览器没有 Service Worker 时不再注册', async () => {
+    const register = vi.fn();
+    vi.stubGlobal('navigator', { onLine: false, serviceWorker: { register } });
+    expect(await prepareStorefrontShell()).toBe(false);
+    expect(register).not.toHaveBeenCalled();
+    vi.stubGlobal('navigator', { onLine: true });
+    expect(await prepareStorefrontShell()).toBe(false);
+  });
+
+  it('把启动加载的模块和 WASM 交给激活后的外壳，等预缓存完成', async () => {
+    const urls = [`${origin}/@vite/client`, `${origin}/main.js`, `${origin}/sqlite-wasm/wa-sqlite-async.wasm`];
+    const worker = Object.assign(new EventTarget(), {
+      state: 'installing',
+      postMessage: vi.fn((_message: unknown, ports: MessagePort[]) => ports[0].postMessage({ ok: true }))
+    });
+    const register = vi.fn().mockResolvedValue({ installing: worker });
+    vi.stubGlobal('navigator', { onLine: true, serviceWorker: { register } });
+    vi.stubGlobal('performance', { now: () => 0, getEntriesByType: () => urls.map(name => ({ name })) });
+    const prepared = prepareStorefrontShell();
+    await Promise.resolve();
+    expect(worker.postMessage).not.toHaveBeenCalled();
+    worker.state = 'activated';
+    worker.dispatchEvent(new Event('statechange'));
+    expect(await prepared).toBe(true);
+    expect(worker.postMessage).toHaveBeenCalledWith({ type: 'cache-shell', urls, version: storefrontVersion() }, [
+      expect.anything()
+    ]);
+  });
+
+  it('注册后没有可用外壳时报告错误', async () => {
+    vi.stubGlobal('navigator', { onLine: true, serviceWorker: { register: async () => ({}) } });
+    await expect(prepareStorefrontShell()).rejects.toThrow('no worker');
+  });
+});
+
 describe('用户端的离线外壳（ADMIN-US-283 AC#4～AC#6、AC#13）', () => {
   it('注册在页面所在的目录：同源部署在 /shop/ 时 scope 是 /shop/，单独部署时是站点根', () => {
     expect(shellRegistration(`${origin}/shop/`)).toEqual({
@@ -85,6 +123,31 @@ describe('用户端的离线外壳（ADMIN-US-283 AC#4～AC#6、AC#13）', () =>
     expect(handles(admin, `${origin}/shop/anything`)).toBe(false);
     // 对照：管理端自己的工作台路由照常由它应答
     expect(handles(admin, `${origin}/entities/assets/Asset`)).toBe(true);
+  });
+
+  it('开发入口依赖的 Vite 模块可离线读取，不接管其他开发服务路径或跨域资源', () => {
+    const worker = loadWorker(storefrontScript, '/');
+    const env = '/@fs/workspace/node_modules/vite/dist/client/env.mjs';
+    expect(handles(worker, `${origin}/@vite/client`, 'cors')).toBe(true);
+    expect(handles(worker, `${origin}${env}`, 'cors')).toBe(true);
+    expect(handles(worker, `${origin}/@fs/workspace/private.mjs`, 'cors')).toBe(false);
+    expect(handles(worker, `${origin}/@vite/client?v=1`, 'cors')).toBe(false);
+    expect(handles(worker, `https://other.example${env}`, 'cors')).toBe(false);
+    expect(handles(loadWorker(storefrontScript, '/shop/'), `${origin}/@vite/client`, 'cors')).toBe(false);
+  });
+
+  it('模块请求与预缓存都按同一个 URL 匹配，不受请求头 Origin 差异影响', async () => {
+    const worker = loadWorker(storefrontScript, '/');
+    const url = `${origin}/main.js`;
+    worker.fetcher.mockRejectedValue(new TypeError('offline'));
+    const script = new Response('export {}');
+    worker.cache.match.mockImplementation(async (key: unknown) => (key === url ? script : undefined));
+    const result = Promise.withResolvers<Response>();
+    worker.handlers.get('fetch')!({
+      request: { url, method: 'GET', mode: 'cors' },
+      respondWith: result.resolve
+    });
+    expect(await result.promise).toBe(script);
   });
 
   it('缓存前缀与管理端不同：激活时只清自己前缀下的旧缓存', async () => {

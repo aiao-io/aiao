@@ -1,5 +1,6 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { roleFixture, type RoleFixture } from '../fixtures.js';
+import { cell, newOrderButton, openDetail, row as orderRow } from '../shell/orders-support.js';
 import {
   addToCart,
   cartLine,
@@ -40,7 +41,6 @@ import {
   openOrders,
   orderActions,
   orderCard,
-  orderRow,
   pullOrders,
   pushOrders,
   Sessions,
@@ -214,16 +214,16 @@ test.describe('ADMIN-US-286 AC#18：管理端配用户端的全流程——上�
     await login(editorPage, await freshOtp(request, fixture.accounts.editor));
     await openOrders(editorPage);
     await pullOrders(editorPage);
-    const row = orderRow(editorPage, placed.number);
-    await expect(row).toHaveCount(1, { timeout: 30_000 });
-    await expect(row).toHaveAttribute('data-source', 'customer');
-    await expect(row).toHaveAttribute('data-status', 'pending');
-    await expect(row).toContainText(t('用户下的'));
-    await expect(row).toContainText(maskedEmail(alice.email));
-    await expect(row).toContainText(money(27));
+    const current = (field: string) => cell(editorPage, placed.number, field);
+    await expect.poll(() => orderRow(editorPage, placed.number), { timeout: 30000 }).toBeDefined();
+    await expect.poll(() => current('source'), { timeout: 30000 }).toBe(t('用户'));
+    await expect.poll(() => current('status'), { timeout: 30000 }).toBe(t('待处理'));
+    await expect.poll(() => current('source')).toBe(t('用户'));
+    await expect.poll(() => current('customerEmail')).toBe(maskedEmail(alice.email));
+    await expect.poll(() => current('amount')).toBe(money(27));
 
     // 明细与合计和用户端一致：品名与数量同「我的订单」，单价是下单时用户端的售价
-    await row.getByTestId('orders-open').click();
+    await openDetail(editorPage, placed.number);
     await expect(editorPage.getByTestId('orders-detail')).toHaveAttribute('data-order-id', placed.id);
     const items = await detailItems(editorPage);
     expect(asCardLines(items)).toEqual(await cardLines(orderCard(shopper, placed.number)));
@@ -234,7 +234,7 @@ test.describe('ADMIN-US-286 AC#18：管理端配用户端的全流程——上�
       ].sort(([a], [b]) => a.localeCompare(b))
     );
     await expect(editorPage.getByTestId('orders-detail-facts')).toContainText(money(27));
-    await expect(editorPage.getByTestId('orders-note-hint')).toHaveText(t('用户订单的处理备注，下单的用户看得到'));
+    await expect(editorPage.getByTestId('orders-note-hint')).toHaveText(t('处理备注对下单用户可见'));
 
     // 服务端的这张订单在商品所属（部署的）工作台的分区里，带来源与下单人
     const [server] = await rows<Record<string, unknown>>(
@@ -255,8 +255,8 @@ test.describe('ADMIN-US-286 AC#18：管理端配用户端的全流程——上�
     // 确认并写处理备注：推送之前只在此设备，用户端仍是待处理；推送之后用户端不做任何操作显示已确认与备注
     await editorPage.getByTestId('orders-note-input').fill('明天发货');
     await editorPage.getByTestId('orders-confirm').click();
-    await expect(row).toHaveAttribute('data-marker', 'unpushed');
-    await expect(row).toHaveAttribute('data-status', 'confirmed');
+    await expect.poll(() => current('marker'), { timeout: 30000 }).toBe(t('未推送，只在此设备'));
+    await expect.poll(() => current('status'), { timeout: 30000 }).toBe(t('已确认'));
     expect((await copyOf(request, placed.id))?.status).toBe('pending');
     expect(await pushOrders(editorPage)).toEqual({ applied: 1, rejected: 0, unconfirmed: 0 });
     const card = orderCard(shopper, placed.number);
@@ -335,7 +335,7 @@ test.describe('ADMIN-US-286 AC#18：管理端配用户端的全流程——上�
       expect(await copyOf(request, order.id)).toMatchObject({ amount: order.amount, items: order.items });
     }
     await pullOrders(editorPage);
-    await orderRow(editorPage, placed.number).getByTestId('orders-open').click();
+    await openDetail(editorPage, placed.number);
     await expect(editorPage.getByTestId('orders-detail')).toHaveAttribute('data-order-id', placed.id);
     expect((await detailItems(editorPage)).find(item => item.name === lamp.name)).toMatchObject({
       unitPrice: money(12),
@@ -366,9 +366,9 @@ test.describe('ADMIN-US-286 AC#18：管理端配用户端的全流程——上�
     await expect.poll(async () => (await copyOf(request, repriced.id))?.status, period).toBe('cancelled');
 
     await pullOrders(editorPage);
-    const row = orderRow(editorPage, repriced.number);
-    await expect(row).toHaveAttribute('data-status', 'cancelled', { timeout: 30_000 });
-    await row.getByTestId('orders-open').click();
+    const current = (field: string) => cell(editorPage, repriced.number, field);
+    await expect.poll(() => current('status'), { timeout: 30000 }).toBe(t('已取消'));
+    await openDetail(editorPage, repriced.number);
     await expect(editorPage.getByTestId('orders-detail')).toHaveAttribute('data-order-id', repriced.id);
     await expect(editorPage.getByTestId('orders-no-actions')).toBeVisible();
     for (const entry of orderActions) await expect(editorPage.getByTestId(entry)).toHaveCount(0);
@@ -380,12 +380,12 @@ test.describe('ADMIN-US-286 AC#18：管理端配用户端的全流程——上�
   }) => {
     await openOrders(admin);
     await pullOrders(admin);
-    const row = orderRow(admin, repriced.number);
-    await expect(row).toHaveAttribute('data-status', 'cancelled', { timeout: 30_000 });
-    await row.getByTestId('orders-open').click();
+    const current = (field: string) => cell(admin, repriced.number, field);
+    await expect.poll(() => current('status'), { timeout: 30000 }).toBe(t('已取消'));
+    await openDetail(admin, repriced.number);
     await expect(admin.getByTestId('orders-detail')).toHaveAttribute('data-order-id', repriced.id);
     await admin.getByTestId('orders-delete').click();
-    await expect(row).toHaveCount(0);
+    await expect.poll(() => orderRow(admin, repriced.number)).toBeUndefined();
     expect(await pushOrders(admin)).toEqual({ applied: 1, rejected: 0, unconfirmed: 0 });
 
     await expect(orderCard(shopper, repriced.number)).toHaveCount(0, period);
@@ -430,24 +430,26 @@ test.describe('ADMIN-US-286 AC#18：管理端配用户端的全流程——上�
     await login(viewer, await freshOtp(request, fixture.accounts.viewer));
     await openOrders(viewer);
     await pullOrders(viewer);
-    await expect(viewer.getByTestId('orders-readonly')).toHaveText(t('你在这个工作台没有编辑权：订单只能查看'), {
+    await expect(viewer.getByTestId('orders-readonly')).toHaveText(t('当前账号没有编辑权，订单仅供查看'), {
       timeout: 30_000
     });
     await expect(viewer.getByTestId('orders-push')).toBeDisabled();
-    await expect(viewer.getByTestId('orders-create')).toHaveCount(0);
+    await expect(newOrderButton(viewer)).toHaveCount(0);
     for (const [order, status] of [
       [placed, 'completed'],
       [remaining, 'pending']
     ] as const) {
-      const row = orderRow(viewer, order.number);
-      await expect(row).toHaveAttribute('data-status', status, { timeout: 30_000 });
-      await expect(row).toHaveAttribute('data-source', 'customer');
-      await expect(row).toContainText(maskedEmail(alice.email));
-      await row.getByTestId('orders-open').click();
+      const current = (field: string) => cell(viewer, order.number, field);
+      await expect
+        .poll(() => current('status'), { timeout: 30000 })
+        .toBe(t(status === 'completed' ? '已完成' : '待处理'));
+      await expect.poll(() => current('source'), { timeout: 30000 }).toBe(t('用户'));
+      await expect.poll(() => current('customerEmail')).toBe(maskedEmail(alice.email));
+      await openDetail(viewer, order.number);
       await expect(viewer.getByTestId('orders-detail')).toHaveAttribute('data-order-id', order.id);
       for (const entry of orderActions) await expect(viewer.getByTestId(entry)).toHaveCount(0);
     }
     // 管理员删掉的那一张，只读成员拉取之后也没有
-    await expect(orderRow(viewer, repriced.number)).toHaveCount(0);
+    await expect.poll(() => orderRow(viewer, repriced.number)).toBeUndefined();
   });
 });

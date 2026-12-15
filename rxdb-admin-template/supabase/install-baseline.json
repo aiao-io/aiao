@@ -45,6 +45,10 @@
       "executableBy": ["authenticated"],
       "securityDefiner": true
     },
+    "admin_order_emails(p_team text, p_app text, p_orders uuid[])": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
     "admin_pr_page(p_team_id text, p_app_id text, p_before bigint, p_limit integer, p_author_id text)": {
       "executableBy": ["authenticated"],
       "securityDefiner": true

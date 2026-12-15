@@ -47,7 +47,7 @@ pnpm nx run rxdb-admin-template-fullstack-e2e:e2e -- --project=storefront --proj
 | 自动更新的时机                                     | [src/app/sync/auto-sync.ts](src/app/sync/auto-sync.ts) |
 | 离线外壳                                           | [public/storefront-sw.js](public/storefront-sw.js)     |
 
-- **公开配置**：运行时从 `/collaboration-api/config` 读 Supabase 地址与公开密钥，与管理端同一个来源；只读这一项，不调用任何协作命令。读到过一次之后缓存在本机，离线时用缓存。
+- **公开配置**从 `/collaboration-api/config` 读取 Supabase 地址与公开密钥，与管理端同源。完成过一次自动更新后，回访时用缓存配置打开本机访客库，查询返回就展示商品或空列表。在线时并行刷新配置，恢复会话后才开放加购。离线时沿用本机配置。
 - **登录会话**：建在平台会话层之上，存储键以 `aiao.storefront.` 开头，与管理端的不同；同一个浏览器里管理端登录管理员、用户端登录普通用户，两边互不顶替。
 - **离线外壳**：自己的 Service Worker（`storefront-sw.js`），注册在用户端所在的目录，缓存前缀 `storefront-shell-v1`。可以单独一个源，也可以与管理端同源、放在子路径下（`--base-href /shop/`）：管理端外壳的 scope 是站点根、导航回退只认工作台的路由、静态资源只认管理端产物的位置，用户端外壳只管自己的目录，两边互不顶替。子路径不能与工作台的路由或管理端产物的目录（`assets`、`sqlite-wasm`、`media`）同名。
 - **发布**：发布流水线第 5、6 步随三端一起构建与发布（`releases/<发布 ID>/web/storefront/`），见 [deploy/README.md](../../deploy/README.md)。

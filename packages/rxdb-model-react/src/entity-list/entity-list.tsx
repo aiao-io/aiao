@@ -42,10 +42,14 @@ import {
   localizeEntityMetadata,
   organizeFields,
   parsePropertyColumnValue,
+  projectEntityList,
+  sourceListColumns,
+  updateSourceRows,
   type BatchChangeItem,
   type CellChangeEvent,
   type EntityFormData,
   type EntityInstance,
+  type EntityListDataSource,
   type EntityTableRecord,
   type FieldMetadata,
   type FilterQuery,
@@ -69,7 +73,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
 import type { ListTableConstructorOptions } from '@visactor/vtable';
 import type { ColumnDefine } from '@visactor/vtable/es/ts-types/index.js';
 import { Funnel, Redo2, Undo2, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import { of, type ObservedValueOf } from 'rxjs';
 import { Dialog } from '../dialog/dialog';
 import { EntityCreateDialog, EntityDetail, type EntityDetailDialogData } from '../entity-detail/entity-detail';
@@ -167,6 +171,12 @@ interface PendingEntityChange {
 
 /** {@link EntityList} 的 props。 */
 export interface EntityListProps {
+  /** 列表标题与计数之后的工具。 */
+  toolbarStart?: ReactNode;
+  /** 标准视图工具之后、新增按钮之前的工具。 */
+  toolbarEnd?: ReactNode;
+  /** 独立数据源。提供时查询、写入和历史均由该来源负责。 */
+  dataSource?: EntityListDataSource;
   /** 实体命名空间（必填）。 */
   namespace: string;
   /** 实体名（必填）。 */
@@ -220,6 +230,9 @@ export interface EntityListProps {
  * 实体列表组件：无限滚动表格 + 行内编辑 + 撤销/重做 + 筛选弹层 + 级联新增 + M2M 选择模式。
  */
 export function EntityList({
+  toolbarStart,
+  toolbarEnd,
+  dataSource,
   namespace,
   name,
   actionsMaxWidth,
@@ -373,7 +386,7 @@ export function EntityList({
   }
 
   // Map.has 先验证再取值：与 Angular 侧 #entityCls 同语义，且满足 CodeQL CWE-915 的白名单取值模式
-  const entityCls = entityClsMap.has(entityKey) ? entityClsMap.get(entityKey) : undefined;
+  const entityCls = !dataSource && entityClsMap.has(entityKey) ? entityClsMap.get(entityKey) : undefined;
 
   /** 授权快照（US-029）：规则形式的新增、编辑、删除按它逐行派生，变化时不刷新页面即生效。 */
   const [grants, setGrants] = useState(() => rxdb.grants.snapshot);
@@ -405,8 +418,8 @@ export function EntityList({
     return vm?.history() ?? DEFAULT_HISTORY_FALLBACK;
   }, [rxdb]);
 
-  const [undoCount, setUndoCount] = useState(0);
-  const [redoCount, setRedoCount] = useState(0);
+  const [databaseUndo, setUndoCount] = useState(0);
+  const [databaseRedo, setRedoCount] = useState(0);
   const [undoBarrier, setUndoBarrier] = useState<ObservedValueOf<HistoryScopeAPI['undoBarrier$']>>(null);
   const [redoBarrier, setRedoBarrier] = useState<ObservedValueOf<HistoryScopeAPI['redoBarrier$']>>(null);
   useEffect(() => {
@@ -418,11 +431,13 @@ export function EntityList({
     ];
     return () => subscriptions.forEach(subscription => subscription.unsubscribe());
   }, [vHistory]);
+  const undoCount = dataSource ? (dataSource.history?.undoCount ?? 0) : databaseUndo;
+  const redoCount = dataSource ? (dataSource.history?.redoCount ?? 0) : databaseRedo;
   const canUndo = undoCount > 0;
   const canRedo = redoCount > 0;
   // 按钮停用时的说明：栈停在子分支分叉点（US-315）；能撤销 / 重做或不是这个原因时没有
-  const undoHint = canUndo ? null : describeHistoryBarrier('undo', undoBarrier, modelI18n);
-  const redoHint = canRedo ? null : describeHistoryBarrier('redo', redoBarrier, modelI18n);
+  const undoHint = dataSource || canUndo ? null : describeHistoryBarrier('undo', undoBarrier, modelI18n);
+  const redoHint = dataSource || canRedo ? null : describeHistoryBarrier('redo', redoBarrier, modelI18n);
 
   // ── 列表资源注册表（ListSlot 写入；事件/回调路径经 ref 镜像读取）───────
   const [listResources, setListResources] = useState<ReadonlyMap<string, InfiniteScrollResource<EntityType>>>(
@@ -452,7 +467,7 @@ export function EntityList({
     });
   }, []);
 
-  const currentList = listResources.get(entityKey);
+  const currentList = dataSource ? undefined : listResources.get(entityKey);
   const instances = useMemo(() => (currentList?.value ?? []) as unknown as EntityInstance[], [currentList]);
 
   /** 已落库的行里不可编辑的那些（按行派生，US-029）：行挂 `_readonly`，详情走 view 模式。 */
@@ -497,7 +512,11 @@ export function EntityList({
   const isM2m = relationKind === RelationKind.MANY_TO_MANY;
   const isFilterQuery = filterQuery.rules.length > 0;
   const isQueryActive = filterQuery.rules.length > 0;
-  const filteredCount = instances.length + localDraftItems.length;
+  const projected = useMemo(
+    () => dataSource && projectEntityList(dataSource, activeViewState, filterQuery, fixedQuery),
+    [dataSource, activeViewState, filterQuery, fixedQuery]
+  );
+  const filteredCount = projected?.length ?? instances.length + localDraftItems.length;
 
   /** 当前列表是否允许拖拽排序（US-028 阶段 B）：看到的行必须恰好是一条完整排序域 */
   const rowDragEnabled =
@@ -520,21 +539,24 @@ export function EntityList({
 
   const displayName = useMemo(() => {
     void t;
+    if (dataSource) return dataSource.displayName;
     if (!entityCls) return name;
     const meta = localizeEntityMetadata(getEntityMetadata(entityCls), modelI18n);
     return meta.displayName ?? meta.name;
-  }, [entityCls, name, modelI18n, t]);
+  }, [entityCls, name, modelI18n, t, dataSource]);
 
   /** 当前实体不接受从列表新增：`create` 只许系统写，或已在祖先创建链路中（循环创建检测）。 */
-  const isCreateBlocked = capabilities?.canCreate === false || creationChain.includes(entityKey);
+  const isCreateBlocked =
+    dataSource ? !dataSource.create : capabilities?.canCreate === false || creationChain.includes(entityKey);
 
   const queryBuilderFields = useMemo<FieldMetadata[]>(() => {
+    if (dataSource) return [...dataSource.fields];
     void t;
     if (!entityCls) return [];
     return organizeFields(
       extractFieldsFromMetadata(localizeEntityMetadata(getEntityMetadata(entityCls), modelI18n), modelInfoMap)
     );
-  }, [entityCls, modelInfoMap, modelI18n, t]);
+  }, [entityCls, modelInfoMap, modelI18n, t, dataSource]);
 
   const sourceTableRecords = useMemo<EntityTableRecord[]>(() => {
     // 不可编辑的行（`update` 只许系统写，或规则形式而这一行的作用域上没有所需权限）交给现成的 `_readonly`
@@ -587,6 +609,7 @@ export function EntityList({
   }, [rxdb, entityClsMap, t, modelI18n, capabilityContext, actionsMaxWidth]);
 
   const baseTableColumns = useMemo<ColumnDefine[]>(() => {
+    if (dataSource) return sourceListColumns(dataSource, modelI18n);
     // 未注册实体无元数据可派生，不给删除
     const base = columnsCache.get(entityKey) ?? [
       actionsColumn(t('common.actions'), t('common.delete'), () => false, t('common.view'))
@@ -596,7 +619,7 @@ export function EntityList({
       return [{ field: '__selected', title: '', cellType: 'checkbox', width: 50 }, ...withoutActions];
     }
     return base;
-  }, [columnsCache, entityKey, isSelectMode, t]);
+  }, [columnsCache, entityKey, isSelectMode, t, dataSource, modelI18n]);
 
   const tableColumns = useMemo(
     () => applyListViewColumns(baseTableColumns, activeViewState),
@@ -607,8 +630,8 @@ export function EntityList({
     [activeViewState, baseTableColumns]
   );
   const tableRecords = useMemo(
-    () => buildListViewRecords(sourceTableRecords, activeViewState),
-    [activeViewState, sourceTableRecords]
+    () => buildListViewRecords(projected ?? sourceTableRecords, activeViewState),
+    [activeViewState, sourceTableRecords, projected]
   );
   const listTableOptions = useMemo(() => {
     t('common.actions');
@@ -709,6 +732,13 @@ export function EntityList({
   /** 入队变更，微任务合并后落库（同一行多字段合入同一 UPDATE）。 */
   const enqueue = useCallback(
     (recordId: string, changes: Record<string, unknown>): void => {
+      if (dataSource) {
+        void updateSourceRows(dataSource, [{ recordId, changes }]).catch(error => {
+          setDeleteError(errorMessage(error));
+          queryTableRef.current?.restoreRecords();
+        });
+        return;
+      }
       const current = pendingChangesRef.current.get(`${entityKey}:${recordId}`);
       const records = instancesRef.current;
       const target =
@@ -735,7 +765,7 @@ export function EntityList({
         });
       });
     },
-    [entityKey, flushPending]
+    [entityKey, flushPending, dataSource]
   );
 
   // ── 事件处理 ───────────────────────────────────────────────────────────
@@ -765,12 +795,14 @@ export function EntityList({
   );
 
   const undo = useCallback((): void => {
+    if (dataSource) return dataSource.history?.undo();
     void vHistory.undo();
-  }, [vHistory]);
+  }, [vHistory, dataSource]);
 
   const redo = useCallback((): void => {
+    if (dataSource) return dataSource.history?.redo();
     void vHistory.redo();
-  }, [vHistory]);
+  }, [vHistory, dataSource]);
 
   /**
    * 关系字段下拉的数据源（对应 Angular `#makeRelatedEntityProvider`）。
@@ -845,13 +877,14 @@ export function EntityList({
     async (event: { name: string; record: EntityTableRecord }): Promise<void> => {
       if (event.name === 'view-action') {
         onViewEntity?.(event.record);
+        if (dataSource) return dataSource.view(String(event.record['id']));
         openViewDialog(event.record);
         return;
       }
       if (event.name !== 'delete-action') return;
       setDeleteConfirm(event.record);
     },
-    [onViewEntity, openViewDialog]
+    [onViewEntity, openViewDialog, dataSource]
   );
 
   /** 删除成功：读屏播报，键盘触发的删除把焦点落到相邻行（US-546）。 */
@@ -883,9 +916,14 @@ export function EntityList({
     }
 
     const inst = instancesRef.current.find(i => i.id === id);
-    if (!inst) return;
     try {
-      await inst.remove();
+      if (dataSource) {
+        if (!dataSource.remove || !dataSource.canDelete?.(id)) return;
+        await dataSource.remove(id);
+      } else {
+        if (!inst) return;
+        await inst.remove();
+      }
       afterRowRemoved();
     } catch (error) {
       // 确认弹层已关：存储层拒绝的原因（如仍被引用时外键 RESTRICT）留在列表上
@@ -893,7 +931,7 @@ export function EntityList({
       queryTableRef.current?.restoreRowFocus();
       console.error(error);
     }
-  }, [deleteConfirm, afterRowRemoved]);
+  }, [deleteConfirm, afterRowRemoved, dataSource]);
 
   const onRowDeleted = useCallback(
     async (record: EntityTableRecord): Promise<void> => {
@@ -1020,6 +1058,7 @@ export function EntityList({
   /** 打开新建对话框；详情数据在打开时快照（Angular 侧 openCreateDialog 同语义）。 */
   const openCreateDialog = useCallback((): void => {
     if (isCreateBlocked) return;
+    if (dataSource) return dataSource.create?.();
     const cls = entityClsRef.current;
     const meta = cls ? getEntityMetadata(cls) : undefined;
     const fields = createFormFieldConfigs;
@@ -1034,7 +1073,7 @@ export function EntityList({
       creationChain
     };
     setOpenDialog({ kind: 'create', data });
-  }, [isCreateBlocked, createFormFieldConfigs, draftParentEntity, fixedFormData, creationChain]);
+  }, [isCreateBlocked, dataSource, createFormFieldConfigs, draftParentEntity, fixedFormData, creationChain]);
 
   /** 打开 M2M 选择对话框（已打开时重入被挡）。 */
   const openM2mSelectDialog = useCallback((): void => {
@@ -1102,27 +1141,32 @@ export function EntityList({
       onKeyDown={onKeydown}
     >
       {/* 每个列表槽位：活查询 hook 宿主（渲染空节点，资源经 registry 上抛） */}
-      {listKeys.map(key => {
-        const cls = entityClsMap.get(key);
-        if (!cls) return null;
-        return (
-          <ListSlot
-            entityKey={key}
-            cls={cls}
-            key={key}
-            options={optionsFor(key)}
-            onResourceChange={registerListResource}
-          />
-        );
-      })}
+      {!dataSource &&
+        listKeys.map(key => {
+          const cls = entityClsMap.get(key);
+          if (!cls) return null;
+          return (
+            <ListSlot
+              entityKey={key}
+              cls={cls}
+              key={key}
+              options={optionsFor(key)}
+              onResourceChange={registerListResource}
+            />
+          );
+        })}
 
       {/* 顶栏：实体名称 + 计数 + 筛选按钮 + 新增按钮 */}
-      <div className='border-base-300 flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-1'>
-        <div className='flex items-center gap-2 text-sm'>
+      <div
+        data-entity-list-toolbar=''
+        className='border-base-300 flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-1'
+      >
+        <div className='flex min-w-0 flex-wrap items-center gap-2 text-sm'>
           <span className='font-medium'>{displayName}</span>
           {isFilterQuery && (
             <span className='badge badge-ghost badge-sm'>{t('text.3a517ca2dd', { p0: filteredCount })}</span>
           )}
+          {toolbarStart}
         </div>
         <div className='flex flex-wrap items-center gap-2'>
           {!isSelectMode && (
@@ -1184,6 +1228,7 @@ export function EntityList({
               {t('text.657d9cbf45')}
             </Button>
           )}
+          {toolbarEnd}
           {!isCreateBlocked &&
             (isSelectMode ?
               <Button className='btn btn-sm btn-outline' onClick={openCreateDialog} type='button'>

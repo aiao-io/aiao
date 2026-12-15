@@ -16,6 +16,7 @@ const bulb: CatalogProduct = { id: 'b', name: '灯泡', category: '配件', pric
 function fakeStore(
   options: {
     phase?: StorefrontPhase;
+    catalogReady?: boolean;
     syncedAt?: number | null;
     sync?: Partial<AutoSyncStatus>;
     products?: CatalogProduct[];
@@ -25,6 +26,7 @@ function fakeStore(
 ) {
   return {
     phase: signal<StorefrontPhase>(options.phase ?? 'ready'),
+    catalogReady: signal(options.catalogReady ?? true),
     catalogSyncedAt: signal(options.syncedAt === undefined ? 1 : options.syncedAt),
     sync: signal<AutoSyncStatus>({
       running: false,
@@ -75,6 +77,34 @@ describe('商品区的状态（ADMIN-US-283 AC#1、AC#4、AC#5、AC#7）', () =>
   ])('%s', async (_name, options, expected) => {
     const fixture = await render(fakeStore(options));
     expect(shownStates(fixture.nativeElement as HTMLElement)).toEqual([expected]);
+  });
+
+  it('回访时等本机首个结果，不闪载入或空态；账号还在确认时可以浏览、不能加购', async () => {
+    const store = fakeStore({ phase: 'starting', catalogReady: false });
+    const fixture = await render(store);
+    const element = fixture.nativeElement as HTMLElement;
+    expect(shownStates(element)).toEqual([]);
+    store.products.set([lamp]);
+    store.catalogReady.set(true);
+    await fixture.whenStable();
+    expect(shownStates(element)).toEqual(['table']);
+    const button = element.querySelector<HTMLButtonElement>('[data-testid="add-to-cart"]')!;
+    expect(button.disabled).toBe(true);
+    button.click();
+    expect(store.addToCart).not.toHaveBeenCalled();
+    store.phase.set('ready');
+    await fixture.whenStable();
+    expect(button.disabled).toBe(false);
+  });
+
+  it('会话先就绪也要等本机查询返回，空结果才显示空态', async () => {
+    const store = fakeStore({ catalogReady: false });
+    const fixture = await render(store);
+    const element = fixture.nativeElement as HTMLElement;
+    expect(shownStates(element)).toEqual([]);
+    store.catalogReady.set(true);
+    await fixture.whenStable();
+    expect(shownStates(element)).toEqual(['empty']);
   });
 
   it('首次打开需要联网与出错写明原因，不显示半截数据', async () => {

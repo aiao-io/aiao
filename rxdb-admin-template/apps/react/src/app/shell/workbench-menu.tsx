@@ -26,6 +26,7 @@ import {
   History,
   LayoutDashboard,
   Mail,
+  ReceiptText,
   ScrollText,
   Search,
   Shield,
@@ -114,7 +115,7 @@ const ENTITY_GROUPS: readonly {
 export function buildSpaceMenu(grants: SpaceGrants, translate?: I18n['t']): MenuNode<ReactNode>[] {
   const label = (text: string): string => translate?.(`collaboration.${text}`) ?? text;
   const domain = (key: keyof typeof domainZhMessages): string => translate?.(key) ?? domainZhMessages[key];
-  const items = (group: SpaceMenuGroup): MenuNode<ReactNode>[] => [
+  const items = (group: SpaceMenuGroup | 'catalog'): MenuNode<ReactNode>[] => [
     ...deliveredSpaceRoutes.flatMap(route =>
       route.menu?.group === group ?
         [
@@ -134,7 +135,7 @@ export function buildSpaceMenu(grants: SpaceGrants, translate?: I18n['t']): Menu
     ...SPACE_PAGES.filter(page => page.menu.group === group).map(page => ({
       id: page.menu.key,
       label: translate?.(page.menu.label) ?? page.menu.label,
-      icon: <LayoutDashboard size={16} />,
+      icon: page.menu.group === 'catalog' ? <ReceiptText size={16} /> : <LayoutDashboard size={16} />,
       route: workbenchPath(page.segment),
       testId: page.menu.key
     }))
@@ -147,7 +148,7 @@ export function buildSpaceMenu(grants: SpaceGrants, translate?: I18n['t']): Menu
   });
   // 实体组（ADMIN-US-238）：命名空间里注册的实体，各一个工作台的实体页地址；徽标是该实体在当前分支上的未推送条数（ADMIN-US-231）
   const entityGroups = ENTITY_GROUPS.flatMap((group): MenuNode<ReactNode>[] => {
-    const children = visibleEntityEntries(ENTITIES)
+    const entities = visibleEntityEntries(ENTITIES)
       .filter(entry => entry.namespace === group.namespace)
       .map(entry => ({
         id: `${SPACE_ENTITY_MENU_PREFIX}${entry.namespace}/${entry.name}`,
@@ -156,6 +157,7 @@ export function buildSpaceMenu(grants: SpaceGrants, translate?: I18n['t']): Menu
         route: workbenchPath(`entities/${entry.namespace}/${entry.name}`),
         testId: 'space-entity-nav-link'
       }));
+    const children = group.namespace === 'catalog' ? [...entities, ...items('catalog')] : entities;
     return children.length ? [{ id: group.id, label: domain(group.labelKey), expanded: true, children }] : [];
   });
   const menu: MenuNode<ReactNode>[] = [

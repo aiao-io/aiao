@@ -90,7 +90,7 @@ import {
 import { personName, shortId, timeElement } from './format.js';
 import { icon, type IconName } from './icons.js';
 import { fieldText } from './labels.js';
-import { newRequest, pickBranch } from './new-request.js';
+import { newRequest, startNewRequest } from './new-request.js';
 import { cellText, readOnlyRecords, titleOf } from './records-view.js';
 import { workbenchPath } from './space-directory.js';
 import type { SyncBranch } from './sync-workbench.js';
@@ -579,19 +579,12 @@ export class PullRequestView {
     header.append(controls);
     return header;
   }
-  /**
-   * 「新建变更请求」：先选一条能新建的分支（我名下已推送、没有进行中变更请求的，`new-request.ts`），再打开送审对话框（无需审核时是请求
-   * 合并）；送出去了或这条分支已有审核中的那一条时打开它。没有可选的分支时对话框写明原因，给出去分支页的入口。
-   */
+  /** 新建或找到已有的变更请求后，同步选中态和详情地址。 */
   private async startRequest(): Promise<void> {
-    const taskId = await pickBranch(this.controller, this.navigate);
-    if (!taskId) return;
-    const local = this.localBranch();
-    const outcome = await newRequest(this.controller, taskId, { unpushed: local?.id === taskId ? local.unpushed : 0 });
-    if (outcome.kind !== 'submitted' && outcome.kind !== 'exists') return;
-    this.show(outcome.prId);
-    // 地址直接跟上（协作:442：地址对选中态有权威，不等重绘之后的 reconcileRoute）
-    this.navigate(changeRequestPath(outcome.prId));
+    const id = await startNewRequest(this.controller, this.navigate, this.localBranch);
+    if (!id) return;
+    this.show(id);
+    this.navigate(changeRequestPath(id));
     this.render();
   }
   /**

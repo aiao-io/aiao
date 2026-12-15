@@ -108,7 +108,10 @@ describe('芯片下拉（ADMIN-US-249 阶段 B、C）', () => {
     navigate?: (path: string) => void
   ) {
     const controller = {
-      snapshot: { earlier: { tasks: true } },
+      snapshot: { earlier: { tasks: true }, tasks: [], prs: [], policy: { stages: [] } },
+      user: { id: 'me' },
+      online,
+      feature: () => ({ state: canEdit ? 'available' : 'hidden' }),
       branchMenu: vi.fn(() => [
         { id: 'b', name: '调价', state: 'local', unpushed: 2, fetched: true },
         { id: 'd', name: '丁', state: 'pushed', unpushed: 0, fetched: false },
@@ -184,6 +187,31 @@ describe('芯片下拉（ADMIN-US-249 阶段 B、C）', () => {
     menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(host.querySelector('[data-testid="branch-menu"]')).toBeNull();
     expect(document.activeElement).toBe(host.querySelector('[data-testid="branch-chip"]'));
+  });
+
+  it('分支右侧可新建变更请求，收起菜单并打开选分支对话框，关闭后焦点回到入口', async () => {
+    const navigate = vi.fn();
+    const { host, open } = withController(local, null, true, true, navigate);
+    const entry = () => host.querySelector<HTMLButtonElement>('[data-testid="branch-new-request"]')!;
+    open();
+    expect(entry()).not.toBeNull();
+    expect(host.querySelector('[data-testid="branch-chip"]')!.nextElementSibling).toBe(entry());
+    expect(entry().getAttribute('aria-label')).toBe('新建变更请求');
+    entry().focus();
+    entry().click();
+    expect(host.querySelector('[data-testid="branch-menu"]')).toBeNull();
+    const dialog = document.querySelector<HTMLElement>('[data-testid="new-request-dialog"]')!;
+    expect(dialog.textContent).toContain('请先推送本地修改，再新建变更请求。');
+    dialog.querySelector<HTMLElement>('[data-testid="dialog-close"]')!.click();
+    await vi.waitFor(() => expect(document.activeElement).toBe(entry()));
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('分支右侧入口遵循新建变更请求权限，没有导航时也不出现', () => {
+    const selector = '[data-testid="branch-new-request"]';
+    expect(withController(trunk, null, true, true, vi.fn()).host.querySelector(selector)).not.toBeNull();
+    expect(withController(local, null, false, true, vi.fn()).host.querySelector(selector)).toBeNull();
+    expect(withController(local).host.querySelector(selector)).toBeNull();
   });
 
   it('「管理分支…」在下拉底部（ADMIN-US-253 AC#1）：点了收起下拉并打开分支页；没有站内导航时不出现', () => {

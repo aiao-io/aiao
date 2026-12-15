@@ -49,6 +49,10 @@ import {
   type EntityFormData,
   type EntityInstance,
   type EntityTableRecord,
+  type EntityListDataSource,
+  projectEntityList,
+  sourceListColumns,
+  updateSourceRows,
   type FieldMetadata,
   type FilterQuery,
   type FormFieldConfig,
@@ -166,6 +170,8 @@ const props = withDefaults(
   defineProps<{
     /** 实体命名空间 */
     namespace: string;
+    /** 独立投影的读写与历史来源。 */
+    dataSource?: EntityListDataSource;
     /** 实体名 */
     name: string;
     /** 操作列最大宽度；初始宽度随按钮内容自动计算。 */
@@ -198,6 +204,7 @@ const props = withDefaults(
     alreadyLinkedIds?: Set<string>;
   }>(),
   {
+    dataSource: undefined,
     actionsMaxWidth: undefined,
     initialFilter: undefined,
     parentRelationName: undefined,
@@ -320,7 +327,7 @@ const buildListOptions = (key: string, metadata: EntityMetadata) => {
   };
 };
 
-for (const cls of rxdb.config.entities) {
+for (const cls of props.dataSource ? [] : rxdb.config.entities) {
   const meta = getEntityMetadata(cls);
   const key = `${meta.namespace}:${meta.name}`;
   const resource = useInfiniteScroll(
@@ -330,7 +337,7 @@ for (const cls of rxdb.config.entities) {
   scrollListMap.set(key, resource);
 }
 
-const currentList = computed(() => scrollListMap.get(entityKey.value));
+const currentList = computed(() => (props.dataSource ? undefined : scrollListMap.get(entityKey.value)));
 
 const instances = computed<EntityInstance[]>(() => {
   const list = currentList.value;
@@ -345,7 +352,7 @@ watch(
   hasDrafts => dirtyTracker.setSource('drafts', hasDrafts)
 );
 
-const entityCls = computed(() => entityClsMap.get(entityKey.value));
+const entityCls = computed(() => (props.dataSource ? undefined : entityClsMap.get(entityKey.value)));
 
 /** 授权快照（US-029）：规则形式的新增、编辑、删除按它逐行派生，变化时不刷新页面即生效 */
 const grants = shallowRef(rxdb.grants.snapshot);
@@ -399,13 +406,15 @@ const vHistory =
     redo: async () => undefined
   } satisfies HistoryLike);
 
-const undoCount = ref(0);
-const redoCount = ref(0);
+const databaseUndo = ref(0);
+const undoCount = computed(() => (props.dataSource ? (props.dataSource.history?.undoCount ?? 0) : databaseUndo.value));
+const databaseRedo = ref(0);
+const redoCount = computed(() => (props.dataSource ? (props.dataSource.history?.redoCount ?? 0) : databaseRedo.value));
 const undoBarrier = shallowRef<ObservedValueOf<HistoryScopeAPI['undoBarrier$']>>(null);
 const redoBarrier = shallowRef<ObservedValueOf<HistoryScopeAPI['redoBarrier$']>>(null);
 watchEffect(onCleanup => {
-  const sub = vHistory.undoCount$.subscribe(n => (undoCount.value = n));
-  const sub2 = vHistory.redoCount$.subscribe(n => (redoCount.value = n));
+  const sub = vHistory.undoCount$.subscribe(n => (databaseUndo.value = n));
+  const sub2 = vHistory.redoCount$.subscribe(n => (databaseRedo.value = n));
   const sub3 = vHistory.undoBarrier$.subscribe(value => (undoBarrier.value = value));
   const sub4 = vHistory.redoBarrier$.subscribe(value => (redoBarrier.value = value));
   onCleanup(() => {
@@ -418,8 +427,12 @@ watchEffect(onCleanup => {
 
 const canUndo = computed(() => undoCount.value > 0);
 const canRedo = computed(() => redoCount.value > 0);
-const undoHint = computed(() => (canUndo.value ? null : describeHistoryBarrier('undo', undoBarrier.value, modelI18n)));
-const redoHint = computed(() => (canRedo.value ? null : describeHistoryBarrier('redo', redoBarrier.value, modelI18n)));
+const undoHint = computed(() =>
+  props.dataSource || canUndo.value ? null : describeHistoryBarrier('undo', undoBarrier.value, modelI18n)
+);
+const redoHint = computed(() =>
+  props.dataSource || canRedo.value ? null : describeHistoryBarrier('redo', redoBarrier.value, modelI18n)
+);
 
 // ── Columns cache（每实体一次） ───────────────────────────────────────
 const columnsCache = computed(() => {
@@ -465,7 +478,9 @@ const loadMore = computed(() => {
 
 const $isFilterQuery = computed(() => filterQuery.value.rules.length > 0);
 const isQueryActive = computed(() => filterQuery.value.rules.length > 0);
-const filteredCount = computed(() => instances.value.length + localDraftItems.value.length);
+const filteredCount = computed(() =>
+  props.dataSource ? sourceTableRecords.value.length : instances.value.length + localDraftItems.value.length
+);
 
 const isInitialLoading = computed(() => {
   const list = currentList.value;
@@ -478,6 +493,7 @@ const isLoadingMore = computed(() => {
 });
 
 const displayName = computed(() => {
+  if (props.dataSource) return props.dataSource.displayName;
   const cls = entityCls.value;
   if (!cls) return props.name;
   const meta = localizeEntityMetadata(getEntityMetadata(cls), modelI18n);
@@ -485,11 +501,14 @@ const displayName = computed(() => {
 });
 
 /** 当前实体不接受从列表新增：`create` 只许系统写，或已在祖先创建链路中（循环创建检测） */
-const isCreateBlocked = computed(
-  () => capabilities.value?.canCreate === false || props.creationChain.includes(entityKey.value)
+const isCreateBlocked = computed(() =>
+  props.dataSource ?
+    !props.dataSource.create
+  : capabilities.value?.canCreate === false || props.creationChain.includes(entityKey.value)
 );
 
 const queryBuilderFields = computed<FieldMetadata[]>(() => {
+  if (props.dataSource) return [...props.dataSource.fields];
   const cls = entityCls.value;
   if (!cls) return [];
   return organizeFields(
@@ -532,6 +551,8 @@ const rowDragEnabled = computed(() => {
 });
 
 const sourceTableRecords = computed<EntityTableRecord[]>(() => {
+  if (props.dataSource)
+    return projectEntityList(props.dataSource, viewState.value, filterQuery.value, props.fixedQuery);
   // 不可编辑的行（`update` 只许系统写，或规则形式而这一行的作用域上没有所需权限）交给现成的 `_readonly`
   // 行守卫挡住编辑与粘贴，详情走 view 模式；删除另由操作列按行判定。草稿尚未落库，仍可编辑
   const readonlyIds = readonlyRowIds.value;
@@ -552,6 +573,7 @@ const sourceTableRecords = computed<EntityTableRecord[]>(() => {
 });
 
 const baseTableColumns = computed<ColumnsDefine>(() => {
+  if (props.dataSource) return sourceListColumns(props.dataSource, modelI18n);
   // 未注册实体无元数据可派生，不给删除
   const base = columnsCache.value.get(entityKey.value) ?? [
     actionsColumn(t('common.actions'), t('common.delete'), () => false, t('common.view'))
@@ -589,6 +611,8 @@ const createFormFieldConfigs = computed<FormFieldConfig[]>(() => {
 
 // shallowRef：对话框数据含 EntityMetadata（不可配置 Map 属性），深响应式会破坏核心契约
 defineSlots<{
+  toolbarStart?(): unknown;
+  toolbarEnd?(): unknown;
   relationFieldAction?(context: RelationFieldActionContext): unknown;
 }>();
 
@@ -687,16 +711,19 @@ const onCellChanged = (event: CellChangeEvent): void => {
 };
 
 const undo = (): void => {
+  if (props.dataSource) return props.dataSource.history?.undo();
   void vHistory.undo();
 };
 
 const redo = (): void => {
+  if (props.dataSource) return props.dataSource.history?.redo();
   void vHistory.redo();
 };
 
 const onIconClicked = async (event: { name: string; record: EntityTableRecord }): Promise<void> => {
   if (event.name === 'view-action') {
     emit('viewEntity', event.record);
+    if (props.dataSource) return props.dataSource.view(String(event.record['id']));
     openViewDialog(event.record);
     return;
   }
@@ -743,9 +770,15 @@ const confirmDelete = async (): Promise<void> => {
   }
 
   const inst = instances.value.find(i => i.id === id);
-  if (!inst) return;
+  const source = props.dataSource;
   try {
-    await inst.remove();
+    if (source) {
+      if (!source.remove || !source.canDelete?.(id)) return;
+      await source.remove(id);
+    } else {
+      if (!inst) return;
+      await inst.remove();
+    }
     afterRowRemoved();
   } catch (e) {
     // 确认弹层已关：存储层拒绝的原因（如仍被引用时外键 RESTRICT）留在列表上
@@ -781,6 +814,7 @@ const onBatchUpdated = (mutations: BatchChangeItem[]): void => {
 
 const openCreateDialog = (): void => {
   if (isCreateBlocked.value) return;
+  if (props.dataSource) return props.dataSource.create?.();
 
   const fields = createFormFieldConfigs.value;
   const cls = entityCls.value;
@@ -1001,6 +1035,13 @@ const handleCreateSubmit = async (data: EntityFormData): Promise<void> => {
 };
 
 const enqueue = (recordId: string, changes: Record<string, unknown>): void => {
+  if (props.dataSource) {
+    void updateSourceRows(props.dataSource, [{ recordId, changes }]).catch(error => {
+      deleteError.value = errorMessage(error);
+      queryTableRef.value?.restoreRecords();
+    });
+    return;
+  }
   const key = `${entityKey.value}:${recordId}`;
   const current = pendingChanges.get(key);
   const records = instances.value;
@@ -1160,16 +1201,20 @@ defineExpose({
     </div>
 
     <!-- 顶栏：实体名称 + 计数 + 筛选按钮 + 新增按钮 -->
-    <div class="border-base-300 flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-1">
-      <div class="flex items-center gap-2 text-sm">
+    <div
+      data-entity-list-toolbar
+      class="border-base-300 flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-1"
+    >
+      <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
         <span class="font-medium">{{ displayName }}</span>
         <span
           v-if="$isFilterQuery"
           class="badge badge-ghost badge-sm"
           >{{ t('text.3a517ca2dd', { p0: filteredCount }) }}</span
         >
+        <slot name="toolbarStart" />
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <template v-if="!isSelectMode">
           <!-- Undo / Redo -->
           <Button
@@ -1295,6 +1340,7 @@ defineExpose({
           />
           {{ t('text.657d9cbf45') }}
         </Button>
+        <slot name="toolbarEnd" />
         <Button
           v-if="!isCreateBlocked && isSelectMode"
           class="btn btn-sm btn-outline"

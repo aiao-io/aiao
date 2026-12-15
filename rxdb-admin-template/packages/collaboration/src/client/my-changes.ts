@@ -8,9 +8,9 @@
  * 有需要处理的条目时上面是需要处理（标题与数量、条目卡片与最近一个动作的结果，没有条目时整块不出现），下面是左右两栏。左栏上方是
  * 「修改」「历史」两个页签（`role="tablist"`，方向键切换，当前页签写在地址的路径里：`/my-changes` 是修改，`/my-changes/history` 是历史，
  * 2026-12-11 用户要求页签用路径，外壳页签栏里两者共用一个页签）：修改页签是筛选栏（筛选框，右边依次是「放弃修改」与树形 / 列表切换）、
- * 按实体分类的记录清单（没有「N 项修改」表头，条数看页签与侧栏上的徽标）与底部的推送框（推送说明与按钮，与顶栏同一个判定）；历史页签是待拉取的版本（`my-changes-history.ts`，取代单独的历史页）。
+ * 按实体分类的记录清单（没有「N 项修改」表头，条数看页签与侧栏上的徽标）与底部的推送框（推送说明与按钮，与顶栏同一个判定）；历史页签是当前分支的版本与待拉取的版本（`my-changes-history.ts`，取代单独的历史页）。
  * 右栏是选中那一行的详情：修改页签是字段的改前与改后，详情顶部最右边是「查看这个版本的完整数据」与「隐藏相同项」开关（2026-12-11 用户拍板），
- * 没有修改时是「没有未推送的修改」与建议的下一步；历史页签是版本详情或两个版本的对比。两个页签的改动清单（分类）与记录详情是同一份组件
+ * 没有修改时是「没有未推送的修改」与建议的下一步；历史页签是选中版本的详情。两个页签的改动清单（分类）与记录详情是同一份组件
  * （`my-changes-list.ts`、`my-changes-detail.ts`）。
  * 外壳的移动端判定为真时只有一栏：先列表，点一行进入详情，详情上有返回列表的入口，返回后焦点回到那一行；列表与详情不同屏，
  * 「隐藏相同项」改在筛选栏里（全部收起之后没有记录可点，开关不能只放在详情里）。
@@ -78,6 +78,7 @@ import {
   historyDetail,
   historyList,
   historyTabState,
+  historyTimeline,
   type HistoryTab,
   type HistoryTabState,
   type MyChangesHistorySource
@@ -250,7 +251,7 @@ interface PageView {
   changesRead: boolean;
   incoming: IncomingVersions | null;
   incomingRead: boolean;
-  /** 历史页签的选中、勾选与对比 */
+  /** 历史页签的选择与定位 */
   history: HistoryTabState;
   detailOpen: boolean;
   /** 修改清单的状态：视图（树形按实体分类、或列表，记在本机）、选中的记录、光标与折叠着的实体（与历史页签里改动清单同一份组件） */
@@ -373,7 +374,13 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     const focus = focusKeyIn(root);
     const narrow = compact();
     root.dataset['tab'] = view.tab;
-    root.className = narrow ? 'flex min-w-0 flex-col' : 'flex h-full min-h-[32rem] min-w-0 flex-col';
+    const splitHistory = !narrow && view.tab === 'history';
+    root.className =
+      narrow ? 'flex min-w-0 flex-col'
+      : splitHistory ? 'flex h-full min-h-0 min-w-0 flex-col overflow-hidden'
+      : 'flex h-full min-h-[32rem] min-w-0 flex-col';
+    sidebarList.classList.toggle('overscroll-y-contain', splitHistory);
+    main.classList.toggle('overscroll-y-contain', splitHistory);
     const attention = embedded ? null : attentionView(state);
     top.replaceChildren(...(attention ? [attention] : []));
     columns.className =
@@ -1248,8 +1255,15 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
   };
 
   // —— 历史页签 ——
-  /** 历史页签（`my-changes-history.ts`）：当前分支的版本在左栏，选中版本的详情或对比在右栏。 */
+  let historyBranch: string | undefined;
+  /** 当前分支的版本在左栏，选中版本的详情在右栏。 */
   const renderHistory = (state: SyncWorkbenchState) => {
+    const branch = controller.task?.context.taskId;
+    if (branch && historyBranch && historyBranch !== branch) {
+      view.history = historyTabState();
+      view.detailOpen = false;
+    }
+    if (branch) historyBranch = branch;
     const tab = historyTab(state);
     if (!compact()) tab.state.selected ??= firstVersion(tab);
     const panel = tabPanel(id, 'history', 'flex min-w-0 flex-col');
@@ -1265,6 +1279,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
   const historyTab = (state: SyncWorkbenchState): HistoryTab => ({
     source: controller,
     state: view.history,
+    timeline: historyTimeline(controller, view.incoming),
     sync: state,
     incoming: view.incoming,
     incomingRead: view.incomingRead,
@@ -1462,6 +1477,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
       controller.snapshot?.head,
       controller.localMainHead(),
       controller.online,
+      task?.context.taskId,
       task?.remoteHead,
       remote
     ]);

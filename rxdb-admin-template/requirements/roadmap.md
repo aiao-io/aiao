@@ -213,6 +213,7 @@ ADMIN-US-267 在 ADMIN-US-246、ADMIN-US-247 交付与 ADMIN-US-268 收窄后的
 3. [ADMIN-US-283](stories/collaboration/ADMIN-US-283-visitor-public-catalog-page.md) 用户端应用：独立的 Angular 应用、一个页面，访客看公开商品，内容自动更新，前置 282。
 4. [ADMIN-US-284](stories/collaboration/ADMIN-US-284-direct-write-orders.md) 订单服务端优先：订单与订单项只经服务端命令写入，本机照常离线操作，前置 281，可以与 282、283 并行。
 5. [ADMIN-US-287](stories/collaboration/ADMIN-US-287-admin-order-management.md) 管理端订单管理：订单的状态与处理备注，成员按状态筛选并处理用户下的订单；订单不分分支，前置 284。
+   - [ADMIN-US-289](stories/collaboration/ADMIN-US-289-orders-entity-list.md) 三端订单库以数据源接入标准实体列表，前置 287。
 6. [ADMIN-US-285](stories/collaboration/ADMIN-US-285-storefront-login-cart.md) 用户端的登录与购物车：购物车直写在用户的个人分区，跨设备自动同步，前置 283。
 7. [ADMIN-US-286](stories/collaboration/ADMIN-US-286-storefront-checkout-my-orders.md) 用户下单（离线也能发起）、订单进工作台、处理结果回到用户端，带管理端三端各配用户端的全流程串联用例，前置 285 与 287。
 8. [ADMIN-US-288](stories/collaboration/ADMIN-US-288-storefront-scoped-auto-sync.md) 用户端按时机选同步范围：只改了购物车时这一轮只同步购物车，一次加购的平台请求从 25 / 28 次降到 16 / 18 次，前置 285 与 286。来自 Supabase 第二轮标准化讨论稿第 5 节的建议 1；建议 2～4 改公共包，另立平台故事。

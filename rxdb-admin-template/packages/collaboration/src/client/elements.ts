@@ -1,5 +1,6 @@
 import type { UiDialogElement } from '@ui-sdk/web/dialog';
 import type { UiSelectElement } from '@ui-sdk/web/select';
+import { createToaster } from '@ui-sdk/web/toast';
 import { makeFloating } from './floating-dialog.js';
 import { icon, type IconName } from './icons.js';
 import { tx } from './translate.js';
@@ -615,6 +616,36 @@ export function alert(content: string | HTMLElement, tone: AlertTone = 'info', d
   if (dismiss)
     node.append(button('关闭提示', dismiss, false, { tone: 'ghost', icon: 'x', iconOnly: true, size: 'xs' }));
   return node;
+}
+
+/** 工作台右上角的短提示。提示区独立于随路由重绘的页面，由 ui-sdk 管理倒计时与读屏播报。 */
+export function workbenchToasts() {
+  const toast = createToaster();
+  const region = uiPart('ui-toast-region', 'pointer-events-none px-3 pt-3');
+  region.toaster = toast;
+  region.setAttribute('side', 'top');
+  region.setAttribute('align', 'end');
+  region.setAttribute('aria-label', tx('通知'));
+  const template = element('template');
+  const item = uiPart(
+    'ui-toast',
+    'group/toast pointer-events-auto mb-2 flex max-w-sm items-start gap-2.5 rounded-box border border-base-300 bg-base-100 px-4 py-3 text-sm text-base-content shadow-lg'
+  );
+  const close = uiPart('ui-toast-close');
+  const dismiss = element('button', '', 'btn btn-ghost btn-square btn-xs');
+  dismiss.type = 'button';
+  dismiss.setAttribute('aria-label', tx('关闭提示'));
+  dismiss.append(icon('x', 'size-3.5'));
+  close.append(dismiss);
+  item.append(
+    icon('circle-check', 'mt-0.5 hidden size-5 text-success group-data-[type=success]/toast:block'),
+    icon('triangle-alert', 'mt-0.5 hidden size-5 text-warning group-data-[type=warning]/toast:block'),
+    uiPart('ui-toast-title', 'min-w-0 flex-1 break-words leading-6'),
+    close
+  );
+  template.content.append(item);
+  region.append(template);
+  return { region, toast };
 }
 
 /** 内容正在按需加载时的占位；加载完成后控制器触发重绘，由真实内容替换。 */

@@ -39,11 +39,12 @@ export interface PublicConfigSource {
   readonly online: () => boolean;
 }
 
-/** 公开配置的形状：两个字段都是非空字符串才算。缓存值来自本机存储，服务的答复也可能来自没配好的部署，都不能直接信任。 */
+/** 访客库按项目地址的 origin 隔离，缓存与服务返回的地址都要能解析。 */
 export function publicConfigOf(value: unknown): PublicConfig | null {
   if (typeof value !== 'object' || value === null) return null;
   const { supabaseUrl, supabaseKey } = value as Record<keyof PublicConfig, unknown>;
-  if (typeof supabaseUrl !== 'string' || typeof supabaseKey !== 'string' || !supabaseUrl || !supabaseKey) return null;
+  if (typeof supabaseUrl !== 'string' || typeof supabaseKey !== 'string' || !supabaseKey) return null;
+  if (!URL.canParse(supabaseUrl) || !['http:', 'https:'].includes(new URL(supabaseUrl).protocol)) return null;
   return { supabaseUrl, supabaseKey };
 }
 
@@ -56,7 +57,7 @@ function parsed(raw: string): unknown {
 }
 
 /** 本机缓存的公开配置；损坏或形状不对的缓存值清掉，按没有缓存处理。 */
-function cached(source: PublicConfigSource): PublicConfig | null {
+export function cachedPublicConfig(source: PublicConfigSource): PublicConfig | null {
   const raw = source.storage.getItem(source.cacheKey);
   if (raw === null) return null;
   const config = publicConfigOf(parsed(raw));
@@ -65,7 +66,7 @@ function cached(source: PublicConfigSource): PublicConfig | null {
 }
 
 function cachedOrFirstOpen(source: PublicConfigSource): PublicConfig {
-  const config = cached(source);
+  const config = cachedPublicConfig(source);
   if (!config) throw new PublicConfigError('first-open-offline', 'The public configuration has never been read here.');
   return config;
 }
@@ -78,22 +79,29 @@ function cachedOrFirstOpen(source: PublicConfigSource): PublicConfig {
  * 页面写明首次打开需要联网（AC#5）。服务答复了但内容不对（部署没配好）时报 `misconfigured`，不拿缓存掩盖。
  *
  * @param source - 地址、缓存与网络
+ * @param local - 已用于打开本地访客库的配置，刷新时只允许同项目更新密钥
  * @returns 公开配置
  * @throws {@link PublicConfigError}
  */
-export async function loadPublicConfig(source: PublicConfigSource): Promise<PublicConfig> {
-  if (!source.online()) return cachedOrFirstOpen(source);
+export async function loadPublicConfig(
+  source: PublicConfigSource,
+  local: PublicConfig | null = null
+): Promise<PublicConfig> {
+  const offlineConfig = () => local ?? cachedOrFirstOpen(source);
+  if (!source.online()) return offlineConfig();
   let response: Pick<Response, 'ok' | 'status' | 'json'>;
   try {
     response = await source.fetch(source.path);
   } catch {
-    return cachedOrFirstOpen(source);
+    return offlineConfig();
   }
   // 网关或服务暂时不可用（5xx）与断网同样处理：用上次读到的那份
-  if (response.status >= 500) return cachedOrFirstOpen(source);
+  if (response.status >= 500) return offlineConfig();
   const config = response.ok ? publicConfigOf(await response.json().catch(() => null)) : null;
   if (!config)
     throw new PublicConfigError('misconfigured', `The public configuration is missing (${response.status}).`);
+  if (local && new URL(config.supabaseUrl).origin !== new URL(local.supabaseUrl).origin)
+    throw new PublicConfigError('misconfigured', 'The public configuration belongs to a different project.');
   source.storage.setItem(source.cacheKey, JSON.stringify(config));
   return config;
 }

@@ -129,10 +129,6 @@ export async function mergeChange(page: Page, branch: string, edit: () => Promis
 
 // ---------------------------------------------------------------- 管理端：订单页
 
-/** 订单页里一张订单的列表行（按订单号）。 */
-export const orderRow = (page: Page, number: string): Locator =>
-  page.getByTestId('orders-row').filter({ has: page.getByTestId('orders-open').filter({ hasText: number }) });
-
 /** 经侧栏「订单」进入订单页，等订单库打开。 */
 export async function openOrders(page: Page): Promise<void> {
   await enterWorkbench(page);

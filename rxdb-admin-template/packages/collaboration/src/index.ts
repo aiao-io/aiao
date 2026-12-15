@@ -32,8 +32,15 @@ export {
   orderDatabaseOptions,
   type OrderDatabaseFactory
 } from './client/order-database.js';
-export { AdminOrder, AdminOrderItem, AdminOrderOperation, ORDER_ENTITIES } from './client/order-entities.js';
+export {
+  AdminOrder,
+  AdminOrderItem,
+  AdminOrderOperation,
+  ORDER_ENTITIES,
+  ORDER_MODEL
+} from './client/order-entities.js';
 export { mountOrderPage, type OrderPageOptions, type OrderPageWorkbench } from './client/order-view.js';
+export { createPageSlot } from './client/page-slot.js';
 // 工作台路由（ADMIN-US-237）：三端工作台布局把地址交给协作界面
 export { SpaceRouteBridge } from './client/space-route.js';
 export {

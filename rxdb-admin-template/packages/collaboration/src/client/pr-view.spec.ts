@@ -3443,6 +3443,28 @@ describe('变更请求列表页（D-33，照 GitHub 的 /pulls）', () => {
     expect(value.calls).not.toContain('load-pr:pr');
   });
 
+  it('当前分支只有本地修改时，提示先推送，点「去推送」打开我的修改，不发送命令', async () => {
+    const value = list({ local: () => ({ id: 'local', unpushed: 2 }) });
+    testid(value.draw(), 'pulls-new')!.click();
+    const dialog = part('new-request-dialog')!;
+    expect(dialog.querySelector('p')?.textContent).toBe('请先推送本地修改，再新建变更请求。');
+    expect(part('new-request-branch')).toBeNull();
+    [...dialog.querySelectorAll('button')].find(node => node.textContent === '去推送')!.click();
+    await flush();
+    expect(value.navigate).toHaveBeenCalledWith('/my-changes');
+    expect(value.run).not.toHaveBeenCalled();
+    expect(part('new-request-dialog')).toBeNull();
+  });
+
+  it('没有可选分支也没有本地修改时，说明分支条件，不提示选择空列表', () => {
+    const value = list();
+    testid(value.draw(), 'pulls-new')!.click();
+    expect(part('new-request-dialog')!.querySelector('p')?.textContent).toBe(
+      '暂无可选分支。只能选择已推送且未在审核中的分支。'
+    );
+    part('dialog-close')!.click();
+  });
+
   it('「新建变更请求」：先选我名下能新建的分支，再打开送审对话框，送出去了打开新的那一条；没有可选的分支时写明并给出去分支页的入口', async () => {
     const value = list({ status: 'closed', stages: stagesFor('review') });
     testid(value.draw(), 'pulls-new')!.click();
@@ -3464,11 +3486,11 @@ describe('变更请求列表页（D-33，照 GitHub 的 /pulls）', () => {
     const created = (value.run.mock.calls[0]![0] as { id: string }).id;
     await vi.waitFor(() => expect(value.view.selected).toBe(created));
     // 分支上有审核中的变更请求：没有可选的分支，写明原因；「打开分支页」去分支页
-    const busy = list({ stages: stagesFor('review') });
+    const busy = list({ stages: stagesFor('review'), local: () => ({ id: 't', unpushed: 1 }) });
     testid(busy.draw(), 'pulls-new')!.click();
     await vi.waitFor(() => expect(part('new-request-dialog')).not.toBeNull());
     expect(part('new-request-branch')).toBeNull();
-    expect(part('new-request-dialog')!.textContent).toContain('你名下没有可以新建变更请求的分支');
+    expect(part('new-request-dialog')!.querySelector('p')?.textContent).toBe('当前分支已有审核中的变更请求。');
     [...part('new-request-dialog')!.querySelectorAll('button')]
       .find(node => node.textContent === '打开分支页')!
       .click();

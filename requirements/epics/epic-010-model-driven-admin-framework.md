@@ -54,6 +54,7 @@ epic-001~006 按产品能力分组。本 Epic 是
 - [US-547 实体表单的写入冲突：保存被拒时保留输入，按字段并排给出原值、当前值与我的修改](../stories/domain/US-547-entity-form-write-conflict.md) (High)
 - [US-548 实体表单、查询构造器与表格编辑器的输入控件换成 ui-sdk：日期、时间、数字、颜色](../stories/domain/US-548-model-inputs-ui-sdk.md) (Medium)
 - [US-549 三端 Admin 外壳的菜单、锁屏、命令面板、偏好抽屉与设置控件换成 ui-sdk](../stories/domain/US-549-admin-shell-ui-sdk.md) (Medium)
+- [US-550 三端 EntityList 接入独立数据库的模型数据源](../stories/domain/US-550-entity-list-data-source.md) (High)
 
 ## 列表视图扩展
 

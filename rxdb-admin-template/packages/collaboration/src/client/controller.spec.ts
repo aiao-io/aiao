@@ -2499,6 +2499,35 @@ describe('commit history pages', () => {
     expect(controller.commitHistory({ prId: 'pr' })).toEqual({ commits: [], hasEarlier: false });
     expect(request).not.toHaveBeenCalled();
   });
+  it('本机历史只读当前分支已确认的版本和分叉点之前的主干，离线只读缓存', async () => {
+    const { controller } = await setup();
+    const request = vi
+      .spyOn(controller.reader, 'history')
+      .mockImplementation(async (_, range) => page([range.head], null));
+    const branch = { local: 'branch' } as const;
+    const main = { local: 'main' } as const;
+    controller.task = { ...controller.task!, remoteHead: 'x2', base: 'v1', localHead: 'unconfirmed' };
+    vi.spyOn(controller, 'localMainHead').mockReturnValue('v2');
+    controller.online = false;
+    expect(controller.commitHistory(branch)).toBeUndefined();
+    expect(request).not.toHaveBeenCalled();
+    controller.online = true;
+    await vi.waitFor(() => expect(ids(controller, branch)).toEqual(['x2']));
+    await vi.waitFor(() => expect(ids(controller, main)).toEqual(['v1']));
+    expect(request.mock.calls.map(call => call[1])).toEqual([
+      { head: 'x2', until: 'v1' },
+      { head: 'v1', until: root }
+    ]);
+    controller.online = false;
+    expect(ids(controller, branch)).toEqual(['x2']);
+    controller.task = { ...controller.task, nameSource: 'unnamed' };
+    expect(ids(controller, branch)).toEqual([]);
+    expect(controller.commitHistory(main)).toBeUndefined();
+    expect(request).toHaveBeenCalledTimes(2);
+    controller.online = true;
+    await vi.waitFor(() => expect(ids(controller, main)).toEqual(['v2']));
+    expect(request).toHaveBeenLastCalledWith(controller.workspace, { head: 'v2', until: root }, {});
+  });
   it('reads the first page of the shared history once, announces it and keys it by the summary head', async () => {
     const { controller } = await setup();
     publish(controller, summary => {

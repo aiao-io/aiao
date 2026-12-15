@@ -40,13 +40,15 @@ describe('侧栏菜单上的未推送条数（ADMIN-US-231）', () => {
     const entities = menu.flatMap(node =>
       ['space-assets', 'space-planning', 'space-catalog'].includes(node.id) ? (node.children ?? []) : []
     );
+    expect(entities.at(-1)?.id).toBe('space-orders');
     expect(entities.map(node => pushableBadgeOf(node.id))).toEqual([
       { entity: 'assets/Asset' },
       { entity: 'assets/AssetCategory' },
       { entity: 'assets/AssetEvent' },
       { entity: 'planning/Milestone' },
       { entity: 'planning/Project' },
-      { entity: 'catalog/CatalogItem' }
+      { entity: 'catalog/CatalogItem' },
+      undefined
     ]);
     const unbadged = [
       'space-changes',

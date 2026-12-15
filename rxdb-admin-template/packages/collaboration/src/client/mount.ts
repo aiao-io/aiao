@@ -24,7 +24,8 @@ import {
   emptyState,
   modalActions,
   sameChildren,
-  userElement
+  userElement,
+  workbenchToasts
 } from './elements.js';
 import { entityPageNotes } from './entity-notes.js';
 import { FormDrafts } from './form-drafts.js';
@@ -257,7 +258,8 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
   body.append(aside, main);
   frame.append(top, alerts, body);
   host.className = 'collaboration page-host group overflow-auto';
-  host.replaceChildren(frame);
+  const { region, toast } = workbenchToasts();
+  host.replaceChildren(frame, region);
   let busy = 0;
   let disposed = false;
   let offlineFailed = false;
@@ -753,6 +755,7 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     const context = JSON.stringify([controller.user?.id, controller.workspace?.teamId, controller.workspace?.appId]);
     if (context !== renderedContext) {
       renderedContext = context;
+      toast.dismiss();
       // 换了账号或工作台：上一个上下文的选中态作废，按地址重新取
       prs.selected = null;
       prs.selectedRecord = null;
@@ -1109,7 +1112,11 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     if (notice) list.push(notice);
     if (schema.newer !== null) list.push(schemaReloadPrompt(reloadPage));
     if (controller.followed !== null) list.push(followedNotice(controller.followed));
-    if (controller.message) list.push(messageNotice());
+    if (controller.messageDisplay === 'toast') {
+      const { message, messageTone } = controller;
+      controller.notify('');
+      toast[messageTone](tx(message), { duration: messageTone === 'warning' ? 8000 : 3000 });
+    } else if (controller.message) list.push(messageNotice());
     return list;
   }
   /**
@@ -1528,6 +1535,7 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     unregisterUnsaved();
     unsaved.close();
     closeModals();
+    toast.dismiss();
     host.replaceChildren();
   };
 }

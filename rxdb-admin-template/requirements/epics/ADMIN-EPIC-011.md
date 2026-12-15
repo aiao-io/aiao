@@ -34,6 +34,7 @@ ADMIN-US-281、ADMIN-US-282、ADMIN-US-284、ADMIN-US-285、ADMIN-US-286 与 ADM
 - [x] 登录的普通用户在用户端有购物车：直写在自己的个人分区，跨设备自动同步（[ADMIN-US-285](../stories/collaboration/ADMIN-US-285-storefront-login-cart.md)）
 - [x] 用户下单（离线也能发起），订单进工作台由成员处理，结果自动回到用户端；管理端三端各配用户端跑通同一份全流程用例（[ADMIN-US-286](../stories/collaboration/ADMIN-US-286-storefront-checkout-my-orders.md)）
 - [x] 用户端只改了购物车时这一轮只同步购物车，一次加购的平台请求从 25 / 28 次降到 16 / 18 次（普通用户 / 有一个工作台的成员）；补跑合并期间的全部时机，联网恢复不再丢掉重连（[ADMIN-US-288](../stories/collaboration/ADMIN-US-288-storefront-scoped-auto-sync.md)）
+- [x] 独立订单库使用三端标准实体列表，保留订单操作与历史隔离（[ADMIN-US-289](../stories/collaboration/ADMIN-US-289-orders-entity-list.md)）
 
 ## 故事
 
@@ -44,6 +45,7 @@ ADMIN-US-281、ADMIN-US-282、ADMIN-US-284、ADMIN-US-285、ADMIN-US-286 与 ADM
 - [ADMIN-US-283 用户端应用：一个 Angular 页面，不登录就能看公开商品，内容自动更新](../stories/collaboration/ADMIN-US-283-visitor-public-catalog-page.md) (Medium)
 - [ADMIN-US-284 订单服务端优先：订单与订单项只经服务端命令写入，本机照常离线操作](../stories/collaboration/ADMIN-US-284-direct-write-orders.md) (Medium)
 - [ADMIN-US-287 管理端订单管理：成员处理用户下的订单，订单不分分支](../stories/collaboration/ADMIN-US-287-admin-order-management.md) (Medium)
+- [ADMIN-US-289 独立订单库复用资产页的实体管理交互](../stories/collaboration/ADMIN-US-289-orders-entity-list.md) (High)
 - [ADMIN-US-285 用户端登录与购物车：普通用户的购物车直写在个人分区，跨设备自动同步](../stories/collaboration/ADMIN-US-285-storefront-login-cart.md) (Medium)
 - [ADMIN-US-286 用户端下单与我的订单：结算是服务端命令、离线也能发起，订单进工作台由成员处理，结果自动回到用户端](../stories/collaboration/ADMIN-US-286-storefront-checkout-my-orders.md) (Medium)
 - [ADMIN-US-288 用户端按时机选同步范围：只改了购物车时这一轮只同步购物车](../stories/collaboration/ADMIN-US-288-storefront-scoped-auto-sync.md) (Medium)

@@ -324,6 +324,15 @@
       "dataImpact": "新建副本、上限与下单记录表；副本可由工作台的用户订单重建",
       "rollback": "可以回滚，已有的用户订单留在工作台：在一个事务里执行 `DROP FUNCTION IF EXISTS public.storefront_place_order, public.storefront_cancel_order, admin_private.storefront_caller, admin_private.checkout_reject, admin_private.checkout_prior, admin_private.checkout_product, admin_private.my_order_items, admin_private.my_order_in_sync, admin_private.mask_email; DROP TABLE IF EXISTS public.storefront_my_orders, admin_private.checkout_limits, admin_private.checkout_placements; DROP SEQUENCE IF EXISTS admin_private.customer_order_number; CREATE OR REPLACE FUNCTION admin_private.order_changed(p_order_id uuid) RETURNS void LANGUAGE plpgsql SET search_path = '' AS $$ BEGIN RETURN; END $$; DELETE FROM public.rxdb_sync_entity WHERE namespace = 'public' AND entity = 'MyOrder';`（订单变化的钩子换回 202612130284 的空版本）。rxdb_caller_can_edit() 的覆盖留着：它只让订单副本的变更历史不对用户开放，其余交回平台默认，副本删掉之后留下的历史照样看不到处理订单的成员。登记要一起删，否则重新部署时重建的表没有日志触发器，登记的辅助步骤报偏差、整个安装步骤停在这里。重新部署时 ensure_sync_registration 按「没登记过」重新登记，平台的登记函数随之删掉这个实体的旧日志；已经拉取过的副本留着旧行，直到这些行再有变化",
       "forwardFix": "函数都是 CREATE OR REPLACE，修正后重跑安装步骤即可；副本偏离时重跑安装步骤即按差集修复"
+    },
+    {
+      "name": "202612140288_order_emails.sql",
+      "summary": "订单页按订单标识查询当前用户邮箱，服务端校验工作台的 read 与 manage 权限",
+      "reversible": true,
+      "previousRelease": "兼容：旧客户端继续使用订单副本中的脱敏邮箱",
+      "dataImpact": "只增加读取函数，不修改数据，不向同步日志写入完整邮箱",
+      "rollback": "执行 `DROP FUNCTION IF EXISTS public.admin_order_emails(text, text, uuid[]);`",
+      "forwardFix": "修正函数后重跑安装步骤"
     }
   ]
 }

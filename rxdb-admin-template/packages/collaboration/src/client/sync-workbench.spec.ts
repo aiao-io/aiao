@@ -3106,7 +3106,7 @@ describe('主动作与送审（ADMIN-US-262 步骤二）', () => {
       expectedSource: 'remote-head'
     });
     expect(outcome).toEqual({ kind: 'submitted', prId: command['id'], conflictCount: 0, checkCount: 0 });
-    expect(controller.notify).toHaveBeenCalledWith('已送审，变更请求进入审核中', 'success');
+    expect(controller.notify).toHaveBeenCalledWith('已送审，变更请求进入审核中', 'success', 'toast');
     expect(workbench.state.round).toBe(0);
     expect(controller.commitConfirmed).not.toHaveBeenCalled();
   });
@@ -3141,6 +3141,15 @@ describe('主动作与送审（ADMIN-US-262 步骤二）', () => {
     expect(controller.run.mock.calls[0][0]).toMatchObject({ type: 'submit', expectedSource: 'pushed-head' });
   });
 
+  it('请求合并成功时只发一次短提示，不在页头留下审核中状态', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await onPushedBranch(controller, [], { protection: 'none' });
+    expect(await workbench.submit()).toMatchObject({ kind: 'submitted' });
+    expect(controller.notify).toHaveBeenCalledExactlyOnceWith('已请求合并，变更请求进入审核中', 'success', 'toast');
+  });
+
   it('有冲突或检查不通过照样送审成功：提示写明合并预览里的冲突数与检查数（AC#3）；无需审核时说法是请求合并（AC#4）', async () => {
     const { workbench, controllers, confirmSubmit } = setup();
     workbench.controller();
@@ -3152,7 +3161,8 @@ describe('主动作与送审（ADMIN-US-262 步骤二）', () => {
     expect(outcome).toMatchObject({ kind: 'submitted', conflictCount: 1, checkCount: 2 });
     expect(controller.notify).toHaveBeenCalledWith(
       '已请求合并，变更请求进入审核中。合并预览有 1 处冲突、2 项检查不通过：可以先讨论，处理完才能批准与合并',
-      'warning'
+      'warning',
+      'toast'
     );
   });
 

@@ -256,7 +256,7 @@ class FakeController extends EventTarget {
   expired = false;
   /** 本机的待确认请求（ADMIN-US-232） */
   requests: PendingRequest[] = [];
-  /** 历史页签的本分支与主干两组（ADMIN-US-258）：各位置已读到的版本历史，键是 `shared` 或 `task:<分支>`。 */
+  /** 历史页签上已读到的本分支与主干版本。 */
   histories = new Map<string, { commits: CommitSummary[]; hasEarlier: boolean }>();
   contents = new Map<string, unknown>();
   /** 功能权限（恢复到此版本，ADMIN-US-242）：缺省有编辑权 */
@@ -268,9 +268,8 @@ class FakeController extends EventTarget {
   pendingRequests() {
     return this.requests;
   }
-  commitHistory(branch: { branch: 'shared' } | { taskId: string } | { prId: string }) {
-    const key = 'taskId' in branch ? `task:${branch.taskId}` : 'shared';
-    return this.histories.get(key) ?? { commits: [], hasEarlier: false };
+  commitHistory(branch: { local: 'branch' | 'main' }) {
+    return this.histories.get(branch.local) ?? { commits: [], hasEarlier: false };
   }
   versionFacts(commits: CommitSummary[]) {
     return new Map(commits.map(commit => [commit.id, { records: 1, origin: null }]));
@@ -905,7 +904,7 @@ describe('照 GitHub Desktop 的一页（2026-12-08）', () => {
       }
     });
     await vi.waitFor(() => expect(page.q('history-detail')?.dataset['versionId']).toBe('m1'));
-    expect(page.q('history-outside')?.textContent).toBe('这个版本不在当前分支的历史里');
+    await vi.waitFor(() => expect(page.q('history-outside')?.textContent).toBe('这个版本不在当前分支的历史里'));
     expect(page.all('history-row')).toHaveLength(0);
     expect(page.all('my-changes-history-group')).toHaveLength(0);
     window.history.replaceState(null, '', '/my-changes/history?version=m2');
@@ -943,7 +942,7 @@ describe('照 GitHub Desktop 的一页（2026-12-08）', () => {
     page.go('history', '?version=m1');
     await vi.waitFor(() => expect(page.q('history-detail')?.dataset['versionId']).toBe('m1'));
     expect(page.q('my-changes')?.dataset['tab']).toBe('history');
-    expect(page.q('history-outside')?.textContent).toBe('这个版本不在当前分支的历史里');
+    await vi.waitFor(() => expect(page.q('history-outside')?.textContent).toBe('这个版本不在当前分支的历史里'));
     // 再换一个版本：详情跟着换
     page.go('history', '?version=m2');
     await vi.waitFor(() => expect(page.q('history-detail')?.dataset['versionId']).toBe('m2'));
@@ -966,7 +965,7 @@ describe('页签（AC#2）', () => {
     expect(selectTab).toHaveBeenCalledWith('history');
     expect(q('my-changes')?.dataset['tab']).toBe('history');
     expect(document.activeElement?.getAttribute('data-tab')).toBe('history');
-    expect(q('my-changes-incoming')).not.toBeNull();
+    expect(q('history-page')).not.toBeNull();
     expect(myChangesPath('history')).toBe('/my-changes/history');
     expect(myChangesPath('changes')).toBe('/my-changes');
     expect(myChangesTabOf('/my-changes/history')).toBe('history');
@@ -1054,8 +1053,7 @@ describe('历史页签：待拉取与最近活动（AC#5、AC#7）', () => {
     const detail = q('my-changes-detail')!;
     expect(detail.textContent).toContain('合并：丙');
     expect(detail.querySelector('code')?.title).toBe('m1');
-    expect(q('history-outside')?.textContent).toBe('这个版本不在当前分支的历史里');
-    // 不再列本分支与主干的本地版本（2026-12-11 起）
+    await vi.waitFor(() => expect(q('history-outside')?.textContent).toBe('这个版本不在当前分支的历史里'));
     expect(all('my-changes-history-group')).toHaveLength(0);
     expect(all('history-row')).toHaveLength(0);
     // 本机主干头那个版本的恢复入口停用（这就是最新版本）；合并版本可以查看变更请求
@@ -1063,50 +1061,36 @@ describe('历史页签：待拉取与最近活动（AC#5、AC#7）', () => {
     expect(q('history-open-request')).not.toBeNull();
   });
 
-  it('停在「主干」与分支仅在此设备时都只有待拉取的一组（2026-12-11 起不列本分支与主干的版本）', async () => {
-    const trunk = setup({
+  it('已同步时默认选中最新版本，点旧版本查看详情，切换分支后跟随新分支', async () => {
+    const page = setup({
       tab: 'history',
       scene: { pullable: 0 },
       controller: controller => {
-        controller.task = {
-          context: { taskId: 'task-1' },
-          remoteHead: 'x',
-          unpushed: 0,
-          saved: 0,
-          nameSource: 'unnamed'
-        };
+        controller.histories.set('main', {
+          commits: [version('m2', 'merge', 'Merge 乙'), version('m1', 'merge', 'Merge 甲')],
+          hasEarlier: false
+        });
       }
     });
-    await trunk.settle();
-    expect(trunk.all('my-changes-history-group')).toHaveLength(0);
-    expect(trunk.all('history-row')).toHaveLength(0);
-    trunk.dispose();
-    const local = setup({
-      tab: 'history',
-      scene: { pullable: 0 },
-      controller: controller => {
-        controller.task = {
-          context: { taskId: 'task-1' },
-          remoteHead: 'x',
-          unpushed: 0,
-          saved: 1,
-          name: '调价',
-          nameSource: 'user',
-          registered: false
-        };
-      }
-    });
-    await local.settle();
-    expect(local.all('my-changes-history-group')).toHaveLength(0);
-    expect(local.q('my-changes-history-local')).toBeNull();
+    await page.settle();
+    expect(page.q('my-changes-incoming')).toBeNull();
+    expect(page.q('history-detail')?.dataset['versionId']).toBe('m2');
+    page.all('history-row')[1].click();
+    expect(page.q('history-detail')?.dataset['versionId']).toBe('m1');
+    expect(page.q('history-outside')).toBeNull();
+    page.controller.task = { ...page.controller.task!, context: { taskId: 'task-2' } };
+    page.controller.histories.set('branch', { commits: [version('x1', 'normal', '分支修改')], hasEarlier: false });
+    page.controller.changed();
+    await page.settle();
+    expect(page.q('history-detail')?.dataset['versionId']).toBe('x1');
   });
 
-  it('没有待拉取的版本：只留组标题，不写检查时间与「已是最新」（AC#5）', async () => {
+  it('没有待拉取的版本和历史时提示当前分支还没有版本（AC#5）', async () => {
     const { q, settle } = setup({ tab: 'history', scene: { pullable: 0 } });
     await settle();
     expect(q('my-changes-up-to-date')).toBeNull();
-    expect(q('my-changes-incoming-checked-at')).toBeNull();
-    expect(q('my-changes-incoming')?.textContent).toContain('待拉取的版本');
+    expect(q('my-changes-incoming')).toBeNull();
+    expect(q('history-empty')?.textContent).toBe('这条分支还没有版本');
   });
 });
 

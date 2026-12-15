@@ -520,7 +520,6 @@
             </p>
             <div class="links">
               <a href="{{ REACT_URL }}/" rel="noreferrer" target="_blank">工作台 ↗</a>
-              <a href="{{ REACT_URL }}/local" rel="noreferrer" target="_blank">本机数据 ↗</a>
               <code>{{ REACT_URL }}</code>
             </div>
           </article>
@@ -535,7 +534,6 @@
             </p>
             <div class="links">
               <a href="{{ ANGULAR_URL }}/" rel="noreferrer" target="_blank">工作台 ↗</a>
-              <a href="{{ ANGULAR_URL }}/local" rel="noreferrer" target="_blank">本机数据 ↗</a>
               <code>{{ ANGULAR_URL }}</code>
             </div>
           </article>
@@ -547,7 +545,6 @@
             <p>Vite 开发服务器，与 React 同一份代理与离线外壳配置。</p>
             <div class="links">
               <a href="{{ VUE_URL }}/" rel="noreferrer" target="_blank">工作台 ↗</a>
-              <a href="{{ VUE_URL }}/local" rel="noreferrer" target="_blank">本机数据 ↗</a>
               <code>{{ VUE_URL }}</code>
             </div>
           </article>
@@ -621,7 +618,6 @@
             任意邮箱都能收到验证码（收件箱按 @
             前的部分分），但只有工作台的成员能进入工作台，其他账号登录后看到「还不是成员」页。
           </li>
-          <li>首页、实体页与 Dashboard 等匿名工作台不需要登录，数据只在当前浏览器。</li>
         </ul>
       </section>
 
@@ -961,8 +957,7 @@
           </li>
           <li>
             <strong>数据在哪里</strong>
-            本机数据（未同步，/local）在浏览器的 sqlite-wasm + IndexedDB，清站点数据即重置；工作台的数据在
-            PostgreSQL，清空用「清空数据重来」。
+            共享工作台的数据保存在 PostgreSQL 中。要清空本地栈数据，请使用「清空数据重来」命令。
           </li>
           <li>
             <strong>改了数据模式</strong>

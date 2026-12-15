@@ -57,7 +57,7 @@ import {
 } from './audit-timeline.js';
 import type { BranchUpdateResult, UpdatePlan, UpdateProblem } from './branch-update.js';
 import { carryBlocker, type CarryProblem } from './carry.js';
-import { CommitHistory, type HistoryBranch, type HistoryView } from './commit-history.js';
+import { CommitHistory, type HistoryBranch, type HistoryView, type RemoteHistoryBranch } from './commit-history.js';
 import { clearConflictDrafts } from './conflict-plan.js';
 import { ContentCache } from './content-cache.js';
 import { clearWorkbenchStorage, workbenchDropper } from './device-copy.js';
@@ -644,6 +644,8 @@ export class CollaborationController extends EventTarget {
   message = '';
   /** 最近一条提示的语气：界面据此选提示条的图标与颜色。 */
   messageTone: MessageTone = 'info';
+  /** 短提示交给界面显示一次，页内提示保留到关闭或被替换。 */
+  messageDisplay: 'inline' | 'toast' = 'inline';
   /** 最近一条失败提示的技术详情（错误码与原始消息，默认折叠，ADMIN-US-232）；协作错误与其余提示为 null。 */
   messageDetail: { readonly code: string; readonly raw: string } | null = null;
   /**
@@ -759,7 +761,8 @@ export class CollaborationController extends EventTarget {
     this.dispatchEvent(new Event('change'));
   }
   /** 设置提示与语气（不派发 `change`，调用方随后重绘）；传空串即清除提示。 */
-  notify(message: string, tone: MessageTone = 'info'): void {
+  notify(message: string, tone: MessageTone = 'info', display: 'inline' | 'toast' = 'inline'): void {
+    this.messageDisplay = display;
     this.message = message;
     this.messageTone = tone;
     this.messageDetail = null;
@@ -2474,18 +2477,19 @@ export class CollaborationController extends EventTarget {
    */
   commitHistory(branch: HistoryBranch): HistoryView | undefined {
     const head = this.historyHead(branch);
-    return head === undefined ? undefined : this.history.peek(branch, head);
+    return head === undefined ? undefined : this.history.peek(branch, head, this.online);
   }
   /**
-   * {@link CollaborationController.commitHistory} 的可等待版本：用户动作要用历史里的数据时用（恢复确认框要数「这个版本之后」有几个版本，历史页签
-   * 不列已拉取的版本、没有页面替它先把主干历史读好）。命中立即交回；未命中等第一页读完。还没有摘要、PR 不在摘要里、读取失败或被重置时为 undefined。
+   * {@link CollaborationController.commitHistory} 的可等待版本：恢复确认框用云端主干历史计算目标之后的版本数。
+   * 命中立即交回；未命中等第一页读完。还没有摘要、PR 不在摘要里、读取失败或被重置时为 undefined。
    *
    * @param branch - 分支
    * @returns 已加载的提交（从新到旧）与是否还有更早的
    */
   async loadCommitHistory(branch: HistoryBranch): Promise<HistoryView | undefined> {
     const head = this.historyHead(branch);
-    return head === undefined ? undefined : this.history.load(branch, head);
+    if (head === undefined) return undefined;
+    return this.online ? this.history.load(branch, head) : this.history.peek(branch, head, false);
   }
   /**
    * 历史行的两项（ADMIN-US-258）：每个版本改了几条记录、来自哪条分支（合并预览 → 变更请求 → 分支）。同步读取，没读过的在后台按一批读，读完
@@ -2517,7 +2521,12 @@ export class CollaborationController extends EventTarget {
    * @param newer - 较晚的版本
    * @param limit - 内容不同的记录数上限（缺省为单个版本的上限）
    */
-  async compareVersions(branch: HistoryBranch, older: string, newer: string, limit?: number): Promise<VersionDiff> {
+  async compareVersions(
+    branch: RemoteHistoryBranch,
+    older: string,
+    newer: string,
+    limit?: number
+  ): Promise<VersionDiff> {
     demand(this.online, 'offline', '当前离线：联网后再试，离线时不会发出请求');
     const shared = this.sharedBranch();
     const range = 'branch' in branch ? undefined : this.historyRange(branch);
@@ -2528,7 +2537,7 @@ export class CollaborationController extends EventTarget {
   /** 读取分支历史的下一页并接在已加载的提交后面；读取期间头变化或团队切换时丢弃这一页。失败时抛出，由用户操作再试。 */
   async loadEarlierCommits(branch: HistoryBranch): Promise<void> {
     const head = this.historyHead(branch);
-    if (head) await this.history.loadEarlier(branch, head);
+    if (head && this.online) await this.history.loadEarlier(branch, head);
   }
   /** 等待提交内容加载完成；失败时抛出，用户操作可以再试。 */
   loadCommit(id: string): Promise<CommitContent> {
@@ -3143,6 +3152,14 @@ export class CollaborationController extends EventTarget {
     const data = this.snapshot;
     if (!data) return undefined;
     if ('branch' in branch) return { head: data.head, until: data.root };
+    if ('local' in branch) {
+      const task = this.task?.nameSource === 'unnamed' ? null : this.task;
+      const base = task ? task.base : this.localMainHead();
+      if (!base) return undefined;
+      return branch.local === 'main' ?
+          { head: base, until: data.root }
+        : { head: task?.remoteHead ?? base, until: base };
+    }
     const taskId = 'taskId' in branch ? branch.taskId : data.prs.find(item => item.id === branch.prId)?.taskId;
     const task = data.tasks.find(item => item.id === taskId) ?? (taskId ? this.listedBranches.get(taskId) : undefined);
     return task ? { head: task.head, until: task.base } : undefined;

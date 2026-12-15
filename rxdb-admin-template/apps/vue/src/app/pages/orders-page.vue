@@ -1,20 +1,29 @@
 <script setup lang="ts">
-/**
- * 订单页（ADMIN-US-284、ADMIN-US-287）：登记进工作台的自定义页面（`space-pages.ts`，段名 `orders`）。内容由协作包的
- * `mountOrderPage()` 渲染（三端同一份 DOM，文案与 testid 一致），本组件只给出宿主元素、订单库工厂、工作台与会话。
- */
-import { defaultSyncWorkbench, mountOrderPage } from '@rxdb-admin-template/collaboration';
+/** 独立订单库的本机投影使用工作台标准实体列表。 */
+import type { EntityListDataSource } from '@aiao/rxdb-model';
+import { EntityList } from '@aiao/rxdb-model-vue';
+import { createPageSlot, defaultSyncWorkbench, mountOrderPage } from '@rxdb-admin-template/collaboration';
 import { authSession } from '@rxdb-admin-template/collaboration/auth';
-import { onMounted, onUnmounted, useTemplateRef } from 'vue';
+import { onMounted, onUnmounted, shallowRef, useTemplateRef, watchEffect } from 'vue';
 import { createOrderDatabase } from '../rxdb/order-database';
 import { workbenchShell } from '../shell/workbench-shell';
 
+const toolbar = createPageSlot();
+const toolbarHost = useTemplateRef<HTMLElement>('toolbarHost');
+watchEffect(onCleanup => {
+  if (toolbarHost.value) onCleanup(toolbar.attach(toolbarHost.value));
+});
+const source = shallowRef<EntityListDataSource | null>(null);
 const host = useTemplateRef<HTMLDivElement>('host');
 let dispose: (() => void) | undefined;
 onMounted(() => {
   if (!host.value) return;
   dispose = mountOrderPage(host.value, {
     createOrderDatabase,
+    toolbar,
+    onSource: data => {
+      source.value = data;
+    },
     workbench: defaultSyncWorkbench(),
     session: authSession(),
     translate: (key, values) => workbenchShell.i18n.t(key, values),
@@ -28,9 +37,28 @@ onUnmounted(() => dispose?.());
 </script>
 
 <template>
-  <div
-    ref="host"
-    class="page-host min-h-0 flex-1 overflow-auto"
-    data-testid="orders-host"
-  />
+  <section
+    class="page-host grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] overflow-hidden"
+    data-testid="orders-page"
+  >
+    <div
+      ref="host"
+      class="contents"
+      data-testid="orders-host"
+    />
+    <div
+      v-if="source"
+      class="col-start-1 row-start-2 min-h-0 min-w-0"
+      data-testid="orders-grid"
+      ><EntityList
+        namespace="public"
+        name="AdminOrder"
+        :data-source="source"
+        ><template #toolbarStart
+          ><span
+            ref="toolbarHost"
+            class="contents"
+        /></template> </EntityList
+    ></div>
+  </section>
 </template>

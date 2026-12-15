@@ -24,7 +24,7 @@ import {
   type UserDatabase
 } from './data/databases';
 import { prepareStorefrontShell } from './data/offline-shell';
-import { loadPublicConfig, PublicConfigError, type PublicConfig } from './data/public-config';
+import { cachedPublicConfig, loadPublicConfig, PublicConfigError, type PublicConfig } from './data/public-config';
 import { createStorefrontSession, createVisitorSession, loginFailureOf, type LoginFailure } from './data/session';
 import { cartRowId } from './model/cart-row-id';
 import { cartView, type CartRow, type CatalogProduct } from './model/cart-view';
@@ -135,8 +135,7 @@ const recordOf = (operation: PendingOperation): OperationRecord => ({
  * 调它的动作。
  *
  * @remarks
- * - 启动：读公开配置（离线时用缓存）→ 打开访客库的本地部分（离线可看）→ 启动登录会话（离线时沿用本机记录）→ 登录了就打开这个
- *   身份的用户库 → 开始自动同步，并注册离线外壳。
+ * - 回访时用缓存配置打开本机访客库，商品直接展示。并行刷新配置，确认项目后再恢复登录会话、打开用户库和启动同步。
  * - 自动同步的一轮：访客库拉取公开商品；登录了另先拉取购物车、再推送购物车（被拒的给一句提示，本机已回到云端的状态）、按顺序提交
  *   待提交的下单与取消、拉取个人分区，最后清掉已生效的操作。只改了购物车时这一轮只同步购物车（ADMIN-US-288，见 `#round`）。
  *   页面没有任何同步入口。
@@ -144,6 +143,7 @@ const recordOf = (operation: PendingOperation): OperationRecord => ({
  */
 @Injectable({ providedIn: 'root' })
 export class Storefront {
+  #destroyed = false;
   #visitor?: RxDB;
   #session?: SupabaseSession;
   #user?: OpenUser;
@@ -175,6 +175,8 @@ export class Storefront {
   readonly phase = signal<StorefrontPhase>('starting');
   /** 公开商品（访客库）。 */
   readonly products = signal<readonly CatalogProduct[]>([]);
+  /** 本机查询已返回首个结果，空数组此时才代表没有商品。 */
+  readonly catalogReady = signal(false);
   /** 公开商品的内容时间（最近一次成功同步）；这台设备上从没同步过时为 null。 */
   readonly catalogSyncedAt = signal<number | null>(readNumber(storageKeys.catalogSyncedAt));
   /** 自动同步的状态。 */
@@ -209,7 +211,7 @@ export class Storefront {
       this.cartRows(),
       new Map(this.products().map(product => [product.id, product])),
       this.#pendingLines(),
-      this.catalogSyncedAt() !== null,
+      this.catalogReady() && this.catalogSyncedAt() !== null,
       this.knownNames()
     )
   );
@@ -232,19 +234,14 @@ export class Storefront {
    * （ADMIN-US-283 AC#5）。
    */
   async start(): Promise<void> {
-    const config = await this.#loadConfig();
-    if (!config) return;
-    const visitorSession = createVisitorSession(config, appConfig.storagePrefix);
-    this.#visitor = createVisitorDatabase(appConfig.visitorDbName, config, async () => {
-      await visitorSession.start();
-      return visitorSession.client;
-    });
-    await this.#visitor.connect(LOCAL_ADAPTER);
-    this.#watchCatalog(this.#visitor);
+    const config = await this.#openCatalog();
+    if (!config || this.#destroyed) return;
     this.#session = createStorefrontSession(config, appConfig.storagePrefix);
     const snapshot = await this.#session.start();
+    if (this.#destroyed) return;
     if (snapshot.status === 'signed-in' && snapshot.user?.email && snapshot.identity)
       await this.#openUser(asUuid(snapshot.user.id), snapshot.user.email, snapshot.identity);
+    if (this.#destroyed) return;
     // 身份变了（这一页或别的页登录、退出、换号）：整页重新载入，按新身份打开它自己的库
     this.#subscriptions.push(this.#session.identityChange$.subscribe(() => location.reload()));
     this.#autoSync = new AutoSync(round => this.#round(round), {
@@ -456,6 +453,7 @@ export class Storefront {
 
   /** 释放（页面卸载）。 */
   destroy(): void {
+    this.#destroyed = true;
     this.#cancelStartRetry?.();
     this.#autoSync?.stop();
     for (const subscription of [...this.#subscriptions.splice(0), ...this.#userSubscriptions.splice(0)])
@@ -463,17 +461,24 @@ export class Storefront {
     this.#session?.dispose();
   }
 
-  /** 读公开配置；读不到时写明阶段，首次打开却连不上的另挂上重试（ADMIN-US-283 AC#5）。 */
-  async #loadConfig(): Promise<PublicConfig | null> {
+  /** 已同步过的本机库与公开配置并行读取，首次打开才等配置返回后建库。 */
+  async #openCatalog(): Promise<PublicConfig | null> {
     try {
-      return await loadPublicConfig({
+      const source = {
         path: appConfig.configPath,
         cacheKey: storageKeys.config,
-        fetch: path => fetch(path, { headers: { accept: 'application/json' } }),
+        fetch: (path: string) => fetch(path, { headers: { accept: 'application/json' } }),
         storage: localStorage,
         online: () => navigator.onLine
-      });
+      };
+      const cached = this.catalogSyncedAt() === null ? null : cachedPublicConfig(source);
+      const current = loadPublicConfig(source, cached);
+      const local = cached ?? (await current);
+      if (this.#destroyed) return null;
+      const [config] = await Promise.all([current, this.#openVisitor(local, current)]);
+      return config;
     } catch (error) {
+      if (this.#destroyed) return null;
       if (!(error instanceof PublicConfigError)) {
         console.error(error);
         this.phase.set('misconfigured');
@@ -483,6 +488,18 @@ export class Storefront {
       if (error.reason === 'first-open-offline') this.#retryStartLater();
       return null;
     }
+  }
+
+  async #openVisitor(local: PublicConfig, current: Promise<PublicConfig>): Promise<void> {
+    const visitor = createVisitorDatabase(appConfig.visitorDbName, local, async () => {
+      const session = createVisitorSession(await current, appConfig.storagePrefix);
+      await session.start();
+      return session.client;
+    });
+    await visitor.connect(LOCAL_ADAPTER);
+    if (this.#destroyed || this.phase() === 'misconfigured') return;
+    this.#visitor = visitor;
+    this.#watchCatalog(visitor);
   }
 
   /**
@@ -509,6 +526,7 @@ export class Storefront {
     const name = session.databaseName(appConfig.userDbName, { maxBytes: SQLITE_WASM_IDB_MAX_DATABASE_NAME_BYTES });
     const database = createUserDatabase(name, identity, async () => session.client);
     await database.rxdb.connect(LOCAL_ADAPTER);
+    if (this.#destroyed) return;
     this.#user = { ...database, name, identity, userId, email };
     this.account.set({ id: userId, email });
     this.#watchUser(this.#user);
@@ -528,6 +546,7 @@ export class Storefront {
             price: Number(item.price)
           }));
           this.products.set(products);
+          this.catalogReady.set(true);
           this.#remember(products);
         })
     );

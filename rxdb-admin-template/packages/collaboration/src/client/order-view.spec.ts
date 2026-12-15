@@ -1,3 +1,4 @@
+import { createListViewState, projectEntityList, updateSourceRows, type EntityListDataSource } from '@aiao/rxdb-model';
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { collaborationEnMessages } from '../messages.js';
@@ -5,6 +6,7 @@ import { orderCopyKey } from './order-copy.js';
 import type { OrderDatabase } from './order-database.js';
 import { mountOrderPage } from './order-view.js';
 import { FakeOrderServer, MemoryOrderStore, testUuid } from './order.testing.js';
+import { createPageSlot, pageStatusSlot } from './page-slot.js';
 import type { AuthSession } from './session.js';
 import { focusOpenForm, registerSpaceUnsavedSink } from './space-leave.js';
 import type { SpaceLocks } from './space-lock.js';
@@ -12,11 +14,22 @@ import { useTranslation } from './translate.js';
 import { disposeUiSdkDom, installUiSdkDom } from './ui-sdk-dom.testing.js';
 
 /**
- * 订单页（ADMIN-US-284、ADMIN-US-287）：三端共用的原生 DOM。列表、筛选与待处理的用户订单数，详情与处理备注的可见提示，按权限与状态
+ * 订单页（ADMIN-US-284、ADMIN-US-287）：三端共用的订单数据源。列表、筛选与待处理的用户订单数，详情与处理备注的可见提示，按权限与状态
  * 显隐的入口，推送与拉取的常驻说明、离线与无权时的呈现，本机记录的未推送条数，表单的未保存输入报给工作台。
  */
 let window: Window;
+let currentSource: EntityListDataSource | null;
+const source = () => currentSource!;
+const rowOf = (id: string) => source().records.find(record => record.id === id)!;
+const open = async (id: string) => {
+  source().view(id);
+  await settle();
+};
+const onSource = (value: EntityListDataSource | null) => {
+  currentSource = value;
+};
 beforeEach(async () => {
+  currentSource = null;
   window = new Window({ url: 'https://app.example/orders' });
   await installUiSdkDom(window);
   vi.stubGlobal('document', window.document);
@@ -24,6 +37,7 @@ beforeEach(async () => {
   vi.stubGlobal('localStorage', window.localStorage);
 });
 afterEach(async () => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   useTranslation(undefined);
   await disposeUiSdkDom();
@@ -91,6 +105,7 @@ function fakeLocks() {
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 const query = (testid: string) => document.querySelector<HTMLElement>(`[data-testid="${testid}"]`);
+const savedToast = () => document.querySelector('ui-toast-region[data-side="top"][data-align="end"] ui-toast');
 const all = (testid: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid="${testid}"]`)];
 
 async function mount(
@@ -102,6 +117,7 @@ async function mount(
     workbench?: TestWorkbench;
     translate?: (key: string, values: Record<string, string>) => string;
     wait?: boolean;
+    emails?: (ids: readonly string[]) => Promise<ReadonlyMap<string, string>>;
   } = {}
 ) {
   const server = options.server ?? new FakeOrderServer();
@@ -110,21 +126,36 @@ async function mount(
   const session = options.session ?? new TestSession();
   const { locks, held } = fakeLocks();
   const host = document.createElement('div');
-  document.body.append(host);
+  const tools = document.createElement('div');
+  const footer = document.createElement('div');
+  const toolbar = createPageSlot();
+  const releaseTools = toolbar.attach(tools);
+  const releaseStatus = pageStatusSlot.attach(footer);
+  document.body.append(host, tools, footer);
   const opened = vi.fn(async () => Object.assign(store, { scope: {}, rxdb: {} }) as unknown as OrderDatabase);
   const workbench = options.workbench ?? new TestWorkbench();
-  const unmount = mountOrderPage(host, {
+  const dispose = mountOrderPage(host, {
+    toolbar,
+    onSource,
     createOrderDatabase: vi.fn(),
     workbench,
     session: session as unknown as AuthSession,
     storage: options.storage ?? localStorage,
     locks,
     open: opened,
+    readEmails: options.emails,
     send: command => server.send(command),
     ...(options.translate && { translate: options.translate })
   });
-  if (options.wait !== false) await vi.waitFor(() => expect(query('orders-loading')).toBeNull());
-  return { server, store, session, host, unmount, opened, held, workbench };
+  const unmount = () => {
+    dispose();
+    releaseTools();
+    releaseStatus();
+  };
+  const mounted = { server, store, session, host, tools, footer, unmount, opened, held, workbench };
+  if (options.wait === false) return mounted;
+  await vi.waitFor(() => expect(query('orders-loading')).toBeNull());
+  return mounted;
 }
 
 const click = async (node: HTMLElement | null) => {
@@ -140,20 +171,72 @@ const type = (node: HTMLElement | null, value: string) => {
 };
 
 describe('订单页的入口与说明（ADMIN-US-284 AC#1、AC#13）', () => {
+  it('页面在首次异步打开之前卸载，不再创建订单库', async () => {
+    const opened = vi.fn();
+    const unmount = mountOrderPage(document.createElement('div'), {
+      onSource,
+      toolbar: createPageSlot(),
+      createOrderDatabase: vi.fn(),
+      workbench: new TestWorkbench(),
+      session: new TestSession() as unknown as AuthSession,
+      open: opened
+    });
+    unmount();
+    await settle();
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it('操作放在列表顶栏，计数只进工作台状态栏，无权时两处清空', async () => {
+    const { tools, footer, store, workbench } = await mount();
+    expect(tools.contains(query('orders-push'))).toBe(true);
+    expect(tools.contains(query('orders-pull'))).toBe(true);
+    expect(footer.contains(query('orders-pending-customers'))).toBe(true);
+    expect(footer.contains(query('orders-unpushed'))).toBe(true);
+    expect(footer.querySelector('button')).toBeNull();
+    store.setPullable(3);
+    expect(footer.contains(query('orders-pullable'))).toBe(true);
+    workbench.set({ permissions: [] });
+    expect(footer.childElementCount).toBe(0);
+    expect(tools.childElementCount).toBe(0);
+  });
+
   it('推送与拉取订单两个入口，旁边常驻「直接生效，不经变更请求」；页面自己显示未推送的条数', async () => {
     const { held } = await mount();
-    expect(query('orders-page')!.querySelector('h1')!.textContent).toBe('订单');
+    expect(source().displayName).toBe('订单');
     expect(query('orders-push')!.textContent).toContain('推送订单');
     expect(query('orders-pull')!.textContent).toContain('拉取订单');
     expect(query('orders-direct-hint')!.textContent).toBe('直接生效，不经变更请求');
     expect(query('orders-unpushed')!.dataset['count']).toBe('0');
-    expect(query('orders-empty')!.textContent).toBe('还没有订单');
+    expect(source().records).toHaveLength(0);
     expect(held).toEqual([`admin-collaboration-space-open:${JSON.stringify(['editor', 'team', 'app'])}`]);
+  });
+
+  it('保存提示只在右上角出现，连续保存不叠加，重绘不续期，未推送计数常驻', async () => {
+    const { host, session, unmount } = await mount();
+    await createOrder('T-1');
+    expect(savedToast()?.textContent).toBe('订单修改已保存到本机，推送后生效');
+    expect(query('orders-unpushed-hint')).toBeNull();
+    expect(host.firstElementChild?.textContent).not.toContain('订单修改已保存到本机');
+    await createOrder('T-2');
+    expect(host.querySelectorAll('ui-toast')).toHaveLength(1);
+    vi.useFakeTimers();
+    source().create!();
+    type(query('orders-form-number'), 'T-3');
+    query('orders-form-save')!.click();
+    await vi.advanceTimersByTimeAsync(2000);
+    session.changed();
+    expect(savedToast()).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(1100);
+    session.changed();
+    expect(savedToast()).toBeNull();
+    expect(query('orders-unpushed')!.dataset['count']).toBe('3');
+    unmount();
+    expect(document.querySelector('ui-toast-region')).toBeNull();
   });
 
   it('新增一张带两条订单项的订单：标为未推送、只在此设备，条数与本机记录随之变化；推送之后写明已生效的个数', async () => {
     const { server } = await mount();
-    await click(query('orders-create'));
+    source().create!();
     const form = query('orders-form') as HTMLDialogElement;
     expect(form.open).toBe(true);
     type(query('orders-form-number'), 'A-100');
@@ -168,9 +251,7 @@ describe('订单页的入口与说明（ADMIN-US-284 AC#1、AC#13）', () => {
     type(prices[1], '20');
     await click(query('orders-form-save'));
     expect(query('orders-form')).toBeNull();
-    const row = query('orders-row')!;
-    expect(row.dataset).toMatchObject({ marker: 'unpushed', status: 'pending', source: 'member' });
-    expect(query('orders-marker')!.textContent).toBe('未推送，只在此设备');
+    expect(source().records[0]).toMatchObject({ marker: '未推送，只在此设备', status: '待处理', source: '成员' });
     expect(query('orders-unpushed')!.dataset['count']).toBe('1');
     expect(query('orders-detail-facts')!.textContent).toContain('合计 30.00');
     expect(all('orders-detail-item')).toHaveLength(2);
@@ -185,16 +266,32 @@ describe('订单页的入口与说明（ADMIN-US-284 AC#1、AC#13）', () => {
     await click(query('orders-push'));
     expect(query('orders-summary')!.dataset).toMatchObject({ applied: '1', rejected: '0', unconfirmed: '0' });
     expect(query('orders-summary')!.textContent).toContain('已生效 1 个，被拒 0 个，结果待确认 0 个');
-    expect(query('orders-row')!.dataset['marker']).toBe('applied');
+    expect(source().records[0]['marker']).toBe('已生效，待拉取');
     expect(server.orders.size).toBe(1);
   });
 
   it('表单格式不对时写明原因、不记操作', async () => {
     const { store } = await mount();
-    await click(query('orders-create'));
+    source().create!();
     await click(query('orders-form-save'));
     expect(query('orders-form-error')!.textContent).toBe('订单号不能为空');
     expect(store.operations).toHaveLength(0);
+  });
+
+  it('新增订单按模型设置输入类型、数值下界与必填约束，空单价不能当成零', async () => {
+    const { store } = await mount();
+    source().create!();
+    type(query('orders-form-number'), 'M-2');
+    await click(query('orders-form-item-add'));
+    type(query('orders-form-item-name'), '台灯');
+    expect(query('orders-form-amount')).toMatchObject({ type: 'number', min: '0', required: true });
+    expect(query('orders-form-item-quantity')).toMatchObject({ type: 'number', min: '1', step: '1' });
+    await click(query('orders-form-save'));
+    expect(store.operations).toHaveLength(0);
+    expect(query('orders-form-error')!.textContent).toContain('单价');
+    type(query('orders-form-item-price'), '0');
+    await click(query('orders-form-save'));
+    expect(store.operations).toHaveLength(1);
   });
 
   it('有待拉取的变更时写明条数，拉取之前列表不自行变化（AC#2）', async () => {
@@ -204,22 +301,24 @@ describe('订单页的入口与说明（ADMIN-US-284 AC#1、AC#13）', () => {
     store.setPullable(2);
     await settle();
     expect(query('orders-pullable')!.dataset['count']).toBe('2');
-    expect(query('orders-row')).toBeNull();
+    expect(source().records).toHaveLength(0);
     await click(query('orders-pull'));
     expect(query('orders-pullable')).toBeNull();
-    expect(all('orders-row').map(row => row.textContent)).toEqual([expect.stringContaining('R-1')]);
+    expect(source().records.map(row => row['number'])).toEqual(['R-1']);
   });
 
   it('撤销与重做只作用在未推送的操作上', async () => {
     const { store } = await mount();
-    await click(query('orders-create'));
+    source().create!();
     type(query('orders-form-number'), 'U-1');
     await click(query('orders-form-save'));
-    expect((query('orders-undo') as HTMLButtonElement).disabled).toBe(false);
-    await click(query('orders-undo'));
-    expect(query('orders-row')).toBeNull();
+    expect(source().history!.undoCount).toBe(1);
+    source().history!.undo();
+    await settle();
+    expect(source().records).toHaveLength(0);
     expect(query('orders-unpushed')!.dataset['count']).toBe('0');
-    await click(query('orders-redo'));
+    source().history!.redo();
+    await settle();
     expect(query('orders-unpushed')!.dataset['count']).toBe('1');
     expect(store.operations.map(operation => operation.state)).toEqual(['pending']);
   });
@@ -235,15 +334,16 @@ describe('离线与没有编辑权（ADMIN-US-284 AC#3、AC#8、AC#10）', () =>
     expect((query('orders-pull') as HTMLButtonElement).disabled).toBe(true);
     expect(query('orders-push-blocked')!.textContent).toContain('需要联网才能推送订单');
     expect(query('orders-push')!.getAttribute('aria-describedby')).toBe('orders-push-blocked');
-    await click(query('orders-create'));
+    source().create!();
     type(query('orders-form-number'), 'O-1');
     await click(query('orders-form-save'));
-    expect(query('orders-row')!.dataset['marker']).toBe('unpushed');
+    expect(source().records[0]['marker']).toBe('未推送，只在此设备');
+    expect(savedToast()).toBeNull();
     // 联网之后不自动推送，只提示有未推送的订单操作
     session.online = true;
     session.changed();
     await settle();
-    expect(query('orders-unpushed-hint')).not.toBeNull();
+    expect(savedToast()?.textContent).toBe('订单修改已保存到本机，推送后生效');
     expect((query('orders-push') as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -254,12 +354,12 @@ describe('离线与没有编辑权（ADMIN-US-284 AC#3、AC#8、AC#10）', () =>
     store.granted = new Set(['read']);
     await store.pull();
     await mount({ server, store });
-    expect(query('orders-create')).toBeNull();
-    expect(query('orders-undo')).toBeNull();
+    expect(source().create).toBeUndefined();
+    expect(source().history).toBeUndefined();
     expect(query('orders-readonly')!.textContent).toContain('没有编辑权');
     expect((query('orders-push') as HTMLButtonElement).disabled).toBe(true);
     expect(query('orders-push-blocked')!.textContent).toContain('没有编辑权，不能推送订单操作');
-    await click(query('orders-open'));
+    await open(source().records[0].id);
     expect(query('orders-detail')).not.toBeNull();
     expect(query('orders-confirm')).toBeNull();
     expect(query('orders-note-input')).toBeNull();
@@ -269,7 +369,7 @@ describe('离线与没有编辑权（ADMIN-US-284 AC#3、AC#8、AC#10）', () =>
 
 /** 用表单新建一张订单（订单项：品名、单价、数量）。 */
 async function createOrder(number: string, items: readonly [string, number, number][] = []) {
-  await click(query('orders-create'));
+  source().create!();
   type(query('orders-form-number'), number);
   type(query('orders-form-amount'), String(items.reduce((sum, [, price, quantity]) => sum + price * quantity, 0)));
   for (const [index, [name, price, quantity]] of items.entries()) {
@@ -296,10 +396,10 @@ describe('授权变了不用刷新（ADMIN-US-284 AC#10、AC#17、AC#20）', () 
     workbench.set({ permissions: ['read'] });
     await vi.waitFor(() => expect(query('orders-readonly')).not.toBeNull());
     expect(store.refreshedGrants).toBe(1);
-    expect(query('orders-create')).toBeNull();
+    expect(source().create).toBeUndefined();
     expect((query('orders-push') as HTMLButtonElement).disabled).toBe(true);
     expect(query('orders-push-blocked')!.textContent).toContain('没有编辑权，不能推送订单操作');
-    expect(query('orders-row')!.dataset['marker']).toBe('unpushed');
+    expect(source().records[0]['marker']).toBe('未推送，只在此设备');
     expect(query('orders-unpushed')!.dataset['count']).toBe('1');
     // 工作台的其他变化（授权没变、与订单库也对得上）不再重读
     workbench.set();
@@ -326,8 +426,8 @@ describe('授权变了不用刷新（ADMIN-US-284 AC#10、AC#17、AC#20）', () 
     expect(query('orders-summary')!.dataset['rejected']).toBe('1');
     expect(all('orders-rejected-item').map(item => item.dataset['reason'])).toEqual(['forbidden']);
     expect(query('orders-rejected-revise')).toBeNull();
-    expect(query('orders-create')).toBeNull();
-    expect(query('orders-row')).toBeNull();
+    expect(source().create).toBeUndefined();
+    expect(source().records).toHaveLength(0);
 
     server.permissions.set('editor', ['read', 'edit']);
     workbench.set();
@@ -337,7 +437,7 @@ describe('授权变了不用刷新（ADMIN-US-284 AC#10、AC#17、AC#20）', () 
     expect(all('orders-form-item-name').map(input => (input as HTMLInputElement).value)).toEqual(['甲']);
     await click(query('orders-form-save'));
     expect(query('orders-rejected')).toBeNull();
-    expect(query('orders-row')!.dataset['marker']).toBe('unpushed');
+    expect(source().records[0]['marker']).toBe('未推送，只在此设备');
     await click(query('orders-push'));
     expect(query('orders-summary')!.dataset['applied']).toBe('1');
     expect([...server.orders.values()].map(order => order.number)).toEqual(['S-1']);
@@ -362,7 +462,7 @@ describe('失去查看权时锁定（ADMIN-US-284 AC#11）', () => {
     const { workbench, store, opened, held } = await mount();
     await createOrder('X-1');
     // 锁定时打开着的表单里的输入不保留（同工作台副本被移出时，ADMIN-US-233 AC#4）
-    await click(query('orders-create'));
+    source().create!();
     type(query('orders-form-number'), 'X-2');
     expect(reports.at(-1)).toBe(true);
     workbench.set({ space: null });
@@ -370,17 +470,17 @@ describe('失去查看权时锁定（ADMIN-US-284 AC#11）', () => {
     expect(query('orders-form')).toBeNull();
     expect(reports.at(-1)).toBe(false);
     unregister();
-    expect(store.closed).toBe(true);
-    expect(query('orders-table')).toBeNull();
+    await vi.waitFor(() => expect(store.closed).toBe(true));
+    expect(currentSource).toBeNull();
     expect(query('orders-push')).toBeNull();
     await vi.waitFor(() => expect(held).toEqual([]));
 
     store.closed = false;
     workbench.set({ space: { teamId: 'team', appId: 'app' } });
-    await vi.waitFor(() => expect(query('orders-row')).not.toBeNull());
+    await vi.waitFor(() => expect(source()?.records).toHaveLength(1));
     expect(opened).toHaveBeenCalledTimes(2);
     expect(query('orders-locked')).toBeNull();
-    expect(query('orders-row')!.dataset['marker']).toBe('unpushed');
+    expect(source().records[0]['marker']).toBe('未推送，只在此设备');
     expect(query('orders-unpushed')!.dataset['count']).toBe('1');
   });
 
@@ -393,7 +493,7 @@ describe('失去查看权时锁定（ADMIN-US-284 AC#11）', () => {
     expect(close).toHaveBeenCalledOnce();
     expect(close.mock.invocationCallOrder[0]).toBeLessThan(opened.mock.invocationCallOrder[1]);
     await vi.waitFor(() => expect(query('orders-locked')).toBeNull());
-    expect(query('orders-empty')).not.toBeNull();
+    expect(source().records).toHaveLength(0);
   });
 
   it('同一个标签页里换了账号：关掉上一个账号的订单库，按新账号打开它自己的（看不到上一个账号未推送的操作）', async () => {
@@ -402,7 +502,7 @@ describe('失去查看权时锁定（ADMIN-US-284 AC#11）', () => {
     Object.assign(session, { user: { id: 'admin' } });
     session.changed();
     await vi.waitFor(() => expect(opened).toHaveBeenCalledTimes(2));
-    expect(store.closed).toBe(true);
+    await vi.waitFor(() => expect(store.closed).toBe(true));
     expect(opened.mock.calls[1]).toMatchObject([
       expect.anything(),
       { userId: 'admin', teamId: 'team', appId: 'app' },
@@ -415,7 +515,7 @@ describe('失去查看权时锁定（ADMIN-US-284 AC#11）', () => {
     const { workbench, store } = await mount();
     workbench.set({ permissions: [] });
     await vi.waitFor(() => expect(query('orders-locked')).not.toBeNull());
-    expect(store.closed).toBe(true);
+    await vi.waitFor(() => expect(store.closed).toBe(true));
 
     document.body.replaceChildren();
     const away = new TestWorkbench();
@@ -471,7 +571,7 @@ describe('被拒的建单改正之后再推送（ADMIN-US-284 AC#23、AC#16）',
     const store = new MemoryOrderStore(server);
     await store.pull();
     await mount({ server, store });
-    await click(query('orders-open'));
+    await open(source().records[0].id);
     await click(query('orders-cancel'));
     server.orders.set(order.id, { ...server.orders.get(order.id)!, status: 'completed' });
     await click(query('orders-push'));
@@ -524,53 +624,148 @@ describe('订单管理（ADMIN-US-287 AC#1～AC#4、AC#11）', () => {
     return { ...mounted, orders };
   }
 
-  const select = (testid: string, value: string) => {
-    const control = query(testid) as HTMLSelectElement;
-    control.value = value;
-    control.dispatchEvent(new window.Event('change') as unknown as Event);
-  };
-  const rowOf = (id: string) =>
-    document.querySelector<HTMLElement>(`[data-testid="orders-row"][data-order-id="${id}"]`);
-  const open = (id: string) => click(rowOf(id)!.querySelector<HTMLElement>('[data-testid="orders-open"]'));
+  it('组合查询、排序和本机订单命令复用实体列表数据源', async () => {
+    const { orders } = await seeded();
+    const view = createListViewState();
+    view.sorts = [{ field: 'number', sort: 'asc' }];
+    expect(projectEntityList(source(), view).map(row => row['number'])).toEqual(['C-1', 'C-2', 'C-3', 'C-4', 'M-1']);
+    const selected = projectEntityList(source(), view, {
+      combinator: 'and',
+      rules: [
+        { field: 'status', operator: '=', value: '待处理' },
+        { field: 'source', operator: '=', value: '用户' }
+      ]
+    });
+    expect(selected).toEqual([expect.objectContaining({ id: orders.pending.id, _readonly: true })]);
+    await updateSourceRows(source(), [
+      { recordId: orders.member.id, changes: { amount: 42, status: 'completed' } },
+      { recordId: orders.pending.id, changes: { amount: 41 } }
+    ]);
+    expect(rowOf(orders.member.id)).toMatchObject({ amount: 42, status: '待处理' });
+    expect(rowOf(orders.pending.id)['amount']).toBe(0);
+    expect(source().history!.undoCount).toBe(1);
+    await expect(updateSourceRows(source(), [{ recordId: orders.member.id, changes: { amount: -1 } }])).rejects.toThrow(
+      '金额不能为负'
+    );
+  });
+
+  it('完整邮箱接口不可用时列表与详情照常显示脱敏邮箱，不提示也不随重绘重试', async () => {
+    const server = new FakeOrderServer();
+    const id = testUuid();
+    const customerEmail = 'a***@example.test';
+    server.seed({ id, number: 'A', source: 'customer', customerEmail });
+    const store = new MemoryOrderStore(server);
+    store.granted = new Set(['read', 'edit', 'manage']);
+    await store.pull();
+    const workbench = new TestWorkbench();
+    workbench.set({ permissions: ['read', 'edit', 'manage'] });
+    const emails = vi.fn().mockRejectedValue({ code: 'PGRST202' });
+    const { host } = await mount({ store, server, workbench, emails });
+    await open(id);
+    expect(emails).toHaveBeenCalledExactlyOnceWith([id]);
+    expect(rowOf(id)['customerEmail']).toContain(customerEmail);
+    expect(query('orders-detail')!.textContent).toContain(customerEmail);
+    expect(host.textContent).not.toContain('暂时无法读取完整邮箱');
+    expect(query('orders-email-failure')).toBeNull();
+  });
+
+  it('填写中的备注不会被关闭详情或切换订单静默丢弃', async () => {
+    const { orders } = await seeded();
+    await open(orders.pending.id);
+    type(query('orders-note-input'), '待核对');
+    await click(query('orders-close-detail'));
+    await open(orders.confirmed.id);
+    expect((query('orders-note-input') as HTMLTextAreaElement).value).toBe('待核对');
+    type(query('orders-note-input'), '');
+    await click(query('orders-close-detail'));
+    expect(query('orders-detail')).toBeNull();
+  });
+
+  it('管理员在线读取完整邮箱，降权即清空，副本始终只保存脱敏邮箱', async () => {
+    const server = new FakeOrderServer();
+    const id = testUuid();
+    server.seed({ id, number: 'A', source: 'customer', customerEmail: 'a***@example.test' });
+    const store = new MemoryOrderStore(server);
+    store.granted = new Set(['read', 'edit', 'manage']);
+    await store.pull();
+    const workbench = new TestWorkbench();
+    workbench.set({ permissions: ['read', 'edit', 'manage'] });
+    const emails = vi.fn(async () => new Map([[id, 'alice@example.test']]));
+    await mount({ store, server, workbench, emails });
+    expect(emails).toHaveBeenCalledWith([id]);
+    expect(rowOf(id)['customerEmail']).toContain('alice@example.test');
+    expect((await store.load()).orders[0].customerEmail).toBe('a***@example.test');
+    workbench.set({ permissions: ['read'] });
+    expect(rowOf(id)['customerEmail']).toContain('a***@example.test');
+  });
+
+  it('管理者无需编辑权即可查看邮箱，离线时撤下且忽略旧请求', async () => {
+    const server = new FakeOrderServer();
+    const id = testUuid();
+    server.seed({ id, number: 'A', source: 'customer', customerEmail: 'a***@example.test' });
+    const store = new MemoryOrderStore(server);
+    store.granted = new Set(['read', 'manage']);
+    await store.pull();
+    const workbench = new TestWorkbench();
+    workbench.set({ permissions: ['read', 'manage'] });
+    const first = Promise.withResolvers<Map<string, string>>();
+    const emails = vi.fn(async () => new Map([[id, 'alice@example.test']])).mockReturnValueOnce(first.promise);
+    const { session } = await mount({ store, server, workbench, emails });
+    expect(emails).toHaveBeenCalledOnce();
+    expect(source().create).toBeUndefined();
+    session.online = false;
+    session.changed();
+    first.resolve(new Map([[id, 'stale@example.test']]));
+    await settle();
+    expect(rowOf(id)['customerEmail']).toContain('a***@example.test');
+    session.online = true;
+    session.changed();
+    await settle();
+    expect(rowOf(id)['customerEmail']).toContain('alice@example.test');
+    session.online = false;
+    session.changed();
+    expect(rowOf(id)['customerEmail']).toContain('a***@example.test');
+  });
 
   it('列表有订单号、来源、下单人、状态、合计与下单时间；按状态与来源筛选；写明待处理的用户订单有几张', async () => {
     const { orders } = await seeded();
-    expect([...query('orders-table')!.querySelectorAll('th')].map(th => th.textContent)).toEqual([
+    expect(source().fields.map(field => field.displayName)).toEqual([
       '订单号',
       '来源',
-      '下单人',
+      '用户邮箱',
       '状态',
       '合计',
       '下单时间',
-      '本机标记'
+      '推送状态'
     ]);
-    expect(all('orders-row')).toHaveLength(5);
-    const pending = rowOf(orders.pending.id)!;
-    expect([...pending.querySelectorAll('td')].slice(0, 5).map(td => td.textContent)).toEqual([
-      'C-1',
-      '用户下的',
-      'a***@example.com',
-      '待处理',
-      '0.00'
-    ]);
-    expect(rowOf(orders.member.id)!.querySelectorAll('td')[2].textContent).toBe('—');
+    expect(source().records).toHaveLength(5);
+    expect(rowOf(orders.pending.id)).toMatchObject({
+      number: 'C-1',
+      source: '用户',
+      customerEmail: 'a***@example.com',
+      status: '待处理',
+      amount: 0
+    });
+    expect(rowOf(orders.member.id)['customerEmail']).toBe('—');
     expect(query('orders-pending-customers')!.dataset['count']).toBe('1');
-    select('orders-filter-status', 'cancelled');
-    expect(all('orders-row').map(row => row.dataset['orderId'])).toEqual([orders.cancelled.id]);
-    select('orders-filter-status', 'all');
-    select('orders-filter-source', 'member');
-    expect(all('orders-row').map(row => row.dataset['orderId'])).toEqual([orders.member.id]);
+    const view = createListViewState();
+    const ids = (field: string, value: string) =>
+      projectEntityList(source(), view, { combinator: 'and', rules: [{ field, operator: '=', value }] }).map(
+        row => row['id']
+      );
+    expect(ids('status', '已取消')).toEqual([orders.cancelled.id]);
+    expect(ids('source', '成员')).toEqual([orders.member.id]);
   });
 
   it('用户订单的详情写明处理备注下单的用户看得到；确认并写备注记成未推送的操作，推送之后服务端依次已确认', async () => {
     const { orders, server } = await seeded();
     await open(orders.pending.id);
-    expect(query('orders-note-hint')!.textContent).toBe('用户订单的处理备注，下单的用户看得到');
+    expect(query('orders-note-hint')!.textContent).toBe('处理备注对下单用户可见');
     expect(query('orders-edit')).toBeNull();
     expect(query('orders-delete')).toBeNull();
     type(query('orders-note-input'), '今天发货');
     await click(query('orders-confirm'));
-    expect(rowOf(orders.pending.id)!.dataset).toMatchObject({ status: 'confirmed', marker: 'unpushed' });
+    expect(rowOf(orders.pending.id)).toMatchObject({ status: '已确认', marker: '未推送，只在此设备' });
     expect(query('orders-detail-note')!.textContent).toBe('处理备注：今天发货');
     await click(query('orders-push'));
     expect(server.orders.get(orders.pending.id)).toMatchObject({ status: 'confirmed', note: '今天发货' });
@@ -649,7 +844,7 @@ describe('推送汇总说的是上一次推送（ADMIN-US-284 AC#8）', () => {
     session.changed();
     await settle();
     await createOrder('N-1', [['乙', 5, 1]]);
-    await click(document.querySelector<HTMLElement>('[data-testid="orders-row"][data-marker="applied"] button'));
+    await open(source().records.find(record => record['marker'] === '已生效，待拉取')!.id);
     await click(query('orders-edit'));
     type(query('orders-form-amount'), '77');
     await click(query('orders-form-save'));
@@ -659,11 +854,11 @@ describe('推送汇总说的是上一次推送（ADMIN-US-284 AC#8）', () => {
     session.online = true;
     session.changed();
     await settle();
-    expect(query('orders-unpushed-hint')).not.toBeNull();
+    expect(savedToast()?.textContent).toBe('订单修改已保存到本机，推送后生效');
     expect(query('orders-summary')).toBeNull();
     await click(query('orders-push'));
     expect(query('orders-summary')!.dataset).toMatchObject({ applied: '2', rejected: '0', unconfirmed: '0' });
-    expect(query('orders-unpushed-hint')).toBeNull();
+    await vi.waitFor(() => expect(savedToast()).toBeNull());
   });
 });
 
@@ -706,7 +901,7 @@ describe('文字保持正文颜色（ADMIN-US-284 AC#16、ADMIN-US-287 AC#13）'
     const { host, session } = await mount({ server, store });
     store.setPullable(2);
     await settle();
-    await click(query('orders-open'));
+    await open(source().records[0].id);
     expect([query('orders-unconfirmed'), query('orders-pullable'), query('orders-note-hint')]).not.toContain(null);
     const found = toneColoredText(host);
 
@@ -741,7 +936,7 @@ describe('打开与卸载', () => {
     const { unmount, store, held, host } = await mount();
     unmount();
     await vi.waitFor(() => expect(held).toEqual([]));
-    expect(store.closed).toBe(true);
+    await vi.waitFor(() => expect(store.closed).toBe(true));
     expect(host.childElementCount).toBe(0);
   });
 
@@ -749,6 +944,8 @@ describe('打开与卸载', () => {
     const host = document.createElement('div');
     document.body.append(host);
     mountOrderPage(host, {
+      onSource,
+      toolbar: createPageSlot(),
       createOrderDatabase: vi.fn(),
       workbench: new TestWorkbench(),
       session: new TestSession() as unknown as AuthSession,
@@ -776,7 +973,7 @@ describe('打开与卸载', () => {
       recordedAt: Date.now()
     });
     store.changed();
-    await vi.waitFor(() => expect(query('orders-row')?.dataset['marker']).toBe('unpushed'));
+    await vi.waitFor(() => expect(source().records[0]?.['marker']).toBe('未推送，只在此设备'));
     expect(query('orders-unpushed')!.dataset['count']).toBe('1');
   });
 });

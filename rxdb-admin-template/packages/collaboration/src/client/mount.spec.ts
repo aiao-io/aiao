@@ -12,6 +12,7 @@ import type { AuthSession } from './session.js';
 import { pickWorkbench, sameSpace, spaceRouteOf } from './space-directory.js';
 import { canLeaveSpace, reportSpaceUnsaved } from './space-leave.js';
 import { defaultSyncWorkbench, resetSyncWorkbenches } from './sync-workbench.js';
+import { disposeUiSdkDom, installUiSdkDom } from './ui-sdk-dom.testing.js';
 
 /**
  * mount.ts 只做编排：控制器与各分区视图都换成替身，用例只看编排本身——进入唯一的工作台、重绘时机、界面上下文（分区与
@@ -70,6 +71,7 @@ const h = vi.hoisted(() => {
     database: unknown = undefined;
     message = '';
     messageTone = 'info';
+    messageDisplay = 'inline';
     online = true;
     unsavedInput = false;
     initialize = vi.fn(async () => undefined);
@@ -78,7 +80,8 @@ const h = vi.hoisted(() => {
       this.notify(error instanceof Error ? error.message : '操作失败', 'error');
       this.changed();
     });
-    notify = vi.fn((message: string, tone = 'info') => {
+    notify = vi.fn((message: string, tone = 'info', display = 'inline') => {
+      this.messageDisplay = display;
       this.message = message;
       this.messageTone = tone;
     });
@@ -1977,6 +1980,58 @@ describe('空间实体页报来的未保存输入（ADMIN-US-238）', () => {
     controller.unsavedInput = false;
     reportSpaceUnsaved(true);
     expect(controller.unsavedInput).toBe(false);
+  });
+});
+
+describe('变更请求的短提示', () => {
+  beforeEach(async () => {
+    const nodeEvent = Event;
+    await installUiSdkDom(window);
+    vi.stubGlobal('Event', nodeEvent);
+  });
+  afterEach(async () => {
+    vi.useRealTimers();
+    await disposeUiSdkDom();
+  });
+
+  it('请求合并后右上角只显示一次，跳转与重绘不续期，消失后不会再出现', async () => {
+    const { controller, host, route } = setup(member, '/pulls');
+    await settle();
+    vi.useFakeTimers();
+    const message = '已请求合并，变更请求进入审核中';
+    controller.notify(message, 'success', 'toast');
+    controller.changed();
+    await vi.advanceTimersByTimeAsync(0);
+    const selector = 'ui-toast-region[data-side="top"][data-align="end"] ui-toast[data-type="success"]';
+    expect(document.querySelector(selector)?.textContent).toBe(message);
+    expect(host.firstElementChild?.textContent).not.toContain(message);
+    expect(controller.message).toBe('');
+    await vi.advanceTimersByTimeAsync(2000);
+    route.go('/pull/p1');
+    controller.changed();
+    expect(document.querySelectorAll('ui-toast')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1100);
+    controller.changed();
+    expect(document.querySelector('ui-toast')).toBeNull();
+    expect(host.textContent).not.toContain(message);
+  });
+
+  it('预览警告可以读完再手动关闭，后来的失败提示保留；卸载时移除提示区', async () => {
+    const { controller, host, dispose } = await inPullRequest();
+    vi.useFakeTimers();
+    controller.notify('合并预览有 1 处冲突', 'warning', 'toast');
+    controller.changed();
+    await vi.advanceTimersByTimeAsync(3100);
+    const warning = document.querySelector('ui-toast[data-type="warning"]');
+    expect(warning?.textContent).toContain('合并预览有 1 处冲突');
+    controller.notify('送审没有完成', 'error');
+    controller.changed();
+    warning!.querySelector<HTMLButtonElement>('button[aria-label="关闭提示"]')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(document.querySelector('ui-toast')).toBeNull();
+    expect(host.textContent).toContain('送审没有完成');
+    dispose();
+    expect(document.querySelector('ui-toast-region')).toBeNull();
   });
 });
 

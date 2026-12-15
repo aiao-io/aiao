@@ -6,6 +6,7 @@ import { bilingual, freshOtp, login, settleAnimations } from '../support/index.j
 import {
   createOrder,
   editOrder,
+  newOrderButton,
   openDetail,
   openOrders,
   orderCommand,
@@ -40,7 +41,7 @@ test(
     const editor = fixture.accounts.editor;
     await login(page, await freshOtp(request, editor));
     await openOrders(page);
-    await expect(page.getByTestId('orders-empty')).toBeVisible();
+    await expect(page.getByTestId('entity-empty-state')).toBeVisible();
     expect(await violations(page, pageScope), '空列表').toEqual([]);
 
     // 列表：一张已生效、一张未推送；打开已生效的那张的详情（明细、处理备注与输入框、动作）
@@ -58,7 +59,7 @@ test(
     expect(await violations(page, pageScope), '列表与订单详情').toEqual([]);
 
     // 新建订单的对话框（带一行订单项）
-    await page.getByTestId('orders-create').click();
+    await newOrderButton(page).click();
     const form = page.getByTestId('orders-form');
     await expect(form).toBeVisible();
     await form.getByTestId('orders-form-item-add').click();

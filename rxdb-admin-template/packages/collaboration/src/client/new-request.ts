@@ -1,5 +1,5 @@
 /**
- * 新建变更请求（D-33，照 GitHub 的「New pull request」）：分支页「变更请求」一列与变更请求列表页头的入口，以及变更请求页上升级前未送审
+ * 新建变更请求（D-33，照 GitHub 的「New pull request」）：分支页「变更请求」一列、状态栏与变更请求列表页头的入口，以及变更请求页上升级前未送审
  * 那一条的「送审」。
  *
  * @remarks
@@ -17,6 +17,7 @@ import { icon } from './icons.js';
 import { workbenchPath } from './space-directory.js';
 import { sendSubmit, submitStopped, type SubmitAgain, type SubmitOutcome } from './submit-command.js';
 import { confirmSubmit, type SubmitAnswer, type SubmitDialogInput } from './submit-dialog.js';
+import type { SyncBranch } from './sync-workbench.js';
 import { tx } from './translate.js';
 
 /** 一条分支此刻的「新建变更请求」：模式、要原地送审的升级前未送审的那一条，以及停用的原因。 */
@@ -164,27 +165,43 @@ async function newRequestOnce(
   });
 }
 
+type LocalBranch = Pick<SyncBranch, 'id' | 'unpushed'> | null;
+
 /**
- * 「新建变更请求」先选分支（变更请求列表页头的入口，GitHub 的 New pull request 先选要比较的分支）：模态对话框（`new-request-dialog`）列出我名下
- * 能新建的分支（`new-request-branch`，带 `data-branch-id` 与 `data-mode`，新登记的在上），停用的保留、可聚焦并写明原因；一条都没有时写明
- * 原因，给出去分支页的入口。
+ * 列表页和状态栏共用的「新建变更请求」。选定分支后重读本机未推送数，送审只包含已推送的版本。
  *
- * @param controller - 协作控制器
- * @param navigate - 站内导航（去分支页）
- * @returns 选中的分支标识；取消、Esc 或没有可选的为 null
+ * @returns 新建或已有的变更请求标识，取消或未送出时为 null
  */
-export function pickBranch(
-  controller: Pick<CollaborationController, 'snapshot' | 'user' | 'online' | 'feature'>,
-  navigate: (path: string) => void
+export async function startNewRequest(
+  controller: CollaborationController,
+  navigate: (path: string) => void,
+  localBranch: () => LocalBranch
+): Promise<string | null> {
+  const taskId = await pickBranch(controller, navigate, localBranch());
+  if (!taskId) return null;
+  const local = localBranch();
+  const outcome = await newRequest(controller, taskId, { unpushed: local?.id === taskId ? local.unpushed : 0 });
+  return outcome.kind === 'submitted' || outcome.kind === 'exists' ? outcome.prId : null;
+}
+
+/** 只列出自己可新建的分支。没有可选项时，按当前分支的状态给出下一步。 */
+function pickBranch(
+  controller: CollaborationController,
+  navigate: (path: string) => void,
+  local: LocalBranch
 ): Promise<string | null> {
   const facts = newRequestFacts(controller);
   const tasks = controller.snapshot?.tasks ?? [];
   const choices = facts ? tasks.toReversed().flatMap(task => withEntry(task, facts)) : [];
+  const reviewing = facts?.prs.some(pr => pr.taskId === local?.id && pr.status === 'review');
+  const needsPush = !reviewing && !!local?.unpushed;
+  const description =
+    choices.length ? '选择要合并到主干的分支。仅包含已推送的修改。'
+    : reviewing ? '当前分支已有审核中的变更请求。'
+    : needsPush ? '请先推送本地修改，再新建变更请求。'
+    : '暂无可选分支。只能选择已推送且未在审核中的分支。';
   const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const { dialog, box, close } = modal('新建变更请求', {
-    icon: 'git-pull-request-create',
-    description: '选一条分支：审核的是它已推送的版本，目标是主干'
-  });
+  const { dialog, box, close } = modal('新建变更请求', { icon: 'git-pull-request-create', description });
   dialog.dataset['testid'] = 'new-request-dialog';
   return new Promise(resolve => {
     let settled = false;
@@ -202,19 +219,17 @@ export function pickBranch(
       box.append(list, modalActions(cancel));
     } else {
       const open = button(
-        '打开分支页',
+        needsPush ? '去推送' : '打开分支页',
         () => {
           finish(null);
-          navigate(workbenchPath('branches'));
+          navigate(workbenchPath(needsPush ? 'my-changes' : 'branches'));
         },
         false,
-        { tone: 'primary', icon: 'git-branch' }
+        { tone: 'primary', icon: needsPush ? 'cloud-upload' : 'git-branch' }
       );
-      box.append(
-        element('p', '你名下没有可以新建变更请求的分支：在分支上修改并推送之后再来。', 'text-sm text-base-content/80'),
-        modalActions(cancel, open)
-      );
+      box.append(modalActions(cancel, open));
     }
+    dialog.addEventListener('close', () => finish(null));
     dialog.addEventListener('cancel', () => finish(null));
     dialog.showModal();
     (box.querySelector<HTMLElement>('[data-testid="new-request-branch"]:not([aria-disabled])') ?? cancel).focus();

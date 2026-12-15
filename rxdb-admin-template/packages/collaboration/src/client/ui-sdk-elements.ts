@@ -11,3 +11,4 @@ import '@ui-sdk/web/input';
 import '@ui-sdk/web/select';
 import '@ui-sdk/web/switch';
 import '@ui-sdk/web/textarea';
+import '@ui-sdk/web/toast';

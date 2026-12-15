@@ -29,7 +29,9 @@ import {
   createOrder,
   detailItems,
   editOrder,
+  historyButton,
   identityExpiry,
+  newOrderButton,
   openDetail,
   openOrders,
   orderCommand,
@@ -58,6 +60,10 @@ import {
  * 覆盖 AC#1～AC#13、AC#17～AC#20、AC#23 的界面部分（AC#3、AC#5、AC#10 的绕过界面部分以真实账号直接请求）。
  */
 
+const savedToast = (page: Page) =>
+  page.locator('ui-toast-region[data-side="top"][data-align="end"] ui-toast').filter({
+    hasText: t('订单修改已保存到本机，推送后生效')
+  });
 const stopped = (page: Page) => page.getByTestId('orders-summary').getAttribute('data-stopped');
 
 /** 给这一页做个记号：页面重新载入之后记号就没了（核对「不刷新页面」）。 */
@@ -90,13 +96,22 @@ test(
     const fixture = await roleFixture(request);
     await login(page, await freshOtp(request, fixture.accounts.admin));
     await openOrders(page);
+    const toolbar = page.getByTestId('orders-grid').locator('[data-entity-list-toolbar]');
+    const statusBar = page.getByTestId('admin-status-bar-end');
+    await expect(toolbar.getByTestId('orders-push')).toBeVisible();
+    await expect(toolbar.getByTestId('orders-pull')).toBeVisible();
+    await expect(statusBar.getByTestId('orders-pending-customers')).toBeVisible();
+    await expect(statusBar.getByTestId('orders-unpushed')).toBeVisible();
+    await expect(page.getByTestId('orders-page').locator('footer')).toHaveCount(0);
     await expect(page.getByTestId('orders-direct-hint')).toHaveText(t('直接生效，不经变更请求'));
     const number = `A-${randomUUID().slice(0, 8)}`;
     await createOrder(page, number, 30, [
       ['甲', 10, 1],
       ['乙', 10, 2]
     ]);
-    await expect(row(page, number).getByTestId('orders-marker')).toHaveText(t('未推送，只在此设备'));
+    await expect(savedToast(page)).toBeVisible();
+    await expect(page.getByTestId('orders-unpushed-hint')).toHaveCount(0);
+    await expect.poll(() => cell(page, number, 'marker')).toBe(t('未推送，只在此设备'));
     expect(await count(page, 'orders-unpushed')).toBe('1');
     // 订单不计入顶栏的 ↑N 与 ↓N、分支芯片（订单库与工作台副本是两个库）
     await expect(syncGroup(page).getByTestId('sync-pushable-count')).toHaveCount(0);
@@ -104,6 +119,7 @@ test(
     await expectUnpushed(page, 0);
     // 「我的修改」页不列订单，侧栏入口上没有未推送数
     await openView(page, '我的修改');
+    await expect(statusBar.getByTestId('orders-unpushed')).toHaveCount(0);
     await expect(page.getByTestId('my-changes')).toBeVisible();
     await expect(page.getByTestId('my-changes').locator('[data-loading]')).toHaveCount(0);
     await expect(page.getByTestId('my-changes').getByTestId('my-changes-row')).toHaveCount(0);
@@ -114,7 +130,7 @@ test(
     expect(await serverOrders(page, fixture, number)).toEqual([]);
 
     expect(await pushOrders(page)).toEqual({ applied: 1, rejected: 0, unconfirmed: 0 });
-    await expect(row(page, number)).toHaveAttribute('data-marker', 'applied');
+    await expect.poll(() => cell(page, number, 'marker')).toBe(t('已生效，待拉取'));
     expect(await count(page, 'orders-unpushed')).toBe('0');
     const [order] = await serverOrders(page, fixture, number);
     expect(order).toMatchObject({ amount: 30, status: 'pending', createdBy: fixture.accounts.admin.id });
@@ -122,7 +138,7 @@ test(
     // 建单命令写入：订单与两条订单项各一行新增日志
     expect(await orderLog(page, fixture, 'AdminOrder', order.id)).toEqual(['INSERT']);
     await pullOrders(page);
-    await expect(row(page, number)).toHaveAttribute('data-marker', 'none');
+    await expect.poll(() => cell(page, number, 'marker')).toBe('');
   }
 );
 
@@ -143,7 +159,7 @@ test(
     const editorSession = await asRole(browser, baseURL, request, fixture.accounts.editor);
     const editor = editorSession.page;
     try {
-      await expect(row(editor, number)).toHaveCount(0);
+      await expect.poll(() => row(editor, number)).toBeUndefined();
       expect(await pushOrders(page)).toMatchObject({ applied: 1 });
       // 建单是一个操作：订单与三条订单项一起落库
       const [created] = await serverOrders(page, fixture, number);
@@ -152,11 +168,11 @@ test(
       );
       // 拉取之前列表不自行变化，页面写明有待拉取的订单变更（实时通知）；顶栏的 ↓N 不计订单
       await expect(editor.getByTestId('orders-pullable')).toBeVisible({ timeout: 30_000 });
-      await expect(row(editor, number)).toHaveCount(0);
+      await expect.poll(() => row(editor, number)).toBeUndefined();
       await expect(await checkUpdates(editor)).toHaveAttribute('data-kind', 'success');
       await expect(syncGroup(editor).getByTestId('sync-pullable-count')).toHaveCount(0);
       await pullOrders(editor);
-      await expect(row(editor, number)).toHaveCount(1);
+      await expect.poll(() => row(editor, number)).toBeDefined();
       await expect(editor.getByTestId('orders-pullable')).toHaveCount(0);
       // 改金额并删掉「乙」
       await editOrder(editor, number, { amount: 99, remove: ['乙'] });
@@ -175,13 +191,13 @@ test(
       // 删除订单：订单与订单项一起从服务端消失，另一名成员拉取之后本机也没有（详情里一条订单项都不剩）
       await openDetail(editor, number);
       await page.getByTestId('orders-delete').click();
-      await expect(row(page, number)).toHaveCount(0);
+      await expect.poll(() => row(page, number)).toBeUndefined();
       expect(await pushOrders(page)).toMatchObject({ applied: 1 });
       expect(await serverOrders(page, fixture, number)).toEqual([]);
       expect(await serverItems(page, fixture, changed.id)).toEqual([]);
       await pullOrders(editor);
-      await expect(row(editor, number)).toHaveCount(0);
-      await expect(editor.getByTestId('orders-detail')).toContainText(t('这张订单已不在列表里'));
+      await expect.poll(() => row(editor, number)).toBeUndefined();
+      await expect(editor.getByTestId('orders-detail')).toContainText(t('该订单已移除'));
       await expect(editor.getByTestId('orders-detail-item')).toHaveCount(0);
     } finally {
       await editorSession.context.close();
@@ -211,8 +227,8 @@ test(
     await login(page, await freshOtp(request, fixture.accounts.viewer));
     await openOrders(page);
     await pullOrders(page);
-    await expect(row(page, `V-${id.slice(0, 8)}`)).toHaveCount(1);
-    await expect(page.getByTestId('orders-create')).toHaveCount(0);
+    await expect.poll(() => row(page, `V-${id.slice(0, 8)}`)).toBeDefined();
+    await expect(newOrderButton(page)).toHaveCount(0);
     await expect(page.getByTestId('orders-readonly')).toBeVisible();
     await expect(page.getByTestId('orders-push')).toBeDisabled();
     await expect(page.getByTestId('orders-push-blocked')).toContainText(t('没有编辑权，不能推送订单操作'));
@@ -296,7 +312,7 @@ test(
     await editOrder(page, kept, { amount: 99 });
     await openDetail(page, doomed);
     await page.getByTestId('orders-delete').click();
-    await expect(row(page, doomed)).toHaveCount(0);
+    await expect.poll(() => row(page, doomed)).toBeUndefined();
     expect(await count(page, 'orders-unpushed')).toBe('3');
     const [target] = await serverOrders(page, fixture, doomed);
 
@@ -306,9 +322,9 @@ test(
     await openOrders(page);
     await pullOrders(page);
     expect(await count(page, 'orders-unpushed')).toBe('0');
-    await expect(row(page, added)).toHaveCount(0);
-    await expect(row(page, doomed)).toHaveAttribute('data-marker', 'none');
-    await expect(cell(page, kept, 4)).toHaveText('10.00');
+    await expect.poll(() => row(page, added)).toBeUndefined();
+    await expect.poll(() => cell(page, doomed, 'marker')).toBe('');
+    await expect.poll(() => cell(page, kept, 'amount')).toBe('10.00');
     expect(await pushOrders(page)).toEqual({ applied: 0, rejected: 0, unconfirmed: 0 });
     expect(await serverOrders(page, fixture, added)).toEqual([]);
     expect((await serverOrders(page, fixture, kept))[0]).toMatchObject({ amount: 10 });
@@ -332,10 +348,10 @@ test(
     await login(page, await freshOtp(request, editor));
     await openOrders(page);
     expect(await count(page, 'orders-unpushed')).toBe('3');
-    await expect(row(page, added)).toHaveAttribute('data-marker', 'unpushed');
-    await expect(row(page, kept)).toHaveAttribute('data-marker', 'unpushed');
-    await expect(cell(page, kept, 4)).toHaveText('99.00');
-    await expect(row(page, doomed)).toHaveCount(0);
+    await expect.poll(() => cell(page, added, 'marker')).toBe(t('未推送，只在此设备'));
+    await expect.poll(() => cell(page, kept, 'marker')).toBe(t('未推送，只在此设备'));
+    await expect.poll(() => cell(page, kept, 'amount')).toBe('99.00');
+    await expect.poll(() => row(page, doomed)).toBeUndefined();
   }
 );
 
@@ -355,7 +371,7 @@ test(
     ]);
     expect(await pushOrders(page)).toMatchObject({ applied: 1 });
     await pullOrders(page);
-    await expect(row(page, base)).toHaveAttribute('data-marker', 'none');
+    await expect.poll(() => cell(page, base, 'marker')).toBe('');
     // 三个未推送的操作：新建、改已生效订单的金额、删它的一条订单项
     await createOrder(page, added, 2, [['丙', 2, 1]]);
     await editOrder(page, base, { amount: 31 });
@@ -363,26 +379,26 @@ test(
     expect(await count(page, 'orders-unpushed')).toBe('3');
     await openDetail(page, base);
     await expect(page.getByTestId('orders-detail-item')).toHaveCount(1);
-    const undo = page.getByTestId('orders-undo');
-    const redo = page.getByTestId('orders-redo');
+    const undo = historyButton(page, '撤销');
+    const redo = historyButton(page, '重做');
     // 逐步撤销：先回来的是订单项，再是金额，最后新建的那张消失
     await undo.click();
     await expect(page.getByTestId('orders-detail-item')).toHaveCount(2);
     expect(await count(page, 'orders-unpushed')).toBe('2');
     await undo.click();
-    await expect(cell(page, base, 4)).toHaveText('30.00');
+    await expect.poll(() => cell(page, base, 'amount')).toBe('30.00');
     expect(await count(page, 'orders-unpushed')).toBe('1');
     await undo.click();
-    await expect(row(page, added)).toHaveCount(0);
+    await expect.poll(() => row(page, added)).toBeUndefined();
     expect(await count(page, 'orders-unpushed')).toBe('0');
-    await expect(row(page, base)).toHaveAttribute('data-marker', 'none');
+    await expect.poll(() => cell(page, base, 'marker')).toBe('');
     await expect(undo).toBeDisabled();
     // 逐步重做
     await redo.click();
-    await expect(row(page, added)).toHaveAttribute('data-marker', 'unpushed');
+    await expect.poll(() => cell(page, added, 'marker')).toBe(t('未推送，只在此设备'));
     expect(await count(page, 'orders-unpushed')).toBe('1');
     await redo.click();
-    await expect(cell(page, base, 4)).toHaveText('31.00');
+    await expect.poll(() => cell(page, base, 'amount')).toBe('31.00');
     expect(await count(page, 'orders-unpushed')).toBe('2');
     await redo.click();
     await expect(page.getByTestId('orders-detail-item')).toHaveCount(1);
@@ -420,13 +436,13 @@ test(
       await expect(page.getByTestId('orders-push-blocked')).toContainText(t('需要联网才能拉取订单'));
       await createOrder(page, added, 5, [['乙', 5, 1]]);
       await editOrder(page, base, { amount: 77 });
-      await expect(cell(page, base, 4)).toHaveText('77.00');
+      await expect.poll(() => cell(page, base, 'amount')).toBe('77.00');
       expect(await count(page, 'orders-unpushed')).toBe('2');
     } finally {
       await page.context().setOffline(false);
     }
     await expect(page.getByTestId('orders-offline')).toHaveCount(0, { timeout: 30_000 });
-    await expect(page.getByTestId('orders-unpushed-hint')).toBeVisible();
+    await expect(savedToast(page)).toBeVisible();
     // 联网后等待片刻：不自动推送
     await page.waitForTimeout(2000);
     expect(await count(page, 'orders-unpushed')).toBe('2');
@@ -454,7 +470,7 @@ test(
     const editor = editorSession.page;
     try {
       await pullOrders(editor);
-      await expect(cell(editor, number, 4)).toHaveText('10.00');
+      await expect.poll(() => cell(editor, number, 'amount')).toBe('10.00');
       // 两人在同一个版本上各自改了金额，都未推送；管理员先推送
       await editOrder(page, number, { amount: 11 });
       await editOrder(editor, number, { amount: 22 });
@@ -467,13 +483,13 @@ test(
       await expect(rejected).toContainText(number);
       await expect(rejected).toContainText(t('已被他人修改'));
       // 本机撤掉这个操作：页面回到本机副本（还没拉取）的金额
-      await expect(row(editor, number)).toHaveAttribute('data-marker', 'none');
-      await expect(cell(editor, number, 4)).toHaveText('10.00');
+      await expect.poll(() => cell(editor, number, 'marker')).toBe('');
+      await expect.poll(() => cell(editor, number, 'amount')).toBe('10.00');
       expect(await count(editor, 'orders-unpushed')).toBe('0');
       expect((await serverOrders(editor, fixture, number))[0]).toMatchObject({ amount: 11 });
       // 拉取之后看到管理员的金额；被拒清单还在，可以对照着重新编辑并推送
       await pullOrders(editor);
-      await expect(cell(editor, number, 4)).toHaveText('11.00');
+      await expect.poll(() => cell(editor, number, 'amount')).toBe('11.00');
       await expect(rejectedItems(editor)).toHaveCount(1);
       await editOrder(editor, number, { amount: 33 });
       expect(await pushOrders(editor)).toEqual({ applied: 1, rejected: 0, unconfirmed: 0 });
@@ -485,8 +501,8 @@ test(
       });
       await pullOrders(editor);
       await pullOrders(page);
-      await expect(cell(editor, number, 4)).toHaveText('33.00');
-      await expect(cell(page, number, 4)).toHaveText('33.00');
+      await expect.poll(() => cell(editor, number, 'amount')).toBe('33.00');
+      await expect.poll(() => cell(page, number, 'amount')).toBe('33.00');
     } finally {
       await editorSession.context.close();
     }
@@ -511,7 +527,7 @@ test(
     await createOrder(page, added, 5, [['乙', 5, 1]]);
     await editOrder(page, base, { amount: 42 });
     expect(await count(page, 'orders-unpushed')).toBe('2');
-    const addedId = (await row(page, added).getAttribute('data-order-id'))!;
+    const addedId = (await row(page, added))!.id;
     const [server] = await serverOrders(page, fixture, base);
     const before = await serverSnapshot(page, fixture, [base, added]);
     await markPage(page);
@@ -519,11 +535,12 @@ test(
     try {
       await setPermissions(adminSession.page, fixture, editor.id, fixture.permissions.viewer);
       // 不刷新：订单页跟着工作台副本重读订单库的授权，写入口与推送停用并写明原因
-      await expect(page.getByTestId('orders-readonly')).toContainText(t('你在这个工作台没有编辑权：订单只能查看'), {
+      await expect(page.getByTestId('orders-readonly')).toContainText(t('当前账号没有编辑权，订单仅供查看'), {
         timeout: 30_000
       });
-      for (const entry of ['orders-create', 'orders-undo', 'orders-redo'])
-        await expect(page.getByTestId(entry)).toHaveCount(0);
+      await expect(newOrderButton(page)).toHaveCount(0);
+      await expect(historyButton(page, '撤销')).toBeDisabled();
+      await expect(historyButton(page, '重做')).toBeDisabled();
       await expect(page.getByTestId('orders-push')).toBeDisabled();
       await expect(page.getByTestId('orders-push-blocked')).toContainText(t('没有编辑权，不能推送订单操作'));
       await openDetail(page, base);
@@ -531,9 +548,9 @@ test(
         await expect(page.getByTestId(entry)).toHaveCount(0);
       // 尚未推送的操作原样保留在本机、仍标为未推送
       expect(await count(page, 'orders-unpushed')).toBe('2');
-      await expect(row(page, added)).toHaveAttribute('data-marker', 'unpushed');
-      await expect(row(page, base)).toHaveAttribute('data-marker', 'unpushed');
-      await expect(cell(page, base, 4)).toHaveText('42.00');
+      await expect.poll(() => cell(page, added, 'marker')).toBe(t('未推送，只在此设备'));
+      await expect.poll(() => cell(page, base, 'marker')).toBe(t('未推送，只在此设备'));
+      await expect.poll(() => cell(page, base, 'amount')).toBe('42.00');
       expect(await pageMarked(page)).toBe(true);
 
       // 绕过界面：以他的会话直接调用同样的订单命令（这张新订单的建单、改金额），服务端以没有编辑权拒绝
@@ -555,7 +572,7 @@ test(
 
       // 恢复编辑权：写入口不刷新即回来，不拉取即可推送
       await setPermissions(adminSession.page, fixture, editor.id, fixture.permissions.editor);
-      await expect(page.getByTestId('orders-create')).toBeVisible({ timeout: 30_000 });
+      await expect(newOrderButton(page)).toBeVisible({ timeout: 30_000 });
       await expect(page.getByTestId('orders-readonly')).toHaveCount(0);
       expect(await pushOrders(page)).toEqual({ applied: 2, rejected: 0, unconfirmed: 0 });
       expect(await pageMarked(page)).toBe(true);
@@ -595,7 +612,7 @@ test(
       await expect(unavailable).toBeVisible({ timeout: 30_000 });
       const notice = page.getByTestId('space-left-notice');
       await expect(notice).toHaveAttribute('data-reason', 'removed');
-      await expect(page.getByTestId('orders-row')).toHaveCount(0);
+      await expect(page.getByTestId('orders-grid')).toHaveCount(0);
       await expect(ordersPage(page).filter({ hasNot: page.getByTestId('orders-locked') })).toHaveCount(0);
 
       // 「此设备上的数据」：订单库那一行与工作台副本一起标为已锁定，仍列出未推送的条数
@@ -630,9 +647,9 @@ test(
       await openOrders(page);
       await expect(page.getByTestId('orders-locked')).toHaveCount(0);
       expect(await count(page, 'orders-unpushed')).toBe('2');
-      await expect(row(page, added)).toHaveAttribute('data-marker', 'unpushed');
-      await expect(row(page, base)).toHaveAttribute('data-marker', 'unpushed');
-      await expect(cell(page, base, 4)).toHaveText('42.00');
+      await expect.poll(() => cell(page, added, 'marker')).toBe(t('未推送，只在此设备'));
+      await expect.poll(() => cell(page, base, 'marker')).toBe(t('未推送，只在此设备'));
+      await expect.poll(() => cell(page, base, 'amount')).toBe('42.00');
       expect(await pushOrders(page)).toEqual({ applied: 2, rejected: 0, unconfirmed: 0 });
       expect(await serverOrders(page, fixture, added)).toHaveLength(1);
       expect((await serverOrders(page, fixture, base))[0]).toMatchObject({ amount: 42, updatedBy: editor.id });
@@ -732,7 +749,7 @@ test(
     const [target] = await serverOrders(page, fixture, doomed);
     await openDetail(page, doomed);
     await page.getByTestId('orders-delete').click();
-    await expect(row(page, doomed)).toHaveCount(0);
+    await expect.poll(() => row(page, doomed)).toBeUndefined();
     await createOrder(page, added, 5, [['丁', 5, 1]]);
     await editOrder(page, kept, { amount: 99 });
     expect(await count(page, 'orders-unpushed')).toBe('3');
@@ -746,9 +763,9 @@ test(
       expect(await count(page, 'orders-unpushed')).toBe('3');
       await expect(page.getByTestId('orders-unconfirmed')).toHaveCount(0);
       await expect(page.getByTestId('orders-rejected')).toHaveCount(0);
-      await expect(row(page, added)).toHaveAttribute('data-marker', 'unpushed');
-      await expect(row(page, kept)).toHaveAttribute('data-marker', 'unpushed');
-      await expect(row(page, doomed)).toHaveCount(0);
+      await expect.poll(() => cell(page, added, 'marker')).toBe(t('未推送，只在此设备'));
+      await expect.poll(() => cell(page, kept, 'marker')).toBe(t('未推送，只在此设备'));
+      await expect.poll(() => row(page, doomed)).toBeUndefined();
       expect(await serverSnapshot(page, fixture, numbers)).toEqual(before);
     };
     // 夹具换号：另一个标签页退出并以管理员（同样持有 edit）登录之后，本页的订单命令带着的就是管理员的令牌
@@ -784,10 +801,10 @@ test(
     await login(page, await freshOtp(request, editor));
     await openOrders(page);
     expect(await count(page, 'orders-unpushed')).toBe('3');
-    await expect(row(page, added)).toHaveAttribute('data-marker', 'unpushed');
-    await expect(row(page, kept)).toHaveAttribute('data-marker', 'unpushed');
-    await expect(cell(page, kept, 4)).toHaveText('99.00');
-    await expect(row(page, doomed)).toHaveCount(0);
+    await expect.poll(() => cell(page, added, 'marker')).toBe(t('未推送，只在此设备'));
+    await expect.poll(() => cell(page, kept, 'marker')).toBe(t('未推送，只在此设备'));
+    await expect.poll(() => cell(page, kept, 'amount')).toBe('99.00');
+    await expect.poll(() => row(page, doomed)).toBeUndefined();
     expect(await serverSnapshot(page, fixture, numbers)).toEqual(before);
 
     // 场景三：只刷新编辑者自己的令牌（同一个账号）：页面收到刷新、订单库不关、页面不重新载入，推送带着刷新后的令牌照常完成
@@ -863,11 +880,11 @@ test(
       await expect(rejectedItems(editor)).toHaveCount(1);
       // 另一名成员（管理员）拉取：与服务端逐字段相同
       await pullOrders(page);
-      await expect(row(page, c)).toHaveCount(0);
+      await expect.poll(() => row(page, c)).toBeUndefined();
       for (const number of [a, b]) {
         const [order] = await serverOrders(page, fixture, number);
         const items = await serverItems(page, fixture, order.id);
-        await expect(cell(page, number, 4)).toHaveText(order.amount.toFixed(2));
+        await expect.poll(() => cell(page, number, 'amount')).toBe(order.amount.toFixed(2));
         await openDetail(page, number);
         expect(await detailItems(page)).toEqual(
           items.map(item => [
@@ -916,8 +933,8 @@ test(
     expect(await pushOrders(page)).toEqual({ applied: 0, rejected: 0, unconfirmed: 1 });
     expect(delivered).toBe(1);
     expect(await stopped(page)).toBe('network');
-    await expect(row(page, number)).toHaveAttribute('data-marker', 'unconfirmed');
-    await expect(row(page, number).getByTestId('orders-marker')).toHaveText(t('结果待确认'));
+    await expect.poll(() => cell(page, number, 'marker')).toBe(t('结果待确认'));
+    await expect.poll(() => cell(page, number, 'marker')).toBe(t('结果待确认'));
     expect(await count(page, 'orders-unconfirmed')).toBe('1');
     expect(await count(page, 'orders-unpushed')).toBe('0');
     // 服务端已经提交：另一名成员拉得到它
@@ -925,17 +942,17 @@ test(
     const adminSession = await asRole(browser, baseURL, request, fixture.accounts.admin);
     try {
       await pullOrders(adminSession.page);
-      await expect(row(adminSession.page, number)).toHaveCount(1);
+      await expect.poll(() => row(adminSession.page, number)).toBeDefined();
     } finally {
       await adminSession.context.close();
     }
     // 连不上时再推送一次：仍是结果待确认
     expect(await pushOrders(page)).toEqual({ applied: 0, rejected: 0, unconfirmed: 1 });
-    await expect(row(page, number)).toHaveAttribute('data-marker', 'unconfirmed');
+    await expect.poll(() => cell(page, number, 'marker')).toBe(t('结果待确认'));
     // 恢复连接后再推送：按幂等键核对，取回原回执
     await page.unroute(command);
     expect(await pushOrders(page)).toEqual({ applied: 1, rejected: 0, unconfirmed: 0 });
-    await expect(row(page, number)).toHaveAttribute('data-marker', 'applied');
+    await expect.poll(() => cell(page, number, 'marker')).toBe(t('已生效，待拉取'));
     await expect(page.getByTestId('orders-unconfirmed')).toHaveCount(0);
     expect(await serverOrders(page, fixture, number)).toHaveLength(1);
     const items = await serverItems(page, fixture, order.id);
@@ -979,18 +996,18 @@ test(
       const item = rejectedItems(page).filter({ hasText: number });
       await expect(item).toHaveAttribute('data-reason', 'forbidden');
       await expect(item).toContainText(t('没有编辑权'));
-      await expect(row(page, number)).toHaveCount(0);
+      await expect.poll(() => row(page, number)).toBeUndefined();
       expect(await serverOrders(page, fixture, number)).toEqual([]);
     }
     expect(await count(page, 'orders-unpushed')).toBe('0');
-    await expect(page.getByTestId('orders-create')).toHaveCount(0);
+    await expect(newOrderButton(page)).toHaveCount(0);
     await expect(page.getByTestId('orders-push')).toBeDisabled();
     await expect(page.getByTestId('orders-push-blocked')).toContainText(t('没有编辑权，不能推送订单操作'));
     // 恢复编辑权：拉取时重读授权，写入口回来；对照被拒清单重新编辑并推送
     await setPermissions(adminSession.page, fixture, editor.id, fixture.permissions.editor);
     await adminSession.context.close();
     await pullOrders(page);
-    await expect(page.getByTestId('orders-create')).toBeVisible({ timeout: 30_000 });
+    await expect(newOrderButton(page)).toBeVisible({ timeout: 30_000 });
     await expect(rejectedItems(page)).toHaveCount(3);
     // 对照被拒清单重新编辑：第一张按被拒时的内容保存，记下新的建单操作、移出清单
     await rejectedItems(page).filter({ hasText: numbers[0] }).getByTestId('orders-rejected-revise').click();
@@ -999,7 +1016,7 @@ test(
     await form.getByTestId('orders-form-save').click();
     await expect(form).toHaveCount(0);
     await expect(rejectedItems(page)).toHaveCount(2);
-    await expect(row(page, numbers[0])).toHaveAttribute('data-marker', 'unpushed');
+    await expect.poll(() => cell(page, numbers[0], 'marker')).toBe(t('未推送，只在此设备'));
     expect(await pushOrders(page)).toEqual({ applied: 1, rejected: 0, unconfirmed: 0 });
     expect(await serverOrders(page, fixture, numbers[0])).toHaveLength(1);
   }
@@ -1031,7 +1048,7 @@ test(
       await expect(message).toContainText('乙');
       await expect(message).toContainText('5');
       const orderId = (await rejected.getAttribute('data-order-id'))!;
-      await expect(row(page, number)).toHaveCount(0);
+      await expect.poll(() => row(page, number)).toBeUndefined();
       expect(await serverOrders(page, fixture, number)).toEqual([]);
       expect(await serverItems(page, fixture, orderId)).toEqual([]);
       // 改正那一条之后再推送：从被拒清单重新编辑，表单里是被拒时的内容并写明原因；乙的数量改成 5，保存之后移出清单
@@ -1050,7 +1067,7 @@ test(
       await form.getByTestId('orders-form-save').click();
       await expect(form).toHaveCount(0);
       await expect(rejectedItems(page)).toHaveCount(0);
-      await expect(row(page, number)).toHaveAttribute('data-marker', 'unpushed');
+      await expect.poll(() => cell(page, number, 'marker')).toBe(t('未推送，只在此设备'));
       expect(await pushOrders(page)).toEqual({ applied: 1, rejected: 0, unconfirmed: 0 });
       const [order] = await serverOrders(page, fixture, number);
       expect((await serverItems(page, fixture, order.id)).map(item => `${item.name}×${item.quantity}`)).toEqual(

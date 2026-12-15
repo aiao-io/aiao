@@ -25,6 +25,7 @@ export * from './entity-dialog/headless.js';
 export * from './entity-table/headless.js';
 
 // Entity List（US-028 手动排序；US-315 撤销 / 重做停用说明）
+export * from './entity-list/data-source.js';
 export * from './entity-list/headless.js';
 export * from './entity-list/history-barrier.js';
 export * from './entity-list/list-view-settings.js';

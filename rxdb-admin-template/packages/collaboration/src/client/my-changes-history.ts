@@ -1,10 +1,8 @@
 /**
- * 「我的修改」页的「历史」页签（照 GitHub Desktop 的 History，2026-12-08 起取代单独的历史页）：左栏是待拉取的版本，右栏是选中版本的详情。
+ * 「我的修改」页的「历史」页签（照 GitHub Desktop 的 History，2026-12-08 起取代单独的历史页）：左栏是当前分支的历史与待拉取的版本，右栏是选中版本的详情。
  *
  * @remarks
- * 只看当前分支。2026-12-11 用户拍板做减法：不再列本分支与主干两组的本地版本历史（组、行、组上说明与「加载更早的版本」一并去掉），
- * 左栏只有「待拉取的版本」（主干与本分支在云端多出来的，标明尚未拉取，组上有拉取入口与「继续载入」）；没有待拉取的版本时只留组标题，
- * 不写「已是最新」与上次检查时间。
+ * 当前分支从此设备已确认的头读到分支起点，再从起点沿主干读到根。云端多出的版本单列在上方，拉取后不重复显示。
  *
  * 点一行（或方向键移到它）右栏显示详情：版本头（说明、人物、时间、版本标识与复制、来自哪条分支、改了几条记录，以及查看变更请求、
  * 恢复到此版本、查看完整数据的入口），下面左边是这个版本改动的记录（按实体分类的树形或列表）、右边是选中记录的字段改前与改后——清单与
@@ -70,7 +68,7 @@ export type MyChangesHistorySource = Pick<
   | 'branchMenu'
 >;
 
-/** 列表里的组：待拉取的主干、待拉取的本分支（2026-12-11 起不再列本分支与主干的本地版本）；按标识跳来的版本按主干对待。 */
+/** 版本所在的历史段及其拉取状态。 */
 export type HistoryGroupKind = 'incoming-main' | 'incoming-branch' | 'branch' | 'main';
 
 /** 历史页签在页面重绘之间保留的状态（随页面挂载新建）。 */
@@ -110,6 +108,7 @@ export function historyTabState(selected: string | null = null): HistoryTabState
 export interface HistoryTab {
   readonly source: MyChangesHistorySource;
   readonly state: HistoryTabState;
+  readonly timeline: Timeline;
   /** 同步工作台内核的快照：联网、↓N、上次检查与拉取（页面不再显示检查时间，只取联网与 ↓N） */
   readonly sync: SyncWorkbenchState;
   /** 待拉取的版本与是否读过 */
@@ -155,16 +154,53 @@ function incomingGroupKind(kind: IncomingGroup['kind']): keyof typeof groupTitle
 
 // —— 列表 ——
 
-/**
- * 左栏：待拉取的一组版本（2026-12-11 起不列本分支与主干的本地版本历史）。
- *
- * @param tab - 页签的数据与回调
- * @returns 左栏内容
- */
+interface Timeline {
+  readonly entries: ReadonlyMap<string, Entry>;
+  readonly earlier: 'branch' | 'main' | null;
+  readonly loading: boolean;
+}
+
+/** 读完分支自身的提交再接上主干，避免翻页时跨过尚未读到的版本。 */
+export function historyTimeline(source: MyChangesHistorySource, incoming: IncomingVersions | null): Timeline {
+  const entries = new Map<string, Entry>();
+  for (const group of incoming?.groups ?? []) {
+    for (const version of group.versions) entries.set(version.id, incomingEntry(version, group.kind));
+  }
+  for (const local of ['branch', 'main'] as const) {
+    const view = source.commitHistory({ local });
+    if (!view) return { entries, earlier: null, loading: true };
+    for (const commit of view.commits) {
+      if (!entries.has(commit.id)) entries.set(commit.id, entryOf(source, commit, local, true));
+    }
+    if (view.hasEarlier) return { entries, earlier: local, loading: false };
+  }
+  return { entries, earlier: null, loading: false };
+}
+
+/** 左栏的待拉取版本与当前分支的历史共用选择、键盘导航与地址定位。 */
 export function historyList(tab: HistoryTab): HTMLElement {
   const node = element('div', '', 'flex min-w-0 flex-col');
   node.dataset['testid'] = 'history-page';
-  node.append(incomingSection(tab));
+  const incoming = tab.incoming?.groups.some(group => group.versions.length);
+  if (incoming || tab.sync.pullable || !tab.sync.online) node.append(incomingSection(tab));
+  const { entries, earlier, loading: reading } = tab.timeline;
+  const pulled = [...entries.values()].filter(entry => entry.pulled);
+  if (pulled.length) {
+    const list = element('ul', '', 'flex min-w-0 flex-col');
+    list.dataset['testid'] = 'my-changes-history';
+    list.append(...pulled.map(entry => versionLine(tab, entry)));
+    node.append(list);
+  }
+  if (reading) node.append(tab.sync.online ? loading() : note('需要联网才能读取版本历史', 'history-offline'));
+  if (earlier && tab.sync.online)
+    node.append(
+      button('加载更早的版本', () => tab.perform(() => tab.source.loadEarlierCommits({ local: earlier })), false, {
+        tone: 'ghost',
+        size: 'sm',
+        testid: 'history-earlier'
+      })
+    );
+  if (!node.childElementCount && tab.incomingRead) node.append(note('这条分支还没有版本', 'history-empty'));
   rowKeys(node, tab);
   locate(tab, node);
   return node;
@@ -196,7 +232,7 @@ function incomingEntry(version: IncomingVersion, kind: IncomingGroup['kind']): E
   };
 }
 
-/** 待拉取一组（`my-changes-incoming`）：标题、数量（取内核的 ↓N）、拉取入口与版本行；没有时只留组标题（2026-12-11 起不写「已是最新」与检查时间）。 */
+/** 待拉取一组（`my-changes-incoming`）：标题、数量（取内核的 ↓N）、拉取入口与版本行。 */
 function incomingSection(tab: HistoryTab): HTMLElement {
   const { sync } = tab;
   const node = element('section', '', 'flex min-w-0 flex-col border-b border-base-300');
@@ -227,7 +263,7 @@ function incomingBody(tab: HistoryTab): HTMLElement[] {
 }
 
 function incomingGroup(tab: HistoryTab, group: IncomingGroup): HTMLElement {
-  const entries = group.versions.map(version => incomingEntry(version, group.kind));
+  const entries = group.versions.map(version => tab.timeline.entries.get(version.id)!);
   const heading = tx('{v0}（{v1}）', { v0: tx(groupTitles[incomingGroupKind(group.kind)]), v1: group.versions.length });
   const node = element('div', '', 'flex min-w-0 flex-col');
   node.setAttribute('role', 'group');
@@ -308,6 +344,8 @@ function versionLine(tab: HistoryTab, entry: Entry): HTMLElement {
       'flex min-w-0 items-stretch border-b border-base-300 border-l-2 border-l-primary bg-primary/10'
     : 'flex min-w-0 items-stretch border-b border-base-300 border-l-2 border-l-transparent hover:bg-base-200/70'
   );
+  row.dataset['testid'] = 'history-row';
+  row.dataset['kind'] = entry.label.merged ? 'merge' : 'branch';
   row.dataset['versionId'] = entry.id;
   row.dataset['pulled'] = String(entry.pulled);
   if (selected) row.dataset['selected'] = 'true';
@@ -336,7 +374,6 @@ function versionLine(tab: HistoryTab, entry: Entry): HTMLElement {
     byline.append(mark);
   }
   pick.append(title, byline);
-  // 整行可点（点在行内任意位置都选中它）；行首的勾选框自己拦下点击，不选中这一行
   row.addEventListener('click', () => tab.select(entry.id, true));
   row.append(pick);
   return row;
@@ -432,30 +469,20 @@ export function historyDetail(tab: HistoryTab): HistoryDetail {
 function selectedEntry(tab: HistoryTab): Entry | null {
   const id = tab.state.selected;
   if (!id) return null;
-  const listed = allEntries(tab).find(entry => entry.id === id);
+  const listed = tab.timeline.entries.get(id);
   if (listed) return listed;
   const content = contentOf(tab.source, id);
   return content ? entryOf(tab.source, content, 'main', true) : null;
 }
 
 /**
- * 页签里列出的全部版本：待拉取的主干与当前分支。
- *
- * @param tab - 页签
- * @returns 版本
- */
-function allEntries(tab: HistoryTab): Entry[] {
-  return tab.incoming?.groups.flatMap(group => group.versions.map(version => incomingEntry(version, group.kind))) ?? [];
-}
-
-/**
- * 历史页签里第一个版本的标识（待拉取的第一条，页面在没有选中时默认选它，照 GitHub Desktop）。
+ * 历史页签里第一个版本的标识（页面在没有选中时默认选它，照 GitHub Desktop）。
  *
  * @param tab - 页签
  * @returns 版本标识；没有版本时为 null
  */
 export function firstVersion(tab: HistoryTab): string | null {
-  return allEntries(tab)[0]?.id ?? null;
+  return tab.timeline.entries.keys().next().value ?? null;
 }
 
 function contentOf(source: MyChangesHistorySource, id: string): CommitContent | undefined {
@@ -509,7 +536,7 @@ function detailHeader(tab: HistoryTab, entry: Entry, content: CommitContent | un
     mark.dataset['testid'] = 'history-not-pulled';
     meta.append(mark);
   }
-  if (!listedIn(tab, entry.id)) {
+  if (!tab.timeline.loading && !tab.timeline.earlier && tab.incomingRead && !tab.timeline.entries.has(entry.id)) {
     const outside = element('span', '这个版本不在当前分支的历史里', 'text-base-content/60');
     outside.dataset['testid'] = 'history-outside';
     meta.append(outside);
@@ -522,10 +549,6 @@ function detailHeader(tab: HistoryTab, entry: Entry, content: CommitContent | un
     header.append(bar);
   }
   return header;
-}
-
-function listedIn(tab: HistoryTab, id: string): boolean {
-  return allEntries(tab).some(entry => entry.id === id);
 }
 
 /** 版本标识：短写，悬停与 `title` 给完整标识；旁边是复制完整标识。 */
@@ -788,8 +811,7 @@ function pulledFrom(source: MyChangesHistorySource, commits: readonly CommitSumm
 }
 
 /**
- * 主干历史读到这个版本为止（恢复确认框要数它之后有几个版本）：第一页里没有它就接着读更早的，读到它或读完为止。历史页签不列已拉取的版本
- * （2026-12-11），没有页面替确认框先把主干历史读好，所以在这里等读完，不能同步看一眼——没读过时那一眼是 undefined，数出来是 0。
+ * 主干历史读到这个版本为止（恢复确认框要数它之后有几个版本）：第一页里没有它就接着读更早的，读到它或读完为止。这里需要云端主干的完整范围，包含尚未拉取的版本。
  *
  * @param source - 历史页签用到的控制器成员
  * @param id - 要恢复的版本

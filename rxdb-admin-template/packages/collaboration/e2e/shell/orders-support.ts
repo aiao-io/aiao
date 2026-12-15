@@ -1,6 +1,7 @@
 import { expect, type APIRequestContext, type Browser, type Page, type Route } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import type { Permission } from '../../src/model.js';
+import { expectActionIcon } from '../app/app-support.js';
 import type { RoleFixture } from '../fixtures.js';
 import {
   accountContext,
@@ -19,7 +20,7 @@ import {
 
 /**
  * 订单页（ADMIN-US-284、ADMIN-US-287）三端用例共用的步骤：`orders.spec.ts`、`orders-management.spec.ts` 与 `orders.a11y.spec.ts` 都从这里取。
- * 订单页是协作包 `mountOrderPage()` 的原生 DOM，三端的 testid 与文案相同；订单只经服务端的订单命令 `admin_order_command()` 写入，
+ * 订单页使用三端 EntityList，订单操作由协作包提供；订单只经服务端的订单命令 `admin_order_command()` 写入，
  * 服务端的订单与日志以页面里的会话经 PostgREST 读（读按工作台分区）。
  */
 
@@ -27,14 +28,44 @@ export const ordersPage = (page: Page) => page.getByTestId('orders-page');
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** 订单列表里的一行：按订单号整串匹配（`A-1` 不会匹配到 `A-1-2`）。 */
-export const row = (page: Page, number: string) =>
-  page
-    .getByTestId('orders-row')
-    .filter({ has: page.getByTestId('orders-open').filter({ hasText: new RegExp(`^\\s*${escape(number)}\\s*$`) }) });
+/** 标准列表操作取可访问名称，断言直接读取 VTable 展示的单元格。 */
+export const newOrderButton = (page: Page) =>
+  page.getByTestId('orders-grid').getByRole('button', { name: t('+ 新增'), exact: true });
+export const historyButton = (page: Page, action: '撤销' | '重做') =>
+  page.getByTestId('orders-grid').getByRole('button', { name: new RegExp(`^${t(action)} `) });
 
-/** 一行里的第 `index` 个单元格（0 订单号、1 来源、2 下单人、3 状态、4 合计、5 下单时间、6 本机标记）。 */
-export const cell = (page: Page, number: string, index: number) => row(page, number).locator('td').nth(index);
+export async function orderGrid(page: Page) {
+  return page
+    .getByTestId('orders-grid')
+    .locator('canvas')
+    .first()
+    .evaluate(element => {
+      interface OrderTable {
+        records: { id: string; number: string }[];
+        colCount: number;
+        getHeaderField(col: number, row: number): string;
+        getCellValue(col: number, row: number): unknown;
+      }
+      const table = (element as unknown as { __vtable__: OrderTable }).__vtable__;
+      const fields = Array.from({ length: table.colCount }, (_, i) => table.getHeaderField(i, 0));
+      return table.records.map((record, index) => ({
+        id: record.id,
+        number: record.number,
+        index: index + 1,
+        cells: Object.fromEntries(
+          fields.map((key, col) => [key, String(table.getCellValue(col, index + 1) ?? '')])
+        ) as Record<string, string>
+      }));
+    });
+}
+
+export async function row(page: Page, number: string) {
+  return (await orderGrid(page)).find(record => record.number === number);
+}
+
+export async function cell(page: Page, number: string, field: string) {
+  return (await row(page, number))?.cells[field];
+}
 
 /** 计数元素上的 `data-count`。 */
 export const count = (page: Page, testid: string) => page.getByTestId(testid).getAttribute('data-count');
@@ -59,7 +90,7 @@ export async function createOrder(
   amount: number,
   items: readonly (readonly [string, number, number])[]
 ) {
-  await page.getByTestId('orders-create').click();
+  await newOrderButton(page).click();
   const form = page.getByTestId('orders-form');
   await expect(form).toBeVisible();
   await form.getByTestId('orders-form-number').fill(number);
@@ -72,12 +103,16 @@ export async function createOrder(
   }
   await form.getByTestId('orders-form-save').click();
   await expect(form).toHaveCount(0);
-  await expect(row(page, number)).toHaveAttribute('data-marker', 'unpushed');
+  await expect.poll(() => cell(page, number, 'marker')).toBe(t('未推送，只在此设备'));
 }
 
-/** 点列表里的订单号打开详情。 */
+/** 通过标准列表的查看图标打开订单详情。 */
 export async function openDetail(page: Page, number: string) {
-  await row(page, number).getByTestId('orders-open').click();
+  await expect.poll(() => row(page, number)).toBeDefined();
+  const target = (await row(page, number))!;
+  const icon = await expectActionIcon(page, 'view-action', target.index);
+  expect(icon.recordId).toBe(target.id);
+  await page.mouse.click(icon.x, icon.y);
   await expect(page.getByTestId('orders-detail')).toContainText(number);
 }
 
@@ -108,7 +143,7 @@ export async function editOrder(page: Page, number: string, edit: OrderEdit) {
   for (const index of removed) await form.getByTestId('orders-form-item-remove').nth(index).click();
   await form.getByTestId('orders-form-save').click();
   await expect(form).toHaveCount(0);
-  await expect(row(page, number)).toHaveAttribute('data-marker', 'unpushed');
+  await expect.poll(() => cell(page, number, 'marker')).toBe(t('未推送，只在此设备'));
 }
 
 /** 一次推送的汇总里的三个数。 */
@@ -243,16 +278,9 @@ export async function orderLog(
 
 /** 订单列表此刻的样子（排好序，便于比对前后是否相同）：每行是订单号、状态、来源、本机标记与合计。 */
 export async function orderRows(page: Page): Promise<string[]> {
-  const rendered = await page.getByTestId('orders-row').evaluateAll(nodes =>
-    nodes.map(node => {
-      const tr = node as HTMLTableRowElement;
-      const number = tr.querySelector('[data-testid="orders-open"]')?.textContent?.trim() ?? '';
-      return [number, tr.dataset['status'], tr.dataset['source'], tr.dataset['marker'], tr.cells[4]?.textContent].join(
-        ' '
-      );
-    })
-  );
-  return rendered.sort();
+  return (await orderGrid(page))
+    .map(({ number, cells }) => [number, cells['status'], cells['source'], cells['marker'], cells['amount']].join(' '))
+    .sort();
 }
 
 /** 详情里的订单项：每条是品名、单价、数量与小计的文字。 */

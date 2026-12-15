@@ -13,6 +13,7 @@
  * 顶栏的三个部件在偏好「顶栏部件」列表里与平台部件一起排序、都不可隐藏（2026-12-10 拍板），位置由外壳的部件顺序决定，
  * 不再有各自的显隐开关。
  */
+import { pageStatusSlot } from './page-slot.js';
 import { shellLocation, showsSyncGroup, type ShellLocationSignal } from './shell-location.js';
 import type { MobileSignal } from './sync-group.js';
 import type { Translate } from './translate.js';
@@ -106,6 +107,9 @@ export function mountBranchSlot(host: HTMLElement, options: SyncSlotOptions = {}
  */
 export function mountStatusSlot(host: HTMLElement, options: SyncSlotOptions = {}): () => void {
   const signal = options.signal ?? shellLocation;
+  const page = document.createElement('span');
+  page.className = 'contents';
+  const detachPage = pageStatusSlot.attach(page);
   const status = document.createElement('span');
   status.className = 'contents';
   const dot = document.createElement('span');
@@ -124,7 +128,7 @@ export function mountStatusSlot(host: HTMLElement, options: SyncSlotOptions = {}
     const label = databaseConnected ? '数据库已连接' : '数据库未连接';
     dot.title = options.translate?.(`collaboration.${label}`, {}) ?? label;
     dot.setAttribute('aria-label', dot.title);
-    if (!host.contains(dot)) host.replaceChildren(dot, status);
+    if (!host.contains(dot)) host.replaceChildren(dot, status, page);
   };
   const unsubscribe = signal.subscribe(render);
   const unsubscribeLanguage = options.subscribeLanguage?.(render);
@@ -135,6 +139,7 @@ export function mountStatusSlot(host: HTMLElement, options: SyncSlotOptions = {}
   return () => {
     unsubscribe();
     unsubscribeLanguage?.();
+    detachPage();
     disposeStatus();
     host.replaceChildren();
   };

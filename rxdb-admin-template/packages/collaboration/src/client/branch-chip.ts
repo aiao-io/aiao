@@ -1,6 +1,7 @@
 import { CollaborationError } from '../model.js';
 import type { NewBranchRequest } from './branch-management.js';
 import { carryAdvice, carryRefusedLead, problemParts, type CarryProblem } from './carry.js';
+import { changeRequestPath } from './change-request-path.js';
 import type { BranchMenuItem, CollaborationController } from './controller.js';
 import {
   alert,
@@ -16,12 +17,13 @@ import {
 import { forkDialog } from './fork-dialog.js';
 import { icon } from './icons.js';
 import { mainActionLabels, mainActionReasonText, runMainAction } from './main-action.js';
+import { startNewRequest } from './new-request.js';
 import { workbenchPath } from './space-directory.js';
 import { focusOpenForm } from './space-leave.js';
 import type { SpaceAccessState, SyncBranch, SyncBranchState, SyncMainAction, SyncWorkbench } from './sync-workbench.js';
 import { tx, useTranslation, type Translate } from './translate.js';
 
-/** 挂载顶栏分支芯片的选项；约定同顶栏账号菜单（`mountAccount`）。 */
+/** 挂载状态栏分支芯片的选项；约定同顶栏账号菜单（`mountAccount`）。 */
 export interface BranchChipOptions {
   /** 同步工作台内核（芯片读它快照里的 `branch`） */
   readonly workbench: Pick<SyncWorkbench, 'state' | 'subscribe'> & {
@@ -55,11 +57,11 @@ const stateLabels: Readonly<Record<Exclude<SyncBranchState, 'trunk'>, string>> =
 };
 
 /**
- * 顶栏分支芯片（ADMIN-US-249）：常驻写明我在哪里——「主干」，或「分支：名称 · 状态 · 未推送 n · 落后 m」，为 0 的数字不显示。
+ * 状态栏分支芯片（ADMIN-US-249）：常驻写明我在哪里——「主干」，或「分支：名称 · 状态 · 未推送 n · 落后 m」，为 0 的数字不显示。
  * 可访问名称与悬停提示是带单位的完整描述；窄屏（不大于 768 像素）只显示名称，其余信息在可访问名称里。不在空间里（内核快照没有
  * 分支）时不渲染。
  *
- * @param host - 容器元素（顶栏同步组槽位里、同步组之前）
+ * @param host - 容器元素（底部状态栏左侧）
  * @param options - 内核、翻译与语言订阅
  * @returns 卸载函数
  */
@@ -159,7 +161,7 @@ export function mountBranchChip(host: HTMLElement, options: BranchChipOptions): 
   };
   host.ownerDocument.defaultView?.addEventListener('resize', resize);
   function dropdown(branch: SyncBranch): HTMLElement {
-    const wrapper = element('div', '', 'relative');
+    const wrapper = element('div', '', 'relative flex min-w-0 items-center gap-1');
     const node = chip(branch);
     node.setAttribute('aria-haspopup', 'menu');
     node.setAttribute('aria-expanded', String(open));
@@ -169,9 +171,34 @@ export function mountBranchChip(host: HTMLElement, options: BranchChipOptions): 
       toggle(!open);
     });
     wrapper.append(node);
+    const navigate = options.navigate;
+    if (navigate && workbench.controller && workbench.access?.feature('create-change-request').state === 'available')
+      wrapper.append(requestButton(navigate));
     if (open && workbench.controller) wrapper.append(menu(branch, workbench.controller()));
     wrapper.addEventListener('keydown', event => keys(event, wrapper));
     return wrapper;
+  }
+  function requestButton(navigate: (path: string) => void): HTMLElement {
+    const node = element('button', '', 'btn btn-ghost btn-sm shrink-0 gap-1 font-normal max-md:btn-square');
+    node.type = 'button';
+    node.dataset['testid'] = 'branch-new-request';
+    node.dataset['menuKey'] = 'new-request';
+    node.title = tx('新建变更请求');
+    node.setAttribute('aria-label', node.title);
+    node.setAttribute('aria-haspopup', 'dialog');
+    node.append(icon('git-pull-request-create', 'size-4'), element('span', '新建变更请求', 'max-md:hidden'));
+    node.addEventListener('click', async () => {
+      if (open) toggle(false);
+      const current = workbench.controller?.();
+      if (!current) return;
+      try {
+        const id = await startNewRequest(current, navigate, () => workbench.state.branch);
+        if (id && !disposed) navigate(changeRequestPath(id));
+      } catch (error) {
+        await current.failure(error);
+      }
+    });
+    return node;
   }
   function keys(event: KeyboardEvent, wrapper: HTMLElement): void {
     if (event.key === 'Escape' && open) {
@@ -576,7 +603,7 @@ function carryChoices(choices: CarryChoices, chose: (mode: 'carry' | 'stay') => 
 
 /** 芯片按钮。 */
 function chip(branch: SyncBranch): HTMLElement {
-  const node = element('button', '', 'btn btn-ghost btn-sm max-w-2xl flex-nowrap gap-1 font-normal');
+  const node = element('button', '', 'btn btn-ghost btn-sm min-w-0 max-w-2xl flex-nowrap gap-1 font-normal');
   node.setAttribute('type', 'button');
   node.dataset['testid'] = 'branch-chip';
   node.dataset['branchState'] = branch.state;

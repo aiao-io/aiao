@@ -83,7 +83,7 @@ async function findActionIcon(page: Page, iconName: string, row = 1): Promise<Ac
     scrollToCell(cell: { col: number; row: number }): void;
     scenegraph: { getCell(col: number, row: number): SceneNode };
   }
-  const canvas = page.getByTestId('entity-shell').locator('canvas').first();
+  const canvas = page.locator('[data-testid=entity-shell], [data-testid=orders-grid]').locator('canvas').first();
   await canvas.evaluate(async (el, targetRow) => {
     const table = (el as unknown as { __vtable__: VTableLike }).__vtable__;
     const col = Array.from({ length: table.colCount }, (_, i) => i).find(c => table.getHeaderField(c, 0) === 'actions');

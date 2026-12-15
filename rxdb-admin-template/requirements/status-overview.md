@@ -8,12 +8,12 @@
 
 | 状态           | 数量 |
 | -------------- | ---: |
-| ✅ Done        |   87 |
+| ✅ Done        |   88 |
 | 🚧 In Progress |    0 |
 | 👀 In Review   |    0 |
 | 📝 Backlog     |    0 |
 | 🚫 Blocked     |    0 |
-| **合计**       |   87 |
+| **合计**       |   88 |
 
 ## 进行中（0 条）
 
@@ -139,4 +139,5 @@
 - ✅ [ADMIN-US-287 管理端订单管理：成员处理用户下的订单，订单不分分支](stories/collaboration/ADMIN-US-287-admin-order-management.md)
 - ✅ [ADMIN-US-285 用户端登录与购物车：普通用户的购物车直写在个人分区，跨设备自动同步](stories/collaboration/ADMIN-US-285-storefront-login-cart.md)
 - ✅ [ADMIN-US-286 用户端下单与我的订单：结算是服务端命令、离线也能发起，订单进工作台由成员处理，结果自动回到用户端](stories/collaboration/ADMIN-US-286-storefront-checkout-my-orders.md)
+- ✅ [ADMIN-US-289 独立订单库复用资产页的实体管理交互](stories/collaboration/ADMIN-US-289-orders-entity-list.md)
 - ✅ [ADMIN-US-288 用户端按时机选同步范围：只改了购物车时这一轮只同步购物车](stories/collaboration/ADMIN-US-288-storefront-scoped-auto-sync.md)

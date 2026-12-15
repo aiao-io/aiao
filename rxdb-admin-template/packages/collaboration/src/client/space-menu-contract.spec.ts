@@ -17,15 +17,13 @@ import {
 
 /** 一端「合规」的菜单：与三端同构，经同一个过滤函数。 */
 function goodMenu(grants: SpaceGrants): SpaceMenuLike[] {
-  const items = (group: SpaceMenuGroup) => [
-    ...deliveredSpaceRoutes.flatMap(route => (route.menu?.group === group ? [{ id: route.menu.key }] : [])),
-    ...(group === 'collaboration' ? [{ id: ORDER_PAGE.menu.key }] : [])
-  ];
+  const items = (group: SpaceMenuGroup) =>
+    deliveredSpaceRoutes.flatMap(route => (route.menu?.group === group ? [{ id: route.menu.key }] : []));
   return filterSpaceMenu<SpaceMenuLike>(
     [
       { id: 'space-assets', children: [{ id: `${spaceEntityMenuPrefix}contract/Asset` }] },
       { id: 'space-planning', children: [{ id: `${spaceEntityMenuPrefix}contract/Plan` }] },
-      { id: 'space-catalog', children: [{ id: `${spaceEntityMenuPrefix}contract/Item` }] },
+      { id: 'space-catalog', children: [{ id: `${spaceEntityMenuPrefix}contract/Item` }, { id: ORDER_PAGE.menu.key }] },
       ...items('top'),
       ...(['collaboration', 'settings'] as const).map(group => ({ id: `space-${group}`, children: items(group) }))
     ],
@@ -71,7 +69,7 @@ describe('三端工作台菜单的契约断言（ADMIN-US-242 AC#7、AC#8）', (
       );
     const withoutOrders = (grants: SpaceGrants) =>
       goodMenu(grants).map(node =>
-        node.id === 'space-collaboration' ?
+        node.id === 'space-catalog' ?
           { ...node, children: node.children?.filter(child => child.id !== 'space-orders') }
         : node
       );

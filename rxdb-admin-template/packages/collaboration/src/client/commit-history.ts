@@ -1,7 +1,9 @@
 import type { CommitPage, CommitSummary } from '../model.js';
 
 /** 提交历史所属的分支：共享分支、某个 PR 的来源任务分支，或按分支标识的任一条已登记的分支（ADMIN-US-258 历史页的位置）。 */
-export type HistoryBranch = { branch: 'shared' } | { prId: string } | { taskId: string };
+export type RemoteHistoryBranch = { branch: 'shared' } | { prId: string } | { taskId: string };
+/** 当前分支已同步的历史分两段读取：分支自己的版本，以及从起点往前的主干版本。 */
+export type HistoryBranch = RemoteHistoryBranch | { local: 'branch' | 'main' };
 /** 视图读取到的一条分支历史：已加载的提交（从新到旧）与是否还有更早的提交可读。 */
 export interface HistoryView {
   commits: CommitSummary[];
@@ -16,6 +18,7 @@ interface Entry {
 const branchKey = (branch: HistoryBranch) =>
   'prId' in branch ? `pr:${branch.prId}`
   : 'taskId' in branch ? `task:${branch.taskId}`
+  : 'local' in branch ? `local:${branch.local}`
   : 'shared';
 
 /**
@@ -49,15 +52,15 @@ export class CommitHistory {
     private readonly failed: (error: unknown) => void
   ) {}
 
-  /** 同步读取分支在 `head` 下的历史；`head` 为 null（空分支、任务还没有提交）时是空列表，不发请求。 */
-  peek(branch: HistoryBranch, head: string | null): HistoryView | undefined {
+  /** 同步读取分支在 `head` 下的历史；`head` 为 null（空分支、任务还没有提交）时是空列表；离线只读缓存。 */
+  peek(branch: HistoryBranch, head: string | null, online = true): HistoryView | undefined {
     if (head === null) return { commits: [], hasEarlier: false };
     const key = branchKey(branch);
     const slot = `${key}@${head}`;
     this.heads.set(key, slot);
     const entry = this.entries.get(slot);
     if (entry) return { commits: entry.commits, hasEarlier: entry.nextBefore !== null };
-    if (this.pending.has(slot) || this.failures.has(slot)) return undefined;
+    if (!online || this.pending.has(slot) || this.failures.has(slot)) return undefined;
     this.forget(branch);
     this.track(slot, this.first(branch, slot));
     return undefined;

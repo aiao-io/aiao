@@ -5,6 +5,15 @@
 type IconNode = readonly (readonly [tag: string, attributes: Readonly<Record<string, string>>])[];
 
 const icons = {
+  'columns-3': [
+    ['rect', { x: '3', y: '3', width: '18', height: '18', rx: '2' }],
+    ['path', { d: 'M9 3v18M15 3v18' }]
+  ],
+  'arrow-down-up': [['path', { d: 'M3 16l4 4 4-4M7 20V4m14 4-4-4-4 4m4-4v16' }]],
+  'chevrons-up-down': [['path', { d: 'm7 9 5-5 5 5M7 15l5 5 5-5' }]],
+  layers: [['path', { d: 'm12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5' }]],
+  funnel: [['path', { d: 'M3 4h18v2l-7 8v5l-4 2v-7L3 6z' }]],
+  'redo-2': [['path', { d: 'm15 3 6 6-6 6M21 9H9a6 6 0 0 0 0 12h3' }]],
   // 变更请求照 GitHub 拉取请求（2026-12-08，D-33）：新建变更请求、对话页签
   'git-pull-request-create': [
     ['circle', { cx: '6', cy: '6', r: '3' }],

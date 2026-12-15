@@ -173,6 +173,39 @@ test(
 );
 
 test(
+  '本地修改未推送时从列表去推送，推送后从状态栏的分支右侧新建变更请求（ADMIN-US-277 AC#5）',
+  bilingual,
+  async ({ page }) => {
+    test.setTimeout(240_000);
+    await page.setViewportSize(wide);
+    const fixture = await roleFixture(page.request);
+    await login(page, fixture.accounts.editor);
+    await enterWorkbench(page);
+    await createTask(page, '状态栏发起');
+    await createRecord(page, '资产分类', { 分类名: '状态栏发起的分类' });
+    await openView(page, '变更请求');
+    await page.getByTestId('pulls-new').click();
+    const picker = page.getByTestId('new-request-dialog');
+    await expect(picker).toContainText(t('请先推送本地修改，再新建变更请求。'));
+    await picker.getByRole('button', { name: t('去推送'), exact: true }).click();
+    await expect(page).toHaveURL(/\/my-changes$/);
+    await pushBranch(page);
+    const bar = page.getByTestId('admin-status-bar-start');
+    const entry = bar.getByRole('button', { name: t('新建变更请求'), exact: true });
+    await expect(entry).toBeVisible();
+    const chip = (await bar.getByTestId('branch-chip').boundingBox())!;
+    expect((await entry.boundingBox())!.x).toBeGreaterThanOrEqual(chip.x + chip.width);
+    await entry.click();
+    await picker.getByTestId('new-request-branch').click();
+    const dialog = page.getByTestId('submit-dialog');
+    await expect(dialog.getByTestId('submit-dialog-title')).toHaveValue('状态栏发起');
+    await dialog.getByTestId('submit-dialog-confirm').click();
+    await expect(page).toHaveURL(/\/pull\/[^/?]+$/, { timeout: 80_000 });
+    await expect(prShown(page, '状态栏发起', t('待审核'))).toBeVisible();
+  }
+);
+
+test(
   '列表页头的「新建变更请求」：先选我名下能新建的分支，再送审，进入新的变更请求；没有可选的分支时写明原因并能去分支页（ADMIN-US-277 AC#5）',
   bilingual,
   async ({ page }) => {
@@ -203,7 +236,7 @@ test(
     await openView(page, '变更请求');
     await page.getByTestId('pulls-new').click();
     await expect(picker.getByTestId('new-request-branch')).toHaveCount(0);
-    await expect(picker).toContainText(t('你名下没有可以新建变更请求的分支：在分支上修改并推送之后再来。'));
+    await expect(picker).toContainText(t('当前分支已有审核中的变更请求。'));
     await picker.getByRole('button', { name: t('打开分支页'), exact: true }).click();
     await expect(page).toHaveURL(/\/branches$/);
     await expect(page.getByTestId('new-request-dialog')).toHaveCount(0);

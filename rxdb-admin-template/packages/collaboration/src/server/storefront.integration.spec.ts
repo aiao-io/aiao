@@ -361,6 +361,12 @@ describe('下单与我的订单（ADMIN-US-286）', () => {
       rxdb_bucket: `team:${workspace.teamId}:app:${workspace.appId}`
     });
     expect(stored['customerEmail']).toMatch(/^s\*\*\*@example\.test$/);
+    const sql = 'SELECT * FROM public.admin_order_emails($1, $2, $3::uuid[])';
+    const args = [workspace.teamId, workspace.appId, [id]];
+    expect(await as(admin, sql, args)).toMatchObject({ rows: [{ order_id: id, email: alice.email }] });
+    for (const caller of [editor, reader, alice]) expect(await as(caller, sql, args)).toMatchObject({ rows: [] });
+    expect(await as(admin, sql, ['other', workspace.appId, [id]])).toMatchObject({ rows: [] });
+    expect(await as('anon', sql, args)).toMatchObject({ code: '42501' });
   });
 
   it('成员处理之后副本跟着变，用户看得到处理备注；用户订单被删除之后副本消失（AC#3、AC#20）', async () => {

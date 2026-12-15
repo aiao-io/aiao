@@ -10,8 +10,8 @@ import type { WorkbenchPageEntry } from './space-directory.js';
 /** 协作词条表里一条中文原文对应的应用消息键。 */
 const collaborationKey = (text: string): string => `collaboration.${text}`;
 
-/** 订单页：站点根下的 `/orders`，侧栏「协作」组的 `space-orders`。 */
+/** 订单页：站点根下的 `/orders`，侧栏「商品管理」组的 `space-orders`。 */
 export const ORDER_PAGE: WorkbenchPageEntry = {
   segment: 'orders',
-  menu: { key: 'space-orders', label: collaborationKey('订单'), group: 'collaboration' }
+  menu: { key: 'space-orders', label: collaborationKey('订单'), group: 'catalog' }
 };

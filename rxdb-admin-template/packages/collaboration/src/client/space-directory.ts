@@ -475,7 +475,11 @@ export interface WorkbenchPageEntry {
   /** 地址段：站点根下的 `/<段名>`，不能与路由清单里的段重名 */
   readonly segment: string;
   /** 侧栏菜单项：标识（也是所需权限声明的键）、显示名（中文原文，经应用的词条表翻译）与所在分组 */
-  readonly menu: { readonly key: string; readonly label: string; readonly group: Exclude<SpaceMenuGroup, 'top'> };
+  readonly menu: {
+    readonly key: string;
+    readonly label: string;
+    readonly group: Exclude<SpaceMenuGroup, 'top'> | 'catalog';
+  };
 }
 
 /** 工作台侧栏实体组里实体菜单项标识的前缀（ADMIN-US-238）：其后是 `<命名空间>/<实体名>`，即所需权限声明的键。 */

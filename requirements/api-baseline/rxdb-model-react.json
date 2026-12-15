@@ -494,6 +494,10 @@
         "kind": "type"
       },
       {
+        "name": "EntityListDataSource",
+        "kind": "type"
+      },
+      {
         "name": "EntityListEvent",
         "kind": "type"
       },
@@ -1050,6 +1054,10 @@
         "kind": "value"
       },
       {
+        "name": "projectEntityList",
+        "kind": "value"
+      },
+      {
         "name": "PropertyColumnConfig",
         "kind": "type"
       },
@@ -1334,6 +1342,10 @@
         "kind": "value"
       },
       {
+        "name": "sourceListColumns",
+        "kind": "value"
+      },
+      {
         "name": "structuralEqual",
         "kind": "value"
       },
@@ -1392,6 +1404,10 @@
       {
         "name": "UIRuleWithWhere",
         "kind": "type"
+      },
+      {
+        "name": "updateSourceRows",
+        "kind": "value"
       },
       {
         "name": "updateTableRecords",

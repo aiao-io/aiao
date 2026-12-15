@@ -55,6 +55,7 @@ export type SpaceFeatureKey =
   | 'usage'
   | 'orders-browse'
   | 'orders-write'
+  | 'orders-customer-email'
   | 'orders-delete-cancelled';
 
 /** 对应的服务端命令类型。 */
@@ -250,7 +251,7 @@ export const spaceFeatures: readonly SpaceFeature[] = Object.freeze([
   },
   {
     // 送审与请求合并（ADMIN-US-262，一步完成）：「我的修改」页与分支菜单里的主动作，变更请求页上升级前未送审那一条的「送审」，
-    // 分支页变更请求一列与变更请求列表页头的「新建变更请求」（D-33）；送审命令经 editTask()。分三步时的「创建变更请求…」已撤下，`pr` 命令只留给发布窗口内的
+    // 分支页变更请求一列、变更请求列表页头与状态栏的「新建变更请求」（D-33）；送审命令经 editTask()。分三步时的「创建变更请求…」已撤下，`pr` 命令只留给发布窗口内的
     // 上一版前端，不再有入口
     key: 'create-change-request',
     requires: [r('edit')],
@@ -264,7 +265,8 @@ export const spaceFeatures: readonly SpaceFeature[] = Object.freeze([
       'branch-main-action',
       'change-request-submit',
       'branch-row-new-request',
-      'pulls-new'
+      'pulls-new',
+      'branch-new-request'
     ]
   },
   {
@@ -589,7 +591,17 @@ export const spaceFeatures: readonly SpaceFeature[] = Object.freeze([
     commands: [],
     reads: [],
     layers: ['page'],
-    entries: ['orders-push', 'orders-create']
+    entries: ['orders-push', 'orders-form']
+  },
+  {
+    key: 'orders-customer-email',
+    requires: [r('manage')],
+    objects: [],
+    denied: hidden,
+    commands: [],
+    reads: [],
+    layers: ['page'],
+    entries: ['orders-customer-email']
   },
   {
     // 清理已取消的用户订单（ADMIN-US-287 AC#15 追加的一行）：要 edit 与 manage，没有时入口不出现；成员建的订单的删除归上一行

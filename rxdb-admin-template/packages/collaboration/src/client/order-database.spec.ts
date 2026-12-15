@@ -93,7 +93,8 @@ describe('订单库的配置（三端工厂共用）', () => {
     expect(options.entities.every(entity => getEntityAccessScope(getEntityMetadata(entity))?.kind === 'database')).toBe(
       true
     );
-    expect(getEntityPermission(getEntityMetadata(AdminOrderOperation), 'create')).toBe('both');
+    expect(getEntityPermissionRule(getEntityMetadata(AdminOrderOperation), 'create')).toEqual({ requires: 'edit' });
+    expect(getEntityPermission(getEntityMetadata(AdminOrder), 'update')).toBe('system');
     expect(options.syncOverrides?.map(override => override.sync.type)).toEqual([
       SyncType.Full,
       SyncType.Full,

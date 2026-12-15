@@ -55,7 +55,8 @@ export function expectedSpaceMenuIds(
   grants: SpaceGrants,
   declarations: SpaceAccessDeclarations = templateSpaceAccess
 ): string[] {
-  const pages = (group: SpaceMenuGroup) => (ORDER_PAGE.menu.group === group ? [{ id: ORDER_PAGE.menu.key }] : []);
+  const pages = (group: SpaceMenuGroup | 'catalog') =>
+    ORDER_PAGE.menu.group === group ? [{ id: ORDER_PAGE.menu.key }] : [];
   const items = (group: SpaceMenuGroup) => [
     ...deliveredSpaceRoutes.flatMap(route => (route.menu?.group === group ? [{ id: route.menu.key }] : [])),
     ...pages(group)
@@ -65,7 +66,7 @@ export function expectedSpaceMenuIds(
     // 实体菜单按命名空间分组（资产管理 / 项目管理 / 商品管理）：实体项来自应用的实体清单，这里放占位实体（比对时实体项会被去掉，只看分组标识）
     { id: 'space-assets', children: [{ id: `${spaceEntityMenuPrefix}contract/Asset` }] },
     { id: 'space-planning', children: [{ id: `${spaceEntityMenuPrefix}contract/Plan` }] },
-    { id: 'space-catalog', children: [{ id: `${spaceEntityMenuPrefix}contract/Item` }] },
+    { id: 'space-catalog', children: [{ id: `${spaceEntityMenuPrefix}contract/Item` }, ...pages('catalog')] },
     ...(['collaboration', 'settings'] as const).map(group => ({ id: `space-${group}`, children: items(group) }))
   ];
   return menuIds(filterSpaceMenu(reference, grants, declarations));

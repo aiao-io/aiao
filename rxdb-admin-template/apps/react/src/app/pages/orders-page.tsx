@@ -1,21 +1,26 @@
-import { defaultSyncWorkbench, mountOrderPage } from '@rxdb-admin-template/collaboration';
+import type { EntityListDataSource } from '@aiao/rxdb-model';
+import { EntityList } from '@aiao/rxdb-model-react';
+import { createPageSlot, defaultSyncWorkbench, mountOrderPage } from '@rxdb-admin-template/collaboration';
 import { authSession } from '@rxdb-admin-template/collaboration/auth';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createOrderDatabase } from '../rxdb/order-database';
 import { workbenchShell } from '../shell/workbench-shell';
 
-/**
- * 订单页（ADMIN-US-284、ADMIN-US-287）：登记进工作台的自定义页面（`space-pages.ts`，段名 `orders`）。内容由协作包的
- * `mountOrderPage()` 渲染（三端同一份 DOM，文案与 testid 一致），本组件只给出宿主元素、订单库工厂、工作台与会话。
- *
- * @returns 订单页
- */
+/** 独立订单库的本机投影使用工作台标准实体列表。 */
 export default function OrdersPage() {
+  const [toolbar] = useState(createPageSlot);
+  const attachTools = useCallback(
+    (node: HTMLSpanElement | null) => (node ? toolbar.attach(node) : undefined),
+    [toolbar]
+  );
+  const [source, setSource] = useState<EntityListDataSource | null>(null);
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!host.current) return;
     return mountOrderPage(host.current, {
       createOrderDatabase,
+      toolbar,
+      onSource: setSource,
       workbench: defaultSyncWorkbench(),
       session: authSession(),
       translate: (key, values) => workbenchShell.i18n.t(key, values),
@@ -24,6 +29,23 @@ export default function OrdersPage() {
         return () => sub.unsubscribe();
       }
     });
-  }, []);
-  return <div ref={host} className='page-host min-h-0 flex-1 overflow-auto' data-testid='orders-host' />;
+  }, [toolbar]);
+  return (
+    <section
+      className='page-host grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] overflow-hidden'
+      data-testid='orders-page'
+    >
+      <div ref={host} className='contents' data-testid='orders-host' />
+      {source && (
+        <div className='col-start-1 row-start-2 min-h-0 min-w-0' data-testid='orders-grid'>
+          <EntityList
+            namespace='public'
+            name='AdminOrder'
+            dataSource={source}
+            toolbarStart={<span className='contents' ref={attachTools} />}
+          />
+        </div>
+      )}
+    </section>
+  );
 }

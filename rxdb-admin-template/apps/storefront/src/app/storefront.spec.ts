@@ -325,6 +325,89 @@ afterEach(() => {
 });
 
 describe('启动与阶段（ADMIN-US-283）', () => {
+  it('回访先读本机商品，慢配置和慢会话都不挡展示；远端用更新的密钥', async () => {
+    world({ signedIn: true });
+    localStorage.setItem(keys.config, JSON.stringify({ ...CONFIG, supabaseKey: 'old-key' }));
+    localStorage.setItem(keys.syncedAt, '1000');
+    catalog.put({ id: LAMP, name: '台灯', category: '灯具', price: 12.5 });
+    const config = Promise.withResolvers<Awaited<ReturnType<typeof configResponse>>>();
+    configResponse = () => config.promise;
+    const auth = Promise.withResolvers<Awaited<ReturnType<typeof session.start>>>();
+    session.start.mockReturnValueOnce(auth.promise);
+    const target = newStore();
+    const starting = target.start();
+    await vi.waitFor(() => expect(target.products().map(product => product.id)).toEqual([LAMP]));
+    expect(target.catalogReady()).toBe(true);
+    expect(target.phase()).toBe('starting');
+    expect(session.start).not.toHaveBeenCalled();
+    expect(visitor.connect.mock.calls).toEqual([['sqlite-wasm']]);
+    config.resolve({ ok: true, status: 200, json: async () => CONFIG });
+    await vi.waitFor(() => expect(session.start).toHaveBeenCalledOnce());
+    expect(target.account()).toBeNull();
+    expect(target.products()[0]?.name).toBe('台灯');
+    expect(mocks.createStorefrontSession).toHaveBeenCalledWith(CONFIG, appConfig.storagePrefix);
+    auth.resolve({ status: 'signed-in', user: { id: USER, email: 'shopper@example.test' }, identity: IDENTITY });
+    await starting;
+    await settled(target);
+    expect(target.account()?.id).toBe(USER);
+    expect(mocks.createVisitorDatabase).toHaveBeenCalledOnce();
+    const client = mocks.createVisitorDatabase.mock.calls[0][2] as () => Promise<unknown>;
+    await client();
+    expect(mocks.createVisitorSession).toHaveBeenCalledWith(CONFIG, appConfig.storagePrefix);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(keys.config)).toBe(JSON.stringify(CONFIG));
+  });
+
+  it('本机商品已显示后关闭页面，迟到的配置不会启动会话或同步', async () => {
+    world();
+    localStorage.setItem(keys.config, JSON.stringify(CONFIG));
+    localStorage.setItem(keys.syncedAt, '1000');
+    const config = Promise.withResolvers<Awaited<ReturnType<typeof configResponse>>>();
+    configResponse = () => config.promise;
+    const target = newStore();
+    const starting = target.start();
+    await vi.waitFor(() => expect(target.catalogReady()).toBe(true));
+    target.destroy();
+    config.resolve({ ok: true, status: 200, json: async () => CONFIG });
+    await starting;
+    catalog.put({ id: LAMP, name: '台灯', category: '灯具', price: 12.5 });
+    expect(target.products()).toEqual([]);
+    expect(session.start).not.toHaveBeenCalled();
+    expect(visitor.syncManager.pullRepository).not.toHaveBeenCalled();
+  });
+
+  it('回访时本机查询第一次发出空数组，才确认没有公开商品', async () => {
+    world();
+    localStorage.setItem(keys.config, JSON.stringify(CONFIG));
+    localStorage.setItem(keys.syncedAt, '1000');
+    online = false;
+    const rows = new Subject<FakeRecord[]>();
+    vi.spyOn(catalog, 'findAll').mockReturnValue(rows);
+    const target = newStore();
+    await target.start();
+    expect(target.catalogReady()).toBe(false);
+    rows.next([]);
+    expect(target.catalogReady()).toBe(true);
+    expect(target.products()).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(visitor.syncManager.pullRepository).not.toHaveBeenCalled();
+  });
+
+  it.each([{}, { ...CONFIG, supabaseUrl: 'https://other.example.test' }])(
+    '回访时配置无效或变更了项目，停止启动，不用旧库连远端：%j',
+    async response => {
+      world();
+      localStorage.setItem(keys.config, JSON.stringify(CONFIG));
+      localStorage.setItem(keys.syncedAt, '1000');
+      configResponse = async () => ({ ok: true, status: 200, json: async () => response });
+      const target = newStore();
+      await target.start();
+      expect(target.phase()).toBe('misconfigured');
+      expect(session.start).not.toHaveBeenCalled();
+      expect(visitor.connect).not.toHaveBeenCalledWith('supabase');
+    }
+  );
+
   it('在线读到公开配置：打开访客库的本地部分、阶段为可用；第一轮自动同步拉取公开商品并记下内容时间', async () => {
     world();
     visitor.syncManager.pullRepository.mockImplementation(async () => {

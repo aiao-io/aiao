@@ -491,7 +491,7 @@ describe('新建变更请求（D-33，分支页变更请求一列的入口）', 
       expectedSource: 'b-head'
     });
     expect(id).toBe(command?.['id']);
-    expect(controller.notify).toHaveBeenCalledWith('已送审，变更请求进入审核中', 'success');
+    expect(controller.notify).toHaveBeenCalledWith('已送审，变更请求进入审核中', 'success', 'toast');
   });
 
   it('取消对话框、此刻不能新建（离线）、送审被拒：不新建，交回 null', async () => {

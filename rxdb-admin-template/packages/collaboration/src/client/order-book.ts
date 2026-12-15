@@ -23,7 +23,7 @@
  */
 import { CollaborationError, demand, type Permission } from '../model.js';
 import { snapshotGrants, spaceFeatureState, type SpaceFeatureKey } from '../space-features.js';
-import type { OrderSource, OrderStatus } from './order-entities.js';
+import { ORDER_MODEL, type OrderSource, type OrderStatus } from './order-entities.js';
 
 /** 订单（只读副本里的一行，换成界面用的形态）。 */
 export interface OrderRecord {
@@ -247,6 +247,7 @@ export interface OrderBookState {
   readonly pullable: number;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
+  readonly redoCount: number;
   readonly rejected: readonly RejectedOperation[];
   /** 正在推送或拉取 */
   readonly running: 'push' | 'pull' | null;
@@ -335,15 +336,8 @@ const stronger = (a: OrderView['marker'], b: OrderView['marker']) =>
  * @returns 动作之后的状态；不合规时为 null
  */
 export function transitionTarget(status: OrderStatus, type: OrderTransition): OrderStatus | null {
-  if (type === 'confirm') return status === 'pending' ? 'confirmed' : null;
-  if (type === 'complete') return status === 'confirmed' ? 'completed' : null;
-  return (
-    status === 'pending' || status === 'confirmed' ?
-      type === 'cancel' ?
-        'cancelled'
-      : status
-    : null
-  );
+  const actions: Partial<Record<OrderTransition, OrderStatus>> = ORDER_MODEL.transitions[status];
+  return actions[type] ?? null;
 }
 
 /** 叠操作时的可变订单。 */
@@ -512,6 +506,7 @@ const emptyState: OrderBookState = {
   pullable: 0,
   canUndo: false,
   canRedo: false,
+  redoCount: 0,
   rejected: [],
   running: null,
   summary: null,
@@ -931,6 +926,7 @@ export class OrderBook {
       unconfirmed: count('unconfirmed'),
       canUndo: !!undoable(operations),
       canRedo: !!redoable(operations),
+      redoCount: count('undone'),
       rejected: rejectedOf(this.#snapshot, orders)
     });
     this.#deps.onUnpushed?.(count('pending') + count('unconfirmed'));
@@ -963,7 +959,7 @@ export class OrderBook {
 }
 
 /**
- * 订单页的一个功能此刻可不可用：读订单库自己的授权快照，经功能权限表判定（ADMIN-US-284 的两行与 ADMIN-US-287 追加的一行），与工作台的
+ * 订单页的一个功能此刻可不可用：读订单库自己的授权快照，经功能权限表判定，与工作台的
  * 入口同一个判定函数；只决定界面呈现，裁决在服务端的订单命令。
  *
  * @param store - 订单库

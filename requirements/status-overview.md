@@ -8,12 +8,12 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 131  |
+| ✅ Done        | 132  |
 | 🚧 In Progress | 13   |
 | 👀 In Review   | 4    |
 | 📝 Backlog     | 37   |
 | 🚫 Blocked     | 0    |
-| **合计**       | 185  |
+| **合计**       | 186  |
 
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
@@ -200,6 +200,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-547 实体表单的写入冲突：保存被拒时保留输入，按字段并排给出原值、当前值与我的修改](stories/domain/US-547-entity-form-write-conflict.md)
 - ✅ [US-548 实体表单、查询构造器与表格编辑器的输入控件换成 ui-sdk：日期、时间、数字、颜色](stories/domain/US-548-model-inputs-ui-sdk.md)
 - 👀 [US-549 三端 Admin 外壳的菜单、锁屏、命令面板、偏好抽屉与设置控件换成 ui-sdk](stories/domain/US-549-admin-shell-ui-sdk.md)
+- ✅ [US-550 三端 EntityList 接入独立数据库的模型数据源](stories/domain/US-550-entity-list-data-source.md)
 
 ### [任务看板领域模型](epics/epic-011-task-board-domain-model.md)
 

@@ -23,7 +23,10 @@ async function generations() {
 const versionOf = value =>
   typeof value === 'string' && /^[\w-]{1,64}$/.test(value) ? `${PREFIX}:${value}` : undefined;
 const inScope = url => url.origin === scope.origin && url.pathname.startsWith(scope.pathname);
-const asset = url => inScope(url) && /\.(js|css|woff2?|wasm|ico)$/.test(url.pathname) && !url.search;
+const viteModule = path =>
+  path === '/@vite/client' || (path.startsWith('/@fs/') && path.endsWith('/vite/dist/client/env.mjs'));
+const asset = url =>
+  inScope(url) && !url.search && (/\.(js|css|woff2?|wasm|ico)$/.test(url.pathname) || viteModule(url.pathname));
 self.addEventListener('install', event => {
   event.waitUntil(self.skipWaiting());
 });
@@ -98,5 +101,6 @@ self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   const navigation = event.request.mode === 'navigate' && inScope(url);
   if (!navigation && !asset(url)) return;
-  event.respondWith(networkFirst(event, navigation ? shell : event.request));
+  // 与 addAll 的 URL 键一致，避免预取与模块加载的 Origin 不同导致 Vary 匹配失败。
+  event.respondWith(networkFirst(event, navigation ? shell : url.href));
 });

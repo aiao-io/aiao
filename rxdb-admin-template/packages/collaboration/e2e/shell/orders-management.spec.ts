@@ -47,6 +47,7 @@ import {
   openOrders,
   openTrunk,
   orderCommand,
+  orderGrid,
   orderRows,
   placedText,
   pullOrders,
@@ -122,51 +123,67 @@ test(
     await pullOrders(page);
 
     // 列表：订单号、来源、下单人、状态、合计与下单时间；用户订单的下单人是脱敏邮箱，成员建的订单没有下单人
-    await expect(row(page, p1.number)).toHaveAttribute('data-source', 'customer');
-    await expect(cell(page, p1.number, 1)).toHaveText(t('用户下的'));
-    await expect(cell(page, p1.number, 2)).toHaveText('c***@example.test');
-    await expect(cell(page, p1.number, 3)).toHaveText(t('待处理'));
-    await expect(cell(page, p1.number, 4)).toHaveText('20.00');
-    await expect(row(page, member)).toHaveAttribute('data-source', 'member');
-    await expect(cell(page, member, 1)).toHaveText(t('成员建的'));
-    await expect(cell(page, member, 2)).toHaveText('—');
+    await expect.poll(() => cell(page, p1.number, 'source')).toBe(t('用户'));
+    await expect.poll(() => cell(page, p1.number, 'source')).toBe(t('用户'));
+    await expect.poll(() => cell(page, p1.number, 'customerEmail')).toBe('c***@example.test');
+    await expect.poll(() => cell(page, p1.number, 'status')).toBe(t('待处理'));
+    await expect.poll(() => cell(page, p1.number, 'amount')).toBe('20.00');
+    await expect.poll(() => cell(page, member, 'source')).toBe(t('成员'));
+    await expect.poll(() => cell(page, member, 'source')).toBe(t('成员'));
+    await expect.poll(() => cell(page, member, 'customerEmail')).toBe('—');
     for (const number of [p1.number, member]) {
       const [order] = await serverOrders(page, fixture, number);
-      await expect(cell(page, number, 5)).toHaveText(await placedText(page, order.placedAt));
+      await expect.poll(() => cell(page, number, 'placedAt')).toBe(await placedText(page, order.placedAt));
     }
     expect(await count(page, 'orders-pending-customers')).toBe('2');
-    await expect(page.getByTestId('orders-pending-customers')).toHaveText(t('待处理的用户订单：{v0} 张', { v0: 2 }));
+    await expect(page.getByTestId('orders-pending-customers')).toHaveText(t('待处理 {v0}', { v0: 2 }));
     // 按状态、再按来源筛选
-    const rowsShown = page.getByTestId('orders-row');
-    await page.getByTestId('orders-filter-status').selectOption('cancelled');
-    await expect(rowsShown).toHaveCount(1);
-    await expect(row(page, p4.number)).toHaveCount(1);
-    await page.getByTestId('orders-filter-status').selectOption('pending');
-    await expect(rowsShown).toHaveCount(3);
-    await page.getByTestId('orders-filter-source').selectOption('customer');
-    await expect(rowsShown).toHaveCount(2);
-    await expect(row(page, member)).toHaveCount(0);
-    await page.getByTestId('orders-filter-status').selectOption('all');
-    await page.getByTestId('orders-filter-source').selectOption('member');
-    await expect(rowsShown).toHaveCount(1);
-    await expect(row(page, member)).toHaveCount(1);
-    await page.getByTestId('orders-filter-source').selectOption('all');
-    await expect(rowsShown).toHaveCount(6);
+    const filter = async (criteria: [string, string][]) => {
+      const grid = page.getByTestId('orders-grid');
+      if (await grid.getByTestId('clear-filter').isVisible()) await grid.getByTestId('clear-filter').click();
+      if (!criteria.length) return;
+      await grid.getByRole('button', { name: t('筛选'), exact: true }).click();
+      for (const [index, [field, value]] of criteria.entries()) {
+        await page.getByRole('button', { name: t(index ? '+ 条件' : '添加第一个条件'), exact: true }).click();
+        const rule = page.locator('.rxdb-query-rule').nth(index);
+        await rule.locator('button[data-rxdb-query-picker]').first().click();
+        await page.locator(`[role="treeitem"][data-rxdb-field="${field}"]`).click();
+        await rule.getByRole('button', { name: t('选择值') }).click();
+        await page.getByRole('option', { name: t(value), exact: true }).click();
+      }
+      await page.getByRole('button', { name: t('确定'), exact: true }).click();
+    };
+    await filter([['status', '已取消']]);
+    await expect.poll(() => orderGrid(page)).toHaveLength(1);
+    await expect.poll(() => row(page, p4.number)).toBeDefined();
+    await filter([['status', '待处理']]);
+    await expect.poll(() => orderGrid(page)).toHaveLength(3);
+    await filter([
+      ['status', '待处理'],
+      ['source', '用户']
+    ]);
+    await expect.poll(() => orderGrid(page)).toHaveLength(2);
+    await expect.poll(() => row(page, member)).toBeUndefined();
+    await filter([['source', '成员']]);
+    await expect.poll(() => orderGrid(page)).toHaveLength(1);
+    await expect.poll(() => row(page, member)).toBeDefined();
+    await filter([]);
+    await expect.poll(() => orderGrid(page)).toHaveLength(6);
 
     // 详情：明细的品名、单价与数量，合计，状态与处理备注；备注旁写明下单的用户看得到；明细与金额只读，没有删除入口
     await openDetail(page, p1.number);
     expect(await detailItems(page)).toEqual([['甲', '10.00', '2', '20.00']]);
     await expect(page.getByTestId('orders-detail-facts')).toContainText('20.00');
     await expect(page.getByTestId('orders-detail-facts')).toContainText(t('待处理'));
-    await expect(page.getByTestId('orders-note-hint')).toHaveText(t('用户订单的处理备注，下单的用户看得到'));
+    await expect(page.getByTestId('orders-note-hint')).toHaveText(t('处理备注对下单用户可见'));
     await expect(page.getByTestId('orders-edit')).toHaveCount(0);
     await expect(page.getByTestId('orders-delete')).toHaveCount(0);
     // 确认并写一句处理备注：推送之前标为未推送、只在此设备
     await page.getByTestId('orders-note-input').fill('今天发货');
     await page.getByTestId('orders-confirm').click();
-    await expect(row(page, p1.number)).toHaveAttribute('data-marker', 'unpushed');
-    await expect(row(page, p1.number).getByTestId('orders-marker')).toHaveText(t('未推送，只在此设备'));
-    await expect(row(page, p1.number)).toHaveAttribute('data-status', 'confirmed');
+    await expect.poll(() => cell(page, p1.number, 'marker')).toBe(t('未推送，只在此设备'));
+    await expect.poll(() => cell(page, p1.number, 'marker')).toBe(t('未推送，只在此设备'));
+    await expect.poll(() => cell(page, p1.number, 'status')).toBe(t('已确认'));
     await expect(page.getByTestId('orders-detail-note')).toContainText('今天发货');
     expect((await serverOrders(page, fixture, p1.number))[0]).toMatchObject({ status: 'pending' });
     expect(await pushOrders(page)).toEqual({ applied: 1, rejected: 0, unconfirmed: 0 });
@@ -191,7 +208,7 @@ test(
       await openDetail(page, order.number);
       await page.getByTestId('orders-note-input').fill(reason);
       await page.getByTestId('orders-cancel').click();
-      await expect(row(page, order.number)).toHaveAttribute('data-status', 'cancelled');
+      await expect.poll(() => cell(page, order.number, 'status')).toBe(t('已取消'));
     }
     expect(await pushOrders(page)).toEqual({ applied: 2, rejected: 0, unconfirmed: 0 });
     expect((await serverOrders(page, fixture, p2.number))[0]).toMatchObject({ status: 'cancelled', note: '缺货' });
@@ -212,10 +229,11 @@ test(
     const admin = await asRole(browser, baseURL, request, fixture.accounts.admin);
     try {
       await pullOrders(admin.page);
-      await expect(row(admin.page, p1.number)).toHaveAttribute('data-status', 'completed');
+      await expect.poll(() => cell(admin.page, p1.number, 'status')).toBe(t('已完成'));
+      await expect.poll(() => cell(admin.page, p1.number, 'customerEmail')).toBe(customer.email);
       await openDetail(admin.page, p1.number);
       await expect(admin.page.getByTestId('orders-detail-note')).toContainText('今天发货');
-      await expect(row(admin.page, p5.number)).toHaveAttribute('data-status', 'cancelled');
+      await expect.poll(() => cell(admin.page, p5.number, 'status')).toBe(t('已取消'));
       await openDetail(admin.page, p4.number);
       await admin.page.getByTestId('orders-delete').click();
       expect(await pushOrders(admin.page)).toMatchObject({ applied: 1 });
@@ -312,12 +330,12 @@ test(
 
     await openOrders(page);
     await pullOrders(page);
-    await expect(row(page, pending.number)).toHaveAttribute('data-status', 'pending');
+    await expect.poll(() => cell(page, pending.number, 'status')).toBe(t('待处理'));
     expect(await count(page, 'orders-pending-customers')).toBe('1');
     await openDetail(page, pending.number);
     await page.getByTestId('orders-note-input').fill('分支上处理');
     await page.getByTestId('orders-confirm').click();
-    await expect(row(page, pending.number)).toHaveAttribute('data-marker', 'unpushed');
+    await expect.poll(() => cell(page, pending.number, 'marker')).toBe(t('未推送，只在此设备'));
     expect(await pushOrders(page)).toEqual({ applied: 1, rejected: 0, unconfirmed: 0 });
     expect((await serverOrders(page, fixture, pending.number))[0]).toMatchObject({
       status: 'confirmed',
@@ -442,7 +460,7 @@ test(
       /** 订单页上这张订单的明细与合计还是下单时的样子。 */
       const asPlaced = async () => {
         await openOrders(page);
-        await expect(cell(page, order.number, 4)).toHaveText('20.00');
+        await expect.poll(() => cell(page, order.number, 'amount')).toBe('20.00');
         await openDetail(page, order.number);
         expect(await detailItems(page)).toEqual([[name, '10.00', '2', '20.00']]);
         await expect(page.getByTestId('orders-detail-facts')).toContainText('20.00');
@@ -513,7 +531,8 @@ test(
     await openTrunk(page);
     await openOrders(page);
     expect(await count(page, 'orders-unpushed')).toBe('3');
-    for (const number of [saved, noted]) await expect(row(page, number)).toHaveAttribute('data-marker', 'unpushed');
+    for (const number of [saved, noted])
+      await expect.poll(() => cell(page, number, 'marker')).toBe(t('未推送，只在此设备'));
     // 放弃输入的一遍：再写一句不保存，切回工作分支被拦下；清空输入之后切换成功
     await openDetail(page, noted);
     await note.fill('又一句');
@@ -559,7 +578,7 @@ test(
     const editorPage = editorSession.page;
     try {
       await pullOrders(editorPage);
-      await expect(row(editorPage, first.number)).toHaveCount(1);
+      await expect.poll(() => row(editorPage, first.number)).toBeDefined();
 
       // 管理员在订单页删除第一张已取消的订单并推送：订单与订单项消失，下单人的订单副本随之删除
       await openOrders(page);
@@ -567,7 +586,7 @@ test(
       const [removed] = await serverOrders(page, fixture, first.number);
       await openDetail(page, first.number);
       await page.getByTestId('orders-delete').click();
-      await expect(row(page, first.number)).toHaveCount(0);
+      await expect.poll(() => row(page, first.number)).toBeUndefined();
       expect(await pushOrders(page)).toEqual({ applied: 1, rejected: 0, unconfirmed: 0 });
       expect(await serverOrders(page, fixture, first.number)).toEqual([]);
       expect(await serverItems(page, fixture, removed.id)).toEqual([]);
@@ -590,7 +609,7 @@ test(
         await setPermissions(page, fixture, editor.id, fixture.permissions.editor);
         await openDetail(editorPage, second.number);
         await editorPage.getByTestId('orders-delete').click();
-        await expect(row(editorPage, second.number)).toHaveCount(0);
+        await expect.poll(() => row(editorPage, second.number)).toBeUndefined();
         expect(await pushOrders(editorPage)).toEqual({ applied: 0, rejected: 1, unconfirmed: 0 });
       } finally {
         await release();
@@ -600,17 +619,88 @@ test(
       await expect(rejected).toHaveAttribute('data-reason', 'forbidden');
       await expect(rejected).toContainText(second.number);
       // 本机回到云端的状态：订单还在、已取消、没有本机标记
-      await expect(row(editorPage, second.number)).toHaveAttribute('data-marker', 'none');
-      await expect(row(editorPage, second.number)).toHaveAttribute('data-status', 'cancelled');
+      await expect.poll(() => cell(editorPage, second.number, 'marker')).toBe('');
+      await expect.poll(() => cell(editorPage, second.number, 'status')).toBe(t('已取消'));
       expect(await serverOrders(page, fixture, second.number)).toHaveLength(1);
       // 另一名成员拉取：第一张没有了，另两张还在
       await pullOrders(editorPage);
-      await expect(row(editorPage, first.number)).toHaveCount(0);
-      await expect(row(editorPage, second.number)).toHaveCount(1);
-      await expect(row(editorPage, done.number)).toHaveCount(1);
+      await expect.poll(() => row(editorPage, first.number)).toBeUndefined();
+      await expect.poll(() => row(editorPage, second.number)).toBeDefined();
+      await expect.poll(() => row(editorPage, done.number)).toBeDefined();
     } finally {
       await editorSession.context.close();
     }
     expect(await copies()).toEqual([second.id, done.id].sort());
   }
 );
+
+test('独立订单库复用资产列表的字段排序、分组、行内编辑和撤销（ADMIN-US-289、US-550）', async ({ page, request }) => {
+  test.slow();
+  const fixture = await roleFixture(request);
+  await login(page, await freshOtp(request, fixture.accounts.editor));
+  await openOrders(page);
+  const number = `L-${randomUUID().slice(0, 6)}`;
+  await createOrder(page, number, 20, [['台灯', 10, 2]]);
+  await page.getByTestId('orders-close-detail').click();
+  const grid = page.getByTestId('orders-grid');
+  const canvas = grid.locator('canvas').first();
+  await grid.getByRole('button', { name: '字段配置', exact: true }).click();
+  await page.getByRole('switch', { name: '显示用户邮箱' }).uncheck();
+  await expect.poll(() => orderGrid(page).then(rows => Object.keys(rows[0].cells))).not.toContain('customerEmail');
+  const handle = page.getByRole('button', { name: '拖动来源排序' });
+  await handle.press('ArrowUp');
+  await expect.poll(() => orderGrid(page).then(rows => Object.keys(rows[0].cells)[1])).toBe('source');
+  await page.keyboard.press('Escape');
+  await grid.getByRole('button', { name: '分组', exact: true }).click();
+  await page.getByRole('combobox', { name: '分组字段' }).click();
+  await page.getByRole('option', { name: '来源', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const rowCount = () =>
+    canvas.evaluate(el => (el as unknown as { __vtable__: { rowCount: number } }).__vtable__.rowCount);
+  await expect.poll(rowCount).toBe(3);
+  await canvas.evaluate(el =>
+    (
+      el as unknown as { __vtable__: { toggleHierarchyState(col: number, row: number): void } }
+    ).__vtable__.toggleHierarchyState(1, 1)
+  );
+  await expect.poll(rowCount).toBe(2);
+  await grid.getByRole('button', { name: /^分组/ }).click();
+  await page.getByRole('combobox', { name: '分组字段' }).click();
+  await page.getByRole('option', { name: '不分组', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect.poll(rowCount).toBe(2);
+  await expect.poll(() => cell(page, number, 'amount')).toBe('20.00');
+  const position = await canvas.evaluate(async el => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const table = (
+      el as unknown as {
+        __vtable__: {
+          colCount: number;
+          getHeaderField(col: number, row: number): string;
+          scenegraph: {
+            getCell(col: number, row: number): { globalAABBBounds: { x1: number; x2: number; y1: number; y2: number } };
+          };
+        };
+      }
+    ).__vtable__;
+    const column = Array.from({ length: table.colCount }, (_, i) => i).find(
+      i => table.getHeaderField(i, 0) === 'amount'
+    )!;
+    const { x1, x2, y1, y2 } = table.scenegraph.getCell(column, 1).globalAABBBounds;
+    return { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
+  });
+  await canvas.click({ position });
+  await canvas.dblclick({ position });
+  const amount = page.locator('input[data-slot=number-input-control]:visible');
+  await expect(amount).toBeFocused();
+  await amount.fill('35');
+  await expect(amount).toHaveValue('35');
+  await amount.press('Enter');
+  await expect.poll(() => cell(page, number, 'amount')).toBe('35.00');
+  await grid.getByRole('button', { name: /^撤销/ }).click();
+  await expect.poll(() => cell(page, number, 'amount')).toBe('20.00');
+  await grid.getByRole('button', { name: /^重做/ }).click();
+  await expect.poll(() => cell(page, number, 'amount')).toBe('35.00');
+  await expectUnpushed(page, 0);
+  expect(await count(page, 'orders-unpushed')).toBe('2');
+});

@@ -41,6 +41,19 @@ describe('公开配置（ADMIN-US-283 技术笔记）', () => {
     await expect(loadPublicConfig(value)).rejects.toMatchObject({ reason: 'first-open-offline' });
   });
 
+  it.each(['bad url', 'file:///private'])('缓存地址不可用时清掉，不能据此打开本机库：%s', async supabaseUrl => {
+    const { value, storage } = source({ online: () => false });
+    storage.set(key, JSON.stringify({ ...config, supabaseUrl }));
+    await expect(loadPublicConfig(value)).rejects.toMatchObject({ reason: 'first-open-offline' });
+    expect(storage.has(key)).toBe(false);
+  });
+
+  it('刷新失败时仍用已打开库的配置，不能换成其他标签页写入的项目', async () => {
+    const { value, storage } = source({ fetch: async () => ({ ok: false, status: 502, json: async () => ({}) }) });
+    storage.set(key, JSON.stringify({ ...config, supabaseUrl: 'https://other.example.test' }));
+    expect(await loadPublicConfig(value, config)).toEqual(config);
+  });
+
   it('在线却连不上服务（请求失败或 5xx）：用缓存；没有缓存时同样是首次打开需要联网', async () => {
     const failing = source({ fetch: vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))) });
     failing.storage.set(key, JSON.stringify(config));

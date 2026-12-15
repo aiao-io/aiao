@@ -73,7 +73,8 @@ export async function sendSubmit(
     const counts = { conflictCount: Number(result['conflictCount']), checkCount: Number(result['checkCount']) };
     controller.notify(
       submittedMessage(request.merge, counts),
-      counts.conflictCount || counts.checkCount ? 'warning' : 'success'
+      counts.conflictCount || counts.checkCount ? 'warning' : 'success',
+      'toast'
     );
     controller.changed();
     return { kind: 'submitted', prId: request.id, ...counts };

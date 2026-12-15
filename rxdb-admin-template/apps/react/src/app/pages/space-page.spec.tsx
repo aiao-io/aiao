@@ -82,9 +82,10 @@ mocks.access = canEdit => {
 };
 vi.mock('../rxdb/team-database', () => ({ createTeamDatabase: mocks.createTeamDatabase }));
 vi.mock('../shell/workbench-shell', () => ({ workbenchShell: mocks.shell }));
-// 预取只 import()、不渲染：实体壳与列表页换成空模块，单测不拉进实体页的依赖
+// 预取只 import()、不渲染：实体壳、列表页与订单页换成空模块，单测不拉进实体列表组件的依赖
 vi.mock('./entity-shell', () => ({ default: () => null }));
 vi.mock('./entity-list-page', () => ({ default: () => null }));
+vi.mock('./orders-page', () => ({ default: () => null }));
 
 /** 实体页出口里的探针：读出最近的 RxDBProvider 交给它的库名。 */
 function EntityProbe() {
@@ -253,6 +254,7 @@ describe('工作台布局接线（ADMIN-US-237）', () => {
     const { prefetch } = lastMount().options;
     if (!prefetch) throw new Error('缺少预取接线');
     const modules = await prefetch();
+    expect(modules).toContain(await import('./orders-page'));
     expect(modules).toContain(await import('./entity-shell'));
     expect(modules).toContain(await import('./entity-list-page'));
     expect(modules).toContain(await import('../rxdb/team-database'));

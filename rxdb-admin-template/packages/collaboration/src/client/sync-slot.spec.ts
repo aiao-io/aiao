@@ -1,5 +1,6 @@
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPageSlot, pageStatusSlot } from './page-slot.js';
 import { ShellLocationSignal } from './shell-location.js';
 import {
   mountBranchSlot,
@@ -197,5 +198,40 @@ describe('同步部件的槽位（ADMIN-US-227；ADMIN-US-249 候选阶段 D：�
     expect(subscribe).toHaveBeenCalledOnce();
     bell.signal.set({ kind: 'local' });
     expect(bell.unmountBell).toHaveBeenCalledOnce();
+  });
+});
+
+describe('当前页面状态栏插槽', () => {
+  it('允许先提供内容再挂载，上一页卸载不会清掉下一页', () => {
+    const slot = createPageSlot();
+    const first = document.createElement('span');
+    const second = document.createElement('span');
+    const releaseFirst = slot.show(first);
+    const host = document.createElement('div');
+    const detach = slot.attach(host);
+    expect(host.firstChild).toBe(first);
+    const releaseSecond = slot.show(second);
+    releaseFirst();
+    expect(host.firstChild).toBe(second);
+    detach();
+    expect(host.childElementCount).toBe(0);
+    const next = document.createElement('div');
+    slot.attach(next);
+    expect(next.firstChild).toBe(second);
+    releaseSecond();
+    expect(next.childElementCount).toBe(0);
+  });
+
+  it('当前页状态显示在工作台底栏右侧，卸载页面后保留连接状态', async () => {
+    const { signal, host, dispose } = setup(mountStatusSlot);
+    const node = document.createElement('span');
+    const release = pageStatusSlot.show(node);
+    signal.set(space);
+    await flush();
+    expect(host.contains(node)).toBe(true);
+    release();
+    expect(host.contains(node)).toBe(false);
+    expect(host.querySelector('[data-testid="database-connection-status"]')).not.toBeNull();
+    dispose();
   });
 });

@@ -21,7 +21,6 @@ import {
   isNetworkError,
   RxDBIdentityMismatchError,
   SyncType,
-  type EntityPermissionOptions,
   type EntitySyncOverride,
   type EntityType,
   type RxDB,
@@ -46,13 +45,7 @@ import type {
   OrderReply,
   OrderStore
 } from './order-book.js';
-import {
-  AdminOrder,
-  AdminOrderItem,
-  AdminOrderOperation,
-  type OrderSource,
-  type OrderStatus
-} from './order-entities.js';
+import { ORDER_ENTITIES, ORDER_MODEL, type OrderSource, type OrderStatus } from './order-entities.js';
 import { teamDatabaseName, type TeamGrantsSession, type TeamScope } from './team-database.js';
 
 /**
@@ -67,16 +60,6 @@ export type OrderDatabaseFactory = (scope: TeamScope, identity: RxDBIdentity) =>
 
 /** 订单库的远端适配器名：{@link openOrderDatabase} 以全局会话的 Supabase 客户端登记 `RxDBAdapterSupabase`。 */
 export const ORDER_REMOTE_ADAPTER = 'supabase';
-
-/** 只读副本：三种写操作都只许系统写（拉取落库），应用写不进去。 */
-const replicaWrites = {
-  create: 'system',
-  update: 'system',
-  delete: 'system'
-} as const satisfies EntityPermissionOptions;
-
-/** 订单操作：记下要 `edit`；推送的结果、撤销与清理不设规则。 */
-const operationWrites = { create: { requires: 'edit' } } as const satisfies EntityPermissionOptions;
 
 /**
  * 订单库的库名：`<前缀>-<作用域与「orders」的 80 位散列>`，与工作台副本（作用域的散列）不同，长度与前缀的上限都与工作台副本相同
@@ -107,25 +90,19 @@ export function orderDatabaseOptions(
 ): RxDBOptions {
   const local = { adapter: localAdapter };
   const remote = { adapter: ORDER_REMOTE_ADAPTER };
-  const replicas = cloneEntityClasses([AdminOrder, AdminOrderItem], {
-    access: { scope: 'database' },
-    permissions: replicaWrites
-  });
-  const operations = cloneEntityClasses([AdminOrderOperation], {
-    access: { scope: 'database' },
-    permissions: operationWrites
-  });
+  const entities = cloneEntityClasses(ORDER_ENTITIES);
+  const syncOverrides = ORDER_MODEL.entities.map(({ sync: type }, index): EntitySyncOverride => ({
+    entity: entities[index],
+    sync: type === SyncType.None ? { type, local } : { type, local, remote }
+  }));
   return {
     dbName: orderDatabaseName(prefix, scope),
     identity,
     context: { userId: scope.userId },
     access: { scope: teamAccessScope(scope) },
-    entities: [...replicas, ...operations],
+    entities,
     sync: { type: SyncType.Full, local, remote },
-    syncOverrides: [
-      ...replicas.map((entity): EntitySyncOverride => ({ entity, sync: { type: SyncType.Full, local, remote } })),
-      ...operations.map((entity): EntitySyncOverride => ({ entity, sync: { type: SyncType.None, local } }))
-    ]
+    syncOverrides
   };
 }
 
@@ -203,7 +180,7 @@ function assertOrderContract(rxdb: RxDB, scope: TeamScope, identity: RxDBIdentit
       config.access?.scope === teamAccessScope(scope) &&
       config.sync.remote?.adapter === ORDER_REMOTE_ADAPTER &&
       local !== undefined &&
-      names.join() === 'AdminOrder,AdminOrderItem,AdminOrderOperation' &&
+      names.join() === ORDER_ENTITIES.map(entity => getEntityMetadata(entity).name).join() &&
       config.entities.every(entity => getEntityAccessScope(getEntityMetadata(entity))?.kind === 'database') &&
       config.entities.slice(0, 2).every(isReplica) &&
       getEntityPermissionRule(getEntityMetadata(config.entities[2]), 'create')?.requires === 'edit',
@@ -274,13 +251,6 @@ function operationOf(row: Row): OrderOperationRecord {
   };
 }
 
-/** 订单库里按实体名找注册的克隆。 */
-function typeOf(rxdb: RxDB, name: string): EntityType {
-  const found = rxdb.config.entities.find(entity => getEntityMetadata(entity).name === name);
-  demand(found, 'configuration', '订单库配置不正确');
-  return found;
-}
-
 /**
  * 已连接本地的 RxDB 包装成 {@link OrderDatabase}。
  *
@@ -293,11 +263,8 @@ function rxdbOrderStore(
   remoteConnected: boolean
 ): OrderDatabase {
   const accessScope = teamAccessScope(scope);
-  const types = {
-    order: typeOf(rxdb, 'AdminOrder'),
-    item: typeOf(rxdb, 'AdminOrderItem'),
-    operation: typeOf(rxdb, 'AdminOrderOperation')
-  };
+  const [order, item, operation] = rxdb.config.entities;
+  const types = { order, item, operation };
   const repository = (type: EntityType) => rxdb.entityManager.getRepository(type);
   const rows = async (type: EntityType): Promise<Row[]> =>
     (await firstValueFrom(repository(type).findAll(everything as never))) as unknown as Row[];

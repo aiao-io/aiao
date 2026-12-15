@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: ADMIN-EPIC-011
 created: 2026-12-12
-updated: 2026-12-13
+updated: 2026-12-15
 tags: [admin, orders, server-first, branch, permission, collaboration]
 dependsOn: [ADMIN-US-284]
 capabilities: [rxdb:US-033, rxdb:US-234]
@@ -32,7 +32,7 @@ capabilities: [rxdb:US-033, rxdb:US-234]
 
 ### In Scope
 
-- 订单的状态：待处理、已确认、已完成、已取消；处理备注（用户订单的备注下单的用户看得到）；来源（成员建的、用户下的）与下单人（脱敏邮箱）
+- 订单的状态：待处理、已确认、已完成、已取消；处理备注（用户订单的备注下单的用户看得到）；来源（成员、用户）与用户邮箱（管理者在线可见完整邮箱）
 - 用户订单的规则由服务端的订单命令校验，违反时这一个操作被拒并写明原因：明细与金额不可改；状态只能从待处理到已确认、从已确认到已完成，待处理与已确认可以取消，已完成与已取消不能再改；只有已取消的才能删除，且要 manage，订单副本随之删除。成员自己建的订单不受这些约束
 - 用户订单不能伪造或改换身份：来源为用户的订单只由下单命令产生；成员的订单命令不接受来源与下单人，也不能改来源、下单人、订单号、下单时间与用户订单的订单项；订单表对客户端只读
 - 订单页升级为订单管理：列表有订单号、来源、下单人、状态、合计、下单时间，可按状态与来源筛选，写明待处理的用户订单有几张；订单详情有明细、合计、状态与处理备注，用户订单的备注旁写明下单的用户看得到；状态动作有确认、完成、取消；持有 manage 的成员对已取消的用户订单另有删除
@@ -115,7 +115,7 @@ capabilities: [rxdb:US-033, rxdb:US-234]
 - 用户端只认主干。公开投影只在合并进主干时变化（[ADMIN-US-282](ADMIN-US-282-catalog-via-pr-public-projection.md) AC#1）：分支上还没合并的商品，用户看不到也下不了单。成员在分支上改的是「下一个版本的商品」，用户买的是「主干上已经公开的商品」，两者靠订单明细的快照解耦。AC#10 把关。
 - 订单页在工作台外壳里，外壳上有分支芯片。订单页不显示任何与分支相关的状态；要不要在页面上写明「订单不随分支变化」，按推荐写成不写（入口旁已经有「直接生效，不经变更请求」），登记在[实施计划](../../plans/mixed-write-tasks.md#按推荐写成待确认)，待确认。
 - 未保存输入照契约 C07：切换分支之前被拦下并定位到表单。已记下而未推送的订单操作在订单库里，与分支无关。AC#11 把关。新建与修改订单的表单是模态对话框，开着时够不到分支芯片；能挡住切换的只有订单详情里行内的处理备注。它不在对话框里，所以 `space-leave.ts` 加了 `markUnsavedInput()`：备注有未保存的输入时带上 `data-unsaved-input`，`focusOpenForm()` 没有开着的对话框时把焦点交给它，记下之后撤掉标记。
-- 订单表的列：本故事给 ADMIN-US-284 的订单表追加来源与下单人、状态、处理备注。下单人记用户标识与脱敏邮箱，脱敏的口径与审计相同；成员在订单页看到的是脱敏邮箱。成员因此拿得到下单人的用户标识，购物车的行标识不能由用户标识按公开公式派生（[ADMIN-US-285](ADMIN-US-285-storefront-login-cart.md)）。
+- 订单表的列：本故事给 ADMIN-US-284 的订单表追加来源与下单人、状态、处理备注。下单人记用户标识与脱敏邮箱，脱敏的口径与审计相同；持有 `read` 和 `manage` 的成员在线时经 `admin_order_emails` 查看完整邮箱，其他情况显示副本中的脱敏邮箱。成员因此拿得到下单人的用户标识，购物车的行标识不能由用户标识按公开公式派生（[ADMIN-US-285](ADMIN-US-285-storefront-login-cart.md)）。
 - 用户订单的规则在服务端的订单命令里校验（[D-37](../../decisions.md#d-37本地优先订单服务端优先本机可离线)）：违反时这一个操作被拒并写明原因，进被拒清单，不影响同一次推送里别的操作。界面上按同一套规则显隐入口，服务端是最终的裁决。AC#4、AC#5、AC#14、AC#15 把关。用户订单的改单与状态动作被拒之后只能核对、移出清单，不提供重新编辑（ADMIN-US-284 的被拒清单）。
 - 改单带状态，状态动作按状态机（AC#5 的口径，由实现定下，契约 C14「并发」）。成员建的订单的改单带着修订号，可以把状态改成待处理、已确认、已完成、已取消中的任何一种（AC#5 的「把状态改回待处理」）；修订号旧了就按已被他人修改被拒，状态值不是这四种写明「订单状态只能是待处理、已确认、已完成或已取消」，订单号、金额与状态之外的字段写明「改单只能改订单号、金额与状态；工作台归属不能修改」。确认、完成、取消与处理备注不带修订号，两种来源都按状态机裁决，状态机是它们唯一的并发裁决：两人同时处理时后到的按状态规则被拒，离线记下的确认在别人已完成之后推送同样被拒，不会把已完成悄悄改回已确认。用户订单的改单带状态照旧被拒（不合规则），状态只经状态动作改变。「成员自己建的订单不受这些约束」落到实现上是：明细与金额随时可改，状态可以经改单改成任何一种，任何状态都能删除，删除不要 manage；状态动作仍按状态机。订单页不给改状态的入口，按状态机（`transitionTarget()`）显隐状态动作与处理备注；改状态只经订单簿的改单（`OrderBook.update()` 的 `OrderUpdateDraft.status`）记下，即 AC#5 的「绕过界面」。从被拒清单重新编辑带状态的改单时，表单没有状态这一项，保存时沿用被拒的状态（`OrderRevision.draft`），不悄悄丢掉。替身服务端 `FakeOrderServer`（`order.testing.ts`）与迁移同一套改单规则。
 - 防冒充（AC#14）。订单副本按下单人生成（[ADMIN-US-286](ADMIN-US-286-storefront-checkout-my-orders.md)），所以「来源为用户」本身就带着权限：谁能写出来源为用户、下单人是某人的订单，它就会出现在那个人的「我的订单」里；把用户订单的来源改成成员建的，又能绕开上面的规则。订单表对客户端只读，成员只能经订单命令写入，而这些命令不接受来源与下单人，也不改它们；来源为用户的订单只由下单命令产生。用户订单的订单项一并受管，随所属订单的删除级联删除时除外。
@@ -128,6 +128,9 @@ capabilities: [rxdb:US-033, rxdb:US-234]
 - 落地记录（2026-12-13）：本故事的列、命令与规则没有另起迁移，与 ADMIN-US-284 合在 `202612130284` 里，订单命令只有一处定义，全量重跑到任何一个文件都不会出现「成员能改用户订单」的旧版本。处理订单是同一个入口 `admin_order_command(jsonb)` 的 `confirm`、`complete`、`cancel`、`note` 四种 `type`；成员建的订单改状态走 `update` 的 `order.status`。按规则被拒以回执返回：状态不允许是 `state`，改了不可改的字段是 `invalid`，删除已取消的用户订单而没有 manage 是 `forbidden`。只读成员调用以 42501（`detail` 为 `forbidden`）报出。用例的用户订单由夹具直接写入、不经用户端：集成用例的 `customerOrder()` 与全栈夹具 `/__customer-orders`（`scripts/browser-server.mjs` 的 `insertCustomerOrders()`）都在同一个事务里调用 `admin_private.order_changed()`，下单人因此有订单副本，AC#14、AC#15 才验得到副本不变与随之删除。
 
 ## 实现文件
+
+- `rxdb-admin-template/supabase/migrations/202612140288_order_emails.sql` 与 `packages/collaboration/src/client/order-emails.ts` 按工作台、订单和管理权限读取当前邮箱。
+- `rxdb-admin-template/packages/collaboration/src/client/order-entities.ts` 与 `order-list.ts` 定义独立订单库模型，驱动同步、状态操作、表单校验和列表视图。
 
 - `rxdb-admin-template/supabase/migrations/202612130284_orders.sql`（与 ADMIN-US-284 共用，已登记进 `deploy/migrations.json`）— 订单的状态、处理备注、来源与下单人，处理订单的命令与用户订单的规则（含防冒充与清理）
 - `rxdb-admin-template/packages/collaboration/src/client/order-view.ts` — 订单管理的列表、筛选、详情、状态动作、处理备注与删除入口，文字保持正文颜色；`order-book.ts` — 状态机 `transitionTarget()`、改单带状态（`OrderUpdateDraft`，重新编辑时沿用被拒的状态）与按操作的回执；`order.testing.ts` — `FakeOrderServer` 与迁移同一套改单与状态规则；`space-leave.ts` — `markUnsavedInput()`（处理备注拦下切换分支时回到输入）

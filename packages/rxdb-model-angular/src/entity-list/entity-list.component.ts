@@ -21,10 +21,14 @@ import {
   localizeEntityMetadata,
   organizeFields,
   parsePropertyColumnValue,
+  projectEntityList,
+  sourceListColumns,
+  updateSourceRows,
   type BatchChangeItem,
   type CellChangeEvent,
   type EntityFormData,
   type EntityInstance,
+  type EntityListDataSource,
   type EntityTableRecord,
   type FieldMetadata,
   type FilterQuery,
@@ -313,6 +317,8 @@ export class EntityListComponent implements OnDestroy {
     undo: async () => undefined,
     redo: async () => undefined
   };
+  readonly #databaseUndo = toSignal(this.#vHistory.undoCount$, { initialValue: 0 });
+  readonly #databaseRedo = toSignal(this.#vHistory.redoCount$, { initialValue: 0 });
   readonly #undoBarrier = toSignal(this.#vHistory.undoBarrier$, { initialValue: null });
   readonly #redoBarrier = toSignal(this.#vHistory.redoBarrier$, { initialValue: null });
   readonly #entityKey = computed(() => `${this.namespace()}:${this.name()}`);
@@ -323,7 +329,7 @@ export class EntityListComponent implements OnDestroy {
     return list ? (list.value() as EntityInstance[]) : [];
   });
 
-  readonly #entityCls = computed(() => this.#entityClsMap.get(this.#entityKey()));
+  readonly #entityCls = computed(() => (this.dataSource() ? undefined : this.#entityClsMap.get(this.#entityKey())));
 
   /**
    * 当前实体的界面能力，由 `permissions` 与授权快照派生（US-027 / US-029）；未注册实体无元数据可派生，为 `undefined`
@@ -372,6 +378,8 @@ export class EntityListComponent implements OnDestroy {
     return createListViewState();
   });
   protected readonly sourceTableRecords = computed<EntityTableRecord[]>(() => {
+    const source = this.dataSource();
+    if (source) return projectEntityList(source, this.viewState(), this.filterQuery(), this.fixedQuery());
     // 不可编辑的行（`update` 只许系统写，或规则形式而这一行的作用域上没有所需权限）交给现成的 `_readonly`
     // 行守卫挡住编辑与粘贴，详情走 view 模式；删除另由操作列按行判定。草稿尚未落库，仍可编辑
     const readonlyIds = this.#readonlyRowIds();
@@ -391,6 +399,8 @@ export class EntityListComponent implements OnDestroy {
     return records;
   });
   protected readonly baseTableColumns = computed<ColumnsDefine>(() => {
+    const source = this.dataSource();
+    if (source) return sourceListColumns(source, this.modelI18n);
     // 未注册实体无元数据可派生，不给删除
     const base = this.#columnsCache().get(this.#entityKey()) ?? [
       actionsColumn(this.t('common.actions'), this.t('common.delete'), () => false, this.t('common.view'))
@@ -419,6 +429,8 @@ export class EntityListComponent implements OnDestroy {
   protected readonly deleting = computed(() => this.#deleteConfirmRecord() !== null);
 
   readonly namespace = input.required<string>();
+  /** 独立投影的读写与历史来源。 */
+  readonly dataSource = input<EntityListDataSource>();
   readonly name = input.required<string>();
   /** 操作列最大宽度；初始宽度随按钮内容自动计算。 */
   readonly actionsMaxWidth = input<number | string>();
@@ -505,6 +517,8 @@ export class EntityListComponent implements OnDestroy {
   readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
   readonly displayName = computed(() => {
+    const source = this.dataSource();
+    if (source) return source.displayName;
     const cls = this.#entityCls();
     if (!cls) return this.name();
     const meta = localizeEntityMetadata(getEntityMetadata(cls), this.modelI18n);
@@ -523,12 +537,16 @@ export class EntityListComponent implements OnDestroy {
   });
 
   /** 当前实体不接受从列表新增：`create` 只许系统写，或已在祖先创建链路中（循环创建检测） */
-  readonly isCreateBlocked = computed(
-    () => this.#capabilities()?.canCreate === false || this.creationChain().includes(this.#entityKey())
+  readonly isCreateBlocked = computed(() =>
+    this.dataSource() ?
+      !this.dataSource()?.create
+    : this.#capabilities()?.canCreate === false || this.creationChain().includes(this.#entityKey())
   );
 
   readonly isQueryActive = computed(() => this.filterQuery().rules.length > 0);
-  readonly filteredCount = computed(() => this.#instances().length + this.#localDraftItems().length);
+  readonly filteredCount = computed(() =>
+    this.dataSource() ? this.sourceTableRecords().length : this.#instances().length + this.#localDraftItems().length
+  );
 
   readonly isInitialLoading = computed(() => {
     const list = this.#currentList();
@@ -540,20 +558,26 @@ export class EntityListComponent implements OnDestroy {
     return list ? list.isLoading() && list.value().length > 0 : false;
   });
 
-  readonly undoCount = toSignal(this.#vHistory.undoCount$, { initialValue: 0 });
-  readonly redoCount = toSignal(this.#vHistory.redoCount$, { initialValue: 0 });
+  readonly undoCount = computed(() =>
+    this.dataSource() ? (this.dataSource()?.history?.undoCount ?? 0) : this.#databaseUndo()
+  );
   readonly canUndo = computed(() => this.undoCount() > 0);
+  readonly redoCount = computed(() =>
+    this.dataSource() ? (this.dataSource()?.history?.redoCount ?? 0) : this.#databaseRedo()
+  );
   readonly canRedo = computed(() => this.redoCount() > 0);
   /** 撤销按钮停用时的说明：栈停在子分支分叉点（US-315）；能撤销或不是这个原因时为 `null` */
   readonly undoHint = computed(() =>
-    this.canUndo() ? null : describeHistoryBarrier('undo', this.#undoBarrier(), this.modelI18n)
+    this.dataSource() || this.canUndo() ? null : describeHistoryBarrier('undo', this.#undoBarrier(), this.modelI18n)
   );
   /** 重做按钮停用时的说明，同 {@link undoHint} */
   readonly redoHint = computed(() =>
-    this.canRedo() ? null : describeHistoryBarrier('redo', this.#redoBarrier(), this.modelI18n)
+    this.dataSource() || this.canRedo() ? null : describeHistoryBarrier('redo', this.#redoBarrier(), this.modelI18n)
   );
 
   readonly queryBuilderFields = computed<FieldMetadata[]>(() => {
+    const source = this.dataSource();
+    if (source) return [...source.fields];
     const cls = this.#entityCls();
     if (!cls) return [];
     return organizeFields(
@@ -630,11 +654,11 @@ export class EntityListComponent implements OnDestroy {
   }
 
   constructor() {
-    toObservable(this.#entityKey)
+    toObservable(computed(() => (this.dataSource() ? null : this.#entityKey())))
       .pipe(takeUntilDestroyed())
       .subscribe(key => {
-        const cls = this.#entityClsMap.get(key);
-        if (!cls) {
+        const cls = key ? this.#entityClsMap.get(key) : undefined;
+        if (!key || !cls) {
           this.#currentList.set(undefined);
           return;
         }
@@ -757,16 +781,20 @@ export class EntityListComponent implements OnDestroy {
   }
 
   undo(): void {
+    if (this.dataSource()) return this.dataSource()?.history?.undo();
     this.#vHistory.undo();
   }
 
   redo(): void {
+    if (this.dataSource()) return this.dataSource()?.history?.redo();
     this.#vHistory.redo();
   }
 
   async onIconClicked(event: { name: string; record: EntityTableRecord }): Promise<void> {
     if (event.name === 'view-action') {
       this.viewEntity.emit(event.record);
+      const source = this.dataSource();
+      if (source) return source.view(String(event.record['id']));
       this.#openViewDialog(event.record);
       return;
     }
@@ -791,9 +819,15 @@ export class EntityListComponent implements OnDestroy {
       return;
     }
     const inst = this.#instances().find(i => i.id === id);
-    if (!inst) return;
+    const source = this.dataSource();
     try {
-      await inst.remove();
+      if (source) {
+        if (!source.remove || !source.canDelete?.(id)) return;
+        await source.remove(id);
+      } else {
+        if (!inst) return;
+        await inst.remove();
+      }
       this.#afterRowRemoved();
     } catch (e) {
       // 确认弹层已关：存储层拒绝的原因（如仍被引用时外键 RESTRICT）留在列表上
@@ -828,6 +862,8 @@ export class EntityListComponent implements OnDestroy {
    */
   openCreateDialog(): void {
     if (this.isCreateBlocked()) return;
+    const source = this.dataSource();
+    if (source) return source.create?.();
 
     const fields = this.createFormFieldConfigs();
     const cls = this.#entityCls();
@@ -1113,6 +1149,14 @@ export class EntityListComponent implements OnDestroy {
   }
 
   #enqueue(recordId: string, changes: Record<string, unknown>): void {
+    const source = this.dataSource();
+    if (source) {
+      void updateSourceRows(source, [{ recordId, changes }]).catch(error => {
+        this.deleteError.set(errorMessage(error));
+        this.queryTable()?.restoreRecords();
+      });
+      return;
+    }
     const entityKey = this.#entityKey();
     const entityClass = this.#entityCls();
     if (!entityClass) return;

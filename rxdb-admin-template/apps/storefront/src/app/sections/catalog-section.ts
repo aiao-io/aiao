@@ -50,7 +50,7 @@ export type CatalogState = 'loading' | 'first-open-offline' | 'error' | 'empty' 
               {{ t('catalog.noMatch', { query: query().trim() }) }}
             </p>
           }
-          @default {
+          @case ('list') {
             <div class="overflow-x-auto">
               <table class="table" data-testid="catalog-table">
                 <thead>
@@ -73,7 +73,7 @@ export type CatalogState = 'loading' | 'first-open-offline' | 'error' | 'empty' 
                         <button
                           class="btn btn-primary btn-sm"
                           [attr.aria-label]="t('catalog.addNamed', { name: product.name })"
-                          [disabled]="inCheckout().has(product.id)"
+                          [disabled]="store.phase() !== 'ready' || inCheckout().has(product.id)"
                           (click)="add(product.id)"
                           data-testid="add-to-cart"
                           type="button"
@@ -93,8 +93,8 @@ export type CatalogState = 'loading' | 'first-open-offline' | 'error' | 'empty' 
   `
 })
 export class CatalogSection {
-  private readonly store = inject(Storefront);
   private readonly i18n = useI18n();
+  protected readonly store = inject(Storefront);
   readonly t = this.i18n.t;
   /** 按名称筛选的关键字。 */
   readonly query = signal('');
@@ -106,16 +106,17 @@ export class CatalogSection {
     const products = this.store.products();
     return query ? products.filter(product => product.name.toLocaleLowerCase().includes(query)) : products;
   });
-  /** 商品区的状态。 */
-  readonly state = computed<CatalogState>(() => {
+  /** 回访时本机首个结果到达之前只展示标题和筛选框。 */
+  readonly state = computed<CatalogState | null>(() => {
     const phase = this.store.phase();
     if (phase === 'misconfigured') return 'error';
     if (phase === 'first-open-offline') return 'first-open-offline';
-    if (phase === 'starting') return 'loading';
     if (this.store.catalogSyncedAt() === null) {
+      if (phase === 'starting') return 'loading';
       const sync = this.store.sync();
       return sync.offline || sync.unreachable ? 'first-open-offline' : 'loading';
     }
+    if (!this.store.catalogReady()) return null;
     if (!this.store.products().length) return 'empty';
     return this.visible().length ? 'list' : 'no-match';
   });

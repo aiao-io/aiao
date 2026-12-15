@@ -217,6 +217,7 @@ describe('判定纯函数（AC#7、AC#9：入参只有授权状态与权限集�
               'invitations',
               'protection',
               'usage',
+              'orders-customer-email',
               'orders-delete-cancelled'
             ].includes(key)
         )
@@ -268,7 +269,8 @@ describe('判定纯函数（AC#7、AC#9：入参只有授权状态与权限集�
         'branch-main-action',
         'change-request-submit',
         'branch-row-new-request',
-        'pulls-new'
+        'pulls-new',
+        'branch-new-request'
       ]
     });
     expect(spaceFeature('refresh-preview')).toMatchObject({
