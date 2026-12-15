@@ -11,9 +11,9 @@
 | ✅ Done        | 131  |
 | 🚧 In Progress | 13   |
 | 👀 In Review   | 4    |
-| 📝 Backlog     | 34   |
+| 📝 Backlog     | 37   |
 | 🚫 Blocked     | 0    |
-| **合计**       | 182  |
+| **合计**       | 185  |
 
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
@@ -245,7 +245,7 @@ US-704～US-707 已获 owner 授权，US-708 会话层由 owner 决定在 PR #17
 
 ### [按身份授权的同步与本机数据隔离](epics/epic-015-identity-scoped-sync.md)
 
-US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台标准逻辑」之后补的连接层缺口，Admin 是它们的第一个三端业务验收；排期见 [roadmap 批次 13](roadmap.md#批次-13supabase-标准接入epic-015-续admin-是首个三端业务验收)。US-040（恢复时核对身份绑定）是 Admin 的 ADMIN-US-222 验收时发现的缺口，已交付。
+US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台标准逻辑」之后补的连接层缺口，Admin 是它们的第一个三端业务验收；排期见 [roadmap 批次 13](roadmap.md#批次-13supabase-标准接入epic-015-续admin-是首个三端业务验收)。US-040（恢复时核对身份绑定）是 Admin 的 ADMIN-US-222 验收时发现的缺口，已交付。US-043 / US-244 / US-044 是 Supabase 日志同步的请求优化，价值待证，在 [roadmap 立项池](roadmap.md#立项池待-owner-决策未进任何批次)；基线是 Admin 购物车集成用例的请求预算（ADMIN-US-288 AC#8，普通用户 16 次、成员 18 次）。
 
 - ✅ [US-029 按作用域的成员写权限：实体声明作用域与所需权限，本地写入口快速拒绝，三端按行显隐入口](stories/core/US-029-rbac-owner-role-permission.md)
 - ✅ [US-033 按授权分区同步（只读）：分区决定能读什么，实体同步规则决定同步哪些](stories/core/US-033-identity-scoped-read-sync.md)
@@ -256,6 +256,8 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - ✅ [US-040 恢复归档时核对身份绑定：别的身份的备份恢复不进当前身份的库，没有绑定的旧备份照常恢复](stories/core/US-040-restore-identity-binding.md)
 - ⬜ [US-041 授权快照的取得时间不借用 updatedAt：刷新改写那一行之后读回的仍是取得时间，交错的刷新按开始的先后定胜负](stories/core/US-041-grant-snapshot-taken-time.md)
 - ⬜ [US-042 从此设备移除此账户数据：dropStorage 登记为受支持的移除入口，按身份移除本机的全部库](stories/core/US-042-remove-account-data-from-device.md)
+- ⬜ [US-043 按实体限定拉取的分区：购物车、个人订单只拉本人分区，公开商品只拉公开分区](stories/core/US-043-entity-scoped-bucket-pull.md)
+- ⬜ [US-044 推送之后按回执判定要不要立即对账：回执足以确认服务端结果时省掉推后那次拉取，撤权清理照样清干净](stories/core/US-044-skip-reconcile-pull-after-push.md)
 - ✅ [US-229 Supabase 远端变更历史：每次业务写入记完整前后快照，只对能编辑的成员开放](stories/adapter/US-229-supabase-change-history.md)
 - ✅ [US-234 Supabase 租户内成员权限：管理员能改、员工只能看，dev-rxdb-supabase 完整演示](stories/adapter/US-234-supabase-tenant-member-permissions.md)
 - ✅ [US-237 Supabase 会话层：一个客户端负责登录、会话恢复、离线身份与按身份换库，应用不再各写一套](stories/adapter/US-237-supabase-session-layer.md)
@@ -263,6 +265,7 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - ⬜ [US-240 换号不整页刷新：三端绑定支持把注入的 RxDB 实例换成另一个身份的库](stories/framework/US-240-swap-rxdb-instance-on-identity-change.md)
 - ⬜ [US-242 按库读取本机存储占用：「此设备上的数据」能列出每个库各占多少](stories/adapter/US-242-per-database-storage-usage.md)
 - ⬜ [US-243 不建库判断本机库是否存在、有无内容](stories/adapter/US-243-local-database-exists-without-creating.md)
+- ⬜ [US-244 合并 Supabase 日志同步重复的元数据往返：先在客户端去掉多余的问询，再让拉取与写入带回远端标识](stories/adapter/US-244-supabase-sync-metadata-round-trips.md)
 
 ### [本机修改工作台：推送、拉取、撤销与历史的统一交互](epics/epic-016-local-change-workbench.md)
 

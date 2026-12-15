@@ -10,11 +10,11 @@
 | ✅ Done        | 131    |
 | 🚧 In Progress | 13     |
 | 👀 In Review   | 4      |
-| 📝 Backlog     | 34     |
+| 📝 Backlog     | 37     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **51** |
+| **未完成合计** | **54** |
 
-仓库还剩 **51 条**未关闭故事（13 In Progress + 4 In Review + 34 Backlog + 0 Blocked）。
+仓库还剩 **54 条**未关闭故事（13 In Progress + 4 In Review + 37 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -33,6 +33,9 @@
 | [US-041](stories/core/US-041-grant-snapshot-taken-time.md)                                                                                                              | 📝 Backlog     | 授权快照的取得时间借用了记账列 `updatedAt`，共用本地库的交错刷新会丢掉较新的结果；先定做法             | 立项池   |
 | [epic-017 仅经 PR 的团队数据](epics/epic-017-pr-only-team-data.md)（US-321 / US-322 / US-239）                                                                          | 📝 Backlog     | 价值待证：Admin 协作包是唯一实现，等第二个使用方；先定服务端形态（TypeScript 引擎还是 PL/pgSQL RPC）   | 立项池   |
 | [US-240](stories/framework/US-240-swap-rxdb-instance-on-identity-change.md)                                                                                             | 📝 Backlog     | 价值待证：US-237 的换号保持整页重新载入（owner 2026-11-29 定），三端绑定的实例替换等真实需求           | 立项池   |
+| [US-043](stories/core/US-043-entity-scoped-bucket-pull.md)                                                                                                              | 📝 Backlog     | 价值待证：分区实体只拉登记的分区，撤权与频道仍按完整可读分区；基线 16 / 18 次                          | 立项池   |
+| [US-244](stories/adapter/US-244-supabase-sync-metadata-round-trips.md)                                                                                                  | 📝 Backlog     | 价值待证：A 去掉多余的元数据问询 → B 拉取与写入带回远端标识（候选）                                    | 立项池   |
+| [US-044](stories/core/US-044-skip-reconcile-pull-after-push.md)                                                                                                         | 📝 Backlog     | 价值待证：按回执判定省掉推后拉取；先让撤权清理覆盖还没有映射的行                                       | 立项池   |
 | [US-323](stories/collaboration/US-323-switch-branch-writes-never-lost.md)                                                                                               | ✅ Done        | 切换进行中的写入不丢、不串分支（Admin V4）；拉取不切换的另一半是 US-332（立项池）                      | 批次 14  |
 | ADMIN-US-226 立项的其余平台缺口（编号见立项池；US-324、US-333、US-546、US-547 已排进批次 15）                                                                           | 📝 Backlog     | Admin 各有不依赖平台交付的做法；4 条价值待证，见立项池                                                 | 立项池   |
 | [US-910](stories/future/US-910-data-i18n.md)                                                                                                                            | 📝 Backlog     | 先证明语言启停入口、删除判据与迟到子行合入；不能只归因于缺夹具                                         | 立项池   |
@@ -223,6 +226,7 @@ owner 定下四点：表格单元格编辑器一起换、视觉按 daisyUI、日
 | US-709 / US-710 / US-711 / US-712          | 以 US-708 为前置；各故事「解锁条件」出现后由 owner 解锁，排序上 US-709 整库克隆在先                                                                                                                               |
 | US-321 / US-322 / US-239                   | epic-017 价值待证：出现 Admin 之外要仅经 PR 团队数据的应用，或 owner 决定迁移 Admin 协作包                                                                                                                        |
 | US-240                                     | 换号的整页重新载入在某个应用里造成可描述的损失；先定实例替换时订阅与在途请求的收尾                                                                                                                                |
+| US-043 / US-244 / US-044                   | 价值待证：实测出请求数对应的用户可见损失（同步耗时、配额），或 owner 把请求数定为平台指标；US-043 先定登记形状，US-044 先定撤权清理怎么覆盖没有映射的行，US-244 阶段 B 另需合约版本协商与安全评审                 |
 | US-332                                     | owner 排期：US-323 交付后，按 Admin 拉取的切换耗时与写脏检测的维护成本决定做法（导入到非激活分支或分支级写保护）                                                                                                  |
 | US-325                                     | owner 排期；US-323、US-241 交付后复验不加协调的情形                                                                                                                                                               |
 | US-330 / US-106                            | Admin 阶段 1（ADMIN-US-227、ADMIN-US-249）开工后由 owner 排期；产品先自带三端薄绑定                                                                                                                               |

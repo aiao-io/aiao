@@ -89,6 +89,11 @@ owner 明确了目标：不同用户同步到自己有权限的数据是关键�
 - [US-042 从此设备移除此账户数据：dropStorage 登记为受支持的移除入口，按身份移除本机的全部库](../stories/core/US-042-remove-account-data-from-device.md) (Medium) — 开工前冻结待冻结决策 2 的前三项
 - [US-242 按库读取本机存储占用：「此设备上的数据」能列出每个库各占多少](../stories/adapter/US-242-per-database-storage-usage.md) (Low)
 - [US-243 不建库判断本机库是否存在、有无内容](../stories/adapter/US-243-local-database-exists-without-creating.md) (Low)
+- [US-043 按实体限定拉取的分区：购物车、个人订单只拉本人分区，公开商品只拉公开分区](../stories/core/US-043-entity-scoped-bucket-pull.md) (Low) — 立项池，价值待证
+- [US-244 合并 Supabase 日志同步重复的元数据往返：先在客户端去掉多余的问询，再让拉取与写入带回远端标识](../stories/adapter/US-244-supabase-sync-metadata-round-trips.md) (Low) — 立项池，价值待证；A 客户端去冗余 → B 服务端合约变更（候选，前置合约版本协商与独立安全评审）
+- [US-044 推送之后按回执判定要不要立即对账：回执足以确认服务端结果时省掉推后那次拉取，撤权清理照样清干净](../stories/core/US-044-skip-reconcile-pull-after-push.md) (Low) — 立项池，价值待证
+
+US-043 / US-244 / US-044 是 Supabase 日志同步的请求优化，改公共包与平台 SQL，所以登记在平台、不挂 Admin（Admin 的 ADMIN-EPIC-011 不改公共包）。三条共用一个基线：Admin 购物车集成用例里 ADMIN-US-288 AC#8 的请求预算，只改了购物车的一轮普通用户 16 次、有一个可读工作台的成员 18 次；哪一条落地就在同一 PR 里改这两个数。
 
 前置的访问底线 [US-225](../stories/adapter/US-225-supabase-sync-protocol-access-baseline.md) 归 epic-004。
 
