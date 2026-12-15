@@ -19,7 +19,7 @@ tags: [collaboration, working-tree, branch, import, admin]
 
 ## 立项
 
-[ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 1「导入提交到非激活分支或分支级写保护」（对应验证 V2、V4）中不阻塞 Admin 的那一半。阻塞的那一半（切换进行中的写入不丢）由 [US-323](US-323-switch-branch-writes-never-lost.md) 在本轮修复；本故事产品负责人未排进本轮。
+[ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 1「导入提交到非激活分支或分支级写保护」（对应验证 V2、V4）中不阻塞 Admin 的那一半。阻塞的那一半（切换进行中的写入不丢）由 [US-323](US-323-switch-branch-writes-never-lost.md) 在本轮修复；本故事产品负责人未排进本轮。
 
 ## Admin 踩到的症状
 
@@ -32,7 +32,7 @@ tags: [collaboration, working-tree, branch, import, admin]
 
 ## 现状
 
-- **导入只在主检出位、只推进激活分支。** [`importWorkingTreeCommits()`](../../../packages/rxdb-plugin-working-tree/src/working-tree/import-command.ts) 挂在可写检出位上返回 `not_main_checkout`，工作树有未提交条目时返回 `dirty_working_tree`。
+- **导入只在主检出位、只推进激活分支。** [`importWorkingTreeCommits()`](../../../packages/rx-plugin-working-tree/src/working-tree/import-command.ts) 挂在可写检出位上返回 `not_main_checkout`，工作树有未提交条目时返回 `dirty_working_tree`。
 - **没有分支级写保护。** 任何普通写入口都写当前激活分支；epic-006 的非目标不改 `switchBranch()` 的默认行为。
 
 ## 范围边界
@@ -67,11 +67,11 @@ tags: [collaboration, working-tree, branch, import, admin]
 
 ## 实现文件
 
-- `packages/rxdb-plugin-working-tree/src/working-tree/import-command.ts` —— 导入
-- `packages/rxdb-plugin-history/src/VersionManager.ts` —— 写保护（若选此做法）
-- `packages/rxdb-plugin-working-tree-{angular,react,vue}/` —— 三端绑定
+- `packages/rx-plugin-working-tree/src/working-tree/import-command.ts` —— 导入
+- `packages/rx-plugin-history/src/VersionManager.ts` —— 写保护（若选此做法）
+- `packages/rx-plugin-working-tree-{angular,react,vue}/` —— 三端绑定
 
 ## References
 
-- [ADMIN-US-226 阶段 0 技术验证与平台缺口立项](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 1、V2、V4
+- [ADMIN-US-226 阶段 0 技术验证与平台缺口立项](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 1、V2、V4
 - [US-323 切换分支进行中发起的写入不静默丢失](US-323-switch-branch-writes-never-lost.md)、[US-319 导入远端提交](US-319-remote-commit-import.md)

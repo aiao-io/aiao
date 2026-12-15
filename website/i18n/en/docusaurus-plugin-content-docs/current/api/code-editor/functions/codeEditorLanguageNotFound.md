@@ -4,18 +4,18 @@
 function codeEditorLanguageNotFound(language): CodeEditorLanguageError;
 ```
 
-Defined in: [language-error.ts:48](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/language-error.ts#L48)
+Defined in: [code-editor/src/language-error.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/language-error.ts#L48)
 
-Builds the "language name not found" error payload.
+构造「语言名查不到」的错误载荷。
 
 ## Parameters
 
-| Parameter  | Type     | Description                                  |
-| ---------- | -------- | -------------------------------------------- |
-| `language` | `string` | The language name that could not be resolved |
+| Parameter  | Type     | Description      |
+| ---------- | -------- | ---------------- |
+| `language` | `string` | 未能解析的语言名 |
 
 ## Returns
 
-[`CodeEditorLanguageError`](../interfaces/CodeEditorLanguageError.md)
+[`CodeEditorLanguageError`](/api/code-editor/interfaces/CodeEditorLanguageError.md)
 
-Payload with `kind` `'not-found'` and `cause` `undefined`
+`kind` 为 `'not-found'` 的载荷，`cause` 为 `undefined`

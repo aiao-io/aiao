@@ -4,20 +4,20 @@
 function isImageType(filename): boolean;
 ```
 
-Defined in: [packages/utils/src/file/index.ts:70](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/file/index.ts#L70)
+Defined in: [utils/src/file/index.ts:70](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/file/index.ts#L70)
 
-Checks whether a file is an image.
+判断文件是否为图片。
 
-Only checks the extension; does not read file contents and does no MIME sniffing.
+只看扩展名，不读文件内容，也不做 MIME 嗅探。
 
 ## Parameters
 
-| Parameter  | Type     | Description           |
-| ---------- | -------- | --------------------- |
-| `filename` | `string` | The file name or path |
+| Parameter  | Type     | Description  |
+| ---------- | -------- | ------------ |
+| `filename` | `string` | 文件名或路径 |
 
 ## Returns
 
 `boolean`
 
-`true` if the extension belongs to an image, otherwise `false`
+扩展名属于图片则为 `true`，否则 `false`

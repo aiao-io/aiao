@@ -239,8 +239,8 @@ if (isEntry && inputs !== undefined) {
 }
 
 if (isEntry && inputs === undefined) {
-  const nodeDir = parseArg(process.argv.slice(2), '--node', 'coverage/packages/rxdb-plugin-search');
-  const browserDir = parseArg(process.argv.slice(2), '--browser', 'coverage/packages/rxdb-plugin-search-browser');
+  const nodeDir = parseArg(process.argv.slice(2), '--node', 'coverage/packages/rx-plugin-search');
+  const browserDir = parseArg(process.argv.slice(2), '--browser', 'coverage/packages/rx-plugin-search-browser');
   const outputDir = parseArg(process.argv.slice(2), '--output', nodeDir);
   await mergeCoverageDirectories(nodeDir, browserDir, outputDir);
   await mergeJunitFiles(join(nodeDir, 'junit.xml'), join(browserDir, 'junit.xml'), join(outputDir, 'junit.xml'));

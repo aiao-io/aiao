@@ -5,7 +5,7 @@ This page lists the core dependencies and the browser setup for the supported SQ
 ## Core dependencies
 
 ```bash npm2yarn
-npm install @aiao/rxdb rxjs
+npm install @aiao/rx rxjs
 ```
 
 ## Choose an adapter
@@ -15,7 +15,7 @@ The adapter determines how the local database is executed and persisted.
 ### SQLite
 
 ```bash npm2yarn
-npm install @aiao/rxdb-adapter-wa-sqlite
+npm install @aiao/rx-adapter-wa-sqlite
 ```
 
 The JavaScript loader and WASM binary must come from the same `wa-sqlite` build. In the app where you installed the adapter, save this as `copy-wa-sqlite.mjs` and run `node copy-wa-sqlite.mjs` from the app root. Resolving the binary through the adapter also works with pnpm’s isolated dependencies.
@@ -24,7 +24,7 @@ The JavaScript loader and WASM binary must come from the same `wa-sqlite` build.
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
-const fromAdapter = createRequire(import.meta.resolve('@aiao/rxdb-adapter-wa-sqlite'));
+const fromAdapter = createRequire(import.meta.resolve('@aiao/rx-adapter-wa-sqlite'));
 const wasm = fromAdapter.resolve('wa-sqlite/dist/wa-sqlite-async.wasm');
 mkdirSync('public/wa-sqlite', { recursive: true });
 copyFileSync(wasm, 'public/wa-sqlite/wa-sqlite-async.wasm');
@@ -39,7 +39,7 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   publicDir: 'public',
-  optimizeDeps: { exclude: ['@aiao/rxdb-adapter-wa-sqlite'] }
+  optimizeDeps: { exclude: ['@aiao/rx-adapter-wa-sqlite'] }
 });
 ```
 
@@ -48,7 +48,7 @@ Enable `experimentalDecorators` in your app’s TypeScript configuration and cop
 ### PGlite
 
 ```bash npm2yarn
-npm install @aiao/rxdb-adapter-pglite
+npm install @aiao/rx-adapter-pglite
 ```
 
 Use PGlite when PostgreSQL-compatible SQL and types are a better fit for the application. The adapter documentation covers its worker and persistence options.
@@ -56,9 +56,9 @@ Use PGlite when PostgreSQL-compatible SQL and types are a better fit for the app
 ## Framework packages
 
 ```bash npm2yarn
-npm install @aiao/rxdb-angular
-npm install @aiao/rxdb-react
-npm install @aiao/rxdb-vue
+npm install @aiao/rx-angular
+npm install @aiao/rx-react
+npm install @aiao/rx-vue
 ```
 
 Install only the binding used by the application. The core entity, query, and write semantics stay shared across the three bindings.

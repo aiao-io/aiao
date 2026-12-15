@@ -109,7 +109,7 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
           wranglerVersion: '4.168.0'
-          command: pages deploy website/build --project-name=rxdb --branch=${{ inputs.deployment-branch }} --commit-hash=${{ github.event.pull_request.head.sha || github.sha }} --commit-dirty=false
+          command: pages deploy website/build --project-name=rx --branch=${{ inputs.deployment-branch }} --commit-hash=${{ github.event.pull_request.head.sha || github.sha }} --commit-dirty=false
 
       - name: Bind production domain
         if: steps.credentials.outputs.enabled == 'true' && inputs.deployment-branch == 'main'
@@ -135,7 +135,7 @@ jobs:
             echo "本次构建：$DEPLOYMENT_URL"
             echo
             if [ "$DEPLOYMENT_BRANCH" = main ]; then
-              echo '正式域名：https://rxdb.aiao.io（首次迁移需完成 DNS 指向与证书验证）'
+              echo '正式域名：https://rx.aiao.io（首次迁移需完成 DNS 指向与证书验证）'
               echo "DNS CNAME 目标：$SUBDOMAIN"
             else
               echo "PR 固定预览：$ALIAS_URL"

@@ -4,52 +4,52 @@
 function isUint8Array(value): value is Uint8Array<ArrayBufferLike>;
 ```
 
-Defined in: [packages/utils/src/types/isUint8Array.ts:25](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/types/isUint8Array.ts#L25)
+Defined in: [utils/src/types/isUint8Array.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/types/isUint8Array.ts#L25)
 
-Checks whether a value is a Uint8Array
-Uses the instanceof operator
+检查值是否为Uint8Array类型
+使用instanceof运算符进行判断
 
 ## Parameters
 
-| Parameter | Type      | Description        |
-| --------- | --------- | ------------------ |
-| `value`   | `unknown` | The value to check |
+| Parameter | Type      | Description |
+| --------- | --------- | ----------- |
+| `value`   | `unknown` | 要检查的值  |
 
 ## Returns
 
 `value is Uint8Array<ArrayBufferLike>`
 
-Returns true if the value is a Uint8Array, otherwise false
+如果值是Uint8Array则返回true，否则返回false
 
 ## Examples
 
 ```ts
-isUint8Array(new Uint8Array([1, 2, 3])); // returns true
+isUint8Array(new Uint8Array([1, 2, 3])); // 返回 true
 ```
 
 ```ts
-isUint8Array(new Uint8Array(0)); // returns true (empty Uint8Array)
+isUint8Array(new Uint8Array(0)); // 返回 true（空的Uint8Array）
 ```
 
 ```ts
-isUint8Array([]); // returns false (an array is not a Uint8Array)
+isUint8Array([]); // 返回 false（数组不是Uint8Array）
 ```
 
 ```ts
-isUint8Array(null); // returns false (null is not a Uint8Array)
+isUint8Array(null); // 返回 false（null不是Uint8Array）
 ```
 
 ```ts
-isUint8Array(undefined); // returns false (undefined is not a Uint8Array)
+isUint8Array(undefined); // 返回 false（undefined不是Uint8Array）
 ```
 
 ```ts
-isUint8Array(new ArrayBuffer(8)); // returns false (ArrayBuffer is not a Uint8Array)
+isUint8Array(new ArrayBuffer(8)); // 返回 false（ArrayBuffer不是Uint8Array）
 ```
 
 ```ts
-isUint8Array(new Uint16Array()); // returns false (Uint16Array is not a Uint8Array)
-**Note:** the function uses the instanceof operator to check for a Uint8Array instance
-**Note:** Uint8Array is an 8-bit unsigned integer typed array with values from 0 to 255
-**Note:** difference from ArrayBuffer: a Uint8Array is a view over an ArrayBuffer, providing typed access to the binary data
+isUint8Array(new Uint16Array()); // 返回 false（Uint16Array不是Uint8Array）
+**注意：** 函数使用instanceof运算符判断是否为Uint8Array实例
+**注意：** Uint8Array是8位无符号整数类型化数组，范围为0到255
+**注意：** 与ArrayBuffer的区别：Uint8Array是对ArrayBuffer的视图，提供了对二进制数据的特定类型访问
 ```

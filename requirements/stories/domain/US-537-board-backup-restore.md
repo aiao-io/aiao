@@ -27,7 +27,7 @@ tags: [domain, board, backup, restore]
 - **备份导出**：以 [US-217](../adapter/US-217-local-database-backup-restore.md) 已交付的备份 API
   生成完整归档并交给浏览器下载（归档可带走，与站点数据隔离）。页面只能确认「归档已完整生成」，
   浏览器是否保存完成、用户是否取消保存对页面不可观测，所以成功状态写「备份已生成」，不写「已下载」
-- **备份恢复**：在 `rxdb.connect()` 之前，把同 adapter、实体结构指纹一致的归档恢复到一个**新的库名**；
+- **备份恢复**：在 `rx.connect()` 之前，把同 adapter、实体结构指纹一致的归档恢复到一个**新的库名**；
   恢复完成后整页重载，启动时连接新库并读回成功才把它记为活动位置。失败或取消保留原库与原活动位置，
   不覆盖或合并非空库
 - **启动入口**：没有活动位置记录时先显示「新建空看板 / 装载演示数据 / 从备份恢复」，选择前不连接数据库、
@@ -85,22 +85,22 @@ US-217 已交付一致快照、连接前恢复到空目标、完整性检查与�
 存储位置选择、跨页面状态与切换**，不能把引擎能力完成等同于产品闭环完成。本故事不修改引擎 API。
 
 **支持配置先固定。** sqlite-wasm 主线程 `vfs: 'idb'` 在 US-217 阶段 B 的支持范围内：
-`RxDBAdapterSqlite.backupStorage()` 只拒绝 Worker 与 SharedWorker 传输，`idb` 走持久化存储，
-`storageKey` 为 `<adapter>:<label>:<dbName>`（[`persistentBackupStorage`](../../../packages/rxdb-adapter-sqlite-core/src/RxDBAdapterSqliteBase.ts)）。
-恢复入口 `RxDBAdapterSqliteBase.restore()` 的 TSDoc 写明「必须在 `rxdb.connect()` 之前调用
-（经 `rxdb.getAdapter(name)` 拿到尚未连接的实例）」，只写入空目标，兼容性在写入第一条语句之前判定。
-能力表 [`VFS_CONFIGS`](../../../packages/rxdb-adapter-sqlite-wasm/src/sqlite-load.utils.ts) 声明 `idb`
+`AiaoRxAdapterSqlite.backupStorage()` 只拒绝 Worker 与 SharedWorker 传输，`idb` 走持久化存储，
+`storageKey` 为 `<adapter>:<label>:<dbName>`（[`persistentBackupStorage`](../../../packages/rx-adapter-sqlite-core/src/AiaoRxAdapterSqliteBase.ts)）。
+恢复入口 `AiaoRxAdapterSqliteBase.restore()` 的 TSDoc 写明「必须在 `rx.connect()` 之前调用
+（经 `rx.getAdapter(name)` 拿到尚未连接的实例）」，只写入空目标，兼容性在写入第一条语句之前判定。
+能力表 [`VFS_CONFIGS`](../../../packages/rx-adapter-sqlite-wasm/src/sqlite-load.utils.ts) 声明 `idb`
 可在主线程运行且支持多连接；多页并发写不丢更新、另一标签页打开时导出，由 epic 第 0 步实测确认。
 US-909 实测的 OPFS 专用 Worker / IDB SharedWorker 仍明确拒绝；不可用内存目标冒充「重开恢复」。
 
-**每个存储位置一个库名。** 看板实体不加密，[`getRxDBBackupAuthDomain`](../../../packages/rxdb/src/backup/backup-target.ts)
+**每个存储位置一个库名。** 看板实体不加密，[`getAiaoRxBackupAuthDomain`](../../../packages/rx/src/backup/backup-target.ts)
 对非加密库返回 `null`，归档不绑定库名，可以恢复到新的 `dbName`。活动位置就是当前使用的 `dbName`，由应用记在
-`localStorage`；新旧库名不同，[`RxDBTabsGateway`](../../../packages/rxdb/src/gateway/RxDBTabsGateway.ts)
+`localStorage`；新旧库名不同，[`AiaoRxTabsGateway`](../../../packages/rx/src/gateway/AiaoRxTabsGateway.ts)
 的广播与选主按 `dbName` 区分，旧页面与新库不会共用网关。
 
-**切换用整页重载，不做页内热切换。** 页内换库三端做不到对称：Angular 的 `provideRxDB` 启动时解析一次，
-React / Vue 虽能换实例，三端数据 hooks 在库关闭后都不重新订阅；实体类全局绑定一个 RxDB 实例，连接中恢复
-还得克隆实体类。仓库已有同型先例 [`imported-db.ts`](../../../apps/dev-rxdb-angular/src/app/rxdb/imported-db.ts)：
+**切换用整页重载，不做页内热切换。** 页内换库三端做不到对称：Angular 的 `provideAiaoRx` 启动时解析一次，
+React / Vue 虽能换实例，三端数据 hooks 在库关闭后都不重新订阅；实体类全局绑定一个 AiaoRX 实例，连接中恢复
+还得克隆实体类。仓库已有同型先例 [`imported-db.ts`](../../../apps/dev-rx-angular/src/app/rx/imported-db.ts)：
 「写覆盖键后整页重载」。恢复编排因此是两阶段，状态机放在核心包、三端共用：
 
 | 状态              | 允许操作与转换                                                                                                       | 失败 / 取消后去向                                              |
@@ -139,10 +139,10 @@ React / Vue 虽能换实例，三端数据 hooks 在库关闭后都不重新订�
 
 ## 实现文件
 
-- `packages/rxdb-plugin-board/` — 已建；备份 / 恢复编排状态机、活动位置与待切换记录、「恢复中」跨页标记（三端共用）；
+- `packages/rx-plugin-board/` — 已建；备份 / 恢复编排状态机、活动位置与待切换记录、「恢复中」跨页标记（三端共用）；
   `src/board-shell.ts` 的 `BoardShellController` 是上表状态流的宿主半边（启动选择、新库名、整页重载读回、残留清理）
-- `packages/rxdb-plugin-board-{angular,react,vue}/` — 已建；三端外壳组件（启动页 / 工具栏 / 应用内确认）与状态接线，随 [US-539](US-539-board-tri-framework-ui.md)
-- `apps/dev-rxdb-board/` — 已建；sqlite-wasm 主线程 `vfs: 'idb'` 实例工厂接进外壳，贯穿闭环随 [US-540](US-540-board-end-to-end-demo.md)
+- `packages/rx-plugin-board-{angular,react,vue}/` — 已建；三端外壳组件（启动页 / 工具栏 / 应用内确认）与状态接线，随 [US-539](US-539-board-tri-framework-ui.md)
+- `apps/dev-rx-board/` — 已建；sqlite-wasm 主线程 `vfs: 'idb'` 实例工厂接进外壳，贯穿闭环随 [US-540](US-540-board-end-to-end-demo.md)
 
 ## References
 

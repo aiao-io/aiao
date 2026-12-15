@@ -1,5 +1,5 @@
-import type { RxDB } from '@aiao/rxdb';
-import { Todo } from '@aiao/rxdb-test/entities';
+import type { AiaoRx } from '@aiao/rx';
+import { Todo } from '@aiao/rx-test/entities';
 import { firstValueFrom } from 'rxjs';
 import { getExpectation } from '../analysis/benchmark-rating';
 import type { BenchmarkResult, ScenarioRunOptions } from '../constants';
@@ -22,20 +22,20 @@ const ALL_TODOS_QUERY = { where: { combinator: 'and' as const, rules: [] } };
 /**
  * 清空 Todo 表中的所有记录
  */
-async function clearAllTodos(rxdb: RxDB): Promise<void> {
+async function clearAllTodos(rx: AiaoRx): Promise<void> {
   const all = await firstValueFrom(Todo.findAll(ALL_TODOS_QUERY));
   if (all.length > 0) {
-    await rxdb.entityManager.removeMany(all);
+    await rx.entityManager.removeMany(all);
   }
 }
 
 /**
  * 运行吞吐量测试
- * @param rxdb - RxDB 实例
+ * @param rx - AiaoRx 实例
  * @param options - 结果回调与翻译函数
  * @returns 基准测试结果数组
  */
-export async function runThroughputTests(rxdb: RxDB, options: ScenarioRunOptions): Promise<BenchmarkResult[]> {
+export async function runThroughputTests(rx: AiaoRx, options: ScenarioRunOptions): Promise<BenchmarkResult[]> {
   const { t } = options;
   const results: BenchmarkResult[] = [];
   const push = (result: BenchmarkResult) => {
@@ -49,7 +49,7 @@ export async function runThroughputTests(rxdb: RxDB, options: ScenarioRunOptions
     async () => {
       const todo = new Todo();
       todo.title = `single-write-${Date.now()}`;
-      await rxdb.entityManager.save(todo);
+      await rx.entityManager.save(todo);
     },
     SINGLE_WRITE_COUNT,
     { collectResults: false }
@@ -73,7 +73,7 @@ export async function runThroughputTests(rxdb: RxDB, options: ScenarioRunOptions
     rawValue: singleWriteThroughput
   });
 
-  await clearAllTodos(rxdb);
+  await clearAllTodos(rx);
 
   // Test 2-N: Batch write throughput with different batch sizes
   for (const batchSize of BATCH_SIZES) {
@@ -82,7 +82,7 @@ export async function runThroughputTests(rxdb: RxDB, options: ScenarioRunOptions
       t('scenario.throughput.batchWriteMeasure', { batchSize }),
       async () => {
         const todos = generateTodos(batchSize, `batch-${batchSize}-${Date.now()}`);
-        await rxdb.entityManager.saveMany(todos);
+        await rx.entityManager.saveMany(todos);
       },
       totalBatches,
       { collectResults: false }
@@ -110,13 +110,13 @@ export async function runThroughputTests(rxdb: RxDB, options: ScenarioRunOptions
       rawValue: batchThroughput
     });
 
-    await clearAllTodos(rxdb);
+    await clearAllTodos(rx);
   }
 
   // Test 5: Read throughput
   // Prepare data
   const readTestTodos = generateTodos(READ_PREP_SIZE, 'read-test');
-  await rxdb.entityManager.saveMany(readTestTodos);
+  await rx.entityManager.saveMany(readTestTodos);
 
   const { benchmark: readBench } = await measurePerformance(t('scenario.throughput.readMeasure'), async () => {
     for (let i = 0; i < READ_THROUGHPUT_ITERATIONS; i++) {

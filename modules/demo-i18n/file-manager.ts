@@ -1,4 +1,4 @@
-import type { MessageCatalog } from '@aiao/rxdb-i18n';
+import type { MessageCatalog } from '@aiao/rx-i18n';
 
 /**
  * 文件管理器演示页（简单 / 虚拟滚动 / 懒加载）的简体中文文案目录。

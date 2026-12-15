@@ -2,7 +2,7 @@
 Sync Impact Report
 - Version change: 2.0.1 → 2.0.2
 - Modified principles: II. Testing Standards — the coverage-gate sentence described tiers
-  that `scripts/audit/coverage-check.mjs` does not implement (it named `rxdb-model`,
+  that `scripts/audit/coverage-check.mjs` does not implement (it named `rx-model`,
   adapters and plugins as 90% while omitting the three framework bindings). Six packages
   were below the stated bar with CI green, confirming the text was stale rather than
   aspirational. Corrected to describe the enforced tiers and to name the script as the
@@ -15,7 +15,7 @@ Sync Impact Report
   - ✅ .specify/templates/tasks-template.md (no changes needed — task categorization remains principle-agnostic)
 - Follow-up TODOs: none
 -->
-# RxDB Constitution
+# AiaoRX Constitution
 
 ## Core Principles
 
@@ -49,9 +49,9 @@ plan. Every bug fix MUST include a regression test that fails without the fix.
 
 Coverage gates are defined by `scripts/audit/coverage-check.mjs`, which is the single
 source of truth — this document describes it and MUST NOT diverge from it. Core packages
-(`rxdb` and the three framework bindings `rxdb-angular` / `rxdb-react` / `rxdb-vue`) MUST
+(`rx` and the three framework bindings `rx-angular` / `rx-react` / `rx-vue`) MUST
 maintain at least 90% on all four metrics; every other package — adapters, plugins,
-`rxdb-model`, and shared utilities alike — MUST maintain at least 80%. Raising a package
+`rx-model`, and shared utilities alike — MUST maintain at least 80%. Raising a package
 into the core tier MUST be done by editing that script, not by asserting it here. Unit,
 integration, and end-to-end coverage MUST be sized to the blast radius of the change.
 

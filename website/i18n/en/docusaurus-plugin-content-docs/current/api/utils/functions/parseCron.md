@@ -4,32 +4,33 @@
 function parseCron(expression): CronParts;
 ```
 
-Defined in: [packages/utils/src/cron/describeCron.ts:298](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/cron/describeCron.ts#L298)
+Defined in: [utils/src/cron/describeCron.ts:298](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/cron/describeCron.ts#L298)
 
-Parses a cron expression and returns its fields
+解析 cron 表达式并返回各字段
 
-Supports the standard 5-segment format (minute hour day month dow) and the 6-segment format (second minute hour day month dow).
+支持标准 5 段格式（分 时 日 月 周）和 6 段格式（秒 分 时 日 月 周）。
 
-Every field is validated for **syntax and range**:
+每个字段都做**语法与取值范围**校验：
 
-- Grammar: `field := '*' | item (',' item)*`, `item := ('*' | n | n '-' n) ['/' step]`, `step ≥ 1`; a range's start must not exceed its end; `*` cannot be combined with other items.
-- Ranges: seconds `0-59`, minutes `0-59`, hours `0-23`, day `1-31`, month `1-12`, day-of-week `0-7` (0 and 7 are both Sunday).
+- 语法：`field := '*' | item (',' item)*`，`item := ('*' | n | n '-' n) ['/' step]`，
+  `step ≥ 1`；范围起点不得大于终点；`*` 不能与其他分项并列。
+- 取值：秒 `0-59`、分 `0-59`、时 `0-23`、日 `1-31`、月 `1-12`、周 `0-7`（0 与 7 均为周日）。
 
 ## Parameters
 
-| Parameter    | Type     | Description            |
-| ------------ | -------- | ---------------------- |
-| `expression` | `string` | Cron expression string |
+| Parameter    | Type     | Description       |
+| ------------ | -------- | ----------------- |
+| `expression` | `string` | cron 表达式字符串 |
 
 ## Returns
 
-[`CronParts`](../interfaces/CronParts.md)
+[`CronParts`](/api/utils/interfaces/CronParts.md)
 
-The parsed field object (each segment's string is kept verbatim)
+解析后的各字段对象（原样保留每段的字符串）
 
 ## Throws
 
-`Error` when the number of segments is not 5 or 6, or any field has invalid syntax / out-of-range values
+`Error` 段数不是 5 或 6，或任一字段语法非法 / 取值越界
 
 ## Examples
 
@@ -39,5 +40,5 @@ parseCron('0 9 * * 1-5');
 ```
 
 ```ts
-parseCron('0 0 1 13 *'); // throws: the month field "13" (value 13) is outside the range 1-12
+parseCron('0 0 1 13 *'); // 抛错：月字段 "13" 取值 13 超出范围 1-12
 ```

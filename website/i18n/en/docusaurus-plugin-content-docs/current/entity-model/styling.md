@@ -9,12 +9,12 @@ Component visuals come in two layers:
 
 - Styling pipeline: Tailwind CSS + [daisyUI](https://daisyui.com/) (`light` / `dark` themes). The consumer decides preflight, themes, and colors; the component packages output none of these;
 - Each component package publishes a **Tailwind source registration entry** so Tailwind scans the component templates and generates the used utility classes on demand:
-  - `@aiao/rxdb-model-angular/tailwind.css`
-  - `@aiao/rxdb-model-react/tailwind.css`
-  - `@aiao/rxdb-model-vue/tailwind.css`
+  - `@aiao/rx-model-angular/tailwind.css`
+  - `@aiao/rx-model-react/tailwind.css`
+  - `@aiao/rx-model-vue/tailwind.css`
 - React / Vue additionally publish a compiled component style bundle:
-  - `@aiao/rxdb-model-react/index.css`
-  - `@aiao/rxdb-model-vue/index.css`
+  - `@aiao/rx-model-react/index.css`
+  - `@aiao/rx-model-vue/index.css`
 - The table engine (`@visactor/vtable`) is provided by consumers as a peer dependency and is not counted in the component package size.
 
 ## Integration steps
@@ -22,7 +22,7 @@ Component visuals come in two layers:
 For React / Vue, first import the component style bundle at the app entry (e.g. `main.tsx` / `main.ts`); Angular skips this step:
 
 ```ts
-import '@aiao/rxdb-model-react/index.css'; // Vue: '@aiao/rxdb-model-vue/index.css'
+import '@aiao/rx-model-react/index.css'; // Vue: '@aiao/rx-model-vue/index.css'
 ```
 
 Then import the corresponding package's registration entry in the app's Tailwind entry (the style file that imports `tailwindcss`):
@@ -30,7 +30,7 @@ Then import the corresponding package's registration entry in the app's Tailwind
 ```css
 /* Example for an Angular consumer */
 @import 'tailwindcss';
-@import '@aiao/rxdb-model-angular/tailwind.css';
+@import '@aiao/rx-model-angular/tailwind.css';
 
 @plugin 'daisyui' {
   themes:
@@ -39,7 +39,7 @@ Then import the corresponding package's registration entry in the app's Tailwind
 }
 ```
 
-For React / Vue, swap in `@aiao/rxdb-model-react/tailwind.css` / `@aiao/rxdb-model-vue/tailwind.css`. The registration entries only declare `@source` (published dist / local source directories); they output no preflight, theme, or daisyUI themes.
+For React / Vue, swap in `@aiao/rx-model-react/tailwind.css` / `@aiao/rx-model-vue/tailwind.css`. The registration entries only declare `@source` (published dist / local source directories); they output no preflight, theme, or daisyUI themes.
 
 ### Micro frontends / Shadow DOM
 

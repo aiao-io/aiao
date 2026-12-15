@@ -22,10 +22,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { RxDB, SyncType } from '@aiao/rxdb';
-import { RxDBAdapterPGlite } from '@aiao/rxdb-adapter-pglite';
-import { EncryptedUser } from '@aiao/rxdb-test/encrypted';
-import { Todo } from '@aiao/rxdb-test/entities';
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
+import { EncryptedUser } from '@aiao/rx-test/encrypted';
+import { Todo } from '@aiao/rx-test/entities';
 import { firstValueFrom } from 'rxjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -96,38 +96,38 @@ function print(m: BenchMetric) {
   );
 }
 
-async function createEncryptedRxDB(): Promise<RxDB> {
+async function createEncryptedAiaoRx(): Promise<AiaoRx> {
   const dbName = `bench-enc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const rxdb = new RxDB({
+  const rx = new AiaoRx({
     dbName,
     context: { userId: 'bench' },
     entities: [EncryptedUser],
     sync: { local: { adapter: 'pglite' }, type: SyncType.None }
   });
-  rxdb.adapter('pglite', async db => new RxDBAdapterPGlite(db, { store: 'memory' })).init();
-  await rxdb.connect('pglite');
-  return rxdb;
+  rx.adapter('pglite', async db => new AiaoRxAdapterPGlite(db, { store: 'memory' })).init();
+  await rx.connect('pglite');
+  return rx;
 }
 
-async function createPlainRxDB(): Promise<RxDB> {
+async function createPlainAiaoRx(): Promise<AiaoRx> {
   const dbName = `bench-plain-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const rxdb = new RxDB({
+  const rx = new AiaoRx({
     dbName,
     context: { userId: 'bench' },
     entities: [Todo],
     sync: { local: { adapter: 'pglite' }, type: SyncType.None }
   });
-  rxdb.adapter('pglite', async db => new RxDBAdapterPGlite(db, { store: 'memory' })).init();
-  await rxdb.connect('pglite');
-  return rxdb;
+  rx.adapter('pglite', async db => new AiaoRxAdapterPGlite(db, { store: 'memory' })).init();
+  await rx.connect('pglite');
+  return rx;
 }
 
 // ---------------------------------------------------------------------------
 // Benchmark runners
 // ---------------------------------------------------------------------------
 
-async function benchEncryptedCreate(rxdb: RxDB): Promise<BenchMetric[]> {
-  const adapter = (await rxdb.getAdapter('pglite')) as import('@aiao/rxdb-adapter-pglite').RxDBAdapterPGlite;
+async function benchEncryptedCreate(rx: AiaoRx): Promise<BenchMetric[]> {
+  const adapter = (await rx.getAdapter('pglite')) as import('@aiao/rx-adapter-pglite').AiaoRxAdapterPGlite;
   await adapter.encryption.unlock({ passphrase: 'bench-passphrase-2024' });
 
   const samples: number[] = [];
@@ -141,7 +141,7 @@ async function benchEncryptedCreate(rxdb: RxDB): Promise<BenchMetric[]> {
     user.active = true;
     user.lastSeenAt = new Date();
     user.metadata = { role: 'bench', idx: i };
-    await rxdb.entityManager.save(user);
+    await rx.entityManager.save(user);
     const elapsed = performance.now() - start;
     if (i >= WARMUP) samples.push(elapsed);
   }
@@ -149,8 +149,8 @@ async function benchEncryptedCreate(rxdb: RxDB): Promise<BenchMetric[]> {
   return [summarise('encrypted:create', samples)];
 }
 
-async function benchEncryptedFind(rxdb: RxDB): Promise<BenchMetric[]> {
-  const repo = rxdb.entityManager.getRepository(EncryptedUser);
+async function benchEncryptedFind(rx: AiaoRx): Promise<BenchMetric[]> {
+  const repo = rx.entityManager.getRepository(EncryptedUser);
   const samples: number[] = [];
   for (let i = 0; i < WARMUP + SAMPLES; i++) {
     const start = performance.now();
@@ -162,7 +162,7 @@ async function benchEncryptedFind(rxdb: RxDB): Promise<BenchMetric[]> {
   return [summarise('encrypted:find', samples)];
 }
 
-async function benchEncryptedBatch(rxdb: RxDB): Promise<BenchMetric[]> {
+async function benchEncryptedBatch(rx: AiaoRx): Promise<BenchMetric[]> {
   const BATCH = 200; // 200 rows with 4 encrypted columns each = 800 encrypted cells
 
   const samples: number[] = [];
@@ -180,7 +180,7 @@ async function benchEncryptedBatch(rxdb: RxDB): Promise<BenchMetric[]> {
     });
     const start = performance.now();
     for (const u of users) {
-      await rxdb.entityManager.save(u);
+      await rx.entityManager.save(u);
     }
     const elapsed = performance.now() - start;
     if (iter >= WARMUP) samples.push(elapsed);
@@ -189,14 +189,14 @@ async function benchEncryptedBatch(rxdb: RxDB): Promise<BenchMetric[]> {
   return [summarise(`encrypted:batch-${BATCH}`, samples)];
 }
 
-async function benchUnencryptedCreate(rxdb: RxDB): Promise<BenchMetric[]> {
+async function benchUnencryptedCreate(rx: AiaoRx): Promise<BenchMetric[]> {
   const samples: number[] = [];
   for (let i = 0; i < WARMUP + SAMPLES; i++) {
     const start = performance.now();
     const todo = new Todo();
     todo.title = `Task ${i}`;
     todo.completed = false;
-    await rxdb.entityManager.save(todo);
+    await rx.entityManager.save(todo);
     const elapsed = performance.now() - start;
     if (i >= WARMUP) samples.push(elapsed);
   }
@@ -204,8 +204,8 @@ async function benchUnencryptedCreate(rxdb: RxDB): Promise<BenchMetric[]> {
   return [summarise('plain:create', samples)];
 }
 
-async function benchUnencryptedFind(rxdb: RxDB): Promise<BenchMetric[]> {
-  const repo = rxdb.entityManager.getRepository(Todo);
+async function benchUnencryptedFind(rx: AiaoRx): Promise<BenchMetric[]> {
+  const repo = rx.entityManager.getRepository(Todo);
   const samples: number[] = [];
   for (let i = 0; i < WARMUP + SAMPLES; i++) {
     const start = performance.now();
@@ -217,7 +217,7 @@ async function benchUnencryptedFind(rxdb: RxDB): Promise<BenchMetric[]> {
   return [summarise('plain:find', samples)];
 }
 
-async function benchUnencryptedBatch(rxdb: RxDB): Promise<BenchMetric[]> {
+async function benchUnencryptedBatch(rx: AiaoRx): Promise<BenchMetric[]> {
   const BATCH = 200;
 
   const samples: number[] = [];
@@ -230,7 +230,7 @@ async function benchUnencryptedBatch(rxdb: RxDB): Promise<BenchMetric[]> {
     });
     const start = performance.now();
     for (const t of todos) {
-      await rxdb.entityManager.save(t);
+      await rx.entityManager.save(t);
     }
     const elapsed = performance.now() - start;
     if (iter >= WARMUP) samples.push(elapsed);
@@ -246,21 +246,21 @@ async function benchUnencryptedBatch(rxdb: RxDB): Promise<BenchMetric[]> {
 async function runEncryptionBenchmark(): Promise<EncryptionBenchReport> {
   console.log('[bench:encryption] Starting encryption benchmark (PGlite/memory)...\n');
 
-  const encRxdb = await createEncryptedRxDB();
-  const plainRxdb = await createPlainRxDB();
+  const encAiaoRx = await createEncryptedAiaoRx();
+  const plainAiaoRx = await createPlainAiaoRx();
 
   console.log('[bench:encryption] Running encrypted benchmarks...');
-  const encCreate = await benchEncryptedCreate(encRxdb);
-  const encFind = await benchEncryptedFind(encRxdb);
-  const encBatch = await benchEncryptedBatch(encRxdb);
+  const encCreate = await benchEncryptedCreate(encAiaoRx);
+  const encFind = await benchEncryptedFind(encAiaoRx);
+  const encBatch = await benchEncryptedBatch(encAiaoRx);
 
   console.log('[bench:encryption] Running plain (unencrypted) benchmarks...');
-  const plainCreate = await benchUnencryptedCreate(plainRxdb);
-  const plainFind = await benchUnencryptedFind(plainRxdb);
-  const plainBatch = await benchUnencryptedBatch(plainRxdb);
+  const plainCreate = await benchUnencryptedCreate(plainAiaoRx);
+  const plainFind = await benchUnencryptedFind(plainAiaoRx);
+  const plainBatch = await benchUnencryptedBatch(plainAiaoRx);
 
-  await encRxdb.disconnectAll();
-  await plainRxdb.disconnectAll();
+  await encAiaoRx.disconnectAll();
+  await plainAiaoRx.disconnectAll();
 
   const section: EncryptionBenchSection = {
     adapter: 'pglite',

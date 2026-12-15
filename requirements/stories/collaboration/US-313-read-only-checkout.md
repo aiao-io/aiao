@@ -34,7 +34,7 @@ epic-006 多检出位[场景二](../../epics/epic-006-working-tree-commits.md#�
 
 1. **看另一条分支只能切过去。** active 分支全库唯一（epic-006 现状 1），切换会带走所有标签页的活查询；
    三端 demo 的切换带 `requireClean`，工作树不空就被拒。
-2. **看历史提交只有 `restore()` 一条路。** [`restoreWorkingTree()`](../../../packages/rxdb-plugin-working-tree/src/working-tree/restore-command.ts)
+2. **看历史提交只有 `restore()` 一条路。** [`restoreWorkingTree()`](../../../packages/rx-plugin-working-tree/src/working-tree/restore-command.ts)
    在 dirty 工作树上直接拒绝（`reason: 'dirty_working_tree'`）；恢复出来的内容成为未提交变更，看完只能 `discard()` 整棵工作树。
 3. **差异替代不了完整数据。** `compareBranches()` 只给有差异的实体；排序、分页、聚合、树形展开都要整张表。
 
@@ -44,11 +44,11 @@ epic-006 多检出位[场景二](../../epics/epic-006-working-tree-commits.md#�
 
 - **检出位登记**：本地、不进同步（设计指点 9）。每个检出位有自己的 HEAD（一条分支，或一个提交）、建立时刻的源点、归属
   （标签页会话 / 持久）与最后访问时间（设计指点 1、8）
-- **只读快照库**：把业务表复制进一个独立库，叠上从源点走到目标点的增量，用第二个 RxDB 实例只读打开
+- **只读快照库**：把业务表复制进一个独立库，叠上从源点走到目标点的增量，用第二个 AiaoRX 实例只读打开
   （epic-006 [共同前提](../../epics/epic-006-working-tree-commits.md#共同前提不切换也能读到另一条线)的「只读快照库」）
   - 分支视图：增量取 `compute_branch_transition_actions`（当前 active 分支 tip → 目标分支 tip）。目标分支的未提交变更就是它的变更行，一并可见
   - 提交视图：当前分支的快照，沿 restore 的可达路径从 HEAD 往回逐个反向应用提交的变更单元（见技术笔记「提交视图」）
-- **只读**：三层防线——核心 `readOnly` 让公开写入口抛 `RxDBReadOnlyError`；只读捕获钩子拦适配器层的批量写与 raw 写；
+- **只读**：三层防线——核心 `readOnly` 让公开写入口抛 `AiaoRxReadOnlyError`；只读捕获钩子拦适配器层的批量写与 raw 写；
   引擎封印（SQLite `PRAGMA query_only`、PGlite 只读事务）兜住直接打到适配器的写。快照库与主库都不变
 - **不污染主实例**：只读实例不进主实例的实体缓存、不派发 NEW，草稿缓存不收它的实体（设计指点 10）
 - **加密与权限照旧**：加密字段按 envelope 原样复制、不解密，建快照不调用密钥环；快照实例与主实例共用同一个密钥环
@@ -71,19 +71,19 @@ epic-006 多检出位[场景二](../../epics/epic-006-working-tree-commits.md#�
 
 ## 交付阶段
 
-| 阶段 | 交付                                                                                                                                                                                                                | 状态 |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| A    | 核心前置（克隆实体类不再泄漏多对多中间表、`cloneEntityClasses` 公开、`readOnly` 与 `RxDBReadOnlyError`、生成类清单、快照原语声明）；PGlite 与 SQLite 系的快照原语；登记表；分支视图与只读实例；一致性套件接六个后端 | ✅   |
-| B    | 提交视图                                                                                                                                                                                                            | ✅   |
-| C    | 生命周期与回收：六个后端的 `dropStorage`、Web Locks、`prune()`、启动清理、`attach()`                                                                                                                                | ✅   |
-| D    | 三端绑定、文档                                                                                                                                                                                                      | ✅   |
+| 阶段 | 交付                                                                                                                                                                                                                  | 状态 |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| A    | 核心前置（克隆实体类不再泄漏多对多中间表、`cloneEntityClasses` 公开、`readOnly` 与 `AiaoRxReadOnlyError`、生成类清单、快照原语声明）；PGlite 与 SQLite 系的快照原语；登记表；分支视图与只读实例；一致性套件接六个后端 | ✅   |
+| B    | 提交视图                                                                                                                                                                                                              | ✅   |
+| C    | 生命周期与回收：六个后端的 `dropStorage`、Web Locks、`prune()`、启动清理、`attach()`                                                                                                                                  | ✅   |
+| D    | 三端绑定、文档                                                                                                                                                                                                        | ✅   |
 
 ## 验收标准
 
 | #   | 阶段 | 前置条件                                       | 操作                                               | 预期结果                                                                                                                                                   | 状态 |
 | --- | ---- | ---------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
 | 1   | A    | 两条分支各有提交与未提交变更                   | 打开另一条分支的只读检出位                         | 每张业务表与「切过去读到的数据」逐行一致；当前 active 分支、工作树、业务表都不变                                                                           | ✅   |
-| 2   | A    | 只读检出位已打开                               | 在它上面 save / remove / reorder / 批量写 / raw 写 | 公开写入口抛 `RxDBReadOnlyError`；适配器层的写被只读钩子与引擎封印拒绝；快照库与主库都不变                                                                 | ✅   |
+| 2   | A    | 只读检出位已打开                               | 在它上面 save / remove / reorder / 批量写 / raw 写 | 公开写入口抛 `AiaoRxReadOnlyError`；适配器层的写被只读钩子与引擎封印拒绝；快照库与主库都不变                                                               | ✅   |
 | 3   | A    | 主实例装了 workspace 插件                      | 在只读实例上查询并实例化实体                       | 主实例实体缓存里没有这些实体；草稿缓存不新增条目                                                                                                           | ✅   |
 | 4   | A    | 有加密字段的实体                               | 打开只读检出位                                     | 快照库里每个密文都是主库已有信封的逐字节拷贝；建快照不调用密钥环                                                                                           | ✅   |
 | 5   | A    | 只读检出位已打开，主库随后又写入               | 读只读检出位；再 `refresh()`                       | 先读到的仍是建立时刻的数据；`refresh()` 后与新状态一致                                                                                                     | ✅   |
@@ -115,10 +115,10 @@ AC3 的两半都由一致性套件验：主实例实体缓存的隔离；草稿�
 owner 2026-10-16 确认，与 US-312 同在 PR #122 交付：
 
 1. **快照库**：与主库同类后端、独立库名。大库不吃内存，关闭即删，持久归属刷新后还在。
-2. **API 落点**：工作树插件，`rxdb.workingTree.checkouts`。检出位登记是它的第 11 张系统表，三端绑定沿用
-   `rxdb-plugin-working-tree-{angular,react,vue}`。
-3. **第二实例的实体类**：同一个实体类不能注册到两个实例（[`entity-manager.ts`](../../../packages/rxdb/src/entity/entity-manager.ts)：
-   `is registered with multiple RxDB instances`）。用 `cloneEntityClasses()`，已从 `@aiao/rxdb/testing` 提为主入口公开 API，
+2. **API 落点**：工作树插件，`rx.workingTree.checkouts`。检出位登记是它的第 11 张系统表，三端绑定沿用
+   `rx-plugin-working-tree-{angular,react,vue}`。
+3. **第二实例的实体类**：同一个实体类不能注册到两个实例（[`entity-manager.ts`](../../../packages/rx/src/entity/entity-manager.ts)：
+   `is registered with multiple AiaoRX instances`）。用 `cloneEntityClasses()`，已从 `@aiao/rx/testing` 提为主入口公开 API，
    不放宽注册限制。
 4. **首批后端**：PGlite 与 SQLite 系（pglite / sqlite / sqlite-wasm / wa-sqlite / sqliteai / electron），与捕获、提交两套 conformance 同口径。
 5. **范围修正**：只读视图不含全文搜索与 QueryCache 实体；AC4 判据为「密文是主库已有信封的逐字节拷贝、建快照不调用密钥环」；
@@ -133,11 +133,11 @@ owner 2026-10-16 确认，与 US-312 同在 PR #122 交付：
 以下由读源码确认，标「推断」的除外。
 
 - **命名**：运行时导出用 epic-006 术语表的 `Worktree*` 前缀。工作树插件的 commit 套件已有一道守卫：包入口的运行时导出与
-  `WorkingTreeManager` 原型上的方法都不许匹配 `/checkout|detach/i`；`rxdb.workingTree.checkouts` 是实例字段，不受它限制。
-- **快照实例的适配器显式配置**：主实例的适配器工厂没有取用口（`RxDB.#adapters` 私有），而且照搬不安全——demo 的 SharedWorker
+  `WorkingTreeManager` 原型上的方法都不许匹配 `/checkout|detach/i`；`rx.workingTree.checkouts` 是实例字段，不受它限制。
+- **快照实例的适配器显式配置**：主实例的适配器工厂没有取用口（`AiaoRx.#adapters` 私有），而且照搬不安全——demo 的 SharedWorker
   按外层库名或常量命名，Worker 里的 `SqliteClient.init()` 已初始化就直接返回，第二个实例会悄悄连到主库上。
   插件选项 `worktrees: { adapter: db => …, plugins?: [...] }` 提供工厂，工厂按 `db.config.dbName` 定存储位置（先例：
-  `rxdb-plugin-replay` 的 `createRecordingDb`）；`open()` 校验快照适配器与主适配器同名。快照库的逻辑库名为
+  `rx-plugin-replay` 的 `createRecordingDb`）；`open()` 校验快照适配器与主适配器同名。快照库的逻辑库名为
   `wt-` 加 24 位十六进制（主库库名与检出位 id 的 SHA-256 前缀）：wa-sqlite 的 VFS 把库名限在 49 字节以内（含版本后缀），
   Electron 宿主只认 `[A-Za-z0-9._@-]`，主库库名原样拼进去两边都会被拒。登记行记着库名，回收按登记行找库。
 - **快照实例**：克隆实体类（`log: false`，快照库不建变更日志触发器），`syncOverrides` 全部本地、`SyncType.None`，
@@ -168,11 +168,11 @@ owner 2026-10-16 确认，与 US-312 同在 PR #122 交付：
     快照工厂在连接之前以 `unsupported_adapter` 拒绝：建得出却删不掉的快照库关闭时抛错、之后每次回收都报错，
     而先删一次来试会删掉还没验明身份的库（工厂配错、指到主库存储时那就是主库）
 - **桌面线协议的 `drop`**：不依附会话，先握手再发；加入它没有抬高 `DESKTOP_HOST_PROTOCOL_VERSION`——老宿主不认识它，
-  在任何副作用之前以 `protocol_violation` 拒绝。Tauri 的 Rust 宿主同样不认识，`RxDBAdapterTauri` 也不实现 `dropStorage`，
+  在任何副作用之前以 `protocol_violation` 拒绝。Tauri 的 Rust 宿主同样不认识，`AiaoRxAdapterTauri` 也不实现 `dropStorage`，
   因此不是快照库的候选。demo 主进程的请求种类闭集与 preload 的内联副本一并加上 `drop`。
 - **比对口径**：快照与「切过去读到的数据」逐行比对时去掉 `ENTITY_BOOKKEEPING_FIELDS`：切换写回的行 `updatedAt` 取写入时刻。
-- **只读三层**：(1) 核心：`RxDBOptions.readOnly`、`RxDB.readOnly`，`Repository.create/update/remove/reorder`、
-  `EntityManager` 的 save / saveMany / removeMany 与 `notifyExternalUpdate` 在权限判定之前抛 `RxDBReadOnlyError`；
+- **只读三层**：(1) 核心：`AiaoRxOptions.readOnly`、`AiaoRx.readOnly`，`Repository.create/update/remove/reorder`、
+  `EntityManager` 的 save / saveMany / removeMany 与 `notifyExternalUpdate` 在权限判定之前抛 `AiaoRxReadOnlyError`；
   (2) 建完后给快照适配器装只读捕获钩子：`mergeChanges` / `switchBranch` / `upsertMany` / `deleteByIds` / 外部通知一律拒，
   raw 写沿用 `raw-write-judgment.ts` 的写语句判定、SELECT 放行，另拒 `PRAGMA` / `SET`（引擎封印本身就是一条会话状态，
   一句 `PRAGMA query_only = 0` 就能解开；主库口径里它们在白名单上）；(3) 引擎封印兜住直接打到适配器的写（如图的边）。
@@ -183,69 +183,69 @@ owner 2026-10-16 确认，与 US-312 同在 PR #122 交付：
   （快照实例的实体全是 `log: false` 的克隆，否则封印后 SQLite 带日志的事务要重建它的触发器，会被拒）。
   一致性套件接多对多时还暴露了一个既有缺陷，已一并修掉：解绑后保存，中间行留在根实体的待删集合里，切走再切回来
   那一行被切换插回，下一次哪怕只改一个标量的 `save()` 都会把它再删一遍。
-- **登记表**：[`Worktree`](../../../packages/rxdb-plugin-working-tree/src/checkout/worktree.entity.ts) 定义当前字段、模式与表集标识，
-  命名空间为 `rxdb`，使用系统权限与 `log: false`。缺失的贡献表由 `RxDB.#ensureSystemTables` 补建。
+- **登记表**：[`Worktree`](../../../packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts) 定义当前字段、模式与表集标识，
+  命名空间为 `rx`，使用系统权限与 `log: false`。缺失的贡献表由 `AiaoRx.#ensureSystemTables` 补建。
   顺序不变量：先写登记行再建库，先删库再删登记行；不在本文复制容易随可写检出位演进而过期的字段清单。
 - **提交视图**：`selectRestoreReplayPath()` 取可达路径（取不到即 `unreachable_target`，与 restore 同口径），
   `findFirstReplayIncompatibility(path)` 预检，`assertCommitGraphIntact`。算法：先把 active 分支的 `WorkingTreeEntry` 反向，
   回到 HEAD 的投影；再从 HEAD 沿路径往回，逐个提交反向应用它的变更单元；用 `get_switch_version_actions` 折叠后叠到当前分支的
   快照上。有进行中或冲突的 restore 会话时拒绝（`restoring_working_tree`）：恢复出来的条目的 `inversePatch` 是目标提交自己的旧值，
-  不是 HEAD 的值，撤销它们回不到 HEAD。阶段 B 核实：工作树条目与提交单元都经 `decodeRxDBChangePatch` 解码，与变更日志同形，
-  切分支的 SQL 生成两者都吃；单元里的 `entityId` 是字符串（整数主键是编码信封），先 `decodeRxDBChangeEntityId` 还原再拼增量键。
+  不是 HEAD 的值，撤销它们回不到 HEAD。阶段 B 核实：工作树条目与提交单元都经 `decodeAiaoRxChangePatch` 解码，与变更日志同形，
+  切分支的 SQL 生成两者都吃；单元里的 `entityId` 是字符串（整数主键是编码信封），先 `decodeAiaoRxChangeEntityId` 还原再拼增量键。
   同一身份在一条分支上至多一条工作树条目（唯一索引），撤销与顺序无关；跨提交按时间编号后逆向折叠，同一行取最早的旧值。
   可达路径在建快照的那个主库事务里重新算一次：登记之后 HEAD 可能又前进了。实现：`checkout/worktree-commit-view.ts`。
-- **生命周期**：每个检出位一把**排他** Web Lock `rxdb-worktree:${主库 config.dbName}:${id}`，写登记行之前拿下、关闭或放开时还；
+- **生命周期**：每个检出位一把**排他** Web Lock `rx-worktree:${主库 config.dbName}:${id}`，写登记行之前拿下、关闭或放开时还；
   标签页关掉或崩掉，浏览器替它还锁，「锁没人持有」即「没人在用」。阶段 C 把原先的共享锁改成排他锁：快照库的存储本身是单上下文的
   （OPFS 同步访问句柄、PGlite 数据目录），一个检出位同一时刻只能在一处打开，`attach()` 拿不到锁即 `in_use`，不分后端。
   `close()` 断开、删库、删登记行再还锁；`release()` 只断开与还锁，持久归属的留给 `attach()`、会话归属的留给 `prune()`。
   `prune()` 以 `ifAvailable` 试锁，拿到且归属为 `session` 或仍是 `building` 的才回收；`persistent` 且 `ready` 的保留。
   回收前先用空实体集连一次快照库：标记迁移在不是快照库的已有库上当场失败，工厂配错指到主库存储时报错而不是把主库删掉；
   建快照失败时没连上的库一个字节都不删，理由相同，但登记行留作 `building` 交给下一次 `prune()`——适配器在连接期建库，
-  连接失败时库可能已经落盘，删了登记行就是一个谁也找不到的库。建快照的最后一步（封印之前）在快照库自己的 `rxdb_migration`
+  连接失败时库可能已经落盘，删了登记行就是一个谁也找不到的库。建快照的最后一步（封印之前）在快照库自己的 `rx_migration`
   里写一行哨兵：连一个不存在的库就是建一个空库，标记迁移在新库上不跑 `up()`，`attach()` 连上之后查不到哨兵即 `not_found`
   并连带回收登记行，而不是交回一张张空表。`refresh()` 收不干净旧视图时（删库撞上占用）把新视图一并关掉再报错。启动清理的判定放在连接期本来就开的引导事务里（`bootstrapExisting()`）：读一次登记表，再用 `navigator.locks.query()` 看候选的锁有没有人持有，确有孤儿才在适配器连上之后（`adapterConnected$`）跑一次 `prune()`。不在连上之后无条件回收：另一个连接的 `connect()` 开头先拿系统迁移的排他锁、拿不到就失败，连上之后多开的那一笔事务正赶上它时它就连不上（Angular demo 失败现场归档的第二连接因此挂过，e2e 稳定复现）。
   Node 26 起自带 `navigator.locks`（进程即会话），原先「Node 没有 Web Locks 就拒绝 `session`」不再需要；运行时真没有时报
   `locks_unavailable`。`attach()` 校验 `schemaFingerprint`，应用的实体结构变了报 `schema_mismatch`。
   后台回收失败只打到控制台：没有调用方接得住，留下的快照库下一个连接纪元再试。
 - **三端绑定**：插件核心出 `createWorktreeCommands` 与异步状态（后发请求胜出，与 `working-tree-commands.ts` 同形），
-  三端各一个 `useWorktrees()`；打开的视图把 `view.rxdb` 交给各端现成的 Provider（React `RxDBProvider`、Vue `provideRxDB`、
-  Angular 组件级 `{ provide: RxDB }`），现有查询 hook 与 rxdb-model 的实体列表照用；`deriveEntityCapabilities` 认 `rxdb.readOnly`，
+  三端各一个 `useWorktrees()`；打开的视图把 `view.rx` 交给各端现成的 Provider（React `AiaoRxProvider`、Vue `provideAiaoRx`、
+  Angular 组件级 `{ provide: AiaoRx }`），现有查询 hook 与 rx-model 的实体列表照用；`deriveEntityCapabilities` 认 `rx.readOnly`，
   只读时不出写控件。demo 的快照适配器走主线程 IDB VFS（先例：`replay-recording.ts`）。
 - **阶段 D 的发现**（做 demo 时揪出、一并修掉）：
-  - 核心系统实体每个实例都登记，只读检出位一开，主实例上 `RxDBBranch.find()` 这类静态调用就报多实例，三端查询 hook 走的都是它。
+  - 核心系统实体每个实例都登记，只读检出位一开，主实例上 `AiaoRxBranch.find()` 这类静态调用就报多实例，三端查询 hook 走的都是它。
     静态解析改为：同一个类挂在只读与可写实例上、可写的恰好一个时落到可写的那个；两个可写实例共用一个类照旧报错
   - 复制筛选原先只认同步配置里有本地一侧的实体，存储插件的 `StorageFileMeta` 只声明了 `type: None`（插件经库级本地适配器读写它），
     被漏掉；现在只排除只有远端一侧的实体与查询缓存实体
   - VTable 接键盘焦点的隐藏输入框不带标签，axe 判 `label`（critical）：此前没有用例在实体列表上跑 axe。三端共用的 `createListTable`
     建完表给它补可读名
-  - 三端把 `view.rxdb` 交出去的方式：React 嵌套 `RxDBProvider`；Vue 右栏组件里 `provideRxDB`，视图放 `shallowRef`（RxDB 的私有字段
-    过不了深层响应式代理）；Angular 经 `NgComponentOutlet` 的注入器 `{ provide: RxDB }`。React 的对话框外壳只认面板 DOM 里发出的
+  - 三端把 `view.rx` 交出去的方式：React 嵌套 `AiaoRxProvider`；Vue 右栏组件里 `provideAiaoRx`，视图放 `shallowRef`（AiaoRX 的私有字段
+    过不了深层响应式代理）；Angular 经 `NgComponentOutlet` 的注入器 `{ provide: AiaoRx }`。React 的对话框外壳只认面板 DOM 里发出的
     Escape：React 事件沿组件树冒泡，实体列表经 portal 开的对话框按 Escape 不该连查看器一起关
 
 ## 实现文件
 
-- `packages/rxdb/src/entity/clone-entity-classes.ts` — 公开的实体类克隆（关系表单独一份）
-- `packages/rxdb/src/RxDB.ts`、`rxdb.interface.ts`、`RxDBError.ts`、`repository/Repository.ts`、`entity/entity-manager.ts` — `readOnly` 与 `RxDBReadOnlyError`
-- `packages/rxdb/src/schema/SchemaManager.ts` — 生成类清单
-- `packages/rxdb/src/entity/many-to-many-entity.ts` — 两端都不记日志时中间表也不记
-- `packages/rxdb/src/entity/relation-cache.ts`、`entity-status.ts`、`entity-manager.ts` — 保存删掉的中间行不再待删
-- `packages/rxdb/src/rxdb-adapter.ts`、`worktree-snapshot.interface.ts` — 快照原语声明（`Worktree*` 类型）、`dropStorage` / `canDropStorage`
-- `packages/rxdb-adapter-sqlite-core/src/worktree/`、`packages/rxdb-adapter-pglite/src/worktree/` 与两个适配器类 — 快照原语、
+- `packages/rx/src/entity/clone-entity-classes.ts` — 公开的实体类克隆（关系表单独一份）
+- `packages/rx/src/AiaoRx.ts`、`rx.interface.ts`、`AiaoRxError.ts`、`repository/Repository.ts`、`entity/entity-manager.ts` — `readOnly` 与 `AiaoRxReadOnlyError`
+- `packages/rx/src/schema/SchemaManager.ts` — 生成类清单
+- `packages/rx/src/entity/many-to-many-entity.ts` — 两端都不记日志时中间表也不记
+- `packages/rx/src/entity/relation-cache.ts`、`entity-status.ts`、`entity-manager.ts` — 保存删掉的中间行不再待删
+- `packages/rx/src/rx-adapter.ts`、`worktree-snapshot.interface.ts` — 快照原语声明（`Worktree*` 类型）、`dropStorage` / `canDropStorage`
+- `packages/rx-adapter-sqlite-core/src/worktree/`、`packages/rx-adapter-pglite/src/worktree/` 与两个适配器类 — 快照原语、
   引擎封印；两边的 `convertSwitchResultToSql` 与写入值转换加信封直通开关；`dropStorage` / `canDropStorage`（阶段 C）
-- `packages/rxdb-adapter-sqlite-core/src/worktree/drop-storage.ts` — SQLite 系共用的删 IndexedDB 库与删 OPFS 文件（占用时退避重试）
-- `packages/rxdb-adapter-sqlite-core/src/desktop/desktop-host-protocol.ts`、`desktop-sqlite-client.ts`、
-  `packages/rxdb-adapter-electron/src/electron-sqlite-host.ts` — 桌面线协议的 `drop` 请求与宿主的删库
-- `apps/dev-rxdb-electron/src-electron/desktop-host-request-guard.ts`、`preload.ts` — 请求种类闭集加 `drop`
-- `packages/rxdb-plugin-history/src/switch-branch-actions.ts` — 任意两点之间的增量计算（复用）
-- `packages/rxdb-plugin-working-tree/src/checkout/` — 登记表、建快照、只读钩子、提交视图、生命周期、`WorktreeManager`
-- `packages/rxdb-plugin-working-tree/src/working-tree/testing/` — 检出位一致性套件 `worktreeConformanceSuite`，接六个后端
+- `packages/rx-adapter-sqlite-core/src/worktree/drop-storage.ts` — SQLite 系共用的删 IndexedDB 库与删 OPFS 文件（占用时退避重试）
+- `packages/rx-adapter-sqlite-core/src/desktop/desktop-host-protocol.ts`、`desktop-sqlite-client.ts`、
+  `packages/rx-adapter-electron/src/electron-sqlite-host.ts` — 桌面线协议的 `drop` 请求与宿主的删库
+- `apps/dev-rx-electron/src-electron/desktop-host-request-guard.ts`、`preload.ts` — 请求种类闭集加 `drop`
+- `packages/rx-plugin-history/src/switch-branch-actions.ts` — 任意两点之间的增量计算（复用）
+- `packages/rx-plugin-working-tree/src/checkout/` — 登记表、建快照、只读钩子、提交视图、生命周期、`WorktreeManager`
+- `packages/rx-plugin-working-tree/src/working-tree/testing/` — 检出位一致性套件 `worktreeConformanceSuite`，接六个后端
   （各后端 `src/__tests__/worktree-conformance.spec.ts`；快照库的适配器由各自测试工厂的 `create*WorktreeAdapter` 造）
 - `scripts/audit/working-tree-suite-callsites.mjs` — 调用点门禁从 6 × 2 扩到 6 × 3
-- `packages/rxdb-plugin-working-tree-{angular,react,vue}` — `useWorktrees()`
-- `packages/rxdb/src/entity/entity-manager.ts` — 只读实例不跟可写实例抢共用类的静态解析
-- `packages/rxdb-model/src/entity-capabilities.ts`、`entity-table/` — 只读能力推导；建表后给 VTable 的焦点输入框补可读名
+- `packages/rx-plugin-working-tree-{angular,react,vue}` — `useWorktrees()`
+- `packages/rx/src/entity/entity-manager.ts` — 只读实例不跟可写实例抢共用类的静态解析
+- `packages/rx-model/src/entity-capabilities.ts`、`entity-table/` — 只读能力推导；建表后给 VTable 的焦点输入框补可读名
 - 三端 demo 不提供只读入口（见设计决定 8），worktree 界面随 [US-314](US-314-writable-worktrees.md)
-- `website/docs/plugins/rxdb-plugin-working-tree/README.md`、`website/docs/collaboration/branch.md` — 只读检出位文档
+- `website/docs/plugins/rx-plugin-working-tree/README.md`、`website/docs/collaboration/branch.md` — 只读检出位文档
 
 ## 消费边界与扩展准入
 
@@ -257,14 +257,14 @@ owner 2026-10-16 确认，与 US-312 同在 PR #122 交付：
   [US-314](US-314-writable-worktrees.md) 的可写检出位又覆盖了「同时停在另一条线上」的大部分用途。只读检出位独有的只剩三项：
   同一页面开第二个实例并排看、不占用分支、不建分支就看某个可达提交。
 - 快照库这条路径（只读三层防线、四个快照原语、六个后端的 `dropStorage()`、登记 / 锁 / 回收）还没有发布：
-  npm 上的 `@aiao/rxdb-plugin-working-tree@0.0.28` 不含 `checkouts`。撤掉它不涉及迁移，也不破坏已发布的 API。
+  npm 上的 `@aiao/rx-plugin-working-tree@0.0.28` 不含 `checkouts`。撤掉它不涉及迁移，也不破坏已发布的 API。
 
 **当前处置**：按 owner 决定保留现状、不再扩展；1.0 首发前评估是否撤掉快照库路径。
 **扩展准入**：出现具名消费方，或 1.0 前评估认定三项独有能力值得做公开 API 承诺后，另行立项；不将当前 `Done` 视为新范围已获授权。
 
 ## References
 
-- [PR #122](https://github.com/aiao-io/rxdb/pull/122)（squash `b109ba33`）— 交付
+- [PR #122](https://github.com/aiao-io/rx/pull/122)（squash `b109ba33`）— 交付
 - [epic-006 场景二：不切换就预览或对比](../../epics/epic-006-working-tree-commits.md#场景二不切换就预览或对比)
 - [epic-006 共同前提：不切换也能读到另一条线](../../epics/epic-006-working-tree-commits.md#共同前提不切换也能读到另一条线)
 - [epic-006 设计指点](../../epics/epic-006-working-tree-commits.md#设计指点)

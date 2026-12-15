@@ -4,24 +4,24 @@
 function needArray<T>(value): ArrayType<T>[];
 ```
 
-Defined in: [packages/utils/src/array/needArray.ts:12](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/array/needArray.ts#L12)
+Defined in: [utils/src/array/needArray.ts:12](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/array/needArray.ts#L12)
 
-Normalizes any value to an array
+将任意值标准化为数组格式
 
 ## Type Parameters
 
-| Type Parameter                    | Default type | Description            |
-| --------------------------------- | ------------ | ---------------------- |
-| <a id="type-parameter-t"></a> `T` | `unknown`    | The input value's type |
+| Type Parameter                    | Default type | Description |
+| --------------------------------- | ------------ | ----------- |
+| <a id="type-parameter-t"></a> `T` | `unknown`    | 输入值类型  |
 
 ## Parameters
 
-| Parameter | Type | Description                        |
-| --------- | ---- | ---------------------------------- |
-| `value`   | `T`  | The value to normalize to an array |
+| Parameter | Type | Description          |
+| --------- | ---- | -------------------- |
+| `value`   | `T`  | 需要标准化为数组的值 |
 
 ## Returns
 
 `ArrayType`&lt;`T`&gt;[]
 
-The original array, an empty array, or a single-element array containing the input value
+数组原值、空数组或包含输入值的单元素数组

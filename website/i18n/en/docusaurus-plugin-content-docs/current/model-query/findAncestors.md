@@ -2,7 +2,7 @@
 
 `findAncestors` queries the ancestors of a tree entity. It returns a reactive `Observable`.
 
-> The four tree queries come from the plugin package `@aiao/rxdb-plugin-tree`; the library must call `rxdb.use(rxDBPluginTree)` first. See [Tree plugin split](../migration/tree-split.md).
+> The four tree queries come from the plugin package `@aiao/rx-plugin-tree`; the library must call `rx.use(aiaoRxPluginTree)` first. See [Tree plugin split](../migration/tree-split.md).
 
 ## Tree diagram
 
@@ -22,7 +22,7 @@ findAncestors(options: FindTreeOptions<T>): Observable<InstanceType<T>[]>
 - **No `level`: no depth limit**, returns the whole ancestor chain
 - Levels count from the current node: the current node is `0`, its parent is `1`
 - `level` must be a non-negative safe integer, **with no upper bound**
-- Negative / fractional / non-numeric values throw an `RxDBError` synchronously — nothing is clipped, nothing falls back
+- Negative / fractional / non-numeric values throw an `AiaoRxError` synchronously — nothing is clipped, nothing falls back
 
 ## Return semantics
 

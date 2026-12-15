@@ -1,49 +1,49 @@
 # Angular 集成
 
-`@aiao/rxdb-angular` 提供了 Angular 集成，包括服务注入、响应式信号 (Signals) 和指令，让你在 Angular 应用中轻松使用 RxDB。
+`@aiao/rx-angular` 提供了 Angular 集成，包括服务注入、响应式信号 (Signals) 和指令，让你在 Angular 应用中轻松使用 AiaoRX。
 
 ## 安装
 
 ```bash npm2yarn
-npm install @aiao/rxdb @aiao/rxdb-angular
+npm install @aiao/rx @aiao/rx-angular
 ```
 
 ## 核心概念
 
-### 提供 RxDB 实例
+### 提供 AiaoRX 实例
 
-使用 `provideRxDB` 在应用或模块级别提供 RxDB 实例。参数是 `RxDBSource` —— 实例、`Promise`，或返回二者之一的工厂；工厂在注入上下文中执行：
+使用 `provideAiaoRx` 在应用或模块级别提供 AiaoRX 实例。参数是 `AiaoRxSource` —— 实例、`Promise`，或返回二者之一的工厂；工厂在注入上下文中执行：
 
 ```typescript
 import { ApplicationConfig } from '@angular/core';
-import { provideRxDB } from '@aiao/rxdb-angular';
-import { RxDB, SyncType } from '@aiao/rxdb';
+import { provideAiaoRx } from '@aiao/rx-angular';
+import { AiaoRx, SyncType } from '@aiao/rx';
 import { Todo } from './entities/Todo';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideRxDB(() => {
-      const rxdb = new RxDB({
+    provideAiaoRx(() => {
+      const rx = new AiaoRx({
         dbName: 'myapp',
         entities: [Todo],
         sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' } }
       });
-      return rxdb;
+      return rx;
     })
   ]
 };
 ```
 
-组件里用 `inject(RxDB)` 取同一个实例；`useGet` / `useFind` 会自己注入，不必再包一层服务。
+组件里用 `inject(AiaoRx)` 取同一个实例；`useGet` / `useFind` 会自己注入，不必再包一层服务。
 
-`provideRxDB` 自带 app initializer，bootstrap 阶段就会执行工厂并等待数据库就绪，因此 `inject(RxDB)` 始终同步可用 —— 不需要在应用里再补一个「强制实例化」的初始化器。
+`provideAiaoRx` 自带 app initializer，bootstrap 阶段就会执行工厂并等待数据库就绪，因此 `inject(AiaoRx)` 始终同步可用 —— 不需要在应用里再补一个「强制实例化」的初始化器。
 
 ### 异步 source
 
 工厂可以是 async 的。桌面/浏览器分流常用这一形态：静态 `import` 会把桌面分支打进 web bundle，`await import()` 才不会。
 
 ```typescript
-provideRxDB(async () => {
+provideAiaoRx(async () => {
   const { setupDesktop } = await import('./setup-desktop');
   return setupDesktop();
 });
@@ -54,10 +54,10 @@ provideRxDB(async () => {
 读取分两条，区别只有「没就绪该怎么办」：
 
 ```typescript
-import { useRxDB, useRxDBOptional } from '@aiao/rxdb-angular';
+import { useAiaoRx, useAiaoRxOptional } from '@aiao/rx-angular';
 
-const database = useRxDB(); // 等价于 inject(RxDB)：未就绪抛错，创建失败原样抛出创建异常
-const maybe = useRxDBOptional(); // 无 provider 或未就绪时返回 undefined，用于渲染 loading 态
+const database = useAiaoRx(); // 等价于 inject(AiaoRx)：未就绪抛错，创建失败原样抛出创建异常
+const maybe = useAiaoRxOptional(); // 无 provider 或未就绪时返回 undefined，用于渲染 loading 态
 ```
 
 ### 生命周期所有权
@@ -66,14 +66,14 @@ const maybe = useRxDBOptional(); // 无 provider 或未就绪时返回 undefined
 
 ## Hooks API
 
-`@aiao/rxdb-angular` 提供了一系列基于 Angular Signals 的响应式 Hooks。
+`@aiao/rx-angular` 提供了一系列基于 Angular Signals 的响应式 Hooks。
 
-### RxDBResource 接口
+### AiaoRxResource 接口
 
-所有 Hooks 返回一个 `RxDBResource` 对象，包含以下信号：
+所有 Hooks 返回一个 `AiaoRxResource` 对象，包含以下信号：
 
 ```typescript
-interface RxDBResource<T> {
+interface AiaoRxResource<T> {
   value: Signal<T>; // 查询结果值
   error: Signal<Error | undefined>; // 错误信息
   isLoading: Signal<boolean>; // 加载状态
@@ -90,7 +90,7 @@ interface RxDBResource<T> {
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useGet } from '@aiao/rxdb-angular';
+import { useGet } from '@aiao/rx-angular';
 import { Todo } from './entities/Todo';
 
 @Component({
@@ -124,7 +124,7 @@ export class TodoDetailComponent {
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useFindOne } from '@aiao/rxdb-angular';
+import { useFindOne } from '@aiao/rx-angular';
 import { Todo } from './entities/Todo';
 
 @Component({
@@ -154,7 +154,7 @@ export class LatestTodoComponent {
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useFindOneOrFail } from '@aiao/rxdb-angular';
+import { useFindOneOrFail } from '@aiao/rx-angular';
 import { Todo } from './entities/Todo';
 
 @Component({
@@ -185,7 +185,7 @@ export class RequiredTodoComponent {
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useFind } from '@aiao/rxdb-angular';
+import { useFind } from '@aiao/rx-angular';
 import { Todo } from './entities/Todo';
 
 @Component({
@@ -226,7 +226,7 @@ export class TodoListComponent {
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useFindAll } from '@aiao/rxdb-angular';
+import { useFindAll } from '@aiao/rx-angular';
 import { Todo } from './entities/Todo';
 
 @Component({
@@ -259,7 +259,7 @@ export class AllTodosComponent {
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useCount } from '@aiao/rxdb-angular';
+import { useCount } from '@aiao/rx-angular';
 import { Todo } from './entities/Todo';
 
 @Component({
@@ -285,7 +285,7 @@ export class TodoStatsComponent {
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useFindByCursor } from '@aiao/rxdb-angular';
+import { useFindByCursor } from '@aiao/rx-angular';
 import { Todo } from './entities/Todo';
 
 @Component({
@@ -323,7 +323,7 @@ export class TodoPageComponent {
 
 ```typescript
 import { Component } from '@angular/core';
-import { useRepositoryQuery } from '@aiao/rxdb-angular';
+import { useRepositoryQuery } from '@aiao/rx-angular';
 import { Todo } from './entities/Todo';
 
 @Component({
@@ -344,7 +344,7 @@ export class CustomQueryComponent {
 
 ```typescript
 import { Component } from '@angular/core';
-import { useInfiniteScroll } from '@aiao/rxdb-angular';
+import { useInfiniteScroll } from '@aiao/rx-angular';
 import { Todo } from './entities/Todo';
 
 @Component({
@@ -382,7 +382,7 @@ export class TodoListComponent {
 
 用于查询树形结构的实体（使用 `@TreeEntity` 定义）。
 
-> 这四个来自独立包 `@aiao/rxdb-plugin-tree-angular`，不在 `@aiao/rxdb-angular` 里。库侧还需 `rxdb.use(rxDBPluginTree)`，见[树结构拆包](../migration/tree-split.md)。
+> 这四个来自独立包 `@aiao/rx-plugin-tree-angular`，不在 `@aiao/rx-angular` 里。库侧还需 `rx.use(aiaoRxPluginTree)`，见[树结构拆包](../migration/tree-split.md)。
 
 #### useFindDescendants
 
@@ -390,7 +390,7 @@ export class TodoListComponent {
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useFindDescendants } from '@aiao/rxdb-plugin-tree-angular';
+import { useFindDescendants } from '@aiao/rx-plugin-tree-angular';
 import { Menu } from './entities/Menu';
 
 @Component({
@@ -426,7 +426,7 @@ export class MenuTreeComponent {
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useCountDescendants } from '@aiao/rxdb-plugin-tree-angular';
+import { useCountDescendants } from '@aiao/rx-plugin-tree-angular';
 import { Menu } from './entities/Menu';
 
 @Component({
@@ -446,7 +446,7 @@ export class MenuItemCountComponent {
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useFindAncestors } from '@aiao/rxdb-plugin-tree-angular';
+import { useFindAncestors } from '@aiao/rx-plugin-tree-angular';
 import { Menu } from './entities/Menu';
 
 @Component({
@@ -477,7 +477,7 @@ export class BreadcrumbComponent {
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useCountAncestors } from '@aiao/rxdb-plugin-tree-angular';
+import { useCountAncestors } from '@aiao/rx-plugin-tree-angular';
 import { Menu } from './entities/Menu';
 
 @Component({
@@ -501,7 +501,7 @@ export class MenuLevelComponent {
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useGraphNeighbors } from '@aiao/rxdb-angular';
+import { useGraphNeighbors } from '@aiao/rx-angular';
 import { UserNode } from './entities/UserNode';
 
 @Component({
@@ -538,7 +538,7 @@ export class FriendsListComponent {
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useCountNeighbors } from '@aiao/rxdb-angular';
+import { useCountNeighbors } from '@aiao/rx-angular';
 import { UserNode } from './entities/UserNode';
 
 @Component({
@@ -562,7 +562,7 @@ export class FriendCountComponent {
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { useGraphPaths } from '@aiao/rxdb-angular';
+import { useGraphPaths } from '@aiao/rx-angular';
 import { UserNode } from './entities/UserNode';
 
 @Component({
@@ -616,7 +616,7 @@ export class ConnectionPathsComponent {
 
 ```typescript
 import { Component, signal } from '@angular/core';
-import { useFind } from '@aiao/rxdb-angular';
+import { useFind } from '@aiao/rx-angular';
 import { Todo } from './entities/Todo';
 
 @Component({
@@ -648,19 +648,19 @@ export class DynamicTodoListComponent {
 
 ## 变更检测指令
 
-`RxDBEntityChangeDirective` 可以自动触发变更检测：
+`AiaoRxEntityChangeDirective` 可以自动触发变更检测：
 
 ```typescript
 import { Component, input } from '@angular/core';
-import { RxDBEntityChangeDirective } from '@aiao/rxdb-angular';
+import { AiaoRxEntityChangeDirective } from '@aiao/rx-angular';
 import { Todo } from './entities/Todo';
 
 @Component({
   selector: 'app-todo-item',
   standalone: true,
-  imports: [RxDBEntityChangeDirective],
+  imports: [AiaoRxEntityChangeDirective],
   template: `
-    <div [rxdbChangeDetector]="todo">
+    <div [rxChangeDetector]="todo">
       <h3>{{ todo.title }}</h3>
       <p>完成状态: {{ todo.completed }}</p>
     </div>
@@ -679,7 +679,7 @@ export class TodoItemComponent {
 import { Component, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { useFind, useCount } from '@aiao/rxdb-angular';
+import { useFind, useCount } from '@aiao/rx-angular';
 import { Todo } from './entities/Todo';
 
 type FilterType = 'all' | 'active' | 'completed';
@@ -858,7 +858,7 @@ const { value: todos } = useFind(Todo, {
 
 ```typescript
 import { Component, signal, computed } from '@angular/core';
-import { useFind } from '@aiao/rxdb-angular';
+import { useFind } from '@aiao/rx-angular';
 import { Todo } from './entities/Todo';
 
 @Component({
@@ -886,7 +886,7 @@ export class OptimizedListComponent {
 
 ```typescript
 import { Component, ChangeDetectionStrategy } from '@angular/core';
-import { useFind } from '@aiao/rxdb-angular';
+import { useFind } from '@aiao/rx-angular';
 import { Todo } from './entities/Todo';
 
 @Component({

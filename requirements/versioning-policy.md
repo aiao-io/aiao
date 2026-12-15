@@ -18,7 +18,7 @@
 - 未从入口导出的内部实现
 - `@internal` / `@alpha` / `@experimental` 符号
 - `dist` 内部文件布局与打包产物
-- 测试夹具包 `@aiao/rxdb-test`（非产品 API，故也不纳入 TypeDoc 与 API 基线）
+- 测试夹具包 `@aiao/rx-test`（非产品 API，故也不纳入 TypeDoc 与 API 基线）
 
 框架公开 API 要求 **Angular / React / Vue 三端对称**（AGENTS.md 铁律）。
 
@@ -34,7 +34,7 @@
 
 | 层             | 机制                                                                                                               | 位置                                                      |
 | :------------- | :----------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------- |
-| 编译期类型契约 | `public-type-compatibility` 类型测试                                                                               | `packages/rxdb/src/__tests__/contracts/`                  |
+| 编译期类型契约 | `public-type-compatibility` 类型测试                                                                               | `packages/rx/src/__tests__/contracts/`                    |
 | 发布产物契约   | `public-contract` 消费者 + `verify-public-contract.mjs`（检测 `.d.ts` 工作区路径泄漏、`.ts` 源码引用、导出名清单） | 各包 `public-contract/` + `scripts/`，接入 `build` target |
 | 导出表面基线   | `scripts/audit/api-surface.mjs` 对比 `requirements/api-baseline/<pkg>.json`                                        | CI `--check`                                              |
 
@@ -61,12 +61,12 @@
 > [api-surface.mjs](../scripts/audit/api-surface.mjs) 的 `ASSET_SUBPATHS` 白名单里显式跳过，
 > 内容交由供应链审计守护。白名单双向核对：登记了包里已不存在的入口、或登记的包已退出扫描范围，同样门禁红。
 >
-> **该白名单当前登记 4 个包的 6 个入口**（见 `ASSET_SUBPATHS`）：`rxdb-adapter-miniprogram` 的
-> `./alipay-random-worker.js`、`rxdb-model-angular` 的 `./tailwind.css`、`rxdb-model-{react,vue}` 的
+> **该白名单当前登记 4 个包的 6 个入口**（见 `ASSET_SUBPATHS`）：`rx-adapter-miniprogram` 的
+> `./alipay-random-worker.js`、`rx-model-angular` 的 `./tailwind.css`、`rx-model-{react,vue}` 的
 > `./index.css` 与 `./tailwind.css`。均为无导出表面的资产入口，内容由供应链审计守护
 > （小程序 wasm 另见 [wa-sqlite-integrity.mjs](../scripts/audit/wa-sqlite-integrity.mjs)）。
 >
-> `@aiao/rxdb-test` 的子路径不在此列——整包已排除，非产品 API。
+> `@aiao/rx-test` 的子路径不在此列——整包已排除，非产品 API。
 > 对外呈现见 [website/docs/versioning.md](../website/docs/versioning.md)。
 
 ## 5. 版本级别决策
@@ -86,16 +86,16 @@
 
 ## 6. 实验性层级（1.0 冻结范围之外）
 
-全部公开包同号（清单见 `packages/`，除 `rxdb-test` 外都受 API 基线保护），但**不是每个入口都进 1.0 的兼容承诺**。下列能力标为实验性：破坏性变更不受第 3 节废弃周期约束，
+全部公开包同号（清单见 `packages/`，除 `rx-test` 外都受 API 基线保护），但**不是每个入口都进 1.0 的兼容承诺**。下列能力标为实验性：破坏性变更不受第 3 节废弃周期约束，
 只需在 changelog 与迁移指南注明。1.0 发布前必须把这份清单与 TSDoc `@experimental` 标注、各包 README 对齐。
 
-| 能力                                                            | 为什么是实验性                                                                                                           |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `@aiao/rxdb-adapter-miniprogram` 整包                           | 微信 / 抖音 / 支付宝逻辑层（抖音与支付宝 Android 真机未验证，US-211）、强制单连接、不保证崩溃恢复（US-209）              |
-| `@aiao/rxdb-taro` 整包                                          | 依赖 Taro 未文档化的 `modifyRunnerOpts` 配置形状，只承诺 Taro 4.3.x；`./vite` 的支付宝组装只覆盖一部分构建前提（US-219） |
-| `@aiao/rxdb-adapter-http` 的 `changeFeed`（SSE 变更通知）       | 缺省关闭；协议只有参考后端一个实现                                                                                       |
-| `@aiao/rxdb-plugin-search` 在 `wa-sqlite` / 小程序上的 FTS      | backend-registry 登记为 `unverified`，抛 `SearchUnsupportedAdapterError`，转正要重编 wasm 或真机实测                     |
-| `@aiao/rxdb-plugin-querycache` 的 `QueryCacheEngine` 直接实例化 | `@experimental`，只有 `SyncType.QueryCache` 经 `getRepository` 的间接路径是稳定面                                        |
+| 能力                                                          | 为什么是实验性                                                                                                           |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `@aiao/rx-adapter-miniprogram` 整包                           | 微信 / 抖音 / 支付宝逻辑层（抖音与支付宝 Android 真机未验证，US-211）、强制单连接、不保证崩溃恢复（US-209）              |
+| `@aiao/rx-taro` 整包                                          | 依赖 Taro 未文档化的 `modifyRunnerOpts` 配置形状，只承诺 Taro 4.3.x；`./vite` 的支付宝组装只覆盖一部分构建前提（US-219） |
+| `@aiao/rx-adapter-http` 的 `changeFeed`（SSE 变更通知）       | 缺省关闭；协议只有参考后端一个实现                                                                                       |
+| `@aiao/rx-plugin-search` 在 `wa-sqlite` / 小程序上的 FTS      | backend-registry 登记为 `unverified`，抛 `SearchUnsupportedAdapterError`，转正要重编 wasm 或真机实测                     |
+| `@aiao/rx-plugin-querycache` 的 `QueryCacheEngine` 直接实例化 | `@experimental`，只有 `SyncType.QueryCache` 经 `getRepository` 的间接路径是稳定面                                        |
 
 不在表内的公开入口默认进入 1.0 冻结范围。新增实验性入口必须同时改本表、对外呈现（[website/docs/versioning.md](../website/docs/versioning.md)）与 TSDoc。
 

@@ -16,15 +16,15 @@ const execFileAsync = promisify(execFile);
 const workspaceRoot = process.cwd();
 
 const packages = [
-  { name: '@aiao/rxdb-model', source: 'packages/rxdb-model' },
-  { name: '@aiao/rxdb-model-angular', source: 'dist/packages/rxdb-model-angular' },
-  { name: '@aiao/rxdb-model-react', source: 'packages/rxdb-model-react' },
-  { name: '@aiao/rxdb-model-vue', source: 'packages/rxdb-model-vue' }
+  { name: '@aiao/rx-model', source: 'packages/rx-model' },
+  { name: '@aiao/rx-model-angular', source: 'dist/packages/rx-model-angular' },
+  { name: '@aiao/rx-model-react', source: 'packages/rx-model-react' },
+  { name: '@aiao/rx-model-vue', source: 'packages/rx-model-vue' }
 ];
 
 const workspaceDependencies = [
-  ['@aiao/rxdb', 'packages/rxdb'],
-  ['@aiao/rxdb-i18n', 'packages/rxdb-i18n'],
+  ['@aiao/rx', 'packages/rx'],
+  ['@aiao/rx-i18n', 'packages/rx-i18n'],
   ['@aiao/utils', 'packages/utils']
 ];
 
@@ -57,9 +57,9 @@ for (const pkg of ${JSON.stringify(packages.map(item => item.name))}) {
   assert.ok(Object.keys(namespace).length > 0, pkg + ' headless 入口没有导出');
 }
 // 消费方自建查询构建器、能力约束与文案时要用到的入口：缺了就只能回到会拉进 VTable 的根入口
-const core = await import('@aiao/rxdb-model/headless');
+const core = await import('@aiao/rx-model/headless');
 for (const name of ${JSON.stringify(coreConsumerExports)}) {
-  assert.equal(typeof core[name], 'function', '@aiao/rxdb-model/headless 缺少导出 ' + name);
+  assert.equal(typeof core[name], 'function', '@aiao/rx-model/headless 缺少导出 ' + name);
 }
 // 随包文案目录：只用 headless 入口的应用靠它们注册应用的翻译运行时（含英文）
 assert.ok(Array.isArray(core.modelMessages) && typeof core.modelEnMessages === 'object', '缺少随包文案目录');
@@ -87,7 +87,7 @@ export async function resolve(specifier, context, nextResolve) {
   );
 };
 
-const root = await mkdtemp(path.join(tmpdir(), 'rxdb-headless-consumer-'));
+const root = await mkdtemp(path.join(tmpdir(), 'rx-headless-consumer-'));
 try {
   const scope = path.join(root, 'node_modules', '@aiao');
   await mkdir(scope, { recursive: true });

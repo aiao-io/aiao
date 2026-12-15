@@ -4,7 +4,7 @@
  * 覆盖率门禁（CI 硬门槛 + 历史趋势软警告）。
  *
  * 阈值（与 .agents/skills/coverage-gate 保持一致）：
- *   - 核心包（rxdb / rxdb-angular / rxdb-react / rxdb-vue）：四指标均 ≥ 90%；
+ *   - 核心包（rx / rx-angular / rx-react / rx-vue）：四指标均 ≥ 90%；
  *   - 其余公开包：四指标均 ≥ 80%；
  *   - 低于目标 → 失败（process.exit 1）；
  *   - 达标但低于 coverage-baseline.json 历史值 → 仅 WARN，提示「比上次低」。
@@ -57,15 +57,15 @@ const packagesDir = join(root, 'packages');
 const baselinePath = join(root, 'scripts', 'audit', 'coverage-baseline.json');
 
 // 与 .agents/skills/coverage-gate 一致的核心包（目标 90%）。
-const CORE = new Set(['rxdb', 'rxdb-angular', 'rxdb-react', 'rxdb-vue']);
+const CORE = new Set(['rx', 'rx-angular', 'rx-react', 'rx-vue']);
 // 不由**本脚本**把关的包 —— 不等于不设门禁。
-// `rxdb-test` 的产品面有一半是发布给适配器执行的共享套件，它自己的 `test` 一行都跑不到；
+// `rx-test` 的产品面有一半是发布给适配器执行的共享套件，它自己的 `test` 一行都跑不到；
 // 拿那份 summary 评估只会读出 27% 这种没有意义的数。真正的门禁是它的
 // `coverage-acceptance` target（四段 vitest 合并后按 80% 卡四项指标），
 // 接在 CI 里一条**独立**的步骤上（RXT-030 / RXT-031）——
 // 它自己驱动多段 vitest，不能混进 `run-many -t test --coverage.*` 那行。
 // 从这里删掉它之前，先确认 `coverage-acceptance` 已经不再需要。
-const EXCLUDED = new Set(['rxdb-test']);
+const EXCLUDED = new Set(['rx-test']);
 
 const METRICS = ['statements', 'branches', 'functions', 'lines'];
 const mode = process.argv.includes('--update') ? 'update' : 'check';
@@ -94,7 +94,7 @@ const projectsFilter = parseProjectsFilter(process.argv);
 /**
  * 列出需要纳入覆盖率门禁的公开包。
  * 规则：packages/ 下是目录、有 package.json 且 private !== true；
- * 默认排除 rxdb-test（测试夹具）。
+ * 默认排除 rx-test（测试夹具）。
  */
 function listPackages() {
   return readdirSync(packagesDir)
@@ -126,7 +126,7 @@ function findSummary(pkg) {
  * @param {string} pkg
  */
 function readTotals(summaryPath, pkg) {
-  return readVerifiedCoverageTotals(summaryPath, { requireFinal: pkg === 'rxdb-adapter-pglite' });
+  return readVerifiedCoverageTotals(summaryPath, { requireFinal: pkg === 'rx-adapter-pglite' });
 }
 
 /**
@@ -247,7 +247,7 @@ if (missing.length > 0) {
 }
 
 if (failed > 0) {
-  console.log(`\n覆盖率不得低于门禁阈值（核心 ${targetFor('rxdb')}% / 其余 80%）。请补测试把覆盖率提回去。`);
+  console.log(`\n覆盖率不得低于门禁阈值（核心 ${targetFor('rx')}% / 其余 80%）。请补测试把覆盖率提回去。`);
   process.exit(1);
 }
 

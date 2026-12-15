@@ -19,7 +19,7 @@ tags: [collaboration, working-tree, branch, write-precondition, concurrency, adm
 
 ## 立项
 
-[ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 24「写入前置条件：预期分支与记录基线」（不验证，评审后追加）。来源是 Admin 的 [D-29](../../../rxdb-admin-template/requirements/decisions.md#d-29多标签页写入待确认请求与本机库下线按-git-的做法收口) 第 1 项与契约 [C13](../../../rxdb-admin-template/requirements/collaboration-contract.md#多标签页写入)「多标签页写入」：多个标签页照常并行编辑，写到别的分支或本机主干镜像是写入错误，不让用户经冲突界面补救；保存不静默覆盖基线之后的修改。落库边界内的核对只有平台做得到，所以本故事是 [ADMIN-US-250](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md)（本机一致性保护）的发布前置：本故事与 [US-547](../domain/US-547-entity-form-write-conflict.md)（表单一侧的冲突呈现）交付之前，250 的落点与冲突 AC 不转通过，也不降级为同一时刻只有一个标签页可编辑。
+[ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 24「写入前置条件：预期分支与记录基线」（不验证，评审后追加）。来源是 Admin 的 [D-29](../../../rx-admin-template/requirements/decisions.md#d-29多标签页写入待确认请求与本机库下线按-git-的做法收口) 第 1 项与契约 [C13](../../../rx-admin-template/requirements/collaboration-contract.md#多标签页写入)「多标签页写入」：多个标签页照常并行编辑，写到别的分支或本机主干镜像是写入错误，不让用户经冲突界面补救；保存不静默覆盖基线之后的修改。落库边界内的核对只有平台做得到，所以本故事是 [ADMIN-US-250](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md)（本机一致性保护）的发布前置：本故事与 [US-547](../domain/US-547-entity-form-write-conflict.md)（表单一侧的冲突呈现）交付之前，250 的落点与冲突 AC 不转通过，也不降级为同一时刻只有一个标签页可编辑。
 
 与相邻故事的分工：
 
@@ -41,17 +41,17 @@ tags: [collaboration, working-tree, branch, write-precondition, concurrency, adm
 
 ## 现状
 
-1. **普通写入口没有前置条件。** [`Repository.create()`、`update()`、`remove()`](../../../packages/rxdb/src/repository/Repository.ts) 与 [`EntityManager.save()`、`saveMany()`、`removeMany()`、`mutations()`](../../../packages/rxdb/src/entity/entity-manager.ts) 只收实体或实体清单，没有地方放预期分支与记录基线。写前判定只有只读实例、实体权限与表集挂载（`assertMountedTableSet()` 拒绝换挂之后的旧实体）。`reorder()` 的邻居目标可带 `expectedGroup`，在事务内拒绝已换组的邻居，是平台里写入时前置条件的先例，只管排序。
-2. **落点在写事务里现读。** [`WorkingTreeCaptureRuntime.#capture()`](../../../packages/rxdb-plugin-working-tree/src/working-tree/capture-hook.ts) 在业务写之后读事务里「此刻」的令牌，把变更捕获进当前分支：
+1. **普通写入口没有前置条件。** [`Repository.create()`、`update()`、`remove()`](../../../packages/rx/src/repository/Repository.ts) 与 [`EntityManager.save()`、`saveMany()`、`removeMany()`、`mutations()`](../../../packages/rx/src/entity/entity-manager.ts) 只收实体或实体清单，没有地方放预期分支与记录基线。写前判定只有只读实例、实体权限与表集挂载（`assertMountedTableSet()` 拒绝换挂之后的旧实体）。`reorder()` 的邻居目标可带 `expectedGroup`，在事务内拒绝已换组的邻居，是平台里写入时前置条件的先例，只管排序。
+2. **落点在写事务里现读。** [`WorkingTreeCaptureRuntime.#capture()`](../../../packages/rx-plugin-working-tree/src/working-tree/capture-hook.ts) 在业务写之后读事务里「此刻」的令牌，把变更捕获进当前分支：
 
    ```ts
    const token = await readActiveBranchToken(executor);
    ```
 
-   随后 [`captureCrudWrite()`](../../../packages/rxdb-plugin-working-tree/src/working-tree/write-entry.ts) 第一步 `assertActiveBranch()` 比的是这个令牌与同一事务里再读的值，两者不会不等，永远不会拒绝。它的 TSDoc 示例里的 `entity.branchToken` 在实体上并不存在：调用方读到实体时的分支令牌没有任何入口能带进写事务。
+   随后 [`captureCrudWrite()`](../../../packages/rx-plugin-working-tree/src/working-tree/write-entry.ts) 第一步 `assertActiveBranch()` 比的是这个令牌与同一事务里再读的值，两者不会不等，永远不会拒绝。它的 TSDoc 示例里的 `entity.branchToken` 在实体上并不存在：调用方读到实体时的分支令牌没有任何入口能带进写事务。
 
-3. **切换分支已经有前置条件，写入没有。** `versionManager.switchBranch(branchId, { expectedActivationRevision })`（[`RxDBBranchSwitchPreconditions`](../../../packages/rxdb/src/rxdb-plugin-system.ts)）在切换事务里核对激活次数，对不上抛 `StaleActiveBranchError`、业务表零变化；`ActiveBranchToken`、`ExpectedActiveBranch` 与 `StaleActiveBranchError` 都已从 `@aiao/rxdb-plugin-working-tree` 导出。
-4. **记录基线只在内存里。** [`EntityStatus`](../../../packages/rxdb/src/entity/entity-status.ts) 持有读出时的 `_origin`；`mergeExternal()` 把外部更新并进基线，同时逐字段保留本地未保存的值。保存时库里不核对基线，所以同一字段被另一个标签页先保存之后，本标签页的保存会静默以本地值覆盖。
+3. **切换分支已经有前置条件，写入没有。** `versionManager.switchBranch(branchId, { expectedActivationRevision })`（[`AiaoRxBranchSwitchPreconditions`](../../../packages/rx/src/rx-plugin-system.ts)）在切换事务里核对激活次数，对不上抛 `StaleActiveBranchError`、业务表零变化；`ActiveBranchToken`、`ExpectedActiveBranch` 与 `StaleActiveBranchError` 都已从 `@aiao/rx-plugin-working-tree` 导出。
+4. **记录基线只在内存里。** [`EntityStatus`](../../../packages/rx/src/entity/entity-status.ts) 持有读出时的 `_origin`；`mergeExternal()` 把外部更新并进基线，同时逐字段保留本地未保存的值。保存时库里不核对基线，所以同一字段被另一个标签页先保存之后，本标签页的保存会静默以本地值覆盖。
 
 ## 范围边界
 
@@ -101,14 +101,14 @@ tags: [collaboration, working-tree, branch, write-precondition, concurrency, adm
 
 验收证据：
 
-- AC#1～AC#12：[`workingTreeWritePreconditionsConformanceSuite`](../../../packages/rxdb-plugin-working-tree/src/working-tree/testing/write-preconditions.suite.ts)，六个后端的 `working-tree-commit-conformance.spec.ts` 同库调用。复验：`pnpm nx test rxdb-adapter-<sqlite|sqlite-wasm|wa-sqlite|sqliteai|electron|pglite> src/__tests__/working-tree-commit-conformance.spec.ts`
-- 判据的每条分支（分支标识与激活次数、`branchId: null`、同值不算冲突、簿记字段不比、删除比全部字段、`missing`、按实体一次读）：[`write-preconditions.spec.ts`](../../../packages/rxdb-plugin-working-tree/src/__tests__/working-tree/write-preconditions.spec.ts)，`pnpm nx test rxdb-plugin-working-tree`
-- 核心写入口（不表态不开事务、核对排在业务写之前且同一个 executor、没启用提交能力时拒绝）：[`write-preconditions.spec.ts`](../../../packages/rxdb/src/__tests__/entity/write-preconditions.spec.ts)，`pnpm nx test rxdb`
-- AC#7、AC#11：同一行先后修改不同字段，合并后的值违反双列 CHECK，返回 `RxDBCheckViolationError`。同一套件读回业务行、日志与工作树状态，再实际执行撤销，确认它只撤掉上一笔成功写入。复验命令同上。
+- AC#1～AC#12：[`workingTreeWritePreconditionsConformanceSuite`](../../../packages/rx-plugin-working-tree/src/working-tree/testing/write-preconditions.suite.ts)，六个后端的 `working-tree-commit-conformance.spec.ts` 同库调用。复验：`pnpm nx test rx-adapter-<sqlite|sqlite-wasm|wa-sqlite|sqliteai|electron|pglite> src/__tests__/working-tree-commit-conformance.spec.ts`
+- 判据的每条分支（分支标识与激活次数、`branchId: null`、同值不算冲突、簿记字段不比、删除比全部字段、`missing`、按实体一次读）：[`write-preconditions.spec.ts`](../../../packages/rx-plugin-working-tree/src/__tests__/working-tree/write-preconditions.spec.ts)，`pnpm nx test rx-plugin-working-tree`
+- 核心写入口（不表态不开事务、核对排在业务写之前且同一个 executor、没启用提交能力时拒绝）：[`write-preconditions.spec.ts`](../../../packages/rx/src/__tests__/entity/write-preconditions.spec.ts)，`pnpm nx test rx`
+- AC#7、AC#11：同一行先后修改不同字段，合并后的值违反双列 CHECK，返回 `AiaoRxCheckViolationError`。同一套件读回业务行、日志与工作树状态，再实际执行撤销，确认它只撤掉上一笔成功写入。复验命令同上。
 - AC#10 另由既有提交、捕获、切换窗口套件不改断言在六个后端通过。
-- AC#13：三端 `EntityDetail` 经 `@aiao/rxdb-model` 的 `EntityWriteGuard` 带前置条件写入，接住两类错误；错误类型取自本插件（`import type`，运行时按 `name` 判别），三端同名同断言的组件用例见 [US-547](../domain/US-547-entity-form-write-conflict.md) 的验收证据。
+- AC#13：三端 `EntityDetail` 经 `@aiao/rx-model` 的 `EntityWriteGuard` 带前置条件写入，接住两类错误；错误类型取自本插件（`import type`，运行时按 `name` 判别），三端同名同断言的组件用例见 [US-547](../domain/US-547-entity-form-write-conflict.md) 的验收证据。
 - AC#4：一致性套件从第二个库导出后续提交，在主干镜像窗口先验证旧预期分支令牌被拒，再用真实 `importCommits()` 快进主干。核对镜像无条目、主干头与导入版本相同、回到原分支用新令牌能保存且不改变主干。
-- AC#14、AC#15：[Admin 的双标签页用例](../../../rxdb-admin-template/packages/collaboration/e2e/shell/multi-tab-preconditions.spec.ts) 在三端的 sqlite-wasm 主线程 IndexedDB 库上，打开同一账号的两个页面。一方进入拉取、切换或甲 → 乙 → 甲，另一方用旧令牌写入，最后逐分支读取记录，核对成功的只在甲上、被拒的没有落库。复验入口为 `pnpm nx run rxdb-admin-template-fullstack-e2e:e2e -- e2e/shell/multi-tab-preconditions.spec.ts --grep 'AC#8|AC#9'`。
+- AC#14、AC#15：[Admin 的双标签页用例](../../../rx-admin-template/packages/collaboration/e2e/shell/multi-tab-preconditions.spec.ts) 在三端的 sqlite-wasm 主线程 IndexedDB 库上，打开同一账号的两个页面。一方进入拉取、切换或甲 → 乙 → 甲，另一方用旧令牌写入，最后逐分支读取记录，核对成功的只在甲上、被拒的没有落库。复验入口为 `pnpm nx run rx-admin-template-fullstack-e2e:e2e -- e2e/shell/multi-tab-preconditions.spec.ts --grep 'AC#8|AC#9'`。
 
 ## 技术笔记
 
@@ -117,28 +117,28 @@ tags: [collaboration, working-tree, branch, write-precondition, concurrency, adm
   2. 核对放在业务写之前，还是留在 `#capture()` 里。两种都在同一个事务里，抛出即整笔回滚；放在业务写之前省掉一次无谓的写与回滚，错误里的「当前值」也就是写之前的现场。`#capture()` 里的令牌随之改为复用这次核对读到的值，不再二次现读。
   3. 记录基线取什么。取读出时各字段的值（规范化后比较），不单靠 `updatedAt`：时间戳证明不了「没人改过」，同一毫秒内的两次写入也分不开。`EntityStatus` 的 `_origin` 是现成的来源，核对只限这次要写的字段。
 - **安全合并的判据**：我改过的字段在基线之后没有被改成与我不同的值，且合并后的整行仍满足实体的校验与约束。删除按「基线之后有任何字段变化」判冲突：删除会带走别人刚改的内容。
-- **错误不入库、不重试。** 沿用 [`CommitConflict`](../../../packages/rxdb-plugin-working-tree/src/working-tree/commit-conflict.ts) 的原则：冲突是值或错误，自动重试会拿第二次读到的值再打一次，必然成功，盖掉的正是别人刚做完的写入。分支不符沿用 `StaleActiveBranchError`；记录基线已变另立错误类型，名称随实现定。
-- **公开面的命名。** `packages/rxdb` 新增公开导出受命名门禁（只许 `Commit*` / `WorkingTree*` 前缀），所以前置条件的含义与错误类型放能力插件；核心只留与 `RxDBBranchSwitchPreconditions` 同一分工的形状：形状在核心，含义在能力插件。
+- **错误不入库、不重试。** 沿用 [`CommitConflict`](../../../packages/rx-plugin-working-tree/src/working-tree/commit-conflict.ts) 的原则：冲突是值或错误，自动重试会拿第二次读到的值再打一次，必然成功，盖掉的正是别人刚做完的写入。分支不符沿用 `StaleActiveBranchError`；记录基线已变另立错误类型，名称随实现定。
+- **公开面的命名。** `packages/rx` 新增公开导出受命名门禁（只许 `Commit*` / `WorkingTree*` 前缀），所以前置条件的含义与错误类型放能力插件；核心只留与 `AiaoRxBranchSwitchPreconditions` 同一分工的形状：形状在核心，含义在能力插件。
 - **覆盖的写入口**：`Repository` 的 `create`、`update`、`remove`，`EntityManager` 的 `save`、`saveMany`、`removeMany`、`mutations`；`reorder()` 已有自己的 `expectedGroup`，不并入。
 - 用例照 US-323 的做法放进 `testing/` 下的 conformance 套件，由六个后端的 `working-tree-commit-conformance.spec.ts` 同库调用；确定时序靠测试注入点把写入停在落库边界，不靠随机交错。
 
 ## 公开面
 
 - 核心（形状）：`WorkingTreeWritePreconditions { expectedBranch?: WorkingTreeExpectedBranch; baselines?: ReadonlyMap<object, WorkingTreeRecordBaseline> }`，交给钩子的 `WorkingTreeWritePreconditionCheck` / `WorkingTreePreconditionedWrite`；`WorkingTreeCaptureHook.assertWritePreconditions(executor, check)`。
-- 写入口的可选末参 `preconditions?: WorkingTreeWritePreconditions`：`Repository.create(entity, p)`、`update(entity, patch, p)`、`remove(entity, p)`，`EntityManager.save(entity, p)`、`create` / `update` / `remove(entity, p)`、`saveMany(entities, p)`、`removeMany(entities, p)`、`mutations(options, p)`。不给或给 `{}` 时写路径不变；给了就只走本地主端，在一个事务里先核对再写；没启用提交能力或主端不在本地时抛 `RxDBError`。
+- 写入口的可选末参 `preconditions?: WorkingTreeWritePreconditions`：`Repository.create(entity, p)`、`update(entity, patch, p)`、`remove(entity, p)`，`EntityManager.save(entity, p)`、`create` / `update` / `remove(entity, p)`、`saveMany(entities, p)`、`removeMany(entities, p)`、`mutations(options, p)`。不给或给 `{}` 时写路径不变；给了就只走本地主端，在一个事务里先核对再写；没启用提交能力或主端不在本地时抛 `AiaoRxError`。
 - 能力插件（含义）：预期分支不符抛 `StaleActiveBranchError`；记录基线已变抛 `WorkingTreeRecordBaselineChangedError`（`conflicts: WorkingTreeRecordConflict[]`，每条带 `reason: 'changed' | 'missing'`、`fields: { field, baseline, current, mine }[]` 与记录当前值 `current`）；`captureWorkingTreeWriteBaseline(entity)` 在读出时拍基线；预期分支取 `workingTree.status()` 的 `branchId` 与 `activationRevision`。
 
 ## 实现文件
 
-- `packages/rxdb-plugin-working-tree/src/working-tree/capture-hook.ts` —— 在业务写之前核对预期分支，`#capture()` 复用同一令牌
-- `packages/rxdb-plugin-working-tree/src/working-tree/write-entry.ts` —— 预期分支沿用 `ExpectedActiveBranch` 与 `StaleActiveBranchError`；记录基线已变的错误类型
-- `packages/rxdb/src/repository/Repository.ts`、`packages/rxdb/src/entity/entity-manager.ts`、`packages/rxdb/src/rxdb-plugin-system.ts` —— 写入口接前置条件并交给事务；核心只留形状
-- `packages/rxdb-plugin-working-tree/src/working-tree/testing/` —— 确定时序的 conformance 套件
-- `packages/rxdb-plugin-working-tree-{angular,react,vue}/`、`packages/rxdb-model-{angular,react,vue}/` —— 三端绑定的类型对称
+- `packages/rx-plugin-working-tree/src/working-tree/capture-hook.ts` —— 在业务写之前核对预期分支，`#capture()` 复用同一令牌
+- `packages/rx-plugin-working-tree/src/working-tree/write-entry.ts` —— 预期分支沿用 `ExpectedActiveBranch` 与 `StaleActiveBranchError`；记录基线已变的错误类型
+- `packages/rx/src/repository/Repository.ts`、`packages/rx/src/entity/entity-manager.ts`、`packages/rx/src/rx-plugin-system.ts` —— 写入口接前置条件并交给事务；核心只留形状
+- `packages/rx-plugin-working-tree/src/working-tree/testing/` —— 确定时序的 conformance 套件
+- `packages/rx-plugin-working-tree-{angular,react,vue}/`、`packages/rx-model-{angular,react,vue}/` —— 三端绑定的类型对称
 
 ## References
 
-- [ADMIN-US-226 阶段 0 技术验证与平台缺口立项](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 24
-- [Admin D-29](../../../rxdb-admin-template/requirements/decisions.md#d-29多标签页写入待确认请求与本机库下线按-git-的做法收口)、[契约 C13](../../../rxdb-admin-template/requirements/collaboration-contract.md#c13多标签页写入待确认请求与本机库下线)、[需求深度评审](../../../rxdb-admin-template/requirements/plans/requirements-review-2026-12-06.md)
-- [ADMIN-US-250 本机一致性保护](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md)：发布前置
+- [ADMIN-US-226 阶段 0 技术验证与平台缺口立项](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 24
+- [Admin D-29](../../../rx-admin-template/requirements/decisions.md#d-29多标签页写入待确认请求与本机库下线按-git-的做法收口)、[契约 C13](../../../rx-admin-template/requirements/collaboration-contract.md#c13多标签页写入待确认请求与本机库下线)、[需求深度评审](../../../rx-admin-template/requirements/plans/requirements-review-2026-12-06.md)
+- [ADMIN-US-250 本机一致性保护](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md)：发布前置
 - [US-323 切换分支进行中发起的写入不静默丢失](US-323-switch-branch-writes-never-lost.md)、[US-332 拉取不再切到主干镜像](US-332-import-into-inactive-branch-or-branch-write-guard.md)、[US-547 实体表单的写入冲突](../domain/US-547-entity-form-write-conflict.md)

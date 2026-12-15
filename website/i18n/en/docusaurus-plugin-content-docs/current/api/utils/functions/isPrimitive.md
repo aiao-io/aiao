@@ -4,68 +4,68 @@
 function isPrimitive(value): value is string | number | bigint | boolean | symbol | null | undefined;
 ```
 
-Defined in: [packages/utils/src/types/isPrimitive.ts:33](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/types/isPrimitive.ts#L33)
+Defined in: [utils/src/types/isPrimitive.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/types/isPrimitive.ts#L33)
 
-Checks whether a value is a JavaScript primitive type
-JavaScript primitive types include null, undefined, strings, numbers, booleans, symbols, and bigints
+检查值是否为JavaScript原始类型
+JavaScript原始类型包括null、undefined、字符串、数字、布尔值、符号和大整数
 
 ## Parameters
 
-| Parameter | Type      | Description        |
-| --------- | --------- | ------------------ |
-| `value`   | `unknown` | The value to check |
+| Parameter | Type      | Description |
+| --------- | --------- | ----------- |
+| `value`   | `unknown` | 要检查的值  |
 
 ## Returns
 
 value is string \| number \| bigint \| boolean \| symbol \| null \| undefined
 
-Returns true if the value is a primitive type, otherwise false
+如果值是原始类型则返回true，否则返回false
 
 ## Examples
 
 ```ts
-isPrimitive(null); // returns true
+isPrimitive(null); // 返回 true
 ```
 
 ```ts
-isPrimitive(undefined); // returns true
+isPrimitive(undefined); // 返回 true
 ```
 
 ```ts
-isPrimitive('hello'); // returns true (a string is a primitive type)
+isPrimitive('hello'); // 返回 true（字符串是原始类型）
 ```
 
 ```ts
-isPrimitive(123); // returns true (a number is a primitive type)
+isPrimitive(123); // 返回 true（数字是原始类型）
 ```
 
 ```ts
-isPrimitive(true); // returns true (a boolean is a primitive type)
+isPrimitive(true); // 返回 true（布尔值是原始类型）
 ```
 
 ```ts
-isPrimitive(Symbol('foo')); // returns true (a symbol is a primitive type)
+isPrimitive(Symbol('foo')); // 返回 true（符号是原始类型）
 ```
 
 ```ts
-isPrimitive(BigInt(123)); // returns true (a bigint is a primitive type)
+isPrimitive(BigInt(123)); // 返回 true（大整数是原始类型）
 ```
 
 ```ts
-isPrimitive({}); // returns false (an object is not a primitive type)
+isPrimitive({}); // 返回 false（对象不是原始类型）
 ```
 
 ```ts
-isPrimitive([]); // returns false (an array is not a primitive type)
+isPrimitive([]); // 返回 false（数组不是原始类型）
 ```
 
 ```ts
-isPrimitive(() => {}); // returns false (a function is not a primitive type)
+isPrimitive(() => {}); // 返回 false（函数不是原始类型）
 ```
 
 ```ts
-isPrimitive(new Date()); // returns false (a Date object is not a primitive type)
-**Note:** the function uses the typeof operator plus a null check to decide whether a value is a primitive
-**Note:** primitives are immutable values without methods or properties (although JavaScript allows accessing their wrapper-object methods)
-**Note:** the implementation uses `value == null` to check for both null and undefined
+isPrimitive(new Date()); // 返回 false（日期对象不是原始类型）
+**注意：** 函数使用typeof运算符和null检查来判断是否为原始类型
+**注意：** 原始类型是不可变的值，没有方法和属性（尽管JavaScript允许访问它们的包装对象方法）
+**注意：** 函数实现使用`value == null`来同时检查null和undefined
 ```

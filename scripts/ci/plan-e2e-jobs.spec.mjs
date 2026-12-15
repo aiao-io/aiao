@@ -86,8 +86,8 @@ test('组内短名的共有前缀被剥掉', () => {
   assert.equal(job.label, 'admin: a, b');
 });
 
-test('dev-rxdb-* 前缀与 -e2e 后缀从短名里剥掉', () => {
-  const [job] = plan(['dev-rxdb-angular-e2e']).include;
+test('dev-rx-* 前缀与 -e2e 后缀从短名里剥掉', () => {
+  const [job] = plan(['dev-rx-angular-e2e']).include;
 
   assert.equal(job.label, 'angular');
 });
@@ -130,13 +130,13 @@ test('真实分组表：一个 (项目, target) 不会同时登记在两个组�
 });
 
 test('真实分组表：轻量 E2E 合并成一个 job', () => {
-  const { include } = plan(['dev-rxdb-http-e2e', 'dev-rxdb-board-e2e'], [], { groups: E2E_GROUPS });
+  const { include } = plan(['dev-rx-http-e2e', 'dev-rx-board-e2e'], [], { groups: E2E_GROUPS });
 
   assert.deepEqual(include, [
     {
       key: 'light',
       label: 'light: board, http',
-      projects: 'dev-rxdb-board-e2e,dev-rxdb-http-e2e',
+      projects: 'dev-rx-board-e2e,dev-rx-http-e2e',
       target: 'e2e',
       supabase: false
     }
@@ -145,8 +145,8 @@ test('真实分组表：轻量 E2E 合并成一个 job', () => {
 
 test('CLI 输出可直接喂给 strategy.matrix 的 JSON，e2e-remote 带上 supabase 标记', () => {
   const result = runCli(
-    '--local=dev-rxdb-angular-e2e,dev-rxdb-electron-e2e',
-    '--remote=dev-rxdb-supabase-e2e,dev-rxdb-p2p-e2e',
+    '--local=dev-rx-angular-e2e,dev-rx-electron-e2e',
+    '--remote=dev-rx-supabase-e2e,dev-rx-p2p-e2e',
     '--desktop=false'
   );
 
@@ -154,16 +154,16 @@ test('CLI 输出可直接喂给 strategy.matrix 的 JSON，e2e-remote 带上 sup
   assert.deepEqual(JSON.parse(result.stdout), {
     include: [
       {
-        key: 'dev-rxdb-angular-e2e-e2e',
+        key: 'dev-rx-angular-e2e-e2e',
         label: 'angular',
-        projects: 'dev-rxdb-angular-e2e',
+        projects: 'dev-rx-angular-e2e',
         target: 'e2e',
         supabase: false
       },
       {
         key: 'remote',
         label: 'remote: p2p, supabase',
-        projects: 'dev-rxdb-p2p-e2e,dev-rxdb-supabase-e2e',
+        projects: 'dev-rx-p2p-e2e,dev-rx-supabase-e2e',
         target: 'e2e-remote',
         supabase: true
       }
@@ -179,11 +179,11 @@ test('CLI 拒绝不是 true/false 的 --desktop —— 打错字不能静默跳�
 });
 
 test('管理台全栈为三端中英文、用户端与三端各配用户端的全流程各排齐分片，其他 E2E 保持独立', () => {
-  const fullstack = 'rxdb-admin-template-fullstack-e2e';
+  const fullstack = 'rx-admin-template-fullstack-e2e';
   const { include } = plan([fullstack, 'solo-e2e']);
   const jobs = include.filter(job => job.projects === fullstack);
-  assert.equal(jobs.length, 29);
-  assert.equal(new Set(jobs.map(job => job.key)).size, 29);
+  assert.equal(jobs.length, 32);
+  assert.equal(new Set(jobs.map(job => job.key)).size, 32);
   assert.deepEqual(
     jobs.filter(job => job.playwrightProject === 'storefront').map(job => job.shard),
     ['1/3', '2/3', '3/3']
@@ -195,7 +195,7 @@ test('管理台全栈为三端中英文、用户端与三端各配用户端的�
   for (const framework of ['react', 'angular', 'vue']) {
     assert.deepEqual(
       jobs.filter(job => job.playwrightProject === framework).map(job => job.shard),
-      ['1/4', '2/4', '3/4', '4/4']
+      ['1/5', '2/5', '3/5', '4/5', '5/5']
     );
     // 英文项目带着中英双语的用例（@bilingual），一片 200 条上下时在忙的 runner 上会撞到 job 的 65 分钟上限：分三片
     assert.deepEqual(
@@ -213,7 +213,7 @@ test('管理台全栈为三端中英文、用户端与三端各配用户端的�
 });
 
 test('仅用户端受影响时仍排齐中英文五片和三端全流程，其他 E2E 照常跑', () => {
-  const args = ['--local=rxdb-admin-template-fullstack-e2e,solo-e2e', '--remote=', '--desktop=false'];
+  const args = ['--local=rx-admin-template-fullstack-e2e,solo-e2e', '--remote=', '--desktop=false'];
   const result = runCli(...args, '--admin-scope=storefront');
   assert.equal(result.status, 0, result.stderr);
   const { include } = JSON.parse(result.stdout);
@@ -232,5 +232,9 @@ test('仅用户端受影响时仍排齐中英文五片和三端全流程，其�
     ]
   );
   assert.notEqual(runCli(...args, '--admin-scope=typo').status, 0);
-  assert.equal(JSON.parse(runCli(...args, '--admin-scope=all').stdout).include.length, 30);
+  // no-en：跳过三端英文与用户端英文，中文三端（各五片）、用户端中文、三端全流程照跑
+  const noEn = JSON.parse(runCli(...args, '--admin-scope=no-en').stdout).include;
+  assert.ok(noEn.every(job => !String(job.playwrightProject).endsWith('-en')));
+  assert.equal(noEn.filter(job => job.projects === 'rx-admin-template-fullstack-e2e').length, 3 * 5 + 3 + 3);
+  assert.equal(JSON.parse(runCli(...args, '--admin-scope=all').stdout).include.length, 33);
 });

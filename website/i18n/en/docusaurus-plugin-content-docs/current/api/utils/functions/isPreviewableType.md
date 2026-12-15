@@ -4,20 +4,20 @@
 function isPreviewableType(filename): boolean;
 ```
 
-Defined in: [packages/utils/src/file/index.ts:57](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/file/index.ts#L57)
+Defined in: [utils/src/file/index.ts:57](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/file/index.ts#L57)
 
-Determines whether a file is of a previewable type (image / audio / video / code / text).
+判断文件是否属于可预览类型（图片 / 音频 / 视频 / 代码 / 文本）。
 
-Looks only at the extension and does not read file contents, so renaming changes the verdict.
+只看扩展名，不读文件内容，因此改名即改判定。
 
 ## Parameters
 
-| Parameter  | Type     | Description       |
-| ---------- | -------- | ----------------- |
-| `filename` | `string` | File name or path |
+| Parameter  | Type     | Description  |
+| ---------- | -------- | ------------ |
+| `filename` | `string` | 文件名或路径 |
 
 ## Returns
 
 `boolean`
 
-`true` when the extension is in the previewable whitelist; `false` when there is no extension or it is not listed
+扩展名在可预览白名单内则为 `true`；无扩展名或不在名单内返回 `false`

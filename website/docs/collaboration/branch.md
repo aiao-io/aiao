@@ -1,42 +1,42 @@
 # 分支管理
 
-RxDB 提供类似 Git 的分支管理能力，让你可以在本地创建多个数据分支，安全地进行实验性修改，然后选择性地合并或切换分支。
+AiaoRX 提供类似 Git 的分支管理能力，让你可以在本地创建多个数据分支，安全地进行实验性修改，然后选择性地合并或切换分支。
 
 ## 快速开始
 
-分支与历史由 `@aiao/rxdb-plugin-history` 提供，不在 core 里：
+分支与历史由 `@aiao/rx-plugin-history` 提供，不在 core 里：
 
 ```bash
-pnpm add @aiao/rxdb-plugin-history
+pnpm add @aiao/rx-plugin-history
 ```
 
 ```typescript
-import { RxDB, SyncType } from '@aiao/rxdb';
-import { rxDBPluginHistory } from '@aiao/rxdb-plugin-history';
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'myApp',
   entities: [Todo],
   sync: { local: { adapter: 'wa-sqlite' }, type: SyncType.None }
 });
 
-rxdb.use(rxDBPluginHistory);
-await rxdb.connect('wa-sqlite');
+rx.use(aiaoRxPluginHistory);
+await rx.connect('wa-sqlite');
 
 // 创建分支
-await rxdb.versionManager.createBranch('feature-1');
+await rx.versionManager.createBranch('feature-1');
 
 // 切换分支
-await rxdb.versionManager.switchBranch('feature-1');
+await rx.versionManager.switchBranch('feature-1');
 
 // 删除分支
-await rxdb.versionManager.removeBranch('feature-1');
+await rx.versionManager.removeBranch('feature-1');
 ```
 
 :::warning `versionManager` 的可用时机
-`rxdb.versionManager` 由历史插件在连接纪元内挂载，**`await connect()` 之后才存在**。没装插件时读它拿到的是 `undefined`——core 不做 fallback 兜底。
+`rx.versionManager` 由历史插件在连接纪元内挂载，**`await connect()` 之后才存在**。没装插件时读它拿到的是 `undefined`——core 不做 fallback 兜底。
 
-同步方法（`syncRepository` / `bulkSync` / `push` / `pull` 等）已经从 `versionManager` 搬到 `@aiao/rxdb-plugin-sync` 的 `rxdb.syncManager`，见[历史与同步拆包](../migration/history-sync-plugins.md)。
+同步方法（`syncRepository` / `bulkSync` / `push` / `pull` 等）已经从 `versionManager` 搬到 `@aiao/rx-plugin-sync` 的 `rx.syncManager`，见[历史与同步拆包](../migration/history-sync-plugins.md)。
 :::
 
 ## 分支管理 API
@@ -45,23 +45,23 @@ await rxdb.versionManager.removeBranch('feature-1');
 
 ```typescript
 // 从当前状态创建分支
-await rxdb.versionManager.createBranch('feature-1');
+await rx.versionManager.createBranch('feature-1');
 
 // 从指定 changeId 创建分支
-await rxdb.versionManager.createBranch('feature-2', 12345);
+await rx.versionManager.createBranch('feature-2', 12345);
 ```
 
 ### 切换分支
 
 ```typescript
-await rxdb.versionManager.switchBranch('feature-1');
-await rxdb.versionManager.switchBranch('main');
+await rx.versionManager.switchBranch('feature-1');
+await rx.versionManager.switchBranch('main');
 ```
 
 ### 删除分支
 
 ```typescript
-await rxdb.versionManager.removeBranch('feature-1');
+await rx.versionManager.removeBranch('feature-1');
 ```
 
 :::warning
@@ -70,65 +70,65 @@ await rxdb.versionManager.removeBranch('feature-1');
 
 ### 获取当前分支
 
-当前分支是本实例挂着的那套表持有的分支。别按 `activated = true` 查：它只说主检出位停在哪条分支上，挂在[可写检出位](../plugins/rxdb-plugin-working-tree/README.md#可写检出位)上时，那套表持有的分支 `activated` 是假。
+当前分支是本实例挂着的那套表持有的分支。别按 `activated = true` 查：它只说主检出位停在哪条分支上，挂在[可写检出位](../plugins/rx-plugin-working-tree/README.md#可写检出位)上时，那套表持有的分支 `activated` 是假。
 
 ```typescript
-import { getCurrentBranch, RxDBBranch } from '@aiao/rxdb';
+import { getCurrentBranch, AiaoRxBranch } from '@aiao/rx';
 
-// 读一次（`rxdb.versionManager.getCurrentBranch()` 同一份）
-const currentBranch = await getCurrentBranch(rxdb);
+// 读一次（`rx.versionManager.getCurrentBranch()` 同一份）
+const currentBranch = await getCurrentBranch(rx);
 
 // 要跟着变：按挂着那套表的 `heldBranchWhere` 查
-RxDBBranch.findOne({ where: rxdb.worktreeTableSet.heldBranchWhere }).subscribe(branch => {
+AiaoRxBranch.findOne({ where: rx.worktreeTableSet.heldBranchWhere }).subscribe(branch => {
   console.log(branch?.id);
 });
 ```
 
-`heldBranchWhere` 取的是查询那一刻挂着的那套表，换挂之后要重新查；手头已经有分支行时，`branch.activeKey === rxdb.worktreeTableSet.holderKey` 的那一条就是当前分支（三端 `useWorktrees().mounted` 就是挂着的那套表）。
+`heldBranchWhere` 取的是查询那一刻挂着的那套表，换挂之后要重新查；手头已经有分支行时，`branch.activeKey === rx.worktreeTableSet.holderKey` 的那一条就是当前分支（三端 `useWorktrees().mounted` 就是挂着的那套表）。
 
 ## 使用场景
 
 ### 测试新功能
 
 ```typescript
-await rxdb.versionManager.createBranch('test-feature');
-await rxdb.versionManager.switchBranch('test-feature');
+await rx.versionManager.createBranch('test-feature');
+await rx.versionManager.switchBranch('test-feature');
 
 const todo = new Todo();
 todo.title = '测试任务';
 await todo.save();
 
 // 测试完成，切换回主分支
-await rxdb.versionManager.switchBranch('main');
-await rxdb.versionManager.removeBranch('test-feature');
+await rx.versionManager.switchBranch('main');
+await rx.versionManager.removeBranch('test-feature');
 ```
 
 ### 离线编辑
 
 ```typescript
-await rxdb.versionManager.createBranch('offline-work');
-await rxdb.versionManager.switchBranch('offline-work');
+await rx.versionManager.createBranch('offline-work');
+await rx.versionManager.switchBranch('offline-work');
 
 // 离线修改...
 
 // 恢复网络后切换回主分支
-await rxdb.versionManager.switchBranch('main');
+await rx.versionManager.switchBranch('main');
 ```
 
 ## 系统表结构
 
-系统表 `RxDBChange` 会通过**数据库触发器（Trigger）** 记录所有数据库的数据变化（插入，修改，删除），`RxDBBranch` 表会记录当前分支，这样我们就可以通过历史记录来计算出任何时刻的数据，再去修改其他表的数据达到切换版本的需求。
+系统表 `AiaoRxChange` 会通过**数据库触发器（Trigger）** 记录所有数据库的数据变化（插入，修改，删除），`AiaoRxBranch` 表会记录当前分支，这样我们就可以通过历史记录来计算出任何时刻的数据，再去修改其他表的数据达到切换版本的需求。
 
 ```mermaid
 erDiagram
     direction LR
-    RxDBBranch ||--o{ RxDBChange : oneToMany
-    RxDBBranch {
+    AiaoRxBranch ||--o{ AiaoRxChange : oneToMany
+    AiaoRxBranch {
       string id PK
       int fromChangeId
       boolean activated
     }
-    RxDBChange {
+    AiaoRxChange {
       int id PK
       int remoteId
       string branchId FK
@@ -149,13 +149,13 @@ erDiagram
 
 ### 关键字段
 
-**RxDBBranch**
+**AiaoRxBranch**
 
 - `id`: 分支标识符
 - `fromChangeId`: 分支起始点
 - `activated`: 是否为当前分支
 
-**RxDBChange**
+**AiaoRxChange**
 
 - `id`: 变更序号（自增）
 - `remoteId`: 远程变更ID
@@ -172,14 +172,14 @@ erDiagram
 
 ```typescript
 // 压缩合并（默认）：源分支全部变更压成目标分支上的一组事务记录
-const result = await rxdb.versionManager.mergeBranch('feature-1');
+const result = await rx.versionManager.mergeBranch('feature-1');
 console.log(`合并了 ${result.merged} 条变更，策略 ${result.strategy}`);
 
 // 普通合并：逐条复制，保留历史细节
-await rxdb.versionManager.mergeBranch('feature-1', { strategy: 'normal' });
+await rx.versionManager.mergeBranch('feature-1', { strategy: 'normal' });
 
 // 合并后删除源分支
-const merged = await rxdb.versionManager.mergeBranch('feature-1', { deleteSource: true });
+const merged = await rx.versionManager.mergeBranch('feature-1', { deleteSource: true });
 if (!merged.sourceDeleted) console.warn('合并已落库，但删源分支没做成', merged.sourceDeleteError);
 ```
 
@@ -191,13 +191,13 @@ if (!merged.sourceDeleted) console.warn('合并已落库，但删源分支没做
 
 ```typescript
 // 两条分支当前状态之间的实体差异：patch 是 feature-1 上的值，inversePatch 是 main 上的值
-const comparison = await rxdb.versionManager.compareBranches('main', 'feature-1');
+const comparison = await rx.versionManager.compareBranches('main', 'feature-1');
 for (const entry of comparison.entries) {
   console.log(entry.operation, entry.entity, entry.entityId, entry.inversePatch, '→', entry.patch);
 }
 
 // 把 feature-1 合并进当前分支会落什么
-const preview = await rxdb.versionManager.previewMerge('feature-1', { strategy: 'squash' });
+const preview = await rx.versionManager.previewMerge('feature-1', { strategy: 'squash' });
 console.log(`合并会落 ${preview.merged} 条变更`); // 与随后 mergeBranch() 返回的 merged 一致
 for (const entry of preview.entries) {
   if (entry.conflict) console.warn(entry.entityId, entry.conflict.kind);
@@ -220,21 +220,21 @@ for (const entry of preview.entries) {
 
 ## 只读打开另一条分支或一个提交
 
-差异只给变了的实体；排序、分页、聚合、树形展开要整张表。装了工作树插件并配上快照库时，`rxdb.workingTree.checkouts.open()` 不切换分支、不动工作树，把目标的**完整数据**建成一份只读快照，用第二个只读实例浏览：
+差异只给变了的实体；排序、分页、聚合、树形展开要整张表。装了工作树插件并配上快照库时，`rx.workingTree.checkouts.open()` 不切换分支、不动工作树，把目标的**完整数据**建成一份只读快照，用第二个只读实例浏览：
 
 ```typescript
-const view = await rxdb.workingTree.checkouts.open({ branchId: 'feature-1' }); // 或 { commitId }
+const view = await rx.workingTree.checkouts.open({ branchId: 'feature-1' }); // 或 { commitId }
 const FeatureTodo = view.entityOf(Todo);
 const todos = await firstValueFrom(
-  view.rxdb.entityManager.getRepository(FeatureTodo).findAll({ where: { combinator: 'and', rules: [] } })
+  view.rx.entityManager.getRepository(FeatureTodo).findAll({ where: { combinator: 'and', rules: [] } })
 );
 await view.close();
 ```
 
-分支视图与「切过去读到的数据」逐行一致；提交视图是那次 `commit()` 刚完成时的数据，提交要在当前分支 HEAD 的可达父链上。快照是建立时刻的数据，`view.refresh()` 重建。配置快照库、生命周期与支持的后端见[工作树插件的只读检出位](../plugins/rxdb-plugin-working-tree/README.md#只读检出位)。
+分支视图与「切过去读到的数据」逐行一致；提交视图是那次 `commit()` 刚完成时的数据，提交要在当前分支 HEAD 的可达父链上。快照是建立时刻的数据，`view.refresh()` 重建。配置快照库、生命周期与支持的后端见[工作树插件的只读检出位](../plugins/rx-plugin-working-tree/README.md#只读检出位)。
 
 ## 相关文档
 
 - [同步策略](./sync.md) - 了解数据同步配置
 - [Undo/Redo](./undo-redo.md) - 撤销和重做功能
-- [工作树与提交历史](../plugins/rxdb-plugin-working-tree/README.md) - 未提交改动捕获与提交历史（`@aiao/rxdb-plugin-working-tree`）；装上该插件后 `switchBranch()` 多接受一个前置条件参数（`requireClean` / `expectedActivationRevision`），不传时行为与今天逐字节一致
+- [工作树与提交历史](../plugins/rx-plugin-working-tree/README.md) - 未提交改动捕获与提交历史（`@aiao/rx-plugin-working-tree`）；装上该插件后 `switchBranch()` 多接受一个前置条件参数（`requireClean` / `expectedActivationRevision`），不传时行为与今天逐字节一致

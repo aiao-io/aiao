@@ -93,13 +93,13 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb",
+        "name": "@aiao/rx",
         "role": "core",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "RxDB 适配器，把数据落到 **Electron 应用私有目录里的真实文件**。本包提供两个并列的适配器，可同时注册：",
+        "description": "AiaoRX 适配器，把数据落到 **Electron 应用私有目录里的真实文件**。本包提供两个并列的适配器，可同时注册：",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/adapters",
         "hosts": [
@@ -108,19 +108,19 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-adapter-pglite",
+            "name": "@aiao/rx-adapter-pglite",
             "optional": true,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           },
@@ -131,7 +131,7 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-electron",
+        "name": "@aiao/rx-adapter-electron",
         "role": "backend",
         "slots": [
           "local"
@@ -139,7 +139,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "Local field-level **AES-GCM-256** envelope encryption for [`@aiao/rxdb`](../rxdb).",
+        "description": "Local field-level **AES-GCM-256** envelope encryption for [`@aiao/rx`](../rx).",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/adapters/encrypted",
         "hosts": [
@@ -151,19 +151,19 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-encrypted",
+        "name": "@aiao/rx-adapter-encrypted",
         "notes": "依赖 WebCrypto（crypto.subtle）。小程序宿主会随 sqlite-core 加载本包，但没有 crypto.subtle，加密能力不可用。",
         "role": "capability",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "RxDB HTTP 适配器 — 让**你自己的 REST API** 充当 QueryCache 的远端事实源。",
+        "description": "AiaoRX HTTP 适配器 — 让**你自己的 REST API** 充当 QueryCache 的远端事实源。",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/adapters/http",
         "hosts": [
@@ -173,12 +173,12 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-http",
+        "name": "@aiao/rx-adapter-http",
         "role": "backend",
         "slots": [
           "remote"
@@ -186,7 +186,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "实验性的微信 / 抖音 / 支付宝小程序单连接 RxDB adapter。它复用 `rxdb-adapter-sqlite-core` 的仓库、事务、迁移和变更事件，",
+        "description": "实验性的微信 / 抖音 / 支付宝小程序单连接 AiaoRX adapter。它复用 `rx-adapter-sqlite-core` 的仓库、事务、迁移和变更事件，",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/adapters",
         "hosts": [
@@ -195,24 +195,24 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-wa-sqlite",
+            "name": "@aiao/rx-adapter-wa-sqlite",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-miniprogram",
+        "name": "@aiao/rx-adapter-miniprogram",
         "notes": "实验性；仅已登记平台；单连接，不承诺崩溃恢复；Android 验证状态见兼容性矩阵。",
         "role": "backend",
         "slots": [
@@ -221,7 +221,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "RxDB 适配器，使用 PGlite 在浏览器中运行 PostgreSQL。",
+        "description": "AiaoRX 适配器，使用 PGlite 在浏览器中运行 PostgreSQL。",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/adapters/pglite",
         "hosts": [
@@ -231,19 +231,19 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-encrypted",
+            "name": "@aiao/rx-adapter-encrypted",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-tree",
+            "name": "@aiao/rx-plugin-tree",
             "optional": true,
             "range": "workspace:^"
           },
@@ -254,7 +254,7 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-pglite",
+        "name": "@aiao/rx-adapter-pglite",
         "role": "backend",
         "slots": [
           "local"
@@ -262,7 +262,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "`@aiao/rxdb` 的官方 SQLite 适配器，基于 SQLite 官方 WASM 构建，为核心引擎提供 SQLite 存储后端。",
+        "description": "`@aiao/rx` 的官方 SQLite 适配器，基于 SQLite 官方 WASM 构建，为核心引擎提供 SQLite 存储后端。",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/adapters/sqlite",
         "hosts": [
@@ -271,18 +271,18 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-sqlite",
+        "name": "@aiao/rx-adapter-sqlite",
         "role": "backend",
         "slots": [
           "local"
@@ -290,7 +290,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "`@aiao/rxdb` 的 SQLite 适配器共享内核。它把「实体 → SQL」的映射、表名解析、规则组构建、基础 Repository 与变更事件等能力抽象为后端无关的基类，供各具体 SQLite 适配器复用。",
+        "description": "`@aiao/rx` 的 SQLite 适配器共享内核。它把「实体 → SQL」的映射、表名解析、规则组构建、基础 Repository 与变更事件等能力抽象为后端无关的基类，供各具体 SQLite 适配器复用。",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/adapters",
         "hosts": [
@@ -303,31 +303,31 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-encrypted",
+            "name": "@aiao/rx-adapter-encrypted",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-history",
+            "name": "@aiao/rx-plugin-history",
             "optional": true,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-tree",
+            "name": "@aiao/rx-plugin-tree",
             "optional": true,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-test",
+            "name": "@aiao/rx-test",
             "optional": true,
             "range": "workspace:^"
           },
@@ -338,13 +338,13 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-sqlite-core",
+        "name": "@aiao/rx-adapter-sqlite-core",
         "role": "shared-impl",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "RxDB SQLite 适配器，基于 [@subframe7536/sqlite-wasm](https://github.com/subframe7536/sqlite-wasm)。",
+        "description": "AiaoRX SQLite 适配器，基于 [@subframe7536/sqlite-wasm](https://github.com/subframe7536/sqlite-wasm)。",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/adapters/sqlite-wasm",
         "hosts": [
@@ -353,13 +353,13 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           },
@@ -370,7 +370,7 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-sqlite-wasm",
+        "name": "@aiao/rx-adapter-sqlite-wasm",
         "role": "backend",
         "slots": [
           "local"
@@ -378,7 +378,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "`@aiao/rxdb` 的 [sqliteai](https://github.com/sqliteai) 存储适配器，为核心引擎提供基于 sqliteai 运行时的 SQLite 后端。",
+        "description": "`@aiao/rx` 的 [sqliteai](https://github.com/sqliteai) 存储适配器，为核心引擎提供基于 sqliteai 运行时的 SQLite 后端。",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/adapters/sqliteai",
         "hosts": [
@@ -387,18 +387,18 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-sqliteai",
+        "name": "@aiao/rx-adapter-sqliteai",
         "role": "backend",
         "slots": [
           "local"
@@ -406,7 +406,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "RxDB Supabase 适配器 — 基于 PostgreSQL 的远程同步实现。",
+        "description": "AiaoRX Supabase 适配器 — 基于 PostgreSQL 的远程同步实现。",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/adapters/supabase",
         "hosts": [
@@ -416,18 +416,18 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-tree",
+            "name": "@aiao/rx-plugin-tree",
             "optional": true,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-supabase",
+        "name": "@aiao/rx-adapter-supabase",
         "role": "backend",
         "slots": [
           "remote"
@@ -435,7 +435,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "RxDB 适配器，把数据落到 **Tauri 应用私有目录里的真实 SQLite 文件**。",
+        "description": "AiaoRX 适配器，把数据落到 **Tauri 应用私有目录里的真实 SQLite 文件**。",
         "framework": null,
         "homepage": null,
         "hosts": [
@@ -444,18 +444,18 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-tauri",
+        "name": "@aiao/rx-adapter-tauri",
         "role": "backend",
         "slots": [
           "local"
@@ -463,7 +463,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "RxDB 适配器，使用 wa-sqlite 在浏览器中运行 SQLite。",
+        "description": "AiaoRX 适配器，使用 wa-sqlite 在浏览器中运行 SQLite。",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/adapters",
         "hosts": [
@@ -472,13 +472,13 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           },
@@ -489,7 +489,7 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-wa-sqlite",
+        "name": "@aiao/rx-adapter-wa-sqlite",
         "role": "backend",
         "slots": [
           "local"
@@ -497,7 +497,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "Angular 框架集成库，为 Angular 应用提供 RxDB 支持。基于 Angular Signals 实现响应式数据流。",
+        "description": "Angular 框架集成库，为 Angular 应用提供 AiaoRX 支持。基于 Angular Signals 实现响应式数据流。",
         "framework": "angular",
         "homepage": "https://rxdb.aiao.io/docs/frameworks/angular",
         "hosts": [
@@ -506,13 +506,13 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-graph",
+            "name": "@aiao/rx-plugin-graph",
             "optional": false,
             "range": "workspace:^"
           },
@@ -523,13 +523,13 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-angular",
+        "name": "@aiao/rx-angular",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "RxDB 客户端代码生成器，从实体定义生成 JavaScript 实体入口和 TypeScript 声明。",
+        "description": "AiaoRX 客户端代码生成器，从实体定义生成 JavaScript 实体入口和 TypeScript 声明。",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/client-generator",
         "hosts": [
@@ -538,7 +538,7 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
@@ -549,13 +549,13 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-client-generator",
+        "name": "@aiao/rx-client-generator",
         "role": "tool",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "RxDB 与浏览器 DevTools Extension 之间的开发期连接器。它通过当前页面的 `window.postMessage` 发送事件、数据库摘要、实体查询结果和分支操作结果。",
+        "description": "AiaoRX 与浏览器 DevTools Extension 之间的开发期连接器。它通过当前页面的 `window.postMessage` 发送事件、数据库摘要、实体查询结果和分支操作结果。",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/devtools",
         "hosts": [
@@ -564,18 +564,18 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-devtools",
+        "name": "@aiao/rx-devtools",
         "role": "tool",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "框架无关的 RxDB 实体模型核心库：从实体元数据（`EntityMetadata`）派生表单、详情页、可编辑表格与可视化查询构建器所需的全部纯逻辑，并配套 VTable 表格运行时基础设施。",
+        "description": "框架无关的 AiaoRX 实体模型核心库：从实体元数据（`EntityMetadata`）派生表单、详情页、可编辑表格与可视化查询构建器所需的全部纯逻辑，并配套 VTable 表格运行时基础设施。",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs",
         "hosts": [
@@ -585,18 +585,18 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-model",
+        "name": "@aiao/rx-model",
         "role": "model",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "@aiao/rxdb-model-angular",
+        "description": "@aiao/rx-model-angular",
         "framework": "angular",
         "homepage": "https://rxdb.aiao.io/docs",
         "hosts": [
@@ -605,36 +605,36 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-angular",
+            "name": "@aiao/rx-angular",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-model",
+            "name": "@aiao/rx-model",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-history",
+            "name": "@aiao/rx-plugin-history",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-model-angular",
+        "name": "@aiao/rx-model-angular",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "@aiao/rxdb-model-react",
+        "description": "@aiao/rx-model-react",
         "framework": "react",
         "homepage": "https://rxdb.aiao.io/docs",
         "hosts": [
@@ -643,36 +643,36 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-model",
+            "name": "@aiao/rx-model",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-history",
+            "name": "@aiao/rx-plugin-history",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-react",
+            "name": "@aiao/rx-react",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-model-react",
+        "name": "@aiao/rx-model-react",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "@aiao/rxdb-model-vue",
+        "description": "@aiao/rx-model-vue",
         "framework": "vue",
         "homepage": "https://rxdb.aiao.io/docs",
         "hosts": [
@@ -681,36 +681,36 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-model",
+            "name": "@aiao/rx-model",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-history",
+            "name": "@aiao/rx-plugin-history",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-vue",
+            "name": "@aiao/rx-vue",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-model-vue",
+        "name": "@aiao/rx-model-vue",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "> Implements: [US-503 图数据插件](https://github.com/aiao-io/rxdb/blob/main/requirements/stories/plugin/US-503-graph-data.md)",
+        "description": "> Implements: [US-503 图数据插件](https://github.com/aiao-io/rx/blob/main/requirements/stories/plugin/US-503-graph-data.md)",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -720,19 +720,19 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-client-generator",
+            "name": "@aiao/rx-client-generator",
             "optional": false,
             "range": "workspace:^"
           },
@@ -743,10 +743,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-graph",
+        "name": "@aiao/rx-plugin-graph",
         "plugin": {
-          "class": "RxDBPluginGraph",
-          "factory": "rxDBPluginGraph",
+          "class": "AiaoRxPluginGraph",
+          "factory": "aiaoRxPluginGraph",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -754,7 +754,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rxdb/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
+        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -764,7 +764,7 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
@@ -775,10 +775,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-history",
+        "name": "@aiao/rx-plugin-history",
         "plugin": {
-          "class": "RxDBPluginHistory",
-          "factory": "rxDBPluginHistory",
+          "class": "AiaoRxPluginHistory",
+          "factory": "aiaoRxPluginHistory",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -786,7 +786,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rxdb/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
+        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -796,19 +796,19 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-history",
+            "name": "@aiao/rx-plugin-history",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-sync",
+            "name": "@aiao/rx-plugin-sync",
             "optional": false,
             "range": "workspace:^"
           },
@@ -819,10 +819,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-querycache",
+        "name": "@aiao/rx-plugin-querycache",
         "plugin": {
-          "class": "RxDBPluginQueryCache",
-          "factory": "rxDBPluginQueryCache",
+          "class": "AiaoRxPluginQueryCache",
+          "factory": "aiaoRxPluginQueryCache",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -830,7 +830,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "`@aiao/rxdb` 的会话录制回放插件，**默认不录**，由应用显式开始。它用 rrweb 录下页面 DOM，事件写进一个**独立的录制库**，被录的应用库里不多一行数据。回放时间轴上会标出工作树的 commit，点一下标记，就能把工作树恢复到那次提交。",
+        "description": "`@aiao/rx` 的会话录制回放插件，**默认不录**，由应用显式开始。它用 rrweb 录下页面 DOM，事件写进一个**独立的录制库**，被录的应用库里不多一行数据。回放时间轴上会标出工作树的 commit，点一下标记，就能把工作树恢复到那次提交。",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -840,13 +840,13 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-working-tree",
+            "name": "@aiao/rx-plugin-working-tree",
             "optional": true,
             "range": "workspace:^"
           },
@@ -857,10 +857,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-replay",
+        "name": "@aiao/rx-plugin-replay",
         "plugin": {
-          "class": "RxDBPluginReplay",
-          "factory": "rxDBPluginReplay",
+          "class": "AiaoRxPluginReplay",
+          "factory": "aiaoRxPluginReplay",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -868,7 +868,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "@aiao/rxdb-plugin-replay-angular",
+        "description": "@aiao/rx-plugin-replay-angular",
         "framework": "angular",
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -877,18 +877,18 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-replay",
+            "name": "@aiao/rx-plugin-replay",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-replay-angular",
+        "name": "@aiao/rx-plugin-replay-angular",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "@aiao/rxdb-plugin-replay-react",
+        "description": "@aiao/rx-plugin-replay-react",
         "framework": "react",
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -897,18 +897,18 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-replay",
+            "name": "@aiao/rx-plugin-replay",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-replay-react",
+        "name": "@aiao/rx-plugin-replay-react",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "@aiao/rxdb-plugin-replay-vue",
+        "description": "@aiao/rx-plugin-replay-vue",
         "framework": "vue",
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -917,18 +917,18 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-replay",
+            "name": "@aiao/rx-plugin-replay",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-replay-vue",
+        "name": "@aiao/rx-plugin-replay-vue",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "`@aiao/rxdb` 的全局搜索插件。为标注 `searchable: true` 字段的 collection 提供响应式全文检索，SQLite 走 FTS5，PGlite 走 `tsvector` / GIN。",
+        "description": "`@aiao/rx` 的全局搜索插件。为标注 `searchable: true` 字段的 collection 提供响应式全文检索，SQLite 走 FTS5，PGlite 走 `tsvector` / GIN。",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -938,25 +938,25 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-adapter-pglite",
+            "name": "@aiao/rx-adapter-pglite",
             "optional": true,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-wasm",
+            "name": "@aiao/rx-adapter-sqlite-wasm",
             "optional": true,
             "range": "workspace:^"
           },
@@ -967,10 +967,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-search",
+        "name": "@aiao/rx-plugin-search",
         "plugin": {
-          "class": "RxDBPluginSearch",
-          "factory": "rxDBPluginSearch",
+          "class": "AiaoRxPluginSearch",
+          "factory": "aiaoRxPluginSearch",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -978,7 +978,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "@aiao/rxdb-plugin-search-angular",
+        "description": "@aiao/rx-plugin-search-angular",
         "framework": "angular",
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -987,24 +987,24 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-search",
+            "name": "@aiao/rx-plugin-search",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-search-angular",
+        "name": "@aiao/rx-plugin-search-angular",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "@aiao/rxdb-plugin-search-react",
+        "description": "@aiao/rx-plugin-search-react",
         "framework": "react",
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -1013,24 +1013,24 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-search",
+            "name": "@aiao/rx-plugin-search",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-search-react",
+        "name": "@aiao/rx-plugin-search-react",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "@aiao/rxdb-plugin-search-vue",
+        "description": "@aiao/rx-plugin-search-vue",
         "framework": "vue",
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -1039,24 +1039,24 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-search",
+            "name": "@aiao/rx-plugin-search",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-search-vue",
+        "name": "@aiao/rx-plugin-search-vue",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "@aiao/rxdb-plugin-storage",
+        "description": "@aiao/rx-plugin-storage",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -1066,19 +1066,19 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": true,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-devtools",
+            "name": "@aiao/rx-devtools",
             "optional": true,
             "range": "workspace:^"
           },
@@ -1089,10 +1089,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-storage",
+        "name": "@aiao/rx-plugin-storage",
         "plugin": {
-          "class": "RxDBPluginStorage",
-          "factory": "rxDBPluginStorage",
+          "class": "AiaoRxPluginStorage",
+          "factory": "aiaoRxPluginStorage",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -1100,7 +1100,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rxdb/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
+        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -1110,13 +1110,13 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-history",
+            "name": "@aiao/rx-plugin-history",
             "optional": false,
             "range": "workspace:^"
           },
@@ -1127,10 +1127,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-sync",
+        "name": "@aiao/rx-plugin-sync",
         "plugin": {
-          "class": "RxDBPluginSync",
-          "factory": "rxDBPluginSync",
+          "class": "AiaoRxPluginSync",
+          "factory": "aiaoRxPluginSync",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -1138,7 +1138,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "> Implements: [US-025 核心插件化拆分](https://github.com/aiao-io/rxdb/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
+        "description": "> Implements: [US-025 核心插件化拆分](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -1148,13 +1148,13 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-client-generator",
+            "name": "@aiao/rx-client-generator",
             "optional": false,
             "range": "workspace:^"
           },
@@ -1165,10 +1165,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-tree",
+        "name": "@aiao/rx-plugin-tree",
         "plugin": {
-          "class": "RxDBPluginTree",
-          "factory": "rxDBPluginTree",
+          "class": "AiaoRxPluginTree",
+          "factory": "aiaoRxPluginTree",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -1176,7 +1176,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "@aiao/rxdb-plugin-tree-angular",
+        "description": "@aiao/rx-plugin-tree-angular",
         "framework": "angular",
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -1185,30 +1185,30 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-angular",
+            "name": "@aiao/rx-angular",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-tree",
+            "name": "@aiao/rx-plugin-tree",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-tree-angular",
+        "name": "@aiao/rx-plugin-tree-angular",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "@aiao/rxdb-plugin-tree-react",
+        "description": "@aiao/rx-plugin-tree-react",
         "framework": "react",
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -1217,30 +1217,30 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-tree",
+            "name": "@aiao/rx-plugin-tree",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-react",
+            "name": "@aiao/rx-react",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-tree-react",
+        "name": "@aiao/rx-plugin-tree-react",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "@aiao/rxdb-plugin-tree-vue",
+        "description": "@aiao/rx-plugin-tree-vue",
         "framework": "vue",
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -1249,30 +1249,30 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-tree",
+            "name": "@aiao/rx-plugin-tree",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-vue",
+            "name": "@aiao/rx-vue",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-tree-vue",
+        "name": "@aiao/rx-plugin-tree-vue",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "RxDB 本地工作树与提交历史插件：把「未提交的改动」与「提交历史」作为一等概念加进 `@aiao/rxdb`。",
+        "description": "AiaoRX 本地工作树与提交历史插件：把「未提交的改动」与「提交历史」作为一等概念加进 `@aiao/rx`。",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/getting-started",
         "hosts": [
@@ -1282,13 +1282,13 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-plugin-history",
+            "name": "@aiao/rx-plugin-history",
             "optional": false,
             "range": "workspace:^"
           },
@@ -1299,10 +1299,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-working-tree",
+        "name": "@aiao/rx-plugin-working-tree",
         "plugin": {
-          "class": "RxDBPluginWorkingTree",
-          "factory": "rxDBPluginWorkingTree",
+          "class": "AiaoRxPluginWorkingTree",
+          "factory": "aiaoRxPluginWorkingTree",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -1310,7 +1310,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "@aiao/rxdb-plugin-working-tree-angular",
+        "description": "@aiao/rx-plugin-working-tree-angular",
         "framework": "angular",
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -1319,30 +1319,30 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-angular",
+            "name": "@aiao/rx-angular",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-working-tree",
+            "name": "@aiao/rx-plugin-working-tree",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-working-tree-angular",
+        "name": "@aiao/rx-plugin-working-tree-angular",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "@aiao/rxdb-plugin-working-tree-react",
+        "description": "@aiao/rx-plugin-working-tree-react",
         "framework": "react",
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -1351,30 +1351,30 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-working-tree",
+            "name": "@aiao/rx-plugin-working-tree",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-react",
+            "name": "@aiao/rx-react",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-working-tree-react",
+        "name": "@aiao/rx-plugin-working-tree-react",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "@aiao/rxdb-plugin-working-tree-vue",
+        "description": "@aiao/rx-plugin-working-tree-vue",
         "framework": "vue",
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -1383,30 +1383,30 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-working-tree",
+            "name": "@aiao/rx-plugin-working-tree",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-vue",
+            "name": "@aiao/rx-vue",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-working-tree-vue",
+        "name": "@aiao/rx-plugin-working-tree-vue",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "RxDB Workspace 插件为**尚未入库的 NEW 实体草稿**提供本地恢复能力：草稿保存在内存和 IndexedDB 中，并通过 BroadcastChannel 同步同源标签页。刷新或重开页面后，草稿会自动恢复，可继续编辑、保存或丢弃。",
+        "description": "AiaoRX Workspace 插件为**尚未入库的 NEW 实体草稿**提供本地恢复能力：草稿保存在内存和 IndexedDB 中，并通过 BroadcastChannel 同步同源标签页。刷新或重开页面后，草稿会自动恢复，可继续编辑、保存或丢弃。",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/collaboration",
         "hosts": [
@@ -1415,7 +1415,7 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
@@ -1426,18 +1426,18 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-workspace",
+        "name": "@aiao/rx-plugin-workspace",
         "plugin": {
-          "class": "RxDBPluginWorkspace",
-          "factory": "rxDBPluginWorkspace",
-          "source": "src/RxDBPluginWorkspace.ts"
+          "class": "AiaoRxPluginWorkspace",
+          "factory": "aiaoRxPluginWorkspace",
+          "source": "src/AiaoRxPluginWorkspace.ts"
         },
         "role": "plugin",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "`@aiao/rxdb-react` 把 `@aiao/rxdb` 的响应式仓库查询接入 React 19。",
+        "description": "`@aiao/rx-react` 把 `@aiao/rx` 的响应式仓库查询接入 React 19。",
         "framework": "react",
         "homepage": "https://rxdb.aiao.io/docs/frameworks/react",
         "hosts": [
@@ -1446,13 +1446,13 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-graph",
+            "name": "@aiao/rx-plugin-graph",
             "optional": false,
             "range": "workspace:^"
           },
@@ -1463,7 +1463,7 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-react",
+        "name": "@aiao/rx-react",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
@@ -1479,18 +1479,18 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-adapter-miniprogram",
+            "name": "@aiao/rx-adapter-miniprogram",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-taro",
+        "name": "@aiao/rx-taro",
         "role": "tool",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "RxDB 测试资源包，集中放测试实体、跨 adapter 契约套件、跨框架行为夹具和可复用的测试辅助函数。",
+        "description": "AiaoRX 测试资源包，集中放测试实体、跨 adapter 契约套件、跨框架行为夹具和可复用的测试辅助函数。",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/frameworks",
         "hosts": [
@@ -1500,24 +1500,24 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-tree",
+            "name": "@aiao/rx-plugin-tree",
             "optional": true,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-test",
+        "name": "@aiao/rx-test",
         "role": "tool",
         "slots": [],
         "version": "0.0.28"
       },
       {
-        "description": "`@aiao/rxdb-vue` 把 `@aiao/rxdb` 的实时查询接入 Vue 3 Composition API。该包提供依赖注入、响应式查询 hooks 和游标无限滚动，不包含 UI 组件。",
+        "description": "`@aiao/rx-vue` 把 `@aiao/rx` 的实时查询接入 Vue 3 Composition API。该包提供依赖注入、响应式查询 hooks 和游标无限滚动，不包含 UI 组件。",
         "framework": "vue",
         "homepage": "https://rxdb.aiao.io/docs/frameworks/vue",
         "hosts": [
@@ -1526,13 +1526,13 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-graph",
+            "name": "@aiao/rx-plugin-graph",
             "optional": false,
             "range": "workspace:^"
           },
@@ -1543,7 +1543,7 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-vue",
+        "name": "@aiao/rx-vue",
         "role": "binding",
         "slots": [],
         "version": "0.0.28"
@@ -1571,13 +1571,13 @@
         "description": "angular",
         "id": "binding-angular",
         "packages": [
-          "@aiao/rxdb",
-          "@aiao/rxdb-adapter-wa-sqlite",
-          "@aiao/rxdb-angular"
+          "@aiao/rx",
+          "@aiao/rx-adapter-wa-sqlite",
+          "@aiao/rx-angular"
         ],
         "plugins": [],
         "slots": {
-          "local": "@aiao/rxdb-adapter-wa-sqlite"
+          "local": "@aiao/rx-adapter-wa-sqlite"
         },
         "timing": [
           "use-before-connect"
@@ -1587,13 +1587,13 @@
         "description": "react",
         "id": "binding-react",
         "packages": [
-          "@aiao/rxdb",
-          "@aiao/rxdb-adapter-wa-sqlite",
-          "@aiao/rxdb-react"
+          "@aiao/rx",
+          "@aiao/rx-adapter-wa-sqlite",
+          "@aiao/rx-react"
         ],
         "plugins": [],
         "slots": {
-          "local": "@aiao/rxdb-adapter-wa-sqlite"
+          "local": "@aiao/rx-adapter-wa-sqlite"
         },
         "timing": [
           "use-before-connect"
@@ -1603,13 +1603,13 @@
         "description": "vue",
         "id": "binding-vue",
         "packages": [
-          "@aiao/rxdb",
-          "@aiao/rxdb-adapter-wa-sqlite",
-          "@aiao/rxdb-vue"
+          "@aiao/rx",
+          "@aiao/rx-adapter-wa-sqlite",
+          "@aiao/rx-vue"
         ],
         "plugins": [],
         "slots": {
-          "local": "@aiao/rxdb-adapter-wa-sqlite"
+          "local": "@aiao/rx-adapter-wa-sqlite"
         },
         "timing": [
           "use-before-connect"
@@ -1629,20 +1629,20 @@
         "description": "图插件",
         "id": "graph",
         "packages": [
-          "@aiao/rxdb",
-          "@aiao/rxdb-adapter-wa-sqlite",
-          "@aiao/rxdb-plugin-graph"
+          "@aiao/rx",
+          "@aiao/rx-adapter-wa-sqlite",
+          "@aiao/rx-plugin-graph"
         ],
         "plugins": [
           {
-            "factory": "rxDBPluginGraph",
+            "factory": "aiaoRxPluginGraph",
             "id": "graph",
             "inject": [],
-            "name": "@aiao/rxdb-plugin-graph"
+            "name": "@aiao/rx-plugin-graph"
           }
         ],
         "slots": {
-          "local": "@aiao/rxdb-adapter-wa-sqlite"
+          "local": "@aiao/rx-adapter-wa-sqlite"
         },
         "timing": [
           "use-before-init"
@@ -1652,38 +1652,38 @@
         "description": "HTTP QueryCache",
         "id": "http-querycache",
         "packages": [
-          "@aiao/rxdb",
-          "@aiao/rxdb-adapter-http",
-          "@aiao/rxdb-adapter-wa-sqlite",
-          "@aiao/rxdb-plugin-history",
-          "@aiao/rxdb-plugin-querycache",
-          "@aiao/rxdb-plugin-sync"
+          "@aiao/rx",
+          "@aiao/rx-adapter-http",
+          "@aiao/rx-adapter-wa-sqlite",
+          "@aiao/rx-plugin-history",
+          "@aiao/rx-plugin-querycache",
+          "@aiao/rx-plugin-sync"
         ],
         "plugins": [
           {
-            "factory": "rxDBPluginHistory",
+            "factory": "aiaoRxPluginHistory",
             "id": "history",
             "inject": [],
-            "name": "@aiao/rxdb-plugin-history"
+            "name": "@aiao/rx-plugin-history"
           },
           {
-            "factory": "rxDBPluginQueryCache",
+            "factory": "aiaoRxPluginQueryCache",
             "id": "queryCache",
             "inject": [],
-            "name": "@aiao/rxdb-plugin-querycache"
+            "name": "@aiao/rx-plugin-querycache"
           },
           {
-            "factory": "rxDBPluginSync",
+            "factory": "aiaoRxPluginSync",
             "id": "sync",
             "inject": [
               "plugin:history"
             ],
-            "name": "@aiao/rxdb-plugin-sync"
+            "name": "@aiao/rx-plugin-sync"
           }
         ],
         "slots": {
-          "local": "@aiao/rxdb-adapter-wa-sqlite",
-          "remote": "@aiao/rxdb-adapter-http"
+          "local": "@aiao/rx-adapter-wa-sqlite",
+          "remote": "@aiao/rx-adapter-http"
         },
         "timing": [
           "use-before-connect"
@@ -1693,12 +1693,12 @@
         "description": "纯本地",
         "id": "local",
         "packages": [
-          "@aiao/rxdb",
-          "@aiao/rxdb-adapter-pglite"
+          "@aiao/rx",
+          "@aiao/rx-adapter-pglite"
         ],
         "plugins": [],
         "slots": {
-          "local": "@aiao/rxdb-adapter-pglite"
+          "local": "@aiao/rx-adapter-pglite"
         },
         "timing": [
           "use-before-connect"
@@ -1708,31 +1708,31 @@
         "description": "双向同步",
         "id": "supabase",
         "packages": [
-          "@aiao/rxdb",
-          "@aiao/rxdb-adapter-supabase",
-          "@aiao/rxdb-adapter-wa-sqlite",
-          "@aiao/rxdb-plugin-history",
-          "@aiao/rxdb-plugin-sync"
+          "@aiao/rx",
+          "@aiao/rx-adapter-supabase",
+          "@aiao/rx-adapter-wa-sqlite",
+          "@aiao/rx-plugin-history",
+          "@aiao/rx-plugin-sync"
         ],
         "plugins": [
           {
-            "factory": "rxDBPluginHistory",
+            "factory": "aiaoRxPluginHistory",
             "id": "history",
             "inject": [],
-            "name": "@aiao/rxdb-plugin-history"
+            "name": "@aiao/rx-plugin-history"
           },
           {
-            "factory": "rxDBPluginSync",
+            "factory": "aiaoRxPluginSync",
             "id": "sync",
             "inject": [
               "plugin:history"
             ],
-            "name": "@aiao/rxdb-plugin-sync"
+            "name": "@aiao/rx-plugin-sync"
           }
         ],
         "slots": {
-          "local": "@aiao/rxdb-adapter-wa-sqlite",
-          "remote": "@aiao/rxdb-adapter-supabase"
+          "local": "@aiao/rx-adapter-wa-sqlite",
+          "remote": "@aiao/rx-adapter-supabase"
         },
         "timing": [
           "use-before-connect"
@@ -1742,20 +1742,20 @@
         "description": "树插件",
         "id": "tree",
         "packages": [
-          "@aiao/rxdb",
-          "@aiao/rxdb-adapter-wa-sqlite",
-          "@aiao/rxdb-plugin-tree"
+          "@aiao/rx",
+          "@aiao/rx-adapter-wa-sqlite",
+          "@aiao/rx-plugin-tree"
         ],
         "plugins": [
           {
-            "factory": "rxDBPluginTree",
+            "factory": "aiaoRxPluginTree",
             "id": "tree",
             "inject": [],
-            "name": "@aiao/rxdb-plugin-tree"
+            "name": "@aiao/rx-plugin-tree"
           }
         ],
         "slots": {
-          "local": "@aiao/rxdb-adapter-wa-sqlite"
+          "local": "@aiao/rx-adapter-wa-sqlite"
         },
         "timing": [
           "use-before-init"
@@ -1768,7 +1768,7 @@
       {
         "description": "CodeMirror 6 编辑器绑定共享的语言描述与主题类型。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/code-editor",
+        "homepage": "https://rx.aiao.io/docs/code-editor",
         "hosts": [
           "browser"
         ],
@@ -1781,7 +1781,7 @@
       {
         "description": "基于 CodeMirror 6 的 standalone Angular 代码编辑器，支持 Angular Forms、动态语言、主题与编辑状态配置。",
         "framework": "angular",
-        "homepage": "https://rxdb.aiao.io/docs/code-editor",
+        "homepage": "https://rx.aiao.io/docs/code-editor",
         "hosts": [
           "browser"
         ],
@@ -1801,7 +1801,7 @@
       {
         "description": "基于 CodeMirror 6 的 React 代码编辑器组件。",
         "framework": "react",
-        "homepage": "https://rxdb.aiao.io/docs/code-editor",
+        "homepage": "https://rx.aiao.io/docs/code-editor",
         "hosts": [
           "browser"
         ],
@@ -1821,7 +1821,7 @@
       {
         "description": "基于 CodeMirror 6 的 Vue 3 代码编辑器组件。",
         "framework": "vue",
-        "homepage": "https://rxdb.aiao.io/docs/code-editor",
+        "homepage": "https://rx.aiao.io/docs/code-editor",
         "hosts": [
           "browser"
         ],
@@ -1841,7 +1841,7 @@
       {
         "description": "Web 应用隔离运行内核：把独立部署的 B/S 应用以微前端方式放进桌面外壳的窗口里运行，每个应用一个原生 iframe 文档，带协作 SDK 与 Angular / React / Vue 适配。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io",
+        "homepage": "https://rx.aiao.io",
         "hosts": [
           "browser",
           "electron",
@@ -1857,7 +1857,7 @@
       {
         "description": "面向 Local-first 应用的 TypeScript 数据库核心。通过装饰器驱动的实体定义，自动生成类型安全的 Repository 与响应式查询 API，让你在浏览器中直接运行 SQLite，以接近原生 App 的方式构建离线优先、数据驱动的 Web 应用。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/getting-started",
+        "homepage": "https://rx.aiao.io/docs/getting-started",
         "hosts": [
           "browser",
           "node",
@@ -1873,34 +1873,34 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb",
+        "name": "@aiao/rx",
         "role": "core",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "RxDB 适配器，把数据落到 **Electron 应用私有目录里的真实文件**。本包提供两个并列的适配器，可同时注册：",
+        "description": "AiaoRX 适配器，把数据落到 **Electron 应用私有目录里的真实文件**。本包提供两个并列的适配器，可同时注册：",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/adapters",
+        "homepage": "https://rx.aiao.io/docs/adapters",
         "hosts": [
           "electron"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-adapter-pglite",
+            "name": "@aiao/rx-adapter-pglite",
             "optional": true,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           },
@@ -1911,7 +1911,7 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-electron",
+        "name": "@aiao/rx-adapter-electron",
         "role": "backend",
         "slots": [
           "local"
@@ -1919,9 +1919,9 @@
         "version": "0.0.29"
       },
       {
-        "description": "Local field-level **AES-GCM-256** envelope encryption for [`@aiao/rxdb`](../rxdb).",
+        "description": "Local field-level **AES-GCM-256** envelope encryption for [`@aiao/rx`](../rx).",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/adapters/encrypted",
+        "homepage": "https://rx.aiao.io/docs/adapters/encrypted",
         "hosts": [
           "browser",
           "node",
@@ -1931,21 +1931,21 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-encrypted",
+        "name": "@aiao/rx-adapter-encrypted",
         "notes": "依赖 WebCrypto（crypto.subtle）。小程序宿主会随 sqlite-core 加载本包，但没有 crypto.subtle，加密能力不可用。",
         "role": "capability",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "RxDB HTTP 适配器 — 让**你自己的 REST API** 充当 QueryCache 的远端事实源。",
+        "description": "AiaoRX HTTP 适配器 — 让**你自己的 REST API** 充当 QueryCache 的远端事实源。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/adapters/http",
+        "homepage": "https://rx.aiao.io/docs/adapters/http",
         "hosts": [
           "browser",
           "node"
@@ -1953,12 +1953,12 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-http",
+        "name": "@aiao/rx-adapter-http",
         "role": "backend",
         "slots": [
           "remote"
@@ -1966,33 +1966,33 @@
         "version": "0.0.29"
       },
       {
-        "description": "实验性的微信 / 抖音 / 支付宝小程序单连接 RxDB adapter。它复用 `rxdb-adapter-sqlite-core` 的仓库、事务、迁移和变更事件，",
+        "description": "实验性的微信 / 抖音 / 支付宝小程序单连接 AiaoRX adapter。它复用 `rx-adapter-sqlite-core` 的仓库、事务、迁移和变更事件，",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/adapters",
+        "homepage": "https://rx.aiao.io/docs/adapters",
         "hosts": [
           "miniprogram"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-wa-sqlite",
+            "name": "@aiao/rx-adapter-wa-sqlite",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-miniprogram",
+        "name": "@aiao/rx-adapter-miniprogram",
         "notes": "实验性；仅已登记平台；单连接，不承诺崩溃恢复；Android 验证状态见兼容性矩阵。",
         "role": "backend",
         "slots": [
@@ -2001,9 +2001,9 @@
         "version": "0.0.29"
       },
       {
-        "description": "RxDB 适配器，使用 PGlite 在浏览器中运行 PostgreSQL。",
+        "description": "AiaoRX 适配器，使用 PGlite 在浏览器中运行 PostgreSQL。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/adapters/pglite",
+        "homepage": "https://rx.aiao.io/docs/adapters/pglite",
         "hosts": [
           "browser",
           "node"
@@ -2011,19 +2011,19 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-encrypted",
+            "name": "@aiao/rx-adapter-encrypted",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-tree",
+            "name": "@aiao/rx-plugin-tree",
             "optional": true,
             "range": "workspace:^"
           },
@@ -2034,7 +2034,7 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-pglite",
+        "name": "@aiao/rx-adapter-pglite",
         "role": "backend",
         "slots": [
           "local"
@@ -2042,27 +2042,27 @@
         "version": "0.0.29"
       },
       {
-        "description": "`@aiao/rxdb` 的官方 SQLite 适配器，基于 SQLite 官方 WASM 构建，为核心引擎提供 SQLite 存储后端。",
+        "description": "`@aiao/rx` 的官方 SQLite 适配器，基于 SQLite 官方 WASM 构建，为核心引擎提供 SQLite 存储后端。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/adapters/sqlite",
+        "homepage": "https://rx.aiao.io/docs/adapters/sqlite",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-sqlite",
+        "name": "@aiao/rx-adapter-sqlite",
         "role": "backend",
         "slots": [
           "local"
@@ -2070,9 +2070,9 @@
         "version": "0.0.29"
       },
       {
-        "description": "`@aiao/rxdb` 的 SQLite 适配器共享内核。它把「实体 → SQL」的映射、表名解析、规则组构建、基础 Repository 与变更事件等能力抽象为后端无关的基类，供各具体 SQLite 适配器复用。",
+        "description": "`@aiao/rx` 的 SQLite 适配器共享内核。它把「实体 → SQL」的映射、表名解析、规则组构建、基础 Repository 与变更事件等能力抽象为后端无关的基类，供各具体 SQLite 适配器复用。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/adapters",
+        "homepage": "https://rx.aiao.io/docs/adapters",
         "hosts": [
           "browser",
           "node",
@@ -2083,31 +2083,31 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-encrypted",
+            "name": "@aiao/rx-adapter-encrypted",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-history",
+            "name": "@aiao/rx-plugin-history",
             "optional": true,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-tree",
+            "name": "@aiao/rx-plugin-tree",
             "optional": true,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-test",
+            "name": "@aiao/rx-test",
             "optional": true,
             "range": "workspace:^"
           },
@@ -2118,28 +2118,28 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-sqlite-core",
+        "name": "@aiao/rx-adapter-sqlite-core",
         "role": "shared-impl",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "RxDB SQLite 适配器，基于 [@subframe7536/sqlite-wasm](https://github.com/subframe7536/sqlite-wasm)。",
+        "description": "AiaoRX SQLite 适配器，基于 [@subframe7536/sqlite-wasm](https://github.com/subframe7536/sqlite-wasm)。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/adapters/sqlite-wasm",
+        "homepage": "https://rx.aiao.io/docs/adapters/sqlite-wasm",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           },
@@ -2150,7 +2150,7 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-sqlite-wasm",
+        "name": "@aiao/rx-adapter-sqlite-wasm",
         "role": "backend",
         "slots": [
           "local"
@@ -2158,27 +2158,27 @@
         "version": "0.0.29"
       },
       {
-        "description": "`@aiao/rxdb` 的 [sqliteai](https://github.com/sqliteai) 存储适配器，为核心引擎提供基于 sqliteai 运行时的 SQLite 后端。",
+        "description": "`@aiao/rx` 的 [sqliteai](https://github.com/sqliteai) 存储适配器，为核心引擎提供基于 sqliteai 运行时的 SQLite 后端。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/adapters/sqliteai",
+        "homepage": "https://rx.aiao.io/docs/adapters/sqliteai",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-sqliteai",
+        "name": "@aiao/rx-adapter-sqliteai",
         "role": "backend",
         "slots": [
           "local"
@@ -2186,9 +2186,9 @@
         "version": "0.0.29"
       },
       {
-        "description": "RxDB Supabase 适配器 — 基于 PostgreSQL 的远程同步实现。",
+        "description": "AiaoRX Supabase 适配器 — 基于 PostgreSQL 的远程同步实现。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/adapters/supabase",
+        "homepage": "https://rx.aiao.io/docs/adapters/supabase",
         "hosts": [
           "browser",
           "node"
@@ -2196,18 +2196,18 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-tree",
+            "name": "@aiao/rx-plugin-tree",
             "optional": true,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-supabase",
+        "name": "@aiao/rx-adapter-supabase",
         "role": "backend",
         "slots": [
           "remote"
@@ -2215,7 +2215,7 @@
         "version": "0.0.29"
       },
       {
-        "description": "RxDB 适配器，把数据落到 **Tauri 应用私有目录里的真实 SQLite 文件**。",
+        "description": "AiaoRX 适配器，把数据落到 **Tauri 应用私有目录里的真实 SQLite 文件**。",
         "framework": null,
         "homepage": null,
         "hosts": [
@@ -2224,18 +2224,18 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-tauri",
+        "name": "@aiao/rx-adapter-tauri",
         "role": "backend",
         "slots": [
           "local"
@@ -2243,22 +2243,22 @@
         "version": "0.0.29"
       },
       {
-        "description": "RxDB 适配器，使用 wa-sqlite 在浏览器中运行 SQLite。",
+        "description": "AiaoRX 适配器，使用 wa-sqlite 在浏览器中运行 SQLite。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/adapters",
+        "homepage": "https://rx.aiao.io/docs/adapters",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           },
@@ -2269,7 +2269,7 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-adapter-wa-sqlite",
+        "name": "@aiao/rx-adapter-wa-sqlite",
         "role": "backend",
         "slots": [
           "local"
@@ -2279,7 +2279,7 @@
       {
         "description": "后台外壳无头核心：偏好中心（声明式 schema、主题、布局、页签、快捷键、命令面板、扩展、锁屏、水印、时区），与路由库和 UI 框架无关（epic-010）。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs",
+        "homepage": "https://rx.aiao.io/docs",
         "hosts": [
           "browser",
           "node"
@@ -2287,12 +2287,12 @@
         "implementationDependencies": [
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-i18n",
+            "name": "@aiao/rx-i18n",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-admin",
+        "name": "@aiao/rx-admin",
         "role": "model",
         "slots": [],
         "version": "0.0.29"
@@ -2300,19 +2300,19 @@
       {
         "description": "后台外壳的 Angular 绑定：AdminLayout、偏好抽屉、页签栏、命令面板与锁屏（epic-010）。",
         "framework": "angular",
-        "homepage": "https://rxdb.aiao.io/docs",
+        "homepage": "https://rx.aiao.io/docs",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-admin",
+            "name": "@aiao/rx-admin",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-admin-angular",
+        "name": "@aiao/rx-admin-angular",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
@@ -2320,19 +2320,19 @@
       {
         "description": "后台外壳的 React 绑定：AdminLayout、偏好抽屉、页签栏、命令面板与锁屏（epic-010）。",
         "framework": "react",
-        "homepage": "https://rxdb.aiao.io/docs",
+        "homepage": "https://rx.aiao.io/docs",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-admin",
+            "name": "@aiao/rx-admin",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-admin-react",
+        "name": "@aiao/rx-admin-react",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
@@ -2340,40 +2340,40 @@
       {
         "description": "后台外壳的 Vue 绑定：AdminLayout、偏好抽屉、页签栏、命令面板与锁屏（epic-010）。",
         "framework": "vue",
-        "homepage": "https://rxdb.aiao.io/docs",
+        "homepage": "https://rx.aiao.io/docs",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-admin",
+            "name": "@aiao/rx-admin",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-admin-vue",
+        "name": "@aiao/rx-admin-vue",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "Angular 框架集成库，为 Angular 应用提供 RxDB 支持。基于 Angular Signals 实现响应式数据流。",
+        "description": "Angular 框架集成库，为 Angular 应用提供 AiaoRX 支持。基于 Angular Signals 实现响应式数据流。",
         "framework": "angular",
-        "homepage": "https://rxdb.aiao.io/docs/frameworks/angular",
+        "homepage": "https://rx.aiao.io/docs/frameworks/angular",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-graph",
+            "name": "@aiao/rx-plugin-graph",
             "optional": false,
             "range": "workspace:^"
           },
@@ -2384,22 +2384,22 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-angular",
+        "name": "@aiao/rx-angular",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "RxDB 客户端代码生成器，从实体定义生成 JavaScript 实体入口和 TypeScript 声明。",
+        "description": "AiaoRX 客户端代码生成器，从实体定义生成 JavaScript 实体入口和 TypeScript 声明。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/client-generator",
+        "homepage": "https://rx.aiao.io/docs/client-generator",
         "hosts": [
           "node"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
@@ -2410,35 +2410,35 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-client-generator",
+        "name": "@aiao/rx-client-generator",
         "role": "tool",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "RxDB 与浏览器 DevTools Extension 之间的开发期连接器。它通过当前页面的 `window.postMessage` 发送事件、数据库摘要、实体查询结果和分支操作结果。",
+        "description": "AiaoRX 与浏览器 DevTools Extension 之间的开发期连接器。它通过当前页面的 `window.postMessage` 发送事件、数据库摘要、实体查询结果和分支操作结果。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/devtools",
+        "homepage": "https://rx.aiao.io/docs/devtools",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-devtools",
+        "name": "@aiao/rx-devtools",
         "role": "tool",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "框架无关的 ICU 客户端国际化运行时，语言偏好与目录覆盖存入本地 RxDB。",
+        "description": "框架无关的 ICU 客户端国际化运行时，语言偏好与目录覆盖存入本地 AiaoRX。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser",
           "node",
@@ -2448,12 +2448,12 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-i18n",
+        "name": "@aiao/rx-i18n",
         "notes": "依赖宿主 Intl 系列 API；小程序运行时不支持。静态目录模式不需要数据库。",
         "role": "capability",
         "slots": [],
@@ -2462,19 +2462,19 @@
       {
         "description": "客户端国际化的 Angular 原生响应式绑定，提供 useI18n() 与组件树注入。",
         "framework": "angular",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-i18n",
+            "name": "@aiao/rx-i18n",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-i18n-angular",
+        "name": "@aiao/rx-i18n-angular",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
@@ -2482,19 +2482,19 @@
       {
         "description": "客户端国际化的 React 原生响应式绑定，提供 useI18n() 与组件树注入。",
         "framework": "react",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-i18n",
+            "name": "@aiao/rx-i18n",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-i18n-react",
+        "name": "@aiao/rx-i18n-react",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
@@ -2502,27 +2502,27 @@
       {
         "description": "客户端国际化的 Vue 原生响应式绑定，提供 useI18n() 与组件树注入。",
         "framework": "vue",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-i18n",
+            "name": "@aiao/rx-i18n",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-i18n-vue",
+        "name": "@aiao/rx-i18n-vue",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "框架无关的 RxDB 实体模型核心库：从实体元数据（`EntityMetadata`）派生表单、详情页、可编辑表格与可视化查询构建器所需的全部纯逻辑，并配套 VTable 表格运行时基础设施。",
+        "description": "框架无关的 AiaoRX 实体模型核心库：从实体元数据（`EntityMetadata`）派生表单、详情页、可编辑表格与可视化查询构建器所需的全部纯逻辑，并配套 VTable 表格运行时基础设施。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs",
+        "homepage": "https://rx.aiao.io/docs",
         "hosts": [
           "browser",
           "node"
@@ -2530,19 +2530,19 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-i18n",
+            "name": "@aiao/rx-i18n",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-working-tree",
+            "name": "@aiao/rx-plugin-working-tree",
             "optional": true,
             "range": "workspace:^"
           },
@@ -2553,139 +2553,139 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-model",
+        "name": "@aiao/rx-model",
         "role": "model",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "@aiao/rxdb-model-angular",
+        "description": "@aiao/rx-model-angular",
         "framework": "angular",
-        "homepage": "https://rxdb.aiao.io/docs",
+        "homepage": "https://rx.aiao.io/docs",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-angular",
+            "name": "@aiao/rx-angular",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-i18n-angular",
+            "name": "@aiao/rx-i18n-angular",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-model",
+            "name": "@aiao/rx-model",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-history",
+            "name": "@aiao/rx-plugin-history",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-model-angular",
+        "name": "@aiao/rx-model-angular",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "@aiao/rxdb-model-react",
+        "description": "@aiao/rx-model-react",
         "framework": "react",
-        "homepage": "https://rxdb.aiao.io/docs",
+        "homepage": "https://rx.aiao.io/docs",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-i18n-react",
+            "name": "@aiao/rx-i18n-react",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-model",
+            "name": "@aiao/rx-model",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-history",
+            "name": "@aiao/rx-plugin-history",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-react",
+            "name": "@aiao/rx-react",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-model-react",
+        "name": "@aiao/rx-model-react",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "@aiao/rxdb-model-vue",
+        "description": "@aiao/rx-model-vue",
         "framework": "vue",
-        "homepage": "https://rxdb.aiao.io/docs",
+        "homepage": "https://rx.aiao.io/docs",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-i18n-vue",
+            "name": "@aiao/rx-i18n-vue",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-model",
+            "name": "@aiao/rx-model",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-history",
+            "name": "@aiao/rx-plugin-history",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-vue",
+            "name": "@aiao/rx-vue",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-model-vue",
+        "name": "@aiao/rx-model-vue",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
@@ -2693,7 +2693,7 @@
       {
         "description": "看板领域模型：Board / Column / Task 实体、排序域与跨列移动、删除级联、详情草稿、恢复编排等单人看板领域服务，附确定性种子（epic-011）。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser",
           "node"
@@ -2701,19 +2701,19 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-i18n",
+            "name": "@aiao/rx-i18n",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-plugin-search",
+            "name": "@aiao/rx-plugin-search",
             "optional": false,
             "range": "workspace:^"
           },
@@ -2724,15 +2724,15 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-board",
+        "name": "@aiao/rx-plugin-board",
         "role": "model",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "看板插件（rxdb-plugin-board）的 Angular 绑定：useBoard() 领域数据 signal 桥接与领域动作集合（epic-011 / US-539）。",
+        "description": "看板插件（rx-plugin-board）的 Angular 绑定：useBoard() 领域数据 signal 桥接与领域动作集合（epic-011 / US-539）。",
         "framework": "angular",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser",
           "node"
@@ -2740,26 +2740,26 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-board",
+            "name": "@aiao/rx-plugin-board",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-board-angular",
+        "name": "@aiao/rx-plugin-board-angular",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "看板插件（rxdb-plugin-board）的 React 绑定：useBoard() 领域数据 state 桥接与领域动作集合（epic-011 / US-539）。",
+        "description": "看板插件（rx-plugin-board）的 React 绑定：useBoard() 领域数据 state 桥接与领域动作集合（epic-011 / US-539）。",
         "framework": "react",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser",
           "node"
@@ -2767,26 +2767,26 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-board",
+            "name": "@aiao/rx-plugin-board",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-board-react",
+        "name": "@aiao/rx-plugin-board-react",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "看板插件（rxdb-plugin-board）的 Vue 绑定：useBoard() 领域数据 ref 桥接与领域动作集合（epic-011 / US-539）。",
+        "description": "看板插件（rx-plugin-board）的 Vue 绑定：useBoard() 领域数据 ref 桥接与领域动作集合（epic-011 / US-539）。",
         "framework": "vue",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser",
           "node"
@@ -2794,26 +2794,26 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-board",
+            "name": "@aiao/rx-plugin-board",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-board-vue",
+        "name": "@aiao/rx-plugin-board-vue",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "> Implements: [US-503 图数据插件](https://github.com/aiao-io/rxdb/blob/main/requirements/stories/plugin/US-503-graph-data.md)",
+        "description": "> Implements: [US-503 图数据插件](https://github.com/aiao-io/rx/blob/main/requirements/stories/plugin/US-503-graph-data.md)",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser",
           "node"
@@ -2821,19 +2821,19 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-client-generator",
+            "name": "@aiao/rx-client-generator",
             "optional": false,
             "range": "workspace:^"
           },
@@ -2844,10 +2844,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-graph",
+        "name": "@aiao/rx-plugin-graph",
         "plugin": {
-          "class": "RxDBPluginGraph",
-          "factory": "rxDBPluginGraph",
+          "class": "AiaoRxPluginGraph",
+          "factory": "aiaoRxPluginGraph",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -2855,9 +2855,9 @@
         "version": "0.0.29"
       },
       {
-        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rxdb/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
+        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser",
           "node"
@@ -2865,7 +2865,7 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
@@ -2876,10 +2876,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-history",
+        "name": "@aiao/rx-plugin-history",
         "plugin": {
-          "class": "RxDBPluginHistory",
-          "factory": "rxDBPluginHistory",
+          "class": "AiaoRxPluginHistory",
+          "factory": "aiaoRxPluginHistory",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -2899,15 +2899,15 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-p2p",
+        "name": "@aiao/rx-plugin-p2p",
         "plugin": {
-          "class": "RxDBPluginP2PFiles",
-          "factory": "rxDBPluginP2PFiles",
+          "class": "AiaoRxPluginP2PFiles",
+          "factory": "aiaoRxPluginP2PFiles",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -2915,9 +2915,9 @@
         "version": "0.0.29"
       },
       {
-        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rxdb/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
+        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser",
           "node"
@@ -2925,19 +2925,19 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-history",
+            "name": "@aiao/rx-plugin-history",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-sync",
+            "name": "@aiao/rx-plugin-sync",
             "optional": false,
             "range": "workspace:^"
           },
@@ -2948,10 +2948,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-querycache",
+        "name": "@aiao/rx-plugin-querycache",
         "plugin": {
-          "class": "RxDBPluginQueryCache",
-          "factory": "rxDBPluginQueryCache",
+          "class": "AiaoRxPluginQueryCache",
+          "factory": "aiaoRxPluginQueryCache",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -2959,9 +2959,9 @@
         "version": "0.0.29"
       },
       {
-        "description": "`@aiao/rxdb` 的会话录制回放插件，**默认不录**，由应用显式开始。它用 rrweb 录下页面 DOM，事件写进一个**独立的录制库**，被录的应用库里不多一行数据。回放时间轴上会标出工作树的 commit，点一下标记，就能把工作树恢复到那次提交。",
+        "description": "`@aiao/rx` 的会话录制回放插件，**默认不录**，由应用显式开始。它用 rrweb 录下页面 DOM，事件写进一个**独立的录制库**，被录的应用库里不多一行数据。回放时间轴上会标出工作树的 commit，点一下标记，就能把工作树恢复到那次提交。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser",
           "node"
@@ -2969,13 +2969,13 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-working-tree",
+            "name": "@aiao/rx-plugin-working-tree",
             "optional": true,
             "range": "workspace:^"
           },
@@ -2986,10 +2986,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-replay",
+        "name": "@aiao/rx-plugin-replay",
         "plugin": {
-          "class": "RxDBPluginReplay",
-          "factory": "rxDBPluginReplay",
+          "class": "AiaoRxPluginReplay",
+          "factory": "aiaoRxPluginReplay",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -2997,69 +2997,69 @@
         "version": "0.0.29"
       },
       {
-        "description": "@aiao/rxdb-plugin-replay-angular",
+        "description": "@aiao/rx-plugin-replay-angular",
         "framework": "angular",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-replay",
+            "name": "@aiao/rx-plugin-replay",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-replay-angular",
+        "name": "@aiao/rx-plugin-replay-angular",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "@aiao/rxdb-plugin-replay-react",
+        "description": "@aiao/rx-plugin-replay-react",
         "framework": "react",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-replay",
+            "name": "@aiao/rx-plugin-replay",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-replay-react",
+        "name": "@aiao/rx-plugin-replay-react",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "@aiao/rxdb-plugin-replay-vue",
+        "description": "@aiao/rx-plugin-replay-vue",
         "framework": "vue",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-replay",
+            "name": "@aiao/rx-plugin-replay",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-replay-vue",
+        "name": "@aiao/rx-plugin-replay-vue",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "`@aiao/rxdb` 的全局搜索插件。为标注 `searchable: true` 字段的 collection 提供响应式全文检索，SQLite 走 FTS5，PGlite 走 `tsvector` / GIN。",
+        "description": "`@aiao/rx` 的全局搜索插件。为标注 `searchable: true` 字段的 collection 提供响应式全文检索，SQLite 走 FTS5，PGlite 走 `tsvector` / GIN。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser",
           "node"
@@ -3067,25 +3067,25 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-adapter-pglite",
+            "name": "@aiao/rx-adapter-pglite",
             "optional": true,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-wasm",
+            "name": "@aiao/rx-adapter-sqlite-wasm",
             "optional": true,
             "range": "workspace:^"
           },
@@ -3096,10 +3096,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-search",
+        "name": "@aiao/rx-plugin-search",
         "plugin": {
-          "class": "RxDBPluginSearch",
-          "factory": "rxDBPluginSearch",
+          "class": "AiaoRxPluginSearch",
+          "factory": "aiaoRxPluginSearch",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -3107,87 +3107,87 @@
         "version": "0.0.29"
       },
       {
-        "description": "@aiao/rxdb-plugin-search-angular",
+        "description": "@aiao/rx-plugin-search-angular",
         "framework": "angular",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-search",
+            "name": "@aiao/rx-plugin-search",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-search-angular",
+        "name": "@aiao/rx-plugin-search-angular",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "@aiao/rxdb-plugin-search-react",
+        "description": "@aiao/rx-plugin-search-react",
         "framework": "react",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-search",
+            "name": "@aiao/rx-plugin-search",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-search-react",
+        "name": "@aiao/rx-plugin-search-react",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "@aiao/rxdb-plugin-search-vue",
+        "description": "@aiao/rx-plugin-search-vue",
         "framework": "vue",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-search",
+            "name": "@aiao/rx-plugin-search",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-search-vue",
+        "name": "@aiao/rx-plugin-search-vue",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "@aiao/rxdb-plugin-storage",
+        "description": "@aiao/rx-plugin-storage",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser",
           "node"
@@ -3195,19 +3195,19 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-adapter-sqlite-core",
+            "name": "@aiao/rx-adapter-sqlite-core",
             "optional": true,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-devtools",
+            "name": "@aiao/rx-devtools",
             "optional": true,
             "range": "workspace:^"
           },
@@ -3218,10 +3218,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-storage",
+        "name": "@aiao/rx-plugin-storage",
         "plugin": {
-          "class": "RxDBPluginStorage",
-          "factory": "rxDBPluginStorage",
+          "class": "AiaoRxPluginStorage",
+          "factory": "aiaoRxPluginStorage",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -3229,9 +3229,9 @@
         "version": "0.0.29"
       },
       {
-        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rxdb/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
+        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser",
           "node"
@@ -3239,13 +3239,13 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-history",
+            "name": "@aiao/rx-plugin-history",
             "optional": false,
             "range": "workspace:^"
           },
@@ -3256,10 +3256,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-sync",
+        "name": "@aiao/rx-plugin-sync",
         "plugin": {
-          "class": "RxDBPluginSync",
-          "factory": "rxDBPluginSync",
+          "class": "AiaoRxPluginSync",
+          "factory": "aiaoRxPluginSync",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -3267,9 +3267,9 @@
         "version": "0.0.29"
       },
       {
-        "description": "> Implements: [US-025 核心插件化拆分](https://github.com/aiao-io/rxdb/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
+        "description": "> Implements: [US-025 核心插件化拆分](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser",
           "node"
@@ -3277,13 +3277,13 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-client-generator",
+            "name": "@aiao/rx-client-generator",
             "optional": false,
             "range": "workspace:^"
           },
@@ -3294,10 +3294,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-tree",
+        "name": "@aiao/rx-plugin-tree",
         "plugin": {
-          "class": "RxDBPluginTree",
-          "factory": "rxDBPluginTree",
+          "class": "AiaoRxPluginTree",
+          "factory": "aiaoRxPluginTree",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -3305,105 +3305,105 @@
         "version": "0.0.29"
       },
       {
-        "description": "@aiao/rxdb-plugin-tree-angular",
+        "description": "@aiao/rx-plugin-tree-angular",
         "framework": "angular",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-angular",
+            "name": "@aiao/rx-angular",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-tree",
+            "name": "@aiao/rx-plugin-tree",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-tree-angular",
+        "name": "@aiao/rx-plugin-tree-angular",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "@aiao/rxdb-plugin-tree-react",
+        "description": "@aiao/rx-plugin-tree-react",
         "framework": "react",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-tree",
+            "name": "@aiao/rx-plugin-tree",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-react",
+            "name": "@aiao/rx-react",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-tree-react",
+        "name": "@aiao/rx-plugin-tree-react",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "@aiao/rxdb-plugin-tree-vue",
+        "description": "@aiao/rx-plugin-tree-vue",
         "framework": "vue",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-tree",
+            "name": "@aiao/rx-plugin-tree",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-vue",
+            "name": "@aiao/rx-vue",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-tree-vue",
+        "name": "@aiao/rx-plugin-tree-vue",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "RxDB 本地工作树与提交历史插件：把「未提交的改动」与「提交历史」作为一等概念加进 `@aiao/rxdb`。",
+        "description": "AiaoRX 本地工作树与提交历史插件：把「未提交的改动」与「提交历史」作为一等概念加进 `@aiao/rx`。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/getting-started",
+        "homepage": "https://rx.aiao.io/docs/getting-started",
         "hosts": [
           "browser",
           "node"
@@ -3411,13 +3411,13 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "dependencies",
-            "name": "@aiao/rxdb-plugin-history",
+            "name": "@aiao/rx-plugin-history",
             "optional": false,
             "range": "workspace:^"
           },
@@ -3428,10 +3428,10 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-working-tree",
+        "name": "@aiao/rx-plugin-working-tree",
         "plugin": {
-          "class": "RxDBPluginWorkingTree",
-          "factory": "rxDBPluginWorkingTree",
+          "class": "AiaoRxPluginWorkingTree",
+          "factory": "aiaoRxPluginWorkingTree",
           "source": "src/plugin.ts"
         },
         "role": "plugin",
@@ -3439,112 +3439,112 @@
         "version": "0.0.29"
       },
       {
-        "description": "@aiao/rxdb-plugin-working-tree-angular",
+        "description": "@aiao/rx-plugin-working-tree-angular",
         "framework": "angular",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-angular",
+            "name": "@aiao/rx-angular",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-working-tree",
+            "name": "@aiao/rx-plugin-working-tree",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-working-tree-angular",
+        "name": "@aiao/rx-plugin-working-tree-angular",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "@aiao/rxdb-plugin-working-tree-react",
+        "description": "@aiao/rx-plugin-working-tree-react",
         "framework": "react",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-working-tree",
+            "name": "@aiao/rx-plugin-working-tree",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-react",
+            "name": "@aiao/rx-react",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-working-tree-react",
+        "name": "@aiao/rx-plugin-working-tree-react",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "@aiao/rxdb-plugin-working-tree-vue",
+        "description": "@aiao/rx-plugin-working-tree-vue",
         "framework": "vue",
-        "homepage": "https://rxdb.aiao.io/docs/plugins",
+        "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-working-tree",
+            "name": "@aiao/rx-plugin-working-tree",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-vue",
+            "name": "@aiao/rx-vue",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-working-tree-vue",
+        "name": "@aiao/rx-plugin-working-tree-vue",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "RxDB Workspace 插件为**尚未入库的 NEW 实体草稿**提供本地恢复能力：草稿保存在内存和 IndexedDB 中，并通过 BroadcastChannel 同步同源标签页。刷新或重开页面后，草稿会自动恢复，可继续编辑、保存或丢弃。",
+        "description": "AiaoRX Workspace 插件为**尚未入库的 NEW 实体草稿**提供本地恢复能力：草稿保存在内存和 IndexedDB 中，并通过 BroadcastChannel 同步同源标签页。刷新或重开页面后，草稿会自动恢复，可继续编辑、保存或丢弃。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/collaboration",
+        "homepage": "https://rx.aiao.io/docs/collaboration",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
@@ -3555,33 +3555,33 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-plugin-workspace",
+        "name": "@aiao/rx-plugin-workspace",
         "plugin": {
-          "class": "RxDBPluginWorkspace",
-          "factory": "rxDBPluginWorkspace",
-          "source": "src/RxDBPluginWorkspace.ts"
+          "class": "AiaoRxPluginWorkspace",
+          "factory": "aiaoRxPluginWorkspace",
+          "source": "src/AiaoRxPluginWorkspace.ts"
         },
         "role": "plugin",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "`@aiao/rxdb-react` 把 `@aiao/rxdb` 的响应式仓库查询接入 React 19。",
+        "description": "`@aiao/rx-react` 把 `@aiao/rx` 的响应式仓库查询接入 React 19。",
         "framework": "react",
-        "homepage": "https://rxdb.aiao.io/docs/frameworks/react",
+        "homepage": "https://rx.aiao.io/docs/frameworks/react",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-graph",
+            "name": "@aiao/rx-plugin-graph",
             "optional": false,
             "range": "workspace:^"
           },
@@ -3592,7 +3592,7 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-react",
+        "name": "@aiao/rx-react",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
@@ -3600,7 +3600,7 @@
       {
         "description": "**实验性。** 给 Taro 4.3（vite 编译器）项目一行接入",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/adapters",
+        "homepage": "https://rx.aiao.io/docs/adapters",
         "hosts": [
           "node",
           "miniprogram"
@@ -3608,20 +3608,20 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-adapter-miniprogram",
+            "name": "@aiao/rx-adapter-miniprogram",
             "optional": false,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-taro",
+        "name": "@aiao/rx-taro",
         "role": "tool",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "RxDB 测试资源包，集中放测试实体、跨 adapter 契约套件、跨框架行为夹具和可复用的测试辅助函数。",
+        "description": "AiaoRX 测试资源包，集中放测试实体、跨 adapter 契约套件、跨框架行为夹具和可复用的测试辅助函数。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/frameworks",
+        "homepage": "https://rx.aiao.io/docs/frameworks",
         "hosts": [
           "browser",
           "node"
@@ -3629,39 +3629,39 @@
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-tree",
+            "name": "@aiao/rx-plugin-tree",
             "optional": true,
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-test",
+        "name": "@aiao/rx-test",
         "role": "tool",
         "slots": [],
         "version": "0.0.29"
       },
       {
-        "description": "`@aiao/rxdb-vue` 把 `@aiao/rxdb` 的实时查询接入 Vue 3 Composition API。该包提供依赖注入、响应式查询 hooks 和游标无限滚动，不包含 UI 组件。",
+        "description": "`@aiao/rx-vue` 把 `@aiao/rx` 的实时查询接入 Vue 3 Composition API。该包提供依赖注入、响应式查询 hooks 和游标无限滚动，不包含 UI 组件。",
         "framework": "vue",
-        "homepage": "https://rxdb.aiao.io/docs/frameworks/vue",
+        "homepage": "https://rx.aiao.io/docs/frameworks/vue",
         "hosts": [
           "browser"
         ],
         "implementationDependencies": [
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb",
+            "name": "@aiao/rx",
             "optional": false,
             "range": "workspace:^"
           },
           {
             "kind": "peerDependencies",
-            "name": "@aiao/rxdb-plugin-graph",
+            "name": "@aiao/rx-plugin-graph",
             "optional": false,
             "range": "workspace:^"
           },
@@ -3672,7 +3672,7 @@
             "range": "workspace:^"
           }
         ],
-        "name": "@aiao/rxdb-vue",
+        "name": "@aiao/rx-vue",
         "role": "binding",
         "slots": [],
         "version": "0.0.29"
@@ -3680,7 +3680,7 @@
       {
         "description": "Aiao 项目通用工具库，提供常用的工具函数。",
         "framework": null,
-        "homepage": "https://rxdb.aiao.io/docs/",
+        "homepage": "https://rx.aiao.io/docs/",
         "hosts": [
           "browser",
           "node",
@@ -3700,13 +3700,13 @@
         "description": "angular",
         "id": "binding-angular",
         "packages": [
-          "@aiao/rxdb",
-          "@aiao/rxdb-adapter-wa-sqlite",
-          "@aiao/rxdb-angular"
+          "@aiao/rx",
+          "@aiao/rx-adapter-wa-sqlite",
+          "@aiao/rx-angular"
         ],
         "plugins": [],
         "slots": {
-          "local": "@aiao/rxdb-adapter-wa-sqlite"
+          "local": "@aiao/rx-adapter-wa-sqlite"
         },
         "timing": [
           "use-before-connect"
@@ -3716,13 +3716,13 @@
         "description": "react",
         "id": "binding-react",
         "packages": [
-          "@aiao/rxdb",
-          "@aiao/rxdb-adapter-wa-sqlite",
-          "@aiao/rxdb-react"
+          "@aiao/rx",
+          "@aiao/rx-adapter-wa-sqlite",
+          "@aiao/rx-react"
         ],
         "plugins": [],
         "slots": {
-          "local": "@aiao/rxdb-adapter-wa-sqlite"
+          "local": "@aiao/rx-adapter-wa-sqlite"
         },
         "timing": [
           "use-before-connect"
@@ -3732,13 +3732,13 @@
         "description": "vue",
         "id": "binding-vue",
         "packages": [
-          "@aiao/rxdb",
-          "@aiao/rxdb-adapter-wa-sqlite",
-          "@aiao/rxdb-vue"
+          "@aiao/rx",
+          "@aiao/rx-adapter-wa-sqlite",
+          "@aiao/rx-vue"
         ],
         "plugins": [],
         "slots": {
-          "local": "@aiao/rxdb-adapter-wa-sqlite"
+          "local": "@aiao/rx-adapter-wa-sqlite"
         },
         "timing": [
           "use-before-connect"
@@ -3758,20 +3758,20 @@
         "description": "图插件",
         "id": "graph",
         "packages": [
-          "@aiao/rxdb",
-          "@aiao/rxdb-adapter-wa-sqlite",
-          "@aiao/rxdb-plugin-graph"
+          "@aiao/rx",
+          "@aiao/rx-adapter-wa-sqlite",
+          "@aiao/rx-plugin-graph"
         ],
         "plugins": [
           {
-            "factory": "rxDBPluginGraph",
+            "factory": "aiaoRxPluginGraph",
             "id": "graph",
             "inject": [],
-            "name": "@aiao/rxdb-plugin-graph"
+            "name": "@aiao/rx-plugin-graph"
           }
         ],
         "slots": {
-          "local": "@aiao/rxdb-adapter-wa-sqlite"
+          "local": "@aiao/rx-adapter-wa-sqlite"
         },
         "timing": [
           "use-before-init"
@@ -3781,38 +3781,38 @@
         "description": "HTTP QueryCache",
         "id": "http-querycache",
         "packages": [
-          "@aiao/rxdb",
-          "@aiao/rxdb-adapter-http",
-          "@aiao/rxdb-adapter-wa-sqlite",
-          "@aiao/rxdb-plugin-history",
-          "@aiao/rxdb-plugin-querycache",
-          "@aiao/rxdb-plugin-sync"
+          "@aiao/rx",
+          "@aiao/rx-adapter-http",
+          "@aiao/rx-adapter-wa-sqlite",
+          "@aiao/rx-plugin-history",
+          "@aiao/rx-plugin-querycache",
+          "@aiao/rx-plugin-sync"
         ],
         "plugins": [
           {
-            "factory": "rxDBPluginHistory",
+            "factory": "aiaoRxPluginHistory",
             "id": "history",
             "inject": [],
-            "name": "@aiao/rxdb-plugin-history"
+            "name": "@aiao/rx-plugin-history"
           },
           {
-            "factory": "rxDBPluginQueryCache",
+            "factory": "aiaoRxPluginQueryCache",
             "id": "queryCache",
             "inject": [],
-            "name": "@aiao/rxdb-plugin-querycache"
+            "name": "@aiao/rx-plugin-querycache"
           },
           {
-            "factory": "rxDBPluginSync",
+            "factory": "aiaoRxPluginSync",
             "id": "sync",
             "inject": [
               "plugin:history"
             ],
-            "name": "@aiao/rxdb-plugin-sync"
+            "name": "@aiao/rx-plugin-sync"
           }
         ],
         "slots": {
-          "local": "@aiao/rxdb-adapter-wa-sqlite",
-          "remote": "@aiao/rxdb-adapter-http"
+          "local": "@aiao/rx-adapter-wa-sqlite",
+          "remote": "@aiao/rx-adapter-http"
         },
         "timing": [
           "use-before-connect"
@@ -3822,12 +3822,12 @@
         "description": "纯本地",
         "id": "local",
         "packages": [
-          "@aiao/rxdb",
-          "@aiao/rxdb-adapter-pglite"
+          "@aiao/rx",
+          "@aiao/rx-adapter-pglite"
         ],
         "plugins": [],
         "slots": {
-          "local": "@aiao/rxdb-adapter-pglite"
+          "local": "@aiao/rx-adapter-pglite"
         },
         "timing": [
           "use-before-connect"
@@ -3837,31 +3837,31 @@
         "description": "双向同步",
         "id": "supabase",
         "packages": [
-          "@aiao/rxdb",
-          "@aiao/rxdb-adapter-supabase",
-          "@aiao/rxdb-adapter-wa-sqlite",
-          "@aiao/rxdb-plugin-history",
-          "@aiao/rxdb-plugin-sync"
+          "@aiao/rx",
+          "@aiao/rx-adapter-supabase",
+          "@aiao/rx-adapter-wa-sqlite",
+          "@aiao/rx-plugin-history",
+          "@aiao/rx-plugin-sync"
         ],
         "plugins": [
           {
-            "factory": "rxDBPluginHistory",
+            "factory": "aiaoRxPluginHistory",
             "id": "history",
             "inject": [],
-            "name": "@aiao/rxdb-plugin-history"
+            "name": "@aiao/rx-plugin-history"
           },
           {
-            "factory": "rxDBPluginSync",
+            "factory": "aiaoRxPluginSync",
             "id": "sync",
             "inject": [
               "plugin:history"
             ],
-            "name": "@aiao/rxdb-plugin-sync"
+            "name": "@aiao/rx-plugin-sync"
           }
         ],
         "slots": {
-          "local": "@aiao/rxdb-adapter-wa-sqlite",
-          "remote": "@aiao/rxdb-adapter-supabase"
+          "local": "@aiao/rx-adapter-wa-sqlite",
+          "remote": "@aiao/rx-adapter-supabase"
         },
         "timing": [
           "use-before-connect"
@@ -3871,20 +3871,20 @@
         "description": "树插件",
         "id": "tree",
         "packages": [
-          "@aiao/rxdb",
-          "@aiao/rxdb-adapter-wa-sqlite",
-          "@aiao/rxdb-plugin-tree"
+          "@aiao/rx",
+          "@aiao/rx-adapter-wa-sqlite",
+          "@aiao/rx-plugin-tree"
         ],
         "plugins": [
           {
-            "factory": "rxDBPluginTree",
+            "factory": "aiaoRxPluginTree",
             "id": "tree",
             "inject": [],
-            "name": "@aiao/rxdb-plugin-tree"
+            "name": "@aiao/rx-plugin-tree"
           }
         ],
         "slots": {
-          "local": "@aiao/rxdb-adapter-wa-sqlite"
+          "local": "@aiao/rx-adapter-wa-sqlite"
         },
         "timing": [
           "use-before-init"
@@ -3892,7 +3892,7 @@
       }
     ]
   },
-  "digest": "904466e397ced831528375860a893ab19611cd6f8aed1e154059d7ba5b9715ff",
+  "digest": "2bdf8f8e00f82f20f7bfc92fddece512917f474fdea2f5a023b3fdc9e2c446ee",
   "sample": {
     "compilerOptions": {
       "experimentalDecorators": true,
@@ -3907,8 +3907,8 @@
       ]
     },
     "devInstall": "pnpm add -D typescript@~6.0.3 @types/node@^26.6.12 @types/emscripten@^1.41.6",
-    "install": "pnpm add @aiao/rxdb@^0.0.28 @aiao/rxdb-adapter-pglite@^0.0.28 @aiao/rxdb-plugin-history@^0.0.28",
-    "source": "import { Entity, EntityBase, PropertyType, RxDB, SyncType } from '@aiao/rxdb';\nimport { RxDBAdapterPGlite } from '@aiao/rxdb-adapter-pglite';\nimport { rxDBPluginHistory } from '@aiao/rxdb-plugin-history';\nimport assert from 'node:assert/strict';\n\n@Entity({\n  name: 'AiNote',\n  namespace: 'ai_example',\n  tableName: 'notes',\n  log: false,\n  properties: [{ name: 'label', type: PropertyType.string, required: true }]\n})\nexport class Note extends EntityBase {\n  label!: string;\n}\n\nconst database = new RxDB({\n  dbName: 'aiao-ai-local',\n  context: { userId: 'ai-example' },\n  entities: [Note],\n  sync: { local: { adapter: 'pglite' }, type: SyncType.None }\n});\n\ndatabase.use(rxDBPluginHistory);\ndatabase.adapter('pglite', async db => new RxDBAdapterPGlite(db, { store: 'memory' }));\n\ntry {\n  const adapter = await database.connect('pglite');\n  assert.ok(adapter instanceof RxDBAdapterPGlite);\n  await adapter.transaction(async executor => {\n    const repository = executor.getRepository(Note);\n    const draft = database.entityManager.instantiate(Note);\n    draft.label = 'created';\n    const created = await repository.create(draft);\n    const query = { where: { combinator: 'and' as const, rules: [] } };\n    const rows = await repository.find(query);\n    assert.equal(rows.length, 1);\n    assert.equal(rows[0]?.label, 'created');\n    await repository.update(created, { label: 'updated' });\n    assert.equal((await repository.find(query))[0]?.label, 'updated');\n    await repository.remove(created);\n    assert.equal((await repository.find(query)).length, 0);\n  });\n  console.log('✅ 离线样例：初始化、CRUD 与事务执行器全部通过');\n} finally {\n  await database.disconnectAll();\n}\n"
+    "install": "pnpm add @aiao/rx@^0.0.28 @aiao/rx-adapter-pglite@^0.0.28 @aiao/rx-plugin-history@^0.0.28",
+    "source": "import { AiaoRx, Entity, EntityBase, PropertyType, SyncType } from '@aiao/rx';\nimport { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';\nimport { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';\nimport assert from 'node:assert/strict';\n\n@Entity({\n  name: 'AiNote',\n  namespace: 'ai_example',\n  tableName: 'notes',\n  log: false,\n  properties: [{ name: 'label', type: PropertyType.string, required: true }]\n})\nexport class Note extends EntityBase {\n  label!: string;\n}\n\nconst database = new AiaoRx({\n  dbName: 'aiao-ai-local',\n  context: { userId: 'ai-example' },\n  entities: [Note],\n  sync: { local: { adapter: 'pglite' }, type: SyncType.None }\n});\n\ndatabase.use(aiaoRxPluginHistory);\ndatabase.adapter('pglite', async db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));\n\ntry {\n  const adapter = await database.connect('pglite');\n  assert.ok(adapter instanceof AiaoRxAdapterPGlite);\n  await adapter.transaction(async executor => {\n    const repository = executor.getRepository(Note);\n    const draft = database.entityManager.instantiate(Note);\n    draft.label = 'created';\n    const created = await repository.create(draft);\n    const query = { where: { combinator: 'and' as const, rules: [] } };\n    const rows = await repository.find(query);\n    assert.equal(rows.length, 1);\n    assert.equal(rows[0]?.label, 'created');\n    await repository.update(created, { label: 'updated' });\n    assert.equal((await repository.find(query))[0]?.label, 'updated');\n    await repository.remove(created);\n    assert.equal((await repository.find(query)).length, 0);\n  });\n  console.log('✅ 离线样例：初始化、CRUD 与事务执行器全部通过');\n} finally {\n  await database.disconnectAll();\n}\n"
   },
   "schemaVersion": 1,
   "version": "v0.0.28"

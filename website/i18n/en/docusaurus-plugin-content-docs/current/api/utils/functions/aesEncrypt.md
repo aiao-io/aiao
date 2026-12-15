@@ -8,15 +8,15 @@ function aesEncrypt(text): Promise<{
 }>;
 ```
 
-Defined in: [packages/utils/src/crypto/aesEncrypt.ts:27](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/crypto/aesEncrypt.ts#L27)
+Defined in: [utils/src/crypto/aesEncrypt.ts:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/crypto/aesEncrypt.ts#L27)
 
-AES encryption
+AES 加密
 
 ## Parameters
 
-| Parameter | Type     | Description   |
-| --------- | -------- | ------------- |
-| `text`    | `string` | The plaintext |
+| Parameter | Type     | Description |
+| --------- | -------- | ----------- |
+| `text`    | `string` | 明文        |
 
 ## Returns
 
@@ -26,4 +26,4 @@ AES encryption
 `key`: `string`;
 \}&gt;
 
-The encryption result. The returned key must be stored separately from the ciphertext and protected independently
+加密结果。返回的 key 必须与密文分开存储并独立保护

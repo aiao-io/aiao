@@ -4,52 +4,52 @@
 function flatten<T>(array): T[];
 ```
 
-Defined in: [packages/utils/src/array/flatten.ts:24](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/array/flatten.ts#L24)
+Defined in: [utils/src/array/flatten.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/array/flatten.ts#L24)
 
-Flattens an array one level deep
-Only directly nested array elements are handled; no deep flattening
+将嵌套一层的数组扁平化为一维数组
+仅处理数组中的直接嵌套数组元素，不进行深度扁平化
 
 ## Type Parameters
 
-| Type Parameter                    | Description                         |
-| --------------------------------- | ----------------------------------- |
-| <a id="type-parameter-t"></a> `T` | The base type of the array elements |
+| Type Parameter                    | Description        |
+| --------------------------------- | ------------------ |
+| <a id="type-parameter-t"></a> `T` | 数组元素的基础类型 |
 
 ## Parameters
 
-| Parameter | Type             | Description                                                              |
-| --------- | ---------------- | ------------------------------------------------------------------------ |
-| `array`   | (`T` \| `T`[])[] | Input array containing base-type elements and/or one-level nested arrays |
+| Parameter | Type             | Description                                   |
+| --------- | ---------------- | --------------------------------------------- |
+| `array`   | (`T` \| `T`[])[] | 输入数组，包含基础类型元素和/或嵌套一层的数组 |
 
 ## Returns
 
 `T`[]
 
-A new flattened array; all elements are of the base type T
+扁平化后的新数组，所有元素均为基础类型T
 
 ## Examples
 
 ```ts
 flatten([1, [2, 3], 4]);
-// returns [1, 2, 3, 4]
+// 返回 [1, 2, 3, 4]
 ```
 
 ```ts
 flatten(['a', ['b', ['c']], 'd']);
-// returns ['a', 'b', ['c'], 'd'] (flattens one level only, keeping the deeper nested array)
+// 返回 ['a', 'b', ['c'], 'd'] (仅扁平化一层，保留深层嵌套数组)
 ```
 
 ```ts
-flatten([[], [1, 2], 3]); // returns [1, 2, 3] (empty arrays are handled)
+flatten([[], [1, 2], 3]); // 返回 [1, 2, 3] (处理空数组)
 ```
 
 ```ts
-flatten([1, 2, 3]); // returns [1, 2, 3] (returns the original elements when nothing is nested)
+flatten([1, 2, 3]); // 返回 [1, 2, 3] (无嵌套数组时返回原数组元素)
 ```
 
 ```ts
-flatten([]); // returns [] (empty input array)
-**Note:** unlike flattenDeep: this function flattens one level only, while flattenDeep recursively flattens all levels
-**Note:** the function returns a new array and does not modify the input array
-**Note:** non-array elements are included in the result directly
+flatten([]); // 返回 [] (空输入数组)
+**注意：** 与flattenDeep的区别：此函数仅扁平化一层，而flattenDeep会递归扁平化所有层级
+**注意：** 函数返回新数组，不会修改原输入数组
+**注意：** 非数组元素会被直接包含在结果中
 ```

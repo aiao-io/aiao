@@ -4,60 +4,60 @@
 function difference<T>(array1, array2): T[];
 ```
 
-Defined in: [packages/utils/src/array/difference.ts:30](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/array/difference.ts#L30)
+Defined in: [utils/src/array/difference.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/array/difference.ts#L30)
 
-Computes the difference of two arrays, returning elements present only in the first array and not in the second
-Elements are compared with strict equality (===), so objects are equal only when they are the same reference
-The result preserves the order of appearance in the original array
+计算两个数组的差异，返回仅存在于第一个数组中且不在第二个数组中的元素
+元素比较使用严格相等运算符 (===)，因此对象仅在引用相同时被视为相等
+结果数组保留元素在原数组中的出现顺序
 
 ## Type Parameters
 
-| Type Parameter                    | Description              |
-| --------------------------------- | ------------------------ |
-| <a id="type-parameter-t"></a> `T` | The array element's type |
+| Type Parameter                    | Description    |
+| --------------------------------- | -------------- |
+| <a id="type-parameter-t"></a> `T` | 数组元素的类型 |
 
 ## Parameters
 
-| Parameter | Type  | Description                                               |
-| --------- | ----- | --------------------------------------------------------- |
-| `array1`  | `T`[] | Source array from which the differing elements are taken  |
-| `array2`  | `T`[] | Comparison array used to decide which elements to exclude |
+| Parameter | Type  | Description                        |
+| --------- | ----- | ---------------------------------- |
+| `array1`  | `T`[] | 源数组，从中筛选差异元素           |
+| `array2`  | `T`[] | 比较数组，用于判断元素是否应被排除 |
 
 ## Returns
 
 `T`[]
 
-A new array containing all elements present only in array1 (original order preserved)
+新数组，包含所有仅存在于 array1 中的元素（保留原顺序）
 
 ## Examples
 
 ```ts
 difference([0, 1, 2], [2, 3, 4]);
-// returns [0, 1] (primitive comparison)
+// 返回 [0, 1]（基础类型比较）
 ```
 
 ```ts
 difference(['a', 'b', 'c'], ['b', 'd']);
-// returns ['a', 'c'] (string comparison)
+// 返回 ['a', 'c']（字符串比较）
 ```
 
 ```ts
 difference([1, 2, 2, 3], [2]);
-// returns [1, 3] (duplicates in array1 that are excluded are deduplicated automatically)
+// 返回 [1, 3]（自动去重 array1 中被排除的重复元素）
 ```
 
 ```ts
-difference([], [1, 2]); // returns [] (empty source array)
+difference([], [1, 2]); // 返回 []（源数组为空）
 ```
 
 ```ts
-difference([1, 2], []); // returns [1, 2] (empty comparison array)
+difference([1, 2], []); // 返回 [1, 2]（比较数组为空）
 ```
 
 ```ts
 difference([{ id: 1 }], [{ id: 1 }]);
-// returns [{ id: 1 }] (different object references count as different elements)
-**Note:** implemented with Array.prototype.includes, so comparison uses strict equality (===)
-**Note:** the result never contains elements of array1 that also exist in array2, even when they appear multiple times
-**Warning:** no deep object comparison; only reference identity is compared
+// 返回 [{ id: 1 }]（对象引用不同，视为不同元素）
+**注意：** 使用 Array.prototype.includes 实现，因此比较使用严格相等 (===)
+**注意：** 结果数组中不会包含 array1 中重复出现但也存在于 array2 中的元素
+**警告：** 不支持对象的深度比较，仅比较引用是否相同
 ```

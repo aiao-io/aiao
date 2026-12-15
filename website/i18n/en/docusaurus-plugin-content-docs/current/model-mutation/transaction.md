@@ -1,11 +1,11 @@
 # Transaction events
 
-This page describes the transaction event mechanism in the current implementation. It is not an invitation to depend on a public `rxdb.transaction(...)` API from business code.
+This page describes the transaction event mechanism in the current implementation. It is not an invitation to depend on a public `rx.transaction(...)` API from business code.
 
 ## Summary
 
 - Transactions are primarily the adapter's responsibility
-- The RxDB core adds a layer of event buffering on top
+- The AiaoRX core adds a layer of event buffering on top
 - During a transaction, non-transaction events go into a buffer queue
 - After `COMMIT` they are dispatched in their original order
 - After `ROLLBACK` the buffered events are dropped
@@ -36,7 +36,7 @@ flowchart TD
 
 ## Current core logic
 
-The decision inside `RxDB.dispatchEvent()` is:
+The decision inside `AiaoRx.dispatchEvent()` is:
 
 ```ts
 if (this.#transaction_event_pending && isTransactionEvent(event) === false) {
@@ -79,12 +79,12 @@ Adapter-level transaction control is a lower-level capability and should not be 
 Adapter `transaction()` / `runInTransaction()` callbacks now receive a `TransactionExecutor`, not a bare client:
 
 ```typescript
-import type { TransactionExecutor } from '@aiao/rxdb';
+import type { TransactionExecutor } from '@aiao/rx';
 
 await adapter.transaction(async (executor: TransactionExecutor) => {
   const repo = executor.getRepository(Todo);
   // Repositories accept entity instances, not plain objects
-  await repo.create(rxdb.entityManager.instantiate(Todo, { title: 'inside tx' }));
+  await repo.create(rx.entityManager.instantiate(Todo, { title: 'inside tx' }));
 
   // Nested inner work reuses the current executor
   await executor.run(async inner => inner.getRepository(Todo).count());

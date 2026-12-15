@@ -1,17 +1,17 @@
-# 后台外壳（rxdb-admin）
+# 后台外壳（rx-admin）
 
-`@aiao/rxdb-admin` 系列是**后台管理的外壳层**：布局（侧栏 / 顶栏 / 页签栏 / 页脚 / 状态栏）、偏好抽屉、主题、快捷键、命令面板、锁屏、水印、时区与语言切换，一次实现，Angular / React / Vue 三端 DOM 契约一致。它和 [实体模型（rxdb-model）](../entity-model/README.md) 配合：外壳管"壳"，模型管"页面里的实体列表 / 详情 / 表单"。
+`@aiao/rx-admin` 系列是**后台管理的外壳层**：布局（侧栏 / 顶栏 / 页签栏 / 页脚 / 状态栏）、偏好抽屉、主题、快捷键、命令面板、锁屏、水印、时区与语言切换，一次实现，Angular / React / Vue 三端 DOM 契约一致。它和 [实体模型（rx-model）](../entity-model/README.md) 配合：外壳管"壳"，模型管"页面里的实体列表 / 详情 / 表单"。
 
 核心库零框架依赖，与路由库无关——应用只负责把当前地址告诉外壳、在 `navigate` 回调里跳转。三端壳只做渲染。
 
 ## 包结构
 
-| 包                         | 说明                                                                                                     |
-| -------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `@aiao/rxdb-admin`         | 框架无关核心：偏好 schema 与存储、主题、布局推导、页签、快捷键、命令面板、锁屏、水印、时区、外壳文案目录 |
-| `@aiao/rxdb-admin-angular` | Angular 壳：`AdminLayoutComponent`、偏好抽屉、命令面板、锁屏等独立组件                                   |
-| `@aiao/rxdb-admin-react`   | React 壳：`AdminLayout`、`AdminShellProvider` 与 hooks                                                   |
-| `@aiao/rxdb-admin-vue`     | Vue 3 壳：`AdminLayout`、`AdminShellProvider` 与 composables                                             |
+| 包                       | 说明                                                                                                     |
+| ------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `@aiao/rx-admin`         | 框架无关核心：偏好 schema 与存储、主题、布局推导、页签、快捷键、命令面板、锁屏、水印、时区、外壳文案目录 |
+| `@aiao/rx-admin-angular` | Angular 壳：`AdminLayoutComponent`、偏好抽屉、命令面板、锁屏等独立组件                                   |
+| `@aiao/rx-admin-react`   | React 壳：`AdminLayout`、`AdminShellProvider` 与 hooks                                                   |
+| `@aiao/rx-admin-vue`     | Vue 3 壳：`AdminLayout`、`AdminShellProvider` 与 composables                                             |
 
 ## 接入状态
 
@@ -40,4 +40,4 @@
 
 ## 参考实现
 
-仓库里的 `rxdb-admin-template/apps/{angular,react,vue}` 提供三端完整接入（菜单、实体计数徽标、命令面板里的全文搜索来源、"每页条数"扩展、旧存储键迁移）。开发端口分别为 4207、4206、4208；各模板的 `-e2e` 项目复用 `rxdb-admin-template/apps/react-e2e/src` 中的端到端与无障碍场景，验证各自的生产构建。
+仓库里的 `rx-admin-template/apps/{angular,react,vue}` 提供三端完整接入（菜单、实体计数徽标、命令面板里的全文搜索来源、"每页条数"扩展、旧存储键迁移）。开发端口分别为 4207、4206、4208；各模板的 `-e2e` 项目复用 `rx-admin-template/apps/react-e2e/src` 中的端到端与无障碍场景，验证各自的生产构建。

@@ -4,30 +4,32 @@
 function isMSTime(value): value is MSTime;
 ```
 
-Defined in: [packages/utils/src/date/isMSTime.ts:24](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/date/isMSTime.ts#L24)
+Defined in: [utils/src/date/isMSTime.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/date/isMSTime.ts#L24)
 
-Checks whether a value is an ms time string
+判断是否是 ms 时间字符串
 
 https://github.com/vercel/ms
 
-`MSTime` is `ms.StringValue` and contains **strings only**. The original implementation returned `true` directly for numbers, making the narrowed set inconsistent with the declared type: passing a number through this predicate to `msTimeToMilliseconds()` yields the string `'200ms'` at runtime (UTL-005). Use [isMilliseconds](isMilliseconds.md) for numbers.
+`MSTime` 就是 `ms.StringValue`，**只含字符串**。原实现对 number 直接 `return true`，
+收窄集合与声明的类型不一致：通过该谓词后把 number 交给 `msTimeToMilliseconds()`，
+运行时会拿到字符串 `'200ms'`（UTL-005）。数字请用 [isMilliseconds](/api/utils/functions/isMilliseconds.md)。
 
 ## Parameters
 
-| Parameter | Type      | Description        |
-| --------- | --------- | ------------------ |
-| `value`   | `unknown` | The value to check |
+| Parameter | Type      | Description |
+| --------- | --------- | ----------- |
+| `value`   | `unknown` | 待判断的值  |
 
 ## Returns
 
 `value is MSTime`
 
-`true` for a valid ms time string
+是合法 ms 时间字符串时为 true
 
 ## Example
 
 ```ts
 isMSTime('2 days'); // true
 isMSTime('100'); // true
-isMSTime(200); // false — that is Milliseconds
+isMSTime(200); // false —— 那是 Milliseconds
 ```

@@ -6,10 +6,10 @@
  * 两个 demo 由同一份脚本参数化跑，**不复制第二份**：它们守的是同一条性质，抄一份出来
  * 只会让两边的判据各自漂移。差异集中在 {@link DEMOS} 一张表里。
  *
- * 为什么非得看产物：`setup_rxdb.spec.ts` 那几条静态门禁只认得源码里的写法（动态
+ * 为什么非得看产物：`setup_rx.spec.ts` 那几条静态门禁只认得源码里的写法（动态
  * `import()` 在不在、常量从哪来），而「有没有被摇进主 chunk」是打包器的判断。两者之间
  * 隔着 barrel 转出、`sideEffects` 声明、以及 workspace 里走 tsconfig paths 读**源码**
- * 这一层 —— 实测就发生过：`setup_rxdb.ts` 只 import 了一个字符串常量，适配器包的 barrel
+ * 这一层 —— 实测就发生过：`setup_rx.ts` 只 import 了一个字符串常量，适配器包的 barrel
  * 却把整个桌面传输客户端一起带进了 `main.js`。源码那几条门禁全绿，产物是错的。
  * E11 的原话是「改后需有产物断言，否则这条只是口头承诺」，这份脚本就是那句话的兑现。
  *
@@ -27,7 +27,7 @@
  * @example 只检查一个（CI 里各 demo 的 `audit-lazy-backend` target 这么调，
  * 因为 affected 可能只建了其中一个）
  * ```bash
- * node scripts/audit/desktop-lazy-backend.mjs dev-rxdb-electron
+ * node scripts/audit/desktop-lazy-backend.mjs dev-rx-electron
  * ```
  */
 
@@ -42,8 +42,8 @@ const workspaceRoot = process.cwd();
  * 参与检查的 demo。新增桌面运行时（US-208 的 pglite 变体等）只加一项。
  */
 export const DEMOS = [
-  { project: 'dev-rxdb-electron', dist: 'dist/apps/dev-rxdb-electron/browser' },
-  { project: 'dev-rxdb-tauri', dist: 'dist/apps/dev-rxdb-tauri/browser' }
+  { project: 'dev-rx-electron', dist: 'dist/apps/dev-rx-electron/browser' },
+  { project: 'dev-rx-tauri', dist: 'dist/apps/dev-rx-tauri/browser' }
 ];
 
 /**
@@ -64,13 +64,13 @@ export const DEMOS = [
  * 第二层（协议实现）：桌面宿主的文件协议方法名，以及 wa-sqlite 引擎的 wasm 文件名。
  * 到这一层说明整条分支的实现都进来了。
  *
- * 适配器名（`sqlite-electron` / `sqlite-tauri`）与 `__aiaoRxdbDesktopHost__` **不能**当标记：
+ * 适配器名（`sqlite-electron` / `sqlite-tauri`）与 `__aiaoRxDesktopHost__` **不能**当标记：
  * 候选表要在建库之前就报出后端身份、探针要在建库之前判断运行时，这几个字面量本来就该
- * 待在主 chunk 里（正因如此它们在源码里是抄的字面量，见各 `setup_rxdb.ts` 的 TSDoc）。
+ * 待在主 chunk 里（正因如此它们在源码里是抄的字面量，见各 `setup_rx.ts` 的 TSDoc）。
  */
 export const LAZY_MARKERS = [
   // 第一层：barrel 表层。
-  'RxDBAdapterDesktopError',
+  'AiaoRxAdapterDesktopError',
   'host_unavailable',
   'protocol_violation',
   'session_closed',
@@ -127,9 +127,19 @@ export async function walkEagerGraph(distDir, seeds) {
     }
   }
 
-  // 走出零条边说明正则与产物的 import 写法对不上了（压缩器换了引号风格之类）——
-  // 那样首屏图会退化成「只有 index.html 里那几个」，标记自然都"不在图里"，门禁假绿。
-  assert.ok(staticEdges > 0, `${distDir}：沿静态 import 一条边都没走出去，正则多半与产物对不上了`);
+  // 走出零条边有两种可能：正则与产物的 import 写法对不上了（压缩器换了引号风格之类），
+  // 或者入口 chunk 把静态依赖全内联了（chunk 优化器按体积合并，改名缩短了标识符就可能越过阈值）。
+  // 前者会让首屏图退化成「只有 index.html 里那几个」，标记自然都"不在图里"，门禁假绿；后者没问题。
+  // 区分办法：产物里别的 chunk 还能匹配到静态 import，就说明正则仍认得这份产物。
+  if (staticEdges === 0) {
+    let elsewhere = 0;
+    for (const name of await listChunks(distDir)) {
+      if (eager.has(name)) continue;
+      const source = await readFile(path.join(distDir, name), 'utf8');
+      elsewhere += [...source.matchAll(STATIC_IMPORT_PATTERN)].length;
+    }
+    assert.ok(elsewhere > 0, `${distDir}：沿静态 import 一条边都没走出去，正则多半与产物对不上了`);
+  }
   return eager;
 }
 
@@ -226,7 +236,7 @@ export async function auditDemo({ project, dist }) {
         '',
         '常见成因：主 chunk 里的某个模块从适配器包的 barrel 里 import 了东西 ——',
         '哪怕只是一个字符串常量，barrel 转出的实现也会跟着进来。',
-        '对策见 `apps/*/src/app/setup_rxdb.ts` 里适配器名常量的 TSDoc。'
+        '对策见 `apps/*/src/app/setup_rx.ts` 里适配器名常量的 TSDoc。'
       ].join('\n')
     );
   }

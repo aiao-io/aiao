@@ -25,7 +25,7 @@ tags: [p2p, devtools, debugging]
 
 ### In Scope
 
-- **传输**：DevTools 连接器的传输层改由 P2P 会话承载。连接器的传输层本来就可以注入（[`DevToolsOptions.transport`](../../../packages/rxdb-devtools/src/connector-types.ts)），且已有 Tauri 宿主的实现（`apps/dev-rxdb-tauri/src/devtools/tauri-connector-transport.ts`）。
+- **传输**：DevTools 连接器的传输层改由 P2P 会话承载。连接器的传输层本来就可以注入（[`DevToolsOptions.transport`](../../../packages/rx-devtools/src/connector-types.ts)），且已有 Tauri 宿主的实现（`apps/dev-rx-tauri/src/devtools/tauri-connector-transport.ts`）。
 - **授权**：只限同一认证主体。被检查端每次建立会话都要本地确认，并且可以随时断开。
 - **只读缺省**：缺省只读，因为 DevTools 能读写、导出整个库。写操作需要被检查端额外确认。
 - **导出文件**：沿用 DevTools 的传输会话语义；取消或断开后清理临时文件，同 [US-908](US-908-devtools-transfer-session-defects.md)。
@@ -52,5 +52,5 @@ tags: [p2p, devtools, debugging]
 
 ## 技术笔记
 
-- **线格式不变**：DevTools v2 线格式的信封自带 `protocol: 2` 与 `sessionId`（[`v2/wire.ts`](../../../packages/rxdb-devtools/src/v2/wire.ts)），中继只做宽外层判定，见 [`wire/relay.ts`](../../../modules/rxdb-devtools-panel/wire/relay.ts) 的 `@fileoverview`。经 P2P 会话承载时，它作为会话上的一个命名协议，线格式本身不改。
+- **线格式不变**：DevTools v2 线格式的信封自带 `protocol: 2` 与 `sessionId`（[`v2/wire.ts`](../../../packages/rx-devtools/src/v2/wire.ts)），中继只做宽外层判定，见 [`wire/relay.ts`](../../../modules/rx-devtools-panel/wire/relay.ts) 的 `@fileoverview`。经 P2P 会话承载时，它作为会话上的一个命名协议，线格式本身不改。
 - **依赖**：US-708 会话层；US-704 选定的认证宿主，用于判定同一认证主体。

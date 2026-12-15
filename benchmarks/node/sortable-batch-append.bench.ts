@@ -28,8 +28,8 @@
  * @see `specs/008-us031-sortable-tree-entities/research.md` R3 / R5
  */
 
-import { Entity, EntityBase, OnDeleteAction, PropertyType, RelationKind, RxDB, SyncType } from '@aiao/rxdb';
-import { RxDBAdapterPGlite } from '@aiao/rxdb-adapter-pglite';
+import { AiaoRx, Entity, EntityBase, OnDeleteAction, PropertyType, RelationKind, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
 import { generateKeyBetween } from '@aiao/utils';
 
 import { median } from './bench-stats.ts';
@@ -138,26 +138,26 @@ function buildTree(size: number, mode: Mode): { nodes: BenchNodeBase[]; groups: 
   return { nodes, groups: new Set(nodes.map(node => node.parentId ?? null)).size };
 }
 
-async function createBenchRxDB(): Promise<RxDB> {
-  const rxdb = new RxDB({
+async function createBenchAiaoRx(): Promise<AiaoRx> {
+  const rx = new AiaoRx({
     dbName: `bench-sortable-batch-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     context: { userId: 'bench' },
     entities: [BenchNode],
     sync: { type: SyncType.None, local: { adapter: LOCAL_ADAPTER } }
   });
-  rxdb.adapter(LOCAL_ADAPTER, async db => new RxDBAdapterPGlite(db, { store: 'memory' }));
-  await rxdb.connect(LOCAL_ADAPTER);
-  return rxdb;
+  rx.adapter(LOCAL_ADAPTER, async db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));
+  await rx.connect(LOCAL_ADAPTER);
+  return rx;
 }
 
 /** 一个样本：新库、计时窗口只包住一次 `saveMany` */
 async function sample(size: number, mode: Mode): Promise<{ ms: number; groups: number }> {
-  const rxdb = await createBenchRxDB();
+  const rx = await createBenchAiaoRx();
   const { nodes, groups } = buildTree(size, mode);
   const start = performance.now();
-  await rxdb.entityManager.saveMany(nodes);
+  await rx.entityManager.saveMany(nodes);
   const ms = performance.now() - start;
-  await rxdb.disconnectAll();
+  await rx.disconnectAll();
   return { ms, groups };
 }
 
@@ -186,9 +186,9 @@ async function measure(size: number): Promise<SizeResult> {
  * @returns 各样本耗时的中位数（ms），首个样本作预热不计入
  */
 async function measureSingleCreate(): Promise<number> {
-  const rxdb = await createBenchRxDB();
+  const rx = await createBenchAiaoRx();
   const { nodes } = buildTree(SINGLE_TREE_SIZE, 'append');
-  await rxdb.entityManager.saveMany(nodes);
+  await rx.entityManager.saveMany(nodes);
   const random = seeded(SEED + 1);
   const samples: number[] = [];
   for (let index = 0; index <= SINGLE_SAMPLES; index++) {
@@ -199,7 +199,7 @@ async function measureSingleCreate(): Promise<number> {
     await node.save();
     if (index > 0) samples.push(performance.now() - start);
   }
-  await rxdb.disconnectAll();
+  await rx.disconnectAll();
   return median(samples);
 }
 

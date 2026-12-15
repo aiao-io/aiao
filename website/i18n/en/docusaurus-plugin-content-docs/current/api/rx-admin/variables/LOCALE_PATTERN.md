@@ -1,0 +1,9 @@
+# LOCALE_PATTERN
+
+```ts
+const LOCALE_PATTERN: RegExp;
+```
+
+Defined in: [rx-admin/src/preferences/schema/values.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/values.ts#L73)
+
+BCP 47 语言标签（可为空）的宽松匹配。

@@ -13,7 +13,7 @@ tags: [i18n, plugin, sync, search]
 
 ## 作为/我想要/以便
 
-**作为** 使用 `@aiao/rxdb` 构建多语言应用的开发者
+**作为** 使用 `@aiao/rx` 构建多语言应用的开发者
 **我想要** 以声明式方式给实体的人类可读字段配置翻译（`@Translatable`），翻译内容作为一等公民数据参与离线读写与多端同步，并按语言控制同步范围
 **以便** 在本地优先场景下安全维护多语言内容——不同设备并发编辑互不覆盖、增加语言不改已有业务表、删除主实体不留孤儿翻译、多语言内容可按语言搜索
 
@@ -24,15 +24,15 @@ tags: [i18n, plugin, sync, search]
 1. **生产方案只采用 C-L：每个实体 × 每门语言一张翻译表。**
    C（单翻译表 + `locale` 列）保留为阶段 A 的研究对照，不进入阶段 B 公共 API。当前同步引擎的 Filter 只约束 pull/cleanup，不约束 push，也没有按 Filter 集合独立 watermark；把 C 作为生产方案会制造错误的“零流量”承诺。
 2. **阶段 A 不修改已发布的 `Recipe`。** 新建一个语言无关主表的试点实体，现有 `Recipe.title` / `Recipe.tag` 的数据搬迁另立迁移故事。US-910 不宣称自动把已有主表字段迁移到翻译表。
-3. **同步试点必须使用 Full/Filter 能力完整的同步测试夹具。** 当前 `@aiao/rxdb-adapter-http` v1 与 `dev-rxdb-http-server` 是 QueryCache/REST 示例，不承担 US-910 的 Full/Filter、离线写入或冲突验收。
-4. **按语言启停的目标是按实体隔离，但公开控制入口尚待验证。** `RxDBSync.enabled` 与每实体水位是内部状态，
-   [`RxDBSync`](../../../packages/rxdb/src/system/sync.ts) 的写权限为系统专用；应用和普通插件不能据此假定可直接开关或重置。
+3. **同步试点必须使用 Full/Filter 能力完整的同步测试夹具。** 当前 `@aiao/rx-adapter-http` v1 与 `dev-rx-http-server` 是 QueryCache/REST 示例，不承担 US-910 的 Full/Filter、离线写入或冲突验收。
+4. **按语言启停的目标是按实体隔离，但公开控制入口尚待验证。** `AiaoRxSync.enabled` 与每实体水位是内部状态，
+   [`AiaoRxSync`](../../../packages/rx/src/system/sync.ts) 的写权限为系统专用；应用和普通插件不能据此假定可直接开关或重置。
    阶段 0 必须证明受支持的启停、retain、purge 入口及与在途同步的事务边界；若缺入口，先登记最小引擎需求并评审，
    再启动依赖它的同步 AC。所有语言实体仍有本地适配器，不启用语言同步不等于删除本地实体。
 5. **共享 locale 算法与显示偏好接口由 US-911 定义。** 本故事只消费规范化结果、显示偏好与 fallback 候选链，
    不另建设备探测、偏好实体或同名算法；语言同步集合是本故事独立的设备级配置，不从显示 locale 推导。
-6. **翻译实体必须在 `RxDB.init()` / `SchemaManager.init()` 之前显式加入 `config.entities`。** `@Translatable` 只登记声明，`createTranslatableEntities()` 负责生成实体类；插件不得在普通 `install()` 阶段追加已错过建表时机的实体。
-7. **删除与迟到子行的规则须先有可复验的删除证据和扩展点。** [`pullBatchOnce`](../../../packages/rxdb-plugin-sync/src/pull-batch.ts)
+6. **翻译实体必须在 `AiaoRx.init()` / `SchemaManager.init()` 之前显式加入 `config.entities`。** `@Translatable` 只登记声明，`createTranslatableEntities()` 负责生成实体类；插件不得在普通 `install()` 阶段追加已错过建表时机的实体。
+7. **删除与迟到子行的规则须先有可复验的删除证据和扩展点。** [`pullBatchOnce`](../../../packages/rx-plugin-sync/src/pull-batch.ts)
    用 `mergeChanges(applyActions, undefined, true)` 合入远端变更，不为远端 DELETE 生成本地 changelog；
    不能用“查不到父行”或“本地日志没有父行”区分父行已删与父行尚未拉到。阶段 0 先确定删除证据的存储、保留期与恢复行为，
    以及应用子行前的可用扩展点。目标是已确认删除时丢弃迟到翻译，父行尚未到达时允许后续补齐；
@@ -53,7 +53,7 @@ tags: [i18n, plugin, sync, search]
 
 ### Out of Scope
 
-- UI 文案翻译（rxdb-model 组件硬编码中文，独立问题）
+- UI 文案翻译（rx-model 组件硬编码中文，独立问题）
 - 已发布实体的字段搬迁、双写兼容和回滚迁移（另立 migration story）
 - C 单表作为生产同步策略；只在阶段 A 做对照实验
 - 引擎内置 locale 感知排序 / 字符串比较（字节序合同，US-028 / US-030）
@@ -110,7 +110,7 @@ tags: [i18n, plugin, sync, search]
 | A13 | pull 批内同时含父 DELETE 与迟到的子 UPDATE/INSERT                                           | 合入变更                                                      | 按 S2 冻结的删除证据区分已删与尚未到达；前者丢弃迟到子变更，后者可补齐；重启、重试和证据清理后均不丢数据、不复活、不永久卡住水位                                            | ⬜   |
 | A14 | 生成 100 个翻译实体（模拟 E×L 实体量）                                                      | 度量 init / connect / 首次搜索耗时                            | 记录数据并在研究文档给出预算判定；超预算才考虑多态单语言表变体（见研究文档方案空间），预算达标则 E×L 定案                                                                   | ⬜   |
 
-### 阶段 B — `@aiao/rxdb-plugin-i18n`（三端对称）
+### 阶段 B — `@aiao/rx-plugin-i18n`（三端对称）
 
 | #   | 前置条件                                                                                    | 操作                                                                                   | 预期结果                                                                                                                                        | 状态 |
 | --- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
@@ -122,7 +122,7 @@ tags: [i18n, plugin, sync, search]
 | B6  | 多语言数据已就绪                                                                            | 调用 `resolveTranslation` / `findLocalized`                                            | 纯函数和 repository API 使用同一 fallback 契约，返回命中 locale、是否 fallback 和主实体关联                                                     | ⬜   |
 | B7  | 三端绑定包                                                                                  | 调用 Angular / React / Vue 绑定                                                        | 三端对外导出同名核心类型、同一输入输出语义；框架层只负责响应式生命周期，`tri-framework-check` 通过                                              | ⬜   |
 | B8  | 搜索插件已安装且生成实体已提前注册                                                          | 调用 `searchLocalized`                                                                 | 复用现有 collection scope；结果映射到主实体 id；C-L 不需要新增 locale where；SQLite FTS5 / PGlite 搜索能力按 US-702 / US-703 的适配器矩阵验收   | ⬜   |
-| B9  | 交付前                                                                                      | 执行 lint / typecheck / test / build / coverage                                        | 新增包和 recipes-domain 覆盖率 ≥ 80%；核心 `rxdb` 改动按核心 ≥ 90% 门禁；三端 parity、TSDoc、零 ESLint 警告                                     | ⬜   |
+| B9  | 交付前                                                                                      | 执行 lint / typecheck / test / build / coverage                                        | 新增包和 recipes-domain 覆盖率 ≥ 80%；核心 `rx` 改动按核心 ≥ 90% 门禁；三端 parity、TSDoc、零 ESLint 警告                                       | ⬜   |
 
 ## 数据与 API 契约
 
@@ -161,12 +161,12 @@ updatedAt   date
 ## 实现文件
 
 - `modules/recipes-domain/` — 阶段 A 的语言无关试点实体、翻译实体工厂、resolve 纯函数、合并期孤儿规则和 schema 单测
-- `packages/rxdb-plugin-i18n/` — `@Translatable` metadata、`createTranslatableEntities()`、i18n repository、fallback 与搜索映射、合并期孤儿规则
-- `packages/rxdb-plugin-i18n-{angular,react,vue}/` — 三端响应式绑定，导出同一核心契约
-- `packages/rxdb-model/` — 翻译编辑列/表单能力；框架包只做渲染适配
-- `packages/rxdb-plugin-sync/` — 阶段 0 验证公开控制入口、删除证据与合并扩展点；必要改动须先明确归属和评审，不承诺零改动
-- 现有 Supabase Full-sync 夹具 — 优先复用；新增参考服务须独立登记，不修改 `dev-rxdb-http-server` 的 QueryCache 合同
-- `apps/dev-rxdb-{angular,react,vue}/` + 对应 e2e — 三端翻译编辑、fallback、启停和补拉演示
+- `packages/rx-plugin-i18n/` — `@Translatable` metadata、`createTranslatableEntities()`、i18n repository、fallback 与搜索映射、合并期孤儿规则
+- `packages/rx-plugin-i18n-{angular,react,vue}/` — 三端响应式绑定，导出同一核心契约
+- `packages/rx-model/` — 翻译编辑列/表单能力；框架包只做渲染适配
+- `packages/rx-plugin-sync/` — 阶段 0 验证公开控制入口、删除证据与合并扩展点；必要改动须先明确归属和评审，不承诺零改动
+- 现有 Supabase Full-sync 夹具 — 优先复用；新增参考服务须独立登记，不修改 `dev-rx-http-server` 的 QueryCache 合同
+- `apps/dev-rx-{angular,react,vue}/` + 对应 e2e — 三端翻译编辑、fallback、启停和补拉演示
 
 ## References
 

@@ -36,11 +36,11 @@ tags: [domain, board, detail, label]
   `null`；清空存 `null`，不经 `Date` / UTC 时间戳转换。逾期由 UI 按本机日历日派生，早于今天
   才逾期、今天不逾期（[US-539](US-539-board-tri-framework-ui.md)），本故事只存值
 - **看板详情面板（自建）**：详情编辑服务在核心包，面板由三端看板绑定自建（[US-539](US-539-board-tri-framework-ui.md)），
-  不使用 rxdb-model 的 `EntityDetail`——它满足不了本故事的事务、草稿与纯日期要求，理由见技术笔记
+  不使用 rx-model 的 `EntityDetail`——它满足不了本故事的事务、草稿与纯日期要求，理由见技术笔记
 - **详情保存边界**：打开后只编辑内存草稿，选择已有标签也不立即写库；一次显式保存将标题、
   描述、截止日与标签关联差集放入同一个事务。取消、Esc、关闭或未改变内容的保存均零写，
   不新增历史；标签定义管理使用单独入口，不隐式夹在任务草稿中保存
-- **撤销重做**：任务的全部编辑（含标签引用增删、截止日）经 `RxDBChange` 记录；一次保存
+- **撤销重做**：任务的全部编辑（含标签引用增删、截止日）经 `AiaoRxChange` 记录；一次保存
   对应一个 `transactionId`，`undo()` 反转最近一次已提交事务、`redo()` 整体重放，
   语义沿用 [US-302](../collaboration/US-302-undo-redo.md) 已交付行为：撤销范围是本次会话（会话起点之后
   提交的事务），redo 栈在每个页面的内存里，新的成功写入清空 redo 栈。本故事只做入口接线
@@ -84,18 +84,18 @@ tags: [domain, board, detail, label]
 
 ## 技术笔记
 
-**详情面板为什么自建。** 三端 rxdb-model 的 `EntityDetail` 是通用实体表单，和本故事的保存边界冲突，三端一致：
+**详情面板为什么自建。** 三端 rx-model 的 `EntityDetail` 是通用实体表单，和本故事的保存边界冲突，三端一致：
 
-- 编辑态在组件内部直接调用实体 `save()`（[`EntityDetailComponent`](../../../packages/rxdb-model-angular/src/entity-detail/entity-detail.ts)），
+- 编辑态在组件内部直接调用实体 `save()`（[`EntityDetailComponent`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts)），
   `delegateSave` 只作用于新建态，没有保存回调可接领域服务；US-534 要求编辑不得绕过领域服务。
 - 多对多不是表单字段而是关系标签页：「添加」立即保存父实体，删一行调用 `remove()` 删除关联实体本身，
   取消不等于零写；关系标签页也不能隐藏。
 - 日期只能挂在 `PropertyType.date` 上，表单解析经 `parseDate` 转成 `toISOString()`
-  （[`entity-value.utils.ts`](../../../packages/rxdb-model/src/entity-value.utils.ts)），正是本故事禁止的 UTC 换算；
+  （[`entity-value.utils.ts`](../../../packages/rx-model/src/entity-value.utils.ts)），正是本故事禁止的 UTC 换算；
   也没有自定义字段渲染入口。
 
 所以草稿、差集与一次保存的逻辑放在核心包的详情编辑服务，三端面板由看板绑定自建，只消费这份服务。
-不为单个 demo 给 rxdb-model 加编辑态委托保存、多对多草稿选择器与纯日期格式这类通用扩展点。
+不为单个 demo 给 rx-model 加编辑态委托保存、多对多草稿选择器与纯日期格式这类通用扩展点。
 
 **标签为什么是 board 级定义 + 多对多引用。** Trello 的标签是板级调色板，任务从板级标签里选。
 两级建模（`board_label` 1:N 属 board，`task_label` N:M 关联）与「task 直接存标签数组」的差别在
@@ -108,7 +108,7 @@ tags: [domain, board, detail, label]
 待引用标签。任务、列、标签必须存在且同板；对照草稿打开时的值复核待修改字段与标签引用，
 冲突则整体拒绝。只写草稿实际修改的字段，不带入列归属、排序键或其它入口的未修改字段。
 经 `executor.getRepository(Task).update()` 与关联实体的 executor 仓储执行关联差集，保留默认
-事务日志与 `RxDBChange`；不可在事务中等待普通门面保存，不使用原始 SQL 绕过变更捕获。
+事务日志与 `AiaoRxChange`；不可在事务中等待普通门面保存，不使用原始 SQL 绕过变更捕获。
 这些是 US-008 已公开的事务与仓储能力，不新增引擎保存接口。
 
 **标签同板是领域校验。** task 的 board 通过当前 column 推导，在关联写入的同一事务内比较
@@ -117,17 +117,17 @@ tags: [domain, board, detail, label]
 各自形成一次显式事务；删除复用 US-534 的事务外确认、事务内复核流程。任务、列、板的删除
 都先清 `task_label`，删板再清 `board_label`，与 US-534 共用一份删除路径。
 
-**撤销重做按事务，不按字段或 `RxDBChange` 条数。** US-302 的 undo 基于 `RxDBChange.inversePatch`，
+**撤销重做按事务，不按字段或 `AiaoRxChange` 条数。** US-302 的 undo 基于 `AiaoRxChange.inversePatch`，
 按 `transactionId` 分组；一次保存可能产生多条变更，必须共享一个 `transactionId`，一次 undo 同时反转任务字段
 与关联，三次显式保存才对应三次 undo。任务与 `task_label` 同属一个事务，只能用数据库级 history
-（`rxdb.versionManager.history()`）；仓储级范围会因拆开事务抛 `RxDBCrossScopeTransactionError`。
+（`rx.versionManager.history()`）；仓储级范围会因拆开事务抛 `AiaoRxCrossScopeTransactionError`。
 
-撤销范围是本次会话：候选只取 `createdAt` 不早于会话起点的变更（[`undo-redo-apply.ts`](../../../packages/rxdb-plugin-history/src/undo-redo-apply.ts)
+撤销范围是本次会话：候选只取 `createdAt` 不早于会话起点的变更（[`undo-redo-apply.ts`](../../../packages/rx-plugin-history/src/undo-redo-apply.ts)
 的 `getFirstConnectedAt()` 过滤，起点是仍打开的各标签页中最早的首次连接时刻），用例「不应撤销当前 session
 连接前的历史」钉住这一点。所以只剩一个页面时刷新或重开，此前的保存不再可撤销；redo 刷新即清空，
 新成功写入清空 redo 栈。本列排序按同一规则整体撤销，见 [US-535](US-535-cross-column-move-ordering.md)。
 
-**落点：`packages/rxdb-plugin-board`** 的标签仓储与详情编辑服务；三端交互见 US-539。
+**落点：`packages/rx-plugin-board`** 的标签仓储与详情编辑服务；三端交互见 US-539。
 
 **关闭条件**：任务全部字段（含标签与截止日）编辑持久化且重开不丢；删标签无悬空引用；
 标签只可同板引用；详情取消零写、一次保存原子；编辑按保存事务在本次会话内 undo，redo 语义
@@ -142,7 +142,7 @@ tags: [domain, board, detail, label]
 
 ## 实现文件
 
-- `packages/rxdb-plugin-board/` — 已建；`board_label` / `task_label` 实体与标签仓储、详情编辑服务（草稿差集与一次保存）、task 可搜索字段声明
+- `packages/rx-plugin-board/` — 已建；`board_label` / `task_label` 实体与标签仓储、详情编辑服务（草稿差集与一次保存）、task 可搜索字段声明
 
 ## References
 
@@ -150,4 +150,4 @@ tags: [domain, board, detail, label]
 - [US-534 看板领域模型骨架](US-534-board-column-task-skeleton.md) — 前置：task 实体
 - [US-302 撤销/重做](../collaboration/US-302-undo-redo.md) — `undo()` / `redo()` 已交付语义（撤销范围是本次会话）
 - [US-027 实体操作权限模型](../core/US-027-entity-permission-model.md) — 公开写入口判定（编辑都走普通变更路径的底座）
-- [rxdb-model 实体模型库](../../../packages/rxdb-model/src/index.ts) — `EntityDetail` 不复用的依据见技术笔记
+- [rx-model 实体模型库](../../../packages/rx-model/src/index.ts) — `EntityDetail` 不复用的依据见技术笔记

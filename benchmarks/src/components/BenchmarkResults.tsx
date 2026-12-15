@@ -1,4 +1,4 @@
-import { useI18n } from '@aiao/rxdb-i18n-react';
+import { useI18n } from '@aiao/rx-i18n-react';
 import { Award, BarChart3, ClipboardList, Clock, Database, Gauge, GitBranch, TrendingUp } from 'lucide-react';
 import { Fragment } from 'react';
 import type { BenchmarkSection } from '../hooks/useBenchmark';

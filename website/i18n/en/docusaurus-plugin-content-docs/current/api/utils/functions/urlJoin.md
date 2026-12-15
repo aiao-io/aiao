@@ -4,35 +4,40 @@
 function urlJoin(...paths): string;
 ```
 
-Defined in: [packages/utils/src/string/urlJoin.ts:199](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/string/urlJoin.ts#L199)
+Defined in: [utils/src/string/urlJoin.ts:199](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/urlJoin.ts#L199)
 
-Joins URL / path segments
+拼接 URL / 路径片段
 
-The first segment determines the prefix (scheme, protocol-relative, root path); the remaining segments are stack-normalized: `.` is skipped, `..` pops the previous segment; `..` past the root (`/`, `//`, `scheme://host`) is dropped, everything else is kept verbatim.
+首个片段决定前缀（协议、协议相对、根路径），其余片段做栈式归一化：
+`.` 被跳过，`..` 弹出上一段；`..` 越过根（`/`、`//`、`scheme://host`）时丢弃，
+其余情况原样保留。
 
-The query string (from `?` onward) in any segment is moved after all path segments and does not participate in path normalization. The seam between the query string and the path is modified in only three places:
+任一片段里的查询串（`?` 起）都移到全部路径段之后，不参与路径归一化。
+查询串与路径之间只在三处会被改动：
 
-- Multi-segment merge: the first segment is kept as-is; later segments starting with `?` are joined with `&` (an empty segment containing only `?` contributes nothing), and segments starting with `&` / `#` are appended verbatim;
-- The path/query seam: a trailing `/` from the prefix is not kept before `?` (`'http://x.com/'` + `'?a=1'` yields `'http://x.com?a=1'`);
-- The path part: a `/` immediately before `&` or `#` (except `#!`) is collapsed, so the anchor hugs the previous segment.
+- 多段合并：首段原样保留，后续以 `?` 开头的片段改以 `&` 接上（只有一个 `?` 的空段不贡献内容），
+  以 `&` / `#` 开头的片段原样追加；
+- 路径与查询串的接缝：前缀自带的末尾 `/` 不留在 `?` 之前（`'http://x.com/'` + `'?a=1'` 得 `'http://x.com?a=1'`）；
+- 路径部分：紧挨在 `&` 或 `#`（`#!` 除外）之前的 `/` 被折叠，锚点贴在前一段之后。
 
-Everything else is kept verbatim, including `.` / `..` / `/` inside query fragments and anchors (including trailing `/`), literal `?` / `&` / `#`, and already-encoded characters: `'?next=/a/../b'`, `'?next=/a/&b'`, `'?r=/s?q=1'`, `'#/route/'` are all unchanged.
+其余一律原样保留，包括查询片段与锚点内部的 `.` / `..` / `/`（含末尾的 `/`）、字面的 `?` / `&` / `#`
+与已编码字符：`'?next=/a/../b'`、`'?next=/a/&b'`、`'?r=/s?q=1'`、`'#/route/'` 都不会变。
 
 ## Parameters
 
-| Parameter  | Type                     | Description                        |
-| ---------- | ------------------------ | ---------------------------------- |
-| ...`paths` | (`string` \| `number`)[] | Segments; must be string or number |
+| Parameter  | Type                     | Description                   |
+| ---------- | ------------------------ | ----------------------------- |
+| ...`paths` | (`string` \| `number`)[] | 片段，必须是 string 或 number |
 
 ## Returns
 
 `string`
 
-The joined URL / path
+拼接后的 URL / 路径
 
 ## Throws
 
-when a segment is not a string or number
+片段不是 string 或 number
 
 ## Example
 

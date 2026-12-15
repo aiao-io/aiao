@@ -42,21 +42,21 @@ import { stripComments } from './working-tree-suite-callsites.mjs';
  * 入选标准是「会为业务实体推物理名」：两个适配器家族，加上自己拼表名的图插件与搜索插件。
  */
 export const SCAN_ROOTS = Object.freeze([
-  'packages/rxdb-adapter-sqlite-core/src',
-  'packages/rxdb-adapter-pglite/src',
-  'packages/rxdb-plugin-graph/src',
-  'packages/rxdb-plugin-search/src'
+  'packages/rx-adapter-sqlite-core/src',
+  'packages/rx-adapter-pglite/src',
+  'packages/rx-plugin-graph/src',
+  'packages/rx-plugin-search/src'
 ]);
 
 /** 解析器模块：唯一允许推物理名的地方，相对仓库根。 */
 export const RESOLVER_FILES = Object.freeze([
-  'packages/rxdb-adapter-sqlite-core/src/table-name-resolver.ts',
-  'packages/rxdb-adapter-pglite/src/table-name-resolver.ts'
+  'packages/rx-adapter-sqlite-core/src/table-name-resolver.ts',
+  'packages/rx-adapter-pglite/src/table-name-resolver.ts'
 ]);
 
 /** 解析器必须定义的函数：改了名而门禁的词表没跟上，就要在这里先失败，而不是开始漏扫。 */
 export const RESOLVER_VOCABULARY = Object.freeze({
-  'packages/rxdb-adapter-sqlite-core/src/table-name-resolver.ts': [
+  'packages/rx-adapter-sqlite-core/src/table-name-resolver.ts': [
     'get_table_name',
     'get_table_name_info',
     'get_table_name_by_metadata',
@@ -64,7 +64,7 @@ export const RESOLVER_VOCABULARY = Object.freeze({
     'getTableColumnIndexName',
     'get_storage_object_name'
   ],
-  'packages/rxdb-adapter-pglite/src/table-name-resolver.ts': [
+  'packages/rx-adapter-pglite/src/table-name-resolver.ts': [
     'getTableName',
     'getSchemaName',
     'getTableNameByMetadata',
@@ -74,8 +74,8 @@ export const RESOLVER_VOCABULARY = Object.freeze({
 
 /** 不得再定义原始拼名函数的模块：它们搬进解析器之前就住在这里，长回来就是第二个入口。 */
 export const FORMER_HOMES = Object.freeze({
-  'packages/rxdb-adapter-sqlite-core/src/sqlite-core.utils.ts': ['get_table_name', 'get_table_name_by_metadata'],
-  'packages/rxdb-adapter-pglite/src/pglite.utils.ts': ['getTableName', 'getTableNameByMetadata']
+  'packages/rx-adapter-sqlite-core/src/sqlite-core.utils.ts': ['get_table_name', 'get_table_name_by_metadata'],
+  'packages/rx-adapter-pglite/src/pglite.utils.ts': ['getTableName', 'getTableNameByMetadata']
 });
 
 /** 任意深度都不扫的目录名：测试里贴一段反例是常事。 */

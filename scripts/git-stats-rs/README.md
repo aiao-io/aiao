@@ -111,7 +111,7 @@ JS 版本对每个文件 fork 一次 `git blame`。在本仓库（约 2400 个�
 
 ### 与 JS 版本的差异
 
-在本仓库全量比对下，两版输出逐行一致，只有 1 行例外（约 39.8 万行中的 0.00025%）：`packages/rxdb/src/entity/metadata-options.interface.ts:882` 是一行孤立的 ` *`，位于两位作者交错编辑的 JSDoc 块中间。这类完全相同的行归属本就有歧义，git 与 gix 的 diff 启发式给出了不同答案。这是上游行为差异，不是移植缺陷。
+在本仓库全量比对下，两版输出逐行一致，只有 1 行例外（约 39.8 万行中的 0.00025%）：`packages/rx/src/entity/metadata-options.interface.ts:882` 是一行孤立的 ` *`，位于两位作者交错编辑的 JSDoc 块中间。这类完全相同的行归属本就有歧义，git 与 gix 的 diff 启发式给出了不同答案。这是上游行为差异，不是移植缺陷。
 
 ## 说明
 

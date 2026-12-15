@@ -1,8 +1,8 @@
 # PersistedStateRegistryOptions
 
-Defined in: [packages/utils/src/@browser/persisted-state.ts:100](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/persisted-state.ts#L100)
+Defined in: [utils/src/@browser/persisted-state.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/persisted-state.ts#L100)
 
-Constructor options for [PersistedStateRegistry](../classes/PersistedStateRegistry.md).
+[PersistedStateRegistry](/api/utils/classes/PersistedStateRegistry.md) 的构造选项。
 
 ## Properties
 
@@ -12,9 +12,9 @@ Constructor options for [PersistedStateRegistry](../classes/PersistedStateRegist
 onError?: (error) => void;
 ```
 
-Defined in: [packages/utils/src/@browser/persisted-state.ts:109](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/persisted-state.ts#L109)
+Defined in: [utils/src/@browser/persisted-state.ts:109](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/persisted-state.ts#L109)
 
-Out-of-band reporting when a disk read / write fails.
+读盘 / 写盘失败时的旁路上报。
 
 #### Parameters
 
@@ -28,6 +28,6 @@ Out-of-band reporting when a disk read / write fails.
 
 #### Remarks
 
-For wiring into the host framework's global error channel (Angular `ErrorHandler`, Sentry, `console.error`, etc.).
-Complementary to [PersistedStateEntry.persistError](PersistedStateEntry.md#persisterror): the former is for ops, the latter for the UI.
-When not provided, failures are **silently** swallowed — still observable via `persistError()`.
+用于接到宿主框架的全局错误通道（Angular `ErrorHandler`、Sentry、`console.error` 等）。
+与 [PersistedStateEntry.persistError](/api/utils/interfaces/PersistedStateEntry.md#persisterror) 是两条互补路径：前者给运维，后者给 UI。
+未提供时失败**静默**吞掉 —— 仍可从 `persistError()` 观察到。

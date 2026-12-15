@@ -1,8 +1,8 @@
 # Supabase UPDATE and cascade delete migration
 
-The batch modifications `@aiao/rxdb-adapter-supabase` executes through `mutations()` used ordinary `UPDATE`, delivered through `rxdb_mutations.p_updates`. US-220 previously fixed the push path for local changes; this US-223 wires the same semantics into the batch direct-write transaction and makes `mutations()` return the rows the server actually wrote. US-224 also fills in the change logs for child rows actually cascade-deleted by a foreign key after a parent row deletion is pushed.
+The batch modifications `@aiao/rx-adapter-supabase` executes through `mutations()` used ordinary `UPDATE`, delivered through `rxdb_mutations.p_updates`. US-220 previously fixed the push path for local changes; this US-223 wires the same semantics into the batch direct-write transaction and makes `mutations()` return the rows the server actually wrote. US-224 also fills in the change logs for child rows actually cascade-deleted by a foreign key after a parent row deletion is pushed.
 
-**Update the two reference SQL scripts in one database transaction first, then upgrade the client.** For databases that already have the system tables and the idempotency indexes installed, update `docker/sql/02-rxdb-sync-functions.sql` and `docker/sql/04-rxdb-utils-functions.sql` in the order 02 → 04 this time and commit them together; `01-rxdb-system-tables.sql` is unchanged.
+**Update the two reference SQL scripts in one database transaction first, then upgrade the client.** For databases that already have the system tables and the idempotency indexes installed, update `docker/sql/02-rx-sync-functions.sql` and `docker/sql/04-rx-utils-functions.sql` in the order 02 → 04 this time and commit them together; `01-rx-system-tables.sql` is unchanged.
 
 ## UPDATE changes
 
@@ -49,18 +49,18 @@ Foreign key actions can delete child rows the caller cannot see under the busine
 
    ```bash
    psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
-     -f docker/sql/02-rxdb-sync-functions.sql \
-     -f docker/sql/04-rxdb-utils-functions.sql
+     -f docker/sql/02-rx-sync-functions.sql \
+     -f docker/sql/04-rx-utils-functions.sql
    ```
 
    02 updates the actual DELETE capture, and 04 updates the direct-write UPDATE return rows and the unified delete-log writing; they must be the same version and commit atomically. Two separate `psql` commands leave an intermediate window of new triggers with the old RPC, and pushes inside that window can miss cascade logs. When either script fails, the command above rolls back all function changes.
 
    With the Supabase SQL Editor, put `BEGIN;`, the full contents of 02, the full contents of 04, and `COMMIT;` in **one execution**, not two separate commits of the two files. If the deployment tooling cannot run two scripts in one transaction, forbid business writes during a maintenance window, and restore writes after both scripts complete. The generic sync triggers already mounted on existing business tables use the new functions.
 
-3. Upgrade the `@aiao/rxdb-adapter-supabase` client dependency.
+3. Upgrade the `@aiao/rx-adapter-supabase` client dependency.
 4. With the application's RLS role, verify `mutations()`'s return values against the database's final rows, and verify the parent-child cascade delete and the pull loop.
 
-This change adds no system tables or columns and does not require rerunning `01-rxdb-system-tables.sql`. If you rerun an old base script that contains broad GRANTs at the same time, still finish with `docker/sql/production/rxdb-change-grants.sql` to tighten log write permissions; see [Production deployment](../adapters/supabase.md#production-deployment).
+This change adds no system tables or columns and does not require rerunning `01-rx-system-tables.sql`. If you rerun an old base script that contains broad GRANTs at the same time, still finish with `docker/sql/production/rx-change-grants.sql` to tighten log write permissions; see [Production deployment](../adapters/supabase.md#production-deployment).
 
 ## Old/new version combinations
 

@@ -59,10 +59,10 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import type { IRxDBAdapter, RxDBAdapterLocalBase, UUID } from '@aiao/rxdb';
-import { Entity, EntityBase, PropertyType, RxDB, SyncType } from '@aiao/rxdb';
-import { RxDBAdapterPGlite } from '@aiao/rxdb-adapter-pglite';
-import { WORKING_TREE_CONFORMANCE_USER_ID } from '@aiao/rxdb-plugin-working-tree/testing';
+import type { AiaoRxAdapterLocalBase, IAiaoRxAdapter, UUID } from '@aiao/rx';
+import { AiaoRx, Entity, EntityBase, PropertyType, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
+import { WORKING_TREE_CONFORMANCE_USER_ID } from '@aiao/rx-plugin-working-tree/testing';
 import { firstValueFrom } from 'rxjs';
 
 import { summarise } from '../bench-stats.ts';
@@ -112,8 +112,8 @@ const timed = async (operation: () => Promise<unknown>): Promise<number> => {
  *
  * @remarks
  * **不能复用 `ConformanceNote`。** 核心的实体注册表是按类做键的全局表，同一个类被两个
- * `RxDB` 实例注册之后，`new ConformanceNote()` 无从知道该把自己登记到哪一个上——核心为此
- * 直接抛 `Entity 'ConformanceNote' is registered with multiple RxDB instances`。control 要的是
+ * `AiaoRx` 实例注册之后，`new ConformanceNote()` 无从知道该把自己登记到哪一个上——核心为此
+ * 直接抛 `Entity 'ConformanceNote' is registered with multiple AiaoRx instances`。control 要的是
  * 「另一个库上的同样一张表」，而那在今天只能由另一个类表达。
  *
  * **两个可写列与 `ConformanceNote` 逐字段对齐**（`title` 定长 tracked、`body` 可空），
@@ -147,14 +147,14 @@ const BenchControlNote = Entity({
  * control 侧的库与它的适配器；两项 control 都在这一个事务边界上跑。
  *
  * @remarks
- * `adapter` 的类型是两者的交集而不是单一个 `IRxDBAdapter`：`transaction()` 声明在抽象基类
- * `RxDBAdapterLocalBase` 上，接口那一半只覆盖读写 API。工作树门面取本地适配器时用的正是
+ * `adapter` 的类型是两者的交集而不是单一个 `IAiaoRxAdapter`：`transaction()` 声明在抽象基类
+ * `AiaoRxAdapterLocalBase` 上，接口那一半只覆盖读写 API。工作树门面取本地适配器时用的正是
  * 这同一个交集（`working-tree-facade.ts` 的 `runEnabled`），control 与被测于是跨的是同一道
  * 事务边界——这是 ratio 成立的前提，不是一次类型上的将就。
  */
 interface ControlDatabase {
-  readonly database: RxDB;
-  readonly adapter: IRxDBAdapter & RxDBAdapterLocalBase;
+  readonly database: AiaoRx;
+  readonly adapter: IAiaoRxAdapter & AiaoRxAdapterLocalBase;
 }
 
 /** 一次 control 写入分多少行一批灌进去；只影响建库耗时，不影响任何被测量。 */
@@ -179,13 +179,13 @@ const CONTROL_SEED_BATCH = 500;
  * 贵多少」。
  */
 const createControlDatabase = async (plan: WorkingTreeFixturePlan): Promise<ControlDatabase> => {
-  const database = new RxDB({
+  const database = new AiaoRx({
     dbName: `working-tree-bench-control-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     context: { userId: WORKING_TREE_CONFORMANCE_USER_ID },
     entities: [BenchControlNote],
     sync: { local: { adapter: 'pglite' }, type: SyncType.None }
   });
-  database.adapter('pglite', async db => new RxDBAdapterPGlite(db, { store: 'memory' }));
+  database.adapter('pglite', async db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));
   await database.connect('pglite');
   const adapter = await firstValueFrom(database.localAdapter$);
 
@@ -358,7 +358,7 @@ const runMeasurement = async (
  * 取第一父而不是遍历 `parentIds`：`HEAD~1` 在 git 语义里就是第一父，合并节点的第二父是
  * `HEAD^2`。fixture 里没有合并节点，但这个函数不该靠那件事成立。
  */
-const resolveHeadParentCommitId = async (database: RxDB): Promise<string> => {
+const resolveHeadParentCommitId = async (database: AiaoRx): Promise<string> => {
   const log = await database.workingTree.listCommits();
   const head = log.entries.find(entry => entry.commitId === log.headCommitId);
   if (!head) throw new Error(`历史里找不到 HEAD（${String(log.headCommitId)}）`);
@@ -387,7 +387,7 @@ const resolveHeadParentCommitId = async (database: RxDB): Promise<string> => {
  * 被拒出口也必须炸而不是记成一个很快的样本：`dirty_working_tree` 之类的拒绝只要几毫秒，
  * 一旦前置失灵，这一项会以「快了两个数量级」的姿态绿着过门禁。
  */
-const buildRestoreSampler = async (database: RxDB, plan: WorkingTreeFixturePlan): Promise<MeasuredSampler> => {
+const buildRestoreSampler = async (database: AiaoRx, plan: WorkingTreeFixturePlan): Promise<MeasuredSampler> => {
   const commitId = await resolveHeadParentCommitId(database);
   return async revision => {
     const credentials = await captureFixtureCredentials(database);
@@ -428,7 +428,7 @@ const buildRestoreSampler = async (database: RxDB, plan: WorkingTreeFixturePlan)
  * 一个会让第二轮起全部落进幂等短路——测出来的是「查一次幂等键」的耗时。
  */
 const runMeasurements = async (
-  database: RxDB,
+  database: AiaoRx,
   control: ControlDatabase,
   plan: WorkingTreeFixturePlan
 ): Promise<BenchMeasurement[]> => {

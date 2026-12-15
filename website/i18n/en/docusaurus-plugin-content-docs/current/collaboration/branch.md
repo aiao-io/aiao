@@ -1,42 +1,42 @@
 # Branch management
 
-RxDB provides Git-like branch management: create multiple local data branches, experiment safely, then merge or switch selectively.
+AiaoRX provides Git-like branch management: create multiple local data branches, experiment safely, then merge or switch selectively.
 
 ## Quick start
 
-Branches and history come from `@aiao/rxdb-plugin-history`, not core:
+Branches and history come from `@aiao/rx-plugin-history`, not core:
 
 ```bash
-pnpm add @aiao/rxdb-plugin-history
+pnpm add @aiao/rx-plugin-history
 ```
 
 ```typescript
-import { RxDB, SyncType } from '@aiao/rxdb';
-import { rxDBPluginHistory } from '@aiao/rxdb-plugin-history';
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'myApp',
   entities: [Todo],
   sync: { local: { adapter: 'wa-sqlite' }, type: SyncType.None }
 });
 
-rxdb.use(rxDBPluginHistory);
-await rxdb.connect('wa-sqlite');
+rx.use(aiaoRxPluginHistory);
+await rx.connect('wa-sqlite');
 
 // Create a branch
-await rxdb.versionManager.createBranch('feature-1');
+await rx.versionManager.createBranch('feature-1');
 
 // Switch to a branch
-await rxdb.versionManager.switchBranch('feature-1');
+await rx.versionManager.switchBranch('feature-1');
 
 // Delete a branch
-await rxdb.versionManager.removeBranch('feature-1');
+await rx.versionManager.removeBranch('feature-1');
 ```
 
 :::warning When `versionManager` is available
-`rxdb.versionManager` is attached by the history plugin within the connection epoch — it only exists **after `await connect()`**. Reading it without the plugin installed gives `undefined`; core has no fallback.
+`rx.versionManager` is attached by the history plugin within the connection epoch — it only exists **after `await connect()`**. Reading it without the plugin installed gives `undefined`; core has no fallback.
 
-The sync methods (`syncRepository` / `bulkSync` / `push` / `pull`, etc.) have moved from `versionManager` to `rxdb.syncManager` of `@aiao/rxdb-plugin-sync`; see [History and sync split](../migration/history-sync-plugins.md).
+The sync methods (`syncRepository` / `bulkSync` / `push` / `pull`, etc.) have moved from `versionManager` to `rx.syncManager` of `@aiao/rx-plugin-sync`; see [History and sync split](../migration/history-sync-plugins.md).
 :::
 
 ## Branch management API
@@ -45,23 +45,23 @@ The sync methods (`syncRepository` / `bulkSync` / `push` / `pull`, etc.) have mo
 
 ```typescript
 // Branch from the current state
-await rxdb.versionManager.createBranch('feature-1');
+await rx.versionManager.createBranch('feature-1');
 
 // Branch from a specific changeId
-await rxdb.versionManager.createBranch('feature-2', 12345);
+await rx.versionManager.createBranch('feature-2', 12345);
 ```
 
 ### Switch branches
 
 ```typescript
-await rxdb.versionManager.switchBranch('feature-1');
-await rxdb.versionManager.switchBranch('main');
+await rx.versionManager.switchBranch('feature-1');
+await rx.versionManager.switchBranch('main');
 ```
 
 ### Delete a branch
 
 ```typescript
-await rxdb.versionManager.removeBranch('feature-1');
+await rx.versionManager.removeBranch('feature-1');
 ```
 
 :::warning
@@ -70,65 +70,65 @@ Deleting a branch also deletes all of its change history.
 
 ### Get the current branch
 
-The current branch is the branch held by the table set this instance is mounted on. Do not query by `activated = true`: it only says which branch the primary checkout rests on. When mounted on a [writable checkout](../plugins/rxdb-plugin-working-tree/README.md#writable-checkouts), the branch held by that table set has `activated` false.
+The current branch is the branch held by the table set this instance is mounted on. Do not query by `activated = true`: it only says which branch the primary checkout rests on. When mounted on a [writable checkout](../plugins/rx-plugin-working-tree/README.md#writable-checkouts), the branch held by that table set has `activated` false.
 
 ```typescript
-import { getCurrentBranch, RxDBBranch } from '@aiao/rxdb';
+import { getCurrentBranch, AiaoRxBranch } from '@aiao/rx';
 
-// Read once (same value as `rxdb.versionManager.getCurrentBranch()`)
-const currentBranch = await getCurrentBranch(rxdb);
+// Read once (same value as `rx.versionManager.getCurrentBranch()`)
+const currentBranch = await getCurrentBranch(rx);
 
 // To follow changes: query with the `heldBranchWhere` of the mounted table set
-RxDBBranch.findOne({ where: rxdb.worktreeTableSet.heldBranchWhere }).subscribe(branch => {
+AiaoRxBranch.findOne({ where: rx.worktreeTableSet.heldBranchWhere }).subscribe(branch => {
   console.log(branch?.id);
 });
 ```
 
-`heldBranchWhere` refers to the table set mounted at query time; query again after remounting. If you already hold a branch row, the current branch is the one where `branch.activeKey === rxdb.worktreeTableSet.holderKey` (in all three frameworks, `useWorktrees().mounted` is the mounted table set).
+`heldBranchWhere` refers to the table set mounted at query time; query again after remounting. If you already hold a branch row, the current branch is the one where `branch.activeKey === rx.worktreeTableSet.holderKey` (in all three frameworks, `useWorktrees().mounted` is the mounted table set).
 
 ## Use cases
 
 ### Trying a new feature
 
 ```typescript
-await rxdb.versionManager.createBranch('test-feature');
-await rxdb.versionManager.switchBranch('test-feature');
+await rx.versionManager.createBranch('test-feature');
+await rx.versionManager.switchBranch('test-feature');
 
 const todo = new Todo();
 todo.title = 'Test task';
 await todo.save();
 
 // Done testing; switch back to the main branch
-await rxdb.versionManager.switchBranch('main');
-await rxdb.versionManager.removeBranch('test-feature');
+await rx.versionManager.switchBranch('main');
+await rx.versionManager.removeBranch('test-feature');
 ```
 
 ### Offline editing
 
 ```typescript
-await rxdb.versionManager.createBranch('offline-work');
-await rxdb.versionManager.switchBranch('offline-work');
+await rx.versionManager.createBranch('offline-work');
+await rx.versionManager.switchBranch('offline-work');
 
 // Edit while offline...
 
 // Switch back to the main branch once the network is back
-await rxdb.versionManager.switchBranch('main');
+await rx.versionManager.switchBranch('main');
 ```
 
 ## System tables
 
-The `RxDBChange` system table records every data change (insert, update, delete) through **database triggers**. The `RxDBBranch` table records the current branch. Together they let history compute the data at any point in time and rewrite the other tables to switch versions.
+The `AiaoRxChange` system table records every data change (insert, update, delete) through **database triggers**. The `AiaoRxBranch` table records the current branch. Together they let history compute the data at any point in time and rewrite the other tables to switch versions.
 
 ```mermaid
 erDiagram
     direction LR
-    RxDBBranch ||--o{ RxDBChange : oneToMany
-    RxDBBranch {
+    AiaoRxBranch ||--o{ AiaoRxChange : oneToMany
+    AiaoRxBranch {
       string id PK
       int fromChangeId
       boolean activated
     }
-    RxDBChange {
+    AiaoRxChange {
       int id PK
       int remoteId
       string branchId FK
@@ -149,13 +149,13 @@ erDiagram
 
 ### Key fields
 
-**RxDBBranch**
+**AiaoRxBranch**
 
 - `id`: branch identifier
 - `fromChangeId`: the change where the branch starts
 - `activated`: whether this is the current branch
 
-**RxDBChange**
+**AiaoRxChange**
 
 - `id`: change sequence number (auto-increment)
 - `remoteId`: remote change id
@@ -172,14 +172,14 @@ Merges the **source branch**'s changes into the **currently active branch** (the
 
 ```typescript
 // Squash merge (default): all source changes collapse into one set of transaction records on the target
-const result = await rxdb.versionManager.mergeBranch('feature-1');
+const result = await rx.versionManager.mergeBranch('feature-1');
 console.log(`Merged ${result.merged} changes, strategy ${result.strategy}`);
 
 // Normal merge: copy each change, preserving history detail
-await rxdb.versionManager.mergeBranch('feature-1', { strategy: 'normal' });
+await rx.versionManager.mergeBranch('feature-1', { strategy: 'normal' });
 
 // Delete the source branch after merging
-const merged = await rxdb.versionManager.mergeBranch('feature-1', { deleteSource: true });
+const merged = await rx.versionManager.mergeBranch('feature-1', { deleteSource: true });
 if (!merged.sourceDeleted)
   console.warn('Merge committed, but deleting the source branch failed', merged.sourceDeleteError);
 ```
@@ -192,13 +192,13 @@ Without switching the current branch, you can still see how another branch diffe
 
 ```typescript
 // Entity differences between the current state of two branches: patch holds the value on feature-1, inversePatch the value on main
-const comparison = await rxdb.versionManager.compareBranches('main', 'feature-1');
+const comparison = await rx.versionManager.compareBranches('main', 'feature-1');
 for (const entry of comparison.entries) {
   console.log(entry.operation, entry.entity, entry.entityId, entry.inversePatch, '→', entry.patch);
 }
 
 // What merging feature-1 into the current branch would land
-const preview = await rxdb.versionManager.previewMerge('feature-1', { strategy: 'squash' });
+const preview = await rx.versionManager.previewMerge('feature-1', { strategy: 'squash' });
 console.log(`Merge would land ${preview.merged} changes`); // Matches the merged value returned by mergeBranch() afterwards
 for (const entry of preview.entries) {
   if (entry.conflict) console.warn(entry.entityId, entry.conflict.kind);
@@ -221,21 +221,21 @@ Only business fields count: bookkeeping fields such as `remoteId`, `createdAt`, 
 
 ## Open another branch or commit read-only
 
-Differences only include changed entities; sorting, paging, aggregation, and tree expansion need whole tables. With the working-tree plugin installed and a snapshot store configured, `rxdb.workingTree.checkouts.open()` builds the target's **complete data** into a read-only snapshot — without switching branches or touching the working tree — to browse through a second read-only instance:
+Differences only include changed entities; sorting, paging, aggregation, and tree expansion need whole tables. With the working-tree plugin installed and a snapshot store configured, `rx.workingTree.checkouts.open()` builds the target's **complete data** into a read-only snapshot — without switching branches or touching the working tree — to browse through a second read-only instance:
 
 ```typescript
-const view = await rxdb.workingTree.checkouts.open({ branchId: 'feature-1' }); // or { commitId }
+const view = await rx.workingTree.checkouts.open({ branchId: 'feature-1' }); // or { commitId }
 const FeatureTodo = view.entityOf(Todo);
 const todos = await firstValueFrom(
-  view.rxdb.entityManager.getRepository(FeatureTodo).findAll({ where: { combinator: 'and', rules: [] } })
+  view.rx.entityManager.getRepository(FeatureTodo).findAll({ where: { combinator: 'and', rules: [] } })
 );
 await view.close();
 ```
 
-A branch view matches row for row what you would read after switching to that branch; a commit view is the data exactly as of that `commit()`, and the commit must be on the reachable parent chain of the current branch's HEAD. A snapshot holds the data as of its build time; `view.refresh()` rebuilds it. For the snapshot store configuration, lifecycle, and supported backends, see [the working-tree plugin's read-only checkout](../plugins/rxdb-plugin-working-tree/README.md#read-only-checkouts).
+A branch view matches row for row what you would read after switching to that branch; a commit view is the data exactly as of that `commit()`, and the commit must be on the reachable parent chain of the current branch's HEAD. A snapshot holds the data as of its build time; `view.refresh()` rebuilds it. For the snapshot store configuration, lifecycle, and supported backends, see [the working-tree plugin's read-only checkout](../plugins/rx-plugin-working-tree/README.md#read-only-checkouts).
 
 ## Related pages
 
 - [Sync strategies](./sync.md) — data sync configuration
 - [Undo/Redo](./undo-redo.md) — undo and redo
-- [Working tree and commit history](../plugins/rxdb-plugin-working-tree/README.md) — capture uncommitted changes and commit history (`@aiao/rxdb-plugin-working-tree`); with the plugin installed, `switchBranch()` additionally accepts a precondition parameter (`requireClean` / `expectedActivationRevision`); when omitted, behavior stays byte-for-byte what it is today
+- [Working tree and commit history](../plugins/rx-plugin-working-tree/README.md) — capture uncommitted changes and commit history (`@aiao/rx-plugin-working-tree`); with the plugin installed, `switchBranch()` additionally accepts a precondition parameter (`requireClean` / `expectedActivationRevision`); when omitted, behavior stays byte-for-byte what it is today

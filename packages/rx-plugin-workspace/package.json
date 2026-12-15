@@ -1,0 +1,64 @@
+{
+  "name": "@aiao/rx-plugin-workspace",
+  "version": "0.0.29",
+  "description": "Staging, commit, and restore workflows for AiaoRX.",
+  "homepage": "https://rx.aiao.io/docs/collaboration",
+  "bugs": {
+    "url": "https://github.com/aiao-io/rx/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "workspace",
+    "version-control",
+    "undo-redo",
+    "local-first"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/rx.git",
+    "directory": "packages/rx-plugin-workspace"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "rx-plugin-workspace",
+    "tags": [
+      "js-lib"
+    ]
+  },
+  "dependencies": {
+    "@aiao/utils": "workspace:^",
+    "idb-keyval": "^6.3.0",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@aiao/rx-adapter-wa-sqlite": "workspace:*"
+  },
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^"
+  }
+}

@@ -62,7 +62,7 @@ runs:
         # GoTrue 一被 db 的 healthcheck 放行就开始在同一个库里跑它那 69 个建表迁移
         # （auth.users / auth.sessions / auth.refresh_tokens …），耗时几秒。初始化 SQL
         # 和它并发时两边的 DDL 会互等锁 —— `e2e (supabase remote)` 就是这样间歇性挂在
-        # 01-rxdb-system-tables.sql 上报 `deadlock detected` 的。根因已在 SQL 侧修掉
+        # 01-rx-system-tables.sql 上报 `deadlock detected` 的。根因已在 SQL 侧修掉
         # （不再用 DROP TRIGGER 全库加锁），这里再补一道顺序保证：GoTrue 的 /health
         # 只有在迁移全部跑完之后才应答，等到它 healthy 就等于等到 auth.* 的 DDL 收工。
         echo "⏳ Waiting for Auth migrations..."
@@ -75,17 +75,17 @@ runs:
         # 而本步骤跑在 `up -d` 之后，来不及。改由 docker-compose.ci.yml 把它挂进
         # db 的 /docker-entrypoint-initdb.d/migrations/ 里，在 initdb 阶段建好。
         echo "🔧 Initializing database..."
-        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < sql/01-rxdb-system-tables.sql
-        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < sql/02-rxdb-sync-functions.sql
+        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < sql/01-rx-system-tables.sql
+        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < sql/02-rx-sync-functions.sql
         docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < sql/03-business-tables.sql
-        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < sql/04-rxdb-utils-functions.sql
-        # dev-rxdb-p2p 的设备登记与清单表（p2p schema）。PGRST_DB_SCHEMAS 含 p2p，schema 不存在时
+        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < sql/04-rx-utils-functions.sql
+        # dev-rx-p2p 的设备登记与清单表（p2p schema）。PGRST_DB_SCHEMAS 含 p2p，schema 不存在时
         # PostgREST 加载不了 schema 缓存（PGRST002），下面的 REST 就绪探测会一直等到超时。
-        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < ../apps/dev-rxdb-p2p/supabase/p2p-schema.sql
-        # dev-rxdb-supabase 的按身份同步演示（epic-015），依赖 03 的 catalog_items 夹具；与 init-db.sh 同一条初始化链
-        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < ../apps/dev-rxdb-supabase/supabase/catalog-demo.sql
-        # dev-rxdb-supabase 的关系数据演示（US-227）：客户、订单与订单项；与 init-db.sh 同一条初始化链
-        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < ../apps/dev-rxdb-supabase/supabase/orders-demo.sql
+        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < ../apps/dev-rx-p2p/supabase/p2p-schema.sql
+        # dev-rx-supabase 的按身份同步演示（epic-015），依赖 03 的 catalog_items 夹具；与 init-db.sh 同一条初始化链
+        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < ../apps/dev-rx-supabase/supabase/catalog-demo.sql
+        # dev-rx-supabase 的关系数据演示（US-227）：客户、订单与订单项；与 init-db.sh 同一条初始化链
+        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < ../apps/dev-rx-supabase/supabase/orders-demo.sql
         # 生产权限脚本要在 realtime.messages 上建通知频道的接收策略（US-225）。realtime.messages 与
         # realtime.send 由 Realtime 服务启动后自己建，全新的栈上往往比这一步慢；等它就绪再加载，
         # 超时就失败，不跳过——跳过会让策略静默缺失。与 init-db.sh 同一道等待。
@@ -103,7 +103,7 @@ runs:
 
         # 与 init-db.sh 保持同一条初始化链：01～04 之后收紧日志协议的权限（零散收尾项第 13 条、US-225），
         # 测试以 authenticated 测试用户运行，对日志表的直写/清理经 service_role（VITE_SUPABASE_SERVICE_ROLE_KEY）。
-        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < sql/production/rxdb-change-grants.sql
+        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < sql/production/rx-change-grants.sql
 
         # pg_isready 只说明数据库起来了，Kong/PostgREST 还要几秒才接得住请求。
         echo "⏳ Waiting for REST API..."

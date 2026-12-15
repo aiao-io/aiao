@@ -1,18 +1,18 @@
 <div align="center">
 
-# RxDB
+# AiaoRX
 
-[![PR CI](https://github.com/aiao-io/rxdb/actions/workflows/pr.yml/badge.svg?branch=main)](https://github.com/aiao-io/rxdb/actions/workflows/pr.yml)
-[![npm](https://img.shields.io/npm/v/@aiao/rxdb)](https://www.npmjs.com/package/@aiao/rxdb)
-[![codecov](https://codecov.io/gh/aiao-io/rxdb/graph/badge.svg?token=VJW8U2PNBG)](https://codecov.io/gh/aiao-io/rxdb)
+[![PR CI](https://github.com/aiao-io/rx/actions/workflows/pr.yml/badge.svg?branch=main)](https://github.com/aiao-io/rx/actions/workflows/pr.yml)
+[![npm](https://img.shields.io/npm/v/@aiao/rx)](https://www.npmjs.com/package/@aiao/rx)
+[![codecov](https://codecov.io/gh/aiao-io/rx/graph/badge.svg?token=VJW8U2PNBG)](https://codecov.io/gh/aiao-io/rx)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Docs](https://img.shields.io/badge/docs-rxdb.aiao.io-0ea5e9)](https://rxdb.aiao.io)
+[![Docs](https://img.shields.io/badge/docs-rx.aiao.io-0ea5e9)](https://rx.aiao.io)
 
 </div>
 
 [English](README.md)
 
-> **命名说明：** `@aiao/rxdb` 是临时的 npm 包名。过渡期间会继续使用这个名称，之后会更换。正式名称尚未确定。
+> **命名说明：** `@aiao/rx` 是临时的 npm 包名。过渡期间会继续使用这个名称，之后会更换。正式名称尚未确定。
 >
 > **致谢：** 感谢 Daniel Meyer 创建了 [RxDB](https://rxdb.info)（在 npm 上以 `rxdb` 发布）。这是一个很棒的项目，本项目的许多想法都受到了它的启发。本项目独立开发，与 RxDB 没有隶属关系，也不是它的 fork 或插件。
 
@@ -26,11 +26,11 @@
 
 ## Demo
 
-| 框架    | 地址                                                           |
-| ------- | -------------------------------------------------------------- |
-| Angular | [rxdb.aiao.io/demo/angular](https://rxdb.aiao.io/demo/angular) |
-| React   | [rxdb.aiao.io/demo/react](https://rxdb.aiao.io/demo/react)     |
-| Vue     | [rxdb.aiao.io/demo/vue](https://rxdb.aiao.io/demo/vue)         |
+| 框架    | 地址                                                       |
+| ------- | ---------------------------------------------------------- |
+| Angular | [rx.aiao.io/demo/angular](https://rx.aiao.io/demo/angular) |
+| React   | [rx.aiao.io/demo/react](https://rx.aiao.io/demo/react)     |
+| Vue     | [rx.aiao.io/demo/vue](https://rx.aiao.io/demo/vue)         |
 
 ## 技术栈
 
@@ -45,15 +45,15 @@
 | 运行时 | 浏览器 (OPFS/IDB) + Node 26+ + Electron + Tauri               |
 
 > [!NOTE]
-> ⚠️ API 仍在演进中，生产使用前请锁定版本并关注 [迁移指南](https://rxdb.aiao.io/docs/migration/)。当前交付状态 [132/186 已交付](requirements/status-overview.md)；需求交付状态以状态概览与各 story 的 YAML 为准。
+> ⚠️ API 仍在演进中，生产使用前请锁定版本并关注 [迁移指南](https://rx.aiao.io/docs/migration/)。当前交付状态 [132/186 已交付](requirements/status-overview.md)；需求交付状态以状态概览与各 story 的 YAML 为准。
 
-支持与反馈：可复现的 bug 请提交 [Bug Issue](https://github.com/aiao-io/rxdb/issues/new?template=bug_report.yml)，功能建议提交 [Feature Issue](https://github.com/aiao-io/rxdb/issues/new?template=feature_request.yml)，使用问题请提交 [Question Issue](https://github.com/aiao-io/rxdb/issues/new?template=question.yml)。
+支持与反馈：可复现的 bug 请提交 [Bug Issue](https://github.com/aiao-io/rx/issues/new?template=bug_report.yml)，功能建议提交 [Feature Issue](https://github.com/aiao-io/rx/issues/new?template=feature_request.yml)，使用问题请提交 [Question Issue](https://github.com/aiao-io/rx/issues/new?template=question.yml)。
 
-## RxDB 解决什么问题？
+## AiaoRX 解决什么问题？
 
 传统 Web 应用中，数据库 schema、TypeScript 类型、状态管理、前后端通信、离线能力往往各自维护 —— 改一处就要同步多处，维护成本高。
 
-RxDB 把这些能力统一到一份模型声明里：同一份实体定义，同时驱动数据库、查询、变更、客户端代码和 UI 集成。面对离线优先、复杂数据结构与强类型协作场景，这套方案会更顺手。
+AiaoRX 把这些能力统一到一份模型声明里：同一份实体定义，同时驱动数据库、查询、变更、客户端代码和 UI 集成。面对离线优先、复杂数据结构与强类型协作场景，这套方案会更顺手。
 
 ## 核心特点
 
@@ -77,15 +77,15 @@ RxDB 把这些能力统一到一份模型声明里：同一份实体定义，同
 
 不用装环境，直接在浏览器里打开一个可编辑的最小 Todo（wa-sqlite · 装饰器实体 · 响应式查询 · IndexedDB 持久化）：
 
-- [React](https://stackblitz.com/~/github.com/aiao-io/rxdb-todo-react)
-- [Vue](https://stackblitz.com/~/github.com/aiao-io/rxdb-todo-vue)
-- [Angular](https://stackblitz.com/~/github.com/aiao-io/rxdb-todo-angular)
+- [React](https://stackblitz.com/~/github.com/aiao-io/rx-todo-react)
+- [Vue](https://stackblitz.com/~/github.com/aiao-io/rx-todo-vue)
+- [Angular](https://stackblitz.com/~/github.com/aiao-io/rx-todo-angular)
 
 核心代码如下（Vite 的 WASM 资源导入写法）——同一份声明同时生成表、类型与 Repository：
 
 ```ts
-import { Entity, EntityBase, PropertyType, RxDB, SyncType } from '@aiao/rxdb';
-import { RxDBAdapterWaSqlite } from '@aiao/rxdb-adapter-wa-sqlite';
+import { Entity, EntityBase, PropertyType, AiaoRx, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
 import waSqliteAsync from 'wa-sqlite/dist/wa-sqlite-async.wasm?url';
 
 @Entity({
@@ -100,17 +100,17 @@ class Todo extends EntityBase {
   completed!: boolean;
 }
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'demo',
   entities: [Todo],
   sync: { local: { adapter: 'wa-sqlite' }, type: SyncType.None }
 });
-rxdb.adapter('wa-sqlite', db => new RxDBAdapterWaSqlite(db, { wasmPath: waSqliteAsync }));
-await rxdb.connect('wa-sqlite');
+rx.adapter('wa-sqlite', db => new AiaoRxAdapterWaSqlite(db, { wasmPath: waSqliteAsync }));
+await rx.connect('wa-sqlite');
 await new Todo({ title: '读完 README' }).save();
 ```
 
-完整安装、三框架 `useFind` 响应式查询与 Worker / WASM 接线见[快速开始](https://rxdb.aiao.io/docs/getting-started/)。 wa-sqlite 默认使用 IndexedDB；OPFS VFS 仍为实验性，支持边界见[适配器说明](packages/rxdb-adapter-wa-sqlite/README.zh-CN.md)。
+完整安装、三框架 `useFind` 响应式查询与 Worker / WASM 接线见[快速开始](https://rx.aiao.io/docs/getting-started/)。 wa-sqlite 默认使用 IndexedDB；OPFS VFS 仍为实验性，支持边界见[适配器说明](packages/rx-adapter-wa-sqlite/README.zh-CN.md)。
 
 ## 现在有什么？
 
@@ -125,23 +125,23 @@ await new Todo({ title: '读完 README' }).save();
 - **P2P 会话与文件共享**：已认证会话、分块校验、断点续传与多源下载；应用负责发现、信令、认证与字节存储，桌面真实宿主仍有验收范围。
 - **开发工具**：CodeMirror 6 编辑器三端组件、DevTools 面板与浏览器扩展、Electron / Tauri 原生存储调试。
 
-对应文档（线上站：[rxdb.aiao.io](https://rxdb.aiao.io)）：
+对应文档（线上站：[rx.aiao.io](https://rx.aiao.io)）：
 
-- [快速开始](https://rxdb.aiao.io/docs/getting-started/)
-- [模型定义](https://rxdb.aiao.io/docs/model-definition/)
-- [客户端生成](https://rxdb.aiao.io/docs/client-generator)
-- [数据查询](https://rxdb.aiao.io/docs/model-query/)
-- [数据变更](https://rxdb.aiao.io/docs/model-mutation/)
-- [数据协作](https://rxdb.aiao.io/docs/collaboration/branch)
-- [框架集成](https://rxdb.aiao.io/docs/frameworks/)
+- [快速开始](https://rx.aiao.io/docs/getting-started/)
+- [模型定义](https://rx.aiao.io/docs/model-definition/)
+- [客户端生成](https://rx.aiao.io/docs/client-generator)
+- [数据查询](https://rx.aiao.io/docs/model-query/)
+- [数据变更](https://rx.aiao.io/docs/model-mutation/)
+- [数据协作](https://rx.aiao.io/docs/collaboration/branch)
+- [框架集成](https://rx.aiao.io/docs/frameworks/)
 - [实体模型 UI](website/docs/entity-model/README.md)与[Headless 实体能力](website/docs/entity-model/headless.md)
 - [后台外壳](website/docs/admin-shell/README.md)与[客户端国际化](website/docs/i18n/README.md)
-- [任务看板](website/docs/plugins/rxdb-plugin-board/README.md)与 [P2P 会话及文件共享](website/docs/plugins/rxdb-plugin-p2p/README.md)
-- [数据库适配器](https://rxdb.aiao.io/docs/adapters/)
-- [code-editor](https://rxdb.aiao.io/docs/code-editor/)
-- [迁移指南](https://rxdb.aiao.io/docs/migration/)
-- [版本兼容矩阵](https://rxdb.aiao.io/docs/compatibility)
-- [版本与 API 稳定性策略](https://rxdb.aiao.io/docs/versioning)
+- [任务看板](website/docs/plugins/rx-plugin-board/README.md)与 [P2P 会话及文件共享](website/docs/plugins/rx-plugin-p2p/README.md)
+- [数据库适配器](https://rx.aiao.io/docs/adapters/)
+- [code-editor](https://rx.aiao.io/docs/code-editor/)
+- [迁移指南](https://rx.aiao.io/docs/migration/)
+- [版本兼容矩阵](https://rx.aiao.io/docs/compatibility)
+- [版本与 API 稳定性策略](https://rx.aiao.io/docs/versioning)
 
 ## 架构一览
 
@@ -162,16 +162,16 @@ aiao/
 | 能力                       | 包族 / 目录                                                            |
 | -------------------------- | ---------------------------------------------------------------------- |
 | Web 应用隔离运行           | [`@aiao/orbit`](packages/orbit/README.md)，含 Angular、React、Vue 适配 |
-| 核心与框架绑定             | `rxdb`、`rxdb-{angular,react,vue}`                                     |
-| 存储与加密                 | `rxdb-adapter-*`，选择见[适配器文档](website/docs/adapters/README.md)  |
-| 实体 UI 与 Headless        | `rxdb-model`、`rxdb-model-{angular,react,vue}`                         |
-| 后台外壳                   | `rxdb-admin`、`rxdb-admin-{angular,react,vue}`                         |
-| 客户端国际化               | `rxdb-i18n`、`rxdb-i18n-{angular,react,vue}`                           |
-| 任务看板                   | `rxdb-plugin-board`、`rxdb-plugin-board-{angular,react,vue}`           |
-| P2P 会话与文件共享         | `rxdb-plugin-p2p`                                                      |
-| 历史、同步、搜索与其他插件 | `rxdb-plugin-*`，入口见[插件文档](website/docs/plugins/README.md)      |
+| 核心与框架绑定             | `rx`、`rx-{angular,react,vue}`                                         |
+| 存储与加密                 | `rx-adapter-*`，选择见[适配器文档](website/docs/adapters/README.md)    |
+| 实体 UI 与 Headless        | `rx-model`、`rx-model-{angular,react,vue}`                             |
+| 后台外壳                   | `rx-admin`、`rx-admin-{angular,react,vue}`                             |
+| 客户端国际化               | `rx-i18n`、`rx-i18n-{angular,react,vue}`                               |
+| 任务看板                   | `rx-plugin-board`、`rx-plugin-board-{angular,react,vue}`               |
+| P2P 会话与文件共享         | `rx-plugin-p2p`                                                        |
+| 历史、同步、搜索与其他插件 | `rx-plugin-*`，入口见[插件文档](website/docs/plugins/README.md)        |
 | 编辑器                     | `code-editor`、`code-editor-{angular,react,vue}`                       |
-| 开发与测试工具             | `rxdb-client-generator`、`rxdb-devtools`、`rxdb-test`                  |
+| 开发与测试工具             | `rx-client-generator`、`rx-devtools`、`rx-test`                        |
 
 完整包清单见 [packages/](packages/)，发布组合见[包关系登记](requirements/package-graph.json)。
 
@@ -205,15 +205,15 @@ aiao/
 | [多端小程序（US-211）](requirements/stories/adapter/US-211-multi-miniprogram-platforms.md)与[Taro 插件（US-219）](requirements/stories/adapter/US-219-taro-plugin.md) | 实验性支持，设备证据与当前 Taro 版本的外部安装验收仍待补齐。                   |
 | [声明式存储约束（US-030）](requirements/stories/core/US-030-declarative-storage-constraints.md)                                                                       | A～C 已实现并待评审，阶段 D 仍为候选。                                         |
 
-## 基于 RxDB 的应用
+## 基于 AiaoRX 的应用
 
-基于 RxDB 孵化的产品已迁出到各自的仓库，这里不再保留它们的源码、需求与规格：
+基于 AiaoRX 孵化的产品已迁出到各自的仓库，这里不再保留它们的源码、需求与规格：
 
 - [Aiao Desktop](https://github.com/aiao-io/aiao-desktop)：浏览器里的 macOS 风格桌面
 - [Aiao Media](https://github.com/aiao-io/aiao-media)：本地优先的图片创作应用
 - [Aiao Model Design](https://github.com/aiao-io/aiao-model-design)：带持久 AI 建模智能体的模型设计器
 - [Aiao Code](https://github.com/aiao-io/aiao-vscode)：浏览器内的开发工作台（[vscode.aiao.io](https://vscode.aiao.io)）
-- [Aiao BOM](https://github.com/aiao-io/aiao-bom)：BOM 工作台与 `@aiao/rxdb-plugin-bom*` 插件族
+- [Aiao BOM](https://github.com/aiao-io/aiao-bom)：BOM 工作台与 `@aiao/rx-plugin-bom*` 插件族
 
 ## 路线图
 
@@ -242,25 +242,25 @@ aiao/
 pnpm install
 
 # 按框架选一个综合演示
-pnpm nx serve dev-rxdb-angular
-pnpm nx serve dev-rxdb-react
-pnpm nx serve dev-rxdb-vue
+pnpm nx serve dev-rx-angular
+pnpm nx serve dev-rx-react
+pnpm nx serve dev-rx-vue
 ```
 
 其他工作区示例：
 
-| 示例               | 启动方式                                                                                      |
-| ------------------ | --------------------------------------------------------------------------------------------- |
-| 单人任务看板       | `pnpm nx serve dev-rxdb-board`                                                                |
-| Angular 后台模板   | `pnpm nx serve rxdb-admin-template-angular`                                                   |
-| React 后台模板     | `pnpm nx serve rxdb-admin-template-react`                                                     |
-| Vue 后台模板       | `pnpm nx serve rxdb-admin-template-vue`                                                       |
-| P2P 会话与文件共享 | `pnpm nx serve dev-rxdb-p2p`，认证与本地服务配置见[应用说明](apps/dev-rxdb-p2p/README.md)     |
-| HTTP 同步          | 分别运行 `pnpm nx serve dev-rxdb-http-server` 与 `pnpm nx serve dev-rxdb-http`                |
-| Supabase 同步      | `pnpm nx serve dev-rxdb-supabase`，服务配置见[应用说明](apps/dev-rxdb-supabase/README.md)     |
-| Electron / Tauri   | `pnpm nx serve dev-rxdb-electron` / `pnpm nx serve dev-rxdb-tauri`，宿主要求见对应应用 README |
-| 浏览器调试扩展     | `pnpm nx serve rxdb-devtools-extension`                                                       |
-| 文档站             | `pnpm nx serve website`                                                                       |
+| 示例               | 启动方式                                                                                  |
+| ------------------ | ----------------------------------------------------------------------------------------- |
+| 单人任务看板       | `pnpm nx serve dev-rx-board`                                                              |
+| Angular 后台模板   | `pnpm nx serve rx-admin-template-angular`                                                 |
+| React 后台模板     | `pnpm nx serve rx-admin-template-react`                                                   |
+| Vue 后台模板       | `pnpm nx serve rx-admin-template-vue`                                                     |
+| P2P 会话与文件共享 | `pnpm nx serve dev-rx-p2p`，认证与本地服务配置见[应用说明](apps/dev-rx-p2p/README.md)     |
+| HTTP 同步          | 分别运行 `pnpm nx serve dev-rx-http-server` 与 `pnpm nx serve dev-rx-http`                |
+| Supabase 同步      | `pnpm nx serve dev-rx-supabase`，服务配置见[应用说明](apps/dev-rx-supabase/README.md)     |
+| Electron / Tauri   | `pnpm nx serve dev-rx-electron` / `pnpm nx serve dev-rx-tauri`，宿主要求见对应应用 README |
+| 浏览器调试扩展     | `pnpm nx serve rx-devtools-extension`                                                     |
+| 文档站             | `pnpm nx serve website`                                                                   |
 
 ### 提交前检查
 
@@ -268,9 +268,9 @@ pnpm nx serve dev-rxdb-vue
 
 ```bash
 # 针对核心包开发；其他项目替换项目名
-pnpm nx test rxdb --watch
-pnpm nx run rxdb:lint
-pnpm nx run rxdb:typecheck
+pnpm nx test rx --watch
+pnpm nx run rx:lint
+pnpm nx run rx:typecheck
 
 # 按受影响项目执行提交前门禁
 pnpm test-all

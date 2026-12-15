@@ -48,7 +48,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: '4.168.0'
-          command: pages deploy .nx/website-preview-closed --project-name=rxdb --branch=pr-${{ env.PR_NUMBER }} --commit-dirty=false
+          command: pages deploy .nx/website-preview-closed --project-name=rx --branch=pr-${{ env.PR_NUMBER }} --commit-dirty=false
       - name: Delete this PR's old preview deployments
         if: steps.current-pr.outputs.eligible == 'true'
         env:

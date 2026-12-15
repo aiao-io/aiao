@@ -1,8 +1,8 @@
 # CodeEditorHandle
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:42](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L42)
+Defined in: [code-editor-react/src/CodeEditor.tsx:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L42)
 
-CodeEditor imperative handle.
+CodeEditor 命令式句柄。
 
 ## Properties
 
@@ -12,9 +12,9 @@ CodeEditor imperative handle.
 readonly host: HTMLDivElement | null;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:46](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L46)
+Defined in: [code-editor-react/src/CodeEditor.tsx:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L46)
 
-The host div element; null when unmounted or unloaded.
+宿主 div 元素，未挂载或已卸载时为 null。
 
 ---
 
@@ -24,9 +24,9 @@ The host div element; null when unmounted or unloaded.
 readonly view: EditorView | null;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:44](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L44)
+Defined in: [code-editor-react/src/CodeEditor.tsx:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L44)
 
-The underlying CodeMirror EditorView; null when unmounted or unloaded.
+底层 CodeMirror EditorView，未挂载或已卸载时为 null。
 
 ## Methods
 
@@ -36,7 +36,7 @@ The underlying CodeMirror EditorView; null when unmounted or unloaded.
 blur(): void;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:47](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L47)
+Defined in: [code-editor-react/src/CodeEditor.tsx:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L47)
 
 #### Returns
 
@@ -50,7 +50,7 @@ Defined in: [packages/code-editor-react/src/CodeEditor.tsx:47](https://github.co
 focus(): void;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:48](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L48)
+Defined in: [code-editor-react/src/CodeEditor.tsx:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L48)
 
 #### Returns
 

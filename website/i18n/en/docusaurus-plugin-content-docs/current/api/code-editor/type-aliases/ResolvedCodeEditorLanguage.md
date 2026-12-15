@@ -15,11 +15,14 @@ type ResolvedCodeEditorLanguage =
     };
 ```
 
-Defined in: [language-resolution.ts:31](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/language-resolution.ts#L31)
+Defined in: [code-editor/src/language-resolution.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/language-resolution.ts#L31)
 
-Result of one language resolution.
+一次语言解析的结果。
 
-The three branches correspond to the editor's three dispositions: install the language extension (`found`), clear the language extension (`none`), clear it and report a configuration error (`not-found`). Deliberately a discriminated union instead of `CodeEditorLanguageDescription | null` — the latter collapses "explicitly no highlighting" and "misconfigured" into one value, leaving the caller unable to tell whether to report an error.
+三个分支对应编辑器的三种处置：装上语言扩展（`found`）、清空语言扩展（`none`）、
+清空并报告配置错误（`not-found`）。刻意用可辨识联合而不是
+`CodeEditorLanguageDescription | null` —— 后者把「明确不高亮」和「配置写错了」
+压成同一个值，调用方无从区分该不该报错。
 
 ## Union Members
 
@@ -37,7 +40,7 @@ The three branches correspond to the editor's three dispositions: install the la
 readonly kind: "none";
 ```
 
-Explicitly no syntax highlighting needed: the language name is empty, is `'plaintext'`, or the candidate list is empty.
+明确不需要语法高亮：语言名为空、为 `'plaintext'`，或候选列表为空。
 
 ---
 
@@ -56,7 +59,7 @@ Explicitly no syntax highlighting needed: the language name is empty, is `'plain
 readonly kind: "not-found";
 ```
 
-The language name cannot be found in the candidate list — a configuration error; the caller should report it to the host.
+语言名在候选列表里找不到 —— 属配置错误，调用方应向宿主报告。
 
 #### name
 
@@ -64,7 +67,7 @@ The language name cannot be found in the candidate list — a configuration erro
 readonly name: string;
 ```
 
-The language name that could not be resolved, with case preserved so it can appear in error messages.
+未能解析的语言名，原样保留大小写以便出现在错误信息里。
 
 ---
 
@@ -83,7 +86,7 @@ The language name that could not be resolved, with case preserved so it can appe
 readonly description: CodeEditorLanguageDescription;
 ```
 
-The matching language description; `load()` is initiated by the caller under its own race rules.
+命中的语言描述；`load()` 由调用方按自己的竞态规则发起。
 
 #### kind
 
@@ -91,4 +94,4 @@ The matching language description; `load()` is initiated by the caller under its
 readonly kind: "found";
 ```
 
-Resolution succeeded.
+解析成功。

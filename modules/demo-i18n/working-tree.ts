@@ -1,4 +1,4 @@
-import type { MessageCatalog } from '@aiao/rxdb-i18n';
+import type { MessageCatalog } from '@aiao/rx-i18n';
 
 /**
  * 工作树与提交历史演示页的简体中文文案目录。

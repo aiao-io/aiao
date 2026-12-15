@@ -4,10 +4,10 @@
 const isArray: (arg) => arg is any[] = Array.isArray;
 ```
 
-Defined in: [packages/utils/src/types/isArray.ts:19](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/types/isArray.ts#L19)
+Defined in: [utils/src/types/isArray.ts:19](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/types/isArray.ts#L19)
 
-Checks whether a value is an array
-A re-export of JavaScript's built-in Array.isArray function
+检查值是否为数组
+这是对JavaScript内置Array.isArray函数的重导出
 
 ## Parameters
 
@@ -19,27 +19,27 @@ A re-export of JavaScript's built-in Array.isArray function
 
 `arg is any[]`
 
-Returns true if the value is an array, otherwise false
+如果值是数组则返回true，否则返回false
 
 ## Examples
 
 ```ts
-isArray([]); // returns true
+isArray([]); // 返回 true
 ```
 
 ```ts
-isArray([1, 2, 3]); // returns true
+isArray([1, 2, 3]); // 返回 true
 ```
 
 ```ts
-isArray({}); // returns false (an object is not an array)
+isArray({}); // 返回 false（对象不是数组）
 ```
 
 ```ts
-isArray(null); // returns false (null is not an array)
+isArray(null); // 返回 false（null不是数组）
 ```
 
 ```ts
-isArray("array"); // returns false (a string is not an array)
-**Note:** this is a direct re-export of the native Array.isArray function and behaves exactly like it
+isArray("array"); // 返回 false（字符串不是数组）
+**注意：** 这是对原生Array.isArray函数的直接重导出，保持与原生函数相同的行为
 ```

@@ -19,15 +19,15 @@ tags: [domain, admin-framework, admin-shell, layout, tri-framework, admin]
 
 ## 立项
 
-[ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 23（不验证；三端对称，非阻塞）。来源是 Admin 的 [D-26](../../../rxdb-admin-template/requirements/decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页) 第 4 项（2026-12-01）。
+[ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 23（不验证；三端对称，非阻塞）。来源是 Admin 的 [D-26](../../../rx-admin-template/requirements/decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页) 第 4 项（2026-12-01）。
 
 ## Admin 踩到的症状
 
-Admin 进入工作台后顶栏右侧有约 14 个控件。D-26 把分支芯片、「未推送 n 项，只存在于此设备」、在线状态与上次检查时间移到底部常驻，顶栏只留全局入口。平台现有的页脚（[footer.tsx](../../../packages/rxdb-admin-react/src/layout/footer.tsx)）只放版权与备案号，默认关闭（`footer.enable: false`），在内容最大化时隐藏（交付时还有 full-content 布局，2026-12-11 去掉了；[layout-state.ts](../../../packages/rxdb-admin/src/layout/layout-state.ts) 的 `showFooter`），不能承载必须常驻的位置信息。
+Admin 进入工作台后顶栏右侧有约 14 个控件。D-26 把分支芯片、「未推送 n 项，只存在于此设备」、在线状态与上次检查时间移到底部常驻，顶栏只留全局入口。平台现有的页脚（[footer.tsx](../../../packages/rx-admin-react/src/layout/footer.tsx)）只放版权与备案号，默认关闭（`footer.enable: false`），在内容最大化时隐藏（交付时还有 full-content 布局，2026-12-11 去掉了；[layout-state.ts](../../../packages/rx-admin/src/layout/layout-state.ts) 的 `showFooter`），不能承载必须常驻的位置信息。
 
 ## 平台交付前 Admin 的做法
 
-分支芯片与状态标识留在顶栏（[ADMIN-US-227](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-227-sync-workbench-kernel-bindings-header.md)、[ADMIN-US-249](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-249-working-branch-and-branch-chip.md)），不做替代实现；平台交付后改挂状态栏，部件本身不变。
+分支芯片与状态标识留在顶栏（[ADMIN-US-227](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-227-sync-workbench-kernel-bindings-header.md)、[ADMIN-US-249](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-249-working-branch-and-branch-chip.md)），不做替代实现；平台交付后改挂状态栏，部件本身不变。
 
 ## 范围边界
 
@@ -59,7 +59,7 @@ Admin 进入工作台后顶栏右侧有约 14 个控件。D-26 把分支芯片�
 
 ## 技术笔记
 
-- **显示判定在核心**：[`deriveLayout`](../../../packages/rxdb-admin/src/layout/layout-state.ts) 的输入多了 `hasStatusBar`，输出 `showStatusBar` 只取决于它，不看页脚、内容最大化、布局模式与窄屏——用户关不掉状态栏，所以没有偏好项。`hasStatusBar` 由状态栏组件按左右扩展位是否有内容经 [`ShellUi.setHasStatusBar`](../../../packages/rxdb-admin/src/layout/ui-state.ts) 同步，三端都不在组件里各自判断「显示不显示」。
+- **显示判定在核心**：[`deriveLayout`](../../../packages/rx-admin/src/layout/layout-state.ts) 的输入多了 `hasStatusBar`，输出 `showStatusBar` 只取决于它，不看页脚、内容最大化、布局模式与窄屏——用户关不掉状态栏，所以没有偏好项。`hasStatusBar` 由状态栏组件按左右扩展位是否有内容经 [`ShellUi.setHasStatusBar`](../../../packages/rx-admin/src/layout/ui-state.ts) 同步，三端都不在组件里各自判断「显示不显示」。
 - **扩展位有没有内容**：React 看 `statusBarStart` / `statusBarEnd` 是不是空节点（`null`、布尔值、空字符串、空数组不算）；Vue 看有没有提供对应插槽；Angular 的 `<ng-content>` 投影内容无法在模板里探测，没有渲染状态栏时扩展位内容先投影到一个隐藏的暂存容器，每轮渲染之后检查容器里有没有元素再同步给外壳（实现见 `AdminStatusBarComponent` 的 TSDoc）。三端语义一致：传入了就算有，条件显示由应用在传入处决定。
 - **位置与宽度**：状态栏是内容列（`#layout-container`）的最后一个子元素，在页脚之后，内容区是 `flex: 1 1 auto`，高度自动扣除状态栏；`header-sidebar-nav` 的网格里状态栏落在第 5 行并横跨整个窗口，侧栏（`2 / -1`）止于它之上。宽度规则是「与顶栏同宽」：顶栏横跨窗口的布局里它也横跨，侧栏导航布局里它在内容列、侧栏仍占满高度。
 - **窄屏收起规则**（写进三个绑定包 README 与[三端用法](../../../website/docs/admin-shell/frameworks.md)的「底部状态栏」）：始终单行，不换行、不出现横向滚动条；左右两侧各是 `min-width: 0` 的弹性容器，空间不足时先收缩右侧（从右往左被裁掉，直到整侧收起），左侧保持自身宽度、至多占满整行；窄屏收紧左右留白与间距；要省略号的文字由应用自己加 `truncate`。横向用 `overflow-x: clip`、纵向保持可见，键盘焦点环不会被截掉。
@@ -67,12 +67,12 @@ Admin 进入工作台后顶栏右侧有约 14 个控件。D-26 把分支芯片�
 
 ## 实现文件
 
-- `packages/rxdb-admin/src/layout/layout-state.ts`、`ui-state.ts`、`src/shell/create.ts` —— 状态栏的显示判定（不随页脚与最大化隐藏）与「是否有内容」的同步入口。
-- `packages/rxdb-admin/src/i18n/zh-hans.ts`、`en.ts` —— 地标名称 `layout.statusBar`。
-- `packages/rxdb-admin/admin.css` —— `.admin-status-bar*` 样式、`--admin-status-bar-height`、`header-sidebar-nav` 网格第 5 行、材质主题卡片、窄屏收紧。
-- `packages/rxdb-admin-react/src/layout/status-bar.tsx`、`admin-layout.tsx` —— `StatusBar` 与入参 `statusBarStart` / `statusBarEnd`。
-- `packages/rxdb-admin-angular/src/layout/status-bar.component.ts`、`status-bar.component.html`、`admin-layout.component.html` —— `AdminStatusBarComponent` 与投影 `[statusBarStart]` / `[statusBarEnd]`。
-- `packages/rxdb-admin-vue/src/layout/status-bar.vue`、`admin-layout.vue` —— `StatusBar` 与插槽 `status-bar-start` / `status-bar-end`。
+- `packages/rx-admin/src/layout/layout-state.ts`、`ui-state.ts`、`src/shell/create.ts` —— 状态栏的显示判定（不随页脚与最大化隐藏）与「是否有内容」的同步入口。
+- `packages/rx-admin/src/i18n/zh-hans.ts`、`en.ts` —— 地标名称 `layout.statusBar`。
+- `packages/rx-admin/admin.css` —— `.admin-status-bar*` 样式、`--admin-status-bar-height`、`header-sidebar-nav` 网格第 5 行、材质主题卡片、窄屏收紧。
+- `packages/rx-admin-react/src/layout/status-bar.tsx`、`admin-layout.tsx` —— `StatusBar` 与入参 `statusBarStart` / `statusBarEnd`。
+- `packages/rx-admin-angular/src/layout/status-bar.component.ts`、`status-bar.component.html`、`admin-layout.component.html` —— `AdminStatusBarComponent` 与投影 `[statusBarStart]` / `[statusBarEnd]`。
+- `packages/rx-admin-vue/src/layout/status-bar.vue`、`admin-layout.vue` —— `StatusBar` 与插槽 `status-bar-start` / `status-bar-end`。
 - 三个绑定包的 README 与 `website/docs/admin-shell/frameworks.md` —— 入参、位置与宽度规则、窄屏收起规则、无障碍。
 
 ## 验收证据
@@ -80,18 +80,18 @@ Admin 进入工作台后顶栏右侧有约 14 个控件。D-26 把分支芯片�
 复验命令（仓库根目录，Node 26）：
 
 ```bash
-pnpm nx test rxdb-admin
-pnpm nx test rxdb-admin-react
-pnpm nx test rxdb-admin-vue
-pnpm nx test rxdb-admin-angular
+pnpm nx test rx-admin
+pnpm nx test rx-admin-react
+pnpm nx test rx-admin-vue
+pnpm nx test rx-admin-angular
 ```
 
-三端用例在各自 `layout.spec` 的「状态栏」用例组里，标题一一对应（个别框架特有的用例除外）：[React](../../../packages/rxdb-admin-react/src/__tests__/layout.spec.tsx)、[Vue](../../../packages/rxdb-admin-vue/src/__tests__/layout.spec.ts)、[Angular](../../../packages/rxdb-admin-angular/src/__tests__/layout.spec.ts)；核心判定在[布局推导](../../../packages/rxdb-admin/src/__tests__/layout/layout-state.spec.ts)的「状态栏」用例组与[外壳](../../../packages/rxdb-admin/src/__tests__/shell/shell.spec.ts)的派生状态。
+三端用例在各自 `layout.spec` 的「状态栏」用例组里，标题一一对应（个别框架特有的用例除外）：[React](../../../packages/rx-admin-react/src/__tests__/layout.spec.tsx)、[Vue](../../../packages/rx-admin-vue/src/__tests__/layout.spec.ts)、[Angular](../../../packages/rx-admin-angular/src/__tests__/layout.spec.ts)；核心判定在[布局推导](../../../packages/rx-admin/src/__tests__/layout/layout-state.spec.ts)的「状态栏」用例组与[外壳](../../../packages/rx-admin/src/__tests__/shell/shell.spec.ts)的派生状态。
 
-三端浏览器分别以中文和英文运行 [status-bar.spec.ts](../../../rxdb-admin-template/packages/collaboration/e2e/shell/status-bar.spec.ts)。
+三端浏览器分别以中文和英文运行 [status-bar.spec.ts](../../../rx-admin-template/packages/collaboration/e2e/shell/status-bar.spec.ts)。
 
 ```bash
-pnpm nx run rxdb-admin-template-fullstack-e2e:e2e -- e2e/shell/status-bar.spec.ts
+pnpm nx run rx-admin-template-fullstack-e2e:e2e -- e2e/shell/status-bar.spec.ts
 ```
 
 - AC#1：单测覆盖双侧、单侧、空插槽与内容动态装卸。浏览器测量状态栏贴住底边、分支芯片在左、同步状态与上次检查时间在右。

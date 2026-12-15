@@ -14,31 +14,31 @@ const checks = [
     ]
   },
   {
-    name: 'rxdb-admin',
+    name: 'rx-admin',
     entries: [
-      ['packages/rxdb-admin/src/i18n/zh-hans.ts', 'adminZhHansMessages'],
-      ['packages/rxdb-admin/src/i18n/en.ts', 'adminEnMessages']
+      ['packages/rx-admin/src/i18n/zh-hans.ts', 'adminZhHansMessages'],
+      ['packages/rx-admin/src/i18n/en.ts', 'adminEnMessages']
     ]
   },
   {
     name: 'devtools-panel',
     entries: [
-      ['modules/rxdb-devtools-panel/src/i18n/messages.ts', 'panelZhMessages'],
-      ['modules/rxdb-devtools-panel/src/i18n/messages.ts', 'panelEnMessages']
+      ['modules/rx-devtools-panel/src/i18n/messages.ts', 'panelZhMessages'],
+      ['modules/rx-devtools-panel/src/i18n/messages.ts', 'panelEnMessages']
     ]
   },
   {
-    name: 'rxdb-model',
+    name: 'rx-model',
     entries: [
-      ['packages/rxdb-model/src/messages.ts', 'modelZhHansMessages'],
-      ['packages/rxdb-model/src/messages.ts', 'modelEnMessages']
+      ['packages/rx-model/src/messages.ts', 'modelZhHansMessages'],
+      ['packages/rx-model/src/messages.ts', 'modelEnMessages']
     ]
   },
   {
-    name: 'rxdb-plugin-board',
+    name: 'rx-plugin-board',
     entries: [
-      ['packages/rxdb-plugin-board/src/i18n/messages.ts', 'boardZhMessages'],
-      ['packages/rxdb-plugin-board/src/i18n/messages.ts', 'boardEnMessages']
+      ['packages/rx-plugin-board/src/i18n/messages.ts', 'boardZhMessages'],
+      ['packages/rx-plugin-board/src/i18n/messages.ts', 'boardEnMessages']
     ]
   },
   {
@@ -143,22 +143,22 @@ const checks = [
     {
       name: `admin-template-${framework}/application`,
       entries: [
-        [`rxdb-admin-template/apps/${framework}/src/app/i18n/page-messages.ts`, 'pageZhMessages'],
-        [`rxdb-admin-template/apps/${framework}/src/app/i18n/page-messages.ts`, 'pageEnMessages']
+        [`rx-admin-template/apps/${framework}/src/app/i18n/page-messages.ts`, 'pageZhMessages'],
+        [`rx-admin-template/apps/${framework}/src/app/i18n/page-messages.ts`, 'pageEnMessages']
       ]
     },
     {
       name: `admin-template-${framework}/domain`,
       entries: [
-        [`rxdb-admin-template/apps/${framework}/src/app/i18n/domain-messages.ts`, 'domainZhMessages'],
-        [`rxdb-admin-template/apps/${framework}/src/app/i18n/domain-messages.ts`, 'domainEnMessages']
+        [`rx-admin-template/apps/${framework}/src/app/i18n/domain-messages.ts`, 'domainZhMessages'],
+        [`rx-admin-template/apps/${framework}/src/app/i18n/domain-messages.ts`, 'domainEnMessages']
       ]
     },
     {
       name: `admin-template-${framework}/model`,
       entries: [
-        [`rxdb-admin-template/apps/${framework}/src/app/i18n/domain-messages.ts`, 'domainModelZhMessages'],
-        [`rxdb-admin-template/apps/${framework}/src/app/i18n/domain-messages.ts`, 'domainModelEnMessages']
+        [`rx-admin-template/apps/${framework}/src/app/i18n/domain-messages.ts`, 'domainModelZhMessages'],
+        [`rx-admin-template/apps/${framework}/src/app/i18n/domain-messages.ts`, 'domainModelEnMessages']
       ]
     }
   ])

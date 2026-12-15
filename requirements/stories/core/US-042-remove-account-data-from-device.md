@@ -19,11 +19,11 @@ tags: [core, identity, device-data, storage, admin]
 
 ## 立项
 
-[ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 13「适配器 dropStorage 登记为受支持的移除入口」（不验证；ADMIN-US-236 的「释放后可删」随 V3 观测，本轮未测）。本故事认领 [epic-015](../../epics/epic-015-identity-scoped-sync.md) 目标「本机数据按账号隔离」里「从此设备移除此账户数据」这一半（含工作台库的移除），并随之冻结 epic-015 待冻结的决策 2。
+[ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 13「适配器 dropStorage 登记为受支持的移除入口」（不验证；ADMIN-US-236 的「释放后可删」随 V3 观测，本轮未测）。本故事认领 [epic-015](../../epics/epic-015-identity-scoped-sync.md) 目标「本机数据按账号隔离」里「从此设备移除此账户数据」这一半（含工作台库的移除），并随之冻结 epic-015 待冻结的决策 2。
 
 ## Admin 踩到的症状
 
-- [ADMIN-US-234](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-234-device-only-content-protection.md) 的「此设备上的数据」与移除（AC#5～AC#7）、[ADMIN-US-236](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-236-local-copy-self-check-repair.md) 的重修复（删掉本机副本重新拉取）、[ADMIN-US-267](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md) 的清除旧工作台库，都调用 `dropStorage()`。
+- [ADMIN-US-234](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-234-device-only-content-protection.md) 的「此设备上的数据」与移除（AC#5～AC#7）、[ADMIN-US-236](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-236-local-copy-self-check-repair.md) 的重修复（删掉本机副本重新拉取）、[ADMIN-US-267](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md) 的清除旧工作台库，都调用 `dropStorage()`。
 - 这个入口挂在 [US-313](../collaboration/US-313-read-only-checkout.md)（只读检出位）名下，是为关闭与回收快照库加的；US-313 写明 1.0 首发前评估是否撤掉快照库路径。撤掉时这三处一起失去依据。
 
 ## 平台交付前 Admin 的做法
@@ -32,7 +32,7 @@ tags: [core, identity, device-data, storage, admin]
 
 ## 现状
 
-1. **入口存在，但归属是快照库。** [`RxDBAdapter`](../../../packages/rxdb/src/rxdb-adapter.ts) 的 `dropStorage?()` 与 `canDropStorage?()` 是可选方法，首批六个后端为只读检出位的快照库实现（US-313 设计决定 7）。
+1. **入口存在，但归属是快照库。** [`AiaoRxAdapter`](../../../packages/rx/src/rx-adapter.ts) 的 `dropStorage?()` 与 `canDropStorage?()` 是可选方法，首批六个后端为只读检出位的快照库实现（US-313 设计决定 7）。
 2. **快照库路径可能被撤。** US-313「消费边界与扩展准入」：快照库这条路径（含六个后端的 `dropStorage()`）还没有发布，1.0 首发前评估是否撤掉。
 3. **没有按身份移除的编排。** US-035 认领了库名与打开时的身份核对，[US-237](../adapter/US-237-supabase-session-layer.md) 认领了多标签页的身份变化广播，两者都把「从此设备移除此账户数据」写在范围外。
 
@@ -72,13 +72,13 @@ tags: [core, identity, device-data, storage, admin]
 
 ## 实现文件
 
-- `packages/rxdb/src/rxdb-adapter.ts` — `dropStorage()` / `canDropStorage()` 的公开登记
-- `packages/rxdb/src/` 身份与本机库的编排（与 US-035 同处）— 按身份移除
+- `packages/rx/src/rx-adapter.ts` — `dropStorage()` / `canDropStorage()` 的公开登记
+- `packages/rx/src/` 身份与本机库的编排（与 US-035 同处）— 按身份移除
 - `requirements/api-baseline/` — 公开 API 基线
-- 六个 SQLite 系后端与 `packages/rxdb-adapter-pglite/` 的 `drop-storage.spec.ts` — 沿用并补按身份移除的用例
+- 六个 SQLite 系后端与 `packages/rx-adapter-pglite/` 的 `drop-storage.spec.ts` — 沿用并补按身份移除的用例
 
 ## References
 
-- [ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 13
+- [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 13
 - [US-313 只读检出位：消费边界与扩展准入](../collaboration/US-313-read-only-checkout.md#消费边界与扩展准入)
 - [US-035 每个身份一个本地库](US-035-identity-bound-local-database.md)、[US-237 Supabase 会话层](../adapter/US-237-supabase-session-layer.md)

@@ -252,7 +252,7 @@ function HeroSection(): ReactNode {
               variants={itemVariants}
               className='text-foreground mt-4 max-w-4xl text-5xl leading-[1.02] font-semibold tracking-tight sm:text-6xl lg:text-7xl'
             >
-              RxDB
+              AiaoRX
               <span className='home-gradient-text mt-3 block'>{copy('浏览器内的数据基础设施')}</span>
             </motion.h1>
             <motion.p
@@ -348,7 +348,7 @@ export default function Home(): ReactNode {
   return (
     <Layout
       title={copy('浏览器内的数据基础设施')}
-      description={copy('RxDB 为 Angular、React、Vue 提供浏览器内数据库、响应式查询与类型安全的统一模型。')}
+      description={copy('AiaoRX 为 Angular、React、Vue 提供浏览器内数据库、响应式查询与类型安全的统一模型。')}
     >
       <main className='home-shell'>
         <HeroSection />

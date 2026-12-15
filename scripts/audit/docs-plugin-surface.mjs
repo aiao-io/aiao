@@ -12,16 +12,16 @@
  * 1. **移走的同步方法不得再挂在 `versionManager` 上。** 名单不是硬编码的断言，而是
  *    自校验的：每个名字都必须在 `SyncManager` 里存在、且在 `VersionManager` 里不存在。
  *    哪天有人把某个方法搬回历史侧，本条会先于文档扫描炸掉，名单因此不会悄悄过期。
- *    判据覆盖直接调用与**别名调用**——`const vm = rxdb.versionManager` 之后全程写
+ *    判据覆盖直接调用与**别名调用**——`const vm = rx.versionManager` 之后全程写
  *    `vm.syncRepository()` 是文档里最常见的形态（本仓库出问题的那份就是这么写的），
  *    调用行里根本不出现槽位名，只盯调用行的判据一条都抓不到。
- * 2. **用到槽位就得说清它从哪来。** 正文出现 `rxdb.versionManager` 的文档必须提到
- *    `@aiao/rxdb-plugin-history`，出现 `rxdb.syncManager` 的必须提到 `@aiao/rxdb-plugin-sync`。
+ * 2. **用到槽位就得说清它从哪来。** 正文出现 `rx.versionManager` 的文档必须提到
+ *    `@aiao/rx-plugin-history`，出现 `rx.syncManager` 的必须提到 `@aiao/rx-plugin-sync`。
  *    core 不再自动创建这两个实例，不提插件的示例读者照抄就是 `undefined`。
  * 3. **QueryCache 要三个包齐全。** `connect()` 连查读引擎与出站队列两个槽，
  *    前者来自 querycache 插件、后者来自 sync 插件，而 sync `inject: ['plugin:history']`。
- *    只列 querycache 一个包的指南，读者照做必撞 `RxDBMissingPluginError`。
- * 4. **列了包名不等于装上了。** 注册 `rxDBPluginQueryCache` 的示例必须把另外两个
+ *    只列 querycache 一个包的指南，读者照做必撞 `AiaoRxMissingPluginError`。
+ * 4. **列了包名不等于装上了。** 注册 `aiaoRxPluginQueryCache` 的示例必须把另外两个
  *    也 `use()` 上。`pnpm add` 三个包、却只 `use()` 一个的示例照抄仍然 100% 失败，
  *    而判据只数包名时它是绿的。
  *
@@ -63,8 +63,8 @@ export const MOVED_SYNC_METHODS = [
 
 /** 槽位 → 提供它的包。读到槽位名却不提包名的文档，等于教人拿 `undefined`。 */
 export const SLOT_PACKAGES = {
-  versionManager: '@aiao/rxdb-plugin-history',
-  syncManager: '@aiao/rxdb-plugin-sync'
+  versionManager: '@aiao/rx-plugin-history',
+  syncManager: '@aiao/rx-plugin-sync'
 };
 
 /** 类体里 `  foo(` / `  async foo(` 这一层缩进的方法名。 */
@@ -103,16 +103,16 @@ export const auditDoc = (file, text, queryCache) => {
   const lines = scannableLines(text);
   const offenders = [...movedMethodCalls(file, lines)];
   for (const [slot, pkg] of Object.entries(SLOT_PACKAGES)) {
-    if (!text.includes(`rxdb.${slot}`) && !text.includes(`db.${slot}`)) continue;
+    if (!text.includes(`rx.${slot}`) && !text.includes(`db.${slot}`)) continue;
     if (!text.includes(pkg)) offenders.push(`${file} -> 用到 ${slot} 却没提 ${pkg}`);
   }
-  if (text.includes('rxDBPluginQueryCache')) {
+  if (text.includes('aiaoRxPluginQueryCache')) {
     const missing = queryCache.packages.filter(pkg => !text.includes(pkg));
     if (missing.length > 0) offenders.push(`${file} -> QueryCache 示例缺包：${missing.join('、')}`);
   }
   // 判据挂在「示例真的注册了 querycache」上，不挂在「正文提到过这个名字」上：
-  // 后者会把「本包导出 rxDBPluginQueryCache」这种纯说明也拖下水
-  if (lines.some(({ line }) => line.includes('use(rxDBPluginQueryCache)'))) {
+  // 后者会把「本包导出 aiaoRxPluginQueryCache」这种纯说明也拖下水
+  if (lines.some(({ line }) => line.includes('use(aiaoRxPluginQueryCache)'))) {
     const missing = queryCache.factories.filter(factory => !lines.some(({ line }) => line.includes(`use(${factory})`)));
     if (missing.length > 0) offenders.push(`${file} -> QueryCache 示例缺 use()：${missing.join('、')}`);
   }
@@ -143,8 +143,8 @@ const movedMethodCalls = (file, lines) => {
   return offenders;
 };
 
-/** `const vm = rxdb.versionManager` 这类槽位别名绑定。 */
-const SLOT_ALIAS = /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:rxdb|db)\.(versionManager|syncManager)\b/g;
+/** `const vm = rx.versionManager` 这类槽位别名绑定。 */
+const SLOT_ALIAS = /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:rx|db)\.(versionManager|syncManager)\b/g;
 
 /**
  * 摘出该参与判定的行。
@@ -155,7 +155,7 @@ const SLOT_ALIAS = /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:rxdb|db)\.(v
  *
  * @remarks
  * ` ```diff ` 里的删除行就是「旧写法长这样」，迁移指南少不了它。别名绑定同样按这个口径
- * 过滤：`-const vm = rxdb.versionManager;` 只是在展示历史，把它登记成活别名，
+ * 过滤：`-const vm = rx.versionManager;` 只是在展示历史，把它登记成活别名，
  * 紧随其后的 `+await sync.push()` 这类正确写法就会被冤枉。
  */
 const scannableLines = text => {
@@ -247,8 +247,8 @@ const collectReadmes = async root => {
  */
 export const run = async ({ root }) => {
   const [versionManagerSource, syncManagerSource] = await Promise.all([
-    readFile(path.join(root, 'packages/rxdb-plugin-history/src/VersionManager.ts'), 'utf8'),
-    readFile(path.join(root, 'packages/rxdb-plugin-sync/src/SyncManager.ts'), 'utf8')
+    readFile(path.join(root, 'packages/rx-plugin-history/src/VersionManager.ts'), 'utf8'),
+    readFile(path.join(root, 'packages/rx-plugin-sync/src/SyncManager.ts'), 'utf8')
   ]);
   const facts = JSON.parse(await readFile(path.join(root, 'requirements/package-graph.json'), 'utf8'));
   const queryCache = queryCacheRequirements(facts, scanPackages(path.join(root, 'packages')));

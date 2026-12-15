@@ -1,11 +1,11 @@
 # 同步策略
 
-RxDB 支持在本地与远程之间灵活同步数据。通过配置 `sync` 选项，你可以实现从完全离线到实时同步的各种模式。
+AiaoRX 支持在本地与远程之间灵活同步数据。通过配置 `sync` 选项，你可以实现从完全离线到实时同步的各种模式。
 
 ```ts
-import { RxDB, SyncType } from '@aiao/rxdb';
+import { AiaoRx, SyncType } from '@aiao/rx';
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'demo',
   entities: [...],
   sync: {
@@ -38,19 +38,19 @@ const rxdb = new RxDB({
 推拉同步不在 core 里，需要装两个插件：
 
 ```bash
-pnpm add @aiao/rxdb-plugin-history @aiao/rxdb-plugin-sync
+pnpm add @aiao/rx-plugin-history @aiao/rx-plugin-sync
 ```
 
-`@aiao/rxdb-plugin-sync` 声明 `inject: ['plugin:history']`，历史插件是它进入 active 的硬前置——一次往返结束要作废 undo 边界、结算待拉计数，那些状态的主人在历史侧。没装历史插件时同步插件不会安装，`rxdb.syncManager` 这个槽位就不存在。
+`@aiao/rx-plugin-sync` 声明 `inject: ['plugin:history']`，历史插件是它进入 active 的硬前置——一次往返结束要作废 undo 边界、结算待拉计数，那些状态的主人在历史侧。没装历史插件时同步插件不会安装，`rx.syncManager` 这个槽位就不存在。
 
 ```ts
-import { RxDB, SyncType } from '@aiao/rxdb';
-import { rxDBPluginHistory } from '@aiao/rxdb-plugin-history';
-import { rxDBPluginSync } from '@aiao/rxdb-plugin-sync';
-import { RxDBAdapterWaSqlite } from '@aiao/rxdb-adapter-wa-sqlite';
-import { RxDBAdapterSupabase } from '@aiao/rxdb-adapter-supabase';
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
+import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
+import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
+import { AiaoRxAdapterSupabase } from '@aiao/rx-adapter-supabase';
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'my-app',
   entities: [Todo, User],
   sync: {
@@ -61,31 +61,31 @@ const rxdb = new RxDB({
 });
 
 // 注册适配器
-rxdb.adapter('wa-sqlite', db => new RxDBAdapterWaSqlite(db, { vfs: 'IDBBatchAtomicVFS' }));
-rxdb.adapter(
+rx.adapter('wa-sqlite', db => new AiaoRxAdapterWaSqlite(db, { vfs: 'IDBBatchAtomicVFS' }));
+rx.adapter(
   'supabase',
   db =>
-    new RxDBAdapterSupabase(db, {
+    new AiaoRxAdapterSupabase(db, {
       supabaseUrl: 'YOUR_SUPABASE_URL',
       supabaseKey: 'YOUR_SUPABASE_KEY'
     })
 );
 
 // 注册插件。顺序随意：宿主按 `inject` 拓扑排序，历史插件一定先装完
-rxdb.use(rxDBPluginHistory);
-rxdb.use(rxDBPluginSync);
+rx.use(aiaoRxPluginHistory);
+rx.use(aiaoRxPluginSync);
 
-await rxdb.connect('wa-sqlite');
+await rx.connect('wa-sqlite');
 ```
 
-`use()` 传的是**插件工厂函数本身**，不要调用它（`rxdb.use(rxDBPluginSync)`，不是 `rxdb.use(rxDBPluginSync())`）。
+`use()` 传的是**插件工厂函数本身**，不要调用它（`rx.use(aiaoRxPluginSync)`，不是 `rx.use(aiaoRxPluginSync())`）。
 
 ### 执行同步
 
-同步入口挂在 `rxdb.syncManager` 上，由同步插件在连接纪元内装配——**`await connect()` 之后才可用**。
+同步入口挂在 `rx.syncManager` 上，由同步插件在连接纪元内装配——**`await connect()` 之后才可用**。
 
 ```ts
-const sync = rxdb.syncManager;
+const sync = rx.syncManager;
 
 // 双向同步单个仓库
 const result = await sync.syncRepository('public', 'Todo');
@@ -103,7 +103,7 @@ await sync.syncRepository('public', 'Todo', { direction: 'push' });
 ```
 
 :::warning 从 `versionManager` 迁移
-同步方法过去挂在 `rxdb.versionManager` 上，现在全部搬到 `rxdb.syncManager`。`versionManager` 仍然存在，但只保留历史与分支 API。对照表见[历史与同步拆包](../migration/history-sync-plugins.md)。
+同步方法过去挂在 `rx.versionManager` 上，现在全部搬到 `rx.syncManager`。`versionManager` 仍然存在，但只保留历史与分支 API。对照表见[历史与同步拆包](../migration/history-sync-plugins.md)。
 :::
 
 ### 推送顺序
@@ -127,19 +127,19 @@ await sync.syncRepository('public', 'Todo', { direction: 'push' });
 - **认出引用的是哪一行**：按关系外键，或引用了被引用实体 `id` 的复合外键（`foreignKeys` 的 `mappedProperties` 含 `id`），只由这样的复合外键成的环同样支持。复合外键引用的是别的唯一列时认不出被引用的行，推送并组与拉取补齐都看不到这条外键。
 - **只影响环和下游**：环推不上、拉不下时，只有环上的仓库和依赖它们的下游失败，其他仓库照常推拉。
 
-失败时报 `RxDBForeignKeyCycleError`（从 `@aiao/rxdb-plugin-sync` 导出），`reason` 说明原因：
+失败时报 `AiaoRxForeignKeyCycleError`（从 `@aiao/rx-plugin-sync` 导出），`reason` 说明原因：
 
-| `reason`                  | 什么时候                                                                                                              | 怎么办                                                                                                                                                             |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `unbreakable`             | 环上没有可空外键，排不出写入顺序                                                                                      | 把一侧的外键改为可空。消息里给出环路                                                                                                                               |
-| `remote-unsupported`      | 本批要先写空、再补写，远端适配器不支持（`supportsDeferredForeignKeys` 为 `false`）                                    | 升级远端。这一环不发请求、不动本地，待推的变更原样保留                                                                                                             |
-| `pull-unsupported-member` | 环上有按条件同步（`SyncType.Filter`）或按授权分区同步的成员，或只存本地、同步关着（`RxDBSync.enabled = false`）的成员 | 前两种仓库逐仓、逐区拉取，凑不进一个本地事务；后两种的行不写进本地，续拉补进来也会撞外键。环上的成员改用整仓同步（`Full`）并开着同步。消息里写明是哪个成员、为什么 |
+| `reason`                  | 什么时候                                                                                                                | 怎么办                                                                                                                                                             |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `unbreakable`             | 环上没有可空外键，排不出写入顺序                                                                                        | 把一侧的外键改为可空。消息里给出环路                                                                                                                               |
+| `remote-unsupported`      | 本批要先写空、再补写，远端适配器不支持（`supportsDeferredForeignKeys` 为 `false`）                                      | 升级远端。这一环不发请求、不动本地，待推的变更原样保留                                                                                                             |
+| `pull-unsupported-member` | 环上有按条件同步（`SyncType.Filter`）或按授权分区同步的成员，或只存本地、同步关着（`AiaoRxSync.enabled = false`）的成员 | 前两种仓库逐仓、逐区拉取，凑不进一个本地事务；后两种的行不写进本地，续拉补进来也会撞外键。环上的成员改用整仓同步（`Full`）并开着同步。消息里写明是哪个成员、为什么 |
 
 只有本批确实有指向同批行的非空外键时，推送才要求先写空、再补写；外键为空或指向远端已有的行时照常写，远端不支持也能推。远端适配器要显式声明 `supportsDeferredForeignKeys = true`，再从 `mergeChanges` 的第四个参数 `options.deferredForeignKeys` 里取出要先写空的外键。Supabase 适配器已经支持，服务端要先升级参考 SQL，见 [Supabase 外键成环的推送](../migration/supabase-fk-cycle-push.md)。
 
 ### 多对多的连接表
 
-多对多的连接实体由 RxDB 生成，不在 `entities` 里，也不能被 `syncOverrides` 直接覆盖（按 `unregistered` 拒绝）。它的同步配置跟随两端（US-228）：两端里有一端只在本地或不同步（解析为 `local` / `none`），连接表就用那一端的配置；两端都同步时，连接表照旧按库级默认。访客把两端设成只存本地，连接表也只存本地，不会还按库级默认去推拉。两端是 `Filter` / `QueryCache` 的多对多不在支持范围内。
+多对多的连接实体由 AiaoRX 生成，不在 `entities` 里，也不能被 `syncOverrides` 直接覆盖（按 `unregistered` 拒绝）。它的同步配置跟随两端（US-228）：两端里有一端只在本地或不同步（解析为 `local` / `none`），连接表就用那一端的配置；两端都同步时，连接表照旧按库级默认。访客把两端设成只存本地，连接表也只存本地，不会还按库级默认去推拉。两端是 `Filter` / `QueryCache` 的多对多不在支持范围内。
 
 连接表依赖两端：推送时两端的新行先到远端，删除时连接行先删；拉取连接表时两端一并拉。关联行 id 由两端派生，两个客户端关联同一对只落成远端的一行，见[关联行的 id](../model-definition/relations.md#关联行的-id)。
 
@@ -147,7 +147,7 @@ await sync.syncRepository('public', 'Todo', { direction: 'push' });
 
 当 pull 或 sync 过程中检测到本地未推送变更与远程变更命中同一实体时，系统会先进入冲突检测，再默认使用 **Last Write Wins (LWW)** 策略：
 
-- 比较两侧的编辑时刻（变更的 `createdAt`），较晚的修改获胜。本地一侧取该实体最后一条未推送的变更；远端一侧取推送方写入时的编辑时刻，Supabase 适配器把它原样存进 `rxdb_change.createdAt`，推送时刻另存在 `updatedAt`，所以离线很久才推送的一方不会凭推送时刻压过别人更晚的编辑
+- 比较两侧的编辑时刻（变更的 `createdAt`），较晚的修改获胜。本地一侧取该实体最后一条未推送的变更；远端一侧取推送方写入时的编辑时刻，Supabase 适配器把它原样存进 `rx_change.createdAt`，推送时刻另存在 `updatedAt`，所以离线很久才推送的一方不会凭推送时刻压过别人更晚的编辑
 - 编辑时刻相等时按两侧 `clientId` 的字典序决胜，各端独立裁决也会收敛到同一个结果
 - 两侧时刻来自不同设备的时钟：时钟偏快的设备在冲突中占优，这是 LWW 本身的限制
 
@@ -159,7 +159,7 @@ await sync.syncRepository('public', 'Todo', { direction: 'push' });
 如果自定义 resolver 返回 `MERGE` 或 `DEFER`，运行时会抛出错误并发出冲突待处理事件，避免在没有持久化冲突状态的情况下静默丢失远端变更。
 
 ```ts
-import { LWWConflictResolver, type Conflict, type ConflictResolution, type ConflictResolver } from '@aiao/rxdb';
+import { LWWConflictResolver, type Conflict, type ConflictResolution, type ConflictResolver } from '@aiao/rx';
 
 // 设置类数据以远端为准，其余照常按 LWW
 class SettingsFollowRemote implements ConflictResolver {
@@ -171,7 +171,7 @@ class SettingsFollowRemote implements ConflictResolver {
   }
 }
 
-const result = await rxdb.syncManager.syncRepository('public', 'Todo', {
+const result = await rx.syncManager.syncRepository('public', 'Todo', {
   pull: {
     conflictResolver: new SettingsFollowRemote()
   }
@@ -181,31 +181,31 @@ const result = await rxdb.syncManager.syncRepository('public', 'Todo', {
 ### 远端重置
 
 拉取游标是远端变更日志的自增 id，只在同一个远端库里有效。远端重建、或变更日志被清空并重新计数之后，旧游标会越过新库的全部 id。
-为此远端适配器提供一个身份值（`backendId()`），同步插件把它和游标存在同一条 `RxDBSync` 记录里，每次与远端交换数据之前先比对：
+为此远端适配器提供一个身份值（`backendId()`），同步插件把它和游标存在同一条 `AiaoRxSync` 记录里，每次与远端交换数据之前先比对：
 
 - 对不上时，`pull` / `push` / `sync`、各个按仓库的入口、`bulkSync`、`syncBranches` 与待拉计数一律抛 `RemoteBackendMismatchError`，
-  同一个错误写进 `rxdb.syncState` 的 `lastError`，本地数据不动；
+  同一个错误写进 `rx.syncState` 的 `lastError`，本地数据不动；
 - 同步途中被重建也会停下：拉回的每一轮、推送的回执在落库之前再比对一次，对不上就停，游标与推送水位都不推进，
-  已经发到新库的那一批下次照原水位重推。前面已经落库的轮次照常算进度，这时抛的是 `RxDBPartialSyncError`，
+  已经发到新库的那一批下次照原水位重推。前面已经落库的轮次照常算进度，这时抛的是 `AiaoRxPartialSyncError`，
   `cause` 才是 `RemoteBackendMismatchError`；
 - 切到只有元数据的远端分支时，物化把远端身份和截止 id 一起冻结，续拉之前、每一页之后都比对。对不上时切换以
   `BranchNotMaterializedError`（`reason` 为 `source_failed`，`cause` 为 `RemoteBackendMismatchError`）失败，改绑之后重试会按新远端重新冻结；
 - 不会自动改绑：远端地址被改到另一个项目时报的也是这个错。确认新远端就是要同步的那一个之后，应用调
-  `rxdb.syncManager.rebindRemoteBackend()`，所有不属于新远端的拉取游标被清空，下一次拉取从头全量拉；推送水位不动，
+  `rx.syncManager.rebindRemoteBackend()`，所有不属于新远端的拉取游标被清空，下一次拉取从头全量拉；推送水位不动，
   已经推到旧远端的本地变更不会重推。
 
 ```ts
-import { RxDBPartialSyncError } from '@aiao/rxdb';
-import { RemoteBackendMismatchError } from '@aiao/rxdb-plugin-sync';
+import { AiaoRxPartialSyncError } from '@aiao/rx';
+import { RemoteBackendMismatchError } from '@aiao/rx-plugin-sync';
 
 try {
-  await rxdb.syncManager.sync();
+  await rx.syncManager.sync();
 } catch (error) {
-  const cause = error instanceof RxDBPartialSyncError ? error.cause : error;
+  const cause = error instanceof AiaoRxPartialSyncError ? error.cause : error;
   if (!(cause instanceof RemoteBackendMismatchError)) throw error;
   if (await confirm('远端已重建，改为从新远端重新拉取？')) {
-    await rxdb.syncManager.rebindRemoteBackend();
-    await rxdb.syncManager.pull({ fetchAll: true });
+    await rx.syncManager.rebindRemoteBackend();
+    await rx.syncManager.pull({ fetchAll: true });
   }
 }
 ```
@@ -215,20 +215,20 @@ Supabase 的服务端配置与已有部署的升级步骤见[远端身份迁移�
 ### 监听同步事件
 
 ```ts
-import { SYNC_COMPLETE_EVENT, SYNC_ERROR_EVENT } from '@aiao/rxdb';
+import { SYNC_COMPLETE_EVENT, SYNC_ERROR_EVENT } from '@aiao/rx';
 
 // 监听同步完成
-rxdb.addEventListener(SYNC_COMPLETE_EVENT, event => {
+rx.addEventListener(SYNC_COMPLETE_EVENT, event => {
   console.log(`${event.direction} 同步完成:`, event.result);
 });
 
 // 监听同步错误
-rxdb.addEventListener(SYNC_ERROR_EVENT, event => {
+rx.addEventListener(SYNC_ERROR_EVENT, event => {
   console.error(`${event.direction} 同步失败:`, event.error);
 });
 
 // 监听冲突检测
-rxdb.addEventListener('CONFLICT_DETECTED', event => {
+rx.addEventListener('CONFLICT_DETECTED', event => {
   console.log('自动解决冲突数:', event.resolved, '待处理冲突数:', event.deferred);
 });
 ```
@@ -240,7 +240,7 @@ rxdb.addEventListener('CONFLICT_DETECTED', event => {
 ### Filter 基本配置
 
 ```ts
-import { Entity, EntityBase, PropertyType, SyncType } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType, SyncType } from '@aiao/rx';
 import { subDays } from 'date-fns';
 
 @Entity({
@@ -276,7 +276,7 @@ export class Todo extends EntityBase {}
 ### Filter 执行同步
 
 ```ts
-const sync = rxdb.syncManager;
+const sync = rx.syncManager;
 
 // 拉取：只获取满足 filter 条件的远程数据
 await sync.syncRepository('public', 'Todo', { direction: 'pull' });
@@ -293,7 +293,7 @@ await sync.syncRepository('public', 'Todo');
 当使用滚动时间窗口时，本地可能存在不再满足 filter 条件的"过期"数据。使用 `cleanupExpired` 清理：
 
 ```ts
-const sync = rxdb.syncManager;
+const sync = rx.syncManager;
 
 // 删除不再满足 filter 条件的本地数据
 const result = await sync.cleanupExpired('public', 'Todo');
@@ -341,9 +341,9 @@ sync: {
 ### QueryCache 基本配置
 
 ```ts
-import { RxDB, SyncType } from '@aiao/rxdb';
+import { AiaoRx, SyncType } from '@aiao/rx';
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'catalog',
   entities: [Product],
   sync: {
@@ -353,7 +353,7 @@ const rxdb = new RxDB({
   }
 });
 
-const repo = rxdb.entityManager.getRepository(Product);
+const repo = rx.entityManager.getRepository(Product);
 
 // 与其他策略完全相同的调用面：Promise / 实体实例 / limit / offset / orderBy
 const rows = await repo.find({
@@ -377,7 +377,7 @@ const rows = await repo.find({
 | :------------- | :------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
 | 事实源         | 本地（可离线写）                 | 远端（离线时本地可写，联网后重放）                                                                                          |
 | 写路径         | 写本地，随同步推送               | 先写远端，成功后才更新本地缓存；远端返回业务错误（401、校验等）则本地不动；网络不可达时落本地并排队，联网后按 REST 动词重放 |
-| 本地 changelog | 记录（支持 undo/redo、冲突解决） | 远端可达时**不记录**；离线排队走独立的出站队列（复用 `rxdb_change`，由 `@aiao/rxdb-plugin-sync` 重放）                      |
+| 本地 changelog | 记录（支持 undo/redo、冲突解决） | 远端可达时**不记录**；离线排队走独立的出站队列（复用 `rx_change`，由 `@aiao/rx-plugin-sync` 重放）                          |
 | 远端删除       | 经变更流下发                     | 同步时按孤儿从本地清除                                                                                                      |
 | 本地数据完整性 | 完整数据集 / 子集                | 仅「查过的 `where`」的并集                                                                                                  |
 
@@ -428,7 +428,7 @@ const rows = await repo.find({
 
 两侧适配器需实现 QueryCache 的必需方法：本地 `getMetadataByIds` / `upsertMany` / `deleteByIds`，
 远端 `fetchMetadata` / `findByIds`。继承适配器基类时它们是 `abstract`，编译期即有保证；
-自定义适配器对象缺任一项时，构造仓储即抛 `RxDBQueryCacheCapabilityError` 并列出缺失的方法名。
+自定义适配器对象缺任一项时，构造仓储即抛 `AiaoRxQueryCacheCapabilityError` 并列出缺失的方法名。
 
 ### 远端行的列契约
 
@@ -507,7 +507,7 @@ SQLite family 侧同一批里的行还必须**列集一致**。批内异构（�
 拒绝：它按批生成一条 INSERT，缺键的行会被绑成 `NULL`，把可空列**静默清空**。
 PGlite 侧**不作此要求**——它按列集把批分组，每组一条 INSERT，缺的键根本不会出现在列清单里。
 
-不满足时，**两个后端都**在落地**之前**抛 `RxDBQueryCacheRowContractError`（各包一个同名类，
+不满足时，**两个后端都**在落地**之前**抛 `AiaoRxQueryCacheRowContractError`（各包一个同名类，
 `name` 与消息骨架逐字一致），点名实体、缺失列与成因，且这一批**一行都不会写入**，
 连事务都不会开。
 
@@ -520,19 +520,19 @@ PGlite 侧**不作此要求**——它按列集把批分组，每组一条 INSER
 ## 每个身份一个本地库
 
 同一个本地库换了登录身份，上一个身份同步下来的行仍留在库里：新账号离线打开就读得到，上一个账号留下的待推变更也会被新账号的会话推出去。
-`RxDBOptions.identity` 让库记住它属于谁，身份对不上就拒绝打开、也不与远端交换数据。
+`AiaoRxOptions.identity` 让库记住它属于谁，身份对不上就拒绝打开、也不与远端交换数据。
 
 ```ts
-import { getRxDBIdentityDatabaseName, RXDB_ANONYMOUS_SUBJECT, RxDB, SyncType } from '@aiao/rxdb';
+import { getAiaoRxIdentityDatabaseName, RX_ANONYMOUS_SUBJECT, AiaoRx, SyncType } from '@aiao/rx';
 
-// 先有会话，再创建 RxDB：库名要在创建时就定下来
+// 先有会话，再创建 AiaoRx：库名要在创建时就定下来
 const identity = {
   scope: 'https://project-a.supabase.co', // 后端标识：同一个用户在不同后端是不同的库
-  subject: session?.user.id ?? RXDB_ANONYMOUS_SUBJECT // 登录用用户 id，未登录用 anon
+  subject: session?.user.id ?? RX_ANONYMOUS_SUBJECT // 登录用用户 id，未登录用 anon
 };
 
-const rxdb = new RxDB({
-  dbName: getRxDBIdentityDatabaseName('todo', identity), // 同一个身份恒得同一个名字
+const rx = new AiaoRx({
+  dbName: getAiaoRxIdentityDatabaseName('todo', identity), // 同一个身份恒得同一个名字
   identity,
   entities: [Todo],
   sync: { type: SyncType.Full, local: { adapter: 'wa-sqlite' }, remote: { adapter: 'supabase' } }
@@ -541,21 +541,21 @@ const rxdb = new RxDB({
 
 声明了身份之后，有两处核对：
 
-- **打开时**：库里记着它属于谁。新库在建库时记下身份；对不上就拒绝 `connect()` 并抛 `RxDBIdentityMismatchError`，库里一行数据都不动，查询拿不到任何行。离线同样生效。
+- **打开时**：库里记着它属于谁。新库在建库时记下身份；对不上就拒绝 `connect()` 并抛 `AiaoRxIdentityMismatchError`，库里一行数据都不动，查询拿不到任何行。离线同样生效。
 - **与远端交换数据之前**：同步（`pull` / `push` / `sync`、各个按仓库的入口、分支同步、检查更新、QueryCache 离线写重放）与 QueryCache 的读写，每次碰远端之前都问远端适配器当前调用者是谁
-  （`callerIdentity()`），对不上就停下、一个请求都不发，抛同一个错误并写进 `rxdb.syncState` 的 `lastError`；本地数据不动，待推变更留在原处，会话换回原来的身份之后照常推送。
+  （`callerIdentity()`），对不上就停下、一个请求都不发，抛同一个错误并写进 `rx.syncState` 的 `lastError`；本地数据不动，待推变更留在原处，会话换回原来的身份之后照常推送。
   同一个用户刷新令牌不算变化。
 
-身份不匹配只有一种处置：换到该身份自己的库（用 `getRxDBIdentityDatabaseName` 重新算库名，销毁旧实例再创建新实例）。
+身份不匹配只有一种处置：换到该身份自己的库（用 `getAiaoRxIdentityDatabaseName` 重新算库名，销毁旧实例再创建新实例）。
 **不提供自动改绑**：把库改绑给另一个身份，等于把上一个身份的数据交给他。
 
 ```ts
-import { RxDBIdentityMismatchError } from '@aiao/rxdb';
+import { AiaoRxIdentityMismatchError } from '@aiao/rx';
 
 try {
-  await rxdb.connect('wa-sqlite');
+  await rx.connect('wa-sqlite');
 } catch (error) {
-  if (!(error instanceof RxDBIdentityMismatchError)) throw error;
+  if (!(error instanceof AiaoRxIdentityMismatchError)) throw error;
   // 应用拿着旧身份的库打开了新会话：销毁它，按当前会话的身份重新创建
 }
 ```
@@ -566,9 +566,9 @@ try {
 - **不带 `identity` 时行为不变**，包括打开一个已经绑定了某个身份的库：不核对、不改绑。
 - **本功能之前建的库没有绑定**：第一次带 `identity` 打开时就地绑给这个身份，之后别的身份打不开它。
   应用改用按身份命名的库之后，原先那个固定名字的库不会自动搬过去，是否搬、怎么搬由应用决定。
-- **库名长度**：名字是 `<基础名>-<16 位十六进制>`，比基础名多 17 个字节，后端看到的库名再多 `@0_1` 4 个字节。wa-sqlite 内置 VFS 的上限 49 字节（基础名 28 字节以内），sqlite-wasm idb / idb-memory VFS 46 字节（基础名 25 字节以内）。给 `getRxDBIdentityDatabaseName(base, identity, { maxBytes })` 传后端的上限（`WA_SQLITE_MAX_DATABASE_NAME_BYTES` / `SQLITE_WASM_IDB_MAX_DATABASE_NAME_BYTES`），超出时在算名字时就报错，写明上限与实际长度。
+- **库名长度**：名字是 `<基础名>-<16 位十六进制>`，比基础名多 17 个字节，后端看到的库名再多 `@0_1` 4 个字节。wa-sqlite 内置 VFS 的上限 49 字节（基础名 28 字节以内），sqlite-wasm idb / idb-memory VFS 46 字节（基础名 25 字节以内）。给 `getAiaoRxIdentityDatabaseName(base, identity, { maxBytes })` 传后端的上限（`WA_SQLITE_MAX_DATABASE_NAME_BYTES` / `SQLITE_WASM_IDB_MAX_DATABASE_NAME_BYTES`），超出时在算名字时就报错，写明上限与实际长度。
 - **远端适配器要实现 `callerIdentity()`**：声明了身份却问到不支持的适配器会拒绝同步，不会当作通过。Supabase 适配器按当前会话令牌回答
-  （已登录是用户 id，未登录是 `anon`）；自己写适配器时继承 `RxDBAdapterRemoteBase` 并覆盖它。
+  （已登录是用户 id，未登录是 `anon`）；自己写适配器时继承 `AiaoRxAdapterRemoteBase` 并覆盖它。
 - **`scope` 与适配器报告的写法逐字一致**：核对是严格相等，不做归一化。Supabase 适配器报告的是项目 URL 的 origin（`new URL(url).origin`），
   `https://project-a.supabase.co/` 这样带尾斜杠、路径或大写的写法会被判成另一个身份，每次同步都报身份不匹配。
 - **身份是会话的属性，不是授权**：它防的是本机数据误混。谁能读哪些行仍由服务端的 RLS 决定。
@@ -576,14 +576,14 @@ try {
 
 ## 实例级覆盖（`syncOverrides`）
 
-同一个实体类在不同的 `RxDB` 实例里可以走不同的策略。典型场景是前后端共享领域模块：
+同一个实体类在不同的 `AiaoRx` 实例里可以走不同的策略。典型场景是前后端共享领域模块：
 浏览器端按装饰器声明的 QueryCache 走 HTTP，Node 后端是权威库，同一个类只需要纯本地。
 
 ```ts
-import { RxDB, SyncType } from '@aiao/rxdb';
+import { AiaoRx, SyncType } from '@aiao/rx';
 import { Recipe } from '@modules/recipes-domain'; // 装饰器声明 QueryCache + http
 
-const server = new RxDB({
+const server = new AiaoRx({
   dbName: 'recipes-server',
   entities: [Recipe],
   sync: { type: SyncType.None, local: { adapter: 'pglite' } },
@@ -599,7 +599,7 @@ const server = new RxDB({
 **只作用于本实例**：覆盖不改写实体类的元数据，也不冻结调用方传入的对象——构造时即拍快照，
 之后改动传入的条目不影响运行中或重连后的实例。另一个实例注册同一个类，照旧按自己的配置走。
 
-**生效配置只读**：被覆盖实体的 `repository.sync` 与 `rxdb.entitySync.resolve(Entity)` 返回的是
+**生效配置只读**：被覆盖实体的 `repository.sync` 与 `rx.entitySync.resolve(Entity)` 返回的是
 本实例冻结的快照，运行时给它赋值会抛 `TypeError`。要换策略就用新的 `syncOverrides` 重建实例，
 不要在运行中改配置对象。
 
@@ -610,18 +610,18 @@ const server = new RxDB({
 QueryCache 缺插件、适配器不支持该模式等 fail-fast 错误按覆盖后的生效配置触发；
 覆盖成纯本地的实体既不需要远端适配器，也不进入出站重放与缓存刷新管道。
 
-非法条目在建立实体绑定与任何数据库写入之前抛出 `RxDBSyncOverrideError`，按 `reason` 判别：
+非法条目在建立实体绑定与任何数据库写入之前抛出 `AiaoRxSyncOverrideError`，按 `reason` 判别：
 
 | `reason`        | 含义                                                                                                                                                                                               |
 | :-------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `unregistered`  | 目标不在本实例的 `entities` 里（含自动生成的关系中间实体）                                                                                                                                         |
-| `system-entity` | 目标是 RxDB 或插件注入的系统表                                                                                                                                                                     |
+| `system-entity` | 目标是 AiaoRX 或插件注入的系统表                                                                                                                                                                   |
 | `duplicate`     | 同一实体出现多条覆盖                                                                                                                                                                               |
 | `invalid-entry` | `syncOverrides` 不是数组、数组里有空位（稀疏数组）、条目不是对象，或 `entity` 不是实体类                                                                                                           |
 | `invalid-sync`  | `sync` 为 `null`、缺少或写错 `type`、适配器选项形状不对；Full / Filter / QueryCache 缺一侧，Filter 的 `remote.filter` 缺失或不是函数（返回值到拉取时才校验）；覆盖声明的一侧未在库级注册同名适配器 |
 
 :::tip 插件作者
-读取实体策略一律经 `rxdb.entitySync.resolve(Entity)` / `resolveType(Entity)`，不要直接读
+读取实体策略一律经 `rx.entitySync.resolve(Entity)` / `resolveType(Entity)`，不要直接读
 `getEntityMetadata(Entity).sync`——后者是装饰器原值，看不到实例覆盖。
 :::
 

@@ -10,7 +10,7 @@ import { aggregateBenchmarkReports } from './search-ci-report.mjs';
 const port = Number(process.env.SEARCH_BENCH_PORT ?? 3230);
 const baseUrl = `http://127.0.0.1:${port}`;
 const runnerUrl = `${baseUrl}/search-ci-runner.html`;
-const reportPath = resolve(process.cwd(), 'reports/rxdb-plugin-search-latest.json');
+const reportPath = resolve(process.cwd(), 'reports/rx-plugin-search-latest.json');
 const viteCommand = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
 const benchmarkAttemptCount = 3;
 

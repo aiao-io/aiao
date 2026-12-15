@@ -4,7 +4,7 @@ Generates type-safe client code from your entity models — entity types, query/
 
 ## What this page covers
 
-- Reads entity decorator definitions (`@Entity` from `@aiao/rxdb`, `@TreeEntity` from `@aiao/rxdb-plugin-tree`, `@GraphEntity` from `@aiao/rxdb-plugin-graph`)
+- Reads entity decorator definitions (`@Entity` from `@aiao/rx`, `@TreeEntity` from `@aiao/rx-plugin-tree`, `@GraphEntity` from `@aiao/rx-plugin-graph`)
 - Generates entity types and static type mappings
 - Generates `Repository` query method signatures (`get/find/findAll/findByCursor/...`)
 - Generates rule types for relation fields, enabling dot-notation relation queries
@@ -13,12 +13,12 @@ Generates type-safe client code from your entity models — entity types, query/
 ## Install
 
 ```bash npm2yarn
-npm i -D @aiao/rxdb-client-generator
+npm i -D @aiao/rx-client-generator
 ```
 
 ## Usage 1: CLI
 
-1. Create a config file `rxdb.config.ts`
+1. Create a config file `rx.config.ts`
 
 ```ts
 import path from 'node:path';
@@ -39,13 +39,13 @@ export default [
 
 ```bash
 # node / bun / pnpm scripts all work
-node node_modules/@aiao/rxdb-client-generator/dist/cli.js ./rxdb.config.ts
+node node_modules/@aiao/rx-client-generator/dist/cli.js ./rx.config.ts
 
 # or use the package CLI directly (shebang exposed)
-npx @aiao/rxdb-client-generator ./rxdb.config.ts
+npx @aiao/rx-client-generator ./rx.config.ts
 ```
 
-Reference example: `packages/rxdb-test/rxdb.config.ts`.
+Reference example: `packages/rx-test/rx.config.ts`.
 
 ## Usage 2: Vite plugin
 
@@ -54,11 +54,11 @@ Generate automatically after the build finishes:
 ```ts
 // vite.config.ts
 import { defineConfig } from 'vite';
-import { rxdbClientGeneratorVitePlugin } from '@aiao/rxdb-client-generator/vite';
+import { rxClientGeneratorVitePlugin } from '@aiao/rx-client-generator/vite';
 
 export default defineConfig({
   plugins: [
-    rxdbClientGeneratorVitePlugin([
+    rxClientGeneratorVitePlugin([
       {
         entities: ['src/entities/*.ts'],
         outDir: 'src/generated/entities',
@@ -85,8 +85,8 @@ dist/
 // 1) Import the generated entity types
 import { Todo } from './dist/entities';
 
-// 2) Register them with RxDB
-const rxdb = new RxDB({
+// 2) Register them with AiaoRx
+const rx = new AiaoRx({
   dbName: 'demo',
   entities: [Todo],
   sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' } }
@@ -114,5 +114,5 @@ Todo.find({
 
 ## References
 
-- Package source: `packages/rxdb-client-generator`
-- Example config: `packages/rxdb-test/rxdb.config.ts`
+- Package source: `packages/rx-client-generator`
+- Example config: `packages/rx-test/rx.config.ts`

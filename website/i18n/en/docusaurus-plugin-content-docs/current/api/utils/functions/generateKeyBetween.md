@@ -4,54 +4,61 @@
 function generateKeyBetween(a, b, digits?, intDigits?): string;
 ```
 
-Defined in: [packages/utils/src/indexing/fractional-indexing.ts:492](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/indexing/fractional-indexing.ts#L492)
+Defined in: [utils/src/indexing/fractional-indexing.ts:492](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/indexing/fractional-indexing.ts#L492)
 
-Generates a new ordering key between two ordering keys
-Used for inserting a new item into an ordered list, supporting insertion at any position
+在两个排序键之间生成一个新的排序键
+用于在有序列表中插入新项目，支持任意位置插入
 
-`a` is the lower bound (an ordering key, or null for the start of the list), `b` is the upper bound (an ordering key, or null for the end of the list). When both are non-null they may be passed in either order: a reversed order is swapped automatically; this is only a convenience for callers and does not affect the properties of the generated key.
+`a` 是下界（排序键，或 null 表示列表开头），`b` 是上界（排序键，或 null 表示列表结尾）。
+两者都非 null 时可以任意顺序传入：顺序颠倒会被自动交换，这只是为调用方提供便利，
+不影响生成键的性质。
 
-Note that `digits` only defines the **digit values** of the key. The integer part of each key also starts with a length marker (head) drawn from the `intDigits` alphabet. The head only appears at the first position and is only compared with other heads, so `digits` and `intDigits` may overlap (or even be identical) and keys still order correctly.
+注意 `digits` 只定义键的**数字取值**。每个键的整数部分还以一个长度标记（head）开头，
+取自 `intDigits` 字母表。head 只出现在首位且只与其他 head 比较，因此 `digits` 与
+`intDigits` 可以重叠（甚至完全相同），键仍能正确排序。
 
-`intDigits` defaults to `digits`, so a base-10 alphabet produces keys like `50` / `600` / `49` that carry their own head characters. When `digits` is also omitted it falls back to [BASE\_52\_DIGITS](../variables/BASE_52_DIGITS.md) (A-Z / a-z), i.e. the classic `a0` / `b00` / `Z9` shape. Note that explicitly passing `digits` (even [BASE\_62\_DIGITS](../variables/BASE_62_DIGITS.md)) makes the key carry its own head; only omitting `digits` entirely yields A-Z / a-z heads.
+`intDigits` 默认等于 `digits`，所以 base-10 字母表会产生 `50` / `600` / `49` 这类
+自带头字符的键。`digits` 也省略时回退到 [BASE\_52\_DIGITS](/api/utils/variables/BASE_52_DIGITS.md)（A-Z / a-z），
+即经典的 `a0` / `b00` / `Z9` 形态。注意显式传入 `digits`（即便传的是
+[BASE\_62\_DIGITS](/api/utils/variables/BASE_62_DIGITS.md)）也会使键变为自带头字符，只有完全省略 `digits` 才得到 A-Z / a-z 头。
 
 ## Parameters
 
-| Parameter    | Type       | Description                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------ | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `a`          | `OrderKey` | The lower-bound key (null means the start of the list)                                                                                                                                                                                                                                                                                                                                                                                        |
-| `b`          | `OrderKey` | The upper-bound key (null means the end of the list)                                                                                                                                                                                                                                                                                                                                                                                          |
-| `digits?`    | `string`   | The digit alphabet; characters must be single-byte (char codes 0-255) and in ascending char-code order; defaults to [BASE\_62\_DIGITS](../variables/BASE_62_DIGITS.md). Because `intDigits` defaults to `digits`, a `digits` of odd length must be paired with an explicit even-length `intDigits`                                                                                                                                            |
-| `intDigits?` | `string`   | The head alphabet; must have even length and be in ascending char-code order; the first half are negative-length heads, the second half positive-length heads. The outermost characters mark the longest integer part; the two characters straddling the midpoint mark the shortest (length 2). The integer part can only grow up to the outermost heads, so a shorter alphabet limits how large / small the integer part of a key can become |
+| Parameter    | Type       | Description                                                                                                                                                                                                                       |
+| ------------ | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `a`          | `OrderKey` | 下界键（null 表示列表开头）                                                                                                                                                                                                       |
+| `b`          | `OrderKey` | 上界键（null 表示列表结尾）                                                                                                                                                                                                       |
+| `digits?`    | `string`   | 数字字母表，字符须为单字节（字符码 0-255）且按字符码升序；默认 [BASE\_62\_DIGITS](/api/utils/variables/BASE_62_DIGITS.md)。 因 `intDigits` 默认取自 `digits`，奇数长度的 `digits` 必须搭配显式的偶数长度 `intDigits`              |
+| `intDigits?` | `string`   | 头字母表，须为偶数长度且按字符码升序；前半段为负长度头，后半段为正长度头。 最外侧字符标记最长的整数部分，跨越中点的两个字符标记最短的（长度 2）。 整数部分最多增长到最外侧的头，因此更短的字母表会限制键的整数部分能变得多大/多小 |
 
 ## Returns
 
 `string`
 
-The newly generated ordering key
+新生成的排序键
 
 ## Throws
 
-Throws an error when the arguments are invalid or no key can be generated
+当参数无效或无法生成键时抛出错误
 
 ## Examples
 
 ```ts
-// insert at the start of the list
+// 在列表开始插入
 const firstKey = generateKeyBetween(null, 'a1'); // 'a0V'
 ```
 
 ```ts
-// insert at the end of the list
+// 在列表结尾插入
 const lastKey = generateKeyBetween('a1', null); // 'a2'
 ```
 
 ```ts
-// insert between two keys
+// 在两个键之间插入
 const middleKey = generateKeyBetween('a1', 'a2'); // 'a1V'
 ```
 
 ```ts
-// base-10: head characters come from digits itself; 0-4 are negative-length heads, 5-9 positive-length heads, and 4/5 mark the shortest integer part
+// base-10：头字符取自 digits 本身，0-4 为负长度头、5-9 为正长度头，4/5 标记最短整数部分
 generateKeyBetween(null, null, '0123456789'); // '50'
 ```

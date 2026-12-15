@@ -32,7 +32,7 @@
 | [US-226](stories/adapter/US-226-supabase-pull-count-records.md)                                                                                                         | 📝 Backlog     | 远端日志补记 `transactionId`、广播带上它、按记录重算；先定旧服务端的处理方式                           | 立项池   |
 | [US-041](stories/core/US-041-grant-snapshot-taken-time.md)                                                                                                              | 📝 Backlog     | 授权快照的取得时间借用了记账列 `updatedAt`，共用本地库的交错刷新会丢掉较新的结果；先定做法             | 立项池   |
 | [epic-017 仅经 PR 的团队数据](epics/epic-017-pr-only-team-data.md)（US-321 / US-322 / US-239）                                                                          | 📝 Backlog     | 价值待证：Admin 协作包是唯一实现，等第二个使用方；先定服务端形态（TypeScript 引擎还是 PL/pgSQL RPC）   | 立项池   |
-| [US-240](stories/framework/US-240-swap-rxdb-instance-on-identity-change.md)                                                                                             | 📝 Backlog     | 价值待证：US-237 的换号保持整页重新载入（owner 2026-11-29 定），三端绑定的实例替换等真实需求           | 立项池   |
+| [US-240](stories/framework/US-240-swap-rx-instance-on-identity-change.md)                                                                                               | 📝 Backlog     | 价值待证：US-237 的换号保持整页重新载入（owner 2026-11-29 定），三端绑定的实例替换等真实需求           | 立项池   |
 | [US-043](stories/core/US-043-entity-scoped-bucket-pull.md)                                                                                                              | 📝 Backlog     | 价值待证：分区实体只拉登记的分区，撤权与频道仍按完整可读分区；基线 16 / 18 次                          | 立项池   |
 | [US-244](stories/adapter/US-244-supabase-sync-metadata-round-trips.md)                                                                                                  | 📝 Backlog     | 价值待证：A 去掉多余的元数据问询 → B 拉取与写入带回远端标识（候选）                                    | 立项池   |
 | [US-044](stories/core/US-044-skip-reconcile-pull-after-push.md)                                                                                                         | 📝 Backlog     | 价值待证：按回执判定省掉推后拉取；先让撤权清理覆盖还没有映射的行                                       | 立项池   |
@@ -62,7 +62,7 @@ US-211/219 有人工宿主验收，不用单元测试通过替代。
 
 ### 批次 5：模型驱动后台首版（epic-010 已解锁）
 
-当前由 `rxdb-admin-template` 统一管理三端产品需求，应用配置与扩展仍在对应框架项目中孵化，范围见 [ADMIN 产品路线图](../rxdb-admin-template/requirements/roadmap.md)。
+当前由 `rx-admin-template` 统一管理三端产品需求，应用配置与扩展仍在对应框架项目中孵化，范围见 [ADMIN 产品路线图](../rx-admin-template/requirements/roadmap.md)。
 US-528 保留 Backlog；待明确发布产物、具体业务任务与试用者后，再验证仓外安装、样式 / WASM、CRUD 和重开闭环及真实接入增量。
 本轮不实施独立复制，workspace 模板代码量不能推导独立接入收益。
 
@@ -72,7 +72,7 @@ US-528 保留 Backlog；待明确发布产物、具体业务任务与试用者�
 
 owner 已批准以完整单人演示应用驱动 US-534～US-540，范围与默认决策见
 [epic-011](epics/epic-011-task-board-domain-model.md#首轮可开工切片)。
-当前收尾按 US-537、US-540 的保留 AC 推进，组合验收由 `apps/dev-rxdb-board` 承接。
+当前收尾按 US-537、US-540 的保留 AC 推进，组合验收由 `apps/dev-rx-board` 承接。
 US-541 团队版没有随首轮解锁，仍按具名团队症状和身份/冲突合同准入。
 
 | 范围   | 关闭条件                                                                                           |
@@ -83,7 +83,7 @@ US-541 团队版没有随首轮解锁，仍按具名团队症状和身份/冲突
 ### 批次 7：局域网 P2P 大文件共享（P2P epic 已解锁）
 
 owner 已决定推进 US-704～US-707，US-713 管理后台随独立 demo 交付，记录见 [epic-013 P2P](epics/epic-013-p2p-file-share.md#价值待证)。
-框架无关的协议层 `@aiao/rxdb-plugin-p2p` 先行；它的内存协议测试不充当任何 AC 的验收证据。
+框架无关的协议层 `@aiao/rx-plugin-p2p` 先行；它的内存协议测试不充当任何 AC 的验收证据。
 
 | 范围            | 关闭条件                                                                                                                                         |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -95,7 +95,7 @@ owner 已决定推进 US-704～US-707，US-713 管理后台随独立 demo 交付
 ### 批次 8：按授权分区同步（epic-015 已立项）
 
 owner 明确了目标：不同用户同步到自己有权限的数据，没登录的用户能看到全部公开数据。本批的 US-033、US-035、US-036 已全部完成，
-`dev-rxdb-supabase` 的 `/catalog` 在同一个后端上完整演示（见 [epic-015](epics/epic-015-identity-scoped-sync.md#演示)）；写入与实时刷新随后。
+`dev-rx-supabase` 的 `/catalog` 在同一个后端上完整演示（见 [epic-015](epics/epic-015-identity-scoped-sync.md#演示)）；写入与实时刷新随后。
 
 2026-11-25 owner 授权写入与变更历史两条后续（不分先后，可并行开 PR）：
 
@@ -115,13 +115,13 @@ owner 明确了目标：不同用户同步到自己有权限的数据，没登�
 | 1    | US-037                 | 子实体先声明时 `push()` 不再被拒、不再删本地行；汇总与失败计全；PGlite 与 Supabase 真栈用例通过 |
 | 2    | US-227 阶段 A          | demo 自有表与订单页；一对多、多对一、级联删除、外键被拒的两身份远端 e2e 通过                    |
 | 3    | US-228 + US-227 阶段 B | 关联行 id 确定性派生、中间表同步类型跟随两端、DDL 契约；并发关联同一对只落一行                  |
-| 4    | US-038 + US-227 阶段 C | 依赖图按可空外键断环、`rxdb_mutations` 延迟列、拉取补齐；shop 夹具全量注册后推拉正常            |
+| 4    | US-038 + US-227 阶段 C | 依赖图按可空外键断环、`rx_mutations` 延迟列、拉取补齐；shop 夹具全量注册后推拉正常              |
 
-US-038 改 `rxdb_mutations` 的签名，随 PR 附迁移文档与 `production/rxdb-change-grants.sql` 的签名清单；US-229 若先合入，US-038 的重构要保留它加的历史写入。
+US-038 改 `rx_mutations` 的签名，随 PR 附迁移文档与 `production/rx-change-grants.sql` 的签名清单；US-229 若先合入，US-038 的重构要保留它加的历史写入。
 
 ### 批次 10：本机修改工作台（epic-016）
 
-2026-11-26 owner 授权实现全部 7 条故事，在 `supabase-log-access-baseline` 上推进：先修核心缺口，再统一 `dev-rxdb-supabase` 三页的界面。
+2026-11-26 owner 授权实现全部 7 条故事，在 `supabase-log-access-baseline` 上推进：先修核心缺口，再统一 `dev-rx-supabase` 三页的界面。
 故事间的依赖见 [epic-016 交付顺序](epics/epic-016-local-change-workbench.md#交付顺序)，执行顺序如下：
 
 | 顺序 | 范围                                                                 | 现状   | 关闭条件                                                                                                                            |
@@ -143,15 +143,15 @@ e2e 锚点与界面改动在同一步迁移，场景一条不删。
 
 ### 批次 11：租户内成员权限（epic-015 续）
 
-2026-11-26 owner 授权：按 epic-015 的成员权限区分管理员与员工，不做全局角色；服务端、本地判定与三端界面都做，`dev-rxdb-supabase` 完整演示。
+2026-11-26 owner 授权：按 epic-015 的成员权限区分管理员与员工，不做全局角色；服务端、本地判定与三端界面都做，`dev-rx-supabase` 完整演示。
 员工看不到远端变更历史，能看成本价（列权限按数据库角色授予，分不出人）。
 
-| 顺序 | 范围                   | 现状   | 前置                                                                          | 关闭条件                                                                                                                                                                                             |
-| ---- | ---------------------- | ------ | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | US-234 阶段 A          | 已交付 | 服务端部分无新前置；演示部分要批次 10 的 US-230 阶段 A、US-231 阶段 A、US-232 | 参考 SQL：成员权限、`rxdb_caller_grants()`、写策略与历史可见性同口径、防自我提权、最后一个管理员；真栈普通身份用例；商品页的身份与权限、员工只读、成员与权限面板、降权后推送被拒；远端 e2e 与 README |
-| 2    | US-029 阶段 A → B      | 已交付 | US-027（Done）、US-035（Done）                                                | 作用域声明与校验；授权快照与本地判定，本地后端结果一致                                                                                                                                               |
-| 3    | US-029 阶段 C ∥ 阶段 D | 已交付 | 阶段 B；C 还要 US-234 阶段 A                                                  | C：Supabase 授权来源与真栈用例；D：rxdb-model 行级能力，Angular / React / Vue 同一组 e2e                                                                                                             |
-| 4    | US-234 阶段 B          | 已交付 | US-029 阶段 C                                                                 | `CatalogItem` 声明作用域，商品页改读引擎能力，员工本机写当场被拒，离线沿用授权快照                                                                                                                   |
+| 顺序 | 范围                   | 现状   | 前置                                                                          | 关闭条件                                                                                                                                                                                           |
+| ---- | ---------------------- | ------ | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | US-234 阶段 A          | 已交付 | 服务端部分无新前置；演示部分要批次 10 的 US-230 阶段 A、US-231 阶段 A、US-232 | 参考 SQL：成员权限、`rx_caller_grants()`、写策略与历史可见性同口径、防自我提权、最后一个管理员；真栈普通身份用例；商品页的身份与权限、员工只读、成员与权限面板、降权后推送被拒；远端 e2e 与 README |
+| 2    | US-029 阶段 A → B      | 已交付 | US-027（Done）、US-035（Done）                                                | 作用域声明与校验；授权快照与本地判定，本地后端结果一致                                                                                                                                             |
+| 3    | US-029 阶段 C ∥ 阶段 D | 已交付 | 阶段 B；C 还要 US-234 阶段 A                                                  | C：Supabase 授权来源与真栈用例；D：rx-model 行级能力，Angular / React / Vue 同一组 e2e                                                                                                             |
+| 4    | US-234 阶段 B          | 已交付 | US-029 阶段 C                                                                 | `CatalogItem` 声明作用域，商品页改读引擎能力，员工本机写当场被拒，离线沿用授权快照                                                                                                                 |
 
 本地判定只是快速失败，安全边界只在 RLS；每个阶段一个 PR，先写红测试。
 
@@ -162,17 +162,17 @@ e2e 锚点与界面改动在同一步迁移，场景一条不删。
 
 ### 批次 13：Supabase 标准接入（epic-015 续，Admin 是首个三端业务验收）
 
-2026-11-28 owner 定方向：应用连 Supabase 要有一套标准逻辑，`rxdb-adapter-supabase` 能解决的由它解决；Admin 里有而平台没有的场景，列故事补齐成可复用能力。
-评估结论与 Admin 侧的接入顺序见 [Admin 的 Supabase 接入标准化计划](../rxdb-admin-template/requirements/plans/supabase-standardization-tasks.md)。
+2026-11-28 owner 定方向：应用连 Supabase 要有一套标准逻辑，`rx-adapter-supabase` 能解决的由它解决；Admin 里有而平台没有的场景，列故事补齐成可复用能力。
+评估结论与 Admin 侧的接入顺序见 [Admin 的 Supabase 接入标准化计划](../rx-admin-template/requirements/plans/supabase-standardization-tasks.md)。
 
 | 顺序 | 范围   | 前置                   | 关闭条件                                                                                          |
 | ---- | ------ | ---------------------- | ------------------------------------------------------------------------------------------------- |
 | 0    | US-040 | US-035、US-527（Done） | 已交付：恢复时核对身份绑定，SQLite 一族、PGlite 与桌面 host 同一口径；ADMIN-US-222 AC#7 验收      |
-| 1    | US-237 | US-035（Done）         | 已交付：会话层与 dev-rxdb-supabase 改用，远端 e2e 通过；Admin 接入由 ADMIN-US-223 验收            |
+| 1    | US-237 | US-035（Done）         | 已交付：会话层与 dev-rx-supabase 改用，远端 e2e 通过；Admin 接入由 ADMIN-US-223 验收              |
 | 2    | US-039 | US-029（Done）         | 已交付：库级作用域的写判定与三端 `EntityList` 显隐；PGlite 与六个 SQLite 系后端同一组契约用例一致 |
 | 2    | US-238 | US-029、US-035（Done） | 已交付：不走日志同步的库只调授权函数、不订阅变更频道；只部署最小安装集的一次性栈上真栈用例通过    |
 
-US-040 是 ADMIN-US-222 验收时发现的平台缺口，已先行交付。US-237 已交付，Admin 的 ADMIN-US-223 可以开工；换号保持整页重新载入（owner 2026-11-29 定），热切换登记为 US-240、在立项池。US-238（最小安装集 `docker/sql/production/rxdb-identity-grants-only.sql`）与 US-039（`RxDBOptions.access` + `access: { scope: 'database' }`）都已交付，Admin 的 ADMIN-US-224 可以开工。仅经 PR 的可复用化（epic-017）不在本批，留在立项池。
+US-040 是 ADMIN-US-222 验收时发现的平台缺口，已先行交付。US-237 已交付，Admin 的 ADMIN-US-223 可以开工；换号保持整页重新载入（owner 2026-11-29 定），热切换登记为 US-240、在立项池。US-238（最小安装集 `docker/sql/production/rx-identity-grants-only.sql`）与 US-039（`AiaoRxOptions.access` + `access: { scope: 'database' }`）都已交付，Admin 的 ADMIN-US-224 可以开工。仅经 PR 的可复用化（epic-017）不在本批，留在立项池。
 
 ### 批次 14：切换分支期间的写入（Admin ADMIN-US-226 平台缺口 1）
 
@@ -186,7 +186,7 @@ ADMIN-US-226 立项的其余平台缺口都在立项池，见下表；它们各�
 
 ### 批次 15：Admin 收口的平台前置
 
-owner 2026-12-06 要求 Admin 本轮范围内的故事全部收口（[Admin 收口计划](../rxdb-admin-template/requirements/roadmap.md#收口计划)），把挡着 Admin 验收的四条从立项池挪进本批。三端对称、六个后端的证据按各故事 AC 收集；在独立检出位实现，完成后与 Admin 改动同一 PR（#228）评审合入。
+owner 2026-12-06 要求 Admin 本轮范围内的故事全部收口（[Admin 收口计划](../rx-admin-template/requirements/roadmap.md#收口计划)），把挡着 Admin 验收的四条从立项池挪进本批。三端对称、六个后端的证据按各故事 AC 收集；在独立检出位实现，完成后与 Admin 改动同一 PR（#228）评审合入。
 
 | 顺序 | 范围   | 前置                               | 关闭条件                                                                                                                                 |
 | ---- | ------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -218,25 +218,25 @@ owner 定下四点：表格单元格编辑器一起换、视觉按 daisyUI、日
 
 ### 立项池（待 owner 决策，未进任何批次）
 
-| 故事                                       | 准入条件                                                                                                                                                                                                          |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| US-910                                     | 先完成故事中的能力/持久化合同验证；locale/fallback 复用 US-911 的同一份定义，不预先承诺无需同步改动                                                                                                               |
-| US-541                                     | 具名团队离线协作症状出现后，先冻结身份、成员权限、RLS 与冲突合同                                                                                                                                                  |
-| US-226                                     | owner 排期；实现前先定新客户端连旧服务端（没跑升级脚本）时计数怎么处理                                                                                                                                            |
-| US-041                                     | owner 排期；先定取得时间单独一列（要升系统表结构版本）还是改写走删后新建（钉新建保留显式值的契约）                                                                                                                |
-| US-709 / US-710 / US-711 / US-712          | 以 US-708 为前置；各故事「解锁条件」出现后由 owner 解锁，排序上 US-709 整库克隆在先                                                                                                                               |
-| US-321 / US-322 / US-239                   | epic-017 价值待证：出现 Admin 之外要仅经 PR 团队数据的应用，或 owner 决定迁移 Admin 协作包                                                                                                                        |
-| US-240                                     | 换号的整页重新载入在某个应用里造成可描述的损失；先定实例替换时订阅与在途请求的收尾                                                                                                                                |
-| US-043 / US-244 / US-044                   | 价值待证：实测出请求数对应的用户可见损失（同步耗时、配额），或 owner 把请求数定为平台指标；US-043 先定登记形状，US-044 先定撤权清理怎么覆盖没有映射的行，US-244 阶段 B 另需合约版本协商与安全评审                 |
-| US-332                                     | owner 排期：US-323 交付后，按 Admin 拉取的切换耗时与写脏检测的维护成本决定做法（导入到非激活分支或分支级写保护）                                                                                                  |
-| US-325                                     | owner 排期；US-323、US-241 交付后复验不加协调的情形                                                                                                                                                               |
-| US-330 / US-106                            | Admin 阶段 1（ADMIN-US-227、ADMIN-US-249）开工后由 owner 排期；产品先自带三端薄绑定                                                                                                                               |
-| US-329                                     | ADMIN-US-239 / ADMIN-US-248 给出首次载入的规模数据后由 owner 排期                                                                                                                                                 |
-| US-042 / US-242 / US-243                   | owner 排期；US-042 开工前冻结 epic-015 决策 2 的前三项，撤快照库路径时同批交付其 AC#1                                                                                                                             |
-| US-542 / US-543 / US-544                   | epic-010 已批准的外壳扩展之外的新范围，owner 决定排期；Admin 本轮各有替代做法；Admin 的 D-25、D-26 之后 US-543、US-544 不再被 Admin 需要                                                                          |
-| US-326 / US-327                            | 价值待证：ADMIN-US-247 / ADMIN-US-268 解锁，或出现第二个使用方；Admin 的 D-29 之后 ADMIN-US-268 不做文件恢复，US-327 不再被 Admin 需要                                                                            |
-| US-328 / US-331                            | 价值待证：出现需要它们的新产品场景，且该场景通过 epic-006 的准入评审；Admin 的 ADMIN-US-260 已撤回，不再作解锁依据（[Admin D-38](../rxdb-admin-template/requirements/decisions.md#d-38撤回受阻的五条故事并归档)） |
-| US-912 / US-913 / US-914 / US-915 / US-916 | 服务端公共包（epic-018）：owner 拍板开源化与发布决策后开工；US-913～916 的来源代码在 admin-template 分支，开工前置是合入 main（或抽包 PR 基于该分支先行）                                                         |
+| 故事                                       | 准入条件                                                                                                                                                                                                        |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| US-910                                     | 先完成故事中的能力/持久化合同验证；locale/fallback 复用 US-911 的同一份定义，不预先承诺无需同步改动                                                                                                             |
+| US-541                                     | 具名团队离线协作症状出现后，先冻结身份、成员权限、RLS 与冲突合同                                                                                                                                                |
+| US-226                                     | owner 排期；实现前先定新客户端连旧服务端（没跑升级脚本）时计数怎么处理                                                                                                                                          |
+| US-041                                     | owner 排期；先定取得时间单独一列（要升系统表结构版本）还是改写走删后新建（钉新建保留显式值的契约）                                                                                                              |
+| US-709 / US-710 / US-711 / US-712          | 以 US-708 为前置；各故事「解锁条件」出现后由 owner 解锁，排序上 US-709 整库克隆在先                                                                                                                             |
+| US-321 / US-322 / US-239                   | epic-017 价值待证：出现 Admin 之外要仅经 PR 团队数据的应用，或 owner 决定迁移 Admin 协作包                                                                                                                      |
+| US-240                                     | 换号的整页重新载入在某个应用里造成可描述的损失；先定实例替换时订阅与在途请求的收尾                                                                                                                              |
+| US-043 / US-244 / US-044                   | 价值待证：实测出请求数对应的用户可见损失（同步耗时、配额），或 owner 把请求数定为平台指标；US-043 先定登记形状，US-044 先定撤权清理怎么覆盖没有映射的行，US-244 阶段 B 另需合约版本协商与安全评审               |
+| US-332                                     | owner 排期：US-323 交付后，按 Admin 拉取的切换耗时与写脏检测的维护成本决定做法（导入到非激活分支或分支级写保护）                                                                                                |
+| US-325                                     | owner 排期；US-323、US-241 交付后复验不加协调的情形                                                                                                                                                             |
+| US-330 / US-106                            | Admin 阶段 1（ADMIN-US-227、ADMIN-US-249）开工后由 owner 排期；产品先自带三端薄绑定                                                                                                                             |
+| US-329                                     | ADMIN-US-239 / ADMIN-US-248 给出首次载入的规模数据后由 owner 排期                                                                                                                                               |
+| US-042 / US-242 / US-243                   | owner 排期；US-042 开工前冻结 epic-015 决策 2 的前三项，撤快照库路径时同批交付其 AC#1                                                                                                                           |
+| US-542 / US-543 / US-544                   | epic-010 已批准的外壳扩展之外的新范围，owner 决定排期；Admin 本轮各有替代做法；Admin 的 D-25、D-26 之后 US-543、US-544 不再被 Admin 需要                                                                        |
+| US-326 / US-327                            | 价值待证：ADMIN-US-247 / ADMIN-US-268 解锁，或出现第二个使用方；Admin 的 D-29 之后 ADMIN-US-268 不做文件恢复，US-327 不再被 Admin 需要                                                                          |
+| US-328 / US-331                            | 价值待证：出现需要它们的新产品场景，且该场景通过 epic-006 的准入评审；Admin 的 ADMIN-US-260 已撤回，不再作解锁依据（[Admin D-38](../rx-admin-template/requirements/decisions.md#d-38撤回受阻的五条故事并归档)） |
+| US-912 / US-913 / US-914 / US-915 / US-916 | 服务端公共包（epic-018）：owner 拍板开源化与发布决策后开工；US-913～916 的来源代码在 admin-template 分支，开工前置是合入 main（或抽包 PR 基于该分支先行）                                                       |
 
 ### epic-006 评审顺延的架构项
 
@@ -244,23 +244,23 @@ epic-006 两份评审报告（`next-0912` 与 `review` 分支复核）收口时�
 **每一项的判据、修法与「不做的理由」都写在对应代码的 TSDoc 里**，这里只登记「它挡着什么」和「谁来定」。
 两份报告都已删除，代码注释是唯一副本。
 
-| 项                                                                                | 挡着                                                                                                                                                                           | 前置决策 / 判据位置                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 提交图校验的「最后已验证 HEAD」水位（BFS 剪枝）＋ `list-commits` 的按分支派生结构 | 每次 commit / discard / restore / 切分支都全量重哈希整张可达图，O(N)；增量导出同样按整段历史付费，见下节「增量导出的按分支水位」                                               | **这是一次规格变更，不是性能重构**：剪枝直接违反 [US-305](stories/collaboration/US-305-commit-graph-head.md) FR-051「MUST 遍历**完整**可达父链」与原规格 SC-013「可达祖先损坏时三条入口各自报 `commit_graph_corrupted`」（`git show f9528e8f:specs/001-working-tree-commits/spec.md`），要先改 US-305 的 FR-051 与 epic-006 的验收。两条共用同一份 ref 状态，必须一起做。判据见 `packages/rxdb-plugin-working-tree/src/commit/commit-graph-guard.ts` 与 `commit/list-commits.ts` 的 `@remarks` |
-| `IRepository` 要不要长出聚合能力（`GROUP BY` / `COUNT`）                          | `working-tree/status.ts` 的两次顺序 `COUNT(*)`                                                                                                                                 | core ↔ plugin 公开面决策。另一条路（插件走 `executor.query()` 裸 SQL）会是本插件第一处生产裸读，方言返回类型与列名大小写不一致、测试替身只认结构化查询。判据见 `status.ts` 的 `readOriginBreakdown` `@remarks`                                                                                                                                                                                                                                                                                 |
-| 跨后端公共层落在哪个包 ＋ 语句收集协议统一（数组 vs `---STATEMENT_SEPARATOR---`） | 两个 `version/switch-result.utils.ts`、两个 `version/switch_branch.ts`、两处 `ensureBranchActiveKey`                                                                           | 两个适配器互不依赖，公共层放任一端都新增跨适配器边；核心拥有方言 SQL 等于让核心知道方言。**抽完只剩骨架**（类型口径、绑定与批量、值编解码、客户端协议四处都是方言原语），判据逐条写在这四个文件的 `@fileoverview` / `@remarks` 里。合一之前**任何改动必须两端同改**                                                                                                                                                                                                                            |
-| `activated` 改由 schema 从 `activeKey` 推出（生成列）                             | 17 处生产写点手工维护 `activated` 与哨兵同进同出（口径 `activated ⇔ activeKey = '*active*'`）                                                                                  | 要动 6 个适配器的 system schema 迁移并给既有库写迁移步骤；只改写点不改 schema 等于把手写换成同样多的调用。US-314 B1.2 起 `activeKey` 多了可写检出位的持有键、不再能由 `activated` 推出，原先的两种方向（`activeKey` 改生成列、`WHERE activated` 部分唯一索引）都装不下持有键，方向反过来。判据见 `packages/rxdb/src/system/branch.ts` 的 `RxDBBranch` `@remarks`                                                                                                                               |
-| 适配器长出「批量取现存表名」的公开能力                                            | `RxDB.ts` 每次 `connect()` 十几次顺序 `isTableExisted` 探测                                                                                                                    | 一次适配器公开面扩张（6 个后端两种方言各一遍），且落在全仓都走的连接路径上。判据见 `#ensureSystemTables` 的 `@remarks`                                                                                                                                                                                                                                                                                                                                                                         |
-| 物化 staging 页 payload 的加密信封校验                                            | 来源方把加密列交成明文时，明文照样落进 `rxdb_working_tree_materialization_page.payload`；失败 / 中断的 attempt 刻意不删，残留到调用方 `discardMaterializationAttempt` 为止     | 本模块不认识业务实体、分不出哪一格该是加密包，校验只能落在来源方的 `projectPage` 一侧或快照来源的登记处；今天来源是同步插件自动登记的那一个，页里是远端变更记录的原样 patch。判据见 `packages/rxdb-plugin-working-tree/src/working-tree/working-tree-materialization-page.entity.ts` 的 `payload` `@remarks`，门禁边界见 `git show f9528e8f:specs/001-working-tree-commits/threat-model.md` §7                                                                                                 |
-| `WorkingTreeEntry.fingerprint` 要不要从 FNV-1a/32 换成 SHA-256                    | 今天不挡——没有生产代码比较这一列（US-308 交付的冲突检测也不读它）；有消费者按身份逐对比较之后才生效，误判相等约 2⁻³² / 对                                                      | 由首个比较这一列的消费者定。代价是捕获热路径上每次写多算一遍纯 JS 摘要、列宽 8 → 64 位；同步的 `sha256Hex` 现成，不需要异步也不需要新依赖。判据见 `packages/rxdb-plugin-working-tree/src/working-tree/capture-runtime.ts` 的 `fingerprintOf` `@remarks`                                                                                                                                                                                                                                        |
-| 活 count 查询的刷新成本                                                           | 热表上每一条命中 where 的 CREATE / REMOVE 与跨 where 边界的 UPDATE 都打一次整表 `COUNT`；`refresh$` 走 `switchMap`，只丢弃过时那一轮、不合并刷新                               | count 结果没有 id 级基线，本地 ± 调整不安全；要降成本得先给 count 结果配一个能与事件对齐的水位，或者给刷新加合并窗口。判据见 `packages/rxdb/src/query/merge_create.ts` 的 count 分支注释                                                                                                                                                                                                                                                                                                       |
-| 同步跳过的远端分支没有持久标记                                                    | 远端不修，`invalid-id` 的分支连同它的子孙每轮重拉、重跳，一直占位                                                                                                              | 要不要记「已知坏行」、记在本地还是只上报，由同步层定；调用方今天已能用 `SyncBranchesResult.skipReasons` 区分会自愈的跳过与永久跳过。判据见 `packages/rxdb-plugin-sync/src/sync-branches.ts` 的 `skipped` TSDoc                                                                                                                                                                                                                                                                                 |
-| supabase 只把 main 的变更落实体表                                                 | 在 feature 分支上激活时的编辑推上去只留 `RxDBChange` 记录、不进实体表，与本地「任意分支可激活」的语义不一致                                                                    | 先定服务端按什么判定「激活」（按连接、按用户还是全局）。判据见 `packages/rxdb-adapter-supabase/src/supabase.merge-changes.ts` 的 `isMainBranch` 注释                                                                                                                                                                                                                                                                                                                                           |
-| UPDATE 门控在实体缓存未命中时判不出 where 跨界                                    | 他 tab 转来的增量 UPDATE 落到没缓存该实体的 tab（只挂 count 的 tab 最典型）时，复合 where 的其余字段两侧同为缺失：count 跨界与 find 系的「新匹配」都判不出来，结果静默停在旧值 | 修法二选一：门控改判「where 用到的字段是否齐全」，或跨 tab 事件改带整行。「缓存命中与否」当不了判据——未命中时 `serialize` 会把残缺实体写进缓存。判据见 `packages/rxdb/src/query/need_refresh_update.ts` 的 `count_boundary_crossed` 注释                                                                                                                                                                                                                                                       |
+| 项                                                                                | 挡着                                                                                                                                                                           | 前置决策 / 判据位置                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 提交图校验的「最后已验证 HEAD」水位（BFS 剪枝）＋ `list-commits` 的按分支派生结构 | 每次 commit / discard / restore / 切分支都全量重哈希整张可达图，O(N)；增量导出同样按整段历史付费，见下节「增量导出的按分支水位」                                               | **这是一次规格变更，不是性能重构**：剪枝直接违反 [US-305](stories/collaboration/US-305-commit-graph-head.md) FR-051「MUST 遍历**完整**可达父链」与原规格 SC-013「可达祖先损坏时三条入口各自报 `commit_graph_corrupted`」（`git show f9528e8f:specs/001-working-tree-commits/spec.md`），要先改 US-305 的 FR-051 与 epic-006 的验收。两条共用同一份 ref 状态，必须一起做。判据见 `packages/rx-plugin-working-tree/src/commit/commit-graph-guard.ts` 与 `commit/list-commits.ts` 的 `@remarks` |
+| `IRepository` 要不要长出聚合能力（`GROUP BY` / `COUNT`）                          | `working-tree/status.ts` 的两次顺序 `COUNT(*)`                                                                                                                                 | core ↔ plugin 公开面决策。另一条路（插件走 `executor.query()` 裸 SQL）会是本插件第一处生产裸读，方言返回类型与列名大小写不一致、测试替身只认结构化查询。判据见 `status.ts` 的 `readOriginBreakdown` `@remarks`                                                                                                                                                                                                                                                                               |
+| 跨后端公共层落在哪个包 ＋ 语句收集协议统一（数组 vs `---STATEMENT_SEPARATOR---`） | 两个 `version/switch-result.utils.ts`、两个 `version/switch_branch.ts`、两处 `ensureBranchActiveKey`                                                                           | 两个适配器互不依赖，公共层放任一端都新增跨适配器边；核心拥有方言 SQL 等于让核心知道方言。**抽完只剩骨架**（类型口径、绑定与批量、值编解码、客户端协议四处都是方言原语），判据逐条写在这四个文件的 `@fileoverview` / `@remarks` 里。合一之前**任何改动必须两端同改**                                                                                                                                                                                                                          |
+| `activated` 改由 schema 从 `activeKey` 推出（生成列）                             | 17 处生产写点手工维护 `activated` 与哨兵同进同出（口径 `activated ⇔ activeKey = '*active*'`）                                                                                  | 要动 6 个适配器的 system schema 迁移并给既有库写迁移步骤；只改写点不改 schema 等于把手写换成同样多的调用。US-314 B1.2 起 `activeKey` 多了可写检出位的持有键、不再能由 `activated` 推出，原先的两种方向（`activeKey` 改生成列、`WHERE activated` 部分唯一索引）都装不下持有键，方向反过来。判据见 `packages/rx/src/system/branch.ts` 的 `AiaoRxBranch` `@remarks`                                                                                                                             |
+| 适配器长出「批量取现存表名」的公开能力                                            | `AiaoRx.ts` 每次 `connect()` 十几次顺序 `isTableExisted` 探测                                                                                                                  | 一次适配器公开面扩张（6 个后端两种方言各一遍），且落在全仓都走的连接路径上。判据见 `#ensureSystemTables` 的 `@remarks`                                                                                                                                                                                                                                                                                                                                                                       |
+| 物化 staging 页 payload 的加密信封校验                                            | 来源方把加密列交成明文时，明文照样落进 `rx_working_tree_materialization_page.payload`；失败 / 中断的 attempt 刻意不删，残留到调用方 `discardMaterializationAttempt` 为止       | 本模块不认识业务实体、分不出哪一格该是加密包，校验只能落在来源方的 `projectPage` 一侧或快照来源的登记处；今天来源是同步插件自动登记的那一个，页里是远端变更记录的原样 patch。判据见 `packages/rx-plugin-working-tree/src/working-tree/working-tree-materialization-page.entity.ts` 的 `payload` `@remarks`，门禁边界见 `git show f9528e8f:specs/001-working-tree-commits/threat-model.md` §7                                                                                                 |
+| `WorkingTreeEntry.fingerprint` 要不要从 FNV-1a/32 换成 SHA-256                    | 今天不挡——没有生产代码比较这一列（US-308 交付的冲突检测也不读它）；有消费者按身份逐对比较之后才生效，误判相等约 2⁻³² / 对                                                      | 由首个比较这一列的消费者定。代价是捕获热路径上每次写多算一遍纯 JS 摘要、列宽 8 → 64 位；同步的 `sha256Hex` 现成，不需要异步也不需要新依赖。判据见 `packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts` 的 `fingerprintOf` `@remarks`                                                                                                                                                                                                                                        |
+| 活 count 查询的刷新成本                                                           | 热表上每一条命中 where 的 CREATE / REMOVE 与跨 where 边界的 UPDATE 都打一次整表 `COUNT`；`refresh$` 走 `switchMap`，只丢弃过时那一轮、不合并刷新                               | count 结果没有 id 级基线，本地 ± 调整不安全；要降成本得先给 count 结果配一个能与事件对齐的水位，或者给刷新加合并窗口。判据见 `packages/rx/src/query/merge_create.ts` 的 count 分支注释                                                                                                                                                                                                                                                                                                       |
+| 同步跳过的远端分支没有持久标记                                                    | 远端不修，`invalid-id` 的分支连同它的子孙每轮重拉、重跳，一直占位                                                                                                              | 要不要记「已知坏行」、记在本地还是只上报，由同步层定；调用方今天已能用 `SyncBranchesResult.skipReasons` 区分会自愈的跳过与永久跳过。判据见 `packages/rx-plugin-sync/src/sync-branches.ts` 的 `skipped` TSDoc                                                                                                                                                                                                                                                                                 |
+| supabase 只把 main 的变更落实体表                                                 | 在 feature 分支上激活时的编辑推上去只留 `AiaoRxChange` 记录、不进实体表，与本地「任意分支可激活」的语义不一致                                                                  | 先定服务端按什么判定「激活」（按连接、按用户还是全局）。判据见 `packages/rx-adapter-supabase/src/supabase.merge-changes.ts` 的 `isMainBranch` 注释                                                                                                                                                                                                                                                                                                                                           |
+| UPDATE 门控在实体缓存未命中时判不出 where 跨界                                    | 他 tab 转来的增量 UPDATE 落到没缓存该实体的 tab（只挂 count 的 tab 最典型）时，复合 where 的其余字段两侧同为缺失：count 跨界与 find 系的「新匹配」都判不出来，结果静默停在旧值 | 修法二选一：门控改判「where 用到的字段是否齐全」，或跨 tab 事件改带整行。「缓存命中与否」当不了判据——未命中时 `serialize` 会把残缺实体写进缓存。判据见 `packages/rx/src/query/need_refresh_update.ts` 的 `count_boundary_crossed` 注释                                                                                                                                                                                                                                                       |
 
 ### working-tree 交换与重放路径评审顺延的项
 
-rxdb-admin-template 分支深度评审中确认成立、但修法要先定设计或代价远超当前收益的 `@aiao/rxdb-plugin-working-tree` 项，不挡任何故事关闭（US-319、US-320 已 Done）。与上表第一行共用按分支派生结构的条目必须与它一起做。路径相对 `packages/rxdb-plugin-working-tree/src/`。
+rx-admin-template 分支深度评审中确认成立、但修法要先定设计或代价远超当前收益的 `@aiao/rx-plugin-working-tree` 项，不挡任何故事关闭（US-319、US-320 已 Done）。与上表第一行共用按分支派生结构的条目必须与它一起做。路径相对 `packages/rx-plugin-working-tree/src/`。
 
 | 项                                       | 现状与代价                                                                                                                                                                                                                                                                                                                  | 不做的原因 / 先定什么                                                                                                                                                                                                                                                                                                                                                                     | 何时必须处理                                                                                                                                                                          |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -277,7 +277,7 @@ rxdb-admin-template 分支深度评审中确认成立、但修法要先定设计
 1. `ci / benchmarks` 缺少 Xeon 8370C 参考档：同一机型再次出现时按既有基准冻结规则处理。
 2. 23505 / 23502 / 23514 仍整批失败，不作为逐实体 rejected；只有真实部署反馈出现后才评估改判。
 3. 被拒变更与 undo/redo 的交互：现有 `undo-redo-rejected-change.spec.ts` 固定了水位线行为；redo 后可能本地重放而不再推送、待推计数缺显式 rejected 过滤，仍待评估，不宣称已修复。
-4. `@aiao/rxdb-model@0.0.26` 坏产物的处置与 GitHub Release 正文同步，见 [发布计划](release-plan.md#开项版本漂移)。
+4. `@aiao/rxdb-model@0.0.26`（改名前的包名）坏产物的处置与 GitHub Release 正文同步，见 [发布计划](release-plan.md#开项版本漂移)。
 5. working-tree 的分支清理：`removeBranch` 不能删除当前分支与有子分支的分支，另存、快进之后的旧任务分支会一直留在库里。待出现长期使用的真实团队库后评估。`listCommits` / `exportCommits` 的读取成本随历史增长，见「working-tree 交换与重放路径评审顺延的项」。
 
 US-603 已有独立故事，不在这里另建一份待办。
@@ -287,11 +287,11 @@ US-603 已有独立故事，不在这里另建一份待办。
 1. US-012 DTO 不得重新定义 bigint/binary 的 wire codec。
 2. 桌面宿主必须保证真实单连接事务；无法保证时 fail-fast，不降级为伪事务。
 3. Electron PGlite 使用 IPC 事务 ID 协议；Tauri 使用 Rust command 持有 rusqlite Connection，不用跨调用连接池伪装事务。
-4. 权限链：US-027 是 US-029 的声明/写入口/UI 前置，US-218 是其日志与逐实体回执前置，US-234 阶段 A 是其 Supabase 授权来源前置。排序 API 在开事务前显式判 update 权限；rxdb-model UI 一律 Angular/React/Vue 对称；本地判定只做快速失败，安全边界只在 RLS。
+4. 权限链：US-027 是 US-029 的声明/写入口/UI 前置，US-218 是其日志与逐实体回执前置，US-234 阶段 A 是其 Supabase 授权来源前置。排序 API 在开事务前显式判 update 权限；rx-model UI 一律 Angular/React/Vue 对称；本地判定只做快速失败，安全边界只在 RLS。
 5. 提交竞争只使用 headRevision CAS，不引入 writer lease/迁移 epoch。当前已发布 schema 7、源码 8；下一次迁移以 v0.0.28 为锚点。
 6. 搜索复用现有 API 与 parity fixture，不借另一后端专属 fallback。
 7. 小程序能力上限仍为实验性、单连接，不扩大 WAL/多页面并发/崩溃恢复保证；支持平台与设备证据按 US-211 的可行性矩阵核对，未关闭验收不扩大公开声明。
-8. 生命周期 Epic 的追加故事须有今天可复现的资源获取/释放症状，IRxDBPlugin 签名由类型契约守住。
+8. 生命周期 Epic 的追加故事须有今天可复现的资源获取/释放症状，IAiaoRxPlugin 签名由类型契约守住。
 9. 状态变量复位不算生命周期病灶；新增抽象不能仅凭 Epic 惯性排期。
 10. HTTP 本体按 stable 交付，changeFeed 仍实验性；v1 changelog 方法不支持就明确抛错，不假空。
 11. HTTP 不得内部拥有本地 adapter，不实现 upsertMany/deleteByIds/getMetadataByIds；本地行缓存独立注册。

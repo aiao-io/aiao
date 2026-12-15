@@ -3,7 +3,7 @@
 A property definition describes what a column stores, whether it can be null, whether it is unique, whether it has a default value, and what the database column is called.
 
 ```ts
-import { Entity, EntityBase, PropertyType } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType } from '@aiao/rx';
 
 @Entity({
   name: 'Product',

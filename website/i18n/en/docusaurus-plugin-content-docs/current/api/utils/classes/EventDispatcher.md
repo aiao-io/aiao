@@ -4,31 +4,33 @@ sidebar_label: 'EventDispatcher⟨Events⟩'
 
 # EventDispatcher`<Events>`
 
-Defined in: [packages/utils/src/tools/event.ts:27](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/tools/event.ts#L27)
+Defined in: [utils/src/tools/event.ts:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L27)
 
-A type-safe synchronous event dispatcher.
+类型安全的同步事件调度器。
 
-Dispatch semantics align with the DOM `EventTarget`:
+派发语义与 DOM `EventTarget` 对齐：
 
-- `dispatchEvent` takes a **snapshot** of the listener set before iterating. Listeners added during dispatch do not receive the current event — they wait for the next dispatch; listeners removed during dispatch **are still** invoked this time.
-- Exceptions thrown by a listener are not swallowed; they bubble up to the caller and subsequent listeners do not run.
-- Only `addEventListener` creates a set for an event name; once the set is emptied it is immediately collected for that name, preventing unbounded Map growth for unbounded event names.
+- `dispatchEvent` 对监听器集合取**快照**后再遍历。派发过程中新增的监听器
+  不会收到本次事件，要等下一次派发；派发过程中移除的监听器**仍会**被本次调用到。
+- 监听器抛出的异常不被吞掉，直接向调用方冒泡，后续监听器不再执行。
+- 只有 `addEventListener` 会为事件名建立集合；集合被删空后立即回收该事件名，
+  避免事件名无界时 Map 持续增长。
 
 ## Extended by
 
-- [`PGliteClient`](../../rxdb-adapter-pglite/classes/PGliteClient.md)
-- [`Oo1ClientBase`](../../rxdb-adapter-sqlite-core/classes/Oo1ClientBase.md)
-- [`SqliteClient`](../../rxdb-adapter-sqlite-wasm/classes/SqliteClient.md)
+- [`PGliteClient`](/api/rx-adapter-pglite/classes/PGliteClient.md)
+- [`Oo1ClientBase`](/api/rx-adapter-sqlite-core/classes/Oo1ClientBase.md)
+- [`SqliteClient`](/api/rx-adapter-sqlite-wasm/classes/SqliteClient.md)
 
 ## Type Parameters
 
-| Type Parameter                                                 | Default type                            |
-| -------------------------------------------------------------- | --------------------------------------- |
-| <a id="type-parameter-events"></a> `Events` _extends_ `object` | [`EventMap`](../interfaces/EventMap.md) |
+| Type Parameter                                                 | Default type                                    |
+| -------------------------------------------------------------- | ----------------------------------------------- |
+| <a id="type-parameter-events"></a> `Events` _extends_ `object` | [`EventMap`](/api/utils/interfaces/EventMap.md) |
 
 ## Implements
 
-- [`IEventDispatcher`](../interfaces/IEventDispatcher.md)&lt;`Events`&gt;
+- [`IEventDispatcher`](/api/utils/interfaces/IEventDispatcher.md)&lt;`Events`&gt;
 
 ## Constructors
 
@@ -50,9 +52,9 @@ new EventDispatcher<Events>(): EventDispatcher<Events>;
 addEventListener<T>(type, listener): void;
 ```
 
-Defined in: [packages/utils/src/tools/event.ts:36](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/tools/event.ts#L36)
+Defined in: [utils/src/tools/event.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L36)
 
-Registers a listener. Registering the same `listener` again keeps only one copy (set semantics).
+注册监听器。同一 `listener` 重复注册只保留一份（集合语义）。
 
 #### Type Parameters
 
@@ -62,10 +64,10 @@ Registers a listener. Registering the same `listener` again keeps only one copy 
 
 #### Parameters
 
-| Parameter  | Type                                                                       | Description |
-| ---------- | -------------------------------------------------------------------------- | ----------- |
-| `type`     | `T`                                                                        | Event name  |
-| `listener` | [`EventListener`](../type-aliases/EventListener.md)&lt;`Events`\[`T`\]&gt; | Listener    |
+| Parameter  | Type                                                                               | Description |
+| ---------- | ---------------------------------------------------------------------------------- | ----------- |
+| `type`     | `T`                                                                                | 事件名      |
+| `listener` | [`EventListener`](/api/utils/type-aliases/EventListener.md)&lt;`Events`\[`T`\]&gt; | 监听器      |
 
 #### Returns
 
@@ -73,7 +75,7 @@ Registers a listener. Registering the same `listener` again keeps only one copy 
 
 #### Implementation of
 
-[`IEventDispatcher`](../interfaces/IEventDispatcher.md).[`addEventListener`](../interfaces/IEventDispatcher.md#addeventlistener)
+[`IEventDispatcher`](/api/utils/interfaces/IEventDispatcher.md).[`addEventListener`](/api/utils/interfaces/IEventDispatcher.md#addeventlistener)
 
 ---
 
@@ -83,11 +85,12 @@ Registers a listener. Registering the same `listener` again keeps only one copy 
 dispatchEvent<T>(type, data): void;
 ```
 
-Defined in: [packages/utils/src/tools/event.ts:81](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/tools/event.ts#L81)
+Defined in: [utils/src/tools/event.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L81)
 
-Dispatches an event synchronously.
+同步派发事件。
 
-Iterates a snapshot, not the live set: `addEventListener` calls made by a listener while handling the event do not feed this iteration (otherwise a single synchronous dispatch could be prolonged indefinitely by third-party listeners, UTL-011).
+遍历的是快照而非实时集合：监听器在处理过程中 `addEventListener` 不会自喂
+本轮迭代（否则单次同步派发可被第三方监听器无限延长，UTL-011）。
 
 #### Type Parameters
 
@@ -99,8 +102,8 @@ Iterates a snapshot, not the live set: `addEventListener` calls made by a listen
 
 | Parameter | Type            | Description |
 | --------- | --------------- | ----------- |
-| `type`    | `T`             | Event name  |
-| `data`    | `Events`\[`T`\] | Event data  |
+| `type`    | `T`             | 事件名      |
+| `data`    | `Events`\[`T`\] | 事件数据    |
 
 #### Returns
 
@@ -108,11 +111,11 @@ Iterates a snapshot, not the live set: `addEventListener` calls made by a listen
 
 #### Throws
 
-Any exception thrown by a listener bubbles up as-is; listeners after it do not run
+监听器抛出的任意异常，原样向上冒泡；其后的监听器不再执行
 
 #### Implementation of
 
-[`IEventDispatcher`](../interfaces/IEventDispatcher.md).[`dispatchEvent`](../interfaces/IEventDispatcher.md#dispatchevent)
+[`IEventDispatcher`](/api/utils/interfaces/IEventDispatcher.md).[`dispatchEvent`](/api/utils/interfaces/IEventDispatcher.md#dispatchevent)
 
 ---
 
@@ -122,9 +125,9 @@ Any exception thrown by a listener bubbles up as-is; listeners after it do not r
 hasEventListener<T>(type, listener): boolean;
 ```
 
-Defined in: [packages/utils/src/tools/event.ts:52](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/tools/event.ts#L52)
+Defined in: [utils/src/tools/event.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L52)
 
-Checks whether a listener is registered. Does not create a set for unknown event names.
+查询监听器是否已注册。不会为未知事件名建立集合。
 
 #### Type Parameters
 
@@ -134,20 +137,20 @@ Checks whether a listener is registered. Does not create a set for unknown event
 
 #### Parameters
 
-| Parameter  | Type                                                                       | Description |
-| ---------- | -------------------------------------------------------------------------- | ----------- |
-| `type`     | `T`                                                                        | Event name  |
-| `listener` | [`EventListener`](../type-aliases/EventListener.md)&lt;`Events`\[`T`\]&gt; | Listener    |
+| Parameter  | Type                                                                               | Description |
+| ---------- | ---------------------------------------------------------------------------------- | ----------- |
+| `type`     | `T`                                                                                | 事件名      |
+| `listener` | [`EventListener`](/api/utils/type-aliases/EventListener.md)&lt;`Events`\[`T`\]&gt; | 监听器      |
 
 #### Returns
 
 `boolean`
 
-Whether it is registered
+是否已注册
 
 #### Implementation of
 
-[`IEventDispatcher`](../interfaces/IEventDispatcher.md).[`hasEventListener`](../interfaces/IEventDispatcher.md#haseventlistener)
+[`IEventDispatcher`](/api/utils/interfaces/IEventDispatcher.md).[`hasEventListener`](/api/utils/interfaces/IEventDispatcher.md#haseventlistener)
 
 ---
 
@@ -157,9 +160,9 @@ Whether it is registered
 removeAllEventListeners(): void;
 ```
 
-Defined in: [packages/utils/src/tools/event.ts:90](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/tools/event.ts#L90)
+Defined in: [utils/src/tools/event.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L90)
 
-Removes all listeners under all event names.
+清空所有事件名下的全部监听器。
 
 #### Returns
 
@@ -167,7 +170,7 @@ Removes all listeners under all event names.
 
 #### Implementation of
 
-[`IEventDispatcher`](../interfaces/IEventDispatcher.md).[`removeAllEventListeners`](../interfaces/IEventDispatcher.md#removealleventlisteners)
+[`IEventDispatcher`](/api/utils/interfaces/IEventDispatcher.md).[`removeAllEventListeners`](/api/utils/interfaces/IEventDispatcher.md#removealleventlisteners)
 
 ---
 
@@ -177,11 +180,11 @@ Removes all listeners under all event names.
 removeEventListener<T>(type, listener): void;
 ```
 
-Defined in: [packages/utils/src/tools/event.ts:64](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/tools/event.ts#L64)
+Defined in: [utils/src/tools/event.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L64)
 
-Removes a listener. Unknown event names or unregistered listeners are no-ops and no empty set is created.
+移除监听器。未知事件名或未注册的监听器都是无操作，且不会建立空集合。
 
-If removed during `dispatchEvent`, the removed listener **still** receives the current event (snapshot semantics).
+若在 `dispatchEvent` 过程中移除，被移除者**仍会**收到本次事件（快照语义）。
 
 #### Type Parameters
 
@@ -191,10 +194,10 @@ If removed during `dispatchEvent`, the removed listener **still** receives the c
 
 #### Parameters
 
-| Parameter  | Type                                                                       | Description |
-| ---------- | -------------------------------------------------------------------------- | ----------- |
-| `type`     | `T`                                                                        | Event name  |
-| `listener` | [`EventListener`](../type-aliases/EventListener.md)&lt;`Events`\[`T`\]&gt; | Listener    |
+| Parameter  | Type                                                                               | Description |
+| ---------- | ---------------------------------------------------------------------------------- | ----------- |
+| `type`     | `T`                                                                                | 事件名      |
+| `listener` | [`EventListener`](/api/utils/type-aliases/EventListener.md)&lt;`Events`\[`T`\]&gt; | 监听器      |
 
 #### Returns
 
@@ -202,4 +205,4 @@ If removed during `dispatchEvent`, the removed listener **still** receives the c
 
 #### Implementation of
 
-[`IEventDispatcher`](../interfaces/IEventDispatcher.md).[`removeEventListener`](../interfaces/IEventDispatcher.md#removeeventlistener)
+[`IEventDispatcher`](/api/utils/interfaces/IEventDispatcher.md).[`removeEventListener`](/api/utils/interfaces/IEventDispatcher.md#removeeventlistener)

@@ -1,13 +1,13 @@
 # Schema 迁移
 
-当实体结构发生变化（新增字段、重命名、数据回填）时，通过 RxDB 的 **迁移脚本** 机制在数据库连接前执行一次性数据变更。
+当实体结构发生变化（新增字段、重命名、数据回填）时，通过 AiaoRX 的 **迁移脚本** 机制在数据库连接前执行一次性数据变更。
 
 ## 迁移机制
 
-迁移脚本在 `RxDB` 配置的 `migrations` 数组中声明，每条迁移实现 `MigrationType`：
+迁移脚本在 `AiaoRx` 配置的 `migrations` 数组中声明，每条迁移实现 `MigrationType`：
 
 ```typescript
-import type { MigrationType, TransactionExecutor } from '@aiao/rxdb';
+import type { MigrationType, TransactionExecutor } from '@aiao/rx';
 
 interface MigrationType {
   name: string; // 唯一名称，按名称字典序排序执行
@@ -20,29 +20,29 @@ interface MigrationType {
 
 1. 迁移在数据库连接阶段自动运行（建表之后）。
 2. 按 `name` 字典序排序执行 —— 建议用 `0001-`、`0002-` 前缀保证顺序。
-3. 已执行的迁移记录在内建的 `rxdb_migration` 表中，**不会重复执行**。
+3. 已执行的迁移记录在内建的 `rx_migration` 表中，**不会重复执行**。
 4. 某条迁移 `up()` 抛错会记录错误并中断，修复后重连继续。
 
 > **为什么 `up()` 收 `executor`**：`up()` 是唯一能在迁移事务体内运行的用户代码。迁移里的所有数据写入必须经 `executor.getRepository(X)` 或 `executor.query()` 发出 —— 直接 `entity.save()` 会落回适配器队列并永久挂起（队列的唯一槽位正被本次迁移所在的事务占用）。形参可省略（TS 允许形参更少），不写数据的迁移无需关心它。
 
 ## 内建系统迁移
 
-SQLite 系列适配器与 PGlite 会在应用迁移、业务 Repository 和新版 change trigger 启用前，自动升级 RxDB 自己维护的系统表。应用不需要为 `rxdb_change` 编写迁移脚本。
+SQLite 系列适配器与 PGlite 会在应用迁移、业务 Repository 和新版 change trigger 启用前，自动升级 AiaoRX 自己维护的系统表。应用不需要为 `rx_change` 编写迁移脚本。
 
 - 系统迁移先获取后端排他升级锁，以排除正在执行的旧写事务；锁获取失败时 `connect()` 会中止。
 - DDL、旧数据兼容处理、trigger 重建和系统版本水位在同一事务提交。任一步失败都会整体回滚，修复问题后可直接重连重试。
-- `__rxdb_system_schema__:` 与 `__rxdb_change_codec__:` 是保留的 migration 名称前缀，应用 migration 不得使用。
+- `__rx_system_schema__:` 与 `__rx_change_codec__:` 是保留的 migration 名称前缀，应用 migration 不得使用。
 - 当前客户端发现数据库系统 schema 或 change codec 高于自身支持版本时会直接拒绝连接，不会猜测格式或继续读写。
 
 ## 迁移的排他性与失败恢复
 
 系统迁移整体跑在**一个后端排他事务**里（SQLite 是 `BEGIN EXCLUSIVE`，PGlite 是表锁 + `tx`）：
 
-- 拿不到锁就抛 `RxDBSystemMigrationLockError` 并中止 `connect()`，业务 trigger 不启动 —— 这排除的是**同一后端上正在执行的写事务**。
+- 拿不到锁就抛 `AiaoRxSystemMigrationLockError` 并中止 `connect()`，业务 trigger 不启动 —— 这排除的是**同一后端上正在执行的写事务**。
 - DDL、旧数据兼容处理、trigger 重建和系统版本水位在同一事务提交；任何一步失败都整体回滚，崩溃后数据库仍停在事务开始前的状态，不会留下半迁移 schema。
 - 因此迁移**没有需要人工清理的中间状态**：修好问题后直接重连即可重试，不需要手工改任何系统表。
 
-> RxDB **不提供**跨 Tab / Worker / 进程的 writer lease 或 epoch fencing。排他性只到 SQLite / PGlite
+> AiaoRX **不提供**跨 Tab / Worker / 进程的 writer lease 或 epoch fencing。排他性只到 SQLite / PGlite
 > 自身的锁为止：它能挡住同时在写的事务，但挡不住一个「先连上、又长时间挂起、之后才恢复」的旧客户端。
 > 这类跨 realm 排他必须由发布系统承担（见下节）。
 
@@ -63,10 +63,10 @@ SQLite 系列适配器与 PGlite 会在应用迁移、业务 Repository 和新�
 ## 声明迁移
 
 ```typescript
-import { RxDB } from '@aiao/rxdb';
+import { AiaoRx } from '@aiao/rx';
 import { firstValueFrom } from 'rxjs';
 
-const db = new RxDB({
+const db = new AiaoRx({
   dbName: 'myapp',
   entities: [Todo],
   migrations: [

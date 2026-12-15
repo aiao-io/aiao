@@ -1,12 +1,14 @@
 # IdleTimer
 
-Defined in: [packages/utils/src/@browser/IdleTimer.ts:51](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/IdleTimer.ts#L51)
+Defined in: [utils/src/@browser/IdleTimer.ts:51](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L51)
 
-Browser idle detection.
+浏览器空闲检测。
 
-Listens to mouse / keyboard / touch / wheel / visibility-change events on `document` (capture + passive). Each event pushes the state back to "not idle" and resets the timer; after `timeout` milliseconds of silence it pushes "idle".
+监听 `document` 上的鼠标 / 键盘 / 触摸 / 滚轮 / 可见性变化等事件（capture + passive）。
+每次事件把状态推回「不空闲」并重置计时；静默满 `timeout` 毫秒后推「空闲」。
 
-Requires the global `document` — browser only. Always call [IdleTimer.destroy](#destroy) when done, otherwise the event listeners stay attached to `document`.
+依赖全局 `document`，只能在浏览器环境使用。用完必须 [IdleTimer.destroy](#destroy)，
+否则事件监听器会一直挂在 `document` 上。
 
 ## Example
 
@@ -26,13 +28,13 @@ timer.destroy();
 new IdleTimer(options?): IdleTimer;
 ```
 
-Defined in: [packages/utils/src/@browser/IdleTimer.ts:71](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/IdleTimer.ts#L71)
+Defined in: [utils/src/@browser/IdleTimer.ts:71](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L71)
 
 #### Parameters
 
-| Parameter  | Type                                                    | Description                                                                                |
-| ---------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `options?` | [`IdleTimerOptions`](../interfaces/IdleTimerOptions.md) | See [IdleTimerOptions](../interfaces/IdleTimerOptions.md); when omitted, `timeout` is 2000 |
+| Parameter  | Type                                                            | Description                                                                                |
+| ---------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `options?` | [`IdleTimerOptions`](/api/utils/interfaces/IdleTimerOptions.md) | 见 [IdleTimerOptions](/api/utils/interfaces/IdleTimerOptions.md)；不传则 `timeout` 为 2000 |
 
 #### Returns
 
@@ -40,7 +42,7 @@ Defined in: [packages/utils/src/@browser/IdleTimer.ts:71](https://github.com/aia
 
 #### Throws
 
-`TypeError` when `options.timeout` is not a non-negative safe integer (no silent fallback to the default)
+`TypeError` `options.timeout` 不是非负安全整数（不会静默回退默认值）
 
 ## Properties
 
@@ -50,11 +52,12 @@ Defined in: [packages/utils/src/@browser/IdleTimer.ts:71](https://github.com/aia
 idle$: Observable<boolean>;
 ```
 
-Defined in: [packages/utils/src/@browser/IdleTimer.ts:65](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/IdleTimer.ts#L65)
+Defined in: [utils/src/@browser/IdleTimer.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L65)
 
-Idle state stream.
+空闲状态流。
 
-Behavior-like (subscribers immediately receive the current value, initially `false`) and `distinctUntilChanged`-filtered, so it emits only on real flips. After [IdleTimer.destroy](#destroy) the stream completes and emits no more.
+行为化（订阅即拿到当前值，初始为 `false`），且已 `distinctUntilChanged`，
+只在真正翻转时发射。[IdleTimer.destroy](#destroy) 后该流 complete，不再发射。
 
 ## Methods
 
@@ -64,11 +67,12 @@ Behavior-like (subscribers immediately receive the current value, initially `fal
 destroy(): void;
 ```
 
-Defined in: [packages/utils/src/@browser/IdleTimer.ts:118](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/IdleTimer.ts#L118)
+Defined in: [utils/src/@browser/IdleTimer.ts:118](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L118)
 
-Releases all resources: detaches listeners, clears the timer, completes [IdleTimer.idle$](#idle).
+释放全部资源：摘监听、清计时器、complete [IdleTimer.idle$](#idle)。
 
-Idempotent; repeated calls are safe no-ops. **Irreversible** — afterwards [IdleTimer.start](#start) / [IdleTimer.stop](#stop) throw; create a new instance if detection is still needed.
+幂等，重复调用是安全的 no-op。**不可逆**——此后调用
+[IdleTimer.start](#start) / [IdleTimer.stop](#stop) 会抛错，需要继续检测请新建实例。
 
 #### Returns
 
@@ -82,11 +86,11 @@ Idempotent; repeated calls are safe no-ops. **Irreversible** — afterwards [Idl
 start(): void;
 ```
 
-Defined in: [packages/utils/src/@browser/IdleTimer.ts:89](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/IdleTimer.ts#L89)
+Defined in: [utils/src/@browser/IdleTimer.ts:89](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L89)
 
-Starts detection: binds the event listeners, immediately sets the state to "not idle", and restarts the `timeout` countdown.
+开始检测：绑定事件监听并立即把状态置为「不空闲」、重新起算 `timeout`。
 
-Idempotent — repeated calls do not bind listeners twice; they only reset the timer.
+幂等——重复调用不会重复绑定监听器，只是重置计时。
 
 #### Returns
 
@@ -94,7 +98,7 @@ Idempotent — repeated calls do not bind listeners twice; they only reset the t
 
 #### Throws
 
-`Error` when the instance has been [IdleTimer.destroy](#destroy)-ed; a destroyed instance cannot be revived, create a new one
+`Error` 实例已 [IdleTimer.destroy](#destroy)；destroy 后的实例不可复活，请新建
 
 ---
 
@@ -104,11 +108,12 @@ Idempotent — repeated calls do not bind listeners twice; they only reset the t
 stop(): void;
 ```
 
-Defined in: [packages/utils/src/@browser/IdleTimer.ts:106](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/IdleTimer.ts#L106)
+Defined in: [utils/src/@browser/IdleTimer.ts:106](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L106)
 
-Pauses detection: detaches the event listeners and clears the timer.
+暂停检测：摘掉事件监听并清掉计时器。
 
-Does **not** change the current value of [IdleTimer.idle$](#idle) and does not complete it; [IdleTimer.start](#start) can resume later. Idempotent.
+**不会**改变 [IdleTimer.idle$](#idle) 的当前值，也不会 complete 它；
+之后可以再 [IdleTimer.start](#start) 恢复。幂等。
 
 #### Returns
 
@@ -116,4 +121,4 @@ Does **not** change the current value of [IdleTimer.idle$](#idle) and does not c
 
 #### Throws
 
-`Error` when the instance has been [IdleTimer.destroy](#destroy)-ed
+`Error` 实例已 [IdleTimer.destroy](#destroy)

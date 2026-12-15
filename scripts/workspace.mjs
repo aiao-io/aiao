@@ -13,7 +13,7 @@ export const NPM_SCOPE = 'aiao';
  * check-workspace.mjs 会在 postinstall 钩子里跑 `nx run-many --target=build --projects=...`，
  * 保证这些库的 dist/ 已经就绪，下游包 import 不会因为找不到产物而报错。
  */
-export const NEED_BUILDS = ['rxdb-test'];
+export const NEED_BUILDS = ['rx-test'];
 
 /**
  * 本地 commit 钩子（`commit-msg` / `pre-push`）要校验的分支名列表，按分支名**精确匹配**，不支持通配符。

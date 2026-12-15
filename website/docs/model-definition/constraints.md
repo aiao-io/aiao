@@ -13,7 +13,7 @@ SQLite family 与 PGlite 的行为一致，违约时抛同一个错误类。远�
 规则写法复用查询的 `RuleGroup`（`combinator` + `rules`），收窄为只看单行的子集，另外多一个字段对字段比较 `ref`：
 
 ```ts
-import { Entity, EntityBase, PropertyType } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType } from '@aiao/rx';
 
 @Entity({
   name: 'Line',
@@ -60,7 +60,7 @@ export class Line extends EntityBase {}
 - **NULL 按 SQL 三值逻辑放行**：`unitFrom <= unitTo` 遇到 NULL 结果未知，CHECK 通过。要拒绝 NULL 请显式加 `notNull`。
 - `integer` 列的字面量不能超出 32 位整数值域（PG 把它建成 `integer`），需要更大值域请把列声明为 `bigint`。
 - `uuid` 列的字面量要写小写、带连字符的规范形态（如 `'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'`）：PG 建表时按 uuid 解析字面量，SQLite 只比文本，大写或不带连字符的写法两边结果不一致，声明期就报错。
-- 违约抛 `RxDBCheckViolationError`，带实体名、约束名和这次写入的冲突列值。
+- 违约抛 `AiaoRxCheckViolationError`，带实体名、约束名和这次写入的冲突列值。
 
 ## 条件唯一
 
@@ -120,7 +120,7 @@ export class LineOccurrence extends EntityBase {}
 - `bigint` 的 `'[]'` 维上端点可以取到最大值 `9223372036854775807n`。PGlite 上它与上方无界是同一组取值，违约时 `ranges` 里这一端报 `null`，SQLite family 报原值。
 - 起点晚于终点的倒置区间当空区间，不与任何行冲突；要拒绝倒置区间，另加一条 CHECK `from <= to`。
 - 相等列可以是实体自身的属性，也可以是关系外键（如 `parentId`）；相等列任一为 NULL 的行不参与冲突。
-- 违约抛 `RxDBExclusionViolationError`，`ranges` 逐维给出本次写入行（`incoming`）与已有冲突行（`existing`）的区间。
+- 违约抛 `AiaoRxExclusionViolationError`，`ranges` 逐维给出本次写入行（`incoming`）与已有冲突行（`existing`）的区间。
 - 检查按行即时进行。同一次 `saveMany` / `mutations`、undo / redo、切换分支里，带区间排他的实体按「删除 → 更新 → 插入」执行，所以「截止旧行 + 新开一行」可以一起保存、一起重放。两行**互换**区间不管什么顺序都要经过重叠，仍会被拒，请经中间值分两步写。
 - PGlite 上落成 `EXCLUDE USING gist`，适配器自动装载 `btree_gist` 扩展。Electron 的 PGlite 由主进程创建，需要在 `createRuntime` 里装载 `@electric-sql/pglite/contrib/btree_gist`，可以用 `pgliteServerExtensionRequirementsOf(entities)` 判断要不要装。
 - SQLite 上落成插入 / 更新两个触发器，按相等列查找同组行；数据量大时请为相等列另外声明普通索引。
@@ -129,7 +129,7 @@ export class LineOccurrence extends EntityBase {}
 
 约束名由元数据确定性生成：前缀（`ck_` / `uq_` / `ex_`）+ 表名 + 你给的 `name` + 定义的 8 位哈希。`name` 只允许小写字母开头、由小写字母、数字和下划线组成，整个约束名不能超过 63 字节。声明了约束的实体，表名也只能由字母、数字和下划线组成——约束名要原样出现在违约消息里，空格、冒号、引号会让它被截断。
 
-`connect()` 时会把库里实际的约束和声明比对。**已有表上缺了声明的约束、或多出声明外的约束，都会抛 `RxDBConstraintDriftError`**，列出缺失与多余的约束名——框架不替你补建，因为老数据可能本来就违反新约束。在 `migrations` 里补上（迁移排在比对之前执行），再 `connect()` 即可。只改规则不改 `name` 也会换名字，同样按漂移处理。
+`connect()` 时会把库里实际的约束和声明比对。**已有表上缺了声明的约束、或多出声明外的约束，都会抛 `AiaoRxConstraintDriftError`**，列出缺失与多余的约束名——框架不替你补建，因为老数据可能本来就违反新约束。在 `migrations` 里补上（迁移排在比对之前执行），再 `connect()` 即可。只改规则不改 `name` 也会换名字，同样按漂移处理。
 
 SQLite 宿主版本须 ≥ 3.47.0（区间排他的触发器消息要带冲突区间）。声明了任一存储约束而宿主版本更低时，`connect()` 报错并点名实际版本；一项都没声明的应用不受影响。
 
@@ -137,7 +137,7 @@ SQLite 宿主版本须 ≥ 3.47.0（区间排他的触发器消息要带冲突�
 
 `bigint` 区间维 + `bounds: '[]'` 的排他，PG 表达式在上端点取到 `9223372036854775807n` 时改为按上方无界构造：此前这样的合法行在 PGlite 上没有任何竞争行也写不进去（范围规范化把上界加一，抛 `22003 bigint out of range`）。表达式参与约束名的哈希，所以**含这类区间维的排他换了名**；`date`、`integer` 与 `bigint` 的 `'[)'` 维的排他名字不变。
 
-已有的库（包括从旧归档恢复出来的）升级后 `connect()` 会抛 `RxDBConstraintDriftError`：`extra` 里是旧名，`missing` 里是新名。在 `migrations` 里删掉旧的、按新名重建即可（迁移排在漂移比对之前执行）。把示例里的 `LEGACY` 换成漂移错误 `extra` 里的旧约束名；SQLite family 的 `extra` 里是触发器名，去掉 `_i` / `_u` 后缀得到约束名。
+已有的库（包括从旧归档恢复出来的）升级后 `connect()` 会抛 `AiaoRxConstraintDriftError`：`extra` 里是旧名，`missing` 里是新名。在 `migrations` 里删掉旧的、按新名重建即可（迁移排在漂移比对之前执行）。把示例里的 `LEGACY` 换成漂移错误 `extra` 里的旧约束名；SQLite family 的 `extra` 里是触发器名，去掉 `_i` / `_u` 后缀得到约束名。
 
 PGlite：
 
@@ -147,7 +147,7 @@ import {
   exclusionRangeExpressionPG,
   getEntityMetadata,
   type MigrationType
-} from '@aiao/rxdb';
+} from '@aiao/rx';
 
 const LEGACY = 'ex_SerialLedger_serial_no_overlap_<旧哈希>'; // 取自漂移错误的 extra
 
@@ -176,7 +176,7 @@ export const rebuildSerialExclusion: MigrationType = {
 SQLite family（SQLite 没有动态 SQL，触发器的 `_i` 与 `_u` 各取回原文、换掉约束名后重建）：
 
 ```typescript
-import { compileExclusionConstraint, exclusionTriggerNames, getEntityMetadata, type MigrationType } from '@aiao/rxdb';
+import { compileExclusionConstraint, exclusionTriggerNames, getEntityMetadata, type MigrationType } from '@aiao/rx';
 
 const LEGACY = 'ex_SerialLedger_serial_no_overlap_<旧哈希>'; // 取自漂移错误的 extra，去掉 _i / _u 后缀
 

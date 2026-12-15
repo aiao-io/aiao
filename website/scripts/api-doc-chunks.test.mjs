@@ -13,10 +13,10 @@ test('只为生产客户端构建合并 API 文档', () => {
 test('双语生成文档和逐页元数据进入同一组，手写文档保留原分块', () => {
   const { apiDocs } = configureWebpack(production, false).optimization.splitChunks.cacheGroups;
   const paths = [
-    '/site/docs/api/rxdb/classes/Repository.md',
-    '/site/i18n/en/docusaurus-plugin-content-docs/current/api/rxdb/classes/Repository.md',
-    '/site/.docusaurus/docusaurus-plugin-content-docs/default/site-docs-api-rxdb-classes-repository-md-7e1.json',
-    '/site/.docusaurus/docusaurus-plugin-content-docs/default/site-i-18-n-en-docusaurus-plugin-content-docs-current-api-rxdb-classes-repository-md-7e1.json'
+    '/site/docs/api/rx/classes/Repository.md',
+    '/site/i18n/en/docusaurus-plugin-content-docs/current/api/rx/classes/Repository.md',
+    '/site/.docusaurus/docusaurus-plugin-content-docs/default/site-docs-api-rx-classes-repository-md-7e1.json',
+    '/site/.docusaurus/docusaurus-plugin-content-docs/default/site-i-18-n-en-docusaurus-plugin-content-docs-current-api-rx-classes-repository-md-7e1.json'
   ];
   for (const path of paths) {
     assert.equal(apiDocs.test({ nameForCondition: () => path }), true, path);

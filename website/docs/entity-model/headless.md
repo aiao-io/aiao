@@ -4,10 +4,10 @@ Headless 入口提供状态、动作和事件，不创建 DOM，也不引入 Tai
 
 ## 框架无关表单状态
 
-从 `@aiao/rxdb-model/headless` 导入 `createEntityFormController`。需要隔离展示依赖时使用这个子路径；根入口同时导出默认表格设施。
+从 `@aiao/rx-model/headless` 导入 `createEntityFormController`。需要隔离展示依赖时使用这个子路径；根入口同时导出默认表格设施。
 
 ```ts
-import { createEntityFormController } from '@aiao/rxdb-model/headless';
+import { createEntityFormController } from '@aiao/rx-model/headless';
 
 const form = createEntityFormController({ fields, data: { title: '初始值', count: 0 }, mode: 'edit' });
 const stop = form.subscribe((snapshot, event) => {
@@ -30,7 +30,7 @@ form.dispose();
 ## React
 
 ```tsx
-import { useEntityForm } from '@aiao/rxdb-model-react/headless';
+import { useEntityForm } from '@aiao/rx-model-react/headless';
 
 function Form({ fields, data }: Props): React.JSX.Element {
   const { controller, snapshot } = useEntityForm({ fields, data, mode: 'edit' });
@@ -49,7 +49,7 @@ function Form({ fields, data }: Props): React.JSX.Element {
 
 ```ts
 import { signal } from '@angular/core';
-import { injectEntityForm, injectEntityList } from '@aiao/rxdb-model-angular/headless';
+import { injectEntityForm, injectEntityList } from '@aiao/rx-model-angular/headless';
 
 const source = signal({ fields, data, mode: 'edit' as const });
 const form = injectEntityForm(source);
@@ -63,7 +63,7 @@ const title = form.snapshot().data['title'];
 
 ```ts
 import { reactive } from 'vue';
-import { useEntityForm } from '@aiao/rxdb-model-vue/headless';
+import { useEntityForm } from '@aiao/rx-model-vue/headless';
 
 const options = reactive({ fields, data, mode: 'edit' as const });
 const form = useEntityForm(options);
@@ -89,7 +89,7 @@ Vue 的同名 `use*` composable 返回 `{ controller, snapshot }`，`snapshot` �
 `createEntityDirtyTracker()`（`EntityDirtyTracker`）汇总「有没有未保存输入」，三端默认 `EntityList` / `EntityDetail` 的 `onDirtyChange` / `dirtyChange` / `dirty-change` 都由它判定，自建表单与弹窗也可以直接用：
 
 ```ts
-import { createEntityDirtyTracker } from '@aiao/rxdb-model/headless';
+import { createEntityDirtyTracker } from '@aiao/rx-model/headless';
 
 const dirty = createEntityDirtyTracker();
 const stop = dirty.subscribe(value => setLeaveGuard(value));
@@ -108,14 +108,14 @@ stop();
 
 ## 接入真实应用
 
-三个演示应用各有一个只经 headless 入口驱动的示例页 `/headless`（`apps/dev-rxdb-{angular,react,vue}/` 的 `pages/headless/`）：表单、筛选、列表、详情与弹窗的 DOM、控件和样式都是页面自己的，不渲染默认组件。`apps/dev-rxdb-*-e2e/src/headless-entity.spec.ts` 是三端同一份用例，在生产构建上跑。下面是接入时需要留意的点。
+三个演示应用各有一个只经 headless 入口驱动的示例页 `/headless`（`apps/dev-rx-{angular,react,vue}/` 的 `pages/headless/`）：表单、筛选、列表、详情与弹窗的 DOM、控件和样式都是页面自己的，不渲染默认组件。`apps/dev-rx-*-e2e/src/headless-entity.spec.ts` 是三端同一份用例，在生产构建上跑。下面是接入时需要留意的点。
 
 ### 查询构建器的字段、操作符与输入类型
 
 字段、操作符和输入类型都从 `/headless` 取，不必为此引入根入口：
 
 ```ts
-import { createSchemaFromEntity, getDefaultOperatorRegistry, getInputType, modelText } from '@aiao/rxdb-model/headless';
+import { createSchemaFromEntity, getDefaultOperatorRegistry, getInputType, modelText } from '@aiao/rx-model/headless';
 
 const fields = createSchemaFromEntity(getEntityMetadata(Article), {
   fieldFilter: field => ['title', 'viewCount'].includes(field.name)
@@ -124,14 +124,14 @@ const operators = getDefaultOperatorRegistry().getForField(fields[0]);
 const kind = getInputType(field.type, rule.operator, field.enum); // 'string' | 'number' | 'enum' | 'none' …
 ```
 
-规则的 `value` 按控件传入的值原样记录，数值字段请把输入框文本转成 number 再写入。能力约束同样来自这里的 `deriveEntityCapabilities(metadata, { readOnly, grants })`（`grants` 取 `rxdb.grants.snapshot`，快照变化时重新传），传给列表的 `capabilities`；声明了规则形式的实体按行能不能改、能不能删用 `deriveRowCapabilities()`，见[界面按行派生](../model-definition/permissions.md#界面按行派生)。
+规则的 `value` 按控件传入的值原样记录，数值字段请把输入框文本转成 number 再写入。能力约束同样来自这里的 `deriveEntityCapabilities(metadata, { readOnly, grants })`（`grants` 取 `rx.grants.snapshot`，快照变化时重新传），传给列表的 `capabilities`；声明了规则形式的实体按行能不能改、能不能删用 `deriveRowCapabilities()`，见[界面按行派生](../model-definition/permissions.md#界面按行派生)。
 
 ### 新建表单的基线
 
 默认组件创建实体时先用 `entityManager.instantiate(Entity)` 建草稿，保留实体构造函数里的默认值。控制器缺省的基线 `createDefaultFormData` 把未填字段置 `null`，整份 `data` 拿去建实体会覆盖这些默认值；遇到带默认值且 NOT NULL 的列（示例里 `Article.viewCount`）写入直接失败。新建时用实例化的草稿作基线：
 
 ```ts
-const blank = entityToFormData(rxdb.entityManager.instantiate(Article), fields);
+const blank = entityToFormData(rx.entityManager.instantiate(Article), fields);
 const form = createEntityFormController({ fields, data: blank, mode: 'create' });
 ```
 
@@ -139,12 +139,12 @@ const form = createEntityFormController({ fields, data: blank, mode: 'create' })
 
 ### 国际化
 
-控制器不会自动读取应用的翻译运行时：表单、详情和查询构建器的 `i18n` 选项缺省时用内置中文。把应用的运行时传进去（各框架 `@aiao/rxdb-i18n-{react,vue,angular}` 的 `useI18nRuntime()`），校验文案才跟随应用语言；内置操作符的展示文案用 `modelText(operator.labelKey, undefined, i18n)` 翻译。随包目录只带中文，要显示英文需在应用的运行时里注册英文目录，两个目录都从 `/headless` 取：
+控制器不会自动读取应用的翻译运行时：表单、详情和查询构建器的 `i18n` 选项缺省时用内置中文。把应用的运行时传进去（各框架 `@aiao/rx-i18n-{react,vue,angular}` 的 `useI18nRuntime()`），校验文案才跟随应用语言；内置操作符的展示文案用 `modelText(operator.labelKey, undefined, i18n)` 翻译。随包目录只带中文，要显示英文需在应用的运行时里注册英文目录，两个目录都从 `/headless` 取：
 
 ```ts
-import { modelEnMessages, modelMessages } from '@aiao/rxdb-model/headless';
+import { modelEnMessages, modelMessages } from '@aiao/rx-model/headless';
 
-const catalogs = [...modelMessages, { locale: 'en', namespace: 'rxdb-model', messages: modelEnMessages }];
+const catalogs = [...modelMessages, { locale: 'en', namespace: 'rx-model', messages: modelEnMessages }];
 ```
 
 运行时带 `changes$`（应用的 `I18n` 就有）时，控制器会在语言或目录变化后用新语言重建已显示的校验文案，不必自己触发：表单与查询构建器重新发出 `validationChanged`（详情经 `formChanged` 转发），数据、输入和查询输出都不变；没有错误可刷新时不重建也不通知。重新校验不改草稿，所以详情进行中的保存不受影响。订阅只弱引用控制器：宿主不调用 `dispose()`（如 React 绑定，卸载后随组件回收）时，控制器被回收后订阅随之清理。

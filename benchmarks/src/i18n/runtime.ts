@@ -1,4 +1,4 @@
-import { I18n, type MessageCatalog, type UiLocale } from '@aiao/rxdb-i18n';
+import { I18n, type MessageCatalog, type UiLocale } from '@aiao/rx-i18n';
 import { getOrbitHost } from '@modules/orbit';
 import { BENCHMARKS_LOCALE_KEY, resolveInitialLocaleOptions, type InitialLocaleInput } from './locale';
 import { benchmarksEnMessages, benchmarksZhMessages } from './messages';

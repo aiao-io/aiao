@@ -2,7 +2,7 @@
  * 命名空间持久化状态的框架无关内核（RVU-010）。
  *
  * @remarks
- * `@aiao/rxdb-angular` 的 `useState` 已经把 RAN-005（键不可逆）/ RAN-006（effect 归属）/
+ * `@aiao/rx-angular` 的 `useState` 已经把 RAN-005（键不可逆）/ RAN-006（effect 归属）/
  * RAN-010（无校验断言、字面 `'undefined'`、静默写盘失败）逐条修过。Vue/React 补齐等价能力时
  * 若各抄一份，这些结论就有两份独立副本，漂移只是时间问题 ——
  * 因此把「键转义 + 迁移 + 类型标签 + 写盘可观测」上收到这里，只留一份定义。

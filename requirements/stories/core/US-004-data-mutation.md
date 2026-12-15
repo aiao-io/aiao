@@ -37,8 +37,8 @@ tags: [core, mutation, crud]
 
 ## 实现文件
 
-- `packages/rxdb/src/repository/Repository.ts` — 仓库核心 CRUD
-- `packages/rxdb/src/entity/entity-manager.ts` — 实体生命周期/缓存/代理
+- `packages/rx/src/repository/Repository.ts` — 仓库核心 CRUD
+- `packages/rx/src/entity/entity-manager.ts` — 实体生命周期/缓存/代理
 
 ## 参考
 

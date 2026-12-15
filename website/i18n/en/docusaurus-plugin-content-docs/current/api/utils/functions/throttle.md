@@ -4,42 +4,42 @@
 function throttle<Func>(func, timeFrame): (this, ...args) => void;
 ```
 
-Defined in: [packages/utils/src/function/throttle.ts:32](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/function/throttle.ts#L32)
+Defined in: [utils/src/function/throttle.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/function/throttle.ts#L32)
 
-Creates a throttled function that runs at most once per interval
-Unlike debounce, throttle executes periodically rather than waiting for the last call; useful for limiting the rate of high-frequency events (scrolling, resizing)
+创建一个节流函数，确保函数在指定时间间隔内最多执行一次
+与防抖不同，节流会定期执行函数，而非等待最后一次调用后执行，适用于限制高频事件（如滚动、调整大小）的触发频率
 
 ## Type Parameters
 
-| Type Parameter                                                                                    | Description                   |
-| ------------------------------------------------------------------------------------------------- | ----------------------------- |
-| <a id="type-parameter-func"></a> `Func` _extends_ [`AnyFunction`](../type-aliases/AnyFunction.md) | The throttled function's type |
+| Type Parameter                                                                                            | Description      |
+| --------------------------------------------------------------------------------------------------------- | ---------------- |
+| <a id="type-parameter-func"></a> `Func` _extends_ [`AnyFunction`](/api/utils/type-aliases/AnyFunction.md) | 被节流的函数类型 |
 
 ## Parameters
 
-| Parameter   | Type     | Description                                                        |
-| ----------- | -------- | ------------------------------------------------------------------ |
-| `func`      | `Func`   | The function to throttle                                           |
-| `timeFrame` | `number` | Interval in milliseconds; the function runs at most once within it |
+| Parameter   | Type     | Description                                |
+| ----------- | -------- | ------------------------------------------ |
+| `func`      | `Func`   | 需要节流的函数                             |
+| `timeFrame` | `number` | 时间间隔（毫秒），在此期间函数最多执行一次 |
 
 ## Returns
 
-The throttled function
+节流后的函数
 
 (`this`, ...`args`) => `void`
 
 ## Examples
 
 ```ts
-// basic usage
+// 基础用法
 const handleScroll = throttle(() => {
-  console.log('scroll position:', window.scrollY);
+  console.log('滚动位置:', window.scrollY);
 }, 100);
 window.addEventListener('scroll', handleScroll);
 ```
 
 ```ts
-// with arguments and this context
+// 带参数和this上下文
 const logger = {
   prefix: 'Log:',
   log: throttle(function(message: string) {
@@ -47,9 +47,9 @@ const logger = {
   }, 200)
 };
 logger.log('Hello');
-logger.log('World'); // executes only once within 200ms
-**Note:** the throttled function ignores calls within the interval; they do not accumulate
-**Note:** the first call executes immediately; later calls are limited by the interval
-**Note:** synchronous re-entrant calls during execution are also throttled; a synchronous throw does not consume the time window, so the next call runs normally
-**Warning:** make sure timeFrame is a positive integer, otherwise unexpected behavior may occur
+logger.log('World'); // 200ms内只会执行一次
+**注意：** 节流函数会忽略在时间间隔内的调用，不累积执行
+**注意：** 首次调用会立即执行，之后按时间间隔限制
+**注意：** 函数执行期间同步重入的调用同样被节流；函数同步抛错时不占用时间窗，下一次调用照常执行
+**警告：** 确保timeFrame为正整数，否则可能导致意外行为
 ```

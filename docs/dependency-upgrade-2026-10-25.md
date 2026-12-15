@@ -46,7 +46,7 @@ Taro 的四处本地修复继续保留，补丁映射与文件名同步到 4.3.1
 - Nx 保持 24.0.1：核对时已是当前稳定版本。
 - Vitest 保留 4.x，Electron 保留 44.x：采用各自版本线的安全修复，避免在依赖维护中同时引入测试框架和桌面运行时的主版本迁移。
 - 小程序 React / React DOM 保持 18.3.1，配套 React 类型声明保留 18.x，React 插件保持 4.7.0，Vite 保持 6.x：保留 Taro 的兼容组合及既有定向 overrides。
-- 小程序 `@subframe7536/sqlite-wasm` 保持精确版本 1.3.1：1.4.0 的 glue 读取导出 Global，会破坏 iOS 微信的 `WXWebAssembly`。对应测试为 `packages/rxdb-adapter-miniprogram/src/__tests__/subframe-glue-exported-globals.spec.ts`。
+- 小程序 `@subframe7536/sqlite-wasm` 保持精确版本 1.3.1：1.4.0 的 glue 读取导出 Global，会破坏 iOS 微信的 `WXWebAssembly`。对应测试为 `packages/rx-adapter-miniprogram/src/__tests__/subframe-glue-exported-globals.spec.ts`。
 - `miniprogram-automator` 保持 0.12.1：微信开发者工具 CLI 接入探测在 25 秒内未能返回，无法验证 0.13.0 的 GUI 驱动兼容性；仅通过定向 override 更新其 debug 依赖。未修改开发者工具安全设置。
 - `wa-sqlite` 保持不可变 commit tarball 和原 SHA-512；不把供应链固定改为浮动版本。
 - `electron-debug` 4.x / `electron-reloader` 1.x 保留现有兼容版本线。
@@ -59,7 +59,7 @@ Taro 的四处本地修复继续保留，补丁映射与文件名同步到 4.3.1
 - 升级前：`@aiao/source:test-scripts` 的 443 项测试通过。
 - 升级后：`@aiao/source:test-scripts` 的 443 项测试通过。
 - 依赖安装、wa-sqlite 供应链哈希门禁、冻结锁文件离线检查通过。
-- 核心 RxDB 测试通过：Lines 96.29%、Branches 92.30%、Functions 96.18%、Statements 95.58%。
+- 核心 AiaoRX 测试通过：Lines 96.29%、Branches 92.30%、Functions 96.18%、Statements 95.58%。
 - 常规门禁中的 74 个单元测试目标已分批通过；其中 Electron 使用独立串行命令，Supabase 在启动 Docker 后单独补跑。
 - PGlite 完整浏览器套件通过：176 个文件、1427 项通过，内置类型检查无错误。
 - Supabase 真实服务套件通过：612 项通过，Lines 97.41%、Branches 88.08%；测试后已清理当前 checkout 的隔离容器。本次临时启动的 Docker Desktop 在确认没有其他容器运行后停止。
@@ -80,12 +80,12 @@ Taro 的四处本地修复继续保留，补丁映射与文件名同步到 4.3.1
 全量影响范围为 88 个项目，常规门禁排除文档站和 benchmarks 后为 86 个项目、351 个任务（包含依赖任务）。其中 349 个可执行任务均已核对通过记录，另外 2 个为 `nx:noop` 聚合节点。验证按任务类型串行执行，避免重复运行已通过的 Electron 重型套件：
 
 ```bash
-NX_NO_CLOUD=true pnpm nx run rxdb-adapter-electron:test \
+NX_NO_CLOUD=true pnpm nx run rx-adapter-electron:test \
   --output-style=stream --skipRemoteCache -- \
   --maxWorkers=1 --fileParallelism=false
 
 NX_NO_CLOUD=true pnpm nx affected --base=HEAD \
-  -t test --exclude=website,benchmarks,rxdb-adapter-electron \
+  -t test --exclude=website,benchmarks,rx-adapter-electron \
   --output-style=stream --skipRemoteCache --parallel=1 --nxBail
 
 NX_NO_CLOUD=true pnpm nx affected --base=HEAD \
@@ -105,7 +105,7 @@ NX_NO_CLOUD=true pnpm nx run-many -p @aiao/source \
 Tauri 首轮一致性覆盖除备份内存外的全部用例；备份内存的单独复跑命令：
 
 ```bash
-NX_NO_CLOUD=true CARGO_BUILD_JOBS=2 pnpm nx run rxdb-adapter-tauri:test-conformance \
+NX_NO_CLOUD=true CARGO_BUILD_JOBS=2 pnpm nx run rx-adapter-tauri:test-conformance \
   --output-style=stream --skipRemoteCache -- \
   --maxWorkers=1 --fileParallelism=false conformance/tauri-sqlite-backup-memory.spec.ts
 ```
@@ -113,8 +113,8 @@ NX_NO_CLOUD=true CARGO_BUILD_JOBS=2 pnpm nx run rxdb-adapter-tauri:test-conforma
 Supabase 的首次环境准备因 Docker daemon 未启动而失败；启动本机 Docker 后，真实服务套件单独补跑通过。Supabase 单元测试要求 Docker 可用，隔离容器仍由现有 Nx target 管理：
 
 ```bash
-NX_NO_CLOUD=true pnpm nx run rxdb-adapter-supabase:test --skipRemoteCache
-NX_NO_CLOUD=true pnpm nx run rxdb-adapter-supabase:test-env-down --skipRemoteCache
+NX_NO_CLOUD=true pnpm nx run rx-adapter-supabase:test --skipRemoteCache
+NX_NO_CLOUD=true pnpm nx run rx-adapter-supabase:test-env-down --skipRemoteCache
 ```
 
 Electron 的 GitHub 二进制直连下载过慢，本次验证临时使用官方文档支持的 `ELECTRON_MIRROR` / `ELECTRON_CUSTOM_DIR` 方式从 npmmirror 获取同版本文件。独立核对 ZIP SHA-256 与已安装 npm 包内 `checksums.json` 完全一致；二进制版本 44.9.3，`electron-package-dir` 打包通过。仓库默认下载配置保持原状。

@@ -17,7 +17,7 @@
   },
   "sideEffects": false,
   "peerDependencies": {
-    "@aiao/rxdb": "workspace:*"
+    "@aiao/rx": "workspace:*"
   },
   "nx": {
     "name": "recipes-domain",

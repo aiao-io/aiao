@@ -1,6 +1,6 @@
 # Supabase 本地测试环境
 
-这里提供的是 `@aiao/rxdb-adapter-supabase` 的本地测试环境，不是通用生产部署模板。目标很明确：在本机拉起一套可控的 Supabase 依赖，跑适配器测试、联调 RPC 和 Realtime 链路。
+这里提供的是 `@aiao/rx-adapter-supabase` 的本地测试环境，不是通用生产部署模板。目标很明确：在本机拉起一套可控的 Supabase 依赖，跑适配器测试、联调 RPC 和 Realtime 链路。
 
 ## 快速开始
 
@@ -40,7 +40,7 @@ cp .env.example .env
 
 ```bash
 cd ..
-pnpm nx test rxdb-adapter-supabase
+pnpm nx test rx-adapter-supabase
 ```
 
 ## 常用命令
@@ -93,19 +93,35 @@ docker compose -f docker-compose.yml -f ./dev/docker-compose.dev.yml up -d
 ```text
 sql/
 ├── 00-realtime-schema.sql
-├── 01-rxdb-system-tables.sql
-├── 02-rxdb-sync-functions.sql
+├── 01-rx-system-tables.sql
+├── 02-rx-sync-functions.sql
 ├── 03-business-tables.sql
-├── 04-rxdb-utils-functions.sql
+├── 04-rx-utils-functions.sql
 └── production/
-    └── rxdb-change-grants.sql
+    └── rx-change-grants.sql
 ```
 
 其中 `03-business-tables.sql` 会创建适配器测试需要的业务表，例如 `Todo`、`TypeDemo`、`User`、`Order`、`OrderItem`、`Category`、`MenuLarge` 等。
 
-`production/rxdb-change-grants.sql` 是生产权限脚本：客户端不能直写变更日志 `rxdb_change`，anon 退出日志同步协议，分支只经登记函数写入，实时通知频道只对 authenticated 开放。它必须最后加载：01 / 03 里的 `GRANT ALL ON ALL TABLES IN SCHEMA public` 会把权限放宽回去。开发库因此与生产同口径，适配器测试以 authenticated 身份运行，对 `rxdb_change` 的预置与清理走 `service_role`。生产部署的用法见 [Supabase 适配器文档](../website/docs/adapters/supabase.md#日志同步只对已登录身份开放)。
+`production/rx-change-grants.sql` 是生产权限脚本：客户端不能直写变更日志 `rx_change`，anon 退出日志同步协议，分支只经登记函数写入，实时通知频道只对 authenticated 开放。它必须最后加载：01 / 03 里的 `GRANT ALL ON ALL TABLES IN SCHEMA public` 会把权限放宽回去。开发库因此与生产同口径，适配器测试以 authenticated 身份运行，对 `rx_change` 的预置与清理走 `service_role`。生产部署的用法见 [Supabase 适配器文档](../website/docs/adapters/supabase.md#日志同步只对已登录身份开放)。
 
-01 / 03 的整库授权只用于开发与测试库，会连同 public 下的业务表一起放宽，生产权限脚本只收回 RxDB 自己的对象。已有业务表的生产库升级时不重跑 01，改用 `production/rxdb-sync-access-upgrade.sql` 这类增量脚本，与 02、04、生产权限脚本在同一个事务里执行，见[迁移说明](../website/docs/migration/supabase-sync-access.md)。`init-db.sh` 不加载增量脚本。
+01 / 03 的整库授权只用于开发与测试库，会连同 public 下的业务表一起放宽，生产权限脚本只收回 AiaoRX 自己的对象。已有业务表的生产库升级时不重跑 01，改用 `production/rx-sync-access-upgrade.sql` 这类增量脚本，与 02、04、生产权限脚本在同一个事务里执行，见[迁移说明](../website/docs/migration/supabase-sync-access.md)。`init-db.sh` 不加载增量脚本。
+
+### 0.0.30 的改名：新旧文件名对照
+
+0.0.30 把参考 SQL 里的对象从旧名 `rxdb_*` 改成了 `rx_*`（表、函数、触发器、策略、事务级设置与 Realtime 频道），文件名随之改了。按 v0.0.29 及更早版本写的部署脚本与 runbook 要改用新文件名；已部署的库先执行改名升级脚本，见[改名迁移说明](../website/docs/migration/persisted-identifiers.md)。
+
+| v0.0.29 及更早                                   | 现在                                                                                                                                                             |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sql/01-rxdb-system-tables.sql`（旧名）          | `sql/01-rx-system-tables.sql`                                                                                                                                    |
+| `sql/02-rxdb-sync-functions.sql`（旧名）         | `sql/02-rx-sync-functions.sql`                                                                                                                                   |
+| `sql/04-rxdb-utils-functions.sql`（旧名）        | `sql/04-rx-utils-functions.sql`                                                                                                                                  |
+| `sql/production/rxdb-change-grants.sql`（旧名）  | `sql/production/rx-change-grants.sql`                                                                                                                            |
+| `sql/production/rxdb-sync-access-upgrade.sql`（旧名，0.0.29 新增）   | `sql/production/rx-sync-access-upgrade.sql`                                                                                                     |
+| `sql/production/rxdb-identity-grants-only.sql`（旧名，0.0.29 新增） | `sql/production/rx-identity-grants-only.sql`                                                                                                     |
+| —（0.0.30 新增）                                 | `sql/production/rx-rename-upgrade.sql`：把已部署库里的旧名对象原地改名，与 rx-sync-access-upgrade、02、04、生产权限脚本同在一个事务里执行；`init-db.sh` 不加载 |
+
+`00-realtime-schema.sql` 与 `03-business-tables.sql` 的文件名没变。
 
 ## 服务结构
 
@@ -164,7 +180,7 @@ rm -rf volumes/db/data
 
 ## 本地开发：隔离栈 + Studio
 
-`pnpm nx dev dev-rxdb-supabase` 复用 `rxdb-adapter-supabase:test-env` 起的隔离 CI 栈（RV-036），再叠加 `docker-compose.ci-studio.yml` 里的 Studio，详见 [dev-rxdb-supabase](../apps/dev-rxdb-supabase/README.md#一键本地开发)。
+`pnpm nx dev dev-rx-supabase` 复用 `rx-adapter-supabase:test-env` 起的隔离 CI 栈（RV-036），再叠加 `docker-compose.ci-studio.yml` 里的 Studio，详见 [dev-rx-supabase](../apps/dev-rx-supabase/README.md#一键本地开发)。
 
 对这套栈执行 compose 子命令一律经 `supabase-ci-compose.sh`，它按 checkout 派生项目名与容器名，并把 test-env 落盘的 Kong 端口交给 Studio：
 
@@ -199,7 +215,7 @@ docker/
 ├── update.sh                      # 上游升级脚本
 ├── versions.md                    # 上游镜像版本清单
 ├── upgrades.json                  # 上游升级路径配置
-├── start.sh                       # rxdb 测试环境启动
+├── start.sh                       # AiaoRX 测试环境启动
 ├── stop.sh
 ├── reset.sh
 ├── init-db.sh
@@ -217,13 +233,14 @@ docker/
 │   └── roles.sql
 ├── sql/
 │   ├── 00-realtime-schema.sql
-│   ├── 01-rxdb-system-tables.sql
-│   ├── 02-rxdb-sync-functions.sql
+│   ├── 01-rx-system-tables.sql
+│   ├── 02-rx-sync-functions.sql
 │   ├── 03-business-tables.sql
-│   ├── 04-rxdb-utils-functions.sql
+│   ├── 04-rx-utils-functions.sql
 │   └── production/
-│       ├── rxdb-change-grants.sql        # 生产权限，init-db.sh 最后加载
-│       └── rxdb-sync-access-upgrade.sql  # 生产库从 US-225 之前升级的增量脚本，init-db.sh 不加载
+│       ├── rx-change-grants.sql        # 生产权限，init-db.sh 最后加载
+│       ├── rx-rename-upgrade.sql       # 已部署库从 rxdb_* 旧名原地改名（0.0.30），init-db.sh 不加载
+│       └── rx-sync-access-upgrade.sql  # 生产库从 US-225 之前升级的增量脚本，init-db.sh 不加载
 ├── tests/                         # 环境测试脚本
 ├── utils/                         # 密钥/升级工具脚本
 │   ├── add-new-auth-keys.sh
@@ -261,4 +278,4 @@ docker/
 
 - [Supabase Self-Hosting 文档](https://supabase.com/docs/guides/self-hosting)
 - [Supabase Docker 官方仓库](https://github.com/supabase/supabase/tree/master/docker)
-- [rxdb-adapter-supabase 包](../packages/rxdb-adapter-supabase/)
+- [rx-adapter-supabase 包](../packages/rx-adapter-supabase/)

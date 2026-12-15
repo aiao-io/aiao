@@ -1,7 +1,7 @@
 ---
 name: 'tri-framework-check'
-description: '校验某个 RxDB 插件的 Angular/React/Vue 三端 API 是否对称。用于落实「三框架对称」铁律：单端缺失 = 未完成。触发场景：用户提到「三端对称」「Angular React Vue 是否一致」「这个插件三端都齐了吗」「检查 cross-framework API」，或在新功能落地前/PR review 时主动调用。'
-argument-hint: '包名前缀，如 rxdb-plugin-search 或 code-editor。留空则扫描所有已知三端组。'
+description: '校验某个 AiaoRX 插件的 Angular/React/Vue 三端 API 是否对称。用于落实「三框架对称」铁律：单端缺失 = 未完成。触发场景：用户提到「三端对称」「Angular React Vue 是否一致」「这个插件三端都齐了吗」「检查 cross-framework API」，或在新功能落地前/PR review 时主动调用。'
+argument-hint: '包名前缀，如 rx-plugin-search 或 code-editor。留空则扫描所有已知三端组。'
 user-invocable: true
 disable-model-invocation: false
 ---
@@ -23,8 +23,8 @@ $ARGUMENTS
 当前仓库已知组（执行时复核 `packages/` 目录确认）：
 
 - `code-editor` → code-editor-{angular,react,vue}
-- `rxdb` → rxdb-{angular,react,vue}
-- `rxdb-plugin-search` → rxdb-plugin-search-{angular,react,vue}
+- `rx` → rx-{angular,react,vue}
+- `rx-plugin-search` → rx-plugin-search-{angular,react,vue}
 
 ### 执行步骤
 

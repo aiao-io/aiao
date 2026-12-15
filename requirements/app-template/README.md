@@ -5,7 +5,7 @@
 ## 与根 requirements 的关系
 
 - 根 `requirements/` 维护平台与可复用领域能力（`US-XXX`）；应用的产品需求（界面、部署、账号、本机能力）在应用或产品根目录统一管理，编号独立（`<APP>-US-XXX`），不混入平台统计。
-- 应用故事引用平台能力，写在 frontmatter `capabilities` 里，形如 `rxdb:US-203`；应用内部前置继续写 `dependsOn`。底层能力 Done 不代表应用已接线或验收。
+- 应用故事引用平台能力，写在 frontmatter `capabilities` 里，形如 `rx:US-203`；应用内部前置继续写 `dependsOn`。底层能力 Done 不代表应用已接线或验收。
 
 ## 项目文件在哪里
 
@@ -53,8 +53,8 @@
 
 ## 多应用产品接线示例
 
-[RxDB Admin Template 产品](../../rxdb-admin-template/README.md) 把三端应用与三个 E2E 放入产品 `rxdb-admin-template/apps/`，共用产品 `requirements/` 和 `scripts/`。成员保留现有 Nx 项目名，产品内不嵌套第二个 Nx workspace。
+[AiaoRX Admin Template 产品](../../rx-admin-template/README.md) 把三端应用与三个 E2E 放入产品 `rx-admin-template/apps/`，共用产品 `requirements/` 和 `scripts/`。成员保留现有 Nx 项目名，产品内不嵌套第二个 Nx workspace。
 
 产品治理项目提供 `requirements-check` 和 `requirements-test`。成员应用通过显式项目依赖加入产品影响范围，同名目标依赖产品任务，应用 `test` 再依赖这些入口。一次任务图内共享实际门禁执行；需求变更应能通过 `nx affected` 找到全部成员及对应 E2E。
 
-迁移时保留原故事编号、状态和历史证据，更新根入口、成员应用 README、源码/测试链接及当前门禁命令。加入拒绝子应用需求副本的负例，防止需求再次分散。实际验证见 [产品迁移验收](../../rxdb-admin-template/requirements/plans/product-requirements-verification.md)。
+迁移时保留原故事编号、状态和历史证据，更新根入口、成员应用 README、源码/测试链接及当前门禁命令。加入拒绝子应用需求副本的负例，防止需求再次分散。实际验证见 [产品迁移验收](../../rx-admin-template/requirements/plans/product-requirements-verification.md)。

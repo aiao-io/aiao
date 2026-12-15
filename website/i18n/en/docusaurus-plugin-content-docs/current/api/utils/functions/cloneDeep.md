@@ -4,23 +4,29 @@
 function cloneDeep<T>(value): T;
 ```
 
-Defined in: [packages/utils/src/object/cloneDeep.ts:144](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/object/cloneDeep.ts#L144)
+Defined in: [utils/src/object/cloneDeep.ts:144](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/cloneDeep.ts#L144)
 
-Deep-clones a value.
+深拷贝值。
 
-A **single** object model: the prototype chain and property descriptors are always preserved, so `instanceof` is identical before and after cloning. The historical implementation was `try structuredClone / catch internal implementation`, and the same class would flip between "loses prototype" and "keeps prototype" as soon as it gained one function property (UTL-021); it has been removed.
+只有**一套**对象模型：始终保留原型链与 property descriptor，因此 `instanceof`
+在拷贝前后恒等。历史实现是 `try structuredClone / catch 内部实现`，同一个类只要多
+一个函数属性就会在「丢原型」和「保原型」之间翻转（UTL-021），已移除。
 
-Handled by category:
+分类处理：
 
-- Primitives and functions: returned as-is by reference (functions are not copied).
-- `Date` / `RegExp` / `ArrayBuffer` / `DataView` / TypedArray: rebuilt as same-type instances. `DataView` rebuilds a sliced buffer, so `byteOffset` becomes zero while the byte contents are unchanged.
-- `Map` / `Set` / `Array`: keys, values, and elements are copied recursively.
-- Boxed primitives (`new String` etc.) and `Blob` / `File`: state lives in internal slots, delegated to `structuredClone`.
-- Other objects: `Object.create(prototype)` + copying descriptors one by one via `Reflect.ownKeys`; symbol keys, getters/setters, and non-enumerable properties are preserved; function property values are kept by reference.
+- 原始值、函数：按引用原样返回（函数不被拷贝）。
+- `Date` / `RegExp` / `ArrayBuffer` / `DataView` / TypedArray：重建同类型实例。
+  `DataView` 会重建切片缓冲区，因此 `byteOffset` 归零、字节内容不变。
+- `Map` / `Set` / `Array`：递归拷贝键、值与元素。
+- 装箱原语（`new String` 等）与 `Blob` / `File`：状态在内部槽里，委托
+  `structuredClone`。
+- 其余对象：`Object.create(原型)` + 逐个 `Reflect.ownKeys` 复制 descriptor，
+  symbol 键、getter/setter、不可枚举属性都保留；属性值中的函数按引用保留。
 
-Circular and shared references are converged through a `WeakMap`, so shared structures in the copy stay shared.
+循环引用与共享引用通过 `WeakMap` 收敛，拷贝结果中的共享结构仍然共享。
 
-**Known boundary**: other host objects such as `ImageData` / `ImageBitmap` / `MessagePort` are not in the explicit categories; they take the generic object branch, which copies only own properties with no semantic guarantee.
+**已知边界**：`ImageData` / `ImageBitmap` / `MessagePort` 等其余宿主对象不在
+显式分类里，会走通用对象分支，只复制自有属性，语义不保证。
 
 ## Type Parameters
 
@@ -30,15 +36,15 @@ Circular and shared references are converged through a `WeakMap`, so shared stru
 
 ## Parameters
 
-| Parameter | Type | Description       |
-| --------- | ---- | ----------------- |
-| `value`   | `T`  | The value to copy |
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `value`   | `T`  | 要拷贝的值  |
 
 ## Returns
 
 `T`
 
-The deep-cloned value
+深拷贝后的值
 
 ## Example
 

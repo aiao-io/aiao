@@ -4,10 +4,10 @@
 function emptyFunction(): void;
 ```
 
-Defined in: [packages/utils/src/function/emptyFunction.ts:20](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/function/emptyFunction.ts#L20)
+Defined in: [utils/src/function/emptyFunction.ts:20](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/function/emptyFunction.ts#L20)
 
-An empty function that does nothing
-Commonly used as a default callback or placeholder
+空函数，不执行任何操作
+常用作默认回调函数或占位符函数
 
 ## Returns
 
@@ -16,15 +16,15 @@ Commonly used as a default callback or placeholder
 ## Examples
 
 ```ts
-// as a default callback
+// 用作默认回调函数
 function processData(data, callback = emptyFunction) {
-  // process the data...
+  // 处理数据...
   callback();
 }
 ```
 
 ```ts
-// as a placeholder
+// 用作占位符
 const config = {
   onSuccess: emptyFunction,
   onError: emptyFunction

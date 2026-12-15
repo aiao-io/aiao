@@ -23,10 +23,10 @@ INVEST 检查清单:
 
 ## 交付阶段
 
-| 阶段 | 交付                                                                                                                                                                | 直接前置 | AC 区段            | 状态 |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------ | ---- |
-| A    | `@aiao/rxdb-adapter-http`：RemoteBase + **适配器持有 transport** + 协议 mapping handler + QueryCache ducks + 翻页/分块 + 发射契约 + 错误分类 + wire 契约 + 结构隔离 | 无       | AC#1～26、#31～34  | ✅   |
-| B    | REST resource URL 模板（AC#27）；本包 transport 的 ETag / If-None-Match 条件请求（AC#28）                                                                           | 阶段 A   | AC#27 ✅、AC#28 ✅ | ✅   |
+| 阶段 | 交付                                                                                                                                                              | 直接前置 | AC 区段            | 状态 |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------ | ---- |
+| A    | `@aiao/rx-adapter-http`：RemoteBase + **适配器持有 transport** + 协议 mapping handler + QueryCache ducks + 翻页/分块 + 发射契约 + 错误分类 + wire 契约 + 结构隔离 | 无       | AC#1～26、#31～34  | ✅   |
+| B    | REST resource URL 模板（AC#27）；本包 transport 的 ETag / If-None-Match 条件请求（AC#28）                                                                         | 阶段 A   | AC#27 ✅、AC#28 ✅ | ✅   |
 
 **前置与发布门禁：无。** 本故事零前置，按 `stable` 发布。
 
@@ -35,31 +35,31 @@ Full-sync changelog 传输（`pullChanges` / `mergeChanges` 真实现）是另�
 ## 作为/我想要/以便
 
 **作为** 已有 HTTP/REST JSON API、不想绑 supabase 的开发者
-**我想要** 一个 `RxDBAdapterRemoteBase` 适配器，把 `RuleGroup` 当 JSON 发给远端，并用**独立注册**的 sqlite 做结构化行缓存
+**我想要** 一个 `AiaoRxAdapterRemoteBase` 适配器，把 `RuleGroup` 当 JSON 发给远端，并用**独立注册**的 sqlite 做结构化行缓存
 **以便** QueryCache 模式能打到我自己的后端，而不是把 HTTP 适配器做成「内嵌 sqlite 的第三种存储」
 
 ## 来源与边界
 
 产品选择：**远端权威 HTTP + 独立注册 sqlite 行缓存**。仓库的同步配置只有 `sync.local` 与 `sync.remote` 两个槽位（插件侧对应 `adapter:local` / `adapter:remote` 两个依赖 token），没有第三种 cache adapter。HTTP **不得内部拥有 sqlite**。search / graph / encryption 绑独立 local adapter——HTTP 若自己 new 一份 sqlite，插件会绑错库。
 
-**写缓存的是 QueryCache 读引擎（`@aiao/rxdb-plugin-querycache`），不是本包。** 行缓存最终经 [`QueryCacheEngine`](../../../packages/rxdb-plugin-querycache/src/QueryCacheEngine.ts) 落到 `localAdapter.upsertMany()` / `deleteByIds()`——那两个方法是 [`RxDBAdapterLocalBase`](../../../packages/rxdb/src/rxdb-adapter.ts) 的 abstract 成员，本包（RemoteBase）身上**没有也不该有**。本包在 QueryCache 里的全部职责是 `fetchMetadata` / `findByIds` 两个 remote duck（见 [`query-cache-primary.ts`](../../../packages/rxdb-plugin-querycache/src/query-cache-primary.ts) 的 `REMOTE_DUCKS`）加可选写入口。这条边界决定了 AC#19 的形状：本包能担保的是**结构隔离**，不是「调用时挑实体」。
+**写缓存的是 QueryCache 读引擎（`@aiao/rx-plugin-querycache`），不是本包。** 行缓存最终经 [`QueryCacheEngine`](../../../packages/rx-plugin-querycache/src/QueryCacheEngine.ts) 落到 `localAdapter.upsertMany()` / `deleteByIds()`——那两个方法是 [`AiaoRxAdapterLocalBase`](../../../packages/rx/src/rx-adapter.ts) 的 abstract 成员，本包（RemoteBase）身上**没有也不该有**。本包在 QueryCache 里的全部职责是 `fetchMetadata` / `findByIds` 两个 remote duck（见 [`query-cache-primary.ts`](../../../packages/rx-plugin-querycache/src/query-cache-primary.ts) 的 `REMOTE_DUCKS`）加可选写入口。这条边界决定了 AC#19 的形状：本包能担保的是**结构隔离**，不是「调用时挑实体」。
 
 现有唯一远程适配器是 [US-203](./US-203-supabase-adapter.md)（Done）。本故事不改 US-203，不 inherit 其 AC#6。HTTP 复制 supabase 在 QueryCache 上已经付过学费的契约：翻页与分块。PostgREST `max-rows` 静默截断时，被截掉的 metadata id 会被当成「远端已删除」，变成假孤儿。HTTP 一样。
 
 ### In Scope
 
-- 新包 `@aiao/rxdb-adapter-http`，继承 `RxDBAdapterRemoteBase`
-- `ADAPTER_NAME = 'http'`；`declare module` 扩 `RxDBAdapters`；注册流程见 AC#1（`new RxDB(...)` + `rxdb.adapter('http', factory)`）
+- 新包 `@aiao/rx-adapter-http`，继承 `AiaoRxAdapterRemoteBase`
+- `ADAPTER_NAME = 'http'`；`declare module` 扩 `AiaoRxAdapters`；注册流程见 AC#1（`new AiaoRx(...)` + `rx.adapter('http', factory)`）
 - **transport 由适配器持有**：本包负责 `fetch`、auth header 注入、HTTP status 提取与错误分类；handler 只做协议 mapping（产出请求描述 + 解析响应体），**不碰网络**。签名与终止判据见[「Handler 契约」](#handler-契约阶段-a)
 - 阶段 A handler：`onFetchMetadata` / `onFindByIds` / 可选 `onCreate|onUpdate|onDelete`
 - 请求体是 JSON `RuleGroup`，**不是 SQL**
 - 翻页 `fetchMetadata`（判别式返回，两种形态都支持）、分块 `findByIds`（对标 supabase `select_all_pages` / `#findByIdsInChunks`）
 - `fetchMetadata` 的[发射契约](#fetchmetadata对-core-的发射契约)：全部页拼成**一次**发射后 `complete`（core 用 `forkJoin` 并联，多次发射 = 只留最后一页 = 大规模假孤儿；不 complete = 查询永久挂起）。`findByIds` [同款契约](#findbyids-的发射契约不是-fetchmetadata-那条的附属)、独立 AC（#33）
 - **单请求超时**（`requestTimeoutMs`，默认 30s）：超时抛 core 的 `NetworkOfflineError`，不得让裸 `AbortError` 上抛。理由见[请求超时](#请求超时不是可选项)——不防挂起等于只堵了「查询永远不返回」的一半成因
-- `IRxDBAdapter` **9 个必选成员**的 HTTP 语义，语义表见[「生命周期成员」](#生命周期成员的-http-语义)：`connect` / `disconnect` / `version` / `isTableExisted` 需要定义（AC#24），`getRepository` / `saveMany` / `removeMany` / `mutations` 在 v1 下 throw unsupported（AC#32）
-- metadata 的 `updatedAt` 是**规范化 ISO 8601 字符串**（UTC `Z` + 3 位毫秒），与 [`QueryCacheEntityMetadata`](../../../packages/rxdb/src/entity/sync-options.interface.ts) 一致；不得是 `Date`、不得走实体解码。规范化理由见[技术笔记](#updatedat-必须是规范化-iso-字符串)
+- `IAiaoRxAdapter` **9 个必选成员**的 HTTP 语义，语义表见[「生命周期成员」](#生命周期成员的-http-语义)：`connect` / `disconnect` / `version` / `isTableExisted` 需要定义（AC#24），`getRepository` / `saveMany` / `removeMany` / `mutations` 在 v1 下 throw unsupported（AC#32）
+- metadata 的 `updatedAt` 是**规范化 ISO 8601 字符串**（UTC `Z` + 3 位毫秒），与 [`QueryCacheEntityMetadata`](../../../packages/rx/src/entity/sync-options.interface.ts) 一致；不得是 `Date`、不得走实体解码。规范化理由见[技术笔记](#updatedat-必须是规范化-iso-字符串)
 - `pullChanges` / `mergeChanges` / `getChangeCount` throw `HttpChangelogUnsupportedError`（类名判别，名字在 plan 定）；`pullChangesBatch` 是 optional，**不实现**即可（调用点做特性探测），无论如何**不得假空**
-- 错误分类锚定 core 已冻结的 [`isNetworkError`](../../../packages/rxdb/src/repository/network-error.ts)：HTTP 响应错误带数字 `status`；传输失败抛 core 的 `NetworkOfflineError`（不得包进本包自定义类，也不得原样上抛 `TypeError`，理由见[错误分类](#错误分类锚定-isnetworkerror)）
+- 错误分类锚定 core 已冻结的 [`isNetworkError`](../../../packages/rx/src/repository/network-error.ts)：HTTP 响应错误带数字 `status`；传输失败抛 core 的 `NetworkOfflineError`（不得包进本包自定义类，也不得原样上抛 `TypeError`，理由见[错误分类](#错误分类锚定-isnetworkerror)）
 - auth hook（注入 token / header，不内置 OAuth 流程）——由适配器在发请求前调用，因此「hook 抛错则请求不发出」可由本包担保（AC#16）
 - bigint / binary 字段 fail-fast，抛 `HttpUnsupportedWireTypeError`（本故事不定义这两类的 wire codec）
 - **结构隔离不变量**：本包不实现、不调用 `upsertMany()` / `deleteByIds()` / `getMetadataByIds()`，不实现 `rawQuery`，不持有任何 `QueryCacheLocalAdapter`，构造函数不 `new` 任何本地存储。由本包一条契约测试冻结（AC#19 + AC#25）
@@ -77,8 +77,8 @@ Full-sync changelog 传输（`pullChanges` / `mergeChanges` 真实现）是另�
 - Evolu XOR / CRDT
 - 乐观离线写 —— 语义由 [US-020 D5-R](../core/US-020-querycache-repository.md) 定义：
   QueryCache 离线可写、联网后按 REST 动词重放。**落点仍不在本包**：排队与重放在 core
-  （`@aiao/rxdb-plugin-sync` 的 `query-cache-outbox.ts`），本包只多做一件事——把每次远端调用的结果报给
-  `rxdb.reachability`，好让 core 分得清「网断了」和「远端拒绝了」
+  （`@aiao/rx-plugin-sync` 的 `query-cache-outbox.ts`），本包只多做一件事——把每次远端调用的结果报给
+  `rx.reachability`，好让 core 分得清「网断了」和「远端拒绝了」
 - OpenAPI codegen、魔法 schema 推断
 - 把 SQL 字符串发到远端
 - `plugin:*` inject；encryption 当传输层
@@ -105,13 +105,13 @@ Full-sync changelog 传输（`pullChanges` / `mergeChanges` 真实现）是另�
 
 代价要写明：用户不能换用 axios / ky 等自带 HTTP 客户端。阶段 A 不提供 transport 覆盖点——需要时另开故事，不要在阶段 A 偷偷留一个可选 `transport` 参数，那会让上表的 owner 列出现两种答案。
 
-handler 字段名在 plan 可调，但**不要取成 `fetchMetadata` / `findByIds`**：`RxDBAdapterRemoteBase` 上已有同名 abstract 方法且签名不同（方法返回 `Observable<QueryCacheEntityMetadata[]>`，handler 返回下面那个请求描述），同一文件里并存会让 review 读错哪一层在翻页。建议 `onFetchMetadata` / `onFindByIds`。
+handler 字段名在 plan 可调，但**不要取成 `fetchMetadata` / `findByIds`**：`AiaoRxAdapterRemoteBase` 上已有同名 abstract 方法且签名不同（方法返回 `Observable<QueryCacheEntityMetadata[]>`，handler 返回下面那个请求描述），同一文件里并存会让 review 读错哪一层在翻页。建议 `onFetchMetadata` / `onFindByIds`。
 
-**写入口的命名方向相反，别顺手对称过去。** `create` / `update` / `delete` 在 `RxDBAdapterRemoteBase` 上**没有** abstract 对应物，它们是 [`QueryCacheRemoteAdapter`](../../../packages/rxdb-plugin-querycache/src/QueryCacheEngine.ts) 的 optional duck：`QueryCacheEngine` 先 `if (!this.remoteAdapter.create)` 特性探测，再调 `remoteAdapter.create(...)`。因此**适配器类上的方法名必须原样叫 `create` / `update` / `delete`**，只有 handler 字段加 `on` 前缀（`onCreate` / `onUpdate` / `onDelete`）。把类方法也取成 `onCreate` 会让特性探测判 `false`，写入口静默退化成 AC#4 的「不支持 create」——而配置里明明配了 handler。
+**写入口的命名方向相反，别顺手对称过去。** `create` / `update` / `delete` 在 `AiaoRxAdapterRemoteBase` 上**没有** abstract 对应物，它们是 [`QueryCacheRemoteAdapter`](../../../packages/rx-plugin-querycache/src/QueryCacheEngine.ts) 的 optional duck：`QueryCacheEngine` 先 `if (!this.remoteAdapter.create)` 特性探测，再调 `remoteAdapter.create(...)`。因此**适配器类上的方法名必须原样叫 `create` / `update` / `delete`**，只有 handler 字段加 `on` 前缀（`onCreate` / `onUpdate` / `onDelete`）。把类方法也取成 `onCreate` 会让特性探测判 `false`，写入口静默退化成 AC#4 的「不支持 create」——而配置里明明配了 handler。
 
 | 名字                                 | 层      | 依据                                                     |
 | ------------------------------------ | ------- | -------------------------------------------------------- |
-| `fetchMetadata` / `findByIds`        | 类方法  | `RxDBAdapterRemoteBase` 的 abstract，必须同名            |
+| `fetchMetadata` / `findByIds`        | 类方法  | `AiaoRxAdapterRemoteBase` 的 abstract，必须同名          |
 | `onFetchMetadata` / `onFindByIds`    | handler | 与上面同名会撞，故加 `on` 前缀                           |
 | `create` / `update` / `delete`       | 类方法  | `QueryCacheRemoteAdapter` 的 optional duck，**必须同名** |
 | `onCreate` / `onUpdate` / `onDelete` | handler | 与上面同名会撞，故加 `on` 前缀                           |
@@ -150,12 +150,12 @@ handler 字段名在 plan 可调，但**不要取成 `fetchMetadata` / `findById
 因此每个 HTTP 请求 MUST 挂 `requestTimeoutMs` 的超时，超时后 MUST 抛 core 的 **`NetworkOfflineError`**（AC#34）：
 
 - **计时粒度是单请求，不是整个 `fetchMetadata`。** 翻 200 页的合法查询不该因为总耗时长被判超时；真正要杀的是卡死在某一页上的那一个请求。
-- **不得依赖 `AbortError` 自动被认成网络错误。** `isNetworkError` 的 [`NETWORK_ERROR_NAMES`](../../../packages/rxdb/src/repository/network-error.ts) 明确**排除** `AbortError`（注释写着：那是调用方主动取消，当成离线会让「取消」静默变成「返回缓存」）。所以裸用 `AbortSignal.timeout()` 让 `AbortError` 上抛会被判 `false`，`offlineFallback` 静默失效——与 AC#13 的坑同源。超时必须由本包显式转成 `NetworkOfflineError`。
+- **不得依赖 `AbortError` 自动被认成网络错误。** `isNetworkError` 的 [`NETWORK_ERROR_NAMES`](../../../packages/rx/src/repository/network-error.ts) 明确**排除** `AbortError`（注释写着：那是调用方主动取消，当成离线会让「取消」静默变成「返回缓存」）。所以裸用 `AbortSignal.timeout()` 让 `AbortError` 上抛会被判 `false`，`offlineFallback` 静默失效——与 AC#13 的坑同源。超时必须由本包显式转成 `NetworkOfflineError`。
 - **与 `disconnect()` 的取消共用一个 `AbortController` 但结论不同**：超时 → `NetworkOfflineError`（可降级到缓存）；`disconnect()` 主动取消 → 抛 `HttpDisconnectedError`（**不**是网络错误，不得降级）。两条路径的错误必须可区分。
 
 ### `fetchMetadata`：对 core 的发射契约
 
-这条不是本包的偏好，是读引擎的调用形态决定的硬约束。[`QueryCacheEngine`](../../../packages/rxdb-plugin-querycache/src/QueryCacheEngine.ts) 用 `forkJoin` 并联远端 metadata 与本地行：
+这条不是本包的偏好，是读引擎的调用形态决定的硬约束。[`QueryCacheEngine`](../../../packages/rx-plugin-querycache/src/QueryCacheEngine.ts) 用 `forkJoin` 并联远端 metadata 与本地行：
 
 ```ts
 forkJoin({
@@ -164,14 +164,14 @@ forkJoin({
 });
 ```
 
-`forkJoin` 的两条语义直接决定正确性，而 [`RxDBAdapterRemoteBase.fetchMetadata`](../../../packages/rxdb/src/rxdb-adapter.ts) 的**类型签名** `Observable<QueryCacheEntityMetadata[]>` 对它们完全沉默（约束写在该方法的 TSDoc 里，类型检查拦不住违约）：
+`forkJoin` 的两条语义直接决定正确性，而 [`AiaoRxAdapterRemoteBase.fetchMetadata`](../../../packages/rx/src/rx-adapter.ts) 的**类型签名** `Observable<QueryCacheEntityMetadata[]>` 对它们完全沉默（约束写在该方法的 TSDoc 里，类型检查拦不住违约）：
 
 1. **只保留最后一次发射。** 翻页若实现成「每翻一页 `emit` 一次」——在 Observable 里是最自然的写法，判别式游标分页更是明着诱导——core 只看得到最后一页，前面所有页的 id 全部缺席，被判成远端已删除，即**大规模假孤儿**。这与 PostgREST `max-rows` 静默截断是同一症状、不同成因；本故事其余条款只防了后者。
 2. **要求上游 `complete`。** 不 complete 的 Observable 会让 `forkJoin` 永久挂起：查询既不返回也不报错，比返回错数据更难排查。[US-023](../core/US-023-querycache-remote-invalidation.md) 的可选 SSE / invalidation 通道最容易踩这条——**SSE 只能用于通知失效并触发下一次查询，不得让 `fetchMetadata` 变成长连接流**。
 
-**另一个调用点的语义正好相反，同样承重。** [`query-cache-primary.ts`](../../../packages/rxdb-plugin-querycache/src/query-cache-primary.ts) 的 `#fetchMetadata` 用 `firstValueFrom`——**只取第一次发射**。逐页发射在 `forkJoin` 侧丢掉除末页外的全部元数据，在 `firstValueFrom` 侧则只看得到首页。两条理由不同，指向同一条结论，所以「单次发射」不是可以在某一侧优化掉的实现细节。
+**另一个调用点的语义正好相反，同样承重。** [`query-cache-primary.ts`](../../../packages/rx-plugin-querycache/src/query-cache-primary.ts) 的 `#fetchMetadata` 用 `firstValueFrom`——**只取第一次发射**。逐页发射在 `forkJoin` 侧丢掉除末页外的全部元数据，在 `firstValueFrom` 侧则只看得到首页。两条理由不同，指向同一条结论，所以「单次发射」不是可以在某一侧优化掉的实现细节。
 
-因此本包的 `fetchMetadata` **MUST 把所有页拼成一次发射后 complete**（AC#23）。这条契约已冻结在 [`RxDBAdapterRemoteBase.fetchMetadata` 的 TSDoc](../../../packages/rxdb/src/rxdb-adapter.ts) 里（两个调用点都写明），supabase 侧已有回归测试；本包是照约实现，不是自行发明。顺带记一笔：supabase 满足这条属于结构巧合——`RxDBAdapterSupabase.fetchMetadata` 用 `from(promise)` 包 `select_all_pages`，`from(Promise)` 天然单发射 + complete——本包的翻页循环没有这层天然保护，必须显式拼接。
+因此本包的 `fetchMetadata` **MUST 把所有页拼成一次发射后 complete**（AC#23）。这条契约已冻结在 [`AiaoRxAdapterRemoteBase.fetchMetadata` 的 TSDoc](../../../packages/rx/src/rx-adapter.ts) 里（两个调用点都写明），supabase 侧已有回归测试；本包是照约实现，不是自行发明。顺带记一笔：supabase 满足这条属于结构巧合——`AiaoRxAdapterSupabase.fetchMetadata` 用 `from(promise)` 包 `select_all_pages`，`from(Promise)` 天然单发射 + complete——本包的翻页循环没有这层天然保护，必须显式拼接。
 
 ### `fetchMetadata`：判别式返回
 
@@ -275,7 +275,7 @@ type FindByIdsHandler = {
 };
 ```
 
-> `ids` 是 `string[]` 而非 `RxDBEntityId[]`，这是**遵守 core 契约**不是遗漏：QueryCache 通道在 core 侧端到端就是 string——[`QueryCacheEntityMetadata.id: string`](../../../packages/rxdb/src/entity/sync-options.interface.ts)、[`RxDBAdapterRemoteBase.findByIds(entityName, ids: string[])`](../../../packages/rxdb/src/rxdb-adapter.ts)、`getMetadataByIds(entityName, ids: string[])` 三处一致。数字主键实体在 QueryCache 下如何工作是 core 的既有问题，不由本故事关闭。
+> `ids` 是 `string[]` 而非 `AiaoRxEntityId[]`，这是**遵守 core 契约**不是遗漏：QueryCache 通道在 core 侧端到端就是 string——[`QueryCacheEntityMetadata.id: string`](../../../packages/rx/src/entity/sync-options.interface.ts)、[`AiaoRxAdapterRemoteBase.findByIds(entityName, ids: string[])`](../../../packages/rx/src/rx-adapter.ts)、`getMetadataByIds(entityName, ids: string[])` 三处一致。数字主键实体在 QueryCache 下如何工作是 core 的既有问题，不由本故事关闭。
 
 - 分块尺寸取 `idChunkSize`（默认与调整口径见上方[可配置项](#可配置项与默认值)）。
 - 任一块 reject → 整个 `findByIds` reject。**不得**把失败块当成空块继续合并——那会让该块的 id 在下一轮被判成远端已删。
@@ -284,13 +284,13 @@ type FindByIdsHandler = {
 
 #### `findByIds` 的发射契约不是 `fetchMetadata` 那条的附属
 
-它在 [`RxDBAdapterRemoteBase.findByIds` 的 TSDoc](../../../packages/rxdb/src/rxdb-adapter.ts) 里是独立写明的一条（「`ids` 分块查询要合并后再发，调用方同样用 `forkJoin`」），必须有自己的用例。逐块发射的后果比 `fetchMetadata` 侧更直接：`forkJoin` 只留最后一块，前面所有块拉回来的**完整行**当场丢失，而这些行正是要写进本地缓存的数据。
+它在 [`AiaoRxAdapterRemoteBase.findByIds` 的 TSDoc](../../../packages/rx/src/rx-adapter.ts) 里是独立写明的一条（「`ids` 分块查询要合并后再发，调用方同样用 `forkJoin`」），必须有自己的用例。逐块发射的后果比 `fetchMetadata` 侧更直接：`forkJoin` 只留最后一块，前面所有块拉回来的**完整行**当场丢失，而这些行正是要写进本地缓存的数据。
 
-supabase 满足这条同样属于结构巧合——`findByIds` 是 `from(this.#findByIdsInChunks(...))`，`from(Promise)` 天然单发射（[RxDBAdapterSupabase.ts](../../../packages/rxdb-adapter-supabase/src/RxDBAdapterSupabase.ts)）。**本包的分块循环没有这层天然保护**，与翻页循环是同一个理由，所以 AC#23 与 AC#33 是两条 AC，不能合并成一条。
+supabase 满足这条同样属于结构巧合——`findByIds` 是 `from(this.#findByIdsInChunks(...))`，`from(Promise)` 天然单发射（[AiaoRxAdapterSupabase.ts](../../../packages/rx-adapter-supabase/src/AiaoRxAdapterSupabase.ts)）。**本包的分块循环没有这层天然保护**，与翻页循环是同一个理由，所以 AC#23 与 AC#33 是两条 AC，不能合并成一条。
 
 ### 生命周期成员的 HTTP 语义
 
-[`IRxDBAdapter`](../../../packages/rxdb/src/rxdb-adapter.ts) 共 9 个必选成员，本包全部要有答案：下表前四个是「HTTP 没有天然概念、必须定义」的（AC#24），后四个是「答案是 throw，但空着同样没法验收」的（AC#32）。不定义就会各实现自定，`isTableExisted` 尤其容易退化成恒 `true`。
+[`IAiaoRxAdapter`](../../../packages/rx/src/rx-adapter.ts) 共 9 个必选成员，本包全部要有答案：下表前四个是「HTTP 没有天然概念、必须定义」的（AC#24），后四个是「答案是 throw，但空着同样没法验收」的（AC#32）。不定义就会各实现自定，`isTableExisted` 尤其容易退化成恒 `true`。
 
 | 成员                     | HTTP 语义                                                                                                                                                                                                                                                                                                                                     |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -299,7 +299,7 @@ supabase 满足这条同样属于结构巧合——`findByIds` 是 `from(this.#f
 | `version()`              | 返回**远端服务端版本**，与 sqlite / pglite / supabase 三家口径一致（它们都返回后端引擎版本，不是适配器包版本）。HTTP 没有内建 RPC，因此配一个可选 `onVersion` handler；**未配置则抛 unsupported**，不得回落到本包 `package.json` 的版本号——那是拿适配器版本冒充后端版本。core 目前不调用 `version()`，抛错不影响连接流程                      |
 | `isTableExisted(entity)` | 按**远端资源可达性**回答，**不得**恒 `true` 蒙混。语义是「该实体对应的远端资源存在且可访问」：2xx → `true`，404 → `false`，其余状态码与传输失败 → 抛错（不是返回 `false`，「不知道」和「不存在」必须区分）。判定用哪个请求由 handler 给，缺省可复用 `onFetchMetadata` 的 `limit: 1` 探测                                                      |
 
-> **`isTableExisted` 不在连接流程上，它是给调用方用的公开 API。** core 调用它的地方都收窄在 local 一侧：[`RxDB.connect()`](../../../packages/rxdb/src/RxDB.ts) 的 `if (isLocalAdapter(...))` 分支内，与 `#ensureSystemTables` / `#ensureEntityTables`（形参都是 `RxDBAdapterLocalBase`）内。remote 适配器的这个方法**不会被 core 的连接流程调用**——所以「恒 `true` 会让连不上的远端跑到首次查询才暴露」不成立，恒 `true` 的真实代价是「调用方问一个可达性问题，拿到一个恒真的假答案」。
+> **`isTableExisted` 不在连接流程上，它是给调用方用的公开 API。** core 调用它的地方都收窄在 local 一侧：[`AiaoRx.connect()`](../../../packages/rx/src/AiaoRx.ts) 的 `if (isLocalAdapter(...))` 分支内，与 `#ensureSystemTables` / `#ensureEntityTables`（形参都是 `AiaoRxAdapterLocalBase`）内。remote 适配器的这个方法**不会被 core 的连接流程调用**——所以「恒 `true` 会让连不上的远端跑到首次查询才暴露」不成立，恒 `true` 的真实代价是「调用方问一个可达性问题，拿到一个恒真的假答案」。
 >
 > 也因此**连接期不做可达性探测**：`connect()` 那一行「不得发探测请求」是本故事的决定，`isTableExisted` 不承担兜底职责，两者不冲突。想在启动时确认远端可达的应用自己调 `isTableExisted`，这是显式选择，不是框架行为。
 
@@ -307,9 +307,9 @@ supabase 满足这条同样属于结构巧合——`findByIds` 是 `from(this.#f
 
 | 成员                      | v1 语义                                                                                                                                                                                                                                                                                            |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `getRepository(E)`        | throw。它是 `RxDBAdapterBase` 的 abstract，本包必须有实现体，但 v1 没有可返回的东西：QueryCache 的主仓储由 `@aiao/rxdb-plugin-querycache` 的 `query-cache-primary` 用 **local** 适配器的 `getRepository` 组装，本包这一侧只在 `SyncType.None` + remote-only 配置下才会被订阅，而 v1 不支持那种配置 |
+| `getRepository(E)`        | throw。它是 `AiaoRxAdapterBase` 的 abstract，本包必须有实现体，但 v1 没有可返回的东西：QueryCache 的主仓储由 `@aiao/rx-plugin-querycache` 的 `query-cache-primary` 用 **local** 适配器的 `getRepository` 组装，本包这一侧只在 `SyncType.None` + remote-only 配置下才会被订阅，而 v1 不支持那种配置 |
 | `saveMany` / `removeMany` | throw。二者是 Full/Filter 的写路径入口，v1 无 Full-sync（与 changelog 方法同口径）                                                                                                                                                                                                                 |
-| `mutations`               | throw。QueryCache 的批量写**不经过它**：`EntityManager.mutations` 判定为 QueryCache 批后走 `#mutations_query_cache` 的 remote-then-local（见 [`primary-adapter.ts`](../../../packages/rxdb/src/entity/primary-adapter.ts) 的 `isQueryCacheBatch`）。因此这里 throw 不影响 AC#3 的写路径            |
+| `mutations`               | throw。QueryCache 的批量写**不经过它**：`EntityManager.mutations` 判定为 QueryCache 批后走 `#mutations_query_cache` 的 remote-then-local（见 [`primary-adapter.ts`](../../../packages/rx/src/entity/primary-adapter.ts) 的 `isQueryCacheBatch`）。因此这里 throw 不影响 AC#3 的写路径              |
 
 QueryCache 的写入口是 `create` / `update` / `delete` 三个 optional duck（见[命名方向表](#责任划分适配器持有-transport)），与这四个成员是两条互不相干的路径——把写委托给 `mutations` 是错的方向。
 
@@ -317,38 +317,38 @@ QueryCache 的写入口是 `create` / `update` / `delete` 三个 optional duck�
 
 ### 阶段 A — handlers 远程适配器
 
-| #   | 前置条件                                               | 操作                                                                                                                                                   | 预期结果                                                                                                                                                                                                                                                                                                                                                                                                               | 状态 |
-| --- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | workspace 可解析新包                                   | `new RxDB({ sync: { local: { adapter: 'sqlite' }, remote: { adapter: 'http' } } })`，再 `rxdb.adapter('http', db => new RxDBAdapterHttp(db, options))` | 适配器解析为 remote 槽位实例；`ADAPTER_NAME === 'http'`；`declare module` 使 `'http'` 出现在 `keyof RxDBAdapters`。未注册工厂即 `connect()` 时 fail-fast（core 已有「Adapter not found」语义），不静默降级                                                                                                                                                                                                             | ✅   |
-| 2   | HTTP remote + 独立 sqlite local，`SyncType.QueryCache` | `getRepository(E).find({ where })`                                                                                                                     | **适配器发出的**请求体是 JSON `RuleGroup`，**不含 SQL**（断言主体是本包的 transport，不是 handler）；行缓存由 core 经 `localAdapter.upsertMany` 落到独立 sqlite                                                                                                                                                                                                                                                        | ✅   |
-| 3   | 同上                                                   | `create` / `update` / `delete`                                                                                                                         | 走 US-020 的 remote-then-local；HTTP 适配器自身不 `new` sqlite、不打开 OPFS/IDB                                                                                                                                                                                                                                                                                                                                        | ✅   |
-| 4   | handlers 未提供 `create`                               | `repo.create(...)`                                                                                                                                     | fail-fast（`QueryCacheEngine` 已有的「Remote adapter does not support create」语义），不写本地                                                                                                                                                                                                                                                                                                                         | ✅   |
-| 5   | handler 返回**数组**，结果集 > `pageSize`              | `fetchMetadata`                                                                                                                                        | 翻页至 `rows.length < limit` 为止；语义同 supabase `select_all_pages`；截断的 id **不得**被当成远端已删除                                                                                                                                                                                                                                                                                                              | ✅   |
-| 6   | handler 返回 `{ rows, nextPageToken }`                 | `fetchMetadata`                                                                                                                                        | 翻页至 `nextPageToken === undefined` 为止；空 `rows` 但有 `nextPageToken` 时继续翻                                                                                                                                                                                                                                                                                                                                     | ✅   |
-| 7   | 退化的 handler                                         | `fetchMetadata`                                                                                                                                        | [fail-fast 四条](#fetchmetadata判别式返回)各**一条独立用例**（换形态 / token 不推进 / 连续空页触顶 / 总页数触顶），各自抛可区分的错误；四条都**不得**返回已拿到的部分结果，不得进死循环。合并成一条「退化则抛错」的用例不算通过                                                                                                                                                                                        | ✅   |
-| 8   | `findByIds` 的 id 列表 > `idChunkSize`                 | 增量 pull                                                                                                                                              | 分块请求并合并；语义同 supabase `#findByIdsInChunks`                                                                                                                                                                                                                                                                                                                                                                   | ✅   |
-| 9   | 某一块 reject；另一场景某一块返回少行                  | 增量 pull                                                                                                                                              | reject → 整体 reject，缺块**不得**静默当空；少行 → 合法，不重试不补空对象                                                                                                                                                                                                                                                                                                                                              | ✅   |
-| 10  | HTTP 适配器已连接                                      | 调用 `pullChanges` / `mergeChanges` / `getChangeCount`                                                                                                 | 抛 `HttpChangelogUnsupportedError`（**类名**判别，见[新错误的判别口径](#新错误的判别口径)）；返回空数组 / 0 **算失败**——那会让 Full-sync 以为远端没变更                                                                                                                                                                                                                                                                | ✅   |
-| 11  | 同上                                                   | 检查 `pullChangesBatch`                                                                                                                                | 不实现（调用点 [`pull-batch.ts`](../../../packages/rxdb-plugin-sync/src/pull-batch.ts) 做特性探测，回落到同样 throw 的 `pullChanges`）；若实现则必须 throw，不得返回 `[]`                                                                                                                                                                                                                                              | ✅   |
-| 12  | 远端返回 HTTP 401                                      | QueryCache 读或写                                                                                                                                      | **本包 transport** 抛出的错误带数字 `status`，`isNetworkError` 判 `false`，**不**被 `offlineFallback` 吞成缓存命中。断言主体是适配器：handler 不发请求，因此这条可由本包契约测试冻结                                                                                                                                                                                                                                   | ✅   |
-| 13  | 网络断开（fetch reject）                               | 同上                                                                                                                                                   | **本包 transport** 抛 `NetworkOfflineError`（原始 `TypeError` 进 `originalError`），**不得**包进自定义类、**不得**带数字 `status`、**不得**原样上抛 `TypeError`（node/undici 的 `fetch failed` 不命中 core 正则，见[错误分类](#错误分类锚定-isnetworkerror)）；`isNetworkError` 判 `true`；`offlineFallback: true` 且有缓存时才降级（US-020 AC#16）。用例须在 **node 环境**跑（vitest 默认），不得只在浏览器消息上断言 | ✅   |
-| 14  | 远端 metadata 的 `updatedAt` 是 ISO 字符串             | `fetchMetadata`                                                                                                                                        | 透出为**规范化 `string`**（UTC `Z` + 3 位毫秒）；**不得**解成 `Date`。三条独立用例：① 已规范化的串原样透出；② 带时区偏移（如 `+08:00`）或缺毫秒的合法 ISO → canonicalize 后再交给 core，**不得**直接透传；③ 非法时间串 → 抛错不吞。理由见[技术笔记](#updatedat-必须是规范化-iso-字符串)                                                                                                                                | ✅   |
-| 15  | 实体声明 bigint / binary 字段                          | `connect()`（**不是**首次查询）                                                                                                                        | 连接期扫描已注册实体元数据即抛 `HttpUnsupportedWireTypeError`（类名判别），**不得** `JSON.stringify` 把 `7n` 弄丢或把 `Uint8Array` 塌成 `{"0":1,…}`。放到首次查询才报，等于让一个连得上的库带着注定失败的实体跑到运行期                                                                                                                                                                                                | ✅   |
-| 16  | 配置了 auth hook                                       | 任意远端请求                                                                                                                                           | hook 返回的 header 出现在**适配器发出的**请求上；hook 抛错时请求不发出。两条都由本包担保——hook 在 transport 内、发请求前调用                                                                                                                                                                                                                                                                                           | ✅   |
-| 17  | search / graph 插件已装，`inject: ['adapter:local']`   | 连接 HTTP + sqlite                                                                                                                                     | 插件绑到独立注册的 sqlite，不绑 HTTP、不另开一份库                                                                                                                                                                                                                                                                                                                                                                     | ✅   |
-| 18  | 一批 mutations 混入 HTTP-QueryCache 实体与 Full 实体   | `EntityManager.mutations`                                                                                                                              | 拒绝（US-020 AC#6），错误码 `mixed_versioned_cache_transaction`；本包不提供任何绕过该闸门的入口                                                                                                                                                                                                                                                                                                                        | ✅   |
-| 19  | 本包源码与实例                                         | 结构隔离契约测试                                                                                                                                       | 本包不实现也不调用 `upsertMany` / `deleteByIds` / `getMetadataByIds`；实例不持有 `QueryCacheLocalAdapter`；构造函数不 `new` 任何本地存储                                                                                                                                                                                                                                                                               | ✅   |
-| 20  | 新包落地                                               | `pnpm nx lint/test/build`、api-baseline、`inject` 契约测试                                                                                             | 绿；`declare module` 扩 `RxDBAdapters`；覆盖率按非核心包 ≥ 80%                                                                                                                                                                                                                                                                                                                                                         | ✅   |
-| 21  | 能力矩阵 / 公开文档                                    | 关闭阶段 A                                                                                                                                             | HTTP 行如实列出当前实现能力；具名适配器清单与工作区登记一致；写清 v1 只支持 QueryCache、changelog 方法 unsupported                                                                                                                                                                                                                                                                                                     | ✅   |
-| 22  | 对照实体仍是 `SyncType.Full` + supabase 或 sqlite      | 跑既有套件                                                                                                                                             | 用户可见行为不变；本包不改 Full/Filter 写本地                                                                                                                                                                                                                                                                                                                                                                          | ✅   |
-| 23  | 结果集跨 N 页（N ≥ 2）                                 | 订阅 `fetchMetadata` 返回的 Observable                                                                                                                 | **恰好发射 1 次**（值为 N 页拼接后的全量）并 `complete`。断言发射计数 === 1，不是「最后一次的内容对」——每页一发也能让后者过（见[发射契约](#fetchmetadata对-core-的发射契约)）                                                                                                                                                                                                                                          | ✅   |
-| 24  | 适配器实例                                             | `connect` / `disconnect` / `version` / `isTableExisted`                                                                                                | 四个成员按[生命周期语义表](#生命周期成员的-http-语义)实现，**每个成员至少一条独立用例**：`connect` 完成 AC#15 扫描且不发探测请求；`disconnect` 取消进行中的翻页并使后续 duck 调用抛错；`version` 无 `onVersion` 时抛 unsupported、**不得**回落到包版本号；`isTableExisted` 的 2xx→`true` / 404→`false` / 其余→抛错三分支各一条，**不得**恒 `true` 蒙混                                                                 | ✅   |
-| 25  | 本包源码                                               | 契约测试断言 `rawQuery` 未实现                                                                                                                         | 本包 **MUST NOT** 实现 `rawQuery`。实现它会让本包落进 [epic-006 bypass 门禁判定](../../epics/epic-006-working-tree-commits.md#raw-sql--adapter-直写的-bypass-门禁判定) 的 bypass 门禁，[roadmap 约束 11](../../roadmap.md#排期约束) 整套「结构隔离取代 epic-006 前置」的论证随之失效                                                                                                                                   | ✅   |
-| 26  | 同上                                                   | 检查 `pushBranches` / `branchExists` / `pullBranches`                                                                                                  | 三个 optional 分支成员**不实现**（v1 无 Full-sync，分支语义无处落地）；若实现则必须 throw `HttpChangelogUnsupportedError`，**不得**返回空数组 / `false`                                                                                                                                                                                                                                                                | ✅   |
-| 31  | 构造适配器时传入退化配置                               | `new RxDBAdapterHttp(db, { pageSize, maxPages, idChunkSize, maxEmptyPages, requestTimeoutMs })`                                                        | 构造期抛 `HttpConfigError`，错误信息含字段名与实际值。判据是 **finite 正整数**不是 `> 0`：`1.5` / `Infinity` / `NaN` / `0`（`maxEmptyPages` 除外）/ 负数各一条用例，**五个字段都要覆盖**。见[可配置项](#可配置项与默认值)                                                                                                                                                                                              | ✅   |
-| 32  | 适配器实例（v1，无 Full-sync）                         | `getRepository` / `saveMany` / `removeMany` / `mutations`                                                                                              | 四个 `IRxDBAdapter` 必选成员各一条用例：一律抛 `HttpUnsupportedOperationError`（类名判别），**不得**返回空数组 / `undefined` / 假成功。同时断言 QueryCache 路径不受影响——`create`/`update`/`delete` 三个 duck 照常工作（AC#3），批量写走 core 的 `#mutations_query_cache` 而非 `adapter.mutations`。见[生命周期语义表](#生命周期成员的-http-语义)                                                                      | ✅   |
-| 33  | id 列表跨 N 块（N ≥ 2），各块均成功                    | 订阅 `findByIds` 返回的 Observable                                                                                                                     | **恰好发射 1 次**（值为 N 块合并后的全量行）并 `complete`。与 AC#23 同款断言：断发射计数 === 1，不是「最后一次的内容对」。这是 `RxDBAdapterRemoteBase.findByIds` TSDoc 独立写明的契约，逐块发射会让 `forkJoin` 只留末块、前面各块拉回的完整行当场丢失。见[发射契约](#findbyids-的发射契约不是-fetchmetadata-那条的附属)                                                                                                | ✅   |
-| 34  | 远端 TCP 可连但不回包，超过 `requestTimeoutMs`         | `fetchMetadata` / `findByIds` 各一条                                                                                                                   | 该请求被中止并抛 core 的 `NetworkOfflineError`，`isNetworkError` 判 `true`，`offlineFallback: true` 且有缓存时降级；**不得**永久挂起，**不得**让裸 `AbortError` 上抛（`NETWORK_ERROR_NAMES` 明确排除它，会被判 `false`）。另需一条对照用例：`disconnect()` 主动取消抛出的错误与超时**可区分**且判 `false`（不得降级到缓存）。见[请求超时](#请求超时不是可选项)                                                         | ✅   |
+| #   | 前置条件                                               | 操作                                                                                                                                                     | 预期结果                                                                                                                                                                                                                                                                                                                                                                                                               | 状态 |
+| --- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 1   | workspace 可解析新包                                   | `new AiaoRx({ sync: { local: { adapter: 'sqlite' }, remote: { adapter: 'http' } } })`，再 `rx.adapter('http', db => new AiaoRxAdapterHttp(db, options))` | 适配器解析为 remote 槽位实例；`ADAPTER_NAME === 'http'`；`declare module` 使 `'http'` 出现在 `keyof AiaoRxAdapters`。未注册工厂即 `connect()` 时 fail-fast（core 已有「Adapter not found」语义），不静默降级                                                                                                                                                                                                           | ✅   |
+| 2   | HTTP remote + 独立 sqlite local，`SyncType.QueryCache` | `getRepository(E).find({ where })`                                                                                                                       | **适配器发出的**请求体是 JSON `RuleGroup`，**不含 SQL**（断言主体是本包的 transport，不是 handler）；行缓存由 core 经 `localAdapter.upsertMany` 落到独立 sqlite                                                                                                                                                                                                                                                        | ✅   |
+| 3   | 同上                                                   | `create` / `update` / `delete`                                                                                                                           | 走 US-020 的 remote-then-local；HTTP 适配器自身不 `new` sqlite、不打开 OPFS/IDB                                                                                                                                                                                                                                                                                                                                        | ✅   |
+| 4   | handlers 未提供 `create`                               | `repo.create(...)`                                                                                                                                       | fail-fast（`QueryCacheEngine` 已有的「Remote adapter does not support create」语义），不写本地                                                                                                                                                                                                                                                                                                                         | ✅   |
+| 5   | handler 返回**数组**，结果集 > `pageSize`              | `fetchMetadata`                                                                                                                                          | 翻页至 `rows.length < limit` 为止；语义同 supabase `select_all_pages`；截断的 id **不得**被当成远端已删除                                                                                                                                                                                                                                                                                                              | ✅   |
+| 6   | handler 返回 `{ rows, nextPageToken }`                 | `fetchMetadata`                                                                                                                                          | 翻页至 `nextPageToken === undefined` 为止；空 `rows` 但有 `nextPageToken` 时继续翻                                                                                                                                                                                                                                                                                                                                     | ✅   |
+| 7   | 退化的 handler                                         | `fetchMetadata`                                                                                                                                          | [fail-fast 四条](#fetchmetadata判别式返回)各**一条独立用例**（换形态 / token 不推进 / 连续空页触顶 / 总页数触顶），各自抛可区分的错误；四条都**不得**返回已拿到的部分结果，不得进死循环。合并成一条「退化则抛错」的用例不算通过                                                                                                                                                                                        | ✅   |
+| 8   | `findByIds` 的 id 列表 > `idChunkSize`                 | 增量 pull                                                                                                                                                | 分块请求并合并；语义同 supabase `#findByIdsInChunks`                                                                                                                                                                                                                                                                                                                                                                   | ✅   |
+| 9   | 某一块 reject；另一场景某一块返回少行                  | 增量 pull                                                                                                                                                | reject → 整体 reject，缺块**不得**静默当空；少行 → 合法，不重试不补空对象                                                                                                                                                                                                                                                                                                                                              | ✅   |
+| 10  | HTTP 适配器已连接                                      | 调用 `pullChanges` / `mergeChanges` / `getChangeCount`                                                                                                   | 抛 `HttpChangelogUnsupportedError`（**类名**判别，见[新错误的判别口径](#新错误的判别口径)）；返回空数组 / 0 **算失败**——那会让 Full-sync 以为远端没变更                                                                                                                                                                                                                                                                | ✅   |
+| 11  | 同上                                                   | 检查 `pullChangesBatch`                                                                                                                                  | 不实现（调用点 [`pull-batch.ts`](../../../packages/rx-plugin-sync/src/pull-batch.ts) 做特性探测，回落到同样 throw 的 `pullChanges`）；若实现则必须 throw，不得返回 `[]`                                                                                                                                                                                                                                                | ✅   |
+| 12  | 远端返回 HTTP 401                                      | QueryCache 读或写                                                                                                                                        | **本包 transport** 抛出的错误带数字 `status`，`isNetworkError` 判 `false`，**不**被 `offlineFallback` 吞成缓存命中。断言主体是适配器：handler 不发请求，因此这条可由本包契约测试冻结                                                                                                                                                                                                                                   | ✅   |
+| 13  | 网络断开（fetch reject）                               | 同上                                                                                                                                                     | **本包 transport** 抛 `NetworkOfflineError`（原始 `TypeError` 进 `originalError`），**不得**包进自定义类、**不得**带数字 `status`、**不得**原样上抛 `TypeError`（node/undici 的 `fetch failed` 不命中 core 正则，见[错误分类](#错误分类锚定-isnetworkerror)）；`isNetworkError` 判 `true`；`offlineFallback: true` 且有缓存时才降级（US-020 AC#16）。用例须在 **node 环境**跑（vitest 默认），不得只在浏览器消息上断言 | ✅   |
+| 14  | 远端 metadata 的 `updatedAt` 是 ISO 字符串             | `fetchMetadata`                                                                                                                                          | 透出为**规范化 `string`**（UTC `Z` + 3 位毫秒）；**不得**解成 `Date`。三条独立用例：① 已规范化的串原样透出；② 带时区偏移（如 `+08:00`）或缺毫秒的合法 ISO → canonicalize 后再交给 core，**不得**直接透传；③ 非法时间串 → 抛错不吞。理由见[技术笔记](#updatedat-必须是规范化-iso-字符串)                                                                                                                                | ✅   |
+| 15  | 实体声明 bigint / binary 字段                          | `connect()`（**不是**首次查询）                                                                                                                          | 连接期扫描已注册实体元数据即抛 `HttpUnsupportedWireTypeError`（类名判别），**不得** `JSON.stringify` 把 `7n` 弄丢或把 `Uint8Array` 塌成 `{"0":1,…}`。放到首次查询才报，等于让一个连得上的库带着注定失败的实体跑到运行期                                                                                                                                                                                                | ✅   |
+| 16  | 配置了 auth hook                                       | 任意远端请求                                                                                                                                             | hook 返回的 header 出现在**适配器发出的**请求上；hook 抛错时请求不发出。两条都由本包担保——hook 在 transport 内、发请求前调用                                                                                                                                                                                                                                                                                           | ✅   |
+| 17  | search / graph 插件已装，`inject: ['adapter:local']`   | 连接 HTTP + sqlite                                                                                                                                       | 插件绑到独立注册的 sqlite，不绑 HTTP、不另开一份库                                                                                                                                                                                                                                                                                                                                                                     | ✅   |
+| 18  | 一批 mutations 混入 HTTP-QueryCache 实体与 Full 实体   | `EntityManager.mutations`                                                                                                                                | 拒绝（US-020 AC#6），错误码 `mixed_versioned_cache_transaction`；本包不提供任何绕过该闸门的入口                                                                                                                                                                                                                                                                                                                        | ✅   |
+| 19  | 本包源码与实例                                         | 结构隔离契约测试                                                                                                                                         | 本包不实现也不调用 `upsertMany` / `deleteByIds` / `getMetadataByIds`；实例不持有 `QueryCacheLocalAdapter`；构造函数不 `new` 任何本地存储                                                                                                                                                                                                                                                                               | ✅   |
+| 20  | 新包落地                                               | `pnpm nx lint/test/build`、api-baseline、`inject` 契约测试                                                                                               | 绿；`declare module` 扩 `AiaoRxAdapters`；覆盖率按非核心包 ≥ 80%                                                                                                                                                                                                                                                                                                                                                       | ✅   |
+| 21  | 能力矩阵 / 公开文档                                    | 关闭阶段 A                                                                                                                                               | HTTP 行如实列出当前实现能力；具名适配器清单与工作区登记一致；写清 v1 只支持 QueryCache、changelog 方法 unsupported                                                                                                                                                                                                                                                                                                     | ✅   |
+| 22  | 对照实体仍是 `SyncType.Full` + supabase 或 sqlite      | 跑既有套件                                                                                                                                               | 用户可见行为不变；本包不改 Full/Filter 写本地                                                                                                                                                                                                                                                                                                                                                                          | ✅   |
+| 23  | 结果集跨 N 页（N ≥ 2）                                 | 订阅 `fetchMetadata` 返回的 Observable                                                                                                                   | **恰好发射 1 次**（值为 N 页拼接后的全量）并 `complete`。断言发射计数 === 1，不是「最后一次的内容对」——每页一发也能让后者过（见[发射契约](#fetchmetadata对-core-的发射契约)）                                                                                                                                                                                                                                          | ✅   |
+| 24  | 适配器实例                                             | `connect` / `disconnect` / `version` / `isTableExisted`                                                                                                  | 四个成员按[生命周期语义表](#生命周期成员的-http-语义)实现，**每个成员至少一条独立用例**：`connect` 完成 AC#15 扫描且不发探测请求；`disconnect` 取消进行中的翻页并使后续 duck 调用抛错；`version` 无 `onVersion` 时抛 unsupported、**不得**回落到包版本号；`isTableExisted` 的 2xx→`true` / 404→`false` / 其余→抛错三分支各一条，**不得**恒 `true` 蒙混                                                                 | ✅   |
+| 25  | 本包源码                                               | 契约测试断言 `rawQuery` 未实现                                                                                                                           | 本包 **MUST NOT** 实现 `rawQuery`。实现它会让本包落进 [epic-006 bypass 门禁判定](../../epics/epic-006-working-tree-commits.md#raw-sql--adapter-直写的-bypass-门禁判定) 的 bypass 门禁，[roadmap 约束 11](../../roadmap.md#排期约束) 整套「结构隔离取代 epic-006 前置」的论证随之失效                                                                                                                                   | ✅   |
+| 26  | 同上                                                   | 检查 `pushBranches` / `branchExists` / `pullBranches`                                                                                                    | 三个 optional 分支成员**不实现**（v1 无 Full-sync，分支语义无处落地）；若实现则必须 throw `HttpChangelogUnsupportedError`，**不得**返回空数组 / `false`                                                                                                                                                                                                                                                                | ✅   |
+| 31  | 构造适配器时传入退化配置                               | `new AiaoRxAdapterHttp(db, { pageSize, maxPages, idChunkSize, maxEmptyPages, requestTimeoutMs })`                                                        | 构造期抛 `HttpConfigError`，错误信息含字段名与实际值。判据是 **finite 正整数**不是 `> 0`：`1.5` / `Infinity` / `NaN` / `0`（`maxEmptyPages` 除外）/ 负数各一条用例，**五个字段都要覆盖**。见[可配置项](#可配置项与默认值)                                                                                                                                                                                              | ✅   |
+| 32  | 适配器实例（v1，无 Full-sync）                         | `getRepository` / `saveMany` / `removeMany` / `mutations`                                                                                                | 四个 `IAiaoRxAdapter` 必选成员各一条用例：一律抛 `HttpUnsupportedOperationError`（类名判别），**不得**返回空数组 / `undefined` / 假成功。同时断言 QueryCache 路径不受影响——`create`/`update`/`delete` 三个 duck 照常工作（AC#3），批量写走 core 的 `#mutations_query_cache` 而非 `adapter.mutations`。见[生命周期语义表](#生命周期成员的-http-语义)                                                                    | ✅   |
+| 33  | id 列表跨 N 块（N ≥ 2），各块均成功                    | 订阅 `findByIds` 返回的 Observable                                                                                                                       | **恰好发射 1 次**（值为 N 块合并后的全量行）并 `complete`。与 AC#23 同款断言：断发射计数 === 1，不是「最后一次的内容对」。这是 `AiaoRxAdapterRemoteBase.findByIds` TSDoc 独立写明的契约，逐块发射会让 `forkJoin` 只留末块、前面各块拉回的完整行当场丢失。见[发射契约](#findbyids-的发射契约不是-fetchmetadata-那条的附属)                                                                                              | ✅   |
+| 34  | 远端 TCP 可连但不回包，超过 `requestTimeoutMs`         | `fetchMetadata` / `findByIds` 各一条                                                                                                                     | 该请求被中止并抛 core 的 `NetworkOfflineError`，`isNetworkError` 判 `true`，`offlineFallback: true` 且有缓存时降级；**不得**永久挂起，**不得**让裸 `AbortError` 上抛（`NETWORK_ERROR_NAMES` 明确排除它，会被判 `false`）。另需一条对照用例：`disconnect()` 主动取消抛出的错误与超时**可区分**且判 `false`（不得降级到缓存）。见[请求超时](#请求超时不是可选项)                                                         | ✅   |
 
 ### 阶段 B — REST mapping 与可选加速
 
@@ -359,7 +359,7 @@ QueryCache 的写入口是 `create` / `update` / `delete` 三个 optional duck�
 - AC#28 的响应缓存由本包 transport 持有，使用有界内存映射与按请求指纹的 single-flight；
   `conditional-cache.ts` / `transport.ts` 处理 ETag / If-None-Match 和 304，不需要 core 新增 API，也不接本地存储。
 - 实时失效通道归 [US-023](../core/US-023-querycache-remote-invalidation.md)：core 提供
-  `RxDB.invalidateRemoteEntity()`，适配器经 `changeFeed` 接 SSE。其接收方登记为唯一承接索引。
+  `AiaoRx.invalidateRemoteEntity()`，适配器经 `changeFeed` 接 SSE。其接收方登记为唯一承接索引。
 - eviction 未纳入本故事，缺少 core 抽象的价值证据；准入条件见 [roadmap「明确不排期」](../../roadmap.md#明确不排期)。
 
 | #   | 前置条件                                            | 操作                                  | 预期结果                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 状态 |
@@ -373,10 +373,10 @@ QueryCache 的写入口是 `create` / `update` / `delete` 三个 optional duck�
 
 ### 产品 B，不是产品 A
 
-HTTP 是 `RxDBAdapterRemoteBase`。sqlite 是另一个 `RxDBAdapterLocalBase`，由应用自己在 `new RxDB({ sync: { local, remote } })` 里声明、再各自 `rxdb.adapter(name, factory)` 注册。QueryCache 把两者配对。HTTP 构造函数里出现 `new SQLite` / OPFS / IDB 就是本故事失败。
+HTTP 是 `AiaoRxAdapterRemoteBase`。sqlite 是另一个 `AiaoRxAdapterLocalBase`，由应用自己在 `new AiaoRx({ sync: { local, remote } })` 里声明、再各自 `rx.adapter(name, factory)` 注册。QueryCache 把两者配对。HTTP 构造函数里出现 `new SQLite` / OPFS / IDB 就是本故事失败。
 
 ```ts
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'my-app',
   entities: [Product],
   sync: {
@@ -386,25 +386,25 @@ const rxdb = new RxDB({
   }
 });
 
-rxdb.adapter('sqlite', db => new RxDBAdapterWaSqlite(db, { vfs: 'IDBBatchAtomicVFS', async: true }));
-rxdb.adapter('http', db => new RxDBAdapterHttp(db, { baseUrl, handlers, auth }));
+rx.adapter('sqlite', db => new AiaoRxAdapterWaSqlite(db, { vfs: 'IDBBatchAtomicVFS', async: true }));
+rx.adapter('http', db => new AiaoRxAdapterHttp(db, { baseUrl, handlers, auth }));
 ```
 
-**没有 `createRxDatabase()` 这个函数**——仓库的适配器注册入口只有 `RxDB.prototype.adapter()`。
+**没有 `createRxDatabase()` 这个函数**——仓库的适配器注册入口只有 `AiaoRx.prototype.adapter()`。
 
-同样，**适配器身上没有 `inject`**。`inject` 是 [`IRxDBPlugin`](../../../packages/rxdb/src/rxdb-plugin.ts) 的字段，`'adapter:remote'` 是**插件**声明依赖用的 token，由 `RxDB` 从 `config.sync.remote.adapter` 反解成实例。本包要写的是 `declare module` 扩 `RxDBAdapters`，不是 `inject`。
+同样，**适配器身上没有 `inject`**。`inject` 是 [`IAiaoRxPlugin`](../../../packages/rx/src/rx-plugin.ts) 的字段，`'adapter:remote'` 是**插件**声明依赖用的 token，由 `AiaoRx` 从 `config.sync.remote.adapter` 反解成实例。本包要写的是 `declare module` 扩 `AiaoRxAdapters`，不是 `inject`。
 
 AC#19 是这条的可执行形式。注意它**不是**「调用这两个方法前先判 `sync.type`」——本包身上根本没有这两个方法，写一条「挑实体调用」的测试只能靠临时造一条现实中不存在的调用路径，得到的是一条永远绿、什么也没证明的用例。能担保的是结构隔离：不实现、不调用、不持有。
 
 ### 必须复制的 supabase 契约
 
-[RxDBAdapterSupabase](../../../packages/rxdb-adapter-supabase/src/RxDBAdapterSupabase.ts) 的 `pullBranches` 用 `select_all_pages`，注释写明：分支数超过 PostgREST `max-rows` 时单次 select 会被**静默截断**。QueryCache 的 `fetchMetadata` 同一类坑：截断的 id 变成假孤儿，再叠加 US-020 阶段 B 的真 `deleteByIds`，会把还活着的远端行从本地抹掉。
+[AiaoRxAdapterSupabase](../../../packages/rx-adapter-supabase/src/AiaoRxAdapterSupabase.ts) 的 `pullBranches` 用 `select_all_pages`，注释写明：分支数超过 PostgREST `max-rows` 时单次 select 会被**静默截断**。QueryCache 的 `fetchMetadata` 同一类坑：截断的 id 变成假孤儿，再叠加 US-020 阶段 B 的真 `deleteByIds`，会把还活着的远端行从本地抹掉。
 
 分块 `findByIds` 同理。不要发明「一次 POST 全量 id」然后在网关 413 时返回空。
 
 ### `updatedAt` 必须是规范化 ISO 字符串
 
-[`QueryCacheEntityMetadata.updatedAt`](../../../packages/rxdb/src/entity/sync-options.interface.ts) 的类型是 `string`（ISO 8601）。core 的 `diffMetadata` 经 `isRemoteNewer` 把两侧解析成**时间点**再比较，解析不出抛 `TypeError`。这里有**两个**独立的坑，AC#14 两个都要防。
+[`QueryCacheEntityMetadata.updatedAt`](../../../packages/rx/src/entity/sync-options.interface.ts) 的类型是 `string`（ISO 8601）。core 的 `diffMetadata` 经 `isRemoteNewer` 把两侧解析成**时间点**再比较，解析不出抛 `TypeError`。这里有**两个**独立的坑，AC#14 两个都要防。
 
 #### 坑一：解成 `Date`（US-020 阶段 B 实测踩过）
 
@@ -416,8 +416,8 @@ HTTP 包最容易复现的姿势就是「把响应过一遍实体解码再返回
 
 **「是合法 ISO 8601」不等于「是约定的 wire 形式」。** 两侧形态不同：
 
-- 远端侧：[`diffMetadata`](../../../packages/rxdb/src/repository/diff-metadata.ts) 经 [`isRemoteNewer`](../../../packages/rxdb/src/repository/updated-at.utils.ts) 用 `Date.parse` 解析成时间点再比较，所以偏移量、缺省毫秒、`+00:00` 代替 `Z` 本身不再改变新鲜度结论。
-- 本地侧：读引擎用 `toISOString()` 归一（[`QueryCacheEngine`](../../../packages/rxdb-plugin-querycache/src/QueryCacheEngine.ts)），**恒为 UTC `Z` + 3 位毫秒**。
+- 远端侧：[`diffMetadata`](../../../packages/rx/src/repository/diff-metadata.ts) 经 [`isRemoteNewer`](../../../packages/rx/src/repository/updated-at.utils.ts) 用 `Date.parse` 解析成时间点再比较，所以偏移量、缺省毫秒、`+00:00` 代替 `Z` 本身不再改变新鲜度结论。
+- 本地侧：读引擎用 `toISOString()` 归一（[`QueryCacheEngine`](../../../packages/rx-plugin-querycache/src/QueryCacheEngine.ts)），**恒为 UTC `Z` + 3 位毫秒**。
 
 但 `Date.parse` 对**缺时区标识**的串按本机时区解析（`2026-08-23T10:00:00` 在不同机器上是不同时刻），对 `'Aug 23, 2026'` 这类非 ISO 形态也照收不误——那是不确定性，不是不规范。
 
@@ -427,7 +427,7 @@ HTTP 包最容易复现的姿势就是「把响应过一遍实体解码再返回
 
 ### 错误分类锚定 `isNetworkError`
 
-core 已经把口径冻结在 [`isNetworkError`](../../../packages/rxdb/src/repository/network-error.ts)，该函数的 `@packageDocumentation` 直接点名本故事：
+core 已经把口径冻结在 [`isNetworkError`](../../../packages/rx/src/repository/network-error.ts)，该函数的 `@packageDocumentation` 直接点名本故事：
 
 ```ts
  * QueryCache 的 `offlineFallback`（US-020 AC#16）与后续的同步重试策略（US-212）。
@@ -443,7 +443,7 @@ core 已经把口径冻结在 [`isNetworkError`](../../../packages/rxdb/src/repo
 
 **「原样上抛 `TypeError`」不是等价选项，会在 Node 侧漏判。** 判据第 5 步的正则 `FETCH_FAILURE_MESSAGE` 只收了三家浏览器的消息（`failed to fetch` / `networkerror when attempting to fetch` / `load failed` / `network request failed`），而 Node / undici 的 fetch 失败消息是 **`fetch failed`**，一条都不命中；真正的 errno（`ECONNREFUSED` 等）挂在 `error.cause` 上，而判据第 3 步读的是 `error` 自身的 `code`，读不到 `cause`。于是在 vitest（node 环境）、Electron 主进程、Tauri JS 侧，原样上抛的 `TypeError` 会被判 `false`，`offlineFallback` 静默失效，AC#13 直接挂。
 
-**本包是仓库里第一个直接用原生 `fetch` 的适配器**，所以这条只能在本包关掉：supabase 走 SDK，postgrest-js 在 fetch 失败时不 reject 而是返回 `status: 0`，它是靠这个哨兵状态码分类的（见 [`postgrest-error.ts`](../../../packages/rxdb-adapter-supabase/src/postgrest-error.ts) 的 `classify_postgrest_error`），本包没有这个便利。
+**本包是仓库里第一个直接用原生 `fetch` 的适配器**，所以这条只能在本包关掉：supabase 走 SDK，postgrest-js 在 fetch 失败时不 reject 而是返回 `status: 0`，它是靠这个哨兵状态码分类的（见 [`postgrest-error.ts`](../../../packages/rx-adapter-supabase/src/postgrest-error.ts) 的 `classify_postgrest_error`），本包没有这个便利。
 
 放宽 core 的正则不是可走的捷径，理由 `postgrest-error.ts` 的 `@packageDocumentation` 已写明：去掉 `instanceof TypeError` 限制后，RLS 或约束错误的 message 里出现 `load failed` 就会被误判成离线。**本故事不改 core**——本包自己分类，是成本最低也最稳的做法。
 
@@ -453,17 +453,17 @@ core 已经把口径冻结在 [`isNetworkError`](../../../packages/rxdb/src/repo
 
 v1 不实现 Full-sync。`pullChanges` / `mergeChanges` / `getChangeCount` 若返回空，Full/Filter 会以为远端无变更并覆盖本地认知。unsupported throw 是唯一诚实行为。
 
-`pullChangesBatch` 是 `RxDBAdapterRemoteBase` 上的 **optional** 成员，调用点 [`pull-batch.ts`](../../../packages/rxdb-plugin-sync/src/pull-batch.ts) 做 `if (remoteAdapter.pullChangesBatch)` 特性探测。因此**不实现**才是符合约定的做法（自动回落到同样 throw 的 `pullChanges`）；真正的不变量是「不得返回空数组」，不是「必须实现成 throw」。
+`pullChangesBatch` 是 `AiaoRxAdapterRemoteBase` 上的 **optional** 成员，调用点 [`pull-batch.ts`](../../../packages/rx-plugin-sync/src/pull-batch.ts) 做 `if (remoteAdapter.pullChangesBatch)` 特性探测。因此**不实现**才是符合约定的做法（自动回落到同样 throw 的 `pullChanges`）；真正的不变量是「不得返回空数组」，不是「必须实现成 throw」。
 
 ### 新错误的判别口径
 
 本故事提到的 `remote_changelog_unsupported` / `unsupported_wire_type` 是**症状名，不是已定的 `code` 字面量**。落地前必须先对齐仓库里并存的三套口径，否则接入方写断言时无从下手：
 
-| 来源                                                                                                                                          | 判别位             | 形态                                                                          |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ----------------------------------------------------------------------------- |
-| 仓库主流（含 core 的大部分错误类、supabase 全部错误类）                                                                                       | `name`（类名）     | `SupabaseDataError`、`NetworkOfflineError`                                    |
-| supabase 附带的 `code`                                                                                                                        | `code`（辅助）     | UPPER_SNAKE：`NETWORK_ERROR`、`DATA_ERROR`                                    |
-| [`RxDBError.ts`](../../../packages/rxdb/src/RxDBError.ts) 的 `RxDBMixedVersionedCacheTransactionError`、working-tree 插件的 `CommitErrorCode` | `code`（主判别位） | snake_case：`mixed_versioned_cache_transaction`、`commit_capability_mismatch` |
+| 来源                                                                                                                                              | 判别位             | 形态                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ----------------------------------------------------------------------------- |
+| 仓库主流（含 core 的大部分错误类、supabase 全部错误类）                                                                                           | `name`（类名）     | `SupabaseDataError`、`NetworkOfflineError`                                    |
+| supabase 附带的 `code`                                                                                                                            | `code`（辅助）     | UPPER_SNAKE：`NETWORK_ERROR`、`DATA_ERROR`                                    |
+| [`AiaoRxError.ts`](../../../packages/rx/src/AiaoRxError.ts) 的 `AiaoRxMixedVersionedCacheTransactionError`、working-tree 插件的 `CommitErrorCode` | `code`（主判别位） | snake_case：`mixed_versioned_cache_transaction`、`commit_capability_mismatch` |
 
 第三行是**少数按 `code` 判别的特例**：`mixed_versioned_cache_transaction` 由 `US-306 FR-046` 指定、跨故事复用、不得改名，`CommitErrorCode` 码表迁就的正是它。其余各包的新错误仍按「类名主判别」，本包不照抄 snake_case 形态。
 
@@ -492,7 +492,7 @@ v1 不实现 Full-sync。`pullChanges` / `mergeChanges` / `getChangeCount` 若�
 | AC  | 需要什么                      | 今天有没有                                                | owner            |
 | --- | ----------------------------- | --------------------------------------------------------- | ---------------- |
 | 28  | 响应缓存持有者 + 并发协调     | **有**——两者都在 transport 层内，本包已经独占该层         | **本包**，可开工 |
-| 29  | core 的失效通知入口           | **有**——US-023 新增 `RxDB.invalidateRemoteEntity()`       | 已由 US-023 交付 |
+| 29  | core 的失效通知入口           | **有**——US-023 新增 `AiaoRx.invalidateRemoteEntity()`     | 已由 US-023 交付 |
 | 30  | 删本地行的执行者 + 行选择协议 | **没有**——执行面被 AC#19 结构性禁止，选择协议 core 也没有 | 无 → 移出        |
 
 #### AC#28 归本包：304 的语义本身就是缓存有效性证明
@@ -506,11 +506,11 @@ v1 不实现 Full-sync。`pullChanges` / `mergeChanges` / `getChangeCount` 若�
 
 #### AC#29：由 US-023 交付
 
-AC#29（SSE / invalidation）需要的是一个 core 新抽象：远端适配器可调用的失效上报口，语义上清 [`QueryCacheSyncMemo`](../../../packages/rxdb-plugin-querycache/src/query-cache-sync-memo.ts) 并触发重跑，且不伪装成本地写（`RxDB.dispatchEvent()` 虽能派发 `ENTITY_LOCAL_*` 事件，但那既是拿「本地写」冒充「远端变了」，也清不掉 memo）。它是 core 的题而不是本包的，因此移出本故事，由 [US-023](../core/US-023-querycache-remote-invalidation.md) 交付：入口是 `RxDB.invalidateRemoteEntity()`，适配器经 `changeFeed` 接 SSE。
+AC#29（SSE / invalidation）需要的是一个 core 新抽象：远端适配器可调用的失效上报口，语义上清 [`QueryCacheSyncMemo`](../../../packages/rx-plugin-querycache/src/query-cache-sync-memo.ts) 并触发重跑，且不伪装成本地写（`AiaoRx.dispatchEvent()` 虽能派发 `ENTITY_LOCAL_*` 事件，但那既是拿「本地写」冒充「远端变了」，也清不掉 memo）。它是 core 的题而不是本包的，因此移出本故事，由 [US-023](../core/US-023-querycache-remote-invalidation.md) 交付：入口是 `AiaoRx.invalidateRemoteEntity()`，适配器经 `changeFeed` 接 SSE。
 
 #### AC#30 拿不到 owner：core 侧缺的是抽象，不是入口
 
-**AC#30（eviction）——执行面被本故事自己禁止。** 删本地行只能经 `localAdapter.deleteByIds`，`QueryCacheEngine` 的 [`#evictOrphans`](../../../packages/rxdb-plugin-querycache/src/QueryCacheEngine.ts) 独占该路径；本包按 AC#19 连碰都不能碰。而 core 现在只有**孤儿**驱逐（远端已删），没有任何按容量 / 访问时间驱逐的概念，也不记访问元数据。所以这条既不能给本包，也不能在没有设计的情况下丢给 core。
+**AC#30（eviction）——执行面被本故事自己禁止。** 删本地行只能经 `localAdapter.deleteByIds`，`QueryCacheEngine` 的 [`#evictOrphans`](../../../packages/rx-plugin-querycache/src/QueryCacheEngine.ts) 独占该路径；本包按 AC#19 连碰都不能碰。而 core 现在只有**孤儿**驱逐（远端已删），没有任何按容量 / 访问时间驱逐的概念，也不记访问元数据。所以这条既不能给本包，也不能在没有设计的情况下丢给 core。
 
 **为什么不建故事文件。** [CONVENTIONS 的「价值待证」](../../CONVENTIONS.md)判据是**病灶数 ≥ 抽象数**：eviction 要新增一个 core 抽象，而拿不出用户踩得到的症状——没有 eviction 只是行缓存随查询范围累积，不产生错误结果。按 [US-016 / US-017 先例](../../roadmap.md#明确不排期)登记进 roadmap 的「明确不排期」表并写明解锁条件即可，不计入任何统计。解锁条件见该表。
 
@@ -520,7 +520,7 @@ AC#29（SSE / invalidation）需要的是一个 core 新抽象：远端适配器
 
 **该引的是** [epic-006 写入口语义矩阵](../../epics/epic-006-working-tree-commits.md#写入口语义矩阵)中 `upsertMany()` / `deleteByIds()` 那一行，及其紧随的注——那里把政策方向定死了（版本化实体表即拒绝、QueryCache 实体表即放行），并明说 US-306 阶段 A 补的是**覆盖面**，不影响 bypass 门禁的裁决结论。
 
-**不要单引** [epic-006 bypass 门禁判定](../../epics/epic-006-working-tree-commits.md#raw-sql--adapter-直写的-bypass-门禁判定) 第 4 步。该判定的四步只覆盖 `rawQuery`，而这两个方法**不经 `rawQuery`**——[FR-046](../collaboration/US-306-working-tree-commits.md) 与 epic-006 的注都写明「四步判定**够不到**」，所以它们由 US-306 阶段 A（US2-AC23）显式挂载，落点是 `@aiao/rxdb-plugin-working-tree` 的 `bulk-write-gate.ts`。只引第 4 步会让复查者以为门禁靠 `rawQuery` 判定就已生效。
+**不要单引** [epic-006 bypass 门禁判定](../../epics/epic-006-working-tree-commits.md#raw-sql--adapter-直写的-bypass-门禁判定) 第 4 步。该判定的四步只覆盖 `rawQuery`，而这两个方法**不经 `rawQuery`**——[FR-046](../collaboration/US-306-working-tree-commits.md) 与 epic-006 的注都写明「四步判定**够不到**」，所以它们由 US-306 阶段 A（US2-AC23）显式挂载，落点是 `@aiao/rx-plugin-working-tree` 的 `bulk-write-gate.ts`。只引第 4 步会让复查者以为门禁靠 `rawQuery` 判定就已生效。
 
 本包完全不碰这两个方法（AC#19），门禁挂载对本包是 no-op，没有 breaking change。SC-004 漂移扫描（`pnpm audit:callsite-drift`）递归扫整个 `packages/`，本包在范围内（[roadmap 约束 11](../../roadmap.md#排期约束)）。
 
@@ -532,15 +532,15 @@ YAML 没有 `depends-on` 字段。本故事**零前置**。
 
 | 文件 / 动作                                                  | 阶段 | 说明                                                                                |
 | ------------------------------------------------------------ | ---- | ----------------------------------------------------------------------------------- |
-| `packages/rxdb-adapter-http/`（新包）                        | A    | RemoteBase 实现、handlers、翻页/分块、unsupported changelog                         |
+| `packages/rx-adapter-http/`（新包）                          | A    | RemoteBase 实现、handlers、翻页/分块、unsupported changelog                         |
 | Nx project / `package.json` workspace 链接                   | A    | 用 workspace 协议链接，不手改 tsconfig paths                                        |
-| `requirements/api-baseline/rxdb-adapter-http.json`           | A    | 新包公开 API 基线                                                                   |
-| `declare module` 扩 `RxDBAdapters` + 注册解析契约测试        | A    | AC#1。**不是** `inject`——那是插件字段，适配器身上没有                               |
+| `requirements/api-baseline/rx-adapter-http.json`             | A    | 新包公开 API 基线                                                                   |
+| `declare module` 扩 `AiaoRxAdapters` + 注册解析契约测试      | A    | AC#1。**不是** `inject`——那是插件字段，适配器身上没有                               |
 | transport 归属契约测试（auth / status / 不包装）             | A    | AC#12 / #13 / #16，断言主体是本包的 transport 而非 handler                          |
 | 结构隔离契约测试                                             | A    | AC#19                                                                               |
 | website / [capability-matrix.md](../../capability-matrix.md) | A    | AC#21（具名适配器按当前清单登记）                                                   |
-| `packages/rxdb-adapter-http/src/rest.ts` + `rest.spec.ts`    | B    | AC#27。工厂产出普通 handler，适配器一行没改                                         |
-| `packages/rxdb-adapter-http/README.md` + `LICENSE`           | B    | npm 页面的包说明与许可证                                                            |
+| `packages/rx-adapter-http/src/rest.ts` + `rest.spec.ts`      | B    | AC#27。工厂产出普通 handler，适配器一行没改                                         |
+| `packages/rx-adapter-http/README.md` + `LICENSE`             | B    | npm 页面的包说明与许可证                                                            |
 | website `docs/adapters/http.md` 的「REST 模板」小节          | B    | AC#27 的公开文档：默认模板表、构造期校验、`delete` 的取舍                           |
 | ETag 条件请求缓存 + single-flight（transport 内）            | B    | AC#28。owner = 本包                                                                 |
 | SSE / invalidation、eviction                                 | —    | AC#29 由 US-023 交付；AC#30 见 [roadmap「明确不排期」](../../roadmap.md#明确不排期) |

@@ -4,28 +4,28 @@
 function flattenDeep<T>(array): T[];
 ```
 
-Defined in: [packages/utils/src/array/flattenDeep.ts:11](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/array/flattenDeep.ts#L11)
+Defined in: [utils/src/array/flattenDeep.ts:11](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/array/flattenDeep.ts#L11)
 
-Fully flattens arrays nested at any depth into a one-dimensional array
+将任意深度的嵌套数组完全扁平化为一维数组
 
 ## Type Parameters
 
-| Type Parameter                    | Description                         |
-| --------------------------------- | ----------------------------------- |
-| <a id="type-parameter-t"></a> `T` | The base type of the array elements |
+| Type Parameter                    | Description        |
+| --------------------------------- | ------------------ |
+| <a id="type-parameter-t"></a> `T` | 数组元素的基础类型 |
 
 ## Parameters
 
-| Parameter | Type                     | Description                  |
-| --------- | ------------------------ | ---------------------------- |
-| `array`   | `NestedArray`&lt;`T`&gt; | An array nested at any depth |
+| Parameter | Type                     | Description        |
+| --------- | ------------------------ | ------------------ |
+| `array`   | `NestedArray`&lt;`T`&gt; | 任意深度的嵌套数组 |
 
 ## Returns
 
 `T`[]
 
-The fully flattened one-dimensional array
+完全扁平化后的一维数组
 
 ## Throws
 
-TypeError on circular references
+循环引用时抛出 TypeError

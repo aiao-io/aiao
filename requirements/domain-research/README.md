@@ -24,7 +24,7 @@
 
 ## 优先级结论
 
-目标是尽快交付可用产品，同时验证 RxDB。**当前主线是已批准的单人 Web 本地数据工作台**，
+目标是尽快交付可用产品，同时验证 AiaoRX。**当前主线是已批准的单人 Web 本地数据工作台**，
 先完成发布产物独立消费与接入收益验收。任务看板按已批准的单人切片推进；文本 SRS 和健身记录按真实持续使用者择一。
 其余按下面的具体触发条件推进，不并行扩成多条完整产品线。
 
@@ -61,9 +61,9 @@ Admin 与任务看板的 owner 解锁继续生效，不能因缺少新客户再�
 ## 能力边界与复验
 
 - 权限现状是实体操作入口约束（[US-027](../stories/core/US-027-entity-permission-model.md)）；按作用域的成员写权限见 [US-029](../stories/core/US-029-rbac-owner-role-permission.md)，读取按分区隔离（[epic-015](../epics/epic-015-identity-scoped-sync.md)）。
-- 实体生成器不等于可运行应用生成器；当前实现见 [RxDBClientGenerator](../../packages/rxdb-client-generator/src/core/RxDBClientGenerator.ts)。
-- working-tree 提供本地实体版本历史；身份、可信审计与远程提交协议另做，边界见[包文档](../../packages/rxdb-plugin-working-tree/README.md)。
-- 三框架 API 对称不代替宿主验证。DOM、VTable、小程序逻辑层和小游戏分别验收；搜索按[后端放行表](../../packages/rxdb-plugin-search/src/backend/backend-registry.ts)核对。
+- 实体生成器不等于可运行应用生成器；当前实现见 [AiaoRxClientGenerator](../../packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts)。
+- working-tree 提供本地实体版本历史；身份、可信审计与远程提交协议另做，边界见[包文档](../../packages/rx-plugin-working-tree/README.md)。
+- 三框架 API 对称不代替宿主验证。DOM、VTable、小程序逻辑层和小游戏分别验收；搜索按[后端放行表](../../packages/rx-plugin-search/src/backend/backend-registry.ts)核对。
 - 本地字段加密不等于 E2EE；加密字段不能直接进搜索索引，边界见 [US-803](../stories/future/US-803-local-encryption.md)。
 - replay 是 rrweb DOM 录制，模型请求、工具调用与任务恢复需要独立事件模型，见 [US-909](../stories/future/US-909-session-replay-debugging.md)。
 - HTTP QueryCache outbox 可排队重放 REST 写入，不是 Full / Filter changelog 同步，见 [US-212](../stories/adapter/US-212-http-adapter.md)。

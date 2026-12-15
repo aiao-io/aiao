@@ -4,47 +4,47 @@
 function camelCase(str): string;
 ```
 
-Defined in: [packages/utils/src/string/camelCase.ts:25](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/string/camelCase.ts#L25)
+Defined in: [utils/src/string/camelCase.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/camelCase.ts#L25)
 
-Converts a string to camelCase
-CamelCase rules: the first letter is lowercased, the first letter of each subsequent word is capitalized, with no separator between words
-Handles strings containing hyphens (-), underscores (_), spaces, or mixed case
+将字符串转换为驼峰命名格式
+驼峰命名规则：首字母小写，后续每个单词首字母大写，单词间无分隔符
+支持处理包含连字符(-)、下划线(_)、空格或大小写混合的字符串
 
 ## Parameters
 
-| Parameter | Type     | Description                                                |
-| --------- | -------- | ---------------------------------------------------------- |
-| `str`     | `string` | Input string; may contain various separators or mixed case |
+| Parameter | Type     | Description                                |
+| --------- | -------- | ------------------------------------------ |
+| `str`     | `string` | 输入字符串，可以包含各种分隔符或混合大小写 |
 
 ## Returns
 
 `string`
 
-The converted camelCase string
+转换后的驼峰式字符串
 
 ## Examples
 
 ```ts
-camelCase('hello-world'); // returns 'helloWorld'
+camelCase('hello-world'); // 返回 'helloWorld'
 ```
 
 ```ts
-camelCase('Hello_World'); // returns 'helloWorld'
+camelCase('Hello_World'); // 返回 'helloWorld'
 ```
 
 ```ts
-camelCase('hello world'); // returns 'helloWorld'
+camelCase('hello world'); // 返回 'helloWorld'
 ```
 
 ```ts
-camelCase('HelloWorld'); // returns 'helloWorld'
+camelCase('HelloWorld'); // 返回 'helloWorld'
 ```
 
 ```ts
-camelCase('  hello--world  '); // returns 'helloWorld' (leading/trailing whitespace removed)
+camelCase('  hello--world  '); // 返回 'helloWorld'（自动去除首尾空格）
 ```
 
 ```ts
-camelCase('');                 // returns '' (an empty input returns an empty string)
-**Note:** internally uses getWords() to split words and capitalize() to capitalize the first letter of each word
+camelCase('');                 // 返回 ''（空字符串输入返回空字符串）
+**注意：** 内部使用getWords()函数拆分单词，使用capitalize()函数处理单词首字母
 ```

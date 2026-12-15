@@ -7,10 +7,10 @@ export default function AngularDemoPage() {
   return (
     <Layout
       title={copy('Angular 演示')}
-      description={copy('查看 RxDB 在 Angular 中的查询、实体详情、关系数据与管理页面实现')}
+      description={copy('查看 AiaoRX 在 Angular 中的查询、实体详情、关系数据与管理页面实现')}
     >
       <DemoMicroApp
-        name='rxdb-demo-angular'
+        name='rx-demo-angular'
         url='/demo/angular/'
         title={copy('Angular 演示')}
         basePath='/demos/angular'

@@ -1,10 +1,11 @@
 # CodeEditorAccessibilityState
 
-Defined in: [accessibility.ts:25](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/accessibility.ts#L25)
+Defined in: [code-editor/src/accessibility.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/accessibility.ts#L25)
 
-Input for computing the accessibility attributes of the inner textbox.
+计算内部 textbox 无障碍属性的输入。
 
-The fields are deliberately all optional: the three frameworks' input / prop defaults differ (Angular's `input<string>('')`, `undefined` in React / Vue), so here they are uniformly treated as "empty means unset".
+字段刻意都可选：三端的 input / prop 默认值不同（Angular 的 `input<string>('')`、
+React / Vue 的 `undefined`），在这里统一按「空即未设置」处理。
 
 ## Properties
 
@@ -14,9 +15,9 @@ The fields are deliberately all optional: the three frameworks' input / prop def
 readonly describedBy?: string;
 ```
 
-Defined in: [accessibility.ts:27](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/accessibility.ts#L27)
+Defined in: [code-editor/src/accessibility.ts:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/accessibility.ts#L27)
 
-Id of the descriptive text element, mapped to `aria-describedby`.
+描述性文本元素的 id，映射到 `aria-describedby`。
 
 ---
 
@@ -26,9 +27,9 @@ Id of the descriptive text element, mapped to `aria-describedby`.
 readonly disabled?: boolean;
 ```
 
-Defined in: [accessibility.ts:29](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/accessibility.ts#L29)
+Defined in: [code-editor/src/accessibility.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/accessibility.ts#L29)
 
-Whether the editor is currently in an **effective disabled** state (the merged result of `disabled` and form disabling).
+编辑器当前是否处于**有效禁用**状态（`disabled` 与表单禁用汇合后的结果）。
 
 ---
 
@@ -38,9 +39,9 @@ Whether the editor is currently in an **effective disabled** state (the merged r
 readonly label?: string;
 ```
 
-Defined in: [accessibility.ts:31](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/accessibility.ts#L31)
+Defined in: [code-editor/src/accessibility.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/accessibility.ts#L31)
 
-Accessible name, mapped to `aria-label`.
+可访问名称，映射到 `aria-label`。
 
 ---
 
@@ -50,6 +51,6 @@ Accessible name, mapped to `aria-label`.
 readonly labelledBy?: string;
 ```
 
-Defined in: [accessibility.ts:33](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/accessibility.ts#L33)
+Defined in: [code-editor/src/accessibility.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/accessibility.ts#L33)
 
-Id of the element acting as the label, mapped to `aria-labelledby`.
+承担标签的元素 id，映射到 `aria-labelledby`。

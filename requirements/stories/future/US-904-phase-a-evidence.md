@@ -23,17 +23,17 @@
 | Chromium | 150.0.7871.224                             | 152.0.7977.54                                   |
 | Node     | 24.18.1（Electron 内置，非工作区 Node 26） | 24.18.1                                         |
 | 平台     | darwin arm64 (Darwin 25.5.0)               | darwin arm64 + linux arm64（noble 容器 + Xvfb） |
-| 扩展     | `RxDB DevTools`，`manifest_version: 3`     | 同左                                            |
+| 扩展     | `AiaoRx DevTools`，`manifest_version: 3`   | 同左                                            |
 
 ```bash
 # 门禁（推荐）：自动构建扩展产物后跑断言
-pnpm nx e2e dev-rxdb-electron-e2e --grep "US-904 阶段 A"
+pnpm nx e2e dev-rx-electron-e2e --grep "US-904 阶段 A"
 
 # 只跑探针、拿原始 findings（路径不写死版本，避免升级后失效）
-pnpm nx build rxdb-devtools-extension
+pnpm nx build rx-devtools-extension
 ELECTRON_RUN_AS_NODE= "$(node -p 'require("electron")')" \
-  apps/dev-rxdb-electron/tools/devtools-mv3-probe.mjs \
-  "$PWD/apps/rxdb-devtools-extension/dist" /tmp/us904.json
+  apps/dev-rx-electron/tools/devtools-mv3-probe.mjs \
+  "$PWD/apps/rx-devtools-extension/dist" /tmp/us904.json
 ```
 
 > `ELECTRON_RUN_AS_NODE` 必须清掉。任何 Electron 宿主（VS Code 集成终端最常见）都会给子进程设它，
@@ -45,11 +45,11 @@ ELECTRON_RUN_AS_NODE= "$(node -p 'require("electron")')" \
 
 fixture：
 
-- `apps/dev-rxdb-electron/tools/devtools-mv3-probe.mjs` —— 真实 Electron 主进程，加载真实扩展产物、
+- `apps/dev-rx-electron/tools/devtools-mv3-probe.mjs` —— 真实 Electron 主进程，加载真实扩展产物、
   开真实 DevTools，只记录事实，不做判定。
-- `apps/dev-rxdb-electron-e2e/src/devtools-mv3-feasibility.spec.ts` —— 逐条断言，缺 finding 即红。
+- `apps/dev-rx-electron-e2e/src/devtools-mv3-feasibility.spec.ts` —— 逐条断言，缺 finding 即红。
 
-两个文件不被 `apps/dev-rxdb-electron/src-electron/` 的任何模块 import。删除它们，生产主进程一行不改，
+两个文件不被 `apps/dev-rx-electron/src-electron/` 的任何模块 import。删除它们，生产主进程一行不改，
 不留任何运行时 fallback（阶段 A 技术约束要求）。
 
 ## AC 逐项证据
@@ -60,7 +60,7 @@ fixture：
 
 ```json
 {
-  "extension": { "id": "ijimdocfmeklgilcgckfhhphpaemdleh", "name": "RxDB DevTools", "manifestVersion": 3 },
+  "extension": { "id": "ijimdocfmeklgilcgckfhhphpaemdleh", "name": "AiaoRx DevTools", "manifestVersion": 3 },
   "serviceWorkers": [
     {
       "scriptUrl": "chrome-extension://ijimdocfmeklgilcgckfhhphpaemdleh/service-worker-loader.js",
@@ -74,16 +74,16 @@ fixture：
 
 ### AC#2 — `chrome.devtools.panels.create` + 一次完整往返 ✅ 关键项
 
-RxDB panel 真实出现在 DevTools **主** tab 条中。tab 元素的 id 才是稳定标识（内建面板 `tab-elements`，
+AiaoRX panel 真实出现在 DevTools **主** tab 条中。tab 元素的 id 才是稳定标识（内建面板 `tab-elements`，
 扩展面板 `tab-chrome-extension://<扩展 id><面板标题>`）—— 标题随 DevTools locale 变，id 不变：
 
 ```text
 tab-elements | tab-console | tab-sources | tab-network | tab-timeline | tab-heap-profiler
 | tab-resources | tab-security | tab-lighthouse | tab-chrome-recorder
-| tab-chrome-extension://<扩展 id>RxDB
+| tab-chrome-extension://<扩展 id>AiaoRx
 ```
 
-按「下一个面板」快捷键循环 10 次后选中项为 `RxDB`，真实面板文档加载：
+按「下一个面板」快捷键循环 10 次后选中项为 `AiaoRx`，真实面板文档加载：
 
 ```text
 devtools://devtools/bundled/devtools_app.html?remoteBase=…
@@ -127,12 +127,12 @@ relay：
 **可容忍差异（AC#3 的 `chrome.permissions.request`）**：按故事「关键项与可容忍差异」，fixture 的扩展
 manifest 改用静态窄 host permission，绕过运行时授权 UI。
 
-| 项                     | 值                                                                                                                                                                                                                   |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 构建产物改动前         | `permissions: ["scripting"]`，`optional_host_permissions: ["<all_urls>"]`，无 `host_permissions`                                                                                                                     |
-| fixture 副本改动后     | `permissions: ["scripting"]`，`host_permissions: ["http://127.0.0.1/*"]`                                                                                                                                             |
-| 改动范围               | 只改 `mkdtemp` 出来的临时目录副本                                                                                                                                                                                    |
-| **生产 manifest 核对** | `apps/rxdb-devtools-extension/manifest.config.ts` 与 `dist/manifest.json` **未改动**，仍为 `optional_host_permissions: ['<all_urls>']`；由 spec 的「可容忍差异已记录，且 Chrome 生产 manifest 未被改动」一条持续核对 |
+| 项                     | 值                                                                                                                                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 构建产物改动前         | `permissions: ["scripting"]`，`optional_host_permissions: ["<all_urls>"]`，无 `host_permissions`                                                                                                                   |
+| fixture 副本改动后     | `permissions: ["scripting"]`，`host_permissions: ["http://127.0.0.1/*"]`                                                                                                                                           |
+| 改动范围               | 只改 `mkdtemp` 出来的临时目录副本                                                                                                                                                                                  |
+| **生产 manifest 核对** | `apps/rx-devtools-extension/manifest.config.ts` 与 `dist/manifest.json` **未改动**，仍为 `optional_host_permissions: ['<all_urls>']`；由 spec 的「可容忍差异已记录，且 Chrome 生产 manifest 未被改动」一条持续核对 |
 
 差异范围严格限定：未使用 `<all_urls>`，未对非 fixture origin 注入，未 mock `chrome.scripting`。
 

@@ -126,7 +126,7 @@ function renderSample(knowledge) {
 /**
  * 渲染两个文件的正文并校验字节上限。
  *
- * @param options.siteUrl - 站点根地址（含 `baseUrl`），如 `https://rxdb.aiao.io/`
+ * @param options.siteUrl - 站点根地址（含 `baseUrl`），如 `https://rx.aiao.io/`
  * @param options.knowledge - 提交的包组合知识
  * @param options.docs - 站点公开文档：`{ relativePath, source }`
  * @param options.limits - UTF-8 字节上限，默认 {@link LLMS_LIMITS}
@@ -138,9 +138,9 @@ export function renderLlms({ siteUrl, knowledge, docs, limits = LLMS_LIMITS }) {
   const releaseNames = new Set(knowledge.delivery.packages.map(packageInfo => packageInfo.name));
   const developmentOnly = knowledge.development.packages.filter(packageInfo => !releaseNames.has(packageInfo.name));
   const indexLines = [
-    '# Aiao RxDB',
+    '# AiaoRX',
     '',
-    `> 面向 AI 助手的 Aiao RxDB 发布包、组合情景与离线样例索引。发布版本：\`${knowledge.version}\`。`,
+    `> 面向 AI 助手的 AiaoRX 发布包、组合情景与离线样例索引。发布版本：\`${knowledge.version}\`。`,
     '',
     `- 事实摘要：\`${knowledge.digest}\``,
     `- 文档站：${site.href}`,
@@ -163,7 +163,7 @@ export function renderLlms({ siteUrl, knowledge, docs, limits = LLMS_LIMITS }) {
   const index = indexLines.join('\n');
   const docsText = docs.map(doc => `## ${doc.relativePath}\n\n${stripFrontMatter(doc.source)}\n`).join('\n');
   const full = [
-    '# Aiao RxDB 完整文档',
+    '# AiaoRX 完整文档',
     '',
     `发布版本：\`${knowledge.version}\``,
     `事实摘要：\`${knowledge.digest}\``,

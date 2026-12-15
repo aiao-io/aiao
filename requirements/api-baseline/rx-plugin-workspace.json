@@ -1,0 +1,30 @@
+{
+  "entries": {
+    ".": [
+      {
+        "name": "aiaoRxPluginWorkspace",
+        "kind": "value"
+      },
+      {
+        "name": "AiaoRxPluginWorkspaceOptions",
+        "kind": "type"
+      },
+      {
+        "name": "WorkspaceCacheEntry",
+        "kind": "type"
+      },
+      {
+        "name": "WorkspaceCacheId",
+        "kind": "type"
+      },
+      {
+        "name": "WorkspaceCorruptedEntry",
+        "kind": "type"
+      },
+      {
+        "name": "WorkspaceFlushError",
+        "kind": "both"
+      }
+    ]
+  }
+}

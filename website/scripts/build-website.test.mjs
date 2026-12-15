@@ -28,7 +28,7 @@ test('getPackageNames returns sorted nx projects under packages/', () => {
 
   assert.ok(names.length > 0);
   assert.deepEqual(names, [...names].sort());
-  assert.ok(names.includes('rxdb'));
+  assert.ok(names.includes('rx'));
   for (const name of names) {
     assert.ok(existsSync(join(repoRoot, 'packages', name, 'project.json')), `${name} is not an nx project`);
   }
@@ -62,11 +62,11 @@ test('Angular demo build writes to a dedicated output path, not the e2e dist', (
   // baseHref 与 outputPath 必须成对出现：只改 baseHref 会把 /demo/angular/ 写进
   // e2e 的 webServer 根，localhost:8200 上整套 e2e 全红。
   assert.match(step.command, /--baseHref=\/demo\/angular\//);
-  assert.match(step.command, /--outputPath=dist\/apps\/dev-rxdb-angular-website(?:["'\s]|$)/);
+  assert.match(step.command, /--outputPath=dist\/apps\/dev-rx-angular-website(?:["'\s]|$)/);
 
   const source = String(step.postBuild);
-  assert.match(source, /dev-rxdb-angular-website\/browser/);
-  assert.doesNotMatch(source, /dev-rxdb-angular\/browser/);
+  assert.match(source, /dev-rx-angular-website\/browser/);
+  assert.doesNotMatch(source, /dev-rx-angular\/browser/);
 });
 
 test('website:build is not parallelizable, because every step shells out to its own nx', () => {
@@ -75,7 +75,7 @@ test('website:build is not parallelizable, because every step shells out to its 
   // 于是外层给 `angular:build:production` 落缓存时可能一个产物都 glob 不到，把「产物为空」
   // 记进 Nx 的任务库。之后每次命中缓存都「成功」且什么都不还原，dist/modules/angular
   // 永远不出现，读它的 angular-todo:build 稳定报 TS2307——一次竞态污染，之后是必然失败。
-  // dev-rxdb-electron:build 的 `//dependsOn` 注释记的是同一个坑。
+  // dev-rx-electron:build 的 `//dependsOn` 注释记的是同一个坑。
   const projectJson = JSON.parse(readFileSync(join(repoRoot, 'website/project.json'), 'utf8'));
 
   assert.equal(projectJson.targets.build.parallelism, false);
@@ -106,13 +106,13 @@ test('every --configuration referenced by a step exists in the target project.js
 
 test('Angular demo cache restores the website output directory', () => {
   const step = steps.find(item => item.name === '构建 Angular 演示');
-  const project = JSON.parse(readFileSync(join(repoRoot, 'apps/dev-rxdb-angular/project.json'), 'utf8'));
+  const project = JSON.parse(readFileSync(join(repoRoot, 'apps/dev-rx-angular/project.json'), 'utf8'));
   const overrides = createOverrides(step.command.split(/\s+/).filter(argument => argument.startsWith('--')));
   const outputs = getOutputsForTargetAndConfiguration(
-    { project: 'dev-rxdb-angular', target: 'build', configuration: 'production' },
+    { project: 'dev-rx-angular', target: 'build', configuration: 'production' },
     overrides,
-    { name: 'dev-rxdb-angular', data: project }
+    { name: 'dev-rx-angular', data: project }
   );
 
-  assert.deepEqual(outputs, ['dist/apps/dev-rxdb-angular-website']);
+  assert.deepEqual(outputs, ['dist/apps/dev-rx-angular-website']);
 });

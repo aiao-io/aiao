@@ -36,7 +36,7 @@ Calls like `owner$.set(user)` and `categories$.add(category)` only record the re
 A simplified version of a real example from the repository:
 
 ```ts
-import { Entity, EntityBase, PropertyType, RelationKind } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType, RelationKind } from '@aiao/rx';
 
 @Entity({
   name: 'User',
@@ -93,7 +93,7 @@ Common options:
 These two kinds usually appear together. The structure below matches the `User`, `Order`, and `OrderItem` examples in the repository:
 
 ```ts
-import { Entity, EntityBase, PropertyType, RelationKind } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType, RelationKind } from '@aiao/rx';
 
 @Entity({
   name: 'User',
@@ -154,7 +154,7 @@ Additional common options for `MANY_TO_ONE`:
 See `OrderItem.categories` and `Category.orderItems` in the repository for real examples.
 
 ```ts
-import { Entity, EntityBase, RelationKind } from '@aiao/rxdb';
+import { Entity, EntityBase, RelationKind } from '@aiao/rx';
 
 @Entity({
   name: 'OrderItem',

@@ -4,26 +4,26 @@
 function orderBy<T>(collection, iteratees?, orders?): T[];
 ```
 
-Defined in: [packages/utils/src/array/orderBy.ts:18](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/array/orderBy.ts#L18)
+Defined in: [utils/src/array/orderBy.ts:18](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/array/orderBy.ts#L18)
 
-Sorts an array by multiple fields with the given properties and sort directions
+根据指定属性和排序方向对数组进行多字段排序
 
 ## Type Parameters
 
-| Type Parameter                    | Description        |
-| --------------------------------- | ------------------ |
-| <a id="type-parameter-t"></a> `T` | Array element type |
+| Type Parameter                    | Description  |
+| --------------------------------- | ------------ |
+| <a id="type-parameter-t"></a> `T` | 数组元素类型 |
 
 ## Parameters
 
-| Parameter    | Type          | Default value | Description                                          |
-| ------------ | ------------- | ------------- | ---------------------------------------------------- |
-| `collection` | `T`[]         | `undefined`   | The array to sort                                    |
-| `iteratees?` | `string`[]    | `[]`          | Direct property names; nested paths are not resolved |
-| `orders?`    | `SortOrder`[] | `[]`          | Sort direction for each property; defaults to asc    |
+| Parameter    | Type          | Default value | Description                        |
+| ------------ | ------------- | ------------- | ---------------------------------- |
+| `collection` | `T`[]         | `undefined`   | 要排序的数组                       |
+| `iteratees?` | `string`[]    | `[]`          | 直接属性名，不解析嵌套路径         |
+| `orders?`    | `SortOrder`[] | `[]`          | 每个属性对应的排序方向，默认为 asc |
 
 ## Returns
 
 `T`[]
 
-A new sorted array
+排序后的新数组

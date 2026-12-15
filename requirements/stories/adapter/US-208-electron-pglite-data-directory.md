@@ -54,7 +54,7 @@ renderer 不直接接触 `fs` / `ipcRenderer` 的运行时边界。本故事复�
 - 关系、JSONB、bigint/binary 的跨进程类型保真
 - 系统 schema 迁移与 change codec 水位线在 IPC 之上保持有效
 - `disconnect()` 等待在途事务与持久化刷新完成后释放目录句柄，同一目录可安全断开重连
-- `dev-rxdb-electron` 的最小接入示例与真实临时目录的重启恢复验证
+- `dev-rx-electron` 的最小接入示例与真实临时目录的重启恢复验证
 
 ### Out of Scope
 
@@ -69,35 +69,35 @@ renderer 不直接接触 `fs` / `ipcRenderer` 的运行时边界。本故事复�
 
 ## 验收标准
 
-| #   | 前置条件                                           | 操作                                                                                 | 预期结果                                                                                                                                     | 状态 |
-| --- | -------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | Electron 应用配置 PGlite data directory            | 写入包含关系、JSONB 与 bigint/binary 的实体，调用 `disconnect()`，重启后重连同一目录 | 数据和类型逐值一致，系统 schema 与 change codec 水位线保持有效                                                                               | ✅   |
-| 2   | PGlite host 已连接                                 | 在一次 RxDB callback transaction 中跨 IPC 执行多次读写，并分别测试 commit 与中途抛错 | 全部语句绑定同一事务 ID 与同一物理连接；commit 全部可见，rollback 后全部不可见。协议无法保证该语义时连接必须失败并报告能力缺失，不得伪造事务 | ✅   |
-| 3   | 事务进行中 renderer 崩溃或窗口关闭                 | 主进程检测到 IPC 通道断开                                                            | 该事务 ID 被回滚并释放，不留下悬挂事务或被长期持有的连接；后续重连可正常开启新事务                                                           | ✅   |
-| 4   | 任一受支持的 PGlite 桌面连接已建立                 | 执行查询、变更、事务、分支切换、加密字段解锁与响应式订阅                             | 用户可见行为与浏览器内 PGlite adapter 一致，标准测试套件无跳过项                                                                             | ✅   |
-| 5   | data directory 不存在                              | 首次连接                                                                             | 仅在已授权的应用作用域中创建目录；返回已解析的逻辑位置用于诊断，不向 renderer 暴露额外文件系统能力                                           | ✅   |
-| 6   | 目录无权限、目录内容不是有效 PGlite data directory | 发起连接                                                                             | 返回稳定、可判别的错误码与原始原因；不创建同名空库，不回退到 memory/OPFS/IndexedDB                                                           | ✅   |
-| 7   | 同一 data directory 已被主进程 host 打开           | 第二个窗口或进程尝试打开同一目录                                                     | 复用主进程中已有的那一个 PGlite 实例，或以可判别错误码拒绝；不并发打开两份实例，也不静默切换到另一份目录                                     | ✅   |
-| 8   | 目录中存在应用未知的普通业务表                     | Aiao 首次连接并初始化系统 schema                                                     | 保留未知表和数据；只创建或迁移 Aiao 自有系统对象，失败时事务回滚                                                                             | ✅   |
-| 9   | 存在未提交事务或在途查询                           | 调用 `disconnect()` 或关闭窗口                                                       | 停止接受新任务，等待或回滚在途工作，刷新持久化数据并关闭句柄；随后可重命名该目录                                                             | ✅   |
-| 10  | 构建打包后的 Electron 应用                         | 在 macOS、Windows、Linux CI 中运行桌面持久化 smoke test                              | 三平台均通过；测试使用真实临时目录而非 mock 或浏览器存储                                                                                     | ✅   |
-| 11  | PGlite host 与 renderer 编译自不同协议版本         | 发起连接                                                                             | 连接失败并报可判别的错误码；不建目录、不按旧协议降级解释载荷                                                                                 | ✅   |
+| #   | 前置条件                                           | 操作                                                                                   | 预期结果                                                                                                                                     | 状态 |
+| --- | -------------------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 1   | Electron 应用配置 PGlite data directory            | 写入包含关系、JSONB 与 bigint/binary 的实体，调用 `disconnect()`，重启后重连同一目录   | 数据和类型逐值一致，系统 schema 与 change codec 水位线保持有效                                                                               | ✅   |
+| 2   | PGlite host 已连接                                 | 在一次 AiaoRX callback transaction 中跨 IPC 执行多次读写，并分别测试 commit 与中途抛错 | 全部语句绑定同一事务 ID 与同一物理连接；commit 全部可见，rollback 后全部不可见。协议无法保证该语义时连接必须失败并报告能力缺失，不得伪造事务 | ✅   |
+| 3   | 事务进行中 renderer 崩溃或窗口关闭                 | 主进程检测到 IPC 通道断开                                                              | 该事务 ID 被回滚并释放，不留下悬挂事务或被长期持有的连接；后续重连可正常开启新事务                                                           | ✅   |
+| 4   | 任一受支持的 PGlite 桌面连接已建立                 | 执行查询、变更、事务、分支切换、加密字段解锁与响应式订阅                               | 用户可见行为与浏览器内 PGlite adapter 一致，标准测试套件无跳过项                                                                             | ✅   |
+| 5   | data directory 不存在                              | 首次连接                                                                               | 仅在已授权的应用作用域中创建目录；返回已解析的逻辑位置用于诊断，不向 renderer 暴露额外文件系统能力                                           | ✅   |
+| 6   | 目录无权限、目录内容不是有效 PGlite data directory | 发起连接                                                                               | 返回稳定、可判别的错误码与原始原因；不创建同名空库，不回退到 memory/OPFS/IndexedDB                                                           | ✅   |
+| 7   | 同一 data directory 已被主进程 host 打开           | 第二个窗口或进程尝试打开同一目录                                                       | 复用主进程中已有的那一个 PGlite 实例，或以可判别错误码拒绝；不并发打开两份实例，也不静默切换到另一份目录                                     | ✅   |
+| 8   | 目录中存在应用未知的普通业务表                     | Aiao 首次连接并初始化系统 schema                                                       | 保留未知表和数据；只创建或迁移 Aiao 自有系统对象，失败时事务回滚                                                                             | ✅   |
+| 9   | 存在未提交事务或在途查询                           | 调用 `disconnect()` 或关闭窗口                                                         | 停止接受新任务，等待或回滚在途工作，刷新持久化数据并关闭句柄；随后可重命名该目录                                                             | ✅   |
+| 10  | 构建打包后的 Electron 应用                         | 在 macOS、Windows、Linux CI 中运行桌面持久化 smoke test                                | 三平台均通过；测试使用真实临时目录而非 mock 或浏览器存储                                                                                     | ✅   |
+| 11  | PGlite host 与 renderer 编译自不同协议版本         | 发起连接                                                                               | 连接失败并报可判别的错误码；不建目录、不按旧协议降级解释载荷                                                                                 | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
 ### 验收证据
 
-| AC        | 证据                                                                                                                                                                                                                                                                                            |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 / 8 / 9 | [`packages/rxdb-adapter-electron/src/__tests__/pglite-data-directory.spec.ts`](../../../packages/rxdb-adapter-electron/src/__tests__/pglite-data-directory.spec.ts) — 真实临时目录，「重启」由 `closeAll()` + 新建 host 建模                                                                    |
-| 2         | [`pglite-transaction-contract.spec.ts`](../../../packages/rxdb-adapter-electron/src/__tests__/pglite-transaction-contract.spec.ts) 的隔离契约（11 条）+ [`electron-pglite-host.spec.ts`](../../../packages/rxdb-adapter-electron/src/__tests__/electron-pglite-host.spec.ts) 的 commit/rollback |
-| 3         | `electron-pglite-host.spec.ts` 的 `releaseOwner` 用例（按 `webContents.id` 清场，悬挂事务回滚）                                                                                                                                                                                                 |
-| 4         | [`pglite-encrypted.spec.ts`](../../../packages/rxdb-adapter-electron/src/__tests__/pglite-encrypted.spec.ts) 52 条 + `pglite-transaction-contract.spec.ts` 11 条：与浏览器档位**同一批套件、同一份断言**，只换工厂，零跳过项                                                                    |
-| 5 / 7     | `electron-pglite-host.spec.ts`：`pg.open` 只回逻辑位置、同一目录单实例复用                                                                                                                                                                                                                      |
-| 6         | [`pglite-open-failure.spec.ts`](../../../packages/rxdb-adapter-electron/src/__tests__/pglite-open-failure.spec.ts)：`open_failed` 可判别、失败实例被逐出（修好可重试）、renderer 侧不回退内存库、越界目录名构造期即拒                                                                           |
-| 11        | `electron-pglite-host.spec.ts` 的协议版本握手用例（握手失败不建目录）                                                                                                                                                                                                                           |
+| AC        | 证据                                                                                                                                                                                                                                                                                        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 / 8 / 9 | [`packages/rx-adapter-electron/src/__tests__/pglite-data-directory.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/pglite-data-directory.spec.ts) — 真实临时目录，「重启」由 `closeAll()` + 新建 host 建模                                                                    |
+| 2         | [`pglite-transaction-contract.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/pglite-transaction-contract.spec.ts) 的隔离契约（11 条）+ [`electron-pglite-host.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/electron-pglite-host.spec.ts) 的 commit/rollback |
+| 3         | `electron-pglite-host.spec.ts` 的 `releaseOwner` 用例（按 `webContents.id` 清场，悬挂事务回滚）                                                                                                                                                                                             |
+| 4         | [`pglite-encrypted.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/pglite-encrypted.spec.ts) 52 条 + `pglite-transaction-contract.spec.ts` 11 条：与浏览器档位**同一批套件、同一份断言**，只换工厂，零跳过项                                                                  |
+| 5 / 7     | `electron-pglite-host.spec.ts`：`pg.open` 只回逻辑位置、同一目录单实例复用                                                                                                                                                                                                                  |
+| 6         | [`pglite-open-failure.spec.ts`](../../../packages/rx-adapter-electron/src/__tests__/pglite-open-failure.spec.ts)：`open_failed` 可判别、失败实例被逐出（修好可重试）、renderer 侧不回退内存库、越界目录名构造期即拒                                                                         |
+| 11        | `electron-pglite-host.spec.ts` 的协议版本握手用例（握手失败不建目录）                                                                                                                                                                                                                       |
 
-AC#4 的变更行解码由 `packages/rxdb-adapter-pglite/src/system/change-row.ts` 统一承担，
+AC#4 的变更行解码由 `packages/rx-adapter-pglite/src/system/change-row.ts` 统一承担，
 两条 hydrate 路径共用。`transaction_pglite_result.change-row.spec.ts` 验证 `UPDATE ... RETURNING *`
 写回不会把已解码的变更实体覆盖为原始列值，桌面与浏览器消费同一解码合同。
 
@@ -107,9 +107,9 @@ AC#4 的变更行解码由 `packages/rxdb-adapter-pglite/src/system/change-row.t
 PGlite 的 wasm 与 initdb 数据通过暂存步骤和 `asarUnpack` 放在 asar 外，供 Node fs backend 打开。
 
 长期不变量：external 依赖必须声明在 `dependencies`；
-`apps/dev-rxdb-electron/tools/stage-external-dependencies.mjs` 的搬运清单、manifest 生产依赖与 esbuild 的
+`apps/dev-rx-electron/tools/stage-external-dependencies.mjs` 的搬运清单、manifest 生产依赖与 esbuild 的
 `external` 必须一致，由 `src-electron/desktop-sqlite-bridge.spec.ts` 固定。
-三平台通过的交付证据见 [Release Desktop run 33476341615](https://github.com/aiao-io/rxdb/actions/runs/33476341615)，
+三平台通过的交付证据见 [Release Desktop run 33476341615](https://github.com/aiao-io/rx/actions/runs/33476341615)，
 持续复验入口与约束见 [roadmap 排期约束](../../roadmap.md#排期约束)。
 
 AC#11 的版本握手必须无副作用，在 `open` 之前完成协商；失败时不建库、不登记会话、不调用路径解析器。
@@ -135,8 +135,8 @@ AC#2 是本故事最大的未知量，两种候选：
 （`contextIsolation: true` + `sandbox: true`，与生产 preload 同一条边界），共用**同一个** PGlite 实例与
 真实 `dataDir`，没有任何 mock IPC：
 
-- 原型与探针：[`apps/dev-rxdb-electron/tools/pglite-tx-experiment/`](../../../apps/dev-rxdb-electron/tools/pglite-tx-experiment/)
-- 对照断言：[`apps/dev-rxdb-electron-e2e/src/pglite-tx-experiment.spec.ts`](../../../apps/dev-rxdb-electron-e2e/src/pglite-tx-experiment.spec.ts)
+- 原型与探针：[`apps/dev-rx-electron/tools/pglite-tx-experiment/`](../../../apps/dev-rx-electron/tools/pglite-tx-experiment/)
+- 对照断言：[`apps/dev-rx-electron-e2e/src/pglite-tx-experiment.spec.ts`](../../../apps/dev-rx-electron-e2e/src/pglite-tx-experiment.spec.ts)
 
 关键实验条件是**两案的事务体来自同一份源码**（`scenarios.mjs`）：方案 A 把它注入渲染进程、按语句拆成
 多次 invoke，方案 B 直接 `import` 后整体在主进程执行。SQL 逐字相同，所有差异都只能归因于
@@ -195,11 +195,11 @@ bigint、binary 与 JSONB 跨 `structuredClone` / IPC 序列化的行为必须�
 [US-207「已落定的决策：`ADAPTER_NAME` 分裂」](./US-207-desktop-local-database.md#已落定的决策adapter_name-分裂)。
 
 本故事拿到独立名字而不是复用 `sqlite-electron`，理由和当初把本故事从 US-207 拆出来的理由是同一个：
-**引擎不同，事务模型不同**。`rxdb.config.sync.local.adapter` 是写进配置、会被诊断日志和错误信息引用的
+**引擎不同，事务模型不同**。`rx.config.sync.local.adapter` 是写进配置、会被诊断日志和错误信息引用的
 用户可见字符串，让它同时指代「Electron 里的 SQLite」和「Electron 里的 PGlite」，等于把 AC#2 那条
 「协议无法保证事务语义时必须失败并报告能力缺失」的错误信息指向一个无法定位到具体引擎的名字。
 
-常量在 `packages/rxdb-adapter-electron/src/pglite/pglite-adapter.interface.ts`（`ADAPTER_NAME = 'pglite-electron'`）；
+常量在 `packages/rx-adapter-electron/src/pglite/pglite-adapter.interface.ts`（`ADAPTER_NAME = 'pglite-electron'`）；
 改名动作归 [US-207 E3](./US-207-desktop-local-database.md#包边界重整)。
 
 ### 依赖
@@ -210,12 +210,12 @@ bigint、binary 与 JSONB 跨 `structuredClone` / IPC 序列化的行为必须�
 
 ## 实现文件
 
-- `packages/rxdb-adapter-pglite/src/` — 可代理的事务与事件契约（`change-pipeline.ts` 等）
-- `packages/rxdb-adapter-electron/` — Electron PGlite renderer client（`./pglite` 子路径）与主进程 host（`./pglite-host` 子路径）
-- `packages/rxdb-adapter-sqlite-core/src/desktop/desktop-pglite-protocol.ts` — PGlite 单独一套线协议，与 SQLite 的 host protocol 并列，两套解析器互不接受对方的 `kind`
-- `apps/dev-rxdb-electron/src-electron/` — PGlite 主进程 host、目录解析与 IPC 校验
-- `apps/dev-rxdb-electron/src/app/` — renderer 接入示例与连接状态
-- `apps/dev-rxdb-electron-e2e/` — 打包应用的真实目录持久化测试
+- `packages/rx-adapter-pglite/src/` — 可代理的事务与事件契约（`change-pipeline.ts` 等）
+- `packages/rx-adapter-electron/` — Electron PGlite renderer client（`./pglite` 子路径）与主进程 host（`./pglite-host` 子路径）
+- `packages/rx-adapter-sqlite-core/src/desktop/desktop-pglite-protocol.ts` — PGlite 单独一套线协议，与 SQLite 的 host protocol 并列，两套解析器互不接受对方的 `kind`
+- `apps/dev-rx-electron/src-electron/` — PGlite 主进程 host、目录解析与 IPC 校验
+- `apps/dev-rx-electron/src/app/` — renderer 接入示例与连接状态
+- `apps/dev-rx-electron-e2e/` — 打包应用的真实目录持久化测试
 - `requirements/api-baseline/` — 新增公开桌面 PGlite API 基线
 
 ## References

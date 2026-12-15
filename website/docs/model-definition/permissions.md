@@ -6,7 +6,7 @@
 - `'system'`：只留给系统写，用户经公开写入口写会被当场拒绝并指名实体与操作
 - `{ requires: '<权限名>' }`：按这一行所属的作用域判定，调用者在那个作用域上要有这项成员权限，见[按作用域的成员权限](#scoped-member-permissions)
 
-同一份声明同时驱动两件事：写入口的快速失败（抛 `PermissionDeniedError`），以及实体管理界面（Angular / React / Vue 的 `EntityList`）的新增、编辑、删除入口显隐。权限声明在 `@aiao/rxdb` 核心包里，不需要额外安装。
+同一份声明同时驱动两件事：写入口的快速失败（抛 `PermissionDeniedError`），以及实体管理界面（Angular / React / Vue 的 `EntityList`）的新增、编辑、删除入口显隐。权限声明在 `@aiao/rx` 核心包里，不需要额外安装。
 
 :::warning 这是快速失败，不是防御边界
 权限判定只设在公开写入口（门面 `Repository` 与 `EntityManager`）。适配器 / 执行器层的写不判定——同步拉取、迁移、历史回放、工作树物化都走那一层。所以「没报错」不代表「拦住了」；要真正的不可变需要 SQL 触发器兜底，那超出了本模型的语义。
@@ -24,7 +24,7 @@
 
 ## 声明方式
 
-权限类型来自 `@aiao/rxdb`：
+权限类型来自 `@aiao/rx`：
 
 ```ts
 type EntityOperation = 'create' | 'update' | 'delete';
@@ -44,7 +44,7 @@ interface EntityPermissionOptions {
 在 `@Entity` 装饰器的 `permissions` 键上声明：
 
 ```ts
-import { Entity, EntityBase } from '@aiao/rxdb';
+import { Entity, EntityBase } from '@aiao/rx';
 
 @Entity({
   name: 'ExchangeRate',
@@ -85,17 +85,17 @@ export class ExchangeRate extends EntityBase {}
 
 系统表是「15 张表各自显式声明」：核心 5 张 + working-tree 插件贡献 10 张，每张都在自己的 `@Entity` 上写着 `permissions: SYSTEM_ENTITY_PERMISSIONS`（即三操作都为 `'system'`）。
 
-核心 5 张（`packages/rxdb/src/system/`、`packages/rxdb/src/grants/`）：
+核心 5 张（`packages/rx/src/system/`、`packages/rx/src/grants/`）：
 
-| 实体             | 说明                                           |
-| ---------------- | ---------------------------------------------- |
-| `RxDBBranch`     | 分支表                                         |
-| `RxDBChange`     | 变更日志表                                     |
-| `RxDBMigration`  | 迁移登记表                                     |
-| `RxDBSync`       | 同步水位表                                     |
-| `RxDBGrantState` | 授权快照（单行，见下文「按作用域的成员权限」） |
+| 实体               | 说明                                           |
+| ------------------ | ---------------------------------------------- |
+| `AiaoRxBranch`     | 分支表                                         |
+| `AiaoRxChange`     | 变更日志表                                     |
+| `AiaoRxMigration`  | 迁移登记表                                     |
+| `AiaoRxSync`       | 同步水位表                                     |
+| `AiaoRxGrantState` | 授权快照（单行，见下文「按作用域的成员权限」） |
 
-working-tree 贡献 10 张（`@aiao/rxdb-plugin-working-tree`）：
+working-tree 贡献 10 张（`@aiao/rx-plugin-working-tree`）：
 
 | 实体                              |
 | --------------------------------- |
@@ -110,7 +110,7 @@ working-tree 贡献 10 张（`@aiao/rxdb-plugin-working-tree`）：
 | `WorkingTreeMaterializationPage`  |
 | `WorkingTreeRestoreSession`       |
 
-`RxDB.init()` 会在插件安装之后、`schemaManager.init()` 之前，按实例清单 `rxdb.systemEntities` 逐表断言三操作都声明为 `'system'`。插件贡献的系统表漏声明（或任一操作不是 `'system'`）会在初始化时抛错，消息点名每张表与它缺的操作。
+`AiaoRx.init()` 会在插件安装之后、`schemaManager.init()` 之前，按实例清单 `rx.systemEntities` 逐表断言三操作都声明为 `'system'`。插件贡献的系统表漏声明（或任一操作不是 `'system'`）会在初始化时抛错，消息点名每张表与它缺的操作。
 
 系统表靠**显式声明**而不是「是系统表就自动收紧」：UI 的隐藏、门面的拦截读的都是同一份声明，自动收紧会让插件作者看不出自己的表受什么约束、漏声明时静默裸奔。声明完整的系统表在实体管理界面里整表只读：无「+ 新增」、无「删除」、每一行都只读，「查看」以 view 模式打开详情。
 
@@ -132,10 +132,10 @@ working-tree 贡献 10 张（`@aiao/rxdb-plugin-working-tree`）：
 
 ### PermissionDeniedError
 
-`PermissionDeniedError` 是 `RxDBError` 的子类，带只读的违规清单：
+`PermissionDeniedError` 是 `AiaoRxError` 的子类，带只读的违规清单：
 
 ```ts
-class PermissionDeniedError extends RxDBError {
+class PermissionDeniedError extends AiaoRxError {
   readonly violations: readonly PermissionViolation[];
 }
 
@@ -166,8 +166,8 @@ try {
 
 以下写入属于适配器 / 执行器层（系统写通道），不经过权限判定：
 
-- `rxdb.getAdapter()`、`localAdapter$` / `remoteAdapter$` 拿到的适配器，其 `mutations()` / `saveMany()` / `removeMany()` / `transaction()` 执行器 / `rawQuery()`
-- 投影改写：`rxdb.switchBranch()`、undo/redo、合并、拉取——它们重放的是已经发生过的写
+- `rx.getAdapter()`、`localAdapter$` / `remoteAdapter$` 拿到的适配器，其 `mutations()` / `saveMany()` / `removeMany()` / `transaction()` 执行器 / `rawQuery()`
+- 投影改写：`rx.switchBranch()`、undo/redo、合并、拉取——它们重放的是已经发生过的写
 - 外键级联（在 SQL 层执行）
 - 图插件的 `addEdge()` / `removeEdge()`（写自动生成的边实体）
 
@@ -177,15 +177,15 @@ try {
 
 ## 三框架入口派生
 
-实体管理界面的入口显隐统一由 `@aiao/rxdb-model` 的 `deriveEntityCapabilities()` 从元数据派生：
+实体管理界面的入口显隐统一由 `@aiao/rx-model` 的 `deriveEntityCapabilities()` 从元数据派生：
 
 ```ts
-import { getEntityMetadata } from '@aiao/rxdb';
-import { deriveEntityCapabilities } from '@aiao/rxdb-model';
+import { getEntityMetadata } from '@aiao/rx';
+import { deriveEntityCapabilities } from '@aiao/rx-model';
 
 const { canCreate, canEdit, canDelete } = deriveEntityCapabilities(getEntityMetadata(Invoice), {
-  readOnly: rxdb.readOnly,
-  grants: rxdb.grants.snapshot
+  readOnly: rx.readOnly,
+  grants: rx.grants.snapshot
 });
 ```
 
@@ -201,9 +201,9 @@ const { canCreate, canEdit, canDelete } = deriveEntityCapabilities(getEntityMeta
 
 三框架的 `EntityList` 走同一条派生路径：
 
-- Angular：`@aiao/rxdb-model-angular` 的 `rxdb-entity-list` 组件
-- React：`@aiao/rxdb-model-react` 的 `EntityList` 组件
-- Vue：`@aiao/rxdb-model-vue` 的 `EntityList` 组件
+- Angular：`@aiao/rx-model-angular` 的 `rx-entity-list` 组件
+- React：`@aiao/rx-model-react` 的 `EntityList` 组件
+- Vue：`@aiao/rx-model-vue` 的 `EntityList` 组件
 
 详情对话框的关系 Tab 内嵌的就是 `EntityList`，被关联实体走同一派生，不需要为关系 Tab 单独配置。
 
@@ -220,7 +220,7 @@ const { canCreate, canEdit, canDelete } = deriveEntityCapabilities(getEntityMeta
 ### 声明作用域与所需权限
 
 ```ts
-import { Entity, EntityBase, PropertyType } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType } from '@aiao/rx';
 
 @Entity({
   name: 'CatalogItem',
@@ -245,14 +245,14 @@ export class CatalogItem extends EntityBase {}
 - 规则形式要求声明了 `access.scope`；`access` 与规则都按就近继承，`access` 整份就近（子类声明了就整体覆盖）。
 - 只支持本地主端：实体生效的同步配置是 remote-only 或 `SyncType.QueryCache` 时初始化报错——判定要读本地事务里的持久化前像。图插件的 `@GraphEntity` 也不支持（`addEdge()` 不经门面写入口）。
 
-声明写错（属性不存在、可空、类型不对，规则缺 `access`、`requires` 为空串、有未知键……）都在 `RxDB.init()` 报错，消息指出实体、键与原因。
+声明写错（属性不存在、可空、类型不对，规则缺 `access`、`requires` 为空串、有未知键……）都在 `AiaoRx.init()` 报错，消息指出实体、键与原因。
 
 ### 整库一个作用域 {/* #database-scope */}
 
 按团队、租户或项目分库时，库里每一行都属于同一个作用域，实体上没有承载作用域的列（例如每个「用户 × 团队 × 应用」一个本地库）。这时实体声明 `access: { scope: 'database' }`，打开库时在实例上给出作用域键：
 
 ```ts
-import { Entity, EntityBase, PropertyType, RxDB, SyncType } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType, AiaoRx, SyncType } from '@aiao/rx';
 
 @Entity({
   name: 'Asset',
@@ -266,7 +266,7 @@ import { Entity, EntityBase, PropertyType, RxDB, SyncType } from '@aiao/rxdb';
 })
 export class Asset extends EntityBase {}
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName,
   access: { scope: `team:${teamId}` },
   entities: [Asset],
@@ -274,11 +274,11 @@ const rxdb = new RxDB({
 });
 ```
 
-- **作用域键由实例给**：`RxDBOptions.access.scope` 是非空字符串，构造时校验并取自有副本，之后不随运行时改变，换作用域就是换库；`rxdb.grants.databaseScope` 读得到它。
+- **作用域键由实例给**：`AiaoRxOptions.access.scope` 是非空字符串，构造时校验并取自有副本，之后不随运行时改变，换作用域就是换库；`rx.grants.databaseScope` 读得到它。
 - **判定不读前像**：create / update / delete 都按这一个键查快照，作用域不随行变化，update 与 delete 不读前像。快照未取到一律拒绝，批量任一行被拒整次拒绝，违规清单的形状与按属性的一样，`scope` 是本库的作用域键。
 - **两种写法二选一**：`access.scope` 只有一个键，写 `'database'` 或 `{ property, prefix }`；同一个实例里不同实体可以各用一种。同样只支持本地主端。
-- **配置错误在 `RxDB.init()` 报出**：实体取库级作用域而实例没给 `access.scope`、`scope` 写成别的字符串，消息指出实体与缺的配置；`access.scope` 为空串在构造时就报错。
-- **授权来源不变**：远端报告授权时来自远端（Supabase 的 `rxdb_caller_grants()` 返回 `team:<teamId>` 这一行即可），否则由应用 `rxdb.grants.set()` 设入。库里的数据不走日志同步、只要身份与授权时，见 Supabase 适配器的[只接身份与授权](../adapters/supabase.md#只接身份与授权)。
+- **配置错误在 `AiaoRx.init()` 报出**：实体取库级作用域而实例没给 `access.scope`、`scope` 写成别的字符串，消息指出实体与缺的配置；`access.scope` 为空串在构造时就报错。
+- **授权来源不变**：远端报告授权时来自远端（Supabase 的 `rx_caller_grants()` 返回 `team:<teamId>` 这一行即可），否则由应用 `rx.grants.set()` 设入。库里的数据不走日志同步、只要身份与授权时，见 Supabase 适配器的[只接身份与授权](../adapters/supabase.md#只接身份与授权)。
 
 ### 判定
 
@@ -308,7 +308,7 @@ interface PermissionRuleViolation extends PermissionViolation {
 ```
 
 ```ts
-import { isPermissionRuleViolation, PermissionDeniedError } from '@aiao/rxdb';
+import { isPermissionRuleViolation, PermissionDeniedError } from '@aiao/rx';
 
 try {
   await item.save();
@@ -324,29 +324,29 @@ try {
 
 ### 授权快照
 
-调用者在各作用域上有哪些权限，由实例的授权快照 `rxdb.grants` 说明：
+调用者在各作用域上有哪些权限，由实例的授权快照 `rx.grants` 说明：
 
 ```ts
-const snapshot = rxdb.grants.snapshot; // RxDBGrantSnapshot
+const snapshot = rx.grants.snapshot; // AiaoRxGrantSnapshot
 snapshot.status; // 'unknown'（还没取到）| 'known'
 snapshot.has('tenant:xinghe', 'edit'); // 未取到时恒为 false
-rxdb.grants.snapshot$.subscribe(render); // 订阅时先交出当前值，之后只在内容变化时发出
+rx.grants.snapshot$.subscribe(render); // 订阅时先交出当前值，之后只在内容变化时发出
 ```
 
 快照有两种来源，一个实例只认一个：
 
-| 来源     | 什么时候                                                                       | 怎么更新                                                                                     |
-| -------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| 远端     | 有实体声明了作用域，且远端适配器报告授权（Supabase 读 `rxdb_caller_grants()`） | 远端连接时、同步每一轮进门时、调 `rxdb.grants.refresh()` 时各问一次远端；应用调 `set()` 被拒 |
-| 应用设入 | 其余情况：没有远端、远端不报告授权                                             | `await rxdb.grants.set([{ scope: 'tenant:a', permissions: ['read', 'edit'] }])`              |
+| 来源     | 什么时候                                                                     | 怎么更新                                                                                   |
+| -------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 远端     | 有实体声明了作用域，且远端适配器报告授权（Supabase 读 `rx_caller_grants()`） | 远端连接时、同步每一轮进门时、调 `rx.grants.refresh()` 时各问一次远端；应用调 `set()` 被拒 |
+| 应用设入 | 其余情况：没有远端、远端不报告授权                                           | `await rx.grants.set([{ scope: 'tenant:a', permissions: ['read', 'edit'] }])`              |
 
-问远端之前先核对调用者身份（声明了 `RxDBOptions.identity` 时）：授权是要落进这个身份的库的数据。没有实体声明作用域时，远端一次都不问，没部署授权函数的旧服务端照常可用。
+问远端之前先核对调用者身份（声明了 `AiaoRxOptions.identity` 时）：授权是要落进这个身份的库的数据。没有实体声明作用域时，远端一次都不问，没部署授权函数的旧服务端照常可用。
 
-快照写进本地库的系统表 `rxdb_grant_state`：本地库按身份分库，换身份就是换库，快照不跨库；离线关库重开，`connect()` 读回上次的快照，照样按它判定。远端在本地库之前连上时，那一次只发布、不落库，下一次刷新再落库。快照是每个实例自己的，一个标签页刷新不会推到别的标签页。
+快照写进本地库的系统表 `rx_grant_state`：本地库按身份分库，换身份就是换库，快照不跨库；离线关库重开，`connect()` 读回上次的快照，照样按它判定。远端在本地库之前连上时，那一次只发布、不落库，下一次刷新再落库。快照是每个实例自己的，一个标签页刷新不会推到别的标签页。
 
 ### 界面按行派生
 
-三框架的 `EntityList` 订阅 `rxdb.grants.snapshot$`，规则形式的入口随快照即时重算，不用刷新页面：
+三框架的 `EntityList` 订阅 `rx.grants.snapshot$`，规则形式的入口随快照即时重算，不用刷新页面：
 
 | 入口         | 什么时候出                                                                                                                                                            |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -360,9 +360,9 @@ rxdb.grants.snapshot$.subscribe(render); // 订阅时先交出当前值，之后
 自己拼界面时用同一套派生：
 
 ```ts
-import { deriveCreateCapability, deriveRowCapabilities, deriveWriteBlockedReason } from '@aiao/rxdb-model';
+import { deriveCreateCapability, deriveRowCapabilities, deriveWriteBlockedReason } from '@aiao/rx-model';
 
-const context = { readOnly: rxdb.readOnly, grants: rxdb.grants.snapshot, databaseScope: rxdb.grants.databaseScope };
+const context = { readOnly: rx.readOnly, grants: rx.grants.snapshot, databaseScope: rx.grants.databaseScope };
 const { canEdit, canDelete, editReason } = deriveRowCapabilities(metadata, row, context);
 // 不能时的原因：'read-only-instance' | 'system' | 'grants-unknown' | 'missing-permission'
 const blocked = deriveWriteBlockedReason(metadata, context); // 'read-only-instance' | 'grants-unknown' | undefined
@@ -371,7 +371,7 @@ const tenants = allTenants.filter(t => deriveCreateCapability(metadata, { tenant
 ```
 
 - 不传 `grants` 与快照未取到一样，规则形式一律关闭。直接调 `buildEditableColumns()` 的应用要传 `grants`，并在快照变化时重建列，否则规则形式的行不出「删除」。
-- 取库级作用域的实体要传 `databaseScope`（`rxdb.grants.databaseScope`），否则按缺权限关闭；`buildEditableColumns()` 同样收它。实体级、按行与新建都看这一个键，别的团队有 `edit` 不会让本库开入口。
+- 取库级作用域的实体要传 `databaseScope`（`rx.grants.databaseScope`），否则按缺权限关闭；`buildEditableColumns()` 同样收它。实体级、按行与新建都看这一个键，别的团队有 `edit` 不会让本库开入口。
 - 按行派生看的是这一行**此刻**的值，写入口按持久化前像判定，保存之后两者一致。界面只是快速反馈，被拒以写入口为准（`PermissionDeniedError`，见[违规清单](#违规清单)）。
 - `EntityList` 没有批量删除入口；`removeMany()` / `mutations()` 的整批拒绝见[判定](#判定)。
 
@@ -380,7 +380,7 @@ const tenants = allTenants.filter(t => deriveCreateCapability(metadata, { tenant
 本机判定用的是**上一次取到的快照**：
 
 - **离线**：远端连接时连不上远端，沿用上次的快照，连接照常完成；远端没部署授权函数这类配置错误则让连接失败（Supabase 报 `SupabaseConfigError`，点名函数与部署文档）。
-- **降权窗口**：远端刚把某人从管理员降为员工，本机在下一次刷新（下一轮同步、或应用调 `refresh()`）之前还按旧快照放行。这期间写下的修改推送时由服务端拒绝，按逐实体回执对齐本机（见[被拒的推送](../plugins/rxdb-plugin-sync/README.md#被拒的推送)）；同步刷新快照之后，本机写当场被拒。
+- **降权窗口**：远端刚把某人从管理员降为员工，本机在下一次刷新（下一轮同步、或应用调 `refresh()`）之前还按旧快照放行。这期间写下的修改推送时由服务端拒绝，按逐实体回执对齐本机（见[被拒的推送](../plugins/rx-plugin-sync/README.md#被拒的推送)）；同步刷新快照之后，本机写当场被拒。
 
 :::warning 快速失败，不是安全边界
 本机判定只是让越权的写当场失败、不留一条注定被拒的待推修改。它挡不住直接改本地库、走适配器 / 执行器层的写；真正的边界只在服务端的 RLS。
@@ -390,9 +390,9 @@ const tenants = allTenants.filter(t => deriveCreateCapability(metadata, { tenant
 
 本机判定与服务端裁决要说同一件事，三处要对齐：
 
-1. **作用域键一致**：实体的 `access.scope`（`property: 'tenantId', prefix: 'tenant:'`）拼出的键，与写策略里的 `'tenant:' || tenant_id`、`rxdb_caller_grants()` 返回的 `scope` 是同一个字符串；整库一个作用域时是实例的 `access.scope`。
-2. **所需权限一致**：规则的 `requires: 'edit'` 与写策略判的权限相同（Supabase 参考实现：`= ANY((SELECT public.rxdb_caller_scopes('edit'))::text[])`）。
-3. **同一份授权**：快照来自 `rxdb_caller_grants()`，写策略经 `rxdb_caller_scopes()` 读的也是它，成员表改了，下一次请求两边一起变。
+1. **作用域键一致**：实体的 `access.scope`（`property: 'tenantId', prefix: 'tenant:'`）拼出的键，与写策略里的 `'tenant:' || tenant_id`、`rx_caller_grants()` 返回的 `scope` 是同一个字符串；整库一个作用域时是实例的 `access.scope`。
+2. **所需权限一致**：规则的 `requires: 'edit'` 与写策略判的权限相同（Supabase 参考实现：`= ANY((SELECT public.rx_caller_scopes('edit'))::text[])`）。
+3. **同一份授权**：快照来自 `rx_caller_grants()`，写策略经 `rx_caller_scopes()` 读的也是它，成员表改了，下一次请求两边一起变。
 
 Supabase 的参考 SQL、写策略与升级步骤见[配置成员权限](../adapters/supabase.md#配置成员权限)与[迁移说明](../migration/supabase-member-permissions.md)。
 

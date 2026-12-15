@@ -1,6 +1,6 @@
 ---
 id: US-231
-title: dev-rxdb-supabase 三页交互统一：撤销、重做与操作历史同一位置、作用域写在控件上
+title: dev-rx-supabase 三页交互统一：撤销、重做与操作历史同一位置、作用域写在控件上
 status: Done
 priority: Medium
 epic: epic-016-local-change-workbench
@@ -11,7 +11,7 @@ tags: [adapter, supabase, undo-redo, history, demo, ux, e2e]
 
 <!--
 INVEST 检查清单:
-- [x] Independent (独立): 阶段 A 只动 dev-rxdb-supabase 与它的 e2e；阶段 B 以 US-316、US-318 为前置
+- [x] Independent (独立): 阶段 A 只动 dev-rx-supabase 与它的 e2e；阶段 B 以 US-316、US-318 为前置
 - [x] Negotiable (可协商): 面板的视觉细节留待实现时定；页面登记的方式与作用域规则已定
 - [x] Valuable (有价值): 三页三套撤销写法，订单页根本没有撤销；没有快捷键；页面骨架与写入反馈各写各的
 - [x] Estimable (可估算): 页面登记撤销 / 重做 + 快捷键 + 操作历史面板 + 三页骨架 + e2e 改锚点
@@ -36,8 +36,8 @@ INVEST 检查清单:
 
 订单页不能照抄前两页，dev 栈实测有两处挡着：
 
-- 写入跨实体。新建客户带证件时 [`#saveCustomerWithIdCard`](../../../apps/dev-rxdb-supabase/src/app/orders/orders.page.ts) 的 `saveMany`
-  记成一个含客户与证件的事务，单仓库作用域撤到它时 [`selectScopedHistories`](../../../packages/rxdb-plugin-history/src/scope-selection.ts)
+- 写入跨实体。新建客户带证件时 [`#saveCustomerWithIdCard`](../../../apps/dev-rx-supabase/src/app/orders/orders.page.ts) 的 `saveMany`
+  记成一个含客户与证件的事务，单仓库作用域撤到它时 [`selectScopedHistories`](../../../packages/rx-plugin-history/src/scope-selection.ts)
   把它归进 `crossScope`；给订单项挂分类只记关联表一条，不在任何手写实体的作用域里。「几个仓库合起来」的作用域由
   [US-316](../collaboration/US-316-multi-repository-history-scope.md) 提供。
 - 删除带证件的客户，级联删掉的行各自是独立的历史项，撤销第一步就以 `FOREIGN KEY constraint failed` 失败。级联与源删除同一个事务由
@@ -66,7 +66,7 @@ INVEST 检查清单:
 
 ### Out of Scope
 
-- 改共享模块的 `HistorySidebarComponent`：dev-rxdb-angular 的树菜单、文件管理器等页面在用；supabase 应用另写面板。
+- 改共享模块的 `HistorySidebarComponent`：dev-rx-angular 的树菜单、文件管理器等页面在用；supabase 应用另写面板。
 - 统一三页的编辑方式（Todo 双击行内编辑、商品对话框编辑、订单只有新建与删除）：领域不同，不强求一致。
 - 在操作历史里点某一条、一次撤销到那里（`undo(step)`）：先做单步，有需求时另开编号。
 - 「待推送」标记：随 US-230 阶段 C。
@@ -101,15 +101,15 @@ INVEST 检查清单:
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据（单测：`pnpm nx test dev-rxdb-supabase`；远端 e2e：按 README 起栈后 `pnpm nx run dev-rxdb-supabase-e2e:e2e-remote`）：
+验收证据（单测：`pnpm nx test dev-rx-supabase`；远端 e2e：按 README 起栈后 `pnpm nx run dev-rx-supabase-e2e:e2e-remote`）：
 
-- AC#1、#10：`apps/dev-rxdb-supabase-e2e/src/workbench.spec.ts` 的「三页的顶栏一样、内容同宽、操作历史在左侧默认开着」；`app-header.spec.ts`；订单页的写入失败位置见 `orders/orders.page.spec.ts`「写入失败的原因显示在发起写入的那张卡片里」。
+- AC#1、#10：`apps/dev-rx-supabase-e2e/src/workbench.spec.ts` 的「三页的顶栏一样、内容同宽、操作历史在左侧默认开着」；`app-header.spec.ts`；订单页的写入失败位置见 `orders/orders.page.spec.ts`「写入失败的原因显示在发起写入的那张卡片里」。
 - AC#2、#4：`workbench.spec.ts` 的「撤销只撤本页；输入框里的 ⌘/Ctrl+Z 只撤文字」；`page-workbench.spec.ts`（快捷键与可编辑目标）。
-- AC#3、#5、#6：`apps/dev-rxdb-supabase-e2e/src/catalog-local-writes.spec.ts`（快捷键、推送后与访客的不可用原因）；`history-actions.spec.ts`、`catalog/catalog.page.spec.ts`。
+- AC#3、#5、#6：`apps/dev-rx-supabase-e2e/src/catalog-local-writes.spec.ts`（快捷键、推送后与访客的不可用原因）；`history-actions.spec.ts`、`catalog/catalog.page.spec.ts`。
 - AC#7、#8：`operation-history-panel.spec.ts`、`field-diff.spec.ts`、`history-describe.spec.ts`。
 - AC#9：`side-panel.spec.ts`（右侧同一时刻只开一个、关掉后焦点回到开关）、`history-column.spec.ts`（左侧一栏的开合与焦点）。
 - AC#11：`workbench.spec.ts` 的 375px 用例。
-- AC#12～#15：`apps/dev-rxdb-supabase-e2e/src/orders-sync.spec.ts` 的「US-231 AC#12～#14」用例；作用域与级联撤销的语义另由 US-316、US-318 的单测与 PGlite 用例守。
+- AC#12～#15：`apps/dev-rx-supabase-e2e/src/orders-sync.spec.ts` 的「US-231 AC#12～#14」用例；作用域与级联撤销的语义另由 US-316、US-318 的单测与 PGlite 用例守。
 
 ## 技术笔记
 
@@ -123,14 +123,14 @@ INVEST 检查清单:
 
 ## 实现文件
 
-- `apps/dev-rxdb-supabase/src/app/page-workbench.ts`（新，与 US-230 共用，先落地的一方建）— 页面登记与快捷键
-- `apps/dev-rxdb-supabase/src/app/app-header.ts` — 按登记渲染编辑组
-- `apps/dev-rxdb-supabase/src/app/operation-history-panel.ts`（新）— 操作历史视图
-- `apps/dev-rxdb-supabase/src/app/side-panel.ts`（新，或随 US-232 / US-230 先建）— 右侧面板壳
-- `apps/dev-rxdb-supabase/src/app/history-column.ts`、`panel-frame.ts`（新）— 左侧的操作历史一栏；两侧面板共用的框（标题、关闭、Esc 与窄屏遮罩）
-- `apps/dev-rxdb-supabase/src/app/todo/todo.page.ts`、`todo.page.html`、`catalog/catalog-synced-panel.ts`、`catalog/catalog-local-writes.ts`、`orders/orders.page.ts` — 移除页面内的撤销、重做与历史侧栏，改为登记；统一页面骨架与写入反馈
-- `apps/dev-rxdb-supabase/src/app/history-actions.ts`（新）— 作用域的撤销、重做命令与不可用原因
-- `apps/dev-rxdb-supabase-e2e/src/*.spec.ts` — 撤销、重做改走顶栏；订单撤销用例
+- `apps/dev-rx-supabase/src/app/page-workbench.ts`（新，与 US-230 共用，先落地的一方建）— 页面登记与快捷键
+- `apps/dev-rx-supabase/src/app/app-header.ts` — 按登记渲染编辑组
+- `apps/dev-rx-supabase/src/app/operation-history-panel.ts`（新）— 操作历史视图
+- `apps/dev-rx-supabase/src/app/side-panel.ts`（新，或随 US-232 / US-230 先建）— 右侧面板壳
+- `apps/dev-rx-supabase/src/app/history-column.ts`、`panel-frame.ts`（新）— 左侧的操作历史一栏；两侧面板共用的框（标题、关闭、Esc 与窄屏遮罩）
+- `apps/dev-rx-supabase/src/app/todo/todo.page.ts`、`todo.page.html`、`catalog/catalog-synced-panel.ts`、`catalog/catalog-local-writes.ts`、`orders/orders.page.ts` — 移除页面内的撤销、重做与历史侧栏，改为登记；统一页面骨架与写入反馈
+- `apps/dev-rx-supabase/src/app/history-actions.ts`（新）— 作用域的撤销、重做命令与不可用原因
+- `apps/dev-rx-supabase-e2e/src/*.spec.ts` — 撤销、重做改走顶栏；订单撤销用例
 
 ## References
 

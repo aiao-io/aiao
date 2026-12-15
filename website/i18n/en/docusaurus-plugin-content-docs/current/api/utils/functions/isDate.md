@@ -4,52 +4,52 @@
 function isDate(value): value is Date;
 ```
 
-Defined in: [packages/utils/src/types/isDate.ts:25](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/types/isDate.ts#L25)
+Defined in: [utils/src/types/isDate.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/types/isDate.ts#L25)
 
-Checks whether a value is a Date object
-Determined using both instanceof and Object.prototype.toString.call()
+检查值是否为Date对象
+使用instanceof和Object.prototype.toString.call()两种方式进行判断
 
 ## Parameters
 
-| Parameter | Type      | Description        |
-| --------- | --------- | ------------------ |
-| `value`   | `unknown` | The value to check |
+| Parameter | Type      | Description |
+| --------- | --------- | ----------- |
+| `value`   | `unknown` | 要检查的值  |
 
 ## Returns
 
 `value is Date`
 
-Returns true if the value is a Date object, otherwise false
+如果值是Date对象则返回true，否则返回false
 
 ## Examples
 
 ```ts
-isDate(new Date()); // returns true
+isDate(new Date()); // 返回 true
 ```
 
 ```ts
-isDate(new Date('2023-01-01')); // returns true
+isDate(new Date('2023-01-01')); // 返回 true
 ```
 
 ```ts
-isDate('2023-01-01'); // returns false (a string is not a Date object)
+isDate('2023-01-01'); // 返回 false（字符串不是Date对象）
 ```
 
 ```ts
-isDate(null); // returns false (null is not a Date object)
+isDate(null); // 返回 false（null不是Date对象）
 ```
 
 ```ts
-isDate(undefined); // returns false (undefined is not a Date object)
+isDate(undefined); // 返回 false（undefined不是Date对象）
 ```
 
 ```ts
-isDate({}); // returns false (a plain object is not a Date object)
+isDate({}); // 返回 false（普通对象不是Date对象）
 ```
 
 ```ts
-isDate(new Date('invalid date')); // returns true (even an invalid date is a Date object)
-**Note:** the function uses two checks: instanceof and Object.prototype.toString.call()
-**Note:** for an invalid Date, the function still returns true because it is still a Date object
-**Note:** unlike isDateString: this function checks for a Date object, not a date string
+isDate(new Date('invalid date')); // 返回 true（即使是无效日期也是Date对象）
+**注意：** 函数使用两种方式判断：instanceof和Object.prototype.toString.call()
+**注意：** 对于无效日期（Invalid Date），函数仍返回true，因为它仍是Date对象
+**注意：** 与isDateString的区别：此函数检查是否为Date对象，而非日期字符串
 ```

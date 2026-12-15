@@ -39,20 +39,20 @@
 
 import { createHash } from 'node:crypto';
 
-import type { UUID } from '@aiao/rxdb';
-import { RxDB, SyncType } from '@aiao/rxdb';
-import { RxDBAdapterPGlite } from '@aiao/rxdb-adapter-pglite';
-import { rxDBPluginHistory } from '@aiao/rxdb-plugin-history';
-import { rxDBPluginQueryCache } from '@aiao/rxdb-plugin-querycache';
-import { rxDBPluginSync } from '@aiao/rxdb-plugin-sync';
-import type { CommitOptions, WorkingTreeCredentials } from '@aiao/rxdb-plugin-working-tree';
-import { rxDBPluginWorkingTree } from '@aiao/rxdb-plugin-working-tree';
+import type { UUID } from '@aiao/rx';
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
+import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
+import { aiaoRxPluginQueryCache } from '@aiao/rx-plugin-querycache';
+import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
+import type { CommitOptions, WorkingTreeCredentials } from '@aiao/rx-plugin-working-tree';
+import { aiaoRxPluginWorkingTree } from '@aiao/rx-plugin-working-tree';
 import {
   ConformanceNote,
   WORKING_TREE_CONFORMANCE_ENTITIES,
   WORKING_TREE_CONFORMANCE_REMOTE_ADAPTER,
   WORKING_TREE_CONFORMANCE_USER_ID
-} from '@aiao/rxdb-plugin-working-tree/testing';
+} from '@aiao/rx-plugin-working-tree/testing';
 import { firstValueFrom } from 'rxjs';
 
 // ---------------------------------------------------------------------------
@@ -351,13 +351,13 @@ export const buildWorkingTreeFixturePlan = (): WorkingTreeFixturePlan => {
  * @returns 已 `connect()` 且 `workingTree.enable()` 过的实例
  *
  * @remarks
- * 实体清单、远端占位适配器名与 `context.userId` 全部复用 `@aiao/rxdb-plugin-working-tree/testing` 那一份：
+ * 实体清单、远端占位适配器名与 `context.userId` 全部复用 `@aiao/rx-plugin-working-tree/testing` 那一份：
  * benchmark 自己再声明一套实体的话，测的就不是一致性套件跑过的那条路径了。
  *
- * **四个 `use()` 与捕获侧调用点逐条对齐**（`rxdb-adapter-pglite/src/__tests__/working-tree-capture-conformance.spec.ts`），
+ * **四个 `use()` 与捕获侧调用点逐条对齐**（`rx-adapter-pglite/src/__tests__/working-tree-capture-conformance.spec.ts`），
  * 顺序也一样。它们不是「顺手多装几个」：`WORKING_TREE_CONFORMANCE_ENTITIES` 里的
  * `ConformanceCache` 声明了 `SyncType.QueryCache`，核心的护栏查的是**注册清单**而不是
- * 运行期有没有真的走到，缺 querycache 引擎时 `connect()` 当场抛 `RxDBMissingPluginError`；
+ * 运行期有没有真的走到，缺 querycache 引擎时 `connect()` 当场抛 `AiaoRxMissingPluginError`；
  * sync 插件又声明了 `inject: ['plugin:history']`，缺历史插件时宿主**只告警一次、不装它**，
  * 于是症状会伪装成「装了 sync 却报缺 sync」。benchmark 自己缩减实体清单能绕开这三个，
  * 代价是测的不再是一致性套件跑过的那条捕获路径——那正是上一段拒绝的做法。
@@ -368,8 +368,8 @@ export const buildWorkingTreeFixturePlan = (): WorkingTreeFixturePlan => {
  * 库名带时间戳与随机后缀——那是**标识**不是内容，不进 `contentHash`；同一次运行里连开两个
  * 库时它们必须互不覆盖。
  */
-export const createWorkingTreeFixtureDatabase = async (): Promise<RxDB> => {
-  const database = new RxDB({
+export const createWorkingTreeFixtureDatabase = async (): Promise<AiaoRx> => {
+  const database = new AiaoRx({
     dbName: `working-tree-bench-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     context: { userId: WORKING_TREE_CONFORMANCE_USER_ID },
     entities: [...WORKING_TREE_CONFORMANCE_ENTITIES],
@@ -379,11 +379,11 @@ export const createWorkingTreeFixtureDatabase = async (): Promise<RxDB> => {
       type: SyncType.None
     }
   });
-  database.adapter('pglite', async db => new RxDBAdapterPGlite(db, { store: 'memory' }));
-  database.use(rxDBPluginWorkingTree);
-  database.use(rxDBPluginQueryCache);
-  database.use(rxDBPluginSync);
-  database.use(rxDBPluginHistory);
+  database.adapter('pglite', async db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));
+  database.use(aiaoRxPluginWorkingTree);
+  database.use(aiaoRxPluginQueryCache);
+  database.use(aiaoRxPluginSync);
+  database.use(aiaoRxPluginHistory);
   await database.connect('pglite');
   await database.workingTree.enable();
   return database;
@@ -400,7 +400,7 @@ export const createWorkingTreeFixtureDatabase = async (): Promise<RxDB> => {
  * 如实走一次 `status()` 取三个位，而不是从上一次命令的返回值里推算——推算出来的值在并发下
  * 会对，在实现写错时也会对。
  */
-export const captureFixtureCredentials = async (database: RxDB): Promise<WorkingTreeCredentials> => {
+export const captureFixtureCredentials = async (database: AiaoRx): Promise<WorkingTreeCredentials> => {
   const status = await database.workingTree.status();
   return {
     expectedBranch: { branchId: status.branchId, activationRevision: status.activationRevision },
@@ -416,7 +416,7 @@ export const captureFixtureCredentials = async (database: RxDB): Promise<Working
  * @param operationId - 调用方操作 id；同一次逻辑提交的重试必须带同一个值
  * @returns 见 `CommitOptions`
  */
-export const fixtureCommitOptions = async (database: RxDB, operationId: string): Promise<CommitOptions> => ({
+export const fixtureCommitOptions = async (database: AiaoRx, operationId: string): Promise<CommitOptions> => ({
   ...(await captureFixtureCredentials(database)),
   authorId: FIXTURE_AUTHOR_ID,
   operationId
@@ -431,7 +431,7 @@ export const fixtureCommitOptions = async (database: RxDB, operationId: string):
  * 给调用方指定主键留的口子。绕过 `readonly` 去写字段则要么被类型拒收，要么得靠一个把
  * 「这个字段其实可写吗」这个问题一起盖掉的断言。
  */
-const insertNote = async (database: RxDB, note: FixtureNotePlan): Promise<void> => {
+const insertNote = async (database: AiaoRx, note: FixtureNotePlan): Promise<void> => {
   const row = new ConformanceNote({ id: note.id, title: note.title, body: note.body });
   await database.entityManager.save(row);
 };
@@ -444,7 +444,7 @@ const insertNote = async (database: RxDB, note: FixtureNotePlan): Promise<void> 
  * `new ConformanceNote()` 即使手填了 id 也没有这个标记——直接存会走 INSERT 撞主键。
  * 顺带这也正是真实用户改一行时走的那条路。
  */
-const updateNote = async (database: RxDB, update: FixtureUpdatePlan, revision: number): Promise<void> => {
+const updateNote = async (database: AiaoRx, update: FixtureUpdatePlan, revision: number): Promise<void> => {
   const repository = database.entityManager.getRepository(ConformanceNote);
   const row = await firstValueFrom(repository.get(update.id));
   row.title = fixtureUpdateTitle(update, revision);
@@ -465,7 +465,7 @@ const updateNote = async (database: RxDB, update: FixtureUpdatePlan, revision: n
  * 再查一次只是把同一条断言写两遍。
  */
 export const applyUncommittedUnits = async (
-  database: RxDB,
+  database: AiaoRx,
   plan: WorkingTreeFixturePlan,
   revision: number
 ): Promise<void> => {
@@ -485,7 +485,7 @@ export const applyUncommittedUnits = async (
  * 单元（硬裁决 1），所以「每 commit 恰好 100 单元」只能靠「写 100 行就提交一次」达成，
  * 不能先写满 10,000 行再分 100 次提交——后者在 v1 里根本无法表达。
  */
-export const seedWorkingTreeFixture = async (database: RxDB, plan: WorkingTreeFixturePlan): Promise<void> => {
+export const seedWorkingTreeFixture = async (database: AiaoRx, plan: WorkingTreeFixturePlan): Promise<void> => {
   for (const commit of plan.commitPlans) {
     for (const note of commit.notes) await insertNote(database, note);
     const options = await fixtureCommitOptions(database, `fixture-commit-${commit.index}`);
@@ -517,7 +517,7 @@ export const seedWorkingTreeFixture = async (database: RxDB, plan: WorkingTreeFi
  * 会话，下一轮靠这一次丢弃清掉；不清的话，第二轮会撞上「一分支至多一个未结束会话」的
  * 唯一索引。
  */
-export const clearWorkingTreeFixture = async (database: RxDB): Promise<void> => {
+export const clearWorkingTreeFixture = async (database: AiaoRx): Promise<void> => {
   const credentials = await captureFixtureCredentials(database);
   const discarded = await database.workingTree.discard(credentials);
   if (!discarded.ok) throw new Error(`fixture 清场时丢弃冲突：${JSON.stringify(discarded.conflict)}`);
@@ -542,7 +542,7 @@ export const clearWorkingTreeFixture = async (database: RxDB): Promise<void> => 
  * 采样数。轮次号保证每轮的 100 个单元确实与已提交状态不同，见 {@link fixtureUpdateTitle}。
  */
 export const restoreWorkingTreeFixture = async (
-  database: RxDB,
+  database: AiaoRx,
   plan: WorkingTreeFixturePlan,
   revision: number
 ): Promise<void> => {
@@ -568,7 +568,7 @@ export const restoreWorkingTreeFixture = async (
  *
  * 不传 `limit`：读整条可达历史，于是「多出来的 normal 提交」同样会被数出来。限长只能发现少写。
  */
-export const assertFixtureIntact = async (database: RxDB, plan: WorkingTreeFixturePlan): Promise<void> => {
+export const assertFixtureIntact = async (database: AiaoRx, plan: WorkingTreeFixturePlan): Promise<void> => {
   const status = await database.workingTree.status();
   if (status.entryCount !== plan.uncommittedUnits) {
     throw new Error(`fixture 工作树有 ${status.entryCount} 个未提交单元，应为 ${plan.uncommittedUnits}`);

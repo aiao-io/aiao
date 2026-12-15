@@ -1,16 +1,16 @@
-# `RxDBBranch` 去树化
+# `AiaoRxBranch` 去树化
 
-系统表 `RxDBBranch` 不再是树实体：装饰器从 `@TreeEntity` 换成 `@Entity`，随之移除四个树查询方法与一个类型导出。**这是破坏性变更**，但影响面极小——受众只有直接调用分支树查询的代码。
+系统表 `AiaoRxBranch` 不再是树实体：装饰器从 `@TreeEntity` 换成 `@Entity`，随之移除四个树查询方法与一个类型导出。**这是破坏性变更**，但影响面极小——受众只有直接调用分支树查询的代码。
 
-**表结构一个字都没改。** `rxdb_branch` 的列、索引、外键全部照旧，因此不触发系统表迁移、不需要改数据库版本，升级不做任何数据操作。
+**表结构一个字都没改。** `rx_branch` 的列、索引、外键全部照旧，因此不触发系统表迁移、不需要改数据库版本，升级不做任何数据操作。
 
 ## 移除了什么
 
-| 位置                                                       | 移除的成员                                                                  |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `RxDBBranch` 静态方法                                      | `findDescendants` / `findAncestors` / `countDescendants` / `countAncestors` |
-| `LocalRxDBBranchRepository` / `RemoteRxDBBranchRepository` | 同名的四个方法                                                              |
-| `@aiao/rxdb` 顶层导出                                      | `RxDBBranchTreeRuleGroup` 类型                                              |
+| 位置                                                           | 移除的成员                                                                  |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `AiaoRxBranch` 静态方法                                        | `findDescendants` / `findAncestors` / `countDescendants` / `countAncestors` |
+| `LocalAiaoRxBranchRepository` / `RemoteAiaoRxBranchRepository` | 同名的四个方法                                                              |
+| `@aiao/rx` 顶层导出                                            | `AiaoRxBranchTreeRuleGroup` 类型                                            |
 
 分支的其余查询（`find` / `findAll` / `findOne` / `count` / `get` 等）与 `parentId`、`parent$`、`children$` 全部保留，用法不变。
 
@@ -21,7 +21,7 @@
 ```diff
 -const descendants = await branchRepository.findDescendants({ where: { id: branchId } });
 +const all = await branchRepository.find({ where: {} });
-+const byParent = new Map<string | null | undefined, RxDBBranch[]>();
++const byParent = new Map<string | null | undefined, AiaoRxBranch[]>();
 +for (const branch of all) {
 +  const siblings = byParent.get(branch.parentId) ?? [];
 +  siblings.push(branch);

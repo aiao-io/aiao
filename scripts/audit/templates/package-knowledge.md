@@ -7,7 +7,7 @@
 ## 包选型
 
 每个 local / remote 槽位分别选一个 backend；插件可以组合，框架绑定按应用框架选择。
-shared-impl 与 capability 不占后端槽位，tool 与 standalone 不要求 RxDB 后端。
+shared-impl 与 capability 不占后端槽位，tool 与 standalone 不要求 AiaoRX 后端。
 
 {{packages}}
 

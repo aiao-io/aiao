@@ -8,20 +8,20 @@ Aiao 的模型与查询语义与存储后端解耦：同一套实体定义可运
 
 ```typescript
 // 之前：wa-sqlite
-import { RxDBAdapterWaSqlite } from '@aiao/rxdb-adapter-wa-sqlite';
+import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
 
 // 之后：PGlite
-import { RxDBAdapterPGlite } from '@aiao/rxdb-adapter-pglite';
+import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
 import { PGlite } from '@electric-sql/pglite';
 
-const rxdb = new RxDB({ dbName: 'myapp', entities: [Todo] });
+const rx = new AiaoRx({ dbName: 'myapp', entities: [Todo] });
 
-rxdb.adapter('pglite', async db => {
-  const pg = await PGlite.create({ dataDir: `idb://rxdb-${db.dbName}` });
-  return new RxDBAdapterPGlite(db, pg);
+rx.adapter('pglite', async db => {
+  const pg = await PGlite.create({ dataDir: `idb://rx-${db.dbName}` });
+  return new AiaoRxAdapterPGlite(db, pg);
 });
 
-await rxdb.connect('pglite');
+await rx.connect('pglite');
 ```
 
 ## 保留数据的迁移
@@ -32,7 +32,7 @@ await rxdb.connect('pglite');
 import { firstValueFrom } from 'rxjs';
 
 // 1. 连接旧库（源）
-const source = new RxDB({ dbName: 'myapp', entities: [Todo] });
+const source = new AiaoRx({ dbName: 'myapp', entities: [Todo] });
 source.adapter('wa-sqlite' /* ... */);
 await source.connect('wa-sqlite');
 
@@ -40,7 +40,7 @@ await source.connect('wa-sqlite');
 const todos = await firstValueFrom(Todo.find({}));
 
 // 3. 连接新库（目标）到另一个 dbName，避免与源库冲突
-const target = new RxDB({ dbName: 'myapp-pglite', entities: [Todo] });
+const target = new AiaoRx({ dbName: 'myapp-pglite', entities: [Todo] });
 target.adapter('pglite' /* ... */);
 await target.connect('pglite');
 

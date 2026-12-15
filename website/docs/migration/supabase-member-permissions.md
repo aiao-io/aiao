@@ -1,5 +1,7 @@
 # Supabase 成员权限
 
+> 0.0.30 起服务端对象改名为 `rx_*`（表、函数、触发器与 Realtime 频道），本页按改名之前的 `rxdb_*` 书写。还没改名的库直接按[落盘与跨进程标识符改名](/migration/persisted-identifiers.md)的整批命令升级，它已包含本页的服务端变更；已改名或新装的库把本页的 `rxdb_` 读作 `rx_`。只部署了授权函数的库同样先改名，见那一页的「只部署了授权函数的库」。
+
 US-234 在远端加了两个函数，说明调用者在各作用域上有哪些成员权限：`rxdb_caller_grants()` 一个作用域一行，`rxdb_caller_scopes(p_permission)` 列出带有某项权限的作用域键。业务表的写策略与远端变更历史的判定都可以经它们读同一份授权，同一个租户里就能分出管理员（能改）与员工（只能看）。用法见 <a href="/docs/adapters/supabase#配置成员权限">Supabase 适配器的配置成员权限</a>。
 
 平台默认不改变任何人能做的事：anon 没有作用域，登录用户只在自己的 `user:<auth.uid()>` 上有 `read + edit`。同步日志、读授权（`rxdb_caller_buckets()`）与已有的写策略都不变，已有客户端不升级也照常同步。
@@ -20,9 +22,9 @@ US-234 在远端加了两个函数，说明调用者在各作用域上有哪些�
 
 ```bash
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
-  -f docker/sql/04-rxdb-utils-functions.sql \
+  -f docker/sql/04-rx-utils-functions.sql \
   -f path/to/your-caller-can-edit.sql \
-  -f docker/sql/production/rxdb-change-grants.sql
+  -f docker/sql/production/rx-change-grants.sql
 ```
 
 只做这一步就够了：平台默认的授权与现有的写策略、历史判定都对得上，没有人多出或少了权限。使用 Supabase SQL Editor 时，把 `BEGIN;`、几份文件的完整内容和 `COMMIT;` 放在**同一次执行**中。
@@ -60,7 +62,7 @@ WHERE (user_id, tenant_id) IN (SELECT user_id, tenant_id FROM app.tenant_admins)
 
 ```bash
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
-  -f docker/sql/production/rxdb-identity-grants-only.sql \
+  -f docker/sql/production/rx-identity-grants-only.sql \
   -f path/to/your-caller-grants.sql
 ```
 
@@ -74,7 +76,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
 | 分区 `rxdb_caller_buckets()` 与变更频道的 `realtime.messages` 策略  | 不需要                                        | 04、生产权限脚本 |
 | RLS 自检 `rxdb_check_rls(jsonb)`                                    | 不需要：没有要查的表                          | 04               |
 
-文件里的两个函数与 04 逐字相同（`rxdb-adapter-supabase` 的 `identity-grants-only.spec.ts` 检查），以后改为经 Supabase 同步时按完整安装执行 01～04 与生产权限脚本即可：04 把它们重建成同一份平台默认，自己的覆盖照第 1 步放进同一个事务、生产权限脚本之前。
+文件里的两个函数与 04 逐字相同（`rx-adapter-supabase` 的 `identity-grants-only.spec.ts` 检查），以后改为经 Supabase 同步时按完整安装执行 01～04 与生产权限脚本即可：04 把它们重建成同一份平台默认，自己的覆盖照第 1 步放进同一个事务、生产权限脚本之前。
 
 ### 从自己的成员表给出授权
 
@@ -142,7 +144,7 @@ const rxdb = new RxDB({
 
 经 Supabase 同步的实体指：生效配置带远端，同步类型会从远端拉取（`Full`、`Filter`、`QueryCache` 或只读远程）；两端都写却是 `SyncType.None` 的不算。实例里有一个这样的实体，适配器就按完整安装连接（自检、订阅变更频道与分区），服务端也要按完整安装部署。
 
-复验：`pnpm nx run rxdb-adapter-supabase:test-identity-grants-only-stack` 起一个只装本文件的一次性栈，核对库里没有日志同步的对象，再跑只接身份与授权的真栈用例，最后删掉这个栈。
+复验：`pnpm nx run rx-adapter-supabase:test-identity-grants-only-stack` 起一个只装本文件的一次性栈，核对库里没有日志同步的对象，再跑只接身份与授权的真栈用例，最后删掉这个栈。
 
 ## 验证
 

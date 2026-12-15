@@ -1,0 +1,3060 @@
+{
+  "entries": {
+    ".": [
+      {
+        "name": "__decorateClass",
+        "kind": "value"
+      },
+      {
+        "name": "AbstractEntityType",
+        "kind": "type"
+      },
+      {
+        "name": "ACTIVE_BRANCH_KEY",
+        "kind": "value"
+      },
+      {
+        "name": "ActiveBranchEntityHost",
+        "kind": "type"
+      },
+      {
+        "name": "AdapterFactory",
+        "kind": "type"
+      },
+      {
+        "name": "AdapterRepositoryConstructor",
+        "kind": "type"
+      },
+      {
+        "name": "advancedIndexesOf",
+        "kind": "value"
+      },
+      {
+        "name": "advancedIndexStatements",
+        "kind": "value"
+      },
+      {
+        "name": "AmbiguousActiveBranchError",
+        "kind": "both"
+      },
+      {
+        "name": "applyExternalEntityUpdate",
+        "kind": "value"
+      },
+      {
+        "name": "assertClaimedCapabilities",
+        "kind": "value"
+      },
+      {
+        "name": "assertEntityOperationAllowed",
+        "kind": "value"
+      },
+      {
+        "name": "assertMutationsAllowed",
+        "kind": "value"
+      },
+      {
+        "name": "assertMutationsTableSet",
+        "kind": "value"
+      },
+      {
+        "name": "assertNoEntityConstraintDrift",
+        "kind": "value"
+      },
+      {
+        "name": "assertOptionalNonNegativeSafeInteger",
+        "kind": "value"
+      },
+      {
+        "name": "assertAiaoRxBackupCompatible",
+        "kind": "value"
+      },
+      {
+        "name": "assertAiaoRxRestoreIdentity",
+        "kind": "value"
+      },
+      {
+        "name": "assertSingleActiveBranch",
+        "kind": "value"
+      },
+      {
+        "name": "assertSortOrderKey",
+        "kind": "value"
+      },
+      {
+        "name": "assertSupportedAiaoRxSystemVersions",
+        "kind": "value"
+      },
+      {
+        "name": "assertSystemEntityPermissions",
+        "kind": "value"
+      },
+      {
+        "name": "assertUsableBranchId",
+        "kind": "value"
+      },
+      {
+        "name": "assertValidSystemContribution",
+        "kind": "value"
+      },
+      {
+        "name": "BigIntProperty",
+        "kind": "type"
+      },
+      {
+        "name": "BigIntRules",
+        "kind": "type"
+      },
+      {
+        "name": "BinaryProperty",
+        "kind": "type"
+      },
+      {
+        "name": "BinaryRules",
+        "kind": "type"
+      },
+      {
+        "name": "BooleanProperty",
+        "kind": "type"
+      },
+      {
+        "name": "BooleanRules",
+        "kind": "type"
+      },
+      {
+        "name": "BranchMaterializationBarrierContext",
+        "kind": "type"
+      },
+      {
+        "name": "BranchMaterializationIntent",
+        "kind": "type"
+      },
+      {
+        "name": "BranchMaterializationPage",
+        "kind": "type"
+      },
+      {
+        "name": "branchMaterializationPageFingerprint",
+        "kind": "value"
+      },
+      {
+        "name": "BranchMaterializationPagePayload",
+        "kind": "type"
+      },
+      {
+        "name": "BranchMaterializationPageRequest",
+        "kind": "type"
+      },
+      {
+        "name": "BranchMaterializationProjectionContext",
+        "kind": "type"
+      },
+      {
+        "name": "BranchMaterializationSource",
+        "kind": "type"
+      },
+      {
+        "name": "buildOfflineWriteRepositoryRules",
+        "kind": "value"
+      },
+      {
+        "name": "buildPushableRepositoryRules",
+        "kind": "value"
+      },
+      {
+        "name": "calculateOrderBy",
+        "kind": "value"
+      },
+      {
+        "name": "canonicalMaterializationJson",
+        "kind": "value"
+      },
+      {
+        "name": "CAPABILITY_ENABLED_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "CapabilityEnabledEvent",
+        "kind": "both"
+      },
+      {
+        "name": "capabilityWatermarkName",
+        "kind": "value"
+      },
+      {
+        "name": "CHECK_NAME_PREFIX",
+        "kind": "value"
+      },
+      {
+        "name": "CHECK_OPERATORS",
+        "kind": "value"
+      },
+      {
+        "name": "checkConstraintName",
+        "kind": "value"
+      },
+      {
+        "name": "CheckOperator",
+        "kind": "type"
+      },
+      {
+        "name": "CheckRule",
+        "kind": "type"
+      },
+      {
+        "name": "CheckRuleGroup",
+        "kind": "type"
+      },
+      {
+        "name": "classifyBackupIoError",
+        "kind": "value"
+      },
+      {
+        "name": "cloneEntityClasses",
+        "kind": "value"
+      },
+      {
+        "name": "CloneEntityClassesOptions",
+        "kind": "type"
+      },
+      {
+        "name": "CodeFormat",
+        "kind": "type"
+      },
+      {
+        "name": "ColorFormat",
+        "kind": "type"
+      },
+      {
+        "name": "compactChanges",
+        "kind": "value"
+      },
+      {
+        "name": "compileAdvancedIndex",
+        "kind": "value"
+      },
+      {
+        "name": "compileCheckConstraint",
+        "kind": "value"
+      },
+      {
+        "name": "compileCheckExpression",
+        "kind": "value"
+      },
+      {
+        "name": "compileCheckRuleGroup",
+        "kind": "value"
+      },
+      {
+        "name": "compileConditionalUniqueIndex",
+        "kind": "value"
+      },
+      {
+        "name": "CompiledAdvancedIndex",
+        "kind": "type"
+      },
+      {
+        "name": "CompiledCheckConstraint",
+        "kind": "type"
+      },
+      {
+        "name": "CompiledConditionalUniqueIndex",
+        "kind": "type"
+      },
+      {
+        "name": "CompiledExclusionColumn",
+        "kind": "type"
+      },
+      {
+        "name": "CompiledExclusionConstraint",
+        "kind": "type"
+      },
+      {
+        "name": "CompiledExclusionRange",
+        "kind": "type"
+      },
+      {
+        "name": "CompiledGeneratedColumn",
+        "kind": "type"
+      },
+      {
+        "name": "CompiledStorageExpression",
+        "kind": "type"
+      },
+      {
+        "name": "compileExclusionConstraint",
+        "kind": "value"
+      },
+      {
+        "name": "compileGeneratedColumn",
+        "kind": "value"
+      },
+      {
+        "name": "compileStorageExpression",
+        "kind": "value"
+      },
+      {
+        "name": "computeAiaoRxSchemaFingerprint",
+        "kind": "value"
+      },
+      {
+        "name": "conditionalUniqueIndexesOf",
+        "kind": "value"
+      },
+      {
+        "name": "Conflict",
+        "kind": "type"
+      },
+      {
+        "name": "CONFLICT_DETECTED_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "CONFLICT_PENDING_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "ConflictDetectedEvent",
+        "kind": "both"
+      },
+      {
+        "name": "ConflictPendingEvent",
+        "kind": "both"
+      },
+      {
+        "name": "ConflictResolution",
+        "kind": "type"
+      },
+      {
+        "name": "ConflictResolver",
+        "kind": "type"
+      },
+      {
+        "name": "CONSTRAINT_NAME_MAX_BYTES",
+        "kind": "value"
+      },
+      {
+        "name": "CORE_SYSTEM_ENTITIES",
+        "kind": "value"
+      },
+      {
+        "name": "CountOptions",
+        "kind": "type"
+      },
+      {
+        "name": "countAiaoRxChangeRecords",
+        "kind": "value"
+      },
+      {
+        "name": "createEntitySyncResolver",
+        "kind": "value"
+      },
+      {
+        "name": "createSha256",
+        "kind": "value"
+      },
+      {
+        "name": "CurrencyFormat",
+        "kind": "type"
+      },
+      {
+        "name": "DateProperty",
+        "kind": "type"
+      },
+      {
+        "name": "DateRules",
+        "kind": "type"
+      },
+      {
+        "name": "DateTimeFormat",
+        "kind": "type"
+      },
+      {
+        "name": "declaredCheckViolationOf",
+        "kind": "value"
+      },
+      {
+        "name": "declaresStorageConstraints",
+        "kind": "value"
+      },
+      {
+        "name": "declareTrustedWrite",
+        "kind": "value"
+      },
+      {
+        "name": "decodeAiaoRxChangeEntityId",
+        "kind": "value"
+      },
+      {
+        "name": "decodeAiaoRxChangePatch",
+        "kind": "value"
+      },
+      {
+        "name": "decodeAiaoRxEntityIdentity",
+        "kind": "value"
+      },
+      {
+        "name": "describeEntityFields",
+        "kind": "value"
+      },
+      {
+        "name": "deterministicStringify",
+        "kind": "value"
+      },
+      {
+        "name": "diffMetadata",
+        "kind": "value"
+      },
+      {
+        "name": "DiffResult",
+        "kind": "type"
+      },
+      {
+        "name": "DurationFormat",
+        "kind": "type"
+      },
+      {
+        "name": "EmailFormat",
+        "kind": "type"
+      },
+      {
+        "name": "encodeAiaoRxChangeEntityId",
+        "kind": "value"
+      },
+      {
+        "name": "encodeAiaoRxChangePatch",
+        "kind": "value"
+      },
+      {
+        "name": "encodeAiaoRxEntityIdentity",
+        "kind": "value"
+      },
+      {
+        "name": "Entity",
+        "kind": "value"
+      },
+      {
+        "name": "ENTITY_BASE_METADATA_OPTIONS",
+        "kind": "value"
+      },
+      {
+        "name": "ENTITY_BOOKKEEPING_FIELDS",
+        "kind": "value"
+      },
+      {
+        "name": "ENTITY_FIELDS_DTO_VERSION",
+        "kind": "value"
+      },
+      {
+        "name": "ENTITY_LOCAL_CREATE_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "ENTITY_LOCAL_NEW_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "ENTITY_LOCAL_REMOVE_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "ENTITY_LOCAL_UPDATE_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "ENTITY_OPERATIONS",
+        "kind": "value"
+      },
+      {
+        "name": "ENTITY_REMOTE_CREATE_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "ENTITY_REMOTE_REMOVE_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "ENTITY_REMOTE_UPDATE_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "ENTITY_STATIC_TYPES",
+        "kind": "value"
+      },
+      {
+        "name": "EntityAccessOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityAccessScope",
+        "kind": "type"
+      },
+      {
+        "name": "EntityAccessScopeOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityBase",
+        "kind": "both"
+      },
+      {
+        "name": "EntityBaseType",
+        "kind": "type"
+      },
+      {
+        "name": "EntityCheckMetadata",
+        "kind": "type"
+      },
+      {
+        "name": "EntityCheckMetadataOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityComputedFieldDescriptor",
+        "kind": "type"
+      },
+      {
+        "name": "EntityConstraintDriftReport",
+        "kind": "type"
+      },
+      {
+        "name": "EntityData",
+        "kind": "type"
+      },
+      {
+        "name": "EntityDatabaseAccessScope",
+        "kind": "type"
+      },
+      {
+        "name": "entityDefaultNow",
+        "kind": "value"
+      },
+      {
+        "name": "EntityExclusionMetadata",
+        "kind": "type"
+      },
+      {
+        "name": "EntityExclusionMetadataOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityExclusionRangeOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityFieldConfig",
+        "kind": "type"
+      },
+      {
+        "name": "EntityFieldDescriptor",
+        "kind": "type"
+      },
+      {
+        "name": "EntityFieldsDescriptor",
+        "kind": "type"
+      },
+      {
+        "name": "EntityFieldType",
+        "kind": "type"
+      },
+      {
+        "name": "EntityFieldTypeName",
+        "kind": "type"
+      },
+      {
+        "name": "EntityForeignKeyMetadata",
+        "kind": "type"
+      },
+      {
+        "name": "EntityForeignKeyMetadataOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityGeneratedColumnMetadataOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityIndexMetadataOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityInstanceType",
+        "kind": "type"
+      },
+      {
+        "name": "EntityLocalCreatedEvent",
+        "kind": "both"
+      },
+      {
+        "name": "EntityLocalNewEvent",
+        "kind": "both"
+      },
+      {
+        "name": "EntityLocalRemovedEvent",
+        "kind": "both"
+      },
+      {
+        "name": "EntityLocalUpdatedEvent",
+        "kind": "both"
+      },
+      {
+        "name": "EntityManager",
+        "kind": "type"
+      },
+      {
+        "name": "EntityMetadata",
+        "kind": "type"
+      },
+      {
+        "name": "EntityMetadataFeatures",
+        "kind": "type"
+      },
+      {
+        "name": "EntityMetadataOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityMetadataResolver",
+        "kind": "type"
+      },
+      {
+        "name": "EntityMetadataType",
+        "kind": "type"
+      },
+      {
+        "name": "EntityMetadataValidationError",
+        "kind": "type"
+      },
+      {
+        "name": "EntityMetadataValidationInstance",
+        "kind": "type"
+      },
+      {
+        "name": "EntityMutationsOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityOperation",
+        "kind": "type"
+      },
+      {
+        "name": "EntityOperationPermission",
+        "kind": "type"
+      },
+      {
+        "name": "EntityOperationRule",
+        "kind": "type"
+      },
+      {
+        "name": "EntityPermissionOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityPropertyAccessScope",
+        "kind": "type"
+      },
+      {
+        "name": "EntityPropertyFieldDescriptor",
+        "kind": "type"
+      },
+      {
+        "name": "EntityPropertyMetadata",
+        "kind": "type"
+      },
+      {
+        "name": "EntityPropertyMetadataOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRelationFieldDescriptor",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRelationManyToManyMetadata",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRelationManyToOneMetadata",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRelationMetadata",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRelationMetadataOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRelationOneToManyMetadata",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRelationOneToOneMetadata",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRelationResolutionError",
+        "kind": "both"
+      },
+      {
+        "name": "EntityRemoteCreatedEvent",
+        "kind": "both"
+      },
+      {
+        "name": "EntityRemoteRemovedEvent",
+        "kind": "both"
+      },
+      {
+        "name": "EntityRemoteUpdatedEvent",
+        "kind": "both"
+      },
+      {
+        "name": "EntityStaticType",
+        "kind": "type"
+      },
+      {
+        "name": "EntityStatus",
+        "kind": "type"
+      },
+      {
+        "name": "EntityStorageOverride",
+        "kind": "type"
+      },
+      {
+        "name": "EntitySyncOverride",
+        "kind": "type"
+      },
+      {
+        "name": "EntitySyncResolver",
+        "kind": "type"
+      },
+      {
+        "name": "EntitySyncTarget",
+        "kind": "type"
+      },
+      {
+        "name": "EntityToManyRelationFieldDescriptor",
+        "kind": "type"
+      },
+      {
+        "name": "EntityToOneRelationFieldDescriptor",
+        "kind": "type"
+      },
+      {
+        "name": "EntityType",
+        "kind": "type"
+      },
+      {
+        "name": "EntityUpdateData",
+        "kind": "type"
+      },
+      {
+        "name": "EntityWriteStep",
+        "kind": "type"
+      },
+      {
+        "name": "EnumProperty",
+        "kind": "type"
+      },
+      {
+        "name": "EnumRules",
+        "kind": "type"
+      },
+      {
+        "name": "EventListener",
+        "kind": "type"
+      },
+      {
+        "name": "EventOrigin",
+        "kind": "type"
+      },
+      {
+        "name": "EXCLUSION_BOUNDS",
+        "kind": "value"
+      },
+      {
+        "name": "EXCLUSION_NAME_PREFIX",
+        "kind": "value"
+      },
+      {
+        "name": "EXCLUSION_VIOLATION_MESSAGE_PREFIX",
+        "kind": "value"
+      },
+      {
+        "name": "ExclusionBounds",
+        "kind": "type"
+      },
+      {
+        "name": "ExclusionRangeConflict",
+        "kind": "type"
+      },
+      {
+        "name": "exclusionRangeExpressionPG",
+        "kind": "value"
+      },
+      {
+        "name": "ExclusionRangeKind",
+        "kind": "type"
+      },
+      {
+        "name": "exclusionTriggerNames",
+        "kind": "value"
+      },
+      {
+        "name": "ExclusionUpdateChange",
+        "kind": "type"
+      },
+      {
+        "name": "expectedCheckConstraintNames",
+        "kind": "value"
+      },
+      {
+        "name": "expectedConditionalUniqueIndexNames",
+        "kind": "value"
+      },
+      {
+        "name": "expectedExclusionConstraintNames",
+        "kind": "value"
+      },
+      {
+        "name": "extractEntityFields",
+        "kind": "value"
+      },
+      {
+        "name": "extractSystemFields",
+        "kind": "value"
+      },
+      {
+        "name": "FIELD_FORMAT_CARRIERS",
+        "kind": "value"
+      },
+      {
+        "name": "FIELD_FORMAT_CONFIG_KEYS",
+        "kind": "value"
+      },
+      {
+        "name": "FIELD_FORMAT_KINDS",
+        "kind": "value"
+      },
+      {
+        "name": "FieldCardinality",
+        "kind": "type"
+      },
+      {
+        "name": "FieldFormat",
+        "kind": "type"
+      },
+      {
+        "name": "FieldFormatConfigKey",
+        "kind": "type"
+      },
+      {
+        "name": "FieldOptionDisplay",
+        "kind": "type"
+      },
+      {
+        "name": "FieldOptions",
+        "kind": "type"
+      },
+      {
+        "name": "FieldSource",
+        "kind": "type"
+      },
+      {
+        "name": "FieldValidationError",
+        "kind": "type"
+      },
+      {
+        "name": "FieldValidationRule",
+        "kind": "type"
+      },
+      {
+        "name": "FindAllOptions",
+        "kind": "type"
+      },
+      {
+        "name": "FindByCursorOptions",
+        "kind": "type"
+      },
+      {
+        "name": "findCheckByConstraintName",
+        "kind": "value"
+      },
+      {
+        "name": "findCurrentSyncRecord",
+        "kind": "value"
+      },
+      {
+        "name": "findExclusionByConstraintName",
+        "kind": "value"
+      },
+      {
+        "name": "FindOneOptions",
+        "kind": "type"
+      },
+      {
+        "name": "FindOneOrFailOptions",
+        "kind": "type"
+      },
+      {
+        "name": "FindOptions",
+        "kind": "type"
+      },
+      {
+        "name": "Fingerprint",
+        "kind": "type"
+      },
+      {
+        "name": "formatEntityFieldValue",
+        "kind": "value"
+      },
+      {
+        "name": "formatMetadataViolations",
+        "kind": "value"
+      },
+      {
+        "name": "gateRawWrite",
+        "kind": "value"
+      },
+      {
+        "name": "generatedColumnDefinitions",
+        "kind": "value"
+      },
+      {
+        "name": "generatedColumnsOf",
+        "kind": "value"
+      },
+      {
+        "name": "getCurrentBranch",
+        "kind": "value"
+      },
+      {
+        "name": "getEntityAccessScope",
+        "kind": "value"
+      },
+      {
+        "name": "getEntityColumnName",
+        "kind": "value"
+      },
+      {
+        "name": "getEntityId",
+        "kind": "value"
+      },
+      {
+        "name": "getEntityMetadata",
+        "kind": "value"
+      },
+      {
+        "name": "getEntityMutations",
+        "kind": "value"
+      },
+      {
+        "name": "getEntityPermission",
+        "kind": "value"
+      },
+      {
+        "name": "getEntityPermissionRule",
+        "kind": "value"
+      },
+      {
+        "name": "getEntityStatus",
+        "kind": "value"
+      },
+      {
+        "name": "getEntityStorageMetadata",
+        "kind": "value"
+      },
+      {
+        "name": "getEntitySync",
+        "kind": "value"
+      },
+      {
+        "name": "getEntityType",
+        "kind": "value"
+      },
+      {
+        "name": "getFingerprintByEntities",
+        "kind": "value"
+      },
+      {
+        "name": "getFingerprintByEntity",
+        "kind": "value"
+      },
+      {
+        "name": "getFingerprintPrimitive",
+        "kind": "value"
+      },
+      {
+        "name": "getLocalSystemRepositories",
+        "kind": "value"
+      },
+      {
+        "name": "getOrCreateSyncRecord",
+        "kind": "value"
+      },
+      {
+        "name": "getRemoteSystemRepositories",
+        "kind": "value"
+      },
+      {
+        "name": "getAiaoRxBackupAuthDomain",
+        "kind": "value"
+      },
+      {
+        "name": "getAiaoRxBackupConstraintFingerprint",
+        "kind": "value"
+      },
+      {
+        "name": "getAiaoRxBackupSchemaFingerprint",
+        "kind": "value"
+      },
+      {
+        "name": "getAiaoRxChangeEntityIdQueryValues",
+        "kind": "value"
+      },
+      {
+        "name": "getAiaoRxChangeKey",
+        "kind": "value"
+      },
+      {
+        "name": "getAiaoRxEntityIdentityKey",
+        "kind": "value"
+      },
+      {
+        "name": "getAiaoRxIdentityDatabaseName",
+        "kind": "value"
+      },
+      {
+        "name": "getAiaoRxSystemVersionState",
+        "kind": "value"
+      },
+      {
+        "name": "getSyncableRepositories",
+        "kind": "value"
+      },
+      {
+        "name": "getSyncCapability",
+        "kind": "value"
+      },
+      {
+        "name": "getSyncConfig",
+        "kind": "value"
+      },
+      {
+        "name": "getSyncType",
+        "kind": "value"
+      },
+      {
+        "name": "getSystemEntityIdentities",
+        "kind": "value"
+      },
+      {
+        "name": "getSystemEntityNames",
+        "kind": "value"
+      },
+      {
+        "name": "groupBySyncType",
+        "kind": "value"
+      },
+      {
+        "name": "hashConstraintDefinition",
+        "kind": "value"
+      },
+      {
+        "name": "hasAiaoRxBackupWebLocks",
+        "kind": "value"
+      },
+      {
+        "name": "HistoryItem",
+        "kind": "type"
+      },
+      {
+        "name": "HistoryScope",
+        "kind": "type"
+      },
+      {
+        "name": "HistoryScopeAPI",
+        "kind": "type"
+      },
+      {
+        "name": "HistoryScopeType",
+        "kind": "type"
+      },
+      {
+        "name": "ICascadeOptions",
+        "kind": "type"
+      },
+      {
+        "name": "IEntity",
+        "kind": "type"
+      },
+      {
+        "name": "IEntityStaticType",
+        "kind": "type"
+      },
+      {
+        "name": "IMutationContext",
+        "kind": "type"
+      },
+      {
+        "name": "IncrementalUpdateContext",
+        "kind": "type"
+      },
+      {
+        "name": "inDriftScope",
+        "kind": "value"
+      },
+      {
+        "name": "installWorkingTreeCapture",
+        "kind": "value"
+      },
+      {
+        "name": "IntegerProperty",
+        "kind": "type"
+      },
+      {
+        "name": "IntegerRules",
+        "kind": "type"
+      },
+      {
+        "name": "InterceptedBulkWrite",
+        "kind": "type"
+      },
+      {
+        "name": "InvalidBranchIdError",
+        "kind": "both"
+      },
+      {
+        "name": "IQueryContext",
+        "kind": "type"
+      },
+      {
+        "name": "IRepository",
+        "kind": "type"
+      },
+      {
+        "name": "IRepositoryConfig",
+        "kind": "type"
+      },
+      {
+        "name": "IAiaoRxAdapter",
+        "kind": "type"
+      },
+      {
+        "name": "IAiaoRxAdapterOptions",
+        "kind": "type"
+      },
+      {
+        "name": "IAiaoRxChange",
+        "kind": "type"
+      },
+      {
+        "name": "IAiaoRxPlugin",
+        "kind": "type"
+      },
+      {
+        "name": "isAdapterShutdownError",
+        "kind": "value"
+      },
+      {
+        "name": "isAdvancedIndex",
+        "kind": "value"
+      },
+      {
+        "name": "isConditionalUniqueIndex",
+        "kind": "value"
+      },
+      {
+        "name": "isCrossTabEvent",
+        "kind": "value"
+      },
+      {
+        "name": "isCurrentAiaoRxSystemVersion",
+        "kind": "value"
+      },
+      {
+        "name": "isEntityInternalName",
+        "kind": "value"
+      },
+      {
+        "name": "isEntityMatchWhere",
+        "kind": "value"
+      },
+      {
+        "name": "isEntityOperationRule",
+        "kind": "value"
+      },
+      {
+        "name": "isEntitySyncResolver",
+        "kind": "value"
+      },
+      {
+        "name": "isExclusionNarrowingUpdate",
+        "kind": "value"
+      },
+      {
+        "name": "isManualOrderEntity",
+        "kind": "value"
+      },
+      {
+        "name": "isNetworkError",
+        "kind": "value"
+      },
+      {
+        "name": "isNoSync",
+        "kind": "value"
+      },
+      {
+        "name": "ISortableEntity",
+        "kind": "type"
+      },
+      {
+        "name": "isPermissionRuleViolation",
+        "kind": "value"
+      },
+      {
+        "name": "isRemoteNewer",
+        "kind": "value"
+      },
+      {
+        "name": "isRepositorySyncEnabled",
+        "kind": "value"
+      },
+      {
+        "name": "isRuleGroup",
+        "kind": "value"
+      },
+      {
+        "name": "isAiaoRxBackupError",
+        "kind": "value"
+      },
+      {
+        "name": "isAiaoRxEntity",
+        "kind": "value"
+      },
+      {
+        "name": "isStaleEntityEvent",
+        "kind": "value"
+      },
+      {
+        "name": "isStaleEntityRemoveEvent",
+        "kind": "value"
+      },
+      {
+        "name": "isSystemEntity",
+        "kind": "value"
+      },
+      {
+        "name": "isUniqueConstraintViolation",
+        "kind": "value"
+      },
+      {
+        "name": "isWorkingTreeCaptureMountPoint",
+        "kind": "value"
+      },
+      {
+        "name": "JsonDocumentStorageExpression",
+        "kind": "type"
+      },
+      {
+        "name": "JSONProperty",
+        "kind": "type"
+      },
+      {
+        "name": "JsonScalarDataType",
+        "kind": "type"
+      },
+      {
+        "name": "JsonScalarStorageExpression",
+        "kind": "type"
+      },
+      {
+        "name": "JsonValue",
+        "kind": "type"
+      },
+      {
+        "name": "JUNCTION_ID_NAMESPACE",
+        "kind": "value"
+      },
+      {
+        "name": "JunctionEndpointKey",
+        "kind": "type"
+      },
+      {
+        "name": "JunctionEndpointsLookup",
+        "kind": "type"
+      },
+      {
+        "name": "junctionEntityId",
+        "kind": "value"
+      },
+      {
+        "name": "JunctionName",
+        "kind": "type"
+      },
+      {
+        "name": "KeyValue",
+        "kind": "type"
+      },
+      {
+        "name": "KeyValueProperty",
+        "kind": "type"
+      },
+      {
+        "name": "KeyValuePropertyMetadata",
+        "kind": "type"
+      },
+      {
+        "name": "KeyValueRules",
+        "kind": "type"
+      },
+      {
+        "name": "KeyValueSchemaEntry",
+        "kind": "type"
+      },
+      {
+        "name": "LocalAiaoRxAdapter",
+        "kind": "type"
+      },
+      {
+        "name": "LocalAiaoRxBranchRepository",
+        "kind": "type"
+      },
+      {
+        "name": "LocalAiaoRxChangeRepository",
+        "kind": "type"
+      },
+      {
+        "name": "LWWConflictResolver",
+        "kind": "both"
+      },
+      {
+        "name": "MAIN_BRANCH_ID",
+        "kind": "value"
+      },
+      {
+        "name": "MalformedAiaoRxCapabilityWatermarkError",
+        "kind": "both"
+      },
+      {
+        "name": "manualOrderGroupFields",
+        "kind": "value"
+      },
+      {
+        "name": "ManualOrderOptions",
+        "kind": "type"
+      },
+      {
+        "name": "MERGE_BRANCH_BEGIN",
+        "kind": "value"
+      },
+      {
+        "name": "MERGE_BRANCH_COMMIT",
+        "kind": "value"
+      },
+      {
+        "name": "MERGE_BRANCH_FAILED",
+        "kind": "value"
+      },
+      {
+        "name": "MergeBranchBeginEvent",
+        "kind": "both"
+      },
+      {
+        "name": "MergeBranchCommitEvent",
+        "kind": "both"
+      },
+      {
+        "name": "MergeBranchEventBase",
+        "kind": "both"
+      },
+      {
+        "name": "MergeBranchFailedEvent",
+        "kind": "both"
+      },
+      {
+        "name": "MergeBranchOptions",
+        "kind": "type"
+      },
+      {
+        "name": "MergeBranchResult",
+        "kind": "type"
+      },
+      {
+        "name": "MergeChangesNext",
+        "kind": "type"
+      },
+      {
+        "name": "MergeStrategy",
+        "kind": "type"
+      },
+      {
+        "name": "MetadataValidationRule",
+        "kind": "type"
+      },
+      {
+        "name": "MigrationType",
+        "kind": "type"
+      },
+      {
+        "name": "MultilineTextFormat",
+        "kind": "type"
+      },
+      {
+        "name": "MultiSelectFormat",
+        "kind": "type"
+      },
+      {
+        "name": "needsOfflineWrite",
+        "kind": "value"
+      },
+      {
+        "name": "needsPull",
+        "kind": "value"
+      },
+      {
+        "name": "needsPush",
+        "kind": "value"
+      },
+      {
+        "name": "NetworkOfflineError",
+        "kind": "both"
+      },
+      {
+        "name": "NoActiveBranchError",
+        "kind": "both"
+      },
+      {
+        "name": "normalizeCreateEntity",
+        "kind": "value"
+      },
+      {
+        "name": "normalizeManualOrderBy",
+        "kind": "value"
+      },
+      {
+        "name": "normalizeUpdateEntity",
+        "kind": "value"
+      },
+      {
+        "name": "NumberArrayProperty",
+        "kind": "type"
+      },
+      {
+        "name": "NumberArrayRules",
+        "kind": "type"
+      },
+      {
+        "name": "NumberFormat",
+        "kind": "type"
+      },
+      {
+        "name": "NumberProperty",
+        "kind": "type"
+      },
+      {
+        "name": "NumberRules",
+        "kind": "type"
+      },
+      {
+        "name": "OnDeleteAction",
+        "kind": "both"
+      },
+      {
+        "name": "OnUpdateAction",
+        "kind": "both"
+      },
+      {
+        "name": "OperatorName",
+        "kind": "type"
+      },
+      {
+        "name": "OrderBy",
+        "kind": "type"
+      },
+      {
+        "name": "orderExclusionUpdates",
+        "kind": "value"
+      },
+      {
+        "name": "ordersWritesForExclusion",
+        "kind": "value"
+      },
+      {
+        "name": "parseCapabilityWatermark",
+        "kind": "value"
+      },
+      {
+        "name": "parseCheckConstraintViolation",
+        "kind": "value"
+      },
+      {
+        "name": "ParsedExclusionViolation",
+        "kind": "type"
+      },
+      {
+        "name": "parseEntityFieldsDescriptor",
+        "kind": "value"
+      },
+      {
+        "name": "parseEntityFieldValue",
+        "kind": "value"
+      },
+      {
+        "name": "parseEntityRecordValues",
+        "kind": "value"
+      },
+      {
+        "name": "parseExclusionViolation",
+        "kind": "value"
+      },
+      {
+        "name": "parseAiaoRxBackupManifest",
+        "kind": "value"
+      },
+      {
+        "name": "parseAiaoRxChangeKey",
+        "kind": "value"
+      },
+      {
+        "name": "parseAiaoRxEntityIdentityKey",
+        "kind": "value"
+      },
+      {
+        "name": "parseUpdatedAt",
+        "kind": "value"
+      },
+      {
+        "name": "PercentageFormat",
+        "kind": "type"
+      },
+      {
+        "name": "PermissionDeniedError",
+        "kind": "both"
+      },
+      {
+        "name": "PermissionRuleViolation",
+        "kind": "type"
+      },
+      {
+        "name": "PermissionRuleViolationReason",
+        "kind": "type"
+      },
+      {
+        "name": "PermissionViolation",
+        "kind": "type"
+      },
+      {
+        "name": "PhoneFormat",
+        "kind": "type"
+      },
+      {
+        "name": "PlainTextFormat",
+        "kind": "type"
+      },
+      {
+        "name": "planMutationWrites",
+        "kind": "value"
+      },
+      {
+        "name": "Plugin",
+        "kind": "type"
+      },
+      {
+        "name": "prepareIncrementalUpdate",
+        "kind": "value"
+      },
+      {
+        "name": "PrimaryAdapterKind",
+        "kind": "type"
+      },
+      {
+        "name": "PropertyCheckRule",
+        "kind": "type"
+      },
+      {
+        "name": "PropertyType",
+        "kind": "both"
+      },
+      {
+        "name": "PullBatchRequest",
+        "kind": "type"
+      },
+      {
+        "name": "PullOptions",
+        "kind": "type"
+      },
+      {
+        "name": "PullRepositoryOptions",
+        "kind": "type"
+      },
+      {
+        "name": "PullRepositoryResult",
+        "kind": "type"
+      },
+      {
+        "name": "PullResult",
+        "kind": "type"
+      },
+      {
+        "name": "PushOptions",
+        "kind": "type"
+      },
+      {
+        "name": "PushRepositoryOptions",
+        "kind": "type"
+      },
+      {
+        "name": "PushRepositoryResult",
+        "kind": "type"
+      },
+      {
+        "name": "PushResult",
+        "kind": "type"
+      },
+      {
+        "name": "QueryCacheEngineFactory",
+        "kind": "type"
+      },
+      {
+        "name": "QueryCacheEntity",
+        "kind": "type"
+      },
+      {
+        "name": "QueryCacheEntityMetadata",
+        "kind": "type"
+      },
+      {
+        "name": "QueryCacheFindOptions",
+        "kind": "type"
+      },
+      {
+        "name": "QueryCacheLocalAdapter",
+        "kind": "type"
+      },
+      {
+        "name": "QueryCacheLocalReader",
+        "kind": "type"
+      },
+      {
+        "name": "QueryCacheOutboxProvider",
+        "kind": "type"
+      },
+      {
+        "name": "QueryCachePendingWriteIds",
+        "kind": "type"
+      },
+      {
+        "name": "QueryCachePrimary",
+        "kind": "type"
+      },
+      {
+        "name": "QueryCacheRemoteAdapter",
+        "kind": "type"
+      },
+      {
+        "name": "QueryCacheSession",
+        "kind": "type"
+      },
+      {
+        "name": "QueryCacheSessionContext",
+        "kind": "type"
+      },
+      {
+        "name": "QueryManager",
+        "kind": "type"
+      },
+      {
+        "name": "queryNeedRefreshCreate",
+        "kind": "value"
+      },
+      {
+        "name": "queryNeedRefreshRemove",
+        "kind": "value"
+      },
+      {
+        "name": "queryNeedRefreshUpdate",
+        "kind": "value"
+      },
+      {
+        "name": "QueryOptions",
+        "kind": "type"
+      },
+      {
+        "name": "QueryTask",
+        "kind": "both"
+      },
+      {
+        "name": "QueryTaskOptions",
+        "kind": "type"
+      },
+      {
+        "name": "quoteSqlIdentifier",
+        "kind": "value"
+      },
+      {
+        "name": "RatingFormat",
+        "kind": "type"
+      },
+      {
+        "name": "RawQueryResult",
+        "kind": "type"
+      },
+      {
+        "name": "RawWriteContext",
+        "kind": "type"
+      },
+      {
+        "name": "RawWriteGate",
+        "kind": "type"
+      },
+      {
+        "name": "RawWritePrimitives",
+        "kind": "type"
+      },
+      {
+        "name": "ReachabilityEventTarget",
+        "kind": "type"
+      },
+      {
+        "name": "ReachabilityMonitor",
+        "kind": "both"
+      },
+      {
+        "name": "ReachabilityOptions",
+        "kind": "type"
+      },
+      {
+        "name": "referencedCheckFields",
+        "kind": "value"
+      },
+      {
+        "name": "RefreshMatchRules",
+        "kind": "type"
+      },
+      {
+        "name": "registerSystemEntities",
+        "kind": "value"
+      },
+      {
+        "name": "RelationBigIntRules",
+        "kind": "type"
+      },
+      {
+        "name": "RelationBooleanRules",
+        "kind": "type"
+      },
+      {
+        "name": "RelationDateRules",
+        "kind": "type"
+      },
+      {
+        "name": "RelationEntitiesObservable",
+        "kind": "type"
+      },
+      {
+        "name": "RelationEntityObservable",
+        "kind": "type"
+      },
+      {
+        "name": "RelationExistsRules",
+        "kind": "type"
+      },
+      {
+        "name": "RelationKind",
+        "kind": "both"
+      },
+      {
+        "name": "RelationNumberRules",
+        "kind": "type"
+      },
+      {
+        "name": "RelationResolutionRule",
+        "kind": "type"
+      },
+      {
+        "name": "RelationStringRules",
+        "kind": "type"
+      },
+      {
+        "name": "RelationUUIDRules",
+        "kind": "type"
+      },
+      {
+        "name": "RelationValueType",
+        "kind": "type"
+      },
+      {
+        "name": "REMOTE_CHANGES_PENDING_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "REMOTE_ENTITY_INVALIDATED_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "RemoteBranchInfo",
+        "kind": "type"
+      },
+      {
+        "name": "RemoteChange",
+        "kind": "type"
+      },
+      {
+        "name": "RemoteChangeRejection",
+        "kind": "type"
+      },
+      {
+        "name": "RemoteChangeResult",
+        "kind": "type"
+      },
+      {
+        "name": "RemoteDeferredForeignKey",
+        "kind": "type"
+      },
+      {
+        "name": "RemoteEntityInvalidatedEvent",
+        "kind": "both"
+      },
+      {
+        "name": "RemoteEntityRef",
+        "kind": "type"
+      },
+      {
+        "name": "RemoteMergeOptions",
+        "kind": "type"
+      },
+      {
+        "name": "RemoteMergeResult",
+        "kind": "type"
+      },
+      {
+        "name": "RemoteAiaoRxAdapter",
+        "kind": "type"
+      },
+      {
+        "name": "RemoteAiaoRxBranchRepository",
+        "kind": "type"
+      },
+      {
+        "name": "RemoteAiaoRxChangeRepository",
+        "kind": "type"
+      },
+      {
+        "name": "ReorderBetween",
+        "kind": "type"
+      },
+      {
+        "name": "ReorderTarget",
+        "kind": "type"
+      },
+      {
+        "name": "reorderTargetForDrop",
+        "kind": "value"
+      },
+      {
+        "name": "reorderTargetForMove",
+        "kind": "value"
+      },
+      {
+        "name": "ReorderToGroupEnd",
+        "kind": "type"
+      },
+      {
+        "name": "Repository",
+        "kind": "both"
+      },
+      {
+        "name": "REPOSITORY_SYNC_BEGIN_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "REPOSITORY_SYNC_COMPLETE_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "REPOSITORY_SYNC_ERROR_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "RepositoryBase",
+        "kind": "both"
+      },
+      {
+        "name": "RepositoryConstructor",
+        "kind": "type"
+      },
+      {
+        "name": "RepositoryIdentifier",
+        "kind": "type"
+      },
+      {
+        "name": "RepositoryInstance",
+        "kind": "type"
+      },
+      {
+        "name": "repositoryKey",
+        "kind": "value"
+      },
+      {
+        "name": "RepositoryQueryExtensions",
+        "kind": "type"
+      },
+      {
+        "name": "RepositorySyncBeginEvent",
+        "kind": "both"
+      },
+      {
+        "name": "RepositorySyncCapability",
+        "kind": "type"
+      },
+      {
+        "name": "RepositorySyncCompleteEvent",
+        "kind": "both"
+      },
+      {
+        "name": "RepositorySyncDirection",
+        "kind": "type"
+      },
+      {
+        "name": "RepositorySyncErrorEvent",
+        "kind": "both"
+      },
+      {
+        "name": "RepositorySyncSwitch",
+        "kind": "type"
+      },
+      {
+        "name": "RepositorySyncType",
+        "kind": "type"
+      },
+      {
+        "name": "resolve_current_branch",
+        "kind": "value"
+      },
+      {
+        "name": "ResolvedTrustedWrite",
+        "kind": "type"
+      },
+      {
+        "name": "resolvePullIneligibility",
+        "kind": "value"
+      },
+      {
+        "name": "resolvePushIneligibility",
+        "kind": "value"
+      },
+      {
+        "name": "resolveSingleActiveBranch",
+        "kind": "value"
+      },
+      {
+        "name": "RestoreEntityOptions",
+        "kind": "type"
+      },
+      {
+        "name": "RichTextFormat",
+        "kind": "type"
+      },
+      {
+        "name": "Rule",
+        "kind": "type"
+      },
+      {
+        "name": "RuleGroup",
+        "kind": "type"
+      },
+      {
+        "name": "RuleGroupBase",
+        "kind": "type"
+      },
+      {
+        "name": "runAiaoRxBackupWhenQueued",
+        "kind": "value"
+      },
+      {
+        "name": "RX_ANONYMOUS_SUBJECT",
+        "kind": "value"
+      },
+      {
+        "name": "RX_BACKUP_CHUNK_SIZE",
+        "kind": "value"
+      },
+      {
+        "name": "RX_BACKUP_FORMAT",
+        "kind": "value"
+      },
+      {
+        "name": "RX_BACKUP_FORMAT_VERSION",
+        "kind": "value"
+      },
+      {
+        "name": "RX_BACKUP_SCOPE",
+        "kind": "value"
+      },
+      {
+        "name": "RX_CAPABILITY_WATERMARK_PREFIX",
+        "kind": "value"
+      },
+      {
+        "name": "RX_CHANGE_CODEC_VERSION",
+        "kind": "value"
+      },
+      {
+        "name": "RX_CHANGE_CODEC_WATERMARK",
+        "kind": "value"
+      },
+      {
+        "name": "RX_CHANGE_CODEC_WATERMARK_PREFIX",
+        "kind": "value"
+      },
+      {
+        "name": "RX_CHANGE_ENTITY_ID_PREFIX",
+        "kind": "value"
+      },
+      {
+        "name": "RX_CHANGE_SCHEMA_VERSION",
+        "kind": "value"
+      },
+      {
+        "name": "RX_CHANGE_VALUE_ENVELOPE_KEY",
+        "kind": "value"
+      },
+      {
+        "name": "RX_SYSTEM_SCHEMA_VERSION",
+        "kind": "value"
+      },
+      {
+        "name": "RX_SYSTEM_SCHEMA_WATERMARK",
+        "kind": "value"
+      },
+      {
+        "name": "RX_SYSTEM_SCHEMA_WATERMARK_PREFIX",
+        "kind": "value"
+      },
+      {
+        "name": "AiaoRx",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxAccessOptions",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxAdapterBase",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxAdapterLocalBase",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxAdapterName",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxAdapterRemoteBase",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxAdapters",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBackupArchiveItem",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBackupArchiveReader",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxBackupArchiveWriter",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxBackupCompatibility",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBackupEntryHeader",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBackupError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxBackupErrorCode",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBackupErrorDetails",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBackupHeldLock",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBackupManifest",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBackupOptions",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBackupQueueOptions",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBackupResult",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBackupScope",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBackupTrailer",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBranch",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxBranchCreationContext",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBranchInitData",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBranchOrderByField",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBranchRemovalContext",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBranchRuleGroup",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBranchStaticTypes",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBranchSwitchContext",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBranchSwitchFailureContext",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBranchSwitchPreconditions",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBranchSwitchTakeover",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxBranchSwitchTakeoverContext",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxCapabilityClaim",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxCapabilityVersionKind",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxChange",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxChangeCounter",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxChangeEntityMetadataResolver",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxChangeInitData",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxChangeOrderByField",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxChangeRuleGroup",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxChangeStaticTypes",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxChangeWhere",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxCheckViolationError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxConfig",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxConstraintDriftError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxContext",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxDependencyFailedError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxEntityEvent",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxEntityEventMap",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxEntityId",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxEntityLocalCreatedEventData",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxEntityLocalEventData",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxEntityLocalNewEventData",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxEntityLocalRemovedEventData",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxEntityLocalUpdatedEventData",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxEntityRemoteCreatedEventData",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxEntityRemoteEventData",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxEntityRemoteRemovedEventData",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxEntityRemoteUpdatedEventData",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxEvent",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxEventMap",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxExclusionViolationError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxGrant",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxGrants",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxGrantSnapshot",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxGrantSource",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxGrantState",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxGrantStatus",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxIdentity",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxIdentityMismatchError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxLocalAdapterCapabilityError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxMigration",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxMigrationClaimConflictError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxMigrationInitData",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxMigrationOrderByField",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxMigrationRuleGroup",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxMigrationStaticTypes",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxMissingPluginError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxMissingPrimaryAdapterError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxMixedPrimaryAdapterError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxMixedVersionedCacheTransactionError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxMutationsMap",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxOptions",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxPartialSyncError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxPluginAmbiguousDependencyError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxPluginBase",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxPluginDependency",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxPluginDependencyCycleError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxQueryCacheCapabilityError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxReadOnlyError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxRepositories",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxRepositoryName",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxRestoreOptions",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxRestoreResult",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxScalar",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxSync",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxSyncInitData",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxSyncOrderByField",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxSyncOverrideError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxSyncOverrideErrorReason",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxSyncRuleGroup",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxSyncStaticTypes",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxSystemActivationContext",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxSystemBootstrapContext",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxSystemContribution",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxSystemMigrationLockError",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxSystemVersionKind",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxSystemVersionState",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxUniqueViolationError",
+        "kind": "both"
+      },
+      {
+        "name": "SchemaManager",
+        "kind": "type"
+      },
+      {
+        "name": "Sha256Hasher",
+        "kind": "type"
+      },
+      {
+        "name": "sha256Hex",
+        "kind": "value"
+      },
+      {
+        "name": "SingleSelectFormat",
+        "kind": "type"
+      },
+      {
+        "name": "SKIP_BRANCH_SWITCH_PREPARE",
+        "kind": "value"
+      },
+      {
+        "name": "snapshotEntityStorage",
+        "kind": "value"
+      },
+      {
+        "name": "SORT_ORDER_FIELD",
+        "kind": "value"
+      },
+      {
+        "name": "SortOrderError",
+        "kind": "both"
+      },
+      {
+        "name": "SortOrderErrorReason",
+        "kind": "type"
+      },
+      {
+        "name": "SortOrderKey",
+        "kind": "type"
+      },
+      {
+        "name": "sqlBooleanLiteral",
+        "kind": "value"
+      },
+      {
+        "name": "sqlIntegerLiteral",
+        "kind": "value"
+      },
+      {
+        "name": "sqlStringLiteral",
+        "kind": "value"
+      },
+      {
+        "name": "sqlTimestampLiteral",
+        "kind": "value"
+      },
+      {
+        "name": "STORAGE_CONSTRAINT_NAME_PREFIXES",
+        "kind": "value"
+      },
+      {
+        "name": "storageConstraintName",
+        "kind": "value"
+      },
+      {
+        "name": "StorageDialect",
+        "kind": "type"
+      },
+      {
+        "name": "StorageExpression",
+        "kind": "type"
+      },
+      {
+        "name": "storageExpressionIdentity",
+        "kind": "value"
+      },
+      {
+        "name": "storageGeneratedExpressions",
+        "kind": "value"
+      },
+      {
+        "name": "storageIndexExpressions",
+        "kind": "value"
+      },
+      {
+        "name": "StorageIndexMethod",
+        "kind": "type"
+      },
+      {
+        "name": "StringArrayProperty",
+        "kind": "type"
+      },
+      {
+        "name": "StringArrayRules",
+        "kind": "type"
+      },
+      {
+        "name": "StringProperty",
+        "kind": "type"
+      },
+      {
+        "name": "StringRules",
+        "kind": "type"
+      },
+      {
+        "name": "SWITCH_BRANCH_BEGIN",
+        "kind": "value"
+      },
+      {
+        "name": "SWITCH_BRANCH_COMMIT",
+        "kind": "value"
+      },
+      {
+        "name": "SWITCH_BRANCH_ROLLBACK",
+        "kind": "value"
+      },
+      {
+        "name": "SwitchBranchBeginEvent",
+        "kind": "both"
+      },
+      {
+        "name": "SwitchBranchCommitEvent",
+        "kind": "both"
+      },
+      {
+        "name": "SwitchBranchEventBase",
+        "kind": "both"
+      },
+      {
+        "name": "SwitchBranchOptions",
+        "kind": "type"
+      },
+      {
+        "name": "SwitchBranchPrepareContext",
+        "kind": "type"
+      },
+      {
+        "name": "SwitchBranchRollbackEvent",
+        "kind": "both"
+      },
+      {
+        "name": "SwitchVersionActions",
+        "kind": "type"
+      },
+      {
+        "name": "SwitchVersionChange",
+        "kind": "type"
+      },
+      {
+        "name": "SYNC_BEGIN_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "SYNC_COMPLETE_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "SYNC_DISABLED_REASON",
+        "kind": "value"
+      },
+      {
+        "name": "SYNC_ERROR_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "SyncAdapterOptions",
+        "kind": "type"
+      },
+      {
+        "name": "SyncBeginEvent",
+        "kind": "both"
+      },
+      {
+        "name": "SyncCompleteEvent",
+        "kind": "both"
+      },
+      {
+        "name": "SyncConflict",
+        "kind": "type"
+      },
+      {
+        "name": "SyncConflictReport",
+        "kind": "type"
+      },
+      {
+        "name": "SyncDirection",
+        "kind": "type"
+      },
+      {
+        "name": "SyncErrorEvent",
+        "kind": "both"
+      },
+      {
+        "name": "SyncFailure",
+        "kind": "type"
+      },
+      {
+        "name": "SyncOptions",
+        "kind": "type"
+      },
+      {
+        "name": "SyncProgress",
+        "kind": "type"
+      },
+      {
+        "name": "SyncRejection",
+        "kind": "type"
+      },
+      {
+        "name": "SyncRejectionReport",
+        "kind": "type"
+      },
+      {
+        "name": "SyncRepositoryOptions",
+        "kind": "type"
+      },
+      {
+        "name": "SyncRepositoryResult",
+        "kind": "type"
+      },
+      {
+        "name": "SyncResult",
+        "kind": "type"
+      },
+      {
+        "name": "SyncState",
+        "kind": "type"
+      },
+      {
+        "name": "SyncStateHub",
+        "kind": "both"
+      },
+      {
+        "name": "SyncStateSources",
+        "kind": "type"
+      },
+      {
+        "name": "SyncStats",
+        "kind": "type"
+      },
+      {
+        "name": "SyncStatus",
+        "kind": "both"
+      },
+      {
+        "name": "SyncType",
+        "kind": "both"
+      },
+      {
+        "name": "syncTypeIneligibility",
+        "kind": "value"
+      },
+      {
+        "name": "SYSTEM_ENTITIES",
+        "kind": "value"
+      },
+      {
+        "name": "SYSTEM_ENTITY_PERMISSIONS",
+        "kind": "value"
+      },
+      {
+        "name": "takeDeclaredWrite",
+        "kind": "value"
+      },
+      {
+        "name": "toCheckViolationError",
+        "kind": "value"
+      },
+      {
+        "name": "toCheckViolationErrorForRows",
+        "kind": "value"
+      },
+      {
+        "name": "toEntitySyncResolver",
+        "kind": "value"
+      },
+      {
+        "name": "toExclusionViolationError",
+        "kind": "value"
+      },
+      {
+        "name": "toStorageConstraintViolationError",
+        "kind": "value"
+      },
+      {
+        "name": "TRANSACTION_BEGIN",
+        "kind": "value"
+      },
+      {
+        "name": "TRANSACTION_COMMIT",
+        "kind": "value"
+      },
+      {
+        "name": "TRANSACTION_ROLLBACK",
+        "kind": "value"
+      },
+      {
+        "name": "TransactionBeginEvent",
+        "kind": "both"
+      },
+      {
+        "name": "TransactionCommitEvent",
+        "kind": "both"
+      },
+      {
+        "name": "TransactionExecutor",
+        "kind": "type"
+      },
+      {
+        "name": "TransactionExecutorFun",
+        "kind": "type"
+      },
+      {
+        "name": "TransactionExecutorState",
+        "kind": "type"
+      },
+      {
+        "name": "TransactionFun",
+        "kind": "type"
+      },
+      {
+        "name": "TransactionOptions",
+        "kind": "type"
+      },
+      {
+        "name": "TransactionRollbackEvent",
+        "kind": "both"
+      },
+      {
+        "name": "transitionMetadata",
+        "kind": "value"
+      },
+      {
+        "name": "TRUSTED_CALLSITE_REGISTRY",
+        "kind": "value"
+      },
+      {
+        "name": "TrustedCallsite",
+        "kind": "type"
+      },
+      {
+        "name": "trustedCallsiteKey",
+        "kind": "value"
+      },
+      {
+        "name": "TrustedWriteDeclaration",
+        "kind": "type"
+      },
+      {
+        "name": "TrustedWriteIntent",
+        "kind": "both"
+      },
+      {
+        "name": "TrustedWritePrimitive",
+        "kind": "type"
+      },
+      {
+        "name": "TrustedWriteScope",
+        "kind": "type"
+      },
+      {
+        "name": "tryAcquireAiaoRxBackupLock",
+        "kind": "value"
+      },
+      {
+        "name": "tryGetEntityMetadata",
+        "kind": "value"
+      },
+      {
+        "name": "tryGetEntityStatus",
+        "kind": "value"
+      },
+      {
+        "name": "UnclaimedAiaoRxCapabilityError",
+        "kind": "both"
+      },
+      {
+        "name": "uninstallWorkingTreeCapture",
+        "kind": "value"
+      },
+      {
+        "name": "UNIQUE_INDEX_NAME_PREFIX",
+        "kind": "value"
+      },
+      {
+        "name": "UnsupportedAiaoRxChangeVersionError",
+        "kind": "both"
+      },
+      {
+        "name": "UnsupportedAiaoRxEntityIdentityVersionError",
+        "kind": "both"
+      },
+      {
+        "name": "UnsupportedAiaoRxSystemVersionError",
+        "kind": "both"
+      },
+      {
+        "name": "UpdateClassification",
+        "kind": "type"
+      },
+      {
+        "name": "UpdateDataCache",
+        "kind": "both"
+      },
+      {
+        "name": "UrlFormat",
+        "kind": "type"
+      },
+      {
+        "name": "uuid",
+        "kind": "value"
+      },
+      {
+        "name": "UUID",
+        "kind": "type"
+      },
+      {
+        "name": "UUIDProperty",
+        "kind": "type"
+      },
+      {
+        "name": "UUIDRules",
+        "kind": "type"
+      },
+      {
+        "name": "validateEntityFieldValue",
+        "kind": "value"
+      },
+      {
+        "name": "validateEntityMetadata",
+        "kind": "value"
+      },
+      {
+        "name": "validateEntityMetadataSet",
+        "kind": "value"
+      },
+      {
+        "name": "validateFieldValue",
+        "kind": "value"
+      },
+      {
+        "name": "WORKING_TREE_CAPTURE_MOUNT_POINT_METHODS",
+        "kind": "value"
+      },
+      {
+        "name": "WORKING_TREE_CAPTURE_MOUNT_POINTS",
+        "kind": "value"
+      },
+      {
+        "name": "WorkingTreeCaptureHook",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeCaptureMountPoint",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeCaptureMountPointOrdinal",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeCaptureMountTarget",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeExpectedBranch",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreePreconditionedWrite",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeRecordBaseline",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeWriteHost",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeWriteOperation",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeWritePreconditionCheck",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeWritePreconditions",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeWritePrimitiveSignature",
+        "kind": "type"
+      },
+      {
+        "name": "WorktreeBranchHeldError",
+        "kind": "both"
+      },
+      {
+        "name": "WorktreeHeldBranchWhere",
+        "kind": "type"
+      },
+      {
+        "name": "WorktreeSnapshotCursor",
+        "kind": "type"
+      },
+      {
+        "name": "WorktreeSnapshotImport",
+        "kind": "type"
+      },
+      {
+        "name": "WorktreeSnapshotPage",
+        "kind": "type"
+      },
+      {
+        "name": "WorktreeSnapshotTable",
+        "kind": "type"
+      },
+      {
+        "name": "WorktreeTableSet",
+        "kind": "both"
+      },
+      {
+        "name": "WorktreeTableSetHooks",
+        "kind": "type"
+      },
+      {
+        "name": "WorktreeTableSetMismatchError",
+        "kind": "both"
+      },
+      {
+        "name": "WorktreeTableSetSeed",
+        "kind": "type"
+      },
+      {
+        "name": "WRITE_ENTRANCES",
+        "kind": "value"
+      },
+      {
+        "name": "WriteEntrance",
+        "kind": "type"
+      }
+    ],
+    "./testing": [
+      {
+        "name": "cloneEntityClasses",
+        "kind": "value"
+      },
+      {
+        "name": "collectEmissions",
+        "kind": "value"
+      },
+      {
+        "name": "createHarnessQueryTask",
+        "kind": "value"
+      },
+      {
+        "name": "EntityCache",
+        "kind": "type"
+      },
+      {
+        "name": "HarnessSchemaOverrides",
+        "kind": "type"
+      },
+      {
+        "name": "HarnessTaskOptions",
+        "kind": "type"
+      },
+      {
+        "name": "METADATA",
+        "kind": "value"
+      }
+    ]
+  }
+}

@@ -1,5 +1,5 @@
-import type { RxDB } from '@aiao/rxdb';
-import { useI18n } from '@aiao/rxdb-i18n-react';
+import type { AiaoRx } from '@aiao/rx';
+import { useI18n } from '@aiao/rx-i18n-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { clearDB } from '../clear-db';
 import type { BenchmarkResult, ScenarioRunOptions } from '../constants';
@@ -8,7 +8,7 @@ import { runConcurrencyTests } from '../scenarios/concurrency';
 import { runLatencyTests } from '../scenarios/latency';
 import { runScalabilityTests } from '../scenarios/scalability';
 import { runThroughputTests } from '../scenarios/throughput';
-import { createRxDB, type BenchmarkDatabase, type BenchmarkSqliteAdapter } from '../utils/rxdb-factory';
+import { createAiaoRx, type BenchmarkDatabase, type BenchmarkSqliteAdapter } from '../utils/rx-factory';
 
 export type BenchmarkState = 'idle' | 'running' | 'completed' | 'error';
 
@@ -22,7 +22,7 @@ interface BenchmarkSuite {
   id: string;
   titleKey: BenchmarksMessageKey;
   icon: string;
-  runner: (rxdb: RxDB, options: ScenarioRunOptions) => Promise<BenchmarkResult[]>;
+  runner: (rx: AiaoRx, options: ScenarioRunOptions) => Promise<BenchmarkResult[]>;
 }
 
 const BENCHMARK_SUITES = [
@@ -65,10 +65,10 @@ export function useBenchmark(sqliteAdapter: BenchmarkSqliteAdapter) {
     async (adapter: BenchmarkSqliteAdapter, dbName: string) => {
       await disconnectCurrentDatabase();
 
-      const next = await createRxDB(dbName, adapter);
+      const next = await createAiaoRx(dbName, adapter);
       databaseRef.current = next;
 
-      return next.rxdb;
+      return next.rx;
     },
     [disconnectCurrentDatabase]
   );
@@ -120,7 +120,7 @@ export function useBenchmark(sqliteAdapter: BenchmarkSqliteAdapter) {
       await clearBenchmarkStorage('benchmark start');
 
       for (const suite of BENCHMARK_SUITES) {
-        const suiteRxdb = await createFreshBenchmarkDatabase(
+        const suiteAiaoRx = await createFreshBenchmarkDatabase(
           sqliteAdapter,
           `benchmark-db-run-${benchmarkRunId}-${suite.id}`
         );
@@ -137,7 +137,7 @@ export function useBenchmark(sqliteAdapter: BenchmarkSqliteAdapter) {
           });
         };
 
-        await suite.runner(suiteRxdb, { onResult, t });
+        await suite.runner(suiteAiaoRx, { onResult, t });
       }
 
       await disconnectCurrentDatabase();

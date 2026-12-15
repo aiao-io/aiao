@@ -4,39 +4,39 @@
 function stringSingleline(value): string;
 ```
 
-Defined in: [packages/utils/src/string/stringSingleline.ts:17](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/string/stringSingleline.ts#L17)
+Defined in: [utils/src/string/stringSingleline.ts:17](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/stringSingleline.ts#L17)
 
-Converts multi-line text to a single line, removing excess whitespace
-Trims leading/trailing whitespace and replaces runs of whitespace with a single space
+将多行文本转换为单行文本，移除多余的空白字符
+去除首尾空白，并将连续的空白字符替换为单个空格
 
 ## Parameters
 
-| Parameter | Type     | Description           |
-| --------- | -------- | --------------------- |
-| `value`   | `string` | The string to process |
+| Parameter | Type     | Description    |
+| --------- | -------- | -------------- |
+| `value`   | `string` | 要处理的字符串 |
 
 ## Returns
 
 `string`
 
-The processed single-line string
+处理后的单行字符串
 
 ## Examples
 
 ```ts
-stringSingleline('  hello   world  '); // returns 'hello world'
+stringSingleline('  hello   world  '); // 返回 'hello world'
 ```
 
 ```ts
-stringSingleline('line1\nline2\tline3'); // returns 'line1 line2 line3'
+stringSingleline('line1\nline2\tline3'); // 返回 'line1 line2 line3'
 ```
 
 ```ts
-stringSingleline('multiple   spaces'); // returns 'multiple spaces'
+stringSingleline('multiple   spaces'); // 返回 'multiple spaces'
 ```
 
 ```ts
-stringSingleline(''); // returns ''
-**Note:** trims leading/trailing whitespace with trim() first, then replaces runs of whitespace with a single space using the regex /\s+/g
-**Note:** suitable for cleaning user input or formatting display text
+stringSingleline(''); // 返回 ''
+**注意：** 先使用 trim() 去除首尾空白，然后用正则 /\s+/g 替换连续空白为单个空格
+**注意：** 适用于清理用户输入或格式化显示文本
 ```

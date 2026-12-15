@@ -32,7 +32,7 @@ INVEST 检查清单:
 epic-006 多检出位的[场景二](../../epics/epic-006-working-tree-commits.md#场景二不切换就预览或对比)，由读源码确认：
 
 1. **没有任何 API 能不切换就读到另一条线。** 最近的积木 `compute_switch_branch_actions` 只算「当前 active 分支 → 目标分支」，
-   起点写死为 active 分支，且作为内部符号从 `@aiao/rxdb-plugin-history` 导出。
+   起点写死为 active 分支，且作为内部符号从 `@aiao/rx-plugin-history` 导出。
 2. **合并没有预览。** 三端 demo 的合并对话框只有源 / 目标分支名、合并策略与「合并后删除源分支」，确认即落库，结果混进当前工作树。
 3. **合并是单向覆盖，覆盖不可见。** `merge_branch` 把源分支分叉以来的变更写进目标分支：UPDATE 只写补丁里的字段、
    INSERT 走 `INSERT OR REPLACE`、DELETE 按主键删。目标分支分叉以来改过的同名字段会被源分支的值盖掉；
@@ -68,14 +68,14 @@ epic-006 多检出位的[场景二](../../epics/epic-006-working-tree-commits.md
 | 1   | 两条分支各自增、删、改过实体                                       | `compareBranches(a, b)`                                            | 只在 b 有的实体为 INSERT（`patch` 是整行）、只在 a 有的为 DELETE（`inversePatch` 是整行）、两边都有且业务字段不同的为 UPDATE（两侧取值）；不切换 | ✅   |
 | 2   | 两边把同一字段改成同一个值，或只有簿记字段不同；两边都删了同一实体 | `compareBranches`                                                  | 不出条目                                                                                                                                         | ✅   |
 | 3   | 分支互为父子、兄弟或跨多级                                         | `compareBranches`                                                  | 结果与「切到 b 后的数据 − 切到 a 后的数据」逐条一致                                                                                              | ✅   |
-| 4   | 同一条分支；分支不存在                                             | `compareBranches(a, a)`；传不存在的 id                             | 前者返回空条目；后者抛 `RxDBError`，与 `mergeBranch` 同一句报错                                                                                  | ✅   |
+| 4   | 同一条分支；分支不存在                                             | `compareBranches(a, a)`；传不存在的 id                             | 前者返回空条目；后者抛 `AiaoRxError`，与 `mergeBranch` 同一句报错                                                                                | ✅   |
 | 5   | 源分支分叉以来有改动                                               | `previewMerge(source, { strategy })`                               | `merged` 与随后 `mergeBranch(source, { strategy })` 返回的一致；条目就是合并会落的操作，`patch` 与合并写入的值一致                               | ✅   |
 | 6   | 源分支里先建后删的实体（幽灵操作）                                 | `previewMerge`                                                     | 目标当前也不存在时不出条目；目标存在同主键实体时逐条策略列 DELETE，压缩策略仍过滤                                                                | ✅   |
 | 7   | 两边分叉以来都改了同一实体的同一业务字段且值不同                   | `previewMerge`                                                     | 该条标 `overwrite`，`fields` 列出会被盖掉的字段；值相同或只撞上簿记字段时不标                                                                    | ✅   |
 | 8   | 源分支删了实体，目标分支分叉以来改过它                             | `previewMerge`                                                     | 标 `delete_edited`，`fields` 列出目标改过的业务字段                                                                                              | ✅   |
 | 9   | 源分支改了实体，目标分支分叉以来删了它                             | `previewMerge`                                                     | 标 `update_deleted`（合并时这次更新落空）                                                                                                        | ✅   |
 | 10  | 源分支删后重建了实体，目标分支分叉以来删了它                       | `previewMerge`                                                     | 标 `revive_deleted`（合并会把它重新建出来）                                                                                                      | ✅   |
-| 11  | 任意预览、对比                                                     | 调用前后                                                           | 不写任何表：`rxdb_change`、业务表、active 分支都不变                                                                                             | ✅   |
+| 11  | 任意预览、对比                                                     | 调用前后                                                           | 不写任何表：`rx_change`、业务表、active 分支都不变                                                                                               | ✅   |
 | 12  | 三端 demo                                                          | 分支下拉底部「Choose a branch to merge into 当前分支」，选一条来源 | 显示将落的增删改与覆盖警告，换合并策略时计数跟着变；预览失败显示错误，不挡合并                                                                   | ✅   |
 | 13  | 三端 demo                                                          | History 顶部「Select branch to compare…」选一条分支                | 侧栏列出差异，底部可合并进当前分支；没有差异时显示空态；清除即回到历史                                                                           | ✅   |
 | 14  | 三端 demo                                                          | a11y 走查                                                          | 合并对话框（带预览）与 History 的分支对比 axe 零违规、键盘可达，对话框 Escape 关闭                                                               | ✅   |
@@ -119,16 +119,16 @@ epic-006 多检出位的[场景二](../../epics/epic-006-working-tree-commits.md
 
 ## 实现文件
 
-- `packages/rxdb-plugin-history/src/branch-compare.ts` — `compare_branches` / `preview_merge` 与公开类型
-- `packages/rxdb-plugin-history/src/switch-branch-actions.ts` — 任意两点之间的增量计算（切换与对比共用）
-- `packages/rxdb-plugin-history/src/merge-branch.ts` — 压缩逻辑抽出（合并与预览共用）
-- `packages/rxdb-plugin-history/src/VersionManager.ts` — `compareBranches()` / `previewMerge()`
-- `packages/rxdb/src/entity/entity-bookkeeping.ts` — `ENTITY_BOOKKEEPING_FIELDS`
-- `packages/rxdb-adapter-pglite/src/__tests__/version/branch_compare.spec.ts` — 真后端上预览与合并逐条比对
-- `apps/dev-rxdb-{angular,react,vue}` 与对应 `-e2e` — 合并预览、History 顶部的分支对比与用例
+- `packages/rx-plugin-history/src/branch-compare.ts` — `compare_branches` / `preview_merge` 与公开类型
+- `packages/rx-plugin-history/src/switch-branch-actions.ts` — 任意两点之间的增量计算（切换与对比共用）
+- `packages/rx-plugin-history/src/merge-branch.ts` — 压缩逻辑抽出（合并与预览共用）
+- `packages/rx-plugin-history/src/VersionManager.ts` — `compareBranches()` / `previewMerge()`
+- `packages/rx/src/entity/entity-bookkeeping.ts` — `ENTITY_BOOKKEEPING_FIELDS`
+- `packages/rx-adapter-pglite/src/__tests__/version/branch_compare.spec.ts` — 真后端上预览与合并逐条比对
+- `apps/dev-rx-{angular,react,vue}` 与对应 `-e2e` — 合并预览、History 顶部的分支对比与用例
 
 ## References
 
-- [PR #122](https://github.com/aiao-io/rxdb/pull/122)（squash `b109ba33`）— 交付
+- [PR #122](https://github.com/aiao-io/rx/pull/122)（squash `b109ba33`）— 交付
 - [epic-006 多检出位：共同前提](../../epics/epic-006-working-tree-commits.md#共同前提不切换也能读到另一条线)
 - [epic-006 分期与解锁条件](../../epics/epic-006-working-tree-commits.md#分期与解锁条件)

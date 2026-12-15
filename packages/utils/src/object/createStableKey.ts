@@ -58,7 +58,7 @@ const serialize = (value: unknown, ancestors: ReadonlySet<object>, label: string
  * 把任意可序列化的值转成稳定字符串 key，用于「内容是否变化」的判定。
  *
  * @param value 待序列化的值
- * @param label 错误信息前缀，用于让调用方的报错带上业务语境（如 `'RxDB query options'`）
+ * @param label 错误信息前缀，用于让调用方的报错带上业务语境（如 `'AiaoRx query options'`）
  * @returns 与内容一一对应的稳定 key；对象键序、Map 键序、Set 成员序均不影响结果
  * @throws {TypeError} 值中含函数、symbol、无法识别的宿主对象或循环引用时抛出
  *

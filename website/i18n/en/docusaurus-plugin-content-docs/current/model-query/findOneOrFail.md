@@ -1,6 +1,6 @@
 # findOneOrFail
 
-`findOneOrFail` returns the first matching record; with no match it throws an `RxDBError`.
+`findOneOrFail` returns the first matching record; with no match it throws an `AiaoRxError`.
 
 ## Signature
 

@@ -29,15 +29,15 @@ tags: [adapter, sqlite, ai, vector]
 
 ## 技术笔记
 
-- 包：`packages/rxdb-adapter-sqliteai`
-- 复用 `rxdb-adapter-sqlite-core`，仅替换 backend client（`SqliteaiClient`）
+- 包：`packages/rx-adapter-sqliteai`
+- 复用 `rx-adapter-sqlite-core`，仅替换 backend client（`SqliteaiClient`）
 - AI 能力路径：sqliteai 提供的 SQL 函数（向量距离、embedding helper）通过 SQL 直接暴露；`PropertyType` 没有向量类型，适配器不另建向量列抽象
 
 ## 实现文件
 
-- `packages/rxdb-adapter-sqliteai/src/RxDBAdapterSqliteai.ts`
-- `packages/rxdb-adapter-sqliteai/src/SqliteaiClient.ts`
-- `benchmarks/src/utils/rxdb-factory.ts` — benchmarks 应用的 sqliteai 接入
+- `packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts`
+- `packages/rx-adapter-sqliteai/src/SqliteaiClient.ts`
+- `benchmarks/src/utils/rx-factory.ts` — benchmarks 应用的 sqliteai 接入
 
 ## 范围外
 

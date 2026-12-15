@@ -1,0 +1,108 @@
+{
+  "name": "@aiao/rx-test",
+  "version": "0.0.29",
+  "description": "Cross-framework fixtures and test utilities for AiaoRX packages.",
+  "homepage": "https://rx.aiao.io/docs/frameworks",
+  "bugs": {
+    "url": "https://github.com/aiao-io/rx/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "testing",
+    "vitest",
+    "angular",
+    "react",
+    "vue"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/rx.git",
+    "directory": "packages/rx-test"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./entities": {
+      "types": "./dist/entities/index.d.ts",
+      "import": "./dist/entities/index.js"
+    },
+    "./shop": {
+      "types": "./dist/shop/index.d.ts",
+      "import": "./dist/shop/index.js"
+    },
+    "./encrypted": {
+      "types": "./dist/encrypted/index.d.ts",
+      "import": "./dist/encrypted/index.js",
+      "default": "./dist/encrypted/index.js"
+    },
+    "./query-cache-contract": {
+      "types": "./dist/query-cache-contract/index.d.ts",
+      "import": "./dist/query-cache-contract/index.js",
+      "default": "./dist/query-cache-contract/index.js"
+    },
+    "./sortable": {
+      "types": "./dist/sortable/index.d.ts",
+      "import": "./dist/sortable/index.js",
+      "default": "./dist/sortable/index.js"
+    },
+    "./tree-unique": {
+      "types": "./dist/tree-unique/index.d.ts",
+      "import": "./dist/tree-unique/index.js",
+      "default": "./dist/tree-unique/index.js"
+    },
+    "./check-constraint": {
+      "types": "./dist/check-constraint/index.d.ts",
+      "import": "./dist/check-constraint/index.js",
+      "default": "./dist/check-constraint/index.js"
+    },
+    "./transaction": {
+      "types": "./dist/transaction/index.d.ts",
+      "import": "./dist/transaction/index.js",
+      "default": "./dist/transaction/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "rx-test",
+    "tags": [
+      "js-lib"
+    ]
+  },
+  "dependencies": {
+    "rxjs": "^7.8.2",
+    "vitest": "4.1.11"
+  },
+  "devDependencies": {
+    "@aiao/rx-client-generator": "workspace:*"
+  },
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^",
+    "@aiao/rx-plugin-tree": "workspace:^"
+  },
+  "peerDependenciesMeta": {
+    "@aiao/rx-plugin-tree": {
+      "optional": true
+    }
+  }
+}

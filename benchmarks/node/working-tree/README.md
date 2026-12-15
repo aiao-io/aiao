@@ -1,6 +1,6 @@
 # Working-tree Benchmark
 
-这组脚本验证 `@aiao/rxdb-plugin-working-tree` 的四个操作：`status`、`diff`、`restore` 和 `commit`。每个操作同时跑带插件的 treatment 和同规模的 control，使用同一次运行的 P95 比值做测量，再和同一运行环境画像的冻结 reference 比较。
+这组脚本验证 `@aiao/rx-plugin-working-tree` 的四个操作：`status`、`diff`、`restore` 和 `commit`。每个操作同时跑带插件的 treatment 和同规模的 control，使用同一次运行的 P95 比值做测量，再和同一运行环境画像的冻结 reference 比较。
 
 ## 文件作用
 

@@ -64,12 +64,12 @@ const healthyDist = () => ({
   // 而 `walkEagerGraph` 恰恰拿"走出过静态边"当正则还认得产物的凭据。
   'main.js': [
     'import{bootstrap}from"./chunk-app.js";',
-    'const t="__aiaoRxdbDesktopHost__",a="sqlite-electron",b="wa-sqlite";',
+    'const t="__aiaoRxDesktopHost__",a="sqlite-electron",b="wa-sqlite";',
     'export const load=x=>x?import(`./chunk-desktop.js`):import(`./chunk-wasqlite.js`);'
   ].join('\n'),
   'chunk-app.js': 'export const bootstrap=()=>1;',
   'chunk-desktop.js': [
-    'class RxDBAdapterDesktopError extends Error{}',
+    'class AiaoRxAdapterDesktopError extends Error{}',
     'const codes=["host_unavailable","protocol_violation","session_closed","unsupported_runtime_engine"];',
     'const ops=["file.writeBegin","file.writeChunk","file.lockAcquire"];'
   ].join('\n'),
@@ -133,6 +133,19 @@ test('一条静态边都走不出去时报错，而不是退化成"只有入口"
   await assert.rejects(() => walkEagerGraph(dist, eagerSeeds(INDEX_HTML)), /一条边都没走出去/);
 });
 
+test('入口把静态依赖全内联、别的 chunk 仍有静态边时通过（chunk 优化器合并过入口）', async () => {
+  const dist = await makeDist({
+    'index.html': INDEX_HTML,
+    'main.js': 'export const load=()=>import(`./chunk-a.js`);',
+    'chunk-a.js': 'import{b}from"./chunk-b.js";export const a=b;',
+    'chunk-b.js': 'export const b=1;'
+  });
+
+  const eager = await walkEagerGraph(dist, eagerSeeds(INDEX_HTML));
+
+  assert.deepEqual([...eager], ['main.js']);
+});
+
 test('两条分支各自成惰性 chunk 时通过', async () => {
   const dist = await makeDist(healthyDist());
 
@@ -147,14 +160,14 @@ test('桌面实现被摇进首屏 chunk 时失败，并点名是哪个标记哪�
   // 复刻实测过的那次回归：主 chunk 里从 barrel 取了个常量，barrel 表层的错误类型
   // 跟着进了首屏 —— 而 `file.*` 那层在更深的模块里，纹丝不动。
   files['main.js'] = `import{e}from"./chunk-leaked.js";\n${files['main.js']}`;
-  files['chunk-leaked.js'] = 'export class RxDBAdapterDesktopError extends Error{}';
-  files['chunk-desktop.js'] = files['chunk-desktop.js'].replace('class RxDBAdapterDesktopError extends Error{}', '');
+  files['chunk-leaked.js'] = 'export class AiaoRxAdapterDesktopError extends Error{}';
+  files['chunk-desktop.js'] = files['chunk-desktop.js'].replace('class AiaoRxAdapterDesktopError extends Error{}', '');
   const dist = await makeDist(files);
 
   await assert.rejects(
     () => auditDemo({ project: 'fixture', dist }),
     error => {
-      assert.match(error.message, /RxDBAdapterDesktopError：出现在首屏 chunk chunk-leaked\.js 里/);
+      assert.match(error.message, /AiaoRxAdapterDesktopError：出现在首屏 chunk chunk-leaked\.js 里/);
       assert.match(error.message, /首屏图（3 个 chunk）/);
       // 报错要指得到修法，否则下一个人只知道"红了"。
       assert.match(error.message, /barrel/);
@@ -182,7 +195,7 @@ test('首屏图里没有任何动态 import() 时失败', async () => {
     // 单独暴露"没有动态 import"这一种失败。
     'chunk-all.js': 'export const noop=1;',
     'chunk-orphan.js': [
-      'class RxDBAdapterDesktopError extends Error{}',
+      'class AiaoRxAdapterDesktopError extends Error{}',
       'const codes=["host_unavailable","protocol_violation","session_closed","unsupported_runtime_engine"];',
       'const ops=["file.writeBegin","file.writeChunk","file.lockAcquire"];',
       'const wasm="wa-sqlite-async.wasm";'
@@ -193,7 +206,7 @@ test('首屏图里没有任何动态 import() 时失败', async () => {
 });
 
 const ALL_MARKERS_SOURCE = [
-  'class RxDBAdapterDesktopError extends Error{}',
+  'class AiaoRxAdapterDesktopError extends Error{}',
   'const codes=["host_unavailable","protocol_violation","session_closed","unsupported_runtime_engine"];',
   'const ops=["file.writeBegin","file.writeChunk","file.lockAcquire"];',
   'const wasm="wa-sqlite-async.wasm";'
@@ -212,7 +225,7 @@ test('首屏另有无关的动态路由、后端标记只在没人引用的孤�
     () => auditDemo({ project: 'fixture', dist }),
     error => {
       assert.match(error.message, /fixture 的本地后端分支不可达/);
-      assert.match(error.message, /RxDBAdapterDesktopError：只出现在没有入口能加载到的 chunk orphan-backend\.js 里/);
+      assert.match(error.message, /AiaoRxAdapterDesktopError：只出现在没有入口能加载到的 chunk orphan-backend\.js 里/);
       return true;
     }
   );
@@ -242,22 +255,22 @@ test('首屏图里的动态 import() 指向不存在的 chunk 时失败', async 
 
 test('产物不存在时报错并给出 build 命令，而不是跳过', async () => {
   await assert.rejects(
-    () => auditDemo({ project: 'dev-rxdb-electron', dist: 'dist/apps/does-not-exist' }),
-    /请先执行：pnpm nx build dev-rxdb-electron/
+    () => auditDemo({ project: 'dev-rx-electron', dist: 'dist/apps/does-not-exist' }),
+    /请先执行：pnpm nx build dev-rx-electron/
   );
 });
 
 test('不带参数是全部 demo，带名字取子集，不认识的名字报错', () => {
   assert.deepEqual(selectDemos([]), DEMOS);
   assert.deepEqual(
-    selectDemos(['dev-rxdb-tauri']).map(({ project }) => project),
-    ['dev-rxdb-tauri']
+    selectDemos(['dev-rx-tauri']).map(({ project }) => project),
+    ['dev-rx-tauri']
   );
-  assert.throws(() => selectDemos(['dev-rxdb-electorn']), /未知的 demo：dev-rxdb-electorn/);
+  assert.throws(() => selectDemos(['dev-rx-electorn']), /未知的 demo：dev-rx-electorn/);
 });
 
 test('适配器名与探针键不在标记里 —— 它们本来就该待在主 chunk', () => {
-  for (const eagerByDesign of ['sqlite-electron', 'sqlite-tauri', 'wa-sqlite', '__aiaoRxdbDesktopHost__']) {
+  for (const eagerByDesign of ['sqlite-electron', 'sqlite-tauri', 'wa-sqlite', '__aiaoRxDesktopHost__']) {
     assert.equal(LAZY_MARKERS.includes(eagerByDesign), false, eagerByDesign);
   }
 });

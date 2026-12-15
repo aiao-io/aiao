@@ -10,7 +10,7 @@ import { extractJob, extractSteps } from './release-desktop-gate.mjs';
  *
  * @remarks
  * 为什么这条检查落在 `scripts/`（PR 门禁的 `pnpm test-scripts`）而不是
- * `apps/dev-rxdb-tauri-e2e/src/`：那个目录下的 `*.spec.ts` 会被 `vitest.smoke.mts` 的
+ * `apps/dev-rx-tauri-e2e/src/`：那个目录下的 `*.spec.ts` 会被 `vitest.smoke.mts` 的
  * `src/**` 收进 `desktop-smoke`，而 `desktop-smoke` 只在发布链路上跑。把「门禁是否存在」
  * 的判据放进只有发布才跑的套件里，等于让「删掉这一步」的 PR 全绿通过——判据自己被判据
  * 保护的那件事挡在了外面。
@@ -31,7 +31,7 @@ const tauriSmoke = extractJob(workflow, 'tauri-smoke');
 
 /** 跑 devtools-smoke 的那一步；找不到就是 AC#17 的门禁根本不存在。 */
 const devtoolsStep = extractSteps(tauriSmoke).find(step =>
-  step.some(line => line.includes('dev-rxdb-tauri-e2e:devtools-smoke'))
+  step.some(line => line.includes('dev-rx-tauri-e2e:devtools-smoke'))
 );
 
 test('extractJob 只取该 job 的正文，到下一个 job 为止', () => {

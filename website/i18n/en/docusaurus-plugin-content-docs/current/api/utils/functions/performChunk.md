@@ -4,30 +4,30 @@
 function performChunk<T>(array, consumer): PerformChunkHandle;
 ```
 
-Defined in: [packages/utils/src/@browser/perform-chunk.ts:58](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/perform-chunk.ts#L58)
+Defined in: [utils/src/@browser/perform-chunk.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/perform-chunk.ts#L58)
 
-Executes a task in chunks
-Browser-only
-Splits a large task into chunks, executing a small portion each time and then yielding the main thread until the next run
+分片执行任务
+只能在浏览器环境中执行
+把一个大任务分片执行，每次执行一小部分任务，然后让出主线程，等待下一次执行
 
 ## Type Parameters
 
-| Type Parameter                    | Description        |
-| --------------------------------- | ------------------ |
-| <a id="type-parameter-t"></a> `T` | Array element type |
+| Type Parameter                    | Description  |
+| --------------------------------- | ------------ |
+| <a id="type-parameter-t"></a> `T` | 数组元素类型 |
 
 ## Parameters
 
-| Parameter  | Type                        | Description               |
-| ---------- | --------------------------- | ------------------------- |
-| `array`    | `T`[]                       | The data array to process |
-| `consumer` | (`data`, `index`) => `void` | Consumer function         |
+| Parameter  | Type                        | Description    |
+| ---------- | --------------------------- | -------------- |
+| `array`    | `T`[]                       | 要执行的数据组 |
+| `consumer` | (`data`, `index`) => `void` | 消费者函数     |
 
 ## Returns
 
-[`PerformChunkHandle`](../interfaces/PerformChunkHandle.md)
+[`PerformChunkHandle`](/api/utils/interfaces/PerformChunkHandle.md)
 
-Cancel handle and completion Promise
+取消句柄与完成 Promise
 
 ## Example
 
@@ -39,10 +39,17 @@ performChunk([1, 2, 3, 4, 5], (item, index) => {
 
 ## Remarks
 
-UTL-003 fixed three things:
+UTL-003 修复了三件事：
 
-1. **Zero-budget spinning**: the original loop condition was `idle.timeRemaining() > 0 && i < array.length`, and `didTimeout` was never read. When the browser's `{ timeout: 100 }` expires it calls back with `didTimeout: true` + `timeRemaining() === 0` — exactly the signal that "the main thread has been busy and progress must be forced" — yet the original implementation consumed **zero items** in that frame and rescheduled the next frame. With a continuously busy main thread it would spin forever (measured: 4 frames scheduled, 0 items consumed). The comment at the top of the file even said "the explicit timeout guarantees a worst-case responsiveness bound" — **the implementation contradicted its own comment**. Changed to do-while: each frame consumes **at least one item**.
-2. **No channel for errors**: errors thrown by `consumer` escaped into the idle callback, becoming an unhandled global error, and the remaining chunks kept getting scheduled. Now errors go into `done` and scheduling stops.
-3. **No cancellation**: once started, a long task ran to the end. Now `cancel()` is returned.
+1. **零预算空转**：原循环条件是 `idle.timeRemaining() > 0 && i < array.length`，
+   全文没有读过 `didTimeout`。浏览器在 `{ timeout: 100 }` 到期时会以
+   `didTimeout: true` + `timeRemaining() === 0` 回调 —— 那正是「主线程一直很忙、
+   必须强制推进」的信号，而原实现在这一帧**一项都不消费**就重排下一帧。
+   主线程持续繁忙时它会一直空转（实测：4 帧调度、0 项消费）。
+   文件顶部的注释还写着「显式 timeout 保证最坏情况下的响应上限」——
+   **实现与自己的注释相反**。改成 do-while：每帧**至少消费一项**。
+2. **错误无通道**：`consumer` 抛出的错误会直接逃逸到 idle callback，
+   变成一条无人接管的全局错误，且剩余分片仍会继续排。现在错误进 `done`，并停止调度。
+3. **无法取消**：长任务一旦启动就跑到底。现在返回 `cancel()`。
 
-The return value is **new**; existing call sites of `performChunk(...)` need no changes.
+返回值是**新增**的，原有 `performChunk(...)` 的调用点无需改动。

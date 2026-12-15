@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: 💬 Usage and design questions / 使用与设计问题
-    url: https://github.com/aiao-io/rxdb/issues/new?template=question.yml
+    url: https://github.com/aiao-io/rx/issues/new?template=question.yml
     about: Ask a question in English or Chinese. 欢迎用中文或英文提问。
   - name: 📖 English documentation
-    url: https://rxdb.aiao.io/en/
+    url: https://rx.aiao.io/en/
     about: Find installation instructions, framework examples, and the plugin authoring guide.
   - name: 📖 中文文档
-    url: https://rxdb.aiao.io/
+    url: https://rx.aiao.io/
     about: 查阅安装步骤、框架示例和插件编写指南。

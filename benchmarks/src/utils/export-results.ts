@@ -52,7 +52,7 @@ export function exportResultsAsJSON(results: BenchmarkResult[]): void {
   };
 
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  triggerDownload(URL.createObjectURL(blob), `rxdb-benchmark-${Date.now()}.json`);
+  triggerDownload(URL.createObjectURL(blob), `rx-benchmark-${Date.now()}.json`);
 }
 
 /**
@@ -79,5 +79,5 @@ export function exportResultsAsCSV(results: BenchmarkResult[], t: BenchmarksTran
   const csv = [headers, ...rows].map(row => row.map(escapeCsvCell).join(',')).join('\n');
 
   const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-  triggerDownload(URL.createObjectURL(blob), `rxdb-benchmark-${Date.now()}.csv`);
+  triggerDownload(URL.createObjectURL(blob), `rx-benchmark-${Date.now()}.csv`);
 }

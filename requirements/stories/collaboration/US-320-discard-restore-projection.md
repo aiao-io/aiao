@@ -48,20 +48,20 @@ evidence: ./US-319-evidence.md
 验收证据：下面按 AC 给出复验入口；带日期的运行结果见[验收运行记录](./US-319-evidence.md)。
 
 - AC#1～#4：一致性套件 `worktree.suite.ts` 的「放弃与恢复回写业务表（US-320）」一节——跨实体（含多对多中间表与加密列）的插入、修改、删除在 discard 后逐行回到 HEAD；clean 时不写业务表、不写变更日志、修订号不涨；restore 后业务表等于所选提交且差异计为未提交改动、HEAD 不动；回写之后、事务提交之前注入失败时业务表、条目、会话与修订号都回到操作前。另有「切分支往返」与「撤销一次 discard()」两例钉住触发器开着写的结论（改成关触发器的变异使两组变红）。
-- 单测：`discard.spec.ts`、`restore-projection.spec.ts`、`restore-encryption.spec.ts`，由 `pnpm nx test rxdb-plugin-working-tree` 复验。
+- 单测：`discard.spec.ts`、`restore-projection.spec.ts`、`restore-encryption.spec.ts`，由 `pnpm nx test rx-plugin-working-tree` 复验。
 - AC#5：受信写登记表 #15 `discard-command.ts · rewriteProjectionToHead`、#16 `restore-command.ts · rewriteProjectionToTarget`（意图 `working_tree_projection`，入口 `projection_rewrite`），`trusted-callsite-registry.spec.ts`、`trusted-callsite-capture.spec.ts`、`write-entry-matrix.spec.ts` 与 `pnpm audit:callsite-drift` 同步；未声明意图的 `mergeChanges` 仍被拒。
-- AC#6：同一份套件由六个适配器各自的 `src/__tests__/worktree-conformance.spec.ts` 调用（复验命令见 [US-319](./US-319-remote-commit-import.md) AC#8）；三端 API 不变由 `rxdb-plugin-working-tree-{angular,react,vue}` 的绑定测试覆盖，界面路径由 React working-tree e2e 覆盖。
+- AC#6：同一份套件由六个适配器各自的 `src/__tests__/worktree-conformance.spec.ts` 调用（复验命令见 [US-319](./US-319-remote-commit-import.md) AC#8）；三端 API 不变由 `rx-plugin-working-tree-{angular,react,vue}` 的绑定测试覆盖，界面路径由 React working-tree e2e 覆盖。
 - AC#7：`CHANGELOG.md` 两条破坏性条目、迁移指南 `website/docs/migration/working-tree-discard-restore.md`、`requirements/release-plan.md` 第 ④ 条。
 
 ## 技术笔记
 
 - 本故事跨过的 v1 边界：discard 只回滚逻辑工作树，`restore()` 只写条目与会话行，投影重写只能经 `mergeChanges` / `switchBranch` 两个已登记的原语。跨过这条线的回写登记为受信调用点 #15 / #16，epic-006「受信调用点登记表」、意图枚举与漂移用例随之更新。
-- 首个使用方是 [ADMIN-US-221](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-221-task-drafts-on-working-tree.md) 的「放弃草稿」。
+- 首个使用方是 [ADMIN-US-221](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-221-task-drafts-on-working-tree.md) 的「放弃草稿」。
 
 ## 实现文件
 
-- `packages/rxdb-plugin-working-tree/src/working-tree/discard-command.ts`、`restore-command.ts`、`projection-actions.ts`（条目到增删改的计算，只算不写）。
-- `packages/rxdb/src/trusted-write/trusted-write-intent.ts`（意图 `working_tree_projection`，登记表 #15、#16）。
+- `packages/rx-plugin-working-tree/src/working-tree/discard-command.ts`、`restore-command.ts`、`projection-actions.ts`（条目到增删改的计算，只算不写）。
+- `packages/rx/src/trusted-write/trusted-write-intent.ts`（意图 `working_tree_projection`，登记表 #15、#16）。
 - 文档：迁移指南 `website/docs/migration/working-tree-discard-restore.md`、插件 README、`CHANGELOG.md`、`requirements/release-plan.md`。
 
 ## 已知边界与遗留风险

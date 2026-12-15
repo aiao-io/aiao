@@ -4,15 +4,19 @@
 type AcquireResult = ScopeDisposer | undefined;
 ```
 
-Defined in: [packages/utils/src/lifecycle/lifecycle-scope.interface.ts:27](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/lifecycle/lifecycle-scope.interface.ts#L27)
+Defined in: [utils/src/lifecycle/lifecycle-scope.interface.ts:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.interface.ts#L27)
 
-The **setup return value** of [LifecycleScope.acquire](../classes/LifecycleScope.md#acquire): hand over the disposal function, or return `undefined` to mean this side effect needs no release.
+[LifecycleScope.acquire](/api/utils/classes/LifecycleScope.md#acquire) 的 **setup 返回值**：交出撤销方式，
+或返回 `undefined` 表示这次副作用无需释放。
 
 ## Remarks
 
-The Result in the name refers to "the result of running setup", **not** "the result of the `acquire()` call" — `acquire()` returns the [ScopeDisposer](ScopeDisposer.md) itself. The only purpose of this publicly exported type is to let callers annotate the return type of their setup functions.
+名字里的 Result 指的是「setup 执行的结果」，**不是**「`acquire()` 调用的结果」——
+`acquire()` 返回的是 [ScopeDisposer](/api/utils/type-aliases/ScopeDisposer.md) 本身。本类型公开导出的唯一用途，
+是让调用方给自己的 setup 函数标注返回类型。
 
-The union has **no** `Promise<…>`: that way "resource acquisition across an `await`" is rejected at compile time instead of silently leaking at runtime.
+联合里**没有** `Promise<…>`：这样「资源获取跨 `await`」的写法会在编译期被挡下，
+而不是在运行时静默泄漏。
 
 ## Example
 

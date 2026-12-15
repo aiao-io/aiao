@@ -4,32 +4,32 @@
 function isEqual(a, b): boolean;
 ```
 
-Defined in: [packages/utils/src/object/isEqual.ts:187](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/object/isEqual.ts#L187)
+Defined in: [utils/src/object/isEqual.ts:187](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/isEqual.ts#L187)
 
-Deeply compares two values for equality
+深度比较两个值是否相等
 
-Supports arrays / Uint8Array / Date / RegExp / Map / Set / wrapper types / plain objects,
-and handles circular references safely.
+支持数组 / Uint8Array / Date / RegExp / Map / Set / 包装类型 / 普通对象，
+并能安全处理循环引用。
 
-Generic objects are compared by **own enumerable** keys; string keys and symbol keys are treated equally.
+通用对象按**自有可枚举**键比较，字符串键与 symbol 键同等对待。
 
-Known boundaries:
+已知边界：
 
-- Arrays are compared element by element; holes in sparse arrays are not equal to `undefined` (consistent with `createStableKey`).
-- `Map` keys are compared by reference; only values are deeply compared (consistent with `Map#get` lookup semantics).
-- Objects that only override `toString` (e.g. `URL`, `Error`) are compared by their `toString()` results.
-- Non-enumerable properties do not participate in comparison (same rule for symbol and string keys).
-- Reading values triggers getters; accessor properties are compared by their return values.
+- 数组逐位比较，稀疏数组的空洞与 `undefined` 不相等（与 `createStableKey` 一致）。
+- `Map` 的 key 按引用比较，只有 value 深比较（与 `Map#get` 的查找语义一致）。
+- 仅覆盖 `toString` 的对象（如 `URL`、`Error`）按 `toString()` 结果比较。
+- 不可枚举属性不参与比较（symbol 键与字符串键规则一致）。
+- 取值会触发 getter；accessor 属性按其返回值比较。
 
 ## Parameters
 
-| Parameter | Type      | Description      |
-| --------- | --------- | ---------------- |
-| `a`       | `unknown` | The first value  |
-| `b`       | `unknown` | The second value |
+| Parameter | Type      | Description |
+| --------- | --------- | ----------- |
+| `a`       | `unknown` | 第一个值    |
+| `b`       | `unknown` | 第二个值    |
 
 ## Returns
 
 `boolean`
 
-Whether the values are deeply equal
+是否深度相等

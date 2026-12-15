@@ -41,8 +41,8 @@ tags: [p2p, hub, sync, querycache, pglite]
 
 ### In Scope（阶段 A）
 
-- **客户端**：一个实现 [`RxDBAdapterRemoteBase`](../../../packages/rxdb/src/rxdb-adapter.ts) 的 P2P 远端适配器，经会话上的远端协议调用枢纽。`fetchMetadata` / `findByIds` 遵守该基类注释里的两条契约：恰好发射一次后完成；网络错误可被 `isNetworkError` 识别。
-- **枢纽**：把参考后端（[US-216](../adapter/US-216-server-side-rxdb.md)，`apps/dev-rxdb-http-server`）按资源写死的七个协议端点，泛化成按实体元数据工作的服务，挂在 P2P 会话上。参考后端已经由 RxDB 的 Repository / EntityManager 落在 PGlite 上实现，见其 `server.ts` 的 `@remarks`。
+- **客户端**：一个实现 [`AiaoRxAdapterRemoteBase`](../../../packages/rx/src/rx-adapter.ts) 的 P2P 远端适配器，经会话上的远端协议调用枢纽。`fetchMetadata` / `findByIds` 遵守该基类注释里的两条契约：恰好发射一次后完成；网络错误可被 `isNetworkError` 识别。
+- **枢纽**：把参考后端（[US-216](../adapter/US-216-server-side-rx.md)，`apps/dev-rx-http-server`）按资源写死的七个协议端点，泛化成按实体元数据工作的服务，挂在 P2P 会话上。参考后端已经由 AiaoRX 的 Repository / EntityManager 落在 PGlite 上实现，见其 `server.ts` 的 `@remarks`。
 - **变更通知**：枢纽本地写入后，经 [US-710](US-710-p2p-live-signals.md) 的信号通道广播失效提示；客户端收到后调用 `invalidateRemoteEntity`。
 - **排序者唯一**：枢纽是唯一排序者（epic-012 规则 R1）。同一数据集不能同时以枢纽和云端为远端，第一版二选一。
 - **授权**：会话级认证，加上枢纽侧按实体的读写授权（多用户时）。
@@ -69,8 +69,8 @@ tags: [p2p, hub, sync, querycache, pglite]
 
 ## 技术笔记
 
-- **阶段 A 与 HTTP 适配器的语义对齐**：HTTP 适配器 v1 只有缓存模式，变更日志方法一律抛 `HttpChangelogUnsupportedError`（[`RxDBAdapterHttp.pullChanges`](../../../packages/rxdb-adapter-http/src/RxDBAdapterHttp.ts)）。枢纽的阶段 A 承诺相同的语义面。
-- **阶段 B 的复用路径**：云端的拉取与合并语义写在 Postgres 函数里——`docker/sql/02-rxdb-sync-functions.sql` 的 `rxdb_pull_changes`，以及 `docker/sql/04-rxdb-utils-functions.sql` 的 `rxdb_mutations`、`rxdb_insert_changes`；幂等靠 `ON CONFLICT ("clientId", "localId")`。让枢纽用 PGlite 跑同一套函数，合并语义就与云端同源。
+- **阶段 A 与 HTTP 适配器的语义对齐**：HTTP 适配器 v1 只有缓存模式，变更日志方法一律抛 `HttpChangelogUnsupportedError`（[`AiaoRxAdapterHttp.pullChanges`](../../../packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts)）。枢纽的阶段 A 承诺相同的语义面。
+- **阶段 B 的复用路径**：云端的拉取与合并语义写在 Postgres 函数里——`docker/sql/02-rx-sync-functions.sql` 的 `rx_pull_changes`，以及 `docker/sql/04-rx-utils-functions.sql` 的 `rx_mutations`、`rx_insert_changes`；幂等靠 `ON CONFLICT ("clientId", "localId")`。让枢纽用 PGlite 跑同一套函数，合并语义就与云端同源。
 - **阶段 B 待验证**（**推断**，未实测）：
   - PGlite 能否完整执行这些函数及其触发器；
   - 行级权限策略依赖的 `auth.uid()` 用什么替代。

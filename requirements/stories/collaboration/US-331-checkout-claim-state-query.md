@@ -19,11 +19,11 @@ tags: [collaboration, worktree, multi-tab, admin]
 
 ## 立项
 
-[ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 21（不验证，非阻塞）。
+[ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 21（不验证，非阻塞）。
 
 ## 价值待证
 
-原唯一的使用方 [ADMIN-US-260](../../../rxdb-admin-template/requirements/archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（工作树并行编辑）在 V10 不通过后不交付（产品负责人已确认），现已撤回并归档（[Admin D-38](../../../rxdb-admin-template/requirements/decisions.md#d-38撤回受阻的五条故事并归档)），今天没有用户踩到。按 [CONVENTIONS「价值待证」](../../CONVENTIONS.md#价值待证)留在立项池。
+原唯一的使用方 [ADMIN-US-260](../../../rx-admin-template/requirements/archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（工作树并行编辑）在 V10 不通过后不交付（产品负责人已确认），现已撤回并归档（[Admin D-38](../../../rx-admin-template/requirements/decisions.md#d-38撤回受阻的五条故事并归档)），今天没有用户踩到。按 [CONVENTIONS「价值待证」](../../CONVENTIONS.md#价值待证)留在立项池。
 
 **解锁条件**：出现需要它的新产品场景，即应用要列出工作树并标明「已在别的标签页打开」，且该场景通过 epic-006 的准入评审（[US-241](../adapter/US-241-sqlite-wasm-cross-connection-write-wait.md) 已交付）。Admin 的 ADMIN-US-260 已撤回，不再作解锁依据。
 
@@ -33,8 +33,8 @@ tags: [collaboration, worktree, multi-tab, admin]
 
 ## 现状
 
-1. **锁名函数不对外。** [`worktreeLockName()`](../../../packages/rxdb-plugin-working-tree/src/checkout/worktree-locks.ts) 只在包内使用，`checkout/index.ts` 只导出类型 `WorktreeLockRelease`。
-2. **平台只在连接期查锁。** [`worktree-startup-reclaim.ts`](../../../packages/rxdb-plugin-working-tree/src/checkout/worktree-startup-reclaim.ts) 用 `navigator.locks.query()` 判断孤儿检出位有没有人在用；`attach()` / `mount()` / `remove()` 撞上别人持有时报 `in_use`。之外没有查询入口。
+1. **锁名函数不对外。** [`worktreeLockName()`](../../../packages/rx-plugin-working-tree/src/checkout/worktree-locks.ts) 只在包内使用，`checkout/index.ts` 只导出类型 `WorktreeLockRelease`。
+2. **平台只在连接期查锁。** [`worktree-startup-reclaim.ts`](../../../packages/rx-plugin-working-tree/src/checkout/worktree-startup-reclaim.ts) 用 `navigator.locks.query()` 判断孤儿检出位有没有人在用；`attach()` / `mount()` / `remove()` 撞上别人持有时报 `in_use`。之外没有查询入口。
 
 ## 范围边界
 
@@ -63,10 +63,10 @@ tags: [collaboration, worktree, multi-tab, admin]
 
 ## 实现文件
 
-- `packages/rxdb-plugin-working-tree/src/checkout/worktree-manager.ts`、`worktree-locks.ts` — 认领查询
-- `packages/rxdb-plugin-working-tree-{angular,react,vue}/src/use-worktrees.ts` — 三端绑定
+- `packages/rx-plugin-working-tree/src/checkout/worktree-manager.ts`、`worktree-locks.ts` — 认领查询
+- `packages/rx-plugin-working-tree-{angular,react,vue}/src/use-worktrees.ts` — 三端绑定
 
 ## References
 
-- [ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 21
+- [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 21
 - [US-314 可写检出位](US-314-writable-worktrees.md)：Web Lock 控制认领，别人持有时报 `in_use`

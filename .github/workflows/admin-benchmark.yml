@@ -3,7 +3,7 @@ name: Admin scale benchmark
 # 工作台目标规模复测（ADMIN-US-248 AC#1），只手动运行：规模基准要起数据库与 Edge Runtime 容器、批量造 5 万个主干版本，
 # 不在多人共用的开发机上跑。两个规模在一个 job 里先后跑，各起一个一次性的 supabase/postgres 容器（与集成测试、e2e 栈同一镜像）
 # 与 supabase/edge-runtime 容器（与线上同限额），被测命令全部经 Edge Function；脚本见
-# rxdb-admin-template/packages/collaboration/scripts/workbench-scale-benchmark.mjs。
+# rx-admin-template/packages/collaboration/scripts/workbench-scale-benchmark.mjs。
 # 最后一步把目标规模与 1000 个版本的结果并排写进运行摘要，门槛项有超标时失败；两份结果 JSON 与摘要都作为 artifact 保留。
 #
 # 触发：gh workflow run admin-benchmark.yml --ref <分支> [-f samples=200] [-f cap_tiers=10000,5000]
@@ -83,7 +83,7 @@ jobs:
       - name: Compare against the budget table
         run: |
           set -o pipefail
-          node rxdb-admin-template/packages/collaboration/scripts/workbench-scale-report.mjs scale-target.json scale-1000.json \
+          node rx-admin-template/packages/collaboration/scripts/workbench-scale-report.mjs scale-target.json scale-1000.json \
             | tee scale-summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

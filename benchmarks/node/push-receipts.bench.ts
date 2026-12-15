@@ -35,9 +35,9 @@ import { fileURLToPath } from 'node:url';
 
 import type {
   EntityType,
+  IAiaoRxAdapter,
+  IAiaoRxChange,
   IRepository,
-  IRxDBAdapter,
-  IRxDBChange,
   PushRepositoryResult,
   QueryCacheEntityMetadata,
   RemoteBranchInfo,
@@ -45,11 +45,11 @@ import type {
   RemoteChangeResult,
   RemoteMergeResult,
   SwitchVersionActions
-} from '@aiao/rxdb';
-import { Entity, EntityBase, PropertyType, RxDB, RxDBAdapterRemoteBase, SyncType } from '@aiao/rxdb';
-import { RxDBAdapterPGlite } from '@aiao/rxdb-adapter-pglite';
-import { rxDBPluginHistory } from '@aiao/rxdb-plugin-history';
-import { rxDBPluginSync } from '@aiao/rxdb-plugin-sync';
+} from '@aiao/rx';
+import { AiaoRx, AiaoRxAdapterRemoteBase, Entity, EntityBase, PropertyType, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
+import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
+import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
 import { Observable, of } from 'rxjs';
 
 import { percentile, summarise } from './bench-stats.ts';
@@ -104,17 +104,17 @@ const PushBenchItem = Entity({
  * `removeMany` / `mutations` / `isTableExisted` / `getRepository`）推送路径不会调到，
  * 给最小占位实现：会被调到就说明接线出了问题，该让它在测试里现形而不是本基准里。
  */
-class BenchRemoteAdapter extends RxDBAdapterRemoteBase implements IRxDBAdapter {
+class BenchRemoteAdapter extends AiaoRxAdapterRemoteBase implements IAiaoRxAdapter {
   readonly #rejectCount: number;
   #remoteIdSeq = 0;
   readonly name = REMOTE_ADAPTER;
 
-  constructor(rxdb: RxDB, rejectCount: number) {
-    super(rxdb);
+  constructor(rx: AiaoRx, rejectCount: number) {
+    super(rx);
     this.#rejectCount = rejectCount;
   }
 
-  connect(): Promise<IRxDBAdapter> {
+  connect(): Promise<IAiaoRxAdapter> {
     return Promise.resolve(this);
   }
 
@@ -169,7 +169,7 @@ class BenchRemoteAdapter extends RxDBAdapterRemoteBase implements IRxDBAdapter {
   async mergeChanges(
     _actions: SwitchVersionActions,
     _branchId?: string,
-    changes?: IRxDBChange[]
+    changes?: IAiaoRxChange[]
   ): Promise<RemoteMergeResult> {
     const sourceChanges = changes ?? [];
     const results: RemoteChangeResult[] = sourceChanges.map((change, index) => {
@@ -245,31 +245,31 @@ function printMetric(m: BenchMetric): void {
 // 库装配：PGlite memory 本地 + BenchRemoteAdapter 远端
 // ---------------------------------------------------------------------------
 
-async function createBenchRxDB(rejectCount: number): Promise<RxDB> {
+async function createBenchAiaoRx(rejectCount: number): Promise<AiaoRx> {
   const dbName = `bench-push-receipts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const rxdb = new RxDB({
+  const rx = new AiaoRx({
     dbName,
     context: { userId: 'bench' },
     entities: [PushBenchItem],
     sync: { type: SyncType.Full, local: { adapter: LOCAL_ADAPTER }, remote: { adapter: REMOTE_ADAPTER } }
   });
-  rxdb.use(rxDBPluginHistory);
-  rxdb.use(rxDBPluginSync);
-  rxdb.adapter(LOCAL_ADAPTER, async db => new RxDBAdapterPGlite(db, { store: 'memory' }));
-  rxdb.adapter(REMOTE_ADAPTER, db => new BenchRemoteAdapter(db, rejectCount));
-  await rxdb.connect(LOCAL_ADAPTER);
-  await rxdb.connect(REMOTE_ADAPTER);
+  rx.use(aiaoRxPluginHistory);
+  rx.use(aiaoRxPluginSync);
+  rx.adapter(LOCAL_ADAPTER, async db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));
+  rx.adapter(REMOTE_ADAPTER, db => new BenchRemoteAdapter(db, rejectCount));
+  await rx.connect(LOCAL_ADAPTER);
+  await rx.connect(REMOTE_ADAPTER);
   // 推送路径要有一个已激活分支（`planRepositoryPush` 经 `getCurrentBranch` 解析）。
-  await rxdb.versionManager.getCurrentBranch();
-  return rxdb;
+  await rx.versionManager.getCurrentBranch();
+  return rx;
 }
 
 /** 建 `BATCH_SIZE` 条本地待推变更；计时窗口外调用，不计入样本。 */
-async function seedPendingChanges(rxdb: RxDB): Promise<void> {
+async function seedPendingChanges(rx: AiaoRx): Promise<void> {
   for (let i = 0; i < BATCH_SIZE; i++) {
     const item = new PushBenchItem();
     item.title = `item-${i}`;
-    await rxdb.entityManager.save(item);
+    await rx.entityManager.save(item);
   }
 }
 
@@ -281,15 +281,15 @@ async function runScenario(
   label: string,
   rejectCount: number
 ): Promise<{ metric: BenchMetric; lastResult: PushRepositoryResult }> {
-  const rxdb = await createBenchRxDB(rejectCount);
+  const rx = await createBenchAiaoRx(rejectCount);
   const samples: number[] = [];
   let lastResult: PushRepositoryResult | undefined;
 
   for (let i = 0; i < WARMUP + SAMPLES; i++) {
-    await seedPendingChanges(rxdb);
+    await seedPendingChanges(rx);
 
     const start = performance.now();
-    const result = await rxdb.syncManager.pushRepository('public', 'PushBenchItem', { includeRelated: false });
+    const result = await rx.syncManager.pushRepository('public', 'PushBenchItem', { includeRelated: false });
     const elapsed = performance.now() - start;
 
     if (i >= WARMUP) {
@@ -298,7 +298,7 @@ async function runScenario(
     }
   }
 
-  await rxdb.disconnectAll();
+  await rx.disconnectAll();
 
   if (!lastResult) throw new Error(`[bench:push-receipts] 场景 ${label} 未产出任何正式样本`);
   return { metric: toMetric(label, samples), lastResult };

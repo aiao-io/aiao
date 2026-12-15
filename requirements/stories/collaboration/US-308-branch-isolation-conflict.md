@@ -72,9 +72,9 @@ US-306 阶段 A 用持久层重放断言覆盖数据契约，把「必须真的�
 
 [US-305 FR-018](./US-305-commit-graph-head.md) 要求「已有 API 的行为不能因为 commit 功能而改变」。把 `switchBranch()` 的默认行为改成「要求工作树 clean」会直接违反它，而且是会打破用户代码的那种违反：
 
-- [VersionManager.ts](../../../packages/rxdb-plugin-history/src/VersionManager.ts) 的 `switchBranch(branchId, preconditions?)` 默认**无条件**切换，不做 dirty 检查；第二形参 `RxDBBranchSwitchPreconditions`（`requireClean` / `expectedActivationRevision`）是纯扩展，不传即与原行为一致。
-- [website/docs/collaboration/branch.md](../../../website/docs/collaboration/branch.md) 里所有示例都是直接 `await rxdb.versionManager.switchBranch('feature-1')`。
-- [branch-manager.ts](../../../apps/dev-rxdb-supabase/src/app/branch-manager.ts#L203) 的 `switchBranch(branch)` 方法从一个下拉框直接 `await this.#rxdb.versionManager.switchBranch(branch)`，没有任何 dirty 处理路径。
+- [VersionManager.ts](../../../packages/rx-plugin-history/src/VersionManager.ts) 的 `switchBranch(branchId, preconditions?)` 默认**无条件**切换，不做 dirty 检查；第二形参 `AiaoRxBranchSwitchPreconditions`（`requireClean` / `expectedActivationRevision`）是纯扩展，不传即与原行为一致。
+- [website/docs/collaboration/branch.md](../../../website/docs/collaboration/branch.md) 里所有示例都是直接 `await rx.versionManager.switchBranch('feature-1')`。
+- [branch-manager.ts](../../../apps/dev-rx-supabase/src/app/branch-manager.ts#L203) 的 `switchBranch(branch)` 方法从一个下拉框直接 `await this.#rx.versionManager.switchBranch(branch)`，没有任何 dirty 处理路径。
 - `VersionManager` 类方法签名不受只记录导出名的 api-baseline 完整保护；现有 `SwitchBranchOptions` 还是
   适配器层 `{ branchId, actions }` 契约，不能拿来表示用户侧 `{ requireClean }`。所以本故事必须补
   `public-type-compatibility` 方法签名测试，不能只更新导出名基线。
@@ -130,13 +130,13 @@ commit、discard 或刷新/重新选择建议，不能只检查业务表 diff。
 
 1. **Given** 分支 A 和 B 指向不同 commit 且都没有未提交状态，**When** 用户切换分支，**Then** 工作树物化为目标分支 HEAD，两个分支的未提交状态不会串台。
 2. **Given** 当前工作树 dirty，**When** 用户以 `{ requireClean: true }` 切换分支，**Then** 拒绝切换并保留数据，错误说明可用的处理方式（commit / discard）。
-3. **Given** 当前工作树 dirty，**When** 用户调用不带选项的 `switchBranch(branchId)`，**Then** 行为与本故事实施前**完全一致**（切换成功），现有文档示例与 `dev-rxdb-supabase` demo 无需修改即可通过。
+3. **Given** 当前工作树 dirty，**When** 用户调用不带选项的 `switchBranch(branchId)`，**Then** 行为与本故事实施前**完全一致**（切换成功），现有文档示例与 `dev-rx-supabase` demo 无需修改即可通过。
 4. **Given** 当前分支存在未提交工作树，**When** 调用既有一参 `createBranch(branchId)`，**Then** 新分支保持现有“从当前物化状态创建”的用户可见语义：共享当前 HEAD、复制一份独立的未提交工作树快照；来源与新分支不得共享可变条目。
 5. **Given** A/B 两个分支各自有 dirty 工作树，**When** 执行 A → B → A → B，**Then** 每次都恢复目标分支原有工作树/revision，任何一端都不被 reset 到 HEAD。
 6. **Given** 当前存在未提交工作树、active restore session，或该 session 的 revision 已分叉而状态为 conflicted，**When** 以 `{ requireClean: true }` 切换，**Then** 操作被拒绝且所有状态零变化；错误建议与具体非 clean 原因一致。历史上的一次普通 CAS 失败不构成该状态。
 7. **Given** 调用既有 `createBranch(branchId, fromChangeId)`，**When** change 存在，**Then** 新分支切换后的业务状态与本故事实施前从该 changeId 创建的状态一致；commit 图用确定性的 `kind=branch_baseline` 完整快照锚定该状态，不修改来源分支历史。
-8. **Given** 删除非激活且无子分支的分支，**When** `removeBranch()` 成功，**Then** 在同一事务删除 branch ref、工作树、restore session 与既有该分支 `RxDBChange`，但不删除可能被其他 ref 共享或按 ID 审计的不可变 commit；同名重建获得新 branch generation，既有 main/active/有子分支拒绝行为不变。
-9. **Given** `syncBranches()` 拉到 `local=false, remote=true` 且没有本地 commit 图的 metadata-only 分支，**When** 用户首次切换，**Then** 系统为目标分支建立独立 materialization attempt，冻结远端终止水位与配置 sync scope；随后按页拉取并把 payload、水位、scope manifest 与 fingerprint 原子写入 durable staging，期间不修改当前业务表、当前分支 `RxDBSync`、active 标记或工作树。完整收敛后，单一 switch 事务复核 active token、目标分支身份、终止水位/scope/fingerprint，物化业务表、建立确定性的本地 `kind=branch_baseline`、创建 branch ref、激活目标、递增 activation revision 并删除 staging；不把它伪装成远端 commit，也不实现 remote commit push/pull。
+8. **Given** 删除非激活且无子分支的分支，**When** `removeBranch()` 成功，**Then** 在同一事务删除 branch ref、工作树、restore session 与既有该分支 `AiaoRxChange`，但不删除可能被其他 ref 共享或按 ID 审计的不可变 commit；同名重建获得新 branch generation，既有 main/active/有子分支拒绝行为不变。
+9. **Given** `syncBranches()` 拉到 `local=false, remote=true` 且没有本地 commit 图的 metadata-only 分支，**When** 用户首次切换，**Then** 系统为目标分支建立独立 materialization attempt，冻结远端终止水位与配置 sync scope；随后按页拉取并把 payload、水位、scope manifest 与 fingerprint 原子写入 durable staging，期间不修改当前业务表、当前分支 `AiaoRxSync`、active 标记或工作树。完整收敛后，单一 switch 事务复核 active token、目标分支身份、终止水位/scope/fingerprint，物化业务表、建立确定性的本地 `kind=branch_baseline`、创建 branch ref、激活目标、递增 activation revision 并删除 staging；不把它伪装成远端 commit，也不实现 remote commit push/pull。
 10. **Given** metadata-only 远端分支缺少父分支、远端 adapter、change，预取无法收敛到冻结水位，或发生网络/配额/scope 漂移，**When** 用户尝试切换，**Then** 返回 `branch_not_materialized`，来源/目标业务投影、active 标记、activation revision、当前分支同步水位、commit 图和 branch ref 全部零变化；staging 必须可安全续传或按 attempt ID 清理，不得先激活空分支再等待后续 pull 修补。
 11. **Given** 首次物化在任意分页后崩溃，**When** 同一目标分支再次切换，**Then** 系统从已提交 staging 水位继续，不重复应用当前投影、不跳过远端 change；远端分支身份或 scope manifest 已变化时废弃旧 attempt 并从新冻结水位重建。
 12. **Given** 支持 full/filter 同步的实体在分支 A 上经 `pull` / autoSync 产生 `origin=remote_sync` 的工作树单元，**When** 依次执行 refresh → 切到分支 B → 切回分支 A → `status()` / `diff()`，**Then** 这些单元的来源、内容与业务值与 pull 后完全一致，未被 switch 的物化重写吞掉也未被重复记账。本条是「pull → refresh → switch away/back → status/diff」完整链路的**集成 fixture 收口点**，承接 [US-306](./US-306-working-tree-commits.md) US2-AC17 的切出/切回半边（US-306 只验刷新重放半边），见 [epic-006 写入口语义矩阵](../../epics/epic-006-working-tree-commits.md#写入口语义矩阵) 的三段拆分。
@@ -164,7 +164,7 @@ commit、discard 或刷新/重新选择建议，不能只检查业务表 diff。
 
 ## 关键实体
 
-- **WorkingTreeActivationState**：数据库级单行 revision；当前分支 ID 仍由 `RxDBBranch.activated` 表示，该状态不复制第二份 ID。
+- **WorkingTreeActivationState**：数据库级单行 revision；当前分支 ID 仍由 `AiaoRxBranch.activated` 表示，该状态不复制第二份 ID。
   **建表与 `activationRevision = 0` 初始化由 US-305 FR-052 完成**；本故事只定义它在 switch 时的递增与 CAS 语义，不新增表。
 - **CommitConflict**：并发或版本校验失败的一次性不可变诊断值；由失败命令捕获的 expected token 与事务内读取的 actual revision 派生，包含操作、对象、受影响变更单元和建议动作。它不是协调锁、持久状态或独立真相源。
   > **类型归属**：定义、TSDoc 与 api-baseline 登记由 [US-306 阶段 B](./US-306-working-tree-commits.md) 交付，本故事只扩展 activation 维度并同步更新基线 diff。
@@ -188,12 +188,12 @@ commit、discard 或刷新/重新选择建议，不能只检查业务表 diff。
 
 ## 实现文件
 
-- `packages/rxdb-plugin-history/src/VersionManager.ts` — `switchBranch` 新增可选参数，默认行为不变
-- `packages/rxdb-plugin-working-tree/src/working-tree/` — 分支隔离、revision 冲突派生与错误分类（`activation-cas.ts`、`commit-conflict.ts`、`branch-materialization.ts`、`switch-branch-options.ts`）
-- `packages/rxdb-plugin-working-tree/src/working-tree/` — `WorkingTreeActivationState` 的 switch CAS 与 branch lifecycle 事务（`activation-state.ts`；表本身由 US-305 建立）
-- `packages/rxdb-plugin-working-tree-{angular,react,vue}/` — 对称的冲突状态与提示
-- `requirements/api-baseline/rxdb-plugin-working-tree.json` — 新增 `WorkingTreeSwitchBranchOptions`；`CommitConflict` 只更新已由 US-306 阶段 B 登记的条目
-- `packages/rxdb-plugin-history/src/__tests__/contracts/public-type-compatibility.spec.ts` — `switchBranch` 公开方法签名兼容测试
+- `packages/rx-plugin-history/src/VersionManager.ts` — `switchBranch` 新增可选参数，默认行为不变
+- `packages/rx-plugin-working-tree/src/working-tree/` — 分支隔离、revision 冲突派生与错误分类（`activation-cas.ts`、`commit-conflict.ts`、`branch-materialization.ts`、`switch-branch-options.ts`）
+- `packages/rx-plugin-working-tree/src/working-tree/` — `WorkingTreeActivationState` 的 switch CAS 与 branch lifecycle 事务（`activation-state.ts`；表本身由 US-305 建立）
+- `packages/rx-plugin-working-tree-{angular,react,vue}/` — 对称的冲突状态与提示
+- `requirements/api-baseline/rx-plugin-working-tree.json` — 新增 `WorkingTreeSwitchBranchOptions`；`CommitConflict` 只更新已由 US-306 阶段 B 登记的条目
+- `packages/rx-plugin-history/src/__tests__/contracts/public-type-compatibility.spec.ts` — `switchBranch` 公开方法签名兼容测试
 
 ## 依赖与参考
 

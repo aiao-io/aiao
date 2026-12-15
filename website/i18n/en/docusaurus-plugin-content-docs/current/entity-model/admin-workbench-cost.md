@@ -7,24 +7,24 @@ description: Source baseline, dependencies, style entry points, and the pending 
 
 # Integration cost log: React Admin app template
 
-The integration vehicle is [rxdb-admin-template-react](https://github.com/aiao-io/rxdb/tree/main/apps/rxdb-admin-template-react).
+The integration vehicle is [rx-admin-template-react](https://github.com/aiao-io/rx/tree/main/apps/rx-admin-template-react).
 The template is currently incubating inside the Nx workspace and provides a default asset scenario, model-driven pages, search, the admin shell, and backup/restore.
-See its [README](https://github.com/aiao-io/rxdb/blob/main/apps/rxdb-admin-template-react/README.md) for the app scope and acceptance entry points.
+See its [README](https://github.com/aiao-io/rx/blob/main/apps/rx-admin-template-react/README.md) for the app scope and acceptance entry points.
 
 This document records the code and engineering baseline of the existing template. The actual new business code, developer integration time, out-of-repo install of the published artifacts, and independent re-assembly by a trier are still to be validated,
-corresponding to AC#1–#3 of [US-528](https://github.com/aiao-io/rxdb/blob/main/requirements/stories/domain/US-528-admin-consumer-example.md).
+corresponding to AC#1–#3 of [US-528](https://github.com/aiao-io/rx/blob/main/requirements/stories/domain/US-528-admin-consumer-example.md).
 
 ## Closed-loop scope and evidence
 
-[`ENTITIES`](https://github.com/aiao-io/rxdb/blob/main/apps/rxdb-admin-template-react/src/app/entities/asset-entities.ts)
+[`ENTITIES`](https://github.com/aiao-io/rx/blob/main/apps/rx-admin-template-react/src/app/entities/asset-entities.ts)
 registers asset categories, assets, and maintenance records. The model UI provides lists, details, forms, validation, and query filters; the app additionally wires navigation, full-text search, and backup/restore.
-[`createWorkbenchDatabase`](https://github.com/aiao-io/rxdb/blob/main/apps/rxdb-admin-template-react/src/app/rxdb/setup_rxdb.ts)
+[`createWorkbenchDatabase`](https://github.com/aiao-io/rx/blob/main/apps/rx-admin-template-react/src/app/rx/setup_rx.ts)
 uses sqlite-wasm on the main thread with IndexedDB to satisfy the current search and backup combination.
 
-The in-repo browser closed loop is covered by the full-stack e2e project `rxdb-admin-template-fullstack-e2e` (throwaway Supabase stack, requires Docker):
+The in-repo browser closed loop is covered by the full-stack e2e project `rx-admin-template-fullstack-e2e` (throwaway Supabase stack, requires Docker):
 
 ```bash
-pnpm nx run rxdb-admin-template-fullstack-e2e:e2e:react
+pnpm nx run rx-admin-template-fullstack-e2e:e2e:react
 ```
 
 These commands validate the template wiring through workspace sources and in-repo dependencies; they do not prove the published tarballs install and run outside the repo.
@@ -32,20 +32,20 @@ The current app batch does not implement independent replication, nor does it su
 
 ## Current dependency entry points
 
-The direct dependencies are as listed in the template [package.json](https://github.com/aiao-io/rxdb/blob/main/apps/rxdb-admin-template-react/package.json):
+The direct dependencies are as listed in the template [package.json](https://github.com/aiao-io/rx/blob/main/apps/rx-admin-template-react/package.json):
 
-| Package                                                       | Role in the template                                          |
-| ------------------------------------------------------------- | ------------------------------------------------------------- |
-| `@aiao/rxdb`                                                  | Entities, metadata, and database                              |
-| `@aiao/rxdb-adapter-sqlite-wasm`                              | Adapter used by current local persistence, search, and backup |
-| `@aiao/rxdb-react`                                            | Provider and reactive queries                                 |
-| `@aiao/rxdb-model-react`                                      | Model-driven entity UI                                        |
-| `@aiao/rxdb-admin` / `@aiao/rxdb-admin-react`                 | Admin shell, layout, and preferences                          |
-| `@aiao/rxdb-plugin-history`                                   | Form history and undo / redo                                  |
-| `@aiao/rxdb-plugin-search` / `@aiao/rxdb-plugin-search-react` | Full-text search                                              |
-| `@aiao/rxdb-devtools`                                         | Debug entry for development mode                              |
-| `@aiao/rxdb-test`                                             | E2E database isolation naming helper for the current repo     |
-| `lucide-react` / `rxjs`                                       | Icons and the reactive runtime                                |
+| Package                                                   | Role in the template                                          |
+| --------------------------------------------------------- | ------------------------------------------------------------- |
+| `@aiao/rx`                                                | Entities, metadata, and database                              |
+| `@aiao/rx-adapter-sqlite-wasm`                            | Adapter used by current local persistence, search, and backup |
+| `@aiao/rx-react`                                          | Provider and reactive queries                                 |
+| `@aiao/rx-model-react`                                    | Model-driven entity UI                                        |
+| `@aiao/rx-admin` / `@aiao/rx-admin-react`                 | Admin shell, layout, and preferences                          |
+| `@aiao/rx-plugin-history`                                 | Form history and undo / redo                                  |
+| `@aiao/rx-plugin-search` / `@aiao/rx-plugin-search-react` | Full-text search                                              |
+| `@aiao/rx-devtools`                                       | Debug entry for development mode                              |
+| `@aiao/rx-test`                                           | E2E database isolation naming helper for the current repo     |
+| `lucide-react` / `rxjs`                                   | Icons and the reactive runtime                                |
 
 Style development dependencies are Tailwind, daisyUI, and `@tailwindcss/vite`. React, React DOM, React Router, Vite, TypeScript,
 and the related types and tooling come from the current workspace configuration. This list records the in-repo wiring, not a complete standalone project dependency table validated by an out-of-repo install.
@@ -68,7 +68,7 @@ which is not the amount of new business code, and cannot be directly subtracted 
 | `src/app/pages/search-page.tsx`       | 69    |
 | `src/app/pages/start-page.tsx`        | 22    |
 | `src/app/router.tsx`                  | 54    |
-| `src/app/rxdb/setup_rxdb.ts`          | 55    |
+| `src/app/rx/setup_rx.ts`              | 55    |
 | `src/app/shell/record-search.ts`      | 49    |
 | `src/app/shell/workbench-menu.tsx`    | 65    |
 | `src/app/shell/workbench-shell.ts`    | 87    |
@@ -82,7 +82,7 @@ Re-verify the current source count at the repository root:
 python3 - <<'PY'
 from pathlib import Path
 
-root = Path('apps/rxdb-admin-template-react')
+root = Path('apps/rx-admin-template-react')
 total = 0
 for source in sorted((root / 'src').rglob('*')):
     if not source.is_file() or '.spec.' in source.name or '.test.' in source.name:
@@ -99,18 +99,18 @@ The actual business integration cost still requires recording changed files, inc
 
 ## Style entry points
 
-The template [styles.css](https://github.com/aiao-io/rxdb/blob/main/apps/rxdb-admin-template-react/src/styles.css)
+The template [styles.css](https://github.com/aiao-io/rx/blob/main/apps/rx-admin-template-react/src/styles.css)
 uses the following entries and then declares the available themes through the daisyUI plugin:
 
 ```css
 @import 'tailwindcss';
-@import '@aiao/rxdb-model-react/tailwind.css';
-@import '@aiao/rxdb-admin-react/tailwind.css';
-@import '@aiao/rxdb-admin/admin.css';
+@import '@aiao/rx-model-react/tailwind.css';
+@import '@aiao/rx-admin-react/tailwind.css';
+@import '@aiao/rx-admin/admin.css';
 ```
 
 Tailwind must scan the utility classes used inside the package components. For the model components' published build style requirements see the
-[`@aiao/rxdb-model-react` README](https://github.com/aiao-io/rxdb/blob/main/packages/rxdb-model-react/README.md);
+[`@aiao/rx-model-react` README](https://github.com/aiao-io/rx/blob/main/packages/rx-model-react/README.md);
 both the in-package style sources and the published artifact styles need re-verification in an actual consuming project — do not assume out-of-repo resources are complete based on the current workspace build alone.
 
 ## Open acceptance items

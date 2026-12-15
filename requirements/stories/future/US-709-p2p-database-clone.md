@@ -28,13 +28,13 @@ tags: [p2p, clone, backup, restore, sync]
 
 ### In Scope
 
-- **克隆流程**：源端用本地适配器的一致性备份（[`RxDBAdapterSqliteBase.backup`](../../../packages/rxdb-adapter-sqlite-core/src/RxDBAdapterSqliteBase.ts)，即 [US-217](../adapter/US-217-local-database-backup-restore.md)）生成归档，经 P2P 会话传给目标端；目标端用 `restore` 恢复后再连接。
+- **克隆流程**：源端用本地适配器的一致性备份（[`AiaoRxAdapterSqliteBase.backup`](../../../packages/rx-adapter-sqlite-core/src/AiaoRxAdapterSqliteBase.ts)，即 [US-217](../adapter/US-217-local-database-backup-restore.md)）生成归档，经 P2P 会话传给目标端；目标端用 `restore` 恢复后再连接。
 - **源端检查**：
   - 源端没有待推送的本地变更；
   - 请求方与源端属于同一认证主体（epic-012 规则 R3）。
 - **目标端检查**：
   - 目标存储为空且未连接；
-  - 归档与目标的兼容键一致，由 [`assertRxDBBackupCompatible`](../../../packages/rxdb/src/backup/backup-manifest.ts) 判定。兼容键包括：adapter 名、引擎、引擎兼容键、系统表版本、变更编码版本、schema 指纹、加密认证域。
+  - 归档与目标的兼容键一致，由 [`assertAiaoRxBackupCompatible`](../../../packages/rx/src/backup/backup-manifest.ts) 判定。兼容键包括：adapter 名、引擎、引擎兼容键、系统表版本、变更编码版本、schema 指纹、加密认证域。
 - **校验**：传输层逐块校验之外，再核对归档自带的 SHA-256 尾标。任何一项不符，都不连接、不留半成品。
 - **克隆后同步**：目标实例用自己的新 `clientId`，从归档带来的水位线继续向服务器增量拉取，不重复应用已有的变更。
 - **进度**：只进本地事件，不写同步实体（同 epic-013）。
@@ -43,7 +43,7 @@ tags: [p2p, clone, backup, restore, sync]
 
 - **跨适配器克隆**（如浏览器 wa-sqlite → 桌面 SQLite）：备份兼容检查要求 adapter 名相同。需要一种与适配器无关的逻辑导出格式，另立故事。
 - **跨用户克隆**：受规则 R3 约束，需要排序者签名，另立故事。
-- **外置文件**（storage 插件管理的文件本体）：备份范围本来就不含（`RXDB_BACKUP_SCOPE.externalFiles` 为 `'excluded'`），这些文件经 epic-013 的 files 协议按需拉取。
+- **外置文件**（storage 插件管理的文件本体）：备份范围本来就不含（`RX_BACKUP_SCOPE.externalFiles` 为 `'excluded'`），这些文件经 epic-013 的 files 协议按需拉取。
 - **增量克隆**（只补差异）：需要行版本，见 epic-012 非目标。
 
 ## 验收标准
@@ -72,7 +72,7 @@ tags: [p2p, clone, backup, restore, sync]
   大库倾向 (b)。
 
 - **为什么源端不能有待推送变更**：推送的幂等键是 `(clientId, localId)`，目标实例的 `clientId` 与源端不同。归档里未推送的本地变更会被两台设备各推一次。
-- **撤销历史**：归档包含源端的 `rxdb_change`。克隆后目标端如何处理源端的撤销边界，按「不在新设备上撤销旧设备的操作」实现时确定。**推断**：需要清空或截断撤销栈。
+- **撤销历史**：归档包含源端的 `rx_change`。克隆后目标端如何处理源端的撤销边界，按「不在新设备上撤销旧设备的操作」实现时确定。**推断**：需要清空或截断撤销栈。
 - **工作树与分支**：整库备份包含提交图与本地分支；克隆后的检出位状态以 US-217 的恢复语义为准。
 - **依赖**：
   - US-708：会话；

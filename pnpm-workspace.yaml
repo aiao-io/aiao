@@ -1,10 +1,10 @@
 packages:
   - 'packages/*'
   - 'apps/*'
-  - 'rxdb-admin-template/apps/*'
-  - 'rxdb-admin-template/packages/*'
+  - 'rx-admin-template/apps/*'
+  - 'rx-admin-template/packages/*'
   # modules/ 其余成员只靠 tsconfig paths 被消费，不必进 workspace；orbit 与 recipes-domain 是例外：
-  # orbit 给 Docusaurus 的 webpack 走 node_modules 软链；recipes-domain 给 dev-rxdb-http-server
+  # orbit 给 Docusaurus 的 webpack 走 node_modules 软链；recipes-domain 给 dev-rx-http-server
   # 的 Node 类型剥离直跑（`node src/main.ts` 不认 tsconfig paths，只能顺着 node_modules 找 dist）。
   - 'modules/orbit'
   - 'modules/recipes-domain'
@@ -36,6 +36,9 @@ gitShallowHosts:
   - bitbucket.org
 overrides:
   '@babel/core@7': ^7.29.7
+  # 0.5.15 把 Emscripten FS 移出 JS 产物（懒加载 artifact），rx-adapter-pglite 的
+  # 恢复/清理链路依赖 `Module.FS.filesystems.IDBFS` 直接失效（40+ 用例崩溃）。钉在 0.5.12，
+  # 升 0.5.16+ 前先让适配器适配新的 FS 生命周期。
   '@electric-sql/pglite': 0.5.12
   '@angular/cdk': 22.3.3
   '@angular/common': 22.3.3
@@ -67,8 +70,8 @@ overrides:
   brace-expansion@5: ^5.0.12
   cacheable-request@2>http-cache-semantics: ^4.2.0
   compression@1: ^1.8.2
-  dev-rxdb-miniprogram>react: ^18.3.1
-  dev-rxdb-miniprogram>react-dom: ^18.3.1
+  dev-rx-miniprogram>react: ^18.3.1
+  dev-rx-miniprogram>react-dom: ^18.3.1
   dompurify@3: ^3.4.16
   fast-uri@3: ^3.1.8
   follow-redirects: ^1.16.2

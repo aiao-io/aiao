@@ -24,7 +24,7 @@ GitHub 的英文 README 和贡献指南直接进入官网 `/en/`。官网根路�
 | 查看 Todo、文件管理和树菜单的操作历史 | 三端 Chromium 验证历史操作、时间、撤销状态和关闭按钮随语言更新，`time[datetime]` 保留原值。文件管理和树菜单的简单、懒加载和虚拟滚动入口都验证了中英文按钮及侧栏开合。                                                                 |
 | 从文档复制代码                        | 自动检查仓库首页、英文 Getting Started、模型定义、查询、响应式查询、写入、Vite 配置、插件编写、i18n 指南、三端框架指南和首批 12 个公共包 README 中的 TypeScript 示例。Vue 另有测试会实际编译并挂载 `useEntityChange` 的 README 示例。 |
 | 从未翻译页面跳到英文指南              | 文档链接以内容目录为根并保留 `.md`。英文单语言构建开启 Markdown、页面和锚点三种断链检查，已核对插件目录正文到编写插件、桌面迁移正文到兼容矩阵的生成链接。                                                                             |
-| 根据核心报错定位问题                  | `packages/rxdb/README.md` 列出 12 个具体错误码、诊断字段及处理方法，含原有小写事务错误码。                                                                                                                                            |
+| 根据核心报错定位问题                  | `packages/rx/README.md` 列出 12 个具体错误码、诊断字段及处理方法，含原有小写事务错误码。                                                                                                                                              |
 
 2026-11-23 已复核 63 个公开包的 101 个 API 入口。`resolveUiLocale` 与 `UiLocale` 已登记在 i18n 基线中。仓库脚本 622 项通过，官网测试 93 项通过，11 组中英文文案键一致。官网和仓库脚本均通过 lint，文档代码检查和需求一致性检查通过。
 
@@ -36,37 +36,37 @@ GitHub 英文 README 直达的安装、兼容矩阵和迁移入口均有英文�
 
 本轮加入插件示例和英文迁移索引后，英文严格构建用时 5 分 31 秒。双语正式产物通过 `website:pages-check`，共有 19,308 个文件，最大文件为 10,924,148 字节。已检查两个搜索索引、8 篇英文正文、12 个包的参考链接，以及预览中三个框架的演示深链接。
 
-首轮 `pnpm test-all` 覆盖 99 个受影响项目。在一次并发运行中，5 个看板 PGlite 用例超过默认 5 秒。`rxdb-plugin-board:coverage` 单独按默认配置通过 167 项测试，行覆盖率 97.91%，耗时 3 分 48 秒。全量复跑随后在 `rxdb-plugin-working-tree:test` 和 `rxdb-adapter-electron:test` 停止。工作树插件单独通过全部 1,285 项测试。Electron 适配器单独按默认配置运行时有 1,375 项通过、8 项失败、23 项跳过，包含 PGlite 初始化、备份恢复超时以及 `Article` 重复注册。按原超时配置以 `VITEST_MAX_WORKERS=1` 复跑后，40 个文件全部通过，1,398 项通过、8 项跳过，用时 25 分 20 秒。
+首轮 `pnpm test-all` 覆盖 99 个受影响项目。在一次并发运行中，5 个看板 PGlite 用例超过默认 5 秒。`rx-plugin-board:coverage` 单独按默认配置通过 167 项测试，行覆盖率 97.91%，耗时 3 分 48 秒。全量复跑随后在 `rx-plugin-working-tree:test` 和 `rx-adapter-electron:test` 停止。工作树插件单独通过全部 1,285 项测试。Electron 适配器单独按默认配置运行时有 1,375 项通过、8 项失败、23 项跳过，包含 PGlite 初始化、备份恢复超时以及 `Article` 重复注册。按原超时配置以 `VITEST_MAX_WORKERS=1` 复跑后，40 个文件全部通过，1,398 项通过、8 项跳过，用时 25 分 20 秒。
 
-三端 Admin、实体页和 AG Grid 的 9 项 Chromium 场景全部通过。三端 Admin 布局测试显式从中文开始，再验证品牌标题切到英文。Angular、React 和 Vue 的 Admin 单测分别通过 132、120 和 144 项。加入 AG Grid 后，全量检查覆盖 100 个项目。看板种子用例把两个 PGlite 连接移到每项测试的准备阶段，仍在测试体内写入种子并比较快照。看板 Node 套件通过 167 项，浏览器通过 6 项，合并后的行覆盖率为 97.90%。SQLite 加载器单独通过 13 项检查，完整 `rxdb-adapter-sqlite:test` 按默认配置通过 842 项，跳过 13 项。
+三端 Admin、实体页和 AG Grid 的 9 项 Chromium 场景全部通过。三端 Admin 布局测试显式从中文开始，再验证品牌标题切到英文。Angular、React 和 Vue 的 Admin 单测分别通过 132、120 和 144 项。加入 AG Grid 后，全量检查覆盖 100 个项目。看板种子用例把两个 PGlite 连接移到每项测试的准备阶段，仍在测试体内写入种子并比较快照。看板 Node 套件通过 167 项，浏览器通过 6 项，合并后的行覆盖率为 97.90%。SQLite 加载器单独通过 13 项检查，完整 `rx-adapter-sqlite:test` 按默认配置通过 842 项，跳过 13 项。
 
-加入 Workspace 前，`pnpm test-all --nxBail=false` 检查了 100 个受影响项目。Angular 开发演示通过 232 项 E2E，含此前超时的 History 建分支；Vue 通过 210 项，三个 Admin 模板各通过 92 项。全量运行只剩两个失败目标：`dev-rxdb-react-e2e:e2e` 在本机默认 8 个 worker 下有 6 项超时；`rxdb-adapter-supabase:test-env` 因 PostgreSQL 容器不健康而退出，依赖它的 `rxdb-adapter-supabase:test` 未运行。
+加入 Workspace 前，`pnpm test-all --nxBail=false` 检查了 100 个受影响项目。Angular 开发演示通过 232 项 E2E，含此前超时的 History 建分支；Vue 通过 210 项，三个 Admin 模板各通过 92 项。全量运行只剩两个失败目标：`dev-rx-react-e2e:e2e` 在本机默认 8 个 worker 下有 6 项超时；`rx-adapter-supabase:test-env` 因 PostgreSQL 容器不健康而退出，依赖它的 `rx-adapter-supabase:test` 未运行。
 
 React 的 6 个失败用例按原超时用单 worker 复跑全部通过，随后整套以 2 个 worker 通过 227 项，未更改默认并发或超时。Supabase 的数据库后来报告已接受连接，但 Docker API 和容器健康探针仍有间歇性超时。全量门禁不能据此记为通过。
 
-本轮单独复跑 `rxdb-adapter-supabase:test-env` 成功，数据库初始化和 Kong 健康检查均通过。随后适配器套件通过 38 项重试测试，但 3 项真实 REST 写入用例各在 10 秒超时；直接查询 `todos` 也在约 11 秒后返回 HTTP 500 和 `PGRST002`。已停止本次套件，余下用例未验证。当前阻塞在 PostgREST 加载数据库 schema cache，底层原因尚未确认；没有改适配器、Docker 配置或测试超时。
+本轮单独复跑 `rx-adapter-supabase:test-env` 成功，数据库初始化和 Kong 健康检查均通过。随后适配器套件通过 38 项重试测试，但 3 项真实 REST 写入用例各在 10 秒超时；直接查询 `todos` 也在约 11 秒后返回 HTTP 500 和 `PGRST002`。已停止本次套件，余下用例未验证。当前阻塞在 PostgREST 加载数据库 schema cache，底层原因尚未确认；没有改适配器、Docker 配置或测试超时。
 
 Workspace 改动通过三端类型检查、8 个相关项目及仓库脚本的零警告 lint，以及 6 项 Chromium 测试。文案审计检查 12 组中英文目录，其中 Workspace 的 60 个键全部匹配。
 
 Storage、OPFS 和 History 共用文件与历史文案目录。文件列表在展示层按当前语言排序，文件操作以原始路径为准。文案审计通过 14 组目录，包括文件的 88 个键和历史的 16 个键。Angular、React 和 Vue 分别验证 14、14 和 15 项 Chromium 用例，包含 History 入口和移动端重命名的单独复跑。Storage 和 OPFS 单测分别通过 106、21 和 8 项。三个演示应用和对应 E2E 项目的类型检查通过，11 个相关项目的 lint 零警告。
 
-本轮 `pnpm test-all` 以 `main` 为基线检查 107 个受影响项目，用时 17 分 40 秒。`dev-rxdb-angular-e2e:e2e` 通过 231 项，移动端重命名测试因仍查找旧按钮文案而失败，同一序列的 5 项未执行。三端都已更新断言并通过重命名复跑。Angular 移动端整组 10 项复跑通过，覆盖之前未执行的 5 项。
+本轮 `pnpm test-all` 以 `main` 为基线检查 107 个受影响项目，用时 17 分 40 秒。`dev-rx-angular-e2e:e2e` 通过 231 项，移动端重命名测试因仍查找旧按钮文案而失败，同一序列的 5 项未执行。三端都已更新断言并通过重命名复跑。Angular 移动端整组 10 项复跑通过，覆盖之前未执行的 5 项。
 
-全量门禁待通过。独立复跑 `rxdb-adapter-supabase:test-env` 时，PostgreSQL 容器未通过健康检查，Realtime 未能启动。Docker API 健康探测也超时。修正移动端断言后的全量结果仍待验证。
+全量门禁待通过。独立复跑 `rx-adapter-supabase:test-env` 时，PostgreSQL 容器未通过健康检查，Realtime 未能启动。Docker API 健康探测也超时。修正移动端断言后的全量结果仍待验证。
 
 可重复执行的验收命令如下。
 
 ```bash
-pnpm nx run-many -t e2e -p rxdb-admin-template-angular-e2e,rxdb-admin-template-react-e2e,rxdb-admin-template-vue-e2e --parallel=1 -- --grep=英文浏览器 --workers=1
-pnpm nx run-many -t e2e -p dev-rxdb-angular-e2e,dev-rxdb-react-e2e,dev-rxdb-vue-e2e --parallel=1 -- --grep=英文浏览器 --workers=1
-pnpm nx run-many -t e2e -p dev-rxdb-angular-e2e,dev-rxdb-react-e2e,dev-rxdb-vue-e2e --parallel=1 --grep='Workspace 草稿恢复|/workspace 能打开' --workers=1
-pnpm nx run-many -t e2e -p dev-rxdb-angular-e2e,dev-rxdb-react-e2e,dev-rxdb-vue-e2e --parallel=1 --grep='英文浏览器|Storage Page|OPFS Page|/workspace 能打开|storage 行内重命名' --workers=1
-VITEST_MAX_WORKERS=1 pnpm nx run-many -t test -p dev-rxdb-angular,dev-rxdb-react,dev-rxdb-vue --parallel=1 --run -- storage opfs
+pnpm nx run-many -t e2e -p rx-admin-template-angular-e2e,rx-admin-template-react-e2e,rx-admin-template-vue-e2e --parallel=1 -- --grep=英文浏览器 --workers=1
+pnpm nx run-many -t e2e -p dev-rx-angular-e2e,dev-rx-react-e2e,dev-rx-vue-e2e --parallel=1 -- --grep=英文浏览器 --workers=1
+pnpm nx run-many -t e2e -p dev-rx-angular-e2e,dev-rx-react-e2e,dev-rx-vue-e2e --parallel=1 --grep='Workspace 草稿恢复|/workspace 能打开' --workers=1
+pnpm nx run-many -t e2e -p dev-rx-angular-e2e,dev-rx-react-e2e,dev-rx-vue-e2e --parallel=1 --grep='英文浏览器|Storage Page|OPFS Page|/workspace 能打开|storage 行内重命名' --workers=1
+VITEST_MAX_WORKERS=1 pnpm nx run-many -t test -p dev-rx-angular,dev-rx-react,dev-rx-vue --parallel=1 --run -- storage opfs
 pnpm nx run @aiao/source:test-scripts
 pnpm nx run @aiao/source:audit-i18n
 pnpm audit:api-surface
 pnpm nx run website:build
-pnpm nx run website:site-build -- --locale en --out-dir /tmp/rxdb-english-site
+pnpm nx run website:site-build -- --locale en --out-dir /tmp/rx-english-site
 pnpm nx run website:pages-check
 pnpm test-all
 ```
@@ -77,7 +77,7 @@ pnpm test-all
 
 ✅ 值得做。
 
-项目已经具备 `@aiao/rxdb-i18n` 以及 Angular、React、Vue 三端绑定，Admin 模板、模型文案和备份页面也已经有中英文目录。当前英文支持的主要缺口集中在公共入口、默认语言探测、日期和数字格式化、官网文档、公共 API 使用说明与运行时错误信息。
+项目已经具备 `@aiao/rx-i18n` 以及 Angular、React、Vue 三端绑定，Admin 模板、模型文案和备份页面也已经有中英文目录。当前英文支持的主要缺口集中在公共入口、默认语言探测、日期和数字格式化、官网文档、公共 API 使用说明与运行时错误信息。
 
 本计划先建立一条完整的英文成功路径，再逐步扩大翻译覆盖。英文贡献者应能完成以下动作：
 
@@ -92,32 +92,32 @@ pnpm test-all
 
 ### 2.1 已有基础
 
-- `packages/rxdb-i18n` 已提供消息目录、locale 规范化、locale chain 和运行时能力。
-- `packages/rxdb-i18n-angular`、`packages/rxdb-i18n-react`、`packages/rxdb-i18n-vue` 已有对称的公开 API。
-- `packages/rxdb-admin` 已包含 `zh-Hans` 和 `en` 外壳文案目录。
-- `packages/rxdb-model/src/messages.ts` 已包含中文和英文模型文案目录。
+- `packages/rx-i18n` 已提供消息目录、locale 规范化、locale chain 和运行时能力。
+- `packages/rx-i18n-angular`、`packages/rx-i18n-react`、`packages/rx-i18n-vue` 已有对称的公开 API。
+- `packages/rx-admin` 已包含 `zh-Hans` 和 `en` 外壳文案目录。
+- `packages/rx-model/src/messages.ts` 已包含中文和英文模型文案目录。
 - Admin 模板三端已经有应用页面、领域模型和备份功能的中英文目录。
 - 既有测试已覆盖语言切换、持久化、跨 Tab、页面标题和模型文案。
 
 ### 2.2 P0 缺口
 
-| 缺口                         | 当前证据                                                                                                                                        | 影响                                        |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| Admin 模板默认语言固定中文   | `apps/rxdb-admin-template-{react,angular,vue}/src/app/i18n/workbench-i18n.ts` 中 `defaultLocale`、`deviceLocale` 和 `locale` 均固定为 `zh-Hans` | 英文浏览器首次打开仍可能看到中文            |
-| 工作台跟随系统时固定回退中文 | `apps/rxdb-admin-template-{react,angular,vue}/src/app/shell/workbench-shell.ts`                                                                 | 系统语言无法影响工作台                      |
-| Admin 公共 runtime 固定中文  | `packages/rxdb-admin/src/i18n/index.ts` 的 `createAdminI18n()` 固定使用 `zh-Hans`                                                               | 下游应用复用 Admin 包时无法自然跟随英文环境 |
-| GitHub 公共入口主要使用中文  | `README.md`、`CONTRIBUTING.md`、`.github/ISSUE_TEMPLATE/`、`.github/PULL_REQUEST_TEMPLATE.md`                                                   | 英文作者在进入项目和贡献前遇到语言门槛      |
-| 官网只配置 `zh-Hans`         | `website/docusaurus.config.ts` 的 `i18n.locales` 只有 `zh-Hans`                                                                                 | 英文作者无法获得完整的官方文档入口          |
+| 缺口                         | 当前证据                                                                                                                                      | 影响                                        |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Admin 模板默认语言固定中文   | `apps/rx-admin-template-{react,angular,vue}/src/app/i18n/workbench-i18n.ts` 中 `defaultLocale`、`deviceLocale` 和 `locale` 均固定为 `zh-Hans` | 英文浏览器首次打开仍可能看到中文            |
+| 工作台跟随系统时固定回退中文 | `apps/rx-admin-template-{react,angular,vue}/src/app/shell/workbench-shell.ts`                                                                 | 系统语言无法影响工作台                      |
+| Admin 公共 runtime 固定中文  | `packages/rx-admin/src/i18n/index.ts` 的 `createAdminI18n()` 固定使用 `zh-Hans`                                                               | 下游应用复用 Admin 包时无法自然跟随英文环境 |
+| GitHub 公共入口主要使用中文  | `README.md`、`CONTRIBUTING.md`、`.github/ISSUE_TEMPLATE/`、`.github/PULL_REQUEST_TEMPLATE.md`                                                 | 英文作者在进入项目和贡献前遇到语言门槛      |
+| 官网只配置 `zh-Hans`         | `website/docusaurus.config.ts` 的 `i18n.locales` 只有 `zh-Hans`                                                                               | 英文作者无法获得完整的官方文档入口          |
 
 ### 2.3 P1 缺口
 
-| 缺口                                   | 重点范围                                                                                                                                   | 影响                                   |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
-| 日期时间格式固定 `zh-CN`               | `packages/utils/src/file/index.ts`、`apps/dev-rxdb-{react,vue,angular}`、`modules/rxdb-devtools-panel`                                     | 英文文案与中文日期混排                 |
-| 数字、排序和组件 locale 仍有中文固定值 | 开发演示中的 file sorter、AG Grid 和相关页面                                                                                               | 英文环境下排序和格式化不一致           |
-| 公共 TSDoc 大量中文                    | `packages/*` 公共导出和 API 注释                                                                                                           | 自动生成的 API 文档无法服务英文作者    |
-| 核心错误信息大量中文                   | `packages/rxdb/src/RxDB.ts`、`packages/rxdb/src/entity/entity-value.utils.ts`、`packages/rxdb/src/repository/QueryManager.ts` 及部分适配器 | 英文作者排查问题时缺少稳定英文诊断信息 |
-| 文案目录完整性依赖人工检查             | Admin、Model、Application 多套目录                                                                                                         | 新增 key 可能只补中文或只补英文        |
+| 缺口                                   | 重点范围                                                                                                                               | 影响                                   |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 日期时间格式固定 `zh-CN`               | `packages/utils/src/file/index.ts`、`apps/dev-rx-{react,vue,angular}`、`modules/rx-devtools-panel`                                     | 英文文案与中文日期混排                 |
+| 数字、排序和组件 locale 仍有中文固定值 | 开发演示中的 file sorter、AG Grid 和相关页面                                                                                           | 英文环境下排序和格式化不一致           |
+| 公共 TSDoc 大量中文                    | `packages/*` 公共导出和 API 注释                                                                                                       | 自动生成的 API 文档无法服务英文作者    |
+| 核心错误信息大量中文                   | `packages/rx/src/AiaoRx.ts`、`packages/rx/src/entity/entity-value.utils.ts`、`packages/rx/src/repository/QueryManager.ts` 及部分适配器 | 英文作者排查问题时缺少稳定英文诊断信息 |
+| 文案目录完整性依赖人工检查             | Admin、Model、Application 多套目录                                                                                                     | 新增 key 可能只补中文或只补英文        |
 
 ## 3. 语言策略
 
@@ -145,7 +145,7 @@ pnpm test-all
 - 页面标题、meta description、导航、空状态、错误提示和模型文案使用同一 runtime。
 - 日期、时间、数字、相对时间和排序使用当前 locale，除非数据协议明确要求固定格式。
 - 数据库字段、实体名、SQL 标识符、迁移名和稳定 API 名称保持原值。
-- 翻译缺失时沿用现有 `@aiao/rxdb-i18n` 的 fallback 规则，并在测试中阻止 key 泄漏到最终用户界面。
+- 翻译缺失时沿用现有 `@aiao/rx-i18n` 的 fallback 规则，并在测试中阻止 key 泄漏到最终用户界面。
 - 英文公共入口使用英文作为默认阅读语言，中文内容保留可访问的镜像或 locale 路径。
 
 ### 3.3 公共文档语言规则
@@ -160,7 +160,7 @@ pnpm test-all
 
 #### 工作项
 
-- 在 `@aiao/rxdb-i18n` 现有 `canonicalizeLocale`、`buildLocaleChain` 和 runtime 能力上定义统一的 locale 解析入口。
+- 在 `@aiao/rx-i18n` 现有 `canonicalizeLocale`、`buildLocaleChain` 和 runtime 能力上定义统一的 locale 解析入口。
 - 明确浏览器语言、显式偏好、默认语言和未知语言的测试矩阵。
 - 盘点 Admin、Model、Application 三套目录的 key 集合，生成可重复执行的完整性检查。
 - 盘点 `toLocaleString('zh-CN')`、固定 `Intl.*` locale、固定 `localeCompare('zh-CN')` 和组件 locale。
@@ -228,13 +228,13 @@ Issue 和 PR 模板改为英文，表单字段保持现有信息密度。模板�
 
 #### 文件范围
 
-- `apps/rxdb-admin-template-react/src/app/i18n/workbench-i18n.ts`
-- `apps/rxdb-admin-template-react/src/app/shell/workbench-shell.ts`
-- `apps/rxdb-admin-template-angular/src/app/i18n/workbench-i18n.ts`
-- `apps/rxdb-admin-template-angular/src/app/shell/workbench-shell.ts`
-- `apps/rxdb-admin-template-vue/src/app/i18n/workbench-i18n.ts`
-- `apps/rxdb-admin-template-vue/src/app/shell/workbench-shell.ts`
-- `packages/rxdb-admin/src/i18n/index.ts`
+- `apps/rx-admin-template-react/src/app/i18n/workbench-i18n.ts`
+- `apps/rx-admin-template-react/src/app/shell/workbench-shell.ts`
+- `apps/rx-admin-template-angular/src/app/i18n/workbench-i18n.ts`
+- `apps/rx-admin-template-angular/src/app/shell/workbench-shell.ts`
+- `apps/rx-admin-template-vue/src/app/i18n/workbench-i18n.ts`
+- `apps/rx-admin-template-vue/src/app/shell/workbench-shell.ts`
+- `packages/rx-admin/src/i18n/index.ts`
 - 三端 Admin 模板对应的 i18n、页面标题、meta 和语言偏好测试
 
 #### 实施内容
@@ -263,17 +263,17 @@ Issue 和 PR 模板改为英文，表单字段保持现有信息密度。模板�
 #### 文件范围
 
 - `packages/utils/src/file/index.ts`
-- `apps/dev-rxdb-react/src/app/pages/workspace.tsx`
-- `apps/dev-rxdb-react/src/app/components/HistorySidebar.tsx`
-- `apps/dev-rxdb-react/src/app/pages/storage/components/StorageFileList.tsx`
-- `apps/dev-rxdb-react/src/app/pages/opfs/utils/opfs-utils.ts`
-- `apps/dev-rxdb-vue/src/pages/WorkspacePage.vue`
-- `apps/dev-rxdb-vue/src/pages/opfs/utils/opfs-utils.ts`
-- `apps/dev-rxdb-vue/src/pages/storage/utils/storage-utils.ts`
-- `apps/dev-rxdb-angular/src/app/pages/storage/components/storage-file-list.component.ts`
-- `apps/dev-rxdb-angular/src/app/pages/workspace/workspace.page.ts`
-- `apps/dev-rxdb-angular/src/app/pages/opfs/components/opfs-file-list.component.ts`
-- `modules/rxdb-devtools-panel/src/pages/opfs-page.utils.ts`
+- `apps/dev-rx-react/src/app/pages/workspace.tsx`
+- `apps/dev-rx-react/src/app/components/HistorySidebar.tsx`
+- `apps/dev-rx-react/src/app/pages/storage/components/StorageFileList.tsx`
+- `apps/dev-rx-react/src/app/pages/opfs/utils/opfs-utils.ts`
+- `apps/dev-rx-vue/src/pages/WorkspacePage.vue`
+- `apps/dev-rx-vue/src/pages/opfs/utils/opfs-utils.ts`
+- `apps/dev-rx-vue/src/pages/storage/utils/storage-utils.ts`
+- `apps/dev-rx-angular/src/app/pages/storage/components/storage-file-list.component.ts`
+- `apps/dev-rx-angular/src/app/pages/workspace/workspace.page.ts`
+- `apps/dev-rx-angular/src/app/pages/opfs/components/opfs-file-list.component.ts`
+- `modules/rx-devtools-panel/src/pages/opfs-page.utils.ts`
 - 三端开发应用中的 file sorter、AG Grid 和其他固定组件 locale
 
 #### 实施内容
@@ -330,11 +330,11 @@ Issue 和 PR 模板改为英文，表单字段保持现有信息密度。模板�
 
 #### 推荐顺序
 
-1. `@aiao/rxdb`
-2. `@aiao/rxdb-model`
-3. `@aiao/rxdb-i18n`
-4. `@aiao/rxdb-admin`
-5. `@aiao/rxdb-angular`、`@aiao/rxdb-react`、`@aiao/rxdb-vue`
+1. `@aiao/rx`
+2. `@aiao/rx-model`
+3. `@aiao/rx-i18n`
+4. `@aiao/rx-admin`
+5. `@aiao/rx-angular`、`@aiao/rx-react`、`@aiao/rx-vue`
 6. 适配器包
 7. 核心插件和三端绑定包
 
@@ -360,9 +360,9 @@ Issue 和 PR 模板改为英文，表单字段保持现有信息密度。模板�
 
 #### 首批文件范围
 
-- `packages/rxdb/src/RxDB.ts`
-- `packages/rxdb/src/entity/entity-value.utils.ts`
-- `packages/rxdb/src/repository/QueryManager.ts`
+- `packages/rx/src/AiaoRx.ts`
+- `packages/rx/src/entity/entity-value.utils.ts`
+- `packages/rx/src/repository/QueryManager.ts`
 - 适配器和插件中面向调用方抛出的中文错误
 
 #### 实施内容
@@ -374,7 +374,7 @@ Issue 和 PR 模板改为英文，表单字段保持现有信息密度。模板�
 - 先追加 code 和结构化上下文，再逐组迁移 message，避免一次性改动所有错误文本。
 - 为关键错误建立错误码清单、英文说明和中文界面映射。
 
-`RxDBMissingPluginError` 已提供 `RXDB_PLUGIN_MISSING`。调用方可以读取 `entity`、`packageName` 和 `registration`，定位缺少注册的实体和插件。完整清单见[核心包 README](../packages/rxdb/README.md#public-contracts)。
+`AiaoRxMissingPluginError` 已提供 `RX_PLUGIN_MISSING`。调用方可以读取 `entity`、`packageName` 和 `registration`，定位缺少注册的实体和插件。完整清单见[核心包 README](../packages/rx/README.md#public-contracts)。
 
 #### 完成条件
 
@@ -426,8 +426,8 @@ Admin 模板、开发演示和公共绑定包均按 Angular、React、Vue 同步
 
 实际项目名和 target 以工作区配置为准，所有任务通过 `pnpm nx` 执行。
 
-- `pnpm nx test rxdb-i18n --run`
-- 运行 `rxdb-admin`、三个 Admin 模板、三个开发演示和官网对应的 test、build、lint target。
+- `pnpm nx test rx-i18n --run`
+- 运行 `rx-admin`、三个 Admin 模板、三个开发演示和官网对应的 test、build、lint target。
 - 对浏览器行为运行已有 browser 或 E2E target，覆盖真实 `navigator.language` 和页面 metadata。
 - 运行英文文案目录 key 检查和文档链接检查。
 - 完成所有切片后运行 `pnpm test-all`。
@@ -436,7 +436,7 @@ Admin 模板、开发演示和公共绑定包均按 Angular、React、Vue 同步
 ## 7. 推荐交付顺序
 
 1. 确认语言解析顺序、目录完整性检查和英文 API 说明的位置。
-2. 先补 `rxdb-i18n` 与 Admin runtime 的红测试。
+2. 先补 `rx-i18n` 与 Admin runtime 的红测试。
 3. 同一交付切片完成 React、Angular、Vue Admin 模板默认语言和偏好行为。
 4. 完成 GitHub 英文入口，让外部作者可以开始使用和反馈。
 5. 完成开发演示中的日期、数字、排序和组件 locale。
@@ -488,7 +488,7 @@ Admin 模板、开发演示和公共绑定包均按 Angular、React、Vue 同步
 - 公共包的英文说明写入 Markdown，源码注释遵循 `AGENTS.md`。
 - Admin、演示实体页、AG Grid、Workspace、Storage、OPFS 和 History 已完成三框架英文浏览器验收。DevTools 面板已引入 `panel` 文案目录（105 键，随浏览器语言解析），覆盖头部、连接守卫、分支选择器、Events、Database、Settings、Storage、OPFS、I18n 检视页与实体表格操作列；`audit-i18n` 已纳入 `devtools-panel` 键对齐检查，面板 215 项单测、lint 与 typecheck 通过。三端加密演示页（Encrypted，21 键）、远程缓存演示页（RemoteCache，16 键）与生成器演示页（Generator，1 键）文案已迁入共享 `modules/demo-i18n/` 目录并接入 Angular/React/Vue；Todo 演示页（18 键）接入 React/Vue（Angular 无此页）。上述四组页面三端 typecheck 与 lint 零警告，受影响项目单测全部通过（面板 215、Angular 396、React 336、Vue 540）。
 - 其余演示页（Search 59 键、WorkingTree 19 键、树菜单 39 键、文件管理器 40 键、实体浏览器 2 键、Headless 46 键、共用 common 38 键）已全部迁入共享 `modules/demo-i18n/` 目录并接入 Angular/React/Vue，Angular 应用内联目录中与共享目录重叠的 117 个键已移除改由共享目录提供。树页面写入失败文案（`<操作>失败：<消息>`）在 `formatTreeWriteError` 中改为按当前语言解析操作名，三端同键同格式；React 共享组件 `PathConflictWarning`、Vue 扩展名选项与懒加载页残留的 `(Visible)` 字面量同步迁移；Search 页 React/Vue 的硬编码英文播报文案改为与 Angular 同键，对应 e2e 断言同步更新为中文。`audit-i18n` 新增 demo/common、search、working-tree、tree-menu、file-manager、entities、headless 七组键对齐检查（全部 PASS）。受影响项目单测全部通过（面板 215、Angular 541、React 397、Vue 337），三端 typecheck 与 lint 零警告，`test-scripts` 通过。
-- 看板 UI 文案已迁入随包目录：`packages/rxdb-plugin-board/src/i18n/`（200 键 en/zh-Hans，`audit-i18n` 已纳入 `rxdb-plugin-board` 检查，API 基线已同步）。三端 BoardShell/BoardView 组件改经各自绑定包的 `board-i18n` 适配器取文案；核心产出的确认框、错误说明（BoardShellController）与截止日文字（dueStatusText）也改为经核心运行时按宿主语言解析。测试环境以 setup 文件固定 zh 宿主语言保证既有 zh 断言成立。四包单测全绿（core 181、Angular 70、React 85、Vue 83），lint 与 typecheck 零警告。核心领域层的 Error message（label-service 等）与实体 displayName 保持中文，属 Phase 6 错误码工作的范围。React/Vue Search 输入框 aria-label 已本地化（e2e 改为 `search-input` testid 定位）。
+- 看板 UI 文案已迁入随包目录：`packages/rx-plugin-board/src/i18n/`（200 键 en/zh-Hans，`audit-i18n` 已纳入 `rx-plugin-board` 检查，API 基线已同步）。三端 BoardShell/BoardView 组件改经各自绑定包的 `board-i18n` 适配器取文案；核心产出的确认框、错误说明（BoardShellController）与截止日文字（dueStatusText）也改为经核心运行时按宿主语言解析。测试环境以 setup 文件固定 zh 宿主语言保证既有 zh 断言成立。四包单测全绿（core 181、Angular 70、React 85、Vue 83），lint 与 typecheck 零警告。核心领域层的 Error message（label-service 等）与实体 displayName 保持中文，属 Phase 6 错误码工作的范围。React/Vue Search 输入框 aria-label 已本地化（e2e 改为 `search-input` testid 定位）。
 - 核心 README 已记录 12 个错误码。涉及既有异常消息的改动按错误类型单独评审。
 - 本地和 CI 都通过 `pnpm nx run @aiao/source:audit-i18n` 检查文案键。
 

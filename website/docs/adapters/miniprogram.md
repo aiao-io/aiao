@@ -1,7 +1,7 @@
 # 小程序适配器（实验性）
 
-`@aiao/rxdb-adapter-miniprogram` 是实验性的微信 / 抖音 / 支付宝小程序**单连接** RxDB 适配器。它复用
-`@aiao/rxdb-adapter-sqlite-core` 的仓库、事务、迁移和变更事件，用平台的 WASM 入口（`WXWebAssembly` /
+`@aiao/rx-adapter-miniprogram` 是实验性的微信 / 抖音 / 支付宝小程序**单连接** AiaoRX 适配器。它复用
+`@aiao/rx-adapter-sqlite-core` 的仓库、事务、迁移和变更事件，用平台的 WASM 入口（`WXWebAssembly` /
 `TTWebAssembly` / 支付宝逻辑层的 `WebAssembly`）加载同步版 wa-sqlite，并把数据库文件写入平台用户目录
 （`wx.env.USER_DATA_PATH` / `tt.getEnvInfoSync().common.USER_DATA_PATH` / `my.env.USER_DATA_PATH`）。
 
@@ -18,7 +18,7 @@
 | 数据量   | VFS 会把整个数据库文件缓冲在内存中，当前只适合约 10 MB 内的兼容性验证，不适用于大数据量场景                                                                                                                                  |
 | 配额     | 与内存缓冲分开算。抖音用户目录总共约 10 MB（iOS 实测一次最多写入 9 MiB），库文件、`-journal` 与每库 128 KiB 的回滚余量共用；写满时事务以 `SQLITE_FULL` 失败，平台原文在 `cause` 链上，已提交的数据重开仍在                   |
 | 随机源   | 由 `wx.getRandomValues` / `tt.getRandomValues` / 支付宝 Worker 里的 `crypto.getRandomValues` 预取 64 KiB 随机池并在见底前后台补给；补给失败且余量耗尽时抛错，**任何情况下都不降级**到 `Math.random`                          |
-| 全文搜索 | wasm 已编入 FTS5，可直接写 SQL 虚拟表；但 `@aiao/rxdb-plugin-search` 尚未放行本适配器                                                                                                                                        |
+| 全文搜索 | wasm 已编入 FTS5，可直接写 SQL 虚拟表；但 `@aiao/rx-plugin-search` 尚未放行本适配器                                                                                                                                          |
 
 :::
 
@@ -37,7 +37,7 @@
 ## 安装
 
 ```bash npm2yarn
-npm install @aiao/rxdb @aiao/rxdb-adapter-miniprogram
+npm install @aiao/rx @aiao/rx-adapter-miniprogram
 ```
 
 ### wasm 打包
@@ -57,7 +57,7 @@ wa-sqlite 的 Emscripten glue 与 wasm 二进制都取自
 
 - 源子路径导出为 `SUBFRAME_WASM_SUBPATH`，代码包内的目标路径导出为 `DEFAULT_WASM_PATH`。
 - glue 与 wasm 是一对，跨构建混用会 `LinkError`。
-- Taro（Vite）项目不用手抄构建配置，装 `@aiao/rxdb-taro` 即可，见 [Taro（小程序）](/frameworks/taro.md)。
+- Taro（Vite）项目不用手抄构建配置，装 `@aiao/rx-taro` 即可，见 [Taro（小程序）](/frameworks/taro.md)。
 
 ## 运行时引导与建库
 
@@ -65,7 +65,7 @@ wa-sqlite 的 Emscripten glue 与 wasm 二进制都取自
 `prepareMiniProgramHostRuntime(createDouyinMiniProgramHost(tt, { runtimeGlobal }))`，支付宝用
 `prepareMiniProgramHostRuntime(createAlipayMiniProgramHost(my, { randomWorker, webAssembly }))`。引导会经平台的
 `getRandomValues` 预取同步安全随机池，并补齐 `structuredClone`、`TextEncoder`、`TextDecoder` 和 `performance.now`。
-缺少可信随机源、随机池耗尽或平台调用失败时会立即报错，不会降级为非加密随机数。在引导完成前不要加载任何 RxDB、
+缺少可信随机源、随机池耗尽或平台调用失败时会立即报错，不会降级为非加密随机数。在引导完成前不要加载任何 AiaoRX、
 adapter 主入口或 wa-sqlite glue。
 
 - 随机池默认 `DEFAULT_MINI_PROGRAM_RANDOM_POOL_SIZE`（64 KiB），剩余量跌到四分之一时后台自动补给下一池；
@@ -79,25 +79,22 @@ adapter 主入口或 wa-sqlite glue。
 
 ```typescript
 async function createDatabase() {
-  const runtime = await import('@aiao/rxdb-adapter-miniprogram/runtime');
+  const runtime = await import('@aiao/rx-adapter-miniprogram/runtime');
   await runtime.prepareMiniProgramRuntime(wx);
 
-  const [rxdbPackage, adapterPackage] = await Promise.all([
-    import('@aiao/rxdb'),
-    import('@aiao/rxdb-adapter-miniprogram')
-  ]);
+  const [rxPackage, adapterPackage] = await Promise.all([import('@aiao/rx'), import('@aiao/rx-adapter-miniprogram')]);
   const moduleFactory = await adapterPackage.loadSubframeModuleFactory();
-  const database = new rxdbPackage.RxDB({
+  const database = new rxPackage.AiaoRx({
     dbName: 'todo',
     entities: [Todo],
     multiInstance: false,
-    sync: { local: { adapter: adapterPackage.ADAPTER_NAME }, type: rxdbPackage.SyncType.None }
+    sync: { local: { adapter: adapterPackage.ADAPTER_NAME }, type: rxPackage.SyncType.None }
   });
 
   database.adapter(
     adapterPackage.ADAPTER_NAME,
     db =>
-      new adapterPackage.RxDBAdapterWaSqliteMiniProgram(db, {
+      new adapterPackage.AiaoRxAdapterWaSqliteMiniProgram(db, {
         moduleFactory,
         wasmPath: adapterPackage.DEFAULT_WASM_PATH,
         wasmRuntime: WXWebAssembly,
@@ -123,21 +120,18 @@ const runtimeGlobal = (function (this: unknown) {
 })() as MiniProgramRuntimeGlobal;
 
 async function createDatabase() {
-  const runtime = await import('@aiao/rxdb-adapter-miniprogram/runtime');
+  const runtime = await import('@aiao/rx-adapter-miniprogram/runtime');
   const host = runtime.createDouyinMiniProgramHost(tt, { runtimeGlobal });
   await runtime.prepareMiniProgramHostRuntime(host);
 
-  const [rxdbPackage, adapterPackage] = await Promise.all([
-    import('@aiao/rxdb'),
-    import('@aiao/rxdb-adapter-miniprogram')
-  ]);
+  const [rxPackage, adapterPackage] = await Promise.all([import('@aiao/rx'), import('@aiao/rx-adapter-miniprogram')]);
   const moduleFactory = await adapterPackage.loadSubframeModuleFactory();
-  const database = new rxdbPackage.RxDB({/* 同微信 */});
+  const database = new rxPackage.AiaoRx({/* 同微信 */});
 
   // 只换 host 与 wasmRuntime；wasmPath 不传，走 host.defaultWasmPath
   database.adapter(
     adapterPackage.ADAPTER_NAME,
-    db => new adapterPackage.RxDBAdapterWaSqliteMiniProgram(db, { moduleFactory, host, wasmRuntime: TTWebAssembly })
+    db => new adapterPackage.AiaoRxAdapterWaSqliteMiniProgram(db, { moduleFactory, host, wasmRuntime: TTWebAssembly })
   );
   return database;
 }
@@ -168,11 +162,11 @@ i64 返回值的构造器取回）、Worker 里的 `crypto.getRandomValues`、�
 
 :::
 
-代码包要放三样东西。Taro（Vite）项目首选 `@aiao/rxdb-taro/vite` 的 `miniProgramVitePlugins('alipay', appRoot)` 发出
+代码包要放三样东西。Taro（Vite）项目首选 `@aiao/rx-taro/vite` 的 `miniProgramVitePlugins('alipay', appRoot)` 发出
 （见 [Taro（小程序）](/frameworks/taro.md#支付宝实验性)），它同时负责模拟器里的真实全局对象登记；其他打包器自行拷贝：
 
 ```text
-@aiao/rxdb-adapter-miniprogram/alipay-random-worker.js  →  workers/index.js（预编译 ES5，原样拷贝）
+@aiao/rx-adapter-miniprogram/alipay-random-worker.js  →  workers/index.js（预编译 ES5，原样拷贝）
 @subframe7536/sqlite-wasm/wasm                          →  wa-sqlite/wa-sqlite.wasm
 同一份 wasm 的 base64 文本                               →  wa-sqlite/wa-sqlite.wasm.base64.txt
 ```
@@ -181,7 +175,7 @@ i64 返回值的构造器取回）、Worker 里的 `crypto.getRandomValues`、�
   `"compileOptions": { "transpile": { "script": { "ignore": ["workers/**"] } } }`，否则 IDE 会给 Worker 换进跑不起来的 core-js。
 - 文本副本是给开发者工具模拟器的：它把代码包文件当 UTF-8 文本读，二进制被改写；wasm 运行时按锁定版本的指纹先读
   `.wasm`、对不上再读副本，都对不上就抛错。
-- 模拟器逻辑层没有 `BigInt`，要等 `prepareMiniProgramHostRuntime` 补上。所以 RxDB 栈（`@aiao/rxdb`、adapter 主入口、rxjs）
+- 模拟器逻辑层没有 `BigInt`，要等 `prepareMiniProgramHostRuntime` 补上。所以 AiaoRX 栈（`@aiao/rx`、adapter 主入口、rxjs）
   必须留在动态 `import()` 的 chunk 里，在引导之后才求值；打包器把它们并进页面静态 `require` 的公共 chunk 时就会出问题
   （Taro 的 `manualChunks` 正是如此，需要懒加载分包的插件处理）。
 - 开发者工具的「真机调试」用 Boatman（JS 写的 JS 解释器）跑逻辑层，它有两处偏差：标签语句（`label: {…}`）内部的
@@ -191,7 +185,7 @@ i64 返回值的构造器取回）、Worker 里的 `crypto.getRandomValues`、�
 
 ```typescript
 async function createDatabase() {
-  const runtime = await import('@aiao/rxdb-adapter-miniprogram/runtime');
+  const runtime = await import('@aiao/rx-adapter-miniprogram/runtime');
   const randomWorker = my.createWorker('workers/index.js', { useExperimentalWorker: true });
   // 逻辑层没有 WebAssembly 时读自由变量会抛 ReferenceError，先用 typeof 判
   const webAssembly = typeof WebAssembly === 'undefined' ? undefined : WebAssembly;
@@ -199,17 +193,14 @@ async function createDatabase() {
   // 检查 WebAssembly、补 BigInt 与 queueMicrotask、经 Worker 取随机数
   await runtime.prepareMiniProgramHostRuntime(host);
 
-  const [rxdbPackage, adapterPackage] = await Promise.all([
-    import('@aiao/rxdb'),
-    import('@aiao/rxdb-adapter-miniprogram')
-  ]);
+  const [rxPackage, adapterPackage] = await Promise.all([import('@aiao/rx'), import('@aiao/rx-adapter-miniprogram')]);
   const moduleFactory = await adapterPackage.loadSubframeModuleFactory();
   // webAssembly 为 undefined 时上面的引导已报 logic-layer-webassembly 缺失，到不了这里
   const wasmRuntime = adapterPackage.createAlipayWasmRuntime(my, webAssembly!);
-  const database = new rxdbPackage.RxDB({/* 同微信 */});
+  const database = new rxPackage.AiaoRx({/* 同微信 */});
   database.adapter(
     adapterPackage.ADAPTER_NAME,
-    db => new adapterPackage.RxDBAdapterWaSqliteMiniProgram(db, { moduleFactory, host, wasmRuntime })
+    db => new adapterPackage.AiaoRxAdapterWaSqliteMiniProgram(db, { moduleFactory, host, wasmRuntime })
   );
   return database;
 }
@@ -222,16 +213,16 @@ glue 是 ESM，内部有 `var _scriptName = import.meta.url` 和 `new URL('wa-sq
 （代码包凭空多出约 1 MB）。这两处分支在显式传 `locateFile` + `instantiateWasm` 时永远走不到，所以宿主构建把 glue 里的
 `import.meta.url` 替换成空串即可。
 
-Taro（Vite）项目在 `config/index.ts` 的 `plugins` 里加一行 `'@aiao/rxdb-taro'`（微信、抖音）即可：这一步、wasm 发进
+Taro（Vite）项目在 `config/index.ts` 的 `plugins` 里加一行 `'@aiao/rx-taro'`（微信、抖音）即可：这一步、wasm 发进
 代码包、抖音的真实全局对象绑定，以及把 Taro 写死的 `es6` 构建目标抬到 es2020 都由它完成；其他 vite 项目用
-`@aiao/rxdb-taro/vite` 的 `miniProgramVitePlugins()` 自行组装。详见 [Taro（小程序）](/frameworks/taro.md)。
+`@aiao/rx-taro/vite` 的 `miniProgramVitePlugins()` 自行组装。详见 [Taro（小程序）](/frameworks/taro.md)。
 
 ## 全文搜索与 FTS5
 
-- `@subframe7536/sqlite-wasm` 的构建开启了 `ENABLE_FTS5`，所以小程序侧可以建 FTS5 虚拟表，`rxdb_fts_bigram` 也随基类一起
+- `@subframe7536/sqlite-wasm` 的构建开启了 `ENABLE_FTS5`，所以小程序侧可以建 FTS5 虚拟表，`rx_fts_bigram` 也随基类一起
   注册（中文需要它切 bigram，否则整段只成一个 token）。
-- 但 `@aiao/rxdb-plugin-search` 的后端注册表仍把 `wa-sqlite-miniprogram` 标为 `unverified`：在本适配器上注册搜索插件时抛
-  `SearchUnsupportedAdapterError` fail-fast。放行名单与状态见[插件文档](/plugins/rxdb-plugin-search/README.md)。
+- 但 `@aiao/rx-plugin-search` 的后端注册表仍把 `wa-sqlite-miniprogram` 标为 `unverified`：在本适配器上注册搜索插件时抛
+  `SearchUnsupportedAdapterError` fail-fast。放行名单与状态见[插件文档](/plugins/rx-plugin-search/README.md)。
 - 真机（微信基础库）上的 FTS5 表现尚无实测。
 - 建表时列名不能与表名相同——FTS5 声明 vtab 时会额外加一列与表同名，撞名即重复列，只会报不透明的
   `vtable constructor failed: <table>`。

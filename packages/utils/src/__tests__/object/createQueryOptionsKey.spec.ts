@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createQueryOptionsKey } from '../../object/createQueryOptionsKey.js';
 import { createStableKey } from '../../object/createStableKey.js';
 
-const LABEL = 'RxDB query options';
+const LABEL = 'AiaoRX query options';
 
-/** 模拟 RxDB 实体：原型不是 `Object.prototype`，正是 createStableKey 显式拒绝的形状。 */
+/** 模拟 AiaoRx 实体：原型不是 `Object.prototype`，正是 createStableKey 显式拒绝的形状。 */
 class ProbeEntity {
   constructor(
     readonly id: string,
@@ -13,7 +13,7 @@ class ProbeEntity {
   ) {}
 }
 
-/** 模拟 `packages/rxdb/src/entity/proxy.ts` 的包装：只有 set 陷阱，getPrototypeOf 透传。 */
+/** 模拟 `packages/rx/src/entity/proxy.ts` 的包装：只有 set 陷阱，getPrototypeOf 透传。 */
 const wrap = <T extends object>(entity: T): T =>
   new Proxy(entity, {
     set: (target, key, value) => Reflect.set(target, key, value)
@@ -88,7 +88,7 @@ describe('createQueryOptionsKey', () => {
     expect(createQueryOptionsKey(cursorOptions({ ...entity }), LABEL)).toBe(expected);
   });
 
-  // orderBy 非法时由核心的 findByCursor 抛 RxDBError（'orderBy is required…'），
+  // orderBy 非法时由核心的 findByCursor 抛 AiaoRxError（'orderBy is required…'），
   // 算 key 这一步只需给出确定结果，不代核心做校验、也不提前炸掉组件树。
   it.each([
     ['缺省', undefined],
@@ -128,7 +128,7 @@ describe('createQueryOptionsKey', () => {
     }
 
     expect(() => createQueryOptionsKey(cursorOptions(wrap(new BadEntity())), LABEL)).toThrow(
-      /RxDB query options must contain serializable values/
+      /AiaoRX query options must contain serializable values/
     );
   });
 

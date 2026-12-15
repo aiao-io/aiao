@@ -1,12 +1,12 @@
 # Table name and SQL generation functions now require a table set
 
-The public functions in `@aiao/rxdb-adapter-sqlite-core` and `@aiao/rxdb-adapter-pglite` that derive physical table names and generate create-table / read-write / trigger SQL gained a **required** parameter: the table set (`WorktreeTableSet`). The `sqliteGetTableNameByMetadata` re-exported by the four SQLite backend packages changes with them.
+The public functions in `@aiao/rx-adapter-sqlite-core` and `@aiao/rx-adapter-pglite` that derive physical table names and generate create-table / read-write / trigger SQL gained a **required** parameter: the table set (`WorktreeTableSet`). The `sqliteGetTableNameByMetadata` re-exported by the four SQLite backend packages changes with them.
 
 This is a **breaking change** that only affects code calling these low-level functions directly (hand-built raw SQL, hand-generated create-table statements). Applications that only use repositories, entities, and query APIs are unaffected. The physical name for the main checkout is **character-for-character identical** to before; database files need no migration.
 
 ## Why it had to change
 
-Writable checkouts ([US-314](https://github.com/aiao-io/rxdb/blob/main/requirements/stories/collaboration/US-314-writable-worktrees.md)) give each checkout its own set of business tables in the same database: the main checkout uses the existing business tables, and each writable checkout gets a set of shadow tables (the SQLite family appends a suffix to table names; PGlite switches schemas).
+Writable checkouts ([US-314](https://github.com/aiao-io/rx/blob/main/requirements/stories/collaboration/US-314-writable-worktrees.md)) give each checkout its own set of business tables in the same database: the main checkout uses the existing business tables, and each writable checkout gets a set of shadow tables (the SQLite family appends a suffix to table names; PGlite switches schemas).
 
 The physical name used to be derived from entity metadata alone, with no other input. Once one entity has several table sets, "without saying which set" always derives the main checkout's set — an instance mounted on a writable checkout would use it to build SQL and **silently** read and write the main checkout's data, with no error. So the table set is required, and the compiler forces every call site to say which one.
 
@@ -15,8 +15,8 @@ The physical name used to be derived from entity metadata alone, with no other i
 Applications that only use the main checkout (every usage before writable checkouts arrived) pass `WorktreeTableSet.MAIN`; behavior is exactly as before:
 
 ```typescript
-import { getEntityMetadata, WorktreeTableSet } from '@aiao/rxdb';
-import { get_table_name_by_metadata, quote_sql_identifier } from '@aiao/rxdb-adapter-sqlite-core';
+import { getEntityMetadata, WorktreeTableSet } from '@aiao/rx';
+import { get_table_name_by_metadata, quote_sql_identifier } from '@aiao/rx-adapter-sqlite-core';
 
 // Before
 // const table = quote_sql_identifier(get_table_name_by_metadata(getEntityMetadata(Todo)));
@@ -35,7 +35,7 @@ System tables (branches, change log, migration watermark, and so on) exist once 
 
 ## Signature comparison
 
-**`@aiao/rxdb-adapter-sqlite-core`** (the four SQLite backend packages' `sqliteGetTableNameByMetadata` matches `get_table_name_by_metadata`)
+**`@aiao/rx-adapter-sqlite-core`** (the four SQLite backend packages' `sqliteGetTableNameByMetadata` matches `get_table_name_by_metadata`)
 
 | Function                        | New signature                                                   |
 | ------------------------------- | --------------------------------------------------------------- |
@@ -61,7 +61,7 @@ Adapters implementing `TransactionExecutor` themselves must add the read-only me
 
 Query functions (`find_sql`, `count_sql`, relation and tree queries) already took `adapter`, so their signatures are unchanged; internally they take `adapter.tableSet`.
 
-**`@aiao/rxdb-adapter-pglite`**
+**`@aiao/rx-adapter-pglite`**
 
 | Function                   | New signature                                                   |
 | -------------------------- | --------------------------------------------------------------- |
@@ -74,11 +74,11 @@ Query functions (`find_sql`, `count_sql`, relation and tree queries) already too
 
 ## Additions
 
-- `WorktreeTableSet` in `@aiao/rxdb`: `WorktreeTableSet.MAIN` is the main checkout's set; `WorktreeTableSet.of(suffix, entities)` builds a writable checkout's set.
+- `WorktreeTableSet` in `@aiao/rx`: `WorktreeTableSet.MAIN` is the main checkout's set; `WorktreeTableSet.of(suffix, entities)` builds a writable checkout's set.
 - `adapter.tableSet` on both adapters: the table set this instance is mounted on.
 - `get_storage_object_name` in sqlite-core (names for database-level objects like conditional unique indexes and interval-exclusion triggers). The graph plugin's edge table is a separately registered entity and resolves through `get_table_name_by_metadata` with its own metadata.
 - `getSchemaName` and `getChangeTriggerFunctionName` in PGlite.
-- `WorktreeTableSet.holderKey` and `WorktreeTableSet.suffixOfHolderKey`: the key written into `rxdb_branch.activeKey` when a checkout holds a branch is derived from the table set.
+- `WorktreeTableSet.holderKey` and `WorktreeTableSet.suffixOfHolderKey`: the key written into `rx_branch.activeKey` when a checkout holds a branch is derived from the table set.
 - `createWorktreeTableSet(executor, tableSet, seed)` / `dropWorktreeTableSet(executor, tableSet)` on both adapters: create a writable checkout's tables and seed them, or drop them per catalog, inside the caller's transaction; normally used through `db.workingTree.checkouts`, not called directly.
-- `rxdb.mountWorktreeTableSet(tableSet)` and `rxdb.worktreeTableSet` / `worktreeTableSet$`: mount an instance on a different table set; the adapter's `tableSet` then reads the instance's.
+- `rx.mountWorktreeTableSet(tableSet)` and `rx.worktreeTableSet` / `worktreeTableSet$`: mount an instance on a different table set; the adapter's `tableSet` then reads the instance's.
 - `WorktreeTableSet.heldBranchWhere`: how to query the branch held by this table set; always read "the current branch" through it.

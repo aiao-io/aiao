@@ -27,7 +27,7 @@
       { "id": "<uuid>", "title": "parity-bravo", "completed": false, "createdAt": "<date>", "updatedAt": "<date>" }
     ]
   },
-  "format": "aiao-rxdb-e2e-entity-model-parity",
+  "format": "aiao-rx-e2e-entity-model-parity",
   "list": {
     "columns": [null, "id", "title", "completed", "createdAt", "updatedAt", "actions"],
     "rows": [

@@ -4,31 +4,31 @@
 function describeCronParts(expression): CronPartsDescription;
 ```
 
-Defined in: [packages/utils/src/cron/describeCron.ts:356](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/cron/describeCron.ts#L356)
+Defined in: [utils/src/cron/describeCron.ts:356](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/cron/describeCron.ts#L356)
 
-Translates each field of a cron expression into Chinese labels
+将 cron 表达式中各字段翻译为中文标签
 
-Field syntax and ranges are documented in [parseCron](parseCron.md).
+字段语法与取值范围见 [parseCron](/api/utils/functions/parseCron.md)。
 
 ## Parameters
 
-| Parameter    | Type     | Description            |
-| ------------ | -------- | ---------------------- |
-| `expression` | `string` | Cron expression string |
+| Parameter    | Type     | Description       |
+| ------------ | -------- | ----------------- |
+| `expression` | `string` | cron 表达式字符串 |
 
 ## Returns
 
-[`CronPartsDescription`](../interfaces/CronPartsDescription.md)
+[`CronPartsDescription`](/api/utils/interfaces/CronPartsDescription.md)
 
-The Chinese description of each field; a null value means the field is a wildcard; 5-segment expressions have no second
+各字段的中文描述，值为 null 表示该字段为通配符，5 段表达式不含 second
 
 ## Throws
 
-`Error` when the expression is invalid
+`Error` 表达式非法
 
 ## Example
 
 ```ts
 describeCronParts('0 9 * * 1-5');
-// `{ minute: 'on the hour', hour: '9 o'clock', day: null, month: null, dow: 'Monday to Friday' }`
+// `{ minute: '整点', hour: '9 点', day: null, month: null, dow: '周一到周五' }`
 ```

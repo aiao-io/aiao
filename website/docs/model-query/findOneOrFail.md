@@ -1,6 +1,6 @@
 # findOneOrFail
 
-`findOneOrFail` 查第一条满足条件的记录；没有结果时直接抛出 `RxDBError`。
+`findOneOrFail` 查第一条满足条件的记录；没有结果时直接抛出 `AiaoRxError`。
 
 ## 签名
 

@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "out-tsc/tsconfig.lib.tsbuildinfo",
+    "emitDeclarationOnly": true,
+    "types": ["node"]
+  },
+  "exclude": ["src/**/*.spec.ts", "src/**/__tests__/**"],
+  "extends": "../../tsconfig.base.json",
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../rx-plugin-working-tree/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-plugin-history/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-adapter-pglite/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-adapter-electron/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx/tsconfig.lib.json"
+    }
+  ]
+}

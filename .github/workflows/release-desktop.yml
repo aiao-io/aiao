@@ -6,7 +6,7 @@ name: Release Desktop
 #
 #   1. Electron 打包产物在三个平台上都能起来、写库、重启后数据还在（US-207 AC#8）
 #   2. Tauri 打包产物同上（US-210 AC#1 + AC#9）
-#   3. `@aiao/rxdb-adapter-electron` 与 `@aiao/rxdb-adapter-tauri` 的发布 tarball
+#   3. `@aiao/rx-adapter-electron` 与 `@aiao/rx-adapter-tauri` 的发布 tarball
 #      可解析、可类型检查、可运行（US-207 的「三条发布性质」，E7 后两个包各跑一遍）
 #   4. 任一平台打包产物备份出的归档，能在其余两个平台的打包产物上恢复并启动
 #      （US-217 AC#20，见 backup-cross-os）
@@ -41,20 +41,19 @@ on:
       - '.github/workflows/release-desktop.yml'
       - '.github/actions/configure-apt/**'
       - '.github/actions/xvfb/**'
-      - 'apps/dev-rxdb-tauri/**'
-      - 'apps/dev-rxdb-tauri-e2e/**'
-      - 'apps/dev-rxdb-electron/**'
-      - 'apps/dev-rxdb-electron-e2e/**'
-      - 'apps/rxdb-devtools-extension/**'
-      - 'apps/rxdb-devtools-extension-e2e/**'
-      - 'packages/rxdb-adapter-desktop/**'
-      - 'packages/rxdb-adapter-tauri/**'
-      - 'packages/rxdb-adapter-electron/**'
-      - 'packages/rxdb-adapter-sqlite-core/**'
-      - 'packages/rxdb-adapter-encrypted/**'
-      - 'packages/rxdb-devtools/**'
-      - 'packages/rxdb-plugin-storage/**'
-      - 'modules/rxdb-devtools-panel/**'
+      - 'apps/dev-rx-tauri/**'
+      - 'apps/dev-rx-tauri-e2e/**'
+      - 'apps/dev-rx-electron/**'
+      - 'apps/dev-rx-electron-e2e/**'
+      - 'apps/rx-devtools-extension/**'
+      - 'apps/rx-devtools-extension-e2e/**'
+      - 'packages/rx-adapter-tauri/**'
+      - 'packages/rx-adapter-electron/**'
+      - 'packages/rx-adapter-sqlite-core/**'
+      - 'packages/rx-adapter-encrypted/**'
+      - 'packages/rx-devtools/**'
+      - 'packages/rx-plugin-storage/**'
+      - 'modules/rx-devtools-panel/**'
       - 'scripts/audit/desktop-adapter-consumer.mjs'
 
 permissions:
@@ -83,7 +82,7 @@ jobs:
   # ---------------------------------------------------------------------------
   # US-207 AC#8：electron-builder 的真实产物在三平台上跑通打包 smoke。
   #
-  # `dev-rxdb-electron-e2e:e2e` 的 dependsOn 已指向 `electron-package-dir`，
+  # `dev-rx-electron-e2e:e2e` 的 dependsOn 已指向 `electron-package-dir`，
   # Nx 会自动先打包，这里不必也不该再手写一遍打包命令。
   # ---------------------------------------------------------------------------
   electron-smoke:
@@ -135,7 +134,7 @@ jobs:
       #
       # 所以：先建完依赖 → 再配 SUID 助手 → 最后带 `--excludeTaskDependencies` 跑，
       # 配置之后不允许再有任何一步重写产物。这两条命令的任务闭包等于 e2e 的全部依赖
-      # （dependsOn 三项，见 apps/dev-rxdb-electron-e2e/project.json）。
+      # （dependsOn 三项，见 apps/dev-rx-electron-e2e/project.json）。
       # 三平台一律显式建：总工作量和让 nx 自己解依赖时一样，但省掉一条「Linux 走这边、
       # 其它平台走那边」的分叉。
       # shell: bash 是必需的 —— windows-latest 的默认 shell 是 pwsh，`set -e` 在那里会被
@@ -144,8 +143,8 @@ jobs:
         shell: bash
         run: |
           set -e
-          pnpm exec nx run-many -t build build-desktop-dev -p rxdb-devtools-extension --output-style=stream
-          pnpm exec nx run dev-rxdb-electron:electron-package-dir --output-style=stream
+          pnpm exec nx run-many -t build build-desktop-dev -p rx-devtools-extension --output-style=stream
+          pnpm exec nx run dev-rx-electron:electron-package-dir --output-style=stream
 
       - name: Configure Electron SUID sandbox
         if: runner.os == 'Linux'
@@ -156,10 +155,10 @@ jobs:
           # 触发下载并丢弃输出，下一行拿到的才是干净的可执行文件路径，不会污染命令替换。
           # 走脚本而不是 `node -e`：`@electron/get` 不重试，一次 `TypeError: fetch failed`
           # 就让整个 job 红掉，重试逻辑在 tools/ensure-electron-binary.mjs（唯一定义）。
-          node apps/dev-rxdb-electron/tools/ensure-electron-binary.mjs >/dev/null
+          node apps/dev-rx-electron/tools/ensure-electron-binary.mjs >/dev/null
           for helper in \
             "$(dirname "$(node -p 'require("electron")')")/chrome-sandbox" \
-            "dist/apps/dev-rxdb-electron/release/linux-unpacked/chrome-sandbox"; do
+            "dist/apps/dev-rx-electron/release/linux-unpacked/chrome-sandbox"; do
             sudo chown root:root "$helper"
             sudo chmod 4755 "$helper"
             ls -l "$helper"
@@ -177,13 +176,13 @@ jobs:
       # --excludeTaskDependencies：依赖已在上面建完，重跑 electron-package-dir 会抹掉
       # 刚配好的 SUID 助手（见 Build E2E dependencies 的注释）。
       #
-      # US-217 AC#20：`backup-restore.spec.ts` 见到 RXDB_BACKUP_EXPORT_DIR 就把本平台两个后端的归档
+      # US-217 AC#20：`backup-restore.spec.ts` 见到 RX_BACKUP_EXPORT_DIR 就把本平台两个后端的归档
       # 另存进去，下面上传给 backup-cross-os。`--skipNxCache`：e2e 是缓存目标，nx-cache-restore
       # 的前缀 restore-key 可能恢复出一份命中的结果，那样用例根本不跑、目录是空的。
       - name: Run Electron packaging smoke
         env:
-          RXDB_BACKUP_EXPORT_DIR: ${{ github.workspace }}/backup-archives
-        run: pnpm exec nx run dev-rxdb-electron-e2e:e2e --output-style=stream --excludeTaskDependencies --skipNxCache
+          RX_BACKUP_EXPORT_DIR: ${{ github.workspace }}/backup-archives
+        run: pnpm exec nx run dev-rx-electron-e2e:e2e --output-style=stream --excludeTaskDependencies --skipNxCache
 
       # 缺归档不在这里报错（if-no-files-found 默认只警告）：backup-cross-os 的用例对每个承诺组合
       # 断言归档存在，缺一份会在那边以「缺少 <平台> 产出的归档」红掉，定位比这里更直接。
@@ -198,7 +197,7 @@ jobs:
       # 流水线产出的产物。先 tar 再上传——artifact 的 zip 会丢掉可执行位与 macOS .app 里的符号链接。
       - name: Archive packaged app for backup-cross-os
         shell: bash
-        run: tar -cf electron-app.tar -C dist/apps/dev-rxdb-electron release
+        run: tar -cf electron-app.tar -C dist/apps/dev-rx-electron release
       - name: Upload packaged app for backup-cross-os
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -215,8 +214,8 @@ jobs:
         with:
           name: electron-smoke-${{ matrix.os }}
           path: |
-            apps/dev-rxdb-electron-e2e/test-output/playwright/output/
-            apps/dev-rxdb-electron-e2e/test-output/playwright/report/
+            apps/dev-rx-electron-e2e/test-output/playwright/output/
+            apps/dev-rx-electron-e2e/test-output/playwright/report/
           retention-days: 7
           if-no-files-found: ignore
 
@@ -297,7 +296,7 @@ jobs:
         if: runner.os == 'Linux'
 
       # 刻意**不缓存**任何 cargo target 目录（US-210 T2 之后有两个：
-      # `apps/dev-rxdb-tauri/src-tauri/target/` 与 `packages/rxdb-adapter-tauri/rust/target/`）：
+      # `apps/dev-rx-tauri/src-tauri/target/` 与 `packages/rx-adapter-tauri/rust/target/`）：
       #   - 照抄 ci-template 的 key 会与 PR 门禁的 rust job 撞上，但两边 profile 不同
       #     （debug vs release）—— 白读约 800MB 又一条都用不上，且本 workflow 不回写。
       #   - 换独立 key 则 3 OS × ~1GB 会啃掉 10GB 配额的一大块，而 ci-template 里已经
@@ -305,17 +304,17 @@ jobs:
       #     「加缓存」反而让别的 job 冷跑。
       # 发布是稀有事件，PR 门禁每天几十次 —— 不该让前者挤后者。冷编译由 timeout 兜住。
       #
-      # desktop-smoke 的 dependsOn 指向 `dev-rxdb-tauri:tauri-package-release`，
+      # desktop-smoke 的 dependsOn 指向 `dev-rx-tauri:tauri-package-release`，
       # Nx 会自动先 `tauri build --ci --no-bundle`。
       # ⚠️ `--no-bundle` 意味着这条路**不验证安装包本身**（Info.plist / MSI / NSIS）；
       # 验的是 release 二进制的启动、写入、退出、再启动，正是 AC#9 的文本所要求的。
       #
-      # US-217 AC#20：`desktop-backup-restore.spec.ts` 见到 RXDB_BACKUP_EXPORT_DIR 就把本平台的归档
+      # US-217 AC#20：`desktop-backup-restore.spec.ts` 见到 RX_BACKUP_EXPORT_DIR 就把本平台的归档
       # 另存进去；`--skipNxCache` 的理由同 electron-smoke。
       - name: Run Tauri packaging smoke
         env:
-          RXDB_BACKUP_EXPORT_DIR: ${{ github.workspace }}/backup-archives
-        run: pnpm exec nx run dev-rxdb-tauri-e2e:desktop-smoke --output-style=stream --skipNxCache
+          RX_BACKUP_EXPORT_DIR: ${{ github.workspace }}/backup-archives
+        run: pnpm exec nx run dev-rx-tauri-e2e:desktop-smoke --output-style=stream --skipNxCache
 
       # 两步的理由同 electron-smoke。release 二进制已内嵌前端（custom-protocol），单文件即完整产物。
       - name: Upload backup archives (US-217 AC#20)
@@ -328,9 +327,9 @@ jobs:
         shell: bash
         run: |
           set -e
-          binary=dev-rxdb-tauri
-          if [ "$RUNNER_OS" = Windows ]; then binary=dev-rxdb-tauri.exe; fi
-          tar -cf tauri-app.tar -C apps/dev-rxdb-tauri/src-tauri/target/release "$binary"
+          binary=dev-rx-tauri
+          if [ "$RUNNER_OS" = Windows ]; then binary=dev-rx-tauri.exe; fi
+          tar -cf tauri-app.tar -C apps/dev-rx-tauri/src-tauri/target/release "$binary"
       - name: Upload packaged app for backup-cross-os
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -355,7 +354,7 @@ jobs:
       # 这个平台上行不行」的结论，且缺得毫无痕迹。发布前要看到的是完整矩阵，不是第一个红。
       - name: Run Tauri devtools smoke
         if: ${{ !cancelled() }}
-        run: pnpm exec nx run dev-rxdb-tauri-e2e:devtools-smoke --output-style=stream
+        run: pnpm exec nx run dev-rx-tauri-e2e:devtools-smoke --output-style=stream
       - name: Upload Tauri DevTools probe diagnostics
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -372,7 +371,7 @@ jobs:
   # 产物与**全部**归档，恢复其余两个平台产出的每一份（Electron 两个后端 × 2 + Tauri × 2），
   # 恢复后以 restore 与普通模式各启动一次。不在这里重新打包：用的就是 smoke 验过的那份产物。
   #
-  # 用例由 RXDB_BACKUP_IMPORT_DIR 打开（不设时整组跳过），`--grep` / `-t` 只挑 AC#20 那组，
+  # 用例由 RX_BACKUP_IMPORT_DIR 打开（不设时整组跳过），`--grep` / `-t` 只挑 AC#20 那组，
   # 本平台的 AC#18 已在 smoke 里跑过。`--skipNxCache` 同 smoke：命中缓存就等于没验。
   #
   # 不依赖 adapter-consumer；只要一个 smoke 红了这里就不跑，desktop-gate 把 skipped 记作失败。
@@ -389,7 +388,7 @@ jobs:
     env:
       # 同 tauri-smoke：Xvfb 下 WebKitGTK 不退回软件渲染就白屏。
       WEBKIT_DISABLE_DMABUF_RENDERER: 1
-      RXDB_BACKUP_IMPORT_DIR: ${{ github.workspace }}/backup-archives
+      RX_BACKUP_IMPORT_DIR: ${{ github.workspace }}/backup-archives
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -432,22 +431,22 @@ jobs:
         shell: bash
         run: |
           set -e
-          mkdir -p dist/apps/dev-rxdb-electron apps/dev-rxdb-tauri/src-tauri/target/release
-          tar -xf "packaged/electron-app-${{ matrix.os }}/electron-app.tar" -C dist/apps/dev-rxdb-electron
-          tar -xf "packaged/tauri-app-${{ matrix.os }}/tauri-app.tar" -C apps/dev-rxdb-tauri/src-tauri/target/release
+          mkdir -p dist/apps/dev-rx-electron apps/dev-rx-tauri/src-tauri/target/release
+          tar -xf "packaged/electron-app-${{ matrix.os }}/electron-app.tar" -C dist/apps/dev-rx-electron
+          tar -xf "packaged/tauri-app-${{ matrix.os }}/tauri-app.tar" -C apps/dev-rx-tauri/src-tauri/target/release
           ls -l backup-archives
 
       # Linux 上不必配 SUID 沙箱：这组用例全走 `_electron.launch()`，Playwright 会加 --no-sandbox。
       - name: Restore other platforms' archives (Electron)
         run: >-
-          pnpm exec nx run dev-rxdb-electron-e2e:e2e --output-style=stream
+          pnpm exec nx run dev-rx-electron-e2e:e2e --output-style=stream
           --excludeTaskDependencies --skipNxCache -- --grep "AC#20"
 
       # `!cancelled()`：Electron 一红就跳过 Tauri 的话，矩阵里会毫无痕迹地缺掉一整列。
       - name: Restore other platforms' archives (Tauri)
         if: ${{ !cancelled() }}
         run: >-
-          pnpm exec nx run dev-rxdb-tauri-e2e:desktop-smoke --output-style=stream
+          pnpm exec nx run dev-rx-tauri-e2e:desktop-smoke --output-style=stream
           --excludeTaskDependencies --skipNxCache -- desktop-backup-restore -t "AC#20"
 
   # ---------------------------------------------------------------------------
@@ -476,7 +475,7 @@ jobs:
       - name: Build packages under audit
         run: |
           pnpm exec nx run-many -t build --output-style=stream \
-            --projects=utils,rxdb,rxdb-adapter-encrypted,rxdb-adapter-sqlite-core,rxdb-adapter-electron,rxdb-adapter-tauri
+            --projects=utils,rx,rx-adapter-encrypted,rx-adapter-sqlite-core,rx-adapter-electron,rx-adapter-tauri
 
       # 脚本用 `process.cwd()` 当 workspace root，必须从仓库根目录跑。
       - name: Audit published consumer

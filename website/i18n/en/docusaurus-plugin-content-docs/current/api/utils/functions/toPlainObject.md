@@ -4,20 +4,20 @@
 function toPlainObject(value): Record<string, unknown>;
 ```
 
-Defined in: [packages/utils/src/object/toPlainObject.ts:9](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/object/toPlainObject.ts#L9)
+Defined in: [utils/src/object/toPlainObject.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/toPlainObject.ts#L9)
 
-Converts a value to a plain object containing only own enumerable properties
+将值转换为只包含自有可枚举属性的普通对象
 
-**Note:** every key is written as an own property; a `__proto__` key does not change the prototype of the result
+**注意：** 每个键都写成自有属性，`__proto__` 键不会改动结果的原型
 
 ## Parameters
 
-| Parameter | Type      | Description          |
-| --------- | --------- | -------------------- |
-| `value`   | `unknown` | The value to convert |
+| Parameter | Type      | Description |
+| --------- | --------- | ----------- |
+| `value`   | `unknown` | 要转换的值  |
 
 ## Returns
 
 `Record`&lt;`string`, `unknown`&gt;
 
-A shallow copy as a plain object
+普通对象浅拷贝

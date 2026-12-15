@@ -53,7 +53,7 @@ admin-template 的 `monitor.ts` 已交付可插拔上报器：报告先脱敏再
 
 ## 技术笔记
 
-- 来源：admin-template 协作命令入口 `rxdb-admin-template/packages/collaboration/src/server/monitor.ts`。**该代码当前在 `admin-template` 分支，尚未合入 main**：抽包以该分支的已交付实现为准，开工前置是该代码合入 main（或抽包 PR 直接基于 `admin-template` 分支先行）
+- 来源：admin-template 协作命令入口 `rx-admin-template/packages/collaboration/src/server/monitor.ts`。**该代码当前在 `admin-template` 分支，尚未合入 main**：抽包以该分支的已交付实现为准，开工前置是该代码合入 main（或抽包 PR 直接基于 `admin-template` 分支先行）
 - 控制台行格式的标签随包改名（如 `AIAO_ERROR`），不再沿用 admin-template 的 `ADMIN_ERROR` 前缀
 - 脱敏清单以负例用例为门禁，新增字段需同时补负例
 - 不做猜测替换是有意的边界（admin-template 现状口径）：任意裸串与普通标识无从区分；合同要求调用方不在错误文本里放秘密，包文档写明该约束与示例
@@ -61,7 +61,7 @@ admin-template 的 `monitor.ts` 已交付可插拔上报器：报告先脱敏再
 ## 实现文件
 
 - `packages/error-reporting/` — 新包
-- `rxdb-admin-template/packages/collaboration/src/server/monitor.ts` — 抽出后删减，改从包导入
+- `rx-admin-template/packages/collaboration/src/server/monitor.ts` — 抽出后删减，改从包导入
 
 ## References
 

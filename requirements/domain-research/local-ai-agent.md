@@ -19,7 +19,7 @@
 | 记忆检索        | FTS5（关键词）+ sqliteai 向量列与 AI SQL 函数（语义）——混合检索原语已交付                                | [US-702](../stories/future/US-702-full-text-search.md) · [US-205](../stories/adapter/US-205-sqliteai-adapter.md) |
 | 运行日志 / 会话 | append 实体 + 活查询面板（任务、步骤、工具调用实时刷新）                                                 | [epic-001](../epics/epic-001-core-mvp.md)                                                                        |
 | 失败调试        | 会话录制回放（US-909 已交付，rrweb DOM 录制）——UI 操作可复现；模型请求、工具调用与任务恢复需独立事件模型 | [US-909](../stories/future/US-909-session-replay-debugging.md)                                                   |
-| 设置 / 表单     | `@aiao/rxdb-model` 驱动提示词、工具、模型配置页                                                          | [vision](../vision.md) 阶段 4                                                                                    |
+| 设置 / 表单     | `@aiao/rx-model` 驱动提示词、工具、模型配置页                                                            | [vision](../vision.md) 阶段 4                                                                                    |
 | 数据安全        | 一致性备份与恢复（记忆是用户最不想丢的东西）                                                             | [US-217](../stories/adapter/US-217-local-database-backup-restore.md)                                             |
 
 ## 引擎缺口
@@ -43,7 +43,7 @@
 「一套支持 Web 和本地的智能体架构」成立，且是适配器无关哲学的字面兑现：同一套记忆 schema
 在浏览器（OPFS）与桌面（Electron / Tauri 原生 SQLite）之间是同一份代码。分层：
 
-- 数据层：rxdb（记忆 / 会话日志 / 任务状态实体 + 加密 + 备份）
+- 数据层：AiaoRX（记忆 / 会话日志 / 任务状态实体 + 加密 + 备份）
 - 检索层：FTS + sqliteai（原语已交付），混合编排应用层组合
 - Agent 运行时：应用层（prompt loop、工具调用、模型路由）
 - 推理：BYOK（Web 端现实路径）或本地模型（桌面端 + Ollama 现实路径，浏览器内 WebLLM 仍重）
@@ -57,13 +57,13 @@
 给智能体提供虚拟环境（git worktree / 文件系统隔离）的**真实价值场景**：
 
 - agent 写代码 / 改文件需要隔离工作区，做错丢弃、做好合并——git worktree 是标准做法
-- agent 多方案尝试（A/B 分支各试一遍）、回滚、比较——[working-tree 插件](../../packages/rxdb-plugin-working-tree)
+- agent 多方案尝试（A/B 分支各试一遍）、回滚、比较——[working-tree 插件](../../packages/rx-plugin-working-tree)
   的分支 / 切换 / 冲突检测已交付（epic-006），正是「数据层虚拟环境」的内核
 - agent 的实验性写入不污染主库——分支隔离的数据库状态
 
 **边界（不做的部分）**：进程 / 文件系统级沙箱（防 agent 误删用户文件）需要 OS 层隔离
 （容器 / VM），对标 E2B / Devbox / Daytona——不是引擎的题，也不是本候选的题。
-rxdb 能提供的是「数据与分支的虚拟化」，不是进程沙箱。
+AiaoRX 能提供的是「数据与分支的虚拟化」，不是进程沙箱。
 
 **立项形态**：虚拟环境**不单独立项**——独立做就是重造 E2B，复杂度爆炸（ENFP 陷阱）。
 作为智能体候选的子能力设计：立项时把 working-tree 包装成「agent 沙箱」API

@@ -1,4 +1,4 @@
-import { useI18n } from '@aiao/rxdb-i18n-react';
+import { useI18n } from '@aiao/rx-i18n-react';
 import { Moon, Sun } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
 

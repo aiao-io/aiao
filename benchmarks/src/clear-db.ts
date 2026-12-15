@@ -11,13 +11,13 @@ const REMOVE_BACKOFF_MS = 25;
  */
 const DELETE_WATCHDOG_MS = 30_000;
 const BENCHMARK_IDB_PREFIX = 'benchmark-db-run-';
-const BENCHMARK_OPFS_ROOT = 'rxdb-benchmarks';
+const BENCHMARK_OPFS_ROOT = 'rx-benchmarks';
 
 /**
  * 只清理 benchmark 自己创建的存储，避免误删同源下其它应用（如文档站、demo）的数据。
  *
  * IndexedDB / OPFS 顶层条目必须是 `benchmark-db-run-...`，PGlite OPFS 根目录必须是
- * `rxdb-benchmarks`。名称里碰巧含有 `benchmark` 的同源数据一律保留。
+ * `rx-benchmarks`。名称里碰巧含有 `benchmark` 的同源数据一律保留。
  */
 function isBenchmarkOwned(name: string): boolean {
   return name === BENCHMARK_OPFS_ROOT || name.startsWith(BENCHMARK_IDB_PREFIX);
@@ -73,7 +73,7 @@ function deleteIndexedDBDatabase(t: BenchmarksTranslate, name: string): Promise<
  * 数据库，**不会**触碰同源下其它应用的存储。
  */
 export async function clearDB(t: BenchmarksTranslate): Promise<void> {
-  await navigator.locks.request('rxdb-benchmarks-storage-cleanup', { ifAvailable: true }, async lock => {
+  await navigator.locks.request('rx-benchmarks-storage-cleanup', { ifAvailable: true }, async lock => {
     if (!lock) {
       console.warn(t('clearDb.skippedLocked'));
       return;

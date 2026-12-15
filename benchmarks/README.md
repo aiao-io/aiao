@@ -1,6 +1,6 @@
-# RxDB Benchmarks
+# AiaoRX Benchmarks
 
-RxDB 的浏览器和 Node.js 性能验证工作区。这里同时维护交互式浏览器基准、CI 性能门禁、Node 回归基准，以及浏览器 Git + OPFS 研究 Demo。
+AiaoRX 的浏览器和 Node.js 性能验证工作区。这里同时维护交互式浏览器基准、CI 性能门禁、Node 回归基准，以及浏览器 Git + OPFS 研究 Demo。
 
 ## 功能地图
 
@@ -30,7 +30,7 @@ pnpm nx serve benchmarks
 - 首页：`http://localhost:3200/`
 - Git + OPFS Demo：`http://localhost:3200/browser-git-opfs-demo.html`
 
-首页上的 Git + OPFS 卡片是研究 Demo 的正式入口。这个 Demo 使用独立 Worker 和 OPFS 保存实验仓库，开发态会显示 `@aiao/rxdb-devtools` 连接器状态；它不创建 RxDB 实例，也不代表任意 Node / Nx 项目已经支持浏览器 Git。
+首页上的 Git + OPFS 卡片是研究 Demo 的正式入口。这个 Demo 使用独立 Worker 和 OPFS 保存实验仓库，开发态会显示 `@aiao/rx-devtools` 连接器状态；它不创建 AiaoRX 实例，也不代表任意 Node / Nx 项目已经支持浏览器 Git。
 
 ## 常用校验
 
@@ -74,7 +74,7 @@ pnpm nx run benchmarks:search-ci
 - INSERT 后重新查询 P90 ≤ 100ms
 - 批量写入 100 条后重新查询 P95 ≤ 5000ms
 
-报告写入 `reports/rxdb-plugin-search-latest.json`，该文件是运行产物，不入库。
+报告写入 `reports/rx-plugin-search-latest.json`，该文件是运行产物，不入库。
 
 ## 浏览器 Git 基准
 

@@ -1,6 +1,6 @@
 # 生成器 `default` 语义迁移
 
-`@aiao/rxdb-client-generator` 序列化实体元数据的方式变了：过去先做一次 `JSON.stringify` / `JSON.parse` 往返再渲染，现在直接按运行时类型分派。
+`@aiao/rx-client-generator` 序列化实体元数据的方式变了：过去先做一次 `JSON.stringify` / `JSON.parse` 往返再渲染，现在直接按运行时类型分派。
 
 这是一次**破坏性变更**。它修的是四个静默缺陷，代价是一类过去"能生成"的声明现在会在生成期报错——报错正是本次变更的目的：那些声明生成出来的客户端本来就是错的。
 

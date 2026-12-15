@@ -39,7 +39,7 @@ type DemoResult = { steps: DemoStep[]; persisted: boolean; head: string; branch:
 let git: OpfsGit | undefined;
 let stdout: string[] = [];
 let stderr: string[] = [];
-const repo = 'rxdb-browser-git-demo';
+const repo = 'rx-browser-git-demo';
 const demoBranch = 'demo-branch';
 const initialFile = '# Browser Git + OPFS\n\n初始提交。\n';
 const changedFile = '# Browser Git + OPFS\n\nWorker 重启后仍然存在。\n';

@@ -4,19 +4,19 @@
 function rsaEncrypt(text, publicKeyPem): Promise<string>;
 ```
 
-Defined in: [packages/utils/src/crypto/rsaEncrypt.ts:29](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/crypto/rsaEncrypt.ts#L29)
+Defined in: [utils/src/crypto/rsaEncrypt.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/crypto/rsaEncrypt.ts#L29)
 
-RSA encryption
+RSA 加密
 
 ## Parameters
 
-| Parameter      | Type     | Description                  |
-| -------------- | -------- | ---------------------------- |
-| `text`         | `string` | The plaintext                |
-| `publicKeyPem` | `string` | The public key in PEM format |
+| Parameter      | Type     | Description  |
+| -------------- | -------- | ------------ |
+| `text`         | `string` | 明文         |
+| `publicKeyPem` | `string` | PEM 格式公钥 |
 
 ## Returns
 
 `Promise`&lt;`string`&gt;
 
-The Base64-encoded ciphertext
+Base64 编码密文

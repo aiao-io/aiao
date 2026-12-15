@@ -61,7 +61,7 @@ const packagesDir = join(root, 'packages');
 const baselineDir = join(root, 'requirements', 'api-baseline');
 
 // 不纳入 API 基线的包：测试夹具 / 非产品公开 API。
-const EXCLUDED = new Set(['rxdb-test']);
+const EXCLUDED = new Set(['rx-test']);
 
 /**
  * **无导出表面**的资产入口白名单 —— 这些 `exports` 子路径指向二进制 / CJS 文件，
@@ -71,32 +71,32 @@ const EXCLUDED = new Set(['rxdb-test']);
  * 新增一个既不在白名单、又没有源入口声明的子路径 → 门禁红（见 `resolveScanEntries()`）。
  * 反向也守：白名单登记了包里已不存在的入口，或登记的包已退出扫描范围，同样门禁红。
  *
- * `rxdb-adapter-miniprogram` 原先随包分发的 wa-sqlite glue + wasm 已改为直接依赖
+ * `rx-adapter-miniprogram` 原先随包分发的 wa-sqlite glue + wasm 已改为直接依赖
  * `@subframe7536/sqlite-wasm`，资产不再经本仓库的 `exports` 暴露；仅剩
  * `./alipay-random-worker.js`：支付宝小程序 Worker 脚本，手写 ES5、无 import / export，
  * 由应用作为 Worker 文件加载（协议见 `src/hosts/alipay-random.ts`），无 TS 导出表面。
  *
- * `@aiao/rxdb-test/*`（全部子路径）不在此列——整包已由 EXCLUDED 排除，非产品 API。
+ * `@aiao/rx-test/*`（全部子路径）不在此列——整包已由 EXCLUDED 排除，非产品 API。
  * 三个 model 绑定包的 CSS 资产入口同理：三包的 `tailwind.css`（Tailwind `@source` 注册）与
- * `rxdb-model-react` / `rxdb-model-vue` 的 `index.css`（vite 抽出的编译后组件样式 bundle）
+ * `rx-model-react` / `rx-model-vue` 的 `index.css`（vite 抽出的编译后组件样式 bundle）
  * 都无 TS 导出表面，前者由消费方的 Tailwind 管线消费、后者由消费方直接引入，无供应链风险面。
  * 看板核心包的 `board.css` 与三个看板绑定包同名的 `board-view.css`（三端共用样式的交付入口）同理。
  * 后台外壳核心包的 `admin.css`（三端共享的样式契约）与三个外壳绑定包的 `tailwind.css` 同理。
  * @type {Map<string, string[]>}
  */
 const ASSET_SUBPATHS = new Map([
-  ['rxdb-adapter-miniprogram', ['./alipay-random-worker.js']],
-  ['rxdb-admin', ['./admin.css']],
-  ['rxdb-admin-angular', ['./tailwind.css']],
-  ['rxdb-admin-react', ['./tailwind.css']],
-  ['rxdb-admin-vue', ['./tailwind.css']],
-  ['rxdb-model-angular', ['./tailwind.css']],
-  ['rxdb-model-react', ['./index.css', './tailwind.css']],
-  ['rxdb-plugin-board', ['./board.css']],
-  ['rxdb-plugin-board-angular', ['./board-view.css']],
-  ['rxdb-plugin-board-react', ['./board-view.css']],
-  ['rxdb-plugin-board-vue', ['./board-view.css']],
-  ['rxdb-model-vue', ['./index.css', './tailwind.css']]
+  ['rx-adapter-miniprogram', ['./alipay-random-worker.js']],
+  ['rx-admin', ['./admin.css']],
+  ['rx-admin-angular', ['./tailwind.css']],
+  ['rx-admin-react', ['./tailwind.css']],
+  ['rx-admin-vue', ['./tailwind.css']],
+  ['rx-model-angular', ['./tailwind.css']],
+  ['rx-model-react', ['./index.css', './tailwind.css']],
+  ['rx-plugin-board', ['./board.css']],
+  ['rx-plugin-board-angular', ['./board-view.css']],
+  ['rx-plugin-board-react', ['./board-view.css']],
+  ['rx-plugin-board-vue', ['./board-view.css']],
+  ['rx-model-vue', ['./index.css', './tailwind.css']]
 ]);
 
 const mode = process.argv.includes('--update') ? 'update' : 'check';
@@ -107,7 +107,7 @@ const mode = process.argv.includes('--update') ? 'update' : 'check';
  *   - 必须位于 packages/ 下、是目录；
  *   - 必须有 src/index.ts（主入口解析目标固定）；
  *   - 必须有 package.json，且 private !== true；
- *   - 默认排除 rxdb-test（测试夹具，不属于产品 API）。
+ *   - 默认排除 rx-test（测试夹具，不属于产品 API）。
  * @returns {string[]} 包名（目录名）排序后
  */
 function listPublicPackages() {
@@ -180,7 +180,7 @@ function isTypeOnlyAliasDeclaration(declaration) {
 /**
  * 用 TypeScript 编译器解析入口文件真实可见的导出，返回 `{ name, kind }[]`。
  * kind: 'type' | 'value' | 'both'
- * @param {string} entryFile 入口路径（如 packages/rxdb-core/src/index.ts）
+ * @param {string} entryFile 入口路径（如 packages/rx/src/index.ts）
  * @param {string} srcDir 同包 src/ 目录，用于加载 .d.ts ambient 声明
  */
 export function extractExports(entryFile, srcDir) {
@@ -310,8 +310,8 @@ function diffEntries(previous, current) {
  * 运行里有效。
  */
 const NAMING = {
-  /** 适用范围「`packages/rxdb` 核心共享契约」= 这一个包 */
-  corePackage: 'rxdb',
+  /** 适用范围「`packages/rx` 核心共享契约」= 这一个包 */
+  corePackage: 'rx',
   /**
    * 核心新增导出允许的前缀
    *
@@ -321,29 +321,29 @@ const NAMING = {
   /**
    * 前缀规则的**逐名**例外，不是放宽前缀。
    *
-   * 这三个是插件系统的扩展点上下文，与它们早已在基线里的同族 `RxDBBranchCreationContext`
+   * 这三个是插件系统的扩展点上下文，与它们早已在基线里的同族 `AiaoRxBranchCreationContext`
    * 逐字同形；改叫 `WorkingTree*` 会让核心的插件系统看起来认识工作树，而它恰恰不认识
-   * （`RxDBBranchSwitchPreconditions` 的 TSDoc 把这条「核心搬运、插件解释」的分工写死了）。
+   * （`AiaoRxBranchSwitchPreconditions` 的 TSDoc 把这条「核心搬运、插件解释」的分工写死了）。
    * 用户侧那个 `WorkingTree*` 的名字在能力插件里：`WorkingTreeSwitchBranchOptions` 是本别名
    * 的再导出。
    *
-   * 列成名单而不是加一条 `RxDBBranch` 前缀：加前缀之后第四个同族名字会静默通过，而这份名单
+   * 列成名单而不是加一条 `AiaoRxBranch` 前缀：加前缀之后第四个同族名字会静默通过，而这份名单
    * 逼着下一个人把理由重讲一遍。
    */
   corePrefixExceptions: [
-    'RxDBBranchRemovalContext',
-    'RxDBBranchSwitchContext',
-    'RxDBBranchSwitchPreconditions',
+    'AiaoRxBranchRemovalContext',
+    'AiaoRxBranchSwitchContext',
+    'AiaoRxBranchSwitchPreconditions',
     // `SwitchBranchOptions`（已在 grandfathered 名单里）的两个伴生名：`prepare` 的入参形状，
     // 与「这次调用没有分支要校验」的具名空实现。理由与上面三个同族：适配器契约刻意不认识工作树，
-    // 叫 `WorkingTree*` 会让 `IRxDBAdapter` 看起来知道谁在用它。
+    // 叫 `WorkingTree*` 会让 `IAiaoRxAdapter` 看起来知道谁在用它。
     // `SKIP_BRANCH_SWITCH_PREPARE` 另有一层：它是 SCREAMING 形，而前缀判定是大小写敏感的
     // `startsWith('WorkingTree')`——任何常量名都不可能满足它，只能逐名登记。
     'SwitchBranchPrepareContext',
     'SKIP_BRANCH_SWITCH_PREPARE',
     // US-025 阶段 E 的增量合并原语。正向前缀规则的适用范围写的是「核心共享契约」，
     // 实现上却读整个 diff —— 于是任何与工作树无关的核心新增导出都会撞上它。
-    // 这十二个是树查询外移到 `@aiao/rxdb-plugin-tree` 所需的 merge 引擎入口，
+    // 这十二个是树查询外移到 `@aiao/rx-plugin-tree` 所需的 merge 引擎入口，
     // 叫 `Commit*` / `WorkingTree*` 只会让核心看起来把合并判定当成提交能力的一部分。
     // 按本表自己的规矩逐名登记，不放宽成前缀。
     'applyExternalEntityUpdate',
@@ -381,7 +381,7 @@ const NAMING = {
     'getFingerprintByEntities',
     'getFingerprintByEntity',
     'getFingerprintPrimitive',
-    // `@aiao/rxdb/testing` 的测试台符号。这个子路径依赖 vitest（可选 peer），不进生产主入口，
+    // `@aiao/rx/testing` 的测试台符号。这个子路径依赖 vitest（可选 peer），不进生产主入口，
     // 也就不在「核心共享契约」的射程内——而正向规则读的是整个 diff，照样会把它们捞上来。
     // 叫成 `Commit*` / `WorkingTree*` 等于宣称核心把「造一个合并测试任务」当成提交能力。
     'collectEmissions',
@@ -392,16 +392,16 @@ const NAMING = {
     'HarnessTaskOptions',
     'METADATA',
     // 分支切换接管钩子的三个伴生名。与上面 T126 那三项同族、同文件：
-    // `RxDBBranchSwitchTakeoverContext` 与 `RxDBBranchSwitchContext` 逐字段同形，差别只有
+    // `AiaoRxBranchSwitchTakeoverContext` 与 `AiaoRxBranchSwitchContext` 逐字段同形，差别只有
     // 「没有 `executor`」——接管方要拉远端快照、逐页落库，那些塞不进那次切换事务，
     // 必须自己开事务，这正是它不能共用前者的原因。理由与 T126 那三项一字不差：核心只搬运，
-    // 叫 `WorkingTree*` 会让 `RxDBSystemContribution` 看起来认识工作树，而九个注册点没有一个提到它。
+    // 叫 `WorkingTree*` 会让 `AiaoRxSystemContribution` 看起来认识工作树，而九个注册点没有一个提到它。
     // 这份名单当初写明「加前缀之后第四个同族名字会静默通过，而这份名单逼着下一个人把理由
     // 重讲一遍」——这就是那第四、五、六个，理由已重讲于上。
-    'RxDBBranchSwitchTakeoverContext',
-    'RxDBBranchSwitchTakeover',
-    'RxDBBranchSwitchFailureContext',
-    // FR-037 的能力闩。能力位是 `RxDBSystemContribution.capability` 的通用机制，工作树只是
+    'AiaoRxBranchSwitchTakeoverContext',
+    'AiaoRxBranchSwitchTakeover',
+    'AiaoRxBranchSwitchFailureContext',
+    // FR-037 的能力闩。能力位是 `AiaoRxSystemContribution.capability` 的通用机制，工作树只是
     // 它的使用者之一；叫 `WorkingTree*` 等于宣称核心把「能力启用」当成提交能力专有的事。
     // `CAPABILITY_ENABLED_EVENT` 另有一层与 `WORKING_TREE_CAPTURE_MOUNT_POINTS` 相同的形态豁免：
     // SCREAMING 形永远满足不了大小写敏感的 `startsWith('WorkingTree')`。
@@ -413,31 +413,31 @@ const NAMING = {
     // 于是字段改名的那天，抄件在类型层仍然绿。与工作树、提交能力都无关：
     // 它装的是「这批要写、那批要删」，叫 `Commit*` 等于宣称核心把批量写盘当成提交能力。
     'EntityMutationsOptions',
-    // 本地 / 远端适配器的具名交集（`IRxDBAdapter & RxDBAdapterLocalBase` 与其远端对偶）。
+    // 本地 / 远端适配器的具名交集（`IAiaoRxAdapter & AiaoRxAdapterLocalBase` 与其远端对偶）。
     // 上不上公开面不是风格问题，是编译期的硬约束：这个交集会经**推断**出来的返回类型跨包传播，
-    // 而匿名交集在下游包做声明发射时没法经 `@aiao/rxdb` 命名——`@aiao/source` 条件把裸说明符
-    // 解析到 `src/index.ts`，发射器于是退回一条指向 `packages/rxdb/src/` 的相对路径，把核心包
+    // 而匿名交集在下游包做声明发射时没法经 `@aiao/rx` 命名——`@aiao/source` 条件把裸说明符
+    // 解析到 `src/index.ts`，发射器于是退回一条指向 `packages/rx/src/` 的相对路径，把核心包
     // 源码拽进下游的编译程序（ng-packagr 给每个入口点强制 `rootDir`，当场判 TS6059，一次 181 条）。
     // 具名别名让发射器有一个可经 barrel 命名的符号，逃逸不再发生。
-    // 理由与 T126 那三项同族：适配器契约刻意不认识工作树，叫 `WorkingTree*` 会让 `IRxDBAdapter`
-    // 看起来知道谁在用它。逐名登记，不放宽成 `RxDBAdapter` 前缀。
-    'LocalRxDBAdapter',
-    'RemoteRxDBAdapter',
+    // 理由与 T126 那三项同族：适配器契约刻意不认识工作树，叫 `WorkingTree*` 会让 `IAiaoRxAdapter`
+    // 看起来知道谁在用它。逐名登记，不放宽成 `AiaoRxAdapter` 前缀。
+    'LocalAiaoRxAdapter',
+    'RemoteAiaoRxAdapter',
     // `EntityMetadata` 背后的那个接口。它**事实上早已在公开面上**——`EntityMetadata` 就是
     // `Readonly<EntityMetadataType>`，这里只是让它可被命名。必须可命名的理由与上面两个同源：
     // `Readonly<…>` 这层别名在进入联合或被泛型实例化时会丢掉，展开成对底层接口的引用，
-    // 届时底层接口若不能经本 barrel 命名，下游的声明发射同样退回 `packages/rxdb/src/` 的相对路径。
+    // 届时底层接口若不能经本 barrel 命名，下游的声明发射同样退回 `packages/rx/src/` 的相对路径。
     // 装的是实体元数据，与提交能力毫无关系，叫 `Commit*` / `WorkingTree*` 只会是个谎。
     'EntityMetadataType',
     // US-040 恢复时的身份核对：SQLite 一族的 `restore()` 在恢复事务提交前调用，别的身份的归档整笔回滚。
     // 判定原语（身份键、水位行格式、`assertIdentityBinding`）都是核心的 `@internal`，适配器只能经公开面拿到，
-    // 而在适配器里另写一份就是打开库与恢复库两套口径。它与早在基线里的 `assertRxDBBackupCompatible` 同族
+    // 而在适配器里另写一份就是打开库与恢复库两套口径。它与早在基线里的 `assertAiaoRxBackupCompatible` 同族
     // （恢复端的兼容性判定），与工作树、提交能力都无关，叫 `Commit*` / `WorkingTree*` 只会让人以为身份绑定
     // 是提交能力的一部分。逐名登记，不放宽成前缀。
-    'assertRxDBRestoreIdentity',
+    'assertAiaoRxRestoreIdentity',
     // metadata-only 分支首次物化的来源契约（2026-09-26 评审 P1）。同步插件实现、
     // 工作树插件消费，两者互不依赖，于是接口、登记槽与两端必须逐字相同的分页指纹只能住在核心。
-    // 理由与 `RxDBBranchSwitchTakeover` 那三项同族：核心只搬运，叫 `WorkingTree*` 会让实现方
+    // 理由与 `AiaoRxBranchSwitchTakeover` 那三项同族：核心只搬运，叫 `WorkingTree*` 会让实现方
     // （同步插件）看起来认识工作树，而它只认识「冻结一个水位、分页交出、在屏障里结算」。
     // `canonicalMaterializationJson` 是两端比对意图、复算指纹的同一把尺：工作树判续用、
     // 同步插件判漂移都用它，各写一份就是两种「同一份意图」。
@@ -454,45 +454,45 @@ const NAMING = {
     // 被 PGlite 与 SQLite 系各适配器逐字共用——各写一份就是几种互不相认的备份格式，所以只能住在核心。
     // 备份与提交能力、工作树都无关，叫 `Commit*` / `WorkingTree*` 只会是个谎。
     // `createSha256` / `Sha256Hasher` 是归档校验要的增量哈希，核心原有的一次性 sha256 满足不了流式输入。
-    'assertRxDBBackupCompatible',
+    'assertAiaoRxBackupCompatible',
     'classifyBackupIoError',
-    'computeRxDBSchemaFingerprint',
+    'computeAiaoRxSchemaFingerprint',
     'createSha256',
-    'isRxDBBackupError',
-    'parseRxDBBackupManifest',
-    'RXDB_BACKUP_CHUNK_SIZE',
-    'RXDB_BACKUP_FORMAT',
-    'RXDB_BACKUP_FORMAT_VERSION',
-    'RXDB_BACKUP_SCOPE',
-    'RxDBBackupArchiveItem',
-    'RxDBBackupArchiveReader',
-    'RxDBBackupArchiveWriter',
-    'RxDBBackupCompatibility',
-    'RxDBBackupEntryHeader',
-    'RxDBBackupError',
-    'RxDBBackupErrorCode',
-    'RxDBBackupErrorDetails',
-    'RxDBBackupManifest',
-    'RxDBBackupOptions',
-    'RxDBBackupResult',
-    'RxDBBackupScope',
-    'RxDBBackupTrailer',
-    'RxDBRestoreOptions',
-    'RxDBRestoreResult',
+    'isAiaoRxBackupError',
+    'parseAiaoRxBackupManifest',
+    'RX_BACKUP_CHUNK_SIZE',
+    'RX_BACKUP_FORMAT',
+    'RX_BACKUP_FORMAT_VERSION',
+    'RX_BACKUP_SCOPE',
+    'AiaoRxBackupArchiveItem',
+    'AiaoRxBackupArchiveReader',
+    'AiaoRxBackupArchiveWriter',
+    'AiaoRxBackupCompatibility',
+    'AiaoRxBackupEntryHeader',
+    'AiaoRxBackupError',
+    'AiaoRxBackupErrorCode',
+    'AiaoRxBackupErrorDetails',
+    'AiaoRxBackupManifest',
+    'AiaoRxBackupOptions',
+    'AiaoRxBackupResult',
+    'AiaoRxBackupScope',
+    'AiaoRxBackupTrailer',
+    'AiaoRxRestoreOptions',
+    'AiaoRxRestoreResult',
     'Sha256Hasher',
-    // 同一契约里各适配器共用的执行件：从 RxDB 实例取认证域与结构指纹（写 manifest、判兼容都要），
+    // 同一契约里各适配器共用的执行件：从 AiaoRx 实例取认证域与结构指纹（写 manifest、判兼容都要），
     // Web Locks 独占协议（备份源与恢复目标的「唯一持有者」判定），以及只让排队段受超时 / 取消控制
     // 的串行执行。各适配器各写一份，同一种并发冲突就会在不同后端落到不同 code 或不同锁名上。
-    'getRxDBBackupAuthDomain',
-    'getRxDBBackupConstraintFingerprint',
-    'getRxDBBackupSchemaFingerprint',
-    'hasRxDBBackupWebLocks',
-    'RxDBBackupHeldLock',
-    'RxDBBackupQueueOptions',
-    'runRxDBBackupWhenQueued',
-    'tryAcquireRxDBBackupLock',
-    // US-026 实例级实体同步覆盖。`RxDBOptions.syncOverrides` 的条目形状、配置错误与判别原因
-    // 是调用方写配置、按原因分支时必须能命名的符号；解析器（`rxdb.entitySync`）是核心与
+    'getAiaoRxBackupAuthDomain',
+    'getAiaoRxBackupConstraintFingerprint',
+    'getAiaoRxBackupSchemaFingerprint',
+    'hasAiaoRxBackupWebLocks',
+    'AiaoRxBackupHeldLock',
+    'AiaoRxBackupQueueOptions',
+    'runAiaoRxBackupWhenQueued',
+    'tryAcquireAiaoRxBackupLock',
+    // US-026 实例级实体同步覆盖。`AiaoRxOptions.syncOverrides` 的条目形状、配置错误与判别原因
+    // 是调用方写配置、按原因分支时必须能命名的符号；解析器（`rx.entitySync`）是核心与
     // 七个同步 / 缓存 / 历史插件共用的「这个实体按什么策略走」的唯一来源——插件各自读装饰器
     // 正是本故事要消灭的旁路。它们是同步配置的契约，与工作树、提交能力都无关，
     // 叫 `Commit*` / `WorkingTree*` 等于宣称实例覆盖是提交能力的一部分。
@@ -502,8 +502,8 @@ const NAMING = {
     'createEntitySyncResolver',
     'isEntitySyncResolver',
     'toEntitySyncResolver',
-    'RxDBSyncOverrideError',
-    'RxDBSyncOverrideErrorReason',
+    'AiaoRxSyncOverrideError',
+    'AiaoRxSyncOverrideErrorReason',
     // US-027 实体操作权限模型。`EntityMetadataOptions.permissions` 的声明类型、按操作就近继承后的读取、
     // 公开写入口的判定原语与 `PermissionDeniedError` 是调用方写声明、按违规清单分支时必须能命名的符号；
     // `assertSystemEntityPermissions` 与 `SYSTEM_ENTITY_PERMISSIONS` 让插件贡献的系统表与核心 4 张表
@@ -560,32 +560,32 @@ const NAMING = {
     // 算作差异或覆盖——历史插件依赖不到工作树插件，两处各存一份迟早分叉。它说的是实体行上哪些列不表达
     // 用户意图，叫 `Commit*` / `WorkingTree*` 等于宣称分支对比是提交能力的一部分。
     'ENTITY_BOOKKEEPING_FIELDS',
-    // US-313 从 `@aiao/rxdb/testing` 提到主入口：同一页面开第二个实例（只读检出位的快照库、失败现场的导入库）
+    // US-313 从 `@aiao/rx/testing` 提到主入口：同一页面开第二个实例（只读检出位的快照库、失败现场的导入库）
     // 都要它绕开「一个实体类只能注册到一个实例」。它是实体登记的通用工具，与提交能力无关。
     // `CloneEntityClassesOptions` 是它的入参形状，理由与 `EntityMutationsOptions` 同族：包外要给这个对象起名，
     // 不导出就只能写 `Parameters<typeof cloneEntityClasses>[1]` 或照抄一份结构。
     'cloneEntityClasses',
     'CloneEntityClassesOptions',
-    // US-313 的只读实例（`RxDBOptions.readOnly`）在公开写入口抛它。只读是实例层的属性，与同族的
-    // `RxDBMissingPluginError` 等实例错误并列；叫 `WorkingTree*` 等于宣称只读实例是工作树能力的一部分。
-    'RxDBReadOnlyError',
-    // US-035 本地库与身份的绑定（`RxDBOptions.identity`）。身份是实例层的属性，与同族的
-    // `RxDBReadOnlyError` 等并列；叫 `Commit*` / `WorkingTree*` 等于宣称本地库绑定身份是提交能力的一部分。
+    // US-313 的只读实例（`AiaoRxOptions.readOnly`）在公开写入口抛它。只读是实例层的属性，与同族的
+    // `AiaoRxMissingPluginError` 等实例错误并列；叫 `WorkingTree*` 等于宣称只读实例是工作树能力的一部分。
+    'AiaoRxReadOnlyError',
+    // US-035 本地库与身份的绑定（`AiaoRxOptions.identity`）。身份是实例层的属性，与同族的
+    // `AiaoRxReadOnlyError` 等并列；叫 `Commit*` / `WorkingTree*` 等于宣称本地库绑定身份是提交能力的一部分。
     // 只登记应用必须用到的四个：声明身份的类型、未登录的身份值、按身份算库名、身份对不上时抛的错。
     // 键的算法、水位行名与两处核对是核心与同步插件之间的内部约定，不进公开面。
-    'RxDBIdentity',
-    'RXDB_ANONYMOUS_SUBJECT',
-    'getRxDBIdentityDatabaseName',
-    'RxDBIdentityMismatchError',
+    'AiaoRxIdentity',
+    'RX_ANONYMOUS_SUBJECT',
+    'getAiaoRxIdentityDatabaseName',
+    'AiaoRxIdentityMismatchError',
     // US-226 待推数的计数口径：同一事务的变更算一条记录，不在事务里的各算一条。数的是核心的变更日志
-    // （`transactionId` 是 `RxDBChange` 的核心列），分组计数走适配器契约的 `count({ groupBy })`。
+    // （`transactionId` 是 `AiaoRxChange` 的核心列），分组计数走适配器契约的 `count({ groupBy })`。
     // 历史插件的 `pushableCount$` 与同步插件的仓库状态共用它，各数一套就会对不上。它是同步契约，
     // 与工作树、提交能力都无关，叫 `Commit*` / `WorkingTree*` 等于宣称待推计数是提交能力的一部分。
-    // `RxDBChangeCounter` / `RxDBChangeWhere` 是它的入参形状，理由与 `EntityMutationsOptions` 同族：
-    // 包外要给它们起名，不导出就只能写 `Parameters<typeof countRxDBChangeRecords>[0]` 或照抄一份结构。
-    'countRxDBChangeRecords',
-    'RxDBChangeCounter',
-    'RxDBChangeWhere',
+    // `AiaoRxChangeCounter` / `AiaoRxChangeWhere` 是它的入参形状，理由与 `EntityMutationsOptions` 同族：
+    // 包外要给它们起名，不导出就只能写 `Parameters<typeof countAiaoRxChangeRecords>[0]` 或照抄一份结构。
+    'countAiaoRxChangeRecords',
+    'AiaoRxChangeCounter',
+    'AiaoRxChangeWhere',
     // US-228 多对多关联行的确定性 id。`junctionEntityId` 是关系缓存新建关联行、本地适配器与测试核对行 id、
     // 服务端写关联行时共用的同一个公式；`JUNCTION_ID_NAMESPACE` 是它的协议常量，`JunctionName` /
     // `JunctionEndpointKey` 是入参形状。`JunctionEndpointsLookup` 是 `createEntitySyncResolver` 第三个参数的形状
@@ -603,8 +603,8 @@ const NAMING = {
     'RemoteDeferredForeignKey',
     // US-029 按作用域的成员写权限。`EntityMetadataOptions.access` 的声明类型与规则形式 `{ requires }` 是调用方写声明时
     // 必须能命名的；读取作用域与规则的三个函数给界面派生与开发者工具用；规则违规的形状与判别函数让调用方按
-    // 违规清单分支（与 US-027 的 `PermissionViolation` 同族）。`rxdb.grants` 的类型、快照的值与它的两个字面量联合、
-    // 授权行的形状是应用设入与订阅时必须能命名的；`RxDBGrantState` 与核心另外四张系统表一样公开。
+    // 违规清单分支（与 US-027 的 `PermissionViolation` 同族）。`rx.grants` 的类型、快照的值与它的两个字面量联合、
+    // 授权行的形状是应用设入与订阅时必须能命名的；`AiaoRxGrantState` 与核心另外四张系统表一样公开。
     // 它们是实体声明与写入口的契约，与工作树、提交能力都无关，叫 `Commit*` / `WorkingTree*` 等于宣称成员权限是提交能力的一部分。
     'EntityAccessOptions',
     'EntityAccessScope',
@@ -616,25 +616,25 @@ const NAMING = {
     'isPermissionRuleViolation',
     'PermissionRuleViolation',
     'PermissionRuleViolationReason',
-    'RxDBGrant',
-    'RxDBGrants',
-    'RxDBGrantSnapshot',
-    'RxDBGrantSource',
-    'RxDBGrantState',
-    'RxDBGrantStatus',
-    // US-039 整库一个作用域（`RxDBOptions.access` 与实体的 `access: { scope: 'database' }`）。`RxDBAccessOptions` 是实例选项的
-    // 类型，与同族的 `RxDBIdentity` 一样是声明实例时必须能命名的；`EntityAccessScope` 改成按 `kind` 区分的联合之后，
+    'AiaoRxGrant',
+    'AiaoRxGrants',
+    'AiaoRxGrantSnapshot',
+    'AiaoRxGrantSource',
+    'AiaoRxGrantState',
+    'AiaoRxGrantStatus',
+    // US-039 整库一个作用域（`AiaoRxOptions.access` 与实体的 `access: { scope: 'database' }`）。`AiaoRxAccessOptions` 是实例选项的
+    // 类型，与同族的 `AiaoRxIdentity` 一样是声明实例时必须能命名的；`EntityAccessScope` 改成按 `kind` 区分的联合之后，
     // `EntityPropertyAccessScope` / `EntityDatabaseAccessScope` 是它的两支，界面派生与开发者工具按 `kind` 收窄时要能命名；
     // `EntityMetadataValidationInstance` 是 `validateEntityMetadata` 第五个参数的形状，理由与 `EntityMutationsOptions` 同族。
     // 它们是实体声明与写入口的契约，与工作树、提交能力都无关，叫 `Commit*` / `WorkingTree*` 等于宣称成员权限是提交能力的一部分。
     'EntityDatabaseAccessScope',
     'EntityMetadataValidationInstance',
     'EntityPropertyAccessScope',
-    'RxDBAccessOptions',
-    // 单条实体写入撞上属性唯一约束时，`SqliteRepository` 把原生错误归一成它，`rxdb-model` 的实体详情据此把冲突落到对应字段上。
-    // 与同族的 `RxDBCheckViolationError` / `RxDBExclusionViolationError` 并列，是写入口的约束错误；
+    'AiaoRxAccessOptions',
+    // 单条实体写入撞上属性唯一约束时，`SqliteRepository` 把原生错误归一成它，`rx-model` 的实体详情据此把冲突落到对应字段上。
+    // 与同族的 `AiaoRxCheckViolationError` / `AiaoRxExclusionViolationError` 并列，是写入口的约束错误；
     // 叫 `Commit*` / `WorkingTree*` 等于宣称唯一约束是提交能力的一部分。
-    'RxDBUniqueViolationError'
+    'AiaoRxUniqueViolationError'
   ],
   /** 全部包都不许有的新前缀 */
   bannedPrefixes: ['Index', 'Workspace'],
@@ -647,13 +647,8 @@ const NAMING = {
    * 名单是封闭的：这里不接受新增。
    */
   grandfathered: {
-    rxdb: ['SwitchBranchOptions'],
-    'rxdb-plugin-workspace': [
-      'WorkspaceCacheEntry',
-      'WorkspaceCacheId',
-      'WorkspaceCorruptedEntry',
-      'WorkspaceFlushError'
-    ]
+    rx: ['SwitchBranchOptions'],
+    'rx-plugin-workspace': ['WorkspaceCacheEntry', 'WorkspaceCacheId', 'WorkspaceCorruptedEntry', 'WorkspaceFlushError']
   }
 };
 

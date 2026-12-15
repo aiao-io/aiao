@@ -16,18 +16,18 @@ owner: jimmy
 
 - [epic-015](epic-015-identity-scoped-sync.md) 的写入模式目标「实体声明只读、直写或仅经 PR」里，仅经 PR **尚无故事认领**；同一个 epic 把 Admin 协作链路的演进留给 Admin 自己（Admin D-14）。把这条链路做成可复用能力是另一件事，单列。
 - [epic-014](epic-014-commit-graph-remote-exchange.md) 只交付了本地一半（导入远端提交、回写式 discard / restore），非目标写明推送协议与服务端由使用方负责（Admin 见其协作包），三方字段级合并「平台需要时另立故事」。
-- 今天仓库里唯一的实现在 Admin 协作包（`private: true`）：纯 TypeScript 领域引擎、`admin_private` 下的表、RLS 只读投影、Edge Function 与 Node 两个命令入口；规则在 Admin [协作契约](../../rxdb-admin-template/requirements/collaboration-contract.md) C01～C06 里逐条验收过。
+- 今天仓库里唯一的实现在 Admin 协作包（`private: true`）：纯 TypeScript 领域引擎、`admin_private` 下的表、RLS 只读投影、Edge Function 与 Node 两个命令入口；规则在 Admin [协作契约](../../rx-admin-template/requirements/collaboration-contract.md) C01～C06 里逐条验收过。
 
 ## 立项
 
-2026-11-28 owner 定方向：应用连 Supabase 要有一套标准逻辑，`rxdb-adapter-supabase` 能解决的由它解决；Admin 里有而平台没有的场景，列故事补齐、做成可复用。连接层的缺口（会话层、整库一个作用域、只接身份与授权）登记在 epic-015（[US-237](../stories/adapter/US-237-supabase-session-layer.md)、[US-039](../stories/core/US-039-instance-access-scope.md)、[US-238](../stories/adapter/US-238-supabase-adapter-identity-grants-only.md)）；本 Epic 登记日志同步 + RLS 直写给不了的那部分。
+2026-11-28 owner 定方向：应用连 Supabase 要有一套标准逻辑，`rx-adapter-supabase` 能解决的由它解决；Admin 里有而平台没有的场景，列故事补齐、做成可复用。连接层的缺口（会话层、整库一个作用域、只接身份与授权）登记在 epic-015（[US-237](../stories/adapter/US-237-supabase-session-layer.md)、[US-039](../stories/core/US-039-instance-access-scope.md)、[US-238](../stories/adapter/US-238-supabase-adapter-identity-grants-only.md)）；本 Epic 登记日志同步 + RLS 直写给不了的那部分。
 
 ## 已定的边界
 
-- **日志同步不替代提交图。** 日志同步按行传最终状态，不保留提交 ID、父链与原作者，也表达不了「只有合并能改共享数据」；同一个实体不同时走日志同步与提交交换（epic-015 非目标）。仅经 PR 的实体与直写实体可以在同一个部署里并存，各走各的通道（[Admin D-36](../../rxdb-admin-template/requirements/decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读)）；把主干上公开的记录写进只读投影、再经日志同步下行，是合并的只读下游，不算第二条写通道。
+- **日志同步不替代提交图。** 日志同步按行传最终状态，不保留提交 ID、父链与原作者，也表达不了「只有合并能改共享数据」；同一个实体不同时走日志同步与提交交换（epic-015 非目标）。仅经 PR 的实体与直写实体可以在同一个部署里并存，各走各的通道（[Admin D-36](../../rx-admin-template/requirements/decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读)）；把主干上公开的记录写进只读投影、再经日志同步下行，是合并的只读下游，不算第二条写通道。
 - **服务端权威。** 共享数据、共享头与合并审计只在服务端事务里写；本地判定只是快速失败。
-- **规则以 Admin 协作契约的现行版本与下一版规则为准。** 现行版本 C01～C06 是 Admin 已交付的行为；[下一版规则](../../rxdb-admin-template/requirements/collaboration-contract.md#下一版规则)修订 C01～C06（C02、C03、C05 按 Admin D-15、D-16、D-19、D-20）并新增 C07～C11，随 Admin 对应故事交付生效。平台故事按验收时契约的生效版本取规则；审核绑定合并预览、审核聚合与共享数据唯一写入口（C04～C06）不被便捷入口放宽（Admin D-19）。[ADMIN-US-264](../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-264-keep-approvals-on-clean-advance.md) 的「保留已有批准」是按空间显式开启、默认关闭的选项（D-19），平台化时同样只作选项、不作默认。
-- **Admin 不等平台。** Admin 仅经 PR 的实体只走提交交换 + 服务端权威合并（[Admin 决策](../../rxdb-admin-template/requirements/decisions.md#d-14单一数据通道) D-14；D-36 把它修订为按实体定写入模式，直写实体另走日志同步），协作私有包按同步工作台重做蓝图继续演进；本 Epic 的故事不是 Admin 的前置，平台交付后迁不迁、怎么迁由 Admin 另立故事评估。
+- **规则以 Admin 协作契约的现行版本与下一版规则为准。** 现行版本 C01～C06 是 Admin 已交付的行为；[下一版规则](../../rx-admin-template/requirements/collaboration-contract.md#下一版规则)修订 C01～C06（C02、C03、C05 按 Admin D-15、D-16、D-19、D-20）并新增 C07～C11，随 Admin 对应故事交付生效。平台故事按验收时契约的生效版本取规则；审核绑定合并预览、审核聚合与共享数据唯一写入口（C04～C06）不被便捷入口放宽（Admin D-19）。[ADMIN-US-264](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-264-keep-approvals-on-clean-advance.md) 的「保留已有批准」是按空间显式开启、默认关闭的选项（D-19），平台化时同样只作选项、不作默认。
+- **Admin 不等平台。** Admin 仅经 PR 的实体只走提交交换 + 服务端权威合并（[Admin 决策](../../rx-admin-template/requirements/decisions.md#d-14单一数据通道) D-14；D-36 把它修订为按实体定写入模式，直写实体另走日志同步），协作私有包按同步工作台重做蓝图继续演进；本 Epic 的故事不是 Admin 的前置，平台交付后迁不迁、怎么迁由 Admin 另立故事评估。
 - **迁移成本随 Admin 下一版规则增长。** 平台化今天要承接的是 C01～C06；Admin 下一版规则落地后，迁移面还包括 C07～C11（同步词汇与计量、空间与角色、分支生命周期与可见性、主干保护与直接推送、工作树），以及接替（D-20）、合并预览惰性重算与批准的阶段归入（D-19）、自助建空间的定义者函数（D-21）与个人空间。这些先落在 Admin 私有协作包里，每多交付一条，迁到平台的工作量只增不减；协作包提交通道的字段类型限制也随之带入（Admin 由 ADMIN-US-246 在启动期报出）。三条平台故事（US-321、US-322、US-239）不因此改变范围，迁移面在解锁时按当时的契约生效版本重新评审。
 
 ## 目标
@@ -57,5 +57,5 @@ owner: jimmy
 ## 待冻结的决策
 
 1. **服务端形态**：领域引擎用 TypeScript（Admin 现状，Edge Function 与 Node 入口共用一个引擎）还是 PL/pgSQL RPC（平台现有的 Supabase 部署只有 PostgREST + RPC + RLS，没有 Edge Function）。Admin D-09 第 1 条定过「不改写为 PL/pgSQL」，平台化时重新权衡。**阻塞 US-321 与 US-322。**
-2. **包划分**：客户端部分（写入模式声明、上传队列、导入）进 `rxdb-plugin-working-tree` 还是新包；服务端引擎与 SQL 放在哪个包、怎么发布。
+2. **包划分**：客户端部分（写入模式声明、上传队列、导入）进 `rx-plugin-working-tree` 还是新包；服务端引擎与 SQL 放在哪个包、怎么发布。
 3. **合并规则的可配置面**：审批阶段、免审批、必须处理线程是平台默认还是全部交给应用。

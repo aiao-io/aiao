@@ -15,13 +15,13 @@
       "path": "../../packages/utils/tsconfig.lib.json"
     },
     {
-      "path": "../../packages/rxdb-test/tsconfig.lib.json"
+      "path": "../../packages/rx-test/tsconfig.lib.json"
     },
     {
-      "path": "../../packages/rxdb-angular/tsconfig.lib.json"
+      "path": "../../packages/rx-angular/tsconfig.lib.json"
     },
     {
-      "path": "../../packages/rxdb/tsconfig.lib.json"
+      "path": "../../packages/rx/tsconfig.lib.json"
     }
   ]
 }

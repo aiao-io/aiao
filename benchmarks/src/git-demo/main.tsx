@@ -1,4 +1,4 @@
-import { I18nProvider, useI18n } from '@aiao/rxdb-i18n-react';
+import { I18nProvider, useI18n } from '@aiao/rx-i18n-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { BenchmarksMessageKey } from '../i18n/messages';
@@ -44,7 +44,7 @@ function App() {
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;
-    void import('@aiao/rxdb-devtools')
+    void import('@aiao/rx-devtools')
       .then(({ getDevToolsConnector }) => {
         getDevToolsConnector();
         setDevToolsState('loaded');

@@ -33,7 +33,7 @@ const completedTodos = await firstValueFrom(
   })
 );
 
-await rxdb.entityManager.removeMany(completedTodos);
+await rx.entityManager.removeMany(completedTodos);
 ```
 
 ## 删除流程

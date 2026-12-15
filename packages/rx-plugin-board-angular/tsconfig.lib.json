@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "emitDeclarationOnly": false,
+    "outDir": "../../dist/out-tsc/rx-plugin-board-angular/lib",
+    "declaration": true,
+    "declarationMap": true,
+    "types": [],
+    "rootDir": "."
+  },
+  "exclude": ["src/**/*.spec.ts", "src/**/*.test.ts"],
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../rx-plugin-history/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-adapter-pglite/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-plugin-board/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx/tsconfig.lib.json"
+    }
+  ]
+}

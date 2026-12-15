@@ -95,7 +95,7 @@
     "revolist",
     "rhashimoto",
     "rrweb",
-    "rxdb",
+    "rx",
     "sqliteai",
     "SUBJOURNAL",
     "Supabase",
@@ -179,7 +179,7 @@
   "tailwindCSS.classAttributes": ["class", "className", "ngClass", "class:list", ".*ClassName.*"],
   "tailwindCSS.experimental.classRegex": [["clsx\\(([^)]*)\\)", "(?:'|\"|`)([^']*)(?:'|\"|`)"]],
   "tailwindCSS.experimental.configFile": {
-    "apps/dev-rxdb-angular/src/styles.scss": "apps/dev-rxdb-angular/**"
+    "apps/dev-rx-angular/src/styles.scss": "apps/dev-rx-angular/**"
   },
   "tailwindCSS.lint.invalidConfigPath": "ignore",
   "terminal.integrated.env.osx": {

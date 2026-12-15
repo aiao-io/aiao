@@ -2,13 +2,13 @@
   "name": "@aiao/utils",
   "version": "0.0.29",
   "description": "Shared TypeScript utilities for Aiao packages.",
-  "homepage": "https://rxdb.aiao.io/docs/",
+  "homepage": "https://rx.aiao.io/docs/",
   "bugs": {
-    "url": "https://github.com/aiao-io/rxdb/issues"
+    "url": "https://github.com/aiao-io/rx/issues"
   },
   "keywords": [
     "aiao",
-    "rxdb",
+    "rx",
     "typescript",
     "utilities",
     "library"
@@ -16,7 +16,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aiao-io/rxdb.git",
+    "url": "git+https://github.com/aiao-io/rx.git",
     "directory": "packages/utils"
   },
   "type": "module",

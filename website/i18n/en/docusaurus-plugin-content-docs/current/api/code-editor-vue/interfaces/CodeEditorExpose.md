@@ -1,12 +1,13 @@
 # CodeEditorExpose
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:166](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L166)
+Defined in: [code-editor-vue/src/code-editor.types.ts:166](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L166)
 
-The imperative API exposed by `defineExpose` to template refs.
+`defineExpose` 暴露给模板 ref 的命令式 API。
 
 ## Remarks
 
-The four members are verbatim-aligned with React's `CodeEditorHandle` and the same-named members on the Angular component instance (CEA-009) — the imperative surface needs no rewrite when migrating across frameworks.
+四个成员与 React 的 `CodeEditorHandle`、Angular 组件实例上的同名成员
+逐字对齐（CEA-009）—— 跨端迁移时命令式面不需要改写。
 
 ## Properties
 
@@ -16,9 +17,9 @@ The four members are verbatim-aligned with React's `CodeEditorHandle` and the sa
 readonly host: HTMLDivElement | null;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:170](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L170)
+Defined in: [code-editor-vue/src/code-editor.types.ts:170](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L170)
 
-The host `div` element (the container CodeMirror is mounted in); null when unmounted or unloaded.
+宿主 `div` 元素（CodeMirror 挂载所在的容器），未挂载或已卸载时为 null。
 
 ---
 
@@ -28,9 +29,9 @@ The host `div` element (the container CodeMirror is mounted in); null when unmou
 readonly view: EditorView | null;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:168](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L168)
+Defined in: [code-editor-vue/src/code-editor.types.ts:168](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L168)
 
-The underlying CodeMirror EditorView; null when unmounted or unloaded.
+底层 CodeMirror EditorView，未挂载或已卸载时为 null。
 
 ## Methods
 
@@ -40,9 +41,9 @@ The underlying CodeMirror EditorView; null when unmounted or unloaded.
 blur(): void;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:172](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L172)
+Defined in: [code-editor-vue/src/code-editor.types.ts:172](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L172)
 
-Removes keyboard focus; no-op when unmounted.
+移开键盘焦点；未挂载时是空操作。
 
 #### Returns
 
@@ -56,9 +57,9 @@ Removes keyboard focus; no-op when unmounted.
 focus(): void;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:174](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L174)
+Defined in: [code-editor-vue/src/code-editor.types.ts:174](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L174)
 
-Hands keyboard focus to the editor content area; no-op when unmounted.
+把键盘焦点交给编辑器内容区域；未挂载时是空操作。
 
 #### Returns
 

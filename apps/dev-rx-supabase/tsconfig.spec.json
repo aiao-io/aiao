@@ -1,0 +1,44 @@
+{
+  "compilerOptions": {
+    "outDir": "./out-tsc/vitest",
+    "emitDeclarationOnly": false,
+    "types": ["vitest/globals", "vitest/importMeta", "vite/client", "node", "vitest"],
+    "module": "preserve",
+    "moduleResolution": "bundler"
+  },
+  "extends": "../../tsconfig.base.json",
+  "files": ["src/test-setup.ts"],
+  "include": ["vite.config.mts", "src/**/*.test.ts", "src/**/*.spec.ts", "src/**/*.d.ts", "src/**/*.ts"],
+  "references": [
+    {
+      "path": "../../packages/rx-test/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-model/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-graph/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-devtools/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-adapter-supabase/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-adapter-wa-sqlite/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/utils/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-angular/tsconfig.lib.json"
+    },
+    {
+      "path": "../../modules/angular/tsconfig.lib.json"
+    }
+  ]
+}

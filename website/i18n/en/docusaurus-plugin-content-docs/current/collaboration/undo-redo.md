@@ -2,10 +2,10 @@
 
 ## Overview
 
-Undo/Redo builds on the `RxDBChange` change log: the `inversePatch` and `patch` fields record the inverse and forward operations of every change, which powers undo and redo.
+Undo/Redo builds on the `AiaoRxChange` change log: the `inversePatch` and `patch` fields record the inverse and forward operations of every change, which powers undo and redo.
 
 :::info Plugin dependency
-Undo/Redo comes from [@aiao/rxdb-plugin-history](../plugins/rxdb-plugin-history/README.md), not core — without it, `rxdb.versionManager` does not exist. See the plugin manual for installation and usage.
+Undo/Redo comes from [@aiao/rx-plugin-history](../plugins/rx-plugin-history/README.md), not core — without it, `rx.versionManager` does not exist. See the plugin manual for installation and usage.
 :::
 
 :::info Development status
@@ -18,10 +18,10 @@ This section describes the three core design principles of Undo/Redo, which ensu
 
 ### 1. Time boundary
 
-**Only data changes made after RxDB initialization can be undone.**
+**Only data changes made after AiaoRX initialization can be undone.**
 
-- Historical data from before RxDB initialization has no change records, so it cannot be tracked or restored
-- The system records the RxDB initialization time as the starting boundary for undo/redo
+- Historical data from before AiaoRX initialization has no change records, so it cannot be tracked or restored
+- The system records the AiaoRX initialization time as the starting boundary for undo/redo
 - This guarantees every undoable operation has a complete change log behind it
 
 ### 2. Transaction integrity

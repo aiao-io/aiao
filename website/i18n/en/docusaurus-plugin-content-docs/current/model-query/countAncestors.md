@@ -2,7 +2,7 @@
 
 `countAncestors` counts the ancestors of a tree entity without returning the entities themselves.
 
-> The four tree queries come from the plugin package `@aiao/rxdb-plugin-tree`; the library must call `rxdb.use(rxDBPluginTree)` first. See [Tree plugin split](../migration/tree-split.md).
+> The four tree queries come from the plugin package `@aiao/rx-plugin-tree`; the library must call `rx.use(aiaoRxPluginTree)` first. See [Tree plugin split](../migration/tree-split.md).
 
 ## Signature
 

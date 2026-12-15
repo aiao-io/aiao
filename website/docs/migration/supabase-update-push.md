@@ -1,11 +1,13 @@
 # Supabase UPDATE 与级联删除迁移
 
-`@aiao/rxdb-adapter-supabase` 通过 `mutations()` 执行的批量修改使用普通 `UPDATE`，经 `rxdb_mutations.p_updates` 下发。
+> 0.0.30 起服务端对象改名为 `rx_*`（表、函数、触发器与 Realtime 频道），本页按改名之前的 `rxdb_*` 书写。还没改名的库直接按[落盘与跨进程标识符改名](/migration/persisted-identifiers.md)的整批命令升级，它已包含本页的服务端变更；已改名或新装的库把本页的 `rxdb_` 读作 `rx_`。
+
+`@aiao/rx-adapter-supabase` 通过 `mutations()` 执行的批量修改使用普通 `UPDATE`，经 `rxdb_mutations.p_updates` 下发。
 此前 US-220 已修复本地变更的推送路径；本次 US-223 将同一语义接到批量直写事务，并让 `mutations()` 返回服务器实际写入的行。
 US-224 同时补齐推送父行删除后，由外键实际级联删除的子行日志。
 
 **先在同一数据库事务中更新两份参考 SQL，再升级客户端。** 已安装系统表与幂等索引的数据库，本次按 02 → 04
-更新 `docker/sql/02-rxdb-sync-functions.sql` 与 `docker/sql/04-rxdb-utils-functions.sql`，一起提交；`01-rxdb-system-tables.sql` 无变化。
+更新 `docker/sql/02-rx-sync-functions.sql` 与 `docker/sql/04-rx-utils-functions.sql`，一起提交；`01-rx-system-tables.sql` 无变化。
 
 ## UPDATE 的变化
 
@@ -67,8 +69,8 @@ UPDATE，不因直写返回值需求追加全列 SELECT 或修改后行可见性
 
    ```bash
    psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
-     -f docker/sql/02-rxdb-sync-functions.sql \
-     -f docker/sql/04-rxdb-utils-functions.sql
+     -f docker/sql/02-rx-sync-functions.sql \
+     -f docker/sql/04-rx-utils-functions.sql
    ```
 
    02 更新实际 DELETE 捕获，04 更新直写 UPDATE 返回行与删除日志统一写入，须使用同一版本并原子提交。两条独立的
@@ -78,11 +80,11 @@ UPDATE，不因直写返回值需求追加全列 SELECT 或修改后行可见性
    不要分别提交两个文件。若部署工具无法在一个事务内执行两份脚本，须在维护窗口禁止业务写入，完成两份脚本后再恢复写入。
    现有业务表已挂载的通用同步触发器会使用新版函数。
 
-3. 升级 `@aiao/rxdb-adapter-supabase` 客户端依赖。
+3. 升级 `@aiao/rx-adapter-supabase` 客户端依赖。
 4. 用应用的 RLS 角色核对 `mutations()` 返回值与数据库最终行，并验证父子级联删除、拉取闭环。
 
-本次不新增系统表或列，不要求重跑 `01-rxdb-system-tables.sql`。若同时重跑包含广泛 GRANT 的旧基础脚本，仍须最后执行
-`docker/sql/production/rxdb-change-grants.sql` 收紧日志写权限，见[生产部署](../adapters/supabase.md#生产部署)。
+本次不新增系统表或列，不要求重跑 `01-rx-system-tables.sql`。若同时重跑包含广泛 GRANT 的旧基础脚本，仍须最后执行
+`docker/sql/production/rx-change-grants.sql` 收紧日志写权限，见[生产部署](../adapters/supabase.md#生产部署)。
 
 ## 新旧版本组合
 

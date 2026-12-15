@@ -1,10 +1,12 @@
 # LeaderElection
 
-Defined in: [packages/utils/src/@browser/leader-election.ts:41](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/leader-election.ts#L41)
+Defined in: [utils/src/@browser/leader-election.ts:41](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/leader-election.ts#L41)
 
-A Leader Election implementation based on the Web Locks API (with BroadcastChannel fallback), used to elect a single leader among multiple browser tabs/windows.
+基于 Web Locks API 的 Leader Election 实现（带 BroadcastChannel 降级）
+用于在多个浏览器 tab/window 之间选举唯一的 leader
 
-The main path uses the Web Locks API (the lock is released automatically when the tab closes, more reliable than heartbeats). The fallback path uses BroadcastChannel + timestamp competitive election (for environments such as Safari Private Browsing).
+主路径使用 Web Locks API（tab 关闭时自动释放锁，比心跳更可靠）
+降级路径使用 BroadcastChannel + timestamp 竞争选举（Safari Private Browsing 等环境）
 
 ## Example
 
@@ -13,20 +15,20 @@ const leader = new LeaderElection('my-app');
 
 const unsubscribe = leader.elect(isLeader => {
   if (isLeader) {
-    console.log('the current tab became the leader');
-    // Do things that only the leader should do, e.g.:
-    // - open a WebSocket connection to the server
-    // - run scheduled sync tasks
+    console.log('当前 tab 成为 leader');
+    // 执行只有 leader 才能做的事情，如：
+    // - 与服务器建立 WebSocket 连接
+    // - 执行定时同步任务
   }
 });
 
-// synchronously check whether this tab is the leader
+// 同步检查是否为 leader
 console.log(leader.isLeader);
 
-// unsubscribe
+// 取消订阅
 unsubscribe();
 
-// released automatically when the page closes; can also be called manually
+// 页面关闭时自动释放，也可手动调用
 leader.dispose();
 ```
 
@@ -38,13 +40,13 @@ leader.dispose();
 new LeaderElection(name): LeaderElection;
 ```
 
-Defined in: [packages/utils/src/@browser/leader-election.ts:68](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/leader-election.ts#L68)
+Defined in: [utils/src/@browser/leader-election.ts:68](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/leader-election.ts#L68)
 
 #### Parameters
 
-| Parameter | Type     | Description                                                                  |
-| --------- | -------- | ---------------------------------------------------------------------------- |
-| `name`    | `string` | Lock name; instances with the same name compete for the same leader position |
+| Parameter | Type     | Description                                  |
+| --------- | -------- | -------------------------------------------- |
+| `name`    | `string` | 锁名称，相同名称的实例竞争同一个 leader 位置 |
 
 #### Returns
 
@@ -60,9 +62,9 @@ Defined in: [packages/utils/src/@browser/leader-election.ts:68](https://github.c
 get isLeader(): boolean;
 ```
 
-Defined in: [packages/utils/src/@browser/leader-election.ts:61](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/leader-election.ts#L61)
+Defined in: [utils/src/@browser/leader-election.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/leader-election.ts#L61)
 
-Whether this instance is currently the leader
+当前是否为 leader
 
 ##### Returns
 
@@ -76,9 +78,9 @@ Whether this instance is currently the leader
 dispose(): void;
 ```
 
-Defined in: [packages/utils/src/@browser/leader-election.ts:100](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/leader-election.ts#L100)
+Defined in: [utils/src/@browser/leader-election.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/leader-election.ts#L100)
 
-Releases the leader role and cleans up resources
+释放 leader 身份并清理资源
 
 #### Returns
 
@@ -92,18 +94,18 @@ Releases the leader role and cleans up resources
 elect(callback): () => boolean;
 ```
 
-Defined in: [packages/utils/src/@browser/leader-election.ts:81](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/leader-election.ts#L81)
+Defined in: [utils/src/@browser/leader-election.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/leader-election.ts#L81)
 
-Participates in leader election
+参与 leader 选举
 
 #### Parameters
 
-| Parameter  | Type                   | Description                                                        |
-| ---------- | ---------------------- | ------------------------------------------------------------------ |
-| `callback` | (`isLeader`) => `void` | Called when this instance becomes the leader, with argument `true` |
+| Parameter  | Type                   | Description                       |
+| ---------- | ---------------------- | --------------------------------- |
+| `callback` | (`isLeader`) => `void` | 成为 leader 时回调，参数为 `true` |
 
 #### Returns
 
-Unsubscribe function
+取消订阅函数
 
 () => `boolean`

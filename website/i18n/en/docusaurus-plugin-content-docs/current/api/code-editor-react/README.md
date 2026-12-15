@@ -1,23 +1,23 @@
 # code-editor-react
 
-A React code editor component based on CodeMirror 6.
+基于 CodeMirror 6 的 React 代码编辑器组件。
 
-## Features
+## 功能
 
-- Light and dark themes
-- Dynamically switch `basic` / `minimal` setup
-- Built-in or custom language lists
-- Read-only, disabled, placeholder text, indentation, line wrapping, and whitespace highlighting
-- Host `div` attribute pass-through: `className`, `style`, `aria-*`, `data-*`, focus events, etc.
-- Supports `Document` and `ShadowRoot`
+- 亮色与暗色主题
+- 动态切换 `basic` / `minimal` setup
+- 内置或自定义语言列表
+- 只读、禁用、占位文本、缩进、换行与空白高亮
+- `className`、`style`、`aria-*`、`data-*`、焦点事件等宿主 `div` 属性透传
+- 支持 `Document` 与 `ShadowRoot`
 
-## Installation
+## 安装
 
 ```bash
 pnpm add @aiao/code-editor @aiao/code-editor-react
 ```
 
-## Basic usage
+## 基础用法
 
 ```tsx
 import { useState } from 'react';
@@ -43,11 +43,14 @@ export function App() {
 }
 ```
 
-`value` syncs into CodeMirror when the external prop changes, and user edits are reported via `onChange`. It is not the strict controlled semantics of a native `input` with forced rollback: if the parent ignores `onChange` and does not re-render, the editor keeps the user's input.
+`value` 在外部属性变化时同步到 CodeMirror，并通过 `onChange` 上报用户编辑。它不是原生
+`input` 那种强制回滚的严格受控语义：如果父组件忽略 `onChange` 且不重新渲染，编辑器会保留用户输入。
 
-Inside React `<Activity>`, hiding destroys the CodeMirror instance and a new one is created on re-show, but the editor state (text, selection, undo history) is kept with the component state: after re-show you continue editing from the pre-hide state, and the `view` obtained from `ref` is a new instance. If `value` changed while hidden, a delta sync under the same rules runs on re-show; if unchanged, `value` does not overwrite the pre-hide document.
+放在 React `<Activity>` 里时，隐藏会销毁 CodeMirror 实例、重新显示时新建一个，但编辑器状态（文本、选区、
+撤销历史）随组件状态保留：重新显示后接着隐藏前的状态编辑，`ref` 拿到的 `view` 是新实例。隐藏期间 `value`
+若有变化，重新显示时按同样的差量规则补同步；没有变化则不会拿 `value` 覆盖隐藏前的文档。
 
-## Custom language lists
+## 自定义语言列表
 
 ```tsx
 import { SUPPORT_LANGUAGES } from '@aiao/code-editor';
@@ -58,11 +61,11 @@ export function SqlEditor() {
 }
 ```
 
-Passing an empty array clears the language extension; unknown languages or load failures fall back to plain text and report the error.
+传入空数组会清除语言扩展；未知语言或加载失败会回退到纯文本并输出错误。
 
-## Language errors
+## 语言错误
 
-The editor stays usable when degraded to plain text, but the host needs to be able to observe it — `onLanguageError` is that channel:
+降级为纯文本时编辑器仍然可用，但宿主需要能观测到这件事 —— `onLanguageError` 就是这个通道：
 
 ```tsx
 import type { CodeEditorLanguageError } from '@aiao/code-editor';
@@ -70,25 +73,28 @@ import type { CodeEditorLanguageError } from '@aiao/code-editor';
 <CodeEditor
   language={lang}
   onLanguageError={(error: CodeEditorLanguageError) => {
-    // 'not-found' is a configuration error and retrying is pointless; 'load-failed' is usually a network or chunk-loading problem and can be retried.
+    // 'not-found' 是配置错误，重试没有意义；'load-failed' 通常是网络或分包问题，可以重试。
     if (error.kind === 'load-failed') retry(error.language);
   }}
 />;
 ```
 
-The payload shape (`kind` / `language` / `message` / `cause`) is defined by the core package and consistent across all three frameworks: it's the `(aoLanguageError)` output in Angular and the `@language-error` event in Vue.
+载荷形状（`kind` / `language` / `message` / `cause`）由核心包定义，三端一致：
+Angular 是 `(aoLanguageError)` 输出，Vue 是 `@language-error` 事件。
 
-## Initialization options
+## 初始化选项
 
-`root` and `autoFocus` are read only when the CodeMirror instance is created. To change the root node, remount the component with a new React `key`. All other editor options can be updated at runtime.
+`root` 和 `autoFocus` 只在 CodeMirror 实例创建时读取。需要更换根节点时，应使用新的 React `key`
+重新挂载组件。其余编辑器选项可在运行时更新。
 
 ```tsx
 <CodeEditor autoFocus key={shadowRoot === undefined ? 'document' : 'shadow'} root={shadowRoot} />
 ```
 
-## ref usage
+## ref 用法
 
-`CodeEditor` is a plain function component on React 19 and accepts `ref` directly without `forwardRef`; the component exposes an imperative API via `useImperativeHandle` instead of forwarding `ref` to the host `div`:
+`CodeEditor` 是 React 19 的普通函数组件，无需 `forwardRef` 即可直接接收 `ref`；组件通过
+`useImperativeHandle` 暴露命令式 API，而非把 `ref` 转发到宿主 `div`：
 
 ```tsx
 import { useRef } from 'react';
@@ -106,29 +112,29 @@ export function App() {
 }
 ```
 
-| Member  | Type                     | Description                                                           |
-| ------- | ------------------------ | --------------------------------------------------------------------- |
-| `view`  | `EditorView \| null`     | The underlying CodeMirror instance; `null` when unmounted or unloaded |
-| `host`  | `HTMLDivElement \| null` | The host `div` element; `null` when unmounted or unloaded             |
-| `focus` | `() => void`             | Focuses the editor content area                                       |
-| `blur`  | `() => void`             | Blurs the editor content area                                         |
+| 成员    | 类型                     | 说明                                            |
+| ------- | ------------------------ | ----------------------------------------------- |
+| `view`  | `EditorView \| null`     | 底层 CodeMirror 实例，未挂载或已卸载时为 `null` |
+| `host`  | `HTMLDivElement \| null` | 宿主 `div` 元素，未挂载或已卸载时为 `null`      |
+| `focus` | `() => void`             | 聚焦编辑器内容区域                              |
+| `blur`  | `() => void`             | 使编辑器内容区域失焦                            |
 
 ## Interfaces
 
-| Interface                                          | Description                                                                                                                                                                             |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [CodeEditorHandle](interfaces/CodeEditorHandle.md) | CodeEditor imperative handle.                                                                                                                                                           |
-| [CodeEditorProps](interfaces/CodeEditorProps.md)   | Props of `CodeEditor`. Unlisted props pass through to the host `div` (`className` / `style` / `data-*` / DOM events, etc.), except `children` / `dangerouslySetInnerHTML` / `onChange`. |
+| Interface                                                                 | Description                                                                                                                                                    |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [CodeEditorHandle](/api/code-editor-react/interfaces/CodeEditorHandle.md) | CodeEditor 命令式句柄。                                                                                                                                        |
+| [CodeEditorProps](/api/code-editor-react/interfaces/CodeEditorProps.md)   | `CodeEditor` 的属性。未列出的属性透传给宿主 `div`（`className` / `style` / `data-*` / DOM 事件等），`children` / `dangerouslySetInnerHTML` / `onChange` 除外。 |
 
 ## Type Aliases
 
-| Type Alias                                         | Description           |
-| -------------------------------------------------- | --------------------- |
-| [CodeEditorSetup](type-aliases/CodeEditorSetup.md) | -                     |
-| [CodeEditorTheme](type-aliases/CodeEditorTheme.md) | CodeEditor theme type |
+| Type Alias                                                                | Description         |
+| ------------------------------------------------------------------------- | ------------------- |
+| [CodeEditorSetup](/api/code-editor-react/type-aliases/CodeEditorSetup.md) | -                   |
+| [CodeEditorTheme](/api/code-editor-react/type-aliases/CodeEditorTheme.md) | CodeEditor 主题类型 |
 
 ## Functions
 
-| Function                              | Description             |
-| ------------------------------------- | ----------------------- |
-| [CodeEditor](functions/CodeEditor.md) | @aiao/code-editor-react |
+| Function                                                     | Description             |
+| ------------------------------------------------------------ | ----------------------- |
+| [CodeEditor](/api/code-editor-react/functions/CodeEditor.md) | @aiao/code-editor-react |

@@ -29,18 +29,18 @@ INVEST 检查清单:
 
 ## 背景（改动之前）
 
-1. 作用域只有三种，见 [`HistoryScope`](../../../packages/rxdb/src/sync-contract/VersionManager.interface.ts)：
+1. 作用域只有三种，见 [`HistoryScope`](../../../packages/rx/src/sync-contract/VersionManager.interface.ts)：
 
    ```ts
    export type HistoryScope =
      | { type: 'database' }
      | { type: 'repository'; namespace: string; entity: string }
-     | { type: 'entity'; namespace: string; entity: string; entityId: RxDBEntityId };
+     | { type: 'entity'; namespace: string; entity: string; entityId: AiaoRxEntityId };
    ```
 
-   入口 [`VersionManager.history()`](../../../packages/rxdb-plugin-history/src/VersionManager.ts) 只收一个实体类或一个实例：`history<T extends EntityType>(options?: T | InstanceType<T>): HistoryScopeAPI`。
+   入口 [`VersionManager.history()`](../../../packages/rx-plugin-history/src/VersionManager.ts) 只收一个实体类或一个实例：`history<T extends EntityType>(options?: T | InstanceType<T>): HistoryScopeAPI`。
 
-2. 跨作用域的事务被拒：[`selectScopedHistories`](../../../packages/rxdb-plugin-history/src/scope-selection.ts) 把「触及作用域、但同时改了作用域外数据」的事务归进 `crossScope`，调用方抛 [`RxDBCrossScopeTransactionError`](../../../packages/rxdb-plugin-history/src/scope-selection.ts)。模块文档给的出路是「调用方改用 `history()`（database 作用域）就能完整撤销这个事务」——对只想撤本页的调用方，这条出路等于越权。
+2. 跨作用域的事务被拒：[`selectScopedHistories`](../../../packages/rx-plugin-history/src/scope-selection.ts) 把「触及作用域、但同时改了作用域外数据」的事务归进 `crossScope`，调用方抛 [`AiaoRxCrossScopeTransactionError`](../../../packages/rx-plugin-history/src/scope-selection.ts)。模块文档给的出路是「调用方改用 `history()`（database 作用域）就能完整撤销这个事务」——对只想撤本页的调用方，这条出路等于越权。
 3. 订单演示正好卡在中间（[US-231](../adapter/US-231-supabase-unified-undo-history.md) 阶段 B）。dev 栈访客的订单页实测，`history().histories$` 里：
    - 新建客户带证件是一个事务项，含 `INSERT DemoIdCard` 与 `INSERT DemoCustomer` 两个实体——单仓库作用域撤它必然越界；
    - 给订单项挂分类是一个事务项，里面**只有** `INSERT DemoCategory_DemoOrderItem` 一条（订单项本身没有字段变化，不记）——作用域里只列订单项与分类，这一步既不显示也撤不到。
@@ -66,42 +66,42 @@ INVEST 检查清单:
 
 ## 验收标准
 
-| #   | 前置条件                                 | 操作                                              | 预期结果                                                                   | 状态 |
-| --- | ---------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------- | ---- |
-| 1   | 作用域为客户、证件两个实体               | 一个 `saveMany` 新建客户与证件，然后 `undo()`     | 两行一起撤掉，不抛 `RxDBCrossScopeTransactionError`；`redo()` 两行一起回来 | ✅   |
-| 2   | 同上，之后在 Todo 上写了一条             | 读 `undoCount$`，再 `undo()`                      | 计数不含 Todo 那条；撤的是作用域里最近的那个事务，Todo 不动                | ✅   |
-| 3   | 作用域为订单项、分类两个实体             | 给订单项挂分类（事务里只有关联表一条）后 `undo()` | 这一步出现在作用域的历史里并整条撤掉；关联表随两端在作用域内               | ✅   |
-| 4   | 作用域只有客户                           | 一个事务同时写客户与 Todo，然后 `undo()`          | 按 `crossScope` 拒绝，报错写明越界的仓库是 Todo                            | ✅   |
-| 5   | 同一组实体                               | 先后以不同顺序调用 `history([...])`               | 拿到同一个作用域实例（缓存键与顺序无关）                                   | ✅   |
-| 6   | —                                        | `history([])`                                     | 报参数错误，不退化成整库作用域                                             | ✅   |
-| 7   | 作用域里最近一步已被子分支继承（US-315） | 读 `undoBarrier$`，再 `undo()`                    | 与单仓库作用域同样停在分叉点，`undoBarrier$` 给出继承它的分支              | ✅   |
-| 8   | —                                        | 插件单测；`pnpm audit:api-surface`                | 通过；新增的类型成员与重载有 TSDoc，基线已更新                             | ✅   |
+| #   | 前置条件                                 | 操作                                              | 预期结果                                                                     | 状态 |
+| --- | ---------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------- | ---- |
+| 1   | 作用域为客户、证件两个实体               | 一个 `saveMany` 新建客户与证件，然后 `undo()`     | 两行一起撤掉，不抛 `AiaoRxCrossScopeTransactionError`；`redo()` 两行一起回来 | ✅   |
+| 2   | 同上，之后在 Todo 上写了一条             | 读 `undoCount$`，再 `undo()`                      | 计数不含 Todo 那条；撤的是作用域里最近的那个事务，Todo 不动                  | ✅   |
+| 3   | 作用域为订单项、分类两个实体             | 给订单项挂分类（事务里只有关联表一条）后 `undo()` | 这一步出现在作用域的历史里并整条撤掉；关联表随两端在作用域内                 | ✅   |
+| 4   | 作用域只有客户                           | 一个事务同时写客户与 Todo，然后 `undo()`          | 按 `crossScope` 拒绝，报错写明越界的仓库是 Todo                              | ✅   |
+| 5   | 同一组实体                               | 先后以不同顺序调用 `history([...])`               | 拿到同一个作用域实例（缓存键与顺序无关）                                     | ✅   |
+| 6   | —                                        | `history([])`                                     | 报参数错误，不退化成整库作用域                                               | ✅   |
+| 7   | 作用域里最近一步已被子分支继承（US-315） | 读 `undoBarrier$`，再 `undo()`                    | 与单仓库作用域同样停在分叉点，`undoBarrier$` 给出继承它的分支                | ✅   |
+| 8   | —                                        | 插件单测；`pnpm audit:api-surface`                | 通过；新增的类型成员与重载有 TSDoc，基线已更新                               | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
 验收证据：
 
-- AC#1、#2、#7：`packages/rxdb-adapter-pglite/src/__tests__/version/repositories-history-scope.spec.ts`（真实 PGlite：一次写入整条撤销与重做、作用域外的写入不进计数也不被撤、被子分支继承时停在分叉点）；`pnpm nx test rxdb-adapter-pglite`。
-- AC#1、#4：`packages/rxdb-plugin-history/src/__tests__/HistoryManager.scopes-and-undo.spec.ts`「reverts the whole transaction from a scope listing both repositories」；`scope-selection.spec.ts` 的「repositories scope」（越界时报错写明越界的仓库）。
-- AC#3：`scope-selection.spec.ts` 的「repositoriesScopeOf」（两端都在作用域里的关联表进作用域）；真栈上 `apps/dev-rxdb-supabase-e2e/src/orders-sync.spec.ts` 的「US-231 AC#12～#14」用例给订单项挂分类后撤销、重做。
+- AC#1、#2、#7：`packages/rx-adapter-pglite/src/__tests__/version/repositories-history-scope.spec.ts`（真实 PGlite：一次写入整条撤销与重做、作用域外的写入不进计数也不被撤、被子分支继承时停在分叉点）；`pnpm nx test rx-adapter-pglite`。
+- AC#1、#4：`packages/rx-plugin-history/src/__tests__/HistoryManager.scopes-and-undo.spec.ts`「reverts the whole transaction from a scope listing both repositories」；`scope-selection.spec.ts` 的「repositories scope」（越界时报错写明越界的仓库）。
+- AC#3：`scope-selection.spec.ts` 的「repositoriesScopeOf」（两端都在作用域里的关联表进作用域）；真栈上 `apps/dev-rx-supabase-e2e/src/orders-sync.spec.ts` 的「US-231 AC#12～#14」用例给订单项挂分类后撤销、重做。
 - AC#5、#6：`HistoryManager.scopes-and-undo.spec.ts`「creates a repositories scope from an entity array, cached regardless of order」；`scope-selection.spec.ts`「rejects an empty list instead of widening to the database scope」。
-- AC#8：`pnpm nx test rxdb-plugin-history`；`pnpm audit:api-surface`。
+- AC#8：`pnpm nx test rx-plugin-history`；`pnpm audit:api-surface`。
 
 ## 技术笔记
 
-- 判定集中在 [`isChangeInScope`](../../../packages/rxdb-plugin-history/src/scope-selection.ts) 一处，加一支「仓库在集合里」；[`filterHistoriesByScope`](../../../packages/rxdb-plugin-history/src/history-filters.ts)、`selectScopedHistories` 与 [`getScopeKey`](../../../packages/rxdb-plugin-history/src/history-filters.ts) 跟着认新类型。缓存键把仓库按 `namespace:entity` 排序后拼接。
-- 关联表在不在作用域：由多对多元数据（`packages/rxdb/src/entity/many-to-many-entity.ts` 生成的关联实体）判断两端是否都在集合里。关联实体按 `namespace` + 生成名注册，变更行里记的就是这个名字：dev 栈上 `syncManager.getAllRepositorySyncStatus()` 列出 `public:DemoCategory_DemoOrderItem`，挂分类那一步的变更 `entity` 也是 `DemoCategory_DemoOrderItem`。
+- 判定集中在 [`isChangeInScope`](../../../packages/rx-plugin-history/src/scope-selection.ts) 一处，加一支「仓库在集合里」；[`filterHistoriesByScope`](../../../packages/rx-plugin-history/src/history-filters.ts)、`selectScopedHistories` 与 [`getScopeKey`](../../../packages/rx-plugin-history/src/history-filters.ts) 跟着认新类型。缓存键把仓库按 `namespace:entity` 排序后拼接。
+- 关联表在不在作用域：由多对多元数据（`packages/rx/src/entity/many-to-many-entity.ts` 生成的关联实体）判断两端是否都在集合里。关联实体按 `namespace` + 生成名注册，变更行里记的就是这个名字：dev 栈上 `syncManager.getAllRepositorySyncStatus()` 列出 `public:DemoCategory_DemoOrderItem`，挂分类那一步的变更 `entity` 也是 `DemoCategory_DemoOrderItem`。
 - 删除客户时级联删掉的订单、订单项、关联行与证件各自是独立的历史项（[US-318](US-318-cascade-delete-one-transaction.md)）：多仓库作用域能列出它们，但一次撤不回整组，那是 US-318 的范围。
 - 是否算破坏性：给公开的联合类型加成员，API 基线只记符号名、不会报；但对 `HistoryScopeType` 做穷举 `switch` 的消费者会编译失败。PR 里按 [versioning-policy](../../versioning-policy.md) 写明判定。
 - `describeScope`（报错文案）加集合的写法，越界报错要列出集合外的仓库。
 
 ## 实现文件
 
-- `packages/rxdb/src/sync-contract/VersionManager.interface.ts` — `HistoryScope` / `HistoryScopeType` 新成员与 TSDoc
-- `packages/rxdb-plugin-history/src/VersionManager.ts`、`HistoryManager.ts` — `history([...])` 重载
-- `packages/rxdb-plugin-history/src/scope-selection.ts`、`history-filters.ts` — 作用域判定、裁切与缓存键
-- `packages/rxdb-plugin-history/src/__tests__/` — 单测
-- `requirements/api-baseline/rxdb.json`、`requirements/api-baseline/rxdb-plugin-history.json` — 基线
+- `packages/rx/src/sync-contract/VersionManager.interface.ts` — `HistoryScope` / `HistoryScopeType` 新成员与 TSDoc
+- `packages/rx-plugin-history/src/VersionManager.ts`、`HistoryManager.ts` — `history([...])` 重载
+- `packages/rx-plugin-history/src/scope-selection.ts`、`history-filters.ts` — 作用域判定、裁切与缓存键
+- `packages/rx-plugin-history/src/__tests__/` — 单测
+- `requirements/api-baseline/rx.json`、`requirements/api-baseline/rx-plugin-history.json` — 基线
 
 ## References
 

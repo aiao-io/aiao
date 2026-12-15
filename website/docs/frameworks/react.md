@@ -1,25 +1,25 @@
 # React 集成
 
-`@aiao/rxdb-react` 提供了 React 集成，包括 Context Provider 和一系列响应式 Hooks，让你在 React 应用中轻松使用 RxDB。
+`@aiao/rx-react` 提供了 React 集成，包括 Context Provider 和一系列响应式 Hooks，让你在 React 应用中轻松使用 AiaoRX。
 
 ## 安装
 
 ```bash npm2yarn
-npm install @aiao/rxdb @aiao/rxdb-react
+npm install @aiao/rx @aiao/rx-react
 ```
 
 ## 核心概念
 
-### RxDBProvider
+### AiaoRxProvider
 
-使用 `RxDBProvider` 将 RxDB 实例注入到 React 组件树中：
+使用 `AiaoRxProvider` 将 AiaoRX 实例注入到 React 组件树中：
 
 ```tsx
-import { RxDBProvider } from '@aiao/rxdb-react';
-import { RxDB } from '@aiao/rxdb';
+import { AiaoRxProvider } from '@aiao/rx-react';
+import { AiaoRx } from '@aiao/rx';
 
-// 创建 RxDB 实例
-const rxdb = new RxDB({
+// 创建 AiaoRx 实例
+const rx = new AiaoRx({
   dbName: 'myapp',
   entities: [Todo],
   sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' } }
@@ -27,16 +27,16 @@ const rxdb = new RxDB({
 
 function App() {
   return (
-    <RxDBProvider db={rxdb}>
+    <AiaoRxProvider db={rx}>
       <TodoList />
-    </RxDBProvider>
+    </AiaoRxProvider>
   );
 }
 ```
 
 ### 异步 source
 
-`db` 收的是 `RxDBSource`：实例、`Promise`，或返回二者之一的工厂（Angular / Vue 侧是同一个联合类型）。桌面/浏览器分流常用异步形态 —— 静态 `import` 会把桌面分支打进 web bundle，`await import()` 才不会。
+`db` 收的是 `AiaoRxSource`：实例、`Promise`，或返回二者之一的工厂（Angular / Vue 侧是同一个联合类型）。桌面/浏览器分流常用异步形态 —— 静态 `import` 会把桌面分支打进 web bundle，`await import()` 才不会。
 
 ```tsx
 import { useMemo } from 'react';
@@ -47,9 +47,9 @@ function App() {
   const source = useMemo(() => async () => (await import('./setup-desktop')).setupDesktop(), []);
 
   return (
-    <RxDBProvider db={source}>
+    <AiaoRxProvider db={source}>
       <TodoList />
-    </RxDBProvider>
+    </AiaoRxProvider>
   );
 }
 ```
@@ -59,15 +59,15 @@ function App() {
 读取分两条，区别只有「没就绪该怎么办」：
 
 ```tsx
-const database = useRxDB(); // 未就绪抛错，创建失败原样抛出创建异常
-const maybe = useRxDBOptional(); // 无 Provider 或未就绪时返回 undefined，用于渲染 loading 态
+const database = useAiaoRx(); // 未就绪抛错，创建失败原样抛出创建异常
+const maybe = useAiaoRxOptional(); // 无 Provider 或未就绪时返回 undefined，用于渲染 loading 态
 ```
 
 ### 生命周期所有权
 
 **Provider 只销毁自己造的东西。** 传工厂或 `Promise`，实例由 Provider 等来，卸载时它负责 `destroy()`；传已就绪的实例，它归调用方所有，Provider 不碰 —— 否则 `StrictMode` 的双挂载（挂载 → 卸载 → 挂载）会断掉调用方的模块级单例，留下一个没人会去重连的死库。这条规则在 Angular / Vue 侧逐字相同。
 
-**`<Activity>` 隐藏等同于一次断开。** 隐藏与卸载一样会执行 effect 清理，Provider 在清理时分不出两者，只能照上面的所有权规则销毁自己持有的库（`destroy()` 是终态，销毁后不能再连接）。重新显示时，工厂会被重新调用、建出一个新库；`Promise` 不能重新求值，只会再解析出那个已销毁的实例 —— Provider 不会把它交出去，而是让 `useRxDB()` 抛出说明原因的错误（`useRxDBOptional()` 返回 `undefined`）。所以会被 `<Activity>` 隐藏的 Provider 请传工厂（每次调用都新建数据库）或你自己持有的实例；工厂交回一个已被 Provider 销毁过的实例，同样按错误处理。
+**`<Activity>` 隐藏等同于一次断开。** 隐藏与卸载一样会执行 effect 清理，Provider 在清理时分不出两者，只能照上面的所有权规则销毁自己持有的库（`destroy()` 是终态，销毁后不能再连接）。重新显示时，工厂会被重新调用、建出一个新库；`Promise` 不能重新求值，只会再解析出那个已销毁的实例 —— Provider 不会把它交出去，而是让 `useAiaoRx()` 抛出说明原因的错误（`useAiaoRxOptional()` 返回 `undefined`）。所以会被 `<Activity>` 隐藏的 Provider 请传工厂（每次调用都新建数据库）或你自己持有的实例；工厂交回一个已被 Provider 销毁过的实例，同样按错误处理。
 
 换 `db` 时，从新 source 的首个提交起子树拿到的就只属于新 source：异步 source 解析完成之前读到的是未就绪，不会先读到旧库或旧 source 的创建异常。
 
@@ -76,25 +76,25 @@ const maybe = useRxDBOptional(); // 无 Provider 或未就绪时返回 undefined
 如果需要更强的类型安全性，可以创建自定义的 Provider：
 
 ```tsx
-import { makeRxDBProvider } from '@aiao/rxdb-react';
-import { RxDB } from '@aiao/rxdb';
+import { makeAiaoRxProvider } from '@aiao/rx-react';
+import { AiaoRx } from '@aiao/rx';
 
 // 创建类型安全的 Provider 和 Hook
-const { RxDBProvider, useRxDB } = makeRxDBProvider<RxDB>();
+const { AiaoRxProvider, useAiaoRx } = makeAiaoRxProvider<AiaoRx>();
 
-export { RxDBProvider, useRxDB };
+export { AiaoRxProvider, useAiaoRx };
 ```
 
 ## Hooks API
 
-`@aiao/rxdb-react` 提供了一系列响应式 Hooks，自动管理订阅生命周期。
+`@aiao/rx-react` 提供了一系列响应式 Hooks，自动管理订阅生命周期。
 
-### RxDBResource 接口
+### AiaoRxResource 接口
 
-所有 Hooks 返回一个 `RxDBResource` 对象，包含以下属性：
+所有 Hooks 返回一个 `AiaoRxResource` 对象，包含以下属性：
 
 ```typescript
-interface RxDBResource<T> {
+interface AiaoRxResource<T> {
   value: T; // 查询结果值
   error: Error | undefined; // 错误信息
   isLoading: boolean; // 加载状态
@@ -110,7 +110,7 @@ interface RxDBResource<T> {
 根据 ID 获取单个实体：
 
 ```tsx
-import { useGet } from '@aiao/rxdb-react';
+import { useGet } from '@aiao/rx-react';
 
 function TodoDetail({ id }: { id: string }) {
   const { value: todo, isLoading, error } = useGet(Todo, { id });
@@ -128,7 +128,7 @@ function TodoDetail({ id }: { id: string }) {
 查找符合条件的第一个实体：
 
 ```tsx
-import { useFindOne } from '@aiao/rxdb-react';
+import { useFindOne } from '@aiao/rx-react';
 
 function LatestTodoComponent() {
   const { value: todo, isLoading } = useFindOne(Todo, {
@@ -146,7 +146,7 @@ function LatestTodoComponent() {
 类似 `useFindOne`，但找不到时会抛出错误：
 
 ```tsx
-import { useFindOneOrFail } from '@aiao/rxdb-react';
+import { useFindOneOrFail } from '@aiao/rx-react';
 
 type TodoFilter = {
   completed?: boolean;
@@ -166,7 +166,7 @@ function RequiredTodo({ filter }: { filter: TodoFilter }) {
 查找多个符合条件的实体：
 
 ```tsx
-import { useFind } from '@aiao/rxdb-react';
+import { useFind } from '@aiao/rx-react';
 
 function TodoListComponent() {
   const {
@@ -200,7 +200,7 @@ function TodoListComponent() {
 查找所有实体：
 
 ```tsx
-import { useFindAll } from '@aiao/rxdb-react';
+import { useFindAll } from '@aiao/rx-react';
 
 function AllTodos() {
   const { value: todos, isLoading } = useFindAll(Todo, {
@@ -224,7 +224,7 @@ function AllTodos() {
 统计符合条件的实体数量：
 
 ```tsx
-import { useCount } from '@aiao/rxdb-react';
+import { useCount } from '@aiao/rx-react';
 
 function TodoStatsComponent() {
   const { value: totalCount } = useCount(Todo, {});
@@ -250,7 +250,7 @@ function TodoStatsComponent() {
 基于游标的分页查询，适合无限滚动与稳定翻页（不依赖 `offset`，而是以某条实体作为游标定位）：
 
 ```tsx
-import { useFindByCursor } from '@aiao/rxdb-react';
+import { useFindByCursor } from '@aiao/rx-react';
 
 function TodoPage({ after }: { after?: Todo }) {
   const { value: todos, isLoading } = useFindByCursor(Todo, {
@@ -277,7 +277,7 @@ function TodoPage({ after }: { after?: Todo }) {
 底层通用查询 hook：其他查询 hook（`useFind`、`useCount` 等）都构建于其上。当内建 hook 不能覆盖某个仓库方法时，用它直接驱动任意仓库查询方法并订阅结果：
 
 ```tsx
-import { useRepositoryQuery } from '@aiao/rxdb-react';
+import { useRepositoryQuery } from '@aiao/rx-react';
 
 function CustomQuery() {
   // 参数：实体、仓库方法名、默认值、查询选项
@@ -296,7 +296,7 @@ function CustomQuery() {
 `useInfiniteScroll` 通过仓库的 `findByCursor` 加载页面，返回 `{ value, error, isLoading, isEmpty, hasMore, loadMore, refresh }`：
 
 ```tsx
-import { useInfiniteScroll } from '@aiao/rxdb-react';
+import { useInfiniteScroll } from '@aiao/rx-react';
 
 function TodoList() {
   const todos = useInfiniteScroll(Todo, {
@@ -329,14 +329,14 @@ function TodoList() {
 
 用于查询树形结构的实体（使用 `@TreeEntity` 定义）。
 
-> 这四个来自独立包 `@aiao/rxdb-plugin-tree-react`，不在 `@aiao/rxdb-react` 里。库侧还需 `rxdb.use(rxDBPluginTree)`，见[树结构拆包](../migration/tree-split.md)。
+> 这四个来自独立包 `@aiao/rx-plugin-tree-react`，不在 `@aiao/rx-react` 里。库侧还需 `rx.use(aiaoRxPluginTree)`，见[树结构拆包](../migration/tree-split.md)。
 
 #### useFindDescendants
 
 查找所有后代节点：
 
 ```tsx
-import { useFindDescendants } from '@aiao/rxdb-plugin-tree-react';
+import { useFindDescendants } from '@aiao/rx-plugin-tree-react';
 
 function MenuTree({ rootId }: { rootId: string }) {
   const { value: descendants, isLoading } = useFindDescendants(Menu, {
@@ -361,7 +361,7 @@ function MenuTree({ rootId }: { rootId: string }) {
 统计后代节点数量：
 
 ```tsx
-import { useCountDescendants } from '@aiao/rxdb-plugin-tree-react';
+import { useCountDescendants } from '@aiao/rx-plugin-tree-react';
 
 function MenuItemCount({ id }: { id: string }) {
   const { value: count } = useCountDescendants(Menu, { id });
@@ -374,7 +374,7 @@ function MenuItemCount({ id }: { id: string }) {
 查找所有祖先节点：
 
 ```tsx
-import { useFindAncestors } from '@aiao/rxdb-plugin-tree-react';
+import { useFindAncestors } from '@aiao/rx-plugin-tree-react';
 
 function Breadcrumb({ currentId }: { currentId: string }) {
   const { value: ancestors } = useFindAncestors(Menu, { id: currentId });
@@ -397,7 +397,7 @@ function Breadcrumb({ currentId }: { currentId: string }) {
 统计祖先节点数量：
 
 ```tsx
-import { useCountAncestors } from '@aiao/rxdb-plugin-tree-react';
+import { useCountAncestors } from '@aiao/rx-plugin-tree-react';
 
 function MenuLevel({ id }: { id: string }) {
   const { value: level } = useCountAncestors(Menu, { id });
@@ -414,7 +414,7 @@ function MenuLevel({ id }: { id: string }) {
 查找图结构中的邻接节点：
 
 ```tsx
-import { useGraphNeighbors } from '@aiao/rxdb-react';
+import { useGraphNeighbors } from '@aiao/rx-react';
 
 function FriendsList({ userId }: { userId: string }) {
   const {
@@ -447,7 +447,7 @@ function FriendsList({ userId }: { userId: string }) {
 统计邻接节点数量：
 
 ```tsx
-import { useCountNeighbors } from '@aiao/rxdb-react';
+import { useCountNeighbors } from '@aiao/rx-react';
 
 function FriendCount({ id }: { id: string }) {
   const { value: count } = useCountNeighbors(UserNode, {
@@ -465,7 +465,7 @@ function FriendCount({ id }: { id: string }) {
 查找图结构中两个节点之间的路径：
 
 ```tsx
-import { useGraphPaths } from '@aiao/rxdb-react';
+import { useGraphPaths } from '@aiao/rx-react';
 
 function ConnectionPaths({ fromId, toId }: { fromId: string; toId: string }) {
   const {
@@ -563,12 +563,12 @@ function LiveTodoList() {
 
 ```tsx
 import React, { useState } from 'react';
-import { RxDBProvider, useFind, useCount } from '@aiao/rxdb-react';
-import { RxDB, SyncType } from '@aiao/rxdb';
+import { AiaoRxProvider, useFind, useCount } from '@aiao/rx-react';
+import { AiaoRx, SyncType } from '@aiao/rx';
 import { Todo } from './entities/Todo';
 
 // 初始化数据库
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'todo-app',
   entities: [Todo],
   sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' } }
@@ -637,9 +637,9 @@ function TodoApp() {
 
 function App() {
   return (
-    <RxDBProvider db={rxdb}>
+    <AiaoRxProvider db={rx}>
       <TodoApp />
-    </RxDBProvider>
+    </AiaoRxProvider>
   );
 }
 

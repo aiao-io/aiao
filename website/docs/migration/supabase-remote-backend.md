@@ -1,6 +1,8 @@
 # Supabase 远端身份与远端重置
 
-`@aiao/rxdb-adapter-supabase` 拉取远端变更时，以 `rxdb_change` 的自增 `id` 为游标。这个 `id` 只在同一个库里单调：
+> 0.0.30 起服务端对象改名为 `rx_*`（表、函数、触发器与 Realtime 频道），本页按改名之前的 `rxdb_*` 书写。还没改名的库直接按[落盘与跨进程标识符改名](/migration/persisted-identifiers.md)的整批命令升级：其中的 `rx-sync-access-upgrade.sql` 会补建远端身份表，不必再手工执行下文第 1 步；已改名或新装的库把本页的 `rxdb_` 读作 `rx_`。
+
+`@aiao/rx-adapter-supabase` 拉取远端变更时，以 `rxdb_change` 的自增 `id` 为游标。这个 `id` 只在同一个库里单调：
 库被推倒重建，或者变更日志被 `TRUNCATE ... RESTART IDENTITY` 清空之后，`id` 从头计数，已有客户端的游标会越过新库的全部 `id`：
 
 - 拉取静默返回 0 条，`SyncState` 里没有任何错误；
@@ -14,7 +16,7 @@
   `TRUNCATE rxdb_change` 时，触发器 `rxdb_change_rotate_backend_id` 也会换一个新值。
 - 本地 `RxDBSync` 新增可空列 `remoteBackendId`（系统表结构 9，连接时自动补列）。第一次与远端交换数据时，
   已有的同步记录绑到远端当前的身份上，之后新建的记录在创建时就带上它。
-- `@aiao/rxdb-plugin-sync` 每次与远端交换数据之前先比对。只要有记录绑在别的身份上，同步就停下，本地数据一行不动：
+- `@aiao/rx-plugin-sync` 每次与远端交换数据之前先比对。只要有记录绑在别的身份上，同步就停下，本地数据一行不动：
   拉取、推送、待拉计数等入口抛 `RemoteBackendMismatchError`，错误同时写进 `rxdb.syncState` 的 `lastError`，
   三端的 `useSyncState()` 都能读到。
 - 同步途中被重建同样停下：拉回的每一轮、推送的回执在落库之前再比对一次，游标与推送水位都不推进。
@@ -28,8 +30,8 @@
 确认新远端就是要同步的那一个之后，显式改绑，再从头拉一遍：
 
 ```ts
-import { RxDBPartialSyncError } from '@aiao/rxdb';
-import { RemoteBackendMismatchError } from '@aiao/rxdb-plugin-sync';
+import { RxDBPartialSyncError } from '@aiao/rx';
+import { RemoteBackendMismatchError } from '@aiao/rx-plugin-sync';
 
 try {
   await rxdb.syncManager.sync();
@@ -57,7 +59,7 @@ try {
 
 依次执行下面三步，每一步都可以重复执行：
 
-1. 建身份表。这一段取自 `docker/sql/01-rxdb-system-tables.sql`，不必重跑整份 01：
+1. 建身份表。这一段取自 `docker/sql/01-rx-system-tables.sql`，不必重跑整份 01：
 
    ```sql
    CREATE TABLE IF NOT EXISTS public.rxdb_backend (
@@ -70,18 +72,18 @@ try {
    ON CONFLICT (singleton) DO NOTHING;
    ```
 
-2. 重新执行新版 `docker/sql/02-rxdb-sync-functions.sql`，装上 `rxdb_backend_id()` 与轮换触发器。
+2. 重新执行新版 `docker/sql/02-rx-sync-functions.sql`，装上 `rxdb_backend_id()` 与轮换触发器。
    02 里的函数引用了这张表，所以要先完成第 1 步：
 
    ```bash
-   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/02-rxdb-sync-functions.sql
+   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/02-rx-sync-functions.sql
    ```
 
-3. 重新执行 `docker/sql/production/rxdb-change-grants.sql`，收回 `anon` / `authenticated` 对 `rxdb_backend` 的写权限。
+3. 重新执行 `docker/sql/production/rx-change-grants.sql`，收回 `anon` / `authenticated` 对 `rxdb_backend` 的写权限。
    客户端要是能改这一行，就能让所有客户端误以为远端已重置而停止同步：
 
    ```bash
-   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/production/rxdb-change-grants.sql
+   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/production/rx-change-grants.sql
    ```
 
 执行完后用下面的查询确认，返回一个 uuid 即可：

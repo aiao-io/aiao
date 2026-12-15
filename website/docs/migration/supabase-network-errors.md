@@ -1,12 +1,12 @@
 # Supabase 传输失败错误类型迁移
 
-`@aiao/rxdb-adapter-supabase` 在**连不上远端**时抛出的错误类型变了：过去是本包的 `SupabaseDataError`，现在是 core 的 `NetworkOfflineError`。
+`@aiao/rx-adapter-supabase` 在**连不上远端**时抛出的错误类型变了：过去是本包的 `SupabaseDataError`，现在是 core 的 `NetworkOfflineError`。
 
 这是一次**破坏性变更**，影响所有按 `SupabaseDataError` 捕获网络失败的代码。它换来的是：`QueryCacheRepository` 的 `offlineFallback` 在这个适配器上第一次真的能工作——在此之前，断网时你拿到的不是缓存，是异常。
 
 ## 为什么必须改
 
-离线降级由 core 的 [`isNetworkError`](https://github.com/aiao-io/rxdb/blob/main/packages/rxdb/src/repository/network-error.ts) 把门，而它的**默认方向是「不是网络错误」**：认不出的一律判 `false`，原样上抛。
+离线降级由 core 的 [`isNetworkError`](https://github.com/aiao-io/rx/blob/main/packages/rx/src/repository/network-error.ts) 把门，而它的**默认方向是「不是网络错误」**：认不出的一律判 `false`，原样上抛。
 
 `SupabaseDataError` 五条判据一条不中——不是 `NetworkOfflineError` 实例、没有数字 `status`、`code` 是 `'DATA_ERROR'`、`name` 不在 `NETWORK_ERROR_NAMES` 内、不是 `TypeError`。于是「配置了 QueryCache，断网时读缓存」这条承诺在 supabase 上恒不成立，且**不报错、不告警**，看起来只是查询失败了。
 
@@ -43,7 +43,7 @@ try {
 }
 
 // 之后
-import { isNetworkError } from '@aiao/rxdb';
+import { isNetworkError } from '@aiao/rx';
 
 try {
   await repo.find({ where: { status: 'active' } });

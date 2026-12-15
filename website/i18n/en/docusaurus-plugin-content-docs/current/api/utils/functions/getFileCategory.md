@@ -4,20 +4,21 @@
 function getFileCategory(filename): 'image' | 'audio' | 'video' | 'code' | 'text' | 'archive' | 'unknown';
 ```
 
-Defined in: [packages/utils/src/file/index.ts:83](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/file/index.ts#L83)
+Defined in: [utils/src/file/index.ts:83](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/file/index.ts#L83)
 
-Categorizes files by extension.
+按扩展名归类文件。
 
-Categories are mutually exclusive and matched in a **fixed order**: image → audio → video → code → text → archive. An extension appearing in multiple sets (e.g. `ogg` is both audio and video) lands in the earlier category.
+分类互斥且**按固定顺序**匹配：image → audio → video → code → text → archive。
+同时出现在多个集合里的扩展名（如 `ogg` 既是音频又是视频）落在靠前的那一类。
 
 ## Parameters
 
-| Parameter  | Type     | Description       |
-| ---------- | -------- | ----------------- |
-| `filename` | `string` | File name or path |
+| Parameter  | Type     | Description  |
+| ---------- | -------- | ------------ |
+| `filename` | `string` | 文件名或路径 |
 
 ## Returns
 
 `"image"` \| `"audio"` \| `"video"` \| `"code"` \| `"text"` \| `"archive"` \| `"unknown"`
 
-The category name; returns `'unknown'` when there is no extension or it is in no set
+分类名；无扩展名或不在任何集合内返回 `'unknown'`

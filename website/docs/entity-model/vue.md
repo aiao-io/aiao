@@ -1,14 +1,14 @@
 # Vue 用法
 
-`@aiao/rxdb-model-vue` 提供实体列表、详情、表单、对话框、表格与查询构建器的 Vue 3 组件，API 命名、行为与 Angular / React 端功能等价。
+`@aiao/rx-model-vue` 提供实体列表、详情、表单、对话框、表格与查询构建器的 Vue 3 组件，API 命名、行为与 Angular / React 端功能等价。
 
 ## 安装与集成
 
 ```bash npm2yarn
-npm install @aiao/rxdb @aiao/rxdb-model @aiao/rxdb-model-vue
+npm install @aiao/rx @aiao/rx-model @aiao/rx-model-vue
 ```
 
-组件自己经 `@aiao/rxdb-vue` 读取数据库，祖先组件须先用 `provideRxDB()` 提供实例（见 [Vue 集成](/frameworks/vue.md)）。页面本身不需要再调 `injectRxDB()`：它只读取已注入的实例，不做任何初始化。
+组件自己经 `@aiao/rx-vue` 读取数据库，祖先组件须先用 `provideAiaoRx()` 提供实例（见 [Vue 集成](/frameworks/vue.md)）。页面本身不需要再调 `injectAiaoRx()`：它只读取已注入的实例，不做任何初始化。
 
 ## 实体列表
 
@@ -16,7 +16,7 @@ npm install @aiao/rxdb @aiao/rxdb-model @aiao/rxdb-model-vue
 
 ```vue
 <script lang="ts" setup>
-import { EntityList } from '@aiao/rxdb-model-vue';
+import { EntityList } from '@aiao/rx-model-vue';
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 
@@ -48,7 +48,7 @@ const name = computed(() => String(route.params.name ?? ''));
 - 只在状态真正变化时触发：输入后为 `true`，改回原值（含把新建表单的字段清空）为 `false`；保存成功、取消、关闭对话框（Escape、遮罩）都回到 `false`。
 - 关系 Tab 里嵌套列表的同类输入、级联新增进本地草稿（随父实体一起保存）的子记录也算未保存，父实体保存或取消之后才回到 `false`。
 - 组件卸载时仍是 `true` 就在 `onBeforeUnmount` 里补发一次 `false`（宿主的监听那时还在），宿主不会停在 `true`。
-- `EntityDetail` 有同名的 `dirty-change` 事件，独立使用详情时同样可用；判定规则在 `@aiao/rxdb-model` 的 `EntityDirtyTracker`（见 [Headless](headless.md#未保存输入)），三端一致。
+- `EntityDetail` 有同名的 `dirty-change` 事件，独立使用详情时同样可用；判定规则在 `@aiao/rx-model` 的 `EntityDirtyTracker`（见 [Headless](headless.md#未保存输入)），三端一致。
 
 ## 实体详情
 
@@ -56,7 +56,7 @@ const name = computed(() => String(route.params.name ?? ''));
 
 ```vue
 <script lang="ts" setup>
-import { EntityDetail, type EntityFormData } from '@aiao/rxdb-model-vue';
+import { EntityDetail, type EntityFormData } from '@aiao/rx-model-vue';
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -96,7 +96,7 @@ function onSaved(data: EntityFormData): void {
 
 ```vue
 <script lang="ts" setup>
-import { EntityForm, type EntityFormData, type FormFieldConfig } from '@aiao/rxdb-model-vue';
+import { EntityForm, type EntityFormData, type FormFieldConfig } from '@aiao/rx-model-vue';
 import { ref } from 'vue';
 
 const fields = ref<FormFieldConfig[]>([]); // 通常由 buildFormFields(metadata, mode) 产出
@@ -134,13 +134,13 @@ props：`fields`（`FormFieldConfig[]`）、`data`（`EntityFormData`）、`mode
 
 ```vue
 <script lang="ts" setup>
-import { QueryBuilder, type FieldMetadata, type RxDBQueryOutput, type ValidationResult } from '@aiao/rxdb-model-vue';
+import { QueryBuilder, type FieldMetadata, type AiaoRxQueryOutput, type ValidationResult } from '@aiao/rx-model-vue';
 import { ref } from 'vue';
 
 const fields = ref<FieldMetadata[]>([]);
 const initialQuery = ref({ combinator: 'and' as const, rules: [] });
 
-function onQueryChange(query: RxDBQueryOutput<Record<string, unknown>>): void {
+function onQueryChange(query: AiaoRxQueryOutput<Record<string, unknown>>): void {
   console.log(query);
 }
 
@@ -162,7 +162,7 @@ function onValidationChange(result: ValidationResult): void {
 
 主要 props：`fields`（字段列表，优先于 `schema`）、`schema`（Schema 信息）、`initial-query`（可回填既有查询）、`max-depth`（最大嵌套层级，缺省 `5`）、`height`（内容区最大高度，缺省 `'80vh'`）、`enable-drag` / `enable-collapse`；事件 `query-change` / `validation-change`。
 
-`RxDBQueryOutput<T>` 的类型参数必填：`T` 是被查询的实体类型，约束规则里的 `field`；Vue 组件的事件固定按 `Record<string, unknown>` 发出。
+`AiaoRxQueryOutput<T>` 的类型参数必填：`T` 是被查询的实体类型，约束规则里的 `field`；Vue 组件的事件固定按 `Record<string, unknown>` 发出。
 
 挂载时 `queryChange` / `validationChange` 各发一次当前值（载入的 `initialQuery` 及其校验结果，没传时是空查询），之后随编辑再发。
 

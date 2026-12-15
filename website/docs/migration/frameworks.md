@@ -4,20 +4,20 @@
 
 ## 三框架 API 对照
 
-| 能力               | Angular (`@aiao/rxdb-angular`)            | React (`@aiao/rxdb-react`)                | Vue (`@aiao/rxdb-vue`)                    |
+| 能力               | Angular (`@aiao/rx-angular`)              | React (`@aiao/rx-react`)                  | Vue (`@aiao/rx-vue`)                      |
 | :----------------- | :---------------------------------------- | :---------------------------------------- | :---------------------------------------- |
-| 提供数据库实例     | `provideRxDB(source)`                     | `<RxDBProvider db={source}>`              | `provideRxDB(source)`                     |
-| 数据库形态         | `RxDBSource`                              | `RxDBSource`                              | `RxDBSource` + `Ref` / `undefined`        |
-| 读取数据库（严格） | `useRxDB()` / `inject(RxDB)`              | `useRxDB()`                               | `useRxDB()`                               |
-| 读取数据库（可选） | `useRxDBOptional()`                       | `useRxDBOptional()`                       | `useRxDBOptional()` / `injectRxDB()`      |
+| 提供数据库实例     | `provideAiaoRx(source)`                   | `<AiaoRxProvider db={source}>`            | `provideAiaoRx(source)`                   |
+| 数据库形态         | `AiaoRxSource`                            | `AiaoRxSource`                            | `AiaoRxSource` + `Ref` / `undefined`      |
+| 读取数据库（严格） | `useAiaoRx()` / `inject(AiaoRx)`          | `useAiaoRx()`                             | `useAiaoRx()`                             |
+| 读取数据库（可选） | `useAiaoRxOptional()`                     | `useAiaoRxOptional()`                     | `useAiaoRxOptional()` / `injectAiaoRx()`  |
 | 谁负责断开         | provider 只断开自己造的（工厂 / Promise） | provider 只断开自己造的（工厂 / Promise） | provider 只断开自己造的（工厂 / Promise） |
 | 基础查询           | `useFind` / `useGet` …                    | `useFind` / `useGet` …                    | `useFind` / `useGet` …                    |
 | 无限滚动           | `useInfiniteScroll`                       | `useInfiniteScroll`                       | `useInfiniteScroll`                       |
 | 全文搜索           | `useSearch`                               | `useSearch`                               | `useSearch`                               |
 
-`RxDBSource` 三端同名同义：`RxDB | Promise<RxDB> | (() => RxDB | Promise<RxDB>)`。异步形态用于桌面/浏览器分流 —— 静态 `import` 会把桌面分支打进 web bundle，`await import()` 才不会。Vue 在此之上多收 `Ref<RxDB | undefined>` 与 `undefined`（`RxDBInput`），是本端超集。
+`AiaoRxSource` 三端同名同义：`AiaoRx | Promise<AiaoRx> | (() => AiaoRx | Promise<AiaoRx>)`。异步形态用于桌面/浏览器分流 —— 静态 `import` 会把桌面分支打进 web bundle，`await import()` 才不会。Vue 在此之上多收 `Ref<AiaoRx | undefined>` 与 `undefined`（`AiaoRxInput`），是本端超集。
 
-读取的两条只差「没就绪该怎么办」：`useRxDB()` 抛错（创建失败时原样抛出创建异常），`useRxDBOptional()` 返回 `undefined`，用于渲染 loading 态。
+读取的两条只差「没就绪该怎么办」：`useAiaoRx()` 抛错（创建失败时原样抛出创建异常），`useAiaoRxOptional()` 返回 `undefined`，用于渲染 loading 态。
 
 查询 hook 三端同名，返回结构一致：`{ value, error, isLoading, isEmpty, hasValue }`。
 
@@ -27,7 +27,7 @@
 
 ```tsx
 // React
-import { useFind } from '@aiao/rxdb-react';
+import { useFind } from '@aiao/rx-react';
 
 function TodoList() {
   const { value: todos, isLoading } = useFind(Todo, {
@@ -47,7 +47,7 @@ function TodoList() {
 ```vue
 <!-- Vue -->
 <script lang="ts" setup>
-import { useFind } from '@aiao/rxdb-vue';
+import { useFind } from '@aiao/rx-vue';
 
 const { value: todos, isLoading } = useFind(Todo, {
   where: { combinator: 'and', rules: [{ field: 'completed', operator: '=', value: false }] }
@@ -62,22 +62,22 @@ const { value: todos, isLoading } = useFind(Todo, {
 </template>
 ```
 
-## 升级绑定包：`provideRxDB` / `RxDBProvider` 的行为变化
+## 升级绑定包：`provideAiaoRx` / `AiaoRxProvider` 的行为变化
 
-三端的入参都是**放宽**——`() => RxDB` 与已就绪实例仍是 `RxDBSource` 的成员，现存调用点无需改写。
+三端的入参都是**放宽**——`() => AiaoRx` 与已就绪实例仍是 `AiaoRxSource` 的成员，现存调用点无需改写。
 但有两处**行为**变了，升级时值得看一眼：
 
-**Angular：工厂的调用时机提前到 bootstrap 之前。** 从前 `provideRxDB(() => setup())` 里的工厂在
-首次 `inject(RxDB)` 时才执行；现在 `provideRxDB` 会一并注册一个 app initializer，工厂在 bootstrap
-**之前**执行。`inject(RxDB)` 依旧是同步的，差异只在「建库这件事发生得更早」——如果你依赖它推迟到
+**Angular：工厂的调用时机提前到 bootstrap 之前。** 从前 `provideAiaoRx(() => setup())` 里的工厂在
+首次 `inject(AiaoRx)` 时才执行；现在 `provideAiaoRx` 会一并注册一个 app initializer，工厂在 bootstrap
+**之前**执行。`inject(AiaoRx)` 依旧是同步的，差异只在「建库这件事发生得更早」——如果你依赖它推迟到
 某个组件首次注入（例如想等某个运行时配置就位），把那段等待搬进工厂本身。
 
-另外 app initializer 只在**根**环境注入器生效。把 `provideRxDB` 挂在路由级 `providers` 上且传异步
-source 时没有人替你等，`inject(RxDB)` 会抛 `RxDB is not ready yet`；这种场景改用
-`useRxDBOptional()` 自行渲染 loading 态。
+另外 app initializer 只在**根**环境注入器生效。把 `provideAiaoRx` 挂在路由级 `providers` 上且传异步
+source 时没有人替你等，`inject(AiaoRx)` 会抛 `AiaoRX is not ready yet`；这种场景改用
+`useAiaoRxOptional()` 自行渲染 loading 态。
 
 **React：「有 Provider 但 `db` 为空」的报错文案变了。**
-`No RxDB instance found, use RxDBProvider to provide one` 改为 `RxDBProvider received no database: …`
+`No AiaoRx instance found, use AiaoRxProvider to provide one` 改为 `AiaoRxProvider received no database: …`
 ——旧文案把人指回 Provider，而他们正用着 Provider。`db` 一直是必填项，只有绕过类型检查才走得到这条，
 所以影响面通常只有断言了旧文案的测试。
 

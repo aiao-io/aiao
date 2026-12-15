@@ -4,43 +4,43 @@
 function decodeJWTPayload<T>(token): T;
 ```
 
-Defined in: [packages/utils/src/crypto/decodeJWTPayload.ts:32](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/crypto/decodeJWTPayload.ts#L32)
+Defined in: [utils/src/crypto/decodeJWTPayload.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/crypto/decodeJWTPayload.ts#L32)
 
-Decodes the payload segment of a JWT token
+解码 JWT token 的 payload 段
 
-Decoding only — the signature is **not verified**, so the result must not be used for any authentication decision.
+只做解码，**不校验签名**，因此结果不可用于任何鉴权判断。
 
 ## Type Parameters
 
-| Type Parameter                    | Default type                        | Description                                                                                |
-| --------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------ |
-| <a id="type-parameter-t"></a> `T` | `Record`&lt;`string`, `unknown`&gt; | The expected payload shape, declared by the caller (defaults to `Record<string, unknown>`) |
+| Type Parameter                    | Default type                        | Description                                                         |
+| --------------------------------- | ----------------------------------- | ------------------------------------------------------------------- |
+| <a id="type-parameter-t"></a> `T` | `Record`&lt;`string`, `unknown`&gt; | 期望的 payload 结构，由调用方声明（默认 `Record<string, unknown>`） |
 
 ## Parameters
 
-| Parameter | Type     | Description                                         |
-| --------- | -------- | --------------------------------------------------- |
-| `token`   | `string` | A JWT string of the form `header.payload.signature` |
+| Parameter | Type     | Description                                   |
+| --------- | -------- | --------------------------------------------- |
+| `token`   | `string` | 形如 `header.payload.signature` 的 JWT 字符串 |
 
 ## Returns
 
 `T`
 
-The parsed payload
+解析后的 payload
 
 ## Throws
 
-`JWT is not valid: not a JWT structure` when the structure does not have three segments
+结构不是三段时抛 `JWT is not valid: not a JWT structure`
 
 ## Throws
 
-`JWT payload decode failed: ...` on base64 or JSON parse failure, with the original error attached to `cause`
+base64 或 JSON 解析失败时抛 `JWT payload decode failed: ...`，原始错误挂在 `cause` 上
 
 ## Example
 
 ```ts
 interface Claims `{ sub: string; exp: number }`
 const claims = decodeJWTPayload<Claims>(token);
-**Note:** the payload is decoded as UTF-8; non-ASCII claims (Chinese, emoji) are not garbled
-**Note:** the return value is not validated at runtime; `T` is only a type assertion
+**注意：** payload 按 UTF-8 解码，非 ASCII 声明（中文、emoji）不会乱码
+**注意：** 返回值未经运行时校验，`T` 只是类型断言
 ```

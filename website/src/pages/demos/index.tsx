@@ -11,7 +11,7 @@ const demos = [
     name: 'Angular',
     tag: 'SIGNALS',
     path: '/demos/angular',
-    sourceRoot: 'apps/dev-rxdb-angular',
+    sourceRoot: 'apps/dev-rx-angular',
     icon: '/angular.svg',
     description: '使用 Signals 绑定查询与实体状态，覆盖表单、关系数据和管理页面。',
     focus: '表单与管理页面',
@@ -21,7 +21,7 @@ const demos = [
     name: 'React',
     tag: 'HOOKS',
     path: '/demos/react',
-    sourceRoot: 'apps/dev-rxdb-react',
+    sourceRoot: 'apps/dev-rx-react',
     icon: '/react.svg',
     description: '使用 Hooks 订阅查询与实体状态，覆盖列表、编辑器和分支管理。',
     focus: '组件化数据应用',
@@ -31,7 +31,7 @@ const demos = [
     name: 'Vue',
     tag: 'COMPOSABLES',
     path: '/demos/vue',
-    sourceRoot: 'apps/dev-rxdb-vue',
+    sourceRoot: 'apps/dev-rx-vue',
     icon: '/vue.svg',
     description: '使用 Composables 连接响应式实体，覆盖表格、关系页和文件管理。',
     focus: '表格与文件管理',
@@ -53,7 +53,7 @@ const comparePoints = [
   {
     icon: Blocks,
     title: '源码可直接对照',
-    description: '每个演示都对应 apps/dev-rxdb-* 下的完整源码。'
+    description: '每个演示都对应 apps/dev-rx-* 下的完整源码。'
   },
   {
     icon: Zap,
@@ -75,7 +75,7 @@ export default function DemosIndexPage() {
   return (
     <Layout
       title={copy('在线演示')}
-      description={copy('直接对比 RxDB 在 Angular、React、Vue 中的真实接入方式与页面复杂度')}
+      description={copy('直接对比 AiaoRX 在 Angular、React、Vue 中的真实接入方式与页面复杂度')}
     >
       <main className='home-shell px-4 pt-20 pb-28 sm:px-6 sm:pt-28'>
         <div className='mx-auto max-w-7xl'>

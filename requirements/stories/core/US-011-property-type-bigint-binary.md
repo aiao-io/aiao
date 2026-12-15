@@ -49,7 +49,7 @@ INVEST 检查清单:
 
 - `PropertyType` 新增 `bigint` 与 `binary`
 - 新增对应属性元数据接口，并纳入 `EntityPropertyMetadataOptions` / `EntityPropertyMetadata`
-- 新增公开 `RxDBEntityId = string | number | bigint`，替换实体、Repository、HistoryScope 等公共 API 中重复的 ID 联合
+- 新增公开 `AiaoRxEntityId = string | number | bigint`，替换实体、Repository、HistoryScope 等公共 API 中重复的 ID 联合
 - bigint 支持 `primary`、`unique`、`sortable`、索引和关系外键元数据
 - binary 支持 nullable、required、readonly、unique 与索引元数据，不支持 primary 或关系外键
 - 新增 bigint 与 binary 查询规则类型；生成客户端不得丢字段或暴露非法 operator
@@ -70,23 +70,23 @@ INVEST 检查清单:
 
 ## 验收标准
 
-| #   | 前置条件                                       | 操作                           | 预期结果                                                                        | 状态 |
-| --- | ---------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------- | ---- |
-| 1   | 使用枚举值或 `'bigint'` / `'binary'`           | 编译并注册实体元数据           | 解析为对应 `PropertyType`，公共联合类型完整                                     | ✅   |
-| 2   | bigint 默认值                                  | 传入 bigint 或 `() => bigint`  | 编译通过；number/string 默认值编译失败                                          | ✅   |
-| 3   | binary 默认值                                  | 传入 Uint8Array 或工厂         | 编译通过；number[]/string 默认值编译失败                                        | ✅   |
-| 4   | 两个实体使用同一个 binary 常量默认值           | 分别创建并修改其中一个         | 两个字段引用不同，另一个实体字节不变                                            | ✅   |
-| 5   | binary 工厂默认值                              | 创建两个实体                   | 工厂调用两次，两个实体拥有独立字节副本                                          | ✅   |
-| 6   | binary 字段持有 `source.subarray(1, 3)`        | 读取实体字段                   | 只包含视图内两个字节，不扩大到整个 backing buffer                               | ✅   |
-| 7   | bigint primary                                 | 编译实体公共 API               | `RxDBEntityId`、派生 `idType`、Repository `get(1n)` 与 HistoryScope 接受 bigint | ✅   |
-| 8   | 生成 bigint primary 客户端                     | 运行 generator 并编译输出      | `get`、初始化数据、关系 ID 和查询 value 均为 bigint                             | ✅   |
-| 9   | bigint 字段查询                                | 编译 RuleGroup                 | 允许比较、IN、BETWEEN、排序；拒绝 LIKE/contains                                 | ✅   |
-| 10  | binary 字段查询                                | 编译 RuleGroup                 | 只允许等值、不等值、IN、NOT IN、null 检查；拒绝范围、LIKE 与排序                | ✅   |
-| 11  | bigint 主键被一对多或多对多关系引用            | 生成关系类型                   | 外键与中间表 ID 为 bigint，不退化为 UUID/string                                 | ✅   |
-| 12  | binary 声明 primary 或关系外键                 | TypeScript 编译                | 编译失败                                                                        | ✅   |
-| 13  | 读取 `propertyMap` / `extractEntityFields()`   | 检查全部元数据                 | 新类型、columnName、nullable、unique、primary、sortable 等信息不丢失            | ✅   |
-| 14  | 声明 bigint[]、binary[] 或 keyValue 内嵌新类型 | TypeScript 编译                | 编译失败；json 字段仍遵守既有 JSON-safe 运行时契约                              | ✅   |
-| 15  | 现有 PropertyType 与生成客户端 fixture         | 运行 core / generator 回归测试 | 公开类型与生成结果无回归                                                        | ✅   |
+| #   | 前置条件                                       | 操作                           | 预期结果                                                                          | 状态 |
+| --- | ---------------------------------------------- | ------------------------------ | --------------------------------------------------------------------------------- | ---- |
+| 1   | 使用枚举值或 `'bigint'` / `'binary'`           | 编译并注册实体元数据           | 解析为对应 `PropertyType`，公共联合类型完整                                       | ✅   |
+| 2   | bigint 默认值                                  | 传入 bigint 或 `() => bigint`  | 编译通过；number/string 默认值编译失败                                            | ✅   |
+| 3   | binary 默认值                                  | 传入 Uint8Array 或工厂         | 编译通过；number[]/string 默认值编译失败                                          | ✅   |
+| 4   | 两个实体使用同一个 binary 常量默认值           | 分别创建并修改其中一个         | 两个字段引用不同，另一个实体字节不变                                              | ✅   |
+| 5   | binary 工厂默认值                              | 创建两个实体                   | 工厂调用两次，两个实体拥有独立字节副本                                            | ✅   |
+| 6   | binary 字段持有 `source.subarray(1, 3)`        | 读取实体字段                   | 只包含视图内两个字节，不扩大到整个 backing buffer                                 | ✅   |
+| 7   | bigint primary                                 | 编译实体公共 API               | `AiaoRxEntityId`、派生 `idType`、Repository `get(1n)` 与 HistoryScope 接受 bigint | ✅   |
+| 8   | 生成 bigint primary 客户端                     | 运行 generator 并编译输出      | `get`、初始化数据、关系 ID 和查询 value 均为 bigint                               | ✅   |
+| 9   | bigint 字段查询                                | 编译 RuleGroup                 | 允许比较、IN、BETWEEN、排序；拒绝 LIKE/contains                                   | ✅   |
+| 10  | binary 字段查询                                | 编译 RuleGroup                 | 只允许等值、不等值、IN、NOT IN、null 检查；拒绝范围、LIKE 与排序                  | ✅   |
+| 11  | bigint 主键被一对多或多对多关系引用            | 生成关系类型                   | 外键与中间表 ID 为 bigint，不退化为 UUID/string                                   | ✅   |
+| 12  | binary 声明 primary 或关系外键                 | TypeScript 编译                | 编译失败                                                                          | ✅   |
+| 13  | 读取 `propertyMap` / `extractEntityFields()`   | 检查全部元数据                 | 新类型、columnName、nullable、unique、primary、sortable 等信息不丢失              | ✅   |
+| 14  | 声明 bigint[]、binary[] 或 keyValue 内嵌新类型 | TypeScript 编译                | 编译失败；json 字段仍遵守既有 JSON-safe 运行时契约                                | ✅   |
+| 15  | 现有 PropertyType 与生成客户端 fixture         | 运行 core / generator 回归测试 | 公开类型与生成结果无回归                                                          | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
@@ -101,12 +101,12 @@ INVEST 检查清单:
 
 ## 实现文件
 
-- `packages/rxdb/src/entity/` — PropertyType、RxDBEntityId（`entity.interface.ts`）、元数据与默认值隔离
-- `packages/rxdb/src/repository/` — ID 与查询公共类型
-- `packages/rxdb/src/sync-contract/` 与 `packages/rxdb-plugin-history/`、`packages/rxdb-plugin-sync/` — 同步公共类型（`HistoryScope` 等）
-- `packages/rxdb-client-generator/src/` — ID、查询规则与关系类型生成
-- `packages/rxdb/src/__tests__/contracts/` — 合法与非法公共类型契约
-- `packages/rxdb-client-generator/src/__tests__/` — 生成快照与编译 fixture
+- `packages/rx/src/entity/` — PropertyType、AiaoRxEntityId（`entity.interface.ts`）、元数据与默认值隔离
+- `packages/rx/src/repository/` — ID 与查询公共类型
+- `packages/rx/src/sync-contract/` 与 `packages/rx-plugin-history/`、`packages/rx-plugin-sync/` — 同步公共类型（`HistoryScope` 等）
+- `packages/rx-client-generator/src/` — ID、查询规则与关系类型生成
+- `packages/rx/src/__tests__/contracts/` — 合法与非法公共类型契约
+- `packages/rx-client-generator/src/__tests__/` — 生成快照与编译 fixture
 - `requirements/api-baseline/` — 新增公开导出的表面基线
 
 ## References

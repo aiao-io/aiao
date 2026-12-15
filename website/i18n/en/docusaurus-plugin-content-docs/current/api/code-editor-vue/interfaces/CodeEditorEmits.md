@@ -1,8 +1,8 @@
 # CodeEditorEmits
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:137](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L137)
+Defined in: [code-editor-vue/src/code-editor.types.ts:137](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L137)
 
-Public events of the Vue CodeEditor.
+Vue CodeEditor 的公开事件。
 
 ## Properties
 
@@ -12,9 +12,9 @@ Public events of the Vue CodeEditor.
 blur: [];
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:139](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L139)
+Defined in: [code-editor-vue/src/code-editor.types.ts:139](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L139)
 
-The editor content area loses focus.
+编辑器内容区域失去焦点。
 
 ---
 
@@ -24,9 +24,9 @@ The editor content area loses focus.
 change: [value: string];
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:141](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L141)
+Defined in: [code-editor-vue/src/code-editor.types.ts:141](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L141)
 
-Content change caused by user editing; programmatic writes by the host via `value` do **not** trigger it.
+用户编辑导致的内容变化；宿主经 `value` 的程序化写入**不**触发。
 
 ---
 
@@ -36,9 +36,9 @@ Content change caused by user editing; programmatic writes by the host via `valu
 focus: [];
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:143](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L143)
+Defined in: [code-editor-vue/src/code-editor.types.ts:143](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L143)
 
-The editor content area gains focus.
+编辑器内容区域获得焦点。
 
 ---
 
@@ -48,13 +48,18 @@ The editor content area gains focus.
 "language-error": [error: CodeEditorLanguageError];
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:155](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L155)
+Defined in: [code-editor-vue/src/code-editor.types.ts:155](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L155)
 
-Language resolution or loading failed.
+语言解析或加载失败。
 
 #### Remarks
 
-CEV-004: this path previously only had a `console.error`, completely unobservable to the host — no error to grab, no chance to retry or degrade, the user just sees highlighting suddenly vanish. The degradation strategy is unchanged (clear the language extension and fall back to plain text) and the log is kept; this event is the **newly added** observation channel. The payload is defined by the core package and verbatim-identical to Angular's `aoLanguageError` output and React's `onLanguageError` callback: when `kind` is `'not-found'` it is a configuration error and retrying is pointless; when `'load-failed'` it is usually a network or chunk-loading problem and can be retried.
+CEV-004：这条路径此前只有一条 `console.error`，宿主完全观测不到 ——
+拿不到错误、没有重试或降级的机会，用户只看到高亮突然消失。
+降级策略不变（清空语言扩展退回纯文本），日志也保留，本事件是**新增的**观测通道。
+载荷由核心包定义，与 Angular 的 `aoLanguageError` 输出、React 的 `onLanguageError`
+回调逐字一致：`kind` 为 `'not-found'` 时是配置错误，重试没有意义；
+为 `'load-failed'` 时通常是网络或分包问题，可以重试。
 
 ---
 
@@ -64,6 +69,6 @@ CEV-004: this path previously only had a `console.error`, completely unobservabl
 "update:value": [value: string];
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:157](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L157)
+Defined in: [code-editor-vue/src/code-editor.types.ts:157](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L157)
 
-The update channel of `v-model:value`; fires at the same time as `change`.
+`v-model:value` 的更新通道，触发时机与 `change` 相同。

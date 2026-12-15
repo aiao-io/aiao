@@ -1,9 +1,9 @@
 # CodeEditorProps
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:55](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L55)
+Defined in: [code-editor-react/src/CodeEditor.tsx:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L55)
 
-Props of `CodeEditor`. Unlisted props pass through to the host `div` (`className` / `style` /
-`data-*` / DOM events, etc.), except `children` / `dangerouslySetInnerHTML` / `onChange`.
+`CodeEditor` 的属性。未列出的属性透传给宿主 `div`（`className` / `style` /
+`data-*` / DOM 事件等），`children` / `dangerouslySetInnerHTML` / `onChange` 除外。
 
 ## Extends
 
@@ -17,7 +17,7 @@ Props of `CodeEditor`. Unlisted props pass through to the host `div` (`className
 about?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2914
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2914
 
 #### Inherited from
 
@@ -31,7 +31,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 accessKey?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2887
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2887
 
 #### Inherited from
 
@@ -45,7 +45,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 "aria-activedescendant"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2585
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2585
 
 Identifies the currently active element when DOM focus is on a composite widget, textbox, group, or application.
 
@@ -61,7 +61,7 @@ Identifies the currently active element when DOM focus is on a composite widget,
 "aria-atomic"?: Booleanish;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2587
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2587
 
 Indicates whether assistive technologies will present all, or only parts of, the changed region based on the change notifications defined by the aria-relevant attribute.
 
@@ -77,7 +77,7 @@ Indicates whether assistive technologies will present all, or only parts of, the
 "aria-autocomplete"?: "none" | "both" | "inline" | "list";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2592
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2592
 
 Indicates whether inputting text could trigger display of one or more predictions of the user's intended value for an input and specifies how predictions would be
 presented if they are made.
@@ -94,7 +94,7 @@ presented if they are made.
 "aria-braillelabel"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2598
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2598
 
 Defines a string value that labels the current element, which is intended to be converted into Braille.
 
@@ -114,7 +114,7 @@ aria-label.
 "aria-brailleroledescription"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2603
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2603
 
 Defines a human-readable, author-localized abbreviated description for the role of an element, which is intended to be converted into Braille.
 
@@ -134,7 +134,7 @@ aria-roledescription.
 "aria-busy"?: Booleanish;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2604
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2604
 
 #### Inherited from
 
@@ -148,7 +148,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 "aria-checked"?: boolean | "true" | "false" | "mixed";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2609
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2609
 
 Indicates the current "checked" state of checkboxes, radio buttons, and other widgets.
 
@@ -169,7 +169,7 @@ Indicates the current "checked" state of checkboxes, radio buttons, and other wi
 "aria-colcount"?: number;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2614
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2614
 
 Defines the total number of columns in a table, grid, or treegrid.
 
@@ -189,7 +189,7 @@ aria-colindex.
 "aria-colindex"?: number;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2619
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2619
 
 Defines an element's column index or position with respect to the total number of columns within a table, grid, or treegrid.
 
@@ -210,7 +210,7 @@ Defines an element's column index or position with respect to the total number o
 "aria-colindextext"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2624
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2624
 
 Defines a human readable text alternative of aria-colindex.
 
@@ -230,7 +230,7 @@ aria-rowindextext.
 "aria-colspan"?: number;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2629
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2629
 
 Defines the number of columns spanned by a cell or gridcell within a table, grid, or treegrid.
 
@@ -251,7 +251,7 @@ Defines the number of columns spanned by a cell or gridcell within a table, grid
 "aria-controls"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2634
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2634
 
 Identifies the element (or elements) whose contents or presence are controlled by the current element.
 
@@ -271,7 +271,7 @@ aria-owns.
 "aria-current"?: boolean | "true" | "false" | "page" | "step" | "location" | "date" | "time";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2636
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2636
 
 Indicates the element that represents the current item within a container or set of related elements.
 
@@ -287,7 +287,7 @@ Indicates the element that represents the current item within a container or set
 "aria-describedby"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2641
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2641
 
 Identifies the element (or elements) that describes the object.
 
@@ -307,7 +307,7 @@ aria-labelledby
 "aria-description"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2646
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2646
 
 Defines a string value that describes or annotates the current element.
 
@@ -327,7 +327,7 @@ related aria-describedby.
 "aria-details"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2651
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2651
 
 Identifies the element that provides a detailed, extended description for the object.
 
@@ -347,7 +347,7 @@ aria-describedby.
 "aria-disabled"?: Booleanish;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2656
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2656
 
 Indicates that the element is perceivable but disabled, so it is not editable or otherwise operable.
 
@@ -368,7 +368,7 @@ Indicates that the element is perceivable but disabled, so it is not editable or
 "aria-dropeffect"?: "none" | "link" | "copy" | "move" | "execute" | "popup";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2661
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2661
 
 Indicates what functions can be performed when a dragged object is released on the drop target.
 
@@ -388,7 +388,7 @@ in ARIA 1.1
 "aria-errormessage"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2666
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2666
 
 Identifies the element that provides an error message for the object.
 
@@ -409,7 +409,7 @@ Identifies the element that provides an error message for the object.
 "aria-expanded"?: Booleanish;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2668
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2668
 
 Indicates whether the element, or another grouping element it controls, is currently expanded or collapsed.
 
@@ -425,7 +425,7 @@ Indicates whether the element, or another grouping element it controls, is curre
 "aria-flowto"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2673
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2673
 
 Identifies the next element (or elements) in an alternate reading order of content which, at the user's discretion,
 allows assistive technology to override the general default of reading in document source order.
@@ -442,7 +442,7 @@ allows assistive technology to override the general default of reading in docume
 "aria-grabbed"?: Booleanish;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2678
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2678
 
 Indicates an element's "grabbed" state in a drag-and-drop operation.
 
@@ -470,7 +470,7 @@ in ARIA 1.1
   | "tree";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2680
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2680
 
 Indicates the availability and type of interactive popup element, such as menu or dialog, that can be triggered by an element.
 
@@ -486,7 +486,7 @@ Indicates the availability and type of interactive popup element, such as menu o
 "aria-hidden"?: Booleanish;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2685
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2685
 
 Indicates whether the element is exposed to an accessibility API.
 
@@ -506,7 +506,7 @@ aria-disabled.
 "aria-invalid"?: boolean | "true" | "false" | "grammar" | "spelling";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2690
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2690
 
 Indicates the entered value does not conform to the format expected by the application.
 
@@ -526,7 +526,7 @@ aria-errormessage.
 "aria-keyshortcuts"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2692
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2692
 
 Indicates keyboard shortcuts that an author has implemented to activate or give focus to an element.
 
@@ -542,7 +542,7 @@ Indicates keyboard shortcuts that an author has implemented to activate or give 
 "aria-label"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2697
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2697
 
 Defines a string value that labels the current element.
 
@@ -562,7 +562,7 @@ aria-labelledby.
 "aria-labelledby"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2702
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2702
 
 Identifies the element (or elements) that labels the current element.
 
@@ -582,7 +582,7 @@ aria-describedby.
 "aria-level"?: number;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2704
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2704
 
 Defines the hierarchical level of an element within a structure.
 
@@ -598,7 +598,7 @@ Defines the hierarchical level of an element within a structure.
 "aria-live"?: "off" | "assertive" | "polite";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2706
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2706
 
 Indicates that an element will be updated, and describes the types of updates the user agents, assistive technologies, and user can expect from the live region.
 
@@ -614,7 +614,7 @@ Indicates that an element will be updated, and describes the types of updates th
 "aria-modal"?: Booleanish;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2708
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2708
 
 Indicates whether an element is modal when displayed.
 
@@ -630,7 +630,7 @@ Indicates whether an element is modal when displayed.
 "aria-multiline"?: Booleanish;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2710
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2710
 
 Indicates whether a text box accepts multiple lines of input or only a single line.
 
@@ -646,7 +646,7 @@ Indicates whether a text box accepts multiple lines of input or only a single li
 "aria-multiselectable"?: Booleanish;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2712
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2712
 
 Indicates that the user may select more than one item from the current selectable descendants.
 
@@ -662,7 +662,7 @@ Indicates that the user may select more than one item from the current selectabl
 "aria-orientation"?: "horizontal" | "vertical";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2714
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2714
 
 Indicates whether the element's orientation is horizontal, vertical, or unknown/ambiguous.
 
@@ -678,7 +678,7 @@ Indicates whether the element's orientation is horizontal, vertical, or unknown/
 "aria-owns"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2720
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2720
 
 Identifies an element (or elements) in order to define a visual, functional, or contextual parent/child relationship
 between DOM elements where the DOM hierarchy cannot be used to represent the relationship.
@@ -699,7 +699,7 @@ aria-controls.
 "aria-placeholder"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2725
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2725
 
 Defines a short hint (a word or short phrase) intended to aid the user with data entry when the control has no value.
 A hint could be a sample value or a brief description of the expected format.
@@ -716,7 +716,7 @@ A hint could be a sample value or a brief description of the expected format.
 "aria-posinset"?: number;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2730
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2730
 
 Defines an element's number or position in the current set of listitems or treeitems. Not required if all elements in the set are present in the DOM.
 
@@ -736,7 +736,7 @@ aria-setsize.
 "aria-pressed"?: boolean | "true" | "false" | "mixed";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2735
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2735
 
 Indicates the current "pressed" state of toggle buttons.
 
@@ -757,7 +757,7 @@ Indicates the current "pressed" state of toggle buttons.
 "aria-readonly"?: Booleanish;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2740
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2740
 
 Indicates that the element is not editable, but is otherwise operable.
 
@@ -787,7 +787,7 @@ aria-disabled.
   | "text removals";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2745
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2745
 
 Indicates what notifications the user agent will trigger when the accessibility tree within a live region is modified.
 
@@ -807,7 +807,7 @@ aria-atomic.
 "aria-required"?: Booleanish;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2758
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2758
 
 Indicates that user input is required on the element before a form may be submitted.
 
@@ -823,7 +823,7 @@ Indicates that user input is required on the element before a form may be submit
 "aria-roledescription"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2760
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2760
 
 Defines a human-readable, author-localized description for the role of an element.
 
@@ -839,7 +839,7 @@ Defines a human-readable, author-localized description for the role of an elemen
 "aria-rowcount"?: number;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2765
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2765
 
 Defines the total number of rows in a table, grid, or treegrid.
 
@@ -859,7 +859,7 @@ aria-rowindex.
 "aria-rowindex"?: number;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2770
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2770
 
 Defines an element's row index or position with respect to the total number of rows within a table, grid, or treegrid.
 
@@ -880,7 +880,7 @@ Defines an element's row index or position with respect to the total number of r
 "aria-rowindextext"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2775
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2775
 
 Defines a human readable text alternative of aria-rowindex.
 
@@ -900,7 +900,7 @@ aria-colindextext.
 "aria-rowspan"?: number;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2780
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2780
 
 Defines the number of rows spanned by a cell or gridcell within a table, grid, or treegrid.
 
@@ -921,7 +921,7 @@ Defines the number of rows spanned by a cell or gridcell within a table, grid, o
 "aria-selected"?: Booleanish;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2785
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2785
 
 Indicates the current "selected" state of various widgets.
 
@@ -942,7 +942,7 @@ Indicates the current "selected" state of various widgets.
 "aria-setsize"?: number;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2790
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2790
 
 Defines the number of items in the current set of listitems or treeitems. Not required if all elements in the set are present in the DOM.
 
@@ -962,7 +962,7 @@ aria-posinset.
 "aria-sort"?: "none" | "ascending" | "descending" | "other";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2792
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2792
 
 Indicates if items in a table or grid are sorted in ascending or descending order.
 
@@ -978,7 +978,7 @@ Indicates if items in a table or grid are sorted in ascending or descending orde
 "aria-valuemax"?: number;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2794
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2794
 
 Defines the maximum allowed value for a range widget.
 
@@ -994,7 +994,7 @@ Defines the maximum allowed value for a range widget.
 "aria-valuemin"?: number;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2796
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2796
 
 Defines the minimum allowed value for a range widget.
 
@@ -1010,7 +1010,7 @@ Defines the minimum allowed value for a range widget.
 "aria-valuenow"?: number;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2801
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2801
 
 Defines the current value for a range widget.
 
@@ -1030,7 +1030,7 @@ aria-valuetext.
 "aria-valuetext"?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2803
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2803
 
 Defines the human readable text alternative of aria-valuenow for a range widget.
 
@@ -1053,7 +1053,7 @@ autoCapitalize?:
   | "characters";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2888
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2888
 
 #### Inherited from
 
@@ -1067,7 +1067,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 autoCorrect?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2927
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2927
 
 #### Inherited from
 
@@ -1081,9 +1081,9 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 autoFocus?: boolean;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:177](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L177)
+Defined in: [code-editor-react/src/CodeEditor.tsx:177](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L177)
 
-Focuses the editor immediately after mount.
+挂载后立即聚焦编辑器。
 
 #### Default Value
 
@@ -1093,7 +1093,8 @@ false;
 
 #### Remarks
 
-**Read on first mount only**; later changes are ignored. Does not grab focus when `disabled` or `readonly` is true, judged with the values at mount time.
+**仅首次挂载读取**，后续变更被忽略。`disabled` 或 `readonly` 为真时
+不抢焦点，判定用的也是挂载那一刻的值。
 
 #### Overrides
 
@@ -1107,7 +1108,7 @@ false;
 autoSave?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2928
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2928
 
 #### Inherited from
 
@@ -1121,7 +1122,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 className?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2890
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2890
 
 #### Inherited from
 
@@ -1135,7 +1136,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 color?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2929
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2929
 
 #### Inherited from
 
@@ -1149,7 +1150,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 content?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2915
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2915
 
 #### Inherited from
 
@@ -1163,7 +1164,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 contentEditable?: "inherit" | Booleanish | "plaintext-only";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2891
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2891
 
 #### Inherited from
 
@@ -1177,7 +1178,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 contextMenu?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2892
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2892
 
 #### Inherited from
 
@@ -1191,7 +1192,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 datatype?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2916
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2916
 
 #### Inherited from
 
@@ -1205,7 +1206,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 defaultChecked?: boolean;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2881
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2881
 
 #### Inherited from
 
@@ -1219,7 +1220,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 defaultValue?: string | number | readonly string[];
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2882
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2882
 
 #### Inherited from
 
@@ -1233,13 +1234,13 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 describedBy?: string;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:137](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L137)
+Defined in: [code-editor-react/src/CodeEditor.tsx:137](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L137)
 
-Id of the supplementary description element, written as the inner textbox's `aria-describedby`.
+补充说明元素的 id，写成内部 textbox 的 `aria-describedby`。
 
 #### Remarks
 
-Lands in the same place as [CodeEditorProps.label](#label).
+落点与 [CodeEditorProps.label](#label) 相同。
 
 ---
 
@@ -1249,7 +1250,7 @@ Lands in the same place as [CodeEditorProps.label](#label).
 dir?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2893
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2893
 
 #### Inherited from
 
@@ -1263,9 +1264,9 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 disabled?: boolean;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:116](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L116)
+Defined in: [code-editor-react/src/CodeEditor.tsx:116](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L116)
 
-Disabled: read-only and non-editable, and reports `aria-disabled` to assistive technology.
+禁用：只读且不可编辑，并向辅助技术报告 `aria-disabled`。
 
 #### Default Value
 
@@ -1275,8 +1276,8 @@ false;
 
 #### Remarks
 
-Independent from `readonly`; either being true makes the editor non-editable;
-the difference is that disabled also writes `aria-disabled` and suppresses `autoFocus`.
+与 `readonly` 是独立的两个属性，任一为真都会让编辑器不可编辑；
+区别在于禁用还会写出 `aria-disabled` 并抑制 `autoFocus`。
 
 ---
 
@@ -1286,7 +1287,7 @@ the difference is that disabled also writes `aria-disabled` and suppresses `auto
 draggable?: Booleanish;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2894
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2894
 
 #### Inherited from
 
@@ -1300,7 +1301,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 enterKeyHint?: "search" | "next" | "enter" | "done" | "go" | "previous" | "send";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2895
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2895
 
 #### Inherited from
 
@@ -1314,7 +1315,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 exportparts?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2962
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2962
 
 #### See
 
@@ -1332,7 +1333,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 hidden?: boolean;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2896
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2896
 
 #### Inherited from
 
@@ -1346,9 +1347,9 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 highlightWhitespace?: boolean;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:169](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L169)
+Defined in: [code-editor-react/src/CodeEditor.tsx:169](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L169)
 
-Shows whitespace characters.
+显示空白字符。
 
 #### Default Value
 
@@ -1364,7 +1365,7 @@ false;
 id?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2897
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2897
 
 #### Inherited from
 
@@ -1378,14 +1379,14 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 indentUnit?: string;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:157](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L157)
+Defined in: [code-editor-react/src/CodeEditor.tsx:157](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L157)
 
-The string used for one level of indentation.
+一级缩进使用的字符串。
 
 #### Default Value
 
 ```ts
-'  ' (two spaces, consistent across all three frameworks)
+'  '（两个空格，三端一致）
 ```
 
 ---
@@ -1396,9 +1397,9 @@ The string used for one level of indentation.
 indentWithTab?: boolean;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:151](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L151)
+Defined in: [code-editor-react/src/CodeEditor.tsx:151](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L151)
 
-Allows Tab-key indentation.
+允许 Tab 键缩进。
 
 #### Default Value
 
@@ -1408,8 +1409,8 @@ false;
 
 #### Remarks
 
-When enabled, Tab no longer moves focus and keyboard users get stuck in the editor — an accessibility trade-off,
-turned off consistently by default across all three frameworks.
+打开后 Tab 不再移动焦点，键盘用户会被困在编辑器里 —— 这是可达性取舍，
+三端默认一致地关闭。
 
 ---
 
@@ -1419,7 +1420,7 @@ turned off consistently by default across all three frameworks.
 inert?: boolean;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2948
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2948
 
 #### See
 
@@ -1437,7 +1438,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 inlist?: any;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2917
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2917
 
 #### Inherited from
 
@@ -1459,7 +1460,7 @@ inputMode?:
   | "decimal";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2953
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2953
 
 Hints at the type of data that might be entered by the user while editing the element or its contents
 
@@ -1479,7 +1480,7 @@ Hints at the type of data that might be entered by the user while editing the el
 is?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2958
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2958
 
 Specify that a standard HTML element should behave like a defined custom built-in element
 
@@ -1499,7 +1500,7 @@ Specify that a standard HTML element should behave like a defined custom built-i
 itemID?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2933
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2933
 
 #### Inherited from
 
@@ -1513,7 +1514,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 itemProp?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2930
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2930
 
 #### Inherited from
 
@@ -1527,7 +1528,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 itemRef?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2934
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2934
 
 #### Inherited from
 
@@ -1541,7 +1542,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 itemScope?: boolean;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2931
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2931
 
 #### Inherited from
 
@@ -1555,7 +1556,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 itemType?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2932
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2932
 
 #### Inherited from
 
@@ -1569,16 +1570,16 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 label?: string;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:125](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L125)
+Defined in: [code-editor-react/src/CodeEditor.tsx:125](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L125)
 
-Accessible name, written as the inner textbox's `aria-label`.
+可访问名称，写成内部 textbox 的 `aria-label`。
 
 #### Remarks
 
-The attribute lands on CodeMirror's `.cm-content` — that's the element carrying `role="textbox"`,
-not the host `div`. Empty strings are treated as "unset". Same name and semantics across all three frameworks.
+属性落在 CodeMirror 的 `.cm-content` 上 —— 承担 `role="textbox"` 的是它，
+不是宿主 `div`。空串按「未设置」处理。三端同名同义。
 
-It does not conflict with an `aria-label` passed straight through to the host: that one stays on the host element untouched.
+与直接透传给宿主的 `aria-label` 不冲突：那一份留在宿主元素上不动。
 
 ---
 
@@ -1588,13 +1589,13 @@ It does not conflict with an `aria-label` passed straight through to the host: t
 labelledBy?: string;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:131](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L131)
+Defined in: [code-editor-react/src/CodeEditor.tsx:131](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L131)
 
-Id of the element acting as the label, written as the inner textbox's `aria-labelledby`.
+承担标签的元素 id，写成内部 textbox 的 `aria-labelledby`。
 
 #### Remarks
 
-Lands in the same place as [CodeEditorProps.label](#label).
+落点与 [CodeEditorProps.label](#label) 相同。
 
 ---
 
@@ -1604,7 +1605,7 @@ Lands in the same place as [CodeEditorProps.label](#label).
 lang?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2898
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2898
 
 #### Inherited from
 
@@ -1618,9 +1619,9 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 language?: string;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:90](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L90)
+Defined in: [code-editor-react/src/CodeEditor.tsx:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L90)
 
-Language name or alias for syntax highlighting; `''` and `'plaintext'` mean no highlighting.
+语法高亮语言名或别名；`''` 与 `'plaintext'` 表示不高亮。
 
 #### Default Value
 
@@ -1636,9 +1637,9 @@ Language name or alias for syntax highlighting; `''` and `'plaintext'` mean no h
 languages?: readonly CodeEditorLanguageDescription[];
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:100](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L100)
+Defined in: [code-editor-react/src/CodeEditor.tsx:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L100)
 
-Candidate language list; an empty list means no highlighting.
+候选语言列表；空列表表示不高亮。
 
 #### Default Value
 
@@ -1648,10 +1649,10 @@ SUPPORT_LANGUAGES;
 
 #### Remarks
 
-Passing an inline literal (`languages={[myLang]}`) has a cost: every render is a new array.
-The component compares item by item by identity, then uses [isSameResolvedLanguage](../../code-editor/functions/isSameResolvedLanguage.md) to check whether the
-description resolved for the current language really changed — it only re-runs `load()` when it did. But both checks still run;
-a stable reference (a module-level constant or `useMemo`) is cheaper.
+传内联字面量（`languages={[myLang]}`）是有成本的：每次渲染都是新数组。
+组件按元素身份逐项判等，再按 [isSameResolvedLanguage](/api/code-editor/functions/isSameResolvedLanguage.md) 判断当前语言解析到的
+description 是否真的换了 —— 只有真换了才重新 `load()`。但这两层判断本身仍要跑，
+稳定引用（模块级常量或 `useMemo`）更省。
 
 ---
 
@@ -1661,9 +1662,9 @@ a stable reference (a module-level constant or `useMemo`) is cheaper.
 lineWrapping?: boolean;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:163](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L163)
+Defined in: [code-editor-react/src/CodeEditor.tsx:163](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L163)
 
-Line wrapping.
+自动换行。
 
 #### Default Value
 
@@ -1679,7 +1680,7 @@ false;
 nonce?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2899
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2899
 
 #### Inherited from
 
@@ -1693,7 +1694,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onAbort?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2421
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2421
 
 #### Inherited from
 
@@ -1707,7 +1708,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onAbortCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2422
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2422
 
 #### Inherited from
 
@@ -1721,7 +1722,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onAnimationEnd?: AnimationEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2551
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2551
 
 #### Inherited from
 
@@ -1735,7 +1736,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onAnimationEndCapture?: AnimationEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2552
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2552
 
 #### Inherited from
 
@@ -1749,7 +1750,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onAnimationIteration?: AnimationEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2553
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2553
 
 #### Inherited from
 
@@ -1763,7 +1764,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onAnimationIterationCapture?: AnimationEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2554
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2554
 
 #### Inherited from
 
@@ -1777,7 +1778,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onAnimationStart?: AnimationEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2549
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2549
 
 #### Inherited from
 
@@ -1791,7 +1792,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onAnimationStartCapture?: AnimationEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2550
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2550
 
 #### Inherited from
 
@@ -1805,7 +1806,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onAuxClick?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2467
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2467
 
 #### Inherited from
 
@@ -1819,7 +1820,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onAuxClickCapture?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2468
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2468
 
 #### Inherited from
 
@@ -1833,7 +1834,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onBeforeInput?: InputEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2393
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2393
 
 #### Inherited from
 
@@ -1847,7 +1848,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onBeforeInputCapture?: InputEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2394
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2394
 
 #### Inherited from
 
@@ -1861,7 +1862,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onBeforeToggle?: ToggleEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2558
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2558
 
 #### Inherited from
 
@@ -1875,7 +1876,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onBlur?: FocusEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2387
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2387
 
 #### Inherited from
 
@@ -1889,7 +1890,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onBlurCapture?: FocusEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2388
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2388
 
 #### Inherited from
 
@@ -1903,7 +1904,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onCanPlay?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2423
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2423
 
 #### Inherited from
 
@@ -1917,7 +1918,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onCanPlayCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2424
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2424
 
 #### Inherited from
 
@@ -1931,7 +1932,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onCanPlayThrough?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2425
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2425
 
 #### Inherited from
 
@@ -1945,7 +1946,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onCanPlayThroughCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2426
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2426
 
 #### Inherited from
 
@@ -1959,9 +1960,9 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onChange?: (value) => void;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:78](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L78)
+Defined in: [code-editor-react/src/CodeEditor.tsx:78](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L78)
 
-Content change caused by user editing. Programmatic writes (`value` sync) do **not** trigger it.
+用户编辑导致的内容变化。程序化写入（`value` 同步）**不**触发。
 
 #### Parameters
 
@@ -1975,8 +1976,8 @@ Content change caused by user editing. Programmatic writes (`value` sync) do **n
 
 #### Remarks
 
-The callback is held in a ref and kept out of effect dependencies — when the host writes an inline arrow function,
-every render produces a new reference, and putting it in the dependencies would reinstall the update listener on every render.
+回调用 ref 承接，不进 effect 依赖 —— 宿主写内联箭头函数时
+每次渲染都是新引用，进依赖就等于每次渲染都重装 update listener。
 
 ---
 
@@ -1986,7 +1987,7 @@ every render produces a new reference, and putting it in the dependencies would 
 onChangeCapture?: ChangeEventHandler<HTMLDivElement, Element>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2392
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2392
 
 #### Inherited from
 
@@ -2000,7 +2001,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onClick?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2469
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2469
 
 #### Inherited from
 
@@ -2014,7 +2015,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onClickCapture?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2470
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2470
 
 #### Inherited from
 
@@ -2028,7 +2029,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onCompositionEnd?: CompositionEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2377
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2377
 
 #### Inherited from
 
@@ -2042,7 +2043,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onCompositionEndCapture?: CompositionEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2378
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2378
 
 #### Inherited from
 
@@ -2056,7 +2057,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onCompositionStart?: CompositionEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2379
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2379
 
 #### Inherited from
 
@@ -2070,7 +2071,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onCompositionStartCapture?: CompositionEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2380
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2380
 
 #### Inherited from
 
@@ -2084,7 +2085,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onCompositionUpdate?: CompositionEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2381
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2381
 
 #### Inherited from
 
@@ -2098,7 +2099,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onCompositionUpdateCapture?: CompositionEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2382
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2382
 
 #### Inherited from
 
@@ -2112,7 +2113,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onContextMenu?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2471
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2471
 
 #### Inherited from
 
@@ -2126,7 +2127,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onContextMenuCapture?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2472
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2472
 
 #### Inherited from
 
@@ -2140,7 +2141,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onCopy?: ClipboardEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2369
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2369
 
 #### Inherited from
 
@@ -2154,7 +2155,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onCopyCapture?: ClipboardEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2370
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2370
 
 #### Inherited from
 
@@ -2168,7 +2169,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onCut?: ClipboardEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2371
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2371
 
 #### Inherited from
 
@@ -2182,7 +2183,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onCutCapture?: ClipboardEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2372
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2372
 
 #### Inherited from
 
@@ -2196,7 +2197,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDoubleClick?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2473
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2473
 
 #### Inherited from
 
@@ -2210,7 +2211,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDoubleClickCapture?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2474
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2474
 
 #### Inherited from
 
@@ -2224,7 +2225,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDrag?: DragEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2475
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2475
 
 #### Inherited from
 
@@ -2238,7 +2239,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDragCapture?: DragEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2476
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2476
 
 #### Inherited from
 
@@ -2252,7 +2253,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDragEnd?: DragEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2477
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2477
 
 #### Inherited from
 
@@ -2266,7 +2267,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDragEndCapture?: DragEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2478
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2478
 
 #### Inherited from
 
@@ -2280,7 +2281,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDragEnter?: DragEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2479
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2479
 
 #### Inherited from
 
@@ -2294,7 +2295,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDragEnterCapture?: DragEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2480
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2480
 
 #### Inherited from
 
@@ -2308,7 +2309,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDragExit?: DragEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2481
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2481
 
 #### Inherited from
 
@@ -2322,7 +2323,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDragExitCapture?: DragEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2482
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2482
 
 #### Inherited from
 
@@ -2336,7 +2337,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDragLeave?: DragEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2483
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2483
 
 #### Inherited from
 
@@ -2350,7 +2351,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDragLeaveCapture?: DragEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2484
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2484
 
 #### Inherited from
 
@@ -2364,7 +2365,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDragOver?: DragEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2485
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2485
 
 #### Inherited from
 
@@ -2378,7 +2379,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDragOverCapture?: DragEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2486
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2486
 
 #### Inherited from
 
@@ -2392,7 +2393,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDragStart?: DragEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2487
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2487
 
 #### Inherited from
 
@@ -2406,7 +2407,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDragStartCapture?: DragEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2488
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2488
 
 #### Inherited from
 
@@ -2420,7 +2421,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDrop?: DragEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2489
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2489
 
 #### Inherited from
 
@@ -2434,7 +2435,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDropCapture?: DragEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2490
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2490
 
 #### Inherited from
 
@@ -2448,7 +2449,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDurationChange?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2427
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2427
 
 #### Inherited from
 
@@ -2462,7 +2463,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onDurationChangeCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2428
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2428
 
 #### Inherited from
 
@@ -2476,7 +2477,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onEmptied?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2429
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2429
 
 #### Inherited from
 
@@ -2490,7 +2491,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onEmptiedCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2430
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2430
 
 #### Inherited from
 
@@ -2504,7 +2505,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onEncrypted?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2431
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2431
 
 #### Inherited from
 
@@ -2518,7 +2519,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onEncryptedCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2432
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2432
 
 #### Inherited from
 
@@ -2532,7 +2533,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onEnded?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2433
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2433
 
 #### Inherited from
 
@@ -2546,7 +2547,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onEndedCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2434
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2434
 
 #### Inherited from
 
@@ -2560,7 +2561,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onError?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2407
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2407
 
 #### Inherited from
 
@@ -2574,7 +2575,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onErrorCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2408
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2408
 
 #### Inherited from
 
@@ -2588,7 +2589,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onFocus?: FocusEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2385
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2385
 
 #### Inherited from
 
@@ -2602,7 +2603,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onFocusCapture?: FocusEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2386
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2386
 
 #### Inherited from
 
@@ -2616,7 +2617,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onGotPointerCapture?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2533
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2533
 
 #### Inherited from
 
@@ -2630,7 +2631,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onGotPointerCaptureCapture?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2534
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2534
 
 #### Inherited from
 
@@ -2644,7 +2645,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onInput?: InputEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2395
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2395
 
 #### Inherited from
 
@@ -2658,7 +2659,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onInputCapture?: InputEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2396
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2396
 
 #### Inherited from
 
@@ -2672,7 +2673,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onInvalid?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2401
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2401
 
 #### Inherited from
 
@@ -2686,7 +2687,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onInvalidCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2402
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2402
 
 #### Inherited from
 
@@ -2700,7 +2701,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2411
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2411
 
 #### Inherited from
 
@@ -2714,7 +2715,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onKeyDownCapture?: KeyboardEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2412
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2412
 
 #### Inherited from
 
@@ -2728,7 +2729,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onKeyPress?: KeyboardEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2414
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2414
 
 #### Deprecated
 
@@ -2746,7 +2747,7 @@ Use `onKeyUp` or `onKeyDown` instead
 onKeyPressCapture?: KeyboardEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2416
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2416
 
 #### Deprecated
 
@@ -2764,7 +2765,7 @@ Use `onKeyUpCapture` or `onKeyDownCapture` instead
 onKeyUp?: KeyboardEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2417
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2417
 
 #### Inherited from
 
@@ -2778,7 +2779,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onKeyUpCapture?: KeyboardEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2418
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2418
 
 #### Inherited from
 
@@ -2792,15 +2793,15 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onLanguageError?: (error) => void;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:196](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L196)
+Defined in: [code-editor-react/src/CodeEditor.tsx:196](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L196)
 
-Language resolution or loading failed.
+语言解析或加载失败。
 
 #### Parameters
 
-| Parameter | Type                                                                                 |
-| --------- | ------------------------------------------------------------------------------------ |
-| `error`   | [`CodeEditorLanguageError`](../../code-editor/interfaces/CodeEditorLanguageError.md) |
+| Parameter | Type                                                                                |
+| --------- | ----------------------------------------------------------------------------------- |
+| `error`   | [`CodeEditorLanguageError`](/api/code-editor/interfaces/CodeEditorLanguageError.md) |
 
 #### Returns
 
@@ -2808,12 +2809,12 @@ Language resolution or loading failed.
 
 #### Remarks
 
-CER-004: this path previously only had a `console.error`, completely unobservable to the host —
-no error to grab, no chance to retry or degrade, the user just sees highlighting suddenly vanish.
-The degradation strategy is unchanged (clear the language extension and fall back to plain text) and the log is kept; this callback is the **newly added** observation channel.
-Same payload as Angular's `aoLanguageError` output and Vue's `language-error` event.
+CER-004：这条路径此前只有一条 `console.error`，宿主完全观测不到 ——
+拿不到错误、没有重试或降级的机会，用户只看到高亮突然消失。
+降级策略不变（清空语言扩展退回纯文本），日志也保留，本回调是**新增的**观测通道。
+与 Angular 的 `aoLanguageError` 输出、Vue 的 `language-error` 事件同载荷。
 
-Like `onChange`, it is held in a ref and kept out of the language effect's dependencies.
+与 `onChange` 同样用 ref 承接，不进语言 effect 的依赖。
 
 ---
 
@@ -2823,7 +2824,7 @@ Like `onChange`, it is held in a ref and kept out of the language effect's depen
 onLoad?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2405
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2405
 
 #### Inherited from
 
@@ -2837,7 +2838,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onLoadCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2406
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2406
 
 #### Inherited from
 
@@ -2851,7 +2852,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onLoadedData?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2435
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2435
 
 #### Inherited from
 
@@ -2865,7 +2866,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onLoadedDataCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2436
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2436
 
 #### Inherited from
 
@@ -2879,7 +2880,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onLoadedMetadata?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2437
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2437
 
 #### Inherited from
 
@@ -2893,7 +2894,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onLoadedMetadataCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2438
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2438
 
 #### Inherited from
 
@@ -2907,7 +2908,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onLoadStart?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2439
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2439
 
 #### Inherited from
 
@@ -2921,7 +2922,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onLoadStartCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2440
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2440
 
 #### Inherited from
 
@@ -2935,7 +2936,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onLostPointerCapture?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2535
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2535
 
 #### Inherited from
 
@@ -2949,7 +2950,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onLostPointerCaptureCapture?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2536
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2536
 
 #### Inherited from
 
@@ -2963,7 +2964,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onMouseDown?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2491
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2491
 
 #### Inherited from
 
@@ -2977,7 +2978,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onMouseDownCapture?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2492
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2492
 
 #### Inherited from
 
@@ -2991,7 +2992,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onMouseEnter?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2493
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2493
 
 #### Inherited from
 
@@ -3005,7 +3006,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onMouseLeave?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2494
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2494
 
 #### Inherited from
 
@@ -3019,7 +3020,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onMouseMove?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2495
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2495
 
 #### Inherited from
 
@@ -3033,7 +3034,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onMouseMoveCapture?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2496
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2496
 
 #### Inherited from
 
@@ -3047,7 +3048,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onMouseOut?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2497
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2497
 
 #### Inherited from
 
@@ -3061,7 +3062,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onMouseOutCapture?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2498
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2498
 
 #### Inherited from
 
@@ -3075,7 +3076,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onMouseOver?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2499
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2499
 
 #### Inherited from
 
@@ -3089,7 +3090,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onMouseOverCapture?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2500
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2500
 
 #### Inherited from
 
@@ -3103,7 +3104,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onMouseUp?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2501
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2501
 
 #### Inherited from
 
@@ -3117,7 +3118,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onMouseUpCapture?: MouseEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2502
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2502
 
 #### Inherited from
 
@@ -3131,7 +3132,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPaste?: ClipboardEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2373
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2373
 
 #### Inherited from
 
@@ -3145,7 +3146,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPasteCapture?: ClipboardEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2374
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2374
 
 #### Inherited from
 
@@ -3159,7 +3160,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPause?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2441
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2441
 
 #### Inherited from
 
@@ -3173,7 +3174,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPauseCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2442
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2442
 
 #### Inherited from
 
@@ -3187,7 +3188,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPlay?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2443
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2443
 
 #### Inherited from
 
@@ -3201,7 +3202,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPlayCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2444
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2444
 
 #### Inherited from
 
@@ -3215,7 +3216,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPlaying?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2445
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2445
 
 #### Inherited from
 
@@ -3229,7 +3230,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPlayingCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2446
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2446
 
 #### Inherited from
 
@@ -3243,7 +3244,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPointerCancel?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2525
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2525
 
 #### Inherited from
 
@@ -3257,7 +3258,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPointerCancelCapture?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2526
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2526
 
 #### Inherited from
 
@@ -3271,7 +3272,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPointerDown?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2519
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2519
 
 #### Inherited from
 
@@ -3285,7 +3286,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPointerDownCapture?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2520
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2520
 
 #### Inherited from
 
@@ -3299,7 +3300,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPointerEnter?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2527
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2527
 
 #### Inherited from
 
@@ -3313,7 +3314,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPointerLeave?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2528
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2528
 
 #### Inherited from
 
@@ -3327,7 +3328,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPointerMove?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2521
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2521
 
 #### Inherited from
 
@@ -3341,7 +3342,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPointerMoveCapture?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2522
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2522
 
 #### Inherited from
 
@@ -3355,7 +3356,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPointerOut?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2531
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2531
 
 #### Inherited from
 
@@ -3369,7 +3370,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPointerOutCapture?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2532
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2532
 
 #### Inherited from
 
@@ -3383,7 +3384,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPointerOver?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2529
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2529
 
 #### Inherited from
 
@@ -3397,7 +3398,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPointerOverCapture?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2530
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2530
 
 #### Inherited from
 
@@ -3411,7 +3412,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPointerUp?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2523
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2523
 
 #### Inherited from
 
@@ -3425,7 +3426,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onPointerUpCapture?: PointerEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2524
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2524
 
 #### Inherited from
 
@@ -3439,7 +3440,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onProgress?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2447
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2447
 
 #### Inherited from
 
@@ -3453,7 +3454,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onProgressCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2448
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2448
 
 #### Inherited from
 
@@ -3467,7 +3468,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onRateChange?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2449
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2449
 
 #### Inherited from
 
@@ -3481,7 +3482,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onRateChangeCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2450
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2450
 
 #### Inherited from
 
@@ -3495,7 +3496,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onReset?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2397
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2397
 
 #### Inherited from
 
@@ -3509,7 +3510,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onResetCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2398
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2398
 
 #### Inherited from
 
@@ -3523,7 +3524,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onScroll?: UIEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2539
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2539
 
 #### Inherited from
 
@@ -3537,7 +3538,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onScrollCapture?: UIEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2540
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2540
 
 #### Inherited from
 
@@ -3551,7 +3552,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onScrollEnd?: UIEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2541
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2541
 
 #### Inherited from
 
@@ -3565,7 +3566,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onScrollEndCapture?: UIEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2542
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2542
 
 #### Inherited from
 
@@ -3579,7 +3580,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onSeeked?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2451
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2451
 
 #### Inherited from
 
@@ -3593,7 +3594,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onSeekedCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2452
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2452
 
 #### Inherited from
 
@@ -3607,7 +3608,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onSeeking?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2453
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2453
 
 #### Inherited from
 
@@ -3621,7 +3622,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onSeekingCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2454
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2454
 
 #### Inherited from
 
@@ -3635,7 +3636,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onSelect?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2505
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2505
 
 #### Inherited from
 
@@ -3649,7 +3650,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onSelectCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2506
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2506
 
 #### Inherited from
 
@@ -3663,7 +3664,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onStalled?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2455
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2455
 
 #### Inherited from
 
@@ -3677,7 +3678,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onStalledCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2456
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2456
 
 #### Inherited from
 
@@ -3691,7 +3692,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onSubmit?: SubmitEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2399
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2399
 
 #### Inherited from
 
@@ -3705,7 +3706,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onSubmitCapture?: SubmitEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2400
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2400
 
 #### Inherited from
 
@@ -3719,7 +3720,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onSuspend?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2457
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2457
 
 #### Inherited from
 
@@ -3733,7 +3734,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onSuspendCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2458
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2458
 
 #### Inherited from
 
@@ -3747,7 +3748,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTimeUpdate?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2459
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2459
 
 #### Inherited from
 
@@ -3761,7 +3762,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTimeUpdateCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2460
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2460
 
 #### Inherited from
 
@@ -3775,7 +3776,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onToggle?: ToggleEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2557
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2557
 
 #### Inherited from
 
@@ -3789,7 +3790,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTouchCancel?: TouchEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2509
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2509
 
 #### Inherited from
 
@@ -3803,7 +3804,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTouchCancelCapture?: TouchEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2510
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2510
 
 #### Inherited from
 
@@ -3817,7 +3818,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTouchEnd?: TouchEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2511
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2511
 
 #### Inherited from
 
@@ -3831,7 +3832,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTouchEndCapture?: TouchEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2512
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2512
 
 #### Inherited from
 
@@ -3845,7 +3846,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTouchMove?: TouchEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2513
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2513
 
 #### Inherited from
 
@@ -3859,7 +3860,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTouchMoveCapture?: TouchEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2514
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2514
 
 #### Inherited from
 
@@ -3873,7 +3874,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTouchStart?: TouchEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2515
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2515
 
 #### Inherited from
 
@@ -3887,7 +3888,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTouchStartCapture?: TouchEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2516
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2516
 
 #### Inherited from
 
@@ -3901,7 +3902,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTransitionCancel?: TransitionEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2561
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2561
 
 #### Inherited from
 
@@ -3915,7 +3916,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTransitionCancelCapture?: TransitionEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2562
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2562
 
 #### Inherited from
 
@@ -3929,7 +3930,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTransitionEnd?: TransitionEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2563
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2563
 
 #### Inherited from
 
@@ -3943,7 +3944,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTransitionEndCapture?: TransitionEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2564
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2564
 
 #### Inherited from
 
@@ -3957,7 +3958,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTransitionRun?: TransitionEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2565
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2565
 
 #### Inherited from
 
@@ -3971,7 +3972,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTransitionRunCapture?: TransitionEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2566
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2566
 
 #### Inherited from
 
@@ -3985,7 +3986,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTransitionStart?: TransitionEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2567
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2567
 
 #### Inherited from
 
@@ -3999,7 +4000,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onTransitionStartCapture?: TransitionEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2568
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2568
 
 #### Inherited from
 
@@ -4013,7 +4014,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onVolumeChange?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2461
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2461
 
 #### Inherited from
 
@@ -4027,7 +4028,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onVolumeChangeCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2462
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2462
 
 #### Inherited from
 
@@ -4041,7 +4042,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onWaiting?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2463
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2463
 
 #### Inherited from
 
@@ -4055,7 +4056,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onWaitingCapture?: ReactEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2464
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2464
 
 #### Inherited from
 
@@ -4069,7 +4070,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onWheel?: WheelEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2545
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2545
 
 #### Inherited from
 
@@ -4083,7 +4084,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 onWheelCapture?: WheelEventHandler<HTMLDivElement>;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2546
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2546
 
 #### Inherited from
 
@@ -4097,7 +4098,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 part?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2966
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2966
 
 #### See
 
@@ -4115,9 +4116,9 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 placeholder?: string;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:102](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L102)
+Defined in: [code-editor-react/src/CodeEditor.tsx:102](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L102)
 
-Placeholder text shown when the document is empty.
+空文档时显示的占位文本。
 
 ---
 
@@ -4127,7 +4128,7 @@ Placeholder text shown when the document is empty.
 popover?: "" | "auto" | "manual" | "hint";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2940
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2940
 
 #### Inherited from
 
@@ -4141,7 +4142,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 popoverTarget?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2942
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2942
 
 #### Inherited from
 
@@ -4155,7 +4156,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 popoverTargetAction?: "hide" | "show" | "toggle";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2941
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2941
 
 #### Inherited from
 
@@ -4169,7 +4170,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 prefix?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2918
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2918
 
 #### Inherited from
 
@@ -4183,7 +4184,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 property?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2919
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2919
 
 #### Inherited from
 
@@ -4197,7 +4198,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 radioGroup?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2908
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2908
 
 #### Inherited from
 
@@ -4211,9 +4212,9 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 readonly?: boolean;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:108](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L108)
+Defined in: [code-editor-react/src/CodeEditor.tsx:108](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L108)
 
-Read-only: still focusable, selectable, and copyable, but not editable.
+只读：仍可聚焦、可选择、可复制，但不能改。
 
 #### Default Value
 
@@ -4229,9 +4230,9 @@ false;
 ref?: Ref<CodeEditorHandle>;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:57](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L57)
+Defined in: [code-editor-react/src/CodeEditor.tsx:57](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L57)
 
-Imperative handle; see [CodeEditorHandle](CodeEditorHandle.md).
+命令式句柄，见 [CodeEditorHandle](/api/code-editor-react/interfaces/CodeEditorHandle.md)。
 
 ---
 
@@ -4241,7 +4242,7 @@ Imperative handle; see [CodeEditorHandle](CodeEditorHandle.md).
 rel?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2920
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2920
 
 #### Inherited from
 
@@ -4255,7 +4256,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 resource?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2921
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2921
 
 #### Inherited from
 
@@ -4269,7 +4270,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 results?: number;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2935
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2935
 
 #### Inherited from
 
@@ -4283,7 +4284,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 rev?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2922
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2922
 
 #### Inherited from
 
@@ -4297,7 +4298,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 role?: AriaRole;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2911
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2911
 
 #### Inherited from
 
@@ -4311,14 +4312,14 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 root?: Document | ShadowRoot;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:184](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L184)
+Defined in: [code-editor-react/src/CodeEditor.tsx:184](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L184)
 
-The DOM root CodeMirror is mounted in, for Shadow DOM scenarios.
+CodeMirror 挂载的 DOM 根，用于 Shadow DOM 场景。
 
 #### Remarks
 
-**Read on first mount only** — CodeMirror cannot change root after construction.
-To change root, force a component rebuild with `key`.
+**仅首次挂载读取** —— CodeMirror 无法在构造后改 root。
+需要换 root 时请用 `key` 强制重建组件。
 
 ---
 
@@ -4328,7 +4329,7 @@ To change root, force a component rebuild with `key`.
 security?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2936
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2936
 
 #### Inherited from
 
@@ -4342,9 +4343,9 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 setup?: CodeEditorSetup;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:143](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L143)
+Defined in: [code-editor-react/src/CodeEditor.tsx:143](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L143)
 
-CodeMirror preset extension set; `null` means no presets are loaded.
+CodeMirror 预设扩展集；`null` 表示不加载任何预设。
 
 #### Default Value
 
@@ -4360,7 +4361,7 @@ CodeMirror preset extension set; `null` means no presets are loaded.
 slot?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2900
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2900
 
 #### Inherited from
 
@@ -4374,7 +4375,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 spellCheck?: Booleanish;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2901
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2901
 
 #### Inherited from
 
@@ -4388,7 +4389,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 style?: CSSProperties;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2902
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2902
 
 #### Inherited from
 
@@ -4402,7 +4403,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 suppressContentEditableWarning?: boolean;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2883
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2883
 
 #### Inherited from
 
@@ -4416,7 +4417,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 suppressHydrationWarning?: boolean;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2884
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2884
 
 #### Inherited from
 
@@ -4430,7 +4431,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 tabIndex?: number;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2903
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2903
 
 #### Inherited from
 
@@ -4444,9 +4445,9 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 theme?: CodeEditorTheme;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:84](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L84)
+Defined in: [code-editor-react/src/CodeEditor.tsx:84](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L84)
 
-Theme.
+主题。
 
 #### Default Value
 
@@ -4462,7 +4463,7 @@ Theme.
 title?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2904
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2904
 
 #### Inherited from
 
@@ -4476,7 +4477,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 translate?: "yes" | "no";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2905
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2905
 
 #### Inherited from
 
@@ -4490,7 +4491,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 typeof?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2923
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2923
 
 #### Inherited from
 
@@ -4504,7 +4505,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 unselectable?: "off" | "on";
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2937
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2937
 
 #### Inherited from
 
@@ -4518,9 +4519,9 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/i
 value?: string;
 ```
 
-Defined in: [packages/code-editor-react/src/CodeEditor.tsx:71](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-react/src/CodeEditor.tsx#L71)
+Defined in: [code-editor-react/src/CodeEditor.tsx:71](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L71)
 
-Document content.
+文档内容。
 
 #### Default Value
 
@@ -4530,15 +4531,14 @@ Document content.
 
 #### Remarks
 
-**Not strictly controlled**: the component does not write user edits back into this prop, nor does it
-force-flatten the document on every render. When this prop changes, only the delta between the common
-prefix and suffix is synced (see
-[computeMinimalDocumentChange](../../code-editor/functions/computeMinimalDocumentChange.md)); cursor, selection, and scroll position are preserved.
-For controlled usage, store the `onChange` value in state and pass it back.
+**不是严格受控**：组件不会把用户编辑写回本属性，也不会在每次渲染时
+强行拉平文档。本属性变化时只同步公共前后缀之间的那一段差量（见
+[computeMinimalDocumentChange](/api/code-editor/functions/computeMinimalDocumentChange.md)），光标、选区与滚动位置都保留。
+要做受控请把 `onChange` 的值存进 state 再传回来。
 
-Inside `<Activity>`, the editor state (text, selection, undo history) is kept with the component state: after hide
-and re-show you continue editing from the pre-hide state. If this prop changed while hidden, one delta sync under
-the same rule runs on re-show; if unchanged, it does not overwrite the pre-hide document.
+放在 `<Activity>` 里时，编辑器状态（文本、选区、撤销历史）随组件状态保留：隐藏再显示
+后接着隐藏前的状态编辑。隐藏期间本属性若有变化，重新显示时按同一规则补一次差量同步；
+没有变化则不会拿它覆盖隐藏前的文档。
 
 ---
 
@@ -4548,7 +4548,7 @@ the same rule runs on re-show; if unchanged, it does not overwrite the pre-hide 
 vocab?: string;
 ```
 
-Defined in: node\_modules/.pnpm/@types+react@19.3.0/node\_modules/@types/react/index.d.ts:2924
+Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/index.d.ts:2924
 
 #### Inherited from
 

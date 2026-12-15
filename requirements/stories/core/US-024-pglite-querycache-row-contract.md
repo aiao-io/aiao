@@ -23,7 +23,7 @@ INVEST 检查清单:
 
 > [US-022](US-022-querycache-remote-row-contract.md) 在 sqlite-core 侧定义了「远端一行必须带哪些列」的契约与缺列诊断
 > （`assertQueryCacheRowContract`）。PGlite 是 QueryCache 的另一个本地行缓存后端，走的是自己的
-> [upsert_many_sql.ts](../../../packages/rxdb-adapter-pglite/src/query-cache/upsert_many_sql.ts)。
+> [upsert_many_sql.ts](../../../packages/rx-adapter-pglite/src/query-cache/upsert_many_sql.ts)。
 > 本故事让**同一份契约语义**在这条路上同样执行；**必填列判据按 PostgreSQL 的 DDL 规则重写**——两个后端的建表规则在两处确有分歧，
 > 见「设计决策」。
 
@@ -35,7 +35,7 @@ INVEST 检查清单:
 
 ## 问题现状
 
-[upsert_many_sql.ts](../../../packages/rxdb-adapter-pglite/src/query-cache/upsert_many_sql.ts) 的 `buildQueryCacheUpsertStatements`
+[upsert_many_sql.ts](../../../packages/rx-adapter-pglite/src/query-cache/upsert_many_sql.ts) 的 `buildQueryCacheUpsertStatements`
 在生成任何 SQL 之前先调 `assertQueryCacheRowContract`（缺非空无默认值列即 fail-fast），随后 `assertKnownKeys` 拒绝**多出来**的列，
 再按归一化后的列集把行分组成多条 INSERT。契约预检若缺位，一行少了 `nullable: false` 且无字面量 `default` 的列，
 错误会留给 Postgres 在执行时抛，列名还是本地表的，远端实现者对不上号。
@@ -48,8 +48,8 @@ INVEST 检查清单:
 - `buildQueryCacheUpsertStatements` 在生成任何 SQL 之前，执行与 sqlite-core **同一条契约语义**
   （缺非空无默认值列 → fail-fast）；**必填列判据按 PGlite 自己的建表 DDL 规则实现**（见「设计决策」）
 - 缺列时抛出 `name` 与消息骨架与 US-022 逐字同形的错误，且**不落任何一行**（同批次整体拒绝，不做部分成功）
-- 契约测试：`@aiao/rxdb-test/query-cache-contract` 跨后端套件（两侧共同成立的部分）+ PG 专属分歧用例 +
-  真实 `RxDBAdapterPGlite` 上的真机用例
+- 契约测试：`@aiao/rx-test/query-cache-contract` 跨后端套件（两侧共同成立的部分）+ PG 专属分歧用例 +
+  真实 `AiaoRxAdapterPGlite` 上的真机用例
 - `website/docs` 的 QueryCache 行契约一节按后端拆开「哪些列可以省略」，显式写出两条分歧
 
 ### Out of Scope
@@ -78,15 +78,15 @@ INVEST 检查清单:
 
 ### 1. 判据按各后端的 DDL 规则各自实现，**不**抽公共层
 
-判据**不**抽到 `@aiao/rxdb` 公共层——「同一份」靠单一实现保证的前提不成立：
+判据**不**抽到 `@aiao/rx` 公共层——「同一份」靠单一实现保证的前提不成立：
 判据算的不是抽象契约，而是「**本后端的建表 DDL** 会把哪些列建成 NOT NULL 且拿不到默认值」，
 而两个后端的 DDL 在两处确有分歧（源码实证）：
 
-| 情形                                                        | sqlite-core DDL                                                                                                                                      | PGlite DDL                                                                                                                                                       | 契约结论                         |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `uuid` 主键                                                 | `PRIMARY KEY DEFAULT (lower(hex(randomblob(16))))` — [create_table_sql.ts](../../../packages/rxdb-adapter-sqlite-core/src/table/create_table_sql.ts) | `"id" uuid PRIMARY KEY`，**无任何默认值**（`getPropertyDefaultSql` 对函数型 default 返回 `undefined`，而 `EntityBase.id` 的 `default: () => uuid()` 正是函数型） | sqlite **豁免**；PGlite **必填** |
-| 关系列 `onDelete/onUpdate: 'SET NULL'` 且 `nullable: false` | `mustBeNullable` → **不发** NOT NULL                                                                                                                 | 只看 `relation.nullable` → **照发** NOT NULL                                                                                                                     | sqlite **豁免**；PGlite **必填** |
-| `integer` 主键                                              | `PRIMARY KEY AUTOINCREMENT`                                                                                                                          | `serial PRIMARY KEY`（隐含 `nextval()`）                                                                                                                         | 两侧都豁免，**理由不同**         |
+| 情形                                                        | sqlite-core DDL                                                                                                                                    | PGlite DDL                                                                                                                                                       | 契约结论                         |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `uuid` 主键                                                 | `PRIMARY KEY DEFAULT (lower(hex(randomblob(16))))` — [create_table_sql.ts](../../../packages/rx-adapter-sqlite-core/src/table/create_table_sql.ts) | `"id" uuid PRIMARY KEY`，**无任何默认值**（`getPropertyDefaultSql` 对函数型 default 返回 `undefined`，而 `EntityBase.id` 的 `default: () => uuid()` 正是函数型） | sqlite **豁免**；PGlite **必填** |
+| 关系列 `onDelete/onUpdate: 'SET NULL'` 且 `nullable: false` | `mustBeNullable` → **不发** NOT NULL                                                                                                               | 只看 `relation.nullable` → **照发** NOT NULL                                                                                                                     | sqlite **豁免**；PGlite **必填** |
+| `integer` 主键                                              | `PRIMARY KEY AUTOINCREMENT`                                                                                                                        | `serial PRIMARY KEY`（隐含 `nextval()`）                                                                                                                         | 两侧都豁免，**理由不同**         |
 
 抽到公共层只能取两者之一：跟 sqlite 豁免，则这两种缺列的行「过了校验」再被 PostgreSQL 拒掉，
 诊断又被推回驱动错误里——正是本契约要消灭的东西；跟 PGlite 必填，则 sqlite 侧凭空多出两类误报。
@@ -97,11 +97,11 @@ US-022 的技术笔记已裁过同一条：「判据要按 PostgreSQL 的 DDL �
 
 ### 2. 错误类型：各包各自的类，`name` 相同
 
-`RxDBQueryCacheRowContractError` 在 sqlite-core 侧继承 `RxDBAdapterSqliteError`。要让两个后端抛**同一个类**，
-只能把它挪进 `@aiao/rxdb`——那会改掉已进 api-baseline 的导出的基类，现有
-`catch (e instanceof RxDBAdapterSqliteError)` 会漏掉它，是破坏性变更。而 pglite 包不应依赖 sqlite-core。
+`AiaoRxQueryCacheRowContractError` 在 sqlite-core 侧继承 `AiaoRxAdapterSqliteError`。要让两个后端抛**同一个类**，
+只能把它挪进 `@aiao/rx`——那会改掉已进 api-baseline 的导出的基类，现有
+`catch (e instanceof AiaoRxAdapterSqliteError)` 会漏掉它，是破坏性变更。而 pglite 包不应依赖 sqlite-core。
 
-> **裁决**：两个包各有自己的类，`name` 同为 `'RxDBQueryCacheRowContractError'`，消息骨架同形。
+> **裁决**：两个包各有自己的类，`name` 同为 `'AiaoRxQueryCacheRowContractError'`，消息骨架同形。
 > 跨后端识别靠 `name`，AC#5 判的是「消息形态一致」而非「类型同一」。
 
 ### 3. 只移植判据 ①（缺非空列），**不**移植判据 ②（批内异构）
@@ -154,7 +154,7 @@ join 落空时 `select('*')` 返回的就是这个形状，不是边角情况。
   `resolveQueryCacheTarget` 算 `idColumn` 用的是**同一条**判定（先找 `primary === true`，
   退到名为 `id` 的属性）。契约这一侧不抛错——它要报的是别的东西——但两处各写一份「主键是哪个属性」
   必然分叉：主键属性不叫 `id` 时，一行明明带着主键会在消息里被报成「无 id」。
-- 校验放在 `this.transaction(...)` **之外**：`RxDBAdapterPGlite.upsertMany` 把
+- 校验放在 `this.transaction(...)` **之外**：`AiaoRxAdapterPGlite.upsertMany` 把
   `resolveQueryCacheTarget` 与 `buildQueryCacheUpsertStatements` 放在事务回调**之外**：放在里面时「一行都没落地」
   只是靠回滚兑现的，数据库已经为一个注定失败的批次开过一次事务。AC#2 用
   `vi.spyOn(adapter, 'transaction')` + `not.toHaveBeenCalled()` 把这个接缝变成可自证的断言。
@@ -169,22 +169,22 @@ join 落空时 `select('*')` 返回的就是这个形状，不是边角情况。
 - **复验方式**：用例——`query-cache-row-contract.spec.ts`（跨后端套件 + PG 专属两条分歧 + `default: null`）、
   `query-cache-metadata.spec.ts` 的「远端行的列契约（US-024）」describe（AC#1/#2 真机）、
   `upsert-many-sql.spec.ts`（F3 回归闸：异构分组保持绿）；验证——
-  `pnpm nx run-many -t lint typecheck test build --projects=rxdb-test,rxdb-adapter-pglite,rxdb-adapter-sqlite-core,rxdb-adapter-electron,rxdb-adapter-supabase`
+  `pnpm nx run-many -t lint typecheck test build --projects=rx-test,rx-adapter-pglite,rx-adapter-sqlite-core,rx-adapter-electron,rx-adapter-supabase`
 
 ## 实现文件
 
-| 文件                                                                                                                                                          | 说明                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| [packages/rxdb-adapter-pglite/src/query-cache/query_cache_row_contract.ts](../../../packages/rxdb-adapter-pglite/src/query-cache/query_cache_row_contract.ts) | 新增：PG 判据 + 校验 + `RxDBQueryCacheRowContractError`            |
-| [packages/rxdb-adapter-pglite/src/query-cache/upsert_many_sql.ts](../../../packages/rxdb-adapter-pglite/src/query-cache/upsert_many_sql.ts)                   | 生成任何语句之前整批调用校验                                       |
-| [packages/rxdb-adapter-pglite/src/query-cache/query_cache_target.ts](../../../packages/rxdb-adapter-pglite/src/query-cache/query_cache_target.ts)             | `QueryCacheTarget` 增 `entityName`（错误消息要点名实体）           |
-| [packages/rxdb-adapter-pglite/src/RxDBAdapterPGlite.ts](../../../packages/rxdb-adapter-pglite/src/RxDBAdapterPGlite.ts)                                       | `upsertMany` 的目标解析与语句构建上提出 `transaction()`（AC#2）    |
-| [packages/rxdb-adapter-pglite/src/index.ts](../../../packages/rxdb-adapter-pglite/src/index.ts)                                                               | 导出三个新符号                                                     |
-| [requirements/api-baseline/rxdb-adapter-pglite.json](../../api-baseline/rxdb-adapter-pglite.json)                                                             | 新增导出进基线                                                     |
-| [packages/rxdb-adapter-sqlite-core/src/query-cache-row-contract.ts](../../../packages/rxdb-adapter-sqlite-core/src/query-cache-row-contract.ts)               | 外键别名误拒的对称修复（设计决策 5）                               |
-| [packages/rxdb-test/src/query-cache-contract/](../../../packages/rxdb-test/src/query-cache-contract/)                                                         | 新增：跨后端契约套件 + fixture，走 `./query-cache-contract` 子路径 |
-| [website/docs/collaboration/sync.md](../../../website/docs/collaboration/sync.md)                                                                             | AC#6：「哪些列可以省略」按后端拆开                                 |
-| [requirements/capability-matrix.md](../../capability-matrix.md)                                                                                               | AC#6：缺口条目删除                                                 |
+| 文件                                                                                                                                                      | 说明                                                               |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| [packages/rx-adapter-pglite/src/query-cache/query_cache_row_contract.ts](../../../packages/rx-adapter-pglite/src/query-cache/query_cache_row_contract.ts) | 新增：PG 判据 + 校验 + `AiaoRxQueryCacheRowContractError`          |
+| [packages/rx-adapter-pglite/src/query-cache/upsert_many_sql.ts](../../../packages/rx-adapter-pglite/src/query-cache/upsert_many_sql.ts)                   | 生成任何语句之前整批调用校验                                       |
+| [packages/rx-adapter-pglite/src/query-cache/query_cache_target.ts](../../../packages/rx-adapter-pglite/src/query-cache/query_cache_target.ts)             | `QueryCacheTarget` 增 `entityName`（错误消息要点名实体）           |
+| [packages/rx-adapter-pglite/src/AiaoRxAdapterPGlite.ts](../../../packages/rx-adapter-pglite/src/AiaoRxAdapterPGlite.ts)                                   | `upsertMany` 的目标解析与语句构建上提出 `transaction()`（AC#2）    |
+| [packages/rx-adapter-pglite/src/index.ts](../../../packages/rx-adapter-pglite/src/index.ts)                                                               | 导出三个新符号                                                     |
+| [requirements/api-baseline/rx-adapter-pglite.json](../../api-baseline/rx-adapter-pglite.json)                                                             | 新增导出进基线                                                     |
+| [packages/rx-adapter-sqlite-core/src/query-cache-row-contract.ts](../../../packages/rx-adapter-sqlite-core/src/query-cache-row-contract.ts)               | 外键别名误拒的对称修复（设计决策 5）                               |
+| [packages/rx-test/src/query-cache-contract/](../../../packages/rx-test/src/query-cache-contract/)                                                         | 新增：跨后端契约套件 + fixture，走 `./query-cache-contract` 子路径 |
+| [website/docs/collaboration/sync.md](../../../website/docs/collaboration/sync.md)                                                                         | AC#6：「哪些列可以省略」按后端拆开                                 |
+| [requirements/capability-matrix.md](../../capability-matrix.md)                                                                                           | AC#6：缺口条目删除                                                 |
 
 ## References
 

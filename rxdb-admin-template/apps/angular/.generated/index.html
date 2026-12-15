@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head><base href="/" />
+    <meta charset="utf-8" />
+    <title>模型驱动数据工作台</title>
+    <meta content="width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes" name="viewport" />
+    <meta content="light dark" name="color-scheme" />
+    <meta content="基于 RxDB 的模型驱动本地数据工作台：预置实体 schema，录入、编辑、筛选与搜索" name="description" />
+    <script data-app-bootstrap>
+      (function(){try{
+var el=document.documentElement,raw=localStorage.getItem("aiao.workbench.angular.preferences"),v=null;
+try{v=raw?JSON.parse(raw):null}catch(e){}
+var s=v&&v.version===1&&v.values||{},t=s.theme||{},a=s.app||{},name=t.name||'system';
+if(name==='system')name=matchMedia('(prefers-color-scheme: dark)').matches?"dark":"light";
+el.setAttribute('data-theme',name);
+var c=t.colorPrimary;
+if(/^#[0-9a-f]{6}$/i.test(c||'')){var n=parseInt(c.slice(1),16),r=[n>>16&255,n>>8&255,n&255].map(function(x){x/=255;return x<=0.03928?x/12.92:Math.pow((x+0.055)/1.055,2.4)}),
+l=0.2126*r[0]+0.7152*r[1]+0.0722*r[2];
+el.style.setProperty('--color-primary',c);
+el.style.setProperty('--color-primary-content',1.05/(l+0.05)>=(l+0.05)/0.05?'#ffffff':'#000000')}
+if(t.radius!=null&&t.radius!==undefined){var q=t.radius+'rem';['selector','field','box'].forEach(function(k){el.style.setProperty('--radius-'+k,q)})}
+if(typeof t.fontSize==='number')el.style.setProperty('font-size',t.fontSize+'px');
+if(a.colorWeakMode)el.setAttribute('data-color-mode','weak');else if(a.colorGrayMode)el.setAttribute('data-color-mode','gray');
+}catch(e){}})();
+    </script>
+  </head>
+  <body>
+    <app-root></app-root>
+    
+  </body>
+</html>

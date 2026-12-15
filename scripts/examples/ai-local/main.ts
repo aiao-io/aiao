@@ -1,6 +1,6 @@
-import { Entity, EntityBase, PropertyType, RxDB, SyncType } from '@aiao/rxdb';
-import { RxDBAdapterPGlite } from '@aiao/rxdb-adapter-pglite';
-import { rxDBPluginHistory } from '@aiao/rxdb-plugin-history';
+import { AiaoRx, Entity, EntityBase, PropertyType, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
+import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import assert from 'node:assert/strict';
 
 @Entity({
@@ -14,19 +14,19 @@ export class Note extends EntityBase {
   label!: string;
 }
 
-const database = new RxDB({
+const database = new AiaoRx({
   dbName: 'aiao-ai-local',
   context: { userId: 'ai-example' },
   entities: [Note],
   sync: { local: { adapter: 'pglite' }, type: SyncType.None }
 });
 
-database.use(rxDBPluginHistory);
-database.adapter('pglite', async db => new RxDBAdapterPGlite(db, { store: 'memory' }));
+database.use(aiaoRxPluginHistory);
+database.adapter('pglite', async db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));
 
 try {
   const adapter = await database.connect('pglite');
-  assert.ok(adapter instanceof RxDBAdapterPGlite);
+  assert.ok(adapter instanceof AiaoRxAdapterPGlite);
   await adapter.transaction(async executor => {
     const repository = executor.getRepository(Note);
     const draft = database.entityManager.instantiate(Note);

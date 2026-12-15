@@ -2,7 +2,7 @@
 
 US-236 adds two read-only functions so that sync status is computed in one round instead of one repository at a time: `rxdb_entity_sync_infos(p_entities)` answers the registration of several entities at once, and `rxdb_pending_change_counts(p_probes, p_branch_ids)` counts the pending changes of several repositories at once.
 
-Before, opening a page that shows sync status, or resubscribing to Realtime, sent three requests per repository: check the remote identity, ask for the registration, count the log. The shared channel and each bucket channel each reported "subscribed", so the whole round ran twice. Opening the dev-rxdb-supabase catalog page took 113 requests; after the upgrade it takes 11. One pull with nothing pending went from 26 requests to 8 plus one per readable bucket.
+Before, opening a page that shows sync status, or resubscribing to Realtime, sent three requests per repository: check the remote identity, ask for the registration, count the log. The shared channel and each bucket channel each reported "subscribed", so the whole round ran twice. Opening the dev-rx-supabase catalog page took 113 requests; after the upgrade it takes 11. One pull with nothing pending went from 26 requests to 8 plus one per readable bucket.
 
 ## Changes
 
@@ -11,8 +11,8 @@ Before, opening a page that shows sync status, or resubscribing to Realtime, sen
 | `rxdb_entity_sync_infos(p_entities jsonb)` (02)                        | New. `p_entities` is `[{"namespace", "entity"}]`; returns, in request order, what `rxdb_entity_sync_info` returns for each item. `SECURITY INVOKER`: the registry is still only read through `rxdb_entity_sync_info`                                                                  |
 | `rxdb_pending_change_counts(p_probes jsonb, p_branch_ids text[])` (02) | New. Each probe counts the log rows of one entity (one bucket of a bucketed entity) after the cursor, on the given branches, not listed in `excludeIds`. `SECURITY INVOKER`: counts under the RLS of `rxdb_change`, so anon only counts readable buckets and never the unbucketed log |
 | Production permission script                                           | Both functions are revoked from `PUBLIC` and granted to `anon`, `authenticated` and `service_role`                                                                                                                                                                                    |
-| `@aiao/rxdb-plugin-sync`                                               | Status queries check the remote identity once per round and call each function once; `pull()` asks for registrations once per round; system tables no longer take part in batch pulls and are never counted remotely (status still lists them, with 0 pending)                        |
-| `@aiao/rxdb-adapter-supabase`                                          | Implements both batch methods; the Realtime channels created together request one pullable recount after all of them report an outcome, and a channel that later rejoins requests its own                                                                                             |
+| `@aiao/rx-plugin-sync`                                                 | Status queries check the remote identity once per round and call each function once; `pull()` asks for registrations once per round; system tables no longer take part in batch pulls and are never counted remotely (status still lists them, with 0 pending)                        |
+| `@aiao/rx-adapter-supabase`                                            | Implements both batch methods; the Realtime channels created together request one pullable recount after all of them report an outcome, and a channel that later rejoins requests its own                                                                                             |
 
 `excludeIds` are the remote ids this client pushed (the `RxDBChange.remoteId` written by push receipts). They travel in the request body, so URL length is not a concern. Bucket counts match the one-by-one count (`getBucketChangeCount`): a bucket revoked mid-way counts 0.
 
@@ -24,9 +24,9 @@ Both functions live in 02. The upgrade command of the [sync access migration](/m
 
 ```bash
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
-  -f docker/sql/02-rxdb-sync-functions.sql \
+  -f docker/sql/02-rx-sync-functions.sql \
   -f path/to/your-caller-buckets.sql \
-  -f docker/sql/production/rxdb-change-grants.sql
+  -f docker/sql/production/rx-change-grants.sql
 ```
 
 Each run of 02 resets `rxdb_caller_buckets()` to the platform default; deployments that override it put the override before the permission script. In the Supabase SQL Editor, put `BEGIN;`, the full contents of the files and `COMMIT;` in **one execution**.

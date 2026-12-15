@@ -4,18 +4,18 @@
 function sortBy(key): (a, b) => number;
 ```
 
-Defined in: [packages/utils/src/array/sortBy.ts:17](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/array/sortBy.ts#L17)
+Defined in: [utils/src/array/sortBy.ts:17](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/array/sortBy.ts#L17)
 
-Creates a comparator that sorts by a direct property in natural ascending order
+创建按直接属性自然升序排列的比较函数
 
 ## Parameters
 
-| Parameter | Type          | Description                         |
-| --------- | ------------- | ----------------------------------- |
-| `key`     | `PropertyKey` | The direct property name to sort by |
+| Parameter | Type          | Description          |
+| --------- | ------------- | -------------------- |
+| `key`     | `PropertyKey` | 用于排序的直接属性名 |
 
 ## Returns
 
-A comparator usable with Array.sort
+可传给 Array.sort 的比较函数
 
 (`a`, `b`) => `number`

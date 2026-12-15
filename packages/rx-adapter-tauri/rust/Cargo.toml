@@ -1,0 +1,47 @@
+[package]
+name = "aiao-rx-tauri"
+version = "0.0.25"
+description = "Rust host for @aiao/rx-adapter-tauri: app-scoped SQLite and local file storage over the desktop host protocol"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/aiao-io/rx"
+# 未发布到 crates.io（US-210 T7），理由与后果见 README。`publish = false` 让
+# 一次手滑的 `cargo publish` 直接失败，而不是把一个还没定名的 crate 占了坑。
+publish = false
+
+# 版本号与 npm 侧的 `@aiao/rx-adapter-tauri` 手工对齐。两者是同一份线协议的两端，
+# 版本对不上时 renderer 会在 `handshake` 上以 `protocol_violation` 拒绝连接（US-210 AC#10）——
+# 也就是说漂移不会静默，但排查成本由用户承担，所以改一侧就要改另一侧。
+# Nx 的 fixed release group 管不到 cargo，这条对齐今天没有机械保证。
+
+[lib]
+name = "aiao_rx_tauri"
+
+# `src/bin/rx_host_stdio.rs` 由 cargo 自动发现为二进制：一致性测试专用，
+# 在 stdin/stdout 上跑同一套宿主而不启动 `tauri::App`，见 `../conformance/`。
+
+[dependencies]
+# 只有 `commands.rs` 用得到：`#[tauri::command]`、`AppHandle`、`State`、`spawn_blocking`。
+# 其余模块（引擎、协议、路由、文件宿主）对 tauri 零依赖，stdio 测试宿主正是靠这一点
+# 原样复用它们。
+# 库只声明下限，具体版本由各宿主应用在自己的 Cargo.toml 精确钉住：宿主应用 aiao-desktop
+# （github.com/aiao-io/aiao-desktop）受 drag 2.1.1（Linux 侧 gtk 0.18）牵制停在 2.12.5，dev-rx-tauri 与
+# aiao-media（github.com/aiao-io/aiao-media）已是 2.13.0。钉成 `=` 会让停在旧版的宿主整个解析失败。
+tauri = { version = ">=2.12.5, <3", features = [] }
+serde = { version = "1", features = ["derive"] }
+# 线协议是 JSON：本 crate 要自己解析 renderer 请求、构造应答，不能只靠 tauri 的 IPC 层。
+serde_json = "1"
+# 一个 session 一条物理连接（US-210 AC#2 由构造保证）。
+# `bundled` 固定 SQLite 版本，不受各平台系统库版本影响；`functions` 用于触发器回调的
+# 标量函数 `rx_desktop_notify`；`blob` 用于 BLOB 绑定与读取。
+# hooks：SQLite authorizer，用来把 ATTACH/DETACH 挡在应用作用域之外（见 Engine::initialize）
+# US-030 AC#7：0.33 → libsqlite3-sys ^0.31.0，bundled SQLite 3.48.0，满足声明式 CHECK
+# 的宿主版本门槛 ≥ 3.47.0（0.32 系 bundled 的是 3.46.0，不达标）。
+rusqlite = { version = "0.33", features = ["bundled", "functions", "blob", "hooks"] }
+# sessionId 由 host 生成，形状必须匹配协议里的 UUID 正则。
+uuid = { version = "1", features = ["v4"] }
+
+# 只有 `src/bin/rx_host_stdio.rs` 用：`getrusage` 读宿主进程的峰值常驻内存，供 US-217 AC#9 的内存测量。
+# 标准库没有这个调用；libc 本来就在依赖树里（rusqlite），这里只是把它提成直接依赖。
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

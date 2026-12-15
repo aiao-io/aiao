@@ -1,6 +1,6 @@
 # Query operators
 
-RxDB describes query conditions with one unified `RuleGroup` structure.
+AiaoRX describes query conditions with one unified `RuleGroup` structure.
 
 ## Basic structure
 

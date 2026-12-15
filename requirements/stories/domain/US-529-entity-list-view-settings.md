@@ -6,7 +6,7 @@ priority: Medium
 epic: epic-010-model-driven-admin-framework
 created: 2026-10-25
 updated: 2026-10-28
-tags: [domain, admin-framework, rxdb-model, table, cross-framework]
+tags: [domain, admin-framework, rx-model, table, cross-framework]
 ---
 
 # 用户故事：实体列表视图配置：字段显隐、多字段排序与分组
@@ -20,7 +20,7 @@ tags: [domain, admin-framework, rxdb-model, table, cross-framework]
 ## 范围依据
 
 owner 批准字段配置、排序和分组三项，依据为 [Teable 调研](../../teable-research.md)。
-该切片扩展通用模型 UI：公共逻辑集中于 `rxdb-model`，三端同时交付，复用列头排序、关系编辑、筛选与 CRUD。
+该切片扩展通用模型 UI：公共逻辑集中于 `rx-model`，三端同时交付，复用列头排序、关系编辑、筛选与 CRUD。
 字段顺序使用拖拽，显隐使用开关，配置弹层须完整显示在视口内。
 
 ## 范围边界
@@ -53,37 +53,37 @@ owner 批准字段配置、排序和分组三项，依据为 [Teable 调研](../
 
 ## 技术笔记
 
-- [`ListViewState`](../../../packages/rxdb-model/src/entity-list/list-view.ts) 统一字段顺序、显隐、查询排序与分组；
+- [`ListViewState`](../../../packages/rx-model/src/entity-list/list-view.ts) 统一字段顺序、显隐、查询排序与分组；
   `buildListViewOrderBy` 构造查询规则，分组字段参与查询顺序，唯一键稳定分页。
 - `buildListViewRecords` 仅规范展示副本中的空分组值；`buildListViewTableOptions` 接入 VTable 原生分组。
-- [`isReadonly`](../../../packages/rxdb-model/src/entity-table/columns/column-utils.ts) 识别分组标题，
+- [`isReadonly`](../../../packages/rx-model/src/entity-table/columns/column-utils.ts) 识别分组标题，
   复用于编辑器、剪贴板、键盘及三端单元格事件入口。
 - `ListViewSettingsController` 统一三端弹层定位及拖拽生命周期，复用 `@aiao/utils` 的 `FixedRowDrag`；取消拖拽或字段序列变化时不提交旧落点。
 - 领域功能与 `packages/*` 公共包改动按 [AGENTS.md](../../../AGENTS.md) 在同一 PR 中统一评审、验证和合并。
 
 ## 实现文件
 
-- `packages/rxdb-model/src/entity-list/list-view.ts` — 共享视图状态与派生逻辑。
-- `packages/rxdb-model/src/entity-list/list-view-settings.ts` — 共享 Popover 定位、拖拽及键盘交互。
-- `packages/rxdb-model-{angular,react,vue}/src/entity-list/` — 三端工具栏与列表接线。
-- `packages/rxdb-model/src/entity-table/` — 分组标题只读保护。
-- `packages/rxdb-model-{angular,react,vue}/src/entity-table/` — 单元格事件只读保护。
-- `packages/rxdb-model/src/__tests__/entity-list/list-view.spec.ts` — 核心配置与边界测试。
-- `packages/rxdb-model/src/__tests__/entity-list/list-view-settings.spec.ts` — 弹层边界、拖拽与取消、销毁清理测试。
-- `packages/rxdb-model-{angular,react,vue}/src/__tests__/entity-list/` — 三端真实组件交互回归。
-- `rxdb-admin-template/apps/react-e2e/src/list-view.spec.ts` — 真实表格、空值分组、分组后编辑与窄屏验收。
+- `packages/rx-model/src/entity-list/list-view.ts` — 共享视图状态与派生逻辑。
+- `packages/rx-model/src/entity-list/list-view-settings.ts` — 共享 Popover 定位、拖拽及键盘交互。
+- `packages/rx-model-{angular,react,vue}/src/entity-list/` — 三端工具栏与列表接线。
+- `packages/rx-model/src/entity-table/` — 分组标题只读保护。
+- `packages/rx-model-{angular,react,vue}/src/entity-table/` — 单元格事件只读保护。
+- `packages/rx-model/src/__tests__/entity-list/list-view.spec.ts` — 核心配置与边界测试。
+- `packages/rx-model/src/__tests__/entity-list/list-view-settings.spec.ts` — 弹层边界、拖拽与取消、销毁清理测试。
+- `packages/rx-model-{angular,react,vue}/src/__tests__/entity-list/` — 三端真实组件交互回归。
+- `rx-admin-template/apps/react-e2e/src/list-view.spec.ts` — 真实表格、空值分组、分组后编辑与窄屏验收。
 
 ## 验收证据
 
-- [共享视图断言](../../../packages/rxdb-model/src/__tests__/entity-list/list-view.spec.ts)与[配置交互断言](../../../packages/rxdb-model/src/__tests__/entity-list/list-view-settings.spec.ts)：排序、分组、弹层边界、拖拽取消与销毁清理。
-- [Angular](../../../packages/rxdb-model-angular/src/__tests__/entity-list/entity-list.real.spec.ts)、[React](../../../packages/rxdb-model-react/src/__tests__/entity-list/entity-list.real.spec.tsx)、[Vue](../../../packages/rxdb-model-vue/src/__tests__/entity-list/entity-list.real.spec.ts)：真实组件的字段显隐、方向键调序、重置、排序清除与实体切换；字段显隐不重查分页。
-- [工作台真实表格验收](../../../rxdb-admin-template/packages/collaboration/e2e/app/list-view.spec.ts)：拖拽、排序、空值分组、折叠与分组后编辑；桌面及窄屏弹层完整可见，Escape 关闭。
+- [共享视图断言](../../../packages/rx-model/src/__tests__/entity-list/list-view.spec.ts)与[配置交互断言](../../../packages/rx-model/src/__tests__/entity-list/list-view-settings.spec.ts)：排序、分组、弹层边界、拖拽取消与销毁清理。
+- [Angular](../../../packages/rx-model-angular/src/__tests__/entity-list/entity-list.real.spec.ts)、[React](../../../packages/rx-model-react/src/__tests__/entity-list/entity-list.real.spec.tsx)、[Vue](../../../packages/rx-model-vue/src/__tests__/entity-list/entity-list.real.spec.ts)：真实组件的字段显隐、方向键调序、重置、排序清除与实体切换；字段显隐不重查分页。
+- [工作台真实表格验收](../../../rx-admin-template/packages/collaboration/e2e/app/list-view.spec.ts)：拖拽、排序、空值分组、折叠与分组后编辑；桌面及窄屏弹层完整可见，Escape 关闭。
 
 配置只保存在当前组件会话中；页面刷新或切换实体会恢复默认值。分组计数只覆盖已加载记录。
 命名视图、配置持久化、多层分组及全量汇总仍需单独确定范围。
 
 ## References
 
-- [合入 PR #152](https://github.com/aiao-io/rxdb/pull/152)
+- [合入 PR #152](https://github.com/aiao-io/rx/pull/152)
 - [epic-010 模型驱动后台管理框架](../../epics/epic-010-model-driven-admin-framework.md)
 - [Teable 调研与后续决策依据](../../teable-research.md)

@@ -37,16 +37,16 @@ Electron SQLite、Electron PGlite 与 Tauri SQLite 的故事均将数据库导�
 
 浏览器侧连这条路都没有。仓库里唯一的数据库导出入口曾是 DevTools Settings 的数据库下载：它在 OPFS 里搜索 SQLite 文件直接热拷贝。
 [US-904](../future/US-904-devtools-native-storage-contract.md)（`Done`）把它作为不安全入口停用，browser / Electron / Tauri 的
-`settings` provider 对 `export` 恒回 `export_unsupported`（[`read-only-settings.ts`](../../../packages/rxdb-devtools/src/provider/read-only-settings.ts)），
+`settings` provider 对 `export` 恒回 `export_unsupported`（[`read-only-settings.ts`](../../../packages/rx-devtools/src/provider/read-only-settings.ts)），
 并在 Out of Scope 写明「可靠导出需要 adapter 参与阻止重连并生成一致快照，必须另立故事」——本故事就是那条故事。
 PGlite 自带的 `dumpDataDir()` / `loadDataDir` 在仓内也没有调用方，复验：
 `grep -rlE 'dumpDataDir|loadDataDir' packages/*/src apps/*/src --include='*.ts'` 无结果。
 
-本故事只认领数据库快照与恢复。`rxdb-plugin-storage` 管理的外置文件内容不属于数据库归档；
+本故事只认领数据库快照与恢复。`rx-plugin-storage` 管理的外置文件内容不属于数据库归档；
 调用方必须能识别该限制，不能在外置文件未备份时报告“完整应用备份成功”。
 
-加密库的认证域由 [`RxDBAdapterPGlite.#initEncryption()`](../../../packages/rxdb-adapter-pglite/src/RxDBAdapterPGlite.ts)
-传入 `rxdb.config.dbName`，[`buildAAD()`](../../../packages/rxdb-adapter-encrypted/src/envelope.ts)
+加密库的认证域由 [`AiaoRxAdapterPGlite.#initEncryption()`](../../../packages/rx-adapter-pglite/src/AiaoRxAdapterPGlite.ts)
+传入 `rx.config.dbName`，[`buildAAD()`](../../../packages/rx-adapter-encrypted/src/envelope.ts)
 将数据库认证域纳入认证数据。因此，移动存储位置与更改加密身份是不同操作，首版只支持前者。
 
 ## 交付阶段
@@ -78,7 +78,7 @@ AC#1～14 是公共契约，从阶段 A 起执行，后续每个新增支持组�
 - 覆盖或合并非空数据库、选择性恢复实体、JSON / CSV 导入导出。
 - 加密认证域更名、密钥轮换、恢复时解密再加密；密钥生命周期仍由 [US-803](../future/US-803-local-encryption.md) 管理。
 - 远端权威适配器（HTTP / Supabase）及实验性微信小程序适配器。
-- `rxdb-plugin-storage` 的外置文件本体、任意应用文件、整机 / 应用设置备份。
+- `rx-plugin-storage` 的外置文件本体、任意应用文件、整机 / 应用设置备份。
 - 损坏数据库的自动修复；损坏或不完整归档只允许拒绝，不得猜测性恢复。
 - 桌面任意路径授权、系统文件选择器和备份 UI；调用方提供受控的输入 / 输出流及目标位置。
 
@@ -117,11 +117,11 @@ AC#1～14 是公共契约，从阶段 A 起执行，后续每个新增支持组�
 
 ### 加密与兼容性
 
-加密库允许更换设备或物理存储位置，但必须保留原数据库认证域（当前为 `rxdb.config.dbName`）及实体身份。
-认证域写入归档元数据，并在恢复前匹配；不匹配时拒绝。保留 `rxdb_db_keyring` 的 salt、kid、KDF 标识、verifier 等非秘密元数据。
+加密库允许更换设备或物理存储位置，但必须保留原数据库认证域（当前为 `rx.config.dbName`）及实体身份。
+认证域写入归档元数据，并在恢复前匹配；不匹配时拒绝。保留 `rx_db_keyring` 的 salt、kid、KDF 标识、verifier 等非秘密元数据。
 备份和恢复不要求解锁，恢复库默认保持锁定；缺少或错误的密钥只导致解锁失败，不改变已恢复的密文。
 
-支持矩阵必须逐项列出 adapter 标识、源 / 目标存储后端、运行环境、引擎版本 / 必需扩展、RxDB 版本以及 system schema / change-codec 版本。
+支持矩阵必须逐项列出 adapter 标识、源 / 目标存储后端、运行环境、引擎版本 / 必需扩展、AiaoRX 版本以及 system schema / change-codec 版本。
 相同引擎或相同 adapter 族不自动代表兼容；首版只承诺矩阵中同一 adapter 的组合。
 归档记录格式版本、上述兼容性信息、schema 指纹、加密认证域（适用时）及完整性摘要。
 schema 指纹的规范化规则与必需元数据在 plan 阶段冻结；未知版本、缺失依赖或未声明的组合必须拒绝。
@@ -143,7 +143,7 @@ schema 指纹的规范化规则与必需元数据在 plan 阶段冻结；未知�
 |  11 | 公共 | 有效归档正在恢复到持久化目标                                              | 在数据写入、验证、持久化及对外可见的边界前后强制结束进程或 Worker，再用新实例打开目标                  | 只能得到完整且已验证的数据库，或可判别的未完成状态；未完成状态能安全清理并重新恢复；半恢复库不会被连接或自动初始化掩盖       |  ✅  |
 |  12 | 公共 | 同一目标存在竞争访问                                                      | 测试两次恢复并发，以及取得独占权前、恢复期间其他实例 / 标签页 / 窗口 / 进程发起连接                    | 同时最多一个操作拥有目标；竞争请求明确拒绝；独占覆盖空状态检查到完成或失败处理，不存在检查后被连接的窗口                     |  ✅  |
 |  13 | 公共 | 加密归档含原认证域及 keyring 非秘密元数据                                 | 分别恢复到同认证域的新位置，以及认证域不同的目标                                                       | 前者恢复后保持锁定并可用原密钥解锁，salt / kid / verifier 等完整保留；后者在写入目标库前拒绝，不尝试重新加密                 |  ✅  |
-|  14 | 公共 | 数据库启用 rxdb-plugin-storage 且引用外置文件                             | 请求备份，读取结果及归档元数据，再恢复数据库                                                           | API 结果和归档以可判别字段声明范围仅为数据库、外置文件未包含；文档说明文件须另行备份恢复；不报告完整应用备份成功             |  ✅  |
+|  14 | 公共 | 数据库启用 rx-plugin-storage 且引用外置文件                               | 请求备份，读取结果及归档元数据，再恢复数据库                                                           | API 结果和归档以可判别字段声明范围仅为数据库、外置文件未包含；文档说明文件须另行备份恢复；不报告完整应用备份成功             |  ✅  |
 |  15 |  A   | PGlite 的 memory / IndexedDB / OPFS-AHP 后端能力已逐项声明                | 对阶段承诺的源 / 目标组合运行公共契约；快照后关闭源实例，再从归档恢复                                  | 已支持组合全部通过，不依赖源实例、Worker 或原存储仍存在；未支持组合明确拒绝                                                  |  ✅  |
 |  16 |  B   | SQLite 使用 WAL，存在已提交但尚未 checkpoint 的数据及在途写入             | 创建并恢复快照，同时执行公共事务一致性契约                                                             | 保留快照边界前 WAL 中已提交的数据；不直接复制活动主文件而遗漏 WAL，不包含未提交数据                                          |  ✅  |
 |  17 |  B   | wa-sqlite、sqlite-wasm、sqlite、sqliteai 的能力矩阵已冻结                 | 四个 adapter 对承诺的组合运行公共契约及 SQLite 契约                                                    | 共享语义全部通过；差异由能力矩阵明确表达；跳过测试或返回不支持不能计为该组合通过                                             |  ✅  |
@@ -154,9 +154,9 @@ schema 指纹的规范化规则与必需元数据在 plan 阶段冻结；未知�
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-阶段 A 的验收记录（测试均在 `packages/rxdb-adapter-pglite/src/__tests__/backup/`，Chromium 真浏览器）：
+阶段 A 的验收记录（测试均在 `packages/rx-adapter-pglite/src/__tests__/backup/`，Chromium 真浏览器）：
 
-- AC#1：`backup-roundtrip.spec.ts` 覆盖 memory / IndexedDB 源与目标的四种组合；`rxdb_change` 逐行一致、索引 / 触发器 / 序列集合一致，
+- AC#1：`backup-roundtrip.spec.ts` 覆盖 memory / IndexedDB 源与目标的四种组合；`rx_change` 逐行一致、索引 / 触发器 / 序列集合一致，
   恢复后唯一约束、`ON DELETE SET NULL` 与新变更的序号接续都经过验证，IndexedDB 目标断开后以新实例重开，内存目标以两个独立实例恢复同一归档。
   同步类型为 None 的库没有远端可推拉，「适用的同步操作」落到同步依赖的本地变更历史；PGlite 未启用搜索插件，没有搜索对象可验。
 - AC#2：种子数据含 bigint 边界、70 KB 二进制、日期、JSON 与空值，恢复后按 JavaScript 类型逐字段比较。
@@ -176,15 +176,15 @@ schema 指纹的规范化规则与必需元数据在 plan 阶段冻结；未知�
 - AC#11：`backup-interrupt.spec.ts` 在真实 module Worker 里恢复，到达 `streaming` / `marker-written` / `files-written` / `verified` /
   `persisted` / `returned` 后由主线程 `terminate()`，再以新实例检查状态、清理并重新恢复；「提交之后、关闭落盘完成之前」被杀的
   中间态以「部分文件 + 标记」构造，同样报 `restore_incomplete` 并可清理。
-- AC#12：竞争实例以同页面的第二个 RxDB 实例代表。独占依赖 Web Locks 与 IndexedDB 标记，两者都按 origin 生效，与请求来自哪个
+- AC#12：竞争实例以同页面的第二个 AiaoRX 实例代表。独占依赖 Web Locks 与 IndexedDB 标记，两者都按 origin 生效，与请求来自哪个
   标签页无关；浏览器里没有跨进程访问同一 IndexedDB 的路径。
 - AC#14（保留已由阶段 C 关闭）：`scope: { database: 'included', externalFiles: 'excluded' }` 是库级常量，写入结果与 manifest 并在往返测试中断言；
-  README 与 `RxDBBackupResult` 的 TSDoc 说明外置文件须另行备份。没有在启用 `rxdb-plugin-storage` 的库上实跑一遍。
+  README 与 `AiaoRxBackupResult` 的 TSDoc 说明外置文件须另行备份。没有在启用 `rx-plugin-storage` 的库上实跑一遍。
 
-阶段 B 的验收记录（公共契约写成 `packages/rxdb-adapter-sqlite-core/src/__tests__/shared-backup-*.suite.ts` 五个共享套件，
+阶段 B 的验收记录（公共契约写成 `packages/rx-adapter-sqlite-core/src/__tests__/shared-backup-*.suite.ts` 五个共享套件，
 四个 adapter 各自的 `src/__tests__/backup/*-backup.spec.ts` 与 sqlite-core 自己的 memdb 后端逐一接入，Chromium 真浏览器）：
 
-- AC#1～8、10～13：与阶段 A 同一组断言搬进共享套件——内存 / 持久化四种源目标组合、`rxdb_change` 逐行一致、
+- AC#1～8、10～13：与阶段 A 同一组断言搬进共享套件——内存 / 持久化四种源目标组合、`rx_change` 逐行一致、
   索引 / 触发器 / 视图 / FTS5 虚表及 `sqlite_sequence` 与 `user_version` 对象清单一致、恢复后唯一约束与 `ON DELETE SET NULL`、
   变更序号接续、持久化目标断开重开；兼容判定、损坏归档、空目标、能力拒绝、取消与 I/O 故障、`storage_full`、`cleanup_pending`、
   强杀恢复（真实 module Worker 在 `streaming` / `marker-written` / `rows-written` / `verified` / `persisted` / `returned` 被 `terminate()`）、
@@ -218,10 +218,10 @@ schema 指纹的规范化规则与必需元数据在 plan 阶段冻结；未知�
   恢复用一条连接写库、释放后 `connect()` 在同一个 Worker 上再开一条。
 
 阶段 C 的验收记录。SQLite 的两个桌面 host 原样接入阶段 B 的共享套件：Electron `node:sqlite` host 起在子进程里
-（`packages/rxdb-adapter-electron/src/__tests__/backup/electron-sqlite-backup.spec.ts`），Tauri 用真实的 Rust stdio host
-（`packages/rxdb-adapter-tauri/conformance/tauri-sqlite-backup.spec.ts`）；共享套件新增 `shared-backup-channel.suite.ts`（AC#21）
+（`packages/rx-adapter-electron/src/__tests__/backup/electron-sqlite-backup.spec.ts`），Tauri 用真实的 Rust stdio host
+（`packages/rx-adapter-tauri/conformance/tauri-sqlite-backup.spec.ts`）；共享套件新增 `shared-backup-channel.suite.ts`（AC#21）
 与 `shared-backup-memory.suite.ts`（AC#9），只在提供 `foreignHost` / `channelHost` 的桌面 harness 上跑。Electron PGlite host 的
-用例在 `packages/rxdb-adapter-electron/src/__tests__/backup/electron-pglite-*.spec.ts` 与 `electron-pglite-host-backup.spec.ts`，
+用例在 `packages/rx-adapter-electron/src/__tests__/backup/electron-pglite-*.spec.ts` 与 `electron-pglite-host-backup.spec.ts`，
 与浏览器侧逐条对齐：
 
 - AC#1～8、10～13：两个 SQLite host 跑完整套共享断言；PGlite host 分在 `electron-pglite-restore.spec.ts`（往返，源 host 备份完连根目录
@@ -230,25 +230,25 @@ schema 指纹的规范化规则与必需元数据在 plan 阶段冻结；未知�
 - AC#9：每档库在新起的 host 进程里先空闲打开读一次峰值常驻内存作基线，再跑备份或恢复读第二次，差值计入引擎页缓存、原生与 JS 分配、
   待回收垃圾与 IPC 缓冲；renderer 一侧按块采样 GC 后仍存活的内存。库 24 / 96 MiB 两档，断言增量低于冻结预算，且大档比小档多出的增量
   不到库增量的一半。SQLite 两个 host 共用 `shared-backup-memory.suite.ts`；PGlite 见 `electron-pglite-backup-memory.spec.ts`。
-  内存用例在 vitest 的独立 project 里文件串行、排在其余用例之后（`packages/rxdb-adapter-electron/vite.config.mts`）：
+  内存用例在 vitest 的独立 project 里文件串行、排在其余用例之后（`packages/rx-adapter-electron/vite.config.mts`）：
   与别的文件并行时系统内存压力会改变 RSS 的回收时机，读数不可复现。
-- AC#14：`packages/rxdb-plugin-storage/src/__tests__/database-backup-scope.spec.ts` 在真实的桌面组合上跑（`RxDBAdapterElectron` →
-  `node:sqlite` host，文件经桌面文件 host 落在同一工作区的 `rxdb-files/`）：备份结果与 manifest 的 `scope` 声明外置文件未包含，
+- AC#14：`packages/rx-plugin-storage/src/__tests__/database-backup-scope.spec.ts` 在真实的桌面组合上跑（`AiaoRxAdapterElectron` →
+  `node:sqlite` host，文件经桌面文件 host 落在同一工作区的 `rx-files/`）：备份结果与 manifest 的 `scope` 声明外置文件未包含，
   归档条目里没有文件内容，恢复到新位置后库里的引用还在、文件本体不在。三个 adapter 的 README 写明文件须另行备份。
 - AC#16：两个 SQLite host 都以 WAL 打开库文件，共享套件的「关掉自动 checkpoint、提交、备份、确认日志里仍有帧」在桌面上实跑，
   另有跨进程用例：别的进程在 WAL 里提交的数据进归档，它开着的事务不进（`shared-backup-concurrency.suite.ts`）。PGlite host 在
   读快照期间于本会话唯一的连接上挂一个空事务并先 `CHECKPOINT`，边界前已提交的 WAL 都已落进数据文件（`electron-pglite-host-backup.spec.ts`）。
-- AC#18：`apps/dev-rxdb-electron-e2e/src/backup-restore.spec.ts`（SQLite 与 PGlite 各一轮）与
-  `apps/dev-rxdb-tauri-e2e/src/desktop-backup-restore.spec.ts` 驱动打包产物：源位置连接（启动计数 1）并经公共契约流式备份 → 进程正常退出 →
+- AC#18：`apps/dev-rx-electron-e2e/src/backup-restore.spec.ts`（SQLite 与 PGlite 各一轮）与
+  `apps/dev-rx-tauri-e2e/src/desktop-backup-restore.spec.ts` 驱动打包产物：源位置连接（启动计数 1）并经公共契约流式备份 → 进程正常退出 →
   删掉整个源数据目录 → 在新建的空目录以 restore 模式启动、恢复、连接（计数 2）→ 普通模式再启动一次（计数 3）。计数只可能从归档里接上。
-  两个示例应用的探针只在对应环境变量打开时挂出（`apps/dev-rxdb-electron/src/app/backup-probe.ts`、`apps/dev-rxdb-tauri/src/app/backup-probe.ts`）；
+  两个示例应用的探针只在对应环境变量打开时挂出（`apps/dev-rx-electron/src/app/backup-probe.ts`、`apps/dev-rx-tauri/src/app/backup-probe.ts`）；
   Tauri 的归档由 Rust 自检命令逐块追加到应用数据目录之外的文件，已存在时在建窗之前以配置错误码退出。macOS arm64 本机通过。
 - AC#19：成功、失败与取消都断言源库照常读写、host 上不留快照 / 事务 / 目录锁：SQLite 走共享套件的失败与跨进程用例；PGlite 见
   `desktop-pglite-client-backup.spec.ts`（消费方提前结束时 host 侧快照也结束；读完却结束不了快照时不返回成功）、
   `electron-pglite-host-backup.spec.ts`（读取中途文件消失报 `file_not_found` 且快照自动结束；中止时删不掉半个目录报 `cleanup_pending`）
   与 `electron-pglite-transport.spec.ts`。
-- AC#20：两个 e2e spec 各带一组「跨 OS 恢复其他平台的归档」用例，由 `RXDB_BACKUP_IMPORT_DIR` 打开。`release-desktop.yml` 里
-  electron-smoke / tauri-smoke 设 `RXDB_BACKUP_EXPORT_DIR`，把本平台的归档（`<平台>-<adapter>.rxdb-backup`）与打包产物上传；
+- AC#20：两个 e2e spec 各带一组「跨 OS 恢复其他平台的归档」用例，由 `RX_BACKUP_IMPORT_DIR` 打开。`release-desktop.yml` 里
+  electron-smoke / tauri-smoke 设 `RX_BACKUP_EXPORT_DIR`，把本平台的归档（`<平台>-<adapter>.rx-backup`）与打包产物上传；
   `backup-cross-os` 在三个平台上取回本平台产物与全部归档，恢复其余两个平台产出的每一份（Electron 2 后端 × 2 + Tauri × 2），缺一份即红，
   并挂进 `desktop-gate`。三个平台各恢复另外两个平台的 6 份归档（Electron 两个后端各 2 份、Tauri 2 份），共 18 条全部通过，
   恢复后启动计数接上 2、3；本平台的备份 → 删源目录 → 恢复 → 重启（AC#18）在三个平台的 smoke 里同样通过。
@@ -262,7 +262,7 @@ schema 指纹的规范化规则与必需元数据在 plan 阶段冻结；未知�
 
 阶段 A 的方案冻结前必须完成以下验证；不能仅凭原生 API 名称推定能力满足需求：
 
-- **PGlite 内存与一致性**：当前 [PGlite 依赖声明](../../../packages/rxdb-adapter-pglite/package.json)为 `^0.5.8`。
+- **PGlite 内存与一致性**：当前 [PGlite 依赖声明](../../../packages/rx-adapter-pglite/package.json)为 `^0.5.8`。
   本地安装的 0.5.8 中，`dumpDataDir()` 返回完整 `File / Blob`；其 `tarUtils.createTarball()` 汇集目录文件后组装 tar，
   `loadTar()` 通过 `file.arrayBuffer()` 读取完整输入。可在安装包 `dist/*.js.map` 的 `sourcesContent` 中定位这些符号复验。
   必须验证满足公共契约的快照与恢复路径，不能把原生返回值包装为流后宣称有界内存。
@@ -278,17 +278,17 @@ schema 指纹的规范化规则与必需元数据在 plan 阶段冻结；未知�
 - **不用 `dumpDataDir()` / `loadDataDir`**：两者整份驻留内存（见上）。快照由 `PGliteClient.snapshotDataDir()` 在同时持有
   PGlite 查询锁与事务锁时先 `CHECKPOINT`，再逐文件读 Emscripten 文件系统；运行期文件 `postmaster.pid` / `postmaster.opts` /
   `pg_internal.init` 不入档。Worker / OPFS-AHP / 桌面代理客户端拿不到文件系统，报 `unsupported_combination`。
-- **归档容器**（`@aiao/rxdb` 核心，供阶段 B / C 复用）：8 字节魔数 `RXDBBAK\x01`，其后是 `类型(1) + 长度(4, BE) + 载荷` 的帧序列：
-  manifest → 每个条目一个条目头帧加若干数据帧 → 结束标记。数据帧不超过 `RXDB_BACKUP_CHUNK_SIZE`（64 KiB），JSON 帧不超过 64 KiB；
+- **归档容器**（`@aiao/rx` 核心，供阶段 B / C 复用）：8 字节魔数 `RXDBBAK\x01`，其后是 `类型(1) + 长度(4, BE) + 载荷` 的帧序列：
+  manifest → 每个条目一个条目头帧加若干数据帧 → 结束标记。数据帧不超过 `RX_BACKUP_CHUNK_SIZE`（64 KiB），JSON 帧不超过 64 KiB；
   读取方拒绝超限帧。结束标记记录条目数、文件字节数，以及此前全部归档字节的 SHA-256。
 - **manifest 与兼容性**：`format` / `formatVersion`、`scope`、adapter（名称、引擎、完整引擎版本、引擎数据兼容键、扩展、源存储）、
-  RxDB 版本、system schema 版本、change-codec 版本、schema 指纹、加密认证域。比较项为 adapter 名、引擎、兼容键、两个内部版本、
-  schema 指纹，扩展只要求目标提供归档用到的全部；RxDB 版本、完整引擎版本、源存储与创建时间只记录不比较。
+  AiaoRX 版本、system schema 版本、change-codec 版本、schema 指纹、加密认证域。比较项为 adapter 名、引擎、兼容键、两个内部版本、
+  schema 指纹，扩展只要求目标提供归档用到的全部；AiaoRX 版本、完整引擎版本、源存储与创建时间只记录不比较。
 - **schema 指纹**：用户实体的 `namespace` / `name` / `tableName` / `extends` / 属性 / 计算属性 / 关系 / 索引等存储相关字段，
   经规范化 JSON（键按码点排序、丢弃展示文案、bigint / 日期 / 二进制带类型标签）后 SHA-256，与实体声明顺序无关；系统实体不参与。
 - **成功提交边界**：备份在输出端 `close()` resolve 后才返回；恢复到内存目标时返回一个只能被指定库领取一次的句柄，
   恢复到 IndexedDB 目标时，验证通过之前 `RestoreIdbFs` 不落盘，提交点是 `pg.close()` 里唯一一次被等待的完整落盘。
-- **独占与中断**：Web Locks `rxdb-pglite-storage:<storageKey>` 覆盖空状态检查到失败处理结束；IndexedDB 库 `rxdb-pglite-restore`
+- **独占与中断**：Web Locks `rx-pglite-storage:<storageKey>` 覆盖空状态检查到失败处理结束；IndexedDB 库 `rx-pglite-restore`
   里的持久标记在写目标前落下、成功后删除。标记存在时连接与恢复都报 `restore_incomplete`，`cleanupIncompletePGliteRestore()` 先删数据
   再删标记。
 - **资源预算**：在途数据不超过两帧；锁等待默认 30 s（`lockTimeoutMs`），在同一 adapter 的事务回调里调用备份会等待自己，靠这个上限脱困。
@@ -303,7 +303,7 @@ schema 指纹的规范化规则与必需元数据在 plan 阶段冻结；未知�
 - **兼容键**：引擎 `sqlite`、兼容键 `sqlite-3`（逻辑转储只按大版本判定），归档用到的虚表模块逐项要求目标提供。
 - **空目标**：对象清单（`sqlite_schema` 里除 `sqlite_*` 以外的 `type:name`）等于客户端 `describeBlankDatabase()` 描述的新建空库，
   且不为空时连结构与全部行也一致。恢复事务里先删掉这些引擎对象，再按归档重建，引擎表里的用户数据随之往返。
-- **原子性与中断**：持久化目标在 Web Lock `rxdb-sqlite-storage:<storageKey>` 内先单独提交标记表 `rxdb$restore_in_progress`，
+- **原子性与中断**：持久化目标在 Web Lock `rx-sqlite-storage:<storageKey>` 内先单独提交标记表 `rx$restore_in_progress`，
   再在一个事务里写结构与行、核对行数 / 系统表水位 / 对象清单后提交，最后删标记。标记存在时连接与恢复都报 `restore_incomplete`，
   `adapter.cleanupIncompleteRestore()` 删掉全部对象（引擎对象在下一次连接时重建）再删标记。内存目标恢复在当前连接上，
   由下一次 `connect()` 接管。恢复期间变更事件被静音，不产生业务变更历史。
@@ -313,7 +313,7 @@ schema 指纹的规范化规则与必需元数据在 plan 阶段冻结；未知�
 
 ### 阶段 C 冻结结论
 
-- **SQLite host 复用阶段 B 的逻辑转储**：renderer 侧的 `RxDBAdapterSqliteBase` 经桌面协议 v2 在 host 上执行同一套只读事务与分页 SQL，
+- **SQLite host 复用阶段 B 的逻辑转储**：renderer 侧的 `AiaoRxAdapterSqliteBase` 经桌面协议 v2 在 host 上执行同一套只读事务与分页 SQL，
   恢复前先由 `connectDesktopRestoreTarget` 让本连接取得 SQLite 的文件级独占锁，持有到恢复完成或失败清理结束。协议 v2 为恢复新增 `mute`；
   通道失败在恢复中归为 `io_error`，不与归档损坏混淆。Electron host 开着 defensive，含虚表的库备份与恢复都报 `unsupported_combination`；
   Tauri 的 Rust host 不开，FTS5 照常往返。
@@ -332,7 +332,7 @@ schema 指纹的规范化规则与必需元数据在 plan 阶段冻结；未知�
   PGlite 探针是一个完整的内存 PGlite 实例，关掉之后 WASM 堆何时还给操作系统取决于 GC 与内核，与操作是否叠在一起不确定，
   所以操作本身在探针被桩掉的 host 上量，探针单独量；最坏情况按两者之和计（备份 1536、恢复 1792）。
 
-- **支持矩阵（阶段 C）**：只承诺同一 adapter、同一 RxDB 版本线的组合：system schema / change-codec 版本取 `RXDB_SYSTEM_SCHEMA_VERSION` / `RXDB_CHANGE_CODEC_VERSION` 的当前值（manifest 按相等比较，低版本客户端产出的归档恢复时报 `incompatible_archive`，见 [`backup-manifest.ts`](../../../packages/rxdb/src/backup/backup-manifest.ts) 的 `assertRxDBBackupCompatible`），归档格式 1、桌面协议 2（`DESKTOP_HOST_PROTOCOL_VERSION`）。
+- **支持矩阵（阶段 C）**：只承诺同一 adapter、同一 AiaoRX 版本线的组合：system schema / change-codec 版本取 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION` 的当前值（manifest 按相等比较，低版本客户端产出的归档恢复时报 `incompatible_archive`，见 [`backup-manifest.ts`](../../../packages/rx/src/backup/backup-manifest.ts) 的 `assertAiaoRxBackupCompatible`），归档格式 1、桌面协议 2（`DESKTOP_HOST_PROTOCOL_VERSION`）。
 
   | adapter           | 源 / 目标存储                | 运行环境                                   | 引擎 / 必需扩展                                          | 跨 OS                                     |
   | ----------------- | ---------------------------- | ------------------------------------------ | -------------------------------------------------------- | ----------------------------------------- |
@@ -343,21 +343,21 @@ schema 指纹的规范化规则与必需元数据在 plan 阶段冻结；未知�
   内存目标、Electron 的虚表库、没有开 `backup` 的 PGlite host、以及协议版本不一致的 renderer / host 组合明确拒绝。
   SQLite 引擎低于 3.43 时分页探测用的 `octet_length()` 不存在，备份以 `io_error` 失败，不产出归档。
 
-备份必须保留数据库内部状态，不能仅用 `findAll()` 导出实体后重建；否则会丢失 `rxdb_change` 等历史与同步语义。
-加密元数据结构以 [`KeyringRow`](../../../packages/rxdb-adapter-encrypted/src/keyring-storage.ts) 为依据，归档不导出 keyring secret。
+备份必须保留数据库内部状态，不能仅用 `findAll()` 导出实体后重建；否则会丢失 `rx_change` 等历史与同步语义。
+加密元数据结构以 [`KeyringRow`](../../../packages/rx-adapter-encrypted/src/keyring-storage.ts) 为依据，归档不导出 keyring secret。
 新增公开 API 时同步 TSDoc、API baseline、类型兼容测试与覆盖率；核心包覆盖率按 90% 门槛，其他包按 80% 门槛。
 
 ## 实现文件
 
-| 阶段 | 路径                                                                                                                                         | 职责                                                       |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| A    | `packages/rxdb-adapter-pglite/`                                                                                                              | PGlite 快照、恢复、目标生命周期与公共契约首批验证          |
-| B    | `packages/rxdb-adapter-sqlite-core/`                                                                                                         | SQLite 共享快照契约与测试套件                              |
-| B    | `packages/rxdb-adapter-wa-sqlite/`、`packages/rxdb-adapter-sqlite-wasm/`、`packages/rxdb-adapter-sqlite/`、`packages/rxdb-adapter-sqliteai/` | 后端接入、能力声明及独占 / 原子恢复实现                    |
-| C    | `packages/rxdb-adapter-electron/`、`packages/rxdb-adapter-tauri/`                                                                            | host 快照、恢复、流传输及中断清理                          |
-| C    | `packages/rxdb-adapter-sqlite-core/src/desktop/`、`apps/dev-rxdb-electron-e2e/`、`apps/dev-rxdb-tauri-e2e/`                                  | 桌面协议与 packaged smoke                                  |
-| C    | `.github/workflows/release-desktop.yml`                                                                                                      | 三 OS packaged smoke 与跨 OS 恢复（`backup-cross-os`）     |
-| 横切 | `requirements/api-baseline/`、`packages/rxdb-adapter-*/src/__tests__/`                                                                       | API 基线、公共契约与兼容矩阵验证；契约实现位置在 plan 冻结 |
+| 阶段 | 路径                                                                                                                                 | 职责                                                       |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| A    | `packages/rx-adapter-pglite/`                                                                                                        | PGlite 快照、恢复、目标生命周期与公共契约首批验证          |
+| B    | `packages/rx-adapter-sqlite-core/`                                                                                                   | SQLite 共享快照契约与测试套件                              |
+| B    | `packages/rx-adapter-wa-sqlite/`、`packages/rx-adapter-sqlite-wasm/`、`packages/rx-adapter-sqlite/`、`packages/rx-adapter-sqliteai/` | 后端接入、能力声明及独占 / 原子恢复实现                    |
+| C    | `packages/rx-adapter-electron/`、`packages/rx-adapter-tauri/`                                                                        | host 快照、恢复、流传输及中断清理                          |
+| C    | `packages/rx-adapter-sqlite-core/src/desktop/`、`apps/dev-rx-electron-e2e/`、`apps/dev-rx-tauri-e2e/`                                | 桌面协议与 packaged smoke                                  |
+| C    | `.github/workflows/release-desktop.yml`                                                                                              | 三 OS packaged smoke 与跨 OS 恢复（`backup-cross-os`）     |
+| 横切 | `requirements/api-baseline/`、`packages/rx-adapter-*/src/__tests__/`                                                                 | API 基线、公共契约与兼容矩阵验证；契约实现位置在 plan 冻结 |
 
 ## References
 

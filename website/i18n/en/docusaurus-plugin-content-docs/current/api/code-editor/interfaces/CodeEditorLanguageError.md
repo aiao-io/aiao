@@ -1,8 +1,8 @@
 # CodeEditorLanguageError
 
-Defined in: [language-error.ts:31](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/language-error.ts#L31)
+Defined in: [code-editor/src/language-error.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/language-error.ts#L31)
 
-Structured description of a language failure.
+一次语言失败的结构化描述。
 
 ## Properties
 
@@ -12,9 +12,9 @@ Structured description of a language failure.
 readonly cause: unknown;
 ```
 
-Defined in: [language-error.ts:39](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/language-error.ts#L39)
+Defined in: [code-editor/src/language-error.ts:39](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/language-error.ts#L39)
 
-The loader's rejection value (any type) for `load-failed`; `undefined` for `not-found`.
+`load-failed` 时为 loader 的 rejection 值（任意类型）；`not-found` 时为 `undefined`。
 
 ---
 
@@ -24,9 +24,9 @@ The loader's rejection value (any type) for `load-failed`; `undefined` for `not-
 readonly kind: CodeEditorLanguageErrorKind;
 ```
 
-Defined in: [language-error.ts:33](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/language-error.ts#L33)
+Defined in: [code-editor/src/language-error.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/language-error.ts#L33)
 
-Failure category; see [CodeEditorLanguageErrorKind](../type-aliases/CodeEditorLanguageErrorKind.md).
+失败类别，见 [CodeEditorLanguageErrorKind](/api/code-editor/type-aliases/CodeEditorLanguageErrorKind.md)。
 
 ---
 
@@ -36,9 +36,9 @@ Failure category; see [CodeEditorLanguageErrorKind](../type-aliases/CodeEditorLa
 readonly language: string;
 ```
 
-Defined in: [language-error.ts:35](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/language-error.ts#L35)
+Defined in: [code-editor/src/language-error.ts:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/language-error.ts#L35)
 
-The language name that triggered the failure, with case preserved so it can be shown to users directly.
+触发失败的语言名，原样保留大小写以便直接回显给用户。
 
 ---
 
@@ -48,6 +48,6 @@ The language name that triggered the failure, with case preserved so it can be s
 readonly message: string;
 ```
 
-Defined in: [language-error.ts:37](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/language-error.ts#L37)
+Defined in: [code-editor/src/language-error.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/language-error.ts#L37)
 
-Stable readable description, same wording across all three frameworks; not meant to be shown to end users directly — for logs and debugging only.
+稳定的可读描述，三端同文案；不适合直接展示给终端用户，仅供日志与调试。

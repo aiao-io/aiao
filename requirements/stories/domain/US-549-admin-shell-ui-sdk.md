@@ -6,7 +6,7 @@ priority: Medium
 epic: epic-010-model-driven-admin-framework
 created: 2026-12-11
 updated: 2026-12-11
-tags: [domain, admin-framework, rxdb-admin, ui-sdk, menu, dialog, drawer, command, tri-framework]
+tags: [domain, admin-framework, rx-admin, ui-sdk, menu, dialog, drawer, command, tri-framework]
 ---
 
 # 用户故事：Admin 外壳换成 ui-sdk
@@ -56,18 +56,18 @@ tags: [domain, admin-framework, rxdb-admin, ui-sdk, menu, dialog, drawer, comman
 | 4   | 三端，锁屏                                     | 锁定；Esc；输入错误与正确的密码；设置密码；忘记密码并重置                             | 模态层遮住界面，Esc 与点背景都不关；错误提示用 `role=alert`；解锁后收起；未设置密码先要求设置；重置前有确认；密码框有显示 / 隐藏开关，名称与 `aria-pressed` 随状态 | ✅   |
 | 5   | 三端，命令面板                                 | 快捷键打开，输入、方向键、回车、Esc；输入法组合中按回车                               | 模型仍是筛选与分组的唯一来源；方向键高亮并循环，回车执行高亮项，组合输入中的回车不执行，Esc 关闭；空、加载中、部分来源失败各有提示；`admin-palette*` 标识不变      | ✅   |
 | 6   | 三端，偏好抽屉                                 | 打开抽屉；改下拉、取色、开关、文本与数字；窄屏下打开                                  | 宽屏停靠面板，窄屏是 ui-sdk Drawer（模态，Esc 与点背景关闭）；页签方向键切换；下拉用 Select，取色用 ColorPicker，开关用 Switch；`pref-*` 标识不变                  | ✅   |
-| 7   | 三端各一套同名同断言的组件用例                 | 跑 `rxdb-admin-{react,angular,vue}` 的 test、lint、typecheck、build                   | 全部通过，覆盖率阈值满足；三端不再有 `<dialog>` 同步代码，源码里剩下的原生控件只有 Out of Scope 列出的                                                             | ✅   |
+| 7   | 三端各一套同名同断言的组件用例                 | 跑 `rx-admin-{react,angular,vue}` 的 test、lint、typecheck、build                     | 全部通过，覆盖率阈值满足；三端不再有 `<dialog>` 同步代码，源码里剩下的原生控件只有 Out of Scope 列出的                                                             | ✅   |
 | 8   | 三端演示应用，完整栈（OTP 登录、协作命令服务） | 复跑 `admin-shell.spec.ts`、`admin-shell.a11y.spec.ts` 与偏好、锁屏、命令面板相关用例 | 全部通过；axe 对锁屏、命令面板、抽屉、打开的菜单零违规；开关改为 `role=switch` 后 Angular / Vue 的 `check()` / `uncheck()` 用例仍通过                              | ⚠️   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
 验收证据：
 
-- AC#1、AC#2、AC#3：三端 `rxdb-admin-{react,angular,vue}/src/__tests__/widgets-context.spec.*` 与 `tabbar.spec.*`（先打开触发按钮再在文档里取 `menuitemradio`，停用项取 `aria-disabled`，键盘用例看 `data-highlighted`，另有悬空 `aria-labelledby` 守卫）。复验：`pnpm nx test rxdb-admin-react`、`pnpm nx test rxdb-admin-angular`、`pnpm nx test rxdb-admin-vue`。
+- AC#1、AC#2、AC#3：三端 `rx-admin-{react,angular,vue}/src/__tests__/widgets-context.spec.*` 与 `tabbar.spec.*`（先打开触发按钮再在文档里取 `menuitemradio`，停用项取 `aria-disabled`，键盘用例看 `data-highlighted`，另有悬空 `aria-labelledby` 守卫）。复验：`pnpm nx test rx-admin-react`、`pnpm nx test rx-admin-angular`、`pnpm nx test rx-admin-vue`。
 - AC#4、AC#5：三端 `palette-lock.spec.*`。
 - AC#6：三端 `preferences-drawer.spec.*`。
-- AC#7：`pnpm nx run-many -t lint typecheck build --projects=rxdb-admin,rxdb-admin-react,rxdb-admin-angular,rxdb-admin-vue --parallel=1`。
-- AC#8：还没有证据。外壳在 OTP 登录与协作命令服务之后，本次只起了前端，过不了登录页；happy-dom 也证明不了菜单打开时的初始焦点、弹层定位、抽屉动画与锁屏遮罩的实际外观。`rxdb-admin-template/packages/collaboration/e2e/app/admin-shell.spec.ts`、`admin-shell.a11y.spec.ts`、`shell/preferences-dock.spec.ts` 已按新 DOM 改写（移动端抽屉改看 `role=dialog`），但没有跑过。
+- AC#7：`pnpm nx run-many -t lint typecheck build --projects=rx-admin,rx-admin-react,rx-admin-angular,rx-admin-vue --parallel=1`。
+- AC#8：还没有证据。外壳在 OTP 登录与协作命令服务之后，本次只起了前端，过不了登录页；happy-dom 也证明不了菜单打开时的初始焦点、弹层定位、抽屉动画与锁屏遮罩的实际外观。`rx-admin-template/packages/collaboration/e2e/app/admin-shell.spec.ts`、`admin-shell.a11y.spec.ts`、`shell/preferences-dock.spec.ts` 已按新 DOM 改写（移动端抽屉改看 `role=dialog`），但没有跑过。
 
 ## 技术笔记
 
@@ -78,8 +78,8 @@ tags: [domain, admin-framework, rxdb-admin, ui-sdk, menu, dialog, drawer, comman
 
 ## 实现文件
 
-- `packages/rxdb-admin-{react,angular,vue}/src/` — 外壳三端实现（`widgets/`、`tabbar/`、`lock/`、`palette/`、`preferences/`、`menu-styles.ts`）。
-- `packages/rxdb-admin/admin.css` — 删除不再被引用的样式，新增模态层与抽屉的共用样式。
+- `packages/rx-admin-{react,angular,vue}/src/` — 外壳三端实现（`widgets/`、`tabbar/`、`lock/`、`palette/`、`preferences/`、`menu-styles.ts`）。
+- `packages/rx-admin/admin.css` — 删除不再被引用的样式，新增模态层与抽屉的共用样式。
 
 ## References
 

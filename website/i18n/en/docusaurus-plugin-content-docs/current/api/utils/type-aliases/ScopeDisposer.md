@@ -4,11 +4,12 @@
 type ScopeDisposer = () => void | Promise<void>;
 ```
 
-Defined in: [packages/utils/src/lifecycle/lifecycle-scope.interface.ts:7](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/lifecycle/lifecycle-scope.interface.ts#L7)
+Defined in: [utils/src/lifecycle/lifecycle-scope.interface.ts:7](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.interface.ts#L7)
 
-A handle that undoes one registration.
+撤销一次登记的句柄。
 
-May return a `Promise`; [LifecycleScope.dispose](../classes/LifecycleScope.md#dispose) **serially** waits for it to settle before running the next one; repeated calls are no-ops — after the first call the entry has already been removed from the scope's list.
+可以返回 `Promise`，[LifecycleScope.dispose](/api/utils/classes/LifecycleScope.md#dispose) 会**串行**等待它结算之后才执行下一个；
+重复调用是空操作——第一次调用之后该条目已从作用域清单摘除。
 
 ## Returns
 

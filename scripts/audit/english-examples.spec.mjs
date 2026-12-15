@@ -32,11 +32,11 @@ test('英文入门文档和核心与首批适配器包 README 的示例符合工
   const fixture = write(
     'context.d.ts',
     `
-    declare const database: import('@aiao/rxdb').RxDB;
-    declare const rxdb: typeof database;
-    declare const runtime: import('@aiao/rxdb-i18n').I18n;
-    declare const metadata: import('@aiao/rxdb').EntityMetadata;
-    declare const catalogs: import('@aiao/rxdb-i18n').MessageCatalog[];
+    declare const database: import('@aiao/rx').AiaoRx;
+    declare const rx: typeof database;
+    declare const runtime: import('@aiao/rx-i18n').I18n;
+    declare const metadata: import('@aiao/rx').EntityMetadata;
+    declare const catalogs: import('@aiao/rx-i18n').MessageCatalog[];
     declare const Todo: typeof import('./getting-started').Todo;
     type Todo = InstanceType<typeof Todo>;
     declare const defineProps: typeof import('vue').defineProps;
@@ -45,10 +45,10 @@ test('英文入门文档和核心与首批适配器包 README 的示例符合工
     declare function TodoList(): import('react').ReactElement;
   `
   );
-  write('database.ts', "export declare const database: import('@aiao/rxdb').RxDB;");
+  write('database.ts', "export declare const database: import('@aiao/rx').AiaoRx;");
   const complete = [
     ['README.md', 'root'],
-    ['packages/rxdb/README.md', 'core'],
+    ['packages/rx/README.md', 'core'],
     [`${guides}/getting-started/README.md`, 'getting-started']
   ];
   const files = [fixture, ...complete.map(([path, name]) => write(`${name}.ts`, examples(path).join('\n')))];
@@ -61,7 +61,7 @@ test('英文入门文档和核心与首批适配器包 README 的示例符合工
       'adapter-pglite',
       ...frameworks,
       ...frameworks.map(name => `i18n-${name}`)
-    ].map(name => `packages/rxdb-${name}/README.md`),
+    ].map(name => `packages/rx-${name}/README.md`),
     `${guides}/getting-started/install.md`,
     `${guides}/i18n/README.md`,
     `${guides}/plugins/authoring.md`,
@@ -117,7 +117,7 @@ test('英文安装指南复制适配器实际依赖的 WASM 文件', t => {
   writeFileSync(script, snippet[1]);
   execFileSync(process.execPath, [script], { cwd: app });
 
-  const fromAdapter = createRequire(join(root, 'packages/rxdb-adapter-wa-sqlite/package.json'));
+  const fromAdapter = createRequire(join(root, 'packages/rx-adapter-wa-sqlite/package.json'));
   const expected = readFileSync(fromAdapter.resolve('wa-sqlite/dist/wa-sqlite-async.wasm'));
   assert.deepEqual(readFileSync(join(app, 'public/wa-sqlite/wa-sqlite-async.wasm')), expected);
 });

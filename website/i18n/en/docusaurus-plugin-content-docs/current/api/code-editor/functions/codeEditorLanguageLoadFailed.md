@@ -4,19 +4,19 @@
 function codeEditorLanguageLoadFailed(language, cause): CodeEditorLanguageError;
 ```
 
-Defined in: [language-error.ts:64](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/language-error.ts#L64)
+Defined in: [code-editor/src/language-error.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/language-error.ts#L64)
 
-Builds the "language load failed" error payload.
+构造「语言加载失败」的错误载荷。
 
 ## Parameters
 
-| Parameter  | Type      | Description                                                                                                                                            |
-| ---------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `language` | `string`  | The language name whose load failed                                                                                                                    |
-| `cause`    | `unknown` | The loader's rejection value, passed through as-is — no `Error` wrapping, otherwise the host loses the original network error code or chunk load error |
+| Parameter  | Type      | Description                                                                                             |
+| ---------- | --------- | ------------------------------------------------------------------------------------------------------- |
+| `language` | `string`  | 加载失败的语言名                                                                                        |
+| `cause`    | `unknown` | loader 的 rejection 值，原样透传 —— 不做 `Error` 包装， 否则宿主拿不到原始的网络错误码或 chunk 加载错误 |
 
 ## Returns
 
-[`CodeEditorLanguageError`](../interfaces/CodeEditorLanguageError.md)
+[`CodeEditorLanguageError`](/api/code-editor/interfaces/CodeEditorLanguageError.md)
 
-Payload with `kind` `'load-failed'`
+`kind` 为 `'load-failed'` 的载荷

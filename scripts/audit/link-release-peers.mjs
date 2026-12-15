@@ -13,7 +13,7 @@
  *
  * @example
  * ```bash
- * node scripts/audit/link-release-peers.mjs packages/rxdb-angular
+ * node scripts/audit/link-release-peers.mjs packages/rx-angular
  * ```
  */
 
@@ -44,7 +44,7 @@ export function workspaceSiblingEdges(manifest) {
  * 在发布根下补齐兄弟链接。返回创建（或已存在）的链接目标列表。
  *
  * @param workspaceRoot - 仓库根
- * @param directory - 项目目录（如 `packages/rxdb-angular`）
+ * @param directory - 项目目录（如 `packages/rx-angular`）
  * @param options.dryRun - 只报告不创建
  */
 export function linkReleasePeers(workspaceRoot, directory, options = {}) {

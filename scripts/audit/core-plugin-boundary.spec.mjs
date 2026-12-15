@@ -78,26 +78,26 @@ test('findSpecifiers 不把字符串字面量里的 import 语句当依赖', () 
 // ---------------------------------------------------------------------------
 
 test('resolveCrossing 把相对说明符归一到核心根', () => {
-  assert.equal(resolveCrossing('RxDB.ts', './commit/x.js'), 'commit/x.js');
+  assert.equal(resolveCrossing('AiaoRx.ts', './commit/x.js'), 'commit/x.js');
   assert.equal(resolveCrossing('version/create-branch.ts', '../commit/x.js'), 'commit/x.js');
   assert.equal(resolveCrossing('system/migrations/0004.ts', '../../working-tree/y.js'), 'working-tree/y.js');
 });
 
 test('resolveCrossing 放过包名与核心内部路径', () => {
-  assert.equal(resolveCrossing('RxDB.ts', 'rxjs'), undefined);
-  assert.equal(resolveCrossing('RxDB.ts', '@aiao/utils'), undefined);
-  assert.equal(resolveCrossing('RxDB.ts', './system/x.js'), undefined);
+  assert.equal(resolveCrossing('AiaoRx.ts', 'rxjs'), undefined);
+  assert.equal(resolveCrossing('AiaoRx.ts', '@aiao/utils'), undefined);
+  assert.equal(resolveCrossing('AiaoRx.ts', './system/x.js'), undefined);
   assert.equal(resolveCrossing('version/a.ts', './b.js'), undefined);
 });
 
 test('resolveCrossing 不把爬出核心根的路径算作跨界', () => {
   // `../../other-package/commit/x.js` 已经不在本包里，那是 nx 依赖图的判据，不是本门禁的。
-  assert.equal(resolveCrossing('RxDB.ts', '../commit/x.js'), undefined);
+  assert.equal(resolveCrossing('AiaoRx.ts', '../commit/x.js'), undefined);
 });
 
 test('resolveCrossing 只看首段，不做子串匹配', () => {
-  assert.equal(resolveCrossing('RxDB.ts', './commit-log/x.js'), undefined, '`commit-log` 不是 `commit`');
-  assert.equal(resolveCrossing('RxDB.ts', './system/commit/x.js'), undefined, '嵌在核心目录下的同名子目录不算');
+  assert.equal(resolveCrossing('AiaoRx.ts', './commit-log/x.js'), undefined, '`commit-log` 不是 `commit`');
+  assert.equal(resolveCrossing('AiaoRx.ts', './system/commit/x.js'), undefined, '嵌在核心目录下的同名子目录不算');
 });
 
 test('auditSource 对同一文件的重复依赖只报一次，且按字典序', () => {
@@ -106,7 +106,7 @@ test('auditSource 对同一文件的重复依赖只报一次，且按字典序',
     "import type { B } from './working-tree/z.js';",
     "import { C } from './commit/a.js';"
   ].join('\n');
-  assert.deepEqual(auditSource('RxDB.ts', source), ['RxDB.ts·commit/a.js', 'RxDB.ts·working-tree/z.js']);
+  assert.deepEqual(auditSource('AiaoRx.ts', source), ['AiaoRx.ts·commit/a.js', 'AiaoRx.ts·working-tree/z.js']);
 });
 
 // ---------------------------------------------------------------------------
@@ -115,13 +115,13 @@ test('auditSource 对同一文件的重复依赖只报一次，且按字典序',
 
 test('collectCoreFiles 跳过 __tests__ 与两个插件目录，只收 .ts', async () => {
   await withTempRoot(async root => {
-    await writeSourceFile(root, 'RxDB.ts', '');
+    await writeSourceFile(root, 'AiaoRx.ts', '');
     await writeSourceFile(root, 'system/x.ts', '');
     await writeSourceFile(root, 'commit/skip.ts', '');
     await writeSourceFile(root, 'working-tree/skip.ts', '');
     await writeSourceFile(root, '__tests__/skip.ts', '');
     await writeSourceFile(root, 'readme.md', '');
-    assert.deepEqual(await collectCoreFiles(root), ['RxDB.ts', 'system/x.ts']);
+    assert.deepEqual(await collectCoreFiles(root), ['AiaoRx.ts', 'system/x.ts']);
   });
 });
 
@@ -152,17 +152,17 @@ test('插件目录只按顶层排除，同名子目录照扫', async () => {
 
 test('未登记的跨界依赖会被报出来', async () => {
   await withTempRoot(async root => {
-    await writeSourceFile(root, 'RxDB.ts', "import { A } from './commit/a.js';");
+    await writeSourceFile(root, 'AiaoRx.ts', "import { A } from './commit/a.js';");
     const result = await auditBoundary({ coreRoot: root, registry: {} });
-    assert.deepEqual(result.unregistered, ['RxDB.ts·commit/a.js']);
+    assert.deepEqual(result.unregistered, ['AiaoRx.ts·commit/a.js']);
     assert.deepEqual(result.stale, []);
   });
 });
 
 test('登记过的跨界依赖放行', async () => {
   await withTempRoot(async root => {
-    await writeSourceFile(root, 'RxDB.ts', "import { A } from './commit/a.js';");
-    const registry = { 'RxDB.ts·commit/a.js': '测试用' };
+    await writeSourceFile(root, 'AiaoRx.ts', "import { A } from './commit/a.js';");
+    const registry = { 'AiaoRx.ts·commit/a.js': '测试用' };
     assert.deepEqual(await auditBoundary({ coreRoot: root, registry }), { unregistered: [], stale: [] });
   });
 });
@@ -170,11 +170,11 @@ test('登记过的跨界依赖放行', async () => {
 test('登记了却已不存在的条目同样被报出来', async () => {
   // 只报单向的话，这张表会变成只增不减的历史垃圾堆，而它的全部价值在于「还剩几条」可信。
   await withTempRoot(async root => {
-    await writeSourceFile(root, 'RxDB.ts', "import { A } from './system/a.js';");
-    const registry = { 'RxDB.ts·commit/已经拆掉了.js': '陈旧条目' };
+    await writeSourceFile(root, 'AiaoRx.ts', "import { A } from './system/a.js';");
+    const registry = { 'AiaoRx.ts·commit/已经拆掉了.js': '陈旧条目' };
     const result = await auditBoundary({ coreRoot: root, registry });
     assert.deepEqual(result.unregistered, []);
-    assert.deepEqual(result.stale, ['RxDB.ts·commit/已经拆掉了.js']);
+    assert.deepEqual(result.stale, ['AiaoRx.ts·commit/已经拆掉了.js']);
   });
 });
 

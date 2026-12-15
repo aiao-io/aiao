@@ -12,7 +12,7 @@ owner: jimmy
 
 让「一段代码活多久」成为**可声明、可组合、可验证**的东西。
 
-改造前 rxdb 里每一个会产生副作用的构件——插件、网关、事件监听器、订阅、实例级属性注入——都各自维护
+改造前 AiaoRX 里每一个会产生副作用的构件——插件、网关、事件监听器、订阅、实例级属性注入——都各自维护
 一份「安装时做了什么 → 拆卸时逐一撤销」的手工账本。账本是自由格式的，编译器不检查，测试也很难覆盖，
 唯一的保证是作者当时记得写对称的那一半。本 Epic 把这份账本收敛成**一个原语**：登记副作用时就同时
 登记它的撤销方式，作用域结束时逆序自动释放。
@@ -57,7 +57,7 @@ epic-001~006 按**产品能力**分组（核心引擎、同步、UI、未来能�
 
 - **「某个功能还没做」**——哪怕它顺带要清理几个订阅；
 - **「状态变量需要复位」**——作用域原语管的是资源释放，不是状态复位。
-  `RxDB.#shutdown()` 里 `#transaction_stack = []`、`#connected_sub.next(false)` 这类复位
+  `AiaoRx.#shutdown()` 里 `#transaction_stack = []`、`#connected_sub.next(false)` 这类复位
   原语按定义碰不到；把它们算进病灶数会架空上面第二条判据。
 
 ## 结算：九处手工账本
@@ -66,19 +66,19 @@ epic-001~006 按**产品能力**分组（核心引擎、同步、UI、未来能�
 
 | #   | 病灶                                                             | 结算                                                                                                                                                                                                                                                                                                           |
 | --- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `RxDB.#shutdown()` 手工复位                                      | 关闭（bugfix）——`init()` 失败回滚经 `#release_connection_scope()` 释放连接作用域（网关随之拆除，`versionManager` 随 history 插件作用域释放），再显式 `entityManager.destroy()`，与 `#shutdown()` 对称                                                                                                          |
-| 2   | `RxDB.#event_initialized` 布尔守卫                               | 不是病灶——布尔守卫防的是重连时重复注册导致监听器集合膨胀，实例被回收时监听器一并消失                                                                                                                                                                                                                           |
-| 3   | `RxDB.#plugin_install_promises` 安装记账 Map                     | 关闭（US-015 阶段 A）——字段已删，安装态迁进 `PluginDependencyScheduler`                                                                                                                                                                                                                                        |
-| 4   | storage 的 `#ownsStorage` / `#registeredEntity` 双布尔           | 关闭（US-014）——`RxDBPluginStorage.install(scope)` 三段 `scope.acquire()`，标签 `storage:service` / `storage:property` / `storage:entity`（[plugin.ts](../../packages/rxdb-plugin-storage/src/plugin.ts)）                                                                                                     |
+| 1   | `AiaoRx.#shutdown()` 手工复位                                    | 关闭（bugfix）——`init()` 失败回滚经 `#release_connection_scope()` 释放连接作用域（网关随之拆除，`versionManager` 随 history 插件作用域释放），再显式 `entityManager.destroy()`，与 `#shutdown()` 对称                                                                                                          |
+| 2   | `AiaoRx.#event_initialized` 布尔守卫                             | 不是病灶——布尔守卫防的是重连时重复注册导致监听器集合膨胀，实例被回收时监听器一并消失                                                                                                                                                                                                                           |
+| 3   | `AiaoRx.#plugin_install_promises` 安装记账 Map                   | 关闭（US-015 阶段 A）——字段已删，安装态迁进 `PluginDependencyScheduler`                                                                                                                                                                                                                                        |
+| 4   | storage 的 `#ownsStorage` / `#registeredEntity` 双布尔           | 关闭（US-014）——`AiaoRxPluginStorage.install(scope)` 三段 `scope.acquire()`，标签 `storage:service` / `storage:property` / `storage:entity`（[plugin.ts](../../packages/rx-plugin-storage/src/plugin.ts)）                                                                                                     |
 | 5   | search 的 `SearchPluginPhase` 五态枚举                           | 关闭（US-015 阶段 A）——枚举已删，`installing` / `failed` 由调度器持有                                                                                                                                                                                                                                          |
 | 6   | search 的 `Array<{type, listener}>` 手工监听器清单               | 关闭（US-014）——一条监听一条 `scope.acquire()`，注册与撤销同处一个闭包                                                                                                                                                                                                                                         |
 | 7   | workspace 的 `#installPromise` / `#installFailed` / `#destroyed` | 关闭（US-014）——终态标志 `#destroyed` 已删（判据改成 `#indexedDBStore` 随纪元生灭），插件实例可重新 `install()` 进入新纪元。`#installPromise` / `#installFailed` **仍在**：它们是纪元内 IndexedDB 恢复的单飞与失败重试记账，由 `#releaseEpochState()` 复位，不是终态泄漏；US-015 Out of Scope 明确两阶段都不动 |
-| 8   | workspace 的 `Map<CacheId, Subscription>`                        | 关闭（US-014）——纪元级释放经 `RxDBPluginWorkspace.#acquireEpoch()` 的 `scope.acquire(..., 'workspace:epoch')` 登记（[RxDBPluginWorkspace.ts](../../packages/rxdb-plugin-workspace/src/RxDBPluginWorkspace.ts)）；Map 本身是纪元内的动态缓存，不是「拆成两处的配对」                                            |
-| 9   | graph 的 `destroy()` 空实现——**契约里没有位置可写**              | 关闭（US-014）——`RxDB.repository()` 收 `scope` 形参，`RxDBPluginGraph.install(scope)` 把注册挂上去（[plugin.ts](../../packages/rxdb-plugin-graph/src/plugin.ts)）                                                                                                                                              |
+| 8   | workspace 的 `Map<CacheId, Subscription>`                        | 关闭（US-014）——纪元级释放经 `AiaoRxPluginWorkspace.#acquireEpoch()` 的 `scope.acquire(..., 'workspace:epoch')` 登记（[AiaoRxPluginWorkspace.ts](../../packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts)）；Map 本身是纪元内的动态缓存，不是「拆成两处的配对」                                        |
+| 9   | graph 的 `destroy()` 空实现——**契约里没有位置可写**              | 关闭（US-014）——`AiaoRx.repository()` 收 `scope` 形参，`AiaoRxPluginGraph.install(scope)` 把注册挂上去（[plugin.ts](../../packages/rx-plugin-graph/src/plugin.ts)）                                                                                                                                            |
 
-改造前贯穿全部九项的那处不对称——`RxDB.#destroy_plugin()` 用 `Promise.all` 并发拆卸、吞掉异常、且没有逆序
+改造前贯穿全部九项的那处不对称——`AiaoRx.#destroy_plugin()` 用 `Promise.all` 并发拆卸、吞掉异常、且没有逆序
 ——也已随 US-014 关闭：现在是逆序串行 + 错误隔离不短路
-（[`RxDB.#destroy_plugin()`](../../packages/rxdb/src/RxDB.ts)）。
+（[`AiaoRx.#destroy_plugin()`](../../packages/rx/src/AiaoRx.ts)）。
 
 ## 承诺范围
 
@@ -88,7 +88,7 @@ epic-001~006 按**产品能力**分组（核心引擎、同步、UI、未来能�
       由测试冻结（[US-013](../stories/core/US-013-lifecycle-scope-primitive.md)）。260 行实现 / 600 行测试。
       **异步获取**（`acquireAsync()` + `AbortSignal`）不在承诺范围：四个迁移点的资源获取全部同步，零调用方；
       它是纯可加性 API，出现第一个「获取跨 `await`」的调用方时再补
-- [x] `IRxDBPlugin` 契约改为 `install(scope)`，四个插件包全部迁移，`destroy()` 转为可选并进入废弃周期；
+- [x] `IAiaoRxPlugin` 契约改为 `install(scope)`，四个插件包全部迁移，`destroy()` 转为可选并进入废弃周期；
       **关闭结算表第 4 / 6 / 7 / 8 / 9 条**（[US-014](../stories/core/US-014-plugin-scope-contract.md)）
 - [x] 插件可声明 `inject` 依赖，依赖未就绪时不安装、依赖消失时自动释放作用域——**阶段 A 适配器依赖纪元**
       （[US-015](../stories/core/US-015-plugin-inject-dependency.md)）：`inject: ['adapter:local']`、
@@ -105,7 +105,7 @@ epic-001~006 按**产品能力**分组（核心引擎、同步、UI、未来能�
 
 | 条目                        | 判定理由                                                                                                                                                                                                                         | 解锁条件                     |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| `US-016` 连接纪元与停机收敛 | 症状（`init()` 失败只复位 `#rxdb_initialized`）已由阶段 A 修复，剩余部分按上方 bugfix 补齐；收益上限是「14 步变 11 步」，达不到一条故事的门槛                                                                                    | 不再解锁——已被 bugfix 取代   |
+| `US-016` 连接纪元与停机收敛 | 症状（`init()` 失败只复位 `#rx_initialized`）已由阶段 A 修复，剩余部分按上方 bugfix 补齐；收益上限是「14 步变 11 步」，达不到一条故事的门槛                                                                                      | 不再解锁——已被 bugfix 取代   |
 | `US-017` 三框架宿主作用域   | 三端各自已有原生作用域并且在用：Angular `DestroyRef`、React `useEffect` cleanup、Vue `onScopeDispose`。抽第四层需要先有三端各自的泄漏证据，目前一条没有。**铁律「三框架对称」约束的是对外 API 对称，不是内部实现共用同一个原语** | 三端任一出现可复现的清理泄漏 |
 
 ## 设计依据：从 Cordis 迁移了什么
@@ -127,10 +127,10 @@ epic-001~006 按**产品能力**分组（核心引擎、同步、UI、未来能�
 **已否决，不再评估**：
 
 - Cordis `Context` / `provide()` / Proxy trace、全局 Registry、thenable Fiber、HMR、长异步栈追踪；
-- `packages/timer` 的 `ctx.timeout()` / `interval()` / `throttle()` / `debounce()`：rxdb 核心里只有
+- `packages/timer` 的 `ctx.timeout()` / `interval()` / `throttle()` / `debounce()`：AiaoRX 核心里只有
   `reachability.ts` 与 `backup-queue.ts` 两处 `setTimeout`，都配对 `clearTimeout`，适配器的计时器由适配器自己的 `destroy()` 负责——不满足「病灶数 ≥ 抽象数」；
-- **`addEventListener()` 返回幂等 disposer**：Cordis 用它保证注册与撤销同处一点，rxdb 用
-  `scope.acquire(() => { add; return () => remove; })` 拿到了同一个保证。`RxDB.addEventListener()` 保持返回
+- **`addEventListener()` 返回幂等 disposer**：Cordis 用它保证注册与撤销同处一点，AiaoRX 用
+  `scope.acquire(() => { add; return () => remove; })` 拿到了同一个保证。`AiaoRx.addEventListener()` 保持返回
   `void`，改签名只是人体工学收益，背后没有症状。
 
 ## 非目标
@@ -139,13 +139,13 @@ epic-001~006 按**产品能力**分组（核心引擎、同步、UI、未来能�
   `plugin:${已安装插件名}`——而不是任意字符串键。（它在类型上是模板字面量类型，不是 TS `enum`；
   「封闭」指的是类别封闭，不是取值可枚举。）不提供 `ctx.provide()` 式的动态服务注册表。
   要扩大类别必须另起故事并说明理由。
-- **不引入 Proxy 追踪**。rxdb 已经有 `EntityProxy` 一层代理，再叠一层「谁在调用我」的 traceable 代理
+- **不引入 Proxy 追踪**。AiaoRX 已经有 `EntityProxy` 一层代理，再叠一层「谁在调用我」的 traceable 代理
   会让栈和调试同时变糟。作用域的归属靠**显式传参**（`install(scope)`），不靠调用方推断。
 - **不做长异步栈追踪**。「effect 出错时指回 `scope.effect()` 的调用点」是可独立交付的诊断增强，
   与本 Epic 的正确性目标正交。
 - **不做词法多实例隔离**。`resolveEntityManager` 的多实例抛错 + 全局动态栈是另一个问题
   （作用域的**可见性**，不是**存活期**），不在本 Epic 内解决。
-- **不改 `RxDB` 的公开生命周期方法**。`init()` / `connect()` / `disconnect()` 的对外签名与语义不变。
+- **不改 `AiaoRx` 的公开生命周期方法**。`init()` / `connect()` / `disconnect()` 的对外签名与语义不变。
 - **不做 DevTools 的作用域可视化**。数据源（`getEntries()`）已就位，展示层排在本 Epic 之外。
 
 ## 故事
@@ -160,8 +160,8 @@ epic-001~006 按**产品能力**分组（核心引擎、同步、UI、未来能�
 
 ## 与既有 Epic 的边界
 
-| 相邻 Epic                                              | 边界                                                                                                                                                                                                                                                    |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [epic-001 核心 MVP](epic-001-core-mvp.md)              | 001 交付的是**能力**（查询、变更、事务）；本 Epic 不新增任何能力，只改这些能力的装卸方式                                                                                                                                                                |
-| [epic-007 公开 API 门禁](epic-007-public-api-gates.md) | 007 管「导出表面被增删改能否被门禁发现」；本 Epic 已**制造**一次这样的变更（`IRxDBPlugin` 成员改动），并暴露一个已知盲区：`api-surface.mjs` 只记录 `{name, kind}`，成员签名变化不触发 diff。该盲区已由 US-014 的类型契约测试就地补上，未扩大 007 的范围 |
-| [epic-006 工作树](epic-006-working-tree-commits.md)    | 006 的恢复会话/物化预取有自己的持久化生命周期，不复用本 Epic 的**进程内**作用域；两者不互为前置                                                                                                                                                         |
+| 相邻 Epic                                              | 边界                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [epic-001 核心 MVP](epic-001-core-mvp.md)              | 001 交付的是**能力**（查询、变更、事务）；本 Epic 不新增任何能力，只改这些能力的装卸方式                                                                                                                                                                  |
+| [epic-007 公开 API 门禁](epic-007-public-api-gates.md) | 007 管「导出表面被增删改能否被门禁发现」；本 Epic 已**制造**一次这样的变更（`IAiaoRxPlugin` 成员改动），并暴露一个已知盲区：`api-surface.mjs` 只记录 `{name, kind}`，成员签名变化不触发 diff。该盲区已由 US-014 的类型契约测试就地补上，未扩大 007 的范围 |
+| [epic-006 工作树](epic-006-working-tree-commits.md)    | 006 的恢复会话/物化预取有自己的持久化生命周期，不复用本 Epic 的**进程内**作用域；两者不互为前置                                                                                                                                                           |

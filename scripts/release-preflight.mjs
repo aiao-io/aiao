@@ -7,7 +7,7 @@ import { scanPackages } from './audit/lib/package-discovery.mjs';
 import { resolvePackageRoot } from './audit/link-release-peers.mjs';
 
 const RELEASE_MANIFEST = 'requirements/migration-release.json';
-const RXDB_PACKAGE = 'packages/rxdb/package.json';
+const RX_PACKAGE = 'packages/rx/package.json';
 const RELEASE_PROJECTS = 'nx.json';
 
 const sha256 = value => createHash('sha256').update(value).digest('hex');
@@ -66,7 +66,7 @@ export function collectSnapshot(cwd = process.cwd(), { includeArtifacts = true }
     head: runGit(cwd, ['rev-parse', 'HEAD']),
     status: runGit(cwd, ['status', '--porcelain=v1']),
     migrationManifestDigest: sha256(readFileSync(join(cwd, RELEASE_MANIFEST))),
-    packageVersion: readJson(join(cwd, RXDB_PACKAGE)).version,
+    packageVersion: readJson(join(cwd, RX_PACKAGE)).version,
     releaseProjectsDigest: sha256(readFileSync(join(cwd, RELEASE_PROJECTS)))
   };
   if (includeArtifacts) snapshot.artifactDigest = collectArtifactDigest(cwd);
@@ -84,7 +84,7 @@ export function assertStableInputs(before, after) {
     ['head', '提交'],
     ['status', '工作区'],
     ['migrationManifestDigest', '迁移清单'],
-    ['packageVersion', 'RxDB 版本'],
+    ['packageVersion', 'AiaoRX 版本'],
     ['releaseProjectsDigest', '发布项目配置'],
     ['artifactDigest', '发布产物']
   ];

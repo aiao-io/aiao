@@ -1,5 +1,5 @@
-import type { RxDB } from '@aiao/rxdb';
-import { Todo } from '@aiao/rxdb-test/entities';
+import type { AiaoRx } from '@aiao/rx';
+import { Todo } from '@aiao/rx-test/entities';
 import { firstValueFrom } from 'rxjs';
 import { getExpectation } from '../analysis/benchmark-rating';
 import type { BenchmarkResult, ScenarioRunOptions } from '../constants';
@@ -21,11 +21,11 @@ const DATA_SIZE = 1_000; // 测试数据规模（条数）
 
 /**
  * 运行延迟测试
- * @param rxdb - RxDB 实例
+ * @param rx - AiaoRx 实例
  * @param options - 结果回调与翻译函数
  * @returns 基准测试结果数组
  */
-export async function runLatencyTests(rxdb: RxDB, options: ScenarioRunOptions): Promise<BenchmarkResult[]> {
+export async function runLatencyTests(rx: AiaoRx, options: ScenarioRunOptions): Promise<BenchmarkResult[]> {
   const { t } = options;
   const results: BenchmarkResult[] = [];
   const push = (result: BenchmarkResult) => {
@@ -35,7 +35,7 @@ export async function runLatencyTests(rxdb: RxDB, options: ScenarioRunOptions): 
 
   // Prepare data
   const todos = generateTodos(DATA_SIZE, 'latency-test');
-  await rxdb.entityManager.saveMany(todos);
+  await rx.entityManager.saveMany(todos);
 
   // Test 1: Equality-filter query latency (completed field, no index)
   const { performance: eqPerf } = await measureWithSamples(

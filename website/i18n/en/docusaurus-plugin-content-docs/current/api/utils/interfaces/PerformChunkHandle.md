@@ -1,8 +1,8 @@
 # PerformChunkHandle
 
-Defined in: [packages/utils/src/@browser/perform-chunk.ts:21](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/perform-chunk.ts#L21)
+Defined in: [utils/src/@browser/perform-chunk.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/perform-chunk.ts#L21)
 
-The control handle of [performChunk](../functions/performChunk.md).
+[performChunk](/api/utils/functions/performChunk.md) 的控制句柄。
 
 ## Properties
 
@@ -12,9 +12,9 @@ The control handle of [performChunk](../functions/performChunk.md).
 done: Promise<void>;
 ```
 
-Defined in: [packages/utils/src/@browser/perform-chunk.ts:25](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/perform-chunk.ts#L25)
+Defined in: [utils/src/@browser/perform-chunk.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/perform-chunk.ts#L25)
 
-Resolves once all consumption completes; rejects when `consumer` throws, and also resolves on cancel.
+全部消费完成后 resolve；`consumer` 抛错时 reject，取消时也 resolve。
 
 ## Methods
 
@@ -24,9 +24,9 @@ Resolves once all consumption completes; rejects when `consumer` throws, and als
 cancel(): void;
 ```
 
-Defined in: [packages/utils/src/@browser/perform-chunk.ts:23](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/perform-chunk.ts#L23)
+Defined in: [utils/src/@browser/perform-chunk.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/perform-chunk.ts#L23)
 
-Stops subsequent chunks; already-consumed items are not rolled back.
+停止后续分片；已消费的项不会回滚。
 
 #### Returns
 

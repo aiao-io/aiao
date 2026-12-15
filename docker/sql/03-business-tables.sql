@@ -276,7 +276,7 @@ BEGIN
     EXECUTE pg_catalog.format('ALTER TABLE %s ADD COLUMN IF NOT EXISTS "createdBy" varchar', v_relation);
     EXECUTE pg_catalog.format('ALTER TABLE %s ADD COLUMN IF NOT EXISTS "updatedBy" varchar', v_relation);
 
-    -- 推送按 id 定位行（rxdb_batch_upsert 的 ON CONFLICT (id)），id 要有唯一约束
+    -- 推送按 id 定位行（rx_batch_upsert 的 ON CONFLICT (id)），id 要有唯一约束
     IF NOT EXISTS (
       SELECT 1 FROM pg_catalog.pg_constraint
       WHERE conrelid = v_relation AND conname = v_junction.name || '_id_key'
@@ -547,7 +547,7 @@ DECLARE
   t text;
 BEGIN
   -- `CREATE OR REPLACE TRIGGER`（PG 14+）而不是 DROP + CREATE：后者会对全库的
-  -- auth.*/realtime.* 表加 AccessExclusiveLock，详见 01-rxdb-system-tables.sql。
+  -- auth.*/realtime.* 表加 AccessExclusiveLock，详见 01-rx-system-tables.sql。
   FOREACH t IN ARRAY public_tables LOOP
     EXECUTE format(
       'CREATE OR REPLACE TRIGGER %I BEFORE UPDATE ON public.%I FOR EACH ROW EXECUTE FUNCTION update_updated_at_column()',
@@ -566,27 +566,27 @@ BEGIN
 END $$;
 
 -- ============================================
--- 7. 启用 RxDB Sync (Change Tracking)
+-- 7. 启用 AiaoRX Sync (Change Tracking)
 -- ============================================
 DO $$
 BEGIN
-  IF pg_catalog.to_regprocedure('public.rxdb_enable_sync_for_table(text,text,text)') IS NOT NULL THEN
-    PERFORM public.rxdb_enable_sync_for_table('todos', 'public', 'Todo');
-    PERFORM public.rxdb_enable_sync_for_table('type_demo', 'public', 'TypeDemo');
-    PERFORM public.rxdb_enable_sync_for_table('menu_large', 'public', 'MenuLarge');
-    PERFORM public.rxdb_enable_sync_for_table('user', 'shop', 'User');
-    PERFORM public.rxdb_enable_sync_for_table('id_card', 'shop', 'IdCard');
-    PERFORM public.rxdb_enable_sync_for_table('order', 'shop', 'Order');
-    PERFORM public.rxdb_enable_sync_for_table('order_item', 'shop', 'OrderItem');
-    PERFORM public.rxdb_enable_sync_for_table('category', 'shop', 'Category');
-    PERFORM public.rxdb_enable_sync_for_table('product', 'shop', 'Product');
-    PERFORM public.rxdb_enable_sync_for_table('sku', 'shop', 'SKU');
-    PERFORM public.rxdb_enable_sync_for_table('attribute', 'shop', 'Attribute');
-    PERFORM public.rxdb_enable_sync_for_table('attribute_value', 'shop', 'AttributeValue');
-    PERFORM public.rxdb_enable_sync_for_table('sku_attributes', 'shop', 'SKUAttributes');
+  IF pg_catalog.to_regprocedure('public.rx_enable_sync_for_table(text,text,text)') IS NOT NULL THEN
+    PERFORM public.rx_enable_sync_for_table('todos', 'public', 'Todo');
+    PERFORM public.rx_enable_sync_for_table('type_demo', 'public', 'TypeDemo');
+    PERFORM public.rx_enable_sync_for_table('menu_large', 'public', 'MenuLarge');
+    PERFORM public.rx_enable_sync_for_table('user', 'shop', 'User');
+    PERFORM public.rx_enable_sync_for_table('id_card', 'shop', 'IdCard');
+    PERFORM public.rx_enable_sync_for_table('order', 'shop', 'Order');
+    PERFORM public.rx_enable_sync_for_table('order_item', 'shop', 'OrderItem');
+    PERFORM public.rx_enable_sync_for_table('category', 'shop', 'Category');
+    PERFORM public.rx_enable_sync_for_table('product', 'shop', 'Product');
+    PERFORM public.rx_enable_sync_for_table('sku', 'shop', 'SKU');
+    PERFORM public.rx_enable_sync_for_table('attribute', 'shop', 'Attribute');
+    PERFORM public.rx_enable_sync_for_table('attribute_value', 'shop', 'AttributeValue');
+    PERFORM public.rx_enable_sync_for_table('sku_attributes', 'shop', 'SKUAttributes');
     -- 多对多中间表（US-228）：实体名就是中间表名
-    PERFORM public.rxdb_enable_sync_for_table('Category_OrderItem', 'shop', 'Category_OrderItem');
-    PERFORM public.rxdb_enable_sync_for_table('Category_Product', 'shop', 'Category_Product');
+    PERFORM public.rx_enable_sync_for_table('Category_OrderItem', 'shop', 'Category_OrderItem');
+    PERFORM public.rx_enable_sync_for_table('Category_Product', 'shop', 'Category_Product');
   END IF;
 END $$;
 
@@ -663,8 +663,8 @@ CREATE POLICY rls_todos_delete ON public.rls_todos
 
 DO $$
 BEGIN
-  IF pg_catalog.to_regprocedure('public.rxdb_enable_sync_for_table(text,text,text)') IS NOT NULL THEN
-    PERFORM public.rxdb_enable_sync_for_table('rls_todos', 'public', 'RlsTodo');
+  IF pg_catalog.to_regprocedure('public.rx_enable_sync_for_table(text,text,text)') IS NOT NULL THEN
+    PERFORM public.rx_enable_sync_for_table('rls_todos', 'public', 'RlsTodo');
   END IF;
 END $$;
 
@@ -674,16 +674,16 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.rls_todos TO authenticated;
 -- ============================================
 -- 10. US-218 阶段 B 不可归类错误夹具表（rls_unique_probe）
 -- ============================================
--- 仅用于 T042 真实链路验证 23505（唯一键冲突）在 rxdb_mutations 的「不可归类，整批
--- 失败」路径下原样传播（contracts/rxdb-mutations-receipts.md §5-6）。不能复用
--- rls_todos/todos：INSERT/UPDATE 都委托给 rxdb_batch_upsert，它对主键 id 走
+-- 仅用于 T042 真实链路验证 23505（唯一键冲突）在 rx_mutations 的「不可归类，整批
+-- 失败」路径下原样传播（contracts/rx-mutations-receipts.md §5-6）。不能复用
+-- rls_todos/todos：INSERT/UPDATE 都委托给 rx_batch_upsert，它对主键 id 走
 -- `ON CONFLICT (id) DO UPDATE`，同 id 重复插入天然幂等（这正是 AC#15 需要的行为），
 -- 永远不会因为 id 冲突抛 23505；必须有一列独立于 id 的 UNIQUE 约束才能真正制造
 -- 不可归类的唯一键冲突。不开 RLS（与 todos/type_demo 一致），按文件末尾的
 -- `GRANT ALL ON ALL TABLES IN SCHEMA public` 统一授权。
 -- `createdBy`/`updatedBy` 两列必须有：`build_merge_changes_payload`（见
 -- supabase.merge-changes.ts）对所有走 mergeChanges 的 INSERT 载荷无条件写入这两个
--- 字段，列不存在会在 `rxdb_batch_upsert` 的 `ON CONFLICT ... DO UPDATE SET` 里报
+-- 字段，列不存在会在 `rx_batch_upsert` 的 `ON CONFLICT ... DO UPDATE SET` 里报
 -- 42703（undefined column），而不是本夹具要制造的 23505。
 CREATE TABLE IF NOT EXISTS public.rls_unique_probe (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -695,11 +695,11 @@ CREATE TABLE IF NOT EXISTS public.rls_unique_probe (
 -- ============================================
 -- 11. 零散收尾项第 8 条：mutations() 直写路径 UPDATE 语义复现夹具表
 -- ============================================
--- 复现 US-220 症状 2 / 症状 3 是否同样命中 `RxDBAdapterSupabase.mutations()`
+-- 复现 US-220 症状 2 / 症状 3 是否同样命中 `AiaoRxAdapterSupabase.mutations()`
 -- （仓库 save() 直写，`options.update` 整实体进 `p_upserts`，走
 -- `INSERT … ON CONFLICT DO UPDATE`）。策略形状照搬 US-220 SQL 回归的
 -- rls_update_owner / rls_update_shared（见
--- packages/rxdb-adapter-supabase/src/__tests__/supabase-sql-security-regressions.sql），
+-- packages/rx-adapter-supabase/src/__tests__/supabase-sql-security-regressions.sql），
 -- 但落成 public 持久表：mutations() 的复现走 vitest 真实链路
 -- （spec：mutations-update-rls-repro.spec.ts），回归 SQL 的事务内夹具表对它不可见。
 --
@@ -764,9 +764,9 @@ CREATE POLICY rls_mutations_shared_delete ON public.rls_mutations_shared
 
 DO $$
 BEGIN
-  IF pg_catalog.to_regprocedure('public.rxdb_enable_sync_for_table(text,text,text)') IS NOT NULL THEN
-    PERFORM public.rxdb_enable_sync_for_table('rls_mutations_owner', 'public', 'RlsMutationsOwner');
-    PERFORM public.rxdb_enable_sync_for_table('rls_mutations_shared', 'public', 'RlsMutationsShared');
+  IF pg_catalog.to_regprocedure('public.rx_enable_sync_for_table(text,text,text)') IS NOT NULL THEN
+    PERFORM public.rx_enable_sync_for_table('rls_mutations_owner', 'public', 'RlsMutationsOwner');
+    PERFORM public.rx_enable_sync_for_table('rls_mutations_shared', 'public', 'RlsMutationsShared');
   END IF;
 END $$;
 
@@ -774,11 +774,11 @@ END $$;
 -- 12. 拉取游标提交顺序复现夹具（RV-01a1c49dee517814adf2e68788ad084e）
 -- ============================================
 -- 仅供 pull-commit-order.spec.ts 走真实链路。PostgREST 一个 RPC 一个事务，测试没法把事务挂着不提交，
--- 只能让函数自己拖住提交：rxdb_test_slow_todo_insert 直写 todos（同步触发器记日志），
+-- 只能让函数自己拖住提交：rx_test_slow_todo_insert 直写 todos（同步触发器记日志），
 -- 睡 p_hold_seconds 秒才返回，模拟「先拿到日志 id、晚提交」的直写事务。
--- rxdb_test_change_id_seq_last_value 读日志序列的当前值：序列不受事务可见性约束，
+-- rx_test_change_id_seq_last_value 读日志序列的当前值：序列不受事务可见性约束，
 -- 慢事务一拿到 id 测试就读得到，据此确认它已写下日志，不靠猜等待时长。序列从没取过值时返回 0。
-CREATE OR REPLACE FUNCTION public.rxdb_test_slow_todo_insert(
+CREATE OR REPLACE FUNCTION public.rx_test_slow_todo_insert(
     p_id uuid,
     p_title text,
     p_hold_seconds double precision
@@ -794,13 +794,13 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.rxdb_test_change_id_seq_last_value()
+CREATE OR REPLACE FUNCTION public.rx_test_change_id_seq_last_value()
 RETURNS bigint
 LANGUAGE sql
 SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
-  SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM public.rxdb_change_id_seq;
+  SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM public.rx_change_id_seq;
 $$;
 
 GRANT USAGE ON SCHEMA public TO anon;
@@ -824,9 +824,9 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO authenticated;
 -- ============================================
 -- 13. US-036 规则之外的公开数据：商品目录夹具（catalog_items）与公开视图（catalog_items_public）
 -- ============================================
--- 分区实体（US-033）：公开商品在 public 区，租户内部商品在 tenant:<tenantId> 区，区由生成列 rxdb_bucket 算，
--- 能读哪些区由 RLS 按 rxdb_caller_buckets() 裁决。默认的 caller buckets 不含租户区，租户内部商品只有
--- service_role 读得到；dev-rxdb-supabase 的演示 SQL 在此之上补租户、成员与成员的写权限。
+-- 分区实体（US-033）：公开商品在 public 区，租户内部商品在 tenant:<tenantId> 区，区由生成列 rx_bucket 算，
+-- 能读哪些区由 RLS 按 rx_caller_buckets() 裁决。默认的 caller buckets 不含租户区，租户内部商品只有
+-- service_role 读得到；dev-rx-supabase 的演示 SQL 在此之上补租户、成员与成员的写权限。
 -- 公开视图（US-036）只含公开行、不含成本价，给只读浏览实体走 QueryCache。用 security_invoker：沿用业务表的
 -- RLS 与列权限；定义者权限的视图绕过这两层，Supabase Advisor 报 security_definer_view（ERROR）。
 -- 放在文件末尾：上面的整库 GRANT 每次初始化都会把表级权限放宽，anon 的列权限要在它之后收。
@@ -842,12 +842,12 @@ CREATE TABLE IF NOT EXISTS public.catalog_items (
     "updatedAt" timestamptz(3) NOT NULL DEFAULT now(),
     "createdBy" varchar,
     "updatedBy" varchar,
-    rxdb_bucket text GENERATED ALWAYS AS (
+    rx_bucket text GENERATED ALWAYS AS (
         CASE WHEN visibility = 'public' THEN 'public' ELSE 'tenant:' || "tenantId" END
     ) STORED
 );
 
-CREATE INDEX IF NOT EXISTS idx_catalog_items_bucket_id ON public.catalog_items (rxdb_bucket, id);
+CREATE INDEX IF NOT EXISTS idx_catalog_items_bucket_id ON public.catalog_items (rx_bucket, id);
 CREATE INDEX IF NOT EXISTS idx_catalog_items_category_name ON public.catalog_items (category, name);
 
 ALTER TABLE public.catalog_items ENABLE ROW LEVEL SECURITY;
@@ -855,9 +855,9 @@ ALTER TABLE public.catalog_items ENABLE ROW LEVEL SECURITY;
 -- 读：按区放行（与文档「配置 caller buckets」的业务表策略同一写法）。客户端没有写策略，写入只经 service_role
 DROP POLICY IF EXISTS catalog_items_select_by_bucket ON public.catalog_items;
 CREATE POLICY catalog_items_select_by_bucket ON public.catalog_items
-  FOR SELECT USING (rxdb_bucket = ANY((SELECT public.rxdb_caller_buckets())::text[]));
+  FOR SELECT USING (rx_bucket = ANY((SELECT public.rx_caller_buckets())::text[]));
 
-SELECT public.rxdb_enable_sync_for_table('catalog_items', 'public', 'CatalogItem');
+SELECT public.rx_enable_sync_for_table('catalog_items', 'public', 'CatalogItem');
 
 CREATE OR REPLACE VIEW public.catalog_items_public WITH (security_invoker = true) AS
   SELECT id, name, category, price, "tenantId", "createdAt", "updatedAt", "createdBy", "updatedBy"
@@ -867,7 +867,7 @@ CREATE OR REPLACE VIEW public.catalog_items_public WITH (security_invoker = true
 -- anon 读不到成本价：收回表级权限，按列授予。同步与浏览都只取有列权限的列
 REVOKE ALL ON public.catalog_items FROM anon;
 GRANT SELECT (
-  id, name, category, price, visibility, "tenantId", "createdAt", "updatedAt", "createdBy", "updatedBy", rxdb_bucket
+  id, name, category, price, visibility, "tenantId", "createdAt", "updatedAt", "createdBy", "updatedBy", rx_bucket
 ) ON public.catalog_items TO anon;
 REVOKE ALL ON public.catalog_items_public FROM anon, authenticated;
 GRANT SELECT ON public.catalog_items_public TO anon, authenticated;

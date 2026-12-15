@@ -45,7 +45,7 @@ const requireBroadcastChannel = (): typeof BroadcastChannel => {
  * 另外两处一并修掉：
  *
  * - 原先最后一次退订会 `close()` 并删缓存，此后同 topic `emit()` **同步抛错**。
- *   这不是假设性风险 —— `RxDBTabsGateway.init()` 的 `removeEventListener` 之所以必填，
+ *   这不是假设性风险 —— `AiaoRxTabsGateway.init()` 的 `removeEventListener` 之所以必填，
  *   注释写的理由正是「残留监听器在 topic 被回收后再 emit 会抛错并冒泡到保存路径」，
  *   **下游已经为它加过一道防御性耦合**。现在 emit 不再抛错。
  * - channel 所有权不再绑在 observer 计数上，改为显式 `close()`。

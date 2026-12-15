@@ -1,6 +1,6 @@
-import { RxDB } from '@aiao/rxdb';
-import { InfiniteScrollingList, useAction, useCount } from '@aiao/rxdb-angular';
-import { Todo, TodoStaticTypes } from '@aiao/rxdb-test/entities';
+import { AiaoRx } from '@aiao/rx';
+import { InfiniteScrollingList, useAction, useCount } from '@aiao/rx-angular';
+import { Todo, TodoStaticTypes } from '@aiao/rx-test/entities';
 import { nextMacroTask } from '@aiao/utils';
 import { CdkVirtualScrollableElement, ScrollingModule } from '@angular/cdk/scrolling';
 import { isPlatformBrowser } from '@angular/common';
@@ -41,7 +41,7 @@ import { auditTime, filter, map } from 'rxjs';
 export class TodoCursorPage implements OnInit, AfterViewInit {
   #todo_state_map = new Map<Todo, WritableSignal<{ isEditing: boolean }>>();
   #destroyRef = inject(DestroyRef);
-  #rxdb = inject(RxDB);
+  #rx = inject(AiaoRx);
 
   readonly itemSize = 32;
 
@@ -102,7 +102,7 @@ export class TodoCursorPage implements OnInit, AfterViewInit {
     return options;
   });
 
-  readonly resource = new InfiniteScrollingList(this.#rxdb, Todo, this.$todo_find_by_cursor_options);
+  readonly resource = new InfiniteScrollingList(this.#rx, Todo, this.$todo_find_by_cursor_options);
 
   readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   readonly add_1 = useAction<number>(options => this.add_many_todo(options));
@@ -211,7 +211,7 @@ export class TodoCursorPage implements OnInit, AfterViewInit {
       todo.title = `test-${timestamp}-${i}`;
       todos.push(todo);
     }
-    await this.#rxdb.entityManager.saveMany(todos);
+    await this.#rx.entityManager.saveMany(todos);
 
     // 刷新列表以显示新添加的数据
     this.resource.refresh();

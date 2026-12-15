@@ -1,6 +1,6 @@
 ---
 id: US-235
-title: dev-rxdb-supabase 订单页一个窗口就能测：页面上写明怎么测，远端数据看得见，没推的行标出来
+title: dev-rx-supabase 订单页一个窗口就能测：页面上写明怎么测，远端数据看得见，没推的行标出来
 status: Done
 priority: Medium
 epic: epic-016-local-change-workbench
@@ -11,7 +11,7 @@ tags: [adapter, supabase, demo, ux, e2e]
 
 <!--
 INVEST 检查清单:
-- [x] Independent (独立): 只动订单页、它的单测与远端 e2e；用到的 RxDB 能力（待推送清单 US-317、关联行 id US-228）都已落地
+- [x] Independent (独立): 只动订单页、它的单测与远端 e2e；用到的 AiaoRX 能力（待推送清单 US-317、关联行 id US-228）都已落地
 - [x] Negotiable (可协商): 布局、文案与场景划分留待实现时定；单窗口验证与不新增 SQL 已定
 - [x] Valuable (有价值): 订单页只有表单和一段说明，测一步就要再开一个浏览器登录 Bob，推上去没有、远端级联删了什么都看不见
 - [x] Estimable (可估算): 场景指引 + 远端数据面板 + 未推送标记 + 示例数据 + 嵌套布局；一个 PR
@@ -66,8 +66,8 @@ INVEST 检查清单:
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据（单测：`pnpm nx test dev-rxdb-supabase -- src/app/orders`；远端 e2e：按 README 起栈后
-`pnpm nx run dev-rxdb-supabase-e2e:e2e-remote --grep="Orders relational sync"`）：
+验收证据（单测：`pnpm nx test dev-rx-supabase -- src/app/orders`；远端 e2e：按 README 起栈后
+`pnpm nx run dev-rx-supabase-e2e:e2e-remote --grep="Orders relational sync"`）：
 
 - AC#1：`orders-scenario-guide.spec.ts`（页签、方向键、收起记住）。
 - AC#2～#6：`orders-sync.spec.ts`「US-235 一个窗口测完」，只开 Alice 一个窗口；单测 `orders.page.spec.ts`（生成示例数据、未推送标记、挂上未推送的分类）、`orders-remote-panel.spec.ts`（嵌套展示、本机没有、自动重读、模拟写入与失败）、`orders-remote.spec.ts`（查询与写入顺序）。
@@ -86,13 +86,13 @@ INVEST 检查清单:
 
 ## 实现文件
 
-- `apps/dev-rxdb-supabase/src/app/orders/orders.page.ts` — 嵌套布局、页头的生成示例数据与远端数据开关、未推送标记
-- `apps/dev-rxdb-supabase/src/app/orders/orders-scenarios.ts`、`orders-scenario-guide.ts`（新）— 怎么测
-- `apps/dev-rxdb-supabase/src/app/orders/orders-remote.ts`、`orders-remote-panel.ts`（新）— 读写远端与面板
-- `apps/dev-rxdb-supabase/src/app/orders/unpushed-badge.ts`（新）— 未推送标记
-- `apps/dev-rxdb-supabase/src/app/orders/orders-interactions.ts` — `groupBy`、`pendingRows`、`attachmentId`、`orderTreeDraft` / `orderTreeRows`
-- `apps/dev-rxdb-supabase-e2e/src/orders-sync.spec.ts` — 嵌套布局的断言、单窗口用例
-- `apps/dev-rxdb-supabase/README.md` — 「关系数据」一节改为按页面上的「怎么测」试
+- `apps/dev-rx-supabase/src/app/orders/orders.page.ts` — 嵌套布局、页头的生成示例数据与远端数据开关、未推送标记
+- `apps/dev-rx-supabase/src/app/orders/orders-scenarios.ts`、`orders-scenario-guide.ts`（新）— 怎么测
+- `apps/dev-rx-supabase/src/app/orders/orders-remote.ts`、`orders-remote-panel.ts`（新）— 读写远端与面板
+- `apps/dev-rx-supabase/src/app/orders/unpushed-badge.ts`（新）— 未推送标记
+- `apps/dev-rx-supabase/src/app/orders/orders-interactions.ts` — `groupBy`、`pendingRows`、`attachmentId`、`orderTreeDraft` / `orderTreeRows`
+- `apps/dev-rx-supabase-e2e/src/orders-sync.spec.ts` — 嵌套布局的断言、单窗口用例
+- `apps/dev-rx-supabase/README.md` — 「关系数据」一节改为按页面上的「怎么测」试
 
 ## References
 

@@ -4,30 +4,32 @@
 function createStableKey(value, label?): string;
 ```
 
-Defined in: [packages/utils/src/object/createStableKey.ts:76](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/object/createStableKey.ts#L76)
+Defined in: [utils/src/object/createStableKey.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/createStableKey.ts#L76)
 
-Turns any serializable value into a stable string key for "has the content changed" checks.
+把任意可序列化的值转成稳定字符串 key，用于「内容是否变化」的判定。
 
 ## Parameters
 
-| Parameter | Type      | Default value | Description                                                                                           |
-| --------- | --------- | ------------- | ----------------------------------------------------------------------------------------------------- |
-| `value`   | `unknown` | `undefined`   | The value to serialize                                                                                |
-| `label?`  | `string`  | `'Value'`     | Error message prefix, letting the caller's error carry business context (e.g. `'RxDB query options'`) |
+| Parameter | Type      | Default value | Description                                                                 |
+| --------- | --------- | ------------- | --------------------------------------------------------------------------- |
+| `value`   | `unknown` | `undefined`   | 待序列化的值                                                                |
+| `label?`  | `string`  | `'Value'`     | 错误信息前缀，用于让调用方的报错带上业务语境（如 `'AiaoRx query options'`） |
 
 ## Returns
 
 `string`
 
-A stable key that corresponds one-to-one with the content; object key order, Map key order, and Set member order do not affect the result
+与内容一一对应的稳定 key；对象键序、Map 键序、Set 成员序均不影响结果
 
 ## Throws
 
-Thrown when the value contains functions, symbols, unrecognized host objects, or circular references
+值中含函数、symbol、无法识别的宿主对象或循环引用时抛出
 
 ## Remarks
 
-Shared by the three framework binding packages to avoid per-framework drift: the naive `JSON.stringify` + `Object.keys` approach collapses `Date`/`Map`/`Set`/`RegExp` all into `{}`, so changed options can produce the same key — surfacing as "the list does not refresh after changing the filter" with no error at all.
+供三框架绑定包共用，避免各自实现漂移：`JSON.stringify` + `Object.keys` 的朴素做法
+会把 `Date`/`Map`/`Set`/`RegExp` 全部坍缩成 `{}`，选项内容变了却算出同一个 key，
+表现为「改了筛选条件但列表不刷新」且没有任何报错。
 
 ## Example
 

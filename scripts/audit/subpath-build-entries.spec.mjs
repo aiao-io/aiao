@@ -67,7 +67,7 @@ test('fallback 数组里的每个候选都要检查——数组不是「随便�
 
 test('声明了 ./testing 但产物里没有它时报违规', () => {
   const packageJson = {
-    name: '@aiao/rxdb-adapter-sqlite',
+    name: '@aiao/rx-adapter-sqlite',
     exports: {
       '.': { import: './dist/index.js' },
       './testing': { '@aiao/source': './src/testing.ts', import: './dist/testing.js' }
@@ -76,7 +76,7 @@ test('声明了 ./testing 但产物里没有它时报违规', () => {
 
   const offenders = findMissingDistTargets(packageJson, built('./dist/index.js'));
 
-  assert.deepEqual(offenders, ['@aiao/rxdb-adapter-sqlite:./testing -> ./dist/testing.js']);
+  assert.deepEqual(offenders, ['@aiao/rx-adapter-sqlite:./testing -> ./dist/testing.js']);
 });
 
 test('同一子路径的多个 condition 指向同一死链时只报一条', () => {
@@ -99,7 +99,7 @@ test('同一子路径指向两个不同死链时分别报', () => {
 
 test('产物齐全时通过', () => {
   const packageJson = {
-    name: '@aiao/rxdb-adapter-sqlite-core',
+    name: '@aiao/rx-adapter-sqlite-core',
     exports: {
       '.': { import: './dist/index.js' },
       './desktop-host': { import: './dist/desktop-host.js' },

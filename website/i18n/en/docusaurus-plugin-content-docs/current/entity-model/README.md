@@ -1,15 +1,15 @@
 # Entity model UI and headless state
 
-`@aiao/rxdb-model` is a metadata-driven UI toolchain. Define entity metadata once, then derive form fields, detail layouts, editable table columns, and query conditions.
+`@aiao/rx-model` is a metadata-driven UI toolchain. Define entity metadata once, then derive form fields, detail layouts, editable table columns, and query conditions.
 
 ## Package structure
 
-| Package                    | Role                                                                |
-| -------------------------- | ------------------------------------------------------------------- |
-| `@aiao/rxdb-model`         | Framework-independent value, form, detail, table, and query helpers |
-| `@aiao/rxdb-model-angular` | Angular components and Signals integration                          |
-| `@aiao/rxdb-model-react`   | React components and Hooks integration                              |
-| `@aiao/rxdb-model-vue`     | Vue 3 components and Composables integration                        |
+| Package                  | Role                                                                |
+| ------------------------ | ------------------------------------------------------------------- |
+| `@aiao/rx-model`         | Framework-independent value, form, detail, table, and query helpers |
+| `@aiao/rx-model-angular` | Angular components and Signals integration                          |
+| `@aiao/rx-model-react`   | React components and Hooks integration                              |
+| `@aiao/rx-model-vue`     | Vue 3 components and Composables integration                        |
 
 Headless consumers can use the framework-independent state and actions and render their own UI.
 

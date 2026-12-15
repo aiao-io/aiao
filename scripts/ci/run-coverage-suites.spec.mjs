@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { runCoverageSuites } from '../../packages/rxdb-adapter-sqlite-core/scripts/run-coverage-suites.mjs';
+import { runCoverageSuites } from '../../packages/rx-adapter-sqlite-core/scripts/run-coverage-suites.mjs';
 
 test('串行运行所有段，失败结果不漏掉后续 suite', async () => {
   const suiteNames = ['core', 'wa-sqlite', 'sqlite', 'sqlite-wasm', 'sqliteai'];

@@ -1,13 +1,13 @@
 # Plugin authoring
 
-A plugin is a factory passed to `rxdb.use()`. RxDB calls the factory with the database instance, then calls the plugin’s `install(scope)` when its dependencies are ready.
+A plugin is a factory passed to `rx.use()`. AiaoRX calls the factory with the database instance, then calls the plugin’s `install(scope)` when its dependencies are ready.
 
 ## Write a plugin that logs new Todos
 
-Start with the database and adapter from Getting Started. Insert the following plugin before the example’s first `await rxdb.connect('wa-sqlite')`. [Getting Started](/getting-started/README.md)
+Start with the database and adapter from Getting Started. Insert the following plugin before the example’s first `await rx.connect('wa-sqlite')`. [Getting Started](/getting-started/README.md)
 
 ```typescript
-import { ENTITY_LOCAL_CREATE_EVENT, type EntityLocalCreatedEvent, type Plugin } from '@aiao/rxdb';
+import { ENTITY_LOCAL_CREATE_EVENT, type EntityLocalCreatedEvent, type Plugin } from '@aiao/rx';
 
 const logInserts: Plugin = db => ({
   name: 'logInserts',
@@ -24,10 +24,10 @@ const logInserts: Plugin = db => ({
   }
 });
 
-rxdb.use(logInserts);
+rx.use(logInserts);
 ```
 
-Connect and save a new Todo. The console reports how many Todos the database inserted. After `await rxdb.disconnectAll()`, connect again and save another new Todo. You should see one message for the new insert. The first connection’s listener was removed during disconnect.
+Connect and save a new Todo. The console reports how many Todos the database inserted. After `await rx.disconnectAll()`, connect again and save another new Todo. You should see one message for the new insert. The first connection’s listener was removed during disconnect.
 
 ## Manage resources across connections
 
@@ -44,8 +44,8 @@ Each call to `install` receives a fresh `LifecycleScope`. Acquire each listener,
 
 An unmet dependency keeps the plugin pending. `connect()` can finish while that plugin is still waiting. Declare dependencies through `inject`. Calling `connect()` from inside `install()` can make the connection wait on its own completion.
 
-Register a plugin that contributes repositories or system tables before `init()` or the first `connect()`. For system tables, the `system` property implements `RxDBSystemContribution`. RxDB reads it during `use()` so it can include those tables and migrations in database initialization.
+Register a plugin that contributes repositories or system tables before `init()` or the first `connect()`. For system tables, the `system` property implements `AiaoRxSystemContribution`. AiaoRX reads it during `use()` so it can include those tables and migrations in database initialization.
 
 ## Contribute a plugin
 
-Export the factory and public types from the package entry point. Test registration, a real operation, and a disconnect/reconnect cycle. If the plugin exposes UI bindings, cover the same operation in Angular, React, and Vue. Document the required adapter, setup order, and any data the plugin persists. [Contribution guide](https://github.com/aiao-io/rxdb/blob/main/CONTRIBUTING.md)
+Export the factory and public types from the package entry point. Test registration, a real operation, and a disconnect/reconnect cycle. If the plugin exposes UI bindings, cover the same operation in Angular, React, and Vue. Document the required adapter, setup order, and any data the plugin persists. [Contribution guide](https://github.com/aiao-io/rx/blob/main/CONTRIBUTING.md)

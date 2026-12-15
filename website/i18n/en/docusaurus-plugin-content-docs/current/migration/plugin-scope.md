@@ -11,7 +11,7 @@ The built-in plugins (`graph` / `storage` / `workspace` / `search` / `working-tr
 ```diff
 -install() {
 -  this.#channel = new BroadcastChannel('example');
--  this.rxdb.addEventListener(ENTITY_LOCAL_CREATE_EVENT, this.#onCreate);
+-  this.rx.addEventListener(ENTITY_LOCAL_CREATE_EVENT, this.#onCreate);
 -}
 +install(scope: LifecycleScope) {
 +  scope.acquire(() => {
@@ -24,8 +24,8 @@ The built-in plugins (`graph` / `storage` / `workspace` / `search` / `working-tr
 +  }, 'example:channel');
 +
 +  scope.acquire(() => {
-+    this.rxdb.addEventListener(ENTITY_LOCAL_CREATE_EVENT, this.#onCreate);
-+    return () => this.rxdb.removeEventListener(ENTITY_LOCAL_CREATE_EVENT, this.#onCreate);
++    this.rx.addEventListener(ENTITY_LOCAL_CREATE_EVENT, this.#onCreate);
++    return () => this.rx.removeEventListener(ENTITY_LOCAL_CREATE_EVENT, this.#onCreate);
 +  }, 'example:entity-create');
 +}
 ```
@@ -39,7 +39,7 @@ When `install()` throws, the host releases the registered parts in reverse order
 ### 3. Declare `lifecycle: 'scoped'`
 
 ```diff
- export class RxDBPluginExample extends RxDBPluginBase implements IRxDBPlugin {
+ export class AiaoRxPluginExample extends AiaoRxPluginBase implements IAiaoRxPlugin {
 +  readonly lifecycle = 'scoped' as const;
    readonly name: Uncapitalize<string> = 'example';
 ```
@@ -60,7 +60,7 @@ With the declaration, the host stops after releasing the scope and no longer cal
 
 ### 5. Constructors keep only registration-time work
 
-Permanent identity properties published as `rxdb.xxx` stay in the constructor; IndexedDB stores, channels, subscriptions, and listeners all defer to `install()`. A scope is not reused across epochs — do not store it on an instance field and read it across epochs.
+Permanent identity properties published as `rx.xxx` stay in the constructor; IndexedDB stores, channels, subscriptions, and listeners all defer to `install()`. A scope is not reused across epochs — do not store it on an instance field and read it across epochs.
 
 ## Behavior changes
 
@@ -74,9 +74,9 @@ Impact: teardown time becomes the sum of the plugins instead of the maximum. A t
 
 ### Disconnecting is no longer a terminal state for plugins
 
-Identity properties like `rxdb.workspace` and `rxdb.searchPlugin` **still exist after disconnect**; re-calling `connect()` enters a new epoch and reuses the same plugin instance.
+Identity properties like `rx.workspace` and `rx.searchPlugin` **still exist after disconnect**; re-calling `connect()` enters a new epoch and reuses the same plugin instance.
 
-Scenarios that previously required "rebuilding the `RxDB` instance" now just reconnect.
+Scenarios that previously required "rebuilding the `AiaoRx` instance" now just reconnect.
 
 Calling a method that needs epoch resources between two epochs yields a clear error instead of permanent breakage:
 
@@ -111,11 +111,11 @@ The framework bindings (Angular / React / Vue) already unsubscribe with their ow
 IndexedDB open failures, BroadcastChannel creation failures, and the like used to happen in the plugin constructor, i.e. at the `use()` call site; they now defer to `install()`. The error moves from the `use()` location to `connect()`:
 
 ```diff
- const db = new RxDB({ /* … */ });
+ const db = new AiaoRx({ /* … */ });
 -try {
--  db.use(rxDBPluginWorkspace);
+-  db.use(aiaoRxPluginWorkspace);
 -} catch (err) { /* … */ }
-+db.use(rxDBPluginWorkspace);
++db.use(aiaoRxPluginWorkspace);
 +try {
 +  await db.connect();
 +} catch (err) { /* … */ }
@@ -130,31 +130,31 @@ BroadcastChannel is set up and closed per epoch. Draft additions and removals af
 The storage service used to be created at `use()` and stay mounted; now it is an epoch resource: mounted by `connect()`, removed by `disconnectAll()`.
 
 ```diff
- db.use(rxDBPluginStorage);
+ db.use(aiaoRxPluginStorage);
 -await db.storage.list();       // usable right after use()
 +await db.connect();
 +await db.storage.list();       // only exists while connected
 ```
 
-The type of `db.storage` is still the non-optional `RxdbFileStorage` — it describes the shape **while connected**, which is also the only time you should touch it. After disconnect the property is deleted, so reading it yields `undefined` and the type will not warn you. Teardown logic that must run after disconnect (revoking object URLs and the like) either goes before `disconnectAll()` or checks for `undefined` itself.
+The type of `db.storage` is still the non-optional `AiaoRxFileStorage` — it describes the shape **while connected**, which is also the only time you should touch it. After disconnect the property is deleted, so reading it yields `undefined` and the type will not warn you. Teardown logic that must run after disconnect (revoking object URLs and the like) either goes before `disconnectAll()` or checks for `undefined` itself.
 
 The `storage` accessor on the plugin instance is honestly marked optional:
 
 ```diff
--readonly storage: RxdbFileStorage;
-+get storage(): RxdbFileStorage | undefined;
+-readonly storage: AiaoRxFileStorage;
++get storage(): AiaoRxFileStorage | undefined;
 ```
 
 Code that holds the plugin instance directly (instead of going through `db.storage`) needs a null check.
 
-When two storage plugin instances are installed on the same RxDB instance, the later one's whole `install()` is a no-op — there is no more `#ownsStorage`-style bookkeeping; "who installs, tears down" is guaranteed by the scope.
+When two storage plugin instances are installed on the same AiaoRX instance, the later one's whole `install()` is a no-op — there is no more `#ownsStorage`-style bookkeeping; "who installs, tears down" is guaranteed by the scope.
 
 ### The search plugin no longer calls `connect()` itself
 
-`@aiao/rxdb-plugin-search` used to call `db.connect(localAdapterName)` inside `install()` to bring the connection up. Now it declares `inject: ['adapter:local']`, and the dispatcher installs it after the local adapter is ready — the plugin no longer connects for you.
+`@aiao/rx-plugin-search` used to call `db.connect(localAdapterName)` inside `install()` to bring the connection up. Now it declares `inject: ['adapter:local']`, and the dispatcher installs it after the local adapter is ready — the plugin no longer connects for you.
 
 ```diff
- db.use(rxDBPluginSearch);
+ db.use(aiaoRxPluginSearch);
 +await db.connect('sqlite-wasm');   // now you must connect explicitly
  await db.search('keyword');
 ```
@@ -162,7 +162,7 @@ When two storage plugin instances are installed on the same RxDB instance, the l
 Missing that line looks like this: the plugin stays waiting, `db.search()` throws "plugin not installed", and the console shows
 
 ```text
-[RxDB] Plugin 'search' is not installed: unsatisfied dependencies [adapter:local]
+[AiaoRX] Plugin 'search' is not installed: unsatisfied dependencies [adapter:local]
 ```
 
 Applications with route-based lazy loading should put `connect()` in the guard that enters the search page; do not expect the search plugin to bring the connection up as a side effect.

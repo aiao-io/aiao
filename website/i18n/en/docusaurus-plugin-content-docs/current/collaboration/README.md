@@ -6,12 +6,12 @@ Collaboration builds on a stable local data path. This chapter covers versioning
 
 ## Capabilities
 
-| Capability                                                              | What it is for                                                                        |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [Branches](/collaboration/branch.md)                                    | Isolate changes, organize workflows, handle parallel edits                            |
-| [Working tree and commits](/plugins/rxdb-plugin-working-tree/README.md) | Capture uncommitted changes, `status` / `diff` / `commit` / `discard`, commit history |
-| [Sync](/collaboration/sync.md)                                          | How data moves between local and remote                                               |
-| [Undo/redo](/collaboration/undo-redo.md)                                | Make user operations reversible and recoverable                                       |
+| Capability                                                            | What it is for                                                                        |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [Branches](/collaboration/branch.md)                                  | Isolate changes, organize workflows, handle parallel edits                            |
+| [Working tree and commits](/plugins/rx-plugin-working-tree/README.md) | Capture uncommitted changes, `status` / `diff` / `commit` / `discard`, commit history |
+| [Sync](/collaboration/sync.md)                                        | How data moves between local and remote                                               |
+| [Undo/redo](/collaboration/undo-redo.md)                              | Make user operations reversible and recoverable                                       |
 
 ## Out of scope
 

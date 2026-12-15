@@ -4,11 +4,12 @@ sidebar_label: 'FixedRowDrop⟨Id⟩'
 
 # FixedRowDrop`<Id>`
 
-Defined in: [packages/utils/src/@browser/fixed-row-drag.ts:15](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/fixed-row-drag.ts#L15)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:15](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L15)
 
-The drop position at release: the dragged row's id, the id sequence at drag start, and the start / end indexes.
+松手时的落点：被拖行的 id、起拖时的 id 序列与起止下标。
 
-It is only called when the id sequence at release is still item-by-item identical to that at drag start, so `ids[fromIndex] === id` always holds and the indexes can be used directly against `ids` to compute neighbors; whether it constitutes a move (start equals end) is up to the caller.
+只有在松手时列表的 id 序列仍与起拖时逐项相同才会回调，`ids[fromIndex] === id` 恒成立，
+下标可以直接对着 `ids` 换算邻居；是否构成移动（起止相同）由调用方判断。
 
 ## Type Parameters
 
@@ -24,9 +25,9 @@ It is only called when the id sequence at release is still item-by-item identica
 fromIndex: number;
 ```
 
-Defined in: [packages/utils/src/@browser/fixed-row-drag.ts:21](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/fixed-row-drag.ts#L21)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L21)
 
-The index of the dragged row
+被拖行的下标
 
 ---
 
@@ -36,9 +37,9 @@ The index of the dragged row
 id: Id;
 ```
 
-Defined in: [packages/utils/src/@browser/fixed-row-drag.ts:17](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/fixed-row-drag.ts#L17)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:17](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L17)
 
-The id of the dragged row
+被拖行的 id
 
 ---
 
@@ -48,9 +49,9 @@ The id of the dragged row
 ids: readonly Id[];
 ```
 
-Defined in: [packages/utils/src/@browser/fixed-row-drag.ts:19](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/fixed-row-drag.ts#L19)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:19](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L19)
 
-The id sequence at drag start (which equals the one at release)
+起拖时（也即松手时）的 id 序列
 
 ---
 
@@ -60,6 +61,6 @@ The id sequence at drag start (which equals the one at release)
 toIndex: number;
 ```
 
-Defined in: [packages/utils/src/@browser/fixed-row-drag.ts:23](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/fixed-row-drag.ts#L23)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L23)
 
-The drop index, clamped to `[0, ids.length - 1]`
+落点下标，已钳在 `[0, ids.length - 1]`

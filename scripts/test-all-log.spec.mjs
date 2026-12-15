@@ -98,7 +98,7 @@ Failed tasks:
  NX   Nx detected 2 flaky tasks
 
   utils:typecheck
-  rxdb:typecheck
+  rx:typecheck
 
   Run duration:      7m 26s
   Cache:             77/161 hit (48%)
@@ -111,7 +111,7 @@ Failed tasks:
   assert.equal(result.cacheTotal, 161);
   assert.equal(result.cachePercent, 48);
   assert.equal(result.scheduled, 2);
-  assert.deepEqual(result.flaky, ['utils:typecheck', 'rxdb:typecheck']);
+  assert.deepEqual(result.flaky, ['utils:typecheck', 'rx:typecheck']);
   assert.deepEqual(result.failures[0], {
     task: 'app:e2e',
     line: 1,

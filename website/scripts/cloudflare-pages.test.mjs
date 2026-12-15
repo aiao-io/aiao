@@ -14,13 +14,13 @@ import {
 
 const credentials = { accountId: 'test-account', apiToken: 'test-token' };
 const apiBase = 'https://api.cloudflare.com/client/v4/accounts/test-account/pages/projects';
-const project = { name: 'rxdb', production_branch: 'main', subdomain: 'rxdb-test.pages.dev' };
+const project = { name: 'rx', production_branch: 'main', subdomain: 'rx-test.pages.dev' };
 
 function apiMock(t, replies) {
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     calls.push({ url, ...options });
-    const { status = 200, success = true, result, errors = [], result_info, endpoint = '/rxdb' } = replies.shift();
+    const { status = 200, success = true, result, errors = [], result_info, endpoint = '/rx' } = replies.shift();
     assert.equal(url, `${apiBase}${endpoint}`);
     return Response.json({ success, result, errors, result_info }, { status });
   });
@@ -41,7 +41,7 @@ test('只在项目不存在时创建 main 生产项目', async t => {
   ]);
   assert.deepEqual(await ensureProject(credentials), project);
   assert.equal(calls[1].method, 'POST');
-  assert.deepEqual(JSON.parse(calls[1].body), { name: 'rxdb', production_branch: 'main' });
+  assert.deepEqual(JSON.parse(calls[1].body), { name: 'rx', production_branch: 'main' });
 });
 
 test('鉴权失败不创建项目', async t => {
@@ -61,25 +61,25 @@ test('生产分支不是 main 时拒绝发布', async t => {
 });
 
 test('已关联域名返回实际验证状态，不重复创建', async t => {
-  const domain = { name: 'rxdb.aiao.io', status: 'pending' };
-  const calls = apiMock(t, [{ result: domain, endpoint: '/rxdb/domains/rxdb.aiao.io' }]);
+  const domain = { name: 'rx.aiao.io', status: 'pending' };
+  const calls = apiMock(t, [{ result: domain, endpoint: '/rx/domains/rx.aiao.io' }]);
   assert.deepEqual(await bindDomain(credentials), domain);
   assert.equal(calls.length, 1);
 });
 
 test('域名不存在时关联到 Pages 项目', async t => {
-  const domain = { name: 'rxdb.aiao.io', status: 'pending' };
+  const domain = { name: 'rx.aiao.io', status: 'pending' };
   const calls = apiMock(t, [
-    { status: 404, success: false, endpoint: '/rxdb/domains/rxdb.aiao.io' },
-    { result: domain, endpoint: '/rxdb/domains' }
+    { status: 404, success: false, endpoint: '/rx/domains/rx.aiao.io' },
+    { result: domain, endpoint: '/rx/domains' }
   ]);
   assert.deepEqual(await bindDomain(credentials), domain);
-  assert.ok(calls[1].url.endsWith('/pages/projects/rxdb/domains'));
-  assert.deepEqual(JSON.parse(calls[1].body), { name: 'rxdb.aiao.io' });
+  assert.ok(calls[1].url.endsWith('/pages/projects/rx/domains'));
+  assert.deepEqual(JSON.parse(calls[1].body), { name: 'rx.aiao.io' });
 });
 
 async function assetFixture(t) {
-  const root = await mkdtemp(path.join(tmpdir(), 'rxdb-pages-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'rx-pages-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   for (const file of [
     'index.html',
@@ -214,7 +214,7 @@ test('创建项目鉴权失败不吞错误也不重试', async t => {
 });
 
 test('项目子域包含换行时拒绝写入工作流输出', async t => {
-  apiMock(t, [{ result: { ...project, subdomain: 'rxdb.pages.dev\ninjected=true' } }]);
+  apiMock(t, [{ result: { ...project, subdomain: 'rx.pages.dev\ninjected=true' } }]);
   await assert.rejects(ensureProject(credentials), /subdomain/);
 });
 
@@ -225,12 +225,12 @@ function deployment(n, { branch = 'pr-224', environment = 'preview', status = 's
     deployment_trigger: { metadata: { branch } },
     created_on: new Date(2026, 10, n).toISOString(),
     latest_stage: { status },
-    url: `https://build-${n}.rxdb.pages.dev`
+    url: `https://build-${n}.rx.pages.dev`
   };
 }
 
-const listEndpoint = page => `/rxdb/deployments?env=preview&per_page=25&page=${page}`;
-const deleteEndpoint = n => `/rxdb/deployments/${deployment(n).id}?force=true`;
+const listEndpoint = page => `/rx/deployments?env=preview&per_page=25&page=${page}`;
+const deleteEndpoint = n => `/rx/deployments/${deployment(n).id}?force=true`;
 
 test('发布后保留本次与上次成功预览，先收集所有分页再删除', async t => {
   const calls = apiMock(t, [
@@ -317,7 +317,7 @@ test('没有要保留的部署时不允许清理', async () => {
 });
 
 test('关闭提示页只包含 404 和禁止缓存、索引的响应头', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'rxdb-closed-preview-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'rx-closed-preview-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await createClosedPreview(root, '224');
   assert.deepEqual((await readdir(root)).sort(), ['404.html', '_headers']);

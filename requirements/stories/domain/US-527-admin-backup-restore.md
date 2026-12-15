@@ -31,7 +31,7 @@ tags: [domain, admin-framework, backup, restore]
 ### In Scope
 
 - 复用 [US-217](../adapter/US-217-local-database-backup-restore.md) 已交付的备份 / 恢复能力
-  （[`RxDBBackupResult`](../../../packages/rxdb-adapter-sqlite-core/src/RxDBAdapterSqliteBase.ts) 及其错误分类），
+  （[`AiaoRxBackupResult`](../../../packages/rx-adapter-sqlite-core/src/AiaoRxAdapterSqliteBase.ts) 及其错误分类），
   本故事只做工作台接线：入口、进度 / 结果反馈与失败语义
 - 备份产物落到用户文件（下载），恢复从用户文件读入
 - 失败结果明确：备份失败（存储满 / IO 错误）与恢复失败（归档损坏 / 能力组合不支持 / 恢复中断）
@@ -61,7 +61,7 @@ tags: [domain, admin-framework, backup, restore]
 ## 技术笔记
 
 US-217 已交付的契约（证据见其[阶段 A / B 验收记录](../adapter/US-217-local-database-backup-restore.md)）：
-`backup(sink, options)` 产出一致性归档与 `RxDBBackupResult`；恢复端按能力分诊——客户端缺少
+`backup(sink, options)` 产出一致性归档与 `AiaoRxBackupResult`；恢复端按能力分诊——客户端缺少
 `setChangeEventsMuted` / `describeBlankDatabase` 时报 `unsupported_combination`，中断恢复报
 `restore_incomplete`，目标打不开经 `classifyBackupIoError` 落 `storage_full` / `io_error`。
 本故事把「引擎报错」翻译成「用户读得懂的失败结果」与「数据保留状态」，不新增引擎抽象。
@@ -76,9 +76,9 @@ US-217 已交付的契约（证据见其[阶段 A / B 验收记录](../adapter/U
 **已知限制**：备份归档先在页面内存里拼成 Blob 再交给浏览器下载，库大到超出标签页可用内存时备份会失败。
 引擎的 `backup(sink)` 本身是流式的；工作台首版只提供 Blob 下载，流式写盘与相应浏览器范围需另行验证。
 
-**验收证据位置的后续变化**：本故事的证据指向 Admin 工作台库的备份页与 `rxdb-admin-template/apps/react-e2e/src/backup-restore.spec.ts`（见 References）。
-Admin 的 [ADMIN-US-267](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md) 步骤二（工作台库下线，备份入口改到它注册的个人空间备份页）
-与 [ADMIN-US-268](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-268-backup-restore-cloud-reconcile.md)（备份恢复与云端核对）交付后，这些证据的位置会变；
+**验收证据位置的后续变化**：本故事的证据指向 Admin 工作台库的备份页与 `rx-admin-template/apps/react-e2e/src/backup-restore.spec.ts`（见 References）。
+Admin 的 [ADMIN-US-267](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md) 步骤二（工作台库下线，备份入口改到它注册的个人空间备份页）
+与 [ADMIN-US-268](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-268-backup-restore-cloud-reconcile.md)（备份恢复与云端核对）交付后，这些证据的位置会变；
 新位置由这两条故事交付时回填到本故事的 References，AC 的含义不变。在那之前 References 里的入口仍是当前证据。
 
 ## 价值待证
@@ -89,16 +89,16 @@ Admin 的 [ADMIN-US-267](../../../rxdb-admin-template/requirements/stories/colla
 
 ## 实现文件
 
-- `rxdb-admin-template/apps/react/` — 备份 / 恢复入口与失败语义接线（随 US-526 的应用壳）
-- `rxdb-admin-template/apps/react-e2e/` — 备份 → 独立环境恢复的端到端用例
+- `rx-admin-template/apps/react/` — 备份 / 恢复入口与失败语义接线（随 US-526 的应用壳）
+- `rx-admin-template/apps/react-e2e/` — 备份 → 独立环境恢复的端到端用例
 
 ## References
 
-- [合入 PR #152](https://github.com/aiao-io/rxdb/pull/152)
+- [合入 PR #152](https://github.com/aiao-io/rx/pull/152)
 - `备份与独立环境恢复验收`（随 ADMIN-US-267 删除） — 下载、故障注入、独立浏览器上下文恢复与已有库保留
 - `备份错误分类断言`（随 ADMIN-US-267 删除） · `恢复中断与清理入口断言`（随 ADMIN-US-267 删除）
 - [epic-010 模型驱动后台管理框架](../../epics/epic-010-model-driven-admin-framework.md)
 - [admin-framework 候选分析](../../domain-research/admin-framework.md) — 设计依据（首版边界第 4 条）
 - [US-217 本地数据库一致性备份与恢复](../adapter/US-217-local-database-backup-restore.md) — 前置（已 Done）；只承诺同 adapter 恢复
 - [US-526 模型驱动数据工作台](US-526-admin-workbench.md) — 前置：工作台应用壳
-- [`RxDBBackupResult`](../../../packages/rxdb-adapter-sqlite-core/src/RxDBAdapterSqliteBase.ts) — 备份结果契约的证据锚点
+- [`AiaoRxBackupResult`](../../../packages/rx-adapter-sqlite-core/src/AiaoRxAdapterSqliteBase.ts) — 备份结果契约的证据锚点

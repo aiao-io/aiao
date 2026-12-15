@@ -5,43 +5,44 @@
 ## 现在的处境（一屏）
 
 - 发布由 owner 手工执行，发布时间由 owner 决定；没有自动发布 workflow。
-- 已发布基线为 `v0.0.28`（`23d8a098`），系统 schema 为 **7**；当前源码 schema 为 **8**，codec 均为 **1**（源码常量已是 9，与本文不一致，待平台负责人改正，见[开项](#开项系统-schema-版本号与源码常量不一致)）。
-- 下一次发布必须是 **schema 7→8 的迁移发布**，桥接锚点为 `v0.0.28`。版本号与旧 bundle 隔离策略在发布前定案。
-- `migration-release.json` 保留已发布 `0.0.28` 的原始声明（`normal`、升级位 false）；产物的 3→7 升级已在 CHANGELOG 追认。历史清单不追改为下一次发布。
+- 已发布基线为 `v0.0.29`（#290），系统 schema 为 **9**，codec 为 **1**。它是 `v0.0.28` 之后的迁移发布（7→9，旧 bundle 策略 `force-update`、最低版本 `0.0.29`），也是沿用旧包名 `@aiao/rxdb*` 的最后一版。
+- 当前源码 schema 为 **10**（改名步骤），codec 仍为 **1**。下一次发布必须是 **schema 9→10 的改名发布**，桥接锚点为 `v0.0.29`。`@aiao/rx@0.0.30` 为改名首发，旧 bundle 隔离策略在发布前定案。
+- `migration-release.json` 保留已发布 `0.0.29` 的声明（`migration`、`systemSchemaUpgrade: true`、`force-update`）；历史清单不追改，下一次发布时整份改写为 0.0.30 的清单。
 - 当前清单检查通过只说明历史声明可读取，不说明下一次迁移发布已就绪。开发、测试、合入不受发布时点阻塞。
 - 发布前必须跑绿 `pnpm run release:preflight`；该入口会禁用 Nx 构建缓存重建全部发布包，并把全包校验结果绑定到待发布提交和产物，当前已接入两个手工入口，待受控 registry 验收。
 
-基线可用 `git show v0.0.28:packages/rxdb/src/system/migration.ts`、当前 `RXDB_SYSTEM_SCHEMA_VERSION` 与 `RXDB_CHANGE_CODEC_VERSION` 复核；版本产物清单以对应 tag 与 registry 为准。
+基线可用 `git show v0.0.29:packages/rxdb/src/system/migration.ts`（该 tag 上仍是改名前的路径与 `RXDB_*` 常量名）、当前 `RX_SYSTEM_SCHEMA_VERSION` 与 `RX_CHANGE_CODEC_VERSION` 复核；版本产物清单以对应 tag 与 registry 为准。
 
 ## 开项：版本漂移
 
-| 开项                          | 当前事实与后续动作                                                                                        |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `@aiao/rxdb-model@0.0.26`     | 该产物引用了其钉死依赖的 core 0.0.26 不具备的导出。owner 后续决定是否 deprecate；后续版本不修复旧版本本身 |
-| GitHub Release `v0.0.26` 正文 | CHANGELOG 已补录 US-018 首发的 default factory 破坏性语义，Release 正文仍需同步                           |
+| 开项                                      | 当前事实与后续动作                                                                                        |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `@aiao/rxdb-model@0.0.26`（改名前的包名） | 该产物引用了其钉死依赖的 core 0.0.26 不具备的导出。owner 后续决定是否 deprecate；后续版本不修复旧版本本身 |
+| GitHub Release `v0.0.26` 正文             | CHANGELOG 已补录 US-018 首发的 default factory 破坏性语义，Release 正文仍需同步                           |
 
 旧产物无法靠修改源码修复。不要重打历史 tag，也不要把“新版本覆盖”写成原坏版本已经修复。
 
 ## 开项：系统 schema 版本号与源码常量不一致
 
-源码常量 `RXDB_SYSTEM_SCHEMA_VERSION`（`packages/rxdb/src/system/migration.ts`）为 **9**：9 号水位给 `RxDBSync` 补可空列 `remoteBackendId`，
-记下游标所属的远端身份；该常量的 TSDoc 写明 8 尚未发布也照样抬号。下表各处仍写「源码 8」「7→8」，与常量不一致。
-Admin [ADMIN-US-226](../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 立项时登记，**由平台负责人改正**：
-下一次迁移发布的跨度、`release.systemSchemaUpgrade` 的注记与发布说明按常量重写，各处一并改。
+`v0.0.29` 已按常量 9 发布（7→9）：9 号水位给 `AiaoRxSync` 补可空列 `remoteBackendId`，记下游标所属的远端身份；
+8 没有单独发布过。下表各处仍写「源码 8」「7→8」，与已发布事实不一致。
+Admin [ADMIN-US-226](../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 立项时登记，**由平台负责人改正**：
+各处按已发布的 7→9 重写，一并改。
 
-| 位置                                                                                                                                                                                  | 现写                 |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| 本文「现在的处境」第 2、3 条，「③ 已知影响」，「下一次发布：迁移发布（schema 7→8）」标题与 `release.systemSchemaUpgrade` 一行，「门禁 tag 钩子的状态」，「迁移发布的关闭条件」第 4 行 | 源码 8、7→8          |
-| [US-314](stories/collaboration/US-314-writable-worktrees.md) 技术笔记「当前存储与分支合同」第 1 条与实现文件                                                                          | 系统 schema 8、7 → 8 |
-| [US-303](stories/collaboration/US-303-bigint-binary-change-codec.md) 开头的提示                                                                                                       | 源码 8、7 → 8        |
-| [roadmap](roadmap.md) 排期约束 5                                                                                                                                                      | 已发布 7、源码 8     |
-| [epic-006](epics/epic-006-working-tree-commits.md)「依赖顺序」第 1 步                                                                                                                 | 源码已到 8、7 → 8    |
-| `website/docs/plugins/rxdb-plugin-working-tree/README.md`（检出位不保证降级）、`website/docs/migration/v1.md`                                                                         | 系统 schema 8、7 → 8 |
+| 位置                                                                                                         | 现写                 |
+| ------------------------------------------------------------------------------------------------------------ | -------------------- |
+| [US-314](stories/collaboration/US-314-writable-worktrees.md) 技术笔记「当前存储与分支合同」第 1 条与实现文件 | 系统 schema 8、7 → 8 |
+| [US-303](stories/collaboration/US-303-bigint-binary-change-codec.md) 开头的提示                              | 源码 8、7 → 8        |
+| [roadmap](roadmap.md) 排期约束 5                                                                             | 已发布 7、源码 8     |
+| [epic-006](epics/epic-006-working-tree-commits.md)「依赖顺序」第 1 步                                        | 源码已到 8、7 → 8    |
+| `website/docs/plugins/rx-plugin-working-tree/README.md`（检出位不保证降级）、`website/docs/migration/v1.md`  | 系统 schema 8、7 → 8 |
 
-改「下一次发布」一节的标题时，US-314 与 US-303 里指向 `#下一次发布迁移发布schema-78` 的锚点随同改。
-复验：`grep -n "export const RXDB_SYSTEM_SCHEMA_VERSION" packages/rxdb/src/system/migration.ts`；已发布基线用 `git show v0.0.28:packages/rxdb/src/system/migration.ts` 核对为 7。
+US-314 与 US-303 里的发布链接指向本文「[迁移发布的关闭条件](#迁移发布的关闭条件)」（0.0.29 那次迁移发布的验收）。
+复验：用改名前的路径 `git show v0.0.29:packages/rxdb/src/system/migration.ts` 核对为 9，`git show v0.0.28:packages/rxdb/src/system/migration.ts` 核对为 7。
 
 ## 开项：迁移发布须承接的发布说明
+
+①～④ 已随 `v0.0.29` 的 CHANGELOG 发布；③ 对 0.0.30 改名发布同样适用（9→10）。
 
 ### ① 有一类库「未认领能力守卫」接不住
 
@@ -49,12 +50,12 @@ Admin [ADMIN-US-226](../rxdb-admin-template/requirements/stories/collaboration/A
 
 ### ② 三个框架绑定包的破坏性变更
 
-`useWorkingTree` / `WorkingTreeResource` 从 `@aiao/rxdb-plugin-working-tree-{angular,react,vue}` 导入。它们在旧框架根包中从未正式发布，仍需为跟随 main 的消费者提供 import 迁移说明。
+`useWorkingTree` / `WorkingTreeResource` 从 `@aiao/rx-plugin-working-tree-{angular,react,vue}` 导入。它们在旧框架根包中从未正式发布，仍需为跟随 main 的消费者提供 import 迁移说明。
 
 ### ③ 已知影响：系统 schema 号抬升之后，旧客户端打不开升级过的库
 
-`assertSupportedRxDBSystemVersions()` 在 `stored > supported` 时抛 `UnsupportedRxDBSystemVersionError`，早于迁移执行。
-下一次说明明确写 **7→8**：新客户端可以升级旧库，旧客户端不能重新打开已升到 8 的库，用户须升级客户端。
+`assertSupportedAiaoRxSystemVersions()` 在 `stored > supported` 时抛 `UnsupportedAiaoRxSystemVersionError`（0.0.29 及更早的旧名是 `UnsupportedRxDBSystemVersionError`），早于迁移执行。
+0.0.29 的说明写的是 **7→9**；0.0.30 改名发布的说明写 **9→10**：新客户端可以升级旧库，0.0.28、0.0.29 客户端都不能重新打开已升到 10 的库，用户须升级客户端。
 迁移说明还要覆盖 table-set 参数等公开 API 变化，清单以 `requirements/api-baseline/` 对 `v0.0.28` 的差异为准。
 
 ### ④ discard / restore 改写业务表：签名不变、语义变了
@@ -63,38 +64,38 @@ Admin [ADMIN-US-226](../rxdb-admin-template/requirements/stories/collaboration/A
 0.0.28 留下的进行中恢复会话必须在升级前用旧版本 `discard()` 掉：它们的条目不是相对 HEAD 的差异，新版本照着回写会退到别处。
 说明与迁移步骤见 CHANGELOG Unreleased 与 [working-tree-discard-restore](../website/docs/migration/working-tree-discard-restore.md)。
 
-## 下一次发布：迁移发布（schema 7→8）
+## 下一次发布：改名发布（schema 9→10）
 
 | 字段                                          | 要求                                                                                                  |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `release.kind`                                | `migration`                                                                                           |
-| `release.version`                             | 与包版本、`v<version>` tag 一致；先 dry-run 并核对 registry，再由 owner 确定最终版本                  |
-| `release.systemSchemaUpgrade`                 | `true`（7→8）                                                                                         |
+| `release.version`                             | `0.0.30`，与新包版本和 `v0.0.30` tag 一致。先 dry-run 并核对 registry                                 |
+| `release.systemSchemaUpgrade`                 | `true`（9→10）                                                                                        |
 | `release.changeCodecUpgrade`                  | `false`（codec 仍为 1）                                                                               |
-| `bridge.tag` / `bridge.version`               | `v0.0.28` / `0.0.28`，tag 存在且为待发布提交的祖先                                                    |
+| `bridge.tag` / `bridge.version`               | `v0.0.29` / `0.0.29`，tag 存在且为待发布提交的祖先                                                    |
 | `oldBundlePolicy.strategy`                    | `force-update` / `cache-invalidation` / `server-version` / `database-namespace` 四选一，待 owner 定案 |
-| `oldBundlePolicy.minimumVersion` / `enforced` | 不低于 `0.0.28`；`true`                                                                               |
+| `oldBundlePolicy.minimumVersion` / `enforced` | 不低于 `0.0.29`；`true`                                                                               |
 | `release.protocolVersion`                     | `1`                                                                                                   |
 
 版本以 `pnpm nx release version --dry-run` 的实际输出和已发布库存核对，不能复制旧发布的计算结果。
 `preVersionCommand` 会先构建；没有输出版本号时，不能把构建失败误判为没有可发布变更。
 
-CHANGELOG 从 `v0.0.28` 起量。自动生成结果须人工复核：规范提交标题不保证所有破坏性 API 变化都已被正确分类；迁移页见
+CHANGELOG 从 `v0.0.29` 起量。自动生成结果须人工复核：规范提交标题不保证所有破坏性 API 变化都已被正确分类；迁移页见
 [table-set-parameter](../website/docs/migration/table-set-parameter.md) 与 CHANGELOG 的 Unreleased 部分。
 
 ## 包组合知识随发布更新（US-602）
 
-投递范围由 `requirements/package-graph.json` 的 `release` 显式登记；当前为 **v0.0.28**。工作区新增能力只属于 development，不能自动当作已发布能力。
+投递范围由 `requirements/package-graph.json` 的 `release` 显式登记；当前为 **v0.0.28**（`v0.0.29` 发布后尚未切换，按下方第 2 步单独评审）。工作区新增能力只属于 development，不能自动当作已发布能力。
 
 1. bump 包版本后运行 `pnpm nx run @aiao/source:audit-package-graph --args=--update`，把生成物与 bump 一起提交。
 2. 推 tag、完成 npm 发布并核对产物后，再把 `release` 切到新 tag、重新生成，单独评审该登记变更。生成检查不自动判断是否选了最新发布。
 3. 删除仍在登记发布中的包时，先标 `retired: true` 保留投递边界；新登记已不含该包时，再删事实源条目。
 
-生成物包括 `requirements/generated/package-knowledge.*` 与 `packages/rxdb/skills/aiao-rxdb/SKILL.md`；站点只读取提交的生成物。
+生成物包括 `requirements/generated/package-knowledge.*` 与 `packages/rx/skills/aiao-rx/SKILL.md`；站点只读取提交的生成物。
 
 ## 桥接锚点定案
 
-当前下一次迁移的锚点是 **v0.0.28**。历史 `v0.0.26`（schema 3）是 main 祖先，历史 `v0.0.25` 已脱离发布主线；均不得移动或重打。
+当前下一次迁移（0.0.30 改名发布）的锚点是 **v0.0.29**；已发布的 0.0.29 迁移以 **v0.0.28** 为锚点。历史 `v0.0.26`（schema 3）是 main 祖先，历史 `v0.0.25` 已脱离发布主线；均不得移动或重打。
 桥接版本不得抬系统 schema 或 change codec，且必须是迁移发布提交的祖先。历史桥接的分支操作由 Git 历史回答，不作为本次发布步骤重复执行。
 
 ### 约束 12 修订：破坏性改动如实声明
@@ -104,8 +105,8 @@ CHANGELOG 从 `v0.0.28` 起量。自动生成结果须人工复核：规范提�
 
 ## 执行顺序
 
-1. owner 确定版本号、旧 bundle 策略与最低版本，确认隔离措施实际可用。
-2. 更新包版本、`RXDB_VERSION`、lockfile、迁移清单和 CHANGELOG；重新生成包组合知识并提交最终待发布内容。
+1. owner 核对 `0.0.30` 的发布版本与库存，确定旧 bundle 策略与最低版本并验证隔离措施。
+2. 更新包版本、`RX_VERSION`、lockfile、迁移清单和 CHANGELOG；重新生成包组合知识并提交最终待发布内容。
 3. 在最终待发布提交上跑绿 `pnpm test-all`，完成受支持入口的消费者检查。之后源码、清单或产物变化都使旧证据失效，需要相应复验。
 4. 对最终待发布提交运行下方门禁。核对 tag、包版本、系统常量、发布清单和 tarball 的一致性，确认工作区干净。
 5. 按 owner 选择的分支/tag 操作发布经核对的产物；从发布 tag 的干净检出完成发布，不从其他分支借构建产物。
@@ -123,21 +124,30 @@ PR CI 对 `migration` 清单执行 `bridgeTagExists` / `bridgeTagIsAncestor` / `
 checkout 必须取 tag。`bridgeTagSupportsProtocol` 只检查必要文件存在，不独立证明迁移语义正确。
 候选 normal/bridge 也会对比上一发布与源码常量，阻止把系统升级声明成普通发布。
 
-当前清单仍属于已经发布的 normal 0.0.28，`pnpm nx run @aiao/source:migration-release-gate` 在 schema 8 源码上通过是预期行为；
-下一次清单改为 migration 后，必须对真实的 **v0.0.28→待发布版本** 组合重新验证。
+当前清单仍属于已经发布的 migration 0.0.29（7→9）；源码已到 schema 10，下一次清单改写为 0.0.30 后，
+必须对真实的 **v0.0.29→待发布版本** 组合重新验证。
 
 ### 迁移发布的关闭条件
 
-本节承接 US-305 的实际发布验收，当前尚未完成；代码 AC 关闭不等于发布动作已经发生。
+本节承接 US-305 的实际发布验收，对应已发布的 0.0.29 迁移发布（7→9）；下表状态未随那次发布回填，由 owner 按发布记录核对。
+代码 AC 关闭不等于发布动作已经发生。0.0.30 改名发布（9→10）按同样的条件另行验收，桥接锚点换成 v0.0.29。
 
 | 条件                                                               | 状态                                                                  |
 | ------------------------------------------------------------------ | --------------------------------------------------------------------- |
 | v0.0.28 为当前提交祖先、schema 7 / codec 1                         | ✅ 可用 git tag 树与 `git merge-base --is-ancestor v0.0.28 HEAD` 复核 |
 | 新清单为 migration，桥接字段指向 v0.0.28，在最终发布提交上门禁通过 | ⬜ 待实际迁移发布                                                     |
 | 旧 bundle 策略实际执行，minimumVersion≥0.0.28、enforced=true       | ⬜ 待 owner 定案及验证                                                |
-| 从 schema 7 的真实旧库升级到 8，失败恢复及旧客户端拒绝符合契约     | ⬜ 待实际迁移发布验收                                                 |
+| 从 schema 7 的真实旧库升级到 9，失败恢复及旧客户端拒绝符合契约     | ⬜ 待实际迁移发布验收                                                 |
 
-证据应记录实际 tag、提交、命令与结果；不能复用 v0.0.26 的历史正例替代本次验收。
+2026-12-12 本地预演使用 npm 的 `@aiao/rxdb`、`@aiao/rxdb-adapter-pglite` 和 `@aiao/rxdb-plugin-history` 的 `0.0.28` 产物创建 PGlite 磁盘库，
+用 `rx-version` 的 `72731310a` 构建产物重开。升级前水位为 `__rx_system_schema__:7`，升级后为 `__rx_system_schema__:9`。
+旧数据可读，新记录可写并在重开后保留。`0.0.28` 重开升级库时抛出 `UnsupportedRxDBSystemVersionError`，报告 `stored=9, supported=7`。
+另在写入 schema 9 水位时注入失败，确认水位仍为 7、新列未写入、旧数据仍可读。移除故障后重试升级通过。
+用真实 `v0.0.28` Git 标签和临时候选清单校验改名发布的桥接也通过，旧 bundle 策略值仅作门禁测试夹具（预演时改名发布仍按 0.0.29 计划；
+0.0.29 已按旧名发布，改名发布改为 0.0.30，桥接锚点随之换成 `v0.0.29`，须对真实 `v0.0.29` 标签重新预演）。
+正式发布时复验 tag 对应产物和故障恢复。
+
+证据应记录实际 tag、提交、命令与结果。
 
 ### 线 A 执行记录（v0.0.26）
 

@@ -1,7 +1,7 @@
 /**
- * rxdb-model 跨框架对拍 e2e 的共享语义归一化实现（T049）。
+ * rx-model 跨框架对拍 e2e 的共享语义归一化实现（T049）。
  *
- * 三个 e2e 项目（dev-rxdb-angular-e2e / dev-rxdb-react-e2e / dev-rxdb-vue-e2e）
+ * 三个 e2e 项目（dev-rx-angular-e2e / dev-rx-react-e2e / dev-rx-vue-e2e）
  * 各跑一份 `entity-model-parity.spec.ts`（场景与交互步骤一致），在**同一份 Todo
  * 种子数据**下采集列表 / 详情 / 表单 / 查询构建器的原始输出，交给本模块归一化成
  * **语义级**结构化快照，再与同一份 checked-in 的 golden（`entity-model-parity.golden.json`）
@@ -30,7 +30,7 @@ import { dirname, join } from 'node:path';
 /** golden 快照文件名（与本模块同目录）。 */
 const GOLDEN_FILE = 'entity-model-parity.golden.json';
 /** 快照格式标识：改结构时必须一起改 version 与 golden。 */
-const SNAPSHOT_FORMAT = 'aiao-rxdb-e2e-entity-model-parity';
+const SNAPSHOT_FORMAT = 'aiao-rx-e2e-entity-model-parity';
 const SNAPSHOT_VERSION = 1;
 
 /** 表格里 UUID 主键列的语义占位符。 */
@@ -40,7 +40,7 @@ const DATE_MARKER = '<date>';
 /** VTable 行系列号列的内部字段名（不是实体字段），语义快照中记作匿名列（`null`）。 */
 const VTABLE_SERIES_FIELD = '_vtable_rowSeries_number';
 
-/** RxDB 生成的记录主键形态。 */
+/** AiaoRx 生成的记录主键形态。 */
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**

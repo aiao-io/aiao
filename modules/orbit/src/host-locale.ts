@@ -5,7 +5,7 @@
  * 不需要像主题那样的实时事件通道。
  */
 
-/** 宿主下发的 UI 语言，与 rxdb-i18n 的 `UiLocale` 同集合。 */
+/** 宿主下发的 UI 语言，与 rx-i18n 的 `UiLocale` 同集合。 */
 export type HostLocale = 'en' | 'zh-Hans';
 
 /**

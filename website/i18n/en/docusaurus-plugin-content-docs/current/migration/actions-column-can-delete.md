@@ -1,6 +1,6 @@
 # Action column delete rules: `actionsColumn` gains `canDelete`
 
-`actionsColumn` from `@aiao/rxdb-model` gained a new **required** third parameter, `canDelete`. The old third parameter (the view label) moves to the fourth position:
+`actionsColumn` from `@aiao/rx-model` gained a new **required** third parameter, `canDelete`. The old third parameter (the view label) moves to the fourth position:
 
 ```typescript
 // Before
@@ -26,7 +26,7 @@ Delete capability can only be supplied by the caller based on entity capabilitie
 Derive it from entity metadata, matching the decision logic inside `EntityList`:
 
 ```typescript
-import { actionsColumn, deriveEntityCapabilities } from '@aiao/rxdb-model';
+import { actionsColumn, deriveEntityCapabilities } from '@aiao/rx-model';
 
 const { canDelete } = deriveEntityCapabilities(metadata);
 
@@ -39,13 +39,13 @@ actionsColumn('Actions', 'Delete', () => canDelete, 'View');
 For an entity whose `delete` is declared with a rule (`{ requires }`, US-029), derive it per row, matching `EntityList`:
 
 ```typescript
-import { actionsColumn, deriveRowCapabilities } from '@aiao/rxdb-model';
+import { actionsColumn, deriveRowCapabilities } from '@aiao/rx-model';
 
-const context = { readOnly: rxdb.readOnly, grants: rxdb.grants.snapshot };
+const context = { readOnly: rx.readOnly, grants: rx.grants.snapshot };
 actionsColumn('Actions', 'Delete', record => deriveRowCapabilities(metadata, record, context).canDelete, 'View');
 ```
 
-Rebuild the columns when the grant snapshot changes (`rxdb.grants.snapshot$`).
+Rebuild the columns when the grant snapshot changes (`rx.grants.snapshot$`).
 
 `canDelete` is called per row; when you really need per-row decisions, read the record:
 
@@ -56,7 +56,7 @@ actionsColumn('Actions', 'Delete', record => record['locked'] !== true);
 To keep the old behavior exactly (read-only rows cannot be deleted), use the public `isReadonly`:
 
 ```typescript
-import { actionsColumn, isReadonly } from '@aiao/rxdb-model';
+import { actionsColumn, isReadonly } from '@aiao/rx-model';
 
 actionsColumn('Actions', 'Delete', record => !isReadonly(record), 'View');
 ```

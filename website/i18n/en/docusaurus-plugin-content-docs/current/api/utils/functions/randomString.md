@@ -4,19 +4,19 @@
 function randomString(size?, alphabet?): string;
 ```
 
-Defined in: [packages/utils/src/random/randomString.ts:27](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/random/randomString.ts#L27)
+Defined in: [utils/src/random/randomString.ts:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/random/randomString.ts#L27)
 
-Generates an unbiased random string using Web Crypto and rejection sampling.
+使用 Web Crypto 和 rejection sampling 生成无偏随机字符串。
 
 ## Parameters
 
-| Parameter   | Type     | Default value | Description            |
-| ----------- | -------- | ------------- | ---------------------- |
-| `size?`     | `number` | `16`          | Result length          |
-| `alphabet?` | `string` | `URL_ALL`     | Optional character set |
+| Parameter   | Type     | Default value | Description |
+| ----------- | -------- | ------------- | ----------- |
+| `size?`     | `number` | `16`          | 结果长度    |
+| `alphabet?` | `string` | `URL_ALL`     | 可选字符集  |
 
 ## Returns
 
 `string`
 
-A random string
+随机字符串

@@ -1,5 +1,5 @@
-import { RxDB } from '@aiao/rxdb';
-import { Todo } from '@aiao/rxdb-test/entities';
+import { AiaoRx } from '@aiao/rx';
+import { Todo } from '@aiao/rx-test/entities';
 import { CdkVirtualScrollableElement } from '@angular/cdk/scrolling';
 import { NO_ERRORS_SCHEMA, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -45,8 +45,8 @@ const entityMocks = vi.hoisted(() => {
   return { MockTodo, save };
 });
 
-vi.mock('@aiao/rxdb-angular', async importOriginal => {
-  const actual = await importOriginal<typeof import('@aiao/rxdb-angular')>();
+vi.mock('@aiao/rx-angular', async importOriginal => {
+  const actual = await importOriginal<typeof import('@aiao/rx-angular')>();
   return {
     ...actual,
     InfiniteScrollingList: angularMocks.MockInfiniteScrollingList,
@@ -54,8 +54,8 @@ vi.mock('@aiao/rxdb-angular', async importOriginal => {
   };
 });
 
-vi.mock('@aiao/rxdb-test/entities', async importOriginal => {
-  const actual = await importOriginal<typeof import('@aiao/rxdb-test/entities')>();
+vi.mock('@aiao/rx-test/entities', async importOriginal => {
+  const actual = await importOriginal<typeof import('@aiao/rx-test/entities')>();
   return { ...actual, Todo: entityMocks.MockTodo };
 });
 
@@ -85,7 +85,7 @@ function createViewport(offset = 100) {
 const originalAfterViewInit = TodoCursorPage.prototype.ngAfterViewInit;
 
 function renderCursorPage() {
-  const rxdb = {
+  const rx = {
     entityManager: {
       // 签名挂在泛型上而不是形参上：`saveMany.mock.calls[0]?.[0]` 的断言要它，形参名不要
       saveMany: vi.fn<(entities: Todo[]) => Promise<void>>(() => Promise.resolve())
@@ -102,10 +102,10 @@ function renderCursorPage() {
     }
   });
   TestBed.configureTestingModule({
-    providers: [provideZonelessChangeDetection(), { provide: RxDB, useValue: rxdb }]
+    providers: [provideZonelessChangeDetection(), { provide: AiaoRx, useValue: rx }]
   });
   const fixture = TestBed.createComponent(TodoCursorPage);
-  return { fixture, page: fixture.componentInstance, rxdb };
+  return { fixture, page: fixture.componentInstance, rx };
 }
 
 describe('TodoCursorPage', () => {
@@ -197,7 +197,7 @@ describe('TodoCursorPage', () => {
   });
 
   it('refreshes the cursor list after add and batch add', async () => {
-    const { page, rxdb } = renderCursorPage();
+    const { page, rx } = renderCursorPage();
 
     page.title.set('cursor task');
     await page.add_todo(new Event('submit'));
@@ -209,9 +209,9 @@ describe('TodoCursorPage', () => {
     expect(entityMocks.save).toHaveBeenCalledOnce();
 
     await page.add_many_todo(2);
-    expect(rxdb.entityManager.saveMany).toHaveBeenCalledOnce();
+    expect(rx.entityManager.saveMany).toHaveBeenCalledOnce();
     expect(page.resource.refresh).toHaveBeenCalledTimes(2);
-    expect(rxdb.entityManager.saveMany.mock.calls[0]?.[0]).toHaveLength(2);
+    expect(rx.entityManager.saveMany.mock.calls[0]?.[0]).toHaveLength(2);
   });
 
   it('updates cursor query options from tab and sort', () => {

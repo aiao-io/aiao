@@ -1,5 +1,5 @@
 /**
- * 主包内嵌 Agent Skill 的生成入口（US-602 C）：build 期把 `packages/rxdb/skills/aiao-rxdb/SKILL.md`
+ * 主包内嵌 Agent Skill 的生成入口（US-602 C）：build 期把 `packages/rx/skills/aiao-rx/SKILL.md`
  * 渲染成与事实源、manifest、插件源码、样例同版，供随后的 `pnpm pack` 打包。
  *
  * @remarks
@@ -46,11 +46,11 @@ function main() {
   const snapshotPath = join(root, 'requirements/generated/package-knowledge.json');
   if (!existsSync(snapshotPath)) throw new Error(`${snapshotPath} 不存在，请先运行 pnpm audit:package-graph --update`);
   const skill = renderSkillFromSnapshot(root, graph, facts, input, JSON.parse(readFileSync(snapshotPath, 'utf8')));
-  const output = join(root, 'packages/rxdb/skills/aiao-rxdb/SKILL.md');
+  const output = join(root, 'packages/rx/skills/aiao-rx/SKILL.md');
   mkdirSync(dirname(output), { recursive: true });
   writeFileSync(output, skill);
   console.log(
-    `✅ SKILL.md 已生成：packages/rxdb/skills/aiao-rxdb/SKILL.md（${Buffer.byteLength(skill, 'utf8')} 字节 ≤ ${SKILL_MAX_BYTES}）`
+    `✅ SKILL.md 已生成：packages/rx/skills/aiao-rx/SKILL.md（${Buffer.byteLength(skill, 'utf8')} 字节 ≤ ${SKILL_MAX_BYTES}）`
   );
 }
 

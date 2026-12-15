@@ -1,8 +1,8 @@
-import { resolveUiLocale, type UiLocale } from '@aiao/rxdb-i18n';
+import { resolveUiLocale, type UiLocale } from '@aiao/rx-i18n';
 import { parseHostLocale, type HostLocale } from '@modules/orbit';
 
 /** 独立运行时持久化用户语言选择的 localStorage 键。 */
-export const BENCHMARKS_LOCALE_KEY = 'rxdb-benchmarks-locale';
+export const BENCHMARKS_LOCALE_KEY = 'rx-benchmarks-locale';
 
 /** 启动语言解析的输入：宿主 props、本地持久化偏好与设备语言。 */
 export interface InitialLocaleInput {

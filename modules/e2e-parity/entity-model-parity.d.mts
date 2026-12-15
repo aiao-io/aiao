@@ -1,5 +1,5 @@
 /**
- * rxdb-model 跨框架对拍 e2e 共享模块的类型契约（与 `entity-model-parity.mjs` 同步维护）。
+ * rx-model 跨框架对拍 e2e 共享模块的类型契约（与 `entity-model-parity.mjs` 同步维护）。
  *
  * 三个 e2e 项目的 tsconfig `rootDir` 都是自己的项目目录，跨项目 import .ts 源码会触发
  * TS6059 / TS6307；以本声明文件 + 同名 .mjs 实现成对放置（spec 相对 import `.mjs`，tsc 找到这里），
@@ -81,7 +81,7 @@ export interface ParityFilterSnapshot {
 
 /** 归一化后的整份语义快照（与 golden 同构）。 */
 export interface ParitySnapshot {
-  format: 'aiao-rxdb-e2e-entity-model-parity';
+  format: 'aiao-rx-e2e-entity-model-parity';
   version: number;
   entity: string;
   list: ParityListSnapshot;

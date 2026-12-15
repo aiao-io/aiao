@@ -9,7 +9,7 @@ import { join } from 'path';
  * - 跳过没有 package.json / vite.config.mts 的目录
  * - 跳过 ng-packagr 构建的 Angular 包(自动 externalize peerDeps)
  * - external 数组支持字符串与正则字面量(例如 /^@aiao\//)
- * - 字符串 external 形如 '@aiao/rxdb' 也覆盖其子路径导出 '@aiao/rxdb/sqlite'
+ * - 字符串 external 形如 '@aiao/rx' 也覆盖其子路径导出 '@aiao/rx/sqlite'
  */
 
 const root = process.cwd();
@@ -205,7 +205,7 @@ function skipRegex(s, i) {
  * 判断某个依赖是否被 external 列表覆盖。
  * - RegExp 项：直接 test；
  * - 字符串项：完全相等，或 dep 以 `external/` 开头（覆盖子路径导出，例如
- *   external `'@aiao/rxdb'` 也算覆盖 `'@aiao/rxdb/sqlite'`）。
+ *   external `'@aiao/rx'` 也算覆盖 `'@aiao/rx/sqlite'`）。
  * @param {Array<string | RegExp>} externals
  * @param {string} dep 待校验的依赖名
  * @returns {boolean}

@@ -11,7 +11,7 @@ tags: [adapter, supabase, rls, mutations]
 
 <!--
 INVEST 检查清单:
-- [x] Independent (独立): 只改 `RxDBAdapterSupabase.mutations()` 的修改半边；推送路径已由 US-220 改完
+- [x] Independent (独立): 只改 `AiaoRxAdapterSupabase.mutations()` 的修改半边；推送路径已由 US-220 改完
 - [x] Negotiable (可协商): 复用 US-220 的 `p_updates`，直写按序列化整实体更新，不新增逐列脏追踪
 - [x] Valuable (有价值): 启用行级安全的 Supabase 上，直写路径改行今天被 42501 误拒（真实 Supabase 复现）
 - [x] Estimable (可估算): 适配器拆分载荷，SQL 的 UPDATE 返回最终行并保留原有计数函数
@@ -30,7 +30,7 @@ INVEST 检查清单:
 ## 修复前症状（`7bb16a90`）
 
 [US-220](US-220-supabase-update-push-semantics.md) 只改了推送路径（`mergeChanges`）。直写路径
-[`RxDBAdapterSupabase.mutations()`](../../../packages/rxdb-adapter-supabase/src/RxDBAdapterSupabase.ts)（直接批量调用，或 `save()` 需要批量图变更时使用）
+[`AiaoRxAdapterSupabase.mutations()`](../../../packages/rx-adapter-supabase/src/AiaoRxAdapterSupabase.ts)（直接批量调用，或 `save()` 需要批量图变更时使用）
 仍把修改并进 upsert：
 
 ```ts
@@ -40,8 +40,8 @@ const upserts = [
 ];
 ```
 
-`rxdb_mutations` 对 `p_upserts` 执行 `INSERT … ON CONFLICT DO UPDATE`，拟插入行要先过 INSERT 策略与 `WITH CHECK`。
-真实 Supabase 上的复现（[`mutations-update-rls-repro.spec.ts`](../../../packages/rxdb-adapter-supabase/src/__tests__/mutations-update-rls-repro.spec.ts)，
+`rx_mutations` 对 `p_upserts` 执行 `INSERT … ON CONFLICT DO UPDATE`，拟插入行要先过 INSERT 策略与 `WITH CHECK`。
+真实 Supabase 上的复现（[`mutations-update-rls-repro.spec.ts`](../../../packages/rx-adapter-supabase/src/__tests__/mutations-update-rls-repro.spec.ts)，
 夹具表 `rls_mutations_owner` / `rls_mutations_shared` 在 `docker/sql/03-business-tables.sql`）：
 
 - owner 型策略（`FOR ALL USING ("createdBy" = auth.uid()::text)`）：改自己的行被 `SupabaseDataError` 42501 拒绝，行不变——
@@ -92,16 +92,16 @@ const upserts = [
 - 推送路径的 `p_updates` 只含 id、变化的列与 `updatedBy`；直写路径使用序列化后的整实体，不从缓存推导差异。
   两条路径都不下发 `createdBy`（直写未设置 `context.userId` 时同样剥除，只是不注入 `updatedBy`），
   调用角色仍需目标表 UPDATE / SELECT 权限，并满足相应 RLS 策略。
-- `rxdb_execute_batch_update` 共用普通 UPDATE 与 denied / gone 判定，通过 `p_return_rows` 决定是否执行
-  RETURNING，返回 `{updated, rows}`。`rxdb_batch_update_rows` 以 `SECURITY INVOKER` 调用返回行模式；
-  原 `rxdb_batch_update` 调用无 RETURNING 模式，保留整数计数、原有列权限与 RLS 可见性语义。
-- `rxdb_mutations_apply_group` 只在直写（`p_skip_sync = false`）把 UPDATE 的最终行并入 `upserted` 数组，
+- `rx_execute_batch_update` 共用普通 UPDATE 与 denied / gone 判定，通过 `p_return_rows` 决定是否执行
+  RETURNING，返回 `{updated, rows}`。`rx_batch_update_rows` 以 `SECURITY INVOKER` 调用返回行模式；
+  原 `rx_batch_update` 调用无 RETURNING 模式，保留整数计数、原有列权限与 RLS 可见性语义。
+- `rx_mutations_apply_group` 只在直写（`p_skip_sync = false`）把 UPDATE 的最终行并入 `upserted` 数组，
   `mutations()` 由这份返回值组装结果，供直接调用方读取；不向 `save()` 的原实体自动合并这些字段。
   推送（`p_skip_sync = true`）沿用计数入口，不额外返回修改行；
   `updated` 在两条路径都提供计数。直写不启用逐实体回执，任一写入失败整批回滚。
-- 部署先在同一数据库事务中按 02 → 04 更新 `docker/sql/02-rxdb-sync-functions.sql` 与 `04-rxdb-utils-functions.sql`
+- 部署先在同一数据库事务中按 02 → 04 更新 `docker/sql/02-rx-sync-functions.sql` 与 `04-rx-utils-functions.sql`
   并一起提交，再升级客户端；不能原子执行时须在维护窗口禁止写入，避免新触发器与旧 RPC 混用。
-  `01-rxdb-system-tables.sql` 无变化，无需为本故事重建系统表。升级步骤见[迁移说明](../../../website/docs/migration/supabase-update-push.md)。
+  `01-rx-system-tables.sql` 无变化，无需为本故事重建系统表。升级步骤见[迁移说明](../../../website/docs/migration/supabase-update-push.md)。
 
 ## 验收入口
 
@@ -109,22 +109,22 @@ const upserts = [
 - `mutations-update-rls-repro.spec.ts` 覆盖 owner / 共享编辑的 RLS 正向修改、拒绝、已删除错误与整批回滚。
 - `supabase-sql-security-regressions.sql` 覆盖 UPDATE 错误、返回行与计数入口的列级 SELECT 权限；
   `run-supabase-sql-security-regressions.sh` 提供独立用例与 `all` 单事务组合入口。
-- 适配器通过 `pnpm nx test rxdb-adapter-supabase --coverage` 复验，覆盖率门槛为 80%；实现与交付证据见 [PR #170](https://github.com/aiao-io/rxdb/pull/170)。
+- 适配器通过 `pnpm nx test rx-adapter-supabase --coverage` 复验，覆盖率门槛为 80%；实现与交付证据见 [PR #170](https://github.com/aiao-io/rx/pull/170)。
 
 ## 实现文件
 
-- `packages/rxdb-adapter-supabase/src/RxDBAdapterSupabase.ts` — `mutations()` 的修改半边
-- `packages/rxdb-adapter-supabase/src/RxDBAdapterSupabase.utils.ts` — 修改载荷不论有无身份都不下发 `createdBy`
-- `docker/sql/04-rxdb-utils-functions.sql` — UPDATE 返回行、兼容计数入口与事务结果汇总
-- `packages/rxdb-adapter-supabase/src/__tests__/mutations-update-rls-repro.spec.ts` — 复现用例翻成正向断言
-- `packages/rxdb-adapter-supabase/src/__tests__/mutations-update-payload.spec.ts` — INSERT / UPDATE 载荷拆分、完整结果与审计字段回归
-- `packages/rxdb-adapter-supabase/src/__tests__/review-regressions.spec.ts` — 旧直写断言对齐普通 UPDATE 与服务器返回行
-- `packages/rxdb-adapter-supabase/src/__tests__/supabase-sql-security-regressions.sql` — UPDATE 错误、返回行与计数入口列权限回归
-- `packages/rxdb-adapter-supabase/src/__tests__/run-supabase-sql-security-regressions.sh` — 独立用例与单事务组合执行入口
+- `packages/rx-adapter-supabase/src/AiaoRxAdapterSupabase.ts` — `mutations()` 的修改半边
+- `packages/rx-adapter-supabase/src/AiaoRxAdapterSupabase.utils.ts` — 修改载荷不论有无身份都不下发 `createdBy`
+- `docker/sql/04-rx-utils-functions.sql` — UPDATE 返回行、兼容计数入口与事务结果汇总
+- `packages/rx-adapter-supabase/src/__tests__/mutations-update-rls-repro.spec.ts` — 复现用例翻成正向断言
+- `packages/rx-adapter-supabase/src/__tests__/mutations-update-payload.spec.ts` — INSERT / UPDATE 载荷拆分、完整结果与审计字段回归
+- `packages/rx-adapter-supabase/src/__tests__/review-regressions.spec.ts` — 旧直写断言对齐普通 UPDATE 与服务器返回行
+- `packages/rx-adapter-supabase/src/__tests__/supabase-sql-security-regressions.sql` — UPDATE 错误、返回行与计数入口列权限回归
+- `packages/rx-adapter-supabase/src/__tests__/run-supabase-sql-security-regressions.sh` — 独立用例与单事务组合执行入口
 
 ## References
 
 - [US-220 Supabase 推送 UPDATE 的落库语义](US-220-supabase-update-push-semantics.md) — 推送路径的同一缺陷
 - [US-218 Supabase 远端启用 RLS 时的推送完整性](US-218-supabase-rls-push-integrity.md)
 
-- [PR #170](https://github.com/aiao-io/rxdb/pull/170)
+- [PR #170](https://github.com/aiao-io/rx/pull/170)

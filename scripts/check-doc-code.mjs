@@ -38,7 +38,7 @@ const MIGRATION_DIR = join(DOCS_DIR, 'migration');
  * 比「not found in packages/」更省一次翻查。
  */
 const RETIRED_PACKAGES = new Map([
-  ['@aiao/rxdb-adapter-desktop', '@aiao/rxdb-adapter-electron / @aiao/rxdb-adapter-tauri']
+  ['@aiao/rxdb-adapter-desktop', '@aiao/rx-adapter-electron / @aiao/rx-adapter-tauri']
 ]);
 
 // 信息串的尾巴用 `[^\n]*` 而不是 `.*`，前导也钉成 `[ \t]`：`\s` 会吃掉换行，于是围栏行后面

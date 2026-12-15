@@ -18,23 +18,23 @@ inherited_acs:
 ## 作为/我想要/以便
 
 **作为** 使用 PGlite 的 Local-first 开发者
-**我想要** 通过与 SQLite 相同的 `@aiao/rxdb-plugin-search` API 执行 PostgreSQL 全文搜索
+**我想要** 通过与 SQLite 相同的 `@aiao/rx-plugin-search` API 执行 PostgreSQL 全文搜索
 **以便** 更换本地适配器时不需要改写搜索 UI 和业务逻辑
 
 ## 故事起点的基线（历史）
 
 以下为本故事**开工时**的现状与缺口，用于理解各条 AC 的动机；当前状态见各 AC 与「已冻结的决策」。
 
-`packages/rxdb-adapter-pglite/src/fts/` 已经存在并且是**公开 API**：`buildCreateFtsTableSql`、`buildFtsTriggersSql`、`FTS_COLUMN`、`DEFAULT_FTS_REGCONFIG`、`DEFAULT_FTS_ARRAY_KIND` 与 `FtsField` / `FtsOptions` / `FtsArrayKind` 经由 `src/index.ts` 的 `export * from './fts/index.js'` 导出，并已记录在 `requirements/api-baseline/rxdb-adapter-pglite.json`。
+`packages/rx-adapter-pglite/src/fts/` 已经存在并且是**公开 API**：`buildCreateFtsTableSql`、`buildFtsTriggersSql`、`FTS_COLUMN`、`DEFAULT_FTS_REGCONFIG`、`DEFAULT_FTS_ARRAY_KIND` 与 `FtsField` / `FtsOptions` / `FtsArrayKind` 经由 `src/index.ts` 的 `export * from './fts/index.js'` 导出，并已记录在 `requirements/api-baseline/rx-adapter-pglite.json`。
 
 因此本故事不是从零实现 PostgreSQL FTS，而是把这层纯函数 DDL 接进搜索插件的安装流程。相应约束：
 
 - 这些符号已在基线中，任何签名调整都是破坏性变更，必须同步更新 api-baseline 并说明迁移方式。
-- 现有形状刻意对齐 `@aiao/rxdb-adapter-sqlite-core/fts5`，backend 抽象应保持这种对称，不要为 PGlite 单独发明一套命名。
+- 现有形状刻意对齐 `@aiao/rx-adapter-sqlite-core/fts5`，backend 抽象应保持这种对称，不要为 PGlite 单独发明一套命名。
 
 ### 搜索插件的公开面已经绑死 FTS5
 
-`requirements/api-baseline/rxdb-plugin-search.json` 中有 11 个导出是 FTS5 专有的，不是"实现细节"：
+`requirements/api-baseline/rx-plugin-search.json` 中有 11 个导出是 FTS5 专有的，不是"实现细节"：
 
 | 导出                                                                                                      | 绑死之处                                                                |
 | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -48,13 +48,13 @@ inherited_acs:
 
 ### 缺口：SQLite 侧白名单只放行一个 adapter
 
-`packages/rxdb-plugin-search/src/core/adapter-guard.ts` 开工时是硬编码单值（现已由 `backend-registry.ts` 派生）：
+`packages/rx-plugin-search/src/core/adapter-guard.ts` 开工时是硬编码单值（现已由 `backend-registry.ts` 派生）：
 
 ```ts
 export const SUPPORTED_SEARCH_ADAPTERS = new Set<string>(['sqlite-wasm']);
 ```
 
-但 FTS5 的 DDL 构造器在 `packages/rxdb-adapter-sqlite-core/src/fts5/`——**所有 SQLite adapter 共享的基类包**。
+但 FTS5 的 DDL 构造器在 `packages/rx-adapter-sqlite-core/src/fts5/`——**所有 SQLite adapter 共享的基类包**。
 即 `wa-sqlite`、`sqlite`、`sqliteai`、`wa-sqlite-miniprogram` 四个 adapter 在技术上具备同样的 FTS5 能力，却被 guard 直接 throw。
 
 这与 [US-702](./US-702-full-text-search.md) AC#4 标注 ✅ 的表述"SQLite 适配器 → 使用 FTS5 虚拟表"不一致：
@@ -71,7 +71,7 @@ guard 从"硬编码 adapter 名单"改成"按 backend 能力查表"正是 backen
 - `tsquery` 编译、相关性排序、snippet、scope、分页和反应式刷新
 - Angular / React / Vue 保持现有 `useSearch` API 不变
 - 将 `adapter-guard.ts` 的硬编码 adapter 名单换成 backend 能力查表，覆盖全部 `sqlite-core` 家族 adapter（AC#8）
-- 明确 backend 抽象对 `rxdb-plugin-search` api-baseline 的影响并完成处置（AC#9）
+- 明确 backend 抽象对 `rx-plugin-search` api-baseline 的影响并完成处置（AC#9）
 
 ### Out of Scope
 
@@ -101,11 +101,11 @@ guard 从"硬编码 adapter 名单"改成"按 backend 能力查表"正是 backen
 
 - 把硬编码 `sqlite-wasm` 的两个 integration spec 抽成按 adapter 参数化的共享套件
   `search-behavior.suite.ts`（11 条查询/snippet/分页/fallback 断言）与 `fts5-installer.suite.ts`
-  （建表/回填/迁移/并发窗口），复用 `@aiao/rxdb-adapter-sqlite-core/testing` 的 `AdapterFactory` 契约装配。
+  （建表/回填/迁移/并发窗口），复用 `@aiao/rx-adapter-sqlite-core/testing` 的 `AdapterFactory` 契约装配。
 - 4 个 adapter 各通过新增的 test-only `./testing` 子路径（`import.meta.glob`，不拖进 lib typecheck）导出 factory，
   `sqlite-wasm` / `sqlite` / `sqliteai` 三个各自跑通同一套行为断言。
 - 跑套件时当场暴露并修掉两个此前被 `sqlite-wasm` 单独掩盖的 `sqlite-core` 缺陷：`Oo1ClientBase` 的 OO1 UDF
-  注册 arity 误判（rest 参数回调使 `length` 恒为 1，`rxdb_fts_bigram` / `regexp` / `regexp_replace` 被当零参函数），
+  注册 arity 误判（rest 参数回调使 `length` 恒为 1，`rx_fts_bigram` / `regexp` / `regexp_replace` 被当零参函数），
   以及 `execute_oo1_helper` 对空 bindings 也调 `statement.bind([])` 撞 OO1「no bindable parameters」。
 - `wa-sqlite` 的 npm 预编译 wasm 未编 `SQLITE_ENABLE_FTS5`（`strings` 无 fts5 符号），属生产构建管线变更而非
   现成替换；按 AC#8「确实不支持给可判别原因」路径，`backend-registry.ts` 把 `wa-sqlite` 登记为
@@ -131,13 +131,13 @@ guard 从"硬编码 adapter 名单"改成"按 backend 能力查表"正是 backen
 
 ## 实现文件
 
-- `packages/rxdb-plugin-search/src/core/adapter-guard.ts` — 硬编码 `SUPPORTED_SEARCH_ADAPTERS` 换成 backend 能力查表
-- `packages/rxdb-plugin-search/src/core/fts5-installer.ts` / `fts5-runtime.ts` — 现有 FTS5 实现下沉为 SQLite backend
-- `packages/rxdb-plugin-search/src/` — backend 抽象、安装和查询管线
-- `packages/rxdb-adapter-pglite/src/fts/` — PostgreSQL FTS DDL 与 trigger（已存在且已进基线）
-- `packages/rxdb-adapter-sqlite-core/src/fts5/` — SQLite backend 复用的共享 DDL 构造器
-- `packages/rxdb-plugin-search-*/` — 三框架 parity 回归
-- `requirements/api-baseline/rxdb-plugin-search.json` — AC#9 的判定依据
+- `packages/rx-plugin-search/src/core/adapter-guard.ts` — 硬编码 `SUPPORTED_SEARCH_ADAPTERS` 换成 backend 能力查表
+- `packages/rx-plugin-search/src/core/fts5-installer.ts` / `fts5-runtime.ts` — 现有 FTS5 实现下沉为 SQLite backend
+- `packages/rx-plugin-search/src/` — backend 抽象、安装和查询管线
+- `packages/rx-adapter-pglite/src/fts/` — PostgreSQL FTS DDL 与 trigger（已存在且已进基线）
+- `packages/rx-adapter-sqlite-core/src/fts5/` — SQLite backend 复用的共享 DDL 构造器
+- `packages/rx-plugin-search-*/` — 三框架 parity 回归
+- `requirements/api-baseline/rx-plugin-search.json` — AC#9 的判定依据
 
 ## 已冻结的决策
 
@@ -147,7 +147,7 @@ guard 从"硬编码 adapter 名单"改成"按 backend 能力查表"正是 backen
 不是重命名一批导出；versioning-policy 下不值得为内部整洁打破下游编译。
 `SearchBackend` / `SearchBackendCapabilities` / `resolveSearchBackend` 等是**新增**导出，走正常基线新增流程。
 
-判定依据：`node scripts/audit/api-surface.mjs` 对 `rxdb-plugin-search.json` 的 diff **只有新增行，零删除零改名**
+判定依据：`node scripts/audit/api-surface.mjs` 对 `rx-plugin-search.json` 的 diff **只有新增行，零删除零改名**
 （`git diff` 中该文件 `-` 行数为 0），新增 13 项。
 
 ### 决策 2（AC#8）：`wa-sqlite-miniprogram` 不纳入放行名单
@@ -168,11 +168,11 @@ FTS5 侧沿用同一模型的另一半：两条 migration 记录**只在全部�
 
 ### 决策 4：pglite 是**真**可选 peer，靠惰性加载兑现
 
-`index.ts` 导出 `createPgTsvectorBackend`，若它静态引入 `@aiao/rxdb-adapter-pglite/fts`，
-只装了 SQLite adapter 的下游连 `import '@aiao/rxdb-plugin-search'` 都会失败——"optional" 必须由
+`index.ts` 导出 `createPgTsvectorBackend`，若它静态引入 `@aiao/rx-adapter-pglite/fts`，
+只装了 SQLite adapter 的下游连 `import '@aiao/rx-plugin-search'` 都会失败——"optional" 必须由
 安装期惰性加载兑现，而不是 `package.json` 里写一句 `peerDependencies`。
 
-处置（`packages/rxdb-plugin-search/src/backend/pg/pg-fts-contract.ts`）：
+处置（`packages/rx-plugin-search/src/backend/pg/pg-fts-contract.ts`）：
 三个字面量常量（`FTS_COLUMN` / `DEFAULT_FTS_REGCONFIG` / `DEFAULT_FTS_ARRAY_KIND`）本地声明，
 由 `pg-fts-contract.spec.ts` 与适配器真值逐个对等断言兜住漂移；
 两个真正含 SQL 逻辑的 DDL 构造器**照旧复用**（抄一份必然与适配器漂移，正是整套设计要消灭的），
@@ -181,16 +181,16 @@ FTS5 侧沿用同一模型的另一半：两条 migration 记录**只在全部�
 
 ## 交付内容
 
-- 新增 `packages/rxdb-plugin-search/src/backend/`：`search-backend.ts`（契约与能力声明）、
+- 新增 `packages/rx-plugin-search/src/backend/`：`search-backend.ts`（契约与能力声明）、
   `backend-registry.ts`（adapter 名 → 后端的唯一真相表）、`fts5-backend.ts`（现有 FTS5 逻辑的薄壳）、
   `pg/`（`pg-backend` / `pg-runtime` / `pg-engine` / `pg-search-sql` / `pg-query-compiler` / `pg-statements` / `pg-fts-contract`）。
 - `adapter-guard.ts` 由 registry 派生，`SUPPORTED_SEARCH_ADAPTERS` 保留导出但不再硬编码。
 - `plugin.ts` 构造期解析后端（fail-fast，不返回降级 handle），能力探测折进**第一个实体的**
   `bootstrapTransaction`——不另开事务，也不可能被绕过。
 - 迁移记录命名空间按后端隔离（`fts5__` vs `pgfts__`），同一张表换过后端时不会互认历史签名。
-- 验证：`rxdb-plugin-search` 单测全绿（含真 PGlite 集成用例，见 `src/__tests__/backend/pg-backend-integration.spec.ts`）；
-  `lint typecheck test build` 覆盖 `rxdb-plugin-search` / `rxdb-adapter-pglite` / `rxdb-adapter-sqlite-core` /
-  `rxdb-adapter-wa-sqlite` 全绿、零 ESLint 警告；三框架绑定包 test 全绿且公开面零变化。
+- 验证：`rx-plugin-search` 单测全绿（含真 PGlite 集成用例，见 `src/__tests__/backend/pg-backend-integration.spec.ts`）；
+  `lint typecheck test build` 覆盖 `rx-plugin-search` / `rx-adapter-pglite` / `rx-adapter-sqlite-core` /
+  `rx-adapter-wa-sqlite` 全绿、零 ESLint 警告；三框架绑定包 test 全绿且公开面零变化。
 
 ## 后续
 

@@ -4,47 +4,47 @@
 function isString(value): value is string;
 ```
 
-Defined in: [packages/utils/src/types/isString.ts:22](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/types/isString.ts#L22)
+Defined in: [utils/src/types/isString.ts:22](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/types/isString.ts#L22)
 
-Checks whether a value is a string
-Determined with the typeof operator; returns a boolean
+检查值是否为字符串类型
+使用typeof运算符进行判断，返回布尔值
 
 ## Parameters
 
-| Parameter | Type      | Description        |
-| --------- | --------- | ------------------ |
-| `value`   | `unknown` | The value to check |
+| Parameter | Type      | Description |
+| --------- | --------- | ----------- |
+| `value`   | `unknown` | 要检查的值  |
 
 ## Returns
 
 `value is string`
 
-Returns true if the value is a string, otherwise false
+如果值是字符串则返回true，否则返回false
 
 ## Examples
 
 ```ts
-isString('hello'); // returns true
+isString('hello'); // 返回 true
 ```
 
 ```ts
-isString(''); // returns true (an empty string is still a string)
+isString(''); // 返回 true（空字符串也是字符串）
 ```
 
 ```ts
-isString(123); // returns false (a number is not a string)
+isString(123); // 返回 false（数字不是字符串）
 ```
 
 ```ts
-isString(null); // returns false (null is not a string)
+isString(null); // 返回 false（null不是字符串）
 ```
 
 ```ts
-isString(undefined); // returns false (undefined is not a string)
+isString(undefined); // 返回 false（undefined不是字符串）
 ```
 
 ```ts
-isString(new String('hello')); // returns false (a String object is not a string literal)
-**Note:** uses the typeof operator; a String object yields 'object', not 'string'
-**Note:** string literals and the empty string both return true
+isString(new String('hello')); // 返回 false（String对象不是字符串字面量）
+**注意：** 使用typeof运算符判断，对于String对象返回'object'而非'string'
+**注意：** 字符串字面量和空字符串都会返回true
 ```

@@ -19,9 +19,9 @@
 | 步骤       | 命令                                                                                                                                             | 结果                                                                                  |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
 | 构建       | `pnpm nx run-many -t build --projects=<六个适配器与三端绑定> --skip-nx-cache`                                                                    | 9 个项目与它们依赖的 16 个任务构建成功                                                |
-| 插件单测   | `pnpm nx test rxdb-plugin-working-tree --skip-nx-cache --exclude-task-dependencies`                                                              | 89 个测试文件、1513 条用例通过，覆盖率阈值通过                                        |
+| 插件单测   | `pnpm nx test rx-plugin-working-tree --skip-nx-cache --exclude-task-dependencies`                                                                | 89 个测试文件、1513 条用例通过，覆盖率阈值通过                                        |
 | 一致性套件 | `pnpm nx test <适配器> --skip-nx-cache --exclude-task-dependencies -- --run --coverage.enabled=false src/__tests__/worktree-conformance.spec.ts` | electron、pglite、sqlite-wasm、sqlite、sqliteai、wa-sqlite 各 62 条用例通过，没有跳过 |
-| 三端绑定   | `pnpm nx test rxdb-plugin-working-tree-angular`、`-react`、`-vue`（同样带 `--skip-nx-cache --exclude-task-dependencies`）                        | Angular 95 条、React 89 条、Vue 86 条用例通过                                         |
+| 三端绑定   | `pnpm nx test rx-plugin-working-tree-angular`、`-react`、`-vue`（同样带 `--skip-nx-cache --exclude-task-dependencies`）                          | Angular 95 条、React 89 条、Vue 86 条用例通过                                         |
 | 调用点漂移 | `pnpm audit:callsite-drift`                                                                                                                      | 15 个登记调用点全部一致                                                               |
 | 子路径入口 | `pnpm audit:build-entries`                                                                                                                       | 通过                                                                                  |
 

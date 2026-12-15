@@ -27,8 +27,8 @@ tags: [collaboration, working-tree, supabase, commit-graph]
 ## 现状
 
 1. **本地一半已交付。** epic-014 的 [US-319](US-319-remote-commit-import.md) 原样导入远端提交并快进分支头（含多父合并提交），`exportCommits()` 按交换记录形态导出；推送协议与服务端是 epic-014 的非目标。
-2. **服务端只在 Admin 协作包里。** 上传校验在 Admin 的 `acceptChain()`（[`tasks.ts`](../../../rxdb-admin-template/packages/collaboration/src/server/tasks.ts)）：只收普通提交、父链连续、作者等于调用者、schema 版本一致、变更能应用到父内容；预期头不符返回 `diverged`，客户端另存为新任务。提交、提交变更与引用落在 `admin_private`，下载经只读函数 `admin_commit_exchange` 分页。
-3. **日志同步给不了这些。** `rxdb_change` 按行记最终变化，拉取方把它落成本地写入；Admin 协作契约 C02 写明「不能将拉取到的实体变化重新记成拉取者的原始提交」。
+2. **服务端只在 Admin 协作包里。** 上传校验在 Admin 的 `acceptChain()`（[`tasks.ts`](../../../rx-admin-template/packages/collaboration/src/server/tasks.ts)）：只收普通提交、父链连续、作者等于调用者、schema 版本一致、变更能应用到父内容；预期头不符返回 `diverged`，客户端另存为新任务。提交、提交变更与引用落在 `admin_private`，下载经只读函数 `admin_commit_exchange` 分页。
+3. **日志同步给不了这些。** `rx_change` 按行记最终变化，拉取方把它落成本地写入；Admin 协作契约 C02 写明「不能将拉取到的实体变化重新记成拉取者的原始提交」。
 
 ## 范围边界
 
@@ -70,5 +70,5 @@ tags: [collaboration, working-tree, supabase, commit-graph]
 
 - [epic-014 提交图远端交换与草稿回写](../../epics/epic-014-commit-graph-remote-exchange.md)
 - [US-319 导入远端提交](US-319-remote-commit-import.md)
-- [Admin 协作契约 C02、C03](../../../rxdb-admin-template/requirements/collaboration-contract.md)
-- [ADMIN-US-218 差量提交与有界命令成本](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-218-delta-commits-bounded-cost.md)
+- [Admin 协作契约 C02、C03](../../../rx-admin-template/requirements/collaboration-contract.md)
+- [ADMIN-US-218 差量提交与有界命令成本](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-218-delta-commits-bounded-cost.md)

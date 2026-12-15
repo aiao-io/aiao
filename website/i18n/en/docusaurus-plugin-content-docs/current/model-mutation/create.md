@@ -21,9 +21,9 @@ await todo.save();
 const status = getEntityStatus(todo);
 
 if (status.local) {
-  await rxdb.entityManager.update(todo);
+  await rx.entityManager.update(todo);
 } else {
-  await rxdb.entityManager.create(todo);
+  await rx.entityManager.create(todo);
 }
 ```
 
@@ -53,7 +53,7 @@ In a service layer, when you already know this is a new record, you can create i
 ```ts
 const todo = new Todo({ title: 'Task 1' });
 
-await rxdb.entityManager.create(todo);
+await rx.entityManager.create(todo);
 ```
 
 Everyday business code should still prefer `save()`, because it is less error-prone about which branch gets taken.
@@ -63,7 +63,7 @@ Everyday business code should still prefer `save()`, because it is less error-pr
 ```ts
 const todos = [new Todo({ title: 'Task one' }), new Todo({ title: 'Task two' }), new Todo({ title: 'Task three' })];
 
-await rxdb.entityManager.saveMany(todos);
+await rx.entityManager.saveMany(todos);
 ```
 
 `saveMany()` combines the pending entities into one set of mutations instead of calling `save()` on each.
@@ -71,7 +71,7 @@ await rxdb.entityManager.saveMany(todos);
 ## Status before and after
 
 ```ts
-import { getEntityStatus } from '@aiao/rxdb';
+import { getEntityStatus } from '@aiao/rx';
 
 const todo = new Todo({ title: 'Task' });
 

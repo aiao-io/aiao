@@ -37,7 +37,7 @@ INVEST 检查清单:
 - bigint primary 实体上的其他加密字段使用稳定、无歧义的 AAD
 - encrypted primary / unique / sortable / index / query 禁止规则保持不变
 - save/read、undo/redo 和 branch change 中的解密类型一致
-- 本地 adapter 通过共享 encrypted fixture（调用方见 `runBigIntBinaryEncryptedSuite`：`rxdb-test` 的 `src/encrypted/bigint-binary.suite.ts`）
+- 本地 adapter 通过共享 encrypted fixture（调用方见 `runBigIntBinaryEncryptedSuite`：`rx-test` 的 `src/encrypted/bigint-binary.suite.ts`）
 
 ### Out of Scope
 
@@ -73,9 +73,9 @@ INVEST 检查清单:
 
 ## 实现文件
 
-- `packages/rxdb-adapter-encrypted/src/` — envelope 序列化、反序列化与 AAD
-- `packages/rxdb-adapter-encrypted/src/__tests__/` — 类型、安全和篡改测试
-- `packages/rxdb-test/src/encrypted/` — 跨 adapter encrypted fixture
+- `packages/rx-adapter-encrypted/src/` — envelope 序列化、反序列化与 AAD
+- `packages/rx-adapter-encrypted/src/__tests__/` — 类型、安全和篡改测试
+- `packages/rx-test/src/encrypted/` — 跨 adapter encrypted fixture
 
 ## References
 

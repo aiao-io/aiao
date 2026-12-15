@@ -1,6 +1,6 @@
-# 树结构拆包：核心 → `@aiao/rxdb-plugin-tree`
+# 树结构拆包：核心 → `@aiao/rx-plugin-tree`
 
-树形结构（邻接表模型）从 `@aiao/rxdb` 核心抽成了独立插件包，**下一个发布版本起**生效：实体基类、`@TreeEntity` 装饰器、`TreeRepository`、四个树查询 task 类型、以及约 1100 行树专属增量 merge 全部随 `@aiao/rxdb-plugin-tree` 走。三框架的四个树 hook 同时搬进 `@aiao/rxdb-plugin-tree-{angular,react,vue}`。
+树形结构（邻接表模型）从 `@aiao/rx` 核心抽成了独立插件包，**下一个发布版本起**生效：实体基类、`@TreeEntity` 装饰器、`TreeRepository`、四个树查询 task 类型、以及约 1100 行树专属增量 merge 全部随 `@aiao/rx-plugin-tree` 走。三框架的四个树 hook 同时搬进 `@aiao/rx-plugin-tree-{angular,react,vue}`。
 
 **不涉及数据迁移。** 表结构、`parentId` 列、已有数据一样都没动——仓储名仍是 `'TreeRepository'`，适配器公开 API 一字未变。需要修改依赖清单、import 来源和 `use()` 注册；此外，本次变更调整了树查询的默认深度，并移除了未生效的 merge 配置入口，迁移步骤见下文。按[版本与 API 稳定性策略](../versioning.md)，0.x 期间次版本即可包含破坏性变更。
 
@@ -13,11 +13,11 @@
 ## 1. 安装
 
 ```bash npm2yarn
-npm install @aiao/rxdb-plugin-tree
+npm install @aiao/rx-plugin-tree
 # 框架绑定（按需选其一）
-npm install @aiao/rxdb-plugin-tree-angular
-npm install @aiao/rxdb-plugin-tree-react
-npm install @aiao/rxdb-plugin-tree-vue
+npm install @aiao/rx-plugin-tree-angular
+npm install @aiao/rx-plugin-tree-react
+npm install @aiao/rx-plugin-tree-vue
 ```
 
 不用树的应用**不需要装**，也不会有任何行为差异。
@@ -25,11 +25,11 @@ npm install @aiao/rxdb-plugin-tree-vue
 ## 2. `use()` 必须排在 `init()` 之前
 
 ```typescript
-import { RxDB } from '@aiao/rxdb';
-import { rxDBPluginTree } from '@aiao/rxdb-plugin-tree';
+import { AiaoRx } from '@aiao/rx';
+import { aiaoRxPluginTree } from '@aiao/rx-plugin-tree';
 
-const db = new RxDB(config);
-db.use(rxDBPluginTree); // ← 必须在 connect() / init() 之前
+const db = new AiaoRx(config);
+db.use(aiaoRxPluginTree); // ← 必须在 connect() / init() 之前
 await db.connect('sqlite-wasm');
 ```
 
@@ -37,14 +37,14 @@ await db.connect('sqlite-wasm');
 
 ```
 Repository 'TreeRepository' not found for entity 'Menu'. 已注册的仓储：Repository, GraphRepository。
-该仓储由插件注册，请确认已在 init() 之前 rxdb.use(...) 对应插件。
+该仓储由插件注册，请确认已在 init() 之前 rx.use(...) 对应插件。
 ```
 
 ## 3. 符号搬家对照
 
 ### 核心包 → 插件包
 
-`@aiao/rxdb` 不再导出下列符号，改从 `@aiao/rxdb-plugin-tree` 取：
+`@aiao/rx` 不再导出下列符号，改从 `@aiao/rx-plugin-tree` 取：
 
 | 符号                                                                                            | 说明                         |
 | :---------------------------------------------------------------------------------------------- | :--------------------------- |
@@ -56,27 +56,27 @@ Repository 'TreeRepository' not found for entity 'Menu'. 已注册的仓储：Re
 | `FindDescendantsQuery` / `FindAncestorsQuery` / `CountDescendantsQuery` / `CountAncestorsQuery` | 四个查询 task 类型           |
 
 ```diff
-- import { TreeAdjacencyListEntityBase, TreeEntity } from '@aiao/rxdb';
-+ import { TreeAdjacencyListEntityBase, TreeEntity } from '@aiao/rxdb-plugin-tree';
+- import { TreeAdjacencyListEntityBase, TreeEntity } from '@aiao/rx';
++ import { TreeAdjacencyListEntityBase, TreeEntity } from '@aiao/rx-plugin-tree';
 ```
 
-**手动排序不在搬家清单里。** `manualOrder`、`Repository.reorder()` 与排序模块在 `@aiao/rxdb` 核心，不随树插件走；树实体声明 `manualOrder: { groupBy: ['parentId'] }` 后，`TreeRepository` 继承自 `Repository` 直接获得 `reorder()`。见[手动排序（manualOrder 与 reorder）](../model-mutation/reorder.md)。
+**手动排序不在搬家清单里。** `manualOrder`、`Repository.reorder()` 与排序模块在 `@aiao/rx` 核心，不随树插件走；树实体声明 `manualOrder: { groupBy: ['parentId'] }` 后，`TreeRepository` 继承自 `Repository` 直接获得 `reorder()`。见[手动排序（manualOrder 与 reorder）](../model-mutation/reorder.md)。
 
-`EntityMetadataFeatures.tree` 由插件通过 `declare module '@aiao/rxdb'` 增广而来：没装插件时写 `features: { tree: ... }` 是**编译错误**，而不是运行期被静默忽略。
+`EntityMetadataFeatures.tree` 由插件通过 `declare module '@aiao/rx'` 增广而来：没装插件时写 `features: { tree: ... }` 是**编译错误**，而不是运行期被静默忽略。
 
 ### 框架包 → 框架插件包
 
-三框架的四个树 hook 不再由 `@aiao/rxdb-{framework}` 导出：
+三框架的四个树 hook 不再由 `@aiao/rx-{framework}` 导出：
 
-| 原来                               | 现在                             |
-| :--------------------------------- | :------------------------------- |
-| `@aiao/rxdb-angular` 的四个树 hook | `@aiao/rxdb-plugin-tree-angular` |
-| `@aiao/rxdb-react` 的四个树 hook   | `@aiao/rxdb-plugin-tree-react`   |
-| `@aiao/rxdb-vue` 的四个树 hook     | `@aiao/rxdb-plugin-tree-vue`     |
+| 原来                             | 现在                           |
+| :------------------------------- | :----------------------------- |
+| `@aiao/rx-angular` 的四个树 hook | `@aiao/rx-plugin-tree-angular` |
+| `@aiao/rx-react` 的四个树 hook   | `@aiao/rx-plugin-tree-react`   |
+| `@aiao/rx-vue` 的四个树 hook     | `@aiao/rx-plugin-tree-vue`     |
 
 ```diff
-- import { useFindDescendants } from '@aiao/rxdb-react';
-+ import { useFindDescendants } from '@aiao/rxdb-plugin-tree-react';
+- import { useFindDescendants } from '@aiao/rx-react';
++ import { useFindDescendants } from '@aiao/rx-plugin-tree-react';
 ```
 
 四个 hook（`useFindDescendants` / `useCountDescendants` / `useFindAncestors` / `useCountAncestors`）**名字、参数、返回形状全部未变**，三端仍然对称——只有 import 来源变了。
@@ -102,25 +102,25 @@ Repository 'TreeRepository' not found for entity 'Menu'. 已注册的仓储：Re
 
 ## 5. 代码生成器要显式声明树生成器
 
-用 CLI（`rxdb-client-generator`）或 Vite 插件生成客户端代码、且实体上带 `@TreeEntity` 的项目，
+用 CLI（`rx-client-generator`）或 Vite 插件生成客户端代码、且实体上带 `@TreeEntity` 的项目，
 必须在配置里声明树的仓储生成器：
 
 ```diff
-  // rxdb.config.ts
+  // rx.config.ts
   export default [
     {
       entities: [path.join(__dirname, 'entities', '*.ts')],
       outDir: path.join(__dirname, 'dist', 'entities'),
-+     repositoryGenerators: ['@aiao/rxdb-plugin-tree/generator#TreeRepositoryGenerator'],
++     repositoryGenerators: ['@aiao/rx-plugin-tree/generator#TreeRepositoryGenerator'],
       relationQueryDeep: 10
     }
   ];
 ```
 
 原因和 §2 的 `use()` 是同一件：`TreeRepository` 的**构建期**代码生成器原先硬编码在
-`@aiao/rxdb-client-generator` 里，生成器包因此反向依赖插件包。现在它随插件走，
+`@aiao/rx-client-generator` 里，生成器包因此反向依赖插件包。现在它随插件走，
 由 `repositoryGenerators` 按 `<模块>#<导出名>` 装载——`<模块>` 可以是包名（如上面例子里的
-`@aiao/rxdb-plugin-tree/generator`）、包的子路径导出，也可以是相对路径，三者统一按**配置文件
+`@aiao/rx-plugin-tree/generator`）、包的子路径导出，也可以是相对路径，三者统一按**配置文件
 所在的项目**解析，而不是按运行 CLI 时的当前目录：从 monorepo 根目录跑某个子项目的配置、
 或 CI 传入绝对配置路径时，只要生成器包装在该配置所在项目自己的 `node_modules` 里就能找到，
 不需要 CLI 恰好从那个项目目录起跑。
@@ -128,19 +128,19 @@ Repository 'TreeRepository' not found for entity 'Menu'. 已注册的仓储：Re
 漏了这一行是 **fail-closed**，不会静默少生成：
 
 ```
-No repository generator registered for "TreeRepository" (entity Menu). Add "@aiao/rxdb-plugin-tree/generator#TreeRepositoryGenerator" to `repositoryGenerators` in the generator config.
+No repository generator registered for "TreeRepository" (entity Menu). Add "@aiao/rx-plugin-tree/generator#TreeRepositoryGenerator" to `repositoryGenerators` in the generator config.
 ```
 
-`@GraphEntity` 同理，声明 `'@aiao/rxdb-plugin-graph/generator#GraphRepositoryGenerator'`。
+`@GraphEntity` 同理，声明 `'@aiao/rx-plugin-graph/generator#GraphRepositoryGenerator'`。
 只用 `@Entity` 的项目不受影响——默认的 `Repository` 生成器仍内置。
 
-如果你是在代码里直接用 `RxDBClientGenerator`（而不是走 CLI），改成：
+如果你是在代码里直接用 `AiaoRxClientGenerator`（而不是走 CLI），改成：
 
 ```diff
-  import { RxDBClientGenerator } from '@aiao/rxdb-client-generator';
-+ import { TreeRepositoryGenerator } from '@aiao/rxdb-plugin-tree/generator';
+  import { AiaoRxClientGenerator } from '@aiao/rx-client-generator';
++ import { TreeRepositoryGenerator } from '@aiao/rx-plugin-tree/generator';
 
-  const generator = new RxDBClientGenerator();
+  const generator = new AiaoRxClientGenerator();
 + generator.registerRepositoryGenerator(new TreeRepositoryGenerator());
   generator.addEntity(Menu);
   generator.exec();
@@ -155,7 +155,7 @@ No repository generator registered for "TreeRepository" (entity Menu). Add "@aia
 PGlite / SQLite / SQLite-WASM / sqliteai / Supabase / wa-sqlite 六个适配器的**公开 API 一字未动**：`case 'TreeRepository'` 的字符串分发保持原样，`PGliteTreeRepository` / `SqliteTreeRepository` / `SupabaseTreeRepository` 的类名与签名不变，只把类型来源改到了本包。照着旧文档写的适配器代码不需要改。
 
 PGlite / SQLite Core / Supabase 不再运行时加载 tree 插件；仅通过可选 peer 声明树类型契约，
-不用树的应用不会被强制安装插件。使用树 API 的应用需直接安装 `@aiao/rxdb-plugin-tree` 并注册它，
+不用树的应用不会被强制安装插件。使用树 API 的应用需直接安装 `@aiao/rx-plugin-tree` 并注册它，
 不要再依赖适配器间接安装插件。SQLite-WASM 的 tree 插件依赖仅用于开发测试。
 
 ## 7. 树查询默认深度变更（破坏性变更）
@@ -175,8 +175,8 @@ PGlite / SQLite Core / Supabase 不再运行时加载 tree 插件；仅通过可
 
 - `TREE_MAX_LEVEL` 已移除，不再提供用户查询深度的全局上限。不要把旧常量当作「无限深度」，省略 `level` 即可。
 - `assertTreeLevel` 返回 `number | undefined`；省略时返回 `undefined`，显式值必须是非负安全整数，
-  负数、小数、`NaN`、无穷大、非数字及不安全整数一律抛 `RxDBError`，不裁剪、不改写为默认值。
-- `assertTreeLevel` 仅由 `@aiao/rxdb-plugin-tree` 提供；核心不导出树领域 API。
+  负数、小数、`NaN`、无穷大、非数字及不安全整数一律抛 `AiaoRxError`，不裁剪、不改写为默认值。
+- `assertTreeLevel` 仅由 `@aiao/rx-plugin-tree` 提供；核心不导出树领域 API。
   插件、适配器和核心分页共同复用通用校验 `assertOptionalNonNegativeSafeInteger`，适配器无需运行时加载树插件。
 - PGlite / SQLite 在缺省 `level` 时仍有内部 1000 层递归保护；本地增量 merge 通过已访问节点集合终止，
   没有对应深度上限。超过 1000 层或含环数据不属于当前一致性保证范围；本次变更不解决这一边界。
@@ -201,7 +201,7 @@ repository.queryManager.registerMergeRemoveFn(taskType, mergeRemove);
 
 ## 参考
 
-- [树结构插件](../plugins/rxdb-plugin-tree/README.md)：完整用法与 API
+- [树结构插件](../plugins/rx-plugin-tree/README.md)：完整用法与 API
 - [树结构建模](/model-definition/structure-tree.md)
 - [插件作用域契约迁移](./plugin-scope.md)：`install(scope)` 契约与本插件 `lifecycle: 'scoped'` 的含义
 - [版本与 API 稳定性策略](../versioning.md)

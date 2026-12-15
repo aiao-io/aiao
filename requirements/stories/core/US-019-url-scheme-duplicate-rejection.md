@@ -31,7 +31,7 @@ INVEST 检查清单:
 AC#12 覆盖的是 scheme 的语法 fixture，AC#27 覆盖的是 `validateFieldValue()` 比对时的大小写无关**匹配**。
 两条都已实现且通过，去重则从未落地：`invalidSchemes` 只跑语法正则，
 而字段描述 DTO 的产出侧 `formatKey` 把 `format` 原样透传、不改一个字节
-（[entity-field.utils.ts:398-400](../../../packages/rxdb/src/entity/entity-field.utils.ts#L398-L400)）：
+（[entity-field.utils.ts:398-400](../../../packages/rx/src/entity/entity-field.utils.ts#L398-L400)）：
 
 ```ts
 const formatKey = (prop: EntityPropertyMetadata): { format?: FieldFormat } => {
@@ -72,7 +72,7 @@ US-012 的 format 契约对同一行为给了两种互斥说法（契约原文�
 ### D2：判重口径是 ASCII 小写，与值校验同源
 
 `validateFieldValue()` 比对协议时两侧都走 `toLowerCase()`
-（[entity-value.utils.ts:536-537](../../../packages/rxdb/src/entity/entity-value.utils.ts#L536-L537)）：
+（[entity-value.utils.ts:536-537](../../../packages/rx/src/entity/entity-value.utils.ts#L536-L537)）：
 
 ```ts
 const scheme = url.protocol.slice(0, -1).toLowerCase();
@@ -107,18 +107,18 @@ const allowed = format.schemes.map(item => item.toLowerCase());
 
 ## 验收标准
 
-| #   | 前置条件                                                      | 操作                                                                 | 预期结果                                                                                                                                                          | 状态 |
-| --- | ------------------------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | 属性声明 `format: { kind: 'url', schemes: ['HTTP', 'http'] }` | 调用 `validateEntityMetadata()`                                      | 恰好一条违规，`rule` 为 `invalidFormatConfig`，`message` 指出重复的 scheme；`invalidFormatConfig` 是既有规则，不新增联合成员                                      | ✅   |
-| 2   | 属性声明 `schemes: ['https', 'x-app+v1']`（无重复）           | 调用 `validateEntityMetadata()`                                      | 零违规；且 `schemes: ['https:']`、`['1http']` 仍按语法报 `invalidFormatConfig`，判重不吞掉语法错误                                                                | ✅   |
-| 3   | 仓库全部被 git 跟踪的非二进制文件                             | 逐文件扫描 0x00 字节                                                 | 源码零命中（`.icns` / `.bmp` 等真二进制除外）；`rg "validateEntityMetadata" packages/rxdb/src/entity/metadata-validate.ts` 返回文本匹配而非 `binary file matches` | ✅   |
-| 4   | US-012 契约                                                   | 通读阶段 A 的 schemes 去重描述与 AC#11 的 `invalidFormatConfig` 规则 | 两处对重复 scheme 的说法一致（均为拒绝），不再存在归一化表述                                                                                                      | ✅   |
+| #   | 前置条件                                                      | 操作                                                                 | 预期结果                                                                                                                                                        | 状态 |
+| --- | ------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 1   | 属性声明 `format: { kind: 'url', schemes: ['HTTP', 'http'] }` | 调用 `validateEntityMetadata()`                                      | 恰好一条违规，`rule` 为 `invalidFormatConfig`，`message` 指出重复的 scheme；`invalidFormatConfig` 是既有规则，不新增联合成员                                    | ✅   |
+| 2   | 属性声明 `schemes: ['https', 'x-app+v1']`（无重复）           | 调用 `validateEntityMetadata()`                                      | 零违规；且 `schemes: ['https:']`、`['1http']` 仍按语法报 `invalidFormatConfig`，判重不吞掉语法错误                                                              | ✅   |
+| 3   | 仓库全部被 git 跟踪的非二进制文件                             | 逐文件扫描 0x00 字节                                                 | 源码零命中（`.icns` / `.bmp` 等真二进制除外）；`rg "validateEntityMetadata" packages/rx/src/entity/metadata-validate.ts` 返回文本匹配而非 `binary file matches` | ✅   |
+| 4   | US-012 契约                                                   | 通读阶段 A 的 schemes 去重描述与 AC#11 的 `invalidFormatConfig` 规则 | 两处对重复 scheme 的说法一致（均为拒绝），不再存在归一化表述                                                                                                    | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
 ## 技术笔记
 
-改动落在 `invalidSchemes`（[metadata-validate.ts](../../../packages/rxdb/src/entity/metadata-validate.ts)），
+改动落在 `invalidSchemes`（[metadata-validate.ts](../../../packages/rx/src/entity/metadata-validate.ts)），
 在原有语法分支之后追加判重分支：
 
 ```ts
@@ -142,8 +142,8 @@ const invalidSchemes = (value: unknown): string | null => {
 
 ## 实现文件
 
-- `packages/rxdb/src/entity/metadata-validate.ts` — `invalidSchemes` 判重；NUL 字节改为 `\0` 转义
-- `packages/rxdb/src/__tests__/fixtures/field-format-cases.ts` — `VALUE_SEMANTIC_CASES` 增补重复 scheme 用例
+- `packages/rx/src/entity/metadata-validate.ts` — `invalidSchemes` 判重；NUL 字节改为 `\0` 转义
+- `packages/rx/src/__tests__/fixtures/field-format-cases.ts` — `VALUE_SEMANTIC_CASES` 增补重复 scheme 用例
 - `requirements/stories/core/US-012-field-semantic-metadata.md` — schemes 去重表述改写为拒绝口径
 
 ## References

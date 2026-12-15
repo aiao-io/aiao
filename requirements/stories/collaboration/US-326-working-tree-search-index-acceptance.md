@@ -19,29 +19,29 @@ tags: [collaboration, working-tree, search, admin]
 
 ## 立项
 
-[ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 6（对应 V8）。V8 通过，本故事登记 Admin 的实测并承接平台层的组合验收；搜索存量回填阻塞连接（缺口 22）按 V8 的回填耗时不立项，依据见下。
+[ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 6（对应 V8）。V8 通过，本故事登记 Admin 的实测并承接平台层的组合验收；搜索存量回填阻塞连接（缺口 22）按 V8 的回填耗时不立项，依据见下。
 
 ## 价值待证
 
-Admin 今天踩不到失败：V8 通过，ADMIN-US-247 不因它阻塞。唯一的使用方 [ADMIN-US-247](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-247-team-space-search-dashboard.md)（团队空间搜索与概览）在 Admin 侧本身仍是价值待证。按 [CONVENTIONS「价值待证」](../../CONVENTIONS.md#价值待证)留在立项池。
+Admin 今天踩不到失败：V8 通过，ADMIN-US-247 不因它阻塞。唯一的使用方 [ADMIN-US-247](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-247-team-space-search-dashboard.md)（团队空间搜索与概览）在 Admin 侧本身仍是价值待证。按 [CONVENTIONS「价值待证」](../../CONVENTIONS.md#价值待证)留在立项池。
 
 **解锁条件**：ADMIN-US-247 解锁排期，或出现第二个在启用提交能力的库上装搜索的使用方。
 
 ## Admin 的实测（V8）
 
-sqlite-wasm 主线程 + IndexedDB，1 万条记录的空间库装 `rxDBPluginSearch` 与 Admin 三端相同的活动索引插件（应用自带，`apps/*/src/app/rxdb/workbench-activity-index.ts`）：
+sqlite-wasm 主线程 + IndexedDB，1 万条记录的空间库装 `aiaoRxPluginSearch` 与 Admin 三端相同的活动索引插件（应用自带，`apps/*/src/app/rx/workbench-activity-index.ts`）：
 
 - 切分支、导入、放弃修改、恢复历史版本之后共 12 次搜索，都与当前分支的数据逐条一致。
 - 活动索引建得上，按分支查询的最近活动都只属于当前分支（ADMIN-US-226 把这一半记为另记结论，不计入判定）。
 - 存量回填 788 毫秒，在连接时完成。缺口 22「搜索存量回填阻塞连接」据此不立项：万条量级的回填在一秒以内，连接等待可以接受；产品在 ADMIN-US-247 AC#6 里写明建立索引期间的提示与安装失败时的出路。
 - 部分实体已建好全文索引时，不装插件打开、写一条、再带插件重开不报错，期间的写入也搜得到。
 
-复验：`pnpm nx run rxdb-admin-template-fullstack-e2e:validation -- e2e/validation/v8-search-activity.spec.ts`（Admin 的验证项目），数据在 Admin 的 `requirements/plans/evidence/sync-workbench-validation/v8-search-activity.json`。
+复验：`pnpm nx run rx-admin-template-fullstack-e2e:validation -- e2e/validation/v8-search-activity.spec.ts`（Admin 的验证项目），数据在 Admin 的 `requirements/plans/evidence/sync-workbench-validation/v8-search-activity.json`。
 
 ## 现状
 
-1. **平台的搜索与检出位用例只覆盖表集路由。** [`worktree-search.suite.ts`](../../../packages/rxdb-plugin-search/src/__tests__/worktree-search.suite.ts) 验的是可写检出位的影子表建索引、换挂之后只搜得到那套表（[US-314](US-314-writable-worktrees.md)），没有主检出位上切分支、导入、放弃、恢复之后的一致性。
-2. **回填在安装里。** 搜索插件在 `install()` 阶段安装 FTS5 并回填（[`plugin.ts`](../../../packages/rxdb-plugin-search/src/plugin.ts)），`RxDB.connect()` 等全部插件装完才返回。
+1. **平台的搜索与检出位用例只覆盖表集路由。** [`worktree-search.suite.ts`](../../../packages/rx-plugin-search/src/__tests__/worktree-search.suite.ts) 验的是可写检出位的影子表建索引、换挂之后只搜得到那套表（[US-314](US-314-writable-worktrees.md)），没有主检出位上切分支、导入、放弃、恢复之后的一致性。
+2. **回填在安装里。** 搜索插件在 `install()` 阶段安装 FTS5 并回填（[`plugin.ts`](../../../packages/rx-plugin-search/src/plugin.ts)），`AiaoRx.connect()` 等全部插件装完才返回。
 3. **派生索引插件没有平台契约。** 应用的派生索引靠实体事件自建，平台没有用例证明切分支、导入、放弃、恢复这几类批量重写带来的事件足以让它按分支归属维护索引。
 
 ## 范围边界
@@ -77,10 +77,10 @@ sqlite-wasm 主线程 + IndexedDB，1 万条记录的空间库装 `rxDBPluginSea
 
 ## 实现文件
 
-- `packages/rxdb-plugin-search/src/__tests__/` — 主检出位上四类操作之后的搜索一致性
-- `packages/rxdb-plugin-working-tree/src/working-tree/testing/` — 派生索引的事件契约用例
+- `packages/rx-plugin-search/src/__tests__/` — 主检出位上四类操作之后的搜索一致性
+- `packages/rx-plugin-working-tree/src/working-tree/testing/` — 派生索引的事件契约用例
 
 ## References
 
-- [ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 6、缺口 22；[阶段 0 验证记录](../../../rxdb-admin-template/requirements/plans/sync-workbench-validation-verification.md) V8
+- [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 6、缺口 22；[阶段 0 验证记录](../../../rx-admin-template/requirements/plans/sync-workbench-validation-verification.md) V8
 - [US-314 可写检出位](US-314-writable-worktrees.md)：全文检索按表集

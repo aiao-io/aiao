@@ -38,8 +38,8 @@ tags: [core, relationship, orm]
 
 ## 实现文件
 
-- `packages/rxdb/src/entity/` — 实体和关系定义
-- `packages/rxdb/src/schema/SchemaManager.ts` — M:N 中间表生成
+- `packages/rx/src/entity/` — 实体和关系定义
+- `packages/rx/src/schema/SchemaManager.ts` — M:N 中间表生成
 
 ## 参考
 

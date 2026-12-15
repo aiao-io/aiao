@@ -4,18 +4,18 @@
 function isISODateString(value): boolean;
 ```
 
-Defined in: [packages/utils/src/date/isISODateString.ts:15](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/date/isISODateString.ts#L15)
+Defined in: [utils/src/date/isISODateString.ts:15](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/date/isISODateString.ts#L15)
 
-Checks whether a string is a complete ISO date-time with a time zone.
+判断字符串是否为带时区的完整 ISO 日期时间。
 
 ## Parameters
 
-| Parameter | Type      | Description        |
-| --------- | --------- | ------------------ |
-| `value`   | `unknown` | The value to check |
+| Parameter | Type      | Description |
+| --------- | --------- | ----------- |
+| `value`   | `unknown` | 待检查值    |
 
 ## Returns
 
 `boolean`
 
-Whether it is a valid ISO date-time
+是否为合法 ISO 日期时间

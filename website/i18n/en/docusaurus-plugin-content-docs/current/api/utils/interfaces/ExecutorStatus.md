@@ -1,8 +1,8 @@
 # ExecutorStatus
 
-Defined in: [packages/utils/src/async/AsyncQueueExecutor.ts:11](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/async/AsyncQueueExecutor.ts#L11)
+Defined in: [utils/src/async/AsyncQueueExecutor.ts:11](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L11)
 
-The return value of [AsyncQueueExecutor.getStatus](../classes/AsyncQueueExecutor.md#getstatus).
+[AsyncQueueExecutor.getStatus](/api/utils/classes/AsyncQueueExecutor.md#getstatus) 的返回值。
 
 ## Properties
 
@@ -12,9 +12,9 @@ The return value of [AsyncQueueExecutor.getStatus](../classes/AsyncQueueExecutor
 maxConcurrent: number;
 ```
 
-Defined in: [packages/utils/src/async/AsyncQueueExecutor.ts:17](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/async/AsyncQueueExecutor.ts#L17)
+Defined in: [utils/src/async/AsyncQueueExecutor.ts:17](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L17)
 
-The current concurrency limit.
+当前并发上限。
 
 ---
 
@@ -24,9 +24,9 @@ The current concurrency limit.
 queued: number;
 ```
 
-Defined in: [packages/utils/src/async/AsyncQueueExecutor.ts:15](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/async/AsyncQueueExecutor.ts#L15)
+Defined in: [utils/src/async/AsyncQueueExecutor.ts:15](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L15)
 
-The number of tasks still queued and not yet started.
+仍在排队、尚未开始的任务数。
 
 ---
 
@@ -36,6 +36,6 @@ The number of tasks still queued and not yet started.
 running: number;
 ```
 
-Defined in: [packages/utils/src/async/AsyncQueueExecutor.ts:13](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/async/AsyncQueueExecutor.ts#L13)
+Defined in: [utils/src/async/AsyncQueueExecutor.ts:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L13)
 
-The number of tasks currently executing.
+正在执行的任务数。

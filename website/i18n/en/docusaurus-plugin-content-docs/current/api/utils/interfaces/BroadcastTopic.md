@@ -4,7 +4,7 @@ sidebar_label: 'BroadcastTopic⟨T⟩'
 
 # BroadcastTopic`<T>`
 
-Defined in: [packages/utils/src/@browser/broadcast-channel-pool.ts:3](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/broadcast-channel-pool.ts#L3)
+Defined in: [utils/src/@browser/broadcast-channel-pool.ts:3](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/broadcast-channel-pool.ts#L3)
 
 ## Type Parameters
 
@@ -20,9 +20,9 @@ Defined in: [packages/utils/src/@browser/broadcast-channel-pool.ts:3](https://gi
 close: () => void;
 ```
 
-Defined in: [packages/utils/src/@browser/broadcast-channel-pool.ts:13](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/broadcast-channel-pool.ts#L13)
+Defined in: [utils/src/@browser/broadcast-channel-pool.ts:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/broadcast-channel-pool.ts#L13)
 
-Closes the channel held by this topic. Idempotent; after closing, `emit` is a no-op.
+关闭本 topic 持有的 channel。幂等；关闭后 `emit` 是空操作。
 
 #### Returns
 
@@ -30,7 +30,8 @@ Closes the channel held by this topic. Idempotent; after closing, `emit` is a no
 
 #### Remarks
 
-UTL-009: previously the channel's lifecycle was tied to the RxJS observer count (closed on the last unsubscribe), making "who owns this resource" implicit and accidentally triggered by subscription timing. It is now **explicit ownership**.
+UTL-009：以前 channel 的生命周期绑在 RxJS observer 计数上（最后一次退订就 close），
+于是「谁拥有这个资源」是隐式的、且会被订阅时机意外触发。现在改为**显式所有权**。
 
 ---
 
@@ -40,7 +41,7 @@ UTL-009: previously the channel's lifecycle was tied to the RxJS observer count 
 emit: (message) => void;
 ```
 
-Defined in: [packages/utils/src/@browser/broadcast-channel-pool.ts:5](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/broadcast-channel-pool.ts#L5)
+Defined in: [utils/src/@browser/broadcast-channel-pool.ts:5](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/broadcast-channel-pool.ts#L5)
 
 #### Parameters
 
@@ -60,4 +61,4 @@ Defined in: [packages/utils/src/@browser/broadcast-channel-pool.ts:5](https://gi
 message$: Observable<T>;
 ```
 
-Defined in: [packages/utils/src/@browser/broadcast-channel-pool.ts:4](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/broadcast-channel-pool.ts#L4)
+Defined in: [utils/src/@browser/broadcast-channel-pool.ts:4](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/broadcast-channel-pool.ts#L4)

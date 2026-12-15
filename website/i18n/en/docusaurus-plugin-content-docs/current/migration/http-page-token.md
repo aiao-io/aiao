@@ -1,6 +1,6 @@
 # HTTP adapter pagination key rename: `cursor` → `pageToken`
 
-The pagination parameters of `@aiao/rxdb-adapter-http` were renamed: the `ctx.cursor` the handler receives is now `ctx.pageToken`, and the `{ rows, nextCursor }` returned from `parse` is now `{ rows, nextPageToken }`.
+The pagination parameters of `@aiao/rx-adapter-http` were renamed: the `ctx.cursor` the handler receives is now `ctx.pageToken`, and the `{ rows, nextCursor }` returned from `parse` is now `{ rows, nextPageToken }`.
 
 This is a **breaking change** affecting every handler that uses the cursor (token) pagination form. Integrations that only use the array form (short-page termination) are unaffected; `ctx.offset` / `ctx.limit` did not change.
 

@@ -1,0 +1,14 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "// targets": "to see all targets run: nx show project dev-rx-angular-e2e --web",
+  "implicitDependencies": ["dev-rx-angular"],
+  "name": "dev-rx-angular-e2e",
+  "projectType": "application",
+  "sourceRoot": "apps/dev-rx-angular-e2e/src",
+  "targets": {
+    "e2e": {
+      "dependsOn": ["dev-rx-angular:build"],
+      "outputs": ["...", "{workspaceRoot}/dist/benchmarks/reports/working-tree-ui-first-visible-angular.json"]
+    }
+  }
+}

@@ -30,10 +30,10 @@ tags: [domain, board, ordering, drag]
   服务在一个 executor 事务内重读整列、算出目标顺序、生成整列排序键并写回，任一失败整批回滚；
   只更新 `sortOrder`，已是目标顺序则零写。它不是持久排序模式：之后新建的任务仍追加到列尾，拖拽照常生效
 - **落点换算**：指针坐标 → 列首 / 两邻之间 / 列尾 / 空列；列头横向拖动 → 前后两邻。核心包内一份纯函数换算表，
-  三端只采集指针事件；邻居换算复用 `@aiao/rxdb` 的 `reorderTargetForDrop`
+  三端只采集指针事件；邻居换算复用 `@aiao/rx` 的 `reorderTargetForDrop`
 - **失败恢复**：落库失败（含 `staleTarget` / `notFound` / `PermissionDeniedError`）时，移动服务状态机发布
   失败原因并要求重查已提交数据；UI 据此恢复显示，不复活已删除邻居，不静默重试（US-028 阶段 B 先例）
-- **撤销重做**：移动与本列排序经 `RxDBChange` 记录，一次 `undo()` 反转整个事务（[US-302](../collaboration/US-302-undo-redo.md)
+- **撤销重做**：移动与本列排序经 `AiaoRxChange` 记录，一次 `undo()` 反转整个事务（[US-302](../collaboration/US-302-undo-redo.md)
   已交付，范围是本次会话；接线见 [US-536](US-536-task-detail-editing.md)）
 
 ### Out of Scope
@@ -42,7 +42,7 @@ tags: [domain, board, ordering, drag]
 - 离线双端并发冲突的合并规则（→ [US-541](US-541-board-team-sync.md)，本故事定义的
   单人语义是其设计输入）
 - 跨板移动、多选拖拽、持久排序模式（按字段自动保持顺序）、自定义排序字段
-- 引擎新原语：批量重排 API、跨列拖拽原语；不改 `packages/rxdb`，不调用内部 `reorderRow`
+- 引擎新原语：批量重排 API、跨列拖拽原语；不改 `packages/rx`，不调用内部 `reorderRow`
 
 ## 验收标准
 
@@ -66,17 +66,17 @@ tags: [domain, board, ordering, drag]
 ## 技术笔记
 
 **本故事不新增引擎原语，是领域接线加一份新建的落点换算。** US-028 阶段 D 的契约套件已经钉住跨组移动的全部
-存储语义（[`manual-order-group.spec.ts`](../../../packages/rxdb/src/__tests__/sortable/manual-order-group.spec.ts)
+存储语义（[`manual-order-group.spec.ts`](../../../packages/rx/src/__tests__/sortable/manual-order-group.spec.ts)
 「AC#15 分组实体的 reorder()」：组内移动只写 `sortOrder`；跨组移动一个事务内只写分组字段与
 `sortOrder`；邻居不同组 / 不相邻 / 移动行已删除时拒绝并零写；`PermissionDeniedError` 在开事务前抛）。
 看板要补的是**产品语义的三个环节**：
 
 - **落点换算**：拖放是坐标事件，重排是邻居引用。仓库里没有可复用的看板落点实现：US-031 的
   `resolveTreeDrop` / `treeDropPosition` 是三个 demo 应用各一份的同名拷贝（如
-  [`tree-drop.ts`](../../../apps/dev-rxdb-angular/src/app/shared/tree-drop.ts)），按树的前 / 内 / 后三等分，卡片没有「拖进」；
+  [`tree-drop.ts`](../../../apps/dev-rx-angular/src/app/shared/tree-drop.ts)），按树的前 / 内 / 后三等分，卡片没有「拖进」；
   US-028 也把「看板跨列拖拽 UI」列在范围外，只给 core API。本故事在核心包新建一份纯函数换算表，三端只负责
   Pointer Events 采集（与树页面相同的手写指针事件做法）；邻居换算复用
-  [`reorderTargetForDrop`](../../../packages/rxdb/src/sortable/sortable.utils.ts)，它要求组的完整序列，
+  [`reorderTargetForDrop`](../../../packages/rx/src/sortable/sortable.utils.ts)，它要求组的完整序列，
   高亮或筛选时也按完整列计算，否则得到 `staleTarget`。
 - **本列排序的原子性**：门面 `Repository.reorder()` 自行开启事务，executor 的 `IRepository` 没有 `reorder()`；
   在外层事务里等待门面会排队等待自身而永久挂起。本列排序采用下述公开 API 流程，不在事务内调用门面
@@ -86,7 +86,7 @@ tags: [domain, board, ordering, drag]
   合并规则由 US-541 定义并实现，本故事不提前定义冲突胜负。
 
 **本列排序的事务算法。** 输入为列 ID 与排序方式（截止日 / 标题）。只支持配置为本地完整版本化主端的看板：
-先用公开 [`getEntitySync`](../../../packages/rxdb/src/entity/primary-adapter.ts) 读取 task 的同步配置，
+先用公开 [`getEntitySync`](../../../packages/rx/src/entity/primary-adapter.ts) 读取 task 的同步配置，
 remote-only（只有 remote、没有 local）与 QueryCache 在写入前拒绝——remote-only 下 `localAdapter$` 不会发出，
 必须先判配置再取主端。再用公开 `assertEntityOperationAllowed(Task, 'update')` 检查实体操作权限并通过
 US-534 的恢复中写门禁，然后取本地主端调用一次 `adapter.transaction(async executor => ...)`：
@@ -98,15 +98,15 @@ US-534 的恢复中写门禁，然后取本地主端调用一次 `adapter.transa
    最大键按码点比较，不用 `localeCompare`。新键严格大于全部旧键；引擎对（分组, `sortOrder`）没有唯一约束，
    同键按 `id` 定序。
 4. 经同一个 `executor.getRepository(Task).update(task, { sortOrder })` 写回，绝不保存其它草稿字段。
-   全部变更保留默认事务日志与 `RxDBChange`，任一写入抛错则整批回滚；提交后再发布成功状态，
+   全部变更保留默认事务日志与 `AiaoRxChange`，任一写入抛错则整批回滚；提交后再发布成功状态，
    一次 undo 按 `transactionId` 撤销整列。
 
-以上依赖的 [`TransactionExecutor`](../../../packages/rxdb/src/transaction/transaction-executor.interface.ts)、
-[`IRepository.find/update`](../../../packages/rxdb/src/repository/repository.interface.ts)、
+以上依赖的 [`TransactionExecutor`](../../../packages/rx/src/transaction/transaction-executor.interface.ts)、
+[`IRepository.find/update`](../../../packages/rx/src/repository/repository.interface.ts)、
 [`generateKeysBetween`](../../../packages/utils/src/indexing/fractional-indexing.ts) 均已公开，无须补引擎
 API。几十条卡片的整列读写可直接验收，不引入后台重试或存储临时排序键。
 
-**落点：`packages/rxdb-plugin-board`** 的移动服务（落点换算表、本列排序事务、失败恢复状态机），三端绑定只消费它。
+**落点：`packages/rx-plugin-board`** 的移动服务（落点换算表、本列排序事务、失败恢复状态机），三端绑定只消费它。
 
 **关闭条件**：列首 / 两邻之间 / 列尾 / 空列 + 同列改序 + 本列排序的语义与回滚全部在存储层可复验；
 原位拖拽与已排好的本列排序零写；落点换算表只有一份、三端共用；失败恢复不静默；undo 按事务
@@ -120,7 +120,7 @@ API。几十条卡片的整列读写可直接验收，不引入后台重试或�
 
 ## 实现文件
 
-- `packages/rxdb-plugin-board/` — 已建；跨列移动与本列排序服务、落点换算表、失败恢复状态机
+- `packages/rx-plugin-board/` — 已建；跨列移动与本列排序服务、落点换算表、失败恢复状态机
 
 ## References
 

@@ -1,11 +1,11 @@
 # SQLite 适配器
 
-`@aiao/rxdb-adapter-wa-sqlite` 提供了在浏览器中运行 SQLite 数据库的能力，基于 [wa-sqlite](https://github.com/rhashimoto/wa-sqlite) 实现，支持多种虚拟文件系统 (VFS) 和运行模式。
+`@aiao/rx-adapter-wa-sqlite` 提供了在浏览器中运行 SQLite 数据库的能力，基于 [wa-sqlite](https://github.com/rhashimoto/wa-sqlite) 实现，支持多种虚拟文件系统 (VFS) 和运行模式。
 
 ## 安装
 
 ```bash npm2yarn
-npm install @aiao/rxdb @aiao/rxdb-adapter-wa-sqlite rxjs
+npm install @aiao/rx @aiao/rx-adapter-wa-sqlite rxjs
 ```
 
 ## 核心概念
@@ -25,26 +25,26 @@ SQLite 适配器支持多种 VFS，接入时同时考虑支持等级与宿主能
 ## 基础使用
 
 ```typescript
-import { RxDB, SyncType } from '@aiao/rxdb';
-import { RxDBAdapterWaSqlite } from '@aiao/rxdb-adapter-wa-sqlite';
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'myapp',
   entities: [Todo],
   sync: { local: { adapter: 'wa-sqlite' }, type: SyncType.None }
 });
 
-rxdb.adapter(
+rx.adapter(
   'wa-sqlite',
   db =>
-    new RxDBAdapterWaSqlite(db, {
+    new AiaoRxAdapterWaSqlite(db, {
       vfs: 'IDBBatchAtomicVFS',
       async: true,
       wasmPath: '/wa-sqlite/wa-sqlite-async.wasm'
     })
 );
 
-await rxdb.connect('wa-sqlite');
+await rx.connect('wa-sqlite');
 ```
 
 ### Worker 文件
@@ -56,7 +56,7 @@ Worker / SharedWorker 文件需要**自己编写**：用 comlink 的 `expose` �
 ```typescript
 /// <reference lib="webworker" />
 
-import { WaSqliteClient } from '@aiao/rxdb-adapter-wa-sqlite';
+import { WaSqliteClient } from '@aiao/rx-adapter-wa-sqlite';
 import { expose } from 'comlink';
 
 const client = new WaSqliteClient();
@@ -67,7 +67,7 @@ expose(client);
 #### sqlite-shared.worker.ts
 
 ```typescript
-import { WaSqliteClient } from '@aiao/rxdb-adapter-wa-sqlite';
+import { WaSqliteClient } from '@aiao/rx-adapter-wa-sqlite';
 import { expose } from 'comlink';
 
 declare let self: SharedWorkerGlobalScope;
@@ -134,7 +134,7 @@ interface WaSqliteOptions {
 ### OPFS + Worker
 
 ```typescript
-const adapter = new RxDBAdapterWaSqlite(rxdb, {
+const adapter = new AiaoRxAdapterWaSqlite(rx, {
   vfs: 'OPFSCoopSyncVFS',
   async: false,
   worker: true,
@@ -148,7 +148,7 @@ const adapter = new RxDBAdapterWaSqlite(rxdb, {
 ### IDB + SharedWorker
 
 ```typescript
-const adapter = new RxDBAdapterWaSqlite(rxdb, {
+const adapter = new AiaoRxAdapterWaSqlite(rx, {
   vfs: 'IDBBatchAtomicVFS',
   sharedWorker: true,
   sharedWorkerInstance: new SharedWorker(new URL('./sqlite-shared.worker', import.meta.url), { type: 'module' }),
@@ -196,7 +196,7 @@ export default defineConfig({
   },
 
   optimizeDeps: {
-    exclude: ['@aiao/rxdb-adapter-wa-sqlite']
+    exclude: ['@aiao/rx-adapter-wa-sqlite']
   }
 });
 ```
@@ -219,7 +219,7 @@ public/
 `cacheSizeKb` 控制 SQLite 页面缓存（默认 `51200`），增大可提升查询性能：
 
 ```typescript
-const adapter = new RxDBAdapterWaSqlite(db, {
+const adapter = new AiaoRxAdapterWaSqlite(db, {
   vfs: 'IDBBatchAtomicVFS',
   async: true,
   cacheSizeKb: 51200
@@ -231,15 +231,15 @@ const adapter = new RxDBAdapterWaSqlite(db, {
 使用事务批量执行操作（正确入口是适配器的 `transaction()`，见[事务](/model-mutation/transaction.md)）：
 
 ```typescript
-import type { TransactionExecutor } from '@aiao/rxdb';
+import type { TransactionExecutor } from '@aiao/rx';
 
-const adapter = await rxdb.getAdapter('wa-sqlite');
+const adapter = await rx.getAdapter('wa-sqlite');
 
 await adapter.transaction(async (executor: TransactionExecutor) => {
   const todoRepo = executor.getRepository(Todo);
   for (const item of items) {
     // 仓库只收实体实例，不收普通对象
-    await todoRepo.create(rxdb.entityManager.instantiate(Todo, { title: item.title }));
+    await todoRepo.create(rx.entityManager.instantiate(Todo, { title: item.title }));
   }
 });
 ```
@@ -331,14 +331,14 @@ if (available) {
   const todos = await firstValueFrom(Todo.find({}));
 
   // 3. 以新 dbName 连接 OPFS 目标库，避免与旧库的底层存储互相覆盖
-  const target = new RxDB({
+  const target = new AiaoRx({
     dbName: 'todo-app-opfs',
     entities: [Todo],
     sync: { local: { adapter: 'wa-sqlite' }, type: SyncType.None }
   });
 
   target.adapter('wa-sqlite', async db => {
-    return new RxDBAdapterWaSqlite(db, {
+    return new AiaoRxAdapterWaSqlite(db, {
       vfs: 'OPFSCoopSyncVFS',
       async: false,
       worker: true,
@@ -357,7 +357,7 @@ if (available) {
   }
 
   // 5. 校验数量一致后，断开旧库
-  await rxdb.disconnect('wa-sqlite');
+  await rx.disconnect('wa-sqlite');
 }
 ```
 
@@ -366,8 +366,8 @@ if (available) {
 下例默认使用 IDB。仅在完成实验性 OPFS 评估后，显式调用 `initDatabase({ experimentalOPFS: true })`；启用时检查宿主能力，不支持则报错。
 
 ```typescript
-import { RxDB, Entity, EntityBase, PropertyType, SyncType } from '@aiao/rxdb';
-import { RxDBAdapterWaSqlite, WaSqliteOptions } from '@aiao/rxdb-adapter-wa-sqlite';
+import { AiaoRx, Entity, EntityBase, PropertyType, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterWaSqlite, WaSqliteOptions } from '@aiao/rx-adapter-wa-sqlite';
 import { checkOPFSAvailable } from '@aiao/utils';
 
 // 定义实体
@@ -382,7 +382,7 @@ export class Todo extends EntityBase {}
 
 // 初始化数据库
 async function initDatabase({ experimentalOPFS = false } = {}) {
-  const rxdb = new RxDB({
+  const rx = new AiaoRx({
     dbName: 'todo-app',
     entities: [Todo],
     sync: {
@@ -392,7 +392,7 @@ async function initDatabase({ experimentalOPFS = false } = {}) {
   });
 
   // 注册 SQLite 适配器
-  rxdb.adapter('wa-sqlite', async db => {
+  rx.adapter('wa-sqlite', async db => {
     let options: WaSqliteOptions;
     if (experimentalOPFS && !(await checkOPFSAvailable())) throw new Error('当前宿主不支持实验性 OPFS');
 
@@ -403,7 +403,7 @@ async function initDatabase({ experimentalOPFS = false } = {}) {
         worker: true,
         workerInstance: new Worker(new URL('./sqlite.worker', import.meta.url), {
           type: 'module',
-          name: 'rxdb-worker'
+          name: 'rx-worker'
         }),
         wasmPath: '/wa-sqlite/wa-sqlite.wasm',
         cacheSizeKb: 51200
@@ -414,28 +414,28 @@ async function initDatabase({ experimentalOPFS = false } = {}) {
         sharedWorker: true,
         sharedWorkerInstance: new SharedWorker(new URL('./sqlite-shared.worker', import.meta.url), {
           type: 'module',
-          name: 'rxdb-shared-worker'
+          name: 'rx-shared-worker'
         }),
         wasmPath: '/wa-sqlite/wa-sqlite-async.wasm'
       };
     }
 
-    return new RxDBAdapterWaSqlite(db, options);
+    return new AiaoRxAdapterWaSqlite(db, options);
   });
 
   // 连接数据库
-  await rxdb.connect('wa-sqlite');
+  await rx.connect('wa-sqlite');
 
-  return rxdb;
+  return rx;
 }
 
 // 使用数据库
 async function main() {
-  const rxdb = await initDatabase();
+  const rx = await initDatabase();
 
   // 创建待办
   const todo = new Todo();
-  todo.title = '学习 RxDB';
+  todo.title = '学习 AiaoRX';
   await todo.save();
 
   // 查询待办

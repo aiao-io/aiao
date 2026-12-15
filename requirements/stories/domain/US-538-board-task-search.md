@@ -62,21 +62,21 @@ tags: [domain, board, search]
 
 ## 技术笔记
 
-**现有 scope 只到实体，不到行。** [`SearchOptions.collections`](../../../packages/rxdb-plugin-search/src/types.ts)
-是实体名 / 表名 allowlist；[`RxDBPluginSearch.search()`](../../../packages/rxdb-plugin-search/src/plugin.ts)
+**现有 scope 只到实体，不到行。** [`SearchOptions.collections`](../../../packages/rx-plugin-search/src/types.ts)
+是实体名 / 表名 allowlist；[`AiaoRxPluginSearch.search()`](../../../packages/rx-plugin-search/src/plugin.ts)
 在选定表上检索并分页。直接传 task 字段配置无法完成板内搜索，也不能先过滤第一页就判空。
-[`SearchResult`](../../../packages/rxdb-plugin-search/src/types.ts) 只有 `entity` / `collection` / `id` / `rank` /
+[`SearchResult`](../../../packages/rx-plugin-search/src/types.ts) 只有 `entity` / `collection` / `id` / `rank` /
 `matchedField` / `snippet`，没有板或列字段，`snippet` 已去掉高亮标记、是纯文本。
 
 **一次取全，不翻上游页。** 插件的翻页不是同一查询的连续切片：第 0 页取 `pageSize + 1` 条，首次 `loadMore()`
 另发一次 10 页的池查询（`plugin.ts` 中 `LOAD_MORE_POOL_PAGES` 的说明），而 FTS 语句只有 `ORDER BY rank`
-（SQLite 的 [`search-engine.ts`](../../../packages/rxdb-plugin-search/src/core/search-engine.ts) 与 PG 的
+（SQLite 的 [`search-engine.ts`](../../../packages/rx-plugin-search/src/core/search-engine.ts) 与 PG 的
 `pg-search-sql.ts` 同构，只有兜底语句带主键次序）。推断：同分记录在两次 LIMIT 不同的查询里次序可以不同，句柄按页拼接、不去重，页边界上可能
 重复也可能漏项，本地去重补不回漏项。所以板级搜索源不调用 `loadMore()`。集合内缺少确定次序是 search 插件的
 既有缺陷，另行在包内修复，不在本故事处理。
 
-领域搜索源对外沿用 [`SearchSourceLike` / `SearchHandle`](../../../packages/rxdb-plugin-search/src/types.ts)，
-状态机复用公开的 [`createSearchHandle()`](../../../packages/rxdb-plugin-search/src/core/search-handle.ts)（三端绑定都接受任意
+领域搜索源对外沿用 [`SearchSourceLike` / `SearchHandle`](../../../packages/rx-plugin-search/src/types.ts)，
+状态机复用公开的 [`createSearchHandle()`](../../../packages/rx-plugin-search/src/core/search-handle.ts)（三端绑定都接受任意
 `SearchSourceLike`）。一次查询按以下步骤执行：
 
 1. 捕获当前 `boardId`、查询词与本次请求代次。空输入或无可索引词元回到 idle：`isSearchableQuery` 传入后端的编译判定
@@ -88,7 +88,7 @@ tags: [domain, board, search]
 4. 对完整的板内结果分页，板级 `hasMore` 由剩余板内结果计算；只有本次请求仍有效时才发布结果。
 5. 任务 / 列的数据变更使本次请求失效并重查；切板、换词、清空、恢复切库与关闭页面同样使旧请求失效并释放资源。
 
-数据事件用公开的 `RxDB.addEventListener` 订阅 task 与 column 的本地创建 / 更新 / 删除事件（事务内的事件在 COMMIT
+数据事件用公开的 `AiaoRx.addEventListener` 订阅 task 与 column 的本地创建 / 更新 / 删除事件（事务内的事件在 COMMIT
 后派发）；插件内部的 `#bindEntityEvents()` 只认可搜索实体，监听不到 column，所以领域源自己订阅两者。重新查询时可
 保留同板上次结果并标记「更新中」，此时禁止点击旧结果；切板必须直接清空。
 
@@ -98,11 +98,11 @@ tags: [domain, board, search]
 **失败的三种来源要分开。** 插件未安装时 `db.getPlugins('search')` 为空；adapter 不支持在安装期同步抛
 `SearchUnsupportedAdapterError`，可先用公开的 `lookupSearchBackendDescriptor` 预检——这两种禁用入口。
 插件安装失败（如已有库的可搜索字段集变化抛 `SearchSchemaMismatchError`）会让 `plugin.ready` reject，
-宿主 [`awaitPluginInstalls`](../../../packages/rxdb/src/rxdb.plugin-lifecycle.ts) 随即抛出，整个 `db.connect()` 失败——
+宿主 [`awaitPluginInstalls`](../../../packages/rx/src/rx.plugin-lifecycle.ts) 随即抛出，整个 `db.connect()` 失败——
 这属于应用的连接失败页，不在搜索框局部重试；可搜索字段随首版 schema 定稿（US-536）正是为了不在升级时触发它。
 查询执行失败经句柄 `error$` 给出 `SearchExecutionError`，可 `retry()`。
 
-**中文搜索沿用实际后端契约。** sqlite-wasm 的 FTS5 索引侧同时写单字与双字（[`cjk-bigram.ts`](../../../packages/rxdb-adapter-sqlite-core/src/fts5/cjk-bigram.ts)
+**中文搜索沿用实际后端契约。** sqlite-wasm 的 FTS5 索引侧同时写单字与双字（[`cjk-bigram.ts`](../../../packages/rx-adapter-sqlite-core/src/fts5/cjk-bigram.ts)
 的 `toIndexTokens`），查询侧两字以上编译成双字的 AND 链，所以「登录」能命中「修复登录 bug」这类词中位置。
 不承诺词典级分词与召回排序，不改变既有搜索引擎的召回预算。
 
@@ -118,7 +118,7 @@ US-538 依赖 US-534 / US-536 的实体与字段，搜索 UI 由 US-539 阶段 B
 
 ## 实现文件
 
-- `packages/rxdb-plugin-board/` — 已建；板级搜索源、归属过滤、本地分页与请求失效
+- `packages/rx-plugin-board/` — 已建；板级搜索源、归属过滤、本地分页与请求失效
 
 ## References
 

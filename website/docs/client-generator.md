@@ -4,7 +4,7 @@
 
 ## 这页解决什么
 
-- 读取实体装饰器定义（`@Entity` 来自 `@aiao/rxdb`，`@TreeEntity` 来自 `@aiao/rxdb-plugin-tree`，`@GraphEntity` 来自 `@aiao/rxdb-plugin-graph`）
+- 读取实体装饰器定义（`@Entity` 来自 `@aiao/rx`，`@TreeEntity` 来自 `@aiao/rx-plugin-tree`，`@GraphEntity` 来自 `@aiao/rx-plugin-graph`）
 - 生成实体类型与静态类型映射
 - 生成 `Repository` 查询方法签名（`get/find/findAll/findByCursor/...`）
 - 生成关系字段的规则类型，支持点语法关系查询
@@ -13,12 +13,12 @@
 ## 安装
 
 ```bash npm2yarn
-npm i -D @aiao/rxdb-client-generator
+npm i -D @aiao/rx-client-generator
 ```
 
 ## 用法一：命令行
 
-1. 新建配置文件 `rxdb.config.ts`
+1. 新建配置文件 `rx.config.ts`
 
 ```ts
 import path from 'node:path';
@@ -39,13 +39,13 @@ export default [
 
 ```bash
 # node / bun / pnpm script 均可
-node node_modules/@aiao/rxdb-client-generator/dist/cli.js ./rxdb.config.ts
+node node_modules/@aiao/rx-client-generator/dist/cli.js ./rx.config.ts
 
 # 或直接使用包内 CLI（已暴露 shebang）
-npx @aiao/rxdb-client-generator ./rxdb.config.ts
+npx @aiao/rx-client-generator ./rx.config.ts
 ```
 
-参考示例：`packages/rxdb-test/rxdb.config.ts`。
+参考示例：`packages/rx-test/rx.config.ts`。
 
 ## 用法二：Vite 插件
 
@@ -54,11 +54,11 @@ npx @aiao/rxdb-client-generator ./rxdb.config.ts
 ```ts
 // vite.config.ts
 import { defineConfig } from 'vite';
-import { rxdbClientGeneratorVitePlugin } from '@aiao/rxdb-client-generator/vite';
+import { rxClientGeneratorVitePlugin } from '@aiao/rx-client-generator/vite';
 
 export default defineConfig({
   plugins: [
-    rxdbClientGeneratorVitePlugin([
+    rxClientGeneratorVitePlugin([
       {
         entities: ['src/entities/*.ts'],
         outDir: 'src/generated/entities',
@@ -85,8 +85,8 @@ dist/
 // 1) 引入生成的实体类型
 import { Todo } from './dist/entities';
 
-// 2) 注册到 RxDB
-const rxdb = new RxDB({
+// 2) 注册到 AiaoRx
+const rx = new AiaoRx({
   dbName: 'demo',
   entities: [Todo],
   sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' } }
@@ -114,5 +114,5 @@ Todo.find({
 
 ## 参考
 
-- 包源码：`packages/rxdb-client-generator`
-- 示例配置：`packages/rxdb-test/rxdb.config.ts`
+- 包源码：`packages/rx-client-generator`
+- 示例配置：`packages/rx-test/rx.config.ts`

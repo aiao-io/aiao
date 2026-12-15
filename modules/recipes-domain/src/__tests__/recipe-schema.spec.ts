@@ -1,4 +1,4 @@
-import { getEntityMetadata, PropertyType } from '@aiao/rxdb';
+import { getEntityMetadata, PropertyType } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
 
 import { Recipe } from '../recipe-entity.js';
@@ -9,7 +9,7 @@ import { RECIPE_SCHEMA } from '../recipe-schema.js';
  *
  * @remarks
  * 前后端共用同一个 {@link Recipe} 类（US-026 AC#13 收敛后不再有第二个实体类），
- * 后端只经 `RxDB` 实例的 `syncOverrides` 换同步策略。这份测试把「装饰出的 name / tableName /
+ * 后端只经 `AiaoRx` 实例的 `syncOverrides` 换同步策略。这份测试把「装饰出的 name / tableName /
  * 业务字段与 {@link RECIPE_SCHEMA} 逐项相等」钉死——schema 一旦漂移，这里在 CI 变红，
  * 而不是在协议文档里被遗忘。
  */

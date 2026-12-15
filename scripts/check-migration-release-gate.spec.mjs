@@ -199,13 +199,13 @@ test('历史重写后用完整发布树确认同名 tag 和上一个发布', asy
   t.after(() => rm(cwd, { recursive: true, force: true }));
   const script = join(cwd, 'scripts', 'check-migration-release-gate.mjs');
   const manifestPath = join(cwd, 'migration-release.json');
-  const packagePath = join(cwd, 'packages', 'rxdb', 'package.json');
+  const packagePath = join(cwd, 'packages', 'rx', 'package.json');
   await mkdir(dirname(script), { recursive: true });
   await mkdir(dirname(join(cwd, SYSTEM_SCHEMA_VERSION_SOURCE)), { recursive: true });
   await copyFile(new URL('./check-migration-release-gate.mjs', import.meta.url), script);
   await writeFile(packagePath, JSON.stringify({ version: '0.0.28' }));
-  await writeFile(join(cwd, SYSTEM_SCHEMA_VERSION_SOURCE), 'export const RXDB_SYSTEM_SCHEMA_VERSION = 7;\n');
-  await writeFile(join(cwd, CHANGE_CODEC_VERSION_SOURCE), 'export const RXDB_CHANGE_CODEC_VERSION = 1;\n');
+  await writeFile(join(cwd, SYSTEM_SCHEMA_VERSION_SOURCE), 'export const RX_SYSTEM_SCHEMA_VERSION = 7;\n');
+  await writeFile(join(cwd, CHANGE_CODEC_VERSION_SOURCE), 'export const RX_CHANGE_CODEC_VERSION = 1;\n');
 
   const git = (...args) =>
     execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], {
@@ -241,7 +241,7 @@ test('历史重写后用完整发布树确认同名 tag 和上一个发布', asy
   const nextRelease = await check('0.0.29');
   assert.equal(nextRelease.status, 0, nextRelease.stderr);
 
-  await writeFile(join(cwd, SYSTEM_SCHEMA_VERSION_SOURCE), 'export const RXDB_SYSTEM_SCHEMA_VERSION = 8;\n');
+  await writeFile(join(cwd, SYSTEM_SCHEMA_VERSION_SOURCE), 'export const RX_SYSTEM_SCHEMA_VERSION = 8;\n');
   const invalidUpgrade = await check('0.0.29');
   assert.equal(invalidUpgrade.status, 1);
   assert.match(invalidUpgrade.stderr, /changes system schema version since previous release v0\.0\.28 \(7 -> 8\)/);
@@ -251,6 +251,75 @@ test('历史重写后用完整发布树确认同名 tag 和上一个发布', asy
   const unrelated = await check('0.0.28');
   assert.equal(unrelated.status, 1);
   assert.match(unrelated.stderr, /release tag v0\.0\.28 has no matching tree in HEAD history/);
+});
+
+test('改名后的迁移发布可以校验使用 rxdb 路径的 v0.0.28 桥接标签', async t => {
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), 'migration-release-rename-')));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const script = join(cwd, 'scripts', 'check-migration-release-gate.mjs');
+  const manifestPath = join(cwd, 'migration-release.json');
+  const git = (...args) =>
+    execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], {
+      cwd,
+      encoding: 'utf8'
+    }).trim();
+  const write = async (file, content) => {
+    const absolutePath = join(cwd, file);
+    await mkdir(dirname(absolutePath), { recursive: true });
+    await writeFile(absolutePath, content);
+  };
+
+  const taggedSources = {
+    'packages/rxdb/package.json': JSON.stringify({ name: '@aiao/rxdb', version: '0.0.28' }),
+    'packages/rxdb/src/system/migration.ts': 'export const RXDB_SYSTEM_SCHEMA_VERSION = 7 as const;\n',
+    'packages/rxdb/src/system/change-codec.ts': 'export const RXDB_CHANGE_CODEC_VERSION = 1 as const;\n',
+    'packages/rxdb/src/RxDB.ts': '',
+    'packages/rxdb/src/rxdb-adapter.ts': '',
+    'packages/rxdb-adapter-pglite/src/RxDBAdapterPGlite.ts': '',
+    'packages/rxdb-adapter-sqlite-core/src/RxDBAdapterSqliteBase.ts': ''
+  };
+  await Promise.all(Object.entries(taggedSources).map(([file, content]) => write(file, content)));
+  git('init', '--quiet');
+  git('add', 'packages');
+  const release = git('commit-tree', git('write-tree'), '-m', '发布快照');
+  git('update-ref', 'HEAD', release);
+  git('tag', 'v0.0.28', release);
+
+  const manifest = migrationManifest();
+  manifest.bridge = { tag: 'v0.0.28', version: '0.0.28' };
+  manifest.oldBundlePolicy.minimumVersion = '0.0.28';
+  manifest.release.version = '0.0.29';
+  manifest.release.changeCodecUpgrade = false;
+  await Promise.all([
+    write('packages/rx/package.json', JSON.stringify({ name: '@aiao/rx', version: '0.0.29' })),
+    write(SYSTEM_SCHEMA_VERSION_SOURCE, 'export const RX_SYSTEM_SCHEMA_VERSION = 9 as const;\n'),
+    write(CHANGE_CODEC_VERSION_SOURCE, 'export const RX_CHANGE_CODEC_VERSION = 1 as const;\n'),
+    write('migration-release.json', JSON.stringify(manifest)),
+    mkdir(dirname(script), { recursive: true })
+  ]);
+  await copyFile(new URL('./check-migration-release-gate.mjs', import.meta.url), script);
+  const check = () =>
+    spawnSync(process.execPath, [script, '--check', manifestPath], {
+      cwd,
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_REF_TYPE: 'branch' }
+    });
+
+  const valid = check();
+  assert.equal(valid.status, 0, valid.stderr);
+
+  manifest.release.systemSchemaUpgrade = false;
+  await write('migration-release.json', JSON.stringify(manifest));
+  const invalid = check();
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /system schema version changed from 7 .* to 9/);
+
+  const normal = normalManifest();
+  normal.release.version = '0.0.29';
+  await write('migration-release.json', JSON.stringify(normal));
+  const blocked = check();
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /changes system schema version since previous release v0\.0\.28 \(7 -> 9\)/);
 });
 
 test('migration 候选发布不走上一个发布的相等比对', () => {
@@ -277,7 +346,7 @@ test('上一个已发布 tag 上读不出版本常量即失败', () => {
 
   assert.deepEqual(errors, [
     'previous release tag v0.0.24 does not declare readable system version constants in ' +
-      'packages/rxdb/src/system/migration.ts / packages/rxdb/src/system/change-codec.ts'
+      'packages/rx/src/system/migration.ts / packages/rx/src/system/change-codec.ts'
   ]);
 });
 
@@ -291,14 +360,14 @@ test('findPreviousReleaseTag 取严格更旧的最高 semver tag', () => {
 });
 
 // 0.0.24 事故的同类形态：清单长期停在陈旧版本而无人察觉。清单版本必须与
-// `packages/rxdb/package.json` 同步推进，不允许只改其中一处。
-test('release.version 必须与 packages/rxdb/package.json 一致', () => {
+// `packages/rx/package.json` 同步推进，不允许只改其中一处。
+test('release.version 必须与 packages/rx/package.json 一致', () => {
   const manifest = bridgeManifest();
 
   assert.deepEqual(validateManifest(manifest, { packageVersion: '0.0.25' }), []);
   assert.ok(
     validateManifest(manifest, { packageVersion: '0.0.24' }).includes(
-      'release.version 0.0.25 does not match packages/rxdb/package.json version 0.0.24'
+      'release.version 0.0.25 does not match packages/rx/package.json version 0.0.24'
     )
   );
 });
@@ -456,7 +525,7 @@ test('bridge tag 上读不出版本常量即失败', () => {
   assert.ok(
     errors.includes(
       'bridge.tag v0.0.26 does not declare readable system version constants in ' +
-        'packages/rxdb/src/system/migration.ts / packages/rxdb/src/system/change-codec.ts'
+        'packages/rx/src/system/migration.ts / packages/rx/src/system/change-codec.ts'
     )
   );
 });
@@ -468,7 +537,7 @@ test('候选发布提交上读不出版本常量即失败', () => {
   assert.ok(
     errors.includes(
       'release does not declare readable system version constants in ' +
-        'packages/rxdb/src/system/migration.ts / packages/rxdb/src/system/change-codec.ts'
+        'packages/rx/src/system/migration.ts / packages/rx/src/system/change-codec.ts'
     )
   );
 });
@@ -552,8 +621,8 @@ test('bridge 与 oldBundlePolicy 必须是对象', () => {
 // `42/merge`，会让每个 PR 都红在一条与发布无关的假失败上。
 
 test('parseVersionConstants 按真实声明取值，缺任一份即 null', () => {
-  const schema = 'export const RXDB_SYSTEM_SCHEMA_VERSION = 3 as const;';
-  const codec = 'export const RXDB_CHANGE_CODEC_VERSION = 1 as const;';
+  const schema = 'export const RX_SYSTEM_SCHEMA_VERSION = 3 as const;';
+  const codec = 'export const RX_CHANGE_CODEC_VERSION = 1 as const;';
 
   assert.deepEqual(parseVersionConstants(schema, codec), { systemSchemaVersion: 3, changeCodecVersion: 1 });
   assert.equal(parseVersionConstants(schema, null), null);
@@ -600,7 +669,7 @@ test('签入的 migration-release.json 通过结构校验', async () => {
   const manifest = JSON.parse(
     await readFile(new URL('../requirements/migration-release.json', import.meta.url), 'utf8')
   );
-  const { version } = JSON.parse(await readFile(new URL('../packages/rxdb/package.json', import.meta.url), 'utf8'));
+  const { version } = JSON.parse(await readFile(new URL('../packages/rx/package.json', import.meta.url), 'utf8'));
   // 只校验清单结构：常量替身按清单声明的升级位推出，不拿 passingHooks 里固定的 4/2 冒充源码常量；
   // 真实的 tag 常量与源码常量比对由 CI 的门禁执行。
   const { systemSchemaUpgrade, changeCodecUpgrade } = manifest.release;

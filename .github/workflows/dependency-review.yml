@@ -54,7 +54,7 @@ jobs:
           #   - download@8.0.0（latest）依然写着 `decompress: ^4.2.1`，升上游无用。
           #
           # 引入链，全程 dev-only：
-          #   apps/dev-rxdb-miniprogram（devDependency）
+          #   apps/dev-rx-miniprogram（devDependency）
           #     └─ @tarojs/cli@4.2.1（已是 latest）
           #        └─ download-git-repo@3.0.2 → download@7.1.0 → decompress@4.2.1
           #
@@ -88,7 +88,7 @@ jobs:
           # 还没有 `args` 这个选项（它是 0.2.0 才加的）。
           #
           # 引入链与上一条完全相同，全程 dev-only，加载点也还是 `taro new`：
-          #   apps/dev-rxdb-miniprogram（devDependency）
+          #   apps/dev-rx-miniprogram（devDependency）
           #     └─ @tarojs/cli@4.2.1 → download-git-repo@3.0.2 → git-clone@0.1.0
           #
           # 复查条件：@tarojs/cli 换掉 download-git-repo —— 届时这两条例外一起删。
@@ -103,7 +103,7 @@ jobs:
           #     会把 `[object Promise]` 原样写进模板产物，是比这个漏洞更确定的故障。
           #
           # 引入链，全程 dev-only：
-          #   apps/dev-rxdb-miniprogram（devDependency）
+          #   apps/dev-rx-miniprogram（devDependency）
           #     └─ @tarojs/vite-runner@4.2.1（已是 latest；4.2.2-beta 仍写着 ^4.0.0）
           #        └─ html-minifier@4.0.0
           #
@@ -127,7 +127,7 @@ jobs:
           #     `vite: ^4`，同链上的 @vitejs/plugin-legacy@4.1.1 也是 ^4。
           #
           # 引入链，全程 dev-only：
-          #   apps/dev-rxdb-miniprogram（devDependency vite@^4.2.0）
+          #   apps/dev-rx-miniprogram（devDependency vite@^4.2.0）
           #     └─ @tarojs/vite-runner@4.2.1（peer vite ^4）
           #
           # 可达面：注入点是 vite **dev server** 中间件栈里无条件挂载的

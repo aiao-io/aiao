@@ -2,7 +2,7 @@
 
 `findDescendants` queries the descendants of a tree entity. It returns a reactive `Observable`.
 
-> The four tree queries come from the plugin package `@aiao/rxdb-plugin-tree`; the library must call `rxdb.use(rxDBPluginTree)` first. See [Tree plugin split](../migration/tree-split.md).
+> The four tree queries come from the plugin package `@aiao/rx-plugin-tree`; the library must call `rx.use(aiaoRxPluginTree)` first. See [Tree plugin split](../migration/tree-split.md).
 
 ## What it works on
 
@@ -35,7 +35,7 @@ interface FindTreeOptions<T> {
 - **No `level`: no depth limit**, returns the whole subtree
 - Levels count from the current node: the current node is `0`, its direct children are `1`
 - `level` must be a non-negative safe integer, **with no upper bound**
-- Negative / fractional / non-numeric values throw an `RxDBError` synchronously — nothing is clipped, nothing falls back
+- Negative / fractional / non-numeric values throw an `AiaoRxError` synchronously — nothing is clipped, nothing falls back
 
 This means:
 

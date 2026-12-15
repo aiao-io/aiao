@@ -10,7 +10,7 @@ owner: jimmy
 
 ## 愿景
 
-local-first 应用里一次修改的完整生命周期——在本机写下、撤销或重做、推到远端、被远端接受或拒绝、拉到别人的修改——在界面上是一条连续、看得见的路径，而不是散在各页的几组按钮和解释文字。`dev-rxdb-supabase` 先做出这套交互，作为接入方可以照抄的参考。
+local-first 应用里一次修改的完整生命周期——在本机写下、撤销或重做、推到远端、被远端接受或拒绝、拉到别人的修改——在界面上是一条连续、看得见的路径，而不是散在各页的几组按钮和解释文字。`dev-rx-supabase` 先做出这套交互，作为接入方可以照抄的参考。
 
 ## 为什么单列一个 Epic
 
@@ -20,7 +20,7 @@ local-first 应用里一次修改的完整生命周期——在本机写下、�
 
 ### 心智模型：照 git 讲本机修改
 
-参考形态是 dev-rxdb-angular 的 [working-tree 页](../../apps/dev-rxdb-angular/src/app/pages/working-tree/working-tree.page.html)（GitHub Desktop 式：工具栏是仓库 / 分支 / 获取，左栏 Changes 与 History，右栏 diff）。搬的是它的结构，不是它的提交语义：
+参考形态是 dev-rx-angular 的 [working-tree 页](../../apps/dev-rx-angular/src/app/pages/working-tree/working-tree.page.html)（GitHub Desktop 式：工具栏是仓库 / 分支 / 获取，左栏 Changes 与 History，右栏 diff）。搬的是它的结构，不是它的提交语义：
 
 | git / GitHub Desktop        | 本仓库                              | 现有能力                                                                                                                             |
 | --------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -35,7 +35,7 @@ local-first 应用里一次修改的完整生命周期——在本机写下、�
 | `git log`                   | 本页的操作历史                      | `history(scope).histories$`                                                                                                          |
 | `git log -- <file>`（远端） | 一件商品的远端变更历史              | US-229                                                                                                                               |
 
-不搬的：暂存区、提交框、丢弃单个文件、合并、检出位。日志同步里每次保存就相当于一次提交，没有「未提交的修改」这一层；working-tree 页的这些能力属于 `@aiao/rxdb-plugin-working-tree`，supabase 演示没有装这个插件。
+不搬的：暂存区、提交框、丢弃单个文件、合并、检出位。日志同步里每次保存就相当于一次提交，没有「未提交的修改」这一层；working-tree 页的这些能力属于 `@aiao/rx-plugin-working-tree`，supabase 演示没有装这个插件。
 
 ### 页面登记，顶栏渲染
 
@@ -100,11 +100,11 @@ US-233 与 US-318 是今天就踩得到的缺陷（推完一刷新徽标冒出�
 
 > 本清单只列范围，**不带状态**。状态见 [status-overview](../status-overview.md)（真相源是各 story 的 YAML `status`）。
 
-- [US-230 dev-rxdb-supabase 顶栏统一推送与拉取：页面登记要哪些按钮，待拉数准确，推之前看得见会推什么](../stories/adapter/US-230-supabase-header-sync.md) (Medium) — A 页面登记与顶栏同步组、同步中心 → B 待拉数准确（前置 US-233）→ C 待推送清单与字段级改前改后（前置 US-317）
-- [US-231 dev-rxdb-supabase 三页交互统一：撤销、重做与操作历史同一位置、作用域写在控件上](../stories/adapter/US-231-supabase-unified-undo-history.md) (Medium) — A Todo 与商品登记、页面骨架统一 → B 订单接入（前置 US-316、US-318）
-- [US-232 dev-rxdb-supabase 商品「模拟服务端变更」收进右侧抽屉：主界面先看本机数据，需要时再打开](../stories/adapter/US-232-supabase-catalog-server-drawer.md) (Medium)
+- [US-230 dev-rx-supabase 顶栏统一推送与拉取：页面登记要哪些按钮，待拉数准确，推之前看得见会推什么](../stories/adapter/US-230-supabase-header-sync.md) (Medium) — A 页面登记与顶栏同步组、同步中心 → B 待拉数准确（前置 US-233）→ C 待推送清单与字段级改前改后（前置 US-317）
+- [US-231 dev-rx-supabase 三页交互统一：撤销、重做与操作历史同一位置、作用域写在控件上](../stories/adapter/US-231-supabase-unified-undo-history.md) (Medium) — A Todo 与商品登记、页面骨架统一 → B 订单接入（前置 US-316、US-318）
+- [US-232 dev-rx-supabase 商品「模拟服务端变更」收进右侧抽屉：主界面先看本机数据，需要时再打开](../stories/adapter/US-232-supabase-catalog-server-drawer.md) (Medium)
 - [US-233 Supabase 待拉数与能拉的对不上：刷新后把自己推的算进去，分区按变更号差计](../stories/adapter/US-233-supabase-pullable-count-accuracy.md) (High)
-- [US-235 dev-rxdb-supabase 订单页一个窗口就能测：页面上写明怎么测，远端数据看得见，没推的行标出来](../stories/adapter/US-235-supabase-orders-testability.md) (Medium)
+- [US-235 dev-rx-supabase 订单页一个窗口就能测：页面上写明怎么测，远端数据看得见，没推的行标出来](../stories/adapter/US-235-supabase-orders-testability.md) (Medium)
 - [US-236 Supabase 同步状态一轮问完：打开页面不再为每个仓库各发三个请求，频道订阅上只重算一次](../stories/adapter/US-236-supabase-sync-status-batching.md) (Medium)
 - [US-316 撤销/重做的多仓库作用域：几个实体合起来撤，跨它们的事务整条撤](../stories/collaboration/US-316-multi-repository-history-scope.md) (Medium)
 - [US-317 待推送清单：与待推数同一口径的历史项流](../stories/collaboration/US-317-pushable-histories.md) (Medium)
@@ -112,15 +112,15 @@ US-233 与 US-318 是今天就踩得到的缺陷（推完一刷新徽标冒出�
 
 ## 非目标
 
-- React / Vue 版的同一套演示：supabase 演示只有 Angular 一端；核心故事只动 `@aiao/rxdb`、历史与同步插件和 Supabase 适配器，三个框架绑定包都没有包装 `versionManager`，不新增框架 hook。
+- React / Vue 版的同一套演示：supabase 演示只有 Angular 一端；核心故事只动 `@aiao/rx`、历史与同步插件和 Supabase 适配器，三个框架绑定包都没有包装 `versionManager`，不新增框架 hook。
 - 按页推送、拉取：解锁条件见 US-230。
 - 自动同步（定时推拉、联网即推）。
 - git 式的暂存、提交、丢弃单条修改、合并、检出位。
-- 改 `modules/angular` 的 `HistorySidebarComponent`：dev-rxdb-angular 的树菜单、文件管理器页面在用，supabase 应用另写面板。
+- 改 `modules/angular` 的 `HistorySidebarComponent`：dev-rx-angular 的树菜单、文件管理器页面在用，supabase 应用另写面板。
 - 待拉取的明细列表：远端只给计数。
 
 ## References
 
-- 参考形态：[working-tree.page.html](../../apps/dev-rxdb-angular/src/app/pages/working-tree/working-tree.page.html)、[changes-list.component.ts](../../apps/dev-rxdb-angular/src/app/pages/working-tree/components/changes-list.component.ts)、[working-tree.diff-format.ts](../../apps/dev-rxdb-angular/src/app/pages/working-tree/working-tree.diff-format.ts)
-- 演示说明：[dev-rxdb-supabase README](../../apps/dev-rxdb-supabase/README.md)
+- 参考形态：[working-tree.page.html](../../apps/dev-rx-angular/src/app/pages/working-tree/working-tree.page.html)、[changes-list.component.ts](../../apps/dev-rx-angular/src/app/pages/working-tree/components/changes-list.component.ts)、[working-tree.diff-format.ts](../../apps/dev-rx-angular/src/app/pages/working-tree/working-tree.diff-format.ts)
+- 演示说明：[dev-rx-supabase README](../../apps/dev-rx-supabase/README.md)
 - [US-302 撤销/重做](../stories/collaboration/US-302-undo-redo.md)、[US-218 RLS 下的推送完整性](../stories/adapter/US-218-supabase-rls-push-integrity.md)（被拒清单 AC#16）、[US-226 待拉数按记录计](../stories/adapter/US-226-supabase-pull-count-records.md)

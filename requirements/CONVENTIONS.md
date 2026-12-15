@@ -23,7 +23,7 @@
 | `adapter/`       | SQLite / PGlite / Supabase / sqliteai / 小程序 / 桌面适配器   | US-201~299 |
 | `collaboration/` | 版本控制、撤销/重做、迁移协作                                 | US-301~399 |
 | `ui/`            | 代码编辑器等跨框架 UI 组件                                    | US-401~499 |
-| `plugin/`        | RxDB plugin 包（workspace / storage / graph）                 | US-501~506 |
+| `plugin/`        | AiaoRX plugin 包（workspace / storage / graph）               | US-501~506 |
 | `domain/`        | 领域解决方案：模型驱动后台管理框架 / 任务看板领域模型         | US-507~599 |
 | `tooling/`       | 门禁、基线与发布工具链（不是产品能力）                        | US-601~699 |
 | `future/`        | 搜索 / 加密 / DevTools 等扩展能力（按编号段分拣，不按交付期） | US-700~999 |
@@ -31,8 +31,8 @@
 已迁出产品占用过的编号不再复用：US-404～US-413（Aiao Code，已迁到 [aiao-io/aiao-vscode](https://github.com/aiao-io/aiao-vscode)）与 US-507～US-525（BOM 领域故事，已迁到 [aiao-io/aiao-bom](https://github.com/aiao-io/aiao-bom)）。
 
 `domain/` 目录的硬约束：**每个领域解决方案必须有领域测试应用**——`apps/` 下建至少一个 demo 应用与
-对应 e2e 项目，领域语义的组合验收在该应用上以端到端用例关闭（先例：任务看板的 `apps/dev-rxdb-board` +
-`apps/dev-rxdb-board-e2e`，由 [US-540](stories/domain/US-540-board-end-to-end-demo.md) 交付）。
+对应 e2e 项目，领域语义的组合验收在该应用上以端到端用例关闭（先例：任务看板的 `apps/dev-rx-board` +
+`apps/dev-rx-board-e2e`，由 [US-540](stories/domain/US-540-board-end-to-end-demo.md) 交付）。
 组合缺陷（公式乘序、二次过滤、穿透后继承）只在贯穿应用上显形，单测与单点 AC 关不掉；
 没有贯穿应用的领域不视为可交付。
 
@@ -146,22 +146,22 @@ inherited_acs:
 
 任何「现状是 X」的断言都要能被读者在**一次跳转内**独立复验。据此的引用优先级：
 
-| 优先级 | 形式                                                               | 为什么                                       |
-| ------ | ------------------------------------------------------------------ | -------------------------------------------- |
-| 1      | **符号名** — `` `RxDB.#install_plugin()` ``、`IRxDBPlugin.destroy` | 上游插入几行不会失效；可直接 grep            |
-| 2      | **短代码引用**（1～3 行原文，带反引号块）                          | 读者无需打开文件就能判断断言是否成立         |
-| 3      | 行号锚点 `file.ts#L283-L285`                                       | **只作辅助**，永远与 1 或 2 同时出现，不单用 |
+| 优先级 | 形式                                                                   | 为什么                                       |
+| ------ | ---------------------------------------------------------------------- | -------------------------------------------- |
+| 1      | **符号名** — `` `AiaoRx.#install_plugin()` ``、`IAiaoRxPlugin.destroy` | 上游插入几行不会失效；可直接 grep            |
+| 2      | **短代码引用**（1～3 行原文，带反引号块）                              | 读者无需打开文件就能判断断言是否成立         |
+| 3      | 行号锚点 `file.ts#L283-L285`                                           | **只作辅助**，永远与 1 或 2 同时出现，不单用 |
 
 反面示例与正面示例：
 
 ````markdown
 ❌ 行号一旦漂移，断言就变成不可复验的传闻：
 
-`#install_plugin()` 在 try 外（见 RxDB.ts:283-285）
+`#install_plugin()` 在 try 外（见 AiaoRx.ts:283-285）
 
 ✅ 符号名作链接文字 + 原文引用，不带行号：
 
-[`RxDB.#install_plugin()`](../packages/rxdb/src/RxDB.ts) 被放在 `try` 块**之外**：
+[`AiaoRx.#install_plugin()`](../packages/rx/src/AiaoRx.ts) 被放在 `try` 块**之外**：
 
 ```ts
 this.#install_plugin();

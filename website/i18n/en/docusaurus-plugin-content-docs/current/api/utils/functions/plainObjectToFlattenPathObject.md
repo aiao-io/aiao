@@ -4,31 +4,34 @@
 function plainObjectToFlattenPathObject(object): Record<string, unknown>;
 ```
 
-Defined in: [packages/utils/src/object/plainObjectToFlattenPathObject.ts:85](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/object/plainObjectToFlattenPathObject.ts#L85)
+Defined in: [utils/src/object/plainObjectToFlattenPathObject.ts:85](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/plainObjectToFlattenPathObject.ts#L85)
 
-Flattens a plain object into a path-keyed object
+将普通对象扁平化为路径键值对象
 
-Empty arrays and empty objects are written as **leaves** (the value is just `[]` / `{}`), otherwise they would vanish during flattening and become indistinguishable from "the field does not exist" (UTL-012). An empty container at the root is not written, avoiding empty-string keys.
+空数组与空对象作为**叶子**写入（值就是 `[]` / `{}`），否则它们会在扁平化中消失，
+无法与「该字段不存在」区分（UTL-012）。根级空容器不写入，避免产生空字符串键。
 
-When the root is a plain object and no key contains `.` / `[` / `]`, the output can be restored verbatim by [flattenPathObjectToPlainObject](flattenPathObjectToPlainObject.md). When the root is an array, flattened keys start with `[i]`, but a restored root is always a plain object, so restoration throws a TypeError.
+根为普通对象、且键名不含 `.` / `[` / `]` 时，输出可由 [flattenPathObjectToPlainObject](/api/utils/functions/flattenPathObjectToPlainObject.md) 原样还原。
+根为数组时扁平键以 `[i]` 开头，而还原结果的根恒为普通对象，还原会抛 TypeError。
 
-Sparse arrays: middle holes produce no keys (they remain holes after restoration); an array whose last position is a hole (including `new Array(n)`) cannot represent its length and throws outright instead of silently shortening or dropping. An explicit `undefined` is a position with a value and is written as a leaf as usual.
+稀疏数组：中间空洞不产生键（还原后仍是空洞）；末位是空洞的数组（含 `new Array(n)`）
+无法表示长度，直接抛错，不静默缩短或丢弃。显式 `undefined` 是有值的位，照常写成叶子。
 
 ## Parameters
 
-| Parameter | Type     | Description           |
-| --------- | -------- | --------------------- |
-| `object`  | `object` | The object to flatten |
+| Parameter | Type     | Description  |
+| --------- | -------- | ------------ |
+| `object`  | `object` | 待扁平化对象 |
 
 ## Returns
 
 `Record`&lt;`string`, `unknown`&gt;
 
-The path-keyed object
+路径键值对象
 
 ## Throws
 
-when the last position of a non-empty array at any level is a hole
+任一层非空数组的末位是空洞
 
 ## Example
 

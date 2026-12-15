@@ -1,6 +1,6 @@
 # `RemoteSyncOptions` 移除
 
-`@aiao/rxdb` 0.0.25 导出的 `RemoteSyncOptions` 类型已删除。**这是破坏性变更**，但只影响类型层：直接 `import type { RemoteSyncOptions }` 的代码会在编译期报错。
+`@aiao/rx` 0.0.25 导出的 `RemoteSyncOptions` 类型已删除。**这是破坏性变更**，但只影响类型层：直接 `import type { RemoteSyncOptions }` 的代码会在编译期报错。
 
 这个类型在 0.0.25 里**没有任何 API 接收它**——它是一张孤立的配置草稿，两个字段在运行时都不生效。所以删掉引用不会改变任何行为。
 
@@ -14,18 +14,18 @@
 ## 迁移
 
 ```diff
--import type { RemoteSyncOptions } from '@aiao/rxdb';
+-import type { RemoteSyncOptions } from '@aiao/rx';
 -
 -const options: RemoteSyncOptions = { autoSync: false, conflictResolver: myResolver };
-+import type { PullOptions } from '@aiao/rxdb';
++import type { PullOptions } from '@aiao/rx';
 +
 +const options: PullOptions = { conflictResolver: myResolver };
 
--await rxdb.versionManager.pull();
-+await rxdb.syncManager.pull(options);
+-await rx.versionManager.pull();
++await rx.syncManager.pull(options);
 ```
 
-`PullOptions` 仍从 `@aiao/rxdb` 导出；推拉方法本身已从 `rxdb.versionManager`（现由 `@aiao/rxdb-plugin-history` 提供）搬到 `@aiao/rxdb-plugin-sync` 挂的 `rxdb.syncManager`，装包与注册见[历史与同步拆包](./history-sync-plugins.md)。
+`PullOptions` 仍从 `@aiao/rx` 导出；推拉方法本身已从 `rx.versionManager`（现由 `@aiao/rx-plugin-history` 提供）搬到 `@aiao/rx-plugin-sync` 挂的 `rx.syncManager`，装包与注册见[历史与同步拆包](./history-sync-plugins.md)。
 
 批量路径（`pull()`）与逐仓库路径（`pullRepository()`）都会透传同一个解决器，对同一份冲突给出同样的结果。运行时能自动应用的解决结果只有 `KEEP_LOCAL` 与 `KEEP_REMOTE`。
 

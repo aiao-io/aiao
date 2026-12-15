@@ -1,11 +1,11 @@
 # Sync strategies
 
-RxDB supports flexible synchronization between local and remote data. Configure the `sync` option to get anything from fully offline to real-time sync.
+AiaoRX supports flexible synchronization between local and remote data. Configure the `sync` option to get anything from fully offline to real-time sync.
 
 ```ts
-import { RxDB, SyncType } from '@aiao/rxdb';
+import { AiaoRx, SyncType } from '@aiao/rx';
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'demo',
   entities: [...],
   sync: {
@@ -38,19 +38,19 @@ For apps that need offline access, use `SyncType.Full` for two-way data sync.
 Push/pull sync is not in core; install two plugins:
 
 ```bash
-pnpm add @aiao/rxdb-plugin-history @aiao/rxdb-plugin-sync
+pnpm add @aiao/rx-plugin-history @aiao/rx-plugin-sync
 ```
 
-`@aiao/rxdb-plugin-sync` declares `inject: ['plugin:history']` — the history plugin is a hard prerequisite for it to become active: finishing a round trip must invalidate undo boundaries and settle pending-pull counts, and those states live on the history side. Without the history plugin the sync plugin does not install, so the `rxdb.syncManager` slot does not exist.
+`@aiao/rx-plugin-sync` declares `inject: ['plugin:history']` — the history plugin is a hard prerequisite for it to become active: finishing a round trip must invalidate undo boundaries and settle pending-pull counts, and those states live on the history side. Without the history plugin the sync plugin does not install, so the `rx.syncManager` slot does not exist.
 
 ```ts
-import { RxDB, SyncType } from '@aiao/rxdb';
-import { rxDBPluginHistory } from '@aiao/rxdb-plugin-history';
-import { rxDBPluginSync } from '@aiao/rxdb-plugin-sync';
-import { RxDBAdapterWaSqlite } from '@aiao/rxdb-adapter-wa-sqlite';
-import { RxDBAdapterSupabase } from '@aiao/rxdb-adapter-supabase';
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
+import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
+import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
+import { AiaoRxAdapterSupabase } from '@aiao/rx-adapter-supabase';
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'my-app',
   entities: [Todo, User],
   sync: {
@@ -61,31 +61,31 @@ const rxdb = new RxDB({
 });
 
 // Register adapters
-rxdb.adapter('wa-sqlite', db => new RxDBAdapterWaSqlite(db, { vfs: 'IDBBatchAtomicVFS' }));
-rxdb.adapter(
+rx.adapter('wa-sqlite', db => new AiaoRxAdapterWaSqlite(db, { vfs: 'IDBBatchAtomicVFS' }));
+rx.adapter(
   'supabase',
   db =>
-    new RxDBAdapterSupabase(db, {
+    new AiaoRxAdapterSupabase(db, {
       supabaseUrl: 'YOUR_SUPABASE_URL',
       supabaseKey: 'YOUR_SUPABASE_KEY'
     })
 );
 
 // Register plugins. Order does not matter: the host sorts them topologically by `inject`, so the history plugin always finishes first
-rxdb.use(rxDBPluginHistory);
-rxdb.use(rxDBPluginSync);
+rx.use(aiaoRxPluginHistory);
+rx.use(aiaoRxPluginSync);
 
-await rxdb.connect('wa-sqlite');
+await rx.connect('wa-sqlite');
 ```
 
-Pass the **plugin factory function itself** to `use()` — do not call it (`rxdb.use(rxDBPluginSync)`, not `rxdb.use(rxDBPluginSync())`).
+Pass the **plugin factory function itself** to `use()` — do not call it (`rx.use(aiaoRxPluginSync)`, not `rx.use(aiaoRxPluginSync())`).
 
 ### Running sync
 
-Sync entry points live on `rxdb.syncManager`, assembled by the sync plugin within the connection epoch — **available only after `await connect()`**.
+Sync entry points live on `rx.syncManager`, assembled by the sync plugin within the connection epoch — **available only after `await connect()`**.
 
 ```ts
-const sync = rxdb.syncManager;
+const sync = rx.syncManager;
 
 // Two-way sync for a single repository
 const result = await sync.syncRepository('public', 'Todo');
@@ -103,14 +103,14 @@ await sync.syncRepository('public', 'Todo', { direction: 'push' });
 ```
 
 :::warning Migrating from `versionManager`
-Sync methods used to live on `rxdb.versionManager`; they have all moved to `rxdb.syncManager`. `versionManager` still exists but only keeps history and branch APIs. See [History and sync split](../migration/history-sync-plugins.md) for a comparison table.
+Sync methods used to live on `rx.versionManager`; they have all moved to `rx.syncManager`. `versionManager` still exists but only keeps history and branch APIs. See [History and sync split](../migration/history-sync-plugins.md) for a comparison table.
 :::
 
 ### Conflict resolution
 
 When a pull or sync detects that unpushed local changes and remote changes hit the same entity, the system runs conflict detection first, then applies **Last Write Wins (LWW)** by default:
 
-- Compare the edit moments on both sides (the change's `createdAt`); the later edit wins. Locally, the entity's last unpushed change is taken; remotely, the push author's edit moment is taken — the Supabase adapter stores it verbatim in `rxdb_change.createdAt` and keeps the push moment separately in `updatedAt`, so a side that pushes after being offline for a long time cannot override others' later edits with its push time
+- Compare the edit moments on both sides (the change's `createdAt`); the later edit wins. Locally, the entity's last unpushed change is taken; remotely, the push author's edit moment is taken — the Supabase adapter stores it verbatim in `rx_change.createdAt` and keeps the push moment separately in `updatedAt`, so a side that pushes after being offline for a long time cannot override others' later edits with its push time
 - When the edit moments are equal, the two sides' `clientId` decides in lexicographic order; independent decisions on each side converge to the same result
 - The two moments come from different devices' clocks: a device with a fast clock has an advantage in conflicts — a limitation of LWW itself
 
@@ -122,7 +122,7 @@ The runtime applies two outcomes automatically:
 If a custom resolver returns `MERGE` or `DEFER`, the runtime throws and emits a pending-conflict event, avoiding silently dropping remote changes when there is no persisted conflict state.
 
 ```ts
-import { LWWConflictResolver, type Conflict, type ConflictResolution, type ConflictResolver } from '@aiao/rxdb';
+import { LWWConflictResolver, type Conflict, type ConflictResolution, type ConflictResolver } from '@aiao/rx';
 
 // Settings-like data follows the remote; everything else uses LWW
 class SettingsFollowRemote implements ConflictResolver {
@@ -134,7 +134,7 @@ class SettingsFollowRemote implements ConflictResolver {
   }
 }
 
-const result = await rxdb.syncManager.syncRepository('public', 'Todo', {
+const result = await rx.syncManager.syncRepository('public', 'Todo', {
   pull: {
     conflictResolver: new SettingsFollowRemote()
   }
@@ -143,25 +143,25 @@ const result = await rxdb.syncManager.syncRepository('public', 'Todo', {
 
 ### Remote reset
 
-The pull cursor is an auto-increment id into the remote change log, only valid within one remote database. After the remote is rebuilt — or its change log cleared and re-counted — an old cursor would skip past all ids in the new database. To catch this, remote adapters provide an identity value (`backendId()`); the sync plugin stores it with the cursor in the same `RxDBSync` record and compares before every exchange with the remote:
+The pull cursor is an auto-increment id into the remote change log, only valid within one remote database. After the remote is rebuilt — or its change log cleared and re-counted — an old cursor would skip past all ids in the new database. To catch this, remote adapters provide an identity value (`backendId()`); the sync plugin stores it with the cursor in the same `AiaoRxSync` record and compares before every exchange with the remote:
 
-- On a mismatch, `pull` / `push` / `sync`, each per-repository entry point, `bulkSync`, `syncBranches`, and the pending-pull count all throw `RemoteBackendMismatchError`; the same error is written to `rxdb.syncState`'s `lastError`, and local data is untouched;
-- A rebuild mid-sync also stops the run: every pulled page and every push receipt is compared again before being committed. On a mismatch the run stops; neither the cursor nor the push watermark advances, and the batch already sent to the new database is pushed again from the old watermark next time. Pages committed before the mismatch still count as progress — the error thrown then is `RxDBPartialSyncError`, with `RemoteBackendMismatchError` as its `cause`;
+- On a mismatch, `pull` / `push` / `sync`, each per-repository entry point, `bulkSync`, `syncBranches`, and the pending-pull count all throw `RemoteBackendMismatchError`; the same error is written to `rx.syncState`'s `lastError`, and local data is untouched;
+- A rebuild mid-sync also stops the run: every pulled page and every push receipt is compared again before being committed. On a mismatch the run stops; neither the cursor nor the push watermark advances, and the batch already sent to the new database is pushed again from the old watermark next time. Pages committed before the mismatch still count as progress — the error thrown then is `AiaoRxPartialSyncError`, with `RemoteBackendMismatchError` as its `cause`;
 - When switching to a remote branch that only has metadata, materialization freezes the remote identity together with the cutoff id, compared before resuming the pull and after every page. On a mismatch the switch fails with `BranchNotMaterializedError` (`reason` = `source_failed`, `cause` = `RemoteBackendMismatchError`); retrying after a rebind freezes against the new remote;
-- No automatic rebind: pointing the remote address at another project raises the same error. Once you confirm the new remote is the one to sync with, call `rxdb.syncManager.rebindRemoteBackend()` — pull cursors not belonging to the new remote are cleared and the next pull fetches everything from scratch; the push watermark is untouched, so local changes already pushed to the old remote are not re-pushed.
+- No automatic rebind: pointing the remote address at another project raises the same error. Once you confirm the new remote is the one to sync with, call `rx.syncManager.rebindRemoteBackend()` — pull cursors not belonging to the new remote are cleared and the next pull fetches everything from scratch; the push watermark is untouched, so local changes already pushed to the old remote are not re-pushed.
 
 ```ts
-import { RxDBPartialSyncError } from '@aiao/rxdb';
-import { RemoteBackendMismatchError } from '@aiao/rxdb-plugin-sync';
+import { AiaoRxPartialSyncError } from '@aiao/rx';
+import { RemoteBackendMismatchError } from '@aiao/rx-plugin-sync';
 
 try {
-  await rxdb.syncManager.sync();
+  await rx.syncManager.sync();
 } catch (error) {
-  const cause = error instanceof RxDBPartialSyncError ? error.cause : error;
+  const cause = error instanceof AiaoRxPartialSyncError ? error.cause : error;
   if (!(cause instanceof RemoteBackendMismatchError)) throw error;
   if (await confirm('The remote was rebuilt. Re-pull everything from the new remote?')) {
-    await rxdb.syncManager.rebindRemoteBackend();
-    await rxdb.syncManager.pull({ fetchAll: true });
+    await rx.syncManager.rebindRemoteBackend();
+    await rx.syncManager.pull({ fetchAll: true });
   }
 }
 ```
@@ -171,20 +171,20 @@ For Supabase server setup and the upgrade steps for existing deployments, see [r
 ### Listening to sync events
 
 ```ts
-import { SYNC_COMPLETE_EVENT, SYNC_ERROR_EVENT } from '@aiao/rxdb';
+import { SYNC_COMPLETE_EVENT, SYNC_ERROR_EVENT } from '@aiao/rx';
 
 // Sync completed
-rxdb.addEventListener(SYNC_COMPLETE_EVENT, event => {
+rx.addEventListener(SYNC_COMPLETE_EVENT, event => {
   console.log(`${event.direction} sync completed:`, event.result);
 });
 
 // Sync failed
-rxdb.addEventListener(SYNC_ERROR_EVENT, event => {
+rx.addEventListener(SYNC_ERROR_EVENT, event => {
   console.error(`${event.direction} sync failed:`, event.error);
 });
 
 // Conflict detected
-rxdb.addEventListener('CONFLICT_DETECTED', event => {
+rx.addEventListener('CONFLICT_DETECTED', event => {
   console.log('Auto-resolved conflicts:', event.resolved, 'pending conflicts:', event.deferred);
 });
 ```
@@ -196,7 +196,7 @@ rxdb.addEventListener('CONFLICT_DETECTED', event => {
 ### Basic setup
 
 ```ts
-import { Entity, EntityBase, PropertyType, SyncType } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType, SyncType } from '@aiao/rx';
 import { subDays } from 'date-fns';
 
 @Entity({
@@ -232,7 +232,7 @@ export class Todo extends EntityBase {}
 ### Running sync
 
 ```ts
-const sync = rxdb.syncManager;
+const sync = rx.syncManager;
 
 // Pull: fetch only remote data matching the filter
 await sync.syncRepository('public', 'Todo', { direction: 'pull' });
@@ -249,7 +249,7 @@ await sync.syncRepository('public', 'Todo');
 With a rolling time window, local data may stop matching the filter and become "expired". Clean it up with `cleanupExpired`:
 
 ```ts
-const sync = rxdb.syncManager;
+const sync = rx.syncManager;
 
 // Delete local data that no longer matches the filter
 const result = await sync.cleanupExpired('public', 'Todo');
@@ -296,9 +296,9 @@ sync: {
 ### Basic setup
 
 ```ts
-import { RxDB, SyncType } from '@aiao/rxdb';
+import { AiaoRx, SyncType } from '@aiao/rx';
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'catalog',
   entities: [Product],
   sync: {
@@ -308,7 +308,7 @@ const rxdb = new RxDB({
   }
 });
 
-const repo = rxdb.entityManager.getRepository(Product);
+const repo = rx.entityManager.getRepository(Product);
 
 // The exact same call surface as other strategies: Promise / entity instances / limit / offset / orderBy
 const rows = await repo.find({
@@ -332,7 +332,7 @@ const rows = await repo.find({
 | :---------------------- | :--------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Source of truth         | Local (offline writes allowed)                       | Remote (writes allowed locally while offline, replayed when back online)                                                                                                                                                                                    |
 | Write path              | Write locally, push with sync                        | Write remote first, update the local cache only after success; on a remote business error (401, validation, ...) the local side is untouched; when the network is unreachable, the write lands locally and queues, then replays over REST verbs once online |
-| Local changelog         | Recorded (enables undo/redo and conflict resolution) | **Not recorded** while the remote is reachable; offline queuing uses a separate outbound queue (reusing `rxdb_change`, replayed by `@aiao/rxdb-plugin-sync`)                                                                                                |
+| Local changelog         | Recorded (enables undo/redo and conflict resolution) | **Not recorded** while the remote is reachable; offline queuing uses a separate outbound queue (reusing `rx_change`, replayed by `@aiao/rx-plugin-sync`)                                                                                                    |
 | Remote deletions        | Delivered through the change stream                  | Cleared locally as orphans during sync                                                                                                                                                                                                                      |
 | Local data completeness | Complete dataset / subset                            | Only the union of the `where`s queried so far                                                                                                                                                                                                               |
 
@@ -377,7 +377,7 @@ const rows = await repo.find({
 
 ### Adapter capability requirements
 
-Both adapters must implement the QueryCache-required methods: local `getMetadataByIds` / `upsertMany` / `deleteByIds`, remote `fetchMetadata` / `findByIds`. They are `abstract` when extending the adapter base classes, so the compiler guarantees them; a custom adapter object missing any of them makes repository construction throw `RxDBQueryCacheCapabilityError`, listing the missing method names.
+Both adapters must implement the QueryCache-required methods: local `getMetadataByIds` / `upsertMany` / `deleteByIds`, remote `fetchMetadata` / `findByIds`. They are `abstract` when extending the adapter base classes, so the compiler guarantees them; a custom adapter object missing any of them makes repository construction throw `AiaoRxQueryCacheCapabilityError`, listing the missing method names.
 
 ### Column contract for remote rows
 
@@ -433,7 +433,7 @@ Using two spellings for the same column in one row (`ownerId` and `owner_id`, or
 
 On the SQLite family side, rows within one batch must also have a **uniform column set**. A heterogeneous batch (row 1 carries `tag`, row 2 does not) is rejected: it generates one INSERT per batch, and rows missing a key would bind as `NULL`, **silently nulling out** nullable columns. The PGlite side **has no such requirement** — it groups the batch by column set, one INSERT per group, so missing keys never appear in the column list at all.
 
-When the contract fails, **both backends** throw `RxDBQueryCacheRowContractError` **before** landing anything (same-named class per package, `name` and message skeleton identical character for character), naming the entity, the missing columns, and the cause — and **not a single row of the batch is written**; no transaction is even opened.
+When the contract fails, **both backends** throw `AiaoRxQueryCacheRowContractError` **before** landing anything (same-named class per package, `name` and message skeleton identical character for character), naming the entity, the missing columns, and the cause — and **not a single row of the batch is written**; no transaction is even opened.
 
 :::warning Missing columns are not patched with defaults
 Filling in `new Date()` produces the **moment this machine pulled the row**, not the moment the record was created: two devices pulling the same row would get different `createdAt`, and the difference only surfaces in cross-device comparison. A missing column is a problem in the backend or the protocol implementation — patching it here would dress it up as success.
@@ -441,13 +441,13 @@ Filling in `new Date()` produces the **moment this machine pulled the row**, not
 
 ## Instance-level overrides (`syncOverrides`)
 
-The same entity class can follow different strategies in different `RxDB` instances. The typical case is a domain module shared between frontend and backend: the browser goes through HTTP per the decorator-declared QueryCache, while the Node backend is the authoritative database and needs the same class purely locally.
+The same entity class can follow different strategies in different `AiaoRx` instances. The typical case is a domain module shared between frontend and backend: the browser goes through HTTP per the decorator-declared QueryCache, while the Node backend is the authoritative database and needs the same class purely locally.
 
 ```ts
-import { RxDB, SyncType } from '@aiao/rxdb';
+import { AiaoRx, SyncType } from '@aiao/rx';
 import { Recipe } from '@modules/recipes-domain'; // Decorator declares QueryCache + http
 
-const server = new RxDB({
+const server = new AiaoRx({
   dbName: 'recipes-server',
   entities: [Recipe],
   sync: { type: SyncType.None, local: { adapter: 'pglite' } },
@@ -461,24 +461,24 @@ const server = new RxDB({
 
 **This instance only**: an override neither rewrites the entity class's metadata nor freezes the object the caller passed in — a snapshot is taken at construction, and later mutations of the passed entry do not affect a running or reconnected instance. Another instance registering the same class follows its own configuration as usual.
 
-**The effective configuration is read-only**: the overridden entity's `repository.sync` and `rxdb.entitySync.resolve(Entity)` return this instance's frozen snapshot; assigning to it at runtime throws `TypeError`. To change strategy, rebuild the instance with new `syncOverrides` — do not mutate configuration objects at runtime.
+**The effective configuration is read-only**: the overridden entity's `repository.sync` and `rx.entitySync.resolve(Entity)` return this instance's frozen snapshot; assigning to it at runtime throws `TypeError`. To change strategy, rebuild the instance with new `syncOverrides` — do not mutate configuration objects at runtime.
 
 **Adapters are not switched**: adapters are registered only from the library-level `sync`. Every side an override declares must have a same-named adapter registered at the library level; an override with a missing side or a different name is rejected at construction, leaving no adapter stream that would never emit.
 
 **The effective configuration drives validation**: an override whose `remote` is not registered at the library level fails at construction with `invalid-sync`; fail-fast errors such as a missing plugin for QueryCache or an adapter that does not support the mode fire according to the effective, overridden configuration; an entity overridden to purely local needs neither a remote adapter nor entry into the outbound replay and cache-refresh pipelines.
 
-Invalid entries throw `RxDBSyncOverrideError` before entity bindings are established and before any database write; discriminate by `reason`:
+Invalid entries throw `AiaoRxSyncOverrideError` before entity bindings are established and before any database write; discriminate by `reason`:
 
 | `reason`        | Meaning                                                                                                                                                                                                                                                                                                                  |
 | :-------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `unregistered`  | The target is not in this instance's `entities` (including auto-generated relation junction entities)                                                                                                                                                                                                                    |
-| `system-entity` | The target is a system table injected by RxDB or a plugin                                                                                                                                                                                                                                                                |
+| `system-entity` | The target is a system table injected by AiaoRX or a plugin                                                                                                                                                                                                                                                              |
 | `duplicate`     | Multiple overrides for the same entity                                                                                                                                                                                                                                                                                   |
 | `invalid-entry` | `syncOverrides` is not an array, the array has holes (sparse), an entry is not an object, or `entity` is not an entity class                                                                                                                                                                                             |
 | `invalid-sync`  | `sync` is `null`, missing, or has a wrong `type`, or adapter option shapes are wrong; Full / Filter / QueryCache missing a side; Filter's `remote.filter` missing or not a function (the return value is checked only at pull time); an override-declared side has no same-named adapter registered at the library level |
 
 :::tip Plugin authors
-Always read an entity's strategy through `rxdb.entitySync.resolve(Entity)` / `resolveType(Entity)`; do not read `getEntityMetadata(Entity).sync` directly — the latter is the decorator's raw value and does not see instance overrides.
+Always read an entity's strategy through `rx.entitySync.resolve(Entity)` / `resolveType(Entity)`; do not read `getEntityMetadata(Entity).sync` directly — the latter is the decorator's raw value and does not see instance overrides.
 :::
 
 ## Relation queries and sync

@@ -1,0 +1,83 @@
+{
+  "compilerOptions": {
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/tsconfig.app.tsbuildinfo",
+    "lib": ["dom", "es2024"],
+    "types": ["node", "vite/client"],
+    "rootDir": "src",
+    "module": "esnext",
+    "moduleResolution": "bundler"
+  },
+  "exclude": [
+    "out-tsc",
+    "dist",
+    "src/**/*.spec.ts",
+    "src/**/*.test.ts",
+    "src/**/*.spec.tsx",
+    "src/**/*.test.tsx",
+    "src/**/*.spec.js",
+    "src/**/*.test.js",
+    "src/**/*.spec.jsx",
+    "src/**/*.test.jsx",
+    "eslint.config.js",
+    "eslint.config.cjs",
+    "eslint.config.mjs",
+    "vite.config.ts",
+    "vite.config.mts",
+    "vitest.config.ts",
+    "vitest.config.mts",
+    "src/test-setup.ts"
+  ],
+  "extends": "../../../tsconfig.base.json",
+  "include": ["app.config.json", "src/e2e-fixture/space-access.json", "src/**/*.ts", "src/**/*.vue"],
+  "references": [
+    {
+      "path": "../../packages/collaboration/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-vue/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-test/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-plugin-search-vue/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-plugin-search/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-plugin-sync/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-plugin-history/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-model-vue/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-model/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-i18n-vue/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-i18n/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-devtools/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-admin-vue/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-adapter-sqlite-wasm/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-admin/tsconfig.lib.json"
+    }
+  ]
+}

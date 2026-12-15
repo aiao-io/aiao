@@ -1,28 +1,28 @@
 # Angular 用法
 
-`@aiao/rxdb-model-angular` 提供实体列表、详情、表单、对话框、表格与查询构建器的 Angular 组件（standalone，signal inputs / outputs）。组件按 `namespace` + `name` 定位实体元数据，查询与写入走实体类的 Repository 路径。
+`@aiao/rx-model-angular` 提供实体列表、详情、表单、对话框、表格与查询构建器的 Angular 组件（standalone，signal inputs / outputs）。组件按 `namespace` + `name` 定位实体元数据，查询与写入走实体类的 Repository 路径。
 
 ## 安装与集成
 
 ```bash npm2yarn
-npm install @aiao/rxdb @aiao/rxdb-model @aiao/rxdb-model-angular
+npm install @aiao/rx @aiao/rx-model @aiao/rx-model-angular
 ```
 
-组件自己经依赖注入读取 `RxDB`，应用须先用 `provideRxDB` 提供实例（见 [Angular 集成](/frameworks/angular.md)）；`provideRxDB` 在应用初始化阶段就解析好数据库，页面本身不需要再注入 `RxDB`。
+组件自己经依赖注入读取 `AiaoRx`，应用须先用 `provideAiaoRx` 提供实例（见 [Angular 集成](/frameworks/angular.md)）；`provideAiaoRx` 在应用初始化阶段就解析好数据库，页面本身不需要再注入 `AiaoRx`。
 
 ## 实体列表
 
-`EntityListComponent`（selector `rxdb-entity-list`）：无限滚动可编辑表格、行内编辑、撤销/重做、筛选弹层、级联新增、多对多选择模式、列头排序与手动排序实体的行拖放。
+`EntityListComponent`（selector `rx-entity-list`）：无限滚动可编辑表格、行内编辑、撤销/重做、筛选弹层、级联新增、多对多选择模式、列头排序与手动排序实体的行拖放。
 
 ```typescript
-import { EntityListComponent } from '@aiao/rxdb-model-angular';
+import { EntityListComponent } from '@aiao/rx-model-angular';
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
 @Component({
   selector: 'app-entity-list-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [EntityListComponent],
-  template: ` <rxdb-entity-list
+  template: ` <rx-entity-list
     class="block h-full"
     [fixedQuery]="fixedQuery()"
     [name]="name()"
@@ -58,26 +58,26 @@ export default class EntityListPage {
 列表打开的新增 / 编辑对话框里还没点保存的取值，组件经 `(dirtyChange)` 输出交给宿主，用来在离开页面前提示、在同步或切换前拦下：
 
 ```html
-<rxdb-entity-list (dirtyChange)="unsaved.set($event)" [name]="name()" [namespace]="namespace()" />
+<rx-entity-list (dirtyChange)="unsaved.set($event)" [name]="name()" [namespace]="namespace()" />
 ```
 
 - 只在状态真正变化时输出：输入后为 `true`，改回原值（含把新建表单的字段清空）为 `false`；保存成功、取消、关闭对话框（Escape、遮罩）都回到 `false`。表单在 `change`（失焦或回车）时提交取值，失焦之前的按键还不算输入。
 - 关系 Tab 里嵌套列表的同类输入、级联新增进本地草稿（随父实体一起保存）的子记录也算未保存，父实体保存或取消之后才回到 `false`。
 - 组件销毁时仍是 `true` 就在 `ngOnDestroy` 里补发一次 `false`（模板上的监听那时还在），宿主不会停在 `true`。
-- `EntityDetailComponent` 有同名的 `(dirtyChange)`，独立使用详情时同样可用；判定规则在 `@aiao/rxdb-model` 的 `EntityDirtyTracker`（见 [Headless](headless.md#未保存输入)），三端一致。
+- `EntityDetailComponent` 有同名的 `(dirtyChange)`，独立使用详情时同样可用；判定规则在 `@aiao/rx-model` 的 `EntityDirtyTracker`（见 [Headless](headless.md#未保存输入)），三端一致。
 
 ## 实体详情
 
-`EntityDetailComponent`（selector `rxdb-entity-detail`）：Tab 式详情，基础表单 + 关系表格。create 模式下，传了 `metadata`（DIALOG_DATA / 直接输入通道）时先在内存中生成草稿实体，保存时才落库；只给路由输入（`namespace` + `name`）时不建草稿，保存经 `(formSubmitted)` 交给调用方。
+`EntityDetailComponent`（selector `rx-entity-detail`）：Tab 式详情，基础表单 + 关系表格。create 模式下，传了 `metadata`（DIALOG_DATA / 直接输入通道）时先在内存中生成草稿实体，保存时才落库；只给路由输入（`namespace` + `name`）时不建草稿，保存经 `(formSubmitted)` 交给调用方。
 
 ```typescript
-import { EntityDetailComponent, type EntityFormData } from '@aiao/rxdb-model-angular';
+import { EntityDetailComponent, type EntityFormData } from '@aiao/rx-model-angular';
 
 @Component({
   selector: 'app-entity-detail-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [EntityDetailComponent],
-  template: ` <rxdb-entity-detail
+  template: ` <rx-entity-detail
     class="block h-full"
     [entityId]="entityId()"
     [name]="name()"
@@ -116,10 +116,10 @@ export default class EntityDetailPage {
 
 ## 实体表单
 
-`EntityFormComponent`（selector `rxdb-entity-form`）：按模式渲染全部字段类型的输入控件，create / edit / view 三模式，view 模式全部字段只读。
+`EntityFormComponent`（selector `rx-entity-form`）：按模式渲染全部字段类型的输入控件，create / edit / view 三模式，view 模式全部字段只读。
 
 ```html
-<rxdb-entity-form
+<rx-entity-form
   (fieldChanged)="onFieldChanged($event)"
   (formCancelled)="onFormCancelled()"
   (formSubmitted)="onFormSubmitted($event)"
@@ -134,10 +134,10 @@ export default class EntityDetailPage {
 
 ## 查询构建器
 
-`QueryBuilderComponent`（selector `rxdb-query-builder`）：AND/OR 分组、规则增删、拖拽重排、字段/操作符/值选择器、子查询、嵌套深度限制。`EntityList` 的筛选弹层已内嵌查询构建器，直接使用列表即可；独立使用时：
+`QueryBuilderComponent`（selector `rx-query-builder`）：AND/OR 分组、规则增删、拖拽重排、字段/操作符/值选择器、子查询、嵌套深度限制。`EntityList` 的筛选弹层已内嵌查询构建器，直接使用列表即可；独立使用时：
 
 ```html
-<rxdb-query-builder
+<rx-query-builder
   (queryChange)="onQueryChange($event)"
   (validationChange)="onValidationChange($event)"
   [fields]="fields()"

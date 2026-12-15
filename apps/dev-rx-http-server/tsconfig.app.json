@@ -1,0 +1,39 @@
+{
+  "compilerOptions": {
+    "outDir": "../../dist/out-tsc/apps/dev-rx-http-server/app",
+    "types": ["node"]
+  },
+  "exclude": ["src/**/__tests__/**/*", "src/**/*.spec.ts", "src/**/*.test.ts", "vite.config.mts"],
+  "extends": "./tsconfig.json",
+  "files": [],
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../../modules/recipes-domain/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-i18n/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-adapter-pglite/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-sync/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-querycache/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-history/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-adapter-http/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-adapter-electron/tsconfig.lib.json"
+    }
+  ]
+}

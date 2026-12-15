@@ -27,7 +27,7 @@
 import { pathToFileURL } from 'node:url';
 
 /** 唯一的桌面 e2e。tauri 的 smoke 不叫 e2e，只进发布链路。 */
-export const DESKTOP_E2E_PROJECT = 'dev-rxdb-electron-e2e';
+export const DESKTOP_E2E_PROJECT = 'dev-rx-electron-e2e';
 
 /**
  * 合并成一个 job 串行跑的 e2e 任务。
@@ -44,22 +44,33 @@ export const E2E_GROUPS = [
     key: 'light',
     target: 'e2e',
     projects: [
-      'dev-rxdb-http-e2e',
-      'dev-rxdb-board-e2e',
-      'dev-rxdb-supabase-e2e',
-      'rxdb-devtools-extension-e2e',
-      'dev-rxdb-p2p-e2e'
+      'dev-rx-http-e2e',
+      'dev-rx-board-e2e',
+      'dev-rx-supabase-e2e',
+      'rx-devtools-extension-e2e',
+      'dev-rx-p2p-e2e'
     ]
   },
   {
     key: 'remote',
     target: 'e2e-remote',
-    projects: ['dev-rxdb-supabase-e2e', 'dev-rxdb-p2p-e2e']
+    projects: ['dev-rx-supabase-e2e', 'dev-rx-p2p-e2e']
   }
 ];
 
-const ADMIN_FULLSTACK_PROJECT = 'rxdb-admin-template-fullstack-e2e';
+/** `no-en`：本次改动与英文界面无关，跳过全部 `-en` 项目（三端英文与用户端英文）。 */
+const ADMIN_SCOPES = ['all', 'no-en', 'storefront'];
+const ADMIN_FULLSTACK_PROJECT = 'rx-admin-template-fullstack-e2e';
 const ADMIN_FULLSTACK_FRAMEWORKS = ['react', 'angular', 'vue'];
+
+/**
+ * 三端中文项目的分片数。串行（`--workers=1`）一片 35～51 分钟（2026-12-15 main 一次完整运行实测，angular 与 vue 的最慢片 50、51 分钟），
+ * 整轮 CI 的墙钟时间由最慢片决定；排成五片后每片的用例少约五分之一，最慢片预计降到 40 分钟上下。
+ * `framework-parity.mjs` 按用例合并所有报告再比对，不依赖分片数。
+ */
+const ADMIN_ZH_SHARDS = 5;
+/** 三端英文项目（`@bilingual` 用例）的分片数：最慢片 45 分钟，其余 27～40 分钟，保持三片。 */
+const ADMIN_EN_SHARDS = 3;
 
 /**
  * 管理台全栈之外的用户端（ADMIN-US-283、285、286）：Angular 一端，同一个全栈入口里的 Playwright 项目 `storefront` / `storefront-en`，
@@ -88,28 +99,31 @@ const adminShards = (playwrightProject, total) =>
     shard: `${offset + 1}/${total}`
   }));
 
-const adminFullstackJobs = scope => [
-  ...(scope === 'storefront' ? [] : ADMIN_FULLSTACK_FRAMEWORKS).flatMap(framework =>
-    [framework, `${framework}-en`].flatMap((playwrightProject, language) =>
-      adminShards(playwrightProject, language === 0 ? 4 : 3)
+const adminFullstackJobs = scope => {
+  const english = scope !== 'no-en';
+  return [
+    ...(scope === 'storefront' ? [] : ADMIN_FULLSTACK_FRAMEWORKS).flatMap(framework =>
+      [framework, ...(english ? [`${framework}-en`] : [])].flatMap(playwrightProject =>
+        adminShards(playwrightProject, playwrightProject.endsWith('-en') ? ADMIN_EN_SHARDS : ADMIN_ZH_SHARDS)
+      )
+    ),
+    ...Object.entries(ADMIN_STOREFRONT_SHARDS)
+      .filter(([playwrightProject]) => english || !playwrightProject.endsWith('-en'))
+      .flatMap(([playwrightProject, total]) => adminShards(playwrightProject, total)),
+    ...Object.entries(ADMIN_FULLFLOW_SHARDS).flatMap(([playwrightProject, total]) =>
+      adminShards(playwrightProject, total)
     )
-  ),
-  ...Object.entries(ADMIN_STOREFRONT_SHARDS).flatMap(([playwrightProject, total]) =>
-    adminShards(playwrightProject, total)
-  ),
-  ...Object.entries(ADMIN_FULLFLOW_SHARDS).flatMap(([playwrightProject, total]) =>
-    adminShards(playwrightProject, total)
-  )
-];
+  ];
+};
 
 const TARGETS = ['e2e', 'e2e-remote'];
 
-/** 剥掉共有的 `dev-rxdb-` 前缀和 `-e2e` 后缀，只留区分彼此的那一段。不匹配的名字原样保留。 */
-const shortName = project => project.replace(/^dev-rxdb-/, '').replace(/-e2e$/, '');
+/** 剥掉共有的 `dev-rx-` 前缀和 `-e2e` 后缀，只留区分彼此的那一段。不匹配的名字原样保留。 */
+const shortName = project => project.replace(/^dev-rx-/, '').replace(/-e2e$/, '');
 
 /**
  * 组内各短名再剥掉共有的 `xxx-` 前缀：admin 组显示成 `angular, react, vue`，
- * 而不是三遍 `rxdb-admin-template-`。没有共有前缀时原样返回。
+ * 而不是三遍 `rx-admin-template-`。没有共有前缀时原样返回。
  * @param {string[]} names
  * @returns {string[]}
  */
@@ -137,12 +151,12 @@ const soloJob = (project, target) => ({
  * @param {string[]} options.local 本次有 `e2e` target 且受影响的项目
  * @param {string[]} options.remote 本次有 `e2e-remote` target 且受影响的项目
  * @param {boolean} options.desktopChanged 桌面链路是否被本次改动触碰；false 时不跑 {@link DESKTOP_E2E_PROJECT}
- * @param {'all' | 'storefront'} [options.adminScope] 用户端增量保留用户端中英文和三端全流程
+ * @param {'all' | 'no-en' | 'storefront'} [options.adminScope] `no-en` 跳过全部英文项目；`storefront` 用户端增量保留用户端中英文和三端全流程
  * @param {{ key: string, target: string, projects: string[] }[]} [options.groups] 分组表
  * @returns {{ include: { key: string, label: string, projects: string, target: string, supabase: boolean }[] }}
  */
 export function planE2eJobs({ local, remote, desktopChanged, groups = E2E_GROUPS, adminScope = 'all' }) {
-  if (!['all', 'storefront'].includes(adminScope)) throw new Error(`无法识别的 --admin-scope=${adminScope}`);
+  if (!ADMIN_SCOPES.includes(adminScope)) throw new Error(`无法识别的 --admin-scope=${adminScope}`);
   const byTarget = { e2e: local, 'e2e-remote': remote };
   const include = [];
 

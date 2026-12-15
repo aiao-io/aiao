@@ -41,7 +41,7 @@ apps/<app>/
     └── code-scanning/
 ```
 
-多个 Nx 应用共同组成一个产品时，使用产品根目录统一管理产品需求。产品目录位于仓库根，与 `apps/`、`packages/`、`requirements/` 同级，例如 `rxdb-admin-template/`；成员应用放在产品自己的 `apps/` 下：
+多个 Nx 应用共同组成一个产品时，使用产品根目录统一管理产品需求。产品目录位于仓库根，与 `apps/`、`packages/`、`requirements/` 同级，例如 `rx-admin-template/`；成员应用放在产品自己的 `apps/` 下：
 
 ```text
 <product>/
@@ -61,20 +61,20 @@ apps/<app>/
 
 ## 根需求与应用需求的关系
 
-| 内容                                        | 归属                        | 编号示例                             |
-| ------------------------------------------- | --------------------------- | ------------------------------------ |
-| RxDB 核心行为、适配器、插件、跨框架公共能力 | 根 `requirements/`          | `US-203`                             |
-| 某个应用如何接入平台能力                    | 应用/产品 `requirements/`   | `ADMIN-US-222`                       |
-| 应用界面、账号、部署、本机数据和端到端行为  | 应用/产品 `requirements/`   | `ADMIN-US-201`                       |
-| 可发布 npm 包的公开 API、版本和兼容性       | 根需求与包自身门禁          | `US-601` 等                          |
-| 应用私有模块或包的内部结构                  | 应用/产品目录与 `AGENTS.md` | `@rxdb-admin-template/collaboration` |
+| 内容                                          | 归属                        | 编号示例                           |
+| --------------------------------------------- | --------------------------- | ---------------------------------- |
+| AiaoRX 核心行为、适配器、插件、跨框架公共能力 | 根 `requirements/`          | `US-203`                           |
+| 某个应用如何接入平台能力                      | 应用/产品 `requirements/`   | `ADMIN-US-222`                     |
+| 应用界面、账号、部署、本机数据和端到端行为    | 应用/产品 `requirements/`   | `ADMIN-US-201`                     |
+| 可发布 npm 包的公开 API、版本和兼容性         | 根需求与包自身门禁          | `US-601` 等                        |
+| 应用私有模块或包的内部结构                    | 应用/产品目录与 `AGENTS.md` | `@rx-admin-template/collaboration` |
 
 应用故事引用根能力时，在 frontmatter 的 `capabilities` 中使用带作用域的引用，例如：
 
 ```yaml
 capabilities:
-  - rxdb:US-203
-  - rxdb:US-218
+  - rx:US-203
+  - rx:US-218
 ```
 
 应用故事自己的 `dependsOn` 只表示应用内部前置，不复制根 story 的正文、状态或验收表。
@@ -154,14 +154,14 @@ type:e2e
 @<product-scope>/testkit
 ```
 
-例如 Admin Template 的协作包使用 `@rxdb-admin-template/collaboration`；已迁出的 [Aiao Media](https://github.com/aiao-io/aiao-media) 使用：
+例如 Admin Template 的协作包使用 `@rx-admin-template/collaboration`；已迁出的 [Aiao Media](https://github.com/aiao-io/aiao-media) 使用：
 
 ```text
 @aiao-media/domain
 @aiao-media/api-contracts
 ```
 
-`@aiao/*` 保留给 RxDB 平台公共包。应用私有包默认 `private: true`，不进入公开 API baseline 和发布流程；需要仓外消费时必须单独评审发布范围、版本和兼容性。
+`@aiao/*` 保留给 AiaoRX 平台公共包。应用私有包默认 `private: true`，不进入公开 API baseline 和发布流程；需要仓外消费时必须单独评审发布范围、版本和兼容性。
 
 不要为了“复用”提前抽包。跨应用依赖、独立构建、独立测试或独立发布至少有一个真实理由时，才创建产品私有包；单个应用内部的页面、状态和 API facade 留在应用目录。
 
@@ -197,6 +197,6 @@ type:e2e
 
 具体产品的应用需求应位于对应产品根目录的 `requirements/`，由产品自己的需求前缀管理。
 
-[RxDB Admin Template](../rxdb-admin-template/README.md) 是多应用产品的落地示例：三端共用 `ADMIN-*` 需求和产品根门禁，应用测试依赖同一产品任务，并对需求副本和 affected 范围进行校验。需求统一验收记录见 [产品迁移验证](../rxdb-admin-template/requirements/plans/product-requirements-verification.md)。
+[AiaoRX Admin Template](../rx-admin-template/README.md) 是多应用产品的落地示例：三端共用 `ADMIN-*` 需求和产品根门禁，应用测试依赖同一产品任务，并对需求副本和 affected 范围进行校验。需求统一验收记录见 [产品迁移验证](../rx-admin-template/requirements/plans/product-requirements-verification.md)。
 
 Aiao Media 的应用需求已随产品迁到 [aiao-io/aiao-media](https://github.com/aiao-io/aiao-media/tree/main/requirements)，仍是本办法的一个应用级实践示例；它的业务状态和验收由该仓库的 `MEDIA-US-*` story 管理。

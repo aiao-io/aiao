@@ -9,7 +9,7 @@
  * `release` 切到不含它的标签后，知识生成会要求删掉条目（见 `package-knowledge.mjs`）。
  */
 
-import { dependencyEdges } from './package-discovery.mjs';
+import { dependencyEdges, toCurrentName } from './package-discovery.mjs';
 import { collectPlugins, resolveScenario } from './package-plugins.mjs';
 
 const roles = new Set([
@@ -122,9 +122,9 @@ function validatePeerConventions(records, releaseRecords) {
   for (const record of records) {
     const { manifest } = record;
     for (const field of ['dependencies', 'optionalDependencies']) {
-      if (manifest[field]?.['@aiao/rxdb'] !== undefined)
+      if (manifest[field]?.['@aiao/rx'] !== undefined)
         errors.push(
-          `${record.source}: @aiao/rxdb 必须放 peerDependencies（现处于 ${field}，范围 ${manifest[field]['@aiao/rxdb']}）`
+          `${record.source}: @aiao/rx 必须放 peerDependencies（现处于 ${field}，范围 ${manifest[field]['@aiao/rx']}）`
         );
     }
     for (const [name, range] of Object.entries(manifest.peerDependencies ?? {})) {
@@ -139,13 +139,14 @@ function validatePeerConventions(records, releaseRecords) {
   if (releaseRecords?.length) {
     const byName = new Map(records.map(record => [record.name, record]));
     for (const released of releaseRecords) {
-      const current = byName.get(released.name);
+      const current = byName.get(toCurrentName(released.name));
       if (!current) continue;
       for (const [name, meta] of Object.entries(released.manifest.peerDependenciesMeta ?? {})) {
         if (!name.startsWith('@aiao/') || meta?.optional !== true) continue;
+        const currentName = toCurrentName(name);
         const kept =
-          current.manifest.peerDependencies?.[name] !== undefined &&
-          current.manifest.peerDependenciesMeta?.[name]?.optional === true;
+          current.manifest.peerDependencies?.[currentName] !== undefined &&
+          current.manifest.peerDependenciesMeta?.[currentName]?.optional === true;
         if (!kept)
           errors.push(
             `${current.source}: 原 optional peer ${name} 的 optional 语义被删（发布基线 ${released.source}）`

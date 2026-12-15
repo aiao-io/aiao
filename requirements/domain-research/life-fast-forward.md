@@ -18,7 +18,7 @@
 | 分享与激励广告             | 微信小游戏平台 API         | 广告、分享卡绘制与平台运营属于应用层                            |
 
 离线续玩、状态订阅、结构化模型与结算约束覆盖了领域研究的三个评估维度，但轻量存档方案也能满足
-首版需求。RxDB 的价值要靠存档恢复、日志一致性和开发成本验证，不凭「需要存档」就认定必须上数据库。
+首版需求。AiaoRX 的价值要靠存档恢复、日志一致性和开发成本验证，不凭「需要存档」就认定必须上数据库。
 策划没有提出多人协作或跨设备同步，首版不额外添加这些需求，也不需要把每个选择变成数据库 commit。
 
 ## 策划必须先闭合的规则
@@ -109,10 +109,10 @@ Cocos 游戏本身无需复制成三个 Web 框架项目。
 Cocos Creator 的微信小游戏发布目标是 `wechatgame`，生成 `game.json` / `project.config.json` 等配置。
 官方小游戏示例通过 `wx.createCanvas()` 创建画布；不能把浏览器 DOM 或现有 Taro 页面直接搬入。
 
-本仓库 [`rxdb-adapter-miniprogram`](../../packages/rxdb-adapter-miniprogram/README.md) 当前明确限定为
+本仓库 [`rx-adapter-miniprogram`](../../packages/rx-adapter-miniprogram/README.md) 当前明确限定为
 小程序逻辑层、同步 wa-sqlite、单 realm / 单连接，不支持 Worker、WAL 或并发连接。它整库缓冲到内存，
 只适合约 10 MB 内的兼容性验证，且不承诺崩溃恢复安全。
-[`rxdb-taro`](../../packages/rxdb-taro/README.md) 是 Taro 4.3.x + Vite 构建接线，无法直接作为 Cocos 插件。
+[`rx-taro`](../../packages/rx-taro/README.md) 是 Taro 4.3.x + Vite 构建接线，无法直接作为 Cocos 插件。
 不要用「放进 Worker」解决帧时间问题，现有适配器没有该支持。
 
 先做 Cocos 小游戏最小存档探针，验收：
@@ -135,7 +135,7 @@ Cocos Creator 的微信小游戏发布目标是 `wechatgame`，生成 `game.json
 
 用户已明确提出加入此游戏，本轮先纳入研究。正式立项前应能找到具名试玩者愿意完成第一局，
 并对「选择带来的后果与总结」有明确反馈；若只是想分享一张测评卡，应重新评估职业小游戏与长人生的成本。
-RxDB 接入价值则以真实的退出续玩、状态 / 日志一致性和维护成本验证。
+AiaoRX 接入价值则以真实的退出续玩、状态 / 日志一致性和维护成本验证。
 
 ## 依据
 
@@ -144,6 +144,6 @@ RxDB 接入价值则以真实的退出续玩、状态 / 日志一致性和维护
 - [小游戏本地文件 API](https://developers.weixin.qq.com/minigame/dev/api/file/FileSystemManager.openSync.html)
 - [激励视频完成回调](https://developers.weixin.qq.com/minigame/dev/api/ad/RewardedVideoAd.onClose.html)
 - [Cocos Creator 3.8：发布微信小游戏](https://docs.cocos.com/creator/3.8/manual/en/editor/publish/publish-wechatgame.html)
-- [MiniProgramHost 契约](../../packages/rxdb-adapter-miniprogram/src/mini-program.interface.ts)
-- [运行时能力预检](../../packages/rxdb-adapter-miniprogram/src/runtime-capabilities.ts)
+- [MiniProgramHost 契约](../../packages/rx-adapter-miniprogram/src/mini-program.interface.ts)
+- [运行时能力预检](../../packages/rx-adapter-miniprogram/src/runtime-capabilities.ts)
 - [现有小程序构建实测记录](../stories/adapter/US-219-taro-plugin.md)

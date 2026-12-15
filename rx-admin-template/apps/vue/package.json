@@ -1,0 +1,34 @@
+{
+  "name": "@aiao/rx-admin-template-vue",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-adapter-sqlite-wasm": "workspace:*",
+    "@aiao/rx-admin": "workspace:*",
+    "@aiao/rx-admin-vue": "workspace:*",
+    "@aiao/rx-devtools": "workspace:*",
+    "@aiao/rx-i18n": "workspace:*",
+    "@aiao/rx-i18n-vue": "workspace:*",
+    "@aiao/rx-model": "workspace:*",
+    "@aiao/rx-model-vue": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@aiao/rx-plugin-search": "workspace:*",
+    "@aiao/rx-plugin-search-vue": "workspace:*",
+    "@aiao/rx-plugin-sync": "workspace:*",
+    "@aiao/rx-test": "workspace:*",
+    "@aiao/rx-vue": "workspace:*",
+    "@lucide/vue": "^1.91.0",
+    "@rx-admin-template/collaboration": "workspace:*",
+    "rxjs": "^7.8.2",
+    "vue": "^3.5.47",
+    "vue-router": "^5.7.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@tailwindcss/vite": "^4.3.5",
+    "daisyui": "^5.8.3",
+    "tailwindcss": "^4.3.5"
+  }
+}

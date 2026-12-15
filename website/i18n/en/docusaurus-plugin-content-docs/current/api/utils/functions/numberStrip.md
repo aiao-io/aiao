@@ -4,42 +4,42 @@
 function numberStrip(value, precision?): number;
 ```
 
-Defined in: [packages/utils/src/number/numberStrip.ts:21](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/number/numberStrip.ts#L21)
+Defined in: [utils/src/number/numberStrip.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/number/numberStrip.ts#L21)
 
-Strips useless decimal places from a number, solving floating-point precision issues
-Limits significant digits to remove the tiny errors produced by JavaScript floating-point arithmetic
-e.g. 0.1 + 0.2 usually yields 0.30000000000000004, while this function yields 0.3
+去除数字的无用小数位，解决浮点数精度问题
+通过限制有效数字位数来消除JavaScript浮点数运算产生的微小误差
+例如：0.1 + 0.2 通常得到 0.30000000000000004，使用本函数可得到 0.3
 
 ## Parameters
 
-| Parameter    | Type     | Default value | Description                                               |
-| ------------ | -------- | ------------- | --------------------------------------------------------- |
-| `value`      | `number` | `undefined`   | The number to process                                     |
-| `precision?` | `number` | `12`          | Number of significant digits; defaults to 12 (range 1-21) |
+| Parameter    | Type     | Default value | Description                          |
+| ------------ | -------- | ------------- | ------------------------------------ |
+| `value`      | `number` | `undefined`   | 需要处理的数字                       |
+| `precision?` | `number` | `12`          | 有效数字位数，默认为12位（范围1-21） |
 
 ## Returns
 
 `number`
 
-The processed number with useless decimal places removed
+处理后的数字，去除了无用的小数位
 
 ## Examples
 
 ```ts
-numberStrip(0.1 + 0.2); // returns 0.3 (solves the floating-point precision issue)
+numberStrip(0.1 + 0.2); // 返回 0.3（解决浮点数精度问题）
 ```
 
 ```ts
-numberStrip(1.2345); // returns 1.2345 (12 significant digits by default)
+numberStrip(1.2345); // 返回 1.2345（默认12位有效数字）
 ```
 
 ```ts
-numberStrip(12345.6789, 6); // returns 12345.7 (6 significant digits)
+numberStrip(12345.6789, 6); // 返回 12345.7（6位有效数字）
 ```
 
 ```ts
-numberStrip(0.0000012345);     // returns 0.0000012345
-**Note:** the significant-digit count (precision) controls overall numeric precision, not just the fractional part
-**Note:** the default precision of 12 fits most scenarios; adjust as needed, but never exceed 21
-**Note:** implemented with Number.toPrecision(), then converted back to a number via parseFloat()
+numberStrip(0.0000012345);     // 返回 0.0000012345
+**注意：** 有效数字位数(precision)控制整体数字精度，而非仅小数部分
+**注意：** 默认精度12位适用于大多数场景，可根据需要调整，但不应超过21位
+**注意：** 内部使用Number.toPrecision()实现，然后通过parseFloat()转换回数字
 ```

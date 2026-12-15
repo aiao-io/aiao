@@ -1,6 +1,6 @@
 # 查询操作符
 
-RxDB 使用统一的 `RuleGroup` 结构描述查询条件。
+AiaoRX 使用统一的 `RuleGroup` 结构描述查询条件。
 
 ## 基础结构
 

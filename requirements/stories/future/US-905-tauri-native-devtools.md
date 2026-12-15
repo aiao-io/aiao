@@ -31,7 +31,7 @@ INVEST 检查清单:
 ## 作为/我想要/以便
 
 **作为** 使用 Aiao 构建 Tauri 桌面应用的开发者
-**我想要** 在开发态打开与 `rxdb-devtools-extension` 同源的 RxDB 调试面板，检查 Tauri SQLite、实时事件、
+**我想要** 在开发态打开与 `rx-devtools-extension` 同源的 AiaoRX 调试面板，检查 Tauri SQLite、实时事件、
 storage metadata 与应用作用域内的原生文件
 **以便** 在不依赖 Chrome 扩展的前提下，使用一致的界面和诊断语义定位数据库记录、文件索引与文件本体之间的问题
 
@@ -39,19 +39,19 @@ storage metadata 与应用作用域内的原生文件
 
 Tauri WebView 不支持安装 Chrome Manifest V3 扩展，因此本故事不承诺「把 CRX 装进 Tauri」。正确模型是复用
 [US-904](./US-904-devtools-native-storage-contract.md) 阶段 C 交付的面板与状态服务，在显式开发配置下
-创建标签固定的 `rxdb-devtools` 调试窗口：
+创建标签固定的 `rx-devtools` 调试窗口：
 
 ```text
-Tauri main WebView (@aiao/rxdb-devtools connector)
+Tauri main WebView (@aiao/rx-devtools connector)
         | 版本化、双向、严格校验的定向 Tauri transport
         v
-rxdb-devtools WebView (共享 DevTools panel)
+rx-devtools WebView (共享 DevTools panel)
         | provider request
         v
 US-210 SQLite host / US-505 native file host
 ```
 
-调试窗口不是第二个 RxDB writer，不直接打开 SQLite，也不获得 Tauri SQL / filesystem 原始权限；
+调试窗口不是第二个 AiaoRX writer，不直接打开 SQLite，也不获得 Tauri SQL / filesystem 原始权限；
 它只通过主 WebView 中的 connector 使用受限调试能力。
 
 ## 两阶段与启动门禁
@@ -72,25 +72,25 @@ US-210 SQLite host / US-505 native file host
 
 **阶段 1 — 窗口与 transport**
 
-- `dev-rxdb-tauri` 在显式开发配置下创建唯一 `rxdb-devtools` WebView window，并加载共享 panel；关闭配置时
+- `dev-rx-tauri` 在显式开发配置下创建唯一 `rx-devtools` WebView window，并加载共享 panel；关闭配置时
   不注册窗口、快捷入口或调试权限
 - 在主 WebView connector 与调试 WebView 之间实现定向 v2 transport，绑定 session、sender identity、
-  主窗口 label、调试窗口 label 和 provider owner；承载现有握手、实体查询、全部 `RXDB_EVENT_TYPES`、
+  主窗口 label、调试窗口 label 和 provider owner；承载现有握手、实体查询、全部 `RX_EVENT_TYPES`、
   branch、Storage metadata 与版本化 provider 消息，不复制第二套业务协议
 - 使用 US-904 阶段 B 的共享 fake `database` / `files` / `settings` providers 和 fixtures，验证所有消息、限额、
   capability/descriptor/mutation policy、transfer、snapshot、错误与生命周期，不复制 Tauri 私有 wire
 - dev/release 使用不同 capability 输入；release 产物不含调试窗口 bootstrap、专用 command 或只服务
-  `rxdb-devtools` label 的 capability
+  `rx-devtools` label 的 capability
 - wa-sqlite demo 按运行时**真实选中**的 `OPFSCoopSyncVFS`、`IDBBatchAtomicVFS` 或 `unavailable` 映射
   `opfs`、`idb`、`unavailable` 语义 provider，`runtime: tauri` 只用于显示，不能根据 adapter 名、URL 或
   平台猜测行为
 - 真实 Tauri 窗口打开、关闭、主窗口刷新、应用退出和同 label 重开证据
-- 创建或复用 `apps/dev-rxdb-tauri-e2e`：US-210 与本故事中先开工者用 generator 创建一次，双方只维护
+- 创建或复用 `apps/dev-rx-tauri-e2e`：US-210 与本故事中先开工者用 generator 创建一次，双方只维护
   自己拥有的 spec
 
 **阶段 2 — 真实原生 provider**
 
-- Tauri SQLite provider 通过主 WebView connector 查询实体、全部 `RXDB_EVENT_TYPES`、branch 与
+- Tauri SQLite provider 通过主 WebView connector 查询实体、全部 `RX_EVENT_TYPES`、branch 与
   Storage metadata；调试窗口不直接打开数据库
 - Tauri native files provider 只暴露插件专用逻辑根，支持浏览、刷新、上传、下载、新建目录和删除，
   原样复用 US-904 阶段 B 的 RFC 4648 base64 transfer 状态机，provider 声明真实 `maxTransferBytes`，覆盖边界
@@ -124,20 +124,20 @@ US-210 SQLite host / US-505 native file host
 
 | #   | 前置条件                                                                  | 操作                                                             | 预期结果                                                                                                                                     | 状态 |
 | --- | ------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | 分别构建显式 dev 与 release 配置                                          | 检查产物并启动                                                   | dev 只创建一个 `rxdb-devtools` 窗口并握手；release 无入口、bootstrap、专用 command 和只服务该 label 的 capability                            | ✅   |
+| 1   | 分别构建显式 dev 与 release 配置                                          | 检查产物并启动                                                   | dev 只创建一个 `rx-devtools` 窗口并握手；release 无入口、bootstrap、专用 command 和只服务该 label 的 capability                              | ✅   |
 | 2   | 真实主窗口与调试窗口已打开                                                | 用共享 fake providers 执行查询、事件、授权、transfer 和 snapshot | US-904 阶段 B conformance 全部通过；Tauri 只适配 transport，不复制 panel、provider 类型、fixture、错误码或状态机                             | ✅   |
 | 3   | 非调试窗口、错误 sender/label，或合法 sender 伪造越权操作                 | 通过 transport 发送                                              | 错误身份在 WebView/transport/Rust 均拒绝；合法 sender 仍受 capability/descriptor/mutation policy 限制，session/label 不能充当授权            | ✅   |
 | 4   | session A 有订阅、请求和未完成传输                                        | 关闭窗口，以同 label 重开 B 并投递 A 消息                        | A 的资源释放，B 获得新 UUID v4 session 并拒绝全部旧身份、事件、响应与 chunk                                                                  | ✅   |
 | 5   | 主窗口刷新、transport 断开或应用退出                                      | 观察 connector/provider 生命周期                                 | 订阅、计时器、snapshot、请求、传输和临时文件均取消；provider owner 释放，不留下可复用 host session                                           | ✅   |
 | 6   | wa-sqlite 分别实际选择 OPFS、IDB、unavailable                             | 打开调试窗口查看 provider                                        | 分别声明 `files: opfs`、`settings: idb` 或结构化 unavailable；均带 `runtime: tauri`，但行为只由 kind/operations 决定                         | ✅   |
 | 7   | 版本、权限、非法数值/base64、传输乱序/取消、snapshot busy/expired fixture | 通过 Tauri transport 执行                                        | safe-integer guard、decoded-byte 限额、穷举错误和资源释放与 US-904 阶段 B 一致，不增加平台错误码、编码或 fallback                            | ✅   |
-| 8   | `apps/dev-rxdb-tauri-e2e` 已由 US-210 或本故事创建                        | 检查项目与 specs                                                 | workspace 中只有一个 generator 创建的 E2E project；本故事只拥有 DevTools window/transport/release-isolation specs，不接管 US-210 数据库 spec | ✅   |
+| 8   | `apps/dev-rx-tauri-e2e` 已由 US-210 或本故事创建                          | 检查项目与 specs                                                 | workspace 中只有一个 generator 创建的 E2E project；本故事只拥有 DevTools window/transport/release-isolation specs，不接管 US-210 数据库 spec | ✅   |
 
 ### 阶段 2：真实原生 provider（AC#9～#17）
 
 | #   | 前置条件                                                   | 操作                                                   | 预期结果                                                                                                                                          | 状态 |
 | --- | ---------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 9   | 应用通过 US-210 使用应用作用域 SQLite                      | 查询实体、逐类派发事件并切换 branch                    | 数据、全部 `RXDB_EVENT_TYPES` 和 branch 与主窗口一致；调试窗口不打开数据库、不创建 OPFS/IDB fallback                                              | ✅   |
+| 9   | 应用通过 US-210 使用应用作用域 SQLite                      | 查询实体、逐类派发事件并切换 branch                    | 数据、全部 `RX_EVENT_TYPES` 和 branch 与主窗口一致；调试窗口不打开数据库、不创建 OPFS/IDB fallback                                                | ✅   |
 | 10  | 应用通过 US-505 使用 native files 并显式允许 mutation      | 浏览并执行正常/零字节/边界大小上传下载、新建目录、删除 | 只操作插件根，字节一致；UI 仅用 `runtime: tauri` 显示来源；全程流式，失败/取消/超时无半写文件或孤儿 metadata                                      | ✅   |
 | 11  | 1001 条以上 metadata/files、两类缺失和在途上传             | 读取完整诊断 snapshot                                  | 从请求进入起算的共享 deadline（US-904 阶段 B）覆盖等锁/物化/重试；不漏尾页或误报临时状态；busy/too-large/expired 与共享错误一致                   | ✅   |
 | 12  | 打开 Settings                                              | 尝试数据库下载和未声明的清理                           | 下载禁用且强制命令返回 `export_unsupported`；未声明能力返回 `provider_unsupported`，不读取 SQLite/WAL、OPFS/IDB 或其他应用目录                    | ✅   |
@@ -155,7 +155,7 @@ AC 表的「状态」列是唯一口径：17 条 AC 全部 ✅。
 
 - **AC#17 三平台实测的调度为三触发**：release 发布、手动 dispatch、桌面链路相关 PR（`release-desktop.yml`
   的 PR paths 扩到桌面链路本身）。三平台 packaging smoke 与 devtools smoke 全绿、desktop-gate 通过的证据见
-  [Release Desktop run 34858162498](https://github.com/aiao-io/rxdb/actions/runs/34858162498)。
+  [Release Desktop run 34858162498](https://github.com/aiao-io/rx/actions/runs/34858162498)。
 - **win32 的 idb 强制档走与 opfs 档同形态的 dedicated Worker**（`resolveWaSqliteIdbTransport`；生产路径保留
   SharedWorker 让多标签页共享同一条连接），真值 `ok`。WebView2 上模块 SharedWorker 的 worker 脚本不开始，挂到
   60s 看门狗只会报 `timedOut`（既不是 ok 也不是诚实失败），因此强制档不经过它。
@@ -165,19 +165,19 @@ AC 表的「状态」列是唯一口径：17 条 AC 全部 ✅。
 
 阶段 1 三条 AC 的证据全部落在打包产物上的真实双窗口走查：
 
-- **AC#2**（fake providers 五类操作走真实双窗口）：`apps/dev-rxdb-tauri-e2e/src/devtools-provider-gear.spec.ts`，
-  由 dev-only 档位 `DEV_RXDB_DEVTOOLS_PROVIDER_SOURCE=fake` 把共享 `DevToolsFakeProviderSet` 装配进主窗口
+- **AC#2**（fake providers 五类操作走真实双窗口）：`apps/dev-rx-tauri-e2e/src/devtools-provider-gear.spec.ts`，
+  由 dev-only 档位 `DEV_RX_DEVTOOLS_PROVIDER_SOURCE=fake` 把共享 `DevToolsFakeProviderSet` 装配进主窗口
   connector，经真实 `invoke` / `emit_to` 中继到调试窗口，由 `devtools_driver.js` 的 `runFake()` 分叉走查查询、
   事件、授权、transfer、snapshot 五类。五类里换掉的只是 connector 背后的 provider，中继、wire 校验、面板协商
   与能力镜像都是真的。fake 档覆盖 full+ok、只读授权半边，以及 snapshot 的 busy / too_large / expired 三场景。
-- **AC#6**（VFS 三态映射）：同文件新增三档 `DEV_RXDB_DEVTOOLS_FORCE_VFS=opfs|idb|unavailable` 的 process-level
+- **AC#6**（VFS 三态映射）：同文件新增三档 `DEV_RX_DEVTOOLS_FORCE_VFS=opfs|idb|unavailable` 的 process-level
   走查。`opfs` 档面板 descriptors 报 `files: opfs` + `settings: opfs`；`idb` 档报 `settings: idb` 且 `files` 不宣告
   （无文件根，是现状行为）；`unavailable` 档应用库诚实失败——打开即抛、报 failed + 退出码 1、devtools 探针根本没跑。
-  强制档只改 `setup_rxdb_wa-sqlite.ts` 的后端选择与 runtime 传递，映射语义仍由 `selectWaSqliteBackend` 纯函数与
+  强制档只改 `setup_rx_wa-sqlite.ts` 的后端选择与 runtime 传递，映射语义仍由 `selectWaSqliteBackend` 纯函数与
   `tauri-vfs-providers.ts` 钉住。
 - **AC#7**（真实链路复跑 conformance 判据）：`devtools-window-transport.spec.ts` 在**真实** `invoke` / `listen`
   跨窗口投递上复跑 safe-integer guard、decoded-byte 限额、非法 base64、snapshot 分页 / 越界 / expired 双开、
-  事件订阅与 EVENT 帧计数、transfer 乱序/取消/资源释放。判据、fixture、错误码表沿用 `packages/rxdb-devtools`
+  事件订阅与 EVENT 帧计数、transfer 乱序/取消/资源释放。判据、fixture、错误码表沿用 `packages/rx-devtools`
   的共享 suite，不新增平台错误码、编码或 fallback。
 
 阶段 2 的真实 host 证据全部经真实 wire（面板 → IPC → Rust 中继 → native host）：
@@ -192,7 +192,7 @@ AC 表的「状态」列是唯一口径：17 条 AC 全部 ✅。
   （`TRANSFER_CANCEL` 排空在途写入、`pagehide → filesystem.dispose()`）覆盖 AC#14 的资源释放。
 - **AC#11**（1001+ 快照走查）：`devtools-window-transport.spec.ts` 新增真实存储根播种 1001 个小文件的 process-level
   走查——首页 ok → 翻页至 complete → 记录数 ≥ 1001（默认页大小 100 意味着至少 11 页），双开 expired 与越界 pageSize
-  同码复核；播种不经 wire、不撞 `.rxdb-tmp` 过滤与 32 MiB 字节上限。
+  同码复核；播种不经 wire、不撞 `.rx-tmp` 过滤与 32 MiB 字节上限。
 - **AC#16**（conformance 架构对齐）：Tauri 半边与 Electron 同构——`tauri-conformance.spec.ts` 以薄 transport 驱动 +
   共享 fake 端点跑同一套 control-plane / data-plane suite，「真实 host 半边」由 `devtools-window-transport.spec.ts`
   的 wire 走查承担。不把整套 conformance 断言搬到真实窗口复跑（故事 Out-of-Scope 明确不做）。
@@ -217,14 +217,14 @@ release 产物静态不含；`devtools-release-isolation.spec.ts` 已钉住三�
   决策；不得暴露通用 `invoke(command, payload)` 或广播未脱敏业务数据。
 - 每次创建窗口都由主 WebView connector/provider owner 在 HANDSHAKE 生成新 `sessionId`，panel 只回显，
   transport 将其绑定主窗口 label、调试窗口 label 和 provider owner；session 不是授权 secret，Rust 侧
-  不能仅凭可复用的 `rxdb-devtools` label 接受消息。
-- 调试窗口 capability 按 `rxdb-devtools` label 最小授权，不继承主窗口的 SQL / filesystem 权限；dev/release
+  不能仅凭可复用的 `rx-devtools` label 接受消息。
+- 调试窗口 capability 按 `rx-devtools` label 最小授权，不继承主窗口的 SQL / filesystem 权限；dev/release
   使用不同的 capability 输入，release 产物静态检查不得包含只服务调试窗口的授权、command 名或 bootstrap 入口。
   调试窗口 capability 只限制 Rust/WebView 权限，不能替代业务操作授权。
-- 主 WebView 是唯一 RxDB connector 与 provider owner；调试窗口不持有数据库连接与文件根句柄
+- 主 WebView 是唯一 AiaoRX connector 与 provider owner；调试窗口不持有数据库连接与文件根句柄
   或业务 service 实例。provider 只通过 US-210 / US-505 的窄 host 接缝工作，不暴露通用 SQL/filesystem command。
 - session 只做关联，不做授权；capability、descriptor 和 mutation policy 在 connector 与 Rust/host 两侧重复校验。
-- 共享面板固定消费 US-904 阶段 C 的 `modules/rxdb-devtools-panel/`：同 `modules/` 其余成员，经 tsconfig paths
+- 共享面板固定消费 US-904 阶段 C 的 `modules/rx-devtools-panel/`：同 `modules/` 其余成员，经 tsconfig paths
   以源码嵌入接入（该 library 不进 pnpm workspace），依赖关系由 Nx 项目图记录，**不复制源码**。
 - v2 的 ID、在途/总预算、transfer 时限、session 轮换、base64、safe integer、分页上限、snapshot deadline
   与穷举错误全部继承 US-904 阶段 B；Tauri 不放宽限制，也不在本文件复述这些数值。
@@ -241,21 +241,21 @@ release 产物静态不含；`devtools-release-isolation.spec.ts` 已钉住三�
 - **两个桌面宿主共用同一个 settings provider**（`createDevToolsDesktopSettingsProvider(runtime)`），
   不各写一份：两端 settings 语义完全相同，分成两份就给了 `kind` / `operations` / `limits` 三处分叉的
   机会，而 AC#12 要的正是「两端读到同一个答案」。
-- **面板产物不落进 `build` 的产物树**：`build-devtools` 输出 `dist/devtools/dev-rxdb-tauri`，经 `build` 的
+- **面板产物不落进 `build` 的产物树**：`build-devtools` 输出 `dist/devtools/dev-rx-tauri`，经 `build` 的
   `assets` 拷进 `browser/devtools/`；`build` 与 `serve` 各自 `dependsOn: ['build-devtools']`（dev-server
   executor 在进程内跑 buildTarget，不会执行 `build` 的 `dependsOn`）。两个 target 共写一棵产物树会被 nx
   的缓存恢复整目录抹掉，而 dev server 只服务 build target 的产物与 assets、不服务另一个 target 的
   `outputPath`——面板缺席时的失败形态是 SPA 回退**静默返回主应用**（窗口开着、有内容、不报错），不是 404。
-  接线由 `apps/dev-rxdb-tauri/src/app/build-config.spec.ts` 守住。
+  接线由 `apps/dev-rx-tauri/src/app/build-config.spec.ts` 守住。
 
 ## 实现文件
 
-- `apps/dev-rxdb-tauri/src/` — 共享 panel bootstrap、Tauri transport adapter、provider 注册与开发入口
-- `apps/dev-rxdb-tauri/src-tauri/` — label/sender 绑定的窗口、消息桥、受限 Rust host 接线与 dev-only capability
-- `packages/rxdb-devtools/src/rxdb/` — 数据库域 provider：`devtools.init(rxdb, getEntityMetadata)` 直连应用 RxDB 实例
-  （调试窗口不打开数据库；`rxdb-adapter-tauri` 刻意零 DevTools 导出，SQLite 只由 Rust host 打开）
-- `packages/rxdb-plugin-storage/src/` — Tauri native files 调试 provider（含 snapshot 走查链）
-- `apps/dev-rxdb-tauri-e2e/` — 共享 project，由 US-210 / US-905 先开工者创建一次；本故事拥有窗口、
+- `apps/dev-rx-tauri/src/` — 共享 panel bootstrap、Tauri transport adapter、provider 注册与开发入口
+- `apps/dev-rx-tauri/src-tauri/` — label/sender 绑定的窗口、消息桥、受限 Rust host 接线与 dev-only capability
+- `packages/rx-devtools/src/rx/` — 数据库域 provider：`devtools.init(rx, getEntityMetadata)` 直连应用 AiaoRX 实例
+  （调试窗口不打开数据库；`rx-adapter-tauri` 刻意零 DevTools 导出，SQLite 只由 Rust host 打开）
+- `packages/rx-plugin-storage/src/` — Tauri native files 调试 provider（含 snapshot 走查链）
+- `apps/dev-rx-tauri-e2e/` — 共享 project，由 US-210 / US-905 先开工者创建一次；本故事拥有窗口、
   transport、release 隔离、native provider、重启、安全边界与三平台 specs
 - `requirements/api-baseline/` — 只有新增公开入口时同步
 

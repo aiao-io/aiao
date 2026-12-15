@@ -1,7 +1,7 @@
 /**
  * 看板跨框架对拍 e2e 的共享语义归一化实现（US-539 AC#1～3 的对拍半边）。
  *
- * 三个 e2e 项目（dev-rxdb-angular-e2e / dev-rxdb-react-e2e / dev-rxdb-vue-e2e）
+ * 三个 e2e 项目（dev-rx-angular-e2e / dev-rx-react-e2e / dev-rx-vue-e2e）
  * 各跑一份 `board-parity.spec.ts`（场景与交互步骤一致）：装载 US-540 的同一份
  * 确定性种子，采集板 / 列 / 任务 / 标签的语义输出；执行同一组真实拖拽与同一组
  * 详情编辑后再采一次，交给本模块归一化成**语义级**结构化快照，与同一份
@@ -30,7 +30,7 @@ import { dirname, join } from 'node:path';
 /** golden 快照文件名（与本模块同目录）。 */
 const GOLDEN_FILE = 'board-parity.golden.json';
 /** 快照格式标识：改结构时必须一起改 version 与 golden。 */
-const SNAPSHOT_FORMAT = 'aiao-rxdb-e2e-board-parity';
+const SNAPSHOT_FORMAT = 'aiao-rx-e2e-board-parity';
 const SNAPSHOT_VERSION = 1;
 
 /**

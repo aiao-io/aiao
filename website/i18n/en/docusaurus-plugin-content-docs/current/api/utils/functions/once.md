@@ -4,51 +4,51 @@
 function once<F>(func): F;
 ```
 
-Defined in: [packages/utils/src/function/once.ts:29](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/function/once.ts#L29)
+Defined in: [utils/src/function/once.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/function/once.ts#L29)
 
-Creates a function that runs only once; later calls return the result of the first call
-Suitable for initialization functions, resource loading, and other run-once scenarios
+创建一个只执行一次的函数，后续调用将返回第一次执行的结果
+适用于初始化函数、资源加载等只需要执行一次的场景
 
 ## Type Parameters
 
-| Type Parameter                                              | Description                                                 |
-| ----------------------------------------------------------- | ----------------------------------------------------------- |
-| <a id="type-parameter-f"></a> `F` _extends_ () => `unknown` | The wrapped function type; must be a zero-argument function |
+| Type Parameter                                              | Description                        |
+| ----------------------------------------------------------- | ---------------------------------- |
+| <a id="type-parameter-f"></a> `F` _extends_ () => `unknown` | 被包装的函数类型，必须是无参数函数 |
 
 ## Parameters
 
-| Parameter | Type | Description                                    |
-| --------- | ---- | ---------------------------------------------- |
-| `func`    | `F`  | The function to restrict to a single execution |
+| Parameter | Type | Description              |
+| --------- | ---- | ------------------------ |
+| `func`    | `F`  | 需要限制只执行一次的函数 |
 
 ## Returns
 
 `F`
 
-The wrapped function, with the same type as the original
+包装后的函数，与原函数类型相同
 
 ## Examples
 
 ```ts
-// basic usage
+// 基础用法
 const initialize = once(() => {
-  console.log('initializing');
-  return 'done';
+  console.log('初始化');
+  return '完成';
 });
-initialize(); // logs 'initializing' and returns 'done'
-initialize(); // returns 'done' directly without running the body
+initialize(); // 输出 '初始化' 并返回 '完成'
+initialize(); // 直接返回 '完成'，不执行函数体
 ```
 
 ```ts
-// a scenario with a return value
+// 带返回值的场景
 const getConfig = once(() => {
   return fetch('/config').then(res => res.json());
 });
-// multiple calls trigger only one request
+// 多次调用只会发起一次请求
 getConfig();
 getConfig();
-**Note:** this implementation supports zero-argument functions only; for functions with arguments use another implementation
-**Note:** the result of the first execution is cached; later calls return the same result
-**Note:** re-entering synchronously while the function is executing does not run it again; the re-entrant call returns `undefined` (the result does not exist yet);
-a synchronous throw is not cached; the next call executes again
+**注意：** 该实现仅支持无参数函数，如需处理带参数的函数，请使用其他实现
+**注意：** 第一次执行的结果会被缓存，后续调用返回相同结果
+**注意：** 函数执行期间被同步重入时不会再执行，重入调用返回 `undefined`（结果尚未产生）；
+函数同步抛错时不缓存，下一次调用重新执行
 ```

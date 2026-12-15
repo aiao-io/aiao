@@ -4,9 +4,9 @@
 function setWith<T>(object, path, value, customFun): T;
 ```
 
-Defined in: [packages/utils/src/object/setWith.ts:14](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/object/setWith.ts#L14)
+Defined in: [utils/src/object/setWith.ts:14](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/setWith.ts#L14)
 
-Sets a nested path using a custom container factory.
+使用自定义容器工厂设置嵌套路径。
 
 ## Type Parameters
 
@@ -16,15 +16,15 @@ Sets a nested path using a custom container factory.
 
 ## Parameters
 
-| Parameter   | Type                                           | Description                                                       |
-| ----------- | ---------------------------------------------- | ----------------------------------------------------------------- |
-| `object`    | `T`                                            | The object to modify                                              |
-| `path`      | `string`                                       | Dot or bracket path                                               |
-| `value`     | `unknown`                                      | The value to set                                                  |
-| `customFun` | (`currentValue`, `key`, `object`) => `unknown` | Called when an intermediate path is missing or is not a container |
+| Parameter   | Type                                           | Description                    |
+| ----------- | ---------------------------------------------- | ------------------------------ |
+| `object`    | `T`                                            | 要修改的对象                   |
+| `path`      | `string`                                       | 点号或方括号路径               |
+| `value`     | `unknown`                                      | 要设置的值                     |
+| `customFun` | (`currentValue`, `key`, `object`) => `unknown` | 中间路径不存在或不是容器时调用 |
 
 ## Returns
 
 `T`
 
-The original object
+原对象

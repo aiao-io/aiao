@@ -264,7 +264,7 @@ async function runProfile(browser, origin, profile, repository) {
 async function main() {
   if (!Number.isInteger(attempts) || attempts < 1 || configurations.length === 0)
     throw new Error('invalid benchmark options');
-  const root = await mkdtemp(join(tmpdir(), 'rxdb-git-benchmark-'));
+  const root = await mkdtemp(join(tmpdir(), 'rx-git-benchmark-'));
   let server;
   let browser;
   const report = {

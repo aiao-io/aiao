@@ -1,15 +1,15 @@
-# 实体模型（rxdb-model）
+# 实体模型（rx-model）
 
-`@aiao/rxdb-model` 系列是**元数据驱动的实体管理 UI 工具链**：定义一次实体元数据，即可派生表单字段、详情 Tab 结构、可编辑表格列与查询条件树，并得到字段值的解析、格式化与校验能力。核心库零框架依赖，Angular / React / Vue 三端组件集 API 对称（命名、行为与状态语义功能等价）。
+`@aiao/rx-model` 系列是**元数据驱动的实体管理 UI 工具链**：定义一次实体元数据，即可派生表单字段、详情 Tab 结构、可编辑表格列与查询条件树，并得到字段值的解析、格式化与校验能力。核心库零框架依赖，Angular / React / Vue 三端组件集 API 对称（命名、行为与状态语义功能等价）。
 
 ## 包结构
 
-| 包                         | 说明                                                                                                          |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `@aiao/rxdb-model`         | 框架无关核心：字段值工具、表单 / 详情 / 表格列构建、查询构建器引擎                                            |
-| `@aiao/rxdb-model-angular` | Angular 组件：EntityDetail / EntityDialog / EntityForm / EntityList / EntityTable / QueryTable / QueryBuilder |
-| `@aiao/rxdb-model-react`   | React 组件（同名组件集）                                                                                      |
-| `@aiao/rxdb-model-vue`     | Vue 3 组件（同名组件集）                                                                                      |
+| 包                       | 说明                                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `@aiao/rx-model`         | 框架无关核心：字段值工具、表单 / 详情 / 表格列构建、查询构建器引擎                                            |
+| `@aiao/rx-model-angular` | Angular 组件：EntityDetail / EntityDialog / EntityForm / EntityList / EntityTable / QueryTable / QueryBuilder |
+| `@aiao/rx-model-react`   | React 组件（同名组件集）                                                                                      |
+| `@aiao/rx-model-vue`     | Vue 3 组件（同名组件集）                                                                                      |
 
 Headless 消费方可直接使用框架无关状态与动作，不安装默认展示依赖；接入方式见 [Headless 实体能力](headless.md)。
 
@@ -17,12 +17,12 @@ Headless 消费方可直接使用框架无关状态与动作，不安装默认�
 
 ```bash npm2yarn
 # 核心库（必须）
-npm install @aiao/rxdb @aiao/rxdb-model
+npm install @aiao/rx @aiao/rx-model
 
 # 按框架选其一
-npm install @aiao/rxdb-model-angular
-npm install @aiao/rxdb-model-react
-npm install @aiao/rxdb-model-vue
+npm install @aiao/rx-model-angular
+npm install @aiao/rx-model-react
+npm install @aiao/rx-model-vue
 ```
 
 组件样式由消费方的样式管线生成（约定 Tailwind + daisyUI 类名），组件包不发布编译样式；接入步骤见[样式接入](styling.md)。
@@ -31,10 +31,10 @@ npm install @aiao/rxdb-model-vue
 
 ### 实体元数据
 
-实体元数据是全部派生能力的**唯一输入源**：类型化属性、计算属性、校验规则与关系定义，来自 `@aiao/rxdb` 的 `@Entity` 装饰器（详见[模型定义](../model-definition/README.md)）。运行时经 `getEntityMetadata(cls)` 读取：
+实体元数据是全部派生能力的**唯一输入源**：类型化属性、计算属性、校验规则与关系定义，来自 `@aiao/rx` 的 `@Entity` 装饰器（详见[模型定义](../model-definition/README.md)）。运行时经 `getEntityMetadata(cls)` 读取：
 
 ```typescript
-import { getEntityMetadata } from '@aiao/rxdb';
+import { getEntityMetadata } from '@aiao/rx';
 import { Todo } from './entities/Todo';
 
 const meta = getEntityMetadata(Todo);
@@ -43,7 +43,7 @@ const meta = getEntityMetadata(Todo);
 
 ### Repository
 
-Repository 是实体的数据访问门面，由客户端生成器为每个实体类产出（`find` / `findAll` / `findByCursor` / `count` / `create` / `update` / `remove` 等，详见[模型查询](../model-query/README.md)）。`rxdb-model` 组件不直接持有 Repository —— 组件按 `namespace` + `name` 定位实体类，查询、写入、撤销/重做全部走实体类的 Repository 路径，因此消费方只需在应用侧提供数据库实例（Angular / Vue 的 `provideRxDB`、React 的 `RxDBProvider`），组件自己读取。
+Repository 是实体的数据访问门面，由客户端生成器为每个实体类产出（`find` / `findAll` / `findByCursor` / `count` / `create` / `update` / `remove` 等，详见[模型查询](../model-query/README.md)）。`rx-model` 组件不直接持有 Repository —— 组件按 `namespace` + `name` 定位实体类，查询、写入、撤销/重做全部走实体类的 Repository 路径，因此消费方只需在应用侧提供数据库实例（Angular / Vue 的 `provideAiaoRx`、React 的 `AiaoRxProvider`），组件自己读取。
 
 ### 查询构建器
 

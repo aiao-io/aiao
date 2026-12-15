@@ -11,14 +11,14 @@
 
 ## 契合点：现有能力逐项映射
 
-| 产品功能          | 引擎现有能力                                                       | 出处                                                                                                                               |
-| ----------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 保险库本地加密    | 加密 keyring 内建，非外层包装——这是品类第一需求                    | [US-803](../stories/future/US-803-local-encryption.md)                                                                             |
-| 离线解锁 / 离线用 | Local-first：无网也能解锁保险库、新增条目                          | [epic-001](../epics/epic-001-core-mvp.md)                                                                                          |
-| 条目表单          | 登录项 / 卡片 / 身份等类型条目即实体 + `@aiao/rxdb-model` 驱动表单 | [vision](../vision.md) 阶段 4                                                                                                      |
-| 多端同步          | 通用同步可承载业务数据；E2EE 载荷、密钥与服务端不可见性未验证      | [epic-002](../epics/epic-002-data-sync.md) · [US-803 范围](../stories/future/US-803-local-encryption.md)                           |
-| 数据安全          | 一致性备份与恢复 + 实体操作权限（越权即拒）                        | [US-217](../stories/adapter/US-217-local-database-backup-restore.md) · [US-027](../stories/core/US-027-entity-permission-model.md) |
-| 三端覆盖          | 桌面（Electron / Tauri）+ Web + 移动三框架对称                     | [capability-matrix](../capability-matrix.md)                                                                                       |
+| 产品功能          | 引擎现有能力                                                     | 出处                                                                                                                               |
+| ----------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 保险库本地加密    | 加密 keyring 内建，非外层包装——这是品类第一需求                  | [US-803](../stories/future/US-803-local-encryption.md)                                                                             |
+| 离线解锁 / 离线用 | Local-first：无网也能解锁保险库、新增条目                        | [epic-001](../epics/epic-001-core-mvp.md)                                                                                          |
+| 条目表单          | 登录项 / 卡片 / 身份等类型条目即实体 + `@aiao/rx-model` 驱动表单 | [vision](../vision.md) 阶段 4                                                                                                      |
+| 多端同步          | 通用同步可承载业务数据；E2EE 载荷、密钥与服务端不可见性未验证    | [epic-002](../epics/epic-002-data-sync.md) · [US-803 范围](../stories/future/US-803-local-encryption.md)                           |
+| 数据安全          | 一致性备份与恢复 + 实体操作权限（越权即拒）                      | [US-217](../stories/adapter/US-217-local-database-backup-restore.md) · [US-027](../stories/core/US-027-entity-permission-model.md) |
+| 三端覆盖          | 桌面（Electron / Tauri）+ Web + 移动三框架对称                   | [capability-matrix](../capability-matrix.md)                                                                                       |
 
 ## 引擎缺口
 

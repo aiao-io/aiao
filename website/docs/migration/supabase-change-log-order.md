@@ -1,6 +1,8 @@
 # Supabase 变更日志提交顺序修复
 
-`@aiao/rxdb-adapter-supabase` 拉取远端变更时，以 `rxdb_change` 的自增 `id` 为游标，每次只取 `id` 大于上次位置的变更。
+> 0.0.30 起服务端对象改名为 `rx_*`（表、函数、触发器与 Realtime 频道），本页按改名之前的 `rxdb_*` 书写。还没改名的库直接按[落盘与跨进程标识符改名](/migration/persisted-identifiers.md)的整批命令升级，它已包含本页的服务端变更；已改名或新装的库把本页的 `rxdb_` 读作 `rx_`。
+
+`@aiao/rx-adapter-supabase` 拉取远端变更时，以 `rxdb_change` 的自增 `id` 为游标，每次只取 `id` 大于上次位置的变更。
 自增 `id` 在写入时分配、提交时才对其他会话可见。几个写日志的事务并发时，先拿到 `id` 的事务可能更晚提交：
 
 1. 事务 A 写日志，拿到 `id = 100`，还没提交；
@@ -19,12 +21,12 @@ A 和 B 可以是两个客户端的推送，也可以是推送与直写业务表
 
 ## 升级
 
-只需更新服务端 SQL，客户端不用升级，`01-rxdb-system-tables.sql` 也不用重跑：
+只需更新服务端 SQL，客户端不用升级，`01-rx-system-tables.sql` 也不用重跑：
 
-- 部署里的 `02-rxdb-sync-functions.sql` 与 `04-rxdb-utils-functions.sql` 已经和仓库一致时（已完成 [Supabase 修改推送语义迁移](./supabase-update-push.md)），重新执行一次新版 `02`：
+- 部署里的 `02-rx-sync-functions.sql` 与 `04-rx-utils-functions.sql` 已经和仓库一致时（已完成 [Supabase 修改推送语义迁移](./supabase-update-push.md)），重新执行一次新版 `02`：
 
   ```bash
-  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/02-rxdb-sync-functions.sql
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/02-rx-sync-functions.sql
   ```
 
 - 还停在更早的版本时，按 [Supabase 修改推送语义迁移](./supabase-update-push.md)在同一事务里一起升级 02 和 04，触发器随新版 02 一并装上。不要只重跑 02。

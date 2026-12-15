@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thanks for the suggestion. Describe the problem you want to solve as well as the behavior you have in mind.
-        Search [existing issues](https://github.com/aiao-io/rxdb/issues) and the [roadmap](https://github.com/aiao-io/rxdb/blob/main/README.md) before submitting.
+        Search [existing issues](https://github.com/aiao-io/rx/issues) and the [roadmap](https://github.com/aiao-io/rx/blob/main/README.md) before submitting.
 
   - type: textarea
     id: problem
@@ -39,7 +39,7 @@ body:
       description: Which layer does this request primarily affect?
       multiple: true
       options:
-        - Core (rxdb)
+        - Core (rx)
         - Adapter (adapter-*)
         - Framework integration (angular / react / vue)
         - Plugin (plugin-*)

@@ -13,21 +13,21 @@ function benchmarkAssetPath(...segments: string[]): string {
 const gitDemoAssets = ['lg2_opfs_auto.js', 'lg2_opfs_jspi.js', 'lg2_opfs_jspi.wasm'];
 
 const workspacePackages = [
-  '@aiao/rxdb',
-  '@aiao/rxdb-adapter-pglite',
-  '@aiao/rxdb-adapter-sqlite',
-  '@aiao/rxdb-adapter-sqlite-core',
-  '@aiao/rxdb-adapter-sqlite-wasm',
-  '@aiao/rxdb-adapter-sqliteai',
-  '@aiao/rxdb-adapter-wa-sqlite',
-  '@aiao/rxdb-i18n',
-  '@aiao/rxdb-i18n-react',
-  '@aiao/rxdb-plugin-search',
-  '@aiao/rxdb-test',
-  '@aiao/rxdb-test/encrypted',
-  '@aiao/rxdb-test/entities',
-  '@aiao/rxdb-test/shop',
-  '@aiao/rxdb-test/system',
+  '@aiao/rx',
+  '@aiao/rx-adapter-pglite',
+  '@aiao/rx-adapter-sqlite',
+  '@aiao/rx-adapter-sqlite-core',
+  '@aiao/rx-adapter-sqlite-wasm',
+  '@aiao/rx-adapter-sqliteai',
+  '@aiao/rx-adapter-wa-sqlite',
+  '@aiao/rx-i18n',
+  '@aiao/rx-i18n-react',
+  '@aiao/rx-plugin-search',
+  '@aiao/rx-test',
+  '@aiao/rx-test/encrypted',
+  '@aiao/rx-test/entities',
+  '@aiao/rx-test/shop',
+  '@aiao/rx-test/system',
   '@aiao/utils'
 ];
 
@@ -127,7 +127,7 @@ export default defineConfig(() => ({
       provider: 'v8' as const,
       reporter: ['text', 'json', 'lcovonly'],
       include: ['src/analysis/**', 'src/utils/**', 'src/clear-db.ts'],
-      exclude: ['**/index.ts', '**/dist/**', 'src/utils/rxdb-factory.ts', 'src/utils/memory-tracker.ts']
+      exclude: ['**/index.ts', '**/dist/**', 'src/utils/rx-factory.ts', 'src/utils/memory-tracker.ts']
     }
   }
 }));

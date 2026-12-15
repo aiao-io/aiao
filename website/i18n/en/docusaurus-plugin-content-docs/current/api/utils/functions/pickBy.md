@@ -6,11 +6,11 @@
 function pickBy<T, K>(object, predicate): Pick<T, K>;
 ```
 
-Defined in: [packages/utils/src/object/pickBy.ts:10](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/object/pickBy.ts#L10)
+Defined in: [utils/src/object/pickBy.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/pickBy.ts#L10)
 
-Creates a new object keeping only the properties that satisfy the predicate (key type-predicate overload)
+创建仅保留满足断言属性的新对象（键类型谓词重载）
 
-When `predicate` is written as `(value, key): key is K`, the return type is precise to `Pick<T, K>`.
+`predicate` 写成 `(value, key): key is K` 时，返回类型精确到 `Pick<T, K>`。
 
 ### Type Parameters
 
@@ -21,16 +21,16 @@ When `predicate` is written as `(value, key): key is K`, the return type is prec
 
 ### Parameters
 
-| Parameter   | Type                           | Description                             |
-| ----------- | ------------------------------ | --------------------------------------- |
-| `object`    | `T`                            | The source object                       |
-| `predicate` | (`value`, `key`) => `key is K` | The type predicate that narrows the key |
+| Parameter   | Type                           | Description      |
+| ----------- | ------------------------------ | ---------------- |
+| `object`    | `T`                            | 源对象           |
+| `predicate` | (`value`, `key`) => `key is K` | 收窄键的类型谓词 |
 
 ### Returns
 
 `Pick`&lt;`T`, `K`&gt;
 
-A new object containing only `K`
+只含 `K` 的新对象
 
 ## Call Signature
 
@@ -38,11 +38,13 @@ A new object containing only `K`
 function pickBy<T>(object, predicate): Partial<T>;
 ```
 
-Defined in: [packages/utils/src/object/pickBy.ts:25](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/object/pickBy.ts#L25)
+Defined in: [utils/src/object/pickBy.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/pickBy.ts#L25)
 
-Creates a new object keeping only the properties that satisfy the predicate
+创建仅保留满足断言属性的新对象
 
-Returns `Partial<T>` rather than `T`: any key may be filtered out by `predicate`, and declaring `T` would let accesses like `result.b.toFixed()` compile under strict mode while reading `undefined` at runtime (UTL-006). Use the type-predicate overload above when a precise type is needed.
+返回 `Partial<T>` 而不是 `T`：任何一个键都可能被 `predicate` 过滤掉，
+声明成 `T` 会让 `result.b.toFixed()` 这类访问在 strict 下编译通过、
+运行时读到 `undefined`（UTL-006）。需要精确类型时用上面的类型谓词重载。
 
 ### Type Parameters
 
@@ -52,13 +54,13 @@ Returns `Partial<T>` rather than `T`: any key may be filtered out by `predicate`
 
 ### Parameters
 
-| Parameter   | Type                          | Description                                 |
-| ----------- | ----------------------------- | ------------------------------------------- |
-| `object`    | `T`                           | The source object                           |
-| `predicate` | (`value`, `key`) => `boolean` | The property is kept when this returns true |
+| Parameter   | Type                          | Description          |
+| ----------- | ----------------------------- | -------------------- |
+| `object`    | `T`                           | 源对象               |
+| `predicate` | (`value`, `key`) => `boolean` | 返回 true 时保留属性 |
 
 ### Returns
 
 `Partial`&lt;`T`&gt;
 
-The new object
+新对象

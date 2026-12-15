@@ -4,48 +4,48 @@
 function isRegExp(value): value is RegExp;
 ```
 
-Defined in: [packages/utils/src/types/isRegExp.ts:23](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/types/isRegExp.ts#L23)
+Defined in: [utils/src/types/isRegExp.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/types/isRegExp.ts#L23)
 
-Checks whether a value is a regular expression
-Uses the instanceof operator
+检查值是否为正则表达式类型
+使用instanceof运算符进行判断
 
 ## Parameters
 
-| Parameter | Type      | Description        |
-| --------- | --------- | ------------------ |
-| `value`   | `unknown` | The value to check |
+| Parameter | Type      | Description |
+| --------- | --------- | ----------- |
+| `value`   | `unknown` | 要检查的值  |
 
 ## Returns
 
 `value is RegExp`
 
-Returns true if the value is a regular expression, otherwise false
+如果值是正则表达式则返回true，否则返回false
 
 ## Examples
 
 ```ts
-isRegExp(/abc/); // returns true
+isRegExp(/abc/); // 返回 true
 ```
 
 ```ts
-isRegExp(new RegExp('abc')); // returns true
+isRegExp(new RegExp('abc')); // 返回 true
 ```
 
 ```ts
-isRegExp('/abc/'); // returns false (a string is not a regular expression)
+isRegExp('/abc/'); // 返回 false（字符串不是正则表达式）
 ```
 
 ```ts
-isRegExp(null); // returns false (null is not a regular expression)
+isRegExp(null); // 返回 false（null不是正则表达式）
 ```
 
 ```ts
-isRegExp(undefined); // returns false (undefined is not a regular expression)
+isRegExp(undefined); // 返回 false（undefined不是正则表达式）
 ```
 
 ```ts
-isRegExp({}); // returns false (a plain object is not a regular expression)
-**Note:** the function uses the instanceof operator to check for a RegExp instance
-**Note:** both regex literals and regular expressions created via the RegExp constructor return true
-**Note:** string-form regular expressions (e.g. '/abc/') are not recognized as regular expressions
+isRegExp({}); // 返回 false（普通对象不是正则表达式）
+**注意：** 函数使用instanceof运算符判断是否为RegExp实例
+**注意：** 正则表达式字面量和通过RegExp构造函数创建的正则表达式都会返回true
+**注意：** 字符串形式的正则表达式（如'/abc/'）不会被识别为正则表达式
 ```

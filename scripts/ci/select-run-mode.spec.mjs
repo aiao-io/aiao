@@ -70,16 +70,28 @@ test('只有可验证的成功祖先才能收窄 main，基线与 HEAD 之间的
   assert.equal(mode(head, { NX_HEAD: newer }), 'run-many');
   const data = commit('requirements/generated/package-knowledge.json');
   assert.equal(mode(newer, { NX_HEAD: data }), 'run-many');
-  const storefront = commit('rxdb-admin-template/apps/storefront/src/app/storefront.ts');
-  const spec = commit('rxdb-admin-template/packages/collaboration/e2e/storefront/two-apps.spec.ts');
-  const flow = commit('rxdb-admin-template/packages/collaboration/e2e/fullflow/storefront-admin.spec.ts');
+  const storefront = commit('rx-admin-template/apps/storefront/src/app/storefront.ts');
+  const spec = commit('rx-admin-template/packages/collaboration/e2e/storefront/two-apps.spec.ts');
+  const flow = commit('rx-admin-template/packages/collaboration/e2e/fullflow/storefront-admin.spec.ts');
   assert.deepEqual(scope(data, { NX_HEAD: flow }), { mode: 'affected', admin: 'storefront' });
   assert.equal(scope(storefront, { NX_HEAD: flow, IS_PR: 'true' }).admin, 'storefront');
   assert.equal(scope(spec, { NX_HEAD: flow, REQUESTED_MODE: 'run-many' }).admin, 'all');
   assert.equal(scope(data, { NX_HEAD: flow, NO_PREVIOUS_BUILD: 'true' }).admin, 'all');
-  const helper = commit('rxdb-admin-template/packages/collaboration/e2e/storefront/support.ts');
+  const helper = commit('rx-admin-template/packages/collaboration/e2e/storefront/support.ts');
   assert.equal(scope(data, { NX_HEAD: helper }).admin, 'all');
   assert.equal(scope(flow, { NX_HEAD: helper, IS_PR: 'true' }).admin, 'all');
+  // 英文一组只在管理端产品源码、翻译资源或带文案的公共 UI 包变动时才跑；内核等改动由中文一组验证
+  // commit() 之后 HEAD 就是新提交，NX_HEAD 必须与它一致才算可验证的增量
+  const admin = (path, overrides) => {
+    const base = git('rev-parse', 'HEAD');
+    return scope(base, { NX_HEAD: commit(path), ...overrides }).admin;
+  };
+  assert.equal(admin('packages/rx/src/index.ts'), 'no-en');
+  assert.equal(admin('rx-admin-template/requirements/roadmap.md'), 'no-en');
+  assert.equal(admin('rx-admin-template/apps/react/src/app/app.tsx'), 'all');
+  assert.equal(admin('packages/rx-i18n/src/locales/en.json'), 'all');
+  assert.equal(admin('packages/rx-model/src/index.ts'), 'all');
+  assert.equal(admin('packages/rx/src/other.ts', { REQUESTED_MODE: 'run-many' }), 'all');
   git('switch', '--detach', '--quiet', head);
   assert.equal(mode(newer), 'run-many');
 });

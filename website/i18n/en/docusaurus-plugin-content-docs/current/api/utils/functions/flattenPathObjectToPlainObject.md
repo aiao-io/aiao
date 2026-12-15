@@ -4,35 +4,36 @@
 function flattenPathObjectToPlainObject(value): Record<string, unknown>;
 ```
 
-Defined in: [packages/utils/src/object/flattenPathObjectToPlainObject.ts:99](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/object/flattenPathObjectToPlainObject.ts#L99)
+Defined in: [utils/src/object/flattenPathObjectToPlainObject.ts:99](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/flattenPathObjectToPlainObject.ts#L99)
 
-Converts a flat path object into a nested plain object; the inverse of [plainObjectToFlattenPathObject](plainObjectToFlattenPathObject.md)
+将扁平路径对象转换为嵌套普通对象，是 [plainObjectToFlattenPathObject](/api/utils/functions/plainObjectToFlattenPathObject.md) 的逆运算
 
-The container type is determined by the path syntax: a container reached via a canonical index `[n]` is an array, and a container reached via a property name (including `a.0`, `a[01]`) is an object; the root is always a plain object. Contradictory paths throw directly instead of silently dropping data.
+容器类型由路径语法决定：规范下标 `[n]` 所在的容器是数组，属性名（含 `a.0`、`a[01]`）
+所在的容器是对象；根恒为普通对象。路径之间互相矛盾时直接抛错，不静默丢数据。
 
 ## Parameters
 
-| Parameter | Type                                | Description                                   |
-| --------- | ----------------------------------- | --------------------------------------------- |
-| `value`   | `Record`&lt;`string`, `unknown`&gt; | An object whose keys are dot or bracket paths |
+| Parameter | Type                                | Description                |
+| --------- | ----------------------------------- | -------------------------- |
+| `value`   | `Record`&lt;`string`, `unknown`&gt; | 键为点号或方括号路径的对象 |
 
 ## Returns
 
 `Record`&lt;`string`, `unknown`&gt;
 
-The converted nested object
+转换后的嵌套对象
 
 ## Throws
 
-A path contains a `__proto__` / `prototype` / `constructor` segment
+路径含 `__proto__` / `prototype` / `constructor` 段
 
 ## Throws
 
-A path is empty, or a root-level segment is an array index (e.g. `[0]`)
+路径为空，或根级段是数组下标（如 `[0]`）
 
 ## Throws
 
-The same container mixes indexes and property names (`a[0]` and `a.b`), or the same position is both a leaf and a container (`a` and `a.b`)
+同一容器混用下标与属性名（`a[0]` 与 `a.b`），或同一位置既是叶子又是容器（`a` 与 `a.b`）
 
 ## Example
 

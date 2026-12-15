@@ -2,7 +2,7 @@
 
 [English](CONTRIBUTING.md)
 
-欢迎来到 RxDB 项目! 👋
+欢迎来到 AiaoRX 项目! 👋
 
 我们非常感谢您对本项目的关注和贡献。本指南将帮助您了解如何参与项目开发。
 
@@ -55,22 +55,22 @@ pnpm i
 
 ### 集成测试
 
-端到端集成示例已迁入三个独立仓库 [rxdb-todo-react](https://github.com/aiao-io/rxdb-todo-react) / [rxdb-todo-vue](https://github.com/aiao-io/rxdb-todo-vue) / [rxdb-todo-angular](https://github.com/aiao-io/rxdb-todo-angular)，均可在 StackBlitz 一键打开；Taro 微信小程序示例已迁入 [apps/dev-rxdb-miniprogram](./apps/dev-rxdb-miniprogram)
+端到端集成示例已迁入三个独立仓库 [rx-todo-react](https://github.com/aiao-io/rx-todo-react) / [rx-todo-vue](https://github.com/aiao-io/rx-todo-vue) / [rx-todo-angular](https://github.com/aiao-io/rx-todo-angular)，均可在 StackBlitz 一键打开；Taro 微信小程序示例已迁入 [apps/dev-rx-miniprogram](./apps/dev-rx-miniprogram)
 
 ### 单元测试
 
 ```sh
-# 测试 rxdb 项目
-pnpm nx test rxdb --watch --tui=false
+# 测试 rx 项目
+pnpm nx test rx --watch --tui=false
 
-# 测试 rxdb 项目并生成代码覆盖率报告（含 HTML）
-pnpm nx test rxdb --coverage --tui=false
+# 测试 rx 项目并生成代码覆盖率报告（含 HTML）
+pnpm nx test rx --coverage --tui=false
 
 # 本地查看 HTML 报告（必须用 HTTP，不要直接用 file:// 打开 index.html）
 # Istanbul 多页报告在 file:// / VS Code Simple Browser 下点进子目录会失败
 pnpm coverage:serve
 # 浏览器打开 http://127.0.0.1:8765/  （列出 packages/* / modules/* 全部报告）
-# 也可直接定位某个包：pnpm coverage:serve rxdb
+# 也可直接定位某个包：pnpm coverage:serve rx
 ```
 
 ### e2e 测试
@@ -182,7 +182,7 @@ pnpm publish-local
 
 ```sh
 # 方式一：命令行指定注册表
-pnpm add @aiao/rxdb --registry http://localhost:4873
+pnpm add @aiao/rx --registry http://localhost:4873
 
 # 方式二：项目级配置 (.npmrc)
 echo "@aiao:registry=http://localhost:4873" >> .npmrc
@@ -195,7 +195,7 @@ pnpm config set @aiao:registry http://localhost:4873
 
 ```sh
 # 方式一：命令行指定注册表
-npm install @aiao/rxdb --registry http://localhost:4873
+npm install @aiao/rx --registry http://localhost:4873
 
 # 方式二：项目级配置 (.npmrc)
 echo "@aiao:registry=http://localhost:4873" >> .npmrc
@@ -208,7 +208,7 @@ npm config set @aiao:registry http://localhost:4873
 
 ```sh
 # 方式一：命令行指定注册表
-bun add @aiao/rxdb --registry http://localhost:4873
+bun add @aiao/rx --registry http://localhost:4873
 
 # 方式二：项目级配置 (.npmrc)
 echo "@aiao:registry=http://localhost:4873" >> .npmrc
@@ -255,8 +255,8 @@ pnpm nx show project <project-name>
 ## 获取帮助
 
 - 查看 [项目文档](README.zh-CN.md)
-- 浏览 [Issues](https://github.com/aiao-io/rxdb/issues) 查找已知问题
-- 提交新的 [Issue](https://github.com/aiao-io/rxdb/issues/new) 报告 bug 或建议新功能
+- 浏览 [Issues](https://github.com/aiao-io/rx/issues) 查找已知问题
+- 提交新的 [Issue](https://github.com/aiao-io/rx/issues/new) 报告 bug 或建议新功能
 - 加入社区讨论
 
 ## 致谢

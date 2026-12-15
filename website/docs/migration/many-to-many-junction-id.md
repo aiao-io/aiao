@@ -39,7 +39,7 @@ US-228 之前，多对多关联推不上 Supabase：连接实体带 `id` 与时�
 
    外键按属性名排序拼接，uuid 是小写（`uuid::text` 本就是小写）。两端是文本主键的中间表，每个值先转义：`replace(replace("categoriesId", '%', '%25'), '|', '%7C')`，与客户端的 `junctionEntityId` 同一规则；uuid 与数字不含 `%`、`|`，不用转义。不改的话，客户端再关联同一对时撞主键（`23505`），这类错误不可归类，那一批推送整批失败。
 
-3. **登记同步**：`SELECT public.rxdb_enable_sync_for_table('Category_OrderItem', 'shop', 'Category_OrderItem');`。登记之后再改 `id` 会记成一条换了行 id 的修改，所以第 2 步放在前面。
+3. **登记同步**：`SELECT public.rx_enable_sync_for_table('Category_OrderItem', 'shop', 'Category_OrderItem');`。登记之后再改 `id` 会记成一条换了行 id 的修改，所以第 2 步放在前面。
 
 4. **升级客户端**。升级之前在本机关联、一直推不上去的那些行还是随机 id，升级之后会照原 id 推上去；远端已有同一对时撞主键，整批失败。对这些关联取消关联、再重新关联一次（换成派生 id），或者清掉本地库重新同步。
 

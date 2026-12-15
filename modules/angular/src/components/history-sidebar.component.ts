@@ -1,4 +1,4 @@
-import type { HistoryItem, HistoryScopeType } from '@aiao/rxdb';
+import type { HistoryItem, HistoryScopeType } from '@aiao/rx';
 import { ScrollingModule } from '@angular/cdk/scrolling';
 import { formatDate } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, InjectionToken, input, output } from '@angular/core';

@@ -4,7 +4,7 @@
  * @remarks
  * 1. 真实 `pnpm pack` 核心包，按文件读 tgz 里的 `.d.ts`，跑 {@link auditEntryDocs}；
  * 2. 读各适配器包的非测试源码，跑 {@link auditTransactionOverrides}；
- * 3. 把 `RxDBAdapterLocalBase.transaction` 的 `@example` 正反例与 `scripts/examples/ai-local/main.ts`
+ * 3. 把 `AiaoRxAdapterLocalBase.transaction` 的 `@example` 正反例与 `scripts/examples/ai-local/main.ts`
  *    一起按样例 tsconfig 严格编译，再用 Node 执行样例：use → adapter → connect → CRUD → 事务执行器 → disconnect。
  *
  * 在 CI 的 extras job 跑（`dependsOn` 核心、PGlite、history 的构建），不进 setup 的免构建门禁。
@@ -33,7 +33,9 @@ const diagnostics = values =>
 
 function transactionExamples(declaration) {
   const file = ts.createSourceFile('index.d.ts', declaration, ts.ScriptTarget.Latest, true);
-  const base = file.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === 'RxDBAdapterLocalBase');
+  const base = file.statements.find(
+    node => ts.isClassDeclaration(node) && node.name?.text === 'AiaoRxAdapterLocalBase'
+  );
   const overload = base.members.find(node => node.name?.getText(file) === 'transaction');
   const blocks = ts
     .getJSDocTags(overload)
@@ -44,7 +46,7 @@ function transactionExamples(declaration) {
     .map(match => match[1]);
   if (blocks.length !== 2)
     throw new Error(
-      `RxDBAdapterLocalBase.transaction 的 @example 必须是一个正例、一个反例（实际 ${blocks.length} 个 ts 代码块）`
+      `AiaoRxAdapterLocalBase.transaction 的 @example 必须是一个正例、一个反例（实际 ${blocks.length} 个 ts 代码块）`
     );
   return blocks;
 }
@@ -54,11 +56,11 @@ function compile(directory, declaration) {
   writeFileSync(join(directory, 'package.json'), '{"type":"module","private":true}\n');
   writeFileSync(join(directory, 'main.ts'), sample);
   const source = [
-    'import type { RxDBAdapterLocalBase } from "@aiao/rxdb";',
+    'import type { AiaoRxAdapterLocalBase } from "@aiao/rx";',
     'import { Note } from "./main.js";',
     ...transactionExamples(declaration).map(
       (block, index) =>
-        `export async function example${index}(adapter: RxDBAdapterLocalBase, entity: Note) {\n${block}\n}`
+        `export async function example${index}(adapter: AiaoRxAdapterLocalBase, entity: Note) {\n${block}\n}`
     )
   ].join('\n');
   writeFileSync(join(directory, 'entry-examples.ts'), source);
@@ -76,7 +78,7 @@ function compile(directory, declaration) {
 }
 
 try {
-  execFileSync('pnpm', ['pack', '--pack-destination', temporary], { cwd: join(root, 'packages/rxdb'), stdio: 'pipe' });
+  execFileSync('pnpm', ['pack', '--pack-destination', temporary], { cwd: join(root, 'packages/rx'), stdio: 'pipe' });
   const archive = readdirSync(temporary).find(name => name.endsWith('.tgz'));
   if (!archive) throw new Error('核心 pnpm pack 未生成 tgz');
   execFileSync('tar', ['-xzf', join(temporary, archive), '-C', temporary], { stdio: 'pipe' });
@@ -88,7 +90,7 @@ try {
       .map(name => [`${archive}:dist/${name}`, readFileSync(join(declarationsRoot, name), 'utf8')])
   );
   const adapterSources = Object.fromEntries(
-    globSync('packages/rxdb-adapter-*/src/**/*.ts', { cwd: root })
+    globSync('packages/rx-adapter-*/src/**/*.ts', { cwd: root })
       .filter(file => !/(?:^|\/)__tests__(?:\/|$)|\.(spec|test)\.ts$/.test(file))
       .sort()
       .map(file => [file, readFileSync(join(root, file), 'utf8')])

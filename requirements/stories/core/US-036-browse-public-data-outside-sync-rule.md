@@ -23,17 +23,17 @@ INVEST 检查清单:
 
 ## 作为/我想要/以便
 
-**作为** 用 RxDB + Supabase 做本地优先应用的开发者
+**作为** 用 AiaoRX + Supabase 做本地优先应用的开发者
 **我想要** 公开数据里只有一部分同步到本机，其余的仍然能在线分页、筛选
 **以便** 没登录的访客能看到全部公开数据，离线时还有选中的那一部分可用
 
 ## 现状（`26521c24`）
 
-- **一个实体只有一个同步类型。** [`RepositorySyncType`](../../../packages/rxdb/src/sync-contract/sync-type-utils.ts) 是单值，[`resolveType`](../../../packages/rxdb/src/sync-contract/entity-sync-resolver.ts) 对一个实体只返回一个。同步子集用的是 `filter`，在线浏览用的是 `querycache`，不能同时配在一个实体上。
+- **一个实体只有一个同步类型。** [`RepositorySyncType`](../../../packages/rx/src/sync-contract/sync-type-utils.ts) 是单值，[`resolveType`](../../../packages/rx/src/sync-contract/entity-sync-resolver.ts) 对一个实体只返回一个。同步子集用的是 `filter`，在线浏览用的是 `querycache`，不能同时配在一个实体上。
 - **两条路径写同一张本地表会互相删行。** [US-033](US-033-identity-scoped-read-sync.md) 在规则被改写时删掉「本地不在快照里的行」，浏览时缓存下来的行正好不在快照里。
 - **实体只有一个表名。** 本地表与远端表同名，两个实体不能映射同一张远端表而各用各的本地表。
 - **在线浏览的能力已经有了。** `SyncType.QueryCache` 以调用者身份直接读远端，授权与 RLS 照常生效；anon 也能用，[US-225](../adapter/US-225-supabase-sync-protocol-access-baseline.md) 只收回了日志协议，没有收回业务表的读取。它的约束写在[同步文档](../../../website/docs/collaboration/sync.md)里：同步粒度是整个 `where`，要靠 `where` 收窄，靠 `limit` 收窄会造成拉取放大。
-- **连接自检不认视图。** [`rxdb_check_rls`](../../../docker/sql/04-rxdb-utils-functions.sql) 只查 `relkind IN ('r', 'p')`，映射到视图的实体会被报成表不存在；自检设成 `failureMode: 'throw'` 时连接失败。
+- **连接自检不认视图。** [`rx_check_rls`](../../../docker/sql/04-rx-utils-functions.sql) 只查 `relkind IN ('r', 'p')`，映射到视图的实体会被报成表不存在；自检设成 `failureMode: 'throw'` 时连接失败。
 
 ## 范围边界
 
@@ -71,14 +71,14 @@ AC#5 验证浏览实体与分区同步的实体同时工作，以 [US-033](US-03
 
 验收证据：
 
-| AC     | 证据                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| #1～#5 | 真栈契约测试 [public-catalog-browse.spec.ts](../../../packages/rxdb-adapter-supabase/src/__tests__/public-catalog-browse.spec.ts)：AC#1 以 anon（只有 anon key、没有会话）与签发令牌的用户 A 各自按分类分页浏览，另断言视图按列名查 `cost` 被 PostgREST 拒绝；AC#2 经 service_role 把缓存过的行改成私有、删掉另一行后再查，本地浏览缓存只剩第三行；AC#3 三个写入口都抛 `PermissionDeniedError`，经客户端的 `fetch` 记录没有任何写请求；AC#4 默认模式与 `throw` 模式各连接一次，没有任何 RLS 告警；AC#5 改写同步规则后同步实体等于以同一身份直查业务表的基准，浏览缓存原样还在，浏览没有改变同步子集 |
-| #4     | 实现时暴露适配器自检把同步插件的本地系统表（`rxdb_migration`、`rxdb_sync`、`rxdb_sync_bucket_*`）也拿去远端查，`throw` 模式下装了同步插件就连不上：自检改为只查日志表、分支表与经远端同步的实体，单测 [rls-check-tables.spec.ts](../../../packages/rxdb-adapter-supabase/src/__tests__/rls-check-tables.spec.ts)。参考部署里 `rxdb_branch` 未开 RLS 也会让 `throw` 模式失败，生产权限脚本改为给分支表与远端身份表开 RLS、只建读取策略（SQL 回归 `production-change-grants` 第 8、9 条）                                                                                                             |
-| #6     | [`website/docs/adapters/supabase.md`](../../../website/docs/adapters/supabase.md#规则之外的公开数据在线浏览) 的「规则之外的公开数据：在线浏览」与「RLS 自检」                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| 演示   | `dev-rxdb-supabase` 的 `/catalog`：访客在线浏览规则之外的公开商品、按名称筛选、一键把分类加进同步规则；远端 e2e [catalog-sync.spec.ts](../../../apps/dev-rxdb-supabase-e2e/src/catalog-sync.spec.ts)                                                                                                                                                                                                                                                                                                                                                                                                |
+| AC     | 证据                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #1～#5 | 真栈契约测试 [public-catalog-browse.spec.ts](../../../packages/rx-adapter-supabase/src/__tests__/public-catalog-browse.spec.ts)：AC#1 以 anon（只有 anon key、没有会话）与签发令牌的用户 A 各自按分类分页浏览，另断言视图按列名查 `cost` 被 PostgREST 拒绝；AC#2 经 service_role 把缓存过的行改成私有、删掉另一行后再查，本地浏览缓存只剩第三行；AC#3 三个写入口都抛 `PermissionDeniedError`，经客户端的 `fetch` 记录没有任何写请求；AC#4 默认模式与 `throw` 模式各连接一次，没有任何 RLS 告警；AC#5 改写同步规则后同步实体等于以同一身份直查业务表的基准，浏览缓存原样还在，浏览没有改变同步子集 |
+| #4     | 实现时暴露适配器自检把同步插件的本地系统表（`rx_migration`、`rx_sync`、`rx_sync_bucket_*`）也拿去远端查，`throw` 模式下装了同步插件就连不上：自检改为只查日志表、分支表与经远端同步的实体，单测 [rls-check-tables.spec.ts](../../../packages/rx-adapter-supabase/src/__tests__/rls-check-tables.spec.ts)。参考部署里 `rx_branch` 未开 RLS 也会让 `throw` 模式失败，生产权限脚本改为给分支表与远端身份表开 RLS、只建读取策略（SQL 回归 `production-change-grants` 第 8、9 条）                                                                                                                     |
+| #6     | [`website/docs/adapters/supabase.md`](../../../website/docs/adapters/supabase.md#规则之外的公开数据在线浏览) 的「规则之外的公开数据：在线浏览」与「RLS 自检」                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 演示   | `dev-rx-supabase` 的 `/catalog`：访客在线浏览规则之外的公开商品、按名称筛选、一键把分类加进同步规则；远端 e2e [catalog-sync.spec.ts](../../../apps/dev-rx-supabase-e2e/src/catalog-sync.spec.ts)                                                                                                                                                                                                                                                                                                                                                                                                  |
 
-复验命令：先 `pnpm nx run rxdb-adapter-supabase:test-env`，再 `pnpm nx test rxdb-adapter-supabase -- --run public-catalog-browse rls-check-tables`；SQL 回归 `pnpm nx run rxdb-adapter-supabase:sql-security-regressions`。
+复验命令：先 `pnpm nx run rx-adapter-supabase:test-env`，再 `pnpm nx test rx-adapter-supabase -- --run public-catalog-browse rls-check-tables`；SQL 回归 `pnpm nx run rx-adapter-supabase:sql-security-regressions`。
 
 ## 技术笔记
 
@@ -98,11 +98,11 @@ AC#5 验证浏览实体与分区同步的实体同时工作，以 [US-033](US-03
 ## 实现文件
 
 - `docker/sql/03-business-tables.sql` — 测试夹具：分区商品表 `catalog_items`（按区 RLS、anon 不可读成本列）与公开视图 `catalog_items_public`（`security_invoker`）
-- `docker/sql/04-rxdb-utils-functions.sql` — `rxdb_check_rls` 认视图
-- `docker/sql/production/rxdb-change-grants.sql` — 分支表与远端身份表开 RLS、只建读取策略（`throw` 模式的自检能通过）
-- `packages/rxdb-test/entities/` — `CatalogItem`（分区同步）与 `PublicCatalogItem`（只读浏览）
-- `packages/rxdb-adapter-supabase/` — 连接自检只查经远端同步的表、认视图；真栈契约测试
-- `apps/dev-rxdb-supabase/` — 商品目录演示（`/catalog`）与演示 SQL `supabase/catalog-demo.sql`
+- `docker/sql/04-rx-utils-functions.sql` — `rx_check_rls` 认视图
+- `docker/sql/production/rx-change-grants.sql` — 分支表与远端身份表开 RLS、只建读取策略（`throw` 模式的自检能通过）
+- `packages/rx-test/entities/` — `CatalogItem`（分区同步）与 `PublicCatalogItem`（只读浏览）
+- `packages/rx-adapter-supabase/` — 连接自检只查经远端同步的表、认视图；真栈契约测试
+- `apps/dev-rx-supabase/` — 商品目录演示（`/catalog`）与演示 SQL `supabase/catalog-demo.sql`
 - `website/docs/` — 公开数据的同步子集与在线浏览
 
 ## References

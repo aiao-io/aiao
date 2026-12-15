@@ -1,16 +1,16 @@
-# De-treeing `RxDBBranch`
+# De-treeing `AiaoRxBranch`
 
-The system entity `RxDBBranch` is no longer a tree entity: its decorator changed from `@TreeEntity` to `@Entity`, and four tree query methods plus one type export were removed. **This is a breaking change**, but the blast radius is tiny — the only audience is code that calls the branch tree queries directly.
+The system entity `AiaoRxBranch` is no longer a tree entity: its decorator changed from `@TreeEntity` to `@Entity`, and four tree query methods plus one type export were removed. **This is a breaking change**, but the blast radius is tiny — the only audience is code that calls the branch tree queries directly.
 
-**The table structure did not change at all.** The columns, indexes, and foreign keys of `rxdb_branch` are exactly as before, so no system table migration runs, the database version does not change, and the upgrade performs no data operations.
+**The table structure did not change at all.** The columns, indexes, and foreign keys of `rx_branch` are exactly as before, so no system table migration runs, the database version does not change, and the upgrade performs no data operations.
 
 ## What was removed
 
-| Location                                                   | Removed members                                                             |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `RxDBBranch` static methods                                | `findDescendants` / `findAncestors` / `countDescendants` / `countAncestors` |
-| `LocalRxDBBranchRepository` / `RemoteRxDBBranchRepository` | The same four methods                                                       |
-| Top-level exports of `@aiao/rxdb`                          | The `RxDBBranchTreeRuleGroup` type                                          |
+| Location                                                       | Removed members                                                             |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `AiaoRxBranch` static methods                                  | `findDescendants` / `findAncestors` / `countDescendants` / `countAncestors` |
+| `LocalAiaoRxBranchRepository` / `RemoteAiaoRxBranchRepository` | The same four methods                                                       |
+| Top-level exports of `@aiao/rx`                                | The `AiaoRxBranchTreeRuleGroup` type                                        |
 
 The remaining branch queries (`find` / `findAll` / `findOne` / `count` / `get` and so on), plus `parentId`, `parent$`, and `children$`, are all kept with unchanged behavior.
 
@@ -21,7 +21,7 @@ Fetch everything with `find()` and assemble by `parentId` in memory:
 ```diff
 -const descendants = await branchRepository.findDescendants({ where: { id: branchId } });
 +const all = await branchRepository.find({ where: {} });
-+const byParent = new Map<string | null | undefined, RxDBBranch[]>();
++const byParent = new Map<string | null | undefined, AiaoRxBranch[]>();
 +for (const branch of all) {
 +  const siblings = byParent.get(branch.parentId) ?? [];
 +  siblings.push(branch);

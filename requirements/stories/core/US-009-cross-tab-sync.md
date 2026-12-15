@@ -28,15 +28,15 @@ tags: [core, sync, broadcast]
 
 ## 技术笔记
 
-- 核心类：`RxDBTabsGateway`，留在核心包，由连接纪元作用域管理；`multiInstance !== false` 时启用
+- 核心类：`AiaoRxTabsGateway`，留在核心包，由连接纪元作用域管理；`multiInstance !== false` 时启用
 - 通信机制：`BroadcastChannel`（经 `@aiao/utils` 的 `createBroadcastTopic`），单一频道，按消息 `type` 区分
 - Leader 选举（`LeaderElection`）：只用于应答 HELLO 与广播首次连接时间（`firstConnectedAt`）；同步、清理等操作不受 leader 约束
-- 事件：复用 `RxDBEvent` 体系，本地 CREATE / UPDATE / REMOVE 实体事件跨 tab 广播，接收端标记 `origin: 'cross-tab'` 且不再转发；另有 `CAPABILITY_ENABLED` 消息通知其他 tab 接通刚启用的能力
+- 事件：复用 `AiaoRxEvent` 体系，本地 CREATE / UPDATE / REMOVE 实体事件跨 tab 广播，接收端标记 `origin: 'cross-tab'` 且不再转发；另有 `CAPABILITY_ENABLED` 消息通知其他 tab 接通刚启用的能力
 
 ## 实现文件
 
-- `packages/rxdb/src/gateway/` — TabsGateway 核心实现
+- `packages/rx/src/gateway/` — TabsGateway 核心实现
 
 ## 参考
 
-- 源码：[`isCrossTabEvent`](../../../packages/rxdb/src/rxdb-events.ts)
+- 源码：[`isCrossTabEvent`](../../../packages/rx/src/rx-events.ts)

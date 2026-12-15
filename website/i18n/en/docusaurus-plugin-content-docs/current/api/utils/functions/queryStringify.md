@@ -4,9 +4,9 @@
 function queryStringify(query): string;
 ```
 
-Defined in: [packages/utils/src/string/queryStringify.ts:5](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/string/queryStringify.ts#L5)
+Defined in: [utils/src/string/queryStringify.ts:5](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/queryStringify.ts#L5)
 
-Serializes into URL query parameters
+序列化为 URL 查询参数
 
 ## Parameters
 

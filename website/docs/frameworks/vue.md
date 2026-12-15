@@ -1,34 +1,34 @@
 # Vue 集成
 
-`@aiao/rxdb-vue` 提供了 Vue 3 集成，包括一系列响应式 Composables，让你在 Vue 应用中轻松使用 RxDB。
+`@aiao/rx-vue` 提供了 Vue 3 集成，包括一系列响应式 Composables，让你在 Vue 应用中轻松使用 AiaoRX。
 
 ## 安装
 
 ```bash npm2yarn
-npm install @aiao/rxdb @aiao/rxdb-vue
+npm install @aiao/rx @aiao/rx-vue
 ```
 
 ## 核心概念
 
-### 提供 RxDB 实例
+### 提供 AiaoRX 实例
 
-`provideRxDB` 底层是 Vue 的 `provide`，只能在**组件的 setup 中**调用 —— 在 `createApp()` 之后的模块顶层调用没有活动组件实例，Vue 会告警且什么也不会被提供。放在会渲染业务组件的祖先组件里：
+`provideAiaoRx` 底层是 Vue 的 `provide`，只能在**组件的 setup 中**调用 —— 在 `createApp()` 之后的模块顶层调用没有活动组件实例，Vue 会告警且什么也不会被提供。放在会渲染业务组件的祖先组件里：
 
 ```vue
 <!-- App.vue -->
 <script lang="ts" setup>
-import { provideRxDB } from '@aiao/rxdb-vue';
-import { RxDB, SyncType } from '@aiao/rxdb';
+import { provideAiaoRx } from '@aiao/rx-vue';
+import { AiaoRx, SyncType } from '@aiao/rx';
 import TodoList from './TodoList.vue';
 import { Todo } from './entities/Todo';
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'myapp',
   entities: [Todo],
   sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' } }
 });
 
-provideRxDB(rxdb);
+provideAiaoRx(rx);
 </script>
 
 <template>
@@ -36,17 +36,17 @@ provideRxDB(rxdb);
 </template>
 ```
 
-### 注入 RxDB 实例
+### 注入 AiaoRX 实例
 
-在组件中使用 `injectRxDB` 获取 RxDB 实例：
+在组件中使用 `injectAiaoRx` 获取 AiaoRX 实例：
 
 ```typescript
-import { injectRxDB } from '@aiao/rxdb-vue';
+import { injectAiaoRx } from '@aiao/rx-vue';
 
 export default {
   setup() {
-    const rxdb = injectRxDB();
-    // 使用 rxdb
+    const rx = injectAiaoRx();
+    // 使用 rx
   }
 };
 ```
@@ -54,27 +54,27 @@ export default {
 读取共有三条，区别只有「没就绪该怎么办」：
 
 ```typescript
-import { injectRxDB, useRxDB, useRxDBOptional } from '@aiao/rxdb-vue';
+import { injectAiaoRx, useAiaoRx, useAiaoRxOptional } from '@aiao/rx-vue';
 
-const a = injectRxDB(); // RxDB | undefined；无 provider 时 dev 下有 Vue 告警
-const b = useRxDBOptional(); // 同上，但缺 provider 不告警 —— 可选读取本就允许没有 provider
-const c = useRxDB(); // 无 provider / 未就绪各抛一条不同文案；创建失败原样抛出创建异常
+const a = injectAiaoRx(); // AiaoRx | undefined；无 provider 时 dev 下有 Vue 告警
+const b = useAiaoRxOptional(); // 同上，但缺 provider 不告警 —— 可选读取本就允许没有 provider
+const c = useAiaoRx(); // 无 provider / 未就绪各抛一条不同文案；创建失败原样抛出创建异常
 ```
 
 ### 异步 source
 
-`provideRxDB` 收 `RxDBInput`：三端共享的 `RxDBSource`（实例、`Promise`，或返回二者之一的工厂）之外，Vue 还多收 `Ref<RxDB | undefined>` 与 `undefined`。
+`provideAiaoRx` 收 `AiaoRxInput`：三端共享的 `AiaoRxSource`（实例、`Promise`，或返回二者之一的工厂）之外，Vue 还多收 `Ref<AiaoRx | undefined>` 与 `undefined`。
 
 `Promise` / 工厂形态用于桌面/浏览器分流 —— 静态 `import` 会把桌面分支打进 web bundle，`await import()` 才不会：
 
 ```typescript
-provideRxDB(async () => {
+provideAiaoRx(async () => {
   const { setupDesktop } = await import('./setup-desktop');
   return setupDesktop();
 });
 ```
 
-`Ref` 形态是 Vue 独有的：由调用方自己持有、自己决定何时填上，消费者用 `useRxDBRef()` / `injectRxDBRef()` 等它就绪。
+`Ref` 形态是 Vue 独有的：由调用方自己持有、自己决定何时填上，消费者用 `useAiaoRxRef()` / `injectAiaoRxRef()` 等它就绪。
 
 ### 生命周期所有权
 
@@ -82,14 +82,14 @@ provideRxDB(async () => {
 
 ## Composables API
 
-`@aiao/rxdb-vue` 提供了一系列响应式 Composables，自动管理订阅生命周期。
+`@aiao/rx-vue` 提供了一系列响应式 Composables，自动管理订阅生命周期。
 
-### RxDBResource 接口
+### AiaoRxResource 接口
 
-所有 Composables 返回一个响应式的 `RxDBResource` 对象，包含以下属性：
+所有 Composables 返回一个响应式的 `AiaoRxResource` 对象，包含以下属性：
 
 ```typescript
-interface RxDBResource<T> {
+interface AiaoRxResource<T> {
   value: T; // 查询结果值
   error: Error | undefined; // 错误信息
   isLoading: boolean; // 加载状态
@@ -109,7 +109,7 @@ interface RxDBResource<T> {
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useGet } from '@aiao/rxdb-vue';
+import { useGet } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 const props = defineProps<{ id: string }>();
@@ -132,7 +132,7 @@ const { value: todo, isLoading, error } = toRefs(useGet(Todo, { id: props.id }))
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useFindOne } from '@aiao/rxdb-vue';
+import { useFindOne } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 const { value: todo, isLoading } = toRefs(
@@ -156,7 +156,7 @@ const { value: todo, isLoading } = toRefs(
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useFindOneOrFail } from '@aiao/rxdb-vue';
+import { useFindOneOrFail } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 const props = defineProps<{ filter: any }>();
@@ -181,7 +181,7 @@ const { value: todo, error } = toRefs(
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useFind } from '@aiao/rxdb-vue';
+import { useFind } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 const {
@@ -218,7 +218,7 @@ const {
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useFindAll } from '@aiao/rxdb-vue';
+import { useFindAll } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 const { value: todos, isLoading } = toRefs(
@@ -245,7 +245,7 @@ const { value: todos, isLoading } = toRefs(
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useCount } from '@aiao/rxdb-vue';
+import { useCount } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 const { value: totalCount } = toRefs(useCount(Todo, {}));
@@ -277,7 +277,7 @@ const { value: pendingCount } = toRefs(
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useFindByCursor } from '@aiao/rxdb-vue';
+import { useFindByCursor } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 const props = defineProps<{ after?: Todo }>();
@@ -307,7 +307,7 @@ const { value: todos, isLoading } = toRefs(
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useRepositoryQuery } from '@aiao/rxdb-vue';
+import { useRepositoryQuery } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 // 参数：实体、仓库方法名、默认值、查询选项
@@ -330,7 +330,7 @@ const { value: todos } = toRefs(
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useInfiniteScroll } from '@aiao/rxdb-vue';
+import { useInfiniteScroll } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 const list = useInfiniteScroll(Todo, {
@@ -361,7 +361,7 @@ const { value: todos, isLoading, isEmpty, hasMore } = toRefs(list);
 
 用于查询树形结构的实体（使用 `@TreeEntity` 定义）。
 
-> 这四个来自独立包 `@aiao/rxdb-plugin-tree-vue`，不在 `@aiao/rxdb-vue` 里。库侧还需 `rxdb.use(rxDBPluginTree)`，见[树结构拆包](../migration/tree-split.md)。
+> 这四个来自独立包 `@aiao/rx-plugin-tree-vue`，不在 `@aiao/rx-vue` 里。库侧还需 `rx.use(aiaoRxPluginTree)`，见[树结构拆包](../migration/tree-split.md)。
 
 #### useFindDescendants
 
@@ -370,7 +370,7 @@ const { value: todos, isLoading, isEmpty, hasMore } = toRefs(list);
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useFindDescendants } from '@aiao/rxdb-plugin-tree-vue';
+import { useFindDescendants } from '@aiao/rx-plugin-tree-vue';
 import { Menu } from './entities/Menu';
 
 const props = defineProps<{ rootId: string }>();
@@ -400,7 +400,7 @@ const { value: descendants, isLoading } = toRefs(
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useCountDescendants } from '@aiao/rxdb-plugin-tree-vue';
+import { useCountDescendants } from '@aiao/rx-plugin-tree-vue';
 import { Menu } from './entities/Menu';
 
 const props = defineProps<{ id: string }>();
@@ -420,7 +420,7 @@ const { value: count } = toRefs(useCountDescendants(Menu, { id: props.id }));
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useFindAncestors } from '@aiao/rxdb-plugin-tree-vue';
+import { useFindAncestors } from '@aiao/rx-plugin-tree-vue';
 import { Menu } from './entities/Menu';
 
 const props = defineProps<{ currentId: string }>();
@@ -449,7 +449,7 @@ const { value: ancestors } = toRefs(
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useCountAncestors } from '@aiao/rxdb-plugin-tree-vue';
+import { useCountAncestors } from '@aiao/rx-plugin-tree-vue';
 import { Menu } from './entities/Menu';
 
 const props = defineProps<{ id: string }>();
@@ -473,7 +473,7 @@ const { value: level } = toRefs(useCountAncestors(Menu, { id: props.id }));
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useGraphNeighbors } from '@aiao/rxdb-vue';
+import { useGraphNeighbors } from '@aiao/rx-vue';
 import { UserNode } from './entities/UserNode';
 
 const props = defineProps<{ userId: string }>();
@@ -507,7 +507,7 @@ const {
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useCountNeighbors } from '@aiao/rxdb-vue';
+import { useCountNeighbors } from '@aiao/rx-vue';
 import { UserNode } from './entities/UserNode';
 
 const props = defineProps<{ id: string }>();
@@ -533,7 +533,7 @@ const { value: count } = toRefs(
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useGraphPaths } from '@aiao/rxdb-vue';
+import { useGraphPaths } from '@aiao/rx-vue';
 import { UserNode } from './entities/UserNode';
 
 const props = defineProps<{ fromId: string; toId: string }>();
@@ -578,7 +578,7 @@ const {
 ```vue
 <script lang="ts" setup>
 import { ref, computed, toRefs } from 'vue';
-import { useFind } from '@aiao/rxdb-vue';
+import { useFind } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 const filter = ref('');
@@ -612,7 +612,7 @@ const { value: todos } = toRefs(
 ```vue
 <script lang="ts" setup>
 import { toRefs } from 'vue';
-import { useFind } from '@aiao/rxdb-vue';
+import { useFind } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 const { value: todos } = toRefs(
@@ -649,7 +649,7 @@ const handleDelete = async (todo: Todo) => {
 ```vue
 <script lang="ts" setup>
 import { ref, toRefs } from 'vue';
-import { useFind, useCount } from '@aiao/rxdb-vue';
+import { useFind, useCount } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 const filter = ref<'all' | 'active' | 'completed'>('all');
@@ -792,12 +792,12 @@ const handleDelete = async (todo: Todo) => {
 
 ## Options API 支持
 
-虽然 `@aiao/rxdb-vue` 主要为 Composition API 设计，但也可以在 Options API 中使用：
+虽然 `@aiao/rx-vue` 主要为 Composition API 设计，但也可以在 Options API 中使用：
 
 ```vue
 <script lang="ts">
 import { defineComponent } from 'vue';
-import { useFind } from '@aiao/rxdb-vue';
+import { useFind } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 export default defineComponent({
@@ -829,7 +829,7 @@ export default defineComponent({
 所有 Composables 都是完全类型安全的，TypeScript 会自动推断实体类型和查询选项：
 
 ```typescript
-import { useGet, useFind } from '@aiao/rxdb-vue';
+import { useGet, useFind } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 // TypeScript 会自动推断 todo 的类型为 Todo | undefined
@@ -858,7 +858,7 @@ const { value: todos } = useFind(Todo, {
 ```vue
 <script lang="ts" setup>
 import { ref, computed } from 'vue';
-import { useFind } from '@aiao/rxdb-vue';
+import { useFind } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 const filter = ref('');
@@ -881,7 +881,7 @@ const { value: todos } = useFind(Todo, options);
 ```vue
 <script lang="ts" setup>
 import { ref } from 'vue';
-import { useFind } from '@aiao/rxdb-vue';
+import { useFind } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 const page = ref(0);

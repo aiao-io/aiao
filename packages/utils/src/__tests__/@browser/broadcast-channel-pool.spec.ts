@@ -224,7 +224,7 @@ describe('broadcast-channel-pool —— 同 realm 投递（UTL-009）', () => {
    * UTL-009：原实现把 channel 所有权绑在 RxJS observer 计数上 ——
    * 最后一次退订就 `close()` 并删缓存，此后同 topic `emit()` 会**同步抛错**。
    *
-   * 这不是假设性风险：`RxDBTabsGateway.init()` 的 `removeEventListener` 参数
+   * 这不是假设性风险：`AiaoRxTabsGateway.init()` 的 `removeEventListener` 参数
    * 之所以是必填，注释里写的理由正是
    * 「残留监听器在 topic 被回收后再 emit 会抛错并冒泡到保存路径」——
    * **下游已经为这个缺陷加过一道防御性耦合。**

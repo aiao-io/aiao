@@ -1,8 +1,8 @@
 /**
  * scripts/audit/core-plugin-boundary.mjs
  *
- * 核心包与待抽出插件之间的**边界门禁**：`packages/rxdb/src/` 下的核心代码，对
- * `commit/` 与 `working-tree/` 这两个即将成为 `@aiao/rxdb-plugin-working-tree` 的目录，
+ * 核心包与待抽出插件之间的**边界门禁**：`packages/rx/src/` 下的核心代码，对
+ * `commit/` 与 `working-tree/` 这两个即将成为 `@aiao/rx-plugin-working-tree` 的目录，
  * 只能有**登记在案**的依赖。
  *
  * 触发路径：`pnpm audit:core-boundary`。
@@ -30,7 +30,7 @@ import { pathToFileURL } from 'node:url';
 import { blankStringLiterals, stripComments } from './working-tree-suite-callsites.mjs';
 
 /** 被扫描的核心源码根，相对仓库根。 */
-export const CORE_SOURCE_ROOT = 'packages/rxdb/src';
+export const CORE_SOURCE_ROOT = 'packages/rx/src';
 
 /** 即将随插件走的两个目录；相对 {@link CORE_SOURCE_ROOT}。 */
 export const PLUGIN_DIRS = Object.freeze(['commit', 'working-tree']);
@@ -110,7 +110,7 @@ export const findSpecifiers = source => {
  * @returns 命中时为被依赖模块的相对路径；否则 `undefined`
  *
  * @remarks
- * 只认相对说明符。包名（`rxjs` / `@aiao/utils`）到不了这两个目录，而 `@aiao/rxdb` 自指
+ * 只认相对说明符。包名（`rxjs` / `@aiao/utils`）到不了这两个目录，而 `@aiao/rx` 自指
  * 在核心包内部不存在——真出现了，它会以另一种形态（循环自依赖）被 lint 拦下。
  */
 export const resolveCrossing = (fromFile, specifier) => {

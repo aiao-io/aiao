@@ -66,9 +66,9 @@ test('orbit host syncs routes in both directions behind the shared protocol', ()
 
 test('sub-apps bind the orbit route adapter at bootstrap', () => {
   const files = [
-    '../apps/dev-rxdb-angular/src/bootstrap.ts',
-    '../apps/dev-rxdb-react/src/bootstrap.tsx',
-    '../apps/dev-rxdb-vue/src/bootstrap.ts'
+    '../apps/dev-rx-angular/src/bootstrap.ts',
+    '../apps/dev-rx-react/src/bootstrap.tsx',
+    '../apps/dev-rx-vue/src/bootstrap.ts'
   ];
 
   for (const file of files) {
@@ -101,9 +101,9 @@ test('orbit host broadcasts theme changes only, initial theme rides on props', (
 
 test('all embedded applications handshake before loading their framework bootstrap', () => {
   const files = [
-    '../apps/dev-rxdb-angular/src/main.ts',
-    '../apps/dev-rxdb-react/src/main.tsx',
-    '../apps/dev-rxdb-vue/src/main.ts',
+    '../apps/dev-rx-angular/src/main.ts',
+    '../apps/dev-rx-react/src/main.tsx',
+    '../apps/dev-rx-vue/src/main.ts',
     '../benchmarks/src/main.tsx'
   ];
   for (const file of files) {
@@ -125,8 +125,8 @@ test('orbit host applies theme change requests coming back from the sub-app', ()
 test('sub-apps push theme changes back to the host on user-driven switches only', () => {
   const files = [
     '../modules/angular/src/services/theme.service.ts',
-    '../apps/dev-rxdb-react/src/app/hooks/useTheme.ts',
-    '../apps/dev-rxdb-vue/src/app/composables/useTheme.ts',
+    '../apps/dev-rx-react/src/app/hooks/useTheme.ts',
+    '../apps/dev-rx-vue/src/app/composables/useTheme.ts',
     '../benchmarks/src/hooks/useTheme.ts'
   ];
 
@@ -174,9 +174,9 @@ test('demo host auto-recreates the instance on sub-app reload or missed handshak
 
 test('sub-apps declare daisyUI root as :is(:host, :root) so standalone and Shadow DOM both get tokens', () => {
   const files = [
-    '../apps/dev-rxdb-angular/src/styles.scss',
-    '../apps/dev-rxdb-react/src/styles.css',
-    '../apps/dev-rxdb-vue/src/styles.css',
+    '../apps/dev-rx-angular/src/styles.scss',
+    '../apps/dev-rx-react/src/styles.css',
+    '../apps/dev-rx-vue/src/styles.css',
     '../benchmarks/src/styles.css'
   ];
 

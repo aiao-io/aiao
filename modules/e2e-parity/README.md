@@ -1,7 +1,7 @@
-# e2e-parity（rxdb-model 跨框架对拍共享目录）
+# e2e-parity（rx-model 跨框架对拍共享目录）
 
-三个 e2e 项目（`apps/dev-rxdb-angular-e2e` / `apps/dev-rxdb-react-e2e` /
-`apps/dev-rxdb-vue-e2e`）各有一份 `entity-model-parity.spec.ts`，跑同一份 Todo
+三个 e2e 项目（`apps/dev-rx-angular-e2e` / `apps/dev-rx-react-e2e` /
+`apps/dev-rx-vue-e2e`）各有一份 `entity-model-parity.spec.ts`，跑同一份 Todo
 种子数据下的同一场景（列表渲染、详情、表单字段、查询构建器条件树），把采集到的
 原始输出交给本目录归一化成**语义级**结构化快照，再与同一份 checked-in 的
 golden（`entity-model-parity.golden.json`）比较。三端都过同一 golden ⇒ 三端两两一致。

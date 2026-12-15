@@ -8,7 +8,7 @@
  *   1. 包管理器必须是 pnpm（拒绝 npm / yarn / bun）
  *   2. Node ≥ 26.0.0
  *   3. pnpm ≥ 10.0.0
- *   4. 清理 `packages/code-editor-angular` 与 `packages/rxdb-angular` 的 node_modules
+ *   4. 清理 `packages/code-editor-angular` 与 `packages/rx-angular` 的 node_modules
  *      —— 这两个 Angular 包在不同运行时间之间容易形成陈旧的 pnpm link
  *
  * CI 环境（process.env.CI === 'true'）直接放行，避免拖慢流水线。
@@ -71,7 +71,7 @@ try {
 // Angular 子包的陈旧 node_modules 容易让 ng-packagr / esbuild 在不同时间跑出不一致产物，
 // 强制清理让 pnpm install 重新生成 link —— 用 rmSync 而不是 pnpm --recursive 是因为
 // preinstall 阶段还未跑过 install，pnpm 自身的子包清理 API 不可用。
-const packagesToClean = ['packages/code-editor-angular', 'packages/rxdb-angular'];
+const packagesToClean = ['packages/code-editor-angular', 'packages/rx-angular'];
 
 packagesToClean.forEach(pkg => {
   const nodeModulesPath = join(process.cwd(), pkg, 'node_modules');

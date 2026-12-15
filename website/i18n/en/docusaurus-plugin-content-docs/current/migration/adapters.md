@@ -8,20 +8,20 @@ If the old data can be discarded or re-synced from a remote, just replace the ad
 
 ```typescript
 // Before: wa-sqlite
-import { RxDBAdapterWaSqlite } from '@aiao/rxdb-adapter-wa-sqlite';
+import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
 
 // After: PGlite
-import { RxDBAdapterPGlite } from '@aiao/rxdb-adapter-pglite';
+import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
 import { PGlite } from '@electric-sql/pglite';
 
-const rxdb = new RxDB({ dbName: 'myapp', entities: [Todo] });
+const rx = new AiaoRx({ dbName: 'myapp', entities: [Todo] });
 
-rxdb.adapter('pglite', async db => {
-  const pg = await PGlite.create({ dataDir: `idb://rxdb-${db.dbName}` });
-  return new RxDBAdapterPGlite(db, pg);
+rx.adapter('pglite', async db => {
+  const pg = await PGlite.create({ dataDir: `idb://rx-${db.dbName}` });
+  return new AiaoRxAdapterPGlite(db, pg);
 });
 
-await rxdb.connect('pglite');
+await rx.connect('pglite');
 ```
 
 ## Migrating with data preserved
@@ -32,7 +32,7 @@ Move data between the two database instances using the public query and write AP
 import { firstValueFrom } from 'rxjs';
 
 // 1. Connect the old database (source)
-const source = new RxDB({ dbName: 'myapp', entities: [Todo] });
+const source = new AiaoRx({ dbName: 'myapp', entities: [Todo] });
 source.adapter('wa-sqlite' /* ... */);
 await source.connect('wa-sqlite');
 
@@ -40,7 +40,7 @@ await source.connect('wa-sqlite');
 const todos = await firstValueFrom(Todo.find({}));
 
 // 3. Connect the new database (target) under a different dbName to avoid a conflict with the source
-const target = new RxDB({ dbName: 'myapp-pglite', entities: [Todo] });
+const target = new AiaoRx({ dbName: 'myapp-pglite', entities: [Todo] });
 target.adapter('pglite' /* ... */);
 await target.connect('pglite');
 

@@ -1125,8 +1125,8 @@ const EVIDENCE_STOPWORDS = new Set(
  * 从一段正文里取出可以当证据的符号名。
  *
  * @remarks
- * **整条 markdown 链接先丢掉**——链接文字里的 `[RxDB.ts:432-434]` 与 URL 里的路径都含目标文件名，
- * 留着它们的话，任何指向 `RxDB.ts` 的锚点都会因为 `RxDB` 三个字母"自证"成立。
+ * **整条 markdown 链接先丢掉**——链接文字里的 `[AiaoRx.ts:432-434]` 与 URL 里的路径都含目标文件名，
+ * 留着它们的话，任何指向 `AiaoRx.ts` 的锚点都会因为 `AiaoRx` 三个字母"自证"成立。
  * 四字以下与语言关键字同样排除：`init` 之流在任何文件里都命中，没有判别力。
  *
  * @param {string} text
@@ -1154,7 +1154,7 @@ export function evidenceSymbols(text) {
  * 这是 CONVENTIONS 优先级 1 的正体 ``[`symbolName`](path/to/file.ts)``：链接文字声称这个符号
  * 就在这个文件里，归属**无歧义**——不像散在证据单元里的符号，可能分属同段点名的好几个文件。
  *
- * 三类不是断言，不校验：`@aiao/rxdb` 这种包名（指向包内某个文件只是导航）、含 `/` 的路径、
+ * 三类不是断言，不校验：`@aiao/rx` 这种包名（指向包内某个文件只是导航）、含 `/` 的路径、
  * 太短的词。带参签名 `mergeChanges(a, b?)` 取函数名；`Class#member` / `Class.method()` 取末段
  * ——私有名 `#priv` 走子串匹配照样命中。
  *

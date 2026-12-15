@@ -19,17 +19,17 @@ tags: [collaboration, working-tree, worktree, import, admin]
 
 ## 立项
 
-[ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 9「可写检出位内导出上传的验证与导入提交」（对应 V10）。导出上传一半已由 V10 验证：可写检出位里 `exportCommits()` 导出的版本经 Admin 命令入口上传，服务端接受，不立项。本故事只立导入一半。
+[ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 9「可写检出位内导出上传的验证与导入提交」（对应 V10）。导出上传一半已由 V10 验证：可写检出位里 `exportCommits()` 导出的版本经 Admin 命令入口上传，服务端接受，不立项。本故事只立导入一半。
 
 ## 价值待证
 
-原唯一的使用方 [ADMIN-US-260](../../../rxdb-admin-template/requirements/archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（工作树并行编辑）在 V10 不通过后不交付（产品负责人已确认），现已撤回并归档（[Admin D-38](../../../rxdb-admin-template/requirements/decisions.md#d-38撤回受阻的五条故事并归档)）：Admin 不提供工作树，入口不出现。Admin 原设计按「回主工作树拉取」，今天没有用户踩到这条路径。按 [CONVENTIONS「价值待证」](../../CONVENTIONS.md#价值待证)留在立项池。
+原唯一的使用方 [ADMIN-US-260](../../../rx-admin-template/requirements/archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（工作树并行编辑）在 V10 不通过后不交付（产品负责人已确认），现已撤回并归档（[Admin D-38](../../../rx-admin-template/requirements/decisions.md#d-38撤回受阻的五条故事并归档)）：Admin 不提供工作树，入口不出现。Admin 原设计按「回主工作树拉取」，今天没有用户踩到这条路径。按 [CONVENTIONS「价值待证」](../../CONVENTIONS.md#价值待证)留在立项池。
 
 **解锁条件**：出现需要它的新产品场景，即应用要在可写检出位里拉取它持有的分支，且该场景通过 epic-006 的准入评审（[US-241](../adapter/US-241-sqlite-wasm-cross-connection-write-wait.md) 已交付）。Admin 的 ADMIN-US-260 已撤回，不再作解锁依据。
 
 ## 现状
 
-1. **导入只在主检出位。** [`importWorkingTreeCommits()`](../../../packages/rxdb-plugin-working-tree/src/working-tree/import-command.ts) 在可写检出位上返回 `not_main_checkout`，依据是 epic-006「只有主检出位同步」：
+1. **导入只在主检出位。** [`importWorkingTreeCommits()`](../../../packages/rx-plugin-working-tree/src/working-tree/import-command.ts) 在可写检出位上返回 `not_main_checkout`，依据是 epic-006「只有主检出位同步」：
 
    ```ts
    if (!executor.tableSet.isMain) return { ok: false, reason: 'not_main_checkout' };
@@ -68,10 +68,10 @@ tags: [collaboration, working-tree, worktree, import, admin]
 
 ## 实现文件
 
-- `packages/rxdb-plugin-working-tree/src/working-tree/import-command.ts` — 去掉主检出位限制，按表集写入
-- `packages/rxdb-plugin-working-tree/src/working-tree/testing/worktree.suite.ts` — 六个后端的用例
+- `packages/rx-plugin-working-tree/src/working-tree/import-command.ts` — 去掉主检出位限制，按表集写入
+- `packages/rx-plugin-working-tree/src/working-tree/testing/worktree.suite.ts` — 六个后端的用例
 
 ## References
 
-- [ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 9；[阶段 0 验证记录](../../../rxdb-admin-template/requirements/plans/sync-workbench-validation-verification.md) V10
+- [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 9；[阶段 0 验证记录](../../../rx-admin-template/requirements/plans/sync-workbench-validation-verification.md) V10
 - [US-319 导入远端提交](US-319-remote-commit-import.md)、[US-314 可写检出位](US-314-writable-worktrees.md)

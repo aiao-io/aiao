@@ -1,0 +1,158 @@
+{
+  "entries": {
+    ".": [
+      {
+        "name": "ActionResource",
+        "kind": "type"
+      },
+      {
+        "name": "EntityChangeOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityChangeResource",
+        "kind": "type"
+      },
+      {
+        "name": "GraphPath",
+        "kind": "type"
+      },
+      {
+        "name": "GraphQueryResult",
+        "kind": "type"
+      },
+      {
+        "name": "InfiniteScrollResource",
+        "kind": "type"
+      },
+      {
+        "name": "injectAiaoRx",
+        "kind": "value"
+      },
+      {
+        "name": "injectAiaoRxRef",
+        "kind": "value"
+      },
+      {
+        "name": "makeAiaoRxDependencyInjector",
+        "kind": "value"
+      },
+      {
+        "name": "NeighborResult",
+        "kind": "type"
+      },
+      {
+        "name": "PersistedState",
+        "kind": "type"
+      },
+      {
+        "name": "provideAiaoRx",
+        "kind": "value"
+      },
+      {
+        "name": "AiaoRxDependencyInjection",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxInput",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxRef",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxResource",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxSource",
+        "kind": "type"
+      },
+      {
+        "name": "SyncStateResource",
+        "kind": "type"
+      },
+      {
+        "name": "useAction",
+        "kind": "value"
+      },
+      {
+        "name": "useCount",
+        "kind": "value"
+      },
+      {
+        "name": "useCountNeighbors",
+        "kind": "value"
+      },
+      {
+        "name": "useEntityChange",
+        "kind": "value"
+      },
+      {
+        "name": "useFind",
+        "kind": "value"
+      },
+      {
+        "name": "useFindAll",
+        "kind": "value"
+      },
+      {
+        "name": "useFindByCursor",
+        "kind": "value"
+      },
+      {
+        "name": "useFindOne",
+        "kind": "value"
+      },
+      {
+        "name": "useFindOneOrFail",
+        "kind": "value"
+      },
+      {
+        "name": "useGet",
+        "kind": "value"
+      },
+      {
+        "name": "useGraphNeighbors",
+        "kind": "value"
+      },
+      {
+        "name": "useGraphPaths",
+        "kind": "value"
+      },
+      {
+        "name": "useInfiniteScroll",
+        "kind": "value"
+      },
+      {
+        "name": "UseOptions",
+        "kind": "type"
+      },
+      {
+        "name": "usePersistedState",
+        "kind": "value"
+      },
+      {
+        "name": "useRepositoryQuery",
+        "kind": "value"
+      },
+      {
+        "name": "useAiaoRx",
+        "kind": "value"
+      },
+      {
+        "name": "useAiaoRxOptional",
+        "kind": "value"
+      },
+      {
+        "name": "useAiaoRxRef",
+        "kind": "value"
+      },
+      {
+        "name": "useSyncState",
+        "kind": "value"
+      }
+    ]
+  }
+}

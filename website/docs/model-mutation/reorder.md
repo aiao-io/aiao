@@ -1,6 +1,6 @@
 # 手动排序（manualOrder 与 reorder）
 
-手动排序是实体级显式 opt-in 的能力：声明 `manualOrder` 后，引擎接管实体的 `sortOrder` 键——查询不带 `orderBy` 时默认按手动顺序返回，缺键创建自动追加到组末尾，`Repository.reorder()` 把一行移到目标位置。排序能力在核心包 `@aiao/rxdb`，与树插件无关，不装 `@aiao/rxdb-plugin-tree` 也能用。
+手动排序是实体级显式 opt-in 的能力：声明 `manualOrder` 后，引擎接管实体的 `sortOrder` 键——查询不带 `orderBy` 时默认按手动顺序返回，缺键创建自动追加到组末尾，`Repository.reorder()` 把一行移到目标位置。排序能力在核心包 `@aiao/rx`，与树插件无关，不装 `@aiao/rx-plugin-tree` 也能用。
 
 ## 声明
 
@@ -10,7 +10,7 @@
 - `manualOrder: { groupBy: [...] }`——按分组字段各自一条序列（排序域）
 
 ```ts
-import { EntityBase, Entity, ISortableEntity, PropertyType, SortOrderKey } from '@aiao/rxdb';
+import { EntityBase, Entity, ISortableEntity, PropertyType, SortOrderKey } from '@aiao/rx';
 
 // 整表一条序列：分类、菜单这类扁平列表
 @Entity({
@@ -80,7 +80,7 @@ class Task extends EntityBase implements ISortableEntity {
 ## Repository.reorder()
 
 ```ts
-const repository = rxdb.entityManager.getRepository(Category);
+const repository = rx.entityManager.getRepository(Category);
 
 // 组内移动：插到 a 行与 b 行之间（组首 / 组尾时一侧为 null）
 await repository.reorder(movedId, { prevId: a.id, nextId: b.id });
@@ -120,7 +120,7 @@ await repository.reorder(todoId, { group: { completed: true } });
 | `staleTarget`        | 邻居已不存在、不再相邻或不在同一组——调用方看到的顺序过期                   | 重查后重试   |
 
 ```ts
-import { SortOrderError } from '@aiao/rxdb';
+import { SortOrderError } from '@aiao/rx';
 
 try {
   await repository.reorder(id, { prevId, nextId });
@@ -167,7 +167,7 @@ if (target) await repository.reorder(draggedId, target);
 
 ## 与树插件的关系
 
-排序能力在 `@aiao/rxdb` 核心：查询默认排序与创建追加都在引擎写路径上，扁平列表排序不需要装树插件；依赖方向是树插件 → 排序模块。
+排序能力在 `@aiao/rx` 核心：查询默认排序与创建追加都在引擎写路径上，扁平列表排序不需要装树插件；依赖方向是树插件 → 排序模块。
 
 - 树实体声明 `manualOrder: { groupBy: ['parentId'] }`（`sortOrder` 非空）后，同一父节点下的兄弟就是一个排序域，根节点是 NULL 组
 - `TreeRepository` 继承 `Repository`，天然获得 `reorder()`
@@ -179,9 +179,9 @@ await repository.reorder(draggedId, { group: { parentId: target.id } });
 
 环检测不在 `reorder()` 里——拖进自己的后代要在调用方先拒绝。树插件的 `ISortableTreeEntity` 只借核心的 `SortOrderKey` 类型组合出可空的 `sortOrder`，实现它不会获得手动排序声明。见[树结构 (Tree)](/model-definition/structure-tree.md) 的「可排序树实体」小节。
 
-## 与 rxdb-model 实体列表的拖拽
+## 与 rx-model 实体列表的拖拽
 
-三框架 `EntityList` 对满足条件的可排序实体自动开启拖拽手柄（string 主键、`normal` 排序状态、数据完整加载、无草稿 / 待提交编辑等），拖放经 `reorderTargetForMove` 换算成邻居目标后调用 `Repository.reorder()`；失败恢复最新已提交顺序并展示错误，下一次拖拽可用。使用与细节见 [实体模型（rxdb-model）实体列表](/entity-model/README.md)。
+三框架 `EntityList` 对满足条件的可排序实体自动开启拖拽手柄（string 主键、`normal` 排序状态、数据完整加载、无草稿 / 待提交编辑等），拖放经 `reorderTargetForMove` 换算成邻居目标后调用 `Repository.reorder()`；失败恢复最新已提交顺序并展示错误，下一次拖拽可用。使用与细节见 [实体模型（rx-model）实体列表](/entity-model/README.md)。
 
 ## 继续阅读
 

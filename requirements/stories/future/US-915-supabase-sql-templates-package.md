@@ -19,7 +19,7 @@ tags: [supabase, sql, rls, audit, templates, server, packaging]
 
 ## 解决的问题
 
-admin-template 迁移已验证了四套通用数据库设计：`rxdb_caller_grants()` 授权快照（一个作用域一行、authenticated 执行、撤权即时生效）、审计热表/归档表/合并只读投影与 `archive_audit()`（策略：天数或保留条数）、邀请（令牌哈希、原子消费、邮箱验证）、配额（用量表 + 限额表 + 计量）。这些设计散在各产品迁移里，模板化后按参数生成，附带验收用例防止模板与实现漂移。
+admin-template 迁移已验证了四套通用数据库设计：`rx_caller_grants()` 授权快照（一个作用域一行、authenticated 执行、撤权即时生效）、审计热表/归档表/合并只读投影与 `archive_audit()`（策略：天数或保留条数）、邀请（令牌哈希、原子消费、邮箱验证）、配额（用量表 + 限额表 + 计量）。这些设计散在各产品迁移里，模板化后按参数生成，附带验收用例防止模板与实现漂移。
 
 ## 范围边界
 
@@ -54,7 +54,7 @@ admin-template 迁移已验证了四套通用数据库设计：`rxdb_caller_gran
 
 ## 技术笔记
 
-- 来源：admin-template 迁移 `202611290001_rxdb_caller_grants.sql`、`202611180003_audit_archive.sql`、`202612020245_invitation_preview_decline.sql`、`202612070248_quota.sql`。**这些迁移当前在 `admin-template` 分支，尚未合入 main**：模板化以该分支的已交付迁移为准，开工前置是它们合入 main（或抽包 PR 直接基于 `admin-template` 分支先行）
+- 来源：admin-template 迁移 `202611290001_rx_caller_grants.sql`、`202611180003_audit_archive.sql`、`202612020245_invitation_preview_decline.sql`、`202612070248_quota.sql`。**这些迁移当前在 `admin-template` 分支，尚未合入 main**：模板化以该分支的已交付迁移为准，开工前置是它们合入 main（或抽包 PR 直接基于 `admin-template` 分支先行）
 - 验收方式沿用仓库 SQL 验收脚本先例（临时库执行迁移 + 用例断言）
 - 模板参数化用占位符约定，包内附生成示例
 

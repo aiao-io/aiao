@@ -18,7 +18,7 @@ owner: jimmy
 
 ## 目标
 
-- [ ] 信令服务抽包（[US-912](../stories/future/US-912-rxdb-signaling-package.md)）
+- [ ] 信令服务抽包（[US-912](../stories/future/US-912-rx-signaling-package.md)）
 - [ ] Supabase JWT 本地验签包（[US-913](../stories/future/US-913-supabase-jwt-package.md)）
 - [ ] 脱敏错误上报包（[US-914](../stories/future/US-914-error-reporting-package.md)）
 - [ ] Supabase SQL 模板包（[US-915](../stories/future/US-915-supabase-sql-templates-package.md)）
@@ -28,7 +28,7 @@ owner: jimmy
 
 > 本清单只列范围，**不带状态**。状态见 [status-overview](../status-overview.md)（真相源是各 story 的 YAML `status`）。
 
-- [US-912 信令服务抽包：@aiao/rxdb-signaling](../stories/future/US-912-rxdb-signaling-package.md) (High)
+- [US-912 信令服务抽包：@aiao/rx-signaling](../stories/future/US-912-rx-signaling-package.md) (High)
 - [US-913 Supabase JWT 本地验签包](../stories/future/US-913-supabase-jwt-package.md) (Medium)
 - [US-914 脱敏错误上报包](../stories/future/US-914-error-reporting-package.md) (Medium)
 - [US-915 Supabase SQL 模板包](../stories/future/US-915-supabase-sql-templates-package.md) (Medium)
@@ -36,7 +36,7 @@ owner: jimmy
 
 ## 非目标
 
-- 池产品（aiao-pool）业务件 files / invites / reports / admin 的搬家——留在 `dev-rxdb-p2p`
+- 池产品（aiao-pool）业务件 files / invites / reports / admin 的搬家——留在 `dev-rx-p2p`
 - admin-template 协作引擎的抽包（价值待证，对应需求在 admin-template 分支的 epic-017，未随 main）
-- `dev-rxdb-http-server` 的产品化（形态未定）
+- `dev-rx-http-server` 的产品化（形态未定）
 - 闭源企业平台（aiao-enterprise）的接入验收——其 US-291 等故事在闭源仓库交付

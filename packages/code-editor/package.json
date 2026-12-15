@@ -2,13 +2,13 @@
   "name": "@aiao/code-editor",
   "version": "0.0.29",
   "description": "CodeMirror 6 editor core for Aiao applications.",
-  "homepage": "https://rxdb.aiao.io/docs/code-editor",
+  "homepage": "https://rx.aiao.io/docs/code-editor",
   "bugs": {
-    "url": "https://github.com/aiao-io/rxdb/issues"
+    "url": "https://github.com/aiao-io/rx/issues"
   },
   "keywords": [
     "aiao",
-    "rxdb",
+    "rx",
     "codemirror",
     "code-editor",
     "typescript",
@@ -17,7 +17,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aiao-io/rxdb.git",
+    "url": "git+https://github.com/aiao-io/rx.git",
     "directory": "packages/code-editor"
   },
   "type": "module",

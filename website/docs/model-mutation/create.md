@@ -21,9 +21,9 @@ await todo.save();
 const status = getEntityStatus(todo);
 
 if (status.local) {
-  await rxdb.entityManager.update(todo);
+  await rx.entityManager.update(todo);
 } else {
-  await rxdb.entityManager.create(todo);
+  await rx.entityManager.create(todo);
 }
 ```
 
@@ -53,7 +53,7 @@ flowchart LR
 ```ts
 const todo = new Todo({ title: '任务 1' });
 
-await rxdb.entityManager.create(todo);
+await rx.entityManager.create(todo);
 ```
 
 普通业务代码还是优先 `save()`，因为它更不容易写错分支。
@@ -63,7 +63,7 @@ await rxdb.entityManager.create(todo);
 ```ts
 const todos = [new Todo({ title: '任务一' }), new Todo({ title: '任务二' }), new Todo({ title: '任务三' })];
 
-await rxdb.entityManager.saveMany(todos);
+await rx.entityManager.saveMany(todos);
 ```
 
 `saveMany()` 会把一批待创建实体合成一次 mutations，而不是逐条 `save()`。
@@ -71,7 +71,7 @@ await rxdb.entityManager.saveMany(todos);
 ## 创建前后状态
 
 ```ts
-import { getEntityStatus } from '@aiao/rxdb';
+import { getEntityStatus } from '@aiao/rx';
 
 const todo = new Todo({ title: '任务' });
 

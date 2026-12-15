@@ -1,8 +1,8 @@
 # FixedRowDragState
 
-Defined in: [packages/utils/src/@browser/fixed-row-drag.ts:2](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/fixed-row-drag.ts#L2)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:2](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L2)
 
-The drop state during a drag: started from row `fromIndex`, currently hovering over row `overIndex`.
+拖拽中的落点状态：从第 `fromIndex` 行拖起，当前悬停在第 `overIndex` 行。
 
 ## Properties
 
@@ -12,9 +12,9 @@ The drop state during a drag: started from row `fromIndex`, currently hovering o
 fromIndex: number;
 ```
 
-Defined in: [packages/utils/src/@browser/fixed-row-drag.ts:4](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/fixed-row-drag.ts#L4)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:4](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L4)
 
-The dragged row's index in the list
+被拖行在列表中的下标
 
 ---
 
@@ -24,6 +24,6 @@ The dragged row's index in the list
 overIndex: number;
 ```
 
-Defined in: [packages/utils/src/@browser/fixed-row-drag.ts:6](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/fixed-row-drag.ts#L6)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:6](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L6)
 
-The drop index currently under the pointer, clamped to `[0, rowCount - 1]`
+指针当前对应的落点下标，已钳在 `[0, rowCount - 1]`

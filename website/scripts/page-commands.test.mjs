@@ -74,7 +74,7 @@ test('页面与组件里可复制的命令指向工作区真实存在的目标�
       if (!targets) problems.push(`${where}: 项目 ${project} 不存在`);
       else if (!targets.has(target) && !inferred.has(target)) problems.push(`${where}: ${project} 没有目标 ${target}`);
     }
-    for (const [, bin] of content.matchAll(/\b(?:npx|pnpm exec)\s+((?:@aiao\/)?rxdb-[\w-]+)/g)) {
+    for (const [, bin] of content.matchAll(/\b(?:npx|pnpm exec)\s+((?:@aiao\/)?rx-[\w-]+)/g)) {
       if (!bins.has(bin)) problems.push(`${where}: 工作区没有可执行文件 ${bin}`);
     }
   }

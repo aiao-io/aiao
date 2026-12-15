@@ -4,19 +4,19 @@
 function has(value, path): boolean;
 ```
 
-Defined in: [packages/utils/src/object/has.ts:10](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/object/has.ts#L10)
+Defined in: [utils/src/object/has.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/has.ts#L10)
 
-Checks whether an object has the given nested own property.
+检查对象是否包含指定的嵌套自有属性。
 
 ## Parameters
 
-| Parameter | Type      | Description        |
-| --------- | --------- | ------------------ |
-| `value`   | `unknown` | The value to check |
-| `path`    | `string`  | Dot-separated path |
+| Parameter | Type      | Description  |
+| --------- | --------- | ------------ |
+| `value`   | `unknown` | 要检查的值   |
+| `path`    | `string`  | 点号分隔路径 |
 
 ## Returns
 
 `boolean`
 
-true when every level is an own property
+每一级都为自有属性时返回 true

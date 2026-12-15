@@ -1,6 +1,6 @@
 # Generator `default` semantics migration
 
-`@aiao/rxdb-client-generator` changed how it serializes entity metadata: instead of a `JSON.stringify` / `JSON.parse` round trip before rendering, it now dispatches directly on the runtime type.
+`@aiao/rx-client-generator` changed how it serializes entity metadata: instead of a `JSON.stringify` / `JSON.parse` round trip before rendering, it now dispatches directly on the runtime type.
 
 This is a **breaking change**. It fixes four silent defects at the cost that one class of declaration that used to "generate" now fails at generation time — and failing is exactly the point: the clients generated from those declarations were wrong to begin with.
 

@@ -1,0 +1,97 @@
+{
+  "name": "@aiao/rx-adapter-electron",
+  "version": "0.0.29",
+  "description": "Desktop host adapter for local SQLite files in Electron and Tauri applications.",
+  "homepage": "https://rx.aiao.io/docs/adapters",
+  "bugs": {
+    "url": "https://github.com/aiao-io/rx/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "sqlite",
+    "electron",
+    "tauri",
+    "desktop"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/rx.git",
+    "directory": "packages/rx-adapter-electron"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./host": {
+      "@aiao/source": "./src/host.ts",
+      "types": "./dist/host.d.ts",
+      "import": "./dist/host.js",
+      "default": "./dist/host.js"
+    },
+    "./pglite": {
+      "@aiao/source": "./src/pglite.ts",
+      "types": "./dist/pglite.d.ts",
+      "import": "./dist/pglite.js",
+      "default": "./dist/pglite.js"
+    },
+    "./pglite-host": {
+      "@aiao/source": "./src/pglite-host.ts",
+      "types": "./dist/pglite-host.d.ts",
+      "import": "./dist/pglite-host.js",
+      "default": "./dist/pglite-host.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "rx-adapter-electron",
+    "tags": [
+      "js-lib"
+    ]
+  },
+  "dependencies": {
+    "@aiao/rx-adapter-sqlite-core": "workspace:^",
+    "@aiao/utils": "workspace:^"
+  },
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^",
+    "@aiao/rx-adapter-pglite": "workspace:^",
+    "@electric-sql/pglite": "^0.5.8"
+  },
+  "peerDependenciesMeta": {
+    "@aiao/rx-adapter-pglite": {
+      "optional": true
+    },
+    "@electric-sql/pglite": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@aiao/rx-adapter-pglite": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@aiao/rx-plugin-querycache": "workspace:*",
+    "@aiao/rx-plugin-sync": "workspace:*",
+    "@aiao/rx-plugin-working-tree": "workspace:*",
+    "@aiao/rx-test": "workspace:*",
+    "@electric-sql/pglite": "^0.5.12"
+  }
+}

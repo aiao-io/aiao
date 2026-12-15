@@ -15,7 +15,7 @@ name: CodeQL
 #                         这里的代码会跑在使用者的浏览器和 Node 进程里，
 #                         注入类缺陷的影响半径不止本仓库。
 #
-# 故意**没有** rust：apps/dev-rxdb-tauri/src-tauri 已经有 cargo-clippy + cargo-test
+# 故意**没有** rust：apps/dev-rx-tauri/src-tauri 已经有 cargo-clippy + cargo-test
 # 两道门禁（见 ci-template.yml 的 rust job），而且那是个只做窗口壳的薄层。
 # 想加的话在 matrix 里补 `{language: rust, build-mode: none}` 即可 —— 但请先确认
 # 它在本仓库能跑绿，别为了「覆盖全语言」换来一条常红的流水线。

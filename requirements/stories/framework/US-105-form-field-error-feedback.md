@@ -1,19 +1,19 @@
 ---
 id: US-105
-title: rxdb-model 表单字段错误提示与保存失败归因（三端对称）
+title: rx-model 表单字段错误提示与保存失败归因（三端对称）
 status: Backlog
 priority: High
 epic: epic-004-future-features
 created: 2026-11-16
 updated: 2026-11-16
-tags: [framework, rxdb-model, tri-framework, form, validation, accessibility]
+tags: [framework, rx-model, tri-framework, form, validation, accessibility]
 ---
 
-# 用户故事：rxdb-model 表单字段错误提示与保存失败归因（三端对称）
+# 用户故事：rx-model 表单字段错误提示与保存失败归因（三端对称）
 
 ## 作为/我想要/以便
 
-**作为** 使用 rxdb-model 实体表单新增、编辑数据的用户  
+**作为** 使用 rx-model 实体表单新增、编辑数据的用户  
 **我想要** 在出错属性旁看到能理解、能指导修正的提示，并能快速定位所有未解决的问题  
 **以便** 保留已经填写的内容，改对后继续保存，无需理解数据库错误或反复猜测哪个属性有问题。
 
@@ -26,21 +26,21 @@ tags: [framework, rxdb-model, tri-framework, form, validation, accessibility]
 
 源码核对：
 
-- [`Asset` 的实体元数据](../../../rxdb-admin-template/apps/angular/src/app/entities/asset-entities.ts)声明
+- [`Asset` 的实体元数据](../../../rx-admin-template/apps/angular/src/app/entities/asset-entities.ts)声明
   `name` 的 `displayName: '名称'`、`unique: true`、`required: true`，具备生成属性文案的业务信息。
-- [`EntityDetail.#saveErrorMessage`](../../../packages/rxdb-model-angular/src/entity-detail/entity-detail.ts)、
-  [React `saveErrorMessage`](../../../packages/rxdb-model-react/src/entity-detail/entity-detail.tsx) 和
-  [Vue `saveErrorMessage`](../../../packages/rxdb-model-vue/src/entity-detail/EntityDetail.vue)
+- [`EntityDetail.#saveErrorMessage`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts)、
+  [React `saveErrorMessage`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx) 和
+  [Vue `saveErrorMessage`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue)
   都直接使用 `error.message`；现有错误面板会把底层错误原文展示给用户。
-- [`FormFieldValidationError`](../../../packages/rxdb-model/src/entity-form/interfaces.ts)已经包含
-  `field` 与 `message`；[`validateForm`](../../../packages/rxdb-model/src/entity-form/form-validation.ts)
+- [`FormFieldValidationError`](../../../packages/rx-model/src/entity-form/interfaces.ts)已经包含
+  `field` 与 `message`；[`validateForm`](../../../packages/rx-model/src/entity-form/form-validation.ts)
   已逐字段生成错误，尚需把这些归因用于字段展示。
-- [`EntityDetail.onFieldChanged`](../../../packages/rxdb-model-angular/src/entity-detail/entity-detail.ts)
+- [`EntityDetail.onFieldChanged`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts)
   当前直接执行 `this.formErrors.set(null)` 和 `this.saveError.set(null)`，修改任意字段都会清空错误。
 - [US-104](US-104-validation-feedback.md)交付对话框错误面板，明确将字段级内联提示移出其范围；
   本故事承接新增能力，不将旧故事已通过的验收当成本故事的验收证据。
 
-**归属**：公共能力属于 `rxdb-model` 与 `rxdb-model-{angular,react,vue}`。
+**归属**：公共能力属于 `rx-model` 与 `rx-model-{angular,react,vue}`。
 资产页面仅用于复现与端到端验收，不在该页面硬编码同名资产提示。
 
 ## 范围边界
@@ -128,17 +128,17 @@ tags: [framework, rxdb-model, tri-framework, form, validation, accessibility]
 
 建议流程为：保存错误 → 可确认的约束信息 → 公共表单错误语义 → 三端字段提示与摘要。
 
-- `rxdb-model` 统一错误结构、属性归属、关联属性、文案与错误状态更新规则；沿用现有
+- `rx-model` 统一错误结构、属性归属、关联属性、文案与错误状态更新规则；沿用现有
   `FormValidationResult` / `FormFieldValidationError` 能力，新增接口在三端保持同义。
   具体接口名称在实现设计时确定，不让三端各自解释 SQL 文本。
 - 优先使用引擎已有的结构化错误与实体元数据。核心已有
-  [`RxDBCheckViolationError`](../../../packages/rxdb/src/RxDBError.ts)及
-  [`RxDBExclusionViolationError`](../../../packages/rxdb/src/RxDBError.ts)，
+  [`AiaoRxCheckViolationError`](../../../packages/rx/src/AiaoRxError.ts)及
+  [`AiaoRxExclusionViolationError`](../../../packages/rx/src/AiaoRxError.ts)，
   唯一冲突识别已有
-  [`isUniqueConstraintViolation`](../../../packages/rxdb/src/system/migration.ts)，
+  [`isUniqueConstraintViolation`](../../../packages/rx/src/system/migration.ts)，
   但该函数返回布尔值，单独使用不能给出冲突属性。
 - 唯一冲突若需要补足稳定的字段信息，在 core / adapter 的既有错误归一边界做最小补充，
-  与本故事的公共包改动一起评审、验证；本故事的产品归属仍是 `rxdb-model`。
+  与本故事的公共包改动一起评审、验证；本故事的产品归属仍是 `rx-model`。
   数据库方言识别不进入三端组件，不靠异常消息中偶然出现的 `name` 或 SQL 列清单猜测属性。
 - 对无法可靠归因的错误显式保留“未归因”状态，用表单级受控提示；保留原始异常及其原因链，
   不静默吞错，也不将未知异常伪装成字段校验失败。
@@ -159,11 +159,11 @@ tags: [framework, rxdb-model, tri-framework, form, validation, accessibility]
 
 以下为预计涉及的现有入口，不表示本次已修改运行时代码。
 
-- `packages/rxdb-model/src/entity-form/` — 公共错误语义、归因、文案与状态更新。
-- `packages/rxdb-model-angular/src/entity-form/`、`src/entity-detail/` — Angular 字段反馈、摘要和保存接入。
-- `packages/rxdb-model-react/src/entity-form/`、`src/entity-detail/` — React 同义实现。
-- `packages/rxdb-model-vue/src/entity-form/`、`src/entity-detail/` — Vue 同义实现。
-- `packages/rxdb/src/` 与必要适配器入口 — 仅在需要时补足唯一约束的稳定字段归因。
+- `packages/rx-model/src/entity-form/` — 公共错误语义、归因、文案与状态更新。
+- `packages/rx-model-angular/src/entity-form/`、`src/entity-detail/` — Angular 字段反馈、摘要和保存接入。
+- `packages/rx-model-react/src/entity-form/`、`src/entity-detail/` — React 同义实现。
+- `packages/rx-model-vue/src/entity-form/`、`src/entity-detail/` — Vue 同义实现。
+- `packages/rx/src/` 与必要适配器入口 — 仅在需要时补足唯一约束的稳定字段归因。
 - 三端现有 EntityForm / EntityDetail 测试与管理模板 e2e — 公共组件和用户流程验收。
 
 ## References

@@ -9,29 +9,29 @@
       "autoPort": true
     },
     {
-      "name": "dev-rxdb-angular",
+      "name": "dev-rx-angular",
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "pnpm nx serve dev-rxdb-angular --port=${PORT:-4200}"
+        "pnpm nx serve dev-rx-angular --port=${PORT:-4200}"
       ],
       "autoPort": true
     },
     {
-      "name": "dev-rxdb-react",
+      "name": "dev-rx-react",
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "pnpm nx serve dev-rxdb-react --port=${PORT:-4201}"
+        "pnpm nx serve dev-rx-react --port=${PORT:-4201}"
       ],
       "autoPort": true
     },
     {
-      "name": "dev-rxdb-vue",
+      "name": "dev-rx-vue",
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "pnpm nx serve dev-rxdb-vue --port=${PORT:-4203}"
+        "pnpm nx serve dev-rx-vue --port=${PORT:-4203}"
       ],
       "autoPort": true
     },
@@ -46,40 +46,40 @@
       "port": 3000
     },
     {
-      "name": "rxdb-admin-template-react",
+      "name": "rx-admin-template-react",
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "pnpm nx serve rxdb-admin-template-react --port=${PORT:-5173}"
+        "pnpm nx serve rx-admin-template-react --port=${PORT:-5173}"
       ],
       "autoPort": true
     },
     {
-      "name": "dev-rxdb-angular-e2e-static",
+      "name": "dev-rx-angular-e2e-static",
       "runtimeExecutable": "node",
       "runtimeArgs": [
         "scripts/e2e-static-server.mjs",
         "--root",
-        "dist/apps/dev-rxdb-angular/browser",
+        "dist/apps/dev-rx-angular/browser",
         "--port",
         "8200"
       ],
       "port": 8200
     },
     {
-      "name": "dev-rxdb-angular-static-4206",
+      "name": "dev-rx-angular-static-4206",
       "runtimeExecutable": "node",
       "runtimeArgs": [
         "scripts/e2e-static-server.mjs",
         "--root",
-        "dist/apps/dev-rxdb-angular/browser",
+        "dist/apps/dev-rx-angular/browser",
         "--port",
         "4206"
       ],
       "port": 4206
     },
     {
-      "name": "dev-rxdb-angular-attach",
+      "name": "dev-rx-angular-attach",
       "url": "http://localhost:4200",
       "port": 4200
     },
@@ -119,7 +119,7 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "exec pnpm nx run rxdb-admin-template-react:dev --excludeTaskDependencies --port=4210 --bypass-lock"
+        "exec pnpm nx run rx-admin-template-react:dev --excludeTaskDependencies --port=4210 --bypass-lock"
       ],
       "port": 4210
     },
@@ -128,7 +128,7 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "cd /Users/jimmy/Documents/aiao/rxdb/rxdb-admin-template/apps/react && export PATH=/Users/jimmy/.nvm/versions/node/v26.12.0/bin:$PATH && exec /Users/jimmy/.nvm/versions/node/v26.12.0/bin/node /Users/jimmy/Documents/aiao/rxdb/node_modules/.pnpm/vite@8.4.0_@types+node@26.6.11_esbuild@0.28.2_jiti@2.7.0_less@4.9.1_supports-color@8.1._4d218d9a080aab4bb3f2666419767797/node_modules/vite/bin/vite.js serve --port 4210 --bypass-lock"
+        "cd /Users/jimmy/Documents/aiao/rxdb/rx-admin-template/apps/react && export PATH=/Users/jimmy/.nvm/versions/node/v26.12.0/bin:$PATH && exec /Users/jimmy/.nvm/versions/node/v26.12.0/bin/node /Users/jimmy/Documents/aiao/rxdb/node_modules/.pnpm/vite@8.4.0_@types+node@26.6.11_esbuild@0.28.2_jiti@2.7.0_less@4.9.1_supports-color@8.1._4d218d9a080aab4bb3f2666419767797/node_modules/vite/bin/vite.js serve --port 4210 --bypass-lock"
       ],
       "port": 4210
     }

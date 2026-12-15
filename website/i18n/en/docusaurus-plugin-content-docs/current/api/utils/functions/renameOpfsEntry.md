@@ -4,18 +4,18 @@
 function renameOpfsEntry(parent, oldName, newName, kind): Promise<void>;
 ```
 
-Defined in: [packages/utils/src/@browser/opfs-rename.ts:42](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/opfs-rename.ts#L42)
+Defined in: [utils/src/@browser/opfs-rename.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/opfs-rename.ts#L42)
 
-Validates an OPFS rename request; rejects it outright until the platform provides an atomic move that does not overwrite the target.
+校验 OPFS 重命名请求；在平台提供原子且不覆盖目标的移动操作前直接拒绝。
 
 ## Parameters
 
-| Parameter | Type                                                | Description                                |
-| --------- | --------------------------------------------------- | ------------------------------------------ |
-| `parent`  | `FileSystemDirectoryHandle`                         | The directory containing the source entry. |
-| `oldName` | `string`                                            | The existing source name.                  |
-| `newName` | `string`                                            | The requested target name.                 |
-| `kind`    | [`OpfsEntryKind`](../type-aliases/OpfsEntryKind.md) | The source entry kind.                     |
+| Parameter | Type                                                        | Description        |
+| --------- | ----------------------------------------------------------- | ------------------ |
+| `parent`  | `FileSystemDirectoryHandle`                                 | 包含源条目的目录。 |
+| `oldName` | `string`                                                    | 现有源名称。       |
+| `newName` | `string`                                                    | 请求的目标名称。   |
+| `kind`    | [`OpfsEntryKind`](/api/utils/type-aliases/OpfsEntryKind.md) | 源条目类型。       |
 
 ## Returns
 
@@ -23,4 +23,4 @@ Validates an OPFS rename request; rejects it outright until the platform provide
 
 ## Throws
 
-`NotSupportedError` is thrown when the platform has no safe operation available.
+`NotSupportedError` 当平台没有可用的安全操作时抛出。

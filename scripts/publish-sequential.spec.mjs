@@ -46,32 +46,29 @@ test('parseArgs：未知参数抛错', () => {
 });
 
 test('topologicalOrder：依赖先于依赖者', () => {
-  const packages = [
-    record('@aiao/rxdb', { dependencies: { '@aiao/utils': 'workspace:^' } }),
-    record('@aiao/utils', {})
-  ];
+  const packages = [record('@aiao/rx', { dependencies: { '@aiao/utils': 'workspace:^' } }), record('@aiao/utils', {})];
   const names = topologicalOrder(packages).map(pkg => pkg.name);
-  assert.ok(names.indexOf('@aiao/utils') < names.indexOf('@aiao/rxdb'));
+  assert.ok(names.indexOf('@aiao/utils') < names.indexOf('@aiao/rx'));
 });
 
 test('topologicalOrder：跨层依赖深度优先展开', () => {
   const packages = [
-    record('@aiao/rxdb-angular', { peerDependencies: { '@aiao/rxdb': 'workspace:^' } }),
-    record('@aiao/rxdb', { dependencies: { '@aiao/utils': 'workspace:^' } }),
+    record('@aiao/rx-angular', { peerDependencies: { '@aiao/rx': 'workspace:^' } }),
+    record('@aiao/rx', { dependencies: { '@aiao/utils': 'workspace:^' } }),
     record('@aiao/utils', {})
   ];
   const names = topologicalOrder(packages).map(pkg => pkg.name);
-  assert.deepEqual(names, ['@aiao/utils', '@aiao/rxdb', '@aiao/rxdb-angular']);
+  assert.deepEqual(names, ['@aiao/utils', '@aiao/rx', '@aiao/rx-angular']);
 });
 
 test('topologicalOrder：忽略本仓库外的 @aiao/* 依赖', () => {
   const packages = [
-    record('@aiao/rxdb', { dependencies: { '@aiao/deprecated-pkg': '^0.0.1' } }),
+    record('@aiao/rx', { dependencies: { '@aiao/deprecated-pkg': '^0.0.1' } }),
     record('@aiao/utils', {})
   ];
   const names = topologicalOrder(packages).map(pkg => pkg.name);
   // @aiao/deprecated-pkg 不在集合里，不参与排序也不报错
-  assert.deepEqual(new Set(names), new Set(['@aiao/utils', '@aiao/rxdb']));
+  assert.deepEqual(new Set(names), new Set(['@aiao/utils', '@aiao/rx']));
 });
 
 test('topologicalOrder：确定性（同层按包名升序）', () => {

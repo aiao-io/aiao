@@ -4,15 +4,19 @@ sidebar_label: 'FixedRowDrag⟨Id⟩'
 
 # FixedRowDrag`<Id>`
 
-Defined in: [packages/utils/src/@browser/fixed-row-drag.ts:73](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/fixed-row-drag.ts#L73)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L73)
 
-Pointer drag kernel for virtual lists with fixed-height rows.
+等高行虚拟列表的指针拖拽内核。
 
-Under virtual scrolling, rows outside the viewport are not in the DOM, so the drop position cannot rely on "which element is under the pointer"; instead the index is computed as `floor((clientY - list top edge) / rowHeight)`. When the pointer stays within one row height of the scroll container's top or bottom edge, it scrolls frame by frame and recomputes the drop position as it scrolls — no need to release and re-scroll to reach a position outside the viewport.
+虚拟滚动下视口外的行不在 DOM 里，落点不能靠「指针下是哪个元素」，只能按
+`floor((clientY - 列表顶边) / rowHeight)` 换算下标。指针停在滚动容器上下沿一行高的
+范围内时逐帧滚动，并随滚动重算落点，拖到视口外的位置不需要松手再滚。
 
-An index points at the same row only while the list is unchanged: the session binds to the id sequence at drag start, and if the list changes mid-drag the drag is cancelled rather than applying a stale index to the new list (which would move a different row or go out of bounds).
+下标只在列表不变时才指向同一行：会话绑定起拖时的 id 序列，列表在拖拽中变了就取消，
+不把旧下标套到新列表上（那会移动别的行或越界）。
 
-Listeners are attached to `window` (pointermove / pointerup / pointercancel / Escape) and exist only during a drag; call [FixedRowDrag.dispose](#dispose) when done. Requires `window` and `requestAnimationFrame` — browser only.
+监听挂在 `window` 上（pointermove / pointerup / pointercancel / Escape），只在拖拽期间存在；
+用完调 [FixedRowDrag.dispose](#dispose)。依赖 `window` 与 `requestAnimationFrame`，只能在浏览器使用。
 
 ## Example
 
@@ -42,13 +46,13 @@ handle.addEventListener('pointerdown', event => drag.start(event, index));
 new FixedRowDrag<Id>(options): FixedRowDrag<Id>;
 ```
 
-Defined in: [packages/utils/src/@browser/fixed-row-drag.ts:85](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/fixed-row-drag.ts#L85)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:85](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L85)
 
 #### Parameters
 
-| Parameter | Type                                                                      |
-| --------- | ------------------------------------------------------------------------- |
-| `options` | [`FixedRowDragOptions`](../interfaces/FixedRowDragOptions.md)&lt;`Id`&gt; |
+| Parameter | Type                                                                              |
+| --------- | --------------------------------------------------------------------------------- |
+| `options` | [`FixedRowDragOptions`](/api/utils/interfaces/FixedRowDragOptions.md)&lt;`Id`&gt; |
 
 #### Returns
 
@@ -64,9 +68,9 @@ Defined in: [packages/utils/src/@browser/fixed-row-drag.ts:85](https://github.co
 get dragging(): boolean;
 ```
 
-Defined in: [packages/utils/src/@browser/fixed-row-drag.ts:81](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/fixed-row-drag.ts#L81)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L81)
 
-Whether a drag is in progress
+是否正在拖拽
 
 ##### Returns
 
@@ -80,9 +84,9 @@ Whether a drag is in progress
 cancel(): void;
 ```
 
-Defined in: [packages/utils/src/@browser/fixed-row-drag.ts:115](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/fixed-row-drag.ts#L115)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:115](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L115)
 
-Cancels the current drag without calling `onDrop`
+取消当前拖拽，不回调 `onDrop`
 
 #### Returns
 
@@ -96,9 +100,9 @@ Cancels the current drag without calling `onDrop`
 dispose(): void;
 ```
 
-Defined in: [packages/utils/src/@browser/fixed-row-drag.ts:121](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/fixed-row-drag.ts#L121)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:121](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L121)
 
-Releases the listeners; equivalent to [FixedRowDrag.cancel](#cancel), for use when the component is destroyed
+释放监听；与 [FixedRowDrag.cancel](#cancel) 等价，供组件销毁时调用
 
 #### Returns
 
@@ -112,11 +116,11 @@ Releases the listeners; equivalent to [FixedRowDrag.cancel](#cancel), for use wh
 start(event, fromIndex): void;
 ```
 
-Defined in: [packages/utils/src/@browser/fixed-row-drag.ts:97](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/fixed-row-drag.ts#L97)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L97)
 
-Starts a drag from the row at `fromIndex` and snapshots the current id sequence.
+从第 `fromIndex` 行开始拖拽，并对当前 id 序列取快照。
 
-Ignored on non-primary-button press or when a drag is already in progress; throws `RangeError` when `fromIndex` is outside the index range of the current id sequence.
+非主键按下、或已在拖拽中时忽略；`fromIndex` 不在当前 id 序列的下标范围内抛 `RangeError`。
 
 #### Parameters
 

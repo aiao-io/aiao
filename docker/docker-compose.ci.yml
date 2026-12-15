@@ -65,8 +65,8 @@ services:
     ports:
       # 刻意避开 Supabase 默认的 54321：aiao-enterprise 的本地开发栈占用该端口，
       # 两仓同机开发时端口相撞 → kong 发布不出去，测试会打到 enterprise 的库并报
-      # "Could not find the table 'public.rxdb_branch'"。改端口须同步：
-      # packages/rxdb-adapter-supabase/project.json、.github/workflows/ci-template.yml、
+      # "Could not find the table 'public.rx_branch'"。改端口须同步：
+      # packages/rx-adapter-supabase/project.json、.github/workflows/ci-template.yml、
       # .github/actions/supabase/action.yml、相关 README。
       - '${SUPABASE_KONG_PORT:-54331}:8000'
     depends_on:
@@ -113,7 +113,7 @@ services:
       GOTRUE_JWT_SECRET: your-super-secret-jwt-token-with-at-least-32-characters-long
       GOTRUE_EXTERNAL_EMAIL_ENABLED: 'true'
       GOTRUE_MAILER_AUTOCONFIRM: 'true'
-      # 日志同步只对已登录身份开放（US-225）：dev-rxdb-supabase 无会话时匿名登录，e2e 每个浏览器上下文都是
+      # 日志同步只对已登录身份开放（US-225）：dev-rx-supabase 无会话时匿名登录，e2e 每个浏览器上下文都是
       # 一个新的匿名用户。默认每 IP 每小时 30 个，本地反复跑 e2e 会撞上限，测试栈放宽
       GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: 'true'
       GOTRUE_RATE_LIMIT_ANONYMOUS_USERS: '10000'

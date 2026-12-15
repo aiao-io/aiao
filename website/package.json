@@ -18,7 +18,7 @@
   "dependencies": {
     "@aiao/code-editor-react": "workspace:*",
     "@aiao/orbit": "workspace:*",
-    "@aiao/rxdb-adapter-wa-sqlite": "workspace:*",
+    "@aiao/rx-adapter-wa-sqlite": "workspace:*",
     "@docusaurus/core": "^3.10.2",
     "@docusaurus/faster": "^3.10.2",
     "@docusaurus/plugin-content-docs": "^3.10.2",

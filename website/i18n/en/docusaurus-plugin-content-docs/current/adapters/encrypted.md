@@ -1,16 +1,16 @@
 # Field encryption adapter
 
-`@aiao/rxdb-adapter-encrypted` gives `@aiao/rxdb` **field-level AES-GCM-256 envelope encryption**, keeping designated fields in ciphertext throughout their writes to the database file, change log, query cache, and history snapshots — no plaintext traces left behind.
+`@aiao/rx-adapter-encrypted` gives `@aiao/rx` **field-level AES-GCM-256 envelope encryption**, keeping designated fields in ciphertext throughout their writes to the database file, change log, query cache, and history snapshots — no plaintext traces left behind.
 
 > Encryption happens transparently at the adapter layer; the Repository API above needs no changes.
 
 ## Installation
 
 ```bash npm2yarn
-npm install @aiao/rxdb-adapter-encrypted
+npm install @aiao/rx-adapter-encrypted
 ```
 
-The only peer dependencies are `@aiao/rxdb` and `rxjs`. The encryption hooks are wired in by the SQLite-family core (`@aiao/rxdb-adapter-sqlite-core`) and the PGlite adapter internally, and pair with one of the local adapters: `@aiao/rxdb-adapter-wa-sqlite`, `@aiao/rxdb-adapter-sqlite-wasm`, `@aiao/rxdb-adapter-sqliteai`, `@aiao/rxdb-adapter-pglite`. Remote adapters such as Supabase do not need this package.
+The only peer dependencies are `@aiao/rx` and `rxjs`. The encryption hooks are wired in by the SQLite-family core (`@aiao/rx-adapter-sqlite-core`) and the PGlite adapter internally, and pair with one of the local adapters: `@aiao/rx-adapter-wa-sqlite`, `@aiao/rx-adapter-sqlite-wasm`, `@aiao/rx-adapter-sqliteai`, `@aiao/rx-adapter-pglite`. Remote adapters such as Supabase do not need this package.
 
 ## Quick start
 
@@ -19,7 +19,7 @@ The only peer dependencies are `@aiao/rxdb` and `rxjs`. The encryption hooks are
 Add `encrypted: true` to fields in `@Entity()`'s `properties`:
 
 ```typescript
-import { Entity, EntityBase, PropertyType } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType } from '@aiao/rx';
 
 @Entity({
   name: 'User',
@@ -41,13 +41,13 @@ class User extends EntityBase {
 
 ### 2. Initialize the database and unlock the keyring
 
-Create the `RxDB` instance, register the adapter factory, and call `adapter.encryption.unlock()` after connecting — only then can encrypted fields be read and written:
+Create the `AiaoRx` instance, register the adapter factory, and call `adapter.encryption.unlock()` after connecting — only then can encrypted fields be read and written:
 
 ```typescript
-import { RxDB, SyncType } from '@aiao/rxdb';
-import { RxDBAdapterWaSqlite } from '@aiao/rxdb-adapter-wa-sqlite';
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'app.db',
   context: { userId: 'current-user' },
   entities: [User],
@@ -57,18 +57,18 @@ const rxdb = new RxDB({
   }
 });
 
-rxdb.adapter('wa-sqlite', async db => new RxDBAdapterWaSqlite(db, { vfs: 'OPFSAdaptiveVFS' }));
+rx.adapter('wa-sqlite', async db => new AiaoRxAdapterWaSqlite(db, { vfs: 'OPFSAdaptiveVFS' }));
 
-await rxdb.connect('wa-sqlite');
+await rx.connect('wa-sqlite');
 
-const adapter = await rxdb.getAdapter('wa-sqlite');
+const adapter = await rx.getAdapter('wa-sqlite');
 
 await adapter.encryption.unlock({
   passphrase: 'correct horse battery staple'
 });
 
 // encrypted fields can now be read and written normally
-await rxdb.entityManager.getRepository(User).create(
+await rx.entityManager.getRepository(User).create(
   new User({
     displayName: 'Ada',
     email: 'ada@example.com' // encrypted automatically on write
@@ -143,7 +143,7 @@ While locked, reading or writing encrypted fields throws `EncryptedLockedError`;
 Beyond existing types such as strings, the encryption adapter also supports encrypting `PropertyType.bigint` and `PropertyType.binary` fields, restoring the **original runtime types** (`bigint` / `Uint8Array`) after decryption:
 
 ```typescript
-import { Entity, EntityBase, PropertyType } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType } from '@aiao/rx';
 
 @Entity({
   name: 'Ledger',
@@ -184,7 +184,7 @@ The following fields **cannot** be marked `encrypted: true`:
 - FTS full-text search fields (`searchable: true`)
 - computed fields
 
-Violations throw `EncryptedConfigurationError` at RxDB connection time — fail-fast.
+Violations throw `EncryptedConfigurationError` at AiaoRX connection time — fail-fast.
 
 Running `where` / `order` / `group` / FTS queries on encrypted fields throws `EncryptedQueryError` (intercepted before SQL generation).
 

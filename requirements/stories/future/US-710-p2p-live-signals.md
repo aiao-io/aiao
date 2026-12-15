@@ -31,8 +31,8 @@ tags: [p2p, presence, realtime, tri-framework]
 - **在线状态**：会话两端的设备与用户，以及当前所在视图（由应用自定义的轻量标识）。
 - **编辑标记**：实体级的「正在编辑」标记，带过期时间；断线或过期后自动消失。
 - **变更提示**：对端推送成功后，广播哪些实体有新变更。收到后按 epic-012 规则 R2 处理，不直接落库：
-  - QueryCache 实体：调用 [`RxDB.invalidateRemoteEntity`](../../../packages/rxdb/src/RxDB.ts)。这是为任意推送通道设计的公开入口，见 [US-023](../core/US-023-querycache-remote-invalidation.md)。
-  - 走变更日志的实体：调用 [`SyncManager.checkRepositoryUpdates`](../../../packages/rxdb-plugin-sync/src/SyncManager.ts)，向服务器核实可拉取的数量。
+  - QueryCache 实体：调用 [`AiaoRx.invalidateRemoteEntity`](../../../packages/rx/src/AiaoRx.ts)。这是为任意推送通道设计的公开入口，见 [US-023](../core/US-023-querycache-remote-invalidation.md)。
+  - 走变更日志的实体：调用 [`SyncManager.checkRepositoryUpdates`](../../../packages/rx-plugin-sync/src/SyncManager.ts)，向服务器核实可拉取的数量。
 - **只在内存**：以上信号全部只在内存里，不写本地库，也不写同步实体。
 - **三框架绑定**：Angular / React / Vue 提供对称的在线列表、在线状态、编辑标记接口（名称实现时定）。
 - **浏览器多标签页**：

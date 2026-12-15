@@ -1,6 +1,6 @@
 ---
 id: US-230
-title: dev-rxdb-supabase 顶栏统一推送与拉取：页面登记要哪些按钮，待拉数准确，推之前看得见会推什么
+title: dev-rx-supabase 顶栏统一推送与拉取：页面登记要哪些按钮，待拉数准确，推之前看得见会推什么
 status: Done
 priority: Medium
 epic: epic-016-local-change-workbench
@@ -11,7 +11,7 @@ tags: [adapter, supabase, sync, demo, ux, e2e]
 
 <!--
 INVEST 检查清单:
-- [x] Independent (独立): 阶段 A 只动 dev-rxdb-supabase 与它的 e2e；阶段 B 以 US-233、阶段 C 以 US-317 为前置
+- [x] Independent (独立): 阶段 A 只动 dev-rx-supabase 与它的 e2e；阶段 B 以 US-233、阶段 C 以 US-317 为前置
 - [x] Negotiable (可协商): 顶栏的视觉细节、同步中心的分区顺序留待实现时定；登记方式与推拉作用域已定
 - [x] Valuable (有价值): 三页各放一组推拉控件、背后是同一个整机方法；推送后一刷新，拉取徽标冒出一个拉了也没变化的大数
 - [x] Estimable (可估算): 页面登记服务 + 顶栏同步组 + 同步中心视图 + 三页移除控件 + 四个远端 e2e 改锚点
@@ -23,7 +23,7 @@ INVEST 检查清单:
 
 ## 作为/我想要/以便
 
-**作为** 在 dev-rxdb-supabase 里评估 local-first 同步的开发者
+**作为** 在 dev-rx-supabase 里评估 local-first 同步的开发者
 **我想要** 推送、拉取只在顶栏出现一次，数字准确，并能打开一个同步中心看清待推待拉的都是哪些实体、这次会推哪些修改、每条改了什么
 **以便** 换一页不用重新找同步按钮，也不会以为某一页的「推送」只推这一页、某一页的「拉取」只拉这一页
 
@@ -33,7 +33,7 @@ INVEST 检查清单:
 订单页单独一张同步卡片，「待拉 N」「待推 N」常显在按钮外面。推送与拉取都作用于整个本地库，范围只靠文案解释——dev 栈上在订单页、
 商品页各新建一条，到 Todo 页点「推送」，两条一起推上去。被拒清单三页各挂一份，结果反馈三种写法，待推数只有数字、没有清单。
 
-推上去至少一条时，[`HistoryManager`](../../../packages/rxdb-plugin-history/src/HistoryManager.ts) 的 `captureUndoHistory(branchId)`
+推上去至少一条时，[`HistoryManager`](../../../packages/rx-plugin-history/src/HistoryManager.ts) 的 `captureUndoHistory(branchId)`
 把**整条分支**的撤销会话置为 `cleared`，不是只清推了的实体，所以推拉不按页拆，统一放进顶栏。待拉数不准（推完一刷新，徽标冒出一个
 拉了也没变化的大数）的根因与修法见 [US-233](US-233-supabase-pullable-count-accuracy.md)；待推送清单的口径见
 [US-317](../collaboration/US-317-pushable-histories.md)。
@@ -43,7 +43,7 @@ INVEST 检查清单:
 - 一个根级服务（暂名 `PageWorkbench`）：页面进入时登记自己要哪几个按钮、每个按钮的命令与状态，离开时自动注销；顶栏只按当前登记渲染，没登记的按钮不显示（首页什么都不登记）。
 - 一个命令的形状：执行（`run()`）、计数、进行中、不可用原因，后三者是 signal，由页面按自己的状态更新（如商品页对访客给出「访客只读」）。顶栏里没有任何按页面判断的分支。
 - 撤销、重做由页面登记本页作用域的命令（[US-231](US-231-supabase-unified-undo-history.md)）；推送、拉取三页都登记同一组整机命令（根级 `SyncCommands`），不各写一份。
-- 推拉不做成按页的原因（实测）：推上去至少一条时，[`HistoryManager`](../../../packages/rxdb-plugin-history/src/HistoryManager.ts) 的 `captureUndoHistory(branchId)` 把**整条分支**的撤销会话置为 `cleared`，不是只清推了的实体。只推本页，别的页还没推的修改也会一起失去撤销；按页的待拉数要逐仓库向远端查，US-233 修好之前也不准。
+- 推拉不做成按页的原因（实测）：推上去至少一条时，[`HistoryManager`](../../../packages/rx-plugin-history/src/HistoryManager.ts) 的 `captureUndoHistory(branchId)` 把**整条分支**的撤销会话置为 `cleared`，不是只清推了的实体。只推本页，别的页还没推的修改也会一起失去撤销；按页的待拉数要逐仓库向远端查，US-233 修好之前也不准。
 
 ## 交付阶段
 
@@ -64,8 +64,8 @@ INVEST 检查清单:
 - 轮次计数：顶栏同步组带 `data-sync-round`，每轮推拉结束（成功或失败）加 1，取代 `catalog-sync`、`orders-sync` 上的 `data-sync-count`，e2e 的等待写法不变。
 - 每轮结果弹一条消息（toast，右下角，盖在页面与两侧面板之上）：拉到多少、落库多少、推上去多少、被拒多少；有失败仓库时写出仓库与原因；推上去至少一条时写明「推送前的修改不能再撤销」（与 US-034 一致）。成功的几秒后自己消失，有被拒的（警告）与失败的（错误）留到用户关掉；最近一轮的结果另在同步中心的「最近一次」里。
 - 同步中心（右侧面板的一个视图，与 US-231、US-232 共用面板壳，同一时刻只开一个）：当前身份与本地库、当前分支（只读）、在线状态、待推待拉数、按实体分列的待推待拉、最近一次结果、被拒清单；有被拒时顶栏开关上带标记。
-- 会话已在别的标签页换成另一个身份（`RxDBIdentityMismatchError`）时，错误消息上给「重新加载」，替代商品面板里原有的那颗按钮。
-- 三页移除推拉控件与各自的被拒清单；页面只留本页语境的说明：商品同步规则下那句「改了规则之后点「同步」」改为指向顶栏「拉取」，订单页保留 [`describeDependencyRejections`](../../../apps/dev-rxdb-supabase/src/app/orders/orders-interactions.ts) 给出的「它的客户已不在远端」说明。
+- 会话已在别的标签页换成另一个身份（`AiaoRxIdentityMismatchError`）时，错误消息上给「重新加载」，替代商品面板里原有的那颗按钮。
+- 三页移除推拉控件与各自的被拒清单；页面只留本页语境的说明：商品同步规则下那句「改了规则之后点「同步」」改为指向顶栏「拉取」，订单页保留 [`describeDependencyRejections`](../../../apps/dev-rx-supabase/src/app/orders/orders-interactions.ts) 给出的「它的客户已不在远端」说明。
 - 本地模式（没有 Supabase 配置）顶栏不出现同步组。
 - e2e：remote-sync、catalog-sync、catalog-local-writes、orders-sync 的推拉一律经顶栏，场景一条不删。
 - README 的演示步骤按新入口改写。
@@ -121,34 +121,34 @@ INVEST 检查清单:
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据（单测：`pnpm nx test dev-rxdb-supabase`；远端 e2e：按 README 起栈后 `pnpm nx run dev-rxdb-supabase-e2e:e2e-remote`，两轮见 e2e 的 README）：
+验收证据（单测：`pnpm nx test dev-rx-supabase`；远端 e2e：按 README 起栈后 `pnpm nx run dev-rx-supabase-e2e:e2e-remote`，两轮见 e2e 的 README）：
 
-- AC#1、#6：`apps/dev-rxdb-supabase-e2e/src/workbench.spec.ts` 的「三页的顶栏一样」；`apps/dev-rxdb-supabase/src/app/app-header.spec.ts`、`page-workbench.spec.ts`。
+- AC#1、#6：`apps/dev-rx-supabase-e2e/src/workbench.spec.ts` 的「三页的顶栏一样」；`apps/dev-rx-supabase/src/app/app-header.spec.ts`、`page-workbench.spec.ts`。
 - AC#2、#17、#20、#21：`workbench.spec.ts` 的「在商品页推送，Todo 与订单页没推的修改一起推上去」；清单分组与改前改后另由 `sync-center.spec.ts`、`operation-history-panel.spec.ts` 覆盖。
-- AC#3、#4：`apps/dev-rxdb-supabase-e2e/src/catalog-sync.spec.ts` 的分区同步用例（拉取经顶栏）。
-- AC#5：`apps/dev-rxdb-supabase-e2e/src/home.spec.ts` 的本地模式用例（`pnpm nx run dev-rxdb-supabase-e2e:e2e`）；`app-header.spec.ts`。
+- AC#3、#4：`apps/dev-rx-supabase-e2e/src/catalog-sync.spec.ts` 的分区同步用例（拉取经顶栏）。
+- AC#5：`apps/dev-rx-supabase-e2e/src/home.spec.ts` 的本地模式用例（`pnpm nx run dev-rx-supabase-e2e:e2e`）；`app-header.spec.ts`。
 - AC#7：`sync-commands.spec.ts`（进行中两颗都不可点、轮次、结果与消息）、`sync-outcome.spec.ts`（条数与失败仓库）、`toasts.spec.ts`；e2e 全部经 `support/workbench.ts` 按 `data-sync-round` 等一轮结束、按 `data-source` 找这一轮的消息。
-- AC#8：`apps/dev-rxdb-supabase-e2e/src/remote-sync.spec.ts` 的 gone 被拒用例。
-- AC#9：`apps/dev-rxdb-supabase-e2e/src/orders-sync.spec.ts` 的「AC#1～#4」用例。
+- AC#8：`apps/dev-rx-supabase-e2e/src/remote-sync.spec.ts` 的 gone 被拒用例。
+- AC#9：`apps/dev-rx-supabase-e2e/src/orders-sync.spec.ts` 的「AC#1～#4」用例。
 - AC#10：`remote-sync.spec.ts` 的「another tab switched identity」用例；`sync-commands.spec.ts`、`toast-outlet.spec.ts`。
 - AC#11：`workbench.spec.ts` 的「撤销只撤本页……同步中心按实体列出待推」。
 - AC#12：`workbench.spec.ts` 的 375px 用例；`side-panel.spec.ts`。
 - AC#13：`e2e-remote` 全部通过。
-- AC#14～#16：`apps/dev-rxdb-supabase-e2e/src/sync-counts.spec.ts`（第二轮单独串行跑）；计数口径的单测见 US-233。
+- AC#14～#16：`apps/dev-rx-supabase-e2e/src/sync-counts.spec.ts`（第二轮单独串行跑）；计数口径的单测见 US-233。
 - AC#18：`field-diff.spec.ts`（新建只有改之后、删除只有改之前、修改取并集）、`sync-center.spec.ts`。
 - AC#19：`orders-sync.spec.ts` 的访客用例（访客的 Todo 与订单同为只存本机的实体，见 `demo-sync-overrides.ts` 的 `VISITOR_LOCAL_ONLY_ENTITIES`）。
 
 ## 技术笔记
 
 - 页面登记：`PageWorkbench.register(registration)` 在页面的注入上下文里调用，用 `DestroyRef` 注销；顶栏读当前登记的 signal，四个按钮按固定顺序排，缺哪个就不渲染哪个。快捷键（US-231）也只调登记的撤销、重做。
-- 推拉命令、进行中、最近一次结果与轮次放根级 `SyncCommands`，页面登记的是它的命令，顶栏与同步中心读它的状态；页面不再持有 `$syncing`、`$syncCount`。在线状态与被拒读 [`useSyncState`](../../../packages/rxdb-angular/src/use-sync-state.ts)。
-- 拉取带 `fetchAll: true`：全局 [`pull()`](../../../packages/rxdb-plugin-sync/src/pull.ts) 本来就覆盖按条件与按区同步的仓库（`pullFilterRepositories`、`pullBucketedRepositories`），带上 `fetchAll` 才与原商品「同步」的一次拉到底等价。Todo 与订单原先不带，改了之后一次拉完所有页，用户不用连点。
-- 访客的全局拉取（dev 栈实测）：访客的 Todo 与订单解析为 `local`，不推不拉；批量日志拉取对 anon 发出的 `rxdb_change` 查询只涉及在线浏览实体与系统实体，返回 200；随后按区拉商品。取消关注「家居」后整块移除，重新关注后拉到它的公开商品、成本显示「无权读取」，没有失败仓库，待拉归 0。复验：以访客打开商品页，经 Angular 调试接口（`ng.ɵgetInjectorProviders`）取到 `RxDB` 实例，调 `syncManager.pull({ fetchAll: true })`，对照网络请求与本机商品；AC#3、#4 的真栈用例是正式入口。
+- 推拉命令、进行中、最近一次结果与轮次放根级 `SyncCommands`，页面登记的是它的命令，顶栏与同步中心读它的状态；页面不再持有 `$syncing`、`$syncCount`。在线状态与被拒读 [`useSyncState`](../../../packages/rx-angular/src/use-sync-state.ts)。
+- 拉取带 `fetchAll: true`：全局 [`pull()`](../../../packages/rx-plugin-sync/src/pull.ts) 本来就覆盖按条件与按区同步的仓库（`pullFilterRepositories`、`pullBucketedRepositories`），带上 `fetchAll` 才与原商品「同步」的一次拉到底等价。Todo 与订单原先不带，改了之后一次拉完所有页，用户不用连点。
+- 访客的全局拉取（dev 栈实测）：访客的 Todo 与订单解析为 `local`，不推不拉；批量日志拉取对 anon 发出的 `rx_change` 查询只涉及在线浏览实体与系统实体，返回 200；随后按区拉商品。取消关注「家居」后整块移除，重新关注后拉到它的公开商品、成本显示「无权读取」，没有失败仓库，待拉归 0。复验：以访客打开商品页，经 Angular 调试接口（`ng.ɵgetInjectorProviders`）取到 `AiaoRx` 实例，调 `syncManager.pull({ fetchAll: true })`，对照网络请求与本机商品；AC#3、#4 的真栈用例是正式入口。
 - 「推送」对访客天然不可点：访客的 Todo 与订单只存本地、商品写入口关闭，`pushableCount$` 为 0，不需要单独的身份判断。
-- 推上去至少一条时 [`SyncManager.push()`](../../../packages/rxdb-plugin-sync/src/SyncManager.ts) 调 `clearSyncedHistory()`，清的是整条分支的撤销栈，消息据此写「推送前的修改不能再撤销」。
+- 推上去至少一条时 [`SyncManager.push()`](../../../packages/rx-plugin-sync/src/SyncManager.ts) 调 `clearSyncedHistory()`，清的是整条分支的撤销栈，消息据此写「推送前的修改不能再撤销」。
 - 按实体分列用 `syncManager.getAllRepositorySyncStatus({ hasPendingChanges: true })`，在 ↑ / ↓ 变化与每轮推拉结束时重算。它按仓库各数各的：跨实体的事务（如带证件新建客户）在每个实体下各算一条，合计可能大于 ↑N——同步中心写明这一点，阶段 C 的清单才是按事务的准数。
 - 页面写入不再因推送而禁用：`CatalogLocalWrites.$busy` 原先把推送也算进去；推送在飞时的撤销由在飞认领（`buildLastPushedMap`）兜住，不需要锁写入口。
-- 阶段 C 的清单只消费 US-317 的流。字段级改前改后的取值规则与 working-tree 页的 [`buildFieldDiff`](../../../apps/dev-rxdb-angular/src/app/pages/working-tree/working-tree.diff-format.ts) 同口径：新建只有新值、删除只有旧值、修改取两侧字段的并集。应用之间不能互相 import，在 supabase 应用里按同一规则写一份纯函数并单测，US-231 的操作历史面板共用它。
+- 阶段 C 的清单只消费 US-317 的流。字段级改前改后的取值规则与 working-tree 页的 [`buildFieldDiff`](../../../apps/dev-rx-angular/src/app/pages/working-tree/working-tree.diff-format.ts) 同口径：新建只有新值、删除只有旧值、修改取两侧字段的并集。应用之间不能互相 import，在 supabase 应用里按同一规则写一份纯函数并单测，US-231 的操作历史面板共用它。
 - e2e 锚点：`sync-pull`、`sync-push`、`sync-pullable-count`、`sync-pushable-count`、`sync-center-toggle`、`sync-center`、`workbench-sync-group`（`data-sync-round`）、`side-panel`（`data-view`）；每轮的消息是 `toast`，`data-source` 为 `sync-round-<轮次>`、`data-kind` 为轻重；被拒清单沿用 `sync-rejections-panel`，挪进同步中心。读屏名是中文「拉取」「推送」。
 - 消息（`toasts.ts` 的 `Toasts`、`toast-outlet.ts`）只放刚做完的事：推拉结果、撤销重做失败、写入成功、切换身份失败。播报区域一直挂着，错误另带 `role="alert"`。会一直成立的状态（本地模式、访客、会话在别处换了身份、订单的依赖说明）留在页面里；表单与编辑框里的失败原因也留在原处，原生 `<dialog>` 的模态在浏览器顶层之上，消息盖不过它。
 - 不能点的按钮用 `aria-disabled` 而不是 `disabled`，原因写在 `title` 里：悬停与读屏都读得到，Playwright 的 `toBeDisabled()` 也认 `aria-disabled`。
@@ -160,22 +160,22 @@ INVEST 检查清单:
 
 ## 实现文件
 
-- `apps/dev-rxdb-supabase/src/app/page-workbench.ts`（新）— 页面登记服务（与 US-231 共用，先落地的一方建）
-- `apps/dev-rxdb-supabase/src/app/app-header.ts` — 按登记渲染同步组与同步中心开关
-- `apps/dev-rxdb-supabase/src/app/sync-commands.ts`（新）— 根级推拉命令、进行中、最近一次结果与轮次
-- `apps/dev-rxdb-supabase/src/app/sync-center.ts`（新）— 同步中心视图；阶段 C 加待推送清单
-- `apps/dev-rxdb-supabase/src/app/sync-outcome.ts`（新）— 一轮推拉的说法（条数、被拒、失败仓库）
-- `apps/dev-rxdb-supabase/src/app/toasts.ts`、`toast-outlet.ts`（新）— 操作结果的消息与它的槽位
-- `apps/dev-rxdb-supabase/src/app/side-panel.ts`（新）— 右侧面板壳（与 US-231、US-232 共用）
-- `apps/dev-rxdb-supabase/src/app/field-diff.ts`、`change-diff.ts`、`history-describe.ts`、`entity-labels.ts`（新）— 改前改后、历史项的说法与实体的中文叫法（与 US-231 共用）
-- `apps/dev-rxdb-supabase/src/app/sync-rejections-panel.ts` — 挪进同步中心，去掉 Todo 页的边距
-- `apps/dev-rxdb-supabase/src/app/todo/todo.page.ts`、`todo.page.html`、`catalog/catalog-synced-panel.ts`、`catalog/catalog-local-writes.ts`、`orders/orders.page.ts` — 移除页面内的推拉与被拒清单，改为登记
-- `apps/dev-rxdb-supabase-e2e/src/support/workbench.ts`（新）、`workbench.spec.ts`（新）、`sync-counts.spec.ts`（新）、其余 `*.spec.ts` — 推拉改走顶栏
-- `apps/dev-rxdb-supabase-e2e/project.json` — `e2e-remote` 分两轮：并行的场景用例，再单独串行跑计数用例
-- `apps/dev-rxdb-supabase/README.md`、`apps/dev-rxdb-supabase-e2e/README.md` — 演示步骤与 e2e 的跑法
+- `apps/dev-rx-supabase/src/app/page-workbench.ts`（新）— 页面登记服务（与 US-231 共用，先落地的一方建）
+- `apps/dev-rx-supabase/src/app/app-header.ts` — 按登记渲染同步组与同步中心开关
+- `apps/dev-rx-supabase/src/app/sync-commands.ts`（新）— 根级推拉命令、进行中、最近一次结果与轮次
+- `apps/dev-rx-supabase/src/app/sync-center.ts`（新）— 同步中心视图；阶段 C 加待推送清单
+- `apps/dev-rx-supabase/src/app/sync-outcome.ts`（新）— 一轮推拉的说法（条数、被拒、失败仓库）
+- `apps/dev-rx-supabase/src/app/toasts.ts`、`toast-outlet.ts`（新）— 操作结果的消息与它的槽位
+- `apps/dev-rx-supabase/src/app/side-panel.ts`（新）— 右侧面板壳（与 US-231、US-232 共用）
+- `apps/dev-rx-supabase/src/app/field-diff.ts`、`change-diff.ts`、`history-describe.ts`、`entity-labels.ts`（新）— 改前改后、历史项的说法与实体的中文叫法（与 US-231 共用）
+- `apps/dev-rx-supabase/src/app/sync-rejections-panel.ts` — 挪进同步中心，去掉 Todo 页的边距
+- `apps/dev-rx-supabase/src/app/todo/todo.page.ts`、`todo.page.html`、`catalog/catalog-synced-panel.ts`、`catalog/catalog-local-writes.ts`、`orders/orders.page.ts` — 移除页面内的推拉与被拒清单，改为登记
+- `apps/dev-rx-supabase-e2e/src/support/workbench.ts`（新）、`workbench.spec.ts`（新）、`sync-counts.spec.ts`（新）、其余 `*.spec.ts` — 推拉改走顶栏
+- `apps/dev-rx-supabase-e2e/project.json` — `e2e-remote` 分两轮：并行的场景用例，再单独串行跑计数用例
+- `apps/dev-rx-supabase/README.md`、`apps/dev-rx-supabase-e2e/README.md` — 演示步骤与 e2e 的跑法
 
 ## References
 
 - 整体方案与交付顺序：[epic-016](../../epics/epic-016-local-change-workbench.md)
-- 参考形态（工具栏与 Changes 列表，不搬提交语义）：[working-tree.page.html](../../../apps/dev-rxdb-angular/src/app/pages/working-tree/working-tree.page.html)
+- 参考形态（工具栏与 Changes 列表，不搬提交语义）：[working-tree.page.html](../../../apps/dev-rx-angular/src/app/pages/working-tree/working-tree.page.html)
 - [US-034 推送后锁定撤销](../core/US-034-bucketed-entity-local-writes.md)、[US-218 被拒清单（AC#16）](US-218-supabase-rls-push-integrity.md)、[US-225 访客不进日志协议](US-225-supabase-sync-protocol-access-baseline.md)、[US-227 订单演示](US-227-supabase-relational-sync-demo.md)、[US-233 待拉数准确](US-233-supabase-pullable-count-accuracy.md)

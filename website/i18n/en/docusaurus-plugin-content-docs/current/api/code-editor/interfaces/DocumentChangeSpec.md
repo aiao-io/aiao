@@ -1,8 +1,8 @@
 # DocumentChangeSpec
 
-Defined in: [document-sync.ts:20](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/document-sync.ts#L20)
+Defined in: [code-editor/src/document-sync.ts:20](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/document-sync.ts#L20)
 
-Range and content of a document replacement; fields are compatible with CodeMirror's `ChangeSpec`.
+一次文档替换的范围与内容，字段与 CodeMirror 的 `ChangeSpec` 兼容。
 
 ## Properties
 
@@ -12,9 +12,9 @@ Range and content of a document replacement; fields are compatible with CodeMirr
 readonly from: number;
 ```
 
-Defined in: [document-sync.ts:22](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/document-sync.ts#L22)
+Defined in: [code-editor/src/document-sync.ts:22](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/document-sync.ts#L22)
 
-Replacement start (inclusive).
+替换起点（含）。
 
 ---
 
@@ -24,9 +24,9 @@ Replacement start (inclusive).
 readonly insert: string;
 ```
 
-Defined in: [document-sync.ts:26](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/document-sync.ts#L26)
+Defined in: [code-editor/src/document-sync.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/document-sync.ts#L26)
 
-The text to insert.
+替换进去的文本。
 
 ---
 
@@ -36,6 +36,6 @@ The text to insert.
 readonly to: number;
 ```
 
-Defined in: [document-sync.ts:24](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/document-sync.ts#L24)
+Defined in: [code-editor/src/document-sync.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/document-sync.ts#L24)
 
-Replacement end (exclusive), in **pre-replacement** document coordinates.
+替换终点（不含），基于**替换前**的文档坐标。

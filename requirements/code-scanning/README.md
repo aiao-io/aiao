@@ -1,11 +1,11 @@
 # Code Scanning 告警跟踪
 
-> 数据源：GitHub CodeQL（[aiao-io/rxdb → Security → Code scanning](https://github.com/aiao-io/rxdb/security/code-scanning)）。
+> 数据源：GitHub CodeQL（[aiao-io/rx → Security → Code scanning](https://github.com/aiao-io/rx/security/code-scanning)）。
 >
 > 分析配置：CodeQL `2.27.1`，语言 `javascript-typescript` 与 `actions`（`.github/workflows/codeql.yml`，`build-mode: none`，`queries: security-extended`），默认分支 `main`。
 >
 > 最近分析：`main` 上是 `8cc005bb`（2026-10-05）。
-> **`main` 上 0 条 open 告警**（`gh api "repos/aiao-io/rxdb/code-scanning/alerts?state=open" --jq length`）。
+> **`main` 上 0 条 open 告警**（`gh api "repos/aiao-io/rx/code-scanning/alerts?state=open" --jq length`）。
 
 ## 生命周期（2026-08-28 定）
 
@@ -28,7 +28,7 @@
    （某一页失败）就停在这一步，不拿部分结果做第 2 步：
 
    ```bash
-   gh api --paginate "repos/aiao-io/rxdb/code-scanning/alerts?per_page=100&tool_name=CodeQL" \
+   gh api --paginate "repos/aiao-io/rx/code-scanning/alerts?per_page=100&tool_name=CodeQL" \
      --jq '.[] | "\(.number)\t\(.state)\t\(.rule.id)\t\(.created_at)"'
    ```
 
@@ -36,7 +36,7 @@
    - GitHub `open` 且本地无文件 → 按[模板](./code-scanning.template.md)建文件，取位置和文案用单条 API：
 
      ```bash
-     gh api "repos/aiao-io/rxdb/code-scanning/alerts/<number>" \
+     gh api "repos/aiao-io/rx/code-scanning/alerts/<number>" \
        --jq '{path: .most_recent_instance.location.path, line: .most_recent_instance.location.start_line, message: .most_recent_instance.message.text}'
      ```
 
@@ -46,7 +46,7 @@
 3. **更新本文件头部**的「最近分析」commit 与时间：
 
    ```bash
-   gh api "repos/aiao-io/rxdb/code-scanning/analyses?per_page=1" --jq '.[0].commit_sha'
+   gh api "repos/aiao-io/rx/code-scanning/analyses?per_page=1" --jq '.[0].commit_sha'
    ```
 
 **编号滚动**：同一规则 / 同一路径 / 同一行重新报出时 GitHub 会分配新 `number`
@@ -71,29 +71,29 @@
 
 ### 第一批（2026-08-16 ~ 08-19 报出，08-19 全部关闭，21 条）
 
-| 编号   | 规则                                          | 位置                                                                      | 处置      | 备注                                                                             |
-| :----- | :-------------------------------------------- | :------------------------------------------------------------------------ | :-------- | :------------------------------------------------------------------------------- |
-| CS-023 | `js/incomplete-multi-character-sanitization`  | `apps/dev-rxdb-electron/src-electron/renderer-shell.spec.ts:22`           | Dismissed | 测试断言辅助，非 sanitizer；dismiss reason `used in tests`；由 alert 16 编号滚动 |
-| CS-022 | `js/file-access-to-http`                      | `scripts/ci/probe-nx-cloud.mjs:86`                                        | Dismissed | 「读 nx.json 再发请求」正是脚本设计意图                                          |
-| CS-021 | `js/log-injection`                            | `scripts/e2e-static-server.mjs:220`                                       | Fixed     |                                                                                  |
-| CS-020 | `js/missing-origin-check`                     | `benchmarks/src/hooks/useTheme.ts:36`                                     | Fixed     | 早前提交已修                                                                     |
-| CS-019 | `js/file-system-race`                         | `website/scripts/preview-with-redirects.mjs:105`                          | Dismissed | 误报：读取本来就在 `try/catch` 内                                                |
-| CS-018 | `js/file-system-race`                         | `website/scripts/flatten-api-docs.mjs:82`                                 | Dismissed | 构建期串行脚本，不存在并发写入方                                                 |
-| CS-017 | `js/file-system-race`                         | `scripts/coverage-serve.mjs:729`                                          | Fixed     | 顺带修掉真缺陷：`readFileSync` 不在 try 里，异常即进程猝死                       |
-| CS-016 | `js/incomplete-multi-character-sanitization`  | `apps/dev-rxdb-electron/src-electron/renderer-shell.spec.ts:22`           | Fixed     | 同一处随 alert 23 滚动重报，处置见 CS-023                                        |
-| CS-015 | `js/double-escaping`                          | `website/scripts/flatten-api-docs.mjs:196`                                | Fixed     | 真 bug：`&amp;quot;` 被错解成 `"`                                                |
-| CS-014 | `js/overly-large-range`                       | `packages/rxdb-adapter-pglite/src/__tests__/encrypted-test-fixture.ts:31` | Fixed     | 与 CS-013 同一行                                                                 |
-| CS-013 | `js/overly-large-range`                       | `packages/rxdb-adapter-pglite/src/__tests__/encrypted-test-fixture.ts:31` | Fixed     |                                                                                  |
-| CS-012 | `js/shell-command-injection-from-environment` | `website/scripts/build-website.mjs:113`                                   | Dismissed | 输入是 `packages/` 下的目录名，污染前提是仓库写权限                              |
-| CS-011 | `js/polynomial-redos`                         | `packages/utils/src/string/urlJoin.ts:106`                                | Fixed     |                                                                                  |
-| CS-010 | `js/polynomial-redos`                         | `packages/utils/src/string/urlJoin.ts:19`                                 | Fixed     |                                                                                  |
-| CS-009 | `js/polynomial-redos`                         | `packages/utils/src/string/stringTemplate.ts:11`                          | Fixed     |                                                                                  |
-| CS-008 | `js/polynomial-redos`                         | `packages/utils/src/object/isEqual.ts:105`                                | Dismissed | 误报：告警范围落在 `b.has(key)` 上，文件里没有正则执行                           |
-| CS-007 | `js/polynomial-redos`                         | `packages/utils/src/date/msTimeToMilliseconds.ts:37`                      | Fixed     |                                                                                  |
-| CS-006 | `js/polynomial-redos`                         | `packages/utils/src/date/isMSTime.ts:25`                                  | Fixed     |                                                                                  |
-| CS-005 | `js/polynomial-redos`                         | `packages/rxdb-adapter-sqlite-core/src/sqlite-oo1-load.utils.ts:106`      | Fixed     |                                                                                  |
-| CS-004 | `js/polynomial-redos`                         | `packages/rxdb-adapter-sqlite-core/src/execute-sql.utils.ts:11`           | Fixed     |                                                                                  |
-| CS-003 | `js/polynomial-redos`                         | `packages/rxdb/src/rxdb-utils.ts:169`                                     | Fixed     |                                                                                  |
+| 编号   | 规则                                          | 位置                                                                    | 处置      | 备注                                                                             |
+| :----- | :-------------------------------------------- | :---------------------------------------------------------------------- | :-------- | :------------------------------------------------------------------------------- |
+| CS-023 | `js/incomplete-multi-character-sanitization`  | `apps/dev-rx-electron/src-electron/renderer-shell.spec.ts:22`           | Dismissed | 测试断言辅助，非 sanitizer；dismiss reason `used in tests`；由 alert 16 编号滚动 |
+| CS-022 | `js/file-access-to-http`                      | `scripts/ci/probe-nx-cloud.mjs:86`                                      | Dismissed | 「读 nx.json 再发请求」正是脚本设计意图                                          |
+| CS-021 | `js/log-injection`                            | `scripts/e2e-static-server.mjs:220`                                     | Fixed     |                                                                                  |
+| CS-020 | `js/missing-origin-check`                     | `benchmarks/src/hooks/useTheme.ts:36`                                   | Fixed     | 早前提交已修                                                                     |
+| CS-019 | `js/file-system-race`                         | `website/scripts/preview-with-redirects.mjs:105`                        | Dismissed | 误报：读取本来就在 `try/catch` 内                                                |
+| CS-018 | `js/file-system-race`                         | `website/scripts/flatten-api-docs.mjs:82`                               | Dismissed | 构建期串行脚本，不存在并发写入方                                                 |
+| CS-017 | `js/file-system-race`                         | `scripts/coverage-serve.mjs:729`                                        | Fixed     | 顺带修掉真缺陷：`readFileSync` 不在 try 里，异常即进程猝死                       |
+| CS-016 | `js/incomplete-multi-character-sanitization`  | `apps/dev-rx-electron/src-electron/renderer-shell.spec.ts:22`           | Fixed     | 同一处随 alert 23 滚动重报，处置见 CS-023                                        |
+| CS-015 | `js/double-escaping`                          | `website/scripts/flatten-api-docs.mjs:196`                              | Fixed     | 真 bug：`&amp;quot;` 被错解成 `"`                                                |
+| CS-014 | `js/overly-large-range`                       | `packages/rx-adapter-pglite/src/__tests__/encrypted-test-fixture.ts:31` | Fixed     | 与 CS-013 同一行                                                                 |
+| CS-013 | `js/overly-large-range`                       | `packages/rx-adapter-pglite/src/__tests__/encrypted-test-fixture.ts:31` | Fixed     |                                                                                  |
+| CS-012 | `js/shell-command-injection-from-environment` | `website/scripts/build-website.mjs:113`                                 | Dismissed | 输入是 `packages/` 下的目录名，污染前提是仓库写权限                              |
+| CS-011 | `js/polynomial-redos`                         | `packages/utils/src/string/urlJoin.ts:106`                              | Fixed     |                                                                                  |
+| CS-010 | `js/polynomial-redos`                         | `packages/utils/src/string/urlJoin.ts:19`                               | Fixed     |                                                                                  |
+| CS-009 | `js/polynomial-redos`                         | `packages/utils/src/string/stringTemplate.ts:11`                        | Fixed     |                                                                                  |
+| CS-008 | `js/polynomial-redos`                         | `packages/utils/src/object/isEqual.ts:105`                              | Dismissed | 误报：告警范围落在 `b.has(key)` 上，文件里没有正则执行                           |
+| CS-007 | `js/polynomial-redos`                         | `packages/utils/src/date/msTimeToMilliseconds.ts:37`                    | Fixed     |                                                                                  |
+| CS-006 | `js/polynomial-redos`                         | `packages/utils/src/date/isMSTime.ts:25`                                | Fixed     |                                                                                  |
+| CS-005 | `js/polynomial-redos`                         | `packages/rx-adapter-sqlite-core/src/sqlite-oo1-load.utils.ts:106`      | Fixed     |                                                                                  |
+| CS-004 | `js/polynomial-redos`                         | `packages/rx-adapter-sqlite-core/src/execute-sql.utils.ts:11`           | Fixed     |                                                                                  |
+| CS-003 | `js/polynomial-redos`                         | `packages/rx/src/rx-utils.ts:169`                                       | Fixed     |                                                                                  |
 
 ### 第一批处置要点（工程笔记，供后续批次参考）
 
@@ -116,14 +116,14 @@
 
 ### 第二批（2026-08-30 ~ 09-04 报出，09-09 全部关闭，4 条）
 
-| 编号   | 规则                      | 位置                                                                        | 处置      | 备注                                         |
-| :----- | :------------------------ | :-------------------------------------------------------------------------- | :-------- | :------------------------------------------- |
-| CS-031 | `js/file-system-race`     | `apps/dev-rxdb-electron-e2e/src/devtools-native-files-mutation.spec.ts:310` | Dismissed | 同 CS-029，见下方处置要点                    |
-| CS-030 | `js/file-system-race`     | `apps/dev-rxdb-electron-e2e/src/devtools-restart-persistence.spec.ts:288`   | Dismissed | 同 CS-029                                    |
-| CS-029 | `js/file-system-race`     | `apps/dev-rxdb-electron-e2e/src/devtools-native-files-mutation.spec.ts:291` | Dismissed | 写方 rename 原子提交，检查与读之间无竞争窗口 |
-| CS-028 | `js/missing-origin-check` | `apps/rxdb-devtools-extension-e2e/src/relay.spec.ts:39`                     | Dismissed | 中继用例自建的 postMessage 桩，非产品代码    |
+| 编号   | 规则                      | 位置                                                                      | 处置      | 备注                                         |
+| :----- | :------------------------ | :------------------------------------------------------------------------ | :-------- | :------------------------------------------- |
+| CS-031 | `js/file-system-race`     | `apps/dev-rx-electron-e2e/src/devtools-native-files-mutation.spec.ts:310` | Dismissed | 同 CS-029，见下方处置要点                    |
+| CS-030 | `js/file-system-race`     | `apps/dev-rx-electron-e2e/src/devtools-restart-persistence.spec.ts:288`   | Dismissed | 同 CS-029                                    |
+| CS-029 | `js/file-system-race`     | `apps/dev-rx-electron-e2e/src/devtools-native-files-mutation.spec.ts:291` | Dismissed | 写方 rename 原子提交，检查与读之间无竞争窗口 |
+| CS-028 | `js/missing-origin-check` | `apps/rx-devtools-extension-e2e/src/relay.spec.ts:39`                     | Dismissed | 中继用例自建的 postMessage 桩，非产品代码    |
 
-> 编号空缺（CS-001～002、CS-024～027、CS-032～038）不是编号滚动：用 `gh api repos/aiao-io/rxdb/code-scanning/alerts/<n>/instances` 核对，
+> 编号空缺（CS-001～002、CS-024～027、CS-032～038）不是编号滚动：用 `gh api repos/aiao-io/rx/code-scanning/alerts/<n>/instances` 核对，
 > 它们只出现在 PR merge ref 上（如 PR #10 / #31 / #47 / #55 / #58 / #62 / #71），在 PR 内就被修掉，从未进入 `main`，所以没有归档条目。
 > 默认分支清单（`alerts?per_page=100`）不返回它们；要核对其状态按上面的 `alerts/<n>` 单条查询。
 
@@ -134,7 +134,7 @@
 - 报点形态一致：`existsSync` / `waitForPath` / `statSync` 检查在前，`readFileSync` 在后，
   CodeQL 判「检查之后文件可能已变」。
 - **写方是原子的**。被测桌面 host 的 `commitWrite` 顺序是
-  `sync → close → rename(临时路径, 目标路径) → 目录 sync`（`packages/rxdb-adapter-electron/src/electron-file-host.ts`）——
+  `sync → close → rename(临时路径, 目标路径) → 目录 sync`（`packages/rx-adapter-electron/src/electron-file-host.ts`）——
   目标路径由 `rename` 一次性出现，`existsSync` 为真就意味着字节已完整，**读不到半写状态**。
 - 目录是用例自己 `mkdtempSync` 出来的临时目录，测试进程单线程，除被测应用外没有第二个写方。
 - 与第一批的 CS-018 / CS-019 同规则、同性质（构建期/测试期串行，无并发写入方），处置保持一致。
@@ -144,9 +144,9 @@
 
 ### 第三批（2026-10-03 报出，10-04 关闭，1 条）
 
-| 编号   | 规则                     | 位置                                                       | 处置      | 备注                                                                                                          |
-| :----- | :----------------------- | :--------------------------------------------------------- | :-------- | :------------------------------------------------------------------------------------------------------------ |
-| CS-039 | `js/file-access-to-http` | `apps/dev-rxdb-miniprogram-alipay-probe-e2e/src/cdp.ts:38` | Dismissed | dismiss reason `used in tests`：e2e 夹具里 `CdpConnection.open` 连开发者工具的 CDP WebSocket 端点，非产品代码 |
+| 编号   | 规则                     | 位置                                                     | 处置      | 备注                                                                                                          |
+| :----- | :----------------------- | :------------------------------------------------------- | :-------- | :------------------------------------------------------------------------------------------------------------ |
+| CS-039 | `js/file-access-to-http` | `apps/dev-rx-miniprogram-alipay-probe-e2e/src/cdp.ts:38` | Dismissed | dismiss reason `used in tests`：e2e 夹具里 `CdpConnection.open` 连开发者工具的 CDP WebSocket 端点，非产品代码 |
 
 ## 当前工作集
 

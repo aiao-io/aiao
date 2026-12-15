@@ -1,5 +1,5 @@
-import type { UiLocale } from '@aiao/rxdb-i18n';
-import { useI18n } from '@aiao/rxdb-i18n-react';
+import type { UiLocale } from '@aiao/rx-i18n';
+import { useI18n } from '@aiao/rx-i18n-react';
 import { requestIdleCallbackPolyfill } from '@aiao/utils';
 import { BarChart3, FileDown, Gauge, GitBranch, Play, TrendingUp } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -14,7 +14,7 @@ import {
   DEFAULT_BENCHMARK_SQLITE_ADAPTER,
   getBenchmarkSqliteMeta,
   type BenchmarkSqliteAdapter
-} from '../utils/rxdb-factory';
+} from '../utils/rx-factory';
 
 const BROWSER_GIT_OPFS_DEMO_URL = `${import.meta.env.BASE_URL}browser-git-opfs-demo.html`;
 
@@ -68,7 +68,7 @@ export function App() {
         <div className='flex min-w-0 flex-1 items-center gap-2'>
           <span className='data-cube' aria-hidden />
           <h1 className='truncate text-sm font-semibold tracking-tight'>
-            <span className='text-primary'>RxDB</span> Benchmarks
+            <span className='text-primary'>AiaoRX</span> Benchmarks
           </h1>
           <ThemeToggle />
         </div>

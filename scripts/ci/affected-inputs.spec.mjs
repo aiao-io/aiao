@@ -3,17 +3,17 @@ import { execSync } from 'node:child_process';
 import { test } from 'node:test';
 import { projectsByTarget } from './projects-by-target.mjs';
 
-const fullstack = 'rxdb-admin-template-fullstack-e2e:e2e';
-const spec = 'packages/rxdb/src/__tests__/RxDB.config-freeze.spec.ts';
-const appSpec = 'rxdb-admin-template/apps/storefront/src/app/storefront.spec.ts';
-const roadmap = 'rxdb-admin-template/requirements/roadmap.md';
+const fullstack = 'rx-admin-template-fullstack-e2e:e2e';
+const spec = 'packages/rx/src/__tests__/AiaoRx.config-freeze.spec.ts';
+const appSpec = 'rx-admin-template/apps/storefront/src/app/storefront.spec.ts';
+const roadmap = 'rx-admin-template/requirements/roadmap.md';
 const runtime = [
-  'packages/rxdb/src/index.ts',
-  'rxdb-admin-template/apps/storefront/src/app/storefront.ts',
-  'rxdb-admin-template/packages/collaboration/e2e/app/list-view.spec.ts',
-  'rxdb-admin-template/packages/collaboration/scripts/browser-server.mjs',
-  'rxdb-admin-template/supabase/migrations/202612130286_storefront_checkout.sql',
-  'docker/sql/02-rxdb-sync-functions.sql',
+  'packages/rx/src/index.ts',
+  'rx-admin-template/apps/storefront/src/app/storefront.ts',
+  'rx-admin-template/packages/collaboration/e2e/app/list-view.spec.ts',
+  'rx-admin-template/packages/collaboration/scripts/browser-server.mjs',
+  'rx-admin-template/supabase/migrations/202612130286_storefront_checkout.sql',
+  'docker/sql/02-rx-sync-functions.sql',
   'docker/docker-compose.ci.yml',
   'docker/supabase-ci-up.sh'
 ];
@@ -32,9 +32,9 @@ function affected(files) {
 
 test('只改上游单测或管理台需求文档仍跑各自的测试，不启动全栈 E2E', () => {
   const tasks = affected([spec, appSpec, roadmap]);
-  assert.ok(tasks['rxdb:test']);
-  assert.ok(tasks['rxdb-admin-template-storefront:test']);
-  assert.ok(tasks['rxdb-admin-template:test']);
+  assert.ok(tasks['rx:test']);
+  assert.ok(tasks['rx-admin-template-storefront:test']);
+  assert.ok(tasks['rx-admin-template:test']);
   assert.equal(tasks[fullstack], undefined);
 });
 
@@ -49,10 +49,10 @@ test('管理台全栈 E2E 覆盖上游实现、外置用例、迁移、平台 SQ
 test('一次查询按目标拆开，保留 Angular 默认配置、作用域包名和空集，不把前置任务当成变更', () => {
   const plan = projectsByTarget({
     requested: { targets: ['test', 'lint', 'build', 'e2e'] },
-    affected: { 'angular:build:production': [], '@aiao/source:lint': [], 'rxdb:test': [] },
+    affected: { 'angular:build:production': [], '@aiao/source:lint': [], 'rx:test': [] },
     upstream: { 'utils:build': [] }
   });
-  assert.deepEqual(plan, { test: ['rxdb'], lint: ['@aiao/source'], build: ['angular'], e2e: [] });
+  assert.deepEqual(plan, { test: ['rx'], lint: ['@aiao/source'], build: ['angular'], e2e: [] });
   assert.throws(() => projectsByTarget({ requested: { targets: ['test'] } }));
   assert.throws(() => projectsByTarget({ requested: { targets: ['test'] }, affected: { 'unknown:id': [] } }));
 });

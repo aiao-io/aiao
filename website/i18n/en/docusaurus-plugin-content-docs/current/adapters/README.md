@@ -1,6 +1,6 @@
 # Database adapters
 
-Adapters connect the framework-independent RxDB model to a local or remote execution engine. Choose the adapter from the database semantics, persistence requirements, and runtime constraints of the application.
+Adapters connect the framework-independent AiaoRX model to a local or remote execution engine. Choose the adapter from the database semantics, persistence requirements, and runtime constraints of the application.
 
 | Adapter family        | Typical use                                              |
 | --------------------- | -------------------------------------------------------- |

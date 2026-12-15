@@ -4,28 +4,28 @@
 function rmbUppercase(value): string;
 ```
 
-Defined in: [packages/utils/src/string/rmb.ts:20](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/string/rmb.ts#L20)
+Defined in: [utils/src/string/rmb.ts:20](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/rmb.ts#L20)
 
-Converts to uppercase RMB (Chinese currency) words
+转换人民币大写
 
-The fractional part is rounded to the li (thousandth of a yuan) and carries into the next yuan when full (`0.9999` → `one yuan exactly`).
+小数部分按四舍五入精确到厘，满一元进位（`0.9999` → `壹元整`）。
 
 ## Parameters
 
-| Parameter | Type     | Description                                    |
-| --------- | -------- | ---------------------------------------------- |
-| `value`   | `number` | The amount; negative numbers start with "owed" |
+| Parameter | Type     | Description            |
+| --------- | -------- | ---------------------- |
+| `value`   | `number` | 金额，负数以「欠」开头 |
 
 ## Returns
 
 `string`
 
-The uppercase amount
+大写金额
 
 ## Throws
 
-when value is not a finite number
+value 不是有限数
 
 ## Throws
 
-when the absolute value exceeds 10^22
+绝对值超过 10^22

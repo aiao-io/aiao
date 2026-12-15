@@ -19,11 +19,11 @@ tags: [adapter, storage, device-data, admin]
 
 ## 立项
 
-[ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 19（不验证，非阻塞）。
+[ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 19（不验证，非阻塞）。
 
 ## Admin 踩到的症状
 
-工作台库下线时，[ADMIN-US-267](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md) 要判断此设备有没有旧的工作台库、里面有没有内容。适配器只能连上再数，连接本身就会建库：全新账号会短暂建出一个空库。
+工作台库下线时，[ADMIN-US-267](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md) 要判断此设备有没有旧的工作台库、里面有没有内容。适配器只能连上再数，连接本身就会建库：全新账号会短暂建出一个空库。
 
 ## 平台交付前 Admin 的做法
 
@@ -31,7 +31,7 @@ tags: [adapter, storage, device-data, admin]
 
 ## 现状
 
-[`RxDBAdapter`](../../../packages/rxdb/src/rxdb-adapter.ts) 只有 `dropStorage?()` 与 `canDropStorage?()`；判断存在与否只能连接，而连接会按库名建出存储。
+[`AiaoRxAdapter`](../../../packages/rx/src/rx-adapter.ts) 只有 `dropStorage?()` 与 `canDropStorage?()`；判断存在与否只能连接，而连接会按库名建出存储。
 
 ## 范围边界
 
@@ -64,10 +64,10 @@ tags: [adapter, storage, device-data, admin]
 
 ## 实现文件
 
-- `packages/rxdb/src/rxdb-adapter.ts` — 可选方法的签名
-- `packages/rxdb-adapter-sqlite-wasm/`、`packages/rxdb-adapter-wa-sqlite/`、`packages/rxdb-adapter-pglite/` — 各自实现与用例
+- `packages/rx/src/rx-adapter.ts` — 可选方法的签名
+- `packages/rx-adapter-sqlite-wasm/`、`packages/rx-adapter-wa-sqlite/`、`packages/rx-adapter-pglite/` — 各自实现与用例
 
 ## References
 
-- [ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 19
+- [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 19
 - [US-042 从此设备移除此账户数据](../core/US-042-remove-account-data-from-device.md)

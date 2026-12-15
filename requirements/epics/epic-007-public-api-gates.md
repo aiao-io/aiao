@@ -30,7 +30,7 @@ epic-001～006 都以**产品能力**分组（核心引擎、同步、UI、平�
 
 - [x] `api-surface.mjs` 覆盖 `exports` 子路径入口的导出表面（[US-601](../stories/tooling/US-601-subpath-api-surface-baseline.md)）——
       全部公开包的全部入口都进基线（`requirements/api-baseline/`，`node scripts/audit/api-surface.mjs` 复验）；
-      `rxdb-test` 非产品 API 整包不扫；无导出表面的资产入口（小程序 Worker 脚本与 model 绑定包的 CSS）
+      `rx-test` 非产品 API 整包不扫；无导出表面的资产入口（小程序 Worker 脚本与 model 绑定包的 CSS）
       由 `ASSET_SUBPATHS` 白名单显式跳过
 - [x] 迁移发布门禁的四个 git 钩子（`bridgeTagExists` / `bridgeTagIsAncestor` / `bridgeTagSupportsProtocol` /
       `bridgeTagVersionConstants`）进入 PR CI，而不只在打 tag 时跑——已挂进 `ci-template.yml` 的 `setup` job（不带 `--release-tag`，

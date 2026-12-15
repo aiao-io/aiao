@@ -6,7 +6,7 @@ priority: Medium
 epic: epic-010-model-driven-admin-framework
 created: 2026-12-01
 updated: 2026-12-01
-tags: [domain, admin-framework, rxdb-model, entity-list, tri-framework, admin]
+tags: [domain, admin-framework, rx-model, entity-list, tri-framework, admin]
 ---
 
 # 用户故事：EntityList 外部只读入参、撤销开关与行装饰位
@@ -19,14 +19,14 @@ tags: [domain, admin-framework, rxdb-model, entity-list, tri-framework, admin]
 
 ## 立项
 
-[ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 3（对应 V7 的撤销开关、V4 的写闸门；三端对称）。
+[ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 3（对应 V7 的撤销开关、V4 的写闸门；三端对称）。
 
 ## Admin 踩到的症状
 
-- **写闸门。** 拉取期间要挡住实体页的写入，`EntityList` 没有外部写闸门，[ADMIN-US-250](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md) 只能整页盖遮罩；V4 证明遮罩挡不住不经界面的在途保存（平台侧由 [US-323](../collaboration/US-323-switch-branch-writes-never-lost.md) 修）。
-- **只读期间。** 成员降权期间，[ADMIN-US-233](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-233-permission-change-feedback.md) 要让列表只读，只能改授权快照去掉 edit。空间归档期间的只读原属 [ADMIN-US-244](../../../rxdb-admin-template/requirements/archive/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md) 与 ADMIN-US-271，两条都已撤回并归档（[Admin D-38](../../../rxdb-admin-template/requirements/decisions.md#d-38撤回受阻的五条故事并归档)）。
+- **写闸门。** 拉取期间要挡住实体页的写入，`EntityList` 没有外部写闸门，[ADMIN-US-250](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md) 只能整页盖遮罩；V4 证明遮罩挡不住不经界面的在途保存（平台侧由 [US-323](../collaboration/US-323-switch-branch-writes-never-lost.md) 修）。
+- **只读期间。** 成员降权期间，[ADMIN-US-233](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-233-permission-change-feedback.md) 要让列表只读，只能改授权快照去掉 edit。空间归档期间的只读原属 [ADMIN-US-244](../../../rx-admin-template/requirements/archive/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md) 与 ADMIN-US-271，两条都已撤回并归档（[Admin D-38](../../../rx-admin-template/requirements/decisions.md#d-38撤回受阻的五条故事并归档)）。
 - **撤销开关。** 撤销按钮直接读 `versionManager.history()`，团队空间里导入、推送、切分支之前的步骤不该被撤销；V7 通过，Admin 改为「三步之后清栈、每次打开空间库后也清一次」代替开关。
-- **行装饰位。** 行级的「未推送」标记没有挂载点，Admin 把它移出本轮，信息改在同步中心（[ADMIN-US-231](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-231-sync-center.md)）与侧栏徽标呈现。[ADMIN-US-238](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-238-team-space-entity-pages.md)、[ADMIN-US-246](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-246-entity-space-declaration-schema-rollout.md) 的实体页同样受这三点约束。
+- **行装饰位。** 行级的「未推送」标记没有挂载点，Admin 把它移出本轮，信息改在同步中心（[ADMIN-US-231](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-231-sync-center.md)）与侧栏徽标呈现。[ADMIN-US-238](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-238-team-space-entity-pages.md)、[ADMIN-US-246](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-246-entity-space-declaration-schema-rollout.md) 的实体页同样受这三点约束。
 
 ## 平台交付前 Admin 的做法
 
@@ -34,10 +34,10 @@ tags: [domain, admin-framework, rxdb-model, entity-list, tri-framework, admin]
 
 ## 现状
 
-1. **写入口只按实例与授权派生。** React [`EntityList`](../../../packages/rxdb-model-react/src/entity-list/entity-list.tsx) 的能力上下文只有三项：
+1. **写入口只按实例与授权派生。** React [`EntityList`](../../../packages/rx-model-react/src/entity-list/entity-list.tsx) 的能力上下文只有三项：
 
    ```ts
-   () => ({ readOnly: rxdb.readOnly, grants, databaseScope: rxdb.grants.databaseScope }),
+   () => ({ readOnly: rx.readOnly, grants, databaseScope: rx.grants.databaseScope }),
    ```
 
    宿主页面没有入参能关掉写入口；Angular、Vue 同构。
@@ -74,12 +74,12 @@ tags: [domain, admin-framework, rxdb-model, entity-list, tri-framework, admin]
 
 ## 实现文件
 
-- `packages/rxdb-model/src/entity-capabilities.ts` — 外部只读并入能力派生
-- `packages/rxdb-model-react/src/entity-list/entity-list.tsx` 与 Angular、Vue 的同构组件 — 三个入参与渲染
+- `packages/rx-model/src/entity-capabilities.ts` — 外部只读并入能力派生
+- `packages/rx-model-react/src/entity-list/entity-list.tsx` 与 Angular、Vue 的同构组件 — 三个入参与渲染
 - 三端 `EntityList` 的组件用例
 
 ## References
 
-- [ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 3；[阶段 0 验证记录](../../../rxdb-admin-template/requirements/plans/sync-workbench-validation-verification.md) V4、V7
+- [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 3；[阶段 0 验证记录](../../../rx-admin-template/requirements/plans/sync-workbench-validation-verification.md) V4、V7
 - [US-029 按作用域的成员写权限](../core/US-029-rbac-owner-role-permission.md)：按行派生与 `_readonly`
 - [US-302 撤销/重做](../collaboration/US-302-undo-redo.md)

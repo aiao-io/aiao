@@ -1,7 +1,7 @@
 # Mini-program adapter (experimental)
 
-`@aiao/rxdb-adapter-miniprogram` is an experimental **single-connection** RxDB adapter for WeChat / Douyin / Alipay mini-programs. It reuses
-the repositories, transactions, migrations, and change events of `@aiao/rxdb-adapter-sqlite-core`, loads the synchronous wa-sqlite through the platform's WASM entry (`WXWebAssembly` /
+`@aiao/rx-adapter-miniprogram` is an experimental **single-connection** AiaoRX adapter for WeChat / Douyin / Alipay mini-programs. It reuses
+the repositories, transactions, migrations, and change events of `@aiao/rx-adapter-sqlite-core`, loads the synchronous wa-sqlite through the platform's WASM entry (`WXWebAssembly` /
 `TTWebAssembly` / the Alipay logic layer's `WebAssembly`), and writes the database file into the platform user directory
 (`wx.env.USER_DATA_PATH` / `tt.getEnvInfoSync().common.USER_DATA_PATH` / `my.env.USER_DATA_PATH`).
 
@@ -18,7 +18,7 @@ the repositories, transactions, migrations, and change events of `@aiao/rxdb-ada
 | data volume      | the VFS buffers the whole database file in memory; currently only suitable for compatibility verification within about 10 MB, not for large data                                                                                                                                                                                                                                               |
 | quota            | counted separately from the memory buffer. The Douyin user directory totals about 10 MB (measured at most 9 MiB in a single write on iOS), shared by the database file, the `-journal`, and a 128 KiB rollback allowance per database; when full, transactions fail with `SQLITE_FULL` and the platform's original text is on the `cause` chain; committed data is still there after reopening |
 | random source    | a 64 KiB random pool prefetched from `wx.getRandomValues` / `tt.getRandomValues` / the Alipay Worker's `crypto.getRandomValues`, replenished in the background as it runs low; when replenishment fails and the pool is exhausted it throws, **never degrading** to `Math.random` under any circumstances                                                                                      |
-| full-text search | the wasm is built with FTS5 and you can write SQL virtual tables directly; but `@aiao/rxdb-plugin-search` has not allowlisted this adapter                                                                                                                                                                                                                                                     |
+| full-text search | the wasm is built with FTS5 and you can write SQL virtual tables directly; but `@aiao/rx-plugin-search` has not allowlisted this adapter                                                                                                                                                                                                                                                       |
 
 :::
 
@@ -37,7 +37,7 @@ See the feasibility matrix for how the platform is detected and the conditions f
 ## Installation
 
 ```bash npm2yarn
-npm install @aiao/rxdb @aiao/rxdb-adapter-miniprogram
+npm install @aiao/rx @aiao/rx-adapter-miniprogram
 ```
 
 ### wasm bundling
@@ -57,7 +57,7 @@ The host app only needs to copy the wasm into the mini-program bundle; the glue 
 
 - The source subpath is exported as `SUBFRAME_WASM_SUBPATH`; the target path inside the bundle is exported as `DEFAULT_WASM_PATH`.
 - The glue and the wasm are a pair; mixing across builds gives `LinkError`.
-- Taro (Vite) projects do not hand-copy build config — install `@aiao/rxdb-taro`; see [Taro (mini-program)](/frameworks/taro.md).
+- Taro (Vite) projects do not hand-copy build config — install `@aiao/rx-taro`; see [Taro (mini-program)](/frameworks/taro.md).
 
 ## Runtime bootstrap and database creation
 
@@ -65,7 +65,7 @@ Before connecting you must wait for the `/runtime` bootstrap — WeChat uses `pr
 `prepareMiniProgramHostRuntime(createDouyinMiniProgramHost(tt, { runtimeGlobal }))`, Alipay uses
 `prepareMiniProgramHostRuntime(createAlipayMiniProgramHost(my, { randomWorker, webAssembly }))`. The bootstrap prefetches a synchronous secure random pool through the platform's
 `getRandomValues` and fills in `structuredClone`, `TextEncoder`, `TextDecoder`, and `performance.now`.
-A missing trusted random source, an exhausted pool, or a failing platform call errors immediately — no degrading to non-cryptographic randomness. Do not load any RxDB,
+A missing trusted random source, an exhausted pool, or a failing platform call errors immediately — no degrading to non-cryptographic randomness. Do not load any AiaoRX,
 adapter main entry, or wa-sqlite glue before the bootstrap completes.
 
 - The random pool defaults to `DEFAULT_MINI_PROGRAM_RANDOM_POOL_SIZE` (64 KiB); when it drops to a quarter, the next pool is replenished in the background;
@@ -79,25 +79,22 @@ adapter main entry, or wa-sqlite glue before the bootstrap completes.
 
 ```typescript
 async function createDatabase() {
-  const runtime = await import('@aiao/rxdb-adapter-miniprogram/runtime');
+  const runtime = await import('@aiao/rx-adapter-miniprogram/runtime');
   await runtime.prepareMiniProgramRuntime(wx);
 
-  const [rxdbPackage, adapterPackage] = await Promise.all([
-    import('@aiao/rxdb'),
-    import('@aiao/rxdb-adapter-miniprogram')
-  ]);
+  const [rxPackage, adapterPackage] = await Promise.all([import('@aiao/rx'), import('@aiao/rx-adapter-miniprogram')]);
   const moduleFactory = await adapterPackage.loadSubframeModuleFactory();
-  const database = new rxdbPackage.RxDB({
+  const database = new rxPackage.AiaoRx({
     dbName: 'todo',
     entities: [Todo],
     multiInstance: false,
-    sync: { local: { adapter: adapterPackage.ADAPTER_NAME }, type: rxdbPackage.SyncType.None }
+    sync: { local: { adapter: adapterPackage.ADAPTER_NAME }, type: rxPackage.SyncType.None }
   });
 
   database.adapter(
     adapterPackage.ADAPTER_NAME,
     db =>
-      new adapterPackage.RxDBAdapterWaSqliteMiniProgram(db, {
+      new adapterPackage.AiaoRxAdapterWaSqliteMiniProgram(db, {
         moduleFactory,
         wasmPath: adapterPackage.DEFAULT_WASM_PATH,
         wasmRuntime: WXWebAssembly,
@@ -123,21 +120,18 @@ const runtimeGlobal = (function (this: unknown) {
 })() as MiniProgramRuntimeGlobal;
 
 async function createDatabase() {
-  const runtime = await import('@aiao/rxdb-adapter-miniprogram/runtime');
+  const runtime = await import('@aiao/rx-adapter-miniprogram/runtime');
   const host = runtime.createDouyinMiniProgramHost(tt, { runtimeGlobal });
   await runtime.prepareMiniProgramHostRuntime(host);
 
-  const [rxdbPackage, adapterPackage] = await Promise.all([
-    import('@aiao/rxdb'),
-    import('@aiao/rxdb-adapter-miniprogram')
-  ]);
+  const [rxPackage, adapterPackage] = await Promise.all([import('@aiao/rx'), import('@aiao/rx-adapter-miniprogram')]);
   const moduleFactory = await adapterPackage.loadSubframeModuleFactory();
-  const database = new rxdbPackage.RxDB({/* same as WeChat */});
+  const database = new rxPackage.AiaoRx({/* same as WeChat */});
 
   // Only the host and wasmRuntime change; wasmPath is omitted and comes from host.defaultWasmPath
   database.adapter(
     adapterPackage.ADAPTER_NAME,
-    db => new adapterPackage.RxDBAdapterWaSqliteMiniProgram(db, { moduleFactory, host, wasmRuntime: TTWebAssembly })
+    db => new adapterPackage.AiaoRxAdapterWaSqliteMiniProgram(db, { moduleFactory, host, wasmRuntime: TTWebAssembly })
   );
   return database;
 }
@@ -167,11 +161,11 @@ no degradation.
 
 :::
 
-Three things must go into the bundle. Taro (Vite) projects prefer `miniProgramVitePlugins('alipay', appRoot)` from `@aiao/rxdb-taro/vite`
+Three things must go into the bundle. Taro (Vite) projects prefer `miniProgramVitePlugins('alipay', appRoot)` from `@aiao/rx-taro/vite`
 (see [Taro (mini-program)](/frameworks/taro.md#alipay-experimental)), which also handles real-global-object registration in the simulator; other bundlers copy by hand:
 
 ```text
-@aiao/rxdb-adapter-miniprogram/alipay-random-worker.js  →  workers/index.js (precompiled ES5, copied as-is)
+@aiao/rx-adapter-miniprogram/alipay-random-worker.js  →  workers/index.js (precompiled ES5, copied as-is)
 @subframe7536/sqlite-wasm/wasm                          →  wa-sqlite/wa-sqlite.wasm
 the same wasm as base64 text                            →  wa-sqlite/wa-sqlite.wasm.base64.txt
 ```
@@ -180,7 +174,7 @@ the same wasm as base64 text                            →  wa-sqlite/wa-sqlite
   `"compileOptions": { "transpile": { "script": { "ignore": ["workers/**"] } } }`, otherwise the IDE swaps a non-working core-js into the Worker.
 - The text copy is for the devtools simulator: it reads bundle files as UTF-8 text and rewrites binaries; the wasm runtime reads `.wasm` first against the locked version's fingerprint,
   falls back to the copy on mismatch, and errors if neither matches.
-- The simulator's logic layer has no `BigInt`; it must wait for `prepareMiniProgramHostRuntime` to fill it in. The RxDB stack (`@aiao/rxdb`, the adapter main entry, rxjs)
+- The simulator's logic layer has no `BigInt`; it must wait for `prepareMiniProgramHostRuntime` to fill it in. The AiaoRX stack (`@aiao/rx`, the adapter main entry, rxjs)
   must therefore stay in dynamic `import()` chunks evaluated only after bootstrap; bundlers merging them into a common chunk statically `require`d by pages break this
   (Taro's `manualChunks` is exactly that; the lazy-split plugin handles it).
 - The devtools' "real device debugging" runs the logic layer through Boatman (a JS interpreter written in JS), which deviates in two places: `var` inside a labeled statement
@@ -189,7 +183,7 @@ the same wasm as base64 text                            →  wa-sqlite/wa-sqlite
 
 ```typescript
 async function createDatabase() {
-  const runtime = await import('@aiao/rxdb-adapter-miniprogram/runtime');
+  const runtime = await import('@aiao/rx-adapter-miniprogram/runtime');
   const randomWorker = my.createWorker('workers/index.js', { useExperimentalWorker: true });
   // Reading a free variable throws ReferenceError when the logic layer has no WebAssembly; check with typeof first
   const webAssembly = typeof WebAssembly === 'undefined' ? undefined : WebAssembly;
@@ -197,17 +191,14 @@ async function createDatabase() {
   // Checks WebAssembly, fills in BigInt and queueMicrotask, fetches random numbers through the Worker
   await runtime.prepareMiniProgramHostRuntime(host);
 
-  const [rxdbPackage, adapterPackage] = await Promise.all([
-    import('@aiao/rxdb'),
-    import('@aiao/rxdb-adapter-miniprogram')
-  ]);
+  const [rxPackage, adapterPackage] = await Promise.all([import('@aiao/rx'), import('@aiao/rx-adapter-miniprogram')]);
   const moduleFactory = await adapterPackage.loadSubframeModuleFactory();
   // When webAssembly is undefined, the bootstrap above already reported the missing logic-layer-webassembly; execution never gets here
   const wasmRuntime = adapterPackage.createAlipayWasmRuntime(my, webAssembly!);
-  const database = new rxdbPackage.RxDB({/* same as WeChat */});
+  const database = new rxPackage.AiaoRx({/* same as WeChat */});
   database.adapter(
     adapterPackage.ADAPTER_NAME,
-    db => new adapterPackage.RxDBAdapterWaSqliteMiniProgram(db, { moduleFactory, host, wasmRuntime })
+    db => new adapterPackage.AiaoRxAdapterWaSqliteMiniProgram(db, { moduleFactory, host, wasmRuntime })
   );
   return database;
 }
@@ -220,16 +211,16 @@ mini-program runtimes have no `import.meta`, and the latter is recognized by vit
 (the bundle gains about 1 MB for nothing). Both branches are unreachable when `locateFile` + `instantiateWasm` are passed explicitly, so the host build replaces
 `import.meta.url` in the glue with an empty string.
 
-Taro (Vite) projects add one line `'@aiao/rxdb-taro'` to `plugins` in `config/index.ts` (WeChat, Douyin): this step, shipping the wasm into
+Taro (Vite) projects add one line `'@aiao/rx-taro'` to `plugins` in `config/index.ts` (WeChat, Douyin): this step, shipping the wasm into
 the bundle, binding Douyin's real global object, and raising Taro's hardcoded `es6` build target to es2020 are all handled by it; other vite projects assemble their own with
-`miniProgramVitePlugins()` from `@aiao/rxdb-taro/vite`. See [Taro (mini-program)](/frameworks/taro.md) for details.
+`miniProgramVitePlugins()` from `@aiao/rx-taro/vite`. See [Taro (mini-program)](/frameworks/taro.md) for details.
 
 ## Full-text search and FTS5
 
-- `@subframe7536/sqlite-wasm`'s build enables `ENABLE_FTS5`, so the mini-program side can create FTS5 virtual tables, and `rxdb_fts_bigram` is registered with the base class
+- `@subframe7536/sqlite-wasm`'s build enables `ENABLE_FTS5`, so the mini-program side can create FTS5 virtual tables, and `rx_fts_bigram` is registered with the base class
   (Chinese needs it for bigram tokenization; otherwise a whole passage becomes a single token).
-- But `@aiao/rxdb-plugin-search`'s backend registry still marks `wa-sqlite-miniprogram` as `unverified`: registering the search plugin on this adapter throws
-  `SearchUnsupportedAdapterError` fail-fast. See the [plugin docs](/plugins/rxdb-plugin-search/README.md) for the allowlist and status.
+- But `@aiao/rx-plugin-search`'s backend registry still marks `wa-sqlite-miniprogram` as `unverified`: registering the search plugin on this adapter throws
+  `SearchUnsupportedAdapterError` fail-fast. See the [plugin docs](/plugins/rx-plugin-search/README.md) for the allowlist and status.
 - FTS5 behavior on real devices (WeChat base library) has no measurements yet.
 - Column names must not equal the table name in CREATE TABLE — FTS5 adds an extra column with the same name as the table when declaring the vtab; a collision is a duplicate column and only surfaces as the opaque
   `vtable constructor failed: <table>`.

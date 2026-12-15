@@ -11,7 +11,7 @@
 ```diff
 -install() {
 -  this.#channel = new BroadcastChannel('example');
--  this.rxdb.addEventListener(ENTITY_LOCAL_CREATE_EVENT, this.#onCreate);
+-  this.rx.addEventListener(ENTITY_LOCAL_CREATE_EVENT, this.#onCreate);
 -}
 +install(scope: LifecycleScope) {
 +  scope.acquire(() => {
@@ -24,8 +24,8 @@
 +  }, 'example:channel');
 +
 +  scope.acquire(() => {
-+    this.rxdb.addEventListener(ENTITY_LOCAL_CREATE_EVENT, this.#onCreate);
-+    return () => this.rxdb.removeEventListener(ENTITY_LOCAL_CREATE_EVENT, this.#onCreate);
++    this.rx.addEventListener(ENTITY_LOCAL_CREATE_EVENT, this.#onCreate);
++    return () => this.rx.removeEventListener(ENTITY_LOCAL_CREATE_EVENT, this.#onCreate);
 +  }, 'example:entity-create');
 +}
 ```
@@ -39,7 +39,7 @@
 ### 3. 声明 `lifecycle: 'scoped'`
 
 ```diff
- export class RxDBPluginExample extends RxDBPluginBase implements IRxDBPlugin {
+ export class AiaoRxPluginExample extends AiaoRxPluginBase implements IAiaoRxPlugin {
 +  readonly lifecycle = 'scoped' as const;
    readonly name: Uncapitalize<string> = 'example';
 ```
@@ -60,7 +60,7 @@
 
 ### 5. 构造函数只留注册期的事
 
-发布 `rxdb.xxx` 这类摘不掉的身份属性留在构造函数；IndexedDB store、channel、订阅、监听器一律推迟到 `install()`。作用域不跨纪元复用，别把它存到实例字段上跨纪元读。
+发布 `rx.xxx` 这类摘不掉的身份属性留在构造函数；IndexedDB store、channel、订阅、监听器一律推迟到 `install()`。作用域不跨纪元复用，别把它存到实例字段上跨纪元读。
 
 ## 行为变化
 
@@ -74,9 +74,9 @@
 
 ### 断开连接不再是插件的终态
 
-`rxdb.workspace`、`rxdb.searchPlugin` 这类身份属性在断开连接后**依然存在**，重新 `connect()` 会进入新纪元并复用同一个插件实例。
+`rx.workspace`、`rx.searchPlugin` 这类身份属性在断开连接后**依然存在**，重新 `connect()` 会进入新纪元并复用同一个插件实例。
 
-过去需要「重建 `RxDB` 实例」才能恢复的场景，现在直接重连即可。
+过去需要「重建 `AiaoRx` 实例」才能恢复的场景，现在直接重连即可。
 
 在两个纪元之间调用需要纪元资源的方法会拿到明确的错误，而不是永久失效：
 
@@ -111,11 +111,11 @@ await db.searchPlugin.ready;
 IndexedDB 打开失败、BroadcastChannel 创建失败等过去发生在插件构造函数里，也就是 `use()` 调用点；现在推迟到 `install()`。错误从 `use()` 的位置转移到 `connect()`：
 
 ```diff
- const db = new RxDB({ /* … */ });
+ const db = new AiaoRx({ /* … */ });
 -try {
--  db.use(rxDBPluginWorkspace);
+-  db.use(aiaoRxPluginWorkspace);
 -} catch (err) { /* … */ }
-+db.use(rxDBPluginWorkspace);
++db.use(aiaoRxPluginWorkspace);
 +try {
 +  await db.connect();
 +} catch (err) { /* … */ }
@@ -130,31 +130,31 @@ BroadcastChannel 按纪元建立和关闭。断开连接后的草稿增删不会
 存储服务过去在 `use()` 时就建好并一直挂着；现在它是纪元资源：`connect()` 装上、`disconnectAll()` 摘掉。
 
 ```diff
- db.use(rxDBPluginStorage);
+ db.use(aiaoRxPluginStorage);
 -await db.storage.list();       // use() 之后即可用
 +await db.connect();
 +await db.storage.list();       // 连接期间才有
 ```
 
-`db.storage` 的类型仍是非可选的 `RxdbFileStorage`——它描述的是**连接期间**的形态，也是唯一该碰它的时候。断开连接后属性会被删掉，此时读到的是 `undefined`，类型不会提醒你。断连后仍要跑的收尾逻辑（撤销 object URL 之类）要么放在 `disconnectAll()` 之前，要么自己先判空。
+`db.storage` 的类型仍是非可选的 `AiaoRxFileStorage`——它描述的是**连接期间**的形态，也是唯一该碰它的时候。断开连接后属性会被删掉，此时读到的是 `undefined`，类型不会提醒你。断连后仍要跑的收尾逻辑（撤销 object URL 之类）要么放在 `disconnectAll()` 之前，要么自己先判空。
 
 插件实例上的 `storage` 访问器则如实标成了可选：
 
 ```diff
--readonly storage: RxdbFileStorage;
-+get storage(): RxdbFileStorage | undefined;
+-readonly storage: AiaoRxFileStorage;
++get storage(): AiaoRxFileStorage | undefined;
 ```
 
 直接持有插件实例（而不是走 `db.storage`）的代码需要补一次判空。
 
-同一个 RxDB 实例上装了两个 storage 插件实例时，后装的那个整个 `install()` 都是空操作——不再有 `#ownsStorage` 之类的记账，「谁装谁拆」由作用域保证。
+同一个 AiaoRX 实例上装了两个 storage 插件实例时，后装的那个整个 `install()` 都是空操作——不再有 `#ownsStorage` 之类的记账，「谁装谁拆」由作用域保证。
 
 ### 搜索插件不再自己发起 `connect()`
 
-`@aiao/rxdb-plugin-search` 过去在 `install()` 里自己调 `db.connect(localAdapterName)` 把连接顶起来。现在它改为声明 `inject: ['adapter:local']`，由调度器在本地适配器就绪之后再装——插件不再替你连接。
+`@aiao/rx-plugin-search` 过去在 `install()` 里自己调 `db.connect(localAdapterName)` 把连接顶起来。现在它改为声明 `inject: ['adapter:local']`，由调度器在本地适配器就绪之后再装——插件不再替你连接。
 
 ```diff
- db.use(rxDBPluginSearch);
+ db.use(aiaoRxPluginSearch);
 +await db.connect('sqlite-wasm');   // 现在必须显式连接
  await db.search('keyword');
 ```
@@ -162,7 +162,7 @@ BroadcastChannel 按纪元建立和关闭。断开连接后的草稿增删不会
 漏掉这一行的表现是：插件停在等待态，`db.search()` 抛「插件没装」，控制台上有一句
 
 ```text
-[RxDB] Plugin 'search' is not installed: unsatisfied dependencies [adapter:local]
+[AiaoRX] Plugin 'search' is not installed: unsatisfied dependencies [adapter:local]
 ```
 
 按路由懒加载的应用要把 `connect()` 放进进入搜索页的守卫里，别指望搜索插件顺带把连接带起来。

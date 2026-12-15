@@ -1,5 +1,5 @@
-import type { HistoryItem } from '@aiao/rxdb';
-import type { I18n, MessageCatalog } from '@aiao/rxdb-i18n';
+import type { HistoryItem } from '@aiao/rx';
+import type { I18n, MessageCatalog } from '@aiao/rx-i18n';
 
 export const historyZhMessages = {
   'history.open': '历史记录',

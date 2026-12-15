@@ -1,10 +1,10 @@
-import { getEntityStatus, reorderTargetForMove, RxDB, type UUID } from '@aiao/rxdb';
-// 本页的撤销/重做读 `rxdb.versionManager`，而历史子系统自 US-025 阶段 C 起住在这个插件里。
-// 本模块**不**装插件 —— 它拿的是宿主注入的 `RxDB`，装插件是宿主 `setup_rxdb_*.ts` 的活；
-// 这里只借 `declare module '@aiao/rxdb'` 的类型声明，`import type` 在 emit 时整句擦除。
-import { useAction, useFindAll } from '@aiao/rxdb-angular';
-import type {} from '@aiao/rxdb-plugin-history';
-import { Task, TaskStaticTypes } from '@aiao/rxdb-test/entities';
+import { AiaoRx, getEntityStatus, reorderTargetForMove, type UUID } from '@aiao/rx';
+// 本页的撤销/重做读 `rx.versionManager`，而历史子系统自 US-025 阶段 C 起住在这个插件里。
+// 本模块**不**装插件 —— 它拿的是宿主注入的 `AiaoRx`，装插件是宿主 `setup_rx_*.ts` 的活；
+// 这里只借 `declare module '@aiao/rx'` 的类型声明，`import type` 在 emit 时整句擦除。
+import { useAction, useFindAll } from '@aiao/rx-angular';
+import type {} from '@aiao/rx-plugin-history';
+import { Task, TaskStaticTypes } from '@aiao/rx-test/entities';
 import { FixedRowDrag, type FixedRowDragState, type FixedRowDrop, nextMacroTask } from '@aiao/utils';
 import { ScrollDispatcher, ScrollingModule } from '@angular/cdk/scrolling';
 import { AsyncPipe, isPlatformBrowser } from '@angular/common';
@@ -52,7 +52,7 @@ const ITEM_SIZE = 48;
 export class TodoPage implements OnInit, AfterViewInit {
   #todo_state_map = new Map<Task, WritableSignal<{ isEditing: boolean }>>();
   #destroyRef = inject(DestroyRef);
-  #rxdb = inject(RxDB);
+  #rx = inject(AiaoRx);
   #scrollDispatcher = inject(ScrollDispatcher);
   #loading = false;
   #hasMore = true;
@@ -68,7 +68,7 @@ export class TodoPage implements OnInit, AfterViewInit {
 
   readonly historyPresentation = inject(HISTORY_SIDEBAR_PRESENTATION);
   readonly itemSize = ITEM_SIZE;
-  readonly history = this.#rxdb.versionManager.history(Task);
+  readonly history = this.#rx.versionManager.history(Task);
 
   // 图标
   readonly Undo2 = Undo2;
@@ -226,7 +226,7 @@ export class TodoPage implements OnInit, AfterViewInit {
     this.$reorder_error.set(null);
     try {
       const target = reorderTargetForMove(ids, fromIndex, toIndex);
-      if (target) await this.#rxdb.entityManager.getRepository(Task).reorder(id, target);
+      if (target) await this.#rx.entityManager.getRepository(Task).reorder(id, target);
     } catch (error) {
       this.$reorder_error.set(error instanceof Error ? error.message : String(error));
     } finally {
@@ -280,7 +280,7 @@ export class TodoPage implements OnInit, AfterViewInit {
   async clear_completed() {
     console.time('removeMany');
     const completed_todos = this.$completed_todos();
-    await this.#rxdb.entityManager.removeMany(completed_todos);
+    await this.#rx.entityManager.removeMany(completed_todos);
     console.timeEnd('removeMany');
   }
 
@@ -292,7 +292,7 @@ export class TodoPage implements OnInit, AfterViewInit {
       todo.completed = toggle;
     }
     console.time('saveMany');
-    await this.#rxdb.entityManager.saveMany(todos);
+    await this.#rx.entityManager.saveMany(todos);
     console.timeEnd('saveMany');
   }
 
@@ -363,7 +363,7 @@ export class TodoPage implements OnInit, AfterViewInit {
       todos.push(todo);
     }
     console.time('saveMany');
-    await this.#rxdb.entityManager.saveMany(todos);
+    await this.#rx.entityManager.saveMany(todos);
     console.timeEnd('saveMany');
   }
 

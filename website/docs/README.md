@@ -1,6 +1,6 @@
 # 文档导航
 
-RxDB 为 Angular、React、Vue 提供本地数据库、响应式查询和统一实体模型。先跑通本地读写，再按应用需求加入 UI、国际化、看板与协作能力。
+AiaoRX 为 Angular、React、Vue 提供本地数据库、响应式查询和统一实体模型。先跑通本地读写，再按应用需求加入 UI、国际化、看板与协作能力。
 
 - [快速开始](./getting-started/README.md)：模型、数据库、读写与 UI 绑定的最小链路。
 - [能力与示例](./getting-started/capabilities.md)：当前 main 的功能边界与各应用启动命令。

@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/nx/schemas/project-schema.json",
   "// implicitDependencies": "headless-consumer 读这四个包的构建产物，根 package.json 却不依赖它们：缺了这条边，只改模型包的 PR 不会让根项目进 affected，CI extras 也就不跑这道门禁。target 的 inputs 只管缓存哈希，不参与 affected 判定。",
-  "implicitDependencies": ["rxdb-model", "rxdb-model-angular", "rxdb-model-react", "rxdb-model-vue"],
+  "implicitDependencies": ["rx-model", "rx-model-angular", "rx-model-react", "rx-model-vue"],
   "name": "@aiao/source",
   "targets": {
     "local-registry": {
@@ -40,19 +40,26 @@
         "command": "node scripts/audit/package-graph.mjs --check"
       }
     },
+    "audit-persisted-identifiers": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "node scripts/audit/persisted-identifiers.mjs --check"
+      }
+    },
     "ai-example": {
       "executor": "nx:run-commands",
       "cache": true,
       "inputs": [
         "{workspaceRoot}/scripts/audit/ai-*.mjs",
         "{workspaceRoot}/scripts/examples/ai-local/**/*",
-        "{workspaceRoot}/packages/rxdb-adapter-*/src/**/*",
+        "{workspaceRoot}/packages/rx-adapter-*/src/**/*",
         "^production"
       ],
       "dependsOn": [
         {
           "target": "build",
-          "projects": ["rxdb", "rxdb-adapter-pglite", "rxdb-plugin-history"]
+          "projects": ["rx", "rx-adapter-pglite", "rx-plugin-history"]
         }
       ],
       "options": {
@@ -76,31 +83,31 @@
           "target": "build",
           "projects": [
             "utils",
-            "rxdb",
-            "rxdb-adapter-sqlite-core",
-            "rxdb-adapter-encrypted",
-            "rxdb-adapter-http",
-            "rxdb-plugin-history",
-            "rxdb-plugin-querycache",
-            "rxdb-plugin-sync",
-            "rxdb-client-generator",
-            "rxdb-plugin-graph",
-            "rxdb-angular",
-            "rxdb-react",
-            "rxdb-vue",
-            "rxdb-adapter-pglite",
-            "rxdb-adapter-sqlite-wasm",
-            "rxdb-plugin-replay",
-            "rxdb-plugin-search",
-            "rxdb-plugin-board",
-            "rxdb-plugin-board-angular",
-            "rxdb-plugin-board-react",
-            "rxdb-plugin-board-vue",
-            "rxdb-i18n",
-            "rxdb-admin",
-            "rxdb-admin-angular",
-            "rxdb-admin-react",
-            "rxdb-admin-vue"
+            "rx",
+            "rx-adapter-sqlite-core",
+            "rx-adapter-encrypted",
+            "rx-adapter-http",
+            "rx-plugin-history",
+            "rx-plugin-querycache",
+            "rx-plugin-sync",
+            "rx-client-generator",
+            "rx-plugin-graph",
+            "rx-angular",
+            "rx-react",
+            "rx-vue",
+            "rx-adapter-pglite",
+            "rx-adapter-sqlite-wasm",
+            "rx-plugin-replay",
+            "rx-plugin-search",
+            "rx-plugin-board",
+            "rx-plugin-board-angular",
+            "rx-plugin-board-react",
+            "rx-plugin-board-vue",
+            "rx-i18n",
+            "rx-admin",
+            "rx-admin-angular",
+            "rx-admin-react",
+            "rx-admin-vue"
           ]
         }
       ],
@@ -116,7 +123,7 @@
       "dependsOn": [
         {
           "target": "build",
-          "projects": ["rxdb-model", "rxdb-model-angular", "rxdb-model-react", "rxdb-model-vue"]
+          "projects": ["rx-model", "rx-model-angular", "rx-model-react", "rx-model-vue"]
         }
       ],
       "options": {
@@ -165,12 +172,12 @@
       "inputs": [
         "{workspaceRoot}/scripts/audit/i18n-catalogs.mjs",
         "{workspaceRoot}/modules/demo-i18n/*.ts",
-        "{workspaceRoot}/packages/rxdb-admin/src/i18n/**/*",
-        "{workspaceRoot}/packages/rxdb-model/src/messages.ts",
-        "{workspaceRoot}/apps/rxdb-admin-template-*/src/app/i18n/**/*",
+        "{workspaceRoot}/packages/rx-admin/src/i18n/**/*",
+        "{workspaceRoot}/packages/rx-model/src/messages.ts",
+        "{workspaceRoot}/rx-admin-template/apps/*/src/app/i18n/**/*",
         "{workspaceRoot}/benchmarks/src/i18n/messages.ts",
-        "{workspaceRoot}/modules/rxdb-devtools-panel/src/i18n/messages.ts",
-        "{workspaceRoot}/packages/rxdb-plugin-board/src/i18n/messages.ts"
+        "{workspaceRoot}/modules/rx-devtools-panel/src/i18n/messages.ts",
+        "{workspaceRoot}/packages/rx-plugin-board/src/i18n/messages.ts"
       ],
       "options": {
         "command": "node scripts/audit/i18n-catalogs.mjs"

@@ -1,0 +1,38 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "rx-plugin-search",
+  "tags": ["js-lib"],
+  "targets": {
+    "typecheck": {
+      "dependsOn": ["build", "^typecheck"]
+    },
+    "coverage": {
+      "executor": "nx:run-commands",
+      "outputs": ["{workspaceRoot}/coverage/packages/rx-plugin-search"],
+      "options": {
+        "cwd": "packages/rx-plugin-search",
+        "command": "vitest run --coverage",
+        "env": {
+          "VITEST_BROWSER": "false"
+        }
+      },
+      "metadata": {
+        "description": "Run Node tests with coverage before the browser coverage merge."
+      }
+    },
+    "test-browser": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build", "coverage"],
+      "options": {
+        "cwd": "packages/rx-plugin-search",
+        "command": "vitest run --coverage && node ../../scripts/merge-vitest-reports.mjs --node=../../coverage/packages/rx-plugin-search --browser=../../coverage/packages/rx-plugin-search-browser --output=../../coverage/packages/rx-plugin-search",
+        "env": {
+          "VITEST_BROWSER": "true"
+        }
+      },
+      "metadata": {
+        "description": "Run the browser (real chromium) vitest project. Gated by VITEST_BROWSER=true in vite.config.mts; without this target these specs never run in CI."
+      }
+    }
+  }
+}

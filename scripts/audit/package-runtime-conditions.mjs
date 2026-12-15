@@ -42,7 +42,7 @@ const isNonExecutable = target => /\.[cm]?tsx?$/.test(target);
  * 写法（以及 `{"types": {"import": "./index.d.ts"}}`）全判成死链。
  *
  * @param {object} packageJson 已解析的 package.json
- * @returns {string[]} 形如 `['@aiao/rxdb-foo:. > node -> ./src/index.ts']`，无违规时为空数组
+ * @returns {string[]} 形如 `['/rx-foo:. > node -> ./src/index.ts']`，无违规时为空数组
  */
 export function findNonExecutableConditions(packageJson) {
   const offenders = [];

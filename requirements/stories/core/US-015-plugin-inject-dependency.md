@@ -43,7 +43,7 @@ INV-1～INV-7 与 D1～D5 对两个阶段同时生效，是本故事的唯一真
 
 ## 作为/我想要/以便
 
-**作为** rxdb 插件的作者
+**作为** AiaoRX 插件的作者
 **我想要** 声明「我需要什么才能工作」，由宿主决定何时安装我、何时释放我
 **以便** 我不必自己写一套「等依赖 → 判断有没有被中途拆掉 → 记录失败态以便重试」的状态机
 
@@ -55,43 +55,43 @@ INV-1～INV-7 与 D1～D5 对两个阶段同时生效，是本故事的唯一真
 
 ### 证据一：search 插件的等待链
 
-- 构造期用 [`resolveSearchBackend`](../../../packages/rxdb-plugin-search/src/backend/backend-registry.ts) 把
+- 构造期用 [`resolveSearchBackend`](../../../packages/rx-plugin-search/src/backend/backend-registry.ts) 把
   `config.sync.local.adapter` 解析成后端，解析不出来直接抛（不挂 `.search`、不返回降级 handle）
 - 旧实现的安装期自等待——`adapterConnected$(localAdapterName)` + 从 `localAdapter$` 取实例——已随阶段 A
   换成 `inject: ['adapter:local']` 与纪元调度器，插件不再自己等依赖
-  （替换关系见 [`#runInstall()`](../../../packages/rxdb-plugin-search/src/plugin.ts) 的 TSDoc）
-- [`install()`](../../../packages/rxdb-plugin-search/src/plugin.ts) 同步挂完事件通道后
+  （替换关系见 [`#runInstall()`](../../../packages/rx-plugin-search/src/plugin.ts) 的 TSDoc）
+- [`install()`](../../../packages/rx-plugin-search/src/plugin.ts) 同步挂完事件通道后
   **返回包住 `#runInstall()` 的 Promise**，因此 `connect()` 确实会等到 FTS 建完。
   真正避开死锁的不是「转入后台」，而是下一条的 `bootstrapTransaction`。改写时见 D2 附
-- [`#runInstall()`](../../../packages/rxdb-plugin-search/src/plugin.ts) 的 TSDoc 保留了历史死锁形状：
+- [`#runInstall()`](../../../packages/rx-plugin-search/src/plugin.ts) 的 TSDoc 保留了历史死锁形状：
   `adapter.rawQuery` / `repo.find` 会回到 `ready()`，而 `connect()` 正在等待插件安装；当前实现用
   `bootstrapTransaction` 绕开该环，阶段 A 不得把这条用户可见时序改成后台未等待
 - 旧实现用 `SearchPluginPhase` 五态枚举表达安装态，已随阶段 A 删除：`installing` / `failed` 由宿主调度器
-  记账，`destroyed` 由 `scope.state` 表达；[`ready`](../../../packages/rxdb-plugin-search/src/plugin.ts)
+  记账，`destroyed` 由 `scope.state` 表达；[`ready`](../../../packages/rx-plugin-search/src/plugin.ts)
   仍把这套内部状态翻译给使用者
 
 整条链上没有一处是搜索业务——全部是「等一个依赖，同时不要把宿主等死」。这正是宿主该负责的调度。
 
 ### 证据二：`plugin.name` 从未被当作索引
 
-`#plugin_map` 是 `Map<Plugin, IRxDBPlugin>`（[`RxDB`](../../../packages/rxdb/src/RxDB.ts)），键是**工厂函数**。
+`#plugin_map` 是 `Map<Plugin, IAiaoRxPlugin>`（[`AiaoRx`](../../../packages/rx/src/AiaoRx.ts)），键是**工厂函数**。
 `plugin.name` 全文只出现在 `console.error` 的模板串里——`#install_one_plugin`、
 `#track_plugin_install`、`#destroy_plugin` 三条路径的报错处
-（实现在 [rxdb.plugin-lifecycle.ts](../../../packages/rxdb/src/rxdb.plugin-lifecycle.ts) 的
-`trackPluginInstall` / `discardPluginScope` / `destroyPlugin`，RxDB.ts 里只剩薄委托）——阶段 A 之前**从来没有被当作索引用过**。
+（实现在 [rx.plugin-lifecycle.ts](../../../packages/rx/src/rx.plugin-lifecycle.ts) 的
+`trackPluginInstall` / `discardPluginScope` / `destroyPlugin`，AiaoRx.ts 里只剩薄委托）——阶段 A 之前**从来没有被当作索引用过**。
 后果是 search 的工厂只能自己探测宿主实例上的自有属性来判断「我是不是已经装过了」。
 按名字声明依赖要的正是这个索引：
-阶段 B 的 `RxDB.#plugin_by_name` 与 `getPlugins(name)` 补上它，
-[`rxDBPluginSearch`](../../../packages/rxdb-plugin-search/src/plugin.ts) 工厂改用 `db.getPlugins('search')` 自检
+阶段 B 的 `AiaoRx.#plugin_by_name` 与 `getPlugins(name)` 补上它，
+[`aiaoRxPluginSearch`](../../../packages/rx-plugin-search/src/plugin.ts) 工厂改用 `db.getPlugins('search')` 自检
 （不匹配时抛 `already installed with an incompatible instance`），裁决规则见 D4，验收见 AC#17。
 
 ### 证据三：部分断连已有信号，但没有依赖释放
 
-`#shutdown()` 只在**最后一个**已连接适配器断开时触发——见 `RxDB.disconnect(adapterName)`
-（[`disconnect()`](../../../packages/rxdb/src/RxDB.ts)）。本地 + 远端都连着、只断远端时，
+`#shutdown()` 只在**最后一个**已连接适配器断开时触发——见 `AiaoRx.disconnect(adapterName)`
+（[`disconnect()`](../../../packages/rx/src/AiaoRx.ts)）。本地 + 远端都连着、只断远端时，
 `adapterConnected$('remote')` 变为 `false`，调度器 reconcile 释放依赖远端的插件，其余插件不受影响。
 
-[`connected$`](../../../packages/rxdb/src/RxDB.ts) 是聚合 `boolean`，只回答「**有没有**适配器连着」；
+[`connected$`](../../../packages/rx/src/AiaoRx.ts) 是聚合 `boolean`，只回答「**有没有**适配器连着」；
 依赖调度消费的是按名信号，并为依赖插件维护作用域和 adapter epoch。
 
 ## 核心不变式（INV）
@@ -108,10 +108,10 @@ INV-1～INV-7 与 D1～D5 对两个阶段同时生效，是本故事的唯一真
 一次依赖变化，否则依赖它的插件会继续挂在已断开的旧实例上。
 
 **INV-4 宿主只 `await` 已经启动的安装。** 依赖未满足的插件**不得**进入调度器的已启动安装集合（`PluginDependencyScheduler.startedInstalls()`）。
-这是死锁安全底线：`connect()` 会经 `RxDB.#await_plugin_installs()` `await` 全部在册安装
-（[`#await_plugin_installs()`](../../../packages/rxdb/src/RxDB.ts)），
+这是死锁安全底线：`connect()` 会经 `AiaoRx.#await_plugin_installs()` `await` 全部在册安装
+（[`#await_plugin_installs()`](../../../packages/rx/src/AiaoRx.ts)），
 一旦「安装」变成「等依赖」而依赖恰好由 `connect()` 自己提供，就会等成死锁——search 已经踩过一次
-（[`#runInstall()`](../../../packages/rxdb-plugin-search/src/plugin.ts)），代价是整个后台安装路径。
+（[`#runInstall()`](../../../packages/rx-plugin-search/src/plugin.ts)），代价是整个后台安装路径。
 新调度必须在**结构上**排除这种可能，而不是靠调用方小心。
 
 **INV-5 未满足不静默。** 插件因依赖未满足而未安装时，必须有一次 `console.warn` 说明缺了什么。
@@ -120,7 +120,7 @@ INV-1～INV-7 与 D1～D5 对两个阶段同时生效，是本故事的唯一真
 **INV-6 失败不自动重试。** 安装失败只在**依赖纪元变化**时重来，不引入定时器与退避语义（D5）。
 
 **INV-7 释放先于依赖失效。** 依赖即将消失时，必须先释放依赖方的作用域，再让依赖本身失效。
-[`disconnect()`](../../../packages/rxdb/src/RxDB.ts) 就是这个顺序（`#shutdown()` 先跑，`adapter.disconnect()` 后跑），
+[`disconnect()`](../../../packages/rx/src/AiaoRx.ts) 就是这个顺序（`#shutdown()` 先跑，`adapter.disconnect()` 后跑），
 调度必须保持它——反过来会让 disposer 跑在一个已经断开的适配器上。
 
 ## 插件激活状态机
@@ -164,7 +164,7 @@ INV-1～INV-7 与 D1～D5 对两个阶段同时生效，是本故事的唯一真
 ## 调度器采用目标纪元，不照搬 Cordis Fiber
 
 Cordis `Fiber._setEpoch()` / `_reload()` / `_unload()` 的可迁移部分是“最新目标最终胜出”的单飞算法，不是它的
-`Context` 或完整宿主模型。RxDB 调度器必须冻结以下行为：
+`Context` 或完整宿主模型。AiaoRX 调度器必须冻结以下行为：
 
 - 每个插件维护一个由依赖实例身份组成的 `targetEpoch`，同一时间最多一个 `install` 或 scope dispose 过渡；
 - 依赖在 `install()` 未 settle 时消失：等待该 install settle，释放已经登记的 scope，丢弃该 epoch 的成功结果，不能短暂标记
@@ -201,7 +201,7 @@ Cordis `Fiber._setEpoch()` / `_reload()` / `_unload()` 的可迁移部分是“�
    只有它进入或离开 `active` 才触发。
 
 事件注册沿用 Epic 008 的账本收敛方向：通过 `scope.acquire(() => { add; return () => remove; })` 登记撤销，
-`RxDB.addEventListener()` 与 `@aiao/utils` 的 `EventDispatcher.addEventListener()` 保持返回 `void`
+`AiaoRx.addEventListener()` 与 `@aiao/utils` 的 `EventDispatcher.addEventListener()` 保持返回 `void`
 （epic-008 已否决改签名），重复 listener 继续保持 `Set` 的单条目语义；`removeEventListener()` 照旧可用。
 不得引入 Cordis `Context`、Proxy trace、全局 Registry、thenable Fiber 或 HMR。
 
@@ -218,7 +218,7 @@ Cordis `Fiber._setEpoch()` / `_reload()` / `_unload()` 的可迁移部分是“�
 推荐取值：
 
 ```ts
-export type RxDBPluginDependency = 'adapter:local' | 'adapter:remote' | `plugin:${Uncapitalize<string>}`;
+export type AiaoRxPluginDependency = 'adapter:local' | 'adapter:remote' | `plugin:${Uncapitalize<string>}`;
 ```
 
 用 `tsc --strict` 实测过的性质（对应阶段 B 的契约测试）：
@@ -244,9 +244,9 @@ export type RxDBPluginDependency = 'adapter:local' | 'adapter:remote' | `plugin:
 这条是本 Epic 最容易写错的一处，必须固定。
 
 **`localAdapter$` 发出实例 ≠ 适配器可用。** 该 Observable 的
-`switchMap` 只调用 [`getAdapter()`](../../../packages/rxdb/src/RxDB.ts)，
+`switchMap` 只调用 [`getAdapter()`](../../../packages/rx/src/AiaoRx.ts)，
 而 `getAdapter()` 只跑工厂、把实例塞进 `#adapter_map`，**不调用 `connect()`、不建表、不跑迁移**。
-代码库自己在 [`#connected_adapters`](../../../packages/rxdb/src/RxDB.ts) 的 `@remarks` 里写明了这件事：
+代码库自己在 [`#connected_adapters`](../../../packages/rx/src/AiaoRx.ts) 的 `@remarks` 里写明了这件事：
 「`localAdapter$` / `remoteAdapter$` 的订阅会经 `getAdapter` 把从未 `connect()` 的适配器也塞进去」。
 
 真正的就绪点在 `connect()` 里，是这条链**全部**跑完之后：
@@ -265,8 +265,8 @@ adapter.connect()
 | 以 `connected$` 为真为就绪          | 它是全局布尔，「远端连着、本地没连」时对 `adapter:local` 给出**假的**就绪 | ❌              |
 | 以 `#connected_adapters` 含该名为准 | 已由 `adapterConnected$(adapterName)` 分发；阶段 A 需要消费并绑定 epoch   | ✅ **现有实现** |
 
-`connect()` 里 [`#set_adapter_connected()`](../../../packages/rxdb/src/RxDB.ts) 先置位、
-[`#await_plugin_installs()`](../../../packages/rxdb/src/RxDB.ts) 后 await——**就绪信号先于插件安装等待点发生**，
+`connect()` 里 [`#set_adapter_connected()`](../../../packages/rx/src/AiaoRx.ts) 先置位、
+[`#await_plugin_installs()`](../../../packages/rx/src/AiaoRx.ts) 后 await——**就绪信号先于插件安装等待点发生**，
 所以这个判据不会引入新的死锁窗口（INV-4 依然成立）。
 
 宿主调度把「按名的 `adapterConnected$` 就绪」与「取调度器为本纪元绑定的实例」放进同一个依赖 epoch，
@@ -275,12 +275,12 @@ adapter.connect()
 #### D2 附 — `install()` 内允许调用什么（阶段 A 的硬约束）
 
 改写 search 的等待链时**不得**顺手把 FTS DDL 挪出 `install()` 返回的 Promise。
-[`install()`](../../../packages/rxdb-plugin-search/src/plugin.ts) 返回的 Promise 包含
+[`install()`](../../../packages/rx-plugin-search/src/plugin.ts) 返回的 Promise 包含
 `#runInstall()`，而 `connect()` 会 `await` 它——**`await db.connect()` 返回即 FTS 可用是用户可见保证**，
 把它挪到连接 Promise 之外是行为回退，不是重构。
 
 约束因此是：`install()` 内只允许走
-[`bootstrapTransaction` / `rawQuery`](../../../packages/rxdb-plugin-search/src/plugin.ts)
+[`bootstrapTransaction` / `rawQuery`](../../../packages/rx-plugin-search/src/plugin.ts)
 这条不回头等 `connect()` 的路径，**不改对外时序**。原因写在源码注释里：`repo.find()` /
 `adapter.rawQuery()` 都会先 `ready()`，而 `ready()` 又等 `connect()`——等于等自己。
 「另开一个不进 `#await_plugin_installs()` 的慢路径钩子」这一方案已被否决：它要绕开的那个环不存在
@@ -300,7 +300,7 @@ adapter.connect()
 
 ### D4 — 插件重名怎么裁决
 
-[`use()`](../../../packages/rxdb/src/RxDB.ts) 按**工厂函数身份**去重，
+[`use()`](../../../packages/rx/src/AiaoRx.ts) 按**工厂函数身份**去重，
 两个不同工厂声明同一个 `name` 会双双装上；宿主对重名 `console.warn`（`#index_plugin_name`）。按名字 inject 就必须解决这个歧义。
 
 | 方案                                      | 主要风险                                                                        | 结论        |
@@ -336,14 +336,14 @@ adapter.connect()
 ### Out of Scope
 
 - **依赖注入容器 / `provide()` 式动态服务注册表**——epic-008 明确的非目标
-- **任意字符串依赖键**。扩大 `RxDBPluginDependency` 取值必须另起故事并说明理由（INV-1）
-- **`RxDB.#shutdown()` 里手工复位的收敛**——原归 `US-016`，该故事已
+- **任意字符串依赖键**。扩大 `AiaoRxPluginDependency` 取值必须另起故事并说明理由（INV-1）
+- **`AiaoRx.#shutdown()` 里手工复位的收敛**——原归 `US-016`，该故事已
   [移出 epic-008 承诺范围](../../epics/epic-008-lifecycle-scope.md)：这 8 处是**状态复位**不是资源释放，
   作用域原语按定义碰不到，今天没有归属故事
-- **拆卸错误在 `RxDB` 边界的出口**——与 [US-014 D5](./US-014-plugin-scope-contract.md) 保持一致，仍为 `console.error`
+- **拆卸错误在 `AiaoRx` 边界的出口**——与 [US-014 D5](./US-014-plugin-scope-contract.md) 保持一致，仍为 `console.error`
 - **workspace 的 `#installPromise` / `#installFailed`**：它等的是 IndexedDB 恢复
-  （[RxDBPluginWorkspace.ts](../../../packages/rxdb-plugin-workspace/src/RxDBPluginWorkspace.ts) 的 `#installPromise` / `#installFailed`），
-  **不是 rxdb 侧的依赖**，`inject` 帮不上忙。两个阶段都不动它
+  （[AiaoRxPluginWorkspace.ts](../../../packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts) 的 `#installPromise` / `#installFailed`），
+  **不是 AiaoRX 侧的依赖**，`inject` 帮不上忙。两个阶段都不动它
 - **三框架绑定接入**——原归 `US-017`，已移出 epic-008 承诺范围（三端各自的原生作用域
   `DestroyRef` / `useEffect` cleanup / `onScopeDispose` 已在用），解锁条件见 Epic
 
@@ -351,13 +351,13 @@ adapter.connect()
 
 ```ts
 /** 插件可声明的依赖，封闭取值：内置资源 + 已安装（`active`）插件名。 */
-export type RxDBPluginDependency = 'adapter:local' | 'adapter:remote' | `plugin:${Uncapitalize<string>}`;
+export type AiaoRxPluginDependency = 'adapter:local' | 'adapter:remote' | `plugin:${Uncapitalize<string>}`;
 
-export interface IRxDBPlugin {
+export interface IAiaoRxPlugin {
   name: Uncapitalize<string>;
   readonly lifecycle?: 'scoped';
   /** 依赖全部就绪后才会安装；任一依赖的纪元变化时作用域被释放。就绪判据见 US-015 的 D2 / D3。 */
-  readonly inject?: readonly RxDBPluginDependency[];
+  readonly inject?: readonly AiaoRxPluginDependency[];
   install(scope: LifecycleScope): void | Promise<void>;
   /** @deprecated 见 US-014 */
   destroy?(): void | Promise<void>;
@@ -372,7 +372,7 @@ readonly inject = ['adapter:local'] as const;
 async install(scope: LifecycleScope) {
   // 到这里 adapter:local 一定已就绪（引导链跑完，见 D2）：不再需要 adapterConnected$ 等待、
   // 不再需要 phase 机。install() 内仍只走 bootstrapTransaction / rawQuery，对外时序不变
-  const adapter = this.rxdb.localAdapterSync;
+  const adapter = this.rx.localAdapterSync;
   scope.acquire(() => bindEntityEvents(adapter), 'search:entityEvents');
   await this.#runInstall(scope, adapter);
 }
@@ -382,57 +382,57 @@ async install(scope: LifecycleScope) {
 
 ### 阶段 A — 适配器依赖与纪元调度（AC#1～12）
 
-| #   | 前置条件                                                 | 操作                                                       | 预期结果                                                                                                                                                                                                                                                                                                                       | 状态 |
-| --- | -------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- |
-| 1   | 插件声明 `inject: ['adapter:local']`，尚未 `connect()`   | `init()`                                                   | 该插件**不安装**，不产生作用域，不报错；不声明 `inject` 的插件照常立即安装                                                                                                                                                                                                                                                     | ✅   |
-| 2   | 同上                                                     | `connect('local')`                                         | 引导链（迁移、建表、索引 reconcile）全部跑完后该插件才安装（D2），拿到新的子作用域；安装完成早于 `connect()` resolve                                                                                                                                                                                                           | ✅   |
-| 3   | 插件声明 `inject: ['adapter:remote']`，只连本地          | `connect('local')`                                         | `connect()` **正常 resolve，不挂起**——`#await_plugin_installs()` 只等已经开始的安装（INV-4，防的正是 [`#runInstall()`](../../../packages/rxdb-plugin-search/src/plugin.ts) 记录的自等死锁）                                                                                                                                    | ✅   |
-| 4   | 本地 + 远端均已连接，某插件 `inject: ['adapter:remote']` | `disconnect('remote')`（本地仍连着，不触发 `#shutdown()`） | 该插件的作用域被释放；其余插件不受影响；实例本身保留在 `#plugin_map` 中；释放完成早于 `adapter.disconnect()`（INV-7）                                                                                                                                                                                                          | ✅   |
-| 5   | 承接 AC#4                                                | 重新 `connect('remote')`                                   | 该插件重新安装，拿到**全新**作用域；不出现双份注册与重复监听                                                                                                                                                                                                                                                                   | ✅   |
-| 6   | 适配器被替换为**同名新实例**，中途从未变为空             | 观察依赖方                                                 | 调度器按实例引用身份识别为一次纪元变化（INV-3），释放旧作用域并以新实例重装；只看名字或布尔位的实现会漏掉这一条                                                                                                                                                                                                                | ✅   |
-| 7   | 插件 `install()` 挂起期间依赖被断开（并发测试 1）        | 等 `install()` settle                                      | 已登记的 scope 恰好释放一次；插件**不进入 `active`**；该纪元的成功结果被丢弃                                                                                                                                                                                                                                                   | ✅   |
-| 8   | `disposing` 期间依赖以新实例回来（并发测试 2）           | 观察调度                                                   | 旧 dispose 只执行一次，直接 reconcile 到最新 `targetEpoch`，不启动中间纪元，只安装新实例                                                                                                                                                                                                                                       | ✅   |
-| 9   | 某插件的延迟安装抛错（并发测试 3）                       | 依赖不变时观察；再断开并重连                               | 失败绑定当时的依赖 epoch，作用域被释放，同纪元内**不自动重试**（INV-6 / D5）；纪元变化后**恰好**重试一次                                                                                                                                                                                                                       | ✅   |
-| 10  | 同一插件重复 `disconnect` / `connect`（并发测试 4）      | 观察事件注册与 disposer                                    | 不重复注册事件（`Set` 单条目语义）；scope disposer 逆序、幂等、异步释放                                                                                                                                                                                                                                                        | ✅   |
-| 11  | 插件 `inject: ['adapter:remote']`，远端永不连接          | `init()` + `connect('local')`                              | 该插件不安装；`connect()` 正常 resolve；`console.warn` **一次**说明「因依赖未满足而未安装」并列出缺失项；**不静默**（INV-5）                                                                                                                                                                                                   | ✅   |
-| 12  | search 已迁移到 `inject: ['adapter:local']`              | 全量回归                                                   | [`search.ready`](../../../packages/rxdb-plugin-search/src/plugin.ts) 按连接纪元一格的 deferred 口径：`connect()` 之前与安装期间 **pending**，成功 resolve、失败 reject 原始错误、纪元被释放后 reject `destroyed`；`await db.connect()` 返回即 FTS 可用（D2 附）；`SearchPluginPhase` 的 `installing` / `failed` 由宿主调度取代 | ✅   |
+| #   | 前置条件                                                 | 操作                                                       | 预期结果                                                                                                                                                                                                                                                                                                                     | 状态 |
+| --- | -------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 1   | 插件声明 `inject: ['adapter:local']`，尚未 `connect()`   | `init()`                                                   | 该插件**不安装**，不产生作用域，不报错；不声明 `inject` 的插件照常立即安装                                                                                                                                                                                                                                                   | ✅   |
+| 2   | 同上                                                     | `connect('local')`                                         | 引导链（迁移、建表、索引 reconcile）全部跑完后该插件才安装（D2），拿到新的子作用域；安装完成早于 `connect()` resolve                                                                                                                                                                                                         | ✅   |
+| 3   | 插件声明 `inject: ['adapter:remote']`，只连本地          | `connect('local')`                                         | `connect()` **正常 resolve，不挂起**——`#await_plugin_installs()` 只等已经开始的安装（INV-4，防的正是 [`#runInstall()`](../../../packages/rx-plugin-search/src/plugin.ts) 记录的自等死锁）                                                                                                                                    | ✅   |
+| 4   | 本地 + 远端均已连接，某插件 `inject: ['adapter:remote']` | `disconnect('remote')`（本地仍连着，不触发 `#shutdown()`） | 该插件的作用域被释放；其余插件不受影响；实例本身保留在 `#plugin_map` 中；释放完成早于 `adapter.disconnect()`（INV-7）                                                                                                                                                                                                        | ✅   |
+| 5   | 承接 AC#4                                                | 重新 `connect('remote')`                                   | 该插件重新安装，拿到**全新**作用域；不出现双份注册与重复监听                                                                                                                                                                                                                                                                 | ✅   |
+| 6   | 适配器被替换为**同名新实例**，中途从未变为空             | 观察依赖方                                                 | 调度器按实例引用身份识别为一次纪元变化（INV-3），释放旧作用域并以新实例重装；只看名字或布尔位的实现会漏掉这一条                                                                                                                                                                                                              | ✅   |
+| 7   | 插件 `install()` 挂起期间依赖被断开（并发测试 1）        | 等 `install()` settle                                      | 已登记的 scope 恰好释放一次；插件**不进入 `active`**；该纪元的成功结果被丢弃                                                                                                                                                                                                                                                 | ✅   |
+| 8   | `disposing` 期间依赖以新实例回来（并发测试 2）           | 观察调度                                                   | 旧 dispose 只执行一次，直接 reconcile 到最新 `targetEpoch`，不启动中间纪元，只安装新实例                                                                                                                                                                                                                                     | ✅   |
+| 9   | 某插件的延迟安装抛错（并发测试 3）                       | 依赖不变时观察；再断开并重连                               | 失败绑定当时的依赖 epoch，作用域被释放，同纪元内**不自动重试**（INV-6 / D5）；纪元变化后**恰好**重试一次                                                                                                                                                                                                                     | ✅   |
+| 10  | 同一插件重复 `disconnect` / `connect`（并发测试 4）      | 观察事件注册与 disposer                                    | 不重复注册事件（`Set` 单条目语义）；scope disposer 逆序、幂等、异步释放                                                                                                                                                                                                                                                      | ✅   |
+| 11  | 插件 `inject: ['adapter:remote']`，远端永不连接          | `init()` + `connect('local')`                              | 该插件不安装；`connect()` 正常 resolve；`console.warn` **一次**说明「因依赖未满足而未安装」并列出缺失项；**不静默**（INV-5）                                                                                                                                                                                                 | ✅   |
+| 12  | search 已迁移到 `inject: ['adapter:local']`              | 全量回归                                                   | [`search.ready`](../../../packages/rx-plugin-search/src/plugin.ts) 按连接纪元一格的 deferred 口径：`connect()` 之前与安装期间 **pending**，成功 resolve、失败 reject 原始错误、纪元被释放后 reject `destroyed`；`await db.connect()` 返回即 FTS 可用（D2 附）；`SearchPluginPhase` 的 `installing` / `failed` 由宿主调度取代 | ✅   |
 
 > **AC#12 的可观察行为变化**（`search.ready` 改为连接纪元 deferred）已写入
 > [插件作用域契约迁移](../../../website/docs/migration/plugin-scope.md)。
 
 ### 阶段 B — 插件间依赖图（AC#13～17；AC#18 已随阶段 A 交付）
 
-| #   | 前置条件                                           | 操作                                                   | 预期结果                                                                                                                                                                                                                                            | 状态 |
-| --- | -------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 13  | 插件 B `inject: ['plugin:search']`                 | `init()` + `connect()`                                 | 安装顺序为 search → B，且只有 search 处于 `active` 时 B 才开始安装（D3）；释放顺序为 B → search（逆拓扑），优先于 US-014 的逆插入序                                                                                                                 | ✅   |
-| 14  | 两个不同工厂都声明 `name = 'search'`               | 均 `use()`，且有第三方插件 `inject: ['plugin:search']` | 按 D4 裁决：重名本身只 `console.warn`；**只有当该名字被 inject 时**才抛出「依赖歧义」错误，错误信息列出全部候选                                                                                                                                     | ✅   |
-| 15  | 插件声明 `inject: ['plugin:nonexistent']`          | `init()` + `connect()`                                 | 该插件不安装；`connect()` 正常 resolve；`console.warn` 一次列出缺失项（INV-5）                                                                                                                                                                      | ✅   |
-| 16  | A `inject: ['plugin:b']`、B `inject: ['plugin:a']` | `init()`                                               | 在**安装规划阶段**抛出环检测错误，信息给出完整环路径（`a → b → a`）；不进入半装状态，不等到运行时死锁才发现                                                                                                                                         | ✅   |
-| 17  | 宿主已建立 `#plugin_by_name` 索引                  | 检查索引结构与 search 工厂                             | 索引为 `Map<string, IRxDBPlugin[]>`（存数组，重名不丢信息，D4 的歧义错误才能列出全部候选）；search 的 [`rxDBPluginSearch`](../../../packages/rxdb-plugin-search/src/plugin.ts) 工厂的自有属性探测改用宿主索引，`incompatible instance` 分支行为不变 | ✅   |
-| 18  | `RxDBPluginDependency` 完整取值                    | 跑契约测试                                             | D1 表中六种写法的编译期结果逐条成立，尤其 `'search'` 裸名与 `'plugin:Search'` 大写开头**编译失败**                                                                                                                                                  | ✅   |
+| #   | 前置条件                                           | 操作                                                   | 预期结果                                                                                                                                                                                                                                              | 状态 |
+| --- | -------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 13  | 插件 B `inject: ['plugin:search']`                 | `init()` + `connect()`                                 | 安装顺序为 search → B，且只有 search 处于 `active` 时 B 才开始安装（D3）；释放顺序为 B → search（逆拓扑），优先于 US-014 的逆插入序                                                                                                                   | ✅   |
+| 14  | 两个不同工厂都声明 `name = 'search'`               | 均 `use()`，且有第三方插件 `inject: ['plugin:search']` | 按 D4 裁决：重名本身只 `console.warn`；**只有当该名字被 inject 时**才抛出「依赖歧义」错误，错误信息列出全部候选                                                                                                                                       | ✅   |
+| 15  | 插件声明 `inject: ['plugin:nonexistent']`          | `init()` + `connect()`                                 | 该插件不安装；`connect()` 正常 resolve；`console.warn` 一次列出缺失项（INV-5）                                                                                                                                                                        | ✅   |
+| 16  | A `inject: ['plugin:b']`、B `inject: ['plugin:a']` | `init()`                                               | 在**安装规划阶段**抛出环检测错误，信息给出完整环路径（`a → b → a`）；不进入半装状态，不等到运行时死锁才发现                                                                                                                                           | ✅   |
+| 17  | 宿主已建立 `#plugin_by_name` 索引                  | 检查索引结构与 search 工厂                             | 索引为 `Map<string, IAiaoRxPlugin[]>`（存数组，重名不丢信息，D4 的歧义错误才能列出全部候选）；search 的 [`aiaoRxPluginSearch`](../../../packages/rx-plugin-search/src/plugin.ts) 工厂的自有属性探测改用宿主索引，`incompatible instance` 分支行为不变 | ✅   |
+| 18  | `AiaoRxPluginDependency` 完整取值                  | 跑契约测试                                             | D1 表中六种写法的编译期结果逐条成立，尤其 `'search'` 裸名与 `'plugin:Search'` 大写开头**编译失败**                                                                                                                                                    | ✅   |
 
-> **AC#18 已在阶段 A 交付**：`RxDBPluginDependency` 的封闭取值是阶段 A 的契约前提，`plugin:*` 分支
+> **AC#18 已在阶段 A 交付**：`AiaoRxPluginDependency` 的封闭取值是阶段 A 的契约前提，`plugin:*` 分支
 > 在类型层同期落地（解析仍属阶段 B），编译期契约因此当时就可测——见
-> [plugin-inject-contract.spec.ts](../../../packages/rxdb/src/__tests__/contracts/plugin-inject-contract.spec.ts)，
-> 门禁是 `pnpm nx typecheck rxdb`。阶段 B 落的是余下的 AC#13～17。
+> [plugin-inject-contract.spec.ts](../../../packages/rx/src/__tests__/contracts/plugin-inject-contract.spec.ts)，
+> 门禁是 `pnpm nx typecheck rx`。阶段 B 落的是余下的 AC#13～17。
 
 ### 横切（AC#19～20）
 
-| #   | 前置条件     | 操作                                                                   | 预期结果                                                                                                                                                          | 状态 |
-| --- | ------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 19  | 全部改动完成 | `pnpm nx run-many -t lint test build --projects=tag:js-lib` 与门禁脚本 | 零 ESLint 警告；`@aiao/rxdb` 四项覆盖率 ≥ **90%**，`rxdb-plugin-search` ≥ **80%**；[rxdb.json](../../api-baseline/rxdb.json) 已同步新增导出；`pnpm test-all` 通过 | ✅   |
-| 20  | 文档         | 检查插件作者文档                                                       | `inject` 的取值、未满足时的行为、纪元变化导致的重装，以及「不要在 `install()` 里再自己等依赖」的指引已写入 `website/docs/plugins/`                                | ✅   |
+| #   | 前置条件     | 操作                                                                   | 预期结果                                                                                                                                                  | 状态 |
+| --- | ------------ | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 19  | 全部改动完成 | `pnpm nx run-many -t lint test build --projects=tag:js-lib` 与门禁脚本 | 零 ESLint 警告；`@aiao/rx` 四项覆盖率 ≥ **90%**，`rx-plugin-search` ≥ **80%**；[rx.json](../../api-baseline/rx.json) 已同步新增导出；`pnpm test-all` 通过 | ✅   |
+| 20  | 文档         | 检查插件作者文档                                                       | `inject` 的取值、未满足时的行为、纪元变化导致的重装，以及「不要在 `install()` 里再自己等依赖」的指引已写入 `website/docs/plugins/`                        | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
 ## 实现约束
 
-- 依赖解析与调度集中在一处（`packages/rxdb/src/plugin/dependency-scheduler.ts`），`RxDB` 只持有它
+- 依赖解析与调度集中在一处（`packages/rx/src/plugin/dependency-scheduler.ts`），`AiaoRx` 只持有它
   并转发事件；**不要**把纪元比较散进 `#install_one_plugin` / `#destroy_plugin`
 - 状态只能由 reconcile loop 改写，不得让插件包各自维护第二套标志位
 - 环检测在**安装规划阶段**做（AC#16），不是等到运行时死锁才发现
-- 规划期校验（[`assertPluginDependencyGraph`](../../../packages/rxdb/src/plugin/dependency-graph.ts)）
-  的挂点是 [`RxDB.use()`](../../../packages/rxdb/src/RxDB.ts)，**唯一一处**：`use()` 是插件注册的
+- 规划期校验（[`assertPluginDependencyGraph`](../../../packages/rx/src/plugin/dependency-graph.ts)）
+  的挂点是 [`AiaoRx.use()`](../../../packages/rx/src/AiaoRx.ts)，**唯一一处**：`use()` 是插件注册的
   唯一入口，按「先校验后提交」执行——拿「现有索引 + 本实例」的图过一遍，不通过就当这次 `use()`
   没发生过。必须在注册处拒绝，不能推到生命周期阶段：宿主没有摘除插件的 API，一个成环或造成歧义的
   实例一旦进了 `#plugin_map` 就会永久毒化之后每一次 `init()`，调用方拿到异常也无处补救。
@@ -451,20 +451,20 @@ async install(scope: LifecycleScope) {
 
 ## 实现文件
 
-| 路径                                                                   | 阶段  | 用途                                                                    |
-| ---------------------------------------------------------------------- | ----- | ----------------------------------------------------------------------- |
-| `packages/rxdb/src/rxdb-plugin.ts`                                     | A     | `inject` 与 `RxDBPluginDependency`                                      |
-| `packages/rxdb/src/plugin/dependency-scheduler.ts`                     | A / B | A 落调度骨架、纪元比较与装卸；B 加 `active` 边界唤醒与逆拓扑释放        |
-| `packages/rxdb/src/plugin/dependency-graph.ts`                         | B     | 纯函数图算法：唯一提供方解析、拓扑序、环检测                            |
-| `packages/rxdb/src/RxDBError.ts`                                       | B     | `RxDBPluginDependencyCycleError` / `RxDBPluginAmbiguousDependencyError` |
-| `packages/rxdb/src/rxdb.plugin-lifecycle.ts`                           | B     | `destroyPlugin` 改逆拓扑序                                              |
-| `packages/rxdb/src/RxDB.ts`                                            | A / B | A 接入调度器、收窄 `#await_plugin_installs`；B 加名字索引               |
-| `packages/rxdb/src/__tests__/contracts/plugin-inject-contract.spec.ts` | A / B | `inject` 取值的编译期约束                                               |
-| `packages/rxdb/src/plugin/__tests__/dependency-scheduler.spec.ts`      | A / B | 假宿主单测：AC#6 引用身份、强制测试 5 的单趟 reconcile                  |
-| `packages/rxdb/src/__tests__/RxDB.plugin-inject.spec.ts`               | A / B | 运行时集成：AC#1～5、7～11 与四条强制并发测试                           |
-| `packages/rxdb-plugin-search/src/plugin.ts`                            | A / B | A 声明 `inject` 并删自建等待路径；B 改用宿主名字索引                    |
-| `requirements/api-baseline/rxdb.json`                                  | 横切  | 新增导出类型，基线同步                                                  |
-| `website/docs/plugins/`                                                | 横切  | `inject` 的语义与迁移指引                                               |
+| 路径                                                                 | 阶段  | 用途                                                                        |
+| -------------------------------------------------------------------- | ----- | --------------------------------------------------------------------------- |
+| `packages/rx/src/rx-plugin.ts`                                       | A     | `inject` 与 `AiaoRxPluginDependency`                                        |
+| `packages/rx/src/plugin/dependency-scheduler.ts`                     | A / B | A 落调度骨架、纪元比较与装卸；B 加 `active` 边界唤醒与逆拓扑释放            |
+| `packages/rx/src/plugin/dependency-graph.ts`                         | B     | 纯函数图算法：唯一提供方解析、拓扑序、环检测                                |
+| `packages/rx/src/AiaoRxError.ts`                                     | B     | `AiaoRxPluginDependencyCycleError` / `AiaoRxPluginAmbiguousDependencyError` |
+| `packages/rx/src/rx.plugin-lifecycle.ts`                             | B     | `destroyPlugin` 改逆拓扑序                                                  |
+| `packages/rx/src/AiaoRx.ts`                                          | A / B | A 接入调度器、收窄 `#await_plugin_installs`；B 加名字索引                   |
+| `packages/rx/src/__tests__/contracts/plugin-inject-contract.spec.ts` | A / B | `inject` 取值的编译期约束                                                   |
+| `packages/rx/src/plugin/__tests__/dependency-scheduler.spec.ts`      | A / B | 假宿主单测：AC#6 引用身份、强制测试 5 的单趟 reconcile                      |
+| `packages/rx/src/__tests__/AiaoRx.plugin-inject.spec.ts`             | A / B | 运行时集成：AC#1～5、7～11 与四条强制并发测试                               |
+| `packages/rx-plugin-search/src/plugin.ts`                            | A / B | A 声明 `inject` 并删自建等待路径；B 改用宿主名字索引                        |
+| `requirements/api-baseline/rx.json`                                  | 横切  | 新增导出类型，基线同步                                                      |
+| `website/docs/plugins/`                                              | 横切  | `inject` 的语义与迁移指引                                                   |
 
 ## References
 

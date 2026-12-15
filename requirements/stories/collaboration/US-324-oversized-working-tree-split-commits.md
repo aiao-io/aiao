@@ -19,13 +19,13 @@ tags: [collaboration, working-tree, commit, admin]
 
 ## 立项
 
-[ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 2（对应 V5 的补充观测）。根 [epic-006](../../epics/epic-006-working-tree-commits.md) 的非目标把「暂存区与任何形式的选择性提交」列为已裁决，本故事只立「超限拆分」（Admin D-23）：调用方只给上限，不挑子集。
+[ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 2（对应 V5 的补充观测）。根 [epic-006](../../epics/epic-006-working-tree-commits.md) 的非目标把「暂存区与任何形式的选择性提交」列为已裁决，本故事只立「超限拆分」（Admin D-23）：调用方只给上限，不挑子集。
 
 ## Admin 踩到的症状
 
-- 单个版本的上限是 Admin 协作包的两条限制：[`maxChanges`](../../../rxdb-admin-template/packages/collaboration/src/records.ts)（10000 项变更）与 [`requestBodyLimit`](../../../rxdb-admin-template/packages/collaboration/src/commit.ts)（单个请求体 4 MiB）。超过任一条，这次推送被服务端拒绝。
+- 单个版本的上限是 Admin 协作包的两条限制：[`maxChanges`](../../../rx-admin-template/packages/collaboration/src/records.ts)（10000 项变更）与 [`requestBodyLimit`](../../../rx-admin-template/packages/collaboration/src/commit.ts)（单个请求体 4 MiB）。超过任一条，这次推送被服务端拒绝。
 - V6 实测（1 万条记录的资产样例）：每条改全部可编辑字段时约 3600 条就先撞 4 MiB，5000 条一档请求体 5.30 MiB 被拒。
-- 平台的 `commit(message)` 只能提交整棵工作树（epic-006「commit 取整棵工作树」），超限时没有出路。[ADMIN-US-229](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-229-explicit-push.md)（显式推送）、[ADMIN-US-239](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-239-first-load-offline-import-local.md)（导入本机数据）、[ADMIN-US-261](../../../rxdb-admin-template/requirements/archive/collaboration/ADMIN-US-261-direct-push-to-main.md)（直接推送）、[ADMIN-US-267](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md)（迁入个人空间）都会碰到。
+- 平台的 `commit(message)` 只能提交整棵工作树（epic-006「commit 取整棵工作树」），超限时没有出路。[ADMIN-US-229](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-229-explicit-push.md)（显式推送）、[ADMIN-US-239](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-239-first-load-offline-import-local.md)（导入本机数据）、[ADMIN-US-261](../../../rx-admin-template/requirements/archive/collaboration/ADMIN-US-261-direct-push-to-main.md)（直接推送）、[ADMIN-US-267](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md)（迁入个人空间）都会碰到。
 
 ## 平台交付前 Admin 的做法
 
@@ -66,9 +66,9 @@ tags: [collaboration, working-tree, commit, admin]
 
 验收证据：
 
-- AC#1～AC#3 通过六个后端的 [`workingTreeCommitBatchesConformanceSuite`](../../../packages/rxdb-plugin-working-tree/src/working-tree/testing/commit-batches.suite.ts)。用同一套夹具检出关联记录与单列唯一值转让的中间提交，向新设备导入复合唯一键和条件唯一键的转让版本。后续单条超限时首批也未写入。第二段事务失败或两个批次之间出现另一个写入时，已落库的段与剩余修改都保留。每个后端的完整 `worktree-conformance.spec.ts` 各 71 项通过。
-- AC#4 的签名类型断言和复合外键改指、条数与 UTF-8 字节上限、依赖成环拒绝见 [`commit-batches.spec.ts`](../../../packages/rxdb-plugin-working-tree/src/__tests__/working-tree/commit-batches.spec.ts)。条件唯一索引的前后值见 [`commit-batch-conditions.spec.ts`](../../../packages/rxdb-plugin-working-tree/src/__tests__/working-tree/commit-batch-conditions.spec.ts)。工作树插件全量 1,578 项通过，四项覆盖率均超过 90%。
-- AC#6：三端 `useWorkingTree().commit()` 原样带上 `limit`、原样交回 `batches`：`rxdb-plugin-working-tree-{react,angular,vue}/src/__tests__/use-working-tree.spec.*`
+- AC#1～AC#3 通过六个后端的 [`workingTreeCommitBatchesConformanceSuite`](../../../packages/rx-plugin-working-tree/src/working-tree/testing/commit-batches.suite.ts)。用同一套夹具检出关联记录与单列唯一值转让的中间提交，向新设备导入复合唯一键和条件唯一键的转让版本。后续单条超限时首批也未写入。第二段事务失败或两个批次之间出现另一个写入时，已落库的段与剩余修改都保留。每个后端的完整 `worktree-conformance.spec.ts` 各 71 项通过。
+- AC#4 的签名类型断言和复合外键改指、条数与 UTF-8 字节上限、依赖成环拒绝见 [`commit-batches.spec.ts`](../../../packages/rx-plugin-working-tree/src/__tests__/working-tree/commit-batches.spec.ts)。条件唯一索引的前后值见 [`commit-batch-conditions.spec.ts`](../../../packages/rx-plugin-working-tree/src/__tests__/working-tree/commit-batch-conditions.spec.ts)。工作树插件全量 1,578 项通过，四项覆盖率均超过 90%。
+- AC#6：三端 `useWorkingTree().commit()` 原样带上 `limit`、原样交回 `batches`：`rx-plugin-working-tree-{react,angular,vue}/src/__tests__/use-working-tree.spec.*`
 
 ## 技术笔记
 
@@ -87,12 +87,12 @@ tags: [collaboration, working-tree, commit, admin]
 
 ## 实现文件
 
-- `packages/rxdb-plugin-working-tree/src/working-tree/commit-command.ts` — 拆分提交与只读预览共用的规划入口
-- `packages/rxdb-plugin-working-tree/src/working-tree/commit-batches.ts`、`commit-batch-rows.ts`、`commit-batch-conditions.ts` — 依赖顺序、当前行和条件唯一索引
-- `packages/rxdb-plugin-working-tree/src/working-tree/testing/` — 六个后端的用例
-- `packages/rxdb-plugin-working-tree-{angular,react,vue}/` — 三端绑定
+- `packages/rx-plugin-working-tree/src/working-tree/commit-command.ts` — 拆分提交与只读预览共用的规划入口
+- `packages/rx-plugin-working-tree/src/working-tree/commit-batches.ts`、`commit-batch-rows.ts`、`commit-batch-conditions.ts` — 依赖顺序、当前行和条件唯一索引
+- `packages/rx-plugin-working-tree/src/working-tree/testing/` — 六个后端的用例
+- `packages/rx-plugin-working-tree-{angular,react,vue}/` — 三端绑定
 
 ## References
 
-- [ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 2；[阶段 0 验证记录](../../../rxdb-admin-template/requirements/plans/sync-workbench-validation-verification.md) V6
+- [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 2；[阶段 0 验证记录](../../../rx-admin-template/requirements/plans/sync-workbench-validation-verification.md) V6
 - [epic-006 非目标](../../epics/epic-006-working-tree-commits.md#非目标)：暂存区与选择性提交（已裁决）

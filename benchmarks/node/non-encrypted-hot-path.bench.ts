@@ -5,7 +5,7 @@
  * when compared to a plain PGlite baseline. This validates that the encryption
  * plugin does not degrade the happy path (Constitution IV performance budget).
  *
- * The test creates two RxDB instances backed by PGlite/memory:
+ * The test creates two AiaoRx instances backed by PGlite/memory:
  *  • `plain`   — uses the standard Todo entity (no encrypted columns)
  *  • `with_enc_plugin` — same Todo entity but the EncryptedUser entity is also
  *    registered in the schema (so the keyring table is created). Todo operations
@@ -24,10 +24,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { RxDB, SyncType } from '@aiao/rxdb';
-import { RxDBAdapterPGlite } from '@aiao/rxdb-adapter-pglite';
-import { EncryptedUser } from '@aiao/rxdb-test/encrypted';
-import { Todo } from '@aiao/rxdb-test/entities';
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
+import { EncryptedUser } from '@aiao/rx-test/encrypted';
+import { Todo } from '@aiao/rx-test/entities';
 import { firstValueFrom } from 'rxjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -91,29 +91,29 @@ function printMetric(m: BenchMetric) {
   );
 }
 
-type EntityClass = ConstructorParameters<typeof RxDB>[0]['entities'][number];
+type EntityClass = ConstructorParameters<typeof AiaoRx>[0]['entities'][number];
 
-async function createPGliteRxDB(entities: EntityClass[]): Promise<RxDB> {
+async function createPGliteAiaoRx(entities: EntityClass[]): Promise<AiaoRx> {
   const dbName = `bench-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const rxdb = new RxDB({
+  const rx = new AiaoRx({
     dbName,
     context: { userId: 'bench' },
     entities,
     sync: { local: { adapter: 'pglite' }, type: SyncType.None }
   });
-  rxdb.adapter('pglite', async db => new RxDBAdapterPGlite(db, { store: 'memory' })).init();
-  await rxdb.connect('pglite');
-  return rxdb;
+  rx.adapter('pglite', async db => new AiaoRxAdapterPGlite(db, { store: 'memory' })).init();
+  await rx.connect('pglite');
+  return rx;
 }
 
 // ---------------------------------------------------------------------------
 // Benchmark: save + findAll
 // ---------------------------------------------------------------------------
 
-async function benchTodoCRUD(rxdb: RxDB, label: string): Promise<BenchMetric[]> {
+async function benchTodoCRUD(rx: AiaoRx, label: string): Promise<BenchMetric[]> {
   // 用实例级 repository，而非静态 Todo.findAll —— 后者被 EntityManager.init() 装到共享的
-  // Todo 类上，最后初始化的 RxDB 会覆盖前者的绑定，导致读路径打到错误的实例、基线失真。
-  const repo = rxdb.entityManager.getRepository(Todo);
+  // Todo 类上，最后初始化的 AiaoRx 会覆盖前者的绑定，导致读路径打到错误的实例、基线失真。
+  const repo = rx.entityManager.getRepository(Todo);
 
   // --- save ---
   const saveSamples: number[] = [];
@@ -122,7 +122,7 @@ async function benchTodoCRUD(rxdb: RxDB, label: string): Promise<BenchMetric[]> 
     todo.title = `Task ${label}-${i}`;
     todo.completed = false;
     const start = performance.now();
-    await rxdb.entityManager.save(todo);
+    await rx.entityManager.save(todo);
     const elapsed = performance.now() - start;
     if (i >= WARMUP) saveSamples.push(elapsed);
   }
@@ -146,20 +146,20 @@ async function benchTodoCRUD(rxdb: RxDB, label: string): Promise<BenchMetric[]> 
 async function runRegressionBench(): Promise<RegressionBenchReport> {
   console.log('[bench:hot-path] Starting non-encrypted hot-path regression benchmark...\n');
 
-  const plainRxdb = await createPGliteRxDB([Todo]);
+  const plainAiaoRx = await createPGliteAiaoRx([Todo]);
   // With the encryption plugin registered in the same DB (EncryptedUser entity present)
-  const encPluginRxdb = await createPGliteRxDB([Todo, EncryptedUser]);
+  const encPluginAiaoRx = await createPGliteAiaoRx([Todo, EncryptedUser]);
 
   console.log('[bench:hot-path] Running plain (Todo-only) baseline...');
-  const plainMetrics = await benchTodoCRUD(plainRxdb, 'plain');
+  const plainMetrics = await benchTodoCRUD(plainAiaoRx, 'plain');
   plainMetrics.forEach(printMetric);
 
   console.log('\n[bench:hot-path] Running with encryption plugin (mixed-entity DB)...');
-  const encMetrics = await benchTodoCRUD(encPluginRxdb, 'with_enc');
+  const encMetrics = await benchTodoCRUD(encPluginAiaoRx, 'with_enc');
   encMetrics.forEach(printMetric);
 
-  await plainRxdb.disconnectAll();
-  await encPluginRxdb.disconnectAll();
+  await plainAiaoRx.disconnectAll();
+  await encPluginAiaoRx.disconnectAll();
 
   // --- regression check ---
   const regressions = plainMetrics.map((plain, idx) => {

@@ -1,5 +1,5 @@
-import type { RxDB } from '@aiao/rxdb';
-import { Todo } from '@aiao/rxdb-test/entities';
+import type { AiaoRx } from '@aiao/rx';
+import { Todo } from '@aiao/rx-test/entities';
 import { firstValueFrom } from 'rxjs';
 import { getExpectation } from '../analysis/benchmark-rating';
 import { fitPerformanceCurve, type ComplexityType, type DataPoint } from '../analysis/curve-fitting';
@@ -30,11 +30,11 @@ const COMPLEXITY_KEYS: Record<ComplexityType, BenchmarksMessageKey> = {
 
 /**
  * 运行可扩展性测试
- * @param rxdb - RxDB 实例
+ * @param rx - AiaoRx 实例
  * @param options - 结果回调与翻译函数
  * @returns 基准测试结果数组
  */
-export async function runScalabilityTests(rxdb: RxDB, options: ScenarioRunOptions): Promise<BenchmarkResult[]> {
+export async function runScalabilityTests(rx: AiaoRx, options: ScenarioRunOptions): Promise<BenchmarkResult[]> {
   const { t } = options;
   const results: BenchmarkResult[] = [];
   const push = (result: BenchmarkResult) => {
@@ -58,7 +58,7 @@ export async function runScalabilityTests(rxdb: RxDB, options: ScenarioRunOption
     // 测试 1：在当前数据规模下的插入性能
     const { benchmark: insertBench } = await measurePerformance(insertLabel, async () => {
       const todos = generateTodos(dataSize, `scale-${dataSize}`);
-      await rxdb.entityManager.saveMany(todos);
+      await rx.entityManager.saveMany(todos);
     });
 
     const insertExpectation = getExpectation(`insert-${sizeKey}`);
@@ -102,7 +102,7 @@ export async function runScalabilityTests(rxdb: RxDB, options: ScenarioRunOption
     // Clear data for next iteration (except for last one)
     if (i < lastIndex) {
       const allTodos = await firstValueFrom(Todo.findAll(ALL_TODOS_QUERY));
-      await rxdb.entityManager.removeMany(allTodos);
+      await rx.entityManager.removeMany(allTodos);
     }
   }
 

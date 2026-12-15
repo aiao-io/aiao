@@ -23,7 +23,7 @@ INVEST 检查清单:
 
 ## 作为/我想要/以便
 
-**作为** rxdb 核心与插件的开发者
+**作为** AiaoRX 核心与插件的开发者
 **我想要** 一个「获取资源时就同时登记它的释放方式，作用域结束时逆序自动释放」的原语
 **以便** 新增一处资源获取时**没有地方**可以忘记写它的释放，而不是靠我记得在 `destroy()` 里补对称的一半
 
@@ -38,7 +38,7 @@ INVEST 检查清单:
 每发现一个语义漏洞都要同时改原语和四个调用方。
 
 > **命名与方法名在本故事内一次裁决完毕**（技术笔记 D1）。原语一旦从 `@aiao/utils` 主入口发布，
-> 就会进入全部下游项目；`@aiao/utils` 同时被 `rxdb-vue` 使用，而 Vue 3.5 自己导出
+> 就会进入全部下游项目；`@aiao/utils` 同时被 `rx-vue` 使用，而 Vue 3.5 自己导出
 > `EffectScope` / `effectScope()`，Angular 导出 `effect()`——同名不同义是最贵的一类命名错误，
 > 不能留到实现期再定。
 >
@@ -61,7 +61,7 @@ INVEST 检查清单:
 
 ### Out of Scope
 
-- **迁移任何既有调用方**（`RxDB`、四个插件、三框架绑定）——归 [US-014](US-014-plugin-scope-contract.md) 及后续
+- **迁移任何既有调用方**（`AiaoRx`、四个插件、三框架绑定）——归 [US-014](US-014-plugin-scope-contract.md) 及后续
 - **依赖声明与按需重装**——归 [US-015](US-015-plugin-inject-dependency.md) 系列
 - **`acquireAsync()` 与它的 `AbortSignal` 取消出口**——本 Epic 全链条零调用方，推迟到出现第一个
   「资源获取跨 `await`」的调用方时再加（判据与已选定的形状见技术笔记「已推迟」一节）。
@@ -90,7 +90,7 @@ INVEST 检查清单:
 | 6   | 某个 disposer 的实现内部调用 `scope.acquire()`     | `await scope.dispose()`                                              | 该调用抛 `LifecycleScopeDisposedError`；按 AC#7 的隔离规则其余 disposer 照常跑完。该错误**不被特殊对待**：disposer 未自行捕获时，它与其余 disposer 抛的错走同一条出口（AC#7 聚合 / AC#8 原样重抛）                                                        | ✅   |
 | 6b  | 某个 disposer **同步地**调用本作用域的 `dispose()` | `await scope.dispose()`                                              | 该调用是空操作并立即返回一个已 resolve 的 Promise（**不是**本轮 in-flight 的那个）；清单只跑一遍，作用域正常进入 `disposed`。与登记条目数、有无子作用域无关。判定只圈 disposer 的**同步调用帧**，外部的并发 `dispose()` 仍按 AC#4 拿到同一个 Promise 实例 | ✅   |
 | 7   | 三个 disposer 中第 2、3 个抛错                     | `await scope.dispose()`                                              | 三个**全部**被调用（不短路）；`dispose()` 以 `AggregateError` reject，`errors` 按**执行顺序**排列；作用域仍进入 `disposed`                                                                                                                                | ✅   |
-| 8   | 三个 disposer 中恰好 1 个抛错                      | `await scope.dispose()`                                              | `dispose()` 直接以**该原始错误**reject（不包 `AggregateError`），与 [`runIsolated`](../../../packages/rxdb/src/rxdb.transaction.ts#L39) 的首错口径一致                                                                                                    | ✅   |
+| 8   | 三个 disposer 中恰好 1 个抛错                      | `await scope.dispose()`                                              | `dispose()` 直接以**该原始错误**reject（不包 `AggregateError`），与 [`runIsolated`](../../../packages/rx/src/rx.transaction.ts#L39) 的首错口径一致                                                                                                        | ✅   |
 | 9   | 父作用域上依次登记 A、子作用域 S、B                | 在 S 上登记 s1、s2，然后 `await parent.dispose()`                    | 顺序为 B → (s2 → s1) → A：子作用域在**它被创建的那个位置**整体释放，不是全部提前或全部推后；S 的 `state` 为 `disposed`                                                                                                                                    | ✅   |
 | 9b  | 同 AC#9 但**尚未释放**                             | `parent.getEntries()`                                                | 返回按登记顺序的三个条目 `[A, S, B]`，S 的条目 `children` 为 `[s1, s2]`；未传 `label` 的条目为 `'anonymous'`；调用**不改变**任何状态，再次调用结果相同                                                                                                    | ✅   |
 | 10  | 子作用域 S 已独立 `dispose()`                      | 随后 `await parent.dispose()`                                        | S 的 disposer 不被二次调用；S 已从父清单摘除；父的其余条目正常释放                                                                                                                                                                                        | ✅   |
@@ -146,11 +146,11 @@ INVEST 检查清单:
 原语管理的是**资源所有权与存活期**，不是响应式依赖追踪。用 `Effect` 命名会与两个一等目标框架的
 同名不同义概念直接相撞。
 
-| 方案                            | 主要风险                                                                                                                     | 结论        |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `LifecycleScope` + `acquire()`  | `acquire` 对「把实体推进 `config.entities` 数组」这类**注册**型副作用略显勉强                                                | ✅ **推荐** |
-| `ResourceScope` + `acquire()`   | 同上；且「resource」在 rxdb 里已被适配器/存储语境占用                                                                        | ❌          |
-| 保留 `EffectScope` + `effect()` | 与 Vue 3.5 的 `EffectScope`/`effectScope()`、Angular 的 `effect()` 同名不同义；`rxdb-vue` 中一个文件同时 import 两者必然混淆 | ❌          |
+| 方案                            | 主要风险                                                                                                                   | 结论        |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `LifecycleScope` + `acquire()`  | `acquire` 对「把实体推进 `config.entities` 数组」这类**注册**型副作用略显勉强                                              | ✅ **推荐** |
+| `ResourceScope` + `acquire()`   | 同上；且「resource」在 AiaoRX 里已被适配器/存储语境占用                                                                    | ❌          |
+| 保留 `EffectScope` + `effect()` | 与 Vue 3.5 的 `EffectScope`/`effectScope()`、Angular 的 `effect()` 同名不同义；`rx-vue` 中一个文件同时 import 两者必然混淆 | ❌          |
 
 方法名一并冻结：`acquire()` / `child()` / `dispose()`；
 类型 `ScopeDisposer` / `AcquireResult`；错误 `LifecycleScopeDisposedError`。
@@ -162,11 +162,11 @@ INVEST 检查清单:
 
 #### D2 — 原语放哪个包
 
-| 方案                      | 主要风险                                                                                       | 结论        |
-| ------------------------- | ---------------------------------------------------------------------------------------------- | ----------- |
-| `@aiao/utils`             | 扩大 utils 的定位（从「工具函数」到「运行时构件」）                                            | ✅ **推荐** |
-| `@aiao/rxdb`              | `code-editor-*` 等非 rxdb 包用不到；`@aiao/utils` 反向依赖 `@aiao/rxdb` 不可接受，只能各写一份 | ❌          |
-| 新建 `@aiao/lifecycle` 包 | 为 ~120 行新增一个公开包，连带 build / 覆盖率 / 基线 / 文档五套配置                            | ❌          |
+| 方案                      | 主要风险                                                                                   | 结论        |
+| ------------------------- | ------------------------------------------------------------------------------------------ | ----------- |
+| `@aiao/utils`             | 扩大 utils 的定位（从「工具函数」到「运行时构件」）                                        | ✅ **推荐** |
+| `@aiao/rx`                | `code-editor-*` 等非 rx 包用不到；`@aiao/utils` 反向依赖 `@aiao/rx` 不可接受，只能各写一份 | ❌          |
+| 新建 `@aiao/lifecycle` 包 | 为 ~120 行新增一个公开包，连带 build / 覆盖率 / 基线 / 文档五套配置                        | ❌          |
 
 选 `@aiao/utils` 的实质理由不是「它是杂物箱」，而是**它已经在提供有生命周期的运行时构件**：
 `async/AsyncQueueExecutor`、`@browser/leader-election`、`@browser/broadcast-channel-pool` 都不是纯函数，
@@ -181,7 +181,7 @@ INVEST 检查清单:
 | 单错原样抛，多错聚合（AC#7 / AC#8） | 调用方需要 `instanceof AggregateError` 分支                  | ✅ **推荐** |
 
 无论哪种方案，**不短路**是硬要求：一个 disposer 抛错绝不能让排在它后面的 disposer 被跳过——
-这正是 [`runIsolated`](../../../packages/rxdb/src/rxdb.transaction.ts#L39) 已经确立的口径，
+这正是 [`runIsolated`](../../../packages/rx/src/rx.transaction.ts#L39) 已经确立的口径，
 本原语只是把它从「事务事件批量派发」推广到「作用域释放」。
 
 配套的**摘除时机**由 AC#13 冻结：无论手动调用还是作用域释放，条目都在**执行底层清理之前**
@@ -214,7 +214,7 @@ INVEST 检查清单:
 `getEntries()` 照搬这个形状，读的是 `this` 已经持有的东西，一条跨实例登记都不需要。
 
 真正的收益在**测试口径**。cordis 的 `packages/core/tests/dispose.spec.ts:53-68` 是在**释放之前**
-直接断言树形的；rxdb 这边若没有读出口，AC#9 / AC#10 只能先造带副作用的 disposer、释放、再断言序列。
+直接断言树形的；AiaoRX 这边若没有读出口，AC#9 / AC#10 只能先造带副作用的 disposer、释放、再断言序列。
 有了 AC#9b，同一个状态先验结构再验顺序，两条 AC 失败时指向的缺陷也就分得开：
 结构错 = 登记时挂错父；顺序错 = 释放时排序错。
 
@@ -239,23 +239,23 @@ setup 跑到一半抛错时，已经拿到的那几个资源仍会被回滚—�
 ```ts
 // ❌ 一次 acquire 两步：defineProperty 抛错时，已经 new 出来的 storage 实例无人持有
 scope.acquire(() => {
-  this.storage = new RxdbFileStorage(this.rxdb, options); // 已占资源
-  Object.defineProperty(this.rxdb, 'storage', { value: this.storage, configurable: true }); // 可能抛
+  this.storage = new AiaoRxFileStorage(this.rx, options); // 已占资源
+  Object.defineProperty(this.rx, 'storage', { value: this.storage, configurable: true }); // 可能抛
   return async () => {
     await this.storage.destroy();
-    Reflect.deleteProperty(this.rxdb, 'storage');
+    Reflect.deleteProperty(this.rx, 'storage');
   };
 }, 'storage');
 
 // ✅ 两次 acquire：第二次抛错时，第一条已在清单里，宿主逆序回滚能把实例销毁掉
 scope.acquire(() => {
-  this.storage = new RxdbFileStorage(this.rxdb, options);
+  this.storage = new AiaoRxFileStorage(this.rx, options);
   return async () => await this.storage.destroy();
 }, 'storage:construct');
 
 scope.acquire(() => {
-  Object.defineProperty(this.rxdb, 'storage', { value: this.storage, configurable: true });
-  return () => Reflect.deleteProperty(this.rxdb, 'storage');
+  Object.defineProperty(this.rx, 'storage', { value: this.storage, configurable: true });
+  return () => Reflect.deleteProperty(this.rx, 'storage');
 }, 'storage:defineProperty');
 ```
 
@@ -267,14 +267,14 @@ AC#12 与 AC#12b 合起来就是这条契约的可执行形式：前者固定「
 
 结论的依据是逐个核过 US-013 → US-017 链条上**全部四个**迁移点的资源获取方式（每一行都可点开复验）：
 
-| 迁移点                | 资源获取                                                       | 是否跨 await |
-| --------------------- | -------------------------------------------------------------- | ------------ |
-| `RxDBPluginGraph`     | 属性赋值 + 注册                                                | 否           |
-| `RxDBPluginStorage`   | `new RxdbFileStorage(...)` + `Object.defineProperty`           | 否           |
-| `RxDBPluginWorkspace` | `createWorkspaceStore()`（[workspace-store.ts:47] 是同步函数） | 否           |
-| `RxDBPluginSearch`    | `subscribe()` / `addEventListener`                             | 否           |
+| 迁移点                  | 资源获取                                                       | 是否跨 await |
+| ----------------------- | -------------------------------------------------------------- | ------------ |
+| `AiaoRxPluginGraph`     | 属性赋值 + 注册                                                | 否           |
+| `AiaoRxPluginStorage`   | `new AiaoRxFileStorage(...)` + `Object.defineProperty`         | 否           |
+| `AiaoRxPluginWorkspace` | `createWorkspaceStore()`（[workspace-store.ts:47] 是同步函数） | 否           |
+| `AiaoRxPluginSearch`    | `subscribe()` / `addEventListener`                             | 否           |
 
-[workspace-store.ts:47]: ../../../packages/rxdb-plugin-workspace/src/workspace-store.ts#L47
+[workspace-store.ts:47]: ../../../packages/rx-plugin-workspace/src/workspace-store.ts#L47
 
 **结论**：`acquireAsync()` + `AbortSignal` 在本 Epic 全链条内**零调用方**。它是纯可加性 API——
 将来任何一个调用方出现时补上，对已发布的 `acquire()` / `child()` / `dispose()` 零影响。
@@ -319,10 +319,10 @@ cordis 的 `Fiber.effect()`（`packages/core/src/fiber.ts`）是同类原语的�
 **收集 / 逆序 / 异步等待 / 嵌套** 四项语义可以直接借鉴。**不要**连带引入它的另外三样东西：
 
 - `FiberState` 六态与 epoch 重激活——那是插件加载态，属 US-014 / US-015 系列的范围
-- `getTraceable` 的 Proxy 追踪——rxdb 已有 `EntityProxy` 一层代理，再叠一层会让栈与调试同时变糟
+- `getTraceable` 的 Proxy 追踪——AiaoRX 已有 `EntityProxy` 一层代理，再叠一层会让栈与调试同时变糟
 - `composeError` / `buildOuterStack` 长栈——可独立交付的诊断增强，不在本故事
 
-同样**不要**把 cordis 作为运行时依赖引入：它是 0.x 且自述 API 未稳定，而 rxdb 要发布的公开包数量众多。
+同样**不要**把 cordis 作为运行时依赖引入：它是 0.x 且自述 API 未稳定，而 AiaoRX 要发布的公开包数量众多。
 
 ### 公开类型的形状
 
@@ -401,6 +401,6 @@ class LifecycleScopeDisposedError extends Error {}
 
 - [epic-008 生命周期作用域](../../epics/epic-008-lifecycle-scope.md) — 九处手工配对的清单与代价
 - [US-014 插件作用域契约](US-014-plugin-scope-contract.md) — 本原语的第一个调用方
-- [`runIsolated`](../../../packages/rxdb/src/rxdb.transaction.ts#L39) — 「不短路 + 首错重抛」的既有口径
+- [`runIsolated`](../../../packages/rx/src/rx.transaction.ts#L39) — 「不短路 + 首错重抛」的既有口径
 - [versioning-policy.md](../../versioning-policy.md) 第 4 节 — API 表面基线工作流
 - cordis `packages/core/src/fiber.ts` — 参考实现（不作为依赖引入）

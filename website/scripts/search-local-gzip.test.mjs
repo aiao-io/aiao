@@ -52,7 +52,7 @@ async function searchWorker(filename, fetchIndex) {
 }
 
 test('搜索索引以 gzip 发布，浏览器解压后仍保留全文与可加载的索引', async t => {
-  const outDir = await mkdtemp(path.join(tmpdir(), 'rxdb-search-gzip-'));
+  const outDir = await mkdtemp(path.join(tmpdir(), 'rx-search-gzip-'));
   t.after(() => rm(outDir, { recursive: true, force: true }));
   await mkdir(path.join(outDir, 'docs'));
   await writeFile(

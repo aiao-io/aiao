@@ -6,11 +6,11 @@
 function omitBy<T, K>(object, predicate): Omit<T, K>;
 ```
 
-Defined in: [packages/utils/src/object/omitBy.ts:10](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/object/omitBy.ts#L10)
+Defined in: [utils/src/object/omitBy.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/omitBy.ts#L10)
 
-Creates a new object excluding properties that satisfy a predicate (key-type predicate overload)
+创建排除满足断言属性后的新对象（键类型谓词重载）
 
-When `predicate` is written as `(value, key): key is K`, the return type is precisely `Omit<T, K>`.
+`predicate` 写成 `(value, key): key is K` 时，返回类型精确到 `Omit<T, K>`。
 
 ### Type Parameters
 
@@ -21,16 +21,16 @@ When `predicate` is written as `(value, key): key is K`, the return type is prec
 
 ### Parameters
 
-| Parameter   | Type                           | Description                                    |
-| ----------- | ------------------------------ | ---------------------------------------------- |
-| `object`    | `T`                            | Source object                                  |
-| `predicate` | (`value`, `key`) => `key is K` | Type predicate narrowing "the keys to exclude" |
+| Parameter   | Type                           | Description                  |
+| ----------- | ------------------------------ | ---------------------------- |
+| `object`    | `T`                            | 源对象                       |
+| `predicate` | (`value`, `key`) => `key is K` | 收窄「要排除的键」的类型谓词 |
 
 ### Returns
 
 `Omit`&lt;`T`, `K`&gt;
 
-A new object without `K`
+不含 `K` 的新对象
 
 ## Call Signature
 
@@ -38,11 +38,13 @@ A new object without `K`
 function omitBy<T>(object, predicate): Partial<T>;
 ```
 
-Defined in: [packages/utils/src/object/omitBy.ts:25](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/object/omitBy.ts#L25)
+Defined in: [utils/src/object/omitBy.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/omitBy.ts#L25)
 
-Creates a new object excluding properties that satisfy a predicate
+创建排除满足断言属性后的新对象
 
-Returns `Partial<T>` rather than `T`: any key could be excluded by `predicate`, and declaring `T` would let accesses like `result.a.toFixed()` compile under strict mode while reading `undefined` at runtime (UTL-006). Use the type-predicate overload above when a precise type is needed.
+返回 `Partial<T>` 而不是 `T`：任何一个键都可能被 `predicate` 排除，
+声明成 `T` 会让 `result.a.toFixed()` 这类访问在 strict 下编译通过、
+运行时读到 `undefined`（UTL-006）。需要精确类型时用上面的类型谓词重载。
 
 ### Type Parameters
 
@@ -52,13 +54,13 @@ Returns `Partial<T>` rather than `T`: any key could be excluded by `predicate`, 
 
 ### Parameters
 
-| Parameter   | Type                          | Description                                |
-| ----------- | ----------------------------- | ------------------------------------------ |
-| `object`    | `T`                           | Source object                              |
-| `predicate` | (`value`, `key`) => `boolean` | Excludes the property when it returns true |
+| Parameter   | Type                          | Description          |
+| ----------- | ----------------------------- | -------------------- |
+| `object`    | `T`                           | 源对象               |
+| `predicate` | (`value`, `key`) => `boolean` | 返回 true 时排除属性 |
 
 ### Returns
 
 `Partial`&lt;`T`&gt;
 
-A new object
+新对象

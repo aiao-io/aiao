@@ -9,7 +9,7 @@ path: <repo-relative-path>
 line: <start>[-<end>]
 created: 2026-08-16
 updated: 2026-08-16
-url: https://github.com/aiao-io/rxdb/security/code-scanning/0
+url: https://github.com/aiao-io/rx/security/code-scanning/0
 ---
 
 # CS-XXX [规则名]

@@ -75,7 +75,7 @@ test('每个产品公共包都有 API 文档入口和侧边栏入口', () => {
     const manifestPath = join(packageDir, 'package.json');
     if (!existsSync(manifestPath)) continue;
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-    if (manifest.private || manifest.name === '@aiao/rxdb-test') continue;
+    if (manifest.private || manifest.name === '@aiao/rx-test') continue;
     if (!entries.has(packageDir)) missing.push(`${name}: TypeDoc`);
     if (!sidebar.includes(`dirName: 'api/${name}'`)) missing.push(`${name}: sidebar`);
   }

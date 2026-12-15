@@ -20,8 +20,8 @@ tags: [domain, admin-framework, admin-shell, preferences, theme, cross-framework
 ## 范围依据
 
 owner 于 2026-11-06 批准把 aiao-enterprise 偏好中心的外观、布局、快捷键、扩展能力引入本仓的后台外壳，落点为新包族
-`@aiao/rxdb-admin`（无头核心）与 `-react` / `-vue` / `-angular` 三端壳；布局模式取四种，不含登录、通知、AI 与页面缓存相关项。
-此前 `rxdb-admin-template/apps/react` 只有固定宽度侧栏与亮 / 暗二选一，无处承载更多设置。
+`@aiao/rx-admin`（无头核心）与 `-react` / `-vue` / `-angular` 三端壳；布局模式取四种，不含登录、通知、AI 与页面缓存相关项。
+此前 `rx-admin-template/apps/react` 只有固定宽度侧栏与亮 / 暗二选一，无处承载更多设置。
 
 偏好中心是四个故事的公共底座：[US-531](US-531-admin-shell-layout-tabbar.md) 布局与页签栏、
 [US-532](US-532-admin-shell-shortcuts-palette-extensions.md) 快捷键 / 命令面板 / 扩展、
@@ -41,7 +41,7 @@ owner 于 2026-11-06 批准把 aiao-enterprise 偏好中心的外观、布局、
 - 偏好面板，五个页签（外观 / 布局 / 快捷键 / 通用 / 拓展）：桌面端宽度下停靠在右侧——外壳根下占据一列的非模态 `<aside>`，界面宽度随之变窄、页面保持可操作，
   这样调整顶栏部件时顶栏的变化实时可见（2026-12-10 产品负责人拍板，见 admin-template 的 D-26 修订）；打开时焦点移到标题，关闭按钮、顶栏偏好按钮（开关）或焦点在面板里按 Esc 关闭；
   移动端宽度下仍是覆盖页面的原生模态 `<dialog>`，Esc、关闭按钮、点击背景关闭。
-- Angular / React / Vue 同功能；`rxdb-admin-template/apps/react` 接入并以 `rxdb-admin-template/apps/react-e2e` 完成组合验收。
+- Angular / React / Vue 同功能；`rx-admin-template/apps/react` 接入并以 `rx-admin-template/apps/react-e2e` 完成组合验收。
 
 ### Out of Scope
 
@@ -59,40 +59,40 @@ owner 于 2026-11-06 批准把 aiao-enterprise 偏好中心的外观、布局、
 | 4   | 偏好中有若干改动                          | 导出 JSON，重置，再导入；导入非法文本或非对象                                  | 导出内容即差异；导入后整体替换并清洗非法取值；非法输入给出错误提示且当前偏好不变                                                                                                                                                                                                          | ⬜   |
 | 5   | 设置主色、圆角、字号、半深色、灰色 / 色弱 | 在抽屉中逐项调整                                                               | 根节点属性与 CSS 变量即时更新；对比度不足的主色自动选择可读前景；越界值被约束清洗                                                                                                                                                                                                         | ⬜   |
 | 6   | 应用声明旧存储键                          | 首次加载                                                                       | 旧键内容并入偏好一次，之后以新键为准                                                                                                                                                                                                                                                      | ⬜   |
-| 7   | 三框架外壳与真实工作台                    | 在 Angular / React / Vue 与 `rxdb-admin-template/apps/react` 上执行相同流程    | 三端 DOM 契约、类名、无障碍属性一致；抽屉各页签与各主题下 axe 零违规                                                                                                                                                                                                                      | ⬜   |
+| 7   | 三框架外壳与真实工作台                    | 在 Angular / React / Vue 与 `rx-admin-template/apps/react` 上执行相同流程      | 三端 DOM 契约、类名、无障碍属性一致；抽屉各页签与各主题下 axe 零违规                                                                                                                                                                                                                      | ⬜   |
 
 验收证据：见下方「验收证据」；仓外发布产物的消费验证由发布前的 `release-consumers` 组合承担。
 
 ## 技术笔记
 
-- 核心包 `@aiao/rxdb-admin`：[`PreferencesStore`](../../../packages/rxdb-admin/src/preferences/store.ts) 负责深合并、清洗、差异持久化、跨标签同步与导入导出；
-  [`buildDrawerModel`](../../../packages/rxdb-admin/src/preferences/drawer-model.ts) 把 schema 与当前值装配成抽屉视图模型，三端只渲染它。
-- 主题：[`computeThemeStyle`](../../../packages/rxdb-admin/src/theme/style.ts) 与 `computeRootAttributes` 把偏好换算成根节点属性与 CSS 变量，
-  [`createBootstrapScript`](../../../packages/rxdb-admin/src/bootstrap.ts) 生成同逻辑的内联首屏脚本，应用在单测里断言 `index.html` 含该脚本以防漂移。
-- 表格主题：`rxdb-model` 的 `isDocumentDarkMode()` 读根节点计算后的 `color-scheme`（daisyUI 的每个主题都设置它），`observeDocumentTheme()`
+- 核心包 `@aiao/rx-admin`：[`PreferencesStore`](../../../packages/rx-admin/src/preferences/store.ts) 负责深合并、清洗、差异持久化、跨标签同步与导入导出；
+  [`buildDrawerModel`](../../../packages/rx-admin/src/preferences/drawer-model.ts) 把 schema 与当前值装配成抽屉视图模型，三端只渲染它。
+- 主题：[`computeThemeStyle`](../../../packages/rx-admin/src/theme/style.ts) 与 `computeRootAttributes` 把偏好换算成根节点属性与 CSS 变量，
+  [`createBootstrapScript`](../../../packages/rx-admin/src/bootstrap.ts) 生成同逻辑的内联首屏脚本，应用在单测里断言 `index.html` 含该脚本以防漂移。
+- 表格主题：`rx-model` 的 `isDocumentDarkMode()` 读根节点计算后的 `color-scheme`（daisyUI 的每个主题都设置它），`observeDocumentTheme()`
   在 `data-theme` / `style` / 系统明暗变化时通知三端表格重绘。
 - 原生 `<dialog>` 的关闭（移动端宽度的模态抽屉；桌面端的停靠面板是非模态 `<aside>`，没有 `cancel` / `close`，Esc 与焦点由 `bindDockedPanel` 管）：Esc 同步触发 `cancel`，`close` 事件晚十余毫秒才到。三端都在 `cancel` 上立即回写、`close` 只在对话框确实关闭时回写，
   否则这段时间里的再次打开请求（如快捷键）会被迟到的 `close` 吞掉。
-- 样式契约 [`admin.css`](../../../packages/rxdb-admin/admin.css) 三端共享，绝大部分位于 `@layer components`，只用 daisyUI 主题变量。
+- 样式契约 [`admin.css`](../../../packages/rx-admin/admin.css) 三端共享，绝大部分位于 `@layer components`，只用 daisyUI 主题变量。
   需要压过 daisyUI 的少数覆盖写在文件末尾的 `@layer utilities` 本层：daisyUI 的规则在 `utilities` 的子层里，`components` 层写多高的特异性都会输。
   例如偏好抽屉未选中页签的前景（daisyUI 只有 50% 前景色，对比度不足 4.5:1）和侧栏菜单的宽度 / 圆角 / 图标轨内边距。
 
 ## 实现文件
 
-- `packages/rxdb-admin/src/preferences/` — 类型、默认值、合并、存储、抽屉视图模型与 schema（`schema/`）。
-- `packages/rxdb-admin/src/theme/`、`src/bootstrap.ts`、`src/store.ts`、`src/storage.ts`、`src/media.ts` — 主题目录与换算、首屏脚本、响应式存储与宿主抽象。
-- `packages/rxdb-admin/src/shell/` — `createAdminShell` 装配、根节点绑定、内置命令。
-- `packages/rxdb-admin/admin.css` — 三端共享的样式契约。
-- `packages/rxdb-admin-{react,vue,angular}/src/preferences/` — 三端偏好抽屉与控件。
-- `packages/rxdb-model/src/entity-table/vtable/table-theme.ts` 与 `packages/rxdb-model-{angular,react,vue}/src/entity-table/` — 表格随主题重绘。
-- `rxdb-admin-template/apps/react/` — 外壳接入、首屏脚本与旧键迁移；`rxdb-admin-template/apps/react-e2e/src/admin-shell.spec.ts`、`admin-shell.a11y.spec.ts` — 组合验收。
+- `packages/rx-admin/src/preferences/` — 类型、默认值、合并、存储、抽屉视图模型与 schema（`schema/`）。
+- `packages/rx-admin/src/theme/`、`src/bootstrap.ts`、`src/store.ts`、`src/storage.ts`、`src/media.ts` — 主题目录与换算、首屏脚本、响应式存储与宿主抽象。
+- `packages/rx-admin/src/shell/` — `createAdminShell` 装配、根节点绑定、内置命令。
+- `packages/rx-admin/admin.css` — 三端共享的样式契约。
+- `packages/rx-admin-{react,vue,angular}/src/preferences/` — 三端偏好抽屉与控件。
+- `packages/rx-model/src/entity-table/vtable/table-theme.ts` 与 `packages/rx-model-{angular,react,vue}/src/entity-table/` — 表格随主题重绘。
+- `rx-admin-template/apps/react/` — 外壳接入、首屏脚本与旧键迁移；`rx-admin-template/apps/react-e2e/src/admin-shell.spec.ts`、`admin-shell.a11y.spec.ts` — 组合验收。
 
 ## 验收证据
 
-- 核心单测：[偏好存储](../../../packages/rxdb-admin/src/__tests__/preferences/store.spec.ts)、[抽屉视图模型](../../../packages/rxdb-admin/src/__tests__/preferences/drawer-model.spec.ts)、[schema](../../../packages/rxdb-admin/src/__tests__/preferences/schema.spec.ts)。
-- 三端组件单测：[React](../../../packages/rxdb-admin-react/src/__tests__/preferences-drawer.spec.tsx)、[Vue](../../../packages/rxdb-admin-vue/src/__tests__/preferences-drawer.spec.ts)、[Angular](../../../packages/rxdb-admin-angular/src/__tests__/preferences-drawer.spec.ts)，用例标题一一对应。
-- 真实工作台：[外壳验收](../../../rxdb-admin-template/packages/collaboration/e2e/app/admin-shell.spec.ts)（抽屉、主题、导入导出、刷新保留）与 [a11y 走查](../../../rxdb-admin-template/packages/collaboration/e2e/app/admin-shell.a11y.spec.ts)（五个页签与多主题 axe 零违规）。
-- 停靠面板与顶栏收紧：[偏好面板停靠](../../../rxdb-admin-template/packages/collaboration/e2e/shell/preferences-dock.spec.ts)（桌面端停靠几何、焦点与 Esc、移动端仍是模态、顶栏按宽度收紧、窄屏弹层不越界）；核心单测 [疏密档](../../../packages/rxdb-admin/src/__tests__/layout/header-density.spec.ts) 与 [停靠面板的焦点与 Esc](../../../packages/rxdb-admin/src/__tests__/layout/docked-panel.spec.ts)。
+- 核心单测：[偏好存储](../../../packages/rx-admin/src/__tests__/preferences/store.spec.ts)、[抽屉视图模型](../../../packages/rx-admin/src/__tests__/preferences/drawer-model.spec.ts)、[schema](../../../packages/rx-admin/src/__tests__/preferences/schema.spec.ts)。
+- 三端组件单测：[React](../../../packages/rx-admin-react/src/__tests__/preferences-drawer.spec.tsx)、[Vue](../../../packages/rx-admin-vue/src/__tests__/preferences-drawer.spec.ts)、[Angular](../../../packages/rx-admin-angular/src/__tests__/preferences-drawer.spec.ts)，用例标题一一对应。
+- 真实工作台：[外壳验收](../../../rx-admin-template/packages/collaboration/e2e/app/admin-shell.spec.ts)（抽屉、主题、导入导出、刷新保留）与 [a11y 走查](../../../rx-admin-template/packages/collaboration/e2e/app/admin-shell.a11y.spec.ts)（五个页签与多主题 axe 零违规）。
+- 停靠面板与顶栏收紧：[偏好面板停靠](../../../rx-admin-template/packages/collaboration/e2e/shell/preferences-dock.spec.ts)（桌面端停靠几何、焦点与 Esc、移动端仍是模态、顶栏按宽度收紧、窄屏弹层不越界）；核心单测 [疏密档](../../../packages/rx-admin/src/__tests__/layout/header-density.spec.ts) 与 [停靠面板的焦点与 Esc](../../../packages/rx-admin/src/__tests__/layout/docked-panel.spec.ts)。
 
 ## References
 

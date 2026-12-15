@@ -91,140 +91,140 @@ component_management:
       paths:
         - packages/code-editor-vue
 
-    - component_id: rxdb
-      name: '@aiao/rxdb'
+    - component_id: rx
+      name: '@aiao/rx'
       paths:
-        - packages/rxdb
+        - packages/rx
 
-    - component_id: rxdb-adapter-encrypted
-      name: '@aiao/rxdb-adapter-encrypted'
+    - component_id: rx-adapter-encrypted
+      name: '@aiao/rx-adapter-encrypted'
       paths:
-        - packages/rxdb-adapter-encrypted
+        - packages/rx-adapter-encrypted
 
-    - component_id: rxdb-adapter-miniprogram
-      name: '@aiao/rxdb-adapter-miniprogram'
+    - component_id: rx-adapter-miniprogram
+      name: '@aiao/rx-adapter-miniprogram'
       paths:
-        - packages/rxdb-adapter-miniprogram
+        - packages/rx-adapter-miniprogram
 
-    - component_id: rxdb-adapter-pglite
-      name: '@aiao/rxdb-adapter-pglite'
+    - component_id: rx-adapter-pglite
+      name: '@aiao/rx-adapter-pglite'
       paths:
-        - packages/rxdb-adapter-pglite
+        - packages/rx-adapter-pglite
 
-    - component_id: rxdb-adapter-sqlite
-      name: '@aiao/rxdb-adapter-sqlite'
+    - component_id: rx-adapter-sqlite
+      name: '@aiao/rx-adapter-sqlite'
       paths:
-        - packages/rxdb-adapter-sqlite
+        - packages/rx-adapter-sqlite
 
-    - component_id: rxdb-adapter-sqlite-core
-      name: '@aiao/rxdb-adapter-sqlite-core'
+    - component_id: rx-adapter-sqlite-core
+      name: '@aiao/rx-adapter-sqlite-core'
       paths:
-        - packages/rxdb-adapter-sqlite-core
+        - packages/rx-adapter-sqlite-core
 
-    - component_id: rxdb-adapter-sqlite-wasm
-      name: '@aiao/rxdb-adapter-sqlite-wasm'
+    - component_id: rx-adapter-sqlite-wasm
+      name: '@aiao/rx-adapter-sqlite-wasm'
       paths:
-        - packages/rxdb-adapter-sqlite-wasm
+        - packages/rx-adapter-sqlite-wasm
 
-    - component_id: rxdb-adapter-sqliteai
-      name: '@aiao/rxdb-adapter-sqliteai'
+    - component_id: rx-adapter-sqliteai
+      name: '@aiao/rx-adapter-sqliteai'
       paths:
-        - packages/rxdb-adapter-sqliteai
+        - packages/rx-adapter-sqliteai
 
-    - component_id: rxdb-adapter-supabase
-      name: '@aiao/rxdb-adapter-supabase'
+    - component_id: rx-adapter-supabase
+      name: '@aiao/rx-adapter-supabase'
       paths:
-        - packages/rxdb-adapter-supabase
+        - packages/rx-adapter-supabase
 
-    - component_id: rxdb-adapter-wa-sqlite
-      name: '@aiao/rxdb-adapter-wa-sqlite'
+    - component_id: rx-adapter-wa-sqlite
+      name: '@aiao/rx-adapter-wa-sqlite'
       paths:
-        - packages/rxdb-adapter-wa-sqlite
+        - packages/rx-adapter-wa-sqlite
 
-    - component_id: rxdb-angular
-      name: '@aiao/rxdb-angular'
+    - component_id: rx-angular
+      name: '@aiao/rx-angular'
       paths:
-        - packages/rxdb-angular
+        - packages/rx-angular
 
-    - component_id: rxdb-client-generator
-      name: '@aiao/rxdb-client-generator'
+    - component_id: rx-client-generator
+      name: '@aiao/rx-client-generator'
       paths:
-        - packages/rxdb-client-generator
+        - packages/rx-client-generator
 
-    - component_id: rxdb-devtools
-      name: '@aiao/rxdb-devtools'
+    - component_id: rx-devtools
+      name: '@aiao/rx-devtools'
       paths:
-        - packages/rxdb-devtools
+        - packages/rx-devtools
 
-    - component_id: rxdb-plugin-graph
-      name: '@aiao/rxdb-plugin-graph'
+    - component_id: rx-plugin-graph
+      name: '@aiao/rx-plugin-graph'
       paths:
-        - packages/rxdb-plugin-graph
+        - packages/rx-plugin-graph
 
-    - component_id: rxdb-plugin-replay
-      name: '@aiao/rxdb-plugin-replay'
+    - component_id: rx-plugin-replay
+      name: '@aiao/rx-plugin-replay'
       paths:
-        - packages/rxdb-plugin-replay
+        - packages/rx-plugin-replay
 
-    - component_id: rxdb-plugin-replay-angular
-      name: '@aiao/rxdb-plugin-replay-angular'
+    - component_id: rx-plugin-replay-angular
+      name: '@aiao/rx-plugin-replay-angular'
       paths:
-        - packages/rxdb-plugin-replay-angular
+        - packages/rx-plugin-replay-angular
 
-    - component_id: rxdb-plugin-replay-react
-      name: '@aiao/rxdb-plugin-replay-react'
+    - component_id: rx-plugin-replay-react
+      name: '@aiao/rx-plugin-replay-react'
       paths:
-        - packages/rxdb-plugin-replay-react
+        - packages/rx-plugin-replay-react
 
-    - component_id: rxdb-plugin-replay-vue
-      name: '@aiao/rxdb-plugin-replay-vue'
+    - component_id: rx-plugin-replay-vue
+      name: '@aiao/rx-plugin-replay-vue'
       paths:
-        - packages/rxdb-plugin-replay-vue
+        - packages/rx-plugin-replay-vue
 
-    - component_id: rxdb-plugin-search
-      name: '@aiao/rxdb-plugin-search'
+    - component_id: rx-plugin-search
+      name: '@aiao/rx-plugin-search'
       paths:
-        - packages/rxdb-plugin-search
+        - packages/rx-plugin-search
 
-    - component_id: rxdb-plugin-search-angular
-      name: '@aiao/rxdb-plugin-search-angular'
+    - component_id: rx-plugin-search-angular
+      name: '@aiao/rx-plugin-search-angular'
       paths:
-        - packages/rxdb-plugin-search-angular
+        - packages/rx-plugin-search-angular
 
-    - component_id: rxdb-plugin-search-react
-      name: '@aiao/rxdb-plugin-search-react'
+    - component_id: rx-plugin-search-react
+      name: '@aiao/rx-plugin-search-react'
       paths:
-        - packages/rxdb-plugin-search-react
+        - packages/rx-plugin-search-react
 
-    - component_id: rxdb-plugin-search-vue
-      name: '@aiao/rxdb-plugin-search-vue'
+    - component_id: rx-plugin-search-vue
+      name: '@aiao/rx-plugin-search-vue'
       paths:
-        - packages/rxdb-plugin-search-vue
+        - packages/rx-plugin-search-vue
 
-    - component_id: rxdb-plugin-storage
-      name: '@aiao/rxdb-plugin-storage'
+    - component_id: rx-plugin-storage
+      name: '@aiao/rx-plugin-storage'
       paths:
-        - packages/rxdb-plugin-storage
+        - packages/rx-plugin-storage
 
-    - component_id: rxdb-plugin-workspace
-      name: '@aiao/rxdb-plugin-workspace'
+    - component_id: rx-plugin-workspace
+      name: '@aiao/rx-plugin-workspace'
       paths:
-        - packages/rxdb-plugin-workspace
+        - packages/rx-plugin-workspace
 
-    - component_id: rxdb-react
-      name: '@aiao/rxdb-react'
+    - component_id: rx-react
+      name: '@aiao/rx-react'
       paths:
-        - packages/rxdb-react
+        - packages/rx-react
 
-    - component_id: rxdb-test
-      name: '@aiao/rxdb-test'
+    - component_id: rx-test
+      name: '@aiao/rx-test'
       paths:
-        - packages/rxdb-test
+        - packages/rx-test
 
-    - component_id: rxdb-vue
-      name: '@aiao/rxdb-vue'
+    - component_id: rx-vue
+      name: '@aiao/rx-vue'
       paths:
-        - packages/rxdb-vue
+        - packages/rx-vue
 
     - component_id: utils
       name: '@aiao/utils'

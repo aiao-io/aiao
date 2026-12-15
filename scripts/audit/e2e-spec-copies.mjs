@@ -2,7 +2,7 @@
  * scripts/audit/e2e-spec-copies.mjs
  *
  * 三端 e2e「同内容三副本」的同步门禁：{@link COPY_GROUPS} 里登记的 spec 在
- * `apps/dev-rxdb-{angular,react,vue}-e2e/src/` 各有一份，三份只许导入不同——
+ * `apps/dev-rx-{angular,react,vue}-e2e/src/` 各有一份，三份只许导入不同——
  * Angular 从 `./fixtures.js` 取 `test` / `expect`（US-909 失败归档守卫），React / Vue 从
  * `@playwright/test` 取，导入的合并方式与先后顺序随各自的格式化；把这一处换源算掉之后，
  * 导入集合必须相同，导入之外的文件头与正文必须逐字节相同。
@@ -26,7 +26,7 @@ import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 /** 三端 e2e 项目（`apps/<项目>/src/` 下放 spec），第一项是比对基准。 */
-export const E2E_PROJECTS = ['dev-rxdb-angular-e2e', 'dev-rxdb-react-e2e', 'dev-rxdb-vue-e2e'];
+export const E2E_PROJECTS = ['dev-rx-angular-e2e', 'dev-rx-react-e2e', 'dev-rx-vue-e2e'];
 
 /** 三端同内容副本登记表（文件名相同，分处三个 e2e 项目）。 */
 export const COPY_GROUPS = [

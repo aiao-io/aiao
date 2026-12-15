@@ -2,8 +2,8 @@ import { appendFile, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } f
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const projectName = 'rxdb';
-const domainName = 'rxdb.aiao.io';
+const projectName = 'rx';
+const domainName = 'rx.aiao.io';
 const maxAssetBytes = 25 * 1024 * 1024;
 const deploymentPageSize = 25;
 
@@ -111,7 +111,7 @@ export async function createClosedPreview(root, number) {
   await mkdir(root, { recursive: true });
   await writeFile(
     path.join(root, '404.html'),
-    `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>预览已关闭</title><h1>PR #${number} 预览已关闭</h1><p>这个 PR 已关闭或合并，旧预览内容已下线。重新打开 PR 后会重新构建。</p><p><a href="https://github.com/aiao-io/rxdb/pull/${number}">返回 PR</a></p></html>`
+    `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>预览已关闭</title><h1>PR #${number} 预览已关闭</h1><p>这个 PR 已关闭或合并，旧预览内容已下线。重新打开 PR 后会重新构建。</p><p><a href="https://github.com/aiao-io/rx/pull/${number}">返回 PR</a></p></html>`
   );
   await writeFile(path.join(root, '_headers'), '/*\n  X-Robots-Tag: noindex\n  Cache-Control: no-store\n');
 }

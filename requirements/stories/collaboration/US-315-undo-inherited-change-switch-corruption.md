@@ -29,7 +29,7 @@ INVEST 检查清单:
 
 ## 症状
 
-在 PGlite 上复现（`RxDBAdapterPGlite`，`store: 'memory'`，只装历史插件），一条 Todo：
+在 PGlite 上复现（`AiaoRxAdapterPGlite`，`store: 'memory'`，只装历史插件），一条 Todo：
 
 | 步骤                                                                 | main 上读到的 `title` |
 | -------------------------------------------------------------------- | --------------------- |
@@ -46,12 +46,12 @@ main 在 feature 分叉之后把 `title` 改回了 `a`，合并会把它盖成 `
 由读源码与上面的复现确认：
 
 1. **撤销能改动子分支已继承的历史。** 撤销的候选是 active 分支、本会话、边界之后的变更
-   （[`undo-redo-apply.ts`](../../../packages/rxdb-plugin-history/src/undo-redo-apply.ts)），不看有没有子分支在它之后分叉。
+   （[`undo-redo-apply.ts`](../../../packages/rx-plugin-history/src/undo-redo-apply.ts)），不看有没有子分支在它之后分叉。
    被撤销的变更只打上 `revertChangeId`，此后所有按 `revertChangeId = null` 过滤的查询都看不见它。
 2. **子分支的反向补丁记的是撤销之前的值。** feature 改 `title` 时记下的 `inversePatch` 是 `b`（分叉时继承的值）；
    main 随后撤销 `a → b` 那一笔，feature 那条变更行的 `inversePatch` 不会跟着变。
 3. **切回父分支时，切换增量逐段反向应用子分支的变更**
-   （[`switch-branch-actions.ts`](../../../packages/rxdb-plugin-history/src/switch-branch-actions.ts) 的 `compute_branch_transition_actions`）：
+   （[`switch-branch-actions.ts`](../../../packages/rx-plugin-history/src/switch-branch-actions.ts) 的 `compute_branch_transition_actions`）：
    反向应用 feature 那条得到 `b`；main 上「分叉点 → tip」那一段里的 `a → b` 已被撤销、被过滤掉，于是没有任何东西把它改回 `a`。
 
 只在「子分支在分叉之后改过、父分支随后又撤销了分叉之前的那一笔」时出现：子分支没碰过的实体、或撤销发生在子分支改动之前，
@@ -69,7 +69,7 @@ main 在 feature 分叉之后把 `title` 改回了 `a`，合并会把它盖成 `
 
 - 撤销 / 重做的其余交互形态（撤销栈的容量、作用域选取）
 - 远端同步写入的回滚（`remote_sync` 不经撤销）
-- 分支表删行的活查询通知：`RxDBBranch` 不写变更日志，适配器派不出删除事件，按活查询列分支的地方删分支后都不刷新。
+- 分支表删行的活查询通知：`AiaoRxBranch` 不写变更日志，适配器派不出删除事件，按活查询列分支的地方删分支后都不刷新。
   本故事只在历史插件里绕开（见技术笔记），根上的缺口见 [US-222](../adapter/US-222-unlogged-entity-delete-live-query.md)
 
 ## 修法 A：撤销 / 重做不越过子分支分叉点
@@ -81,7 +81,7 @@ owner 2026-10-20 定。撤销与重做的候选去掉「当前分支上、不晚
   删掉继承它们的子分支之后限制解除（有子分支的分支本来就删不掉，父链不会断）。
 - **说明原因**：`HistoryScopeAPI` 新增 `undoBarrier$` / `redoBarrier$`，栈停在分叉点时发 `{ reason: 'inherited_by_branch', branchIds }`。
   `undo()` / `redo()` 撤到那一步时什么也不做、不抛错，与「没有可撤的」同一个结果：三端现有的入口都是 `void history.undo()`，
-  抛错只会变成未处理的拒绝。三端实体列表在按钮停用时把说明放进 `title`（文案在 `@aiao/rxdb-model` 的 `describeHistoryBarrier`）。
+  抛错只会变成未处理的拒绝。三端实体列表在按钮停用时把说明放进 `title`（文案在 `@aiao/rx-model` 的 `describeHistoryBarrier`）。
 - **没选 B（切换时从父分支一侧重算）**：动的是六个后端共用的切换核心路径，对比与预览的基准也要换成同一套算法，被碰过的实体越多越贵；
   A 只动撤销 / 重做的候选。
 
@@ -106,27 +106,27 @@ owner 2026-10-20 定。撤销与重做的候选去掉「当前分支上、不晚
   刚从本分支建出子分支时回滚，什么也不写，结果与停在分叉点相同）。视图（`undoHistories$` / `redoBarrier$` 等）用的分叉点每次都现查
   「库里当前激活的分支 + 它的子分支」：连上时查一次，此后在 `refreshChildForks()` 时重查（`VersionManager` 的建、删、合并分支之后，
   切分支时 `setUndoBranch()` 先清空再重查，工作树插件从提交建分支之后），`undo()` / `redo()` 执行前现查到的也写回视图。
-- **不用分支表的活查询**：`RxDBBranch` 不写变更日志，适配器派不出它的事件——删分支看不见；来回切分支、再清库之后，`current_branch$`
+- **不用分支表的活查询**：`AiaoRxBranch` 不写变更日志，适配器派不出它的事件——删分支看不见；来回切分支、再清库之后，`current_branch$`
   这类查询会停在旧分支上；常驻一条「全部分支」的查询还会被别人同条件的查询共用，把旧缓存发给它们。三样都在 PR #140 的 CI 上撞过
   （SQLite 系与 Tauri 的共享套件、sqlite / sqliteai 上的检出位一致性套件）。
-- **判定基准**：`MemoryBranchHistory.stateOf()`（`rxdb-plugin-history` 的测试夹具）按「撤销过的变更不算」正向重放出各分支的真实数据，
+- **判定基准**：`MemoryBranchHistory.stateOf()`（`rx-plugin-history` 的测试夹具）按「撤销过的变更不算」正向重放出各分支的真实数据，
   可以直接当对比、预览、切换增量三者的判定基准；今天三者在这个场景下都与它不符。
 - **与 US-314 的关系**：从提交建分支已经用提交时记下的回滚状态挡住「提交之后撤销过」的情形
-  （`history_rewritten`，[`commit-fork-point.ts`](../../../packages/rxdb-plugin-working-tree/src/commit/commit-fork-point.ts)）；
+  （`history_rewritten`，[`commit-fork-point.ts`](../../../packages/rx-plugin-working-tree/src/commit/commit-fork-point.ts)）；
   本故事管的是普通子分支，建完分支之后在父分支上撤销，那里管不到。
 - **来源**：PR #122 评审的决策 4（`mergeBasePoint` 的回滚边界，结论见 reviews 的[清理记录](../../reviews/README.md#清理记录)）。
   补用例时发现失真的根子不在 `mergeBasePoint`，在切换增量本身；修法 A 让这个状态不再出现，切换增量不用改。
 
 ## 实现文件
 
-- `packages/rxdb/src/sync-contract/VersionManager.interface.ts` — `HistoryScopeAPI.undoBarrier$` / `redoBarrier$`
-- `packages/rxdb-plugin-history/src/history-filters.ts` — 分叉点、撤销候选分组、重做截断、拦住栈的原因
-- `packages/rxdb-plugin-history/src/undo-redo-apply.ts` — 现查分叉点；写事务里复核
-- `packages/rxdb-plugin-history/src/HistoryManager.ts`、`history-scope-api.ts`、`VersionManager.ts` — 视图与执行、建 / 删 / 合并后的重查
-- `packages/rxdb-model/src/entity-list/history-barrier.ts` 与三端实体列表 — 按钮停用时的说明
+- `packages/rx/src/sync-contract/VersionManager.interface.ts` — `HistoryScopeAPI.undoBarrier$` / `redoBarrier$`
+- `packages/rx-plugin-history/src/history-filters.ts` — 分叉点、撤销候选分组、重做截断、拦住栈的原因
+- `packages/rx-plugin-history/src/undo-redo-apply.ts` — 现查分叉点；写事务里复核
+- `packages/rx-plugin-history/src/HistoryManager.ts`、`history-scope-api.ts`、`VersionManager.ts` — 视图与执行、建 / 删 / 合并后的重查
+- `packages/rx-model/src/entity-list/history-barrier.ts` 与三端实体列表 — 按钮停用时的说明
 - 用例：PGlite `version/undo_inherited_change.spec.ts`、SQLite 共享分支套件（五个后端）、历史插件 `undo-redo-inherited-change.spec.ts`、三端实体列表
 
 ## References
 
-- [PR #122](https://github.com/aiao-io/rxdb/pull/122)（squash `b109ba33`，含并入的 #140）— 交付
+- [PR #122](https://github.com/aiao-io/rx/pull/122)（squash `b109ba33`，含并入的 #140）— 交付
 - [US-302 撤销/重做](US-302-undo-redo.md)、[US-312 对比与合并预览](US-312-branch-compare-merge-preview.md)

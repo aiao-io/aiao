@@ -1,6 +1,6 @@
 ---
 id: US-232
-title: dev-rxdb-supabase 商品「模拟服务端变更」收进右侧抽屉：主界面先看本机数据，需要时再打开
+title: dev-rx-supabase 商品「模拟服务端变更」收进右侧抽屉：主界面先看本机数据，需要时再打开
 status: Done
 priority: Medium
 epic: epic-016-local-change-workbench
@@ -29,11 +29,11 @@ INVEST 检查清单:
 
 ## 背景
 
-[`CatalogPage`](../../../apps/dev-rxdb-supabase/src/app/catalog/catalog.page.ts) 原先在宽屏把页面切成两栏，右栏常驻
-[`CatalogServerPanel`](../../../apps/dev-rxdb-supabase/src/app/catalog/catalog-server-panel.ts)。理由是「改完服务端点「同步」不用上下翻找」，
+[`CatalogPage`](../../../apps/dev-rx-supabase/src/app/catalog/catalog.page.ts) 原先在宽屏把页面切成两栏，右栏常驻
+[`CatalogServerPanel`](../../../apps/dev-rx-supabase/src/app/catalog/catalog-server-panel.ts)。理由是「改完服务端点「同步」不用上下翻找」，
 代价是服务端模拟器和本机数据各占半个页面；窄屏上它排在本机商品与在线浏览之后，要滚到最下面；访客打开时右栏只有一段说明，照样占满半个页面。
-页面已经用原生 `<dialog>` 做模态（编辑框 [`CatalogItemEditor`](../../../apps/dev-rxdb-supabase/src/app/catalog/catalog-item-editor.ts)、
-远端历史 [`CatalogItemHistory`](../../../apps/dev-rxdb-supabase/src/app/catalog/catalog-item-history.ts)），服务端模拟器不适合照这个做法改成模态弹框，理由见技术笔记。
+页面已经用原生 `<dialog>` 做模态（编辑框 [`CatalogItemEditor`](../../../apps/dev-rx-supabase/src/app/catalog/catalog-item-editor.ts)、
+远端历史 [`CatalogItemHistory`](../../../apps/dev-rx-supabase/src/app/catalog/catalog-item-history.ts)），服务端模拟器不适合照这个做法改成模态弹框，理由见技术笔记。
 
 ## 范围边界
 
@@ -67,9 +67,9 @@ INVEST 检查清单:
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据（单测：`pnpm nx test dev-rxdb-supabase`；远端 e2e：按 README 起栈后 `pnpm nx run dev-rxdb-supabase-e2e:e2e-remote`）：
+验收证据（单测：`pnpm nx test dev-rx-supabase`；远端 e2e：按 README 起栈后 `pnpm nx run dev-rx-supabase-e2e:e2e-remote`）：
 
-- AC#1、#2、#6：`apps/dev-rxdb-supabase-e2e/src/catalog-sync.spec.ts` 的「US-232 模拟服务端变更不在主界面」（宽屏 1440、窄屏 375）；`catalog/catalog.page.spec.ts`。
+- AC#1、#2、#6：`apps/dev-rx-supabase-e2e/src/catalog-sync.spec.ts` 的「US-232 模拟服务端变更不在主界面」（宽屏 1440、窄屏 375）；`catalog/catalog.page.spec.ts`。
 - AC#3、#5：`catalog-sync.spec.ts` 的分区同步用例（成员开着面板拉取，面板仍开着；访客打开面板只有说明）。
 - AC#4：`side-panel.spec.ts`「Esc 关面板，焦点回到开关；面板里的对话框先处理自己的 Esc」。
 - AC#7：`catalog-sync.spec.ts`、`catalog-local-writes.spec.ts` 用到服务端模拟器的步骤先经 `openSidePanel(page, 'server')` 打开面板。
@@ -83,11 +83,11 @@ INVEST 检查清单:
 
 ## 实现文件
 
-- `apps/dev-rxdb-supabase/src/app/catalog/catalog.page.ts` — 单栏、页头开关、抽屉
-- `apps/dev-rxdb-supabase/src/app/catalog/catalog-server-panel.ts` — 提示文案
-- `apps/dev-rxdb-supabase/src/app/side-panel.ts`（新）— 右侧面板壳
-- `apps/dev-rxdb-supabase-e2e/src/catalog-sync.spec.ts`、`catalog-local-writes.spec.ts` — 先开抽屉
-- `apps/dev-rxdb-supabase/README.md` — 商品一节的「模拟服务端变更」说明
+- `apps/dev-rx-supabase/src/app/catalog/catalog.page.ts` — 单栏、页头开关、抽屉
+- `apps/dev-rx-supabase/src/app/catalog/catalog-server-panel.ts` — 提示文案
+- `apps/dev-rx-supabase/src/app/side-panel.ts`（新）— 右侧面板壳
+- `apps/dev-rx-supabase-e2e/src/catalog-sync.spec.ts`、`catalog-local-writes.spec.ts` — 先开抽屉
+- `apps/dev-rx-supabase/README.md` — 商品一节的「模拟服务端变更」说明
 
 ## References
 

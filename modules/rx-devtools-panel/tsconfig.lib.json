@@ -1,0 +1,29 @@
+{
+  "//exclude": "`src/testing/**` 是 token 的纯内存实现，只服务本库的装配测试。排除掉是「fake 永远进不了 lib 产物」的机械保证 —— 否则宿主就多了一条绕过真实 adapter 的暗道。",
+  "//types": "types 里刻意**没有** \"chrome\"：这是「library 不得让 chrome 类型成为传递依赖」的机械保证。一旦有人在库里写 chrome.*，这里就编译不过，而不是等到 Electron / Tauri 宿主运行时才炸。`vite/client` 只为 `wire/utils/logger.ts` 的 `import.meta.env.DEV`（同 packages/rx-vue 的既有做法）。",
+  "compilerOptions": {
+    "emitDeclarationOnly": false,
+    "outDir": "../../dist/out-tsc/rx-devtools-panel/lib",
+    "declaration": true,
+    "declarationMap": true,
+    "types": ["vite/client"],
+    "rootDir": "."
+  },
+  "exclude": ["src/**/*.spec.ts", "src/**/*.test.ts", "src/testing/**", "wire/**/*.spec.ts"],
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*.ts", "wire/**/*.ts"],
+  "references": [
+    {
+      "path": "../../packages/rx-i18n/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-model-angular/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-model/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-devtools/tsconfig.lib.json"
+    }
+  ]
+}

@@ -4,21 +4,21 @@
 function kebabCase(str): string;
 ```
 
-Defined in: [packages/utils/src/string/kebabCase.ts:11](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/string/kebabCase.ts#L11)
+Defined in: [utils/src/string/kebabCase.ts:11](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/kebabCase.ts#L11)
 
-Converts to kebab-case
+转换为 kebab-case
 
 ## Parameters
 
-| Parameter | Type     | Description      |
-| --------- | -------- | ---------------- |
-| `str`     | `string` | The input string |
+| Parameter | Type     | Description |
+| --------- | -------- | ----------- |
+| `str`     | `string` | 输入字符串  |
 
 ## Returns
 
 `string`
 
-The string in kebab-case
+kebab-case 格式的字符串
 
 ## Example
 

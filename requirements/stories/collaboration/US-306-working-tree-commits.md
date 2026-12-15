@@ -50,14 +50,14 @@ INVEST 检查清单:
 [v1 状态模型](../../epics/epic-006-working-tree-commits.md#v1-状态模型唯一真相源)。
 
 **工作树不是草稿缓存**：本故事的「工作树」指主库业务表的当前值（`db.find()` 读得到的那一份），
-不是 `@aiao/rxdb-plugin-workspace` 的 IndexedDB 草稿。`entity.save()` 等价于 Ctrl+S 而不是 commit——
+不是 `@aiao/rx-plugin-workspace` 的 IndexedDB 草稿。`entity.save()` 等价于 Ctrl+S 而不是 commit——
 它让变更进入工作树并立即对全部查询可见。完整的三层对照见 Epic 的
 [三层分层对照](../../epics/epic-006-working-tree-commits.md#三层分层对照读本-epic-前必须先对齐)；
 哪些实体在版本控制之下见 [版本化域](../../epics/epic-006-working-tree-commits.md#版本化域tracked--untracked)。
 
 业务实体表只是当前激活分支的物化投影。每次普通 CRUD 必须在同一事务内写入或合并该分支的
 `WorkingTreeEntry` 并递增 `workingTreeRevision`；离开分支后，目标状态只能由 HEAD 与这些条目重建。
-条目是独立表并完整复制 patch / inverse patch，不复用 `RxDBChange` 行（理由见 Epic「状态归属」）；也不能只存计数、内存 dirty set 或最后一次切换时的业务表内容。
+条目是独立表并完整复制 patch / inverse patch，不复用 `AiaoRxChange` 行（理由见 Epic「状态归属」）；也不能只存计数、内存 dirty set 或最后一次切换时的业务表内容。
 
 ### 状态关系
 
@@ -84,7 +84,7 @@ INVEST 检查清单:
 
 阶段 A / B / C ✅：代码与任务侧全部关闭。CI 托管 runner 画像与 M1 的 reference 均已签入（`benchmarks/reports/working-tree-reference/`），读项容差已定（见「性能门禁」节）。
 
-阶段 B 依赖阶段 A 的持久工作树；阶段 C 只适配 `@aiao/rxdb-plugin-working-tree` 阶段 B 冻结的共享类型与命令，不自带业务分支逻辑，
+阶段 B 依赖阶段 A 的持久工作树；阶段 C 只适配 `@aiao/rx-plugin-working-tree` 阶段 B 冻结的共享类型与命令，不自带业务分支逻辑，
 A 与 B 都未落地时 C 不可开工。整体固定顺序为
 **US-305 → 阶段 A → 阶段 B → 阶段 C →（US-307 ∥ US-308）**。US-307 / US-308 的核心持久层语义可与阶段 C
 并行开工，但它们的三框架入口必须排在阶段 C 之后；benchmark 追加只涉及 US-307 的 restore 场景，US-308 无 benchmark 交付项（见
@@ -187,7 +187,7 @@ A 与 B 都未落地时 C 不可开工。整体固定顺序为
 - **US2-AC12**：**Given** 另一个 Tab 在本次 commit 捕获 `workingTreeRevision` 之后、落盘之前调用了 `save()`，**When** commit 尝试提交，**Then** CAS 失败并返回 `CommitConflict`（含 expected/actual revision），HEAD 与工作树零变化；调用方刷新后重新查看 status 即可重试。**这是砍掉暂存区后被显式接受的代价**，不得为了让 commit 成功而放宽该校验——那等于把用户没看过的变更也提交进去，见 [epic-006「commit 取整棵工作树」](../../epics/epic-006-working-tree-commits.md#commit-取整棵工作树无暂存区的直接推论)。
 - **US2-AC13**：**Given** 普通提交缺少 `authorId`、缺少 `operationId` 或 message trim 后为空，**When** 调用 commit，**Then** 在任何持久状态变化前返回类型化校验错误。
 - **US2-AC14**：**Given** 实体含 `encrypted: true` 字段，**When** CRUD、刷新并 commit，**Then** 原始 `WorkingTreeEntry` dump 中明文哨兵零命中，解锁后的 status/diff/commit 语义与未加密字段一致。
-- **US2-AC17**：**Given** full/filter 同步通过 `disableTriggers=true` 应用远端实体变更，**When** pull/autoSync/repository sync/bulk sync 提交，**Then** 同一事务写入 `origin=remote_sync` 的 WorkingTreeEntry，不生成可 push 的本地 `RxDBChange`；**刷新后**status、diff 与业务值保持一致（本故事只承接刷新重放半边，切出/切回半边由 [US-308](./US-308-branch-isolation-conflict.md) US1-AC12 收口，见「交付阶段与边界」的半边表）。
+- **US2-AC17**：**Given** full/filter 同步通过 `disableTriggers=true` 应用远端实体变更，**When** pull/autoSync/repository sync/bulk sync 提交，**Then** 同一事务写入 `origin=remote_sync` 的 WorkingTreeEntry，不生成可 push 的本地 `AiaoRxChange`；**刷新后**status、diff 与业务值保持一致（本故事只承接刷新重放半边，切出/切回半边由 [US-308](./US-308-branch-isolation-conflict.md) US1-AC12 收口，见「交付阶段与边界」的半边表）。
 - **US2-AC18**：**Given** 同步只回填 remoteId、推进水位或更新时间而没有业务实体变化，**When** 事务提交，**Then** 不创建 WorkingTreeEntry、不递增 working-tree revision。
 - **US2-AC19**：**Given** 实体使用 QueryCache 同步类型，**When** cache upsert/delete/过期清理发生，**Then** 该实体不进入 baseline、status、diff 或 commit；若一个 callback transaction 先后写入 QueryCache 与版本化实体，检测到混用时以 `mixed_versioned_cache_transaction` 终止并回滚整个事务，提交后两类数据均零变化。
 - **US2-AC20**：**Given** commit 响应丢失，**When** 以相同 operation ID 与相同 payload 重试，**Then** 返回原 commit；payload 不同返回 `idempotency_key_reused`。
@@ -231,7 +231,7 @@ A 与 B 都未落地时 C 不可开工。整体固定顺序为
 - **US5-AC5**：**Given** 最长实体名、错误文本和窄视口，**When** 状态更新，**Then** 文本不溢出、遮挡或改变固定工具栏尺寸。
 - **US5-AC6**：**Given** 任一共享类型或运行时入口只在一到两端导出，**When** parity 门禁运行，**Then** 整个故事失败，不能把单端实现记为 Done。
 - **US5-AC7**：**Given** Epic 冻结的 Node + PGlite memory fixture 与已签入的 reference 报告，**When** 执行 `pnpm nx run benchmarks:bench-working-tree`（status、完整 diff、一次提交 100 个单元的 commit，各 5 次 warmup / 50 次采样），**Then** 输出含 p50/p95、control ratio、fixture hash 与 `runnerProfileHash` 的报告；归一化 ratio 超过 reference median × 该项容差（status / diff 130%，commit 110%）时门禁失败，且失败后不得以重算基线的方式转绿；`runnerProfileHash` 与 reference 匹配时额外以绝对 p95 作为发布门禁（status / diff 为 100 ms，commit 的绝对阈值由首个绿色实现的 reference 中位数冻结，见 [epic-006 性能预算的口径](../../epics/epic-006-working-tree-commits.md#性能预算的口径)），不匹配时该绝对判据 MUST 跳过而非放宽为通过。
-- **US5-AC8**：**Given** `useWorkingTree()` 的三端契约冻结，**When** 公开文档发布，**Then** 文档说明数据库级显式启用方式、工作树与草稿缓存（`@aiao/rxdb-plugin-workspace`）的区别、恢复语义、commit 历史长期保留敏感旧值的风险、加密边界与不改写历史的承诺，并明示远端同步会产生 `origin=remote_sync` 的未提交变化（承接 [epic-006 发布门禁 9](../../epics/epic-006-working-tree-commits.md#发布门禁)）。
+- **US5-AC8**：**Given** `useWorkingTree()` 的三端契约冻结，**When** 公开文档发布，**Then** 文档说明数据库级显式启用方式、工作树与草稿缓存（`@aiao/rx-plugin-workspace`）的区别、恢复语义、commit 历史长期保留敏感旧值的风险、加密边界与不改写历史的承诺，并明示远端同步会产生 `origin=remote_sync` 的未提交变化（承接 [epic-006 发布门禁 9](../../epics/epic-006-working-tree-commits.md#发布门禁)）。
 
 ## 功能需求
 
@@ -246,7 +246,7 @@ A 与 B 都未落地时 C 不可开工。整体固定顺序为
 - **FR-039**：每次普通 CRUD MUST 在同一事务内校验 active branch token、写入业务实体、写入或合并完整 `WorkingTreeEntry` 并递增 `workingTreeRevision`。任一步失败全部回滚；禁止只靠内存 dirty set 重建。
 - **FR-041**：普通提交 MUST 接收 trim 后非空 message 与必填 `CommitOptions.authorId`、`CommitOptions.operationId`；调用方 metadata 只能放扩展审计字段，不得覆盖 parent、时间、作者、operation ID、schema/codec manifest 或变更数量。**`commit()` 不接受变更选择参数**——它没有 selection 入参，提交范围恒为当前分支工作树的全部未提交单元。
 - **FR-045**：WorkingTreeEntry MUST 延续字段加密 at-rest 契约；读取可在解锁后返回明文业务值，但任何持久化 dump、错误和摘要不得出现加密字段明文。
-- **FR-046**：所有业务实体写入口 MUST 遵守 Epic 写入口矩阵。full/filter 远端实体应用即使关闭 `RxDBChange` trigger，也 MUST 在同一事务写入 `origin=remote_sync` 的工作树单元且不得形成 push echo；纯同步元数据更新不改变工作树。QueryCache 实体 MUST 完整排除；callback transaction 在任意时点检测到 QueryCache/版本化实体混用时 MUST 抛 `mixed_versioned_cache_transaction` 并回滚整个事务，不能要求事务系统预知回调未来操作。raw/未知绕过路径 MUST fail-fast，且门禁 MUST 覆盖 adapter 的公开批量写方法 `upsertMany()` / `deleteByIds()`——它们不经 `rawQuery`，[epic-006 bypass 门禁判定](../../epics/epic-006-working-tree-commits.md#raw-sql--adapter-直写的-bypass-门禁判定) 的四步判定够不到，必须在阶段 A 显式挂载（US2-AC23）。
+- **FR-046**：所有业务实体写入口 MUST 遵守 Epic 写入口矩阵。full/filter 远端实体应用即使关闭 `AiaoRxChange` trigger，也 MUST 在同一事务写入 `origin=remote_sync` 的工作树单元且不得形成 push echo；纯同步元数据更新不改变工作树。QueryCache 实体 MUST 完整排除；callback transaction 在任意时点检测到 QueryCache/版本化实体混用时 MUST 抛 `mixed_versioned_cache_transaction` 并回滚整个事务，不能要求事务系统预知回调未来操作。raw/未知绕过路径 MUST fail-fast，且门禁 MUST 覆盖 adapter 的公开批量写方法 `upsertMany()` / `deleteByIds()`——它们不经 `rawQuery`，[epic-006 bypass 门禁判定](../../epics/epic-006-working-tree-commits.md#raw-sql--adapter-直写的-bypass-门禁判定) 的四步判定够不到，必须在阶段 A 显式挂载（US2-AC23）。
   **混批闸门的分工（避免两套错误码）**：批量入口在**调用前已知全部目标实体**时（如 [US-020 AC#6](../core/US-020-querycache-repository.md) 的 `EntityManager.mutations`、[US-212 AC#11](../adapter/US-212-http-adapter.md)）MUST 做入口预检并**复用 `mixed_versioned_cache_transaction` 这一个 code**，不得另起名字；本 FR 的事务内检测只负责 callback transaction 这种运行时才知道内容的场景。两者是同一条规则的两个触发时机，不是两条规则。
 
 > FR-026 保留原 100 ms 产品预算，但把环境、数据分布、完成时点、采样数和 p95 口径固定下来；相对门禁使用
@@ -269,7 +269,7 @@ A 与 B 都未落地时 C 不可开工。整体固定顺序为
   [epic-006 受信调用点登记表](../../epics/epic-006-working-tree-commits.md#受信调用点登记表)为准，新增调用点
   MUST 先登记再实现，未登记即拒绝。
 - 新增公开类型（`WorkingTreeState`、`WorkingTreeEntry` 及全部共享 DTO 与错误码）
-  MUST 补齐 TSDoc 并登记进 `requirements/api-baseline/rxdb-plugin-working-tree.json`，前缀遵守 epic 术语表（禁止 `Workspace*`）。
+  MUST 补齐 TSDoc 并登记进 `requirements/api-baseline/rx-plugin-working-tree.json`，前缀遵守 epic 术语表（禁止 `Workspace*`）。
   **MUST NOT 新增 `Index*` 前缀的导出**：该前缀随暂存区一并裁撤。
 - **阶段 B 的 `commit()` MUST 复用 [US-305 FR-051](./US-305-commit-graph-head.md) 提供的同一份 commit 图损坏守卫**
   （见 [epic-006 横切约束 6](../../epics/epic-006-working-tree-commits.md)）：当前分支处于 `corrupted_read_only`
@@ -313,7 +313,7 @@ A 与 B 都未落地时 C 不可开工。整体固定顺序为
 ### 三框架公开契约（阶段 C）
 
 三端都 MUST 导出 `useWorkingTree()` 与 `WorkingTreeResource` 类型。共享类型（`WorkingTreeStatus`、`WorkingTreeDiff`、
-`WorkingTreeErrorState`、`CommitOptions`、`CommitConflict` 等）由 `@aiao/rxdb-plugin-working-tree` 导出，三端不转出，
+`WorkingTreeErrorState`、`CommitOptions`、`CommitConflict` 等）由 `@aiao/rx-plugin-working-tree` 导出，三端不转出，
 调用方从插件包直接 import。
 
 `useWorkingTree()` 的返回对象 = `WorkingTreeAsyncStates`（每个命令 / 查询一个 `*State`）+ `WorkingTreeCommands`
@@ -346,7 +346,7 @@ empty/loading/success/error 判定和恢复建议必须对称。不得让某一�
 | [US-307](./US-307-restore-session.md)           | `restore`、`restoreState`           | 复用同一命令态形状与错误 code 结构；`status` 的 `restoring` 值在本故事已存在，不得改语义 |
 | [US-308](./US-308-branch-isolation-conflict.md) | `switchBranch`、`switchBranchState` | 同上；不得在某一端把切换做成组件内部逻辑                                                 |
 
-追加 MUST 满足：三端同名同签名同返回键、共享类型仍只由 `@aiao/rxdb-plugin-working-tree` 导出、`tri-framework-check` 与 a11y 门禁
+追加 MUST 满足：三端同名同签名同返回键、共享类型仍只由 `@aiao/rx-plugin-working-tree` 导出、`tri-framework-check` 与 a11y 门禁
 对新键同样生效（缺一端整故事失败）。追加者 MUST NOT 重定义已冻结键的语义；确需变更时改本故事并同步三端。
 
 ### 性能门禁（阶段 C）
@@ -449,21 +449,21 @@ empty/loading/success/error 判定和恢复建议必须对称。不得让某一�
 
 ## 实现文件
 
-| 路径                                                          | 阶段 | 用途                                                                                                      |
-| ------------------------------------------------------------- | ---- | --------------------------------------------------------------------------------------------------------- |
-| `packages/rxdb-plugin-working-tree/src/working-tree/`         | A    | 工作树单元与写入口编排、受信路径登记（`capture-*`、`write-entry.ts`、`working-tree-state.entity.ts`）     |
-| `packages/rxdb-plugin-working-tree/src/working-tree/`         | B    | status/diff/commit 状态机（`status.ts`、`diff.ts`、`commit-command.ts`、`working-tree-commands.ts`）      |
-| `packages/rxdb-plugin-working-tree/src/working-tree/`         | A    | `WorkingTreeState` / `WorkingTreeEntry`（`working-tree-state.entity.ts`、`working-tree-entry.entity.ts`） |
-| `packages/rxdb-plugin-working-tree/src/working-tree/`         | B    | `WorkingTreeRestoreSession`（仅建表与迁移；`working-tree-restore-session.entity.ts`）                     |
-| `packages/rxdb-plugin-working-tree/src/__tests__/`            | B    | CAS、幂等与 commit 后工作树清空                                                                           |
-| `packages/rxdb-plugin-working-tree/src/working-tree/testing/` | A/B  | `workingTreeCaptureConformanceSuite` / `workingTreeCommitConformanceSuite`                                |
-| 各 v1 本地 adapter                                            | A    | 事务内 trigger/capability 接入                                                                            |
-| `packages/rxdb-plugin-working-tree-{angular,react,vue}/`      | C    | `useWorkingTree()` 与 `WorkingTreeResource`                                                               |
-| `apps/dev-rxdb-{angular,react,vue}/`                          | C    | 对称演示与 E2E                                                                                            |
-| `benchmarks/node/working-tree/working-tree.bench.ts`          | C    | FR-026 的判定依据                                                                                         |
-| `benchmarks/reports/`                                         | C    | 冻结 reference 报告                                                                                       |
-| `website/docs/plugins/rxdb-plugin-working-tree/README.md`     | C    | 发布门禁 9 的公开文档（US5-AC8）；`website/docs/collaboration/README.md` 只放链接                         |
-| `requirements/api-baseline/rxdb-plugin-working-tree.json`     | A/B  | 新增公开类型登记                                                                                          |
+| 路径                                                        | 阶段 | 用途                                                                                                      |
+| ----------------------------------------------------------- | ---- | --------------------------------------------------------------------------------------------------------- |
+| `packages/rx-plugin-working-tree/src/working-tree/`         | A    | 工作树单元与写入口编排、受信路径登记（`capture-*`、`write-entry.ts`、`working-tree-state.entity.ts`）     |
+| `packages/rx-plugin-working-tree/src/working-tree/`         | B    | status/diff/commit 状态机（`status.ts`、`diff.ts`、`commit-command.ts`、`working-tree-commands.ts`）      |
+| `packages/rx-plugin-working-tree/src/working-tree/`         | A    | `WorkingTreeState` / `WorkingTreeEntry`（`working-tree-state.entity.ts`、`working-tree-entry.entity.ts`） |
+| `packages/rx-plugin-working-tree/src/working-tree/`         | B    | `WorkingTreeRestoreSession`（仅建表与迁移；`working-tree-restore-session.entity.ts`）                     |
+| `packages/rx-plugin-working-tree/src/__tests__/`            | B    | CAS、幂等与 commit 后工作树清空                                                                           |
+| `packages/rx-plugin-working-tree/src/working-tree/testing/` | A/B  | `workingTreeCaptureConformanceSuite` / `workingTreeCommitConformanceSuite`                                |
+| 各 v1 本地 adapter                                          | A    | 事务内 trigger/capability 接入                                                                            |
+| `packages/rx-plugin-working-tree-{angular,react,vue}/`      | C    | `useWorkingTree()` 与 `WorkingTreeResource`                                                               |
+| `apps/dev-rx-{angular,react,vue}/`                          | C    | 对称演示与 E2E                                                                                            |
+| `benchmarks/node/working-tree/working-tree.bench.ts`        | C    | FR-026 的判定依据                                                                                         |
+| `benchmarks/reports/`                                       | C    | 冻结 reference 报告                                                                                       |
+| `website/docs/plugins/rx-plugin-working-tree/README.md`     | C    | 发布门禁 9 的公开文档（US5-AC8）；`website/docs/collaboration/README.md` 只放链接                         |
+| `requirements/api-baseline/rx-plugin-working-tree.json`     | A/B  | 新增公开类型登记                                                                                          |
 
 ## 保留编号
 
@@ -486,4 +486,4 @@ empty/loading/success/error 判定和恢复建议必须对称。不得让某一�
 - [US-307 历史恢复会话](./US-307-restore-session.md)
 - [US-308 分支隔离与跨 realm 冲突检测](./US-308-branch-isolation-conflict.md)
 - [US-501 Workspace 插件](../plugin/US-501-workspace-plugin.md)
-- [Workspace 插件文档](../../../website/docs/plugins/rxdb-plugin-workspace/README.md)
+- [Workspace 插件文档](../../../website/docs/plugins/rx-plugin-workspace/README.md)

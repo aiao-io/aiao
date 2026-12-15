@@ -1,4 +1,4 @@
-import { I18n } from '@aiao/rxdb-i18n';
+import { I18n } from '@aiao/rx-i18n';
 import { describe, expect, it } from 'vitest';
 import { benchmarksEnMessages, benchmarksZhMessages } from './messages';
 import { benchmarkCatalogs } from './runtime';
@@ -26,9 +26,9 @@ describe('benchmarks 目录', () => {
   });
 
   it('界面装饰文案与清理诊断均按语言解析', () => {
-    expect(zh.t('app.footer', { adapter: 'wa-sqlite' })).toBe('RxDB Benchmarks · 本地优先数据基础设施 · wa-sqlite ·');
+    expect(zh.t('app.footer', { adapter: 'wa-sqlite' })).toBe('AiaoRX Benchmarks · 本地优先数据基础设施 · wa-sqlite ·');
     expect(en.t('app.footer', { adapter: 'wa-sqlite' })).toBe(
-      'RxDB Benchmarks · local-first data infrastructure · wa-sqlite ·'
+      'AiaoRX Benchmarks · local-first data infrastructure · wa-sqlite ·'
     );
     expect(zh.t('results.awaitingRun')).toBe('等待运行 · 空闲');
     expect(en.t('results.awaitingRun')).toBe('awaiting run · idle');

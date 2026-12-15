@@ -4,23 +4,24 @@
 function formatFileSize(bytes): string;
 ```
 
-Defined in: [packages/utils/src/file/index.ts:19](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/file/index.ts#L19)
+Defined in: [utils/src/file/index.ts:19](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/file/index.ts#L19)
 
-Formats a byte count into a readable string with units.
+把字节数格式化成带单位的可读字符串。
 
-Units stop at `GB`: larger values keep using GB; TB never appears. Values keep two decimal places. Invalid input does **not throw** — it always degrades to `'0 B'` for easy direct rendering.
+单位止于 `GB`：更大的值继续用 GB 表示，不会出现 TB。数值保留两位小数。
+非法输入**不抛错**，一律降级成 `'0 B'`，方便直接渲染。
 
 ## Parameters
 
 | Parameter | Type     | Description |
 | --------- | -------- | ----------- |
-| `bytes`   | `number` | Byte count  |
+| `bytes`   | `number` | 字节数      |
 
 ## Returns
 
 `string`
 
-A string like `'1.5 MB'`; returns `'0 B'` when `bytes` is `NaN` / `Infinity` / negative / `0`
+形如 `'1.5 MB'` 的字符串；`bytes` 为 `NaN` / `Infinity` / 负数 / `0` 时返回 `'0 B'`
 
 ## Example
 

@@ -9,7 +9,7 @@
  *
  * Usage:
  *   pnpm coverage:serve
- *   pnpm coverage:serve rxdb
+ *   pnpm coverage:serve rx
  *   pnpm coverage:serve packages/utils --port 9000
  */
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -40,7 +40,7 @@ function usage(exitCode = 0) {
 
 Examples:
   pnpm coverage:serve
-  pnpm coverage:serve rxdb
+  pnpm coverage:serve rx
   pnpm coverage:serve utils --port 9000
 
 Serves the whole coverage/ tree over HTTP (not file://).
@@ -193,7 +193,7 @@ function summarizeFinal(data) {
  * 优先 coverage-summary.json；坏了/缺失再降级到 coverage-final.json（仍坏则返回 null）。
  * 注意：`coverage-final.json` 不存在并不一定是「没跑覆盖率」，
  *   也可能是 Vite 把文件拆到了别的位置 —— 调用方要在表格里区分。
- * @param {string} dir 单包覆盖率输出目录（如 coverage/packages/rxdb）
+ * @param {string} dir 单包覆盖率输出目录（如 coverage/packages/rx）
  */
 function readMetrics(dir) {
   const summaryPath = join(dir, 'coverage-summary.json');

@@ -26,8 +26,8 @@ tags: [collaboration, permission, supabase, review, merge]
 
 ## 现状
 
-1. **平台只有直写。** Supabase 推送经 `rxdb_mutations` 按 RLS 直写业务表，有 `edit` 的成员就能改共享数据（[US-234](../adapter/US-234-supabase-tenant-member-permissions.md)）。[epic-015](../../epics/epic-015-identity-scoped-sync.md) 的写入模式目标里「仅经 PR **尚无故事认领**」，[US-029](../core/US-029-rbac-owner-role-permission.md) 把它列在范围外、待另立故事。
-2. **Admin 协作包有完整实现。** PR → 候选（服务端三方字段合并 [`mergeRecords()`](../../../rxdb-admin-template/packages/collaboration/src/records.ts) 加合并前检查，绑定合并基 B、来源头 S、目标头 T、冲突选择与规则版本）→ 审核（多阶段、要求修改阻塞、批准随权限代次失效、不能自审）→ 合并（[`governance.ts`](../../../rxdb-admin-template/packages/collaboration/src/server/governance.ts) 重算结果与候选比对，一个事务写共享记录、键索引、共享头、变更、审计、回执与广播）。检查由 schema 清单驱动（`describeEntityFields()` 生成），协作包的非测试源码不含任何业务实体名。
+1. **平台只有直写。** Supabase 推送经 `rx_mutations` 按 RLS 直写业务表，有 `edit` 的成员就能改共享数据（[US-234](../adapter/US-234-supabase-tenant-member-permissions.md)）。[epic-015](../../epics/epic-015-identity-scoped-sync.md) 的写入模式目标里「仅经 PR **尚无故事认领**」，[US-029](../core/US-029-rbac-owner-role-permission.md) 把它列在范围外、待另立故事。
+2. **Admin 协作包有完整实现。** PR → 候选（服务端三方字段合并 [`mergeRecords()`](../../../rx-admin-template/packages/collaboration/src/records.ts) 加合并前检查，绑定合并基 B、来源头 S、目标头 T、冲突选择与规则版本）→ 审核（多阶段、要求修改阻塞、批准随权限代次失效、不能自审）→ 合并（[`governance.ts`](../../../rx-admin-template/packages/collaboration/src/server/governance.ts) 重算结果与候选比对，一个事务写共享记录、键索引、共享头、变更、审计、回执与广播）。检查由 schema 清单驱动（`describeEntityFields()` 生成），协作包的非测试源码不含任何业务实体名。
 
 ## 范围边界
 
@@ -69,6 +69,6 @@ tags: [collaboration, permission, supabase, review, merge]
 
 ## References
 
-- [Admin 协作契约 C04～C06](../../../rxdb-admin-template/requirements/collaboration-contract.md)
+- [Admin 协作契约 C04～C06](../../../rx-admin-template/requirements/collaboration-contract.md)
 - [US-321 Supabase 上的提交图远端交换](US-321-supabase-commit-exchange.md)
 - [epic-015 写入模式目标](../../epics/epic-015-identity-scoped-sync.md)

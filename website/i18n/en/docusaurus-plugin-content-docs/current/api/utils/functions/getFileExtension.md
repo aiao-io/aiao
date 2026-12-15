@@ -4,23 +4,24 @@
 function getFileExtension(filename): string;
 ```
 
-Defined in: [packages/utils/src/file/index.ts:40](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/file/index.ts#L40)
+Defined in: [utils/src/file/index.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/file/index.ts#L40)
 
-Gets a file name's extension, lowercased and without the dot.
+取文件名的扩展名，小写、不含点。
 
-First strips the directory part before `/` or `\`, then finds the last dot. Files starting with a dot and containing no other dots (`.bashrc`) are treated as having **no extension**.
+会先剥掉 `/` 与 `\` 之前的目录部分再找最后一个点。点开头且不含其他点的文件
+（`.bashrc`）视为**没有扩展名**。
 
 ## Parameters
 
-| Parameter  | Type     | Description           |
-| ---------- | -------- | --------------------- |
-| `filename` | `string` | The file name or path |
+| Parameter  | Type     | Description  |
+| ---------- | -------- | ------------ |
+| `filename` | `string` | 文件名或路径 |
 
 ## Returns
 
 `string`
 
-The lowercased extension; returns the empty string `''` when there is no extension, without throwing
+小写扩展名；没有扩展名时返回空串 `''`，不抛错
 
 ## Example
 

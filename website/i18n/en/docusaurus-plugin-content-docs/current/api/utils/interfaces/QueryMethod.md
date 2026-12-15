@@ -4,10 +4,10 @@ sidebar_label: 'QueryMethod()⟨TResult⟩'
 
 # QueryMethod()`<TResult>`
 
-Defined in: [packages/utils/src/types/repository-query.ts:14](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/types/repository-query.ts#L14)
+Defined in: [utils/src/types/repository-query.ts:14](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/types/repository-query.ts#L14)
 
-Repository query method type
-Accepts arbitrary options and returns an Observable
+Repository 查询方法类型
+接受任意选项参数，返回 Observable
 
 ## Type Parameters
 
@@ -19,10 +19,10 @@ Accepts arbitrary options and returns an Observable
 QueryMethod(options): Observable<TResult>;
 ```
 
-Defined in: [packages/utils/src/types/repository-query.ts:15](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/types/repository-query.ts#L15)
+Defined in: [utils/src/types/repository-query.ts:15](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/types/repository-query.ts#L15)
 
-Repository query method type
-Accepts arbitrary options and returns an Observable
+Repository 查询方法类型
+接受任意选项参数，返回 Observable
 
 ## Parameters
 

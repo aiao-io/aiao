@@ -1,34 +1,34 @@
 # React integration
 
-`@aiao/rxdb-react` connects RxDB to React through a provider and reactive Hooks.
+`@aiao/rx-react` connects AiaoRX to React through a provider and reactive Hooks.
 
 ## Install
 
 ```bash npm2yarn
-npm install @aiao/rxdb @aiao/rxdb-react
+npm install @aiao/rx @aiao/rx-react
 ```
 
 ## Provide the database
 
 ```tsx
-import type { RxDB } from '@aiao/rxdb';
-import { RxDBProvider } from '@aiao/rxdb-react';
+import type { AiaoRx } from '@aiao/rx';
+import { AiaoRxProvider } from '@aiao/rx-react';
 
-export function AppRoot({ rxdb }: { rxdb: RxDB }) {
+export function AppRoot({ rx }: { rx: AiaoRx }) {
   return (
-    <RxDBProvider db={rxdb}>
+    <AiaoRxProvider db={rx}>
       <App />
-    </RxDBProvider>
+    </AiaoRxProvider>
   );
 }
 ```
 
 ## Subscribe to an entity query
 
-Use the query Hooks from the package inside a component below the provider. The query result follows RxDB changes and is cleaned up with the component lifecycle.
+Use the query Hooks from the package inside a component below the provider. The query result follows AiaoRX changes and is cleaned up with the component lifecycle.
 
 ```tsx
-import { useFind } from '@aiao/rxdb-react';
+import { useFind } from '@aiao/rx-react';
 
 export function TodoList() {
   const todos = useFind(Todo, {
@@ -46,4 +46,4 @@ export function TodoList() {
 }
 ```
 
-See the [React API reference](/api/rxdb-react/README.md) and the runnable React example for the complete Hook set.
+See the [React API reference](/api/rx-react/README.md) and the runnable React example for the complete Hook set.

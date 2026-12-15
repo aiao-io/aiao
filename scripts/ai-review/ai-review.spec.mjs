@@ -88,7 +88,7 @@ test('uuidv7：前 48 位是毫秒时间戳，带版本 7 与 RFC 变体位，ID
 });
 
 test('projectKey：普通名原样，作用域包名去掉 @、/ 换成 __，其余字符报错', () => {
-  assert.equal(projectKey('rxdb-angular'), 'rxdb-angular');
+  assert.equal(projectKey('rx-angular'), 'rx-angular');
   assert.equal(projectKey('@aiao/source'), 'aiao__source');
   assert.throws(() => projectKey('a b'), /项目名 a b/);
 });

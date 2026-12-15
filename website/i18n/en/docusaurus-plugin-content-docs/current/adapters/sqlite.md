@@ -1,11 +1,11 @@
 # SQLite adapter
 
-`@aiao/rxdb-adapter-wa-sqlite` lets you run a SQLite database in the browser, based on [wa-sqlite](https://github.com/rhashimoto/wa-sqlite), with support for multiple virtual file systems (VFS) and run modes.
+`@aiao/rx-adapter-wa-sqlite` lets you run a SQLite database in the browser, based on [wa-sqlite](https://github.com/rhashimoto/wa-sqlite), with support for multiple virtual file systems (VFS) and run modes.
 
 ## Installation
 
 ```bash npm2yarn
-npm install @aiao/rxdb @aiao/rxdb-adapter-wa-sqlite rxjs
+npm install @aiao/rx @aiao/rx-adapter-wa-sqlite rxjs
 ```
 
 ## Core concepts
@@ -25,26 +25,26 @@ The SQLite adapter supports several VFSs; consider both the support level and th
 ## Basic usage
 
 ```typescript
-import { RxDB, SyncType } from '@aiao/rxdb';
-import { RxDBAdapterWaSqlite } from '@aiao/rxdb-adapter-wa-sqlite';
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'myapp',
   entities: [Todo],
   sync: { local: { adapter: 'wa-sqlite' }, type: SyncType.None }
 });
 
-rxdb.adapter(
+rx.adapter(
   'wa-sqlite',
   db =>
-    new RxDBAdapterWaSqlite(db, {
+    new AiaoRxAdapterWaSqlite(db, {
       vfs: 'IDBBatchAtomicVFS',
       async: true,
       wasmPath: '/wa-sqlite/wa-sqlite-async.wasm'
     })
 );
 
-await rxdb.connect('wa-sqlite');
+await rx.connect('wa-sqlite');
 ```
 
 ### Worker files
@@ -56,7 +56,7 @@ Worker / SharedWorker files need to be **written by you**: use comlink's `expose
 ```typescript
 /// <reference lib="webworker" />
 
-import { WaSqliteClient } from '@aiao/rxdb-adapter-wa-sqlite';
+import { WaSqliteClient } from '@aiao/rx-adapter-wa-sqlite';
 import { expose } from 'comlink';
 
 const client = new WaSqliteClient();
@@ -67,7 +67,7 @@ expose(client);
 #### sqlite-shared.worker.ts
 
 ```typescript
-import { WaSqliteClient } from '@aiao/rxdb-adapter-wa-sqlite';
+import { WaSqliteClient } from '@aiao/rx-adapter-wa-sqlite';
 import { expose } from 'comlink';
 
 declare let self: SharedWorkerGlobalScope;
@@ -134,7 +134,7 @@ interface WaSqliteOptions {
 ### OPFS + Worker
 
 ```typescript
-const adapter = new RxDBAdapterWaSqlite(rxdb, {
+const adapter = new AiaoRxAdapterWaSqlite(rx, {
   vfs: 'OPFSCoopSyncVFS',
   async: false,
   worker: true,
@@ -148,7 +148,7 @@ Experimental; dedicated Worker only, does not require SharedArrayBuffer.
 ### IDB + SharedWorker
 
 ```typescript
-const adapter = new RxDBAdapterWaSqlite(rxdb, {
+const adapter = new AiaoRxAdapterWaSqlite(rx, {
   vfs: 'IDBBatchAtomicVFS',
   sharedWorker: true,
   sharedWorkerInstance: new SharedWorker(new URL('./sqlite-shared.worker', import.meta.url), { type: 'module' }),
@@ -196,7 +196,7 @@ export default defineConfig({
   },
 
   optimizeDeps: {
-    exclude: ['@aiao/rxdb-adapter-wa-sqlite']
+    exclude: ['@aiao/rx-adapter-wa-sqlite']
   }
 });
 ```
@@ -219,7 +219,7 @@ public/
 `cacheSizeKb` controls the SQLite page cache (default `51200`); increasing it can improve query performance:
 
 ```typescript
-const adapter = new RxDBAdapterWaSqlite(db, {
+const adapter = new AiaoRxAdapterWaSqlite(db, {
   vfs: 'IDBBatchAtomicVFS',
   async: true,
   cacheSizeKb: 51200
@@ -231,15 +231,15 @@ const adapter = new RxDBAdapterWaSqlite(db, {
 Use transactions for batch operations (the correct entry point is the adapter's `transaction()`, see [Transactions](/model-mutation/transaction.md)):
 
 ```typescript
-import type { TransactionExecutor } from '@aiao/rxdb';
+import type { TransactionExecutor } from '@aiao/rx';
 
-const adapter = await rxdb.getAdapter('wa-sqlite');
+const adapter = await rx.getAdapter('wa-sqlite');
 
 await adapter.transaction(async (executor: TransactionExecutor) => {
   const todoRepo = executor.getRepository(Todo);
   for (const item of items) {
     // Repositories accept entity instances only, not plain objects
-    await todoRepo.create(rxdb.entityManager.instantiate(Todo, { title: item.title }));
+    await todoRepo.create(rx.entityManager.instantiate(Todo, { title: item.title }));
   }
 });
 ```
@@ -331,14 +331,14 @@ if (available) {
   const todos = await firstValueFrom(Todo.find({}));
 
   // 3. Connect the OPFS target with a new dbName, so the two underlying stores do not overwrite each other
-  const target = new RxDB({
+  const target = new AiaoRx({
     dbName: 'todo-app-opfs',
     entities: [Todo],
     sync: { local: { adapter: 'wa-sqlite' }, type: SyncType.None }
   });
 
   target.adapter('wa-sqlite', async db => {
-    return new RxDBAdapterWaSqlite(db, {
+    return new AiaoRxAdapterWaSqlite(db, {
       vfs: 'OPFSCoopSyncVFS',
       async: false,
       worker: true,
@@ -357,7 +357,7 @@ if (available) {
   }
 
   // 5. Disconnect the old database after verifying the counts match
-  await rxdb.disconnect('wa-sqlite');
+  await rx.disconnect('wa-sqlite');
 }
 ```
 
@@ -366,8 +366,8 @@ if (available) {
 The example below defaults to IDB. Only call `initDatabase({ experimentalOPFS: true })` after completing the experimental OPFS evaluation; when enabled, it checks the host capabilities and errors when unsupported.
 
 ```typescript
-import { RxDB, Entity, EntityBase, PropertyType, SyncType } from '@aiao/rxdb';
-import { RxDBAdapterWaSqlite, WaSqliteOptions } from '@aiao/rxdb-adapter-wa-sqlite';
+import { AiaoRx, Entity, EntityBase, PropertyType, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterWaSqlite, WaSqliteOptions } from '@aiao/rx-adapter-wa-sqlite';
 import { checkOPFSAvailable } from '@aiao/utils';
 
 // Define the entity
@@ -382,7 +382,7 @@ export class Todo extends EntityBase {}
 
 // Initialize the database
 async function initDatabase({ experimentalOPFS = false } = {}) {
-  const rxdb = new RxDB({
+  const rx = new AiaoRx({
     dbName: 'todo-app',
     entities: [Todo],
     sync: {
@@ -392,7 +392,7 @@ async function initDatabase({ experimentalOPFS = false } = {}) {
   });
 
   // Register the SQLite adapter
-  rxdb.adapter('wa-sqlite', async db => {
+  rx.adapter('wa-sqlite', async db => {
     let options: WaSqliteOptions;
     if (experimentalOPFS && !(await checkOPFSAvailable()))
       throw new Error('This host does not support experimental OPFS');
@@ -404,7 +404,7 @@ async function initDatabase({ experimentalOPFS = false } = {}) {
         worker: true,
         workerInstance: new Worker(new URL('./sqlite.worker', import.meta.url), {
           type: 'module',
-          name: 'rxdb-worker'
+          name: 'rx-worker'
         }),
         wasmPath: '/wa-sqlite/wa-sqlite.wasm',
         cacheSizeKb: 51200
@@ -415,28 +415,28 @@ async function initDatabase({ experimentalOPFS = false } = {}) {
         sharedWorker: true,
         sharedWorkerInstance: new SharedWorker(new URL('./sqlite-shared.worker', import.meta.url), {
           type: 'module',
-          name: 'rxdb-shared-worker'
+          name: 'rx-shared-worker'
         }),
         wasmPath: '/wa-sqlite/wa-sqlite-async.wasm'
       };
     }
 
-    return new RxDBAdapterWaSqlite(db, options);
+    return new AiaoRxAdapterWaSqlite(db, options);
   });
 
   // Connect the database
-  await rxdb.connect('wa-sqlite');
+  await rx.connect('wa-sqlite');
 
-  return rxdb;
+  return rx;
 }
 
 // Use the database
 async function main() {
-  const rxdb = await initDatabase();
+  const rx = await initDatabase();
 
   // Create a todo
   const todo = new Todo();
-  todo.title = 'Learn RxDB';
+  todo.title = 'Learn AiaoRX';
   await todo.save();
 
   // Query todos

@@ -25,265 +25,265 @@
       "functions": 100,
       "lines": 100
     },
-    "rxdb": {
+    "rx": {
       "statements": 92,
       "branches": 90,
       "functions": 92,
       "lines": 93
     },
-    "rxdb-adapter-electron": {
+    "rx-adapter-electron": {
       "statements": 93,
       "branches": 84,
       "functions": 92,
       "lines": 95
     },
-    "rxdb-adapter-encrypted": {
+    "rx-adapter-encrypted": {
       "statements": 95,
       "branches": 91,
       "functions": 98,
       "lines": 97
     },
-    "rxdb-adapter-http": {
+    "rx-adapter-http": {
       "statements": 99,
       "branches": 96,
       "functions": 100,
       "lines": 99
     },
-    "rxdb-adapter-miniprogram": {
+    "rx-adapter-miniprogram": {
       "statements": 99,
       "branches": 96,
       "functions": 100,
       "lines": 99
     },
-    "rxdb-adapter-pglite": {
+    "rx-adapter-pglite": {
       "statements": 99,
       "branches": 93,
       "functions": 98,
       "lines": 99
     },
-    "rxdb-adapter-sqlite": {
+    "rx-adapter-sqlite": {
       "statements": 95,
       "branches": 100,
       "functions": 100,
       "lines": 95
     },
-    "rxdb-adapter-sqlite-core": {
+    "rx-adapter-sqlite-core": {
       "statements": 96,
       "branches": 91,
       "functions": 96,
       "lines": 97
     },
-    "rxdb-adapter-sqlite-wasm": {
+    "rx-adapter-sqlite-wasm": {
       "statements": 95,
       "branches": 89,
       "functions": 97,
       "lines": 96
     },
-    "rxdb-adapter-sqliteai": {
+    "rx-adapter-sqliteai": {
       "statements": 95,
       "branches": 100,
       "functions": 100,
       "lines": 95
     },
-    "rxdb-adapter-supabase": {
+    "rx-adapter-supabase": {
       "statements": 96,
       "branches": 86,
       "functions": 97,
       "lines": 97
     },
-    "rxdb-adapter-tauri": {
+    "rx-adapter-tauri": {
       "statements": 93,
       "branches": 94,
       "functions": 87,
       "lines": 93
     },
-    "rxdb-adapter-wa-sqlite": {
+    "rx-adapter-wa-sqlite": {
       "statements": 89,
       "branches": 84,
       "functions": 83,
       "lines": 92
     },
-    "rxdb-angular": {
+    "rx-angular": {
       "statements": 100,
       "branches": 95,
       "functions": 100,
       "lines": 100
     },
-    "rxdb-client-generator": {
+    "rx-client-generator": {
       "statements": 94,
       "branches": 85,
       "functions": 97,
       "lines": 95
     },
-    "rxdb-devtools": {
+    "rx-devtools": {
       "statements": 94,
       "branches": 92,
       "functions": 96,
       "lines": 97
     },
-    "rxdb-model": {
+    "rx-model": {
       "statements": 96,
       "branches": 89,
       "functions": 95,
       "lines": 97
     },
-    "rxdb-model-angular": {
+    "rx-model-angular": {
       "statements": 91,
       "branches": 83,
       "functions": 89,
       "lines": 93
     },
-    "rxdb-model-react": {
+    "rx-model-react": {
       "statements": 91,
       "branches": 82,
       "functions": 88,
       "lines": 94
     },
-    "rxdb-model-vue": {
+    "rx-model-vue": {
       "statements": 89,
       "branches": 84,
       "functions": 81,
       "lines": 91
     },
-    "rxdb-plugin-graph": {
+    "rx-plugin-graph": {
       "statements": 97,
       "branches": 93,
       "functions": 100,
       "lines": 97
     },
-    "rxdb-plugin-history": {
+    "rx-plugin-history": {
       "statements": 97,
       "branches": 93,
       "functions": 97,
       "lines": 98
     },
-    "rxdb-plugin-querycache": {
+    "rx-plugin-querycache": {
       "statements": 97,
       "branches": 87,
       "functions": 99,
       "lines": 97
     },
-    "rxdb-plugin-replay": {
+    "rx-plugin-replay": {
       "statements": 96,
       "branches": 89,
       "functions": 96,
       "lines": 98
     },
-    "rxdb-plugin-replay-angular": {
+    "rx-plugin-replay-angular": {
       "statements": 97,
       "branches": 93,
       "functions": 100,
       "lines": 100
     },
-    "rxdb-plugin-replay-react": {
+    "rx-plugin-replay-react": {
       "statements": 96,
       "branches": 87,
       "functions": 100,
       "lines": 100
     },
-    "rxdb-plugin-replay-vue": {
+    "rx-plugin-replay-vue": {
       "statements": 95,
       "branches": 87,
       "functions": 100,
       "lines": 100
     },
-    "rxdb-plugin-search": {
+    "rx-plugin-search": {
       "statements": 93,
       "branches": 84,
       "functions": 96,
       "lines": 94
     },
-    "rxdb-plugin-search-angular": {
+    "rx-plugin-search-angular": {
       "statements": 100,
       "branches": 100,
       "functions": 100,
       "lines": 100
     },
-    "rxdb-plugin-search-react": {
+    "rx-plugin-search-react": {
       "statements": 96,
       "branches": 81,
       "functions": 100,
       "lines": 100
     },
-    "rxdb-plugin-search-vue": {
+    "rx-plugin-search-vue": {
       "statements": 100,
       "branches": 100,
       "functions": 100,
       "lines": 100
     },
-    "rxdb-plugin-storage": {
+    "rx-plugin-storage": {
       "statements": 93,
       "branches": 86,
       "functions": 95,
       "lines": 94
     },
-    "rxdb-plugin-sync": {
+    "rx-plugin-sync": {
       "statements": 93,
       "branches": 86,
       "functions": 96,
       "lines": 94
     },
-    "rxdb-plugin-tree": {
+    "rx-plugin-tree": {
       "statements": 93,
       "branches": 90,
       "functions": 97,
       "lines": 94
     },
-    "rxdb-plugin-tree-angular": {
+    "rx-plugin-tree-angular": {
       "statements": 100,
       "branches": 100,
       "functions": 100,
       "lines": 100
     },
-    "rxdb-plugin-tree-react": {
+    "rx-plugin-tree-react": {
       "statements": 100,
       "branches": 100,
       "functions": 100,
       "lines": 100
     },
-    "rxdb-plugin-tree-vue": {
+    "rx-plugin-tree-vue": {
       "statements": 100,
       "branches": 100,
       "functions": 100,
       "lines": 100
     },
-    "rxdb-plugin-working-tree": {
+    "rx-plugin-working-tree": {
       "statements": 97,
       "branches": 91,
       "functions": 97,
       "lines": 98
     },
-    "rxdb-plugin-working-tree-angular": {
+    "rx-plugin-working-tree-angular": {
       "statements": 100,
       "branches": 100,
       "functions": 100,
       "lines": 100
     },
-    "rxdb-plugin-working-tree-react": {
+    "rx-plugin-working-tree-react": {
       "statements": 100,
       "branches": 100,
       "functions": 100,
       "lines": 100
     },
-    "rxdb-plugin-working-tree-vue": {
+    "rx-plugin-working-tree-vue": {
       "statements": 100,
       "branches": 100,
       "functions": 100,
       "lines": 100
     },
-    "rxdb-plugin-workspace": {
+    "rx-plugin-workspace": {
       "statements": 90,
       "branches": 81,
       "functions": 95,
       "lines": 94
     },
-    "rxdb-react": {
+    "rx-react": {
       "statements": 99,
       "branches": 95,
       "functions": 98,
       "lines": 100
     },
-    "rxdb-vue": {
+    "rx-vue": {
       "statements": 98,
       "branches": 93,
       "functions": 99,

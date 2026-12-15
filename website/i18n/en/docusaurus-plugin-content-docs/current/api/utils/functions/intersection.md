@@ -4,11 +4,11 @@
 function intersection<T>(...arrays): T[];
 ```
 
-Defined in: [packages/utils/src/array/intersection.ts:29](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/array/intersection.ts#L29)
+Defined in: [utils/src/array/intersection.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/array/intersection.ts#L29)
 
-Computes the intersection of multiple arrays, returning elements present in all inputs
-Elements are compared with strict equality (===); the result preserves element order from the first array
-A single input array returns its deduplicated version
+计算多个数组的交集，返回所有输入数组中都存在的元素
+使用严格相等运算符 (===) 进行元素比较，结果数组保留第一个数组中的元素顺序
+如果输入单个数组，则返回该数组的去重版本
 
 ## Type Parameters
 
@@ -18,46 +18,46 @@ A single input array returns its deduplicated version
 
 ## Parameters
 
-| Parameter   | Type             | Description          |
-| ----------- | ---------------- | -------------------- |
-| ...`arrays` | readonly `T`[][] | Any number of arrays |
+| Parameter   | Type             | Description    |
+| ----------- | ---------------- | -------------- |
+| ...`arrays` | readonly `T`[][] | 任意数量的数组 |
 
 ## Returns
 
 `T`[]
 
-A new array containing the elements common to all input arrays (automatically deduplicated)
+包含所有输入数组共有元素的新数组（自动去重）
 
 ## Examples
 
 ```ts
 intersection([1, 2, 3], [2, 3, 4], [2, 5]);
-// returns [2] (multi-array intersection)
+// 返回 [2]（多数组交集）
 ```
 
 ```ts
 intersection(['a', 'b'], ['b', 'a'], ['b']);
-// returns ['b'] (preserves the first array's element order)
+// 返回 ['b']（保留第一个数组的元素顺序）
 ```
 
 ```ts
 intersection([1, 2, 2, 3], [2, 2, 4]);
-// returns [2] (the result is deduplicated automatically)
+// 返回 [2]（自动去重结果）
 ```
 
 ```ts
-intersection([1, 2]); // returns [1, 2] (a single array is deduplicated)
+intersection([1, 2]); // 返回 [1, 2]（单个数组去重）
 ```
 
 ```ts
-intersection([], [1, 2]); // returns [] (the result is empty when any array is empty)
+intersection([], [1, 2]); // 返回 []（任意数组为空则结果为空）
 ```
 
 ```ts
 intersection([{ id: 1 }], [{ id: 1 }]);
-// returns [] (different object references count as different elements)
-**Note:** elements are compared with strict equality (===), so 1 and '1' are treated as different elements
-**Note:** the result array is automatically deduplicated even when the inputs contain duplicates
-**Note:** returns an empty array when no array argument is given
-**Warning:** for large arrays this implementation may have performance issues (O(n^2) time complexity)
+// 返回 []（对象引用不同，视为不同元素）
+**注意：** 元素比较使用严格相等 (===)，因此 1 和 '1' 被视为不同元素
+**注意：** 结果数组会自动去重，即使原数组包含重复元素
+**注意：** 如果不传入任何数组参数，返回空数组
+**警告：** 对于大型数组，此实现可能存在性能问题（时间复杂度 O(n^2)）
 ```

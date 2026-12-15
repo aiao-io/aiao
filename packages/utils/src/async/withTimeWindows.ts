@@ -35,7 +35,7 @@ export const isActiveTimeWindow = (duration: number): boolean => Number.isFinite
  * 逐段 `pipe` 而不是收集 operator 数组后 `pipe(...operators)`：`pipe` 的重载按定长参数
  * 声明，展开一个数组拿不到元组类型（TS2556）。
  *
- * 这份定义由 Angular 的 `RxDBEntityChangeDirective` 与 Vue/React 的 `useEntityChange`
+ * 这份定义由 Angular 的 `AiaoRxEntityChangeDirective` 与 Vue/React 的 `useEntityChange`
  * 共用（RVU-010）：三端各抄一份必然漂移，而漂移的正是上面这些一字之差的判定。
  *
  * @public

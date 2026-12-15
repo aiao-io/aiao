@@ -48,10 +48,10 @@ inherited_acs:
 
 交付形态按 owner 决定冻结：
 
-- **独立 demo 项目** `apps/dev-rxdb-p2p`，用 Angular 实现。三框架对称约束的是库 API；这个项目不进三个 dev 应用，也不另做 React / Vue 版。
-- **服务端**：Cloudflare Worker 承载前端静态资源、信令 Durable Object（在线状态、转发 SDP、签发连接票据）与 R2 服务器回退；Supabase 承载认证与清单同步（`rxdb-plugin-sync` + Supabase 适配器）。认证合同见 [US-704 开工前置](US-704-p2p-manifest-discovery.md#开工前置)。
+- **独立 demo 项目** `apps/dev-rx-p2p`，用 Angular 实现。三框架对称约束的是库 API；这个项目不进三个 dev 应用，也不另做 React / Vue 版。
+- **服务端**：Cloudflare Worker 承载前端静态资源、信令 Durable Object（在线状态、转发 SDP、签发连接票据）与 R2 服务器回退；Supabase 承载认证与清单同步（`rx-plugin-sync` + Supabase 适配器）。认证合同见 [US-704 开工前置](US-704-p2p-manifest-discovery.md#开工前置)。
 - **本轮只做阶段 A 的浏览器半边**：AC#1～#3，以及 AC#5、#6 的浏览器部分。Electron 双进程（AC#4）仍属阶段 A，留到下一轮；阶段 B 不变。
-- **验收环境**：`apps/dev-rxdb-p2p-e2e` 新增 demo 用例。Playwright 起 `wrangler dev`（本地 workerd 模拟 Durable Object 与 R2）和本 checkout 专属的隔离 Supabase 栈（`docker/supabase-ci-up.sh`），不依赖 Cloudflare 账号，也不依赖外网。
+- **验收环境**：`apps/dev-rx-p2p-e2e` 新增 demo 用例。Playwright 起 `wrangler dev`（本地 workerd 模拟 Durable Object 与 R2）和本 checkout 专属的隔离 Supabase 栈（`docker/supabase-ci-up.sh`），不依赖 Cloudflare 账号，也不依赖外网。
 
 ## 交付阶段
 
@@ -79,12 +79,12 @@ US-705 负责块协议、浏览器 / TCP 通道与有界内存实现；本故事
 
 ## 验收证据
 
-阶段 A 浏览器半边：`pnpm nx run dev-rxdb-p2p-e2e:e2e-remote`（配置 [playwright.demo.config.ts](../../../apps/dev-rxdb-p2p-e2e/playwright.demo.config.ts)）。
+阶段 A 浏览器半边：`pnpm nx run dev-rx-p2p-e2e:e2e-remote`（配置 [playwright.demo.config.ts](../../../apps/dev-rx-p2p-e2e/playwright.demo.config.ts)）。
 demo 的构建产物经 wrangler 起 Worker（静态资源、信令 Durable Object、本地 R2），认证与清单同步走真实 Supabase；
 两个浏览器上下文各登录一台设备，字节一致以两端 OPFS 里落盘文件的 SHA-256 等于清单 `contentHash` 为准，直接读盘，不经应用代码。
 `nx e2e` 有用例失败时也可能返回 0，以 `test-output/playwright/output/.last-run.json` 为准。
 
-- **AC#1**：[transfer.spec.ts](../../../apps/dev-rxdb-p2p-e2e/src/demo/transfer.spec.ts)「AC#1」，1 MiB 经 P2P 直传。
+- **AC#1**：[transfer.spec.ts](../../../apps/dev-rx-p2p-e2e/src/demo/transfer.spec.ts)「AC#1」，1 MiB 经 P2P 直传。
 - **AC#2**：同文件「AC#2」。先建会话，再断开两端的信令连接（`routeWebSocket` 代理后主动关闭并拒绝重连），拦截 Worker 的 `/api/**` 与 Supabase 的全部请求，传输仍经 P2P 完成。
 - **AC#3**：同文件「AC#3」。持有方上传服务器副本后关闭，下载走 R2 回退。
 - **AC#5**：`e2e-remote` 目标由 CI 自动编入 e2e 矩阵并拉起 supabase action；首次 CI 运行确认前保持 ⚠️。
@@ -94,4 +94,4 @@ demo 的构建产物经 wrangler 起 Worker（静态资源、信令 Durable Obje
 
 - 新用例形态：现有 e2e 是单应用内交互；本故事新增「两台机器之间字节流 + 流量隔离」形态（复验口径见 epic-013「为什么单列一个 Epic」）。流量隔离断言中断的是**已建立连接之后**的服务器路由；浏览器断外网**新建**连接的信令边界见 [US-704](US-704-p2p-manifest-discovery.md)
 - 三框架对称只约束 UI 部分（如传输进度组件）；service 层无框架绑定，三端 demo 同 US-502 直接调用
-- 浏览器双 context 的 WebRTC 握手在同一个 Chromium 实例里可行：[US-708](US-708-p2p-peer-session.md) 的验收夹具 `apps/dev-rxdb-p2p-e2e` 由用例搬运整份 SDP，启动参数关掉 mDNS 主机候选、允许回环地址。本故事的多实例用例可在该项目上扩展：接入 demo、认证宿主、服务器回退与 Electron / Tauri 进程
+- 浏览器双 context 的 WebRTC 握手在同一个 Chromium 实例里可行：[US-708](US-708-p2p-peer-session.md) 的验收夹具 `apps/dev-rx-p2p-e2e` 由用例搬运整份 SDP，启动参数关掉 mDNS 主机候选、允许回环地址。本故事的多实例用例可在该项目上扩展：接入 demo、认证宿主、服务器回退与 Electron / Tauri 进程

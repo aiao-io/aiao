@@ -48,10 +48,10 @@ INVEST 检查清单:
 
 ## 验收标准
 
-| #   | 前置条件                                                              | 操作                                                | 预期结果                                                                            | 状态 |
-| --- | --------------------------------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------- | ---- |
-| 1   | 一条已 `start` 的上传，CHUNK 尚未落盘（句柄还没打开）                 | 紧跟着发 `TRANSFER_CANCEL`，随后让在途 `write` 兑现 | 取消返回 `settled/cancelled`；在途写入排空后临时产物为 0，host 根下不留 `.rxdb-tmp` | ✅   |
-| 2   | Electron demo 已装配 DevTools providers，面板已建立一条 `file.*` 会话 | 刷新主窗口 N 次，读 host 侧的文件会话计数           | 计数不随刷新增长；每次刷新释放上一次的会话与它挂起的写入和锁                        | ✅   |
+| #   | 前置条件                                                              | 操作                                                | 预期结果                                                                          | 状态 |
+| --- | --------------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------- | ---- |
+| 1   | 一条已 `start` 的上传，CHUNK 尚未落盘（句柄还没打开）                 | 紧跟着发 `TRANSFER_CANCEL`，随后让在途 `write` 兑现 | 取消返回 `settled/cancelled`；在途写入排空后临时产物为 0，host 根下不留 `.rx-tmp` | ✅   |
+| 2   | Electron demo 已装配 DevTools providers，面板已建立一条 `file.*` 会话 | 刷新主窗口 N 次，读 host 侧的文件会话计数           | 计数不随刷新增长；每次刷新释放上一次的会话与它挂起的写入和锁                      | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
@@ -59,24 +59,24 @@ INVEST 检查清单:
 
 ### AC#1 — `cancel()` 排空在途写入
 
-[`DevToolsTransferTable`](../../../packages/rxdb-devtools/src/v2/transfer.ts) 的 `cancel()` 与
+[`DevToolsTransferTable`](../../../packages/rx-devtools/src/v2/transfer.ts) 的 `cancel()` 与
 `complete()` 一样，首行先 `await entry.writes` 再结算，并照 `complete()` 那样**重新取一次 entry**
 ——排队期间这条传输可能已经因为写失败或超时终结。
 
 两者排空的理由不同：`complete()` 怕 commit 出短文件，`cancel()` 怕清理扫空。清理路径的另一半是
-[`deferredSink`](../../../packages/rxdb-devtools/src/native/native-files-provider.ts)，它的
+[`deferredSink`](../../../packages/rx-devtools/src/native/native-files-provider.ts)，它的
 `discard()` 是 `await opened?.discard()`，而 `opened` 要等 `open()` 兑现才被赋值。少了这次排空，
 「CHUNK 紧跟 CANCEL」这条时序里 `discard()` 会在句柄尚未打开时命中那条空操作分支，随后兑现的
-`open()` 又把 host 的 `.rxdb-tmp` 建出来——没有人再去清它。
+`open()` 又把 host 的 `.rx-tmp` 建出来——没有人再去清它。
 
 判据必须能控制 `write` 的兑现时机。US-905 AC#10 的取消驱动先等临时产物出现再发 CANCEL，那时 `opened`
 必已赋值，这条时序它按定义碰不到；绕开是故意的，那条用例要验的是「取消之后盘上干不干净」，
 把两件事写进同一条断言，红了也分不出是哪一件。因此本条另立两个用例：状态机层验「在途写入未兑现
-时不得结算」，provider 层把 `openWrite` 按在闸上验「盘上不留 `.rxdb-tmp`」。
+时不得结算」，provider 层把 `openWrite` 按在闸上验「盘上不留 `.rx-tmp`」。
 
 ### AC#2 — Electron 装配处接 `pagehide → dispose()`
 
-[`createDevToolsDesktopFilesystem`](../../../packages/rxdb-plugin-storage/src/devtools-desktop-filesystem.ts)
+[`createDevToolsDesktopFilesystem`](../../../packages/rx-plugin-storage/src/devtools-desktop-filesystem.ts)
 返回的 `dispose()` 用来关 host 的 `file.*` 会话，两端装配处各接一行，与 Tauri 逐字相同：
 
 ```ts
@@ -95,11 +95,11 @@ Playwright + 打包产物的代价。为此把 provider 装配从 `default` 里�
 
 ## 实现文件
 
-- `packages/rxdb-devtools/src/v2/transfer.ts` — `cancel()` 排空在途写入（AC#1）
-- `packages/rxdb-devtools/src/__tests__/v2/transfer.spec.ts` — 在途写入未兑现时不得结算（AC#1，状态机层）
-- `packages/rxdb-devtools/src/__tests__/native/native-files-provider.spec.ts` — 句柄仍在打开时取消不留临时产物（AC#1，provider 层）
-- `apps/dev-rxdb-electron/src/app/setup_rxdb_desktop.ts` — `createDesktopDevToolsProviders` 接 `pagehide → dispose()`（AC#2）
-- `apps/dev-rxdb-electron/src/app/setup_rxdb_devtools.spec.ts` — 对真 host 桥读 `openSessionCount`，刷新后不增（AC#2）
+- `packages/rx-devtools/src/v2/transfer.ts` — `cancel()` 排空在途写入（AC#1）
+- `packages/rx-devtools/src/__tests__/v2/transfer.spec.ts` — 在途写入未兑现时不得结算（AC#1，状态机层）
+- `packages/rx-devtools/src/__tests__/native/native-files-provider.spec.ts` — 句柄仍在打开时取消不留临时产物（AC#1，provider 层）
+- `apps/dev-rx-electron/src/app/setup_rx_desktop.ts` — `createDesktopDevToolsProviders` 接 `pagehide → dispose()`（AC#2）
+- `apps/dev-rx-electron/src/app/setup_rx_devtools.spec.ts` — 对真 host 桥读 `openSessionCount`，刷新后不增（AC#2）
 
 ## References
 

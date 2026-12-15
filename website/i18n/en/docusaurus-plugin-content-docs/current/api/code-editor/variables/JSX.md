@@ -4,4 +4,4 @@
 const JSX: LanguageDescription;
 ```
 
-Defined in: [languages.ts:140](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/languages.ts#L140)
+Defined in: [code-editor/src/languages.ts:140](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/languages.ts#L140)

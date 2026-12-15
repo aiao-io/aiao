@@ -10,8 +10,8 @@ describe('benchmark Vite config', () => {
   it('lets Vite crawl workspace source dependencies before the CI benchmark starts', async () => {
     const config = await resolveConfig({ configFile }, 'serve');
 
-    expect(config.optimizeDeps.exclude).not.toContain('@aiao/rxdb');
-    expect(config.optimizeDeps.exclude).not.toContain('@aiao/rxdb-plugin-search');
+    expect(config.optimizeDeps.exclude).not.toContain('@aiao/rx');
+    expect(config.optimizeDeps.exclude).not.toContain('@aiao/rx-plugin-search');
   });
 
   it('loads the Git demo vendor assets from the website base path', { timeout: 30_000 }, async ({ onTestFinished }) => {

@@ -6,7 +6,7 @@
  */
 
 export const benchmarksZhMessages = {
-  'app.title': 'RxDB Benchmarks ({adapter}) - 数据库性能测试',
+  'app.title': 'AiaoRX Benchmarks ({adapter}) - 数据库性能测试',
   'app.language': '语言',
   'app.adapter': '适配器',
   'app.selectAdapter': '选择数据库适配器',
@@ -35,7 +35,7 @@ export const benchmarksZhMessages = {
   'app.resultsEyebrow': '测试结果',
   'app.scoreEyebrow': '评分',
   'app.errorLabel': '错误',
-  'app.footer': 'RxDB Benchmarks · 本地优先数据基础设施 · {adapter} ·',
+  'app.footer': 'AiaoRX Benchmarks · 本地优先数据基础设施 · {adapter} ·',
 
   'common.toggleTheme': '切换主题',
   'common.themeToLight': '切换到浅色主题',
@@ -154,9 +154,9 @@ export const benchmarksZhMessages = {
   'gitDemo.run': '运行 Git 闭环',
   'gitDemo.reopenWorker': '重启 Worker',
   'gitDemo.clearRepo': '清空 OPFS 仓库',
-  'gitDemo.devtoolsLabel': 'RxDB DevTools：',
+  'gitDemo.devtoolsLabel': 'AiaoRX DevTools：',
   'gitDemo.devtoolsLoading': '加载中…',
-  'gitDemo.devtoolsLoaded': '连接器已加载；当前 Demo 没有 RxDB 实例',
+  'gitDemo.devtoolsLoaded': '连接器已加载；当前 Demo 没有 AiaoRX 实例',
   'gitDemo.devtoolsUnavailable': '未加载',
   'gitDemo.devtoolsProduction': '仅开发态启用',
   'gitDemo.statsLabel': '仓库状态',
@@ -214,7 +214,7 @@ export type BenchmarksMessageKey = keyof typeof benchmarksZhMessages;
 export type BenchmarksTranslate = (key: BenchmarksMessageKey, params?: Record<string, unknown>) => string;
 
 export const benchmarksEnMessages = {
-  'app.title': 'RxDB Benchmarks ({adapter}) - Database performance benchmarks',
+  'app.title': 'AiaoRX Benchmarks ({adapter}) - Database performance benchmarks',
   'app.language': 'Language',
   'app.adapter': 'Adapter',
   'app.selectAdapter': 'Select database adapter',
@@ -243,7 +243,7 @@ export const benchmarksEnMessages = {
   'app.resultsEyebrow': 'results',
   'app.scoreEyebrow': 'score',
   'app.errorLabel': 'ERROR',
-  'app.footer': 'RxDB Benchmarks · local-first data infrastructure · {adapter} ·',
+  'app.footer': 'AiaoRX Benchmarks · local-first data infrastructure · {adapter} ·',
 
   'common.toggleTheme': 'Toggle theme',
   'common.themeToLight': 'Switch to light theme',
@@ -366,9 +366,9 @@ export const benchmarksEnMessages = {
   'gitDemo.run': 'Run Git loop',
   'gitDemo.reopenWorker': 'Restart Worker',
   'gitDemo.clearRepo': 'Clear OPFS repo',
-  'gitDemo.devtoolsLabel': 'RxDB DevTools: ',
+  'gitDemo.devtoolsLabel': 'AiaoRX DevTools: ',
   'gitDemo.devtoolsLoading': 'Loading…',
-  'gitDemo.devtoolsLoaded': 'Connector loaded; this demo has no RxDB instance',
+  'gitDemo.devtoolsLoaded': 'Connector loaded; this demo has no AiaoRX instance',
   'gitDemo.devtoolsUnavailable': 'Not loaded',
   'gitDemo.devtoolsProduction': 'Enabled in development only',
   'gitDemo.statsLabel': 'Repository status',

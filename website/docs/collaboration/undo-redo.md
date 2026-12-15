@@ -2,10 +2,10 @@
 
 ## 概述
 
-Undo/Redo 功能基于 `RxDBChange` 变更记录实现，通过 `inversePatch` 和 `patch` 字段记录每次变更的逆向和正向操作，从而支持撤销和重做功能。
+Undo/Redo 功能基于 `AiaoRxChange` 变更记录实现，通过 `inversePatch` 和 `patch` 字段记录每次变更的逆向和正向操作，从而支持撤销和重做功能。
 
 :::info 插件依赖
-Undo/Redo 由 [@aiao/rxdb-plugin-history](../plugins/rxdb-plugin-history/README.md) 提供，不在 core 里——不装它，`rxdb.versionManager` 不存在。安装与用法见插件手册。
+Undo/Redo 由 [@aiao/rx-plugin-history](../plugins/rx-plugin-history/README.md) 提供，不在 core 里——不装它，`rx.versionManager` 不存在。安装与用法见插件手册。
 :::
 
 :::info 开发状态
@@ -18,10 +18,10 @@ Undo/Redo 由 [@aiao/rxdb-plugin-history](../plugins/rxdb-plugin-history/README.
 
 ### 1. 时间边界限制
 
-**只能撤销 RxDB 初始化之后的数据变更。**
+**只能撤销 AiaoRX 初始化之后的数据变更。**
 
-- RxDB 初始化之前的历史数据无变更记录，无法追踪和还原
-- 系统记录 RxDB 初始化时间作为 undo/redo 操作的起始边界
+- AiaoRX 初始化之前的历史数据无变更记录，无法追踪和还原
+- 系统记录 AiaoRX 初始化时间作为 undo/redo 操作的起始边界
 - 确保所有可撤销的操作都有完整的变更日志支持
 
 ### 2. 事务完整性

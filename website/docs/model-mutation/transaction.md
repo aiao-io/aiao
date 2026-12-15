@@ -1,11 +1,11 @@
 # 事务
 
-这篇讲的是当前实现里的事务事件机制，不是鼓励你在业务层直接依赖某个公开 `rxdb.transaction(...)` API。
+这篇讲的是当前实现里的事务事件机制，不是鼓励你在业务层直接依赖某个公开 `rx.transaction(...)` API。
 
 ## 结论
 
 - 事务主要由 adapter 层负责
-- RxDB 核心层额外做了一层事件缓冲
+- AiaoRX 核心层额外做了一层事件缓冲
 - 事务期间，非事务事件会先进入缓冲队列
 - `COMMIT` 后再按原顺序统一派发
 - `ROLLBACK` 后直接丢弃缓冲事件
@@ -36,7 +36,7 @@ flowchart TD
 
 ## 当前核心逻辑
 
-`RxDB.dispatchEvent()` 的判断是：
+`AiaoRx.dispatchEvent()` 的判断是：
 
 ```ts
 if (this.#transaction_event_pending && isTransactionEvent(event) === false) {
@@ -79,12 +79,12 @@ if (this.#transaction_event_pending && isTransactionEvent(event) === false) {
 适配器 `transaction()` / `runInTransaction()` 的回调现在收到 `TransactionExecutor`，不再是裸 client：
 
 ```typescript
-import type { TransactionExecutor } from '@aiao/rxdb';
+import type { TransactionExecutor } from '@aiao/rx';
 
 await adapter.transaction(async (executor: TransactionExecutor) => {
   const repo = executor.getRepository(Todo);
   // 仓库只收实体实例，不收普通对象
-  await repo.create(rxdb.entityManager.instantiate(Todo, { title: 'inside tx' }));
+  await repo.create(rx.entityManager.instantiate(Todo, { title: 'inside tx' }));
 
   // 嵌套内层工作 —— 复用当前 executor
   await executor.run(async inner => inner.getRepository(Todo).count());

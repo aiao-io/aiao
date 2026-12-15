@@ -19,11 +19,11 @@ tags: [adapter, storage, device-data, admin]
 
 ## 立项
 
-[ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 18（不验证，非阻塞）。
+[ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 18（不验证，非阻塞）。
 
 ## Admin 踩到的症状
 
-[ADMIN-US-234](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-234-device-only-content-protection.md) 的「此设备上的数据」要列出各空间副本的占用，平台没有按库读取占用的入口，用户分不出哪个空间占得多、移除哪个能腾出空间。
+[ADMIN-US-234](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-234-device-only-content-protection.md) 的「此设备上的数据」要列出各空间副本的占用，平台没有按库读取占用的入口，用户分不出哪个空间占得多、移除哪个能腾出空间。
 
 ## 平台交付前 Admin 的做法
 
@@ -31,7 +31,7 @@ tags: [adapter, storage, device-data, admin]
 
 ## 现状
 
-适配器接口上与本机存储有关的只有删除：[`RxDBAdapter`](../../../packages/rxdb/src/rxdb-adapter.ts) 的 `dropStorage?()` 与 `canDropStorage?()`（US-313 为只读检出位的快照库加入），没有读取占用的方法。
+适配器接口上与本机存储有关的只有删除：[`AiaoRxAdapter`](../../../packages/rx/src/rx-adapter.ts) 的 `dropStorage?()` 与 `canDropStorage?()`（US-313 为只读检出位的快照库加入），没有读取占用的方法。
 
 ## 范围边界
 
@@ -43,7 +43,7 @@ tags: [adapter, storage, device-data, admin]
 ### Out of Scope
 
 - 站点级配额申请与持久存储（`navigator.storage.persist()`）：使用方自己调用。
-- 外置文件（`rxdb-plugin-storage` 的 OPFS 文件）：不随库计入，文档写明。
+- 外置文件（`rx-plugin-storage` 的 OPFS 文件）：不随库计入，文档写明。
 
 ## 验收标准
 
@@ -64,10 +64,10 @@ tags: [adapter, storage, device-data, admin]
 
 ## 实现文件
 
-- `packages/rxdb/src/rxdb-adapter.ts` — 可选方法的签名
-- `packages/rxdb-adapter-sqlite-wasm/`、`packages/rxdb-adapter-wa-sqlite/`、`packages/rxdb-adapter-pglite/` — 各自实现与用例
+- `packages/rx/src/rx-adapter.ts` — 可选方法的签名
+- `packages/rx-adapter-sqlite-wasm/`、`packages/rx-adapter-wa-sqlite/`、`packages/rx-adapter-pglite/` — 各自实现与用例
 
 ## References
 
-- [ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 18
+- [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 18
 - [US-042 从此设备移除此账户数据](../core/US-042-remove-account-data-from-device.md)

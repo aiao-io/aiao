@@ -7,14 +7,14 @@ body:
     attributes:
       value: |
         Thanks for the report. Reproduction steps and environment details help us investigate quickly.
-        Search [existing issues](https://github.com/aiao-io/rxdb/issues) before submitting to avoid duplicates.
+        Search [existing issues](https://github.com/aiao-io/rx/issues) before submitting to avoid duplicates.
 
   - type: input
     id: package
     attributes:
       label: Affected package
-      description: 'For example, `@aiao/rxdb`, `@aiao/rxdb-adapter-pglite`, or `@aiao/rxdb-react`.'
-      placeholder: '@aiao/rxdb'
+      description: 'For example, `@aiao/rx`, `@aiao/rx-adapter-pglite`, or `@aiao/rx-react`.'
+      placeholder: '@aiao/rx'
     validations:
       required: true
 

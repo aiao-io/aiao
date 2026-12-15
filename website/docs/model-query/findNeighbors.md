@@ -75,4 +75,4 @@ const importantNeighbors = await Person.findNeighbors({
 
 - [countNeighbors](./countNeighbors.md)
 - [findPaths](./findPaths.md)
-- [图结构定义](../plugins/rxdb-plugin-graph/graph-entity.md)
+- [图结构定义](../plugins/rx-plugin-graph/graph-entity.md)

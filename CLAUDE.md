@@ -4,9 +4,9 @@
 
 ## 项目概述
 
-**rxdb** — Local-first RxDB monorepo（开源版），核心 RxDB 引擎、三框架绑定（Angular 22 / React 19 / Vue 3.5）、多存储适配器与开发者工具。
+**AiaoRX** — Local-first AiaoRX monorepo（开源版），核心 AiaoRX 引擎、三框架绑定（Angular 22 / React 19 / Vue 3.5）、多存储适配器与开发者工具。
 
-核心能力：装饰器驱动实体 → 类型安全 Repository → RxDB 响应式查询 → 多存储后端（wa-sqlite / sqlite-wasm / PGlite / Supabase / sqliteai / electron / tauri）。
+核心能力：装饰器驱动实体 → 类型安全 Repository → AiaoRX 响应式查询 → 多存储后端（wa-sqlite / sqlite-wasm / PGlite / Supabase / sqliteai / electron / tauri）。
 
 ## 技术栈
 
@@ -24,8 +24,8 @@
 
 ```
 apps/          # 演示应用（angular/react/vue + electron/tauri/supabase）
-packages/      # 可发布库（rxdb-* / rxdb-adapter-* / rxdb-plugin-* / code-editor-*）
-modules/       # 内部共享模块（angular / angular-todo / e2e-parity / recipes-domain / rxdb-devtools-panel / orbit）
+packages/      # 可发布库（rx-* / rx-adapter-* / rx-plugin-* / code-editor-*）
+modules/       # 内部共享模块（angular / angular-todo / e2e-parity / recipes-domain / rx-devtools-panel / orbit）
 requirements/  # Epics / Stories / status-overview.md
 scripts/       # 构建 / 审计脚本（scripts/audit/）
 docker/        # 容器配置
@@ -35,7 +35,7 @@ docker/        # 容器配置
 
 ```bash
 # 开发
-pnpm nx serve dev-rxdb-angular          # Angular demo
+pnpm nx serve dev-rx-angular          # Angular demo
 
 # TDD（边改边跑）
 pnpm nx test <project> --watch

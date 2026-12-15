@@ -53,14 +53,14 @@ admin-template 的 `bootstrap.ts`（幂等初始化）、`scripts/e2e-own-stack.
 
 ## 技术笔记
 
-- 来源：admin-template `rxdb-admin-template/packages/collaboration/src/server/bootstrap.ts`、`rxdb-admin-template/scripts/e2e-own-stack.sh`、`rxdb-admin-template/scripts/dev/services.mjs` 与开发导航。**这些代码当前在 `admin-template` 分支，尚未合入 main**：抽包以该分支的已交付实现为准，开工前置是它们合入 main（或抽包 PR 直接基于 `admin-template` 分支先行）
+- 来源：admin-template `rx-admin-template/packages/collaboration/src/server/bootstrap.ts`、`rx-admin-template/scripts/e2e-own-stack.sh`、`rx-admin-template/scripts/dev/services.mjs` 与开发导航。**这些代码当前在 `admin-template` 分支，尚未合入 main**：抽包以该分支的已交付实现为准，开工前置是它们合入 main（或抽包 PR 直接基于 `admin-template` 分支先行）
 - 依赖 Supabase CLI 本地栈；收件服务（inbucket）与 Studio 由 CLI 栈自带，不要求自托管栈
 - 导航页数据只走 127.0.0.1，验证码从本地收件服务读取，不进构建产物
 
 ## 实现文件
 
 - `packages/supabase-dev/` — 新包
-- `rxdb-admin-template/scripts/` — 抽出后删减，改从包导入
+- `rx-admin-template/scripts/` — 抽出后删减，改从包导入
 
 ## References
 

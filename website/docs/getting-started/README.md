@@ -1,6 +1,6 @@
 # 快速开始
 
-本页带你跑通 RxDB 的最小本地数据链路。
+本页带你跑通 AiaoRX 的最小本地数据链路。
 
 第一次接触时，先完成 **模型定义 → 本地数据库 → 查询 → 写入 → UI 绑定**。确认这条主线符合项目需求后，再继续评估同步、分支与协作能力。
 
@@ -16,9 +16,9 @@
 仓库内提供三套可运行演示，任选一个启动：
 
 ```bash
-pnpm nx serve dev-rxdb-angular
-pnpm nx serve dev-rxdb-react
-pnpm nx serve dev-rxdb-vue
+pnpm nx serve dev-rx-angular
+pnpm nx serve dev-rx-react
+pnpm nx serve dev-rx-vue
 ```
 
 看板、后台外壳、国际化和 P2P 的适用边界与本地运行入口见[能力与示例](./capabilities.md)。如需从最小代码开始，请继续阅读。
@@ -28,20 +28,20 @@ pnpm nx serve dev-rxdb-vue
 ### 核心包
 
 ```bash npm2yarn
-npm install @aiao/rxdb @aiao/rxdb-adapter-wa-sqlite rxjs
+npm install @aiao/rx @aiao/rx-adapter-wa-sqlite rxjs
 ```
 
 ### 框架集成（按需）
 
 ```bash npm2yarn
 # React
-npm install @aiao/rxdb-react
+npm install @aiao/rx-react
 
 # Vue 3
-npm install @aiao/rxdb-vue
+npm install @aiao/rx-vue
 
 # Angular
-npm install @aiao/rxdb-angular
+npm install @aiao/rx-angular
 ```
 
 完整的环境要求、WASM 路径与 Vite 配置详见 [安装与初始化](./install.md)。
@@ -51,7 +51,7 @@ npm install @aiao/rxdb-angular
 ### 1. 定义数据模型
 
 ```typescript
-import { Entity, EntityBase, PropertyType } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType } from '@aiao/rx';
 
 @Entity({
   name: 'Todo',
@@ -69,26 +69,26 @@ export class Todo extends EntityBase {}
 ### 2. 初始化数据库
 
 ```typescript
-import { RxDB, SyncType } from '@aiao/rxdb';
-import { RxDBAdapterWaSqlite } from '@aiao/rxdb-adapter-wa-sqlite';
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'myapp',
   entities: [Todo],
   sync: { local: { adapter: 'wa-sqlite' }, type: SyncType.None }
 });
 
-rxdb.adapter(
+rx.adapter(
   'wa-sqlite',
   db =>
-    new RxDBAdapterWaSqlite(db, {
+    new AiaoRxAdapterWaSqlite(db, {
       vfs: 'IDBBatchAtomicVFS',
       async: true,
       wasmPath: '/wa-sqlite/wa-sqlite-async.wasm'
     })
 );
 
-await rxdb.connect('wa-sqlite');
+await rx.connect('wa-sqlite');
 ```
 
 最小示例使用受支持的 `IDBBatchAtomicVFS`，在主线程通过 IndexedDB 持久化。先按[安装与初始化](./install.md)放置匹配的 WASM 文件；需要多标签页共享连接时，再显式接入 SharedWorker。wa-sqlite 的 OPFS VFS 目前属于实验性，不能只按浏览器是否支持 OPFS 自动选为生产默认。
@@ -100,7 +100,7 @@ import { firstValueFrom } from 'rxjs';
 
 // 创建
 const todo = new Todo();
-todo.title = '完成 RxDB 文档';
+todo.title = '完成 AiaoRX 文档';
 todo.createdAt = new Date();
 await todo.save();
 
@@ -125,12 +125,12 @@ await todo.remove();
 
 ### 4. 订阅数据变化
 
-`Todo.find()` 返回的是响应式 `Observable`：数据一变，查询结果就可能跟着变（详见[响应式查询](../model-query/query-realtime.md)）。连接状态则由 `rxdb.connected$` 提供——它是全实例聚合信号，任意一个适配器连上即为 `true`。等待数据库连上后再订阅查询，是典型的最小响应式链路：
+`Todo.find()` 返回的是响应式 `Observable`：数据一变，查询结果就可能跟着变（详见[响应式查询](../model-query/query-realtime.md)）。连接状态则由 `rx.connected$` 提供——它是全实例聚合信号，任意一个适配器连上即为 `true`。等待数据库连上后再订阅查询，是典型的最小响应式链路：
 
 ```typescript
 import { Subscription, filter, first, switchMap } from 'rxjs';
 
-const subscription: Subscription = rxdb.connected$
+const subscription: Subscription = rx.connected$
   .pipe(
     filter(Boolean),
     first(),
@@ -152,7 +152,7 @@ const subscription: Subscription = rxdb.connected$
 subscription.unsubscribe();
 ```
 
-除了 `connected$`，`rxdb.localAdapter$` 与 `rxdb.remoteAdapter$` 分别发射当前生效的本地 / 远端适配器实例，可供需要感知适配器生命周期的代码订阅。
+除了 `connected$`，`rx.localAdapter$` 与 `rx.remoteAdapter$` 分别发射当前生效的本地 / 远端适配器实例，可供需要感知适配器生命周期的代码订阅。
 
 至此，本地读写与响应式查询链路已经完成。下一步是把 Observable 接入界面。
 
@@ -163,13 +163,13 @@ subscription.unsubscribe();
 ### React
 
 ```tsx
-import { RxDBProvider, useFind } from '@aiao/rxdb-react';
+import { AiaoRxProvider, useFind } from '@aiao/rx-react';
 
 function App() {
   return (
-    <RxDBProvider db={rxdb}>
+    <AiaoRxProvider db={rx}>
       <TodoList />
-    </RxDBProvider>
+    </AiaoRxProvider>
   );
 }
 
@@ -205,7 +205,7 @@ function TodoList() {
 
 ```vue
 <script lang="ts" setup>
-import { useFind } from '@aiao/rxdb-vue';
+import { useFind } from '@aiao/rx-vue';
 
 const {
   value: todos,
@@ -235,7 +235,7 @@ const {
 
 ```typescript
 import { Component } from '@angular/core';
-import { provideRxDB, useFind } from '@aiao/rxdb-angular';
+import { provideAiaoRx, useFind } from '@aiao/rx-angular';
 
 @Component({
   selector: 'app-todo-list',

@@ -16,7 +16,7 @@ import {
 } from './wa-sqlite-integrity.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
-const MINIPROGRAM_MANIFEST = path.join(ROOT, 'packages/rxdb-adapter-miniprogram/package.json');
+const MINIPROGRAM_MANIFEST = path.join(ROOT, 'packages/rx-adapter-miniprogram/package.json');
 
 function readJson(file) {
   return JSON.parse(readFileSync(file, 'utf8'));

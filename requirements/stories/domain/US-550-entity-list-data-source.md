@@ -6,7 +6,7 @@ priority: High
 epic: epic-010-model-driven-admin-framework
 created: 2026-12-15
 updated: 2026-12-15
-tags: [domain, rxdb-model, entity-list, tri-framework]
+tags: [domain, rx-model, entity-list, tri-framework]
 ---
 
 # 用户故事：三端 EntityList 接入独立数据库的模型数据源
@@ -33,11 +33,11 @@ tags: [domain, rxdb-model, entity-list, tri-framework]
 
 ## 验收证据
 
-`rxdb-model` 的 `data-source.spec.ts` 验证固定条件与嵌套组合、数值排序、分组标题和批量写权限。三端 `orders-management.spec.ts` 验证独立数据源上的字段移动、分组、查看、行内编辑、撤销和重做。`app/list-view.spec.ts` 用默认数据库执行资产分类的字段配置、排序、分组和编辑。三端组件测试覆盖既有键盘与删除入口。
+`rx-model` 的 `data-source.spec.ts` 验证固定条件与嵌套组合、数值排序、分组标题和批量写权限。三端 `orders-management.spec.ts` 验证独立数据源上的字段移动、分组、查看、行内编辑、撤销和重做。`app/list-view.spec.ts` 用默认数据库执行资产分类的字段配置、排序、分组和编辑。三端组件测试覆盖既有键盘与删除入口。
 
 `orders.spec.ts` 验证三端工具栏与底栏的真实位置，`sync-slot.spec.ts` 覆盖插槽挂载顺序与旧页面释放。
 
 ## 实现文件
 
-- `packages/rxdb-model/src/entity-list/` 和 `packages/rxdb-model-{angular,react,vue}/src/entity-list/`
-- `rxdb-admin-template/packages/collaboration/e2e/shell/orders-management.spec.ts`
+- `packages/rx-model/src/entity-list/` 和 `packages/rx-model-{angular,react,vue}/src/entity-list/`
+- `rx-admin-template/packages/collaboration/e2e/shell/orders-management.spec.ts`

@@ -31,7 +31,7 @@ Teable 的字段设计值得借鉴，但不直接复制其字段枚举。Aiao �
 - **INV-4**：DTO 的 `cardinality` 与 `valueType` 一旦出现分歧即是实现 bug，不是可协商的降级路径。消费方以 `valueType` 为准。
 - **INV-5**：`source` 是 DTO 的判别字段。`source: relation` 必须有 `relation` 子对象，`source: computed` 必须 `readonly: true`，关系不得携带 `format`，1:m / m:n 关系不得携带 `nullable` / `required` / `unique` / `encrypted` / `writeField`（这些键在其元数据接口上根本不存在，输出即伪造）；解析器遇到不满足这些不变式的 JSON 必须失败。
 - **INV-6**：字段 DTO 的 `fields` 顺序稳定且可复现：先按 `propertyMap` 的 **`Map` 迭代顺序**输出系统/普通属性，再按 `computedPropertyMap`，最后按 `relationMap`；各 Map 内不做任何重排，尤其不做隐式字母排序。
-  「`Map` 迭代顺序」即插入顺序，由 [metadata-transition.ts](../../../packages/rxdb/src/entity/metadata-transition.ts) 的 `metadataOptionsArray.reverse()` 决定：最远祖先在前、自身在最后；子类覆盖同名属性时 [metadata-transition.ts](../../../packages/rxdb/src/entity/metadata-transition.ts) 的 `propertyMap.set()` **保留祖先的位置**，只替换值。DTO 不得对此做任何"规范化"补偿。
+  「`Map` 迭代顺序」即插入顺序，由 [metadata-transition.ts](../../../packages/rx/src/entity/metadata-transition.ts) 的 `metadataOptionsArray.reverse()` 决定：最远祖先在前、自身在最后；子类覆盖同名属性时 [metadata-transition.ts](../../../packages/rx/src/entity/metadata-transition.ts) 的 `propertyMap.set()` **保留祖先的位置**，只替换值。DTO 不得对此做任何"规范化"补偿。
 
 ## 设计决策
 
@@ -74,9 +74,9 @@ options?: Readonly<Record<string, {
 
 装饰器在模块加载时求值，在那里抛错会让整个 bundle 的 import 失败，且无法聚合多个字段错误。
 
-`transitionMetadata` 已经在 `@Entity` 装饰器里跑完（[entity.decorator.ts](../../../packages/rxdb/src/entity/entity.decorator.ts)），`EntityManager.init()` 拿到的就是合并好的 `EntityMetadata`（[entity-manager.ts](../../../packages/rxdb/src/entity/entity-manager.ts) 的 `getEntityMetadata(EntityType)`）。因此校验点是「读到 metadata 之后、注册 manager 之前」，不需要也不应该再跑一次 transition。
+`transitionMetadata` 已经在 `@Entity` 装饰器里跑完（[entity.decorator.ts](../../../packages/rx/src/entity/entity.decorator.ts)），`EntityManager.init()` 拿到的就是合并好的 `EntityMetadata`（[entity-manager.ts](../../../packages/rx/src/entity/entity-manager.ts) 的 `getEntityMetadata(EntityType)`）。因此校验点是「读到 metadata 之后、注册 manager 之前」，不需要也不应该再跑一次 transition。
 
-**聚合粒度跨实体**：`init()` 是对 `config.entities` 的 forEach，若逐实体抛错，第一个坏实体会掩盖后面所有实体的问题。`validateEntityMetadata(metadata)` 必须是纯函数，返回按 `namespace/entity/field/rule` 排序的 `EntityMetadataValidationError[]`，不得在首个错误处抛出。`EntityManager.init()` 先对全部实体收集违规，再把**所有实体的所有字段错误**汇总成一个 `RxDBError` 抛出；每条消息包含实体名、字段名和规则标识。`init()` 既有的 `boundTypes` 回滚 try/catch 保持不变。
+**聚合粒度跨实体**：`init()` 是对 `config.entities` 的 forEach，若逐实体抛错，第一个坏实体会掩盖后面所有实体的问题。`validateEntityMetadata(metadata)` 必须是纯函数，返回按 `namespace/entity/field/rule` 排序的 `EntityMetadataValidationError[]`，不得在首个错误处抛出。`EntityManager.init()` 先对全部实体收集违规，再把**所有实体的所有字段错误**汇总成一个 `AiaoRxError` 抛出；每条消息包含实体名、字段名和规则标识。`init()` 既有的 `boundTypes` 回滚 try/catch 保持不变。
 
 ```ts
 /** 注册期规则：13 项，全部由 `validateEntityMetadata()` 产出 */
@@ -115,7 +115,7 @@ export function validateEntityMetadata(metadata: EntityMetadata): readonly Entit
 
 ### D4 — `format` 只声明在具体属性接口上，关系接口一律不含
 
-**不能**把 `format?` 加到 `IEntityObject`：`EntityRelationOneToOneMetadataOptions`（[metadata-options.interface.ts](../../../packages/rxdb/src/entity/metadata-options.interface.ts)）与 `EntityRelationManyToOneMetadataOptions`（同文件 [源码](../../../packages/rxdb/src/entity/metadata-options.interface.ts)）都 `extends IEntityObject`，加在那里等于给 1:1 / m:1 关系开了合法的 `format` 声明口子，与本决策直接矛盾；而 1:m / m:n 只 extends `EntityRelationMetadataBase`（[同文件](../../../packages/rxdb/src/entity/metadata-options.interface.ts)），压根拿不到 —— 同一条规则在四种关系上表现不一致。
+**不能**把 `format?` 加到 `IEntityObject`：`EntityRelationOneToOneMetadataOptions`（[metadata-options.interface.ts](../../../packages/rx/src/entity/metadata-options.interface.ts)）与 `EntityRelationManyToOneMetadataOptions`（同文件 [源码](../../../packages/rx/src/entity/metadata-options.interface.ts)）都 `extends IEntityObject`，加在那里等于给 1:1 / m:1 关系开了合法的 `format` 声明口子，与本决策直接矛盾；而 1:m / m:n 只 extends `EntityRelationMetadataBase`（[同文件](../../../packages/rx/src/entity/metadata-options.interface.ts)），压根拿不到 —— 同一条规则在四种关系上表现不一致。
 
 正确落点是**逐属性接口声明窄类型 format**：
 
@@ -139,13 +139,13 @@ StringArrayProperty.format?: MultiSelectFormat;
 
 不得声称 TypeScript 接口能静态证明 `min <= max`、数组无重复或任意字符串满足协议语法。
 
-`attachment` / `user` 推迟的原因：二者都依赖尚不存在的引用转换层 —— `EntityBase.createdBy` / `updatedBy` 在元数据里声明为 `PropertyType.string`（[entity-base.ts](../../../packages/rxdb/src/entity/entity-base.ts)，TS 侧标注为 `UUID | null`），既没有指向用户实体的关系声明，也没有 `UUID → UserRef` 的解析路径。在这层缺位时定义 `attachment` / `user` 的字段描述，等于先把协议锁死再补语义，风险高于收益。二者的范围边界见 US-012 的 Out of Scope。
+`attachment` / `user` 推迟的原因：二者都依赖尚不存在的引用转换层 —— `EntityBase.createdBy` / `updatedBy` 在元数据里声明为 `PropertyType.string`（[entity-base.ts](../../../packages/rx/src/entity/entity-base.ts)，TS 侧标注为 `UUID | null`），既没有指向用户实体的关系声明，也没有 `UUID → UserRef` 的解析路径。在这层缺位时定义 `attachment` / `user` 的字段描述，等于先把协议锁死再补语义，风险高于收益。二者的范围边界见 US-012 的 Out of Scope。
 
 关系字段在本故事中**仍然进入 DTO**，只是携带结构信息（`source` / `cardinality` / `relation`）而不携带 `format`。
 
 ### D5 — 既有 `EntityFieldConfig` / `extractEntityFields()` 冻结，语义信息只进新 DTO
 
-`EntityFieldConfig`、`EntityFieldType`、`extractEntityFields`、`extractSystemFields` 已在 `requirements/api-baseline/rxdb.json` 中，且经全仓检索确认**除自身模块与 spec 外零调用方**。为避免给既有深等比较与快照调用方静默增加字段，它们**输出保持逐字节不变**；本故事新增独立的 `describeEntityFields()` 与 `EntityFieldsDescriptor`，多值关系与计算属性 `valueType` 只在新 DTO 中补齐。
+`EntityFieldConfig`、`EntityFieldType`、`extractEntityFields`、`extractSystemFields` 已在 `requirements/api-baseline/rx.json` 中，且经全仓检索确认**除自身模块与 spec 外零调用方**。为避免给既有深等比较与快照调用方静默增加字段，它们**输出保持逐字节不变**；本故事新增独立的 `describeEntityFields()` 与 `EntityFieldsDescriptor`，多值关系与计算属性 `valueType` 只在新 DTO 中补齐。
 
 配套两条，避免两套字段提取函数永久并存：
 
@@ -157,7 +157,7 @@ StringArrayProperty.format?: MultiSelectFormat;
 | 导出                                                                                                             | 处置                                                                                                                        |
 | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `EntityFieldConfig`、`EntityFieldType`、`extractEntityFields`、`extractSystemFields`、`validateEntityFieldValue` | 冻结 + `@deprecated`                                                                                                        |
-| `KeyValueSchemaEntry`（[entity-field.utils.ts](../../../packages/rxdb/src/entity/entity-field.utils.ts)）        | 冻结，但**不加** `@deprecated`：新 DTO 的 `keyValueSchema` 有意复用它（见「通信 DTO」的说明），加了会自相矛盾               |
+| `KeyValueSchemaEntry`（[entity-field.utils.ts](../../../packages/rx/src/entity/entity-field.utils.ts)）          | 冻结，但**不加** `@deprecated`：新 DTO 的 `keyValueSchema` 有意复用它（见「通信 DTO」的说明），加了会自相矛盾               |
 | `getEntityColumnName`                                                                                            | 保持不变，不 deprecate。它是 `propertyName → columnName` 的查询入口，与字段描述无关，也不受 D8 影响（D8 约束的是 DTO 输出） |
 | `parseEntityFieldValue`、`EntityFieldTypeName`                                                                   | 保持不变，不 deprecate。新 DTO 的 `valueType` 取值全部是真实 `PropertyType`，是 `EntityFieldTypeName` 的子集，可直接喂给它  |
 
@@ -167,7 +167,7 @@ StringArrayProperty.format?: MultiSelectFormat;
 - **新增可选字段不升版本**；删除字段、改变既有字段语义或收窄取值域才升版本
 - 新增 `source` / `format.kind` / `relation.kind` 等判别值或扩展已知字段的字面量联合也必须升版本；旧解析器无法把新判别值当成“未知可选键”忽略
 - 消费方读到未知 `dtoVersion` 必须显式失败，不得猜测或降级
-- 唯一真相源是 `@aiao/rxdb` 导出的 `ENTITY_FIELDS_DTO_VERSION` 常量；DTO 生产方、解析器与三框架契约测试一律引用它，不允许各端硬编码字面量。实体代码生成器只有在实际输出 DTO 时才引用该常量，普通实体 metadata 生成不伪造 `dtoVersion`。
+- 唯一真相源是 `@aiao/rx` 导出的 `ENTITY_FIELDS_DTO_VERSION` 常量；DTO 生产方、解析器与三框架契约测试一律引用它，不允许各端硬编码字面量。实体代码生成器只有在实际输出 DTO 时才引用该常量，普通实体 metadata 生成不伪造 `dtoVersion`。
 
 新增严格解析入口：
 
@@ -221,7 +221,7 @@ export function parseEntityFieldsDescriptor(value: unknown): EntityFieldsDescrip
 `as FieldFormat` 断言出一个类型谎言，而下游 `validateFieldValue()` 读到 `undefined` 的 min/max 会
 静默跳过全部范围校验。这与上面「跨 format 配置键移出解析器」不冲突：那张会漂移的是**全部 format 的
 已知键并集**，这张只是**当前 kind 自有 schema 的必填子集**，加可选键不会改动它。必填键表在
-`packages/rxdb/src/entity/format-rules.ts` 里与注册期闸门 `missingFormatConfig` 同源。
+`packages/rx/src/entity/format-rules.ts` 里与注册期闸门 `missingFormatConfig` 同源。
 
 ### D7 — DTO 只包含 `valueType`，不再重复输出 `type`
 
@@ -240,7 +240,7 @@ export interface EntityRelationResolutionErrorDetails extends Omit<EntityMetadat
   targetNamespace: string;
 }
 
-export class EntityRelationResolutionError extends RxDBError {
+export class EntityRelationResolutionError extends AiaoRxError {
   constructor(readonly details: EntityRelationResolutionErrorDetails) {
     super(details.message);
     this.name = 'EntityRelationResolutionError';
@@ -253,8 +253,8 @@ export function describeEntityFields(metadata: EntityMetadata, resolve: EntityMe
 **`resolve` 是必填参数。** 类型系统必须拒绝缺少解析器的调用，避免有关系的实体到运行时才失败。调用方拿到 `EntityMetadata` 的地方总有
 `SchemaManager`，传一个 `getEntityMetadata` 的引用没有成本；无关系实体传进去也不会被调用。
 
-- `resolve` 返回 `undefined`：抛 `RxDBError`，消息含关系名与目标实体名。**不得**回退成 `uuid`、不得省略 `valueType`（INV-4：`valueType` 缺位或与 `cardinality` 分歧即是 bug，不是降级路径）。
-- 目标实体缺少唯一主键或主键类型不在允许集合时，抛 `EntityRelationResolutionError`；它本身 `extends RxDBError`，结构化信息放在只读 `details`，不得只把 `rule`、关系字段和目标实体拼进 message。
+- `resolve` 返回 `undefined`：抛 `AiaoRxError`，消息含关系名与目标实体名。**不得**回退成 `uuid`、不得省略 `valueType`（INV-4：`valueType` 缺位或与 `cardinality` 分歧即是 bug，不是降级路径）。
+- 目标实体缺少唯一主键或主键类型不在允许集合时，抛 `EntityRelationResolutionError`；它本身 `extends AiaoRxError`，结构化信息放在只读 `details`，不得只把 `rule`、关系字段和目标实体拼进 message。
 
 ### D8 — `columnName` 不进入 DTO
 
@@ -262,7 +262,7 @@ export function describeEntityFields(metadata: EntityMetadata, resolve: EntityMe
 
 ### D9 — 关系在 DTO 里用**关系名**做 `field`，同时提供逻辑写入映射
 
-`relationMap` 以关系名为键（`order`），`foreignKeyRelationMap` 以 `${name}Id` 为键（`orderId`，见 [metadata-transition.ts](../../../packages/rxdb/src/entity/metadata-transition.ts)）；外键列**不在 `propertyMap` 里**，是从关系派生的。1:1 / m:1 有两个候选名，1:m / m:n 只有关系名。
+`relationMap` 以关系名为键（`order`），`foreignKeyRelationMap` 以 `${name}Id` 为键（`orderId`，见 [metadata-transition.ts](../../../packages/rx/src/entity/metadata-transition.ts)）；外键列**不在 `propertyMap` 里**，是从关系派生的。1:1 / m:1 有两个候选名，1:m / m:n 只有关系名。
 
 定死：DTO 遍历 `relationMap`，`field` 一律取**关系名**，四种 kind 表达一致；`orderId` 这类外键列不作为独立字段出现。1:1 / m:1 的 `relation.writeField` 必须是逻辑属性名 `${name}Id`，不是数据库 `columnName`；其 `mutation` 为 `set-remove`。1:m / m:n 不产生 `writeField`，其 `mutation` 为 `add-remove`。这样前端仍面向关系名展示，同时能通过 DTO 完成正确的关系写入操作。
 
@@ -342,7 +342,7 @@ export interface FieldValidationError {
 
 ### D13 — 加密列约束留在加密 adapter，不上提到 core
 
-`encrypted: true` + `sortable: true` 的拒绝**已经**由 `@aiao/rxdb-adapter-encrypted` 在 adapter init 时执行（[metadata-validation.ts](../../../packages/rxdb-adapter-encrypted/src/metadata-validation.ts)，抛 `EncryptedConfigurationError`，code `encrypted_sortable_forbidden`，既有 `metadata-validation.spec.ts` 已覆盖）。core 的 `transitionMetadata` 只收集 `encryptedPropertyMap`，并明确注释「不在此处校验冲突，校验由 `@aiao/rxdb-adapter-encrypted` 在 adapter init 时进行，避免反向依赖」（[metadata-transition.ts](../../../packages/rxdb/src/entity/metadata-transition.ts)）。
+`encrypted: true` + `sortable: true` 的拒绝**已经**由 `@aiao/rx-adapter-encrypted` 在 adapter init 时执行（[metadata-validation.ts](../../../packages/rx-adapter-encrypted/src/metadata-validation.ts)，抛 `EncryptedConfigurationError`，code `encrypted_sortable_forbidden`，既有 `metadata-validation.spec.ts` 已覆盖）。core 的 `transitionMetadata` 只收集 `encryptedPropertyMap`，并明确注释「不在此处校验冲突，校验由 `@aiao/rx-adapter-encrypted` 在 adapter init 时进行，避免反向依赖」（[metadata-transition.ts](../../../packages/rx/src/entity/metadata-transition.ts)）。
 
 定死：本故事**不**把这条约束搬进 `validateEntityMetadata()` —— D3 的 `MetadataValidationRule` 里没有 encrypted 相关规则是有意的，不是遗漏。`describeEntityFields()` 对 `encrypted` / `sortable` 忠实输出元数据声明：未装加密 adapter 时该组合在 core 里合法，DTO 擅自把 `sortable` 改写成 `false` 会与 D1「DTO 只是元数据的只读投影」冲突，制造第二个真相源，也会让 AC#21 的「支持但关闭输出 `false`」与「被裁剪成 `false`」不可区分。加密语义在本故事里只落到一处：D12 规定错误对象对 `encrypted: true` 字段省略 `value`。
 
@@ -373,7 +373,7 @@ export interface FieldValidationError {
 
 ### format
 
-第一阶段支持以下格式。下列接口必须从 `@aiao/rxdb` 导出；`kind` 是唯一判别字段，配置字段不得跨格式复用。
+第一阶段支持以下格式。下列接口必须从 `@aiao/rx` 导出；`kind` 是唯一判别字段，配置字段不得跨格式复用。
 
 ```ts
 export interface PlainTextFormat {
@@ -602,10 +602,10 @@ export interface EntityComputedFieldDescriptor extends EntityFieldDescriptorBase
 /**
  * 关系字段。键的取舍沿用与属性字段**同一条规则**「接口支持才输出」，不是关系特例：
  * - `searchable` / `primary` / `enum` / `options` / `keyValueSchema`：四种 kind 都无处声明，一律省略
- * - `sortable`：四种 kind 都 extends `ISortable`（[metadata-options.interface.ts](../../../packages/rxdb/src/entity/metadata-options.interface.ts)），一律输出
+ * - `sortable`：四种 kind 都 extends `ISortable`（[metadata-options.interface.ts](../../../packages/rx/src/entity/metadata-options.interface.ts)），一律输出
  * - `nullable` / `required` / `unique` / `encrypted`：**只有 1:1 / m:1 有**（它们 extends `IEntityObject`，
- *   见 [源码](../../../packages/rxdb/src/entity/metadata-options.interface.ts) /
- *   [源码](../../../packages/rxdb/src/entity/metadata-options.interface.ts)）；1:m / m:n 只 extends
+ *   见 [源码](../../../packages/rx/src/entity/metadata-options.interface.ts) /
+ *   [源码](../../../packages/rx/src/entity/metadata-options.interface.ts)）；1:m / m:n 只 extends
  *   `EntityRelationMetadataBase`，给它们输出 `false` 等于伪造一个作者根本写不出的声明。故按 kind 拆两个子类型
  * - `readonly`：D9.1 的唯一常量字段，四种 kind 恒为 `true`
  */
@@ -705,9 +705,9 @@ ToMany → `'multiple'`。它同时是**顶层可用的判别字段**，并把 D
 - `displayName` 是**规范化**而非兜底：取 `displayName ?? field`（与既有 `propertyToField()` 的 `prop.displayName ?? key` 一致）。它是"名字的两级来源"，不是"缺失时猜一个值"——`field` 永远存在，结果永远确定，因此不违反无 fallback 铁律
 - **布尔标志只在元数据真能声明它时才出现**，任何一个键都不许凭空造 `false`：
   - 属性 / 计算属性：`readonly` / `nullable` / `required` / `unique` / `encrypted` 来自 `IEntityObject`，五个键始终输出 `true` 或 `false`；`sortable` / `searchable` / `primary` 只有对应属性接口支持时才输出（支持但关闭 → `false`，接口不支持 → 省略键）
-  - 关系：`EntityRelationMetadataBase` 只 `extends ISortable, ICascadeOptions`，所以四种 kind 一律输出 `sortable`（未声明 → `false`）；`searchable` / `primary` / `enum` / `options` / `keyValueSchema` 四种 kind 都无处声明，**一律省略键**；`nullable` / `required` / `unique` / `encrypted` **只有 1:1 / m:1 输出**（[源码](../../../packages/rxdb/src/entity/metadata-options.interface.ts) / [源码](../../../packages/rxdb/src/entity/metadata-options.interface.ts) 额外 `extends IEntityObject`，作者可以合法声明），1:m / m:n 省略。`readonly` 是常量 `true`（D9.1）
+  - 关系：`EntityRelationMetadataBase` 只 `extends ISortable, ICascadeOptions`，所以四种 kind 一律输出 `sortable`（未声明 → `false`）；`searchable` / `primary` / `enum` / `options` / `keyValueSchema` 四种 kind 都无处声明，**一律省略键**；`nullable` / `required` / `unique` / `encrypted` **只有 1:1 / m:1 输出**（[源码](../../../packages/rx/src/entity/metadata-options.interface.ts) / [源码](../../../packages/rx/src/entity/metadata-options.interface.ts) 额外 `extends IEntityObject`，作者可以合法声明），1:m / m:n 省略。`readonly` 是常量 `true`（D9.1）
   - 这条是 `EntityRelationFieldDescriptor` 拆成 `ToOne` / `ToMany` 两个子类型的全部理由：类型系统必须让"给 1:m 造一个假 `unique: false`"编译不过，而不是靠约定
-- `keyValueSchema` 有意复用既有的 `KeyValueSchemaEntry`（[entity-field.utils.ts](../../../packages/rxdb/src/entity/entity-field.utils.ts)）而不是新定义一份同形状类型：它本来就是 JSON-safe 的纯数据形状，复用可以让新旧两条路径描述同一件事。这也是 D5 表里它被冻结却不加 `@deprecated` 的原因
+- `keyValueSchema` 有意复用既有的 `KeyValueSchemaEntry`（[entity-field.utils.ts](../../../packages/rx/src/entity/entity-field.utils.ts)）而不是新定义一份同形状类型：它本来就是 JSON-safe 的纯数据形状，复用可以让新旧两条路径描述同一件事。这也是 D5 表里它被冻结却不加 `@deprecated` 的原因
 - 不得包含 `Map`、函数、实体实例、`Date`、`Uint8Array`、`columnName`（D8）或框架组件引用
 - `default` 一律不进入 DTO，工厂函数和常量都不输出（D10）
 - 键存在时，`encrypted` 与 `sortable` 按元数据声明**忠实输出**，DTO 不代替加密 adapter 做裁剪（D13）

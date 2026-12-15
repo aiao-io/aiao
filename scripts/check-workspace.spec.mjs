@@ -16,13 +16,13 @@ import { test } from 'node:test';
 
 import { ENV_CONFIGS, POSTINSTALL_NX_ENV, buildNeedLibs, pruneDanglingBinShims } from './check-workspace.mjs';
 
-const BUILD_ARG = 'nx run-many --target=build --projects=rxdb-test --no-cloud';
+const BUILD_ARG = 'nx run-many --target=build --projects=rx-test --no-cloud';
 const GRAPH_PROBE_ARG = 'nx show projects --json';
 
 test('首次构建成功时不 reset', async () => {
   const calls = [];
   await buildNeedLibs({
-    projects: ['rxdb-test'],
+    projects: ['rx-test'],
     runCommand: async (command, args, options) => {
       calls.push({ command, args, options });
     }
@@ -37,7 +37,7 @@ test('首次构建成功时不 reset', async () => {
 test('图读不出来（真的损坏）才 reset 后再试一次', async () => {
   const calls = [];
   await buildNeedLibs({
-    projects: ['rxdb-test'],
+    projects: ['rx-test'],
     runCommand: async (command, args, options) => {
       calls.push({ command, args, options });
       if (args[0] === GRAPH_PROBE_ARG) throw new Error('Failed to process project graph');
@@ -60,7 +60,7 @@ test('图正常时不 reset，直接抛出原始构建错误', async () => {
   await assert.rejects(
     () =>
       buildNeedLibs({
-        projects: ['rxdb-test'],
+        projects: ['rx-test'],
         runCommand: async (_command, args) => {
           calls.push(args[0]);
           if (args[0] === BUILD_ARG) throw new Error('TS2322: Type error in src/index.ts');
@@ -77,7 +77,7 @@ test('reset 后重试仍失败则抛出第二次错误', async () => {
   await assert.rejects(
     () =>
       buildNeedLibs({
-        projects: ['rxdb-test'],
+        projects: ['rx-test'],
         runCommand: async (_command, args) => {
           if (args[0] === 'nx reset') return;
           if (args[0] === GRAPH_PROBE_ARG) throw new Error('Failed to process project graph');
@@ -135,11 +135,11 @@ const withFixture = run => {
 test('删除指向已不存在 store 目录的 shim，保留仍有效的', () => {
   withFixture(rootDir => {
     mkdirSync(join(rootDir, 'node_modules', '.pnpm', 'vite@8.3.0_new', 'node_modules'), { recursive: true });
-    const binDir = join(rootDir, 'packages', 'rxdb', 'node_modules', '.bin');
+    const binDir = join(rootDir, 'packages', 'rx', 'node_modules', '.bin');
     writeShim(binDir, 'vite', 'vite@8.3.0_new');
     writeShim(binDir, 'sass', 'sass@1.104.1');
 
-    const removed = pruneDanglingBinShims({ rootDir, memberDirs: [join(rootDir, 'packages', 'rxdb')] });
+    const removed = pruneDanglingBinShims({ rootDir, memberDirs: [join(rootDir, 'packages', 'rx')] });
 
     assert.deepEqual(removed, [join(binDir, 'sass')]);
     assert.equal(existsSync(join(binDir, 'vite')), true);
@@ -158,14 +158,14 @@ test('未构建工作区包时仍能加载应用 Vite 配置并生成首屏主�
   const { loadConfigFromFile } = await import('vite');
   const workspaceRoot = resolve(import.meta.dirname, '..');
   const rootDir = mkdtempSync(join(tmpdir(), 'check-workspace-vite-'));
-  const appDir = join(rootDir, 'rxdb-admin-template', 'apps', 'react');
-  const adminDir = join(appDir, 'node_modules', '@aiao', 'rxdb-admin');
+  const appDir = join(rootDir, 'rx-admin-template', 'apps', 'react');
+  const adminDir = join(appDir, 'node_modules', '@aiao', 'rx-admin');
   const files = [
-    'rxdb-admin-template/apps/react/vite.config.mts',
-    'rxdb-admin-template/apps/react/app-html-plugin.ts',
-    'rxdb-admin-template/apps/react/src/app/app-config.ts',
-    'rxdb-admin-template/apps/react/app.config.json',
-    'packages/rxdb-admin/src/bootstrap.ts'
+    'rx-admin-template/apps/react/vite.config.mts',
+    'rx-admin-template/apps/react/app-html-plugin.ts',
+    'rx-admin-template/apps/react/src/app/app-config.ts',
+    'rx-admin-template/apps/react/app.config.json',
+    'packages/rx-admin/src/bootstrap.ts'
   ];
 
   try {
@@ -176,7 +176,7 @@ test('未构建工作区包时仍能加载应用 Vite 配置并生成首屏主�
     }
     symlinkSync(join(workspaceRoot, 'node_modules'), join(rootDir, 'node_modules'), 'junction');
     mkdirSync(adminDir, { recursive: true });
-    copyFileSync(join(workspaceRoot, 'packages/rxdb-admin/package.json'), join(adminDir, 'package.json'));
+    copyFileSync(join(workspaceRoot, 'packages/rx-admin/package.json'), join(adminDir, 'package.json'));
 
     assert.equal(existsSync(join(adminDir, 'dist')), false);
     const loaded = await loadConfigFromFile(

@@ -1,6 +1,6 @@
 #!/bin/bash
 # RV-036 回归：证明两个"checkout"能在同一台机器上并行跑
-# rxdb-adapter-supabase 的隔离测试环境，互不撞容器名/端口，也不碰本机已经在跑的
+# rx-adapter-supabase 的隔离测试环境，互不撞容器名/端口，也不碰本机已经在跑的
 # 默认（非隔离）Supabase 栈。
 #
 # 这里用两个不同的 SUPABASE_CI_ID 覆盖值模拟"另一个 checkout"，而不是真的再
@@ -73,10 +73,10 @@ project_a="$(grep '^SUPABASE_CI_PROJECT_NAME=' "$state_a" | cut -d= -f2-)"
 port_a="$(grep '^SUPABASE_CI_KONG_PORT=' "$state_a" | cut -d= -f2-)"
 project_b="$(grep '^SUPABASE_CI_PROJECT_NAME=' "$state_b" | cut -d= -f2-)"
 port_b="$(grep '^SUPABASE_CI_KONG_PORT=' "$state_b" | cut -d= -f2-)"
-db_container_a="rxdb-supabase-db-${ID_A}"
-db_container_b="rxdb-supabase-db-${ID_B}"
-kong_container_a="rxdb-supabase-kong-${ID_A}"
-kong_container_b="rxdb-supabase-kong-${ID_B}"
+db_container_a="rx-supabase-db-${ID_A}"
+db_container_b="rx-supabase-db-${ID_B}"
+kong_container_a="rx-supabase-kong-${ID_A}"
+kong_container_b="rx-supabase-kong-${ID_B}"
 
 echo "   A: project=$project_a kong_container=$kong_container_a port=$port_a"
 echo "   B: project=$project_b kong_container=$kong_container_b port=$port_b"

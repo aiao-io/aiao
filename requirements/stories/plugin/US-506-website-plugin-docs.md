@@ -38,20 +38,20 @@ INVEST 检查清单:
 
 ### Out of Scope
 
-- 树插件（`rxdb-plugin-tree`）的文档——另见 [US-025](../core/US-025-core-plugin-extraction.md) 阶段 E，手册页在 `website/docs/plugins/rxdb-plugin-tree/`
+- 树插件（`rx-plugin-tree`）的文档——另见 [US-025](../core/US-025-core-plugin-extraction.md) 阶段 E，手册页在 `website/docs/plugins/rx-plugin-tree/`
 - 三插件的框架绑定文档——三个包没有框架绑定层
 - `docs/api/` 目录本身入库——它是 gitignore 的生成产物，构建时自动生成
 
 ## 验收标准
 
-| #   | 前置条件                                                              | 操作                                                                                                               | 预期结果                                                                                                                                                                                                                                                                      | 状态 |
-| --- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | 无                                                                    | 打开 `website/docs/plugins/rxdb-plugin-history/README.md`                                                          | 手册页存在，内容与 `packages/rxdb-plugin-history/README.md` 对齐，安装段走 `npm2yarn` 块（与 storage 页同惯例）；sync / querycache 两页同                                                                                                                                     | ✅   |
-| 2   | 无                                                                    | 查看 `website/sidebars.ts`                                                                                         | 「插件」分类含 `plugins/rxdb-plugin-history/README`、`plugins/rxdb-plugin-sync/README`、`plugins/rxdb-plugin-querycache/README` 三条；「迁移指南」含 `migration/history-sync-plugins`；「数据库适配器」含 `adapters/sqlite-wasm` / `adapters/sqliteai` / `adapters/encrypted` | ✅   |
-| 3   | Node 26                                                               | `pnpm nx api-docs website`                                                                                         | `website/typedoc.config.cjs` 的 `entryPoints` 含三个包；`website/docs/api/` 下生成 `rxdb-plugin-history` / `rxdb-plugin-sync` / `rxdb-plugin-querycache` 三目录，`docs/api/README.md` 索引含三行带描述                                                                        | ✅   |
-| 4   | AC3 通过                                                              | `pnpm nx site-build website`                                                                                       | 构建通过；`onBrokenLinks` / `onBrokenAnchors` 均为 `throw`，零坏链零坏锚                                                                                                                                                                                                      | ✅   |
-| 5   | 首次构建报 `/docs/api/rxdb-plugin-history → ../rxdb-plugin-sync` 坏链 | 修 `packages/rxdb-plugin-history/README.md` 的兄弟包链接形态；修 `rewriteMediaPackageLinks` 保留 `/README.md` 后缀 | 重跑 api-docs 后生成页链接为 `](../rxdb-plugin-sync/README.md)`；`node --test scripts/flatten-api-docs.test.mjs` 8/8                                                                                                                                                          | ✅   |
-| 6   | 无                                                                    | 打开 `website/docs/collaboration/undo-redo.md`                                                                     | 顶部有「插件依赖」info：Undo/Redo 由 `@aiao/rxdb-plugin-history` 提供，不装则 `rxdb.versionManager` 不存在                                                                                                                                                                    | ✅   |
+| #   | 前置条件                                                          | 操作                                                                                                             | 预期结果                                                                                                                                                                                                                                                                | 状态 |
+| --- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 1   | 无                                                                | 打开 `website/docs/plugins/rx-plugin-history/README.md`                                                          | 手册页存在，内容与 `packages/rx-plugin-history/README.md` 对齐，安装段走 `npm2yarn` 块（与 storage 页同惯例）；sync / querycache 两页同                                                                                                                                 | ✅   |
+| 2   | 无                                                                | 查看 `website/sidebars.ts`                                                                                       | 「插件」分类含 `plugins/rx-plugin-history/README`、`plugins/rx-plugin-sync/README`、`plugins/rx-plugin-querycache/README` 三条；「迁移指南」含 `migration/history-sync-plugins`；「数据库适配器」含 `adapters/sqlite-wasm` / `adapters/sqliteai` / `adapters/encrypted` | ✅   |
+| 3   | Node 26                                                           | `pnpm nx api-docs website`                                                                                       | `website/typedoc.config.cjs` 的 `entryPoints` 含三个包；`website/docs/api/` 下生成 `rx-plugin-history` / `rx-plugin-sync` / `rx-plugin-querycache` 三目录，`docs/api/README.md` 索引含三行带描述                                                                        | ✅   |
+| 4   | AC3 通过                                                          | `pnpm nx site-build website`                                                                                     | 构建通过；`onBrokenLinks` / `onBrokenAnchors` 均为 `throw`，零坏链零坏锚                                                                                                                                                                                                | ✅   |
+| 5   | 首次构建报 `/docs/api/rx-plugin-history → ../rx-plugin-sync` 坏链 | 修 `packages/rx-plugin-history/README.md` 的兄弟包链接形态；修 `rewriteMediaPackageLinks` 保留 `/README.md` 后缀 | 重跑 api-docs 后生成页链接为 `](../rx-plugin-sync/README.md)`；`node --test scripts/flatten-api-docs.test.mjs` 8/8                                                                                                                                                      | ✅   |
+| 6   | 无                                                                | 打开 `website/docs/collaboration/undo-redo.md`                                                                   | 顶部有「插件依赖」info：Undo/Redo 由 `@aiao/rx-plugin-history` 提供，不装则 `rx.versionManager` 不存在                                                                                                                                                                  | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
@@ -61,11 +61,11 @@ INVEST 检查清单:
 
 **坏链根因是两层叠加，各修一层：**
 
-1. 源 README 链接形态。`packages/rxdb-plugin-history/README.md` 原来写
-   ``[`@aiao/rxdb-plugin-sync`](../rxdb-plugin-sync/)``——裸目录形式被
+1. 源 README 链接形态。`packages/rx-plugin-history/README.md` 原来写
+   ``[`@aiao/rx-plugin-sync`](../rx-plugin-sync/)``——裸目录形式被
    typedoc-plugin-markdown 的 media 启发式当成兄弟包目录链接：整包复制进
    `docs/api/_media/` 并把 href 改成 `../_media/<name>`。而 working-tree 等包
-   一直写 `](../rxdb-plugin-history/README.md)` 显式文件形式，不会被 media 化。
+   一直写 `](../rx-plugin-history/README.md)` 显式文件形式，不会被 media 化。
    已把 history 包改成同一形式。
 2. flatten 重写丢后缀。[`rewriteMediaPackageLinks`](../../../website/scripts/flatten-api-docs.mjs)
    把 `](../_media/<name>)` 重写成 `](../<name>)`，剥掉了 `/README.md`。包 README 页的
@@ -80,13 +80,13 @@ INVEST 检查清单:
 
 ## 实现文件
 
-- `website/docs/plugins/rxdb-plugin-history/README.md` — 新增手册页（sync / querycache 同）
+- `website/docs/plugins/rx-plugin-history/README.md` — 新增手册页（sync / querycache 同）
 - `website/sidebars.ts` — 插件分类 ×3、API autogenerated ×3、迁移指南 ×1、适配器分类 ×3
 - `website/typedoc.config.cjs` — 三个包加入 `entryPoints`
 - `website/scripts/flatten-api-docs.mjs` — 重写保留 `/README.md` 后缀
 - `website/scripts/flatten-api-docs.test.mjs` — 重写期望同步更新
 - `website/docs/collaboration/undo-redo.md` — 插件依赖提示
-- `packages/rxdb-plugin-history/README.md` — 兄弟包链接改显式文件形式
+- `packages/rx-plugin-history/README.md` — 兄弟包链接改显式文件形式
 
 ## References
 

@@ -1,0 +1,46 @@
+{
+  "name": "@aiao/rx-plugin-working-tree-angular",
+  "version": "0.0.29",
+  "description": "Angular bindings for the AiaoRX working tree and commit history plugin.",
+  "homepage": "https://rx.aiao.io/docs/plugins",
+  "bugs": {
+    "url": "https://github.com/aiao-io/rx/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "angular",
+    "local-first",
+    "working-tree",
+    "commit",
+    "signals"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/rx.git",
+    "directory": "packages/rx-plugin-working-tree-angular"
+  },
+  "type": "module",
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^",
+    "@aiao/rx-angular": "workspace:^",
+    "@aiao/rx-plugin-working-tree": "workspace:^",
+    "@angular/core": "^22.3.3",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-angular": "workspace:*",
+    "@aiao/rx-plugin-working-tree": "workspace:*",
+    "@angular/common": "22.3.3",
+    "@angular/compiler": "22.3.3",
+    "@angular/core": "22.3.3",
+    "@angular/platform-browser": "22.3.3",
+    "vitest": "4.1.11"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "sideEffects": false
+}

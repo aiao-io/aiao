@@ -1,0 +1,66 @@
+{
+  "name": "@aiao/rx-plugin-tree",
+  "version": "0.0.29",
+  "description": "Tree entities, hierarchy queries and incremental merge for AiaoRX.",
+  "homepage": "https://rx.aiao.io/docs/plugins",
+  "bugs": {
+    "url": "https://github.com/aiao-io/rx/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "tree",
+    "hierarchy",
+    "query",
+    "typescript"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/rx.git",
+    "directory": "packages/rx-plugin-tree"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./generator": {
+      "@aiao/source": "./src/generator/index.ts",
+      "import": "./dist/generator.js",
+      "types": "./dist/generator/index.d.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "rx-plugin-tree",
+    "tags": [
+      "js-lib"
+    ]
+  },
+  "dependencies": {
+    "@aiao/rx-client-generator": "workspace:^",
+    "@aiao/utils": "workspace:^",
+    "rxjs": "^7.8.2"
+  },
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^"
+  }
+}

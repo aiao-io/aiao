@@ -1,14 +1,14 @@
 # code-editor-vue
 
-A Vue 3 code editor component based on CodeMirror 6.
+基于 CodeMirror 6 的 Vue 3 代码编辑器组件。
 
-## Installation
+## 安装
 
 ```bash
 pnpm add @aiao/code-editor-vue
 ```
 
-## Usage
+## 使用
 
 ```vue
 <script lang="ts" setup>
@@ -29,30 +29,31 @@ const code = ref('const answer = 42;');
 </template>
 ```
 
-`v-model:value` syncs `value` / `update:value`. `change` only fires on user edits; external `value` updates don't fire it back.
+`v-model:value` 同步 `value` / `update:value`。`change` 只在用户修改文档时触发，外部 `value` 更新不会反向触发。
 
 ## Props
 
-| Prop                  | Type                                       | Default             | Behavior                                    |
-| --------------------- | ------------------------------------------ | ------------------- | ------------------------------------------- |
-| `value`               | `string`                                   | `''`                | dynamic sync                                |
-| `theme`               | `'light' \| 'dark'`                        | `'light'`           | dynamic reconfigure                         |
-| `language`            | `string`                                   | `'sql'`             | dynamic async load                          |
-| `languages`           | `readonly CodeEditorLanguageDescription[]` | `SUPPORT_LANGUAGES` | dynamically replaces the language list      |
-| `placeholder`         | `string`                                   | `''`                | dynamic reconfigure                         |
-| `readonly`            | `boolean`                                  | `false`             | dynamic reconfigure                         |
-| `disabled`            | `boolean`                                  | `false`             | dynamic reconfigure                         |
-| `setup`               | `'basic' \| 'minimal'`                     | `'basic'`           | dynamic reconfigure                         |
-| `indentWithTab`       | `boolean`                                  | `false`             | dynamic reconfigure                         |
-| `indentUnit`          | `string`                                   | `'  '`              | dynamic reconfigure                         |
-| `lineWrapping`        | `boolean`                                  | `false`             | dynamic reconfigure                         |
-| `highlightWhitespace` | `boolean`                                  | `false`             | dynamic reconfigure                         |
-| `autoFocus`           | `boolean`                                  | `false`             | read at initialization only                 |
-| `root`                | `Document \| ShadowRoot`                   | `undefined`         | passed to the editor at initialization only |
+| Prop                  | 类型                                       | 默认值              | 行为                 |
+| --------------------- | ------------------------------------------ | ------------------- | -------------------- |
+| `value`               | `string`                                   | `''`                | 动态同步             |
+| `theme`               | `'light' \| 'dark'`                        | `'light'`           | 动态重配置           |
+| `language`            | `string`                                   | `'sql'`             | 动态异步加载         |
+| `languages`           | `readonly CodeEditorLanguageDescription[]` | `SUPPORT_LANGUAGES` | 动态替换语言列表     |
+| `placeholder`         | `string`                                   | `''`                | 动态重配置           |
+| `readonly`            | `boolean`                                  | `false`             | 动态重配置           |
+| `disabled`            | `boolean`                                  | `false`             | 动态重配置           |
+| `setup`               | `'basic' \| 'minimal'`                     | `'basic'`           | 动态重配置           |
+| `indentWithTab`       | `boolean`                                  | `false`             | 动态重配置           |
+| `indentUnit`          | `string`                                   | `'  '`              | 动态重配置           |
+| `lineWrapping`        | `boolean`                                  | `false`             | 动态重配置           |
+| `highlightWhitespace` | `boolean`                                  | `false`             | 动态重配置           |
+| `autoFocus`           | `boolean`                                  | `false`             | 仅初始化时读取       |
+| `root`                | `Document \| ShadowRoot`                   | `undefined`         | 仅初始化时传给编辑器 |
 
-An empty string or `plaintext` clears the language extension. Unknown languages and load failures **degrade to plain text** and emit `language-error` (see below); the editor itself stays usable. When switching languages rapidly, only the last request may update the current editor.
+空字符串或 `plaintext` 会清空语言扩展。未知语言和加载失败会**降级为纯文本**并发出 `language-error`
+（见下），编辑器本身继续可用。快速切换语言时，只有最后一次请求可以更新当前编辑器。
 
-Custom language lists use the public types of the core package:
+自定义语言列表使用核心包的公开类型：
 
 ```ts
 import type { CodeEditorLanguageDescription } from '@aiao/code-editor';
@@ -67,17 +68,17 @@ const languages: readonly CodeEditorLanguageDescription[] = [myLanguage];
 
 ## Events
 
-| Event            | Arguments                          | When it fires                                                       |
-| ---------------- | ---------------------------------- | ------------------------------------------------------------------- |
-| `update:value`   | `(value: string)`                  | the user edits the document                                         |
-| `change`         | `(value: string)`                  | the user edits the document                                         |
-| `focus`          | `()`                               | the editor content area gains focus                                 |
-| `blur`           | `()`                               | the editor content area loses focus                                 |
-| `language-error` | `(error: CodeEditorLanguageError)` | language not found (`not-found`) or `load()` failed (`load-failed`) |
+| 事件             | 参数                               | 触发时机                                                   |
+| ---------------- | ---------------------------------- | ---------------------------------------------------------- |
+| `update:value`   | `(value: string)`                  | 用户修改文档                                               |
+| `change`         | `(value: string)`                  | 用户修改文档                                               |
+| `focus`          | `()`                               | 编辑器内容区域获得焦点                                     |
+| `blur`           | `()`                               | 编辑器内容区域失去焦点                                     |
+| `language-error` | `(error: CodeEditorLanguageError)` | 语言查不到（`not-found`）或 `load()` 失败（`load-failed`） |
 
-## Language errors
+## 语言错误
 
-The editor stays usable when degraded to plain text, but the host needs to be able to observe it — `language-error` is that channel:
+降级为纯文本时编辑器仍然可用，但宿主需要能观测到这件事 —— `language-error` 就是这个通道：
 
 ```vue
 <script lang="ts" setup>
@@ -85,7 +86,7 @@ import type { CodeEditorLanguageError } from '@aiao/code-editor';
 import { CodeEditor } from '@aiao/code-editor-vue';
 
 function onLanguageError(error: CodeEditorLanguageError) {
-  // 'not-found' is a configuration error and retrying is pointless; 'load-failed' is usually a network or chunk-loading problem and can be retried.
+  // 'not-found' 是配置错误，重试没有意义；'load-failed' 通常是网络或分包问题，可以重试。
   if (error.kind === 'load-failed') retry(error.language);
 }
 </script>
@@ -95,11 +96,12 @@ function onLanguageError(error: CodeEditorLanguageError) {
 </template>
 ```
 
-The payload shape (`kind` / `language` / `message` / `cause`) is defined by the core package and consistent across all three frameworks: it's the `(aoLanguageError)` output in Angular and the `onLanguageError` callback in React.
+载荷形状（`kind` / `language` / `message` / `cause`）由核心包定义，三端一致：
+Angular 是 `(aoLanguageError)` 输出，React 是 `onLanguageError` 回调。
 
-## Template ref usage
+## 模板 ref 用法
 
-The component exposes an imperative API via `defineExpose` so template refs can reach the underlying `EditorView`:
+组件通过 `defineExpose` 暴露命令式 API，供模板 ref 访问底层 `EditorView`：
 
 ```vue
 <script lang="ts" setup>
@@ -120,16 +122,16 @@ function focusEditor() {
 </template>
 ```
 
-The four members are verbatim-aligned with React's `CodeEditorHandle` and the same-named members on the Angular component instance; the imperative surface needs no rewrite when migrating across frameworks:
+四个成员与 React 的 `CodeEditorHandle`、Angular 组件实例上的同名成员逐字对齐，跨端迁移时命令式面不需要改写：
 
-| Member  | Type                     | Description                                                           |
-| ------- | ------------------------ | --------------------------------------------------------------------- |
-| `view`  | `EditorView \| null`     | The underlying CodeMirror instance; `null` when unmounted or unloaded |
-| `host`  | `HTMLDivElement \| null` | The host `div` element; `null` when unmounted or unloaded             |
-| `focus` | `() => void`             | Focuses the editor content area                                       |
-| `blur`  | `() => void`             | Blurs the editor content area                                         |
+| 成员    | 类型                     | 说明                                            |
+| ------- | ------------------------ | ----------------------------------------------- |
+| `view`  | `EditorView \| null`     | 底层 CodeMirror 实例，未挂载或已卸载时为 `null` |
+| `host`  | `HTMLDivElement \| null` | 宿主 `div` 元素，未挂载或已卸载时为 `null`      |
+| `focus` | `() => void`             | 聚焦编辑器内容区域                              |
+| `blur`  | `() => void`             | 使编辑器内容区域失焦                            |
 
-## Public types
+## 公开类型
 
 ```ts
 import type {
@@ -143,21 +145,21 @@ import type {
 
 ## Interfaces
 
-| Interface                                          | Description                                                    |
-| -------------------------------------------------- | -------------------------------------------------------------- |
-| [CodeEditorEmits](interfaces/CodeEditorEmits.md)   | Public events of the Vue CodeEditor.                           |
-| [CodeEditorExpose](interfaces/CodeEditorExpose.md) | The imperative API exposed by `defineExpose` to template refs. |
-| [CodeEditorProps](interfaces/CodeEditorProps.md)   | Public props of the Vue CodeEditor.                            |
+| Interface                                                               | Description                                  |
+| ----------------------------------------------------------------------- | -------------------------------------------- |
+| [CodeEditorEmits](/api/code-editor-vue/interfaces/CodeEditorEmits.md)   | Vue CodeEditor 的公开事件。                  |
+| [CodeEditorExpose](/api/code-editor-vue/interfaces/CodeEditorExpose.md) | `defineExpose` 暴露给模板 ref 的命令式 API。 |
+| [CodeEditorProps](/api/code-editor-vue/interfaces/CodeEditorProps.md)   | Vue CodeEditor 的公开属性。                  |
 
 ## Type Aliases
 
-| Type Alias                                         | Description                      |
-| -------------------------------------------------- | -------------------------------- |
-| [CodeEditorSetup](type-aliases/CodeEditorSetup.md) | CodeMirror preset extension set. |
-| [CodeEditorTheme](type-aliases/CodeEditorTheme.md) | CodeEditor theme type            |
+| Type Alias                                                              | Description               |
+| ----------------------------------------------------------------------- | ------------------------- |
+| [CodeEditorSetup](/api/code-editor-vue/type-aliases/CodeEditorSetup.md) | CodeMirror 预置扩展集合。 |
+| [CodeEditorTheme](/api/code-editor-vue/type-aliases/CodeEditorTheme.md) | CodeEditor 主题类型       |
 
 ## Variables
 
-| Variable                              | Description |
-| ------------------------------------- | ----------- |
-| [CodeEditor](variables/CodeEditor.md) | -           |
+| Variable                                                   | Description |
+| ---------------------------------------------------------- | ----------- |
+| [CodeEditor](/api/code-editor-vue/variables/CodeEditor.md) | -           |

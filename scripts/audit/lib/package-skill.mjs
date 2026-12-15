@@ -1,5 +1,5 @@
 /**
- * 主包 Agent Skill 的确定性渲染（US-602 C）：知识对象 → `packages/rxdb/skills/aiao-rxdb/SKILL.md`。
+ * 主包 Agent Skill 的确定性渲染（US-602 C）：知识对象 → `packages/rx/skills/aiao-rx/SKILL.md`。
  *
  * @remarks
  * 正文只取 {@link buildKnowledge} 的 `delivery`（投递范围）与 `sample`（已验证样例源），
@@ -13,7 +13,7 @@ import { stableJson } from './package-knowledge.mjs';
 export const SKILL_MAX_BYTES = 8192;
 
 /** 主包 Skill 的安装名，与 `skills/` 下目录名一致。 */
-export const SKILL_NAME = 'aiao-rxdb';
+export const SKILL_NAME = 'aiao-rx';
 
 /** 情景时序令牌的可读文本。 */
 const TIMING_TEXT = {

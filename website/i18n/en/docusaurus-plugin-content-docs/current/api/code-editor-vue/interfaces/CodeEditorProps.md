@@ -1,12 +1,13 @@
 # CodeEditorProps
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:13](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L13)
+Defined in: [code-editor-vue/src/code-editor.types.ts:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L13)
 
-Public props of the Vue CodeEditor.
+Vue CodeEditor 的公开属性。
 
 ## Remarks
 
-Same name and semantics as Angular's inputs and React's props; the two initialization-only items ([CodeEditorProps.autoFocus](#autofocus) / [CodeEditorProps.root](#root)) are marked on their own entries.
+与 Angular 的 inputs、React 的 props 同名同义；仅初始化生效的两项
+（[CodeEditorProps.autoFocus](#autofocus) / [CodeEditorProps.root](#root)）在各自条目上标注。
 
 ## Properties
 
@@ -16,9 +17,9 @@ Same name and semantics as Angular's inputs and React's props; the two initializ
 readonly autoFocus?: boolean;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:21](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L21)
+Defined in: [code-editor-vue/src/code-editor.types.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L21)
 
-Focuses the editor immediately after mount.
+挂载后立即聚焦编辑器。
 
 #### Default Value
 
@@ -28,7 +29,8 @@ false;
 
 #### Remarks
 
-**Read once at mount**; later changes are ignored. Does not grab focus when `disabled` or `readonly` is true — otherwise the user gets a control that cannot be typed into and gives no clue why.
+**仅挂载时读取一次**，后续变更被忽略。`disabled` 或 `readonly` 为真时
+不抢焦点 —— 否则用户得到一个无法输入、也无从得知为什么无法输入的控件。
 
 ---
 
@@ -38,13 +40,14 @@ false;
 readonly describedBy?: string;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:28](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L28)
+Defined in: [code-editor-vue/src/code-editor.types.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L28)
 
-Id of the supplementary description element, written as the inner textbox's `aria-describedby`.
+补充说明元素的 id，写成内部 textbox 的 `aria-describedby`。
 
 #### Remarks
 
-The attribute lands on CodeMirror's `.cm-content` — that's the element carrying `role="textbox"`, not the component's host element. Empty strings are treated as "unset". Same name and semantics across all three frameworks.
+属性落在 CodeMirror 的 `.cm-content` 上 —— 承担 `role="textbox"` 的是它，
+不是组件的宿主元素。空串按「未设置」处理。三端同名同义。
 
 ---
 
@@ -54,9 +57,9 @@ The attribute lands on CodeMirror's `.cm-content` — that's the element carryin
 readonly disabled?: boolean;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:36](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L36)
+Defined in: [code-editor-vue/src/code-editor.types.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L36)
 
-Disabled: read-only and non-editable, and reports `aria-disabled` to assistive technology.
+禁用：只读且不可编辑，并向辅助技术报告 `aria-disabled`。
 
 #### Default Value
 
@@ -66,7 +69,8 @@ false;
 
 #### Remarks
 
-Independent from `readonly`; either being true makes the editor non-editable. The difference is that disabled also writes `aria-disabled` and suppresses `autoFocus`.
+与 `readonly` 是独立的两个属性，任一为真都会让编辑器不可编辑；
+区别在于禁用还会写出 `aria-disabled` 并抑制 `autoFocus`。
 
 ---
 
@@ -76,9 +80,9 @@ Independent from `readonly`; either being true makes the editor non-editable. Th
 readonly highlightWhitespace?: boolean;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:42](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L42)
+Defined in: [code-editor-vue/src/code-editor.types.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L42)
 
-Shows whitespace characters.
+显示空白字符。
 
 #### Default Value
 
@@ -94,14 +98,14 @@ false;
 readonly indentUnit?: string;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:48](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L48)
+Defined in: [code-editor-vue/src/code-editor.types.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L48)
 
-The string used for one level of indentation.
+一级缩进使用的字符串。
 
 #### Default Value
 
 ```ts
-'  ' (two spaces, consistent across all three frameworks)
+'  '（两个空格，三端一致）
 ```
 
 ---
@@ -112,9 +116,9 @@ The string used for one level of indentation.
 readonly indentWithTab?: boolean;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:56](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L56)
+Defined in: [code-editor-vue/src/code-editor.types.ts:56](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L56)
 
-Allows Tab-key indentation.
+允许 Tab 键缩进。
 
 #### Default Value
 
@@ -124,7 +128,8 @@ false;
 
 #### Remarks
 
-When enabled, Tab no longer moves focus and keyboard users get stuck in the editor — an accessibility trade-off, turned off consistently by default across all three frameworks.
+打开后 Tab 不再移动焦点，键盘用户会被困在编辑器里 —— 这是可达性取舍，
+三端默认一致地关闭。
 
 ---
 
@@ -134,13 +139,13 @@ When enabled, Tab no longer moves focus and keyboard users get stuck in the edit
 readonly label?: string;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:79](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L79)
+Defined in: [code-editor-vue/src/code-editor.types.ts:79](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L79)
 
-Accessible name, written as the inner textbox's `aria-label`.
+可访问名称，写成内部 textbox 的 `aria-label`。
 
 #### Remarks
 
-Lands in the same place as [CodeEditorProps.describedBy](#describedby).
+落点与 [CodeEditorProps.describedBy](#describedby) 相同。
 
 ---
 
@@ -150,13 +155,13 @@ Lands in the same place as [CodeEditorProps.describedBy](#describedby).
 readonly labelledBy?: string;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:85](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L85)
+Defined in: [code-editor-vue/src/code-editor.types.ts:85](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L85)
 
-Id of the element acting as the label, written as the inner textbox's `aria-labelledby`.
+承担标签的元素 id，写成内部 textbox 的 `aria-labelledby`。
 
 #### Remarks
 
-Lands in the same place as [CodeEditorProps.describedBy](#describedby).
+落点与 [CodeEditorProps.describedBy](#describedby) 相同。
 
 ---
 
@@ -166,9 +171,9 @@ Lands in the same place as [CodeEditorProps.describedBy](#describedby).
 readonly language?: string;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:64](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L64)
+Defined in: [code-editor-vue/src/code-editor.types.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L64)
 
-Language name or alias for syntax highlighting; `''` and `'plaintext'` mean no highlighting.
+语法高亮语言名或别名；`''` 与 `'plaintext'` 表示不高亮。
 
 #### Default Value
 
@@ -178,7 +183,8 @@ Language name or alias for syntax highlighting; `''` and `'plaintext'` mean no h
 
 #### Remarks
 
-When not found or when `load()` fails, it **degrades to plain text** and stays usable, and emits the `language-error` event (see [CodeEditorEmits](CodeEditorEmits.md)). When switching rapidly, only the last request takes effect.
+查不到或 `load()` 失败时**降级为纯文本**并继续可用，同时发出
+`language-error` 事件（见 [CodeEditorEmits](/api/code-editor-vue/interfaces/CodeEditorEmits.md)）。快速切换时只有最后一次请求生效。
 
 ---
 
@@ -188,9 +194,9 @@ When not found or when `load()` fails, it **degrades to plain text** and stays u
 readonly languages?: readonly CodeEditorLanguageDescription[];
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:73](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L73)
+Defined in: [code-editor-vue/src/code-editor.types.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L73)
 
-Candidate language list; an empty list means no highlighting.
+候选语言列表；空列表表示不高亮。
 
 #### Default Value
 
@@ -200,7 +206,9 @@ SUPPORT_LANGUAGES;
 
 #### Remarks
 
-Passing an inline literal (`:languages="[myLang]"`) has a cost: every update round is a new array, and `watch` triggers by reference. The component then re-checks whether the description resolved for the current language really changed — it only re-runs `load()` when it did, but the check itself still runs; a stable reference (a module-level constant or `computed`) is cheaper.
+传内联字面量（`:languages="[myLang]"`）是有成本的：每轮更新都是新数组，
+而 `watch` 按引用触发。组件会再判断当前语言解析到的 description 是否真的换了 ——
+只有真换了才重新 `load()`，但这层判断本身仍要跑，稳定引用（模块级常量或 `computed`）更省。
 
 ---
 
@@ -210,9 +218,9 @@ Passing an inline literal (`:languages="[myLang]"`) has a cost: every update rou
 readonly lineWrapping?: boolean;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:91](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L91)
+Defined in: [code-editor-vue/src/code-editor.types.ts:91](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L91)
 
-Line wrapping.
+自动换行。
 
 #### Default Value
 
@@ -228,9 +236,9 @@ false;
 readonly placeholder?: string;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:97](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L97)
+Defined in: [code-editor-vue/src/code-editor.types.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L97)
 
-Placeholder text shown when the document is empty.
+空文档时显示的占位文本。
 
 #### Default Value
 
@@ -246,9 +254,9 @@ Placeholder text shown when the document is empty.
 readonly readonly?: boolean;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:105](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L105)
+Defined in: [code-editor-vue/src/code-editor.types.ts:105](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L105)
 
-Read-only: still focusable, selectable, and copyable, but not editable.
+只读：仍可聚焦、可选择、可复制，但不能改。
 
 #### Default Value
 
@@ -258,7 +266,8 @@ false;
 
 #### Remarks
 
-Only blocks editing **commands**, not host sync — `value` changes are still written into the document, otherwise the controlled read-only usage would break outright.
+只挡编辑**命令**，不挡宿主同步 —— `value` 变化照样写进文档，
+否则只读的受控用法直接失效。
 
 ---
 
@@ -268,13 +277,14 @@ Only blocks editing **commands**, not host sync — `value` changes are still wr
 readonly root?: Document | ShadowRoot;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:112](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L112)
+Defined in: [code-editor-vue/src/code-editor.types.ts:112](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L112)
 
-The DOM root CodeMirror is mounted in, for Shadow DOM scenarios.
+CodeMirror 挂载的 DOM 根，用于 Shadow DOM 场景。
 
 #### Remarks
 
-**Read once at mount** — CodeMirror cannot change root after construction. To change root, force a component rebuild with `v-if` or `:key`.
+**仅挂载时读取一次** —— CodeMirror 无法在构造后改 root。
+需要换 root 时请用 `v-if` 或 `:key` 强制重建组件。
 
 ---
 
@@ -284,9 +294,9 @@ The DOM root CodeMirror is mounted in, for Shadow DOM scenarios.
 readonly setup?: CodeEditorSetup;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:118](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L118)
+Defined in: [code-editor-vue/src/code-editor.types.ts:118](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L118)
 
-CodeMirror preset extension set; `null` means no presets are loaded.
+CodeMirror 预设扩展集；`null` 表示不加载任何预设。
 
 #### Default Value
 
@@ -302,9 +312,9 @@ CodeMirror preset extension set; `null` means no presets are loaded.
 readonly theme?: CodeEditorTheme;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:124](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L124)
+Defined in: [code-editor-vue/src/code-editor.types.ts:124](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L124)
 
-Theme.
+主题。
 
 #### Default Value
 
@@ -320,9 +330,9 @@ Theme.
 readonly value?: string;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:133](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor-vue/src/code-editor.types.ts#L133)
+Defined in: [code-editor-vue/src/code-editor.types.ts:133](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L133)
 
-Document content, used together with `v-model:value`.
+文档内容，配合 `v-model:value` 使用。
 
 #### Default Value
 
@@ -332,4 +342,6 @@ Document content, used together with `v-model:value`.
 
 #### Remarks
 
-**Not strictly controlled**: the component does not write user edits back into this prop, nor does it force-flatten the document on every update. When this prop changes, only the delta between the common prefix and suffix is synced; cursor, selection, and scroll position are preserved and it does not enter the undo stack. When the parent ignores `update:value`, the editor keeps the user's input.
+**不是严格受控**：组件不会把用户编辑写回本属性，也不会在每次更新时
+强行拉平文档。本属性变化时只同步公共前后缀之间的那一段差量，光标、选区与滚动位置都保留，
+且不进 undo 栈。父组件忽略 `update:value` 时编辑器会保留用户输入。

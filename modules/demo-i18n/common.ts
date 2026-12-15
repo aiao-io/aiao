@@ -1,4 +1,4 @@
-import type { MessageCatalog } from '@aiao/rxdb-i18n';
+import type { MessageCatalog } from '@aiao/rx-i18n';
 
 /** 演示应用共用的简体中文文案目录（源：Angular 演示应用的 shell 目录）。 */
 export const commonZhMessages = {

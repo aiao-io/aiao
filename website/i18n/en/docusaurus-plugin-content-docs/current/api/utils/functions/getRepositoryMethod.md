@@ -4,9 +4,9 @@
 function getRepositoryMethod<TResult>(EntityType, methodName): QueryMethod<TResult> | undefined;
 ```
 
-Defined in: [packages/utils/src/types/repository-query.ts:44](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/types/repository-query.ts#L44)
+Defined in: [utils/src/types/repository-query.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/types/repository-query.ts#L44)
 
-Safely gets a query method from an EntityType
+从 EntityType 中安全地获取查询方法
 
 ## Type Parameters
 
@@ -16,17 +16,17 @@ Safely gets a query method from an EntityType
 
 ## Parameters
 
-| Parameter    | Type      | Description                                       |
-| ------------ | --------- | ------------------------------------------------- |
-| `EntityType` | `unknown` | The entity type constructor                       |
-| `methodName` | `string`  | Method name (e.g. 'find', 'findOne', 'get', etc.) |
+| Parameter    | Type      | Description                                |
+| ------------ | --------- | ------------------------------------------ |
+| `EntityType` | `unknown` | 实体类型构造函数                           |
+| `methodName` | `string`  | 方法名称（如 'find', 'findOne', 'get' 等） |
 
 ## Returns
 
-\| [`QueryMethod`](../interfaces/QueryMethod.md)&lt;`TResult`&gt;
+\| [`QueryMethod`](/api/utils/interfaces/QueryMethod.md)&lt;`TResult`&gt;
 \| `undefined`
 
-The query method, or undefined (if the method does not exist)
+查询方法或 undefined（如果方法不存在）
 
 ## Example
 
@@ -40,5 +40,5 @@ const observable = queryMethod({ where: { age: { $gt: 18 } } });
 
 ## Remarks
 
-This function provides type-safe method access without `any` or type assertions.
-It checks that the method exists and is a function, then returns it bound to EntityType.
+此函数提供类型安全的方法访问，避免使用 `any` 或类型断言。
+它会检查方法是否存在且为函数类型，然后返回绑定到 EntityType 的方法。

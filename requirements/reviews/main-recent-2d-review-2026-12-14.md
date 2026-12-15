@@ -41,7 +41,7 @@
 
 ### P2
 
-- [RV-01a271b496bd72f29dceb657fae8760b](rxdb-adapter-pglite/RV-01a271b496bd72f29dceb657fae8760b-pglite-unique-violation-normalization.md)
+- [RV-01a271b496bd72f29dceb657fae8760b](rx-adapter-pglite/RV-01a271b496bd72f29dceb657fae8760b-pglite-unique-violation-normalization.md)
   - 项目：`rxdb-adapter-pglite`
   - PGlite 唯一冲突仍抛原始 `23505` 错误，`rxdb-model` 无法按属性定位重复字段。
 
@@ -51,9 +51,9 @@
 
 2026-12-14 按 fix / dispute 流程逐条处理，依据与验证写在各记录的事件里。
 
-| 记录                                                                                                                                    | 状态  | 处理                                                                             |
-| --------------------------------------------------------------------------------------------------------------------------------------- | ----- | -------------------------------------------------------------------------------- |
-| [RV-01a271b496bd72f29dceb657fae8760b](rxdb-adapter-pglite/RV-01a271b496bd72f29dceb657fae8760b-pglite-unique-violation-normalization.md) | Fixed | PGlite 仓储按唯一属性的索引名（含 63 字节截断）归一为 `RxDBUniqueViolationError` |
+| 记录                                                                                                                                  | 状态  | 处理                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ----- | -------------------------------------------------------------------------------- |
+| [RV-01a271b496bd72f29dceb657fae8760b](rx-adapter-pglite/RV-01a271b496bd72f29dceb657fae8760b-pglite-unique-violation-normalization.md) | Fixed | PGlite 仓储按唯一属性的索引名（含 63 字节截断）归一为 `RxDBUniqueViolationError` |
 
 ## 分项目和包进度
 

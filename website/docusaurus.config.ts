@@ -25,11 +25,11 @@ const tagline =
 // zh 文案与历史上静态 metadata 条目逐字节一致。
 const description =
   process.env.DOCUSAURUS_CURRENT_LOCALE === 'en' ?
-    'RxDB provides Angular, React, and Vue with an in-browser database, reactive queries, and a type-safe unified entity model.'
-  : 'RxDB 为 Angular、React、Vue 提供浏览器内数据库、响应式查询与类型安全的统一实体模型。';
+    'AiaoRX provides Angular, React, and Vue with an in-browser database, reactive queries, and a type-safe unified entity model.'
+  : 'AiaoRX 为 Angular、React、Vue 提供浏览器内数据库、响应式查询与类型安全的统一实体模型。';
 
 const config: Config = {
-  title: 'RxDB',
+  title: 'AiaoRX',
   tagline,
   favicon: '/favicon.ico',
   // 未来标志，详见 https://docusaurus.io/docs/api/docusaurus-config#future
@@ -41,7 +41,7 @@ const config: Config = {
   },
 
   // 在此处设置站点的生产 URL
-  url: 'https://rxdb.aiao.io',
+  url: 'https://rx.aiao.io',
   // 设置站点服务的 /<baseUrl>/ 路径名
   // 对于 GitHub Pages 部署，通常是 '/<projectName>/'
   baseUrl: '/',
@@ -49,7 +49,7 @@ const config: Config = {
   // GitHub Pages 部署配置
   // 如果不使用 GitHub Pages，则不需要这些配置
   organizationName: 'aiao-io', // 通常是您的 GitHub 组织/用户名
-  projectName: 'rxdb', // 通常是您的仓库名称
+  projectName: 'rx', // 通常是您的仓库名称
 
   onBrokenLinks: 'throw',
   onBrokenAnchors: 'throw',
@@ -122,7 +122,7 @@ const config: Config = {
           sidebarPath: './sidebars.ts',
           // 请更改为您的仓库
           // 删除此项可移除"编辑此页面"链接
-          editUrl: 'https://github.com/aiao-io/rxdb/tree/main/website/',
+          editUrl: 'https://github.com/aiao-io/rx/tree/main/website/',
           editLocalizedFiles: true,
           showLastUpdateAuthor: true,
           showLastUpdateTime: true,
@@ -147,7 +147,7 @@ const config: Config = {
       },
       {
         name: 'keywords',
-        content: 'Aiao, Local-first, RxDB, RxJS, WebAssembly, SQLite, PGlite, Angular, React, Vue, TypeScript'
+        content: 'Aiao, Local-first, AiaoRX, RxJS, WebAssembly, SQLite, PGlite, Angular, React, Vue, TypeScript'
       }
     ],
     colorMode: {
@@ -156,9 +156,9 @@ const config: Config = {
       respectPrefersColorScheme: false
     },
     navbar: {
-      title: 'RxDB',
+      title: 'AiaoRX',
       logo: {
-        alt: 'RxDB Logo',
+        alt: 'AiaoRX Logo',
         src: '/logo.svg'
       },
       items: [
@@ -170,7 +170,7 @@ const config: Config = {
         { to: '/blog', label: '博客', position: 'left' },
         { type: 'localeDropdown', position: 'right' },
         {
-          href: 'https://github.com/aiao-io/rxdb',
+          href: 'https://github.com/aiao-io/rx',
           position: 'right',
           className: 'header-github-link',
           'aria-label': 'GitHub repository'
@@ -199,13 +199,13 @@ const config: Config = {
         {
           title: '社区',
           items: [
-            { label: 'GitHub', href: 'https://github.com/aiao-io/rxdb' },
-            { label: '更新日志', href: 'https://github.com/aiao-io/rxdb/blob/main/CHANGELOG.md' },
-            { label: '贡献指南', href: 'https://github.com/aiao-io/rxdb/blob/main/CONTRIBUTING.md' }
+            { label: 'GitHub', href: 'https://github.com/aiao-io/rx' },
+            { label: '更新日志', href: 'https://github.com/aiao-io/rx/blob/main/CHANGELOG.md' },
+            { label: '贡献指南', href: 'https://github.com/aiao-io/rx/blob/main/CONTRIBUTING.md' }
           ]
         }
       ],
-      copyright: `Copyright © ${new Date().getFullYear()} Aiao Team. RxDB 是 Aiao 的浏览器内数据基础设施。`
+      copyright: `Copyright © ${new Date().getFullYear()} Aiao Team. AiaoRX 是 Aiao 的浏览器内数据基础设施。`
     },
     prism: {
       theme: prismThemes.oneLight,

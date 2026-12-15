@@ -25,18 +25,18 @@ tags: [core, sync, push, bucket, supabase, performance]
 
 ## 现状
 
-**推后对账是应用自己做的。** 平台的 `SyncManager.sync()` 先拉后推，没有推后拉取。Admin 用户端只改了购物车的一轮是「拉购物车 → 推送 → 再拉购物车」（ADMIN-US-288，[PR #292](https://github.com/aiao-io/rxdb/pull/292)），请求预算用例照这个次序数。
+**推后对账是应用自己做的。** 平台的 `SyncManager.sync()` 先拉后推，没有推后拉取。Admin 用户端只改了购物车的一轮是「拉购物车 → 推送 → 再拉购物车」（ADMIN-US-288，[PR #292](https://github.com/aiao-io/rx/pull/292)），请求预算用例照这个次序数。
 
 **推后那次拉取做两件事：**
 
-1. 取回本机刚推上去的变更，建立分区行映射 `RxDBSyncBucketRow`。映射只在拉取落库时建（`applyScopedBatch`）；推送回执只带远端分配的 `remoteId`，不带分区（[`RemoteChangeResult`](../../../packages/rxdb/src/rxdb-adapter.ts)），推送时建不了。被拒的行推送时按远端当前值对齐（`fetchRejectedRemoteRows`），同样不建映射。
+1. 取回本机刚推上去的变更，建立分区行映射 `AiaoRxSyncBucketRow`。映射只在拉取落库时建（`applyScopedBatch`）；推送回执只带远端分配的 `remoteId`，不带分区（[`RemoteChangeResult`](../../../packages/rx/src/rx-adapter.ts)），推送时建不了。被拒的行推送时按远端当前值对齐（`fetchRejectedRemoteRows`），同样不建映射。
 2. 收下推送期间别处写的变更：另一台设备的修改、服务端命令的结果（结算清空购物车）。
 
 **推前拉取不能省。** 推送入口按行标识插入或覆盖，不比编辑时刻。推送之前不先拉，两台设备离线改同一行时，留下的是后联网的那一台，见购物车集成用例「同一个账号的两台设备离线各自改同一行，先后联网（AC#4）」。本故事只动推后那次。
 
 ## 推迟建映射与撤权清理
 
-撤权清理只认映射。[`removeBucketScopeInTransaction`](../../../packages/rxdb-plugin-sync/src/bucketed-scope-cleanup.ts) 按这个作用域的映射找要清的行，再交给 `planRowCleanup` 判定删哪些、留哪些：
+撤权清理只认映射。[`removeBucketScopeInTransaction`](../../../packages/rx-plugin-sync/src/bucketed-scope-cleanup.ts) 按这个作用域的映射找要清的行，再交给 `planRowCleanup` 判定删哪些、留哪些：
 
 ```ts
 const rows = await findBucketRows(rowRepository, scope);
@@ -44,21 +44,21 @@ const rows = await findBucketRows(rowRepository, scope);
 
 推上去、还没拉回的行在任何分区都没有映射。它所在的分区被撤销时，这一行不在清理名单里；分区撤销之后也不会再拉它、补建映射，这一行就一直留在本机。
 
-这个窗口今天就有：撤权发生在「推送」与「同一轮的推后拉取」之间时，推后拉取先跑撤权清理（[bucketed-pull.ts#L184-L187](../../../packages/rxdb-plugin-sync/src/bucketed-pull.ts#L184-L187) 的 `removeRetiredScope`），同样漏掉这一行。省掉推后拉取，窗口就从同一轮之内拉长到下一轮拉取。购物车在个人分区里，同一身份的个人分区不会被撤销，它碰不到；租户分区的直写实体碰得到（`dev-rxdb-supabase` 商品目录里成员写的内部商品，成员随后被移出租户）。
+这个窗口今天就有：撤权发生在「推送」与「同一轮的推后拉取」之间时，推后拉取先跑撤权清理（[bucketed-pull.ts#L184-L187](../../../packages/rx-plugin-sync/src/bucketed-pull.ts#L184-L187) 的 `removeRetiredScope`），同样漏掉这一行。省掉推后拉取，窗口就从同一轮之内拉长到下一轮拉取。购物车在个人分区里，同一身份的个人分区不会被撤销，它碰不到；租户分区的直写实体碰得到（`dev-rx-supabase` 商品目录里成员写的内部商品，成员随后被移出租户）。
 
 所以省掉推后拉取之前，先让撤权清理对「推送过、还没有映射」的行同样正确。可选的做法：
 
-- 回执带上行所在的分区，推送落回执时就建映射。这改的是 `rxdb_mutations` 回执的合约，与 [US-244](../adapter/US-244-supabase-sync-metadata-round-trips.md) 阶段 B 一样需要合约版本协商，还要在 Admin 的库上重跑平台 SQL（Admin 覆盖的三个函数会被换回平台默认，见 [caller_buckets 覆盖迁移](../../../rxdb-admin-template/supabase/migrations/202612130281_caller_buckets.sql)文件头）。
+- 回执带上行所在的分区，推送落回执时就建映射。这改的是 `rx_mutations` 回执的合约，与 [US-244](../adapter/US-244-supabase-sync-metadata-round-trips.md) 阶段 B 一样需要合约版本协商，还要在 Admin 的库上重跑平台 SQL（Admin 覆盖的三个函数会被换回平台默认，见 [caller_buckets 覆盖迁移](../../../rx-admin-template/supabase/migrations/202612130281_caller_buckets.sql)文件头）。
 - 撤权清理把这个实体里「推送过、在任何分区都没有映射、没有待推变更」的行一并清掉，下一轮拉取再把仍然可读的拉回来。不改合约，代价是这类行可能先消失再出现。
 
 解锁时选定一种。
 
 ## 没收到通知不等于没有变更
 
-推后拉取的第二件事（收下别处写的变更），省掉之后只能靠变更通知顶替。通知只是拉取提示，平台不保证送达：[`rxdb_change_broadcast`](../../../docker/sql/02-rxdb-sync-functions.sql) 里 `realtime.send` 出错只发 WARNING，库里没有 `realtime.send` 时不发；客户端的频道也会断开、重连。所以「不需要立即对账」只能在下面两条都成立时判：
+推后拉取的第二件事（收下别处写的变更），省掉之后只能靠变更通知顶替。通知只是拉取提示，平台不保证送达：[`rx_change_broadcast`](../../../docker/sql/02-rx-sync-functions.sql) 里 `realtime.send` 出错只发 WARNING，库里没有 `realtime.send` 时不发；客户端的频道也会断开、重连。所以「不需要立即对账」只能在下面两条都成立时判：
 
 - 观察窗口从推前拉取读完远端算起，到回执落库为止，不只是推送那一段。推前拉取之后、推送之前落库的别处变更，今天由推后拉取收下；省掉它，就只能靠这段时间里的通知。
-- 整个窗口里，这个实体所在分区的变更频道一直是已订阅，没有断开、重连或订阅失败。中途不在已订阅，就不知道错过了什么，判「需要对账」。`RxDBAdapterSupabase` 今天不对外交出频道状态，要补一个出口。
+- 整个窗口里，这个实体所在分区的变更频道一直是已订阅，没有断开、重连或订阅失败。中途不在已订阅，就不知道错过了什么，判「需要对账」。`AiaoRxAdapterSupabase` 今天不对外交出频道状态，要补一个出口。
 
 本机推上去的变更也会广播。通知带 `clientId`，判定时排除本机的。
 
@@ -66,14 +66,14 @@ const rows = await findBucketRows(rowRepository, scope);
 
 ## 基线
 
-[购物车集成用例](../../../rxdb-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts)的分组「只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）」按「拉购物车 → 推送 → 再拉购物车」的次序，数一轮经网关调用的各个函数。这个分组随 ADMIN-US-288 引入（[PR #292](https://github.com/aiao-io/rxdb/pull/292)）。
+[购物车集成用例](../../../rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts)的分组「只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）」按「拉购物车 → 推送 → 再拉购物车」的次序，数一轮经网关调用的各个函数。这个分组随 ADMIN-US-288 引入（[PR #292](https://github.com/aiao-io/rx/pull/292)）。
 
-| 账号                                     | 合计 | `rxdb_backend_id` | `rxdb_entity_sync_info` | `rxdb_caller_buckets` | `rxdb_pull_bucket_changes` | `rxdb_mutations` |
-| ---------------------------------------- | ---- | ----------------- | ----------------------- | --------------------- | -------------------------- | ---------------- |
-| 普通用户（公开、个人两个分区）           | 16   | 7                 | 2                       | 2                     | 4                          | 1                |
-| 有一个可读工作台的成员（多一个工作台区） | 18   | 7                 | 2                       | 2                     | 6                          | 1                |
+| 账号                                     | 合计 | `rx_backend_id` | `rx_entity_sync_info` | `rx_caller_buckets` | `rx_pull_bucket_changes` | `rx_mutations` |
+| ---------------------------------------- | ---- | --------------- | --------------------- | ------------------- | ------------------------ | -------------- |
+| 普通用户（公开、个人两个分区）           | 16   | 7               | 2                     | 2                   | 4                        | 1              |
+| 有一个可读工作台的成员（多一个工作台区） | 18   | 7               | 2                     | 2                   | 6                        | 1              |
 
-**收益按连续两轮的稳态计。** 推后那次拉取在一轮里占：普通用户 7 次（`rxdb_backend_id` 3、`rxdb_entity_sync_info` 1、`rxdb_caller_buckets` 1、`rxdb_pull_bucket_changes` 2），成员 8 次（分区拉取 3）。只看一轮会以为省 7 / 8。省掉之后，本机刚推上去的那条变更改在下一轮的推前拉取里取回：那次拉取有新变更，落库之前多一次远端身份比对。所以稳态下每轮普通用户省 6（16 → 10），成员省 7（18 → 11），不是 8。
+**收益按连续两轮的稳态计。** 推后那次拉取在一轮里占：普通用户 7 次（`rx_backend_id` 3、`rx_entity_sync_info` 1、`rx_caller_buckets` 1、`rx_pull_bucket_changes` 2），成员 8 次（分区拉取 3）。只看一轮会以为省 7 / 8。省掉之后，本机刚推上去的那条变更改在下一轮的推前拉取里取回：那次拉取有新变更，落库之前多一次远端身份比对。所以稳态下每轮普通用户省 6（16 → 10），成员省 7（18 → 11），不是 8。
 
 这是按代码与上表分项推出的数。预算用例数的正好是「同步过一轮之后的下一轮」，就是稳态；落地时改这两条用例，以用例为准。
 
@@ -115,18 +115,18 @@ const rows = await findBucketRows(rowRepository, scope);
 
 - 判定放在推送结果上（`PushResult` / `PushRepositoryResult`），由同步插件按回执、窗口里收到的变更通知与频道状态算出（窗口与频道的条件见「没收到通知不等于没有变更」）；平台不替应用省掉拉取，省不省由应用按判定决定。
 - 「服务端改写的列」需要实体或服务端登记声明；声明从哪来与 [US-043](US-043-entity-scoped-bucket-pull.md) 的分区登记一起定。
-- AC#4 的场景在 `dev-rxdb-supabase` 商品目录上验收（租户成员直写内部商品）。
+- AC#4 的场景在 `dev-rx-supabase` 商品目录上验收（租户成员直写内部商品）。
 
 ## 实现文件
 
-- `packages/rxdb-plugin-sync/src/push-repository.ts`、`push.ts` — 推送结果的对账判定
-- `packages/rxdb-adapter-supabase/src/RxDBAdapterSupabase.ts` — 交出窗口里变更频道是否一直已订阅
-- `packages/rxdb-plugin-sync/src/bucketed-scope-cleanup.ts`、`bucketed-pull.ts` — 撤权清理覆盖还没有映射的行
-- `packages/rxdb-adapter-supabase/src/supabase.helpers.ts`、`docker/sql/04-rxdb-utils-functions.sql` — 选「回执带分区」时
-- `rxdb-admin-template/apps/storefront/src/app/storefront.ts` 与请求预算用例 — Admin 用户端按判定省掉推后拉取
+- `packages/rx-plugin-sync/src/push-repository.ts`、`push.ts` — 推送结果的对账判定
+- `packages/rx-adapter-supabase/src/AiaoRxAdapterSupabase.ts` — 交出窗口里变更频道是否一直已订阅
+- `packages/rx-plugin-sync/src/bucketed-scope-cleanup.ts`、`bucketed-pull.ts` — 撤权清理覆盖还没有映射的行
+- `packages/rx-adapter-supabase/src/supabase.helpers.ts`、`docker/sql/04-rx-utils-functions.sql` — 选「回执带分区」时
+- `rx-admin-template/apps/storefront/src/app/storefront.ts` 与请求预算用例 — Admin 用户端按判定省掉推后拉取
 
 ## References
 
 - [epic-015 按身份授权的同步与本机数据隔离](../../epics/epic-015-identity-scoped-sync.md)
 - [US-034 分区实体的本地写入](US-034-bucketed-entity-local-writes.md)
-- [PR #292：只改了购物车时这一轮只同步购物车（ADMIN-US-288）](https://github.com/aiao-io/rxdb/pull/292)
+- [PR #292：只改了购物车时这一轮只同步购物车（ADMIN-US-288）](https://github.com/aiao-io/rx/pull/292)

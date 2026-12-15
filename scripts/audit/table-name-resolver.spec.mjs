@@ -14,7 +14,7 @@ import {
 } from './table-name-resolver.mjs';
 
 const REPO_ROOT = new URL('../../', import.meta.url).pathname;
-const FILE = 'packages/rxdb-adapter-sqlite-core/src/query/example.ts';
+const FILE = 'packages/rx-adapter-sqlite-core/src/query/example.ts';
 
 const rulesOf = keys => keys.map(key => key.split('·')[1]);
 
@@ -151,7 +151,7 @@ test('真实仓库通过：解析器之外没有自己推物理名的地方，�
 });
 
 test('登记了却已经不存在的条目报为 stale', async () => {
-  const ghost = 'packages/rxdb-adapter-pglite/src/ghost.ts·R1·1';
+  const ghost = 'packages/rx-adapter-pglite/src/ghost.ts·R1·1';
   const { stale } = await auditTableNames({ repoRoot: REPO_ROOT, registry: { [ghost]: '测试用' } });
   assert.deepEqual(stale, [ghost]);
 });

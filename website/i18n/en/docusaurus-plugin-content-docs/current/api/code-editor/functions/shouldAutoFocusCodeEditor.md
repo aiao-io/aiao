@@ -4,24 +4,27 @@
 function shouldAutoFocusCodeEditor(state): boolean;
 ```
 
-Defined in: [accessibility.ts:82](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/accessibility.ts#L82)
+Defined in: [code-editor/src/accessibility.ts:82](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/accessibility.ts#L82)
 
-Determines whether `autoFocus` should run at initialization.
+判断初始化时是否应当执行 `autoFocus`。
 
 ## Parameters
 
-| Parameter         | Type                                                  | Description                                  |
-| ----------------- | ----------------------------------------------------- | -------------------------------------------- |
-| `state`           | \{ `disabled?`: `boolean`; `readonly?`: `boolean`; \} | Disabled / read-only state at initialization |
-| `state.disabled?` | `boolean`                                             | -                                            |
-| `state.readonly?` | `boolean`                                             | -                                            |
+| Parameter         | Type                                                  | Description               |
+| ----------------- | ----------------------------------------------------- | ------------------------- |
+| `state`           | \{ `disabled?`: `boolean`; `readonly?`: `boolean`; \} | 初始化时的禁用 / 只读状态 |
+| `state.disabled?` | `boolean`                                             | -                         |
+| `state.readonly?` | `boolean`                                             | -                         |
 
 ## Returns
 
 `boolean`
 
-`true` when it should auto-focus
+应当自动聚焦时为 `true`
 
 ## Remarks
 
-Both `disabled` and `readonly` configure the editor as non-editable (`EditorView.editable.of(false)`); sending keyboard focus into it then leaves the user with a control that cannot be typed into and gives no clue why. This is a **user-visible behavior fix**: previously the editor grabbed focus anyway when `autoFocus` and `disabled` were given together, even grabbing it before the accessibility state sync (CEA-008). All three frameworks share this single decision to avoid diverging again.
+`disabled` 与 `readonly` 都会把编辑器配成不可编辑（`EditorView.editable.of(false)`），
+此时把键盘焦点送进去，用户只会得到一个无法输入、也无从得知为什么无法输入的控件。
+这是**用户可见的行为修正**：此前 `autoFocus` 与 `disabled` 同时给出时编辑器照样抢焦点，
+甚至先于访问状态同步而抢到（CEA-008）。三端共用同一个判断以免再次分叉。

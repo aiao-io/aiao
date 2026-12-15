@@ -1,11 +1,11 @@
 # Client internationalization
 
-`@aiao/rxdb-i18n` provides a framework-independent ICU message runtime plus locale-aware number, date, and relative-time formatting. Static catalogs work without a database. Persisted preferences, application overrides, and missing-message diagnostics are optional.
+`@aiao/rx-i18n` provides a framework-independent ICU message runtime plus locale-aware number, date, and relative-time formatting. Static catalogs work without a database. Persisted preferences, application overrides, and missing-message diagnostics are optional.
 
 ## Register catalogs
 
 ```typescript
-import { I18n, resolveUiLocale } from '@aiao/rxdb-i18n';
+import { I18n, resolveUiLocale } from '@aiao/rx-i18n';
 
 const runtime = new I18n({
   defaultLocale: 'zh-Hans',
@@ -27,4 +27,4 @@ Use `deviceLocale` to supply the host language. Call `await runtime.setLocale('e
 
 ## Framework bindings
 
-Use `@aiao/rxdb-i18n-angular`, `@aiao/rxdb-i18n-react`, or `@aiao/rxdb-i18n-vue` to connect the runtime to the framework lifecycle. The Admin templates use the same preference behavior across all three frameworks.
+Use `@aiao/rx-i18n-angular`, `@aiao/rx-i18n-react`, or `@aiao/rx-i18n-vue` to connect the runtime to the framework lifecycle. The Admin templates use the same preference behavior across all three frameworks.

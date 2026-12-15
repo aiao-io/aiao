@@ -4,12 +4,17 @@
 const JSON: LanguageDescription;
 ```
 
-Defined in: [languages.ts:107](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/languages.ts#L107)
+Defined in: [code-editor/src/languages.ts:107](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/languages.ts#L107)
 
-JSON language description backed by the **strict JSON** parser from `@codemirror/lang-json`.
+JSON 语言描述，由 `@codemirror/lang-json` 提供**严格 JSON** 解析器。
 
 ## Remarks
 
-The `json5` in `alias` is a **file type alias** and does not mean JSON5 syntax support. It comes from upstream `@codemirror/language-data` — upstream likewise binds `json5` to the strict JSON parser; the CodeMirror ecosystem has no ready-made JSON5 parser. Therefore the editor obtained from `findLanguageByName('json5')` **produces error nodes** when it encounters JSON5 comments, unquoted keys, and trailing commas — visible as broken syntax highlighting and lint errors (CE-003).
+`alias` 里的 `json5` 是**文件类型别名**，不代表支持 JSON5 语法。它来自上游
+`@codemirror/language-data`——上游同样把 `json5` 绑在严格 JSON 解析器上，
+CodeMirror 生态没有现成的 JSON5 parser。因此 `findLanguageByName('json5')`
+拿到的编辑器在遇到 JSON5 的注释、无引号键、尾逗号时**会产生错误节点**，
+表现为语法高亮中断与 lint 报错（CE-003）。
 
-For a real JSON5 editing experience, implement `CodeEditorLanguageDescription` yourself and pass it through each framework's `languages` property — this package does not silently downgrade.
+需要真正的 JSON5 编辑体验时，请自行实现 `CodeEditorLanguageDescription`
+并通过各端的 `languages` 属性传入 —— 本包不做静默降级。

@@ -1,0 +1,39 @@
+{
+  "name": "@aiao/dev-rx-react",
+  "version": "0.0.1",
+  "dependencies": {
+    "@aiao/code-editor-react": "workspace:*",
+    "@aiao/orbit": "workspace:*",
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-adapter-sqlite-wasm": "workspace:*",
+    "@aiao/rx-adapter-wa-sqlite": "workspace:*",
+    "@aiao/rx-client-generator": "workspace:*",
+    "@aiao/rx-devtools": "workspace:*",
+    "@aiao/rx-i18n": "workspace:^",
+    "@aiao/rx-i18n-react": "workspace:^",
+    "@aiao/rx-model": "workspace:*",
+    "@aiao/rx-model-react": "workspace:*",
+    "@aiao/rx-plugin-graph": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@aiao/rx-plugin-search": "workspace:*",
+    "@aiao/rx-plugin-search-react": "workspace:*",
+    "@aiao/rx-plugin-storage": "workspace:*",
+    "@aiao/rx-plugin-tree": "workspace:*",
+    "@aiao/rx-plugin-working-tree": "workspace:*",
+    "@aiao/rx-plugin-working-tree-react": "workspace:*",
+    "@aiao/rx-plugin-workspace": "workspace:*",
+    "@aiao/rx-react": "workspace:*",
+    "@aiao/rx-test": "workspace:*",
+    "@aiao/utils": "workspace:*",
+    "@modules/orbit": "workspace:*",
+    "@tanstack/react-virtual": "^3.14.34",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.91.0",
+    "react-use": "^17.6.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "daisyui": "^5.8.3",
+    "tailwindcss": "^4.3.5"
+  }
+}

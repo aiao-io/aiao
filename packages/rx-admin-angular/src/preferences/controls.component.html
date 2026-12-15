@@ -1,0 +1,166 @@
+@let spec = row().control;
+@switch (spec.kind) {
+  @case ('switch') {
+    <button
+      [attr.data-testid]="'pref-' + row().path"
+      [attr.id]="'prefs-' + row().id"
+      [checked]="row().value === true"
+      [class]="switchClass"
+      [disabled]="!row().enabled"
+      (checkedChange)="row().set($event)"
+      uiSwitch
+    >
+      <span [class]="switchThumbClass" uiSwitchThumb></span>
+    </button>
+  }
+  @case ('select') {
+    <ng-container [value]="text()" (valueChange)="row().set($event ?? '')" uiSelect>
+      <button
+        class="select select-sm w-56 justify-between text-start"
+        [attr.data-testid]="'pref-' + row().path"
+        [attr.id]="'prefs-' + row().id"
+        [disabled]="!row().enabled"
+        uiSelectTrigger
+      >
+        <span class="truncate" [textContent]="selectedLabel(spec.options)"></span>
+      </button>
+      <div
+        class="bg-base-100 rounded-box border-base-300 z-50 min-w-(--anchor-width) border shadow-xl"
+        *uiSelectContent="{ alignItemWithTrigger: false }"
+      >
+        <div class="max-h-60 overflow-y-auto p-1" uiSelectList>
+          @for (option of spec.options; track option.value) {
+            <div
+              class="data-[highlighted]:bg-base-200 cursor-pointer rounded px-3 py-1 text-sm data-[selected]:font-semibold"
+              [label]="option.label"
+              [value]="option.value"
+              uiSelectItem
+            >
+              {{ option.label }}
+            </div>
+          }
+        </div>
+      </div>
+    </ng-container>
+  }
+  @case ('segmented') {
+    <span class="join" [attr.aria-label]="row().label" role="group">
+      @for (option of spec.options; track option.value) {
+        <button
+          class="btn btn-xs join-item"
+          [attr.aria-pressed]="row().value === option.value"
+          [attr.data-testid]="'pref-' + row().path + '-' + (option.value || 'default')"
+          [class.btn-primary]="row().value === option.value"
+          [disabled]="!row().enabled"
+          [textContent]="option.label"
+          (action)="row().set(option.value)"
+          uiButton
+        ></button>
+      }
+    </span>
+  }
+  @case ('cards') {
+    <div class="admin-cards" [attr.aria-label]="row().label" role="group">
+      @for (option of spec.options; track option.value) {
+        <button
+          class="admin-card"
+          [attr.aria-disabled]="!row().enabled"
+          [attr.aria-pressed]="row().value === option.value"
+          [attr.data-testid]="'pref-' + row().path + '-' + option.value"
+          (action)="row().enabled && row().set(option.value)"
+          uiButton
+        >
+          <span
+            class="admin-preview"
+            [attr.data-kind]="spec.preview"
+            [attr.data-value]="option.value"
+            aria-hidden="true"
+          >
+            <i></i>
+            <i></i>
+            <i></i>
+          </span>
+          {{ option.label }}
+        </button>
+      }
+    </div>
+  }
+  @case ('number') {
+    <rx-admin-number-control [control]="spec" [row]="row()" />
+  }
+  @case ('text') {
+    <rx-admin-text-control [placeholder]="spec.placeholder" [row]="row()" />
+  }
+  @case ('color') {
+    <span class="flex flex-wrap items-center gap-2" [attr.aria-label]="row().label" role="group">
+      @for (color of spec.presets; track color) {
+        <button
+          class="admin-color-dot"
+          [attr.aria-label]="color"
+          [attr.aria-pressed]="text().toLowerCase() === color"
+          [style.background-color]="color"
+          (action)="row().set(color)"
+          data-testid="pref-color-preset"
+          uiButton
+        ></button>
+      }
+      <div
+        class="flex items-center gap-1"
+        [attr.aria-label]="row().label"
+        [value]="text() || defaultColor"
+        (valueCommit)="row().set($event.value)"
+        format="hex"
+        uiColorPicker
+      >
+        <ng-container uiPopover>
+          <button
+            class="btn btn-square btn-xs border-base-300 p-0.5"
+            [attr.aria-label]="t('prefs.color.open')"
+            uiPopoverTrigger
+          >
+            <div class="rounded-field size-full [background:var(--color-picker-color)]" uiColorPickerSwatch></div>
+          </button>
+          <div
+            class="bg-base-100 rounded-box border-base-300 z-50 flex w-56 flex-col gap-3 border p-3 shadow-xl"
+            *uiPopoverContent
+          >
+            <div class="rounded-field relative h-36 w-full [background:var(--color-area-background)]" uiColorPickerArea>
+              <div [class]="thumbClass" uiColorPickerAreaThumb></div>
+            </div>
+            <div
+              class="relative h-3 w-full rounded-full [background:linear-gradient(to_right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)]"
+              channel="hue"
+              uiColorPickerSlider
+            >
+              <div [class]="thumbClass + ' top-1/2'" uiColorPickerSliderThumb></div>
+            </div>
+          </div>
+        </ng-container>
+        <input
+          class="input input-xs w-24 font-mono"
+          [attr.aria-label]="row().label"
+          data-testid="pref-color-input"
+          uiColorPickerInput
+        />
+      </div>
+      @if (text() !== '') {
+        <button
+          class="btn btn-ghost btn-xs"
+          [textContent]="t('prefs.reset')"
+          (action)="row().set('')"
+          data-testid="pref-color-reset"
+          uiButton
+        ></button>
+      }
+    </span>
+  }
+  @case ('themes') {
+    <rx-admin-theme-grid [row]="row()" />
+  }
+  @case ('widgets') {
+    <rx-admin-widget-list />
+  }
+  @case ('shortcuts') {
+    <rx-admin-shortcut-list />
+  }
+}

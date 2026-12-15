@@ -1,5 +1,5 @@
-import { getEntityStatus, RxDB, type UUID } from '@aiao/rxdb';
-import { Task } from '@aiao/rxdb-test/entities';
+import { AiaoRx, getEntityStatus, type UUID } from '@aiao/rx';
+import { Task } from '@aiao/rx-test/entities';
 import type { FixedRowDrop } from '@aiao/utils';
 import { ScrollDispatcher } from '@angular/cdk/scrolling';
 import { NO_ERRORS_SCHEMA, provideZonelessChangeDetection, signal } from '@angular/core';
@@ -22,18 +22,18 @@ const entityMocks = vi.hoisted(() => {
   return { MockTask, save };
 });
 
-vi.mock('@aiao/rxdb-angular', async importOriginal => {
-  const actual = await importOriginal<typeof import('@aiao/rxdb-angular')>();
+vi.mock('@aiao/rx-angular', async importOriginal => {
+  const actual = await importOriginal<typeof import('@aiao/rx-angular')>();
   return { ...actual, useFindAll: angularMocks.useFindAll };
 });
 
-vi.mock('@aiao/rxdb-test/entities', async importOriginal => {
-  const actual = await importOriginal<typeof import('@aiao/rxdb-test/entities')>();
+vi.mock('@aiao/rx-test/entities', async importOriginal => {
+  const actual = await importOriginal<typeof import('@aiao/rx-test/entities')>();
   return { ...actual, Task: entityMocks.MockTask };
 });
 
-vi.mock('@aiao/rxdb', async importOriginal => {
-  const actual = await importOriginal<typeof import('@aiao/rxdb')>();
+vi.mock('@aiao/rx', async importOriginal => {
+  const actual = await importOriginal<typeof import('@aiao/rx')>();
   return {
     ...actual,
     getEntityStatus: vi.fn(() => ({ fingerprint: 'todo-fp' }))
@@ -93,7 +93,7 @@ function renderTodoPage(todos: Task[] = [], isLoading = false) {
   };
   // 无参 history() 是整库作用域：与 Task 作用域分开记账，断言按钮到底动了哪一份
   const databaseHistory = { redo: vi.fn(), undo: vi.fn() };
-  const rxdb = {
+  const rx = {
     entityManager: {
       getRepository: vi.fn(() => ({ reorder })),
       // 签名挂在泛型上而不是形参上：`toHaveBeenCalledWith` / `mock.calls[0]?.[0]` 的断言要它，形参名不要
@@ -119,13 +119,13 @@ function renderTodoPage(todos: Task[] = [], isLoading = false) {
   TestBed.configureTestingModule({
     providers: [
       provideZonelessChangeDetection(),
-      { provide: RxDB, useValue: rxdb },
+      { provide: AiaoRx, useValue: rx },
       { provide: ScrollDispatcher, useValue: { scrolled: () => scrolled$ } }
     ]
   });
   const fixture = TestBed.createComponent(TodoPage);
   fixture.detectChanges();
-  return { databaseHistory, fixture, history, page: fixture.componentInstance, reorder, resource, rxdb, scrolled$ };
+  return { databaseHistory, fixture, history, page: fixture.componentInstance, reorder, resource, rx, scrolled$ };
 }
 
 describe('TodoPage', () => {
@@ -224,18 +224,18 @@ describe('TodoPage', () => {
   it('clears completed todos and toggles remaining ones', async () => {
     const active = stubTodo({ title: 'active' });
     const done = stubTodo({ title: 'done', completed: true });
-    const { page, rxdb } = renderTodoPage([active, done]);
+    const { page, rx } = renderTodoPage([active, done]);
 
     await page.clear_completed();
-    expect(rxdb.entityManager.removeMany).toHaveBeenCalledWith([done]);
+    expect(rx.entityManager.removeMany).toHaveBeenCalledWith([done]);
 
     await page.toggle_all();
     expect(active.completed).toBe(true);
-    expect(rxdb.entityManager.saveMany).toHaveBeenCalledWith([active]);
+    expect(rx.entityManager.saveMany).toHaveBeenCalledWith([active]);
   });
 
   it('creates a single todo and a batch through entityManager', async () => {
-    const { page, rxdb } = renderTodoPage();
+    const { page, rx } = renderTodoPage();
 
     page.title.set('new task');
     await page.add_todo(new Event('submit'));
@@ -246,8 +246,8 @@ describe('TodoPage', () => {
     expect(entityMocks.save).toHaveBeenCalledOnce();
 
     await page.add_many_todo(3);
-    expect(rxdb.entityManager.saveMany).toHaveBeenCalledOnce();
-    expect(rxdb.entityManager.saveMany.mock.calls[0]?.[0]).toHaveLength(3);
+    expect(rx.entityManager.saveMany).toHaveBeenCalledOnce();
+    expect(rx.entityManager.saveMany.mock.calls[0]?.[0]).toHaveLength(3);
   });
 
   it('switches tabs, sort, history and undo/redo', () => {
@@ -275,12 +275,12 @@ describe('TodoPage', () => {
   });
 
   it('撤销 / 重做走页面展示的 Task 作用域历史，不回滚页面外的实体', () => {
-    const { databaseHistory, history, page, rxdb } = renderTodoPage();
+    const { databaseHistory, history, page, rx } = renderTodoPage();
 
     page.undo();
     page.redo();
 
-    expect(rxdb.versionManager.history).toHaveBeenCalledWith(Task);
+    expect(rx.versionManager.history).toHaveBeenCalledWith(Task);
     expect(history.undo).toHaveBeenCalledOnce();
     expect(history.redo).toHaveBeenCalledOnce();
     expect(databaseHistory.undo).not.toHaveBeenCalled();
@@ -338,7 +338,7 @@ describe('TodoPage', () => {
 
   it('松手把下标换算成邻居目标交给 Repository.reorder，期间禁止再拖', async () => {
     const rows = [A, B, C].map(id => withId(id));
-    const { page, reorder, rxdb } = renderTodoPage(rows);
+    const { page, reorder, rx } = renderTodoPage(rows);
     page.set_current_tab('active');
 
     let release!: () => void;
@@ -346,7 +346,7 @@ describe('TodoPage', () => {
     const done = page.drop_todo(dropOf([A, B, C], 0, 2));
     expect(page.$reorder_pending()).toBe(true);
     expect(page.$can_drag()).toBe(false);
-    expect(rxdb.entityManager.getRepository).toHaveBeenCalledWith(Task);
+    expect(rx.entityManager.getRepository).toHaveBeenCalledWith(Task);
     expect(reorder).toHaveBeenCalledWith(A, { prevId: C, nextId: null });
 
     release();

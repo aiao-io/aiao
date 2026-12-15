@@ -32,7 +32,7 @@ candidate_acs: [1, 3]
 
 ### In Scope
 
-- 接入载体为 `rxdb-admin-template/apps/react`；应用通过公开包入口接线引擎、模型 UI 与后台外壳
+- 接入载体为 `rx-admin-template/apps/react`；应用通过公开包入口接线引擎、模型 UI 与后台外壳
 - 公开发布产物的消费验证不依赖 workspace 源码、私有包模块或其他应用内部模块
 - 用模板跑通录入 / 编辑 / 筛选 / 刷新重开，记录同一实际业务任务的接入工作
 - 成本记录回答三件事：新增多少代码（行数按文件列出）、加了哪些依赖、样式怎么接入
@@ -60,8 +60,8 @@ candidate_acs: [1, 3]
 本故事是 [admin-framework 候选分析](../../domain-research/admin-framework.md) 首版边界第 5 条的落点，
 也是成功信号（具名试用者独立完成录入 / 编辑 / 筛选 / 重开 / 备份 / 恢复）的接入验收落点。
 
-应用载体是 [React Admin 模板](../../../rxdb-admin-template/apps/react/README.md)，当前在本仓库孵化，
-应用配置与业务扩展由 [ADMIN 应用故事](../../../rxdb-admin-template/requirements/README.md) 管理。
+应用载体是 [React Admin 模板](../../../rx-admin-template/apps/react/README.md)，当前在本仓库孵化，
+应用配置与业务扩展由 [ADMIN 应用故事](../../../rx-admin-template/requirements/README.md) 管理。
 `createWorkbenchDatabase`（随 ADMIN-US-267 删除） 使用 sqlite-wasm
 主线程 IndexedDB，固定该组合以支持全文搜索与备份恢复。
 
@@ -72,13 +72,13 @@ candidate_acs: [1, 3]
 ## 价值待证
 
 本故事的长期目标已获 [epic-010 授权](../../epics/epic-010-model-driven-admin-framework.md#价值待证整个-epic)，
-不新增引擎抽象的首版范围沿用 owner 豁免。当前按 [应用孵化决策](../../../rxdb-admin-template/requirements/decisions.md)
+不新增引擎抽象的首版范围沿用 owner 豁免。当前按 [应用孵化决策](../../../rx-admin-template/requirements/decisions.md)
 仅在仓库内推进，独立消费与实际接入成本保留 Backlog；进入实施前需明确发布产物、具体业务任务与试用者。
 
 ## 实现文件
 
-- `rxdb-admin-template/apps/react/` — 应用模板与默认资产场景，当前通过 workspace 接线孵化
-- `rxdb-admin-template/apps/react-e2e/` — 模板的本地浏览器闭环，不替代仓外安装验收
+- `rx-admin-template/apps/react/` — 应用模板与默认资产场景，当前通过 workspace 接线孵化
+- `rx-admin-template/apps/react-e2e/` — 模板的本地浏览器闭环，不替代仓外安装验收
 - `website/docs/entity-model/admin-workbench-cost.md` — 模板代码基线、依赖、样式与待验成本项
 
 ## References

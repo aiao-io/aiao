@@ -1,6 +1,6 @@
 # Supabase change log commit order fix
 
-When `@aiao/rxdb-adapter-supabase` pulls remote changes, it uses the auto-increment `id` of `rxdb_change` as the cursor and only fetches changes whose `id` is greater than the last position. Auto-increment `id` values are assigned at write time but only become visible to other sessions at commit. When several log-writing transactions run concurrently, the transaction that got its `id` first may commit later:
+When `@aiao/rx-adapter-supabase` pulls remote changes, it uses the auto-increment `id` of `rxdb_change` as the cursor and only fetches changes whose `id` is greater than the last position. Auto-increment `id` values are assigned at write time but only become visible to other sessions at commit. When several log-writing transactions run concurrently, the transaction that got its `id` first may commit later:
 
 1. Transaction A writes a log entry and gets `id = 100`, not yet committed;
 2. Transaction B writes a log entry, gets `id = 101`, commits immediately;
@@ -17,12 +17,12 @@ The adapter also lists SQLSTATE `40P01` (deadlock) as a retryable write failure:
 
 ## Upgrading
 
-Server-side SQL only; the client needs no upgrade, and `01-rxdb-system-tables.sql` does not need rerunning:
+Server-side SQL only; the client needs no upgrade, and `01-rx-system-tables.sql` does not need rerunning:
 
-- When the deployed `02-rxdb-sync-functions.sql` and `04-rxdb-utils-functions.sql` already match the repository (after completing [Supabase update push migration](./supabase-update-push.md)), rerun the new `02`:
+- When the deployed `02-rx-sync-functions.sql` and `04-rx-utils-functions.sql` already match the repository (after completing [Supabase update push migration](./supabase-update-push.md)), rerun the new `02`:
 
   ```bash
-  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/02-rxdb-sync-functions.sql
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/02-rx-sync-functions.sql
   ```
 
 - When you are still on an earlier version, upgrade 02 and 04 together in one transaction as [Supabase update push migration](./supabase-update-push.md) describes; the trigger comes with the new 02. Do not rerun only 02.

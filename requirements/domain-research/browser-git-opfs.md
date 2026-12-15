@@ -127,25 +127,25 @@ flowchart TD
   UI[三端 CodeMirror 与工作区界面] --> Worker[框架无关 Git Worker]
   Worker --> Engine[选定的 Git 引擎与文件系统层]
   Engine --> OPFS[独立 OPFS 根：项目文件与 .git]
-  UI --> DB[RxDB：项目目录、会话、设置、检索索引]
+  UI --> DB[AiaoRX：项目目录、会话、设置、检索索引]
   Worker --> DB
   UI --> Preview[独立编译 Worker 与隔离预览]
 ```
 
 - 编辑器复用 [`code-editor`](../../packages/code-editor/README.md) 及 Angular / React / Vue
   绑定；当前 demo 的编辑器不代表已经具备 JS/TS 编译运行能力。
-- [`OpfsStorageFilesystem`](../../packages/rxdb-plugin-storage/src/filesystem/opfs-filesystem.ts)
+- [`OpfsStorageFilesystem`](../../packages/rx-plugin-storage/src/filesystem/opfs-filesystem.ts)
   已有文件读写、目录和根隔离，可复用实现经验；
-  [`StorageFilesystem`](../../packages/rxdb-plugin-storage/src/filesystem/storage-filesystem.ts)
+  [`StorageFilesystem`](../../packages/rx-plugin-storage/src/filesystem/storage-filesystem.ts)
   是 storage 服务的窄接口，缺少 Git FS 语义，删除不存在文件还要求静默成功，不能直接当 Node `fs`。
 - 仓库内容由 Git 文件系统层独占，和 storage 插件管理的根目录分开。直接写 OPFS 会绕过
   storage metadata，不能同时让两个服务拥有相同文件路径。wasm-git 上游 loader 的 `/opfs`
   映射到 origin 的 OPFS 根，未提供独立 root handle 配置；目录命名空间与路径限制是我方接入时的验收项。
-- [`working-tree`](../../packages/rxdb-plugin-working-tree/README.md) 捕获的是经 RxDB adapter
+- [`working-tree`](../../packages/rx-plugin-working-tree/README.md) 捕获的是经 AiaoRX adapter
   写入的实体变更；它的提交图与 Git objects / refs / index 是两套格式。OPFS 文件写入不在其捕获范围。
-- [`StorageFileMeta`](../../packages/rxdb-plugin-storage/src/file-meta.entity.ts) 当前为
+- [`StorageFileMeta`](../../packages/rx-plugin-storage/src/file-meta.entity.ts) 当前为
   `log: false`、`sync: None`；文件体也不随数据库复制。项目跨设备获取通过 Git remote 单独验收。
-- RxDB 保存 Git commit OID 作为关联信息，数据库 commit ID 另存；Git 成功后更新索引，
+- AiaoRX 保存 Git commit OID 作为关联信息，数据库 commit ID 另存；Git 成功后更新索引，
   重开时可重建索引。Git 文件系统与数据库之间不假装存在一个原子事务。
 - 数据库加密和数据库备份不自动覆盖独立 OPFS 仓库；项目导出应包含文件与 `.git`，
   代码仓库的加密需求另行设计。

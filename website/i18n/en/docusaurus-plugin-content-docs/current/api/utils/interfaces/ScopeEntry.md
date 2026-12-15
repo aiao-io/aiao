@@ -1,10 +1,11 @@
 # ScopeEntry
 
-Defined in: [packages/utils/src/lifecycle/lifecycle-scope.interface.ts:35](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/lifecycle/lifecycle-scope.interface.ts#L35)
+Defined in: [utils/src/lifecycle/lifecycle-scope.interface.ts:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.interface.ts#L35)
 
-The snapshot node returned by [LifecycleScope.getEntries](../classes/LifecycleScope.md#getentries).
+[LifecycleScope.getEntries](/api/utils/classes/LifecycleScope.md#getentries) 返回的快照节点。
 
-It is a **snapshot**, not a live reference: registering or releasing afterwards is not reflected in the returned array, and mutating the return value does not affect the scope itself.
+它是**快照**而非活引用：拿到之后再登记或释放都不会反映到已返回的数组里，
+改动返回值也不会影响作用域本身。
 
 ## Properties
 
@@ -14,11 +15,11 @@ It is a **snapshot**, not a live reference: registering or releasing afterwards 
 children: ScopeEntry[];
 ```
 
-Defined in: [packages/utils/src/lifecycle/lifecycle-scope.interface.ts:43](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/lifecycle/lifecycle-scope.interface.ts#L43)
+Defined in: [utils/src/lifecycle/lifecycle-scope.interface.ts:43](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.interface.ts#L43)
 
-The recursive snapshot of child scope entries, all the way down.
+子作用域条目的下级快照，递归到底。
 
-Ordinary entries are `[]` rather than `undefined` — callers don't need a null check at every level.
+普通条目为 `[]` 而不是 `undefined`——免去调用方每一层判空。
 
 ---
 
@@ -28,6 +29,6 @@ Ordinary entries are `[]` rather than `undefined` — callers don't need a null 
 label: string;
 ```
 
-Defined in: [packages/utils/src/lifecycle/lifecycle-scope.interface.ts:37](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/lifecycle/lifecycle-scope.interface.ts#L37)
+Defined in: [utils/src/lifecycle/lifecycle-scope.interface.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.interface.ts#L37)
 
-The label passed at registration; `'anonymous'` when not provided. Diagnostic only; not part of identity.
+登记时传入的标签；未传时为 `'anonymous'`。只用于诊断，不参与身份判定。

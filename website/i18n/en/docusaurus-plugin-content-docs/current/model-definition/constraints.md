@@ -13,7 +13,7 @@ The SQLite family and PGlite behave identically and throw the same error class o
 The rule syntax reuses `RuleGroup` from queries (`combinator` + `rules`), narrowed to the subset that looks at a single row, plus `ref` for field-to-field comparison:
 
 ```ts
-import { Entity, EntityBase, PropertyType } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType } from '@aiao/rx';
 
 @Entity({
   name: 'Line',
@@ -60,7 +60,7 @@ export class Line extends EntityBase {}
 - **NULL passes under SQL three-valued logic**: `unitFrom <= unitTo` with a NULL is unknown, so the CHECK passes. Add `notNull` explicitly to reject NULL.
 - Literals on an `integer` column must stay within the 32-bit integer range (PG creates it as `integer`). Declare the column as `bigint` if you need a larger range.
 - Literals on a `uuid` column must use the canonical lowercase, hyphenated form (for example `'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'`). PG parses the literal as a uuid when creating the table, while SQLite only compares text, so uppercase or unhyphenated forms are inconsistent across the two and fail at declaration time.
-- A violation throws `RxDBCheckViolationError` with the entity name, the constraint name, and the conflicting column values of the write.
+- A violation throws `AiaoRxCheckViolationError` with the entity name, the constraint name, and the conflicting column values of the write.
 
 ## Partial uniqueness
 
@@ -120,7 +120,7 @@ export class LineOccurrence extends EntityBase {}
 - On a `bigint` `'[]'` dimension, the upper endpoint can take the maximum value `9223372036854775807n`. On PGlite this is the same as being unbounded above, so on violation `ranges` reports `null` for that end, while the SQLite family reports the original value.
 - An inverted range whose start is after its end counts as an empty range and never conflicts with any row. To reject inverted ranges, add a CHECK `from <= to`.
 - Equality columns can be the entity's own properties or relation foreign keys (for example `parentId`). Rows with any equality column NULL do not participate in conflicts.
-- A violation throws `RxDBExclusionViolationError`. `ranges` gives, per dimension, the ranges of the row being written (`incoming`) and of the existing conflicting row (`existing`).
+- A violation throws `AiaoRxExclusionViolationError`. `ranges` gives, per dimension, the ranges of the row being written (`incoming`) and of the existing conflicting row (`existing`).
 - Checks run per row, immediately. Within a single `saveMany` / `mutations`, an undo / redo, or a branch switch, entities with range exclusions execute in "delete → update → insert" order, so "closing the old row + opening a new row" can be saved and replayed together. Two rows that **swap** ranges must pass through an overlap in any order and are still rejected; write through an intermediate value in two steps.
 - On PGlite this becomes `EXCLUDE USING gist`, and the adapter loads the `btree_gist` extension automatically. The Electron PGlite is created by the main process, so load `@electric-sql/pglite/contrib/btree_gist` in `createRuntime`; use `pgliteServerExtensionRequirementsOf(entities)` to decide whether it is needed.
 - On SQLite this becomes two triggers, one for insert and one for update, that look up the rows of the same group by the equality columns. When the data is large, declare a plain index on the equality columns as well.
@@ -129,7 +129,7 @@ export class LineOccurrence extends EntityBase {}
 
 Constraint names are generated deterministically from the metadata: a prefix (`ck_` / `uq_` / `ex_`) + the table name + your `name` + an 8-character hash of the definition. `name` must start with a lowercase letter and contain only lowercase letters, digits, and underscores, and the whole constraint name must not exceed 63 bytes. For an entity that declares constraints, the table name may also contain only letters, digits, and underscores: the constraint name must appear verbatim in violation messages, and spaces, colons, or quotes would truncate it.
 
-`connect()` compares the constraints actually present in the database against the declarations. **On an existing table, a missing declared constraint or an extra undeclared constraint both throw `RxDBConstraintDriftError`**, listing the missing and extra constraint names. The framework does not add them for you, because old data might already violate the new constraint. Add them in `migrations` (migrations run before the comparison), then call `connect()` again. Changing only the rule while keeping `name` also changes the name and is treated as drift in the same way.
+`connect()` compares the constraints actually present in the database against the declarations. **On an existing table, a missing declared constraint or an extra undeclared constraint both throw `AiaoRxConstraintDriftError`**, listing the missing and extra constraint names. The framework does not add them for you, because old data might already violate the new constraint. Add them in `migrations` (migrations run before the comparison), then call `connect()` again. Changing only the rule while keeping `name` also changes the name and is treated as drift in the same way.
 
 The SQLite host version must be 3.47.0 or later (the trigger messages for range exclusions must carry the conflicting range). When any storage constraint is declared and the host version is lower, `connect()` fails and names the actual version. Applications that declare none are unaffected.
 
@@ -137,7 +137,7 @@ The SQLite host version must be 3.47.0 or later (the trigger messages for range 
 
 For an exclusion with a `bigint` range dimension and `bounds: '[]'`, the PG expression now treats an upper endpoint equal to `9223372036854775807n` as unbounded above. Previously such a valid row could not be written on PGlite even with no competing rows, because range normalization added one to the upper bound and threw `22003 bigint out of range`. The expression takes part in the constraint name hash, so **exclusions containing such a range dimension are renamed**; exclusions over `date`, `integer`, and `bigint` `'[)'` dimensions keep their names.
 
-After the upgrade, existing databases (including ones restored from old archives) throw `RxDBConstraintDriftError` on `connect()`: `extra` holds the old name and `missing` the new one. In `migrations`, drop the old constraint and rebuild it under the new name (migrations run before the drift comparison). Replace `LEGACY` in the examples with the old constraint name from the drift error's `extra`; on the SQLite family, `extra` holds trigger names, so strip the `_i` / `_u` suffix to get the constraint name.
+After the upgrade, existing databases (including ones restored from old archives) throw `AiaoRxConstraintDriftError` on `connect()`: `extra` holds the old name and `missing` the new one. In `migrations`, drop the old constraint and rebuild it under the new name (migrations run before the drift comparison). Replace `LEGACY` in the examples with the old constraint name from the drift error's `extra`; on the SQLite family, `extra` holds trigger names, so strip the `_i` / `_u` suffix to get the constraint name.
 
 PGlite:
 
@@ -147,7 +147,7 @@ import {
   exclusionRangeExpressionPG,
   getEntityMetadata,
   type MigrationType
-} from '@aiao/rxdb';
+} from '@aiao/rx';
 
 const LEGACY = 'ex_SerialLedger_serial_no_overlap_<old hash>'; // from the drift error's extra
 
@@ -176,7 +176,7 @@ Do not use `RENAME CONSTRAINT` instead: the name matches and the drift check pas
 SQLite family (SQLite has no dynamic SQL, so the `_i` and `_u` triggers each fetch their original text, replace the constraint name, and rebuild):
 
 ```typescript
-import { compileExclusionConstraint, exclusionTriggerNames, getEntityMetadata, type MigrationType } from '@aiao/rxdb';
+import { compileExclusionConstraint, exclusionTriggerNames, getEntityMetadata, type MigrationType } from '@aiao/rx';
 
 const LEGACY = 'ex_SerialLedger_serial_no_overlap_<old hash>'; // from the drift error's extra, with the _i / _u suffix stripped
 

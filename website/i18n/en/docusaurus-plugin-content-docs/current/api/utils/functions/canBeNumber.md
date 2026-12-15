@@ -4,18 +4,18 @@
 function canBeNumber(value): boolean;
 ```
 
-Defined in: [packages/utils/src/number/canBeNumber.ts:9](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/number/canBeNumber.ts#L9)
+Defined in: [utils/src/number/canBeNumber.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/number/canBeNumber.ts#L9)
 
-Checks whether a value is a finite number or a complete decimal digit string.
+检查值是否为有限数字或完整的十进制数字字符串。
 
 ## Parameters
 
-| Parameter | Type      | Description        |
-| --------- | --------- | ------------------ |
-| `value`   | `unknown` | The value to check |
+| Parameter | Type      | Description |
+| --------- | --------- | ----------- |
+| `value`   | `unknown` | 待检查值    |
 
 ## Returns
 
 `boolean`
 
-Whether it can be losslessly recognized as a finite decimal number
+是否可无损识别为十进制有限数字

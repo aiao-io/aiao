@@ -23,7 +23,7 @@
     "db": "supabase/postgres:17.6.1.136",
     "supavisor": "supabase/supavisor:2.9.5"
   },
-  "rxdbOnlyFiles": [
+  "rxOnlyFiles": [
     "start.sh",
     "stop.sh",
     "init-db.sh",

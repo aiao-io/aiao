@@ -4,25 +4,25 @@
 function nextMicroTask<T, R>(fn?): Promise<void | R>;
 ```
 
-Defined in: [packages/utils/src/async/nextMicroTask.ts:11](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/async/nextMicroTask.ts#L11)
+Defined in: [utils/src/async/nextMicroTask.ts:11](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/nextMicroTask.ts#L11)
 
-Defers a function to the next microtask queue
+将函数推迟到下一个微任务队列执行
 
 ## Type Parameters
 
-| Type Parameter                    | Default type | Description                        |
-| --------------------------------- | ------------ | ---------------------------------- |
-| <a id="type-parameter-t"></a> `T` | `void`       | The type of `this` in the callback |
-| <a id="type-parameter-r"></a> `R` | `void`       | The callback's return type         |
+| Type Parameter                    | Default type | Description            |
+| --------------------------------- | ------------ | ---------------------- |
+| <a id="type-parameter-t"></a> `T` | `void`       | 回调函数中 this 的类型 |
+| <a id="type-parameter-r"></a> `R` | `void`       | 回调函数的返回值类型   |
 
 ## Parameters
 
-| Parameter | Type            | Description                     |
-| --------- | --------------- | ------------------------------- |
-| `fn?`     | (`this`) => `R` | The function to defer; optional |
+| Parameter | Type            | Description            |
+| --------- | --------------- | ---------------------- |
+| `fn?`     | (`this`) => `R` | 要推迟执行的函数，可选 |
 
 ## Returns
 
 `Promise`&lt;`void` \| `R`&gt;
 
-A Promise that resolves with the callback's result; when no callback is given, resolves in the next microtask
+解析为回调结果的 Promise；未传回调时在下一微任务解析

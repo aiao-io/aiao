@@ -1,5 +1,5 @@
 import { CodeEditor } from '@aiao/code-editor-react';
-import { WaSqliteClient } from '@aiao/rxdb-adapter-wa-sqlite';
+import { WaSqliteClient } from '@aiao/rx-adapter-wa-sqlite';
 import { Button } from '@site/src/components/button';
 import { useSiteCopy } from '@site/src/lib/locale-copy';
 import { Play } from 'lucide-react';

@@ -1,4 +1,4 @@
-import { SqliteClient } from '@aiao/rxdb-adapter-sqlite-wasm';
+import { SqliteClient } from '@aiao/rx-adapter-sqlite-wasm';
 import { expose } from 'comlink';
 
 declare let self: SharedWorkerGlobalScope;

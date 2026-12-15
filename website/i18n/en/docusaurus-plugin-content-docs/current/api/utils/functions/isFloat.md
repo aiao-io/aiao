@@ -4,9 +4,9 @@
 function isFloat(value): value is number;
 ```
 
-Defined in: [packages/utils/src/types/isFloat.ts:10](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/types/isFloat.ts#L10)
+Defined in: [utils/src/types/isFloat.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/types/isFloat.ts#L10)
 
-Checks whether a value is a float (finite and with a fractional part).
+判断是否为浮点数（有限且带小数部分）。
 
 ## Parameters
 
@@ -20,4 +20,5 @@ Checks whether a value is a float (finite and with a fractional part).
 
 ## Remarks
 
-`Number.isFinite` is required: `Infinity % 1` evaluates to `NaN`, and `NaN !== 0` is true, so `±Infinity` would be classified as a float (UTL-029).
+必须带 `Number.isFinite`：`Infinity % 1` 求值为 `NaN`，`NaN !== 0` 为真，
+于是 `±Infinity` 会被判成浮点数（UTL-029）。

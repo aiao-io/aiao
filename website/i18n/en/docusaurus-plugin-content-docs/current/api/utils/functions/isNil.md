@@ -4,43 +4,43 @@
 function isNil(value): value is null | undefined;
 ```
 
-Defined in: [packages/utils/src/types/isNil.ts:20](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/types/isNil.ts#L20)
+Defined in: [utils/src/types/isNil.ts:20](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/types/isNil.ts#L20)
 
-Checks whether a value is null or undefined
-Uses strict equality (===) for comparison
+检查值是否为null或undefined
+使用严格相等（===）进行比较
 
 ## Parameters
 
-| Parameter | Type      | Description        |
-| --------- | --------- | ------------------ |
-| `value`   | `unknown` | The value to check |
+| Parameter | Type      | Description |
+| --------- | --------- | ----------- |
+| `value`   | `unknown` | 要检查的值  |
 
 ## Returns
 
 value is null \| undefined
 
-Returns true if the value is null or undefined, otherwise false
+如果值是null或undefined则返回true，否则返回false
 
 ## Examples
 
 ```ts
-isNil(null); // returns true
+isNil(null); // 返回 true
 ```
 
 ```ts
-isNil(undefined); // returns true
+isNil(undefined); // 返回 true
 ```
 
 ```ts
-isNil(0); // returns false (0 is not null or undefined)
+isNil(0); // 返回 false（0不是null或undefined）
 ```
 
 ```ts
-isNil(''); // returns false (an empty string is not null or undefined)
+isNil(''); // 返回 false（空字符串不是null或undefined）
 ```
 
 ```ts
-isNil(false); // returns false (false is not null or undefined)
-**Note:** this function uses the strict equality operator (===) for null and undefined checks
-**Note:** unlike isEmpty: isNil checks only null and undefined, while isEmpty also checks empty strings, empty arrays, etc.
+isNil(false); // 返回 false（false不是null或undefined）
+**注意：** 此函数在判断null和undefined时使用严格相等运算符（===）
+**注意：** 与isEmpty的区别：isNil仅检查null和undefined，而isEmpty还会检查空字符串、空数组等
 ```

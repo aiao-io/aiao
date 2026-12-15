@@ -67,7 +67,7 @@ todo.meta = {
 const status = getEntityStatus(todo);
 
 if (status.modified) {
-  await rxdb.entityManager.update(todo);
+  await rx.entityManager.update(todo);
 }
 ```
 
@@ -97,7 +97,7 @@ todos.forEach(todo => {
   todo.completed = true;
 });
 
-await rxdb.entityManager.saveMany(todos);
+await rx.entityManager.saveMany(todos);
 ```
 
 ## 建议

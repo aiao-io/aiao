@@ -6,7 +6,7 @@ priority: Medium
 epic: epic-010-model-driven-admin-framework
 created: 2026-12-06
 updated: 2026-12-07
-tags: [domain, admin-framework, rxdb-model, entity-list, accessibility, tri-framework, admin]
+tags: [domain, admin-framework, rx-model, entity-list, accessibility, tri-framework, admin]
 ---
 
 # 用户故事：EntityList 行内操作的键盘入口
@@ -19,7 +19,7 @@ tags: [domain, admin-framework, rxdb-model, entity-list, accessibility, tri-fram
 
 ## 立项
 
-[ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 25「EntityList 行内操作的键盘入口」（不验证，评审后追加；三端对称）。来源是 [ADMIN-US-238](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-238-team-space-entity-pages.md) AC#3 的验收记录，以及 [需求深度评审](../../../rxdb-admin-template/requirements/plans/requirements-review-2026-12-06.md)里「只读详情的键盘入口是实际阻塞，没有进入依赖治理」一节：评审时根需求里没有对应故事，238 的平台能力引用里也没有这一前置。产品已定记为平台缺口、不在产品侧做替代实现。
+[ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 25「EntityList 行内操作的键盘入口」（不验证，评审后追加；三端对称）。来源是 [ADMIN-US-238](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-238-team-space-entity-pages.md) AC#3 的验收记录，以及 [需求深度评审](../../../rx-admin-template/requirements/plans/requirements-review-2026-12-06.md)里「只读详情的键盘入口是实际阻塞，没有进入依赖治理」一节：评审时根需求里没有对应故事，238 的平台能力引用里也没有这一前置。产品已定记为平台缺口、不在产品侧做替代实现。
 
 ## Admin 踩到的症状
 
@@ -31,10 +31,10 @@ ADMIN-US-238 AC#3 的验收记录：只读成员与审核者用键盘走一遍�
 
 ## 现状
 
-1. **行内操作是画布图标。** [`makeViewIcons()` 与 `makeDeleteIcons()`](../../../packages/rxdb-model/src/entity-table/columns/column-utils.ts) 给每行生成 SVG 图标，名字是 `view-action`、`delete-action`，只设了 `cursor: 'pointer'` 与悬停样式。
-2. **只有指针事件接得到它们。** React [`EntityTable`](../../../packages/rxdb-model-react/src/entity-table/entity-table.tsx) 监听 VTable 的 `icon_click`，删除图标走 `onRowDeleted`，其余走 `onIconClicked`；[`EntityList`](../../../packages/rxdb-model-react/src/entity-list/entity-list.tsx) 的 `onIconClicked` 在 `view-action` 时打开详情对话框（`record['_readonly'] === true` 时以 `view` 方式，否则 `edit`），在 `delete-action` 时打开删除确认。Angular、Vue 同构。
-3. **键盘只管几件固定的事。** [`handleTableKeydown()`](../../../packages/rxdb-model/src/entity-table/vtable/table-keyboard.ts) 处理复制、粘贴、Delete 或 Backspace 清除选中的单元格、Enter 或 Space 切换布尔单元格；没有一个键打开详情或删除整行。Delete 与 Backspace 已被「清除选中单元格」占用。
-4. **没有给读屏的行结构。** 键盘焦点落在 VTable 放进容器的透明输入框 `input.table-focus-control` 上，包装层只给它补了可读名（[`labelTableFocusControl()`](../../../packages/rxdb-model/src/entity-table/vtable/focus-control-label.ts)，为了过 axe 的 `label` 规则）；它不反映当前行与行内操作，读屏只念这个输入框的名字。其余 DOM 只有承载画布的容器、空态的 `role='status'` 与单元格提示的 `role='tooltip'`，VTable 的源码里也没有输出 `aria-*` 与 `role`：行、行内操作与当前行对读屏都不存在。
+1. **行内操作是画布图标。** [`makeViewIcons()` 与 `makeDeleteIcons()`](../../../packages/rx-model/src/entity-table/columns/column-utils.ts) 给每行生成 SVG 图标，名字是 `view-action`、`delete-action`，只设了 `cursor: 'pointer'` 与悬停样式。
+2. **只有指针事件接得到它们。** React [`EntityTable`](../../../packages/rx-model-react/src/entity-table/entity-table.tsx) 监听 VTable 的 `icon_click`，删除图标走 `onRowDeleted`，其余走 `onIconClicked`；[`EntityList`](../../../packages/rx-model-react/src/entity-list/entity-list.tsx) 的 `onIconClicked` 在 `view-action` 时打开详情对话框（`record['_readonly'] === true` 时以 `view` 方式，否则 `edit`），在 `delete-action` 时打开删除确认。Angular、Vue 同构。
+3. **键盘只管几件固定的事。** [`handleTableKeydown()`](../../../packages/rx-model/src/entity-table/vtable/table-keyboard.ts) 处理复制、粘贴、Delete 或 Backspace 清除选中的单元格、Enter 或 Space 切换布尔单元格；没有一个键打开详情或删除整行。Delete 与 Backspace 已被「清除选中单元格」占用。
+4. **没有给读屏的行结构。** 键盘焦点落在 VTable 放进容器的透明输入框 `input.table-focus-control` 上，包装层只给它补了可读名（[`labelTableFocusControl()`](../../../packages/rx-model/src/entity-table/vtable/focus-control-label.ts)，为了过 axe 的 `label` 规则）；它不反映当前行与行内操作，读屏只念这个输入框的名字。其余 DOM 只有承载画布的容器、空态的 `role='status'` 与单元格提示的 `role='tooltip'`，VTable 的源码里也没有输出 `aria-*` 与 `role`：行、行内操作与当前行对读屏都不存在。
 
 ## 范围边界
 
@@ -76,21 +76,21 @@ ADMIN-US-238 AC#3 的验收记录：只读成员与审核者用键盘走一遍�
 
 验收证据（复验入口）：
 
-| AC      | 测试文件                                                                                                                                                                                                                                                                                      | 复验命令                                                                                                                                                                      |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1       | 无头层 `packages/rxdb-model/src/__tests__/entity-table/vtable/row-navigator.spec.ts`（逐行移动、Home / End、末尾触发分批加载并移到新行）；三端 `EntityTable` 组件用例「行级键盘入口（US-546）」；三端 e2e `entity-list-keyboard.a11y.spec.ts`（Tab 进入、焦点指示叠在真实画布行上、Tab 离开） | `pnpm nx test rxdb-model`；`pnpm nx test rxdb-model-{angular,react,vue}`；`pnpm nx e2e dev-rxdb-{angular,react,vue}-e2e -- src/entity-list-keyboard.a11y.spec.ts`             |
-| 2、4、5 | 三端 `EntityList` 组件用例「US-546 行级键盘入口」（Enter 打开同一个详情、Esc / 关闭按钮后回位、对话框打开期间新记录插到前面仍回到同一条记录、删除确认取消回原行、确认后落到相邻行并播报）；记录已不在列表、最后一行被删、列表变空三支在无头层用例；三端 e2e 同上                              | 同上                                                                                                                                                                          |
-| 3、6    | 三端 `EntityList` 组件用例与 e2e 的只读行用例（系统表 `RxDBBranch`，行带 `_readonly`）；无删除权的行在三端 `EntityTable` 组件用例与无头层用例                                                                                                                                                 | 同上                                                                                                                                                                          |
-| 7       | 无头层 `describeEntityRow` 中文、英文用例与语言切换刷新用例；三端 `EntityTable` 组件用例断言行的可读名与网格行数                                                                                                                                                                              | 同上                                                                                                                                                                          |
-| 8       | 三端 e2e 同时扫描列表和当前打开的弹层。空列表、有行、详情对话框打开、删除确认弹层打开四种状态均覆盖                                                                                                                                                                                           | ✅                                                                                                                                                                            |
-| 9       | 三端既有 `EntityTable` / `EntityList` 组件用例全绿；三端 e2e `entity-model.spec.ts`、`entity-access.spec.ts`、`entity-model-parity.spec.ts`、`entity-list-sort.spec.ts`                                                                                                                       | `pnpm nx e2e dev-rxdb-{angular,react,vue}-e2e -- src/entity-model.spec.ts src/entity-access.spec.ts src/entity-model-parity.spec.ts src/entity-list-sort.spec.ts --workers=2` |
-| 10      | 三端同名用例块与同一份 e2e 副本（`scripts/audit/e2e-spec-copies.mjs` 登记）；三端 API 基线同步新增同一组导出                                                                                                                                                                                  | `pnpm audit:e2e-spec-copies`；`pnpm audit:api-surface`                                                                                                                        |
+| AC      | 测试文件                                                                                                                                                                                                                                                                                    | 复验命令                                                                                                                                                                    |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1       | 无头层 `packages/rx-model/src/__tests__/entity-table/vtable/row-navigator.spec.ts`（逐行移动、Home / End、末尾触发分批加载并移到新行）；三端 `EntityTable` 组件用例「行级键盘入口（US-546）」；三端 e2e `entity-list-keyboard.a11y.spec.ts`（Tab 进入、焦点指示叠在真实画布行上、Tab 离开） | `pnpm nx test rx-model`；`pnpm nx test rx-model-{angular,react,vue}`；`pnpm nx e2e dev-rx-{angular,react,vue}-e2e -- src/entity-list-keyboard.a11y.spec.ts`                 |
+| 2、4、5 | 三端 `EntityList` 组件用例「US-546 行级键盘入口」（Enter 打开同一个详情、Esc / 关闭按钮后回位、对话框打开期间新记录插到前面仍回到同一条记录、删除确认取消回原行、确认后落到相邻行并播报）；记录已不在列表、最后一行被删、列表变空三支在无头层用例；三端 e2e 同上                            | 同上                                                                                                                                                                        |
+| 3、6    | 三端 `EntityList` 组件用例与 e2e 的只读行用例（系统表 `AiaoRxBranch`，行带 `_readonly`）；无删除权的行在三端 `EntityTable` 组件用例与无头层用例                                                                                                                                             | 同上                                                                                                                                                                        |
+| 7       | 无头层 `describeEntityRow` 中文、英文用例与语言切换刷新用例；三端 `EntityTable` 组件用例断言行的可读名与网格行数                                                                                                                                                                            | 同上                                                                                                                                                                        |
+| 8       | 三端 e2e 同时扫描列表和当前打开的弹层。空列表、有行、详情对话框打开、删除确认弹层打开四种状态均覆盖                                                                                                                                                                                         | ✅                                                                                                                                                                          |
+| 9       | 三端既有 `EntityTable` / `EntityList` 组件用例全绿；三端 e2e `entity-model.spec.ts`、`entity-access.spec.ts`、`entity-model-parity.spec.ts`、`entity-list-sort.spec.ts`                                                                                                                     | `pnpm nx e2e dev-rx-{angular,react,vue}-e2e -- src/entity-model.spec.ts src/entity-access.spec.ts src/entity-model-parity.spec.ts src/entity-list-sort.spec.ts --workers=2` |
+| 10      | 三端同名用例块与同一份 e2e 副本（`scripts/audit/e2e-spec-copies.mjs` 登记）；三端 API 基线同步新增同一组导出                                                                                                                                                                                | `pnpm audit:e2e-spec-copies`；`pnpm audit:api-surface`                                                                                                                      |
 
-AC#3、AC#11 由 Admin 的 [space-entities.spec.ts](../../../rxdb-admin-template/packages/collaboration/e2e/shell/space-entities.spec.ts) 覆盖。只读成员与审核者分别用键盘定位已知记录、打开只读详情、关闭并找回同一行的焦点。用例在三端各跑中英文，复验入口为 `pnpm nx run rxdb-admin-template-fullstack-e2e:e2e -- e2e/shell/space-entities.spec.ts --grep '只读成员与审核者只用键盘'`。
+AC#3、AC#11 由 Admin 的 [space-entities.spec.ts](../../../rx-admin-template/packages/collaboration/e2e/shell/space-entities.spec.ts) 覆盖。只读成员与审核者分别用键盘定位已知记录、打开只读详情、关闭并找回同一行的焦点。用例在三端各跑中英文，复验入口为 `pnpm nx run rx-admin-template-fullstack-e2e:e2e -- e2e/shell/space-entities.spec.ts --grep '只读成员与审核者只用键盘'`。
 
 ## 键盘与 DOM 契约
 
-行级键盘入口是叠在画布上的一层无障碍 DOM，放在表格挂载容器之外（画布的 keydown 处理收不到它的事件），三端同一份实现（[`EntityRowNavigator`](../../../packages/rxdb-model/src/entity-table/vtable/row-navigator.ts)）：
+行级键盘入口是叠在画布上的一层无障碍 DOM，放在表格挂载容器之外（画布的 keydown 处理收不到它的事件），三端同一份实现（[`EntityRowNavigator`](../../../packages/rx-model/src/entity-table/vtable/row-navigator.ts)）：
 
 | 元素                                                                    | 角色与属性                                                                                                                                                                                               |
 | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -108,19 +108,19 @@ AC#3、AC#11 由 Admin 的 [space-entities.spec.ts](../../../rxdb-admin-template
 - 焦点回位按记录标识记，不按行号：排序、筛选与分批加载都会改变行号；对话框关闭时按标识找到该记录现在所在的行。记录已不在列表里时回到列表容器。
 - 「打开」与「删除」的键由实现定，约束只有一条：不得与 `handleTableKeydown()` 已占用的键冲突（Delete 与 Backspace 清除选中单元格，Enter 与 Space 切换布尔单元格）。
 - 行级只读判定沿用现有的 `_readonly` 派生（[US-029](../core/US-029-rbac-owner-role-permission.md)），键盘入口不另算权限：只读行不暴露删除。
-- 三端共用的判定与词条放 `packages/rxdb-model` 的无头层，三端绑定只负责渲染与事件；词条中文、英文各一份。
+- 三端共用的判定与词条放 `packages/rx-model` 的无头层，三端绑定只负责渲染与事件；词条中文、英文各一份。
 
 ## 实现文件
 
-- `packages/rxdb-model/src/entity-table/vtable/row-navigator.ts` —— 行级键盘入口（无障碍 DOM 层、键位、按记录标识的焦点回位）
-- `packages/rxdb-model/src/entity-table/columns/column-utils.ts` —— `getRowActions`：行内操作与画布图标同一判定
-- `packages/rxdb-model-react/src/entity-table/entity-table.tsx`、`packages/rxdb-model-react/src/entity-list/entity-list.tsx` 与 Angular、Vue 的同构组件 —— 键盘入口接到 `onIconClicked` 与 `onRowDeleted`
-- 三端 `EntityTable` / `EntityList` 的组件用例；`apps/dev-rxdb-{angular,react,vue}-e2e/src/entity-list-keyboard.a11y.spec.ts`
+- `packages/rx-model/src/entity-table/vtable/row-navigator.ts` —— 行级键盘入口（无障碍 DOM 层、键位、按记录标识的焦点回位）
+- `packages/rx-model/src/entity-table/columns/column-utils.ts` —— `getRowActions`：行内操作与画布图标同一判定
+- `packages/rx-model-react/src/entity-table/entity-table.tsx`、`packages/rx-model-react/src/entity-list/entity-list.tsx` 与 Angular、Vue 的同构组件 —— 键盘入口接到 `onIconClicked` 与 `onRowDeleted`
+- 三端 `EntityTable` / `EntityList` 的组件用例；`apps/dev-rx-{angular,react,vue}-e2e/src/entity-list-keyboard.a11y.spec.ts`
 
 ## References
 
-- [ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 25
-- [ADMIN-US-238 工作台的实体页](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-238-team-space-entity-pages.md)：AC#3
-- [需求深度评审](../../../rxdb-admin-template/requirements/plans/requirements-review-2026-12-06.md)
+- [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 25
+- [ADMIN-US-238 工作台的实体页](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-238-team-space-entity-pages.md)：AC#3
+- [需求深度评审](../../../rx-admin-template/requirements/plans/requirements-review-2026-12-06.md)
 - [US-542 EntityList 外部只读入参、撤销开关与行装饰位](US-542-entity-list-external-readonly-undo-row-decoration.md)
 - [US-029 按作用域的成员写权限](../core/US-029-rbac-owner-role-permission.md)：按行派生与 `_readonly`

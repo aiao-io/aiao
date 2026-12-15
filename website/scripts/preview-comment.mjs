@@ -1,6 +1,6 @@
 import { appendFile } from 'node:fs/promises';
 
-const marker = '<!-- rxdb-website-preview -->';
+const marker = '<!-- rx-website-preview -->';
 
 async function request({ repository, token }, suffix, { method = 'GET', body } = {}) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !token) throw new Error('缺少有效的 GitHub 仓库或 token');

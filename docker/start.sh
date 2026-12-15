@@ -1,6 +1,6 @@
 #!/bin/bash
 # Supabase Test Environment 启动脚本
-# 用于 rxdb-adapter-supabase 测试
+# 用于 rx-adapter-supabase 测试
 
 set -e
 

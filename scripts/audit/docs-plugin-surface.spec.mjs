@@ -34,9 +34,9 @@ test('versionManager 上直接调用已搬走的同步方法被抓出来', () =>
   const text = [
     '# 同步',
     '',
-    'await rxdb.versionManager.syncRepository("public", "Todo");',
+    'await rx.versionManager.syncRepository("public", "Todo");',
     '',
-    '装 @aiao/rxdb-plugin-history 才有这个槽位。'
+    '装 @aiao/rx-plugin-history 才有这个槽位。'
   ].join('\n');
 
   assert.deepEqual(auditDoc('docs/sync.md', text), [
@@ -47,34 +47,34 @@ test('versionManager 上直接调用已搬走的同步方法被抓出来', () =>
 test('```diff 块里的删除行不算 —— 迁移指南必须展示旧写法', () => {
   const text = [
     '```diff',
-    '-await rxdb.versionManager.push();',
-    '+await rxdb.syncManager.push();',
+    '-await rx.versionManager.push();',
+    '+await rx.syncManager.push();',
     '```',
-    '装 @aiao/rxdb-plugin-history 与 @aiao/rxdb-plugin-sync'
+    '装 @aiao/rx-plugin-history 与 @aiao/rx-plugin-sync'
   ].join('\n');
 
   assert.deepEqual(auditDoc('docs/migration.md', text), []);
 });
 
 test('普通代码块里的删除行照抓 —— 只有 diff 围栏才有豁免', () => {
-  const text = ['```ts', '-await rxdb.versionManager.push();', '```', '@aiao/rxdb-plugin-history'].join('\n');
+  const text = ['```ts', '-await rx.versionManager.push();', '```', '@aiao/rx-plugin-history'].join('\n');
 
   assert.ok(auditDoc('docs/x.md', text).some(o => o.includes('versionManager.push()')));
 });
 
 // 这才是 next-0915 评审里 collaboration/sync.md 在 merge-base 上的真实形态：
-// `const vm = rxdb.versionManager` 之后全程调 `vm.syncRepository()`，
+// `const vm = rx.versionManager` 之后全程调 `vm.syncRepository()`，
 // 调用行里根本不出现 `versionManager.` —— 只看调用行的判据一条都抓不到
-test('别名调用：const vm = rxdb.versionManager 之后调 vm.syncRepository()', () => {
+test('别名调用：const vm = rx.versionManager 之后调 vm.syncRepository()', () => {
   const text = [
     '# 同步',
     '',
     '```ts',
-    'const vm = rxdb.versionManager;',
+    'const vm = rx.versionManager;',
     'await vm.syncRepository("public", "Todo");',
     '```',
     '',
-    '装 @aiao/rxdb-plugin-history 才有这个槽位。'
+    '装 @aiao/rx-plugin-history 才有这个槽位。'
   ].join('\n');
 
   assert.deepEqual(auditDoc('docs/sync.md', text), [
@@ -83,7 +83,7 @@ test('别名调用：const vm = rxdb.versionManager 之后调 vm.syncRepository(
 });
 
 test('别名绑的是 syncManager 就不算 —— 那正是迁移之后的写法', () => {
-  const text = ['```ts', 'const sync = rxdb.syncManager;', 'await sync.push();', '```', '@aiao/rxdb-plugin-sync'].join(
+  const text = ['```ts', 'const sync = rx.syncManager;', 'await sync.push();', '```', '@aiao/rx-plugin-sync'].join(
     '\n'
   );
 
@@ -92,7 +92,7 @@ test('别名绑的是 syncManager 就不算 —— 那正是迁移之后的写�
 
 test('同名变量在两个独立代码块里分别绑两个槽位：每块按自己的绑定判', () => {
   const text = [
-    '装 @aiao/rxdb-plugin-history 与 @aiao/rxdb-plugin-sync。',
+    '装 @aiao/rx-plugin-history 与 @aiao/rx-plugin-sync。',
     '',
     '```ts',
     'const manager = db.versionManager;',
@@ -110,7 +110,7 @@ test('同名变量在两个独立代码块里分别绑两个槽位：每块按�
 
 test('先给调用、后给完整示例：调用所在块没有绑定时按全文唯一的绑定判', () => {
   const text = [
-    '装 @aiao/rxdb-plugin-history。',
+    '装 @aiao/rx-plugin-history。',
     '',
     '```ts',
     'await vm.push();',
@@ -119,7 +119,7 @@ test('先给调用、后给完整示例：调用所在块没有绑定时按全�
     '完整示例：',
     '',
     '```ts',
-    'const vm = rxdb.versionManager;',
+    'const vm = rx.versionManager;',
     '```'
   ].join('\n');
 
@@ -130,7 +130,7 @@ test('先给调用、后给完整示例：调用所在块没有绑定时按全�
 
 test('调用所在块没有绑定、全文又把同名变量绑到两个槽位时不猜', () => {
   const text = [
-    '装 @aiao/rxdb-plugin-history 与 @aiao/rxdb-plugin-sync。',
+    '装 @aiao/rx-plugin-history 与 @aiao/rx-plugin-sync。',
     '```ts',
     'const manager = db.versionManager;',
     '```',
@@ -148,67 +148,67 @@ test('调用所在块没有绑定、全文又把同名变量绑到两个槽位�
 test('```diff 删除行里的别名绑定不登记 —— 那是「旧写法长这样」', () => {
   const text = [
     '```diff',
-    '-const vm = rxdb.versionManager;',
+    '-const vm = rx.versionManager;',
     '-await vm.push();',
-    '+const sync = rxdb.syncManager;',
+    '+const sync = rx.syncManager;',
     '+await sync.push();',
     '```',
-    '@aiao/rxdb-plugin-history 与 @aiao/rxdb-plugin-sync'
+    '@aiao/rx-plugin-history 与 @aiao/rx-plugin-sync'
   ].join('\n');
 
   assert.deepEqual(auditDoc('docs/migration.md', text), []);
 });
 
 test('用到 versionManager 却不提 history 包', () => {
-  const offenders = auditDoc('docs/branch.md', 'await rxdb.versionManager.createBranch("f1");');
+  const offenders = auditDoc('docs/branch.md', 'await rx.versionManager.createBranch("f1");');
 
-  assert.deepEqual(offenders, ['docs/branch.md -> 用到 versionManager 却没提 @aiao/rxdb-plugin-history']);
+  assert.deepEqual(offenders, ['docs/branch.md -> 用到 versionManager 却没提 @aiao/rx-plugin-history']);
 });
 
 test('提了 history 包就放行 —— core 不再自动创建这个实例，说清来源是全部要求', () => {
   const text = [
-    'import { rxDBPluginHistory } from "@aiao/rxdb-plugin-history";',
-    'await rxdb.versionManager.createBranch("f1");'
+    'import { aiaoRxPluginHistory } from "@aiao/rx-plugin-history";',
+    'await rx.versionManager.createBranch("f1");'
   ].join('\n');
 
   assert.deepEqual(auditDoc('docs/branch.md', text), []);
 });
 
 test('用到 syncManager 却不提 sync 包', () => {
-  const offenders = auditDoc('docs/s.md', 'await rxdb.syncManager.push();');
+  const offenders = auditDoc('docs/s.md', 'await rx.syncManager.push();');
 
-  assert.deepEqual(offenders, ['docs/s.md -> 用到 syncManager 却没提 @aiao/rxdb-plugin-sync']);
+  assert.deepEqual(offenders, ['docs/s.md -> 用到 syncManager 却没提 @aiao/rx-plugin-sync']);
 });
 
 // 评审 P1#2 的原形：指南只叫人装 querycache，engine 护栏过了、outbox 护栏抛
 test('QueryCache 示例只列一个包 —— 缺的 sync / history 被点名', () => {
-  const text = ['pnpm add @aiao/rxdb-plugin-querycache', 'rxdb.use(rxDBPluginQueryCache);'].join('\n');
+  const text = ['pnpm add @aiao/rx-plugin-querycache', 'rx.use(aiaoRxPluginQueryCache);'].join('\n');
 
   // 包名与 use() 是两条独立判据：这份示例两条都不满足，两条都要点名
   assert.deepEqual(auditDoc('docs/qc.md', text), [
-    'docs/qc.md -> QueryCache 示例缺包：@aiao/rxdb-plugin-sync、@aiao/rxdb-plugin-history',
-    'docs/qc.md -> QueryCache 示例缺 use()：rxDBPluginSync、rxDBPluginHistory'
+    'docs/qc.md -> QueryCache 示例缺包：@aiao/rx-plugin-sync、@aiao/rx-plugin-history',
+    'docs/qc.md -> QueryCache 示例缺 use()：aiaoRxPluginSync、aiaoRxPluginHistory'
   ]);
 });
 
-// 列全包名 ≠ 装全插件：这正是 packages/rxdb-adapter-http/README.md 的真实形态
+// 列全包名 ≠ 装全插件：这正是 packages/rx-adapter-http/README.md 的真实形态
 test('QueryCache 示例包名列全了、却只 use() 了一个 —— 照抄仍然 connect() 失败', () => {
   const text = [
-    'pnpm add @aiao/rxdb-plugin-history @aiao/rxdb-plugin-sync @aiao/rxdb-plugin-querycache',
-    'rxdb.use(rxDBPluginQueryCache);'
+    'pnpm add @aiao/rx-plugin-history @aiao/rx-plugin-sync @aiao/rx-plugin-querycache',
+    'rx.use(aiaoRxPluginQueryCache);'
   ].join('\n');
 
   assert.deepEqual(auditDoc('docs/qc.md', text), [
-    'docs/qc.md -> QueryCache 示例缺 use()：rxDBPluginSync、rxDBPluginHistory'
+    'docs/qc.md -> QueryCache 示例缺 use()：aiaoRxPluginSync、aiaoRxPluginHistory'
   ]);
 });
 
 test('三个包装齐、也都 use() 了才放行', () => {
   const text = [
-    'pnpm add @aiao/rxdb-plugin-history @aiao/rxdb-plugin-sync @aiao/rxdb-plugin-querycache',
-    'rxdb.use(rxDBPluginHistory);',
-    'rxdb.use(rxDBPluginSync);',
-    'rxdb.use(rxDBPluginQueryCache);'
+    'pnpm add @aiao/rx-plugin-history @aiao/rx-plugin-sync @aiao/rx-plugin-querycache',
+    'rx.use(aiaoRxPluginHistory);',
+    'rx.use(aiaoRxPluginSync);',
+    'rx.use(aiaoRxPluginQueryCache);'
   ].join('\n');
 
   assert.deepEqual(auditDoc('docs/qc.md', text), []);
@@ -216,8 +216,8 @@ test('三个包装齐、也都 use() 了才放行', () => {
 
 test('只在正文提到工厂名、没有 use() 调用的文档不被牵连', () => {
   const text = [
-    '本包导出 rxDBPluginQueryCache。',
-    '@aiao/rxdb-plugin-history @aiao/rxdb-plugin-sync @aiao/rxdb-plugin-querycache'
+    '本包导出 aiaoRxPluginQueryCache。',
+    '@aiao/rx-plugin-history @aiao/rx-plugin-sync @aiao/rx-plugin-querycache'
   ].join('\n');
 
   assert.deepEqual(auditDoc('docs/qc.md', text), []);

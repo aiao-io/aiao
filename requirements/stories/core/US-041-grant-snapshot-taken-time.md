@@ -23,18 +23,18 @@ tags: [core, permission, grants, sqlite, pglite]
 
 ## 现状
 
-1. **取得时间存在记账列里。** [`RxDBGrantState`](../../../packages/rxdb/src/grants/grant-state.ts) 的「取得时间」就是 `updatedAt` 列：
+1. **取得时间存在记账列里。** [`AiaoRxGrantState`](../../../packages/rx/src/grants/grant-state.ts) 的「取得时间」就是 `updatedAt` 列：
 
    ```ts
    { name: 'updatedAt', type: PropertyType.date, default: () => new Date() }
    ```
 
-2. **`updatedAt` 是写入时刻，这是设计。** 核心把它列为不表达用户意图的簿记字段（[`ENTITY_BOOKKEEPING_FIELDS`](../../../packages/rxdb/src/entity/entity-bookkeeping.ts)）。SQLite 一族与 PGlite 的 `apply_updates`（[sqlite-core](../../../packages/rxdb-adapter-sqlite-core/src/rxdb_adapter_mutations.ts)、[pglite](../../../packages/rxdb-adapter-pglite/src/rxdb_adapter_mutations.ts)）在 UPDATE 时都写 `updatedAt: getMonotonicUpdatedAt(entity, now)`（同一行严格递增），patch 里给的值不算数；新建时保留显式给的值。LWW 同步、查询缓存的 `id@updatedAt` 指纹与过期事件判断（[`isStaleEventPayload`](../../../packages/rxdb/src/query/stale-event.utils.ts)）、撤销重做都依赖它是写入时刻，不能改。
-3. **改写之后存下的是写入时刻。** [`RxDBGrants.#persist()`](../../../packages/rxdb/src/grants/grants.ts) 第一次落库是新建，存下的是取得时间；之后是 `repository.update(existing, fields)`，存下的是写入时刻，比取得时间晚大约一次授权请求的往返加本地事务（`grants.set()` 走同一条路，只晚一次本地事务）。读回（`snapshotOfRow()`）与比较（`isOlder()`）都把这一列当取得时间。
+2. **`updatedAt` 是写入时刻，这是设计。** 核心把它列为不表达用户意图的簿记字段（[`ENTITY_BOOKKEEPING_FIELDS`](../../../packages/rx/src/entity/entity-bookkeeping.ts)）。SQLite 一族与 PGlite 的 `apply_updates`（[sqlite-core](../../../packages/rx-adapter-sqlite-core/src/rx_adapter_mutations.ts)、[pglite](../../../packages/rx-adapter-pglite/src/rx_adapter_mutations.ts)）在 UPDATE 时都写 `updatedAt: getMonotonicUpdatedAt(entity, now)`（同一行严格递增），patch 里给的值不算数；新建时保留显式给的值。LWW 同步、查询缓存的 `id@updatedAt` 指纹与过期事件判断（[`isStaleEventPayload`](../../../packages/rx/src/query/stale-event.utils.ts)）、撤销重做都依赖它是写入时刻，不能改。
+3. **改写之后存下的是写入时刻。** [`AiaoRxGrants.#persist()`](../../../packages/rx/src/grants/grants.ts) 第一次落库是新建，存下的是取得时间；之后是 `repository.update(existing, fields)`，存下的是写入时刻，比取得时间晚大约一次授权请求的往返加本地事务（`grants.set()` 走同一条路，只晚一次本地事务）。读回（`snapshotOfRow()`）与比较（`isOlder()`）都把这一列当取得时间。
 4. **后果。**
    - 离线重开（`grants.load()`）读回的取得时间与关库前内存里的不同。
    - 两个实例共用一个本地库、刷新交错时：A 先开始、先写完，库里记的是 A 的写入时刻；B 在 A 的请求途中开始（B 的取得时间早于 A 的写入时刻）、后写完。`#persist()` 判 B 比库里旧、不改写，B 的内存也采用库里 A 那一份。B 读到的是更晚的服务端授权，却被丢掉，直到下一次刷新。类说明的约定是后开始的那次胜出。
-5. **现有用例没暴露它。** [`grant-remote-source.spec.ts`](../../../packages/rxdb/src/__tests__/grants/grant-remote-source.spec.ts) 的「共享本地库的另一个实例刚写下更新的一行」跑在核心的替身适配器上，替身的 UPDATE 原样存下给的值。
+5. **现有用例没暴露它。** [`grant-remote-source.spec.ts`](../../../packages/rx/src/__tests__/grants/grant-remote-source.spec.ts) 的「共享本地库的另一个实例刚写下更新的一行」跑在核心的替身适配器上，替身的 UPDATE 原样存下给的值。
 
 ## 范围边界
 
@@ -68,16 +68,16 @@ tags: [core, permission, grants, sqlite, pglite]
 
 - 影响面小：只在「多个实例共用一个本地库、刷新交错」时丢一次更新的结果，下一次刷新自愈；本地判定本就只是快速失败，服务端照旧裁决（US-029）。所以是 Low。
 - 实现前先定做法：
-  1. **取得时间单独一列**（如 `takenAt`）：语义最清楚。这是系统表结构变更，按 `RxDBSync.remoteBackendId` 的先例要升系统表结构版本，旧库连接时补列（旧行的取得时间取它的 `updatedAt`，不早于真实取得时间），升级后旧客户端拒绝打开该库，CHANGELOG 记 Breaking。
-  2. **改写走同一事务里的「删掉再新建」**：新建保留显式的 `updatedAt`，不改表结构，旧客户端照常打开。`rxdb_grant_state` 不写变更日志（`log: false`），删了重建不进历史、不推送。要先确认「新建保留显式 `updatedAt`」是 SQLite 一族与 PGlite 的约定而不是偶然，并在两边钉一条契约用例。
+  1. **取得时间单独一列**（如 `takenAt`）：语义最清楚。这是系统表结构变更，按 `AiaoRxSync.remoteBackendId` 的先例要升系统表结构版本，旧库连接时补列（旧行的取得时间取它的 `updatedAt`，不早于真实取得时间），升级后旧客户端拒绝打开该库，CHANGELOG 记 Breaking。
+  2. **改写走同一事务里的「删掉再新建」**：新建保留显式的 `updatedAt`，不改表结构，旧客户端照常打开。`rx_grant_state` 不写变更日志（`log: false`），删了重建不进历史、不推送。要先确认「新建保留显式 `updatedAt`」是 SQLite 一族与 PGlite 的约定而不是偶然，并在两边钉一条契约用例。
   3. **取得时间并进 `grants` 那一列的 JSON**：不改表结构，但改了行内容的形状；旧版本读到新形状按「未取到」处理（fail-closed），新旧版本的标签页共用一个库时会来回改写。
 - 验收要落在真实适配器上：核心替身的 UPDATE 不重写 `updatedAt`，替身上的用例证明不了 AC#1～#4。
 
 ## 实现文件
 
-- `packages/rxdb/src/grants/grant-state.ts`、`packages/rxdb/src/grants/grants.ts` — 落库、读回与比较
-- 视做法而定：系统表结构与迁移（`packages/rxdb/src/system/`），或两个适配器的新建契约
-- `packages/rxdb-adapter-sqlite-core/src/__tests__/` 的共享套件、`packages/rxdb-adapter-pglite/src/__tests__/` — 真实适配器上的用例
+- `packages/rx/src/grants/grant-state.ts`、`packages/rx/src/grants/grants.ts` — 落库、读回与比较
+- 视做法而定：系统表结构与迁移（`packages/rx/src/system/`），或两个适配器的新建契约
+- `packages/rx-adapter-sqlite-core/src/__tests__/` 的共享套件、`packages/rx-adapter-pglite/src/__tests__/` — 真实适配器上的用例
 
 ## References
 

@@ -1,14 +1,14 @@
 # Taro (miniprograms)
 
-`@aiao/rxdb-taro` (**experimental**) is a build configuration plugin that gives Taro 4.3 (vite compiler) projects a **one-line** hookup of the miniprogram adapter's build prerequisites. It is not an RxDB runtime plugin. WeChat (`weapp`) and Douyin (`tt`) are currently supported; Alipay goes through the `./vite` subpath (see below).
+`@aiao/rx-taro` (**experimental**) is a build configuration plugin that gives Taro 4.3 (vite compiler) projects a **one-line** hookup of the miniprogram adapter's build prerequisites. It is not an AiaoRX runtime plugin. WeChat (`weapp`) and Douyin (`tt`) are currently supported; Alipay goes through the `./vite` subpath (see below).
 
 Platform guarantees follow the [miniprogram adapter](/adapters/miniprogram.md): Douyin is experimental, Android is unverified, single connection, no crash-recovery guarantee. This package does not widen that support.
 
 ## Install
 
 ```bash npm2yarn
-npm install @aiao/rxdb @aiao/rxdb-adapter-miniprogram
-npm install -D @aiao/rxdb-taro
+npm install @aiao/rx @aiao/rx-adapter-miniprogram
+npm install -D @aiao/rx-taro
 ```
 
 - `@tarojs/cli` `~4.3.0`; the compiler must be vite
@@ -22,18 +22,18 @@ import { defineConfig } from '@tarojs/cli';
 
 export default defineConfig<'vite'>({
   compiler: 'vite',
-  plugins: ['@aiao/rxdb-taro']
+  plugins: ['@aiao/rx-taro']
 });
 ```
 
 The plugin does four things. Missing the first three only errors in the developer tools or on a real device; missing the last one fails the build outright:
 
-| What it does                                                                                                                | What goes wrong without it                                                                                  |
-| :-------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------- |
-| Emits the wasm the adapter depends on to `wa-sqlite/wa-sqlite.wasm` at the artifact root                                    | The wasm is not found at database creation                                                                  |
-| Rewrites the `import.meta.url` inside `@subframe7536/sqlite-wasm`'s glue to an empty string                                 | Miniprograms have no `import.meta`; vite would also inline the ~0.7 MB wasm into the code package as base64 |
-| Douyin: rewrites free-standing `globalThis` in the artifact to the real global object registered at entry (`rxdb-realm.js`) | In Douyin modules `globalThis` is `undefined`; comlink's module top level throws a TypeError on load        |
-| Raises the build target to `es2020` when it is still Taro's hardcoded `es6`                                                 | The vite 4 in the Taro 4.3 template cannot rewrite RxDB's BigInt literals under es6; the build errors       |
+| What it does                                                                                                              | What goes wrong without it                                                                                  |
+| :------------------------------------------------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------- |
+| Emits the wasm the adapter depends on to `wa-sqlite/wa-sqlite.wasm` at the artifact root                                  | The wasm is not found at database creation                                                                  |
+| Rewrites the `import.meta.url` inside `@subframe7536/sqlite-wasm`'s glue to an empty string                               | Miniprograms have no `import.meta`; vite would also inline the ~0.7 MB wasm into the code package as base64 |
+| Douyin: rewrites free-standing `globalThis` in the artifact to the real global object registered at entry (`rx-realm.js`) | In Douyin modules `globalThis` is `undefined`; comlink's module top level throws a TypeError on load        |
+| Raises the build target to `es2020` when it is still Taro's hardcoded `es6`                                               | The vite 4 in the Taro 4.3 template cannot rewrite AiaoRX's BigInt literals under es6; the build errors     |
 
 The wasm goes through vite's `emitFile`, landing relative to `outputRoot` — no dependency on `copy.patterns`. The Douyin entry `app.js` must be non-strict mode; with `use strict` the build fails.
 
@@ -48,19 +48,19 @@ The wasm goes through vite's `emitFile`, landing relative to `outputRoot` — no
 - `TARO_ENV` is not `weapp` / `tt`: errors outright, listing the supported platforms (Alipay — see [below](#alipay-experimental)).
 - The compiler is not vite (including the default webpack5): errors outright.
 - `compiler.vitePlugins` is not an array: errors outright (Taro would treat it as unset, and the plugin would silently never attach).
-- The app root cannot resolve `@aiao/rxdb-adapter-miniprogram`: errors at the very start of the build.
+- The app root cannot resolve `@aiao/rx-adapter-miniprogram`: errors at the very start of the build.
 
 ## Runtime entry
 
 In the miniprogram logic layer, pick the adapter host and platform WASM runtime by build platform (the package's `/runtime` subpath) — no hand-written `wx` / `tt` branching:
 
 ```ts
-import { prepareMiniProgramHostRuntime } from '@aiao/rxdb-adapter-miniprogram/runtime';
-import { taroMiniProgramRuntime } from '@aiao/rxdb-taro/runtime';
+import { prepareMiniProgramHostRuntime } from '@aiao/rx-adapter-miniprogram/runtime';
+import { taroMiniProgramRuntime } from '@aiao/rx-taro/runtime';
 
 const { host, wasmRuntime } = taroMiniProgramRuntime();
 await prepareMiniProgramHostRuntime(host);
-// Then create the database per the miniprogram adapter: new RxDBAdapterWaSqliteMiniProgram(db, { moduleFactory, host, wasmRuntime })
+// Then create the database per the miniprogram adapter: new AiaoRxAdapterWaSqliteMiniProgram(db, { moduleFactory, host, wasmRuntime })
 ```
 
 - Platform detection is a literal comparison with `process.env.TARO_ENV`; Taro replaces it with a constant at build time, and the other platform's branch — along with the globals it reads — is tree-shaken away: no `typeof tt` / `TTWebAssembly` in the WeChat artifact, no `typeof wx` / `WXWebAssembly` in the Douyin artifact.
@@ -70,11 +70,11 @@ await prepareMiniProgramHostRuntime(host);
 
 ## Alipay (experimental)
 
-The Taro plugin does not enable Alipay: Alipay still needs lazy-loaded subpackages, tagged `var` hoisting, and the plugin-untouchable `workers` in `app.config.ts` and `compileOptions.transpile` in `project.alipay.json` (see the [miniprogram adapter's Alipay section](/adapters/miniprogram.md#alipay)). Of these, the wasm, the base64 copy, the random-number Worker, the real-global-object registration, and the build target (Taro's `es6` raised to the tested `es2018`) are assembled by `@aiao/rxdb-taro/vite`:
+The Taro plugin does not enable Alipay: Alipay still needs lazy-loaded subpackages, tagged `var` hoisting, and the plugin-untouchable `workers` in `app.config.ts` and `compileOptions.transpile` in `project.alipay.json` (see the [miniprogram adapter's Alipay section](/adapters/miniprogram.md#alipay)). Of these, the wasm, the base64 copy, the random-number Worker, the real-global-object registration, and the build target (Taro's `es6` raised to the tested `es2018`) are assembled by `@aiao/rx-taro/vite`:
 
 ```ts
 // config/index.ts
-import { miniProgramVitePlugins } from '@aiao/rxdb-taro/vite';
+import { miniProgramVitePlugins } from '@aiao/rx-taro/vite';
 
 export default defineConfig<'vite'>({
   compiler: {

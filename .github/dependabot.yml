@@ -80,7 +80,7 @@ updates:
   # 这块代码在 CI 里只有 clippy + cargo test 把关，没有任何依赖告警来源 ——
   # RUSTSEC 公告不会自己走到面前。
   - package-ecosystem: cargo
-    directory: '/apps/dev-rxdb-tauri/src-tauri'
+    directory: '/apps/dev-rx-tauri/src-tauri'
     schedule:
       interval: weekly
       day: monday

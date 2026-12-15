@@ -4,9 +4,9 @@ sidebar_label: 'SuccessResult⟨T⟩'
 
 # SuccessResult`<T>`
 
-Defined in: [packages/utils/src/type-definition/result-types.ts:4](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/type-definition/result-types.ts#L4)
+Defined in: [utils/src/type-definition/result-types.ts:4](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/type-definition/result-types.ts#L4)
 
-A success result.
+成功结果。
 
 ## Type Parameters
 
@@ -22,4 +22,4 @@ A success result.
 data: T;
 ```
 
-Defined in: [packages/utils/src/type-definition/result-types.ts:5](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/type-definition/result-types.ts#L5)
+Defined in: [utils/src/type-definition/result-types.ts:5](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/type-definition/result-types.ts#L5)

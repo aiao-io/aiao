@@ -29,14 +29,14 @@ INVEST 检查清单:
 
 ## 支持矩阵
 
-| Adapter                    | bigint  | binary | 本 story 要求                           |
-| -------------------------- | ------- | ------ | --------------------------------------- |
-| `rxdb-adapter-sqlite`      | INTEGER | BLOB   | 必须通过 SQLite 共享套件                |
-| `rxdb-adapter-sqlite-wasm` | INTEGER | BLOB   | 必须通过 SQLite 共享套件                |
-| `rxdb-adapter-wa-sqlite`   | INTEGER | BLOB   | 必须通过 SQLite 共享套件                |
-| `rxdb-adapter-sqliteai`    | INTEGER | BLOB   | 必须通过 SQLite 共享套件                |
-| `rxdb-adapter-pglite`      | bigint  | bytea  | 必须通过等价套件                        |
-| `rxdb-adapter-supabase`    | 未支持  | 未支持 | 仅对实际绑定远端的实体在 connect 时拒绝 |
+| Adapter                  | bigint  | binary | 本 story 要求                           |
+| ------------------------ | ------- | ------ | --------------------------------------- |
+| `rx-adapter-sqlite`      | INTEGER | BLOB   | 必须通过 SQLite 共享套件                |
+| `rx-adapter-sqlite-wasm` | INTEGER | BLOB   | 必须通过 SQLite 共享套件                |
+| `rx-adapter-wa-sqlite`   | INTEGER | BLOB   | 必须通过 SQLite 共享套件                |
+| `rx-adapter-sqliteai`    | INTEGER | BLOB   | 必须通过 SQLite 共享套件                |
+| `rx-adapter-pglite`      | bigint  | bytea  | 必须通过等价套件                        |
+| `rx-adapter-supabase`    | 未支持  | 未支持 | 仅对实际绑定远端的实体在 connect 时拒绝 |
 
 ## 范围边界
 
@@ -132,11 +132,11 @@ INVEST 检查清单:
 
 ## 实现范围
 
-- `packages/rxdb-adapter-sqlite-core/src/` — 类型映射、参数绑定、读取、查询与 schema
-- `packages/rxdb-adapter-{sqlite,sqlite-wasm,wa-sqlite,sqliteai}/src/` — 驱动差异和共享套件
-- `packages/rxdb-adapter-pglite/src/` — 类型映射、查询、索引与关系
-- `packages/rxdb-adapter-supabase/src/` — 按实体 sync 配置执行 unsupported type 校验
-- `packages/rxdb-test/src/testing/` — 跨 adapter CRUD/query/relationship fixture
+- `packages/rx-adapter-sqlite-core/src/` — 类型映射、参数绑定、读取、查询与 schema
+- `packages/rx-adapter-{sqlite,sqlite-wasm,wa-sqlite,sqliteai}/src/` — 驱动差异和共享套件
+- `packages/rx-adapter-pglite/src/` — 类型映射、查询、索引与关系
+- `packages/rx-adapter-supabase/src/` — 按实体 sync 配置执行 unsupported type 校验
+- `packages/rx-test/src/testing/` — 跨 adapter CRUD/query/relationship fixture
 
 ## References
 

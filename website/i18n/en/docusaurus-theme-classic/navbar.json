@@ -24,11 +24,11 @@
     "description": "Navbar item with label 演示"
   },
   "logo.alt": {
-    "message": "RxDB Logo",
+    "message": "AiaoRX Logo",
     "description": "The alt text of navbar logo"
   },
   "title": {
-    "message": "RxDB",
+    "message": "AiaoRX",
     "description": "The title in the navbar"
   }
 }

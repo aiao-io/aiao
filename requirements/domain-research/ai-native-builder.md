@@ -3,11 +3,11 @@
 > 本文是候选领域分析，不是用户故事，不参与状态统计。状态与维护规则见
 > [本目录 README](README.md)。
 
-**一句话结论**：把「开发过程」本身变成 rxdb 数据集——项目目录、agent 会话与回放、
+**一句话结论**：把「开发过程」本身变成 AiaoRX 数据集——项目目录、agent 会话与回放、
 codebase RAG 索引留在本地 SQLite；代码文件与真实 Git 历史可走独立 OPFS 仓库，见
 [Git + OPFS 技术研究](browser-git-opfs.md)。浏览器内编译运行（playground 路线）
 让「在线构建应用」成立，而生成物是零后端 local-first 应用，恰好避开 WebContainer 级重运行时。
-它是 playground（交互式构建界面）与低代码数据应用（`rxdb-model` 生成 CRUD）两个形态的合成旗舰，
+它是 playground（交互式构建界面）与低代码数据应用（`rx-model` 生成 CRUD）两个形态的合成旗舰，
 与「智能体记忆 / 本地 AI 助手」候选是运行时合体伙伴。
 
 **对标产品**：Bolt.new / Lovable / v0 / Replit Agent（云端 AI 构建器，锁定程度依次加深，
@@ -31,7 +31,7 @@ Cloudflare）、Supabase 集成、V2 多模型可选。bolt.diy 是其 MIT 开�
 | 无会话可观测，调试靠翻聊天记录                                           | 会话录制回放 + Replayer 三端组件（[US-909](../stories/future/US-909-session-replay-debugging.md)） |
 | 检索是平台闭源能力                                                       | sqliteai 向量 + FTS5 内建，codebase RAG 与项目数据在同一个库                                       |
 | GitHub 导出单向、Pro 才解锁                                              | 数据库复制与 Git clone / push 分开设计；文件、历史及可构建导出需要单独验收                         |
-| 生成物绑外部 DB（Supabase 手工配 key / RLS，生产常见翻车）               | 生成物自带 rxdb 零后端数据层——轻量路径绕开 WebContainer 的原因                                     |
+| 生成物绑外部 DB（Supabase 手工配 key / RLS，生产常见翻车）               | 生成物自带 AiaoRX 零后端数据层——轻量路径绕开 WebContainer 的原因                                   |
 | token 计量、免费档绑模型                                                 | BYOK + 本地模型，bolt.diy 已验证可行                                                               |
 
 ### 两个教训
@@ -99,7 +99,7 @@ Angular / React / Vue 共享数据层，各框架的编译预览链路分别验�
 ## 与兄弟候选的关系
 
 - **playground 形态**（交互式构建界面）并入本候选，不单独立项
-- **低代码数据应用**（`rxdb-model` 生成 CRUD）并入本候选，作为生成物数据层的生成路径
+- **低代码数据应用**（`rx-model` 生成 CRUD）并入本候选，作为生成物数据层的生成路径
 - **[local-ai-agent](local-ai-agent.md)**：运行时合体伙伴——agent 记忆、运行日志、会话回放
   复用同一内核，本候选是它的开发者向形态
 

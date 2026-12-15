@@ -4,33 +4,37 @@
 function get<T>(obj, path, defaultValue?): T;
 ```
 
-Defined in: [packages/utils/src/object/get.ts:35](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/object/get.ts#L35)
+Defined in: [utils/src/object/get.ts:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/get.ts#L35)
 
-Safely reads a nested path separated by dots, brackets, or commas
+安全读取点号、方括号或逗号分隔的嵌套路径
 
-Parsing order: first the whole `path` is treated as a **literal key** (split only on `,[]`, with dots kept in the key name); on a hit it returns directly. Only on a miss does it fall back to a **nested path** (split on `,[].`). Hence `get({ 'a.b': 1, a: { b: 2 } }, 'a.b')` yields `1`.
+解析顺序：先把整个 `path` 当作**字面量键**（只按 `,[]` 切分，点号保留在键名里），
+命中则直接返回；未命中才回退到**嵌套路径**（按 `,[].` 切分）。
+因此 `get({ 'a.b': 1, a: { b: 2 } }, 'a.b')` 得到 `1`。
 
-Hits are decided segment by segment with `in`, independent of the value itself: `0`, `false`, `''`, `NaN`, and self-references equal to the root object all count as hits. Only when **the value read is `undefined`** or the path breaks (missing segment / `null` in the middle) is `defaultValue` returned.
+命中判定逐段用 `in`，与值本身无关：`0`、`false`、`''`、`NaN`
+以及等于根对象的自引用都算命中，只有**读到的值是 `undefined`**
+或路径中断（段不存在 / 中途为 `null`）才返回 `defaultValue`。
 
 ## Type Parameters
 
-| Type Parameter                    | Default type | Description                        |
-| --------------------------------- | ------------ | ---------------------------------- |
-| <a id="type-parameter-t"></a> `T` | `unknown`    | The return type the caller expects |
+| Type Parameter                    | Default type | Description          |
+| --------------------------------- | ------------ | -------------------- |
+| <a id="type-parameter-t"></a> `T` | `unknown`    | 调用方期望的返回类型 |
 
 ## Parameters
 
-| Parameter       | Type      | Description                                |
-| --------------- | --------- | ------------------------------------------ |
-| `obj`           | `unknown` | The value to query                         |
-| `path`          | `string`  | Property path                              |
-| `defaultValue?` | `T`       | Default value when the path does not exist |
+| Parameter       | Type      | Description          |
+| --------------- | --------- | -------------------- |
+| `obj`           | `unknown` | 要查询的值           |
+| `path`          | `string`  | 属性路径             |
+| `defaultValue?` | `T`       | 路径不存在时的默认值 |
 
 ## Returns
 
 `T`
 
-The value at the path, or the default value
+路径值或默认值
 
 ## Example
 

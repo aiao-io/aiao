@@ -24,7 +24,7 @@ export const SUBFRAME_INTEGRITY =
   'sha512-0Xlapt/w6tzEjxPsjPSnIEcrgfJfDESYbkEf8gyPCU7HrM0Qcdd/ooXvkK6ZaMtx6aBdsABTBqC77fa2Sk1xsA==';
 /** `@subframe7536/sqlite-wasm@1.3.1` 里 Emscripten glue 的内容哈希文件名。 */
 export const SUBFRAME_GLUE_FILE = 'wa-sqlite-DfKPyFeY.js';
-export const SUBFRAME_GLUE_SOURCE = 'packages/rxdb-adapter-miniprogram/src/subframe-glue.ts';
+export const SUBFRAME_GLUE_SOURCE = 'packages/rx-adapter-miniprogram/src/subframe-glue.ts';
 
 export function assertEqual(actual, expected, label) {
   if (actual === expected) return;
@@ -52,8 +52,8 @@ export function verifyManifestDependencies() {
   const manifests = [
     'package.json',
     'benchmarks/package.json',
-    'packages/rxdb-adapter-wa-sqlite/package.json',
-    'packages/rxdb-adapter-miniprogram/package.json'
+    'packages/rx-adapter-wa-sqlite/package.json',
+    'packages/rx-adapter-miniprogram/package.json'
   ];
   for (const manifest of manifests) {
     const dependency = readJson(manifest).dependencies?.['wa-sqlite'];
@@ -87,7 +87,7 @@ export function verifyArchive(path) {
  * 小版本升级就会让 `subframe-glue.ts` 的 import 指向不存在的文件。
  */
 export function verifySubframeSqliteWasm() {
-  const manifest = 'packages/rxdb-adapter-miniprogram/package.json';
+  const manifest = 'packages/rx-adapter-miniprogram/package.json';
   const dependency = readJson(manifest).dependencies?.['@subframe7536/sqlite-wasm'];
   assertEqual(dependency, SUBFRAME_VERSION, `${manifest} @subframe7536/sqlite-wasm dependency`);
 

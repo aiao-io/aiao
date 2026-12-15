@@ -46,7 +46,7 @@ const NORMALIZED_COLUMNS = [null, 'id', 'title', 'completed', 'createdAt', 'upda
 
 test('完整原始快照归一化成语义快照：易失值换占位符，其余原样保留', () => {
   assert.deepEqual(normalizeParitySnapshot(validRaw()), {
-    format: 'aiao-rxdb-e2e-entity-model-parity',
+    format: 'aiao-rx-e2e-entity-model-parity',
     version: 1,
     entity: 'public:Todo',
     list: { columns: NORMALIZED_COLUMNS, rows: [normalizedRow('parity-alpha'), normalizedRow('parity-bravo')] },
@@ -109,11 +109,11 @@ for (const [name, breakIt, error] of BROKEN) {
 }
 
 /** 某个工作区根下的 e2e spec 路径：golden 按「spec 所在目录 / ../../../modules/e2e-parity」定位。 */
-const specPathUnder = root => join(root, 'apps', 'dev-rxdb-angular-e2e', 'src', 'entity-model-parity.spec.ts');
+const specPathUnder = root => join(root, 'apps', 'dev-rx-angular-e2e', 'src', 'entity-model-parity.spec.ts');
 
 test('checked-in golden：格式与版本对得上，易失字段全是占位符', () => {
   const golden = loadParityGolden(specPathUnder(join(import.meta.dirname, '../..')));
-  assert.equal(golden.format, 'aiao-rxdb-e2e-entity-model-parity');
+  assert.equal(golden.format, 'aiao-rx-e2e-entity-model-parity');
   assert.equal(golden.version, 1);
   for (const row of [...golden.list.rows, ...golden.filteredList.rows]) {
     assert.deepEqual([row.id, row.createdAt, row.updatedAt], ['<uuid>', '<date>', '<date>']);
@@ -131,7 +131,7 @@ test('golden 格式或版本不对时失败', () => {
     mkdirSync(join(root, 'modules', 'e2e-parity'), { recursive: true });
     writeFileSync(
       join(root, 'modules', 'e2e-parity', 'entity-model-parity.golden.json'),
-      JSON.stringify({ format: 'aiao-rxdb-e2e-entity-model-parity', version: 2 })
+      JSON.stringify({ format: 'aiao-rx-e2e-entity-model-parity', version: 2 })
     );
     assert.throws(() => loadParityGolden(specPathUnder(root)), /golden 快照格式不匹配/);
   } finally {

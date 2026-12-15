@@ -1,6 +1,6 @@
 # HTTP 适配器翻页键改名：`cursor` → `pageToken`
 
-`@aiao/rxdb-adapter-http` 的翻页参数改名了：handler 拿到的 `ctx.cursor` 变成 `ctx.pageToken`，
+`@aiao/rx-adapter-http` 的翻页参数改名了：handler 拿到的 `ctx.cursor` 变成 `ctx.pageToken`，
 `parse` 返回的 `{ rows, nextCursor }` 变成 `{ rows, nextPageToken }`。
 
 这是一次**破坏性变更**，影响所有用了游标（token）翻页形态的 handler。

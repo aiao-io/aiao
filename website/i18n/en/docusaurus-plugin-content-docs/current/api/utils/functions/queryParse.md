@@ -4,20 +4,21 @@
 function queryParse(query): Record<string, QueryValue>;
 ```
 
-Defined in: [packages/utils/src/string/queryParse.ts:12](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/string/queryParse.ts#L12)
+Defined in: [utils/src/string/queryParse.ts:12](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/queryParse.ts#L12)
 
-Parses a query string; duplicate keys are aggregated into string arrays
+解析查询字符串，重复键聚合为字符串数组
 
-The returned object has a `null` prototype, so query keys like `__proto__` / `constructor` / `toString` are just ordinary data keys — they are neither shadowed by same-named properties on the prototype chain nor able to tamper with the prototype.
+返回对象以 `null` 为原型，因此 `__proto__` / `constructor` / `toString`
+等查询键只是普通数据键，既不会被原型链上的同名属性干扰，也无法篡改原型。
 
 ## Parameters
 
-| Parameter | Type     | Description      |
-| --------- | -------- | ---------------- |
-| `query`   | `string` | The query string |
+| Parameter | Type     | Description |
+| --------- | -------- | ----------- |
+| `query`   | `string` | 查询字符串  |
 
 ## Returns
 
 `Record`&lt;`string`, `QueryValue`&gt;
 
-The query parameter object (with `null` prototype)
+查询参数对象（原型为 `null`）

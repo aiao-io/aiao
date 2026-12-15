@@ -4,12 +4,17 @@
 const SUPPORT_LANGUAGES: readonly LanguageDescription[];
 ```
 
-Defined in: [languages.ts:213](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/languages.ts#L213)
+Defined in: [code-editor/src/languages.ts:213](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/languages.ts#L213)
 
-All built-in language descriptions: upstream `@codemirror/language-data` languages plus the 15 covered by this repo.
+全部内置语言描述：上游 `@codemirror/language-data` 的语言，加上本仓覆盖的 15 个。
 
 ## Remarks
 
-The type deliberately stays CodeMirror's `LanguageDescription` instead of this package's structured [CodeEditorLanguageDescription](../interfaces/CodeEditorLanguageDescription.md). The latter lacks `LanguageDescription`'s private fields (`loadFunc` / `loading`), the nominal type cannot flow back, and feeding this array to `LanguageDescription.matchFilename()` / `matchLanguageName()` fails to compile outright (CE-001) — yet matching a language by file name is the most common consumer usage.
+类型刻意保持 CodeMirror 的 `LanguageDescription`，而不是本包的结构化
+[CodeEditorLanguageDescription](/api/code-editor/interfaces/CodeEditorLanguageDescription.md)。后者缺少 `LanguageDescription` 的私有字段
+（`loadFunc` / `loading`），标称类型无法回流，把这个数组喂给
+`LanguageDescription.matchFilename()` / `matchLanguageName()` 会直接编译失败（CE-001）——
+而按文件名匹配语言正是消费者最常见的用法。
 
-`satisfies` guarantees it still meets the structural constraints this package promises publicly (the three frameworks' `languages` properties use it as their **input** type), while leaving the inferred type as `readonly LanguageDescription[]`.
+`satisfies` 保证它仍然满足本包对外承诺的结构约束（三端的 `languages` 属性用它做**入参**类型），
+同时把推断出的类型留在 `readonly LanguageDescription[]`。

@@ -1,4 +1,4 @@
-import { runSearchBenchmark } from './suites/rxdb-plugin-search.bench';
+import { runSearchBenchmark } from './suites/rx-plugin-search.bench';
 
 declare global {
   interface Window {

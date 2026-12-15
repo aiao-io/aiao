@@ -1,6 +1,6 @@
 /**
- * 桌面适配器的**消费者测试**：验证 `@aiao/rxdb-adapter-electron` 与
- * `@aiao/rxdb-adapter-tauri` 的发布 tarball 在临时 ESM 消费者项目中
+ * 桌面适配器的**消费者测试**：验证 `@aiao/rx-adapter-electron` 与
+ * `@aiao/rx-adapter-tauri` 的发布 tarball 在临时 ESM 消费者项目中
  * 可解析、可类型检查、可运行。
  *
  * @remarks
@@ -16,7 +16,7 @@
  *    出现文件系统能力。
  *
  *    US-207 E1 之后这条必须**跟着依赖图走**，只读入口那一个文件已经不够：协议层搬去了
- *    `@aiao/rxdb-adapter-sqlite-core/desktop-host`，被 external 出去，两个包的 `dist/index.js`
+ *    `@aiao/rx-adapter-sqlite-core/desktop-host`，被 external 出去，两个包的 `dist/index.js`
  *    如今基本只是一层转出壳子——串味会发生在壳子后面。
  * 2. **`./host` 真能打开数据库并跑出结果。** 只断言 `typeof === 'function'` 挡不住
  *    「导出在、但 `node:sqlite` 被 external 错了导致一调用就炸」这类产物级故障。
@@ -54,11 +54,11 @@ const writePnpmWorkspace = (root, overrides) =>
  */
 const SHARED_PACKAGE_DIRECTORIES = [
   'utils',
-  'rxdb',
-  'rxdb-adapter-encrypted',
-  'rxdb-client-generator',
-  'rxdb-plugin-tree',
-  'rxdb-adapter-sqlite-core'
+  'rx',
+  'rx-adapter-encrypted',
+  'rx-client-generator',
+  'rx-plugin-tree',
+  'rx-adapter-sqlite-core'
 ];
 
 /**
@@ -67,23 +67,23 @@ const SHARED_PACKAGE_DIRECTORIES = [
  */
 const TARGETS = [
   {
-    directory: 'rxdb-adapter-electron',
-    packageName: '@aiao/rxdb-adapter-electron',
+    directory: 'rx-adapter-electron',
+    packageName: '@aiao/rx-adapter-electron',
     // 名字带引擎与运行时两段：同一个运行时上还会有别的引擎（US-208 的 `pglite-electron`）。
     adapterNameExport: 'ELECTRON_ADAPTER_NAME',
     adapterName: 'sqlite-electron',
-    adapterClass: 'RxDBAdapterElectron',
+    adapterClass: 'AiaoRxAdapterElectron',
     extraValueExports: [],
     extraTypeExports: [],
     // 特权侧也是 TypeScript，经 `./host` 子路径分发。
     hasHostEntry: true
   },
   {
-    directory: 'rxdb-adapter-tauri',
-    packageName: '@aiao/rxdb-adapter-tauri',
+    directory: 'rx-adapter-tauri',
+    packageName: '@aiao/rx-adapter-tauri',
     adapterNameExport: 'TAURI_ADAPTER_NAME',
     adapterName: 'sqlite-tauri',
-    adapterClass: 'RxDBAdapterTauri',
+    adapterClass: 'AiaoRxAdapterTauri',
     extraValueExports: [
       'TAURI_DESKTOP_CHANGE_EVENT',
       'TAURI_DESKTOP_REQUEST_COMMAND',
@@ -102,7 +102,7 @@ const SHARED_VALUE_EXPORTS = [
   'DESKTOP_HOST_PROTOCOL_VERSION',
   'DESKTOP_HOST_TRANSPORT_KEY',
   'DesktopSqliteClient',
-  'RxDBAdapterDesktopError',
+  'AiaoRxAdapterDesktopError',
   'assertDesktopHostResponse',
   'assertValidDesktopDatabaseName',
   'resolveDesktopHostTransport'
@@ -114,7 +114,7 @@ const SHARED_TYPE_EXPORTS = ['DesktopHostTransport', 'DesktopOptions', 'DesktopS
 /** renderer 入口里必须是函数的导出（`typeof === 'function'`）。 */
 const RENDERER_CALLABLE_EXPORTS = [
   'DesktopSqliteClient',
-  'RxDBAdapterDesktopError',
+  'AiaoRxAdapterDesktopError',
   'assertDesktopHostResponse',
   'assertValidDesktopDatabaseName',
   'resolveDesktopHostTransport'
@@ -367,7 +367,7 @@ const auditTarget = async (target, tarballs, sharedTarballs) => {
       // 传递依赖也必须落在本地 tarball 上。`pnpm pack` 会把 `workspace:^`（US-602 A2 之后）
       // 换成 `^版本号`，于是 tarball 里的 `@aiao/*` 依赖看起来就是普通的 registry 依赖——
       // 不覆盖的话 pnpm 会去 npm 上抓同版本的**已发布**副本，这道门禁验的就成了线上旧产物而非手头这次改动。
-      // 症状只在某个包尚未发布时才炸（US-303 加 `@aiao/rxdb-plugin-tree` 时的 404），
+      // 症状只在某个包尚未发布时才炸（US-303 加 `@aiao/rx-plugin-tree` 时的 404），
       // 已发布的包则一路静默走线上副本，所以这里必须显式钉死。
     };
     await writeFile(path.join(root, 'package.json'), JSON.stringify(packageJson, null, 2));

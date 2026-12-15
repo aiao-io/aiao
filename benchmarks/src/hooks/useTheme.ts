@@ -7,7 +7,7 @@ import {
 } from '@modules/orbit';
 import { useCallback, useEffect, useState } from 'react';
 
-const THEME_KEY = 'rxdb-benchmarks-theme';
+const THEME_KEY = 'rx-benchmarks-theme';
 const LIGHT_THEME = 'light';
 const DARK_THEME = 'dark';
 

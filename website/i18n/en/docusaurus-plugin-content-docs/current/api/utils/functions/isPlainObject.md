@@ -4,56 +4,56 @@
 function isPlainObject(object): object is object;
 ```
 
-Defined in: [packages/utils/src/types/isPlainObject.ts:27](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/types/isPlainObject.ts#L27)
+Defined in: [utils/src/types/isPlainObject.ts:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/types/isPlainObject.ts#L27)
 
-Checks whether a value is a plain object (an ordinary object created via the Object constructor)
-Excludes special objects such as arrays, dates, regular expressions, Map, and Set
+检查值是否为纯对象（通过Object构造函数创建的普通对象）
+排除数组、日期、正则表达式、Map、Set等特殊对象
 
 ## Parameters
 
-| Parameter | Type      | Description        |
-| --------- | --------- | ------------------ |
-| `object`  | `unknown` | The value to check |
+| Parameter | Type      | Description |
+| --------- | --------- | ----------- |
+| `object`  | `unknown` | 要检查的值  |
 
 ## Returns
 
 `object is object`
 
-Returns true if the value is a plain object, otherwise false
+如果值是纯对象则返回true，否则返回false
 
 ## Examples
 
 ```ts
-isPlainObject({}); // returns true (an empty object)
+isPlainObject({}); // 返回 true（空对象）
 ```
 
 ```ts
-isPlainObject({ name: 'John', age: 30 }); // returns true (an ordinary object with properties)
+isPlainObject({ name: 'John', age: 30 }); // 返回 true（带属性的普通对象）
 ```
 
 ```ts
-isPlainObject(new Object()); // returns true (an object created via the Object constructor)
+isPlainObject(new Object()); // 返回 true（通过Object构造函数创建的对象）
 ```
 
 ```ts
-isPlainObject([]); // returns false (an array is not a plain object)
+isPlainObject([]); // 返回 false（数组不是纯对象）
 ```
 
 ```ts
-isPlainObject(new Date()); // returns false (a Date object is not a plain object)
+isPlainObject(new Date()); // 返回 false（日期对象不是纯对象）
 ```
 
 ```ts
-isPlainObject(null); // returns false (null is not an object)
+isPlainObject(null); // 返回 false（null不是对象）
 ```
 
 ```ts
-isPlainObject(Object.create(null)); // returns true (objects with a null prototype count as plain objects)
+isPlainObject(Object.create(null)); // 返回 true（原型为null的对象视为纯对象）
 ```
 
 ```ts
-isPlainObject(new Map()); // returns false (a Map object is not a plain object)
-**Note:** the function checks the toString tag and the prototype chain to decide whether a value is a plain object
-**Note:** unlike isObject: isObject covers all object types, while isPlainObject covers only ordinary objects
-**Note:** objects with a null prototype (Object.create(null)) also count as plain objects
+isPlainObject(new Map()); // 返回 false（Map对象不是纯对象）
+**注意：** 函数通过检查 toString 标签和原型链来判断是否为纯对象
+**注意：** 与 isObject 的区别：isObject 包含所有对象类型，而 isPlainObject 仅包含普通对象
+**注意：** 原型为 null 的对象（Object.create(null)）也被视为纯对象
 ```

@@ -1,0 +1,248 @@
+@if (saveToast()) {
+  <div class="toast toast-end z-[1100]" data-testid="save-toast" role="status">
+    <div class="alert alert-success py-2 text-sm">{{ t('text.1bd91a7d0c') }}</div>
+  </div>
+}
+
+<!-- 顶栏：实体名称 + 计数 + 筛选按钮 + 新增按钮 -->
+<div
+  class="border-base-300 flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-1"
+  data-entity-list-toolbar
+>
+  <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+    <span class="font-medium">{{ displayName() }}</span>
+    @if ($isFilterQuery()) {
+      <span class="badge badge-ghost badge-sm">{{ t('text.3a517ca2dd', { p0: filteredCount() }) }}</span>
+    }
+    <ng-content select="[toolbarStart]" />
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    @if (!isSelectMode()) {
+      <!-- Undo / Redo -->
+      <button
+        class="btn btn-xs btn-ghost"
+        [attr.aria-label]="t('text.63def656c9', { p0: undoCount() })"
+        [disabled]="!canUndo()"
+        [title]="undoHint()"
+        (action)="undo()"
+        type="button"
+        uiButton
+      >
+        <svg class="h-3.5 w-3.5" [lucideIcon]="Undo2"></svg>
+        @if (undoCount(); as c) {
+          <span class="badge badge-xs" aria-hidden="true">{{ c }}</span>
+        }
+      </button>
+      <button
+        class="btn btn-xs btn-ghost"
+        [attr.aria-label]="t('text.a8e3b35a63', { p0: redoCount() })"
+        [disabled]="!canRedo()"
+        [title]="redoHint()"
+        (action)="redo()"
+        type="button"
+        uiButton
+      >
+        <svg class="h-3.5 w-3.5" [lucideIcon]="Redo2"></svg>
+        @if (redoCount(); as c) {
+          <span class="badge badge-xs" aria-hidden="true">{{ c }}</span>
+        }
+      </button>
+      <div class="divider divider-horizontal mx-0.5 h-5 self-center"></div>
+    }
+    <rx-list-view-settings [fields]="viewFields()" [value]="viewState()" (valueChange)="onViewSettingsChange($event)" />
+    <div [modal]="true" [open]="showFilterPopover()" (openChange)="showFilterPopover.set($event)" uiPopover>
+      <button class="btn btn-ghost btn-sm gap-1" [class.btn-active]="isQueryActive()" type="button" uiPopoverTrigger>
+        <svg class="h-4 w-4" [lucideIcon]="Funnel"></svg>
+        {{ t('text.b5f15473fd') }}
+        @if (isQueryActive()) {
+          <span class="badge badge-primary badge-xs">{{ filterQuery().rules.length }}</span>
+        }
+      </button>
+      @if (queryBuilderFields().length > 0) {
+        <div
+          class="border-base-300 bg-base-100 flex max-h-[min(70dvh,var(--available-height))] w-[min(48rem,calc(100vw-1rem))] flex-col overflow-hidden rounded-xl border p-3 shadow-xl"
+          *uiPopoverContent="{ align: 'end', sideOffset: 4 }"
+          [attr.aria-label]="t('text.b5f15473fd')"
+          (keydown)="onFilterKeydown($event)"
+        >
+          <!-- QueryBuilder 自己分标题栏与滚动的条件区；「重置 / 确定」按钮栏固定在底部 -->
+          <div class="flex min-h-0 flex-1 flex-col" data-rx-filter-body>
+            <rx-query-builder
+              [fields]="queryBuilderFields()"
+              [initialQuery]="queryBuilderInitialQuery()"
+              (queryChange)="onQueryChange($event)"
+              (validationChange)="onValidationChange($event)"
+            />
+          </div>
+          <div
+            class="border-base-300 mt-3 flex shrink-0 items-center justify-end gap-2 border-t pt-3"
+            data-rx-filter-footer
+          >
+            @if (!pendingQueryValid()) {
+              <span class="text-error mr-auto text-xs" data-rx-filter-hint role="status">
+                {{ t('filter.incomplete', { count: pendingErrorCount() }) }}
+              </span>
+            }
+            <button
+              class="btn btn-primary btn-sm"
+              [disabled]="!pendingQueryValid()"
+              (action)="applyFilter()"
+              aria-keyshortcuts="Control+Enter Meta+Enter"
+              title="Ctrl / ⌘ + Enter"
+              type="button"
+              uiButton
+            >
+              {{ t('text.fac2a67ad8') }}
+            </button>
+          </div>
+        </div>
+      }
+    </div>
+    <!-- 快捷清除筛选：有筛选时工具栏一键还原 -->
+    @if (isQueryActive() && !isSelectMode()) {
+      <button
+        class="btn btn-ghost btn-sm gap-1"
+        (action)="resetFilter()"
+        data-testid="clear-filter"
+        type="button"
+        uiButton
+      >
+        <svg class="h-3.5 w-3.5" [lucideIcon]="X"></svg>
+        {{ t('text.657d9cbf45') }}
+      </button>
+    }
+    <ng-content select="[toolbarEnd]" />
+    @if (!isCreateBlocked()) {
+      @if (isSelectMode()) {
+        <button class="btn btn-sm btn-outline" (action)="openCreateDialog()" type="button" uiButton>
+          {{ t('text.e514cb19f5') }}
+        </button>
+      } @else if (isM2m()) {
+        <button class="btn btn-primary btn-sm" (action)="openM2mSelectDialog()" type="button" uiButton>
+          {{ t('text.42bb5c118d') }}
+        </button>
+      } @else {
+        <button class="btn btn-primary btn-sm" (action)="openCreateDialog()" type="button" uiButton>
+          {{ t('text.a91e87b292') }}
+        </button>
+      }
+    }
+  </div>
+</div>
+
+<!-- 写入口全关的原因（US-029 AC#20）：只读实例，或授权快照还没取到 -->
+@if (writeBlockedMessage(); as message) {
+  <div class="alert alert-info rounded-none px-4 py-2 text-sm" data-testid="entity-write-blocked" role="status">
+    {{ message }}
+  </div>
+}
+
+@if (reorderError(); as error) {
+  <div class="alert alert-error alert-soft mx-4 mt-2 py-2 text-sm" role="alert">
+    {{ t('text.10bbe3c44d', { p0: error }) }}
+  </div>
+}
+
+<!-- 删除被存储层拒绝 -->
+@if (deleteError(); as error) {
+  <div class="alert alert-error alert-soft mx-4 mt-2 py-2 text-sm" data-testid="delete-error" role="alert">
+    {{ t('text.9619d77cba', { p0: error }) }}
+  </div>
+}
+
+<!-- 表格主体 -->
+<div class="min-h-0 flex-1">
+  @if (isBrowser) {
+    @for (key of [namespace() + ':' + name() + ':' + viewState().groupBy]; track key) {
+      <rx-query-table
+        [columns]="tableColumns()"
+        [filteredCount]="filteredCount()"
+        [loading]="isInitialLoading()"
+        [loadingMore]="isLoadingMore()"
+        [loadMore]="loadMore()"
+        [queryActive]="isQueryActive()"
+        [records]="tableRecords()"
+        [rowDragEnabled]="rowDragEnabled()"
+        [tableOptions]="listTableOptions()"
+        (batchUpdated)="onBatchUpdated($event)"
+        (cellChanged)="onCellChanged($event)"
+        (iconClicked)="onIconClicked($event)"
+        (rowDeleted)="onRowDeleted($event)"
+        (rowMoved)="onRowMoved($event)"
+        (sortClicked)="onSortClicked($event)"
+      >
+        <div class="flex flex-col items-center gap-1 py-10" data-testid="entity-empty-state" emptyState>
+          <span class="text-base-content/40 text-sm">{{ t('common.noData') }}</span>
+          @if (!isSelectMode() && !isCreateBlocked()) {
+            <span class="text-base-content/40 text-sm">{{ t('text.0d4d0cde26', { p0: displayName() }) }}</span>
+          }
+        </div>
+      </rx-query-table>
+    }
+  }
+</div>
+
+<!-- Select mode footer -->
+@if (isSelectMode()) {
+  <div class="border-base-300 flex shrink-0 items-center justify-between border-t px-4 py-3">
+    @if (selectedCount() > 0) {
+      <span class="text-base-content/70 text-sm">{{ t('text.dfd3db5fee', { p0: selectedCount() }) }}</span>
+    } @else {
+      <span class="text-base-content/40 text-sm">{{ t('text.f2baa39ff0', { p0: displayName() }) }}</span>
+    }
+    <div class="flex gap-2">
+      <button class="btn btn-sm" (action)="cancelSelection()" type="button" uiButton>{{ t('common.cancel') }}</button>
+      <button
+        class="btn btn-primary btn-sm"
+        [disabled]="selectedCount() === 0"
+        (action)="confirmSelection()"
+        type="button"
+        uiButton
+      >
+        {{ t('text.72dde8dfef') }}
+      </button>
+    </div>
+  </div>
+}
+
+<!-- 行级播报（删除成功），读屏收到、不占视觉 -->
+<div class="sr-only" data-testid="entity-row-announcement" role="status">{{ rowAnnouncement() }}</div>
+
+<!-- M2M Selection Dialog Template -->
+<ng-container [open]="deleting()" (openChange)="!$event && cancelDelete()" uiAlertDialog>
+  <div class="fixed inset-0 bg-black/40" uiAlertDialogBackdrop></div>
+  <div
+    class="entity-delete-confirm-dialog border-base-300 bg-base-100 rounded-box fixed top-1/2 left-1/2 w-[min(420px,calc(100vw-1rem))] -translate-x-1/2 -translate-y-1/2 border p-4 shadow-xl"
+    *uiAlertDialogContent="{ initialFocus: '[data-delete-cancel]' }"
+  >
+    <h2 class="mb-2 font-semibold" uiAlertDialogTitle>{{ t('text.fe43bc43c2') }}</h2>
+    <p class="text-sm" uiAlertDialogDescription>{{ t('text.2ec52fff03', { p0: displayName() }) }}</p>
+    <div class="flex justify-end gap-2 pt-3">
+      <button class="btn btn-sm" (action)="cancelDelete()" data-delete-cancel type="button" uiButton>
+        {{ t('common.cancel') }}
+      </button>
+      <button
+        class="btn btn-error btn-sm"
+        (action)="confirmDelete()"
+        data-testid="delete-confirm-submit"
+        type="button"
+        uiButton
+      >
+        {{ t('common.delete') }}
+      </button>
+    </div>
+  </div>
+</ng-container>
+
+<ng-template #m2mSelectTpl>
+  <rx-entity-dialog [title]="t('text.7a8a11ead5') + displayName()" (closeRequested)="m2mCancelSelection()">
+    <rx-entity-list
+      [alreadyLinkedIds]="m2mAlreadyLinkedIds()"
+      [mode]="'select'"
+      [name]="name()"
+      [namespace]="namespace()"
+      (selectionCancelled)="m2mCancelSelection()"
+      (selectionConfirmed)="onM2mSelectionConfirmed($event)"
+    />
+  </rx-entity-dialog>
+</ng-template>

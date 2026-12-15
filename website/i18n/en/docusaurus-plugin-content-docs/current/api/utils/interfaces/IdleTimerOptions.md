@@ -1,8 +1,8 @@
 # IdleTimerOptions
 
-Defined in: [packages/utils/src/@browser/IdleTimer.ts:24](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/IdleTimer.ts#L24)
+Defined in: [utils/src/@browser/IdleTimer.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L24)
 
-Constructor parameters of [IdleTimer](../classes/IdleTimer.md).
+[IdleTimer](/api/utils/classes/IdleTimer.md) 的构造参数。
 
 ## Properties
 
@@ -12,11 +12,11 @@ Constructor parameters of [IdleTimer](../classes/IdleTimer.md).
 timeout?: number;
 ```
 
-Defined in: [packages/utils/src/@browser/IdleTimer.ts:32](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/IdleTimer.ts#L32)
+Defined in: [utils/src/@browser/IdleTimer.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L32)
 
-The number of milliseconds without user interaction after which the timer is considered idle.
+多少毫秒内没有用户交互就算空闲。
 
-Must be a **non-negative safe integer**; `0` is valid and means idle is determined at the next macro task.
+必须是**非负安全整数**；`0` 是合法值，表示下一个宏任务即判定为空闲。
 
 #### Default
 

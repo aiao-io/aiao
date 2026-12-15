@@ -1,14 +1,14 @@
 # Vue usage
 
-`@aiao/rxdb-model-vue` provides the entity list, detail, form, dialog, table, and query builder Vue 3 components. Naming and behavior are functionally equivalent to the Angular / React sides.
+`@aiao/rx-model-vue` provides the entity list, detail, form, dialog, table, and query builder Vue 3 components. Naming and behavior are functionally equivalent to the Angular / React sides.
 
 ## Install and integrate
 
 ```bash npm2yarn
-npm install @aiao/rxdb @aiao/rxdb-model @aiao/rxdb-model-vue
+npm install @aiao/rx @aiao/rx-model @aiao/rx-model-vue
 ```
 
-Components read the database through `@aiao/rxdb-vue`; an ancestor component must provide the instance with `provideRxDB()` first (see [Vue integration](/frameworks/vue.md)). Pages themselves do not need to call `injectRxDB()`: it only reads the injected instance and performs no initialization.
+Components read the database through `@aiao/rx-vue`; an ancestor component must provide the instance with `provideAiaoRx()` first (see [Vue integration](/frameworks/vue.md)). Pages themselves do not need to call `injectAiaoRx()`: it only reads the injected instance and performs no initialization.
 
 ## Entity list
 
@@ -16,7 +16,7 @@ Components read the database through `@aiao/rxdb-vue`; an ancestor component mus
 
 ```vue
 <script lang="ts" setup>
-import { EntityList } from '@aiao/rxdb-model-vue';
+import { EntityList } from '@aiao/rx-model-vue';
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 
@@ -43,7 +43,7 @@ Main props: `namespace` / `name` (entity locator, required), `fixed-query` (fixe
 
 ```vue
 <script lang="ts" setup>
-import { EntityDetail, type EntityFormData } from '@aiao/rxdb-model-vue';
+import { EntityDetail, type EntityFormData } from '@aiao/rx-model-vue';
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -83,7 +83,7 @@ While the edit target is loading (database or instance not ready), the form's in
 
 ```vue
 <script lang="ts" setup>
-import { EntityForm, type EntityFormData, type FormFieldConfig } from '@aiao/rxdb-model-vue';
+import { EntityForm, type EntityFormData, type FormFieldConfig } from '@aiao/rx-model-vue';
 import { ref } from 'vue';
 
 const fields = ref<FormFieldConfig[]>([]); // Usually produced by buildFormFields(metadata, mode)
@@ -121,13 +121,13 @@ Props: `fields` (`FormFieldConfig[]`), `data` (`EntityFormData`), `mode` (defaul
 
 ```vue
 <script lang="ts" setup>
-import { QueryBuilder, type FieldMetadata, type RxDBQueryOutput, type ValidationResult } from '@aiao/rxdb-model-vue';
+import { QueryBuilder, type FieldMetadata, type AiaoRxQueryOutput, type ValidationResult } from '@aiao/rx-model-vue';
 import { ref } from 'vue';
 
 const fields = ref<FieldMetadata[]>([]);
 const initialQuery = ref({ combinator: 'and' as const, rules: [] });
 
-function onQueryChange(query: RxDBQueryOutput<Record<string, unknown>>): void {
+function onQueryChange(query: AiaoRxQueryOutput<Record<string, unknown>>): void {
   console.log(query);
 }
 
@@ -149,7 +149,7 @@ function onValidationChange(result: ValidationResult): void {
 
 Main props: `fields` (field list, takes precedence over `schema`), `schema` (schema information), `initial-query` (can refill an existing query), `max-depth` (maximum nesting depth, defaults to `5`), `height` (maximum content height, defaults to `'80vh'`), `enable-drag` / `enable-collapse`; events `query-change` / `validation-change`.
 
-The type parameter of `RxDBQueryOutput<T>` is required: `T` is the queried entity type and constrains the `field` in rules; the Vue component's events always emit as `Record<string, unknown>`.
+The type parameter of `AiaoRxQueryOutput<T>` is required: `T` is the queried entity type and constrains the `field` in rules; the Vue component's events always emit as `Record<string, unknown>`.
 
 On mount, `queryChange` / `validationChange` each emit the current value once (the loaded `initialQuery` and its validation result, or an empty query when none was passed), then again on edits.
 

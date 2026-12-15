@@ -36,18 +36,18 @@ evidence: ./US-319-evidence.md
 
 ## 验收标准
 
-| #   | 前置条件                                 | 操作                                             | 预期结果                                                                                                            | 状态 |
-| --- | ---------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | 空分支                                   | 导入一段远端提交链                               | 提交 ID、父链、作者、消息与指纹和输入一致；业务表等于链末提交的数据；工作树保持 clean                               | ✅   |
-| 2   | 分支头为 X，工作树 clean                 | 导入以 X 为父的提交                              | 分支头快进，`listCommits()` 的顺序与父链一致                                                                        | ✅   |
-| 3   | 工作树有未提交改动，或链首的父不是当前头 | 导入                                             | 拒绝，且不写入任何提交或业务数据                                                                                    | ✅   |
-| 4   | 某个提交的指纹与内容不符                 | 导入                                             | 整批拒绝，不写入                                                                                                    | ✅   |
-| 5   | 同一批提交再次导入                       | 导入                                             | 幂等：不重复建提交、业务表不变；同 ID 不同内容拒绝                                                                  | ✅   |
-| 6   | 有两个父的合并提交                       | 导入                                             | 以合并种类写入，第一父为当前头；`listCommits()`、`restore()` 与分支对比都能正确遍历                                 | ✅   |
-| 7   | 导入完成后本地继续编辑                   | `commit()`                                       | 新提交以导入的头为父；`commitChanges()` 只含本地变化，作者为本次提交者                                              | ✅   |
-| 8   | 六个支持 working-tree 的适配器           | 运行导入一致性套件                               | 结果一致                                                                                                            | ✅   |
-| 9   | 三端绑定                                 | 经 `useWorkingTree` 调用导入                     | 三端 API 对称，类型与行为一致                                                                                       | ✅   |
-| 10  | 使用方服务端（含 Deno Edge Function）    | 只导入 `@aiao/rxdb-plugin-working-tree/exchange` | 拿到与 `importCommits()` 同一份的批次形状校验、单元与提交指纹函数及严格的 JSON 编解码；不加载实体类、不安装捕获钩子 | ✅   |
+| #   | 前置条件                                 | 操作                                           | 预期结果                                                                                                            | 状态 |
+| --- | ---------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---- |
+| 1   | 空分支                                   | 导入一段远端提交链                             | 提交 ID、父链、作者、消息与指纹和输入一致；业务表等于链末提交的数据；工作树保持 clean                               | ✅   |
+| 2   | 分支头为 X，工作树 clean                 | 导入以 X 为父的提交                            | 分支头快进，`listCommits()` 的顺序与父链一致                                                                        | ✅   |
+| 3   | 工作树有未提交改动，或链首的父不是当前头 | 导入                                           | 拒绝，且不写入任何提交或业务数据                                                                                    | ✅   |
+| 4   | 某个提交的指纹与内容不符                 | 导入                                           | 整批拒绝，不写入                                                                                                    | ✅   |
+| 5   | 同一批提交再次导入                       | 导入                                           | 幂等：不重复建提交、业务表不变；同 ID 不同内容拒绝                                                                  | ✅   |
+| 6   | 有两个父的合并提交                       | 导入                                           | 以合并种类写入，第一父为当前头；`listCommits()`、`restore()` 与分支对比都能正确遍历                                 | ✅   |
+| 7   | 导入完成后本地继续编辑                   | `commit()`                                     | 新提交以导入的头为父；`commitChanges()` 只含本地变化，作者为本次提交者                                              | ✅   |
+| 8   | 六个支持 working-tree 的适配器           | 运行导入一致性套件                             | 结果一致                                                                                                            | ✅   |
+| 9   | 三端绑定                                 | 经 `useWorkingTree` 调用导入                   | 三端 API 对称，类型与行为一致                                                                                       | ✅   |
+| 10  | 使用方服务端（含 Deno Edge Function）    | 只导入 `@aiao/rx-plugin-working-tree/exchange` | 拿到与 `importCommits()` 同一份的批次形状校验、单元与提交指纹函数及严格的 JSON 编解码；不加载实体类、不安装捕获钩子 | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
@@ -55,8 +55,8 @@ evidence: ./US-319-evidence.md
 
 - AC#1～#7：一致性套件 `src/working-tree/testing/worktree.suite.ts` 的「导入远端提交（US-319）」一节——空分支导入整条链（提交身份与指纹逐字相同）、从当前头延续并快进、脏工作树与链首父不对时零写入、指纹不符整批拒绝、重复导入为 no-op 且同 ID 不同内容被拒、合并提交入库后 `listCommits()` / `restore()` / 提交视图 / 从提交建分支 / 分支对比与切分支都走对、导入后本地提交以导入的头为父；另有前像核对（服务端增量与本机业务行对不上时整批 `precondition_mismatch`、零写入）。
 - AC#8：同一份套件由六个适配器（electron / pglite / sqlite-wasm / sqlite / sqliteai / wa-sqlite）各自的 `src/__tests__/worktree-conformance.spec.ts` 调用，复验命令为 `pnpm nx test <适配器> -- --run --coverage.enabled=false src/__tests__/worktree-conformance.spec.ts`。
-- 单测：`import-commits.spec.ts`、`import-precondition.spec.ts`、`commit-graph-merge.spec.ts`、`facade-import-export.spec.ts`、`fingerprint-normalization-doc.spec.ts`（按文档手拼规范串逐字核对指纹），由 `pnpm nx test rxdb-plugin-working-tree` 复验，含覆盖率阈值。
-- AC#9：三端 `useWorkingTree()` 对称新增 `importCommits` / `exportCommits` 与对应状态，由 `rxdb-plugin-working-tree-{angular,react,vue}` 的绑定测试覆盖。
+- 单测：`import-commits.spec.ts`、`import-precondition.spec.ts`、`commit-graph-merge.spec.ts`、`facade-import-export.spec.ts`、`fingerprint-normalization-doc.spec.ts`（按文档手拼规范串逐字核对指纹），由 `pnpm nx test rx-plugin-working-tree` 复验，含覆盖率阈值。
+- AC#9：三端 `useWorkingTree()` 对称新增 `importCommits` / `exportCommits` 与对应状态，由 `rx-plugin-working-tree-{angular,react,vue}` 的绑定测试覆盖。
 - AC#10：子路径 `./exchange` 导出 `checkCommitExchangeBatch`（`importCommits()` 判 `invalid_batch` 用的就是它）、`computeChangeUnitFingerprint` / `computeCommitContentFingerprint` / `computeCommitExchangeRecordFingerprint`、`parseCommitExchangeRecord` / `serializeCommitExchangeRecord`；`exchange-entry.spec.ts` 核对文档两个示例哈希逐字相同，`exchange-entry-isolation.spec.ts` 用资源计时证明只加载入口与三个纯模块（往入口加一条非纯导出的变异使其变红）；`pnpm audit:build-entries` 守护子路径入口。dist 在 Node 与 Deno 下复算示例哈希一致是手工核对，没有自动化入口。
 - 受信写登记表 #17（`import-command.ts · applyImportedCommit`，意图 `remote_commit_import`）与 epic-006 登记表、写入口矩阵同步，由 `pnpm audit:callsite-drift` 守护；文档代码块由 `pnpm nx run website:check-doc-code` 校验，界面路径由 React working-tree e2e 覆盖。
 
@@ -64,15 +64,15 @@ evidence: ./US-319-evidence.md
 
 - 导入之外的路径不变：本地 `commit()` 的提交 ID 在本地生成、父提交只取当前 HEAD、不伪造远端作者；`BranchMaterializationSource` 的物化只写一个无父的 `branch_baseline`、不带提交历史；远端同步拉下的变化仍以 `remote_sync` 来源进工作树。带提交身份的远端历史只经 `importCommits()` 进入。
 - 受信写意图 `remote_commit_import` 按 epic-006「受信调用点登记表」登记为 #17，意图枚举与漂移用例随之更新。
-- 首个使用方 [ADMIN-US-221](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-221-task-drafts-on-working-tree.md) 的服务端提交协议已对齐 `CommitChangeSet` 形状（ADMIN-US-218 切片 C），提交 ID 同为 UUIDv7、指纹同为 SHA-256。
+- 首个使用方 [ADMIN-US-221](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-221-task-drafts-on-working-tree.md) 的服务端提交协议已对齐 `CommitChangeSet` 形状（ADMIN-US-218 切片 C），提交 ID 同为 UUIDv7、指纹同为 SHA-256。
 
 ## 实现文件
 
-- 导入与导出：`packages/rxdb-plugin-working-tree/src/working-tree/import-command.ts`、`import-batch.ts`、`import-precondition.ts`、`database-versioned-domain.ts`，`src/commit/commit-exchange.ts`、`commit-ancestry.ts`；门面 `working-tree-facade.ts` 的 `importCommits()` / `exportCommits()`。
+- 导入与导出：`packages/rx-plugin-working-tree/src/working-tree/import-command.ts`、`import-batch.ts`、`import-precondition.ts`、`database-versioned-domain.ts`，`src/commit/commit-exchange.ts`、`commit-ancestry.ts`；门面 `working-tree-facade.ts` 的 `importCommits()` / `exportCommits()`。
 - 多父遍历：`src/commit/list-commits.ts`（合并图上子先于父的拓扑序）、`restore-precheck.ts` 与 `checkout/worktree-commit-view.ts`（沿第一父链，侧枝目标返回 `side_branch_target`）。
-- 受信写：`packages/rxdb/src/trusted-write/trusted-write-intent.ts`（`remote_commit_import`，登记表 #17）。
-- 三端绑定：`packages/rxdb-plugin-working-tree-{angular,react,vue}/src/use-working-tree.ts`。
-- 文档：插件 README 与 `website/docs/plugins/rxdb-plugin-working-tree/README.md`（导入 API、被拒成因、指纹规范化规则与示例哈希、与通用实体同步不能共用）、`CHANGELOG.md`。
+- 受信写：`packages/rx/src/trusted-write/trusted-write-intent.ts`（`remote_commit_import`，登记表 #17）。
+- 三端绑定：`packages/rx-plugin-working-tree-{angular,react,vue}/src/use-working-tree.ts`。
+- 文档：插件 README 与 `website/docs/plugins/rx-plugin-working-tree/README.md`（导入 API、被拒成因、指纹规范化规则与示例哈希、与通用实体同步不能共用）、`CHANGELOG.md`。
 
 ## 已知边界与遗留风险
 
@@ -86,4 +86,4 @@ evidence: ./US-319-evidence.md
 
 - [epic-014](../../epics/epic-014-commit-graph-remote-exchange.md)
 - [epic-006](../../epics/epic-006-working-tree-commits.md)
-- [Admin 协作后端收敛实施计划](../../../rxdb-admin-template/requirements/plans/collaboration-convergence-tasks.md)
+- [Admin 协作后端收敛实施计划](../../../rx-admin-template/requirements/plans/collaboration-convergence-tasks.md)

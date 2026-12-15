@@ -22,7 +22,7 @@ This is more concise than declaring a separate single-field `indexes` entry.
 ## Composite indexes
 
 ```ts
-import { Entity, EntityBase, PropertyType } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType } from '@aiao/rx';
 
 @Entity({
   name: 'Order',

@@ -1,5 +1,5 @@
-import type { RxDB } from '@aiao/rxdb';
-import { Todo } from '@aiao/rxdb-test/entities';
+import type { AiaoRx } from '@aiao/rx';
+import { Todo } from '@aiao/rx-test/entities';
 import { firstValueFrom } from 'rxjs';
 import { getExpectation } from '../analysis/benchmark-rating';
 import type { BenchmarkResult, ScenarioRunOptions } from '../constants';
@@ -21,22 +21,22 @@ const SERIAL_PARALLEL_OPS = 10; // 串行/并发对比的操作数
 const ALL_TODOS_QUERY = { where: { combinator: 'and' as const, rules: [] } };
 
 /** 构建单个混合负载操作：前 readOpCount 个为读，其余为写（抽出以避免回调内多层嵌套） */
-function buildMixedOperation(rxdb: RxDB, batch: number, index: number, readOpCount: number): Promise<unknown> {
+function buildMixedOperation(rx: AiaoRx, batch: number, index: number, readOpCount: number): Promise<unknown> {
   if (index < readOpCount) {
     return firstValueFrom(Todo.findAll(ALL_TODOS_QUERY));
   }
   const todo = new Todo();
   todo.title = `mixed-load-write-${batch}-${index}`;
-  return rxdb.entityManager.save(todo);
+  return rx.entityManager.save(todo);
 }
 
 /**
  * 运行并发测试
- * @param rxdb - RxDB 实例
+ * @param rx - AiaoRx 实例
  * @param options - 结果回调与翻译函数
  * @returns 基准测试结果数组
  */
-export async function runConcurrencyTests(rxdb: RxDB, options: ScenarioRunOptions): Promise<BenchmarkResult[]> {
+export async function runConcurrencyTests(rx: AiaoRx, options: ScenarioRunOptions): Promise<BenchmarkResult[]> {
   const { t } = options;
   const results: BenchmarkResult[] = [];
   const push = (result: BenchmarkResult) => {
@@ -46,7 +46,7 @@ export async function runConcurrencyTests(rxdb: RxDB, options: ScenarioRunOption
 
   // Prepare some data for read operations
   const initialTodos = generateTodos(100, 'concurrency-initial');
-  await rxdb.entityManager.saveMany(initialTodos);
+  await rx.entityManager.saveMany(initialTodos);
 
   // Test 1: Concurrent writes (sampled, P50)
   for (const concurrency of CONCURRENCY_LEVELS) {
@@ -58,7 +58,7 @@ export async function runConcurrencyTests(rxdb: RxDB, options: ScenarioRunOption
         const operations = Array.from({ length: concurrency }, (_, i) => {
           const todo = new Todo();
           todo.title = `concurrent-write-${concurrency}-${batch}-${i}`;
-          return rxdb.entityManager.save(todo);
+          return rx.entityManager.save(todo);
         });
         await Promise.all(operations);
       },
@@ -91,7 +91,7 @@ export async function runConcurrencyTests(rxdb: RxDB, options: ScenarioRunOption
     async () => {
       const batch = mixedBatch++;
       const operations = Array.from({ length: MIXED_LOAD_OPERATIONS }, (_, i) =>
-        buildMixedOperation(rxdb, batch, i, readOpCount)
+        buildMixedOperation(rx, batch, i, readOpCount)
       );
       await Promise.all(operations);
     },
@@ -124,7 +124,7 @@ export async function runConcurrencyTests(rxdb: RxDB, options: ScenarioRunOption
       for (let i = 0; i < SERIAL_PARALLEL_OPS; i++) {
         const todo = new Todo();
         todo.title = `serial-${batch}-${i}`;
-        await rxdb.entityManager.save(todo);
+        await rx.entityManager.save(todo);
       }
     },
     SAMPLE_COUNT,
@@ -139,7 +139,7 @@ export async function runConcurrencyTests(rxdb: RxDB, options: ScenarioRunOption
       const operations = Array.from({ length: SERIAL_PARALLEL_OPS }, (_, i) => {
         const todo = new Todo();
         todo.title = `parallel-${batch}-${i}`;
-        return rxdb.entityManager.save(todo);
+        return rx.entityManager.save(todo);
       });
       await Promise.all(operations);
     },

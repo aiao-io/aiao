@@ -25,39 +25,44 @@ const HTML_ENTITY_DECODE_MAP = {
 };
 
 const apiPackageDescriptions = {
-  rxdb: '核心 Local-first 数据库、实体模型与查询能力',
-  'rxdb-adapter-pglite': '浏览器内 PGlite 适配器',
-  'rxdb-adapter-wa-sqlite': '浏览器内 SQLite 适配器',
-  'rxdb-adapter-supabase': 'Supabase 同步适配器',
-  'rxdb-adapter-sqlite': '官方 SQLite WASM 适配器',
-  'rxdb-adapter-sqlite-core': 'SQLite 适配器共享内核',
-  'rxdb-adapter-sqlite-wasm': 'sqlite-wasm 适配器（支持 FTS5 搜索）',
-  'rxdb-adapter-sqliteai': 'sqliteai 运行时适配器',
-  'rxdb-adapter-encrypted': '透明加密适配器封装',
-  'rxdb-angular': 'Angular 集成层',
-  'rxdb-react': 'React 集成层',
-  'rxdb-vue': 'Vue 集成层',
-  'rxdb-plugin-graph': '图结构实体与查询插件',
-  'rxdb-plugin-workspace': '工作区与协作相关插件能力',
-  'rxdb-plugin-storage': '存储管理与配额插件',
-  'rxdb-plugin-replay': '基于 rrweb 的会话录制与回放插件（commit 标记、恢复到提交）',
-  'rxdb-plugin-replay-angular': '回放插件 Angular 组件（ao-replayer）',
-  'rxdb-plugin-replay-react': '回放插件 React 组件（Replayer）',
-  'rxdb-plugin-replay-vue': '回放插件 Vue 组件（Replayer）',
-  'rxdb-plugin-search': '基于 FTS5 的响应式全文检索插件',
-  'rxdb-plugin-search-angular': '搜索插件 Angular 集成（injectSearch）',
-  'rxdb-plugin-search-react': '搜索插件 React 集成（useSearch）',
-  'rxdb-plugin-search-vue': '搜索插件 Vue 集成（useSearch）',
-  'rxdb-plugin-tree': '树形结构实体、仓储与增量 merge 插件',
-  'rxdb-plugin-tree-angular': '树插件 Angular 集成（四个树查询函数）',
-  'rxdb-plugin-tree-react': '树插件 React 集成（四个树查询 hook）',
-  'rxdb-plugin-tree-vue': '树插件 Vue 集成（四个树查询 composable）',
+  rx: '核心 Local-first 数据库、实体模型与查询能力',
+  'rx-model': '元数据驱动的实体模型层',
+  'rx-model-angular': '实体模型 Angular 组件层',
+  'rx-model-react': '实体模型 React 组件层',
+  'rx-model-vue': '实体模型 Vue 组件层',
+  'rx-test': '共享测试套件与夹具',
+  'rx-client-generator': '模型驱动客户端代码生成器',
+  'rx-angular': 'Angular 集成层',
+  'rx-react': 'React 集成层',
+  'rx-vue': 'Vue 集成层',
+  'rx-adapter-pglite': '浏览器内 PGlite 适配器',
+  'rx-adapter-wa-sqlite': '浏览器内 SQLite 适配器',
+  'rx-adapter-supabase': 'Supabase 同步适配器',
+  'rx-adapter-sqlite': '官方 SQLite WASM 适配器',
+  'rx-adapter-sqlite-core': 'SQLite 适配器共享内核',
+  'rx-adapter-sqlite-wasm': 'sqlite-wasm 适配器（支持 FTS5 搜索）',
+  'rx-adapter-sqliteai': 'sqliteai 运行时适配器',
+  'rx-adapter-encrypted': '透明加密适配器封装',
+  'rx-plugin-graph': '图结构实体与查询插件',
+  'rx-plugin-workspace': '工作区与协作相关插件能力',
+  'rx-plugin-storage': '存储管理与配额插件',
+  'rx-plugin-replay': '基于 rrweb 的会话录制与回放插件（commit 标记、恢复到提交）',
+  'rx-plugin-replay-angular': '回放插件 Angular 组件（ao-replayer）',
+  'rx-plugin-replay-react': '回放插件 React 组件（Replayer）',
+  'rx-plugin-replay-vue': '回放插件 Vue 组件（Replayer）',
+  'rx-plugin-search': '基于 FTS5 的响应式全文检索插件',
+  'rx-plugin-search-angular': '搜索插件 Angular 集成（injectSearch）',
+  'rx-plugin-search-react': '搜索插件 React 集成（useSearch）',
+  'rx-plugin-search-vue': '搜索插件 Vue 集成（useSearch）',
+  'rx-plugin-tree': '树形结构实体、仓储与增量 merge 插件',
+  'rx-plugin-tree-angular': '树插件 Angular 集成（四个树查询函数）',
+  'rx-plugin-tree-react': '树插件 React 集成（四个树查询 hook）',
+  'rx-plugin-tree-vue': '树插件 Vue 集成（四个树查询 composable）',
   'code-editor': '框架无关的代码编辑器核心',
   'code-editor-angular': '代码编辑器 Angular 集成',
   'code-editor-react': '代码编辑器 React 集成',
   'code-editor-vue': '代码编辑器 Vue 集成',
-  'rxdb-client-generator': '模型驱动客户端代码生成器',
-  'rxdb-devtools': '开发者调试工具',
+  'rx-devtools': '开发者调试工具',
   utils: '浏览器能力检测与通用工具'
 };
 
@@ -69,7 +74,7 @@ function escapeRegExp(value) {
  * 把「typedoc 当 media 复制的包目录链接」重写为扁平化后的兄弟包页链接。
  *
  * @remarks
- * 源 README 里指向兄弟包目录的相对链接（如 `../rxdb-plugin-history`）会被
+ * 源 README 里指向兄弟包目录的相对链接（如 `../rx-plugin-history`）会被
  * typedoc-plugin-markdown 当作 media 处理：把目标目录整包复制进 `docs/api/_media/`，
  * href 改成 `../_media/<name>`。扁平化后从包 README 页解析这个 href 会落到
  * `/docs/_media/`（少一层），Docusaurus 判为坏链。而兄弟包在 `docs/api/<name>`
@@ -149,7 +154,7 @@ export function rewriteMediaFileLinks(content) {
  * @remarks
  * Docusaurus 对相对链接只按源文件所在目录解析（markdownLinks 的 `resolveMarkdownLinkPathname`），
  * 不做跨语言树回退；en 构建把 zh 的 api 文档当回退内容编译时，回退文件里的相对链接
- * （包内 `type-aliases/X.md`、跨包 `../../rxdb/…`）在 en 树里解析不到目标页，被判为坏链。
+ * （包内 `type-aliases/X.md`、跨包 `../../rx/…`）在 en 树里解析不到目标页，被判为坏链。
  * 绝对路径从 contentPaths（en 树 → zh 树）逐树查找，两种语言的构建都能命中——
  * 与 `MEDIA_FILE_LINK_MAP` 把 history-sync-plugins 改成绝对路径是同一个机制。
  *
@@ -164,6 +169,75 @@ export function rewriteRelativeApiLinks(content, relFilePath) {
     const resolved = posix.normalize(posix.join(dir, target));
     return `](/${posix.join('api', resolved)}${fragment})`;
   });
+}
+
+/**
+ * 修复 `_media` 内复制的站点文档之间的互链。
+ *
+ * @remarks
+ * typedoc 把 README 链接到的站点文档（migration 指南等）复制进 `docs/api/_media/`，
+ * 但复制是平铺的、只复制被直连的那几个文件，源文档里指向兄弟文档的相对链接复制后
+ * 仍按相对位置解析，落到不存在的 `/api/_media/<name>.md` 或 `/api/<name>.md`，构建
+ * 判坏链。这里按每个 media 文件在 `website/docs` 里的原件位置把这类链接解析回真实
+ * 站点页；解析不到目标的降级为纯文本（与 `MEDIA_FILE_LINK_MAP` 的先例一致）。
+ *
+ * @param apiDir `docs/api/` 目录
+ * @param docsDir `website/docs/` 目录
+ */
+export async function fixMediaFileInternalLinks(apiDir, docsDir) {
+  const mediaDir = join(apiDir, '_media');
+  if (!existsSync(mediaDir)) return;
+
+  /** 递归收集 website/docs 下（api/ 除外）所有 .md 文件的相对路径。 */
+  async function collectDocs(dir, base) {
+    const out = [];
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (entry.name === 'api') continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...(await collectDocs(full, base)));
+      else if (/\.mdx?$/.test(entry.name)) out.push(relative(base, full).replaceAll('\\', '/'));
+    }
+    return out;
+  }
+  const docsFiles = await collectDocs(docsDir, docsDir);
+  const byBasename = new Map();
+  for (const path of docsFiles) {
+    const basename = posix.basename(path);
+    const list = byBasename.get(basename) ?? [];
+    list.push(path);
+    byBasename.set(basename, list);
+  }
+  /** 按 basename 找原件：唯一命中才可用，重名时无法判定归属。 */
+  const originOf = name => {
+    const list = byBasename.get(posix.basename(name));
+    return list?.length === 1 ? list[0] : null;
+  };
+
+  for (const entry of await readdir(mediaDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !/\.mdx?$/.test(entry.name)) continue;
+    const filePath = join(mediaDir, entry.name);
+    const origin = originOf(entry.name);
+    const content = await readFile(filePath, 'utf-8');
+
+    const fixed = content.replace(
+      /\[([^\]]+)\]\(\/(api\/(?:[^)\s#]+)\.mdx?)(#[^)\s]*)?\)/g,
+      (match, text, apiPath, fragment = '') => {
+        const rest = apiPath.replace(/^api\//, '');
+        const siteCandidate = rest.replace(/^_media\//, '');
+        if (origin) {
+          const resolved = posix.normalize(posix.join(posix.dirname(origin), siteCandidate));
+          if (docsFiles.includes(resolved)) return `[${text}](/${resolved}${fragment})`;
+        }
+        if (docsFiles.includes(siteCandidate)) return `[${text}](/${siteCandidate}${fragment})`;
+        return text;
+      }
+    );
+
+    if (fixed !== content) {
+      await writeFile(filePath, fixed, 'utf-8');
+      console.log(`  ✓ _media/${entry.name} 互链修复`);
+    }
+  }
 }
 
 async function postProcessRootDocs() {
@@ -285,6 +359,7 @@ async function flattenApiDocs() {
         .filter(name => !packageNames.includes(name))
     : [];
   await fixHtmlEntities(apiDir, packageNames, mediaPackageNames);
+  await fixMediaFileInternalLinks(apiDir, dirname(apiDir));
 
   console.log('✅ API 文档结构扁平化完成！');
 }
@@ -389,7 +464,7 @@ async function fixHtmlEntities(dirPath, packageNames, mediaPackageNames, relDir 
       // 匹配常见集合/异步类型，如 Observable<Map<string, string>>
       content = wrapGenericTypeLines(content, 'Observable|Promise|Map|Set|Array|Record');
 
-      // 修复类似 "Omit<RxDBChange, 'id'>[]" 这样的类型（如 Supabase 中的情况）
+      // 修复类似 "Omit<AiaoRxChange, 'id'>[]" 这样的类型（如 Supabase 中的情况）
       content = wrapGenericTypeLines(
         content,
         'Omit|Pick|Partial|Required|Readonly|Extract|Exclude|ReturnType|InstanceType'

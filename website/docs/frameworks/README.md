@@ -21,11 +21,11 @@
 
 ## 包对应关系
 
-| 框架    | 核心包               |
-| ------- | -------------------- |
-| Angular | `@aiao/rxdb-angular` |
-| React   | `@aiao/rxdb-react`   |
-| Vue     | `@aiao/rxdb-vue`     |
+| 框架    | 核心包             |
+| ------- | ------------------ |
+| Angular | `@aiao/rx-angular` |
+| React   | `@aiao/rx-react`   |
+| Vue     | `@aiao/rx-vue`     |
 
 ## 建议阅读顺序
 

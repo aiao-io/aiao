@@ -4,6 +4,6 @@
 type CodeEditorTheme = 'light' | 'dark';
 ```
 
-Defined in: code-editor/dist/index.d.ts:19
+Defined in: packages/code-editor/dist/index.d.ts:19
 
-CodeEditor theme type
+CodeEditor 主题类型

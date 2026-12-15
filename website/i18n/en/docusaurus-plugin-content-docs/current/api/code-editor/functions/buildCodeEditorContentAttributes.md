@@ -4,34 +4,39 @@
 function buildCodeEditorContentAttributes(state): Record<string, string>;
 ```
 
-Defined in: [accessibility.ts:61](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/accessibility.ts#L61)
+Defined in: [code-editor/src/accessibility.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/accessibility.ts#L61)
 
-Converts accessibility state into an attribute dictionary for `EditorView.contentAttributes`.
+把无障碍状态转换成 `EditorView.contentAttributes` 的属性字典。
 
 ## Parameters
 
-| Parameter | Type                                                                            | Description                     |
-| --------- | ------------------------------------------------------------------------------- | ------------------------------- |
-| `state`   | [`CodeEditorAccessibilityState`](../interfaces/CodeEditorAccessibilityState.md) | The current accessibility state |
+| Parameter | Type                                                                                          | Description      |
+| --------- | --------------------------------------------------------------------------------------------- | ---------------- |
+| `state`   | [`CodeEditorAccessibilityState`](/api/code-editor/interfaces/CodeEditorAccessibilityState.md) | 当前的无障碍状态 |
 
 ## Returns
 
 `Record`&lt;`string`, `string`&gt;
 
-Contains only attributes that **actually have values**; returns an empty object when nothing has a value
+只包含**确有取值**的属性；没有任何取值时返回空对象
 
 ## Remarks
 
-Empty strings never **produce an attribute**; they don't produce an empty attribute either: `aria-label=""` turns the textbox from "no accessible name" into "accessible name is an empty string", and some screen readers then stop falling back to `aria-labelledby` or surrounding text — accessibility gets worse.
+空串一律**不产出属性**，而不是产出一个空属性：`aria-label=""` 会让 textbox
+从「没有可访问名称」变成「可访问名称是空字符串」，某些屏幕阅读器就此不再回退到
+`aria-labelledby` 或周边文本，可访问性反而更差。
 
-`aria-disabled` only appears when disabled. Writing `aria-disabled="false"` is legal, but stacked with the `aria-readonly` CodeMirror writes itself it makes the "read-only" and "disabled" states harder to tell apart, so when not disabled it is simply omitted.
+`aria-disabled` 只在禁用时出现。写 `aria-disabled="false"` 是合法的，但它与
+CodeMirror 自己写出的 `aria-readonly` 叠在一起会让「只读」与「禁用」两种状态
+更难区分，因此未禁用时直接不写。
 
-The return value is a fresh object and can be handed straight to `EditorView.contentAttributes.of(...)`. CodeMirror diffs the previous attributes against the current ones and removes the excess itself.
+返回的是新对象，可以直接交给 `EditorView.contentAttributes.of(...)`。
+CodeMirror 会把上一次的属性与本次做差量，多余的属性由它负责移除。
 
 ## Example
 
 ```ts
-const attributes = buildCodeEditorContentAttributes({ disabled: true, label: 'Code input' });
-// `{ 'aria-disabled': 'true', 'aria-label': 'Code input' }`
+const attributes = buildCodeEditorContentAttributes({ disabled: true, label: '代码输入' });
+// `{ 'aria-disabled': 'true', 'aria-label': '代码输入' }`
 view.dispatch({ effects: a11yConf.reconfigure(EditorView.contentAttributes.of(attributes)) });
 ```

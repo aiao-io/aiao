@@ -19,11 +19,11 @@ tags: [collaboration, working-tree, import, history, admin]
 
 ## 立项
 
-[ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 10（不验证）。
+[ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 10（不验证）。
 
 ## Admin 踩到的症状
 
-首次进入空间必须下载主干的全部历史：导入不收浅父，一个版本也不能少。历史越长，首次载入越慢、离线可用之前要等得越久。[ADMIN-US-239](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-239-first-load-offline-import-local.md)（首次载入与离线）与 [ADMIN-US-248](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md)（空间规模与配额）都受它约束；5 万版本规模的实测归 ADMIN-US-248。
+首次进入空间必须下载主干的全部历史：导入不收浅父，一个版本也不能少。历史越长，首次载入越慢、离线可用之前要等得越久。[ADMIN-US-239](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-239-first-load-offline-import-local.md)（首次载入与离线）与 [ADMIN-US-248](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md)（空间规模与配额）都受它约束；5 万版本规模的实测归 ADMIN-US-248。
 
 ## 平台交付前 Admin 的做法
 
@@ -31,8 +31,8 @@ tags: [collaboration, working-tree, import, history, admin]
 
 ## 现状
 
-1. **导入整批拒绝缺父的批次。** [`importWorkingTreeCommits()`](../../../packages/rxdb-plugin-working-tree/src/working-tree/import-command.ts) 要求每个提交的父要么本库已有、要么在批次里排在前面，缺了返回 `missing_parent`；源码注释写明不收「浅」父，支持浅父要先给守卫一份「已知的浅边界」，那是一次规格变更，不在 [US-319](US-319-remote-commit-import.md) 里。
-2. **守卫把读不回来的父判成损坏。** [`assertCommitGraphIntact()`](../../../packages/rxdb-plugin-working-tree/src/commit/commit-graph-guard.ts) 把「可达父链指向一个读不回来的提交」判成损坏；收下浅父，下一次 `commit()` 会把这条分支闩成只读。
+1. **导入整批拒绝缺父的批次。** [`importWorkingTreeCommits()`](../../../packages/rx-plugin-working-tree/src/working-tree/import-command.ts) 要求每个提交的父要么本库已有、要么在批次里排在前面，缺了返回 `missing_parent`；源码注释写明不收「浅」父，支持浅父要先给守卫一份「已知的浅边界」，那是一次规格变更，不在 [US-319](US-319-remote-commit-import.md) 里。
+2. **守卫把读不回来的父判成损坏。** [`assertCommitGraphIntact()`](../../../packages/rx-plugin-working-tree/src/commit/commit-graph-guard.ts) 把「可达父链指向一个读不回来的提交」判成损坏；收下浅父，下一次 `commit()` 会把这条分支闩成只读。
 
 ## 范围边界
 
@@ -70,11 +70,11 @@ tags: [collaboration, working-tree, import, history, admin]
 
 ## 实现文件
 
-- `packages/rxdb-plugin-working-tree/src/working-tree/import-command.ts` — 登记浅边界
-- `packages/rxdb-plugin-working-tree/src/commit/commit-graph-guard.ts` — 守卫认得边界
-- `packages/rxdb-plugin-working-tree/src/commit/list-commits.ts` — 历史走到边界停下
+- `packages/rx-plugin-working-tree/src/working-tree/import-command.ts` — 登记浅边界
+- `packages/rx-plugin-working-tree/src/commit/commit-graph-guard.ts` — 守卫认得边界
+- `packages/rx-plugin-working-tree/src/commit/list-commits.ts` — 历史走到边界停下
 
 ## References
 
-- [ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 10
+- [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 10
 - [US-319 导入远端提交](US-319-remote-commit-import.md)

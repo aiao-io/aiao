@@ -4,11 +4,11 @@
 type CodeEditorLanguageErrorKind = 'not-found' | 'load-failed';
 ```
 
-Defined in: [language-error.ts:28](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/code-editor/src/language-error.ts#L28)
+Defined in: [code-editor/src/language-error.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/language-error.ts#L28)
 
-Category of a language failure.
+语言失败的类别。
 
-- `not-found`: the language name cannot be found in the candidate list — a **configuration error**; the host should fix its configuration.
-- `load-failed`: the language was found but `load()` rejected — usually a **network or chunk-loading problem**; the host may retry.
+- `not-found`：语言名在候选列表里查不到 —— 属**配置错误**，宿主应当修配置。
+- `load-failed`：语言查到了但 `load()` rejected —— 通常是**网络或分包问题**，宿主可以重试。
 
-Deliberately two categories: retrying the former is pointless, while retrying the latter usually recovers.
+刻意分成两类：前者重试没有意义，后者重试往往就能恢复。

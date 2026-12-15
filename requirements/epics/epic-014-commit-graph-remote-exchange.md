@@ -10,7 +10,7 @@ owner: jimmy
 
 ## 愿景
 
-让 working-tree 的本地提交图能与外部权威提交图交换：原样导入服务端下发的提交（保留 ID、父链、作者与内容指纹，含合并提交），并让 `discard()` / `restore()` 的结果直接体现在业务表里，使产品可以把「团队任务草稿」直接落在工作树上，而不必另写一套提交存储。首个使用方是 Admin 产品的 [ADMIN-US-221](../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-221-task-drafts-on-working-tree.md)。
+让 working-tree 的本地提交图能与外部权威提交图交换：原样导入服务端下发的提交（保留 ID、父链、作者与内容指纹，含合并提交），并让 `discard()` / `restore()` 的结果直接体现在业务表里，使产品可以把「团队任务草稿」直接落在工作树上，而不必另写一套提交存储。首个使用方是 Admin 产品的 [ADMIN-US-221](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-221-task-drafts-on-working-tree.md)。
 
 ## 为什么单列一个 Epic
 
@@ -20,7 +20,7 @@ owner: jimmy
 
 - [x] 导入远端提交并快进分支头，保留提交身份，支持多父合并提交（[US-319](../stories/collaboration/US-319-remote-commit-import.md)）。
 - [x] `discard()` / `restore()` 回写业务表，查询结果与工作树状态一致（[US-320](../stories/collaboration/US-320-discard-restore-projection.md)）。
-- [ ] 导入支持已知浅边界，首次载入不必下载全部历史（[US-329](../stories/collaboration/US-329-import-known-shallow-boundary.md)；Admin [ADMIN-US-226](../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 10）。
+- [ ] 导入支持已知浅边界，首次载入不必下载全部历史（[US-329](../stories/collaboration/US-329-import-known-shallow-boundary.md)；Admin [ADMIN-US-226](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 10）。
 
 ## 故事
 

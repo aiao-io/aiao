@@ -1,6 +1,6 @@
 # 操作列删除判定：`actionsColumn` 新增 `canDelete`
 
-`@aiao/rxdb-model` 的 `actionsColumn` 在第三位新增了**必填**参数 `canDelete`，原来第三位的查看文案顺延到第四位：
+`@aiao/rx-model` 的 `actionsColumn` 在第三位新增了**必填**参数 `canDelete`，原来第三位的查看文案顺延到第四位：
 
 ```typescript
 // 之前
@@ -27,7 +27,7 @@ actionsColumn(title: string, deleteLabel: string, canDelete: RecordDeletePredica
 按实体元数据派生，与 `EntityList` 内部的判定一致：
 
 ```typescript
-import { actionsColumn, deriveEntityCapabilities } from '@aiao/rxdb-model';
+import { actionsColumn, deriveEntityCapabilities } from '@aiao/rx-model';
 
 const { canDelete } = deriveEntityCapabilities(metadata);
 
@@ -40,13 +40,13 @@ actionsColumn('操作', '删除', () => canDelete, '查看');
 `delete` 声明为规则形式（`{ requires }`，US-029）的实体按行派生，与 `EntityList` 一致：
 
 ```typescript
-import { actionsColumn, deriveRowCapabilities } from '@aiao/rxdb-model';
+import { actionsColumn, deriveRowCapabilities } from '@aiao/rx-model';
 
-const context = { readOnly: rxdb.readOnly, grants: rxdb.grants.snapshot };
+const context = { readOnly: rx.readOnly, grants: rx.grants.snapshot };
 actionsColumn('操作', '删除', record => deriveRowCapabilities(metadata, record, context).canDelete, '查看');
 ```
 
-授权快照变化时（`rxdb.grants.snapshot$`）重建列。
+授权快照变化时（`rx.grants.snapshot$`）重建列。
 
 `canDelete` 逐行调用，确实需要按行区分时直接读记录：
 
@@ -57,7 +57,7 @@ actionsColumn('操作', '删除', record => record['locked'] !== true);
 想原样保留旧行为（只读行不可删），用公开的 `isReadonly`：
 
 ```typescript
-import { actionsColumn, isReadonly } from '@aiao/rxdb-model';
+import { actionsColumn, isReadonly } from '@aiao/rx-model';
 
 actionsColumn('操作', '删除', record => !isReadonly(record), '查看');
 ```

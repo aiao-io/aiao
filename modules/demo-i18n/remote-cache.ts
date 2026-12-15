@@ -1,4 +1,4 @@
-import type { MessageCatalog } from '@aiao/rxdb-i18n';
+import type { MessageCatalog } from '@aiao/rx-i18n';
 
 /** 远程缓存演示页的简体中文文案目录。 */
 export const remoteCacheZhMessages = {
@@ -8,7 +8,7 @@ export const remoteCacheZhMessages = {
   'page.remoteCache.description':
     'OPFS-first 缓存示例：首次联网下载 → 落盘 OPFS + StorageFileMeta → 后续命中本地不联网',
   'page.remoteCache.presets': '预设资源',
-  'page.remoteCache.presetsDescription': '点击按钮触发 `rxdb.storage.fetch(opfsPath, options)`。',
+  'page.remoteCache.presetsDescription': '点击按钮触发 `rx.storage.fetch(opfsPath, options)`。',
   'page.remoteCache.customUrl': '自定义 URL',
   'page.remoteCache.customDescription': '输入任意 CORS 友好的 URL 和 OPFS 路径。',
   'page.remoteCache.url': 'URL',
@@ -32,7 +32,7 @@ export const remoteCacheEnMessages = {
   'page.remoteCache.description':
     'OPFS-first cache demo: download online once → persist to OPFS + StorageFileMeta → serve locally afterward',
   'page.remoteCache.presets': 'Preset resources',
-  'page.remoteCache.presetsDescription': 'Click a button to call `rxdb.storage.fetch(opfsPath, options)`.',
+  'page.remoteCache.presetsDescription': 'Click a button to call `rx.storage.fetch(opfsPath, options)`.',
   'page.remoteCache.customUrl': 'Custom URL',
   'page.remoteCache.customDescription': 'Enter any CORS-friendly URL and an OPFS path.',
   'page.remoteCache.url': 'URL',

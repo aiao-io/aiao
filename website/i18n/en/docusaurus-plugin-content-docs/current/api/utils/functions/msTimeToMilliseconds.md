@@ -4,31 +4,35 @@
 function msTimeToMilliseconds(value): number;
 ```
 
-Defined in: [packages/utils/src/date/msTimeToMilliseconds.ts:79](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/date/msTimeToMilliseconds.ts#L79)
+Defined in: [utils/src/date/msTimeToMilliseconds.ts:112](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/date/msTimeToMilliseconds.ts#L112)
 
-Converts an ms time to milliseconds
+ms 时间转换为毫秒
 
 value https://github.com/vercel/ms
 
-The input accepts both an `MSTime` string and a number that is already milliseconds — `ms(200)` takes the **reverse formatting** branch and returns the string `'200ms'`, while this function's declared return type is number (UTL-005). Numbers are therefore returned as-is instead of being handed to `ms()`.
+入参同时接受 `MSTime` 字符串与已经是毫秒的 number ——
+`ms(200)` 走的是**反向格式化**分支，返回字符串 `'200ms'`，
+而本函数声明的返回类型是 number（UTL-005）。数字因此原样返回，不再交给 `ms()`。
 
-Strings are first validated against MS\_TIME\_PATTERN (the same definition as `isMSTime`): `ms()` returns `undefined` for unparseable strings (again inconsistent with the declared number) and throws its own `Error` for the empty string. Rejecting uniformly at the entry keeps the error type deterministic.
+字符串先按 MS\_TIME\_PATTERN（与 `isMSTime` 同一份定义）校验：
+`ms()` 对无法解析的字符串返回 `undefined`（同样与声明的 number 不符），
+对空串则抛自己的 `Error`。统一在入口拒绝，错误类型才是确定的。
 
 ## Parameters
 
-| Parameter | Type                                              | Description                         |
-| --------- | ------------------------------------------------- | ----------------------------------- |
-| `value`   | `number` \| [`MSTime`](../type-aliases/MSTime.md) | ms time string or millisecond count |
+| Parameter | Type                                                      | Description           |
+| --------- | --------------------------------------------------------- | --------------------- |
+| `value`   | `number` \| [`MSTime`](/api/utils/type-aliases/MSTime.md) | ms 时间字符串或毫秒数 |
 
 ## Returns
 
 `number`
 
-Milliseconds
+毫秒
 
 ## Throws
 
-When the value cannot be parsed as a finite millisecond count
+无法解析为有限毫秒数时
 
 ## Example
 

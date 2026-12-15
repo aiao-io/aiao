@@ -24,7 +24,7 @@ INVEST 检查清单:
 ## 作为/我想要/以便
 
 **作为** 使用 Aiao 构建 Electron 桌面应用的开发者
-**我想要** `rxdb-plugin-storage` 把文件内容写进应用数据目录里的原生文件，而不是 WebView 的 OPFS
+**我想要** `rx-plugin-storage` 把文件内容写进应用数据目录里的原生文件，而不是 WebView 的 OPFS
 **以便** 文件与桌面 SQLite 数据库（[US-207](../adapter/US-207-desktop-local-database.md)）落在同一个可备份、可迁移的目录里，拷贝应用数据目录即可完整带走 metadata 与文件本体
 
 ## 可行性结论
@@ -49,13 +49,13 @@ INVEST 检查清单:
 
 ### In Scope
 
-- 在 `rxdb-plugin-storage` 内抽出文件系统接缝：服务的文件访问经由可注入的后端，OPFS 是
+- 在 `rx-plugin-storage` 内抽出文件系统接缝：服务的文件访问经由可注入的后端，OPFS 是
   默认实现，桌面原生是第二个实现；采用窄接口，见技术笔记
 - Electron 主进程 host 把文件内容写进应用数据目录内的专用存储根，与 US-207 的
-  `rxdb-data` 同级；目录名纳入既有「不与 Chromium 在 userData 下自用的目录重名」名单断言
+  `rx-data` 同级；目录名纳入既有「不与 Chromium 在 userData 下自用的目录重名」名单断言
   （`desktop-sqlite-bridge.spec.ts`）
 - 文件消息作为桌面 host 协议内的新消息类型走既有 `request` / `subscribe` 通道，**不新增
-  preload 方法** —— US-207 的「`__aiaoRxdbDesktopHost__` 暴露面恰为 request / subscribe」
+  preload 方法** —— US-207 的「`__aiaoRxDesktopHost__` 暴露面恰为 request / subscribe」
   e2e 断言保持成立（口径限于该全局：preload 另暴露 demo 用的 `electron` 全局
   （platform / versions / runDemo），不属于桌面 host 桥，不在断言范围内）
 - host 侧对 renderer 传入路径二次校验（renderer 不可信）：名称模式校验沿用
@@ -64,17 +64,17 @@ INVEST 检查清单:
   防线主体是后者；逻辑名→物理名的编码方案见技术笔记
 - 大文件分帧流式传输，保持服务层现有「临时文件 → 提交 → 失败补偿」语义；host 侧写临时
   文件 + `rename` 原子替换
-- `RxdbFileStorage` 现有**全部**公开 API 在桌面后端可用，清单以 `RxdbFileStorage` 类的
+- `AiaoRxFileStorage` 现有**全部**公开 API 在桌面后端可用，清单以 `AiaoRxFileStorage` 类的
   公开方法面（TS 类型层）为准，**不手抄**（手抄极易漏掉 `createDirectory` /
   `getMeta` / `init` / `revokeObjectUrl` / `destroy`，其中前两个是功能性方法；
-  `requirements/api-baseline/rxdb-plugin-storage.json` 只记录**模块级导出**、不追踪类
+  `requirements/api-baseline/rx-plugin-storage.json` 只记录**模块级导出**、不追踪类
   实例方法，不能拿它当这份清单）；AC#2「复跑现有全部行为用例、无跳过项」兜底
-- storage 插件没有三框架绑定包（对照 search 插件的 `rxdb-plugin-search-{angular,react,vue}`），
+- storage 插件没有三框架绑定包（对照 search 插件的 `rx-plugin-search-{angular,react,vue}`），
   三框架侧是 demo 页面直连 service —— 桌面后端在 service 层一次实现即对全部调用方透明，
   不存在「绑定层改动」这一项
 - 桌面文件后端要求 meta adapter 同为桌面 SQLite（US-207）：文件落原生目录而 meta 落
   webview 存储的「备份域撕裂」组合以稳定错误码拒绝，见 AC#9
-- `dev-rxdb-electron` 演示接入 + e2e 用真实 userData 验证重启后文件读回；演示的单文件
+- `dev-rx-electron` 演示接入 + e2e 用真实 userData 验证重启后文件读回；演示的单文件
   保存一律调用 `service.download()`；ZIP 批量/文件夹下载（`download()` 不覆盖、三个
   web demo 各自手写落盘的场景）不进 Electron demo 范围 —— 不复制第四份手写
   `showSaveFilePicker` + `<a download>` 逻辑（见 Out of Scope 的存量债务说明）
@@ -90,8 +90,8 @@ INVEST 检查清单:
 - 收敛三个 web demo 重复实现的 **ZIP 批量下载**落盘逻辑（存量债务：单文件下载三端**均已**
   调用 `service.download()`，手写
   `showSaveFilePicker` + `<a download>` 只在 ZIP 批量/文件夹下载路径 ——
-  `apps/dev-rxdb-angular/.../storage.page.ts`、`apps/dev-rxdb-react/.../storage.tsx`、
-  `apps/dev-rxdb-vue/.../useStorageTransfer.ts` 三份高度雷同，且 zip 路径三端都绕开
+  `apps/dev-rx-angular/.../storage.page.ts`、`apps/dev-rx-react/.../storage.tsx`、
+  `apps/dev-rx-vue/.../useStorageTransfer.ts` 三份高度雷同，且 zip 路径三端都绕开
   `ObjectUrlRegistry`：React / Vue 为 `createObjectURL` + `setTimeout` 延迟 revoke，
   Angular 为同步 revoke）—— 另立清理项处理；本故事只承诺 Electron demo 不新增第四份
 
@@ -124,17 +124,17 @@ INVEST 检查清单:
 
 9 条 AC 全部通过。证据落点：
 
-| AC       | 证据                                                                                                                                                                           |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| #1 #3 #5 | `apps/dev-rxdb-electron-e2e/src/storage-persistence.spec.ts` —— 打包产物真实重启 / 整目录拷贝 / SIGKILL 三段；与既有 9 条 smoke + SQLite 持久化用例合计 11/11 绿               |
-| #2       | `packages/rxdb-plugin-storage/src/__tests__/backend-parity.spec.ts` —— 15 组行为 × 2 后端 = 30 用例，测试体不知道自己跑在哪个后端上，无跳过项                                  |
-| #4       | `packages/rxdb-adapter-electron/src/__tests__/electron-file-host.spec.ts` 的恶意路径矩阵 + 存储根外零写入断言                                                                  |
-| #6       | `packages/rxdb-plugin-storage/src/__tests__/desktop-failure.spec.ts` —— 故障注入在**传输层**，host 与磁盘都是真的，补偿路径发出的 `writeAbort` / `remove` 走真实实现           |
-| #7       | 同 `electron-file-host.spec.ts` 的锁仲裁段：两个独立 session（等价于两个窗口）在同一路径上串行、共享锁并发、无关锁名不互相阻塞、session 关闭释放持有与排队中的锁               |
-| #8       | `public-api.spec.ts` 的 import 图断言（以每个 renderer 入口为图根，含 `desktop.ts`）+ `requirements/api-baseline/rxdb-plugin-storage.json` 的子路径入口快照 + 浏览器套件 20/20 |
-| #9       | `desktop-filesystem.spec.ts` 的 `adapter_mismatch` 两例                                                                                                                        |
+| AC       | 证据                                                                                                                                                                         |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #1 #3 #5 | `apps/dev-rx-electron-e2e/src/storage-persistence.spec.ts` —— 打包产物真实重启 / 整目录拷贝 / SIGKILL 三段；与既有 9 条 smoke + SQLite 持久化用例合计 11/11 绿               |
+| #2       | `packages/rx-plugin-storage/src/__tests__/backend-parity.spec.ts` —— 15 组行为 × 2 后端 = 30 用例，测试体不知道自己跑在哪个后端上，无跳过项                                  |
+| #4       | `packages/rx-adapter-electron/src/__tests__/electron-file-host.spec.ts` 的恶意路径矩阵 + 存储根外零写入断言                                                                  |
+| #6       | `packages/rx-plugin-storage/src/__tests__/desktop-failure.spec.ts` —— 故障注入在**传输层**，host 与磁盘都是真的，补偿路径发出的 `writeAbort` / `remove` 走真实实现           |
+| #7       | 同 `electron-file-host.spec.ts` 的锁仲裁段：两个独立 session（等价于两个窗口）在同一路径上串行、共享锁并发、无关锁名不互相阻塞、session 关闭释放持有与排队中的锁             |
+| #8       | `public-api.spec.ts` 的 import 图断言（以每个 renderer 入口为图根，含 `desktop.ts`）+ `requirements/api-baseline/rx-plugin-storage.json` 的子路径入口快照 + 浏览器套件 20/20 |
+| #9       | `desktop-filesystem.spec.ts` 的 `adapter_mismatch` 两例                                                                                                                      |
 
-包级门禁：`rxdb-plugin-storage` node 侧 200/200 绿、语句覆盖率 92.3%（门槛 90%），browser 侧 20/20 绿，两包 lint 零警告。
+包级门禁：`rx-plugin-storage` node 侧 200/200 绿、语句覆盖率 92.3%（门槛 90%），browser 侧 20/20 绿，两包 lint 零警告。
 
 实现过程中发现并修掉的两处真问题（均非计划内条目）：
 
@@ -178,13 +178,13 @@ Windows 上非法或有陷阱。两条路：收窄逻辑名字符集（破坏与
 
 AC#4 / #6 / #9 的「稳定可判别错误码」由 `StorageBackendError { code: StorageBackendErrorCode; detail? }` 承担
 （`errors.ts`），与既有服务层错误类并列、原样不动。桌面 host 协议侧的 error 响应自带
-`code: RxDBAdapterDesktopErrorCode`（`ipcRenderer.invoke` 会把 rejection 压成字符串，code 放进返回值才能跨进程
+`code: AiaoRxAdapterDesktopErrorCode`（`ipcRenderer.invoke` 会把 rejection 压成字符串，code 放进返回值才能跨进程
 保持可判别），storage 侧把它映射为 `StorageBackendErrorCode`，未知码落 `backend_internal_error`。
 OPFS 目录句柄缺 `entries()` 时抛 `StorageUnavailableError`。US-505 的对应 AC（#4 / #8 / #11）使用同一载体。
 
 ### 传输与协议
 
-- 文件消息复用 `@aiao/rxdb-adapter-sqlite-core/desktop-host` 的 host 协议通道与
+- 文件消息复用 `@aiao/rx-adapter-sqlite-core/desktop-host` 的 host 协议通道与
   `DESKTOP_HOST_PROTOCOL_VERSION` 协商（US-207 E1 之前这两样在 `@aiao/rxdb-adapter-desktop` 里）；
   版本不一致按既有拒绝路径处理 —— 注意
   该路径是**单向**的：客户端在 `open` **之前**先发一次无副作用的 `handshake` 拒绝异版本
@@ -192,7 +192,7 @@ OPFS 目录句柄缺 `entries()` 时抛 `StorageUnavailableError`。US-505 的�
   沿用此方向即可，但 renderer 不可信侧的兜底是 host 对消息形状的类型化校验与
   AC#4 的路径校验，不是版本协商
 - renderer 入口不得出现 `node:fs` —— 同 US-207 对 `node:sqlite` 的承诺。源码层已有自动
-  防线：`packages/rxdb-adapter-electron/src/__tests__/public-api.spec.ts` 的
+  防线：`packages/rx-adapter-electron/src/__tests__/public-api.spec.ts` 的
   「keeps every Node builtin behind the host entry」import 图断言，
   但其机制是**从 `src/index.ts` 出发递归跟随静态 `from '...'` import**，
   自动覆盖仅限与主入口连边的模块。桌面客户端若按 AC#8 以新**子路径入口**暴露，
@@ -200,7 +200,7 @@ OPFS 目录句柄缺 `entries()` 时抛 `StorageUnavailableError`。US-505 的�
   renderer 侧入口（含新增子路径）为图根；side-effect import（`import 'node:fs'`）
   与动态 `import()` 也不被该正则捕获，新增代码避开这两种写法或另加断言；另
   该遍历遇到 workspace 包 specifier（如
-  `@aiao/rxdb-adapter-electron`）记录但**不跨包递归** —— storage 客户端经 adapter
+  `@aiao/rx-adapter-electron`）记录但**不跨包递归** —— storage 客户端经 adapter
   renderer 入口间接可达的 builtin 由 adapter 自己的同型断言把关，两道断言缺一不可。产物层
   （minify / bundle 后）的自动门禁已移除（见 US-207），发布前手工 `pnpm pack`
   验证仍是最后一道
@@ -212,8 +212,8 @@ OPFS 目录句柄缺 `entries()` 时抛 `StorageUnavailableError`。US-505 的�
 
 - [US-207](../adapter/US-207-desktop-local-database.md) 的 host / preload / 协议版本模式
   （写本条时随 `@aiao/rxdb-adapter-desktop@0.0.25` 发布；US-207 E2 之后 Electron 半边改由
-  `@aiao/rxdb-adapter-electron` 承载）；不依赖其 AC#8 打包矩阵（该 AC 此后已关闭）
-- metadata 侧无新依赖：桌面场景下 `rxdb.config.sync.local` 应配置桌面 SQLite adapter
+  `@aiao/rx-adapter-electron` 承载）；不依赖其 AC#8 打包矩阵（该 AC 此后已关闭）
+- metadata 侧无新依赖：桌面场景下 `rx.config.sync.local` 应配置桌面 SQLite adapter
   （US-207 已交付）。注意 `ensureLocalReady` 实际只校验 `config.sync.local` 存在并
   `connect()` 成功（严格顺序为 `assertActive()` → `connect()` → 二次 `assertActive()` →
   `init()`——`init()` 在 connect **之后**而非前置；均与 adapter
@@ -222,23 +222,23 @@ OPFS 目录句柄缺 `entries()` 时抛 `StorageUnavailableError`。US-505 的�
 
 ## 实现文件
 
-- `packages/rxdb-plugin-storage/src/` — 文件系统接缝、OPFS 默认后端、桌面后端 renderer 客户端
-- `packages/rxdb-adapter-sqlite-core/src/desktop/` — host 协议新增文件消息类型（US-207 E1 后协议层在此）
-- `packages/rxdb-adapter-electron/src/` — Electron 文件宿主（renderer 入口零 node 依赖不变式保持）
-- `apps/dev-rxdb-electron/src-electron/` — 文件 host：存储根解析、路径校验、流式落盘
-- `apps/dev-rxdb-electron-e2e/` — AC#1 / #3 的重启与备份恢复 e2e
+- `packages/rx-plugin-storage/src/` — 文件系统接缝、OPFS 默认后端、桌面后端 renderer 客户端
+- `packages/rx-adapter-sqlite-core/src/desktop/` — host 协议新增文件消息类型（US-207 E1 后协议层在此）
+- `packages/rx-adapter-electron/src/` — Electron 文件宿主（renderer 入口零 node 依赖不变式保持）
+- `apps/dev-rx-electron/src-electron/` — 文件 host：存储根解析、路径校验、流式落盘
+- `apps/dev-rx-electron-e2e/` — AC#1 / #3 的重启与备份恢复 e2e
 - `requirements/api-baseline/` — 新公开 API 基线；新增子路径入口同步多入口快照
 
 > 包边界见 [US-207「包边界重整」](../adapter/US-207-desktop-local-database.md#包边界重整)：
-> Electron 半边在 `@aiao/rxdb-adapter-electron`（文件宿主 `electron-file-host.ts`，
-> 其 spec 与 `public-api.spec.ts` 同包），共享协议在 `@aiao/rxdb-adapter-sqlite-core/desktop-host`；
-> `desktop-filesystem.spec.ts` / `desktop-failure.spec.ts` 在 `rxdb-plugin-storage`。
+> Electron 半边在 `@aiao/rx-adapter-electron`（文件宿主 `electron-file-host.ts`，
+> 其 spec 与 `public-api.spec.ts` 同包），共享协议在 `@aiao/rx-adapter-sqlite-core/desktop-host`；
+> `desktop-filesystem.spec.ts` / `desktop-failure.spec.ts` 在 `rx-plugin-storage`。
 > 「renderer 入口零 node 依赖」由双入口 import 图断言守着。
 
 ## References
 
 - [US-502 Storage 插件](./US-502-storage-plugin.md) — 现有 OPFS 实现与 API 承诺
-- [US-207 Electron 连接本地 SQLite 文件](../adapter/US-207-desktop-local-database.md) — 桌面本地 SQLite 的 Electron 半边；host 契约、安全基线、`rxdb-data` 目录命名教训
+- [US-207 Electron 连接本地 SQLite 文件](../adapter/US-207-desktop-local-database.md) — 桌面本地 SQLite 的 Electron 半边；host 契约、安全基线、`rx-data` 目录命名教训
 - [US-210 Tauri 连接应用作用域 SQLite 文件](../adapter/US-210-tauri-sqlite-local-database.md) — 桌面本地 SQLite 的 Tauri 半边；本故事不覆盖
 - [US-505 Tauri 本地文件存储](./US-505-tauri-local-file-storage.md) — 复用本故事接缝的 Tauri 半边
 - [US-601 子路径入口纳入 API 表面基线](../tooling/US-601-subpath-api-surface-baseline.md) — AC#8 的登记流程

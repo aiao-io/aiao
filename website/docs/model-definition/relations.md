@@ -36,7 +36,7 @@
 来自当前仓库真实示例的简化版：
 
 ```ts
-import { Entity, EntityBase, OnDeleteAction, PropertyType, RelationKind } from '@aiao/rxdb';
+import { Entity, EntityBase, OnDeleteAction, PropertyType, RelationKind } from '@aiao/rx';
 
 @Entity({
   name: 'User',
@@ -103,7 +103,7 @@ export class IdCard extends EntityBase {}
 这组关系通常一起出现。下面的结构直接对应当前仓库里的 `User`、`Order`、`OrderItem` 示例：
 
 ```ts
-import { Entity, EntityBase, PropertyType, RelationKind } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType, RelationKind } from '@aiao/rx';
 
 @Entity({
   name: 'User',
@@ -164,7 +164,7 @@ export class Order extends EntityBase {}
 真实示例可以看仓库里的 `OrderItem.categories` 和 `Category.orderItems`。
 
 ```ts
-import { Entity, EntityBase, RelationKind } from '@aiao/rxdb';
+import { Entity, EntityBase, RelationKind } from '@aiao/rx';
 
 @Entity({
   name: 'OrderItem',
@@ -207,7 +207,7 @@ export class Category extends EntityBase {}
 `add()` 新建的连接行 id 由两端 id 确定性派生（uuid v5，US-228），与从哪一端调用、在哪个客户端调用无关：
 
 ```ts
-import { junctionEntityId } from '@aiao/rxdb';
+import { junctionEntityId } from '@aiao/rx';
 
 // 与 orderItem.categories$.add(category) 新建的那一行同 id
 junctionEntityId({ namespace: 'shop', name: 'Category_OrderItem' }, [

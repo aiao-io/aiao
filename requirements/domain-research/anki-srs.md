@@ -18,7 +18,7 @@
 | 复习日志            | append-only 实体 + 活查询统计（连击天数 / 预测曲线）                 | [epic-001](../epics/epic-001-core-mvp.md)                            |
 | 卡片搜索            | FTS5 + CJK bigram，搜卡片正面 / 背面 / 笔记                          | [US-702](../stories/future/US-702-full-text-search.md)               |
 | 多端同步            | 双向同步 + 冲突处理——Anki 的同步协议本质就是版本合并                 | [epic-002](../epics/epic-002-data-sync.md)                           |
-| 卡片模板 / 字段布局 | `@aiao/rxdb-model` 模型驱动表单                                      | [vision](../vision.md) 阶段 4                                        |
+| 卡片模板 / 字段布局 | `@aiao/rx-model` 模型驱动表单                                        | [vision](../vision.md) 阶段 4                                        |
 | 数据安全            | 一致性备份与恢复（复习进度是用户最怕丢的数据）                       | [US-217](../stories/adapter/US-217-local-database-backup-restore.md) |
 
 ## 引擎缺口

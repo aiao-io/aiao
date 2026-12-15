@@ -4,7 +4,7 @@
 # 和之前「固定 compose project + 固定 container_name + 固定 54331」不同：
 # 这里按 checkout 路径派生出本次专属的 project 名和五个容器名，Kong 端口交给
 # docker 动态分配，起完之后把实际分到的端口查出来落盘到状态文件，供
-# `rxdb-adapter-supabase:test` 读取拼 VITE_SUPABASE_URL。
+# `rx-adapter-supabase:test` 读取拼 VITE_SUPABASE_URL。
 
 set -euo pipefail
 

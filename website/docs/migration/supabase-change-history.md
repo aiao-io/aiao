@@ -1,8 +1,10 @@
 # Supabase 远端变更历史
 
+> 0.0.30 起服务端对象改名为 `rx_*`（表、函数、触发器与 Realtime 频道），本页按改名之前的 `rxdb_*` 书写。还没改名的库直接按[落盘与跨进程标识符改名](/migration/persisted-identifiers.md)的整批命令升级，它已包含本页的服务端变更；已改名或新装的库把本页的 `rxdb_` 读作 `rx_`。
+
 US-229 在远端加了一张只记不同步的历史表 `rxdb_change_history`：登记了同步的业务表每次生效的写入记一条完整的前后快照、操作者与写入路径。读取只经 `rxdb_entity_history`，只对当前能编辑这一行的成员开放，正文按列权限脱敏。用法见 <a href="/docs/adapters/supabase#远端变更历史">Supabase 适配器的远端变更历史</a>。
 
-同步日志 `rxdb_change` 的规则不变：分区日志仍不带正文，未分区日志与原来一致。已有客户端不升级也能照常同步；要读历史，升级到带 `getEntityHistory` 的 `@aiao/rxdb-adapter-supabase`。
+同步日志 `rxdb_change` 的规则不变：分区日志仍不带正文，未分区日志与原来一致。已有客户端不升级也能照常同步；要读历史，升级到带 `getEntityHistory` 的 `@aiao/rx-adapter-supabase`。
 
 ## 变化
 
@@ -25,10 +27,10 @@ US-229 在远端加了一张只记不同步的历史表 `rxdb_change_history`：
 
 ```bash
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
-  -f docker/sql/production/rxdb-sync-access-upgrade.sql \
-  -f docker/sql/02-rxdb-sync-functions.sql \
-  -f docker/sql/04-rxdb-utils-functions.sql \
-  -f docker/sql/production/rxdb-change-grants.sql
+  -f docker/sql/production/rx-sync-access-upgrade.sql \
+  -f docker/sql/02-rx-sync-functions.sql \
+  -f docker/sql/04-rx-utils-functions.sql \
+  -f docker/sql/production/rx-change-grants.sql
 ```
 
 - 增量脚本建历史表、索引并开 RLS（`CREATE TABLE IF NOT EXISTS`，已有的表与数据不动）；
@@ -36,7 +38,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
 - 04 让推送记历史，装上读取 RPC、判定函数，并修正 `rxdb_batch_upsert` 的生成列；
 - 生产权限脚本收回客户端对历史表与序列的权限，读取 RPC 只授给 `authenticated`，判定、脱敏与写入函数不授给任何客户端角色。它必须最后执行。
 
-同样不要为此重跑整份 `01-rxdb-system-tables.sql`：它的整库授权会放宽业务表的权限，见[日志同步只对已登录身份开放](/migration/supabase-sync-access.md#2-更新服务端-sql)。使用 Supabase SQL Editor 时，把 `BEGIN;`、四份文件的完整内容和 `COMMIT;` 放在**同一次执行**中。
+同样不要为此重跑整份 `01-rx-system-tables.sql`：它的整库授权会放宽业务表的权限，见[日志同步只对已登录身份开放](/migration/supabase-sync-access.md#2-更新服务端-sql)。使用 Supabase SQL Editor 时，把 `BEGIN;`、四份文件的完整内容和 `COMMIT;` 放在**同一次执行**中。
 
 ### 2. 覆盖编辑权限的判定
 
@@ -48,7 +50,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
   -f path/to/your-caller-buckets.sql \
   -f path/to/your-caller-can-edit.sql \
-  -f docker/sql/production/rxdb-change-grants.sql
+  -f docker/sql/production/rx-change-grants.sql
 ```
 
 `rxdb_caller_buckets()` 的覆盖影响面更大：同步拉取、业务表 RLS 与实时频道都按它放行。覆盖装回之前，客户端把租户区当成已撤销，清掉本机这些区的数据，装回之后再整块重拉，期间没有报错。按租户授权的部署最好把这两个覆盖直接放进步骤 1 的同一个事务、生产权限脚本之前，不留这段窗口。

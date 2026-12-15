@@ -46,8 +46,8 @@
   "reviewer": "anthropic/claude-opus-5-5",
   "session": "unknown",
   "units": [
-    { "path": "packages/rxdb/src/a.ts", "context": ["packages/rxdb/src/b.ts"], "findings": [] },
-    { "path": "packages/rxdb/src/generated.ts", "skip": "生成物，改生成源头" }
+    { "path": "packages/rx/src/a.ts", "context": ["packages/rx/src/b.ts"], "findings": [] },
+    { "path": "packages/rx/src/generated.ts", "skip": "生成物，改生成源头" }
   ]
 }
 ```

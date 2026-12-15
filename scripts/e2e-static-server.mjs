@@ -11,7 +11,7 @@
  * 不往 dist 里 copy 404.html：缺文件直接回 index.html。
  *
  * 用法:
- *   node scripts/e2e-static-server.mjs --root dist/apps/dev-rxdb-angular/browser --port 8200
+ *   node scripts/e2e-static-server.mjs --root dist/apps/dev-rx-angular/browser --port 8200
  */
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -137,7 +137,7 @@ export function assertCompatibleBaseHref(rootPath) {
     `Static root is not e2e-compatible: ${indexFile} has <base href="${href}">. ` +
       'Playwright serves this folder at http://localhost:<port>/, so a deploy base href 404s every asset ' +
       'and the suite fails with "element(s) not found". ' +
-      'Rebuild with: pnpm nx build dev-rxdb-angular'
+      'Rebuild with: pnpm nx build dev-rx-angular'
   );
   error.code = 'EBASEHREF';
   throw error;

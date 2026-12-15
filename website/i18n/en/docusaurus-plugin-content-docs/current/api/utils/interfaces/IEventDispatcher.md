@@ -4,13 +4,13 @@ sidebar_label: 'IEventDispatcher⟨Events⟩'
 
 # IEventDispatcher`<Events>`
 
-Defined in: [packages/utils/src/tools/event.ts:9](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/tools/event.ts#L9)
+Defined in: [utils/src/tools/event.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L9)
 
 ## Type Parameters
 
-| Type Parameter                                                 | Default type              |
-| -------------------------------------------------------------- | ------------------------- |
-| <a id="type-parameter-events"></a> `Events` _extends_ `object` | [`EventMap`](EventMap.md) |
+| Type Parameter                                                 | Default type                                    |
+| -------------------------------------------------------------- | ----------------------------------------------- |
+| <a id="type-parameter-events"></a> `Events` _extends_ `object` | [`EventMap`](/api/utils/interfaces/EventMap.md) |
 
 ## Methods
 
@@ -20,7 +20,7 @@ Defined in: [packages/utils/src/tools/event.ts:9](https://github.com/aiao-io/rxd
 addEventListener<T>(type, listener): void;
 ```
 
-Defined in: [packages/utils/src/tools/event.ts:10](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/tools/event.ts#L10)
+Defined in: [utils/src/tools/event.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L10)
 
 #### Type Parameters
 
@@ -30,10 +30,10 @@ Defined in: [packages/utils/src/tools/event.ts:10](https://github.com/aiao-io/rx
 
 #### Parameters
 
-| Parameter  | Type                                                                       |
-| ---------- | -------------------------------------------------------------------------- |
-| `type`     | `T`                                                                        |
-| `listener` | [`EventListener`](../type-aliases/EventListener.md)&lt;`Events`\[`T`\]&gt; |
+| Parameter  | Type                                                                               |
+| ---------- | ---------------------------------------------------------------------------------- |
+| `type`     | `T`                                                                                |
+| `listener` | [`EventListener`](/api/utils/type-aliases/EventListener.md)&lt;`Events`\[`T`\]&gt; |
 
 #### Returns
 
@@ -47,7 +47,7 @@ Defined in: [packages/utils/src/tools/event.ts:10](https://github.com/aiao-io/rx
 dispatchEvent<T>(type, data): void;
 ```
 
-Defined in: [packages/utils/src/tools/event.ts:13](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/tools/event.ts#L13)
+Defined in: [utils/src/tools/event.ts:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L13)
 
 #### Type Parameters
 
@@ -74,7 +74,7 @@ Defined in: [packages/utils/src/tools/event.ts:13](https://github.com/aiao-io/rx
 hasEventListener<T>(type, listener): boolean;
 ```
 
-Defined in: [packages/utils/src/tools/event.ts:11](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/tools/event.ts#L11)
+Defined in: [utils/src/tools/event.ts:11](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L11)
 
 #### Type Parameters
 
@@ -84,10 +84,10 @@ Defined in: [packages/utils/src/tools/event.ts:11](https://github.com/aiao-io/rx
 
 #### Parameters
 
-| Parameter  | Type                                                                       |
-| ---------- | -------------------------------------------------------------------------- |
-| `type`     | `T`                                                                        |
-| `listener` | [`EventListener`](../type-aliases/EventListener.md)&lt;`Events`\[`T`\]&gt; |
+| Parameter  | Type                                                                               |
+| ---------- | ---------------------------------------------------------------------------------- |
+| `type`     | `T`                                                                                |
+| `listener` | [`EventListener`](/api/utils/type-aliases/EventListener.md)&lt;`Events`\[`T`\]&gt; |
 
 #### Returns
 
@@ -101,7 +101,7 @@ Defined in: [packages/utils/src/tools/event.ts:11](https://github.com/aiao-io/rx
 removeAllEventListeners(): void;
 ```
 
-Defined in: [packages/utils/src/tools/event.ts:14](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/tools/event.ts#L14)
+Defined in: [utils/src/tools/event.ts:14](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L14)
 
 #### Returns
 
@@ -115,7 +115,7 @@ Defined in: [packages/utils/src/tools/event.ts:14](https://github.com/aiao-io/rx
 removeEventListener<T>(type, listener): void;
 ```
 
-Defined in: [packages/utils/src/tools/event.ts:12](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/tools/event.ts#L12)
+Defined in: [utils/src/tools/event.ts:12](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L12)
 
 #### Type Parameters
 
@@ -125,10 +125,10 @@ Defined in: [packages/utils/src/tools/event.ts:12](https://github.com/aiao-io/rx
 
 #### Parameters
 
-| Parameter  | Type                                                                       |
-| ---------- | -------------------------------------------------------------------------- |
-| `type`     | `T`                                                                        |
-| `listener` | [`EventListener`](../type-aliases/EventListener.md)&lt;`Events`\[`T`\]&gt; |
+| Parameter  | Type                                                                               |
+| ---------- | ---------------------------------------------------------------------------------- |
+| `type`     | `T`                                                                                |
+| `listener` | [`EventListener`](/api/utils/type-aliases/EventListener.md)&lt;`Events`\[`T`\]&gt; |
 
 #### Returns
 

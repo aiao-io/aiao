@@ -4,34 +4,36 @@
 function isValidOrderKey(key, digits?, intDigits?): key is string;
 ```
 
-Defined in: [packages/utils/src/indexing/fractional-indexing.ts:237](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/indexing/fractional-indexing.ts#L237)
+Defined in: [utils/src/indexing/fractional-indexing.ts:237](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/indexing/fractional-indexing.ts#L237)
 
-Determines whether a value is a valid ordering key under the given alphabet
+判断一个值是否为指定字母表下的合法排序键
 
-Compared with the input validation inside [generateKeyBetween](generateKeyBetween.md), this function additionally requires every character after the head character to belong to the `digits` alphabet, so it can recognize keys generated with a different alphabet (e.g. `V0` from explicitly passing [BASE\_62\_DIGITS](../variables/BASE_62_DIGITS.md) is invalid under the default alphabet). Does not throw; suitable for validating externally supplied keys before writing.
+与 [generateKeyBetween](/api/utils/functions/generateKeyBetween.md) 内部的入参校验相比，本函数额外要求头字符之后的每个字符
+都属于 `digits` 字母表，因此能识别出用其他字母表生成的键（如显式传 [BASE\_62\_DIGITS](/api/utils/variables/BASE_62_DIGITS.md)
+得到的 `V0` 在默认字母表下非法）。不抛错，适合在写入前校验外部传入的键。
 
 ## Parameters
 
-| Parameter    | Type      | Description                                                                    |
-| ------------ | --------- | ------------------------------------------------------------------------------ |
-| `key`        | `unknown` | The value to validate                                                          |
-| `digits?`    | `string`  | Digit alphabet; same meaning as in [generateKeyBetween](generateKeyBetween.md) |
-| `intDigits?` | `string`  | Head alphabet; same meaning as in [generateKeyBetween](generateKeyBetween.md)  |
+| Parameter    | Type      | Description                                                                              |
+| ------------ | --------- | ---------------------------------------------------------------------------------------- |
+| `key`        | `unknown` | 待校验的值                                                                               |
+| `digits?`    | `string`  | 数字字母表，含义与 [generateKeyBetween](/api/utils/functions/generateKeyBetween.md) 相同 |
+| `intDigits?` | `string`  | 头字母表，含义与 [generateKeyBetween](/api/utils/functions/generateKeyBetween.md) 相同   |
 
 ## Returns
 
 `key is string`
 
-`true` when valid
+合法时为 `true`
 
 ## Throws
 
-Thrown when `digits` / `intDigits` themselves are invalid
+当 `digits` / `intDigits` 本身不合法时抛出错误
 
 ## Example
 
 ```ts
 isValidOrderKey('a0'); // true
-isValidOrderKey('a00'); // false: fractional part ends with zero
-isValidOrderKey('V0'); // false: a key generated with the BASE_62 head alphabet
+isValidOrderKey('a00'); // false：小数部分以零结尾
+isValidOrderKey('V0'); // false：BASE_62 头字母表生成的键
 ```

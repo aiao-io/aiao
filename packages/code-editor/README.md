@@ -67,6 +67,6 @@ LanguageDescription.matchFilename(SUPPORT_LANGUAGES, 'icon.svg'); // XML
 
 ## 完整示例
 
-- [Angular 示例](https://github.com/aiao-io/rxdb/tree/main/apps/dev-rxdb-angular)
-- [React 示例](https://github.com/aiao-io/rxdb/tree/main/apps/dev-rxdb-react)
-- [Vue 示例](https://github.com/aiao-io/rxdb/tree/main/apps/dev-rxdb-vue)
+- [Angular 示例](https://github.com/aiao-io/rx/tree/main/apps/dev-rx-angular)
+- [React 示例](https://github.com/aiao-io/rx/tree/main/apps/dev-rx-react)
+- [Vue 示例](https://github.com/aiao-io/rx/tree/main/apps/dev-rx-vue)

@@ -1,4 +1,4 @@
-# Contributing to RxDB
+# Contributing to AiaoRX
 
 Thank you for taking the time to contribute. This guide covers the workflow required to change code, documentation, packages, and examples in this repository.
 
@@ -44,17 +44,17 @@ The recommended editor extensions are listed in [.vscode/extensions.json](.vscod
 Choose an example application when you need a browser entry point.
 
 ```sh
-pnpm nx serve dev-rxdb-angular
-pnpm nx serve dev-rxdb-react
-pnpm nx serve dev-rxdb-vue
+pnpm nx serve dev-rx-angular
+pnpm nx serve dev-rx-react
+pnpm nx serve dev-rx-vue
 ```
 
 Other useful targets include the Admin templates, the Board and P2P demos, the HTTP and Supabase examples, the Electron and Tauri hosts, and the documentation site.
 
 ```sh
-pnpm nx serve rxdb-admin-template-angular
-pnpm nx serve rxdb-admin-template-react
-pnpm nx serve rxdb-admin-template-vue
+pnpm nx serve rx-admin-template-angular
+pnpm nx serve rx-admin-template-react
+pnpm nx serve rx-admin-template-vue
 pnpm nx serve website
 ```
 
@@ -70,15 +70,15 @@ pnpm nx show project <project-name>
 Run the smallest affected target during development.
 
 ```sh
-pnpm nx test rxdb --watch
-pnpm nx run rxdb:lint
-pnpm nx run rxdb:typecheck
+pnpm nx test rx --watch
+pnpm nx run rx:lint
+pnpm nx run rx:typecheck
 ```
 
 Run coverage for a package when the change affects its public behavior.
 
 ```sh
-pnpm nx test rxdb --coverage
+pnpm nx test rx --coverage
 ```
 
 Install the Playwright browser dependencies before running browser or E2E targets.
@@ -135,7 +135,7 @@ pnpm publish-local
 Install a local package from the registry in another project.
 
 ```sh
-pnpm add @aiao/rxdb --registry http://localhost:4873
+pnpm add @aiao/rx --registry http://localhost:4873
 ```
 
 The registry is stopped with `Ctrl+C`. Restore any project-level registry configuration after testing.
@@ -166,9 +166,9 @@ pnpm nx show project <project-name>
 
 ## Getting help
 
-- Read the [documentation](https://rxdb.aiao.io/en/).
-- Search [existing issues](https://github.com/aiao-io/rxdb/issues).
-- Use the [bug report](https://github.com/aiao-io/rxdb/issues/new?template=bug_report.yml), [feature request](https://github.com/aiao-io/rxdb/issues/new?template=feature_request.yml), or [question form](https://github.com/aiao-io/rxdb/issues/new?template=question.yml).
+- Read the [documentation](https://rx.aiao.io/en/).
+- Search [existing issues](https://github.com/aiao-io/rx/issues).
+- Use the [bug report](https://github.com/aiao-io/rx/issues/new?template=bug_report.yml), [feature request](https://github.com/aiao-io/rx/issues/new?template=feature_request.yml), or [question form](https://github.com/aiao-io/rx/issues/new?template=question.yml).
 
 ## License
 

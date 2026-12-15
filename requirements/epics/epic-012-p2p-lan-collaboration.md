@@ -17,7 +17,7 @@ owner: jimmy
 - 开发者能检查另一台设备上的库；
 - 需要时，由一台桌面应用充当局域网里的远端。
 
-这些能力都不改变 RxDB「由一个排序者决定变更顺序」的同步内核。
+这些能力都不改变 AiaoRX「由一个排序者决定变更顺序」的同步内核。
 
 ## 为什么单列一个 Epic
 
@@ -31,12 +31,12 @@ owner: jimmy
 
 | 事实                                                                    | 出处                                                                                                                                                                             | 对 P2P 的约束                                                              |
 | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| 远端变更 id 由服务器统一分配；客户端按「实体 × 分支」记录拉取水位线     | [`RxDBAdapterRemoteBase.pullChanges`](../../packages/rxdb/src/rxdb-adapter.ts)；[`RxDBSync`](../../packages/rxdb/src/system/sync.ts) 的 `lastPullRemoteChangeId`                 | 设备之间没有共同的 id 空间，不能把对端当成「另一个服务器」去推拉同一份数据 |
-| 拉到他人的变更时不写本地变更日志                                        | [`pullBatchOnce`](../../packages/rxdb-plugin-sync/src/pull-batch.ts)：`// disableTriggers=true 确保不生成本地 RxDBChange 记录`                                                   | 对端只有「当前数据 + 水位线」，没有可转发的服务器日志                      |
-| 推送以 `(clientId, localId)` 防重；`clientId` 在实例初始化时生成        | [`RxDBAdapterRemoteBase.mergeChanges`](../../packages/rxdb/src/rxdb-adapter.ts) 的 remarks；[`RxDB`](../../packages/rxdb/src/RxDB.ts) 初始化时 `this.#context.clientId = uuid()` | 由别的设备代推，或从克隆出的库再推一次，都会形成重复变更                   |
-| 冲突只与未推送的本地变更比较；只能自动应用 `KEEP_LOCAL` / `KEEP_REMOTE` | [`ConflictResolution`](../../packages/rxdb/src/sync-contract/conflict.ts)、[`LWWConflictResolver`](../../packages/rxdb/src/sync-contract/LWWConflictResolver.ts)                 | 没有多方合并能力，不能引入第二个排序者                                     |
+| 远端变更 id 由服务器统一分配；客户端按「实体 × 分支」记录拉取水位线     | [`AiaoRxAdapterRemoteBase.pullChanges`](../../packages/rx/src/rx-adapter.ts)；[`AiaoRxSync`](../../packages/rx/src/system/sync.ts) 的 `lastPullRemoteChangeId`                   | 设备之间没有共同的 id 空间，不能把对端当成「另一个服务器」去推拉同一份数据 |
+| 拉到他人的变更时不写本地变更日志                                        | [`pullBatchOnce`](../../packages/rx-plugin-sync/src/pull-batch.ts)：`// disableTriggers=true 确保不生成本地 AiaoRxChange 记录`                                                   | 对端只有「当前数据 + 水位线」，没有可转发的服务器日志                      |
+| 推送以 `(clientId, localId)` 防重；`clientId` 在实例初始化时生成        | [`AiaoRxAdapterRemoteBase.mergeChanges`](../../packages/rx/src/rx-adapter.ts) 的 remarks；[`AiaoRx`](../../packages/rx/src/AiaoRx.ts) 初始化时 `this.#context.clientId = uuid()` | 由别的设备代推，或从克隆出的库再推一次，都会形成重复变更                   |
+| 冲突只与未推送的本地变更比较；只能自动应用 `KEEP_LOCAL` / `KEEP_REMOTE` | [`ConflictResolution`](../../packages/rx/src/sync-contract/conflict.ts)、[`LWWConflictResolver`](../../packages/rx/src/sync-contract/LWWConflictResolver.ts)                     | 没有多方合并能力，不能引入第二个排序者                                     |
 | 读范围由服务端行级权限裁剪                                              | `docker/sql/03-business-tables.sql` 的 `rls_todos_select` 等策略                                                                                                                 | 只有可见范围相同的设备之间，才能拿对端的数据代替服务器                     |
-| 推送是用户的显式动作                                                    | [`resumeSync`](../../packages/rxdb-plugin-sync/src/sync-listeners.ts) 的注释：「`push` 问的是『把我这条分支上攒的提交送到远端去』」                                              | P2P 不替用户自动推送                                                       |
+| 推送是用户的显式动作                                                    | [`resumeSync`](../../packages/rx-plugin-sync/src/sync-listeners.ts) 的注释：「`push` 问的是『把我这条分支上攒的提交送到远端去』」                                                | P2P 不替用户自动推送                                                       |
 
 由此得出三条规则：
 
@@ -62,7 +62,7 @@ owner: jimmy
 
 ## 包划分
 
-- **会话层与传输**：在 `@aiao/rxdb-plugin-p2p` 的 `src/session/`，文件共享是同一个包里的一个协议（owner 决定，2026-11-04：单包）。带重依赖的能力（三框架绑定、DevTools、枢纽）另立包，依赖它。
+- **会话层与传输**：在 `@aiao/rx-plugin-p2p` 的 `src/session/`，文件共享是同一个包里的一个协议（owner 决定，2026-11-04：单包）。带重依赖的能力（三框架绑定、DevTools、枢纽）另立包，依赖它。
 - **各项能力**：放在插件包里，不新增核心包导出。核心包公开导出的命名门禁只放行 `Commit*` / `WorkingTree*` / `Worktree*` 前缀，见 `scripts/audit/api-surface.mjs`。
 - **三框架绑定**：只有 US-710 需要 Angular / React / Vue 绑定，三端 API 对称。克隆、DevTools、枢纽是服务层，三端 demo 直接调用，同 [US-502](../stories/plugin/US-502-storage-plugin.md) 的做法。
 
@@ -70,7 +70,7 @@ owner: jimmy
 
 - **无中心的多方同步**（CRDT、向量钟）：冲突按整条变更「后写的赢」，没有行级或字段级版本，多台设备互相同步不保证收敛。要做就得重写同步内核。
 - **对端转发服务器的变更日志**：本地不保存他人的变更（见约束表）；要补存就得新加表，还会带来存储放大。
-- **在设备间交换提交与分支**（git remote 式）：提交 id 由 `uuid()`（UUIDv7）生成，不是内容哈希；[`computeCommitContentFingerprint`](../../packages/rxdb-plugin-working-tree/src/commit/change-unit.ts) 以父提交的 id 而不是父指纹入摘要，不构成 Merkle 链。[epic-006](epic-006-working-tree-commits.md) 的愿景也明确不引入远程仓库。
+- **在设备间交换提交与分支**（git remote 式）：提交 id 由 `uuid()`（UUIDv7）生成，不是内容哈希；[`computeCommitContentFingerprint`](../../packages/rx-plugin-working-tree/src/commit/change-unit.ts) 以父提交的 id 而不是父指纹入摘要，不构成 Merkle 链。[epic-006](epic-006-working-tree-commits.md) 的愿景也明确不引入远程仓库。
 - **只存在本地的实体在自己的设备间同步**：这类数据没有排序者，需要一套「行版本 + 删除标记」的新合并模型。
 - **公网 P2P**：沿用 epic-013 的边界，不做 STUN/TURN 与 NAT 穿透。
 

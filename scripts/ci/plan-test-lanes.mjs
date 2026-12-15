@@ -42,20 +42,20 @@ export const LANE_COUNT = 4;
  * 两片的覆盖率由 coverage job 用 scripts/merge-vitest-reports.mjs 合并回 `coverage/packages/<pkg>/`，
  * 所以这里登记的项目必须同时在 ci-template.yml 的 coverage job 里有对应的合并步骤（分片 lane 的覆盖率 artifact 叫 `coverage-shard-<项目>-<i>`，不进 `coverage-lane-*`）。
  */
-export const SHARD_PROJECTS = { 'rxdb-adapter-pglite': 2 };
+export const SHARD_PROJECTS = { 'rx-adapter-pglite': 2 };
 
 /**
  * 需要本地 Supabase Docker 栈的项目。
  * 钉死在同一条 lane：起一次 Supabase 约 60s，散在多条 lane 上就要交多次这笔税。
  */
-export const SUPABASE_PROJECTS = ['rxdb-adapter-supabase', 'dev-rxdb-supabase'];
+export const SUPABASE_PROJECTS = ['rx-adapter-supabase', 'dev-rx-supabase'];
 
 /**
  * 内存用例的 target 名。有这个 target 的项目（`--memory-projects`）另开一条 lane 跑它。
  *
  * 按子进程常驻内存判「不随库线性增长」的用例要独占整台机器、串行执行（`fileParallelism: false`），
  * 与别的文件并行时操作系统换页会让测量值飘出几百 MiB。放在 `test` 里时它们排在最后，
- * 一个项目就把整条 lane 拖成长尾：PR #101 上 `rxdb-adapter-electron` 的两份内存用例串行 469s，
+ * 一个项目就把整条 lane 拖成长尾：PR #101 上 `rx-adapter-electron` 的两份内存用例串行 469s，
  * 那条 lane 的 Test step 跑了 29 分钟。拆成独立 target 后它与常规用例并行，且不带覆盖率——
  * v8 插桩本身就会抬高 RSS。
  */
@@ -63,7 +63,7 @@ export const MEMORY_TARGET = 'test-memory';
 
 /**
  * test 目标不采集覆盖率的项目：`website` 与 `e2e-parity`（三端对拍的共享归一化）跑的是
- * `node --test` 脚本测，`rxdb-admin-template` 只聚合治理脚本。三者都不经 vitest，也不在覆盖率门禁的范围里
+ * `node --test` 脚本测，`rx-admin-template` 只聚合治理脚本。三者都不经 vitest，也不在覆盖率门禁的范围里
  * （门禁只看 packages/）。
  *
  * 它和别的包同 lane 时无所谓；但只改 website 的 PR 会让它单独成 lane，此时 lane
@@ -71,7 +71,7 @@ export const MEMORY_TARGET = 'test-memory';
  * 所以按 lane 标 `coverage`：整条 lane 都在这张表里才标 false，上传步骤据此跳过；
  * 混进任何一个 vitest 项目就标 true，照旧严格要求产物 —— 不把 error 放宽成 warn。
  */
-export const NO_COVERAGE_PROJECTS = ['website', 'e2e-parity', 'rxdb-admin-template'];
+export const NO_COVERAGE_PROJECTS = ['website', 'e2e-parity', 'rx-admin-template'];
 
 /**
  * 各项目 test 任务的实测耗时（秒），只用于 lane 装箱。
@@ -86,98 +86,98 @@ export const NO_COVERAGE_PROJECTS = ['website', 'e2e-parity', 'rxdb-admin-templa
  * 不要拿缓存命中或本地机器耗时回填。
  */
 export const WEIGHTS = {
-  'rxdb-adapter-pglite': 996,
+  'rx-adapter-pglite': 996,
   'admin-collaboration': 658,
-  'rxdb-adapter-electron': 481,
-  'dev-rxdb-angular': 420,
-  'rxdb-adapter-sqliteai': 125,
-  'rxdb-model-angular': 265,
-  'rxdb-adapter-sqlite': 85,
-  'rxdb-plugin-replay': 83,
-  'rxdb-client-generator': 121,
-  'rxdb-adapter-wa-sqlite': 86,
-  'rxdb-devtools-panel': 83,
-  'dev-rxdb-http-server': 139,
-  'rxdb-adapter-sqlite-wasm': 226,
-  'dev-rxdb-tauri': 59,
-  rxdb: 55,
+  'rx-adapter-electron': 481,
+  'dev-rx-angular': 420,
+  'rx-adapter-sqliteai': 125,
+  'rx-model-angular': 265,
+  'rx-adapter-sqlite': 85,
+  'rx-plugin-replay': 83,
+  'rx-client-generator': 121,
+  'rx-adapter-wa-sqlite': 86,
+  'rx-devtools-panel': 83,
+  'dev-rx-http-server': 139,
+  'rx-adapter-sqlite-wasm': 226,
+  'dev-rx-tauri': 59,
+  rx: 55,
   'angular-todo': 54,
-  'rxdb-adapter-sqlite-core': 47,
-  'rxdb-adapter-supabase': 72,
-  'dev-rxdb-supabase': 115,
-  'rxdb-devtools-extension': 34,
-  'rxdb-plugin-search': 27,
-  'rxdb-plugin-graph': 24,
-  'rxdb-plugin-working-tree': 24,
+  'rx-adapter-sqlite-core': 47,
+  'rx-adapter-supabase': 72,
+  'dev-rx-supabase': 115,
+  'rx-devtools-extension': 34,
+  'rx-plugin-search': 27,
+  'rx-plugin-graph': 24,
+  'rx-plugin-working-tree': 24,
   utils: 24,
-  'dev-rxdb-vue': 22,
-  'dev-rxdb-miniprogram-alipay-probe': 21,
-  'dev-rxdb-react': 21,
-  'dev-rxdb-electron': 18,
-  'rxdb-model-react': 18,
-  'rxdb-devtools': 16,
-  'rxdb-plugin-sync': 16,
-  'rxdb-model': 29,
-  'rxdb-plugin-history': 15,
-  'rxdb-angular': 13,
-  'rxdb-model-vue': 12,
-  'rxdb-plugin-replay-angular': 12,
-  'rxdb-plugin-working-tree-angular': 12,
-  'rxdb-plugin-search-angular': 11,
-  'dev-rxdb-http': 10,
-  'rxdb-plugin-tree-angular': 10,
-  'rxdb-adapter-miniprogram': 9,
-  'rxdb-plugin-querycache': 8,
-  'rxdb-react': 8,
+  'dev-rx-vue': 22,
+  'dev-rx-miniprogram-alipay-probe': 21,
+  'dev-rx-react': 21,
+  'dev-rx-electron': 18,
+  'rx-model-react': 18,
+  'rx-devtools': 16,
+  'rx-plugin-sync': 16,
+  'rx-model': 29,
+  'rx-plugin-history': 15,
+  'rx-angular': 13,
+  'rx-model-vue': 12,
+  'rx-plugin-replay-angular': 12,
+  'rx-plugin-working-tree-angular': 12,
+  'rx-plugin-search-angular': 11,
+  'dev-rx-http': 10,
+  'rx-plugin-tree-angular': 10,
+  'rx-adapter-miniprogram': 9,
+  'rx-plugin-querycache': 8,
+  'rx-react': 8,
   angular: 7,
-  'rxdb-plugin-workspace': 7,
-  'rxdb-test': 7,
+  'rx-plugin-workspace': 7,
+  'rx-test': 7,
   benchmarks: 6,
   'code-editor-angular': 6,
-  'dev-rxdb-miniprogram-douyin-spike': 6,
-  'rxdb-plugin-storage': 6,
-  'rxdb-adapter-encrypted': 5,
-  'rxdb-adapter-http': 5,
-  'rxdb-vue': 5,
+  'dev-rx-miniprogram-douyin-spike': 6,
+  'rx-plugin-storage': 6,
+  'rx-adapter-encrypted': 5,
+  'rx-adapter-http': 5,
+  'rx-vue': 5,
   'code-editor-vue': 4,
-  'rxdb-plugin-search-react': 4,
-  'rxdb-plugin-search-vue': 4,
-  'rxdb-plugin-tree': 4,
+  'rx-plugin-search-react': 4,
+  'rx-plugin-search-vue': 4,
+  'rx-plugin-tree': 4,
   'code-editor-react': 3,
-  'rxdb-admin-template-react': 32,
+  'rx-admin-template-react': 32,
   'recipes-domain': 3,
-  'rxdb-adapter-tauri': 3,
-  'rxdb-plugin-tree-react': 3,
-  'rxdb-plugin-tree-vue': 3,
-  'rxdb-plugin-working-tree-react': 3,
-  'rxdb-plugin-working-tree-vue': 3,
-  'rxdb-taro': 3,
+  'rx-adapter-tauri': 3,
+  'rx-plugin-tree-react': 3,
+  'rx-plugin-tree-vue': 3,
+  'rx-plugin-working-tree-react': 3,
+  'rx-plugin-working-tree-vue': 3,
+  'rx-taro': 3,
   'code-editor': 2,
-  'dev-rxdb-miniprogram': 2,
-  'rxdb-plugin-replay-react': 2,
-  'rxdb-plugin-replay-vue': 2,
+  'dev-rx-miniprogram': 2,
+  'rx-plugin-replay-react': 2,
+  'rx-plugin-replay-vue': 2,
   'orbit-protocol': 2,
   'e2e-parity': 1,
   website: 1,
-  'dev-rxdb-p2p': 28,
+  'dev-rx-p2p': 28,
   orbit: 11,
-  'rxdb-admin': 5,
-  'rxdb-admin-angular': 65,
-  'rxdb-admin-react': 11,
-  'rxdb-admin-template': 15,
-  'rxdb-admin-template-angular': 181,
-  'rxdb-admin-template-storefront': 22,
-  'rxdb-admin-template-vue': 38,
-  'rxdb-admin-vue': 13,
-  'rxdb-i18n': 17,
-  'rxdb-i18n-angular': 5,
-  'rxdb-i18n-react': 1,
-  'rxdb-i18n-vue': 1,
-  'rxdb-plugin-board': 148,
-  'rxdb-plugin-board-angular': 33,
-  'rxdb-plugin-board-react': 45,
-  'rxdb-plugin-board-vue': 32,
-  'rxdb-plugin-p2p': 4
+  'rx-admin': 5,
+  'rx-admin-angular': 65,
+  'rx-admin-react': 11,
+  'rx-admin-template': 15,
+  'rx-admin-template-angular': 181,
+  'rx-admin-template-storefront': 22,
+  'rx-admin-template-vue': 38,
+  'rx-admin-vue': 13,
+  'rx-i18n': 17,
+  'rx-i18n-angular': 5,
+  'rx-i18n-react': 1,
+  'rx-i18n-vue': 1,
+  'rx-plugin-board': 148,
+  'rx-plugin-board-angular': 33,
+  'rx-plugin-board-react': 45,
+  'rx-plugin-board-vue': 32,
+  'rx-plugin-p2p': 4
 };
 
 /** 权重表里没登记的新包按这个值估算。宁可高估，避免新包把一条 lane 拖成长尾。 */
@@ -207,7 +207,7 @@ const packLanes = (projects, laneCount, weightOf) => {
 };
 
 /**
- * lane 的展示名：最重的那个项目 + 「还有几个」，例如 `rxdb-adapter-pglite +8`。
+ * lane 的展示名：最重的那个项目 + 「还有几个」，例如 `rx-adapter-pglite +8`。
  *
  * 为什么不直接用 `t1`：序号在 PR 的 checks 列表里等于没说 —— 红了必须点进去
  * 才知道是哪个包。最重的项目既是这条 lane 的耗时主因，也是它最可能红的地方。

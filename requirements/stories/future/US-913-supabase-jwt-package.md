@@ -54,13 +54,13 @@ tags: [supabase, jwt, auth, server, packaging]
 
 ## 技术笔记
 
-- 来源：admin-template 协作命令入口 `rxdb-admin-template/packages/collaboration/src/server/identity.ts` 与 `encoding.ts` 的验签部分。**该代码当前在 `admin-template` 分支，尚未合入 main**：抽包以该分支的已交付实现为准，开工前置是该代码合入 main（或抽包 PR 直接基于 `admin-template` 分支先行）
+- 来源：admin-template 协作命令入口 `rx-admin-template/packages/collaboration/src/server/identity.ts` 与 `encoding.ts` 的验签部分。**该代码当前在 `admin-template` 分支，尚未合入 main**：抽包以该分支的已交付实现为准，开工前置是该代码合入 main（或抽包 PR 直接基于 `admin-template` 分支先行）
 - 配置校验放工厂（启动路径），运行中零分支切换；错误码区分「验签不通过」与「验签不可用」（调用方可映射 401 / 503）
 
 ## 实现文件
 
 - `packages/supabase-jwt/` — 新包
-- `rxdb-admin-template/packages/collaboration/src/server/` — 抽出后删减，改从包导入
+- `rx-admin-template/packages/collaboration/src/server/` — 抽出后删减，改从包导入
 
 ## References
 

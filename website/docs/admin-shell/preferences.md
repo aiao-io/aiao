@@ -27,7 +27,7 @@
 ## 创建外壳
 
 ```typescript
-import { createAdminShell, pickThemes } from '@aiao/rxdb-admin';
+import { createAdminShell, pickThemes } from '@aiao/rx-admin';
 
 export const shell = createAdminShell({
   brand: { title: '工作台' },
@@ -79,19 +79,19 @@ createAdminShell({
 主题和布局变量必须在框架渲染前就位。核心包生成一段与外壳逻辑同源的内联脚本，放进 `index.html` 的 `<head>`，并在入口里先 `shell.attach()` 再渲染：
 
 ```typescript
-import { createBootstrapScript } from '@aiao/rxdb-admin';
+import { createBootstrapScript } from '@aiao/rx-admin';
 
 // 返回要内联进 <head> 的脚本文本
 createBootstrapScript({ storageKey: 'aiao.workbench.preferences' });
 ```
 
-建议在应用单测里断言 `index.html` 含有这段脚本，防止存储键或逻辑漂移（`rxdb-admin-template/apps/react` 的 `workbench-shell.spec.ts` 是现成写法）。
+建议在应用单测里断言 `index.html` 含有这段脚本，防止存储键或逻辑漂移（`rx-admin-template/apps/react` 的 `workbench-shell.spec.ts` 是现成写法）。
 
 ## 主题
 
 主题名来自 daisyUI 目录；外壳把选择换算成根节点的 `data-theme`、`color-scheme` 与 CSS 变量（主色、圆角、字号）。`system` 跟随系统明暗，在亮 / 暗两个主题间解析。主色会自动选择对比度足够的前景色；半深色侧栏 / 顶栏使用可选主题里的深色主题。
 
-模型表格（VTable）画在 canvas 上，不读 CSS 变量：`@aiao/rxdb-model` 系列通过 `isDocumentDarkMode()` 读取根节点计算后的 `color-scheme`，并用 `observeDocumentTheme()` 在主题变化时通知三端表格重绘，所以任何 daisyUI 深色主题下表格都不会停留在白底。
+模型表格（VTable）画在 canvas 上，不读 CSS 变量：`@aiao/rx-model` 系列通过 `isDocumentDarkMode()` 读取根节点计算后的 `color-scheme`，并用 `observeDocumentTheme()` 在主题变化时通知三端表格重绘，所以任何 daisyUI 深色主题下表格都不会停留在白底。
 
 ## 扩展偏好项
 
@@ -133,7 +133,7 @@ shell.preferences.setPath('extension.searchPageSize', 10);
 createAdminShell({
   // ...
   widgets: [
-    { key: 'sync', labelKey: 'app.widget.sync', pinned: true }, // 名称词条放在 `rxdb-admin` 命名空间的目录里
+    { key: 'sync', labelKey: 'app.widget.sync', pinned: true }, // 名称词条放在 `rx-admin` 命名空间的目录里
     { key: 'presence', label: '在线成员' } // 没有 labelKey 时取字面量 label
   ]
 });
@@ -166,16 +166,16 @@ shell.shortcuts.register({ id: 'sync', combo: 'Mod+Shift+S', label: '立即同�
 - `Mod` 在 macOS 是 ⌘，其他平台是 Ctrl；含 Alt 的组合按物理键位（`event.code`）匹配。
 - 来源可声明 `minQueryLength`，查询被新输入取代时会收到 `signal` 的取消。
 - 同步来源（`items`）背后的数据变了时调用 `shell.palette.refresh()` 按当前数据重算，查询与选中位置不变、不重新发起异步搜索；外壳菜单经 `setMenu` 更新时会自动刷新。
-- 来源如果用 `@aiao/rxdb-plugin-search` 的句柄，等 `state$` 结算后再读 `results$`，不要用 `combineLatest` 合并两者——它们派生自同一份快照，状态先到、结果还是旧值。
+- 来源如果用 `@aiao/rx-plugin-search` 的句柄，等 `state$` 结算后再读 `results$`，不要用 `combineLatest` 合并两者——它们派生自同一份快照，状态先到、结果还是旧值。
 
 ## 锁屏的边界
 
-锁屏是"防偷看"，不是安全边界：密码以 PBKDF2-SHA256（Web Crypto）加盐哈希后存放在本机，锁定状态持久化并跨标签同步，但**业务数据并未加密**。需要加密数据请使用 `@aiao/rxdb-adapter-encrypted`。环境缺少 `crypto.subtle`（非 HTTPS 且非 localhost）时设置密码直接报错，不会退让为弱哈希。
+锁屏是"防偷看"，不是安全边界：密码以 PBKDF2-SHA256（Web Crypto）加盐哈希后存放在本机，锁定状态持久化并跨标签同步，但**业务数据并未加密**。需要加密数据请使用 `@aiao/rx-adapter-encrypted`。环境缺少 `crypto.subtle`（非 HTTPS 且非 localhost）时设置密码直接报错，不会退让为弱哈希。
 
 ## 国际化
 
-外壳文案在命名空间 `rxdb-admin` 下，随包提供 `zh-Hans` 与 `en`。默认使用只含外壳目录的静态运行时；应用已有 `@aiao/rxdb-i18n` 运行时时，把核心包导出的 `adminMessages` 加入它的 `catalogs` 并通过 `i18n` 选项传入，语言切换即全站联动。
+外壳文案在命名空间 `rx-admin` 下，随包提供 `zh-Hans` 与 `en`。默认使用只含外壳目录的静态运行时；应用已有 `@aiao/rx-i18n` 运行时时，把核心包导出的 `adminMessages` 加入它的 `catalogs` 并通过 `i18n` 选项传入，语言切换即全站联动。
 
 ## 样式契约
 
-`@aiao/rxdb-admin/admin.css` 是三端共享的样式契约：绝大部分位于 `@layer components`，只使用 daisyUI 的主题变量，应用可以在更高的层里覆盖。需要压过 daisyUI 的少数覆盖（偏好抽屉未选中页签的前景色、侧栏菜单的宽度 / 圆角 / 图标轨）位于文件末尾的 `@layer utilities`：daisyUI 的规则在 `utilities` 的子层里，`components` 层写多高的特异性都会输；应用自己覆盖 daisyUI 的子组件样式时同理，要写在 `utilities` 本层。
+`@aiao/rx-admin/admin.css` 是三端共享的样式契约：绝大部分位于 `@layer components`，只使用 daisyUI 的主题变量，应用可以在更高的层里覆盖。需要压过 daisyUI 的少数覆盖（偏好抽屉未选中页签的前景色、侧栏菜单的宽度 / 圆角 / 图标轨）位于文件末尾的 `@layer utilities`：daisyUI 的规则在 `utilities` 的子层里，`components` 层写多高的特异性都会输；应用自己覆盖 daisyUI 的子组件样式时同理，要写在 `utilities` 本层。

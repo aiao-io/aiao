@@ -1,8 +1,8 @@
 # OpfsRouteActions
 
-Defined in: [packages/utils/src/@browser/opfs-route-sync.ts:2](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/opfs-route-sync.ts#L2)
+Defined in: [utils/src/@browser/opfs-route-sync.ts:2](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/opfs-route-sync.ts#L2)
 
-The two side-effect callbacks required by [OpfsRouteSync.sync](../classes/OpfsRouteSync.md#sync).
+[OpfsRouteSync.sync](/api/utils/classes/OpfsRouteSync.md#sync) 需要的两个副作用回调。
 
 ## Properties
 
@@ -12,9 +12,9 @@ The two side-effect callbacks required by [OpfsRouteSync.sync](../classes/OpfsRo
 init: path => Promise<void>;
 ```
 
-Defined in: [packages/utils/src/@browser/opfs-route-sync.ts:4](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/opfs-route-sync.ts#L4)
+Defined in: [utils/src/@browser/opfs-route-sync.ts:4](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/opfs-route-sync.ts#L4)
 
-Called on the first sync; responsible for navigating the browser to `path`. If it throws, this round of sync fails and the next `sync` retries initialization.
+首次同步时调用，负责把浏览器打开到 `path`。抛错则本轮同步失败，下次 `sync` 会重试初始化。
 
 #### Parameters
 
@@ -34,9 +34,9 @@ Called on the first sync; responsible for navigating the browser to `path`. If i
 navigateTo: path => Promise<void>;
 ```
 
-Defined in: [packages/utils/src/@browser/opfs-route-sync.ts:6](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/@browser/opfs-route-sync.ts#L6)
+Defined in: [utils/src/@browser/opfs-route-sync.ts:6](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/opfs-route-sync.ts#L6)
 
-Only called after initialization, when the target path differs from the current path.
+已初始化后目标路径与当前路径不同才调用。
 
 #### Parameters
 

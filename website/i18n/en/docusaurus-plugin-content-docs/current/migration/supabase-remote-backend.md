@@ -1,6 +1,6 @@
 # Supabase remote identity and remote resets
 
-When `@aiao/rxdb-adapter-supabase` pulls remote changes, it uses the auto-increment `id` of `rxdb_change` as the cursor. That `id` is only monotonic within one database: after the database is torn down and rebuilt, or after the change log is wiped with `TRUNCATE ... RESTART IDENTITY`, `id` counting restarts from the beginning, and an existing client's cursor skips past all of the new database's `id`s:
+When `@aiao/rx-adapter-supabase` pulls remote changes, it uses the auto-increment `id` of `rxdb_change` as the cursor. That `id` is only monotonic within one database: after the database is torn down and rebuilt, or after the change log is wiped with `TRUNCATE ... RESTART IDENTITY`, `id` counting restarts from the beginning, and an existing client's cursor skips past all of the new database's `id`s:
 
 - Pulls silently return 0 rows, with no error in `SyncState`;
 - Pushes proceed as usual, and local changes are written into a database that lacks their history.
@@ -11,7 +11,7 @@ The remote gains an identity value that the client stores together with its curs
 
 - The reference SQL adds a single-row table `public.rxdb_backend` and a reader function `rxdb_backend_id()`. When the database is rebuilt, this table is rebuilt with it and generates a new value; when `rxdb_change` is `TRUNCATE`d, the trigger `rxdb_change_rotate_backend_id` also rotates in a new value.
 - The local `RxDBSync` gains a nullable column `remoteBackendId` (system schema 9, added automatically at connect). On the first data exchange with a remote, existing sync records bind to the remote's current identity; records created afterwards carry it from creation.
-- `@aiao/rxdb-plugin-sync` compares before every data exchange with the remote. As soon as any record is bound to a different identity, sync stops and local data is untouched: pull, push, pending-count, and other entry points throw `RemoteBackendMismatchError`; the error is also written into `lastError` of `rxdb.syncState`, readable through `useSyncState()` in all three frameworks.
+- `@aiao/rx-plugin-sync` compares before every data exchange with the remote. As soon as any record is bound to a different identity, sync stops and local data is untouched: pull, push, pending-count, and other entry points throw `RemoteBackendMismatchError`; the error is also written into `lastError` of `rxdb.syncState`, readable through `useSyncState()` in all three frameworks.
 - A rebuild mid-sync also stops it: each pulled round, and each push receipt, is compared again before being written to the database, so neither the cursor nor the push watermark advances. Rounds already written before that point count as progress; what is thrown is `RxDBPartialSyncError` with `RemoteBackendMismatchError` as its `cause`. Branch materialization freezes the remote identity together with the cutoff id, so a first materialization (no local sync records yet) also recognizes a rebuild after the freeze.
 
 The plugin never rebinds automatically. When the remote address is changed to a different project, the same error is reported; auto-rebinding then would pull someone else's data into the local database, and push local pending changes over there.
@@ -21,8 +21,8 @@ The plugin never rebinds automatically. When the remote address is changed to a 
 After confirming the new remote really is the one to sync with, rebind explicitly and pull from scratch:
 
 ```ts
-import { RxDBPartialSyncError } from '@aiao/rxdb';
-import { RemoteBackendMismatchError } from '@aiao/rxdb-plugin-sync';
+import { RxDBPartialSyncError } from '@aiao/rx';
+import { RemoteBackendMismatchError } from '@aiao/rx-plugin-sync';
 
 try {
   await rxdb.syncManager.sync();
@@ -50,7 +50,7 @@ Update the server-side SQL first, then upgrade the client. A new client against 
 
 Run the following three steps in order; each is safe to repeat:
 
-1. Create the identity table. This fragment comes from `docker/sql/01-rxdb-system-tables.sql`; there is no need to rerun the whole 01:
+1. Create the identity table. This fragment comes from `docker/sql/01-rx-system-tables.sql`; there is no need to rerun the whole 01:
 
    ```sql
    CREATE TABLE IF NOT EXISTS public.rxdb_backend (
@@ -63,16 +63,16 @@ Run the following three steps in order; each is safe to repeat:
    ON CONFLICT (singleton) DO NOTHING;
    ```
 
-2. Rerun the new `docker/sql/02-rxdb-sync-functions.sql`, which installs `rxdb_backend_id()` and the rotation trigger. The functions in 02 reference this table, so complete step 1 first:
+2. Rerun the new `docker/sql/02-rx-sync-functions.sql`, which installs `rxdb_backend_id()` and the rotation trigger. The functions in 02 reference this table, so complete step 1 first:
 
    ```bash
-   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/02-rxdb-sync-functions.sql
+   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/02-rx-sync-functions.sql
    ```
 
-3. Rerun `docker/sql/production/rxdb-change-grants.sql` to revoke `anon` / `authenticated` write access to `rxdb_backend`. If a client could modify this row, it could make every client believe the remote was reset and stop syncing:
+3. Rerun `docker/sql/production/rx-change-grants.sql` to revoke `anon` / `authenticated` write access to `rxdb_backend`. If a client could modify this row, it could make every client believe the remote was reset and stop syncing:
 
    ```bash
-   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/production/rxdb-change-grants.sql
+   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/production/rx-change-grants.sql
    ```
 
 Afterwards, confirm with the following query — one uuid is enough:

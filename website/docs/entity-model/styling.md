@@ -9,12 +9,12 @@
 
 - 样式管线：Tailwind CSS + [daisyUI](https://daisyui.com/)（`light` / `dark` 两套主题），消费方决定 preflight、主题与配色，组件包不输出其中任何一项；
 - 组件包各自发布一个 **Tailwind source 注册入口**，让 Tailwind 扫描组件模板、按需生成用到的工具类：
-  - `@aiao/rxdb-model-angular/tailwind.css`
-  - `@aiao/rxdb-model-react/tailwind.css`
-  - `@aiao/rxdb-model-vue/tailwind.css`
+  - `@aiao/rx-model-angular/tailwind.css`
+  - `@aiao/rx-model-react/tailwind.css`
+  - `@aiao/rx-model-vue/tailwind.css`
 - React / Vue 另发布编译后的组件样式 bundle：
-  - `@aiao/rxdb-model-react/index.css`
-  - `@aiao/rxdb-model-vue/index.css`
+  - `@aiao/rx-model-react/index.css`
+  - `@aiao/rx-model-vue/index.css`
 - 表格引擎（`@visactor/vtable`）以对等依赖形式由消费方提供，不计入组件包体积。
 
 ## 接入步骤
@@ -22,7 +22,7 @@
 React / Vue 先在应用入口（如 `main.tsx` / `main.ts`）引入组件样式 bundle，Angular 跳过这一步：
 
 ```ts
-import '@aiao/rxdb-model-react/index.css'; // Vue：'@aiao/rxdb-model-vue/index.css'
+import '@aiao/rx-model-react/index.css'; // Vue：'@aiao/rx-model-vue/index.css'
 ```
 
 再在应用的 Tailwind 入口（即引入 `tailwindcss` 的样式文件）中引入对应包的注册入口：
@@ -30,7 +30,7 @@ import '@aiao/rxdb-model-react/index.css'; // Vue：'@aiao/rxdb-model-vue/index.
 ```css
 /* 例如 Angular 消费方 */
 @import 'tailwindcss';
-@import '@aiao/rxdb-model-angular/tailwind.css';
+@import '@aiao/rx-model-angular/tailwind.css';
 
 @plugin 'daisyui' {
   themes:
@@ -39,7 +39,7 @@ import '@aiao/rxdb-model-react/index.css'; // Vue：'@aiao/rxdb-model-vue/index.
 }
 ```
 
-React / Vue 同理换成 `@aiao/rxdb-model-react/tailwind.css` / `@aiao/rxdb-model-vue/tailwind.css`。注册入口只声明 `@source`（发布产物 dist / 本地源码目录），不输出 preflight / theme / daisyUI 主题。
+React / Vue 同理换成 `@aiao/rx-model-react/tailwind.css` / `@aiao/rx-model-vue/tailwind.css`。注册入口只声明 `@source`（发布产物 dist / 本地源码目录），不输出 preflight / theme / daisyUI 主题。
 
 ### 微前端 / Shadow DOM
 

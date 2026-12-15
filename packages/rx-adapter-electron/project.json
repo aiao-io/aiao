@@ -1,0 +1,36 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "rx-adapter-electron",
+  "tags": ["js-lib"],
+  "targets": {
+    "typecheck": {
+      "dependsOn": ["build", "^typecheck"]
+    },
+    "lint": {
+      "options": {
+        "command": "eslint . --max-warnings=0"
+      }
+    },
+    "build": {
+      "options": {
+        "command": "vite build && node ../../scripts/audit/package-api-docs.mjs ."
+      }
+    },
+    "test": {
+      "options": {
+        "command": "vitest --project=rx-adapter-electron"
+      }
+    },
+    "test-memory": {
+      "cache": true,
+      "parallelism": false,
+      "dependsOn": ["^build"],
+      "executor": "nx:run-commands",
+      "inputs": ["default", "^production"],
+      "options": {
+        "command": "vitest --project=rx-adapter-electron:memory --coverage.enabled=false",
+        "cwd": "packages/rx-adapter-electron"
+      }
+    }
+  }
+}

@@ -4,18 +4,18 @@
 function randomUintString(length?): string;
 ```
 
-Defined in: [packages/utils/src/random/randomUintString.ts:9](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/random/randomUintString.ts#L9)
+Defined in: [utils/src/random/randomUintString.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/random/randomUintString.ts#L9)
 
-Generates a digit string of the given length; the first digit of a non-empty result is never 0.
+生成指定长度的数字字符串，非空结果的第一位不为 0。
 
 ## Parameters
 
-| Parameter | Type     | Default value | Description   |
-| --------- | -------- | ------------- | ------------- |
-| `length?` | `number` | `16`          | Result length |
+| Parameter | Type     | Default value | Description |
+| --------- | -------- | ------------- | ----------- |
+| `length?` | `number` | `16`          | 结果长度    |
 
 ## Returns
 
 `string`
 
-A random digit string
+随机数字字符串

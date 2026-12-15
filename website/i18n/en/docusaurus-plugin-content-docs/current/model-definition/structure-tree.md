@@ -1,12 +1,12 @@
 # Tree structure
 
-Tree structure is provided by the `@aiao/rxdb-plugin-tree` plugin package and follows the adjacency list model: each node has a single nullable `parentId`, and the parent-child relation is maintained through self-references.
+Tree structure is provided by the `@aiao/rx-plugin-tree` plugin package and follows the adjacency list model: each node has a single nullable `parentId`, and the parent-child relation is maintained through self-references.
 
 ```bash npm2yarn
-npm install @aiao/rxdb-plugin-tree
+npm install @aiao/rx-plugin-tree
 ```
 
-Register `rxdb.use(rxDBPluginTree)` before `init()` / `connect()`. Otherwise, entities declared with `@TreeEntity` fail during initialization because `TreeRepository` cannot be found. For migration from the core package, see [Tree split](/migration/tree-split.md) (in Chinese).
+Register `rx.use(aiaoRxPluginTree)` before `init()` / `connect()`. Otherwise, entities declared with `@TreeEntity` fail during initialization because `TreeRepository` cannot be found. For migration from the core package, see [Tree split](/migration/tree-split.md) (in Chinese).
 
 ## Two roles
 
@@ -16,8 +16,8 @@ Register `rxdb.use(rxDBPluginTree)` before `init()` / `connect()`. Otherwise, en
 The most common and safest form:
 
 ```ts
-import { PropertyType } from '@aiao/rxdb';
-import { TreeAdjacencyListEntityBase, TreeEntity } from '@aiao/rxdb-plugin-tree';
+import { PropertyType } from '@aiao/rx';
+import { TreeAdjacencyListEntityBase, TreeEntity } from '@aiao/rx-plugin-tree';
 
 @TreeEntity({
   name: 'Menu',
@@ -118,7 +118,7 @@ The current `level` rules:
 
 - **Omit it to leave the depth unlimited**: the entire subtree / the entire ancestor chain
 - Counted from the current node: the current node is `0`, a direct child (or parent) is `1`
-- Must be a non-negative safe integer **with no upper bound**; out-of-range values throw `RxDBError` synchronously instead of being clamped
+- Must be a non-negative safe integer **with no upper bound**; out-of-range values throw `AiaoRxError` synchronously instead of being clamped
 
 ### Return semantics
 
@@ -151,8 +151,8 @@ await b.save();
 The sibling domain of a tree is structurally a sorting domain grouped by `parentId`, with the root node in the NULL group. Declare `manualOrder: { groupBy: ['parentId'] }` on a tree entity together with a non-null `sortOrder` field, and you get manual ordering:
 
 ```ts
-import { ISortableEntity, PropertyType, SortOrderKey } from '@aiao/rxdb';
-import { TreeAdjacencyListEntityBase, TreeEntity } from '@aiao/rxdb-plugin-tree';
+import { ISortableEntity, PropertyType, SortOrderKey } from '@aiao/rx';
+import { TreeAdjacencyListEntityBase, TreeEntity } from '@aiao/rx-plugin-tree';
 
 @TreeEntity({
   name: 'SortableMenu',

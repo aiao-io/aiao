@@ -6,7 +6,7 @@
  *
  * 校验项：
  *   - $schemaVersion、release.kind（normal / bridge / migration）、release.version（semver）、protocolVersion；
- *   - release.version 必须同时匹配发布 tag 与 `packages/rxdb/package.json` 的 version；
+ *   - release.version 必须同时匹配发布 tag 与 `packages/rx/package.json` 的 version；
  *   - systemSchemaUpgrade / changeCodecUpgrade 布尔位；normal 与 bridge 一律禁止升级；
  *   - normal 不进入 bridge 链（bridge.tag / bridge.version 必须为 null）；
  *   - migration 必须指向已发布的 bridge tag，且协议兼容；
@@ -56,10 +56,30 @@ const NON_MIGRATION_KINDS = new Set(['normal', 'bridge']);
 const LAST_INELIGIBLE_BRIDGE_VERSION = '0.0.25';
 
 // 系统版本常量的声明位置与取值口径；`bridgeTagVersionConstants` 钩子按同一口径从 tag 上读。
-export const SYSTEM_SCHEMA_VERSION_SOURCE = 'packages/rxdb/src/system/migration.ts';
-export const CHANGE_CODEC_VERSION_SOURCE = 'packages/rxdb/src/system/change-codec.ts';
-const SYSTEM_SCHEMA_VERSION_PATTERN = /export const RXDB_SYSTEM_SCHEMA_VERSION\s*=\s*(\d+)/;
-const CHANGE_CODEC_VERSION_PATTERN = /export const RXDB_CHANGE_CODEC_VERSION\s*=\s*(\d+)/;
+export const SYSTEM_SCHEMA_VERSION_SOURCE = 'packages/rx/src/system/migration.ts';
+export const CHANGE_CODEC_VERSION_SOURCE = 'packages/rx/src/system/change-codec.ts';
+const VERSION_CONSTANT_PATTERNS = {
+  rx: {
+    systemSchema: /export const RX_SYSTEM_SCHEMA_VERSION\s*=\s*(\d+)/,
+    changeCodec: /export const RX_CHANGE_CODEC_VERSION\s*=\s*(\d+)/
+  },
+  rxdb: {
+    systemSchema: /export const RXDB_SYSTEM_SCHEMA_VERSION\s*=\s*(\d+)/,
+    changeCodec: /export const RXDB_CHANGE_CODEC_VERSION\s*=\s*(\d+)/
+  }
+};
+
+const PROTOCOL_SURFACE_FILES = {
+  rx: ['src/AiaoRx.ts', 'src/rx-adapter.ts', 'src/AiaoRxAdapterPGlite.ts', 'src/AiaoRxAdapterSqliteBase.ts'],
+  rxdb: ['src/RxDB.ts', 'src/rxdb-adapter.ts', 'src/RxDBAdapterPGlite.ts', 'src/RxDBAdapterSqliteBase.ts']
+};
+
+const parseSourceVersionConstants = (schemaSource, codecSource, patterns) => {
+  const schema = typeof schemaSource === 'string' ? schemaSource.match(patterns.systemSchema) : null;
+  const codec = typeof codecSource === 'string' ? codecSource.match(patterns.changeCodec) : null;
+  if (!schema || !codec) return null;
+  return { systemSchemaVersion: Number(schema[1]), changeCodecVersion: Number(codec[1]) };
+};
 
 /**
  * 从两份源码文本里解析系统版本常量。
@@ -67,12 +87,8 @@ const CHANGE_CODEC_VERSION_PATTERN = /export const RXDB_CHANGE_CODEC_VERSION\s*=
  * @param {string | null} codecSource `change-codec.ts` 的内容
  * @returns {{ systemSchemaVersion: number, changeCodecVersion: number } | null} 任一解析不出即 null
  */
-export const parseVersionConstants = (schemaSource, codecSource) => {
-  const schema = typeof schemaSource === 'string' ? schemaSource.match(SYSTEM_SCHEMA_VERSION_PATTERN) : null;
-  const codec = typeof codecSource === 'string' ? codecSource.match(CHANGE_CODEC_VERSION_PATTERN) : null;
-  if (!schema || !codec) return null;
-  return { systemSchemaVersion: Number(schema[1]), changeCodecVersion: Number(codec[1]) };
-};
+export const parseVersionConstants = (schemaSource, codecSource) =>
+  parseSourceVersionConstants(schemaSource, codecSource, VERSION_CONSTANT_PATTERNS.rx);
 
 // 旧 bundle 处置策略白名单：migration 发布必须从中选一项，未列出的值一律拒绝。
 const SUPPORTED_OLD_BUNDLE_STRATEGIES = new Set([
@@ -226,7 +242,7 @@ export const validateManifest = (manifest, options = {}) => {
   // 清单版本必须与发布产物同步推进；只改其一会让清单长期停在陈旧值而无人察觉。
   if (options.packageVersion && options.packageVersion !== release.version) {
     errors.push(
-      `release.version ${release.version} does not match packages/rxdb/package.json version ${options.packageVersion}`
+      `release.version ${release.version} does not match packages/rx/package.json version ${options.packageVersion}`
     );
   }
   if (!Number.isInteger(release.protocolVersion) || release.protocolVersion < 1) {
@@ -368,17 +384,40 @@ const createReleaseTagHistory = () => {
  */
 const gitFileAtTag = (tag, file) => {
   try {
-    return execFileSync('git', ['show', `${tag}^{commit}:${file}`], { encoding: 'utf8' });
+    return execFileSync('git', ['show', `${tag}^{commit}:${file}`], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    });
   } catch {
     return null;
   }
 };
 
-const gitTagVersionConstants = tag =>
-  parseVersionConstants(
-    gitFileAtTag(tag, SYSTEM_SCHEMA_VERSION_SOURCE),
-    gitFileAtTag(tag, CHANGE_CODEC_VERSION_SOURCE)
+const gitTagHasFile = (tag, file) => {
+  try {
+    execFileSync('git', ['cat-file', '-e', `${tag}^{commit}:${file}`], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const gitTagCoreDirectory = tag => {
+  const directories = Object.keys(VERSION_CONSTANT_PATTERNS).filter(directory =>
+    gitTagHasFile(tag, `packages/${directory}/package.json`)
   );
+  return directories.length === 1 ? directories[0] : null;
+};
+
+const gitTagVersionConstants = tag => {
+  const core = gitTagCoreDirectory(tag);
+  if (!core) return null;
+  return parseSourceVersionConstants(
+    gitFileAtTag(tag, `packages/${core}/src/system/migration.ts`),
+    gitFileAtTag(tag, `packages/${core}/src/system/change-codec.ts`),
+    VERSION_CONSTANT_PATTERNS[core]
+  );
+};
 
 // CI 的 checkout 必须带 tag（fetch-tags），否则候选发布无法与历史发布比对。
 const gitPreviousReleaseTag = (version, isTagInHistory) =>
@@ -391,20 +430,15 @@ const gitPreviousReleaseTag = (version, isTagInHistory) =>
   );
 
 const gitTagSupportsProtocol = tag => {
-  const requiredFiles = [
-    'packages/rxdb/src/RxDB.ts',
-    'packages/rxdb/src/rxdb-adapter.ts',
-    'packages/rxdb-adapter-pglite/src/RxDBAdapterPGlite.ts',
-    'packages/rxdb-adapter-sqlite-core/src/RxDBAdapterSqliteBase.ts'
-  ];
-  return requiredFiles.every(file => {
-    try {
-      execFileSync('git', ['cat-file', '-e', `${tag}^{commit}:${file}`], { stdio: 'ignore' });
-      return true;
-    } catch {
-      return false;
-    }
-  });
+  const core = gitTagCoreDirectory(tag);
+  if (!core) return false;
+  const [coreFile, adapterFile, pgliteFile, sqliteFile] = PROTOCOL_SURFACE_FILES[core];
+  return [
+    `packages/${core}/${coreFile}`,
+    `packages/${core}/${adapterFile}`,
+    `packages/${core}-adapter-pglite/${pgliteFile}`,
+    `packages/${core}-adapter-sqlite-core/${sqliteFile}`
+  ].every(file => gitTagHasFile(tag, file));
 };
 
 /**
@@ -428,8 +462,8 @@ export const resolveReleaseTag = (args, env) => {
 
 const loadManifest = async manifestPath => JSON.parse(await readFile(manifestPath, 'utf8'));
 
-// 清单声明的版本必须与真正被发布的 `@aiao/rxdb` 版本一致。
-const PACKAGE_JSON_PATH = fileURLToPath(new URL('../packages/rxdb/package.json', import.meta.url));
+// 清单声明的版本必须与真正被发布的 `@aiao/rx` 版本一致。
+const PACKAGE_JSON_PATH = fileURLToPath(new URL('../packages/rx/package.json', import.meta.url));
 const loadPackageVersion = async () => JSON.parse(await readFile(PACKAGE_JSON_PATH, 'utf8')).version;
 
 // 工作树（= 候选发布提交）上的系统版本常量；读不到时返回 null 交给纯函数报错，不静默跳过。

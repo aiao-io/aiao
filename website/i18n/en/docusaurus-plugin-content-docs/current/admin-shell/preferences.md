@@ -27,7 +27,7 @@ Thresholds are converted from the root font size (rem) by `headerDensityOf`. Bui
 ## Creating the shell
 
 ```typescript
-import { createAdminShell, pickThemes } from '@aiao/rxdb-admin';
+import { createAdminShell, pickThemes } from '@aiao/rx-admin';
 
 export const shell = createAdminShell({
   brand: { title: 'Workbench' },
@@ -79,19 +79,19 @@ createAdminShell({
 Theme and layout variables must be in place before the framework renders. The core package generates an inline script sourced from the same logic as the shell — put it in the `<head>` of `index.html`, and call `shell.attach()` in the entry before rendering:
 
 ```typescript
-import { createBootstrapScript } from '@aiao/rxdb-admin';
+import { createBootstrapScript } from '@aiao/rx-admin';
 
 // Returns the script text to inline into <head>
 createBootstrapScript({ storageKey: 'aiao.workbench.preferences' });
 ```
 
-Assert in your app's unit tests that `index.html` contains this script, to prevent storage-key or logic drift (`workbench-shell.spec.ts` in `apps/rxdb-admin-template-react` is a ready-made example).
+Assert in your app's unit tests that `index.html` contains this script, to prevent storage-key or logic drift (`workbench-shell.spec.ts` in `apps/rx-admin-template-react` is a ready-made example).
 
 ## Themes
 
 Theme names come from the daisyUI catalog; the shell converts the selection into the root node's `data-theme`, `color-scheme`, and CSS variables (primary color, radius, font size). `system` follows the OS light/dark setting and resolves between the light and dark themes. The primary color automatically picks a foreground color with sufficient contrast; the semi-dark sidebar / top bar use the dark theme among the available themes.
 
-Model tables (VTable) draw on a canvas and do not read CSS variables: the `@aiao/rxdb-model` packages read the root node's computed `color-scheme` through `isDocumentDarkMode()` and use `observeDocumentTheme()` to tell the three frameworks' tables to repaint when the theme changes — so no table stays on a white background under any daisyUI dark theme.
+Model tables (VTable) draw on a canvas and do not read CSS variables: the `@aiao/rx-model` packages read the root node's computed `color-scheme` through `isDocumentDarkMode()` and use `observeDocumentTheme()` to tell the three frameworks' tables to repaint when the theme changes — so no table stays on a white background under any daisyUI dark theme.
 
 ## Extension preferences
 
@@ -133,7 +133,7 @@ Besides the eight built-in header widgets, an application can register its own. 
 createAdminShell({
   // ...
   widgets: [
-    { key: 'sync', labelKey: 'app.widget.sync', pinned: true }, // register the label in the `rxdb-admin` namespace catalog
+    { key: 'sync', labelKey: 'app.widget.sync', pinned: true }, // register the label in the `rx-admin` namespace catalog
     { key: 'presence', label: 'Online members' } // without `labelKey` the literal `label` is used
   ]
 });
@@ -165,16 +165,16 @@ shell.shortcuts.register({ id: 'sync', combo: 'Mod+Shift+S', label: 'Sync now', 
 
 - `Mod` is ⌘ on macOS and Ctrl elsewhere; combos containing Alt match on the physical key (`event.code`).
 - A source can declare `minQueryLength`; when a new input supersedes the query, it receives cancellation via `signal`.
-- If a source uses handles from `@aiao/rxdb-plugin-search`, wait for `state$` to settle before reading `results$`, and do not combine the two with `combineLatest` — they derive from the same snapshot, so the state arrives first while the results are still the old values.
+- If a source uses handles from `@aiao/rx-plugin-search`, wait for `state$` to settle before reading `results$`, and do not combine the two with `combineLatest` — they derive from the same snapshot, so the state arrives first while the results are still the old values.
 
 ## Lock screen boundaries
 
-The lock screen is "privacy from prying eyes", not a security boundary: the password is stored locally as a salted PBKDF2-SHA256 (Web Crypto) hash, and the locked state persists and syncs across tabs, but **business data is not encrypted**. For encrypted data use `@aiao/rxdb-adapter-encrypted`. When the environment lacks `crypto.subtle` (not HTTPS and not localhost), setting a password errors out — it never falls back to a weaker hash.
+The lock screen is "privacy from prying eyes", not a security boundary: the password is stored locally as a salted PBKDF2-SHA256 (Web Crypto) hash, and the locked state persists and syncs across tabs, but **business data is not encrypted**. For encrypted data use `@aiao/rx-adapter-encrypted`. When the environment lacks `crypto.subtle` (not HTTPS and not localhost), setting a password errors out — it never falls back to a weaker hash.
 
 ## Internationalization
 
-Shell texts live in the `rxdb-admin` namespace; the package ships `zh-Hans` and `en`. The default is a static runtime containing only the shell catalog. If your app already has an `@aiao/rxdb-i18n` runtime, add the core package's exported `adminMessages` to its `catalogs` and pass the runtime through the `i18n` option — language switches then take effect site-wide.
+Shell texts live in the `rx-admin` namespace; the package ships `zh-Hans` and `en`. The default is a static runtime containing only the shell catalog. If your app already has an `@aiao/rx-i18n` runtime, add the core package's exported `adminMessages` to its `catalogs` and pass the runtime through the `i18n` option — language switches then take effect site-wide.
 
 ## Style contract
 
-`@aiao/rxdb-admin/admin.css` is the style contract shared by the three frameworks: almost everything lives in `@layer components` and uses only daisyUI theme variables, so apps can override it in higher layers. The few overrides that must beat daisyUI (unselected tab foreground in the preferences drawer, sidebar menu width / radius / icon track) live in `@layer utilities` at the end of the file: daisyUI's rules sit in sublayers of `utilities`, so any specificity written in the `components` layer loses. The same applies when the app overrides daisyUI's subcomponent styles itself: write them in the `utilities` layer proper.
+`@aiao/rx-admin/admin.css` is the style contract shared by the three frameworks: almost everything lives in `@layer components` and uses only daisyUI theme variables, so apps can override it in higher layers. The few overrides that must beat daisyUI (unselected tab foreground in the preferences drawer, sidebar menu width / radius / icon track) live in `@layer utilities` at the end of the file: daisyUI's rules sit in sublayers of `utilities`, so any specificity written in the `components` layer loses. The same applies when the app overrides daisyUI's subcomponent styles itself: write them in the `utilities` layer proper.

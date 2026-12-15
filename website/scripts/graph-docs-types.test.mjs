@@ -14,13 +14,13 @@ const GRAPH_DOCS = [
   'docs/model-query/findNeighbors.md',
   'docs/model-query/countNeighbors.md',
   'docs/model-query/findPaths.md',
-  'docs/plugins/rxdb-plugin-graph/graph-entity.md'
+  'docs/plugins/rx-plugin-graph/graph-entity.md'
 ];
 const CODE_BLOCK = /^```(?:ts|typescript)[^\n]*\n([\s\S]*?)^```$/gm;
 
 // 文档约定：`Person` 是图实体，`alice` / `bob` 是它的实例；示例前后承接，后面的块不重复 import
 const PRELUDE = [
-  "import { GraphEntityBase } from '@aiao/rxdb-plugin-graph';",
+  "import { GraphEntityBase } from '@aiao/rx-plugin-graph';",
   'declare class Person extends GraphEntityBase { name: string }',
   'declare const alice: Person;',
   'declare const bob: Person;'

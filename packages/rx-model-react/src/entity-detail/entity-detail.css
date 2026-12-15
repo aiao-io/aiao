@@ -1,0 +1,11 @@
+/**
+ * 实体详情样式（Angular `entity-detail.scss` 的移植）。
+ */
+
+.rx-entity-detail {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  max-height: inherit;
+  overflow: hidden;
+}

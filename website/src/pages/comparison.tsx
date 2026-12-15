@@ -108,7 +108,7 @@ function ComparisonContent({ copy }: ComparisonContentProps): ReactNode {
               variants={itemVariants}
               className='text-foreground mt-4 max-w-4xl text-4xl leading-[1.05] font-semibold tracking-tight sm:text-5xl lg:text-6xl'
             >
-              {copy('RxDB 是否适合你的项目')}
+              {copy('AiaoRX 是否适合你的项目')}
             </motion.h1>
             <motion.p
               variants={itemVariants}
@@ -132,7 +132,7 @@ function ComparisonContent({ copy }: ComparisonContentProps): ReactNode {
         index='01'
         eyebrow='signals'
         title={copy('先确认三个关键需求')}
-        description={copy('这三个条件越明确，RxDB 带来的收益越容易验证。')}
+        description={copy('这三个条件越明确，AiaoRX 带来的收益越容易验证。')}
       >
         <div className='grid gap-0 md:grid-cols-3'>
           {reasons.map((reason, idx) => (
@@ -264,7 +264,7 @@ export default function ComparisonPage(): ReactNode {
   return (
     <Layout
       title={copy('适用场景')}
-      description={copy('根据本地数据库、响应式查询与跨框架模型需求，判断 RxDB 是否适合当前项目')}
+      description={copy('根据本地数据库、响应式查询与跨框架模型需求，判断 AiaoRX 是否适合当前项目')}
     >
       <ComparisonContent copy={copy} />
     </Layout>

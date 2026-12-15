@@ -4,26 +4,26 @@
 function sleep(ms): Promise<void>;
 ```
 
-Defined in: [packages/utils/src/async/sleep.ts:10](https://github.com/aiao-io/rxdb/blob/b5232040240cf1ccfbab0ebf9ba882a4af8268a0/packages/utils/src/async/sleep.ts#L10)
+Defined in: [utils/src/async/sleep.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/sleep.ts#L10)
 
-Waits for the given number of milliseconds
+等待指定的毫秒数
 
 ## Parameters
 
-| Parameter | Type     | Description                    |
-| --------- | -------- | ------------------------------ |
-| `ms`      | `number` | Number of milliseconds to wait |
+| Parameter | Type     | Description  |
+| --------- | -------- | ------------ |
+| `ms`      | `number` | 等待的毫秒数 |
 
 ## Returns
 
 `Promise`&lt;`void`&gt;
 
-A Promise that resolves after the given time
+Promise，在指定时间后resolve
 
 ## Example
 
 ```ts
-// waits 1 second
+// 等待1秒
 await sleep(1000);
-console.log('runs after 1 second');
+console.log('1秒后执行');
 ```

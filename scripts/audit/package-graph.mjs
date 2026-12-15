@@ -70,7 +70,7 @@ export function readKnowledgeInput(root) {
   return {
     compilerDependencies,
     template: readFileSync(join(root, 'scripts/audit/templates/package-knowledge.md'), 'utf8'),
-    skillTemplate: readFileSync(join(root, 'scripts/audit/templates/skill-aiao-rxdb.md'), 'utf8'),
+    skillTemplate: readFileSync(join(root, 'scripts/audit/templates/skill-aiao-rx.md'), 'utf8'),
     sample: readFileSync(join(sampleRoot, 'main.ts'), 'utf8'),
     compilerOptions: JSON.parse(readFileSync(join(sampleRoot, 'tsconfig.json'), 'utf8')).compilerOptions,
     install: JSON.parse(readFileSync(join(sampleRoot, 'install.json'), 'utf8')),
@@ -90,7 +90,7 @@ export function checkGenerated(root, rendered, update = false) {
   const outputs = [
     [join(root, 'requirements/generated', 'package-knowledge.json'), rendered.json],
     [join(root, 'requirements/generated', 'package-knowledge.md'), rendered.markdown],
-    [join(root, 'packages/rxdb/skills/aiao-rxdb', 'SKILL.md'), rendered.skill]
+    [join(root, 'packages/rx/skills/aiao-rx', 'SKILL.md'), rendered.skill]
   ];
   const errors = [];
   for (const [file, text] of outputs) {

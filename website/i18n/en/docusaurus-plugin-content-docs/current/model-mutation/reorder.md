@@ -1,6 +1,6 @@
 # Manual ordering (manualOrder and reorder)
 
-Manual ordering is an explicit opt-in at entity level. When you declare `manualOrder`, the engine takes over the entity's `sortOrder` key: queries without an `orderBy` return rows in manual order by default, a created row missing the key is appended to the end of its group, and `Repository.reorder()` moves a row to a target position. Ordering lives in the core package `@aiao/rxdb`, independent of the tree plugin — it works without installing `@aiao/rxdb-plugin-tree`.
+Manual ordering is an explicit opt-in at entity level. When you declare `manualOrder`, the engine takes over the entity's `sortOrder` key: queries without an `orderBy` return rows in manual order by default, a created row missing the key is appended to the end of its group, and `Repository.reorder()` moves a row to a target position. Ordering lives in the core package `@aiao/rx`, independent of the tree plugin — it works without installing `@aiao/rx-plugin-tree`.
 
 ## Declaring it
 
@@ -10,7 +10,7 @@ Declare `manualOrder` in the `@Entity()` decorator options, in one of two shapes
 - `manualOrder: { groupBy: [...] }` — one sequence per combination of the grouping fields (ordering domain)
 
 ```ts
-import { EntityBase, Entity, ISortableEntity, PropertyType, SortOrderKey } from '@aiao/rxdb';
+import { EntityBase, Entity, ISortableEntity, PropertyType, SortOrderKey } from '@aiao/rx';
 
 // One sequence for the whole table: flat lists such as categories or menus
 @Entity({
@@ -80,7 +80,7 @@ Batch appending (`appendToGroupTails`) has an optimization: when a batch creates
 ## Repository.reorder()
 
 ```ts
-const repository = rxdb.entityManager.getRepository(Category);
+const repository = rx.entityManager.getRepository(Category);
 
 // Move within a group: insert between row a and row b (one side is null at the group edges)
 await repository.reorder(movedId, { prevId: a.id, nextId: b.id });
@@ -120,7 +120,7 @@ A failed reorder throws `SortOrderError`; nothing is committed when it throws �
 | `staleTarget`        | A neighbor no longer exists, is no longer adjacent, or is in another group — the caller's view of the order is stale                     | Re-query and retry  |
 
 ```ts
-import { SortOrderError } from '@aiao/rxdb';
+import { SortOrderError } from '@aiao/rx';
 
 try {
   await repository.reorder(id, { prevId, nextId });
@@ -167,7 +167,7 @@ Use `getEntityMetadata(Task)` to read metadata.
 
 ## Relationship to the tree plugin
 
-Ordering lives in the `@aiao/rxdb` core: default query ordering and creation-time appending are on the engine's write path, and flat-list ordering does not need the tree plugin. The dependency direction is tree plugin → ordering module.
+Ordering lives in the `@aiao/rx` core: default query ordering and creation-time appending are on the engine's write path, and flat-list ordering does not need the tree plugin. The dependency direction is tree plugin → ordering module.
 
 - A tree entity that declares `manualOrder: { groupBy: ['parentId'] }` (with a non-null `sortOrder`) makes the siblings under one parent an ordering domain; the root is the `NULL` group
 - `TreeRepository` extends `Repository`, so it inherits `reorder()`
@@ -179,9 +179,9 @@ await repository.reorder(draggedId, { group: { parentId: target.id } });
 
 Cycle detection is not part of `reorder()` — the caller must reject dropping a node into its own descendants first. The tree plugin's `ISortableTreeEntity` only composes a nullable `sortOrder` from the core `SortOrderKey` type; implementing it does not grant the manual-order declaration. See the "Sortable tree entities" section of [Tree structure](/model-definition/structure-tree.md).
 
-## Drag and drop in rxdb-model entity lists
+## Drag and drop in rx-model entity lists
 
-The three-framework `EntityList` enables drag handles automatically for sortable entities that qualify (string primary key, `normal` sort state, fully loaded data, no drafts or pending edits, and so on). A drop is converted by `reorderTargetForMove` into a neighbor target and passed to `Repository.reorder()`; on failure the latest committed order is restored and the error is shown, and the next drag works again. See [Entity model (rxdb-model) entity lists](/entity-model/README.md) for usage and details.
+The three-framework `EntityList` enables drag handles automatically for sortable entities that qualify (string primary key, `normal` sort state, fully loaded data, no drafts or pending edits, and so on). A drop is converted by `reorderTargetForMove` into a neighbor target and passed to `Repository.reorder()`; on failure the latest committed order is restored and the error is shown, and the next drag works again. See [Entity model (rx-model) entity lists](/entity-model/README.md) for usage and details.
 
 ## Further reading
 

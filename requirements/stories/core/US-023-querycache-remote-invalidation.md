@@ -35,7 +35,7 @@ INVEST 检查清单:
 
 ### 病灶：两个窗口，一份数据，谁也看不见谁
 
-不开 `changeFeed`（demo 带 `?changefeed=0`）时，打开两个 [dev-rxdb-http](../../../apps/dev-rxdb-http/) 窗口 A 与 B，在 A 里改一条 recipe。
+不开 `changeFeed`（demo 带 `?changefeed=0`）时，打开两个 [dev-rx-http](../../../apps/dev-rx-http/) 窗口 A 与 B，在 A 里改一条 recipe。
 B 的列表**永远**停在旧值——不是延迟几秒，是没有任何机制会让它动。
 用户能拿到新值的唯一办法是自己去戳一下：刷新页面、翻页、改筛选条件。
 
@@ -53,11 +53,11 @@ refetch(): void {
 
 ### 断在三层，且每一层都是结构性的
 
-| 层         | 现状                                                                                                                                                                                                              | 证据                                                                                              |
-| :--------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------ |
-| 适配器契约 | `RxDBAdapterRemoteBase` 的抽象成员是 `pullChanges` / `getChangeCount` / `mergeChanges` / `fetchMetadata` / `findByIds`——**清一色由客户端发起的拉取**                                                              | [rxdb-adapter.ts](../../../packages/rxdb/src/rxdb-adapter.ts)                                     |
-| 失效状态   | `QueryCacheSyncMemo` 的失效路径有窗口到期 / 本仓储写 / 换适配器实例 / 远端失效上报四条；前三条由 core 内部触发，第四条经 `RxDB.invalidateRemoteEntity()` 对外开放，记忆由 `Repository` 的 QueryCache 会话私有持有 | [query-cache-sync-memo.ts](../../../packages/rxdb-plugin-querycache/src/query-cache-sync-memo.ts) |
-| 查询重跑   | `QueryManager` 只 `addEventListener` 了 `ENTITY_LOCAL_CREATE / UPDATE / REMOVE` 三个**本地**事件；远端失效由 `Repository` 的单一监听器接，不在 `QueryManager`（D2）                                               | [QueryManager.ts](../../../packages/rxdb/src/repository/QueryManager.ts) `#init_db_changes`       |
+| 层         | 现状                                                                                                                                                                                                                | 证据                                                                                            |
+| :--------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------- |
+| 适配器契约 | `AiaoRxAdapterRemoteBase` 的抽象成员是 `pullChanges` / `getChangeCount` / `mergeChanges` / `fetchMetadata` / `findByIds`——**清一色由客户端发起的拉取**                                                              | [rx-adapter.ts](../../../packages/rx/src/rx-adapter.ts)                                         |
+| 失效状态   | `QueryCacheSyncMemo` 的失效路径有窗口到期 / 本仓储写 / 换适配器实例 / 远端失效上报四条；前三条由 core 内部触发，第四条经 `AiaoRx.invalidateRemoteEntity()` 对外开放，记忆由 `Repository` 的 QueryCache 会话私有持有 | [query-cache-sync-memo.ts](../../../packages/rx-plugin-querycache/src/query-cache-sync-memo.ts) |
+| 查询重跑   | `QueryManager` 只 `addEventListener` 了 `ENTITY_LOCAL_CREATE / UPDATE / REMOVE` 三个**本地**事件；远端失效由 `Repository` 的单一监听器接，不在 `QueryManager`（D2）                                                 | [QueryManager.ts](../../../packages/rx/src/repository/QueryManager.ts) `#init_db_changes`       |
 
 三层各自独立成立，所以**补任何一层都不够**：给适配器加订阅口而不给 core 失效入口，收到的通知无处可去；
 给 core 加失效入口而不清记忆，重跑会在窗口内命中 memo、跳过同步、读回同一份陈旧本地行。
@@ -65,20 +65,20 @@ refetch(): void {
 ### 远端事件今天只喂一个角标
 
 `ENTITY_REMOTE_CREATE / UPDATE / REMOVE` 三个事件类是存在的，但全仓库唯一的消费者是
-[sync-listeners.ts](../../../packages/rxdb-plugin-sync/src/sync-listeners.ts) 的 `makeRemoteHandler`，
+[sync-listeners.ts](../../../packages/rx-plugin-sync/src/sync-listeners.ts) 的 `makeRemoteHandler`，
 它做的事只有一件：`historyManager.incrementPullableCount(count)`。而 `pullableCount$` 的自述是
-「远端还有多少条没拉下来」（[pullable-count.ts](../../../packages/rxdb-plugin-history/src/pullable-count.ts)）——
+「远端还有多少条没拉下来」（[pullable-count.ts](../../../packages/rx-plugin-history/src/pullable-count.ts)）——
 一个**给 UI 看的角标**，不触发任何查询。
 
 这条链在 supabase 上是通的：`handle_supabase_change` 收到 `postgres_changes` 后
-`rxdb.dispatchEvent(new EntityRemoteUpdatedEvent(...))`。所以本仓库已经有一条完整的实时通道，
+`rx.dispatchEvent(new EntityRemoteUpdatedEvent(...))`。所以本仓库已经有一条完整的实时通道，
 **它的终点却是一个计数器**。QueryCache 侧另走 `REMOTE_ENTITY_INVALIDATED_EVENT`（D3），不复用这条通道。
 
 ### 「派发一个本地事件」不是出路
 
 [US-212 的 owner 判定](../adapter/US-212-http-adapter.md)已经把这条路堵死，判词照抄：
 
-> `RxDB.dispatchEvent()` 是公开方法，所以适配器**在物理上**能派发那三个事件——但那是错的两次：
+> `AiaoRx.dispatchEvent()` 是公开方法，所以适配器**在物理上**能派发那三个事件——但那是错的两次：
 > 一是拿「本地写发生了」冒充「远端变了」，二是它清不掉 `syncMemo`。
 
 本故事要补的正是那句「真正需要的是一个 core 新抽象」。
@@ -115,7 +115,7 @@ refetch(): void {
 - core：一个**远端变更失效上报口**，语义是「远端的某个实体变了，你手上的东西不新鲜了」
 - 该入口的动作与顺序都不可议：**同步**清掉同步记忆与在飞查询 → **合流后**重跑受影响的活查询（D2 / D13 / D14）
 - 依赖扩散按既有的 `depEntityTypeMap` / `relationEntityTypes`，关系查询一并覆盖（D1）
-- `@aiao/rxdb-adapter-http`：一条**可选**的变更通知连接（SSE），缺省关闭
+- `@aiao/rx-adapter-http`：一条**可选**的变更通知连接（SSE），缺省关闭
 - 自回声抑制、断线重连、重连后的全量失效（D6 / D7）
 - `http-protocol.md` 新增「变更通知（可选）」一节
 - demo 后端广播 + 前端开关 + 两页面收敛的 e2e
@@ -168,13 +168,13 @@ X 是否落在我的 `where` 里、以及**有没有别的行因为这次变更�
 `#init_db_changes` 的本地事件过滤用的就是它。远端失效沿同一张表扩散，关系查询因此自动覆盖。
 
 **扩散时清谁的记忆：每一个依赖方都清自己的。** 这条不能省，理由在依赖的定义里——
-`relationEntityTypes` 由 [`entity_type_dependencies`](../../../packages/rxdb/src/query/entity_type_dependencies.ts)
+`relationEntityTypes` 由 [`entity_type_dependencies`](../../../packages/rx/src/query/entity_type_dependencies.ts)
 从 **`where` 本身**提取（`user.name` 这类关系路径、`exists` 子查询、多对多中间表），
 所以「查询 A 依赖实体 B」的准确含义是**A 的筛选条件里引用了 B 的字段**，不是「A 的结果里夹带 B 的行」。
 于是 B 变了之后，「A 的结果集是否因此增删」只有服务端答得出（与 D1 否决 id 集合是同一条理由），
 必须由 **A 自己的 `fetchMetadata`** 来回答。
 
-`syncMemo` 是每个 QueryCache `Repository` 一份（由插件的 `query-cache-engine.factory.ts` 创建，挂在 [Repository.ts](../../../packages/rxdb/src/repository/Repository.ts) 的 QueryCache 会话里），
+`syncMemo` 是每个 QueryCache `Repository` 一份（由插件的 `query-cache-engine.factory.ts` 创建，挂在 [Repository.ts](../../../packages/rx/src/repository/Repository.ts) 的 QueryCache 会话里），
 若只清被上报实体那一份，A 的重跑会命中 A 自己的记忆窗口、跳过同步、读回陈旧本地行——
 症状与 D2 判死的偷渡**逐字相同**，只是换了个实体，而 AC#2 只测同实体、正好漏过。
 因此规则是：**`depEntityTypeMap` 含被上报实体的每一个 `Repository`，都先清自己的记忆再重跑**，
@@ -186,7 +186,7 @@ X 是否落在我的 `where` 里、以及**有没有别的行因为这次变更�
 ### D2 — 入口落在 `Repository`，因为只有它同时握着记忆与重跑
 
 `Repository` 同时持有 QueryCache 会话（含同步记忆）与 `QueryManager`
-（[Repository.ts](../../../packages/rxdb/src/repository/Repository.ts)）。它是全仓库唯一同时够得着这两样东西的地方，
+（[Repository.ts](../../../packages/rx/src/repository/Repository.ts)）。它是全仓库唯一同时够得着这两样东西的地方，
 因此也是唯一能保证**先清记忆、后重跑**的地方。
 
 顺序不是风格问题：反过来写，重跑会在记忆窗口内命中 memo、跳过同步、读回同一份陈旧本地行——
@@ -197,7 +197,7 @@ X 是否落在我的 `where` 里、以及**有没有别的行因为这次变更�
 
 **分工必须在动手前定死，因为两种分法的稳固程度差一个量级。**
 `QueryManager` 的 `#query_task_map` 与 `#dep_entity_type_map` 都是私有字段
-（[QueryManager.ts](../../../packages/rxdb/src/repository/QueryManager.ts)），`Repository` 够不着。两条路：
+（[QueryManager.ts](../../../packages/rx/src/repository/QueryManager.ts)），`Repository` 够不着。两条路：
 
 | 分法                                                         | 判定 | 理由                                                                                                                                     |
 | :----------------------------------------------------------- | :--- | :--------------------------------------------------------------------------------------------------------------------------------------- |
@@ -225,23 +225,23 @@ X 是否落在我的 `where` 里、以及**有没有别的行因为这次变更�
 2. 它今天的唯一消费者会把它记成 `pullableCount`，于是每来一条远端通知，
    一个与 QueryCache 毫无关系的 changelog 角标就会凭空 +1。
 
-`REMOTE_CHANGES_PENDING_EVENT` 这个常量确实躺在 [rxdb-events.ts](../../../packages/rxdb/src/rxdb-events.ts) 里、
-且不在 `RxDBEventMap` 中（[rxdb-devtools 的注释](../../../packages/rxdb-devtools/src/connector-events.ts)专门记过这件事），
+`REMOTE_CHANGES_PENDING_EVENT` 这个常量确实躺在 [rx-events.ts](../../../packages/rx/src/rx-events.ts) 里、
+且不在 `AiaoRxEventMap` 中（[rx-devtools 的注释](../../../packages/rx-devtools/src/connector-events.ts)专门记过这件事），
 看起来正好可以认领——**不认领**。它的名字承诺的是「远端有变更**待拉取**」，那是 changelog 语义；
 QueryCache 没有 changelog，拉取的是 metadata 不是 changes。顺手填进 map 会把两条同步路径的状态搅在一起。
 
-**进 `RxDBEventMap` 会连带打断 `rxdb-devtools` 的编译，这是设计意图不是意外。**
-[connector-events.ts](../../../packages/rxdb-devtools/src/connector-events.ts) 的订阅清单以
-`satisfies Record<keyof RxDBEventMap, boolean>` 收尾，注释写明这条编译期契约就是为了让上游新增事件时
-「直接编译失败，而不是静默漏掉」。所以本故事**必须**同改 `rxdb-devtools`，且取值为 `true`——
+**进 `AiaoRxEventMap` 会连带打断 `rx-devtools` 的编译，这是设计意图不是意外。**
+[connector-events.ts](../../../packages/rx-devtools/src/connector-events.ts) 的订阅清单以
+`satisfies Record<keyof AiaoRxEventMap, boolean>` 收尾，注释写明这条编译期契约就是为了让上游新增事件时
+「直接编译失败，而不是静默漏掉」。所以本故事**必须**同改 `rx-devtools`，且取值为 `true`——
 AC#24 要的面板计数本来就是这份可观测性，把新事件排除在 DevTools 之外与它自相矛盾。
 这一条进「实现文件」表（阶段 A），不是留给实现者撞上编译错误时现场决定。
 
 ### D4 — 适配器契约不加成员，照 supabase 先例自持通道
 
-不给 `RxDBAdapterRemoteBase` 加 `subscribe?()` 之类的抽象成员。理由是本仓库已有先例且它是对的：
-`RxDBAdapterSupabase` 的 realtime 通道完全长在包内——`connect()` 里建 channel，收到消息自己
-`adapter.rxdb.dispatchEvent(...)`。适配器手上本来就有 `rxdb`，通知能力是**实现细节**不是契约。
+不给 `AiaoRxAdapterRemoteBase` 加 `subscribe?()` 之类的抽象成员。理由是本仓库已有先例且它是对的：
+`AiaoRxAdapterSupabase` 的 realtime 通道完全长在包内——`connect()` 里建 channel，收到消息自己
+`adapter.rx.dispatchEvent(...)`。适配器手上本来就有 `rx`，通知能力是**实现细节**不是契约。
 
 这条同时守住抽象数：新抽象只有 core 那一个入口（见「解锁条件核对」的账）。
 也守住 [US-212 AC#19 的结构隔离](../adapter/US-212-http-adapter.md)——调一个 core 的失效入口，
@@ -264,8 +264,8 @@ WebSocket 是双向通道，用在单向信号上是 overkill，还要另一套�
 ### D6 — 自回声抑制复用 `context.clientId`
 
 服务端广播给所有订阅者，包含刚写完的那个客户端。写入方的 remote-then-local 已经在本地清过 memo，
-回声只会白搭一次 metadata 往返。`RxDB.init()` 生成的 `clientId` 自述就是
-「供 pull/push/realtime 自消息过滤动态读取的托管字段」（[rxdb.interface.ts](../../../packages/rxdb/src/rxdb.interface.ts)），
+回声只会白搭一次 metadata 往返。`AiaoRx.init()` 生成的 `clientId` 自述就是
+「供 pull/push/realtime 自消息过滤动态读取的托管字段」（[rx.interface.ts](../../../packages/rx/src/rx.interface.ts)），
 supabase 侧已经在这么用。复用现成字段，不新增概念。
 
 ### D7 — 重连之后必须立刻全量失效
@@ -298,7 +298,7 @@ supabase 侧已经在这么用。复用现成字段，不新增概念。
 
 ### D10 — 新事件不跨 tab 广播
 
-[RxDBTabsGateway](../../../packages/rxdb/src/gateway/RxDBTabsGateway.ts) 转发的是一张显式白名单：
+[AiaoRxTabsGateway](../../../packages/rx/src/gateway/AiaoRxTabsGateway.ts) 转发的是一张显式白名单：
 只有 `ENTITY_LOCAL_CREATE / UPDATE / REMOVE` 三个。新事件不在其中，于是**默认就不跨 tab**——
 这是结构保证，不是需要维护的判断。
 
@@ -320,7 +320,7 @@ supabase 侧已经在这么用。复用现成字段，不新增概念。
 
 D2 钉住的是**空间顺序**（先清后跑）。还有一条**时间顺序**同样能让失效凭空消失，
 而且远端推送会把它从罕见变成常态。若同步不认代次，`#sync`
-（[query-cache-primary.ts](../../../packages/rxdb-plugin-querycache/src/query-cache-primary.ts)）会是这个形状：
+（[query-cache-primary.ts](../../../packages/rx-plugin-querycache/src/query-cache-primary.ts)）会是这个形状：
 
 ```ts
 if (this.syncMemo.has(fingerprint)) return;
@@ -342,7 +342,7 @@ this.syncMemo.remember(fingerprint); // ← 把刚才那次 clear() 抹掉了
 ### D13 — 失效必须同时作废在飞查询，`syncMemo` 不是唯一一层去重
 
 `QueryCacheEngine.find()` 在 `syncMemo` 之外还有一层按指纹的并发去重
-（[QueryCacheEngine.ts](../../../packages/rxdb-plugin-querycache/src/QueryCacheEngine.ts) 的 `#inflightQueries`，US-020 AC#13）。
+（[QueryCacheEngine.ts](../../../packages/rx-plugin-querycache/src/QueryCacheEngine.ts) 的 `#inflightQueries`，US-020 AC#13）。
 失效之后立刻重跑，若同指纹查询还在飞，`find()` 直接返回**失效之前**发起的那个 `cached$`——
 拿回的是旧结果，且不会再有下一次更新。只清记忆治不了这一层：记忆是「要不要发起同步」，
 在飞表是「这次 `find` 复用谁」，两把锁各锁一道门。
@@ -381,43 +381,43 @@ AC#8 对非 QueryCache 仓储要求零重跑、零请求、`pullableCount$` 不�
 
 ## 验收标准
 
-| #   | 阶段 | 前置条件                                                                                      | 操作                                | 预期结果                                                                                                                                                                                | 状态 |
-| --- | ---- | --------------------------------------------------------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | A    | 某 QueryCache 实体上有 N 个活查询（均已同步完、无在飞）                                       | 调一次失效上报口                    | N 个查询各重跑一次，且每次都真的走 `fetchMetadata`（在飞窗口内的情形见 AC#27）                                                                                                          | ✅   |
-| 2   | A    | `syncStaleTime` 为默认 1000ms，刚同步完不到 1000ms                                            | 上报失效                            | 重跑仍然回远端（证明清记忆发生在重跑**之前**，D2）                                                                                                                                      | ✅   |
-| 3   | A    | 该实体上没有任何活查询 / 该实体未注册（D9）                                                   | 连续上报 100 次                     | 零请求、不抛错、不留状态                                                                                                                                                                | ✅   |
-| 4   | A    | 远端 metadata 与本地完全一致                                                                  | 上报失效                            | 只发 `fetchMetadata`，**零 `findByIds`**                                                                                                                                                | ✅   |
-| 5   | A    | 远端某行 `updatedAt` 变新                                                                     | 上报失效                            | 该行被拉取并写入行缓存，活查询发射含新值的结果                                                                                                                                          | ✅   |
-| 6   | A    | 远端删掉结果集里的一行                                                                        | 上报失效                            | 孤儿被 `#evictOrphans` 驱逐，活查询发射不含该行的结果                                                                                                                                   | ✅   |
-| 7   | A    | 查询 A 的 `where` 引用实体 B（`relationEntityTypes` 含 B），且 A 刚同步完不到 `syncStaleTime` | 上报 B 失效                         | A 的活查询重跑，**且 A 自己的 `fetchMetadata` 真的发生**——依赖方清的是自己那份记忆（D1 扩散段）                                                                                         | ✅   |
-| 8   | A    | 非 QueryCache 实体（`SyncType.None` / 版本化）                                                | 上报失效                            | 零重跑、零请求；`pullableCount$` 与 `pullChanges` 均不被触及（D15 / D3）                                                                                                                | ✅   |
-| 9   | A    | 两个 tab 都连着同一个库                                                                       | 在 tab1 上报失效                    | tab2 不因此重跑；网关白名单未被扩大（D10）                                                                                                                                              | ✅   |
-| 10  | A    | 读上报口的签名                                                                                | 静态检查                            | 没有任何参数能承载行数据（D8 的结构保证）                                                                                                                                               | ✅   |
-| 11  | A    | 三端 `useFind` / 对应 hook 一行不改                                                           | 各跑一遍框架侧用例                  | 三端都自动拿到刷新；若任一端需要改，三端同改（铁律：API 对称）                                                                                                                          | ✅   |
-| 12  | B    | `changeFeed` 缺省（关）                                                                       | 完整跑一遍现有包内用例              | 行为与本故事之前**逐字相同**：零新增请求、零连接                                                                                                                                        | ✅   |
-| 13  | B    | `changeFeed` 开启                                                                             | `connect()` → `disconnect()`        | 连接建立并在断开时关闭；重复连断不泄漏连接                                                                                                                                              | ✅   |
-| 14  | B    | 连接已建立                                                                                    | 服务端推一条变更通知                | 对应实体的失效上报口被调用一次                                                                                                                                                          | ✅   |
-| 15  | B    | 通知里的 `clientId` 等于本机 `rxdb.context.clientId`                                          | 服务端推该通知                      | **不**上报失效（自回声抑制，D6）                                                                                                                                                        | ✅   |
-| 16  | B    | 连接断开后重连成功                                                                            | 观察重连瞬间                        | 立刻对已订阅实体各上报一次失效（D7）；首次连接同样处理                                                                                                                                  | ✅   |
-| 17  | B    | 服务端不支持该端点 / 连接被拒                                                                 | 开着开关启动                        | 按退避重连；查询路径完全不受影响、不抛错；给出诊断信号（US-215 先例）                                                                                                                   | ✅   |
-| 18  | B    | US-212 AC#19 的结构隔离契约测试                                                               | 把新代码纳入扫描                    | 仍不实现/不调用 `upsertMany` / `deleteByIds` / `getMetadataByIds`，仍不持有本地存储                                                                                                     | ✅   |
-| 19  | B    | [http-protocol.md](../../../website/docs/adapters/http-protocol.md)                           | 补「变更通知（可选）」一节          | 写清端点、事件体、`clientId` 字段、CORS 要求、以及**不实现它的后果**（回到今天的行为，不是故障）                                                                                        | ✅   |
-| 20  | C    | demo 后端                                                                                     | 任一写入端点被调用                  | 向订阅者广播一条通知；载荷只有实体名与 `clientId`，**不含行数据**（D8）                                                                                                                 | ✅   |
-| 21  | C    | demo 前端                                                                                     | 关掉开关（或 `?changefeed=0` 开页） | 行为与今天逐字相同，含**不发** `x-client-id` 写入头，US-214 既有 e2e 的请求计数断言全绿（D11）                                                                                          | ✅   |
-| 22  | C    | 两个页面都用默认设置（通道开着），查同一份筛选                                                | 在页面 A 改一条 recipe              | 页面 B **不做任何交互**，**2 秒内**自动显示新值（本机 demo 的预算：一次推送 + 一次 metadata 往返；不是产品 SLA）                                                                        | ✅   |
-| 23  | C    | 同上但两个页面都带 `?changefeed=0`                                                            | 同样操作                            | 页面 B 不更新——没有通道时的症状被冻成用例（D11）                                                                                                                                        | ✅   |
-| 24  | C    | demo 面板                                                                                     | 跑一遍 AC#22                        | 面板上能看见：收到几条通知、被抑制了几条回声、触发了几次重跑与几次 `fetchMetadata`                                                                                                      | ✅   |
-| 25  | —    | 实现完成                                                                                      | 跑门禁                              | `@aiao/rxdb` / `@aiao/rxdb-adapter-http` / `@aiao/rxdb-devtools` 覆盖率不回退；新导出补 TSDoc 并进 api-baseline                                                                         | ✅   |
-| 26  | A    | 一次同步正在飞行中（`fetchMetadata` 已发出、未回）                                            | 此刻上报失效，等同步跑完            | 该指纹**不进**记忆；下一次读仍回远端（D12 的代次判定）                                                                                                                                  | ✅   |
-| 27  | A    | 同一指纹的 `find` 在飞行中（`#inflightQueries` 命中窗口内）                                   | 上报失效并触发重跑                  | 重跑发起一次**新的** `fetchMetadata`，不复用在飞结果；原订阅者照常收到它们那次的结果（D13）                                                                                             | ✅   |
-| 28  | A    | 某实体上有 N 个活查询                                                                         | 同一合流窗口内连续上报 K 次         | 每个任务只重跑一次，`fetchMetadata` 共 N 次而非 N×K 次（D14）                                                                                                                           | ✅   |
-| 29  | A    | `Repository.destroy()` 已调用                                                                 | 再上报失效                          | 零重跑、零请求；事件监听器已注销，无残留引用（D2）                                                                                                                                      | ✅   |
-| 30  | A    | 远端 metadata 与本地完全一致（AC#4 同款前置）                                                 | 上报失效，观察订阅者收到几次        | **锁定「不重复发射」分支**：`QueryTask.#next` 按结果指纹去重（[QueryTask.ts](../../../packages/rxdb/src/repository/QueryTask.ts)），结果未变化时跳过通知——无需在 TSDoc 另写等值重发声明 | ✅   |
-| 31  | A    | 新事件已进 `RxDBEventMap`                                                                     | 构建 `@aiao/rxdb-devtools`          | 编译通过（`satisfies Record<keyof RxDBEventMap, boolean>` 契约已补齐），且该事件转发值为 `true`（D3）                                                                                   | ✅   |
+| #   | 阶段 | 前置条件                                                                                      | 操作                                | 预期结果                                                                                                                                                                              | 状态 |
+| --- | ---- | --------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 1   | A    | 某 QueryCache 实体上有 N 个活查询（均已同步完、无在飞）                                       | 调一次失效上报口                    | N 个查询各重跑一次，且每次都真的走 `fetchMetadata`（在飞窗口内的情形见 AC#27）                                                                                                        | ✅   |
+| 2   | A    | `syncStaleTime` 为默认 1000ms，刚同步完不到 1000ms                                            | 上报失效                            | 重跑仍然回远端（证明清记忆发生在重跑**之前**，D2）                                                                                                                                    | ✅   |
+| 3   | A    | 该实体上没有任何活查询 / 该实体未注册（D9）                                                   | 连续上报 100 次                     | 零请求、不抛错、不留状态                                                                                                                                                              | ✅   |
+| 4   | A    | 远端 metadata 与本地完全一致                                                                  | 上报失效                            | 只发 `fetchMetadata`，**零 `findByIds`**                                                                                                                                              | ✅   |
+| 5   | A    | 远端某行 `updatedAt` 变新                                                                     | 上报失效                            | 该行被拉取并写入行缓存，活查询发射含新值的结果                                                                                                                                        | ✅   |
+| 6   | A    | 远端删掉结果集里的一行                                                                        | 上报失效                            | 孤儿被 `#evictOrphans` 驱逐，活查询发射不含该行的结果                                                                                                                                 | ✅   |
+| 7   | A    | 查询 A 的 `where` 引用实体 B（`relationEntityTypes` 含 B），且 A 刚同步完不到 `syncStaleTime` | 上报 B 失效                         | A 的活查询重跑，**且 A 自己的 `fetchMetadata` 真的发生**——依赖方清的是自己那份记忆（D1 扩散段）                                                                                       | ✅   |
+| 8   | A    | 非 QueryCache 实体（`SyncType.None` / 版本化）                                                | 上报失效                            | 零重跑、零请求；`pullableCount$` 与 `pullChanges` 均不被触及（D15 / D3）                                                                                                              | ✅   |
+| 9   | A    | 两个 tab 都连着同一个库                                                                       | 在 tab1 上报失效                    | tab2 不因此重跑；网关白名单未被扩大（D10）                                                                                                                                            | ✅   |
+| 10  | A    | 读上报口的签名                                                                                | 静态检查                            | 没有任何参数能承载行数据（D8 的结构保证）                                                                                                                                             | ✅   |
+| 11  | A    | 三端 `useFind` / 对应 hook 一行不改                                                           | 各跑一遍框架侧用例                  | 三端都自动拿到刷新；若任一端需要改，三端同改（铁律：API 对称）                                                                                                                        | ✅   |
+| 12  | B    | `changeFeed` 缺省（关）                                                                       | 完整跑一遍现有包内用例              | 行为与本故事之前**逐字相同**：零新增请求、零连接                                                                                                                                      | ✅   |
+| 13  | B    | `changeFeed` 开启                                                                             | `connect()` → `disconnect()`        | 连接建立并在断开时关闭；重复连断不泄漏连接                                                                                                                                            | ✅   |
+| 14  | B    | 连接已建立                                                                                    | 服务端推一条变更通知                | 对应实体的失效上报口被调用一次                                                                                                                                                        | ✅   |
+| 15  | B    | 通知里的 `clientId` 等于本机 `rx.context.clientId`                                            | 服务端推该通知                      | **不**上报失效（自回声抑制，D6）                                                                                                                                                      | ✅   |
+| 16  | B    | 连接断开后重连成功                                                                            | 观察重连瞬间                        | 立刻对已订阅实体各上报一次失效（D7）；首次连接同样处理                                                                                                                                | ✅   |
+| 17  | B    | 服务端不支持该端点 / 连接被拒                                                                 | 开着开关启动                        | 按退避重连；查询路径完全不受影响、不抛错；给出诊断信号（US-215 先例）                                                                                                                 | ✅   |
+| 18  | B    | US-212 AC#19 的结构隔离契约测试                                                               | 把新代码纳入扫描                    | 仍不实现/不调用 `upsertMany` / `deleteByIds` / `getMetadataByIds`，仍不持有本地存储                                                                                                   | ✅   |
+| 19  | B    | [http-protocol.md](../../../website/docs/adapters/http-protocol.md)                           | 补「变更通知（可选）」一节          | 写清端点、事件体、`clientId` 字段、CORS 要求、以及**不实现它的后果**（回到今天的行为，不是故障）                                                                                      | ✅   |
+| 20  | C    | demo 后端                                                                                     | 任一写入端点被调用                  | 向订阅者广播一条通知；载荷只有实体名与 `clientId`，**不含行数据**（D8）                                                                                                               | ✅   |
+| 21  | C    | demo 前端                                                                                     | 关掉开关（或 `?changefeed=0` 开页） | 行为与今天逐字相同，含**不发** `x-client-id` 写入头，US-214 既有 e2e 的请求计数断言全绿（D11）                                                                                        | ✅   |
+| 22  | C    | 两个页面都用默认设置（通道开着），查同一份筛选                                                | 在页面 A 改一条 recipe              | 页面 B **不做任何交互**，**2 秒内**自动显示新值（本机 demo 的预算：一次推送 + 一次 metadata 往返；不是产品 SLA）                                                                      | ✅   |
+| 23  | C    | 同上但两个页面都带 `?changefeed=0`                                                            | 同样操作                            | 页面 B 不更新——没有通道时的症状被冻成用例（D11）                                                                                                                                      | ✅   |
+| 24  | C    | demo 面板                                                                                     | 跑一遍 AC#22                        | 面板上能看见：收到几条通知、被抑制了几条回声、触发了几次重跑与几次 `fetchMetadata`                                                                                                    | ✅   |
+| 25  | —    | 实现完成                                                                                      | 跑门禁                              | `@aiao/rx` / `@aiao/rx-adapter-http` / `@aiao/rx-devtools` 覆盖率不回退；新导出补 TSDoc 并进 api-baseline                                                                             | ✅   |
+| 26  | A    | 一次同步正在飞行中（`fetchMetadata` 已发出、未回）                                            | 此刻上报失效，等同步跑完            | 该指纹**不进**记忆；下一次读仍回远端（D12 的代次判定）                                                                                                                                | ✅   |
+| 27  | A    | 同一指纹的 `find` 在飞行中（`#inflightQueries` 命中窗口内）                                   | 上报失效并触发重跑                  | 重跑发起一次**新的** `fetchMetadata`，不复用在飞结果；原订阅者照常收到它们那次的结果（D13）                                                                                           | ✅   |
+| 28  | A    | 某实体上有 N 个活查询                                                                         | 同一合流窗口内连续上报 K 次         | 每个任务只重跑一次，`fetchMetadata` 共 N 次而非 N×K 次（D14）                                                                                                                         | ✅   |
+| 29  | A    | `Repository.destroy()` 已调用                                                                 | 再上报失效                          | 零重跑、零请求；事件监听器已注销，无残留引用（D2）                                                                                                                                    | ✅   |
+| 30  | A    | 远端 metadata 与本地完全一致（AC#4 同款前置）                                                 | 上报失效，观察订阅者收到几次        | **锁定「不重复发射」分支**：`QueryTask.#next` 按结果指纹去重（[QueryTask.ts](../../../packages/rx/src/repository/QueryTask.ts)），结果未变化时跳过通知——无需在 TSDoc 另写等值重发声明 | ✅   |
+| 31  | A    | 新事件已进 `AiaoRxEventMap`                                                                   | 构建 `@aiao/rx-devtools`            | 编译通过（`satisfies Record<keyof AiaoRxEventMap, boolean>` 契约已补齐），且该事件转发值为 `true`（D3）                                                                               | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-AC#25 的门禁在阶段 C 收尾时复跑通过：`@aiao/rxdb` 四指标 ≥ 90%、`@aiao/rxdb-adapter-http` ≥ 80%，
+AC#25 的门禁在阶段 C 收尾时复跑通过：`@aiao/rx` 四指标 ≥ 90%、`@aiao/rx-adapter-http` ≥ 80%，
 两者均不低于基线；公开包的 API 表面与基线一致。
 
 ## 技术笔记
@@ -430,9 +430,9 @@ AC#25 的门禁在阶段 C 收尾时复跑通过：`@aiao/rxdb` 四指标 ≥ 90
   重跑是既有出口，不是新机制。
 - **实体解析用 `schemaManager.getEntityType(name, namespace)`**，与 `QueryManager` 里那次过滤同源。
   上报口接实体名（QueryCache 用的是 `metadata.name`，打包压缩后 `EntityType.name` 不可靠——
-  [Repository.ts](../../../packages/rxdb/src/repository/Repository.ts) 的 `#createQueryCachePrimary` 已经踩过这条）。
+  [Repository.ts](../../../packages/rx/src/repository/Repository.ts) 的 `#createQueryCachePrimary` 已经踩过这条）。
 - **AC#4「零 `findByIds`」是可断言的；「结果不重新发射」也已核实。** 重跑必然产生一个新的结果数组，
-  但 `QueryTask.#next` 按结果指纹去重（[QueryTask.ts](../../../packages/rxdb/src/repository/QueryTask.ts)，
+  但 `QueryTask.#next` 按结果指纹去重（[QueryTask.ts](../../../packages/rx/src/repository/QueryTask.ts)，
   结果未变化时跳过通知），AC#30 锁定的正是「不重复发射」这一分支——无需在 TSDoc 另写等值重发声明。
 - **`syncMemo` 的三层去重要一起看**：记忆（要不要发起同步，D12）、在飞表（这次 `find` 复用谁，D13）、
   `QueryTask` 的结果去重（要不要向订阅者发射，AC#30）。远端失效必须穿透前两层，第三层是发射口径问题。
@@ -453,29 +453,29 @@ AC#25 的门禁在阶段 C 收尾时复跑通过：`@aiao/rxdb` 四指标 ≥ 90
 
 ## 实现文件
 
-| 文件 / 动作                                                                                                                           | 阶段  | 说明                                                                                                    |
-| :------------------------------------------------------------------------------------------------------------------------------------ | :---- | :------------------------------------------------------------------------------------------------------ |
-| [packages/rxdb/src/rxdb-events.ts](../../../packages/rxdb/src/rxdb-events.ts)                                                         | A     | 新事件常量 + 事件类 + 进 `RxDBEventMap`（D3）                                                           |
-| [packages/rxdb/src/RxDB.ts](../../../packages/rxdb/src/RxDB.ts)                                                                       | A     | 公开失效上报口（名字可议，语义不可议）                                                                  |
-| [packages/rxdb/src/repository/Repository.ts](../../../packages/rxdb/src/repository/Repository.ts)                                     | A     | QueryCache 会话持有记忆 + 单一监听器/注销 + 「同步清、合流跑」（D2 / D14）                              |
-| [packages/rxdb/src/repository/QueryManager.ts](../../../packages/rxdb/src/repository/QueryManager.ts)                                 | A     | 新增两个内部公开方法：查 `depEntityTypeMap` 是否含该实体；按依赖选中受影响任务并 `refresh()`（D1 / D2） |
-| [packages/rxdb-plugin-querycache/src/query-cache-sync-memo.ts](../../../packages/rxdb-plugin-querycache/src/query-cache-sync-memo.ts) | A     | 代次字段 + `remember(fp, gen)` 的代次判定（D12）                                                        |
-| [packages/rxdb-plugin-querycache/src/QueryCacheEngine.ts](../../../packages/rxdb-plugin-querycache/src/QueryCacheEngine.ts)           | A     | 作废在飞表的方法（D13）                                                                                 |
-| [packages/rxdb-plugin-querycache/src/query-cache-primary.ts](../../../packages/rxdb-plugin-querycache/src/query-cache-primary.ts)     | A     | `#sync` 取代次、传代次；失效路径连带作废在飞表（D12 / D13）                                             |
-| [packages/rxdb-devtools/src/connector-events.ts](../../../packages/rxdb-devtools/src/connector-events.ts)                             | A     | **编译期契约必改**：新事件补进订阅清单，取值 `true`（D3 / AC#31）                                       |
-| [requirements/api-baseline/rxdb.json](../../api-baseline/rxdb.json)                                                                   | A     | AC#25：新导出进基线                                                                                     |
-| [packages/rxdb-adapter-http/src/change-feed.ts](../../../packages/rxdb-adapter-http/src/change-feed.ts)                               | B / C | SSE 通道：连接、退避重连、回声抑制、连上即全量失效（D5 / D6 / D7）；C 补 `onNotification` 上报（AC#24） |
-| [packages/rxdb-adapter-http/src/http.interface.ts](../../../packages/rxdb-adapter-http/src/http.interface.ts)                         | B / C | `changeFeed` 选项 + 诊断回调类型（缺省关 = 缺席即禁用）；C 补与 `onUnavailable` 对称的通知出口          |
-| [packages/rxdb-adapter-http/src/RxDBAdapterHttp.ts](../../../packages/rxdb-adapter-http/src/RxDBAdapterHttp.ts)                       | B     | 在 `connect()` / `disconnect()` 上挂通道；订阅实体清单现读（**不加**契约成员，D4）                      |
-| [requirements/api-baseline/rxdb-adapter-http.json](../../api-baseline/rxdb-adapter-http.json)                                         | B / C | AC#25                                                                                                   |
-| [website/docs/adapters/http-protocol.md](../../../website/docs/adapters/http-protocol.md)                                             | B     | AC#19：「变更通知（可选）」一节                                                                         |
-| [website/docs/adapters/http.md](../../../website/docs/adapters/http.md)                                                               | B / C | 客户端侧开关/诊断/重连参数；订正「`connect()` 不建长连接」；C 补 `onNotification`                       |
-| [apps/dev-rxdb-http-server/src/](../../../apps/dev-rxdb-http-server/src/)                                                             | C     | 广播端点（协议）+ 订阅者登记（demo 设施），两者分文件                                                   |
-| [apps/dev-rxdb-http/src/app/](../../../apps/dev-rxdb-http/src/app/)                                                                   | C     | 运行时开关（`?changefeed=0` 定初值）+ 面板计数（D11 / AC#24）                                           |
-| [apps/dev-rxdb-http-e2e/src/](../../../apps/dev-rxdb-http-e2e/src/)                                                                   | C     | 双 context 收敛用例 + 关掉开关的对照用例                                                                |
-| [apps/dev-rxdb-http/project.json](../../../apps/dev-rxdb-http/project.json)                                                           | C     | `anyComponentStyle` 警告预算 4kb → 5kb：面板样式把 `app.scss` 顶到 4.24kB（错误线仍是 8kb）             |
+| 文件 / 动作                                                                                                                       | 阶段  | 说明                                                                                                    |
+| :-------------------------------------------------------------------------------------------------------------------------------- | :---- | :------------------------------------------------------------------------------------------------------ |
+| [packages/rx/src/rx-events.ts](../../../packages/rx/src/rx-events.ts)                                                             | A     | 新事件常量 + 事件类 + 进 `AiaoRxEventMap`（D3）                                                         |
+| [packages/rx/src/AiaoRx.ts](../../../packages/rx/src/AiaoRx.ts)                                                                   | A     | 公开失效上报口（名字可议，语义不可议）                                                                  |
+| [packages/rx/src/repository/Repository.ts](../../../packages/rx/src/repository/Repository.ts)                                     | A     | QueryCache 会话持有记忆 + 单一监听器/注销 + 「同步清、合流跑」（D2 / D14）                              |
+| [packages/rx/src/repository/QueryManager.ts](../../../packages/rx/src/repository/QueryManager.ts)                                 | A     | 新增两个内部公开方法：查 `depEntityTypeMap` 是否含该实体；按依赖选中受影响任务并 `refresh()`（D1 / D2） |
+| [packages/rx-plugin-querycache/src/query-cache-sync-memo.ts](../../../packages/rx-plugin-querycache/src/query-cache-sync-memo.ts) | A     | 代次字段 + `remember(fp, gen)` 的代次判定（D12）                                                        |
+| [packages/rx-plugin-querycache/src/QueryCacheEngine.ts](../../../packages/rx-plugin-querycache/src/QueryCacheEngine.ts)           | A     | 作废在飞表的方法（D13）                                                                                 |
+| [packages/rx-plugin-querycache/src/query-cache-primary.ts](../../../packages/rx-plugin-querycache/src/query-cache-primary.ts)     | A     | `#sync` 取代次、传代次；失效路径连带作废在飞表（D12 / D13）                                             |
+| [packages/rx-devtools/src/connector-events.ts](../../../packages/rx-devtools/src/connector-events.ts)                             | A     | **编译期契约必改**：新事件补进订阅清单，取值 `true`（D3 / AC#31）                                       |
+| [requirements/api-baseline/rx.json](../../api-baseline/rx.json)                                                                   | A     | AC#25：新导出进基线                                                                                     |
+| [packages/rx-adapter-http/src/change-feed.ts](../../../packages/rx-adapter-http/src/change-feed.ts)                               | B / C | SSE 通道：连接、退避重连、回声抑制、连上即全量失效（D5 / D6 / D7）；C 补 `onNotification` 上报（AC#24） |
+| [packages/rx-adapter-http/src/http.interface.ts](../../../packages/rx-adapter-http/src/http.interface.ts)                         | B / C | `changeFeed` 选项 + 诊断回调类型（缺省关 = 缺席即禁用）；C 补与 `onUnavailable` 对称的通知出口          |
+| [packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts](../../../packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts)                   | B     | 在 `connect()` / `disconnect()` 上挂通道；订阅实体清单现读（**不加**契约成员，D4）                      |
+| [requirements/api-baseline/rx-adapter-http.json](../../api-baseline/rx-adapter-http.json)                                         | B / C | AC#25                                                                                                   |
+| [website/docs/adapters/http-protocol.md](../../../website/docs/adapters/http-protocol.md)                                         | B     | AC#19：「变更通知（可选）」一节                                                                         |
+| [website/docs/adapters/http.md](../../../website/docs/adapters/http.md)                                                           | B / C | 客户端侧开关/诊断/重连参数；订正「`connect()` 不建长连接」；C 补 `onNotification`                       |
+| [apps/dev-rx-http-server/src/](../../../apps/dev-rx-http-server/src/)                                                             | C     | 广播端点（协议）+ 订阅者登记（demo 设施），两者分文件                                                   |
+| [apps/dev-rx-http/src/app/](../../../apps/dev-rx-http/src/app/)                                                                   | C     | 运行时开关（`?changefeed=0` 定初值）+ 面板计数（D11 / AC#24）                                           |
+| [apps/dev-rx-http-e2e/src/](../../../apps/dev-rx-http-e2e/src/)                                                                   | C     | 双 context 收敛用例 + 关掉开关的对照用例                                                                |
+| [apps/dev-rx-http/project.json](../../../apps/dev-rx-http/project.json)                                                           | C     | `anyComponentStyle` 警告预算 4kb → 5kb：面板样式把 `app.scss` 顶到 4.24kB（错误线仍是 8kb）             |
 
-<!-- 不列 requirements/api-baseline/rxdb-devtools.json：`RXDB_EVENT_SUBSCRIPTIONS` / `RXDB_EVENT_TYPES` 未经 connector.ts 再导出，公共 API 面不变 -->
+<!-- 不列 requirements/api-baseline/rx-devtools.json：`RX_EVENT_SUBSCRIPTIONS` / `RX_EVENT_TYPES` 未经 connector.ts 再导出，公共 API 面不变 -->
 
 ## References
 

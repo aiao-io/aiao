@@ -3,10 +3,10 @@ hello:
   permalink: /hello
   description: Hello tag description
 
-rxdb:
-  label: RxDB
-  permalink: /rxdb
-  description: RxDB 项目相关更新与思考
+rx:
+  label: AiaoRX
+  permalink: /rx
+  description: AiaoRX 项目相关更新与思考
 
 Local-first:
   label: Local-first

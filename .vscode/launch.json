@@ -2,11 +2,11 @@
   "configurations": [
     {
       "type": "node",
-      "name": "dev-rxdb-angular",
+      "name": "dev-rx-angular",
       "request": "launch",
       "runtimeExecutable": "pnpm",
       "cwd": "${workspaceFolder}",
-      "args": ["nx", "serve", "dev-rxdb-angular"],
+      "args": ["nx", "serve", "dev-rx-angular"],
       "serverReadyAction": {
         "action": "debugWithChrome",
         "killOnServerStop": true,
@@ -16,11 +16,11 @@
     },
     {
       "type": "node",
-      "name": "rxdb-adapter-sqlite",
+      "name": "rx-adapter-sqlite",
       "request": "launch",
       "runtimeExecutable": "pnpm",
       "cwd": "${workspaceFolder}",
-      "args": ["nx", "test", "rxdb-adapter-sqlite", "--ui", "--watch"]
+      "args": ["nx", "test", "rx-adapter-sqlite", "--ui", "--watch"]
     }
   ],
   "version": "0.2.0"

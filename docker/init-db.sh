@@ -45,18 +45,18 @@ psql_file() {
 # 加上 ON_ERROR_STOP 之前这行错误只打在 stderr 上、退出码仍是 0，所以一直没人发现。
 # 其余脚本继续用 postgres —— 业务表/函数的 owner 不能跟着变。
 psql_file 00-realtime-schema.sql 'Creating realtime schema...' supabase_admin
-psql_file 01-rxdb-system-tables.sql 'Loading system tables...'
-psql_file 02-rxdb-sync-functions.sql 'Loading sync functions...'
+psql_file 01-rx-system-tables.sql 'Loading system tables...'
+psql_file 02-rx-sync-functions.sql 'Loading sync functions...'
 psql_file 03-business-tables.sql 'Loading business tables...'
-psql_file 04-rxdb-utils-functions.sql 'Loading utility functions...'
-# dev-rxdb-p2p 的设备登记与清单表（p2p schema）。PGRST_DB_SCHEMAS 含 p2p，schema 不存在时
+psql_file 04-rx-utils-functions.sql 'Loading utility functions...'
+# dev-rx-p2p 的设备登记与清单表（p2p schema）。PGRST_DB_SCHEMAS 含 p2p，schema 不存在时
 # PostgREST 加载不了 schema 缓存（PGRST002）；表结构归 demo 所有，这里只负责在初始化链里建好。
-psql_file ../../apps/dev-rxdb-p2p/supabase/p2p-schema.sql 'Loading dev-rxdb-p2p schema...'
-# dev-rxdb-supabase 的按身份同步演示（epic-015）：租户、成员、按成员关系扩展的 caller buckets 与演示商品。
+psql_file ../../apps/dev-rx-p2p/supabase/p2p-schema.sql 'Loading dev-rx-p2p schema...'
+# dev-rx-supabase 的按身份同步演示（epic-015）：租户、成员、按成员关系扩展的 caller buckets 与演示商品。
 # 依赖 03 的 catalog_items 夹具；归 demo 所有，这里只负责在初始化链里建好，生产权限脚本之前加载。
-psql_file ../../apps/dev-rxdb-supabase/supabase/catalog-demo.sql 'Loading dev-rxdb-supabase catalog demo...'
-# dev-rxdb-supabase 的关系数据演示（US-227）：客户、订单与订单项三张有外键的表。同样归 demo 所有，生产权限脚本之前加载。
-psql_file ../../apps/dev-rxdb-supabase/supabase/orders-demo.sql 'Loading dev-rxdb-supabase orders demo...'
+psql_file ../../apps/dev-rx-supabase/supabase/catalog-demo.sql 'Loading dev-rx-supabase catalog demo...'
+# dev-rx-supabase 的关系数据演示（US-227）：客户、订单与订单项三张有外键的表。同样归 demo 所有，生产权限脚本之前加载。
+psql_file ../../apps/dev-rx-supabase/supabase/orders-demo.sql 'Loading dev-rx-supabase orders demo...'
 
 # 生产权限脚本要在 realtime.messages 上建通知频道的接收策略（US-225）。realtime.messages 与
 # realtime.send 由 Realtime 服务启动后自己建：全新的栈上 Realtime 往往比本脚本慢，直接加载会报
@@ -75,9 +75,9 @@ until [ "$(compose exec -T db psql -U postgres -d postgres -tAc \
 done
 
 # 生产权限脚本必须最后加载：01 / 03 的 `GRANT ALL ON ALL TABLES IN SCHEMA public` 会把
-# rxdb_change 的写权限放宽回去，排在它们之后收紧才作数。开发库因此与生产同口径，
-# 测试对 rxdb_change 的预置与清理走 service_role（见 rxdb-adapter-supabase 的 test-utils.ts）。
-psql_file production/rxdb-change-grants.sql 'Tightening rxdb_change grants...'
+# rx_change 的写权限放宽回去，排在它们之后收紧才作数。开发库因此与生产同口径，
+# 测试对 rx_change 的预置与清理走 service_role（见 rx-adapter-supabase 的 test-utils.ts）。
+psql_file production/rx-change-grants.sql 'Tightening rx_change grants...'
 
 echo "✅ Database initialization complete!"
 echo ""

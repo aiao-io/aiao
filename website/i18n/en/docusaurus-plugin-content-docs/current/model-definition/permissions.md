@@ -6,7 +6,7 @@ Every entity can declare, for each of the three write operations - create, updat
 - `'system'`: system writes only - a user write through a public write entry point is rejected on the spot, naming the entity and the operation
 - `{ requires: '<permission>' }`: checked against the scope the row belongs to - the caller needs that member permission on that scope; see [Scoped member permissions](#scoped-member-permissions)
 
-The same declaration drives two things at once: fast failure at the write entry points (throwing `PermissionDeniedError`), and which create, edit, and delete entry points the entity management UI (the `EntityList` of Angular / React / Vue) shows or hides. Permission declarations live in the `@aiao/rxdb` core package, so there is nothing extra to install.
+The same declaration drives two things at once: fast failure at the write entry points (throwing `PermissionDeniedError`), and which create, edit, and delete entry points the entity management UI (the `EntityList` of Angular / React / Vue) shows or hides. Permission declarations live in the `@aiao/rx` core package, so there is nothing extra to install.
 
 :::warning This is fast failure, not a defensive boundary
 Permission checks are only placed at the public write entry points (the `Repository` facade and `EntityManager`). Writes at the adapter / executor layer are not checked - sync pulls, migrations, history replay, and working-tree materialization all go through that layer. So "no error" does not mean "blocked"; true immutability needs SQL triggers as a backstop, which is beyond what this model means.
@@ -24,7 +24,7 @@ Division of labor with field-level `readonly`: entity-level permissions are the 
 
 ## Declaring permissions
 
-The permission types come from `@aiao/rxdb`:
+The permission types come from `@aiao/rx`:
 
 ```ts
 type EntityOperation = 'create' | 'update' | 'delete';
@@ -44,7 +44,7 @@ interface EntityPermissionOptions {
 Declare them on the `permissions` key of the `@Entity` decorator:
 
 ```ts
-import { Entity, EntityBase } from '@aiao/rxdb';
+import { Entity, EntityBase } from '@aiao/rx';
 
 @Entity({
   name: 'ExchangeRate',
@@ -85,17 +85,17 @@ The Junction entity generated for a many-to-many relation is created by `SchemaM
 
 The system tables are "15 tables, each explicitly declared": 5 core tables plus 10 contributed by the working-tree plugin, and each one writes `permissions: SYSTEM_ENTITY_PERMISSIONS` (all three operations `'system'`) on its own `@Entity`.
 
-The 5 core tables (`packages/rxdb/src/system/`, `packages/rxdb/src/grants/`):
+The 5 core tables (`packages/rx/src/system/`, `packages/rx/src/grants/`):
 
-| Entity           | Description                                                    |
-| ---------------- | -------------------------------------------------------------- |
-| `RxDBBranch`     | Branch table                                                   |
-| `RxDBChange`     | Change log table                                               |
-| `RxDBMigration`  | Migration registry table                                       |
-| `RxDBSync`       | Sync watermark table                                           |
-| `RxDBGrantState` | Grant snapshot (a single row, see "Scoped member permissions") |
+| Entity             | Description                                                    |
+| ------------------ | -------------------------------------------------------------- |
+| `AiaoRxBranch`     | Branch table                                                   |
+| `AiaoRxChange`     | Change log table                                               |
+| `AiaoRxMigration`  | Migration registry table                                       |
+| `AiaoRxSync`       | Sync watermark table                                           |
+| `AiaoRxGrantState` | Grant snapshot (a single row, see "Scoped member permissions") |
 
-The 10 tables contributed by working-tree (`@aiao/rxdb-plugin-working-tree`):
+The 10 tables contributed by working-tree (`@aiao/rx-plugin-working-tree`):
 
 | Entity                            |
 | --------------------------------- |
@@ -110,7 +110,7 @@ The 10 tables contributed by working-tree (`@aiao/rxdb-plugin-working-tree`):
 | `WorkingTreeMaterializationPage`  |
 | `WorkingTreeRestoreSession`       |
 
-After plugins are installed and before `schemaManager.init()`, `RxDB.init()` asserts for each table in the instance list `rxdb.systemEntities` that all three operations are declared `'system'`. A system table contributed by a plugin that misses the declaration (or has any operation that is not `'system'`) throws during initialization, and the message names each table and the operation it lacks.
+After plugins are installed and before `schemaManager.init()`, `AiaoRx.init()` asserts for each table in the instance list `rx.systemEntities` that all three operations are declared `'system'`. A system table contributed by a plugin that misses the declaration (or has any operation that is not `'system'`) throws during initialization, and the message names each table and the operation it lacks.
 
 System tables rely on **explicit declarations**, not "tighten automatically because it is a system table": the UI's hiding and the facade's interception both read the same declaration, while automatic tightening would leave plugin authors unable to see what constraints apply to their tables, and a missed declaration would silently go unprotected. A fully declared system table is read-only throughout the entity management UI: no "+ New", no "Delete", every row read-only, and "View" opens the detail in view mode.
 
@@ -132,10 +132,10 @@ Whole-batch precheck semantics: if **any** item in the batch violates, the whole
 
 ### PermissionDeniedError
 
-`PermissionDeniedError` is a subclass of `RxDBError` with a read-only violation list:
+`PermissionDeniedError` is a subclass of `AiaoRxError` with a read-only violation list:
 
 ```ts
-class PermissionDeniedError extends RxDBError {
+class PermissionDeniedError extends AiaoRxError {
   readonly violations: readonly PermissionViolation[];
 }
 
@@ -166,8 +166,8 @@ When a rule is what rejected the write, the list item is the extended `Permissio
 
 The writes below belong to the adapter / executor layer (the system write channel) and are not permission-checked:
 
-- Adapters obtained from `rxdb.getAdapter()` or `localAdapter$` / `remoteAdapter$`, through their `mutations()` / `saveMany()` / `removeMany()` / `transaction()` executor / `rawQuery()`
-- Projection rewrites: `rxdb.switchBranch()`, undo/redo, merges, and pulls - they replay writes that already happened
+- Adapters obtained from `rx.getAdapter()` or `localAdapter$` / `remoteAdapter$`, through their `mutations()` / `saveMany()` / `removeMany()` / `transaction()` executor / `rawQuery()`
+- Projection rewrites: `rx.switchBranch()`, undo/redo, merges, and pulls - they replay writes that already happened
 - Foreign key cascades (executed at the SQL layer)
 - The graph plugin's `addEdge()` / `removeEdge()` (writing auto-generated edge entities)
 
@@ -177,15 +177,15 @@ The writes below belong to the adapter / executor layer (the system write channe
 
 ## Framework entry point derivation
 
-Entry point visibility in the entity management UI is uniformly derived from metadata by `deriveEntityCapabilities()` in `@aiao/rxdb-model`:
+Entry point visibility in the entity management UI is uniformly derived from metadata by `deriveEntityCapabilities()` in `@aiao/rx-model`:
 
 ```ts
-import { getEntityMetadata } from '@aiao/rxdb';
-import { deriveEntityCapabilities } from '@aiao/rxdb-model';
+import { getEntityMetadata } from '@aiao/rx';
+import { deriveEntityCapabilities } from '@aiao/rx-model';
 
 const { canCreate, canEdit, canDelete } = deriveEntityCapabilities(getEntityMetadata(Invoice), {
-  readOnly: rxdb.readOnly,
-  grants: rxdb.grants.snapshot
+  readOnly: rx.readOnly,
+  grants: rx.grants.snapshot
 });
 ```
 
@@ -201,9 +201,9 @@ Delete capability and row read-only are **decoupled**: an entity with `update: '
 
 The `EntityList` of all three frameworks follows the same derivation path:
 
-- Angular: the `rxdb-entity-list` component in `@aiao/rxdb-model-angular`
-- React: the `EntityList` component in `@aiao/rxdb-model-react`
-- Vue: the `EntityList` component in `@aiao/rxdb-model-vue`
+- Angular: the `rx-entity-list` component in `@aiao/rx-model-angular`
+- React: the `EntityList` component in `@aiao/rx-model-react`
+- Vue: the `EntityList` component in `@aiao/rx-model-vue`
 
 The Relations tab of the detail dialog embeds `EntityList` itself; the associated entities follow the same derivation, so the Relations tab needs no separate configuration.
 
@@ -220,7 +220,7 @@ The Relations tab of the detail dialog embeds `EntityList` itself; the associate
 ### Declaring the scope and the required permission
 
 ```ts
-import { Entity, EntityBase, PropertyType } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType } from '@aiao/rx';
 
 @Entity({
   name: 'CatalogItem',
@@ -245,14 +245,14 @@ export class CatalogItem extends EntityBase {}
 - The rule form requires `access.scope`; both `access` and the rules inherit from the nearest ancestor, and `access` is taken as a whole (a subclass that declares it replaces it entirely).
 - Only a local primary is supported: if the effective sync configuration of the entity is remote-only or `SyncType.QueryCache`, initialization fails - the check reads the persisted pre-image inside a local transaction. The graph plugin's `@GraphEntity` is not supported either (`addEdge()` does not go through the facade write entry points).
 
-Declaration mistakes (a missing, nullable, or wrongly typed property; a rule without `access`; an empty `requires`; unknown keys...) fail in `RxDB.init()`, naming the entity, the key, and the reason.
+Declaration mistakes (a missing, nullable, or wrongly typed property; a rule without `access`; an empty `requires`; unknown keys...) fail in `AiaoRx.init()`, naming the entity, the key, and the reason.
 
 ### One scope for the whole database {/* #database-scope */}
 
 When an app splits local databases by team, tenant, or project, every row in a database belongs to the same scope and entities carry no column for it (for example one local database per user, team, and app). Declare `access: { scope: 'database' }` on the entity and give the scope key on the instance when opening the database:
 
 ```ts
-import { Entity, EntityBase, PropertyType, RxDB, SyncType } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType, AiaoRx, SyncType } from '@aiao/rx';
 
 @Entity({
   name: 'Asset',
@@ -266,7 +266,7 @@ import { Entity, EntityBase, PropertyType, RxDB, SyncType } from '@aiao/rxdb';
 })
 export class Asset extends EntityBase {}
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName,
   access: { scope: `team:${teamId}` },
   entities: [Asset],
@@ -274,11 +274,11 @@ const rxdb = new RxDB({
 });
 ```
 
-- **The instance gives the scope key**: `RxDBOptions.access.scope` is a non-empty string, validated and copied at construction and fixed afterwards; a different scope means a different database. `rxdb.grants.databaseScope` reads it.
+- **The instance gives the scope key**: `AiaoRxOptions.access.scope` is a non-empty string, validated and copied at construction and fixed afterwards; a different scope means a different database. `rx.grants.databaseScope` reads it.
 - **No pre-image is read**: create, update, and delete all check this one key against the snapshot, because the scope does not vary by row. An unknown snapshot rejects every write, one rejected row rejects the whole batch, and violations have the same shape as for a property scope, with `scope` set to the database's key.
 - **One form or the other**: `access.scope` is a single key, either `'database'` or `{ property, prefix }`; different entities in one instance may use different forms. Only a local primary is supported, as for property scopes.
-- **Configuration errors fail in `RxDB.init()`**: an entity that takes the database scope while the instance gives no `access.scope`, or any other string as `scope`, names the entity and the missing configuration; an empty `access.scope` fails at construction.
-- **The grant source is unchanged**: grants come from the remote when it reports them (Supabase's `rxdb_caller_grants()` just returns the `team:<teamId>` row), otherwise the app sets them with `rxdb.grants.set()`.
+- **Configuration errors fail in `AiaoRx.init()`**: an entity that takes the database scope while the instance gives no `access.scope`, or any other string as `scope`, names the entity and the missing configuration; an empty `access.scope` fails at construction.
+- **The grant source is unchanged**: grants come from the remote when it reports them (Supabase's `rx_caller_grants()` just returns the `team:<teamId>` row), otherwise the app sets them with `rx.grants.set()`.
 
 ### How writes are checked
 
@@ -308,7 +308,7 @@ interface PermissionRuleViolation extends PermissionViolation {
 ```
 
 ```ts
-import { isPermissionRuleViolation, PermissionDeniedError } from '@aiao/rxdb';
+import { isPermissionRuleViolation, PermissionDeniedError } from '@aiao/rx';
 
 try {
   await item.save();
@@ -324,29 +324,29 @@ There is one item per row per scope: an update that changes the scope and lacks 
 
 ### The grant snapshot
 
-Which permissions the caller has on each scope is described by the instance's grant snapshot, `rxdb.grants`:
+Which permissions the caller has on each scope is described by the instance's grant snapshot, `rx.grants`:
 
 ```ts
-const snapshot = rxdb.grants.snapshot; // RxDBGrantSnapshot
+const snapshot = rx.grants.snapshot; // AiaoRxGrantSnapshot
 snapshot.status; // 'unknown' (not obtained yet) | 'known'
 snapshot.has('tenant:xinghe', 'edit'); // always false while unknown
-rxdb.grants.snapshot$.subscribe(render); // emits the current value on subscribe, then only when the content changes
+rx.grants.snapshot$.subscribe(render); // emits the current value on subscribe, then only when the content changes
 ```
 
 The snapshot has two possible sources, and an instance accepts only one:
 
-| Source         | When                                                                                                       | How it is updated                                                                                                           |
-| -------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Remote         | Some entity declares a scope and the remote adapter reports grants (Supabase reads `rxdb_caller_grants()`) | The remote is asked when it connects, at the start of every sync round, and on `rxdb.grants.refresh()`; `set()` is rejected |
-| Set by the app | Otherwise: no remote, or a remote that does not report grants                                              | `await rxdb.grants.set([{ scope: 'tenant:a', permissions: ['read', 'edit'] }])`                                             |
+| Source         | When                                                                                                     | How it is updated                                                                                                         |
+| -------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Remote         | Some entity declares a scope and the remote adapter reports grants (Supabase reads `rx_caller_grants()`) | The remote is asked when it connects, at the start of every sync round, and on `rx.grants.refresh()`; `set()` is rejected |
+| Set by the app | Otherwise: no remote, or a remote that does not report grants                                            | `await rx.grants.set([{ scope: 'tenant:a', permissions: ['read', 'edit'] }])`                                             |
 
-Before asking the remote, the caller identity is verified (when `RxDBOptions.identity` is declared): the grants are data that land in this identity's database. When no entity declares a scope, the remote is never asked, so older servers without the grant function keep working.
+Before asking the remote, the caller identity is verified (when `AiaoRxOptions.identity` is declared): the grants are data that land in this identity's database. When no entity declares a scope, the remote is never asked, so older servers without the grant function keep working.
 
-The snapshot is stored in the system table `rxdb_grant_state` of the local database: local databases are split per identity, switching identity means switching databases, and snapshots never cross databases; after closing and reopening offline, `connect()` reads the last snapshot back and checks writes with it. If the remote connects before the local database, that one refresh is published without being stored; the next refresh stores it. Each instance owns its snapshot; a refresh in one tab is not pushed to other tabs.
+The snapshot is stored in the system table `rx_grant_state` of the local database: local databases are split per identity, switching identity means switching databases, and snapshots never cross databases; after closing and reopening offline, `connect()` reads the last snapshot back and checks writes with it. If the remote connects before the local database, that one refresh is published without being stored; the next refresh stores it. Each instance owns its snapshot; a refresh in one tab is not pushed to other tabs.
 
 ### Per-row UI derivation
 
-The `EntityList` of all three frameworks subscribes to `rxdb.grants.snapshot$`, and the entry points for rule-form operations are recomputed whenever the snapshot changes, without reloading the page:
+The `EntityList` of all three frameworks subscribes to `rx.grants.snapshot$`, and the entry points for rule-form operations are recomputed whenever the snapshot changes, without reloading the page:
 
 | Entry point     | When it is offered                                                                                                                                                                                                                                                   |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -360,9 +360,9 @@ While the snapshot is unknown, every rule-form entry point is closed and the lis
 Build your own UI on the same derivation:
 
 ```ts
-import { deriveCreateCapability, deriveRowCapabilities, deriveWriteBlockedReason } from '@aiao/rxdb-model';
+import { deriveCreateCapability, deriveRowCapabilities, deriveWriteBlockedReason } from '@aiao/rx-model';
 
-const context = { readOnly: rxdb.readOnly, grants: rxdb.grants.snapshot, databaseScope: rxdb.grants.databaseScope };
+const context = { readOnly: rx.readOnly, grants: rx.grants.snapshot, databaseScope: rx.grants.databaseScope };
 const { canEdit, canDelete, editReason } = deriveRowCapabilities(metadata, row, context);
 // why not: 'read-only-instance' | 'system' | 'grants-unknown' | 'missing-permission'
 const blocked = deriveWriteBlockedReason(metadata, context); // 'read-only-instance' | 'grants-unknown' | undefined
@@ -371,7 +371,7 @@ const tenants = allTenants.filter(t => deriveCreateCapability(metadata, { tenant
 ```
 
 - Omitting `grants` is the same as an unknown snapshot: rule-form operations are closed. Applications that call `buildEditableColumns()` directly must pass `grants` and rebuild the columns when the snapshot changes; otherwise rule-form rows never offer "Delete".
-- Entities that take the database scope need `databaseScope` (`rxdb.grants.databaseScope`); without it they are closed as missing a permission. `buildEditableColumns()` accepts it too. The entity, every row, and new rows all check that one key, so an `edit` on another team does not open entry points here.
+- Entities that take the database scope need `databaseScope` (`rx.grants.databaseScope`); without it they are closed as missing a permission. `buildEditableColumns()` accepts it too. The entity, every row, and new rows all check that one key, so an `edit` on another team does not open entry points here.
 - Per-row derivation looks at the row's **current** values, while the write entry points check the persisted pre-image; the two agree once the row is saved. The UI is only quick feedback; the write entry point has the final say (`PermissionDeniedError`, see [Violation list](#violation-list)).
 - `EntityList` has no batch delete; for the all-or-nothing rejection of `removeMany()` / `mutations()` see [How writes are checked](#how-writes-are-checked).
 
@@ -380,7 +380,7 @@ const tenants = allTenants.filter(t => deriveCreateCapability(metadata, { tenant
 Local checks use **the last snapshot obtained**:
 
 - **Offline**: if the remote cannot be reached when it connects, the last snapshot is kept and the connection completes; a configuration error such as a server without the grant function fails the connection instead (Supabase reports `SupabaseConfigError`, naming the function and the deployment docs).
-- **The downgrade window**: right after the server demotes someone from admin to staff, the local instance still allows writes by the old snapshot until the next refresh (the next sync round, or `refresh()` from the app). Changes written in that window are rejected by the server when pushed and the local data is realigned from the per-entity receipts (see the [sync plugin](/plugins/rxdb-plugin-sync/README.md)); once a sync refreshes the snapshot, local writes are rejected on the spot.
+- **The downgrade window**: right after the server demotes someone from admin to staff, the local instance still allows writes by the old snapshot until the next refresh (the next sync round, or `refresh()` from the app). Changes written in that window are rejected by the server when pushed and the local data is realigned from the per-entity receipts (see the [sync plugin](/plugins/rx-plugin-sync/README.md)); once a sync refreshes the snapshot, local writes are rejected on the spot.
 
 :::warning Fast failure, not a security boundary
 Local checks only make an unauthorized write fail on the spot, without leaving a pending change that is bound to be rejected. They do not stop direct edits to the local database or writes through the adapter / executor layer; the real boundary is the server's RLS.
@@ -390,9 +390,9 @@ Local checks only make an unauthorized write fail on the spot, without leaving a
 
 Local checks and the server's decision must say the same thing, so three things have to line up:
 
-1. **The same scope key**: the key built from the entity's `access.scope` (`property: 'tenantId', prefix: 'tenant:'`) is the same string as `'tenant:' || tenant_id` in the write policies and the `scope` returned by `rxdb_caller_grants()`; with one scope for the whole database it is the instance's `access.scope`.
-2. **The same required permission**: the rule's `requires: 'edit'` is the permission the write policies check (in the Supabase reference implementation: `= ANY((SELECT public.rxdb_caller_scopes('edit'))::text[])`).
-3. **The same grants**: the snapshot comes from `rxdb_caller_grants()`, and the write policies read it through `rxdb_caller_scopes()`; change the member table and both sides change on the next request.
+1. **The same scope key**: the key built from the entity's `access.scope` (`property: 'tenantId', prefix: 'tenant:'`) is the same string as `'tenant:' || tenant_id` in the write policies and the `scope` returned by `rx_caller_grants()`; with one scope for the whole database it is the instance's `access.scope`.
+2. **The same required permission**: the rule's `requires: 'edit'` is the permission the write policies check (in the Supabase reference implementation: `= ANY((SELECT public.rx_caller_scopes('edit'))::text[])`).
+3. **The same grants**: the snapshot comes from `rx_caller_grants()`, and the write policies read it through `rx_caller_scopes()`; change the member table and both sides change on the next request.
 
 For the Supabase reference SQL, write policies, and upgrade steps, see the [Supabase adapter](/adapters/supabase.md) and the [member permissions migration](/migration/supabase-member-permissions.md) (in Chinese).
 

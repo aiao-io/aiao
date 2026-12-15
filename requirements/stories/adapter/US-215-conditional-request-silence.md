@@ -23,7 +23,7 @@ INVEST 检查清单:
 
 ## 作为/我想要/以便
 
-**作为** 给 `RxDBAdapterHttp` 开了 `conditionalRequests: true` 的开发者
+**作为** 给 `AiaoRxAdapterHttp` 开了 `conditionalRequests: true` 的开发者
 **我想要** 在它实际上一次都没生效时收到一个信号
 **以便** 不必靠对比服务端日志才发现自己开了一个全程空转的开关
 
@@ -31,7 +31,7 @@ INVEST 检查清单:
 
 ### 病灶：一个正确的分支，两种成因，一片静默
 
-[transport.ts](../../../packages/rxdb-adapter-http/src/transport.ts) 的 `#cacheAndReturn`：
+[transport.ts](../../../packages/rx-adapter-http/src/transport.ts) 的 `#cacheAndReturn`：
 
 ```ts
 const etag = response.headers.get('etag');
@@ -71,14 +71,14 @@ if (etag === null) {
 
 ### 症状被冻结在用例里
 
-[conditional-requests.spec.ts](../../../apps/dev-rxdb-http-e2e/src/conditional-requests.spec.ts)
+[conditional-requests.spec.ts](../../../apps/dev-rx-http-e2e/src/conditional-requests.spec.ts)
 的 AC#10 用例名是「已知症状（非待修 bug）：未暴露 ETag 且未配诊断回调时，条件请求全程不命中，且不报错、无日志」，
 其断言包括 `expect(consoleErrors).toEqual([])`。未配回调时这条「无日志」照旧；配了回调则有信号（见 D3）。
 
 ### 复验方式
 
 源码实证 + 已有 e2e 复现（US-214 AC#10 每次跑都在复现这个症状）。
-包内零日志通道这一点用 `grep -rni "console\.\|logger" packages/rxdb-adapter-http/src --exclude-dir=__tests__`
+包内零日志通道这一点用 `grep -rni "console\.\|logger" packages/rx-adapter-http/src --exclude-dir=__tests__`
 核过，无输出。
 
 ## 范围边界
@@ -129,21 +129,21 @@ US-214 AC#10 那条用例的语义已从**「已知症状」**改为**「未配�
 
 ## 验收标准
 
-| #   | 前置条件                                                                | 操作                 | 预期结果                                                                                                                   | 状态 |
-| --- | ----------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | `conditionalRequests: true`，配了诊断回调，远端 200 但响应读不到 `ETag` | 一次 `fetchMetadata` | 回调被调用一次，载荷含实体名、请求 URL、`Response.type`                                                                    | ✅   |
-| 2   | 同 AC#1，载荷文案                                                       | 读文案               | **不**断言成因；同时点出「远端未发」与「跨源未暴露」两种可能，并指向 `Access-Control-Expose-Headers`                       | ✅   |
-| 3   | `conditionalRequests: true`，**未配**回调，远端读不到 `ETag`            | 一次 `fetchMetadata` | 行为与本故事之前逐字相同：缓存条目被删、正常返回值、不抛、控制台零输出                                                     | ✅   |
-| 4   | `conditionalRequests: false`，配了回调                                  | 一次 `fetchMetadata` | 回调不触发——关着的开关不该产生噪音                                                                                         | ✅   |
-| 5   | 同一缓存 key 连续 N 次都读不到 `ETag`                                   | 连续拉取             | 回调只触发一次；不同 key 各自触发一次                                                                                      | ✅   |
-| 6   | 远端正常发 `ETag`                                                       | 两次 `fetchMetadata` | 回调一次都不触发；304 命中行为不变                                                                                         | ✅   |
-| 7   | 回调自身抛错                                                            | 一次 `fetchMetadata` | 不影响本次请求的结果——诊断通道不得成为新的故障源                                                                           | ✅   |
-| 8   | [dev-rxdb-http-e2e](../../../apps/dev-rxdb-http-e2e/) 的 AC#10 用例     | 跑 e2e               | 按 D3 更新判词后通过；新增的「配了回调有信号」对照用例通过                                                                 | ✅   |
-| 9   | 实现完成                                                                | 跑门禁               | `@aiao/rxdb-adapter-http` 覆盖率不回退（见 `pnpm nx test rxdb-adapter-http --coverage`）；新导出补 TSDoc 并进 api-baseline | ✅   |
+| #   | 前置条件                                                                | 操作                 | 预期结果                                                                                                               | 状态 |
+| --- | ----------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---- |
+| 1   | `conditionalRequests: true`，配了诊断回调，远端 200 但响应读不到 `ETag` | 一次 `fetchMetadata` | 回调被调用一次，载荷含实体名、请求 URL、`Response.type`                                                                | ✅   |
+| 2   | 同 AC#1，载荷文案                                                       | 读文案               | **不**断言成因；同时点出「远端未发」与「跨源未暴露」两种可能，并指向 `Access-Control-Expose-Headers`                   | ✅   |
+| 3   | `conditionalRequests: true`，**未配**回调，远端读不到 `ETag`            | 一次 `fetchMetadata` | 行为与本故事之前逐字相同：缓存条目被删、正常返回值、不抛、控制台零输出                                                 | ✅   |
+| 4   | `conditionalRequests: false`，配了回调                                  | 一次 `fetchMetadata` | 回调不触发——关着的开关不该产生噪音                                                                                     | ✅   |
+| 5   | 同一缓存 key 连续 N 次都读不到 `ETag`                                   | 连续拉取             | 回调只触发一次；不同 key 各自触发一次                                                                                  | ✅   |
+| 6   | 远端正常发 `ETag`                                                       | 两次 `fetchMetadata` | 回调一次都不触发；304 命中行为不变                                                                                     | ✅   |
+| 7   | 回调自身抛错                                                            | 一次 `fetchMetadata` | 不影响本次请求的结果——诊断通道不得成为新的故障源                                                                       | ✅   |
+| 8   | [dev-rx-http-e2e](../../../apps/dev-rx-http-e2e/) 的 AC#10 用例         | 跑 e2e               | 按 D3 更新判词后通过；新增的「配了回调有信号」对照用例通过                                                             | ✅   |
+| 9   | 实现完成                                                                | 跑门禁               | `@aiao/rx-adapter-http` 覆盖率不回退（见 `pnpm nx test rx-adapter-http --coverage`）；新导出补 TSDoc 并进 api-baseline | ✅   |
 
-AC#1–#7 由 `packages/rxdb-adapter-http` 的单元用例证实（`Tests 350 passed (10 files)`，
-其中 `transport.spec.ts` 66 条、`RxDBAdapterHttp.spec.ts` 74 条、`conditional-cache.spec.ts` 20 条）。
-AC#8 由 `dev-rxdb-http-e2e` 证实（`10 passed`，含新增的对照用例）。
+AC#1–#7 由 `packages/rx-adapter-http` 的单元用例证实（`Tests 350 passed (10 files)`，
+其中 `transport.spec.ts` 66 条、`AiaoRxAdapterHttp.spec.ts` 74 条、`conditional-cache.spec.ts` 20 条）。
+AC#8 由 `dev-rx-http-e2e` 证实（`10 passed`，含新增的对照用例）。
 AC#9 的门禁：`lint test build` 全绿，`tsc -p tsconfig.lib.json --noEmit` 零错误，
 覆盖率 99.81% stmts / 97.81% branches / 100% funcs / 99.8% lines（未回退），
 `pnpm audit:api-surface` 与更新后的基线一致。
@@ -159,7 +159,7 @@ AC#9 的门禁：`lint test build` 全绿，`tsc -p tsconfig.lib.json --noEmit` 
   这与铁律「无 fallback 兜底」的边界在于：吞的是**诊断通道**的错误，不是数据路径的错误。
   实现时想清楚吞掉之后往哪儿去（大概率只能丢弃，因为此时正没有第二条通道可用——
   这本身就是本故事的题眼，值得在 TSDoc 里写明）。
-- 本故事**不改** `packages/rxdb-adapter-http/src/` 之外的任何运行时代码。US-214 立的
+- 本故事**不改** `packages/rx-adapter-http/src/` 之外的任何运行时代码。US-214 立的
   「不改该包」的约束到此解除，因为那条约束的本意是「demo 不夹带库改动」，不是「该包不许再改」。
 
 ### 设计结论
@@ -170,7 +170,7 @@ AC#9 的门禁：`lint test build` 全绿，`tsc -p tsconfig.lib.json --noEmit` 
   TSDoc 里明写「线索而非判据」。判断留给拿得到部署拓扑的调用方。
 - **AC#4 由结构保证，不靠运行期再判一次开关**。`onEtagUnreadable` 挂在
   `HttpTransportOptions.conditional` **里面**而不是与它并列：`conditionalRequests` 关掉时
-  整个 `conditional` 对象就不存在（`RxDBAdapterHttp.#createTransport` 早已如此），
+  整个 `conditional` 对象就不存在（`AiaoRxAdapterHttp.#createTransport` 早已如此），
   回调因此根本不可达。「关着的开关不产生噪音」于是不是一条需要维护的判断。
 - **`entityName` 做成可选，且刻意不参与任何判定**。`sendJson` 对所有操作共用一个签名，
   而 `version` 这类操作没有实体。两条本可以避免这个可选的路子都被否掉：
@@ -193,21 +193,21 @@ AC#9 的门禁：`lint test build` 全绿，`tsc -p tsconfig.lib.json --noEmit` 
 
 ## 实现文件
 
-| 文件                                                                                                                        | 说明                                                              |
-| --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| [packages/rxdb-adapter-http/src/http.interface.ts](../../../packages/rxdb-adapter-http/src/http.interface.ts)               | 新增 `HttpEtagUnreadableReport` / `HttpEtagUnreadableHook` 与选项 |
-| [packages/rxdb-adapter-http/src/transport.ts](../../../packages/rxdb-adapter-http/src/transport.ts)                         | 触发点 `#reportEtagUnreadable` + 文案 + `entityName` 透传         |
-| [packages/rxdb-adapter-http/src/conditional-cache.ts](../../../packages/rxdb-adapter-http/src/conditional-cache.ts)         | `markEtagUnreadable()`：有界去重表，随 `clear()` 清空             |
-| [packages/rxdb-adapter-http/src/RxDBAdapterHttp.ts](../../../packages/rxdb-adapter-http/src/RxDBAdapterHttp.ts)             | 把回调接进 `conditional`（AC#4 的结构保证）                       |
-| [packages/rxdb-adapter-http/src/pagination.ts](../../../packages/rxdb-adapter-http/src/pagination.ts)                       | `fetchMetadata` 传 `entityName`                                   |
-| [packages/rxdb-adapter-http/src/chunking.ts](../../../packages/rxdb-adapter-http/src/chunking.ts)                           | `findByIds` 传 `entityName`                                       |
-| [requirements/api-baseline/rxdb-adapter-http.json](../../api-baseline/rxdb-adapter-http.json)                               | AC#9：两个新导出进基线                                            |
-| [apps/dev-rxdb-http/src/app/etag-diagnostics.ts](../../../apps/dev-rxdb-http/src/app/etag-diagnostics.ts)                   | 新增：demo 侧诊断收集器（见 US-214 的产物缺陷记录）               |
-| [apps/dev-rxdb-http/src/app/demo-config.ts](../../../apps/dev-rxdb-http/src/app/demo-config.ts)                             | `resolveDiagnosticsEnabled`：`?diagnostics=1`                     |
-| [apps/dev-rxdb-http/src/app/setup_rxdb_http.ts](../../../apps/dev-rxdb-http/src/app/setup_rxdb_http.ts)                     | 按开关装 `onEtagUnreadable`                                       |
-| [apps/dev-rxdb-http/src/app/app.ts](../../../apps/dev-rxdb-http/src/app/app.ts)                                             | 诊断信号 + 清空联动                                               |
-| [apps/dev-rxdb-http/src/app/app.html](../../../apps/dev-rxdb-http/src/app/app.html)                                         | 诊断面板；未开启时明说这是默认行为                                |
-| [apps/dev-rxdb-http-e2e/src/conditional-requests.spec.ts](../../../apps/dev-rxdb-http-e2e/src/conditional-requests.spec.ts) | AC#8：AC#10 判词按 D3 改写 + 新增对照用例                         |
+| 文件                                                                                                                    | 说明                                                              |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| [packages/rx-adapter-http/src/http.interface.ts](../../../packages/rx-adapter-http/src/http.interface.ts)               | 新增 `HttpEtagUnreadableReport` / `HttpEtagUnreadableHook` 与选项 |
+| [packages/rx-adapter-http/src/transport.ts](../../../packages/rx-adapter-http/src/transport.ts)                         | 触发点 `#reportEtagUnreadable` + 文案 + `entityName` 透传         |
+| [packages/rx-adapter-http/src/conditional-cache.ts](../../../packages/rx-adapter-http/src/conditional-cache.ts)         | `markEtagUnreadable()`：有界去重表，随 `clear()` 清空             |
+| [packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts](../../../packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts)         | 把回调接进 `conditional`（AC#4 的结构保证）                       |
+| [packages/rx-adapter-http/src/pagination.ts](../../../packages/rx-adapter-http/src/pagination.ts)                       | `fetchMetadata` 传 `entityName`                                   |
+| [packages/rx-adapter-http/src/chunking.ts](../../../packages/rx-adapter-http/src/chunking.ts)                           | `findByIds` 传 `entityName`                                       |
+| [requirements/api-baseline/rx-adapter-http.json](../../api-baseline/rx-adapter-http.json)                               | AC#9：两个新导出进基线                                            |
+| [apps/dev-rx-http/src/app/etag-diagnostics.ts](../../../apps/dev-rx-http/src/app/etag-diagnostics.ts)                   | 新增：demo 侧诊断收集器（见 US-214 的产物缺陷记录）               |
+| [apps/dev-rx-http/src/app/demo-config.ts](../../../apps/dev-rx-http/src/app/demo-config.ts)                             | `resolveDiagnosticsEnabled`：`?diagnostics=1`                     |
+| [apps/dev-rx-http/src/app/setup_rx_http.ts](../../../apps/dev-rx-http/src/app/setup_rx_http.ts)                         | 按开关装 `onEtagUnreadable`                                       |
+| [apps/dev-rx-http/src/app/app.ts](../../../apps/dev-rx-http/src/app/app.ts)                                             | 诊断信号 + 清空联动                                               |
+| [apps/dev-rx-http/src/app/app.html](../../../apps/dev-rx-http/src/app/app.html)                                         | 诊断面板；未开启时明说这是默认行为                                |
+| [apps/dev-rx-http-e2e/src/conditional-requests.spec.ts](../../../apps/dev-rx-http-e2e/src/conditional-requests.spec.ts) | AC#8：AC#10 判词按 D3 改写 + 新增对照用例                         |
 
 ## References
 

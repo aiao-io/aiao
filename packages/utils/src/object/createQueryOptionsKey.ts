@@ -5,7 +5,7 @@ import { createStableKey } from './createStableKey.js';
  *
  * @remarks
  * `findByCursor` 强制 `orderBy` 非空且以 `id` 结尾
- * （`packages/rxdb/src/repository/Repository.ts` 的两处 `RxDBError`），
+ * （`packages/rx/src/repository/Repository.ts` 的两处 `AiaoRxError`），
  * 因此正常调用一定能从 `orderBy` 取到字段名。`orderBy` 缺省 / 为空 / 不是数组时，
  * 查询本身会被核心拒绝——算 key 这一步只需给出**确定**结果，不代核心做校验，
  * 更不能在组件 setup / render 阶段提前抛错把错误指向错误的地方。
@@ -56,7 +56,7 @@ const projectCursor = (cursor: Record<string, unknown>, fields: readonly string[
  * 计算查询选项的内容 key，并把游标实体投影成确定的数据快照。
  *
  * @param options 查询选项；`after` / `before` 允许是真实实体实例
- * @param label 错误信息前缀，用于让报错带上调用方语境（如 `'RxDB query options'`）
+ * @param label 错误信息前缀，用于让报错带上调用方语境（如 `'AiaoRx query options'`）
  * @returns 与「选项内容 + 游标身份」一一对应的稳定 key
  * @throws {TypeError} 选项或游标身份字段中含函数、symbol、无法识别的宿主对象或循环引用时抛出
  *
@@ -84,7 +84,7 @@ const projectCursor = (cursor: Record<string, unknown>, fields: readonly string[
  * ```ts
  * const key = createQueryOptionsKey(
  *   { where, orderBy: [{ field: 'createdAt', sort: 'desc' }, { field: 'id', sort: 'asc' }], after: entity },
- *   'RxDB query options'
+ *   'AiaoRx query options'
  * );
  * // 同 identity 的新实例算出同一个 key；换一条游标才会变
  * ```

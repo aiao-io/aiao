@@ -19,11 +19,11 @@ tags: [domain, admin-framework, admin-shell, layout, tri-framework, admin]
 
 ## 立项
 
-[ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 16（不验证；三端对称，非阻塞）。
+[ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 16（不验证；三端对称，非阻塞）。
 
 ## Admin 踩到的症状
 
-三端顶栏的 `headerStart` 排在弹性占位（`admin-header-spacer`）之后、平台部件之前，内容落在顶栏右半。[ADMIN-US-227](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-227-sync-workbench-kernel-bindings-header.md)、[ADMIN-US-237](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-237-space-switcher-routes-restore.md)、[ADMIN-US-249](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-249-working-branch-and-branch-chip.md) 的位置标识、空间切换器与分支芯片要放在面包屑一侧常驻标明位置，今天放不过去。
+三端顶栏的 `headerStart` 排在弹性占位（`admin-header-spacer`）之后、平台部件之前，内容落在顶栏右半。[ADMIN-US-227](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-227-sync-workbench-kernel-bindings-header.md)、[ADMIN-US-237](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-237-space-switcher-routes-restore.md)、[ADMIN-US-249](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-249-working-branch-and-branch-chip.md) 的位置标识、空间切换器与分支芯片要放在面包屑一侧常驻标明位置，今天放不过去。
 
 ## 平台交付前 Admin 的做法
 
@@ -31,7 +31,7 @@ tags: [domain, admin-framework, admin-shell, layout, tri-framework, admin]
 
 ## 现状
 
-React 顶栏的渲染顺序（[header.tsx](../../../packages/rxdb-admin-react/src/layout/header.tsx)）：
+React 顶栏的渲染顺序（[header.tsx](../../../packages/rx-admin-react/src/layout/header.tsx)）：
 
 ```tsx
 {
@@ -44,7 +44,7 @@ React 顶栏的渲染顺序（[header.tsx](../../../packages/rxdb-admin-react/sr
 <HeaderWidgets />;
 ```
 
-`start` 就是 [`AdminLayoutProps`](../../../packages/rxdb-admin-react/src/layout/admin-layout.tsx) 的 `headerStart`。Angular（`packages/rxdb-admin-angular/src/layout/header.component.html`）与 Vue（`packages/rxdb-admin-vue/src/layout/header.vue`）同序。
+`start` 就是 [`AdminLayoutProps`](../../../packages/rx-admin-react/src/layout/admin-layout.tsx) 的 `headerStart`。Angular（`packages/rx-admin-angular/src/layout/header.component.html`）与 Vue（`packages/rx-admin-vue/src/layout/header.vue`）同序。
 
 ## 范围边界
 
@@ -73,11 +73,11 @@ React 顶栏的渲染顺序（[header.tsx](../../../packages/rxdb-admin-react/sr
 
 ## 实现文件
 
-- `packages/rxdb-admin-react/src/layout/header.tsx`、`admin-layout.tsx`
-- `packages/rxdb-admin-angular/src/layout/header.component.html`、`admin-layout.component.ts` / `.html`
-- `packages/rxdb-admin-vue/src/layout/header.vue` 与布局组件
+- `packages/rx-admin-react/src/layout/header.tsx`、`admin-layout.tsx`
+- `packages/rx-admin-angular/src/layout/header.component.html`、`admin-layout.component.ts` / `.html`
+- `packages/rx-admin-vue/src/layout/header.vue` 与布局组件
 
 ## References
 
-- [ADMIN-US-226](../../../rxdb-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 16
+- [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 16
 - [US-531 后台外壳布局](US-531-admin-shell-layout-tabbar.md)、[US-533 后台外壳顶栏部件](US-533-admin-shell-widgets-lock-general.md)

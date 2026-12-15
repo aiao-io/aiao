@@ -15,7 +15,7 @@ import {
 import { createFakeOrbitBus, type FakeOrbitBus } from '../testing/index.js';
 
 /** 模拟子应用侧的沙箱 window：`$orbit` 由Orbit 注入，`__ORBIT.id` 即宿主给的 name。 */
-function createSubWindow(bus: FakeOrbitBus, id = 'rxdb-demo-vue', props: Record<string, unknown> = {}) {
+function createSubWindow(bus: FakeOrbitBus, id = 'rx-demo-vue', props: Record<string, unknown> = {}) {
   return { $orbit: { bus, props }, __ORBIT: { id } };
 }
 
@@ -70,11 +70,11 @@ describe('host-route', () => {
 
   describe('getOrbitAppId', () => {
     it('读子应用沙箱里Orbit 注入的 __ORBIT.id', () => {
-      expect(getOrbitAppId({ __ORBIT: { id: 'rxdb-demo-react' } })).toBe('rxdb-demo-react');
+      expect(getOrbitAppId({ __ORBIT: { id: 'rx-demo-react' } })).toBe('rx-demo-react');
     });
 
     it('兼容嵌套的 window', () => {
-      expect(getOrbitAppId({ window: { __ORBIT: { id: 'rxdb-demo-vue' } } })).toBe('rxdb-demo-vue');
+      expect(getOrbitAppId({ window: { __ORBIT: { id: 'rx-demo-vue' } } })).toBe('rx-demo-vue');
     });
 
     it('独立运行时拿不到 id', () => {
@@ -88,12 +88,12 @@ describe('host-route', () => {
       const onRoute = vi.fn();
       bus.$on(ORBIT_ROUTE_EVENT, onRoute);
 
-      emitHostRoute(bus, 'rxdb-demo-vue', 'todo/');
-      expect(onRoute).toHaveBeenCalledWith({ name: 'rxdb-demo-vue', path: '/todo' });
+      emitHostRoute(bus, 'rx-demo-vue', 'todo/');
+      expect(onRoute).toHaveBeenCalledWith({ name: 'rx-demo-vue', path: '/todo' });
     });
 
     it('没有 bus 时静默跳过', () => {
-      expect(() => emitHostRoute(undefined, 'rxdb-demo-vue', '/todo')).not.toThrow();
+      expect(() => emitHostRoute(undefined, 'rx-demo-vue', '/todo')).not.toThrow();
     });
   });
 
@@ -102,8 +102,8 @@ describe('host-route', () => {
       const bus = createFakeOrbitBus();
       const onRoute = vi.fn();
 
-      subscribeSubRoute('rxdb-demo-vue', onRoute, bus);
-      bus.$emit(ORBIT_ROUTE_CHANGE_EVENT, { name: 'rxdb-demo-vue', path: '/todo?x=1' });
+      subscribeSubRoute('rx-demo-vue', onRoute, bus);
+      bus.$emit(ORBIT_ROUTE_CHANGE_EVENT, { name: 'rx-demo-vue', path: '/todo?x=1' });
       expect(onRoute).toHaveBeenCalledWith('/todo');
     });
 
@@ -111,8 +111,8 @@ describe('host-route', () => {
       const bus = createFakeOrbitBus();
       const onRoute = vi.fn();
 
-      subscribeSubRoute('rxdb-demo-vue', onRoute, bus);
-      bus.$emit(ORBIT_ROUTE_CHANGE_EVENT, { name: 'rxdb-demo-react', path: '/todo' });
+      subscribeSubRoute('rx-demo-vue', onRoute, bus);
+      bus.$emit(ORBIT_ROUTE_CHANGE_EVENT, { name: 'rx-demo-react', path: '/todo' });
       expect(onRoute).not.toHaveBeenCalled();
     });
 
@@ -120,14 +120,14 @@ describe('host-route', () => {
       const bus = createFakeOrbitBus();
       const onRoute = vi.fn();
 
-      const stop = subscribeSubRoute('rxdb-demo-vue', onRoute, bus);
+      const stop = subscribeSubRoute('rx-demo-vue', onRoute, bus);
       stop();
-      bus.$emit(ORBIT_ROUTE_CHANGE_EVENT, { name: 'rxdb-demo-vue', path: '/todo' });
+      bus.$emit(ORBIT_ROUTE_CHANGE_EVENT, { name: 'rx-demo-vue', path: '/todo' });
       expect(onRoute).not.toHaveBeenCalled();
     });
 
     it('没有 bus 时返回可安全调用的退订函数', () => {
-      expect(() => subscribeSubRoute('rxdb-demo-vue', vi.fn(), undefined)()).not.toThrow();
+      expect(() => subscribeSubRoute('rx-demo-vue', vi.fn(), undefined)()).not.toThrow();
     });
   });
 
@@ -135,15 +135,15 @@ describe('host-route', () => {
     it('先应用 props.route，再听 bus 上的后续下发', () => {
       const bus = createFakeOrbitBus();
       const onRoute = vi.fn();
-      const stop = subscribeHostRoute(onRoute, createSubWindow(bus, 'rxdb-demo-vue', { route: '/todo' }));
+      const stop = subscribeHostRoute(onRoute, createSubWindow(bus, 'rx-demo-vue', { route: '/todo' }));
 
       expect(onRoute).toHaveBeenCalledWith('/todo');
 
-      bus.$emit(ORBIT_ROUTE_EVENT, { name: 'rxdb-demo-vue', path: '/search' });
+      bus.$emit(ORBIT_ROUTE_EVENT, { name: 'rx-demo-vue', path: '/search' });
       expect(onRoute).toHaveBeenLastCalledWith('/search');
 
       stop();
-      bus.$emit(ORBIT_ROUTE_EVENT, { name: 'rxdb-demo-vue', path: '/home' });
+      bus.$emit(ORBIT_ROUTE_EVENT, { name: 'rx-demo-vue', path: '/home' });
       expect(onRoute).toHaveBeenCalledTimes(2);
     });
 
@@ -156,9 +156,9 @@ describe('host-route', () => {
     it('丢掉发给别的子应用的下发', () => {
       const bus = createFakeOrbitBus();
       const onRoute = vi.fn();
-      subscribeHostRoute(onRoute, createSubWindow(bus, 'rxdb-demo-vue'));
+      subscribeHostRoute(onRoute, createSubWindow(bus, 'rx-demo-vue'));
 
-      bus.$emit(ORBIT_ROUTE_EVENT, { name: 'rxdb-demo-react', path: '/todo' });
+      bus.$emit(ORBIT_ROUTE_EVENT, { name: 'rx-demo-react', path: '/todo' });
       expect(onRoute).not.toHaveBeenCalled();
     });
 
@@ -175,8 +175,8 @@ describe('host-route', () => {
       const onChange = vi.fn();
       bus.$on(ORBIT_ROUTE_CHANGE_EVENT, onChange);
 
-      reportSubRoute('todo?x=1', createSubWindow(bus, 'rxdb-demo-angular'));
-      expect(onChange).toHaveBeenCalledWith({ name: 'rxdb-demo-angular', path: '/todo' });
+      reportSubRoute('todo?x=1', createSubWindow(bus, 'rx-demo-angular'));
+      expect(onChange).toHaveBeenCalledWith({ name: 'rx-demo-angular', path: '/todo' });
     });
 
     it('走独立事件名，不会触发宿主下发通道', () => {
@@ -229,7 +229,7 @@ describe('host-route', () => {
       const bus = createFakeOrbitBus();
       const reported = vi.fn();
       bus.$on(ORBIT_ROUTE_CHANGE_EVENT, reported);
-      const target = createSubWindow(bus, 'rxdb-demo-vue', { route: '/todo' });
+      const target = createSubWindow(bus, 'rx-demo-vue', { route: '/todo' });
       const io = createAdapter();
 
       let subscribedAtNavigate = true;
@@ -250,18 +250,18 @@ describe('host-route', () => {
       bus.$on(ORBIT_ROUTE_CHANGE_EVENT, reported);
       const io = createAdapter();
 
-      bindOrbitRoute(io.adapter, createSubWindow(bus, 'rxdb-demo-vue'));
+      bindOrbitRoute(io.adapter, createSubWindow(bus, 'rx-demo-vue'));
       io.change('/search?q=1');
 
-      expect(reported).toHaveBeenCalledWith({ name: 'rxdb-demo-vue', path: '/search' });
+      expect(reported).toHaveBeenCalledWith({ name: 'rx-demo-vue', path: '/search' });
     });
 
     it('宿主后续下发走 push 语义', () => {
       const bus = createFakeOrbitBus();
       const io = createAdapter();
 
-      bindOrbitRoute(io.adapter, createSubWindow(bus, 'rxdb-demo-vue', { route: '/todo' }));
-      bus.$emit(ORBIT_ROUTE_EVENT, { name: 'rxdb-demo-vue', path: '/search' });
+      bindOrbitRoute(io.adapter, createSubWindow(bus, 'rx-demo-vue', { route: '/todo' }));
+      bus.$emit(ORBIT_ROUTE_EVENT, { name: 'rx-demo-vue', path: '/search' });
 
       expect(io.navigate).toHaveBeenLastCalledWith('/search', false);
     });
@@ -272,8 +272,8 @@ describe('host-route', () => {
       bus.$on(ORBIT_ROUTE_CHANGE_EVENT, reported);
       const io = createAdapter();
 
-      bindOrbitRoute(io.adapter, createSubWindow(bus, 'rxdb-demo-vue'));
-      bus.$emit(ORBIT_ROUTE_EVENT, { name: 'rxdb-demo-vue', path: '/search' });
+      bindOrbitRoute(io.adapter, createSubWindow(bus, 'rx-demo-vue'));
+      bus.$emit(ORBIT_ROUTE_EVENT, { name: 'rx-demo-vue', path: '/search' });
       io.change('/search');
 
       expect(reported).not.toHaveBeenCalled();
@@ -283,8 +283,8 @@ describe('host-route', () => {
       const bus = createFakeOrbitBus();
       const io = createAdapter();
 
-      bindOrbitRoute(io.adapter, createSubWindow(bus, 'rxdb-demo-vue', { route: '/todo' }));
-      bus.$emit(ORBIT_ROUTE_EVENT, { name: 'rxdb-demo-vue', path: '/todo' });
+      bindOrbitRoute(io.adapter, createSubWindow(bus, 'rx-demo-vue', { route: '/todo' }));
+      bus.$emit(ORBIT_ROUTE_EVENT, { name: 'rx-demo-vue', path: '/todo' });
 
       expect(io.navigate).toHaveBeenCalledTimes(1);
     });
@@ -304,11 +304,11 @@ describe('host-route', () => {
       bus.$on(ORBIT_ROUTE_CHANGE_EVENT, reported);
       const io = createAdapter();
 
-      const stop = bindOrbitRoute(io.adapter, createSubWindow(bus, 'rxdb-demo-vue'));
+      const stop = bindOrbitRoute(io.adapter, createSubWindow(bus, 'rx-demo-vue'));
       stop();
 
       expect(io.unsubscribe).toHaveBeenCalled();
-      bus.$emit(ORBIT_ROUTE_EVENT, { name: 'rxdb-demo-vue', path: '/search' });
+      bus.$emit(ORBIT_ROUTE_EVENT, { name: 'rx-demo-vue', path: '/search' });
       expect(io.navigate).not.toHaveBeenCalled();
     });
   });
@@ -325,7 +325,7 @@ describe('host-route', () => {
       const sync = new HostRouteSync({ ttlMs: 600 });
       const host = { path: route };
       subscribeSubRoute(
-        'rxdb-demo-vue',
+        'rx-demo-vue',
         path =>
           sync.receive(path, next => {
             host.path = next;
@@ -334,7 +334,7 @@ describe('host-route', () => {
       );
       sync.expect(route);
       const io = createAdapter();
-      bindOrbitRoute(io.adapter, createSubWindow(bus, 'rxdb-demo-vue', { route }));
+      bindOrbitRoute(io.adapter, createSubWindow(bus, 'rx-demo-vue', { route }));
       return { host, io, sync };
     };
 

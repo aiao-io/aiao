@@ -24,9 +24,9 @@ tags: [core, reactive-query, cross-tab, bug]
 `patch: { status: 'active' }` 与 `inversePatch: { status: 'inactive' }`；
 `priority` 两侧都缺失，旧门控把两侧都判成不匹配，既不刷新也不合并新行。
 
-复验入口是 [`query_need_refresh_update`](../../../packages/rxdb/src/query/need_refresh_update.ts)
-与 [`UpdateDataCache.getSerializedBefore`](../../../packages/rxdb/src/query/merge-update.utils.ts)。
-修复前实现见 `git show 7bb16a90:packages/rxdb/src/query/need_refresh_update.ts`：
+复验入口是 [`query_need_refresh_update`](../../../packages/rx/src/query/need_refresh_update.ts)
+与 [`UpdateDataCache.getSerializedBefore`](../../../packages/rx/src/query/merge-update.utils.ts)。
+修复前实现见 `git show 7bb16a90:packages/rx/src/query/need_refresh_update.ts`：
 门控依赖 `task.serialize` 补全实体，缓存未命中时只能用增量字段；序列化还会把残缺实体放进身份缓存，
 因此后续事件的缓存命中也不能证明 where 字段完整。
 
@@ -74,24 +74,24 @@ tags: [core, reactive-query, cross-tab, bug]
 - JSON 顶层列已知时，内部键不存在是数据本身的状态，不等于整列未知；它在 SQL 里取出来是 `NULL`，`= null` 按 `IS NULL` 判。
 - 关系不是实体实例的自有属性，条件或排序经多对一 / 一对一关系时读本表外键；to-many 关系由既有的关系规则交给 SQL。
 - 同批同 id 的多条 UPDATE 先合并（patch 后写覆盖、inversePatch 先写为准），否则只被前一条改过的列在更新后态里看不见。
-- where 里认不出的条件（如大写组合子 `'AND'`，SQL 翻译接受、类型与 JS 判定只认小写）收集读取属性时跳过，求值走到时抛带原文的 `RxDBError`、由 `QueryManager` 按任务退回整查；短路没走到它，结论就与它组内的属性无关。
+- where 里认不出的条件（如大写组合子 `'AND'`，SQL 翻译接受、类型与 JS 判定只认小写）收集读取属性时跳过，求值走到时抛带原文的 `AiaoRxError`、由 `QueryManager` 按任务退回整查；短路没走到它，结论就与它组内的属性无关。
 - 变更限于核心查询门控与树插件的接线；Angular / React / Vue 继续消费同一 Repository 结果流。
 
 ## 实现文件
 
-- `packages/rxdb/src/query/need_refresh_update.ts` — UPDATE 门控。
-- `packages/rxdb/src/query/merge-update.utils.ts` — 同批同 id 事件合并。
-- `packages/rxdb/src/query/query-relation.utils.ts` — where 遍历与字段落到实体属性。
-- `packages/rxdb/src/query/query-matching.utils.ts` — `= null` 的 `IS NULL` 语义；认不出的条件报带原文的错误。
-- `packages/rxdb/src/query/merge_update.ts` — 增量合并与 `get` 只收本类型事件。
-- `packages/rxdb-plugin-tree/src/query/merge_update.ts` — 树查询声明父列。
-- `packages/rxdb/src/__tests__/query/merge_update.spec.ts` — 核心条件与缺失值回归。
-- `packages/rxdb-plugin-tree/src/__tests__/query/merge_tree_update.browser.spec.ts` — 树查询稀疏补丁回归。
-- `packages/rxdb-adapter-wa-sqlite/src/__tests__/live-query-cross-connection.spec.ts` — 独立连接活查询验证。
+- `packages/rx/src/query/need_refresh_update.ts` — UPDATE 门控。
+- `packages/rx/src/query/merge-update.utils.ts` — 同批同 id 事件合并。
+- `packages/rx/src/query/query-relation.utils.ts` — where 遍历与字段落到实体属性。
+- `packages/rx/src/query/query-matching.utils.ts` — `= null` 的 `IS NULL` 语义；认不出的条件报带原文的错误。
+- `packages/rx/src/query/merge_update.ts` — 增量合并与 `get` 只收本类型事件。
+- `packages/rx-plugin-tree/src/query/merge_update.ts` — 树查询声明父列。
+- `packages/rx/src/__tests__/query/merge_update.spec.ts` — 核心条件与缺失值回归。
+- `packages/rx-plugin-tree/src/__tests__/query/merge_tree_update.browser.spec.ts` — 树查询稀疏补丁回归。
+- `packages/rx-adapter-wa-sqlite/src/__tests__/live-query-cross-connection.spec.ts` — 独立连接活查询验证。
 
 ## 验收入口
 
-- 核心 `merge_update.spec.ts` 覆盖缺失属性、查询条件及同批补丁合并；通过 `pnpm nx test rxdb --coverage` 复验，核心覆盖率门槛为 90%。
+- 核心 `merge_update.spec.ts` 覆盖缺失属性、查询条件及同批补丁合并；通过 `pnpm nx test rx --coverage` 复验，核心覆盖率门槛为 90%。
 - wa-sqlite 的 `live-query-cross-connection.spec.ts` 覆盖真实双连接与「只改条件不读的列不重数」；
   primeCache 变体持续持有残缺实体，验证残缺缓存分支。
 - 树插件的 `merge_tree_update.browser.spec.ts` 覆盖树查询补丁接线；graph、history、sqlite-core、wa-sqlite 与 PGlite 的任务验证共享查询路径兼容性。
@@ -102,4 +102,4 @@ tags: [core, reactive-query, cross-tab, bug]
 - [响应式查询](US-006-reactive-queries.md)
 - [跨 Tab 同步](US-009-cross-tab-sync.md)
 - [未来功能 Epic](../../epics/epic-004-future-features.md)
-- [PR #167](https://github.com/aiao-io/rxdb/pull/167)
+- [PR #167](https://github.com/aiao-io/rx/pull/167)

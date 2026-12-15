@@ -7,7 +7,7 @@ import { test } from 'node:test';
  * 单开的 integration job 跑它，gate 把它算进必过项。此前没有任何 CI 入口，ADMIN-US-280～287 的集成证据只靠手跑。
  */
 const workflowFile = new URL('../../.github/workflows/ci-template.yml', import.meta.url);
-const collaboration = new URL('../../rxdb-admin-template/packages/collaboration/', import.meta.url);
+const collaboration = new URL('../../rx-admin-template/packages/collaboration/', import.meta.url);
 
 /** 顶层 job 的正文：从 `  <name>:` 到下一个顶层 job 之前。 */
 const jobBlock = (source, name) => {

@@ -66,7 +66,7 @@ tags: [domain, board, schema]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-**验收证据**：AC#8 由 `packages/rxdb-plugin-board/src/__tests__/board-upgrade.{node,browser}.spec.ts`
+**验收证据**：AC#8 由 `packages/rx-plugin-board/src/__tests__/board-upgrade.{node,browser}.spec.ts`
 在 PGlite 磁盘库与 sqlite-wasm 主线程 `vfs: 'idb'` 上覆盖：旧实体库写入、断开，装看板实体与插件后重开，
 旧数据原样、种子可装载、再次断开重开不丢。其余 AC 由服务层单测与三端 e2e 覆盖；
 demo 层的既有库组合验收归 US-540 AC#7。
@@ -76,21 +76,21 @@ demo 层的既有库组合验收归 US-540 AC#7。
 **「恢复中」是共同写门禁。** 宿主提供当前板与是否正处于恢复（任一页面开始恢复即进入，见 US-537）。
 创建、编辑、移动、本列排序、删除、撤销重做及另一次恢复都先校验它，再用公开
 `assertEntityOperationAllowed` 检查涉及实体的操作权限；导出是读取能力，只按支持组合判断。
-三端入口状态与领域服务使用同一门禁，不能只禁用按钮。`deriveEntityCapabilities()`（`@aiao/rxdb-model`）
+三端入口状态与领域服务使用同一门禁，不能只禁用按钮。`deriveEntityCapabilities()`（`@aiao/rx-model`）
 只派生实体 CRUD 声明；单人版没有只读宿主，只读、登录与成员资格由 US-541 加入同一判定。
 此处定义的是应用服务契约，不为引擎增加权限 API。门禁的状态由宿主注入，服务层用例不依赖 UI 即可验收。
 
 **引擎缺口为零，本故事必须新建 schema 但不需要新建引擎能力。** 排序域（含分组排序域与跨组移动）
 已由 [US-028](../core/US-028-sortable-entity.md) 交付（阶段 A～E 全 ✅）：core 的排序模块提供
-[`ManualOrderOptions`](../../../packages/rxdb/src/sortable/sortable.interface.ts)
-与 [`Repository.reorder()`](../../../packages/rxdb/src/repository/Repository.ts)；
+[`ManualOrderOptions`](../../../packages/rx/src/sortable/sortable.interface.ts)
+与 [`Repository.reorder()`](../../../packages/rx/src/repository/Repository.ts)；
 `manualOrderGroupFields(metadata)` 只读取声明，不能替代 `manualOrder.groupBy`。写集合最小——
 组内移动只写 `sortOrder`，跨组移动在一个事务内只写分组字段与 `sortOrder`。本故事只做三件事：
 实体声明、结构归属约束、删除级联的领域语义。
 
-**分组外键必须由 schema 声明非空。** 引擎允许可空分组字段，[`ManualOrderOptions`](../../../packages/rxdb/src/sortable/sortable.interface.ts)
+**分组外键必须由 schema 声明非空。** 引擎允许可空分组字段，[`ManualOrderOptions`](../../../packages/rx/src/sortable/sortable.interface.ts)
 注释写明「NULL 是一个独立的组，默认排序里排在最前」。外键的默认删除行为来自
-[`get_default_cascade_options`](../../../packages/rxdb/src/entity/metadata-cascade-default.ts)：多对一非空为
+[`get_default_cascade_options`](../../../packages/rx/src/entity/metadata-cascade-default.ts)：多对一非空为
 `RESTRICT`，可空为 `SET_NULL`。所以 `task.columnId` 与 `column.boardId` 都声明为非空——可空时删列会把任务
 悄悄移进 NULL 组。门面 `Repository.create()` 会按组自动追加 `sortOrder`；executor 仓储不追加、不校验键、
 不查权限、不补默认排序，所以创建走门面，executor 只用于删除、详情保存与本列排序这类显式事务。
@@ -108,12 +108,12 @@ AC#13），是因为改归属会悄悄改变判环图；看板没有图的完整
 **为什么列序也是一个排序域。** Trello 支持拖列。列序以 `boardId` 为分组字段声明排序域即可，
 与 task 的按列排序域同一条引擎路径，不新增任何原语。
 
-**落点：新建 `packages/rxdb-plugin-board`**（新建包而非扩现有插件，先例是 BOM 的 rxdb-plugin-bom 包（已迁到 [aiao-bom](https://github.com/aiao-io/aiao-bom)），
+**落点：新建 `packages/rx-plugin-board`**（新建包而非扩现有插件，先例是 BOM 的 rx-plugin-bom 包（已迁到 [aiao-bom](https://github.com/aiao-io/aiao-bom)），
 owner 确定采用此包边界）。核心包零框架依赖，承载实体、仓储、领域服务、落点换算、搜索源、恢复状态机与
-`./testing` 种子；三框架绑定是 `rxdb-plugin-board-{angular,react,vue}` 三个独立包，与 search / tree / replay
-同构（[US-539](US-539-board-tri-framework-ui.md)）。看板实体放在独立命名空间 `board`。**不复用 `rxdb-test`
-的 `Task` 实体**——现有 [`Task`](../../../packages/rxdb-test/entities/Task.ts) 是带排序的 Todo 数据，不包含
-Board / Column / 跨列移动产品，看板需要自己的三个实体；同一 RxDB 实例里同名同命名空间的实体会在建表时报
+`./testing` 种子；三框架绑定是 `rx-plugin-board-{angular,react,vue}` 三个独立包，与 search / tree / replay
+同构（[US-539](US-539-board-tri-framework-ui.md)）。看板实体放在独立命名空间 `board`。**不复用 `rx-test`
+的 `Task` 实体**——现有 [`Task`](../../../packages/rx-test/entities/Task.ts) 是带排序的 Todo 数据，不包含
+Board / Column / 跨列移动产品，看板需要自己的三个实体；同一 AiaoRX 实例里同名同命名空间的实体会在建表时报
 「实体命名冲突」，独立命名空间避免这一点。
 
 **删除级联为什么不靠存储层触发器。** 级联本身可以由外键 `ON DELETE CASCADE` 表达，但看板的
@@ -121,10 +121,10 @@ Board / Column / 跨列移动产品，看板需要自己的三个实体；同一
 确认后通过 `adapter.transaction(executor => ...)` 重读目标及全部依赖行，比较已确认的 ID 集合；
 任何变化都退出并重新确认，不在事务里等待用户。集合不变才通过 `executor.getRepository()`
 依次删除关联、任务、列、标签定义、板；删列保留板级标签定义。任务删除同样先清 `task_label`。
-所有实体变更走 executor 仓储并保留 `RxDBChange`，权限在进入受信 executor 前用公开
+所有实体变更走 executor 仓储并保留 `AiaoRxChange`，权限在进入受信 executor 前用公开
 `assertEntityOperationAllowed` 检查各实体的删除操作；中途失败回滚整个删除动作。子先父后的删除顺序
 既满足非空外键的 `RESTRICT`，也让撤销能按原 ID 插回：撤销按变更 id 降序生成插入
-（[`get_switch_version_actions`](../../../packages/rxdb-plugin-history/src/switch-branch-actions.ts)），
+（[`get_switch_version_actions`](../../../packages/rx-plugin-history/src/switch-branch-actions.ts)），
 于是先插父、后插子，不撞外键（AC#11）。US-536 引入标签实体时必须扩展这一份删除服务及验收，
 不能另开一条漏清关联的删除入口。
 
@@ -142,7 +142,7 @@ Board / Column / 跨列移动产品，看板需要自己的三个实体；同一
 
 ## 实现文件
 
-- `packages/rxdb-plugin-board/` — 已建；`board` / `column` / `task` 实体、装饰器与仓储
+- `packages/rx-plugin-board/` — 已建；`board` / `column` / `task` 实体、装饰器与仓储
 
 ## References
 
@@ -151,4 +151,4 @@ Board / Column / 跨列移动产品，看板需要自己的三个实体；同一
 - [US-001 定义数据模型](../core/US-001-model-definition.md)、[US-005 关系映射](../core/US-005-relationship-mapping.md)、[US-008 事务支持](../core/US-008-transaction-support.md) — 已交付底座
 - [aiao-bom](https://github.com/aiao-io/aiao-bom) 的 US-507 BOM 图骨架 — 结构归属列先例（看板选择应用层而非触发器，理由见技术笔记）
 - [domain-research 任务看板](../../domain-research/task-board.md) — 冻结的设计依据
-- [PR #139](https://github.com/aiao-io/rxdb/pull/139)
+- [PR #139](https://github.com/aiao-io/rx/pull/139)

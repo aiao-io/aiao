@@ -2,7 +2,7 @@
  * 时间窗契约（RVU-010）。
  *
  * @remarks
- * 这段逻辑原本只存在于 `packages/rxdb-angular/src/rxdb-change-detector.directive.ts`。
+ * 这段逻辑原本只存在于 `packages/rx-angular/src/rx-change-detector.directive.ts`。
  * Vue/React 补齐实体 patch 桥接后就是三份实现，而 RAN-011 修的正是「窗口是否挂入管道」
  * 这种一字之差的语义 —— 三份拷贝必然漂移，因此上收到 `@aiao/utils` 只留一份定义。
  */

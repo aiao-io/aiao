@@ -1,13 +1,13 @@
 # 框架无关核心
 
-`@aiao/rxdb-model` 是纯逻辑层，不依赖任何 UI 框架，可被任意前端技术栈消费。所有 UI 组件的渲染配置与校验都由这里的函数从实体元数据派生。
+`@aiao/rx-model` 是纯逻辑层，不依赖任何 UI 框架，可被任意前端技术栈消费。所有 UI 组件的渲染配置与校验都由这里的函数从实体元数据派生。
 
 ## 字段值工具
 
 解析（原始输入 → 类型值）、格式化（类型值 → 展示字符串）与结构相等比较：
 
 ```typescript
-import { parseEntityFieldValue, formatEntityFieldValue, structuralEqual } from '@aiao/rxdb-model';
+import { parseEntityFieldValue, formatEntityFieldValue, structuralEqual } from '@aiao/rx-model';
 
 // '2026-10-09' → ISO 字符串；'a,b' → ['a', 'b']；非法输入返回 null 而不抛异常
 const parsed = parseEntityFieldValue('date', '2026-10-09');
@@ -22,7 +22,7 @@ structuralEqual({ a: 1, b: 2 }, { b: 2, a: 1 }); // true
 ## 表单：字段配置、双向转换与校验
 
 ```typescript
-import { getEntityMetadata } from '@aiao/rxdb';
+import { getEntityMetadata } from '@aiao/rx';
 import {
   buildFormFields,
   createDefaultFormData,
@@ -31,7 +31,7 @@ import {
   validateForm,
   type EntityFormData,
   type EntityInstance
-} from '@aiao/rxdb-model';
+} from '@aiao/rx-model';
 import { Todo } from './entities/Todo';
 
 const metadata = getEntityMetadata(Todo);
@@ -66,7 +66,7 @@ async function saveForm(todo: EntityInstance, formData: EntityFormData): Promise
 `buildDetailTabs` 生成一个基础表单区块，并为每个一对多/多对多关系生成一个表格区块：
 
 ```typescript
-import { buildDetailTabs } from '@aiao/rxdb-model';
+import { buildDetailTabs } from '@aiao/rx-model';
 
 const tabs = buildDetailTabs(metadata);
 // [{ key: 'basic', type: 'form', label: '基本信息' }, { key, type: 'table', relationName, … }, …]
@@ -77,7 +77,7 @@ const tabs = buildDetailTabs(metadata);
 `buildEditableColumns` 按固定顺序产出列：ID 列 → 普通属性列（跳过 `id` / `createdAt` / `updatedAt` 与审计字段 `createdBy` / `updatedBy`）→ 计算属性列 → 外键关系列 → `createdAt` / `updatedAt` 系统时间列 → 操作列（查看 + 删除）：
 
 ```typescript
-import { actionsColumn, buildEditableColumns, deriveEntityCapabilities } from '@aiao/rxdb-model';
+import { actionsColumn, buildEditableColumns, deriveEntityCapabilities } from '@aiao/rx-model';
 
 const { canDelete } = deriveEntityCapabilities(metadata);
 const columns = buildEditableColumns(metadata, {
@@ -96,8 +96,8 @@ const columns = buildEditableColumns(metadata, {
 查询条件树（规则、AND/OR 分组、嵌套）的完整操作面，与仓库查询格式互为可转换表示：
 
 ```typescript
-import { getEntityMetadata } from '@aiao/rxdb';
-import { createQueryBuilderService, createSchemaFromEntity } from '@aiao/rxdb-model';
+import { getEntityMetadata } from '@aiao/rx';
+import { createQueryBuilderService, createSchemaFromEntity } from '@aiao/rx-model';
 import { Todo } from './entities/Todo';
 
 // 字段元数据从实体元数据派生；校验按它判断字段是否存在、操作符与值是否匹配字段类型
@@ -110,9 +110,9 @@ const rootGroupId = service.getState().rootGroup.id;
 service.updateGroupCombinator(rootGroupId, 'or');
 service.moveItem(titleRuleId, rootGroupId, 1);
 
-// 与仓库查询格式双向转换（toRxDBQuery → 仓库查询；fromRxDBQuery ← 从既有查询回填状态）
-const repositoryQuery = service.toRxDBQuery();
-service.fromRxDBQuery(repositoryQuery);
+// 与仓库查询格式双向转换（toAiaoRxQuery → 仓库查询；fromAiaoRxQuery ← 从既有查询回填状态）
+const repositoryQuery = service.toAiaoRxQuery();
+service.fromAiaoRxQuery(repositoryQuery);
 
 // 逐规则即时校验：字段不存在（fieldExists）、操作符与字段类型不符（operatorTypeMatch）、
 // 值类型不符（valueType）都给出结构化错误
@@ -122,7 +122,7 @@ if (!result.valid) {
 }
 ```
 
-脱离状态容器单独使用：`QueryConverter`（`toRxDBQuery(state)` / `fromRxDBQuery(query)`，`state` 为 `{ rootGroup }` 形态的 `QueryBuilderState`）、`ValidationService`（`validateRule` / `validateGroup`）、`createOperatorRegistry` / `getDefaultOperatorRegistry`、`createSchemaParser`。核心模型（`UIRule`、`QueryBuilderRuleGroup`、`FieldMetadata`、`ValidationResult`）与完整导出见 [API 文档](../api)。
+脱离状态容器单独使用：`QueryConverter`（`toAiaoRxQuery(state)` / `fromAiaoRxQuery(query)`，`state` 为 `{ rootGroup }` 形态的 `QueryBuilderState`）、`ValidationService`（`validateRule` / `validateGroup`）、`createOperatorRegistry` / `getDefaultOperatorRegistry`、`createSchemaParser`。核心模型（`UIRule`、`QueryBuilderRuleGroup`、`FieldMetadata`、`ValidationResult`）与完整导出见 [API 文档](../api)。
 
 ## 手动排序实体（US-028）
 
@@ -132,4 +132,4 @@ if (!result.valid) {
 
 `deriveEntityCapabilities(metadata)` 把实体的写操作权限（create / update / delete 各为 `both` 或 `system`）投影为界面能力 `{ canCreate, canEdit, canDelete }`：`EntityList` 据此隐藏「+ 新增」、把行降级为只读（详情以查看模式打开）、或隐藏操作列的删除入口。权限声明与运行时判定语义见[实体操作权限](/model-definition/permissions.md)。
 
-规则形式（`{ requires }`，US-029）的操作再看授权快照：上下文传 `grants: rxdb.grants.snapshot`，按行用 `deriveRowCapabilities(metadata, record, context)`，写入口全关的原因用 `deriveWriteBlockedReason(metadata, context)`；`buildEditableColumns` 同样接受 `grants`，快照变化时重建列。见[界面按行派生](/model-definition/permissions.md#界面按行派生)。
+规则形式（`{ requires }`，US-029）的操作再看授权快照：上下文传 `grants: rx.grants.snapshot`，按行用 `deriveRowCapabilities(metadata, record, context)`，写入口全关的原因用 `deriveWriteBlockedReason(metadata, context)`；`buildEditableColumns` 同样接受 `grants`，快照变化时重建列。见[界面按行派生](/model-definition/permissions.md#界面按行派生)。

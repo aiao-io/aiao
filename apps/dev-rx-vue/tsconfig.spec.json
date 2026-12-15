@@ -1,0 +1,77 @@
+{
+  "compilerOptions": {
+    "outDir": "dist/test",
+    "types": ["vitest/globals", "vite/client", "node"],
+    "rootDir": "src",
+    "tsBuildInfoFile": "dist/tsconfig.spec.tsbuildinfo",
+    "module": "preserve",
+    "moduleResolution": "bundler"
+  },
+  "extends": "../../tsconfig.base.json",
+  "include": ["src/**/*.spec.ts", "src/**/*.test.ts", "src/**/*.d.ts", "src/**/*.ts", "src/**/*.vue"],
+  "references": [
+    {
+      "path": "../../modules/demo-i18n/tsconfig.lib.json"
+    },
+    {
+      "path": "../../modules/orbit/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/code-editor-vue/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-adapter-sqlite-core/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-adapter-sqlite-wasm/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-client-generator/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-devtools/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-model-vue/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-board-vue/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-board/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-graph/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-search-vue/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-search/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-storage/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-working-tree-vue/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-working-tree/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-workspace/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-test/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-vue/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/utils/tsconfig.lib.json"
+    }
+  ]
+}

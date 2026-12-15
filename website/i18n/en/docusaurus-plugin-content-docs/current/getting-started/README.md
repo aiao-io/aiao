@@ -1,6 +1,6 @@
 # Getting Started
 
-This guide takes you through the smallest local RxDB data path.
+This guide takes you through the smallest local AiaoRX data path.
 
 Start with **model definition → local database → query → write → UI binding**. Once that path matches your application, continue with synchronization, branches, and collaboration.
 
@@ -16,9 +16,9 @@ Start with **model definition → local database → query → write → UI bind
 The repository includes runnable applications for all three frameworks.
 
 ```bash
-pnpm nx serve dev-rxdb-angular
-pnpm nx serve dev-rxdb-react
-pnpm nx serve dev-rxdb-vue
+pnpm nx serve dev-rx-angular
+pnpm nx serve dev-rx-react
+pnpm nx serve dev-rx-vue
 ```
 
 See [capabilities and examples](/getting-started/capabilities.md) for the complete local entry points.
@@ -26,20 +26,20 @@ See [capabilities and examples](/getting-started/capabilities.md) for the comple
 ## Install the core packages
 
 ```bash npm2yarn
-npm install @aiao/rxdb @aiao/rxdb-adapter-wa-sqlite rxjs
+npm install @aiao/rx @aiao/rx-adapter-wa-sqlite rxjs
 ```
 
 Add a framework binding when needed.
 
 ```bash npm2yarn
 # React
-npm install @aiao/rxdb-react
+npm install @aiao/rx-react
 
 # Vue 3
-npm install @aiao/rxdb-vue
+npm install @aiao/rx-vue
 
 # Angular
-npm install @aiao/rxdb-angular
+npm install @aiao/rx-angular
 ```
 
 The full WASM and Vite setup is documented in [installation and initialization](/getting-started/install.md).
@@ -47,7 +47,7 @@ The full WASM and Vite setup is documented in [installation and initialization](
 ## Define an entity
 
 ```typescript
-import { Entity, EntityBase, PropertyType } from '@aiao/rxdb';
+import { Entity, EntityBase, PropertyType } from '@aiao/rx';
 
 @Entity({
   name: 'Todo',
@@ -67,26 +67,26 @@ Queries, writes, and type inference use this model as their shared boundary.
 ## Initialize a database
 
 ```typescript
-import { RxDB, SyncType } from '@aiao/rxdb';
-import { RxDBAdapterWaSqlite } from '@aiao/rxdb-adapter-wa-sqlite';
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
 
-const rxdb = new RxDB({
+const rx = new AiaoRx({
   dbName: 'myapp',
   entities: [Todo],
   sync: { local: { adapter: 'wa-sqlite' }, type: SyncType.None }
 });
 
-rxdb.adapter(
+rx.adapter(
   'wa-sqlite',
   db =>
-    new RxDBAdapterWaSqlite(db, {
+    new AiaoRxAdapterWaSqlite(db, {
       vfs: 'IDBBatchAtomicVFS',
       async: true,
       wasmPath: '/wa-sqlite/wa-sqlite-async.wasm'
     })
 );
 
-await rxdb.connect('wa-sqlite');
+await rx.connect('wa-sqlite');
 ```
 
 The example uses the supported `IDBBatchAtomicVFS` with IndexedDB persistence. Follow [installation and initialization](/getting-started/install.md) to place the matching WASM file.
@@ -97,7 +97,7 @@ The example uses the supported `IDBBatchAtomicVFS` with IndexedDB persistence. F
 import { firstValueFrom } from 'rxjs';
 
 const todo = new Todo();
-todo.title = 'Finish the RxDB guide';
+todo.title = 'Finish the AiaoRX guide';
 await todo.save();
 
 const todos = await firstValueFrom(
@@ -116,4 +116,4 @@ await todo.save();
 await todo.remove();
 ```
 
-The browser console should list `Finish the RxDB guide`. The final two writes mark the Todo complete and remove it. `Todo.find()` returns a reactive `Observable` that can also deliver later changes. [Reactive queries](/model-query/query-realtime.md)
+The browser console should list `Finish the AiaoRX guide`. The final two writes mark the Todo complete and remove it. `Todo.find()` returns a reactive `Observable` that can also deliver later changes. [Reactive queries](/model-query/query-realtime.md)

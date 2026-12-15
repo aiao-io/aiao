@@ -1,6 +1,6 @@
 #!/bin/bash
 # 打印本 checkout 隔离环境的 REST/Kong 入口 URL，供
-# `rxdb-adapter-supabase:test` 拼 VITE_SUPABASE_URL 用。
+# `rx-adapter-supabase:test` 拼 VITE_SUPABASE_URL 用。
 #
 # 端口是 supabase-ci-up.sh 起容器之后动态查出来再落盘的，这里只读状态文件，
 # 不重新猜——没有状态文件说明 test-env 没跑过或已被清理，直接报错而不是
