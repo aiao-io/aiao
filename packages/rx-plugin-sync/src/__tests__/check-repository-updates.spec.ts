@@ -502,7 +502,7 @@ describe('checkRepositoryUpdates：按区同步的实体', () => {
       backendId: vi.fn(async () => 'backend-a'),
       getChangeCount: vi.fn(),
       getCallerBuckets: vi.fn(async () => Object.keys(pointsByBucket)),
-      getEntitySyncInfo: vi.fn(async () => ({ bucketed: true })),
+      getEntitySyncInfo: vi.fn(async (): Promise<{ bucketed: boolean; bucketScope?: string }> => ({ bucketed: true })),
       getBucketSnapshotPoint: vi.fn(
         async (_namespace: string, _entity: string, bucket: string) => pointsByBucket[bucket]
       ),
@@ -533,6 +533,14 @@ describe('checkRepositoryUpdates：按区同步的实体', () => {
     Object.assign(syncManager, { rx });
     return { rx, remoteAdapter };
   };
+
+  it('单仓只统计登记范围内的可读分区', async () => {
+    const harness = createBucketedHarness([], 10, { public: 10, 'team:a': 12 });
+    harness.remoteAdapter.getEntitySyncInfo.mockResolvedValue({ bucketed: true, bucketScope: 'public' } as const);
+    const status = await checkRepositoryUpdates(harness.rx, 'public', 'CheckBucketed');
+    expect(status.pendingCount).toBe(1);
+    expect(harness.remoteAdapter.getBucketSnapshotPoint).toHaveBeenCalledOnce();
+  });
 
   // 分支深度评审 #6：换了远端，旧远端的进度行因为清理被挡（AiaoRxBucketCleanupBlockedError）留着。pull() 认得出它属于
   // 别的远端、会从头重拉；状态查询拿它的大游标去比，就会报「已全部同步」

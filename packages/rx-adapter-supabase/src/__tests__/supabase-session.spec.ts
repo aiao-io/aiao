@@ -166,6 +166,21 @@ describe('一页一个客户端（AC#1）', () => {
     expect(session.client).toBe(supabase.client);
   });
 
+  it('启动与认证事件同时确认同一令牌只发一次请求，确认后重新校验', async () => {
+    const stored = sessionOf(ALICE);
+    const supabase = fakeSupabase(stored);
+    const { session } = tab(browser(), supabase);
+    supabase.auth.getSession.mockImplementationOnce(async () => {
+      supabase.emit('SIGNED_IN', stored);
+      return { data: { session: stored }, error: null };
+    });
+    expect((await session.start()).identity?.subject).toBe(ALICE);
+    expect(supabase.auth.getUser).toHaveBeenCalledTimes(1);
+    supabase.emit('TOKEN_REFRESHED', stored);
+    await settle();
+    expect(supabase.auth.getUser).toHaveBeenCalledTimes(2);
+  });
+
   it('启动之前取客户端：报 not_started，而不是悄悄另建一个', () => {
     const { session } = tab(browser(), fakeSupabase());
     expect(() => session.client).toThrow(SupabaseSessionError);

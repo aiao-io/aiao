@@ -217,6 +217,16 @@ END $$;
 REVOKE ALL ON public.storefront_cart_items FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.storefront_cart_items TO authenticated;
 SELECT admin_private.ensure_sync_registration('storefront_cart_items', 'CartItem');
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint
+    WHERE conrelid = 'public.storefront_cart_items'::regclass AND conname = 'storefront_cart_items_sync_scope') THEN
+    ALTER TABLE public.storefront_cart_items ADD CONSTRAINT storefront_cart_items_sync_scope
+      CHECK (rx_bucket IS NOT NULL AND rx_bucket = ('user:' || "userId"::text));
+  END IF;
+END $$;
+UPDATE public.rx_sync_entity SET "bucketScope" = 'user'
+WHERE namespace = 'public' AND entity = 'CartItem' AND "bucketScope" IS DISTINCT FROM 'user';
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

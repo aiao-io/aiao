@@ -119,6 +119,7 @@ BEGIN
     'public.rx_caller_grants()',
     'public.rx_caller_scopes(text)',
     'public.rx_entity_sync_info(text, text)',
+    'public.rx_sync_exchange(uuid, jsonb, integer)',
     'public.rx_entity_sync_infos(jsonb)',
     'public.rx_bucket_snapshot_point(text, text, text, text[])',
     'public.rx_pending_change_counts(jsonb, text[])',
@@ -162,6 +163,7 @@ GRANT EXECUTE ON FUNCTION public.rx_caller_scopes(text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_entity_sync_info(text, text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_bucket_snapshot_point(text, text, text, text[]) TO anon, authenticated;
 -- 批量登记信息与批量待拉数（US-236）：同步状态统计一轮各调一次；待拉数以调用者身份按日志表 RLS 数
+GRANT EXECUTE ON FUNCTION public.rx_sync_exchange(uuid, jsonb, integer) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_entity_sync_infos(jsonb) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_pending_change_counts(jsonb, text[]) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rx_pull_bucket_changes(integer, integer, text, text, text, text, jsonb) TO anon, authenticated;

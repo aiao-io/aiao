@@ -2022,6 +2022,69 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.rx_server_version() TO anon, authenticated;
 
+-- 主干的单分区实体一次读取登记、有效权限和首页。只信任服务端登记与当前会话。
+CREATE OR REPLACE FUNCTION public.rx_sync_exchange(p_backend_id uuid, p_requests jsonb, p_limit integer)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  backend uuid := public.rx_backend_id();
+  caller uuid := auth.uid();
+  buckets text[] := public.rx_caller_buckets();
+  request jsonb;
+  info jsonb;
+  pages jsonb := '[]';
+  page jsonb;
+  items jsonb;
+  bucket text;
+  ns text;
+  name text;
+  start_id integer;
+  point integer;
+BEGIN
+  IF backend IS DISTINCT FROM p_backend_id THEN
+    RETURN jsonb_build_object('backendId', backend);
+  END IF;
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 1000 OR p_requests IS NULL
+     OR jsonb_array_length(p_requests) NOT BETWEEN 1 AND 16 THEN
+    RAISE EXCEPTION 'invalid sync exchange request' USING ERRCODE = '22023';
+  END IF;
+  FOR request IN SELECT value FROM jsonb_array_elements(p_requests) LOOP
+    ns := request->>'namespace';
+    name := request->>'entity';
+    info := public.rx_entity_sync_info(ns, name);
+    bucket := CASE info->>'bucketScope' WHEN 'public' THEN 'public' WHEN 'user' THEN 'user:' || caller::text END;
+    IF bucket IS NULL OR bucket IS DISTINCT FROM request->>'bucket' OR NOT (info->>'bucketed')::boolean THEN
+      RAISE EXCEPTION 'invalid sync exchange scope' USING ERRCODE = '22023';
+    END IF;
+    BEGIN
+      IF NOT (bucket = ANY(buckets)) OR (bucket <> 'public' AND NOT (bucket = ANY(public.rx_caller_scopes('read')))) THEN
+        page := jsonb_build_object('kind', 'revoked');
+      ELSIF request->>'cursor' IS NULL THEN
+        point := public.rx_bucket_snapshot_point(ns, name, bucket, ARRAY['main']);
+        items := public.rx_pull_bucket_snapshot(ns, name, bucket, NULL, NULL, p_limit + 1);
+        page := jsonb_build_object('kind', 'snapshot', 'point', point, 'rows', items - p_limit, 'hasMore', jsonb_array_length(items) > p_limit);
+      ELSE
+        start_id := (request->>'cursor')::integer;
+        SELECT COALESCE(jsonb_agg(c ORDER BY c.id), '[]') INTO items
+        FROM public.rx_pull_bucket_changes(start_id, p_limit + 1, ns, name, bucket, 'main') AS c;
+        page := jsonb_build_object('kind', 'changes', 'rows', items - p_limit, 'hasMore', jsonb_array_length(items) > p_limit);
+      END IF;
+    EXCEPTION WHEN OTHERS THEN
+      page := jsonb_build_object('kind', 'error', 'code', SQLSTATE);
+    END;
+    pages := pages || jsonb_build_array(jsonb_build_object('namespace', ns, 'entity', name, 'bucket', bucket) || page);
+    IF pg_column_size(pages) > 8388608 THEN
+      RAISE EXCEPTION 'sync exchange response exceeds 8 MiB' USING ERRCODE = '54000';
+    END IF;
+  END LOOP;
+  RETURN jsonb_build_object('backendId', backend, 'subject', caller, 'buckets', buckets, 'pages', pages);
+END
+$$;
+REVOKE ALL ON FUNCTION public.rx_sync_exchange(uuid, jsonb, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.rx_sync_exchange(uuid, jsonb, integer) TO anon, authenticated;
+
 -- 参考 SQL 的协议版本（0.0.30 落盘名改名）。rx_server_version() 只回 PostgreSQL 的版本串，当不了握手。
 -- 客户端 connect() 先问本函数：它不在、而改名前的 rxdb_server_version() 还在，说明参考 SQL 停在 0.0.29 及更早，
 -- 客户端报「先执行 production/rx-rename-upgrade.sql」，服务端不留旧名别名。protocol 在参考 SQL 与已发布的客户端
@@ -2033,7 +2096,7 @@ IMMUTABLE
 SECURITY INVOKER
 SET search_path = pg_catalog, pg_temp
 AS $$
-  SELECT pg_catalog.jsonb_build_object('protocol', 1, 'release', '0.0.30')
+  SELECT pg_catalog.jsonb_build_object('protocol', 1, 'release', '0.0.30', 'bucketExchange', 1)
 $$;
 
 GRANT EXECUTE ON FUNCTION public.rx_server_protocol() TO anon, authenticated;

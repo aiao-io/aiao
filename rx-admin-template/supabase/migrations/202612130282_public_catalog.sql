@@ -89,6 +89,16 @@ END $$;
 REVOKE ALL ON public.published_catalog_items FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.published_catalog_items TO anon, authenticated;
 SELECT admin_private.ensure_sync_registration('published_catalog_items', 'PublishedCatalogItem');
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint
+    WHERE conrelid = 'public.published_catalog_items'::regclass AND conname = 'published_catalog_items_sync_scope') THEN
+    ALTER TABLE public.published_catalog_items ADD CONSTRAINT published_catalog_items_sync_scope
+      CHECK (rx_bucket IS NOT NULL AND rx_bucket = ('public'));
+  END IF;
+END $$;
+UPDATE public.rx_sync_entity SET "bucketScope" = 'public'
+WHERE namespace = 'public' AND entity = 'PublishedCatalogItem' AND "bucketScope" IS DISTINCT FROM 'public';
 
 -- 商品记录的校验（BEFORE，先于唯一索引）：规范的小写 UUID、跨工作台唯一。先查后写挡不住两个并发的合并，靠上面的唯一索引；
 -- 这里给出可读的原因：并发时后到的一方先撞上唯一索引（23505），仓储整体重试，重试时对方已提交，这里随之报「已被占用」

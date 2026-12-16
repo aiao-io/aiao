@@ -19,13 +19,14 @@ import {
   SyncErrorEvent,
   type SyncFailure
 } from '@aiao/rx';
+import { prefetchBuckets, type PullSyncInfo } from './bucket-exchange.js';
 import { BulkSyncOptions } from './bulk-sync.js';
 import { buildDependencyGraph, type DependencyGraph } from './dependency-graph.js';
 import { AiaoRxForeignKeyCycleError } from './foreign-key-cycle-error.js';
 import { pullBatch } from './pull-batch.js';
 import { cycleMemberPullDetail, unsupportedPullCycles } from './pull-cycle.js';
 import { pullRepository } from './pull-repository.js';
-import { entitySyncInfosOf, type ScopedEntitySyncInfo, type ScopedSyncAdapter } from './scoped-sync.js';
+import { entitySyncInfosOf, type ScopedSyncAdapter } from './scoped-sync.js';
 import { assertPullLimit } from './sync-manager.utils.js';
 import type { SyncManager } from './SyncManager.js';
 
@@ -60,7 +61,7 @@ export async function pull(sm: SyncManager, options?: PullOptions): Promise<Pull
     if (!options?.repositoryFilter?.length) {
       // 无过滤时使用批量拉取（单次 HTTP 请求）。远端登记信息每次 pull 只问一次（US-236）：登记为分区的整仓同步仓库
       // 批量跳过、随后逐个按区拉；按区与按条件拉取的仓库带着这一轮的答案进逐仓拉取，不再各自重问
-      const syncInfos = await remoteSyncInfos(sm);
+      const syncInfos = await remoteSyncInfos(sm, options?.limit ?? 1000);
       const bucketedRepositories = bucketedBatchRepositories(sm, syncInfos);
       // 拉取补不齐的外键环与它们的下游这一次不拉，各记一条失败；其余仓库照常（US-038）
       const blocked = await blockedPullCycles(sm, bucketedRepositories);
@@ -72,7 +73,7 @@ export async function pull(sm: SyncManager, options?: PullOptions): Promise<Pull
         excludedRepositories: blocked.excluded
       });
       pullResult.failures.push(...blocked.failures);
-      await pullBucketedRepositories(sm, options, pullResult, bucketedRepositories, blocked.excluded);
+      await pullBucketedRepositories(sm, options, pullResult, bucketedRepositories, blocked.excluded, syncInfos);
       // pullBatch 对 syncType === 'filter' 的仓库直接 continue（过滤条件是逐仓库的，
       // 拼不进一次批量请求）。不补这一趟，pull() 就会对 filter 仓库一条不拉却报告
       // `hasMore:false, failures:[]` —— isCompletePull 判真、pullableCount 归零，
@@ -172,25 +173,32 @@ function pullableConsumers(sm: SyncManager): EntityMetadata[] {
  * 每次 pull 只问一次（US-236），远端适配器支持时一个请求问齐：批量拉取的每一轮、随后的按区拉取与按条件拉取都用这一份，
  * 不再逐轮、逐实体打同一个 RPC。远端适配器不支持按区同步时为空表。
  */
-async function remoteSyncInfos(sm: SyncManager): Promise<ReadonlyMap<string, ScopedEntitySyncInfo>> {
-  const candidates = pullableConsumers(sm).map(metadata => ({ namespace: metadata.namespace, entity: metadata.name }));
+async function remoteSyncInfos(sm: SyncManager, limit: number): Promise<ReadonlyMap<string, PullSyncInfo>> {
+  const consumers = pullableConsumers(sm);
+  const candidates = consumers.map(metadata => ({ namespace: metadata.namespace, entity: metadata.name }));
   if (candidates.length === 0) return new Map();
 
   const { adapter: remoteAdapter } = await sm.getRemoteRepositories();
   const scopedAdapter = remoteAdapter as unknown as Partial<ScopedSyncAdapter>;
   if (typeof scopedAdapter.getEntitySyncInfo !== 'function') return new Map();
 
+  if (consumers.every(meta => getSyncType(meta, sm.rx.entitySync) === 'full')) {
+    const pages = await prefetchBuckets(sm, remoteAdapter, candidates, limit);
+    if (pages) return pages;
+  }
   const infos = await entitySyncInfosOf(scopedAdapter as ScopedSyncAdapter, candidates);
-  return new Map(candidates.map((repository, index) => [repositoryKey(repository), infos[index]]));
+  return new Map(
+    candidates.map((repository, index) => {
+      const { bucketed, bucketScope } = infos[index];
+      return [repositoryKey(repository), { bucketed, bucketScope }];
+    })
+  );
 }
 
 /**
  * 远端登记为分区、批量拉取会覆盖（不是 filter）的仓库：批量跳过它们，随后逐区拉
  */
-function bucketedBatchRepositories(
-  sm: SyncManager,
-  syncInfos: ReadonlyMap<string, ScopedEntitySyncInfo>
-): ReadonlySet<string> {
+function bucketedBatchRepositories(sm: SyncManager, syncInfos: ReadonlyMap<string, PullSyncInfo>): ReadonlySet<string> {
   return new Set(
     pullableConsumers(sm)
       .filter(metadata => getSyncType(metadata, sm.rx.entitySync) !== 'filter')
@@ -199,16 +207,13 @@ function bucketedBatchRepositories(
   );
 }
 
-/** 这一轮问到的登记信息里，逐仓拉取要用的那一位；没问过（远端不支持按区同步）时由逐仓拉取自己判 */
-const syncInfoHintOf = (info: ScopedEntitySyncInfo | undefined): { bucketed: boolean } | undefined =>
-  info && { bucketed: info.bucketed };
-
 async function pullBucketedRepositories(
   sm: SyncManager,
   options: PullOptions | undefined,
   aggregated: PullResult,
   bucketedRepositories: ReadonlySet<string>,
-  excluded: ReadonlySet<string>
+  excluded: ReadonlySet<string>,
+  syncInfos: ReadonlyMap<string, PullSyncInfo>
 ) {
   const rx = sm.rx;
 
@@ -232,7 +237,7 @@ async function pullBucketedRepositories(
           conflictResolver: options?.conflictResolver,
           includeRelated: false
         },
-        { bucketed: true }
+        syncInfos.get(key)
       );
       accumulatePullProgress(aggregated, result);
       aggregated.failures.push(...result.failures);
@@ -267,7 +272,7 @@ async function pullFilterRepositories(
   options: PullOptions | undefined,
   aggregated: PullResult,
   excluded: ReadonlySet<string>,
-  syncInfos: ReadonlyMap<string, ScopedEntitySyncInfo>
+  syncInfos: ReadonlyMap<string, PullSyncInfo>
 ) {
   const rx = sm.rx;
 
@@ -293,7 +298,7 @@ async function pullFilterRepositories(
           conflictResolver: options?.conflictResolver,
           includeRelated: false
         },
-        syncInfoHintOf(syncInfos.get(key))
+        syncInfos.get(key)
       );
     } catch (error) {
       const normalized = error instanceof Error ? error : new Error(String(error));

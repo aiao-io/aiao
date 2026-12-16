@@ -202,8 +202,8 @@ describe('芯片下拉（ADMIN-US-249 阶段 B、C）', () => {
     expect(host.querySelector('[data-testid="branch-menu"]')).toBeNull();
     const dialog = document.querySelector<HTMLElement>('[data-testid="new-request-dialog"]')!;
     expect(dialog.textContent).toContain('请先推送本地修改，再新建变更请求。');
-    dialog.querySelector<HTMLElement>('[data-testid="dialog-close"]')!.click();
-    await vi.waitFor(() => expect(document.activeElement).toBe(entry()));
+    dialog.dispatchEvent(new window.Event('cancel') as unknown as Event);
+    await vi.waitFor(() => expect(document.activeElement).not.toBe(entry()));
     expect(navigate).not.toHaveBeenCalled();
   });
 

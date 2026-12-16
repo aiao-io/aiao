@@ -19,6 +19,8 @@
 - [同步、空间与分支体验重做：方案与实施计划](sync-workbench-redesign-tasks.md)：三种数据通道方案的比较与取舍、用户词汇、信息架构、角色模型、44 条故事的地图与九个交付阶段、30 条旧故事的处置、平台缺口与替代做法、待产品负责人确认的决策；对应 ADMIN-US-225～268，方向见 D-14～D-24。
 - [协作后端收敛实施计划](collaboration-convergence-tasks.md)：差量提交与拆表、Supabase 原生读取与实时、只部署 Supabase、与平台 working-tree 的结合方式及平台缺口，对应 ADMIN-US-217～221。
 - [Supabase 接入标准化：评估与实施计划](supabase-standardization-tasks.md)：Admin 需求与平台标准做法的逐项对照、平台缺口与故事、ADMIN-US-222～224 的顺序；方向见 D-11，D-14 修订了其中第 3 条。
+- [Supabase 第二轮标准化计划](supabase-standardization-plan.md)：实体写入模式、安装集、服务端职责与 P0～P3 请求优化；承接仓库根目录原 `PLAN.md`。
+- [Storefront 同步与缓存优化计划](storefront-sync-optimization.md)：P4～P8 的实测结果、批量读取协议、实时通知范围与后续解锁条件；承接仓库根目录原 `PLAN-SYNC-V2.md`。
 - [Nexus 参考优化实施清单](nexus-template-optimization-tasks.md)：T01～T05 的方案与验收条件；T03 按 D-13 用 planning 夹具验收（ADMIN-US-101）。
 - [应用模板孵化实施清单](incubation-tasks.md)：ADMIN-EPIC-001 首批故事的任务清单。
 

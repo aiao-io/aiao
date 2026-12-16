@@ -40,6 +40,26 @@ export interface PullBatchRequest {
   sinceId: number;
 }
 
+/** 按分区读主干首页的请求。游标为 null 时从快照开始。 */
+export interface BucketReadRequest {
+  namespace: string;
+  entity: string;
+  bucket: string;
+  cursor: number | null;
+}
+
+/** 每项只覆盖一个请求的分区。权限撤销必须由服务端明确报告。 */
+export type BucketReadPage =
+  | { kind: 'snapshot'; point: number; rows: Record<string, unknown>[]; hasMore: boolean }
+  | { kind: 'changes'; rows: RemoteChange[]; hasMore: boolean }
+  | { kind: 'revoked' }
+  | { kind: 'error'; code: string };
+
+/** 分区批读结果。远端身份不匹配时不返回数据。 */
+export type BucketReadResult =
+  | { backendId: string; mismatch: true }
+  | { backendId: string; mismatch: false; buckets: string[]; pages: BucketReadPage[] };
+
 /**
  * 远端合并一批本地变更之后回传的结果
  *

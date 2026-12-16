@@ -14,14 +14,37 @@ const storefrontOnly = file =>
   file.startsWith('rx-admin-template/apps/storefront/src/') ||
   /^rx-admin-template\/packages\/collaboration\/e2e\/(storefront|fullflow)\/.+\.spec\.ts$/.test(file);
 
+/** 从当前比较仓库读取一个版本中的文件，新增或删除文件时返回空内容。 */
+const revisionFile = (revision, file) => {
+  try {
+    return execFileSync('git', ['show', `${revision}:${file}`], {
+      encoding: 'utf8',
+      maxBuffer: 32 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore']
+    });
+  } catch {
+    return '';
+  }
+};
+
+/** 双语 E2E 只有使用 bilingual 标签的 spec 才需要进入英文项目。 */
+const bilingualE2eSpec = (file, base, head) => {
+  if (!/^rx-admin-template\/packages\/collaboration\/e2e\/.*\.spec\.ts$/.test(file)) return false;
+  return [revisionFile(base, file), revisionFile(head, file)].some(content => /\bbilingual\b|@bilingual/.test(content));
+};
+
 /**
- * 英文一组（`-en`，`@bilingual` 用例）只多验界面文案与英文无障碍。只有改了管理端产品源码（文档除外）、翻译资源或带界面文案的公共 UI 包，
- * 才需要再跑一遍英文；内核、适配器、插件等改动由中文一组的同一批功能用例验证，英文组不增加信息。
+ * 英文一组只多验界面文案与英文无障碍。UI、翻译资源、公共 UI 包、双语 E2E 或双语辅助变动时才运行。
+ * 服务端、数据层和普通非双语 E2E 由中文用例验证。
  */
-const englishRelevant = file =>
-  (file.startsWith('rx-admin-template/') && !file.endsWith('.md')) ||
+const englishRelevant = (file, base, head) =>
+  /^rx-admin-template\/apps\/(react|angular|vue|storefront)\/(?:src\/|app\.config\.json$|index\.html$)/.test(file) ||
+  /^rx-admin-template\/packages\/collaboration\/(?:src\/client\/|src\/messages\.ts$|e2e\/(?:support|storefront)\/)/.test(
+    file
+  ) ||
+  bilingualE2eSpec(file, base, head) ||
   /(^|\/)(i18n|locales?|translations?)(\/|\.)/i.test(file) ||
-  /^packages\/(rx-model|rx-i18n)/.test(file);
+  /^packages\/(?:rx-admin(?:-(?:angular|react|vue))?|rx-model(?:-(?:angular|react|vue))?|rx-i18n)(\/|$)/.test(file);
 
 /** nx-set-shas 找不到成功记录时给出的 HEAD~1 不能证明更早的提交通过了测试。 */
 function selectRunMode({ REQUESTED_MODE, IS_PR, NO_PREVIOUS_BUILD, NX_BASE: base, NX_HEAD: head }) {
@@ -33,7 +56,7 @@ function selectRunMode({ REQUESTED_MODE, IS_PR, NO_PREVIOUS_BUILD, NX_BASE: base
   if (IS_PR !== 'true' && !changed.every(incrementalPath)) return full;
   let admin = 'all';
   if (changed.length && changed.every(storefrontOnly)) admin = 'storefront';
-  else if (changed.length && !changed.some(englishRelevant)) admin = 'no-en';
+  else if (changed.length && !changed.some(file => englishRelevant(file, base, head))) admin = 'no-en';
   return { mode: 'affected', admin };
 }
 

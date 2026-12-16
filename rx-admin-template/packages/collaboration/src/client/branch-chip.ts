@@ -192,7 +192,7 @@ export function mountBranchChip(host: HTMLElement, options: BranchChipOptions): 
       const current = workbench.controller?.();
       if (!current) return;
       try {
-        const id = await startNewRequest(current, navigate, () => workbench.state.branch);
+        const id = await startNewRequest(current, navigate, () => workbench.state.branch, { restoreFocus: false });
         if (id && !disposed) navigate(changeRequestPath(id));
       } catch (error) {
         await current.failure(error);

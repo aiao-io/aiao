@@ -167,6 +167,12 @@ async function newRequestOnce(
 
 type LocalBranch = Pick<SyncBranch, 'id' | 'unpushed'> | null;
 
+/** 新建变更请求的焦点行为。 */
+export interface StartNewRequestOptions {
+  /** 取消选分支对话框后是否把焦点还给入口。 */
+  readonly restoreFocus?: boolean;
+}
+
 /**
  * 列表页和状态栏共用的「新建变更请求」。选定分支后重读本机未推送数，送审只包含已推送的版本。
  *
@@ -175,9 +181,10 @@ type LocalBranch = Pick<SyncBranch, 'id' | 'unpushed'> | null;
 export async function startNewRequest(
   controller: CollaborationController,
   navigate: (path: string) => void,
-  localBranch: () => LocalBranch
+  localBranch: () => LocalBranch,
+  options: StartNewRequestOptions = {}
 ): Promise<string | null> {
-  const taskId = await pickBranch(controller, navigate, localBranch());
+  const taskId = await pickBranch(controller, navigate, localBranch(), options.restoreFocus ?? true);
   if (!taskId) return null;
   const local = localBranch();
   const outcome = await newRequest(controller, taskId, { unpushed: local?.id === taskId ? local.unpushed : 0 });
@@ -188,7 +195,8 @@ export async function startNewRequest(
 function pickBranch(
   controller: CollaborationController,
   navigate: (path: string) => void,
-  local: LocalBranch
+  local: LocalBranch,
+  restoreFocus: boolean
 ): Promise<string | null> {
   const facts = newRequestFacts(controller);
   const tasks = controller.snapshot?.tasks ?? [];
@@ -209,7 +217,7 @@ function pickBranch(
       if (settled) return;
       settled = true;
       close();
-      opener?.focus();
+      if (restoreFocus) opener?.focus();
       resolve(value);
     };
     const cancel = button('取消', () => finish(null), false, { tone: 'ghost' });

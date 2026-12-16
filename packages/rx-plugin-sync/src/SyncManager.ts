@@ -77,6 +77,8 @@ export class SyncManager {
 
   /** 同步入口的队尾：后来的排在它后面，见 {@link SyncManager.#exclusive} */
   #exclusiveTail: Promise<unknown> = Promise.resolve();
+  #buckets?: Promise<string[]>;
+  #pullFinished?: Promise<unknown>;
 
   /**
    * 「哪些变更此刻正在飞往远端」的登记处。
@@ -256,7 +258,7 @@ export class SyncManager {
       }
 
       return result;
-    });
+    }, true);
   }
 
   /**
@@ -358,7 +360,7 @@ export class SyncManager {
       }
 
       return result;
-    });
+    }, true);
   }
 
   /**
@@ -650,9 +652,13 @@ export class SyncManager {
   async refreshPullableCount(): Promise<number> {
     let count = 0;
     for (let attempt = 0; attempt < PULLABLE_REFRESH_ATTEMPTS; attempt++) {
+      // 首次订阅往往与首次快照重叠。等拉取结算后再读进度，避免把本轮正在补的快照当成下一轮的通知。
+      if (this.#pullFinished) await this.#pullFinished;
       const token = this.history.beginPullableSettlement();
       const statuses = await getAllRepositorySyncStatus(this.rx);
       count = statuses.reduce((total, status) => total + (status.enabled ? status.pullableCount : 0), 0);
+      // 统计途中才开始的拉取也先结算，下面由令牌决定是否重数。实时变更仍由监听器立即累计。
+      if (this.#pullFinished) await this.#pullFinished;
       if (this.history.reconcilePullableCount(token, count)) return count;
     }
     return count;
@@ -846,6 +852,14 @@ export class SyncManager {
   }
 
   /**
+   * 同一个排他同步入口只读取一次授权分区，待拉统计和撤权重查直接询问远端。
+   * @internal
+   */
+  readableBuckets(remote: { getCallerBuckets(): Promise<string[]> }): Promise<string[]> {
+    return (this.#buckets ??= remote.getCallerBuckets());
+  }
+
+  /**
    * 与远端交换数据的公开入口进门：核对远端身份，再按远端刷新授权快照（US-029）
    *
    * @remarks
@@ -873,9 +887,21 @@ export class SyncManager {
    * 锁内的嵌套调用不能再排：`push()` 与带 `repositoryFilter` 的 `pull()` 经 {@link SyncManager.bulkSyncInSession}
    * 逐仓库，不经公开的 {@link SyncManager.bulkSync}。
    */
-  #exclusive<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.#exclusiveTail.then(operation);
-    this.#exclusiveTail = result.catch(() => undefined);
+  #exclusive<T>(operation: () => Promise<T>, settlesPull = false): Promise<T> {
+    const result = this.#exclusiveTail.then(operation).finally(() => {
+      this.#buckets = undefined;
+    });
+    const finished = result.then(
+      () => undefined,
+      () => undefined
+    );
+    this.#exclusiveTail = finished;
+    if (settlesPull) {
+      this.#pullFinished = finished;
+      void finished.then(() => {
+        if (this.#pullFinished === finished) this.#pullFinished = undefined;
+      });
+    }
     return result;
   }
 

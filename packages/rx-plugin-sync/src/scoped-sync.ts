@@ -40,6 +40,9 @@ export interface ScopedEntitySyncInfo {
 
   /** 为 `true` 的实体走按区同步 */
   bucketed: boolean;
+
+  /** 服务端约束的行分区类型，未登记时读取所有授权分区。 */
+  bucketScope?: 'public' | 'user';
 }
 
 /**
@@ -323,13 +326,23 @@ export function scopedDatabaseName(baseName: string, identity: ScopedSyncIdentit
   return getAiaoRxIdentityDatabaseName(normalized, identity);
 }
 
+/** 用服务端登记缩小拉取范围，原始授权集合仍供撤权和实时订阅使用。 */
+export function entityBuckets(readable: readonly string[], scope: ScopedEntitySyncInfo['bucketScope']): string[] {
+  const buckets = [...new Set(readable)];
+  if (scope === 'public') return buckets.filter(bucket => bucket === 'public');
+  if (scope === 'user') return buckets.filter(bucket => bucket.startsWith('user:'));
+  return buckets;
+}
+
 /**
  * 实体同步规则的指纹：规则变了，分区进度要重建
  *
  * @param filter - 实体同步规则；没有规则时为 `undefined`
+ * @param scope - 服务端登记的分区类型，变动后必须先重新取得快照
  * @returns 没有规则时为 `'all'`，否则是规范化 JSON 的 FNV-1a 64 位摘要
  */
-export function filterFingerprint(filter: RuleGroup | undefined): string {
+export function filterFingerprint(filter: RuleGroup | undefined, scope?: ScopedEntitySyncInfo['bucketScope']): string {
+  if (scope) return `v2-${fnv1a64(canonicalize([scope, filter ?? null]))}`;
   return filter ? `v1-${fnv1a64(canonicalize(filter))}` : 'all';
 }
 

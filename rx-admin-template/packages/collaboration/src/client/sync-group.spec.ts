@@ -2,7 +2,7 @@ import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BranchUpdateResult } from './branch-update.js';
 import { versionLabel } from './format.js';
-import { mountSyncGroup, type SyncGroupSource } from './sync-group.js';
+import { mountSyncGroup, type SyncGroupSource, type SyncToast } from './sync-group.js';
 import { assertSyncGroupContract, installSyncGroupFixture } from './sync-group.testing.js';
 import { syncDisabledReason, type SyncReasonState } from './sync-reasons.js';
 import type { SyncReconnect, SyncWorkbenchState } from './sync-workbench.js';
@@ -93,7 +93,7 @@ function source(initial: Partial<SyncReasonState> = {}) {
 
 function mount(
   initial: Partial<SyncReasonState> = {},
-  options: { mobile?: boolean; navigate?: (path: string) => void } = {}
+  options: { mobile?: boolean; navigate?: (path: string) => void; toast?: SyncToast } = {}
 ) {
   const host = document.createElement('div');
   document.body.append(host);
@@ -103,6 +103,7 @@ function mount(
   const dispose = mountSyncGroup(host, {
     workbench: workbench.fake,
     navigate: options.navigate,
+    toast: options.toast,
     mobile: {
       get value() {
         return mobile;
@@ -485,19 +486,30 @@ describe('顶栏同步组：单按钮（ADMIN-US-227，D-26 改写）', () => {
     }
   });
 
-  it('检查更新成功或拉取不到新版本时只更新状态', () => {
-    const { q, workbench } = mount();
-    for (const command of ['check', 'pull'] as const) {
-      workbench.fake.set(
-        {},
-        {
-          round: 1,
-          lastResult: { round: 1, command, kind: 'success', message: '已是最新', branchHead: null }
-        }
-      );
-      expect(q('sync-result')).toBeNull();
-      expect(q('workbench-sync-group')?.dataset['kind']).toBe('success');
-    }
+  it('检查更新完成后通过 toast 显示结果，拉取不到新版本时仍只更新状态', () => {
+    const toast: SyncToast = { success: vi.fn(() => 'success'), error: vi.fn(() => 'error'), dismiss: vi.fn() };
+    const { q, workbench, dispose } = mount({}, { toast });
+    workbench.fake.set(
+      {},
+      {
+        round: 1,
+        lastResult: { round: 1, command: 'check', kind: 'success', message: '已是最新', branchHead: null }
+      }
+    );
+    expect(toast.success).toHaveBeenCalledWith('已是最新', { duration: 3_000 });
+    expect(q('sync-result')).toBeNull();
+    expect(q('workbench-sync-group')?.dataset['kind']).toBe('success');
+
+    workbench.fake.set(
+      {},
+      {
+        round: 2,
+        lastResult: { round: 2, command: 'pull', kind: 'success', message: '已是最新', branchHead: null }
+      }
+    );
+    expect(q('sync-result')).toBeNull();
+    dispose();
+    expect(toast.dismiss).not.toHaveBeenCalled();
   });
 
   it('首次拉取仅显示实际更新摘要', () => {

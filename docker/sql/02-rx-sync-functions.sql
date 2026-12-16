@@ -427,6 +427,9 @@ $$;
 
 -- bucketColumn 是登记时记下的分区列的实际列名（rx_bucket，或改名之前建的表上的 rxdb_bucket）。
 -- 按区拉取以调用者身份执行、读不到登记表，经本函数拿到列名，不写死
+ALTER TABLE public.rx_sync_entity ADD COLUMN IF NOT EXISTS "bucketScope" text
+    CHECK ("bucketScope" IN ('public', 'user'));
+
 CREATE OR REPLACE FUNCTION public.rx_entity_sync_info(
     p_namespace text,
     p_entity text
@@ -445,7 +448,8 @@ AS $$
                 'tableName', "tableName",
                 'bucketed', "bucketColumn" IS NOT NULL,
                 'bucketColumn', "bucketColumn"
-            )
+            ) || CASE WHEN "bucketScope" IS NULL THEN '{}'::jsonb
+                      ELSE pg_catalog.jsonb_build_object('bucketScope', "bucketScope") END
             FROM public.rx_sync_entity
             WHERE namespace = p_namespace AND entity = p_entity
         ),
@@ -1137,6 +1141,9 @@ BEGIN
     ON CONFLICT (namespace, entity) DO UPDATE SET
         "tableName" = EXCLUDED."tableName",
         "bucketColumn" = EXCLUDED."bucketColumn",
+        "bucketScope" = CASE WHEN rx_sync_entity."tableName" = EXCLUDED."tableName"
+                              AND rx_sync_entity."bucketColumn" = EXCLUDED."bucketColumn"
+                             THEN rx_sync_entity."bucketScope" END,
         "updatedAt" = EXCLUDED."updatedAt";
 
     IF v_has_bucket_column THEN

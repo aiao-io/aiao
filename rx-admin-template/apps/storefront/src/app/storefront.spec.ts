@@ -1,7 +1,9 @@
-import type { AiaoRxIdentity, SyncRejection } from '@aiao/rx';
+import { AiaoRxIdentityMismatchError, type AiaoRxIdentity, type SyncRejection } from '@aiao/rx';
+import { SQLITE_WASM_IDB_MAX_DATABASE_NAME_BYTES } from '@aiao/rx-adapter-sqlite-wasm';
 import { BehaviorSubject, defer, map, NEVER, of, Subject, throwError, type Observable } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appConfig } from './app-config';
+import { visitorDatabaseName } from './data/databases';
 import { cartRowId } from './model/cart-row-id';
 import type { CheckoutLine } from './model/entities';
 import type { CommandResult } from './model/operation-queue';
@@ -16,9 +18,8 @@ const mocks = vi.hoisted(() => ({
   createVisitorSession: vi.fn()
 }));
 
-vi.mock('./data/databases', () => ({
-  LOCAL_ADAPTER: 'sqlite-wasm',
-  REMOTE_ADAPTER: 'supabase',
+vi.mock('./data/databases', async importOriginal => ({
+  ...(await importOriginal<typeof import('./data/databases')>()),
   createVisitorDatabase: mocks.createVisitorDatabase,
   createUserDatabase: mocks.createUserDatabase,
   dropUserDatabase: mocks.dropUserDatabase
@@ -40,8 +41,11 @@ const USER_DB = 'storefront-user-db';
 const keys = {
   config: `${appConfig.storagePrefix}.public-config`,
   syncedAt: `${appConfig.storagePrefix}.catalog-synced-at`,
-  pendingAdd: `${appConfig.storagePrefix}.pending-add`
+  names: `${appConfig.storagePrefix}.product-names`,
+  legacyScope: `${appConfig.storagePrefix}.legacy-scope`
 };
+const scopedPrefix = (config = CONFIG) =>
+  `${appConfig.storagePrefix}.${visitorDatabaseName(appConfig.visitorDbName, config)}`;
 
 /** 写入的字段：新建的实体还没有记录标识（保存时才有）。 */
 type Fields = { readonly id?: string } & Record<string, unknown>;
@@ -144,7 +148,11 @@ function fakeSyncState() {
  */
 function fakeRx(table: (entity: unknown) => FakeTable) {
   const cart = () => table('CartItem');
+  const starts = new Set<(event: { direction: string }) => void>();
   return {
+    addEventListener: (_type: string, listener: (event: { direction: string }) => void) => starts.add(listener),
+    removeEventListener: (_type: string, listener: (event: { direction: string }) => void) => starts.delete(listener),
+    startPull: () => starts.forEach(listener => listener({ direction: 'pull' })),
     connect: vi.fn<(adapter: string) => Promise<void>>(async () => undefined),
     destroy: vi.fn(async () => {
       for (const entity of ['CartItem', 'MyOrder', 'PendingOperation', 'CartKey']) table(entity).closed = true;
@@ -198,6 +206,7 @@ function openUserDatabase(name: string) {
   for (const table of Object.values(tables)) table.closed = false;
   const rx = fakeRx(entity => tables[entity as keyof UserTables]);
   rx.syncManager.pull.mockImplementation(async () => {
+    rx.startPull();
     for (const order of serverOrders)
       tables.MyOrder.put({
         id: order.id,
@@ -325,6 +334,15 @@ afterEach(() => {
 });
 
 describe('启动与阶段（ADMIN-US-283）', () => {
+  it('按项目命名的访客库兼容旧版支持的自定义库名长度', () => {
+    const baseName = '访'.repeat(14);
+    const name = visitorDatabaseName(baseName, CONFIG);
+    expect(new TextEncoder().encode(`${name}@0_1`).byteLength).toBeLessThanOrEqual(
+      SQLITE_WASM_IDB_MAX_DATABASE_NAME_BYTES
+    );
+    expect(name).not.toBe(visitorDatabaseName(`${baseName.slice(1)}客`, CONFIG));
+  });
+
   it('回访先读本机商品，慢配置和慢会话都不挡展示；远端用更新的密钥', async () => {
     world({ signedIn: true });
     localStorage.setItem(keys.config, JSON.stringify({ ...CONFIG, supabaseKey: 'old-key' }));
@@ -393,20 +411,77 @@ describe('启动与阶段（ADMIN-US-283）', () => {
     expect(visitor.syncManager.pullRepository).not.toHaveBeenCalled();
   });
 
-  it.each([{}, { ...CONFIG, supabaseUrl: 'https://other.example.test' }])(
-    '回访时配置无效或变更了项目，停止启动，不用旧库连远端：%j',
-    async response => {
-      world();
-      localStorage.setItem(keys.config, JSON.stringify(CONFIG));
-      localStorage.setItem(keys.syncedAt, '1000');
-      configResponse = async () => ({ ok: true, status: 200, json: async () => response });
-      const target = newStore();
-      await target.start();
-      expect(target.phase()).toBe('misconfigured');
-      expect(session.start).not.toHaveBeenCalled();
-      expect(visitor.connect).not.toHaveBeenCalledWith('supabase');
-    }
-  );
+  it('回访时配置无效，停止启动，不用旧库连远端', async () => {
+    world();
+    localStorage.setItem(keys.config, JSON.stringify(CONFIG));
+    localStorage.setItem(keys.syncedAt, '1000');
+    configResponse = async () => ({ ok: true, status: 200, json: async () => ({}) });
+    const target = newStore();
+    await target.start();
+    expect(target.phase()).toBe('misconfigured');
+    expect(session.start).not.toHaveBeenCalled();
+    expect(visitor.connect).not.toHaveBeenCalledWith('supabase');
+  });
+
+  it('回访时服务切换项目，关闭旧访客库并用新项目的库和会话同步商品', async () => {
+    world();
+    const next = { ...CONFIG, supabaseUrl: 'https://other.example.test' };
+    const nextCatalog = new FakeTable();
+    const nextVisitor = fakeRx(() => nextCatalog);
+    nextVisitor.syncManager.pullRepository.mockImplementation(async () => {
+      nextCatalog.put({ id: BULB, name: '灯泡', category: '灯具', price: 5 });
+      return { failures: [] };
+    });
+    mocks.createVisitorDatabase.mockReturnValueOnce(visitor).mockReturnValueOnce(nextVisitor);
+    localStorage.setItem(keys.config, JSON.stringify(CONFIG));
+    localStorage.setItem(keys.syncedAt, '1000');
+    localStorage.setItem(keys.names, JSON.stringify({ [LAMP]: '台灯' }));
+    catalog.put({ id: LAMP, name: '台灯', category: '灯具', price: 12.5 });
+    const config = Promise.withResolvers<Awaited<ReturnType<typeof configResponse>>>();
+    configResponse = () => config.promise;
+    const target = newStore();
+    const starting = target.start();
+    await vi.waitFor(() => expect(target.products().map(product => product.id)).toEqual([LAMP]));
+    config.resolve({ ok: true, status: 200, json: async () => next });
+    await starting;
+    await settled(target);
+
+    expect(target.phase()).toBe('ready');
+    expect(target.products().map(product => product.id)).toEqual([BULB]);
+    expect(target.knownNames().has(LAMP)).toBe(false);
+    expect(localStorage.getItem(keys.config)).toBe(JSON.stringify(next));
+    expect(localStorage.getItem(keys.syncedAt)).toBe('1000');
+    expect(localStorage.getItem(keys.names)).toBe(JSON.stringify({ [LAMP]: '台灯' }));
+    expect(localStorage.getItem(`${scopedPrefix(next)}.catalog-synced-at`)).toBe(String(target.catalogSyncedAt()));
+    expect(visitor.destroy).toHaveBeenCalledOnce();
+    expect(visitor.connect).not.toHaveBeenCalledWith('supabase');
+    const [name, openedConfig, client] = mocks.createVisitorDatabase.mock.calls[1];
+    expect(name).toBe(visitorDatabaseName(appConfig.visitorDbName, next));
+    expect(openedConfig).toEqual(next);
+    expect(mocks.createStorefrontSession).toHaveBeenCalledWith(next, scopedPrefix(next));
+    await (client as () => Promise<unknown>)();
+    expect(mocks.createVisitorSession).toHaveBeenCalledWith(next, scopedPrefix(next));
+  });
+
+  it('旧配置已被覆盖、固定库却属于别的项目时，恢复同步且不复用旧会话', async () => {
+    world();
+    localStorage.setItem(keys.config, JSON.stringify(CONFIG));
+    localStorage.setItem(keys.syncedAt, '1000');
+    visitor.connect.mockRejectedValueOnce(new AiaoRxIdentityMismatchError('database', 'client', ['old']));
+    const nextVisitor = fakeRx(() => new FakeTable());
+    mocks.createVisitorDatabase.mockReturnValueOnce(visitor).mockReturnValueOnce(nextVisitor);
+    const target = newStore();
+    await target.start();
+    await settled(target);
+
+    expect(target.phase()).toBe('ready');
+    expect(visitor.destroy).toHaveBeenCalledOnce();
+    expect(visitor.connect.mock.calls).toEqual([['sqlite-wasm']]);
+    expect(nextVisitor.connect.mock.calls).toEqual([['sqlite-wasm'], ['supabase']]);
+    expect(mocks.createStorefrontSession).toHaveBeenCalledWith(CONFIG, scopedPrefix());
+    expect(localStorage.getItem(keys.legacyScope)).toBe('');
+    expect(localStorage.getItem(keys.syncedAt)).toBe('1000');
+  });
 
   it('在线读到公开配置：打开访客库的本地部分、阶段为可用；第一轮自动同步拉取公开商品并记下内容时间', async () => {
     world();
@@ -429,7 +504,7 @@ describe('启动与阶段（ADMIN-US-283）', () => {
     expect(target.products()).toEqual([{ id: LAMP, name: '台灯', category: '灯具', price: 12.5 }]);
     const syncedAt = target.catalogSyncedAt();
     expect(syncedAt).toEqual(expect.any(Number));
-    expect(localStorage.getItem(keys.syncedAt)).toBe(String(syncedAt));
+    expect(localStorage.getItem(`${scopedPrefix()}.catalog-synced-at`)).toBe(String(syncedAt));
     expect(target.sync()).toMatchObject({ offline: false, unreachable: false, running: false });
     expect(target.account()).toBeNull();
   });
@@ -444,12 +519,12 @@ describe('启动与阶段（ADMIN-US-283）', () => {
   });
 
   it('一轮拉取失败（连不上）：保留已有内容与内容时间，状态为暂时连不上；下一轮成功之后提示消失、内容时间更新（AC#7）', async () => {
+    localStorage.setItem(keys.config, JSON.stringify(CONFIG));
     localStorage.setItem(keys.syncedAt, '1000');
     world();
     catalog.put({ id: LAMP, name: '台灯', category: '灯具', price: 12.5 });
     visitor.syncManager.pullRepository.mockResolvedValueOnce({ failures: [{ error: new Error('fetch failed') }] });
     const target = newStore();
-    expect(target.catalogSyncedAt()).toBe(1000);
     await target.start();
     await settled(target);
     expect(target.sync()).toMatchObject({ offline: false, unreachable: true });
@@ -512,11 +587,12 @@ describe('启动与阶段（ADMIN-US-283）', () => {
 
 describe('登录之前点了加入购物车（ADMIN-US-285 AC#1）', () => {
   it('访客加入：记下这件商品、要求先登录；登录（整页重新载入）之后自动加入', async () => {
+    const pendingAdd = `${scopedPrefix()}.pending-add`;
     world();
     const visitorStore = newStore();
     await visitorStore.start();
     expect(await visitorStore.addToCart(LAMP)).toBe('sign-in');
-    expect(sessionStorage.getItem(keys.pendingAdd)).toBe(LAMP);
+    expect(sessionStorage.getItem(pendingAdd)).toBe(LAMP);
     visitorStore.destroy();
     world({ signedIn: true });
     tablesOf(USER_DB).CartKey.put({ id: USER, key: CART_KEY });
@@ -524,15 +600,32 @@ describe('登录之前点了加入购物车（ADMIN-US-285 AC#1）', () => {
     await target.start();
     const row = await cartRowId(CART_KEY, LAMP);
     await vi.waitFor(() => expect(tablesOf(USER_DB).CartItem.get(row)).toMatchObject({ productId: LAMP, quantity: 1 }));
-    expect(sessionStorage.getItem(keys.pendingAdd)).toBeNull();
+    expect(sessionStorage.getItem(pendingAdd)).toBeNull();
   });
 });
 
 describe('别的设备的改动经实时通知自动出现（ADMIN-US-285 AC#3）', () => {
+  it('纯实时提示只读用户库，覆盖购物车与订单，公开目录的同步时间不变', async () => {
+    const { store: target } = await signedInWithLamp();
+    const [user] = opened;
+    const catalogTime = target.catalogSyncedAt();
+    const fullTime = target.sync().lastSuccessAt;
+    const pushes = user.syncManager.pushRepository.mock.calls.length;
+    user.versionManager.pullableCount$.next(1);
+    user.versionManager.pullableCount$.next(2);
+    await vi.waitFor(() => expect(user.syncManager.pull).toHaveBeenCalledTimes(2));
+    await settled(target);
+    expect(visitor.syncManager.pullRepository).toHaveBeenCalledTimes(1);
+    expect(user.syncManager.pushRepository).toHaveBeenCalledTimes(pushes);
+    expect(target.catalogSyncedAt()).toBe(catalogTime);
+    expect(target.sync().lastSuccessAt).toBe(fullTime);
+  });
+
   it('待拉数涨了（个人分区私有频道的通知）：不等定时立即同步一轮，推送购物车、拉取个人分区；待拉数回落不触发', async () => {
     // 定时换成假的、从不推进：这一轮只能由通知触发
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const { store: target } = await signedInWithLamp();
+    tablesOf(USER_DB).CartItem.unpushed = 1;
     const [user] = opened;
     const rounds = () => user.syncManager.pull.mock.calls.length;
     expect(rounds()).toBe(1);
@@ -561,6 +654,7 @@ describe('别的设备的改动经实时通知自动出现（ADMIN-US-285 AC#3�
 describe('两台设备离线各改同一行，数量取后改的那一次（ADMIN-US-285 AC#4）', () => {
   it('一轮先拉取购物车（平台按编辑时刻取舍本机还没推上去的改动），再推送购物车、提交待提交的下单，最后拉取个人分区', async () => {
     const { store: target } = await signedInWithLamp();
+    tablesOf(USER_DB).CartItem.unpushed = 1;
     const [user] = opened;
     await target.checkout([lampLine]);
     const placed = session.client.rpc.mock.calls.findIndex(([name]) => name === 'storefront_place_order');
@@ -610,6 +704,7 @@ describe('购物车的改动被服务端按记录拒绝：每处给一句写明�
   it('一轮已经开始、正在拉取购物车时加入的商品赶上了这一轮的推送、因行数上限被拒：提示写明是哪一件商品，本机回到云端的状态（AC#7）', async () => {
     const { store: target, tables } = await signedInWithLamp();
     catalog.put({ id: BULB, name: '灯泡', category: '灯具', price: 5 });
+    tablesOf(USER_DB).CartItem.unpushed = 1;
     const [user] = opened;
     const bulbRow = await cartRowId(CART_KEY, BULB);
     const pulls = user.syncManager.pullRepository.mock.calls.length;
@@ -641,6 +736,7 @@ describe('购物车的改动被服务端按记录拒绝：每处给一句写明�
   it('被拒在这一轮购物车同步的哪一步上报都给提示：拉取那一步上报、推送的结果没数到的也给，每处只给一次，下一轮不重复（AC#18）', async () => {
     const { store: target, lampRow } = await signedInWithLamp();
     catalog.put({ id: LAMP, name: '台灯', category: '灯具', price: 10 });
+    tablesOf(USER_DB).CartItem.unpushed = 1;
     const [user] = opened;
     user.syncManager.pullRepository.mockImplementationOnce(async () => {
       user.syncState.reportRejections([rejection(lampRow, 'UPDATE', 'cart writes are limited to 60 per minute')]);
@@ -701,6 +797,8 @@ describe('本机的待推清单读不出来：一轮同步与退出都不一直�
     const reads = stuckPushable(opened[0]);
     const check = target.logoutCheck();
     await vi.waitFor(() => expect(reads.count).toBe(1));
+    await vi.advanceTimersByTimeAsync(UNPUSHED_READ_TIMEOUT_MS);
+    await vi.waitFor(() => expect(reads.count).toBe(2));
     await vi.advanceTimersByTimeAsync(UNPUSHED_READ_TIMEOUT_MS);
     await expect(check).resolves.toEqual({ cartChanges: null, checkouts: 0, cancels: 0 });
   });
@@ -926,7 +1024,7 @@ describe('只改了购物车时这一轮只同步购物车（ADMIN-US-288）', (
     const { store: target } = await signedInWithLamp();
     const [user] = opened;
     visitor.syncManager.pullRepository.mockResolvedValueOnce({ failures: [{ error: new Error('fetch failed') }] });
-    user.versionManager.pullableCount$.next(1);
+    window.dispatchEvent(new Event('online'));
     await vi.waitFor(() => expect(target.sync().unreachable).toBe(true));
     await settled(target);
     const syncedAt = target.catalogSyncedAt()!;
@@ -964,6 +1062,55 @@ describe('只改了购物车时这一轮只同步购物车（ADMIN-US-288）', (
     expect(target.sync().unreachable).toBe(false);
   });
 
+  it('结算回执前的通知由本轮完整拉取消化，空购物车待推清单不产生推送', async () => {
+    const { store: target } = await signedInWithLamp();
+    const [user] = opened;
+    const before = calls(user);
+    const place = placeOrder;
+    placeOrder = async order => {
+      user.versionManager.pullableCount$.next(2);
+      return place(order);
+    };
+    await target.checkout([lampLine]);
+    await settled(target);
+    expect(calls(user)).toEqual({
+      ...before,
+      catalog: before.catalog + 1,
+      fullPulls: before.fullPulls + 1,
+      orders: before.orders + 1
+    });
+    expect(target.orders()).toHaveLength(1);
+  });
+
+  it('入口核对期间收到的通知由即将开始的完整拉取覆盖', async () => {
+    const { store: target } = await signedInWithLamp();
+    const [user] = opened;
+    const before = calls(user);
+    user.syncManager.pull.mockImplementationOnce(async () => {
+      user.versionManager.pullableCount$.next(1);
+      user.startPull();
+      return { failures: [] };
+    });
+    await target.checkout([lampLine]);
+    await settled(target);
+    expect(calls(user).fullPulls).toBe(before.fullPulls + 1);
+    expect(calls(user).catalog).toBe(before.catalog + 1);
+  });
+
+  it('最终拉取期间的通知仍补跑一次', async () => {
+    const { store: target } = await signedInWithLamp();
+    const [user] = opened;
+    const before = calls(user);
+    user.syncManager.pull.mockImplementationOnce(async () => {
+      user.startPull();
+      user.versionManager.pullableCount$.next(1);
+      return { failures: [] };
+    });
+    await target.checkout([lampLine]);
+    await vi.waitFor(() => expect(calls(user).fullPulls).toBe(before.fullPulls + 2));
+    await settled(target);
+  });
+
   it('一轮进行中先后来了实时通知与联网恢复：补跑一轮完整同步，会话离线时先重连（AC#5）', async () => {
     const { store: target } = await signedInWithLamp();
     const [user] = opened;
@@ -975,15 +1122,16 @@ describe('只改了购物车时这一轮只同步购物车（ADMIN-US-288）', (
     });
     const before = calls(user);
     user.versionManager.pullableCount$.next(1);
-    await vi.waitFor(() => expect(calls(user).catalog).toBe(before.catalog + 1));
+    await vi.waitFor(() => expect(calls(user).fullPulls).toBe(before.fullPulls + 1));
     session.snapshot.online = false;
     user.versionManager.pullableCount$.next(2);
     window.dispatchEvent(new Event('online'));
     release();
-    await vi.waitFor(() => expect(calls(user).fullPulls).toBe(before.fullPulls + 2));
+    await vi.waitFor(() => expect(calls(user).catalog).toBe(before.catalog + 1));
     await settled(target);
     expect(session.reconnect).toHaveBeenCalledTimes(1);
-    expect(calls(user).catalog).toBe(before.catalog + 2);
+    expect(calls(user).fullPulls).toBeGreaterThanOrEqual(before.fullPulls + 2);
+    expect(calls(user).catalog).toBe(before.catalog + 1);
   });
 
   it('加入一件商品、紧接着在线结算：结算那一轮完整同步、先推上购物车再提交；去抖到点时没有可推的改动，这一轮不发同步请求（AC#6）', async () => {

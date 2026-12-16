@@ -132,6 +132,10 @@ function target(): Pick<PlaywrightTestConfig<FullflowOptions>, 'webServer' | 'pr
   };
 }
 
+const configuredWorkers = Number(process.env['ADMIN_E2E_WORKERS'] ?? '1');
+if (!Number.isInteger(configuredWorkers) || configuredWorkers < 1) {
+  throw new Error(`ADMIN_E2E_WORKERS 必须是大于 0 的整数，实际为「${process.env['ADMIN_E2E_WORKERS']}」`);
+}
 const report = process.env['ADMIN_E2E_REPORT'];
 export default defineConfig<FullflowOptions>({
   testDir: './e2e',
@@ -141,7 +145,7 @@ export default defineConfig<FullflowOptions>({
   // 并行的另一次运行（另一组端口）用另一个输出目录，开跑时不清掉这次的失败现场
   outputDir: process.env['ADMIN_E2E_OUTPUT_DIR'] ?? 'test-results',
   fullyParallel: false,
-  workers: 1,
+  workers: configuredWorkers,
   timeout: 90000,
   use: {
     headless: true,

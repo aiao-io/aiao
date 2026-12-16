@@ -177,6 +177,7 @@ interface RoundOverrides {
   /** 远端此刻报告的身份，缺省与同步记录绑的 `backend-a` 相同 */
   backendId?: string;
   remoteConfigured?: boolean;
+  bucketScope?: 'public' | 'user';
 }
 
 function createRound(scenario: Scenario, mode: RemoteMode, overrides: RoundOverrides = {}) {
@@ -187,7 +188,8 @@ function createRound(scenario: Scenario, mode: RemoteMode, overrides: RoundOverr
     namespace,
     entity,
     tableName: null,
-    bucketed: scenario.bucketed.includes(entity)
+    bucketed: scenario.bucketed.includes(entity),
+    bucketScope: overrides.bucketScope
   });
 
   const plain = {
@@ -277,6 +279,14 @@ function createRound(scenario: Scenario, mode: RemoteMode, overrides: RoundOverr
 }
 
 describe('countPendingByRepository（US-236）', () => {
+  it('未完成快照只统计登记范围与授权的交集，单仓与整库一致', async () => {
+    const round = createRound({ ...MIXED, progresses: [] }, 'batch', { bucketScope: 'public' });
+    const counts = await countPendingByRepository(round.rx, round.metadatas);
+    expect(counts.get('public:PendingCatalog')).toBe(1);
+    const none = createRound(MIXED, 'batch', { bucketScope: 'user' });
+    expect((await countPendingByRepository(none.rx, none.metadatas)).get('public:PendingCatalog')).toBe(0);
+  });
+
   it('适配器能一次数完：一轮只核一次远端身份、问一次登记信息与可读分区、数一次', async () => {
     const round = createRound(MIXED, 'batch');
 

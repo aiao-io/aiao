@@ -65,7 +65,10 @@ self.addEventListener('message', event => {
           : [];
         const name = versionOf(event.data.version) ?? (await generations())[0];
         const cache = await caches.open(name);
-        await cache.addAll([...new Set([shell, ...urls])]);
+        const keys = [...new Set([shell, ...urls])];
+        const cached = await Promise.all(keys.map(key => cache.match(key)));
+        const missing = keys.filter((_, index) => !cached[index]);
+        if (missing.length) await cache.addAll(missing);
         const stale = (await caches.keys()).filter(other => generation(other) && other !== name);
         await Promise.all(stale.map(other => caches.delete(other)));
         event.ports[0]?.postMessage({ ok: true });

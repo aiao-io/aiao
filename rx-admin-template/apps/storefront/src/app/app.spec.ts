@@ -125,7 +125,7 @@ describe('页面上的提示', () => {
     const notice: StorefrontNotice = { id: 'notice:1', notice: { key: 'logout.failed' } };
     const store = fakeStore({ notices: [notice] });
     const { element } = await render(store);
-    expect(text(byTestId(element, 'notice-text'))).toBe('退出没有完成，请稍后重试');
+    expect(text(byTestId(element, 'notice-text'))).toBe('退出没有完成。如果还开着其他商城标签页，请关闭后重试。');
     expect(byTestId(element, 'notice')?.getAttribute('role')).toBe('alert');
     // role=alert 不能放在列表项上（axe aria-allowed-role）：提示与它的容器都不是列表
     expect(byTestId(element, 'notice')?.tagName).toBe('DIV');

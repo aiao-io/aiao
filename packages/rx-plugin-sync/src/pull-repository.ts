@@ -38,6 +38,7 @@ import {
   TrustedWriteIntent
 } from '@aiao/rx';
 import { getAncestorBranchIds } from './branch-utils.js';
+import type { PullSyncInfo } from './bucket-exchange.js';
 import { pullBucketedRepositoryIfSupported } from './bucketed-pull.js';
 import { findBlockingDependency } from './cascade-blocking.js';
 import { buildDependencyGraph, type DependencyCycle, type DependencyGraph } from './dependency-graph.js';
@@ -55,7 +56,7 @@ import {
 import { cycleMemberPullDetail } from './pull-cycle.js';
 import { preparePulledChanges } from './pull-round.js';
 import { instantiateSyncRecord } from './remote-backend.js';
-import type { ScopedEntitySyncInfo, ScopedSyncAdapter } from './scoped-sync.js';
+import type { ScopedSyncAdapter } from './scoped-sync.js';
 import { assertPullLimit, assertSyncOnMainCheckout } from './sync-manager.utils.js';
 import type { SyncManager } from './SyncManager.js';
 import { topologicalSortForPull } from './topological-sort.js';
@@ -128,7 +129,7 @@ const DEFAULT_PULL_REPOSITORY_OPTIONS: Required<Omit<PullRepositoryOptions, 'fil
  *
  * @internal
  */
-export type RemoteSyncInfoHint = Pick<ScopedEntitySyncInfo, 'bucketed'>;
+export type RemoteSyncInfoHint = PullSyncInfo;
 
 /**
  * 为单个仓库拉取变更

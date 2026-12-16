@@ -45,6 +45,16 @@ SELECT admin_private.ensure_read_policy(
 REVOKE ALL ON public.storefront_my_orders FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.storefront_my_orders TO authenticated;
 SELECT admin_private.ensure_sync_registration('storefront_my_orders', 'MyOrder');
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint
+    WHERE conrelid = 'public.storefront_my_orders'::regclass AND conname = 'storefront_my_orders_sync_scope') THEN
+    ALTER TABLE public.storefront_my_orders ADD CONSTRAINT storefront_my_orders_sync_scope
+      CHECK (rx_bucket IS NOT NULL AND rx_bucket = ('user:' || "userId"::text));
+  END IF;
+END $$;
+UPDATE public.rx_sync_entity SET "bucketScope" = 'user'
+WHERE namespace = 'public' AND entity = 'MyOrder' AND "bucketScope" IS DISTINCT FROM 'user';
 
 -- 上限（夹具可以调低）与下单记录（最近 24 小时的下单次数按它数，删除了的订单也算）
 CREATE TABLE IF NOT EXISTS admin_private.checkout_limits (

@@ -191,6 +191,28 @@ describe('用户端的离线外壳（ADMIN-US-283 AC#4～AC#6、AC#13）', () =>
     expect(port.postMessage).toHaveBeenCalledWith({ ok: true });
   });
 
+  it('同一版只补缓存缺项，补齐失败保留上一版', async () => {
+    const worker = loadWorker(storefrontScript, '/shop/');
+    worker.caches.keys.mockResolvedValue(['storefront-shell-v1:old']);
+    worker.cache.match.mockImplementation(async (key: string) =>
+      key.endsWith('missing.js') ? undefined : new Response('ok')
+    );
+    worker.cache.addAll.mockRejectedValueOnce(new Error('offline'));
+    const port = { postMessage: vi.fn() };
+    const tasks: Promise<unknown>[] = [];
+    worker.handlers.get('message')!({
+      origin,
+      source: { url: `${origin}/shop/` },
+      ports: [port],
+      data: { type: 'cache-shell', version: 'new', urls: ['main.js', 'missing.js', 'main.js'] },
+      waitUntil: (task: Promise<unknown>) => tasks.push(task)
+    });
+    await Promise.all(tasks);
+    expect(worker.cache.addAll).toHaveBeenCalledWith([`${origin}/shop/missing.js`]);
+    expect(port.postMessage).toHaveBeenCalledWith({ ok: false });
+    expect(worker.caches.delete).not.toHaveBeenCalled();
+  });
+
   it('scope 之外的页面发来的清单不理会', () => {
     const worker = loadWorker(storefrontScript, '/shop/');
     const tasks: Promise<unknown>[] = [];

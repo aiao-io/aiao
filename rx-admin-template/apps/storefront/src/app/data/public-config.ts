@@ -4,6 +4,9 @@ export interface PublicConfig {
   readonly supabaseKey: string;
 }
 
+/** 公开配置所属的项目，与 Supabase 会话的身份 scope 一致。 */
+export const supabaseScope = (config: PublicConfig): string => new URL(config.supabaseUrl).origin;
+
 /**
  * 公开配置读不到的原因：`first-open-offline` 从没在这台设备上读到过、现在又连不上（首次打开需要联网）；
  * `misconfigured` 服务明确答复了、但内容不是公开配置（部署没配好）。
@@ -79,7 +82,7 @@ function cachedOrFirstOpen(source: PublicConfigSource): PublicConfig {
  * 页面写明首次打开需要联网（AC#5）。服务答复了但内容不对（部署没配好）时报 `misconfigured`，不拿缓存掩盖。
  *
  * @param source - 地址、缓存与网络
- * @param local - 已用于打开本地访客库的配置，刷新时只允许同项目更新密钥
+ * @param local - 启动时读到的缓存配置，离线时沿用这一份
  * @returns 公开配置
  * @throws {@link PublicConfigError}
  */
@@ -100,8 +103,6 @@ export async function loadPublicConfig(
   const config = response.ok ? publicConfigOf(await response.json().catch(() => null)) : null;
   if (!config)
     throw new PublicConfigError('misconfigured', `The public configuration is missing (${response.status}).`);
-  if (local && new URL(config.supabaseUrl).origin !== new URL(local.supabaseUrl).origin)
-    throw new PublicConfigError('misconfigured', 'The public configuration belongs to a different project.');
   source.storage.setItem(source.cacheKey, JSON.stringify(config));
   return config;
 }

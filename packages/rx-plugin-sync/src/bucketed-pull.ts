@@ -7,6 +7,8 @@ import {
   getAiaoRxChangeKey,
   isEntityMatchWhere,
   LWWConflictResolver,
+  MAIN_BRANCH_ID,
+  repositoryKey,
   TrustedWriteIntent,
   type AiaoRxAdapterLocalBase,
   type AiaoRxAdapterRemoteBase,
@@ -19,6 +21,7 @@ import {
 } from '@aiao/rx';
 import { getAncestorBranchIds } from './branch-utils.js';
 import type { AiaoRxBucketCleanupBlockedError } from './bucket-cleanup-blocked-error.js';
+import { prefetchBuckets, progressId, type PrefetchedBucket, type PullSyncInfo } from './bucket-exchange.js';
 import {
   entityIdentityKey,
   findBucketRows,
@@ -36,9 +39,9 @@ import {
   queryPendingLocalChanges,
   resolveConflictsAndBuildActions
 } from './pull-conflict-utils.js';
-import { RemoteBackendMismatchError } from './remote-backend.js';
+import { bindScopedIdentity, RemoteBackendMismatchError } from './remote-backend.js';
 import { AiaoRxSyncBucketProgress, AiaoRxSyncBucketRow } from './scoped-sync.entity.js';
-import { filterFingerprint, type ScopedEntitySyncInfo, type ScopedSyncAdapter } from './scoped-sync.js';
+import { entityBuckets, filterFingerprint, type ScopedEntitySyncInfo, type ScopedSyncAdapter } from './scoped-sync.js';
 import { assertSyncOnMainCheckout } from './sync-manager.utils.js';
 import type { SyncManager } from './SyncManager.js';
 
@@ -113,12 +116,18 @@ export async function pullBucketedRepositoryIfSupported(
   branchId: string,
   options: PullRepositoryOptions,
   filter: RuleGroup | undefined,
-  syncInfo?: Pick<ScopedEntitySyncInfo, 'bucketed'>
+  syncInfo?: PullSyncInfo
 ): Promise<PullRepositoryResult | null> {
   if (!isBucketedRemoteAdapter(remoteAdapter)) return null;
 
   // `pull()` 一轮问一次全部仓库的登记信息，带着答案来的不再重问（US-236）
-  const { bucketed } = syncInfo ?? (await remoteAdapter.getEntitySyncInfo(namespace, entity));
+  if (!syncInfo && !filter && branchId === MAIN_BRANCH_ID) {
+    const repo = { namespace, entity };
+    syncInfo = (await prefetchBuckets(sm, remoteAdapter, [repo], options.limit ?? 1000))?.get(repositoryKey(repo));
+  }
+  const { bucketed, bucketScope } = syncInfo ?? (await remoteAdapter.getEntitySyncInfo(namespace, entity));
+  if (syncInfo?.first && (filter || branchId !== MAIN_BRANCH_ID))
+    throw new AiaoRxError('Bucket exchange scope changed');
   if (!bucketed) return null;
 
   const branchIds = await getAncestorBranchIds(sm, branchId);
@@ -132,7 +141,9 @@ export async function pullBucketedRepositoryIfSupported(
     entity,
     branchIds,
     options,
-    filter
+    filter,
+    bucketScope,
+    syncInfo?.first
   );
 }
 
@@ -158,12 +169,17 @@ async function pullBucketedRepository(
   entity: string,
   branchIds: readonly string[],
   options: PullRepositoryOptions,
-  filter: RuleGroup | undefined
+  filter: RuleGroup | undefined,
+  bucketScope: ScopedEntitySyncInfo['bucketScope'],
+  first?: PrefetchedBucket
 ): Promise<PullRepositoryResult> {
-  await sm.verifyRemoteBackend();
   const branchId = branchIds[0];
-  const fingerprint = filterFingerprint(filter);
-  const buckets = [...new Set(await remoteAdapter.getCallerBuckets())].sort();
+  const fingerprint = filterFingerprint(filter, bucketScope);
+  if (first?.page.kind === 'error') throw new AiaoRxError(`Bucket exchange failed for ${entity}: ${first.page.code}`);
+  if (first) await bindScopedIdentity(sm);
+  const granted = first?.buckets ?? (await sm.readableBuckets(remoteAdapter));
+  const readable = first?.page.kind === 'revoked' ? granted.filter(bucket => bucket !== first.request.bucket) : granted;
+  const buckets = entityBuckets(readable, bucketScope).sort();
   const progressRepository = localAdapter.getRepository(AiaoRxSyncBucketProgress);
   const existingProgress = await findRepositoryProgress(progressRepository, namespace, entity, branchId);
 
@@ -182,7 +198,10 @@ async function pullBucketedRepository(
   };
 
   // 撤销的分区逐个清：一个作用域清不干净只记它的失败，不挡仍有授权的分区
-  for (const progress of existingProgress.filter(progress => !buckets.includes(progress.bucket))) {
+  const revoked = existingProgress.filter(progress => !readable.includes(progress.bucket));
+  // 入口已核对身份，快照和增量各在落库前复核。授权查询若导致删除，也必须在删除前复核。
+  if (revoked.length) await sm.verifyRemoteBackend();
+  for (const progress of revoked) {
     totals.applied += await removeRetiredScope(retired, progress, failures);
   }
 
@@ -201,7 +220,8 @@ async function pullBucketedRepository(
       branchIds,
       options,
       filter,
-      conflictResolver
+      conflictResolver,
+      first
     ).then(() => undefined, toError);
     totals.pulled += tally.pulled;
     totals.compacted += tally.compacted;
@@ -215,8 +235,16 @@ async function pullBucketedRepository(
 
   // 换了同步规则：一个分区按新规则的快照拉完并落库，才退役它按旧规则同步的作用域。只拉了一页、或拉到一半失败时
   // 新规则还没覆盖旧范围，这时退役会把仍然匹配、只是还没轮到的行从本机删掉
-  for (const progress of existingProgress) {
-    if (progress.bucket === '' || progress.filterFingerprint === fingerprint || !covered.has(progress.bucket)) continue;
+  const complete = covered.size === buckets.length && !failures.length;
+  const outdated = existingProgress.filter(
+    progress =>
+      progress.bucket !== '' &&
+      readable.includes(progress.bucket) &&
+      progress.filterFingerprint !== fingerprint &&
+      (covered.has(progress.bucket) || (complete && !buckets.includes(progress.bucket)))
+  );
+  if (outdated.length) await sm.verifyRemoteBackend();
+  for (const progress of outdated) {
     totals.applied += await removeRetiredScope(retired, progress, failures);
   }
 
@@ -309,10 +337,20 @@ async function pullBucketScope(
   branchIds: readonly string[],
   options: PullRepositoryOptions,
   filter: RuleGroup | undefined,
-  conflictResolver: NonNullable<PullRepositoryOptions['conflictResolver']>
+  conflictResolver: NonNullable<PullRepositoryOptions['conflictResolver']>,
+  first?: PrefetchedBucket
 ): Promise<void> {
   const progressRepository = localAdapter.getRepository(AiaoRxSyncBucketProgress);
   let progress = await findProgress(progressRepository, scope);
+  if (
+    first &&
+    (scope.bucket !== first.request.bucket ||
+      (progress?.cursor ?? null) !== first.request.cursor ||
+      (progress && (!progress.snapshotComplete || progress.remoteBackendId !== sm.remoteBackendId)))
+  ) {
+    throw new AiaoRxError('Bucket progress changed during exchange');
+  }
+  const snapshot = first?.page.kind === 'snapshot' ? first.page : undefined;
   const entities = sm.rx.config.entities;
   /** 作用域作废：按它同步来的行连同进度清掉，快照要从头拉；删掉的行照样计入 */
   const resetScope = async (
@@ -335,16 +373,14 @@ async function pullBucketScope(
   // 落库之前再核对一次。前后两次都是同一个远端，夹在中间的那次往返才算数；上一次往返之后的核对
   // 就是下一次往返之前的核对，落库只动本地，不必在它前后再问一遍
   if (!progress) {
-    const snapshotPoint = await remoteAdapter.getBucketSnapshotPoint(
-      scope.namespace,
-      scope.entity,
-      scope.bucket,
-      branchIds
-    );
-    await sm.verifyRemoteBackend();
+    const snapshotPoint =
+      snapshot?.point ??
+      (await remoteAdapter.getBucketSnapshotPoint(scope.namespace, scope.entity, scope.bucket, branchIds));
+    if (!snapshot) await sm.verifyRemoteBackend();
     progress = await localAdapter.transaction(async executor => {
       const repository = executor.getRepository(AiaoRxSyncBucketProgress);
       const current = await findProgress(repository, scope);
+      if (current && snapshot) throw new AiaoRxError('Bucket snapshot already started');
       if (current) return current;
       const created = Object.assign(sm.rx.entityManager.instantiate(AiaoRxSyncBucketProgress), {
         id: progressId(scope),
@@ -369,6 +405,29 @@ async function pullBucketScope(
   }
   tally.snapshotComplete = progress.snapshotComplete;
 
+  if (snapshot) {
+    tally.pulled += snapshot.rows.length;
+    progress = recordBatch(
+      tally,
+      await applyScopedSnapshot(
+        sm,
+        localAdapter,
+        EntityType,
+        repoSync,
+        scope,
+        progress,
+        snapshot.rows,
+        !snapshot.hasMore,
+        filter,
+        conflictResolver
+      )
+    );
+    if (!snapshot.hasMore || !options.fetchAll) {
+      tally.hasMore = snapshot.hasMore;
+      return;
+    }
+  }
+  let prefetched = first?.page.kind === 'changes' ? first.page : undefined;
   while (!progress.snapshotComplete) {
     try {
       const rows = await remoteAdapter.pullBucketSnapshot(
@@ -409,19 +468,15 @@ async function pullBucketScope(
   let cursor = progress.cursor;
   try {
     do {
-      const changes = await pullScopedAncestorChanges(
-        remoteAdapter,
-        cursor,
-        options.limit ?? 1000,
-        scope,
-        branchIds,
-        filter
-      );
+      const changes =
+        prefetched?.rows ??
+        (await pullScopedAncestorChanges(remoteAdapter, cursor, options.limit ?? 1000, scope, branchIds, filter));
       tally.pulled += changes.length;
-      tally.hasMore = changes.length >= (options.limit ?? 1000);
+      tally.hasMore = prefetched?.hasMore ?? changes.length >= (options.limit ?? 1000);
       if (changes.length === 0) break;
 
-      await sm.verifyRemoteBackend();
+      if (!prefetched) await sm.verifyRemoteBackend();
+      prefetched = undefined;
       const result = await applyScopedChanges(
         sm,
         localAdapter,
@@ -548,6 +603,17 @@ async function applyScopedBatch(
     const changeRepository = executor.getRepository(AiaoRxChange);
     const progressRepository = executor.getRepository(AiaoRxSyncBucketProgress);
     const rowRepository = executor.getRepository(AiaoRxSyncBucketRow);
+    // 另一标签页可能在远端读取期间推进同一分区，不能用旧页覆盖较新的本地行。
+    const current = await findProgress(progressRepository, scope);
+    if (
+      !current ||
+      current.cursor !== progress.cursor ||
+      current.snapshotRunId !== progress.snapshotRunId ||
+      current.snapshotAfterId !== progress.snapshotAfterId ||
+      current.snapshotComplete !== progress.snapshotComplete ||
+      current.remoteBackendId !== progress.remoteBackendId
+    )
+      throw new AiaoRxError('Stale bucket page');
 
     const pending = await queryPendingLocalChanges(
       changeRepository,
@@ -747,17 +813,6 @@ async function findBucketRow(
       where: { combinator: 'and', rules: [{ field: 'id', operator: '=', value: rowId }] }
     })
   )[0];
-}
-
-function progressId(scope: BucketScope): string {
-  return JSON.stringify([
-    'progress',
-    scope.namespace,
-    scope.entity,
-    scope.branchId,
-    scope.bucket,
-    scope.filterFingerprint
-  ]);
 }
 
 function rowIdentity(scope: BucketScope, entityId: string): string {

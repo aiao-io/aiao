@@ -102,6 +102,9 @@ export interface SupabaseEntitySyncInfo {
 
   /** 业务表有 `rx_bucket` 列、按授权分区同步时为 `true` */
   bucketed: boolean;
+
+  /** 服务端约束的行分区类型，未登记时读取所有授权分区。 */
+  bucketScope?: 'public' | 'user';
 }
 
 /**
@@ -151,6 +154,9 @@ export interface SupabaseRlsCheckOptions {
  * 2. 传入已有的 SupabaseClient 实例，复用现有客户端
  */
 export interface SupabaseAdapterOptions extends IAiaoRxAdapterOptions {
+  /** 整库的可拉取实体均登记在同一类单分区时，启用主干批读。个人区的读取权限须与 rx_caller_scopes 一致。 */
+  bucketExchange?: 'public' | 'user';
+
   /** Supabase 项目 URL（与 supabaseKey 配合使用） */
   supabaseUrl?: string;
 

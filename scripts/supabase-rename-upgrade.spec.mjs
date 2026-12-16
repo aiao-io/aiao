@@ -636,7 +636,11 @@ test('0.0.28 发布的参考 SQL：整批升级到新名并补齐之后新增的
     }
     await db.exec(`UPDATE public.notes SET title = 'edited' WHERE id = 'n1'`);
     assert.equal(await value(db, `SELECT pg_catalog.count(*)::int FROM public.rx_change`), changes + 1);
-    assert.deepEqual(await value(db, `SELECT public.rx_server_protocol()`), { protocol: 1, release: '0.0.30' });
+    assert.deepEqual(await value(db, `SELECT public.rx_server_protocol()`), {
+      protocol: 1,
+      release: '0.0.30',
+      bucketExchange: 1
+    });
   } finally {
     await db.close();
   }

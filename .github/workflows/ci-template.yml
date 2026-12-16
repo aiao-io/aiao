@@ -1141,9 +1141,10 @@ jobs:
           PLAYWRIGHT_PROJECT: ${{ matrix.playwrightProject }}
           SHARD: ${{ matrix.shard }}
           ADMIN_E2E_REPORT: ${{ runner.temp }}/admin-e2e/${{ matrix.key }}.json
+          ADMIN_E2E_WORKERS: ${{ matrix.workers }}
         run: |
           mkdir -p "$(dirname "$ADMIN_E2E_REPORT")"
-          pnpm exec nx run "$PROJECT:e2e" --output-style=stream -- --project="$PLAYWRIGHT_PROJECT" --shard="$SHARD" --workers=1
+          pnpm exec nx run "$PROJECT:e2e" --output-style=stream -- --project="$PLAYWRIGHT_PROJECT" --shard="$SHARD"
 
       - name: Upload admin fullstack E2E result
         if: ${{ !cancelled() && matrix.playwrightProject != '' }}

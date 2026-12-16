@@ -4038,6 +4038,17 @@ BEGIN
     public.rx_server_version() IS NOT NULL,
     'anon-sync-protocol: rx_server_version must stay callable'
   );
+  PERFORM rx_sql_regression.assert_true(
+    (SELECT NOT p.prosecdef AND p.provolatile = 's' FROM pg_catalog.pg_proc p
+     WHERE p.oid = 'public.rx_sync_exchange(uuid, jsonb, integer)'::regprocedure),
+    'anon-sync-protocol: bucket exchange must be stable and run as invoker'
+  );
+  BEGIN
+    PERFORM public.rx_sync_exchange(public.rx_backend_id(),
+      '[{"namespace":"rx_sql_regression","entity":"IdentityScopedRow","bucket":"user:00000000-0000-4000-8000-0000000000a1"}]', 10);
+    RAISE EXCEPTION 'anon-sync-protocol: unexpected private bucket read';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
   -- 改名探针（0.0.30）：connect() 先问它，anon 也要答得出
   PERFORM rx_sql_regression.assert_true(
     (public.rx_server_protocol()->>'protocol')::integer = 1,
@@ -5911,6 +5922,7 @@ BEGIN
       'public.rx_caller_scopes(text)'::regprocedure,
       'public.rx_entity_sync_info(text, text)'::regprocedure,
       'public.rx_entity_sync_infos(jsonb)'::regprocedure,
+      'public.rx_sync_exchange(uuid, jsonb, integer)'::regprocedure,
       'public.rx_bucket_snapshot_point(text, text, text, text[])'::regprocedure,
       'public.rx_pending_change_counts(jsonb, text[])'::regprocedure,
       'public.rx_pull_bucket_changes(integer, integer, text, text, text, text, jsonb)'::regprocedure,

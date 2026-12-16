@@ -54,6 +54,14 @@ describe('公开配置（ADMIN-US-283 技术笔记）', () => {
     expect(await loadPublicConfig(value, config)).toEqual(config);
   });
 
+  it('服务提供新的有效项目地址时更新配置缓存', async () => {
+    const previous = { ...config, supabaseUrl: 'http://localhost:4500' };
+    const { value, storage } = source();
+    storage.set(key, JSON.stringify(previous));
+    expect(await loadPublicConfig(value, previous)).toEqual(config);
+    expect(storage.get(key)).toBe(JSON.stringify(config));
+  });
+
   it('在线却连不上服务（请求失败或 5xx）：用缓存；没有缓存时同样是首次打开需要联网', async () => {
     const failing = source({ fetch: vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))) });
     failing.storage.set(key, JSON.stringify(config));

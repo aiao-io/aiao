@@ -62,6 +62,7 @@ export interface PolicyEntry {
 export interface RegistrationEntry {
   table: string;
   bucketColumn: string | null;
+  bucketScope?: string;
 }
 /** 安装集的快照（基线与实际用同一个形状）。 */
 export interface InstallSnapshot {
@@ -180,12 +181,14 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
   const registrations: Record<string, RegistrationEntry> = {};
   if (await platformTable(connection, 'rx_sync_entity')) {
     const registrationRows = await connection.query(`
-      SELECT e.namespace || '.' || e.entity AS key, e.namespace || '.' || e."tableName" AS "table", e."bucketColumn" AS bucket
+      SELECT e.namespace || '.' || e.entity AS key, e.namespace || '.' || e."tableName" AS "table", e."bucketColumn" AS bucket,
+        to_jsonb(e)->>'bucketScope' AS scope
       FROM public.rx_sync_entity e`);
     for (const row of registrationRows.rows)
       registrations[String(row['key'])] = {
         table: String(row['table']),
-        bucketColumn: (row['bucket'] as string | null) ?? null
+        bucketColumn: (row['bucket'] as string | null) ?? null,
+        ...(typeof row['scope'] === 'string' ? { bucketScope: row['scope'] } : {})
       };
   }
   return {
@@ -313,13 +316,17 @@ function comparePolicies(baseline: InstallSnapshot, actual: InstallSnapshot, out
 }
 
 const describeRegistration = (entry: RegistrationEntry) =>
-  `table ${entry.table}, bucket column ${entry.bucketColumn ?? 'none'}`;
+  `table ${entry.table}, bucket column ${entry.bucketColumn ?? 'none'}${entry.bucketScope ? `, scope ${entry.bucketScope}` : ''}`;
 
 function compareRegistrations(baseline: InstallSnapshot, actual: InstallSnapshot, out: string[]): void {
   for (const [key, expected] of Object.entries(baseline.registrations)) {
     const found = actual.registrations[key];
     if (!found) out.push(`missing sync registration ${key} on table ${expected.table}`);
-    else if (found.table !== expected.table || found.bucketColumn !== expected.bucketColumn)
+    else if (
+      found.table !== expected.table ||
+      found.bucketColumn !== expected.bucketColumn ||
+      found.bucketScope !== expected.bucketScope
+    )
       out.push(
         `sync registration ${key} differs from the baseline (${describeRegistration(found)} instead of ${describeRegistration(expected)})`
       );

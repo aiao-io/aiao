@@ -1,4 +1,12 @@
-import { type AiaoRx, type AiaoRxIdentity, type SyncRejection, type UUID } from '@aiao/rx';
+import {
+  AiaoRxIdentityMismatchError,
+  SYNC_BEGIN_EVENT,
+  type AiaoRx,
+  type AiaoRxIdentity,
+  type SyncBeginEvent,
+  type SyncRejection,
+  type UUID
+} from '@aiao/rx';
 import { SQLITE_WASM_IDB_MAX_DATABASE_NAME_BYTES } from '@aiao/rx-adapter-sqlite-wasm';
 import type { SupabaseSession } from '@aiao/rx-adapter-supabase/session';
 import { computed, Injectable, signal } from '@angular/core';
@@ -13,18 +21,25 @@ import {
   timeout,
   type Subscription
 } from 'rxjs';
-import { appConfig } from './app-config';
+import { appConfig, traceSync } from './app-config';
 import {
   createUserDatabase,
   createVisitorDatabase,
   dropUserDatabase,
   LOCAL_ADAPTER,
   REMOTE_ADAPTER,
+  visitorDatabaseName,
   type SessionClient,
   type UserDatabase
 } from './data/databases';
 import { prepareStorefrontShell } from './data/offline-shell';
-import { cachedPublicConfig, loadPublicConfig, PublicConfigError, type PublicConfig } from './data/public-config';
+import {
+  cachedPublicConfig,
+  loadPublicConfig,
+  PublicConfigError,
+  supabaseScope,
+  type PublicConfig
+} from './data/public-config';
 import { createStorefrontSession, createVisitorSession, loginFailureOf, type LoginFailure } from './data/session';
 import { cartRowId } from './model/cart-row-id';
 import { cartView, type CartRow, type CatalogProduct } from './model/cart-view';
@@ -73,13 +88,32 @@ type OpenUser = UserDatabase & {
  */
 export type AddToCartResult = 'added' | 'sign-in' | 'unavailable' | 'pending-order';
 
-/** 本机存储里的键（前缀见 `app.config.json`）。 */
 const storageKeys = {
   config: `${appConfig.storagePrefix}.public-config`,
-  catalogSyncedAt: `${appConfig.storagePrefix}.catalog-synced-at`,
-  productNames: `${appConfig.storagePrefix}.product-names`,
-  pendingAdd: `${appConfig.storagePrefix}.pending-add`
+  legacyScope: `${appConfig.storagePrefix}.legacy-scope`
 };
+
+function projectStorage(dbName: string, prefix: string) {
+  return {
+    dbName,
+    prefix,
+    catalogSyncedAt: `${prefix}.catalog-synced-at`,
+    productNames: `${prefix}.product-names`,
+    pendingAdd: `${prefix}.pending-add`
+  };
+}
+
+type ProjectStorage = ReturnType<typeof projectStorage>;
+const legacyProject = projectStorage(appConfig.visitorDbName, appConfig.storagePrefix);
+
+function scopedProject(config: PublicConfig): ProjectStorage {
+  const name = visitorDatabaseName(appConfig.visitorDbName, config);
+  return projectStorage(name, `${appConfig.storagePrefix}.${name}`);
+}
+
+function closeVisitor(visitor: AiaoRx): Promise<void> {
+  return visitor.destroy().catch((error: unknown) => console.error('[storefront] closing visitor database', error));
+}
 
 const ALL = { combinator: 'and' as const, rules: [] };
 
@@ -104,9 +138,9 @@ function readNumber(key: string): number | null {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
-function readNames(): Map<string, string> {
+function readNames(key: string): Map<string, string> {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(storageKeys.productNames) ?? '{}');
+    const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? '{}');
     if (typeof parsed !== 'object' || parsed === null) return new Map();
     return new Map(Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
   } catch {
@@ -145,10 +179,12 @@ const recordOf = (operation: PendingOperation): OperationRecord => ({
 export class Storefront {
   #destroyed = false;
   #visitor?: AiaoRx;
+  #catalogSubscription?: Subscription;
+  #project = legacyProject;
   #session?: SupabaseSession;
   #user?: OpenUser;
   #autoSync?: AutoSync;
-  /** 页面级的订阅（公开商品、身份变化）。 */
+  /** 页面级的订阅（身份变化）。 */
   readonly #subscriptions: Subscription[] = [];
   /** 用户库的订阅：退出时先撤掉。 */
   readonly #userSubscriptions: Subscription[] = [];
@@ -178,7 +214,7 @@ export class Storefront {
   /** 本机查询已返回首个结果，空数组此时才代表没有商品。 */
   readonly catalogReady = signal(false);
   /** 公开商品的内容时间（最近一次成功同步）；这台设备上从没同步过时为 null。 */
-  readonly catalogSyncedAt = signal<number | null>(readNumber(storageKeys.catalogSyncedAt));
+  readonly catalogSyncedAt = signal<number | null>(null);
   /** 自动同步的状态。 */
   readonly sync = signal<AutoSyncStatus>({
     running: false,
@@ -199,7 +235,7 @@ export class Storefront {
   /** 页面上的提示。 */
   readonly transientNotices = signal<readonly StorefrontNotice[]>([]);
   /** 这台设备上见过的商品名：已下架的行仍写明是哪一件。 */
-  readonly knownNames = signal<ReadonlyMap<string, string>>(readNames());
+  readonly knownNames = signal<ReadonlyMap<string, string>>(new Map());
   /** 登录框：关着、打开、因为访客点了「加入购物车」而打开（写明要先登录）。 */
   readonly loginPrompt = signal<'closed' | 'open' | 'add-to-cart'>('closed');
 
@@ -236,7 +272,7 @@ export class Storefront {
   async start(): Promise<void> {
     const config = await this.#openCatalog();
     if (!config || this.#destroyed) return;
-    this.#session = createStorefrontSession(config, appConfig.storagePrefix);
+    this.#session = createStorefrontSession(config, this.#project.prefix);
     const snapshot = await this.#session.start();
     if (this.#destroyed) return;
     if (snapshot.status === 'signed-in' && snapshot.user?.email && snapshot.identity)
@@ -247,6 +283,7 @@ export class Storefront {
     this.#autoSync = new AutoSync(round => this.#round(round), {
       intervalMs: appConfig.syncIntervalSeconds * 1000,
       debounceMs: 800,
+      trace: traceSync,
       environment: { document, window, online: () => navigator.onLine, now: () => Date.now() },
       lastSuccessAt: this.catalogSyncedAt(),
       onError: error => console.warn('[storefront] sync round failed', error)
@@ -269,7 +306,7 @@ export class Storefront {
   async addToCart(productId: string): Promise<AddToCartResult> {
     const user = this.#user;
     if (!user) {
-      sessionStorage.setItem(storageKeys.pendingAdd, productId);
+      sessionStorage.setItem(this.#project.pendingAdd, productId);
       return 'sign-in';
     }
     return this.#localWrite(async () => {
@@ -433,7 +470,7 @@ export class Storefront {
    * 成访客。
    *
    * @remarks
-   * 用户库删不掉（例如别的标签页还开着它）时不退出登录：重新打开这个库，页面照旧可用，给一句「退出没有完成，请稍后重试」，
+   * 用户库删不掉（例如别的标签页还开着它）时保持登录：重新打开这个库，提示关闭其他商城标签页后重试，
    * 免得登录退了、这个账号的购物车与订单却留在此设备上（ADMIN-US-285 AC#9）。
    *
    * @returns 用户库没删掉、没有退出时为 false
@@ -456,6 +493,7 @@ export class Storefront {
     this.#destroyed = true;
     this.#cancelStartRetry?.();
     this.#autoSync?.stop();
+    void this.#closeVisitor();
     for (const subscription of [...this.#subscriptions.splice(0), ...this.#userSubscriptions.splice(0)])
       subscription.unsubscribe();
     this.#session?.dispose();
@@ -471,14 +509,36 @@ export class Storefront {
         storage: localStorage,
         online: () => navigator.onLine
       };
-      const cached = this.catalogSyncedAt() === null ? null : cachedPublicConfig(source);
+      const cached = cachedPublicConfig(source);
+      // 首次升级时记下旧库和会话所属的项目，后续刷新配置沿用这里的归属。
+      const savedScope = localStorage.getItem(storageKeys.legacyScope);
+      const legacyScope = savedScope ?? (cached ? supabaseScope(cached) : '');
+      if (savedScope === null) localStorage.setItem(storageKeys.legacyScope, legacyScope);
+      const projectOf = (config: PublicConfig) =>
+        supabaseScope(config) === legacyScope ? legacyProject : scopedProject(config);
       const current = loadPublicConfig(source, cached);
-      const local = cached ?? (await current);
+      const cachedProject = cached && projectOf(cached);
+      const preview =
+        cached && cachedProject && readNumber(cachedProject.catalogSyncedAt) !== null ?
+          this.#openVisitor(cachedProject, cached, current)
+        : null;
+      const [confirmed, opened] = await Promise.allSettled([current, preview]);
       if (this.#destroyed) return null;
-      const [config] = await Promise.all([current, this.#openVisitor(local, current)]);
+      if (confirmed.status === 'rejected') throw confirmed.reason;
+      const config = confirmed.value;
+      if (preview && cached && supabaseScope(config) === supabaseScope(cached)) {
+        if (opened.status === 'rejected') throw opened.reason;
+        return config;
+      }
+      await this.#closeVisitor();
+      if (this.#destroyed) return null;
+      this.catalogReady.set(false);
+      this.products.set([]);
+      await this.#openVisitor(projectOf(config), config, current);
       return config;
     } catch (error) {
       if (this.#destroyed) return null;
+      void this.#closeVisitor();
       if (!(error instanceof PublicConfigError)) {
         console.error(error);
         this.phase.set('misconfigured');
@@ -490,16 +550,36 @@ export class Storefront {
     }
   }
 
-  async #openVisitor(local: PublicConfig, current: Promise<PublicConfig>): Promise<void> {
-    const visitor = createVisitorDatabase(appConfig.visitorDbName, local, async () => {
-      const session = createVisitorSession(await current, appConfig.storagePrefix);
+  async #openVisitor(project: ProjectStorage, local: PublicConfig, current: Promise<PublicConfig>): Promise<void> {
+    this.#project = project;
+    this.catalogSyncedAt.set(readNumber(project.catalogSyncedAt));
+    this.knownNames.set(readNames(project.productNames));
+    const visitor = createVisitorDatabase(project.dbName, local, async () => {
+      const session = createVisitorSession(await current, project.prefix);
       await session.start();
       return session.client;
     });
-    await visitor.connect(LOCAL_ADAPTER);
-    if (this.#destroyed || this.phase() === 'misconfigured') return;
+    try {
+      await visitor.connect(LOCAL_ADAPTER);
+    } catch (error) {
+      await closeVisitor(visitor);
+      if (project !== legacyProject || !(error instanceof AiaoRxIdentityMismatchError) || error.source !== 'database')
+        throw error;
+      localStorage.setItem(storageKeys.legacyScope, '');
+      if (!this.#destroyed) await this.#openVisitor(scopedProject(local), local, current);
+      return;
+    }
+    if (this.#destroyed) return closeVisitor(visitor);
     this.#visitor = visitor;
     this.#watchCatalog(visitor);
+  }
+
+  async #closeVisitor(): Promise<void> {
+    this.#catalogSubscription?.unsubscribe();
+    this.#catalogSubscription = undefined;
+    const visitor = this.#visitor;
+    this.#visitor = undefined;
+    if (visitor) await closeVisitor(visitor);
   }
 
   /**
@@ -534,22 +614,20 @@ export class Storefront {
   }
 
   #watchCatalog(visitor: AiaoRx): void {
-    this.#subscriptions.push(
-      visitor.entityManager
-        .getRepository(PublishedCatalogItem)
-        .findAll({ where: ALL, orderBy: [{ field: 'name', sort: 'asc' }] })
-        .subscribe(items => {
-          const products = items.map(item => ({
-            id: item.id,
-            name: item.name,
-            category: item.category,
-            price: Number(item.price)
-          }));
-          this.products.set(products);
-          this.catalogReady.set(true);
-          this.#remember(products);
-        })
-    );
+    this.#catalogSubscription = visitor.entityManager
+      .getRepository(PublishedCatalogItem)
+      .findAll({ where: ALL, orderBy: [{ field: 'name', sort: 'asc' }] })
+      .subscribe(items => {
+        const products = items.map(item => ({
+          id: item.id,
+          name: item.name,
+          category: item.category,
+          price: Number(item.price)
+        }));
+        this.products.set(products);
+        this.catalogReady.set(true);
+        this.#remember(products);
+      });
   }
 
   #watchUser(user: UserDatabase): void {
@@ -602,7 +680,7 @@ export class Storefront {
 
   /**
    * 一轮自动同步（ADMIN-US-288）：请求只同步购物车、已登录、本机没有待提交或已生效未结清的下单与取消时，只同步购物车；
-   * 其余是完整一轮。
+   * 单独的用户库通知在没有待提交操作和待推修改时只读个人分区。
    *
    * @remarks
    * 待提交的操作在这一轮开始时现查用户库，不读页面的信号：另一个标签页可能刚记下一笔结算。`applied` 也算：它要等完整一轮
@@ -610,13 +688,21 @@ export class Storefront {
    *
    * @returns 实际跑的范围
    */
-  async #round({ triggers, scope }: SyncRound): Promise<SyncScope> {
+  async #round(round: SyncRound): Promise<SyncScope> {
     const user = this.#user;
-    if (scope === 'cart' && user && !(await this.#operationsOutstanding(user))) {
-      await this.#cartRound(user);
-      return 'cart';
+    if (user && round.scope !== 'full' && !(await this.#operationsOutstanding(user))) {
+      if (round.scope === 'cart') {
+        await this.#cartRound(user);
+        return 'cart';
+      }
+      if (!this.cartKeyMissing() && (await this.#unpushedCartChanges(user)) === 0) {
+        await user.rx.connect(REMOTE_ADAPTER);
+        const confirm = await this.#pullUser(user, round);
+        confirm?.();
+        return 'user';
+      }
     }
-    await this.#fullRound(triggers.has('online'));
+    await this.#fullRound(round);
     return 'full';
   }
 
@@ -641,11 +727,11 @@ export class Storefront {
   }
 
   /** 完整一轮：访客库与用户库各自失败都不影响另一个，有一个失败这一轮就算失败（暂时连不上）。 */
-  async #fullRound(reconnect: boolean): Promise<void> {
+  async #fullRound(round: SyncRound): Promise<void> {
     const failures: unknown[] = [];
     await this.#visitorRound().catch((error: unknown) => failures.push(error));
     const user = this.#user;
-    if (user) await this.#userRound(user, reconnect).catch((error: unknown) => failures.push(error));
+    if (user) await this.#userRound(user, round).catch((error: unknown) => failures.push(error));
     if (failures.length) throw failures[0];
   }
 
@@ -655,7 +741,7 @@ export class Storefront {
     await visitor.connect(REMOTE_ADAPTER);
     assertSynced(await visitor.syncManager.pullRepository('public', 'PublishedCatalogItem', { fetchAll: true }));
     const now = Date.now();
-    localStorage.setItem(storageKeys.catalogSyncedAt, String(now));
+    localStorage.setItem(this.#project.catalogSyncedAt, String(now));
     this.catalogSyncedAt.set(now);
   }
 
@@ -670,25 +756,47 @@ export class Storefront {
    *   读不出来时按还有没推上去的改动处理，同样不提交。
    * - 最后再拉一次整个个人分区：带回提交之后的订单副本与结算清掉的购物车行。
    */
-  async #userRound(user: OpenUser, reconnect: boolean): Promise<void> {
+  async #userRound(user: OpenUser, round: SyncRound): Promise<void> {
     const session = this.#session;
-    if (reconnect && session && !session.snapshot.online) await session.reconnect();
+    if (round.triggers.has('online') && session && !session.snapshot.online) await session.reconnect();
     await user.rx.connect(REMOTE_ADAPTER);
     if (this.cartKeyMissing()) this.cartKeyMissing.set((await this.#cartKey(user)) === null);
-    const pushFailure = await this.#pushCart(user);
     const store = this.#operationStore(user);
+    // 只提交检查待推清单前已经入队的操作，避免另一标签页新入队的结算越过对应的购物车推送。
+    const commands = await store.list();
+    const pending = await this.#unpushedCartChanges(user);
+    const pushFailure = pending === 0 ? undefined : await this.#pushCart(user);
     let unreachable: unknown = pushFailure;
-    if (session && (pushFailure === undefined || (await this.#unpushedCartChanges(user)) === 0))
-      await submitQueued(store, this.#transport(session)).catch((error: unknown) => {
+    if (session && (pushFailure === undefined || (pending !== null && (await this.#unpushedCartChanges(user)) === 0)))
+      await submitQueued({ ...store, list: async () => commands }, this.#transport(session)).catch((error: unknown) => {
         unreachable ??= error;
       });
     const applied = (await store.list()).filter(operation => operation.state === 'applied').map(item => item.id);
-    assertSynced(await user.rx.syncManager.pull({ fetchAll: true }));
+    const confirm = await this.#pullUser(user, round);
     // 回执丢了、订单副本却已经拉回来的结算：服务端已经生效，与已生效的一并清掉，不再重提（ADMIN-US-286 AC#9）
     const placed = await this.#placedOrderIds(user);
     const committed = (await store.list()).filter(operation => committedCheckout(operation, placed));
     await settleApplied(store, [...applied, ...committed.map(operation => operation.id)]);
     if (unreachable !== undefined) throw unreachable;
+    confirm?.();
+  }
+
+  /** 用户库只有购物车和订单两个远端实体，一次批读覆盖两者。 */
+  async #pullUser(user: OpenUser, round: SyncRound): Promise<(() => void) | undefined> {
+    // 入口核对身份期间的通知仍在本轮读取之前。以插件真正开始拉取的事件为界。
+    let confirm: (() => void) | undefined;
+    const started = (event: SyncBeginEvent) => {
+      if (event.direction === 'pull') confirm ??= round.beginUserPull();
+    };
+    user.rx.addEventListener(SYNC_BEGIN_EVENT, started);
+    const result = await user.rx.syncManager.pull({ fetchAll: true }).finally(() => {
+      user.rx.removeEventListener(SYNC_BEGIN_EVENT, started);
+    });
+    assertSynced(result);
+    if (result.hasMore) return;
+    return () => {
+      if (!this.#destroyed && this.#user === user) confirm?.();
+    };
   }
 
   /**
@@ -921,9 +1029,9 @@ export class Storefront {
 
   /** 登录之前点过「加入购物车」的那件商品：登录（整页重新载入）之后自动加入（ADMIN-US-285 AC#1）。 */
   async #applyPendingAdd(): Promise<void> {
-    const productId = sessionStorage.getItem(storageKeys.pendingAdd);
+    const productId = sessionStorage.getItem(this.#project.pendingAdd);
     if (!productId || !this.#user) return;
-    sessionStorage.removeItem(storageKeys.pendingAdd);
+    sessionStorage.removeItem(this.#project.pendingAdd);
     await this.addToCart(productId);
   }
 
@@ -932,6 +1040,6 @@ export class Storefront {
     const names = new Map(this.knownNames());
     for (const product of products) names.set(product.id, product.name);
     this.knownNames.set(names);
-    localStorage.setItem(storageKeys.productNames, JSON.stringify(Object.fromEntries(names)));
+    localStorage.setItem(this.#project.productNames, JSON.stringify(Object.fromEntries(names)));
   }
 }

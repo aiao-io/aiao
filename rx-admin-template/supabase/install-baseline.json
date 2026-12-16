@@ -257,6 +257,10 @@
       "executableBy": [],
       "securityDefiner": false
     },
+    "rx_sync_exchange(p_backend_id uuid, p_requests jsonb, p_limit integer)": {
+      "executableBy": ["anon", "authenticated"],
+      "securityDefiner": false
+    },
     "rx_update_timestamp_trigger()": {
       "executableBy": ["admin_collaboration", "anon", "authenticated"],
       "securityDefiner": false
@@ -440,15 +444,18 @@
     },
     "public.CartItem": {
       "table": "public.storefront_cart_items",
-      "bucketColumn": "rx_bucket"
+      "bucketColumn": "rx_bucket",
+      "bucketScope": "user"
     },
     "public.MyOrder": {
       "table": "public.storefront_my_orders",
-      "bucketColumn": "rx_bucket"
+      "bucketColumn": "rx_bucket",
+      "bucketScope": "user"
     },
     "public.PublishedCatalogItem": {
       "table": "public.published_catalog_items",
-      "bucketColumn": "rx_bucket"
+      "bucketColumn": "rx_bucket",
+      "bucketScope": "public"
     }
   },
   "relations": {

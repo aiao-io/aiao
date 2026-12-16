@@ -29,10 +29,12 @@ import { resolveConfiguredFilter } from './pull-repository.js';
 import { assertRemoteBackend } from './remote-backend.js';
 import { AiaoRxSyncBucketProgress } from './scoped-sync.entity.js';
 import {
+  entityBuckets,
   entitySyncInfosOf,
   filterFingerprint,
   type PendingChangeProbe,
   pendingCountAdapterOf,
+  type ScopedEntitySyncInfo,
   type ScopedStatusAdapter,
   scopedStatusAdapterOf
 } from './scoped-sync.js';
@@ -50,7 +52,7 @@ interface PendingRound {
   readonly records: readonly AiaoRxSync[];
   readonly changes: IRepository<typeof AiaoRxChange>;
   /** 远端登记为分区的仓库键 */
-  readonly bucketed: ReadonlySet<string>;
+  readonly bucketed: ReadonlyMap<string, ScopedEntitySyncInfo>;
   /** 调用者此刻可读的分区（去重）；没有分区仓库时为空 */
   readonly buckets: readonly string[];
   /** 当前分支上、属于当前远端的分区进度 */
@@ -120,7 +122,7 @@ async function openRound(
   // 游标属于另一个远端时，拿它去数只会数出一个看似可信的 0。状态查询只读，只比对、不绑定
   const { backendId, records } = await assertRemoteBackend(sm);
   const branchIds = await getAncestorBranchIds(sm, branch.id);
-  const bucketed = scoped ? await bucketedRepositoriesOf(scoped, pullable) : new Set<string>();
+  const bucketed = scoped ? await bucketedRepositoriesOf(scoped, pullable) : new Map<string, ScopedEntitySyncInfo>();
   const buckets = scoped && bucketed.size > 0 ? [...new Set(await scoped.getCallerBuckets())] : [];
   // 只认当前远端的进度：换了远端、旧远端的进度行因为清理被挡还留着时，pull() 认得出它属于别的远端、会从头重拉
   const progresses =
@@ -147,10 +149,10 @@ async function openRound(
 async function bucketedRepositoriesOf(
   scoped: ScopedStatusAdapter,
   pullable: readonly EntityMetadata[]
-): Promise<Set<string>> {
+): Promise<Map<string, ScopedEntitySyncInfo>> {
   const repositories = pullable.map(repositoryOf);
   const infos = await entitySyncInfosOf(scoped, repositories);
-  return new Set(repositories.filter((_, index) => infos[index].bucketed).map(repositoryKey));
+  return new Map(infos.filter(info => info.bucketed).map(info => [repositoryKey(info), info]));
 }
 
 function planRepository(round: PendingRound, metadata: EntityMetadata): Promise<PendingPlan> {
@@ -185,10 +187,13 @@ async function planBucketed(
   repository: RepositoryIdentifier
 ): Promise<PendingPlan> {
   const key = repositoryKey(repository);
+  const scope = round.bucketed.get(repositoryKey(repository))?.bucketScope;
+  const buckets = entityBuckets(round.buckets, scope);
   const fingerprint = filterFingerprint(
-    resolveConfiguredFilter(round.rx, metadata, getSyncType(metadata, round.rx.entitySync))
+    resolveConfiguredFilter(round.rx, metadata, getSyncType(metadata, round.rx.entitySync)),
+    scope
   );
-  const complete = round.buckets
+  const complete = buckets
     .map(bucket =>
       round.progresses.find(
         item =>
@@ -199,7 +204,7 @@ async function planBucketed(
       )
     )
     .filter((item): item is AiaoRxSyncBucketProgress => item?.snapshotComplete === true);
-  const known = round.buckets.length - complete.length;
+  const known = buckets.length - complete.length;
   if (complete.length === 0) return { key, probes: [], known };
 
   const ownIds = await ownRemoteIdsAfter(

@@ -21,6 +21,7 @@ test('main 推送请求增量，手动运行保留全量，gate 按实际模式�
   assert.match(ci, /run_mode: \$\{\{ steps.plan.outputs.run_mode \}\}/);
   assert.match(ci, /echo "run_mode=\$RUN_MODE"/);
   assert.match(ci, /if \[ "\$\{\{ needs.setup.outputs.run_mode \}\}" = "run-many" \]/);
+  assert.match(ci, /ADMIN_E2E_WORKERS: \$\{\{ matrix\.workers \}\}/);
 });
 
 test('只有可验证的成功祖先才能收窄 main，基线与 HEAD 之间的每次改动都计入', t => {
@@ -28,9 +29,9 @@ test('只有可验证的成功祖先才能收窄 main，基线与 HEAD 之间的
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
   git('init', '--quiet');
-  const commit = file => {
+  const commit = (file, content = 'test') => {
     mkdirSync(dirname(join(cwd, file)), { recursive: true });
-    writeFileSync(join(cwd, file), 'test');
+    writeFileSync(join(cwd, file), content);
     git('add', '.');
     git('-c', 'user.name=CI', '-c', 'user.email=ci@example.org', '-c', 'commit.gpgSign=false', 'commit', '-qm', file);
     return git('rev-parse', 'HEAD');
@@ -82,15 +83,31 @@ test('只有可验证的成功祖先才能收窄 main，基线与 HEAD 之间的
   assert.equal(scope(flow, { NX_HEAD: helper, IS_PR: 'true' }).admin, 'all');
   // 英文一组只在管理端产品源码、翻译资源或带文案的公共 UI 包变动时才跑；内核等改动由中文一组验证
   // commit() 之后 HEAD 就是新提交，NX_HEAD 必须与它一致才算可验证的增量
-  const admin = (path, overrides) => {
+  const admin = (path, overrides = {}) => {
     const base = git('rev-parse', 'HEAD');
     return scope(base, { NX_HEAD: commit(path), ...overrides }).admin;
+  };
+  const adminWithContent = (path, content, overrides = {}) => {
+    const base = git('rev-parse', 'HEAD');
+    return scope(base, { NX_HEAD: commit(path, content), ...overrides }).admin;
   };
   assert.equal(admin('packages/rx/src/index.ts'), 'no-en');
   assert.equal(admin('rx-admin-template/requirements/roadmap.md'), 'no-en');
   assert.equal(admin('rx-admin-template/apps/react/src/app/app.tsx'), 'all');
+  assert.equal(admin('rx-admin-template/packages/collaboration/src/client/branch-chip.ts'), 'all');
+  assert.equal(admin('rx-admin-template/packages/collaboration/src/server/engine.ts'), 'no-en');
+  assert.equal(admin('rx-admin-template/packages/collaboration/e2e/shell/plain.spec.ts'), 'no-en');
+  assert.equal(admin('rx-admin-template/packages/collaboration/e2e/fullflow/support.ts'), 'no-en');
+  assert.equal(
+    adminWithContent(
+      'rx-admin-template/packages/collaboration/e2e/shell/bilingual.spec.ts',
+      "import { bilingual } from '../support/i18n.js';\ntest('双语', bilingual, async () => undefined);"
+    ),
+    'all'
+  );
   assert.equal(admin('packages/rx-i18n/src/locales/en.json'), 'all');
   assert.equal(admin('packages/rx-model/src/index.ts'), 'all');
+  assert.equal(admin('packages/rx-admin-react/src/index.ts'), 'all');
   assert.equal(admin('packages/rx/src/other.ts', { REQUESTED_MODE: 'run-many' }), 'all');
   git('switch', '--detach', '--quiet', head);
   assert.equal(mode(newer), 'run-many');

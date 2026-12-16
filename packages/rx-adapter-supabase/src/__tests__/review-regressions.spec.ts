@@ -676,6 +676,7 @@ describe('supabase review regressions', () => {
     // 按下标对答案：少一项、顺序错了，就会把别的实体的分区标记安到这个实体头上，
     // 分区实体被当成不分区，拉取只读未分区日志，静默拉空
     it.each([
+      ['未知分区范围', [info(TODO, false, 'todos'), { ...info(CATALOG, true, null), bucketScope: 'unknown' }]],
       ['不是数组', info(TODO, false, 'todos')],
       ['少一项', [info(TODO, false, 'todos')]],
       ['顺序对不上', [info(CATALOG, true, 'catalog_items'), info(TODO, false, 'todos')]],

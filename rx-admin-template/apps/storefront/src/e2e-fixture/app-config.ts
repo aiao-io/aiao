@@ -30,3 +30,8 @@ export function e2eSyncIntervalSeconds(): number {
  * 开关写了秒数时按它（{@link E2E_SYNC_INTERVAL_KEY}）。其余与正式配置相同；正式产物不含本文件。
  */
 export const appConfig: StorefrontConfig = { ...config, syncIntervalSeconds: e2eSyncIntervalSeconds() };
+
+/** 在测试页的性能时间线上记录同步范围和通知序号。 */
+export function traceSync(event: string, sequence: number): void {
+  performance.mark(`storefront:${event}`, { detail: sequence });
+}

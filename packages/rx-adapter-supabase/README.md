@@ -15,6 +15,12 @@ AiaoRX Supabase 适配器 — 基于 PostgreSQL 的远程同步实现。
 - ✅ **RLS 自检** — 连接时校验目标表是否开启行级安全（可配 `warn` / `throw`）
 - ✅ **瞬时错误重试** — 写入/事务路径对网关超时等瞬时错误自动重试
 
+## 单分区批量读取
+
+当库内所有可拉取实体都登记为同一类单分区时，可在适配器选项指定 `bucketExchange: 'public'` 或 `bucketExchange: 'user'`。公开区只适用于面向所有访客的投影。个人区只适用于可见性由本人分区和 `rx_caller_scopes('read')` 完整表达的实体。具有其他行级可见条件的实体不要启用。数据库的 RLS、列权限和实体登记仍然生效。
+
+服务端按顺序安装 `docker/sql/02-rx-sync-functions.sql`、`04-rx-utils-functions.sql` 和 `production/rx-change-grants.sql`。部署方须在同一事务恢复自定义授权函数。连接时 `rx_server_protocol()` 返回 `bucketExchange: 1` 后，主干无过滤的整仓读取可用 `rx_sync_exchange` 合并首批数据和远端标识。服务端未声明此能力时沿用原有读取。写入、离线冲突裁决和推后对账保持原有顺序。
+
 ## 何时使用
 
 - 需要多端数据同步（Web / 移动端 / 桌面端）

@@ -634,7 +634,15 @@ const NAMING = {
     // 单条实体写入撞上属性唯一约束时，`SqliteRepository` 把原生错误归一成它，`rx-model` 的实体详情据此把冲突落到对应字段上。
     // 与同族的 `AiaoRxCheckViolationError` / `AiaoRxExclusionViolationError` 并列，是写入口的约束错误；
     // 叫 `Commit*` / `WorkingTree*` 等于宣称唯一约束是提交能力的一部分。
-    'AiaoRxUniqueViolationError'
+    'AiaoRxUniqueViolationError',
+    // ADMIN-US-288 主干单分区批读（Storefront 同步优化计划 P5，`bucketExchange`）。同步插件的 `prefetchBuckets`
+    // 一次合并多仓首页的读取请求，Supabase 远端适配器的 `readBucketPages` 用一次 `rx_sync_exchange` 交出各仓首页；
+    // 两者互不依赖，请求、逐仓页（快照 / 增量 / 撤权 / 单仓错误）与「远端身份不匹配」的结果形状只能住在核心——
+    // 各写一份就是两种「同一页」的口径。与同族的 `RemoteMergeOptions` / `RemoteChangeResult` 一样是远端适配器契约，
+    // 第三方远端适配器实现它时必须能命名。它们与工作树、提交能力都无关，叫 `Commit*` / `WorkingTree*` 只会是个谎。
+    'BucketReadPage',
+    'BucketReadRequest',
+    'BucketReadResult'
   ],
   /** 全部包都不许有的新前缀 */
   bannedPrefixes: ['Index', 'Workspace'],

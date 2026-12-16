@@ -4,6 +4,7 @@ import { bilingual } from '../support/i18n.js';
 import type { Account } from '../support/types.js';
 import {
   addToCart,
+  autoSyncEvery,
   cartLine,
   changeProduct,
   checkout,
@@ -62,6 +63,97 @@ const order = (page: Page, number: string) =>
 /** 还没生成订单号的（待提交的）订单。 */
 const queued = (page: Page) =>
   orders(page).filter({ has: page.getByTestId('order-number').getByText(label('orders.numberPending')) });
+
+for (const [role, delay] of [
+  ['shopper', 0],
+  ['editor', 0],
+  ['editor', 60]
+] as const) {
+  test(`同步请求预算 · ${role} 登录、加购、结算（每次 RPC 增加 ${delay} ms）`, async ({ page, request }, testInfo) => {
+    const shop = await openShop(request, 1);
+    const account = role === 'editor' ? shop.fixture.accounts.editor : shop.shoppers[0];
+    const product = await putProduct(request, shop, '预算', 6);
+    if (delay) {
+      await page.route('**/rest/v1/rpc/*', async route => {
+        await new Promise(resolve => setTimeout(resolve, delay));
+        await route.continue();
+      });
+    }
+    await autoSyncEvery(page, 600);
+    await openStorefront(page);
+    await filterCatalog(page, shop);
+    const calls: string[] = [];
+    const unexpected: string[] = [];
+    page.on('framenavigated', frame => {
+      if (frame === page.mainFrame()) calls.length = 0;
+    });
+    page.on('request', req => {
+      if (req.method() !== 'POST' || !req.url().includes('/rest/v1/rpc/')) return;
+      const name = new URL(req.url()).pathname.split('/').at(-1)!;
+      calls.push(name);
+      if (name !== 'rx_sync_exchange') return;
+      const { p_requests } = req.postDataJSON() as { p_requests: { entity: string; bucket: string }[] };
+      for (const { entity, bucket } of p_requests) {
+        const expected = entity === 'PublishedCatalogItem' ? 'public' : `user:${account.id}`;
+        if (bucket !== expected) unexpected.push(entity);
+      }
+    });
+    const completed = () => page.evaluate(() => performance.getEntriesByName('storefront:end').length);
+    await signIn(page, request, account);
+    await filterCatalog(page, shop);
+    await expect.poll(completed, period).toBe(1);
+    await expect.poll(() => calls.includes('rx_pending_change_counts'), period).toBe(true);
+    await page.waitForLoadState('networkidle');
+    const opening = calls.splice(0);
+    await cartWith(page, shop, account, [product]);
+    await expect.poll(completed, period).toBe(2);
+    const adding = calls.splice(0);
+    await checkout(page);
+    await expect(orders(page).getByTestId('order-status')).toHaveText(label('orders.status.pending'), period);
+    await expect(page.getByTestId('cart-line')).toHaveCount(0, period);
+    await expectServerCart(request, account, {});
+    await expect.poll(completed, period).toBe(3);
+    const marks = await page.evaluate(() =>
+      performance
+        .getEntriesByType('mark')
+        .filter(mark => mark.name.startsWith('storefront:'))
+        .map(mark => ({
+          event: mark.name,
+          ms: Math.round(mark.startTime),
+          notification: (mark as PerformanceMark).detail
+        }))
+    );
+    const starts = marks.map(mark => mark.event).filter(event => event.startsWith('storefront:start:'));
+    const submitted = calls.splice(0);
+    await page.reload();
+    await expect(page.getByTestId('account-email')).toContainText(account.email, period);
+    await expect.poll(completed, period).toBe(1);
+    await expect.poll(() => calls.includes('rx_pending_change_counts'), period).toBe(true);
+    await page.waitForLoadState('networkidle');
+    await expect(orders(page).getByTestId('order-status')).toHaveText(label('orders.status.pending'), period);
+    await testInfo.attach('rpc', {
+      body: JSON.stringify({ opening, adding, checkout: submitted, marks, reopen: calls }),
+      contentType: 'application/json'
+    });
+    expect(starts).toEqual([
+      'storefront:start:open:full',
+      'storefront:start:local:cart',
+      'storefront:start:action:full'
+    ]);
+    expect(opening.filter(name => name === 'rx_sync_exchange')).toHaveLength(2);
+    expect([14, 17]).toContain(opening.length);
+    expect(unexpected).toEqual([]);
+    expect(adding.filter(name => name === 'rx_mutations')).toHaveLength(1);
+    expect(adding).toHaveLength(7);
+    expect(submitted).toHaveLength(5);
+    expect(submitted.filter(name => name === 'rx_sync_exchange')).toHaveLength(2);
+    expect(submitted.filter(name => name === 'storefront_place_order')).toHaveLength(1);
+    expect(submitted).not.toContain('rx_mutations');
+    expect(calls).not.toContain('rx_pull_bucket_snapshot');
+    expect(calls).not.toContain('storefront_place_order');
+    expect(calls).not.toContain('storefront_cart_key');
+  });
+}
 
 test(
   '把甲改成 2 件随即结算：生成一张待处理的订单（服务端给的订单号、当时的品名与单价、合计相符），购物车清掉，没有被拒的提示（AC#1）',
@@ -469,7 +561,12 @@ test('结算的请求在服务端提交之后丢了响应：页面重试同一�
     if (calls === 1) await route.abort('connectionreset');
     else await route.continue();
   };
-  for (const pull of ['rx_pull_bucket_changes', 'rx_pull_bucket_snapshot', 'rx_bucket_snapshot_point'])
+  for (const pull of [
+    'rx_sync_exchange',
+    'rx_pull_bucket_changes',
+    'rx_pull_bucket_snapshot',
+    'rx_bucket_snapshot_point'
+  ])
     await page.route(`**/rest/v1/rpc/${pull}`, holdPull);
   await checkout(page);
   await expect.poll(async () => (await serverOrders(request, shopper)).length, period).toBe(1);

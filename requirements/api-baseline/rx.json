@@ -154,6 +154,18 @@
         "kind": "type"
       },
       {
+        "name": "BucketReadPage",
+        "kind": "type"
+      },
+      {
+        "name": "BucketReadRequest",
+        "kind": "type"
+      },
+      {
+        "name": "BucketReadResult",
+        "kind": "type"
+      },
+      {
         "name": "buildOfflineWriteRepositoryRules",
         "kind": "value"
       },

@@ -23,6 +23,7 @@ import { resolveConfiguredFilter } from './pull-repository.js';
 import { assertRemoteBackend } from './remote-backend.js';
 import { AiaoRxSyncBucketProgress } from './scoped-sync.entity.js';
 import {
+  entityBuckets,
   filterFingerprint,
   type PendingChangeProbe,
   pendingCountAdapterOf,
@@ -141,7 +142,8 @@ export async function checkRepositoryUpdates(
   const { backendId } = await assertRemoteBackend(sm);
 
   const scopedRemote = scopedStatusAdapterOf(remoteAdapter);
-  if (scopedRemote && (await scopedRemote.getEntitySyncInfo(namespace, entity)).bucketed) {
+  const info = await scopedRemote?.getEntitySyncInfo(namespace, entity);
+  if (scopedRemote && info?.bucketed) {
     const progressRepository = localAdapter.getRepository(AiaoRxSyncBucketProgress);
     // 只认当前远端的进度：换了远端、旧远端的进度行因为清理被挡（AiaoRxBucketCleanupBlockedError）还留着时，
     // pull() 认得出它属于别的远端、会从头重拉，这里拿它的游标去比就会报成「已全部同步」或幻影待拉
@@ -160,7 +162,7 @@ export async function checkRepositoryUpdates(
     const getCallerBuckets = scopedRemote.getCallerBuckets.bind(scopedRemote);
     const getBucketSnapshotPoint = scopedRemote.getBucketSnapshotPoint.bind(scopedRemote);
     const getBucketChangeCount = scopedRemote.getBucketChangeCount.bind(scopedRemote);
-    const buckets = [...new Set(await getCallerBuckets())];
+    const buckets = entityBuckets(await getCallerBuckets(), info.bucketScope);
     // 水位与拉取同口径：拉取只拉当前分支及其祖先，别的分支写进同一个 bucket 不算待拉
     const ancestorBranchIds = await getAncestorBranchIds(sm, branchId);
     // 本库推上去的远端 id 在问远端之前读：之后才落库的那几条只会让这一次多数，不会数成负的
@@ -182,7 +184,10 @@ export async function checkRepositoryUpdates(
       return total - own;
     };
     // 进度按同步规则指纹分开记：规则改过、旧指纹的进度还没清（某个区拉失败时会留下）时，只看 pull() 会用的那一份
-    const fingerprint = filterFingerprint(resolveConfiguredFilter(rx, metadata, getSyncType(metadata, rx.entitySync)));
+    const fingerprint = filterFingerprint(
+      resolveConfiguredFilter(rx, metadata, getSyncType(metadata, rx.entitySync)),
+      info.bucketScope
+    );
     let pendingCount = 0;
     let latestChangeId = 0;
     let localCursor: number | null = null;

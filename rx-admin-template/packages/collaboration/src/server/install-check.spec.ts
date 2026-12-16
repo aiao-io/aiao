@@ -36,6 +36,16 @@ describe('安装集核对：同步登记与种子数据（AC#2）', () => {
     ]);
   });
 
+  it('登记的分区范围不一致时同时指出实际与预期范围', () => {
+    const registration = product['public.CartItem'];
+    const scoped = (bucketScope: string) => snapshot({ 'public.CartItem': { ...registration, bucketScope } });
+    expect(compareInstallSet(scoped('user'), scoped('public'), [])).toEqual([
+      expect.stringContaining(
+        'scope public instead of table public.storefront_cart_items, bucket column rx_bucket, scope user'
+      )
+    ]);
+  });
+
   it('安装集的登记缺了或改了表与分区列：逐个指出', () => {
     const actual = snapshot({ 'public.CartItem': { table: 'public.storefront_cart_items', bucketColumn: null } });
     expect(compareInstallSet(snapshot(product), actual, [])).toEqual([

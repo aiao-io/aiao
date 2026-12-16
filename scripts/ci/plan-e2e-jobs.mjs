@@ -87,8 +87,8 @@ const ADMIN_FULLFLOW_SHARDS = Object.fromEntries(
   ADMIN_FULLSTACK_FRAMEWORKS.map(framework => [`fullflow-${framework}`, 1])
 );
 
-/** 一个 Playwright 项目按 `total` 片排成的分片 job。 */
-const adminShards = (playwrightProject, total) =>
+/** 中文管理端的商品和网关用例、用户端与全流程都要独占部署工作台。只有三端英文项目可以按文件并行。 */
+const adminShards = (playwrightProject, total, workers = 1) =>
   Array.from({ length: total }, (_, offset) => ({
     key: `admin-fullstack-${playwrightProject}-${offset + 1}`,
     label: `admin ${playwrightProject} ${offset + 1}/${total}`,
@@ -96,17 +96,17 @@ const adminShards = (playwrightProject, total) =>
     target: 'e2e',
     supabase: false,
     playwrightProject,
+    workers,
     shard: `${offset + 1}/${total}`
   }));
 
 const adminFullstackJobs = scope => {
   const english = scope !== 'no-en';
   return [
-    ...(scope === 'storefront' ? [] : ADMIN_FULLSTACK_FRAMEWORKS).flatMap(framework =>
-      [framework, ...(english ? [`${framework}-en`] : [])].flatMap(playwrightProject =>
-        adminShards(playwrightProject, playwrightProject.endsWith('-en') ? ADMIN_EN_SHARDS : ADMIN_ZH_SHARDS)
-      )
-    ),
+    ...(scope === 'storefront' ? [] : ADMIN_FULLSTACK_FRAMEWORKS).flatMap(framework => [
+      ...adminShards(framework, ADMIN_ZH_SHARDS),
+      ...(english ? adminShards(`${framework}-en`, ADMIN_EN_SHARDS, 2) : [])
+    ]),
     ...Object.entries(ADMIN_STOREFRONT_SHARDS)
       .filter(([playwrightProject]) => english || !playwrightProject.endsWith('-en'))
       .flatMap(([playwrightProject, total]) => adminShards(playwrightProject, total)),

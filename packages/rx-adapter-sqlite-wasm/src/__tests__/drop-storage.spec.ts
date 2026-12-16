@@ -8,7 +8,7 @@
 import { AiaoRx, SyncType } from '@aiao/rx';
 import sqliteWasmAsyncUrl from '@subframe7536/sqlite-wasm/wasm-async?url&inline';
 import sqliteWasmUrl from '@subframe7536/sqlite-wasm/wasm?url&inline';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AiaoRxAdapterSqlite } from '../AiaoRxAdapterSqlite.js';
 
@@ -87,6 +87,25 @@ describe('AiaoRxAdapterSqlite.dropStorage（sqlite-wasm）', () => {
 
     await expect(adapter.dropStorage()).rejects.toThrow(/还连着/);
     expect(await idbNames()).toContain(`${database.config.dbName}.sqlite.db`);
+  });
+
+  it('另一个连接还开着时不发起删除，断开之后可以重试', async () => {
+    const { database } = await createDatabase('idb');
+    const deleter = new AiaoRxAdapterSqlite(database, { vfs: 'idb' });
+    const name = `${database.config.dbName}.sqlite.db`;
+    const requestDelete = vi.spyOn(indexedDB, 'deleteDatabase');
+
+    try {
+      await expect(deleter.dropStorage()).rejects.toThrow(/仍被占用/);
+      expect(requestDelete).not.toHaveBeenCalled();
+
+      await database.disconnectAll();
+      expect(await idbNames()).toContain(name);
+      await deleter.dropStorage();
+      expect(await idbNames()).not.toContain(name);
+    } finally {
+      requestDelete.mockRestore();
+    }
   });
 
   it('内存：断开即无，什么都不做；库已删过再删也什么都不做', async () => {

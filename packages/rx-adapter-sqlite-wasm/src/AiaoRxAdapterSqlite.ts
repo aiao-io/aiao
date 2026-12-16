@@ -1,9 +1,10 @@
-import { AiaoRxBackupError, type AiaoRx } from '@aiao/rx';
+import { AiaoRxBackupError, hasAiaoRxBackupWebLocks, tryAcquireAiaoRxBackupLock, type AiaoRx } from '@aiao/rx';
 import {
   AiaoRxAdapterSqliteBase,
   AiaoRxAdapterSqliteError,
   deleteIndexedDatabase,
   removeOpfsFiles,
+  sqliteStorageLockName,
   type SqliteBackupStorage,
   type SqliteClientLike
 } from '@aiao/rx-adapter-sqlite-core';
@@ -53,12 +54,22 @@ export class AiaoRxAdapterSqlite extends AiaoRxAdapterSqliteBase {
    * 位置与连接时同一套推导（库文件 `<库名>.sqlite`）：`idb` / `idb-memory` 是独立的 IndexedDB 库
    * `<库名>.sqlite.db`，`opfs` 是 OPFS 根目录下的库文件与 `-journal` / `-wal`；`memory` 断开即无。
    * `fs-handle` 的根目录由调用方给，不知道删哪里。
+   * 连接持有共享存储锁时，先拿独占锁再删库，避免 IndexedDB 的删除请求被挡住后仍留在队列中。
    */
   override async dropStorage(): Promise<void> {
     this.assertDisconnectedForDrop();
     const drop = this.#storageDrop();
     if (!drop) throw new AiaoRxAdapterSqliteError(`dropStorage: vfs ${this.options.vfs} 不支持删除存储`);
-    await drop();
+    const storage = this.backupStorage();
+    if (storage.kind !== 'persistent' || !hasAiaoRxBackupWebLocks()) return drop();
+
+    const lock = await tryAcquireAiaoRxBackupLock(sqliteStorageLockName(storage.storageKey), 'exclusive');
+    if (!lock) throw new AiaoRxAdapterSqliteError(`dropStorage: SQLite 存储 "${storage.storageKey}" 仍被占用`);
+    try {
+      await drop();
+    } finally {
+      await lock.release();
+    }
   }
 
   /**

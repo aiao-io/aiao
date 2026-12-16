@@ -5,3 +5,6 @@ export type { StorefrontConfig, StorefrontLocaleConfig } from './app-config.type
 
 /** 用户端的应用配置：构建与浏览器运行时共用。 */
 export const appConfig: StorefrontConfig = config;
+
+/** 仅在全栈用例构建中记录同步时机。 */
+export const traceSync = undefined;

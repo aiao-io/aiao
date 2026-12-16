@@ -2,6 +2,7 @@ import {
   AiaoRx,
   cloneEntityClasses,
   RX_ANONYMOUS_SUBJECT,
+  sha256Hex,
   SyncType,
   type AiaoRxIdentity,
   type EntitySyncOverride,
@@ -13,7 +14,7 @@ import type { SupabaseSession } from '@aiao/rx-adapter-supabase/session';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
 import { CartItem, CartKey, MyOrder, PendingOperation, PublishedCatalogItem } from '../model/entities';
-import type { PublicConfig } from './public-config';
+import { supabaseScope, type PublicConfig } from './public-config';
 
 /** 本地适配器：sqlite-wasm 主线程 + IndexedDB，与管理端的工作台副本相同。 */
 export const LOCAL_ADAPTER = 'sqlite-wasm';
@@ -30,12 +31,16 @@ const synced = (entity: EntityType): EntitySyncOverride => ({ entity, sync: { ty
 /** 只在本机的实体：显式写只存本地（继承库级的 None + 两端会被判成全量同步）。 */
 const localOnly = (entity: EntityType): EntitySyncOverride => ({ entity, sync: { type: SyncType.None, local } });
 
-/**
- * Supabase 项目在身份里的 `scope`：项目 URL 的 origin，与适配器的 `callerIdentity()` 同口径。
- *
- * @param config - 公开配置
- */
-export const supabaseScope = (config: PublicConfig): string => new URL(config.supabaseUrl).origin;
+const visitorIdentity = (config: PublicConfig): AiaoRxIdentity => ({
+  scope: supabaseScope(config),
+  subject: RX_ANONYMOUS_SUBJECT
+});
+
+/** 按配置库名和项目 origin 分配固定长度的本机库名，满足 SQLite IndexedDB 的字节上限。 */
+export function visitorDatabaseName(baseName: string, config: PublicConfig): string {
+  const key = new TextEncoder().encode(JSON.stringify([baseName, supabaseScope(config)]));
+  return `storefront-visitor-${sha256Hex(key).slice(0, 20)}`;
+}
 
 /** sqlite-wasm 的 wasm 地址：构建把它拷到站点下的 `sqlite-wasm/`（project.json 的 assets），按页面的 base 解析。 */
 const wasmUrl = (): string => new URL('sqlite-wasm/wa-sqlite-async.wasm', document.baseURI).href;
@@ -44,19 +49,26 @@ function withLocalAdapter(rx: AiaoRx): AiaoRx {
   return rx.adapter(LOCAL_ADAPTER, db => new AiaoRxAdapterSqlite(db, { vfs: 'idb', wasmUrl: wasmUrl() }));
 }
 
-function withRemoteAdapter(rx: AiaoRx, client: () => Promise<SessionClient>): AiaoRx {
-  return rx.adapter(REMOTE_ADAPTER, async db => new AiaoRxAdapterSupabase(db, { client: await client() }));
+function withRemoteAdapter(
+  rx: AiaoRx,
+  client: () => Promise<SessionClient>,
+  bucketExchange: 'public' | 'user'
+): AiaoRx {
+  return rx.adapter(
+    REMOTE_ADAPTER,
+    async db => new AiaoRxAdapterSupabase(db, { client: await client(), bucketExchange })
+  );
 }
 
 /**
- * 访客库（ADMIN-US-283）：不绑定账号的只读本机库，库名固定，只登记公开商品这一个只读实体，经 `public` 分区同步。
+ * 访客库（ADMIN-US-283）：不绑定账号的只读本机库，只登记公开商品这一个只读实体，经 `public` 分区同步。
  *
  * @remarks
  * 访客与登录的用户看到的公开商品都来自这个库。它用一个没有会话的 Supabase 客户端（访客会话层的客户端，公开配置里的地址与公开密钥），
  * 身份是匿名主体（`anon`），不保存也不刷新令牌；登录与否都不会让它换身份。访客加入不了私有频道，没有实时通知，靠自动同步的时机拉取。
  * 尚未连接：调用方先连本地适配器（离线可看），远端在自动同步时再连。
  *
- * @param name - 库名（`app.config.json` 的 `visitorDbName`）
+ * @param name - 这个项目的本机库名
  * @param config - 公开配置
  * @param anonClient - 取没有会话的客户端（只在连远端时调用）
  * @returns 尚未连接的访客库
@@ -66,16 +78,15 @@ export function createVisitorDatabase(
   config: PublicConfig,
   anonClient: () => Promise<SessionClient>
 ): AiaoRx {
-  const identity: AiaoRxIdentity = { scope: supabaseScope(config), subject: RX_ANONYMOUS_SUBJECT };
   const rx = new AiaoRx({
     dbName: name,
-    identity,
+    identity: visitorIdentity(config),
     entities: [PublishedCatalogItem],
     sync: { type: SyncType.None, local, remote },
     syncOverrides: [synced(PublishedCatalogItem)]
   });
   rx.use(aiaoRxPluginHistory).use(aiaoRxPluginSync);
-  return withRemoteAdapter(withLocalAdapter(rx), anonClient);
+  return withRemoteAdapter(withLocalAdapter(rx), anonClient, 'public');
 }
 
 /** 用户库登记的实体（每个实例一份克隆：同一个实体类不能注册到两个 AiaoRx 实例，退出时删库要另建一个实例）。 */
@@ -127,7 +138,7 @@ export function createUserDatabase(
     syncOverrides: [synced(cart), synced(orders), localOnly(operations), localOnly(keys)]
   });
   rx.use(aiaoRxPluginHistory).use(aiaoRxPluginSync);
-  return { rx: withRemoteAdapter(withLocalAdapter(rx), client), entities };
+  return { rx: withRemoteAdapter(withLocalAdapter(rx), client, 'user'), entities };
 }
 
 /** 能删存储的本地适配器（平台 `AiaoRxAdapterLocalBase.dropStorage()`）。 */

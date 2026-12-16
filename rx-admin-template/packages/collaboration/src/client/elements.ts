@@ -639,7 +639,9 @@ export function workbenchToasts() {
   close.append(dismiss);
   item.append(
     icon('circle-check', 'mt-0.5 hidden size-5 text-success group-data-[type=success]/toast:block'),
+    icon('info', 'mt-0.5 hidden size-5 text-info group-data-[type=info]/toast:block'),
     icon('triangle-alert', 'mt-0.5 hidden size-5 text-warning group-data-[type=warning]/toast:block'),
+    icon('circle-alert', 'mt-0.5 hidden size-5 text-error group-data-[type=error]/toast:block'),
     uiPart('ui-toast-title', 'min-w-0 flex-1 break-words leading-6'),
     close
   );

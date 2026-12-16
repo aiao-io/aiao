@@ -26,6 +26,7 @@ import {
   shellCached,
   signIn,
   storefrontAccount,
+  syncRoundSettled,
   tokenOf,
   type Shop
 } from './support.js';
@@ -166,10 +167,19 @@ test('实时通知：第二台设备的定时调成 10 分钟，第一台加入�
     await expect(cartLine(other, first)).toBeVisible(period);
     // 等打开时的那一轮与订阅频道时可能补的一轮都结束：此后第二台设备只有实时通知会触发同步
     await other.waitForTimeout(5_000);
+    const reads: string[][] = [];
+    other.on('request', req => {
+      if (req.method() !== 'POST' || !req.url().endsWith('/rpc/rx_sync_exchange')) return;
+      const { p_requests } = req.postDataJSON() as { p_requests: { entity: string }[] };
+      reads.push(p_requests.map(item => item.entity).sort());
+    });
     await addToCart(page, second);
     await setQuantity(page, first, 5);
     await expect(cartLine(other, second)).toBeVisible(realtime);
     await expect(cartLine(other, first).getByTestId('cart-quantity')).toHaveValue('5', realtime);
+    await syncRoundSettled(other);
+    expect(reads.length).toBeGreaterThan(0);
+    for (const read of reads) expect(read).toEqual(['CartItem', 'MyOrder']);
   } finally {
     await context.close();
   }

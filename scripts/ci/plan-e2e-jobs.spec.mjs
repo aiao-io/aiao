@@ -212,6 +212,16 @@ test('管理台全栈为三端中英文、用户端与三端各配用户端的�
   assert.equal(include.filter(job => job.projects === 'solo-e2e').length, 1);
 });
 
+test('接管部署工作台的项目每片只用一个 worker，仅三端英文项目并行', () => {
+  const parallel = new Set(['react-en', 'angular-en', 'vue-en']);
+  for (const adminScope of ['all', 'no-en', 'storefront']) {
+    const { include } = plan(['rx-admin-template-fullstack-e2e'], [], { adminScope });
+    for (const job of include) {
+      assert.equal(job.workers, parallel.has(job.playwrightProject) ? 2 : 1, `${adminScope} ${job.label}`);
+    }
+  }
+});
+
 test('仅用户端受影响时仍排齐中英文五片和三端全流程，其他 E2E 照常跑', () => {
   const args = ['--local=rx-admin-template-fullstack-e2e,solo-e2e', '--remote=', '--desktop=false'];
   const result = runCli(...args, '--admin-scope=storefront');

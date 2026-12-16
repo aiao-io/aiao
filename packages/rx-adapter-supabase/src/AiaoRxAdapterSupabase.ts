@@ -13,6 +13,8 @@ import type {
   AiaoRxGrant,
   AiaoRxIdentity,
   AiaoRxMutationsMap,
+  BucketReadRequest,
+  BucketReadResult,
   EntityType,
   IAiaoRxAdapter,
   IAiaoRxChange,
@@ -43,6 +45,7 @@ import {
   build_upsert_params,
   group_by_type
 } from './AiaoRxAdapterSupabase.utils.js';
+import { parseBucketExchange } from './bucket-exchange.js';
 import { resolveEntityScope, type EntityScope } from './entity_scope.js';
 import { SupabaseConfigError, SupabaseDataError, SupabaseUnsupportedPropertyTypeError } from './errors.js';
 import {
@@ -122,14 +125,15 @@ const isGrantRow = (row: unknown): row is AiaoRxGrant => {
 
 /** `rx_entity_sync_info()` 的答案：字符串的命名空间与实体名，字符串或 `null` 的表名，布尔的分区标记 */
 const isEntitySyncInfo = (value: unknown): value is SupabaseEntitySyncInfo => {
-  const { namespace, entity, tableName, bucketed } = (value ?? {}) as Partial<
+  const { namespace, entity, tableName, bucketed, bucketScope } = (value ?? {}) as Partial<
     Record<keyof SupabaseEntitySyncInfo, unknown>
   >;
   return (
     typeof namespace === 'string' &&
     typeof entity === 'string' &&
     (typeof tableName === 'string' || tableName === null) &&
-    typeof bucketed === 'boolean'
+    typeof bucketed === 'boolean' &&
+    (bucketScope === undefined || (bucketed && (bucketScope === 'public' || bucketScope === 'user')))
   );
 };
 
@@ -193,6 +197,7 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
   #authStateSubscription: { unsubscribe: () => void } | null = null;
   /** 服务端协议探针已得到确定答复（新服务端，或新旧函数都不在）；探针失败时保持 `false`，下一次连接再问 */
   #serverProtocolChecked = false;
+  #bucketExchange = false;
   #rlsCheckDone = false;
   #databaseVersion: string | null = null;
   #supabaseScope: string | null = null;
@@ -208,6 +213,11 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
 
   get client(): SupabaseClient {
     return this.#client;
+  }
+
+  /** 当前连接已协商的单分区批读范围。 */
+  get bucketExchangeScope(): 'public' | 'user' | undefined {
+    return this.#bucketExchange ? this.options.bucketExchange : undefined;
   }
 
   constructor(
@@ -571,6 +581,26 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
     }
     this.#followRealtimeBuckets(data);
     return data;
+  }
+
+  /** 主干批读。服务端以调用者身份验证分区，完整授权集合仍用于维护实时订阅。 */
+  async readBucketPages(
+    backendId: string,
+    requests: readonly BucketReadRequest[],
+    limit: number
+  ): Promise<BucketReadResult> {
+    this.#assertSyncsEntities('readBucketPages');
+    if (!this.bucketExchangeScope) throw new SupabaseConfigError('Bucket exchange not enabled');
+    const { data, error, status } = await this.#client.rpc('rx_sync_exchange', {
+      p_backend_id: backendId,
+      p_requests: requests,
+      p_limit: limit
+    });
+    assert_postgrest_ok(this.rx.reachability, { error, status }, 'Failed to read bucket pages');
+    const { subject } = await this.callerIdentity();
+    const result = parseBucketExchange(data, backendId, subject, requests, limit);
+    if (!result.mismatch) this.#followRealtimeBuckets(result.buckets);
+    return result;
   }
 
   /**
@@ -1515,7 +1545,7 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
    *   其余错误与请求本身失败（离线、超时）是 `unreachable`，说明不了函数在不在
    */
   async #probeRpc(name: string): Promise<'present' | 'missing' | 'unreachable'> {
-    let response: { error: { code?: string } | null } | null | undefined;
+    let response: { data?: unknown; error: { code?: string } | null } | null | undefined;
     try {
       response = await this.#client.rpc(name);
     } catch {
@@ -1523,7 +1553,18 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
       return 'unreachable';
     }
     if (!response) return 'unreachable';
-    if (!response.error) return 'present';
+    if (!response.error) {
+      const info = response.data;
+      this.#bucketExchange =
+        name === 'rx_server_protocol' &&
+        typeof info === 'object' &&
+        info !== null &&
+        'protocol' in info &&
+        info.protocol === 1 &&
+        'bucketExchange' in info &&
+        info.bucketExchange === 1;
+      return 'present';
+    }
     return response.error.code === 'PGRST202' ? 'missing' : 'unreachable';
   }
 

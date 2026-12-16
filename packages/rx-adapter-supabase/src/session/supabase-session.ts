@@ -126,6 +126,7 @@ export class SupabaseSession {
   #started: Promise<SupabaseSessionSnapshot> | undefined;
   /** 确认的代：每次开始一次确认或退出都加一，晚到的旧确认据此丢弃 */
   #epoch = 0;
+  #confirming?: { token: string; outcome: Promise<AcceptOutcome> };
   #disposed = false;
 
   /** 身份的 `scope`：项目 URL 的 origin */
@@ -374,6 +375,19 @@ export class SupabaseSession {
 
   /** 确认一份会话：在线经 Auth `getUser` 确认并记下身份；离线或连不上 Auth 沿用本机记录；Auth 拒绝即退出。 */
   async #accept(session: Session | null): Promise<AcceptOutcome> {
+    if (session && this.#confirming?.token === session.access_token) return this.#confirming.outcome;
+    this.#confirming = undefined;
+    if (!session || !this.#isOnline()) return this.#confirm(session);
+    const current = { token: session.access_token, outcome: this.#confirm(session) };
+    this.#confirming = current;
+    try {
+      return await current.outcome;
+    } finally {
+      if (this.#confirming === current) this.#confirming = undefined;
+    }
+  }
+
+  async #confirm(session: Session | null): Promise<AcceptOutcome> {
     const epoch = ++this.#epoch;
     if (!session) {
       this.#signedOut();
@@ -428,6 +442,7 @@ export class SupabaseSession {
 
   /** 没有登录身份了：让在途的确认作废，清掉本机身份，回到访客或未登录。 */
   #signedOut(): void {
+    this.#confirming = undefined;
     this.#epoch++;
     clearSessionRecord(this.#storage, this.#recordKey);
     this.#set(this.#guestState(this.#isOnline()));

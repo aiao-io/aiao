@@ -304,6 +304,39 @@ describe('SyncManager 对协作模块的编排契约', () => {
     expect(doubles.delegates.getAllRepositorySyncStatus).toHaveBeenCalledTimes(3);
   });
 
+  it('首次订阅遇到正在拉取的快照，结算后才按最新游标统计，不发布旧的待拉数', async () => {
+    const { manager, history } = createHarness();
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    doubles.delegates.pull.mockImplementationOnce(async () => {
+      entered.resolve();
+      await gate.promise;
+      return createPullResult(0);
+    });
+    doubles.delegates.getAllRepositorySyncStatus.mockResolvedValue([{ enabled: true, pullableCount: 0 }]);
+    const pulling = manager.pull({ fetchAll: true });
+    await entered.promise;
+    const refresh = manager.refreshPullableCount();
+    await Promise.resolve();
+    const before = history.reconcilePullableCount.mock.calls.length;
+    gate.resolve();
+    await Promise.all([pulling, refresh]);
+    expect(before).toBe(0);
+    expect(history.reconcilePullableCount).toHaveBeenCalledOnce();
+  });
+
+  it('分区授权只在本次同步入口共享，下一轮重新读取', async () => {
+    const { manager } = createHarness();
+    const remote = { getCallerBuckets: vi.fn(async () => ['public']) };
+    doubles.delegates.pull.mockImplementation(async () => {
+      await Promise.all([manager.readableBuckets(remote), manager.readableBuckets(remote)]);
+      return createPullResult(0);
+    });
+    await manager.pull();
+    await manager.pull();
+    expect(remote.getCallerBuckets).toHaveBeenCalledTimes(2);
+  });
+
   it('wraps pull in the syncing guard and settles pull state', async () => {
     const { manager, history } = createHarness();
     const changed = createPullResult(2);

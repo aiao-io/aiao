@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import { distinctUntilChanged, firstValueFrom, map, skip } from 'rxjs';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { teamAccessScope, type Command, type Identity } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
@@ -606,9 +606,7 @@ describe('购物车已到行数上限，一轮拉取购物车的途中又加入�
 /**
  * ADMIN-US-288 的请求预算：用户端只改了购物车时，那一轮只同步购物车（`apps/storefront/src/app/storefront.ts` 的 `#cartRound`），
  * 先拉取购物车、再推送、再拉一次购物车对账。这里照这个次序在平台真实的日志同步上数经网关调用的函数，固定为回归基线。
- * - 普通用户能读公开与个人两个分区，有一个可读工作台的成员多一个工作台分区；拉取按分区逐个遍历，所以成员每次拉取多一次空查。
- * - 远端身份（`rx_backend_id`）在每次往返落库的前后各核对一次，推后对账取回本机刚推上去的那条变更时再核对一次。
- * - 平台按实体限定分区、合并元数据往返之后（Supabase 第二轮标准化讨论稿第 5 节的建议 2、3），这些数会变小，届时同步改这里。
+ * - 购物车只在本人分区中，空查次数不随工作台个数变化。三个入口各核对一次身份，写回执前再复核一次。
  */
 describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）', () => {
   const devices: StorefrontDevice[] = [];
@@ -631,13 +629,13 @@ describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8�
   /**
    * 一台设备同步过一轮之后（快照已经拉完）再加入一件商品，数这一轮。
    *
-   * @param member - 另有一个可读工作台（工作台的编辑者）
+   * @param workbenches - 另有几个可读工作台
    */
-  async function addOneAfterSynced(member: boolean): Promise<Record<string, number>> {
-    const shopper = person(member ? 'budget-member' : 'budget-shopper');
+  async function addOneAfterSynced(workbenches: number): Promise<Record<string, number>> {
+    const shopper = person(`budget-shopper-${workbenches}`);
     await registerUsers(db, [shopper]);
-    if (member) {
-      const admin = person('budget-admin');
+    for (let index = 0; index < workbenches; index++) {
+      const admin = person(`budget-admin-${workbenches}-${index}`);
       await registerUsers(db, [admin]);
       await workbenchWithEditor(admin, shopper);
     }
@@ -645,29 +643,78 @@ describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8�
     const calls: string[] = [];
     const device = await openStorefrontDevice({ id: shopper.id, pool: db.pool, calls });
     devices.push(device);
+    const refresh = vi.spyOn(device.rx.syncManager, 'refreshPullableCount');
     await device.rx.connect('supabase');
     await edit(device, shopper, cartRowId(key, products.lamp), products.lamp, 1);
     await cartRound(device, calls);
+    // 首次订阅的所有频道只触发一次重算，等它结束再计量下一轮。
+    await Promise.all(refresh.mock.results.map(result => result.value));
+    expect(refresh).toHaveBeenCalledOnce();
     await edit(device, shopper, cartRowId(key, products.bulb), products.bulb, 1);
     return cartRound(device, calls);
   }
 
-  it('普通用户（公开与个人两个分区）：共 16 次，只有一次写入', async () => {
-    expect(await addOneAfterSynced(false)).toEqual({
-      rx_backend_id: 7,
-      rx_entity_sync_info: 2,
-      rx_caller_buckets: 2,
-      rx_pull_bucket_changes: 4,
-      rx_mutations: 1
-    });
+  it('游标不变时仍按读取授权清理，恢复后从快照重建', async () => {
+    const shopper = person('exchange-permissions');
+    await registerUsers(db, [shopper]);
+    const key = await keyOf(shopper);
+    await push(shopper, { inserts: [{ id: cartRowId(key, products.lamp), productId: products.lamp, quantity: 3 }] });
+    const device = await openStorefrontDevice({ id: shopper.id, pool: db.pool });
+    devices.push(device);
+    await device.rx.connect('supabase');
+    for (const verified of [true, false, true]) {
+      await registerUsers(db, [{ ...shopper, verified }]);
+      const result = await device.rx.syncManager.pull({ fetchAll: true });
+      expect(result.failures).toEqual([]);
+      expect(await quantities(device)).toEqual(verified ? { [products.lamp]: 3 } : {});
+    }
   });
 
-  it('有一个可读工作台的成员（多一个工作台分区）：共 18 次，两次拉取各多一次空查', async () => {
-    expect(await addOneAfterSynced(true)).toEqual({
-      rx_backend_id: 7,
-      rx_entity_sync_info: 2,
-      rx_caller_buckets: 2,
-      rx_pull_bucket_changes: 6,
+  it('批读首页保留快照与增量的分页进度，续页不会跨过并发写入', async () => {
+    const shopper = person('exchange-pages');
+    await registerUsers(db, [shopper]);
+    const key = await keyOf(shopper);
+    const inserts = [products.lamp, products.bulb].map(productId => ({
+      id: cartRowId(key, productId),
+      productId,
+      quantity: 1
+    }));
+    await push(shopper, { inserts });
+    const device = await openStorefrontDevice({ id: shopper.id, pool: db.pool });
+    devices.push(device);
+    await device.rx.connect('supabase');
+    const pull = (fetchAll: boolean) =>
+      device.rx.syncManager.pullRepository('public', 'CartItem', { limit: 1, fetchAll });
+    expect(await pull(false)).toMatchObject({ hasMore: true, failures: [] });
+    expect(Object.keys(await quantities(device))).toHaveLength(1);
+    await push(shopper, { updates: [{ id: inserts[0].id, quantity: 2 }] });
+    expect(await pull(true)).toMatchObject({ hasMore: false, failures: [] });
+    expect(await quantities(device)).toEqual({ [products.lamp]: 2, [products.bulb]: 1 });
+    await push(shopper, { updates: inserts.map(({ id }) => ({ id, quantity: 3 })) });
+    expect(await pull(false)).toMatchObject({ hasMore: true, failures: [] });
+    expect(await pull(false)).toMatchObject({ hasMore: false, failures: [] });
+    expect(await quantities(device)).toEqual({ [products.lamp]: 3, [products.bulb]: 3 });
+  });
+
+  it('拒绝指定别人的个人区，远端身份变化时不返回分区与数据', async () => {
+    const shopper = person('exchange-guard');
+    await registerUsers(db, [shopper]);
+    const params = JSON.stringify([
+      { namespace: 'public', entity: 'CartItem', bucket: `user:${randomUUID()}`, cursor: 0 }
+    ]);
+    expect(await as(shopper, 'SELECT public.rx_sync_exchange(public.rx_backend_id(), $1, 10)', [params])).toMatchObject(
+      { code: '22023' }
+    );
+    const backend = rows(await as(shopper, 'SELECT public.rx_backend_id() AS id'))[0]['id'];
+    expect(
+      rows(await as(shopper, 'SELECT public.rx_sync_exchange($1, $2, 10) AS response', [randomUUID(), params]))
+    ).toEqual([{ response: { backendId: backend } }]);
+  });
+
+  it.each([0, 1, 3])('有 %i 个可读工作台的账号只拉本人分区，共 7 次，只有一次写入', async workbenches => {
+    expect(await addOneAfterSynced(workbenches)).toEqual({
+      rx_backend_id: 4,
+      rx_sync_exchange: 2,
       rx_mutations: 1
     });
   });

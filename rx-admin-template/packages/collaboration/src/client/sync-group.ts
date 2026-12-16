@@ -11,7 +11,7 @@
  * 更新分支的结果提示 `branch-update-result`（ADMIN-US-256）同样不是一轮：比上一轮的结果新，显示时遮住它。
  */
 import { branchUpdateResult, type BranchUpdateResult, type UpdateProblem } from './branch-update.js';
-import { button, element, withUserContent } from './elements.js';
+import { button, element, withUserContent, workbenchToasts } from './elements.js';
 import { timeElement, versionTitle } from './format.js';
 import type { IconName } from './icons.js';
 import { updatesPath } from './pull-summary.js';
@@ -42,6 +42,13 @@ export interface MobileSignal {
 export type SyncGroupSource = Pick<SyncWorkbench, 'state' | 'subscribe'> &
   Partial<Pick<SyncWorkbench, 'reconnect' | 'dismissReconnect' | 'priorHistory'>>;
 
+/** 同步组用到的 toast 最小接口。 */
+export interface SyncToast {
+  success(message: string, options?: { readonly duration?: number }): string;
+  error(message: string, options?: { readonly duration?: number }): string;
+  dismiss(id?: string): void;
+}
+
 /** 挂载同步组的选项，约定同 `mountAccount`。 */
 export interface SyncGroupOptions {
   /** 内核；三端宿主传 `defaultSyncWorkbench()` */
@@ -54,6 +61,8 @@ export interface SyncGroupOptions {
   readonly mobile?: MobileSignal;
   /** 应用的路由导航（拉取结果的「查看本次更新」经它跳到实体页）；不给时不显示该入口 */
   readonly navigate?: (path: string) => void;
+  /** 结果 toast；不给时由同步组自己挂一个 toast 区域。 */
+  readonly toast?: SyncToast;
 }
 
 /** 同步按钮在各动作下的文字与图标。 */
@@ -96,7 +105,7 @@ export function syncActionName(
   return tx('{v0}：{v1}', { v0: face, v1: counts });
 }
 
-/** 同步失败或拉取带来新版本时显示结果。 */
+/** 同步失败或拉取带来新版本时显示结果；检查更新的结果走 toast。 */
 export function showsSyncRoundResult(result: SyncRoundResult): boolean {
   return result.kind === 'failure' || (result.command === 'pull' && !!result.pull);
 }
@@ -118,6 +127,7 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
   let dismissedRound = 0;
   let dismissedLanding: SyncLanding | null = null;
   let dismissedUpdate: BranchUpdateResult | null = null;
+  let toastedCheckRound = 0;
   let disposed = false;
   /** 已为哪一轮的成功结果臂过自动收起计时器：同一轮只臂一次，重绘（内核随变化频繁通知）不重置收起时钟。 */
   let dismissArmedRound = 0;
@@ -125,10 +135,20 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
   let dismissArmedLanding: SyncLanding | null = null;
   /** 自动收起成功的拉取结果与落地提示用的计时器：卸载时清掉。 */
   const timers = new Set<ReturnType<typeof setTimeout>>();
+  const localToasts = options.toast ? null : workbenchToasts();
+  const toast = options.toast ?? localToasts!.toast;
+  if (localToasts) host.ownerDocument.body.append(localToasts.region);
 
   const render = () => {
     if (disposed) return;
     const state = workbench.state;
+    const result = state.lastResult;
+    if (!result || result.command !== 'check') toastedCheckRound = 0;
+    if (!state.running && result?.command === 'check' && result.round > toastedCheckRound) {
+      toastedCheckRound = result.round;
+      const show = result.kind === 'failure' ? toast.error : toast.success;
+      show(result.message, { duration: result.kind === 'failure' ? 5_000 : 3_000 });
+    }
     const keepFocus = focusedTestId(host);
     const group = element('div', '', 'relative flex items-center gap-1.5');
     group.dataset['testid'] = 'workbench-sync-group';
@@ -394,6 +414,8 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
     detachSyncCheck();
     for (const timer of timers) clearTimeout(timer);
     timers.clear();
+    localToasts?.toast.dismiss();
+    localToasts?.region.remove();
     unsubscribe();
     unsubscribeMobile?.();
     unsubscribeLanguage?.();

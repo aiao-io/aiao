@@ -214,6 +214,10 @@ export interface TrustedCallsite {
  * 2026-12-01 #1 的键改了：切换重来循环抽出 `#switch_with_fresh_actions` / `#switch_once` 后，声明随调用点
  * 移进 `#switch_once`（原来由 plan 上的闭包间接声明，漂移门禁在词法层看不见）。登记键取实际发起写的函数，
  * 符号由 `switchBranch` 改为 `#switch_once`，存档行号随之刷新。epic-006 那张表同改。
+ *
+ * 2026-12-16 只刷新了 #13：主干单分区批读（ADMIN-US-288）让分区拉取先消费同一轮预取的首页、在撤权与退役清理前
+ * 复核远端身份，`bucketed-pull.ts` 里 `applyScopedBatch` 之前的代码累计增加，声明下移 85 行、超出容差。
+ * 调用点与键都没变——仍是同一个函数里的 `executor.mergeChanges(…, true)`。只核对了这一行，表头日期照旧。
  */
 export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
   {
@@ -318,7 +322,7 @@ export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
     writePrimitive: 'executor.mergeChanges',
     intent: TrustedWriteIntent.remote_sync,
     entrance: 'remote_entity_apply',
-    verifiedAtLine: 614
+    verifiedAtLine: 699
   },
   {
     file: 'bucketed-scope-cleanup.ts',
