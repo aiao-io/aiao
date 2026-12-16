@@ -9,6 +9,7 @@ import {
   createRecord,
   createTask,
   enterWorkbench,
+  expectUnpushed,
   insertCategory,
   login,
   mergedElsewhere,
@@ -183,6 +184,7 @@ test(
     await enterWorkbench(page);
     await createTask(page, '状态栏发起');
     await createRecord(page, '资产分类', { 分类名: '状态栏发起的分类' });
+    await expectUnpushed(page);
     await openView(page, '变更请求');
     await page.getByTestId('pulls-new').click();
     const picker = page.getByTestId('new-request-dialog');

@@ -100,6 +100,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: pnpm exec nx run website:pages-project --output-style=stream
 
+      # 不传 wranglerVersion：直接用根 devDependency 装好的 wrangler（版本只认 lockfile）。
+      # 传了且与已装版本不同，action 会在工作区根执行 `pnpm add wrangler@<版本>`，必然 ERR_PNPM_ADDING_TO_ROOT。
       - name: Deploy to Cloudflare Pages
         id: deploy
         if: steps.credentials.outputs.enabled == 'true'
@@ -108,7 +110,6 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
-          wranglerVersion: '4.168.0'
           command: pages deploy website/build --project-name=rx --branch=${{ inputs.deployment-branch }} --commit-hash=${{ github.event.pull_request.head.sha || github.sha }} --commit-dirty=false
 
       - name: Bind production domain

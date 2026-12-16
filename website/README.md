@@ -52,7 +52,7 @@ CI token 只需要 Pages 权限；DNS 切换由域名管理界面完成。仓库
 - 每个 PR 的固定地址是 `pr-<编号>.<项目子域>.pages.dev`，每次成功部署后保留本次和上一次成功部署，其余该 PR 的历史部署会删除。失败的构建不影响上一次可用预览。
 - PR 关闭或合并时，`website-preview-cleanup.yml` 先在该 `pr-<编号>` 分支发布一个极小的关闭提示页，再删除所有旧 preview 部署，并将原评论更新为「已清理」。固定地址只显示自定义 404，旧部署快照不再保留；重新打开 PR 会重新构建并恢复固定地址。
 - Cloudflare 不允许删除分支最新部署，因此保留一个不含 JS/WASM/应用资源的关闭提示页；响应设置 `no-store` 与 `noindex`。清理只匹配 `environment=preview` 且分支完全相同的部署，不删除正式站、Pages 项目或其他 PR。Pages 静态预览无需独立常驻服务器；清理针对保留的部署与访问入口。
-- 发布与清理使用同一个按 PR 分组的并发锁。发布前重新读取 PR 状态和 head SHA；清理前确认 PR 仍关闭。清理工作流使用 `pull_request_target: closed`，仅 checkout 默认分支，不能运行 PR head 中的清理代码。
+- 发布与清理使用同一个按 PR 分组的并发锁。发布前重新读取 PR 状态和 head SHA；清理前确认 PR 仍关闭。清理工作流使用 `pull_request: closed`（公开仓库默认拒绝启动 `pull_request_target`），只处理同仓库、非 Dependabot 的 PR，仅 checkout 默认分支，不运行 PR head 中的清理代码。带合并冲突关闭的 PR 不会触发 `pull_request`，需用下面的手动入口补清理。
 - API 失败会让 job 报错，不伪装成清理成功。可重跑失败任务，或手动运行 **Website preview cleanup** 并填写 PR 编号；仍打开的 PR 会跳过清理。当前没有定时兜底清理，需留意失败通知。
 
 **关闭事件的自动清理在此工作流合入默认分支后生效。** 合入前的历史关闭 PR 可通过手动入口补清理。发布后的历史部署裁剪与预览评论可直接在当前 PR 验证。

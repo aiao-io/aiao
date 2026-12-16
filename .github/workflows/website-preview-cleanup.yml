@@ -1,7 +1,10 @@
 name: Website preview cleanup
 
+# 用 pull_request 而不是 pull_request_target：公开仓库默认拒绝启动后者（每次关闭 PR 都是 startup_failure）。
+# 只清理同仓库、非 Dependabot 的 PR（见 job 的 if），这些 PR 的 pull_request 事件本就拿得到仓库 secrets；
+# 清理代码仍从默认分支 checkout，不运行 PR head 里的脚本。
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
   workflow_dispatch:
     inputs:
@@ -47,7 +50,6 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: '4.168.0'
           command: pages deploy .nx/website-preview-closed --project-name=rx --branch=pr-${{ env.PR_NUMBER }} --commit-dirty=false
       - name: Delete this PR's old preview deployments
         if: steps.current-pr.outputs.eligible == 'true'

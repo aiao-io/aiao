@@ -309,7 +309,10 @@ describe('PostgREST 的 max-rows', () => {
 describe('Auth 的发信配置', () => {
   it('web 从本地运行目录只读挂载邮件模板，检出分支时挂载不会失效', async () => {
     const compose = await readFile(path.join(localRoot, 'docker-compose.yml'), 'utf8');
-    assert.ok(compose.includes('      - ./.state/templates:/srv/templates:ro\n'), '邮件模板必须从 .state/templates 挂载');
+    assert.ok(
+      compose.includes('      - ./.state/templates:/srv/templates:ro\n'),
+      '邮件模板必须从 .state/templates 挂载'
+    );
   });
   it('模板变量的清单与 compose 里 auth 服务配置的 GOTRUE_MAILER_TEMPLATES_* 逐个相同', async () => {
     const auth = await composeEnvironment('auth');
