@@ -1,11 +1,11 @@
 ---
 id: US-531
 title: 后台外壳布局：三种布局模式、侧栏图标轨、移动端抽屉与页签栏
-status: In Progress
+status: Done
 priority: Medium
 epic: epic-010-model-driven-admin-framework
 created: 2026-11-06
-updated: 2026-12-11
+updated: 2026-12-18
 tags: [domain, admin-framework, admin-shell, layout, tabbar, cross-framework]
 ---
 
@@ -34,7 +34,7 @@ owner 于 2026-11-06 批准，是 [US-530](US-530-admin-shell-preferences-appear
 - 页签栏：随路由生成页签；点击切换、关闭、固定、拖拽与 Shift+方向键排序、中键关闭、滚轮横向滚动、切换页面时自动滚到当前页签、末尾的「更多页签」菜单（只列出没有完整显示的页签，2026-12-11 取代了原先列出全部页签的访问历史菜单）；右键菜单含关闭 / 刷新 / 固定 / 新窗口 /
   关闭左侧 / 关闭右侧 / 关闭其他 / 关闭全部 / 内容最大化；持久化模式 `off` / `session` / `local`；样式 `chrome` / `plain` / `card` / `brisk`。
 - 刷新当前页重新挂载页面内容；内容最大化隐藏顶栏、侧栏与页脚。
-- Angular / React / Vue 同功能；`rx-admin-template/apps/react` 接入并以 `rx-admin-template/apps/react-e2e` 完成组合验收。
+- Angular / React / Vue 同功能；`rx-admin-template/apps/{react,angular,vue}` 三个工作台接入，以 `rx-admin-template/packages/collaboration/e2e/`（`app/`、`shell/`）完成组合验收。
 
 ### Out of Scope
 
@@ -44,15 +44,15 @@ owner 于 2026-11-06 批准，是 [US-530](US-530-admin-shell-preferences-appear
 
 ## 验收标准
 
-| #   | 前置条件                 | 操作                                                 | 预期结果                                                                                                                                                  | 状态 |
-| --- | ------------------------ | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | 外壳在桌面宽度           | 依次切换三种布局并刷新                               | 侧栏 / 顶栏 / 水平菜单 / 页脚按模式出现或消失；`header-sidebar-nav` 的顶栏横跨整个宽度、侧栏排在它下面；`header-nav` 的分组下拉不被菜单条裁掉；刷新后保持 | ⬜   |
-| 2   | 侧栏展开                 | 点击折叠开关或 `Mod+B`；悬停；拖拽与键盘调宽         | 折叠为 48px 图标轨（分组压平、保留标题），悬停临时展开且不改变占位，宽度被限制在 160～320px，状态刷新后保留                                               | ⬜   |
-| 3   | 视口窄于 768px           | 打开菜单开关，选择菜单项，或点击遮罩                 | 侧栏是抽屉，开关的 `aria-expanded` 与抽屉一致；选择菜单项跳转后自动收起，点击遮罩收起                                                                     | ⬜   |
-| 4   | 配置面包屑、页脚、内容区 | 调整样式、固定页脚、紧凑宽度与内边距                 | 面包屑只在需要时出现，页脚与内容区尺寸随偏好变化，水平菜单布局下面包屑隐藏                                                                                | ⬜   |
-| 5   | 依次访问多个页面         | 点击页签、关闭按钮、中键、拖拽与 Shift+方向键排序    | 页签随路由生成并标出当前页，关闭当前页签跳到相邻页签，最后一个关闭后回到首页，排序生效；放不下时切换页面自动滚到当前页签，「更多页签」只列出没显示的页签  | ⬜   |
-| 6   | 页签栏有多个页签         | 右键菜单：固定、关闭其他、关闭全部、刷新、内容最大化 | 固定页签没有关闭按钮且不被批量关闭带走；刷新重新挂载页面内容；最大化隐藏顶栏 / 侧栏 / 页脚；会话内刷新页面页签保留                                        | ⬜   |
-| 7   | 三框架外壳与真实工作台   | 在三种布局、图标轨与移动端抽屉下扫描                 | 三端 DOM 契约一致；各变体 axe 零违规；页面切换动画结束前不影响画布点击坐标的换算                                                                          | ⬜   |
+| #   | 前置条件                       | 操作                                                 | 预期结果                                                                                                                                                                                                        | 状态 |
+| --- | ------------------------------ | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 1   | 外壳在桌面宽度                 | 依次切换三种布局并刷新                               | 侧栏 / 顶栏 / 水平菜单按模式出现或消失（页脚只看自己的开关，不随模式变）；`header-sidebar-nav` 的顶栏横跨整个宽度、侧栏排在它下面；`header-nav` 的分组下拉不被菜单条裁掉；刷新后保持                            | ✅   |
+| 2   | 侧栏展开                       | 点击折叠开关或 `Mod+B`；悬停；拖拽与键盘调宽         | 折叠为 48px 图标轨（分组压平、保留标题），悬停临时展开且不改变占位，宽度被限制在 160～320px，状态刷新后保留                                                                                                     | ✅   |
+| 3   | 视口不宽于 768px（移动端断点） | 打开菜单开关，选择菜单项，或点击遮罩                 | 侧栏是抽屉，开关的 `aria-expanded` 与抽屉一致；选择菜单项跳转后自动收起，点击遮罩收起                                                                                                                           | ✅   |
+| 4   | 配置面包屑、页脚、内容区       | 调整样式、固定页脚、紧凑宽度与内边距                 | 面包屑只在需要时出现，页脚与内容区尺寸随偏好变化，水平菜单布局下面包屑隐藏                                                                                                                                      | ✅   |
+| 5   | 依次访问多个页面               | 点击页签、关闭按钮、中键、拖拽与 Shift+方向键排序    | 页签随路由生成并标出当前页，关闭当前页签跳到最近访问的页签（没有访问记录时先右后左取相邻页签），最后一个关闭后回到首页（`homeUrl`），排序生效；放不下时切换页面自动滚到当前页签，「更多页签」只列出没显示的页签 | ✅   |
+| 6   | 页签栏有多个页签               | 右键菜单：固定、关闭其他、关闭全部、刷新、内容最大化 | 固定页签没有关闭按钮且不被批量关闭带走；刷新重新挂载页面内容；最大化隐藏顶栏 / 侧栏 / 页脚；会话内刷新页面页签保留                                                                                              | ✅   |
+| 7   | 三框架外壳与真实工作台         | 在三种布局、图标轨与移动端抽屉下扫描                 | 三端 DOM 契约一致；各变体 axe 零违规；页面切换动画结束前不影响画布点击坐标的换算                                                                                                                                | ✅   |
 
 验收证据：见下方「验收证据」。
 
@@ -74,15 +74,19 @@ owner 于 2026-11-06 批准，是 [US-530](US-530-admin-shell-preferences-appear
 - `packages/rx-admin/src/layout/`、`src/tabs/`、`src/shell/` — 布局推导、菜单、瞬时界面状态、页签。
 - `packages/rx-admin/admin.css` — 布局、侧栏图标轨、移动抽屉、页签栏、页脚与动画。
 - `packages/rx-admin-{react,vue,angular}/src/layout/`、`src/tabbar/` — 三端布局、侧栏、顶栏、菜单树、页签栏与右键菜单。
-- `rx-admin-template/apps/react/src/app/app.tsx`、`src/app/shell/workbench-menu.tsx` — 工作台的菜单与外壳接入。
-- `rx-admin-template/apps/react-e2e/src/admin-shell.spec.ts`、`workbench.spec.ts`、`admin-shell.a11y.spec.ts` — 布局、移动端抽屉、页签与 a11y 验收。
+- `rx-admin-template/apps/react/src/app/app.tsx`、`apps/angular/src/app/app.ts`、`apps/vue/src/app/App.vue` 与各自的 `src/app/shell/workbench-menu.*` — 工作台的菜单与外壳接入。
+- `rx-admin-template/packages/collaboration/e2e/app/admin-shell.spec.ts`、`workbench.spec.ts`、`admin-shell.a11y.spec.ts` — 布局、移动端抽屉、页签与 a11y 验收。
 
 ## 验收证据
 
 - 核心单测：[布局推导](../../../packages/rx-admin/src/__tests__/layout/layout-state.spec.ts)、[页签](../../../packages/rx-admin/src/__tests__/tabs/tabs-store.spec.ts)、[页签栏溢出与自动滚动](../../../packages/rx-admin/src/__tests__/tabs/tabbar-overflow.spec.ts)。
 - 三端组件单测：[React 布局](../../../packages/rx-admin-react/src/__tests__/layout.spec.tsx)与[页签栏](../../../packages/rx-admin-react/src/__tests__/tabbar.spec.tsx)，
   [Vue](../../../packages/rx-admin-vue/src/__tests__/layout.spec.ts)，[Angular](../../../packages/rx-admin-angular/src/__tests__/layout.spec.ts)，用例标题一一对应。
-- 真实工作台：[外壳验收](../../../rx-admin-template/packages/collaboration/e2e/app/admin-shell.spec.ts)（布局切换、图标轨、页签）、[移动端抽屉](../../../rx-admin-template/packages/collaboration/e2e/app/workbench.spec.ts)与 [a11y 走查](../../../rx-admin-template/packages/collaboration/e2e/app/admin-shell.a11y.spec.ts)。
+- 真实工作台：[外壳验收](../../../rx-admin-template/packages/collaboration/e2e/app/admin-shell.spec.ts)（布局切换、图标轨、侧栏宽度、页签）、[移动端抽屉](../../../rx-admin-template/packages/collaboration/e2e/app/workbench.spec.ts)与 [a11y 走查](../../../rx-admin-template/packages/collaboration/e2e/app/admin-shell.a11y.spec.ts)（三种布局、图标轨、移动端抽屉开合）。
+- AC#2 悬停不改变占位：三端布局单测在悬停展开时断言 `layout.sidebarWidth`、根节点的 `--admin-sidebar-width` 仍是图标轨宽度、插槽没有内联宽度；外壳验收的图标轨用例在悬停时断言侧栏变宽而内容区左缘不动。
+- AC#4 面包屑与页脚：三端布局单测都有「AdminLayout：面包屑」两条（上级项链接与首页项、只有一级时隐藏）与页脚 `data-fixed` 随 `footer.fixed` 切换；核心 [外壳装配](../../../packages/rx-admin/src/__tests__/shell/shell.spec.ts) 断言页脚高度、内容区最大宽度与四向内边距写进根节点变量并随偏好变化；水平菜单布局下隐藏面包屑见三端布局单测。
+- AC#7 画布坐标：完整栈 e2e 里按画布坐标点操作列图标的助手（`e2e/support/editor.ts` 的 `actionIcon`）先等页面动画结束再换算坐标，查看、编辑与删除记录的用例都经它点击。
+- 复验：`pnpm nx run-many -t test --projects=rx-admin,rx-admin-react,rx-admin-vue,rx-admin-angular`；完整栈 `ADMIN_E2E_PARITY_FULLFLOW=optional pnpm nx run rx-admin-template-fullstack-e2e:e2e -- e2e/app/admin-shell.spec.ts e2e/app/admin-shell.a11y.spec.ts e2e/app/workbench.spec.ts e2e/shell/space-entities.spec.ts`。
 
 ## References
 

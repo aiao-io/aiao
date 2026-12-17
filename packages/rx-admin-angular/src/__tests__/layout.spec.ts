@@ -85,7 +85,7 @@ describe('AdminLayout', () => {
     });
 
     it('折叠按钮切换侧栏图标轨；悬停临时展开', async () => {
-      const { shell } = await mount();
+      const { shell, fakeDocument } = await mount();
       const sidebar = screen.getByTestId('admin-sidebar');
       expect(sidebar.getAttribute('data-collapsed')).toBe('false');
       await fire.click(screen.getByTestId('admin-sidebar-toggle'));
@@ -94,6 +94,10 @@ describe('AdminLayout', () => {
       expect(screen.getByTestId('admin-sidebar-toggle').getAttribute('aria-label')).toBe('展开导航');
       await fire.mouseEnter(sidebar);
       expect(sidebar.getAttribute('data-hover-expanded')).toBe('true');
+      // 悬停展开是浮层：占位宽度（根节点变量与插槽）仍是图标轨
+      expect(shell.layout.value.sidebarWidth).toBe(48);
+      expect(fakeDocument.styles.get('--admin-sidebar-width')).toBe('48px');
+      expect(widthVariable(slotOf())).toBe('');
       await fire.mouseLeave(sidebar);
       expect(sidebar.getAttribute('data-hover-expanded')).toBe('false');
     });
@@ -402,6 +406,19 @@ describe('AdminLayout', () => {
       expect(screen.getByTestId('admin-header-menu')).toBeTruthy();
     });
 
+    it('半深色：浅色主题下侧栏与顶栏带深色主题的 data-theme，切到深色主题或关掉开关后去掉', async () => {
+      const { shell } = await mount({
+        defaults: { theme: { name: 'light', semiDarkSidebar: true, semiDarkHeader: true } }
+      });
+      const themes = () =>
+        ['admin-sidebar', 'admin-header'].map(id => screen.getByTestId(id).getAttribute('data-theme'));
+      expect(themes()).toEqual(['dark', 'dark']);
+      await act(() => shell.preferences.update({ theme: { name: 'dark' } }));
+      expect(themes()).toEqual([null, null]);
+      await act(() => shell.preferences.update({ theme: { name: 'light', semiDarkHeader: false } }));
+      expect(themes()).toEqual(['dark', null]);
+    });
+
     it('没有 Logo 时品牌区不渲染；有图片时显示图片', async () => {
       const { shell } = await mount({ defaults: { logo: { enable: false } } });
       expect(screen.queryByText('工作台')).toBeNull();
@@ -684,6 +701,13 @@ describe('AdminLayout', () => {
       expect(within(footer).getByRole('link', { name: '京ICP备1号' }).getAttribute('href')).toBe('https://x.test');
       await act(() => shell.preferences.update({ copyright: { enable: false } }));
       expect(screen.getByTestId('admin-footer').textContent).toBe('');
+    });
+
+    it('页脚固定随偏好切换：data-fixed 跟随 footer.fixed', async () => {
+      const { shell } = await mount({ defaults: { footer: { enable: true } } });
+      expect(screen.getByTestId('admin-footer').getAttribute('data-fixed')).toBe('false');
+      await act(() => shell.preferences.update({ footer: { fixed: true } }));
+      expect(screen.getByTestId('admin-footer').getAttribute('data-fixed')).toBe('true');
     });
 
     it('水印随偏好显隐', async () => {

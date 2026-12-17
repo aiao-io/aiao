@@ -376,6 +376,21 @@ describe('createAdminShell', () => {
       expect(fakeDocument.styles.size).toBe(0);
     });
 
+    it('页脚高度、内容区最大宽度与四向内边距写进根节点变量，随偏好变化', () => {
+      const { shell, fakeDocument } = create();
+      shell.attach();
+      expect(fakeDocument.styles.get('--admin-footer-height')).toBe('48px');
+      expect(fakeDocument.styles.get('--admin-content-max-width')).toBe('none');
+      expect(fakeDocument.styles.get('--admin-content-padding')).toBe('0px 0px 0px 0px');
+      shell.preferences.update({
+        footer: { enable: true, height: 60 },
+        content: { compact: 'wide', compactWidth: 1000, padding: { top: 8, left: 16 } }
+      });
+      expect(fakeDocument.styles.get('--admin-footer-height')).toBe('60px');
+      expect(fakeDocument.styles.get('--admin-content-max-width')).toBe('1000px');
+      expect(fakeDocument.styles.get('--admin-content-padding')).toBe('8px 0px 0px 16px');
+    });
+
     it('文档语言随外壳语言同步，detach 后恢复宿主原来的值', async () => {
       const { shell, fakeDocument } = create();
       fakeDocument.attributes.set('lang', 'zh-CN');

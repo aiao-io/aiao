@@ -8,8 +8,8 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 140  |
-| 🚧 In Progress | 13   |
+| ✅ Done        | 144  |
+| 🚧 In Progress | 9    |
 | 👀 In Review   | 3    |
 | 📝 Backlog     | 36   |
 | 🚫 Blocked     | 0    |
@@ -18,15 +18,11 @@
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
 
-## 进行中（13 条）
+## 进行中（9 条）
 
 - [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)：未通过 AC#9、#14、#16、#18（4/21）
 - [US-249 sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理](stories/adapter/US-249-idb-lock-late-grant.md)：未通过 AC#6（1/7）
 - [US-403 实体组件 Headless API 与可定制展示层](stories/ui/US-403-entity-components-headless.md)：未通过 AC#1～#16、#18～#21（20/21）
-- [US-530 后台外壳偏好中心：声明式 schema 驱动的偏好抽屉与外观设置](stories/domain/US-530-admin-shell-preferences-appearance.md)：未通过 AC#1～#7（7/7）
-- [US-531 后台外壳布局：三种布局模式、侧栏图标轨、移动端抽屉与页签栏](stories/domain/US-531-admin-shell-layout-tabbar.md)：未通过 AC#1～#7（7/7）
-- [US-532 后台外壳快捷键、命令面板与扩展偏好项](stories/domain/US-532-admin-shell-shortcuts-palette-extensions.md)：未通过 AC#1～#6（6/6）
-- [US-533 后台外壳顶栏部件、锁屏与通用设置：语言、时区、水印、版权页脚](stories/domain/US-533-admin-shell-widgets-lock-general.md)：未通过 AC#1～#7（7/7）
 - [US-537 重开恢复与备份导出](stories/domain/US-537-board-backup-restore.md)：未通过 AC#9（1/10）
 - [US-540 看板端到端 demo：一份数据集走完全域](stories/domain/US-540-board-end-to-end-demo.md)：未通过 AC#7（1/13）
 - [US-704 文件清单与 P2P 发现](stories/future/US-704-p2p-manifest-discovery.md)：未通过 AC#2、#4、#5、#7、#8（5/9）
@@ -189,10 +185,10 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-527 工作台备份恢复闭环：失败语义与数据保留](stories/domain/US-527-admin-backup-restore.md)
 - ⬜ [US-528 独立消费接入示例与接入成本记录](stories/domain/US-528-admin-consumer-example.md)
 - ✅ [US-529 实体列表视图配置：字段显隐、多字段排序与分组](stories/domain/US-529-entity-list-view-settings.md)
-- 🚧 [US-530 后台外壳偏好中心：声明式 schema 驱动的偏好抽屉与外观设置](stories/domain/US-530-admin-shell-preferences-appearance.md)
-- 🚧 [US-531 后台外壳布局：三种布局模式、侧栏图标轨、移动端抽屉与页签栏](stories/domain/US-531-admin-shell-layout-tabbar.md)
-- 🚧 [US-532 后台外壳快捷键、命令面板与扩展偏好项](stories/domain/US-532-admin-shell-shortcuts-palette-extensions.md)
-- 🚧 [US-533 后台外壳顶栏部件、锁屏与通用设置：语言、时区、水印、版权页脚](stories/domain/US-533-admin-shell-widgets-lock-general.md)
+- ✅ [US-530 后台外壳偏好中心：声明式 schema 驱动的偏好抽屉与外观设置](stories/domain/US-530-admin-shell-preferences-appearance.md)
+- ✅ [US-531 后台外壳布局：三种布局模式、侧栏图标轨、移动端抽屉与页签栏](stories/domain/US-531-admin-shell-layout-tabbar.md)
+- ✅ [US-532 后台外壳快捷键、命令面板与扩展偏好项](stories/domain/US-532-admin-shell-shortcuts-palette-extensions.md)
+- ✅ [US-533 后台外壳顶栏部件、锁屏与通用设置：语言、时区、水印、版权页脚](stories/domain/US-533-admin-shell-widgets-lock-general.md)
 - ⬜ [US-542 EntityList 外部只读入参、撤销开关与行装饰位：三端由宿主页面关掉写入口与撤销、给行加标记](stories/domain/US-542-entity-list-external-readonly-undo-row-decoration.md)
 - ⬜ [US-543 AdminLayout 顶栏在弹性占位之前的扩展位：位置标识与面包屑同侧常驻](stories/domain/US-543-admin-layout-header-leading-slot.md)
 - ⬜ [US-544 外壳右侧面板插槽：宽屏是一栏，窄屏是带遮罩的抽屉](stories/domain/US-544-admin-shell-right-panel-slot.md)

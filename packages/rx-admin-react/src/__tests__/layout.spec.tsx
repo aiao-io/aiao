@@ -122,7 +122,7 @@ describe('AdminLayout', () => {
     });
 
     it('折叠按钮切换侧栏图标轨；悬停临时展开', () => {
-      const { shell } = mount();
+      const { shell, fakeDocument } = mount();
       const sidebar = screen.getByTestId('admin-sidebar');
       expect(sidebar.getAttribute('data-collapsed')).toBe('false');
       fireEvent.click(screen.getByTestId('admin-sidebar-toggle'));
@@ -131,6 +131,10 @@ describe('AdminLayout', () => {
       expect(screen.getByTestId('admin-sidebar-toggle').getAttribute('aria-label')).toBe('展开导航');
       fireEvent.mouseEnter(sidebar);
       expect(sidebar.getAttribute('data-hover-expanded')).toBe('true');
+      // 悬停展开是浮层：占位宽度（根节点变量与插槽）仍是图标轨
+      expect(shell.layout.value.sidebarWidth).toBe(48);
+      expect(fakeDocument.styles.get('--admin-sidebar-width')).toBe('48px');
+      expect(widthVariable(slotOf())).toBe('');
       fireEvent.mouseLeave(sidebar);
       expect(sidebar.getAttribute('data-hover-expanded')).toBe('false');
     });
@@ -370,6 +374,17 @@ describe('AdminLayout', () => {
       mount({ defaults: { sidebar: { enable: false } } });
       expect(screen.queryByTestId('admin-sidebar')).toBeNull();
       expect(screen.getByTestId('admin-header-menu')).toBeTruthy();
+    });
+
+    it('半深色：浅色主题下侧栏与顶栏带深色主题的 data-theme，切到深色主题或关掉开关后去掉', () => {
+      const { shell } = mount({ defaults: { theme: { name: 'light', semiDarkSidebar: true, semiDarkHeader: true } } });
+      const themes = () =>
+        ['admin-sidebar', 'admin-header'].map(id => screen.getByTestId(id).getAttribute('data-theme'));
+      expect(themes()).toEqual(['dark', 'dark']);
+      act(() => shell.preferences.update({ theme: { name: 'dark' } }));
+      expect(themes()).toEqual([null, null]);
+      act(() => shell.preferences.update({ theme: { name: 'light', semiDarkHeader: false } }));
+      expect(themes()).toEqual(['dark', null]);
     });
 
     it('没有 Logo 时品牌区不渲染；有图片时显示图片', () => {
@@ -703,6 +718,13 @@ describe('AdminLayout', () => {
       expect(screen.getByTestId('admin-footer').textContent).toBe('');
     });
 
+    it('页脚固定随偏好切换：data-fixed 跟随 footer.fixed', () => {
+      const { shell } = mount({ defaults: { footer: { enable: true } } });
+      expect(screen.getByTestId('admin-footer').getAttribute('data-fixed')).toBe('false');
+      act(() => shell.preferences.update({ footer: { fixed: true } }));
+      expect(screen.getByTestId('admin-footer').getAttribute('data-fixed')).toBe('true');
+    });
+
     it('水印随偏好显隐', () => {
       const { shell } = mount();
       expect(screen.queryByTestId('admin-watermark')).toBeNull();
@@ -710,5 +732,23 @@ describe('AdminLayout', () => {
       expect(screen.getByTestId('admin-watermark')).toBeTruthy();
       expect(decodeURIComponent(shell.watermark.value)).toContain('机密');
     });
+  });
+});
+
+describe('AdminLayout：面包屑', () => {
+  it('上级项是链接，点击由外壳接管为 SPA 导航；当前项不是链接', () => {
+    const { navigated } = mount({ defaults: { breadcrumb: { showHome: true } } });
+    const links = within(screen.getByTestId('admin-breadcrumb')).getAllByRole('link');
+    expect(links.map(link => link.getAttribute('href'))).toEqual(['/']);
+    expect(fireEvent.click(links[0])).toBe(false);
+    expect(navigated).toEqual(['/']);
+    expect(within(screen.getByTestId('admin-breadcrumb')).getByText('资产').getAttribute('aria-current')).toBe('page');
+  });
+
+  it('只有一级且偏好要求隐藏时不渲染', () => {
+    const { rerender } = mount({ defaults: { breadcrumb: { hideOnlyOne: true } } });
+    expect(screen.getByTestId('admin-breadcrumb')).toBeTruthy();
+    rerender({ menu: [{ id: 'search', label: '搜索', route: '/search' }], url: '/search' });
+    expect(screen.queryByTestId('admin-breadcrumb')).toBeNull();
   });
 });

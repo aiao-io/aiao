@@ -9,6 +9,7 @@ import {
   openApp,
   openPreferences,
   preferencesStorageKey,
+  settleAnimations,
   showAllHeaderWidgets,
   storedPreferenceValues,
   test
@@ -268,9 +269,15 @@ test.describe('后台外壳：偏好抽屉', () => {
     await page.getByTestId('admin-menu-toggle').click();
     await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
     await expect.poll(async () => (await sidebar.boundingBox())?.width ?? expanded).toBeLessThan(80);
+    await settleAnimations(page);
+    const main = page.locator('.admin-main');
+    const railEdge = (await main.boundingBox())!.x;
 
     await sidebar.hover();
     await expect(sidebar).toHaveAttribute('data-hover-expanded', 'true');
+    // 悬停展开是盖在内容上的浮层：侧栏变宽，占位仍是图标轨，内容区左缘不动
+    await expect.poll(async () => (await sidebar.boundingBox())?.width ?? 0).toBeGreaterThan(200);
+    expect((await main.boundingBox())!.x).toBe(railEdge);
     await page.mouse.move(800, 400);
     await expect(sidebar).toHaveAttribute('data-hover-expanded', 'false');
 
@@ -926,6 +933,16 @@ test.describe('后台外壳：快捷键', () => {
     await page.getByTestId('admin-widget-search').click();
     await expect(page.getByTestId('admin-palette')).toBeVisible();
     await expectStoredPreferences(page, { shortcuts: { enable: false } });
+
+    // 停用状态刷新后保留：先用搜索按钮确认外壳已就绪，再按快捷键
+    await page.reload();
+    await enterWorkbench(page);
+    await page.getByTestId('admin-widget-search').click();
+    await expect(page.getByTestId('admin-palette')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('admin-palette')).toBeHidden();
+    await page.keyboard.press('ControlOrMeta+K');
+    await expect(page.getByTestId('admin-palette')).toBeHidden();
   });
 
   test('单独停用「打开命令面板」后只有它失效', async ({ page, workbench }) => {
@@ -939,6 +956,18 @@ test.describe('后台外壳：快捷键', () => {
     await expect(page.getByTestId('admin-palette')).toBeHidden();
     await page.keyboard.press('ControlOrMeta+,');
     await expect(page.getByTestId('admin-preferences')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('admin-preferences')).toBeHidden();
+
+    // 刷新后仍只有它失效
+    await page.reload();
+    await enterWorkbench(page);
+    await page.keyboard.press('ControlOrMeta+,');
+    await expect(page.getByTestId('admin-preferences')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('admin-preferences')).toBeHidden();
+    await page.keyboard.press('ControlOrMeta+K');
+    await expect(page.getByTestId('admin-palette')).toBeHidden();
   });
 
   test('Mod+B 折叠 / 展开侧栏', async ({ page, workbench }) => {

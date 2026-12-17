@@ -443,6 +443,26 @@ describe('LockController', () => {
     expect(lock.locked.value).toBe(false);
   });
 
+  it('忘记密码只删锁屏自己的两个键：同一存储里的偏好与应用数据原样保留', async () => {
+    const storage = createMemoryStorage({ 'rx-admin-preferences': '{"theme":{"name":"dark"}}', 'app:draft': '草稿' });
+    const removed: string[] = [];
+    const recording = {
+      ...storage,
+      removeItem: (key: string) => {
+        removed.push(key);
+        storage.removeItem(key);
+      }
+    };
+    const lock = new LockController({ storage: recording, hasher: fakeHasher, createSalt: () => 'salt' });
+    await lock.setPassword('hunter2');
+    lock.lock();
+    removed.length = 0;
+    lock.resetPassword();
+    expect(removed.toSorted()).toEqual([LOCK_PASSWORD_KEY, LOCK_STATE_KEY].toSorted());
+    expect(storage.getItem('rx-admin-preferences')).toBe('{"theme":{"name":"dark"}}');
+    expect(storage.getItem('app:draft')).toBe('草稿');
+  });
+
   it('其他标签改动锁定状态时同步；destroy 后不再监听', () => {
     const { lock, storage, listeners } = create();
     storage.setItem(LOCK_STATE_KEY, '1');

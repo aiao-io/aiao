@@ -7,14 +7,14 @@
 
 | 状态           | 数量   |
 | :------------- | :----- |
-| ✅ Done        | 140    |
-| 🚧 In Progress | 13     |
+| ✅ Done        | 144    |
+| 🚧 In Progress | 9      |
 | 👀 In Review   | 3      |
 | 📝 Backlog     | 36     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **52** |
+| **未完成合计** | **48** |
 
-仓库还剩 **52 条**未关闭故事（13 In Progress + 3 In Review + 36 Backlog + 0 Blocked）。
+仓库还剩 **48 条**未关闭故事（9 In Progress + 3 In Review + 36 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -26,7 +26,6 @@
 | [US-211](stories/adapter/US-211-multi-miniprogram-platforms.md)                                                                                                                                                                                                                          | 🚧 In Progress | 按平台矩阵核对剩余设备验证、demo 走查与公开支持边界                                                                         | 批次 3            |
 | [US-403](stories/ui/US-403-entity-components-headless.md)                                                                                                                                                                                                                                | 🚧 In Progress | 独立构建产物消费、Angular secondary entry 与三框架质量门禁待收口                                                            | 批次 3            |
 | [US-219](stories/adapter/US-219-taro-plugin.md)                                                                                                                                                                                                                                          | 👀 In Review   | 当前 Taro 版本的外部安装与开发者工具验收证据                                                                                | 批次 3            |
-| [US-530](stories/domain/US-530-admin-shell-preferences-appearance.md) / [US-531](stories/domain/US-531-admin-shell-layout-tabbar.md) / [US-532](stories/domain/US-532-admin-shell-shortcuts-palette-extensions.md) / [US-533](stories/domain/US-533-admin-shell-widgets-lock-general.md) | 🚧 In Progress | 偏好中心、布局、快捷键与顶栏扩展按各故事 AC 收口；三框架公共包与 React 模板同 PR 验证                                       | 批次 5            |
 | [US-528](stories/domain/US-528-admin-consumer-example.md)                                                                                                                                                                                                                                | 📝 Backlog     | 由 React Admin 模板承接公开包消费与成本验证；仓外闭环和实际业务增量均待验，本轮仅仓内孵化                                   | 批次 5            |
 | [US-537](stories/domain/US-537-board-backup-restore.md)                                                                                                                                                                                                                                  | 🚧 In Progress | 真实 idb 栈上配额耗尽报成 `io_error`，释放空间的提示出不来（AC#9）；修法待 owner 定                                         | 批次 6            |
 | [US-540](stories/domain/US-540-board-end-to-end-demo.md)                                                                                                                                                                                                                                 | 🚧 In Progress | demo 既有库初态（AC#7）：与「演示数据只装进新库」冲突，入口待 owner 定                                                      | 批次 6            |
@@ -68,7 +67,7 @@ US-211/219 有人工宿主验收，不用单元测试通过替代。
 US-528 保留 Backlog；待明确发布产物、具体业务任务与试用者后，再验证仓外安装、样式 / WASM、CRUD 和重开闭环及真实接入增量。
 本轮不实施独立复制，workspace 模板代码量不能推导独立接入收益。
 
-后台外壳扩展按 owner 已批准的 US-530 / US-531 / US-532 / US-533 推进，覆盖偏好中心、布局与页签、快捷键与命令面板、顶栏部件与通用设置。三框架公共包与 React 模板在同一 PR 中验证和评审，各故事验收通过后再关闭。
+已交付：后台外壳扩展 US-530 / US-531 / US-532 / US-533（偏好中心、布局与页签、快捷键与命令面板、顶栏部件与通用设置）。三框架公共包的组件单测与 `rx-admin-template` 三个工作台的完整栈 e2e、axe 走查同批验收，各故事 AC 全部通过后关闭。
 
 ### 批次 6：看板首轮切片（epic-011 已解锁）
 

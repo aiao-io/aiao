@@ -383,6 +383,27 @@ describe('EntityTable（真实组件）', () => {
     }
   });
 
+  it('页面切换主题时按新的主题变量重绘：深色主题下 updateTheme 收到深色配色', async () => {
+    const root = document.documentElement;
+    renderTable();
+    const table = getLastListTable();
+    const theme = () =>
+      table.lastTheme as { defaultStyle: { bgColor: string }; switchStyle: { uncheckedFill: string } };
+    expect(theme().switchStyle.uncheckedFill).toBe('#00000033');
+    try {
+      await act(async () => {
+        root.style.setProperty('--color-base-100', '#1d232a');
+        root.setAttribute('data-theme', 'dark');
+        await flushAsync();
+      });
+      expect(theme().defaultStyle.bgColor).toBe('#1d232a');
+      expect(theme().switchStyle.uncheckedFill).toBe('#ffffff33');
+    } finally {
+      root.removeAttribute('data-theme');
+      root.removeAttribute('style');
+    }
+  });
+
   it('销毁时释放表格并解绑容器键盘监听', () => {
     const { unmount, ref } = renderTable();
     const table = getLastListTable();
