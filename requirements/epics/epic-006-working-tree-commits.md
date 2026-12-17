@@ -724,6 +724,7 @@ raw 写路径，先补一条能证明身份的传递通道，判据见 `git show
 - [US-324 超限拆分：工作树的净变更超过单个提交的上限时，整棵工作树按序拆成几个提交](../stories/collaboration/US-324-oversized-working-tree-split-commits.md) (Medium)
 - [US-325 多标签页共用主检出位的浏览器级证据：sqlite-wasm 主线程 + IndexedDB 上一方切分支、另一方持续保存](../stories/collaboration/US-325-multi-tab-main-checkout-browser-evidence.md) (Medium)
 - [US-241 sqlite-wasm 主线程 + IndexedDB 上同一个库的多条连接争写锁时等待或串行，不以 database is locked 失败](../stories/adapter/US-241-sqlite-wasm-cross-connection-write-wait.md) (Medium) — US-314 的存储组合缺口
+- [US-249 sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理](../stories/adapter/US-249-idb-lock-late-grant.md) (High) — US-241 之后的锁超时缺陷
 - [US-326 启用提交能力的库与全文搜索、派生索引插件的组合验收](../stories/collaboration/US-326-working-tree-search-index-acceptance.md) (Low) — 立项池，价值待证
 - [US-327 启用提交能力的库的备份与恢复组合验收](../stories/collaboration/US-327-working-tree-backup-restore-acceptance.md) (Low) — 立项池，价值待证
 - [US-330 工作树变更流与全部分支的汇总](../stories/collaboration/US-330-working-tree-change-stream-branch-summary.md) (Low)

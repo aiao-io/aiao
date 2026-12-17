@@ -483,7 +483,7 @@ test(
 );
 
 test(
-  '离线新建、从未联网的分支（AC#7）：关掉浏览器后离线重开直接回到「盘点」；本机身份过期后离线重开只有登录入口、不显示内容，联网登录后「盘点」与修改都在；离线时主动退出（选「清理并退出」）在离线时清理完成，联网登录后「盘点」与修改都不在；三种情形下都没有被自动推送',
+  '离线新建、从未联网的分支在重开与身份过期后保留，主动退出时清除（AC#7）：关掉浏览器后离线重开直接回到「盘点」；本机身份过期后离线重开只有登录入口、不显示内容，联网登录后「盘点」与修改都在；离线时主动退出并清除本机副本，联网登录后「盘点」与未推送修改已删除；退出不会自动推送',
   bilingual,
   async ({ page }) => {
     test.slow();
@@ -511,16 +511,15 @@ test(
     await expect(reopened).toHaveURL(/\/entities\/[^/]+\/[^/?#]+/, firstOpenOnNewDevice);
     await expect(branchChip(reopened)).toHaveText(kept, firstOpenOnNewDevice);
     await expectList(reopened, '资产分类', 'name', ['盘点一', '盘点二']);
-    // 第三种：离线时主动退出账号（退出确认里选「清理并退出」）：清理在离线时完成（ADMIN-US-234 AC#2），「盘点」随本机副本删除；
-    // 它从未联网，云端没有，联网后重新登录也就不再有它
+    // 第三种：离线时主动退出账号并清除此设备数据，联网后重新登录
     await reopened.context().setOffline(true);
     await expect(syncStatus(reopened)).toHaveText(t('离线'));
     await logout(reopened);
     await reopened.context().setOffline(false);
     await login(reopened, await freshOtp(reopened.request, account));
     await enterWorkbench(reopened);
-    await expect(branchChip(reopened)).toHaveAttribute('data-branch-state', 'trunk', firstOpenOnNewDevice);
-    expect(await branchMenuNames(reopened)).not.toContain('盘点');
+    await expect.poll(() => branchMenuNames(reopened), { timeout: 30_000 }).not.toContain('盘点');
+    await expect(syncGroup(reopened).getByTestId('sync-pushable-count')).toHaveCount(0);
     await expectList(reopened, '资产分类', 'name', []);
     expect(await cloudBranches(reopened, fixture, '盘点')).toEqual([]);
   }

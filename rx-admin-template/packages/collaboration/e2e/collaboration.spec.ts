@@ -405,10 +405,7 @@ test('对话框里没保存的输入：单独标出、推送被拦下、离开�
   expect(prompts).toEqual(['beforeunload']);
 });
 
-test('离线冷启动只恢复有效授权的空间；授权过期锁定并保留修改，主动退出清除此账号在此设备的副本与分支记录', async ({
-  page,
-  request
-}) => {
+test('离线冷启动恢复有效授权；过期锁定副本，主动退出清理本机修改', async ({ page, request }) => {
   const fixture = (await (await request.get(`${fixtures}/__fixture`)).json()) as Fixture;
   await login(page, fixture.admin);
   await enterWorkbench(page);
@@ -443,21 +440,16 @@ test('离线冷启动只恢复有效授权的空间；授权过期锁定并保�
   await logout(page);
   await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
   await expect(editor(page)).toHaveCount(0);
-  // 主动退出先清理再退出（ADMIN-US-234 退出清理修订）：团队库（按用户 × 团队 × 应用散列命名的 sqlite-wasm IndexedDB 库）与本机分支记录都删掉了
-  const kept = await page.evaluate(async userId => {
+  // 主动退出清除本机工作台副本与该账号的分支账本；更早版本的设备共用库不在清理范围
+  const cleared = await page.evaluate(async userId => {
     const databases = await indexedDB.databases();
-    // 本机分支记录每条分支一个键（ADMIN-US-249）；「主干」位置（未命名）不算分支
     const prefix = `admin-collaboration-branch-v1:${JSON.stringify([userId]).slice(0, -1)},`;
-    const ledger = Object.keys(localStorage)
-      .filter(key => key.startsWith(prefix))
-      .map(key => JSON.parse(localStorage.getItem(key)!) as { name: string; locked: boolean })
-      .filter(entry => entry.name);
     return {
       team: databases.some(database => /-[0-9a-f]{20}@0_1\.sqlite\.db$/.test(database.name ?? '')),
-      tasks: ledger.map(entry => [entry.name, entry.locked])
+      tasks: Object.keys(localStorage).filter(key => key.startsWith(prefix))
     };
   }, fixture.admin.id);
-  expect(kept).toEqual({ team: false, tasks: [] });
+  expect(cleared).toEqual({ team: false, tasks: [] });
   await page.goto('/');
   await expect(page).toHaveURL(/\/login\?redirect=/);
   await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();

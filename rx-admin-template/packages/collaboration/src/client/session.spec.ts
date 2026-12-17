@@ -143,6 +143,21 @@ describe('全局登录会话', () => {
     expect(guard).toHaveBeenCalledOnce();
     expect(session.user?.id).toBe('alice');
   });
+  it('清理流程退出：前置检查已通过，不重复运行守卫', async () => {
+    const { auth } = authClient();
+    const { session } = create();
+    await session.initialize();
+    const guard = vi.fn();
+    session.guardLogout(guard);
+
+    session.assertCanLogout();
+    await session.logoutAfterCheck();
+
+    expect(guard).toHaveBeenCalledOnce();
+    expect(session.user).toBeNull();
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+  });
+
   it('退出：先跑登记过的检查（被拒绝时保持登录），再清除身份与缓存授权、清除本机会话', async () => {
     const { auth } = authClient();
     const { session, events } = create();

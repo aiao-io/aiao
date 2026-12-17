@@ -104,8 +104,6 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
   /** 全部移除并退出的进度（AC#7）：已完成的步与失败的那一步 */
   let removal: { done: Step[]; failed: { step: Step; reason: string } | null } | null = null;
   let busy = false;
-  /** 清理进行中不可关闭：每次 `render()` 都按 `busy` 同步它的可用状态，所以要在首次渲染之前建好 */
-  const closeButton = button('关闭', () => close(), false, { tone: 'ghost', testid: 'device-data-close' });
   let preflightAnswers: TabAnswer[] = [];
 
   void options.estimate?.().then(estimate => {
@@ -143,6 +141,8 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
     if (notice) parts.push(notice);
     content.replaceChildren(...parts);
     closeButton.disabled = busy;
+    const closeIcon = dialog.querySelector<HTMLButtonElement>('[data-testid="dialog-close"]');
+    if (closeIcon) closeIcon.disabled = busy;
   };
 
   const workbenchRow = (copy: WorkbenchCopy) => {
@@ -360,6 +360,7 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
     await removeAll();
   };
 
+  const closeButton = button('关闭', () => close(), false, { tone: 'ghost', testid: 'device-data-close' });
   render();
   const actions = [closeButton];
   if (!removeAllOnOpen)
@@ -395,10 +396,24 @@ function clearAccount(options: DeviceDataOptions): void {
   const drafts: string[] = [];
   for (let index = 0; index < session.length; index++) {
     const key = session.key(index);
-    if (key?.startsWith('admin-collaboration-form:') || key === `admin-collaboration-goto-push:${userId}`)
+    if (key && (ownerOfFormDraft(key) === userId || key === `admin-collaboration-goto-push:${userId}`))
       drafts.push(key);
   }
   for (const key of drafts) session.removeItem(key);
+}
+
+/** 按键中的工作台身份读取表单草稿归属；损坏或旧格式的键不归入任何账号。 */
+function ownerOfFormDraft(key: string): string | null {
+  const prefix = 'admin-collaboration-form:';
+  if (!key.startsWith(prefix)) return null;
+  const suffix =
+    key.startsWith(`${prefix}conflicts:`) ? key.slice(`${prefix}conflicts:`.length) : key.slice(prefix.length);
+  try {
+    const context: unknown = JSON.parse(suffix);
+    return Array.isArray(context) && typeof context[0] === 'string' ? context[0] : null;
+  } catch {
+    return null;
+  }
 }
 
 /** 移除工作台副本前的确认（AC#5、AC#6）；订单库一起移除，写明将丢失的订单操作条数（ADMIN-US-284 AC#12）。 */

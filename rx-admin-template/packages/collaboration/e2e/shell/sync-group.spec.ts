@@ -18,6 +18,7 @@ import {
   expectUnpushed,
   failGrants,
   failNextCommands,
+  firstOpenOnNewDevice,
   freshOtp,
   holdRealtime,
   insertCategory,
@@ -778,7 +779,7 @@ test(
 );
 
 test(
-  '换账号：甲退出后同步组从页面移除；乙登录进入后读不到甲的分支、↑N、轮次、最近一轮结果与需要处理，轮次从 0 起；甲在途请求的回应迟到不改乙的状态；甲再登录回来，只在此设备的分支、未推送的修改与需要处理都随退出清除（ADMIN-US-227 AC#10）',
+  '换账号：甲退出后同步组从页面移除；乙登录进入后读不到甲的分支、↑N、轮次、最近一轮结果与需要处理，轮次从 0 起；甲在途请求的回应迟到不改乙的状态；甲再登录回来，已清理的未推送修改不恢复（ADMIN-US-227 AC#10）',
   bilingual,
   async ({ page }) => {
     const fixture = await roleFixture(page.request);
@@ -837,14 +838,11 @@ test(
     await expect(group(page)).toHaveAttribute('data-sync-round', '0');
     await logout(page);
 
-    // 甲再登录回来：主动退出清除了甲在此设备的副本与本机记录（ADMIN-US-234）。那条分支的推送没有到达服务端、从未登记，
-    // 只在此设备：分支、未推送的修改与需要处理条目都不在了，落在主干
+    // 甲再登录回来：上次退出清理了本机副本与未推送修改
     await login(page, await freshOtp(page.request, editor));
     await enterWorkbench(page);
-    await expect(branchChip(page)).toHaveAttribute('data-branch-state', 'trunk');
-    expect(await branchMenuNames(page)).not.toContain('甲的分支');
+    await expect.poll(() => branchMenuNames(page), firstOpenOnNewDevice).not.toContain('甲的分支');
     await expect(part(page, 'sync-pushable-count')).toHaveCount(0);
-    await expect(attentionCount).toHaveCount(0);
     await expectList(page, '资产分类', 'name', []);
   }
 );

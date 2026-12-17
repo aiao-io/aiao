@@ -1420,6 +1420,7 @@ export const collaborationEnglish: Record<string, string> = {
   '工作台仍在其他标签页里开着：关闭那些标签页后重试':
     'The workbench is still open in other tabs: close those tabs and try again',
   '「此设备上的数据」没有打开：联网后再试': '"Data on this device" did not open: try again when online',
+  账号清理入口尚未就绪: "Account cleanup isn't ready yet",
   你的角色已调整: 'Your role was changed',
   '{v0} 把你的角色由「{v1}」改为「{v2}」': '{v0} changed your role from "{v1}" to "{v2}"',
   '{v2} 把你改为{v0}：{v1} 项未推送的修改仍保留在此设备，恢复编辑权后即可推送；不再需要时可以放弃这些修改':
@@ -1455,7 +1456,7 @@ export const collaborationEnglish: Record<string, string> = {
   移除: 'Remove',
   '失败：{v0}。{v1}': 'Failed: {v0}. {v1}',
   关闭其他标签页后从这一项重试: 'Close other tabs, then retry from this step',
-  保存或取消未保存的输入后重试: 'Save or cancel the unsaved input, then retry',
+  保存或取消未保存的输入后重试: 'Save or cancel unsaved input, then retry',
   '标签页「{v0}」有未保存的输入：先在那里保存或取消，再移除':
     'The tab "{v0}" has unsaved input: save or cancel it there, then remove',
   已从此设备移除工作台副本: 'Workbench copy removed from this device',

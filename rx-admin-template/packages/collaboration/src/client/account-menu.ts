@@ -2,7 +2,7 @@ import { demand } from '../model.js';
 import { roleLabel, type Role } from '../roles.js';
 import { askTabs, browserAccountChannel, pageId, type AccountChannel } from './account-channel.js';
 import { dropWorkbenchCopy, registerWorkbenchDropper } from './device-copy.js';
-import { registerDeviceDataOpener } from './device-data-entry.js';
+import { registerDeviceDataLogout, registerDeviceDataOpener } from './device-data-entry.js';
 import { alert, avatar, button, dropdown, element, statusDot } from './elements.js';
 import { icon } from './icons.js';
 import { leaveWorkbenchItem, subscribeWorkbenchLeaver, workbenchLeaver } from './leave-workbench-entry.js';
@@ -43,10 +43,10 @@ export interface AccountMenuOptions {
    */
   storage?: { readonly ledger: LedgerStorage; readonly intents: Pick<Storage, 'setItem'> };
   /**
-   * 「此设备上的数据」（ADMIN-US-234 AC#5～AC#7）：工作台库的移除入口（应用的团队库工厂，按需加载）。给出时菜单里有「此设备上的数据」，
-   * 退出确认里有前往它的入口；对话框代码按需加载。本机工作台库已下线（ADMIN-US-267），对话框只列工作台副本
+   * 「此设备上的数据」与账号退出清理所需的工作台库工厂（按需加载）。菜单与退出确认都会提供设备数据入口；无未推送修改时退出直接进入清理流程。
+   * 本机工作台库已下线（ADMIN-US-267），对话框只列工作台副本
    */
-  deviceData?: {
+  deviceData: {
     readonly teamDatabase: () => Promise<TeamDatabaseFactory>;
     /** 应用的订单库工厂（按需加载，ADMIN-US-284 AC#12）：移除工作台副本时一起移除订单库；不给时只列、不移除订单库 */
     readonly orderDatabase?: () => Promise<OrderDatabaseFactory>;
@@ -70,9 +70,8 @@ export interface AccountMenuOptions {
  * @remarks
  * 「我的角色」只订阅轻量入口里的位置信号，不导入同步工作台内核（菜单首屏就加载）：信号里的角色来自工作台本机库的授权快照，
  * 快照变化时内核改写它，菜单随之重绘；授权未知（角色为空）时显示「角色未知」。
- * 此设备有未推送的修改时先弹退出确认（ADMIN-US-234，只读本机记录，不打开团队库）；确认退出之后经全局会话：先跑登记过的
- * 退出前检查（例如团队协作的编辑界面还有没保存的输入），被拒绝时原因显示在菜单里；
- * 退出成功之后由应用的路由把页面带到登录页。点在菜单外或按 Esc 收起菜单。
+ * 此设备有未推送的修改时先弹退出确认（ADMIN-US-234，只读本机记录，不打开团队库）；确认清理后先检查未保存输入、移除当前账号的本机副本与记录，最后退出会话。
+ * 没有未推送修改时直接进入清理。检查或移除失败会保留会话并显示失败步骤；退出成功之后由应用的路由把页面带到登录页。点在菜单外或按 Esc 收起菜单。
  * @param host 承载菜单的容器元素（外壳顶栏的扩展位）；卸载时清空。
  * @param options 会话、翻译、跳转与菜单入口。
  * @returns 卸载函数。
@@ -179,7 +178,7 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
     if (here.kind === 'space') text.append(roleRow(here.role));
     identity.append(avatar(email, 'md'), text);
     const list = element('ul', '', 'menu w-full p-0');
-    if (options.deviceData) list.append(deviceDataItem());
+    list.append(deviceDataItem());
     // 退出工作台（ADMIN-US-272）：在工作台里、内核登记了退出流程时出现；离线时保留、停用并写明需要联网
     const leaver = workbenchLeaver();
     if (here.kind === 'space' && leaver) list.append(leaveWorkbenchItem(online(), () => void leave(leaver)));
@@ -196,7 +195,7 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
   }
   /**
    * 「退出账号」（ADMIN-US-234 AC#1、AC#2）：此设备有未推送修改时先弹退出确认——取消什么都不做；先去推送记下第一条有未推送修改的
-   * 分支、收起菜单并到「我的修改」页（内核进入工作台之后切过去），账号不退出；仍然退出会先清除此账号在本机的工作台副本与记录，再退出会话。
+   * 分支、收起菜单并到「我的修改」页（内核进入工作台之后切过去），账号不退出；「清理并退出」会先清除此账号在本机的工作台副本与记录，再退出会话。
    */
   async function signOut(): Promise<void> {
     failure = '';
@@ -206,11 +205,10 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
     const branches = user ? unpushedBranches(storage.ledger, user.id) : [];
     // 订单库里未推送的订单操作同样只在此设备（ADMIN-US-284 AC#12）：只读本机记录，不打开订单库
     const orders = user ? unpushedOrders(storage.ledger, user.id) : 0;
-    const choice =
-      branches.length || orders ? await confirmSignOut(branches, online(), !!options.deviceData, orders) : 'anyway';
+    const choice = branches.length || orders ? await confirmSignOut(branches, online(), true, orders) : 'anyway';
     if (choice === 'cancel') return;
     if (choice === 'device-data') return openDeviceData();
-    if (choice === 'anyway' && options.deviceData) return openDeviceData(true);
+    if (choice === 'anyway') return openDeviceData(true);
     if (choice === 'push') {
       const details = host.querySelector('details');
       if (details) details.open = false;
@@ -220,10 +218,6 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
       options.navigate(workbenchPath('my-changes'));
       return;
     }
-    await session.logout().catch((error: unknown) => {
-      failure = error instanceof Error ? error.message : '操作失败';
-      render();
-    });
   }
   /**
    * 退出前询问其他标签页（ADMIN-US-234 AC#2）：另一个标签页的表单有未保存的输入时拦下退出并指出是哪个页面，那个标签页的输入不丢；
@@ -281,7 +275,7 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
   async function openDeviceData(removeAllOnOpen = false): Promise<void> {
     const user = session.user;
     const removal = options.deviceData;
-    if (!user || !removal) return;
+    if (!user) return;
     const loaded = await import('./device-data.js').catch(() => null);
     if (!loaded) {
       // 对话框的代码还没进离线缓存而此刻离线（或加载失败）：在菜单里写明，不静默
@@ -305,7 +299,7 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
         estimate: typeof navigator.storage?.estimate === 'function' ? () => navigator.storage.estimate() : undefined,
         online,
         assertCanLogout: () => session.assertCanLogout(),
-        logout: () => session.logout(),
+        logout: () => session.logoutAfterCheck(),
         askWait: options.askWait
       },
       removeAllOnOpen
@@ -344,31 +338,29 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
   // 内核登记或撤销退出流程时重绘：菜单早于内核挂载（ADMIN-US-272）
   const unsubscribeLeaver = subscribeWorkbenchLeaver(render);
   // 无权访问页上的「此设备上的数据」入口经这里打开同一个对话框（ADMIN-US-233 AC#4）
-  const unregisterOpener = options.deviceData ? registerDeviceDataOpener(() => void openDeviceData()) : undefined;
+  const unregisterOpener = registerDeviceDataOpener(() => void openDeviceData());
+  const unregisterLogout = registerDeviceDataLogout(signOut);
   // 重新载入本机副本（ADMIN-US-236）经这里删库：工厂与本机库身份在菜单这里，删库的顺序与「此设备上的数据」的移除相同
   const removal = options.deviceData;
-  const unregisterDropper =
-    removal ?
-      registerWorkbenchDropper(async scope => {
-        demand(session.user?.id === scope.userId, 'locked', '账号不匹配');
-        const locks = (globalThis.navigator as { locks?: SpaceLocks } | undefined)?.locks;
-        demand(locks, 'configuration', '此设备的存储不支持移除工作台副本');
-        const factory = await removal.teamDatabase();
-        await whenSpaceClosed(locks, scope, 3000, () =>
-          dropWorkbenchCopy(factory, scope, session.databaseIdentityFor(scope.userId))
-        );
-      })
-    : undefined;
+  const unregisterDropper = registerWorkbenchDropper(async scope => {
+    demand(session.user?.id === scope.userId, 'locked', '账号不匹配');
+    const locks = (globalThis.navigator as { locks?: SpaceLocks } | undefined)?.locks;
+    demand(locks, 'configuration', '此设备的存储不支持移除工作台副本');
+    const factory = await removal.teamDatabase();
+    await whenSpaceClosed(locks, scope, 3000, () =>
+      dropWorkbenchCopy(factory, scope, session.databaseIdentityFor(scope.userId))
+    );
+  });
   // 首屏之后预取对话框的代码，让它进离线外壳的缓存：离线时也能打开「此设备上的数据」并移除副本（AC#6）。预取失败不影响什么，
   // 点开时会再加载一次并写明结果
-  const preload =
-    options.deviceData ? setTimeout(() => void import('./device-data.js').catch(() => undefined), 0) : undefined;
+  const preload = setTimeout(() => void import('./device-data.js').catch(() => undefined), 0);
   render();
   return () => {
     disposed = true;
     clearTimeout(preload);
-    unregisterOpener?.();
-    unregisterDropper?.();
+    unregisterOpener();
+    unregisterLogout();
+    unregisterDropper();
     reminder?.dispose();
     session.removeEventListener('change', render);
     unsubscribeLocation();

@@ -1,5 +1,5 @@
 import { bindPersistentLayer } from '@ui-sdk/core';
-import { CollaborationError } from '../model.js';
+import { CollaborationError, demand } from '../model.js';
 import { quotaLimits } from '../quota-limits.js';
 import { noSpaceAccess } from '../space-features.js';
 import { auditView } from './audit-view.js';
@@ -15,6 +15,7 @@ import {
   type ChangeRequestTab
 } from './change-request-path.js';
 import type { SpaceGate } from './controller.js';
+import { deviceDataLogout } from './device-data-entry.js';
 import { isDetails, type Disclosures } from './disclosure.js';
 import {
   alert,
@@ -393,7 +394,11 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
       options.route.navigate('/');
       render();
     },
-    switchAccount: () => controller.logout(),
+    switchAccount: async () => {
+      const logout = deviceDataLogout();
+      demand(logout, 'configuration', '账号清理入口尚未就绪');
+      await logout();
+    },
     leave: leaveInvitationInAddress,
     online: () => navigator.onLine,
     changed: render

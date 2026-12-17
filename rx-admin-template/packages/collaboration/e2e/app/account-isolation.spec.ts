@@ -15,11 +15,10 @@ import {
 /**
  * ADMIN-US-222：数据按账号隔离，由 `apps/react-e2e/src/account-isolation.spec.ts` 搬来（ADMIN-US-267 步骤一）。原用例测本机工作台库
  * 按账号隔离；本机库下线之后数据面是工作台副本（团队库），改测它：每个账号打开自己的工作台副本（库名由「用户 × 团队 × 应用」散列
- * 派生），换了账号就是另一个副本，看不到上一个账号还没推送的修改。账号菜单退出会先清除这个账号在此设备的副本与本机记录
- * （ADMIN-US-234 退出清理修订），换回来时未推送的修改不恢复，副本按同一个库名重新载入。
+ * 派生），换了账号就是另一个副本，看不到上一个账号还没推送的修改；账号菜单退出会清除当前账号的本机副本，重新登录后未推送修改不恢复。
  *
  * 两个账号取 worker 角色夹具里的编辑者与审核者（同一个工作台的成员），在同一个浏览器上下文里经全局登录页换号，每次登录签出新的验证码；
- * 退出时此设备有未推送的修改，退出确认里选「清理并退出」（{@link logout}）。记录总数取概览各统计卡之和（{@link dashboardRecordTotal}）。
+ * 退出时此设备有未推送的修改，退出确认里确认「清理并退出」（{@link logout}）。记录总数取概览各统计卡之和（{@link dashboardRecordTotal}）。
  *
  * @remarks 按 ADMIN-US-267 AC#9 删去 AC#7（备份按账号恢复）整条：D-29 之后工作台没有从备份恢复。
  */
@@ -59,7 +58,7 @@ async function indexedDatabaseNames(page: Page): Promise<string[]> {
 }
 
 test.describe('本机工作台库按账号隔离（ADMIN-US-222）', () => {
-  test('AC#1/#2/#6 换了账号看不到上一个账号的数据；退出清除上一个账号的副本，换回来未推送的数据不恢复；库名按身份派生，不再打开设备共用的旧库', async ({
+  test('AC#1/#2/#6 换了账号看不到上一个账号的数据，退出清理后本机数据不恢复；库名按身份派生，不再打开设备共用的旧库', async ({
     page,
     workbench
   }) => {
@@ -67,31 +66,31 @@ test.describe('本机工作台库按账号隔离（ADMIN-US-222）', () => {
     await createCategory(page, '甲的分类');
     await expectTotal(page, 1);
     await expectSearchHits(page, '甲的分类', 1);
-    /** 当前上下文里的工作台副本：库名带一段「用户 × 团队 × 应用」散列 */
-    const teamCopies = async () => (await indexedDatabaseNames(page)).filter(name => teamDatabaseFile.test(name));
-    const editorCopies = await teamCopies();
-    expect(editorCopies).toHaveLength(1);
 
-    // 另一个账号：工作台列表、搜索与概览都是它自己的副本，没有上一个账号未推送的修改
+    const teamDatabases = async () => (await indexedDatabaseNames(page)).filter(name => teamDatabaseFile.test(name));
+    const editorDatabases = await teamDatabases();
+    expect(editorDatabases).toHaveLength(1);
     await logout(page);
+    expect(await teamDatabases()).toEqual([]);
     await signIn(page, workbench, workbench.accounts.reviewer);
     await expectTotal(page, 0);
     await expectSearchHits(page, '甲的分类', 0);
     await gotoWorkbench(page, '/entities/assets/AssetCategory');
     await expectListEmpty(page);
-    // 上一个账号的副本已随它的退出清除，此刻只有这个账号自己的那一个，库名不同
-    const reviewerCopies = await teamCopies();
-    expect(reviewerCopies).toHaveLength(1);
-    expect(reviewerCopies).not.toEqual(editorCopies);
+    const reviewerDatabases = await teamDatabases();
+    expect(reviewerDatabases).toHaveLength(1);
+    expect(reviewerDatabases).not.toEqual(editorDatabases);
 
     // 换回来：未推送的数据不恢复，副本按同一个库名重新载入
     await logout(page);
+    expect(await teamDatabases()).toEqual([]);
     await signIn(page, workbench, workbench.accounts.editor);
     await expectTotal(page, 0);
     await expectSearchHits(page, '甲的分类', 0);
     await gotoWorkbench(page, '/entities/assets/AssetCategory');
     await expectListEmpty(page);
-    expect(await teamCopies()).toEqual(editorCopies);
+
+    expect(await teamDatabases()).toEqual(editorDatabases);
   });
 
   test('AC#4 另一个标签页退出并换了账号：本页不会把写入落进新账号的库，打开的也是新账号自己的库', async ({

@@ -256,6 +256,16 @@ export class AuthSession extends EventTarget {
   }
 
   /**
+   * 退出前检查已由本机清理流程执行后的退出，不重复运行守卫。
+   *
+   * @remarks 仅供清理流程最后一步使用；常规主动退出应调用 {@link AuthSession.logout}。
+   */
+  async logoutAfterCheck(): Promise<void> {
+    if (!this.ready || !this.platform) return;
+    await this.platform.invalidate();
+  }
+
+  /**
    * 身份不再成立（命令入口判会话失效、被拒绝）：不跑退出检查，立即清除身份，随后清除本机会话并通知其他页面。
    */
   signOut(): void {

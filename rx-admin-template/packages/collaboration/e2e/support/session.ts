@@ -95,8 +95,8 @@ export async function expireIdentity(page: Page) {
 /** 外壳顶栏的全局账号菜单（展开它的开关）。 */
 export const accountMenu = (page: Page) => page.getByTestId('account-menu').locator('summary');
 /**
- * 经顶栏账号菜单退出账号，回到登录页。此设备还有未推送的修改时先弹退出确认（ADMIN-US-234），这里选「清理并退出」；
- * 退出前先清除这个账号在此设备的工作台副本与本机记录，所以之后再以同一账号登录时只剩云端的内容。要断言确认框本身的用例自己点。
+ * 经顶栏账号菜单退出账号，回到登录页。此设备还有未推送的修改时先弹清理确认（ADMIN-US-234），这里确认「清理并退出」；
+ * 要断言确认框本身的用例自己点。
  */
 export async function logout(page: Page) {
   await accountMenu(page).click();

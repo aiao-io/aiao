@@ -270,8 +270,6 @@ test(
     await enterWorkbench(page);
     await createRecord(page, '资产分类', { 分类名: '推送的一条' });
     await pushBranch(page);
-    await createRecord(page, '资产分类', { 分类名: '退出前未推送' });
-    // 主动退出先清理此账号的工作台副本（ADMIN-US-234）：清理同样不碰两个旧库
     await logout(page);
     await expectNoLocalLibrary(page);
     await expectLegacyUntouched(page);

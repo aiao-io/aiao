@@ -2,13 +2,19 @@ import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Identity } from '../model.js';
 import { mountAccount } from './account-menu.js';
-import type { openDeviceData } from './device-data.js';
+import type { DeviceDataOptions } from './device-data.js';
 import type { AuthSession } from './session.js';
 import { ShellLocationSignal } from './shell-location.js';
 import { TaskLedger, type TaskEntry } from './task-ledger.js';
 import { memoryStorage } from './team.testing.js';
 
-const deviceData = vi.hoisted(() => ({ open: vi.fn<typeof openDeviceData>(async () => undefined) }));
+const deviceData = vi.hoisted(() => {
+  const calls: Array<[DeviceDataOptions, boolean | undefined]> = [];
+  const open = vi.fn(async (options: DeviceDataOptions, removeAllOnOpen?: boolean) => {
+    calls.push([options, removeAllOnOpen]);
+  });
+  return { calls, open };
+});
 vi.mock('./device-data.js', () => ({ openDeviceData: deviceData.open }));
 
 let window: Window;
@@ -17,6 +23,7 @@ beforeEach(() => {
   vi.stubGlobal('document', window.document);
   vi.stubGlobal('Node', window.Node);
   deviceData.open.mockClear();
+  deviceData.calls.length = 0;
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -24,6 +31,7 @@ class FakeSession extends EventTarget {
   user: Identity | null = { id: 'alice', email: 'alice@example.test', verified: true };
   online = true;
   assertCanLogout = vi.fn();
+  logoutAfterCheck = vi.fn(async () => this.logout());
   logout = vi.fn(async () => undefined);
 }
 
@@ -54,7 +62,7 @@ describe('退出账号时清理当前账号的本机数据', () => {
     item('退出账号')!.click();
     await vi.waitFor(() => expect(deviceData.open).toHaveBeenCalledOnce());
 
-    const [options, removeAllOnOpen] = deviceData.open.mock.calls[0]!;
+    const [options, removeAllOnOpen] = deviceData.calls[0]!;
     expect(removeAllOnOpen).toBe(true);
     expect(options.userId).toBe('alice');
     expect(options.assertCanLogout).toBeTypeOf('function');
@@ -100,7 +108,7 @@ describe('退出账号时清理当前账号的本机数据', () => {
     await vi.waitFor(() => expect(confirm()).not.toBeNull());
     confirm()!.querySelector<HTMLButtonElement>('[data-testid="sign-out-anyway"]')!.click();
     await vi.waitFor(() => expect(deviceData.open).toHaveBeenCalledOnce());
-    expect(deviceData.open.mock.calls[0]![1]).toBe(true);
+    expect(deviceData.calls[0]![1]).toBe(true);
     dispose();
   });
 });
