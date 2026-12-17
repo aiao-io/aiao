@@ -259,7 +259,7 @@ test('AC#8：备份旧地址转到概览，清理已保存的备份页签', bili
 });
 
 test(
-  'AC#4：甲在工作台编辑、推送、退出、再登录并移除工作台副本：两个旧库都原样留在浏览器里；确认框写明的项数只计工作台副本里未推送的修改，不提旧库',
+  'AC#4：甲在工作台编辑、推送、退出（清理此账号的工作台副本）、再登录后再存两条并移除工作台副本：两个旧库都原样留在浏览器里；确认框写明的项数只计工作台副本里未推送的修改，不提旧库',
   bilingual,
   async ({ browser, baseURL, request }) => {
     const fixture = await roleFixture(request, 0, 'none');
@@ -270,11 +270,15 @@ test(
     await enterWorkbench(page);
     await createRecord(page, '资产分类', { 分类名: '推送的一条' });
     await pushBranch(page);
-    await createRecord(page, '资产分类', { 分类名: '未推送甲' });
-    await createRecord(page, '资产分类', { 分类名: '未推送乙' });
+    await createRecord(page, '资产分类', { 分类名: '退出前未推送' });
+    // 主动退出先清理此账号的工作台副本（ADMIN-US-234）：清理同样不碰两个旧库
     await logout(page);
+    await expectNoLocalLibrary(page);
+    await expectLegacyUntouched(page);
     await login(page, await freshOtp(request, fixture.accounts.editor));
     await enterWorkbench(page);
+    await createRecord(page, '资产分类', { 分类名: '未推送甲' });
+    await createRecord(page, '资产分类', { 分类名: '未推送乙' });
     await accountMenu(page).click();
     await page.getByTestId('account-device-data').click();
     const dialog = page.getByTestId('device-data');

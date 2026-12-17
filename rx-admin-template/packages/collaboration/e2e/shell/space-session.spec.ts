@@ -50,7 +50,7 @@ function tabUrls(page: Page) {
 const visitedTabs = (urls: string[]) => urls.filter(url => /\/(my-changes|pulls)(\/|$|\?)/.test(url));
 
 test(
-  '离线：此设备载入过的工作台在新标签页可用、写明离线；已退出时先登录再回到该地址，未推送的修改仍在（AC#5 的第一种与第三种）',
+  '离线：此设备载入过的工作台在新标签页可用、写明离线；已主动退出时先登录再回到该地址，未推送的修改已随退出清除（AC#5 的第一种与第三种）',
   bilingual,
   async ({ page }) => {
     const fixture = await roleFixture(page.request);
@@ -69,14 +69,14 @@ test(
     await expect(tab.getByTestId('sync-status')).toHaveText(t('离线'));
     await tab.close();
     await page.context().setOffline(false);
-    // 第三种：在线，已主动退出：先到登录页，登录后回到该地址，未推送的修改仍在
+    // 第三种：在线，已主动退出：先到登录页，登录后回到该地址；主动退出清除了此设备的副本（ADMIN-US-234），未推送的修改不在了
     await logout(page);
     await page.goto(here);
     await expect(page).toHaveURL(/\/login\?redirect=/);
     await login(page, await freshOtp(page.request, fixture.accounts.editor), new URL(here).pathname);
-    await expect(page).toHaveURL(here);
-    await expectList(page, '资产分类', 'name', ['未推送的分类']);
-    await expect(syncGroup(page).getByTestId('sync-pushable-count')).toHaveText('1');
+    await expect(page).toHaveURL(here, firstOpenOnNewDevice);
+    await expectList(page, '资产分类', 'name', []);
+    await expect(syncGroup(page).getByTestId('sync-pushable-count')).toHaveCount(0);
   }
 );
 

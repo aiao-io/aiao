@@ -4,6 +4,8 @@ import { roleFixture } from '../fixtures.js';
 import {
   accountMenu,
   ageUnpushed,
+  branchChip,
+  branchMenuNames,
   createRecord,
   createTask,
   editor,
@@ -12,7 +14,6 @@ import {
   fillField,
   freshOtp,
   login,
-  openBranch,
   pushBranch,
   secondTab,
   syncGroup,
@@ -387,7 +388,7 @@ test('另一个标签页的表单有未保存的输入时退出账号：被拦�
   await expect(other.getByRole('group', { name: t('分类名') }).locator('input')).toHaveValue('还没保存');
 });
 
-test('同一浏览器先后登录账号 A（有 2 项未推送修改）与账号 B：B 的「此设备上的数据」只有自己的副本、看不到 A 的项数也不能移除 A 的数据，B 退出时不弹退出确认；A 重新登录后修改仍在（AC#9）', async ({
+test('同一浏览器先后登录账号 A（有 2 项未推送修改）与账号 B：A 清理并退出时清除 A 的本机记录；B 的「此设备上的数据」只有自己的副本、看不到 A 的项数也不能移除 A 的数据，B 退出时不弹退出确认；A 重新登录后只在此设备的分支与未推送的修改都不恢复（AC#9）', async ({
   page
 }) => {
   const fixture = await unpushed(page, '账号甲的修改', 2);
@@ -401,6 +402,11 @@ test('同一浏览器先后登录账号 A（有 2 项未推送修改）与账号
   await signOut();
   await page.getByTestId('sign-out-confirm').getByTestId('sign-out-anyway').click();
   await expect(page).toHaveURL(/\/login\?redirect=/, { timeout: 30_000 });
+  // 清理并退出：A 在此设备上的本机分支记录与工作台记录都清掉了
+  const leftover = (await storedKinds(page, fixture.accounts.editor.id)).filter(kind =>
+    ['admin-collaboration-branch-v1', 'admin-collaboration-workbench-v1'].includes(kind)
+  );
+  expect(leftover).toEqual([]);
   // 账号 B：进入工作台得到自己的副本（没有未推送修改）
   await login(page, fixture.accounts.merger);
   await enterWorkbench(page);
@@ -413,9 +419,10 @@ test('同一浏览器先后登录账号 A（有 2 项未推送修改）与账号
   await signOut();
   await expect(page).toHaveURL(/\/login\?redirect=/, { timeout: 30_000 });
   await expect(page.getByTestId('sign-out-confirm')).toHaveCount(0);
-  // A 重新登录：修改仍在
+  // A 重新登录：那条分支从未推送、只在此设备，随 A 的退出与 2 项修改一起清除，不恢复
   await login(page, await freshOtp(page.request, fixture.accounts.editor));
   await enterWorkbench(page);
-  await openBranch(page, '账号甲的修改');
-  await expect(pushableBadge(page)).toHaveText('2', { timeout: 30_000 });
+  await expect(branchChip(page)).toHaveAttribute('data-branch-state', 'trunk');
+  expect(await branchMenuNames(page)).not.toContain('账号甲的修改');
+  await expect(pushableBadge(page)).toHaveCount(0);
 });

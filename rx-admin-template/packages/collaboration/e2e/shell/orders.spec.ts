@@ -11,6 +11,7 @@ import {
   entityTab,
   expectInviteState,
   expectUnpushed,
+  expireIdentity,
   failGrants,
   freshOtp,
   issueInvitation,
@@ -290,7 +291,7 @@ test(
 );
 
 test(
-  '同一浏览器换号：编辑者三个未推送的操作（新建、修改已生效的、删除带订单项的已生效订单）在管理员登录后看不到、推送也不带出，要删的订单与订单项在服务端仍在；管理员的会话提交发起人是编辑者的建单与删除都被拒；编辑者重新登录后三个操作仍在（ADMIN-US-284 AC#5）',
+  '同一浏览器换号：编辑者三个未推送的操作（新建、修改已生效的、删除带订单项的已生效订单）在管理员登录后看不到、推送也不带出，要删的订单与订单项在服务端仍在；管理员的会话提交发起人是编辑者的建单与删除都被拒；编辑者主动退出时三个操作随此设备的订单库一起清除，重新登录后拉取到的是服务端的订单（ADMIN-US-284 AC#5）',
   { tag: bilingual.tag },
   async ({ page, request }) => {
     test.slow();
@@ -343,15 +344,16 @@ test(
     expect(await serverOrders(page, fixture, `X-${tag}`)).toEqual([]);
     expect(await serverItems(page, fixture, target.id)).toHaveLength(2);
 
-    // 编辑者重新登录：三个操作仍在本机
+    // 编辑者重新登录：他退出时清除了此设备上自己的订单库（ADMIN-US-234），三个未推送的操作不在了；拉取到的是服务端的订单
     await logout(page);
     await login(page, await freshOtp(request, editor));
     await openOrders(page);
-    expect(await count(page, 'orders-unpushed')).toBe('3');
-    await expect.poll(() => cell(page, added, 'marker')).toBe(t('未推送，只在此设备'));
-    await expect.poll(() => cell(page, kept, 'marker')).toBe(t('未推送，只在此设备'));
-    await expect.poll(() => cell(page, kept, 'amount')).toBe('99.00');
-    await expect.poll(() => row(page, doomed)).toBeUndefined();
+    await pullOrders(page);
+    expect(await count(page, 'orders-unpushed')).toBe('0');
+    await expect.poll(() => row(page, added)).toBeUndefined();
+    await expect.poll(() => cell(page, doomed, 'marker')).toBe('');
+    await expect.poll(() => cell(page, kept, 'marker')).toBe('');
+    await expect.poll(() => cell(page, kept, 'amount')).toBe('10.00');
   }
 );
 
@@ -700,7 +702,9 @@ test(
       t('订单：{v0} 个未推送的订单操作', { v0: 2 })
     );
     await expect(confirm).toContainText(
-      t('这些修改只保存在此设备：退出不会删除它们，其他设备看不到；同一账号在此设备重新登录后仍在。')
+      t(
+        '这些修改只保存在此设备，其他设备看不到；退出会清除此设备上的当前账号数据，未推送修改将永久丢失，已推送的内容可重新登录后从云端恢复。'
+      )
     );
     await confirm.getByTestId('sign-out-device-data').click();
     const data = page.getByTestId('device-data');
@@ -727,7 +731,7 @@ test(
 );
 
 test(
-  '换号的两个时刻（推送的请求发出之前；请求因网络失败、等自动重试期间）：服务端按发起人不是调用者拒绝，删除也不例外，订单、订单项与日志不变；推送以身份不符结束、不再重试，三个操作仍标为未推送；编辑者重新登录后核对并继续推送，只刷新他自己的令牌时页面不变、推送照常完成（ADMIN-US-284 AC#17）',
+  '换号的两个时刻（推送的请求发出之前；请求因网络失败、等自动重试期间）：服务端按发起人不是调用者拒绝，删除也不例外，订单、订单项与日志不变；推送以身份不符结束、不再重试，三个操作仍标为未推送；编辑者经登录门禁重新确认身份（不经主动退出）后核对并继续推送，只刷新他自己的令牌时页面不变、推送照常完成（ADMIN-US-284 AC#17）',
   { tag: bilingual.tag },
   async ({ page, request }) => {
     test.slow();
@@ -796,9 +800,10 @@ test(
     expect(retried).toEqual({ key: failed!.key, type: 'delete', status: 403, details: 'initiator' });
     await expectIdentityStop();
 
-    // 编辑者重新登录：三个操作仍在本机，可以核对
-    await logout(page);
-    await login(page, await freshOtp(request, editor));
+    // 编辑者重新登录后核对：换号只发生在请求上（夹具），不经账号菜单退出——主动退出会清除此设备上他的订单库（ADMIN-US-234）。
+    // 本机记下的身份过期后重新载入，全站登录门禁联网确认仍是他（ADMIN-US-237）：三个操作仍在本机，可以核对
+    await expireIdentity(page);
+    await page.reload();
     await openOrders(page);
     expect(await count(page, 'orders-unpushed')).toBe('3');
     await expect.poll(() => cell(page, added, 'marker')).toBe(t('未推送，只在此设备'));
