@@ -2,7 +2,7 @@
 
 [English](CONTRIBUTING.md)
 
-欢迎来到 AiaoRX 项目! 👋
+欢迎来到 Aiao 项目! 👋
 
 我们非常感谢您对本项目的关注和贡献。本指南将帮助您了解如何参与项目开发。
 
