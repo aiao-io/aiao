@@ -5,7 +5,7 @@ status: In Progress
 priority: Medium
 epic: epic-013-p2p-file-share
 created: 2026-10-26
-updated: 2026-11-16
+updated: 2026-12-18
 tags: [p2p, demo, e2e, playwright, electron]
 inherited_acs:
   - from: US-704
@@ -87,7 +87,7 @@ demo 的构建产物经 wrangler 起 Worker（静态资源、信令 Durable Obje
 - **AC#1**：[transfer.spec.ts](../../../apps/dev-rx-p2p-e2e/src/demo/transfer.spec.ts)「AC#1」，1 MiB 经 P2P 直传。
 - **AC#2**：同文件「AC#2」。先建会话，再断开两端的信令连接（`routeWebSocket` 代理后主动关闭并拒绝重连），拦截 Worker 的 `/api/**` 与 Supabase 的全部请求，传输仍经 P2P 完成。
 - **AC#3**：同文件「AC#3」。持有方上传服务器副本后关闭，下载走 R2 回退。
-- **AC#5**：`e2e-remote` 目标由 CI 自动编入 e2e 矩阵并拉起 supabase action；首次 CI 运行确认前保持 ⚠️。
+- **AC#5**：现有用例都在仓库门禁里，不依赖人工环境：`e2e-remote` 由 CI 编入 e2e 矩阵（`ci / e2e (remote: p2p, supabase)`，拉起 supabase action），`dev-rx-p2p-e2e:e2e` 的桌面 Node 双进程与浏览器 WebRTC 夹具在 `ci / e2e (light: …)` 里；本仓库 main 的首轮 CI（run 50112672179）这两个作业都通过。Electron / Tauri 两实例的用例（AC#4、#7）还没有写，写好后须进同一矩阵，在此之前保持 ⚠️。
 - **AC#6 浏览器部分**：已建立的会话在信令断开后继续传（AC#2 用例）；没连过的设备在信令不可达时显示「信令不可达」，下载按钮为「持有者离线」（「AC#6」用例）。桌面半边归阶段 B。
 
 ## 技术笔记
