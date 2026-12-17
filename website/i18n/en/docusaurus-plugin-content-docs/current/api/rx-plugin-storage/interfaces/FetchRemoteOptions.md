@@ -1,6 +1,6 @@
 # FetchRemoteOptions
 
-Defined in: [rx-plugin-storage/src/storage.helpers.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/storage.helpers.ts#L100)
+Defined in: [rx-plugin-storage/src/storage.helpers.ts:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/storage.helpers.ts#L100)
 
 远程拉取选项。
 
@@ -14,7 +14,7 @@ Defined in: [rx-plugin-storage/src/storage.helpers.ts:100](https://github.com/ai
 mimeType?: string;
 ```
 
-Defined in: [rx-plugin-storage/src/storage.helpers.ts:109](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/storage.helpers.ts#L109)
+Defined in: [rx-plugin-storage/src/storage.helpers.ts:109](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/storage.helpers.ts#L109)
 
 强制覆盖返回 Blob 的 MIME 类型。
 
@@ -29,7 +29,7 @@ Defined in: [rx-plugin-storage/src/storage.helpers.ts:109](https://github.com/ai
 signal?: AbortSignal;
 ```
 
-Defined in: [rx-plugin-storage/src/storage.helpers.ts:111](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/storage.helpers.ts#L111)
+Defined in: [rx-plugin-storage/src/storage.helpers.ts:111](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/storage.helpers.ts#L111)
 
 透传给底层 fetch 的 AbortSignal；触发时抛 `AbortError`。
 
@@ -41,6 +41,6 @@ Defined in: [rx-plugin-storage/src/storage.helpers.ts:111](https://github.com/ai
 url: string;
 ```
 
-Defined in: [rx-plugin-storage/src/storage.helpers.ts:102](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/storage.helpers.ts#L102)
+Defined in: [rx-plugin-storage/src/storage.helpers.ts:102](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/storage.helpers.ts#L102)
 
 远程资源 URL，需返回 2xx；非 2xx 抛 [StorageFetchError](/api/rx-plugin-storage/classes/StorageFetchError.md)。

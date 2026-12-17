@@ -4,7 +4,7 @@
 function usePersistedState<T>(namespace, name, initialValue): PersistedState<T>;
 ```
 
-Defined in: [rx-react/src/use-persisted-state.ts:101](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/use-persisted-state.ts#L101)
+Defined in: [rx-react/src/use-persisted-state.ts:101](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/use-persisted-state.ts#L101)
 
 创建（或复用）一份持久化到 `localStorage` 的命名空间状态。
 

@@ -1,6 +1,6 @@
 # WorkingTreeCommitBatch
 
-Defined in: [rx-plugin-working-tree/src/working-tree/commit-batches.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-batches.ts#L50)
+Defined in: [rx-plugin-working-tree/src/working-tree/commit-batches.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-batches.ts#L50)
 
 拆分出的一个提交
 
@@ -12,7 +12,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/commit-batches.ts:50](https
 readonly changeSetCount: number;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/commit-batches.ts:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-batches.ts#L55)
+Defined in: [rx-plugin-working-tree/src/working-tree/commit-batches.ts:55](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-batches.ts#L55)
 
 这个提交里的变更单元数
 
@@ -24,6 +24,6 @@ Defined in: [rx-plugin-working-tree/src/working-tree/commit-batches.ts:55](https
 readonly commitId: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/commit-batches.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-batches.ts#L52)
+Defined in: [rx-plugin-working-tree/src/working-tree/commit-batches.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-batches.ts#L52)
 
 这个提交的 id

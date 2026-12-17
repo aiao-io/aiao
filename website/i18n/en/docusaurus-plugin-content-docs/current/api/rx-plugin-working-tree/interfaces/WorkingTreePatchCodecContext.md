@@ -1,6 +1,6 @@
 # WorkingTreePatchCodecContext
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L61)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L61)
 
 编解码所需的两个元数据解析器。
 
@@ -26,7 +26,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts
 readonly resolveEntityMetadata?: AiaoRxChangeEntityMetadataResolver;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L65)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L65)
 
 外键列反查对端实体元数据；缺省时外键列按本实体已声明的类型处理
 
@@ -40,7 +40,7 @@ readonly resolveTargetMetadata: (entity, namespace) =>
   | undefined;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:63](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L63)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:63](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L63)
 
 按 `(entity, namespace)` 解析 patch 所属实体的元数据
 

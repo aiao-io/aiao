@@ -1,6 +1,6 @@
 # AiaoRxReadOnlyError
 
-Defined in: [rx/src/AiaoRxError.ts:238](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L238)
+Defined in: [rx/src/AiaoRxError.ts:238](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L238)
 
 只读实例上调用了公开写入口（US-313）
 
@@ -22,7 +22,7 @@ Defined in: [rx/src/AiaoRxError.ts:238](https://github.com/aiao-io/rx/blob/da799
 new AiaoRxReadOnlyError(operation, entity?): AiaoRxReadOnlyError;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:241](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L241)
+Defined in: [rx/src/AiaoRxError.ts:241](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L241)
 
 #### Parameters
 
@@ -61,7 +61,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: "RX_READ_ONLY";
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:239](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L239)
+Defined in: [rx/src/AiaoRxError.ts:239](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L239)
 
 ---
 
@@ -71,7 +71,7 @@ Defined in: [rx/src/AiaoRxError.ts:239](https://github.com/aiao-io/rx/blob/da799
 readonly entity?: string;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:245](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L245)
+Defined in: [rx/src/AiaoRxError.ts:245](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L245)
 
 被写的实体名；批量写入口不止一个实体时为 `undefined`
 
@@ -111,7 +111,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly operation: string;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:243](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L243)
+Defined in: [rx/src/AiaoRxError.ts:243](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L243)
 
 被拒的写入口，如 `create`、`update`、`delete`、`reorder`、`mutations`、`notifyExternalUpdate`
 

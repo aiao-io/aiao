@@ -1,6 +1,6 @@
 # rx-plugin-tree
 
-> Implements: [US-025 核心插件化拆分](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)
+> Implements: [US-025 核心插件化拆分](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)
 
 AiaoRX 树形结构插件：邻接表模型的实体基类、装饰器、`TreeRepository`，以及四个树查询的**真增量 merge**。
 
@@ -96,7 +96,7 @@ Category.findDescendants({ entityId: root.id, level: 2 }).subscribe(nodes => {
 
 ## 迁移
 
-从内置树升级见 [tree-split 迁移说明](https://github.com/aiao-io/rx/blob/main/website/docs/migration/tree-split.md)。
+从内置树升级见 [tree-split 迁移说明](https://github.com/aiao-io/aiao/blob/main/website/docs/migration/tree-split.md)。
 
 ## 开发命令
 
@@ -111,7 +111,7 @@ pnpm  nx run rx-plugin-tree:test-browser  # 先跑 node 趟（依赖 coverage ta
 
 ## License
 
-[MIT](https://github.com/aiao-io/rx/blob/main/LICENSE)
+[MIT](https://github.com/aiao-io/aiao/blob/main/LICENSE)
 
 AiaoRx Tree 插件
 树形结构插件，提供邻接表模型的实体基类、装饰器、仓储与增量查询合并

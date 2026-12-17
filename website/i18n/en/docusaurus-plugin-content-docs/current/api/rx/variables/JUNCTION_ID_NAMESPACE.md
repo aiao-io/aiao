@@ -4,7 +4,7 @@
 const JUNCTION_ID_NAMESPACE: '9fb02b21-84d4-40f2-8847-bb5c3878b0e0' = '9fb02b21-84d4-40f2-8847-bb5c3878b0e0';
 ```
 
-Defined in: [rx/src/entity/many-to-many-entity.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/many-to-many-entity.ts#L36)
+Defined in: [rx/src/entity/many-to-many-entity.ts:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/many-to-many-entity.ts#L36)
 
 关联行 id 的 uuid v5 命名空间（US-228）
 

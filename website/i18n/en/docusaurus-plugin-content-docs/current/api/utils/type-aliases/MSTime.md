@@ -4,7 +4,7 @@
 type MSTime = `${number}` | `${number}${MSUnitAnyCase}` | `${number} ${MSUnitAnyCase}`;
 ```
 
-Defined in: [utils/src/date/msTimeToMilliseconds.ts:91](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/date/msTimeToMilliseconds.ts#L91)
+Defined in: [utils/src/date/msTimeToMilliseconds.ts:91](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/date/msTimeToMilliseconds.ts#L91)
 
 `ms` 时间字符串。
 

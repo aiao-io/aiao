@@ -1,6 +1,6 @@
 # WaSqliteModuleFactoryOptions
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:184](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L184)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:184](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L184)
 
 传给小程序版 wa-sqlite glue 的初始化参数。
 
@@ -12,7 +12,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:184](https://g
 instantiateWasm(imports, receiveInstance): object;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:185](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L185)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:185](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L185)
 
 #### Parameters
 
@@ -33,7 +33,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:185](https://g
 locateFile(path): string;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:186](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L186)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:186](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L186)
 
 #### Parameters
 
@@ -53,7 +53,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:186](https://g
 print(message): void;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:187](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L187)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:187](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L187)
 
 #### Parameters
 
@@ -73,7 +73,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:187](https://g
 printErr(message): void;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:188](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L188)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:188](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L188)
 
 #### Parameters
 

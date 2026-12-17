@@ -4,7 +4,7 @@
 function set<T>(object, path, value): T;
 ```
 
-Defined in: [utils/src/object/set.ts:57](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/set.ts#L57)
+Defined in: [utils/src/object/set.ts:57](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/set.ts#L57)
 
 设置对象中指定路径的属性值，自动创建不存在的嵌套路径。
 下一段是规范数组下标（`0`、`12`，不含 `01` 这类前导零）时创建数组，否则创建对象；

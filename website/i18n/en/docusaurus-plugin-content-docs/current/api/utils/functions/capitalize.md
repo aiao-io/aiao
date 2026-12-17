@@ -4,7 +4,7 @@
 function capitalize(str): Capitalize<string>;
 ```
 
-Defined in: [utils/src/string/capitalize.ts:6](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/capitalize.ts#L6)
+Defined in: [utils/src/string/capitalize.ts:6](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/capitalize.ts#L6)
 
 首字母大写
 

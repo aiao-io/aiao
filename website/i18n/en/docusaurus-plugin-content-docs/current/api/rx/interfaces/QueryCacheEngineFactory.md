@@ -1,6 +1,6 @@
 # QueryCacheEngineFactory
 
-Defined in: [rx/src/repository/query-cache-engine.interface.ts:125](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache-engine.interface.ts#L125)
+Defined in: [rx/src/repository/query-cache-engine.interface.ts:125](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache-engine.interface.ts#L125)
 
 QueryCache 读引擎工厂 —— 插件在 `install(scope)` 里经 `AiaoRx.queryCacheEngine()` 登记。
 
@@ -18,7 +18,7 @@ QueryCache 读引擎工厂 —— 插件在 `install(scope)` 里经 `AiaoRx.quer
 createSession<T>(context): QueryCacheSession<T>;
 ```
 
-Defined in: [rx/src/repository/query-cache-engine.interface.ts:131](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache-engine.interface.ts#L131)
+Defined in: [rx/src/repository/query-cache-engine.interface.ts:131](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache-engine.interface.ts#L131)
 
 为一个 QueryCache 实体建会话。
 

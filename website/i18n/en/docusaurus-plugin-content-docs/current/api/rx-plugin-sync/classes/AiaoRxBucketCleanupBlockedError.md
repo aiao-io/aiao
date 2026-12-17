@@ -1,6 +1,6 @@
 # AiaoRxBucketCleanupBlockedError
 
-Defined in: [rx-plugin-sync/src/bucket-cleanup-blocked-error.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bucket-cleanup-blocked-error.ts#L25)
+Defined in: [rx-plugin-sync/src/bucket-cleanup-blocked-error.ts:25](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bucket-cleanup-blocked-error.ts#L25)
 
 分区清理时有本地行删不掉：本地别的行还经外键引用着它们（US-033）
 
@@ -42,7 +42,7 @@ new AiaoRxBucketCleanupBlockedError(
 ): AiaoRxBucketCleanupBlockedError;
 ```
 
-Defined in: [rx-plugin-sync/src/bucket-cleanup-blocked-error.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bucket-cleanup-blocked-error.ts#L26)
+Defined in: [rx-plugin-sync/src/bucket-cleanup-blocked-error.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bucket-cleanup-blocked-error.ts#L26)
 
 #### Parameters
 
@@ -69,7 +69,7 @@ Defined in: [rx-plugin-sync/src/bucket-cleanup-blocked-error.ts:26](https://gith
 readonly bucket: string;
 ```
 
-Defined in: [rx-plugin-sync/src/bucket-cleanup-blocked-error.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bucket-cleanup-blocked-error.ts#L30)
+Defined in: [rx-plugin-sync/src/bucket-cleanup-blocked-error.ts:30](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bucket-cleanup-blocked-error.ts#L30)
 
 要清理的分区
 
@@ -95,7 +95,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly entityIds: readonly AiaoRxEntityId[];
 ```
 
-Defined in: [rx-plugin-sync/src/bucket-cleanup-blocked-error.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bucket-cleanup-blocked-error.ts#L32)
+Defined in: [rx-plugin-sync/src/bucket-cleanup-blocked-error.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bucket-cleanup-blocked-error.ts#L32)
 
 留在本机的行的 id
 
@@ -135,7 +135,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly referencedBy: readonly RepositoryIdentifier[];
 ```
 
-Defined in: [rx-plugin-sync/src/bucket-cleanup-blocked-error.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bucket-cleanup-blocked-error.ts#L34)
+Defined in: [rx-plugin-sync/src/bucket-cleanup-blocked-error.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bucket-cleanup-blocked-error.ts#L34)
 
 引用它们的仓库
 
@@ -147,7 +147,7 @@ Defined in: [rx-plugin-sync/src/bucket-cleanup-blocked-error.ts:34](https://gith
 readonly repository: RepositoryIdentifier;
 ```
 
-Defined in: [rx-plugin-sync/src/bucket-cleanup-blocked-error.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bucket-cleanup-blocked-error.ts#L28)
+Defined in: [rx-plugin-sync/src/bucket-cleanup-blocked-error.ts:28](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bucket-cleanup-blocked-error.ts#L28)
 
 要清理的仓库
 

@@ -1,6 +1,6 @@
 # ManualOrderOptions
 
-Defined in: [rx/src/sortable/sortable.interface.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable.interface.ts#L31)
+Defined in: [rx/src/sortable/sortable.interface.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable.interface.ts#L31)
 
 分组手动排序的声明
 
@@ -26,6 +26,6 @@ class Todo extends EntityBase implements ISortableEntity {}
 readonly groupBy: readonly string[];
 ```
 
-Defined in: [rx/src/sortable/sortable.interface.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable.interface.ts#L33)
+Defined in: [rx/src/sortable/sortable.interface.ts:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable.interface.ts#L33)
 
 分组字段，按声明顺序参与默认排序

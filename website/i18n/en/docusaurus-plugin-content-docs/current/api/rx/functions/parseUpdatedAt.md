@@ -4,7 +4,7 @@
 function parseUpdatedAt(value, context): number;
 ```
 
-Defined in: [rx/src/repository/updated-at.utils.ts:22](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/updated-at.utils.ts#L22)
+Defined in: [rx/src/repository/updated-at.utils.ts:22](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/updated-at.utils.ts#L22)
 
 把 `updatedAt` 解析成毫秒时间点。
 

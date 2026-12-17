@@ -4,7 +4,7 @@
 type AdapterFactory = (aiaoRx) => Promise<IAiaoRxAdapter> | IAiaoRxAdapter;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1238](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1238)
+Defined in: [rx/src/rx-adapter.ts:1238](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1238)
 
 适配器工厂：`AiaoRx.adapter()` 登记的就是它，而不是已经建好的适配器实例
 

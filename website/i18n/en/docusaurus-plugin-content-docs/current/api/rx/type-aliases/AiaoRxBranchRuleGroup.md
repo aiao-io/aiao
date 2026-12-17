@@ -63,6 +63,6 @@ type AiaoRxBranchRuleGroup = RuleGroupBase<
 >;
 ```
 
-Defined in: [rx/src/system/types.ts:399](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L399)
+Defined in: [rx/src/system/types.ts:399](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L399)
 
 规则组基类

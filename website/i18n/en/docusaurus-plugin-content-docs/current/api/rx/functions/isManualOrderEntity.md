@@ -4,7 +4,7 @@
 function isManualOrderEntity(metadata): boolean;
 ```
 
-Defined in: [rx/src/sortable/sortable.utils.ts:51](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable.utils.ts#L51)
+Defined in: [rx/src/sortable/sortable.utils.ts:51](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable.utils.ts#L51)
 
 实体是否启用了手动排序
 

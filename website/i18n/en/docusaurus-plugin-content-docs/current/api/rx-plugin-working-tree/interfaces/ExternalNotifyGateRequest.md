@@ -1,6 +1,6 @@
 # ExternalNotifyGateRequest
 
-Defined in: [rx-plugin-working-tree/src/working-tree/external-notify-gate.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/external-notify-gate.ts#L29)
+Defined in: [rx-plugin-working-tree/src/working-tree/external-notify-gate.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/external-notify-gate.ts#L29)
 
 一次外部更新通知的判定输入
 
@@ -18,7 +18,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/external-notify-gate.ts:29]
 readonly capabilityEnabled: boolean;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/external-notify-gate.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/external-notify-gate.ts#L37)
+Defined in: [rx-plugin-working-tree/src/working-tree/external-notify-gate.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/external-notify-gate.ts#L37)
 
 这个数据库启用提交能力了吗
 
@@ -30,7 +30,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/external-notify-gate.ts:37]
 readonly entityName: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/external-notify-gate.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/external-notify-gate.ts#L31)
+Defined in: [rx-plugin-working-tree/src/working-tree/external-notify-gate.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/external-notify-gate.ts#L31)
 
 被通知的实体名；出现在拒绝信息里
 
@@ -42,6 +42,6 @@ Defined in: [rx-plugin-working-tree/src/working-tree/external-notify-gate.ts:31]
 readonly targetClass: "system" | "versioned" | "untracked";
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/external-notify-gate.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/external-notify-gate.ts#L34)
+Defined in: [rx-plugin-working-tree/src/working-tree/external-notify-gate.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/external-notify-gate.ts#L34)
 
 该实体所属的表类别

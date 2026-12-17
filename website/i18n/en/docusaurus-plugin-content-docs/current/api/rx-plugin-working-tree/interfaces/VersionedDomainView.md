@@ -1,6 +1,6 @@
 # VersionedDomainView
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:129](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L129)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:129](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L129)
 
 版本化域在**表 / 列**平面上的投影，也就是 raw 写判定消费的那个端口
 
@@ -22,7 +22,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:129](ht
 readonly versionedTables: ReadonlySet<string>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:147](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L147)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:147](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L147)
 
 全部 tracked 实体的**可寻址表名**集合，小写、无引号、无点号 schema 限定
 
@@ -49,7 +49,7 @@ spec.md 明列的域外目标）切完正好等于 `post`，于是一条本该�
 untrackedFieldsOf(table): ReadonlySet<string>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:155](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L155)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:155](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L155)
 
 取某张表上不构成业务净变化的列集合
 

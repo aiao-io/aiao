@@ -109,7 +109,7 @@ const upserts = [
 - `mutations-update-rls-repro.spec.ts` 覆盖 owner / 共享编辑的 RLS 正向修改、拒绝、已删除错误与整批回滚。
 - `supabase-sql-security-regressions.sql` 覆盖 UPDATE 错误、返回行与计数入口的列级 SELECT 权限；
   `run-supabase-sql-security-regressions.sh` 提供独立用例与 `all` 单事务组合入口。
-- 适配器通过 `pnpm nx test rx-adapter-supabase --coverage` 复验，覆盖率门槛为 80%；实现与交付证据见 [PR #170](https://github.com/aiao-io/rx/pull/170)。
+- 适配器通过 `pnpm nx test rx-adapter-supabase --coverage` 复验，覆盖率门槛为 80%；实现与交付证据见 [PR #170](https://github.com/aiao-io/aiao/pull/170)。
 
 ## 实现文件
 
@@ -127,4 +127,4 @@ const upserts = [
 - [US-220 Supabase 推送 UPDATE 的落库语义](US-220-supabase-update-push-semantics.md) — 推送路径的同一缺陷
 - [US-218 Supabase 远端启用 RLS 时的推送完整性](US-218-supabase-rls-push-integrity.md)
 
-- [PR #170](https://github.com/aiao-io/rx/pull/170)
+- [PR #170](https://github.com/aiao-io/aiao/pull/170)

@@ -4,7 +4,7 @@
 function validateEntityFieldValue(field, value): FieldValidationError | null;
 ```
 
-Defined in: [rx/src/entity/entity-value.utils.ts:252](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-value.utils.ts#L252)
+Defined in: [rx/src/entity/entity-value.utils.ts:252](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-value.utils.ts#L252)
 
 按 [EntityFieldConfig](/api/rx/interfaces/EntityFieldConfig.md) 校验字段值。
 

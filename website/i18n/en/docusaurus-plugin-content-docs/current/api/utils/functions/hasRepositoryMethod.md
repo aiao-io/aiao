@@ -4,7 +4,7 @@
 function hasRepositoryMethod(obj, methodName): boolean;
 ```
 
-Defined in: [utils/src/types/repository-query.ts:79](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/types/repository-query.ts#L79)
+Defined in: [utils/src/types/repository-query.ts:79](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/types/repository-query.ts#L79)
 
 检查对象是否具有指定的查询方法
 

@@ -1,6 +1,6 @@
 # InvalidBranchIdError
 
-Defined in: [rx/src/system/active-branch-guard.ts:82](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L82)
+Defined in: [rx/src/system/active-branch-guard.ts:82](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L82)
 
 分支 id 不可用时抛出。
 
@@ -21,7 +21,7 @@ Defined in: [rx/src/system/active-branch-guard.ts:82](https://github.com/aiao-io
 new InvalidBranchIdError(branchId, reason): InvalidBranchIdError;
 ```
 
-Defined in: [rx/src/system/active-branch-guard.ts:83](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L83)
+Defined in: [rx/src/system/active-branch-guard.ts:83](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L83)
 
 #### Parameters
 
@@ -46,7 +46,7 @@ Defined in: [rx/src/system/active-branch-guard.ts:83](https://github.com/aiao-io
 readonly branchId: string;
 ```
 
-Defined in: [rx/src/system/active-branch-guard.ts:85](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L85)
+Defined in: [rx/src/system/active-branch-guard.ts:85](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L85)
 
 被拒的分支 id，原样带上
 

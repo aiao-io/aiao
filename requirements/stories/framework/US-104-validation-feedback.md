@@ -50,7 +50,7 @@ tags: [framework, rx-model, tri-framework, validation]
 [`validateEntityFieldValue`](../../../packages/rx-model/src/entity-value.utils.ts) 的
 「`X` 是必填项」与 [`validateForm`](../../../packages/rx-model/src/entity-form/form-validation.ts)。
 
-交付已合入 [PR #152](https://github.com/aiao-io/rx/pull/152)（`7bb16a90`）。证据入口：
+交付已合入 [PR #152](https://github.com/aiao-io/aiao/pull/152)（`7bb16a90`）。证据入口：
 
 - [Angular `entity-detail.real.spec.ts`](../../../packages/rx-model-angular/src/__tests__/entity-detail/entity-detail.real.spec.ts)：校验拒绝、错误状态、字段变更清空、保存失败保留对话框
 - [React `entity-detail.real.spec.tsx`](../../../packages/rx-model-react/src/__tests__/entity-detail/entity-detail.real.spec.tsx)：create / edit 校验面板、保存错误、字段变更与取消

@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thanks for the suggestion. Describe the problem you want to solve as well as the behavior you have in mind.
-        Search [existing issues](https://github.com/aiao-io/rx/issues) and the [roadmap](https://github.com/aiao-io/rx/blob/main/README.md) before submitting.
+        Search [existing issues](https://github.com/aiao-io/aiao/issues) and the [roadmap](https://github.com/aiao-io/aiao/blob/main/README.md) before submitting.
 
   - type: textarea
     id: problem

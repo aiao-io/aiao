@@ -12,7 +12,7 @@ type AiaoRxEntityLocalEventData<T> =
   | AiaoRxEntityLocalRemovedEventData<T>;
 ```
 
-Defined in: [rx/src/rx-events.ts:282](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L282)
+Defined in: [rx/src/rx-events.ts:282](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L282)
 
 AiaoRx 实体本地事件数据联合类型
 

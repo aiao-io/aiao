@@ -102,4 +102,4 @@ tags: [core, reactive-query, cross-tab, bug]
 - [响应式查询](US-006-reactive-queries.md)
 - [跨 Tab 同步](US-009-cross-tab-sync.md)
 - [未来功能 Epic](../../epics/epic-004-future-features.md)
-- [PR #167](https://github.com/aiao-io/rx/pull/167)
+- [PR #167](https://github.com/aiao-io/aiao/pull/167)

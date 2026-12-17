@@ -4,7 +4,7 @@
 function handle_exists(rule, entityMetadata, adapter, buildWhere?, scope?): string | null;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/query/query\_sql.utils.ts:916](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query/query_sql.utils.ts#L916)
+Defined in: [rx-adapter-sqlite-core/src/query/query\_sql.utils.ts:916](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query/query_sql.utils.ts#L916)
 
 处理 EXISTS/NOT EXISTS 操作符
 

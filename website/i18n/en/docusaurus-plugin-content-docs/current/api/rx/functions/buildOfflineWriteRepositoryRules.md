@@ -11,7 +11,7 @@ function buildOfflineWriteRepositoryRules(
 )[];
 ```
 
-Defined in: [rx/src/sync-contract/pushable-repository-rules.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/pushable-repository-rules.ts#L45)
+Defined in: [rx/src/sync-contract/pushable-repository-rules.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/pushable-repository-rules.ts#L45)
 
 按「离线可写但没有 changelog 端点的仓库」构造 OR 组，形状与
 [buildPushableRepositoryRules](/api/rx/functions/buildPushableRepositoryRules.md) 完全一致。

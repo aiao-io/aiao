@@ -4,7 +4,7 @@
 function useQueryBuilder<T>(options?): UseQueryBuilderResult<T>;
 ```
 
-Defined in: [rx-model-react/src/headless.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/headless.ts#L48)
+Defined in: [rx-model-react/src/headless.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/headless.ts#L48)
 
 React 查询构建器绑定；控制器随组件 state 保留，卸载后随组件回收。
 

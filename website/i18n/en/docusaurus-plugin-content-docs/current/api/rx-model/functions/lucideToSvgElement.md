@@ -4,7 +4,7 @@
 function lucideToSvgElement(icon, color, size?): SVGSVGElement;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/lucide-svg.ts:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/lucide-svg.ts#L55)
+Defined in: [rx-model/src/entity-table/editors/lucide-svg.ts:55](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/lucide-svg.ts#L55)
 
 将 `LucideIconData` 转为内联 SVG 元素（DOM API 构造，免疫标记注入）
 

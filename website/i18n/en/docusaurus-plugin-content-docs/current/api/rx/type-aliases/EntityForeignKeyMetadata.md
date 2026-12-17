@@ -4,7 +4,7 @@
 type EntityForeignKeyMetadata = SetRequired<EntityForeignKeyMetadataOptions, 'mappedNamespace'>;
 ```
 
-Defined in: [rx/src/entity/property-types.interface.ts:605](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/property-types.interface.ts#L605)
+Defined in: [rx/src/entity/property-types.interface.ts:605](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/property-types.interface.ts#L605)
 
 归一化之后的实体级外键元数据
 

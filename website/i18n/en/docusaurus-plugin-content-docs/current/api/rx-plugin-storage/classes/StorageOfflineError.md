@@ -1,6 +1,6 @@
 # StorageOfflineError
 
-Defined in: [rx-plugin-storage/src/errors.ts:16](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L16)
+Defined in: [rx-plugin-storage/src/errors.ts:16](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L16)
 
 远程资源不可达时抛出。
 
@@ -27,7 +27,7 @@ new StorageOfflineError(
 ): StorageOfflineError;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L23)
+Defined in: [rx-plugin-storage/src/errors.ts:23](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L23)
 
 创建离线错误，可选覆盖默认消息。
 
@@ -97,7 +97,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly opfsPath: string;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:18](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L18)
+Defined in: [rx-plugin-storage/src/errors.ts:18](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L18)
 
 OPFS 内目标缓存路径（已规范化）。
 
@@ -123,7 +123,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly url: string;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:20](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L20)
+Defined in: [rx-plugin-storage/src/errors.ts:20](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L20)
 
 触发本次错误的远程 URL。
 

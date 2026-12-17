@@ -1,6 +1,6 @@
 # StaleActiveBranchError
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:364](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L364)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:364](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L364)
 
 调用方手里的 active branch token 已经过期
 
@@ -21,7 +21,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:364](https:/
 new StaleActiveBranchError(expected, actual): StaleActiveBranchError;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:378](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L378)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:378](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L378)
 
 #### Parameters
 
@@ -46,7 +46,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:378](https:/
 readonly actual: ActiveBranchToken;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:372](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L372)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:372](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L372)
 
 库里当前的 token
 
@@ -72,7 +72,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: "stale_active_branch" = CommitErrorCode.stale_active_branch;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:366](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L366)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:366](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L366)
 
 稳定错误码，见 [CommitErrorCode.stale\_active\_branch](/api/rx-plugin-working-tree/variables/CommitErrorCode.md#stale_active_branch)
 
@@ -84,7 +84,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:366](https:/
 readonly expected: ExpectedActiveBranch;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:369](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L369)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:369](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L369)
 
 调用方提出的断言；`branchId` 为 `null` 表示只断言了代际（见 [ExpectedActiveBranch](/api/rx-plugin-working-tree/interfaces/ExpectedActiveBranch.md)）
 

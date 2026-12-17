@@ -2,7 +2,7 @@
 
 `@aiao/rx-plugin-search` provides a **unified global full-text search entry** for `@aiao/rx`, built on SQLite FTS5 external content tables and sync triggers: fields marked `searchable: true` stay index-consistent after any INSERT/UPDATE/DELETE, and a single `aiaoRx.search(query)` / `collection.search(query)` API exposes a reactive result stream.
 
-> The adapter allowlist is the registry in [backend-registry.ts](https://github.com/aiao-io/rx/blob/main/packages/rx-plugin-search/src/backend/backend-registry.ts): `sqlite-wasm` / `sqlite` / `sqliteai` use the SQLite FTS5 backend, `pglite` uses the `pg-tsvector` backend; `wa-sqlite` and `wa-sqlite-miniprogram` are registered as `unverified` (not cleared by real testing). Other adapters have no local SQL connection, and unallowed adapters fail fast with `SearchUnsupportedAdapterError` at plugin registration.
+> The adapter allowlist is the registry in [backend-registry.ts](https://github.com/aiao-io/aiao/blob/main/packages/rx-plugin-search/src/backend/backend-registry.ts): `sqlite-wasm` / `sqlite` / `sqliteai` use the SQLite FTS5 backend, `pglite` uses the `pg-tsvector` backend; `wa-sqlite` and `wa-sqlite-miniprogram` are registered as `unverified` (not cleared by real testing). Other adapters have no local SQL connection, and unallowed adapters fail fast with `SearchUnsupportedAdapterError` at plugin registration.
 
 ## Core features
 
@@ -305,7 +305,7 @@ db.search('rx', { collections: ['Article'] });
 
 A collection without any mounted `searchable` field does not expose `collection.search()`; calling `(collection as any).search` yields `undefined`, usable as a capability probe.
 
-> The resolution logic is implemented as a pure function in [resolveSearchScope](https://github.com/aiao-io/rx/blob/main/packages/rx-plugin-search/src/core/scope-resolver.ts) and can be unit-tested independently.
+> The resolution logic is implemented as a pure function in [resolveSearchScope](https://github.com/aiao-io/aiao/blob/main/packages/rx-plugin-search/src/core/scope-resolver.ts) and can be unit-tested independently.
 
 ## Reactive updates and retry
 

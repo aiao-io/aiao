@@ -4,7 +4,7 @@
 function getSystemEntityIdentities(): ReadonlySet<string>;
 ```
 
-Defined in: [rx/src/system/system-entities.ts:128](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system-entities.ts#L128)
+Defined in: [rx/src/system/system-entities.ts:128](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system-entities.ts#L128)
 
 全部系统表的身份（`namespace:name`，形如 `rx:AiaoRxBranch`）
 

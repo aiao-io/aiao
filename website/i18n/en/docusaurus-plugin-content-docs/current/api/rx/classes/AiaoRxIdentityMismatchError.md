@@ -1,6 +1,6 @@
 # AiaoRxIdentityMismatchError
 
-Defined in: [rx/src/system/identity-binding.ts:214](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L214)
+Defined in: [rx/src/system/identity-binding.ts:214](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L214)
 
 身份对不上
 
@@ -36,7 +36,7 @@ new AiaoRxIdentityMismatchError(
 ): AiaoRxIdentityMismatchError;
 ```
 
-Defined in: [rx/src/system/identity-binding.ts:215](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L215)
+Defined in: [rx/src/system/identity-binding.ts:215](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L215)
 
 #### Parameters
 
@@ -79,7 +79,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly clientKey: string;
 ```
 
-Defined in: [rx/src/system/identity-binding.ts:219](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L219)
+Defined in: [rx/src/system/identity-binding.ts:219](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L219)
 
 本客户端声明的身份键
 
@@ -91,7 +91,7 @@ Defined in: [rx/src/system/identity-binding.ts:219](https://github.com/aiao-io/r
 readonly foundKeys: readonly string[];
 ```
 
-Defined in: [rx/src/system/identity-binding.ts:221](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L221)
+Defined in: [rx/src/system/identity-binding.ts:221](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L221)
 
 另一边的身份键：库里绑定的（可能不止一个），或远端会话报告的
 
@@ -131,7 +131,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly scopes?: object;
 ```
 
-Defined in: [rx/src/system/identity-binding.ts:226](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L226)
+Defined in: [rx/src/system/identity-binding.ts:226](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L226)
 
 远端报告的 scope 与声明的不同时两边的原文：`client` 是本客户端声明的，`remote` 是远端适配器报告的。
 scope 相同（只有 subject 不同）或来源是 `database` 时没有
@@ -156,7 +156,7 @@ readonly remote: string;
 readonly source: "remote" | "database";
 ```
 
-Defined in: [rx/src/system/identity-binding.ts:217](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L217)
+Defined in: [rx/src/system/identity-binding.ts:217](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L217)
 
 在哪一处发现对不上
 

@@ -1,6 +1,6 @@
 # PushResult
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:96](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L96)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:96](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L96)
 
 Push 操作结果
 
@@ -12,7 +12,7 @@ Push 操作结果
 compacted: number;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:119](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L119)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:119](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L119)
 
 被压缩/丢弃的变更数量
 例如：INSERT → DELETE 的变更会被丢弃
@@ -25,7 +25,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:119](https://githu
 failed: number;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:113](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L113)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:113](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L113)
 
 推送失败的变更数量
 
@@ -37,7 +37,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:113](https://githu
 failures: SyncFailure[];
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:134](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L134)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:134](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L134)
 
 本次推送中所有失败的仓库（按仓库顺序），没有失败时为空数组
 
@@ -53,7 +53,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:134](https://githu
 originalCount: number;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:125](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L125)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:125](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L125)
 
 压缩前的原始变更数量
 关系：originalCount = pushed + failed + rejected + compacted
@@ -66,7 +66,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:125](https://githu
 pushed: number;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L100)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L100)
 
 被远端接受（applied）的变更数量（压缩后）
 
@@ -78,7 +78,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:100](https://githu
 rejected: number;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:108](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L108)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:108](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L108)
 
 被远端拒绝并已在本地落标记的变更数量（压缩后，与 `pushed` 同口径）
 

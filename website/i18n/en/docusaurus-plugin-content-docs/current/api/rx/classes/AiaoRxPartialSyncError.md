@@ -4,7 +4,7 @@ sidebar_label: 'AiaoRxPartialSyncError⟨T⟩'
 
 # AiaoRxPartialSyncError`<T>`
 
-Defined in: [rx/src/AiaoRxError.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L37)
+Defined in: [rx/src/AiaoRxError.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L37)
 
 部分同步错误 —— 同步在中途失败，但**已经应用的部分不会被撤销**。
 
@@ -52,7 +52,7 @@ try {
 new AiaoRxPartialSyncError<T>(result, cause): AiaoRxPartialSyncError<T>;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L40)
+Defined in: [rx/src/AiaoRxError.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L40)
 
 #### Parameters
 
@@ -77,7 +77,7 @@ Defined in: [rx/src/AiaoRxError.ts:40](https://github.com/aiao-io/rx/blob/da799d
 readonly cause: Error;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L44)
+Defined in: [rx/src/AiaoRxError.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L44)
 
 中断同步的原始错误
 
@@ -93,7 +93,7 @@ Defined in: [rx/src/AiaoRxError.ts:44](https://github.com/aiao-io/rx/blob/da799d
 readonly code: "RX_PARTIAL_SYNC";
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L38)
+Defined in: [rx/src/AiaoRxError.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L38)
 
 ---
 
@@ -131,7 +131,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly result: T;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L42)
+Defined in: [rx/src/AiaoRxError.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L42)
 
 失败前已完成部分的统计
 

@@ -4,7 +4,7 @@
 function indexTextForFts(value): string;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/fts5/cjk-bigram.ts:72](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/fts5/cjk-bigram.ts#L72)
+Defined in: [rx-adapter-sqlite-core/src/fts5/cjk-bigram.ts:72](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/fts5/cjk-bigram.ts#L72)
 
 索引侧变换：把文本中的每段连续 CJK 替换为空格分隔的 unigram + bigram 序列。
 

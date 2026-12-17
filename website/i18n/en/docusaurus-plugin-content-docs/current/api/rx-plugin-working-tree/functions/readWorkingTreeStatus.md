@@ -4,7 +4,7 @@
 function readWorkingTreeStatus(executor): Promise<WorkingTreeStatus>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/status.ts:183](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/status.ts#L183)
+Defined in: [rx-plugin-working-tree/src/working-tree/status.ts:183](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/status.ts#L183)
 
 读当前分支的工作树摘要（FR-004）。
 

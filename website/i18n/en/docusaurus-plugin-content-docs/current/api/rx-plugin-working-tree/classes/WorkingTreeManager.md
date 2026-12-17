@@ -1,6 +1,6 @@
 # WorkingTreeManager
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:175](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L175)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:175](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L175)
 
 工作树与提交历史的入口（契约见 contracts/core-api.md §1）。
 
@@ -23,7 +23,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:175]
 new WorkingTreeManager(rx, worktrees?): WorkingTreeManager;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:218](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L218)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:218](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L218)
 
 由插件构造器调用，一个 AiaoRx 实例一个。
 
@@ -53,7 +53,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:218]
 readonly checkouts: WorktreeManager;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:204](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L204)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:204](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L204)
 
 只读检出位（US-313）：不切换分支就以只读方式打开另一条分支的完整数据。
 
@@ -70,7 +70,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:204]
 readonly commits$: Observable<WorkingTreeCommitEvent>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:195](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L195)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:195](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L195)
 
 每次 [commit()](#commit) **确实写入了新 commit** 时发出一次。
 
@@ -96,7 +96,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:195]
 checkBranchFromCommit(commitId): Promise<WorkingTreeBranchFromCommitCheck>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:583](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L583)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:583](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L583)
 
 判一个提交能不能拿来建分支（US-314 阶段 A），不写任何东西。
 
@@ -133,7 +133,7 @@ CommitGraphCorruptedError 当前分支的提交图已损坏（FR-051）
 commit(message, options): Promise<CommitResult>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:385](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L385)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:385](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L385)
 
 把当前分支工作树里的**全部**未提交单元提交进历史（FR-041）。
 
@@ -181,7 +181,7 @@ CommitGraphCorruptedError 当前分支的提交图已损坏（FR-051）
 commitChanges(commitId): Promise<CommitChangeSetPage>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:459](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L459)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:459](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L459)
 
 读一个 commit 的全部变更单元（FR-012 的明细侧）。
 
@@ -220,7 +220,7 @@ AiaoRxError 这个 commit 不存在时
 createBranchFromCommit(branchId, commitId): Promise<WorkingTreeCreateBranchFromCommitResult>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:610](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L610)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:610](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L610)
 
 从当前分支历史里的一个提交建分支（US-314 阶段 A），不切换。
 
@@ -268,7 +268,7 @@ AiaoRxError 分支 id 不可用、本地或远端已有同名分支时，与 `cr
 diff(options?): Promise<WorkingTreeDiff>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:355](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L355)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:355](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L355)
 
 当前分支相对 HEAD 的未提交改动（FR-005）。
 
@@ -304,7 +304,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:355]
 discard(options): Promise<WorkingTreeDiscardResult>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:415](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L415)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:415](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L415)
 
 把当前分支的工作树整体退回当前 HEAD，业务表逐行一起退（FR-016、US-320）。
 
@@ -351,7 +351,7 @@ CommitGraphCorruptedError 当前分支的提交图已损坏（FR-051）
 enable(): Promise<CommitCapabilityInfo>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:262](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L262)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:262](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L262)
 
 启用这个数据库的提交能力（幂等）。
 
@@ -394,7 +394,7 @@ BranchNotMaterializableError 任一本地分支沿 `rx_change` 链物化不了�
 enableIfEmpty(): Promise<WorkingTreeEnableIfEmptyResult>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:305](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L305)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:305](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L305)
 
 库为空时自动启用，已有内容时一行不写（应用启动时的自动初始化入口）。
 
@@ -437,7 +437,7 @@ writer 落进第一批内容，自动启用就会把一份刚出现的用户数�
 exportCommits(options?): Promise<CommitExportPage>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:481](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L481)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:481](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L481)
 
 列出当前分支某个提交之后的提交，摊成交换记录，供上传（US-319 的导出侧）。
 
@@ -481,7 +481,7 @@ AiaoRxError `afterCommitId` 在本库里不存在时
 importCommits(commits, options): Promise<CommitImportResult>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:509](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L509)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:509](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L509)
 
 把服务端下发的一段提交原样导入当前分支，分支头快进到最后一个（US-319）。
 
@@ -532,7 +532,7 @@ CommitGraphCorruptedError 当前分支的提交图已损坏（FR-051）
 isEnabled(): Promise<boolean>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:232](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L232)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:232](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L232)
 
 这个数据库启用提交能力了吗。
 
@@ -555,7 +555,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:232]
 listCommits(options?): Promise<CommitLogPage>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:438](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L438)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:438](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L438)
 
 当前分支从 HEAD 沿完整父链可达的提交历史（FR-012）。
 
@@ -597,7 +597,7 @@ ref 指向它们。可达性遍历在 `commit/list-commits.ts`，翻译成公开
 restore(target, options): Promise<WorkingTreeRestoreResult>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:542](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L542)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:542](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L542)
 
 把业务表恢复成一个可达历史 commit 的数据，与 HEAD 的差异作为新的未提交变更（FR-013、US-320）。
 
@@ -642,7 +642,7 @@ restoreSession(): Promise<
   | null>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:564](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L564)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:564](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L564)
 
 当前分支那个尚未结束的恢复会话（contracts/core-api.md §5）。
 
@@ -674,7 +674,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:564]
 protected runEnabled<T>(run, signal?): Promise<T>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:682](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L682)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:682](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L682)
 
 受管成员的**唯一**入口：开写事务、过能力门禁、再跑命令体。
 
@@ -755,7 +755,7 @@ at-rest 判定槽位（`createCommitWriteContext()`，FR-038）；命令体自�
 status(): Promise<WorkingTreeStatus>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:337](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L337)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:337](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L337)
 
 当前分支的工作树摘要（FR-004）。
 

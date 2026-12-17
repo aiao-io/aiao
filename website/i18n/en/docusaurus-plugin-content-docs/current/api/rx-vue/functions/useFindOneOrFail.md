@@ -4,7 +4,7 @@
 function useFindOneOrFail<T>(EntityType, options): AiaoRxResource<InstanceType<T> | undefined>;
 ```
 
-Defined in: [rx-vue/src/hooks.ts:307](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L307)
+Defined in: [rx-vue/src/hooks.ts:307](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L307)
 
 查找单个实体，找不到则抛错
 

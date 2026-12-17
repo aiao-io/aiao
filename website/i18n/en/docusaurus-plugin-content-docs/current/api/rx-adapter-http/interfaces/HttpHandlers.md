@@ -1,6 +1,6 @@
 # HttpHandlers
 
-Defined in: [rx-adapter-http/src/http.interface.ts:238](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L238)
+Defined in: [rx-adapter-http/src/http.interface.ts:238](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L238)
 
 阶段 A 的 handler 集合。
 
@@ -21,7 +21,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:238](https://github.com/aiao-
 onCreate?: CreateHandler;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:241](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L241)
+Defined in: [rx-adapter-http/src/http.interface.ts:241](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L241)
 
 ---
 
@@ -31,7 +31,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:241](https://github.com/aiao-
 onDelete?: DeleteHandler;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:243](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L243)
+Defined in: [rx-adapter-http/src/http.interface.ts:243](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L243)
 
 ---
 
@@ -41,7 +41,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:243](https://github.com/aiao-
 onFetchMetadata: FetchMetadataHandler;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:239](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L239)
+Defined in: [rx-adapter-http/src/http.interface.ts:239](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L239)
 
 ---
 
@@ -51,7 +51,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:239](https://github.com/aiao-
 onFindByIds: FindByIdsHandler;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:240](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L240)
+Defined in: [rx-adapter-http/src/http.interface.ts:240](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L240)
 
 ---
 
@@ -61,7 +61,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:240](https://github.com/aiao-
 onIsTableExisted?: IsTableExistedHandler;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:247](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L247)
+Defined in: [rx-adapter-http/src/http.interface.ts:247](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L247)
 
 未配置则复用 `onFetchMetadata` 的 `limit: 1` 探测
 
@@ -73,7 +73,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:247](https://github.com/aiao-
 onUpdate?: UpdateHandler;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:242](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L242)
+Defined in: [rx-adapter-http/src/http.interface.ts:242](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L242)
 
 ---
 
@@ -83,6 +83,6 @@ Defined in: [rx-adapter-http/src/http.interface.ts:242](https://github.com/aiao-
 onVersion?: VersionHandler;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:245](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L245)
+Defined in: [rx-adapter-http/src/http.interface.ts:245](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L245)
 
 未配置则 `version()` 抛 unsupported，**不得**回落到本包 `package.json` 的版本号

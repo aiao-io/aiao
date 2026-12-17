@@ -4,7 +4,7 @@ sidebar_label: 'PersistedState⟨T⟩'
 
 # PersistedState`<T>`
 
-Defined in: [rx-angular/src/use-persisted-state.ts:16](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-angular/src/use-persisted-state.ts#L16)
+Defined in: [rx-angular/src/use-persisted-state.ts:16](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-angular/src/use-persisted-state.ts#L16)
 
 某个 `namespace + name` 的持久化状态。
 
@@ -22,7 +22,7 @@ Defined in: [rx-angular/src/use-persisted-state.ts:16](https://github.com/aiao-i
 readonly persistError: Signal<Error | undefined>;
 ```
 
-Defined in: [rx-angular/src/use-persisted-state.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-angular/src/use-persisted-state.ts#L31)
+Defined in: [rx-angular/src/use-persisted-state.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-angular/src/use-persisted-state.ts#L31)
 
 最近一次持久化失败；写盘成功后自动清空。
 
@@ -39,7 +39,7 @@ Defined in: [rx-angular/src/use-persisted-state.ts:31](https://github.com/aiao-i
 readonly value: WritableSignal<T>;
 ```
 
-Defined in: [rx-angular/src/use-persisted-state.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-angular/src/use-persisted-state.ts#L23)
+Defined in: [rx-angular/src/use-persisted-state.ts:23](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-angular/src/use-persisted-state.ts#L23)
 
 可读写的状态 signal；同 `namespace + name` 始终是**同一个**。
 

@@ -4,7 +4,7 @@
 function authorizeOperation(input): DevToolsAuthorization;
 ```
 
-Defined in: [rx-devtools/src/v2/authorization.ts:172](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/authorization.ts#L172)
+Defined in: [rx-devtools/src/v2/authorization.ts:172](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/authorization.ts#L172)
 
 对一次操作请求做三层授权。
 

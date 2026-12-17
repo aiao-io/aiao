@@ -1,6 +1,6 @@
 # AiaoRxPluginWorkingTree
 
-Defined in: [rx-plugin-working-tree/src/plugin.ts:221](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/plugin.ts#L221)
+Defined in: [rx-plugin-working-tree/src/plugin.ts:221](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/plugin.ts#L221)
 
 把工作树与提交历史装到单个 AiaoRx 实例上的插件生命周期对象。
 
@@ -27,7 +27,7 @@ Defined in: [rx-plugin-working-tree/src/plugin.ts:221](https://github.com/aiao-i
 new AiaoRxPluginWorkingTree(rx, options?): AiaoRxPluginWorkingTree;
 ```
 
-Defined in: [rx-plugin-working-tree/src/plugin.ts:265](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/plugin.ts#L265)
+Defined in: [rx-plugin-working-tree/src/plugin.ts:265](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/plugin.ts#L265)
 
 建插件对象，并把 `rx.workingTree` 挂上去。
 
@@ -66,7 +66,7 @@ Defined in: [rx-plugin-working-tree/src/plugin.ts:265](https://github.com/aiao-i
 readonly instanceLifecycle: object;
 ```
 
-Defined in: [rx-plugin-working-tree/src/plugin.ts:232](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/plugin.ts#L232)
+Defined in: [rx-plugin-working-tree/src/plugin.ts:232](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/plugin.ts#L232)
 
 认领锁跨连接保留，实例销毁时等本地事务退出后归还。
 
@@ -102,7 +102,7 @@ stop: () => void;
 readonly lifecycle: "scoped";
 ```
 
-Defined in: [rx-plugin-working-tree/src/plugin.ts:229](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/plugin.ts#L229)
+Defined in: [rx-plugin-working-tree/src/plugin.ts:229](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/plugin.ts#L229)
 
 已迁移到作用域拆卸，宿主不再调用 `destroy()`。
 
@@ -118,7 +118,7 @@ Defined in: [rx-plugin-working-tree/src/plugin.ts:229](https://github.com/aiao-i
 readonly name: "workingTree" = WORKING_TREE_CAPABILITY;
 ```
 
-Defined in: [rx-plugin-working-tree/src/plugin.ts:238](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/plugin.ts#L238)
+Defined in: [rx-plugin-working-tree/src/plugin.ts:238](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/plugin.ts#L238)
 
 AiaoRx 插件唯一名称。
 
@@ -148,7 +148,7 @@ Defined in: packages/rx/dist/rx-plugin.d.ts:183
 readonly system: AiaoRxSystemContribution;
 ```
 
-Defined in: [rx-plugin-working-tree/src/plugin.ts:241](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/plugin.ts#L241)
+Defined in: [rx-plugin-working-tree/src/plugin.ts:241](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/plugin.ts#L241)
 
 系统层贡献；宿主在 `use()` 里**同步读**这个字段，见 [AiaoRxSystemContribution](/api/rx/interfaces/AiaoRxSystemContribution.md)。
 
@@ -164,7 +164,7 @@ Defined in: [rx-plugin-working-tree/src/plugin.ts:241](https://github.com/aiao-i
 install(scope): void;
 ```
 
-Defined in: [rx-plugin-working-tree/src/plugin.ts:299](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/plugin.ts#L299)
+Defined in: [rx-plugin-working-tree/src/plugin.ts:299](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/plugin.ts#L299)
 
 只登记一件事：跨连接的能力启用通知（FR-037）。
 

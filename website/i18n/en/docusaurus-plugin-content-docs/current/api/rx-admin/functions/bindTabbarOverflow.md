@@ -4,7 +4,7 @@
 function bindTabbarOverflow(list, tabs, onHiddenChange): TabbarOverflow;
 ```
 
-Defined in: [rx-admin/src/tabs/tabbar-overflow.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabbar-overflow.ts#L52)
+Defined in: [rx-admin/src/tabs/tabbar-overflow.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabbar-overflow.ts#L52)
 
 处理页签栏的横向溢出：报告没有完整显示的页签，并让当前页签始终滚进视口。
 

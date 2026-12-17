@@ -4,7 +4,7 @@
 function assertSortOrderKey(entity, key): asserts key is string;
 ```
 
-Defined in: [rx/src/sortable/sortable.utils.ts:177](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable.utils.ts#L177)
+Defined in: [rx/src/sortable/sortable.utils.ts:177](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable.utils.ts#L177)
 
 断言用户写入的排序键合法
 

@@ -1,6 +1,6 @@
 # I18nBinding
 
-Defined in: [rx-i18n-angular/src/use-i18n.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-angular/src/use-i18n.ts#L9)
+Defined in: [rx-i18n-angular/src/use-i18n.ts:9](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-angular/src/use-i18n.ts#L9)
 
 Angular 原生响应式国际化绑定。
 
@@ -22,7 +22,7 @@ Angular 原生响应式国际化绑定。
 readonly availableLocales: Signal<string[]>;
 ```
 
-Defined in: [rx-i18n-angular/src/use-i18n.ts:16](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-angular/src/use-i18n.ts#L16)
+Defined in: [rx-i18n-angular/src/use-i18n.ts:16](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-angular/src/use-i18n.ts#L16)
 
 已注册目录的语言集合。
 
@@ -122,7 +122,7 @@ Defined in: packages/rx-i18n/dist/i18n.d.ts:137
 readonly locale: Signal<string>;
 ```
 
-Defined in: [rx-i18n-angular/src/use-i18n.ts:14](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-angular/src/use-i18n.ts#L14)
+Defined in: [rx-i18n-angular/src/use-i18n.ts:14](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-angular/src/use-i18n.ts#L14)
 
 当前生效语言。
 

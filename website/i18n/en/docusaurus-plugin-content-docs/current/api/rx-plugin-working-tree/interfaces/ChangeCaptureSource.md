@@ -1,6 +1,6 @@
 # ChangeCaptureSource
 
-Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L42)
+Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L42)
 
 捕获需要的 `rx_change` 列
 
@@ -18,7 +18,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:42](http
 readonly branchId?: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L65)
+Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L65)
 
 变更记在哪条分支名下，来自 `rx_change.branchId`；从 actions 里拼出来、还没落库的变更没有
 
@@ -34,7 +34,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:65](http
 readonly entity: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L52)
+Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L52)
 
 实体名
 
@@ -46,7 +46,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:52](http
 readonly entityId: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:54](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L54)
+Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:54](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L54)
 
 实体主键
 
@@ -58,7 +58,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:54](http
 readonly id: number | null;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L44)
+Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L44)
 
 `rx_change.id`；尚未落库的变更传 `null`
 
@@ -70,7 +70,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:44](http
 readonly inversePatch: Record<string, unknown> | null;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L58)
+Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L58)
 
 逆向补丁
 
@@ -82,7 +82,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:58](http
 readonly namespace: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L50)
+Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L50)
 
 实体命名空间
 
@@ -94,7 +94,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:50](http
 readonly patch: Record<string, unknown> | null;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:56](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L56)
+Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:56](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L56)
 
 正向补丁
 
@@ -106,7 +106,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:56](http
 readonly transactionId: string | null;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L48)
+Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L48)
 
 产生该变更的事务 id
 
@@ -118,6 +118,6 @@ Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:48](http
 readonly type: "INSERT" | "UPDATE" | "DELETE";
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L46)
+Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L46)
 
 变更种类，来自 `IAiaoRxChange.type`

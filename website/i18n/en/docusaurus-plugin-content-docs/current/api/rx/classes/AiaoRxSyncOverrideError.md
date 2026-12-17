@@ -1,6 +1,6 @@
 # AiaoRxSyncOverrideError
 
-Defined in: [rx/src/entity/sync-override.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-override.ts#L53)
+Defined in: [rx/src/entity/sync-override.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-override.ts#L53)
 
 实例级同步覆盖配置非法。
 
@@ -26,7 +26,7 @@ new AiaoRxSyncOverrideError(
 ): AiaoRxSyncOverrideError;
 ```
 
-Defined in: [rx/src/entity/sync-override.ts:60](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-override.ts#L60)
+Defined in: [rx/src/entity/sync-override.ts:60](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-override.ts#L60)
 
 #### Parameters
 
@@ -67,7 +67,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly entity: string | undefined;
 ```
 
-Defined in: [rx/src/entity/sync-override.ts:63](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-override.ts#L63)
+Defined in: [rx/src/entity/sync-override.ts:63](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-override.ts#L63)
 
 目标实体的 `namespace.name`；认不出实体时为 `undefined`
 
@@ -79,7 +79,7 @@ Defined in: [rx/src/entity/sync-override.ts:63](https://github.com/aiao-io/rx/bl
 readonly index: number;
 ```
 
-Defined in: [rx/src/entity/sync-override.ts:62](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-override.ts#L62)
+Defined in: [rx/src/entity/sync-override.ts:62](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-override.ts#L62)
 
 条目下标
 
@@ -119,7 +119,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly reason: AiaoRxSyncOverrideErrorReason;
 ```
 
-Defined in: [rx/src/entity/sync-override.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-override.ts#L61)
+Defined in: [rx/src/entity/sync-override.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-override.ts#L61)
 
 非法原因
 

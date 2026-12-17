@@ -1,6 +1,6 @@
 # HistoryScopeAPI
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:240](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L240)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:240](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L240)
 
 历史记录作用域 API
 所有作用域返回统一的接口，消除特殊情况
@@ -13,7 +13,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:240](https://githu
 count$: Observable<number>;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:249](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L249)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:249](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L249)
 
 历史记录总数
 
@@ -25,7 +25,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:249](https://githu
 histories$: Observable<HistoryItem[]>;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:243](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L243)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:243](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L243)
 
 历史记录流
 
@@ -40,7 +40,7 @@ redoBarrier$: Observable<{
 } | null>;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:269](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L269)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:269](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L269)
 
 重做栈停在哪儿的原因，口径同 [HistoryScopeAPI.undoBarrier$](#undobarrier)
 
@@ -52,7 +52,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:269](https://githu
 redoCount$: Observable<number>;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:253](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L253)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:253](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L253)
 
 可重做数量
 
@@ -64,7 +64,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:253](https://githu
 redoHistories$: Observable<HistoryItem[]>;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:247](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L247)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:247](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L247)
 
 可重做的历史记录流
 
@@ -76,7 +76,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:247](https://githu
 type: HistoryScopeType;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:241](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L241)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:241](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L241)
 
 ---
 
@@ -89,7 +89,7 @@ undoBarrier$: Observable<{
 } | null>;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:262](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L262)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:262](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L262)
 
 撤销栈停在哪儿的原因：再往前一步是已被子分支继承的变更时给出，否则 `null`。
 
@@ -107,7 +107,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:262](https://githu
 undoCount$: Observable<number>;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:251](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L251)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:251](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L251)
 
 可撤销数量
 
@@ -119,7 +119,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:251](https://githu
 undoHistories$: Observable<HistoryItem[]>;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:245](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L245)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:245](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L245)
 
 可撤销的历史记录流
 
@@ -131,7 +131,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:245](https://githu
 redo(step?): Promise<void>;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:274](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L274)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:274](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L274)
 
 重做操作；重做到 [HistoryScopeAPI.redoBarrier$](#redobarrier) 拦住的那一步时什么也不做
 
@@ -153,7 +153,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:274](https://githu
 undo(step?): Promise<void>;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:272](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L272)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:272](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L272)
 
 撤销操作；撤到 [HistoryScopeAPI.undoBarrier$](#undobarrier) 拦住的那一步时什么也不做
 

@@ -4,7 +4,7 @@
 type DevToolsCapability = 'none' | 'readonly' | 'full';
 ```
 
-Defined in: [rx-devtools/src/types.ts:71](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L71)
+Defined in: [rx-devtools/src/types.ts:71](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L71)
 
 页面授予 DevTools 的命令能力档位。
 

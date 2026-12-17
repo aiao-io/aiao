@@ -63,6 +63,6 @@ story YAML 是状态真相源，`dependsOn` 只表示应用内硬依赖；`capab
 
 - [应用级需求与项目治理办法](../../../../requirements/application-governance.md)
 - [ADMIN-EPIC-001](../../epics/ADMIN-EPIC-001.md)
-- [PR #199](https://github.com/aiao-io/rx/pull/199)
+- [PR #199](https://github.com/aiao-io/aiao/pull/199)
 
 本故事的门禁与需求树位于产品根目录，后续产品归属、三端接线及防止需求副本的新增验收由 [ADMIN-US-004](ADMIN-US-004-product-requirements.md) 承担；原故事关闭状态和历史 PR 不因迁移重写。

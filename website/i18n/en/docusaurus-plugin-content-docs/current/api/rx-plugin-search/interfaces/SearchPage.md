@@ -1,6 +1,6 @@
 # SearchPage
 
-Defined in: [rx-plugin-search/src/core/search-handle.ts:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L35)
+Defined in: [rx-plugin-search/src/core/search-handle.ts:35](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L35)
 
 单页查询结果 + 是否还有下一页。
 
@@ -12,7 +12,7 @@ Defined in: [rx-plugin-search/src/core/search-handle.ts:35](https://github.com/a
 readonly hasMore: boolean;
 ```
 
-Defined in: [rx-plugin-search/src/core/search-handle.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L37)
+Defined in: [rx-plugin-search/src/core/search-handle.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L37)
 
 ---
 
@@ -22,4 +22,4 @@ Defined in: [rx-plugin-search/src/core/search-handle.ts:37](https://github.com/a
 readonly results: readonly SearchResult[];
 ```
 
-Defined in: [rx-plugin-search/src/core/search-handle.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L36)
+Defined in: [rx-plugin-search/src/core/search-handle.ts:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L36)

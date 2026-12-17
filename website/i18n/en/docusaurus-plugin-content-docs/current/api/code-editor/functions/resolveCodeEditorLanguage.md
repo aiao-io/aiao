@@ -4,7 +4,7 @@
 function resolveCodeEditorLanguage(name, languages): ResolvedCodeEditorLanguage;
 ```
 
-Defined in: [code-editor/src/language-resolution.ts:71](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/language-resolution.ts#L71)
+Defined in: [code-editor/src/language-resolution.ts:71](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/language-resolution.ts#L71)
 
 解析当前应当使用的语言描述。
 

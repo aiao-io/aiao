@@ -4,7 +4,7 @@
 function createEntitySyncResolver(databaseSync, overrides?, junctionEndpointsOf?): EntitySyncResolver;
 ```
 
-Defined in: [rx/src/sync-contract/entity-sync-resolver.ts:98](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/entity-sync-resolver.ts#L98)
+Defined in: [rx/src/sync-contract/entity-sync-resolver.ts:98](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/entity-sync-resolver.ts#L98)
 
 构造实体同步配置解析器。
 

@@ -4,7 +4,7 @@
 type TrustedWriteScope = object;
 ```
 
-Defined in: [rx/src/trusted-write/trusted-write-scope.ts:69](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-scope.ts#L69)
+Defined in: [rx/src/trusted-write/trusted-write-scope.ts:69](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-scope.ts#L69)
 
 作用域对象：适配器实例或事务执行器。
 

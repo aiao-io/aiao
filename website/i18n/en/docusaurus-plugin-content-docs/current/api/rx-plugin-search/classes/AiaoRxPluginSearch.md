@@ -1,6 +1,6 @@
 # AiaoRxPluginSearch
 
-Defined in: [rx-plugin-search/src/plugin.ts:181](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L181)
+Defined in: [rx-plugin-search/src/plugin.ts:181](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L181)
 
 `@aiao/rx-plugin-search` 主类。
 
@@ -30,7 +30,7 @@ Defined in: [rx-plugin-search/src/plugin.ts:181](https://github.com/aiao-io/rx/b
 new AiaoRxPluginSearch(rx, options?): AiaoRxPluginSearch;
 ```
 
-Defined in: [rx-plugin-search/src/plugin.ts:292](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L292)
+Defined in: [rx-plugin-search/src/plugin.ts:292](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L292)
 
 #### Parameters
 
@@ -55,7 +55,7 @@ Defined in: [rx-plugin-search/src/plugin.ts:292](https://github.com/aiao-io/rx/b
 readonly inject: readonly ["adapter:local"];
 ```
 
-Defined in: [rx-plugin-search/src/plugin.ts:225](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L225)
+Defined in: [rx-plugin-search/src/plugin.ts:225](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L225)
 
 本地适配器就绪之后才安装。
 
@@ -79,7 +79,7 @@ Defined in: [rx-plugin-search/src/plugin.ts:225](https://github.com/aiao-io/rx/b
 readonly lifecycle: "scoped";
 ```
 
-Defined in: [rx-plugin-search/src/plugin.ts:235](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L235)
+Defined in: [rx-plugin-search/src/plugin.ts:235](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L235)
 
 拆卸完全交给作用域。
 
@@ -102,7 +102,7 @@ Defined in: [rx-plugin-search/src/plugin.ts:235](https://github.com/aiao-io/rx/b
 readonly name: Uncapitalize<string> = 'search';
 ```
 
-Defined in: [rx-plugin-search/src/plugin.ts:236](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L236)
+Defined in: [rx-plugin-search/src/plugin.ts:236](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L236)
 
 插件名，用于日志与宿主侧的错误归因
 
@@ -118,7 +118,7 @@ Defined in: [rx-plugin-search/src/plugin.ts:236](https://github.com/aiao-io/rx/b
 readonly options: SearchPluginOptions;
 ```
 
-Defined in: [rx-plugin-search/src/plugin.ts:238](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L238)
+Defined in: [rx-plugin-search/src/plugin.ts:238](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L238)
 
 插件级默认项（页大小、防抖、snippet、排除 collection）
 
@@ -144,7 +144,7 @@ Defined in: packages/rx/dist/rx-plugin.d.ts:183
 readonly worktreeTableSet: WorktreeTableSetHooks;
 ```
 
-Defined in: [rx-plugin-search/src/plugin.ts:249](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L249)
+Defined in: [rx-plugin-search/src/plugin.ts:249](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L249)
 
 对可写检出位那套表的贡献（US-314 B2.5 / B2.6）。
 
@@ -170,7 +170,7 @@ Defined in: [rx-plugin-search/src/plugin.ts:249](https://github.com/aiao-io/rx/b
 get ready(): Promise<void>;
 ```
 
-Defined in: [rx-plugin-search/src/plugin.ts:288](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L288)
+Defined in: [rx-plugin-search/src/plugin.ts:288](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L288)
 
 当 FTS5 安装完成时 resolve；若失败则 reject，便于宿主应用在关键路径等待并处理
 [SearchSchemaMismatchError](/api/rx-plugin-search/classes/SearchSchemaMismatchError.md) 等致命错误。插件不擅自记录日志；宿主通过显式
@@ -208,7 +208,7 @@ Defined in: [rx-plugin-search/src/plugin.ts:288](https://github.com/aiao-io/rx/b
 createHandle(performSearch, options?): SearchHandle;
 ```
 
-Defined in: [rx-plugin-search/src/plugin.ts:404](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L404)
+Defined in: [rx-plugin-search/src/plugin.ts:404](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L404)
 
 直接以注入 `performSearch` 的方式创建 [SearchHandle](/api/rx-plugin-search/interfaces/SearchHandle.md)。
 
@@ -234,7 +234,7 @@ Defined in: [rx-plugin-search/src/plugin.ts:404](https://github.com/aiao-io/rx/b
 install(scope): Promise<void>;
 ```
 
-Defined in: [rx-plugin-search/src/plugin.ts:302](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L302)
+Defined in: [rx-plugin-search/src/plugin.ts:302](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L302)
 
 安装插件。
 
@@ -267,7 +267,7 @@ Defined in: [rx-plugin-search/src/plugin.ts:302](https://github.com/aiao-io/rx/b
 search(query, options?): SearchHandle;
 ```
 
-Defined in: [rx-plugin-search/src/plugin.ts:353](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L353)
+Defined in: [rx-plugin-search/src/plugin.ts:353](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L353)
 
 跨 collection 聚合搜索入口。
 
@@ -307,7 +307,7 @@ searchCollection(
 ): SearchHandle;
 ```
 
-Defined in: [rx-plugin-search/src/plugin.ts:378](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L378)
+Defined in: [rx-plugin-search/src/plugin.ts:378](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/plugin.ts#L378)
 
 限定单个 collection（按实体名或表名）的搜索入口。
 

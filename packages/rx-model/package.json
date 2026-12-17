@@ -4,7 +4,7 @@
   "description": "Framework-agnostic entity model core for AiaoRX: metadata-driven forms, details, editable tables and query builder.",
   "homepage": "https://rx.aiao.io/docs",
   "bugs": {
-    "url": "https://github.com/aiao-io/rx/issues"
+    "url": "https://github.com/aiao-io/aiao/issues"
   },
   "keywords": [
     "aiao",
@@ -17,7 +17,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aiao-io/rx.git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
     "directory": "packages/rx-model"
   },
   "type": "module",

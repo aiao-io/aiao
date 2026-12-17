@@ -1,6 +1,6 @@
 # MalformedAiaoRxCapabilityWatermarkError
 
-Defined in: [rx/src/system/capability-watermark.ts:43](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/capability-watermark.ts#L43)
+Defined in: [rx/src/system/capability-watermark.ts:43](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/capability-watermark.ts#L43)
 
 带前缀、但读不出三元组的水位行。
 
@@ -16,7 +16,7 @@ Defined in: [rx/src/system/capability-watermark.ts:43](https://github.com/aiao-i
 new MalformedAiaoRxCapabilityWatermarkError(watermarkName, reason): MalformedAiaoRxCapabilityWatermarkError;
 ```
 
-Defined in: [rx/src/system/capability-watermark.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/capability-watermark.ts#L46)
+Defined in: [rx/src/system/capability-watermark.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/capability-watermark.ts#L46)
 
 #### Parameters
 
@@ -69,7 +69,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly name: "MalformedAiaoRxCapabilityWatermarkError" = 'MalformedAiaoRxCapabilityWatermarkError';
 ```
 
-Defined in: [rx/src/system/capability-watermark.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/capability-watermark.ts#L44)
+Defined in: [rx/src/system/capability-watermark.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/capability-watermark.ts#L44)
 
 #### Overrides
 
@@ -97,7 +97,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly watermarkName: string;
 ```
 
-Defined in: [rx/src/system/capability-watermark.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/capability-watermark.ts#L47)
+Defined in: [rx/src/system/capability-watermark.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/capability-watermark.ts#L47)
 
 ---
 

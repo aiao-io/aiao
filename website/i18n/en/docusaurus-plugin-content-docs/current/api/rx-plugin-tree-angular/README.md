@@ -56,11 +56,11 @@ export class CategoryTreeComponent {
 
 ## 迁移
 
-这四个函数曾由 `@aiao/rx-angular` 导出。改从本包取，见 [tree-split 迁移说明](https://github.com/aiao-io/rx/blob/main/website/docs/migration/tree-split.md)。
+这四个函数曾由 `@aiao/rx-angular` 导出。改从本包取，见 [tree-split 迁移说明](https://github.com/aiao-io/aiao/blob/main/website/docs/migration/tree-split.md)。
 
 ## License
 
-[MIT](https://github.com/aiao-io/rx/blob/main/LICENSE)
+[MIT](https://github.com/aiao-io/aiao/blob/main/LICENSE)
 
 rx-plugin-tree-angular - Angular 集成层
 

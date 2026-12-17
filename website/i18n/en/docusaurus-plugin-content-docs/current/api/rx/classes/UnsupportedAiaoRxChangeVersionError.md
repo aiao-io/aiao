@@ -1,6 +1,6 @@
 # UnsupportedAiaoRxChangeVersionError
 
-Defined in: [rx/src/system/change-codec.ts:96](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change-codec.ts#L96)
+Defined in: [rx/src/system/change-codec.ts:96](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change-codec.ts#L96)
 
 解码时遇到的版本号与 [RX\_CHANGE\_CODEC\_VERSION](/api/rx/variables/RX_CHANGE_CODEC_VERSION.md) /
 [RX\_CHANGE\_SCHEMA\_VERSION](/api/rx/variables/RX_CHANGE_SCHEMA_VERSION.md) 不一致时抛出。
@@ -23,7 +23,7 @@ Defined in: [rx/src/system/change-codec.ts:96](https://github.com/aiao-io/rx/blo
 new UnsupportedAiaoRxChangeVersionError(codecVersion, schemaVersion): UnsupportedAiaoRxChangeVersionError;
 ```
 
-Defined in: [rx/src/system/change-codec.ts:99](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change-codec.ts#L99)
+Defined in: [rx/src/system/change-codec.ts:99](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change-codec.ts#L99)
 
 #### Parameters
 
@@ -76,7 +76,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly name: "UnsupportedAiaoRxChangeVersionError" = 'UnsupportedAiaoRxChangeVersionError';
 ```
 
-Defined in: [rx/src/system/change-codec.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change-codec.ts#L97)
+Defined in: [rx/src/system/change-codec.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change-codec.ts#L97)
 
 #### Overrides
 

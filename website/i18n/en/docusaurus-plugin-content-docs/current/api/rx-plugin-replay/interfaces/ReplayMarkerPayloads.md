@@ -1,6 +1,6 @@
 # ReplayMarkerPayloads
 
-Defined in: [rx-plugin-replay/src/markers.ts:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/markers.ts#L27)
+Defined in: [rx-plugin-replay/src/markers.ts:27](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/markers.ts#L27)
 
 各标记 tag 对应的 payload 形状。
 
@@ -12,7 +12,7 @@ Defined in: [rx-plugin-replay/src/markers.ts:27](https://github.com/aiao-io/rx/b
 readonly "rx-replay:commit": object;
 ```
 
-Defined in: [rx-plugin-replay/src/markers.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/markers.ts#L28)
+Defined in: [rx-plugin-replay/src/markers.ts:28](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/markers.ts#L28)
 
 #### branchId
 
@@ -34,7 +34,7 @@ readonly commitId: string;
 readonly "rx-replay:gap": object;
 ```
 
-Defined in: [rx-plugin-replay/src/markers.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/markers.ts#L30)
+Defined in: [rx-plugin-replay/src/markers.ts:30](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/markers.ts#L30)
 
 #### reason
 
@@ -50,7 +50,7 @@ readonly reason: "stash_unavailable";
 readonly "rx-replay:truncated": object;
 ```
 
-Defined in: [rx-plugin-replay/src/markers.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/markers.ts#L29)
+Defined in: [rx-plugin-replay/src/markers.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/markers.ts#L29)
 
 #### code
 

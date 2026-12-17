@@ -11,7 +11,7 @@ const TARO_PLUGIN_PLATFORMS = ['weapp', 'tt'] as const;
 type TaroPluginPlatform = (typeof TARO_PLUGIN_PLATFORMS)[number];
 
 /** 平台判定的出处；adapter 拒绝未登记平台时指向同一份文件。 */
-const PLATFORM_FEASIBILITY = 'aiao-io/rx 仓库的 requirements/stories/adapter/miniprogram-platform-feasibility.md';
+const PLATFORM_FEASIBILITY = 'aiao-io/aiao 仓库的 requirements/stories/adapter/miniprogram-platform-feasibility.md';
 
 /**
  * Taro 的编译器配置（对象写法）。

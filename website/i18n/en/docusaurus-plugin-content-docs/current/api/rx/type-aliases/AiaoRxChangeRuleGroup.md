@@ -60,6 +60,6 @@ type AiaoRxChangeRuleGroup = RuleGroupBase<
 >;
 ```
 
-Defined in: [rx/src/system/types.ts:256](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L256)
+Defined in: [rx/src/system/types.ts:256](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L256)
 
 规则组基类

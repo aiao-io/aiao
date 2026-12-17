@@ -23,7 +23,7 @@ function syncEnglishApiTree() {
   const git = (...args) =>
     execFileSync('git', args, { cwd: websiteRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   const sha = git('rev-parse', 'HEAD').trim();
-  const blobBase = `https://github.com/aiao-io/rx/blob/${sha}/`;
+  const blobBase = `https://github.com/aiao-io/aiao/blob/${sha}/`;
   const trackedPaths = new Set(git('ls-tree', '--full-tree', '-r', '-z', '--name-only', sha).split('\0'));
   const files = readdirSync(zh, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile());
 

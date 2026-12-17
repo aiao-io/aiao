@@ -1,6 +1,6 @@
 # EntityChangeOptions
 
-Defined in: [rx-vue/src/use-entity-change.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-entity-change.ts#L30)
+Defined in: [rx-vue/src/use-entity-change.ts:30](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-entity-change.ts#L30)
 
 [useEntityChange](/api/rx-vue/functions/useEntityChange.md) 的时间窗配置。
 
@@ -22,7 +22,7 @@ operator。两个窗口都禁用时 patch 同步透传，组件能在当前 tick
 auditTime?: MaybeRefOrGetter<number>;
 ```
 
-Defined in: [rx-vue/src/use-entity-change.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-entity-change.ts#L34)
+Defined in: [rx-vue/src/use-entity-change.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-entity-change.ts#L34)
 
 采样窗口毫秒数：窗口内只放行最后一次 patch，为持续输入提供稳定的刷新节流。
 
@@ -34,6 +34,6 @@ Defined in: [rx-vue/src/use-entity-change.ts:34](https://github.com/aiao-io/rx/b
 debounceTime?: MaybeRefOrGetter<number>;
 ```
 
-Defined in: [rx-vue/src/use-entity-change.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-entity-change.ts#L32)
+Defined in: [rx-vue/src/use-entity-change.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-entity-change.ts#L32)
 
 防抖窗口毫秒数：安静满该时长才放行，持续输入期间不重渲染。

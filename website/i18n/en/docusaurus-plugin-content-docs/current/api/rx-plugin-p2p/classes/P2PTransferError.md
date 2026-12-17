@@ -1,6 +1,6 @@
 # P2PTransferError
 
-Defined in: [rx-plugin-p2p/src/errors.ts:7](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/errors.ts#L7)
+Defined in: [rx-plugin-p2p/src/errors.ts:7](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/errors.ts#L7)
 
 P2P 传输失败。
 
@@ -20,7 +20,7 @@ P2P 传输失败。
 new P2PTransferError(message, options?): P2PTransferError;
 ```
 
-Defined in: [rx-plugin-p2p/src/errors.ts:17](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/errors.ts#L17)
+Defined in: [rx-plugin-p2p/src/errors.ts:17](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/errors.ts#L17)
 
 #### Parameters
 
@@ -61,7 +61,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: "P2P_TRANSFER_FAILED";
 ```
 
-Defined in: [rx-plugin-p2p/src/errors.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/errors.ts#L9)
+Defined in: [rx-plugin-p2p/src/errors.ts:9](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/errors.ts#L9)
 
 稳定的错误码，便于跨 realm 识别。
 
@@ -101,7 +101,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly retryable: boolean;
 ```
 
-Defined in: [rx-plugin-p2p/src/errors.ts:11](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/errors.ts#L11)
+Defined in: [rx-plugin-p2p/src/errors.ts:11](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/errors.ts#L11)
 
 换来源（其他 peer 或服务器）重试是否可能成功。
 

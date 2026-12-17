@@ -1,6 +1,6 @@
 # WaSqliteMiniProgramClient
 
-Defined in: [rx-adapter-miniprogram/src/create-client.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/create-client.ts#L90)
+Defined in: [rx-adapter-miniprogram/src/create-client.ts:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/create-client.ts#L90)
 
 小程序专用 wa-sqlite 客户端（宿主由 `wechat` 或 `host` 注入）。
 
@@ -16,7 +16,7 @@ Defined in: [rx-adapter-miniprogram/src/create-client.ts:90](https://github.com/
 new WaSqliteMiniProgramClient(): WaSqliteMiniProgramClient;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/create-client.ts:91](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/create-client.ts#L91)
+Defined in: [rx-adapter-miniprogram/src/create-client.ts:91](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/create-client.ts#L91)
 
 #### Returns
 

@@ -7,18 +7,18 @@ description: Source baseline, dependencies, style entry points, and the pending 
 
 # Integration cost log: React Admin app template
 
-The integration vehicle is [rx-admin-template-react](https://github.com/aiao-io/rx/tree/main/apps/rx-admin-template-react).
+The integration vehicle is [rx-admin-template-react](https://github.com/aiao-io/aiao/tree/main/apps/rx-admin-template-react).
 The template is currently incubating inside the Nx workspace and provides a default asset scenario, model-driven pages, search, the admin shell, and backup/restore.
-See its [README](https://github.com/aiao-io/rx/blob/main/apps/rx-admin-template-react/README.md) for the app scope and acceptance entry points.
+See its [README](https://github.com/aiao-io/aiao/blob/main/apps/rx-admin-template-react/README.md) for the app scope and acceptance entry points.
 
 This document records the code and engineering baseline of the existing template. The actual new business code, developer integration time, out-of-repo install of the published artifacts, and independent re-assembly by a trier are still to be validated,
-corresponding to AC#1–#3 of [US-528](https://github.com/aiao-io/rx/blob/main/requirements/stories/domain/US-528-admin-consumer-example.md).
+corresponding to AC#1–#3 of [US-528](https://github.com/aiao-io/aiao/blob/main/requirements/stories/domain/US-528-admin-consumer-example.md).
 
 ## Closed-loop scope and evidence
 
-[`ENTITIES`](https://github.com/aiao-io/rx/blob/main/apps/rx-admin-template-react/src/app/entities/asset-entities.ts)
+[`ENTITIES`](https://github.com/aiao-io/aiao/blob/main/apps/rx-admin-template-react/src/app/entities/asset-entities.ts)
 registers asset categories, assets, and maintenance records. The model UI provides lists, details, forms, validation, and query filters; the app additionally wires navigation, full-text search, and backup/restore.
-[`createWorkbenchDatabase`](https://github.com/aiao-io/rx/blob/main/apps/rx-admin-template-react/src/app/rx/setup_rx.ts)
+[`createWorkbenchDatabase`](https://github.com/aiao-io/aiao/blob/main/apps/rx-admin-template-react/src/app/rx/setup_rx.ts)
 uses sqlite-wasm on the main thread with IndexedDB to satisfy the current search and backup combination.
 
 The in-repo browser closed loop is covered by the full-stack e2e project `rx-admin-template-fullstack-e2e` (throwaway Supabase stack, requires Docker):
@@ -32,7 +32,7 @@ The current app batch does not implement independent replication, nor does it su
 
 ## Current dependency entry points
 
-The direct dependencies are as listed in the template [package.json](https://github.com/aiao-io/rx/blob/main/apps/rx-admin-template-react/package.json):
+The direct dependencies are as listed in the template [package.json](https://github.com/aiao-io/aiao/blob/main/apps/rx-admin-template-react/package.json):
 
 | Package                                                   | Role in the template                                          |
 | --------------------------------------------------------- | ------------------------------------------------------------- |
@@ -99,7 +99,7 @@ The actual business integration cost still requires recording changed files, inc
 
 ## Style entry points
 
-The template [styles.css](https://github.com/aiao-io/rx/blob/main/apps/rx-admin-template-react/src/styles.css)
+The template [styles.css](https://github.com/aiao-io/aiao/blob/main/apps/rx-admin-template-react/src/styles.css)
 uses the following entries and then declares the available themes through the daisyUI plugin:
 
 ```css
@@ -110,7 +110,7 @@ uses the following entries and then declares the available themes through the da
 ```
 
 Tailwind must scan the utility classes used inside the package components. For the model components' published build style requirements see the
-[`@aiao/rx-model-react` README](https://github.com/aiao-io/rx/blob/main/packages/rx-model-react/README.md);
+[`@aiao/rx-model-react` README](https://github.com/aiao-io/aiao/blob/main/packages/rx-model-react/README.md);
 both the in-package style sources and the published artifact styles need re-verification in an actual consuming project — do not assume out-of-repo resources are complete based on the current workspace build alone.
 
 ## Open acceptance items

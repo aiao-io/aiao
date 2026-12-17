@@ -4,7 +4,7 @@
 function useEntityDialog<TResult, TData>(options?): UseEntityDialogResult<TResult, TData>;
 ```
 
-Defined in: [rx-model-vue/src/headless.ts:153](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/headless.ts#L153)
+Defined in: [rx-model-vue/src/headless.ts:153](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/headless.ts#L153)
 
 Vue 对话框生命周期绑定。
 

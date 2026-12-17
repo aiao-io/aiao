@@ -12,7 +12,7 @@ type StorageBackendErrorCode =
   | 'backend_internal_error';
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:170](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L170)
+Defined in: [rx-plugin-storage/src/errors.ts:170](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L170)
 
 后端（含桌面 host）失败的稳定判别码。
 

@@ -4,7 +4,7 @@
 function createPgTsvectorBackend(): SearchBackend;
 ```
 
-Defined in: [rx-plugin-search/src/backend/pg/pg-backend.ts:70](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/backend/pg/pg-backend.ts#L70)
+Defined in: [rx-plugin-search/src/backend/pg/pg-backend.ts:70](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/backend/pg/pg-backend.ts#L70)
 
 构造 PostgreSQL tsvector 后端。
 

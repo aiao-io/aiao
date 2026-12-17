@@ -4,7 +4,7 @@
 function compileExclusionConstraint(metadata, exclusion): CompiledExclusionConstraint;
 ```
 
-Defined in: [rx/src/entity/exclusion-constraint.ts:247](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/exclusion-constraint.ts#L247)
+Defined in: [rx/src/entity/exclusion-constraint.ts:247](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/exclusion-constraint.ts#L247)
 
 编译区间排他声明。
 

@@ -4,7 +4,7 @@
 const DEVTOOLS_PROVIDER_ERROR_RETRYABLE: object;
 ```
 
-Defined in: [rx-devtools/src/v2/error-mapping.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/error-mapping.ts#L48)
+Defined in: [rx-devtools/src/v2/error-mapping.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/error-mapping.ts#L48)
 
 每个 provider 错误码是否值得对端重试。
 

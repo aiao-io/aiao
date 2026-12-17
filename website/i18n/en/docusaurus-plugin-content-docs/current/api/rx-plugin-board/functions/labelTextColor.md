@@ -4,7 +4,7 @@
 function labelTextColor(color): '#000000' | '#ffffff';
 ```
 
-Defined in: [rx-plugin-board/src/label-text-color.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-text-color.ts#L34)
+Defined in: [rx-plugin-board/src/label-text-color.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-text-color.ts#L34)
 
 按标签底色选择文字色（黑或白）。
 

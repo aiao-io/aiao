@@ -71,9 +71,9 @@ reject `destroyed`。它一个连接纪元一格，重连之后要重新读一�
 
 ## 文档
 
-- 仓库主页：[https://github.com/aiao-io/rx](https://github.com/aiao-io/rx)
+- 仓库主页：[https://github.com/aiao-io/aiao](https://github.com/aiao-io/aiao)
 - 框架集成与搜索指南见项目文档站
 
 ## License
 
-[MIT](https://github.com/aiao-io/rx/blob/main/LICENSE)
+[MIT](https://github.com/aiao-io/aiao/blob/main/LICENSE)

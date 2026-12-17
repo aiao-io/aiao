@@ -1,6 +1,6 @@
 # PullResult
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L53)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L53)
 
 Pull 操作结果
 
@@ -16,7 +16,7 @@ Pull 操作结果
 applied: number;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:68](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L68)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:68](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L68)
 
 成功应用到本地的变更数量（压缩后）
 
@@ -28,7 +28,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:68](https://github
 compacted: number;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:63](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L63)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:63](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L63)
 
 被压缩/丢弃的变更数量
 例如：INSERT → DELETE 的变更会被丢弃
@@ -41,7 +41,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:63](https://github
 conflictsDeferred: number;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:83](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L83)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:83](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L83)
 
 延后处理的冲突数量
 
@@ -53,7 +53,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:83](https://github
 conflictsResolved: number;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:78](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L78)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:78](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L78)
 
 自动解决的冲突数量
 
@@ -65,7 +65,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:78](https://github
 failures: SyncFailure[];
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L90)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L90)
 
 本次拉取中所有失败的仓库（按仓库顺序），没有失败时为空数组
 
@@ -79,7 +79,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:90](https://github
 hasMore: boolean;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L73)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:73](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L73)
 
 是否还有更多数据需要拉取
 
@@ -91,7 +91,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:73](https://github
 historyInvalidated: boolean;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L32)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L32)
 
 是否有远端变更改写了本地实体数据
 
@@ -109,7 +109,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:32](https://github
 persistedProgress: boolean;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L25)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:25](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L25)
 
 是否已有写入落库（水位线推进 / `remoteId` 回填 / 变更应用，任意一项）
 
@@ -127,6 +127,6 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:25](https://github
 pulled: number;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:57](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L57)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:57](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L57)
 
 从远程拉取的变更数量（压缩前）

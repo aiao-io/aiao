@@ -132,7 +132,7 @@ owner 2026-10-20 定，随 PR #122 交付（原 #140，2026-10-21 并入 #122）
 
 ## References
 
-- [PR #122](https://github.com/aiao-io/rx/pull/122)（squash `b109ba33`）、[PR #163](https://github.com/aiao-io/rx/pull/163)（`dc21bfb0`，AC#6）— 交付
+- [PR #122](https://github.com/aiao-io/aiao/pull/122)（squash `b109ba33`）、[PR #163](https://github.com/aiao-io/aiao/pull/163)（`dc21bfb0`，AC#6）— 交付
 
 - [US-315 撤销子分支已继承的变更之后，切回父分支写错数据](../collaboration/US-315-undo-inherited-change-switch-corruption.md) — 发现处
 - [US-311 不写变更日志的实体与插件系统表退出草稿缓存与版本化域](../collaboration/US-311-unlogged-entities-scope.md) — `log: false` 的归类

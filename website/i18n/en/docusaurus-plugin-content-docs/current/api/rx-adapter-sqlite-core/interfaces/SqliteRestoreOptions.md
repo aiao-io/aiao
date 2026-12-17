@@ -1,6 +1,6 @@
 # SqliteRestoreOptions
 
-Defined in: [rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts:62](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts#L62)
+Defined in: [rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts:62](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts#L62)
 
 SQLite 恢复选项。
 
@@ -16,7 +16,7 @@ SQLite 恢复选项。
 readonly onStage?: (stage) => void | Promise<void>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts:71](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts#L71)
+Defined in: [rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts:71](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts#L71)
 
 阶段回调，会被 `await`。
 
@@ -58,6 +58,6 @@ Defined in: packages/rx/dist/backup/backup.interface.d.ts:137
 readonly sourceAdapterName?: string;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts#L64)
+Defined in: [rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts:64](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts#L64)
 
 允许一个已知的 SQLite 源适配器名。默认仅接受目标同名适配器；其余兼容性校验不变。

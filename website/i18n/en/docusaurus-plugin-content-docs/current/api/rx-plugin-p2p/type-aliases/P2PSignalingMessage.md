@@ -14,7 +14,7 @@ type P2PSignalingMessage =
     };
 ```
 
-Defined in: [rx-plugin-p2p/src/discovery.ts:15](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/discovery.ts#L15)
+Defined in: [rx-plugin-p2p/src/discovery.ts:15](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/discovery.ts#L15)
 
 经服务器专用信令路由转发的消息。
 

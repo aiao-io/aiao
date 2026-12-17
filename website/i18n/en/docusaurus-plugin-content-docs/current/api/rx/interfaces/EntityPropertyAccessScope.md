@@ -1,6 +1,6 @@
 # EntityPropertyAccessScope
 
-Defined in: [rx/src/entity/entity-permissions.ts:79](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-permissions.ts#L79)
+Defined in: [rx/src/entity/entity-permissions.ts:79](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-permissions.ts#L79)
 
 按行的属性取的作用域（US-029）：作用域键 = `prefix` + 行的属性值
 
@@ -16,7 +16,7 @@ Defined in: [rx/src/entity/entity-permissions.ts:79](https://github.com/aiao-io/
 readonly kind: "property";
 ```
 
-Defined in: [rx/src/entity/entity-permissions.ts:80](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-permissions.ts#L80)
+Defined in: [rx/src/entity/entity-permissions.ts:80](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-permissions.ts#L80)
 
 ---
 
@@ -26,7 +26,7 @@ Defined in: [rx/src/entity/entity-permissions.ts:80](https://github.com/aiao-io/
 readonly prefix: string;
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:99](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L99)
+Defined in: [rx/src/entity/entity-options.interface.ts:99](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L99)
 
 作用域键前缀，如 `'tenant:'`
 
@@ -48,7 +48,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:99](https://github.com/ai
 readonly property: string;
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L93)
+Defined in: [rx/src/entity/entity-options.interface.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L93)
 
 作用域属性名，如 `'tenantId'`
 

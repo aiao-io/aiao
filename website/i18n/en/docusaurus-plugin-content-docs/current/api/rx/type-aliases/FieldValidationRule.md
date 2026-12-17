@@ -19,7 +19,7 @@ type FieldValidationRule =
   | 'uuid';
 ```
 
-Defined in: [rx/src/entity/entity-value.utils.ts:304](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-value.utils.ts#L304)
+Defined in: [rx/src/entity/entity-value.utils.ts:304](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-value.utils.ts#L304)
 
 [validateFieldValue](/api/rx/functions/validateFieldValue.md) 可能命中的规则标识。
 

@@ -1,6 +1,6 @@
 # SyncRepositoryOptions
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:488](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L488)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:488](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L488)
 
 同步仓库选项
 
@@ -12,7 +12,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:488](https://githu
 direction?: "push" | "sync" | "pull";
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:489](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L489)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:489](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L489)
 
 ---
 
@@ -22,7 +22,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:489](https://githu
 pull?: PullRepositoryOptions;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:490](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L490)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:490](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L490)
 
 ---
 
@@ -32,4 +32,4 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:490](https://githu
 push?: PushRepositoryOptions;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:491](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L491)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:491](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L491)

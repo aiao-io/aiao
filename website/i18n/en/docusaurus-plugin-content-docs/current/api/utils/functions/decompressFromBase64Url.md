@@ -4,7 +4,7 @@
 function decompressFromBase64Url(value, format?): Promise<string>;
 ```
 
-Defined in: [utils/src/string/decompressFromBase64Url.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/decompressFromBase64Url.ts#L9)
+Defined in: [utils/src/string/decompressFromBase64Url.ts:9](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/decompressFromBase64Url.ts#L9)
 
 从 URL 安全的 Base64 解压字符串
 

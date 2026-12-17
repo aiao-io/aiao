@@ -41,9 +41,9 @@ import { createSqliteClient, AiaoRxAdapterSqliteai, sqliteaiLoad } from '@aiao/r
 
 ## 文档
 
-- 仓库主页：[https://github.com/aiao-io/rx](https://github.com/aiao-io/rx)
+- 仓库主页：[https://github.com/aiao-io/aiao](https://github.com/aiao-io/aiao)
 - 适配器与存储后端指南见项目文档站
 
 ## License
 
-[MIT](https://github.com/aiao-io/rx/blob/main/LICENSE)
+[MIT](https://github.com/aiao-io/aiao/blob/main/LICENSE)

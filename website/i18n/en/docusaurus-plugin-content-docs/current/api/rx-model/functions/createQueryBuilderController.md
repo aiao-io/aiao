@@ -4,7 +4,7 @@
 function createQueryBuilderController<T>(options?): QueryBuilderController<T>;
 ```
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:190](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L190)
+Defined in: [rx-model/src/query-builder/services/headless.ts:190](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L190)
 
 创建复用现有查询服务的 headless 控制器。
 

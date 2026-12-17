@@ -1,6 +1,6 @@
 # CryptoKeyUnlockOptions
 
-Defined in: [rx-adapter-encrypted/src/keyring.ts:70](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/keyring.ts#L70)
+Defined in: [rx-adapter-encrypted/src/keyring.ts:70](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/keyring.ts#L70)
 
 通过具备 encrypt/decrypt usage 的 AES-GCM-256 `CryptoKey` 解锁。
 
@@ -16,7 +16,7 @@ Defined in: [rx-adapter-encrypted/src/keyring.ts:70](https://github.com/aiao-io/
 idleTimeoutMs?: number;
 ```
 
-Defined in: [rx-adapter-encrypted/src/keyring.ts:60](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/keyring.ts#L60)
+Defined in: [rx-adapter-encrypted/src/keyring.ts:60](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/keyring.ts#L60)
 
 #### Inherited from
 
@@ -30,7 +30,7 @@ Defined in: [rx-adapter-encrypted/src/keyring.ts:60](https://github.com/aiao-io/
 key: CryptoKey;
 ```
 
-Defined in: [rx-adapter-encrypted/src/keyring.ts:71](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/keyring.ts#L71)
+Defined in: [rx-adapter-encrypted/src/keyring.ts:71](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/keyring.ts#L71)
 
 ---
 
@@ -40,7 +40,7 @@ Defined in: [rx-adapter-encrypted/src/keyring.ts:71](https://github.com/aiao-io/
 legacyEnvelopePolicy?: LegacyEnvelopePolicy;
 ```
 
-Defined in: [rx-adapter-encrypted/src/keyring.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/keyring.ts#L61)
+Defined in: [rx-adapter-encrypted/src/keyring.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/keyring.ts#L61)
 
 #### Inherited from
 

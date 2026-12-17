@@ -4,7 +4,7 @@
 function validateForm(fields, data, i18n?): FormValidationResult;
 ```
 
-Defined in: [rx-model/src/entity-form/form-validation.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/form-validation.ts#L38)
+Defined in: [rx-model/src/entity-form/form-validation.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/form-validation.ts#L38)
 
 校验整份表单数据
 

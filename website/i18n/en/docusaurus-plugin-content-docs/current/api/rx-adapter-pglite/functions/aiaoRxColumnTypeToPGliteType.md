@@ -4,7 +4,7 @@
 function aiaoRxColumnTypeToPGliteType(property): PGliteDataType;
 ```
 
-Defined in: [rx-adapter-pglite/src/pglite.utils.ts:244](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L244)
+Defined in: [rx-adapter-pglite/src/pglite.utils.ts:244](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L244)
 
 将 AiaoRx 属性类型转换为 PGlite 数据类型
 

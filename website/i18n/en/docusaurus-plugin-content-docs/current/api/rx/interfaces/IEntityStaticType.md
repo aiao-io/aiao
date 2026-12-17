@@ -4,7 +4,7 @@ sidebar_label: 'IEntityStaticType⟨StaticTypes⟩'
 
 # IEntityStaticType`<StaticTypes>`
 
-Defined in: [rx/src/entity/entity.interface.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L44)
+Defined in: [rx/src/entity/entity.interface.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L44)
 
 实体的静态类型
 
@@ -31,4 +31,4 @@ Defined in: [rx/src/entity/entity.interface.ts:44](https://github.com/aiao-io/rx
 [ENTITY_STATIC_TYPES]?: StaticTypes;
 ```
 
-Defined in: [rx/src/entity/entity.interface.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L45)
+Defined in: [rx/src/entity/entity.interface.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L45)

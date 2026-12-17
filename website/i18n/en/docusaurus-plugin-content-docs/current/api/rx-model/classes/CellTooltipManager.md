@@ -1,6 +1,6 @@
 # CellTooltipManager
 
-Defined in: [rx-model/src/entity-table/vtable/table-tooltip.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-tooltip.ts#L30)
+Defined in: [rx-model/src/entity-table/vtable/table-tooltip.ts:30](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-tooltip.ts#L30)
 
 单元格错误 tooltip 生命周期管理
 
@@ -24,7 +24,7 @@ new CellTooltipManager(): CellTooltipManager;
 cleanup(): void;
 ```
 
-Defined in: [rx-model/src/entity-table/vtable/table-tooltip.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-tooltip.ts#L65)
+Defined in: [rx-model/src/entity-table/vtable/table-tooltip.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-tooltip.ts#L65)
 
 销毁时清理定时器
 
@@ -40,7 +40,7 @@ Defined in: [rx-model/src/entity-table/vtable/table-tooltip.ts:65](https://githu
 hide(setTooltip): void;
 ```
 
-Defined in: [rx-model/src/entity-table/vtable/table-tooltip.ts:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-tooltip.ts#L55)
+Defined in: [rx-model/src/entity-table/vtable/table-tooltip.ts:55](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-tooltip.ts#L55)
 
 隐藏 tooltip
 
@@ -69,7 +69,7 @@ showError(
 ): void;
 ```
 
-Defined in: [rx-model/src/entity-table/vtable/table-tooltip.ts:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-tooltip.ts#L35)
+Defined in: [rx-model/src/entity-table/vtable/table-tooltip.ts:35](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-tooltip.ts#L35)
 
 延迟显示错误 tooltip
 

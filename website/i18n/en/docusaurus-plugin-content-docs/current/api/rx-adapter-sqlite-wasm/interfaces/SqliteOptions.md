@@ -1,6 +1,6 @@
 # SqliteOptions
 
-Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:80](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L80)
+Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:80](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L80)
 
 SQLite 适配器配置接口
 
@@ -16,7 +16,7 @@ SQLite 适配器配置接口
 batchTimeout?: number;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:67](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L67)
+Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:67](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L67)
 
 #### Default
 
@@ -36,7 +36,7 @@ Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:67](https://github.c
 cacheSizeKb?: number;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L64)
+Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:64](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L64)
 
 #### See
 
@@ -60,7 +60,7 @@ https://www.sqlite.org/pragma.html#pragma_cache_size
 fsRoot?: FileSystemDirectoryHandle;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L36)
+Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L36)
 
 `fs-handle` 专用：根目录句柄
 
@@ -76,7 +76,7 @@ Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:36](https://github.c
 idbLockPolicy?: "exclusive" | "shared" | "shared+hint";
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L42)
+Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L42)
 
 `idb` 专用：锁策略
 
@@ -98,7 +98,7 @@ Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:42](https://github.c
 idbLockTimeout?: number;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L48)
+Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L48)
 
 `idb` 专用：锁超时（毫秒）
 
@@ -120,7 +120,7 @@ Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:48](https://github.c
 readonly?: boolean;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L31)
+Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L31)
 
 只读打开（`SQLITE_OPEN_READONLY`）
 
@@ -136,7 +136,7 @@ Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:31](https://github.c
 repositories?: Record<string, SqliteRepositoryConstructor<RepositoryBase<RepositoryEntityType>>>;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L81)
+Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L81)
 
 ---
 
@@ -146,7 +146,7 @@ Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:81](https://github.c
 sharedWorker?: boolean;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L52)
+Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L52)
 
 #### Inherited from
 
@@ -160,7 +160,7 @@ Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:52](https://github.c
 sharedWorkerInstance?: SharedWorker;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L53)
+Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L53)
 
 #### Inherited from
 
@@ -174,7 +174,7 @@ Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:53](https://github.c
 vfs?: SupportVFS;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L21)
+Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L21)
 
 存储预设。默认 `idb`
 
@@ -190,7 +190,7 @@ Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:21](https://github.c
 wasmUrl?: string;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L26)
+Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L26)
 
 wasm 文件 URL。不传则由 @subframe7536/sqlite-wasm 使用其内置默认路径
 
@@ -206,7 +206,7 @@ wasm 文件 URL。不传则由 @subframe7536/sqlite-wasm 使用其内置默认�
 worker?: boolean;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L50)
+Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L50)
 
 #### Inherited from
 
@@ -220,7 +220,7 @@ Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:50](https://github.c
 workerInstance?: Worker;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:51](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L51)
+Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:51](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L51)
 
 #### Inherited from
 
@@ -234,7 +234,7 @@ Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:51](https://github.c
 workerOwnership?: "caller" | "client";
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L61)
+Defined in: [rx-adapter-sqlite-wasm/src/sqlite.interface.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/sqlite.interface.ts#L61)
 
 Worker transport 的生命周期所有者。
 

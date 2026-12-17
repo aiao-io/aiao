@@ -4,7 +4,7 @@
 function useGraphNeighbors<T>(EntityType, options): AiaoRxResource<GraphQueryResult<NeighborResult<T, EdgeInfo>>>;
 ```
 
-Defined in: [rx-vue/src/hooks.ts:397](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L397)
+Defined in: [rx-vue/src/hooks.ts:397](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L397)
 
 查找图结构中的邻居实体
 

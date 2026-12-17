@@ -4,7 +4,7 @@
 function readWorkingTreeActivationState(executor): Promise<WorkingTreeActivationInfo>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/activation-state.ts:127](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/activation-state.ts#L127)
+Defined in: [rx-plugin-working-tree/src/working-tree/activation-state.ts:127](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/activation-state.ts#L127)
 
 读激活态：`activationRevision` 取本实例挂的那套表的那一行，`branchGenerationSeq` 取主检出位那一行。
 

@@ -4,7 +4,7 @@
 function storageConstraintName(prefix, metadata, name, definition, kind): string;
 ```
 
-Defined in: [rx/src/entity/constraint-name.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/constraint-name.ts#L50)
+Defined in: [rx/src/entity/constraint-name.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/constraint-name.ts#L50)
 
 生成确定性约束名：`<prefix><表名>_<作者 name>_<规范化定义 8 位哈希>`。
 

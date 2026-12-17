@@ -4,7 +4,7 @@
 function cloneEntityClasses(entities, options?): EntityType[];
 ```
 
-Defined in: [rx/src/entity/clone-entity-classes.ts:175](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/clone-entity-classes.ts#L175)
+Defined in: [rx/src/entity/clone-entity-classes.ts:175](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/clone-entity-classes.ts#L175)
 
 克隆一组实体类，隔离跨实例 / 跨套件的注册副作用
 

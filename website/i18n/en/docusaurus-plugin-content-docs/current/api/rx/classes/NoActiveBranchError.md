@@ -1,6 +1,6 @@
 # NoActiveBranchError
 
-Defined in: [rx/src/system/active-branch-guard.ts:192](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L192)
+Defined in: [rx/src/system/active-branch-guard.ts:192](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L192)
 
 运行期一行 active 分支都没有。
 
@@ -21,7 +21,7 @@ Defined in: [rx/src/system/active-branch-guard.ts:192](https://github.com/aiao-i
 new NoActiveBranchError(): NoActiveBranchError;
 ```
 
-Defined in: [rx/src/system/active-branch-guard.ts:196](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L196)
+Defined in: [rx/src/system/active-branch-guard.ts:196](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L196)
 
 #### Returns
 
@@ -53,7 +53,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: "no_active_branch" = 'no_active_branch';
 ```
 
-Defined in: [rx/src/system/active-branch-guard.ts:194](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L194)
+Defined in: [rx/src/system/active-branch-guard.ts:194](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L194)
 
 稳定错误码，恒为 `'no_active_branch'`；字面量的理由见 [AmbiguousActiveBranchError.code](/api/rx/classes/AmbiguousActiveBranchError.md#code)
 

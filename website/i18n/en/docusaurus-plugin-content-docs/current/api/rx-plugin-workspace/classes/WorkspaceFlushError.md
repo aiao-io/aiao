@@ -1,6 +1,6 @@
 # WorkspaceFlushError
 
-Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:132](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L132)
+Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:132](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L132)
 
 `flush()` 因部分草稿无法结构化克隆而失败。
 
@@ -29,7 +29,7 @@ AiaoRxPluginWorkspace.discard 无从下手 —— 旧实现只 reject 出一个�
 new WorkspaceFlushError(cacheIds, cause): WorkspaceFlushError;
 ```
 
-Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:140](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L140)
+Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:140](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L140)
 
 #### Parameters
 
@@ -54,7 +54,7 @@ Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:140](https://githu
 readonly cacheIds: readonly `${string}:${string}:${string}-${string}-${string}-${string}-${string}`[];
 ```
 
-Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:134](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L134)
+Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:134](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L134)
 
 未能落盘的草稿 —— 同批其余草稿已成功写入。
 

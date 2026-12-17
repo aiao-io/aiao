@@ -1,6 +1,6 @@
 # StorageFileMeta
 
-Defined in: [rx-plugin-storage/src/file-meta.entity.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/file-meta.entity.ts#L58)
+Defined in: [rx-plugin-storage/src/file-meta.entity.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/file-meta.entity.ts#L58)
 
 OPFS 文件对应的持久化 metadata 实体。
 
@@ -43,7 +43,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:117
 contentVersion: number;
 ```
 
-Defined in: [rx-plugin-storage/src/file-meta.entity.ts:68](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/file-meta.entity.ts#L68)
+Defined in: [rx-plugin-storage/src/file-meta.entity.ts:68](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/file-meta.entity.ts#L68)
 
 同一路径内容每次成功覆盖后递增的版本号。
 
@@ -106,7 +106,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:31
 mimeType: string;
 ```
 
-Defined in: [rx-plugin-storage/src/file-meta.entity.ts:62](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/file-meta.entity.ts#L62)
+Defined in: [rx-plugin-storage/src/file-meta.entity.ts:62](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/file-meta.entity.ts#L62)
 
 文件内容的 MIME 类型。
 
@@ -118,7 +118,7 @@ Defined in: [rx-plugin-storage/src/file-meta.entity.ts:62](https://github.com/ai
 name: string;
 ```
 
-Defined in: [rx-plugin-storage/src/file-meta.entity.ts:60](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/file-meta.entity.ts#L60)
+Defined in: [rx-plugin-storage/src/file-meta.entity.ts:60](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/file-meta.entity.ts#L60)
 
 用户可见文件名。
 
@@ -130,7 +130,7 @@ Defined in: [rx-plugin-storage/src/file-meta.entity.ts:60](https://github.com/ai
 opfsPath: string;
 ```
 
-Defined in: [rx-plugin-storage/src/file-meta.entity.ts:66](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/file-meta.entity.ts#L66)
+Defined in: [rx-plugin-storage/src/file-meta.entity.ts:66](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/file-meta.entity.ts#L66)
 
 相对于插件 OPFS 根目录的唯一路径。
 
@@ -208,7 +208,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:110
 size: number;
 ```
 
-Defined in: [rx-plugin-storage/src/file-meta.entity.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/file-meta.entity.ts#L64)
+Defined in: [rx-plugin-storage/src/file-meta.entity.ts:64](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/file-meta.entity.ts#L64)
 
 文件大小，单位为字节。
 

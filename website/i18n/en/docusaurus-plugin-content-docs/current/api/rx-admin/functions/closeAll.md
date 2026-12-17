@@ -4,7 +4,7 @@
 function closeAll(state): TabsResult;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-ops.ts:174](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-ops.ts#L174)
+Defined in: [rx-admin/src/tabs/tabs-ops.ts:174](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-ops.ts#L174)
 
 关闭全部非固定页签；当前页签被关闭时优先回到第一个固定页签。
 

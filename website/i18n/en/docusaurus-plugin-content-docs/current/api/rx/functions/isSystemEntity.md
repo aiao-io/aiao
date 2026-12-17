@@ -4,7 +4,7 @@
 function isSystemEntity(EntityClass): boolean;
 ```
 
-Defined in: [rx/src/system/system-entities.ts:150](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system-entities.ts#L150)
+Defined in: [rx/src/system/system-entities.ts:150](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system-entities.ts#L150)
 
 判断一个实体类是不是 AiaoRx 注入的系统表
 

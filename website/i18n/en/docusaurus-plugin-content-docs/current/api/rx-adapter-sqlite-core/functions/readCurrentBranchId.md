@@ -4,7 +4,7 @@
 function readCurrentBranchId(tx, tableSet): Promise<string>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/version/with\_triggers\_disabled.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/version/with_triggers_disabled.ts#L38)
+Defined in: [rx-adapter-sqlite-core/src/version/with\_triggers\_disabled.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/version/with_triggers_disabled.ts#L38)
 
 读当前分支 id（activated 优先，否则 main），供重建触发器使用。
 

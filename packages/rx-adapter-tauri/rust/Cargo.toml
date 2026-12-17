@@ -4,7 +4,7 @@ version = "0.0.25"
 description = "Rust host for @aiao/rx-adapter-tauri: app-scoped SQLite and local file storage over the desktop host protocol"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/aiao-io/rx"
+repository = "https://github.com/aiao-io/aiao"
 # 未发布到 crates.io（US-210 T7），理由与后果见 README。`publish = false` 让
 # 一次手滑的 `cargo publish` 直接失败，而不是把一个还没定名的 crate 占了坑。
 publish = false

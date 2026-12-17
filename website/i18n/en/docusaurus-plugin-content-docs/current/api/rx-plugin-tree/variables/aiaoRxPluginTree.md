@@ -4,7 +4,7 @@
 const aiaoRxPluginTree: Plugin<AiaoRxPluginTreeOptions>;
 ```
 
-Defined in: [rx-plugin-tree/src/plugin.ts:111](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/plugin.ts#L111)
+Defined in: [rx-plugin-tree/src/plugin.ts:111](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/plugin.ts#L111)
 
 [AiaoRxPluginTree](/api/rx-plugin-tree/classes/AiaoRxPluginTree.md) 的工厂，交给 `AiaoRx.use()`。
 

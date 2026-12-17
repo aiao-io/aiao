@@ -4,7 +4,7 @@
 function downloadFromServer(options): Promise<P2PTransferResult>;
 ```
 
-Defined in: [rx-plugin-p2p/src/fallback.ts:157](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/fallback.ts#L157)
+Defined in: [rx-plugin-p2p/src/fallback.ts:157](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/fallback.ts#L157)
 
 按清单逐块校验服务器响应流并落盘：坏块不落盘，响应长度不符即报错，整个文件不进内存。
 

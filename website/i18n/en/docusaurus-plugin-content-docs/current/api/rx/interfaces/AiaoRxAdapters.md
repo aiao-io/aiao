@@ -1,6 +1,6 @@
 # AiaoRxAdapters
 
-Defined in: [rx/src/rx-adapter.ts:1264](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1264)
+Defined in: [rx/src/rx-adapter.ts:1264](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1264)
 
 已注册适配器的类型注册表
 

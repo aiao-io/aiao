@@ -1,6 +1,6 @@
 # SyncStateHub
 
-Defined in: [rx/src/sync-state.ts:164](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L164)
+Defined in: [rx/src/sync-state.ts:164](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L164)
 
 同步状态汇聚器
 
@@ -28,7 +28,7 @@ const sub = rx.syncState.state$.subscribe(state => {
 new SyncStateHub(sources): SyncStateHub;
 ```
 
-Defined in: [rx/src/sync-state.ts:187](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L187)
+Defined in: [rx/src/sync-state.ts:187](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L187)
 
 #### Parameters
 
@@ -48,7 +48,7 @@ Defined in: [rx/src/sync-state.ts:187](https://github.com/aiao-io/rx/blob/da799d
 readonly state$: Observable<SyncState>;
 ```
 
-Defined in: [rx/src/sync-state.ts:180](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L180)
+Defined in: [rx/src/sync-state.ts:180](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L180)
 
 汇总快照流；订阅即得当前值
 
@@ -62,7 +62,7 @@ Defined in: [rx/src/sync-state.ts:180](https://github.com/aiao-io/rx/blob/da799d
 get snapshot(): SyncState;
 ```
 
-Defined in: [rx/src/sync-state.ts:183](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L183)
+Defined in: [rx/src/sync-state.ts:183](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L183)
 
 当前快照，供不便订阅的同步读取场景使用
 
@@ -78,7 +78,7 @@ Defined in: [rx/src/sync-state.ts:183](https://github.com/aiao-io/rx/blob/da799d
 beginRound(): void;
 ```
 
-Defined in: [rx/src/sync-state.ts:311](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L311)
+Defined in: [rx/src/sync-state.ts:311](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L311)
 
 一轮回推开始
 
@@ -94,7 +94,7 @@ Defined in: [rx/src/sync-state.ts:311](https://github.com/aiao-io/rx/blob/da799d
 bindPullableRefresh(refresh): () => void;
 ```
 
-Defined in: [rx/src/sync-state.ts:273](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L273)
+Defined in: [rx/src/sync-state.ts:273](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L273)
 
 接上「重算待拉数」的执行者，返回解绑函数
 
@@ -126,7 +126,7 @@ Defined in: [rx/src/sync-state.ts:273](https://github.com/aiao-io/rx/blob/da799d
 bindPushableCount(source$): () => void;
 ```
 
-Defined in: [rx/src/sync-state.ts:228](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L228)
+Defined in: [rx/src/sync-state.ts:228](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L228)
 
 接上 changelog 路径的待推数流，返回解绑函数
 
@@ -161,7 +161,7 @@ QueryCache 出站数走 [reportOutboxCount](#reportoutboxcount)，不受这里�
 destroy(): void;
 ```
 
-Defined in: [rx/src/sync-state.ts:350](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L350)
+Defined in: [rx/src/sync-state.ts:350](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L350)
 
 断开上游订阅；[state$](#state) 保留最后一份快照
 
@@ -177,7 +177,7 @@ Defined in: [rx/src/sync-state.ts:350](https://github.com/aiao-io/rx/blob/da799d
 endRound(): void;
 ```
 
-Defined in: [rx/src/sync-state.ts:316](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L316)
+Defined in: [rx/src/sync-state.ts:316](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L316)
 
 一轮回推结束，无论成败
 
@@ -193,7 +193,7 @@ Defined in: [rx/src/sync-state.ts:316](https://github.com/aiao-io/rx/blob/da799d
 reportConflict(report): void;
 ```
 
-Defined in: [rx/src/sync-state.ts:331](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L331)
+Defined in: [rx/src/sync-state.ts:331](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L331)
 
 上报一次冲突判定
 
@@ -215,7 +215,7 @@ Defined in: [rx/src/sync-state.ts:331](https://github.com/aiao-io/rx/blob/da799d
 reportError(error): void;
 ```
 
-Defined in: [rx/src/sync-state.ts:321](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L321)
+Defined in: [rx/src/sync-state.ts:321](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L321)
 
 上报本轮的一次失败
 
@@ -237,7 +237,7 @@ Defined in: [rx/src/sync-state.ts:321](https://github.com/aiao-io/rx/blob/da799d
 reportOfflineWrite(): void;
 ```
 
-Defined in: [rx/src/sync-state.ts:305](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L305)
+Defined in: [rx/src/sync-state.ts:305](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L305)
 
 上报一次离线写入队
 
@@ -258,7 +258,7 @@ Defined in: [rx/src/sync-state.ts:305](https://github.com/aiao-io/rx/blob/da799d
 reportOutboxCount(count): void;
 ```
 
-Defined in: [rx/src/sync-state.ts:294](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L294)
+Defined in: [rx/src/sync-state.ts:294](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L294)
 
 上报 QueryCache 路径当前的出站待推数（绝对值）
 
@@ -288,7 +288,7 @@ Defined in: [rx/src/sync-state.ts:294](https://github.com/aiao-io/rx/blob/da799d
 reportRejections(rejections): void;
 ```
 
-Defined in: [rx/src/sync-state.ts:344](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L344)
+Defined in: [rx/src/sync-state.ts:344](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L344)
 
 上报一轮推送的被拒列表
 
@@ -315,7 +315,7 @@ Defined in: [rx/src/sync-state.ts:344](https://github.com/aiao-io/rx/blob/da799d
 reportSuccess(): void;
 ```
 
-Defined in: [rx/src/sync-state.ts:326](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L326)
+Defined in: [rx/src/sync-state.ts:326](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L326)
 
 上报一轮全程无失败，清掉上一次的错误
 
@@ -331,7 +331,7 @@ Defined in: [rx/src/sync-state.ts:326](https://github.com/aiao-io/rx/blob/da799d
 requestPullableRefresh(): void;
 ```
 
-Defined in: [rx/src/sync-state.ts:256](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L256)
+Defined in: [rx/src/sync-state.ts:256](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-state.ts#L256)
 
 请求重算待拉数
 

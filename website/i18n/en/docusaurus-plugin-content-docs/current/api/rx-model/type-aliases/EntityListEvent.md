@@ -47,7 +47,7 @@ type EntityListEvent<T> =
     };
 ```
 
-Defined in: [rx-model/src/entity-list/headless.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L25)
+Defined in: [rx-model/src/entity-list/headless.ts:25](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L25)
 
 列表动作或数据源推进状态时发出的事件。
 

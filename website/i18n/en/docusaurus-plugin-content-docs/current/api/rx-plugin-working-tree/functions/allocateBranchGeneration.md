@@ -4,7 +4,7 @@
 function allocateBranchGeneration(executor): Promise<number>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/activation-state.ts:274](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/activation-state.ts#L274)
+Defined in: [rx-plugin-working-tree/src/working-tree/activation-state.ts:274](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/activation-state.ts#L274)
 
 发放下一个分支代际：让库把 `branchGenerationSeq` 就地 +1，再把新值读回来。
 

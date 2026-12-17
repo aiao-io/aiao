@@ -4,7 +4,7 @@ sidebar_label: 'FindByCursorOptions⟨T, U, W⟩'
 
 # FindByCursorOptions`<T, U, W>`
 
-Defined in: [rx/src/repository/query-options.interface.ts:116](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L116)
+Defined in: [rx/src/repository/query-options.interface.ts:116](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L116)
 
 FindByCursor 查询选项
 
@@ -24,7 +24,7 @@ FindByCursor 查询选项
 after?: InstanceType<T>;
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:144](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L144)
+Defined in: [rx/src/repository/query-options.interface.ts:144](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L144)
 
 获取这个实体之后的实体
 
@@ -36,7 +36,7 @@ Defined in: [rx/src/repository/query-options.interface.ts:144](https://github.co
 before?: InstanceType<T>;
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:139](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L139)
+Defined in: [rx/src/repository/query-options.interface.ts:139](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L139)
 
 获取这个实体之前的实体
 
@@ -48,7 +48,7 @@ Defined in: [rx/src/repository/query-options.interface.ts:139](https://github.co
 limit?: number;
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:169](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L169)
+Defined in: [rx/src/repository/query-options.interface.ts:169](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L169)
 
 获取数据量
 
@@ -85,7 +85,7 @@ Defined in: [rx/src/repository/query-options.interface.ts:169](https://github.co
 orderBy: (OrderBy < W) > [];
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:134](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L134)
+Defined in: [rx/src/repository/query-options.interface.ts:134](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L134)
 
 排序条件
 指针查询的时候必须包含唯一值的排序例如: id 作为最后一个排序参数，不然无法定位指针
@@ -107,4 +107,4 @@ orderBy: [
 where: U;
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:121](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L121)
+Defined in: [rx/src/repository/query-options.interface.ts:121](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L121)

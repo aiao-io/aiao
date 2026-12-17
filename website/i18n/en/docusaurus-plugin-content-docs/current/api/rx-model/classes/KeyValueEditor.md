@@ -1,6 +1,6 @@
 # KeyValueEditor
 
-Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/key-value-editor.ts#L31)
+Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/key-value-editor.ts#L31)
 
 KeyValue（`Record<string, unknown>`）editor — Schema mode only
 
@@ -22,7 +22,7 @@ KeyValue（`Record<string, unknown>`）editor — Schema mode only
 new KeyValueEditor(schema?): KeyValueEditor;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/key-value-editor.ts#L53)
+Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/key-value-editor.ts#L53)
 
 创建 KeyValue 编辑器
 
@@ -44,7 +44,7 @@ Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:53](https://g
 readonly editorType: "key-value-editor" = 'key-value-editor';
 ```
 
-Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/key-value-editor.ts#L46)
+Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/key-value-editor.ts#L46)
 
 VTable 编辑器类型标识（注册到 VTable 的编辑器名）
 
@@ -56,7 +56,7 @@ VTable 编辑器类型标识（注册到 VTable 的编辑器名）
 getValue(): Record<string, unknown>;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:222](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/key-value-editor.ts#L222)
+Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:222](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/key-value-editor.ts#L222)
 
 返回当前编辑的键值对象
 
@@ -76,7 +76,7 @@ Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:222](https://
 isEditorElement(el): boolean;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:233](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/key-value-editor.ts#L233)
+Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:233](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/key-value-editor.ts#L233)
 
 判断目标元素是否属于编辑器浮层
 
@@ -102,7 +102,7 @@ Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:233](https://
 onEnd(): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:227](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/key-value-editor.ts#L227)
+Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:227](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/key-value-editor.ts#L227)
 
 结束编辑：中止未决监听并清理浮层
 
@@ -122,7 +122,7 @@ Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:227](https://
 onStart(ctx): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/key-value-editor.ts#L58)
+Defined in: [rx-model/src/entity-table/editors/key-value-editor.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/key-value-editor.ts#L58)
 
 打开编辑器：构建键值对编辑浮层并按初始值 / Schema 填充行
 

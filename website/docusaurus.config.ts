@@ -122,7 +122,7 @@ const config: Config = {
           sidebarPath: './sidebars.ts',
           // 请更改为您的仓库
           // 删除此项可移除"编辑此页面"链接
-          editUrl: 'https://github.com/aiao-io/rx/tree/main/website/',
+          editUrl: 'https://github.com/aiao-io/aiao/tree/main/website/',
           editLocalizedFiles: true,
           showLastUpdateAuthor: true,
           showLastUpdateTime: true,
@@ -170,7 +170,7 @@ const config: Config = {
         { to: '/blog', label: '博客', position: 'left' },
         { type: 'localeDropdown', position: 'right' },
         {
-          href: 'https://github.com/aiao-io/rx',
+          href: 'https://github.com/aiao-io/aiao',
           position: 'right',
           className: 'header-github-link',
           'aria-label': 'GitHub repository'
@@ -199,9 +199,9 @@ const config: Config = {
         {
           title: '社区',
           items: [
-            { label: 'GitHub', href: 'https://github.com/aiao-io/rx' },
-            { label: '更新日志', href: 'https://github.com/aiao-io/rx/blob/main/CHANGELOG.md' },
-            { label: '贡献指南', href: 'https://github.com/aiao-io/rx/blob/main/CONTRIBUTING.md' }
+            { label: 'GitHub', href: 'https://github.com/aiao-io/aiao' },
+            { label: '更新日志', href: 'https://github.com/aiao-io/aiao/blob/main/CHANGELOG.md' },
+            { label: '贡献指南', href: 'https://github.com/aiao-io/aiao/blob/main/CONTRIBUTING.md' }
           ]
         }
       ],

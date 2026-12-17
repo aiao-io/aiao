@@ -4,7 +4,7 @@
 function get_storage_object_name(constraintName, metadata, tableSet): string;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/table-name-resolver.ts:156](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/table-name-resolver.ts#L156)
+Defined in: [rx-adapter-sqlite-core/src/table-name-resolver.ts:156](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/table-name-resolver.ts#L156)
 
 库级约束对象（条件唯一索引、区间排他约束）在给定表集里的对象名。
 

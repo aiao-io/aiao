@@ -8,7 +8,7 @@ sidebar_label: 'GraphEdgeProperties⟨TFilter⟩'
 type GraphEdgeProperties<TFilter> = 'properties' extends keyof TFilter ? EdgePropsOf<TFilter> : never;
 ```
 
-Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:110](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph-repository.interface.ts#L110)
+Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:110](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph-repository.interface.ts#L110)
 
 ## Type Parameters
 

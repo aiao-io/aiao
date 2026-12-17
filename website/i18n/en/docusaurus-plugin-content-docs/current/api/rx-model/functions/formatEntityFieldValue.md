@@ -4,7 +4,7 @@
 function formatEntityFieldValue(type, value, format?): string;
 ```
 
-Defined in: [rx-model/src/entity-value.utils.ts:256](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-value.utils.ts#L256)
+Defined in: [rx-model/src/entity-value.utils.ts:256](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-value.utils.ts#L256)
 
 将字段值格式化为展示用字符串
 

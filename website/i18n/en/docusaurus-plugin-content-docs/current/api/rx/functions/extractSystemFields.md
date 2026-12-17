@@ -4,7 +4,7 @@
 function extractSystemFields(metadata): EntityFieldConfig[];
 ```
 
-Defined in: [rx/src/entity/entity-field.utils.ts:154](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L154)
+Defined in: [rx/src/entity/entity-field.utils.ts:154](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L154)
 
 ## Parameters
 

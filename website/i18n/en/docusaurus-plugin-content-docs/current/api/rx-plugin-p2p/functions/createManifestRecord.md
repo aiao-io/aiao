@@ -4,7 +4,7 @@
 function createManifestRecord(manifest, options): P2PManifestRecord;
 ```
 
-Defined in: [rx-plugin-p2p/src/manifest.ts:112](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/manifest.ts#L112)
+Defined in: [rx-plugin-p2p/src/manifest.ts:112](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/manifest.ts#L112)
 
 由认证身份生成持有声明，调用方不能自报其它 holderId。
 

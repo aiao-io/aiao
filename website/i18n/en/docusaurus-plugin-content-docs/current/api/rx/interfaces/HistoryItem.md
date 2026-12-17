@@ -1,6 +1,6 @@
 # HistoryItem
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:281](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L281)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:281](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L281)
 
 历史记录项
 表示一个可撤销/重做的操作单元
@@ -13,7 +13,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:281](https://githu
 changeId: number;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:282](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L282)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:282](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L282)
 
 ---
 
@@ -23,7 +23,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:282](https://githu
 changes: AiaoRxChange[];
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:321](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L321)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:321](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L321)
 
 该历史项包含的所有变更
 
@@ -35,7 +35,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:321](https://githu
 count: number;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:326](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L326)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:326](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L326)
 
 变更数量
 
@@ -47,7 +47,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:326](https://githu
 createdAt: Date;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:331](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L331)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:331](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L331)
 
 最新变更的时间戳
 
@@ -59,7 +59,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:331](https://githu
 description: string;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:311](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L311)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:311](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L311)
 
 描述信息（用于 UI 展示）
 
@@ -78,7 +78,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:311](https://githu
 entity: string;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:297](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L297)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:297](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L297)
 
 实体名称
 
@@ -90,7 +90,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:297](https://githu
 fingerprint: string;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:287](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L287)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:287](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L287)
 
 唯一指纹，用于标识该历史项
 
@@ -102,7 +102,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:287](https://githu
 namespace: string;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:292](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L292)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:292](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L292)
 
 命名空间
 
@@ -114,7 +114,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:292](https://githu
 redoInvalidated: boolean;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:343](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L343)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:343](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L343)
 
 Redo 是否失效
 true 表示该历史项的 redo 操作已被废弃（任意一个 change 被废弃即为 true）
@@ -127,7 +127,7 @@ true 表示该历史项的 redo 操作已被废弃（任意一个 change 被废�
 reverted: boolean;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:337](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L337)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:337](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L337)
 
 是否已撤销
 true 表示该历史项已被撤销（任意一个 change 被撤销即为 true）
@@ -140,7 +140,7 @@ true 表示该历史项已被撤销（任意一个 change 被撤销即为 true�
 transactionId: `${string}-${string}-${string}-${string}-${string}` | null;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:316](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L316)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:316](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L316)
 
 事务ID
 
@@ -152,6 +152,6 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:316](https://githu
 type: 'INSERT' | 'UPDATE' | 'DELETE' | 'TRANSACTION';
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:302](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L302)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:302](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L302)
 
 操作类型

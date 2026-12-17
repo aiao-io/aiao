@@ -1,6 +1,6 @@
 # HttpEtagUnreadableReport
 
-Defined in: [rx-adapter-http/src/http.interface.ts:281](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L281)
+Defined in: [rx-adapter-http/src/http.interface.ts:281](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L281)
 
 「条件请求开着，却读不到 `ETag`」这一刻的**事实**（US-215）。
 
@@ -19,7 +19,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:281](https://github.com/aiao-
 entityName?: string;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:291](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L291)
+Defined in: [rx-adapter-http/src/http.interface.ts:291](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L291)
 
 实体名。
 
@@ -36,7 +36,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:291](https://github.com/aiao-
 message: string;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:303](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L303)
+Defined in: [rx-adapter-http/src/http.interface.ts:303](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L303)
 
 现成的说明文案：两种成因都点到，且不选边
 
@@ -48,7 +48,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:303](https://github.com/aiao-
 operation: string;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:283](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L283)
+Defined in: [rx-adapter-http/src/http.interface.ts:283](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L283)
 
 触发的操作名；参与条件缓存的只有 `fetchMetadata` / `findByIds` 两个
 
@@ -60,7 +60,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:283](https://github.com/aiao-
 responseType: HttpResponseType;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:301](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L301)
+Defined in: [rx-adapter-http/src/http.interface.ts:301](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L301)
 
 `Response.type` 原样透出，**不作判定**。
 
@@ -77,6 +77,6 @@ Defined in: [rx-adapter-http/src/http.interface.ts:301](https://github.com/aiao-
 url: string;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:293](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L293)
+Defined in: [rx-adapter-http/src/http.interface.ts:293](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L293)
 
 发出该请求的绝对 URL

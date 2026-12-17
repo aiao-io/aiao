@@ -4,7 +4,7 @@
 function parseEntityRecordValues(metadata, raw): Record<string, unknown>;
 ```
 
-Defined in: [rx/src/entity/entity-value.utils.ts:186](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-value.utils.ts#L186)
+Defined in: [rx/src/entity/entity-value.utils.ts:186](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-value.utils.ts#L186)
 
 按实体元数据把一整条原始记录解码成实体侧的运行时值。
 

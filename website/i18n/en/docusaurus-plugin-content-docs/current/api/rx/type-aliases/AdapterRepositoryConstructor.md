@@ -8,7 +8,7 @@ sidebar_label: 'AdapterRepositoryConstructor⟨Adapter, RT⟩'
 type AdapterRepositoryConstructor<Adapter, RT> = new (adapter, EntityType) => RT;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:135](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L135)
+Defined in: [rx/src/rx-adapter.ts:135](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L135)
 
 适配器仓储的构造器类型（由 `AiaoRxAdapterBase.repository()` 登记）
 

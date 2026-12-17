@@ -7,7 +7,7 @@ function rsaGenerateKey(modulusLength?): Promise<{
 }>;
 ```
 
-Defined in: [utils/src/crypto/rsaGenerateKey.ts:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/crypto/rsaGenerateKey.ts#L55)
+Defined in: [utils/src/crypto/rsaGenerateKey.ts:55](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/crypto/rsaGenerateKey.ts#L55)
 
 生成 RSA 密钥对
 

@@ -1,6 +1,6 @@
 # UnsupportedAiaoRxSystemVersionError
 
-Defined in: [rx/src/system/migration.ts:177](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L177)
+Defined in: [rx/src/system/migration.ts:177](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L177)
 
 库里存着的版本号高于本进程支持的版本
 
@@ -34,7 +34,7 @@ new UnsupportedAiaoRxSystemVersionError(
 ): UnsupportedAiaoRxSystemVersionError;
 ```
 
-Defined in: [rx/src/system/migration.ts:180](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L180)
+Defined in: [rx/src/system/migration.ts:180](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L180)
 
 #### Parameters
 
@@ -88,7 +88,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly name: "UnsupportedAiaoRxSystemVersionError" = 'UnsupportedAiaoRxSystemVersionError';
 ```
 
-Defined in: [rx/src/system/migration.ts:178](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L178)
+Defined in: [rx/src/system/migration.ts:178](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L178)
 
 #### Overrides
 

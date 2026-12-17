@@ -1,6 +1,6 @@
 # NetworkOfflineError
 
-Defined in: [rx/src/AiaoRxError.ts:256](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L256)
+Defined in: [rx/src/AiaoRxError.ts:256](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L256)
 
 网络离线错误 —— 启用 `offlineFallback` 但无本地缓存可用时抛出
 
@@ -16,7 +16,7 @@ Defined in: [rx/src/AiaoRxError.ts:256](https://github.com/aiao-io/rx/blob/da799
 new NetworkOfflineError(originalError): NetworkOfflineError;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:261](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L261)
+Defined in: [rx/src/AiaoRxError.ts:261](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L261)
 
 #### Parameters
 
@@ -54,7 +54,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: "RX_NETWORK_OFFLINE";
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:257](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L257)
+Defined in: [rx/src/AiaoRxError.ts:257](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L257)
 
 ---
 
@@ -92,7 +92,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly originalError: Error;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:259](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L259)
+Defined in: [rx/src/AiaoRxError.ts:259](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L259)
 
 ---
 

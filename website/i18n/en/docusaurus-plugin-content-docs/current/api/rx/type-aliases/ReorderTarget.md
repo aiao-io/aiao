@@ -8,7 +8,7 @@ sidebar_label: 'ReorderTarget⟨Id⟩'
 type ReorderTarget<Id> = ReorderBetween<Id> | ReorderToGroupEnd;
 ```
 
-Defined in: [rx/src/sortable/sortable.interface.ts:101](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable.interface.ts#L101)
+Defined in: [rx/src/sortable/sortable.interface.ts:101](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable.interface.ts#L101)
 
 重排目标位置
 

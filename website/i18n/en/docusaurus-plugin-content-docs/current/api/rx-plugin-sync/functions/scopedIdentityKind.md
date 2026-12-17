@@ -4,7 +4,7 @@
 function scopedIdentityKind(identity): ScopedIdentityKind;
 ```
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:270](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L270)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:270](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L270)
 
 身份的种类
 

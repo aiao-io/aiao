@@ -1,6 +1,6 @@
 # JsonEditor
 
-Defined in: [rx-model/src/entity-table/editors/json-editor.ts:15](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/json-editor.ts#L15)
+Defined in: [rx-model/src/entity-table/editors/json-editor.ts:15](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/json-editor.ts#L15)
 
 JSON / KeyValue 编辑器
 
@@ -35,7 +35,7 @@ new JsonEditor(): JsonEditor;
 readonly editorType: "json-editor" = 'json-editor';
 ```
 
-Defined in: [rx-model/src/entity-table/editors/json-editor.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/json-editor.ts#L26)
+Defined in: [rx-model/src/entity-table/editors/json-editor.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/json-editor.ts#L26)
 
 VTable 编辑器类型标识（注册到 VTable 的编辑器名）
 
@@ -47,7 +47,7 @@ VTable 编辑器类型标识（注册到 VTable 的编辑器名）
 getValue(): unknown;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/json-editor.ts:160](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/json-editor.ts#L160)
+Defined in: [rx-model/src/entity-table/editors/json-editor.ts:160](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/json-editor.ts#L160)
 
 返回当前编辑值
 
@@ -67,7 +67,7 @@ Defined in: [rx-model/src/entity-table/editors/json-editor.ts:160](https://githu
 isEditorElement(el): boolean;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/json-editor.ts:171](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/json-editor.ts#L171)
+Defined in: [rx-model/src/entity-table/editors/json-editor.ts:171](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/json-editor.ts#L171)
 
 判断目标元素是否属于编辑器浮层
 
@@ -93,7 +93,7 @@ Defined in: [rx-model/src/entity-table/editors/json-editor.ts:171](https://githu
 onEnd(): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/json-editor.ts:165](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/json-editor.ts#L165)
+Defined in: [rx-model/src/entity-table/editors/json-editor.ts:165](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/json-editor.ts#L165)
 
 结束编辑：清理浮层面板与事件监听
 
@@ -113,7 +113,7 @@ Defined in: [rx-model/src/entity-table/editors/json-editor.ts:165](https://githu
 onStart(ctx): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/json-editor.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/json-editor.ts#L29)
+Defined in: [rx-model/src/entity-table/editors/json-editor.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/json-editor.ts#L29)
 
 打开编辑器：构建浮层 textarea 面板并初始化原始值
 

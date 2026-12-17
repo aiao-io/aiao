@@ -19,7 +19,7 @@ type AiaoRxBackupErrorCode =
   | 'invalid_state';
 ```
 
-Defined in: [rx/src/backup/backup-error.ts:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-error.ts#L27)
+Defined in: [rx/src/backup/backup-error.ts:27](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-error.ts#L27)
 
 备份 / 恢复的稳定错误分类（US-217 公共契约）。
 

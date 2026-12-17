@@ -1,6 +1,6 @@
 # DevToolsPanelNegotiation
 
-Defined in: [rx-devtools/src/v2/negotiation-panel.ts:56](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L56)
+Defined in: [rx-devtools/src/v2/negotiation-panel.ts:56](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L56)
 
 panel 协商机。
 
@@ -12,7 +12,7 @@ panel 协商机。
 readonly downgraded: boolean;
 ```
 
-Defined in: [rx-devtools/src/v2/negotiation-panel.ts:62](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L62)
+Defined in: [rx-devtools/src/v2/negotiation-panel.ts:62](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L62)
 
 已进入 v1 facade 却又看到对端其实会说 v2——提示用户重连以升级。
 
@@ -24,7 +24,7 @@ Defined in: [rx-devtools/src/v2/negotiation-panel.ts:62](https://github.com/aiao
 readonly rejectedFrames: number;
 ```
 
-Defined in: [rx-devtools/src/v2/negotiation-panel.ts:68](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L68)
+Defined in: [rx-devtools/src/v2/negotiation-panel.ts:68](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L68)
 
 被状态机拒绝的帧数；「拒绝」是可数的，「沉默」不是。
 
@@ -36,7 +36,7 @@ Defined in: [rx-devtools/src/v2/negotiation-panel.ts:68](https://github.com/aiao
 readonly rejection: DevToolsErrorPayload | null;
 ```
 
-Defined in: [rx-devtools/src/v2/negotiation-panel.ts:66](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L66)
+Defined in: [rx-devtools/src/v2/negotiation-panel.ts:66](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L66)
 
 对端在协商期回报的错误，如 `protocol_unsupported`。
 
@@ -48,7 +48,7 @@ Defined in: [rx-devtools/src/v2/negotiation-panel.ts:66](https://github.com/aiao
 readonly sessionId: string | null;
 ```
 
-Defined in: [rx-devtools/src/v2/negotiation-panel.ts:60](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L60)
+Defined in: [rx-devtools/src/v2/negotiation-panel.ts:60](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L60)
 
 协商成功后的 session；其余状态为 `null`。
 
@@ -60,7 +60,7 @@ Defined in: [rx-devtools/src/v2/negotiation-panel.ts:60](https://github.com/aiao
 readonly stashedHandshake: AnyDevToolsMessage | null;
 ```
 
-Defined in: [rx-devtools/src/v2/negotiation-panel.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L64)
+Defined in: [rx-devtools/src/v2/negotiation-panel.ts:64](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L64)
 
 最近一次暂存的 legacy 握手；窗口内会被后到的握手替换。
 
@@ -72,7 +72,7 @@ Defined in: [rx-devtools/src/v2/negotiation-panel.ts:64](https://github.com/aiao
 readonly state: DevToolsPanelNegotiationState;
 ```
 
-Defined in: [rx-devtools/src/v2/negotiation-panel.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L58)
+Defined in: [rx-devtools/src/v2/negotiation-panel.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L58)
 
 当前状态。
 
@@ -84,7 +84,7 @@ Defined in: [rx-devtools/src/v2/negotiation-panel.ts:58](https://github.com/aiao
 dispose(): void;
 ```
 
-Defined in: [rx-devtools/src/v2/negotiation-panel.ts:82](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L82)
+Defined in: [rx-devtools/src/v2/negotiation-panel.ts:82](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L82)
 
 取消未决窗口并停止响应。
 
@@ -100,7 +100,7 @@ Defined in: [rx-devtools/src/v2/negotiation-panel.ts:82](https://github.com/aiao
 receive(frame): void;
 ```
 
-Defined in: [rx-devtools/src/v2/negotiation-panel.ts:80](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L80)
+Defined in: [rx-devtools/src/v2/negotiation-panel.ts:80](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L80)
 
 处理一帧入站消息。
 
@@ -122,7 +122,7 @@ Defined in: [rx-devtools/src/v2/negotiation-panel.ts:80](https://github.com/aiao
 start(): void;
 ```
 
-Defined in: [rx-devtools/src/v2/negotiation-panel.ts:74](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L74)
+Defined in: [rx-devtools/src/v2/negotiation-panel.ts:74](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/negotiation-panel.ts#L74)
 
 发出首个 `PROTOCOL_HELLO`。
 

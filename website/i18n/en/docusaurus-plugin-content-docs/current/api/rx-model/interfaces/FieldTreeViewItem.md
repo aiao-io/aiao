@@ -1,6 +1,6 @@
 # FieldTreeViewItem
 
-Defined in: [rx-model/src/query-builder/utils/field-tree.ts:408](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/field-tree.ts#L408)
+Defined in: [rx-model/src/query-builder/utils/field-tree.ts:408](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/field-tree.ts#L408)
 
 树选择器的渲染节点，区分字段路径相同的分支和存在性条件。
 
@@ -12,7 +12,7 @@ Defined in: [rx-model/src/query-builder/utils/field-tree.ts:408](https://github.
 readonly children?: FieldTreeViewItem[];
 ```
 
-Defined in: [rx-model/src/query-builder/utils/field-tree.ts:412](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/field-tree.ts#L412)
+Defined in: [rx-model/src/query-builder/utils/field-tree.ts:412](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/field-tree.ts#L412)
 
 ---
 
@@ -22,7 +22,7 @@ Defined in: [rx-model/src/query-builder/utils/field-tree.ts:412](https://github.
 readonly label: string;
 ```
 
-Defined in: [rx-model/src/query-builder/utils/field-tree.ts:410](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/field-tree.ts#L410)
+Defined in: [rx-model/src/query-builder/utils/field-tree.ts:410](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/field-tree.ts#L410)
 
 ---
 
@@ -32,7 +32,7 @@ Defined in: [rx-model/src/query-builder/utils/field-tree.ts:410](https://github.
 readonly node: FieldTreeNode;
 ```
 
-Defined in: [rx-model/src/query-builder/utils/field-tree.ts:411](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/field-tree.ts#L411)
+Defined in: [rx-model/src/query-builder/utils/field-tree.ts:411](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/field-tree.ts#L411)
 
 ---
 
@@ -42,4 +42,4 @@ Defined in: [rx-model/src/query-builder/utils/field-tree.ts:411](https://github.
 readonly value: string;
 ```
 
-Defined in: [rx-model/src/query-builder/utils/field-tree.ts:409](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/field-tree.ts#L409)
+Defined in: [rx-model/src/query-builder/utils/field-tree.ts:409](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/field-tree.ts#L409)

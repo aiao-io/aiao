@@ -1,6 +1,6 @@
 # TrustedCallsite
 
-Defined in: [rx/src/trusted-write/trusted-write-intent.ts:135](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-intent.ts#L135)
+Defined in: [rx/src/trusted-write/trusted-write-intent.ts:135](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-intent.ts#L135)
 
 登记表的一行
 
@@ -28,7 +28,7 @@ readonly entrance:
   | "notify_external_update";
 ```
 
-Defined in: [rx/src/trusted-write/trusted-write-intent.ts:157](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-intent.ts#L157)
+Defined in: [rx/src/trusted-write/trusted-write-intent.ts:157](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-intent.ts#L157)
 
 该意图在写入口语义矩阵里的行
 
@@ -40,7 +40,7 @@ Defined in: [rx/src/trusted-write/trusted-write-intent.ts:157](https://github.co
 readonly file: string;
 ```
 
-Defined in: [rx/src/trusted-write/trusted-write-intent.ts:145](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-intent.ts#L145)
+Defined in: [rx/src/trusted-write/trusted-write-intent.ts:145](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-intent.ts#L145)
 
 文件**基名**，不带目录也不带包名
 
@@ -59,7 +59,7 @@ Defined in: [rx/src/trusted-write/trusted-write-intent.ts:145](https://github.co
 readonly intent: TrustedWriteIntent;
 ```
 
-Defined in: [rx/src/trusted-write/trusted-write-intent.ts:154](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-intent.ts#L154)
+Defined in: [rx/src/trusted-write/trusted-write-intent.ts:154](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-intent.ts#L154)
 
 调用点自报的意图
 
@@ -71,7 +71,7 @@ Defined in: [rx/src/trusted-write/trusted-write-intent.ts:154](https://github.co
 readonly symbol: string;
 ```
 
-Defined in: [rx/src/trusted-write/trusted-write-intent.ts:148](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-intent.ts#L148)
+Defined in: [rx/src/trusted-write/trusted-write-intent.ts:148](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-intent.ts#L148)
 
 实际发起该次批量重写的最内层具名函数
 
@@ -83,7 +83,7 @@ Defined in: [rx/src/trusted-write/trusted-write-intent.ts:148](https://github.co
 readonly verifiedAtLine: number;
 ```
 
-Defined in: [rx/src/trusted-write/trusted-write-intent.ts:160](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-intent.ts#L160)
+Defined in: [rx/src/trusted-write/trusted-write-intent.ts:160](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-intent.ts#L160)
 
 本次核对时的行号；**仅供存档**，不参与登记键
 
@@ -95,6 +95,6 @@ Defined in: [rx/src/trusted-write/trusted-write-intent.ts:160](https://github.co
 readonly writePrimitive: TrustedWritePrimitive;
 ```
 
-Defined in: [rx/src/trusted-write/trusted-write-intent.ts:151](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-intent.ts#L151)
+Defined in: [rx/src/trusted-write/trusted-write-intent.ts:151](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-intent.ts#L151)
 
 这一行调的是哪个写原语

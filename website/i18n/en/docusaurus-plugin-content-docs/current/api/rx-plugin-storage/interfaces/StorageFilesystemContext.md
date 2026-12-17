@@ -1,6 +1,6 @@
 # StorageFilesystemContext
 
-Defined in: [rx-plugin-storage/src/filesystem/storage-filesystem.ts:155](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/filesystem/storage-filesystem.ts#L155)
+Defined in: [rx-plugin-storage/src/filesystem/storage-filesystem.ts:155](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/filesystem/storage-filesystem.ts#L155)
 
 创建后端实例时可见的宿主信息。
 
@@ -17,7 +17,7 @@ Defined in: [rx-plugin-storage/src/filesystem/storage-filesystem.ts:155](https:/
 readonly localAdapterName: string | undefined;
 ```
 
-Defined in: [rx-plugin-storage/src/filesystem/storage-filesystem.ts:163](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/filesystem/storage-filesystem.ts#L163)
+Defined in: [rx-plugin-storage/src/filesystem/storage-filesystem.ts:163](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/filesystem/storage-filesystem.ts#L163)
 
 `sync.local` 配置的适配器名；未配置本地适配器时为 `undefined`。
 

@@ -1,6 +1,6 @@
 # RepositoryGeneratorBase
 
-Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:95](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L95)
+Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:95](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L95)
 
 基础 Repository 生成器（抽象基类）
 提供通用工具方法，子类继承后生成各自的 Repository 属性和方法
@@ -33,7 +33,7 @@ new RepositoryGeneratorBase(): RepositoryGeneratorBase;
 readonly abstractEntityMetadata?: ReadonlyMap<string, EntityMetadataOptions[]>;
 ```
 
-Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:102](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L102)
+Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:102](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L102)
 
 本生成器负责的抽象实体基类元数据，键为基类名，值按「自身 → 祖先」顺序排列。
 
@@ -60,7 +60,7 @@ CLI 的静态求值取不到它的值；而基类元数据又必须在分析实�
 readonly entityBaseModuleSpecifier?: string;
 ```
 
-Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:99](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L99)
+Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:99](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L99)
 
 实体运行时基类的来源模块；未设置时使用 @aiao/rx。
 
@@ -76,7 +76,7 @@ Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:99](h
 abstract readonly name: string;
 ```
 
-Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:96](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L96)
+Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:96](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L96)
 
 Generator 名称
 必须与 EntityMetadata.repository 字段匹配
@@ -99,7 +99,7 @@ Generator 名称
 protected addInstanceMethod(context, config): void;
 ```
 
-Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:234](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L234)
+Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:234](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L234)
 
 共享工具：添加实例方法
 
@@ -125,7 +125,7 @@ Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:234](
 protected addInstanceProperty(context, config): void;
 ```
 
-Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:252](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L252)
+Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:252](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L252)
 
 共享工具：添加实例函数属性
 
@@ -151,7 +151,7 @@ Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:252](
 protected addStaticMethod(context, config): void;
 ```
 
-Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:153](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L153)
+Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:153](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L153)
 
 共享工具：添加静态查询方法
 
@@ -187,7 +187,7 @@ Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:153](
 protected addTypeImport(context, name): void;
 ```
 
-Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:141](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L141)
+Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:141](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L141)
 
 登记一个类型导入，按本生成器的 [entityBaseModuleSpecifier](#entitybasemodulespecifier) 分流。
 
@@ -215,7 +215,7 @@ Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:141](
 generate(context): void;
 ```
 
-Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:104](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L104)
+Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:104](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L104)
 
 生成 Repository 特有的属性和方法
 
@@ -241,7 +241,7 @@ Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:104](
 abstract protected generateMethods(context): void;
 ```
 
-Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:132](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L132)
+Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:132](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L132)
 
 子类实现：生成具体的 Repository 方法
 
@@ -263,7 +263,7 @@ Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:132](
 protected generateProperties(context): void;
 ```
 
-Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:125](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L125)
+Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:125](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L125)
 
 生成器钩子：生成特定的 Repository 属性
 子类可选择性覆盖此方法，生成特定的计算属性、索引等
@@ -299,7 +299,7 @@ protected generateProperties(context: GeneratorContext): void {
 protected getIdType(metadata): IdType;
 ```
 
-Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:270](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L270)
+Defined in: [rx-client-generator/src/generators/RepositoryGeneratorBase.ts:270](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/RepositoryGeneratorBase.ts#L270)
 
 共享工具:获取 ID 类型
 

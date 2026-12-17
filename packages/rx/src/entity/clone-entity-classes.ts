@@ -4,7 +4,7 @@
  * @remarks
  * 同一个页面里开第二个实例（只读检出位的快照库、失败现场的导入库）和适配器的集成套件
  * 并发开几个隔离实例，都撞同一件事——实体类是**模块级单例**：
- * {@link https://github.com/aiao-io/rx | `EntityManager`} 注册时会往类与
+ * {@link https://github.com/aiao-io/aiao | `EntityManager`} 注册时会往类与
  * `类.prototype` 上写实例相关的槽位，第二个实例注册同一个类就会撞上第一个实例留下的那份。
  * 克隆给每个实例一份**独立的构造器对象**，于是那些写各自落在各自的克隆体上。
  *

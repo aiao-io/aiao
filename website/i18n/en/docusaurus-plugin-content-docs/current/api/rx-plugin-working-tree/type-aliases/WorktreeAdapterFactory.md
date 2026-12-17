@@ -4,7 +4,7 @@
 type WorktreeAdapterFactory = AdapterFactory;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree-options.ts:17](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree-options.ts#L17)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree-options.ts:17](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree-options.ts#L17)
 
 给快照实例造本地适配器：形状与 `rx.adapter()` 的工厂相同。
 

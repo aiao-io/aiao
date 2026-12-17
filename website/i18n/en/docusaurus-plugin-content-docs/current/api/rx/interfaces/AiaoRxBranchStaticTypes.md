@@ -1,6 +1,6 @@
 # AiaoRxBranchStaticTypes
 
-Defined in: [rx/src/system/types.ts:727](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L727)
+Defined in: [rx/src/system/types.ts:727](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L727)
 
 静态类型
 
@@ -12,7 +12,7 @@ Defined in: [rx/src/system/types.ts:727](https://github.com/aiao-io/rx/blob/da79
 countOptions: CountOptions<typeof AiaoRxBranch, AiaoRxBranchRuleGroup>;
 ```
 
-Defined in: [rx/src/system/types.ts:759](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L759)
+Defined in: [rx/src/system/types.ts:759](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L759)
 
 查询选项
 
@@ -24,7 +24,7 @@ Defined in: [rx/src/system/types.ts:759](https://github.com/aiao-io/rx/blob/da79
 entity: AiaoRxBranch;
 ```
 
-Defined in: [rx/src/system/types.ts:763](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L763)
+Defined in: [rx/src/system/types.ts:763](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L763)
 
 查询的实体
 
@@ -36,7 +36,7 @@ Defined in: [rx/src/system/types.ts:763](https://github.com/aiao-io/rx/blob/da79
 findAllOptions: FindAllOptions<typeof AiaoRxBranch, AiaoRxBranchRuleGroup, AiaoRxBranchOrderByField>;
 ```
 
-Defined in: [rx/src/system/types.ts:751](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L751)
+Defined in: [rx/src/system/types.ts:751](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L751)
 
 查询选项
 
@@ -48,7 +48,7 @@ Defined in: [rx/src/system/types.ts:751](https://github.com/aiao-io/rx/blob/da79
 findByCursorOptions: FindByCursorOptions<typeof AiaoRxBranch, AiaoRxBranchRuleGroup, AiaoRxBranchOrderByField>;
 ```
 
-Defined in: [rx/src/system/types.ts:755](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L755)
+Defined in: [rx/src/system/types.ts:755](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L755)
 
 查询选项
 
@@ -60,7 +60,7 @@ Defined in: [rx/src/system/types.ts:755](https://github.com/aiao-io/rx/blob/da79
 findOneOptions: FindOneOptions<typeof AiaoRxBranch, AiaoRxBranchRuleGroup, AiaoRxBranchOrderByField>;
 ```
 
-Defined in: [rx/src/system/types.ts:747](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L747)
+Defined in: [rx/src/system/types.ts:747](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L747)
 
 查询选项
 
@@ -72,7 +72,7 @@ Defined in: [rx/src/system/types.ts:747](https://github.com/aiao-io/rx/blob/da79
 findOneOrFailOptions: FindOneOrFailOptions<typeof AiaoRxBranch, AiaoRxBranchRuleGroup, AiaoRxBranchOrderByField>;
 ```
 
-Defined in: [rx/src/system/types.ts:739](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L739)
+Defined in: [rx/src/system/types.ts:739](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L739)
 
 查询选项
 
@@ -84,7 +84,7 @@ Defined in: [rx/src/system/types.ts:739](https://github.com/aiao-io/rx/blob/da79
 findOptions: FindOptions<typeof AiaoRxBranch, AiaoRxBranchRuleGroup, AiaoRxBranchOrderByField>;
 ```
 
-Defined in: [rx/src/system/types.ts:743](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L743)
+Defined in: [rx/src/system/types.ts:743](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L743)
 
 查询选项
 
@@ -96,7 +96,7 @@ Defined in: [rx/src/system/types.ts:743](https://github.com/aiao-io/rx/blob/da79
 getOptions: string;
 ```
 
-Defined in: [rx/src/system/types.ts:735](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L735)
+Defined in: [rx/src/system/types.ts:735](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L735)
 
 查询选项
 
@@ -108,6 +108,6 @@ Defined in: [rx/src/system/types.ts:735](https://github.com/aiao-io/rx/blob/da79
 idType: string;
 ```
 
-Defined in: [rx/src/system/types.ts:731](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L731)
+Defined in: [rx/src/system/types.ts:731](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L731)
 
 id 类型

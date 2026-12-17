@@ -4,7 +4,7 @@
 function count_sql(adapter, metadata, options): GenerateSqlResult;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/query/count\_sql.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query/count_sql.ts#L33)
+Defined in: [rx-adapter-sqlite-core/src/query/count\_sql.ts:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query/count_sql.ts#L33)
 
 生成 count 查询
 

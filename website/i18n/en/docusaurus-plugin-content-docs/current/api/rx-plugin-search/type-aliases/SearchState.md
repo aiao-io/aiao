@@ -4,7 +4,7 @@
 type SearchState = 'idle' | 'loading' | 'success' | 'empty' | 'error';
 ```
 
-Defined in: [rx-plugin-search/src/types.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L53)
+Defined in: [rx-plugin-search/src/types.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L53)
 
 `SearchHandle` 状态机五态。
 

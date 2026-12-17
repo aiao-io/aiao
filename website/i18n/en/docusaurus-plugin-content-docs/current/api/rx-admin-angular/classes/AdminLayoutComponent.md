@@ -1,6 +1,6 @@
 # AdminLayoutComponent
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L81)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L81)
 
 后台外壳布局：侧栏 / 顶栏 / 页签栏 / 内容区 / 页脚 / 状态栏，外加偏好抽屉、命令面板、锁屏与水印。
 布局模式、尺寸、显隐全部由外壳偏好驱动；路由库无关，应用只需传入当前地址并在 `navigate` 回调里跳转。
@@ -36,7 +36,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:81](https://g
 new AdminLayoutComponent(): AdminLayoutComponent;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:135](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L135)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:135](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L135)
 
 #### Returns
 
@@ -50,7 +50,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:135](https://
 protected readonly alwaysToggleSidebar: Signal<boolean>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:102](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L102)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:102](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L102)
 
 侧栏底部被扩展位替换后，折叠开关移到顶栏。
 
@@ -64,7 +64,7 @@ readonly headerWidget: InputSignal<
   | undefined>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:115](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L115)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:115](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L115)
 
 渲染应用登记的自定义顶栏部件（`AdminShellOptions.widgets`）的模板，上下文是部件键；位置与显隐由偏好里的顺序决定。
 
@@ -78,7 +78,7 @@ readonly hiddenHeaderWidgets: InputSignal<
   | undefined>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:112](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L112)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:112](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L112)
 
 已移到其他区域的顶栏部件。
 
@@ -90,7 +90,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:112](https://
 protected readonly layout: Signal<LayoutState>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:89](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L89)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:89](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L89)
 
 ---
 
@@ -100,7 +100,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:89](https://g
 readonly menu: InputSignal<readonly MenuNode<LucideIconInput>[]>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:106](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L106)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:106](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L106)
 
 导航菜单。须是稳定引用（`computed` / 字段），每次变更检测都新建数组会反复触发外壳更新。
 
@@ -112,7 +112,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:106](https://
 readonly menuExtra: InputSignal<MenuExtraTemplate | undefined>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:133](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L133)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:133](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L133)
 
 菜单项右侧附加内容的模板，上下文是菜单节点。
 
@@ -124,7 +124,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:133](https://
 readonly menuToggle: InputSignal<boolean | undefined>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:124](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L124)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:124](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L124)
 
 显式控制顶栏菜单开关的显示，缺省按「提供了 sidebarEnd」推导；移动端始终显示。
 
@@ -136,7 +136,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:124](https://
 protected readonly mobile: Signal<boolean>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:92](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L92)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:92](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L92)
 
 ---
 
@@ -146,7 +146,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:92](https://g
 readonly navigating: InputSignal<boolean>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:130](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L130)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:130](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L130)
 
 导航进行中（懒加载路由、loader），驱动顶部进度条与加载遮罩。
 
@@ -160,7 +160,7 @@ readonly navigationMenu: InputSignal<
   | undefined>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:109](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L109)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:109](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L109)
 
 可见导航树，缺省使用完整菜单。完整菜单仍用于页签标题与命令面板。
 
@@ -172,7 +172,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:109](https://
 protected readonly pageTemplate: Signal<AdminPageDirective | undefined>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:103](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L103)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:103](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L103)
 
 ---
 
@@ -182,7 +182,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:103](https://
 protected readonly pageTitle: Signal<string>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:95](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L95)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:95](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L95)
 
 品牌名可能按宿主目录翻译（`brand.titleKey`），读文案修订号使语言切换后重新计算。
 
@@ -194,7 +194,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:95](https://g
 protected readonly prefs: Signal<AdminPreferences>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:91](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L91)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:91](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L91)
 
 ---
 
@@ -204,7 +204,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:91](https://g
 protected readonly refreshKey: Signal<number>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L100)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L100)
 
 刷新计数：变化时重建页面容器与 `*rxAdminPage` 模板实例。
 
@@ -216,7 +216,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:100](https://
 readonly sidebarEnd: InputSignal<TemplateRef<unknown> | undefined>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:121](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L121)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:121](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L121)
 
 侧栏底部的内容模板；传入后，折叠开关移到顶栏。
 
@@ -228,7 +228,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:121](https://
 readonly sidebarStart: InputSignal<TemplateRef<unknown> | undefined>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:118](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L118)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:118](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L118)
 
 侧栏菜单上方的内容模板，替代品牌区。
 
@@ -240,7 +240,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:118](https://
 protected readonly t: (key, params?) => string;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:88](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L88)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:88](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L88)
 
 翻译外壳文案。
 
@@ -263,7 +263,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:88](https://g
 protected readonly textRevision: Signal<number>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L93)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L93)
 
 ---
 
@@ -273,7 +273,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:93](https://g
 protected readonly ui: Signal<ShellUiState>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L90)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L90)
 
 ---
 
@@ -283,7 +283,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:90](https://g
 readonly url: InputSignal<string>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:127](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L127)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:127](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L127)
 
 当前路由地址（路径 + 查询串），路由变化时外壳据此同步页签、标题与面包屑。
 
@@ -295,7 +295,7 @@ Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:127](https://
 protected skipToContent(event): void;
 ```
 
-Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:153](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L153)
+Defined in: [rx-admin-angular/src/layout/admin-layout.component.ts:153](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/admin-layout.component.ts#L153)
 
 跳到主要内容：聚焦内容区而不是跟随 `href="#layout-content"` 导航——
 Angular 应用的 `<base href>` 会把纯锚点链接解析成「根路径 + 锚点」，造成整页跳转。

@@ -1,6 +1,6 @@
 # EntityDataPayload
 
-Defined in: [rx-devtools/src/types.ts:344](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L344)
+Defined in: [rx-devtools/src/types.ts:344](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L344)
 
 实体查询结果载荷。
 
@@ -12,7 +12,7 @@ Defined in: [rx-devtools/src/types.ts:344](https://github.com/aiao-io/rx/blob/da
 _meta?: object;
 ```
 
-Defined in: [rx-devtools/src/types.ts:354](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L354)
+Defined in: [rx-devtools/src/types.ts:354](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L354)
 
 附加诊断信息，仅在有内容时出现。
 
@@ -47,7 +47,7 @@ errorCode?:
 data: unknown[];
 ```
 
-Defined in: [rx-devtools/src/types.ts:352](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L352)
+Defined in: [rx-devtools/src/types.ts:352](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L352)
 
 已序列化且已遮罩的文档列表；失败时为空数组。
 
@@ -59,7 +59,7 @@ Defined in: [rx-devtools/src/types.ts:352](https://github.com/aiao-io/rx/blob/da
 entityName: string;
 ```
 
-Defined in: [rx-devtools/src/types.ts:346](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L346)
+Defined in: [rx-devtools/src/types.ts:346](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L346)
 
 回显请求的实体名，便于面板把响应对回请求。
 
@@ -71,7 +71,7 @@ Defined in: [rx-devtools/src/types.ts:346](https://github.com/aiao-io/rx/blob/da
 error: string | null;
 ```
 
-Defined in: [rx-devtools/src/types.ts:350](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L350)
+Defined in: [rx-devtools/src/types.ts:350](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L350)
 
 查询失败时的可读描述；成功为 `null`。
 
@@ -83,6 +83,6 @@ Defined in: [rx-devtools/src/types.ts:350](https://github.com/aiao-io/rx/blob/da
 namespace?: string;
 ```
 
-Defined in: [rx-devtools/src/types.ts:348](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L348)
+Defined in: [rx-devtools/src/types.ts:348](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L348)
 
 回显请求中的 namespace；旧客户端未传时省略。

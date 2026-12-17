@@ -4,7 +4,7 @@
 const aiaoRxPluginWorkspace: (db, options?) => AiaoRxPluginWorkspace;
 ```
 
-Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:1154](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L1154)
+Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:1154](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L1154)
 
 安装或取得已安装的 workspace 插件。
 

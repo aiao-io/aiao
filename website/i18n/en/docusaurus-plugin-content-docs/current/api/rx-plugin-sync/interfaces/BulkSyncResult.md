@@ -1,6 +1,6 @@
 # BulkSyncResult
 
-Defined in: [rx-plugin-sync/src/bulk-sync.ts:82](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bulk-sync.ts#L82)
+Defined in: [rx-plugin-sync/src/bulk-sync.ts:82](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bulk-sync.ts#L82)
 
 批量同步结果
 
@@ -12,7 +12,7 @@ Defined in: [rx-plugin-sync/src/bulk-sync.ts:82](https://github.com/aiao-io/rx/b
 durationMs: number;
 ```
 
-Defined in: [rx-plugin-sync/src/bulk-sync.ts:110](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bulk-sync.ts#L110)
+Defined in: [rx-plugin-sync/src/bulk-sync.ts:110](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bulk-sync.ts#L110)
 
 总耗时（毫秒）
 
@@ -24,7 +24,7 @@ Defined in: [rx-plugin-sync/src/bulk-sync.ts:110](https://github.com/aiao-io/rx/
 failed: number;
 ```
 
-Defined in: [rx-plugin-sync/src/bulk-sync.ts:91](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bulk-sync.ts#L91)
+Defined in: [rx-plugin-sync/src/bulk-sync.ts:91](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bulk-sync.ts#L91)
 
 失败的仓库数量
 
@@ -36,7 +36,7 @@ Defined in: [rx-plugin-sync/src/bulk-sync.ts:91](https://github.com/aiao-io/rx/b
 results: object[];
 ```
 
-Defined in: [rx-plugin-sync/src/bulk-sync.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bulk-sync.ts#L100)
+Defined in: [rx-plugin-sync/src/bulk-sync.ts:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bulk-sync.ts#L100)
 
 每个仓库的详细结果
 
@@ -77,6 +77,6 @@ success: boolean;
 succeeded: number;
 ```
 
-Defined in: [rx-plugin-sync/src/bulk-sync.ts:86](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bulk-sync.ts#L86)
+Defined in: [rx-plugin-sync/src/bulk-sync.ts:86](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/bulk-sync.ts#L86)
 
 成功的仓库数量

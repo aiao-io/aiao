@@ -4,7 +4,7 @@
 
 ### ⚠️ Breaking Changes
 
-- **包改名:** `@aiao/rxdb` 与对应的 `@aiao/rxdb-*` 发布包迁到 `@aiao/rx` 前缀（`@aiao/rx`、`@aiao/rx-{angular,react,vue}`、`@aiao/rx-adapter-*`、`@aiao/rx-plugin-*`、`@aiao/rx-{model,admin,i18n}*`、`@aiao/rx-{client-generator,devtools,taro,test}`），按[包改名迁移指南](https://rx.aiao.io/docs/migration/package-rename)更新依赖、导入与子路径。仓库内私有项目同步改名：Admin 模板 `@aiao/rx-admin-template-*`、DevTools 扩展 `rx-devtools-extension`、模块 `@modules/rx-devtools-panel`。文档站迁到 `rx.aiao.io`（旧域名 301），仓库迁到 `aiao-io/rx`。
+- **包改名:** `@aiao/rxdb` 与对应的 `@aiao/rxdb-*` 发布包迁到 `@aiao/rx` 前缀（`@aiao/rx`、`@aiao/rx-{angular,react,vue}`、`@aiao/rx-adapter-*`、`@aiao/rx-plugin-*`、`@aiao/rx-{model,admin,i18n}*`、`@aiao/rx-{client-generator,devtools,taro,test}`），按[包改名迁移指南](https://rx.aiao.io/docs/migration/package-rename)更新依赖、导入与子路径。仓库内私有项目同步改名：Admin 模板 `@aiao/rx-admin-template-*`、DevTools 扩展 `rx-devtools-extension`、模块 `@modules/rx-devtools-panel`。文档站迁到 `rx.aiao.io`（旧域名 301），仓库迁到 `aiao-io/aiao`。
 - **rx（公开标识符）:** 公开 API 的类名、函数名、类型名与导出名里的 `RxDB` 改为 `AiaoRx`（小驼峰 `aiaoRx`），如 `RxDB` → `AiaoRx`、`provideRxDB` → `provideAiaoRx`、`useRxDB` → `useAiaoRx`、`RxDBAdapterPGlite` → `AiaoRxAdapterPGlite`、`rxDBPluginSync` → `aiaoRxPluginSync`、`RxDBUniqueViolationError` → `AiaoRxUniqueViolationError`；实例属性 `rxdb` 改为 `rx`（如 `adapter.rx`），全大写常量 `RXDB_*` 改为 `RX_*`，`handle_rxdb_change` 改为 `handle_rx_change`，Angular 选择器、`data-testid` 与 CSS 类的 `rxdb` 前缀改为 `rx`。签名与行为不变。→ [package-rename「公开标识符改名」](https://rx.aiao.io/docs/migration/package-rename)
 - **rx / rx-adapter-\*（落盘标识符）:** 系统表结构从 9 升到 10：系统表与物理名（`rxdb_*` → `rx_*`，SQLite `rxdb$rxdb_*` → `rx$rx_*`，PGlite schema `rxdb` → `rx`）、系统实体名（`'RxDBChange'` → `'AiaoRxChange'` 等）、迁移表行名前缀（`__rxdb_system_schema__:` → `__rx_system_schema__:` 等）、密钥环表、恢复标记、桌面数据目录与临时文件后缀（`rxdb-data` → `rx-data`、`.rxdb-tmp` → `.rx-tmp` 等）、Tauri 命令 `rxdb_desktop_request` 一并改名。本地库在新版本第一次 `connect()` 时按目录探测自动升级（停在 7、8、9 的库同一条路径，单事务、失败整体回滚），桌面宿主在打开库之前改目录名，新旧并存时拒绝启动、交人工核对。升级会在旧名迁移表里留一张只含 `__rxdb_system_schema__:10` 的墓碑：**0.0.29（系统 schema 9）及更早的客户端打开升级后的库会被拒绝**（`UnsupportedRxDBSystemVersionError`），同一个库的所有客户端须一起升级，没有降级路径。Tauri 的 `DesktopHost::new` 改为返回 `Result`。变更行前缀 `__rxdb_change_id__:`、值信封键 `$rxdbChangeValue`、哈希域 `rxdb.commit.*` / `rxdb.working-tree.*`、多对多连接行 id 前缀 `rxdb-junction:v1:`、备份魔数 `RXDBBAK` 刻意不改。→ [persisted-identifiers](https://rx.aiao.io/docs/migration/persisted-identifiers)
 - **rx（备份）:** 新备份写 `format: 'rx-backup'` 与版本段键 `rx`，0.0.29 及更早的客户端读不了；旧归档（`rxdb-backup` / `rxdb`，系统 schema 7 起）照常能恢复，恢复后首次打开自动升级。要保留回退到 0.0.29 的退路，升级前先用旧版本导出一份。→ [persisted-identifiers](https://rx.aiao.io/docs/migration/persisted-identifiers)
@@ -263,13 +263,13 @@
 
 相对 0.0.25 共七组破坏性变更，均附迁移指南：
 
-- **rx / rx-adapter-sqlite-core:** 删除跨 realm writer lease。`@aiao/rx` 移除 16 个导出（`RxDBWriterLeaseError` 等常量、函数、类型），`@aiao/rx-adapter-sqlite-core/testing` 移除 `rowsAffectedConformanceSuite`，`RxDBAdapterLocalBase.startWriterLease()` 移除。PGlite 遗留的 `rxdb.rxdb_upgrade_guard` / `rxdb.rxdb_writer_lease` 表可保留。→ [writer-lease-removal](https://rxdb.aiao.io/docs/migration/writer-lease-removal) ([#10](https://github.com/aiao-io/rxdb/pull/10))
-- **rx:** 删除孤立类型 `RemoteSyncOptions`；冲突解决改用 `PullOptions.conflictResolver` / `PullRepositoryOptions.conflictResolver`。→ [remote-sync-options](https://rxdb.aiao.io/docs/migration/remote-sync-options) ([#52](https://github.com/aiao-io/rxdb/pull/52))
-- **rx:** 历史、同步、QueryCache 子系统外移到 `@aiao/rx-plugin-history` / `@aiao/rx-plugin-sync` / `@aiao/rx-plugin-querycache`，核心包 13 个导出随之迁出；`QueryCacheRepository` 更名为 `QueryCacheEngine`。→ [history-sync-plugins](https://rxdb.aiao.io/docs/migration/history-sync-plugins)、[querycache-plugin](https://rxdb.aiao.io/docs/migration/querycache-plugin) ([#61](https://github.com/aiao-io/rxdb/pull/61))
-- **rxdb-adapter-desktop:** 拆分为 `@aiao/rx-adapter-electron` 与 `@aiao/rx-adapter-tauri`，import 路径与适配器注册名随之变更，数据文件与线协议不变；旧包 `@aiao/rxdb-adapter-desktop` 停在 0.0.25，不标记 deprecated。→ [desktop-split](https://rxdb.aiao.io/docs/migration/desktop-split) ([#29](https://github.com/aiao-io/rxdb/pull/29))
-- **rx:** 插件拆卸改为宿主下发 `LifecycleScope` + 逆序释放，第三方插件的 `install()` 需接收作用域；内置插件已迁移。→ [plugin-scope](https://rxdb.aiao.io/docs/migration/plugin-scope) ([#34](https://github.com/aiao-io/rxdb/pull/34))
-- **rx-adapter-supabase:** 连不上远端（`status === 0`）时改抛 core 的 `NetworkOfflineError`（原为 `SupabaseDataError`），QueryCache 的 `offlineFallback` 由此生效；401/403/409/5xx 仍为 `SupabaseDataError`。→ [supabase-network-errors](https://rxdb.aiao.io/docs/migration/supabase-network-errors) ([#39](https://github.com/aiao-io/rxdb/pull/39))
-- **rx-client-generator:** 实体元数据 `default` 的生成改为按运行时类型分派，不再先做 `JSON.stringify` / `JSON.parse` 往返。bigint、`Uint8Array`、`Date` 现在原样还原；函数默认值（`() => uuid()` 等）此前会被**静默丢弃**，现在生成期抛 `unsupportedDefaultFactory`；`NaN` / `Infinity`、非法 `Date`、循环引用、`Map` 等无法确定性还原的值抛 `unsupportedDefaultValue`。继承 `EntityBase` 的实体不受影响。→ [generator-default](https://rxdb.aiao.io/docs/migration/generator-default)（补录：0.0.26 发布时漏报）([#39](https://github.com/aiao-io/rxdb/pull/39))
+- **rx / rx-adapter-sqlite-core:** 删除跨 realm writer lease。`@aiao/rx` 移除 16 个导出（`RxDBWriterLeaseError` 等常量、函数、类型），`@aiao/rx-adapter-sqlite-core/testing` 移除 `rowsAffectedConformanceSuite`，`RxDBAdapterLocalBase.startWriterLease()` 移除。PGlite 遗留的 `rxdb.rxdb_upgrade_guard` / `rxdb.rxdb_writer_lease` 表可保留。→ [writer-lease-removal](https://rxdb.aiao.io/docs/migration/writer-lease-removal) ([#10](https://github.com/aiao-io/aiao/pull/10))
+- **rx:** 删除孤立类型 `RemoteSyncOptions`；冲突解决改用 `PullOptions.conflictResolver` / `PullRepositoryOptions.conflictResolver`。→ [remote-sync-options](https://rxdb.aiao.io/docs/migration/remote-sync-options) ([#52](https://github.com/aiao-io/aiao/pull/52))
+- **rx:** 历史、同步、QueryCache 子系统外移到 `@aiao/rx-plugin-history` / `@aiao/rx-plugin-sync` / `@aiao/rx-plugin-querycache`，核心包 13 个导出随之迁出；`QueryCacheRepository` 更名为 `QueryCacheEngine`。→ [history-sync-plugins](https://rxdb.aiao.io/docs/migration/history-sync-plugins)、[querycache-plugin](https://rxdb.aiao.io/docs/migration/querycache-plugin) ([#61](https://github.com/aiao-io/aiao/pull/61))
+- **rxdb-adapter-desktop:** 拆分为 `@aiao/rx-adapter-electron` 与 `@aiao/rx-adapter-tauri`，import 路径与适配器注册名随之变更，数据文件与线协议不变；旧包 `@aiao/rxdb-adapter-desktop` 停在 0.0.25，不标记 deprecated。→ [desktop-split](https://rxdb.aiao.io/docs/migration/desktop-split) ([#29](https://github.com/aiao-io/aiao/pull/29))
+- **rx:** 插件拆卸改为宿主下发 `LifecycleScope` + 逆序释放，第三方插件的 `install()` 需接收作用域；内置插件已迁移。→ [plugin-scope](https://rxdb.aiao.io/docs/migration/plugin-scope) ([#34](https://github.com/aiao-io/aiao/pull/34))
+- **rx-adapter-supabase:** 连不上远端（`status === 0`）时改抛 core 的 `NetworkOfflineError`（原为 `SupabaseDataError`），QueryCache 的 `offlineFallback` 由此生效；401/403/409/5xx 仍为 `SupabaseDataError`。→ [supabase-network-errors](https://rxdb.aiao.io/docs/migration/supabase-network-errors) ([#39](https://github.com/aiao-io/aiao/pull/39))
+- **rx-client-generator:** 实体元数据 `default` 的生成改为按运行时类型分派，不再先做 `JSON.stringify` / `JSON.parse` 往返。bigint、`Uint8Array`、`Date` 现在原样还原；函数默认值（`() => uuid()` 等）此前会被**静默丢弃**，现在生成期抛 `unsupportedDefaultFactory`；`NaN` / `Infinity`、非法 `Date`、循环引用、`Map` 等无法确定性还原的值抛 `unsupportedDefaultValue`。继承 `EntityBase` 的实体不受影响。→ [generator-default](https://rxdb.aiao.io/docs/migration/generator-default)（补录：0.0.26 发布时漏报）([#39](https://github.com/aiao-io/aiao/pull/39))
 
 ### 📦 首次发布的包
 
@@ -279,44 +279,44 @@
 
 ### 🚀 Features
 
-- **aiao:** update deps ([#46](https://github.com/aiao-io/rxdb/pull/46))
-- **aiao:** rx-adapter-http ([#47](https://github.com/aiao-io/rxdb/pull/47))
-- **aiao:** 完成 US-208（Electron PGlite 数据目录与事务宿主）、US-703（PGlite 全文搜索） ([#48](https://github.com/aiao-io/rxdb/pull/48))
-- **aiao:** 添加 DevTools 面板，更新相关配置以支持 Electron 应用 ([#52](https://github.com/aiao-io/rxdb/pull/52))
-- **aiao:** US-906 Electron 桌面端 DevTools 面板的开发者可用路径 ([#53](https://github.com/aiao-io/rxdb/pull/53))
-- **aiao:** 落地 US-024 远端 QueryCache 行契约 ([#57](https://github.com/aiao-io/rxdb/pull/57))
-- **aiao:** 添加 dev-rx-miniprogram ([#54](https://github.com/aiao-io/rxdb/pull/54))
-- **aiao:** 拆分 rxdb 功能为 plugin（US-025） ([#61](https://github.com/aiao-io/rxdb/pull/61))
-- **rx:** Local file storage ([#11](https://github.com/aiao-io/rxdb/pull/11))
-- **rx:** 删除跨 realm writer lease，清理 review 文档 ([#10](https://github.com/aiao-io/rxdb/pull/10))
-- **rx:** US-012 字段语义元数据 ([#20](https://github.com/aiao-io/rxdb/pull/20))
-- **rx:** 添加 CodeQL 告警清单与 AI review 规则记录 ([#21](https://github.com/aiao-io/rxdb/pull/21))
-- **rx:** 优化字段语义与前端通信契约 ([#22](https://github.com/aiao-io/rxdb/pull/22))
-- **rx:** 完善桌面端访问本地 sqlite 的能力 ([#29](https://github.com/aiao-io/rxdb/pull/29))
-- **rx:** 优化 dev-rx-electron，dev-rx-tauri ([#30](https://github.com/aiao-io/rxdb/pull/30))
-- **rx:** 添加插件作用域管理, 优化中文表达 ([#34](https://github.com/aiao-io/rxdb/pull/34))
-- **rx:** 落地插件 inject 依赖调度 ([#35](https://github.com/aiao-io/rxdb/pull/35))
-- **rx:** 完善 QueryCache 接入 Repository 功能 ([#38](https://github.com/aiao-io/rxdb/pull/38))
-- **rx:** 添加 rx-adapter-http 适配器 ([#39](https://github.com/aiao-io/rxdb/pull/39))
-- **rxdb-adapter-desktop:** 添加 tauri 本地数据库支持 ([#7](https://github.com/aiao-io/rxdb/pull/7))
-- **rx-devtools:** devtools for tauri ([#58](https://github.com/aiao-io/rxdb/pull/58))
-- **website:** 使用嵌入式运行时加载三端 demo ([#31](https://github.com/aiao-io/rxdb/pull/31))
-- **website:** 抽出共享测试 bus，Vue 主题副作用改绑 detached scope ([#32](https://github.com/aiao-io/rxdb/pull/32))
+- **aiao:** update deps ([#46](https://github.com/aiao-io/aiao/pull/46))
+- **aiao:** rx-adapter-http ([#47](https://github.com/aiao-io/aiao/pull/47))
+- **aiao:** 完成 US-208（Electron PGlite 数据目录与事务宿主）、US-703（PGlite 全文搜索） ([#48](https://github.com/aiao-io/aiao/pull/48))
+- **aiao:** 添加 DevTools 面板，更新相关配置以支持 Electron 应用 ([#52](https://github.com/aiao-io/aiao/pull/52))
+- **aiao:** US-906 Electron 桌面端 DevTools 面板的开发者可用路径 ([#53](https://github.com/aiao-io/aiao/pull/53))
+- **aiao:** 落地 US-024 远端 QueryCache 行契约 ([#57](https://github.com/aiao-io/aiao/pull/57))
+- **aiao:** 添加 dev-rx-miniprogram ([#54](https://github.com/aiao-io/aiao/pull/54))
+- **aiao:** 拆分 rxdb 功能为 plugin（US-025） ([#61](https://github.com/aiao-io/aiao/pull/61))
+- **rx:** Local file storage ([#11](https://github.com/aiao-io/aiao/pull/11))
+- **rx:** 删除跨 realm writer lease，清理 review 文档 ([#10](https://github.com/aiao-io/aiao/pull/10))
+- **rx:** US-012 字段语义元数据 ([#20](https://github.com/aiao-io/aiao/pull/20))
+- **rx:** 添加 CodeQL 告警清单与 AI review 规则记录 ([#21](https://github.com/aiao-io/aiao/pull/21))
+- **rx:** 优化字段语义与前端通信契约 ([#22](https://github.com/aiao-io/aiao/pull/22))
+- **rx:** 完善桌面端访问本地 sqlite 的能力 ([#29](https://github.com/aiao-io/aiao/pull/29))
+- **rx:** 优化 dev-rx-electron，dev-rx-tauri ([#30](https://github.com/aiao-io/aiao/pull/30))
+- **rx:** 添加插件作用域管理, 优化中文表达 ([#34](https://github.com/aiao-io/aiao/pull/34))
+- **rx:** 落地插件 inject 依赖调度 ([#35](https://github.com/aiao-io/aiao/pull/35))
+- **rx:** 完善 QueryCache 接入 Repository 功能 ([#38](https://github.com/aiao-io/aiao/pull/38))
+- **rx:** 添加 rx-adapter-http 适配器 ([#39](https://github.com/aiao-io/aiao/pull/39))
+- **rxdb-adapter-desktop:** 添加 tauri 本地数据库支持 ([#7](https://github.com/aiao-io/aiao/pull/7))
+- **rx-devtools:** devtools for tauri ([#58](https://github.com/aiao-io/aiao/pull/58))
+- **website:** 使用嵌入式运行时加载三端 demo ([#31](https://github.com/aiao-io/aiao/pull/31))
+- **website:** 抽出共享测试 bus，Vue 主题副作用改绑 detached scope ([#32](https://github.com/aiao-io/aiao/pull/32))
 
 ### 🩹 Fixes
 
 - **rx:** 修正 0.0.25 已发布的 `@aiao/rx` 中 `RXDB_VERSION` 误报为 `"0.0.24"` 的问题；0.0.26 起与包版本一致
-- **rx-devtools:** US-908 传输取消时 `cancel()` 等待在途写入排空；Electron 应用在 `pagehide` 时调用 `dispose()` 释放桌面文件会话 ([#53](https://github.com/aiao-io/rxdb/pull/53))
-- **aiao:** 修复错误，添加用户故事 ([#17](https://github.com/aiao-io/rxdb/pull/17))
-- **aiao:** 修复 ci bug ([2bc4f6a2](https://github.com/aiao-io/rxdb/commit/2bc4f6a2))
-- **rx:** 主分支打包错误 ([#23](https://github.com/aiao-io/rxdb/pull/23))
+- **rx-devtools:** US-908 传输取消时 `cancel()` 等待在途写入排空；Electron 应用在 `pagehide` 时调用 `dispose()` 释放桌面文件会话 ([#53](https://github.com/aiao-io/aiao/pull/53))
+- **aiao:** 修复错误，添加用户故事 ([#17](https://github.com/aiao-io/aiao/pull/17))
+- **aiao:** 修复 ci bug ([2bc4f6a2](https://github.com/aiao-io/aiao/commit/2bc4f6a2))
+- **rx:** 主分支打包错误 ([#23](https://github.com/aiao-io/aiao/pull/23))
 
 ### 🧹 Cleanup
 
-- **aiao:** 清理文件 ([91cb5a13](https://github.com/aiao-io/rxdb/commit/91cb5a13))
-- **rx:** format all ([f77783a3](https://github.com/aiao-io/rxdb/commit/f77783a3))
-- **rx:** 优化需求文案，部分太长的代码 ([#36](https://github.com/aiao-io/rxdb/pull/36))
-- **rx:** 拆分长文件 ([#37](https://github.com/aiao-io/rxdb/pull/37))
+- **aiao:** 清理文件 ([91cb5a13](https://github.com/aiao-io/aiao/commit/91cb5a13))
+- **rx:** format all ([f77783a3](https://github.com/aiao-io/aiao/commit/f77783a3))
+- **rx:** 优化需求文案，部分太长的代码 ([#36](https://github.com/aiao-io/aiao/pull/36))
+- **rx:** 拆分长文件 ([#37](https://github.com/aiao-io/aiao/pull/37))
 
 ### ❤️ Thank You
 

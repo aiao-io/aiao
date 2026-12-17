@@ -4,7 +4,7 @@
 function deriveEntityCapabilities(metadata, context?): EntityCapabilities;
 ```
 
-Defined in: [rx-model/src/entity-capabilities.ts:156](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-capabilities.ts#L156)
+Defined in: [rx-model/src/entity-capabilities.ts:156](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-capabilities.ts#L156)
 
 由实体元数据派生界面能力
 

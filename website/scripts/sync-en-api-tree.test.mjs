@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { linkSourceLocations } from './sync-en-api-tree.mjs';
 
-const blobBase = 'https://github.com/aiao-io/rx/blob/revision/';
+const blobBase = 'https://github.com/aiao-io/aiao/blob/revision/';
 
 test('API 的源码定位使用 Git 树里的仓库相对路径', () => {
   const path = 'packages/rx-plugin-bom-angular/src/bom-line-editor.ts';

@@ -4,7 +4,7 @@
 function isNumberStepSnap(next, typed, step?): boolean;
 ```
 
-Defined in: [rx-model/src/number-input.utils.ts:19](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/number-input.utils.ts#L19)
+Defined in: [rx-model/src/number-input.utils.ts:19](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/number-input.utils.ts#L19)
 
 判断一次数字提交是否只是把输入值吸附到步长格上。
 

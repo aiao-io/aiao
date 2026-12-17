@@ -255,8 +255,8 @@ pnpm nx show project <project-name>
 ## 获取帮助
 
 - 查看 [项目文档](README.zh-CN.md)
-- 浏览 [Issues](https://github.com/aiao-io/rx/issues) 查找已知问题
-- 提交新的 [Issue](https://github.com/aiao-io/rx/issues/new) 报告 bug 或建议新功能
+- 浏览 [Issues](https://github.com/aiao-io/aiao/issues) 查找已知问题
+- 提交新的 [Issue](https://github.com/aiao-io/aiao/issues/new) 报告 bug 或建议新功能
 - 加入社区讨论
 
 ## 致谢

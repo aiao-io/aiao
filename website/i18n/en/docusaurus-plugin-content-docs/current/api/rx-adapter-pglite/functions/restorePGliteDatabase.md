@@ -4,7 +4,7 @@
 function restorePGliteDatabase(source, target, options?): Promise<PGliteRestoreResult>;
 ```
 
-Defined in: [rx-adapter-pglite/src/backup/restore-pglite-database.ts:428](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/restore-pglite-database.ts#L428)
+Defined in: [rx-adapter-pglite/src/backup/restore-pglite-database.ts:428](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/restore-pglite-database.ts#L428)
 
 把 [AiaoRxAdapterPGlite.backup](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGlite.md#backup) 产出的归档恢复成一个新的 PGlite 数据库。
 

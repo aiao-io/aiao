@@ -1,6 +1,6 @@
 # UnknownWorkingTreePatchEntityError
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:75](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L75)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:75](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L75)
 
 目标实体未在本进程注册时，编码端抛出的错误。
 
@@ -21,7 +21,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts
 new UnknownWorkingTreePatchEntityError(target): UnknownWorkingTreePatchEntityError;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:96](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L96)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:96](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L96)
 
 由编解码两侧各自的元数据查表失败处构造：本文件的 [encodeWorkingTreePatch](/api/rx-plugin-working-tree/functions/encodeWorkingTreePatch.md)，
 以及 `commit-codec.ts` 的 `assertCommitUnitsEncryptedAtRest`。
@@ -81,7 +81,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly name: "UnknownWorkingTreePatchEntityError" = 'UnknownWorkingTreePatchEntityError';
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:84](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L84)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:84](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L84)
 
 判别位，恒为 `'UnknownWorkingTreePatchEntityError'`
 

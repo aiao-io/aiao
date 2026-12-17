@@ -4,7 +4,7 @@
 function canBeDate(value?): boolean;
 ```
 
-Defined in: [utils/src/date/canBeDate.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/date/canBeDate.ts#L10)
+Defined in: [utils/src/date/canBeDate.ts:10](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/date/canBeDate.ts#L10)
 
 判断值能否表示有效日期。
 

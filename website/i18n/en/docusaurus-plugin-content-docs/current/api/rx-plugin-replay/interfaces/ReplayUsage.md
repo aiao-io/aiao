@@ -1,6 +1,6 @@
 # ReplayUsage
 
-Defined in: [rx-plugin-replay/src/types.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L64)
+Defined in: [rx-plugin-replay/src/types.ts:64](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L64)
 
 录制库用量（`usage()`）。
 
@@ -12,7 +12,7 @@ Defined in: [rx-plugin-replay/src/types.ts:64](https://github.com/aiao-io/rx/blo
 readonly bytes: number;
 ```
 
-Defined in: [rx-plugin-replay/src/types.ts:66](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L66)
+Defined in: [rx-plugin-replay/src/types.ts:66](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L66)
 
 全部会话 `bytes` 之和。
 
@@ -24,7 +24,7 @@ Defined in: [rx-plugin-replay/src/types.ts:66](https://github.com/aiao-io/rx/blo
 readonly limits: object;
 ```
 
-Defined in: [rx-plugin-replay/src/types.ts:68](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L68)
+Defined in: [rx-plugin-replay/src/types.ts:68](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L68)
 
 #### sessionBytes
 
@@ -46,4 +46,4 @@ readonly storeBytes: number;
 readonly sessionCount: number;
 ```
 
-Defined in: [rx-plugin-replay/src/types.ts:67](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L67)
+Defined in: [rx-plugin-replay/src/types.ts:67](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L67)

@@ -4,7 +4,7 @@
 function useI18nOptional(): I18nBinding | undefined;
 ```
 
-Defined in: [rx-i18n-react/src/use-i18n.tsx:87](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-react/src/use-i18n.tsx#L87)
+Defined in: [rx-i18n-react/src/use-i18n.tsx:87](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-react/src/use-i18n.tsx#L87)
 
 订阅可选的 provider，缺少时不创建订阅。
 

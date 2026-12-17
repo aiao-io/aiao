@@ -31,7 +31,7 @@ function Greeting() {
 
 The binding exposes `t`, `resolve`, `locale`, `availableLocales`, `setLocale`, `formatNumber`, `formatDate`, and `formatRelativeTime`. `resolve(key, namespace?)` reports the matching locale and message source without recording a missing-message diagnostic. Read the locale and available locales from the current render. The binding releases subscriptions on teardown. The application owns `runtime.destroy()`.
 
-[简体中文](https://github.com/aiao-io/rx/blob/main/packages/rx-i18n-react/README.zh-CN.md)
+[简体中文](https://github.com/aiao-io/aiao/blob/main/packages/rx-i18n-react/README.zh-CN.md)
 
 ## Interfaces
 

@@ -1,6 +1,6 @@
 # GraphEntityBase
 
-Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L26)
+Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L26)
 
 图实体装饰器配置
 定义了图结构所需的边关系和遍历能力
@@ -195,7 +195,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:51
 static addEdge: <T>(this, from, to, weight?, properties?) => Promise<void>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:124](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L124)
+Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:124](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L124)
 
 添加边
 
@@ -270,7 +270,7 @@ Observable 包装的数量
 static countNeighbors: <T, U>(this, options) => Promise<number>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:68](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L68)
+Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:68](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L68)
 
 统计邻居节点数量
 
@@ -311,7 +311,7 @@ User.countNeighbors$({ entityId: 'user1', level: 1 }).subscribe(count => {
 static countNeighbors$: <T, U>(this, options) => Observable<number>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:74](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L74)
+Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:74](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L74)
 
 统计邻居节点数量的响应式版本。
 
@@ -446,7 +446,7 @@ Observable 包装的实体实例数组
 static findNeighbors: <T, U>(this, options) => Promise<GraphQueryResult<NeighborResult<new () => T, GraphEdgeInfoType<U>>>>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:43](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L43)
+Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:43](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L43)
 
 查询邻居节点（带边信息）
 
@@ -489,7 +489,7 @@ User.findNeighbors$({ entityId: 'user1', level: 1 }).subscribe(neighbors => {
 static findNeighbors$: <T, U>(this, options) => Observable<GraphQueryResult<NeighborResult<new () => T, GraphEdgeInfoType<U>>>>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:49](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L49)
+Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:49](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L49)
 
 查询邻居节点的响应式版本。
 
@@ -589,7 +589,7 @@ Observable 包装的实体实例
 static findPaths: <T, U>(this, options) => Promise<GraphQueryResult<GraphPath<new () => T>>>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:98](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L98)
+Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:98](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L98)
 
 查询两个节点之间的所有路径
 
@@ -635,7 +635,7 @@ City.findPaths$({
 static findPaths$: <T, U>(this, options) => Observable<GraphQueryResult<GraphPath<new () => T>>>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:104](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L104)
+Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:104](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L104)
 
 查询路径的响应式版本。
 
@@ -700,7 +700,7 @@ Observable 包装的实体实例
 static removeEdge: <T>(this, from, to) => Promise<void>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:143](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L143)
+Defined in: [rx-plugin-graph/src/GraphEntityBase.ts:143](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphEntityBase.ts#L143)
 
 移除边
 

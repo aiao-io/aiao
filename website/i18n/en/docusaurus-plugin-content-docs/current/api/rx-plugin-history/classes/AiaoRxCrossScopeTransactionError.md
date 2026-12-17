@@ -1,6 +1,6 @@
 # AiaoRxCrossScopeTransactionError
 
-Defined in: [rx-plugin-history/src/scope-selection.ts:163](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/scope-selection.ts#L163)
+Defined in: [rx-plugin-history/src/scope-selection.ts:163](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/scope-selection.ts#L163)
 
 作用域 undo / redo 撞上跨作用域事务
 
@@ -23,7 +23,7 @@ Defined in: [rx-plugin-history/src/scope-selection.ts:163](https://github.com/ai
 new AiaoRxCrossScopeTransactionError(scope, histories): AiaoRxCrossScopeTransactionError;
 ```
 
-Defined in: [rx-plugin-history/src/scope-selection.ts:164](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/scope-selection.ts#L164)
+Defined in: [rx-plugin-history/src/scope-selection.ts:164](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/scope-selection.ts#L164)
 
 #### Parameters
 
@@ -62,7 +62,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly histories: readonly HistoryItem[];
 ```
 
-Defined in: [rx-plugin-history/src/scope-selection.ts:168](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/scope-selection.ts#L168)
+Defined in: [rx-plugin-history/src/scope-selection.ts:168](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/scope-selection.ts#L168)
 
 越界的历史项（完整未裁剪）
 
@@ -102,7 +102,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly scope: HistoryScope;
 ```
 
-Defined in: [rx-plugin-history/src/scope-selection.ts:166](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/scope-selection.ts#L166)
+Defined in: [rx-plugin-history/src/scope-selection.ts:166](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/scope-selection.ts#L166)
 
 发起 undo / redo 的作用域
 

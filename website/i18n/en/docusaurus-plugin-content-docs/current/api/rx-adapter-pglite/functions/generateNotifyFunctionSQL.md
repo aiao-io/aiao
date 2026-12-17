@@ -4,7 +4,7 @@
 function generateNotifyFunctionSQL(): string;
 ```
 
-Defined in: [rx-adapter-pglite/src/table/notify\_function\_sql.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/table/notify_function_sql.ts#L23)
+Defined in: [rx-adapter-pglite/src/table/notify\_function\_sql.ts:23](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/table/notify_function_sql.ts#L23)
 
 生成 NOTIFY 触发器函数 SQL
 

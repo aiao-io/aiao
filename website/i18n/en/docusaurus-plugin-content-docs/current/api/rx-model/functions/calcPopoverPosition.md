@@ -4,7 +4,7 @@
 function calcPopoverPosition(triggerRect, gap?, minSpaceBelow?): object;
 ```
 
-Defined in: [rx-model/src/query-builder/utils/popover-position.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/popover-position.ts#L9)
+Defined in: [rx-model/src/query-builder/utils/popover-position.ts:9](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/popover-position.ts#L9)
 
 计算弹出层相对于触发元素的位置，优先下方展示，空间不足时向上。
 

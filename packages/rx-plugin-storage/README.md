@@ -1,6 +1,6 @@
 # @aiao/rx-plugin-storage
 
-> Implements: [US-502 Storage 插件](https://github.com/aiao-io/rx/blob/main/requirements/stories/plugin/US-502-storage-plugin.md)、[US-504 Electron 本地文件存储](https://github.com/aiao-io/rx/blob/main/requirements/stories/plugin/US-504-electron-local-file-storage.md)
+> Implements: [US-502 Storage 插件](https://github.com/aiao-io/aiao/blob/main/requirements/stories/plugin/US-502-storage-plugin.md)、[US-504 Electron 本地文件存储](https://github.com/aiao-io/aiao/blob/main/requirements/stories/plugin/US-504-electron-local-file-storage.md)
 
 AiaoRX 文件存储插件：文件元数据写入 AiaoRX，文件内容写入可替换的文件系统后端。
 
@@ -233,7 +233,7 @@ rx.use(aiaoRxPluginStorage, {
 
 ## 与数据库备份的关系
 
-数据库备份（[US-217](https://github.com/aiao-io/rx/blob/main/requirements/stories/adapter/US-217-local-database-backup-restore.md) 的 `adapter.backup()` 与恢复）**不包含本插件存放的文件体**：归档只装数据库，结果与 manifest 的 `scope` 恒为 `{ database: 'included', externalFiles: 'excluded' }`。恢复一份归档只带回文件的元数据，文件体须另行备份与恢复——浏览器后端在 OPFS 的 `rootDir` 下，桌面后端在文件宿主根目录（示例应用为 `userData/rx-files`）下。只恢复数据库时，元数据指向的文件体在新位置并不存在。
+数据库备份（[US-217](https://github.com/aiao-io/aiao/blob/main/requirements/stories/adapter/US-217-local-database-backup-restore.md) 的 `adapter.backup()` 与恢复）**不包含本插件存放的文件体**：归档只装数据库，结果与 manifest 的 `scope` 恒为 `{ database: 'included', externalFiles: 'excluded' }`。恢复一份归档只带回文件的元数据，文件体须另行备份与恢复——浏览器后端在 OPFS 的 `rootDir` 下，桌面后端在文件宿主根目录（示例应用为 `userData/rx-files`）下。只恢复数据库时，元数据指向的文件体在新位置并不存在。
 
 桌面后端「与桌面 SQLite 库同属一个备份域」说的是两者都落在应用数据目录里、可以一并处理，不是说数据库归档会带上文件。
 

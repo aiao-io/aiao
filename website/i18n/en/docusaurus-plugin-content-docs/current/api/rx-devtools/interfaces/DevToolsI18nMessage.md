@@ -1,6 +1,6 @@
 # DevToolsI18nMessage
 
-Defined in: [rx-devtools/src/i18n-port.ts:8](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/i18n-port.ts#L8)
+Defined in: [rx-devtools/src/i18n-port.ts:8](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/i18n-port.ts#L8)
 
 一条可检视的目录消息。
 
@@ -12,7 +12,7 @@ Defined in: [rx-devtools/src/i18n-port.ts:8](https://github.com/aiao-io/rx/blob/
 readonly active: boolean;
 ```
 
-Defined in: [rx-devtools/src/i18n-port.ts:20](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/i18n-port.ts#L20)
+Defined in: [rx-devtools/src/i18n-port.ts:20](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/i18n-port.ts#L20)
 
 相同消息身份的当前最高优先级行。
 
@@ -24,7 +24,7 @@ Defined in: [rx-devtools/src/i18n-port.ts:20](https://github.com/aiao-io/rx/blob
 readonly key: string;
 ```
 
-Defined in: [rx-devtools/src/i18n-port.ts:14](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/i18n-port.ts#L14)
+Defined in: [rx-devtools/src/i18n-port.ts:14](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/i18n-port.ts#L14)
 
 文案 key。
 
@@ -36,7 +36,7 @@ Defined in: [rx-devtools/src/i18n-port.ts:14](https://github.com/aiao-io/rx/blob
 readonly locale: string;
 ```
 
-Defined in: [rx-devtools/src/i18n-port.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/i18n-port.ts#L10)
+Defined in: [rx-devtools/src/i18n-port.ts:10](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/i18n-port.ts#L10)
 
 规范化语言。
 
@@ -48,7 +48,7 @@ Defined in: [rx-devtools/src/i18n-port.ts:10](https://github.com/aiao-io/rx/blob
 readonly namespace: string;
 ```
 
-Defined in: [rx-devtools/src/i18n-port.ts:12](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/i18n-port.ts#L12)
+Defined in: [rx-devtools/src/i18n-port.ts:12](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/i18n-port.ts#L12)
 
 目录命名空间。
 
@@ -60,7 +60,7 @@ Defined in: [rx-devtools/src/i18n-port.ts:12](https://github.com/aiao-io/rx/blob
 readonly source: "bundle" | "remote" | "db";
 ```
 
-Defined in: [rx-devtools/src/i18n-port.ts:18](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/i18n-port.ts#L18)
+Defined in: [rx-devtools/src/i18n-port.ts:18](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/i18n-port.ts#L18)
 
 文案来源层。
 
@@ -72,6 +72,6 @@ Defined in: [rx-devtools/src/i18n-port.ts:18](https://github.com/aiao-io/rx/blob
 readonly value: string;
 ```
 
-Defined in: [rx-devtools/src/i18n-port.ts:16](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/i18n-port.ts#L16)
+Defined in: [rx-devtools/src/i18n-port.ts:16](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/i18n-port.ts#L16)
 
 ICU 源文案。

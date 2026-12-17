@@ -1,6 +1,6 @@
 # BranchMaterializationProjectionContext
 
-Defined in: [rx/src/sync-contract/branch-materialization-source.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L93)
+Defined in: [rx/src/sync-contract/branch-materialization-source.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L93)
 
 把一页投影成本地写操作时交给来源方的现场。
 
@@ -16,7 +16,7 @@ Defined in: [rx/src/sync-contract/branch-materialization-source.ts:93](https://g
 readonly executor: TransactionExecutor;
 ```
 
-Defined in: [rx/src/sync-contract/branch-materialization-source.ts:89](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L89)
+Defined in: [rx/src/sync-contract/branch-materialization-source.ts:89](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L89)
 
 屏障那笔事务的执行器；**必须用它读写**
 
@@ -37,7 +37,7 @@ Defined in: [rx/src/sync-contract/branch-materialization-source.ts:89](https://g
 readonly intent: BranchMaterializationIntent;
 ```
 
-Defined in: [rx/src/sync-contract/branch-materialization-source.ts:80](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L80)
+Defined in: [rx/src/sync-contract/branch-materialization-source.ts:80](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L80)
 
 staging 上冻结的那份意图
 
@@ -53,7 +53,7 @@ staging 上冻结的那份意图
 readonly page: BranchMaterializationPage;
 ```
 
-Defined in: [rx/src/sync-contract/branch-materialization-source.ts:95](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L95)
+Defined in: [rx/src/sync-contract/branch-materialization-source.ts:95](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L95)
 
 这一页
 
@@ -65,7 +65,7 @@ Defined in: [rx/src/sync-contract/branch-materialization-source.ts:95](https://g
 readonly targetBranchId: string;
 ```
 
-Defined in: [rx/src/sync-contract/branch-materialization-source.ts:77](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L77)
+Defined in: [rx/src/sync-contract/branch-materialization-source.ts:77](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L77)
 
 正在物化的目标分支 id
 

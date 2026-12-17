@@ -1,6 +1,6 @@
 # IsTableExistedHandler
 
-Defined in: [rx-adapter-http/src/http.interface.ts:223](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L223)
+Defined in: [rx-adapter-http/src/http.interface.ts:223](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L223)
 
 `isTableExisted()` 的协议 mapping。
 
@@ -18,7 +18,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:223](https://github.com/aiao-
 request(ctx): HttpRequestSpec;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:224](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L224)
+Defined in: [rx-adapter-http/src/http.interface.ts:224](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L224)
 
 #### Parameters
 

@@ -1,6 +1,6 @@
 # FieldMetadata
 
-Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:126](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L126)
+Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:126](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L126)
 
 字段元数据
 
@@ -12,7 +12,7 @@ Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:126](https
 description?: string;
 ```
 
-Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:145](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L145)
+Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:145](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L145)
 
 字段描述
 
@@ -24,7 +24,7 @@ Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:145](https
 displayName: string;
 ```
 
-Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:135](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L135)
+Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:135](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L135)
 
 显示名称
 
@@ -36,7 +36,7 @@ Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:135](https
 enum?: unknown[];
 ```
 
-Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:160](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L160)
+Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:160](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L160)
 
 枚举值（如果适用）
 
@@ -48,7 +48,7 @@ Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:160](https
 isRelation?: boolean;
 ```
 
-Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:170](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L170)
+Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:170](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L170)
 
 是否是关系字段
 
@@ -60,7 +60,7 @@ Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:170](https
 keyValueFields?: FieldMetadata[];
 ```
 
-Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:190](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L190)
+Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:190](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L190)
 
 keyValue 子属性字段列表（用于嵌套属性查询）
 
@@ -72,7 +72,7 @@ keyValue 子属性字段列表（用于嵌套属性查询）
 name: string;
 ```
 
-Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:130](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L130)
+Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:130](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L130)
 
 字段名称
 
@@ -84,7 +84,7 @@ Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:130](https
 nullable?: boolean;
 ```
 
-Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:155](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L155)
+Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:155](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L155)
 
 是否可空
 
@@ -96,7 +96,7 @@ Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:155](https
 pattern?: string;
 ```
 
-Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:165](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L165)
+Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:165](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L165)
 
 正则验证（字符串类型）
 
@@ -108,7 +108,7 @@ Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:165](https
 relationFields?: FieldMetadata[];
 ```
 
-Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:185](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L185)
+Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:185](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L185)
 
 关系目标实体的字段列表（用于 EXISTS 子查询）
 
@@ -120,7 +120,7 @@ Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:185](https
 relationKind?: "1:1" | "1:m" | "m:1" | "m:n";
 ```
 
-Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:180](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L180)
+Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:180](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L180)
 
 关系类型（1:1, 1:m, m:1, m:n）
 
@@ -132,7 +132,7 @@ Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:180](https
 relationTarget?: string;
 ```
 
-Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:175](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L175)
+Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:175](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L175)
 
 关系目标实体名称
 
@@ -144,7 +144,7 @@ Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:175](https
 required?: boolean;
 ```
 
-Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:150](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L150)
+Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:150](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L150)
 
 是否必填
 
@@ -156,6 +156,6 @@ Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:150](https
 type: PropertyType;
 ```
 
-Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:140](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L140)
+Defined in: [rx-model/src/query-builder/models/query-builder-state.ts:140](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/query-builder-state.ts#L140)
 
 字段类型

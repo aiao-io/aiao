@@ -1,6 +1,6 @@
 # AiaoRxPluginStorage
 
-Defined in: [rx-plugin-storage/src/plugin.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/plugin.ts#L24)
+Defined in: [rx-plugin-storage/src/plugin.ts:24](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/plugin.ts#L24)
 
 把 [AiaoRxFileStorage](/api/rx-plugin-storage/classes/AiaoRxFileStorage.md) 安装到单个 AiaoRx 实例的插件生命周期对象。
 
@@ -29,7 +29,7 @@ Defined in: [rx-plugin-storage/src/plugin.ts:24](https://github.com/aiao-io/rx/b
 new AiaoRxPluginStorage(rx, options?): AiaoRxPluginStorage;
 ```
 
-Defined in: [rx-plugin-storage/src/plugin.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/plugin.ts#L38)
+Defined in: [rx-plugin-storage/src/plugin.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/plugin.ts#L38)
 
 创建 storage 插件生命周期对象。
 
@@ -56,7 +56,7 @@ Defined in: [rx-plugin-storage/src/plugin.ts:38](https://github.com/aiao-io/rx/b
 readonly lifecycle: "scoped";
 ```
 
-Defined in: [rx-plugin-storage/src/plugin.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/plugin.ts#L28)
+Defined in: [rx-plugin-storage/src/plugin.ts:28](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/plugin.ts#L28)
 
 已迁移到作用域拆卸，宿主不再调用 `destroy()`。
 
@@ -72,7 +72,7 @@ Defined in: [rx-plugin-storage/src/plugin.ts:28](https://github.com/aiao-io/rx/b
 readonly name: "storage";
 ```
 
-Defined in: [rx-plugin-storage/src/plugin.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/plugin.ts#L30)
+Defined in: [rx-plugin-storage/src/plugin.ts:30](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/plugin.ts#L30)
 
 AiaoRx 插件唯一名称。
 
@@ -104,7 +104,7 @@ Defined in: packages/rx/dist/rx-plugin.d.ts:183
 get storage(): AiaoRxFileStorage | undefined;
 ```
 
-Defined in: [rx-plugin-storage/src/plugin.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/plugin.ts#L33)
+Defined in: [rx-plugin-storage/src/plugin.ts:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/plugin.ts#L33)
 
 当前连接纪元的文件存储服务；安装前与拆卸后为 `undefined`。
 
@@ -120,7 +120,7 @@ Defined in: [rx-plugin-storage/src/plugin.ts:33](https://github.com/aiao-io/rx/b
 install(scope): void;
 ```
 
-Defined in: [rx-plugin-storage/src/plugin.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/plugin.ts#L44)
+Defined in: [rx-plugin-storage/src/plugin.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/plugin.ts#L44)
 
 建服务、挂 `rx.storage`、注册 metadata 实体，三步各自登记撤销条目。
 

@@ -4,7 +4,7 @@
 function parseExclusionViolation(cause): ParsedExclusionViolation | undefined;
 ```
 
-Defined in: [rx/src/system/exclusion-violation.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/exclusion-violation.ts#L97)
+Defined in: [rx/src/system/exclusion-violation.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/exclusion-violation.ts#L97)
 
 从原始数据库错误里解析区间排他违约。
 

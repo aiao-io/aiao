@@ -4,7 +4,7 @@ sidebar_label: 'FindOptions⟨T, U, W⟩'
 
 # FindOptions`<T, U, W>`
 
-Defined in: [rx/src/repository/query-options.interface.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L47)
+Defined in: [rx/src/repository/query-options.interface.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L47)
 
 Find 查询选项
 
@@ -24,7 +24,7 @@ Find 查询选项
 groupBy?: string[];
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L58)
+Defined in: [rx/src/repository/query-options.interface.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L58)
 
 分组字段列表（对应 SQL GROUP BY）
 数组元素为列名字符串，由适配器负责标识符转义
@@ -37,7 +37,7 @@ Defined in: [rx/src/repository/query-options.interface.ts:58](https://github.com
 limit?: number;
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:69](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L69)
+Defined in: [rx/src/repository/query-options.interface.ts:69](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L69)
 
 获取数据量
 
@@ -55,7 +55,7 @@ Defined in: [rx/src/repository/query-options.interface.ts:69](https://github.com
 localCacheFirst?: boolean;
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:85](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L85)
+Defined in: [rx/src/repository/query-options.interface.ts:85](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L85)
 
 本地缓存优先（stale-while-revalidate）
 
@@ -73,7 +73,7 @@ Defined in: [rx/src/repository/query-options.interface.ts:85](https://github.com
 offlineFallback?: boolean;
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L97)
+Defined in: [rx/src/repository/query-options.interface.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L97)
 
 离线降级
 
@@ -93,7 +93,7 @@ Defined in: [rx/src/repository/query-options.interface.ts:97](https://github.com
 offset?: number;
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:75](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L75)
+Defined in: [rx/src/repository/query-options.interface.ts:75](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L75)
 
 分页偏离量
 
@@ -111,7 +111,7 @@ Defined in: [rx/src/repository/query-options.interface.ts:75](https://github.com
 onSyncStats?: (stats) => void;
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:110](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L110)
+Defined in: [rx/src/repository/query-options.interface.ts:110](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L110)
 
 QueryCache 增量同步完成后的统计回调
 
@@ -142,7 +142,7 @@ QueryCache 增量同步完成后的统计回调
 orderBy?: OrderBy<W>[];
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L53)
+Defined in: [rx/src/repository/query-options.interface.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L53)
 
 ---
 
@@ -152,7 +152,7 @@ Defined in: [rx/src/repository/query-options.interface.ts:53](https://github.com
 projection?: string[];
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:63](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L63)
+Defined in: [rx/src/repository/query-options.interface.ts:63](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L63)
 
 投影字段列表（对应 SQL 列选择）
 指定需要返回的列名，缺省返回所有列（SELECT *）
@@ -165,4 +165,4 @@ Defined in: [rx/src/repository/query-options.interface.ts:63](https://github.com
 where: U;
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L52)
+Defined in: [rx/src/repository/query-options.interface.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L52)

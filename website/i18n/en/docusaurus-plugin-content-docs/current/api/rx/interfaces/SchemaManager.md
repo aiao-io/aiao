@@ -1,6 +1,6 @@
 # SchemaManager
 
-Defined in: [rx/src/schema/SchemaManager.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L64)
+Defined in: [rx/src/schema/SchemaManager.ts:64](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L64)
 
 SchemaManager 实现。
 
@@ -12,7 +12,7 @@ SchemaManager 实现。
 protected readonly rx: AiaoRx;
 ```
 
-Defined in: [rx/src/schema/SchemaManager.ts:91](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L91)
+Defined in: [rx/src/schema/SchemaManager.ts:91](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L91)
 
 ## Accessors
 
@@ -24,7 +24,7 @@ Defined in: [rx/src/schema/SchemaManager.ts:91](https://github.com/aiao-io/rx/bl
 get generatedEntities(): readonly EntityType[];
 ```
 
-Defined in: [rx/src/schema/SchemaManager.ts:87](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L87)
+Defined in: [rx/src/schema/SchemaManager.ts:87](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L87)
 
 本实例 `init()` 时生成的实体类：仓储 `entityGenerator` 的产物与多对多中间表（US-313）
 
@@ -45,7 +45,7 @@ readonly [`EntityType`](/api/rx/type-aliases/EntityType.md)[]
 cascadesOnDelete(target): boolean;
 ```
 
-Defined in: [rx/src/schema/SchemaManager.ts:363](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L363)
+Defined in: [rx/src/schema/SchemaManager.ts:363](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L363)
 
 删除它时，本地外键会不会改写引用它的行（US-318）
 
@@ -76,7 +76,7 @@ Defined in: [rx/src/schema/SchemaManager.ts:363](https://github.com/aiao-io/rx/b
 findMappedRelation(meta, relation): FindMappedRelationResult<EntityRelationMetadata>;
 ```
 
-Defined in: [rx/src/schema/SchemaManager.ts:254](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L254)
+Defined in: [rx/src/schema/SchemaManager.ts:254](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L254)
 
 查找当前关系属性的映射关系
 
@@ -101,7 +101,7 @@ getEntityMetadata(name, namespace):
   | undefined;
 ```
 
-Defined in: [rx/src/schema/SchemaManager.ts:385](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L385)
+Defined in: [rx/src/schema/SchemaManager.ts:385](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L385)
 
 获取实体元数据
 
@@ -127,7 +127,7 @@ getEntityMetadataByTableName(tableName, namespace):
   | undefined;
 ```
 
-Defined in: [rx/src/schema/SchemaManager.ts:413](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L413)
+Defined in: [rx/src/schema/SchemaManager.ts:413](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L413)
 
 通过 tableName 获取实体元数据
 
@@ -151,7 +151,7 @@ Defined in: [rx/src/schema/SchemaManager.ts:413](https://github.com/aiao-io/rx/b
 getEntityType<T>(name, namespace): T | undefined;
 ```
 
-Defined in: [rx/src/schema/SchemaManager.ts:393](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L393)
+Defined in: [rx/src/schema/SchemaManager.ts:393](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L393)
 
 获取实体元数据
 
@@ -180,7 +180,7 @@ Defined in: [rx/src/schema/SchemaManager.ts:393](https://github.com/aiao-io/rx/b
 getEntityTypeByTableName<T>(tableName, namespace): T | undefined;
 ```
 
-Defined in: [rx/src/schema/SchemaManager.ts:403](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L403)
+Defined in: [rx/src/schema/SchemaManager.ts:403](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L403)
 
 通过 tableName 获取实体类型
 
@@ -209,7 +209,7 @@ Defined in: [rx/src/schema/SchemaManager.ts:403](https://github.com/aiao-io/rx/b
 getFieldRelations(metadata, field): GetFieldRelationsResult;
 ```
 
-Defined in: [rx/src/schema/SchemaManager.ts:291](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L291)
+Defined in: [rx/src/schema/SchemaManager.ts:291](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L291)
 
 通过查询条件的字段找出关系数组
 
@@ -232,7 +232,7 @@ Defined in: [rx/src/schema/SchemaManager.ts:291](https://github.com/aiao-io/rx/b
 init(): void;
 ```
 
-Defined in: [rx/src/schema/SchemaManager.ts:117](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L117)
+Defined in: [rx/src/schema/SchemaManager.ts:117](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L117)
 
 注册全部实体元数据，并把缺失的系统表补进 `config.entities`。
 
@@ -268,7 +268,7 @@ Defined in: [rx/src/schema/SchemaManager.ts:117](https://github.com/aiao-io/rx/b
 isJunctionEntity(target): boolean;
 ```
 
-Defined in: [rx/src/schema/SchemaManager.ts:333](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L333)
+Defined in: [rx/src/schema/SchemaManager.ts:333](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L333)
 
 是不是本实例为多对多关系生成的中间表（US-228）
 
@@ -294,7 +294,7 @@ junctionEndpointsOf(target):
   | undefined;
 ```
 
-Defined in: [rx/src/schema/SchemaManager.ts:346](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L346)
+Defined in: [rx/src/schema/SchemaManager.ts:346](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/schema/SchemaManager.ts#L346)
 
 中间表的两端（US-228）
 

@@ -1,11 +1,11 @@
 # Code Scanning 告警跟踪
 
-> 数据源：GitHub CodeQL（[aiao-io/rx → Security → Code scanning](https://github.com/aiao-io/rx/security/code-scanning)）。
+> 数据源：GitHub CodeQL（[aiao-io/aiao → Security → Code scanning](https://github.com/aiao-io/aiao/security/code-scanning)）。
 >
 > 分析配置：CodeQL `2.27.1`，语言 `javascript-typescript` 与 `actions`（`.github/workflows/codeql.yml`，`build-mode: none`，`queries: security-extended`），默认分支 `main`。
 >
 > 最近分析：`main` 上是 `8cc005bb`（2026-10-05）。
-> **`main` 上 0 条 open 告警**（`gh api "repos/aiao-io/rx/code-scanning/alerts?state=open" --jq length`）。
+> **`main` 上 0 条 open 告警**（`gh api "repos/aiao-io/aiao/code-scanning/alerts?state=open" --jq length`）。
 
 ## 生命周期（2026-08-28 定）
 
@@ -28,7 +28,7 @@
    （某一页失败）就停在这一步，不拿部分结果做第 2 步：
 
    ```bash
-   gh api --paginate "repos/aiao-io/rx/code-scanning/alerts?per_page=100&tool_name=CodeQL" \
+   gh api --paginate "repos/aiao-io/aiao/code-scanning/alerts?per_page=100&tool_name=CodeQL" \
      --jq '.[] | "\(.number)\t\(.state)\t\(.rule.id)\t\(.created_at)"'
    ```
 
@@ -36,7 +36,7 @@
    - GitHub `open` 且本地无文件 → 按[模板](./code-scanning.template.md)建文件，取位置和文案用单条 API：
 
      ```bash
-     gh api "repos/aiao-io/rx/code-scanning/alerts/<number>" \
+     gh api "repos/aiao-io/aiao/code-scanning/alerts/<number>" \
        --jq '{path: .most_recent_instance.location.path, line: .most_recent_instance.location.start_line, message: .most_recent_instance.message.text}'
      ```
 
@@ -46,7 +46,7 @@
 3. **更新本文件头部**的「最近分析」commit 与时间：
 
    ```bash
-   gh api "repos/aiao-io/rx/code-scanning/analyses?per_page=1" --jq '.[0].commit_sha'
+   gh api "repos/aiao-io/aiao/code-scanning/analyses?per_page=1" --jq '.[0].commit_sha'
    ```
 
 **编号滚动**：同一规则 / 同一路径 / 同一行重新报出时 GitHub 会分配新 `number`
@@ -123,7 +123,7 @@
 | CS-029 | `js/file-system-race`     | `apps/dev-rx-electron-e2e/src/devtools-native-files-mutation.spec.ts:291` | Dismissed | 写方 rename 原子提交，检查与读之间无竞争窗口 |
 | CS-028 | `js/missing-origin-check` | `apps/rx-devtools-extension-e2e/src/relay.spec.ts:39`                     | Dismissed | 中继用例自建的 postMessage 桩，非产品代码    |
 
-> 编号空缺（CS-001～002、CS-024～027、CS-032～038）不是编号滚动：用 `gh api repos/aiao-io/rx/code-scanning/alerts/<n>/instances` 核对，
+> 编号空缺（CS-001～002、CS-024～027、CS-032～038）不是编号滚动：用 `gh api repos/aiao-io/aiao/code-scanning/alerts/<n>/instances` 核对，
 > 它们只出现在 PR merge ref 上（如 PR #10 / #31 / #47 / #55 / #58 / #62 / #71），在 PR 内就被修掉，从未进入 `main`，所以没有归档条目。
 > 默认分支清单（`alerts?per_page=100`）不返回它们；要核对其状态按上面的 `alerts/<n>` 单条查询。
 

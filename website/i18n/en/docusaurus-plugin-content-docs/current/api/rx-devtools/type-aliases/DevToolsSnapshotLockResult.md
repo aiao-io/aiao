@@ -18,7 +18,7 @@ type DevToolsSnapshotLockResult<TValue> =
     };
 ```
 
-Defined in: [rx-devtools/src/native/native-snapshot-source.ts:43](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-snapshot-source.ts#L43)
+Defined in: [rx-devtools/src/native/native-snapshot-source.ts:43](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-snapshot-source.ts#L43)
 
 一次锁内任务的结果。
 

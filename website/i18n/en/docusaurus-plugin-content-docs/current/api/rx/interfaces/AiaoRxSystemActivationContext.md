@@ -1,6 +1,6 @@
 # AiaoRxSystemActivationContext
 
-Defined in: [rx/src/rx-plugin-system.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L48)
+Defined in: [rx/src/rx-plugin-system.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L48)
 
 既有库引导跑完、连接交还给调用方之前的上下文
 
@@ -18,6 +18,6 @@ Defined in: [rx/src/rx-plugin-system.ts:48](https://github.com/aiao-io/rx/blob/d
 readonly adapter: AiaoRxAdapterLocalBase;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L50)
+Defined in: [rx/src/rx-plugin-system.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L50)
 
 本次引导的本地适配器；已建表、已迁移、已 `completeBootstrap()`

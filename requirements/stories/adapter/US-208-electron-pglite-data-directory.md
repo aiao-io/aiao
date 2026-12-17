@@ -109,7 +109,7 @@ PGlite 的 wasm 与 initdb 数据通过暂存步骤和 `asarUnpack` 放在 asar 
 长期不变量：external 依赖必须声明在 `dependencies`；
 `apps/dev-rx-electron/tools/stage-external-dependencies.mjs` 的搬运清单、manifest 生产依赖与 esbuild 的
 `external` 必须一致，由 `src-electron/desktop-sqlite-bridge.spec.ts` 固定。
-三平台通过的交付证据见 [Release Desktop run 33476341615](https://github.com/aiao-io/rx/actions/runs/33476341615)，
+三平台通过的交付证据见 [Release Desktop run 33476341615](https://github.com/aiao-io/aiao/actions/runs/33476341615)，
 持续复验入口与约束见 [roadmap 排期约束](../../roadmap.md#排期约束)。
 
 AC#11 的版本握手必须无副作用，在 `open` 之前完成协商；失败时不建库、不登记会话、不调用路径解析器。

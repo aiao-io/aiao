@@ -1,6 +1,6 @@
 # AiaoRxGrants
 
-Defined in: [rx/src/grants/grants.ts:99](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L99)
+Defined in: [rx/src/grants/grants.ts:99](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L99)
 
 本实例的授权快照：调用者在各作用域上有哪些成员权限
 
@@ -43,7 +43,7 @@ rx.grants.snapshot$.subscribe(snapshot => render(snapshot));
 new AiaoRxGrants(rx): AiaoRxGrants;
 ```
 
-Defined in: [rx/src/grants/grants.ts:132](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L132)
+Defined in: [rx/src/grants/grants.ts:132](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L132)
 
 #### Parameters
 
@@ -63,7 +63,7 @@ Defined in: [rx/src/grants/grants.ts:132](https://github.com/aiao-io/rx/blob/da7
 readonly snapshot$: Observable<AiaoRxGrantSnapshot>;
 ```
 
-Defined in: [rx/src/grants/grants.ts:109](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L109)
+Defined in: [rx/src/grants/grants.ts:109](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L109)
 
 当前快照：订阅时先交出当前值，之后只在内容变化时发出
 
@@ -77,7 +77,7 @@ Defined in: [rx/src/grants/grants.ts:109](https://github.com/aiao-io/rx/blob/da7
 get databaseScope(): string | undefined;
 ```
 
-Defined in: [rx/src/grants/grants.ts:125](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L125)
+Defined in: [rx/src/grants/grants.ts:125](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L125)
 
 本库所属的作用域键（`AiaoRxOptions.access.scope`，US-039）；实例没给时为 `undefined`
 
@@ -100,7 +100,7 @@ Defined in: [rx/src/grants/grants.ts:125](https://github.com/aiao-io/rx/blob/da7
 get snapshot(): AiaoRxGrantSnapshot;
 ```
 
-Defined in: [rx/src/grants/grants.ts:114](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L114)
+Defined in: [rx/src/grants/grants.ts:114](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L114)
 
 当前快照，同步读取
 
@@ -116,7 +116,7 @@ Defined in: [rx/src/grants/grants.ts:114](https://github.com/aiao-io/rx/blob/da7
 load(adapter): Promise<void>;
 ```
 
-Defined in: [rx/src/grants/grants.ts:177](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L177)
+Defined in: [rx/src/grants/grants.ts:177](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L177)
 
 **`Internal`**
 
@@ -144,7 +144,7 @@ Defined in: [rx/src/grants/grants.ts:177](https://github.com/aiao-io/rx/blob/da7
 refresh(): Promise<void>;
 ```
 
-Defined in: [rx/src/grants/grants.ts:195](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L195)
+Defined in: [rx/src/grants/grants.ts:195](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L195)
 
 从远端重读授权快照（来源 `'remote'`）：先核对调用者身份，再问远端，本地库已连上就写进去，然后发布
 
@@ -173,7 +173,7 @@ Defined in: [rx/src/grants/grants.ts:195](https://github.com/aiao-io/rx/blob/da7
 refreshOnConnect(remote): Promise<void>;
 ```
 
-Defined in: [rx/src/grants/grants.ts:211](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L211)
+Defined in: [rx/src/grants/grants.ts:211](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L211)
 
 **`Internal`**
 
@@ -205,7 +205,7 @@ Defined in: [rx/src/grants/grants.ts:211](https://github.com/aiao-io/rx/blob/da7
 set(grants): Promise<void>;
 ```
 
-Defined in: [rx/src/grants/grants.ts:147](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L147)
+Defined in: [rx/src/grants/grants.ts:147](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grants.ts#L147)
 
 由应用设入授权快照（来源 `'app'`）：先写进本地库，再发布
 

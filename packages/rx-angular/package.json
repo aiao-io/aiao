@@ -4,7 +4,7 @@
   "description": "Angular integration for AiaoRX reactive data.",
   "homepage": "https://rx.aiao.io/docs/frameworks/angular",
   "bugs": {
-    "url": "https://github.com/aiao-io/rx/issues"
+    "url": "https://github.com/aiao-io/aiao/issues"
   },
   "keywords": [
     "aiao",
@@ -17,7 +17,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aiao-io/rx.git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
     "directory": "packages/rx-angular"
   },
   "type": "module",

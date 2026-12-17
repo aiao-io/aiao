@@ -4,7 +4,7 @@
 function isPermissionRuleViolation(violation): violation is PermissionRuleViolation;
 ```
 
-Defined in: [rx/src/entity/entity-permissions.ts:212](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-permissions.ts#L212)
+Defined in: [rx/src/entity/entity-permissions.ts:212](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-permissions.ts#L212)
 
 违规是不是规则形式的
 

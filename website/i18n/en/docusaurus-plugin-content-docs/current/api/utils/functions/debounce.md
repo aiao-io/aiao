@@ -4,7 +4,7 @@
 function debounce<Func>(func, waitMilliseconds?): (this, ...args) => void;
 ```
 
-Defined in: [utils/src/function/debounce.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/function/debounce.ts#L29)
+Defined in: [utils/src/function/debounce.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/function/debounce.ts#L29)
 
 创建一个防抖函数，确保函数在最后一次调用后延迟指定时间才执行
 连续调用会重置计时器，适用于处理频繁触发的事件（如滚动、输入框输入）

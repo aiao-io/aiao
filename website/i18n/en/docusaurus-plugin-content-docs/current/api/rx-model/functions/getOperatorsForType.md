@@ -4,7 +4,7 @@
 function getOperatorsForType(type, operators?): OperatorDefinition[];
 ```
 
-Defined in: [rx-model/src/query-builder/models/operator.interface.ts:210](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/operator.interface.ts#L210)
+Defined in: [rx-model/src/query-builder/models/operator.interface.ts:210](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/operator.interface.ts#L210)
 
 根据字段类型获取适用的操作符
 

@@ -122,4 +122,4 @@ await target.connect('pglite');
 
 ## 完整示例
 
-参考 [dev-rx-angular](https://github.com/aiao-io/rx/tree/main/apps/dev-rx-angular) 中的集成示例。
+参考 [dev-rx-angular](https://github.com/aiao-io/aiao/tree/main/apps/dev-rx-angular) 中的集成示例。

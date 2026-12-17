@@ -4,7 +4,7 @@
 function breaksReadOnly(sql): boolean;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/raw-write-judgment.ts:799](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/raw-write-judgment.ts#L799)
+Defined in: [rx-plugin-working-tree/src/working-tree/raw-write-judgment.ts:799](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/raw-write-judgment.ts#L799)
 
 这批语句在只读连接上该不该拒：会改数据的语句，加上会改会话状态的 `PRAGMA` / `SET` / `set_config()`。
 

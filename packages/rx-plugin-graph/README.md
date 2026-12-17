@@ -1,6 +1,6 @@
 # @aiao/rx-plugin-graph
 
-> Implements: [US-503 图数据插件](https://github.com/aiao-io/rx/blob/main/requirements/stories/plugin/US-503-graph-data.md)
+> Implements: [US-503 图数据插件](https://github.com/aiao-io/aiao/blob/main/requirements/stories/plugin/US-503-graph-data.md)
 
 AiaoRX 图数据插件，提供有向/无向图、可选边权重与属性、邻居查询和路径查询。
 

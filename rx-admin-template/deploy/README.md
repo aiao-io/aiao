@@ -369,7 +369,7 @@ ADMIN-US-270 在这张表之外另核对三件事：`env-check` 的 `configurati
 
 ### 上线复验（ADMIN-US-270，运行 49160050788）
 
-文件在 [`evidence/local-preview-us270/`](evidence/local-preview-us270/)。部署验收工作流在全新的预演栈上十步全部成功（代码在 `ab5cb93ff`，运行 [49160050788](https://github.com/aiao-io/rx/actions/runs/49160050788)），按 [D-39](../requirements/decisions.md#d-39上线复验改为在本地预演栈上验证admin-us-270) 作为 ADMIN-US-270 的验收证据。发布：A `r20261213-203429-ab5cb93`、回滚演练里的 B `r20261213-210351-ab5cb93`。
+文件在 [`evidence/local-preview-us270/`](evidence/local-preview-us270/)。部署验收工作流在全新的预演栈上十步全部成功（代码在 `ab5cb93ff`，运行 [49160050788](https://github.com/aiao-io/aiao/actions/runs/49160050788)），按 [D-39](../requirements/decisions.md#d-39上线复验改为在本地预演栈上验证admin-us-270) 作为 ADMIN-US-270 的验收证据。发布：A `r20261213-203429-ab5cb93`、回滚演练里的 B `r20261213-210351-ab5cb93`。
 
 | 270 AC | 结果                                                                                                                                                                                                                                                            |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -408,7 +408,7 @@ ADMIN-US-270 在这张表之外另核对三件事：`env-check` 的 `configurati
 
 1. 建 staging 与 production 两个 Supabase 项目，启用非对称 JWT 签名密钥，access token 有效期设为 10～15 分钟，`db-max-rows` ≥ 500，配置真实 SMTP 与验证码模板，开启 Realtime「只允许私有频道」。评估结论：按代码，产品只用私有频道，工作台的变更通知与在线成员（`packages/collaboration/src/client/workspace-feed.ts`）和 Supabase 适配器的数据频道都以 `private: true` 加入，频道授权走 `realtime.messages` 的 RLS（成员能加入、非成员被拒，见 `e2e/deployed-rls.spec.ts`），开启之后只拒绝公开频道，不影响产品；预演栈的租户沿用默认，不开。
 2. 把本手册的 8 步接进真实的发布流水线（CI 里执行同样的 Nx 命令，静态托管用预览部署 + promote 实现第 6～8 步），发布记录写到 CI 的制品或发布系统里。
-3. 在干净的 staging 项目上按发布顺序安装两次（第一次首次安装，第二次走升级）并比对结构导出；ADMIN-US-281 之后 `public` 里有平台的表与函数，结构快照要取装了整个安装集之后的新快照。按迁移文件及其 SHA-256 核对所用基线。`8458ed322` 上的 CI 预演在干净的预演栈上按安装清单装好整个安装集（平台 SQL：`docker/sql` 的 01、02、04 与生产权限脚本，再装 36 个产品迁移，到 `202612130286`），二次执行、注入失败、升级做了一半与恢复的演练全部通过，三端站点与 `/shop/` 下的用户端都经发布前后的核对。[产品结构快照](evidence/local-preview-2026-12-13/ac1-product-schema.sql) · [迁移清单与验收摘要](evidence/local-preview-2026-12-13/ac1-migration-check.json) · [CI 发布验收](https://github.com/aiao-io/rx/actions/runs/49111420981)。之前的基线（`6d0adf143`，30 个迁移，没有平台 SQL）留在 [`local-preview-2026-12-12/`](evidence/local-preview-2026-12-12/)。
+3. 在干净的 staging 项目上按发布顺序安装两次（第一次首次安装，第二次走升级）并比对结构导出；ADMIN-US-281 之后 `public` 里有平台的表与函数，结构快照要取装了整个安装集之后的新快照。按迁移文件及其 SHA-256 核对所用基线。`8458ed322` 上的 CI 预演在干净的预演栈上按安装清单装好整个安装集（平台 SQL：`docker/sql` 的 01、02、04 与生产权限脚本，再装 36 个产品迁移，到 `202612130286`），二次执行、注入失败、升级做了一半与恢复的演练全部通过，三端站点与 `/shop/` 下的用户端都经发布前后的核对。[产品结构快照](evidence/local-preview-2026-12-13/ac1-product-schema.sql) · [迁移清单与验收摘要](evidence/local-preview-2026-12-13/ac1-migration-check.json) · [CI 发布验收](https://github.com/aiao-io/aiao/actions/runs/49111420981)。之前的基线（`6d0adf143`，30 个迁移，没有平台 SQL）留在 [`local-preview-2026-12-12/`](evidence/local-preview-2026-12-12/)。
 
    将 `ADMIN_OWNER_DATABASE_URL` 和 `pg_dump` 的连接参数都指向该 staging 项目。使用结构快照头部所列版本的 `pg_dump`，从仓库根执行下列比对。输出字段 `secondMatchesFirst` 和 `firstMatchesBaseline` 分别对应二次迁移与仓库基线的结构一致性。
 

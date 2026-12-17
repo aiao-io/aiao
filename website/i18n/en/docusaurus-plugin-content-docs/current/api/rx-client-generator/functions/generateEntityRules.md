@@ -4,7 +4,7 @@
 function generateEntityRules(generator, metadata, firstMetadata?, ignoreKeys?, result?, patch?): RuleTypeData[];
 ```
 
-Defined in: [rx-client-generator/src/generators/entity-rules.ts:289](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/entity-rules.ts#L289)
+Defined in: [rx-client-generator/src/generators/entity-rules.ts:289](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/generators/entity-rules.ts#L289)
 
 递归收集一个实体（含外键与关系对端）的全部查询规则。
 

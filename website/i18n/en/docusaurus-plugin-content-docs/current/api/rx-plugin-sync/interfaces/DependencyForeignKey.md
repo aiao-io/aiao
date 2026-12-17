@@ -1,6 +1,6 @@
 # DependencyForeignKey
 
-Defined in: [rx-plugin-sync/src/dependency-graph.ts:63](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L63)
+Defined in: [rx-plugin-sync/src/dependency-graph.ts:63](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L63)
 
 依赖图上的一条外键：`from` 的 `properties` 指向 `to`
 
@@ -20,7 +20,7 @@ Defined in: [rx-plugin-sync/src/dependency-graph.ts:63](https://github.com/aiao-
 readonly from: RepositoryIdentifier;
 ```
 
-Defined in: [rx-plugin-sync/src/dependency-graph.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L65)
+Defined in: [rx-plugin-sync/src/dependency-graph.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L65)
 
 持有外键的仓库
 
@@ -32,7 +32,7 @@ Defined in: [rx-plugin-sync/src/dependency-graph.ts:65](https://github.com/aiao-
 readonly name: string;
 ```
 
-Defined in: [rx-plugin-sync/src/dependency-graph.ts:69](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L69)
+Defined in: [rx-plugin-sync/src/dependency-graph.ts:69](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L69)
 
 关系名或复合外键名
 
@@ -44,7 +44,7 @@ Defined in: [rx-plugin-sync/src/dependency-graph.ts:69](https://github.com/aiao-
 readonly nullable: boolean;
 ```
 
-Defined in: [rx-plugin-sync/src/dependency-graph.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L81)
+Defined in: [rx-plugin-sync/src/dependency-graph.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L81)
 
 能不能先写空
 
@@ -56,7 +56,7 @@ Defined in: [rx-plugin-sync/src/dependency-graph.ts:81](https://github.com/aiao-
 readonly nullableProperties: readonly string[];
 ```
 
-Defined in: [rx-plugin-sync/src/dependency-graph.ts:83](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L83)
+Defined in: [rx-plugin-sync/src/dependency-graph.ts:83](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L83)
 
 先写空时置空的那些属性：`properties` 里可空的那几个
 
@@ -68,7 +68,7 @@ Defined in: [rx-plugin-sync/src/dependency-graph.ts:83](https://github.com/aiao-
 readonly properties: readonly string[];
 ```
 
-Defined in: [rx-plugin-sync/src/dependency-graph.ts:71](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L71)
+Defined in: [rx-plugin-sync/src/dependency-graph.ts:71](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L71)
 
 本侧参与外键的属性
 
@@ -80,7 +80,7 @@ Defined in: [rx-plugin-sync/src/dependency-graph.ts:71](https://github.com/aiao-
 readonly referencedIdProperty?: string;
 ```
 
-Defined in: [rx-plugin-sync/src/dependency-graph.ts:79](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L79)
+Defined in: [rx-plugin-sync/src/dependency-graph.ts:79](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L79)
 
 本侧存着被引用行 id 的属性：关系外键就是它那一列，复合外键是映射到被引用实体 `id` 的那一个
 
@@ -97,6 +97,6 @@ Defined in: [rx-plugin-sync/src/dependency-graph.ts:79](https://github.com/aiao-
 readonly to: RepositoryIdentifier;
 ```
 
-Defined in: [rx-plugin-sync/src/dependency-graph.ts:67](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L67)
+Defined in: [rx-plugin-sync/src/dependency-graph.ts:67](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L67)
 
 被引用的仓库

@@ -4,7 +4,7 @@
 function injectEntityDialog<TResult, TData>(options?): InjectEntityDialogReturn<TResult, TData>;
 ```
 
-Defined in: [rx-model-angular/src/headless/bindings.ts:174](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/headless/bindings.ts#L174)
+Defined in: [rx-model-angular/src/headless/bindings.ts:174](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/headless/bindings.ts#L174)
 
 注入响应式对话框生命周期控制器。
 

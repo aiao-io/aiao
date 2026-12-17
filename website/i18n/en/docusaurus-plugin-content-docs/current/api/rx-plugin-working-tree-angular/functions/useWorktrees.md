@@ -4,7 +4,7 @@
 function useWorktrees(): WorktreesResource;
 ```
 
-Defined in: [rx-plugin-working-tree-angular/src/use-worktrees.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-angular/src/use-worktrees.ts#L93)
+Defined in: [rx-plugin-working-tree-angular/src/use-worktrees.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-angular/src/use-worktrees.ts#L93)
 
 读写当前数据库的检出位（只读检出位与可写检出位）；在注入上下文里调用。
 

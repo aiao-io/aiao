@@ -1,6 +1,6 @@
 # SqliteOfficialOptions
 
-Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:51](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L51)
+Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:51](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L51)
 
 官方 sqlite-wasm 适配器的完整选项。
 
@@ -16,7 +16,7 @@ Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:51](https://gith
 batchTimeout?: number;
 ```
 
-Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L31)
+Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L31)
 
 #### Default
 
@@ -36,7 +36,7 @@ Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:31](https://gith
 cacheSizeKb?: number;
 ```
 
-Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L29)
+Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L29)
 
 #### See
 
@@ -60,7 +60,7 @@ https://www.sqlite.org/pragma.html#pragma_cache_size
 locateFile?: (name) => string;
 ```
 
-Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L23)
+Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:23](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L23)
 
 自定义 Emscripten 资源定位函数；不能传给 worker。
 
@@ -92,7 +92,7 @@ Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:23](https://gith
 opfs?: boolean;
 ```
 
-Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L10)
+Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:10](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L10)
 
 是否使用 OPFS 持久化数据库。
 
@@ -108,7 +108,7 @@ Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:10](https://gith
 opfsFallback?: OpfsFallback;
 ```
 
-Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L33)
+Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L33)
 
 OPFS 数据库打开失败时的行为。@default 'throw'
 
@@ -128,7 +128,7 @@ Oo1ClientBase
 opfsProxyPath?: string;
 ```
 
-Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:14](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L14)
+Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:14](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L14)
 
 OPFS proxy worker 文件的显式 URL。
 
@@ -144,7 +144,7 @@ OPFS proxy worker 文件的显式 URL。
 print?: (msg) => void;
 ```
 
-Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L25)
+Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:25](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L25)
 
 sqlite 标准输出处理函数；不能传给 worker。
 
@@ -170,7 +170,7 @@ sqlite 标准输出处理函数；不能传给 worker。
 printErr?: (msg) => void;
 ```
 
-Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L27)
+Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:27](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L27)
 
 sqlite 标准错误处理函数；不能传给 worker。
 
@@ -196,7 +196,7 @@ sqlite 标准错误处理函数；不能传给 worker。
 repositories?: Record<string, SqliteOfficialRepositoryConstructor<RepositoryBase<AnyEntityType>>>;
 ```
 
-Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L53)
+Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L53)
 
 按实体名覆盖默认 Repository / TreeRepository 的构造器。
 
@@ -208,7 +208,7 @@ Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:53](https://gith
 sharedWorker?: boolean;
 ```
 
-Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:39](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L39)
+Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:39](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L39)
 
 是否在 shared worker 中运行客户端。
 
@@ -224,7 +224,7 @@ Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:39](https://gith
 sharedWorkerInstance?: SharedWorker;
 ```
 
-Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:41](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L41)
+Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:41](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L41)
 
 由调用方创建并持有的 shared worker。
 
@@ -240,7 +240,7 @@ Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:41](https://gith
 wasmPath?: string;
 ```
 
-Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:12](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L12)
+Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:12](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L12)
 
 sqlite WASM 文件的显式 URL。
 
@@ -256,7 +256,7 @@ sqlite WASM 文件的显式 URL。
 worker?: boolean;
 ```
 
-Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L35)
+Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:35](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L35)
 
 是否在专用 worker 中运行客户端。
 
@@ -272,7 +272,7 @@ Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:35](https://gith
 workerInstance?: Worker;
 ```
 
-Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L37)
+Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L37)
 
 由调用方创建并持有的专用 worker；适配器断开时不会代替调用方终止它。
 

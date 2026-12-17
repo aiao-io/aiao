@@ -1,6 +1,6 @@
 # BoardDetailService
 
-Defined in: [rx-plugin-board/src/detail-service.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/detail-service.ts#L52)
+Defined in: [rx-plugin-board/src/detail-service.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/detail-service.ts#L52)
 
 详情编辑服务：打开快照、一次保存与即改即存（见文件头）。
 
@@ -12,7 +12,7 @@ Defined in: [rx-plugin-board/src/detail-service.ts:52](https://github.com/aiao-i
 new BoardDetailService(rx, ctx): BoardDetailService;
 ```
 
-Defined in: [rx-plugin-board/src/detail-service.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/detail-service.ts#L53)
+Defined in: [rx-plugin-board/src/detail-service.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/detail-service.ts#L53)
 
 #### Parameters
 
@@ -33,7 +33,7 @@ Defined in: [rx-plugin-board/src/detail-service.ts:53](https://github.com/aiao-i
 openSnapshot(taskId): Promise<TaskDraftSnapshot>;
 ```
 
-Defined in: [rx-plugin-board/src/detail-service.ts:59](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/detail-service.ts#L59)
+Defined in: [rx-plugin-board/src/detail-service.ts:59](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/detail-service.ts#L59)
 
 打开详情：读取当前状态作为快照（不持有事务）。
 
@@ -59,7 +59,7 @@ saveTaskDraft(
 ): Promise<SaveTaskDraftResult>;
 ```
 
-Defined in: [rx-plugin-board/src/detail-service.ts:83](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/detail-service.ts#L83)
+Defined in: [rx-plugin-board/src/detail-service.ts:83](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/detail-service.ts#L83)
 
 一次保存 = 一次事务：字段差集 + 标签关联差集原子提交；未改变内容零写。
 
@@ -87,7 +87,7 @@ saveTaskFields(
 ): Promise<SaveTaskDraftResult>;
 ```
 
-Defined in: [rx-plugin-board/src/detail-service.ts:185](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/detail-service.ts#L185)
+Defined in: [rx-plugin-board/src/detail-service.ts:185](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/detail-service.ts#L185)
 
 即改即存（看板 v2 详情侧栏）：只提交 `patch` 里的字段，一次调用一个事务（一次 undo 反转）。
 

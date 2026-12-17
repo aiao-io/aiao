@@ -1,6 +1,6 @@
 # AdminPreferencesDrawerComponent
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L46)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L46)
 
 偏好面板：由 schema 驱动的五个页签，页脚提供重置 / 复制 / 导入配置。
 
@@ -20,7 +20,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:46
 new AdminPreferencesDrawerComponent(): AdminPreferencesDrawerComponent;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L61)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L61)
 
 #### Returns
 
@@ -34,7 +34,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:61
 protected readonly active: WritableSignal<PreferenceTab>;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L55)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:55](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L55)
 
 ---
 
@@ -44,7 +44,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:55
 protected readonly copyState: WritableSignal<"copy" | "copied" | "copyFailed">;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:57](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L57)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:57](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L57)
 
 ---
 
@@ -54,7 +54,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:57
 protected readonly current: Signal<DrawerTab>;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L58)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L58)
 
 ---
 
@@ -64,7 +64,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:58
 protected readonly hasDiff: Signal<boolean>;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:54](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L54)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:54](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L54)
 
 ---
 
@@ -74,7 +74,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:54
 protected readonly importing: WritableSignal<boolean>;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:56](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L56)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:56](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L56)
 
 ---
 
@@ -84,7 +84,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:56
 protected readonly mobile: Signal<boolean>;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L52)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L52)
 
 ---
 
@@ -94,7 +94,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:52
 protected readonly shell: AdminShell<LucideIconInput>;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:49](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L49)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:49](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L49)
 
 ---
 
@@ -104,7 +104,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:49
 protected readonly t: (key, params?) => string;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L50)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L50)
 
 翻译外壳文案。
 
@@ -127,7 +127,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:50
 protected readonly tabs: Signal<readonly DrawerTab[]>;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L53)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L53)
 
 ---
 
@@ -137,7 +137,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:53
 protected readonly ui: Signal<ShellUiState>;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:51](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L51)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:51](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L51)
 
 ---
 
@@ -147,7 +147,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:51
 protected readonly X: typeof LucideX = LucideX;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:59](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L59)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:59](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L59)
 
 ## Methods
 
@@ -157,7 +157,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:59
 protected close(): void;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L65)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L65)
 
 #### Returns
 
@@ -171,7 +171,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:65
 protected copy(): Promise<void>;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:87](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L87)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:87](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L87)
 
 #### Returns
 
@@ -185,7 +185,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:87
 protected isLabelled(row): boolean;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:83](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L83)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:83](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L83)
 
 部件与快捷键列表自带每一项的标签，设置行本身不渲染标题。
 
@@ -207,7 +207,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:83
 protected isStacked(row): boolean;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:78](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L78)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:78](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L78)
 
 标题与控件独占一行（控件在标题下方）的设置行。
 
@@ -229,7 +229,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:78
 protected onOpenChange(event): void;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:69](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L69)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:69](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L69)
 
 #### Parameters
 
@@ -250,7 +250,7 @@ Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:69
 protected onTab(id): void;
 ```
 
-Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L73)
+Defined in: [rx-admin-angular/src/preferences/preferences-drawer.component.ts:73](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/preferences/preferences-drawer.component.ts#L73)
 
 #### Parameters
 

@@ -1,6 +1,6 @@
 # WorktreeBranchHeldError
 
-Defined in: [rx/src/system/active-branch-guard.ts:218](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L218)
+Defined in: [rx/src/system/active-branch-guard.ts:218](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L218)
 
 分支已被可写检出位持有，主检出位不能再持有它。
 
@@ -29,7 +29,7 @@ Defined in: [rx/src/system/active-branch-guard.ts:218](https://github.com/aiao-i
 new WorktreeBranchHeldError(branchId, holderKey): WorktreeBranchHeldError;
 ```
 
-Defined in: [rx/src/system/active-branch-guard.ts:222](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L222)
+Defined in: [rx/src/system/active-branch-guard.ts:222](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L222)
 
 #### Parameters
 
@@ -54,7 +54,7 @@ Defined in: [rx/src/system/active-branch-guard.ts:222](https://github.com/aiao-i
 readonly branchId: string;
 ```
 
-Defined in: [rx/src/system/active-branch-guard.ts:224](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L224)
+Defined in: [rx/src/system/active-branch-guard.ts:224](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L224)
 
 被持有的分支 id
 
@@ -80,7 +80,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: "worktree_branch_held" = 'worktree_branch_held';
 ```
 
-Defined in: [rx/src/system/active-branch-guard.ts:220](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L220)
+Defined in: [rx/src/system/active-branch-guard.ts:220](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L220)
 
 稳定错误码，恒为 `'worktree_branch_held'`；字面量的理由见 [AmbiguousActiveBranchError.code](/api/rx/classes/AmbiguousActiveBranchError.md#code)
 
@@ -92,7 +92,7 @@ Defined in: [rx/src/system/active-branch-guard.ts:220](https://github.com/aiao-i
 readonly holderKey: string;
 ```
 
-Defined in: [rx/src/system/active-branch-guard.ts:226](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L226)
+Defined in: [rx/src/system/active-branch-guard.ts:226](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L226)
 
 持有它的那个检出位写下的持有键
 
@@ -243,7 +243,7 @@ static heldBy(
 ): WorktreeBranchHeldError | null;
 ```
 
-Defined in: [rx/src/system/active-branch-guard.ts:250](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L250)
+Defined in: [rx/src/system/active-branch-guard.ts:250](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L250)
 
 判 `branchId` 是不是在别人手里：没人持有、或持有的就是 `ownKey` 自己时返回 `null`，否则返回要抛的错。
 
@@ -312,7 +312,7 @@ static throwIfHeld(
 ): void;
 ```
 
-Defined in: [rx/src/system/active-branch-guard.ts:267](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L267)
+Defined in: [rx/src/system/active-branch-guard.ts:267](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L267)
 
 持有 `branchId` 之前的检查：它在别人手里就抛，判定见 [WorktreeBranchHeldError.heldBy](#heldby)。
 

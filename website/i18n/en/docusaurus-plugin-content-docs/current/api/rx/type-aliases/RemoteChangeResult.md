@@ -14,7 +14,7 @@ type RemoteChangeResult =
     };
 ```
 
-Defined in: [rx/src/rx-adapter.ts:68](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L68)
+Defined in: [rx/src/rx-adapter.ts:68](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L68)
 
 单条源变更的远端处理结果
 

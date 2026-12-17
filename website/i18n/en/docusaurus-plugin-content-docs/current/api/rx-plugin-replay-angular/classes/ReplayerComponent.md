@@ -1,6 +1,6 @@
 # ReplayerComponent
 
-Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L50)
+Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L50)
 
 会话回放组件：在组件内的一个 `div` 上挂核心的 `mountReplayer`，输入变化走 `update()`，销毁时 `destroy()`。
 
@@ -24,7 +24,7 @@ Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:50](https://gith
 new ReplayerComponent(): ReplayerComponent;
 ```
 
-Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:75](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L75)
+Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:75](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L75)
 
 #### Returns
 
@@ -38,7 +38,7 @@ Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:75](https://gith
 readonly aoCommitRestore: OutputEmitterRef<ReplayerCommitRestoreEvent>;
 ```
 
-Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L73)
+Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:73](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L73)
 
 点 commit 标记后的恢复结果（成功、四种拒绝或抛错）。
 
@@ -50,7 +50,7 @@ Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:73](https://gith
 readonly aoTimeChange: OutputEmitterRef<number>;
 ```
 
-Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:71](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L71)
+Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:71](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L71)
 
 播放 / 跳转导致回放时刻变化（ms）。
 
@@ -62,7 +62,7 @@ Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:71](https://gith
 readonly initialTime: InputSignal<number | undefined>;
 ```
 
-Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:68](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L68)
+Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:68](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L68)
 
 加载完成后落到的时刻（相对会话起点的 ms，默认 0）；之后再改等价于 `seek()`。
 
@@ -74,7 +74,7 @@ Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:68](https://gith
 readonly replay: InputSignal<ReplayManager>;
 ```
 
-Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L64)
+Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:64](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L64)
 
 录制门面（`rx.replay`）。换实例会重新加载。
 
@@ -86,7 +86,7 @@ Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:64](https://gith
 readonly sessionId: InputSignal<string>;
 ```
 
-Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:66](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L66)
+Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:66](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L66)
 
 要回放的会话。换会话会重新加载，不重建组件。
 
@@ -98,7 +98,7 @@ Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:66](https://gith
 pause(): void;
 ```
 
-Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:112](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L112)
+Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:112](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L112)
 
 暂停；加载完成前调用是空操作。
 
@@ -114,7 +114,7 @@ Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:112](https://git
 play(): void;
 ```
 
-Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:107](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L107)
+Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:107](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L107)
 
 播放；加载完成前调用是空操作。
 
@@ -130,7 +130,7 @@ Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:107](https://git
 seek(timeMs): void;
 ```
 
-Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:117](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L117)
+Defined in: [rx-plugin-replay-angular/src/replayer.component.ts:117](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-angular/src/replayer.component.ts#L117)
 
 跳到相对会话起点的 `timeMs`；加载完成前调用会记下目标时刻。
 

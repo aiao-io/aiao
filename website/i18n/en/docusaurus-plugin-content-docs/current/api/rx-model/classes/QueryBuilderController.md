@@ -4,7 +4,7 @@ sidebar_label: 'QueryBuilderController⟨T⟩'
 
 # QueryBuilderController`<T>`
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L45)
+Defined in: [rx-model/src/query-builder/services/headless.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L45)
 
 对现有 QueryBuilderService 的无 UI 外观包装。
 
@@ -26,7 +26,7 @@ Defined in: [rx-model/src/query-builder/services/headless.ts:45](https://github.
 new QueryBuilderController<T>(options?): QueryBuilderController<T>;
 ```
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L58)
+Defined in: [rx-model/src/query-builder/services/headless.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L58)
 
 #### Parameters
 
@@ -48,7 +48,7 @@ Defined in: [rx-model/src/query-builder/services/headless.ts:58](https://github.
 get snapshot(): QueryBuilderSnapshot<T>;
 ```
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:54](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L54)
+Defined in: [rx-model/src/query-builder/services/headless.ts:54](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L54)
 
 读取与内部状态隔离的查询快照。
 
@@ -64,7 +64,7 @@ Defined in: [rx-model/src/query-builder/services/headless.ts:54](https://github.
 addGroup(parentGroupId?, combinator?): string;
 ```
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:106](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L106)
+Defined in: [rx-model/src/query-builder/services/headless.ts:106](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L106)
 
 新增 AND 或 OR 规则组，沿用现有嵌套限制。
 
@@ -87,7 +87,7 @@ Defined in: [rx-model/src/query-builder/services/headless.ts:106](https://github
 addRule(parentGroupId?, rule?): string;
 ```
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L100)
+Defined in: [rx-model/src/query-builder/services/headless.ts:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L100)
 
 在目标组中新增规则，返回规则 ID。
 
@@ -110,7 +110,7 @@ Defined in: [rx-model/src/query-builder/services/headless.ts:100](https://github
 clear(): void;
 ```
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:134](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L134)
+Defined in: [rx-model/src/query-builder/services/headless.ts:134](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L134)
 
 清空规则并建立新的空根组。
 
@@ -126,7 +126,7 @@ Defined in: [rx-model/src/query-builder/services/headless.ts:134](https://github
 dispose(): void;
 ```
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:153](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L153)
+Defined in: [rx-model/src/query-builder/services/headless.ts:153](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L153)
 
 解除查询服务订阅并销毁内部服务。
 
@@ -142,7 +142,7 @@ Defined in: [rx-model/src/query-builder/services/headless.ts:153](https://github
 fromAiaoRxQuery(query): void;
 ```
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:139](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L139)
+Defined in: [rx-model/src/query-builder/services/headless.ts:139](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L139)
 
 载入 AiaoRx 查询并由现有转换器分配规则 ID。
 
@@ -168,7 +168,7 @@ moveItem(
 ): void;
 ```
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:129](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L129)
+Defined in: [rx-model/src/query-builder/services/headless.ts:129](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L129)
 
 将规则或分组移动到目标组的指定位置。
 
@@ -192,7 +192,7 @@ Defined in: [rx-model/src/query-builder/services/headless.ts:129](https://github
 remove(itemId): void;
 ```
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:124](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L124)
+Defined in: [rx-model/src/query-builder/services/headless.ts:124](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L124)
 
 删除规则或非根规则组。
 
@@ -214,7 +214,7 @@ Defined in: [rx-model/src/query-builder/services/headless.ts:124](https://github
 setFields(fields): void;
 ```
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:91](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L91)
+Defined in: [rx-model/src/query-builder/services/headless.ts:91](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L91)
 
 替换字段元数据并重新校验现有规则。
 
@@ -236,7 +236,7 @@ Defined in: [rx-model/src/query-builder/services/headless.ts:91](https://github.
 subscribe(listener): () => void;
 ```
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:84](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L84)
+Defined in: [rx-model/src/query-builder/services/headless.ts:84](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L84)
 
 订阅查询状态事件，返回取消订阅函数。
 
@@ -258,7 +258,7 @@ Defined in: [rx-model/src/query-builder/services/headless.ts:84](https://github.
 toAiaoRxQuery(): RuleGroup<T>;
 ```
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:144](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L144)
+Defined in: [rx-model/src/query-builder/services/headless.ts:144](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L144)
 
 将当前状态转换为 AiaoRx 查询并返回隔离副本。
 
@@ -274,7 +274,7 @@ Defined in: [rx-model/src/query-builder/services/headless.ts:144](https://github
 updateGroupCombinator(groupId, combinator): void;
 ```
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:118](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L118)
+Defined in: [rx-model/src/query-builder/services/headless.ts:118](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L118)
 
 更新规则组的 AND 或 OR 组合方式。
 
@@ -297,7 +297,7 @@ Defined in: [rx-model/src/query-builder/services/headless.ts:118](https://github
 updateRule(ruleId, updates): void;
 ```
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:112](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L112)
+Defined in: [rx-model/src/query-builder/services/headless.ts:112](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L112)
 
 修改指定规则的字段、操作符或值。
 
@@ -320,7 +320,7 @@ Defined in: [rx-model/src/query-builder/services/headless.ts:112](https://github
 validate(): ValidationResult;
 ```
 
-Defined in: [rx-model/src/query-builder/services/headless.ts:148](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L148)
+Defined in: [rx-model/src/query-builder/services/headless.ts:148](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/headless.ts#L148)
 
 校验当前规则树并返回字段定位错误。
 

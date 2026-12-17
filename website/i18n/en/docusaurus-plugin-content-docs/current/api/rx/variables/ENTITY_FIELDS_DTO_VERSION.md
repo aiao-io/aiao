@@ -4,7 +4,7 @@
 const ENTITY_FIELDS_DTO_VERSION: 1 = 1;
 ```
 
-Defined in: [rx/src/entity/entity-field.utils.ts:182](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L182)
+Defined in: [rx/src/entity/entity-field.utils.ts:182](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L182)
 
 字段描述 DTO 的协议版本。
 

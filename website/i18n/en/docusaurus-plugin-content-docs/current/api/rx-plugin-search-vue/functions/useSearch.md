@@ -4,7 +4,7 @@
 function useSearch(source, options?): UseSearchReturn;
 ```
 
-Defined in: [rx-plugin-search-vue/src/use-search.ts:115](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search-vue/src/use-search.ts#L115)
+Defined in: [rx-plugin-search-vue/src/use-search.ts:115](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search-vue/src/use-search.ts#L115)
 
 将 `SearchHandle` 的响应式输出适配为 Vue composable。
 

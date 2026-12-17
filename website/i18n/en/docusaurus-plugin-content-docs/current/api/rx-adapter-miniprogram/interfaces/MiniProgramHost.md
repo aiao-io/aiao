@@ -1,6 +1,6 @@
 # MiniProgramHost
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:87](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L87)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:87](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L87)
 
 平台无关的小程序宿主：同步文件、用户数据目录、安全随机源与平台 id。
 
@@ -16,7 +16,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:87](https://gi
 readonly capabilityNames: MiniProgramHostCapabilityNames;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L97)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L97)
 
 预检能力名。
 
@@ -28,7 +28,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:97](https://gi
 readonly defaultWasmPath?: string;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:124](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L124)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:124](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L124)
 
 未传 `wasmPath` 时使用的代码包内 wasm 路径；缺省为 [DEFAULT\_WASM\_PATH](/api/rx-adapter-miniprogram/variables/DEFAULT_WASM_PATH.md)，微信不设。
 
@@ -44,7 +44,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:124](https://g
 readonly displayName: string;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:91](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L91)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:91](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L91)
 
 报错前缀，如 `微信小程序`。
 
@@ -56,7 +56,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:91](https://gi
 readonly fileLayout?: MiniProgramFileLayout;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:117](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L117)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:117](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L117)
 
 存储布局；缺省为 `{ kind: 'single' }`，微信不设。
 
@@ -73,7 +73,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:117](https://g
 readonly platform: "wechat" | "douyin" | "alipay";
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:89](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L89)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:89](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L89)
 
 平台 id，必须在 [MINI\_PROGRAM\_PLATFORM\_IDS](/api/rx-adapter-miniprogram/variables/MINI_PROGRAM_PLATFORM_IDS.md) 中。
 
@@ -85,7 +85,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:89](https://gi
 readonly runtimeGlobal?: typeof globalThis;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:109](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L109)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:109](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L109)
 
 真实全局对象；缺省时用环境里的 `globalThis`。
 
@@ -104,7 +104,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:109](https://g
 readonly shortName: string;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L93)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L93)
 
 文件 VFS 报错里的平台简称，如 `微信`。
 
@@ -116,7 +116,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:93](https://gi
 readonly userDataPath: string | undefined;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:99](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L99)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:99](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L99)
 
 用户数据目录；平台不提供时为 `undefined`，由预检报缺失。
 
@@ -128,7 +128,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:99](https://gi
 readonly wasmRuntimeName: string;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:95](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L95)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:95](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L95)
 
 平台 WASM 运行时全局名，如 `WXWebAssembly`。
 
@@ -142,7 +142,7 @@ getFileSystemManager():
   | undefined;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:126](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L126)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:126](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L126)
 
 同步文件系统；平台不提供时返回 `undefined`，由预检报缺失。
 
@@ -159,7 +159,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:126](https://g
 prepareRuntime ? runtimeGlobal : Promise<void>;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:142](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L142)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:142](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L142)
 
 引导运行时时、装通用 polyfill 之前调用一次，给宿主补齐平台特有的缺口或检测连接依赖的能力；微信、抖音不设，支付宝设。
 
@@ -185,7 +185,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:142](https://g
 requestRandomValues(length): Promise<Uint8Array<ArrayBufferLike>>;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:133](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L133)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:133](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L133)
 
 向平台申请恰好 `length` 字节的密码学安全随机数；做不到必须 reject，不许降级。
 

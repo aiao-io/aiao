@@ -4,7 +4,7 @@
 type AiaoRxChangeEntityMetadataResolver = (entity, namespace) => EntityMetadata | undefined;
 ```
 
-Defined in: [rx/src/system/change-codec.ts:216](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change-codec.ts#L216)
+Defined in: [rx/src/system/change-codec.ts:216](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change-codec.ts#L216)
 
 反查**对端实体**元数据的回调。
 

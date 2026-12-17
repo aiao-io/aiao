@@ -4,7 +4,7 @@
 function getRelationIgnoreKeys(relation): string[];
 ```
 
-Defined in: [rx-model/src/query-builder/utils/metadata-field-extractor.ts:110](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/metadata-field-extractor.ts#L110)
+Defined in: [rx-model/src/query-builder/utils/metadata-field-extractor.ts:110](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/metadata-field-extractor.ts#L110)
 
 获取关系需要忽略的键（避免循环引用）
 

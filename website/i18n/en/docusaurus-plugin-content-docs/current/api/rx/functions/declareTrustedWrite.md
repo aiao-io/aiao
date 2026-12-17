@@ -4,7 +4,7 @@
 function declareTrustedWrite(scope, declaration): void;
 ```
 
-Defined in: [rx/src/trusted-write/trusted-write-scope.ts:98](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-scope.ts#L98)
+Defined in: [rx/src/trusted-write/trusted-write-scope.ts:98](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-scope.ts#L98)
 
 声明紧接着这一次写的意图
 

@@ -1,6 +1,6 @@
 # SwitchBranchCommitEvent
 
-Defined in: [rx/src/rx-events.ts:435](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L435)
+Defined in: [rx/src/rx-events.ts:435](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L435)
 
 分支切换提交事件
 
@@ -16,7 +16,7 @@ Defined in: [rx/src/rx-events.ts:435](https://github.com/aiao-io/rx/blob/da799da
 new SwitchBranchCommitEvent(branchName): SwitchBranchCommitEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:423](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L423)
+Defined in: [rx/src/rx-events.ts:423](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L423)
 
 #### Parameters
 
@@ -40,7 +40,7 @@ Defined in: [rx/src/rx-events.ts:423](https://github.com/aiao-io/rx/blob/da799da
 readonly branchName: string;
 ```
 
-Defined in: [rx/src/rx-events.ts:425](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L425)
+Defined in: [rx/src/rx-events.ts:425](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L425)
 
 分支名称
 
@@ -56,4 +56,4 @@ Defined in: [rx/src/rx-events.ts:425](https://github.com/aiao-io/rx/blob/da799da
 type: 'SWITCH_BRANCH_COMMIT' = SWITCH_BRANCH_COMMIT;
 ```
 
-Defined in: [rx/src/rx-events.ts:436](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L436)
+Defined in: [rx/src/rx-events.ts:436](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L436)

@@ -4,7 +4,7 @@
 type HttpMethod = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L23)
+Defined in: [rx-adapter-http/src/http.interface.ts:23](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L23)
 
 handler 可以产出的 HTTP 方法。
 

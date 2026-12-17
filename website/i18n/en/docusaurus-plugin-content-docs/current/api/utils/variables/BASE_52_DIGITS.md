@@ -4,7 +4,7 @@
 const BASE_52_DIGITS: string;
 ```
 
-Defined in: [utils/src/indexing/fractional-indexing.ts:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/indexing/fractional-indexing.ts#L35)
+Defined in: [utils/src/indexing/fractional-indexing.ts:35](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/indexing/fractional-indexing.ts#L35)
 
 base-52 字母表：A-Z + a-z
 

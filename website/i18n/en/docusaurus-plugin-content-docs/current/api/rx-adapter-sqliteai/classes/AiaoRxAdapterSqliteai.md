@@ -1,6 +1,6 @@
 # AiaoRxAdapterSqliteai
 
-Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:19](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts#L19)
+Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:19](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts#L19)
 
 基于 `@sqliteai/sqlite-wasm` 的 AiaoRx 本地存储适配器。
 
@@ -21,7 +21,7 @@ Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:19](https://github
 new AiaoRxAdapterSqliteai(rx, options): AiaoRxAdapterSqliteai;
 ```
 
-Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts#L23)
+Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:23](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts#L23)
 
 #### Parameters
 
@@ -67,7 +67,7 @@ SharedWorker 里只有一个客户端，每个标签页的适配器都连着它�
 readonly name: string = ADAPTER_NAME;
 ```
 
-Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts#L21)
+Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts#L21)
 
 适配器名，与 `AiaoRx.adapter()` 登记时用的键同值；错误消息与 `getAdapter()` 都按它认人
 
@@ -83,7 +83,7 @@ Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:21](https://github
 readonly options: SqliteaiOptions;
 ```
 
-Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts#L25)
+Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:25](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts#L25)
 
 ---
 
@@ -411,7 +411,7 @@ console.log(result.sha256);
 protected backupStorage(): SqliteBackupStorage;
 ```
 
-Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts#L61)
+Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts#L61)
 
 不开 OPFS 时是内存库；开 OPFS 时是持久化库。
 `opfsFallback: 'memory'` 会在 OPFS 打不开时静默落到内存，恢复目标不确定，报 `unsupported_combination`。
@@ -500,7 +500,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/AiaoRxAdapterSqliteBase.d.ts:29
 canDropStorage(): boolean;
 ```
 
-Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts#L36)
+Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts#L36)
 
 `dropStorage()` 删不删得掉本库（只读检出位建快照库之前问一次，US-313）。
 
@@ -659,7 +659,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/AiaoRxAdapterSqliteBase.d.ts:15
 protected createClient(): Promise<SqliteClientLike>;
 ```
 
-Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:67](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts#L67)
+Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:67](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts#L67)
 
 创建或获取 SQLite 客户端。
 具体 adapter 用各自后端的逻辑实现此方法。
@@ -882,7 +882,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/AiaoRxAdapterSqliteBase.d.ts:16
 dropStorage(): Promise<void>;
 ```
 
-Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts#L50)
+Defined in: [rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqliteai/src/AiaoRxAdapterSqliteai.ts#L50)
 
 删掉本库的持久存储（只读检出位回收快照库，US-313）。
 

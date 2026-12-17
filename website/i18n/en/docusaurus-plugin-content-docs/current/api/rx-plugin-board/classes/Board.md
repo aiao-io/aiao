@@ -1,6 +1,6 @@
 # Board
 
-Defined in: [rx-plugin-board/src/entities/board.entity.ts:20](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/board.entity.ts#L20)
+Defined in: [rx-plugin-board/src/entities/board.entity.ts:20](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/board.entity.ts#L20)
 
 `Board` —— 看板的板：标题必填，描述可选；列与板级标签都挂在板上（US-534 / US-536）。
 
@@ -77,7 +77,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:46
 description: string | null = null;
 ```
 
-Defined in: [rx-plugin-board/src/entities/board.entity.ts:22](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/board.entity.ts#L22)
+Defined in: [rx-plugin-board/src/entities/board.entity.ts:22](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/board.entity.ts#L22)
 
 ---
 
@@ -170,7 +170,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:110
 title: string;
 ```
 
-Defined in: [rx-plugin-board/src/entities/board.entity.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/board.entity.ts#L21)
+Defined in: [rx-plugin-board/src/entities/board.entity.ts:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/board.entity.ts#L21)
 
 ---
 

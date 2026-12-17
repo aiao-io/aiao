@@ -4,7 +4,7 @@
 function getAiaoRxBackupAuthDomain(rx): string | null;
 ```
 
-Defined in: [rx/src/backup/backup-target.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-target.ts#L21)
+Defined in: [rx/src/backup/backup-target.ts:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-target.ts#L21)
 
 加密认证域：有实体声明加密列时为库名（与 keyring 的 namespace 同源），否则 `null`。
 

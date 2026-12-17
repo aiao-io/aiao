@@ -4,7 +4,7 @@
 function findCurrentSyncRecord(rx, namespace, entity, tableSet?): Promise<AiaoRxSync | undefined>;
 ```
 
-Defined in: [rx/src/sync-contract/sync-record-utils.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/sync-record-utils.ts#L50)
+Defined in: [rx/src/sync-contract/sync-record-utils.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/sync-record-utils.ts#L50)
 
 **`Internal`**
 

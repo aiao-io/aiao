@@ -1,6 +1,6 @@
 # MiniProgramFileSystemManager
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:5](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L5)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:5](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L5)
 
 微信小程序同步文件系统的最小契约。
 
@@ -12,7 +12,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:5](https://git
 accessSync(path): void;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:6](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L6)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:6](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L6)
 
 #### Parameters
 
@@ -32,7 +32,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:6](https://git
 mkdirSync(path, recursive?): void;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:7](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L7)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:7](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L7)
 
 #### Parameters
 
@@ -53,7 +53,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:7](https://git
 readFileSync(path, encoding): string;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:8](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L8)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:8](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L8)
 
 #### Parameters
 
@@ -74,7 +74,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:8](https://git
 unlinkSync(path): void;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L9)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:9](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L9)
 
 #### Parameters
 
@@ -94,7 +94,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:9](https://git
 writeFileSync(path, data): void;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L10)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:10](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L10)
 
 #### Parameters
 

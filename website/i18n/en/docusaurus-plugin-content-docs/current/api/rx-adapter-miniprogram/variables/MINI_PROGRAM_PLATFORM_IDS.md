@@ -4,7 +4,7 @@
 const MINI_PROGRAM_PLATFORM_IDS: readonly ['wechat', 'douyin', 'alipay'];
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L52)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L52)
 
 已登记的小程序平台 id。
 

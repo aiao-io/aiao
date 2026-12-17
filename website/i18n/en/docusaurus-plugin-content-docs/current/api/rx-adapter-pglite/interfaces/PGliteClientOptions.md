@@ -1,6 +1,6 @@
 # PGliteClientOptions
 
-Defined in: [rx-adapter-pglite/src/pglite.interface.ts:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.interface.ts#L55)
+Defined in: [rx-adapter-pglite/src/pglite.interface.ts:55](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.interface.ts#L55)
 
 PGlite 客户端配置选项
 扩展自 PGlite 原生配置
@@ -289,7 +289,7 @@ Defined in: node\_modules/.pnpm/@electric-sql+pglite@0.5.12/node\_modules/@elect
 repositories?: Record<string, AdapterRepositoryConstructor<AiaoRxAdapterPGlite>>;
 ```
 
-Defined in: [rx-adapter-pglite/src/pglite.interface.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.interface.ts#L76)
+Defined in: [rx-adapter-pglite/src/pglite.interface.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.interface.ts#L76)
 
 追加的适配器仓储（插件轴）：`BomRepository` 等自定义仓储名 → 构造器。
 与 SQLite 适配器的同名字段同口径（main 双轴注册：门面轴决定公开面、适配器轴执行 SQL）。
@@ -302,7 +302,7 @@ Defined in: [rx-adapter-pglite/src/pglite.interface.ts:76](https://github.com/ai
 restoredDatabase?: PGliteRestoredDatabase;
 ```
 
-Defined in: [rx-adapter-pglite/src/pglite.interface.ts:70](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.interface.ts#L70)
+Defined in: [rx-adapter-pglite/src/pglite.interface.ts:70](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.interface.ts#L70)
 
 领取 [restorePGliteDatabase](/api/rx-adapter-pglite/functions/restorePGliteDatabase.md) 恢复到内存目标得到的数据库，代替新建空库。
 
@@ -346,7 +346,7 @@ Defined in: node\_modules/.pnpm/@electric-sql+pglite@0.5.12/node\_modules/@elect
 store?: "memory" | "idb";
 ```
 
-Defined in: [rx-adapter-pglite/src/pglite.interface.ts:62](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.interface.ts#L62)
+Defined in: [rx-adapter-pglite/src/pglite.interface.ts:62](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.interface.ts#L62)
 
 存储类型
 

@@ -1,6 +1,6 @@
 # BoardLabelService
 
-Defined in: [rx-plugin-board/src/label-service.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-service.ts#L31)
+Defined in: [rx-plugin-board/src/label-service.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-service.ts#L31)
 
 板级标签服务：创建 / 改名 / 改色与「确认在事务外、复核在事务内」的删除（见文件头）。
 
@@ -12,7 +12,7 @@ Defined in: [rx-plugin-board/src/label-service.ts:31](https://github.com/aiao-io
 new BoardLabelService(rx, ctx): BoardLabelService;
 ```
 
-Defined in: [rx-plugin-board/src/label-service.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-service.ts#L32)
+Defined in: [rx-plugin-board/src/label-service.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-service.ts#L32)
 
 #### Parameters
 
@@ -33,7 +33,7 @@ Defined in: [rx-plugin-board/src/label-service.ts:32](https://github.com/aiao-io
 createLabel(input): Promise<BoardLabel>;
 ```
 
-Defined in: [rx-plugin-board/src/label-service.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-service.ts#L37)
+Defined in: [rx-plugin-board/src/label-service.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-service.ts#L37)
 
 #### Parameters
 
@@ -55,7 +55,7 @@ Defined in: [rx-plugin-board/src/label-service.ts:37](https://github.com/aiao-io
 executeLabelDelete(plan): Promise<void>;
 ```
 
-Defined in: [rx-plugin-board/src/label-service.ts:79](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-service.ts#L79)
+Defined in: [rx-plugin-board/src/label-service.ts:79](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-service.ts#L79)
 
 事务内复核并删除：集合变化零写退出；先清关联再删定义，失败整批回滚。
 
@@ -77,7 +77,7 @@ Defined in: [rx-plugin-board/src/label-service.ts:79](https://github.com/aiao-io
 listLabels(): Promise<BoardLabel[]>;
 ```
 
-Defined in: [rx-plugin-board/src/label-service.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-service.ts#L100)
+Defined in: [rx-plugin-board/src/label-service.ts:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-service.ts#L100)
 
 当前板全部标签（创建时间升序、同时刻按 id，US-536 三端对拍顺序）。
 
@@ -93,7 +93,7 @@ Defined in: [rx-plugin-board/src/label-service.ts:100](https://github.com/aiao-i
 planLabelDelete(labelId): Promise<LabelDeletePlan>;
 ```
 
-Defined in: [rx-plugin-board/src/label-service.ts:69](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-service.ts#L69)
+Defined in: [rx-plugin-board/src/label-service.ts:69](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-service.ts#L69)
 
 删除清单：标签与全部关联行（事务外读取）。
 
@@ -115,7 +115,7 @@ Defined in: [rx-plugin-board/src/label-service.ts:69](https://github.com/aiao-io
 recolorLabel(labelId, color): Promise<BoardLabel>;
 ```
 
-Defined in: [rx-plugin-board/src/label-service.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-service.ts#L61)
+Defined in: [rx-plugin-board/src/label-service.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-service.ts#L61)
 
 #### Parameters
 
@@ -136,7 +136,7 @@ Defined in: [rx-plugin-board/src/label-service.ts:61](https://github.com/aiao-io
 renameLabel(labelId, name): Promise<BoardLabel>;
 ```
 
-Defined in: [rx-plugin-board/src/label-service.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-service.ts#L53)
+Defined in: [rx-plugin-board/src/label-service.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/label-service.ts#L53)
 
 #### Parameters
 

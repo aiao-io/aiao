@@ -4,7 +4,7 @@
 function isValidOrderKey(key, digits?, intDigits?): key is string;
 ```
 
-Defined in: [utils/src/indexing/fractional-indexing.ts:237](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/indexing/fractional-indexing.ts#L237)
+Defined in: [utils/src/indexing/fractional-indexing.ts:237](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/indexing/fractional-indexing.ts#L237)
 
 判断一个值是否为指定字母表下的合法排序键
 

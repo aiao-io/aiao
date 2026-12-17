@@ -1,6 +1,6 @@
 # ExpectedActiveBranch
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:289](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L289)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:289](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L289)
 
 调用方**提出的**那份 active 分支断言（[StaleActiveBranchError.expected](/api/rx-plugin-working-tree/classes/StaleActiveBranchError.md#expected) 的类型）
 
@@ -24,7 +24,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:289](https:/
 readonly activationRevision: number;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:294](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L294)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:294](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L294)
 
 调用方捕获或断言的 activation revision
 
@@ -36,6 +36,6 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:294](https:/
 readonly branchId: string | null;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:291](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L291)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:291](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L291)
 
 调用方捕获的 active 分支 ID；`null` = 调用方只断言了代际，没对分支表态

@@ -1,6 +1,6 @@
 # AdminStatusBarComponent
 
-Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/status-bar.component.ts#L44)
+Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/status-bar.component.ts#L44)
 
 底部状态栏：位于页脚之下、贴住窗口底边，左右各一个扩展位，装必须常驻可见的位置与状态信息。
 
@@ -33,7 +33,7 @@ Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:44](https://git
 new AdminStatusBarComponent(): AdminStatusBarComponent;
 ```
 
-Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/status-bar.component.ts#L58)
+Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/status-bar.component.ts#L58)
 
 #### Returns
 
@@ -47,7 +47,7 @@ Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:58](https://git
 readonly end: InputSignal<TemplateRef<unknown> | undefined>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:56](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/status-bar.component.ts#L56)
+Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:56](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/status-bar.component.ts#L56)
 
 状态栏右侧扩展内容的模板；放不下时先于左侧收起。
 
@@ -59,7 +59,7 @@ Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:56](https://git
 protected readonly layout: Signal<LayoutState>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/status-bar.component.ts#L50)
+Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/status-bar.component.ts#L50)
 
 ---
 
@@ -69,7 +69,7 @@ Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:50](https://git
 readonly start: InputSignal<TemplateRef<unknown> | undefined>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/status-bar.component.ts#L53)
+Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/status-bar.component.ts#L53)
 
 状态栏左侧扩展内容的模板。
 
@@ -81,7 +81,7 @@ Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:53](https://git
 protected readonly t: (key, params?) => string;
 ```
 
-Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:49](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/status-bar.component.ts#L49)
+Defined in: [rx-admin-angular/src/layout/status-bar.component.ts:49](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/status-bar.component.ts#L49)
 
 翻译外壳文案。
 

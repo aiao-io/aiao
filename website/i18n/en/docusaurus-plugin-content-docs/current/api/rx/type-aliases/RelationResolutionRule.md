@@ -4,7 +4,7 @@
 type RelationResolutionRule = 'missingRelationPrimary' | 'multipleRelationPrimaries' | 'unsupportedRelationValueType';
 ```
 
-Defined in: [rx/src/entity/metadata-validate.ts:77](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/metadata-validate.ts#L77)
+Defined in: [rx/src/entity/metadata-validate.ts:77](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/metadata-validate.ts#L77)
 
 关系目标解析规则。
 

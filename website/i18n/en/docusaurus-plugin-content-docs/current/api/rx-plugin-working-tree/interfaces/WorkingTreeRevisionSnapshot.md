@@ -1,6 +1,6 @@
 # WorkingTreeRevisionSnapshot
 
-Defined in: [rx-plugin-working-tree/src/working-tree/commit-conflict.ts:96](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-conflict.ts#L96)
+Defined in: [rx-plugin-working-tree/src/working-tree/commit-conflict.ts:96](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-conflict.ts#L96)
 
 命令在自己的写事务里读到的三个位的当前值。
 
@@ -17,7 +17,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/commit-conflict.ts:96](http
 readonly headRevision: number;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/commit-conflict.ts:101](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-conflict.ts#L101)
+Defined in: [rx-plugin-working-tree/src/working-tree/commit-conflict.ts:101](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-conflict.ts#L101)
 
 `CommitBranchRef.headRevision` 的当前值
 
@@ -29,7 +29,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/commit-conflict.ts:101](htt
 readonly token: ActiveBranchToken;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/commit-conflict.ts:98](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-conflict.ts#L98)
+Defined in: [rx-plugin-working-tree/src/working-tree/commit-conflict.ts:98](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-conflict.ts#L98)
 
 事务里读到的 active 分支令牌
 
@@ -41,6 +41,6 @@ Defined in: [rx-plugin-working-tree/src/working-tree/commit-conflict.ts:98](http
 readonly workingTreeRevision: number;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/commit-conflict.ts:104](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-conflict.ts#L104)
+Defined in: [rx-plugin-working-tree/src/working-tree/commit-conflict.ts:104](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-conflict.ts#L104)
 
 `WorkingTreeState.workingTreeRevision` 的当前值

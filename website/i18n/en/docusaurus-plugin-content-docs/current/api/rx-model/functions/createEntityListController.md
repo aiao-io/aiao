@@ -4,7 +4,7 @@
 function createEntityListController<T>(options?): EntityListController<T>;
 ```
 
-Defined in: [rx-model/src/entity-list/headless.ts:480](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L480)
+Defined in: [rx-model/src/entity-list/headless.ts:480](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L480)
 
 创建不依赖展示层的实体列表控制器。
 

@@ -4,7 +4,7 @@
 type DevToolsCancelTimer = () => void;
 ```
 
-Defined in: [rx-devtools/src/v2/clock.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/clock.ts#L24)
+Defined in: [rx-devtools/src/v2/clock.ts:24](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/clock.ts#L24)
 
 取消一个已登记的定时任务。
 

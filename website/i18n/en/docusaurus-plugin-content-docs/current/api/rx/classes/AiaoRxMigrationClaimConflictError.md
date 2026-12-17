@@ -1,6 +1,6 @@
 # AiaoRxMigrationClaimConflictError
 
-Defined in: [rx/src/system/migration.ts:246](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L246)
+Defined in: [rx/src/system/migration.ts:246](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L246)
 
 同名迁移已被另一个 AiaoRx 实例认领执行权
 
@@ -23,7 +23,7 @@ Defined in: [rx/src/system/migration.ts:246](https://github.com/aiao-io/rx/blob/
 new AiaoRxMigrationClaimConflictError(migrationName, cause): AiaoRxMigrationClaimConflictError;
 ```
 
-Defined in: [rx/src/system/migration.ts:249](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L249)
+Defined in: [rx/src/system/migration.ts:249](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L249)
 
 #### Parameters
 
@@ -48,7 +48,7 @@ Defined in: [rx/src/system/migration.ts:249](https://github.com/aiao-io/rx/blob/
 readonly cause: unknown;
 ```
 
-Defined in: [rx/src/system/migration.ts:252](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L252)
+Defined in: [rx/src/system/migration.ts:252](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L252)
 
 #### Inherited from
 
@@ -76,7 +76,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly migrationName: string;
 ```
 
-Defined in: [rx/src/system/migration.ts:251](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L251)
+Defined in: [rx/src/system/migration.ts:251](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L251)
 
 被抢先认领的迁移名
 
@@ -88,7 +88,7 @@ Defined in: [rx/src/system/migration.ts:251](https://github.com/aiao-io/rx/blob/
 readonly name: "AiaoRxMigrationClaimConflictError" = 'AiaoRxMigrationClaimConflictError';
 ```
 
-Defined in: [rx/src/system/migration.ts:247](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L247)
+Defined in: [rx/src/system/migration.ts:247](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L247)
 
 #### Overrides
 

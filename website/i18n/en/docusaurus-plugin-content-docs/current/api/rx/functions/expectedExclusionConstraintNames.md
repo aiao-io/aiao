@@ -4,7 +4,7 @@
 function expectedExclusionConstraintNames(metadata): string[];
 ```
 
-Defined in: [rx/src/system/constraint-drift.ts:59](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/constraint-drift.ts#L59)
+Defined in: [rx/src/system/constraint-drift.ts:59](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/constraint-drift.ts#L59)
 
 元数据确定性生成的全部区间排他约束名（`ex_`，阶段 C）。
 

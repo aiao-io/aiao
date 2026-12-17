@@ -4,7 +4,7 @@
 function useAiaoRxOptional(): AiaoRx | undefined;
 ```
 
-Defined in: [rx-angular/src/rx.provider.ts:157](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-angular/src/rx.provider.ts#L157)
+Defined in: [rx-angular/src/rx.provider.ts:157](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-angular/src/rx.provider.ts#L157)
 
 读取当前注入器中的 AiaoRx 实例，未就绪时返回 `undefined`。
 

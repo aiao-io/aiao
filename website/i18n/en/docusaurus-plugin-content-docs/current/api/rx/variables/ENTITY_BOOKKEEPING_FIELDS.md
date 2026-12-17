@@ -4,7 +4,7 @@
 const ENTITY_BOOKKEEPING_FIELDS: readonly string[];
 ```
 
-Defined in: [rx/src/entity/entity-bookkeeping.ts:16](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-bookkeeping.ts#L16)
+Defined in: [rx/src/entity/entity-bookkeeping.ts:16](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-bookkeeping.ts#L16)
 
 实体行上不表达用户意图的簿记字段：同步回填的 `remoteId` 与审计时间 `createdAt` / `updatedAt`。
 

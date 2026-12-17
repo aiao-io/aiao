@@ -4,7 +4,7 @@
 function mapPropertyType(type): PropertyType;
 ```
 
-Defined in: [rx-model/src/query-builder/utils/metadata-field-extractor.ts:67](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/metadata-field-extractor.ts#L67)
+Defined in: [rx-model/src/query-builder/utils/metadata-field-extractor.ts:67](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/metadata-field-extractor.ts#L67)
 
 将 PropertyType 映射到 FieldMetadata 的 type
 

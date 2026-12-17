@@ -4,7 +4,7 @@
 function buildLocaleChain(preferences): string[];
 ```
 
-Defined in: [rx-i18n/src/locale.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n/src/locale.ts#L46)
+Defined in: [rx-i18n/src/locale.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n/src/locale.ts#L46)
 
 每个节点先精确匹配再查父语言，最后按首次出现顺序去重。
 

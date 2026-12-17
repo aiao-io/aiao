@@ -4,7 +4,7 @@
 function serializeForEnvelope(value, property): Uint8Array;
 ```
 
-Defined in: [rx-adapter-encrypted/src/serialize.ts:69](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/serialize.ts#L69)
+Defined in: [rx-adapter-encrypted/src/serialize.ts:69](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/serialize.ts#L69)
 
 按属性类型把单个非空业务值编码为信封明文字节。
 

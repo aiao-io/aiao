@@ -1,6 +1,6 @@
 # RootBinding
 
-Defined in: [rx-admin/src/shell/root-binding.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/root-binding.ts#L34)
+Defined in: [rx-admin/src/shell/root-binding.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/root-binding.ts#L34)
 
 增量写入根节点属性与样式的绑定。
 
@@ -12,7 +12,7 @@ Defined in: [rx-admin/src/shell/root-binding.ts:34](https://github.com/aiao-io/r
 apply(attributes, style): void;
 ```
 
-Defined in: [rx-admin/src/shell/root-binding.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/root-binding.ts#L40)
+Defined in: [rx-admin/src/shell/root-binding.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/root-binding.ts#L40)
 
 写入属性与样式；上一次写过而这次没有的会被移除。
 
@@ -35,7 +35,7 @@ Defined in: [rx-admin/src/shell/root-binding.ts:40](https://github.com/aiao-io/r
 clear(): void;
 ```
 
-Defined in: [rx-admin/src/shell/root-binding.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/root-binding.ts#L42)
+Defined in: [rx-admin/src/shell/root-binding.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/root-binding.ts#L42)
 
 移除写入过的全部属性与样式。
 

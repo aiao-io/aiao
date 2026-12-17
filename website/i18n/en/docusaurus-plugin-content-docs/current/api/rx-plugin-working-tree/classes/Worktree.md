@@ -1,6 +1,6 @@
 # Worktree
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L65)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L65)
 
 检出位的登记行。
 
@@ -29,7 +29,7 @@ new Worktree(): Worktree;
 branchId: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L76)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L76)
 
 分支视图是目标分支；提交视图是提交所在的分支
 
@@ -41,7 +41,7 @@ Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:76](https://
 commitId: string | null;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:79](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L79)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:79](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L79)
 
 提交视图的提交 id；分支视图为 `null`
 
@@ -53,7 +53,7 @@ Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:79](https://
 createdAt: Date;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:109](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L109)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:109](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L109)
 
 登记时间
 
@@ -65,7 +65,7 @@ Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:109](https:/
 dbName: string | null;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:91](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L91)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:91](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L91)
 
 快照库的逻辑库名（交给快照实例的 `dbName`），回收时按它找库；可写检出位没有快照库，为 `null`
 
@@ -77,7 +77,7 @@ Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:91](https://
 id: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:67](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L67)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:67](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L67)
 
 检出位 id
 
@@ -89,7 +89,7 @@ Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:67](https://
 kind: WorktreeKind;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L73)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:73](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L73)
 
 HEAD 的种类
 
@@ -101,7 +101,7 @@ HEAD 的种类
 lastAccessedAt: Date;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:112](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L112)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:112](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L112)
 
 最后一次打开或刷新的时间
 
@@ -113,7 +113,7 @@ Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:112](https:/
 mode: WorktreeMode;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:70](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L70)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:70](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L70)
 
 只读还是可写
 
@@ -125,7 +125,7 @@ Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:70](https://
 name: string | null;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L97)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L97)
 
 名字（GitHub Desktop 的 Worktree name）；只读检出位为 `null`
 
@@ -137,7 +137,7 @@ Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:97](https://
 owner: WorktreeOwner;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L100)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L100)
 
 归属
 
@@ -149,7 +149,7 @@ Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:100](https:/
 schemaFingerprint: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:106](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L106)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:106](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L106)
 
 复制的实体（可写检出位是那套表的成员）的结构指纹；应用的实体结构变了，持久的检出位就不能再直接打开
 
@@ -161,7 +161,7 @@ Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:106](https:/
 sourceBranchId: string | null;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:82](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L82)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:82](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L82)
 
 建快照（可写检出位是播种）时主库的 active 分支；建完之前为 `null`
 
@@ -173,7 +173,7 @@ Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:82](https://
 sourceChangeId: number | null;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:85](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L85)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:85](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L85)
 
 建快照（播种）时 active 分支停在哪条变更上；没有自有变更或建完之前为 `null`
 
@@ -185,7 +185,7 @@ Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:85](https://
 state: WorktreeState;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:103](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L103)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:103](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L103)
 
 是否已建完
 
@@ -197,7 +197,7 @@ Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:103](https:/
 tableSetSuffix: string | null;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:94](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L94)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:94](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L94)
 
 可写检出位那套影子表的后缀（持有键由它推出）；只读检出位为 `null`
 
@@ -209,6 +209,6 @@ Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:94](https://
 targetChangeId: number | null;
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:88](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L88)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree.entity.ts:88](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree.entity.ts#L88)
 
 快照（播种）停在目标分支的哪条变更上；没有自有变更或建完之前为 `null`

@@ -4,7 +4,7 @@
 const WORKING_TREE_CAPABILITY_VERSION: 1 = 1;
 ```
 
-Defined in: [rx-plugin-working-tree/src/plugin.ts:69](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/plugin.ts#L69)
+Defined in: [rx-plugin-working-tree/src/plugin.ts:69](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/plugin.ts#L69)
 
 本能力写进水位行的版本号
 

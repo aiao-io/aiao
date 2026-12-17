@@ -20,6 +20,6 @@ type BoardErrorCode =
   | 'seed_target_not_empty';
 ```
 
-Defined in: [rx-plugin-board/src/errors.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/errors.ts#L9)
+Defined in: [rx-plugin-board/src/errors.ts:9](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/errors.ts#L9)
 
 领域错误码。

@@ -4,7 +4,7 @@
 function createEntityDialogController<TResult, TData>(options?): EntityDialogController<TResult, TData>;
 ```
 
-Defined in: [rx-model/src/entity-dialog/headless.ts:101](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-dialog/headless.ts#L101)
+Defined in: [rx-model/src/entity-dialog/headless.ts:101](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-dialog/headless.ts#L101)
 
 创建独立于具体弹窗实现的生命周期控制器。
 

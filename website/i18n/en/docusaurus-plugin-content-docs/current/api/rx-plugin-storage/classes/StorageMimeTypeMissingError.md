@@ -1,6 +1,6 @@
 # StorageMimeTypeMissingError
 
-Defined in: [rx-plugin-storage/src/errors.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L61)
+Defined in: [rx-plugin-storage/src/errors.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L61)
 
 HTTP 响应成功但既未传 `options.mimeType` 也无 `Content-Type` 响应头时抛出。
 
@@ -23,7 +23,7 @@ new StorageMimeTypeMissingError(
 ): StorageMimeTypeMissingError;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:68](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L68)
+Defined in: [rx-plugin-storage/src/errors.ts:68](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L68)
 
 创建缺少 MIME 类型错误，可选覆盖默认消息。
 
@@ -93,7 +93,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly opfsPath: string;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:63](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L63)
+Defined in: [rx-plugin-storage/src/errors.ts:63](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L63)
 
 OPFS 内目标缓存路径（已规范化）。
 
@@ -119,7 +119,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly url: string;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L65)
+Defined in: [rx-plugin-storage/src/errors.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L65)
 
 触发本次错误的远程 URL。
 

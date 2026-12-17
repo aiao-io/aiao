@@ -1,6 +1,6 @@
 # CurrencyFormat
 
-Defined in: [rx/src/entity/cascade-options.interface.ts:86](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/cascade-options.interface.ts#L86)
+Defined in: [rx/src/entity/cascade-options.interface.ts:86](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/cascade-options.interface.ts#L86)
 
 货币。`currency` 只校验 ISO 4217 的代码形状 `/^[A-Z]{3}$/`，不内置货币分配表。
 
@@ -12,7 +12,7 @@ Defined in: [rx/src/entity/cascade-options.interface.ts:86](https://github.com/a
 currency: string;
 ```
 
-Defined in: [rx/src/entity/cascade-options.interface.ts:88](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/cascade-options.interface.ts#L88)
+Defined in: [rx/src/entity/cascade-options.interface.ts:88](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/cascade-options.interface.ts#L88)
 
 ---
 
@@ -22,7 +22,7 @@ Defined in: [rx/src/entity/cascade-options.interface.ts:88](https://github.com/a
 kind: 'currency';
 ```
 
-Defined in: [rx/src/entity/cascade-options.interface.ts:87](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/cascade-options.interface.ts#L87)
+Defined in: [rx/src/entity/cascade-options.interface.ts:87](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/cascade-options.interface.ts#L87)
 
 ---
 
@@ -32,7 +32,7 @@ Defined in: [rx/src/entity/cascade-options.interface.ts:87](https://github.com/a
 max?: number;
 ```
 
-Defined in: [rx/src/entity/cascade-options.interface.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/cascade-options.interface.ts#L90)
+Defined in: [rx/src/entity/cascade-options.interface.ts:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/cascade-options.interface.ts#L90)
 
 ---
 
@@ -42,7 +42,7 @@ Defined in: [rx/src/entity/cascade-options.interface.ts:90](https://github.com/a
 min?: number;
 ```
 
-Defined in: [rx/src/entity/cascade-options.interface.ts:89](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/cascade-options.interface.ts#L89)
+Defined in: [rx/src/entity/cascade-options.interface.ts:89](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/cascade-options.interface.ts#L89)
 
 ---
 
@@ -52,4 +52,4 @@ Defined in: [rx/src/entity/cascade-options.interface.ts:89](https://github.com/a
 step?: number;
 ```
 
-Defined in: [rx/src/entity/cascade-options.interface.ts:91](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/cascade-options.interface.ts#L91)
+Defined in: [rx/src/entity/cascade-options.interface.ts:91](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/cascade-options.interface.ts#L91)

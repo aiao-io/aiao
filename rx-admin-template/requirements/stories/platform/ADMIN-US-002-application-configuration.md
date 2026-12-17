@@ -61,4 +61,4 @@ capabilities: [rx:US-526, rx:US-530]
 - [US-526 工作台能力](../../../../requirements/stories/domain/US-526-admin-workbench.md)
 - [US-530 外壳偏好能力](../../../../requirements/stories/domain/US-530-admin-shell-preferences-appearance.md)
 - [D-03 数据兼容与宿主边界](../../decisions.md#d-03数据兼容与宿主边界)
-- [PR #199](https://github.com/aiao-io/rx/pull/199)
+- [PR #199](https://github.com/aiao-io/aiao/pull/199)

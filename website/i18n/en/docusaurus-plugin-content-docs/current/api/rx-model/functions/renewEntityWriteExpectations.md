@@ -4,7 +4,7 @@
 function renewEntityWriteExpectations(rx, options?): Promise<void>;
 ```
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:181](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L181)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:181](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L181)
 
 用户明确切回表单打开时的那条分支之后，重新记下打开着的表单的预期分支
 

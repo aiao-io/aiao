@@ -1,6 +1,6 @@
 # BranchMaterializationPage
 
-Defined in: [rx/src/sync-contract/branch-materialization-source.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L42)
+Defined in: [rx/src/sync-contract/branch-materialization-source.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L42)
 
 已经落进 staging 的一页；`pageIndex` 是它落库时拿到的页序。
 
@@ -16,7 +16,7 @@ Defined in: [rx/src/sync-contract/branch-materialization-source.ts:42](https://g
 readonly fingerprint: string;
 ```
 
-Defined in: [rx/src/sync-contract/branch-materialization-source.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L38)
+Defined in: [rx/src/sync-contract/branch-materialization-source.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L38)
 
 [branchMaterializationPageFingerprint](/api/rx/functions/branchMaterializationPageFingerprint.md) 对 `payload` 算出的值
 
@@ -32,7 +32,7 @@ Defined in: [rx/src/sync-contract/branch-materialization-source.ts:38](https://g
 readonly pageIndex: number;
 ```
 
-Defined in: [rx/src/sync-contract/branch-materialization-source.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L44)
+Defined in: [rx/src/sync-contract/branch-materialization-source.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L44)
 
 从 0 起的密集页序
 
@@ -44,7 +44,7 @@ Defined in: [rx/src/sync-contract/branch-materialization-source.ts:44](https://g
 readonly payload: Record<string, unknown>;
 ```
 
-Defined in: [rx/src/sync-contract/branch-materialization-source.ts:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L35)
+Defined in: [rx/src/sync-contract/branch-materialization-source.ts:35](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L35)
 
 这一页的内容；只能含 JSON 可表达的值，落库后原样读回
 

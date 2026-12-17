@@ -1,6 +1,6 @@
 # AiaoRxAdapterSqlite
 
-Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:22](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L22)
+Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:22](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L22)
 
 浏览器 @subframe7536/sqlite-wasm 适配器。
 
@@ -20,7 +20,7 @@ Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:22](https://githu
 new AiaoRxAdapterSqlite(rx, options): AiaoRxAdapterSqlite;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L29)
+Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L29)
 
 #### Parameters
 
@@ -66,7 +66,7 @@ SharedWorker 里只有一个客户端，每个标签页的适配器都连着它�
 readonly name: string = ADAPTER_NAME;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L27)
+Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:27](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L27)
 
 适配器名，与 `AiaoRx.adapter()` 登记时用的键同值；错误消息与 `getAdapter()` 都按它认人
 
@@ -82,7 +82,7 @@ Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:27](https://githu
 readonly options: SqliteOptions;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L31)
+Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L31)
 
 ---
 
@@ -410,7 +410,7 @@ console.log(result.sha256);
 protected backupStorage(): SqliteBackupStorage;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:70](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L70)
+Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:70](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L70)
 
 备份与恢复矩阵：主线程 memory / idb，以及专用 Worker 上的 opfs。
 
@@ -502,7 +502,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/AiaoRxAdapterSqliteBase.d.ts:29
 canDropStorage(): boolean;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:43](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L43)
+Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:43](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L43)
 
 按当前 VFS，`dropStorage()` 删不删得掉本库（只读检出位建快照库之前问一次，US-313）。
 
@@ -661,7 +661,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/AiaoRxAdapterSqliteBase.d.ts:15
 protected createClient(): Promise<SqliteClientLike>;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:94](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L94)
+Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:94](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L94)
 
 创建或获取 SQLite 客户端。
 具体 adapter 用各自后端的逻辑实现此方法。
@@ -682,7 +682,7 @@ Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:94](https://githu
 protected createRestoreTargetClient(): Promise<SqliteClientLike>;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:82](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L82)
+Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:82](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L82)
 
 恢复需要关闭临时连接后重连；一次性 Worker 必须在写入前拒绝。
 
@@ -876,7 +876,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/AiaoRxAdapterSqliteBase.d.ts:16
 dropStorage(): Promise<void>;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:57](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L57)
+Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:57](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L57)
 
 删掉本库的持久存储（只读检出位回收快照库，US-313）。
 
@@ -1963,7 +1963,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/AiaoRxAdapterSqliteBase.d.ts:40
 protected sharedClientLockName(): string | undefined;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:110](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L110)
+Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:110](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L110)
 
 SharedWorker 传输下多个标签页共用 worker 里那一个客户端：给出跨标签页串行事务的锁名（US-314 B2.3b）。
 
@@ -2108,7 +2108,7 @@ Defined in: packages/rx/dist/rx-adapter.d.ts:815
 protected transactionBusyError(error): unknown;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:115](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L115)
+Defined in: [rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts:115](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/AiaoRxAdapterSqlite.ts#L115)
 
 主线程 IndexedDB 的写事务耗尽序幕退避时，交回可以重试的类型化超时。
 

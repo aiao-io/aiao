@@ -1,6 +1,6 @@
 # AiaoRxPluginAmbiguousDependencyError
 
-Defined in: [rx/src/AiaoRxError.ts:519](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L519)
+Defined in: [rx/src/AiaoRxError.ts:519](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L519)
 
 `plugin:*` 依赖指向了多个同名插件 —— 无法裁决该注入哪一个（US-015 AC#14 / D4）。
 
@@ -26,7 +26,7 @@ Defined in: [rx/src/AiaoRxError.ts:519](https://github.com/aiao-io/rx/blob/da799
 new AiaoRxPluginAmbiguousDependencyError(dependency, candidates): AiaoRxPluginAmbiguousDependencyError;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:522](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L522)
+Defined in: [rx/src/AiaoRxError.ts:522](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L522)
 
 #### Parameters
 
@@ -51,7 +51,7 @@ Defined in: [rx/src/AiaoRxError.ts:522](https://github.com/aiao-io/rx/blob/da799
 readonly candidates: readonly string[];
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:526](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L526)
+Defined in: [rx/src/AiaoRxError.ts:526](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L526)
 
 全部同名候选的构造来源名
 
@@ -77,7 +77,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: "RX_PLUGIN_AMBIGUOUS_DEPENDENCY";
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:520](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L520)
+Defined in: [rx/src/AiaoRxError.ts:520](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L520)
 
 ---
 
@@ -87,7 +87,7 @@ Defined in: [rx/src/AiaoRxError.ts:520](https://github.com/aiao-io/rx/blob/da799
 readonly dependency: string;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:524](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L524)
+Defined in: [rx/src/AiaoRxError.ts:524](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L524)
 
 触发歧义的依赖键（如 `'plugin:search'`）
 

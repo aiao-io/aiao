@@ -1,6 +1,6 @@
 # EntityMetadataOptions
 
-Defined in: [rx/src/entity/entity-options.interface.ts:200](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L200)
+Defined in: [rx/src/entity/entity-options.interface.ts:200](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L200)
 
 实体定义元数据选项接口
 用于配置 `@Entity` 装饰器的完整选项，定义实体的结构和行为
@@ -37,7 +37,7 @@ class User extends EntityBase {}
 abstract?: boolean;
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:275](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L275)
+Defined in: [rx/src/entity/entity-options.interface.ts:275](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L275)
 
 是否为抽象实体
 抽象类是不能被实例化的
@@ -50,7 +50,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:275](https://github.com/a
 access?: EntityAccessOptions;
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:419](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L419)
+Defined in: [rx/src/entity/entity-options.interface.ts:419](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L419)
 
 行所属的作用域，见 [EntityAccessOptions](/api/rx/interfaces/EntityAccessOptions.md)；规则形式的写权限要求声明它
 
@@ -62,7 +62,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:419](https://github.com/a
 checks?: EntityCheckMetadataOptions[];
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:371](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L371)
+Defined in: [rx/src/entity/entity-options.interface.ts:371](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L371)
 
 实体级 CHECK 约束（单行不变量，落在存储层）。
 
@@ -111,7 +111,7 @@ class Item extends EntityBase {}
 computedProperties?: EntityPropertyMetadataOptions[];
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:306](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L306)
+Defined in: [rx/src/entity/entity-options.interface.ts:306](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L306)
 
 计算属性
 动态计算的只读属性，不存储在数据库中
@@ -144,7 +144,7 @@ computedProperties: [`{ name: 'hasChildren', type: PropertyType.boolean }`];
 displayName?: string;
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:227](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L227)
+Defined in: [rx/src/entity/entity-options.interface.ts:227](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L227)
 
 显示名称
 
@@ -162,7 +162,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:227](https://github.com/a
 exclusions?: EntityExclusionMetadataOptions[];
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:402](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L402)
+Defined in: [rx/src/entity/entity-options.interface.ts:402](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L402)
 
 实体级区间排他约束：相等列全部相等、且每一维区间都相交的两行互斥（US-030 阶段 C）。
 
@@ -201,7 +201,7 @@ class LineOccurrence extends EntityBase {}
 extends?: string[];
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:233](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L233)
+Defined in: [rx/src/entity/entity-options.interface.ts:233](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L233)
 
 继承的实体名称列表
 表示当前实体继承自哪些实体
@@ -214,7 +214,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:233](https://github.com/a
 features?: EntityMetadataFeatures;
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:407](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L407)
+Defined in: [rx/src/entity/entity-options.interface.ts:407](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L407)
 
 功能特性
 
@@ -226,7 +226,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:407](https://github.com/a
 foreignKeys?: EntityForeignKeyMetadataOptions[];
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:336](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L336)
+Defined in: [rx/src/entity/entity-options.interface.ts:336](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L336)
 
 实体级多列外键约束。
 
@@ -240,7 +240,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:336](https://github.com/a
 generatedColumns?: EntityGeneratedColumnMetadataOptions[];
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:309](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L309)
+Defined in: [rx/src/entity/entity-options.interface.ts:309](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L309)
 
 数据库只读生成列；不进入可写属性、补丁、日志或重放值。
 
@@ -252,7 +252,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:309](https://github.com/a
 indexes?: EntityIndexMetadataOptions[];
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:329](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L329)
+Defined in: [rx/src/entity/entity-options.interface.ts:329](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L329)
 
 实体的索引配置
 自己定义的索引，不包括继承的
@@ -265,7 +265,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:329](https://github.com/a
 log?: boolean;
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:264](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L264)
+Defined in: [rx/src/entity/entity-options.interface.ts:264](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L264)
 
 是否写变更日志（`rx_change`）
 
@@ -295,7 +295,7 @@ true;
 manualOrder?: boolean | ManualOrderOptions;
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:455](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L455)
+Defined in: [rx/src/entity/entity-options.interface.ts:455](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L455)
 
 手动排序：`true` 为整表一条序列，`{ groupBy }` 为按分组字段各自一条序列
 
@@ -344,7 +344,7 @@ class Todo extends EntityBase implements ISortableEntity {
 name: Capitalize<string>;
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:214](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L214)
+Defined in: [rx/src/entity/entity-options.interface.ts:214](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L214)
 
 名称
 
@@ -356,7 +356,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:214](https://github.com/a
 namespace?: Lowercase<string>;
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:209](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L209)
+Defined in: [rx/src/entity/entity-options.interface.ts:209](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L209)
 
 命名空间
 只能包含小写的英文字母
@@ -383,7 +383,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:209](https://github.com/a
 permissions?: EntityPermissionOptions;
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:414](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L414)
+Defined in: [rx/src/entity/entity-options.interface.ts:414](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L414)
 
 写操作权限，见 [EntityPermissionOptions](/api/rx/interfaces/EntityPermissionOptions.md)
 
@@ -399,7 +399,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:414](https://github.com/a
 properties?: EntityPropertyMetadataOptions[];
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:281](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L281)
+Defined in: [rx/src/entity/entity-options.interface.ts:281](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L281)
 
 实体的属性表
 自己定义的属性，不包括继承的
@@ -412,7 +412,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:281](https://github.com/a
 relations?: EntityRelationMetadataOptions[];
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:323](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L323)
+Defined in: [rx/src/entity/entity-options.interface.ts:323](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L323)
 
 实体的关系配置
 自己定义的关系，不包括继承的
@@ -434,7 +434,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:323](https://github.com/a
 repository?: AiaoRxRepositoryName;
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:246](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L246)
+Defined in: [rx/src/entity/entity-options.interface.ts:246](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L246)
 
 自定义 repository
 
@@ -459,7 +459,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:246](https://github.com/a
 sync?: SyncOptions;
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:269](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L269)
+Defined in: [rx/src/entity/entity-options.interface.ts:269](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L269)
 
 实体同步配置
 
@@ -471,7 +471,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:269](https://github.com/a
 tableName?: string;
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:221](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L221)
+Defined in: [rx/src/entity/entity-options.interface.ts:221](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L221)
 
 表名称
 数据库中的表名称

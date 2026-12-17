@@ -68,7 +68,7 @@ const Replayer: DefineComponent<
 >;
 ```
 
-Defined in: [rx-plugin-replay-vue/src/replayer.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-vue/src/replayer.ts#L36)
+Defined in: [rx-plugin-replay-vue/src/replayer.ts:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay-vue/src/replayer.ts#L36)
 
 会话回放组件：在根 `div` 上挂核心的 `mountReplayer`，props 变化走 `update()`，卸载前 `destroy()`。
 

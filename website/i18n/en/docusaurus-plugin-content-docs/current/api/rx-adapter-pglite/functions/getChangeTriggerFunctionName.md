@@ -4,7 +4,7 @@
 function getChangeTriggerFunctionName(metadata, tableSet): string;
 ```
 
-Defined in: [rx-adapter-pglite/src/table-name-resolver.ts:117](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/table-name-resolver.ts#L117)
+Defined in: [rx-adapter-pglite/src/table-name-resolver.ts:117](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/table-name-resolver.ts#L117)
 
 实体变更触发器函数的完全限定名：`"<schema>"."<表名>_change_trigger_fn"`。
 

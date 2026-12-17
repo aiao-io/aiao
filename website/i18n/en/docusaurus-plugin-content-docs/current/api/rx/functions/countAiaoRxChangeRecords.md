@@ -4,7 +4,7 @@
 function countAiaoRxChangeRecords<W>(count, where): Promise<number>;
 ```
 
-Defined in: [rx/src/sync-contract/change-records.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/change-records.ts#L44)
+Defined in: [rx/src/sync-contract/change-records.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/change-records.ts#L44)
 
 数变更日志里的记录：同一事务里的变更算一条，不在事务里的变更各算一条。
 

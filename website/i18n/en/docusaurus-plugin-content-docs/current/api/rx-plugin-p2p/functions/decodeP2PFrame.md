@@ -4,7 +4,7 @@
 function decodeP2PFrame(bytes): P2PFrame | null;
 ```
 
-Defined in: [rx-plugin-p2p/src/session/frame.ts:203](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/frame.ts#L203)
+Defined in: [rx-plugin-p2p/src/session/frame.ts:203](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/frame.ts#L203)
 
 解码并严格校验一帧。
 

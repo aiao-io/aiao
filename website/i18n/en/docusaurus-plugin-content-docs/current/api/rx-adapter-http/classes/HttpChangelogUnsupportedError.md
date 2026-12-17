@@ -1,6 +1,6 @@
 # HttpChangelogUnsupportedError
 
-Defined in: [rx-adapter-http/src/errors.ts:62](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L62)
+Defined in: [rx-adapter-http/src/errors.ts:62](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L62)
 
 v1 不支持 changelog / 分支同步（US-212 AC#10、#26）。
 
@@ -21,7 +21,7 @@ unsupported throw 是唯一诚实行为。
 new HttpChangelogUnsupportedError(operation): HttpChangelogUnsupportedError;
 ```
 
-Defined in: [rx-adapter-http/src/errors.ts:63](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L63)
+Defined in: [rx-adapter-http/src/errors.ts:63](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L63)
 
 #### Parameters
 
@@ -59,7 +59,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: string;
 ```
 
-Defined in: [rx-adapter-http/src/errors.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L29)
+Defined in: [rx-adapter-http/src/errors.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L29)
 
 #### Inherited from
 
@@ -101,7 +101,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly operation: string;
 ```
 
-Defined in: [rx-adapter-http/src/errors.ts:63](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L63)
+Defined in: [rx-adapter-http/src/errors.ts:63](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L63)
 
 ---
 

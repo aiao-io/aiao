@@ -48,4 +48,4 @@ Register a plugin that contributes repositories or system tables before `init()`
 
 ## Contribute a plugin
 
-Export the factory and public types from the package entry point. Test registration, a real operation, and a disconnect/reconnect cycle. If the plugin exposes UI bindings, cover the same operation in Angular, React, and Vue. Document the required adapter, setup order, and any data the plugin persists. [Contribution guide](https://github.com/aiao-io/rx/blob/main/CONTRIBUTING.md)
+Export the factory and public types from the package entry point. Test registration, a real operation, and a disconnect/reconnect cycle. If the plugin exposes UI bindings, cover the same operation in Angular, React, and Vue. Document the required adapter, setup order, and any data the plugin persists. [Contribution guide](https://github.com/aiao-io/aiao/blob/main/CONTRIBUTING.md)

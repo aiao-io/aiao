@@ -4,7 +4,7 @@
 function landingRoute<T>(node): string | undefined;
 ```
 
-Defined in: [rx-admin/src/layout/menu.ts:124](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/layout/menu.ts#L124)
+Defined in: [rx-admin/src/layout/menu.ts:124](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/layout/menu.ts#L124)
 
 节点的落地路由：自身路由，否则第一个后代的路由。
 

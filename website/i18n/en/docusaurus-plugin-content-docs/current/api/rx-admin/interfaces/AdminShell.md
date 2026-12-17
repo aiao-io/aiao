@@ -4,7 +4,7 @@ sidebar_label: 'AdminShell⟨TIcon⟩'
 
 # AdminShell`<TIcon>`
 
-Defined in: [rx-admin/src/shell/types.ts:115](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L115)
+Defined in: [rx-admin/src/shell/types.ts:115](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L115)
 
 后台外壳运行时：聚合偏好、主题、布局、页签、快捷键、命令面板与锁屏。三端绑定都是它的薄封装。
 
@@ -22,7 +22,7 @@ Defined in: [rx-admin/src/shell/types.ts:115](https://github.com/aiao-io/rx/blob
 readonly brandTitle: string;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:148](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L148)
+Defined in: [rx-admin/src/shell/types.ts:148](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L148)
 
 应用品牌名。
 
@@ -34,7 +34,7 @@ Defined in: [rx-admin/src/shell/types.ts:148](https://github.com/aiao-io/rx/blob
 readonly breadcrumb: ReadableStore<BreadcrumbItem<TIcon>[]>;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:134](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L134)
+Defined in: [rx-admin/src/shell/types.ts:134](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L134)
 
 面包屑。
 
@@ -46,7 +46,7 @@ Defined in: [rx-admin/src/shell/types.ts:134](https://github.com/aiao-io/rx/blob
 readonly compactHeader: ReadableStore<boolean>;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:132](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L132)
+Defined in: [rx-admin/src/shell/types.ts:132](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L132)
 
 顶栏是否需要收紧部件：移动端宽度，或顶栏被侧栏、停靠的偏好面板挤窄（疏密档不是 `full`）。
 自定义顶栏部件据此只显示图标；内置部件由样式按顶栏的 `data-density` 属性收起，不必读它。
@@ -59,7 +59,7 @@ Defined in: [rx-admin/src/shell/types.ts:132](https://github.com/aiao-io/rx/blob
 readonly currentUrl: ReadableStore<string>;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:123](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L123)
+Defined in: [rx-admin/src/shell/types.ts:123](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L123)
 
 当前地址。
 
@@ -71,7 +71,7 @@ Defined in: [rx-admin/src/shell/types.ts:123](https://github.com/aiao-io/rx/blob
 readonly drawer: ReadableStore<readonly DrawerTab[]>;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:140](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L140)
+Defined in: [rx-admin/src/shell/types.ts:140](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L140)
 
 偏好抽屉的视图模型。
 
@@ -83,7 +83,7 @@ Defined in: [rx-admin/src/shell/types.ts:140](https://github.com/aiao-io/rx/blob
 readonly fullscreen: FullscreenController;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:164](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L164)
+Defined in: [rx-admin/src/shell/types.ts:164](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L164)
 
 全屏。
 
@@ -95,7 +95,7 @@ Defined in: [rx-admin/src/shell/types.ts:164](https://github.com/aiao-io/rx/blob
 readonly homeUrl: string;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:150](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L150)
+Defined in: [rx-admin/src/shell/types.ts:150](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L150)
 
 首页地址。
 
@@ -107,7 +107,7 @@ Defined in: [rx-admin/src/shell/types.ts:150](https://github.com/aiao-io/rx/blob
 readonly i18n: I18n;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:152](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L152)
+Defined in: [rx-admin/src/shell/types.ts:152](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L152)
 
 国际化运行时。
 
@@ -119,7 +119,7 @@ Defined in: [rx-admin/src/shell/types.ts:152](https://github.com/aiao-io/rx/blob
 readonly isMobile: ReadableStore<boolean>;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:127](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L127)
+Defined in: [rx-admin/src/shell/types.ts:127](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L127)
 
 移动端宽度。
 
@@ -131,7 +131,7 @@ Defined in: [rx-admin/src/shell/types.ts:127](https://github.com/aiao-io/rx/blob
 readonly layout: ReadableStore<LayoutState>;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:125](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L125)
+Defined in: [rx-admin/src/shell/types.ts:125](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L125)
 
 由偏好 / 视口 / 菜单推导的布局。
 
@@ -143,7 +143,7 @@ Defined in: [rx-admin/src/shell/types.ts:125](https://github.com/aiao-io/rx/blob
 readonly lock: LockController;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:162](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L162)
+Defined in: [rx-admin/src/shell/types.ts:162](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L162)
 
 锁屏。
 
@@ -155,7 +155,7 @@ Defined in: [rx-admin/src/shell/types.ts:162](https://github.com/aiao-io/rx/blob
 readonly menu: Store<readonly MenuNode<TIcon>[]>;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:121](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L121)
+Defined in: [rx-admin/src/shell/types.ts:121](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L121)
 
 导航菜单。
 
@@ -167,7 +167,7 @@ Defined in: [rx-admin/src/shell/types.ts:121](https://github.com/aiao-io/rx/blob
 readonly palette: PaletteController;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:160](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L160)
+Defined in: [rx-admin/src/shell/types.ts:160](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L160)
 
 命令面板。
 
@@ -179,7 +179,7 @@ Defined in: [rx-admin/src/shell/types.ts:160](https://github.com/aiao-io/rx/blob
 readonly preferences: PreferencesStore;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:117](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L117)
+Defined in: [rx-admin/src/shell/types.ts:117](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L117)
 
 偏好状态树。
 
@@ -191,7 +191,7 @@ Defined in: [rx-admin/src/shell/types.ts:117](https://github.com/aiao-io/rx/blob
 readonly shortcuts: ShortcutRegistry;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:156](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L156)
+Defined in: [rx-admin/src/shell/types.ts:156](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L156)
 
 快捷键注册中心。
 
@@ -203,7 +203,7 @@ Defined in: [rx-admin/src/shell/types.ts:156](https://github.com/aiao-io/rx/blob
 readonly tabs: TabsStore;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:158](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L158)
+Defined in: [rx-admin/src/shell/types.ts:158](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L158)
 
 页签。
 
@@ -215,7 +215,7 @@ Defined in: [rx-admin/src/shell/types.ts:158](https://github.com/aiao-io/rx/blob
 readonly text: ReadableStore<number>;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:146](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L146)
+Defined in: [rx-admin/src/shell/types.ts:146](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L146)
 
 文案修订号，语言或目录变化时递增；绑定据此重新渲染。
 
@@ -227,7 +227,7 @@ Defined in: [rx-admin/src/shell/types.ts:146](https://github.com/aiao-io/rx/blob
 readonly theme: ShellTheme;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:154](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L154)
+Defined in: [rx-admin/src/shell/types.ts:154](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L154)
 
 主题。
 
@@ -239,7 +239,7 @@ Defined in: [rx-admin/src/shell/types.ts:154](https://github.com/aiao-io/rx/blob
 readonly timezone: ReadableStore<string>;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:144](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L144)
+Defined in: [rx-admin/src/shell/types.ts:144](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L144)
 
 生效的时区（IANA）。
 
@@ -251,7 +251,7 @@ Defined in: [rx-admin/src/shell/types.ts:144](https://github.com/aiao-io/rx/blob
 readonly ui: ShellUi;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:119](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L119)
+Defined in: [rx-admin/src/shell/types.ts:119](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L119)
 
 瞬时界面状态与动作。
 
@@ -263,7 +263,7 @@ Defined in: [rx-admin/src/shell/types.ts:119](https://github.com/aiao-io/rx/blob
 readonly watermark: ReadableStore<string>;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:142](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L142)
+Defined in: [rx-admin/src/shell/types.ts:142](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L142)
 
 水印的 CSS `background-image` 值，未启用为空串。
 
@@ -275,7 +275,7 @@ Defined in: [rx-admin/src/shell/types.ts:142](https://github.com/aiao-io/rx/blob
 readonly widgetCatalog: WidgetCatalog;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:138](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L138)
+Defined in: [rx-admin/src/shell/types.ts:138](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L138)
 
 内置与自定义顶栏部件的汇总：默认顺序、不可隐藏集合与登记信息。
 
@@ -287,7 +287,7 @@ Defined in: [rx-admin/src/shell/types.ts:138](https://github.com/aiao-io/rx/blob
 readonly widgets: ReadableStore<WidgetKey[]>;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:136](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L136)
+Defined in: [rx-admin/src/shell/types.ts:136](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L136)
 
 顶栏上可见的部件，按顺序。
 
@@ -299,7 +299,7 @@ Defined in: [rx-admin/src/shell/types.ts:136](https://github.com/aiao-io/rx/blob
 activateTab(key): void;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:202](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L202)
+Defined in: [rx-admin/src/shell/types.ts:202](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L202)
 
 激活页签（跳转到它的地址）。
 
@@ -321,7 +321,7 @@ Defined in: [rx-admin/src/shell/types.ts:202](https://github.com/aiao-io/rx/blob
 attach(): () => void;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:242](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L242)
+Defined in: [rx-admin/src/shell/types.ts:242](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L242)
 
 绑定浏览器：全局快捷键、根节点主题 / 布局变量、动态标题、语言偏好。幂等。
 
@@ -339,7 +339,7 @@ Defined in: [rx-admin/src/shell/types.ts:242](https://github.com/aiao-io/rx/blob
 closeAllTabs(): void;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:224](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L224)
+Defined in: [rx-admin/src/shell/types.ts:224](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L224)
 
 关闭全部非固定页签。
 
@@ -355,7 +355,7 @@ Defined in: [rx-admin/src/shell/types.ts:224](https://github.com/aiao-io/rx/blob
 closeLeftTabs(key): void;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:217](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L217)
+Defined in: [rx-admin/src/shell/types.ts:217](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L217)
 
 关闭左侧页签。
 
@@ -377,7 +377,7 @@ Defined in: [rx-admin/src/shell/types.ts:217](https://github.com/aiao-io/rx/blob
 closeOtherTabs(key): void;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:212](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L212)
+Defined in: [rx-admin/src/shell/types.ts:212](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L212)
 
 关闭其他页签。
 
@@ -399,7 +399,7 @@ Defined in: [rx-admin/src/shell/types.ts:212](https://github.com/aiao-io/rx/blob
 closeRightTabs(key): void;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:222](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L222)
+Defined in: [rx-admin/src/shell/types.ts:222](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L222)
 
 关闭右侧页签。
 
@@ -421,7 +421,7 @@ Defined in: [rx-admin/src/shell/types.ts:222](https://github.com/aiao-io/rx/blob
 closeTab(key): void;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:207](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L207)
+Defined in: [rx-admin/src/shell/types.ts:207](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L207)
 
 关闭页签；关闭当前页签会跳转到下一个。
 
@@ -443,7 +443,7 @@ Defined in: [rx-admin/src/shell/types.ts:207](https://github.com/aiao-io/rx/blob
 destroy(): void;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:244](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L244)
+Defined in: [rx-admin/src/shell/types.ts:244](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L244)
 
 解除绑定并释放监听、落盘待定写入；关闭命令面板，取消其防抖与进行中的搜索。
 
@@ -459,7 +459,7 @@ Defined in: [rx-admin/src/shell/types.ts:244](https://github.com/aiao-io/rx/blob
 formatDate(date, options?): string;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:237](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L237)
+Defined in: [rx-admin/src/shell/types.ts:237](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L237)
 
 按所选时区与语言格式化日期。
 
@@ -482,7 +482,7 @@ Defined in: [rx-admin/src/shell/types.ts:237](https://github.com/aiao-io/rx/blob
 navigate(url): void;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:186](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L186)
+Defined in: [rx-admin/src/shell/types.ts:186](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L186)
 
 跳转到地址（经 `options.navigate`）。
 
@@ -504,7 +504,7 @@ Defined in: [rx-admin/src/shell/types.ts:186](https://github.com/aiao-io/rx/blob
 openTabInNewWindow(key): void;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:229](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L229)
+Defined in: [rx-admin/src/shell/types.ts:229](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L229)
 
 在新窗口打开页签。
 
@@ -526,7 +526,7 @@ Defined in: [rx-admin/src/shell/types.ts:229](https://github.com/aiao-io/rx/blob
 registerCommand(command): () => void;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:197](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L197)
+Defined in: [rx-admin/src/shell/types.ts:197](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L197)
 
 注册命令面板命令。
 
@@ -550,7 +550,7 @@ Defined in: [rx-admin/src/shell/types.ts:197](https://github.com/aiao-io/rx/blob
 setMenu(nodes): void;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:191](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L191)
+Defined in: [rx-admin/src/shell/types.ts:191](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L191)
 
 更新导航菜单（语言切换、实体注册变化后）。
 
@@ -572,7 +572,7 @@ Defined in: [rx-admin/src/shell/types.ts:191](https://github.com/aiao-io/rx/blob
 syncRoute(url): void;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:181](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L181)
+Defined in: [rx-admin/src/shell/types.ts:181](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L181)
 
 路由变化后调用：同步当前地址、打开页签、收起移动端抽屉。
 
@@ -594,7 +594,7 @@ Defined in: [rx-admin/src/shell/types.ts:181](https://github.com/aiao-io/rx/blob
 t(key, params?): string;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:170](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L170)
+Defined in: [rx-admin/src/shell/types.ts:170](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L170)
 
 翻译外壳文案。
 
@@ -617,7 +617,7 @@ Defined in: [rx-admin/src/shell/types.ts:170](https://github.com/aiao-io/rx/blob
 toggleSidebar(): void;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:231](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L231)
+Defined in: [rx-admin/src/shell/types.ts:231](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L231)
 
 折叠 / 展开侧栏（移动端为打开 / 关闭抽屉）。
 
@@ -633,7 +633,7 @@ Defined in: [rx-admin/src/shell/types.ts:231](https://github.com/aiao-io/rx/blob
 widgetInfo(key): WidgetInfo;
 ```
 
-Defined in: [rx-admin/src/shell/types.ts:176](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L176)
+Defined in: [rx-admin/src/shell/types.ts:176](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/types.ts#L176)
 
 顶栏部件在偏好里的显示信息。
 

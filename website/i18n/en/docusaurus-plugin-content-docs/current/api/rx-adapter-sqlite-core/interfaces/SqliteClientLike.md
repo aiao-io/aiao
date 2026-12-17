@@ -1,6 +1,6 @@
 # SqliteClientLike
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:12](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L12)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:12](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L12)
 
 SQLite 适配器的最小客户端接口。
 wa-sqlite 的 SqliteClient 与 sqliteai 的 SqliteaiClient 都满足该契约。
@@ -17,7 +17,7 @@ addEventListener(
 ): void | Promise<void>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L23)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:23](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L23)
 
 登记变更监听。Comlink 远端客户端返回 Promise，注册方必须 await，否则监听可能尚未生效就开始写库。
 
@@ -41,7 +41,7 @@ Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:23](https://github.
 beginSystemMigrationTransactionSql?(): string | Promise<string>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:62](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L62)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:62](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L62)
 
 获取系统 schema 升级时后端支持的最高强度锁。
 
@@ -57,7 +57,7 @@ Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:62](https://github.
 beginTransactionSql?(): string | Promise<string>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:60](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L60)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:60](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L60)
 
 开启事务时使用的 SQL，默认 `'BEGIN;'`。
 
@@ -82,7 +82,7 @@ Comlink 远端客户端即便实现是同步的也会返回 Promise，注册方�
 describeBlankDatabase?(): Promise<SqliteBlankDatabase>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:82](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L82)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:82](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L82)
 
 描述同一个引擎上新建空库本来的样子。
 
@@ -104,7 +104,7 @@ Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:82](https://github.
 disconnect(): Promise<void>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:14](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L14)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:14](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L14)
 
 #### Returns
 
@@ -118,7 +118,7 @@ Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:14](https://github.
 execute(sql, bindings?): Promise<SqliteSuccessResult>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L13)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:13](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L13)
 
 #### Parameters
 
@@ -139,7 +139,7 @@ Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:13](https://github.
 release ? owner : Promise<void>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L40)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L40)
 
 一个持有者退出共用的客户端：摘掉它带 `owner` 登记的监听，交还它在 `init` 时拿的那一份持有；
 最后一份交还时才关库，关了之后还能再 `init`（US-314 B2.3b）。
@@ -169,7 +169,7 @@ SharedWorker 里只有一个客户端，每个连上来的标签页拿到的都�
 rollbackOrphanTransaction?(): Promise<boolean>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L48)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L48)
 
 连接上有没结束的事务就回滚它，答回滚了没有（US-314 B2.3b）。
 
@@ -190,7 +190,7 @@ Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:48](https://github.
 setChangeEventsMuted?(muted): void | Promise<void>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L73)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:73](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L73)
 
 暂停 / 恢复变更事件采集。
 
@@ -220,7 +220,7 @@ Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:73](https://github.
 version(): Promise<string>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:15](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L15)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.types.ts:15](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.types.ts#L15)
 
 #### Returns
 

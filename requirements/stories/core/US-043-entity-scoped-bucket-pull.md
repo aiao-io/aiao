@@ -37,7 +37,7 @@ const buckets = [...new Set(await remoteAdapter.getCallerBuckets())].sort();
 
 ## 基线
 
-[购物车集成用例](../../../rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts)的分组「只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）」按「拉购物车 → 推送 → 再拉购物车」的次序，数一轮经网关调用的各个函数。这个分组随 ADMIN-US-288 引入（[PR #292](https://github.com/aiao-io/rx/pull/292)）。
+[购物车集成用例](../../../rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts)的分组「只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）」按「拉购物车 → 推送 → 再拉购物车」的次序，数一轮经网关调用的各个函数。这个分组随 ADMIN-US-288 引入（[PR #292](https://github.com/aiao-io/aiao/pull/292)）。
 
 | 账号                                     | 合计 | `rx_backend_id` | `rx_entity_sync_info` | `rx_caller_buckets` | `rx_pull_bucket_changes` | `rx_mutations` |
 | ---------------------------------------- | ---- | --------------- | --------------------- | ------------------- | ------------------------ | -------------- |
@@ -165,4 +165,4 @@ for (const progress of existingProgress) {
 - [epic-015 按身份授权的同步与本机数据隔离](../../epics/epic-015-identity-scoped-sync.md)
 - [US-033 按授权分区同步（只读）](US-033-identity-scoped-read-sync.md)
 - [US-236 Supabase 同步状态一轮问完](../adapter/US-236-supabase-sync-status-batching.md)
-- [PR #292：只改了购物车时这一轮只同步购物车（ADMIN-US-288）](https://github.com/aiao-io/rx/pull/292)
+- [PR #292：只改了购物车时这一轮只同步购物车（ADMIN-US-288）](https://github.com/aiao-io/aiao/pull/292)

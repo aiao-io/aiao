@@ -4,7 +4,7 @@
 function isCurrentAiaoRxSystemVersion(state): boolean;
 ```
 
-Defined in: [rx/src/system/migration.ts:341](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L341)
+Defined in: [rx/src/system/migration.ts:341](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L341)
 
 判断库是否已经停在当前水位，两个号都相等才算。
 

@@ -4,7 +4,7 @@
 function useI18n(runtime?): I18nBinding;
 ```
 
-Defined in: [rx-i18n-react/src/use-i18n.tsx:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-react/src/use-i18n.tsx#L76)
+Defined in: [rx-i18n-react/src/use-i18n.tsx:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-react/src/use-i18n.tsx#L76)
 
 订阅当前国际化运行时，卸载时清理订阅。
 

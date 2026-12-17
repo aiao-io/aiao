@@ -4,7 +4,7 @@
 function totalSnapshotBytes(records): number;
 ```
 
-Defined in: [rx-devtools/src/provider/snapshot.ts:177](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/snapshot.ts#L177)
+Defined in: [rx-devtools/src/provider/snapshot.ts:177](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/snapshot.ts#L177)
 
 一批规范记录的字节总量。
 

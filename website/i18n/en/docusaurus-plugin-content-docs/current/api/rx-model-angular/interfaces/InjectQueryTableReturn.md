@@ -4,7 +4,7 @@ sidebar_label: 'InjectQueryTableReturn⟨T⟩'
 
 # InjectQueryTableReturn`<T>`
 
-Defined in: [rx-model-angular/src/headless/bindings.ts:187](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/headless/bindings.ts#L187)
+Defined in: [rx-model-angular/src/headless/bindings.ts:187](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/headless/bindings.ts#L187)
 
 InjectQueryTableReturn 的控制器与响应式快照。
 
@@ -22,7 +22,7 @@ InjectQueryTableReturn 的控制器与响应式快照。
 readonly controller: QueryTableController<T>;
 ```
 
-Defined in: [rx-model-angular/src/headless/bindings.ts:188](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/headless/bindings.ts#L188)
+Defined in: [rx-model-angular/src/headless/bindings.ts:188](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/headless/bindings.ts#L188)
 
 ---
 
@@ -32,4 +32,4 @@ Defined in: [rx-model-angular/src/headless/bindings.ts:188](https://github.com/a
 readonly snapshot: Signal<QueryTableSnapshot<T>>;
 ```
 
-Defined in: [rx-model-angular/src/headless/bindings.ts:189](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/headless/bindings.ts#L189)
+Defined in: [rx-model-angular/src/headless/bindings.ts:189](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/headless/bindings.ts#L189)

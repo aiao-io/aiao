@@ -4,7 +4,7 @@
 function retitleTabs(state, resolve): TabsState;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-ops.ts:219](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-ops.ts#L219)
+Defined in: [rx-admin/src/tabs/tabs-ops.ts:219](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-ops.ts#L219)
 
 按解析函数更新页签标题（语言切换后重新取菜单标题）。
 

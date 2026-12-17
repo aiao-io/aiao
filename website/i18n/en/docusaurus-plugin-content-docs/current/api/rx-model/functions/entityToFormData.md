@@ -4,7 +4,7 @@
 function entityToFormData(entity, fields): EntityFormData;
 ```
 
-Defined in: [rx-model/src/entity-form/form-data.ts:17](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/form-data.ts#L17)
+Defined in: [rx-model/src/entity-form/form-data.ts:17](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/form-data.ts#L17)
 
 将实体对象转换为表单数据
 

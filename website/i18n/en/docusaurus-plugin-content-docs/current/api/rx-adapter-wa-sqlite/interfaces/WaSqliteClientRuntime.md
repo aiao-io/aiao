@@ -4,7 +4,7 @@ sidebar_label: 'WaSqliteClientRuntime⟨TOptions⟩'
 
 # WaSqliteClientRuntime`<TOptions>`
 
-Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts#L47)
+Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts#L47)
 
 wa-sqlite 客户端的平台运行时。
 
@@ -22,7 +22,7 @@ wa-sqlite 客户端的平台运行时。
 readonly clientName: string;
 ```
 
-Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts#L48)
+Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts#L48)
 
 ## Methods
 
@@ -32,7 +32,7 @@ Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:48](https://github.c
 initializationSql ? cacheSizeKb : string;
 ```
 
-Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts#L53)
+Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts#L53)
 
 #### Parameters
 
@@ -52,7 +52,7 @@ Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:53](https://github.c
 load(dbName, options): Promise<LoadedWaSqliteClientRuntime>;
 ```
 
-Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:49](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts#L49)
+Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:49](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts#L49)
 
 #### Parameters
 
@@ -77,7 +77,7 @@ open<T>(
 ): Promise<T>;
 ```
 
-Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:66](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts#L66)
+Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:66](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts#L66)
 
 执行打开，并决定打开失败后要不要整个重来。
 
@@ -114,7 +114,7 @@ Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:66](https://github.c
 releaseListener?(listener): void;
 ```
 
-Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts#L52)
+Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts#L52)
 
 释放运行时的远端监听代理；使用本地回调的平台无需提供。
 
@@ -136,7 +136,7 @@ Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:52](https://github.c
 resolve(dbName, options): ResolvedWaSqliteClientOptions;
 ```
 
-Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts#L50)
+Defined in: [rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts#L50)
 
 #### Parameters
 

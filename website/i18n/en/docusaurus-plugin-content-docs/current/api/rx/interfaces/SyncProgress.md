@@ -1,6 +1,6 @@
 # SyncProgress
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:19](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L19)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:19](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L19)
 
 同步进度信号
 
@@ -28,7 +28,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:19](https://github
 historyInvalidated: boolean;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L32)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L32)
 
 是否有远端变更改写了本地实体数据
 
@@ -42,7 +42,7 @@ Defined in: [rx/src/sync-contract/VersionManager.interface.ts:32](https://github
 persistedProgress: boolean;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.interface.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L25)
+Defined in: [rx/src/sync-contract/VersionManager.interface.ts:25](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.interface.ts#L25)
 
 是否已有写入落库（水位线推进 / `remoteId` 回填 / 变更应用，任意一项）
 

@@ -4,7 +4,7 @@ sidebar_label: 'SupabaseTreeRepository⟨T⟩'
 
 # SupabaseTreeRepository`<T>`
 
-Defined in: [rx-adapter-supabase/src/SupabaseTreeRepository.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseTreeRepository.ts#L36)
+Defined in: [rx-adapter-supabase/src/SupabaseTreeRepository.ts:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseTreeRepository.ts#L36)
 
 Supabase Tree Repository（Supabase 树形仓库）
 提供树形结构的查询操作
@@ -40,7 +40,7 @@ Supabase Tree Repository（Supabase 树形仓库）
 new SupabaseTreeRepository<T>(adapter, EntityType): SupabaseTreeRepository<T>;
 ```
 
-Defined in: [rx-adapter-supabase/src/SupabaseTreeRepository.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseTreeRepository.ts#L37)
+Defined in: [rx-adapter-supabase/src/SupabaseTreeRepository.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseTreeRepository.ts#L37)
 
 #### Parameters
 
@@ -65,7 +65,7 @@ Defined in: [rx-adapter-supabase/src/SupabaseTreeRepository.ts:37](https://githu
 protected readonly adapter: AiaoRxAdapterSupabase;
 ```
 
-Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:103](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L103)
+Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:103](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L103)
 
 #### Inherited from
 
@@ -93,7 +93,7 @@ Defined in: packages/rx/dist/repository/RepositoryBase.d.ts:20
 protected readonly metadata: EntityMetadata;
 ```
 
-Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L100)
+Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L100)
 
 #### Inherited from
 
@@ -170,7 +170,7 @@ Defined in: packages/rx/dist/repository/RepositoryBase.d.ts:37
 buildSelectFields(where, fields?): string;
 ```
 
-Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:301](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L301)
+Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:301](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L301)
 
 构建包含关系条件所需嵌入的 SELECT 字段。
 
@@ -199,7 +199,7 @@ Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:301](https://github.c
 protected column_name(field): string;
 ```
 
-Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:313](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L313)
+Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:313](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L313)
 
 #### Parameters
 
@@ -223,7 +223,7 @@ Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:313](https://github.c
 count(options): Promise<number>;
 ```
 
-Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:196](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L196)
+Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:196](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L196)
 
 统计满足条件的实体数量。
 
@@ -270,7 +270,7 @@ Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:196](https://github.c
 countAncestors(options): Promise<number>;
 ```
 
-Defined in: [rx-adapter-supabase/src/SupabaseTreeRepository.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseTreeRepository.ts#L81)
+Defined in: [rx-adapter-supabase/src/SupabaseTreeRepository.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseTreeRepository.ts#L81)
 
 查询祖先节点数量
 
@@ -301,7 +301,7 @@ Defined in: [rx-adapter-supabase/src/SupabaseTreeRepository.ts:81](https://githu
 countDescendants(options): Promise<number>;
 ```
 
-Defined in: [rx-adapter-supabase/src/SupabaseTreeRepository.ts:59](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseTreeRepository.ts#L59)
+Defined in: [rx-adapter-supabase/src/SupabaseTreeRepository.ts:59](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseTreeRepository.ts#L59)
 
 查询子孙节点数量
 
@@ -332,7 +332,7 @@ Defined in: [rx-adapter-supabase/src/SupabaseTreeRepository.ts:59](https://githu
 create(entity): Promise<InstanceType<T>>;
 ```
 
-Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:221](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L221)
+Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:221](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L221)
 
 创建实体并落库。
 
@@ -408,7 +408,7 @@ Defined in: packages/rx/dist/repository/RepositoryBase.d.ts:50
 find(options): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:121](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L121)
+Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:121](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L121)
 
 查询多个实体。
 
@@ -451,7 +451,7 @@ Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:121](https://github.c
 findAncestors(options): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [rx-adapter-supabase/src/SupabaseTreeRepository.ts:70](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseTreeRepository.ts#L70)
+Defined in: [rx-adapter-supabase/src/SupabaseTreeRepository.ts:70](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseTreeRepository.ts#L70)
 
 查询祖先节点
 
@@ -482,7 +482,7 @@ Defined in: [rx-adapter-supabase/src/SupabaseTreeRepository.ts:70](https://githu
 findDescendants(options): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [rx-adapter-supabase/src/SupabaseTreeRepository.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseTreeRepository.ts#L48)
+Defined in: [rx-adapter-supabase/src/SupabaseTreeRepository.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseTreeRepository.ts#L48)
 
 查询子孙节点
 
@@ -577,7 +577,7 @@ Defined in: packages/rx/dist/repository/RepositoryBase.d.ts:68
 protected primary_key_column(): string;
 ```
 
-Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:309](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L309)
+Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:309](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L309)
 
 #### Returns
 
@@ -595,7 +595,7 @@ Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:309](https://github.c
 remove(entity): Promise<InstanceType<T>>;
 ```
 
-Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:280](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L280)
+Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:280](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L280)
 
 按 id 硬删除实体（无软删 / tombstone）。
 
@@ -637,7 +637,7 @@ RLS 拒绝，或删除的行与目标 id 不符
 update(entity, patch): Promise<InstanceType<T>>;
 ```
 
-Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:256](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L256)
+Defined in: [rx-adapter-supabase/src/SupabaseRepository.ts:256](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/SupabaseRepository.ts#L256)
 
 按 id 部分更新实体。
 

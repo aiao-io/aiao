@@ -1,6 +1,6 @@
 # MiniProgramDouyinApi
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:39](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L39)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:39](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L39)
 
 adapter 需要的抖音运行时能力（全局 `tt`）。
 
@@ -15,7 +15,7 @@ adapter 需要的抖音运行时能力（全局 `tt`）。
 getEnvInfoSync(): object;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:41](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L41)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:41](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L41)
 
 同步取环境信息；只用到 `common.USER_DATA_PATH`（默认 `ttfile://user`）。平台原生异常原样抛出。
 
@@ -43,7 +43,7 @@ readonly USER_DATA_PATH: string;
 getFileSystemManager(): MiniProgramFileSystemManager;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L42)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L42)
 
 #### Returns
 
@@ -57,7 +57,7 @@ Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:42](https://gi
 getRandomValues ? options : unknown;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:43](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L43)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:43](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L43)
 
 #### Parameters
 

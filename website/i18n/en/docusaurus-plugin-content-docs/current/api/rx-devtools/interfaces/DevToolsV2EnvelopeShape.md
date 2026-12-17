@@ -1,6 +1,6 @@
 # DevToolsV2EnvelopeShape
 
-Defined in: [rx-devtools/src/v2/wire.ts:214](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L214)
+Defined in: [rx-devtools/src/v2/wire.ts:214](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L214)
 
 外层校验通过、payload 尚未校验的 v2 消息形状。
 
@@ -12,7 +12,7 @@ Defined in: [rx-devtools/src/v2/wire.ts:214](https://github.com/aiao-io/rx/blob/
 readonly direction: DevToolsV2Direction;
 ```
 
-Defined in: [rx-devtools/src/v2/wire.ts:217](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L217)
+Defined in: [rx-devtools/src/v2/wire.ts:217](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L217)
 
 ---
 
@@ -22,7 +22,7 @@ Defined in: [rx-devtools/src/v2/wire.ts:217](https://github.com/aiao-io/rx/blob/
 readonly payload: unknown;
 ```
 
-Defined in: [rx-devtools/src/v2/wire.ts:220](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L220)
+Defined in: [rx-devtools/src/v2/wire.ts:220](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L220)
 
 ---
 
@@ -32,7 +32,7 @@ Defined in: [rx-devtools/src/v2/wire.ts:220](https://github.com/aiao-io/rx/blob/
 readonly protocol: 2;
 ```
 
-Defined in: [rx-devtools/src/v2/wire.ts:216](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L216)
+Defined in: [rx-devtools/src/v2/wire.ts:216](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L216)
 
 ---
 
@@ -42,7 +42,7 @@ Defined in: [rx-devtools/src/v2/wire.ts:216](https://github.com/aiao-io/rx/blob/
 readonly sequence: number;
 ```
 
-Defined in: [rx-devtools/src/v2/wire.ts:222](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L222)
+Defined in: [rx-devtools/src/v2/wire.ts:222](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L222)
 
 ---
 
@@ -52,7 +52,7 @@ Defined in: [rx-devtools/src/v2/wire.ts:222](https://github.com/aiao-io/rx/blob/
 readonly sessionId: string | null;
 ```
 
-Defined in: [rx-devtools/src/v2/wire.ts:219](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L219)
+Defined in: [rx-devtools/src/v2/wire.ts:219](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L219)
 
 ---
 
@@ -62,7 +62,7 @@ Defined in: [rx-devtools/src/v2/wire.ts:219](https://github.com/aiao-io/rx/blob/
 readonly source: "@aiao/rx-devtools";
 ```
 
-Defined in: [rx-devtools/src/v2/wire.ts:215](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L215)
+Defined in: [rx-devtools/src/v2/wire.ts:215](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L215)
 
 ---
 
@@ -72,7 +72,7 @@ Defined in: [rx-devtools/src/v2/wire.ts:215](https://github.com/aiao-io/rx/blob/
 readonly timestamp: number;
 ```
 
-Defined in: [rx-devtools/src/v2/wire.ts:221](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L221)
+Defined in: [rx-devtools/src/v2/wire.ts:221](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L221)
 
 ---
 
@@ -97,4 +97,4 @@ readonly type:
   | "TRANSFER_CANCEL";
 ```
 
-Defined in: [rx-devtools/src/v2/wire.ts:218](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L218)
+Defined in: [rx-devtools/src/v2/wire.ts:218](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L218)

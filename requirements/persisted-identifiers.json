@@ -353,8 +353,6 @@
       ".*Daniel Meyer.*",
       ".*pubkey/rxdb.*",
       "rxdb\\.aiao\\.io",
-      "aiao-io/rxdb",
-      "github\\.com/[A-Za-z0-9_-]+/rxdb",
       "@aiao/rxdb[a-z0-9-]*",
       "(?<![A-Za-z0-9_-])rxdb-adapter-desktop",
       "rxdb_ai",

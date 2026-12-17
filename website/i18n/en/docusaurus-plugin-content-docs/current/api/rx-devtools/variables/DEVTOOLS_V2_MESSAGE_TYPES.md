@@ -20,7 +20,7 @@ const DEVTOOLS_V2_MESSAGE_TYPES: readonly [
 ];
 ```
 
-Defined in: [rx-devtools/src/v2/wire.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L50)
+Defined in: [rx-devtools/src/v2/wire.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/wire.ts#L50)
 
 v2 消息类型。
 

@@ -11,7 +11,7 @@
 - 2026-12-13 第二轮（owner 拍板「全部改掉」）：公开 API 与类型的 `RxDB` 前缀改为 `AiaoRx`（`provideRxDB`→`provideAiaoRx`、`RxDBError`→`AiaoRxError`、`rxDBPluginHistory`→`aiaoRxPluginHistory`），实例属性与局部变量 `rxdb`→`rx`，文档正文的品牌词写 `AiaoRX`；Angular 选择器、`data-testid` 与 CSS 类的 `rxdb` 前缀改为 `rx`（`rx-angular` 等包的 ESLint 前缀规则同步，原 §8.1-5 待拍板项已落地）；aiao-media、aiao-desktop 产品内部带 `rxdb` 的文件名与局部变量（原 §8.5-26、27）已改；需求文档里的能力键 `rxdb:US-*` 改为 `rx:US-*`。公开名对照见站点迁移页「公开标识符改名」一节。
 - 仍保留旧名的只有落盘或跨进程的标识符，以及上游 RxDB 引用和历史证据，按 §8.6 核查：系统表 `rxdb_*`、实体名 `RxDBChange` 等与命名空间 `rxdb`、`rxdb:` 与 `rxdb$` 键、备份清单键 `rxdb`、哈希域与变更编码魔数、DevTools 线标记 `$rxdb`、`__rxdb*` 全局、桌面 IPC 与注入键、`rxdb-admin.my-changes.*`、`rxdb-devtools-theme`、`rxdb-admin-schema-version` 等浏览器键、磁盘目录名、`rxdb_caller_grants` 迁移文件名。owner 已决定这些也要改名并写迁移，方案见 [落盘与跨进程标识符改名迁移方案](2026-12-13-rx-persisted-identifier-migration-plan.md)，评审通过前保持原值。
 - `v0.0.28` 的系统 schema 和 change codec 为 7 和 1，候选源码为 10 和 1。迁移发布门禁按 Git 标签自己的包目录读取历史常量和协议文件，覆盖从 `@aiao/rxdb` 到 `@aiao/rx` 的桥接。
-- npm registry 的 63 个候选新包都返回 404。`v0.0.28` 中有 46 个旧包对应新包，46 个指定旧版本的元数据均有 tarball shasum。GitHub 的仓库仍为 `aiao-io/rxdb`。新旧站点首页均返回 200，线上迁移页和 301 仍待部署验收。
+- npm registry 的 63 个候选新包都返回 404。`v0.0.28` 中有 46 个旧包对应新包，46 个指定旧版本的元数据均有 tarball shasum。GitHub 的仓库仍为 `aiao-io/aiao`。新旧站点首页均返回 200，线上迁移页和 301 仍待部署验收。
 - `packages/` 的 69 份包清单里已无 `@aiao/rxdb` 前缀。BOM 打包报告按改名后的产物重生成，五个入口均通过体积预算。Admin 模板和 DevTools 的补改名见上一组记录。
 - 本机通过 49 条迁移发布门禁测试、680 条脚本测试和 43 条 Tauri DevTools 原生冒烟。API 面与包组合审计通过。与 `origin/main` 对照的 11 组三框架、33 份公开 API 基线在常量名归一后相同。
 - `website:build` 生成了中英文迁移页。英文 API 快照更新 228 页、新增 292 个文件，含 BOM 四包。`rx-plugin-bom:test` 单独复跑通过 1565 条。React 旧选择器断言修正后复验通过。中英文源码定位以对应 Git 树校验，站点脚本测试通过 108 条。全量门禁仍需完成。
@@ -37,8 +37,8 @@
 | npm `@aiao/rx`                | **空闲**                                                        | 核心包新名可用                           |
 | npm `@aiao/rxdb`              | 现有发布 `0.0.28`                                               | 旧名，发版后打 deprecated                |
 | GitHub `github.com/rx`        | 被占（另有账号）                                                | 不影响（仓库在 aiao-io org 下）          |
-| GitHub `aiao-io/rx`           | **404，空闲**                                                   | 仓库改名目标可用（见待拍板 #1）          |
-| GitHub 现状                   | monorepo = `aiao-io/rxdb`（git remote 确认）；`aiao-io/rx` 空闲 | 已拍板：一并改名为 `aiao-io/rx`          |
+| GitHub `aiao-io/aiao`           | **404，空闲**                                                   | 仓库改名目标可用（见待拍板 #1）          |
+| GitHub 现状                   | monorepo = `aiao-io/aiao`（git remote 确认）；`aiao-io/aiao` 空闲 | 已拍板：一并改名为 `aiao-io/aiao`          |
 
 **规模**：`packages/` 65 个目录中 59 个带 `rxdb` 前缀；`apps/` 34 个项目中 32 个带 `rxdb` 前缀。**合计 91 个包/Nx 项目待评估**，另有 `aiao-vscode`、`aiao-vscode-e2e` 只改内部 imports。
 
@@ -81,7 +81,7 @@ apps/（nx 项目名与目录）：
 1. **白名单脚本化替换，禁止裸全局 `s/rxdb/rx/`**。`rx` 是高频子串（`rxjs`、残留 `rxdb`、regex），裸替换误伤面大。做法：从目录列举生成 old→new 映射 → `git mv` 目录 → 对每个包按**最长名优先**（`rxdb-plugin-working-tree-angular` 先于 `rxdb`）逐条替换。
 2. **替换边界**：只替换包名 / 导入路径 / nx 项目名 / 文档链接中的 `rxdb` 字面量；`RxDatabase` 等 API 标识符不替换（它们本来就是 Rx 开头）。**持久化标识符一律不改**（2026-12-13 起 owner 改为「也改，并写迁移」，方案见 [落盘与跨进程标识符改名迁移方案](2026-12-13-rx-persisted-identifier-migration-plan.md)，评审通过前仍保持原值）：`rxdb_migration` 系统表名、数据库名、storage 命名空间等写入磁盘的常量保持原值，否则存量库数据不可达、迁移记录被隐藏；它们列入验收 grep 的豁免清单（§7）。**全大写常量已拍板随品牌改**：`RXDB_*` → `RX_*`（词边界替换；env 契约名如 `RXDB_BACKUP_EXPORT_DIR` / `RXDB_BACKUP_IMPORT_DIR` 与 workflow↔spec 双侧同提交，见 §8-29a/32）；改前 grep 确认目标名无冲突。
 3. **package.json 注意双 name 字段**：实测 `packages/rx-adapter-electron/package.json` 顶层是 `"name": "@aiao/…"`，第 66 行还有一个嵌套的 `"name": "rxdb-adapter-electron"`。替换脚本对 package.json 按"文件内所有 rxdb 字面量统一替换"处理，不要只改顶层。
-4. **其余需覆盖的字段**：`homepage`（rxdb.aiao.io）、`bugs.url` / `repository.url`（aiao-io/rxdb → aiao-io/rx，已拍板）、`keywords`、`peerDependencies`、tsconfig `paths`、nx `project.json` 的 name 与 targets、根 `nx.json`（插件 exclude 的 `apps/dev-rxdb-*/**` 路径）、`.github/dependabot.yml` 目录、`scripts/commit-lint.mjs` / `scripts/commitizen.mjs` 的允许 scope 白名单、Electron appId（`com.aiao.dev-rxdb-electron`，electron-builder.json 与 .dir.json 两处）与 productName、Tauri identifier（`io.aiao.dev-rxdb-tauri`）与 productName、CI workflow 名、README 徽章。
+4. **其余需覆盖的字段**：`homepage`（rxdb.aiao.io）、`bugs.url` / `repository.url`（aiao-io/aiao → aiao-io/aiao，已拍板）、`keywords`、`peerDependencies`、tsconfig `paths`、nx `project.json` 的 name 与 targets、根 `nx.json`（插件 exclude 的 `apps/dev-rxdb-*/**` 路径）、`.github/dependabot.yml` 目录、`scripts/commit-lint.mjs` / `scripts/commitizen.mjs` 的允许 scope 白名单、Electron appId（`com.aiao.dev-rxdb-electron`，electron-builder.json 与 .dir.json 两处）与 productName、Tauri identifier（`io.aiao.dev-rxdb-tauri`）与 productName、CI workflow 名、README 徽章。
 5. **每步小提交 + 验证门禁**（见 §4），不做一次大提交。**改名全程单 PR（当前为 #267）**：族内小提交 + 门禁，不按分期拆 PR。
 6. **A-1/A-2 实战补的规则类别**（阶段 A 门禁红逐类暴露，A-3～A-5 直接套用，见 §8.8 明细）：
    - **转义斜杠正则**：`git grep 'aiao/rxdb'` 匹配不到 `@aiao\/rxdb`（regex 字面量里的转义 `/`），族脚本须另跑 `s{\@aiao\\/$old(?![-\w])}{\@aiao\\/$new}g`；
@@ -183,7 +183,7 @@ apps/（nx 项目名与目录）：
 
 ## 6. 拍板记录（2026-12-04，北京时间；review 时间戳为 UTC，相差 8 小时）
 
-1. **GitHub 仓库名**：一并改名为 `aiao-io/rx`（已实测空闲；GitHub 自动 301 旧链接；`bugs` / `repository` 字段同步更新）
+1. **GitHub 仓库名**：一并改名为 `aiao-io/aiao`（已实测空闲；GitHub 自动 301 旧链接；`bugs` / `repository` 字段同步更新）
 2. **首发版本号（已拍，2026-12-04）**：`@aiao/rx@0.0.29` 为「改名 + 迁移合并发布」——声明 kind=migration 并带 bridge.tag，改名与 7→10 迁移一并走 release 门禁。2026-12-14 顺延：0.0.29 已用旧名发布，`@aiao/rx` 首发为 0.0.30（9→10，桥接 `v0.0.29`）
 3. **旧包 deprecation**：新包发布验证后立即打，文案指向 `@aiao/rx`
 4. **旧域名**：rxdb.aiao.io → rx.aiao.io，301 **长期保留**
@@ -241,9 +241,9 @@ apps/（nx 项目名与目录）：
 
 14. **扩展 manifest**：`apps/rxdb-devtools-extension/manifest.config.ts:41` name: 'RxDB DevTools' 与 :42 description——用户可见产品名与商店上架名按 §6-6 显示 AiaoRX 品牌。清点时同时检查大小写。
 
-15. **commit-lint upstream 探测**：`scripts/commit-lint.mjs:236-239` 的 `remote.includes('aiao-io/rxdb.git')` 与错误文案改新旧双匹配过渡（aiao-io/rx.git 与 aiao-io/rxdb.git 均认可），否则仓库改名后探测静默失败、退化为本地最新 commit——门禁的「与 upstream/main 差集」比较静默丢失。
+15. **commit-lint upstream 探测**：`scripts/commit-lint.mjs:236-239` 的 `remote.includes('aiao-io/aiao.git')` 与错误文案改新旧双匹配过渡（aiao-io/aiao.git 与 aiao-io/aiao.git 均认可），否则仓库改名后探测静默失败、退化为本地最新 commit——门禁的「与 upstream/main 差集」比较静默丢失。
 
-16. **codecov.yml + workflow slug**：(a) `.github/codecov.yml` 24 个 component 定义（:94-227）的 component paths 须阶段 A 后同步（否则覆盖率分组静默失效），component_id 变更需在 Codecov 侧确认旧组件历史处置；(b) `.github/workflows/ci-template.yml` 约 :1331/1340/1350 三处 Codecov slug `aiao-io/rxdb`（use_oidc: true，最后一步 fail_ci_if_error: true）——仓库改名后 OIDC 校验对不上会让 fail-hard 步骤直接挂 job。三处上传从 GitHub 运行上下文读取仓库名。合入 workflow 后切换仓库，再核对 Codecov 的 OIDC 上传和组件历史。另注：现有枚举里的 prompts/skills 实际零命中，照单勾选会漏 codecov.yml。
+16. **codecov.yml + workflow slug**：(a) `.github/codecov.yml` 24 个 component 定义（:94-227）的 component paths 须阶段 A 后同步（否则覆盖率分组静默失效），component_id 变更需在 Codecov 侧确认旧组件历史处置；(b) `.github/workflows/ci-template.yml` 约 :1331/1340/1350 三处 Codecov slug `aiao-io/aiao`（use_oidc: true，最后一步 fail_ci_if_error: true）——仓库改名后 OIDC 校验对不上会让 fail-hard 步骤直接挂 job。三处上传从 GitHub 运行上下文读取仓库名。合入 workflow 后切换仓库，再核对 Codecov 的 OIDC 上传和组件历史。另注：现有枚举里的 prompts/skills 实际零命中，照单勾选会漏 codecov.yml。
 
 17. **根卫生配置与开发工具**：(a) `.gitignore` 15 处（apps/dev-rxdb-_/dist/、packages/rx-model-angular/styles.css、apps/dev-rxdb-http-server/.data/、!apps/dev-rxdb-tauri/.env 反忽略、!packages/rx-adapter-miniprogram/assets/wa-sqlite.wasm、benchmarks/reports/rxdb-plugin-search-_.json/.md 等）——失配后果：构建产物重现 git status、.env 反忽略保护失效；(b) `.prettierignore:53` `packages/rx/skills/`（失配后 format:check 可能开始检查生成物并挂格式门禁）；(c) `.claude/`：launch.json 15+ 处 nx serve 启动项（改名后 preview_start 断链；:122 的检出目录绝对路径是 worktree 目录名、无需动）、skills/affected-ci/SKILL.md:47 示例项目名、skills/coverage-gate/SKILL.md 核心包集合判定清单（改名后照本执行会扫错包名集合）、skills/tri-framework-check/SKILL.md:26-27 三端组前缀清单（改名前缀后扫不到 rx* 新包名，三框架对称校验静默失效）。
 
@@ -320,11 +320,11 @@ A-1 提交 be86ee134 上 CI 4 个 job 红、A-2 门禁两轮红，逐类定位�
 | 48  | requirements 死链    | 5 个 story 的证据表基线链接指向 `api-baseline/rxdb-adapter-*.json`（US-022/023/024/211/215），另 4 个 story（US-209/210/212/703）同型链接未进 reqcons 告警                                                                                      | 链接随基线文件名改 rx-adapter-\*；`audit:requirements --check` 绿                                                                                                                                                                   |
 | 49  | 生成物内嵌旧名       | `generate-llms.test.mjs` 断言正则 `rxdb-adapter-pglite`；`rxdb-devtools-panel/tsconfig.typecheck.json` 的 ng-packagr 声明文件路径 `types/aiao-rxdb-model-angular.d.ts`（manifest 改名后产物名同步变）                                           | 正则改 rx-adapter-pglite；typecheck 路径改 `aiao-rx-model-angular.d.ts`（panel typecheck 本地复验绿）                                                                                                                               |
 | 50  | 包 README 兄弟链接   | `rxdb-plugin-tree-*` README 的 `](../rxdb-{angular,react,vue})`、`rx-adapter-{sqlite,sqliteai}` 的 `](../rx-adapter-sqlite-core)`：目标包已改名，typedoc 复制失败后链接原样进生成页，zh-Hans 构建判坏链（A-3 的 website-preview 红）            | 链接目标改现名；未改名家族（rxdb-plugin-\*）链接保持不动，留到 A-5 随族改                                                                                                                                                           |
-| 51  | en 语言树（i18n/en） | `website/i18n/en/.../current/api/` 是 committed 的英文快照（PR #239 批量入仓，无自动同步）：目录名、`/api/rxdb*/README.md` 绝对链接、包内相对链接全部指向旧名；zh 构建坏链此前挡住 en 构建，en 的错误被掩盖                                     | 已改名族目录 git mv、链接按族扫改；**豁免**：`#` 后锚点（成员名如 `#getrxdb`）、含 `://` 的外部 URL（github.com/aiao-io/rxdb 仓库名）、`rxdb.aiao.io` 域名、API 名（`rxdb_adapter_mutations` 函数页）；未改名家族目录与链接留到 A-5 |
+| 51  | en 语言树（i18n/en） | `website/i18n/en/.../current/api/` 是 committed 的英文快照（PR #239 批量入仓，无自动同步）：目录名、`/api/rxdb*/README.md` 绝对链接、包内相对链接全部指向旧名；zh 构建坏链此前挡住 en 构建，en 的错误被掩盖                                     | 已改名族目录 git mv、链接按族扫改；**豁免**：`#` 后锚点（成员名如 `#getrxdb`）、含 `://` 的外部 URL（github.com/aiao-io/aiao 仓库名）、`rxdb.aiao.io` 域名、API 名（`rxdb_adapter_mutations` 函数页）；未改名家族目录与链接留到 A-5 |
 
 ## 9. 远端切换验收
 
-- [ ] PR #267 合入 `main` 并通过要求的 CI。仓库切换到 `aiao-io/rx` 后，复验旧地址转发、分支保护、Dependabot 路径和 Codecov OIDC 上传。核对 Codecov 组件对应的历史数据。
+- [ ] PR #267 合入 `main` 并通过要求的 CI。仓库切换到 `aiao-io/aiao` 后，复验旧地址转发、分支保护、Dependabot 路径和 Codecov OIDC 上传。核对 Codecov 组件对应的历史数据。
 - [ ] 将新站点构建部署到 Pages `rx` 项目，核对 DNS、TLS、两种语言的迁移页和 API 链接。为旧域名配置长期 301，抽查首页和带查询参数的深层文档路径。
 - [ ] 验证旧 bundle 隔离策略，按 [发布计划](release-plan.md) 准备 `0.0.30` 并执行 release preflight。完成 npm 验证并核对产物 shasum 后，对应废弃 46 个已发布旧包，核对发布标签。
 - [ ] 部署 P2P 前核对线上 Worker、R2 桶和 Supabase 存储对象。涉及切换的资源先验收存量数据可读写，再启用新绑定。

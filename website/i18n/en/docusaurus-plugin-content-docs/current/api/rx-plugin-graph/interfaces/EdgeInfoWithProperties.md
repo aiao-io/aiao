@@ -4,7 +4,7 @@ sidebar_label: 'EdgeInfoWithProperties⟨EdgeProperties⟩'
 
 # EdgeInfoWithProperties`<EdgeProperties>`
 
-Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:88](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph-repository.interface.ts#L88)
+Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:88](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph-repository.interface.ts#L88)
 
 边信息（带属性）
 
@@ -30,7 +30,7 @@ Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:88](https://githu
 direction: 'in' | 'out';
 ```
 
-Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:75](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph-repository.interface.ts#L75)
+Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:75](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph-repository.interface.ts#L75)
 
 #### Inherited from
 
@@ -44,7 +44,7 @@ Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:75](https://githu
 properties: EdgeProperties | null;
 ```
 
-Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:89](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph-repository.interface.ts#L89)
+Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:89](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph-repository.interface.ts#L89)
 
 ---
 
@@ -54,7 +54,7 @@ Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:89](https://githu
 sourceId: string;
 ```
 
-Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph-repository.interface.ts#L73)
+Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:73](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph-repository.interface.ts#L73)
 
 #### Inherited from
 
@@ -68,7 +68,7 @@ Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:73](https://githu
 targetId: string;
 ```
 
-Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:74](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph-repository.interface.ts#L74)
+Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:74](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph-repository.interface.ts#L74)
 
 #### Inherited from
 

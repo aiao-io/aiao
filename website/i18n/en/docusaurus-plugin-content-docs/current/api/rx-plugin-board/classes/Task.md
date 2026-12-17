@@ -1,6 +1,6 @@
 # Task
 
-Defined in: [rx-plugin-board/src/entities/task.entity.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task.entity.ts#L44)
+Defined in: [rx-plugin-board/src/entities/task.entity.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task.entity.ts#L44)
 
 `Task` —— 看板任务：以 `columnId` 为分组字段的排序域（列内手动排序）。
 
@@ -54,7 +54,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:117
 columnId: `${string}-${string}-${string}-${string}-${string}`;
 ```
 
-Defined in: [rx-plugin-board/src/entities/task.entity.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task.entity.ts#L45)
+Defined in: [rx-plugin-board/src/entities/task.entity.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task.entity.ts#L45)
 
 ---
 
@@ -98,7 +98,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:46
 description: string | null = null;
 ```
 
-Defined in: [rx-plugin-board/src/entities/task.entity.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task.entity.ts#L47)
+Defined in: [rx-plugin-board/src/entities/task.entity.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task.entity.ts#L47)
 
 ---
 
@@ -108,7 +108,7 @@ Defined in: [rx-plugin-board/src/entities/task.entity.ts:47](https://github.com/
 dueDate: string | null = null;
 ```
 
-Defined in: [rx-plugin-board/src/entities/task.entity.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task.entity.ts#L48)
+Defined in: [rx-plugin-board/src/entities/task.entity.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task.entity.ts#L48)
 
 ---
 
@@ -201,7 +201,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:110
 sortOrder: string;
 ```
 
-Defined in: [rx-plugin-board/src/entities/task.entity.ts:49](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task.entity.ts#L49)
+Defined in: [rx-plugin-board/src/entities/task.entity.ts:49](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task.entity.ts#L49)
 
 排序键，非空
 
@@ -217,7 +217,7 @@ Defined in: [rx-plugin-board/src/entities/task.entity.ts:49](https://github.com/
 title: string;
 ```
 
-Defined in: [rx-plugin-board/src/entities/task.entity.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task.entity.ts#L46)
+Defined in: [rx-plugin-board/src/entities/task.entity.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task.entity.ts#L46)
 
 ---
 

@@ -4,7 +4,7 @@
 const DEVTOOLS_PROVIDER_OPERATIONS: object;
 ```
 
-Defined in: [rx-devtools/src/provider/descriptor.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/descriptor.ts#L50)
+Defined in: [rx-devtools/src/provider/descriptor.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/descriptor.ts#L50)
 
 每个领域可声明的操作，**顺序即协议定义顺序**。
 

@@ -1,6 +1,6 @@
 # PGliteRestoredDatabase
 
-Defined in: [rx-adapter-pglite/src/backup/pglite-restored-database.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/pglite-restored-database.ts#L21)
+Defined in: [rx-adapter-pglite/src/backup/pglite-restored-database.ts:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/pglite-restored-database.ts#L21)
 
 恢复到内存目标后得到的一次性数据库句柄。
 
@@ -32,7 +32,7 @@ new PGliteRestoredDatabase(
 ): PGliteRestoredDatabase;
 ```
 
-Defined in: [rx-adapter-pglite/src/backup/pglite-restored-database.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/pglite-restored-database.ts#L32)
+Defined in: [rx-adapter-pglite/src/backup/pglite-restored-database.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/pglite-restored-database.ts#L32)
 
 **`Internal`**
 
@@ -58,7 +58,7 @@ Defined in: [rx-adapter-pglite/src/backup/pglite-restored-database.ts:32](https:
 get consumed(): boolean;
 ```
 
-Defined in: [rx-adapter-pglite/src/backup/pglite-restored-database.ts:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/pglite-restored-database.ts#L27)
+Defined in: [rx-adapter-pglite/src/backup/pglite-restored-database.ts:27](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/pglite-restored-database.ts#L27)
 
 句柄是否已被领取或关闭。
 
@@ -74,7 +74,7 @@ Defined in: [rx-adapter-pglite/src/backup/pglite-restored-database.ts:27](https:
 assertAdoptableBy(rx, extensions): void;
 ```
 
-Defined in: [rx-adapter-pglite/src/backup/pglite-restored-database.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/pglite-restored-database.ts#L50)
+Defined in: [rx-adapter-pglite/src/backup/pglite-restored-database.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/pglite-restored-database.ts#L50)
 
 **`Internal`**
 
@@ -108,7 +108,7 @@ AiaoRxBackupError `invalid_state` 不是校验过的实例、扩展不一致或�
 close(): Promise<void>;
 ```
 
-Defined in: [rx-adapter-pglite/src/backup/pglite-restored-database.ts:75](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/pglite-restored-database.ts#L75)
+Defined in: [rx-adapter-pglite/src/backup/pglite-restored-database.ts:75](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/pglite-restored-database.ts#L75)
 
 丢弃未被领取的实例；已领取时什么都不做（实例归 adapter 管）。
 
@@ -124,7 +124,7 @@ Defined in: [rx-adapter-pglite/src/backup/pglite-restored-database.ts:75](https:
 take(dbName, extensions): PGlite;
 ```
 
-Defined in: [rx-adapter-pglite/src/backup/pglite-restored-database.ts:68](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/pglite-restored-database.ts#L68)
+Defined in: [rx-adapter-pglite/src/backup/pglite-restored-database.ts:68](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/pglite-restored-database.ts#L68)
 
 **`Internal`**
 

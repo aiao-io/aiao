@@ -4,7 +4,7 @@
 const BATCH_TIMEOUT: object;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-client.utils.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-client.utils.ts#L23)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-client.utils.ts:23](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-client.utils.ts#L23)
 
 变更事件批处理超时档位（毫秒）。
 越短延迟越低但 CPU 唤醒越频繁；越长越省电但 UI 响应延后。

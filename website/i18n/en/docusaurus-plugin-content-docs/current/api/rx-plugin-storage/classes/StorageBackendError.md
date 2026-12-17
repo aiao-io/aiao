@@ -1,6 +1,6 @@
 # StorageBackendError
 
-Defined in: [rx-plugin-storage/src/errors.ts:197](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L197)
+Defined in: [rx-plugin-storage/src/errors.ts:197](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L197)
 
 文件后端或桌面 host 侧的失败。
 
@@ -27,7 +27,7 @@ new StorageBackendError(
 ): StorageBackendError;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:204](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L204)
+Defined in: [rx-plugin-storage/src/errors.ts:204](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L204)
 
 创建后端错误。
 
@@ -69,7 +69,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: StorageBackendErrorCode;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:199](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L199)
+Defined in: [rx-plugin-storage/src/errors.ts:199](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L199)
 
 稳定错误码；跨 IPC 后仍可判别。
 
@@ -81,7 +81,7 @@ Defined in: [rx-plugin-storage/src/errors.ts:199](https://github.com/aiao-io/rx/
 readonly detail?: unknown;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:201](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L201)
+Defined in: [rx-plugin-storage/src/errors.ts:201](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L201)
 
 原始失败原因的结构化残留，仅用于诊断，不参与控制流。
 

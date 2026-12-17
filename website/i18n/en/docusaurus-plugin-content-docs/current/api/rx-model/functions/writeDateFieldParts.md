@@ -4,7 +4,7 @@
 function writeDateFieldParts(parts, display, previous?): string | null;
 ```
 
-Defined in: [rx-model/src/entity-date.utils.ts:80](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-date.utils.ts#L80)
+Defined in: [rx-model/src/entity-date.utils.ts:80](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-date.utils.ts#L80)
 
 把日期控件的两段值合成要存储的 ISO 时刻。
 

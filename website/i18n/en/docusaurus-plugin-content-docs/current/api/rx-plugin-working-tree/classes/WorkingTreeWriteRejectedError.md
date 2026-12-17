@@ -1,6 +1,6 @@
 # WorkingTreeWriteRejectedError
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts:164](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts#L164)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts:164](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts#L164)
 
 一次被门禁拒下的写
 
@@ -25,7 +25,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts:164](
 new WorkingTreeWriteRejectedError(rejection): WorkingTreeWriteRejectedError;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts:185](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts#L185)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts:185](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts#L185)
 
 由五个拒绝点构造：四个挂载点各自的门，加上 raw 通道的判定。
 
@@ -74,7 +74,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: "commit_capability_mismatch" = CommitErrorCode.commit_capability_mismatch;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts:166](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts#L166)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts:166](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts#L166)
 
 epic-006 指定的稳定错误码，取自 [CommitErrorCode](/api/rx-plugin-working-tree/variables/CommitErrorCode.md)
 
@@ -86,7 +86,7 @@ epic-006 指定的稳定错误码，取自 [CommitErrorCode](/api/rx-plugin-work
 readonly entityName: string | undefined;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts:172](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts#L172)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts:172](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts#L172)
 
 被写的实体名；raw 通道上解析不出实体时为 `undefined`
 
@@ -109,7 +109,7 @@ readonly entrance:
   | "notify_external_update";
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts:169](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts#L169)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts:169](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry-matrix.ts#L169)
 
 被拦下的那条写入口
 

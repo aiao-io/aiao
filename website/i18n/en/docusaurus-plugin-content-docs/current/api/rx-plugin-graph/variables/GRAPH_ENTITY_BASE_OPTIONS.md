@@ -4,7 +4,7 @@
 const GRAPH_ENTITY_BASE_OPTIONS: EntityMetadataOptions;
 ```
 
-Defined in: [rx-plugin-graph/src/constants.ts:15](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/constants.ts#L15)
+Defined in: [rx-plugin-graph/src/constants.ts:15](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/constants.ts#L15)
 
 图实体基类的元数据选项
 

@@ -1,6 +1,6 @@
 # PaletteItem
 
-Defined in: [rx-admin/src/palette/controller.ts:8](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/palette/controller.ts#L8)
+Defined in: [rx-admin/src/palette/controller.ts:8](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/palette/controller.ts#L8)
 
 命令面板里的一条可执行项。
 
@@ -12,7 +12,7 @@ Defined in: [rx-admin/src/palette/controller.ts:8](https://github.com/aiao-io/rx
 readonly icon?: unknown;
 ```
 
-Defined in: [rx-admin/src/palette/controller.ts:18](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/palette/controller.ts#L18)
+Defined in: [rx-admin/src/palette/controller.ts:18](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/palette/controller.ts#L18)
 
 图标，类型由三端绑定决定。
 
@@ -24,7 +24,7 @@ Defined in: [rx-admin/src/palette/controller.ts:18](https://github.com/aiao-io/r
 readonly id: string;
 ```
 
-Defined in: [rx-admin/src/palette/controller.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/palette/controller.ts#L10)
+Defined in: [rx-admin/src/palette/controller.ts:10](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/palette/controller.ts#L10)
 
 唯一标识，用于记录最近使用。
 
@@ -36,7 +36,7 @@ Defined in: [rx-admin/src/palette/controller.ts:10](https://github.com/aiao-io/r
 readonly keywords?: readonly string[];
 ```
 
-Defined in: [rx-admin/src/palette/controller.ts:16](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/palette/controller.ts#L16)
+Defined in: [rx-admin/src/palette/controller.ts:16](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/palette/controller.ts#L16)
 
 额外检索词。
 
@@ -48,7 +48,7 @@ Defined in: [rx-admin/src/palette/controller.ts:16](https://github.com/aiao-io/r
 readonly label: string;
 ```
 
-Defined in: [rx-admin/src/palette/controller.ts:12](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/palette/controller.ts#L12)
+Defined in: [rx-admin/src/palette/controller.ts:12](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/palette/controller.ts#L12)
 
 主文本。
 
@@ -60,7 +60,7 @@ Defined in: [rx-admin/src/palette/controller.ts:12](https://github.com/aiao-io/r
 readonly run: () => void | Promise<void>;
 ```
 
-Defined in: [rx-admin/src/palette/controller.ts:20](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/palette/controller.ts#L20)
+Defined in: [rx-admin/src/palette/controller.ts:20](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/palette/controller.ts#L20)
 
 选中后执行。
 
@@ -76,6 +76,6 @@ Defined in: [rx-admin/src/palette/controller.ts:20](https://github.com/aiao-io/r
 readonly sublabel?: string;
 ```
 
-Defined in: [rx-admin/src/palette/controller.ts:14](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/palette/controller.ts#L14)
+Defined in: [rx-admin/src/palette/controller.ts:14](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/palette/controller.ts#L14)
 
 次要文本（所属分组、路径）。

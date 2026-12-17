@@ -4,7 +4,7 @@
 function isSameOo1LoadConfig(cached, requested): boolean;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-oo1-load.utils.ts:301](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-oo1-load.utils.ts#L301)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-oo1-load.utils.ts:301](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-oo1-load.utils.ts#L301)
 
 两次加载是否指向同一个 WASM 模块。
 

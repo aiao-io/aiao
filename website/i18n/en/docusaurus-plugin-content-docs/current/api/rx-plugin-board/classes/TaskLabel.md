@@ -1,6 +1,6 @@
 # TaskLabel
 
-Defined in: [rx-plugin-board/src/entities/task-label.entity.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task-label.entity.ts#L38)
+Defined in: [rx-plugin-board/src/entities/task-label.entity.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task-label.entity.ts#L38)
 
 `TaskLabel` —— 任务与板级标签的多对多关联表（US-536）。
 
@@ -101,7 +101,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:31
 labelId: `${string}-${string}-${string}-${string}-${string}`;
 ```
 
-Defined in: [rx-plugin-board/src/entities/task-label.entity.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task-label.entity.ts#L40)
+Defined in: [rx-plugin-board/src/entities/task-label.entity.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task-label.entity.ts#L40)
 
 ---
 
@@ -177,7 +177,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:110
 taskId: `${string}-${string}-${string}-${string}-${string}`;
 ```
 
-Defined in: [rx-plugin-board/src/entities/task-label.entity.ts:39](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task-label.entity.ts#L39)
+Defined in: [rx-plugin-board/src/entities/task-label.entity.ts:39](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/task-label.entity.ts#L39)
 
 ---
 

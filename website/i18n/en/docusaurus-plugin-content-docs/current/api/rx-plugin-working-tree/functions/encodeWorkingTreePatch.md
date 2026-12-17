@@ -4,7 +4,7 @@
 function encodeWorkingTreePatch(context, target, patch): Record<string, unknown> | null;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:121](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L121)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:121](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L121)
 
 把一份 patch 编码成可落进 `patch` / `inversePatch` json 列的形态。
 

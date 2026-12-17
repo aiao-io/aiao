@@ -4,7 +4,7 @@
 function getRowActions(columns, record): EntityRowAction[];
 ```
 
-Defined in: [rx-model/src/entity-table/columns/column-utils.ts:708](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/column-utils.ts#L708)
+Defined in: [rx-model/src/entity-table/columns/column-utils.ts:708](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/column-utils.ts#L708)
 
 某一行可用的行内操作：与操作列给这一行画出的图标同一判定。
 

@@ -1,6 +1,6 @@
 # AiaoRxUniqueViolationError
 
-Defined in: [rx/src/AiaoRxError.ts:347](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L347)
+Defined in: [rx/src/AiaoRxError.ts:347](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L347)
 
 单条实体写入违反了一个属性的唯一约束。
 
@@ -21,7 +21,7 @@ new AiaoRxUniqueViolationError(
 ): AiaoRxUniqueViolationError;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:348](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L348)
+Defined in: [rx/src/AiaoRxError.ts:348](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L348)
 
 #### Parameters
 
@@ -48,7 +48,7 @@ Defined in: [rx/src/AiaoRxError.ts:348](https://github.com/aiao-io/rx/blob/da799
 readonly cause: Error;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:352](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L352)
+Defined in: [rx/src/AiaoRxError.ts:352](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L352)
 
 #### Inherited from
 
@@ -62,7 +62,7 @@ Defined in: [rx/src/AiaoRxError.ts:352](https://github.com/aiao-io/rx/blob/da799
 readonly entity: string;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:350](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L350)
+Defined in: [rx/src/AiaoRxError.ts:350](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L350)
 
 ---
 
@@ -72,7 +72,7 @@ Defined in: [rx/src/AiaoRxError.ts:350](https://github.com/aiao-io/rx/blob/da799
 readonly field: string;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:351](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L351)
+Defined in: [rx/src/AiaoRxError.ts:351](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L351)
 
 ---
 
@@ -110,7 +110,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly namespace: string;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:349](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L349)
+Defined in: [rx/src/AiaoRxError.ts:349](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L349)
 
 ---
 

@@ -4,7 +4,7 @@
 type EntityFieldTypeName = `${PropertyType}` | 'oneToOne' | 'manyToOne' | 'computed';
 ```
 
-Defined in: [rx/src/entity/entity-value.utils.ts:41](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-value.utils.ts#L41)
+Defined in: [rx/src/entity/entity-value.utils.ts:41](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-value.utils.ts#L41)
 
 [EntityFieldType](/api/rx/type-aliases/EntityFieldType.md) 的字符串字面量视图。
 

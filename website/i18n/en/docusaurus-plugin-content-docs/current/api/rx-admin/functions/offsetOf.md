@@ -4,7 +4,7 @@
 function offsetOf(zone, date): string;
 ```
 
-Defined in: [rx-admin/src/widgets/timezone.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/widgets/timezone.ts#L93)
+Defined in: [rx-admin/src/widgets/timezone.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/widgets/timezone.ts#L93)
 
 给定时刻、给定时区相对 UTC 的偏移（含夏令时）。
 

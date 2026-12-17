@@ -100,7 +100,7 @@ INVEST 检查清单:
 - `cascade-delete-sync.spec.ts` 覆盖两客户端拉取、父子最终删除和混合批次不复活；SQL 回归另覆盖 RLS 拒绝后级联删除及重试、
   02 / 04 同事务升级与 SQL 错误整组回滚。
 - `run-supabase-sql-security-regressions.sh` 提供独立用例与 `all` 单事务组合入口。
-  适配器通过 `pnpm nx test rx-adapter-supabase --coverage` 复验，覆盖率门槛为 80%；实现与交付证据见 [PR #170](https://github.com/aiao-io/rx/pull/170)。
+  适配器通过 `pnpm nx test rx-adapter-supabase --coverage` 复验，覆盖率门槛为 80%；实现与交付证据见 [PR #170](https://github.com/aiao-io/aiao/pull/170)。
 
 ## 实现文件
 
@@ -115,4 +115,4 @@ INVEST 检查清单:
 - [US-218 Supabase 远端启用 RLS 时的推送完整性](US-218-supabase-rls-push-integrity.md) — 推送路径的日志由客户端随批下发
 - [US-223 Supabase 直写路径的 UPDATE 落库语义](US-223-supabase-mutations-update-semantics.md)
 
-- [PR #170](https://github.com/aiao-io/rx/pull/170)
+- [PR #170](https://github.com/aiao-io/aiao/pull/170)

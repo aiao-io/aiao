@@ -4,7 +4,7 @@
   "description": "Angular bindings for the AiaoRX admin shell: layout, preferences drawer, tab bar, command palette and lock screen.",
   "homepage": "https://rx.aiao.io/docs",
   "bugs": {
-    "url": "https://github.com/aiao-io/rx/issues"
+    "url": "https://github.com/aiao-io/aiao/issues"
   },
   "keywords": [
     "aiao",
@@ -18,7 +18,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aiao-io/rx.git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
     "directory": "packages/rx-admin-angular"
   },
   "type": "module",

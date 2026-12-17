@@ -1,6 +1,6 @@
 # DbModelInfoMessage
 
-Defined in: [rx-devtools/src/types.ts:292](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L292)
+Defined in: [rx-devtools/src/types.ts:292](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L292)
 
 数据库模型信息响应；旧面板会忽略未知消息类型。
 
@@ -16,7 +16,7 @@ Defined in: [rx-devtools/src/types.ts:292](https://github.com/aiao-io/rx/blob/da
 direction: 'page-to-devtools';
 ```
 
-Defined in: [rx-devtools/src/types.ts:294](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L294)
+Defined in: [rx-devtools/src/types.ts:294](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L294)
 
 #### Overrides
 
@@ -30,7 +30,7 @@ Defined in: [rx-devtools/src/types.ts:294](https://github.com/aiao-io/rx/blob/da
 payload: DbModelInfoPayload | null;
 ```
 
-Defined in: [rx-devtools/src/types.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L93)
+Defined in: [rx-devtools/src/types.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L93)
 
 #### Inherited from
 
@@ -44,7 +44,7 @@ Defined in: [rx-devtools/src/types.ts:93](https://github.com/aiao-io/rx/blob/da7
 sequence: number;
 ```
 
-Defined in: [rx-devtools/src/types.ts:95](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L95)
+Defined in: [rx-devtools/src/types.ts:95](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L95)
 
 #### Inherited from
 
@@ -58,7 +58,7 @@ Defined in: [rx-devtools/src/types.ts:95](https://github.com/aiao-io/rx/blob/da7
 source: '@aiao/rx-devtools';
 ```
 
-Defined in: [rx-devtools/src/types.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L90)
+Defined in: [rx-devtools/src/types.ts:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L90)
 
 #### Inherited from
 
@@ -72,7 +72,7 @@ Defined in: [rx-devtools/src/types.ts:90](https://github.com/aiao-io/rx/blob/da7
 tabId?: number;
 ```
 
-Defined in: [rx-devtools/src/types.ts:96](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L96)
+Defined in: [rx-devtools/src/types.ts:96](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L96)
 
 #### Inherited from
 
@@ -86,7 +86,7 @@ Defined in: [rx-devtools/src/types.ts:96](https://github.com/aiao-io/rx/blob/da7
 timestamp: number;
 ```
 
-Defined in: [rx-devtools/src/types.ts:94](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L94)
+Defined in: [rx-devtools/src/types.ts:94](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L94)
 
 #### Inherited from
 
@@ -100,7 +100,7 @@ Defined in: [rx-devtools/src/types.ts:94](https://github.com/aiao-io/rx/blob/da7
 type: 'DB_MODEL_INFO';
 ```
 
-Defined in: [rx-devtools/src/types.ts:293](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L293)
+Defined in: [rx-devtools/src/types.ts:293](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L293)
 
 #### Overrides
 

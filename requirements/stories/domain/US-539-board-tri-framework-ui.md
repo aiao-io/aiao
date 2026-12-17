@@ -238,4 +238,4 @@ AiaoRX 实例，它的历史不包含宿主其他页面的写入。
 - [aiao-bom](https://github.com/aiao-io/aiao-bom) 的 US-522 BOM 三框架 UI — 领域三框架绑定的同型故事
 - [GitHub Projects 文档](https://docs.github.com/en/issues/planning-and-tracking-with-projects/learning-about-projects) — 交互参照：卡片内联编辑、列头菜单、键盘操作
 - [roadmap 零散收尾项](../../roadmap.md#零散收尾项不成故事随手可带) — T049 / T050 对拍口径
-- [PR #139](https://github.com/aiao-io/rx/pull/139)
+- [PR #139](https://github.com/aiao-io/aiao/pull/139)

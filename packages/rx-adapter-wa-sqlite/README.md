@@ -39,4 +39,4 @@ await rx.connect('wa-sqlite');
 
 The adapter pins its upstream `wa-sqlite` archive to an immutable commit and verifies its integrity in the workspace. Backup and restore use the shared SQLite adapter contracts. [Browser setup](https://rx.aiao.io/en/docs/getting-started/install) · [SQLite core](../rx-adapter-sqlite-core/README.md)
 
-[简体中文](https://github.com/aiao-io/rx/blob/main/packages/rx-adapter-wa-sqlite/README.zh-CN.md)
+[简体中文](https://github.com/aiao-io/aiao/blob/main/packages/rx-adapter-wa-sqlite/README.zh-CN.md)

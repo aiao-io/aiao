@@ -1,6 +1,6 @@
 # CodeEditorEmits
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:137](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L137)
+Defined in: [code-editor-vue/src/code-editor.types.ts:137](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L137)
 
 Vue CodeEditor 的公开事件。
 
@@ -12,7 +12,7 @@ Vue CodeEditor 的公开事件。
 blur: [];
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:139](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L139)
+Defined in: [code-editor-vue/src/code-editor.types.ts:139](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L139)
 
 编辑器内容区域失去焦点。
 
@@ -24,7 +24,7 @@ Defined in: [code-editor-vue/src/code-editor.types.ts:139](https://github.com/ai
 change: [value: string];
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:141](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L141)
+Defined in: [code-editor-vue/src/code-editor.types.ts:141](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L141)
 
 用户编辑导致的内容变化；宿主经 `value` 的程序化写入**不**触发。
 
@@ -36,7 +36,7 @@ Defined in: [code-editor-vue/src/code-editor.types.ts:141](https://github.com/ai
 focus: [];
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:143](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L143)
+Defined in: [code-editor-vue/src/code-editor.types.ts:143](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L143)
 
 编辑器内容区域获得焦点。
 
@@ -48,7 +48,7 @@ Defined in: [code-editor-vue/src/code-editor.types.ts:143](https://github.com/ai
 "language-error": [error: CodeEditorLanguageError];
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:155](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L155)
+Defined in: [code-editor-vue/src/code-editor.types.ts:155](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L155)
 
 语言解析或加载失败。
 
@@ -69,6 +69,6 @@ CEV-004：这条路径此前只有一条 `console.error`，宿主完全观测不
 "update:value": [value: string];
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:157](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L157)
+Defined in: [code-editor-vue/src/code-editor.types.ts:157](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L157)
 
 `v-model:value` 的更新通道，触发时机与 `change` 相同。

@@ -4,7 +4,7 @@
 function useCount<T>(EntityType, options): AiaoRxResource<number>;
 ```
 
-Defined in: [rx-angular/src/hooks.ts:234](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-angular/src/hooks.ts#L234)
+Defined in: [rx-angular/src/hooks.ts:234](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-angular/src/hooks.ts#L234)
 
 统计满足条件的实体数量
 

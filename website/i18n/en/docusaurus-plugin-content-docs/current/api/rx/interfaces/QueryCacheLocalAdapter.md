@@ -1,6 +1,6 @@
 # QueryCacheLocalAdapter
 
-Defined in: [rx/src/repository/query-cache.interface.ts:49](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache.interface.ts#L49)
+Defined in: [rx/src/repository/query-cache.interface.ts:49](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache.interface.ts#L49)
 
 QueryCache 适配器接口（本地）
 
@@ -12,7 +12,7 @@ QueryCache 适配器接口（本地）
 deleteByIds(entityName, ids): Observable<void>;
 ```
 
-Defined in: [rx/src/repository/query-cache.interface.ts:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache.interface.ts#L55)
+Defined in: [rx/src/repository/query-cache.interface.ts:55](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache.interface.ts#L55)
 
 批量删除数据
 
@@ -35,7 +35,7 @@ Defined in: [rx/src/repository/query-cache.interface.ts:55](https://github.com/a
 findAll ? <T>entityName : Observable<T[]>;
 ```
 
-Defined in: [rx/src/repository/query-cache.interface.ts:71](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache.interface.ts#L71)
+Defined in: [rx/src/repository/query-cache.interface.ts:71](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache.interface.ts#L71)
 
 获取所有本地缓存数据
 
@@ -68,7 +68,7 @@ Defined in: [rx/src/repository/query-cache.interface.ts:71](https://github.com/a
 findByIds ? <T>(entityName, ids) : Observable<T[]>;
 ```
 
-Defined in: [rx/src/repository/query-cache.interface.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache.interface.ts#L64)
+Defined in: [rx/src/repository/query-cache.interface.ts:64](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache.interface.ts#L64)
 
 按 ID 获取完整数据
 
@@ -104,7 +104,7 @@ Defined in: [rx/src/repository/query-cache.interface.ts:64](https://github.com/a
 getMetadataByIds(entityName, ids): Observable<Map<string, string>>;
 ```
 
-Defined in: [rx/src/repository/query-cache.interface.ts:51](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache.interface.ts#L51)
+Defined in: [rx/src/repository/query-cache.interface.ts:51](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache.interface.ts#L51)
 
 获取指定 ID 的本地元数据
 
@@ -127,7 +127,7 @@ Defined in: [rx/src/repository/query-cache.interface.ts:51](https://github.com/a
 upsertMany<T>(entityName, data): Observable<void>;
 ```
 
-Defined in: [rx/src/repository/query-cache.interface.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache.interface.ts#L53)
+Defined in: [rx/src/repository/query-cache.interface.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache.interface.ts#L53)
 
 批量写入/更新数据
 

@@ -1,6 +1,6 @@
 # AiaoRxBranchRemovalContext
 
-Defined in: [rx/src/rx-plugin-system.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L93)
+Defined in: [rx/src/rx-plugin-system.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L93)
 
 移除一条分支时，贡献方清自己那几行所需的上下文
 
@@ -23,7 +23,7 @@ Defined in: [rx/src/rx-plugin-system.ts:93](https://github.com/aiao-io/rx/blob/d
 readonly branchId: string;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:98](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L98)
+Defined in: [rx/src/rx-plugin-system.ts:98](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L98)
 
 即将被删、此刻仍在库里的分支 id
 
@@ -35,6 +35,6 @@ Defined in: [rx/src/rx-plugin-system.ts:98](https://github.com/aiao-io/rx/blob/d
 readonly executor: TransactionExecutor;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:95](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L95)
+Defined in: [rx/src/rx-plugin-system.ts:95](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L95)
 
 正在删这条分支的事务执行器

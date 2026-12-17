@@ -4,7 +4,7 @@
 const RX_CHANGE_CODEC_WATERMARK_PREFIX: '__rx_change_codec__:';
 ```
 
-Defined in: [rx/src/system/migration.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L93)
+Defined in: [rx/src/system/migration.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L93)
 
 变更编解码版本水位行的名字前缀
 

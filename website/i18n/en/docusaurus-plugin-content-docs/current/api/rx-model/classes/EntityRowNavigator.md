@@ -1,6 +1,6 @@
 # EntityRowNavigator
 
-Defined in: [rx-model/src/entity-table/vtable/row-navigator.ts:137](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/row-navigator.ts#L137)
+Defined in: [rx-model/src/entity-table/vtable/row-navigator.ts:137](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/row-navigator.ts#L137)
 
 行级键盘入口：只渲染当前行的无障碍 DOM，与表格记录同步。
 
@@ -19,7 +19,7 @@ Enter 打开详情（与指针点「查看」图标同一动作），左右方�
 new EntityRowNavigator(options): EntityRowNavigator;
 ```
 
-Defined in: [rx-model/src/entity-table/vtable/row-navigator.ts:156](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/row-navigator.ts#L156)
+Defined in: [rx-model/src/entity-table/vtable/row-navigator.ts:156](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/row-navigator.ts#L156)
 
 #### Parameters
 
@@ -39,7 +39,7 @@ Defined in: [rx-model/src/entity-table/vtable/row-navigator.ts:156](https://gith
 destroy(): void;
 ```
 
-Defined in: [rx-model/src/entity-table/vtable/row-navigator.ts:217](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/row-navigator.ts#L217)
+Defined in: [rx-model/src/entity-table/vtable/row-navigator.ts:217](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/row-navigator.ts#L217)
 
 移除整层 DOM 并退订语言变化。
 
@@ -55,7 +55,7 @@ Defined in: [rx-model/src/entity-table/vtable/row-navigator.ts:217](https://gith
 restoreFocus(options?): void;
 ```
 
-Defined in: [rx-model/src/entity-table/vtable/row-navigator.ts:199](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/row-navigator.ts#L199)
+Defined in: [rx-model/src/entity-table/vtable/row-navigator.ts:199](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/row-navigator.ts#L199)
 
 关闭由键盘打开的详情或删除确认之后，把焦点放回原来那一行。
 
@@ -81,7 +81,7 @@ Defined in: [rx-model/src/entity-table/vtable/row-navigator.ts:199](https://gith
 update(records, columns): void;
 ```
 
-Defined in: [rx-model/src/entity-table/vtable/row-navigator.ts:175](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/row-navigator.ts#L175)
+Defined in: [rx-model/src/entity-table/vtable/row-navigator.ts:175](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/row-navigator.ts#L175)
 
 同步表格记录与列定义（记录或列变化时调用）。
 

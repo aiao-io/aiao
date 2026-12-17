@@ -1,6 +1,6 @@
 # AiaoRxMigrationInitData
 
-Defined in: [rx/src/system/types.ts:606](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L606)
+Defined in: [rx/src/system/types.ts:606](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L606)
 
 初始化数据
 
@@ -12,7 +12,7 @@ Defined in: [rx/src/system/types.ts:606](https://github.com/aiao-io/rx/blob/da79
 executedAt?: Date;
 ```
 
-Defined in: [rx/src/system/types.ts:619](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L619)
+Defined in: [rx/src/system/types.ts:619](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L619)
 
 执行时间
 
@@ -30,7 +30,7 @@ new Date();
 id?: number;
 ```
 
-Defined in: [rx/src/system/types.ts:610](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L610)
+Defined in: [rx/src/system/types.ts:610](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L610)
 
 id
 
@@ -42,6 +42,6 @@ id
 name?: string;
 ```
 
-Defined in: [rx/src/system/types.ts:614](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L614)
+Defined in: [rx/src/system/types.ts:614](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L614)
 
 名称

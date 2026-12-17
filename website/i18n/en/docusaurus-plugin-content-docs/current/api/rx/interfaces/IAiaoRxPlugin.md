@@ -1,6 +1,6 @@
 # IAiaoRxPlugin
 
-Defined in: [rx/src/rx-plugin.ts:80](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L80)
+Defined in: [rx/src/rx-plugin.ts:80](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L80)
 
 AiaoRx 插件接口
 
@@ -38,7 +38,7 @@ class MyPlugin extends AiaoRxPluginBase implements IAiaoRxPlugin {
 readonly inject?: readonly AiaoRxPluginDependency[];
 ```
 
-Defined in: [rx/src/rx-plugin.ts:162](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L162)
+Defined in: [rx/src/rx-plugin.ts:162](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L162)
 
 声明本插件需要哪些依赖就绪之后才能安装。
 
@@ -80,7 +80,7 @@ async install(scope: LifecycleScope) {
 readonly instanceLifecycle?: object;
 ```
 
-Defined in: [rx/src/rx-plugin.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L100)
+Defined in: [rx/src/rx-plugin.ts:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L100)
 
 跟随实例的资源，只在 `AiaoRx.destroy()` 时收尾，普通断连不调用。
 
@@ -119,7 +119,7 @@ stop(): void;
 readonly lifecycle?: "scoped";
 ```
 
-Defined in: [rx/src/rx-plugin.ts:92](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L92)
+Defined in: [rx/src/rx-plugin.ts:92](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L92)
 
 声明本插件已迁移到作用域拆卸。
 
@@ -140,7 +140,7 @@ Defined in: [rx/src/rx-plugin.ts:92](https://github.com/aiao-io/rx/blob/da799dae
 name: Uncapitalize<string>;
 ```
 
-Defined in: [rx/src/rx-plugin.ts:108](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L108)
+Defined in: [rx/src/rx-plugin.ts:108](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L108)
 
 插件名，用于日志与宿主侧的错误归因
 
@@ -152,7 +152,7 @@ Defined in: [rx/src/rx-plugin.ts:108](https://github.com/aiao-io/rx/blob/da799da
 readonly system?: AiaoRxSystemContribution;
 ```
 
-Defined in: [rx/src/rx-plugin.ts:121](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L121)
+Defined in: [rx/src/rx-plugin.ts:121](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L121)
 
 本插件对系统层的贡献：系统实体、初始行、系统迁移与能力认领。
 
@@ -173,7 +173,7 @@ Defined in: [rx/src/rx-plugin.ts:121](https://github.com/aiao-io/rx/blob/da799da
 readonly worktreeTableSet?: WorktreeTableSetHooks;
 ```
 
-Defined in: [rx/src/rx-plugin.ts:129](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L129)
+Defined in: [rx/src/rx-plugin.ts:129](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L129)
 
 本插件对可写检出位那套表的贡献（US-314 B2.5），见 [WorktreeTableSetHooks](/api/rx/interfaces/WorktreeTableSetHooks.md)。
 
@@ -189,7 +189,7 @@ Defined in: [rx/src/rx-plugin.ts:129](https://github.com/aiao-io/rx/blob/da799da
 destroy?(): void | Promise<void>;
 ```
 
-Defined in: [rx/src/rx-plugin.ts:188](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L188)
+Defined in: [rx/src/rx-plugin.ts:188](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L188)
 
 拆卸插件。
 
@@ -215,7 +215,7 @@ Defined in: [rx/src/rx-plugin.ts:188](https://github.com/aiao-io/rx/blob/da799da
 install(scope): void | Promise<void>;
 ```
 
-Defined in: [rx/src/rx-plugin.ts:175](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L175)
+Defined in: [rx/src/rx-plugin.ts:175](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L175)
 
 安装插件。
 

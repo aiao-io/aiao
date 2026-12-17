@@ -1,6 +1,6 @@
 # HttpChangeFeedNotificationReport
 
-Defined in: [rx-adapter-http/src/http.interface.ts:404](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L404)
+Defined in: [rx-adapter-http/src/http.interface.ts:404](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L404)
 
 收到一条**读得懂**的变更通知时的事实（US-023 AC#24）。
 
@@ -21,7 +21,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:404](https://github.com/aiao-
 clientId?: string;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:412](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L412)
+Defined in: [rx-adapter-http/src/http.interface.ts:412](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L412)
 
 通知里的发起方 `clientId`；载荷没带时为 `undefined`
 
@@ -33,7 +33,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:412](https://github.com/aiao-
 entity: string;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:408](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L408)
+Defined in: [rx-adapter-http/src/http.interface.ts:408](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L408)
 
 通知里的实体名，原样透出（本客户端没注册的名字也会出现在这里，见 D9）
 
@@ -45,7 +45,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:408](https://github.com/aiao-
 namespace: string;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:410](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L410)
+Defined in: [rx-adapter-http/src/http.interface.ts:410](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L410)
 
 通知里的命名空间；载荷没带时为 `'public'`
 
@@ -57,7 +57,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:410](https://github.com/aiao-
 suppressed: boolean;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:420](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L420)
+Defined in: [rx-adapter-http/src/http.interface.ts:420](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L420)
 
 这条通知是否因为「发起方就是本机」而没有上报失效（D6）。
 
@@ -74,6 +74,6 @@ Defined in: [rx-adapter-http/src/http.interface.ts:420](https://github.com/aiao-
 url: string;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:406](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L406)
+Defined in: [rx-adapter-http/src/http.interface.ts:406](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L406)
 
 通知端点的绝对 URL

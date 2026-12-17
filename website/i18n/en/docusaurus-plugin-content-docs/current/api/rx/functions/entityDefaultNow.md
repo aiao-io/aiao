@@ -4,7 +4,7 @@
 function entityDefaultNow(): Date;
 ```
 
-Defined in: [rx/src/entity/entity.utils.ts:152](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.utils.ts#L152)
+Defined in: [rx/src/entity/entity.utils.ts:152](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.utils.ts#L152)
 
 默认值函数里的「现在」。
 

@@ -1,6 +1,6 @@
 # AiaoRxSystemContribution
 
-Defined in: [rx/src/rx-plugin-system.ts:238](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L238)
+Defined in: [rx/src/rx-plugin-system.ts:238](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L238)
 
 插件对系统层的贡献
 
@@ -47,7 +47,7 @@ Defined in: [rx/src/rx-plugin-system.ts:238](https://github.com/aiao-io/rx/blob/
 readonly capability: Uncapitalize<string>;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:245](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L245)
+Defined in: [rx/src/rx-plugin-system.ts:245](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L245)
 
 能力名，与 [IAiaoRxPlugin.name](/api/rx/interfaces/IAiaoRxPlugin.md#name) 同值
 
@@ -63,7 +63,7 @@ Defined in: [rx/src/rx-plugin-system.ts:245](https://github.com/aiao-io/rx/blob/
 readonly entities: readonly EntityType[];
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:260](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L260)
+Defined in: [rx/src/rx-plugin-system.ts:260](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L260)
 
 贡献的系统实体，顺序即建表顺序
 
@@ -75,7 +75,7 @@ Defined in: [rx/src/rx-plugin-system.ts:260](https://github.com/aiao-io/rx/blob/
 readonly packageSpecifier: string;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:257](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L257)
+Defined in: [rx/src/rx-plugin-system.ts:257](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L257)
 
 包说明符，如 `@aiao/rx-plugin-working-tree`；未认领时原样报给用户
 
@@ -87,7 +87,7 @@ Defined in: [rx/src/rx-plugin-system.ts:257](https://github.com/aiao-io/rx/blob/
 readonly version: number;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:254](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L254)
+Defined in: [rx/src/rx-plugin-system.ts:254](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L254)
 
 能力版本，正整数
 
@@ -104,7 +104,7 @@ Defined in: [rx/src/rx-plugin-system.ts:254](https://github.com/aiao-io/rx/blob/
 bootstrapExisting(context): Promise<void>;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:301](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L301)
+Defined in: [rx/src/rx-plugin-system.ts:301](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L301)
 
 既有库引导末尾，把本能力接到这条连接上
 
@@ -142,7 +142,7 @@ Defined in: [rx/src/rx-plugin-system.ts:301](https://github.com/aiao-io/rx/blob/
 createInitialRows(entityManager, context): readonly any[];
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:269](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L269)
+Defined in: [rx/src/rx-plugin-system.ts:269](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L269)
 
 新库建表时随表一次写入的初始行
 
@@ -167,7 +167,7 @@ readonly `any`[]
 createMigrations(entityManager): MigrationType[];
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:280](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L280)
+Defined in: [rx/src/rx-plugin-system.ts:280](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L280)
 
 既有库要跑的迁移
 
@@ -191,7 +191,7 @@ Defined in: [rx/src/rx-plugin-system.ts:280](https://github.com/aiao-io/rx/blob/
 prepareBranchSwitch(context): Promise<void>;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:369](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L369)
+Defined in: [rx/src/rx-plugin-system.ts:369](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L369)
 
 在**切换事务内部**校验本能力的前置条件，并落下本能力在一次切换中该落的行
 
@@ -241,7 +241,7 @@ Defined in: [rx/src/rx-plugin-system.ts:369](https://github.com/aiao-io/rx/blob/
 removeBranchRows(context): Promise<void>;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:339](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L339)
+Defined in: [rx/src/rx-plugin-system.ts:339](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L339)
 
 每移除一条分支时，在**调用方的事务里**清掉本能力挂在它名下的那几行
 
@@ -279,7 +279,7 @@ Defined in: [rx/src/rx-plugin-system.ts:339](https://github.com/aiao-io/rx/blob/
 settleBranchSwitchFailure(context): Promise<void>;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:424](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L424)
+Defined in: [rx/src/rx-plugin-system.ts:424](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L424)
 
 切换事务**回滚之后**，落下本次失败的持久诊断
 
@@ -321,7 +321,7 @@ Defined in: [rx/src/rx-plugin-system.ts:424](https://github.com/aiao-io/rx/blob/
 takeOverBranchSwitch(context): Promise<AiaoRxBranchSwitchTakeover>;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:399](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L399)
+Defined in: [rx/src/rx-plugin-system.ts:399](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L399)
 
 在普通切换开始**之前**，问一句本次切换要不要由本能力整个接管
 
@@ -371,7 +371,7 @@ Defined in: [rx/src/rx-plugin-system.ts:399](https://github.com/aiao-io/rx/blob/
 writeBranchRows(entityManager, context): Promise<void>;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:318](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L318)
+Defined in: [rx/src/rx-plugin-system.ts:318](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L318)
 
 每新建一条分支时，在**调用方的事务里**写下本能力的那几行
 

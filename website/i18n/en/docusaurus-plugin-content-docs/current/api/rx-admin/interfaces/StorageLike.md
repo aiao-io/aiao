@@ -1,6 +1,6 @@
 # StorageLike
 
-Defined in: [rx-admin/src/storage.ts:2](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/storage.ts#L2)
+Defined in: [rx-admin/src/storage.ts:2](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/storage.ts#L2)
 
 键值字符串存储的最小契约，`Storage` 天然满足。
 
@@ -12,7 +12,7 @@ Defined in: [rx-admin/src/storage.ts:2](https://github.com/aiao-io/rx/blob/da799
 getItem(key): string | null;
 ```
 
-Defined in: [rx-admin/src/storage.ts:4](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/storage.ts#L4)
+Defined in: [rx-admin/src/storage.ts:4](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/storage.ts#L4)
 
 读取键，不存在返回 `null`。
 
@@ -34,7 +34,7 @@ Defined in: [rx-admin/src/storage.ts:4](https://github.com/aiao-io/rx/blob/da799
 removeItem(key): void;
 ```
 
-Defined in: [rx-admin/src/storage.ts:8](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/storage.ts#L8)
+Defined in: [rx-admin/src/storage.ts:8](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/storage.ts#L8)
 
 删除键。
 
@@ -56,7 +56,7 @@ Defined in: [rx-admin/src/storage.ts:8](https://github.com/aiao-io/rx/blob/da799
 setItem(key, value): void;
 ```
 
-Defined in: [rx-admin/src/storage.ts:6](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/storage.ts#L6)
+Defined in: [rx-admin/src/storage.ts:6](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/storage.ts#L6)
 
 写入键。
 

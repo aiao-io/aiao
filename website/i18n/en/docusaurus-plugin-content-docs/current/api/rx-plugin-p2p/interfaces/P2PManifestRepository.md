@@ -1,6 +1,6 @@
 # P2PManifestRepository
 
-Defined in: [rx-plugin-p2p/src/discovery.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/discovery.ts#L65)
+Defined in: [rx-plugin-p2p/src/discovery.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/discovery.ts#L65)
 
 供同步层适配的清单仓库接口。
 
@@ -14,7 +14,7 @@ readonly findHolders: (contentHash) =>
   | Promise<readonly P2PManifestRecord[]>;
 ```
 
-Defined in: [rx-plugin-p2p/src/discovery.ts:71](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/discovery.ts#L71)
+Defined in: [rx-plugin-p2p/src/discovery.ts:71](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/discovery.ts#L71)
 
 某内容的全部持有声明。
 
@@ -37,7 +37,7 @@ Defined in: [rx-plugin-p2p/src/discovery.ts:71](https://github.com/aiao-io/rx/bl
 readonly revoke: (contentHash, holderId, revokedAt?) => void | Promise<void>;
 ```
 
-Defined in: [rx-plugin-p2p/src/discovery.ts:69](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/discovery.ts#L69)
+Defined in: [rx-plugin-p2p/src/discovery.ts:69](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/discovery.ts#L69)
 
 撤回一条持有声明；`revokedAt` 为持有方时钟上的撤回时刻。
 
@@ -61,7 +61,7 @@ Defined in: [rx-plugin-p2p/src/discovery.ts:69](https://github.com/aiao-io/rx/bl
 readonly upsert: (record) => void | Promise<void>;
 ```
 
-Defined in: [rx-plugin-p2p/src/discovery.ts:67](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/discovery.ts#L67)
+Defined in: [rx-plugin-p2p/src/discovery.ts:67](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/discovery.ts#L67)
 
 写入一条持有声明。
 

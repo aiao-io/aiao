@@ -8,7 +8,7 @@ sidebar_label: 'AiaoRxProviderType⟨T⟩'
 type AiaoRxProviderType<T> = (props) => JSX.Element;
 ```
 
-Defined in: [rx-react/src/rx-react.tsx:49](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/rx-react.tsx#L49)
+Defined in: [rx-react/src/rx-react.tsx:49](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/rx-react.tsx#L49)
 
 AiaoRx Provider 组件类型。
 

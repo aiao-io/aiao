@@ -1,6 +1,6 @@
 # AlipayUndocumentedCapabilityError
 
-Defined in: [rx-adapter-miniprogram/src/hosts/alipay-capability.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/hosts/alipay-capability.ts#L31)
+Defined in: [rx-adapter-miniprogram/src/hosts/alipay-capability.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/hosts/alipay-capability.ts#L31)
 
 连接时发现支付宝宿主依赖的某项无文档能力不可用。
 
@@ -20,7 +20,7 @@ new AlipayUndocumentedCapabilityError(
 ): AlipayUndocumentedCapabilityError;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/hosts/alipay-capability.ts:39](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/hosts/alipay-capability.ts#L39)
+Defined in: [rx-adapter-miniprogram/src/hosts/alipay-capability.ts:39](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/hosts/alipay-capability.ts#L39)
 
 #### Parameters
 
@@ -50,7 +50,7 @@ readonly capability:
   | "object-prototype-global";
 ```
 
-Defined in: [rx-adapter-miniprogram/src/hosts/alipay-capability.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/hosts/alipay-capability.ts#L40)
+Defined in: [rx-adapter-miniprogram/src/hosts/alipay-capability.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/hosts/alipay-capability.ts#L40)
 
 缺失的能力，即矩阵 YAML `undocumented` 里的 id
 
@@ -90,7 +90,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly name: "AlipayUndocumentedCapabilityError" = 'AlipayUndocumentedCapabilityError';
 ```
 
-Defined in: [rx-adapter-miniprogram/src/hosts/alipay-capability.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/hosts/alipay-capability.ts#L32)
+Defined in: [rx-adapter-miniprogram/src/hosts/alipay-capability.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/hosts/alipay-capability.ts#L32)
 
 #### Overrides
 

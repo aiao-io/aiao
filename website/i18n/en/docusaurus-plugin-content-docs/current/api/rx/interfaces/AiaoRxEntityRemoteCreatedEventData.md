@@ -4,7 +4,7 @@ sidebar_label: 'AiaoRxEntityRemoteCreatedEventData⟨T⟩'
 
 # AiaoRxEntityRemoteCreatedEventData`<T>`
 
-Defined in: [rx/src/rx-events.ts:297](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L297)
+Defined in: [rx/src/rx-events.ts:297](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L297)
 
 [ENTITY\_REMOTE\_CREATE\_EVENT](/api/rx/variables/ENTITY_REMOTE_CREATE_EVENT.md) 的载荷
 
@@ -33,7 +33,7 @@ Defined in: [rx/src/rx-events.ts:297](https://github.com/aiao-io/rx/blob/da799da
 branchId?: string;
 ```
 
-Defined in: [rx/src/rx-events.ts:210](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L210)
+Defined in: [rx/src/rx-events.ts:210](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L210)
 
 分支 ID（远程事件）
 
@@ -49,7 +49,7 @@ Defined in: [rx/src/rx-events.ts:210](https://github.com/aiao-io/rx/blob/da799da
 data: Readonly<Partial<InstanceType<T>>>;
 ```
 
-Defined in: [rx/src/rx-events.ts:300](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L300)
+Defined in: [rx/src/rx-events.ts:300](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L300)
 
 ---
 
@@ -59,7 +59,7 @@ Defined in: [rx/src/rx-events.ts:300](https://github.com/aiao-io/rx/blob/da799da
 entity: string;
 ```
 
-Defined in: [rx/src/rx-events.ts:204](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L204)
+Defined in: [rx/src/rx-events.ts:204](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L204)
 
 实体名称
 
@@ -75,7 +75,7 @@ Defined in: [rx/src/rx-events.ts:204](https://github.com/aiao-io/rx/blob/da799da
 entityType?: T;
 ```
 
-Defined in: [rx/src/rx-events.ts:208](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L208)
+Defined in: [rx/src/rx-events.ts:208](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L208)
 
 实体类型
 
@@ -91,7 +91,7 @@ Defined in: [rx/src/rx-events.ts:208](https://github.com/aiao-io/rx/blob/da799da
 id: EntityStaticType<T, 'idType'>;
 ```
 
-Defined in: [rx/src/rx-events.ts:206](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L206)
+Defined in: [rx/src/rx-events.ts:206](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L206)
 
 实体唯一标识符
 
@@ -107,7 +107,7 @@ Defined in: [rx/src/rx-events.ts:206](https://github.com/aiao-io/rx/blob/da799da
 namespace: string;
 ```
 
-Defined in: [rx/src/rx-events.ts:202](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L202)
+Defined in: [rx/src/rx-events.ts:202](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L202)
 
 命名空间
 
@@ -123,7 +123,7 @@ Defined in: [rx/src/rx-events.ts:202](https://github.com/aiao-io/rx/blob/da799da
 origin?: "cross-tab";
 ```
 
-Defined in: [rx/src/rx-events.ts:214](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L214)
+Defined in: [rx/src/rx-events.ts:214](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L214)
 
 事件来源：undefined = 本地当前 tab，'cross-tab' = 其他 tab 通过 BroadcastChannel 接收
 
@@ -139,7 +139,7 @@ Defined in: [rx/src/rx-events.ts:214](https://github.com/aiao-io/rx/blob/da799da
 recordAt: Date;
 ```
 
-Defined in: [rx/src/rx-events.ts:212](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L212)
+Defined in: [rx/src/rx-events.ts:212](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L212)
 
 变更记录时间
 
@@ -155,7 +155,7 @@ Defined in: [rx/src/rx-events.ts:212](https://github.com/aiao-io/rx/blob/da799da
 tableSetSuffix?: string;
 ```
 
-Defined in: [rx/src/rx-events.ts:222](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L222)
+Defined in: [rx/src/rx-events.ts:222](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L222)
 
 这一行写在哪套可写检出位的影子表上（US-314 B2.3）；缺省是主表集。
 
@@ -176,7 +176,7 @@ Defined in: [rx/src/rx-events.ts:222](https://github.com/aiao-io/rx/blob/da799da
 type: 'INSERT' | 'UPDATE' | 'DELETE' | 'NEW';
 ```
 
-Defined in: [rx/src/rx-events.ts:200](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L200)
+Defined in: [rx/src/rx-events.ts:200](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L200)
 
 #### Inherited from
 

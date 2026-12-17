@@ -1,6 +1,6 @@
 # DevToolsOptions
 
-Defined in: [rx-devtools/src/connector-types.ts:155](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L155)
+Defined in: [rx-devtools/src/connector-types.ts:155](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L155)
 
 AiaoRX DevTools 配置选项。
 
@@ -12,7 +12,7 @@ AiaoRX DevTools 配置选项。
 allowOpaqueOrigin?: boolean;
 ```
 
-Defined in: [rx-devtools/src/connector-types.ts:216](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L216)
+Defined in: [rx-devtools/src/connector-types.ts:216](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L216)
 
 是否允许在 opaque origin（`location.origin === 'null'`）下用 `'*'` 广播消息。
 
@@ -40,7 +40,7 @@ false;
 capabilities?: DevToolsCapability;
 ```
 
-Defined in: [rx-devtools/src/connector-types.ts:186](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L186)
+Defined in: [rx-devtools/src/connector-types.ts:186](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L186)
 
 授予 DevTools 的命令能力档。
 
@@ -64,7 +64,7 @@ Defined in: [rx-devtools/src/connector-types.ts:186](https://github.com/aiao-io/
 enabled?: boolean;
 ```
 
-Defined in: [rx-devtools/src/connector-types.ts:175](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L175)
+Defined in: [rx-devtools/src/connector-types.ts:175](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L175)
 
 是否启用连接器。
 
@@ -88,7 +88,7 @@ true;
 i18n?: DevToolsI18nPort;
 ```
 
-Defined in: [rx-devtools/src/connector-types.ts:157](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L157)
+Defined in: [rx-devtools/src/connector-types.ts:157](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L157)
 
 当前应用显式提供的国际化实例；省略时协议行为保持原样。
 
@@ -100,7 +100,7 @@ Defined in: [rx-devtools/src/connector-types.ts:157](https://github.com/aiao-io/
 maxBufferSize?: number;
 ```
 
-Defined in: [rx-devtools/src/connector-types.ts:164](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L164)
+Defined in: [rx-devtools/src/connector-types.ts:164](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L164)
 
 握手完成前缓存的事件条数上限，超出按 FIFO 丢弃最旧的。
 
@@ -122,7 +122,7 @@ RangeError 构造时传入非正安全整数
 mutationPolicy?: DevToolsMutationPolicy;
 ```
 
-Defined in: [rx-devtools/src/connector-types.ts:201](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L201)
+Defined in: [rx-devtools/src/connector-types.ts:201](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L201)
 
 页面是否为本次运行打开 v2 数据面的写路径。
 
@@ -150,7 +150,7 @@ Defined in: [rx-devtools/src/connector-types.ts:201](https://github.com/aiao-io/
 providers?: DevToolsProviderOptions;
 ```
 
-Defined in: [rx-devtools/src/connector-types.ts:226](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L226)
+Defined in: [rx-devtools/src/connector-types.ts:226](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L226)
 
 原生宿主（Electron / Tauri）的 provider 装配端口。
 
@@ -168,7 +168,7 @@ Defined in: [rx-devtools/src/connector-types.ts:226](https://github.com/aiao-io/
 transport?: DevToolsConnectorTransport;
 ```
 
-Defined in: [rx-devtools/src/connector-types.ts:236](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L236)
+Defined in: [rx-devtools/src/connector-types.ts:236](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L236)
 
 连接器的传输层；缺省为浏览器实现（window 总线 + MessageChannel 私有端口）。
 

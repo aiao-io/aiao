@@ -4,7 +4,7 @@
 function validateEncryptedQuery(metadata, args, resolveEntity?, normalizeField?): void;
 ```
 
-Defined in: [rx-adapter-encrypted/src/validate-encrypted-query.ts:17](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/validate-encrypted-query.ts#L17)
+Defined in: [rx-adapter-encrypted/src/validate-encrypted-query.ts:17](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/validate-encrypted-query.ts#L17)
 
 把 AiaoRx 查询参数映射到通用加密查询校验器。
 

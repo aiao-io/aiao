@@ -4,7 +4,7 @@
 function calculateOrderBy<T>(result, orderBy): T[];
 ```
 
-Defined in: [rx/src/query/query-matching.utils.ts:504](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/query/query-matching.utils.ts#L504)
+Defined in: [rx/src/query/query-matching.utils.ts:504](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/query/query-matching.utils.ts#L504)
 
 按 `orderBy` 给一批结果排序。
 

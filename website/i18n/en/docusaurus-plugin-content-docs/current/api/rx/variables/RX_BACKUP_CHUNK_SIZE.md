@@ -4,7 +4,7 @@
 const RX_BACKUP_CHUNK_SIZE: number;
 ```
 
-Defined in: [rx/src/backup/backup-archive.ts:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-archive.ts#L13)
+Defined in: [rx/src/backup/backup-archive.ts:13](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-archive.ts#L13)
 
 单个数据帧的最大载荷（64 KiB）。
 

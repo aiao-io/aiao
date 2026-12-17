@@ -126,4 +126,4 @@ npm `wa-sqlite` 的预编译 wasm 没有编进 FTS5，库里不会有 FTS5 虚�
 
 ## 完整示例
 
-参考 [dev-rx-angular](https://github.com/aiao-io/rx/tree/main/apps/dev-rx-angular) 中的集成示例。
+参考 [dev-rx-angular](https://github.com/aiao-io/aiao/tree/main/apps/dev-rx-angular) 中的集成示例。

@@ -4,7 +4,7 @@
 function createAlipayWasmRuntime(my, webAssembly): MiniProgramWasmRuntime;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/hosts/alipay-wasm.ts:113](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/hosts/alipay-wasm.ts#L113)
+Defined in: [rx-adapter-miniprogram/src/hosts/alipay-wasm.ts:113](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/hosts/alipay-wasm.ts#L113)
 
 支付宝逻辑层的 wasm 运行时：按 readAlipayCodePackageWasm 取字节，交给标准 `WebAssembly.instantiate`。
 

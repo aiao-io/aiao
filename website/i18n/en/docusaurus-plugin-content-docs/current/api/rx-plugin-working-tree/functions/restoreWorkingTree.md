@@ -4,7 +4,7 @@
 function restoreWorkingTree(executor, context, target, options): Promise<WorkingTreeRestoreResult>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/restore-command.ts:489](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/restore-command.ts#L489)
+Defined in: [rx-plugin-working-tree/src/working-tree/restore-command.ts:489](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/restore-command.ts#L489)
 
 把业务表恢复成目标 commit 的数据，与 HEAD 的差异作为新的未提交变更写进工作树（FR-013、US-320）。
 

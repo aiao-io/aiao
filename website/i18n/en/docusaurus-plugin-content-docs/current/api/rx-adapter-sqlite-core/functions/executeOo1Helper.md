@@ -4,7 +4,7 @@
 function executeOo1Helper(clientName, db, sql, bindings?): SqliteSuccessResult;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/execute\_oo1\_helper.ts:84](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/execute_oo1_helper.ts#L84)
+Defined in: [rx-adapter-sqlite-core/src/execute\_oo1\_helper.ts:84](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/execute_oo1_helper.ts#L84)
 
 适用于任何 `oo1.DB` 风格运行时的 SQL 执行助手。
 

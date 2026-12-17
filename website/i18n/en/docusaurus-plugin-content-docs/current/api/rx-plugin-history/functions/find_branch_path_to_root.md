@@ -4,7 +4,7 @@
 function find_branch_path_to_root(branch, branchMap): AiaoRxBranch[];
 ```
 
-Defined in: [rx-plugin-history/src/find-switch-branch-step.ts:96](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/find-switch-branch-step.ts#L96)
+Defined in: [rx-plugin-history/src/find-switch-branch-step.ts:96](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/find-switch-branch-step.ts#L96)
 
 **`Internal`**
 

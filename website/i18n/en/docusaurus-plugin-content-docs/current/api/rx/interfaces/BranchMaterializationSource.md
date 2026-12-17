@@ -1,6 +1,6 @@
 # BranchMaterializationSource
 
-Defined in: [rx/src/sync-contract/branch-materialization-source.ts:111](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L111)
+Defined in: [rx/src/sync-contract/branch-materialization-source.ts:111](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L111)
 
 远端快照来源：工作树物化流水线与业务数据之间的唯一接缝。
 
@@ -23,7 +23,7 @@ Defined in: [rx/src/sync-contract/branch-materialization-source.ts:111](https://
 freezeIntent(targetBranchId): Promise<BranchMaterializationIntent>;
 ```
 
-Defined in: [rx/src/sync-contract/branch-materialization-source.ts:121](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L121)
+Defined in: [rx/src/sync-contract/branch-materialization-source.ts:121](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L121)
 
 冻结这次物化的意图。
 
@@ -51,7 +51,7 @@ Defined in: [rx/src/sync-contract/branch-materialization-source.ts:121](https://
 pages(request): AsyncIterable<BranchMaterializationPagePayload>;
 ```
 
-Defined in: [rx/src/sync-contract/branch-materialization-source.ts:136](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L136)
+Defined in: [rx/src/sync-contract/branch-materialization-source.ts:136](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L136)
 
 按页交出这份快照。
 
@@ -83,7 +83,7 @@ Defined in: [rx/src/sync-contract/branch-materialization-source.ts:136](https://
 projectPage(context): Promise<SwitchVersionActions<EntityType>>;
 ```
 
-Defined in: [rx/src/sync-contract/branch-materialization-source.ts:160](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L160)
+Defined in: [rx/src/sync-contract/branch-materialization-source.ts:160](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L160)
 
 把一页快照投影成本地写操作。
 
@@ -112,7 +112,7 @@ Defined in: [rx/src/sync-contract/branch-materialization-source.ts:160](https://
 resolveIntentDrift(context): Promise<string | undefined>;
 ```
 
-Defined in: [rx/src/sync-contract/branch-materialization-source.ts:148](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L148)
+Defined in: [rx/src/sync-contract/branch-materialization-source.ts:148](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L148)
 
 判定冻结之后本地的同步配置是否已经漂移。
 
@@ -141,7 +141,7 @@ Defined in: [rx/src/sync-contract/branch-materialization-source.ts:148](https://
 settle(context): Promise<void>;
 ```
 
-Defined in: [rx/src/sync-contract/branch-materialization-source.ts:171](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L171)
+Defined in: [rx/src/sync-contract/branch-materialization-source.ts:171](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/branch-materialization-source.ts#L171)
 
 在屏障里结算来源方自己的状态（例如目标分支的同步水位）。
 

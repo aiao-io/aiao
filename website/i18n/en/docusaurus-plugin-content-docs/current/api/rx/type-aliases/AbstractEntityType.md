@@ -4,7 +4,7 @@
 type AbstractEntityType = abstract new (...args) => object;
 ```
 
-Defined in: [rx/src/entity/entity.interface.ts:157](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L157)
+Defined in: [rx/src/entity/entity.interface.ts:157](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L157)
 
 抽象实体类型
 

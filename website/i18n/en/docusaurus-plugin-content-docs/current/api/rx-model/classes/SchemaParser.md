@@ -1,6 +1,6 @@
 # SchemaParser
 
-Defined in: [rx-model/src/query-builder/services/schema-parser.service.ts:102](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/schema-parser.service.ts#L102)
+Defined in: [rx-model/src/query-builder/services/schema-parser.service.ts:102](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/schema-parser.service.ts#L102)
 
 Schema 解析服务
 负责将 AiaoRx EntityMetadata 转换为 QueryBuilder 可用的字段元数据
@@ -13,7 +13,7 @@ Schema 解析服务
 new SchemaParser(options?): SchemaParser;
 ```
 
-Defined in: [rx-model/src/query-builder/services/schema-parser.service.ts:110](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/schema-parser.service.ts#L110)
+Defined in: [rx-model/src/query-builder/services/schema-parser.service.ts:110](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/schema-parser.service.ts#L110)
 
 #### Parameters
 
@@ -33,7 +33,7 @@ Defined in: [rx-model/src/query-builder/services/schema-parser.service.ts:110](h
 parse(metadata): FieldMetadata[];
 ```
 
-Defined in: [rx-model/src/query-builder/services/schema-parser.service.ts:134](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/schema-parser.service.ts#L134)
+Defined in: [rx-model/src/query-builder/services/schema-parser.service.ts:134](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/schema-parser.service.ts#L134)
 
 从 EntityMetadata 解析字段元数据
 
@@ -65,7 +65,7 @@ const fields = parser.parse(userMetadata);
 parseMany(metadataMap): Map<string, FieldMetadata[]>;
 ```
 
-Defined in: [rx-model/src/query-builder/services/schema-parser.service.ts:196](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/schema-parser.service.ts#L196)
+Defined in: [rx-model/src/query-builder/services/schema-parser.service.ts:196](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/services/schema-parser.service.ts#L196)
 
 从多个 EntityMetadata 批量解析
 

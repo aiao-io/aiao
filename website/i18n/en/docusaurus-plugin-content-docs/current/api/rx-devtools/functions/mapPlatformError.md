@@ -4,7 +4,7 @@
 function mapPlatformError(origin, error): DevToolsErrorPayload;
 ```
 
-Defined in: [rx-devtools/src/v2/error-mapping.ts:159](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/error-mapping.ts#L159)
+Defined in: [rx-devtools/src/v2/error-mapping.ts:159](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/error-mapping.ts#L159)
 
 把一个平台异常映射成 provider 错误载荷。
 

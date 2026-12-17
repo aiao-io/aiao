@@ -11,7 +11,7 @@ type MiniProgramFileLayout =
     };
 ```
 
-Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:77](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L77)
+Defined in: [rx-adapter-miniprogram/src/mini-program.interface.ts:77](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/mini-program.interface.ts#L77)
 
 数据库文件在宿主文件系统上的存储布局。
 

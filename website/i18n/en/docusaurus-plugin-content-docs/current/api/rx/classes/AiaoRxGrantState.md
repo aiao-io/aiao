@@ -1,6 +1,6 @@
 # AiaoRxGrantState
 
-Defined in: [rx/src/grants/grant-state.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-state.ts#L37)
+Defined in: [rx/src/grants/grant-state.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-state.ts#L37)
 
 授权快照的落库行：单行，主键恒为 RX\_GRANT\_STATE\_ID
 
@@ -34,7 +34,7 @@ new AiaoRxGrantState(): AiaoRxGrantState;
 grants: unknown;
 ```
 
-Defined in: [rx/src/grants/grant-state.ts:43](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-state.ts#L43)
+Defined in: [rx/src/grants/grant-state.ts:43](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-state.ts#L43)
 
 规范化后的授权（`AiaoRxGrant[]`），读回时校验
 
@@ -46,7 +46,7 @@ Defined in: [rx/src/grants/grant-state.ts:43](https://github.com/aiao-io/rx/blob
 id: string;
 ```
 
-Defined in: [rx/src/grants/grant-state.ts:39](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-state.ts#L39)
+Defined in: [rx/src/grants/grant-state.ts:39](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-state.ts#L39)
 
 恒为 RX\_GRANT\_STATE\_ID
 
@@ -58,7 +58,7 @@ Defined in: [rx/src/grants/grant-state.ts:39](https://github.com/aiao-io/rx/blob
 source: string;
 ```
 
-Defined in: [rx/src/grants/grant-state.ts:41](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-state.ts#L41)
+Defined in: [rx/src/grants/grant-state.ts:41](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-state.ts#L41)
 
 快照来源（`AiaoRxGrantSource`），读回时校验
 
@@ -70,6 +70,6 @@ Defined in: [rx/src/grants/grant-state.ts:41](https://github.com/aiao-io/rx/blob
 updatedAt: Date;
 ```
 
-Defined in: [rx/src/grants/grant-state.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-state.ts#L45)
+Defined in: [rx/src/grants/grant-state.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-state.ts#L45)
 
 取得时间

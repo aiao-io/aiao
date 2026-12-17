@@ -4,7 +4,7 @@
 function useI18n(runtime?): I18nBinding;
 ```
 
-Defined in: [rx-i18n-vue/src/use-i18n.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-vue/src/use-i18n.ts#L47)
+Defined in: [rx-i18n-vue/src/use-i18n.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-vue/src/use-i18n.ts#L47)
 
 订阅当前国际化运行时，随 effect scope 销毁清理订阅。
 

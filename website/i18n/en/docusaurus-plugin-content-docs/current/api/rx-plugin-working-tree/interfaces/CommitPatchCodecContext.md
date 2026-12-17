@@ -1,6 +1,6 @@
 # CommitPatchCodecContext
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:94](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L94)
+Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:94](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L94)
 
 commit 侧 patch 编解码与 at-rest 校验所需的上下文。
 
@@ -21,7 +21,7 @@ commit 侧 patch 编解码与 at-rest 校验所需的上下文。
 readonly isEncryptedAtRest?: CommitEncryptedAtRestRecognizer;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:102](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L102)
+Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:102](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L102)
 
 at-rest 形态判定器；**缺省不等于放行**。
 
@@ -38,7 +38,7 @@ at-rest 形态判定器；**缺省不等于放行**。
 readonly resolveEntityMetadata?: AiaoRxChangeEntityMetadataResolver;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L65)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L65)
 
 外键列反查对端实体元数据；缺省时外键列按本实体已声明的类型处理
 
@@ -56,7 +56,7 @@ readonly resolveTargetMetadata: (entity, namespace) =>
   | undefined;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:63](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L63)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts:63](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-patch-codec.ts#L63)
 
 按 `(entity, namespace)` 解析 patch 所属实体的元数据
 

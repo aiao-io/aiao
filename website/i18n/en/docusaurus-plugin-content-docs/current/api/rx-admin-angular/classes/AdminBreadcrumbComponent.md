@@ -1,6 +1,6 @@
 # AdminBreadcrumbComponent
 
-Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:17](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/breadcrumb.component.ts#L17)
+Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:17](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/breadcrumb.component.ts#L17)
 
 面包屑：当前页在菜单中的路径。偏好关闭、只有一级且要求隐藏、或没有匹配时不渲染。
 
@@ -30,7 +30,7 @@ protected readonly breadcrumb: Signal<{
 }>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/breadcrumb.component.ts#L23)
+Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:23](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/breadcrumb.component.ts#L23)
 
 ---
 
@@ -40,7 +40,7 @@ Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:23](https://git
 protected readonly items: Signal<BreadcrumbItem<LucideIconInput>[]>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/breadcrumb.component.ts#L21)
+Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/breadcrumb.component.ts#L21)
 
 ---
 
@@ -50,7 +50,7 @@ Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:21](https://git
 protected readonly prefs: Signal<AdminPreferences>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:22](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/breadcrumb.component.ts#L22)
+Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:22](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/breadcrumb.component.ts#L22)
 
 ---
 
@@ -60,7 +60,7 @@ Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:22](https://git
 protected readonly t: (key, params?) => string;
 ```
 
-Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:20](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/breadcrumb.component.ts#L20)
+Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:20](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/breadcrumb.component.ts#L20)
 
 翻译外壳文案。
 
@@ -83,7 +83,7 @@ Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:20](https://git
 protected readonly visible: Signal<boolean>;
 ```
 
-Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/breadcrumb.component.ts#L24)
+Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:24](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/breadcrumb.component.ts#L24)
 
 ## Methods
 
@@ -93,7 +93,7 @@ Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:24](https://git
 protected go(event, item): void;
 ```
 
-Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/breadcrumb.component.ts#L30)
+Defined in: [rx-admin-angular/src/layout/breadcrumb.component.ts:30](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/layout/breadcrumb.component.ts#L30)
 
 #### Parameters
 

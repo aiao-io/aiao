@@ -4,7 +4,7 @@
 function generateNotifyInfrastructureSQL(watchTables?): string;
 ```
 
-Defined in: [rx-adapter-pglite/src/table/notify\_function\_sql.ts:125](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/table/notify_function_sql.ts#L125)
+Defined in: [rx-adapter-pglite/src/table/notify\_function\_sql.ts:125](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/table/notify_function_sql.ts#L125)
 
 生成完整的 NOTIFY 基础设施 SQL
 

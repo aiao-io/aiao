@@ -1,6 +1,6 @@
 # MigrationType
 
-Defined in: [rx/src/rx.interface.ts:22](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx.interface.ts#L22)
+Defined in: [rx/src/rx.interface.ts:22](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx.interface.ts#L22)
 
 升级脚本
 
@@ -15,7 +15,7 @@ Defined in: [rx/src/rx.interface.ts:22](https://github.com/aiao-io/rx/blob/da799
 name: string;
 ```
 
-Defined in: [rx/src/rx.interface.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx.interface.ts#L26)
+Defined in: [rx/src/rx.interface.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx.interface.ts#L26)
 
 迁移名，全库唯一
 
@@ -27,7 +27,7 @@ Defined in: [rx/src/rx.interface.ts:26](https://github.com/aiao-io/rx/blob/da799
 down(): Promise<void>;
 ```
 
-Defined in: [rx/src/rx.interface.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx.interface.ts#L48)
+Defined in: [rx/src/rx.interface.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx.interface.ts#L48)
 
 向后回滚
 
@@ -48,7 +48,7 @@ Defined in: [rx/src/rx.interface.ts:48](https://github.com/aiao-io/rx/blob/da799
 up(executor): Promise<void>;
 ```
 
-Defined in: [rx/src/rx.interface.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx.interface.ts#L40)
+Defined in: [rx/src/rx.interface.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx.interface.ts#L40)
 
 向前迁移。
 

@@ -1,6 +1,6 @@
 # PendingChangeCountAdapter
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:248](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L248)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:248](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L248)
 
 一次数清多个仓库待拉数的远端适配器（US-236），可选能力
 
@@ -22,7 +22,7 @@ Defined in: [rx-plugin-sync/src/scoped-sync.ts:248](https://github.com/aiao-io/r
 countPendingChanges(probes, branchIds): Promise<number[]>;
 ```
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:256](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L256)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:256](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L256)
 
 数清一批探针
 

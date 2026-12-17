@@ -1,6 +1,6 @@
 # PersistedStateRegistry
 
-Defined in: [utils/src/@browser/persisted-state.ts:173](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/persisted-state.ts#L173)
+Defined in: [utils/src/@browser/persisted-state.ts:173](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/persisted-state.ts#L173)
 
 按 `namespace` / `name` 两级复用的持久化状态注册表。
 
@@ -36,7 +36,7 @@ theme.set('light'); // 落盘到 'my-app:theme' 并通知订阅者
 new PersistedStateRegistry(options?): PersistedStateRegistry;
 ```
 
-Defined in: [utils/src/@browser/persisted-state.ts:180](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/persisted-state.ts#L180)
+Defined in: [utils/src/@browser/persisted-state.ts:180](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/persisted-state.ts#L180)
 
 #### Parameters
 
@@ -60,7 +60,7 @@ entry<T>(
 ): PersistedStateEntry<T>;
 ```
 
-Defined in: [utils/src/@browser/persisted-state.ts:198](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/persisted-state.ts#L198)
+Defined in: [utils/src/@browser/persisted-state.ts:198](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/persisted-state.ts#L198)
 
 取得（必要时创建）某个键的状态入口。
 
@@ -103,7 +103,7 @@ find<T>(namespace, name):
   | undefined;
 ```
 
-Defined in: [utils/src/@browser/persisted-state.ts:227](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/persisted-state.ts#L227)
+Defined in: [utils/src/@browser/persisted-state.ts:227](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/persisted-state.ts#L227)
 
 查已登记的状态入口，没有就返回 `undefined`。
 

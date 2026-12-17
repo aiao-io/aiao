@@ -4,7 +4,7 @@
 function headerDensityOf(width, rem): HeaderDensity;
 ```
 
-Defined in: [rx-admin/src/layout/header-density.ts:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/layout/header-density.ts#L27)
+Defined in: [rx-admin/src/layout/header-density.ts:27](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/layout/header-density.ts#L27)
 
 由顶栏宽度推导疏密档。
 

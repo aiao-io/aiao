@@ -1,6 +1,6 @@
 # PushInFlightRegistry
 
-Defined in: [rx-plugin-history/src/push-inflight.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/push-inflight.ts#L48)
+Defined in: [rx-plugin-history/src/push-inflight.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/push-inflight.ts#L48)
 
 「哪些变更此刻正在飞往远端」的进程内登记处。
 
@@ -39,7 +39,7 @@ new PushInFlightRegistry(): PushInFlightRegistry;
 session(): PushInFlightSession;
 ```
 
-Defined in: [rx-plugin-history/src/push-inflight.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/push-inflight.ts#L58)
+Defined in: [rx-plugin-history/src/push-inflight.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/push-inflight.ts#L58)
 
 开一轮认领。
 
@@ -57,7 +57,7 @@ Defined in: [rx-plugin-history/src/push-inflight.ts:58](https://github.com/aiao-
 snapshot(): ReadonlyMap<string, number>;
 ```
 
-Defined in: [rx-plugin-history/src/push-inflight.ts:80](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/push-inflight.ts#L80)
+Defined in: [rx-plugin-history/src/push-inflight.ts:80](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/push-inflight.ts#L80)
 
 当前全部在飞认领，按仓库取最大值。
 

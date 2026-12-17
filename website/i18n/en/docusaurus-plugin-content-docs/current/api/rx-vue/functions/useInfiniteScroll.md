@@ -4,7 +4,7 @@
 function useInfiniteScroll<T>(EntityType, options): InfiniteScrollResource<InstanceType<T>>;
 ```
 
-Defined in: [rx-vue/src/useInfiniteScroll.ts:134](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/useInfiniteScroll.ts#L134)
+Defined in: [rx-vue/src/useInfiniteScroll.ts:134](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/useInfiniteScroll.ts#L134)
 
 用于游标分页的无限滚动钩子。
 

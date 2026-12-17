@@ -4,7 +4,7 @@
 const ELECTRON_ADAPTER_NAME: 'sqlite-electron';
 ```
 
-Defined in: [rx-adapter-electron/src/electron-adapter.interface.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/electron-adapter.interface.ts#L25)
+Defined in: [rx-adapter-electron/src/electron-adapter.interface.ts:25](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/electron-adapter.interface.ts#L25)
 
 适配器在 `AiaoRxAdapters` 注册表中的名字。
 

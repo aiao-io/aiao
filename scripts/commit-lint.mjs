@@ -233,11 +233,11 @@ function reportFailure(firstLine, message, allowedTypes, allowedScopes) {
 /** 无参模式：取「当前分支与 upstream/main 的差集」里最新一条非 merge commit。 */
 function readLatestLocalCommit() {
   const remotes = git('remote', '-v').trim().split('\n');
-  const upstream = remotes.find(remote => remote.includes('aiao-io/rx.git') || remote.includes('aiao-io/rxdb.git'));
+  const upstream = remotes.find(remote => remote.includes('aiao-io/aiao.git'));
 
   if (!upstream) {
     console.error(
-      'No upstream remote found for aiao-io/rx.git (过渡期同时接受 aiao-io/rxdb.git). Skipping comparison against upstream main.'
+      'No upstream remote found for aiao-io/aiao.git. Skipping comparison against upstream main.'
     );
     return git('log', '-1', '--no-merges', '--pretty=%B').trim();
   }

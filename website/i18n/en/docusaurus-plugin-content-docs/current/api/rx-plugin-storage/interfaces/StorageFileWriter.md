@@ -1,6 +1,6 @@
 # StorageFileWriter
 
-Defined in: [rx-plugin-storage/src/filesystem/storage-filesystem.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/filesystem/storage-filesystem.ts#L37)
+Defined in: [rx-plugin-storage/src/filesystem/storage-filesystem.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/filesystem/storage-filesystem.ts#L37)
 
 单个文件的写入句柄。
 
@@ -17,7 +17,7 @@ Defined in: [rx-plugin-storage/src/filesystem/storage-filesystem.ts:37](https://
 abort(reason): Promise<void>;
 ```
 
-Defined in: [rx-plugin-storage/src/filesystem/storage-filesystem.ts:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/filesystem/storage-filesystem.ts#L55)
+Defined in: [rx-plugin-storage/src/filesystem/storage-filesystem.ts:55](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/filesystem/storage-filesystem.ts#L55)
 
 丢弃本次写入并释放资源。
 
@@ -43,7 +43,7 @@ Defined in: [rx-plugin-storage/src/filesystem/storage-filesystem.ts:55](https://
 close(): Promise<void>;
 ```
 
-Defined in: [rx-plugin-storage/src/filesystem/storage-filesystem.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/filesystem/storage-filesystem.ts#L47)
+Defined in: [rx-plugin-storage/src/filesystem/storage-filesystem.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/filesystem/storage-filesystem.ts#L47)
 
 提交全部已写入的分片。
 
@@ -59,7 +59,7 @@ Defined in: [rx-plugin-storage/src/filesystem/storage-filesystem.ts:47](https://
 write(chunk): Promise<void>;
 ```
 
-Defined in: [rx-plugin-storage/src/filesystem/storage-filesystem.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/filesystem/storage-filesystem.ts#L45)
+Defined in: [rx-plugin-storage/src/filesystem/storage-filesystem.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/filesystem/storage-filesystem.ts#L45)
 
 追加一个分片；分片按调用顺序拼接。
 

@@ -4,7 +4,7 @@
 function generate_entity_delete_sql<T>(metadata, tableSet, entity): object;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/entity/delete\_sql.ts:8](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/entity/delete_sql.ts#L8)
+Defined in: [rx-adapter-sqlite-core/src/entity/delete\_sql.ts:8](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/entity/delete_sql.ts#L8)
 
 生成删除实体的 sql 语句
 

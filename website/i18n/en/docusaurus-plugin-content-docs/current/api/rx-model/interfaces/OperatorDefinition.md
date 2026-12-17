@@ -1,6 +1,6 @@
 # OperatorDefinition
 
-Defined in: [rx-model/src/query-builder/models/operator.interface.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/operator.interface.ts#L9)
+Defined in: [rx-model/src/query-builder/models/operator.interface.ts:9](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/operator.interface.ts#L9)
 
 操作符定义
 包含操作符的元数据和约束
@@ -13,7 +13,7 @@ Defined in: [rx-model/src/query-builder/models/operator.interface.ts:9](https://
 applicableTypes: PropertyType[];
 ```
 
-Defined in: [rx-model/src/query-builder/models/operator.interface.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/operator.interface.ts#L36)
+Defined in: [rx-model/src/query-builder/models/operator.interface.ts:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/operator.interface.ts#L36)
 
 适用的字段类型
 
@@ -25,7 +25,7 @@ Defined in: [rx-model/src/query-builder/models/operator.interface.ts:36](https:/
 key: OperatorName;
 ```
 
-Defined in: [rx-model/src/query-builder/models/operator.interface.ts:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/operator.interface.ts#L13)
+Defined in: [rx-model/src/query-builder/models/operator.interface.ts:13](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/operator.interface.ts#L13)
 
 操作符键值（使用 AiaoRx 的 OperatorName）
 
@@ -37,7 +37,7 @@ Defined in: [rx-model/src/query-builder/models/operator.interface.ts:13](https:/
 label: string;
 ```
 
-Defined in: [rx-model/src/query-builder/models/operator.interface.ts:18](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/operator.interface.ts#L18)
+Defined in: [rx-model/src/query-builder/models/operator.interface.ts:18](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/operator.interface.ts#L18)
 
 显示标签（支持国际化）
 
@@ -49,7 +49,7 @@ Defined in: [rx-model/src/query-builder/models/operator.interface.ts:18](https:/
 labelKey?: string;
 ```
 
-Defined in: [rx-model/src/query-builder/models/operator.interface.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/operator.interface.ts#L21)
+Defined in: [rx-model/src/query-builder/models/operator.interface.ts:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/operator.interface.ts#L21)
 
 内置标签目录键；自定义 label 保持优先。
 
@@ -61,7 +61,7 @@ Defined in: [rx-model/src/query-builder/models/operator.interface.ts:21](https:/
 valueType: 'array' | 'single' | 'range' | 'none' | 'subquery';
 ```
 
-Defined in: [rx-model/src/query-builder/models/operator.interface.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/operator.interface.ts#L31)
+Defined in: [rx-model/src/query-builder/models/operator.interface.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/models/operator.interface.ts#L31)
 
 值类型
 

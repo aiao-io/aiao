@@ -1,6 +1,6 @@
 # MiniProgramFileVFS
 
-Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:137](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/wechat-file-vfs.ts#L137)
+Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:137](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/wechat-file-vfs.ts#L137)
 
 小程序同步文件 VFS 句柄。
 
@@ -12,7 +12,7 @@ Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:137](https://github.c
 readonly lastError: Error | null;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:140](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/wechat-file-vfs.ts#L140)
+Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:140](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/wechat-file-vfs.ts#L140)
 
 ---
 
@@ -22,7 +22,7 @@ Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:140](https://github.c
 readonly reserveHeld: boolean;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:147](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/wechat-file-vfs.ts#L147)
+Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:147](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/wechat-file-vfs.ts#L147)
 
 是否占着回滚余量。只有分块布局会占；单文件布局恒为 false。
 
@@ -37,7 +37,7 @@ Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:147](https://github.c
 readonly root: string;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:139](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/wechat-file-vfs.ts#L139)
+Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:139](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/wechat-file-vfs.ts#L139)
 
 ---
 
@@ -47,7 +47,7 @@ Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:139](https://github.c
 readonly vfs: SQLiteVFS;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:138](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/wechat-file-vfs.ts#L138)
+Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:138](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/wechat-file-vfs.ts#L138)
 
 ## Methods
 
@@ -57,7 +57,7 @@ Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:138](https://github.c
 clear(): void;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:148](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/wechat-file-vfs.ts#L148)
+Defined in: [rx-adapter-miniprogram/src/wechat-file-vfs.ts:148](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/wechat-file-vfs.ts#L148)
 
 #### Returns
 

@@ -4,7 +4,7 @@
 type EntityData = Record<string, unknown>;
 ```
 
-Defined in: [rx/src/entity/entity.interface.ts:139](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L139)
+Defined in: [rx/src/entity/entity.interface.ts:139](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L139)
 
 实体数据类型
 

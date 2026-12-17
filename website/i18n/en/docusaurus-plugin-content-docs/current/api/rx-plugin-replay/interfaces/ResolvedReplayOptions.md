@@ -1,6 +1,6 @@
 # ResolvedReplayOptions
 
-Defined in: [rx-plugin-replay/src/options.ts:54](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/options.ts#L54)
+Defined in: [rx-plugin-replay/src/options.ts:54](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/options.ts#L54)
 
 补齐默认值、校验过的选项。
 
@@ -12,7 +12,7 @@ Defined in: [rx-plugin-replay/src/options.ts:54](https://github.com/aiao-io/rx/b
 readonly createRecordingDb: ReplayRecordingDbFactory;
 ```
 
-Defined in: [rx-plugin-replay/src/options.ts:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/options.ts#L55)
+Defined in: [rx-plugin-replay/src/options.ts:55](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/options.ts#L55)
 
 ---
 
@@ -22,7 +22,7 @@ Defined in: [rx-plugin-replay/src/options.ts:55](https://github.com/aiao-io/rx/b
 readonly flush: object;
 ```
 
-Defined in: [rx-plugin-replay/src/options.ts:57](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/options.ts#L57)
+Defined in: [rx-plugin-replay/src/options.ts:57](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/options.ts#L57)
 
 #### intervalMs
 
@@ -44,7 +44,7 @@ readonly maxEvents: number;
 readonly limits: object;
 ```
 
-Defined in: [rx-plugin-replay/src/options.ts:56](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/options.ts#L56)
+Defined in: [rx-plugin-replay/src/options.ts:56](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/options.ts#L56)
 
 #### sessionBytes
 
@@ -66,4 +66,4 @@ readonly storeBytes: number;
 readonly record: AiaoRxReplayRecordOptions;
 ```
 
-Defined in: [rx-plugin-replay/src/options.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/options.ts#L58)
+Defined in: [rx-plugin-replay/src/options.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/options.ts#L58)

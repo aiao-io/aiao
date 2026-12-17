@@ -12,7 +12,7 @@ function transaction_sqlite_result<T>(
 ): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/transaction\_sqlite\_result.ts:96](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction_sqlite_result.ts#L96)
+Defined in: [rx-adapter-sqlite-core/src/transaction\_sqlite\_result.ts:96](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction_sqlite_result.ts#L96)
 
 处理 SQLite 事务结果，返回实体数组
 

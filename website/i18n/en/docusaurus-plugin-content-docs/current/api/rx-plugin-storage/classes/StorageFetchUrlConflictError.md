@@ -1,6 +1,6 @@
 # StorageFetchUrlConflictError
 
-Defined in: [rx-plugin-storage/src/errors.ts:121](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L121)
+Defined in: [rx-plugin-storage/src/errors.ts:121](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L121)
 
 同一 `opfsPath` 上已有一个**指向别的 URL** 的 fetch 正在进行。
 
@@ -29,7 +29,7 @@ new StorageFetchUrlConflictError(
 ): StorageFetchUrlConflictError;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:130](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L130)
+Defined in: [rx-plugin-storage/src/errors.ts:130](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L130)
 
 创建并发 URL 冲突错误。
 
@@ -71,7 +71,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly inFlightUrl: string;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:125](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L125)
+Defined in: [rx-plugin-storage/src/errors.ts:125](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L125)
 
 正在进行中的那次 fetch 使用的 URL。
 
@@ -111,7 +111,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly opfsPath: string;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:123](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L123)
+Defined in: [rx-plugin-storage/src/errors.ts:123](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L123)
 
 发生冲突的规范化 OPFS 相对路径。
 
@@ -123,7 +123,7 @@ Defined in: [rx-plugin-storage/src/errors.ts:123](https://github.com/aiao-io/rx/
 readonly requestedUrl: string;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:127](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L127)
+Defined in: [rx-plugin-storage/src/errors.ts:127](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L127)
 
 本次调用请求的 URL。
 

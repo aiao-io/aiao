@@ -1,6 +1,6 @@
 # HandshakePayload
 
-Defined in: [rx-devtools/src/types.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L81)
+Defined in: [rx-devtools/src/types.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L81)
 
 握手载荷：协议版本 + 本页授予的能力档。
 
@@ -18,7 +18,7 @@ Defined in: [rx-devtools/src/types.ts:81](https://github.com/aiao-io/rx/blob/da7
 capabilities: DevToolsCapability;
 ```
 
-Defined in: [rx-devtools/src/types.ts:85](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L85)
+Defined in: [rx-devtools/src/types.ts:85](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L85)
 
 本页授予 DevTools 的能力档。
 
@@ -30,6 +30,6 @@ Defined in: [rx-devtools/src/types.ts:85](https://github.com/aiao-io/rx/blob/da7
 protocolVersion: 2;
 ```
 
-Defined in: [rx-devtools/src/types.ts:83](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L83)
+Defined in: [rx-devtools/src/types.ts:83](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L83)
 
 页面侧实现的协议版本。

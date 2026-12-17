@@ -4,7 +4,7 @@
 function getAiaoRxSystemVersionState(migrationNames): AiaoRxSystemVersionState;
 ```
 
-Defined in: [rx/src/system/migration.ts:290](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L290)
+Defined in: [rx/src/system/migration.ts:290](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L290)
 
 从迁移名集合里解出两个版本号。
 

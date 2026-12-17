@@ -4,7 +4,7 @@
 function StatusBar(props): ReactElement<unknown, string | JSXElementConstructor<any>> | null;
 ```
 
-Defined in: [rx-admin-react/src/layout/status-bar.tsx:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-react/src/layout/status-bar.tsx#L24)
+Defined in: [rx-admin-react/src/layout/status-bar.tsx:24](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-react/src/layout/status-bar.tsx#L24)
 
 底部状态栏：位于页脚之下、贴住窗口底边，左右各一个扩展位，装必须常驻可见的位置与状态信息。
 

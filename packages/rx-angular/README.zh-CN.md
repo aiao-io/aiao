@@ -200,4 +200,4 @@ React 的 hooks 规则不允许「从返回对象的方法里再调 hook」，�
 
 ## 完整示例
 
-参考 [dev-rx-angular](https://github.com/aiao-io/rx/tree/main/apps/dev-rx-angular) 中的完整集成示例。
+参考 [dev-rx-angular](https://github.com/aiao-io/aiao/tree/main/apps/dev-rx-angular) 中的完整集成示例。

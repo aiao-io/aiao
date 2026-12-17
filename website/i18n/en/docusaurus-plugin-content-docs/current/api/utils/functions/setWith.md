@@ -4,7 +4,7 @@
 function setWith<T>(object, path, value, customFun): T;
 ```
 
-Defined in: [utils/src/object/setWith.ts:14](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/setWith.ts#L14)
+Defined in: [utils/src/object/setWith.ts:14](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/setWith.ts#L14)
 
 使用自定义容器工厂设置嵌套路径。
 

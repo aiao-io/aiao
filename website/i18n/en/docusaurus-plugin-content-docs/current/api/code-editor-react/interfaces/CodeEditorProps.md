@@ -1,6 +1,6 @@
 # CodeEditorProps
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L55)
+Defined in: [code-editor-react/src/CodeEditor.tsx:55](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L55)
 
 `CodeEditor` 的属性。未列出的属性透传给宿主 `div`（`className` / `style` /
 `data-*` / DOM 事件等），`children` / `dangerouslySetInnerHTML` / `onChange` 除外。
@@ -1081,7 +1081,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/i
 autoFocus?: boolean;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:177](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L177)
+Defined in: [code-editor-react/src/CodeEditor.tsx:177](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L177)
 
 挂载后立即聚焦编辑器。
 
@@ -1234,7 +1234,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/i
 describedBy?: string;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:137](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L137)
+Defined in: [code-editor-react/src/CodeEditor.tsx:137](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L137)
 
 补充说明元素的 id，写成内部 textbox 的 `aria-describedby`。
 
@@ -1264,7 +1264,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/i
 disabled?: boolean;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:116](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L116)
+Defined in: [code-editor-react/src/CodeEditor.tsx:116](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L116)
 
 禁用：只读且不可编辑，并向辅助技术报告 `aria-disabled`。
 
@@ -1347,7 +1347,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/i
 highlightWhitespace?: boolean;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:169](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L169)
+Defined in: [code-editor-react/src/CodeEditor.tsx:169](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L169)
 
 显示空白字符。
 
@@ -1379,7 +1379,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/i
 indentUnit?: string;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:157](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L157)
+Defined in: [code-editor-react/src/CodeEditor.tsx:157](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L157)
 
 一级缩进使用的字符串。
 
@@ -1397,7 +1397,7 @@ Defined in: [code-editor-react/src/CodeEditor.tsx:157](https://github.com/aiao-i
 indentWithTab?: boolean;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:151](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L151)
+Defined in: [code-editor-react/src/CodeEditor.tsx:151](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L151)
 
 允许 Tab 键缩进。
 
@@ -1570,7 +1570,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/i
 label?: string;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:125](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L125)
+Defined in: [code-editor-react/src/CodeEditor.tsx:125](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L125)
 
 可访问名称，写成内部 textbox 的 `aria-label`。
 
@@ -1589,7 +1589,7 @@ Defined in: [code-editor-react/src/CodeEditor.tsx:125](https://github.com/aiao-i
 labelledBy?: string;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:131](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L131)
+Defined in: [code-editor-react/src/CodeEditor.tsx:131](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L131)
 
 承担标签的元素 id，写成内部 textbox 的 `aria-labelledby`。
 
@@ -1619,7 +1619,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/i
 language?: string;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L90)
+Defined in: [code-editor-react/src/CodeEditor.tsx:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L90)
 
 语法高亮语言名或别名；`''` 与 `'plaintext'` 表示不高亮。
 
@@ -1637,7 +1637,7 @@ Defined in: [code-editor-react/src/CodeEditor.tsx:90](https://github.com/aiao-io
 languages?: readonly CodeEditorLanguageDescription[];
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L100)
+Defined in: [code-editor-react/src/CodeEditor.tsx:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L100)
 
 候选语言列表；空列表表示不高亮。
 
@@ -1662,7 +1662,7 @@ description 是否真的换了 —— 只有真换了才重新 `load()`。但这
 lineWrapping?: boolean;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:163](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L163)
+Defined in: [code-editor-react/src/CodeEditor.tsx:163](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L163)
 
 自动换行。
 
@@ -1960,7 +1960,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/i
 onChange?: (value) => void;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:78](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L78)
+Defined in: [code-editor-react/src/CodeEditor.tsx:78](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L78)
 
 用户编辑导致的内容变化。程序化写入（`value` 同步）**不**触发。
 
@@ -2793,7 +2793,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/i
 onLanguageError?: (error) => void;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:196](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L196)
+Defined in: [code-editor-react/src/CodeEditor.tsx:196](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L196)
 
 语言解析或加载失败。
 
@@ -4116,7 +4116,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/i
 placeholder?: string;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:102](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L102)
+Defined in: [code-editor-react/src/CodeEditor.tsx:102](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L102)
 
 空文档时显示的占位文本。
 
@@ -4212,7 +4212,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/i
 readonly?: boolean;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:108](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L108)
+Defined in: [code-editor-react/src/CodeEditor.tsx:108](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L108)
 
 只读：仍可聚焦、可选择、可复制，但不能改。
 
@@ -4230,7 +4230,7 @@ false;
 ref?: Ref<CodeEditorHandle>;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:57](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L57)
+Defined in: [code-editor-react/src/CodeEditor.tsx:57](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L57)
 
 命令式句柄，见 [CodeEditorHandle](/api/code-editor-react/interfaces/CodeEditorHandle.md)。
 
@@ -4312,7 +4312,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/i
 root?: Document | ShadowRoot;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:184](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L184)
+Defined in: [code-editor-react/src/CodeEditor.tsx:184](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L184)
 
 CodeMirror 挂载的 DOM 根，用于 Shadow DOM 场景。
 
@@ -4343,7 +4343,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/i
 setup?: CodeEditorSetup;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:143](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L143)
+Defined in: [code-editor-react/src/CodeEditor.tsx:143](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L143)
 
 CodeMirror 预设扩展集；`null` 表示不加载任何预设。
 
@@ -4445,7 +4445,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/i
 theme?: CodeEditorTheme;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:84](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L84)
+Defined in: [code-editor-react/src/CodeEditor.tsx:84](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L84)
 
 主题。
 
@@ -4519,7 +4519,7 @@ Defined in: node\_modules/.pnpm/@types+react@19.3.3/node\_modules/@types/react/i
 value?: string;
 ```
 
-Defined in: [code-editor-react/src/CodeEditor.tsx:71](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L71)
+Defined in: [code-editor-react/src/CodeEditor.tsx:71](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-react/src/CodeEditor.tsx#L71)
 
 文档内容。
 

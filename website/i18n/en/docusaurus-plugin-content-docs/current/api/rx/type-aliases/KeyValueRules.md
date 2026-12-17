@@ -8,7 +8,7 @@ sidebar_label: 'KeyValueRules⟨T, K, VT⟩'
 type KeyValueRules<T, K, VT> = RuleJSONSimple<T, K, VT>;
 ```
 
-Defined in: [rx/src/repository/query.interface.ts:272](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query.interface.ts#L272)
+Defined in: [rx/src/repository/query.interface.ts:272](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query.interface.ts#L272)
 
 键值对
 

@@ -4,7 +4,7 @@
 function isUniqueConstraintViolation(cause): boolean;
 ```
 
-Defined in: [rx/src/system/migration.ts:229](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L229)
+Defined in: [rx/src/system/migration.ts:229](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L229)
 
 判定错误是否为唯一/主键约束冲突。
 

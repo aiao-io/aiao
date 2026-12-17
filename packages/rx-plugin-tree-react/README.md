@@ -51,8 +51,8 @@ export function CategoryTree({ rootId }: { readonly rootId: string }) {
 
 ## 迁移
 
-这四个 hook 曾由 `@aiao/rx-react` 导出。改从本包取，见 [tree-split 迁移说明](https://github.com/aiao-io/rx/blob/main/website/docs/migration/tree-split.md)。
+这四个 hook 曾由 `@aiao/rx-react` 导出。改从本包取，见 [tree-split 迁移说明](https://github.com/aiao-io/aiao/blob/main/website/docs/migration/tree-split.md)。
 
 ## License
 
-[MIT](https://github.com/aiao-io/rx/blob/main/LICENSE)
+[MIT](https://github.com/aiao-io/aiao/blob/main/LICENSE)

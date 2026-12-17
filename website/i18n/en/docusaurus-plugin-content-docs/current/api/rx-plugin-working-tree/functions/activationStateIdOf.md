@@ -4,7 +4,7 @@
 function activationStateIdOf(tableSet): string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/activation-state.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/activation-state.ts#L65)
+Defined in: [rx-plugin-working-tree/src/working-tree/activation-state.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/activation-state.ts#L65)
 
 一套表的激活态行的主键：主检出位是 WORKING\_TREE\_ACTIVATION\_STATE\_ID，可写检出位是它的持有键（US-314 B2.2）。
 

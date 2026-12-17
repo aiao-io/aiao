@@ -1,6 +1,6 @@
 # PatchWalkArgs
 
-Defined in: [rx-adapter-encrypted/src/encrypt-patch.ts:7](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/encrypt-patch.ts#L7)
+Defined in: [rx-adapter-encrypted/src/encrypt-patch.ts:7](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/encrypt-patch.ts#L7)
 
 undo/redo change patch 加解密所需的实体身份、主键和 keyring。
 
@@ -12,7 +12,7 @@ undo/redo change patch 加解密所需的实体身份、主键和 keyring。
 entity: EntityMetadata;
 ```
 
-Defined in: [rx-adapter-encrypted/src/encrypt-patch.ts:8](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/encrypt-patch.ts#L8)
+Defined in: [rx-adapter-encrypted/src/encrypt-patch.ts:8](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/encrypt-patch.ts#L8)
 
 ---
 
@@ -22,7 +22,7 @@ Defined in: [rx-adapter-encrypted/src/encrypt-patch.ts:8](https://github.com/aia
 keyring: Keyring;
 ```
 
-Defined in: [rx-adapter-encrypted/src/encrypt-patch.ts:11](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/encrypt-patch.ts#L11)
+Defined in: [rx-adapter-encrypted/src/encrypt-patch.ts:11](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/encrypt-patch.ts#L11)
 
 ---
 
@@ -32,7 +32,7 @@ Defined in: [rx-adapter-encrypted/src/encrypt-patch.ts:11](https://github.com/ai
 patch: Record<string, unknown>;
 ```
 
-Defined in: [rx-adapter-encrypted/src/encrypt-patch.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/encrypt-patch.ts#L10)
+Defined in: [rx-adapter-encrypted/src/encrypt-patch.ts:10](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/encrypt-patch.ts#L10)
 
 ---
 
@@ -42,4 +42,4 @@ Defined in: [rx-adapter-encrypted/src/encrypt-patch.ts:10](https://github.com/ai
 primaryKeyString: AiaoRxEntityId;
 ```
 
-Defined in: [rx-adapter-encrypted/src/encrypt-patch.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/encrypt-patch.ts#L9)
+Defined in: [rx-adapter-encrypted/src/encrypt-patch.ts:9](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/encrypt-patch.ts#L9)

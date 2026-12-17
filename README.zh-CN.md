@@ -2,19 +2,15 @@
 
 # AiaoRX
 
-[![PR CI](https://github.com/aiao-io/rx/actions/workflows/pr.yml/badge.svg?branch=main)](https://github.com/aiao-io/rx/actions/workflows/pr.yml)
+[![PR CI](https://github.com/aiao-io/aiao/actions/workflows/pr.yml/badge.svg?branch=main)](https://github.com/aiao-io/aiao/actions/workflows/pr.yml)
 [![npm](https://img.shields.io/npm/v/@aiao/rx)](https://www.npmjs.com/package/@aiao/rx)
-[![codecov](https://codecov.io/gh/aiao-io/rx/graph/badge.svg?token=VJW8U2PNBG)](https://codecov.io/gh/aiao-io/rx)
+[![codecov](https://codecov.io/gh/aiao-io/aiao/graph/badge.svg?token=VJW8U2PNBG)](https://codecov.io/gh/aiao-io/aiao)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![Docs](https://img.shields.io/badge/docs-rx.aiao.io-0ea5e9)](https://rx.aiao.io)
 
 </div>
 
 [English](README.md)
-
-> **命名说明：** `@aiao/rx` 是临时的 npm 包名。过渡期间会继续使用这个名称，之后会更换。正式名称尚未确定。
->
-> **致谢：** 感谢 Daniel Meyer 创建了 [RxDB](https://rxdb.info)（在 npm 上以 `rxdb` 发布）。这是一个很棒的项目，本项目的许多想法都受到了它的启发。本项目独立开发，与 RxDB 没有隶属关系，也不是它的 fork 或插件。
 
 本项目是面向 Local-first 应用的 TypeScript 全栈数据层，提供 SQL 存储、响应式查询、实体管理 UI 与 Angular / React / Vue 三端集成。当前登记的已发布基线为 `v0.0.28`，仍处于 0.x 演进阶段；发布范围与下一次迁移发布见[发布计划](requirements/release-plan.md)。
 
@@ -47,7 +43,7 @@
 > [!NOTE]
 > ⚠️ API 仍在演进中，生产使用前请锁定版本并关注 [迁移指南](https://rx.aiao.io/docs/migration/)。当前交付状态 [138/191 已交付](requirements/status-overview.md)；需求交付状态以状态概览与各 story 的 YAML 为准。
 
-支持与反馈：可复现的 bug 请提交 [Bug Issue](https://github.com/aiao-io/rx/issues/new?template=bug_report.yml)，功能建议提交 [Feature Issue](https://github.com/aiao-io/rx/issues/new?template=feature_request.yml)，使用问题请提交 [Question Issue](https://github.com/aiao-io/rx/issues/new?template=question.yml)。
+支持与反馈：可复现的 bug 请提交 [Bug Issue](https://github.com/aiao-io/aiao/issues/new?template=bug_report.yml)，功能建议提交 [Feature Issue](https://github.com/aiao-io/aiao/issues/new?template=feature_request.yml)，使用问题请提交 [Question Issue](https://github.com/aiao-io/aiao/issues/new?template=question.yml)。
 
 ## AiaoRX 解决什么问题？
 

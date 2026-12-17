@@ -1,6 +1,6 @@
 # P2PSessionClosedError
 
-Defined in: [rx-plugin-p2p/src/session/errors.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/errors.ts#L29)
+Defined in: [rx-plugin-p2p/src/session/errors.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/errors.ts#L29)
 
 会话已结束；`code` 说明原因，跨 realm 也能识别。
 
@@ -20,7 +20,7 @@ new P2PSessionClosedError(
 ): P2PSessionClosedError;
 ```
 
-Defined in: [rx-plugin-p2p/src/session/errors.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/errors.ts#L40)
+Defined in: [rx-plugin-p2p/src/session/errors.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/errors.ts#L40)
 
 #### Parameters
 
@@ -62,7 +62,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: P2PSessionCloseCode;
 ```
 
-Defined in: [rx-plugin-p2p/src/session/errors.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/errors.ts#L31)
+Defined in: [rx-plugin-p2p/src/session/errors.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/errors.ts#L31)
 
 结束原因。
 
@@ -102,7 +102,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly peerReason: string | undefined;
 ```
 
-Defined in: [rx-plugin-p2p/src/session/errors.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/errors.ts#L33)
+Defined in: [rx-plugin-p2p/src/session/errors.ts:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/errors.ts#L33)
 
 对端在 bye 帧里给出的原因；只有 `peer_closed` 才有。
 

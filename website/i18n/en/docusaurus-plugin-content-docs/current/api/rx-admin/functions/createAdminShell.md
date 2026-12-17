@@ -4,7 +4,7 @@
 function createAdminShell<TIcon>(options): AdminShell<TIcon>;
 ```
 
-Defined in: [rx-admin/src/shell/create.ts:51](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/create.ts#L51)
+Defined in: [rx-admin/src/shell/create.ts:51](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shell/create.ts#L51)
 
 创建后台外壳运行时。
 

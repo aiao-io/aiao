@@ -4,7 +4,7 @@
 function toggleWidgetHidden(hidden, key, pinned?): WidgetKey[];
 ```
 
-Defined in: [rx-admin/src/widgets/widget-order.ts:98](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/widgets/widget-order.ts#L98)
+Defined in: [rx-admin/src/widgets/widget-order.ts:98](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/widgets/widget-order.ts#L98)
 
 切换部件的显隐；不可隐藏的部件（设置入口与登记时标记的自定义部件）保持显示。
 

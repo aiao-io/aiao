@@ -1,6 +1,6 @@
 # P2PServerFallback
 
-Defined in: [rx-plugin-p2p/src/fallback.ts:7](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/fallback.ts#L7)
+Defined in: [rx-plugin-p2p/src/fallback.ts:7](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/fallback.ts#L7)
 
 服务器回退下载器；实现方负责复用现有 HTTP 适配器的认证配置。
 
@@ -12,7 +12,7 @@ Defined in: [rx-plugin-p2p/src/fallback.ts:7](https://github.com/aiao-io/rx/blob
 readonly download: (options) => Promise<ReadableStream<Uint8Array<ArrayBufferLike>>>;
 ```
 
-Defined in: [rx-plugin-p2p/src/fallback.ts:15](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/fallback.ts#L15)
+Defined in: [rx-plugin-p2p/src/fallback.ts:15](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/fallback.ts#L15)
 
 打开整个文件的字节流，例如 `fetch()` 响应的 `body`。
 

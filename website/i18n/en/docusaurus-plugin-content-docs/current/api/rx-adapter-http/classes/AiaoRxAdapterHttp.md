@@ -1,6 +1,6 @@
 # AiaoRxAdapterHttp
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:95](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L95)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:95](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L95)
 
 基于用户自有 REST API 的 QueryCache 远程适配器。
 
@@ -56,7 +56,7 @@ rx.adapter(
 new AiaoRxAdapterHttp(rx, options): AiaoRxAdapterHttp;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:172](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L172)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:172](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L172)
 
 #### Parameters
 
@@ -85,7 +85,7 @@ HttpConfigError baseUrl 为空、缺必选 handler，或任一数值配置不是
 readonly config: HttpNumericConfig;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:124](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L124)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:124](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L124)
 
 已校验的数值配置，构造期定型
 
@@ -97,7 +97,7 @@ Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:124](https://github.com/ai
 create?: <R>(entityName, data) => Observable<R>;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:140](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L140)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:140](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L140)
 
 创建实体。仅在配置了 `onCreate` 时**存在**。
 
@@ -134,7 +134,7 @@ AC#4 那句清晰的「Remote adapter does not support create」变成运行期�
 delete?: (entityName, ids) => Observable<void>;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:146](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L146)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:146](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L146)
 
 删除实体。仅在配置了 `onDelete` 时存在，理由同 [AiaoRxAdapterHttp.create](#create)。
 
@@ -157,7 +157,7 @@ Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:146](https://github.com/ai
 readonly name: "http" = ADAPTER_NAME;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:121](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L121)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:121](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L121)
 
 适配器名，与 `AiaoRx.adapter()` 登记时用的键同值；错误消息与 `getAdapter()` 都按它认人
 
@@ -173,7 +173,7 @@ Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:121](https://github.com/ai
 readonly options: HttpAdapterOptions;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:174](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L174)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:174](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L174)
 
 baseUrl、handlers 与可选的数值/认证配置
 
@@ -249,7 +249,7 @@ Defined in: packages/rx/dist/rx-adapter.d.ts:854
 update?: <R>(entityName, id, data) => Observable<R>;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:143](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L143)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:143](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L143)
 
 更新实体。仅在配置了 `onUpdate` 时存在，理由同 [AiaoRxAdapterHttp.create](#create)。
 
@@ -281,7 +281,7 @@ Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:143](https://github.com/ai
 get changeFeedEnabled(): boolean;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:163](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L163)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:163](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L163)
 
 变更通知通道此刻**要不要**跑，由 [AiaoRxAdapterHttp.startChangeFeed](#startchangefeed) /
 [AiaoRxAdapterHttp.stopChangeFeed](#stopchangefeed) 翻转。
@@ -310,7 +310,7 @@ Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:163](https://github.com/ai
 backendId(): Promise<string>;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:478](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L478)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:478](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L478)
 
 #### Returns
 
@@ -428,7 +428,7 @@ Defined in: packages/rx/dist/rx-adapter.d.ts:883
 connect(): Promise<IAiaoRxAdapter>;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:210](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L210)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:210](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L210)
 
 不建立长连接，只做本地校验。
 
@@ -467,7 +467,7 @@ HttpUnsupportedWireTypeError 已注册实体声明了 bigint / binary 字段
 disconnect(): Promise<void>;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:245](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L245)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:245](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L245)
 
 取消进行中的请求。
 
@@ -503,7 +503,7 @@ Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:245](https://github.com/ai
 fetchMetadata(entityName, query): Observable<QueryCacheEntityMetadata[]>;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:391](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L391)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:391](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L391)
 
 拉取满足 `query` 的全部实体元数据。
 
@@ -536,7 +536,7 @@ Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:391](https://github.com/ai
 findByIds<R>(entityName, ids): Observable<R[]>;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:413](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L413)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:413](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L413)
 
 按 id 列表批量拉取完整行。
 
@@ -577,7 +577,7 @@ getChangeCount(): Promise<{
 }>;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:494](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L494)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:494](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L494)
 
 #### Returns
 
@@ -602,7 +602,7 @@ HttpChangelogUnsupportedError 总是（返回 `0` 同样会被读成「远端无
 getRepository<E, RT>(): RT;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:442](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L442)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:442](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L442)
 
 #### Type Parameters
 
@@ -642,7 +642,7 @@ QueryCache 的主仓储由 core 用**本地**适配器组装，本类这一侧�
 isTableExisted(EntityType): Promise<boolean>;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:347](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L347)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:347](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L347)
 
 按**远端资源可达性**回答，不恒 `true` 蒙混。
 
@@ -676,7 +676,7 @@ Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:347](https://github.com/ai
 mergeChanges(): Promise<RemoteMergeResult>;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:499](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L499)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:499](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L499)
 
 #### Returns
 
@@ -698,7 +698,7 @@ HttpChangelogUnsupportedError 总是
 mutations<E>(): Promise<InstanceType<E>[]>;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:463](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L463)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:463](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L463)
 
 #### Type Parameters
 
@@ -749,7 +749,7 @@ Defined in: packages/rx/dist/rx-adapter.d.ts:1030
 pullChanges(): Promise<RemoteChange[]>;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:489](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L489)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:489](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L489)
 
 #### Returns
 
@@ -845,7 +845,7 @@ Defined in: packages/rx/dist/rx-adapter.d.ts:1025
 removeMany<E>(): Promise<InstanceType<E>[]>;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:452](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L452)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:452](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L452)
 
 #### Type Parameters
 
@@ -904,7 +904,7 @@ Defined in: packages/rx/dist/rx-adapter.d.ts:354
 saveMany<E>(): Promise<InstanceType<E>[]>;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:447](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L447)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:447](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L447)
 
 #### Type Parameters
 
@@ -932,7 +932,7 @@ HttpUnsupportedOperationError 总是（Full/Filter 写路径，v1 无 Full-sync�
 startChangeFeed(): void;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:277](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L277)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:277](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L277)
 
 接通变更通知通道。
 
@@ -971,7 +971,7 @@ HttpUnsupportedOperationError 未配置 `changeFeed`
 stopChangeFeed(): void;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:299](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L299)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:299](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L299)
 
 断开变更通知通道，**含待执行的重连**。
 
@@ -1000,7 +1000,7 @@ HttpUnsupportedOperationError 未配置 `changeFeed`
 version(): Promise<string>;
 ```
 
-Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:321](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L321)
+Defined in: [rx-adapter-http/src/AiaoRxAdapterHttp.ts:321](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/AiaoRxAdapterHttp.ts#L321)
 
 返回**远端服务端**版本。
 

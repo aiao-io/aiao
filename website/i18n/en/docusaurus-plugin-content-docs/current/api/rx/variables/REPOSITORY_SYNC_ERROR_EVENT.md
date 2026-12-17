@@ -4,7 +4,7 @@
 const REPOSITORY_SYNC_ERROR_EVENT: 'REPOSITORY_SYNC_ERROR';
 ```
 
-Defined in: [rx/src/rx-events.ts:187](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L187)
+Defined in: [rx/src/rx-events.ts:187](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L187)
 
 单个仓库同步失败
 

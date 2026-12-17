@@ -14,7 +14,7 @@ type DevToolsAuthorization =
     };
 ```
 
-Defined in: [rx-devtools/src/v2/authorization.ts:125](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/authorization.ts#L125)
+Defined in: [rx-devtools/src/v2/authorization.ts:125](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/authorization.ts#L125)
 
 授权结论。
 

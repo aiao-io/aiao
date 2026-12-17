@@ -1,6 +1,6 @@
 # AiaoRxCapabilityVersionKind
 
-Defined in: [rx/src/system/migration.ts:153](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L153)
+Defined in: [rx/src/system/migration.ts:153](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L153)
 
 版本不匹配时报给用户的「哪个号」——**插件能力自己的**。
 
@@ -21,7 +21,7 @@ Defined in: [rx/src/system/migration.ts:153](https://github.com/aiao-io/rx/blob/
 readonly capability: string;
 ```
 
-Defined in: [rx/src/system/migration.ts:155](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L155)
+Defined in: [rx/src/system/migration.ts:155](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L155)
 
 能力名，与贡献它的插件的 `IAiaoRxPlugin.name` 同值
 
@@ -33,6 +33,6 @@ Defined in: [rx/src/system/migration.ts:155](https://github.com/aiao-io/rx/blob/
 readonly kind: string;
 ```
 
-Defined in: [rx/src/system/migration.ts:158](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L158)
+Defined in: [rx/src/system/migration.ts:158](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L158)
 
 该能力内部的号名，如 `'commit protocol'`；原样渲染进错误消息

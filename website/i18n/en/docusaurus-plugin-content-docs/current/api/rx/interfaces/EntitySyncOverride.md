@@ -1,6 +1,6 @@
 # EntitySyncOverride
 
-Defined in: [rx/src/entity/sync-override.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-override.ts#L26)
+Defined in: [rx/src/entity/sync-override.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-override.ts#L26)
 
 实例级实体同步覆盖条目。
 
@@ -30,7 +30,7 @@ new AiaoRx({
 readonly entity: EntityType;
 ```
 
-Defined in: [rx/src/entity/sync-override.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-override.ts#L28)
+Defined in: [rx/src/entity/sync-override.ts:28](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-override.ts#L28)
 
 覆盖目标：`entities` 里注册的业务实体类
 
@@ -42,6 +42,6 @@ Defined in: [rx/src/entity/sync-override.ts:28](https://github.com/aiao-io/rx/bl
 readonly sync: SyncOptions;
 ```
 
-Defined in: [rx/src/entity/sync-override.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-override.ts#L30)
+Defined in: [rx/src/entity/sync-override.ts:30](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-override.ts#L30)
 
 该实例对这个实体使用的完整同步配置

@@ -1,6 +1,6 @@
 # WorkingTreeRecordConflict
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:74](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L74)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:74](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L74)
 
 一条基线已变的记录
 
@@ -12,7 +12,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:74](
 readonly current: Readonly<Record<string, unknown>> | null;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:94](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L94)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:94](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L94)
 
 这条记录此刻的落库值；已不存在时为 `null`
 
@@ -24,7 +24,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:94](
 readonly entity: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:79](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L79)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:79](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L79)
 
 实体名
 
@@ -36,7 +36,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:79](
 readonly entityId: AiaoRxEntityId;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:82](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L82)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:82](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L82)
 
 实体主键
 
@@ -48,7 +48,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:82](
 readonly fields: readonly WorkingTreeRecordFieldConflict[];
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:91](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L91)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:91](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L91)
 
 冲突字段；`missing` 时为空
 
@@ -60,7 +60,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:91](
 readonly namespace: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L76)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L76)
 
 实体命名空间
 
@@ -72,7 +72,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:76](
 readonly operation: WorkingTreeWriteOperation;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:85](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L85)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:85](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L85)
 
 这条写的操作种类
 
@@ -84,6 +84,6 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:85](
 readonly reason: WorkingTreeRecordConflictReason;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:88](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L88)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:88](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L88)
 
 不符的原因

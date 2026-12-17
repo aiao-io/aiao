@@ -4,7 +4,7 @@
 function try_process_relation_flatmap(adapter, context, entityMetadata, strValue, parts): boolean;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/query/join\_sql.ts:86](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query/join_sql.ts#L86)
+Defined in: [rx-adapter-sqlite-core/src/query/join\_sql.ts:86](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query/join_sql.ts#L86)
 
 处理关系上的 keyValue 字段
 

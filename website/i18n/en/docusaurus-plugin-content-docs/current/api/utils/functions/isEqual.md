@@ -4,7 +4,7 @@
 function isEqual(a, b): boolean;
 ```
 
-Defined in: [utils/src/object/isEqual.ts:187](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/isEqual.ts#L187)
+Defined in: [utils/src/object/isEqual.ts:187](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/isEqual.ts#L187)
 
 深度比较两个值是否相等
 

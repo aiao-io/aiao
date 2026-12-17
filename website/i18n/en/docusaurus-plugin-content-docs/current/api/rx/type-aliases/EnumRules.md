@@ -8,7 +8,7 @@ sidebar_label: 'EnumRules⟨T, K, VT⟩'
 type EnumRules<T, K, VT> = RuleOperatorNullable<T, K> | RuleEqualNullable<T, K, VT> | RuleIn<T, K, VT>;
 ```
 
-Defined in: [rx/src/repository/query.interface.ts:266](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query.interface.ts#L266)
+Defined in: [rx/src/repository/query.interface.ts:266](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query.interface.ts#L266)
 
 枚举
 枚举类型查询规则

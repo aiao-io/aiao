@@ -4,7 +4,7 @@
 function normalizeManualOrderBy<O>(metadata, options): O;
 ```
 
-Defined in: [rx/src/sortable/sortable.utils.ts:77](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable.utils.ts#L77)
+Defined in: [rx/src/sortable/sortable.utils.ts:77](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable.utils.ts#L77)
 
 给手动排序实体的查询补上默认排序
 

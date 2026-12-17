@@ -33,10 +33,10 @@ INVEST 检查清单:
 上限 12 MiB，超限构建失败，并约定「超限按模块分片 + 索引链接，不静默截断」。
 
 - main 的 `331c95efc` 上全文 12,570,748 B，距上限只剩 12 KB：
-  [main run 49785675767](https://github.com/aiao-io/rxdb/actions/runs/49785675767/job/153379961446) 的
+  [main run 49785675767](https://github.com/aiao-io/aiao/actions/runs/49785675767/job/153379961446) 的
   website-build 日志行「✅ LLM 文档生成」。
 - PR #307 新增约 45 KB 文档后超限：
-  [PR run 49895831194](https://github.com/aiao-io/rxdb/actions/runs/49895831194/job/153899656163) 报
+  [PR run 49895831194](https://github.com/aiao-io/aiao/actions/runs/49895831194/job/153899656163) 报
   `llms-full.txt 超出 UTF-8 上限：12615730 > 12582912`。
 - 体积主要来自 API 页。在本地生成的 API 树上按 `generateLlms` 的分组统计，手册约 1.3 MB，API 页约 11.8 MB。
 
@@ -72,7 +72,7 @@ INVEST 检查清单:
 验收证据：
 
 - AC#1～#4：[`generate-llms.test.mjs`](../../../website/scripts/generate-llms.test.mjs)，`pnpm nx run website:test`
-- AC#5：PR #307 的 [run 49941338644 第 3 轮 `website-build / build`](https://github.com/aiao-io/rxdb/actions/runs/49941338644/job/154025539294)。
+- AC#5：PR #307 的 [run 49941338644 第 3 轮 `website-build / build`](https://github.com/aiao-io/aiao/actions/runs/49941338644/job/154025539294)。
   中文站「✅ LLM 文档生成：llms.txt 27668 B，llms-full.txt 1303631 B，64 个 API 分片（最大 1936613 B），4929 个 Markdown 文件」；
   英文站 28022 B、1303985 B、64 个分片（最大 1936616 B）；「Pages 产物检查通过：12178 个文件，最大文件 11159331 字节」。
 - AC#6：请求同一轮发布的 PR 预览 `https://pr-307.rx-bzp.pages.dev`（部署 `6a6a6b52`），

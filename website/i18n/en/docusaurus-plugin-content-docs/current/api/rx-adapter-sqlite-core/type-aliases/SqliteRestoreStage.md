@@ -4,7 +4,7 @@
 type SqliteRestoreStage = 'marker-written' | 'rows-written' | 'verified' | 'persisted';
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts:59](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts#L59)
+Defined in: [rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts:59](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts#L59)
 
 恢复进行到的阶段，按顺序各触发一次。
 

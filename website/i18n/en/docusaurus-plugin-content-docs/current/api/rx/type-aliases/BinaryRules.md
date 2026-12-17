@@ -8,7 +8,7 @@ sidebar_label: 'BinaryRules⟨T, K, VT⟩'
 type BinaryRules<T, K, VT> = RuleOperatorNullable<T, K> | RuleEqualNullable<T, K, VT> | RuleIn<T, K, VT>;
 ```
 
-Defined in: [rx/src/repository/query.interface.ts:232](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query.interface.ts#L232)
+Defined in: [rx/src/repository/query.interface.ts:232](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query.interface.ts#L232)
 
 binary
 

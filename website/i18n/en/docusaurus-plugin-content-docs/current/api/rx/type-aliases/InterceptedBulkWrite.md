@@ -4,7 +4,7 @@
 type InterceptedBulkWrite = 'upsert_many' | 'delete_by_ids';
 ```
 
-Defined in: [rx/src/capture/capture-interceptor.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/capture-interceptor.ts#L45)
+Defined in: [rx/src/capture/capture-interceptor.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/capture-interceptor.ts#L45)
 
 被拦截的批量写方法。
 

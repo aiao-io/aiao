@@ -1,6 +1,6 @@
 # StorageFetchError
 
-Defined in: [rx-plugin-storage/src/errors.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L37)
+Defined in: [rx-plugin-storage/src/errors.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L37)
 
 远程请求成功送达但返回非 2xx 时抛出。
 
@@ -24,7 +24,7 @@ new StorageFetchError(
 ): StorageFetchError;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L46)
+Defined in: [rx-plugin-storage/src/errors.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L46)
 
 创建包含目标路径、URL 和 HTTP 状态码的请求错误。
 
@@ -95,7 +95,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly opfsPath: string;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:39](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L39)
+Defined in: [rx-plugin-storage/src/errors.ts:39](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L39)
 
 OPFS 内目标缓存路径（已规范化）。
 
@@ -121,7 +121,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly status: number;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:43](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L43)
+Defined in: [rx-plugin-storage/src/errors.ts:43](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L43)
 
 服务端返回的 HTTP 状态码。
 
@@ -133,7 +133,7 @@ Defined in: [rx-plugin-storage/src/errors.ts:43](https://github.com/aiao-io/rx/b
 readonly url: string;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:41](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L41)
+Defined in: [rx-plugin-storage/src/errors.ts:41](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L41)
 
 触发本次错误的远程 URL。
 

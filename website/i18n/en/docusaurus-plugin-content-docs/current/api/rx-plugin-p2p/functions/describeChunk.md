@@ -4,7 +4,7 @@
 function describeChunk(manifest, index): P2PChunkDescriptor;
 ```
 
-Defined in: [rx-plugin-p2p/src/chunking.ts:86](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/chunking.ts#L86)
+Defined in: [rx-plugin-p2p/src/chunking.ts:86](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/chunking.ts#L86)
 
 根据清单返回一个块的描述。
 

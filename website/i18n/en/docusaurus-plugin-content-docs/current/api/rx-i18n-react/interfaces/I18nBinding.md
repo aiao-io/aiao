@@ -1,6 +1,6 @@
 # I18nBinding
 
-Defined in: [rx-i18n-react/src/use-i18n.tsx:8](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-react/src/use-i18n.tsx#L8)
+Defined in: [rx-i18n-react/src/use-i18n.tsx:8](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-react/src/use-i18n.tsx#L8)
 
 React 状态驱动的国际化绑定。
 
@@ -22,7 +22,7 @@ React 状态驱动的国际化绑定。
 readonly availableLocales: string[];
 ```
 
-Defined in: [rx-i18n-react/src/use-i18n.tsx:15](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-react/src/use-i18n.tsx#L15)
+Defined in: [rx-i18n-react/src/use-i18n.tsx:15](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-react/src/use-i18n.tsx#L15)
 
 已注册目录的语言集合。
 
@@ -122,7 +122,7 @@ Defined in: packages/rx-i18n/dist/i18n.d.ts:137
 readonly locale: string;
 ```
 
-Defined in: [rx-i18n-react/src/use-i18n.tsx:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-react/src/use-i18n.tsx#L13)
+Defined in: [rx-i18n-react/src/use-i18n.tsx:13](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-react/src/use-i18n.tsx#L13)
 
 当前生效语言。
 

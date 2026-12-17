@@ -4,7 +4,7 @@
 function getDefaultValueForType(type): unknown;
 ```
 
-Defined in: [rx-model/src/query-builder/utils/value-input.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/value-input.ts#L65)
+Defined in: [rx-model/src/query-builder/utils/value-input.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/value-input.ts#L65)
 
 返回指定输入控件类型的默认值。
 

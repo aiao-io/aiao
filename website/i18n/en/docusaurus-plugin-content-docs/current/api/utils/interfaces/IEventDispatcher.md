@@ -4,7 +4,7 @@ sidebar_label: 'IEventDispatcher⟨Events⟩'
 
 # IEventDispatcher`<Events>`
 
-Defined in: [utils/src/tools/event.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L9)
+Defined in: [utils/src/tools/event.ts:9](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L9)
 
 ## Type Parameters
 
@@ -20,7 +20,7 @@ Defined in: [utils/src/tools/event.ts:9](https://github.com/aiao-io/rx/blob/da79
 addEventListener<T>(type, listener): void;
 ```
 
-Defined in: [utils/src/tools/event.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L10)
+Defined in: [utils/src/tools/event.ts:10](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L10)
 
 #### Type Parameters
 
@@ -47,7 +47,7 @@ Defined in: [utils/src/tools/event.ts:10](https://github.com/aiao-io/rx/blob/da7
 dispatchEvent<T>(type, data): void;
 ```
 
-Defined in: [utils/src/tools/event.ts:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L13)
+Defined in: [utils/src/tools/event.ts:13](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L13)
 
 #### Type Parameters
 
@@ -74,7 +74,7 @@ Defined in: [utils/src/tools/event.ts:13](https://github.com/aiao-io/rx/blob/da7
 hasEventListener<T>(type, listener): boolean;
 ```
 
-Defined in: [utils/src/tools/event.ts:11](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L11)
+Defined in: [utils/src/tools/event.ts:11](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L11)
 
 #### Type Parameters
 
@@ -101,7 +101,7 @@ Defined in: [utils/src/tools/event.ts:11](https://github.com/aiao-io/rx/blob/da7
 removeAllEventListeners(): void;
 ```
 
-Defined in: [utils/src/tools/event.ts:14](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L14)
+Defined in: [utils/src/tools/event.ts:14](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L14)
 
 #### Returns
 
@@ -115,7 +115,7 @@ Defined in: [utils/src/tools/event.ts:14](https://github.com/aiao-io/rx/blob/da7
 removeEventListener<T>(type, listener): void;
 ```
 
-Defined in: [utils/src/tools/event.ts:12](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L12)
+Defined in: [utils/src/tools/event.ts:12](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/tools/event.ts#L12)
 
 #### Type Parameters
 

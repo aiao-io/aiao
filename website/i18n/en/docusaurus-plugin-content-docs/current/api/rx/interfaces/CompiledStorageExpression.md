@@ -1,6 +1,6 @@
 # CompiledStorageExpression
 
-Defined in: [rx/src/entity/storage-expression.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/storage-expression.ts#L32)
+Defined in: [rx/src/entity/storage-expression.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/storage-expression.ts#L32)
 
 已解析物理源列、表达式 SQL 与稳定定义的编译结果。
 
@@ -12,7 +12,7 @@ Defined in: [rx/src/entity/storage-expression.ts:32](https://github.com/aiao-io/
 dataType: JsonScalarDataType | 'json';
 ```
 
-Defined in: [rx/src/entity/storage-expression.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/storage-expression.ts#L34)
+Defined in: [rx/src/entity/storage-expression.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/storage-expression.ts#L34)
 
 ---
 
@@ -22,7 +22,7 @@ Defined in: [rx/src/entity/storage-expression.ts:34](https://github.com/aiao-io/
 definition: string;
 ```
 
-Defined in: [rx/src/entity/storage-expression.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/storage-expression.ts#L38)
+Defined in: [rx/src/entity/storage-expression.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/storage-expression.ts#L38)
 
 ---
 
@@ -32,7 +32,7 @@ Defined in: [rx/src/entity/storage-expression.ts:38](https://github.com/aiao-io/
 kind: 'jsonScalar' | 'jsonDocument';
 ```
 
-Defined in: [rx/src/entity/storage-expression.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/storage-expression.ts#L33)
+Defined in: [rx/src/entity/storage-expression.ts:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/storage-expression.ts#L33)
 
 ---
 
@@ -42,7 +42,7 @@ Defined in: [rx/src/entity/storage-expression.ts:33](https://github.com/aiao-io/
 sourceColumn: string;
 ```
 
-Defined in: [rx/src/entity/storage-expression.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/storage-expression.ts#L36)
+Defined in: [rx/src/entity/storage-expression.ts:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/storage-expression.ts#L36)
 
 ---
 
@@ -52,7 +52,7 @@ Defined in: [rx/src/entity/storage-expression.ts:36](https://github.com/aiao-io/
 sourceProperty: string;
 ```
 
-Defined in: [rx/src/entity/storage-expression.ts:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/storage-expression.ts#L35)
+Defined in: [rx/src/entity/storage-expression.ts:35](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/storage-expression.ts#L35)
 
 ---
 
@@ -62,4 +62,4 @@ Defined in: [rx/src/entity/storage-expression.ts:35](https://github.com/aiao-io/
 sql: string;
 ```
 
-Defined in: [rx/src/entity/storage-expression.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/storage-expression.ts#L37)
+Defined in: [rx/src/entity/storage-expression.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/storage-expression.ts#L37)

@@ -4,7 +4,7 @@
 function getSystemEntityNames(): ReadonlySet<string>;
 ```
 
-Defined in: [rx/src/system/system-entities.ts:110](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system-entities.ts#L110)
+Defined in: [rx/src/system/system-entities.ts:110](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system-entities.ts#L110)
 
 全部系统表的实体名（`@Entity` 上的 `name`，不带 namespace）
 

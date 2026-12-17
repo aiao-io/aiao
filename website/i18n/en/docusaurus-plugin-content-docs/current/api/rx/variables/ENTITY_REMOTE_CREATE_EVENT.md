@@ -4,7 +4,7 @@
 const ENTITY_REMOTE_CREATE_EVENT: 'ENTITY_REMOTE_CREATE';
 ```
 
-Defined in: [rx/src/rx-events.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L36)
+Defined in: [rx/src/rx-events.ts:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L36)
 
 远端有一行新建了
 

@@ -4,7 +4,7 @@ sidebar_label: 'RepositoryConstructor⟨RT⟩'
 
 # RepositoryConstructor`<RT>`
 
-Defined in: [rx/src/rx-adapter.ts:122](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L122)
+Defined in: [rx/src/rx-adapter.ts:122](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L122)
 
 门面仓储的构造器类型（由 `AiaoRx.repository()` 登记）
 
@@ -31,7 +31,7 @@ Defined in: [rx/src/rx-adapter.ts:122](https://github.com/aiao-io/rx/blob/da799d
 new RepositoryConstructor(...args): RT;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:123](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L123)
+Defined in: [rx/src/rx-adapter.ts:123](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L123)
 
 #### Parameters
 
@@ -49,7 +49,7 @@ Defined in: [rx/src/rx-adapter.ts:123](https://github.com/aiao-io/rx/blob/da799d
 new RepositoryConstructor(rx, EntityType): RT;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:124](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L124)
+Defined in: [rx/src/rx-adapter.ts:124](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L124)
 
 #### Parameters
 

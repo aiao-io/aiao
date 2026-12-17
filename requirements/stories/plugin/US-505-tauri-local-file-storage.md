@@ -109,7 +109,7 @@ US-207 → US-210 相同：Electron 侧前置已齐备、可即刻排期；Tauri
 ## 交付状态
 
 传输层与 Rust 文件宿主已接入 demo，11 条当前 AC 通过。
-AC#6 / #7 的三平台交付证据见 [Release Desktop run 33476341615](https://github.com/aiao-io/rx/actions/runs/33476341615)；
+AC#6 / #7 的三平台交付证据见 [Release Desktop run 33476341615](https://github.com/aiao-io/aiao/actions/runs/33476341615)；
 `desktop-webview-capability.spec.ts` 在 WebView2 / WKWebView / WebKitGTK 上核对 `EXPECTED_BY_PLATFORM`。
 
 US-210 只提供 AC#1 / #7 所需的 `apps/dev-rx-tauri-e2e` 与三平台打包矩阵，本故事提供文件持久化 specs。
@@ -162,7 +162,7 @@ US-210 只提供 AC#1 / #7 所需的 `apps/dev-rx-tauri-e2e` 与三平台打包�
 缺少平台观测行时用例显式失败并输出实测值，不能猜值或跳过。
 
 持续复验入口是 `release-desktop.yml` 的 `tauri-smoke` 三 OS 矩阵，交付证据见
-[run 33476341615](https://github.com/aiao-io/rx/actions/runs/33476341615)。
+[run 33476341615](https://github.com/aiao-io/aiao/actions/runs/33476341615)。
 `apps/dev-rx-tauri-e2e/src/warm-up.ts` 的 globalSetup 在断言前支付 Windows 首次创建 WebView2 profile
 的冷启动成本，预热自身不产生验收断言。
 

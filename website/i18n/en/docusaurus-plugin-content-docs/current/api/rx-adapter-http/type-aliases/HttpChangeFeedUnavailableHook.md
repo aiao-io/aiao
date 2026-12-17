@@ -4,7 +4,7 @@
 type HttpChangeFeedUnavailableHook = (report) => void;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:361](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L361)
+Defined in: [rx-adapter-http/src/http.interface.ts:361](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L361)
 
 诊断回调：变更通知通道不可用时被调用。
 

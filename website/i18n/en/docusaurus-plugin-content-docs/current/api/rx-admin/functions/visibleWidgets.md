@@ -4,7 +4,7 @@
 function visibleWidgets(widget): WidgetKey[];
 ```
 
-Defined in: [rx-admin/src/widgets/widget-order.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/widgets/widget-order.ts#L9)
+Defined in: [rx-admin/src/widgets/widget-order.ts:9](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/widgets/widget-order.ts#L9)
 
 顶栏上可见的部件，按用户排定的顺序。
 

@@ -4,7 +4,7 @@
 function findOptionLabel(options, selected, placeholder): string;
 ```
 
-Defined in: [rx-model/src/query-builder/utils/popover-position.ts:57](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/popover-position.ts#L57)
+Defined in: [rx-model/src/query-builder/utils/popover-position.ts:57](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/popover-position.ts#L57)
 
 在弹出层选项列表中查找匹配项的 label。
 

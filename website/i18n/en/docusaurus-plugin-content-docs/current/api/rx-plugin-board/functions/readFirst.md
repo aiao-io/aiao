@@ -4,7 +4,7 @@
 function readFirst<T>(query): Promise<T[]>;
 ```
 
-Defined in: [rx-plugin-board/src/query.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/query.ts#L33)
+Defined in: [rx-plugin-board/src/query.ts:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/query.ts#L33)
 
 读取查询的首个快照，返回数组拷贝（门面活查询与 executor 仓储查询通用）。
 

@@ -129,6 +129,6 @@ epic-006 多检出位的[场景二](../../epics/epic-006-working-tree-commits.md
 
 ## References
 
-- [PR #122](https://github.com/aiao-io/rx/pull/122)（squash `b109ba33`）— 交付
+- [PR #122](https://github.com/aiao-io/aiao/pull/122)（squash `b109ba33`）— 交付
 - [epic-006 多检出位：共同前提](../../epics/epic-006-working-tree-commits.md#共同前提不切换也能读到另一条线)
 - [epic-006 分期与解锁条件](../../epics/epic-006-working-tree-commits.md#分期与解锁条件)

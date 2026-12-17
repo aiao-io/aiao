@@ -1,6 +1,6 @@
 # RestoreEntityOptions
 
-Defined in: [rx/src/rx-adapter.ts:406](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L406)
+Defined in: [rx/src/rx-adapter.ts:406](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L406)
 
 恢复被删除实体的参数
 
@@ -21,6 +21,6 @@ Defined in: [rx/src/rx-adapter.ts:406](https://github.com/aiao-io/rx/blob/da799d
 changeId: string;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:408](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L408)
+Defined in: [rx/src/rx-adapter.ts:408](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L408)
 
 DELETE 类型的 `rx_change` 记录 id；实现按 `Number()` 解析，所以只能是十进制整数字符串

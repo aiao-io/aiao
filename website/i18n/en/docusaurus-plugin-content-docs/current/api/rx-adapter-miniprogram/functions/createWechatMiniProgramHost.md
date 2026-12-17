@@ -4,7 +4,7 @@
 function createWechatMiniProgramHost(wechat): MiniProgramHost;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/host.ts:161](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/host.ts#L161)
+Defined in: [rx-adapter-miniprogram/src/host.ts:161](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/host.ts#L161)
 
 把微信全局 `wx` 适配成 [MiniProgramHost](/api/rx-adapter-miniprogram/interfaces/MiniProgramHost.md)。
 

@@ -1,6 +1,6 @@
 # ShortcutRegistry
 
-Defined in: [rx-admin/src/shortcuts/registry.ts:102](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/registry.ts#L102)
+Defined in: [rx-admin/src/shortcuts/registry.ts:102](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/registry.ts#L102)
 
 快捷键注册中心：统一监听、平台差异、输入框与输入法保护、偏好开关。
 
@@ -17,7 +17,7 @@ Defined in: [rx-admin/src/shortcuts/registry.ts:102](https://github.com/aiao-io/
 new ShortcutRegistry(options): ShortcutRegistry;
 ```
 
-Defined in: [rx-admin/src/shortcuts/registry.ts:113](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/registry.ts#L113)
+Defined in: [rx-admin/src/shortcuts/registry.ts:113](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/registry.ts#L113)
 
 创建注册中心。
 
@@ -41,7 +41,7 @@ Defined in: [rx-admin/src/shortcuts/registry.ts:113](https://github.com/aiao-io/
 readonly list: ReadableStore<readonly ShortcutInfo[]>;
 ```
 
-Defined in: [rx-admin/src/shortcuts/registry.ts:107](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/registry.ts#L107)
+Defined in: [rx-admin/src/shortcuts/registry.ts:107](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/registry.ts#L107)
 
 已注册快捷键的界面信息，随注册与偏好变化。
 
@@ -53,7 +53,7 @@ Defined in: [rx-admin/src/shortcuts/registry.ts:107](https://github.com/aiao-io/
 attach(target): () => void;
 ```
 
-Defined in: [rx-admin/src/shortcuts/registry.ts:190](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/registry.ts#L190)
+Defined in: [rx-admin/src/shortcuts/registry.ts:190](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/registry.ts#L190)
 
 在目标上以捕获阶段监听 keydown，先于业务组件处理。
 
@@ -77,7 +77,7 @@ Defined in: [rx-admin/src/shortcuts/registry.ts:190](https://github.com/aiao-io/
 handle(event): boolean;
 ```
 
-Defined in: [rx-admin/src/shortcuts/registry.ts:175](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/registry.ts#L175)
+Defined in: [rx-admin/src/shortcuts/registry.ts:175](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/registry.ts#L175)
 
 处理一次键盘事件。
 
@@ -101,7 +101,7 @@ Defined in: [rx-admin/src/shortcuts/registry.ts:175](https://github.com/aiao-io/
 isEnabled(id): boolean;
 ```
 
-Defined in: [rx-admin/src/shortcuts/registry.ts:155](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/registry.ts#L155)
+Defined in: [rx-admin/src/shortcuts/registry.ts:155](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/registry.ts#L155)
 
 快捷键当前是否启用。
 
@@ -125,7 +125,7 @@ Defined in: [rx-admin/src/shortcuts/registry.ts:155](https://github.com/aiao-io/
 register(definition): () => void;
 ```
 
-Defined in: [rx-admin/src/shortcuts/registry.ts:134](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/registry.ts#L134)
+Defined in: [rx-admin/src/shortcuts/registry.ts:134](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/registry.ts#L134)
 
 注册快捷键。
 
@@ -153,7 +153,7 @@ Defined in: [rx-admin/src/shortcuts/registry.ts:134](https://github.com/aiao-io/
 setEnabled(id, enabled): void;
 ```
 
-Defined in: [rx-admin/src/shortcuts/registry.ts:165](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/registry.ts#L165)
+Defined in: [rx-admin/src/shortcuts/registry.ts:165](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/registry.ts#L165)
 
 单独启停一条快捷键。
 

@@ -138,7 +138,7 @@ B / C 只依赖 A1 的知识契约，不因 A2 的破坏性发布而停工；但
 
 ## A2：依赖契约与仓外消费
 
-依赖边的判定与破坏性变更证据见 [PR #113](https://github.com/aiao-io/rx/pull/113)，
+依赖边的判定与破坏性变更证据见 [PR #113](https://github.com/aiao-io/aiao/pull/113)，
 迁移口径见[迁移指南](../../../website/docs/migration/v1.md)。
 
 - AC#4：[`validatePeerConventions`](../../../scripts/audit/lib/package-graph-validation.mjs) 拒绝核心进入
@@ -164,7 +164,7 @@ API 页按包分片到 `llms-api/<包目录>.txt`，`llms-full.txt` 只收手册
 分片规则与上限的当前契约见 [US-604](US-604-llms-api-shards.md)。
 
 2026-10-15 的 Netlify 线上验收关闭了 AC#10：主域 `rx.aiao.io` 与旧域 `rx.netlify.app` 当时直出同一部署，
-符合 [PR #109](https://github.com/aiao-io/rx/pull/109) 的约定。索引标明 `v0.0.26`，40 处站内链接均指向主域；全文无截断。
+符合 [PR #109](https://github.com/aiao-io/aiao/pull/109) 的约定。索引标明 `v0.0.26`，40 处站内链接均指向主域；全文无截断。
 
 2026-11-17 起，仓库发布配置迁到 Cloudflare Pages。两个固定地址不变；
 [`website/public/_headers`](../../../website/public/_headers) 为索引和全文指定纯文本类型，缓存时间分别为 5 分钟和 1 小时。
@@ -322,7 +322,7 @@ backend 之间的单向依赖边真实存在且合法（`rx-adapter-miniprogram`
   **工作区绿不能证明外部消费者装配安全**，所以 AC#8 必须在工作区外跑。临时消费者的写法参照
   [`desktop-adapter-consumer.mjs`](../../../scripts/audit/desktop-adapter-consumer.mjs)（参数化目标表，不复制第二份脚本）。
 - 放在 `dependencies` 的兄弟边（`@aiao/utils`、`rx-adapter-sqlite-core` 之于各 SQLite 适配器等）由 manifest 照实读出，
-  是否改成 peer 按「消费者会不会直接 import、是否必须单实例」逐条判，判定表在 [#113](https://github.com/aiao-io/rx/pull/113) 描述里：
+  是否改成 peer 按「消费者会不会直接 import、是否必须单实例」逐条判，判定表在 [#113](https://github.com/aiao-io/aiao/pull/113) 描述里：
   改成 peer 的只有 `rx-plugin-sync → rx-plugin-history`（必装）与 `rx-test → rx-plugin-tree`（optional），其余兄弟边留在 `dependencies`、写 `workspace:^`。
 - 对外承诺的措辞：声明共享宿主约束、**推荐把直接 import 的核心列为消费者顶层依赖**、用消费测试防止多实例。不写「改为 peer 即保证单实例」。
 - 影响面：消费者需显式安装核心包。提交标注 `BREAKING CHANGE`（0.x 下的级别换算见 versioning-policy §5），

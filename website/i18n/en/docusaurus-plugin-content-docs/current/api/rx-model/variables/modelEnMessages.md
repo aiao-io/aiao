@@ -4,7 +4,7 @@
 const modelEnMessages: object;
 ```
 
-Defined in: [rx-model/src/messages.ts:277](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/messages.ts#L277)
+Defined in: [rx-model/src/messages.ts:277](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/messages.ts#L277)
 
 组件内置英文目录。
 

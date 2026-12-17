@@ -16,7 +16,7 @@ type DevToolsPanelDownloadResult =
     };
 ```
 
-Defined in: [rx-devtools/src/v2/panel-endpoint.ts:103](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/panel-endpoint.ts#L103)
+Defined in: [rx-devtools/src/v2/panel-endpoint.ts:103](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/panel-endpoint.ts#L103)
 
 一次下载的结果。
 

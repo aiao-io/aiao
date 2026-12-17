@@ -1,6 +1,6 @@
 # WorktreesResource
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L35)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:35](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L35)
 
 [useWorktrees](/api/rx-plugin-working-tree-vue/functions/useWorktrees.md) 返回的检出位入口（只读检出位 US-313、可写检出位 US-314）。
 
@@ -25,7 +25,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:35](https://github.
 readonly add: (branchId, options?) => Promise<Worktree>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:67](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L67)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:67](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L67)
 
 开一个可写检出位（建好不挂，本上下文认领它）；之后自动重读登记表。
 
@@ -48,7 +48,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:67](https://github.
 readonly addState: ComputedRef<WorkingTreeCommandState<Worktree>>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L45)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L45)
 
 上一次 `add()` 的相位：建好的可写检出位的登记行
 
@@ -60,7 +60,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:45](https://github.
 readonly attach: (id) => Promise<WorktreeView>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:63](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L63)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:63](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L63)
 
 再打开一个持久归属的检出位；之后自动重读登记表。
 
@@ -82,7 +82,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:63](https://github.
 readonly attachState: ComputedRef<WorkingTreeCommandState<WorktreeView>>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:41](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L41)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:41](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L41)
 
 上一次 `attach()` 的相位；**没有 empty**
 
@@ -94,7 +94,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:41](https://github.
 readonly list: () => Promise<readonly Worktree[]>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:59](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L59)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:59](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L59)
 
 读登记着的检出位。
 
@@ -110,7 +110,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:59](https://github.
 readonly listState: ComputedRef<WorkingTreeQueryState<readonly Worktree[]>>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L37)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L37)
 
 上一次 `list()` 的相位；没有登记着的检出位是 `empty`
 
@@ -122,7 +122,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:37](https://github.
 readonly mount: (id) => Promise<void>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:69](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L69)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:69](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L69)
 
 让主实例挂上一个可写检出位；之后自动重读登记表。
 
@@ -144,7 +144,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:69](https://github.
 readonly mounted: ComputedRef<WorktreeTableSet>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:57](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L57)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:57](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L57)
 
 本实例此刻挂的那套表；换挂收尾之后才变，重建之后是同后缀的新实例
 
@@ -156,7 +156,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:57](https://github.
 readonly mountMain: () => Promise<void>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:71](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L71)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:71](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L71)
 
 让主实例挂回主检出位。
 
@@ -172,7 +172,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:71](https://github.
 readonly mountMainState: ComputedRef<WorkingTreeCommandState<void>>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:49](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L49)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:49](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L49)
 
 上一次 `mountMain()` 的相位
 
@@ -184,7 +184,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:49](https://github.
 readonly mountState: ComputedRef<WorkingTreeCommandState<void>>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L47)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L47)
 
 上一次 `mount()` 的相位
 
@@ -196,7 +196,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:47](https://github.
 readonly open: (target, options?) => Promise<WorktreeView>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L61)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L61)
 
 打开一个只读检出位；之后自动重读登记表。
 
@@ -219,7 +219,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:61](https://github.
 readonly openState: ComputedRef<WorkingTreeCommandState<WorktreeView>>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:39](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L39)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:39](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L39)
 
 上一次 `open()` 的相位；**没有 empty**
 
@@ -231,7 +231,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:39](https://github.
 readonly prune: () => Promise<readonly string[]>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L65)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L65)
 
 回收没人在用的检出位（含没有登记行的孤儿表集）；之后自动重读登记表。
 
@@ -247,7 +247,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:65](https://github.
 readonly pruneState: ComputedRef<WorkingTreeCommandState<readonly string[]>>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:43](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L43)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:43](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L43)
 
 上一次 `prune()` 的相位；回收零个也是结果
 
@@ -259,7 +259,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:43](https://github.
 readonly release: (id) => Promise<void>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L73)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:73](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L73)
 
 交出对一个可写检出位的认领。
 
@@ -281,7 +281,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:73](https://github.
 readonly releaseState: ComputedRef<WorkingTreeCommandState<void>>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:51](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L51)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:51](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L51)
 
 上一次 `release()` 的相位
 
@@ -293,7 +293,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:51](https://github.
 readonly remove: (id) => Promise<void>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:75](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L75)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:75](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L75)
 
 删掉一个可写检出位（未提交的改动留在它持有的分支上）；之后自动重读登记表。
 
@@ -315,7 +315,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:75](https://github.
 readonly removeState: ComputedRef<WorkingTreeCommandState<void>>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L53)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L53)
 
 上一次 `remove()` 的相位
 
@@ -327,7 +327,7 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:53](https://github.
 readonly rename: (id, name) => Promise<Worktree>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:77](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L77)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:77](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L77)
 
 给一个可写检出位改名；之后自动重读登记表。
 
@@ -350,6 +350,6 @@ Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:77](https://github.
 readonly renameState: ComputedRef<WorkingTreeCommandState<Worktree>>;
 ```
 
-Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L55)
+Defined in: [rx-plugin-working-tree-vue/src/use-worktrees.ts:55](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-vue/src/use-worktrees.ts#L55)
 
 上一次 `rename()` 的相位：改名之后的登记行

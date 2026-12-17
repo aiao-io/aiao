@@ -1,6 +1,6 @@
 # SyncStateResource
 
-Defined in: [rx-vue/src/use-sync-state.ts:18](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-sync-state.ts#L18)
+Defined in: [rx-vue/src/use-sync-state.ts:18](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-sync-state.ts#L18)
 
 [useSyncState](/api/rx-vue/functions/useSyncState.md) 的返回值。
 
@@ -20,7 +20,7 @@ Defined in: [rx-vue/src/use-sync-state.ts:18](https://github.com/aiao-io/rx/blob
 readonly lastConflict: ComputedRef<SyncConflict | null>;
 ```
 
-Defined in: [rx-vue/src/use-sync-state.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-sync-state.ts#L28)
+Defined in: [rx-vue/src/use-sync-state.ts:28](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-sync-state.ts#L28)
 
 上一次冲突判定；**不会**被后续成功清空，它是历史事实。
 
@@ -32,7 +32,7 @@ Defined in: [rx-vue/src/use-sync-state.ts:28](https://github.com/aiao-io/rx/blob
 readonly lastError: ComputedRef<Error | null>;
 ```
 
-Defined in: [rx-vue/src/use-sync-state.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-sync-state.ts#L26)
+Defined in: [rx-vue/src/use-sync-state.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-sync-state.ts#L26)
 
 上一次回推失败；成功一轮后清空。
 
@@ -44,7 +44,7 @@ Defined in: [rx-vue/src/use-sync-state.ts:26](https://github.com/aiao-io/rx/blob
 readonly lastRejections: ComputedRef<readonly SyncRejection[]>;
 ```
 
-Defined in: [rx-vue/src/use-sync-state.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-sync-state.ts#L30)
+Defined in: [rx-vue/src/use-sync-state.ts:30](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-sync-state.ts#L30)
 
 最近一轮有被拒的推送产生的被拒列表；**不会**被后续成功清空，下一轮有被拒时整体替换。
 
@@ -56,7 +56,7 @@ Defined in: [rx-vue/src/use-sync-state.ts:30](https://github.com/aiao-io/rx/blob
 readonly online: ComputedRef<boolean>;
 ```
 
-Defined in: [rx-vue/src/use-sync-state.ts:20](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-sync-state.ts#L20)
+Defined in: [rx-vue/src/use-sync-state.ts:20](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-sync-state.ts#L20)
 
 远端当前是否可达。
 
@@ -68,7 +68,7 @@ Defined in: [rx-vue/src/use-sync-state.ts:20](https://github.com/aiao-io/rx/blob
 readonly pendingCount: ComputedRef<number>;
 ```
 
-Defined in: [rx-vue/src/use-sync-state.ts:22](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-sync-state.ts#L22)
+Defined in: [rx-vue/src/use-sync-state.ts:22](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-sync-state.ts#L22)
 
 两条推送路径合计仍未推到远端的变更数（changelog 待推 + QueryCache 出站）。
 
@@ -80,6 +80,6 @@ Defined in: [rx-vue/src/use-sync-state.ts:22](https://github.com/aiao-io/rx/blob
 readonly syncing: ComputedRef<boolean>;
 ```
 
-Defined in: [rx-vue/src/use-sync-state.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-sync-state.ts#L24)
+Defined in: [rx-vue/src/use-sync-state.ts:24](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-sync-state.ts#L24)
 
 是否有一轮回推正在进行。

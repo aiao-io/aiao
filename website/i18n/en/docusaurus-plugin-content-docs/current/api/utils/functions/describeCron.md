@@ -4,7 +4,7 @@
 function describeCron(expression): string;
 ```
 
-Defined in: [utils/src/cron/describeCron.ts:329](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/cron/describeCron.ts#L329)
+Defined in: [utils/src/cron/describeCron.ts:329](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/cron/describeCron.ts#L329)
 
 将 cron 表达式翻译为中文自然语言描述
 

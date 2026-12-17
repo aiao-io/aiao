@@ -4,7 +4,7 @@ sidebar_label: 'EntityWriteStep⟨T⟩'
 
 # EntityWriteStep`<T>`
 
-Defined in: [rx/src/system/exclusion-write-order.ts:132](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/exclusion-write-order.ts#L132)
+Defined in: [rx/src/system/exclusion-write-order.ts:132](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/exclusion-write-order.ts#L132)
 
 批量写入的一步：某个实体类型的一组创建 / 更新 / 删除。
 
@@ -22,7 +22,7 @@ Defined in: [rx/src/system/exclusion-write-order.ts:132](https://github.com/aiao
 readonly entities: InstanceType<T>[];
 ```
 
-Defined in: [rx/src/system/exclusion-write-order.ts:138](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/exclusion-write-order.ts#L138)
+Defined in: [rx/src/system/exclusion-write-order.ts:138](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/exclusion-write-order.ts#L138)
 
 这一步写入的实体（同类型内保持原顺序）
 
@@ -34,7 +34,7 @@ Defined in: [rx/src/system/exclusion-write-order.ts:138](https://github.com/aiao
 readonly EntityType: T;
 ```
 
-Defined in: [rx/src/system/exclusion-write-order.ts:136](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/exclusion-write-order.ts#L136)
+Defined in: [rx/src/system/exclusion-write-order.ts:136](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/exclusion-write-order.ts#L136)
 
 实体类型
 
@@ -46,6 +46,6 @@ Defined in: [rx/src/system/exclusion-write-order.ts:136](https://github.com/aiao
 readonly kind: "create" | "update" | "remove";
 ```
 
-Defined in: [rx/src/system/exclusion-write-order.ts:134](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/exclusion-write-order.ts#L134)
+Defined in: [rx/src/system/exclusion-write-order.ts:134](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/exclusion-write-order.ts#L134)
 
 写入种类

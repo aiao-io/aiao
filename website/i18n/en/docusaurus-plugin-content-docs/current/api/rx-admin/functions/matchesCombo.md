@@ -4,7 +4,7 @@
 function matchesCombo(event, combo, platform): boolean;
 ```
 
-Defined in: [rx-admin/src/shortcuts/combo.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/combo.ts#L100)
+Defined in: [rx-admin/src/shortcuts/combo.ts:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/shortcuts/combo.ts#L100)
 
 判断键盘事件是否命中组合键；修饰键必须完全一致，多余的修饰键不匹配。
 

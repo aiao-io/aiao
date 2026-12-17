@@ -4,7 +4,7 @@
 function sqlBooleanLiteral(value): string;
 ```
 
-Defined in: [rx/src/system/sql-literal.ts:101](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/sql-literal.ts#L101)
+Defined in: [rx/src/system/sql-literal.ts:101](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/sql-literal.ts#L101)
 
 把布尔值拼成 SQL 布尔字面量。
 

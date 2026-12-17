@@ -4,7 +4,7 @@ sidebar_label: 'FindOneOrFailOptions⟨T, U, W⟩'
 
 # FindOneOrFailOptions`<T, U, W>`
 
-Defined in: [rx/src/repository/query-options.interface.ts:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L35)
+Defined in: [rx/src/repository/query-options.interface.ts:35](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L35)
 
 FindOneOrFail 查询选项
 
@@ -24,7 +24,7 @@ FindOneOrFail 查询选项
 orderBy?: OrderBy<W>[];
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:41](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L41)
+Defined in: [rx/src/repository/query-options.interface.ts:41](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L41)
 
 ---
 
@@ -34,4 +34,4 @@ Defined in: [rx/src/repository/query-options.interface.ts:41](https://github.com
 where: U;
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L40)
+Defined in: [rx/src/repository/query-options.interface.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L40)

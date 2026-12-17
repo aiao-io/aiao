@@ -4,7 +4,7 @@
 function lookupSearchBackendDescriptor(adapter): SearchBackendDescriptor | undefined;
 ```
 
-Defined in: [rx-plugin-search/src/backend/backend-registry.ts:104](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/backend/backend-registry.ts#L104)
+Defined in: [rx-plugin-search/src/backend/backend-registry.ts:104](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/backend/backend-registry.ts#L104)
 
 查登记项。
 

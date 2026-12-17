@@ -4,7 +4,7 @@
 type WorkingTreeSwitchBranchOptions = AiaoRxBranchSwitchPreconditions;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/switch-branch-options.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/switch-branch-options.ts#L34)
+Defined in: [rx-plugin-working-tree/src/working-tree/switch-branch-options.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/switch-branch-options.ts#L34)
 
 `switchBranch()` 的可选第二形参（FR-017、contracts/core-api.md §6）。
 

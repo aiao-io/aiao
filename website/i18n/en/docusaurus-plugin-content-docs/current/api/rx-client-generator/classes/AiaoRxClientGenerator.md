@@ -1,6 +1,6 @@
 # AiaoRxClientGenerator
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:224](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L224)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:224](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L224)
 
 AiaoRx Client 生成器
 
@@ -12,7 +12,7 @@ AiaoRx Client 生成器
 new AiaoRxClientGenerator(options?): AiaoRxClientGenerator;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:246](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L246)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:246](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L246)
 
 #### Parameters
 
@@ -32,7 +32,7 @@ Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:246](https://
 config: Required<AiaoRxClientGeneratorOptions>;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:241](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L241)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:241](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L241)
 
 ---
 
@@ -42,7 +42,7 @@ Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:241](https://
 entityMetadataOptionsMap: Map<string, EntityMetadataOptions[]>;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:233](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L233)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:233](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L233)
 
 ---
 
@@ -52,7 +52,7 @@ Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:233](https://
 metadataMap: Map<string, Readonly<EntityMetadataType>>;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:238](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L238)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:238](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L238)
 
 ---
 
@@ -62,7 +62,7 @@ Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:238](https://
 metadataOptionsSet: Set<EntityMetadataOptions>;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:236](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L236)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:236](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L236)
 
 ---
 
@@ -72,7 +72,7 @@ Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:236](https://
 metadataSet: Set<Readonly<EntityMetadataType>>;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:237](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L237)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:237](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L237)
 
 ---
 
@@ -82,7 +82,7 @@ Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:237](https://
 project: Project;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:239](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L239)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:239](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L239)
 
 ## Methods
 
@@ -96,7 +96,7 @@ addEntity(
 ): void;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:276](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L276)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:276](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L276)
 
 添加实体配置或带元数据的实体类。
 
@@ -126,7 +126,7 @@ Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:276](https://
 exec(): void;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:403](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L403)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:403](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L403)
 
 执行生成器并在内存中创建生成文件。
 
@@ -149,7 +149,7 @@ Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:403](https://
 generateEntityJsFile(): void;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:431](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L431)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:431](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L431)
 
 生成实体的 js 文件
 公开此方法以便测试使用
@@ -168,7 +168,7 @@ getMetadata(mappedEntity, mappedNamespace?):
   | undefined;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:336](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L336)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:336](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L336)
 
 按实体名称和 namespace 查找已登记的元数据。
 
@@ -196,7 +196,7 @@ getRepositoryGenerator(name):
   | undefined;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:391](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L391)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:391](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L391)
 
 获取 Repository 生成器
 
@@ -221,7 +221,7 @@ Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:391](https://
 getSourceFiles(): SourceFile[];
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:423](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L423)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:423](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L423)
 
 获取最近一次成功执行生成器创建的文件。
 
@@ -243,7 +243,7 @@ Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:423](https://
 getSourceGetters(metadata): readonly EntitySourceGetter[];
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:314](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L314)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:314](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L314)
 
 读取实体附加的 getter 定义。
 
@@ -267,7 +267,7 @@ readonly [`EntitySourceGetter`](/api/rx-client-generator/interfaces/EntitySource
 registerAbstractMetadata(abstractEntityName, metadataOptions): void;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:346](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L346)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:346](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L346)
 
 登记可被后续实体继承的抽象元数据。
 
@@ -290,7 +290,7 @@ Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:346](https://
 registerRepositoryGenerator(generator): void;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:374](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L374)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:374](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L374)
 
 注册 Repository 生成器
 用于扩展支持自定义 Repository 类型
@@ -333,7 +333,7 @@ generator.registerRepositoryGenerator(new GeoRepositoryGenerator());
 setMetadata(metadata): void;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:325](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L325)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:325](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L325)
 
 按 `(namespace, name)` 登记 metadata
 

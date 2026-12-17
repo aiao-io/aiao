@@ -4,7 +4,7 @@
 function switch_branch(adapter, options): Promise<void>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/version/switch\_branch.ts:254](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/version/switch_branch.ts#L254)
+Defined in: [rx-adapter-sqlite-core/src/version/switch\_branch.ts:254](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/version/switch_branch.ts#L254)
 
 切换当前活跃分支并应用所需的数据迁移。
 

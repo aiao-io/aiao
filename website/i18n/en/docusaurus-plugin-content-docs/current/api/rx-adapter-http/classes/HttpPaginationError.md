@@ -1,6 +1,6 @@
 # HttpPaginationError
 
-Defined in: [rx-adapter-http/src/errors.ts:159](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L159)
+Defined in: [rx-adapter-http/src/errors.ts:159](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L159)
 
 翻页过程中检测到退化的 handler / 远端（US-212 AC#7）。
 
@@ -25,7 +25,7 @@ AC#7 要求的「各自抛可区分的错误」由 `reason` 满足，且四条�
 new HttpPaginationError(reason, message): HttpPaginationError;
 ```
 
-Defined in: [rx-adapter-http/src/errors.ts:160](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L160)
+Defined in: [rx-adapter-http/src/errors.ts:160](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L160)
 
 #### Parameters
 
@@ -64,7 +64,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: string;
 ```
 
-Defined in: [rx-adapter-http/src/errors.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L29)
+Defined in: [rx-adapter-http/src/errors.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L29)
 
 #### Inherited from
 
@@ -106,7 +106,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly reason: HttpPaginationFailure;
 ```
 
-Defined in: [rx-adapter-http/src/errors.ts:161](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L161)
+Defined in: [rx-adapter-http/src/errors.ts:161](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L161)
 
 ---
 

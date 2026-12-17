@@ -1,6 +1,6 @@
 # ScopedSyncAdapter
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L52)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L52)
 
 按授权分区只读同步（US-033）需要远端适配器提供的协议
 
@@ -24,7 +24,7 @@ getBucketChangeCount(
 ): Promise<number>;
 ```
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:108](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L108)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:108](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L108)
 
 分区在游标之后的日志条数（US-233）
 
@@ -68,7 +68,7 @@ getBucketSnapshotPoint(
 ): Promise<number>;
 ```
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:85](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L85)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:85](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L85)
 
 分区在给定分支上的日志水位（最大日志 id）
 
@@ -97,7 +97,7 @@ Defined in: [rx-plugin-sync/src/scoped-sync.ts:85](https://github.com/aiao-io/rx
 getCallerBuckets(): Promise<string[]>;
 ```
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:54](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L54)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:54](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L54)
 
 当前调用者可读的分区
 
@@ -113,7 +113,7 @@ Defined in: [rx-plugin-sync/src/scoped-sync.ts:54](https://github.com/aiao-io/rx
 getEntitySyncInfo(namespace, entity): Promise<ScopedEntitySyncInfo>;
 ```
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:63](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L63)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:63](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L63)
 
 实体在远端的登记信息
 
@@ -138,7 +138,7 @@ Defined in: [rx-plugin-sync/src/scoped-sync.ts:63](https://github.com/aiao-io/rx
 getEntitySyncInfos ? entities : Promise<ScopedEntitySyncInfo[]>;
 ```
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:74](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L74)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:74](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L74)
 
 一次问齐多个实体的登记信息（US-236），可选
 
@@ -174,7 +174,7 @@ pullBucketChanges(
 ): Promise<RemoteChange[]>;
 ```
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:147](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L147)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:147](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L147)
 
 拉分区在游标之后的增量日志
 
@@ -209,7 +209,7 @@ pullBucketSnapshot(
 ): Promise<Record<string, unknown>[]>;
 ```
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:127](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L127)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:127](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L127)
 
 读一页分区快照，按 id 升序
 

@@ -13,7 +13,7 @@ type WorkingTreeQueryState<T> =
   | WorkingTreeErrorState;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/async-state.ts:115](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/async-state.ts#L115)
+Defined in: [rx-plugin-working-tree/src/working-tree/async-state.ts:115](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/async-state.ts#L115)
 
 查询的可观测状态：比命令**恰好多一个** empty（§4）。
 

@@ -84,6 +84,6 @@ owner 批准字段配置、排序和分组三项，依据为 [Teable 调研](../
 
 ## References
 
-- [合入 PR #152](https://github.com/aiao-io/rx/pull/152)
+- [合入 PR #152](https://github.com/aiao-io/aiao/pull/152)
 - [epic-010 模型驱动后台管理框架](../../epics/epic-010-model-driven-admin-framework.md)
 - [Teable 调研与后续决策依据](../../teable-research.md)

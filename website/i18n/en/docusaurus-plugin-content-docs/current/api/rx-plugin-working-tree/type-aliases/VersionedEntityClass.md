@@ -4,7 +4,7 @@
 type VersionedEntityClass = 'tracked' | 'untracked';
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L61)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L61)
 
 实体在版本化域中的归类
 

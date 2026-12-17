@@ -4,7 +4,7 @@
 function actionsColumn(title, deleteLabel, canDelete, viewLabel?, options?): ColumnDefine;
 ```
 
-Defined in: [rx-model/src/entity-table/columns/column-utils.ts:728](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/column-utils.ts#L728)
+Defined in: [rx-model/src/entity-table/columns/column-utils.ts:728](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/column-utils.ts#L728)
 
 操作列：可选包含查看（view）和删除按钮
 

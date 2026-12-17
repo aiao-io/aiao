@@ -152,7 +152,7 @@ rx.adapter(
 
 On the privileged side, switch to `createElectronPgliteHost` (from `/pglite-host`) and put it in a worker as described below under "Do not put the PGlite host on the main thread".
 
-> No new IPC channel is needed for PGlite: one `request` / `subscribe` pair suffices, and the main process dispatches by the request's `kind` to the SQLite / file / PGlite host families. Use the protocol packages' exported `isDesktopPgliteRequestKind` (`/pglite-host`) and `isDesktopHostFileRequestKind` (`/host`) as the dispatch criteria — do not hand-list `kind` names at the wiring site; the `kind` closed-set guard is your app's own few lines — the SQLite branch is the fallback, and missing a family does not error but silently runs a PGlite request through the SQL path. See [dev-rx-electron](https://github.com/aiao-io/rx/tree/main/apps/dev-rx-electron)'s `desktop-host-bridge.ts` and `desktop-host-request-guard.ts` for the complete implementation.
+> No new IPC channel is needed for PGlite: one `request` / `subscribe` pair suffices, and the main process dispatches by the request's `kind` to the SQLite / file / PGlite host families. Use the protocol packages' exported `isDesktopPgliteRequestKind` (`/pglite-host`) and `isDesktopHostFileRequestKind` (`/host`) as the dispatch criteria — do not hand-list `kind` names at the wiring site; the `kind` closed-set guard is your app's own few lines — the SQLite branch is the fallback, and missing a family does not error but silently runs a PGlite request through the SQL path. See [dev-rx-electron](https://github.com/aiao-io/aiao/tree/main/apps/dev-rx-electron)'s `desktop-host-bridge.ts` and `desktop-host-request-guard.ts` for the complete implementation.
 
 ## The PGlite half: data directory and the IPC transaction protocol
 
@@ -218,6 +218,6 @@ In the **browser** (including Electron renderer scenarios where you do not want 
 
 ## Reference
 
-- [Package README](https://github.com/aiao-io/rx/tree/main/packages/rx-adapter-electron)
-- [dev-rx-electron complete example](https://github.com/aiao-io/rx/tree/main/apps/dev-rx-electron): `src-electron/desktop-sqlite-bridge.ts` (SQLite main-process wiring), `src-electron/desktop-pglite-bridge.ts` + `src-electron/desktop-pglite-worker.ts` (PGlite host and worker), `src-electron/preload.ts` (bridge exposure), `src/app/services/local-database.service.ts` (renderer-side usage)
+- [Package README](https://github.com/aiao-io/aiao/tree/main/packages/rx-adapter-electron)
+- [dev-rx-electron complete example](https://github.com/aiao-io/aiao/tree/main/apps/dev-rx-electron): `src-electron/desktop-sqlite-bridge.ts` (SQLite main-process wiring), `src-electron/desktop-pglite-bridge.ts` + `src-electron/desktop-pglite-worker.ts` (PGlite host and worker), `src-electron/preload.ts` (bridge exposure), `src/app/services/local-database.service.ts` (renderer-side usage)
 - [Electron Security](https://www.electronjs.org/docs/latest/tutorial/security)

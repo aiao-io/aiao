@@ -4,7 +4,7 @@
 function useCountNeighbors<T>(EntityType, options): AiaoRxResource<number>;
 ```
 
-Defined in: [rx-vue/src/hooks.ts:415](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L415)
+Defined in: [rx-vue/src/hooks.ts:415](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L415)
 
 统计图结构中的邻居实体数
 

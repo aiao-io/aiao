@@ -4,7 +4,7 @@
 const boardEnMessages: object;
 ```
 
-Defined in: [rx-plugin-board/src/i18n/messages.ts:264](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/i18n/messages.ts#L264)
+Defined in: [rx-plugin-board/src/i18n/messages.ts:264](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/i18n/messages.ts#L264)
 
 看板英文目录；`satisfies` 保证与中文目录键集合完全一致。
 值不使用 ASCII 单引号（ICU 引号字符），避免与消息格式控制符冲突。

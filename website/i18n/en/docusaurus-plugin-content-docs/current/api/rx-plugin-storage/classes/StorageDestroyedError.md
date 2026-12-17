@@ -1,6 +1,6 @@
 # StorageDestroyedError
 
-Defined in: [rx-plugin-storage/src/errors.ts:213](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L213)
+Defined in: [rx-plugin-storage/src/errors.ts:213](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L213)
 
 在 storage service 已进入销毁流程后调用公开 API 时抛出。
 
@@ -16,7 +16,7 @@ Defined in: [rx-plugin-storage/src/errors.ts:213](https://github.com/aiao-io/rx/
 new StorageDestroyedError(): StorageDestroyedError;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:215](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L215)
+Defined in: [rx-plugin-storage/src/errors.ts:215](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L215)
 
 创建生命周期终止错误。
 

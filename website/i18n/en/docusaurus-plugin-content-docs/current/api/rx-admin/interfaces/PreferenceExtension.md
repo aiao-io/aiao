@@ -1,6 +1,6 @@
 # PreferenceExtension
 
-Defined in: [rx-admin/src/preferences/schema/types.ts:77](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L77)
+Defined in: [rx-admin/src/preferences/schema/types.ts:77](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L77)
 
 业务自定义偏好：值存放在 `extension.<key>`。
 
@@ -12,7 +12,7 @@ Defined in: [rx-admin/src/preferences/schema/types.ts:77](https://github.com/aia
 readonly defaultValue: string | number | boolean;
 ```
 
-Defined in: [rx-admin/src/preferences/schema/types.ts:83](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L83)
+Defined in: [rx-admin/src/preferences/schema/types.ts:83](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L83)
 
 默认值，类型必须与 `type` 匹配。
 
@@ -24,7 +24,7 @@ Defined in: [rx-admin/src/preferences/schema/types.ts:83](https://github.com/aia
 readonly hint?: string;
 ```
 
-Defined in: [rx-admin/src/preferences/schema/types.ts:89](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L89)
+Defined in: [rx-admin/src/preferences/schema/types.ts:89](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L89)
 
 字面量说明。
 
@@ -36,7 +36,7 @@ Defined in: [rx-admin/src/preferences/schema/types.ts:89](https://github.com/aia
 readonly hintKey?: string;
 ```
 
-Defined in: [rx-admin/src/preferences/schema/types.ts:91](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L91)
+Defined in: [rx-admin/src/preferences/schema/types.ts:91](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L91)
 
 说明翻译键。
 
@@ -48,7 +48,7 @@ Defined in: [rx-admin/src/preferences/schema/types.ts:91](https://github.com/aia
 readonly key: string;
 ```
 
-Defined in: [rx-admin/src/preferences/schema/types.ts:79](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L79)
+Defined in: [rx-admin/src/preferences/schema/types.ts:79](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L79)
 
 扩展键，唯一。
 
@@ -60,7 +60,7 @@ Defined in: [rx-admin/src/preferences/schema/types.ts:79](https://github.com/aia
 readonly label?: string;
 ```
 
-Defined in: [rx-admin/src/preferences/schema/types.ts:85](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L85)
+Defined in: [rx-admin/src/preferences/schema/types.ts:85](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L85)
 
 字面量标题。
 
@@ -72,7 +72,7 @@ Defined in: [rx-admin/src/preferences/schema/types.ts:85](https://github.com/aia
 readonly labelKey?: string;
 ```
 
-Defined in: [rx-admin/src/preferences/schema/types.ts:87](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L87)
+Defined in: [rx-admin/src/preferences/schema/types.ts:87](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L87)
 
 标题翻译键。
 
@@ -84,7 +84,7 @@ Defined in: [rx-admin/src/preferences/schema/types.ts:87](https://github.com/aia
 readonly max?: number;
 ```
 
-Defined in: [rx-admin/src/preferences/schema/types.ts:101](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L101)
+Defined in: [rx-admin/src/preferences/schema/types.ts:101](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L101)
 
 `number` 的上限。
 
@@ -96,7 +96,7 @@ Defined in: [rx-admin/src/preferences/schema/types.ts:101](https://github.com/ai
 readonly min?: number;
 ```
 
-Defined in: [rx-admin/src/preferences/schema/types.ts:99](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L99)
+Defined in: [rx-admin/src/preferences/schema/types.ts:99](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L99)
 
 `number` 的下限。
 
@@ -108,7 +108,7 @@ Defined in: [rx-admin/src/preferences/schema/types.ts:99](https://github.com/aia
 readonly options?: readonly PreferenceOption[];
 ```
 
-Defined in: [rx-admin/src/preferences/schema/types.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L97)
+Defined in: [rx-admin/src/preferences/schema/types.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L97)
 
 `select` 的选项。
 
@@ -120,7 +120,7 @@ Defined in: [rx-admin/src/preferences/schema/types.ts:97](https://github.com/aia
 readonly section?: string;
 ```
 
-Defined in: [rx-admin/src/preferences/schema/types.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L93)
+Defined in: [rx-admin/src/preferences/schema/types.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L93)
 
 分组标题，缺省归入「通用」分组。
 
@@ -132,7 +132,7 @@ Defined in: [rx-admin/src/preferences/schema/types.ts:93](https://github.com/aia
 readonly sectionKey?: string;
 ```
 
-Defined in: [rx-admin/src/preferences/schema/types.ts:95](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L95)
+Defined in: [rx-admin/src/preferences/schema/types.ts:95](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L95)
 
 分组标题翻译键，优先于字面量标题。
 
@@ -144,7 +144,7 @@ Defined in: [rx-admin/src/preferences/schema/types.ts:95](https://github.com/aia
 readonly step?: number;
 ```
 
-Defined in: [rx-admin/src/preferences/schema/types.ts:103](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L103)
+Defined in: [rx-admin/src/preferences/schema/types.ts:103](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L103)
 
 `number` 的步长。
 
@@ -156,6 +156,6 @@ Defined in: [rx-admin/src/preferences/schema/types.ts:103](https://github.com/ai
 readonly type: "number" | "select" | "switch" | "text";
 ```
 
-Defined in: [rx-admin/src/preferences/schema/types.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L81)
+Defined in: [rx-admin/src/preferences/schema/types.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/schema/types.ts#L81)
 
 控件类型。

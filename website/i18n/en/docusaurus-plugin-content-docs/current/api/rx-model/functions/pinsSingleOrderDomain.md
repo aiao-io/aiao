@@ -4,7 +4,7 @@
 function pinsSingleOrderDomain(groupFields, fixedQuery): boolean;
 ```
 
-Defined in: [rx-model/src/entity-list/manual-order-list.ts:70](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/manual-order-list.ts#L70)
+Defined in: [rx-model/src/entity-list/manual-order-list.ts:70](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/manual-order-list.ts#L70)
 
 固定查询是否恰好钉住一条完整的排序域
 

@@ -1,6 +1,6 @@
 # LeaderElection
 
-Defined in: [utils/src/@browser/leader-election.ts:41](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/leader-election.ts#L41)
+Defined in: [utils/src/@browser/leader-election.ts:41](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/leader-election.ts#L41)
 
 基于 Web Locks API 的 Leader Election 实现（带 BroadcastChannel 降级）
 用于在多个浏览器 tab/window 之间选举唯一的 leader
@@ -40,7 +40,7 @@ leader.dispose();
 new LeaderElection(name): LeaderElection;
 ```
 
-Defined in: [utils/src/@browser/leader-election.ts:68](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/leader-election.ts#L68)
+Defined in: [utils/src/@browser/leader-election.ts:68](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/leader-election.ts#L68)
 
 #### Parameters
 
@@ -62,7 +62,7 @@ Defined in: [utils/src/@browser/leader-election.ts:68](https://github.com/aiao-i
 get isLeader(): boolean;
 ```
 
-Defined in: [utils/src/@browser/leader-election.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/leader-election.ts#L61)
+Defined in: [utils/src/@browser/leader-election.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/leader-election.ts#L61)
 
 当前是否为 leader
 
@@ -78,7 +78,7 @@ Defined in: [utils/src/@browser/leader-election.ts:61](https://github.com/aiao-i
 dispose(): void;
 ```
 
-Defined in: [utils/src/@browser/leader-election.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/leader-election.ts#L100)
+Defined in: [utils/src/@browser/leader-election.ts:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/leader-election.ts#L100)
 
 释放 leader 身份并清理资源
 
@@ -94,7 +94,7 @@ Defined in: [utils/src/@browser/leader-election.ts:100](https://github.com/aiao-
 elect(callback): () => boolean;
 ```
 
-Defined in: [utils/src/@browser/leader-election.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/leader-election.ts#L81)
+Defined in: [utils/src/@browser/leader-election.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/leader-election.ts#L81)
 
 参与 leader 选举
 

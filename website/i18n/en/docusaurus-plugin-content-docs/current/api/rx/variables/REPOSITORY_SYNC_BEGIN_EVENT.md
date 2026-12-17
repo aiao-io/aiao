@@ -4,7 +4,7 @@
 const REPOSITORY_SYNC_BEGIN_EVENT: 'REPOSITORY_SYNC_BEGIN';
 ```
 
-Defined in: [rx/src/rx-events.ts:175](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L175)
+Defined in: [rx/src/rx-events.ts:175](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L175)
 
 单个仓库的同步开始
 

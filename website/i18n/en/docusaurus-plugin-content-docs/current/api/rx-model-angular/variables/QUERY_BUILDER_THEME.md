@@ -4,7 +4,7 @@
 const QUERY_BUILDER_THEME: InjectionToken<QueryBuilderTheme>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/theme/query-builder-theme.token.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/theme/query-builder-theme.token.ts#L31)
+Defined in: [rx-model-angular/src/query-builder/theme/query-builder-theme.token.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/theme/query-builder-theme.token.ts#L31)
 
 QueryBuilder 主题注入 Token
 

@@ -4,7 +4,7 @@
 function cn(...inputs): string;
 ```
 
-Defined in: [rx-model/src/cn.ts:19](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/cn.ts#L19)
+Defined in: [rx-model/src/cn.ts:19](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/cn.ts#L19)
 
 拼接 CSS 类名（clsx 的薄封装）。
 

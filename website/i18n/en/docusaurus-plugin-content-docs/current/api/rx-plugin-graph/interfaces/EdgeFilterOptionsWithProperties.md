@@ -4,7 +4,7 @@ sidebar_label: 'EdgeFilterOptionsWithProperties⟨EdgeProperties⟩'
 
 # EdgeFilterOptionsWithProperties`<EdgeProperties>`
 
-Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph-repository.interface.ts#L52)
+Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph-repository.interface.ts#L52)
 
 边过滤条件（带属性）
 
@@ -30,7 +30,7 @@ Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:52](https://githu
 properties?: EdgeProperties;
 ```
 
-Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:60](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph-repository.interface.ts#L60)
+Defined in: [rx-plugin-graph/src/graph-repository.interface.ts:60](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph-repository.interface.ts#L60)
 
 边属性过滤（简单键值匹配）
 

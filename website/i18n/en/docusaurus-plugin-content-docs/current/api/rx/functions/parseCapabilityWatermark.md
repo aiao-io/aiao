@@ -4,7 +4,7 @@
 function parseCapabilityWatermark(name): AiaoRxCapabilityClaim | undefined;
 ```
 
-Defined in: [rx/src/system/capability-watermark.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/capability-watermark.ts#L90)
+Defined in: [rx/src/system/capability-watermark.ts:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/capability-watermark.ts#L90)
 
 从迁移行名里读回能力认领
 

@@ -21,6 +21,6 @@ const FIELD_FORMAT_KINDS: readonly (
 )[];
 ```
 
-Defined in: [rx/src/entity/metadata-validate.ts:112](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/metadata-validate.ts#L112)
+Defined in: [rx/src/entity/metadata-validate.ts:112](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/metadata-validate.ts#L112)
 
 format kind 全集，顺序即声明顺序。

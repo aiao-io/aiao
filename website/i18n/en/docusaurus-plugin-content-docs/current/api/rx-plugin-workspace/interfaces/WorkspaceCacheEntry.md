@@ -1,6 +1,6 @@
 # WorkspaceCacheEntry
 
-Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:150](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L150)
+Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:150](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L150)
 
 AiaoRxPluginWorkspace.list 返回的草稿深快照。
 
@@ -12,7 +12,7 @@ AiaoRxPluginWorkspace.list 返回的草稿深快照。
 cacheId: `${string}:${string}:${string}-${string}-${string}-${string}-${string}`;
 ```
 
-Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:152](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L152)
+Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:152](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L152)
 
 草稿的持久化主键。
 
@@ -24,7 +24,7 @@ Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:152](https://githu
 data: Record<string, unknown>;
 ```
 
-Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:160](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L160)
+Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:160](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L160)
 
 与插件内部状态无共享引用的草稿深快照。
 
@@ -36,7 +36,7 @@ Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:160](https://githu
 entity: string;
 ```
 
-Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:156](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L156)
+Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:156](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L156)
 
 实体名。
 
@@ -48,7 +48,7 @@ Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:156](https://githu
 id: `${string}-${string}-${string}-${string}-${string}`;
 ```
 
-Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:158](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L158)
+Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:158](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L158)
 
 实体 UUID。
 
@@ -60,6 +60,6 @@ Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:158](https://githu
 namespace: string;
 ```
 
-Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:154](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L154)
+Defined in: [rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts:154](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-workspace/src/AiaoRxPluginWorkspace.ts#L154)
 
 实体 namespace。

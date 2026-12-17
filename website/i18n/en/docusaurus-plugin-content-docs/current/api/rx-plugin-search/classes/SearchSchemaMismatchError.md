@@ -1,6 +1,6 @@
 # SearchSchemaMismatchError
 
-Defined in: [rx-plugin-search/src/types.ts:143](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L143)
+Defined in: [rx-plugin-search/src/types.ts:143](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L143)
 
 FTS5 迁移签名与当前 schema 冲突；启动即抛，阻止挂载。
 
@@ -22,7 +22,7 @@ new SearchSchemaMismatchError(
 ): SearchSchemaMismatchError;
 ```
 
-Defined in: [rx-plugin-search/src/types.ts:144](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L144)
+Defined in: [rx-plugin-search/src/types.ts:144](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L144)
 
 #### Parameters
 
@@ -48,7 +48,7 @@ Defined in: [rx-plugin-search/src/types.ts:144](https://github.com/aiao-io/rx/bl
 readonly actual: string;
 ```
 
-Defined in: [rx-plugin-search/src/types.ts:150](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L150)
+Defined in: [rx-plugin-search/src/types.ts:150](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L150)
 
 数据库中已存在的、与 expected 冲突的旧字段签名
 
@@ -74,7 +74,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly expected: string;
 ```
 
-Defined in: [rx-plugin-search/src/types.ts:148](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L148)
+Defined in: [rx-plugin-search/src/types.ts:148](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L148)
 
 期望的字段签名（当前代码 schema 推导出的、希望落库的签名）
 
@@ -128,7 +128,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly table: string;
 ```
 
-Defined in: [rx-plugin-search/src/types.ts:146](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L146)
+Defined in: [rx-plugin-search/src/types.ts:146](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L146)
 
 涉及表名
 

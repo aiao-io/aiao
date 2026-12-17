@@ -4,7 +4,7 @@
 function formatAsTsv(clipboard): string;
 ```
 
-Defined in: [rx-model/src/entity-table/vtable/table-clipboard.ts:227](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-clipboard.ts#L227)
+Defined in: [rx-model/src/entity-table/vtable/table-clipboard.ts:227](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-clipboard.ts#L227)
 
 将 ClipboardContent 序列化为 TSV 字符串
 

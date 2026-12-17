@@ -4,7 +4,7 @@
 const DEVTOOLS_ENTITY_ERROR_CODES: readonly ['ENTITY_NOT_FOUND', 'ENTITY_AMBIGUOUS', 'RX_NOT_READY', 'KEYRING_LOCKED'];
 ```
 
-Defined in: [rx-devtools/src/types.ts:333](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L333)
+Defined in: [rx-devtools/src/types.ts:333](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/types.ts#L333)
 
 `ENTITY_DATA` 的结构化错误码。
 

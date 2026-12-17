@@ -4,7 +4,7 @@
 type SyncStateResource = Readonly<SyncState>;
 ```
 
-Defined in: [rx-react/src/use-sync-state.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/use-sync-state.ts#L21)
+Defined in: [rx-react/src/use-sync-state.ts:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/use-sync-state.ts#L21)
 
 [useSyncState](/api/rx-react/functions/useSyncState.md) 在当前 render 返回的同步状态快照。
 

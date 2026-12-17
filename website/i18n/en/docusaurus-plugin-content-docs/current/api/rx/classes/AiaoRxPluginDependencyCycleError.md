@@ -1,6 +1,6 @@
 # AiaoRxPluginDependencyCycleError
 
-Defined in: [rx/src/AiaoRxError.ts:281](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L281)
+Defined in: [rx/src/AiaoRxError.ts:281](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L281)
 
 插件依赖成环 —— 在**安装规划阶段**抛出（US-015 AC#16）。
 
@@ -26,7 +26,7 @@ Defined in: [rx/src/AiaoRxError.ts:281](https://github.com/aiao-io/rx/blob/da799
 new AiaoRxPluginDependencyCycleError(cycle): AiaoRxPluginDependencyCycleError;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:284](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L284)
+Defined in: [rx/src/AiaoRxError.ts:284](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L284)
 
 #### Parameters
 
@@ -64,7 +64,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: "RX_PLUGIN_DEPENDENCY_CYCLE";
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:282](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L282)
+Defined in: [rx/src/AiaoRxError.ts:282](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L282)
 
 ---
 
@@ -74,7 +74,7 @@ Defined in: [rx/src/AiaoRxError.ts:282](https://github.com/aiao-io/rx/blob/da799
 readonly cycle: readonly string[];
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:286](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L286)
+Defined in: [rx/src/AiaoRxError.ts:286](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L286)
 
 环路径上的插件名，首尾为同一个插件（如 `['a', 'b', 'a']`）
 

@@ -14,7 +14,7 @@
 | ADMIN-US-003 #1～6 | 单测 / 静态检查 / 构建 / 浏览器 | [国际化本地验收](plans/client-i18n-verification.md)、[国际化浏览器测试](../packages/collaboration/e2e/app/i18n.spec.ts)                                                                                                           | 三端六项 AC 本地通过                                                  |
 | ADMIN-US-102 #1～3 | 文档 / 配置单测 / 真实浏览器    | [扩展指南](plans/custom-pages-navigation.md)、[Dashboard 场景](../packages/collaboration/e2e/app/dashboard.spec.ts)、[偏好场景](../packages/collaboration/e2e/app/admin-shell.spec.ts)                                            | 三端本地通过                                                          |
 
-详细命令与证据见 [孵化基线本地验收](plans/incubation-verification.md)。ADMIN-US-001 / ADMIN-US-002 的实现随 [PR #199](https://github.com/aiao-io/rx/pull/199) 合入。
+详细命令与证据见 [孵化基线本地验收](plans/incubation-verification.md)。ADMIN-US-001 / ADMIN-US-002 的实现随 [PR #199](https://github.com/aiao-io/aiao/pull/199) 合入。
 
 ## Dashboard 三端优化
 
@@ -65,11 +65,11 @@ ADMIN-US-264 的最终回归通过 3,015 项协作单测、15 项 PostgreSQL 集
 
 ## 首发部署预演
 
-2026-12-07，提交 `75824a38a` 在 CI 的自托管 Supabase 预演栈完成发布验收。干净栈上连续执行全部 27 个迁移，两次结构导出及目录快照一致。静态产物与命令入口发布、失败注入、OTP、RLS、监控、回滚及规模验证全部通过。[发布预演记录](https://github.com/aiao-io/rx/actions/runs/47767824560)。
+2026-12-07，提交 `75824a38a` 在 CI 的自托管 Supabase 预演栈完成发布验收。干净栈上连续执行全部 27 个迁移，两次结构导出及目录快照一致。静态产物与命令入口发布、失败注入、OTP、RLS、监控、回滚及规模验证全部通过。[发布预演记录](https://github.com/aiao-io/aiao/actions/runs/47767824560)。
 
-提交 `1c8a72f3d` 再次通过发布预演。迁移报告的 9 项检查全通过，CI 制品中的产品结构 SQL 与仓库基线逐字节一致，27 个迁移的文件名、顺序和 SHA-256 也一致。部署方可用 `migration-schema-check` 核对托管 staging 的两次结构导出。[CI 制品记录](https://github.com/aiao-io/rx/actions/runs/47780057158) · [基线与比对命令](../deploy/README.md#10-上线前在真实环境要做的事)
+提交 `1c8a72f3d` 再次通过发布预演。迁移报告的 9 项检查全通过，CI 制品中的产品结构 SQL 与仓库基线逐字节一致，27 个迁移的文件名、顺序和 SHA-256 也一致。部署方可用 `migration-schema-check` 核对托管 staging 的两次结构导出。[CI 制品记录](https://github.com/aiao-io/aiao/actions/runs/47780057158) · [基线与比对命令](../deploy/README.md#10-上线前在真实环境要做的事)
 
-2026-12-12，提交 `6d0adf143` 在 CI 的全新环境再次通过发布验收（迁移核对、发布与失败注入、密钥检查、OTP、RLS、保留期、监控、回滚与规模九步全过）。迁移核对的 10 项检查全通过，新增的 `readOnlyGuardOnEveryProjection` 核对 15 个 `admin_*` 投影各有一个生效的拒写触发器（ADMIN-US-279）。基线换成这次的产品结构，30 个迁移的文件名、顺序与 SHA-256 与仓库一致。[CI 发布验收](https://github.com/aiao-io/rx/actions/runs/48925096433) · [结构基线](../deploy/evidence/local-preview-2026-12-12/ac1-product-schema.sql)
+2026-12-12，提交 `6d0adf143` 在 CI 的全新环境再次通过发布验收（迁移核对、发布与失败注入、密钥检查、OTP、RLS、保留期、监控、回滚与规模九步全过）。迁移核对的 10 项检查全通过，新增的 `readOnlyGuardOnEveryProjection` 核对 15 个 `admin_*` 投影各有一个生效的拒写触发器（ADMIN-US-279）。基线换成这次的产品结构，30 个迁移的文件名、顺序与 SHA-256 与仓库一致。[CI 发布验收](https://github.com/aiao-io/aiao/actions/runs/48925096433) · [结构基线](../deploy/evidence/local-preview-2026-12-12/ac1-product-schema.sql)
 
 ## 尚未证明
 
@@ -88,7 +88,7 @@ ADMIN-US-264 的最终回归通过 3,015 项协作单测、15 项 PostgreSQL 集
 | ADMIN-US-284 #1～#6、#9、#14、#15、#17～#19、#21～#23；ADMIN-US-287 #2、#3、#5、#6、#12、#14、#15 | 服务端集成用例                     | [orders.integration.spec.ts](../packages/collaboration/src/server/orders.integration.spec.ts)                                                                                                                                           | 通过；界面与订单库一半见表后的全栈 e2e                                             |
 | ADMIN-US-285 #2、#7、#8、#10、#11、#17、#18；ADMIN-US-286 #1～#3、#5～#14、#16、#17、#20、#23     | 服务端集成用例                     | [storefront.integration.spec.ts](../packages/collaboration/src/server/storefront.integration.spec.ts)                                                                                                                                   | 通过，含安全评审的五条回归；用户端一半见表后的全栈 e2e                             |
 
-经网关、Realtime、页面与流水线的一半：部署验收在 `8458ed322` 上的运行 [49111420981](https://github.com/aiao-io/rx/actions/runs/49111420981) 九步全部成功（干净预演栈上的安装与安装集核对、发布与失败注入、密钥检查、OTP、RLS、保留期、监控、回滚与规模），含 `/shop/` 下的用户端，结构基线换成这次的导出（`deploy/evidence/local-preview-2026-12-13/`）。全栈 e2e 在 `3df7946f8` 上的 PR CI 运行 [49127494951](https://github.com/aiao-io/rx/actions/runs/49127494951) 全部分片通过：管理端 `react`、`angular`、`vue` 与各自的 `-en`，用户端 `storefront` 与 `storefront-en`，全流程 `fullflow-react`、`fullflow-angular`、`fullflow-vue`，以及三端比对；每一片跑完都执行安装集核对。`8458ed322` 之后的提交只改文档、CI 分片与 bom 的 spec-typecheck 配置，产品代码没有变。八条故事都已标 Done。
+经网关、Realtime、页面与流水线的一半：部署验收在 `8458ed322` 上的运行 [49111420981](https://github.com/aiao-io/aiao/actions/runs/49111420981) 九步全部成功（干净预演栈上的安装与安装集核对、发布与失败注入、密钥检查、OTP、RLS、保留期、监控、回滚与规模），含 `/shop/` 下的用户端，结构基线换成这次的导出（`deploy/evidence/local-preview-2026-12-13/`）。全栈 e2e 在 `3df7946f8` 上的 PR CI 运行 [49127494951](https://github.com/aiao-io/aiao/actions/runs/49127494951) 全部分片通过：管理端 `react`、`angular`、`vue` 与各自的 `-en`，用户端 `storefront` 与 `storefront-en`，全流程 `fullflow-react`、`fullflow-angular`、`fullflow-vue`，以及三端比对；每一片跑完都执行安装集核对。`8458ed322` 之后的提交只改文档、CI 分片与 bom 的 spec-typecheck 配置，产品代码没有变。八条故事都已标 Done。
 
 逐条 AC 的证据以各故事的验收证据为准。
 

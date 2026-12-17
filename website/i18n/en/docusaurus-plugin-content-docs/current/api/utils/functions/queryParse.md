@@ -4,7 +4,7 @@
 function queryParse(query): Record<string, QueryValue>;
 ```
 
-Defined in: [utils/src/string/queryParse.ts:12](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/queryParse.ts#L12)
+Defined in: [utils/src/string/queryParse.ts:12](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/queryParse.ts#L12)
 
 解析查询字符串，重复键聚合为字符串数组
 

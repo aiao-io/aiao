@@ -4,7 +4,7 @@
 function createRestHandlers(options?): HttpHandlers;
 ```
 
-Defined in: [rx-adapter-http/src/rest.ts:395](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/rest.ts#L395)
+Defined in: [rx-adapter-http/src/rest.ts:395](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/rest.ts#L395)
 
 用 REST 资源 URL 模板产出一整套 [HttpHandlers](/api/rx-adapter-http/interfaces/HttpHandlers.md)（US-212 AC#27）。
 

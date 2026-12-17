@@ -1,6 +1,6 @@
 # FindByIdsHandler
 
-Defined in: [rx-adapter-http/src/http.interface.ts:137](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L137)
+Defined in: [rx-adapter-http/src/http.interface.ts:137](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L137)
 
 `findByIds` 的协议 mapping。
 
@@ -17,7 +17,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:137](https://github.com/aiao-
 parse(body, ctx): unknown[];
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:141](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L141)
+Defined in: [rx-adapter-http/src/http.interface.ts:141](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L141)
 
 解析已 JSON 解码的响应体
 
@@ -40,7 +40,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:141](https://github.com/aiao-
 request(ctx): HttpRequestSpec;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:139](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L139)
+Defined in: [rx-adapter-http/src/http.interface.ts:139](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L139)
 
 产出本块请求描述。纯函数，不碰网络
 

@@ -8,7 +8,7 @@ sidebar_label: 'AiaoRxInput⟨T⟩'
 type AiaoRxInput<T> = AiaoRxSource<T> | Ref<T | undefined> | undefined;
 ```
 
-Defined in: [rx-vue/src/rx-vue.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/rx-vue.ts#L33)
+Defined in: [rx-vue/src/rx-vue.ts:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/rx-vue.ts#L33)
 
 `provideAiaoRx` 接受的数据库形态（Vue 超集）。
 

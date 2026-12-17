@@ -4,7 +4,7 @@ sidebar_label: 'UpdateDataCache⟨T⟩'
 
 # UpdateDataCache`<T>`
 
-Defined in: [rx/src/query/merge-update.utils.ts:123](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/query/merge-update.utils.ts#L123)
+Defined in: [rx/src/query/merge-update.utils.ts:123](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/query/merge-update.utils.ts#L123)
 
 更新数据的缓存管理器
 用于缓存序列化后的实体数据,避免重复序列化
@@ -28,7 +28,7 @@ Defined in: [rx/src/query/merge-update.utils.ts:123](https://github.com/aiao-io/
 new UpdateDataCache<T>(data, serialize): UpdateDataCache<T>;
 ```
 
-Defined in: [rx/src/query/merge-update.utils.ts:128](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/query/merge-update.utils.ts#L128)
+Defined in: [rx/src/query/merge-update.utils.ts:128](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/query/merge-update.utils.ts#L128)
 
 #### Parameters
 
@@ -51,7 +51,7 @@ getData(id):
   | undefined;
 ```
 
-Defined in: [rx/src/query/merge-update.utils.ts:183](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/query/merge-update.utils.ts#L183)
+Defined in: [rx/src/query/merge-update.utils.ts:183](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/query/merge-update.utils.ts#L183)
 
 获取原始更新数据
 
@@ -74,7 +74,7 @@ Defined in: [rx/src/query/merge-update.utils.ts:183](https://github.com/aiao-io/
 getSerializedBefore(id): InstanceType<T> | undefined;
 ```
 
-Defined in: [rx/src/query/merge-update.utils.ts:169](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/query/merge-update.utils.ts#L169)
+Defined in: [rx/src/query/merge-update.utils.ts:169](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/query/merge-update.utils.ts#L169)
 
 获取序列化后的更新前数据
 
@@ -105,7 +105,7 @@ where 判定错误。这里以更新后实体为底叠加本批合并后的 inve
 getSerializedUpdate(id): InstanceType<T> | undefined;
 ```
 
-Defined in: [rx/src/query/merge-update.utils.ts:142](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/query/merge-update.utils.ts#L142)
+Defined in: [rx/src/query/merge-update.utils.ts:142](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/query/merge-update.utils.ts#L142)
 
 获取序列化后的更新数据
 

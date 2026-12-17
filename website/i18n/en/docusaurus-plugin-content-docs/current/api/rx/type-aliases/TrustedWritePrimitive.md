@@ -5,7 +5,7 @@ type TrustedWritePrimitive =
   'adapter.switchBranch' | 'adapter.mergeChanges' | 'executor.mergeChanges' | 'adapter.transaction';
 ```
 
-Defined in: [rx/src/trusted-write/trusted-write-intent.ts:125](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-intent.ts#L125)
+Defined in: [rx/src/trusted-write/trusted-write-intent.ts:125](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/trusted-write/trusted-write-intent.ts#L125)
 
 受信调用点实际调用的写原语
 

@@ -1,6 +1,6 @@
 # FindByIdsContext
 
-Defined in: [rx-adapter-http/src/http.interface.ts:124](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L124)
+Defined in: [rx-adapter-http/src/http.interface.ts:124](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L124)
 
 单块 `findByIds` 请求的上下文。
 
@@ -12,7 +12,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:124](https://github.com/aiao-
 entityName: string;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:125](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L125)
+Defined in: [rx-adapter-http/src/http.interface.ts:125](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L125)
 
 ---
 
@@ -22,6 +22,6 @@ Defined in: [rx-adapter-http/src/http.interface.ts:125](https://github.com/aiao-
 ids: string[];
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:127](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L127)
+Defined in: [rx-adapter-http/src/http.interface.ts:127](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L127)
 
 长度 ≤ `idChunkSize`

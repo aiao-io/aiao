@@ -1,6 +1,6 @@
 # EntityDetailDialogData
 
-Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:59](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L59)
+Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:59](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L59)
 
 CDK Dialog 传入的数据结构
 
@@ -12,7 +12,7 @@ CDK Dialog 传入的数据结构
 creationChain?: string[];
 ```
 
-Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L76)
+Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L76)
 
 创建链路中的实体类型（namespace:name），用于阻断循环创建
 
@@ -24,7 +24,7 @@ Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:76](https://git
 delegateSave?: boolean;
 ```
 
-Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:74](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L74)
+Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:74](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L74)
 
 委托保存：不创建草稿实体，仅 emit formSubmitted 让调用方处理
 
@@ -36,7 +36,7 @@ Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:74](https://git
 editChain?: string[];
 ```
 
-Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:67](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L67)
+Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:67](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L67)
 
 已打开详情对话框的记录 id 栈（含当前记录），关系 tab 列表据此阻断无限套娃
 
@@ -48,7 +48,7 @@ Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:67](https://git
 entityId?: string;
 ```
 
-Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L65)
+Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L65)
 
 编辑模式：按 id 从 Repository 加载实体实例；缺省时表单数据为纯透传
 
@@ -60,7 +60,7 @@ Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:65](https://git
 fixedFormData?: EntityFormData;
 ```
 
-Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:72](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L72)
+Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:72](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L72)
 
 预填充的外键数据（不可编辑），用于级联新增场景
 
@@ -72,7 +72,7 @@ Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:72](https://git
 formData: EntityFormData;
 ```
 
-Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:62](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L62)
+Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:62](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L62)
 
 ---
 
@@ -82,7 +82,7 @@ Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:62](https://git
 formFields: FormFieldConfig[];
 ```
 
-Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L61)
+Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L61)
 
 ---
 
@@ -92,7 +92,7 @@ Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:61](https://git
 formMode: FormMode;
 ```
 
-Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:63](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L63)
+Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:63](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L63)
 
 ---
 
@@ -102,7 +102,7 @@ Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:63](https://git
 metadata: EntityMetadata;
 ```
 
-Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:60](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L60)
+Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:60](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L60)
 
 ---
 
@@ -112,7 +112,7 @@ Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:60](https://git
 relatedEntityProvider?: RelatedEntityProvider;
 ```
 
-Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:68](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L68)
+Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:68](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L68)
 
 ---
 
@@ -122,6 +122,6 @@ Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:68](https://git
 relationFieldAction?: TemplateRef<RelationFieldActionContext>;
 ```
 
-Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:70](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L70)
+Defined in: [rx-model-angular/src/entity-detail/entity-detail.ts:70](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/entity-detail/entity-detail.ts#L70)
 
 渲染可编辑关联字段的扩展操作。

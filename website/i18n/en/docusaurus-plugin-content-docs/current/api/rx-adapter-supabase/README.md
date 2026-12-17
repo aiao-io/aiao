@@ -66,7 +66,7 @@ pnpm add @aiao/rx-adapter-wa-sqlite
 
 导出里的 `SupabaseNetworkError` 已 `@deprecated`，从未被抛出过，也不可用于表示离线。
 
-这是相对早期版本的破坏性变更，迁移步骤见[《Supabase 传输失败错误类型迁移》](https://github.com/aiao-io/rx/blob/main/website/docs/migration/supabase-network-errors.md)。
+这是相对早期版本的破坏性变更，迁移步骤见[《Supabase 传输失败错误类型迁移》](https://github.com/aiao-io/aiao/blob/main/website/docs/migration/supabase-network-errors.md)。
 
 ## 快速开始
 
@@ -162,7 +162,7 @@ const adapter = new AiaoRxAdapterSupabase(rx, {
 
 ## 数据库 Schema
 
-适配器依赖两张系统表（**snake_case 表名，camelCase 列名加引号**），完整脚本见 [docker/sql/](https://github.com/aiao-io/rx/tree/main/docker/sql)。
+适配器依赖两张系统表（**snake_case 表名，camelCase 列名加引号**），完整脚本见 [docker/sql/](https://github.com/aiao-io/aiao/tree/main/docker/sql)。
 
 ### `rx_change`（变更记录）
 
@@ -347,7 +347,7 @@ class SupabaseTreeRepository<T> extends SupabaseRepository<T> {
 | `42501`  | `denied` | 行仍存在，但调用方的行级权限不允许修改       |
 | `RX001`  | `gone`   | 行已不存在（被删除），不会插入残缺行把它复活 |
 
-错误码口径见 [US-220 sqlstate-registry](https://github.com/aiao-io/rx/blob/8cc005bb2dda3de51ab0eabb0cdea7e833395c35/specs/006-us220-update-push-semantics/contracts/sqlstate-registry.md)。从旧版本升级须先执行新版 SQL 再升级客户端，见 [迁移说明](https://rx.aiao.io/docs/migration/supabase-update-push)。
+错误码口径见 [US-220 sqlstate-registry](https://github.com/aiao-io/aiao/blob/8cc005bb2dda3de51ab0eabb0cdea7e833395c35/specs/006-us220-update-push-semantics/contracts/sqlstate-registry.md)。从旧版本升级须先执行新版 SQL 再升级客户端，见 [迁移说明](https://rx.aiao.io/docs/migration/supabase-update-push)。
 
 ### 级联删除
 
@@ -385,7 +385,7 @@ pnpm  nx test rx-adapter-supabase --coverage
 pnpm  nx run rx-adapter-supabase:test-env-down
 ```
 
-`test-env` 按本 checkout 的绝对路径派生专属的 compose project 名和五个容器名（`docker/supabase-ci-identity.sh`），Kong 端口交给 docker 动态分配后落盘；`test` 目标据此拼 `VITE_SUPABASE_URL`，`VITE_SUPABASE_KEY` 仍取自 `docker/docker-compose.ci.yml`。这样多个 checkout 在同一台机器上并行跑 `test-env` 不会互相撞容器名/端口（RV-036）。容器与初始化脚本见 [docker/](https://github.com/aiao-io/rx/tree/main/docker)。
+`test-env` 按本 checkout 的绝对路径派生专属的 compose project 名和五个容器名（`docker/supabase-ci-identity.sh`），Kong 端口交给 docker 动态分配后落盘；`test` 目标据此拼 `VITE_SUPABASE_URL`，`VITE_SUPABASE_KEY` 仍取自 `docker/docker-compose.ci.yml`。这样多个 checkout 在同一台机器上并行跑 `test-env` 不会互相撞容器名/端口（RV-036）。容器与初始化脚本见 [docker/](https://github.com/aiao-io/aiao/tree/main/docker)。
 
 > CI（`.github/actions/supabase/action.yml`）走另一条路径：不设这些环境变量，`docker-compose.ci.yml` 的 `${VAR:-字面量}` 默认值原样生效，固定用 `supabase-db`/`supabase-kong`/`54331` 等字面量，和这里的按 checkout 隔离互不影响。
 

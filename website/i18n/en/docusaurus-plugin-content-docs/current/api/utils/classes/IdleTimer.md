@@ -1,6 +1,6 @@
 # IdleTimer
 
-Defined in: [utils/src/@browser/IdleTimer.ts:51](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L51)
+Defined in: [utils/src/@browser/IdleTimer.ts:51](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L51)
 
 浏览器空闲检测。
 
@@ -28,7 +28,7 @@ timer.destroy();
 new IdleTimer(options?): IdleTimer;
 ```
 
-Defined in: [utils/src/@browser/IdleTimer.ts:71](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L71)
+Defined in: [utils/src/@browser/IdleTimer.ts:71](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L71)
 
 #### Parameters
 
@@ -52,7 +52,7 @@ Defined in: [utils/src/@browser/IdleTimer.ts:71](https://github.com/aiao-io/rx/b
 idle$: Observable<boolean>;
 ```
 
-Defined in: [utils/src/@browser/IdleTimer.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L65)
+Defined in: [utils/src/@browser/IdleTimer.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L65)
 
 空闲状态流。
 
@@ -67,7 +67,7 @@ Defined in: [utils/src/@browser/IdleTimer.ts:65](https://github.com/aiao-io/rx/b
 destroy(): void;
 ```
 
-Defined in: [utils/src/@browser/IdleTimer.ts:118](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L118)
+Defined in: [utils/src/@browser/IdleTimer.ts:118](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L118)
 
 释放全部资源：摘监听、清计时器、complete [IdleTimer.idle$](#idle)。
 
@@ -86,7 +86,7 @@ Defined in: [utils/src/@browser/IdleTimer.ts:118](https://github.com/aiao-io/rx/
 start(): void;
 ```
 
-Defined in: [utils/src/@browser/IdleTimer.ts:89](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L89)
+Defined in: [utils/src/@browser/IdleTimer.ts:89](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L89)
 
 开始检测：绑定事件监听并立即把状态置为「不空闲」、重新起算 `timeout`。
 
@@ -108,7 +108,7 @@ Defined in: [utils/src/@browser/IdleTimer.ts:89](https://github.com/aiao-io/rx/b
 stop(): void;
 ```
 
-Defined in: [utils/src/@browser/IdleTimer.ts:106](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L106)
+Defined in: [utils/src/@browser/IdleTimer.ts:106](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/IdleTimer.ts#L106)
 
 暂停检测：摘掉事件监听并清掉计时器。
 

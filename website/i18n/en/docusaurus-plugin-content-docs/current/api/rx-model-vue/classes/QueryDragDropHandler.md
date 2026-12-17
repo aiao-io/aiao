@@ -1,6 +1,6 @@
 # QueryDragDropHandler
 
-Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/query-group/query-drag-drop.ts#L35)
+Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:35](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/query-group/query-drag-drop.ts#L35)
 
 拖拽状态机：记录被拖项、目标项与放置模式，`drop` 时调用移动函数并复位。
 
@@ -12,7 +12,7 @@ Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:35](h
 new QueryDragDropHandler(moveItemFn): QueryDragDropHandler;
 ```
 
-Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/query-group/query-drag-drop.ts#L44)
+Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/query-group/query-drag-drop.ts#L44)
 
 #### Parameters
 
@@ -32,7 +32,7 @@ Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:44](h
 readonly state: Ref<QueryDragDropState>;
 ```
 
-Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/query-group/query-drag-drop.ts#L37)
+Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/query-group/query-drag-drop.ts#L37)
 
 当前拖拽状态（响应式）
 
@@ -48,7 +48,7 @@ drop(
 ): void;
 ```
 
-Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:71](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/query-group/query-drag-drop.ts#L71)
+Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:71](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/query-group/query-drag-drop.ts#L71)
 
 放置：调用移动函数（服务层拒绝如循环嵌套时静默忽略）并复位
 
@@ -72,7 +72,7 @@ Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:71](h
 end(): void;
 ```
 
-Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/query-group/query-drag-drop.ts#L81)
+Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/query-group/query-drag-drop.ts#L81)
 
 拖拽结束（未放置）：复位
 
@@ -88,7 +88,7 @@ Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:81](h
 leave(): void;
 ```
 
-Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/query-group/query-drag-drop.ts#L65)
+Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/query-group/query-drag-drop.ts#L65)
 
 离开目标：清掉目标但保留被拖项
 
@@ -109,7 +109,7 @@ over(
 ): void;
 ```
 
-Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/query-group/query-drag-drop.ts#L58)
+Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/query-group/query-drag-drop.ts#L58)
 
 拖拽经过目标：记录目标与放置模式；更深层的目标优先
 
@@ -134,7 +134,7 @@ Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:58](h
 start(itemId, draggedItemHeight?): void;
 ```
 
-Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/query-group/query-drag-drop.ts#L47)
+Defined in: [rx-model-vue/src/query-builder/query-group/query-drag-drop.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/query-group/query-drag-drop.ts#L47)
 
 开始拖拽：记录被拖项
 

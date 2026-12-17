@@ -4,7 +4,7 @@
 function create_tables_sql<T>(adapter, tableSet, EntityTypes, branchId, entities?): Promise<string>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/table/create\_tables\_sql.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/table/create_tables_sql.ts#L26)
+Defined in: [rx-adapter-sqlite-core/src/table/create\_tables\_sql.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/table/create_tables_sql.ts#L26)
 
 生成多张创建表的 SQL
 

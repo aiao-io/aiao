@@ -4,7 +4,7 @@
 function useAdminShell(): AdminShell<Component>;
 ```
 
-Defined in: [rx-admin-vue/src/context.ts:12](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-vue/src/context.ts#L12)
+Defined in: [rx-admin-vue/src/context.ts:12](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-vue/src/context.ts#L12)
 
 读取最近的外壳。
 

@@ -1,6 +1,6 @@
 # WorkingTreeCapturePort
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:320](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L320)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:320](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L320)
 
 捕获所需的持久化操作
 
@@ -21,7 +21,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:320](https:/
 bumpWorkingTreeRevision(entryCountDelta): Promise<number>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:354](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L354)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:354](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L354)
 
 递增 `workingTreeRevision`，并把 `entryCount` 加上增量
 
@@ -45,7 +45,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:354](https:/
 persistEntry(row, entryCountDelta): Promise<void>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:346](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L346)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:346](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L346)
 
 落盘折叠结果
 
@@ -68,7 +68,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:346](https:/
 readActiveBranchToken(): Promise<ActiveBranchToken>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:330](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L330)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:330](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L330)
 
 读取库里当前持久化的 active 分支 token
 
@@ -91,7 +91,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:330](https:/
 readEntry(key): Promise<WorkingTreeEntryRow | undefined>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:338](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L338)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:338](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L338)
 
 读取该实体已有的未提交单元
 

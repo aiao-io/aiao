@@ -4,7 +4,7 @@
 function makeAiaoRxProvider<T>(): AiaoRxProviderSet<T>;
 ```
 
-Defined in: [rx-react/src/rx-react.tsx:323](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/rx-react.tsx#L323)
+Defined in: [rx-react/src/rx-react.tsx:323](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/rx-react.tsx#L323)
 
 创建隔离的 AiaoRx React context 与访问 hook。
 

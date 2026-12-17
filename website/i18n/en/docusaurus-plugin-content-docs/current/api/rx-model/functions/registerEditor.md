@@ -4,7 +4,7 @@
 function registerEditor(name, editor): void;
 ```
 
-Defined in: [rx-model/src/entity-table/vtable/table-factory.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-factory.ts#L58)
+Defined in: [rx-model/src/entity-table/vtable/table-factory.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-factory.ts#L58)
 
 注册自定义编辑器
 

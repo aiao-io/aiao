@@ -216,6 +216,6 @@ A/B/C 的代码交付事实不作为新场景的准入豁免；现有授权只�
 
 ## References
 
-- [PR #122](https://github.com/aiao-io/rx/pull/122)（squash `b109ba33`）— 交付
+- [PR #122](https://github.com/aiao-io/aiao/pull/122)（squash `b109ba33`）— 交付
 - [GitHub Desktop 3.6: Worktrees and deeper Copilot integration](https://github.blog/changelog/2026-06-26-github-desktop-3-6-worktrees-and-deeper-copilot-integration/)
 - [Managing worktrees in GitHub Desktop](https://docs.github.com/en/desktop/making-changes-in-a-branch/managing-worktrees-in-github-desktop)

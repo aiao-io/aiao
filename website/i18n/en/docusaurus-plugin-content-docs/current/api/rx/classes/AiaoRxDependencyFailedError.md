@@ -1,6 +1,6 @@
 # AiaoRxDependencyFailedError
 
-Defined in: [rx/src/sync-contract/cascade-contract.ts:128](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/cascade-contract.ts#L128)
+Defined in: [rx/src/sync-contract/cascade-contract.ts:128](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/cascade-contract.ts#L128)
 
 依赖仓库同步失败，导致本仓库整个没有被同步
 
@@ -38,7 +38,7 @@ new AiaoRxDependencyFailedError(
 ): AiaoRxDependencyFailedError;
 ```
 
-Defined in: [rx/src/sync-contract/cascade-contract.ts:129](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/cascade-contract.ts#L129)
+Defined in: [rx/src/sync-contract/cascade-contract.ts:129](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/cascade-contract.ts#L129)
 
 #### Parameters
 
@@ -64,7 +64,7 @@ Defined in: [rx/src/sync-contract/cascade-contract.ts:129](https://github.com/ai
 readonly cause: Error;
 ```
 
-Defined in: [rx/src/sync-contract/cascade-contract.ts:135](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/cascade-contract.ts#L135)
+Defined in: [rx/src/sync-contract/cascade-contract.ts:135](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/cascade-contract.ts#L135)
 
 依赖仓库失败的根因
 
@@ -80,7 +80,7 @@ Defined in: [rx/src/sync-contract/cascade-contract.ts:135](https://github.com/ai
 readonly dependency: RepositoryIdentifier;
 ```
 
-Defined in: [rx/src/sync-contract/cascade-contract.ts:133](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/cascade-contract.ts#L133)
+Defined in: [rx/src/sync-contract/cascade-contract.ts:133](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/cascade-contract.ts#L133)
 
 直接导致阻断的依赖仓库
 
@@ -120,7 +120,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly repository: RepositoryIdentifier;
 ```
 
-Defined in: [rx/src/sync-contract/cascade-contract.ts:131](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/cascade-contract.ts#L131)
+Defined in: [rx/src/sync-contract/cascade-contract.ts:131](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/cascade-contract.ts#L131)
 
 因依赖失败而没有被同步的仓库
 

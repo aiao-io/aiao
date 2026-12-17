@@ -6,7 +6,7 @@
 
 ## 为什么必须改
 
-离线降级由 core 的 [`isNetworkError`](https://github.com/aiao-io/rx/blob/main/packages/rx/src/repository/network-error.ts) 把门，而它的**默认方向是「不是网络错误」**：认不出的一律判 `false`，原样上抛。
+离线降级由 core 的 [`isNetworkError`](https://github.com/aiao-io/aiao/blob/main/packages/rx/src/repository/network-error.ts) 把门，而它的**默认方向是「不是网络错误」**：认不出的一律判 `false`，原样上抛。
 
 `SupabaseDataError` 五条判据一条不中——不是 `NetworkOfflineError` 实例、没有数字 `status`、`code` 是 `'DATA_ERROR'`、`name` 不在 `NETWORK_ERROR_NAMES` 内、不是 `TypeError`。于是「配置了 QueryCache，断网时读缓存」这条承诺在 supabase 上恒不成立，且**不报错、不告警**，看起来只是查询失败了。
 

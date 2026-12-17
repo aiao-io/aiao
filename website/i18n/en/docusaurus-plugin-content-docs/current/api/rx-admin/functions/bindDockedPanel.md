@@ -4,7 +4,7 @@
 function bindDockedPanel(panel, options): () => void;
 ```
 
-Defined in: [rx-admin/src/layout/docked-panel.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/layout/docked-panel.ts#L26)
+Defined in: [rx-admin/src/layout/docked-panel.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/layout/docked-panel.ts#L26)
 
 停靠面板的焦点与键盘：打开时把焦点移进面板，关闭时还给打开前聚焦的元素；焦点在面板里按 Esc 关闭。
 

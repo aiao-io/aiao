@@ -1,6 +1,6 @@
 # AiaoRxAdapterElectron
 
-Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L30)
+Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:30](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L30)
 
 把 AiaoRx 接到 Electron 应用私有目录里的真实 SQLite 文件上。
 
@@ -25,7 +25,7 @@ Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:30](https://github
 new AiaoRxAdapterElectron(rx, options?): AiaoRxAdapterElectron;
 ```
 
-Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L46)
+Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L46)
 
 #### Parameters
 
@@ -75,7 +75,7 @@ SharedWorker 里只有一个客户端，每个标签页的适配器都连着它�
 readonly name: string = ADAPTER_NAME;
 ```
 
-Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L34)
+Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L34)
 
 适配器名，与 `AiaoRx.adapter()` 登记时用的键同值；错误消息与 `getAdapter()` 都按它认人
 
@@ -91,7 +91,7 @@ Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:34](https://github
 readonly options: DesktopOptions = {};
 ```
 
-Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L48)
+Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L48)
 
 传输层与逻辑数据库名
 
@@ -147,7 +147,7 @@ Defined in: packages/rx/dist/rx-adapter.d.ts:349
 get databaseName(): string;
 ```
 
-Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L37)
+Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L37)
 
 解析出的逻辑数据库名，与 host 侧的物理文件一一对应。
 
@@ -439,7 +439,7 @@ console.log(result.sha256);
 protected backupStorage(): SqliteBackupStorage;
 ```
 
-Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:101](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L101)
+Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:101](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L101)
 
 桌面库是应用数据目录里的一个库文件，备份与恢复都按它支持。
 
@@ -534,7 +534,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/AiaoRxAdapterSqliteBase.d.ts:29
 canDropStorage(): boolean;
 ```
 
-Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:62](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L62)
+Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:62](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L62)
 
 `dropStorage()` 删不删得掉本库（只读检出位建快照库之前问一次，US-313）。
 
@@ -693,7 +693,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/AiaoRxAdapterSqliteBase.d.ts:15
 protected createClient(): Promise<DesktopSqliteClient>;
 ```
 
-Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:84](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L84)
+Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:84](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L84)
 
 创建或获取 SQLite 客户端。
 具体 adapter 用各自后端的逻辑实现此方法。
@@ -714,7 +714,7 @@ Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:84](https://github
 protected createRestoreTargetClient(): Promise<SqliteClientLike>;
 ```
 
-Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:123](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L123)
+Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:123](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L123)
 
 别的窗口、别的进程可能开着同一个库文件，Web Lock 挡不住它们：恢复与清理前先让这条连接独占库文件。
 
@@ -910,7 +910,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/AiaoRxAdapterSqliteBase.d.ts:16
 dropStorage(): Promise<void>;
 ```
 
-Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L76)
+Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L76)
 
 删掉本库在 host 上的库文件及其日志旁文件（只读检出位回收快照库，US-313）。
 
@@ -1972,7 +1972,7 @@ Defined in: packages/rx/dist/rx-adapter.d.ts:431
 protected shadowTablesWritable(): boolean;
 ```
 
-Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:114](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L114)
+Defined in: [rx-adapter-electron/src/AiaoRxAdapterElectron.ts:114](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-electron/src/AiaoRxAdapterElectron.ts#L114)
 
 Electron host 以 defensive 模式运行 SQLite，改不了影子表。
 

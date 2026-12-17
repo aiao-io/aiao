@@ -13,7 +13,7 @@ type AiaoRxReplayErrorCode =
   | 'not_installed';
 ```
 
-Defined in: [rx-plugin-replay/src/errors.ts:14](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/errors.ts#L14)
+Defined in: [rx-plugin-replay/src/errors.ts:14](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/errors.ts#L14)
 
 [AiaoRxReplayError](/api/rx-plugin-replay/classes/AiaoRxReplayError.md) 的可判别原因。
 

@@ -1,6 +1,6 @@
 # ~~Class: IconListEditor~~
 
-Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L28)
+Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:28](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L28)
 
 支持图标 + 文字的单选列表编辑器
 
@@ -24,7 +24,7 @@ Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:28](https://g
 new IconListEditor(config): IconListEditor;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L48)
+Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L48)
 
 创建图标列表编辑器
 
@@ -51,7 +51,7 @@ Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:48](https://g
 protected container: HTMLElement | null = null;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:102](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L102)
+Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:102](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L102)
 
 #### Inherited from
 
@@ -65,7 +65,7 @@ Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:102](htt
 protected editCol: number = 0;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:104](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L104)
+Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:104](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L104)
 
 #### Inherited from
 
@@ -79,7 +79,7 @@ Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:104](htt
 readonly editorType: "icon-list" = 'icon-list';
 ```
 
-Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:41](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L41)
+Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:41](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L41)
 
 VTable 编辑器类型标识（注册到 VTable 的编辑器名）
 
@@ -95,7 +95,7 @@ VTable 编辑器类型标识（注册到 VTable 的编辑器名）
 protected editRow: number = 0;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:105](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L105)
+Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:105](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L105)
 
 #### Inherited from
 
@@ -109,7 +109,7 @@ Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:105](htt
 protected readonly messages: ModelEditorI18n;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L100)
+Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L100)
 
 #### Inherited from
 
@@ -127,7 +127,7 @@ protected table:
   | null = null;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:103](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L103)
+Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:103](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L103)
 
 #### Inherited from
 
@@ -143,7 +143,7 @@ Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:103](htt
 get protected focusedIndex(): number;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:110](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L110)
+Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:110](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L110)
 
 ##### Returns
 
@@ -163,7 +163,7 @@ Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:110](htt
 get protected initialFocusIndex(): number;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L32)
+Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L32)
 
 ##### Returns
 
@@ -183,7 +183,7 @@ Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:32](https://g
 get protected itemCount(): number;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L36)
+Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L36)
 
 ##### Returns
 
@@ -201,7 +201,7 @@ Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:36](https://g
 adjustPosition(rect): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:212](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L212)
+Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:212](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L212)
 
 根据新的单元格矩形重新定位浮层面板
 
@@ -227,7 +227,7 @@ Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:212](htt
 protected buildRows(panel): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:77](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L77)
+Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:77](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L77)
 
 #### Parameters
 
@@ -251,7 +251,7 @@ Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:77](https://g
 protected close(): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:235](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L235)
+Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:235](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L235)
 
 #### Returns
 
@@ -269,7 +269,7 @@ Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:235](htt
 getValue(): string;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:68](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L68)
+Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:68](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L68)
 
 返回当前选中的条目值
 
@@ -289,7 +289,7 @@ Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:68](https://g
 isEditorElement(target): boolean;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:207](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L207)
+Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:207](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L207)
 
 判断目标元素是否属于浮层面板
 
@@ -315,7 +315,7 @@ Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:207](htt
 protected onDeleteKey(): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:72](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L72)
+Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:72](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L72)
 
 #### Returns
 
@@ -333,7 +333,7 @@ Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:72](https://g
 onEnd(): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:192](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L192)
+Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:192](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L192)
 
 关闭浮层：移除面板并注销全局鼠标/键盘监听
 
@@ -353,7 +353,7 @@ Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:192](htt
 protected onFocusChange(idx, prev): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:121](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L121)
+Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:121](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L121)
 
 #### Parameters
 
@@ -378,7 +378,7 @@ Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:121](https://
 protected onRowClick(idx): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:114](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L114)
+Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:114](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L114)
 
 #### Parameters
 
@@ -402,7 +402,7 @@ Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:114](https://
 onStart(ctx): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:54](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L54)
+Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:54](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/icon-list-editor.ts#L54)
 
 初始化编辑：解析当前值；不在候选列表中时回退到单元格原始值
 
@@ -428,7 +428,7 @@ Defined in: [rx-model/src/entity-table/editors/icon-list-editor.ts:54](https://g
 protected refocusTable(): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:240](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L240)
+Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:240](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L240)
 
 #### Returns
 
@@ -446,7 +446,7 @@ Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:240](htt
 protected rowAt(idx): HTMLElement | null;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:220](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L220)
+Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:220](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L220)
 
 #### Parameters
 
@@ -470,7 +470,7 @@ Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:220](htt
 protected setFocused(idx): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:224](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L224)
+Defined in: [rx-model/src/entity-table/editors/global-overlay-editor.ts:224](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/global-overlay-editor.ts#L224)
 
 #### Parameters
 

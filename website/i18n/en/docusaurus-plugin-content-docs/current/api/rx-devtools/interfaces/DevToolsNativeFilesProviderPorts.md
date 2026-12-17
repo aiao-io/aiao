@@ -1,6 +1,6 @@
 # DevToolsNativeFilesProviderPorts
 
-Defined in: [rx-devtools/src/native/native-files-provider.ts:88](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L88)
+Defined in: [rx-devtools/src/native/native-files-provider.ts:88](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L88)
 
 原生 `files` provider 的构造端口。
 
@@ -12,7 +12,7 @@ Defined in: [rx-devtools/src/native/native-files-provider.ts:88](https://github.
 readonly filesystem: DevToolsNativeFilesystem;
 ```
 
-Defined in: [rx-devtools/src/native/native-files-provider.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L90)
+Defined in: [rx-devtools/src/native/native-files-provider.ts:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L90)
 
 宿主文件能力。
 
@@ -24,7 +24,7 @@ Defined in: [rx-devtools/src/native/native-files-provider.ts:90](https://github.
 readonly maxTransferBytes: number;
 ```
 
-Defined in: [rx-devtools/src/native/native-files-provider.ts:92](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L92)
+Defined in: [rx-devtools/src/native/native-files-provider.ts:92](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L92)
 
 descriptor 声明的单次传输上限；必须是 host 的**真实**上限。
 
@@ -36,7 +36,7 @@ descriptor 声明的单次传输上限；必须是 host 的**真实**上限。
 readonly runtime: "browser" | "electron" | "tauri";
 ```
 
-Defined in: [rx-devtools/src/native/native-files-provider.ts:103](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L103)
+Defined in: [rx-devtools/src/native/native-files-provider.ts:103](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L103)
 
 descriptor 显示用的宿主来源。
 
@@ -56,7 +56,7 @@ descriptor 显示用的宿主来源。
 readonly snapshot?: DevToolsSnapshotPorts;
 ```
 
-Defined in: [rx-devtools/src/native/native-files-provider.ts:112](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L112)
+Defined in: [rx-devtools/src/native/native-files-provider.ts:112](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L112)
 
 诊断快照端口；给定时 provider 额外提供 snapshot 物化与分页（AC#48）。
 

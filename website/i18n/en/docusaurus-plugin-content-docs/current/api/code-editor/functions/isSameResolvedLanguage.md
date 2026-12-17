@@ -4,7 +4,7 @@
 function isSameResolvedLanguage(left, right): boolean;
 ```
 
-Defined in: [code-editor/src/language-resolution.ts:101](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/language-resolution.ts#L101)
+Defined in: [code-editor/src/language-resolution.ts:101](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor/src/language-resolution.ts#L101)
 
 判断两次解析结果是否等价 —— 等价即「无需重新加载或重配置语言」。
 

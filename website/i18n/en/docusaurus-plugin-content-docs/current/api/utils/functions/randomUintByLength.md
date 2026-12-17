@@ -4,7 +4,7 @@
 function randomUintByLength(length?): number;
 ```
 
-Defined in: [utils/src/random/randomUintByLength.ts:22](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/random/randomUintByLength.ts#L22)
+Defined in: [utils/src/random/randomUintByLength.ts:22](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/random/randomUintByLength.ts#L22)
 
 生成指定位数的随机正整数
 通过生成随机数字字符串然后转换为数字实现

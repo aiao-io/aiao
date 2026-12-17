@@ -4,7 +4,7 @@
 function isCrossTabEvent(event): boolean;
 ```
 
-Defined in: [rx/src/rx-events.ts:735](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L735)
+Defined in: [rx/src/rx-events.ts:735](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L735)
 
 判定事件是否来自其他 tab。
 

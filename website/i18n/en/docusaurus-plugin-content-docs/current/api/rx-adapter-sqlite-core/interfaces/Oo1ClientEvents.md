@@ -1,6 +1,6 @@
 # Oo1ClientEvents
 
-Defined in: [rx-adapter-sqlite-core/src/Oo1ClientBase.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/Oo1ClientBase.ts#L26)
+Defined in: [rx-adapter-sqlite-core/src/Oo1ClientBase.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/Oo1ClientBase.ts#L26)
 
 `Oo1ClientBase` 派发的事件签名表，供 EventDispatcher 类型推断。
 
@@ -12,7 +12,7 @@ Defined in: [rx-adapter-sqlite-core/src/Oo1ClientBase.ts:26](https://github.com/
 18: SqliteChangeEvent;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/Oo1ClientBase.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/Oo1ClientBase.ts#L28)
+Defined in: [rx-adapter-sqlite-core/src/Oo1ClientBase.ts:28](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/Oo1ClientBase.ts#L28)
 
 ---
 
@@ -22,7 +22,7 @@ Defined in: [rx-adapter-sqlite-core/src/Oo1ClientBase.ts:28](https://github.com/
 23: SqliteChangeEvent;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/Oo1ClientBase.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/Oo1ClientBase.ts#L29)
+Defined in: [rx-adapter-sqlite-core/src/Oo1ClientBase.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/Oo1ClientBase.ts#L29)
 
 ---
 
@@ -32,4 +32,4 @@ Defined in: [rx-adapter-sqlite-core/src/Oo1ClientBase.ts:29](https://github.com/
 9: SqliteChangeEvent;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/Oo1ClientBase.ts:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/Oo1ClientBase.ts#L27)
+Defined in: [rx-adapter-sqlite-core/src/Oo1ClientBase.ts:27](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/Oo1ClientBase.ts#L27)

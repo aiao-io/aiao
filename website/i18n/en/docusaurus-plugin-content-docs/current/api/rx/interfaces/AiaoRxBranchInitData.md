@@ -1,6 +1,6 @@
 # AiaoRxBranchInitData
 
-Defined in: [rx/src/system/types.ts:769](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L769)
+Defined in: [rx/src/system/types.ts:769](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L769)
 
 初始化数据
 
@@ -12,7 +12,7 @@ Defined in: [rx/src/system/types.ts:769](https://github.com/aiao-io/rx/blob/da79
 activated?: boolean;
 ```
 
-Defined in: [rx/src/system/types.ts:777](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L777)
+Defined in: [rx/src/system/types.ts:777](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L777)
 
 是否激活
 
@@ -24,7 +24,7 @@ Defined in: [rx/src/system/types.ts:777](https://github.com/aiao-io/rx/blob/da79
 createdAt?: Date | null;
 ```
 
-Defined in: [rx/src/system/types.ts:794](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L794)
+Defined in: [rx/src/system/types.ts:794](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L794)
 
 创建时间
 
@@ -42,7 +42,7 @@ new Date();
 fromChangeId?: number | null;
 ```
 
-Defined in: [rx/src/system/types.ts:781](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L781)
+Defined in: [rx/src/system/types.ts:781](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L781)
 
 来源变更 ID
 
@@ -54,7 +54,7 @@ Defined in: [rx/src/system/types.ts:781](https://github.com/aiao-io/rx/blob/da79
 id?: string;
 ```
 
-Defined in: [rx/src/system/types.ts:773](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L773)
+Defined in: [rx/src/system/types.ts:773](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L773)
 
 id
 
@@ -66,7 +66,7 @@ id
 local?: boolean;
 ```
 
-Defined in: [rx/src/system/types.ts:785](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L785)
+Defined in: [rx/src/system/types.ts:785](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L785)
 
 是否本地
 
@@ -78,7 +78,7 @@ Defined in: [rx/src/system/types.ts:785](https://github.com/aiao-io/rx/blob/da79
 remote?: boolean;
 ```
 
-Defined in: [rx/src/system/types.ts:789](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L789)
+Defined in: [rx/src/system/types.ts:789](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L789)
 
 是否远程
 
@@ -90,7 +90,7 @@ Defined in: [rx/src/system/types.ts:789](https://github.com/aiao-io/rx/blob/da79
 updatedAt?: Date | null;
 ```
 
-Defined in: [rx/src/system/types.ts:799](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L799)
+Defined in: [rx/src/system/types.ts:799](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.ts#L799)
 
 更新时间
 

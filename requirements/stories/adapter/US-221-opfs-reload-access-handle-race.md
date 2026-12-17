@@ -149,6 +149,6 @@ Web Lock 先释放、同步访问句柄后关闭，于是新页面落进上面�
 
 ## References
 
-- [PR #122](https://github.com/aiao-io/rx/pull/122)（squash `b109ba33`）— 交付
-- [PR #122 的 CI 运行 38740222050](https://github.com/aiao-io/rx/actions/runs/38740222050)（`ci / e2e (vue)` 第 1 次尝试的 Playwright 工件）
+- [PR #122](https://github.com/aiao-io/aiao/pull/122)（squash `b109ba33`）— 交付
+- [PR #122 的 CI 运行 38740222050](https://github.com/aiao-io/aiao/actions/runs/38740222050)（`ci / e2e (vue)` 第 1 次尝试的 Playwright 工件）
 - [US-204 SQLite WASM 适配器](US-204-sqlite-wasm-adapter.md)

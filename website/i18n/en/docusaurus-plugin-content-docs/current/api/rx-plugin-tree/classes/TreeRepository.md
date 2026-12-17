@@ -4,7 +4,7 @@ sidebar_label: 'TreeRepository⟨T, RepositoryType⟩'
 
 # TreeRepository`<T, RepositoryType>`
 
-Defined in: [rx-plugin-tree/src/repository/TreeRepository.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/TreeRepository.ts#L42)
+Defined in: [rx-plugin-tree/src/repository/TreeRepository.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/TreeRepository.ts#L42)
 
 树结构实体仓库
 根据配置决策实体的具体操作
@@ -53,7 +53,7 @@ class User extends EntityBase {
 new TreeRepository<T, RepositoryType>(rx, EntityType): TreeRepository<T, RepositoryType>;
 ```
 
-Defined in: [rx-plugin-tree/src/repository/TreeRepository.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/TreeRepository.ts#L50)
+Defined in: [rx-plugin-tree/src/repository/TreeRepository.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/TreeRepository.ts#L50)
 
 #### Parameters
 
@@ -244,7 +244,7 @@ Defined in: packages/rx/dist/repository/Repository.d.ts:45
 protected static _STATIC_METHODS: string[];
 ```
 
-Defined in: [rx-plugin-tree/src/repository/TreeRepository.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/TreeRepository.ts#L48)
+Defined in: [rx-plugin-tree/src/repository/TreeRepository.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/TreeRepository.ts#L48)
 
 子类声明的"静态方法名"清单，用于把 `User.findOne(...)` 这样的方法
 注入到实体类上（[EntityManager.init](/api/rx/interfaces/EntityManager.md#init) 时挂）。
@@ -319,7 +319,7 @@ Defined in: packages/rx/dist/repository/Repository.d.ts:109
 countAncestors(options): Observable<number>;
 ```
 
-Defined in: [rx-plugin-tree/src/repository/TreeRepository.ts:112](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/TreeRepository.ts#L112)
+Defined in: [rx-plugin-tree/src/repository/TreeRepository.ts:112](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/TreeRepository.ts#L112)
 
 查询祖先数量
 
@@ -341,7 +341,7 @@ Defined in: [rx-plugin-tree/src/repository/TreeRepository.ts:112](https://github
 countDescendants(options): Observable<number>;
 ```
 
-Defined in: [rx-plugin-tree/src/repository/TreeRepository.ts:82](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/TreeRepository.ts#L82)
+Defined in: [rx-plugin-tree/src/repository/TreeRepository.ts:82](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/TreeRepository.ts#L82)
 
 查询子孙数量
 
@@ -511,7 +511,7 @@ Defined in: packages/rx/dist/repository/Repository.d.ts:89
 findAncestors(options): Observable<InstanceType<T>[]>;
 ```
 
-Defined in: [rx-plugin-tree/src/repository/TreeRepository.ts:95](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/TreeRepository.ts#L95)
+Defined in: [rx-plugin-tree/src/repository/TreeRepository.ts:95](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/TreeRepository.ts#L95)
 
 查询祖先
 
@@ -570,7 +570,7 @@ Defined in: packages/rx/dist/repository/Repository.d.ts:104
 findDescendants(options): Observable<InstanceType<T>[]>;
 ```
 
-Defined in: [rx-plugin-tree/src/repository/TreeRepository.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/TreeRepository.ts#L65)
+Defined in: [rx-plugin-tree/src/repository/TreeRepository.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/TreeRepository.ts#L65)
 
 查询子孙
 

@@ -4,7 +4,7 @@
 function useAiaoRxOptional(): AiaoRx | undefined;
 ```
 
-Defined in: [rx-vue/src/rx-vue.ts:249](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/rx-vue.ts#L249)
+Defined in: [rx-vue/src/rx-vue.ts:249](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/rx-vue.ts#L249)
 
 获取当前已就绪的 AiaoRx 实例，取不到时返回 `undefined`。
 

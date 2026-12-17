@@ -1,6 +1,6 @@
 # AiaoRxAdapterSqliteError
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.utils.ts:313](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.utils.ts#L313)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.utils.ts:313](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.utils.ts#L313)
 
 AiaoRx SQLite 适配器错误类
 
@@ -20,7 +20,7 @@ AiaoRx SQLite 适配器错误类
 new AiaoRxAdapterSqliteError(message, options?): AiaoRxAdapterSqliteError;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.utils.ts:320](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.utils.ts#L320)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.utils.ts:320](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.utils.ts#L320)
 
 #### Parameters
 
@@ -62,7 +62,7 @@ readonly code?:
   | "legacy_system_names_conflict";
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.utils.ts:318](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.utils.ts#L318)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.utils.ts:318](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.utils.ts#L318)
 
 适配器已断开，或独立连接尚未取得写锁便超过等待上限；
 `legacy_system_names_conflict`：库里同时有改名前后的两套系统表且都有内容，升级不替人挑一套。

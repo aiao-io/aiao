@@ -1,6 +1,6 @@
 # HttpChangeFeedUnavailableReport
 
-Defined in: [rx-adapter-http/src/http.interface.ts:325](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L325)
+Defined in: [rx-adapter-http/src/http.interface.ts:325](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L325)
 
 变更通知通道不可用的那一刻的**事实**（US-023 AC#17）。
 
@@ -19,7 +19,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:325](https://github.com/aiao-
 attempt: number;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:338](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L338)
+Defined in: [rx-adapter-http/src/http.interface.ts:338](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L338)
 
 自上次连接成功以来的失败次数；`unsupported-runtime` 恒为 `0`
 
@@ -31,7 +31,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:338](https://github.com/aiao-
 data?: string;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:350](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L350)
+Defined in: [rx-adapter-http/src/http.interface.ts:350](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L350)
 
 `malformed-message` 时的原始 `data` 文本；其余情形为 `undefined`
 
@@ -43,7 +43,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:350](https://github.com/aiao-
 message: string;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:352](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L352)
+Defined in: [rx-adapter-http/src/http.interface.ts:352](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L352)
 
 现成的说明文案
 
@@ -55,7 +55,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:352](https://github.com/aiao-
 readyState?: number;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:346](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L346)
+Defined in: [rx-adapter-http/src/http.interface.ts:346](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L346)
 
 失败时 `EventSource.readyState` 原样透出，**不作判定**。
 
@@ -72,7 +72,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:346](https://github.com/aiao-
 reason: 'unsupported-runtime' | 'connection-error' | 'malformed-message';
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:336](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L336)
+Defined in: [rx-adapter-http/src/http.interface.ts:336](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L336)
 
 观测到的是哪一类事实。
 
@@ -89,7 +89,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:336](https://github.com/aiao-
 retryInMs?: number;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:348](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L348)
+Defined in: [rx-adapter-http/src/http.interface.ts:348](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L348)
 
 本包安排的下次重连延迟（毫秒）；本包这次不重连时为 `undefined`
 
@@ -101,6 +101,6 @@ Defined in: [rx-adapter-http/src/http.interface.ts:348](https://github.com/aiao-
 url: string;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:327](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L327)
+Defined in: [rx-adapter-http/src/http.interface.ts:327](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L327)
 
 通知端点的绝对 URL

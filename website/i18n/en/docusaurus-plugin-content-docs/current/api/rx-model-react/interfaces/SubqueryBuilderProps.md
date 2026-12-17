@@ -1,6 +1,6 @@
 # SubqueryBuilderProps
 
-Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx#L27)
+Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx:27](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx#L27)
 
 [SubqueryBuilder](/api/rx-model-react/functions/SubqueryBuilder.md) 的 props。
 
@@ -12,7 +12,7 @@ Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.
 fields: FieldMetadata[];
 ```
 
-Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx#L29)
+Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx#L29)
 
 字段列表。
 
@@ -24,7 +24,7 @@ Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.
 initialQuery?: QueryBuilderRuleGroup<Record<string, unknown>>;
 ```
 
-Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx#L31)
+Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx#L31)
 
 初始查询（只应用一次）。
 
@@ -36,7 +36,7 @@ Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.
 maxDepth?: number;
 ```
 
-Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx#L33)
+Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx#L33)
 
 最大嵌套层级，缺省 `3`。
 
@@ -48,7 +48,7 @@ Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.
 onQueryChange?: (query) => void;
 ```
 
-Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx#L35)
+Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx:35](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx#L35)
 
 查询变更事件（无规则时输出 undefined）。
 
@@ -70,7 +70,7 @@ Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.
 onValidationChange?: (result) => void;
 ```
 
-Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx#L37)
+Defined in: [rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/subquery-builder/subquery-builder.tsx#L37)
 
 验证状态变更事件。
 

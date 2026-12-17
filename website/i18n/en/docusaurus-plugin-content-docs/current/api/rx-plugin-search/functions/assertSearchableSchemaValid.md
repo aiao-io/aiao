@@ -4,7 +4,7 @@
 function assertSearchableSchemaValid(metadatas): void;
 ```
 
-Defined in: [rx-plugin-search/src/core/schema-validator.ts:79](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/schema-validator.ts#L79)
+Defined in: [rx-plugin-search/src/core/schema-validator.ts:79](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/schema-validator.ts#L79)
 
 汇总式校验：遇到任何非法字段即抛错，否则静默通过。
 

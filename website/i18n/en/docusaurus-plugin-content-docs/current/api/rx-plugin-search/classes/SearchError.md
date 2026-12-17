@@ -1,6 +1,6 @@
 # SearchError
 
-Defined in: [rx-plugin-search/src/types.ts:121](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L121)
+Defined in: [rx-plugin-search/src/types.ts:121](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L121)
 
 `@aiao/rx-plugin-search` 错误基类。
 
@@ -27,7 +27,7 @@ Defined in: [rx-plugin-search/src/types.ts:121](https://github.com/aiao-io/rx/bl
 new SearchError(message, name?): SearchError;
 ```
 
-Defined in: [rx-plugin-search/src/types.ts:130](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L130)
+Defined in: [rx-plugin-search/src/types.ts:130](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L130)
 
 #### Parameters
 

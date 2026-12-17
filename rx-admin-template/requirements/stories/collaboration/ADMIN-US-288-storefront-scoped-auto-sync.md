@@ -95,7 +95,7 @@ capabilities: [rx:US-033, rx:US-034]
 
 ## References
 
-- [PR #292](https://github.com/aiao-io/rx/pull/292)
+- [PR #292](https://github.com/aiao-io/aiao/pull/292)
 - [ADMIN-US-285 用户端登录与购物车](ADMIN-US-285-storefront-login-cart.md)
 - [ADMIN-US-286 用户端下单与我的订单](ADMIN-US-286-storefront-checkout-my-orders.md)
 - [共享契约 C14「用户端」](../../collaboration-contract.md#c14写入模式直写实体与公开投影)

@@ -4,7 +4,7 @@
 const ENTITY_TABLE_CONFIG: InjectionKey<EntityTableConfig>;
 ```
 
-Defined in: [rx-model-vue/src/entity-table/config.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/entity-table/config.ts#L10)
+Defined in: [rx-model-vue/src/entity-table/config.ts:10](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/entity-table/config.ts#L10)
 
 实体表格配置注入键（对齐 Angular 侧的 `ENTITY_TABLE_CONFIG` DI 令牌）。
 

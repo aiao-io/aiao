@@ -1,6 +1,6 @@
 # SwitchBranchActionReaders
 
-Defined in: [rx-plugin-history/src/switch-branch-actions.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-branch-actions.ts#L28)
+Defined in: [rx-plugin-history/src/switch-branch-actions.ts:28](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-branch-actions.ts#L28)
 
 算切换分支所需操作要用到的最小仓库能力。
 
@@ -17,7 +17,7 @@ Defined in: [rx-plugin-history/src/switch-branch-actions.ts:28](https://github.c
 readonly branchRepository: object;
 ```
 
-Defined in: [rx-plugin-history/src/switch-branch-actions.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-branch-actions.ts#L30)
+Defined in: [rx-plugin-history/src/switch-branch-actions.ts:30](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-branch-actions.ts#L30)
 
 读分支行
 
@@ -49,6 +49,6 @@ find(options): Promise<AiaoRxBranch[]>;
 readonly changeRepository: BranchChangeReader;
 ```
 
-Defined in: [rx-plugin-history/src/switch-branch-actions.ts:41](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-branch-actions.ts#L41)
+Defined in: [rx-plugin-history/src/switch-branch-actions.ts:41](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-branch-actions.ts#L41)
 
 读变更行；见 BranchChangeReader

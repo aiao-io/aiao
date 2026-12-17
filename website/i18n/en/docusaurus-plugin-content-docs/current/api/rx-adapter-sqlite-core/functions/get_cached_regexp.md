@@ -4,7 +4,7 @@
 function get_cached_regexp(pattern, flags?): RegExp;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-client.utils.ts:123](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-client.utils.ts#L123)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-client.utils.ts:123](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-client.utils.ts#L123)
 
 带 LRU-ish 缓存的 RegExp 工厂，供 SQLite `regexp` / `regexp_replace` 自定义函数复用。
 

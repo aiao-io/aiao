@@ -4,7 +4,7 @@
 function aiaoRxColumnTypeToSqliteType(property): SqliteDataType;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.utils.ts:129](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.utils.ts#L129)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.utils.ts:129](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.utils.ts#L129)
 
 将 AiaoRx 属性类型转换为 SQLite 数据类型
 

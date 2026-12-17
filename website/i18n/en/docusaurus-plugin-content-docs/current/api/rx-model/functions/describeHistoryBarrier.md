@@ -4,7 +4,7 @@
 function describeHistoryBarrier(operation, barrier, i18n?): string | null;
 ```
 
-Defined in: [rx-model/src/entity-list/history-barrier.ts:16](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/history-barrier.ts#L16)
+Defined in: [rx-model/src/entity-list/history-barrier.ts:16](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/history-barrier.ts#L16)
 
 撤销 / 重做按钮停用时的说明。
 

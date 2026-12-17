@@ -232,4 +232,4 @@ NX_DAEMON=false pnpm nx affected -t lint typecheck test test-memory test-browser
 - 外部：[FormatJS intl-messageformat](https://formatjs.github.io/docs/intl-messageformat)、
   [TC39 proposal-intl-messageformat](https://github.com/tc39/proposal-intl-messageformat)
 - [Epic: 未来功能](../../epics/epic-004-future-features.md)
-- [PR #176](https://github.com/aiao-io/rx/pull/176)
+- [PR #176](https://github.com/aiao-io/aiao/pull/176)

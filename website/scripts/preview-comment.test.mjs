@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { previewEligible, updatePreviewComment } from './preview-comment.mjs';
 
-const credentials = { repository: 'aiao-io/rx', token: 'test-token' };
+const credentials = { repository: 'aiao-io/aiao', token: 'test-token' };
 const sha = 'a'.repeat(40);
 const published = {
   number: '224',
@@ -19,7 +19,7 @@ function apiMock(t, replies) {
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const { endpoint, result, status = 200 } = replies.shift();
-    assert.equal(url, `https://api.github.com/repos/aiao-io/rx${endpoint}`);
+    assert.equal(url, `https://api.github.com/repos/aiao-io/aiao${endpoint}`);
     calls.push({ ...options, body: options.body && JSON.parse(options.body) });
     return Response.json(result, { status });
   });

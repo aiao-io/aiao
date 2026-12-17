@@ -4,7 +4,7 @@
 function uint8ArrayToString(u8): string;
 ```
 
-Defined in: [utils/src/binary/uint8ArrayToString.ts:14](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/binary/uint8ArrayToString.ts#L14)
+Defined in: [utils/src/binary/uint8ArrayToString.ts:14](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/binary/uint8ArrayToString.ts#L14)
 
 将Uint8Array转换为UTF-8字符串
 使用TextDecoder API进行解码，确保正确处理多字节字符

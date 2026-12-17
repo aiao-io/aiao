@@ -1,6 +1,6 @@
 # OpfsRouteSync
 
-Defined in: [utils/src/@browser/opfs-route-sync.ts:17](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/opfs-route-sync.ts#L17)
+Defined in: [utils/src/@browser/opfs-route-sync.ts:17](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/opfs-route-sync.ts#L17)
 
 把路由路径同步到 OPFS 浏览器视图，串行化并发请求。
 
@@ -34,7 +34,7 @@ sync(
 ): Promise<void>;
 ```
 
-Defined in: [utils/src/@browser/opfs-route-sync.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/opfs-route-sync.ts#L32)
+Defined in: [utils/src/@browser/opfs-route-sync.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/opfs-route-sync.ts#L32)
 
 请求同步到 `routePath`。
 

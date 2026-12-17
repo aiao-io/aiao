@@ -4,7 +4,7 @@
 function getTableColumnIndexName(metadata, property, tableSet): string;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/table-name-resolver.ts:138](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/table-name-resolver.ts#L138)
+Defined in: [rx-adapter-sqlite-core/src/table-name-resolver.ts:138](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/table-name-resolver.ts#L138)
 
 列（或关系列）索引名：`idx_<物理表名>_<属性名>`，跟着物理表名走，所以各套天然不撞。
 

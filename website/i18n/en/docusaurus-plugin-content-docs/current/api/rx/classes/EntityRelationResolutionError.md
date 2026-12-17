@@ -1,6 +1,6 @@
 # EntityRelationResolutionError
 
-Defined in: [rx/src/entity/entity-field.utils.ts:342](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L342)
+Defined in: [rx/src/entity/entity-field.utils.ts:342](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L342)
 
 关系目标解析失败。
 
@@ -21,7 +21,7 @@ Defined in: [rx/src/entity/entity-field.utils.ts:342](https://github.com/aiao-io
 new EntityRelationResolutionError(message, details): EntityRelationResolutionError;
 ```
 
-Defined in: [rx/src/entity/entity-field.utils.ts:343](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L343)
+Defined in: [rx/src/entity/entity-field.utils.ts:343](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L343)
 
 #### Parameters
 
@@ -64,7 +64,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly details: object;
 ```
 
-Defined in: [rx/src/entity/entity-field.utils.ts:345](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L345)
+Defined in: [rx/src/entity/entity-field.utils.ts:345](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L345)
 
 #### entity
 

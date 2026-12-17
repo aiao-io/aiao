@@ -1,6 +1,6 @@
 # WorkingTreeCapabilityDisabledError
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:96](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L96)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:96](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L96)
 
 在未启用提交能力的数据库上调用了受管成员。
 
@@ -27,7 +27,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:96](
 new WorkingTreeCapabilityDisabledError(): WorkingTreeCapabilityDisabledError;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:108](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L108)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:108](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L108)
 
 由 `WorkingTreeManager` 受管成员统一走的那道门禁（`runEnabled()`）构造，不收参数。
 
@@ -67,7 +67,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: "commit_capability_disabled" = CommitErrorCode.commit_capability_disabled;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:98](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L98)
+Defined in: [rx-plugin-working-tree/src/working-tree/working-tree-facade.ts:98](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts#L98)
 
 epic-006 指定的稳定错误码，取自 [CommitErrorCode](/api/rx-plugin-working-tree/variables/CommitErrorCode.md)
 

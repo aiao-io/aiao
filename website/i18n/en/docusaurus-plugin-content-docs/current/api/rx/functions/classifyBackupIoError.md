@@ -4,7 +4,7 @@
 function classifyBackupIoError(error, message): AiaoRxBackupError;
 ```
 
-Defined in: [rx/src/backup/backup-archive.ts:107](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-archive.ts#L107)
+Defined in: [rx/src/backup/backup-archive.ts:107](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-archive.ts#L107)
 
 把流 / 存储抛出的原始异常映射到稳定分类；已分类的原样返回。
 

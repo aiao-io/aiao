@@ -4,7 +4,7 @@ sidebar_label: 'TreeAdjacencyListEntityBase⟨Id⟩'
 
 # TreeAdjacencyListEntityBase`<Id>`
 
-Defined in: [rx-plugin-tree/src/entity/tree-entity-base.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/entity/tree-entity-base.ts#L46)
+Defined in: [rx-plugin-tree/src/entity/tree-entity-base.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/entity/tree-entity-base.ts#L46)
 
 树形实体装饰器配置
 定义了树形结构所需的父子关系
@@ -100,7 +100,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:46
 hasChildren?: boolean | null;
 ```
 
-Defined in: [rx-plugin-tree/src/entity/tree-entity-base.ts:59](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/entity/tree-entity-base.ts#L59)
+Defined in: [rx-plugin-tree/src/entity/tree-entity-base.ts:59](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/entity/tree-entity-base.ts#L59)
 
 是否有子节点，由数据库计算属性自动填充。
 `declare` 因为它是 metadata 注入的计算属性，class 不需要初始化。
@@ -138,7 +138,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:31
 parentId?: Id | null;
 ```
 
-Defined in: [rx-plugin-tree/src/entity/tree-entity-base.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/entity/tree-entity-base.ts#L53)
+Defined in: [rx-plugin-tree/src/entity/tree-entity-base.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/entity/tree-entity-base.ts#L53)
 
 父节点ID
 
@@ -297,7 +297,7 @@ Observable 包装的数量
 static countAncestors: <T>(this, options) => Observable<number>;
 ```
 
-Defined in: [rx-plugin-tree/src/entity/tree-entity-base.ts:96](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/entity/tree-entity-base.ts#L96)
+Defined in: [rx-plugin-tree/src/entity/tree-entity-base.ts:96](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/entity/tree-entity-base.ts#L96)
 
 统计祖先节点数量
 
@@ -328,7 +328,7 @@ Observable 包装的祖先节点数量
 static countDescendants: <T>(this, options) => Observable<number>;
 ```
 
-Defined in: [rx-plugin-tree/src/entity/tree-entity-base.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/entity/tree-entity-base.ts#L76)
+Defined in: [rx-plugin-tree/src/entity/tree-entity-base.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/entity/tree-entity-base.ts#L76)
 
 统计子孙节点数量
 
@@ -429,7 +429,7 @@ Observable 包装的实体实例数组
 static findAncestors: <T>(this, options) => Observable<T[]>;
 ```
 
-Defined in: [rx-plugin-tree/src/entity/tree-entity-base.ts:86](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/entity/tree-entity-base.ts#L86)
+Defined in: [rx-plugin-tree/src/entity/tree-entity-base.ts:86](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/entity/tree-entity-base.ts#L86)
 
 查询所有祖先节点
 
@@ -495,7 +495,7 @@ Observable 包装的实体实例数组
 static findDescendants: <T>(this, options) => Observable<T[]>;
 ```
 
-Defined in: [rx-plugin-tree/src/entity/tree-entity-base.ts:66](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/entity/tree-entity-base.ts#L66)
+Defined in: [rx-plugin-tree/src/entity/tree-entity-base.ts:66](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/entity/tree-entity-base.ts#L66)
 
 查询所有子孙节点
 

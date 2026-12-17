@@ -176,7 +176,7 @@ pnpm  nx run rx-plugin-working-tree:build
 
 ## License
 
-[MIT](https://github.com/aiao-io/rx/blob/main/LICENSE)
+[MIT](https://github.com/aiao-io/aiao/blob/main/LICENSE)
 
 ## Classes
 

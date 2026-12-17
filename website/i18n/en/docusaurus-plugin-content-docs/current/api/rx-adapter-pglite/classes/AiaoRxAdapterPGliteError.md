@@ -1,6 +1,6 @@
 # AiaoRxAdapterPGliteError
 
-Defined in: [rx-adapter-pglite/src/pglite.utils.ts:148](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L148)
+Defined in: [rx-adapter-pglite/src/pglite.utils.ts:148](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L148)
 
 PGlite 适配器错误类
 
@@ -27,7 +27,7 @@ new AiaoRxAdapterPGliteError(
 ): AiaoRxAdapterPGliteError;
 ```
 
-Defined in: [rx-adapter-pglite/src/pglite.utils.ts:164](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L164)
+Defined in: [rx-adapter-pglite/src/pglite.utils.ts:164](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L164)
 
 #### Parameters
 
@@ -67,7 +67,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code?: string;
 ```
 
-Defined in: [rx-adapter-pglite/src/pglite.utils.ts:152](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L152)
+Defined in: [rx-adapter-pglite/src/pglite.utils.ts:152](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L152)
 
 错误代码（例如：[INVALID\_QUERY\_ERROR\_CODE](/api/rx-adapter-pglite/variables/INVALID_QUERY_ERROR_CODE.md)、DUPLICATE_ENTITY、INVALID_SQL）
 
@@ -107,7 +107,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly originalError?: Error;
 ```
 
-Defined in: [rx-adapter-pglite/src/pglite.utils.ts:157](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L157)
+Defined in: [rx-adapter-pglite/src/pglite.utils.ts:157](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L157)
 
 原始错误对象（如果是从其他错误转换而来）
 

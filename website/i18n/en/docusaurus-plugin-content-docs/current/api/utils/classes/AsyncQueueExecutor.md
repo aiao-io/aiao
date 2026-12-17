@@ -1,6 +1,6 @@
 # AsyncQueueExecutor
 
-Defined in: [utils/src/async/AsyncQueueExecutor.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L38)
+Defined in: [utils/src/async/AsyncQueueExecutor.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L38)
 
 有并发上限的异步任务队列。
 
@@ -23,7 +23,7 @@ await executor.waitForAll();
 new AsyncQueueExecutor(maxConcurrent?): AsyncQueueExecutor;
 ```
 
-Defined in: [utils/src/async/AsyncQueueExecutor.ts:49](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L49)
+Defined in: [utils/src/async/AsyncQueueExecutor.ts:49](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L49)
 
 #### Parameters
 
@@ -47,7 +47,7 @@ Defined in: [utils/src/async/AsyncQueueExecutor.ts:49](https://github.com/aiao-i
 addTask<T>(task, id?): Promise<T>;
 ```
 
-Defined in: [utils/src/async/AsyncQueueExecutor.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L65)
+Defined in: [utils/src/async/AsyncQueueExecutor.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L65)
 
 入队一个任务，返回其结果。
 
@@ -83,7 +83,7 @@ Defined in: [utils/src/async/AsyncQueueExecutor.ts:65](https://github.com/aiao-i
 clearQueue(): void;
 ```
 
-Defined in: [utils/src/async/AsyncQueueExecutor.ts:125](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L125)
+Defined in: [utils/src/async/AsyncQueueExecutor.ts:125](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L125)
 
 清空**尚未开始**的任务。
 
@@ -102,7 +102,7 @@ Defined in: [utils/src/async/AsyncQueueExecutor.ts:125](https://github.com/aiao-
 getQueuedCount(): number;
 ```
 
-Defined in: [utils/src/async/AsyncQueueExecutor.ts:163](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L163)
+Defined in: [utils/src/async/AsyncQueueExecutor.ts:163](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L163)
 
 仍在排队的任务数。
 
@@ -120,7 +120,7 @@ Defined in: [utils/src/async/AsyncQueueExecutor.ts:163](https://github.com/aiao-
 getRunningCount(): number;
 ```
 
-Defined in: [utils/src/async/AsyncQueueExecutor.ts:154](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L154)
+Defined in: [utils/src/async/AsyncQueueExecutor.ts:154](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L154)
 
 正在执行的任务数。
 
@@ -138,7 +138,7 @@ Defined in: [utils/src/async/AsyncQueueExecutor.ts:154](https://github.com/aiao-
 getStatus(): ExecutorStatus;
 ```
 
-Defined in: [utils/src/async/AsyncQueueExecutor.ts:98](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L98)
+Defined in: [utils/src/async/AsyncQueueExecutor.ts:98](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L98)
 
 读取当前队列状态的快照。
 
@@ -156,7 +156,7 @@ Defined in: [utils/src/async/AsyncQueueExecutor.ts:98](https://github.com/aiao-i
 setMaxConcurrent(newMax): void;
 ```
 
-Defined in: [utils/src/async/AsyncQueueExecutor.ts:114](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L114)
+Defined in: [utils/src/async/AsyncQueueExecutor.ts:114](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L114)
 
 调整并发上限。
 
@@ -184,7 +184,7 @@ Defined in: [utils/src/async/AsyncQueueExecutor.ts:114](https://github.com/aiao-
 waitForAll(): Promise<void>;
 ```
 
-Defined in: [utils/src/async/AsyncQueueExecutor.ts:144](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L144)
+Defined in: [utils/src/async/AsyncQueueExecutor.ts:144](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/AsyncQueueExecutor.ts#L144)
 
 等待队列排空。
 

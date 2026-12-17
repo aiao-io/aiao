@@ -4,7 +4,7 @@
 function timeInZone(zone, date): string;
 ```
 
-Defined in: [rx-admin/src/widgets/timezone.ts:105](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/widgets/timezone.ts#L105)
+Defined in: [rx-admin/src/widgets/timezone.ts:105](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/widgets/timezone.ts#L105)
 
 给定时区下该时刻的本地时间。
 

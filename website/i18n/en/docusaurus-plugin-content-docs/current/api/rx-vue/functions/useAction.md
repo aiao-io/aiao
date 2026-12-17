@@ -4,7 +4,7 @@
 function useAction<Options, RT>(promiseFn): ActionResource<Options, RT>;
 ```
 
-Defined in: [rx-vue/src/use-action.ts:54](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-action.ts#L54)
+Defined in: [rx-vue/src/use-action.ts:54](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/use-action.ts#L54)
 
 把一个异步函数包成带加载状态的可调用 action。
 

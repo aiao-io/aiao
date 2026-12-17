@@ -32,4 +32,4 @@ const { t, locale, setLocale } = useI18n();
 
 The binding exposes `t`, `resolve`, `locale`, `availableLocales`, `setLocale`, `formatNumber`, `formatDate`, and `formatRelativeTime`. `resolve(key, namespace?)` reports the matching locale and message source without recording a missing-message diagnostic. Vue exposes locale state through readonly refs that templates unwrap. The binding releases subscriptions on teardown. The application owns `runtime.destroy()`.
 
-[简体中文](https://github.com/aiao-io/rx/blob/main/packages/rx-i18n-vue/README.zh-CN.md)
+[简体中文](https://github.com/aiao-io/aiao/blob/main/packages/rx-i18n-vue/README.zh-CN.md)

@@ -4,7 +4,7 @@
 const ENTITY_LOCAL_NEW_EVENT: 'ENTITY_LOCAL_NEW';
 ```
 
-Defined in: [rx/src/rx-events.ts:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L13)
+Defined in: [rx/src/rx-events.ts:13](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L13)
 
 实体刚被 `new` 出来，**尚未落库**（`type: 'NEW'`）
 

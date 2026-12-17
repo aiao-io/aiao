@@ -4,7 +4,7 @@
 function createDouyinMiniProgramHost(tt, options?): MiniProgramHost;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/hosts/douyin.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/hosts/douyin.ts#L47)
+Defined in: [rx-adapter-miniprogram/src/hosts/douyin.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/hosts/douyin.ts#L47)
 
 把抖音全局 `tt` 适配成 [MiniProgramHost](/api/rx-adapter-miniprogram/interfaces/MiniProgramHost.md)。
 

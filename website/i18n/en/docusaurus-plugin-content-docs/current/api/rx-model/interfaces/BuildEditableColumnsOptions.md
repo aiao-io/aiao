@@ -1,6 +1,6 @@
 # BuildEditableColumnsOptions
 
-Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L34)
+Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L34)
 
 构建可编辑列的选项
 
@@ -12,7 +12,7 @@ Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:34](htt
 actionsMaxWidth?: string | number;
 ```
 
-Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L42)
+Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L42)
 
 操作列最大宽度；初始宽度根据实际按钮内容自动计算。
 
@@ -24,7 +24,7 @@ Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:42](htt
 actionsTitle?: string;
 ```
 
-Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L40)
+Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L40)
 
 操作列标题（默认「操作」）
 
@@ -36,7 +36,7 @@ Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:40](htt
 createdAtTitle?: string;
 ```
 
-Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L48)
+Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L48)
 
 创建时间列标题（默认「创建时间」）
 
@@ -48,7 +48,7 @@ Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:48](htt
 databaseScope?: string;
 ```
 
-Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L64)
+Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:64](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L64)
 
 本库所属的作用域键（`rx.grants.databaseScope`，US-039）：取库级作用域的实体的删除按它判，
 口径见 `EntityCapabilityContext.databaseScope`
@@ -61,7 +61,7 @@ Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:64](htt
 deleteLabel?: string;
 ```
 
-Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L44)
+Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L44)
 
 删除按钮文案（默认「删除」）
 
@@ -73,7 +73,7 @@ Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:44](htt
 grants?: AiaoRxGrantSnapshot;
 ```
 
-Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:59](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L59)
+Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:59](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L59)
 
 授权快照（`rx.grants.snapshot`，US-029）：规则形式的删除按行判定，见 [deriveRowCapabilities](/api/rx-model/functions/deriveRowCapabilities.md)
 
@@ -89,7 +89,7 @@ Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:59](htt
 i18n?: ModelI18n;
 ```
 
-Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L36)
+Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L36)
 
 组件翻译与格式化运行时。
 
@@ -101,7 +101,7 @@ Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:36](htt
 readOnly?: boolean;
 ```
 
-Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L52)
+Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L52)
 
 实体所在的实例是只读的（`rx.readOnly`）：所有列都不可编辑，操作列只剩查看
 
@@ -113,7 +113,7 @@ Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:52](htt
 relatedItemsProviderFactory?: RelatedItemsProviderFactory;
 ```
 
-Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L38)
+Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L38)
 
 关联实体候选 provider 工厂（按外键字段与关联实体名返回 provider）
 
@@ -125,7 +125,7 @@ Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:38](htt
 updatedAtTitle?: string;
 ```
 
-Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L50)
+Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L50)
 
 更新时间列标题（默认「更新时间」）
 
@@ -137,6 +137,6 @@ Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:50](htt
 viewLabel?: string;
 ```
 
-Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L46)
+Defined in: [rx-model/src/entity-table/columns/build-editable-columns.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/build-editable-columns.ts#L46)
 
 查看按钮文案（默认「查看」）

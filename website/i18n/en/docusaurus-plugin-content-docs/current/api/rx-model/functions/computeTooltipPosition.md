@@ -10,7 +10,7 @@ function computeTooltipPosition(
 } | null;
 ```
 
-Defined in: [rx-model/src/entity-table/vtable/table-tooltip.ts:11](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-tooltip.ts#L11)
+Defined in: [rx-model/src/entity-table/vtable/table-tooltip.ts:11](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-tooltip.ts#L11)
 
 计算 tooltip 在页面上的绝对位置
 

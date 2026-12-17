@@ -1,6 +1,6 @@
 # AiaoRxAdapterWaSqliteMiniProgram
 
-Defined in: [rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts:7](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts#L7)
+Defined in: [rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts:7](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts#L7)
 
 微信小程序单连接 wa-sqlite adapter。
 
@@ -16,7 +16,7 @@ Defined in: [rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts:7](h
 new AiaoRxAdapterWaSqliteMiniProgram(rx, options): AiaoRxAdapterWaSqliteMiniProgram;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts:11](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts#L11)
+Defined in: [rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts:11](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts#L11)
 
 #### Parameters
 
@@ -62,7 +62,7 @@ SharedWorker 里只有一个客户端，每个标签页的适配器都连着它�
 readonly name: string = ADAPTER_NAME;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts#L9)
+Defined in: [rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts:9](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts#L9)
 
 适配器名，与 `AiaoRx.adapter()` 登记时用的键同值；错误消息与 `getAdapter()` 都按它认人
 
@@ -78,7 +78,7 @@ Defined in: [rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts:9](h
 readonly options: WaSqliteMiniProgramAdapterOptions;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts#L13)
+Defined in: [rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts:13](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts#L13)
 
 ---
 
@@ -665,7 +665,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/AiaoRxAdapterSqliteBase.d.ts:15
 protected createClient(): Promise<SqliteClientLike>;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts:19](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts#L19)
+Defined in: [rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts:19](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/AiaoRxAdapterWaSqliteMiniProgram.ts#L19)
 
 创建或获取 SQLite 客户端。
 具体 adapter 用各自后端的逻辑实现此方法。

@@ -1,6 +1,6 @@
 # ModelI18n
 
-Defined in: [rx-model/src/i18n.ts:6](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/i18n.ts#L6)
+Defined in: [rx-model/src/i18n.ts:6](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/i18n.ts#L6)
 
 组件消费的翻译运行时。
 
@@ -12,7 +12,7 @@ Defined in: [rx-model/src/i18n.ts:6](https://github.com/aiao-io/rx/blob/da799dae
 readonly changes$?: Observable<unknown>;
 ```
 
-Defined in: [rx-model/src/i18n.ts:12](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/i18n.ts#L12)
+Defined in: [rx-model/src/i18n.ts:12](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/i18n.ts#L12)
 
 目录和语言变化通知。
 
@@ -24,7 +24,7 @@ Defined in: [rx-model/src/i18n.ts:12](https://github.com/aiao-io/rx/blob/da799da
 formatDate?(value, options?): string;
 ```
 
-Defined in: [rx-model/src/i18n.ts:14](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/i18n.ts#L14)
+Defined in: [rx-model/src/i18n.ts:14](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/i18n.ts#L14)
 
 使用当前语言格式化日期。
 
@@ -47,7 +47,7 @@ Defined in: [rx-model/src/i18n.ts:14](https://github.com/aiao-io/rx/blob/da799da
 formatNumber?(value, options?): string;
 ```
 
-Defined in: [rx-model/src/i18n.ts:16](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/i18n.ts#L16)
+Defined in: [rx-model/src/i18n.ts:16](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/i18n.ts#L16)
 
 使用当前语言格式化数字。
 
@@ -70,7 +70,7 @@ Defined in: [rx-model/src/i18n.ts:16](https://github.com/aiao-io/rx/blob/da799da
 resolve?(key, namespace?): object;
 ```
 
-Defined in: [rx-model/src/i18n.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/i18n.ts#L10)
+Defined in: [rx-model/src/i18n.ts:10](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/i18n.ts#L10)
 
 检查目录中是否存在文案，不记录缺失诊断。
 
@@ -103,7 +103,7 @@ t(
 ): string;
 ```
 
-Defined in: [rx-model/src/i18n.ts:8](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/i18n.ts#L8)
+Defined in: [rx-model/src/i18n.ts:8](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/i18n.ts#L8)
 
 解析命名空间中的消息。
 

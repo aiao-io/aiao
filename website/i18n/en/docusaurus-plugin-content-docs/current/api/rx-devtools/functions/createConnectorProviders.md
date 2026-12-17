@@ -4,7 +4,7 @@
 function createConnectorProviders(ports?): ConnectorProviderRegistry;
 ```
 
-Defined in: [rx-devtools/src/connector-providers.ts:173](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-providers.ts#L173)
+Defined in: [rx-devtools/src/connector-providers.ts:173](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-providers.ts#L173)
 
 按本页实际具备的能力装配 provider 接缝。
 

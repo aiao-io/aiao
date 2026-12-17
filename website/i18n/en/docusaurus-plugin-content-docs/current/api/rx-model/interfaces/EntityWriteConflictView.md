@@ -1,6 +1,6 @@
 # EntityWriteConflictView
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:70](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L70)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:70](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L70)
 
 冲突区的整体呈现
 
@@ -12,7 +12,7 @@ Defined in: [rx-model/src/entity-detail/write-conflict.ts:70](https://github.com
 readonly canSave: boolean;
 ```
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:84](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L84)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:84](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L84)
 
 全部选定后才能保存
 
@@ -24,7 +24,7 @@ Defined in: [rx-model/src/entity-detail/write-conflict.ts:84](https://github.com
 readonly fields: readonly EntityWriteConflictField[];
 ```
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:75](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L75)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:75](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L75)
 
 冲突字段，按库返回的顺序
 
@@ -36,7 +36,7 @@ Defined in: [rx-model/src/entity-detail/write-conflict.ts:75](https://github.com
 readonly firstPendingField: string | null;
 ```
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:87](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L87)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:87](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L87)
 
 第一个待选字段；全部选定后为 `null`。冲突区出现时焦点移到这里
 
@@ -48,7 +48,7 @@ Defined in: [rx-model/src/entity-detail/write-conflict.ts:87](https://github.com
 readonly labels: object;
 ```
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L90)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L90)
 
 各项标签
 
@@ -90,7 +90,7 @@ readonly useMine: string;
 readonly pendingCount: number;
 ```
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:78](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L78)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:78](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L78)
 
 还没选定的字段数
 
@@ -102,7 +102,7 @@ Defined in: [rx-model/src/entity-detail/write-conflict.ts:78](https://github.com
 readonly pendingMessage: string;
 ```
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L81)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L81)
 
 「还有 N 个字段待选」；全部选定后为空串
 
@@ -114,6 +114,6 @@ Defined in: [rx-model/src/entity-detail/write-conflict.ts:81](https://github.com
 readonly title: string;
 ```
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:72](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L72)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:72](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L72)
 
 冲突区标题

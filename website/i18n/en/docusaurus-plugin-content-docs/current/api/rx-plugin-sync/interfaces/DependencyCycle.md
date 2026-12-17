@@ -1,6 +1,6 @@
 # DependencyCycle
 
-Defined in: [rx-plugin-sync/src/dependency-graph.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L93)
+Defined in: [rx-plugin-sync/src/dependency-graph.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L93)
 
 外键成的环（强连通分量，US-038）
 
@@ -17,7 +17,7 @@ Defined in: [rx-plugin-sync/src/dependency-graph.ts:93](https://github.com/aiao-
 readonly breakEdges: readonly DependencyForeignKey[] | null;
 ```
 
-Defined in: [rx-plugin-sync/src/dependency-graph.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L97)
+Defined in: [rx-plugin-sync/src/dependency-graph.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L97)
 
 断开环的外键；断不开时为 `null`
 
@@ -29,7 +29,7 @@ Defined in: [rx-plugin-sync/src/dependency-graph.ts:97](https://github.com/aiao-
 readonly members: readonly RepositoryIdentifier[];
 ```
 
-Defined in: [rx-plugin-sync/src/dependency-graph.ts:95](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L95)
+Defined in: [rx-plugin-sync/src/dependency-graph.ts:95](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L95)
 
 环上的仓库：断得开时按断环之后父在前排列，断不开时按仓库键排序
 
@@ -41,6 +41,6 @@ Defined in: [rx-plugin-sync/src/dependency-graph.ts:95](https://github.com/aiao-
 readonly path: readonly string[];
 ```
 
-Defined in: [rx-plugin-sync/src/dependency-graph.ts:99](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L99)
+Defined in: [rx-plugin-sync/src/dependency-graph.ts:99](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/dependency-graph.ts#L99)
 
 断不开时的一条环路（仓库键，首尾相同），从最小的仓库键出发；断得开时为空

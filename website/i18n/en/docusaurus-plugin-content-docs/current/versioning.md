@@ -1,6 +1,6 @@
 # Versioning and API stability
 
-This page defines the versioning conventions, public API surface, deprecation cycle, and breaking-change review process for the Aiao packages. It is also the public face of [`requirements/versioning-policy.md`](https://github.com/aiao-io/rx/blob/main/requirements/versioning-policy.md) in the repository.
+This page defines the versioning conventions, public API surface, deprecation cycle, and breaking-change review process for the Aiao packages. It is also the public face of [`requirements/versioning-policy.md`](https://github.com/aiao-io/aiao/blob/main/requirements/versioning-policy.md) in the repository.
 
 ## semver conventions
 

@@ -152,7 +152,7 @@ rx.adapter(
 
 特权侧则换成 `createElectronPgliteHost`（来自 `/pglite-host`），并按下方「PGlite host 不要放在主线程」放进 worker。
 
-> 不必为 PGlite 新开 IPC 通道：一条 `request` / `subscribe` 就够，主进程按请求的 `kind` 分派给 SQLite / 文件 / PGlite 三族 host。分派判据用协议包导出的 `isDesktopPgliteRequestKind`（`/pglite-host`）与 `isDesktopHostFileRequestKind`（`/host`），不要在接线处自己列 `kind` 名单；`kind` 的闭集守卫则是应用侧自己的几行——SQLite 那支是兜底分支，漏判一族的后果不是报错，而是一条 PGlite 请求被顺着 SQL 路径跑一遍。完整实现见 [dev-rx-electron](https://github.com/aiao-io/rx/tree/main/apps/dev-rx-electron) 的 `desktop-host-bridge.ts` 与 `desktop-host-request-guard.ts`。
+> 不必为 PGlite 新开 IPC 通道：一条 `request` / `subscribe` 就够，主进程按请求的 `kind` 分派给 SQLite / 文件 / PGlite 三族 host。分派判据用协议包导出的 `isDesktopPgliteRequestKind`（`/pglite-host`）与 `isDesktopHostFileRequestKind`（`/host`），不要在接线处自己列 `kind` 名单；`kind` 的闭集守卫则是应用侧自己的几行——SQLite 那支是兜底分支，漏判一族的后果不是报错，而是一条 PGlite 请求被顺着 SQL 路径跑一遍。完整实现见 [dev-rx-electron](https://github.com/aiao-io/aiao/tree/main/apps/dev-rx-electron) 的 `desktop-host-bridge.ts` 与 `desktop-host-request-guard.ts`。
 
 ## PGlite 半边：数据目录与 IPC 事务协议
 
@@ -218,6 +218,6 @@ rx.use(aiaoRxPluginStorage, {
 
 ## 参考
 
-- [包 README](https://github.com/aiao-io/rx/tree/main/packages/rx-adapter-electron)
-- [dev-rx-electron 完整示例](https://github.com/aiao-io/rx/tree/main/apps/dev-rx-electron)：`src-electron/desktop-sqlite-bridge.ts`（SQLite 主进程接线）、`src-electron/desktop-pglite-bridge.ts` + `src-electron/desktop-pglite-worker.ts`（PGlite host 与 worker）、`src-electron/preload.ts`（桥接暴露）、`src/app/services/local-database.service.ts`（renderer 侧使用）
+- [包 README](https://github.com/aiao-io/aiao/tree/main/packages/rx-adapter-electron)
+- [dev-rx-electron 完整示例](https://github.com/aiao-io/aiao/tree/main/apps/dev-rx-electron)：`src-electron/desktop-sqlite-bridge.ts`（SQLite 主进程接线）、`src-electron/desktop-pglite-bridge.ts` + `src-electron/desktop-pglite-worker.ts`（PGlite host 与 worker）、`src-electron/preload.ts`（桥接暴露）、`src/app/services/local-database.service.ts`（renderer 侧使用）
 - [Electron Security](https://www.electronjs.org/docs/latest/tutorial/security)

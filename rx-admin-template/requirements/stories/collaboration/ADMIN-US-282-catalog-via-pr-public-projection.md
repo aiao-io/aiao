@@ -77,7 +77,7 @@ capabilities: [rx:US-033]
 验收证据（分支 `claude/rx-admin-template-features-43826c`，代码截至提交 `8458ed322`）：
 
 - 实现：三端注册商品实体 `catalog/CatalogItem`（各端 `src/app/entities/catalog-entities.ts`，三端逐字相同），数据模式编号提高到 3，清单与指纹表 [`collaboration-schema.json`](../../../schema/collaboration-schema.json)、[`collaboration-schema.lock.json`](../../../schema/collaboration-schema.lock.json) 已重新生成。迁移 [`202612130282_public_catalog.sql`](../../../supabase/migrations/202612130282_public_catalog.sql) 已登记进 [`deploy/migrations.json`](../../../deploy/migrations.json)，内容是公开投影 `public.published_catalog_items`、BEFORE 触发器 `check_catalog_item`、部分唯一索引 `shared_records_catalog_item_id`、AFTER 触发器 `publish_catalog_item`（含售价放不进投影时的拒绝）与按差集修复；清单里的回滚是一段可执行的 SQL，连同日志登记一起删。仓储 [`repository.ts`](../../../packages/collaboration/src/server/repository.ts) 把发布拒绝转成可读的合并失败。手册见[部署手册「商品与公开投影」](../../../deploy/README.md#商品与公开投影admin-us-282)。
-- 各层怎么跑：集成用例需要 Docker，由 `admin-collaboration:test-integration` 运行，PR CI 的 `test (integration)` 任务在 `8458ed322` 上通过，本地同样跑通；合并都经协作引擎以真实命令执行。下面不另写文件名的集成用例都在 [`catalog-publish.integration.spec.ts`](../../../packages/collaboration/src/server/catalog-publish.integration.spec.ts)。全栈 e2e 由 `rx-admin-template-fullstack-e2e` 在一次性栈上运行。产品代码自 `8458ed322` 之后没有变化（之后的提交只改了文档、CI 的分片安排与 bom 的 spec-typecheck 配置）；全栈 e2e 与三端比对在 PR CI run [49127494951](https://github.com/aiao-io/rx/actions/runs/49127494951)（`3df7946f8`）上通过。
+- 各层怎么跑：集成用例需要 Docker，由 `admin-collaboration:test-integration` 运行，PR CI 的 `test (integration)` 任务在 `8458ed322` 上通过，本地同样跑通；合并都经协作引擎以真实命令执行。下面不另写文件名的集成用例都在 [`catalog-publish.integration.spec.ts`](../../../packages/collaboration/src/server/catalog-publish.integration.spec.ts)。全栈 e2e 由 `rx-admin-template-fullstack-e2e` 在一次性栈上运行。产品代码自 `8458ed322` 之后没有变化（之后的提交只改了文档、CI 的分片安排与 bom 的 spec-typecheck 配置）；全栈 e2e 与三端比对在 PR CI run [49127494951](https://github.com/aiao-io/aiao/actions/runs/49127494951)（`3df7946f8`）上通过。
 - AC#1（集成）：「管理员在分支上新增一条公开、一条内部商品并推送：合并之前投影不变；合并之后只多出公开的那一条，只有标识、名称、分类、售价」。经界面的同一流程是 AC#13 的全栈用例，不计入本条。
 - AC#2（集成）：「编辑者在分支上新增公开商品并请求合并，自己合并被拒（没有合并权），主干与投影不变；管理员合并之后进入两边」。
 - AC#3（集成）：「未批准时合并、作者批准自己的变更请求都被拒，投影不变；审核者批准后由合并者合并，投影更新」。
@@ -106,7 +106,7 @@ capabilities: [rx:US-033]
   - 回滚之后能重新部署（集成）：[`install.integration.spec.ts`](../../../packages/collaboration/src/server/install.integration.spec.ts)「倒序执行 202612130286～202612130281 的回滚语句与平台脚本：日志登记一起删掉；之后照常走安装步骤，核对通过、每张登记日志的表都一致」。
   - 全栈用例的夹具接管部署的工作台、清理之后投影复原（集成）：[`e2e-fixtures.integration.spec.ts`](../../../packages/collaboration/src/server/e2e-fixtures.integration.spec.ts)「两轮接管：后一轮接管时前一轮的公开商品撤下；另一个夹具服务被拒；清理之后投影回到原来部署的工作台，接管锁释放」。
   - 夹具的修复语句跟着迁移（单元）：[`tests/e2e-fixtures.spec.ts`](../../../packages/collaboration/tests/e2e-fixtures.spec.ts)「修复语句与迁移 202612130282 末尾的安装即修复逐字相同（空白归一）」。
-- 部署验收：CI 发布验收 run [49111420981](https://github.com/aiao-io/rx/actions/runs/49111420981)（`8458ed322`）九步全部成功，第 1 步 `migration-check` 在干净的预演栈上按安装清单装上本故事的迁移，二次执行与注入失败的演练通过。结构基线 `deploy/evidence/local-preview-2026-12-13/ac1-product-schema.sql` 里有投影表、两个触发器与部分唯一索引（部署手册第 10 节第 3 条链到它）。
+- 部署验收：CI 发布验收 run [49111420981](https://github.com/aiao-io/aiao/actions/runs/49111420981)（`8458ed322`）九步全部成功，第 1 步 `migration-check` 在干净的预演栈上按安装清单装上本故事的迁移，二次执行与注入失败的演练通过。结构基线 `deploy/evidence/local-preview-2026-12-13/ac1-product-schema.sql` 里有投影表、两个触发器与部分唯一索引（部署手册第 10 节第 3 条链到它）。
 - 基准：规模基准 run `49072467928`（提交 `44d31746e`，全部 PASS）的库经安装步骤装上了本故事的迁移，合并项（`oneClick5`、`oneClick100`、`behind100`、`cap`）因此是带着两个触发器测的；被测记录都不是商品，测到的是非商品行在第一个判断就返回的开销。售价上限的检查是之后加的，没有重测。
 - 评审：独立安全评审的六条发现（仓库根 `requirements/reviews/admin-collaboration/RV-01a26df6…`）没有一条落在本故事的迁移上。代码评审落在本故事的四条都已修复：公开商品售价溢出时合并报成服务错误；回滚说明不删日志登记、照做之后重新部署失败；全栈用例的 `?deployed=1` 夹具在共享的已部署栈上接管部署的工作台、清理之后把测试商品留在投影里；侧栏实体组的两条旧用例还按五个数。
 - 复验：
@@ -132,7 +132,7 @@ capabilities: [rx:US-033]
 - 通知：投影的变化经平台的广播发到 `public` 分区的私有频道，内容只有类型、分区、实体名与记录标识。访客加入不了私有频道，靠拉取。
 - 触发器对主干记录表的每一行写入都触发，非商品行在第一个判断就返回。落地后按 [ADMIN-US-248](ADMIN-US-248-space-scale-quota-retention.md) 的规模基准复测合并耗时：已在提交 `44d31746e` 上复测（run `49072467928`，全部 PASS，见验收证据「基准」）。商品行占多数时的合并耗时没有单独测。
 - 交付前过独立安全评审（ADMIN-EPIC-011，实施计划第 8 项）：六条发现没有一条落在本故事的迁移上，见验收证据「评审」。
-- 写不进与看不到的两层证明：集成用例在数据库层模拟网关，事务里 `SET LOCAL ROLE` 为访客或登录角色、再设好 JWT 声明，这正是 PostgREST 对每个请求做的事，所以表权限、行级安全、平台入口与探针的结论与经网关相同。经网关的全栈用例另外覆盖两样数据库层碰不到的东西：网关自己的路由与公开密钥，以及 Realtime 对 `public` 分区私有频道的真实订阅。AC#11、AC#12 因此以全栈用例的结果为准：经网关的全栈用例在 PR CI run [49127494951](https://github.com/aiao-io/rx/actions/runs/49127494951)（`3df7946f8`）上通过。
+- 写不进与看不到的两层证明：集成用例在数据库层模拟网关，事务里 `SET LOCAL ROLE` 为访客或登录角色、再设好 JWT 声明，这正是 PostgREST 对每个请求做的事，所以表权限、行级安全、平台入口与探针的结论与经网关相同。经网关的全栈用例另外覆盖两样数据库层碰不到的东西：网关自己的路由与公开密钥，以及 Realtime 对 `public` 分区私有频道的真实订阅。AC#11、AC#12 因此以全栈用例的结果为准：经网关的全栈用例在 PR CI run [49127494951](https://github.com/aiao-io/aiao/actions/runs/49127494951)（`3df7946f8`）上通过。
 - 落地记录（2026-12-13）：
   - 发布拆成两个触发器。BEFORE 触发器 `check_catalog_item` 校验记录标识，先于部分唯一索引，给出可读的原因；AFTER 触发器 `publish_catalog_item` 负责发布。拒绝以 SQLSTATE `ZA282` 报出（`detail` 为 `invalid-id` 或 `id-taken`；迁移遇到存量冲突时同样以 `ZA282` 失败并在提示里写明处置），仓储转成「商品的记录标识必须是规范的小写 UUID」或「……已被别的工作台占用」。并发时后到的一方先撞上唯一索引（23505），仓储同样转成「已被占用」。
   - 可见范围的取值落为 `internal`（缺省）与 `public`，没有沿用 demo 的 `tenant`。

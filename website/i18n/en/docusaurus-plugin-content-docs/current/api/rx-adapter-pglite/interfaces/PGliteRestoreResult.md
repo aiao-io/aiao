@@ -1,6 +1,6 @@
 # PGliteRestoreResult
 
-Defined in: [rx-adapter-pglite/src/backup/restore-pglite-database.ts:79](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/restore-pglite-database.ts#L79)
+Defined in: [rx-adapter-pglite/src/backup/restore-pglite-database.ts:79](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/restore-pglite-database.ts#L79)
 
 PGlite 恢复结果。
 
@@ -32,7 +32,7 @@ Defined in: packages/rx/dist/backup/backup.interface.d.ts:94
 readonly database?: PGliteRestoredDatabase;
 ```
 
-Defined in: [rx-adapter-pglite/src/backup/restore-pglite-database.ts:84](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/restore-pglite-database.ts#L84)
+Defined in: [rx-adapter-pglite/src/backup/restore-pglite-database.ts:84](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/restore-pglite-database.ts#L84)
 
 内存目标恢复出来的数据库，交给 [PGliteClientOptions.restoredDatabase](/api/rx-adapter-pglite/interfaces/PGliteClientOptions.md#restoreddatabase) 领取；
 IndexedDB 目标的数据已在存储里，此项为空。

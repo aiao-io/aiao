@@ -4,7 +4,7 @@ sidebar_label: 'FixedRowDrag⟨Id⟩'
 
 # FixedRowDrag`<Id>`
 
-Defined in: [utils/src/@browser/fixed-row-drag.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L73)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:73](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L73)
 
 等高行虚拟列表的指针拖拽内核。
 
@@ -46,7 +46,7 @@ handle.addEventListener('pointerdown', event => drag.start(event, index));
 new FixedRowDrag<Id>(options): FixedRowDrag<Id>;
 ```
 
-Defined in: [utils/src/@browser/fixed-row-drag.ts:85](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L85)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:85](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L85)
 
 #### Parameters
 
@@ -68,7 +68,7 @@ Defined in: [utils/src/@browser/fixed-row-drag.ts:85](https://github.com/aiao-io
 get dragging(): boolean;
 ```
 
-Defined in: [utils/src/@browser/fixed-row-drag.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L81)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L81)
 
 是否正在拖拽
 
@@ -84,7 +84,7 @@ Defined in: [utils/src/@browser/fixed-row-drag.ts:81](https://github.com/aiao-io
 cancel(): void;
 ```
 
-Defined in: [utils/src/@browser/fixed-row-drag.ts:115](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L115)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:115](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L115)
 
 取消当前拖拽，不回调 `onDrop`
 
@@ -100,7 +100,7 @@ Defined in: [utils/src/@browser/fixed-row-drag.ts:115](https://github.com/aiao-i
 dispose(): void;
 ```
 
-Defined in: [utils/src/@browser/fixed-row-drag.ts:121](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L121)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:121](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L121)
 
 释放监听；与 [FixedRowDrag.cancel](#cancel) 等价，供组件销毁时调用
 
@@ -116,7 +116,7 @@ Defined in: [utils/src/@browser/fixed-row-drag.ts:121](https://github.com/aiao-i
 start(event, fromIndex): void;
 ```
 
-Defined in: [utils/src/@browser/fixed-row-drag.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L97)
+Defined in: [utils/src/@browser/fixed-row-drag.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/fixed-row-drag.ts#L97)
 
 从第 `fromIndex` 行开始拖拽，并对当前 id 序列取快照。
 

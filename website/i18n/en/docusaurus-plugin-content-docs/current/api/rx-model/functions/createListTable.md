@@ -4,7 +4,7 @@
 function createListTable(container, records, columns, isDarkMode, options?, i18n?, onReadonlyEdit?): ListTableAll;
 ```
 
-Defined in: [rx-model/src/entity-table/vtable/table-factory.ts:109](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-factory.ts#L109)
+Defined in: [rx-model/src/entity-table/vtable/table-factory.ts:109](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-factory.ts#L109)
 
 创建 VTable ListTable 实例
 

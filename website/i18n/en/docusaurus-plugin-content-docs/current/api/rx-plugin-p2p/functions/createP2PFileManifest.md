@@ -4,7 +4,7 @@
 function createP2PFileManifest(options): Promise<P2PFileManifest>;
 ```
 
-Defined in: [rx-plugin-p2p/src/chunking.ts:131](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/chunking.ts#L131)
+Defined in: [rx-plugin-p2p/src/chunking.ts:131](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/chunking.ts#L131)
 
 从可随机读取的字节源构建不可变清单。
 

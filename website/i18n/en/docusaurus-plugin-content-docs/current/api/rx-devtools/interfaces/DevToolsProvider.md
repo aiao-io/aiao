@@ -1,6 +1,6 @@
 # DevToolsProvider
 
-Defined in: [rx-devtools/src/provider/types.ts:172](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L172)
+Defined in: [rx-devtools/src/provider/types.ts:172](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L172)
 
 一个领域的 provider 实现。
 
@@ -18,7 +18,7 @@ Defined in: [rx-devtools/src/provider/types.ts:172](https://github.com/aiao-io/r
 readonly descriptor: DevToolsProviderDescriptor;
 ```
 
-Defined in: [rx-devtools/src/provider/types.ts:174](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L174)
+Defined in: [rx-devtools/src/provider/types.ts:174](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L174)
 
 本 provider 的声明；授权矩阵的第二层直接读它。
 
@@ -30,7 +30,7 @@ Defined in: [rx-devtools/src/provider/types.ts:174](https://github.com/aiao-io/r
 invoke(operation, params): Promise<DevToolsProviderResult>;
 ```
 
-Defined in: [rx-devtools/src/provider/types.ts:188](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L188)
+Defined in: [rx-devtools/src/provider/types.ts:188](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L188)
 
 执行一个操作。
 

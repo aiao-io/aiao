@@ -1,6 +1,6 @@
 # EntityMetadataFeatures
 
-Defined in: [rx/src/entity/entity-options.interface.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L33)
+Defined in: [rx/src/entity/entity-options.interface.ts:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L33)
 
 EntityMetadata 扩展特性
 

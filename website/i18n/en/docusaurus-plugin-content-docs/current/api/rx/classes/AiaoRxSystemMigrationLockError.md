@@ -1,6 +1,6 @@
 # AiaoRxSystemMigrationLockError
 
-Defined in: [rx/src/system/migration.ts:206](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L206)
+Defined in: [rx/src/system/migration.ts:206](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L206)
 
 拿不到系统迁移所需的排他锁，本次迁移整体未执行
 
@@ -26,7 +26,7 @@ sqlite 系走各自绑定的等价判据。两种情况下 DDL 一行都没落�
 new AiaoRxSystemMigrationLockError(cause): AiaoRxSystemMigrationLockError;
 ```
 
-Defined in: [rx/src/system/migration.ts:209](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L209)
+Defined in: [rx/src/system/migration.ts:209](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L209)
 
 #### Parameters
 
@@ -78,7 +78,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly name: "AiaoRxSystemMigrationLockError" = 'AiaoRxSystemMigrationLockError';
 ```
 
-Defined in: [rx/src/system/migration.ts:207](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L207)
+Defined in: [rx/src/system/migration.ts:207](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L207)
 
 #### Overrides
 

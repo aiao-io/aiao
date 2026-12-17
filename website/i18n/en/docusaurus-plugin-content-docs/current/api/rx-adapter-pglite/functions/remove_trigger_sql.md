@@ -4,7 +4,7 @@
 function remove_trigger_sql(entityMetadata, tableSet): string;
 ```
 
-Defined in: [rx-adapter-pglite/src/table/remove\_trigger\_sql.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/table/remove_trigger_sql.ts#L25)
+Defined in: [rx-adapter-pglite/src/table/remove\_trigger\_sql.ts:25](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/table/remove_trigger_sql.ts#L25)
 
 生成删除单个实体触发器的 SQL
 

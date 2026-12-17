@@ -4,7 +4,7 @@
 const useHasAiaoRxProvider: () => boolean = defaultProvider.useHasAiaoRxProvider;
 ```
 
-Defined in: [rx-react/src/rx-react.tsx:407](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/rx-react.tsx#L407)
+Defined in: [rx-react/src/rx-react.tsx:407](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/rx-react.tsx#L407)
 
 组件树中有没有最近的 [AiaoRxProvider](/api/rx-react/variables/AiaoRxProvider.md)。
 

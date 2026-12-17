@@ -4,7 +4,7 @@
 type EntityToManyRelationFieldDescriptor = EntityRelationFieldDescriptorBase & object;
 ```
 
-Defined in: [rx/src/entity/entity-field.utils.ts:307](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L307)
+Defined in: [rx/src/entity/entity-field.utils.ts:307](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L307)
 
 `1:m` / `m:n` 关系：多值，没有可写外键列，语义是「加入 / 移出」。
 

@@ -4,7 +4,7 @@
 function generate_trigger_sql(entityMetadata, options): string;
 ```
 
-Defined in: [rx-adapter-pglite/src/table/trigger\_sql.ts:94](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/table/trigger_sql.ts#L94)
+Defined in: [rx-adapter-pglite/src/table/trigger\_sql.ts:94](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/table/trigger_sql.ts#L94)
 
 生成 PostgreSQL 触发器 SQL
 

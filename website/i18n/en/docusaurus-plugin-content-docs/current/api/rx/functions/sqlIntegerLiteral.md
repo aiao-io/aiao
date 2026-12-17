@@ -4,7 +4,7 @@
 function sqlIntegerLiteral(value): string;
 ```
 
-Defined in: [rx/src/system/sql-literal.ts:83](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/sql-literal.ts#L83)
+Defined in: [rx/src/system/sql-literal.ts:83](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/sql-literal.ts#L83)
 
 把整数拼成 SQL 数值字面量。
 

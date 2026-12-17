@@ -1,6 +1,6 @@
 # BoardLabel
 
-Defined in: [rx-plugin-board/src/entities/board-label.entity.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/board-label.entity.ts#L31)
+Defined in: [rx-plugin-board/src/entities/board-label.entity.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/board-label.entity.ts#L31)
 
 `BoardLabel` —— 板级标签定义：板内唯一的名字 + 颜色，任务以多对多引用（US-536）。
 
@@ -48,7 +48,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:117
 boardId: `${string}-${string}-${string}-${string}-${string}`;
 ```
 
-Defined in: [rx-plugin-board/src/entities/board-label.entity.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/board-label.entity.ts#L32)
+Defined in: [rx-plugin-board/src/entities/board-label.entity.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/board-label.entity.ts#L32)
 
 ---
 
@@ -58,7 +58,7 @@ Defined in: [rx-plugin-board/src/entities/board-label.entity.ts:32](https://gith
 color: string;
 ```
 
-Defined in: [rx-plugin-board/src/entities/board-label.entity.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/board-label.entity.ts#L34)
+Defined in: [rx-plugin-board/src/entities/board-label.entity.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/board-label.entity.ts#L34)
 
 ---
 
@@ -119,7 +119,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:31
 name: string;
 ```
 
-Defined in: [rx-plugin-board/src/entities/board-label.entity.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/board-label.entity.ts#L33)
+Defined in: [rx-plugin-board/src/entities/board-label.entity.ts:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/board-label.entity.ts#L33)
 
 ---
 

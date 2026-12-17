@@ -4,7 +4,7 @@
 function formatDateToYmd(date): string;
 ```
 
-Defined in: [rx-model/src/query-builder/utils/date.ts:7](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/date.ts#L7)
+Defined in: [rx-model/src/query-builder/utils/date.ts:7](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/date.ts#L7)
 
 将日期格式化为 YYYY-MM-DD 字符串。
 

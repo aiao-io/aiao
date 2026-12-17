@@ -1,6 +1,6 @@
 # InsertSqlOptions
 
-Defined in: [rx-adapter-sqlite-core/src/entity/insert\_sql.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/entity/insert_sql.ts#L24)
+Defined in: [rx-adapter-sqlite-core/src/entity/insert\_sql.ts:24](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/entity/insert_sql.ts#L24)
 
 生成插入 SQL 时的选项。
 
@@ -53,7 +53,7 @@ Defined in: packages/rx/dist/repository/query.interface.d.ts:109
 encryption?: EncryptionContext;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/entity/insert\_sql.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/entity/insert_sql.ts#L26)
+Defined in: [rx-adapter-sqlite-core/src/entity/insert\_sql.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/entity/insert_sql.ts#L26)
 
 ---
 
@@ -95,7 +95,7 @@ Defined in: packages/rx/dist/repository/query.interface.d.ts:108
 useReplace?: boolean;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/entity/insert\_sql.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/entity/insert_sql.ts#L25)
+Defined in: [rx-adapter-sqlite-core/src/entity/insert\_sql.ts:25](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/entity/insert_sql.ts#L25)
 
 ---
 

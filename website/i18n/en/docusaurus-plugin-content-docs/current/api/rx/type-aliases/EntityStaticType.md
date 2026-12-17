@@ -8,7 +8,7 @@ sidebar_label: 'EntityStaticType⟨T, K⟩'
 type EntityStaticType<T, K> = EntityStaticTypeBySource<T, K>[EntityStaticTypeSource<T, K>];
 ```
 
-Defined in: [rx/src/entity/entity.interface.ts:87](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L87)
+Defined in: [rx/src/entity/entity.interface.ts:87](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L87)
 
 ## Type Parameters
 

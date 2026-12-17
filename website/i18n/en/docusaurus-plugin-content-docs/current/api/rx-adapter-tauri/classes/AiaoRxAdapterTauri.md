@@ -1,6 +1,6 @@
 # AiaoRxAdapterTauri
 
-Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts#L30)
+Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:30](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts#L30)
 
 把 AiaoRx 接到 Tauri 应用私有目录里的真实 SQLite 文件上。
 
@@ -26,7 +26,7 @@ renderer client——差别只在宿主用什么语言实现，以及 transport 
 new AiaoRxAdapterTauri(rx, options): AiaoRxAdapterTauri;
 ```
 
-Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts#L46)
+Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts#L46)
 
 #### Parameters
 
@@ -76,7 +76,7 @@ SharedWorker 里只有一个客户端，每个标签页的适配器都连着它�
 readonly name: string = ADAPTER_NAME;
 ```
 
-Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts#L34)
+Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts#L34)
 
 适配器名，与 `AiaoRx.adapter()` 登记时用的键同值；错误消息与 `getAdapter()` 都按它认人
 
@@ -92,7 +92,7 @@ Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:34](https://github.com/a
 readonly options: TauriOptions;
 ```
 
-Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts#L48)
+Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts#L48)
 
 传输层与逻辑数据库名
 
@@ -148,7 +148,7 @@ Defined in: packages/rx/dist/rx-adapter.d.ts:349
 get databaseName(): string;
 ```
 
-Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts#L37)
+Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts#L37)
 
 解析出的逻辑数据库名，与 host 侧的物理文件一一对应。
 
@@ -440,7 +440,7 @@ console.log(result.sha256);
 protected backupStorage(): SqliteBackupStorage;
 ```
 
-Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:74](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts#L74)
+Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:74](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts#L74)
 
 桌面库是应用数据目录里的一个库文件，备份与恢复都按它支持。
 
@@ -699,7 +699,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/AiaoRxAdapterSqliteBase.d.ts:15
 protected createClient(): Promise<DesktopSqliteClient>;
 ```
 
-Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:57](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts#L57)
+Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:57](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts#L57)
 
 创建或获取 SQLite 客户端。
 具体 adapter 用各自后端的逻辑实现此方法。
@@ -720,7 +720,7 @@ Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:57](https://github.com/a
 protected createRestoreTargetClient(): Promise<SqliteClientLike>;
 ```
 
-Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:83](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts#L83)
+Defined in: [rx-adapter-tauri/src/AiaoRxAdapterTauri.ts:83](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts#L83)
 
 别的窗口、别的进程可能开着同一个库文件，Web Lock 挡不住它们：恢复与清理前先让这条连接独占库文件。
 

@@ -1,6 +1,6 @@
 # TransactionBeginEvent
 
-Defined in: [rx/src/rx-events.ts:385](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L385)
+Defined in: [rx/src/rx-events.ts:385](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L385)
 
 事务开始事件
 
@@ -12,7 +12,7 @@ Defined in: [rx/src/rx-events.ts:385](https://github.com/aiao-io/rx/blob/da799da
 new TransactionBeginEvent(transactionId?): TransactionBeginEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:396](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L396)
+Defined in: [rx/src/rx-events.ts:396](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L396)
 
 #### Parameters
 
@@ -38,7 +38,7 @@ Defined in: [rx/src/rx-events.ts:396](https://github.com/aiao-io/rx/blob/da799da
 readonly transactionId?: string;
 ```
 
-Defined in: [rx/src/rx-events.ts:396](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L396)
+Defined in: [rx/src/rx-events.ts:396](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L396)
 
 本次事务的身份
 
@@ -50,4 +50,4 @@ Defined in: [rx/src/rx-events.ts:396](https://github.com/aiao-io/rx/blob/da799da
 type: 'TRANSACTION_BEGIN' = TRANSACTION_BEGIN;
 ```
 
-Defined in: [rx/src/rx-events.ts:386](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L386)
+Defined in: [rx/src/rx-events.ts:386](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L386)

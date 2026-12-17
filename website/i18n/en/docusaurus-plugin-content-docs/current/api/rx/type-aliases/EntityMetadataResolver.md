@@ -4,7 +4,7 @@
 type EntityMetadataResolver = (entity, namespace) => EntityMetadata | undefined;
 ```
 
-Defined in: [rx/src/entity/entity-field.utils.ts:191](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L191)
+Defined in: [rx/src/entity/entity-field.utils.ts:191](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L191)
 
 按 `entity` / `namespace` 查找已注册实体元数据。
 

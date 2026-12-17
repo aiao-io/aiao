@@ -21,7 +21,7 @@ found_range: branch
 found_base: '04f53175653a98918b585e2093b3fa13c2744880'
 created: 2026-12-14
 updated: 2026-12-14
-pr: https://github.com/aiao-io/rxdb/pull/275
+pr: https://github.com/aiao-io/aiao/pull/275
 ---
 
 # RV-01a271b496bd72f29dceb657fae8760b：PGlite 唯一约束冲突未归一，模型层无法定位重复字段

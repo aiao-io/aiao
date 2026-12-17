@@ -86,7 +86,7 @@ capabilities: [rx:US-033, rx:US-035, rx:US-218]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据（分支 `claude/rx-admin-template-features-43826c`，截至提交 `8458ed322`）：服务端、用户端的结算区、「我的订单」区与待提交队列、管理端的订单页（[ADMIN-US-287](ADMIN-US-287-admin-order-management.md)）与全流程用例都已落地。证据分四层：单元、集成、全栈 e2e 与部署验收。只靠单元、集成或部署验收就能证完全部条款的 AC 是 AC#7、AC#8、AC#13、AC#16、AC#17；其余要靠浏览器用例的 AC 由全栈 e2e 补齐。产品代码自 `8458ed322` 之后没有改动（之后的提交只改文档、CI 的分片方案与 bom 的 spec-typecheck 配置）；全栈 e2e 与三端比对在 `3df7946f8` 上的 PR CI run [49127494951](https://github.com/aiao-io/rx/actions/runs/49127494951) 里通过，引到的全栈用例在所列的每个项目上都通过，全部 AC 标 ✅。
+验收证据（分支 `claude/rx-admin-template-features-43826c`，截至提交 `8458ed322`）：服务端、用户端的结算区、「我的订单」区与待提交队列、管理端的订单页（[ADMIN-US-287](ADMIN-US-287-admin-order-management.md)）与全流程用例都已落地。证据分四层：单元、集成、全栈 e2e 与部署验收。只靠单元、集成或部署验收就能证完全部条款的 AC 是 AC#7、AC#8、AC#13、AC#16、AC#17；其余要靠浏览器用例的 AC 由全栈 e2e 补齐。产品代码自 `8458ed322` 之后没有改动（之后的提交只改文档、CI 的分片方案与 bom 的 spec-typecheck 配置）；全栈 e2e 与三端比对在 `3df7946f8` 上的 PR CI run [49127494951](https://github.com/aiao-io/aiao/actions/runs/49127494951) 里通过，引到的全栈用例在所列的每个项目上都通过，全部 AC 标 ✅。
 
 - 实现：迁移 [`202612130286_storefront_checkout.sql`](../../../supabase/migrations/202612130286_storefront_checkout.sql) 已登记进 [`deploy/migrations.json`](../../../deploy/migrations.json)：订单副本 `public.storefront_my_orders`、下单 `public.storefront_place_order(jsonb)` 与取消 `public.storefront_cancel_order(jsonb)`、上限表 `admin_private.checkout_limits` 与下单记录 `admin_private.checkout_placements`；覆盖 `admin_private.order_changed()` 与平台的 `rx_caller_can_edit()`，每次执行按工作台订单修复副本。用户端见 [`apps/storefront`](../../../apps/storefront/README.md)，手册见[部署手册「订单、购物车与下单」](../../../deploy/README.md#订单购物车与下单admin-us-284287)。
 - 单元：用户端 `pnpm nx run rx-admin-template-storefront:test`（`apps/storefront/src/` 下的 `*.spec.ts`），本地通过。
@@ -102,7 +102,7 @@ capabilities: [rx:US-033, rx:US-035, rx:US-218]
     - 取消：「取消：用户取消一张待处理的订单并确认，「我的订单」里它变成已取消；编辑者在订单页拉取之后看到已取消，不能再改它的状态（ADMIN-US-286 AC#10）」
     - 删除：「删除：管理员在订单页删除这张已取消的用户订单并推送；用户端不做任何操作，片刻之后「我的订单」里它消失，别的订单还在；服务端的订单、订单项与订单副本都被删除（ADMIN-US-286 AC#20，ADMIN-US-287 AC#15）」
     - 隔离：「隔离：第二个用户在用户端登录，看不到第一个人的购物车与订单，绕过界面也读不到；只读成员在订单页看得到用户订单与脱敏邮箱，没有处理入口、推送停用（ADMIN-US-286 AC#12，ADMIN-US-287 AC#6）」
-- 部署验收：`admin-deploy-acceptance` 在 `8458ed322` 上的 run [49111420981](https://github.com/aiao-io/rx/actions/runs/49111420981) 九步全部成功，本地预演栈在三端站点的 `/shop/` 下发布了用户端，第 7、8 步在切换前后核对它。
+- 部署验收：`admin-deploy-acceptance` 在 `8458ed322` 上的 run [49111420981](https://github.com/aiao-io/aiao/actions/runs/49111420981) 九步全部成功，本地预演栈在三端站点的 `/shop/` 下发布了用户端，第 7、8 步在切换前后核对它。
 
 逐条：
 

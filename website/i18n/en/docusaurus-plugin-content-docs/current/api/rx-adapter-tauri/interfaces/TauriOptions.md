@@ -1,6 +1,6 @@
 # TauriOptions
 
-Defined in: [rx-adapter-tauri/src/tauri-options.interface.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/tauri-options.interface.ts#L23)
+Defined in: [rx-adapter-tauri/src/tauri-options.interface.ts:23](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/tauri-options.interface.ts#L23)
 
 Tauri 适配器选项。
 
@@ -85,7 +85,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/sqlite-core.types.d.ts:92
 readonly transport: DesktopHostTransport;
 ```
 
-Defined in: [rx-adapter-tauri/src/tauri-options.interface.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/tauri-options.interface.ts#L30)
+Defined in: [rx-adapter-tauri/src/tauri-options.interface.ts:30](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/tauri-options.interface.ts#L30)
 
 与 Rust 宿主通信的传输层，通常由 [createTauriHostTransport](/api/rx-adapter-tauri/functions/createTauriHostTransport.md) 建。
 

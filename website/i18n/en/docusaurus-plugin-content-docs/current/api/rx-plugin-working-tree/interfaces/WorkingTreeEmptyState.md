@@ -4,7 +4,7 @@ sidebar_label: 'WorkingTreeEmptyState⟨T⟩'
 
 # WorkingTreeEmptyState`<T>`
 
-Defined in: [rx-plugin-working-tree/src/working-tree/async-state.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/async-state.ts#L76)
+Defined in: [rx-plugin-working-tree/src/working-tree/async-state.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/async-state.ts#L76)
 
 调用成功，且结果是**有语义的空**。
 
@@ -28,7 +28,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/async-state.ts:76](https://
 readonly phase: "empty";
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/async-state.ts:78](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/async-state.ts#L78)
+Defined in: [rx-plugin-working-tree/src/working-tree/async-state.ts:78](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/async-state.ts#L78)
 
 判别位
 
@@ -40,6 +40,6 @@ Defined in: [rx-plugin-working-tree/src/working-tree/async-state.ts:78](https://
 readonly value: T;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/async-state.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/async-state.ts#L81)
+Defined in: [rx-plugin-working-tree/src/working-tree/async-state.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/async-state.ts#L81)
 
 原样的返回值，只是它是空的

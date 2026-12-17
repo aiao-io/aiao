@@ -4,7 +4,7 @@
 function getAiaoRxChangeKey<T>(change): string;
 ```
 
-Defined in: [rx/src/sync-contract/VersionManager.utils.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.utils.ts#L9)
+Defined in: [rx/src/sync-contract/VersionManager.utils.ts:9](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/VersionManager.utils.ts#L9)
 
 构造业务实体的唯一键（用于 deletes/updates/inserts Map）
 

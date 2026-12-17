@@ -1,6 +1,6 @@
 # AdminCommandPaletteComponent
 
-Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:41](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L41)
+Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:41](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L41)
 
 命令面板：聚合菜单、命令与应用注册的来源（如全文搜索），键盘上下选择、回车执行。
 
@@ -16,7 +16,7 @@ Command 负责。查询、过滤、分组、最近使用与异步来源仍由面
 new AdminCommandPaletteComponent(): AdminCommandPaletteComponent;
 ```
 
-Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:56](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L56)
+Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:56](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L56)
 
 #### Returns
 
@@ -30,7 +30,7 @@ Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:56](https
 protected readonly Search: typeof LucideSearch = LucideSearch;
 ```
 
-Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:54](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L54)
+Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:54](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L54)
 
 ---
 
@@ -40,7 +40,7 @@ Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:54](https
 protected readonly shell: AdminShell<LucideIconInput>;
 ```
 
-Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:51](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L51)
+Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:51](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L51)
 
 ---
 
@@ -50,7 +50,7 @@ Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:51](https
 protected readonly state: Signal<PaletteState>;
 ```
 
-Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L53)
+Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L53)
 
 ---
 
@@ -60,7 +60,7 @@ Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:53](https
 protected readonly t: (key, params?) => string;
 ```
 
-Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L52)
+Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L52)
 
 翻译外壳文案。
 
@@ -83,7 +83,7 @@ Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:52](https
 protected entryValue(groupId, itemId): string;
 ```
 
-Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:72](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L72)
+Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:72](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L72)
 
 条目在面板里的取值：分组标识加条目标识，同一条目出现在两个分组时也不重复。
 
@@ -106,7 +106,7 @@ Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:72](https
 protected groupLabel(group): string | undefined;
 ```
 
-Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:89](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L89)
+Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:89](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L89)
 
 #### Parameters
 
@@ -126,7 +126,7 @@ Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:89](https
 protected iconOf(entry): LucideIconInput | undefined;
 ```
 
-Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L93)
+Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L93)
 
 #### Parameters
 
@@ -146,7 +146,7 @@ Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:93](https
 protected onAction(value): void;
 ```
 
-Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:84](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L84)
+Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:84](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L84)
 
 #### Parameters
 
@@ -166,7 +166,7 @@ Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:84](https
 protected onOpenChange(event): void;
 ```
 
-Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L76)
+Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L76)
 
 #### Parameters
 
@@ -187,7 +187,7 @@ Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:76](https
 protected onQuery(query): void;
 ```
 
-Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:80](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L80)
+Defined in: [rx-admin-angular/src/palette/command-palette.component.ts:80](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/palette/command-palette.component.ts#L80)
 
 #### Parameters
 

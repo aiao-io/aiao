@@ -1,6 +1,6 @@
 # VersionedTransactionGuard
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:170](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L170)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:170](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L170)
 
 一个事务单元内的 QueryCache / 其余实体混用守卫
 
@@ -22,7 +22,7 @@ spec.md 场景 7 明确排除了这个前提。
 record(entityName): void;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:177](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L177)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:177](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L177)
 
 登记本事务内的一次实体操作
 

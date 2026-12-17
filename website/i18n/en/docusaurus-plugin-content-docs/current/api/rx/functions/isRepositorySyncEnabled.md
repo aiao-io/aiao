@@ -4,7 +4,7 @@
 function isRepositorySyncEnabled(repoSync?): boolean;
 ```
 
-Defined in: [rx/src/sync-contract/sync-type-utils.ts:234](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/sync-type-utils.ts#L234)
+Defined in: [rx/src/sync-contract/sync-type-utils.ts:234](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/sync-type-utils.ts#L234)
 
 判定仓库的同步开关是否处于启用状态
 

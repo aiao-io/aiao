@@ -4,7 +4,7 @@
 function createWorkingTreeCapturePort(executor, host, token, key): WorkingTreeCapturePort;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:526](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L526)
+Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:526](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L526)
 
 把一个事务执行器包成**单个身份**的 [WorkingTreeCapturePort](/api/rx-plugin-working-tree/interfaces/WorkingTreeCapturePort.md)
 

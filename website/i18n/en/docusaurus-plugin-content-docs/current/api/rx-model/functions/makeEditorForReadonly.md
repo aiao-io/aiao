@@ -6,7 +6,7 @@ function makeEditorForReadonly(
 ): string | IEditor<any, any> | ((args) => string | IEditor<any, any>) | undefined;
 ```
 
-Defined in: [rx-model/src/entity-table/columns/column-utils.ts:156](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/column-utils.ts#L156)
+Defined in: [rx-model/src/entity-table/columns/column-utils.ts:156](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/column-utils.ts#L156)
 
 构建编辑器函数：非只读行使用指定编辑器名称，只读行返回 undefined
 

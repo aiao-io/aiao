@@ -1,6 +1,6 @@
 # ReplayEventRecord
 
-Defined in: [rx-plugin-replay/src/entities.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/entities.ts#L76)
+Defined in: [rx-plugin-replay/src/entities.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/entities.ts#L76)
 
 一条 rrweb 事件（表 `replay_event`），只存在于录制库。
 
@@ -28,7 +28,7 @@ new ReplayEventRecord(): ReplayEventRecord;
 bytes: number;
 ```
 
-Defined in: [rx-plugin-replay/src/entities.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/entities.ts#L90)
+Defined in: [rx-plugin-replay/src/entities.ts:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/entities.ts#L90)
 
 `JSON.stringify(data)` 的 UTF-8 字节数。
 
@@ -40,7 +40,7 @@ Defined in: [rx-plugin-replay/src/entities.ts:90](https://github.com/aiao-io/rx/
 data: eventWithTime;
 ```
 
-Defined in: [rx-plugin-replay/src/entities.ts:88](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/entities.ts#L88)
+Defined in: [rx-plugin-replay/src/entities.ts:88](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/entities.ts#L88)
 
 整条 rrweb 事件。
 
@@ -52,7 +52,7 @@ Defined in: [rx-plugin-replay/src/entities.ts:88](https://github.com/aiao-io/rx/
 id: string;
 ```
 
-Defined in: [rx-plugin-replay/src/entities.ts:78](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/entities.ts#L78)
+Defined in: [rx-plugin-replay/src/entities.ts:78](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/entities.ts#L78)
 
 主键，`${sessionId}:${seq}`。
 
@@ -64,7 +64,7 @@ Defined in: [rx-plugin-replay/src/entities.ts:78](https://github.com/aiao-io/rx/
 seq: number;
 ```
 
-Defined in: [rx-plugin-replay/src/entities.ts:82](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/entities.ts#L82)
+Defined in: [rx-plugin-replay/src/entities.ts:82](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/entities.ts#L82)
 
 会话内严格递增，跨刷新连续。
 
@@ -76,7 +76,7 @@ Defined in: [rx-plugin-replay/src/entities.ts:82](https://github.com/aiao-io/rx/
 sessionId: string;
 ```
 
-Defined in: [rx-plugin-replay/src/entities.ts:80](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/entities.ts#L80)
+Defined in: [rx-plugin-replay/src/entities.ts:80](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/entities.ts#L80)
 
 所属会话（不建外键，删除由插件按序执行）。
 
@@ -88,7 +88,7 @@ Defined in: [rx-plugin-replay/src/entities.ts:80](https://github.com/aiao-io/rx/
 timestamp: number;
 ```
 
-Defined in: [rx-plugin-replay/src/entities.ts:86](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/entities.ts#L86)
+Defined in: [rx-plugin-replay/src/entities.ts:86](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/entities.ts#L86)
 
 rrweb 事件的 `timestamp`（epoch ms）。
 
@@ -100,6 +100,6 @@ rrweb 事件的 `timestamp`（epoch ms）。
 type: number;
 ```
 
-Defined in: [rx-plugin-replay/src/entities.ts:84](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/entities.ts#L84)
+Defined in: [rx-plugin-replay/src/entities.ts:84](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/entities.ts#L84)
 
 rrweb `EventType` 数值。

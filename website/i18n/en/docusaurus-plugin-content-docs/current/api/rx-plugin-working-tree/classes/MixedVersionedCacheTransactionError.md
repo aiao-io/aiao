@@ -1,6 +1,6 @@
 # MixedVersionedCacheTransactionError
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:258](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L258)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:258](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L258)
 
 QueryCache 实体与其余实体混进了同一个事务单元
 
@@ -29,7 +29,7 @@ QueryCache 实体与其余实体混进了同一个事务单元
 new MixedVersionedCacheTransactionError(versionedEntityName, cacheEntityName): MixedVersionedCacheTransactionError;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:267](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L267)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:267](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L267)
 
 只由 `createTransactionGuard()` 在**另一边的实体刚出现**的那一刻构造。
 
@@ -78,7 +78,7 @@ Defined in: packages/rx/dist/AiaoRxError.d.ts:196
 readonly cacheEntityName: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:271](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L271)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:271](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L271)
 
 本事务内先撞上的 QueryCache 实体名
 
@@ -180,7 +180,7 @@ Defined in: packages/rx/dist/AiaoRxError.d.ts:198
 readonly versionedEntityName: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:269](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L269)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:269](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L269)
 
 本事务内先撞上的非 QueryCache 实体名
 

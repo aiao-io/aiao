@@ -1,6 +1,6 @@
 # CommitEncryptedAtRestError
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:142](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L142)
+Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:142](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L142)
 
 一个加密列的值没有以落库形态进入 commit（FR-038）。
 
@@ -36,7 +36,7 @@ new CommitEncryptedAtRestError(
 ): CommitEncryptedAtRestError;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:152](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L152)
+Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:152](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L152)
 
 只由本文件的 `assertColumnEncryptedAtRest` 在逐列扫描时构造。
 
@@ -89,7 +89,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly column: CommitPatchColumn;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:162](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L162)
+Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:162](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L162)
 
 命中处所在的列
 
@@ -101,7 +101,7 @@ Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:162](https://gith
 readonly entity: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:156](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L156)
+Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:156](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L156)
 
 目标实体名
 
@@ -113,7 +113,7 @@ Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:156](https://gith
 readonly entityId: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:158](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L158)
+Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:158](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L158)
 
 目标实体主键
 
@@ -153,7 +153,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly namespace: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:154](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L154)
+Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:154](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L154)
 
 目标实体的命名空间
 
@@ -165,7 +165,7 @@ Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:154](https://gith
 readonly property: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:164](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L164)
+Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:164](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L164)
 
 命中处的加密属性名
 
@@ -177,7 +177,7 @@ Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:164](https://gith
 readonly reason: CommitEncryptedAtRestReason;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:166](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L166)
+Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:166](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L166)
 
 见 [CommitEncryptedAtRestReason](/api/rx-plugin-working-tree/type-aliases/CommitEncryptedAtRestReason.md)
 
@@ -203,7 +203,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly unitId: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:160](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L160)
+Defined in: [rx-plugin-working-tree/src/commit/commit-codec.ts:160](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-codec.ts#L160)
 
 命中处所属的变更单元
 

@@ -6,7 +6,7 @@
 function pickBy<T, K>(object, predicate): Pick<T, K>;
 ```
 
-Defined in: [utils/src/object/pickBy.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/pickBy.ts#L10)
+Defined in: [utils/src/object/pickBy.ts:10](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/pickBy.ts#L10)
 
 创建仅保留满足断言属性的新对象（键类型谓词重载）
 
@@ -38,7 +38,7 @@ Defined in: [utils/src/object/pickBy.ts:10](https://github.com/aiao-io/rx/blob/d
 function pickBy<T>(object, predicate): Partial<T>;
 ```
 
-Defined in: [utils/src/object/pickBy.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/pickBy.ts#L25)
+Defined in: [utils/src/object/pickBy.ts:25](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/pickBy.ts#L25)
 
 创建仅保留满足断言属性的新对象
 

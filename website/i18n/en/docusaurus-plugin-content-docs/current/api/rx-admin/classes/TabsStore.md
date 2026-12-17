@@ -1,6 +1,6 @@
 # TabsStore
 
-Defined in: [rx-admin/src/tabs/tabs-store.ts:82](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L82)
+Defined in: [rx-admin/src/tabs/tabs-store.ts:82](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L82)
 
 页签状态：打开 / 关闭 / 固定 / 排序 / 访问历史，并按偏好持久化到会话或本机。
 
@@ -21,7 +21,7 @@ Defined in: [rx-admin/src/tabs/tabs-store.ts:82](https://github.com/aiao-io/rx/b
 new TabsStore(options): TabsStore;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-store.ts:105](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L105)
+Defined in: [rx-admin/src/tabs/tabs-store.ts:105](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L105)
 
 创建页签状态并从持久化介质恢复。
 
@@ -45,7 +45,7 @@ Defined in: [rx-admin/src/tabs/tabs-store.ts:105](https://github.com/aiao-io/rx/
 get changes$(): Observable<TabsState>;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-store.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L97)
+Defined in: [rx-admin/src/tabs/tabs-store.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L97)
 
 回放当前状态并推送后续变更。
 
@@ -69,7 +69,7 @@ Defined in: [rx-admin/src/tabs/tabs-store.ts:97](https://github.com/aiao-io/rx/b
 get value(): TabsState;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-store.ts:92](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L92)
+Defined in: [rx-admin/src/tabs/tabs-store.ts:92](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L92)
 
 当前状态的同步快照。
 
@@ -91,7 +91,7 @@ Defined in: [rx-admin/src/tabs/tabs-store.ts:92](https://github.com/aiao-io/rx/b
 close(key): CloseOutcome;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-store.ts:145](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L145)
+Defined in: [rx-admin/src/tabs/tabs-store.ts:145](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L145)
 
 关闭页签。
 
@@ -115,7 +115,7 @@ Defined in: [rx-admin/src/tabs/tabs-store.ts:145](https://github.com/aiao-io/rx/
 closeAll(): CloseOutcome;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-store.ts:180](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L180)
+Defined in: [rx-admin/src/tabs/tabs-store.ts:180](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L180)
 
 关闭全部非固定页签。
 
@@ -133,7 +133,7 @@ Defined in: [rx-admin/src/tabs/tabs-store.ts:180](https://github.com/aiao-io/rx/
 closeLeft(key): CloseOutcome;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-store.ts:163](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L163)
+Defined in: [rx-admin/src/tabs/tabs-store.ts:163](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L163)
 
 关闭左侧页签。
 
@@ -157,7 +157,7 @@ Defined in: [rx-admin/src/tabs/tabs-store.ts:163](https://github.com/aiao-io/rx/
 closeOthers(key): CloseOutcome;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-store.ts:154](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L154)
+Defined in: [rx-admin/src/tabs/tabs-store.ts:154](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L154)
 
 关闭其余页签。
 
@@ -181,7 +181,7 @@ Defined in: [rx-admin/src/tabs/tabs-store.ts:154](https://github.com/aiao-io/rx/
 closeRight(key): CloseOutcome;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-store.ts:172](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L172)
+Defined in: [rx-admin/src/tabs/tabs-store.ts:172](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L172)
 
 关闭右侧页签。
 
@@ -205,7 +205,7 @@ Defined in: [rx-admin/src/tabs/tabs-store.ts:172](https://github.com/aiao-io/rx/
 deactivate(): void;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-store.ts:136](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L136)
+Defined in: [rx-admin/src/tabs/tabs-store.ts:136](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L136)
 
 当前路由不属于任何页签时，清除活动状态并保留已有页签与访问历史。
 
@@ -221,7 +221,7 @@ Defined in: [rx-admin/src/tabs/tabs-store.ts:136](https://github.com/aiao-io/rx/
 destroy(): void;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-store.ts:210](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L210)
+Defined in: [rx-admin/src/tabs/tabs-store.ts:210](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L210)
 
 停止跟随偏好变化。
 
@@ -237,7 +237,7 @@ Defined in: [rx-admin/src/tabs/tabs-store.ts:210](https://github.com/aiao-io/rx/
 open(url, title): void;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-store.ts:129](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L129)
+Defined in: [rx-admin/src/tabs/tabs-store.ts:129](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L129)
 
 打开或激活页签（路由变化后调用）。已有同键页签（例如同一页面的子路径）时更新它的地址与标题，不新增页签。
 
@@ -260,7 +260,7 @@ Defined in: [rx-admin/src/tabs/tabs-store.ts:129](https://github.com/aiao-io/rx/
 reorder(key, toIndex): void;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-store.ts:197](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L197)
+Defined in: [rx-admin/src/tabs/tabs-store.ts:197](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L197)
 
 移动页签。
 
@@ -283,7 +283,7 @@ Defined in: [rx-admin/src/tabs/tabs-store.ts:197](https://github.com/aiao-io/rx/
 retitle(resolve): void;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-store.ts:205](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L205)
+Defined in: [rx-admin/src/tabs/tabs-store.ts:205](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L205)
 
 重新解析标题（语言切换、菜单更新后）。
 
@@ -305,7 +305,7 @@ Defined in: [rx-admin/src/tabs/tabs-store.ts:205](https://github.com/aiao-io/rx/
 subscribe(listener): () => void;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-store.ts:120](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L120)
+Defined in: [rx-admin/src/tabs/tabs-store.ts:120](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L120)
 
 订阅后续变更。
 
@@ -333,7 +333,7 @@ Defined in: [rx-admin/src/tabs/tabs-store.ts:120](https://github.com/aiao-io/rx/
 togglePin(key): void;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-store.ts:188](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L188)
+Defined in: [rx-admin/src/tabs/tabs-store.ts:188](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-store.ts#L188)
 
 切换固定状态。
 

@@ -14,7 +14,7 @@ type ReplayRestoreResult =
     };
 ```
 
-Defined in: [rx-plugin-replay/src/types.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L24)
+Defined in: [rx-plugin-replay/src/types.ts:24](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L24)
 
 `restoreToCommit()` 的结果：工作树 `restore()` 结果里回放用得上的那部分。
 

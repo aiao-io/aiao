@@ -264,7 +264,7 @@ owner 2026-10-16 确认，与 US-312 同在 PR #122 交付：
 
 ## References
 
-- [PR #122](https://github.com/aiao-io/rx/pull/122)（squash `b109ba33`）— 交付
+- [PR #122](https://github.com/aiao-io/aiao/pull/122)（squash `b109ba33`）— 交付
 - [epic-006 场景二：不切换就预览或对比](../../epics/epic-006-working-tree-commits.md#场景二不切换就预览或对比)
 - [epic-006 共同前提：不切换也能读到另一条线](../../epics/epic-006-working-tree-commits.md#共同前提不切换也能读到另一条线)
 - [epic-006 设计指点](../../epics/epic-006-working-tree-commits.md#设计指点)

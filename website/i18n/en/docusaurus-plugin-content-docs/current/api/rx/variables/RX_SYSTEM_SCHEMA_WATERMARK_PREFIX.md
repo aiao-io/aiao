@@ -4,7 +4,7 @@
 const RX_SYSTEM_SCHEMA_WATERMARK_PREFIX: '__rx_system_schema__:';
 ```
 
-Defined in: [rx/src/system/migration.ts:82](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L82)
+Defined in: [rx/src/system/migration.ts:82](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L82)
 
 系统表结构水位行的名字前缀
 

@@ -1,6 +1,6 @@
 # PGliteRestoreOptions
 
-Defined in: [rx-adapter-pglite/src/backup/restore-pglite-database.ts:68](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/restore-pglite-database.ts#L68)
+Defined in: [rx-adapter-pglite/src/backup/restore-pglite-database.ts:68](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/restore-pglite-database.ts#L68)
 
 PGlite 恢复选项。
 
@@ -16,7 +16,7 @@ PGlite 恢复选项。
 readonly onStage?: (stage) => void | Promise<void>;
 ```
 
-Defined in: [rx-adapter-pglite/src/backup/restore-pglite-database.ts:75](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/restore-pglite-database.ts#L75)
+Defined in: [rx-adapter-pglite/src/backup/restore-pglite-database.ts:75](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/restore-pglite-database.ts#L75)
 
 阶段回调，会被 `await`。
 

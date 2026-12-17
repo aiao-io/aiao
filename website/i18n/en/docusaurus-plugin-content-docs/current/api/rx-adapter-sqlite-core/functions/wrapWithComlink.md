@@ -4,7 +4,7 @@
 function wrapWithComlink<T>(directClient, options): T | Remote<T>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/create\_sqlite\_client.ts:129](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/create_sqlite_client.ts#L129)
+Defined in: [rx-adapter-sqlite-core/src/create\_sqlite\_client.ts:129](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/create_sqlite_client.ts#L129)
 
 提供 Worker/SharedWorker 选项时使用 Comlink 包装客户端，否则返回直接客户端。
 

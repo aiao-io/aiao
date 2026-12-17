@@ -4,7 +4,7 @@
 function resolveCardDrop(columns, movedId, x, y): CardDropTarget | null;
 ```
 
-Defined in: [rx-plugin-board/src/drop-resolution.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/drop-resolution.ts#L47)
+Defined in: [rx-plugin-board/src/drop-resolution.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/drop-resolution.ts#L47)
 
 指针坐标 → 列首 / 两邻之间 / 列尾 / 空列；原位落点返回 `null`（调用方不发起重排）。
 

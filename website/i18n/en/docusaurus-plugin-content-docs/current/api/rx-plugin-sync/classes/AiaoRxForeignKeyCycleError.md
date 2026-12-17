@@ -1,6 +1,6 @@
 # AiaoRxForeignKeyCycleError
 
-Defined in: [rx-plugin-sync/src/foreign-key-cycle-error.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/foreign-key-cycle-error.ts#L32)
+Defined in: [rx-plugin-sync/src/foreign-key-cycle-error.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/foreign-key-cycle-error.ts#L32)
 
 外键成环的仓库没有被同步（US-038）
 
@@ -37,7 +37,7 @@ new AiaoRxForeignKeyCycleError(
 ): AiaoRxForeignKeyCycleError;
 ```
 
-Defined in: [rx-plugin-sync/src/foreign-key-cycle-error.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/foreign-key-cycle-error.ts#L33)
+Defined in: [rx-plugin-sync/src/foreign-key-cycle-error.ts:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/foreign-key-cycle-error.ts#L33)
 
 #### Parameters
 
@@ -78,7 +78,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly cycle: DependencyCycle;
 ```
 
-Defined in: [rx-plugin-sync/src/foreign-key-cycle-error.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/foreign-key-cycle-error.ts#L37)
+Defined in: [rx-plugin-sync/src/foreign-key-cycle-error.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/foreign-key-cycle-error.ts#L37)
 
 它所在的环
 
@@ -118,7 +118,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly reason: AiaoRxForeignKeyCycleReason;
 ```
 
-Defined in: [rx-plugin-sync/src/foreign-key-cycle-error.ts:39](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/foreign-key-cycle-error.ts#L39)
+Defined in: [rx-plugin-sync/src/foreign-key-cycle-error.ts:39](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/foreign-key-cycle-error.ts#L39)
 
 原因
 
@@ -130,7 +130,7 @@ Defined in: [rx-plugin-sync/src/foreign-key-cycle-error.ts:39](https://github.co
 readonly repository: RepositoryIdentifier;
 ```
 
-Defined in: [rx-plugin-sync/src/foreign-key-cycle-error.ts:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/foreign-key-cycle-error.ts#L35)
+Defined in: [rx-plugin-sync/src/foreign-key-cycle-error.ts:35](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/foreign-key-cycle-error.ts#L35)
 
 没有被同步的仓库
 

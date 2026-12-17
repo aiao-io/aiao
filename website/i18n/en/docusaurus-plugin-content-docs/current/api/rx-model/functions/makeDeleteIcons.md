@@ -4,7 +4,7 @@
 function makeDeleteIcons(label, labelWidth?): unknown[];
 ```
 
-Defined in: [rx-model/src/entity-table/columns/column-utils.ts:644](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/column-utils.ts#L644)
+Defined in: [rx-model/src/entity-table/columns/column-utils.ts:644](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/column-utils.ts#L644)
 
 生成删除按钮的图标选项（SVG 图标 + 文字标签）
 

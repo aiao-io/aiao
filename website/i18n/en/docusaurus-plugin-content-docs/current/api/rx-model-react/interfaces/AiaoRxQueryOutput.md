@@ -4,7 +4,7 @@ sidebar_label: 'AiaoRxQueryOutput⟨T⟩'
 
 # AiaoRxQueryOutput`<T>`
 
-Defined in: [rx-model-react/src/query-builder/query-builder/query-builder.tsx:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/query-builder/query-builder.tsx#L34)
+Defined in: [rx-model-react/src/query-builder/query-builder/query-builder.tsx:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/query-builder/query-builder.tsx#L34)
 
 AiaoRx 查询输出格式。
 
@@ -22,7 +22,7 @@ AiaoRx 查询输出格式。
 combinator: 'and' | 'or';
 ```
 
-Defined in: [rx-model-react/src/query-builder/query-builder/query-builder.tsx:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/query-builder/query-builder.tsx#L35)
+Defined in: [rx-model-react/src/query-builder/query-builder/query-builder.tsx:35](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/query-builder/query-builder.tsx#L35)
 
 ---
 
@@ -38,4 +38,4 @@ rules: (
 })[];
 ```
 
-Defined in: [rx-model-react/src/query-builder/query-builder/query-builder.tsx:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/query-builder/query-builder.tsx#L36)
+Defined in: [rx-model-react/src/query-builder/query-builder/query-builder.tsx:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/query-builder/query-builder.tsx#L36)

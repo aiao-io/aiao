@@ -1,6 +1,6 @@
 # AiaoRxBackupError
 
-Defined in: [rx/src/backup/backup-error.ts:70](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-error.ts#L70)
+Defined in: [rx/src/backup/backup-error.ts:70](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-error.ts#L70)
 
 备份 / 恢复失败。
 
@@ -32,7 +32,7 @@ new AiaoRxBackupError(
 ): AiaoRxBackupError;
 ```
 
-Defined in: [rx/src/backup/backup-error.ts:74](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-error.ts#L74)
+Defined in: [rx/src/backup/backup-error.ts:74](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-error.ts#L74)
 
 #### Parameters
 
@@ -74,7 +74,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: AiaoRxBackupErrorCode;
 ```
 
-Defined in: [rx/src/backup/backup-error.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-error.ts#L76)
+Defined in: [rx/src/backup/backup-error.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-error.ts#L76)
 
 稳定错误分类。
 
@@ -86,7 +86,7 @@ Defined in: [rx/src/backup/backup-error.ts:76](https://github.com/aiao-io/rx/blo
 readonly details: AiaoRxBackupErrorDetails;
 ```
 
-Defined in: [rx/src/backup/backup-error.ts:72](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-error.ts#L72)
+Defined in: [rx/src/backup/backup-error.ts:72](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-error.ts#L72)
 
 结构化细节，可能为空对象。
 

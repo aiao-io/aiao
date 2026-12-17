@@ -8,7 +8,7 @@ sidebar_label: 'SqliteOfficialRepositoryConstructor⟨T⟩'
 type SqliteOfficialRepositoryConstructor<T> = new (adapter, EntityType) => T;
 ```
 
-Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L45)
+Defined in: [rx-adapter-sqlite/src/sqlite-official.interface.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite/src/sqlite-official.interface.ts#L45)
 
 自定义 Repository 类的构造器签名。
 

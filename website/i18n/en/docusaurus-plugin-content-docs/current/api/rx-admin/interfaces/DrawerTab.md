@@ -1,6 +1,6 @@
 # DrawerTab
 
-Defined in: [rx-admin/src/preferences/drawer-model.ts:74](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/drawer-model.ts#L74)
+Defined in: [rx-admin/src/preferences/drawer-model.ts:74](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/drawer-model.ts#L74)
 
 抽屉里的一个页签。
 
@@ -12,7 +12,7 @@ Defined in: [rx-admin/src/preferences/drawer-model.ts:74](https://github.com/aia
 readonly id: PreferenceTab;
 ```
 
-Defined in: [rx-admin/src/preferences/drawer-model.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/drawer-model.ts#L76)
+Defined in: [rx-admin/src/preferences/drawer-model.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/drawer-model.ts#L76)
 
 页签标识。
 
@@ -24,7 +24,7 @@ Defined in: [rx-admin/src/preferences/drawer-model.ts:76](https://github.com/aia
 readonly label: string;
 ```
 
-Defined in: [rx-admin/src/preferences/drawer-model.ts:78](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/drawer-model.ts#L78)
+Defined in: [rx-admin/src/preferences/drawer-model.ts:78](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/drawer-model.ts#L78)
 
 页签标题。
 
@@ -36,6 +36,6 @@ Defined in: [rx-admin/src/preferences/drawer-model.ts:78](https://github.com/aia
 readonly sections: DrawerSection[];
 ```
 
-Defined in: [rx-admin/src/preferences/drawer-model.ts:80](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/drawer-model.ts#L80)
+Defined in: [rx-admin/src/preferences/drawer-model.ts:80](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/drawer-model.ts#L80)
 
 分组。

@@ -4,7 +4,7 @@
 function removeOpfsFiles(names): Promise<void>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/worktree/drop-storage.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/worktree/drop-storage.ts#L61)
+Defined in: [rx-adapter-sqlite-core/src/worktree/drop-storage.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/worktree/drop-storage.ts#L61)
 
 删 OPFS 根目录下的一组文件；不存在的跳过。
 

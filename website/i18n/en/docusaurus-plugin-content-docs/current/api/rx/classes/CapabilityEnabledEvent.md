@@ -1,6 +1,6 @@
 # CapabilityEnabledEvent
 
-Defined in: [rx/src/rx-events.ts:661](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L661)
+Defined in: [rx/src/rx-events.ts:661](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L661)
 
 能力启用事件（FR-037）。
 
@@ -17,7 +17,7 @@ Defined in: [rx/src/rx-events.ts:661](https://github.com/aiao-io/rx/blob/da799da
 new CapabilityEnabledEvent(capability): CapabilityEnabledEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:664](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L664)
+Defined in: [rx/src/rx-events.ts:664](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L664)
 
 #### Parameters
 
@@ -37,7 +37,7 @@ Defined in: [rx/src/rx-events.ts:664](https://github.com/aiao-io/rx/blob/da799da
 readonly capability: string;
 ```
 
-Defined in: [rx/src/rx-events.ts:666](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L666)
+Defined in: [rx/src/rx-events.ts:666](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L666)
 
 能力名，与 `AiaoRxSystemContribution.capability` 同值
 
@@ -49,4 +49,4 @@ Defined in: [rx/src/rx-events.ts:666](https://github.com/aiao-io/rx/blob/da799da
 readonly type: "CAPABILITY_ENABLED" = CAPABILITY_ENABLED_EVENT;
 ```
 
-Defined in: [rx/src/rx-events.ts:662](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L662)
+Defined in: [rx/src/rx-events.ts:662](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L662)

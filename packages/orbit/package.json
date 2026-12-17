@@ -54,7 +54,7 @@
   "description": "Orbit: isolated runtime kernel for embedding web apps (micro-frontends) in Aiao desktop shells.",
   "homepage": "https://rx.aiao.io",
   "bugs": {
-    "url": "https://github.com/aiao-io/rx/issues"
+    "url": "https://github.com/aiao-io/aiao/issues"
   },
   "keywords": [
     "aiao",
@@ -65,7 +65,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aiao-io/rx.git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
     "directory": "packages/orbit"
   },
   "sideEffects": false,

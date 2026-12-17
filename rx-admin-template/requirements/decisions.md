@@ -363,7 +363,7 @@ D-32 修订（2026-12-11，开关、推送按钮、历史页签的路径与复�
 
 ## D-33：变更请求照 GitHub 的拉取请求改版：列表 /pulls 与详情 /pull/:id 分三个页签，分支页可以新建变更请求
 
-2026-12-08 产品负责人提出：「变更请求」页参考 GitHub 的拉取请求列表（https://github.com/aiao-io/rx/pulls）与详情（https://github.com/aiao-io/rx/pull/267）优化交互，页面地址的名字对齐 `pulls`、`pull`；分支页参考 GitHub 的 branches 页，在分支页上可以发起新的变更请求。同日拍板（选择题，都选了推荐项）：详情照 GitHub 分三个页签；分支页的入口放在「变更请求」一列。交付见 [ADMIN-US-277](stories/collaboration/ADMIN-US-277-github-style-change-requests.md)。
+2026-12-08 产品负责人提出：「变更请求」页参考 GitHub 的拉取请求列表（https://github.com/aiao-io/aiao/pulls）与详情（https://github.com/aiao-io/aiao/pull/267）优化交互，页面地址的名字对齐 `pulls`、`pull`；分支页参考 GitHub 的 branches 页，在分支页上可以发起新的变更请求。同日拍板（选择题，都选了推荐项）：详情照 GitHub 分三个页签；分支页的入口放在「变更请求」一列。交付见 [ADMIN-US-277](stories/collaboration/ADMIN-US-277-github-style-change-requests.md)。
 
 1. **地址照 GitHub。** 列表是 `/pulls`，一条变更请求是 `/pull/:id`。列表的状态与分组写在查询里（`?state=closed`、`?group=review|mine`），详情的页签也写在查询里（`?tab=commits|files`）：外壳的页签栏按路径区分页签，换详情的页签不另开一个外壳页签（「我的修改」页的页签原先也这样写在查询里，2026-12-11 起改成路径 `/my-changes/history`、靠外壳的 `tabKey` 选项并进同一个外壳页签，见 D-32）；通知的去向照旧带 `?thread=`。侧栏的「变更请求」经菜单别名也认 `/pull/:id`（平台的菜单节点新增 `aliases`），详情页上侧栏高亮、面包屑与外壳页签仍是「变更请求」。产品没上线，改名之前的 `/changes` 不留重定向（[D-31](#d-31首发无需旧版本升级)），同不认识的地址一样回到概览；`/notifications` 改转到 `/pulls`。
 2. **列表照 GitHub 的 Pull requests 页。** 顶栏（同日用户拍板，照实体页的工具条、吸顶）左边是标题，右边依次是按标题筛选的搜索框、状态切换「打开 N」「已关闭 N」（打开的是未送审与审核中，已关闭的含已合并，缺省只看打开的，同 GitHub 的 `is:open`）、三组（待我审核、我发起的、全部，[ADMIN-US-265](stories/collaboration/ADMIN-US-265-review-inbox-notifications-presence-in-shell.md) 的分组不变）；每一行是按状态着色的图标、标题（链到详情）与一行说明（状态、谁发起、哪条分支合并进主干，待我审核与预览待刷新另有标记）。「新建变更请求」先选我名下能新建的分支，再打开送审对话框。

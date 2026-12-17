@@ -4,7 +4,7 @@ sidebar_label: 'QueryCacheEngine⟨T⟩'
 
 # QueryCacheEngine`<T>`
 
-Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:156](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L156)
+Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:156](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L156)
 
 **`Experimental`**
 
@@ -54,7 +54,7 @@ new QueryCacheEngine<T>(
 ): QueryCacheEngine<T>;
 ```
 
-Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:214](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L214)
+Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:214](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L214)
 
 **`Experimental`**
 
@@ -80,7 +80,7 @@ Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:214](https://github.co
 readonly entityName: string;
 ```
 
-Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:205](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L205)
+Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:205](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L205)
 
 **`Experimental`**
 
@@ -94,7 +94,7 @@ Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:205](https://github.co
 create(data): Observable<InstanceType<T>>;
 ```
 
-Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:414](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L414)
+Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:414](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L414)
 
 **`Experimental`**
 
@@ -138,7 +138,7 @@ repo.create({ name: 'New Product', price: 99 }).subscribe();
 delete(ids): Observable<void>;
 ```
 
-Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:482](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L482)
+Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:482](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L482)
 
 **`Experimental`**
 
@@ -182,7 +182,7 @@ repo.delete(['p1', 'p2', 'p3']).subscribe();
 find(options): Observable<InstanceType<T>[]>;
 ```
 
-Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:256](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L256)
+Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:256](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L256)
 
 **`Experimental`**
 
@@ -237,7 +237,7 @@ repo.find({ where: { ... }, localCacheFirst: true })
 findById(id): Observable<InstanceType<T> | null>;
 ```
 
-Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:352](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L352)
+Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:352](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L352)
 
 **`Experimental`**
 
@@ -269,7 +269,7 @@ repo.findById('product-123').subscribe();
 invalidateInflight(): void;
 ```
 
-Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:334](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L334)
+Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:334](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L334)
 
 **`Experimental`**
 
@@ -303,7 +303,7 @@ Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:334](https://github.co
 supersedeInflightWrites(ids): void;
 ```
 
-Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:509](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L509)
+Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:509](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L509)
 
 **`Experimental`**
 
@@ -335,7 +335,7 @@ Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:509](https://github.co
 update(id, data): Observable<InstanceType<T>>;
 ```
 
-Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:450](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L450)
+Defined in: [rx-plugin-querycache/src/QueryCacheEngine.ts:450](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-querycache/src/QueryCacheEngine.ts#L450)
 
 **`Experimental`**
 

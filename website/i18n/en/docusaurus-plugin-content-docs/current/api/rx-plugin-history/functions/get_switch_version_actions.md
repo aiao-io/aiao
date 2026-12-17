@@ -4,7 +4,7 @@
 function get_switch_version_actions(changes, isPatch, actions?): SwitchVersionActions;
 ```
 
-Defined in: [rx-plugin-history/src/switch-branch-actions.ts:255](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-branch-actions.ts#L255)
+Defined in: [rx-plugin-history/src/switch-branch-actions.ts:255](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-branch-actions.ts#L255)
 
 **`Internal`**
 

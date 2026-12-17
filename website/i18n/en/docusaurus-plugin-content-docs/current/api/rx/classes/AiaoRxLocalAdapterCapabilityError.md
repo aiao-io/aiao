@@ -1,6 +1,6 @@
 # AiaoRxLocalAdapterCapabilityError
 
-Defined in: [rx/src/AiaoRxError.ts:120](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L120)
+Defined in: [rx/src/AiaoRxError.ts:120](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L120)
 
 被配置为 `sync.local` 的适配器跑不了系统引导 —— 缺 `AiaoRx.connect()` 本地分支要调的成员。
 
@@ -41,7 +41,7 @@ try {
 new AiaoRxLocalAdapterCapabilityError(adapterName, missing): AiaoRxLocalAdapterCapabilityError;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:123](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L123)
+Defined in: [rx/src/AiaoRxError.ts:123](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L123)
 
 #### Parameters
 
@@ -66,7 +66,7 @@ Defined in: [rx/src/AiaoRxError.ts:123](https://github.com/aiao-io/rx/blob/da799
 readonly adapterName: string;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:125](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L125)
+Defined in: [rx/src/AiaoRxError.ts:125](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L125)
 
 配置里 `sync.local.adapter` 的名字
 
@@ -92,7 +92,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: "RX_LOCAL_ADAPTER_CAPABILITY_MISSING";
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:121](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L121)
+Defined in: [rx/src/AiaoRxError.ts:121](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L121)
 
 ---
 
@@ -116,7 +116,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly missing: readonly string[];
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:127](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L127)
+Defined in: [rx/src/AiaoRxError.ts:127](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L127)
 
 缺失的成员名，按声明顺序
 

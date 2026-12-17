@@ -1,6 +1,6 @@
 # AiaoRxPluginSync
 
-Defined in: [rx-plugin-sync/src/plugin.ts:79](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/plugin.ts#L79)
+Defined in: [rx-plugin-sync/src/plugin.ts:79](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/plugin.ts#L79)
 
 推拉同步 / 冲突 / 仓库依赖序插件。
 
@@ -75,7 +75,7 @@ Defined in: packages/rx/dist/rx-plugin.d.ts:184
 readonly inject: readonly ["plugin:history"];
 ```
 
-Defined in: [rx-plugin-sync/src/plugin.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/plugin.ts#L81)
+Defined in: [rx-plugin-sync/src/plugin.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/plugin.ts#L81)
 
 声明本插件需要哪些依赖就绪之后才能安装。
 
@@ -121,7 +121,7 @@ async install(scope: LifecycleScope) {
 readonly lifecycle: "scoped";
 ```
 
-Defined in: [rx-plugin-sync/src/plugin.ts:80](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/plugin.ts#L80)
+Defined in: [rx-plugin-sync/src/plugin.ts:80](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/plugin.ts#L80)
 
 声明本插件已迁移到作用域拆卸。
 
@@ -146,7 +146,7 @@ Defined in: [rx-plugin-sync/src/plugin.ts:80](https://github.com/aiao-io/rx/blob
 name: Uncapitalize<string> = 'sync';
 ```
 
-Defined in: [rx-plugin-sync/src/plugin.ts:82](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/plugin.ts#L82)
+Defined in: [rx-plugin-sync/src/plugin.ts:82](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/plugin.ts#L82)
 
 插件名，用于日志与宿主侧的错误归因
 
@@ -176,7 +176,7 @@ Defined in: packages/rx/dist/rx-plugin.d.ts:183
 readonly system: AiaoRxSystemContribution = SYNC_SYSTEM_CONTRIBUTION;
 ```
 
-Defined in: [rx-plugin-sync/src/plugin.ts:83](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/plugin.ts#L83)
+Defined in: [rx-plugin-sync/src/plugin.ts:83](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/plugin.ts#L83)
 
 本插件对系统层的贡献：系统实体、初始行、系统迁移与能力认领。
 
@@ -201,7 +201,7 @@ Defined in: [rx-plugin-sync/src/plugin.ts:83](https://github.com/aiao-io/rx/blob
 install(scope): void;
 ```
 
-Defined in: [rx-plugin-sync/src/plugin.ts:85](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/plugin.ts#L85)
+Defined in: [rx-plugin-sync/src/plugin.ts:85](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/plugin.ts#L85)
 
 安装插件。
 

@@ -4,7 +4,7 @@
 function resolve_current_branch(branchRepository, rx, tableSet?): Promise<AiaoRxBranch>;
 ```
 
-Defined in: [rx/src/system/system-repositories.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system-repositories.ts#L48)
+Defined in: [rx/src/system/system-repositories.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system-repositories.ts#L48)
 
 解析「当前分支」：本实例挂的那套表持有的分支；主表集没有激活分支时激活 `main`，`main` 也不存在则建一个。
 

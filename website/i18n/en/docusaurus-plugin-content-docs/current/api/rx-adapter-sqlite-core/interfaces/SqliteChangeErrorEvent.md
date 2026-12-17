@@ -1,6 +1,6 @@
 # SqliteChangeErrorEvent
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.interface.ts:77](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.interface.ts#L77)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.interface.ts:77](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.interface.ts#L77)
 
 变更处理失败事件
 
@@ -20,7 +20,7 @@ Defined in: [rx-adapter-sqlite-core/src/sqlite-core.interface.ts:77](https://git
 readonly error: unknown;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.interface.ts:79](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.interface.ts#L79)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.interface.ts:79](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.interface.ts#L79)
 
 失败原因，未经包装
 
@@ -32,7 +32,7 @@ Defined in: [rx-adapter-sqlite-core/src/sqlite-core.interface.ts:79](https://git
 readonly phase: SqliteChangeErrorPhase;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.interface.ts:85](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.interface.ts#L85)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.interface.ts:85](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.interface.ts#L85)
 
 失败发生的阶段
 
@@ -44,7 +44,7 @@ Defined in: [rx-adapter-sqlite-core/src/sqlite-core.interface.ts:85](https://git
 readonly rowIds: readonly bigint[];
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.interface.ts:83](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.interface.ts#L83)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.interface.ts:83](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.interface.ts#L83)
 
 未能派发出去的行
 
@@ -56,6 +56,6 @@ Defined in: [rx-adapter-sqlite-core/src/sqlite-core.interface.ts:83](https://git
 readonly tableName: string;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.interface.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.interface.ts#L81)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.interface.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.interface.ts#L81)
 
 出错的物理表名（含 `<namespace>$` 前缀）

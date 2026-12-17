@@ -1,6 +1,6 @@
 # DevToolsNativeFilesProvider
 
-Defined in: [rx-devtools/src/native/native-files-provider.ts:136](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L136)
+Defined in: [rx-devtools/src/native/native-files-provider.ts:136](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L136)
 
 原生 `files` provider；在 [DevToolsFilesProviderWithSource](/api/rx-devtools/interfaces/DevToolsFilesProviderWithSource.md) 之上多一个快照回收入口。
 
@@ -16,7 +16,7 @@ Defined in: [rx-devtools/src/native/native-files-provider.ts:136](https://github
 readonly descriptor: DevToolsProviderDescriptor;
 ```
 
-Defined in: [rx-devtools/src/provider/types.ts:174](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L174)
+Defined in: [rx-devtools/src/provider/types.ts:174](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L174)
 
 本 provider 的声明；授权矩阵的第二层直接读它。
 
@@ -32,7 +32,7 @@ Defined in: [rx-devtools/src/provider/types.ts:174](https://github.com/aiao-io/r
 createChunkSink(transferId): DevToolsChunkSink;
 ```
 
-Defined in: [rx-devtools/src/native/native-files-provider.ts:124](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L124)
+Defined in: [rx-devtools/src/native/native-files-provider.ts:124](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L124)
 
 取一次已登记上传的落盘接收器。
 
@@ -64,7 +64,7 @@ Defined in: [rx-devtools/src/native/native-files-provider.ts:124](https://github
 createChunkSource(requestId): DevToolsChunkSource | undefined;
 ```
 
-Defined in: [rx-devtools/src/native/native-files-provider.ts:132](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L132)
+Defined in: [rx-devtools/src/native/native-files-provider.ts:132](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L132)
 
 取一次已登记下载的字节源。
 
@@ -92,7 +92,7 @@ Defined in: [rx-devtools/src/native/native-files-provider.ts:132](https://github
 dispose(): void;
 ```
 
-Defined in: [rx-devtools/src/native/native-files-provider.ts:144](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L144)
+Defined in: [rx-devtools/src/native/native-files-provider.ts:144](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L144)
 
 释放诊断快照仓库与其计时器。
 
@@ -113,7 +113,7 @@ Defined in: [rx-devtools/src/native/native-files-provider.ts:144](https://github
 invoke(operation, params): Promise<DevToolsProviderResult>;
 ```
 
-Defined in: [rx-devtools/src/provider/types.ts:188](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L188)
+Defined in: [rx-devtools/src/provider/types.ts:188](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L188)
 
 执行一个操作。
 

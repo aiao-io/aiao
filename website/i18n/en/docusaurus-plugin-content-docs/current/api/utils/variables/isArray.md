@@ -4,7 +4,7 @@
 const isArray: (arg) => arg is any[] = Array.isArray;
 ```
 
-Defined in: [utils/src/types/isArray.ts:19](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/types/isArray.ts#L19)
+Defined in: [utils/src/types/isArray.ts:19](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/types/isArray.ts#L19)
 
 检查值是否为数组
 这是对JavaScript内置Array.isArray函数的重导出

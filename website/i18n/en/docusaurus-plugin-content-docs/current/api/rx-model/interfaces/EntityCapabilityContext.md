@@ -1,6 +1,6 @@
 # EntityCapabilityContext
 
-Defined in: [rx-model/src/entity-capabilities.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-capabilities.ts#L38)
+Defined in: [rx-model/src/entity-capabilities.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-capabilities.ts#L38)
 
 [deriveEntityCapabilities](/api/rx-model/functions/deriveEntityCapabilities.md) 的实例侧上下文。
 
@@ -12,7 +12,7 @@ Defined in: [rx-model/src/entity-capabilities.ts:38](https://github.com/aiao-io/
 readonly databaseScope?: string;
 ```
 
-Defined in: [rx-model/src/entity-capabilities.ts:59](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-capabilities.ts#L59)
+Defined in: [rx-model/src/entity-capabilities.ts:59](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-capabilities.ts#L59)
 
 本库所属的作用域键（`rx.grants.databaseScope`，US-039）：取库级作用域的实体按它查快照
 
@@ -28,7 +28,7 @@ Defined in: [rx-model/src/entity-capabilities.ts:59](https://github.com/aiao-io/
 readonly grants?: AiaoRxGrantSnapshot;
 ```
 
-Defined in: [rx-model/src/entity-capabilities.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-capabilities.ts#L52)
+Defined in: [rx-model/src/entity-capabilities.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-capabilities.ts#L52)
 
 授权快照（`rx.grants.snapshot`，US-029）：规则形式的操作按它派生
 
@@ -44,7 +44,7 @@ Defined in: [rx-model/src/entity-capabilities.ts:52](https://github.com/aiao-io/
 readonly readOnly?: boolean;
 ```
 
-Defined in: [rx-model/src/entity-capabilities.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-capabilities.ts#L45)
+Defined in: [rx-model/src/entity-capabilities.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-capabilities.ts#L45)
 
 实体所在的实例是只读的（`rx.readOnly`，如只读检出位，US-313）：三项全关。
 

@@ -8,7 +8,7 @@ type DevToolsAiaoRx = Pick<
   object;
 ```
 
-Defined in: [rx-devtools/src/connector-types.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L23)
+Defined in: [rx-devtools/src/connector-types.ts:23](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-types.ts#L23)
 
 DevTools 实际使用的 AiaoRx 能力子集。
 

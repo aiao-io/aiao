@@ -1,6 +1,6 @@
 # OnDeleteAction
 
-Defined in: [rx/src/entity/relation-types.interface.ts:70](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/relation-types.interface.ts#L70)
+Defined in: [rx/src/entity/relation-types.interface.ts:70](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/relation-types.interface.ts#L70)
 
 外键约束操作枚举
 定义 SQLite 外键约束的级联行为
@@ -20,7 +20,7 @@ https://www.sqlite.org/foreignkeys.html
 CASCADE: 'CASCADE';
 ```
 
-Defined in: [rx/src/entity/relation-types.interface.ts:92](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/relation-types.interface.ts#L92)
+Defined in: [rx/src/entity/relation-types.interface.ts:92](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/relation-types.interface.ts#L92)
 
 级联删除
 删除父表记录时，自动删除所有引用该记录的子表记录
@@ -40,7 +40,7 @@ Defined in: [rx/src/entity/relation-types.interface.ts:92](https://github.com/ai
 NO_ACTION: 'NO ACTION';
 ```
 
-Defined in: [rx/src/entity/relation-types.interface.ts:77](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/relation-types.interface.ts#L77)
+Defined in: [rx/src/entity/relation-types.interface.ts:77](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/relation-types.interface.ts#L77)
 
 不执行任何操作（默认）
 当父表记录被删除时，不对子表记录做任何处理
@@ -60,7 +60,7 @@ Defined in: [rx/src/entity/relation-types.interface.ts:77](https://github.com/ai
 RESTRICT: 'RESTRICT';
 ```
 
-Defined in: [rx/src/entity/relation-types.interface.ts:84](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/relation-types.interface.ts#L84)
+Defined in: [rx/src/entity/relation-types.interface.ts:84](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/relation-types.interface.ts#L84)
 
 限制删除
 如果存在子表引用，则阻止删除父表记录
@@ -74,7 +74,7 @@ Defined in: [rx/src/entity/relation-types.interface.ts:84](https://github.com/ai
 SET_DEFAULT: 'SET DEFAULT';
 ```
 
-Defined in: [rx/src/entity/relation-types.interface.ts:108](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/relation-types.interface.ts#L108)
+Defined in: [rx/src/entity/relation-types.interface.ts:108](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/relation-types.interface.ts#L108)
 
 设置为默认值
 删除父表记录时，将子表中的外键字段设置为其默认值
@@ -94,7 +94,7 @@ Defined in: [rx/src/entity/relation-types.interface.ts:108](https://github.com/a
 SET_NULL: 'SET NULL';
 ```
 
-Defined in: [rx/src/entity/relation-types.interface.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/relation-types.interface.ts#L100)
+Defined in: [rx/src/entity/relation-types.interface.ts:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/relation-types.interface.ts#L100)
 
 设置为 NULL
 删除父表记录时，将子表中的外键字段设置为 NULL

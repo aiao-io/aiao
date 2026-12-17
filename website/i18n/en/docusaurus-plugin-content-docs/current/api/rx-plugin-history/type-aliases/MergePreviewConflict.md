@@ -18,7 +18,7 @@ type MergePreviewConflict =
     };
 ```
 
-Defined in: [rx-plugin-history/src/branch-compare.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/branch-compare.ts#L93)
+Defined in: [rx-plugin-history/src/branch-compare.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/branch-compare.ts#L93)
 
 一次合并撞上目标分支分叉以来改动的四种情形。
 

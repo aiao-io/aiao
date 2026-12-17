@@ -1,6 +1,6 @@
 # CreateSearchHandleOptions
 
-Defined in: [rx-plugin-search/src/core/search-handle.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L48)
+Defined in: [rx-plugin-search/src/core/search-handle.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L48)
 
 SearchHandle 工厂配置。
 
@@ -12,7 +12,7 @@ SearchHandle 工厂配置。
 readonly debounceMs?: number;
 ```
 
-Defined in: [rx-plugin-search/src/core/search-handle.ts:56](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L56)
+Defined in: [rx-plugin-search/src/core/search-handle.ts:56](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L56)
 
 防抖（ms），默认 300；0 → 直通
 
@@ -24,7 +24,7 @@ Defined in: [rx-plugin-search/src/core/search-handle.ts:56](https://github.com/a
 readonly initialQuery?: string;
 ```
 
-Defined in: [rx-plugin-search/src/core/search-handle.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L58)
+Defined in: [rx-plugin-search/src/core/search-handle.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L58)
 
 初始查询；触发一次立即 loading
 
@@ -36,7 +36,7 @@ Defined in: [rx-plugin-search/src/core/search-handle.ts:58](https://github.com/a
 readonly isSearchableQuery?: (query) => boolean;
 ```
 
-Defined in: [rx-plugin-search/src/core/search-handle.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L52)
+Defined in: [rx-plugin-search/src/core/search-handle.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L52)
 
 在进入 loading 前判定查询是否含有可索引 token；false 直接回到 idle。
 
@@ -58,7 +58,7 @@ Defined in: [rx-plugin-search/src/core/search-handle.ts:52](https://github.com/a
 readonly performSearch: PerformSearch;
 ```
 
-Defined in: [rx-plugin-search/src/core/search-handle.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L50)
+Defined in: [rx-plugin-search/src/core/search-handle.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L50)
 
 底层搜索执行
 
@@ -70,7 +70,7 @@ Defined in: [rx-plugin-search/src/core/search-handle.ts:50](https://github.com/a
 readonly querySource?: Observable<string>;
 ```
 
-Defined in: [rx-plugin-search/src/core/search-handle.ts:54](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L54)
+Defined in: [rx-plugin-search/src/core/search-handle.ts:54](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L54)
 
 外部查询词流；错误进入 [SearchHandle.error$](/api/rx-plugin-search/interfaces/SearchHandle.md#error)，完成后句柄仍可命令式使用。
 
@@ -82,7 +82,7 @@ Defined in: [rx-plugin-search/src/core/search-handle.ts:54](https://github.com/a
 readonly refreshAuditMs?: number;
 ```
 
-Defined in: [rx-plugin-search/src/core/search-handle.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L73)
+Defined in: [rx-plugin-search/src/core/search-handle.ts:73](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L73)
 
 数据变更重查的合并窗口（ms），默认 80；`0` → 逐事件直通。
 
@@ -100,7 +100,7 @@ Defined in: [rx-plugin-search/src/core/search-handle.ts:73](https://github.com/a
 readonly subscribeDataChanges?: (onChange) => () => void;
 ```
 
-Defined in: [rx-plugin-search/src/core/search-handle.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L64)
+Defined in: [rx-plugin-search/src/core/search-handle.ts:64](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L64)
 
 订阅数据源变更通知（entity 事件）。返回解绑函数。
 

@@ -4,7 +4,7 @@
 function verifyPGliteRestored(db, manifest, target): Promise<void>;
 ```
 
-Defined in: [rx-adapter-pglite/src/backup/restore-pglite-database.ts:185](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/restore-pglite-database.ts#L185)
+Defined in: [rx-adapter-pglite/src/backup/restore-pglite-database.ts:185](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/backup/restore-pglite-database.ts#L185)
 
 校验恢复出来的库确实是 manifest 声明的那个库，而不只是一堆摘要正确的字节。
 

@@ -1,6 +1,6 @@
 # AiaoRxBranchCreationContext
 
-Defined in: [rx/src/rx-plugin-system.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L61)
+Defined in: [rx/src/rx-plugin-system.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L61)
 
 新建一条分支时，贡献方写自己那几行所需的上下文
 
@@ -18,7 +18,7 @@ Defined in: [rx/src/rx-plugin-system.ts:61](https://github.com/aiao-io/rx/blob/d
 readonly branchId: string;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:66](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L66)
+Defined in: [rx/src/rx-plugin-system.ts:66](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L66)
 
 刚写进去的分支 id
 
@@ -30,7 +30,7 @@ Defined in: [rx/src/rx-plugin-system.ts:66](https://github.com/aiao-io/rx/blob/d
 readonly executor: TransactionExecutor;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:63](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L63)
+Defined in: [rx/src/rx-plugin-system.ts:63](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L63)
 
 正在写这条分支的事务执行器
 
@@ -42,7 +42,7 @@ Defined in: [rx/src/rx-plugin-system.ts:63](https://github.com/aiao-io/rx/blob/d
 readonly fromCommitId?: string;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:77](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L77)
+Defined in: [rx/src/rx-plugin-system.ts:77](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L77)
 
 调用方点名的源提交；只有「从提交建分支」那条路径给（US-314）。不点名时连这个键都没有
 

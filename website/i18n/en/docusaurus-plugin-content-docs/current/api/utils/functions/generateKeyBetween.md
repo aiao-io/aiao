@@ -4,7 +4,7 @@
 function generateKeyBetween(a, b, digits?, intDigits?): string;
 ```
 
-Defined in: [utils/src/indexing/fractional-indexing.ts:492](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/indexing/fractional-indexing.ts#L492)
+Defined in: [utils/src/indexing/fractional-indexing.ts:492](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/indexing/fractional-indexing.ts#L492)
 
 在两个排序键之间生成一个新的排序键
 用于在有序列表中插入新项目，支持任意位置插入

@@ -1,6 +1,6 @@
 # UIRuleGroup
 
-Defined in: [rx-model-react/src/query-builder/query-group/query-group.tsx:19](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/query-group/query-group.tsx#L19)
+Defined in: [rx-model-react/src/query-builder/query-group/query-group.tsx:19](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/query-group/query-group.tsx#L19)
 
 UI 规则组（宽松类型）。
 
@@ -12,7 +12,7 @@ UI 规则组（宽松类型）。
 combinator: 'and' | 'or';
 ```
 
-Defined in: [rx-model-react/src/query-builder/query-group/query-group.tsx:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/query-group/query-group.tsx#L21)
+Defined in: [rx-model-react/src/query-builder/query-group/query-group.tsx:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/query-group/query-group.tsx#L21)
 
 ---
 
@@ -22,7 +22,7 @@ Defined in: [rx-model-react/src/query-builder/query-group/query-group.tsx:21](ht
 id: string;
 ```
 
-Defined in: [rx-model-react/src/query-builder/query-group/query-group.tsx:20](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/query-group/query-group.tsx#L20)
+Defined in: [rx-model-react/src/query-builder/query-group/query-group.tsx:20](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/query-group/query-group.tsx#L20)
 
 ---
 
@@ -32,4 +32,4 @@ Defined in: [rx-model-react/src/query-builder/query-group/query-group.tsx:20](ht
 rules: (UIRule | UIRuleGroup)[];
 ```
 
-Defined in: [rx-model-react/src/query-builder/query-group/query-group.tsx:22](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/query-group/query-group.tsx#L22)
+Defined in: [rx-model-react/src/query-builder/query-group/query-group.tsx:22](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/query-group/query-group.tsx#L22)

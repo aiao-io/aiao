@@ -4,7 +4,7 @@
 function parseYmdToLocalDate(ymd): Date | null;
 ```
 
-Defined in: [rx-model/src/query-builder/utils/date.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/date.ts#L24)
+Defined in: [rx-model/src/query-builder/utils/date.ts:24](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/date.ts#L24)
 
 将 YYYY-MM-DD 字符串解析为本地时区的 Date。
 

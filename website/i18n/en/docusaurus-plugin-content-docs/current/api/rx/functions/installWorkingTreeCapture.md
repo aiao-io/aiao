@@ -4,7 +4,7 @@
 function installWorkingTreeCapture(target, hook): RawWritePrimitives;
 ```
 
-Defined in: [rx/src/capture/capture-interceptor.ts:266](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/capture-interceptor.ts#L266)
+Defined in: [rx/src/capture/capture-interceptor.ts:266](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/capture-interceptor.ts#L266)
 
 在一个本地适配器实例上装好四个捕获挂载点
 

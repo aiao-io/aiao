@@ -4,7 +4,7 @@
 function CommandPalette(): ReactElement;
 ```
 
-Defined in: [rx-admin-react/src/palette/command-palette.tsx:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-react/src/palette/command-palette.tsx#L26)
+Defined in: [rx-admin-react/src/palette/command-palette.tsx:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-react/src/palette/command-palette.tsx#L26)
 
 命令面板：聚合菜单、命令与应用注册的来源（如全文搜索），键盘上下选择、回车执行。
 

@@ -1,6 +1,6 @@
 # BoardDomainError
 
-Defined in: [rx-plugin-board/src/errors.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/errors.ts#L28)
+Defined in: [rx-plugin-board/src/errors.ts:28](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/errors.ts#L28)
 
 看板领域错误：稳定错误码 + 可读消息。
 
@@ -16,7 +16,7 @@ Defined in: [rx-plugin-board/src/errors.ts:28](https://github.com/aiao-io/rx/blo
 new BoardDomainError(code, message): BoardDomainError;
 ```
 
-Defined in: [rx-plugin-board/src/errors.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/errors.ts#L29)
+Defined in: [rx-plugin-board/src/errors.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/errors.ts#L29)
 
 #### Parameters
 
@@ -55,7 +55,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: BoardErrorCode;
 ```
 
-Defined in: [rx-plugin-board/src/errors.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/errors.ts#L30)
+Defined in: [rx-plugin-board/src/errors.ts:30](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/errors.ts#L30)
 
 ---
 

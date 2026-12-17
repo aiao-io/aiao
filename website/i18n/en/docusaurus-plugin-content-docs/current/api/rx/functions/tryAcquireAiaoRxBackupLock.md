@@ -4,7 +4,7 @@
 function tryAcquireAiaoRxBackupLock(name, mode): Promise<AiaoRxBackupHeldLock | null>;
 ```
 
-Defined in: [rx/src/backup/backup-lock.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-lock.ts#L34)
+Defined in: [rx/src/backup/backup-lock.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-lock.ts#L34)
 
 立即尝试获取锁，拿不到就返回 `null`，不排队。
 

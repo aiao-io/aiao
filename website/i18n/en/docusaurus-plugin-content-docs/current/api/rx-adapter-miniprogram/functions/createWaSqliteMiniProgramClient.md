@@ -4,7 +4,7 @@
 function createWaSqliteMiniProgramClient(dbName, options): Promise<WaSqliteMiniProgramClient>;
 ```
 
-Defined in: [rx-adapter-miniprogram/src/create-client.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/create-client.ts#L97)
+Defined in: [rx-adapter-miniprogram/src/create-client.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/create-client.ts#L97)
 
 创建并初始化小程序专用 wa-sqlite 客户端。
 

@@ -4,7 +4,7 @@
 function get_sql_with_params(sql, params?): string;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.utils.ts:608](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.utils.ts#L608)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.utils.ts:608](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.utils.ts#L608)
 
 将 SQL 模板和参数合并为完整 SQL
 

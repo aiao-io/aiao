@@ -4,7 +4,7 @@
 function useEntityChange<T>(entity, options?): EntityChangeResource<T>;
 ```
 
-Defined in: [rx-react/src/use-entity-change.ts:102](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/use-entity-change.ts#L102)
+Defined in: [rx-react/src/use-entity-change.ts:102](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/use-entity-change.ts#L102)
 
 把实体的 patch 流桥接到 React 渲染，让原地修改能实时反映到视图。
 

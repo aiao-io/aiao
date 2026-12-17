@@ -1,6 +1,6 @@
 # EntityDirtyTracker
 
-Defined in: [rx-model/src/entity-form/dirty-tracker.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/dirty-tracker.ts#L47)
+Defined in: [rx-model/src/entity-form/dirty-tracker.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/dirty-tracker.ts#L47)
 
 「有没有未保存输入」的汇总状态。
 
@@ -45,7 +45,7 @@ new EntityDirtyTracker(): EntityDirtyTracker;
 get dirty(): boolean;
 ```
 
-Defined in: [rx-model/src/entity-form/dirty-tracker.ts:56](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/dirty-tracker.ts#L56)
+Defined in: [rx-model/src/entity-form/dirty-tracker.ts:56](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/dirty-tracker.ts#L56)
 
 当前是否有未保存输入。
 
@@ -61,7 +61,7 @@ Defined in: [rx-model/src/entity-form/dirty-tracker.ts:56](https://github.com/ai
 recordField(event): void;
 ```
 
-Defined in: [rx-model/src/entity-form/dirty-tracker.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/dirty-tracker.ts#L65)
+Defined in: [rx-model/src/entity-form/dirty-tracker.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/dirty-tracker.ts#L65)
 
 记下表单的一次字段变化。
 
@@ -83,7 +83,7 @@ Defined in: [rx-model/src/entity-form/dirty-tracker.ts:65](https://github.com/ai
 reset(): void;
 ```
 
-Defined in: [rx-model/src/entity-form/dirty-tracker.ts:88](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/dirty-tracker.ts#L88)
+Defined in: [rx-model/src/entity-form/dirty-tracker.ts:88](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/dirty-tracker.ts#L88)
 
 结束一次编辑：清空字段与子来源，之后的输入按新的一次编辑重新取基线。
 
@@ -99,7 +99,7 @@ Defined in: [rx-model/src/entity-form/dirty-tracker.ts:88](https://github.com/ai
 setSource(key, dirty): void;
 ```
 
-Defined in: [rx-model/src/entity-form/dirty-tracker.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/dirty-tracker.ts#L81)
+Defined in: [rx-model/src/entity-form/dirty-tracker.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/dirty-tracker.ts#L81)
 
 报告一个具名子来源是否有未保存内容。
 
@@ -122,7 +122,7 @@ Defined in: [rx-model/src/entity-form/dirty-tracker.ts:81](https://github.com/ai
 subscribe(listener): () => void;
 ```
 
-Defined in: [rx-model/src/entity-form/dirty-tracker.ts:99](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/dirty-tracker.ts#L99)
+Defined in: [rx-model/src/entity-form/dirty-tracker.ts:99](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/dirty-tracker.ts#L99)
 
 订阅后续状态变化。
 

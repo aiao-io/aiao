@@ -4,7 +4,7 @@
 function isMutatingOperation(domain, operation): boolean;
 ```
 
-Defined in: [rx-devtools/src/v2/authorization.ts:158](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/authorization.ts#L158)
+Defined in: [rx-devtools/src/v2/authorization.ts:158](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/authorization.ts#L158)
 
 判断一个操作是否会改变持久状态。
 

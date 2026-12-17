@@ -1,6 +1,6 @@
 # LocalAiaoRxBranchRepository
 
-Defined in: [rx/src/system/types.local.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.local.ts#L25)
+Defined in: [rx/src/system/types.local.ts:25](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.local.ts#L25)
 
 AiaoRxBranch 本地仓库接口
 
@@ -12,7 +12,7 @@ AiaoRxBranch 本地仓库接口
 count(options): Promise<number>;
 ```
 
-Defined in: [rx/src/system/types.local.ts:39](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.local.ts#L39)
+Defined in: [rx/src/system/types.local.ts:39](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.local.ts#L39)
 
 count 查询
 
@@ -36,7 +36,7 @@ count 查询
 create(entity): Promise<AiaoRxBranch>;
 ```
 
-Defined in: [rx/src/system/types.local.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.local.ts#L46)
+Defined in: [rx/src/system/types.local.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.local.ts#L46)
 
 创建实体
 
@@ -60,7 +60,7 @@ Defined in: [rx/src/system/types.local.ts:46](https://github.com/aiao-io/rx/blob
 find(options): Promise<AiaoRxBranch[]>;
 ```
 
-Defined in: [rx/src/system/types.local.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.local.ts#L31)
+Defined in: [rx/src/system/types.local.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.local.ts#L31)
 
 find 查询
 
@@ -84,7 +84,7 @@ find 查询
 remove(entity): Promise<AiaoRxBranch>;
 ```
 
-Defined in: [rx/src/system/types.local.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.local.ts#L64)
+Defined in: [rx/src/system/types.local.ts:64](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.local.ts#L64)
 
 删除实体
 
@@ -108,7 +108,7 @@ Defined in: [rx/src/system/types.local.ts:64](https://github.com/aiao-io/rx/blob
 update(entity, patch): Promise<AiaoRxBranch>;
 ```
 
-Defined in: [rx/src/system/types.local.ts:54](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.local.ts#L54)
+Defined in: [rx/src/system/types.local.ts:54](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.local.ts#L54)
 
 更新实体
 

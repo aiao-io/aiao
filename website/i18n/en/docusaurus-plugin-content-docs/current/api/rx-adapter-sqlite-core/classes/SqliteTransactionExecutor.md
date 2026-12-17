@@ -1,6 +1,6 @@
 # SqliteTransactionExecutor
 
-Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L81)
+Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L81)
 
 SQLite 侧的 [TransactionExecutor](/api/rx/interfaces/TransactionExecutor.md) 实现。
 
@@ -26,7 +26,7 @@ new SqliteTransactionExecutor(
 ): SqliteTransactionExecutor;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:108](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L108)
+Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:108](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L108)
 
 #### Parameters
 
@@ -48,7 +48,7 @@ Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts
 readonly id: string;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:88](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L88)
+Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:88](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L88)
 
 事务标识，用于日志与断言。
 
@@ -70,7 +70,7 @@ Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts
 get adapter(): AiaoRxAdapterSqliteBase;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:104](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L104)
+Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:104](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L104)
 
 **`Internal`**
 
@@ -90,7 +90,7 @@ Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts
 get state(): TransactionExecutorState;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L90)
+Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L90)
 
 生命周期状态。
 
@@ -114,7 +114,7 @@ Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts
 get tableSet(): WorktreeTableSet;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:95](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L95)
+Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:95](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L95)
 
 本事务落在哪一套业务表上：适配器所属实例挂的那一套
 
@@ -141,7 +141,7 @@ Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts
 execute(sql, bindings?): Promise<SqliteSuccessResult>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:122](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L122)
+Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:122](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L122)
 
 直接在本事务的连接上执行语句。
 
@@ -169,7 +169,7 @@ SQLite 侧特有的透传入口，与既有的 `transaction(async tx => tx.execu
 getRepository<T>(EntityType): IRepository<T>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:154](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L154)
+Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:154](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L154)
 
 在本事务内取仓库。
 
@@ -226,7 +226,7 @@ mergeChanges(
 ): Promise<void>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:174](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L174)
+Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:174](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L174)
 
 在本事务内应用压缩后的变更。
 
@@ -263,7 +263,7 @@ Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts
 mutations<T>(options): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:149](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L149)
+Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:149](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L149)
 
 在本事务内执行实体变更。
 
@@ -295,7 +295,7 @@ Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts
 query(sql, params?): Promise<RawQueryResult>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:128](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L128)
+Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:128](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L128)
 
 在本事务内执行原始查询，不再入队。
 
@@ -322,7 +322,7 @@ Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts
 removeMany<T>(entities): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:169](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L169)
+Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:169](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L169)
 
 在本事务内删除多个实体。
 
@@ -354,7 +354,7 @@ Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts
 run<T>(fun): Promise<T>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:188](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L188)
+Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:188](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L188)
 
 嵌套内层工作：复用本事务，不新开，也不入队。
 
@@ -391,7 +391,7 @@ Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts
 saveMany<T>(entities): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:164](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L164)
+Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:164](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L164)
 
 在本事务内保存多个实体。
 
@@ -428,7 +428,7 @@ Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts
 settle(state): void;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:198](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L198)
+Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:198](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L198)
 
 **`Internal`**
 
@@ -452,7 +452,7 @@ Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts
 tableRef(EntityType): string;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:145](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L145)
+Defined in: [rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts:145](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/transaction/SqliteTransactionExecutor.ts#L145)
 
 SQLite 家族的物理表引用：`namespace` 是表名前缀，拼成 `"rx$rx_change"`。
 

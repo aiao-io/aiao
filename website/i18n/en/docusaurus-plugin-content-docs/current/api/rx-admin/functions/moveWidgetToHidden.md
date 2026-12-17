@@ -4,7 +4,7 @@
 function moveWidgetToHidden(widget, key, index): object;
 ```
 
-Defined in: [rx-admin/src/widgets/widget-order.ts:54](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/widgets/widget-order.ts#L54)
+Defined in: [rx-admin/src/widgets/widget-order.ts:54](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/widgets/widget-order.ts#L54)
 
 把可见部件拖进隐藏区：从可见列表移到「已隐藏」列表的指定位置（相对隐藏项的下标），
 顺序重建为可见项在前、隐藏项在后。不可隐藏的部件（如设置入口）调用方要自行拦截。

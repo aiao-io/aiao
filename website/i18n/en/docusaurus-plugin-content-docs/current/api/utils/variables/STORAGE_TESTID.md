@@ -4,7 +4,7 @@
 const STORAGE_TESTID: object;
 ```
 
-Defined in: [utils/src/file/storage-ui-contract.ts:1](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/file/storage-ui-contract.ts#L1)
+Defined in: [utils/src/file/storage-ui-contract.ts:1](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/file/storage-ui-contract.ts#L1)
 
 ## Type Declaration
 

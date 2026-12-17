@@ -1,6 +1,6 @@
 # RemoteBranchInfo
 
-Defined in: [rx/src/rx-adapter.ts:1215](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1215)
+Defined in: [rx/src/rx-adapter.ts:1215](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1215)
 
 远程分支信息
 
@@ -12,7 +12,7 @@ Defined in: [rx/src/rx-adapter.ts:1215](https://github.com/aiao-io/rx/blob/da799
 createdAt?: string | null;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1219](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1219)
+Defined in: [rx/src/rx-adapter.ts:1219](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1219)
 
 ---
 
@@ -22,7 +22,7 @@ Defined in: [rx/src/rx-adapter.ts:1219](https://github.com/aiao-io/rx/blob/da799
 fromChangeId?: number | null;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1217](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1217)
+Defined in: [rx/src/rx-adapter.ts:1217](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1217)
 
 ---
 
@@ -32,7 +32,7 @@ Defined in: [rx/src/rx-adapter.ts:1217](https://github.com/aiao-io/rx/blob/da799
 id: string;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1216](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1216)
+Defined in: [rx/src/rx-adapter.ts:1216](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1216)
 
 ---
 
@@ -42,7 +42,7 @@ Defined in: [rx/src/rx-adapter.ts:1216](https://github.com/aiao-io/rx/blob/da799
 parentId?: string | null;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1218](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1218)
+Defined in: [rx/src/rx-adapter.ts:1218](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1218)
 
 ---
 
@@ -52,4 +52,4 @@ Defined in: [rx/src/rx-adapter.ts:1218](https://github.com/aiao-io/rx/blob/da799
 updatedAt?: string | null;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1220](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1220)
+Defined in: [rx/src/rx-adapter.ts:1220](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1220)

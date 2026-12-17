@@ -1,6 +1,6 @@
 # AdminPreferences
 
-Defined in: [rx-admin/src/preferences/types.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L44)
+Defined in: [rx-admin/src/preferences/types.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L44)
 
 后台外壳的全局偏好树。
 
@@ -16,7 +16,7 @@ Defined in: [rx-admin/src/preferences/types.ts:44](https://github.com/aiao-io/rx
 app: object;
 ```
 
-Defined in: [rx-admin/src/preferences/types.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L46)
+Defined in: [rx-admin/src/preferences/types.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L46)
 
 应用级行为。
 
@@ -100,7 +100,7 @@ watermarkContent: string;
 breadcrumb: object;
 ```
 
-Defined in: [rx-admin/src/preferences/types.ts:120](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L120)
+Defined in: [rx-admin/src/preferences/types.ts:120](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L120)
 
 面包屑。
 
@@ -152,7 +152,7 @@ styleType: BreadcrumbStyle;
 content: object;
 ```
 
-Defined in: [rx-admin/src/preferences/types.ts:67](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L67)
+Defined in: [rx-admin/src/preferences/types.ts:67](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L67)
 
 内容区。
 
@@ -212,7 +212,7 @@ top: number;
 copyright: object;
 ```
 
-Defined in: [rx-admin/src/preferences/types.ts:165](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L165)
+Defined in: [rx-admin/src/preferences/types.ts:165](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L165)
 
 版权信息。
 
@@ -272,7 +272,7 @@ icpLink: string;
 extension: Record<string, unknown>;
 ```
 
-Defined in: [rx-admin/src/preferences/types.ts:219](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L219)
+Defined in: [rx-admin/src/preferences/types.ts:219](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L219)
 
 应用注册的扩展偏好，键为扩展 key。
 
@@ -284,7 +284,7 @@ Defined in: [rx-admin/src/preferences/types.ts:219](https://github.com/aiao-io/r
 footer: object;
 ```
 
-Defined in: [rx-admin/src/preferences/types.ts:156](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L156)
+Defined in: [rx-admin/src/preferences/types.ts:156](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L156)
 
 页脚。
 
@@ -320,7 +320,7 @@ height: number;
 header: object;
 ```
 
-Defined in: [rx-admin/src/preferences/types.ts:113](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L113)
+Defined in: [rx-admin/src/preferences/types.ts:113](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L113)
 
 顶栏。
 
@@ -348,7 +348,7 @@ menuAlign: MenuAlign;
 logo: object;
 ```
 
-Defined in: [rx-admin/src/preferences/types.ts:180](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L180)
+Defined in: [rx-admin/src/preferences/types.ts:180](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L180)
 
 Logo。
 
@@ -384,7 +384,7 @@ source: string;
 navigation: object;
 ```
 
-Defined in: [rx-admin/src/preferences/types.ts:108](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L108)
+Defined in: [rx-admin/src/preferences/types.ts:108](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L108)
 
 导航菜单。
 
@@ -404,7 +404,7 @@ styleType: NavigationStyle;
 palette: object;
 ```
 
-Defined in: [rx-admin/src/preferences/types.ts:198](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L198)
+Defined in: [rx-admin/src/preferences/types.ts:198](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L198)
 
 命令面板。
 
@@ -432,7 +432,7 @@ recents: number;
 shortcuts: object;
 ```
 
-Defined in: [rx-admin/src/preferences/types.ts:205](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L205)
+Defined in: [rx-admin/src/preferences/types.ts:205](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L205)
 
 快捷键。
 
@@ -460,7 +460,7 @@ enable: boolean;
 sidebar: object;
 ```
 
-Defined in: [rx-admin/src/preferences/types.ts:91](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L91)
+Defined in: [rx-admin/src/preferences/types.ts:91](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L91)
 
 侧栏。
 
@@ -528,7 +528,7 @@ width: number;
 tabbar: object;
 ```
 
-Defined in: [rx-admin/src/preferences/types.ts:133](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L133)
+Defined in: [rx-admin/src/preferences/types.ts:133](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L133)
 
 页签栏。
 
@@ -620,7 +620,7 @@ wheelable: boolean;
 theme: object;
 ```
 
-Defined in: [rx-admin/src/preferences/types.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L76)
+Defined in: [rx-admin/src/preferences/types.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L76)
 
 主题装饰层。
 
@@ -680,7 +680,7 @@ semiDarkSidebar: boolean;
 transition: object;
 ```
 
-Defined in: [rx-admin/src/preferences/types.ts:189](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L189)
+Defined in: [rx-admin/src/preferences/types.ts:189](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L189)
 
 页面切换。
 
@@ -716,7 +716,7 @@ progress: boolean;
 widget: object;
 ```
 
-Defined in: [rx-admin/src/preferences/types.ts:212](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L212)
+Defined in: [rx-admin/src/preferences/types.ts:212](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/types.ts#L212)
 
 顶栏部件。
 

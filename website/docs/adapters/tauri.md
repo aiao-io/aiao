@@ -10,17 +10,17 @@
 
 :::warning Rust 宿主：同一个项目，但不经 npm 分发
 
-宿主 crate 就在本包目录下的 [`rust/`](https://github.com/aiao-io/rx/tree/main/packages/rx-adapter-tauri/rust)（crate 名 `aiao-rx-tauri`）——线协议的两端住在同一个项目里，改一端必然看见另一端。
+宿主 crate 就在本包目录下的 [`rust/`](https://github.com/aiao-io/aiao/tree/main/packages/rx-adapter-tauri/rust)（crate 名 `aiao-rx-tauri`）——线协议的两端住在同一个项目里，改一端必然看见另一端。
 
 **该 crate 尚未发布到 crates.io**，因此今天只能按 git 依赖引用：
 
 ```toml
 # src-tauri/Cargo.toml
 [dependencies]
-aiao-rx-tauri = { git = "https://github.com/aiao-io/rx", tag = "v0.0.29" }
+aiao-rx-tauri = { git = "https://github.com/aiao-io/aiao", tag = "v0.0.29" }
 ```
 
-限制说明与后续计划见 [`rust/README.md`](https://github.com/aiao-io/rx/blob/main/packages/rx-adapter-tauri/rust/README.md)。
+限制说明与后续计划见 [`rust/README.md`](https://github.com/aiao-io/aiao/blob/main/packages/rx-adapter-tauri/rust/README.md)。
 
 :::
 
@@ -139,6 +139,6 @@ Tauri WebView 不支持安装 Chrome 扩展，`@aiao/rx-devtools` 在 Tauri 上�
 
 ## 参考
 
-- [包 README](https://github.com/aiao-io/rx/tree/main/packages/rx-adapter-tauri)
-- [rust/README.md](https://github.com/aiao-io/rx/blob/main/packages/rx-adapter-tauri/rust/README.md)（crate 引用方式与限制）
-- [dev-rx-tauri 完整示例](https://github.com/aiao-io/rx/tree/main/apps/dev-rx-tauri)：`src-tauri/src/lib.rs`（Rust 侧接线）、`src/app/setup_rx_desktop.ts`（WebView 侧接线）
+- [包 README](https://github.com/aiao-io/aiao/tree/main/packages/rx-adapter-tauri)
+- [rust/README.md](https://github.com/aiao-io/aiao/blob/main/packages/rx-adapter-tauri/rust/README.md)（crate 引用方式与限制）
+- [dev-rx-tauri 完整示例](https://github.com/aiao-io/aiao/tree/main/apps/dev-rx-tauri)：`src-tauri/src/lib.rs`（Rust 侧接线）、`src/app/setup_rx_desktop.ts`（WebView 侧接线）

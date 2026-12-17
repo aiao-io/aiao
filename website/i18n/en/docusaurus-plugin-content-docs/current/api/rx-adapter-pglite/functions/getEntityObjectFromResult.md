@@ -4,7 +4,7 @@
 function getEntityObjectFromResult(metadata, row, opts?): Promise<Record<string, unknown>>;
 ```
 
-Defined in: [rx-adapter-pglite/src/pglite.utils.ts:629](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L629)
+Defined in: [rx-adapter-pglite/src/pglite.utils.ts:629](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L629)
 
 从 PGlite 结果行获取实体对象数据
 PGlite 返回行作为对象，主要用于类型转换

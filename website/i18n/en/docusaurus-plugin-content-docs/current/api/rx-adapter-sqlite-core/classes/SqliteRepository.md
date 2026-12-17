@@ -4,7 +4,7 @@ sidebar_label: 'SqliteRepository⟨T⟩'
 
 # SqliteRepository`<T>`
 
-Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L25)
+Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:25](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L25)
 
 操作实体仓库
 
@@ -34,7 +34,7 @@ Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:25](https
 new SqliteRepository<T>(adapter, EntityType): SqliteRepository<T>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts#L21)
+Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts#L21)
 
 #### Parameters
 
@@ -59,7 +59,7 @@ Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts:21](h
 protected adapter: AiaoRxAdapterSqliteBase;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts:22](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts#L22)
+Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts:22](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts#L22)
 
 #### Inherited from
 
@@ -87,7 +87,7 @@ Defined in: packages/rx/dist/repository/RepositoryBase.d.ts:20
 readonly metadata: EntityMetadata;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts:19](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts#L19)
+Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts:19](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts#L19)
 
 #### Inherited from
 
@@ -168,7 +168,7 @@ addQueryCache(
 ): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts:70](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts#L70)
+Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts:70](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts#L70)
 
 添加缓存
 
@@ -196,7 +196,7 @@ Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts:70](h
 count(options): Promise<number>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:67](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L67)
+Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:67](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L67)
 
 查询实体数量
 
@@ -224,7 +224,7 @@ Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:67](https
 create(entity): Promise<InstanceType<T>>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L73)
+Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:73](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L73)
 
 创建实体
 
@@ -286,7 +286,7 @@ Defined in: packages/rx/dist/repository/RepositoryBase.d.ts:50
 find(options): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:60](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L60)
+Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:60](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L60)
 
 按查询条件读实体，并把结果行合进身份映射。
 
@@ -326,7 +326,7 @@ Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:60](https
 findByRowIds(rowIds, forceRefresh?): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts#L29)
+Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts#L29)
 
 #### Parameters
 
@@ -351,7 +351,7 @@ Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts:29](h
 findOne(options): Promise<InstanceType<T> | undefined>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L38)
+Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L38)
 
 #### Parameters
 
@@ -371,7 +371,7 @@ Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:38](https
 get(id): Promise<InstanceType<T>>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L26)
+Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L26)
 
 #### Parameters
 
@@ -455,7 +455,7 @@ Defined in: packages/rx/dist/repository/RepositoryBase.d.ts:68
 protected mergeQueryCache(sqliteSuccessResult, applySaved?): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts:96](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts#L96)
+Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts:96](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts#L96)
 
 把结果行合进身份映射：干净实体整行刷新，脏实体逐字段避让未保存的编辑。
 
@@ -489,7 +489,7 @@ Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepositoryBase.ts:96](h
 remove(entity): Promise<InstanceType<T>>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:113](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L113)
+Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:113](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L113)
 
 删除实体
 
@@ -517,7 +517,7 @@ Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:113](http
 update(entity, patch): Promise<InstanceType<T>>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:92](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L92)
+Defined in: [rx-adapter-sqlite-core/src/repository/SqliteRepository.ts:92](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L92)
 
 更新实体
 

@@ -4,7 +4,7 @@
 function useAdminStore<T>(store): T;
 ```
 
-Defined in: [rx-admin-react/src/context.tsx:49](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-react/src/context.tsx#L49)
+Defined in: [rx-admin-react/src/context.tsx:49](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-react/src/context.tsx#L49)
 
 订阅一个外壳存储，返回当前快照；值变化时重新渲染。
 

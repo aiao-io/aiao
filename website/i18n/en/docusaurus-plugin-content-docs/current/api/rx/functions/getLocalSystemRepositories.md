@@ -11,7 +11,7 @@ function getLocalSystemRepositories(
 }>;
 ```
 
-Defined in: [rx/src/system/system-repositories.ts:114](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system-repositories.ts#L114)
+Defined in: [rx/src/system/system-repositories.ts:114](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system-repositories.ts#L114)
 
 取本地适配器上的系统表仓库。
 

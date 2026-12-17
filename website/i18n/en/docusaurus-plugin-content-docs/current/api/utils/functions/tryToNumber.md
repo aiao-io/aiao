@@ -4,7 +4,7 @@
 function tryToNumber<T>(value): number | T;
 ```
 
-Defined in: [utils/src/number/tryToNumber.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/number/tryToNumber.ts#L26)
+Defined in: [utils/src/number/tryToNumber.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/number/tryToNumber.ts#L26)
 
 安全地将值转换为数字，只在能转换为有效数字时才转换
 如果无法转换为有效数字（NaN、无穷大等），则返回原值不变

@@ -1,6 +1,6 @@
 # BranchSwitchInterruptedError
 
-Defined in: [rx-plugin-history/src/switch-actions-freshness.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-actions-freshness.ts#L38)
+Defined in: [rx-plugin-history/src/switch-actions-freshness.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-actions-freshness.ts#L38)
 
 切换事务开始之前有写入落进来，事务外算好的增量已经对不上现场；这笔事务一行没动就回滚了。
 
@@ -25,7 +25,7 @@ new BranchSwitchInterruptedError(
 ): BranchSwitchInterruptedError;
 ```
 
-Defined in: [rx-plugin-history/src/switch-actions-freshness.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-actions-freshness.ts#L44)
+Defined in: [rx-plugin-history/src/switch-actions-freshness.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-actions-freshness.ts#L44)
 
 #### Parameters
 
@@ -51,7 +51,7 @@ Defined in: [rx-plugin-history/src/switch-actions-freshness.ts:44](https://githu
 readonly attempts: number;
 ```
 
-Defined in: [rx-plugin-history/src/switch-actions-freshness.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-actions-freshness.ts#L46)
+Defined in: [rx-plugin-history/src/switch-actions-freshness.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-actions-freshness.ts#L46)
 
 已经试了几次
 
@@ -77,7 +77,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly fresh: SwitchVersionActions;
 ```
 
-Defined in: [rx-plugin-history/src/switch-actions-freshness.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-actions-freshness.ts#L47)
+Defined in: [rx-plugin-history/src/switch-actions-freshness.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-actions-freshness.ts#L47)
 
 这笔事务里按现场算出的增量，下一次照它套用
 
@@ -131,7 +131,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly targetBranchId: string;
 ```
 
-Defined in: [rx-plugin-history/src/switch-actions-freshness.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-actions-freshness.ts#L45)
+Defined in: [rx-plugin-history/src/switch-actions-freshness.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/switch-actions-freshness.ts#L45)
 
 没切成的目标分支
 

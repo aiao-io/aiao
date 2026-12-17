@@ -1,6 +1,6 @@
 # RawQueryResult
 
-Defined in: [rx/src/rx-adapter.ts:260](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L260)
+Defined in: [rx/src/rx-adapter.ts:260](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L260)
 
 [IAiaoRxAdapter.rawQuery](/api/rx/interfaces/IAiaoRxAdapter.md#rawquery) 的返回形态
 
@@ -19,7 +19,7 @@ Defined in: [rx/src/rx-adapter.ts:260](https://github.com/aiao-io/rx/blob/da799d
 columns: string[];
 ```
 
-Defined in: [rx/src/rx-adapter.ts:263](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L263)
+Defined in: [rx/src/rx-adapter.ts:263](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L263)
 
 ---
 
@@ -29,7 +29,7 @@ Defined in: [rx/src/rx-adapter.ts:263](https://github.com/aiao-io/rx/blob/da799d
 rows: unknown[][];
 ```
 
-Defined in: [rx/src/rx-adapter.ts:262](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L262)
+Defined in: [rx/src/rx-adapter.ts:262](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L262)
 
 ---
 
@@ -39,4 +39,4 @@ Defined in: [rx/src/rx-adapter.ts:262](https://github.com/aiao-io/rx/blob/da799d
 rowsAffected: number;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:261](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L261)
+Defined in: [rx/src/rx-adapter.ts:261](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L261)

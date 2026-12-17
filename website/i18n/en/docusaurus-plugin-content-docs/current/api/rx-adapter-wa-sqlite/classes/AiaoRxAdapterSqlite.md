@@ -1,6 +1,6 @@
 # AiaoRxAdapterSqlite
 
-Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L21)
+Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L21)
 
 浏览器 wa-sqlite 适配器。
 
@@ -20,7 +20,7 @@ createSqliteClient 与 VFS 加载逻辑。
 new AiaoRxAdapterSqlite(rx, options): AiaoRxAdapterWaSqlite;
 ```
 
-Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L26)
+Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L26)
 
 #### Parameters
 
@@ -66,7 +66,7 @@ SharedWorker 里只有一个客户端，每个标签页的适配器都连着它�
 readonly name: string = ADAPTER_NAME;
 ```
 
-Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L24)
+Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:24](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L24)
 
 适配器名，与 `AiaoRx.adapter()` 登记时用的键同值；错误消息与 `getAdapter()` 都按它认人
 
@@ -82,7 +82,7 @@ Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:24](https://github.
 readonly options: SqliteOptions;
 ```
 
-Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L28)
+Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:28](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L28)
 
 ---
 
@@ -410,7 +410,7 @@ console.log(result.sha256);
 protected backupStorage(): SqliteBackupStorage;
 ```
 
-Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:68](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L68)
+Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:68](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L68)
 
 备份 / 恢复支持的 VFS：`MemoryVFS` / `MemoryAsyncVFS`（内存）与 `IDBBatchAtomicVFS`（IndexedDB）。
 其余 VFS 报 `unsupported_combination`。
@@ -504,7 +504,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/AiaoRxAdapterSqliteBase.d.ts:29
 canDropStorage(): boolean;
 ```
 
-Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:39](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L39)
+Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:39](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L39)
 
 按当前 VFS，`dropStorage()` 删不删得掉本库（只读检出位建快照库之前问一次，US-313）。
 
@@ -663,7 +663,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/AiaoRxAdapterSqliteBase.d.ts:15
 protected createClient(): Promise<SqliteClientLike>;
 ```
 
-Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L81)
+Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L81)
 
 创建或获取 SQLite 客户端。
 具体 adapter 用各自后端的逻辑实现此方法。
@@ -886,7 +886,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/AiaoRxAdapterSqliteBase.d.ts:16
 dropStorage(): Promise<void>;
 ```
 
-Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L53)
+Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L53)
 
 删掉本库的持久存储（只读检出位回收快照库，US-313）。
 
@@ -1973,7 +1973,7 @@ Defined in: packages/rx-adapter-sqlite-core/dist/AiaoRxAdapterSqliteBase.d.ts:40
 protected sharedClientLockName(): string | undefined;
 ```
 
-Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L90)
+Defined in: [rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-wa-sqlite/src/AiaoRxAdapterSqlite.ts#L90)
 
 SharedWorker 传输下多个标签页共用 worker 里那一个客户端：给出跨标签页串行事务的锁名（US-314 B2.3b）。
 

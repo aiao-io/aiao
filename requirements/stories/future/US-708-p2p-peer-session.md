@@ -99,4 +99,4 @@ tags: [p2p, session, multiplexing, protocol, webrtc, tcp]
 
 ## References
 
-- [PR #172](https://github.com/aiao-io/rx/pull/172)
+- [PR #172](https://github.com/aiao-io/aiao/pull/172)

@@ -1,6 +1,6 @@
 # P2PFileManifestEntity
 
-Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L24)
+Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:24](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L24)
 
 经同步复制的 P2P 持有声明；文件字节仍由 P2P 通道传输。
 
@@ -43,7 +43,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:117
 chunkHashes: string[];
 ```
 
-Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L34)
+Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L34)
 
 每块的 SHA-256，按块序排列。
 
@@ -55,7 +55,7 @@ Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:34](https://github.co
 chunkSize: number;
 ```
 
-Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L32)
+Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L32)
 
 定长块大小。
 
@@ -67,7 +67,7 @@ Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:32](https://github.co
 contentHash: string;
 ```
 
-Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L26)
+Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L26)
 
 整个文件的 SHA-256（小写 hex）。
 
@@ -113,7 +113,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:46
 fileName: string;
 ```
 
-Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L28)
+Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:28](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L28)
 
 展示用文件名。
 
@@ -125,7 +125,7 @@ Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:28](https://github.co
 holderId: string;
 ```
 
-Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L38)
+Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L38)
 
 由认证主体与设备派生的持有者 ID。
 
@@ -220,7 +220,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:110
 size: number;
 ```
 
-Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L30)
+Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:30](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L30)
 
 文件字节数。
 
@@ -232,7 +232,7 @@ Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:30](https://github.co
 sourceUrl: string | null;
 ```
 
-Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L36)
+Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L36)
 
 服务器回退下载地址；没有时为空。
 
@@ -244,7 +244,7 @@ Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:36](https://github.co
 readonly updatedAt: Date;
 ```
 
-Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L40)
+Defined in: [rx-plugin-p2p/src/p2p-file-manifest.entity.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/p2p-file-manifest.entity.ts#L40)
 
 EntityBase 的 Date 时间戳是清单 wire `updatedAt` 的本地时间源。
 

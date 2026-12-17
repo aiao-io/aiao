@@ -4,7 +4,7 @@
 type AiaoRxEntityId = string | number | bigint;
 ```
 
-Defined in: [rx/src/entity/entity.interface.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L61)
+Defined in: [rx/src/entity/entity.interface.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L61)
 
 AiaoRx 实体主键的公共运行时类型。
 

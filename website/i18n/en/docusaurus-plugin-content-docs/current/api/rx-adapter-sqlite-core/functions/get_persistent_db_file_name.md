@@ -4,7 +4,7 @@
 function get_persistent_db_file_name(dbName): string;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-client.utils.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-client.utils.ts#L100)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-client.utils.ts:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-client.utils.ts#L100)
 
 标准化数据库名为持久化文件路径。
 

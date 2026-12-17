@@ -4,7 +4,7 @@
 const DEFAULT_QUERY_BUILDER_THEME: QueryBuilderTheme;
 ```
 
-Defined in: [rx-model-react/src/query-builder/theme/default-query-builder-theme.ts:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/theme/default-query-builder-theme.ts#L13)
+Defined in: [rx-model-react/src/query-builder/theme/default-query-builder-theme.ts:13](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-react/src/query-builder/theme/default-query-builder-theme.ts#L13)
 
 默认主题（原生 HTML 实现）。
 

@@ -1,6 +1,6 @@
 # DevToolsFilesProviderWithSource
 
-Defined in: [rx-devtools/src/native/native-files-provider.ts:116](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L116)
+Defined in: [rx-devtools/src/native/native-files-provider.ts:116](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L116)
 
 同时具备出站字节源与入站落盘口的 `files` provider。
 
@@ -20,7 +20,7 @@ Defined in: [rx-devtools/src/native/native-files-provider.ts:116](https://github
 readonly descriptor: DevToolsProviderDescriptor;
 ```
 
-Defined in: [rx-devtools/src/provider/types.ts:174](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L174)
+Defined in: [rx-devtools/src/provider/types.ts:174](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L174)
 
 本 provider 的声明；授权矩阵的第二层直接读它。
 
@@ -36,7 +36,7 @@ Defined in: [rx-devtools/src/provider/types.ts:174](https://github.com/aiao-io/r
 createChunkSink(transferId): DevToolsChunkSink;
 ```
 
-Defined in: [rx-devtools/src/native/native-files-provider.ts:124](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L124)
+Defined in: [rx-devtools/src/native/native-files-provider.ts:124](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L124)
 
 取一次已登记上传的落盘接收器。
 
@@ -64,7 +64,7 @@ Defined in: [rx-devtools/src/native/native-files-provider.ts:124](https://github
 createChunkSource(requestId): DevToolsChunkSource | undefined;
 ```
 
-Defined in: [rx-devtools/src/native/native-files-provider.ts:132](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L132)
+Defined in: [rx-devtools/src/native/native-files-provider.ts:132](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-files-provider.ts#L132)
 
 取一次已登记下载的字节源。
 
@@ -88,7 +88,7 @@ Defined in: [rx-devtools/src/native/native-files-provider.ts:132](https://github
 invoke(operation, params): Promise<DevToolsProviderResult>;
 ```
 
-Defined in: [rx-devtools/src/provider/types.ts:188](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L188)
+Defined in: [rx-devtools/src/provider/types.ts:188](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L188)
 
 执行一个操作。
 

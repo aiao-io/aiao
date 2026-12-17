@@ -4,7 +4,7 @@
 function observeHeaderDensity(header, onChange): () => void;
 ```
 
-Defined in: [rx-admin/src/layout/header-density.ts:43](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/layout/header-density.ts#L43)
+Defined in: [rx-admin/src/layout/header-density.ts:43](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/layout/header-density.ts#L43)
 
 观察顶栏的宽度，随它的变化回报疏密档。
 

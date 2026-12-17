@@ -4,7 +4,7 @@
 function satisfiesCapability(actual, required): boolean;
 ```
 
-Defined in: [rx-devtools/src/v2/capability.ts:49](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/capability.ts#L49)
+Defined in: [rx-devtools/src/v2/capability.ts:49](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/capability.ts#L49)
 
 判断实际档位是否达到所需档位。
 

@@ -23,4 +23,4 @@ pnpm nx typecheck <project>
 pnpm test-all
 ```
 
-The final command runs the affected workspace gates. See the repository [contribution guide](https://github.com/aiao-io/rx/blob/main/CONTRIBUTING.md) for the complete review and quality rules.
+The final command runs the affected workspace gates. See the repository [contribution guide](https://github.com/aiao-io/aiao/blob/main/CONTRIBUTING.md) for the complete review and quality rules.

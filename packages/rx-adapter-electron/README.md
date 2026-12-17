@@ -309,7 +309,7 @@ PGlite 的 WASM 在**调用线程上同步**跑完整条查询：实测一条 2 
 
 ### SQLite
 
-实现与浏览器端的四个 SQLite 适配器共用，归档格式、兼容性判定、中断与清理语义见 [`@aiao/rx-adapter-sqlite-core` 的「备份与恢复」](https://github.com/aiao-io/rx/tree/main/packages/rx-adapter-sqlite-core#备份与恢复)。桌面端多出来的只有三点：
+实现与浏览器端的四个 SQLite 适配器共用，归档格式、兼容性判定、中断与清理语义见 [`@aiao/rx-adapter-sqlite-core` 的「备份与恢复」](https://github.com/aiao-io/aiao/tree/main/packages/rx-adapter-sqlite-core#备份与恢复)。桌面端多出来的只有三点：
 
 - **WAL**：库文件以 WAL 模式运行。备份是一个读事务里的逻辑转储，快照边界前已提交、还没 checkpoint 回主文件的数据也在归档里，不会出现「只复制主文件、漏掉 WAL」。
 - **独占**：同一库文件可能被别的窗口、别的进程打开，Web Lock 挡不住它们。恢复与清理在检查目标是否为空之前，就让自己那条连接拿到 SQLite 的文件级独占锁，并一直持有到恢复完成或失败清理结束。库文件此刻开在任何别的连接上都报 `target_busy`（`details.field` 为 `storage`）；恢复期间别的进程也打不开它——Web Lock 管不到的连接在初始化时立刻报 `database_busy`。
@@ -388,7 +388,7 @@ await target.connect(ELECTRON_PGLITE_ADAPTER_NAME);
 
 ## 完整示例
 
-参考 [dev-rx-electron](https://github.com/aiao-io/rx/tree/main/apps/dev-rx-electron)：
+参考 [dev-rx-electron](https://github.com/aiao-io/aiao/tree/main/apps/dev-rx-electron)：
 
 - **SQLite**：`src-electron/desktop-sqlite-bridge.ts`（主进程接线与窗口归属）
 - **PGlite**：`src-electron/desktop-pglite-bridge.ts` + `src-electron/desktop-pglite-worker.ts`——**整个 host 连同 WASM 跑在 worker 线程里**，桥接只做归属记账与转发

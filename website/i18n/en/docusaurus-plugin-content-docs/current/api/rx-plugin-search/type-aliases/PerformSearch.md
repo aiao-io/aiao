@@ -4,7 +4,7 @@
 type PerformSearch = (query, page, signal?) => Promise<SearchPage>;
 ```
 
-Defined in: [rx-plugin-search/src/core/search-handle.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L45)
+Defined in: [rx-plugin-search/src/core/search-handle.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/search-handle.ts#L45)
 
 由 plugin.ts 注入的"真正干活"函数：给定查询词与页号，返回该页结果。
 

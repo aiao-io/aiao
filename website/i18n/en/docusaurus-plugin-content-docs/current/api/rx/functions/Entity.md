@@ -4,7 +4,7 @@
 function Entity(metadataOptions): <T>(target) => T;
 ```
 
-Defined in: [rx/src/entity/entity.decorator.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.decorator.ts#L48)
+Defined in: [rx/src/entity/entity.decorator.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.decorator.ts#L48)
 
 实体装饰器
 用于将类标记为 AiaoRx 实体，并处理元数据、代理和生命周期

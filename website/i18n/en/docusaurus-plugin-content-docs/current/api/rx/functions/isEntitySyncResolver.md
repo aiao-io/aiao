@@ -4,7 +4,7 @@
 function isEntitySyncResolver(source): source is EntitySyncResolver;
 ```
 
-Defined in: [rx/src/sync-contract/entity-sync-resolver.ts:130](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/entity-sync-resolver.ts#L130)
+Defined in: [rx/src/sync-contract/entity-sync-resolver.ts:130](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/entity-sync-resolver.ts#L130)
 
 判定入参是不是解析器（而不是一份数据库级 `SyncOptions`）。
 

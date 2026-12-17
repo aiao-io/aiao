@@ -1,6 +1,6 @@
 # SortOrderError
 
-Defined in: [rx/src/sortable/sortable-error.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable-error.ts#L45)
+Defined in: [rx/src/sortable/sortable-error.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable-error.ts#L45)
 
 手动排序写入被拒绝
 
@@ -40,7 +40,7 @@ new SortOrderError(
 ): SortOrderError;
 ```
 
-Defined in: [rx/src/sortable/sortable-error.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable-error.ts#L46)
+Defined in: [rx/src/sortable/sortable-error.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable-error.ts#L46)
 
 #### Parameters
 
@@ -80,7 +80,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly entity: string;
 ```
 
-Defined in: [rx/src/sortable/sortable-error.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable-error.ts#L48)
+Defined in: [rx/src/sortable/sortable-error.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable-error.ts#L48)
 
 实体名（元数据里的 `name`）
 
@@ -120,7 +120,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly reason: SortOrderErrorReason;
 ```
 
-Defined in: [rx/src/sortable/sortable-error.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable-error.ts#L50)
+Defined in: [rx/src/sortable/sortable-error.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sortable/sortable-error.ts#L50)
 
 拒绝原因，见 [SortOrderErrorReason](/api/rx/type-aliases/SortOrderErrorReason.md)
 

@@ -1,6 +1,6 @@
 # AiaoRxConstraintDriftError
 
-Defined in: [rx/src/AiaoRxError.ts:474](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L474)
+Defined in: [rx/src/AiaoRxError.ts:474](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L474)
 
 已有表上的存储约束与实体元数据声明不一致（US-030，`init()` 时抛出）。
 
@@ -48,7 +48,7 @@ new AiaoRxConstraintDriftError(
 ): AiaoRxConstraintDriftError;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:477](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L477)
+Defined in: [rx/src/AiaoRxError.ts:477](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L477)
 
 #### Parameters
 
@@ -91,7 +91,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly changed: readonly string[] = [];
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:489](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L489)
+Defined in: [rx/src/AiaoRxError.ts:489](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L489)
 
 名称相同但实际列、表达式、方法或生成模式不符的存储对象
 
@@ -103,7 +103,7 @@ Defined in: [rx/src/AiaoRxError.ts:489](https://github.com/aiao-io/rx/blob/da799
 readonly code: "RX_CONSTRAINT_DRIFT";
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:475](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L475)
+Defined in: [rx/src/AiaoRxError.ts:475](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L475)
 
 ---
 
@@ -113,7 +113,7 @@ Defined in: [rx/src/AiaoRxError.ts:475](https://github.com/aiao-io/rx/blob/da799
 readonly entity: string;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:479](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L479)
+Defined in: [rx/src/AiaoRxError.ts:479](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L479)
 
 发生漂移的实体名（元数据里的 `name`）
 
@@ -125,7 +125,7 @@ Defined in: [rx/src/AiaoRxError.ts:479](https://github.com/aiao-io/rx/blob/da799
 readonly extra: readonly string[];
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:485](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L485)
+Defined in: [rx/src/AiaoRxError.ts:485](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L485)
 
 库里存在、元数据没声明的约束名
 
@@ -151,7 +151,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly missing: readonly string[];
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:483](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L483)
+Defined in: [rx/src/AiaoRxError.ts:483](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L483)
 
 元数据声明了、库里没有的约束名
 
@@ -191,7 +191,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly tableMissing: boolean = false;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:487](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L487)
+Defined in: [rx/src/AiaoRxError.ts:487](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L487)
 
 表本身在目录里不存在（缺表），与「有表但约束不一致」分开点名
 
@@ -203,7 +203,7 @@ Defined in: [rx/src/AiaoRxError.ts:487](https://github.com/aiao-io/rx/blob/da799
 readonly tableName: string;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:481](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L481)
+Defined in: [rx/src/AiaoRxError.ts:481](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L481)
 
 发生漂移的表名（元数据里的 `tableName`）
 

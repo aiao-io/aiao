@@ -1,6 +1,6 @@
 # AiaoRxReplayError
 
-Defined in: [rx-plugin-replay/src/errors.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/errors.ts#L31)
+Defined in: [rx-plugin-replay/src/errors.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/errors.ts#L31)
 
 `@aiao/rx-plugin-replay` 抛出的全部业务错误。
 
@@ -24,7 +24,7 @@ new AiaoRxReplayError(
 ): AiaoRxReplayError;
 ```
 
-Defined in: [rx-plugin-replay/src/errors.ts:39](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/errors.ts#L39)
+Defined in: [rx-plugin-replay/src/errors.ts:39](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/errors.ts#L39)
 
 #### Parameters
 
@@ -64,7 +64,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: AiaoRxReplayErrorCode;
 ```
 
-Defined in: [rx-plugin-replay/src/errors.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/errors.ts#L40)
+Defined in: [rx-plugin-replay/src/errors.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/errors.ts#L40)
 
 可判别原因
 
@@ -90,7 +90,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly name: "AiaoRxReplayError" = 'AiaoRxReplayError';
 ```
 
-Defined in: [rx-plugin-replay/src/errors.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/errors.ts#L32)
+Defined in: [rx-plugin-replay/src/errors.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/errors.ts#L32)
 
 #### Overrides
 

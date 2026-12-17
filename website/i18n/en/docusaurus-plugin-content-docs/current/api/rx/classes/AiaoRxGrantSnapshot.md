@@ -1,6 +1,6 @@
 # AiaoRxGrantSnapshot
 
-Defined in: [rx/src/grants/grant-snapshot.ts:112](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L112)
+Defined in: [rx/src/grants/grant-snapshot.ts:112](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L112)
 
 授权快照：不可变的值
 
@@ -24,7 +24,7 @@ if (snapshot.has(`tenant:${item.tenantId}`, 'edit')) showEditButton();
 readonly grants: readonly AiaoRxGrant[];
 ```
 
-Defined in: [rx/src/grants/grant-snapshot.ts:128](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L128)
+Defined in: [rx/src/grants/grant-snapshot.ts:128](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L128)
 
 规范化后的授权：按作用域排序，每个作用域的权限名排序去重；未取到时为空
 
@@ -36,7 +36,7 @@ Defined in: [rx/src/grants/grant-snapshot.ts:128](https://github.com/aiao-io/rx/
 readonly source: AiaoRxGrantSource | undefined;
 ```
 
-Defined in: [rx/src/grants/grant-snapshot.ts:130](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L130)
+Defined in: [rx/src/grants/grant-snapshot.ts:130](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L130)
 
 来源；未取到时为 `undefined`
 
@@ -48,7 +48,7 @@ Defined in: [rx/src/grants/grant-snapshot.ts:130](https://github.com/aiao-io/rx/
 readonly status: AiaoRxGrantStatus;
 ```
 
-Defined in: [rx/src/grants/grant-snapshot.ts:126](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L126)
+Defined in: [rx/src/grants/grant-snapshot.ts:126](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L126)
 
 快照状态
 
@@ -60,7 +60,7 @@ Defined in: [rx/src/grants/grant-snapshot.ts:126](https://github.com/aiao-io/rx/
 readonly updatedAt: Date | undefined;
 ```
 
-Defined in: [rx/src/grants/grant-snapshot.ts:132](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L132)
+Defined in: [rx/src/grants/grant-snapshot.ts:132](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L132)
 
 取得时间；未取到时为 `undefined`
 
@@ -72,7 +72,7 @@ Defined in: [rx/src/grants/grant-snapshot.ts:132](https://github.com/aiao-io/rx/
 readonly static UNKNOWN: AiaoRxGrantSnapshot;
 ```
 
-Defined in: [rx/src/grants/grant-snapshot.ts:117](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L117)
+Defined in: [rx/src/grants/grant-snapshot.ts:117](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L117)
 
 还没取到：判定一律拒绝
 
@@ -84,7 +84,7 @@ Defined in: [rx/src/grants/grant-snapshot.ts:117](https://github.com/aiao-io/rx/
 equals(other): boolean;
 ```
 
-Defined in: [rx/src/grants/grant-snapshot.ts:170](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L170)
+Defined in: [rx/src/grants/grant-snapshot.ts:170](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L170)
 
 两份快照的内容是否相同：状态、来源与授权都相同（不比取得时间）
 
@@ -106,7 +106,7 @@ Defined in: [rx/src/grants/grant-snapshot.ts:170](https://github.com/aiao-io/rx/
 has(scope, permission): boolean;
 ```
 
-Defined in: [rx/src/grants/grant-snapshot.ts:161](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L161)
+Defined in: [rx/src/grants/grant-snapshot.ts:161](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L161)
 
 调用者在这个作用域上有没有这项权限
 
@@ -135,7 +135,7 @@ static known(
 ): AiaoRxGrantSnapshot;
 ```
 
-Defined in: [rx/src/grants/grant-snapshot.ts:145](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L145)
+Defined in: [rx/src/grants/grant-snapshot.ts:145](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/grants/grant-snapshot.ts#L145)
 
 已取到的快照
 

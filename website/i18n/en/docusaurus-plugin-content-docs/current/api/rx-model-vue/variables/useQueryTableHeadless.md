@@ -4,7 +4,7 @@
 const useQueryTableHeadless: <T>(options) => UseQueryTableResult<T> = useQueryTable;
 ```
 
-Defined in: [rx-model-vue/src/headless.ts:195](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/headless.ts#L195)
+Defined in: [rx-model-vue/src/headless.ts:195](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/headless.ts#L195)
 
 useQueryTableHeadless 的等价命名别名。
 

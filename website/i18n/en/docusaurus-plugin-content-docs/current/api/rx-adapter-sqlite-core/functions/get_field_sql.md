@@ -4,7 +4,7 @@
 function get_field_sql(originalField, aliasField?, entityMetadata?, tableAlias?): string;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/query/query\_sql.utils.ts:298](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query/query_sql.utils.ts#L298)
+Defined in: [rx-adapter-sqlite-core/src/query/query\_sql.utils.ts:298](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query/query_sql.utils.ts#L298)
 
 获取字段的 SQL 表示
 

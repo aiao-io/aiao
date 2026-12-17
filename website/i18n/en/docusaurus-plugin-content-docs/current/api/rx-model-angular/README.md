@@ -13,7 +13,7 @@ controller.setField('title', value);
 
 `snapshot()` 是只读 Angular signal；选项可传普通对象、signal 或 getter。需要跟随宿主 signal 更新时传 signal/getter，内容相同的输入和字段/模式更新不会覆盖未提交草稿；`DestroyRef` 销毁时自动清理订阅。只使用 headless 入口不需要 VTable 或 Tailwind。
 
-AiaoRX Model 的 Angular 组件集：以实体元数据驱动的列表、详情、表单、对话框、可编辑表格与可视化查询构建器。所有领域逻辑来自框架无关核心包 [`@aiao/rx-model`](https://github.com/aiao-io/rx/tree/main/packages/rx-model)，本包只承载 Angular 组件壳与 CDK/浏览器集成。
+AiaoRX Model 的 Angular 组件集：以实体元数据驱动的列表、详情、表单、对话框、可编辑表格与可视化查询构建器。所有领域逻辑来自框架无关核心包 [`@aiao/rx-model`](https://github.com/aiao-io/aiao/tree/main/packages/rx-model)，本包只承载 Angular 组件壳与 CDK/浏览器集成。
 
 ## 组件一览
 

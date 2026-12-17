@@ -4,7 +4,7 @@
 function getEntitySync(EntityType, source): SyncOptions | undefined;
 ```
 
-Defined in: [rx/src/entity/primary-adapter.ts:66](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/primary-adapter.ts#L66)
+Defined in: [rx/src/entity/primary-adapter.ts:66](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/primary-adapter.ts#L66)
 
 取实体生效的同步配置。
 

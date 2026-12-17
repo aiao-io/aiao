@@ -126,4 +126,4 @@ SET LOCAL rx.rename_upgrade_accept = 'rx_caller_can_edit';
 
 - `pnpm audit:persisted-identifiers`：账本 `requirements/persisted-identifiers.json` 里每个落盘值的状态与代码锚点（冻结值必须仍在原文件里）。
 - `pnpm audit:legacy-names`：旧名只许出现在账本登记过的地方（冻结值、迁移模块、历史记录）。
-- 完整清单、分级与算法见[落盘与跨进程标识符改名迁移方案](https://github.com/aiao-io/rx/blob/main/requirements/2026-12-13-rx-persisted-identifier-migration-plan.md)。
+- 完整清单、分级与算法见[落盘与跨进程标识符改名迁移方案](https://github.com/aiao-io/aiao/blob/main/requirements/2026-12-13-rx-persisted-identifier-migration-plan.md)。

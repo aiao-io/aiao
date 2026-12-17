@@ -4,7 +4,7 @@
 function sanitizePreferences(raw, defaults, constraints?, pinnedWidgets?): AdminPreferences;
 ```
 
-Defined in: [rx-admin/src/preferences/merge.ts:165](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/merge.ts#L165)
+Defined in: [rx-admin/src/preferences/merge.ts:165](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/preferences/merge.ts#L165)
 
 按默认树的形状清洗任意输入：丢弃未知键，类型不符或越界的叶子回到默认值，
 数值按约束夹取，部件顺序补全为完整排列。永不抛错。旧版本的形状先升级再清洗（见 `upgradeLegacyShape`）。

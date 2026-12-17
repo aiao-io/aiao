@@ -4,7 +4,7 @@
 function parseEntityFieldValue(type, raw): unknown;
 ```
 
-Defined in: [rx/src/entity/entity-value.utils.ts:95](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-value.utils.ts#L95)
+Defined in: [rx/src/entity/entity-value.utils.ts:95](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-value.utils.ts#L95)
 
 按字段类型把原始值规范化成实体侧的运行时表示。
 

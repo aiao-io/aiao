@@ -4,7 +4,7 @@
 function deriveWriteBlockedReason(metadata, context?): EntityWriteBlockedReason | undefined;
 ```
 
-Defined in: [rx-model/src/entity-capabilities.ts:225](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-capabilities.ts#L225)
+Defined in: [rx-model/src/entity-capabilities.ts:225](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-capabilities.ts#L225)
 
 整个实体的写入口为什么都关着（US-029 AC#20）：界面据此给出可读的原因
 

@@ -4,7 +4,7 @@
 function renameOpfsEntry(parent, oldName, newName, kind): Promise<void>;
 ```
 
-Defined in: [utils/src/@browser/opfs-rename.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/opfs-rename.ts#L42)
+Defined in: [utils/src/@browser/opfs-rename.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/%40browser/opfs-rename.ts#L42)
 
 校验 OPFS 重命名请求；在平台提供原子且不覆盖目标的移动操作前直接拒绝。
 

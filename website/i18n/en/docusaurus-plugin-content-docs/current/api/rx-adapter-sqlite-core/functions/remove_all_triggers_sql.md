@@ -4,7 +4,7 @@
 function remove_all_triggers_sql(adapter, tableSet): string;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/table/remove\_trigger\_sql.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/table/remove_trigger_sql.ts#L24)
+Defined in: [rx-adapter-sqlite-core/src/table/remove\_trigger\_sql.ts:24](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/table/remove_trigger_sql.ts#L24)
 
 删掉一套表的全部变更触发器。
 

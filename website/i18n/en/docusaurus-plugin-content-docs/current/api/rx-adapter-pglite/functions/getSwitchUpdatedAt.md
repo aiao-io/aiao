@@ -4,7 +4,7 @@
 function getSwitchUpdatedAt(known): Date;
 ```
 
-Defined in: [rx-adapter-pglite/src/pglite.utils.ts:119](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L119)
+Defined in: [rx-adapter-pglite/src/pglite.utils.ts:119](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L119)
 
 计算分支切换（undo / redo）UPDATE 应写入的 `updatedAt`。
 

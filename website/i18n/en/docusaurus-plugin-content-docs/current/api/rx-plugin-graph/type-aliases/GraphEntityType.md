@@ -4,7 +4,7 @@
 type GraphEntityType = IEntityStaticType & (new (...args) => IGraphEntity);
 ```
 
-Defined in: [rx-plugin-graph/src/graph.interface.ts:20](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph.interface.ts#L20)
+Defined in: [rx-plugin-graph/src/graph.interface.ts:20](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/graph.interface.ts#L20)
 
 图实体类型
 扩展了基础实体静态类型，支持图结构操作的构造函数类型

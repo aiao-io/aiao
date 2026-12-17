@@ -4,7 +4,7 @@
 function openOpfsWithRetry<T>(open, options): Promise<T>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/opfs-open-retry.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/opfs-open-retry.ts#L61)
+Defined in: [rx-adapter-sqlite-core/src/opfs-open-retry.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/opfs-open-retry.ts#L61)
 
 打开 OPFS 库；打开失败码为 `SQLITE_CANTOPEN`、或新建 VFS 时撞上没关的临时句柄时，按退避序列重试。
 VFS 已等待超时时，先探测句柄是否释放，确认后最多重新打开一次。

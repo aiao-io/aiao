@@ -4,7 +4,7 @@
 function parsePropertyColumnValue(type, raw): unknown;
 ```
 
-Defined in: [rx-model/src/entity-table/columns/column-utils.ts:547](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/column-utils.ts#L547)
+Defined in: [rx-model/src/entity-table/columns/column-utils.ts:547](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/columns/column-utils.ts#L547)
 
 将 input-editor 输入的字符串值解析回属性原始类型
 

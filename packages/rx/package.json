@@ -4,7 +4,7 @@
   "description": "TypeScript local-first data layer with reactive queries and SQLite adapters.",
   "homepage": "https://rx.aiao.io/docs/getting-started",
   "bugs": {
-    "url": "https://github.com/aiao-io/rx/issues"
+    "url": "https://github.com/aiao-io/aiao/issues"
   },
   "keywords": [
     "aiao",
@@ -19,7 +19,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aiao-io/rx.git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
     "directory": "packages/rx"
   },
   "type": "module",

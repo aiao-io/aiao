@@ -4,7 +4,7 @@
 const CAPABILITY_ENABLED_EVENT: 'CAPABILITY_ENABLED';
 ```
 
-Defined in: [rx/src/rx-events.ts:166](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L166)
+Defined in: [rx/src/rx-events.ts:166](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L166)
 
 某个能力刚在**另一条连接**上被启用（FR-037）。
 

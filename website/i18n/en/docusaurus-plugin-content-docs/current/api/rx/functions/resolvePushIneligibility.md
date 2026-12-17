@@ -4,7 +4,7 @@
 function resolvePushIneligibility(rx, namespace, entity, syncType): Promise<string | undefined>;
 ```
 
-Defined in: [rx/src/sync-contract/sync-record-utils.ts:101](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/sync-record-utils.ts#L101)
+Defined in: [rx/src/sync-contract/sync-record-utils.ts:101](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/sync-record-utils.ts#L101)
 
 **`Internal`**
 

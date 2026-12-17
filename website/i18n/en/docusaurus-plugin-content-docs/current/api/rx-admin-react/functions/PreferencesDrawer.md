@@ -4,7 +4,7 @@
 function PreferencesDrawer(): ReactElement<unknown, string | JSXElementConstructor<any>> | null;
 ```
 
-Defined in: [rx-admin-react/src/preferences/preferences-drawer.tsx:129](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-react/src/preferences/preferences-drawer.tsx#L129)
+Defined in: [rx-admin-react/src/preferences/preferences-drawer.tsx:129](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-react/src/preferences/preferences-drawer.tsx#L129)
 
 偏好面板：由 schema 驱动的五个页签，页脚提供重置 / 复制 / 导入配置。
 

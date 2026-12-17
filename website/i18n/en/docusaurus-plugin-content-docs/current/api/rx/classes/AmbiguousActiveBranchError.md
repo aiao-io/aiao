@@ -1,6 +1,6 @@
 # AmbiguousActiveBranchError
 
-Defined in: [rx/src/system/active-branch-guard.ts:160](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L160)
+Defined in: [rx/src/system/active-branch-guard.ts:160](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L160)
 
 `AiaoRxBranch.activated` 有多行为真。
 
@@ -24,7 +24,7 @@ Defined in: [rx/src/system/active-branch-guard.ts:160](https://github.com/aiao-i
 new AmbiguousActiveBranchError(branchIds): AmbiguousActiveBranchError;
 ```
 
-Defined in: [rx/src/system/active-branch-guard.ts:175](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L175)
+Defined in: [rx/src/system/active-branch-guard.ts:175](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L175)
 
 #### Parameters
 
@@ -48,7 +48,7 @@ Defined in: [rx/src/system/active-branch-guard.ts:175](https://github.com/aiao-i
 readonly branchIds: readonly string[];
 ```
 
-Defined in: [rx/src/system/active-branch-guard.ts:177](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L177)
+Defined in: [rx/src/system/active-branch-guard.ts:177](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L177)
 
 全部 active 分支的 id，已按字典序排好
 
@@ -74,7 +74,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: "ambiguous_active_branch" = 'ambiguous_active_branch';
 ```
 
-Defined in: [rx/src/system/active-branch-guard.ts:173](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L173)
+Defined in: [rx/src/system/active-branch-guard.ts:173](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L173)
 
 稳定错误码，恒为 `'ambiguous_active_branch'`
 

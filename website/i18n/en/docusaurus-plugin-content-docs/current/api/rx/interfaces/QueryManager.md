@@ -4,7 +4,7 @@ sidebar_label: 'QueryManager⟨T⟩'
 
 # QueryManager`<T>`
 
-Defined in: [rx/src/repository/QueryManager.ts:171](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L171)
+Defined in: [rx/src/repository/QueryManager.ts:171](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L171)
 
 查询缓存管理器
 
@@ -35,7 +35,7 @@ Defined in: [rx/src/repository/QueryManager.ts:171](https://github.com/aiao-io/r
 protected readonly EntityType: T;
 ```
 
-Defined in: [rx/src/repository/QueryManager.ts:204](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L204)
+Defined in: [rx/src/repository/QueryManager.ts:204](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L204)
 
 实体类型，用于标识当前管理的实体
 
@@ -47,7 +47,7 @@ Defined in: [rx/src/repository/QueryManager.ts:204](https://github.com/aiao-io/r
 protected readonly rx: AiaoRx;
 ```
 
-Defined in: [rx/src/repository/QueryManager.ts:203](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L203)
+Defined in: [rx/src/repository/QueryManager.ts:203](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L203)
 
 AiaoRx 实例，用于访问数据库和事件系统
 
@@ -59,7 +59,7 @@ AiaoRx 实例，用于访问数据库和事件系统
 createTask<RT>(taskOptions): QueryTask<T, RT>;
 ```
 
-Defined in: [rx/src/repository/QueryManager.ts:236](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L236)
+Defined in: [rx/src/repository/QueryManager.ts:236](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L236)
 
 创建查询任务
 
@@ -95,7 +95,7 @@ Defined in: [rx/src/repository/QueryManager.ts:236](https://github.com/aiao-io/r
 destroy(): void;
 ```
 
-Defined in: [rx/src/repository/QueryManager.ts:211](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L211)
+Defined in: [rx/src/repository/QueryManager.ts:211](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L211)
 
 #### Returns
 
@@ -109,7 +109,7 @@ Defined in: [rx/src/repository/QueryManager.ts:211](https://github.com/aiao-io/r
 hasDependency(entityType): boolean;
 ```
 
-Defined in: [rx/src/repository/QueryManager.ts:258](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L258)
+Defined in: [rx/src/repository/QueryManager.ts:258](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L258)
 
 本管理器当前是否有查询依赖该实体类型（US-023）。
 
@@ -141,7 +141,7 @@ Defined in: [rx/src/repository/QueryManager.ts:258](https://github.com/aiao-io/r
 refreshAllTasks(): void;
 ```
 
-Defined in: [rx/src/repository/QueryManager.ts:292](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L292)
+Defined in: [rx/src/repository/QueryManager.ts:292](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L292)
 
 重跑全部查询任务（US-314 B1.4）。
 
@@ -162,7 +162,7 @@ Defined in: [rx/src/repository/QueryManager.ts:292](https://github.com/aiao-io/r
 refreshDependentTasks(entityTypes): void;
 ```
 
-Defined in: [rx/src/repository/QueryManager.ts:274](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L274)
+Defined in: [rx/src/repository/QueryManager.ts:274](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L274)
 
 重跑依赖了给定实体类型之一的查询任务（US-023）。
 
@@ -192,7 +192,7 @@ Defined in: [rx/src/repository/QueryManager.ts:274](https://github.com/aiao-io/r
 registerMergeCreateFn(taskType, fn): void;
 ```
 
-Defined in: [rx/src/repository/QueryManager.ts:296](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L296)
+Defined in: [rx/src/repository/QueryManager.ts:296](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L296)
 
 #### Parameters
 
@@ -213,7 +213,7 @@ Defined in: [rx/src/repository/QueryManager.ts:296](https://github.com/aiao-io/r
 registerMergeRemoveFn(taskType, fn): void;
 ```
 
-Defined in: [rx/src/repository/QueryManager.ts:304](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L304)
+Defined in: [rx/src/repository/QueryManager.ts:304](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L304)
 
 #### Parameters
 
@@ -234,7 +234,7 @@ Defined in: [rx/src/repository/QueryManager.ts:304](https://github.com/aiao-io/r
 registerMergeUpdateFn(taskType, fn): void;
 ```
 
-Defined in: [rx/src/repository/QueryManager.ts:300](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L300)
+Defined in: [rx/src/repository/QueryManager.ts:300](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/QueryManager.ts#L300)
 
 #### Parameters
 

@@ -1,6 +1,6 @@
 # AiaoRxBranchSwitchTakeoverContext
 
-Defined in: [rx/src/rx-plugin-system.ts:162](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L162)
+Defined in: [rx/src/rx-plugin-system.ts:162](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L162)
 
 [AiaoRxSystemContribution.takeOverBranchSwitch](/api/rx/interfaces/AiaoRxSystemContribution.md#takeoverbranchswitch) 拿到的上下文
 
@@ -21,7 +21,7 @@ Defined in: [rx/src/rx-plugin-system.ts:162](https://github.com/aiao-io/rx/blob/
 readonly currentBranchId: string | null;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:164](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L164)
+Defined in: [rx/src/rx-plugin-system.ts:164](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L164)
 
 当前分支 id；一条 active 分支都没有时为 `null`
 
@@ -35,7 +35,7 @@ readonly preconditions:
   | undefined;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:170](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L170)
+Defined in: [rx/src/rx-plugin-system.ts:170](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L170)
 
 调用方提出的前置条件；没提出时是 `undefined`，与空对象是同一件事
 
@@ -47,6 +47,6 @@ Defined in: [rx/src/rx-plugin-system.ts:170](https://github.com/aiao-io/rx/blob/
 readonly targetBranchId: string;
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:167](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L167)
+Defined in: [rx/src/rx-plugin-system.ts:167](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L167)
 
 要切过去的分支 id

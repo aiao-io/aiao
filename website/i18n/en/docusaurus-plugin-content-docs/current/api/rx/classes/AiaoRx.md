@@ -1,6 +1,6 @@
 # AiaoRx
 
-Defined in: [rx/src/AiaoRx.ts:108](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L108)
+Defined in: [rx/src/AiaoRx.ts:108](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L108)
 
 AiaoRx 是个单例对象，负责管理插件、适配器、事件以及上下文等全局功能
 全局只能创建一个 AiaoRx 实例，所有 entity 都通过这个实例进行管理
@@ -14,7 +14,7 @@ AiaoRx 是个单例对象，负责管理插件、适配器、事件以及上下�
 new AiaoRx(options): AiaoRx;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:693](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L693)
+Defined in: [rx/src/AiaoRx.ts:693](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L693)
 
 #### Parameters
 
@@ -34,7 +34,7 @@ Defined in: [rx/src/AiaoRx.ts:693](https://github.com/aiao-io/rx/blob/da799daec8
 readonly connected$: Observable<boolean>;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:457](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L457)
+Defined in: [rx/src/AiaoRx.ts:457](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L457)
 
 连接状态 Observable
 
@@ -54,7 +54,7 @@ Defined in: [rx/src/AiaoRx.ts:457](https://github.com/aiao-io/rx/blob/da799daec8
 readonly entityManager: EntityManager;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:476](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L476)
+Defined in: [rx/src/AiaoRx.ts:476](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L476)
 
 ---
 
@@ -64,7 +64,7 @@ Defined in: [rx/src/AiaoRx.ts:476](https://github.com/aiao-io/rx/blob/da799daec8
 readonly entitySync: EntitySyncResolver;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:506](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L506)
+Defined in: [rx/src/AiaoRx.ts:506](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L506)
 
 本实例的实体同步配置解析器 —— 「某个实体在这个库里走哪种同步策略」的唯一答案。
 
@@ -82,7 +82,7 @@ Defined in: [rx/src/AiaoRx.ts:506](https://github.com/aiao-io/rx/blob/da799daec8
 readonly grants: AiaoRxGrants;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:496](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L496)
+Defined in: [rx/src/AiaoRx.ts:496](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L496)
 
 授权快照：调用者在各作用域上有哪些成员权限（US-029）
 
@@ -100,7 +100,7 @@ Defined in: [rx/src/AiaoRx.ts:496](https://github.com/aiao-io/rx/blob/da799daec8
 readonly localAdapter$: Observable<LocalAiaoRxAdapter>;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:423](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L423)
+Defined in: [rx/src/AiaoRx.ts:423](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L423)
 
 ---
 
@@ -110,7 +110,7 @@ Defined in: [rx/src/AiaoRx.ts:423](https://github.com/aiao-io/rx/blob/da799daec8
 readonly reachability: ReachabilityMonitor;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:472](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L472)
+Defined in: [rx/src/AiaoRx.ts:472](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L472)
 
 远端可达性监视器，与 [AiaoRx.connected$](#connected) **并列**而不是合并。
 
@@ -133,7 +133,7 @@ local-first 写入唯一需要区分的状态。
 readonly remoteAdapter$: Observable<RemoteAiaoRxAdapter>;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:438](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L438)
+Defined in: [rx/src/AiaoRx.ts:438](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L438)
 
 远程适配器
 
@@ -149,7 +149,7 @@ Defined in: [rx/src/AiaoRx.ts:438](https://github.com/aiao-io/rx/blob/da799daec8
 readonly schemaManager: SchemaManager;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:474](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L474)
+Defined in: [rx/src/AiaoRx.ts:474](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L474)
 
 ---
 
@@ -159,7 +159,7 @@ Defined in: [rx/src/AiaoRx.ts:474](https://github.com/aiao-io/rx/blob/da799daec8
 readonly syncState: SyncStateHub;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:486](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L486)
+Defined in: [rx/src/AiaoRx.ts:486](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L486)
 
 同步状态汇聚面：网通不通、还有多少没推上去、这会儿在不在推、上一次错在哪、上一次谁判负。
 
@@ -177,7 +177,7 @@ Defined in: [rx/src/AiaoRx.ts:486](https://github.com/aiao-io/rx/blob/da799daec8
 readonly worktreeTableSet$: Observable<WorktreeTableSet>;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:421](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L421)
+Defined in: [rx/src/AiaoRx.ts:421](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L421)
 
 [AiaoRx.worktreeTableSet](#worktreetableset-1) 的流：订阅时先交出当前那一套，换挂时发出新的一套（US-314 B1.4）
 
@@ -196,7 +196,7 @@ Defined in: [rx/src/AiaoRx.ts:421](https://github.com/aiao-io/rx/blob/da799daec8
 get config(): AiaoRxOptions;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:563](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L563)
+Defined in: [rx/src/AiaoRx.ts:563](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L563)
 
 ##### Returns
 
@@ -212,7 +212,7 @@ Defined in: [rx/src/AiaoRx.ts:563](https://github.com/aiao-io/rx/blob/da799daec8
 get context(): AiaoRxContext;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:542](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L542)
+Defined in: [rx/src/AiaoRx.ts:542](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L542)
 
 ##### Returns
 
@@ -224,7 +224,7 @@ Defined in: [rx/src/AiaoRx.ts:542](https://github.com/aiao-io/rx/blob/da799daec8
 set context(context): void;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:546](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L546)
+Defined in: [rx/src/AiaoRx.ts:546](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L546)
 
 ##### Parameters
 
@@ -246,7 +246,7 @@ Defined in: [rx/src/AiaoRx.ts:546](https://github.com/aiao-io/rx/blob/da799daec8
 get firstConnectedAt(): Date | undefined;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:555](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L555)
+Defined in: [rx/src/AiaoRx.ts:555](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L555)
 
 ##### Returns
 
@@ -262,7 +262,7 @@ Defined in: [rx/src/AiaoRx.ts:555](https://github.com/aiao-io/rx/blob/da799daec8
 get initialized(): boolean;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:584](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L584)
+Defined in: [rx/src/AiaoRx.ts:584](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L584)
 
 本连接纪元是否已走过 [AiaoRx.init](#init)（`connect()` 的第一步）
 
@@ -287,7 +287,7 @@ get localAdapterIfConnected():
   | undefined;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:683](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L683)
+Defined in: [rx/src/AiaoRx.ts:683](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L683)
 
 **`Internal`**
 
@@ -327,7 +327,7 @@ Defined in: [rx/src/AiaoRx.ts:683](https://github.com/aiao-io/rx/blob/da799daec8
 get localAdapterSync(): LocalAiaoRxAdapter;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:526](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L526)
+Defined in: [rx/src/AiaoRx.ts:526](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L526)
 
 当前已连接的本地适配器实例，**同步**读取。
 
@@ -364,7 +364,7 @@ Defined in: [rx/src/AiaoRx.ts:526](https://github.com/aiao-io/rx/blob/da799daec8
 get readOnly(): boolean;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:573](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L573)
+Defined in: [rx/src/AiaoRx.ts:573](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L573)
 
 是否只读实例（[AiaoRxOptions.readOnly](/api/rx/interfaces/AiaoRxOptions.md#readonly)）
 
@@ -386,7 +386,7 @@ Defined in: [rx/src/AiaoRx.ts:573](https://github.com/aiao-io/rx/blob/da799daec8
 get systemContributions(): readonly AiaoRxSystemContribution[];
 ```
 
-Defined in: [rx/src/AiaoRx.ts:612](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L612)
+Defined in: [rx/src/AiaoRx.ts:612](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L612)
 
 **`Internal`**
 
@@ -416,7 +416,7 @@ readonly [`AiaoRxSystemContribution`](/api/rx/interfaces/AiaoRxSystemContributio
 get systemEntities(): readonly EntityType[];
 ```
 
-Defined in: [rx/src/AiaoRx.ts:633](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L633)
+Defined in: [rx/src/AiaoRx.ts:633](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L633)
 
 **`Internal`**
 
@@ -449,7 +449,7 @@ readonly [`EntityType`](/api/rx/type-aliases/EntityType.md)[]
 get version(): string;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:559](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L559)
+Defined in: [rx/src/AiaoRx.ts:559](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L559)
 
 ##### Returns
 
@@ -467,7 +467,7 @@ get workingTreeCaptureHook():
   | undefined;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:653](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L653)
+Defined in: [rx/src/AiaoRx.ts:653](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L653)
 
 **`Internal`**
 
@@ -500,7 +500,7 @@ AiaoRx.#resolve\_adapter\_instance，而不是 [AiaoRx.localAdapterSync](#locala
 get worktreeTableSet(): WorktreeTableSet;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:594](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L594)
+Defined in: [rx/src/AiaoRx.ts:594](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L594)
 
 本实例挂的那一套业务表（US-314 可写检出位）：没换挂过就是主表集
 
@@ -520,7 +520,7 @@ Defined in: [rx/src/AiaoRx.ts:594](https://github.com/aiao-io/rx/blob/da799daec8
 adapter(adapterName, adapter): this;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:997](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L997)
+Defined in: [rx/src/AiaoRx.ts:997](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L997)
 
 注册 adapter
 
@@ -545,7 +545,7 @@ Defined in: [rx/src/AiaoRx.ts:997](https://github.com/aiao-io/rx/blob/da799daec8
 adapterConnected$(adapterName): Observable<boolean>;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1434](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1434)
+Defined in: [rx/src/AiaoRx.ts:1434](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1434)
 
 指定适配器的连接状态流。
 
@@ -577,7 +577,7 @@ Defined in: [rx/src/AiaoRx.ts:1434](https://github.com/aiao-io/rx/blob/da799daec
 addEventListener<T>(type, listener): void;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1662](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1662)
+Defined in: [rx/src/AiaoRx.ts:1662](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1662)
 
 #### Type Parameters
 
@@ -604,7 +604,7 @@ Defined in: [rx/src/AiaoRx.ts:1662](https://github.com/aiao-io/rx/blob/da799daec
 assertCallerIdentity(remote): Promise<void>;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:751](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L751)
+Defined in: [rx/src/AiaoRx.ts:751](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L751)
 
 **`Internal`**
 
@@ -637,7 +637,7 @@ Defined in: [rx/src/AiaoRx.ts:751](https://github.com/aiao-io/rx/blob/da799daec8
 bindIdentity(executor, identity): Promise<void>;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:770](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L770)
+Defined in: [rx/src/AiaoRx.ts:770](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L770)
 
 **`Internal`**
 
@@ -676,7 +676,7 @@ Defined in: [rx/src/AiaoRx.ts:770](https://github.com/aiao-io/rx/blob/da799daec8
 branchMaterializationSource(source, scope?): this;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:979](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L979)
+Defined in: [rx/src/AiaoRx.ts:979](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L979)
 
 登记 metadata-only 分支的首次物化来源
 
@@ -720,7 +720,7 @@ rx.use(aiaoRxPluginSync); // 装配时自动登记
 broadcastCapabilityEnabled(capability): void;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1658](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1658)
+Defined in: [rx/src/AiaoRx.ts:1658](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1658)
 
 通知同源的其他连接：某个能力刚在本连接上被启用（FR-037）。
 
@@ -760,7 +760,7 @@ Defined in: [rx/src/AiaoRx.ts:1658](https://github.com/aiao-io/rx/blob/da799daec
 connect<K>(adapterName): Promise<AiaoRxAdapters[K]>;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1175](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1175)
+Defined in: [rx/src/AiaoRx.ts:1175](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1175)
 
 连接适配器
 
@@ -798,7 +798,7 @@ Defined in: [rx/src/AiaoRx.ts:1175](https://github.com/aiao-io/rx/blob/da799daec
 connect(adapterName): Promise<IAiaoRxAdapter>;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1176](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1176)
+Defined in: [rx/src/AiaoRx.ts:1176](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1176)
 
 连接适配器
 
@@ -832,7 +832,7 @@ Defined in: [rx/src/AiaoRx.ts:1176](https://github.com/aiao-io/rx/blob/da799daec
 destroy(): Promise<void>;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1581](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1581)
+Defined in: [rx/src/AiaoRx.ts:1581](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1581)
 
 终态销毁：断开全部适配器，再释放**跟随实例**而不是连接纪元的那部分资源。
 
@@ -869,7 +869,7 @@ await rx.destroy();
 disconnect(adapterName): Promise<void>;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1456](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1456)
+Defined in: [rx/src/AiaoRx.ts:1456](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1456)
 
 断开适配器连接
 
@@ -901,7 +901,7 @@ Defined in: [rx/src/AiaoRx.ts:1456](https://github.com/aiao-io/rx/blob/da799daec
 disconnectAll(): Promise<void>;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1554](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1554)
+Defined in: [rx/src/AiaoRx.ts:1554](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1554)
 
 断开全部适配器并执行全局拆卸。
 
@@ -934,7 +934,7 @@ reject。不作废的话，它们会在 `#shutdown()` 之后醒来，把刚清�
 dispatchEvent(event): void;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1670](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1670)
+Defined in: [rx/src/AiaoRx.ts:1670](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1670)
 
 #### Parameters
 
@@ -956,7 +956,7 @@ Defined in: [rx/src/AiaoRx.ts:1670](https://github.com/aiao-io/rx/blob/da799daec
 getAdapter<K>(adapterName): Promise<AiaoRxAdapters[K]>;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1072](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1072)
+Defined in: [rx/src/AiaoRx.ts:1072](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1072)
 
 获取适配器实例
 
@@ -988,7 +988,7 @@ Defined in: [rx/src/AiaoRx.ts:1072](https://github.com/aiao-io/rx/blob/da799daec
 getAdapter(adapterName): Promise<IAiaoRxAdapter>;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1073](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1073)
+Defined in: [rx/src/AiaoRx.ts:1073](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1073)
 
 获取适配器实例
 
@@ -1018,7 +1018,7 @@ getBranchMaterializationSource():
   | undefined;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1158](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1158)
+Defined in: [rx/src/AiaoRx.ts:1158](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1158)
 
 取已登记的首次物化来源
 
@@ -1042,7 +1042,7 @@ Defined in: [rx/src/AiaoRx.ts:1158](https://github.com/aiao-io/rx/blob/da799daec
 getPlugins(name): readonly IAiaoRxPlugin[];
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1061](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1061)
+Defined in: [rx/src/AiaoRx.ts:1061](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1061)
 
 按名字取已注册的插件实例。
 
@@ -1076,7 +1076,7 @@ getQueryCacheEngine():
   | undefined;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1132](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1132)
+Defined in: [rx/src/AiaoRx.ts:1132](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1132)
 
 取已注册的 QueryCache 读引擎工厂
 
@@ -1102,7 +1102,7 @@ getQueryCacheOutbox():
   | undefined;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1145](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1145)
+Defined in: [rx/src/AiaoRx.ts:1145](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1145)
 
 取已注册的查询出站队列提供者
 
@@ -1128,7 +1128,7 @@ getRepositoryConfig(repositoryName):
   | undefined;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1105](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1105)
+Defined in: [rx/src/AiaoRx.ts:1105](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1105)
 
 获取 Repository 配置
 
@@ -1153,7 +1153,7 @@ Repository 配置对象，如果不存在返回 undefined
 getRepositoryNames(): string[];
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1119](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1119)
+Defined in: [rx/src/AiaoRx.ts:1119](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1119)
 
 列出当前已注册的 Repository 名称
 
@@ -1177,7 +1177,7 @@ Defined in: [rx/src/AiaoRx.ts:1119](https://github.com/aiao-io/rx/blob/da799daec
 init(): void;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:786](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L786)
+Defined in: [rx/src/AiaoRx.ts:786](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L786)
 
 初始化实例：装配插件、拉起 Schema / Entity / Version 管理器、开网关与事件系统。
 
@@ -1204,7 +1204,7 @@ Defined in: [rx/src/AiaoRx.ts:786](https://github.com/aiao-io/rx/blob/da799daec8
 invalidateRemoteEntity(entity, namespace?): void;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1634](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1634)
+Defined in: [rx/src/AiaoRx.ts:1634](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1634)
 
 上报「远端某个实体的数据已变」（US-023）。
 
@@ -1246,7 +1246,7 @@ socket.on('changed', ({ entity }) => rx.invalidateRemoteEntity(entity));
 mountWorktreeTableSet(tableSet): Promise<void>;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1479](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1479)
+Defined in: [rx/src/AiaoRx.ts:1479](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1479)
 
 换挂一套业务表（US-314 B1.4）：此后本实例的读写都落在这套表上，当前分支是它持有的那条分支。
 
@@ -1281,7 +1281,7 @@ Defined in: [rx/src/AiaoRx.ts:1479](https://github.com/aiao-io/rx/blob/da799daec
 notifyWorktreeTableSetCreated(executor, tableSet): Promise<void>;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1506](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1506)
+Defined in: [rx/src/AiaoRx.ts:1506](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1506)
 
 一套可写检出位的表刚建好：在建它的那笔事务里，按 `use()` 的顺序调各插件的 `worktreeTableSet.created`（US-314 B2.5，见 `WorktreeTableSetHooks`）。
 
@@ -1309,7 +1309,7 @@ Defined in: [rx/src/AiaoRx.ts:1506](https://github.com/aiao-io/rx/blob/da799daec
 queryCacheEngine(factory, scope?): this;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:914](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L914)
+Defined in: [rx/src/AiaoRx.ts:914](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L914)
 
 注册 QueryCache 读引擎工厂
 
@@ -1350,7 +1350,7 @@ rx.use(aiaoRxPluginQueryCache);
 queryCacheOutbox(provider, scope?): this;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:945](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L945)
+Defined in: [rx/src/AiaoRx.ts:945](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L945)
 
 注册查询出站队列提供者
 
@@ -1388,7 +1388,7 @@ rx.use(aiaoRxPluginSync);
 removeEventListener<T>(type, listener): void;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1666](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1666)
+Defined in: [rx/src/AiaoRx.ts:1666](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1666)
 
 #### Type Parameters
 
@@ -1419,7 +1419,7 @@ repository<RT>(
 ): this;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:875](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L875)
+Defined in: [rx/src/AiaoRx.ts:875](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L875)
 
 注册 Repository
 统一接口，所有 repository 配置存储在 AiaoRx 中
@@ -1460,7 +1460,7 @@ Defined in: [rx/src/AiaoRx.ts:875](https://github.com/aiao-io/rx/blob/da799daec8
 use<Options>(plugin, options?): AiaoRx;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1031](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1031)
+Defined in: [rx/src/AiaoRx.ts:1031](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1031)
 
 安装插件
 
@@ -1519,7 +1519,7 @@ Defined in: [rx/src/AiaoRx.ts:1031](https://github.com/aiao-io/rx/blob/da799daec
 worktreeTableSetFingerprint(tableSet): string;
 ```
 
-Defined in: [rx/src/AiaoRx.ts:1523](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1523)
+Defined in: [rx/src/AiaoRx.ts:1523](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRx.ts#L1523)
 
 一套可写检出位的表的指纹（US-314 B2.6）：成员实体的结构指纹（[WorktreeTableSet.schemaFingerprintOf](/api/rx/classes/WorktreeTableSet.md#schemafingerprintof)，
 含本实例给成员的存储声明 `entityStorage`），并上各插件建表集钩子的指纹（`WorktreeTableSetHooks.fingerprint`）。

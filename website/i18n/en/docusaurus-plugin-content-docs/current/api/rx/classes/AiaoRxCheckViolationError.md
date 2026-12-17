@@ -1,6 +1,6 @@
 # AiaoRxCheckViolationError
 
-Defined in: [rx/src/AiaoRxError.ts:323](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L323)
+Defined in: [rx/src/AiaoRxError.ts:323](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L323)
 
 一次写入违反了实体元数据声明的 CHECK 约束（US-030 阶段 A）。
 
@@ -45,7 +45,7 @@ new AiaoRxCheckViolationError(
 ): AiaoRxCheckViolationError;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:326](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L326)
+Defined in: [rx/src/AiaoRxError.ts:326](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L326)
 
 #### Parameters
 
@@ -72,7 +72,7 @@ Defined in: [rx/src/AiaoRxError.ts:326](https://github.com/aiao-io/rx/blob/da799
 readonly cause?: unknown;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:334](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L334)
+Defined in: [rx/src/AiaoRxError.ts:334](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L334)
 
 适配器抛出的原始违约错误（仓库 `cause` 惯例，见 [AiaoRxPartialSyncError](/api/rx/classes/AiaoRxPartialSyncError.md)）
 
@@ -88,7 +88,7 @@ Defined in: [rx/src/AiaoRxError.ts:334](https://github.com/aiao-io/rx/blob/da799
 readonly code: "RX_CHECK_VIOLATION";
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:324](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L324)
+Defined in: [rx/src/AiaoRxError.ts:324](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L324)
 
 ---
 
@@ -98,7 +98,7 @@ Defined in: [rx/src/AiaoRxError.ts:324](https://github.com/aiao-io/rx/blob/da799
 readonly conflicts: readonly object[];
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:332](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L332)
+Defined in: [rx/src/AiaoRxError.ts:332](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L332)
 
 约束引用的列与该行送出的值（列名是物理列名）
 
@@ -110,7 +110,7 @@ Defined in: [rx/src/AiaoRxError.ts:332](https://github.com/aiao-io/rx/blob/da799
 readonly constraint: string;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:330](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L330)
+Defined in: [rx/src/AiaoRxError.ts:330](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L330)
 
 约束名（`ck_` 起头的确定性名）
 
@@ -122,7 +122,7 @@ Defined in: [rx/src/AiaoRxError.ts:330](https://github.com/aiao-io/rx/blob/da799
 readonly entity: string;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:328](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L328)
+Defined in: [rx/src/AiaoRxError.ts:328](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L328)
 
 违反约束的实体名（元数据里的 `name`）
 

@@ -4,7 +4,7 @@ sidebar_label: 'ITreeRepository⟨T⟩'
 
 # ITreeRepository`<T>`
 
-Defined in: [rx-plugin-tree/src/repository/tree-repository.interface.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/tree-repository.interface.ts#L47)
+Defined in: [rx-plugin-tree/src/repository/tree-repository.interface.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/tree-repository.interface.ts#L47)
 
 树结构仓库接口
 
@@ -54,7 +54,7 @@ Defined in: packages/rx/dist/repository/repository.interface.d.ts:33
 countAncestors(options): Promise<number>;
 ```
 
-Defined in: [rx-plugin-tree/src/repository/tree-repository.interface.ts:82](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/tree-repository.interface.ts#L82)
+Defined in: [rx-plugin-tree/src/repository/tree-repository.interface.ts:82](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/tree-repository.interface.ts#L82)
 
 查询祖先节点数量
 
@@ -81,7 +81,7 @@ Defined in: [rx-plugin-tree/src/repository/tree-repository.interface.ts:82](http
 countDescendants(options): Promise<number>;
 ```
 
-Defined in: [rx-plugin-tree/src/repository/tree-repository.interface.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/tree-repository.interface.ts#L64)
+Defined in: [rx-plugin-tree/src/repository/tree-repository.interface.ts:64](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/tree-repository.interface.ts#L64)
 
 查询子孙实体数量
 
@@ -169,7 +169,7 @@ Defined in: packages/rx/dist/repository/repository.interface.d.ts:26
 findAncestors(options): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [rx-plugin-tree/src/repository/tree-repository.interface.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/tree-repository.interface.ts#L73)
+Defined in: [rx-plugin-tree/src/repository/tree-repository.interface.ts:73](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/tree-repository.interface.ts#L73)
 
 查询祖先节点
 
@@ -196,7 +196,7 @@ Defined in: [rx-plugin-tree/src/repository/tree-repository.interface.ts:73](http
 findDescendants(options): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [rx-plugin-tree/src/repository/tree-repository.interface.ts:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/tree-repository.interface.ts#L55)
+Defined in: [rx-plugin-tree/src/repository/tree-repository.interface.ts:55](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/repository/tree-repository.interface.ts#L55)
 
 查询子孙实体
 

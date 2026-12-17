@@ -4,7 +4,7 @@ sidebar_label: 'EntityStatus⟨T⟩'
 
 # EntityStatus`<T>`
 
-Defined in: [rx/src/entity/entity-status.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L47)
+Defined in: [rx/src/entity/entity-status.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L47)
 
 实体状态管理器
 
@@ -39,7 +39,7 @@ Defined in: [rx/src/entity/entity-status.ts:47](https://github.com/aiao-io/rx/bl
 protected _fingerprint?: string;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:145](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L145)
+Defined in: [rx/src/entity/entity-status.ts:145](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L145)
 
 实体指纹
 用于唯一标识实体的版本
@@ -52,7 +52,7 @@ Defined in: [rx/src/entity/entity-status.ts:145](https://github.com/aiao-io/rx/b
 protected _local: boolean;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:113](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L113)
+Defined in: [rx/src/entity/entity-status.ts:113](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L113)
 
 标识实体是否存在于本地数据库
 
@@ -64,7 +64,7 @@ Defined in: [rx/src/entity/entity-status.ts:113](https://github.com/aiao-io/rx/b
 protected _modified: boolean;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:118](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L118)
+Defined in: [rx/src/entity/entity-status.ts:118](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L118)
 
 标识实体是否已被修改
 
@@ -76,7 +76,7 @@ Defined in: [rx/src/entity/entity-status.ts:118](https://github.com/aiao-io/rx/b
 protected _origin: InstanceType<T>;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:139](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L139)
+Defined in: [rx/src/entity/entity-status.ts:139](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L139)
 
 实体原始数据
 用于比较变更和恢复
@@ -89,7 +89,7 @@ Defined in: [rx/src/entity/entity-status.ts:139](https://github.com/aiao-io/rx/b
 protected _patch_cache?: Partial<InstanceType<T>>;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:133](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L133)
+Defined in: [rx/src/entity/entity-status.ts:133](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L133)
 
 实体变更缓存
 
@@ -101,7 +101,7 @@ Defined in: [rx/src/entity/entity-status.ts:133](https://github.com/aiao-io/rx/b
 protected _patches: EntityPatch<T>[];
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:128](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L128)
+Defined in: [rx/src/entity/entity-status.ts:128](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L128)
 
 实体变更记录数组
 
@@ -113,7 +113,7 @@ Defined in: [rx/src/entity/entity-status.ts:128](https://github.com/aiao-io/rx/b
 protected _remote: boolean;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:108](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L108)
+Defined in: [rx/src/entity/entity-status.ts:108](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L108)
 
 标识实体是否存在于远程数据库
 
@@ -125,7 +125,7 @@ Defined in: [rx/src/entity/entity-status.ts:108](https://github.com/aiao-io/rx/b
 protected _removed: boolean = false;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:123](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L123)
+Defined in: [rx/src/entity/entity-status.ts:123](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L123)
 
 标识实体是否已被删除
 
@@ -137,7 +137,7 @@ Defined in: [rx/src/entity/entity-status.ts:123](https://github.com/aiao-io/rx/b
 readonly patches$: Observable<EntityPatch<T>[]>;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:170](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L170)
+Defined in: [rx/src/entity/entity-status.ts:170](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L170)
 
 实体变更记录的可观察流
 用于订阅实体变更
@@ -150,7 +150,7 @@ Defined in: [rx/src/entity/entity-status.ts:170](https://github.com/aiao-io/rx/b
 readonly proxyTarget: InstanceType<T>;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:164](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L164)
+Defined in: [rx/src/entity/entity-status.ts:164](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L164)
 
 实体代理对象
 用于拦截并记录对象的属性访问和修改
@@ -163,7 +163,7 @@ Defined in: [rx/src/entity/entity-status.ts:164](https://github.com/aiao-io/rx/b
 readonly rx: AiaoRx;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:335](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L335)
+Defined in: [rx/src/entity/entity-status.ts:335](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L335)
 
 AiaoRx 实例
 
@@ -175,7 +175,7 @@ AiaoRx 实例
 readonly tableSet: WorktreeTableSet;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:158](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L158)
+Defined in: [rx/src/entity/entity-status.ts:158](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L158)
 
 建出或读出这个实体时本实例挂的那套表（US-314 B2.4）。
 
@@ -191,7 +191,7 @@ Defined in: [rx/src/entity/entity-status.ts:158](https://github.com/aiao-io/rx/b
 readonly target: InstanceType<T>;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:150](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L150)
+Defined in: [rx/src/entity/entity-status.ts:150](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L150)
 
 实体原始对象
 
@@ -209,7 +209,7 @@ Defined in: [rx/src/entity/entity-status.ts:150](https://github.com/aiao-io/rx/b
 get fingerprint(): string;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:317](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L317)
+Defined in: [rx/src/entity/entity-status.ts:317](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L317)
 
 实体指纹（标识**同一个引用**的内容版本）
 格式：`${id}@${updatedAt.getTime()}@${内容修订号}`
@@ -250,7 +250,7 @@ Defined in: [rx/src/entity/entity-status.ts:317](https://github.com/aiao-io/rx/b
 get generation(): number;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:279](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L279)
+Defined in: [rx/src/entity/entity-status.ts:279](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L279)
 
 当前代数，每次 reset()/replace() 递增一次。
 供 proxy.ts 判断某次防抖排队的 checkChange 是否已经过期，见 #generation 声明处注释。
@@ -269,7 +269,7 @@ Defined in: [rx/src/entity/entity-status.ts:279](https://github.com/aiao-io/rx/b
 get inversePatch(): Partial<InstanceType<T>>;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:264](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L264)
+Defined in: [rx/src/entity/entity-status.ts:264](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L264)
 
 逆向变更内容（用于撤销操作）
 返回 origin 中对应 patch 的属性值
@@ -292,7 +292,7 @@ Defined in: [rx/src/entity/entity-status.ts:264](https://github.com/aiao-io/rx/b
 get local(): boolean;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:216](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L216)
+Defined in: [rx/src/entity/entity-status.ts:216](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L216)
 
 是否是本地数据
 
@@ -306,7 +306,7 @@ Defined in: [rx/src/entity/entity-status.ts:216](https://github.com/aiao-io/rx/b
 set local(value): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:219](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L219)
+Defined in: [rx/src/entity/entity-status.ts:219](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L219)
 
 是否在本地
 
@@ -334,7 +334,7 @@ Defined in: [rx/src/entity/entity-status.ts:219](https://github.com/aiao-io/rx/b
 get modified(): boolean;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:176](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L176)
+Defined in: [rx/src/entity/entity-status.ts:176](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L176)
 
 实体是否已修改
 标记实体属性是否发生过变更（与 origin 对比）
@@ -349,7 +349,7 @@ Defined in: [rx/src/entity/entity-status.ts:176](https://github.com/aiao-io/rx/b
 set modified(value): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:188](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L188)
+Defined in: [rx/src/entity/entity-status.ts:188](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L188)
 
 设置修改状态
 清理缓存确保下次访问 patch/fingerprint 时重新计算
@@ -382,7 +382,7 @@ computed 列写回共享缓存实体走的也是它（`m[prop] = value` → prox
 get origin(): InstanceType<T>;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:289](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L289)
+Defined in: [rx/src/entity/entity-status.ts:289](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L289)
 
 ##### Returns
 
@@ -394,7 +394,7 @@ Defined in: [rx/src/entity/entity-status.ts:289](https://github.com/aiao-io/rx/b
 set origin(value): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:286](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L286)
+Defined in: [rx/src/entity/entity-status.ts:286](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L286)
 
 设置原始值
 
@@ -418,7 +418,7 @@ Defined in: [rx/src/entity/entity-status.ts:286](https://github.com/aiao-io/rx/b
 get patch(): Partial<InstanceType<T>>;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:241](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L241)
+Defined in: [rx/src/entity/entity-status.ts:241](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L241)
 
 当前变更内容（相对于 origin）
 返回与 origin 不同的属性集合，用于生成数据库更新语句
@@ -451,7 +451,7 @@ Defined in: [rx/src/entity/entity-status.ts:241](https://github.com/aiao-io/rx/b
 get patches(): EntityPatch<T>[];
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:271](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L271)
+Defined in: [rx/src/entity/entity-status.ts:271](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L271)
 
 获取变化
 
@@ -473,7 +473,7 @@ Defined in: [rx/src/entity/entity-status.ts:271](https://github.com/aiao-io/rx/b
 get remote(): boolean;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:206](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L206)
+Defined in: [rx/src/entity/entity-status.ts:206](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L206)
 
 是否是远程数据
 
@@ -487,7 +487,7 @@ Defined in: [rx/src/entity/entity-status.ts:206](https://github.com/aiao-io/rx/b
 set remote(value): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:209](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L209)
+Defined in: [rx/src/entity/entity-status.ts:209](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L209)
 
 是否在远程
 
@@ -515,7 +515,7 @@ Defined in: [rx/src/entity/entity-status.ts:209](https://github.com/aiao-io/rx/b
 get removed(): boolean;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:196](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L196)
+Defined in: [rx/src/entity/entity-status.ts:196](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L196)
 
 是否已删除
 
@@ -529,7 +529,7 @@ Defined in: [rx/src/entity/entity-status.ts:196](https://github.com/aiao-io/rx/b
 set removed(value): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:199](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L199)
+Defined in: [rx/src/entity/entity-status.ts:199](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L199)
 
 ##### Parameters
 
@@ -549,7 +549,7 @@ Defined in: [rx/src/entity/entity-status.ts:199](https://github.com/aiao-io/rx/b
 addRelationEntity(relation, entity): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:726](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L726)
+Defined in: [rx/src/entity/entity-status.ts:726](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L726)
 
 委托给 EntityRelationCache.add — 见 relation-cache.ts
 
@@ -572,7 +572,7 @@ Defined in: [rx/src/entity/entity-status.ts:726](https://github.com/aiao-io/rx/b
 applyExternal(data): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:558](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L558)
+Defined in: [rx/src/entity/entity-status.ts:558](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L558)
 
 应用一份外部数据，并按实体当前是否有未保存编辑自动选择合并策略。
 
@@ -612,7 +612,7 @@ applyWriteResult(
 ): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:601](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L601)
+Defined in: [rx/src/entity/entity-status.ts:601](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L601)
 
 写入成功后的收尾：以数据库返回的行推进基线，提交之后才产生的本地编辑保留为未保存改动。
 
@@ -651,7 +651,7 @@ Defined in: [rx/src/entity/entity-status.ts:601](https://github.com/aiao-io/rx/b
 checkChange(recordAt?): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:629](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L629)
+Defined in: [rx/src/entity/entity-status.ts:629](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L629)
 
 记录实体变更
 
@@ -684,7 +684,7 @@ Defined in: [rx/src/entity/entity-status.ts:629](https://github.com/aiao-io/rx/b
 checkpoint(): (committed) => void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:384](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L384)
+Defined in: [rx/src/entity/entity-status.ts:384](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L384)
 
 **`Internal`**
 
@@ -704,7 +704,7 @@ Defined in: [rx/src/entity/entity-status.ts:384](https://github.com/aiao-io/rx/b
 cleanRelationEntity(relation): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:736](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L736)
+Defined in: [rx/src/entity/entity-status.ts:736](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L736)
 
 委托给 EntityRelationCache.clean — 见 relation-cache.ts
 
@@ -726,7 +726,7 @@ Defined in: [rx/src/entity/entity-status.ts:736](https://github.com/aiao-io/rx/b
 forgetRemovedJunctions(junctions): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:707](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L707)
+Defined in: [rx/src/entity/entity-status.ts:707](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L707)
 
 保存删掉的 Junction 不再待删；委托给 EntityRelationCache.forgetRemovedJunctions。
 
@@ -748,7 +748,7 @@ Defined in: [rx/src/entity/entity-status.ts:707](https://github.com/aiao-io/rx/b
 getNeedRemoveEntities(): object[];
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:692](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L692)
+Defined in: [rx/src/entity/entity-status.ts:692](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L692)
 
 获取需要删除的实体列表
 
@@ -782,7 +782,7 @@ Junction 实体处理：
 getNeedSaveEntities(): InstanceType<T>[];
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:661](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L661)
+Defined in: [rx/src/entity/entity-status.ts:661](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L661)
 
 获取需要保存的实体列表
 
@@ -813,7 +813,7 @@ Defined in: [rx/src/entity/entity-status.ts:661](https://github.com/aiao-io/rx/b
 getRelationCache(relation): Set<any>;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:741](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L741)
+Defined in: [rx/src/entity/entity-status.ts:741](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L741)
 
 委托给 EntityRelationCache.get — 见 relation-cache.ts
 
@@ -835,7 +835,7 @@ Defined in: [rx/src/entity/entity-status.ts:741](https://github.com/aiao-io/rx/b
 getRelationObservableEntry(relation): RelationObservableEntry | undefined;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:746](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L746)
+Defined in: [rx/src/entity/entity-status.ts:746](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L746)
 
 委托给 EntityRelationCache.getObservableEntry — 见 relation-cache.ts
 
@@ -857,7 +857,7 @@ Defined in: [rx/src/entity/entity-status.ts:746](https://github.com/aiao-io/rx/b
 invalidateCache(): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:755](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L755)
+Defined in: [rx/src/entity/entity-status.ts:755](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L755)
 
 #### Returns
 
@@ -871,7 +871,7 @@ Defined in: [rx/src/entity/entity-status.ts:755](https://github.com/aiao-io/rx/b
 markChanged(key, value?): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:372](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L372)
+Defined in: [rx/src/entity/entity-status.ts:372](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L372)
 
 记录属性变更
 在 Proxy set 拦截时调用，同步记录哪些属性被修改
@@ -895,7 +895,7 @@ Defined in: [rx/src/entity/entity-status.ts:372](https://github.com/aiao-io/rx/b
 markContentChanged(): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:772](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L772)
+Defined in: [rx/src/entity/entity-status.ts:772](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L772)
 
 声明「实体的可见内容刚被**外部事件**改动过」，推进内容修订号（[fingerprint](#fingerprint) 第三段）。
 
@@ -920,7 +920,7 @@ proxy set → `modified = true`）都不推进，因为它们同时是**查询�
 mergeExternal(data): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:493](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L493)
+Defined in: [rx/src/entity/entity-status.ts:493](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L493)
 
 应用外部更新，但**逐字段避让**本地未保存的编辑。
 
@@ -957,7 +957,7 @@ UI 看起来没变，下一次 `save()` 却静默 no-op，编辑永久丢失。
 prepareUpdate(patch): object;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:523](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L523)
+Defined in: [rx/src/entity/entity-status.ts:523](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L523)
 
 捕获一次更新的编辑起点，供仓储门面、验证层与适配器写回共享。
 
@@ -1029,7 +1029,7 @@ SQL 仓储，仍走 `apply`；均为既有行为）。
 removeRelationEntity(relation, entity): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:731](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L731)
+Defined in: [rx/src/entity/entity-status.ts:731](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L731)
 
 委托给 EntityRelationCache.remove — 见 relation-cache.ts
 
@@ -1052,7 +1052,7 @@ Defined in: [rx/src/entity/entity-status.ts:731](https://github.com/aiao-io/rx/b
 replace(data): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:456](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L456)
+Defined in: [rx/src/entity/entity-status.ts:456](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L456)
 
 使用外部数据重新同步当前实体引用
 用于查询缓存命中后的安全回填，避免通过 Proxy 误记用户修改。
@@ -1078,7 +1078,7 @@ Defined in: [rx/src/entity/entity-status.ts:456](https://github.com/aiao-io/rx/b
 reset(): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:429](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L429)
+Defined in: [rx/src/entity/entity-status.ts:429](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L429)
 
 重置实体状态到初始状态（origin）
 
@@ -1106,7 +1106,7 @@ Defined in: [rx/src/entity/entity-status.ts:429](https://github.com/aiao-io/rx/b
 setRelationObservableEntry(relation, entry): void;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:751](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L751)
+Defined in: [rx/src/entity/entity-status.ts:751](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L751)
 
 委托给 EntityRelationCache.setObservableEntry — 见 relation-cache.ts
 
@@ -1129,7 +1129,7 @@ Defined in: [rx/src/entity/entity-status.ts:751](https://github.com/aiao-io/rx/b
 writeMark(submitted): number;
 ```
 
-Defined in: [rx/src/entity/entity-status.ts:577](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L577)
+Defined in: [rx/src/entity/entity-status.ts:577](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-status.ts#L577)
 
 写入提交那一刻的编辑序号，写入成功后连同提交值交给 [applyWriteResult](#applywriteresult)。
 

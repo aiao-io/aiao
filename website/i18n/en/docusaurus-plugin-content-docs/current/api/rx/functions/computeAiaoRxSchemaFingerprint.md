@@ -4,7 +4,7 @@
 function computeAiaoRxSchemaFingerprint(entities): string;
 ```
 
-Defined in: [rx/src/backup/schema-fingerprint.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/schema-fingerprint.ts#L42)
+Defined in: [rx/src/backup/schema-fingerprint.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/schema-fingerprint.ts#L42)
 
 计算实体结构指纹。
 

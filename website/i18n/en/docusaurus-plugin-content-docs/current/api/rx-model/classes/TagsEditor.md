@@ -1,6 +1,6 @@
 # TagsEditor
 
-Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/tags-editor.ts#L21)
+Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/tags-editor.ts#L21)
 
 标签（数组）输入编辑器
 
@@ -26,7 +26,7 @@ Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:21](https://github
 new TagsEditor(mode?): TagsEditor;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/tags-editor.ts#L40)
+Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/tags-editor.ts#L40)
 
 创建标签编辑器
 
@@ -48,7 +48,7 @@ Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:40](https://github
 readonly editorType: string;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/tags-editor.ts#L33)
+Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/tags-editor.ts#L33)
 
 VTable 编辑器类型标识（注册到 VTable 的编辑器名）
 
@@ -60,7 +60,7 @@ VTable 编辑器类型标识（注册到 VTable 的编辑器名）
 getValue(): number[] | string[];
 ```
 
-Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:158](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/tags-editor.ts#L158)
+Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:158](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/tags-editor.ts#L158)
 
 返回标签数组；number 模式下返回数字数组
 
@@ -80,7 +80,7 @@ Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:158](https://githu
 isEditorElement(el): boolean;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:172](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/tags-editor.ts#L172)
+Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:172](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/tags-editor.ts#L172)
 
 判断目标元素是否位于本编辑器浮层内
 
@@ -106,7 +106,7 @@ Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:172](https://githu
 onEnd(): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:166](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/tags-editor.ts#L166)
+Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:166](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/tags-editor.ts#L166)
 
 移除浮层并解绑全局点击事件
 
@@ -126,7 +126,7 @@ Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:166](https://githu
 onStart(ctx): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/tags-editor.ts#L46)
+Defined in: [rx-model/src/entity-table/editors/tags-editor.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/tags-editor.ts#L46)
 
 弹出标签编辑浮层，从单元格值解析初始标签并绑定交互事件
 

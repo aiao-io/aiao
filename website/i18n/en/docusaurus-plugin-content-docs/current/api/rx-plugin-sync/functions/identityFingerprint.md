@@ -4,7 +4,7 @@
 function identityFingerprint(identity): string;
 ```
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:307](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L307)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:307](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L307)
 
 身份指纹：对「后端标识 + 身份」取 SHA-256
 

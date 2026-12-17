@@ -1,6 +1,6 @@
 # RemoteChange
 
-Defined in: [rx/src/system/system.interface.ts:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L27)
+Defined in: [rx/src/system/system.interface.ts:27](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L27)
 
 远程更改数据接口
 
@@ -16,7 +16,7 @@ Defined in: [rx/src/system/system.interface.ts:27](https://github.com/aiao-io/rx
 branchId?: string;
 ```
 
-Defined in: [rx/src/system/system.interface.ts:11](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L11)
+Defined in: [rx/src/system/system.interface.ts:11](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L11)
 
 #### Inherited from
 
@@ -30,7 +30,7 @@ Defined in: [rx/src/system/system.interface.ts:11](https://github.com/aiao-io/rx
 clientId?: string;
 ```
 
-Defined in: [rx/src/system/system.interface.ts:17](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L17)
+Defined in: [rx/src/system/system.interface.ts:17](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L17)
 
 #### Inherited from
 
@@ -44,7 +44,7 @@ Defined in: [rx/src/system/system.interface.ts:17](https://github.com/aiao-io/rx
 createdAt: Date;
 ```
 
-Defined in: [rx/src/system/system.interface.ts:19](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L19)
+Defined in: [rx/src/system/system.interface.ts:19](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L19)
 
 编辑时刻：变更在发起端写入本地的时刻。远端适配器推送时原样保留，`LWWConflictResolver` 比的就是它
 
@@ -60,7 +60,7 @@ Defined in: [rx/src/system/system.interface.ts:19](https://github.com/aiao-io/rx
 entity: string;
 ```
 
-Defined in: [rx/src/system/system.interface.ts:9](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L9)
+Defined in: [rx/src/system/system.interface.ts:9](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L9)
 
 #### Inherited from
 
@@ -74,7 +74,7 @@ Defined in: [rx/src/system/system.interface.ts:9](https://github.com/aiao-io/rx/
 entityId: AiaoRxEntityId;
 ```
 
-Defined in: [rx/src/system/system.interface.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L10)
+Defined in: [rx/src/system/system.interface.ts:10](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L10)
 
 #### Inherited from
 
@@ -88,7 +88,7 @@ Defined in: [rx/src/system/system.interface.ts:10](https://github.com/aiao-io/rx
 id: number;
 ```
 
-Defined in: [rx/src/system/system.interface.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L28)
+Defined in: [rx/src/system/system.interface.ts:28](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L28)
 
 #### Overrides
 
@@ -102,7 +102,7 @@ Defined in: [rx/src/system/system.interface.ts:28](https://github.com/aiao-io/rx
 inversePatch?: Record<string, unknown> | null;
 ```
 
-Defined in: [rx/src/system/system.interface.ts:14](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L14)
+Defined in: [rx/src/system/system.interface.ts:14](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L14)
 
 #### Inherited from
 
@@ -116,7 +116,7 @@ Defined in: [rx/src/system/system.interface.ts:14](https://github.com/aiao-io/rx
 localId?: number | null;
 ```
 
-Defined in: [rx/src/system/system.interface.ts:16](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L16)
+Defined in: [rx/src/system/system.interface.ts:16](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L16)
 
 #### Inherited from
 
@@ -130,7 +130,7 @@ Defined in: [rx/src/system/system.interface.ts:16](https://github.com/aiao-io/rx
 namespace: string;
 ```
 
-Defined in: [rx/src/system/system.interface.ts:8](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L8)
+Defined in: [rx/src/system/system.interface.ts:8](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L8)
 
 #### Inherited from
 
@@ -144,7 +144,7 @@ Defined in: [rx/src/system/system.interface.ts:8](https://github.com/aiao-io/rx/
 patch?: Record<string, unknown> | null;
 ```
 
-Defined in: [rx/src/system/system.interface.ts:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L13)
+Defined in: [rx/src/system/system.interface.ts:13](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L13)
 
 #### Inherited from
 
@@ -158,7 +158,7 @@ Defined in: [rx/src/system/system.interface.ts:13](https://github.com/aiao-io/rx
 transactionId?: `${string}-${string}-${string}-${string}-${string}` | null;
 ```
 
-Defined in: [rx/src/system/system.interface.ts:15](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L15)
+Defined in: [rx/src/system/system.interface.ts:15](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L15)
 
 #### Inherited from
 
@@ -172,7 +172,7 @@ Defined in: [rx/src/system/system.interface.ts:15](https://github.com/aiao-io/rx
 type: 'INSERT' | 'UPDATE' | 'DELETE';
 ```
 
-Defined in: [rx/src/system/system.interface.ts:12](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L12)
+Defined in: [rx/src/system/system.interface.ts:12](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L12)
 
 #### Inherited from
 
@@ -186,7 +186,7 @@ Defined in: [rx/src/system/system.interface.ts:12](https://github.com/aiao-io/rx
 updatedAt: Date;
 ```
 
-Defined in: [rx/src/system/system.interface.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L21)
+Defined in: [rx/src/system/system.interface.ts:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system.interface.ts#L21)
 
 最后写入时刻；远端日志里是推送时刻
 

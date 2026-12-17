@@ -4,7 +4,7 @@
 function createWorkingTreeActivationRow(entityManager, branchGenerationSeq, id?): WorkingTreeActivationState;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/activation-state.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/activation-state.ts#L97)
+Defined in: [rx-plugin-working-tree/src/working-tree/activation-state.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/activation-state.ts#L97)
 
 造出激活态初始行（未落库）。
 

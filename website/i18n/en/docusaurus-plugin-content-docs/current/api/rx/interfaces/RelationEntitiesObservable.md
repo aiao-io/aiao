@@ -4,7 +4,7 @@ sidebar_label: 'RelationEntitiesObservable⟨T⟩'
 
 # RelationEntitiesObservable`<T>`
 
-Defined in: [rx/src/entity/entity.interface.ts:221](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L221)
+Defined in: [rx/src/entity/entity.interface.ts:221](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L221)
 
 多个关系对象的访问接口
 提供对多个关联实体集合的观察和操作能力
@@ -27,7 +27,7 @@ Defined in: [rx/src/entity/entity.interface.ts:221](https://github.com/aiao-io/r
 add: (...entities) => void;
 ```
 
-Defined in: [rx/src/entity/entity.interface.ts:232](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L232)
+Defined in: [rx/src/entity/entity.interface.ts:232](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L232)
 
 添加关联实体
 
@@ -49,7 +49,7 @@ Defined in: [rx/src/entity/entity.interface.ts:232](https://github.com/aiao-io/r
 count$: Observable<number>;
 ```
 
-Defined in: [rx/src/entity/entity.interface.ts:225](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L225)
+Defined in: [rx/src/entity/entity.interface.ts:225](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L225)
 
 关联实体数量的可观察对象
 
@@ -79,7 +79,7 @@ Internal implementation detail, do not use directly. Will be made internal in v8
 remove: (...entities) => void;
 ```
 
-Defined in: [rx/src/entity/entity.interface.ts:239](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L239)
+Defined in: [rx/src/entity/entity.interface.ts:239](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.interface.ts#L239)
 
 移除关联实体
 

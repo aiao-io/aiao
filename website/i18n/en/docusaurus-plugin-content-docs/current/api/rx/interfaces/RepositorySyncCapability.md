@@ -1,6 +1,6 @@
 # RepositorySyncCapability
 
-Defined in: [rx/src/sync-contract/sync-type-utils.ts:95](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/sync-type-utils.ts#L95)
+Defined in: [rx/src/sync-contract/sync-type-utils.ts:95](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/sync-type-utils.ts#L95)
 
 某个同步类型的同步能力
 
@@ -12,7 +12,7 @@ Defined in: [rx/src/sync-contract/sync-type-utils.ts:95](https://github.com/aiao
 readonly offlineWrite: boolean;
 ```
 
-Defined in: [rx/src/sync-contract/sync-type-utils.ts:116](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/sync-type-utils.ts#L116)
+Defined in: [rx/src/sync-contract/sync-type-utils.ts:116](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/sync-type-utils.ts#L116)
 
 远端不可达时能否先落本地、恢复连接后重放
 
@@ -30,7 +30,7 @@ Defined in: [rx/src/sync-contract/sync-type-utils.ts:116](https://github.com/aia
 readonly pull: boolean;
 ```
 
-Defined in: [rx/src/sync-contract/sync-type-utils.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/sync-type-utils.ts#L97)
+Defined in: [rx/src/sync-contract/sync-type-utils.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/sync-type-utils.ts#L97)
 
 能否从远端拉取
 
@@ -42,7 +42,7 @@ Defined in: [rx/src/sync-contract/sync-type-utils.ts:97](https://github.com/aiao
 readonly push: boolean;
 ```
 
-Defined in: [rx/src/sync-contract/sync-type-utils.ts:106](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/sync-type-utils.ts#L106)
+Defined in: [rx/src/sync-contract/sync-type-utils.ts:106](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/sync-type-utils.ts#L106)
 
 能否走 changelog 推送管道（`remoteAdapter.mergeChanges`）
 

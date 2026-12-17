@@ -4,7 +4,7 @@
 function extractEntityFields(metadata): EntityFieldConfig[];
 ```
 
-Defined in: [rx-model/src/entity-field.utils.ts:167](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-field.utils.ts#L167)
+Defined in: [rx-model/src/entity-field.utils.ts:167](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-field.utils.ts#L167)
 
 从实体元数据中提取全部业务字段配置
 

@@ -4,7 +4,7 @@
 function readRowMove(table, idField, change): RowMoveEvent | null;
 ```
 
-Defined in: [rx-model/src/entity-table/vtable/table-row-move.ts:66](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-row-move.ts#L66)
+Defined in: [rx-model/src/entity-table/vtable/table-row-move.ts:66](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-row-move.ts#L66)
 
 从一次行拖放读出被拖行与落点邻居
 

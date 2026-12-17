@@ -1,6 +1,6 @@
 # CommitValidationError
 
-Defined in: [rx-plugin-working-tree/src/commit/write-commit.ts:85](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/write-commit.ts#L85)
+Defined in: [rx-plugin-working-tree/src/commit/write-commit.ts:85](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/write-commit.ts#L85)
 
 入参没过校验；**在任何读写之前**抛出。
 
@@ -23,7 +23,7 @@ Defined in: [rx-plugin-working-tree/src/commit/write-commit.ts:85](https://githu
 new CommitValidationError(reason, kind): CommitValidationError;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/write-commit.ts:94](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/write-commit.ts#L94)
+Defined in: [rx-plugin-working-tree/src/commit/write-commit.ts:94](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/write-commit.ts#L94)
 
 只由本文件的 `assertValidCommitInput` 构造，且**早于**任何读写。
 
@@ -70,7 +70,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly kind: CommitKind;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/write-commit.ts:98](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/write-commit.ts#L98)
+Defined in: [rx-plugin-working-tree/src/commit/write-commit.ts:98](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/write-commit.ts#L98)
 
 出问题的提交类型；不含任何用户内容
 
@@ -110,7 +110,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly reason: CommitValidationReason;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/write-commit.ts:96](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/write-commit.ts#L96)
+Defined in: [rx-plugin-working-tree/src/commit/write-commit.ts:96](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/write-commit.ts#L96)
 
 可判别的拒绝原因
 

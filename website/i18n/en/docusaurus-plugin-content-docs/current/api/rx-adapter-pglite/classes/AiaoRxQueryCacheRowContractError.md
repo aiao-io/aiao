@@ -1,6 +1,6 @@
 # AiaoRxQueryCacheRowContractError
 
-Defined in: [rx-adapter-pglite/src/query-cache/query\_cache\_row\_contract.ts:54](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/query-cache/query_cache_row_contract.ts#L54)
+Defined in: [rx-adapter-pglite/src/query-cache/query\_cache\_row\_contract.ts:54](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/query-cache/query_cache_row_contract.ts#L54)
 
 QueryCache 拉取落地时，远端行不满足本地表列契约。
 
@@ -36,7 +36,7 @@ try {
 new AiaoRxQueryCacheRowContractError(message): AiaoRxQueryCacheRowContractError;
 ```
 
-Defined in: [rx-adapter-pglite/src/query-cache/query\_cache\_row\_contract.ts:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/query-cache/query_cache_row_contract.ts#L55)
+Defined in: [rx-adapter-pglite/src/query-cache/query\_cache\_row\_contract.ts:55](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/query-cache/query_cache_row_contract.ts#L55)
 
 #### Parameters
 
@@ -74,7 +74,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code?: string;
 ```
 
-Defined in: [rx-adapter-pglite/src/pglite.utils.ts:152](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L152)
+Defined in: [rx-adapter-pglite/src/pglite.utils.ts:152](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L152)
 
 错误代码（例如：[INVALID\_QUERY\_ERROR\_CODE](/api/rx-adapter-pglite/variables/INVALID_QUERY_ERROR_CODE.md)、DUPLICATE_ENTITY、INVALID_SQL）
 
@@ -118,7 +118,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly originalError?: Error;
 ```
 
-Defined in: [rx-adapter-pglite/src/pglite.utils.ts:157](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L157)
+Defined in: [rx-adapter-pglite/src/pglite.utils.ts:157](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L157)
 
 原始错误对象（如果是从其他错误转换而来）
 

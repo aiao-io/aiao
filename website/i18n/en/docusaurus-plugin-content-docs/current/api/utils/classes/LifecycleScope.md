@@ -1,6 +1,6 @@
 # LifecycleScope
 
-Defined in: [utils/src/lifecycle/lifecycle-scope.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.ts#L45)
+Defined in: [utils/src/lifecycle/lifecycle-scope.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.ts#L45)
 
 一段代码的存活期：把「取得某种所有权」与「如何放弃它」成对登记，
 到期时逆序、串行地全部撤销。
@@ -48,7 +48,7 @@ await scope.dispose(); // pluginScope 随之释放，无需手工记账
 new LifecycleScope(label?): LifecycleScope;
 ```
 
-Defined in: [utils/src/lifecycle/lifecycle-scope.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.ts#L81)
+Defined in: [utils/src/lifecycle/lifecycle-scope.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.ts#L81)
 
 #### Parameters
 
@@ -68,7 +68,7 @@ Defined in: [utils/src/lifecycle/lifecycle-scope.ts:81](https://github.com/aiao-
 readonly label: string;
 ```
 
-Defined in: [utils/src/lifecycle/lifecycle-scope.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.ts#L73)
+Defined in: [utils/src/lifecycle/lifecycle-scope.ts:73](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.ts#L73)
 
 只用于诊断与错误消息，不参与身份判定，允许重复。
 
@@ -82,7 +82,7 @@ Defined in: [utils/src/lifecycle/lifecycle-scope.ts:73](https://github.com/aiao-
 get state(): "active" | "disposing" | "disposed";
 ```
 
-Defined in: [utils/src/lifecycle/lifecycle-scope.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.ts#L76)
+Defined in: [utils/src/lifecycle/lifecycle-scope.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.ts#L76)
 
 当前状态。单向推进 `active` → `disposing` → `disposed`，不可复活。
 
@@ -98,7 +98,7 @@ Defined in: [utils/src/lifecycle/lifecycle-scope.ts:76](https://github.com/aiao-
 acquire(setup, label?): ScopeDisposer;
 ```
 
-Defined in: [utils/src/lifecycle/lifecycle-scope.ts:104](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.ts#L104)
+Defined in: [utils/src/lifecycle/lifecycle-scope.ts:104](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.ts#L104)
 
 登记一次「取得所有权 + 如何放弃」。
 
@@ -135,7 +135,7 @@ Defined in: [utils/src/lifecycle/lifecycle-scope.ts:104](https://github.com/aiao
 child(label?): LifecycleScope;
 ```
 
-Defined in: [utils/src/lifecycle/lifecycle-scope.ts:133](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.ts#L133)
+Defined in: [utils/src/lifecycle/lifecycle-scope.ts:133](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.ts#L133)
 
 在当前作用域内开一个更短命的子作用域。
 
@@ -170,7 +170,7 @@ Defined in: [utils/src/lifecycle/lifecycle-scope.ts:133](https://github.com/aiao
 dispose(): Promise<void>;
 ```
 
-Defined in: [utils/src/lifecycle/lifecycle-scope.ts:182](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.ts#L182)
+Defined in: [utils/src/lifecycle/lifecycle-scope.ts:182](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.ts#L182)
 
 释放本作用域：逆序、串行执行全部撤销动作，然后进入 `disposed`。
 
@@ -206,7 +206,7 @@ in-flight 的那个 Promise，而这个 Promise 正等着这条 disposer 返回�
 getEntries(): ScopeEntry[];
 ```
 
-Defined in: [utils/src/lifecycle/lifecycle-scope.ts:155](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.ts#L155)
+Defined in: [utils/src/lifecycle/lifecycle-scope.ts:155](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/lifecycle/lifecycle-scope.ts#L155)
 
 读出本作用域清单的树形**快照**，供在释放**之前**断言结构。
 

@@ -4,7 +4,7 @@
 function nextMicroTask<T, R>(fn?): Promise<void | R>;
 ```
 
-Defined in: [utils/src/async/nextMicroTask.ts:11](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/nextMicroTask.ts#L11)
+Defined in: [utils/src/async/nextMicroTask.ts:11](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/nextMicroTask.ts#L11)
 
 将函数推迟到下一个微任务队列执行
 

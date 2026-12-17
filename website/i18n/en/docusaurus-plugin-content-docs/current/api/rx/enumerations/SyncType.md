@@ -1,6 +1,6 @@
 # SyncType
 
-Defined in: [rx/src/entity/sync-options.interface.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-options.interface.ts#L28)
+Defined in: [rx/src/entity/sync-options.interface.ts:28](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-options.interface.ts#L28)
 
 同步类型枚举
 定义不同的数据同步策略，控制本地数据和远程数据之间的同步方式
@@ -19,7 +19,7 @@ Defined in: [rx/src/entity/sync-options.interface.ts:28](https://github.com/aiao
 Filter: 'filter';
 ```
 
-Defined in: [rx/src/entity/sync-options.interface.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-options.interface.ts#L37)
+Defined in: [rx/src/entity/sync-options.interface.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-options.interface.ts#L37)
 
 根据过滤条件同步
 
@@ -31,7 +31,7 @@ Defined in: [rx/src/entity/sync-options.interface.ts:37](https://github.com/aiao
 Full: 'full';
 ```
 
-Defined in: [rx/src/entity/sync-options.interface.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-options.interface.ts#L32)
+Defined in: [rx/src/entity/sync-options.interface.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-options.interface.ts#L32)
 
 全量同步
 
@@ -43,7 +43,7 @@ Defined in: [rx/src/entity/sync-options.interface.ts:32](https://github.com/aiao
 None: 'none';
 ```
 
-Defined in: [rx/src/entity/sync-options.interface.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-options.interface.ts#L58)
+Defined in: [rx/src/entity/sync-options.interface.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-options.interface.ts#L58)
 
 不同步
 
@@ -55,7 +55,7 @@ Defined in: [rx/src/entity/sync-options.interface.ts:58](https://github.com/aiao
 QueryCache: 'QueryCache';
 ```
 
-Defined in: [rx/src/entity/sync-options.interface.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-options.interface.ts#L53)
+Defined in: [rx/src/entity/sync-options.interface.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/sync-options.interface.ts#L53)
 
 查询缓存同步模式：远端权威 + 本地行缓存，按查询 `where` 增量同步。
 

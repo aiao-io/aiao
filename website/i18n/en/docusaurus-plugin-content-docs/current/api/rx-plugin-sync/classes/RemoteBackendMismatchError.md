@@ -1,6 +1,6 @@
 # RemoteBackendMismatchError
 
-Defined in: [rx-plugin-sync/src/remote-backend.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/remote-backend.ts#L45)
+Defined in: [rx-plugin-sync/src/remote-backend.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/remote-backend.ts#L45)
 
 远端身份与本地同步记录所属的远端对不上
 
@@ -21,7 +21,7 @@ Defined in: [rx-plugin-sync/src/remote-backend.ts:45](https://github.com/aiao-io
 new RemoteBackendMismatchError(backendId, boundBackendIds): RemoteBackendMismatchError;
 ```
 
-Defined in: [rx-plugin-sync/src/remote-backend.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/remote-backend.ts#L46)
+Defined in: [rx-plugin-sync/src/remote-backend.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/remote-backend.ts#L46)
 
 #### Parameters
 
@@ -46,7 +46,7 @@ Defined in: [rx-plugin-sync/src/remote-backend.ts:46](https://github.com/aiao-io
 readonly backendId: string;
 ```
 
-Defined in: [rx-plugin-sync/src/remote-backend.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/remote-backend.ts#L48)
+Defined in: [rx-plugin-sync/src/remote-backend.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/remote-backend.ts#L48)
 
 远端此刻报告的身份
 
@@ -58,7 +58,7 @@ Defined in: [rx-plugin-sync/src/remote-backend.ts:48](https://github.com/aiao-io
 readonly boundBackendIds: readonly string[];
 ```
 
-Defined in: [rx-plugin-sync/src/remote-backend.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/remote-backend.ts#L50)
+Defined in: [rx-plugin-sync/src/remote-backend.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/remote-backend.ts#L50)
 
 本地同步记录绑定的、与 [RemoteBackendMismatchError.backendId](#backendid) 不同的身份（去重）
 

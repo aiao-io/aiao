@@ -4,7 +4,7 @@
 function handle_array_in(entityMetadata, originalField, rule, tableAlias?): string | null;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/query/query\_sql.utils.ts:534](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query/query_sql.utils.ts#L534)
+Defined in: [rx-adapter-sqlite-core/src/query/query\_sql.utils.ts:534](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query/query_sql.utils.ts#L534)
 
 处理数组字段的 in/notIn 查询
 

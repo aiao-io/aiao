@@ -4,7 +4,7 @@
 function readWorkingTreeDiff(executor, branchId, options?): Promise<WorkingTreeDiff>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/diff.ts:279](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/diff.ts#L279)
+Defined in: [rx-plugin-working-tree/src/working-tree/diff.ts:279](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/diff.ts#L279)
 
 摊开一条分支的 `HEAD ↔ 工作树` 差异（FR-005）。
 

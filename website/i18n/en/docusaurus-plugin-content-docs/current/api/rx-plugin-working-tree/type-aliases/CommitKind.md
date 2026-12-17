@@ -4,7 +4,7 @@
 type CommitKind = 'normal' | 'merge' | 'baseline' | 'branch_baseline';
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit.entity.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit.entity.ts#L29)
+Defined in: [rx-plugin-working-tree/src/commit/commit.entity.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit.entity.ts#L29)
 
 提交节点的种类
 

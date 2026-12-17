@@ -4,7 +4,7 @@
   "description": "Type-safe client and repository generator for AiaoRX models.",
   "homepage": "https://rx.aiao.io/docs/client-generator",
   "bugs": {
-    "url": "https://github.com/aiao-io/rx/issues"
+    "url": "https://github.com/aiao-io/aiao/issues"
   },
   "keywords": [
     "aiao",
@@ -17,7 +17,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aiao-io/rx.git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
     "directory": "packages/rx-client-generator"
   },
   "type": "module",

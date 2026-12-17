@@ -4,7 +4,7 @@
 function assertSingleActiveBranch(executor): Promise<AiaoRxBranch>;
 ```
 
-Defined in: [rx/src/system/active-branch-guard.ts:375](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L375)
+Defined in: [rx/src/system/active-branch-guard.ts:375](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L375)
 
 运行期校验：必须**恰好**一行 active；不修复任何东西。
 

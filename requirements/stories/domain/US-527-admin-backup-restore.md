@@ -94,7 +94,7 @@ Admin 的 [ADMIN-US-267](../../../rx-admin-template/requirements/stories/collabo
 
 ## References
 
-- [合入 PR #152](https://github.com/aiao-io/rx/pull/152)
+- [合入 PR #152](https://github.com/aiao-io/aiao/pull/152)
 - `备份与独立环境恢复验收`（随 ADMIN-US-267 删除） — 下载、故障注入、独立浏览器上下文恢复与已有库保留
 - `备份错误分类断言`（随 ADMIN-US-267 删除） · `恢复中断与清理入口断言`（随 ADMIN-US-267 删除）
 - [epic-010 模型驱动后台管理框架](../../epics/epic-010-model-driven-admin-framework.md)

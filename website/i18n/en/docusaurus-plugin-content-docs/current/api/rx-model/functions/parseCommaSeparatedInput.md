@@ -4,7 +4,7 @@
 function parseCommaSeparatedInput(text, fieldType): unknown[];
 ```
 
-Defined in: [rx-model/src/query-builder/utils/value-input.ts:96](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/value-input.ts#L96)
+Defined in: [rx-model/src/query-builder/utils/value-input.ts:96](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/query-builder/utils/value-input.ts#L96)
 
 将逗号分隔的字符串解析为数组。
 当 fieldType 为 'number' 时返回数字数组，否则返回字符串数组。

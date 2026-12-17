@@ -1,6 +1,6 @@
 # TransactionRollbackEvent
 
-Defined in: [rx/src/rx-events.ts:408](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L408)
+Defined in: [rx/src/rx-events.ts:408](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L408)
 
 事务回滚事件
 
@@ -12,7 +12,7 @@ Defined in: [rx/src/rx-events.ts:408](https://github.com/aiao-io/rx/blob/da799da
 new TransactionRollbackEvent(transactionId?): TransactionRollbackEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:412](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L412)
+Defined in: [rx/src/rx-events.ts:412](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L412)
 
 #### Parameters
 
@@ -32,7 +32,7 @@ Defined in: [rx/src/rx-events.ts:412](https://github.com/aiao-io/rx/blob/da799da
 readonly transactionId?: string;
 ```
 
-Defined in: [rx/src/rx-events.ts:412](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L412)
+Defined in: [rx/src/rx-events.ts:412](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L412)
 
 要回滚的事务身份，须与对应的 [TransactionBeginEvent](/api/rx/classes/TransactionBeginEvent.md) 一致
 
@@ -44,4 +44,4 @@ Defined in: [rx/src/rx-events.ts:412](https://github.com/aiao-io/rx/blob/da799da
 type: 'TRANSACTION_ROLLBACK' = TRANSACTION_ROLLBACK;
 ```
 
-Defined in: [rx/src/rx-events.ts:409](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L409)
+Defined in: [rx/src/rx-events.ts:409](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L409)

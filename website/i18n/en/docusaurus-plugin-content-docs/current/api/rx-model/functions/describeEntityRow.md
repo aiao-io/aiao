@@ -4,7 +4,7 @@
 function describeEntityRow(record, columns, index, total, i18n?): string;
 ```
 
-Defined in: [rx-model/src/entity-table/vtable/row-navigator.ts:107](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/row-navigator.ts#L107)
+Defined in: [rx-model/src/entity-table/vtable/row-navigator.ts:107](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/row-navigator.ts#L107)
 
 一行给读屏的可读名：位置（第几行、共几行）与前三个主要字段的值。
 

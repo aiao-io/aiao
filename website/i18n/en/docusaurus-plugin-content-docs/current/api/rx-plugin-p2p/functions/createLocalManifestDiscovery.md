@@ -4,7 +4,7 @@
 function createLocalManifestDiscovery(store): P2PPeerDiscovery;
 ```
 
-Defined in: [rx-plugin-p2p/src/discovery.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/discovery.ts#L48)
+Defined in: [rx-plugin-p2p/src/discovery.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/discovery.ts#L48)
 
 由本地清单仓库创建离线可用的发现实现。
 

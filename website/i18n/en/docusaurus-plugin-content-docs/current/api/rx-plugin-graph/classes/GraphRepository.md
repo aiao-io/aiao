@@ -4,7 +4,7 @@ sidebar_label: 'GraphRepository⟨T, U, V, RepositoryType⟩'
 
 # GraphRepository`<T, U, V, RepositoryType>`
 
-Defined in: [rx-plugin-graph/src/GraphRepository.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L33)
+Defined in: [rx-plugin-graph/src/GraphRepository.ts:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L33)
 
 图结构实体仓库
 提供图查询能力：邻居节点查询、路径查询等
@@ -30,7 +30,7 @@ Defined in: [rx-plugin-graph/src/GraphRepository.ts:33](https://github.com/aiao-
 new GraphRepository<T, U, V, RepositoryType>(rx, EntityType): GraphRepository<T, U, V, RepositoryType>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphRepository.ts:51](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L51)
+Defined in: [rx-plugin-graph/src/GraphRepository.ts:51](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L51)
 
 #### Parameters
 
@@ -221,7 +221,7 @@ Defined in: packages/rx/dist/repository/Repository.d.ts:45
 protected static _STATIC_METHODS: string[];
 ```
 
-Defined in: [rx-plugin-graph/src/GraphRepository.ts:39](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L39)
+Defined in: [rx-plugin-graph/src/GraphRepository.ts:39](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L39)
 
 子类声明的"静态方法名"清单，用于把 `User.findOne(...)` 这样的方法
 注入到实体类上（[EntityManager.init](/api/rx/interfaces/EntityManager.md#init) 时挂）。
@@ -275,7 +275,7 @@ addEdge(
 ): Promise<void>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphRepository.ts:162](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L162)
+Defined in: [rx-plugin-graph/src/GraphRepository.ts:162](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L162)
 
 添加边
 
@@ -326,7 +326,7 @@ Defined in: packages/rx/dist/repository/Repository.d.ts:109
 countNeighbors(options): Promise<number>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphRepository.ts:119](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L119)
+Defined in: [rx-plugin-graph/src/GraphRepository.ts:119](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L119)
 
 #### Parameters
 
@@ -346,7 +346,7 @@ Defined in: [rx-plugin-graph/src/GraphRepository.ts:119](https://github.com/aiao
 countNeighbors$(options): Observable<number>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphRepository.ts:113](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L113)
+Defined in: [rx-plugin-graph/src/GraphRepository.ts:113](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L113)
 
 查询邻居节点数量
 
@@ -565,7 +565,7 @@ Defined in: packages/rx/dist/repository/Repository.d.ts:104
 findNeighbors(options): Promise<GraphQueryResult<NeighborResult<T, V>>>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphRepository.ts:96](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L96)
+Defined in: [rx-plugin-graph/src/GraphRepository.ts:96](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L96)
 
 #### Parameters
 
@@ -585,7 +585,7 @@ Defined in: [rx-plugin-graph/src/GraphRepository.ts:96](https://github.com/aiao-
 findNeighbors$(options): Observable<GraphQueryResult<NeighborResult<T, V>>>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphRepository.ts:74](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L74)
+Defined in: [rx-plugin-graph/src/GraphRepository.ts:74](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L74)
 
 查询邻居节点
 
@@ -672,7 +672,7 @@ Defined in: packages/rx/dist/repository/Repository.d.ts:78
 findPaths(options): Promise<GraphQueryResult<GraphPath<T>>>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphRepository.ts:155](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L155)
+Defined in: [rx-plugin-graph/src/GraphRepository.ts:155](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L155)
 
 #### Parameters
 
@@ -692,7 +692,7 @@ Defined in: [rx-plugin-graph/src/GraphRepository.ts:155](https://github.com/aiao
 findPaths$(options): Observable<GraphQueryResult<GraphPath<T>>>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphRepository.ts:137](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L137)
+Defined in: [rx-plugin-graph/src/GraphRepository.ts:137](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L137)
 
 查询两个节点之间的所有路径
 
@@ -911,7 +911,7 @@ Defined in: packages/rx/dist/repository/Repository.d.ts:156
 removeEdge(from, to): Promise<void>;
 ```
 
-Defined in: [rx-plugin-graph/src/GraphRepository.ts:174](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L174)
+Defined in: [rx-plugin-graph/src/GraphRepository.ts:174](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-graph/src/GraphRepository.ts#L174)
 
 移除边
 

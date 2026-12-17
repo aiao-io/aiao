@@ -14,7 +14,7 @@ type SyncBranchSkipReason =
     };
 ```
 
-Defined in: [rx-plugin-sync/src/sync-branches.ts:67](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/sync-branches.ts#L67)
+Defined in: [rx-plugin-sync/src/sync-branches.ts:67](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/sync-branches.ts#L67)
 
 一条远端分支本轮被跳过的具体原因。
 

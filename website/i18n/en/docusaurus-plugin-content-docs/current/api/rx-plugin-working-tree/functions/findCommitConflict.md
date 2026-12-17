@@ -4,7 +4,7 @@
 function findCommitConflict(credentials, observed): CommitConflict | undefined;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/commit-conflict.ts:127](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-conflict.ts#L127)
+Defined in: [rx-plugin-working-tree/src/working-tree/commit-conflict.ts:127](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-conflict.ts#L127)
 
 比一遍三个捕获位，产出第一处不匹配（FR-031）。
 

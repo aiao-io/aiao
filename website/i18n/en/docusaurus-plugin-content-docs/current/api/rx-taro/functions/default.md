@@ -4,7 +4,7 @@
 function default(ctx): void;
 ```
 
-Defined in: [rx-taro/src/index.ts:95](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-taro/src/index.ts#L95)
+Defined in: [rx-taro/src/index.ts:95](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-taro/src/index.ts#L95)
 
 **`Experimental`**
 

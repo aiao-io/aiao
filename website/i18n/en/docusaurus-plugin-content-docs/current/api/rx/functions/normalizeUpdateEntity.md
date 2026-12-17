@@ -4,7 +4,7 @@
 function normalizeUpdateEntity(metadata, entity): EntityData;
 ```
 
-Defined in: [rx/src/entity/entity.utils.ts:302](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.utils.ts#L302)
+Defined in: [rx/src/entity/entity.utils.ts:302](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity.utils.ts#L302)
 
 规范化更新数据并过滤 readonly 字段。
 

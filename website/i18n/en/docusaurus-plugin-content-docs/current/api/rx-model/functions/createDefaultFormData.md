@@ -4,7 +4,7 @@
 function createDefaultFormData(fields): EntityFormData;
 ```
 
-Defined in: [rx-model/src/entity-form/form-data.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/form-data.ts#L65)
+Defined in: [rx-model/src/entity-form/form-data.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-form/form-data.ts#L65)
 
 根据字段配置创建默认表单数据
 

@@ -1,6 +1,6 @@
 # AiaoRxSystemBootstrapContext
 
-Defined in: [rx/src/rx-plugin-system.ts:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L35)
+Defined in: [rx/src/rx-plugin-system.ts:35](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L35)
 
 建表时点可用的上下文
 
@@ -18,6 +18,6 @@ Defined in: [rx/src/rx-plugin-system.ts:35](https://github.com/aiao-io/rx/blob/d
 readonly branchIds: readonly string[];
 ```
 
-Defined in: [rx/src/rx-plugin-system.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L37)
+Defined in: [rx/src/rx-plugin-system.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin-system.ts#L37)
 
 建表时一并写入的分支 id；新库上恰好一个（`'main'`）

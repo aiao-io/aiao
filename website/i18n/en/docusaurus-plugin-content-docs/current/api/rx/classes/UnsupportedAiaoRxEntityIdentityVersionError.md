@@ -1,6 +1,6 @@
 # UnsupportedAiaoRxEntityIdentityVersionError
 
-Defined in: [rx/src/system/change-codec.ts:116](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change-codec.ts#L116)
+Defined in: [rx/src/system/change-codec.ts:116](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change-codec.ts#L116)
 
 `encodeAiaoRxEntityIdentity` 的字节格式版本对不上当前进程时抛出。
 
@@ -23,7 +23,7 @@ Defined in: [rx/src/system/change-codec.ts:116](https://github.com/aiao-io/rx/bl
 new UnsupportedAiaoRxEntityIdentityVersionError(actualVersion, supportedVersion): UnsupportedAiaoRxEntityIdentityVersionError;
 ```
 
-Defined in: [rx/src/system/change-codec.ts:119](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change-codec.ts#L119)
+Defined in: [rx/src/system/change-codec.ts:119](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change-codec.ts#L119)
 
 #### Parameters
 
@@ -76,7 +76,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly name: "UnsupportedAiaoRxEntityIdentityVersionError" = 'UnsupportedAiaoRxEntityIdentityVersionError';
 ```
 
-Defined in: [rx/src/system/change-codec.ts:117](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change-codec.ts#L117)
+Defined in: [rx/src/system/change-codec.ts:117](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change-codec.ts#L117)
 
 #### Overrides
 

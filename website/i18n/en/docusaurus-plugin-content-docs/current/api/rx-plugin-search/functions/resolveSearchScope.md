@@ -4,7 +4,7 @@
 function resolveSearchScope(__namedParameters): readonly string[];
 ```
 
-Defined in: [rx-plugin-search/src/core/scope-resolver.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/scope-resolver.ts#L32)
+Defined in: [rx-plugin-search/src/core/scope-resolver.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/scope-resolver.ts#L32)
 
 计算最终参与搜索聚合的 collection 名列表（保持与 `candidates` 同序、去重）。
 

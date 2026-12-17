@@ -9,7 +9,7 @@ type RelationStringRules<K, VT> =
   RuleEqualNullable<K, VT> | RuleStringNonNullable<K, VT> | RuleIn<K, VT> | RuleBetween<K, VT>;
 ```
 
-Defined in: [rx/src/repository/relation-query.interface.ts:57](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/relation-query.interface.ts#L57)
+Defined in: [rx/src/repository/relation-query.interface.ts:57](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/relation-query.interface.ts#L57)
 
 字符串
 

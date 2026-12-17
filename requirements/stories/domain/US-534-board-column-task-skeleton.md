@@ -151,4 +151,4 @@ Board / Column / 跨列移动产品，看板需要自己的三个实体；同一
 - [US-001 定义数据模型](../core/US-001-model-definition.md)、[US-005 关系映射](../core/US-005-relationship-mapping.md)、[US-008 事务支持](../core/US-008-transaction-support.md) — 已交付底座
 - [aiao-bom](https://github.com/aiao-io/aiao-bom) 的 US-507 BOM 图骨架 — 结构归属列先例（看板选择应用层而非触发器，理由见技术笔记）
 - [domain-research 任务看板](../../domain-research/task-board.md) — 冻结的设计依据
-- [PR #139](https://github.com/aiao-io/rx/pull/139)
+- [PR #139](https://github.com/aiao-io/aiao/pull/139)

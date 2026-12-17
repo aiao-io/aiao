@@ -1,6 +1,6 @@
 # P2PFilesAuthorizeContext
 
-Defined in: [rx-plugin-p2p/src/files-protocol.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/files-protocol.ts#L30)
+Defined in: [rx-plugin-p2p/src/files-protocol.ts:30](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/files-protocol.ts#L30)
 
 逐请求授权的上下文。
 
@@ -16,7 +16,7 @@ Defined in: [rx-plugin-p2p/src/files-protocol.ts:30](https://github.com/aiao-io/
 readonly contentHash: string;
 ```
 
-Defined in: [rx-plugin-p2p/src/transfer.ts:12](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/transfer.ts#L12)
+Defined in: [rx-plugin-p2p/src/transfer.ts:12](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/transfer.ts#L12)
 
 请求的内容哈希。
 
@@ -32,7 +32,7 @@ Defined in: [rx-plugin-p2p/src/transfer.ts:12](https://github.com/aiao-io/rx/blo
 readonly offset: number;
 ```
 
-Defined in: [rx-plugin-p2p/src/transfer.ts:14](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/transfer.ts#L14)
+Defined in: [rx-plugin-p2p/src/transfer.ts:14](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/transfer.ts#L14)
 
 区间在文件内的起始字节。
 
@@ -48,7 +48,7 @@ Defined in: [rx-plugin-p2p/src/transfer.ts:14](https://github.com/aiao-io/rx/blo
 readonly peer: P2PPeerIdentity;
 ```
 
-Defined in: [rx-plugin-p2p/src/files-protocol.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/files-protocol.ts#L32)
+Defined in: [rx-plugin-p2p/src/files-protocol.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/files-protocol.ts#L32)
 
 已认证的对端身份。
 
@@ -60,7 +60,7 @@ Defined in: [rx-plugin-p2p/src/files-protocol.ts:32](https://github.com/aiao-io/
 readonly signal: AbortSignal;
 ```
 
-Defined in: [rx-plugin-p2p/src/files-protocol.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/files-protocol.ts#L34)
+Defined in: [rx-plugin-p2p/src/files-protocol.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/files-protocol.ts#L34)
 
 对端取消这次请求、或会话结束时中止。
 
@@ -72,7 +72,7 @@ Defined in: [rx-plugin-p2p/src/files-protocol.ts:34](https://github.com/aiao-io/
 readonly size: number;
 ```
 
-Defined in: [rx-plugin-p2p/src/transfer.ts:16](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/transfer.ts#L16)
+Defined in: [rx-plugin-p2p/src/transfer.ts:16](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/transfer.ts#L16)
 
 区间字节数。
 

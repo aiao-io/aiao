@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: 💬 Usage and design questions / 使用与设计问题
-    url: https://github.com/aiao-io/rx/issues/new?template=question.yml
+    url: https://github.com/aiao-io/aiao/issues/new?template=question.yml
     about: Ask a question in English or Chinese. 欢迎用中文或英文提问。
   - name: 📖 English documentation
     url: https://rx.aiao.io/en/

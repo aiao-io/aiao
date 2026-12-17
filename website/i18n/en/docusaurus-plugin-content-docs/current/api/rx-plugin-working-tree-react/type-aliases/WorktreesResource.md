@@ -4,7 +4,7 @@
 type WorktreesResource = Readonly<WorktreeAsyncStates> & WorktreeCommands & object;
 ```
 
-Defined in: [rx-plugin-working-tree-react/src/use-worktrees.ts:77](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-react/src/use-worktrees.ts#L77)
+Defined in: [rx-plugin-working-tree-react/src/use-worktrees.ts:77](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree-react/src/use-worktrees.ts#L77)
 
 [useWorktrees](/api/rx-plugin-working-tree-react/functions/useWorktrees.md) 在当前 render 返回的检出位入口（只读检出位 US-313、可写检出位 US-314）。
 

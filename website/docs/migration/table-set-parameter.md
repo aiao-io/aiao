@@ -6,7 +6,7 @@
 
 ## 为什么必须改
 
-可写检出位（[US-314](https://github.com/aiao-io/rx/blob/main/requirements/stories/collaboration/US-314-writable-worktrees.md)）在同一个库里给每个检出位一套业务表：主检出位就是现有业务表，可写检出位各有一套影子表（SQLite 系给表名加后缀，PGlite 换 schema）。
+可写检出位（[US-314](https://github.com/aiao-io/aiao/blob/main/requirements/stories/collaboration/US-314-writable-worktrees.md)）在同一个库里给每个检出位一套业务表：主检出位就是现有业务表，可写检出位各有一套影子表（SQLite 系给表名加后缀，PGlite 换 schema）。
 
 物理名原先只从实体元数据推出来，没有别的输入。同一个实体有了好几套表之后，「不说哪一套」推出来的永远是主检出位那一套——挂在可写检出位上的实例用它拼 SQL，会**静默**读写主检出位的数据，不报错。所以表集做成必填，编译器逼着每个调用点说清楚。
 

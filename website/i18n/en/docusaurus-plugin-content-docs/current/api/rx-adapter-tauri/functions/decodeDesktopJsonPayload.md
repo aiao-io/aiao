@@ -4,7 +4,7 @@
 function decodeDesktopJsonPayload(value): unknown;
 ```
 
-Defined in: [rx-adapter-tauri/src/desktop-json-codec.ts:220](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/desktop-json-codec.ts#L220)
+Defined in: [rx-adapter-tauri/src/desktop-json-codec.ts:220](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/desktop-json-codec.ts#L220)
 
 把 JSON 负载还原成协议使用的运行时类型。
 

@@ -4,7 +4,7 @@
 function moveWidgetToVisible(widget, key, index): object;
 ```
 
-Defined in: [rx-admin/src/widgets/widget-order.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/widgets/widget-order.ts#L76)
+Defined in: [rx-admin/src/widgets/widget-order.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/widgets/widget-order.ts#L76)
 
 把隐藏部件拖回可见区：从「已隐藏」列表移到可见列表的指定位置（相对可见项的下标），
 顺序重建为可见项在前、隐藏项在后。

@@ -4,7 +4,7 @@
 function assertAiaoRxBackupCompatible(manifest, expected): void;
 ```
 
-Defined in: [rx/src/backup/backup-manifest.ts:161](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-manifest.ts#L161)
+Defined in: [rx/src/backup/backup-manifest.ts:161](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-manifest.ts#L161)
 
 判定归档能否恢复到目标配置。
 

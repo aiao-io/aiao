@@ -4,7 +4,7 @@
 function deterministicStringify(val): string;
 ```
 
-Defined in: [rx/src/rx-utils.ts:277](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-utils.ts#L277)
+Defined in: [rx/src/rx-utils.ts:277](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-utils.ts#L277)
 
 确定性的 JSON.stringify
 

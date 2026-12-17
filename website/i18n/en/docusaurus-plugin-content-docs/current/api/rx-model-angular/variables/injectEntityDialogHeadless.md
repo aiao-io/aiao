@@ -5,7 +5,7 @@ const injectEntityDialogHeadless: <TResult, TData>(options) => InjectEntityDialo
   injectEntityDialog;
 ```
 
-Defined in: [rx-model-angular/src/headless/bindings.ts:184](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/headless/bindings.ts#L184)
+Defined in: [rx-model-angular/src/headless/bindings.ts:184](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/headless/bindings.ts#L184)
 
 injectEntityDialogHeadless 的等价命名别名。
 

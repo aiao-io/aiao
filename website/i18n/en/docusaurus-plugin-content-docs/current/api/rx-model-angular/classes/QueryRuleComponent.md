@@ -1,6 +1,6 @@
 # QueryRuleComponent
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:80](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L80)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:80](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L80)
 
 单条查询规则组件
 
@@ -21,7 +21,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 new QueryRuleComponent(): QueryRuleComponent;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:181](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L181)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:181](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L181)
 
 #### Returns
 
@@ -35,7 +35,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 readonly currentEnumOptions: Signal<unknown[]>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:135](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L135)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:135](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L135)
 
 ---
 
@@ -45,7 +45,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 readonly currentField: Signal<FieldMetadata | undefined>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:129](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L129)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:129](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L129)
 
 ---
 
@@ -55,7 +55,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 readonly currentFieldType: Signal<PropertyType>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:134](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L134)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:134](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L134)
 
 ---
 
@@ -65,7 +65,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 readonly currentRelationFields: Signal<FieldMetadata[]>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:138](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L138)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:138](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L138)
 
 当前字段的关系目标实体字段列表
 
@@ -77,7 +77,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 readonly errors: InputSignal<ValidationError[]>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:91](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L91)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:91](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L91)
 
 ---
 
@@ -87,7 +87,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 readonly errorTooltip: Signal<string>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:106](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L106)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:106](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L106)
 
 ---
 
@@ -97,7 +97,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 readonly fieldAsString: Signal<string>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:96](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L96)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:96](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L96)
 
 ---
 
@@ -107,7 +107,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 readonly fields: InputSignal<FieldMetadata[]>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L90)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L90)
 
 ---
 
@@ -121,7 +121,7 @@ readonly fieldSelectorInputs: Signal<{
 }>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:146](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L146)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:146](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L146)
 
 NgComponentOutlet inputs：字段选择器（fieldChangeCb 是 lazy 引用，声明顺序不影响运行时）
 
@@ -133,7 +133,7 @@ NgComponentOutlet inputs：字段选择器（fieldChangeCb 是 lazy 引用，声
 readonly isExistsOperator: Signal<boolean>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:111](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L111)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:111](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L111)
 
 ---
 
@@ -143,7 +143,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 readonly isNoValueOperator: Signal<boolean>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:112](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L112)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:112](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L112)
 
 ---
 
@@ -158,7 +158,7 @@ readonly operatorSelectorInputs: Signal<{
 }>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:153](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L153)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:153](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L153)
 
 NgComponentOutlet inputs：操作符选择器
 
@@ -170,7 +170,7 @@ NgComponentOutlet inputs：操作符选择器
 readonly remove: OutputEmitterRef<void>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:94](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L94)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:94](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L94)
 
 ---
 
@@ -180,7 +180,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 readonly rule: InputSignal<UIRuleWithWhere>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:89](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L89)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:89](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L89)
 
 ---
 
@@ -190,7 +190,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 readonly ruleErrors: Signal<ValidationError[]>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L97)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L97)
 
 ---
 
@@ -202,7 +202,7 @@ readonly ruleWhere: Signal<
   | undefined>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:143](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L143)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:143](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L143)
 
 规则的 where 子查询
 
@@ -214,7 +214,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 readonly showSubquery: WritableSignal<boolean>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:115](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L115)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:115](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L115)
 
 子查询面板是否展开（已有 where 规则时自动展开）
 
@@ -226,7 +226,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 readonly subqueryVisible: Signal<boolean>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:121](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L121)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:121](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L121)
 
 当规则的 where 已有内容时自动展开。
 使用 computed 包装监听 rule().where，在显示按钮前检查。
@@ -239,7 +239,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 protected readonly theme: QueryBuilderTheme;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:87](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L87)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:87](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L87)
 
 注入的主题（回退到默认主题）
 
@@ -254,7 +254,7 @@ readonly update: OutputEmitterRef<{
 }>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L93)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L93)
 
 ---
 
@@ -275,7 +275,7 @@ readonly valueInputInputs: Signal<{
 }>;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:161](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L161)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:161](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L161)
 
 NgComponentOutlet inputs：值输入
 
@@ -289,7 +289,7 @@ NgComponentOutlet inputs：值输入
 get modelI18n(): ModelI18n;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:177](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L177)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:177](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L177)
 
 ##### Returns
 
@@ -305,7 +305,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 get t(): (key, params?) => string;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:174](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L174)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:174](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L174)
 
 子条件清空/全部删除时自动收起面板并恢复 +子条件 按钮
 
@@ -321,7 +321,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 onAddSubcondition(): void;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:210](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L210)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:210](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L210)
 
 添加子条件：展开面板并创建一条默认子规则
 
@@ -337,7 +337,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 onFieldChange(fieldName): void;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:193](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L193)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:193](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L193)
 
 字段变更
 
@@ -359,7 +359,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 onOperatorChange(operator): void;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:235](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L235)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:235](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L235)
 
 操作符变更
 
@@ -381,7 +381,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 onRemove(): void;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:264](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L264)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:264](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L264)
 
 删除规则
 
@@ -397,7 +397,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 onValueChange(value): void;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:248](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L248)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:248](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L248)
 
 值变更
 
@@ -419,7 +419,7 @@ Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.
 onWhereChange(where): void;
 ```
 
-Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:256](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L256)
+Defined in: [rx-model-angular/src/query-builder/query-rule/query-rule.component.ts:256](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-angular/src/query-builder/query-rule/query-rule.component.ts#L256)
 
 子查询条件变更
 

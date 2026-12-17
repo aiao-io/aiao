@@ -4,7 +4,7 @@
 function writeSqliteBackup(input, sink, options): Promise<AiaoRxBackupResult>;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/backup/sqlite-backup.ts:260](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/backup/sqlite-backup.ts#L260)
+Defined in: [rx-adapter-sqlite-core/src/backup/sqlite-backup.ts:260](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/backup/sqlite-backup.ts#L260)
 
 把已连接的 SQLite 库写成一份归档。
 

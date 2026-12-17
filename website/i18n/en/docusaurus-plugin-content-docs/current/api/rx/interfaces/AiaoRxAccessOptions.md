@@ -1,6 +1,6 @@
 # AiaoRxAccessOptions
 
-Defined in: [rx/src/rx.interface.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx.interface.ts#L90)
+Defined in: [rx/src/rx.interface.ts:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx.interface.ts#L90)
 
 本库所属的作用域（US-039）
 
@@ -23,6 +23,6 @@ new AiaoRx({ dbName, access: { scope: `team:${teamId}` }, entities: [Asset], syn
 readonly scope: string;
 ```
 
-Defined in: [rx/src/rx.interface.ts:92](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx.interface.ts#L92)
+Defined in: [rx/src/rx.interface.ts:92](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx.interface.ts#L92)
 
 库级作用域键，非空字符串，如 `'team:<teamId>'`；与授权快照里的作用域键逐字比对

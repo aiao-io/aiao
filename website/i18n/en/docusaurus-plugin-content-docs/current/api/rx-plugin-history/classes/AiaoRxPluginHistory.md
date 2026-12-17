@@ -1,6 +1,6 @@
 # AiaoRxPluginHistory
 
-Defined in: [rx-plugin-history/src/plugin.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/plugin.ts#L37)
+Defined in: [rx-plugin-history/src/plugin.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/plugin.ts#L37)
 
 历史 / 撤销重做 / 分支插件。
 
@@ -64,7 +64,7 @@ Defined in: packages/rx/dist/rx-plugin.d.ts:184
 readonly lifecycle: "scoped";
 ```
 
-Defined in: [rx-plugin-history/src/plugin.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/plugin.ts#L38)
+Defined in: [rx-plugin-history/src/plugin.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/plugin.ts#L38)
 
 声明本插件已迁移到作用域拆卸。
 
@@ -89,7 +89,7 @@ Defined in: [rx-plugin-history/src/plugin.ts:38](https://github.com/aiao-io/rx/b
 name: Uncapitalize<string> = 'history';
 ```
 
-Defined in: [rx-plugin-history/src/plugin.ts:39](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/plugin.ts#L39)
+Defined in: [rx-plugin-history/src/plugin.ts:39](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/plugin.ts#L39)
 
 插件名，用于日志与宿主侧的错误归因
 
@@ -119,7 +119,7 @@ Defined in: packages/rx/dist/rx-plugin.d.ts:183
 install(scope): void;
 ```
 
-Defined in: [rx-plugin-history/src/plugin.ts:41](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/plugin.ts#L41)
+Defined in: [rx-plugin-history/src/plugin.ts:41](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/plugin.ts#L41)
 
 安装插件。
 

@@ -4,7 +4,7 @@
 type DevToolsMutationPolicy = 'allow' | 'omit';
 ```
 
-Defined in: [rx-devtools/src/v2/authorization.ts:102](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/authorization.ts#L102)
+Defined in: [rx-devtools/src/v2/authorization.ts:102](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/authorization.ts#L102)
 
 owner 是否为写操作单独开口。
 

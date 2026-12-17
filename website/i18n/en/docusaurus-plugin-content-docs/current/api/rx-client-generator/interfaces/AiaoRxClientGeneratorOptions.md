@@ -1,6 +1,6 @@
 # AiaoRxClientGeneratorOptions
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L45)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L45)
 
 AiaoRx 客户端生成器的代码形态与查询类型配置。
 
@@ -12,7 +12,7 @@ AiaoRx 客户端生成器的代码形态与查询类型配置。
 relationQueryDeep?: number;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L53)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L53)
 
 关系查询深度
 最小为 1
@@ -41,7 +41,7 @@ Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:53](https://g
 splitFiles?: boolean;
 ```
 
-Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L58)
+Defined in: [rx-client-generator/src/core/AiaoRxClientGenerator.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-client-generator/src/core/AiaoRxClientGenerator.ts#L58)
 
 是否按 entity 名字拆分到独立文件，index 文件集合导出所有 entity
 

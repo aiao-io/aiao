@@ -1,6 +1,6 @@
 # MergePreview
 
-Defined in: [rx-plugin-history/src/branch-compare.ts:136](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/branch-compare.ts#L136)
+Defined in: [rx-plugin-history/src/branch-compare.ts:136](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/branch-compare.ts#L136)
 
 `VersionManager.previewMerge()` 的回答。
 
@@ -12,7 +12,7 @@ Defined in: [rx-plugin-history/src/branch-compare.ts:136](https://github.com/aia
 readonly entries: readonly MergePreviewEntry[];
 ```
 
-Defined in: [rx-plugin-history/src/branch-compare.ts:156](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/branch-compare.ts#L156)
+Defined in: [rx-plugin-history/src/branch-compare.ts:156](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/branch-compare.ts#L156)
 
 合并会落的实体，按 `namespace:entity:entityId` 排序
 
@@ -29,7 +29,7 @@ Defined in: [rx-plugin-history/src/branch-compare.ts:156](https://github.com/aia
 readonly merged: number;
 ```
 
-Defined in: [rx-plugin-history/src/branch-compare.ts:147](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/branch-compare.ts#L147)
+Defined in: [rx-plugin-history/src/branch-compare.ts:147](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/branch-compare.ts#L147)
 
 与随后 `mergeBranch()` 返回的 `merged` 一致：压缩为净操作数，逐条为源分支变更条数
 
@@ -41,7 +41,7 @@ Defined in: [rx-plugin-history/src/branch-compare.ts:147](https://github.com/aia
 readonly sourceBranchId: string;
 ```
 
-Defined in: [rx-plugin-history/src/branch-compare.ts:138](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/branch-compare.ts#L138)
+Defined in: [rx-plugin-history/src/branch-compare.ts:138](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/branch-compare.ts#L138)
 
 源分支
 
@@ -53,7 +53,7 @@ Defined in: [rx-plugin-history/src/branch-compare.ts:138](https://github.com/aia
 readonly strategy: MergeStrategy;
 ```
 
-Defined in: [rx-plugin-history/src/branch-compare.ts:144](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/branch-compare.ts#L144)
+Defined in: [rx-plugin-history/src/branch-compare.ts:144](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/branch-compare.ts#L144)
 
 预览所按的策略
 
@@ -65,6 +65,6 @@ Defined in: [rx-plugin-history/src/branch-compare.ts:144](https://github.com/aia
 readonly targetBranchId: string;
 ```
 
-Defined in: [rx-plugin-history/src/branch-compare.ts:141](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/branch-compare.ts#L141)
+Defined in: [rx-plugin-history/src/branch-compare.ts:141](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-history/src/branch-compare.ts#L141)
 
 目标分支：当前 active 分支

@@ -6,7 +6,7 @@ This is a **breaking change** that only affects code calling these low-level fun
 
 ## Why it had to change
 
-Writable checkouts ([US-314](https://github.com/aiao-io/rx/blob/main/requirements/stories/collaboration/US-314-writable-worktrees.md)) give each checkout its own set of business tables in the same database: the main checkout uses the existing business tables, and each writable checkout gets a set of shadow tables (the SQLite family appends a suffix to table names; PGlite switches schemas).
+Writable checkouts ([US-314](https://github.com/aiao-io/aiao/blob/main/requirements/stories/collaboration/US-314-writable-worktrees.md)) give each checkout its own set of business tables in the same database: the main checkout uses the existing business tables, and each writable checkout gets a set of shadow tables (the SQLite family appends a suffix to table names; PGlite switches schemas).
 
 The physical name used to be derived from entity metadata alone, with no other input. Once one entity has several table sets, "without saying which set" always derives the main checkout's set — an instance mounted on a writable checkout would use it to build SQL and **silently** read and write the main checkout's data, with no error. So the table set is required, and the compiler forces every call site to say which one.
 

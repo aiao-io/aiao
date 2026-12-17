@@ -4,7 +4,7 @@
 type CommitImportEntityProblem = 'unregistered' | 'untracked' | 'synced';
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/import-command.ts:122](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/import-command.ts#L122)
+Defined in: [rx-plugin-working-tree/src/working-tree/import-command.ts:122](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/import-command.ts#L122)
 
 实体不能导入的原因（`unsupported_entity` 的 `problem`）。
 

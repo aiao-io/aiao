@@ -4,7 +4,7 @@
 function collectDeleteWrites(table, columns, nonClearableFields, cellClearable?): object;
 ```
 
-Defined in: [rx-model/src/entity-table/vtable/table-clipboard.ts:356](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-clipboard.ts#L356)
+Defined in: [rx-model/src/entity-table/vtable/table-clipboard.ts:356](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/vtable/table-clipboard.ts#L356)
 
 从选区收集 Delete/Backspace 需要清空的单元格写入列表。
 跳过只读行、新增行与不可写列（列级只读、系统 / 选择 / 操作列）；不可写的布尔列也不进 boolCells，

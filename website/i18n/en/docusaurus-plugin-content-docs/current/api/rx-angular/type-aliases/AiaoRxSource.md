@@ -8,7 +8,7 @@ sidebar_label: 'AiaoRxSource⟨T⟩'
 type AiaoRxSource<T> = T | Promise<T> | (() => T | Promise<T>);
 ```
 
-Defined in: [rx-angular/src/rx.provider.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-angular/src/rx.provider.ts#L24)
+Defined in: [rx-angular/src/rx.provider.ts:24](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-angular/src/rx.provider.ts#L24)
 
 `provideAiaoRx` 接受的数据库形态：实例、Promise，或返回二者之一的工厂。
 

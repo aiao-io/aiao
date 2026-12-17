@@ -4,7 +4,7 @@
 type HeaderDensity = 'full' | 'compact' | 'minimal';
 ```
 
-Defined in: [rx-admin/src/layout/header-density.ts:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/layout/header-density.ts#L13)
+Defined in: [rx-admin/src/layout/header-density.ts:13](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/layout/header-density.ts#L13)
 
 顶栏的疏密档：按顶栏自身的宽度（而不是视口宽度）决定部件收多紧。
 

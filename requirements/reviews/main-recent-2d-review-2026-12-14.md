@@ -2,7 +2,7 @@
 
 ## 范围
 
-- 项目：`aiao-io/rxdb`
+- 项目：`aiao-io/aiao`
 - 时间窗口：2026-12-12 至 2026-12-13
 - 评审快照：`f291a9f5978706ad18a54c3488e35c8df93b8057`
 - 基线：`main` / `04f53175653a98918b585e2093b3fa13c2744880`
@@ -10,7 +10,7 @@
 - 评审视图：`commit`
 - 首父提交：7 个
 - 当前分支：`codex/review-main-2d-20261213`
-- Draft PR：[#275](https://github.com/aiao-io/rxdb/pull/275)
+- Draft PR：[#275](https://github.com/aiao-io/aiao/pull/275)
 
 ## 提交清单
 

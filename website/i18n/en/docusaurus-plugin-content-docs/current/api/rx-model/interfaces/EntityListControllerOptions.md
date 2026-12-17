@@ -4,7 +4,7 @@ sidebar_label: 'EntityListControllerOptions⟨T⟩'
 
 # EntityListControllerOptions`<T>`
 
-Defined in: [rx-model/src/entity-list/headless.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L53)
+Defined in: [rx-model/src/entity-list/headless.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L53)
 
 列表初始状态、查询数据源与持久化动作。
 
@@ -26,7 +26,7 @@ Defined in: [rx-model/src/entity-list/headless.ts:53](https://github.com/aiao-io
 readonly capabilities?: EntityCapabilities;
 ```
 
-Defined in: [rx-model/src/entity-list/headless.ts:59](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L59)
+Defined in: [rx-model/src/entity-list/headless.ts:59](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L59)
 
 ---
 
@@ -38,7 +38,7 @@ readonly load?: (context) =>
   | Promise<EntityListLoadResult<T>>;
 ```
 
-Defined in: [rx-model/src/entity-list/headless.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L61)
+Defined in: [rx-model/src/entity-list/headless.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L61)
 
 查询数据源；返回值过期时会自动丢弃。
 
@@ -61,7 +61,7 @@ Defined in: [rx-model/src/entity-list/headless.ts:61](https://github.com/aiao-io
 readonly onCreate?: (data) => T | Promise<T>;
 ```
 
-Defined in: [rx-model/src/entity-list/headless.ts:62](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L62)
+Defined in: [rx-model/src/entity-list/headless.ts:62](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L62)
 
 #### Parameters
 
@@ -81,7 +81,7 @@ Defined in: [rx-model/src/entity-list/headless.ts:62](https://github.com/aiao-io
 readonly onDelete?: (record) => void | Promise<void>;
 ```
 
-Defined in: [rx-model/src/entity-list/headless.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L64)
+Defined in: [rx-model/src/entity-list/headless.ts:64](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L64)
 
 #### Parameters
 
@@ -101,7 +101,7 @@ Defined in: [rx-model/src/entity-list/headless.ts:64](https://github.com/aiao-io
 readonly onUpdate?: (record, changes) => void | T | Promise<void | T>;
 ```
 
-Defined in: [rx-model/src/entity-list/headless.ts:63](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L63)
+Defined in: [rx-model/src/entity-list/headless.ts:63](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L63)
 
 #### Parameters
 
@@ -122,7 +122,7 @@ Defined in: [rx-model/src/entity-list/headless.ts:63](https://github.com/aiao-io
 readonly page?: number;
 ```
 
-Defined in: [rx-model/src/entity-list/headless.ts:56](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L56)
+Defined in: [rx-model/src/entity-list/headless.ts:56](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L56)
 
 ---
 
@@ -132,7 +132,7 @@ Defined in: [rx-model/src/entity-list/headless.ts:56](https://github.com/aiao-io
 readonly pageSize?: number;
 ```
 
-Defined in: [rx-model/src/entity-list/headless.ts:57](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L57)
+Defined in: [rx-model/src/entity-list/headless.ts:57](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L57)
 
 ---
 
@@ -142,7 +142,7 @@ Defined in: [rx-model/src/entity-list/headless.ts:57](https://github.com/aiao-io
 readonly query?: unknown;
 ```
 
-Defined in: [rx-model/src/entity-list/headless.ts:54](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L54)
+Defined in: [rx-model/src/entity-list/headless.ts:54](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L54)
 
 ---
 
@@ -152,7 +152,7 @@ Defined in: [rx-model/src/entity-list/headless.ts:54](https://github.com/aiao-io
 readonly records?: readonly T[];
 ```
 
-Defined in: [rx-model/src/entity-list/headless.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L58)
+Defined in: [rx-model/src/entity-list/headless.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L58)
 
 ---
 
@@ -162,4 +162,4 @@ Defined in: [rx-model/src/entity-list/headless.ts:58](https://github.com/aiao-io
 readonly sorts?: readonly OrderBy<string>[];
 ```
 
-Defined in: [rx-model/src/entity-list/headless.ts:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L55)
+Defined in: [rx-model/src/entity-list/headless.ts:55](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-list/headless.ts#L55)

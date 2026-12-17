@@ -4,7 +4,7 @@
 function calendarDateOf(instant): string;
 ```
 
-Defined in: [rx-model/src/entity-date.utils.ts:108](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-date.utils.ts#L108)
+Defined in: [rx-model/src/entity-date.utils.ts:108](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-date.utils.ts#L108)
 
 纯日期值的日历日：恰为 UTC 零点时按 UTC 取日，否则按本地取日。
 

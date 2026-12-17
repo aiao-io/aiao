@@ -1,6 +1,6 @@
 # AiaoRxPluginTree
 
-Defined in: [rx-plugin-tree/src/plugin.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/plugin.ts#L44)
+Defined in: [rx-plugin-tree/src/plugin.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/plugin.ts#L44)
 
 树形结构插件。
 
@@ -64,7 +64,7 @@ Defined in: packages/rx/dist/rx-plugin.d.ts:184
 readonly lifecycle: "scoped";
 ```
 
-Defined in: [rx-plugin-tree/src/plugin.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/plugin.ts#L45)
+Defined in: [rx-plugin-tree/src/plugin.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/plugin.ts#L45)
 
 声明本插件已迁移到作用域拆卸。
 
@@ -89,7 +89,7 @@ Defined in: [rx-plugin-tree/src/plugin.ts:45](https://github.com/aiao-io/rx/blob
 name: Uncapitalize<string> = 'tree';
 ```
 
-Defined in: [rx-plugin-tree/src/plugin.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/plugin.ts#L46)
+Defined in: [rx-plugin-tree/src/plugin.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/plugin.ts#L46)
 
 插件名，用于日志与宿主侧的错误归因
 
@@ -119,7 +119,7 @@ Defined in: packages/rx/dist/rx-plugin.d.ts:183
 install(scope): void;
 ```
 
-Defined in: [rx-plugin-tree/src/plugin.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/plugin.ts#L48)
+Defined in: [rx-plugin-tree/src/plugin.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-tree/src/plugin.ts#L48)
 
 安装插件。
 

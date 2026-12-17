@@ -4,7 +4,7 @@
 function validateSqliteNumericOption(name, value, defaultValue, options?): number;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-client.utils.ts:57](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-client.utils.ts#L57)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-client.utils.ts:57](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-client.utils.ts#L57)
 
 校验 SQLite 客户端的整数数值选项。
 

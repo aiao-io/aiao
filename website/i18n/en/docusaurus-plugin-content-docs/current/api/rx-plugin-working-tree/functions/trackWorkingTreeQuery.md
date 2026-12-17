@@ -4,7 +4,7 @@
 function trackWorkingTreeQuery<T>(emit, isEmpty, run): Promise<T>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/async-state.ts:264](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/async-state.ts#L264)
+Defined in: [rx-plugin-working-tree/src/working-tree/async-state.ts:264](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/async-state.ts#L264)
 
 跑一次查询，沿途发出 loading → success | empty | error。
 

@@ -4,7 +4,7 @@ sidebar_label: 'CountOptions⟨T, U⟩'
 
 # CountOptions`<T, U>`
 
-Defined in: [rx/src/repository/query-options.interface.ts:212](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L212)
+Defined in: [rx/src/repository/query-options.interface.ts:212](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L212)
 
 Count 查询选项
 
@@ -23,7 +23,7 @@ Count 查询选项
 groupBy?: string[];
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:221](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L221)
+Defined in: [rx/src/repository/query-options.interface.ts:221](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L221)
 
 分组字段：给了就数满足 `where` 的行分成几组（SQL：`COUNT(*) FROM (… GROUP BY …)`），不再数行
 
@@ -40,4 +40,4 @@ Defined in: [rx/src/repository/query-options.interface.ts:221](https://github.co
 where: U;
 ```
 
-Defined in: [rx/src/repository/query-options.interface.ts:213](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L213)
+Defined in: [rx/src/repository/query-options.interface.ts:213](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-options.interface.ts#L213)

@@ -1,6 +1,6 @@
 # RelationEditor
 
-Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:19](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/relation-editor.ts#L19)
+Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:19](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/relation-editor.ts#L19)
 
 关系字段搜索下拉编辑器（oneToOne / manyToOne）
 
@@ -21,7 +21,7 @@ Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:19](https://gi
 new RelationEditor(items?, nullable?): RelationEditor;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/relation-editor.ts#L47)
+Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/relation-editor.ts#L47)
 
 创建关系下拉编辑器
 
@@ -44,7 +44,7 @@ Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:47](https://gi
 readonly editorType: "relation-editor" = 'relation-editor';
 ```
 
-Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:39](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/relation-editor.ts#L39)
+Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:39](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/relation-editor.ts#L39)
 
 VTable 编辑器类型标识（注册到 VTable 的编辑器名）
 
@@ -56,7 +56,7 @@ VTable 编辑器类型标识（注册到 VTable 的编辑器名）
 adjustPosition(rect): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:202](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/relation-editor.ts#L202)
+Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:202](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/relation-editor.ts#L202)
 
 按新的单元格矩形重新定位浮层
 
@@ -82,7 +82,7 @@ Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:202](https://g
 getValue(): string;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:192](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/relation-editor.ts#L192)
+Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:192](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/relation-editor.ts#L192)
 
 返回当前选中的关联实体 ID（未选中为空字符串）
 
@@ -102,7 +102,7 @@ Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:192](https://g
 isEditorElement(target): boolean;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:197](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/relation-editor.ts#L197)
+Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:197](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/relation-editor.ts#L197)
 
 判断目标元素是否位于本编辑器浮层内
 
@@ -128,7 +128,7 @@ Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:197](https://g
 onEnd(): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:179](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/relation-editor.ts#L179)
+Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:179](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/relation-editor.ts#L179)
 
 移除浮层并解绑全局事件
 
@@ -148,7 +148,7 @@ Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:179](https://g
 onStart(ctx): void;
 ```
 
-Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:96](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/relation-editor.ts#L96)
+Defined in: [rx-model/src/entity-table/editors/relation-editor.ts:96](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-table/editors/relation-editor.ts#L96)
 
 弹出搜索浮层，解析候选列表并绑定键盘与点击事件
 

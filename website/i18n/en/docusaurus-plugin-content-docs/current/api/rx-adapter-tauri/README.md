@@ -17,17 +17,17 @@ Electron 请改用 [`@aiao/rx-adapter-electron`](https://www.npmjs.com/package/@
 
 本 npm 包**只有 WebView 这一侧**：`createTauriHostTransport` 是一根把 `invoke` / `listen` 接上协议的管子。管子那头真正开库的 `rusqlite` 宿主（`rx_desktop_request` 命令、引擎、会话表）是一个 Rust crate，随应用二进制走，npm 装不来。
 
-它就在本包目录下的 [`rust/`](https://github.com/aiao-io/rx/tree/main/packages/rx-adapter-tauri/rust)（crate 名 `aiao-rx-tauri`）——线协议的两端住在同一个项目里，改一端必然看见另一端。
+它就在本包目录下的 [`rust/`](https://github.com/aiao-io/aiao/tree/main/packages/rx-adapter-tauri/rust)（crate 名 `aiao-rx-tauri`）——线协议的两端住在同一个项目里，改一端必然看见另一端。
 
 **该 crate 尚未发布到 crates.io**，因此今天只能按 git 依赖引用：
 
 ```toml
 # src-tauri/Cargo.toml
 [dependencies]
-aiao-rx-tauri = `{ git = "https://github.com/aiao-io/rx", tag = "v0.0.29" }`
+aiao-rx-tauri = `{ git = "https://github.com/aiao-io/aiao", tag = "v0.0.29" }`
 ```
 
-限制说明与后续计划见 [`rust/README.md`](https://github.com/aiao-io/rx/blob/main/packages/rx-adapter-tauri/rust/README.md)。
+限制说明与后续计划见 [`rust/README.md`](https://github.com/aiao-io/aiao/blob/main/packages/rx-adapter-tauri/rust/README.md)。
 
 ## 能力矩阵
 
@@ -204,7 +204,7 @@ renderer 在 `open` 之前先发一次无副作用的 `handshake` 协商版本�
 
 ## 备份与恢复
 
-`sqlite-tauri` 能把整个库写成一份 `.rx-backup` 归档流，再恢复进一个**空的、未连接的**目标。实现与浏览器端的 SQLite 适配器、Electron 的 `sqlite-electron` 共用，归档格式、兼容性判定、中断与清理语义见 [`@aiao/rx-adapter-sqlite-core` 的「备份与恢复」](https://github.com/aiao-io/rx/tree/main/packages/rx-adapter-sqlite-core#备份与恢复)。两端都逐块流式处理，失败一律抛可判别的 `AiaoRxBackupError`（按 `error.code` 分支），不会报告成功。
+`sqlite-tauri` 能把整个库写成一份 `.rx-backup` 归档流，再恢复进一个**空的、未连接的**目标。实现与浏览器端的 SQLite 适配器、Electron 的 `sqlite-electron` 共用，归档格式、兼容性判定、中断与清理语义见 [`@aiao/rx-adapter-sqlite-core` 的「备份与恢复」](https://github.com/aiao-io/aiao/tree/main/packages/rx-adapter-sqlite-core#备份与恢复)。两端都逐块流式处理，失败一律抛可判别的 `AiaoRxBackupError`（按 `error.code` 分支），不会报告成功。
 
 > **外部文件不在备份范围内。** 归档只含数据库本身，结果与 manifest 的 `scope` 恒为 `{ database: 'included', externalFiles: 'excluded' }`。`@aiao/rx-plugin-storage` 桌面后端放在文件宿主根目录里的文件须另行备份与恢复。
 
@@ -231,7 +231,7 @@ await target.connect(TAURI_ADAPTER_NAME);
 
 ## 完整示例
 
-参考 [dev-rx-tauri](https://github.com/aiao-io/rx/tree/main/apps/dev-rx-tauri)：`src-tauri/src/lib.rs`（Rust 侧接线，就是上面那段）、`src/app/setup_rx_desktop.ts`（WebView 侧接线）。宿主实现与跨进程一致性套件在本包的 `rust/` 与 `conformance/`。
+参考 [dev-rx-tauri](https://github.com/aiao-io/aiao/tree/main/apps/dev-rx-tauri)：`src-tauri/src/lib.rs`（Rust 侧接线，就是上面那段）、`src/app/setup_rx_desktop.ts`（WebView 侧接线）。宿主实现与跨进程一致性套件在本包的 `rust/` 与 `conformance/`。
 
 `@aiao/rx-adapter-tauri` 的入口。
 

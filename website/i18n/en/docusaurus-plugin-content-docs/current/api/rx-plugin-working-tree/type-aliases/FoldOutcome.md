@@ -18,7 +18,7 @@ type FoldOutcome =
     };
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:111](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L111)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-entry.ts:111](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-entry.ts#L111)
 
 折叠的结论；三种 `kind` 与 `entryCountDelta` 一一对应，调用方不必自己数行。
 

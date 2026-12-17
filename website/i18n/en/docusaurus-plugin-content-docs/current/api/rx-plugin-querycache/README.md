@@ -1,6 +1,6 @@
 # rx-plugin-querycache
 
-> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)
+> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)
 
 `SyncType.QueryCache` 的读引擎：按 `where` 回源远端、比对 `updatedAt` 元数据、把结果写进本地可丢弃缓存，并在并发相同查询之间去重。
 

@@ -4,7 +4,7 @@
   "description": "Experimental Taro plugin and runtime entry that wire @aiao/rx-adapter-miniprogram into WeChat and Douyin mini program builds.",
   "homepage": "https://rx.aiao.io/docs/adapters",
   "bugs": {
-    "url": "https://github.com/aiao-io/rx/issues"
+    "url": "https://github.com/aiao-io/aiao/issues"
   },
   "keywords": [
     "aiao",
@@ -19,7 +19,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aiao-io/rx.git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
     "directory": "packages/rx-taro"
   },
   "type": "module",

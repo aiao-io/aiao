@@ -4,7 +4,7 @@ sidebar_label: 'PersistedState⟨T⟩'
 
 # PersistedState`<T>`
 
-Defined in: [rx-react/src/use-persisted-state.ts:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/use-persisted-state.ts#L35)
+Defined in: [rx-react/src/use-persisted-state.ts:35](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/use-persisted-state.ts#L35)
 
 某个 `namespace + name` 的持久化状态。
 
@@ -22,7 +22,7 @@ Defined in: [rx-react/src/use-persisted-state.ts:35](https://github.com/aiao-io/
 readonly persistError: Error | undefined;
 ```
 
-Defined in: [rx-react/src/use-persisted-state.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/use-persisted-state.ts#L58)
+Defined in: [rx-react/src/use-persisted-state.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/use-persisted-state.ts#L58)
 
 最近一次持久化失败；写盘成功后自动清空。
 
@@ -39,7 +39,7 @@ Defined in: [rx-react/src/use-persisted-state.ts:58](https://github.com/aiao-io/
 readonly setValue: (next) => void;
 ```
 
-Defined in: [rx-react/src/use-persisted-state.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/use-persisted-state.ts#L50)
+Defined in: [rx-react/src/use-persisted-state.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/use-persisted-state.ts#L50)
 
 写入并同步落盘，然后通知同 key 的所有持有者。
 
@@ -66,7 +66,7 @@ Defined in: [rx-react/src/use-persisted-state.ts:50](https://github.com/aiao-io/
 readonly value: T;
 ```
 
-Defined in: [rx-react/src/use-persisted-state.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/use-persisted-state.ts#L42)
+Defined in: [rx-react/src/use-persisted-state.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/use-persisted-state.ts#L42)
 
 当前值的渲染快照。
 

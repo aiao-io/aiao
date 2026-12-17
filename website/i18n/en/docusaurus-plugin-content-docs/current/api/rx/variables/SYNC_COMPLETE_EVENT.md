@@ -4,7 +4,7 @@
 const SYNC_COMPLETE_EVENT: 'SYNC_COMPLETE';
 ```
 
-Defined in: [rx/src/rx-events.ts:113](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L113)
+Defined in: [rx/src/rx-events.ts:113](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L113)
 
 一轮同步正常结束
 

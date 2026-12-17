@@ -1,6 +1,6 @@
 # AiaoRxPluginReplay
 
-Defined in: [rx-plugin-replay/src/plugin.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/plugin.ts#L26)
+Defined in: [rx-plugin-replay/src/plugin.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/plugin.ts#L26)
 
 `@aiao/rx-plugin-replay` 主类：每个连接纪元建一个 ReplayRuntime，纪元释放时停录制并销毁录制库。
 
@@ -25,7 +25,7 @@ Defined in: [rx-plugin-replay/src/plugin.ts:26](https://github.com/aiao-io/rx/bl
 new AiaoRxPluginReplay(rx, options?): AiaoRxPluginReplay;
 ```
 
-Defined in: [rx-plugin-replay/src/plugin.ts:41](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/plugin.ts#L41)
+Defined in: [rx-plugin-replay/src/plugin.ts:41](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/plugin.ts#L41)
 
 #### Parameters
 
@@ -54,7 +54,7 @@ Defined in: [rx-plugin-replay/src/plugin.ts:41](https://github.com/aiao-io/rx/bl
 readonly inject: readonly ["adapter:local"];
 ```
 
-Defined in: [rx-plugin-replay/src/plugin.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/plugin.ts#L31)
+Defined in: [rx-plugin-replay/src/plugin.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/plugin.ts#L31)
 
 只为与连接纪元对齐：插件从不读写被录的应用库。
 
@@ -70,7 +70,7 @@ Defined in: [rx-plugin-replay/src/plugin.ts:31](https://github.com/aiao-io/rx/bl
 readonly lifecycle: "scoped";
 ```
 
-Defined in: [rx-plugin-replay/src/plugin.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/plugin.ts#L32)
+Defined in: [rx-plugin-replay/src/plugin.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/plugin.ts#L32)
 
 声明本插件已迁移到作用域拆卸。
 
@@ -95,7 +95,7 @@ Defined in: [rx-plugin-replay/src/plugin.ts:32](https://github.com/aiao-io/rx/bl
 readonly manager: ReplayManager;
 ```
 
-Defined in: [rx-plugin-replay/src/plugin.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/plugin.ts#L36)
+Defined in: [rx-plugin-replay/src/plugin.ts:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/plugin.ts#L36)
 
 `rx.replay` 门面。
 
@@ -107,7 +107,7 @@ Defined in: [rx-plugin-replay/src/plugin.ts:36](https://github.com/aiao-io/rx/bl
 readonly name: "replay" = 'replay';
 ```
 
-Defined in: [rx-plugin-replay/src/plugin.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/plugin.ts#L29)
+Defined in: [rx-plugin-replay/src/plugin.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/plugin.ts#L29)
 
 插件名，用于日志与宿主侧的错误归因
 
@@ -123,7 +123,7 @@ Defined in: [rx-plugin-replay/src/plugin.ts:29](https://github.com/aiao-io/rx/bl
 readonly options: ResolvedReplayOptions;
 ```
 
-Defined in: [rx-plugin-replay/src/plugin.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/plugin.ts#L34)
+Defined in: [rx-plugin-replay/src/plugin.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/plugin.ts#L34)
 
 补齐默认值、校验过的选项。
 
@@ -149,7 +149,7 @@ Defined in: packages/rx/dist/rx-plugin.d.ts:183
 install(scope): void;
 ```
 
-Defined in: [rx-plugin-replay/src/plugin.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/plugin.ts#L48)
+Defined in: [rx-plugin-replay/src/plugin.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/plugin.ts#L48)
 
 安装插件。
 

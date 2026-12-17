@@ -21,7 +21,7 @@ type WorktreeUnavailableReason =
   | 'name_taken';
 ```
 
-Defined in: [rx-plugin-working-tree/src/checkout/worktree-errors.ts:32](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree-errors.ts#L32)
+Defined in: [rx-plugin-working-tree/src/checkout/worktree-errors.ts:32](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/checkout/worktree-errors.ts#L32)
 
 检出位打不开、改不了名的原因。
 

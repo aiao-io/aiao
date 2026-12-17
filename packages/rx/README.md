@@ -100,4 +100,4 @@ Use `@aiao/rx/testing` for test helpers. Run the core package tests with:
 pnpm nx test rx --run
 ```
 
-Read the [English entity model and adapter documentation](https://rx.aiao.io/en/docs/getting-started/) for the complete setup path. Chinese readers can use [README.zh-CN.md](https://github.com/aiao-io/rx/blob/main/packages/rx/README.zh-CN.md).
+Read the [English entity model and adapter documentation](https://rx.aiao.io/en/docs/getting-started/) for the complete setup path. Chinese readers can use [README.zh-CN.md](https://github.com/aiao-io/aiao/blob/main/packages/rx/README.zh-CN.md).

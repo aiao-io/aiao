@@ -4,7 +4,7 @@
 function checkMiniProgramRuntimeCapabilities(options): readonly MiniProgramRuntimeCapability[];
 ```
 
-Defined in: [rx-adapter-miniprogram/src/runtime-capabilities.ts:103](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/runtime-capabilities.ts#L103)
+Defined in: [rx-adapter-miniprogram/src/runtime-capabilities.ts:103](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-miniprogram/src/runtime-capabilities.ts#L103)
 
 检查小程序逻辑层运行完整 AiaoRx/wa-sqlite 所需的能力。
 

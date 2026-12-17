@@ -1,6 +1,6 @@
 # rx-plugin-history
 
-> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)
+> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)
 
 历史、撤销重做与分支。装上它，`rx.versionManager` 才存在。
 

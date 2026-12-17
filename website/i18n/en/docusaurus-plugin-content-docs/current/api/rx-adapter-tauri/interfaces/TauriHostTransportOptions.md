@@ -1,6 +1,6 @@
 # TauriHostTransportOptions
 
-Defined in: [rx-adapter-tauri/src/tauri-host-transport.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/tauri-host-transport.ts#L45)
+Defined in: [rx-adapter-tauri/src/tauri-host-transport.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/tauri-host-transport.ts#L45)
 
 [createTauriHostTransport](/api/rx-adapter-tauri/functions/createTauriHostTransport.md) 的依赖注入点。
 
@@ -12,7 +12,7 @@ Defined in: [rx-adapter-tauri/src/tauri-host-transport.ts:45](https://github.com
 readonly invoke: (command, args) => Promise<unknown>;
 ```
 
-Defined in: [rx-adapter-tauri/src/tauri-host-transport.ts:53](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/tauri-host-transport.ts#L53)
+Defined in: [rx-adapter-tauri/src/tauri-host-transport.ts:53](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/tauri-host-transport.ts#L53)
 
 Tauri 的命令调用函数，通常是 `@tauri-apps/api/core` 的 `invoke`。
 
@@ -37,7 +37,7 @@ Tauri 的命令调用函数，通常是 `@tauri-apps/api/core` 的 `invoke`。
 readonly listen: (event, handler, options?) => Promise<() => void>;
 ```
 
-Defined in: [rx-adapter-tauri/src/tauri-host-transport.ts:62](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/tauri-host-transport.ts#L62)
+Defined in: [rx-adapter-tauri/src/tauri-host-transport.ts:62](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/tauri-host-transport.ts#L62)
 
 Tauri 的事件订阅函数，通常是 `@tauri-apps/api/event` 的 `listen`。
 
@@ -64,7 +64,7 @@ Tauri 的事件订阅函数，通常是 `@tauri-apps/api/event` 的 `listen`。
 readonly onListenError?: (error) => void;
 ```
 
-Defined in: [rx-adapter-tauri/src/tauri-host-transport.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/tauri-host-transport.ts#L93)
+Defined in: [rx-adapter-tauri/src/tauri-host-transport.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/tauri-host-transport.ts#L93)
 
 变更事件通道出问题时的回调，覆盖注册失败与送达失败两种。
 
@@ -93,7 +93,7 @@ Defined in: [rx-adapter-tauri/src/tauri-host-transport.ts:93](https://github.com
 readonly target: string;
 ```
 
-Defined in: [rx-adapter-tauri/src/tauri-host-transport.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/tauri-host-transport.ts#L81)
+Defined in: [rx-adapter-tauri/src/tauri-host-transport.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-tauri/src/tauri-host-transport.ts#L81)
 
 本 WebView 所在窗口的 label，通常是 `getCurrentWebviewWindow().label`。
 

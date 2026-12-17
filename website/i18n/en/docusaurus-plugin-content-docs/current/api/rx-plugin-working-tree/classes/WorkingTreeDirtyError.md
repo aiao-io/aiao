@@ -1,6 +1,6 @@
 # WorkingTreeDirtyError
 
-Defined in: [rx-plugin-working-tree/src/working-tree/switch-branch-options.ts:43](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/switch-branch-options.ts#L43)
+Defined in: [rx-plugin-working-tree/src/working-tree/switch-branch-options.ts:43](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/switch-branch-options.ts#L43)
 
 工作树非空导致切换被拒（FR-017）。
 
@@ -21,7 +21,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/switch-branch-options.ts:43
 new WorkingTreeDirtyError(branchId, entryCount): WorkingTreeDirtyError;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/switch-branch-options.ts:57](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/switch-branch-options.ts#L57)
+Defined in: [rx-plugin-working-tree/src/working-tree/switch-branch-options.ts:57](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/switch-branch-options.ts#L57)
 
 #### Parameters
 
@@ -46,7 +46,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/switch-branch-options.ts:57
 readonly branchId: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/switch-branch-options.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/switch-branch-options.ts#L48)
+Defined in: [rx-plugin-working-tree/src/working-tree/switch-branch-options.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/switch-branch-options.ts#L48)
 
 被拒时所在的分支
 
@@ -72,7 +72,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: "working_tree_dirty" = 'working_tree_dirty';
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/switch-branch-options.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/switch-branch-options.ts#L45)
+Defined in: [rx-plugin-working-tree/src/working-tree/switch-branch-options.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/switch-branch-options.ts#L45)
 
 稳定错误码
 
@@ -84,7 +84,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/switch-branch-options.ts:45
 readonly entryCount: number;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/switch-branch-options.ts:51](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/switch-branch-options.ts#L51)
+Defined in: [rx-plugin-working-tree/src/working-tree/switch-branch-options.ts:51](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/switch-branch-options.ts#L51)
 
 该分支上未提交的条目数
 

@@ -1,6 +1,6 @@
 # SupabaseEntityHistoryItem
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L23)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:23](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L23)
 
 一条远端变更历史：`rx_entity_history()` 返回的一行（US-229）
 
@@ -17,7 +17,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:23](https://github.co
 actor: string | null;
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:58](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L58)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:58](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L58)
 
 操作者 `auth.uid()`；`service_role` 或没有会话的写入为 `null`
 
@@ -29,7 +29,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:58](https://github.co
 afterData: (Record<string, unknown>) | null;
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L55)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:55](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L55)
 
 写入之后的整行；删除为 `null`
 
@@ -41,7 +41,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:55](https://github.co
 beforeData: (Record<string, unknown>) | null;
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L52)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L52)
 
 写入之前的整行；新增，或调用者不能编辑改动前的行时为 `null`
 
@@ -53,7 +53,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:52](https://github.co
 branchId: string;
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L73)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:73](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L73)
 
 写入所在的分支，业务写只发生在 `main`
 
@@ -65,7 +65,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:73](https://github.co
 bucket: string | null;
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L40)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L40)
 
 写入时这一行所在的分区；未分区实体为 `null`
 
@@ -77,7 +77,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:40](https://github.co
 changeId: number | null;
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L28)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:28](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L28)
 
 同一次写入在同步日志 `rx_change` 里的 id
 
@@ -89,7 +89,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:28](https://github.co
 clientId: string | null;
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:67](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L67)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:67](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L67)
 
 推送方的客户端 id；直写与级联为 `null`
 
@@ -101,7 +101,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:67](https://github.co
 createdAt: Date;
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L76)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L76)
 
 写入时刻
 
@@ -113,7 +113,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:76](https://github.co
 entity: string;
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L34)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L34)
 
 实体名
 
@@ -125,7 +125,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:34](https://github.co
 entityId: string;
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L37)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L37)
 
 行 id 的文本形式
 
@@ -137,7 +137,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:37](https://github.co
 id: number;
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L25)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:25](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L25)
 
 历史记录 id，按写入顺序递增；翻页时作为 [SupabaseEntityHistoryOptions.afterId](/api/rx-adapter-supabase/interfaces/SupabaseEntityHistoryOptions.md#afterid) 传回
 
@@ -149,7 +149,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:25](https://github.co
 inversePatch: (Record<string, unknown>) | null;
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:49](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L49)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:49](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L49)
 
 撤回这次写入要改回什么；调用者不能编辑改动前的行时为 `null`
 
@@ -161,7 +161,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:49](https://github.co
 localId: number | null;
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:70](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L70)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:70](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L70)
 
 推送方本地的 change id；直写与级联为 `null`
 
@@ -173,7 +173,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:70](https://github.co
 namespace: string;
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L31)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L31)
 
 实体命名空间，即业务表所在 schema
 
@@ -185,7 +185,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:31](https://github.co
 patch: (Record<string, unknown>) | null;
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L46)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L46)
 
 这次写入改了什么
 
@@ -197,7 +197,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:46](https://github.co
 role: string | null;
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L61)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L61)
 
 写入时 JWT 里的角色
 
@@ -209,7 +209,7 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:61](https://github.co
 source: 'push' | 'trigger' | 'cascade';
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L64)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:64](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L64)
 
 写入路径：直写业务表（同步触发器）、经 `rx_mutations` 推送、推送里父行删除带走的子行
 
@@ -221,6 +221,6 @@ Defined in: [rx-adapter-supabase/src/supabase.interface.ts:64](https://github.co
 type: 'INSERT' | 'UPDATE' | 'DELETE';
 ```
 
-Defined in: [rx-adapter-supabase/src/supabase.interface.ts:43](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L43)
+Defined in: [rx-adapter-supabase/src/supabase.interface.ts:43](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/supabase.interface.ts#L43)
 
 写入的种类

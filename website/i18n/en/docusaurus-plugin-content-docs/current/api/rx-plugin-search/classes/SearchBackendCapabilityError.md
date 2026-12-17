@@ -1,6 +1,6 @@
 # SearchBackendCapabilityError
 
-Defined in: [rx-plugin-search/src/types.ts:224](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L224)
+Defined in: [rx-plugin-search/src/types.ts:224](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L224)
 
 adapter 名解析出的后端正确，但**活连接**缺少该后端必需的存储能力。
 
@@ -25,7 +25,7 @@ new SearchBackendCapabilityError(
 ): SearchBackendCapabilityError;
 ```
 
-Defined in: [rx-plugin-search/src/types.ts:225](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L225)
+Defined in: [rx-plugin-search/src/types.ts:225](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L225)
 
 #### Parameters
 
@@ -52,7 +52,7 @@ Defined in: [rx-plugin-search/src/types.ts:225](https://github.com/aiao-io/rx/bl
 readonly adapter: string;
 ```
 
-Defined in: [rx-plugin-search/src/types.ts:227](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L227)
+Defined in: [rx-plugin-search/src/types.ts:227](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L227)
 
 实际探测到的 adapter 名
 
@@ -64,7 +64,7 @@ Defined in: [rx-plugin-search/src/types.ts:227](https://github.com/aiao-io/rx/bl
 readonly backend: string;
 ```
 
-Defined in: [rx-plugin-search/src/types.ts:229](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L229)
+Defined in: [rx-plugin-search/src/types.ts:229](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L229)
 
 解析到的后端标识（`fts5` / `pg-tsvector`）
 
@@ -76,7 +76,7 @@ Defined in: [rx-plugin-search/src/types.ts:229](https://github.com/aiao-io/rx/bl
 readonly cause?: unknown;
 ```
 
-Defined in: [rx-plugin-search/src/types.ts:233](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L233)
+Defined in: [rx-plugin-search/src/types.ts:233](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L233)
 
 探针失败时的原始异常
 
@@ -120,7 +120,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly reason: string;
 ```
 
-Defined in: [rx-plugin-search/src/types.ts:231](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L231)
+Defined in: [rx-plugin-search/src/types.ts:231](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L231)
 
 缺失了什么能力
 

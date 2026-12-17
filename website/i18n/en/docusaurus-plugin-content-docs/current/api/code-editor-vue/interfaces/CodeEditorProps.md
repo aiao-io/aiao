@@ -1,6 +1,6 @@
 # CodeEditorProps
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L13)
+Defined in: [code-editor-vue/src/code-editor.types.ts:13](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L13)
 
 Vue CodeEditor 的公开属性。
 
@@ -17,7 +17,7 @@ Vue CodeEditor 的公开属性。
 readonly autoFocus?: boolean;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L21)
+Defined in: [code-editor-vue/src/code-editor.types.ts:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L21)
 
 挂载后立即聚焦编辑器。
 
@@ -40,7 +40,7 @@ false;
 readonly describedBy?: string;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:28](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L28)
+Defined in: [code-editor-vue/src/code-editor.types.ts:28](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L28)
 
 补充说明元素的 id，写成内部 textbox 的 `aria-describedby`。
 
@@ -57,7 +57,7 @@ Defined in: [code-editor-vue/src/code-editor.types.ts:28](https://github.com/aia
 readonly disabled?: boolean;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L36)
+Defined in: [code-editor-vue/src/code-editor.types.ts:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L36)
 
 禁用：只读且不可编辑，并向辅助技术报告 `aria-disabled`。
 
@@ -80,7 +80,7 @@ false;
 readonly highlightWhitespace?: boolean;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L42)
+Defined in: [code-editor-vue/src/code-editor.types.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L42)
 
 显示空白字符。
 
@@ -98,7 +98,7 @@ false;
 readonly indentUnit?: string;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L48)
+Defined in: [code-editor-vue/src/code-editor.types.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L48)
 
 一级缩进使用的字符串。
 
@@ -116,7 +116,7 @@ Defined in: [code-editor-vue/src/code-editor.types.ts:48](https://github.com/aia
 readonly indentWithTab?: boolean;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:56](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L56)
+Defined in: [code-editor-vue/src/code-editor.types.ts:56](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L56)
 
 允许 Tab 键缩进。
 
@@ -139,7 +139,7 @@ false;
 readonly label?: string;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:79](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L79)
+Defined in: [code-editor-vue/src/code-editor.types.ts:79](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L79)
 
 可访问名称，写成内部 textbox 的 `aria-label`。
 
@@ -155,7 +155,7 @@ Defined in: [code-editor-vue/src/code-editor.types.ts:79](https://github.com/aia
 readonly labelledBy?: string;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:85](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L85)
+Defined in: [code-editor-vue/src/code-editor.types.ts:85](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L85)
 
 承担标签的元素 id，写成内部 textbox 的 `aria-labelledby`。
 
@@ -171,7 +171,7 @@ Defined in: [code-editor-vue/src/code-editor.types.ts:85](https://github.com/aia
 readonly language?: string;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:64](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L64)
+Defined in: [code-editor-vue/src/code-editor.types.ts:64](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L64)
 
 语法高亮语言名或别名；`''` 与 `'plaintext'` 表示不高亮。
 
@@ -194,7 +194,7 @@ Defined in: [code-editor-vue/src/code-editor.types.ts:64](https://github.com/aia
 readonly languages?: readonly CodeEditorLanguageDescription[];
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L73)
+Defined in: [code-editor-vue/src/code-editor.types.ts:73](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L73)
 
 候选语言列表；空列表表示不高亮。
 
@@ -218,7 +218,7 @@ SUPPORT_LANGUAGES;
 readonly lineWrapping?: boolean;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:91](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L91)
+Defined in: [code-editor-vue/src/code-editor.types.ts:91](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L91)
 
 自动换行。
 
@@ -236,7 +236,7 @@ false;
 readonly placeholder?: string;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L97)
+Defined in: [code-editor-vue/src/code-editor.types.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L97)
 
 空文档时显示的占位文本。
 
@@ -254,7 +254,7 @@ Defined in: [code-editor-vue/src/code-editor.types.ts:97](https://github.com/aia
 readonly readonly?: boolean;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:105](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L105)
+Defined in: [code-editor-vue/src/code-editor.types.ts:105](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L105)
 
 只读：仍可聚焦、可选择、可复制，但不能改。
 
@@ -277,7 +277,7 @@ false;
 readonly root?: Document | ShadowRoot;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:112](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L112)
+Defined in: [code-editor-vue/src/code-editor.types.ts:112](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L112)
 
 CodeMirror 挂载的 DOM 根，用于 Shadow DOM 场景。
 
@@ -294,7 +294,7 @@ CodeMirror 挂载的 DOM 根，用于 Shadow DOM 场景。
 readonly setup?: CodeEditorSetup;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:118](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L118)
+Defined in: [code-editor-vue/src/code-editor.types.ts:118](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L118)
 
 CodeMirror 预设扩展集；`null` 表示不加载任何预设。
 
@@ -312,7 +312,7 @@ CodeMirror 预设扩展集；`null` 表示不加载任何预设。
 readonly theme?: CodeEditorTheme;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:124](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L124)
+Defined in: [code-editor-vue/src/code-editor.types.ts:124](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L124)
 
 主题。
 
@@ -330,7 +330,7 @@ Defined in: [code-editor-vue/src/code-editor.types.ts:124](https://github.com/ai
 readonly value?: string;
 ```
 
-Defined in: [code-editor-vue/src/code-editor.types.ts:133](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L133)
+Defined in: [code-editor-vue/src/code-editor.types.ts:133](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/code-editor-vue/src/code-editor.types.ts#L133)
 
 文档内容，配合 `v-model:value` 使用。
 

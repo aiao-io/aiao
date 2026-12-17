@@ -4,7 +4,7 @@
 const REMOTE_CHANGES_PENDING_EVENT: 'REMOTE_CHANGES_PENDING';
 ```
 
-Defined in: [rx/src/rx-events.ts:124](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L124)
+Defined in: [rx/src/rx-events.ts:124](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L124)
 
 远端有变更待拉取
 

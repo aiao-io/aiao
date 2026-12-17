@@ -1,6 +1,6 @@
 # RemoteAiaoRxChangeRepository
 
-Defined in: [rx/src/system/types.remote.ts:68](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.remote.ts#L68)
+Defined in: [rx/src/system/types.remote.ts:68](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.remote.ts#L68)
 
 AiaoRxChange 远程仓库接口
 
@@ -17,7 +17,7 @@ AiaoRxChange 远程仓库接口
 readonly name: string;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:271](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L271)
+Defined in: [rx/src/rx-adapter.ts:271](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L271)
 
 适配器名，与 `AiaoRx.adapter()` 登记时用的键同值；错误消息与 `getAdapter()` 都按它认人
 
@@ -33,7 +33,7 @@ Defined in: [rx/src/rx-adapter.ts:271](https://github.com/aiao-io/rx/blob/da799d
 protected readonly repository_cache: Map<EntityType, RepositoryInstance<EntityType>>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:381](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L381)
+Defined in: [rx/src/rx-adapter.ts:381](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L381)
 
 #### Inherited from
 
@@ -47,7 +47,7 @@ Defined in: [rx/src/rx-adapter.ts:381](https://github.com/aiao-io/rx/blob/da799d
 protected readonly repository_map: Map<string, AdapterRepositoryConstructor<RemoteAiaoRxChangeRepository, RepositoryInstance<EntityType>>>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:380](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L380)
+Defined in: [rx/src/rx-adapter.ts:380](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L380)
 
 #### Inherited from
 
@@ -61,7 +61,7 @@ Defined in: [rx/src/rx-adapter.ts:380](https://github.com/aiao-io/rx/blob/da799d
 readonly rx: AiaoRx;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:383](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L383)
+Defined in: [rx/src/rx-adapter.ts:383](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L383)
 
 #### Inherited from
 
@@ -75,7 +75,7 @@ Defined in: [rx/src/rx-adapter.ts:383](https://github.com/aiao-io/rx/blob/da799d
 readonly supportsDeferredForeignKeys: boolean = false;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1004](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1004)
+Defined in: [rx/src/rx-adapter.ts:1004](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1004)
 
 能否在同一个请求里先把外键写空、再补写（[RemoteMergeOptions.deferredForeignKeys](/api/rx/interfaces/RemoteMergeOptions.md#deferredforeignkeys)，US-038）
 
@@ -97,7 +97,7 @@ Defined in: [rx/src/rx-adapter.ts:1004](https://github.com/aiao-io/rx/blob/da799
 abstract backendId(): Promise<string>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1019](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1019)
+Defined in: [rx/src/rx-adapter.ts:1019](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1019)
 
 远端身份：远端库建立时生成、重建后改变的标识
 
@@ -128,7 +128,7 @@ Defined in: [rx/src/rx-adapter.ts:1019](https://github.com/aiao-io/rx/blob/da799
 branchExists ? branchId : Promise<boolean>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1207](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1207)
+Defined in: [rx/src/rx-adapter.ts:1207](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1207)
 
 #### Parameters
 
@@ -152,7 +152,7 @@ Defined in: [rx/src/rx-adapter.ts:1207](https://github.com/aiao-io/rx/blob/da799
 callerGrants?(): Promise<readonly AiaoRxGrant[]>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1056](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1056)
+Defined in: [rx/src/rx-adapter.ts:1056](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1056)
 
 当前调用者在各作用域上的成员权限（US-029），可选能力
 
@@ -184,7 +184,7 @@ Defined in: [rx/src/rx-adapter.ts:1056](https://github.com/aiao-io/rx/blob/da799
 callerIdentity(): Promise<AiaoRxIdentity>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1035](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1035)
+Defined in: [rx/src/rx-adapter.ts:1035](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1035)
 
 当前调用者的身份：这个适配器此刻是以谁的名义和远端说话
 
@@ -219,7 +219,7 @@ Defined in: [rx/src/rx-adapter.ts:1035](https://github.com/aiao-io/rx/blob/da799
 connect(): Promise<IAiaoRxAdapter>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:282](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L282)
+Defined in: [rx/src/rx-adapter.ts:282](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L282)
 
 建立连接并把系统表补到当前水位。
 
@@ -246,7 +246,7 @@ Defined in: [rx/src/rx-adapter.ts:282](https://github.com/aiao-io/rx/blob/da799d
 count(options): Promise<number>;
 ```
 
-Defined in: [rx/src/system/types.remote.ts:83](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.remote.ts#L83)
+Defined in: [rx/src/system/types.remote.ts:83](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.remote.ts#L83)
 
 count 查询
 
@@ -270,7 +270,7 @@ count 查询
 create(entity): Promise<AiaoRxChange>;
 ```
 
-Defined in: [rx/src/system/types.remote.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.remote.ts#L90)
+Defined in: [rx/src/system/types.remote.ts:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.remote.ts#L90)
 
 创建实体
 
@@ -294,7 +294,7 @@ Defined in: [rx/src/system/types.remote.ts:90](https://github.com/aiao-io/rx/blo
 disconnect(): Promise<void>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:291](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L291)
+Defined in: [rx/src/rx-adapter.ts:291](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L291)
 
 断开连接并释放底层句柄。
 
@@ -319,7 +319,7 @@ Defined in: [rx/src/rx-adapter.ts:291](https://github.com/aiao-io/rx/blob/da799d
 abstract fetchMetadata(entityName, query): Observable<QueryCacheEntityMetadata[]>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1180](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1180)
+Defined in: [rx/src/rx-adapter.ts:1180](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1180)
 
 获取实体元数据，用于新鲜度比较（QueryCache 专用）
 
@@ -384,7 +384,7 @@ adapter.fetchMetadata('Product', { where: { status: 'active' } }).subscribe(meta
 find(options): Promise<AiaoRxChange[]>;
 ```
 
-Defined in: [rx/src/system/types.remote.ts:74](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.remote.ts#L74)
+Defined in: [rx/src/system/types.remote.ts:74](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.remote.ts#L74)
 
 find 查询
 
@@ -408,7 +408,7 @@ find 查询
 abstract findByIds<T>(entityName, ids): Observable<T[]>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1203](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1203)
+Defined in: [rx/src/rx-adapter.ts:1203](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1203)
 
 按 ID 列表批量获取完整数据（QueryCache 专用）
 
@@ -465,7 +465,7 @@ abstract getChangeCount(
 }>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1091](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1091)
+Defined in: [rx/src/rx-adapter.ts:1091](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1091)
 
 获取远程变更数量（轻量级，不下载数据）
 
@@ -501,7 +501,7 @@ Defined in: [rx/src/rx-adapter.ts:1091](https://github.com/aiao-io/rx/blob/da799
 abstract getRepository<T, RT>(EntityType): RT;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:385](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L385)
+Defined in: [rx/src/rx-adapter.ts:385](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L385)
 
 取该实体在**本适配器**上的仓储实例。
 
@@ -539,7 +539,7 @@ Defined in: [rx/src/rx-adapter.ts:385](https://github.com/aiao-io/rx/blob/da799d
 isTableExisted(EntityType): Promise<boolean>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:335](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L335)
+Defined in: [rx/src/rx-adapter.ts:335](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L335)
 
 该实体对应的表在库里是否已存在。
 
@@ -574,7 +574,7 @@ abstract mergeChanges(
 ): Promise<RemoteMergeResult>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1119](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1119)
+Defined in: [rx/src/rx-adapter.ts:1119](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1119)
 
 应用压缩后的变更到远程实体表
 
@@ -617,7 +617,7 @@ Defined in: [rx/src/rx-adapter.ts:1119](https://github.com/aiao-io/rx/blob/da799
 mutations<T>(options): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:327](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L327)
+Defined in: [rx/src/rx-adapter.ts:327](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L327)
 
 批量修改实体（创建/更新/删除）
 
@@ -649,7 +649,7 @@ Defined in: [rx/src/rx-adapter.ts:327](https://github.com/aiao-io/rx/blob/da799d
 pullBranches?(): Promise<RemoteBranchInfo[]>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1209](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1209)
+Defined in: [rx/src/rx-adapter.ts:1209](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1209)
 
 #### Returns
 
@@ -673,7 +673,7 @@ abstract pullChanges(
 ): Promise<RemoteChange[]>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1072](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1072)
+Defined in: [rx/src/rx-adapter.ts:1072](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1072)
 
 从远程拉取变更记录
 
@@ -714,7 +714,7 @@ pullChangesBatch?(
 ): Promise<RemoteChange[]>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1137](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1137)
+Defined in: [rx/src/rx-adapter.ts:1137](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1137)
 
 批量拉取多个实体的变更记录（单次 HTTP 请求）
 
@@ -752,7 +752,7 @@ pushBranches ? branches : (
 );
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1205](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1205)
+Defined in: [rx/src/rx-adapter.ts:1205](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1205)
 
 #### Parameters
 
@@ -779,7 +779,7 @@ Defined in: [rx/src/rx-adapter.ts:1205](https://github.com/aiao-io/rx/blob/da799
 rawQuery?(sql, params?): Promise<RawQueryResult>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:349](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L349)
+Defined in: [rx/src/rx-adapter.ts:349](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L349)
 
 执行原始 SQL 查询（条件 UPDATE 等绕过 ORM 的场景）
 
@@ -816,7 +816,7 @@ Defined in: [rx/src/rx-adapter.ts:349](https://github.com/aiao-io/rx/blob/da799d
 remove(entity): Promise<AiaoRxChange>;
 ```
 
-Defined in: [rx/src/system/types.remote.ts:108](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.remote.ts#L108)
+Defined in: [rx/src/system/types.remote.ts:108](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.remote.ts#L108)
 
 删除实体
 
@@ -840,7 +840,7 @@ Defined in: [rx/src/system/types.remote.ts:108](https://github.com/aiao-io/rx/bl
 removeMany<T>(entities): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:322](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L322)
+Defined in: [rx/src/rx-adapter.ts:322](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L322)
 
 批量删除实体。
 
@@ -874,7 +874,7 @@ Defined in: [rx/src/rx-adapter.ts:322](https://github.com/aiao-io/rx/blob/da799d
 protected repository<RT>(repositoryName, RepositoryClass): void;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:387](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L387)
+Defined in: [rx/src/rx-adapter.ts:387](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L387)
 
 #### Type Parameters
 
@@ -905,7 +905,7 @@ Defined in: [rx/src/rx-adapter.ts:387](https://github.com/aiao-io/rx/blob/da799d
 saveMany<T>(entities): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:315](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L315)
+Defined in: [rx/src/rx-adapter.ts:315](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L315)
 
 批量写入实体（不存在则插入，存在则更新）。
 
@@ -939,7 +939,7 @@ Defined in: [rx/src/rx-adapter.ts:315](https://github.com/aiao-io/rx/blob/da799d
 update(entity, patch): Promise<AiaoRxChange>;
 ```
 
-Defined in: [rx/src/system/types.remote.ts:98](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.remote.ts#L98)
+Defined in: [rx/src/system/types.remote.ts:98](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/types.remote.ts#L98)
 
 更新实体
 
@@ -964,7 +964,7 @@ Defined in: [rx/src/system/types.remote.ts:98](https://github.com/aiao-io/rx/blo
 version(): Promise<string>;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:299](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L299)
+Defined in: [rx/src/rx-adapter.ts:299](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L299)
 
 底层数据库引擎的版本号（如 SQLite 的 `3.45.0`），用于诊断与能力判断。
 

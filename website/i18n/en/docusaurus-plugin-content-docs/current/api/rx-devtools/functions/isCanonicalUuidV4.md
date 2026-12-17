@@ -4,7 +4,7 @@
 function isCanonicalUuidV4(value): value is string;
 ```
 
-Defined in: [rx-devtools/src/v2/ids.ts:60](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/ids.ts#L60)
+Defined in: [rx-devtools/src/v2/ids.ts:60](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/v2/ids.ts#L60)
 
 判断值是否为 canonical（小写、带连字符）UUID v4。
 

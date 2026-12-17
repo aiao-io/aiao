@@ -1,6 +1,6 @@
 # AiaoRxError
 
-Defined in: [rx/src/AiaoRxError.ts:1](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L1)
+Defined in: [rx/src/AiaoRxError.ts:1](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L1)
 
 ## Extends
 
@@ -61,7 +61,7 @@ Defined in: [rx/src/AiaoRxError.ts:1](https://github.com/aiao-io/rx/blob/da799da
 new AiaoRxError(message, options?): AiaoRxError;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:2](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L2)
+Defined in: [rx/src/AiaoRxError.ts:2](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L2)
 
 #### Parameters
 

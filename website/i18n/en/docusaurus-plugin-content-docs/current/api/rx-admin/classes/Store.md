@@ -4,7 +4,7 @@ sidebar_label: 'Store⟨T⟩'
 
 # Store`<T>`
 
-Defined in: [rx-admin/src/store.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/store.ts#L24)
+Defined in: [rx-admin/src/store.ts:24](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/store.ts#L24)
 
 可写的响应式存储，按引用去重。
 
@@ -26,7 +26,7 @@ Defined in: [rx-admin/src/store.ts:24](https://github.com/aiao-io/rx/blob/da799d
 new Store<T>(initial): Store<T>;
 ```
 
-Defined in: [rx-admin/src/store.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/store.ts#L38)
+Defined in: [rx-admin/src/store.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/store.ts#L38)
 
 创建存储。
 
@@ -48,7 +48,7 @@ Defined in: [rx-admin/src/store.ts:38](https://github.com/aiao-io/rx/blob/da799d
 readonly changes$: Observable<T>;
 ```
 
-Defined in: [rx-admin/src/store.ts:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/store.ts#L27)
+Defined in: [rx-admin/src/store.ts:27](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/store.ts#L27)
 
 回放当前值并推送后续变更。
 
@@ -66,7 +66,7 @@ Defined in: [rx-admin/src/store.ts:27](https://github.com/aiao-io/rx/blob/da799d
 get value(): T;
 ```
 
-Defined in: [rx-admin/src/store.ts:30](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/store.ts#L30)
+Defined in: [rx-admin/src/store.ts:30](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/store.ts#L30)
 
 当前值的同步快照。
 
@@ -88,7 +88,7 @@ Defined in: [rx-admin/src/store.ts:30](https://github.com/aiao-io/rx/blob/da799d
 set(next): void;
 ```
 
-Defined in: [rx-admin/src/store.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/store.ts#L47)
+Defined in: [rx-admin/src/store.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/store.ts#L47)
 
 写入新值；与当前值同引用时不通知。
 
@@ -110,7 +110,7 @@ Defined in: [rx-admin/src/store.ts:47](https://github.com/aiao-io/rx/blob/da799d
 subscribe(listener): () => void;
 ```
 
-Defined in: [rx-admin/src/store.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/store.ts#L65)
+Defined in: [rx-admin/src/store.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/store.ts#L65)
 
 订阅后续变更。
 
@@ -138,7 +138,7 @@ Defined in: [rx-admin/src/store.ts:65](https://github.com/aiao-io/rx/blob/da799d
 update(project): void;
 ```
 
-Defined in: [rx-admin/src/store.ts:56](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/store.ts#L56)
+Defined in: [rx-admin/src/store.ts:56](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/store.ts#L56)
 
 以当前值计算下一个值。
 

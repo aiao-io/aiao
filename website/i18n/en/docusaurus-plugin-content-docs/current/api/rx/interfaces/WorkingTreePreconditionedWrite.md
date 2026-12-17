@@ -1,6 +1,6 @@
 # WorkingTreePreconditionedWrite
 
-Defined in: [rx/src/capture/write-preconditions.ts:67](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/write-preconditions.ts#L67)
+Defined in: [rx/src/capture/write-preconditions.ts:67](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/write-preconditions.ts#L67)
 
 交给能力插件核对的一条写
 
@@ -17,7 +17,7 @@ Defined in: [rx/src/capture/write-preconditions.ts:67](https://github.com/aiao-i
 readonly baseline: Readonly<Record<string, unknown>> | undefined;
 ```
 
-Defined in: [rx/src/capture/write-preconditions.ts:84](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/write-preconditions.ts#L84)
+Defined in: [rx/src/capture/write-preconditions.ts:84](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/write-preconditions.ts#L84)
 
 调用方给这一条的基线；没给为 `undefined`
 
@@ -29,7 +29,7 @@ Defined in: [rx/src/capture/write-preconditions.ts:84](https://github.com/aiao-i
 readonly entity: object;
 ```
 
-Defined in: [rx/src/capture/write-preconditions.ts:75](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/write-preconditions.ts#L75)
+Defined in: [rx/src/capture/write-preconditions.ts:75](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/write-preconditions.ts#L75)
 
 被写的实体实例
 
@@ -41,7 +41,7 @@ Defined in: [rx/src/capture/write-preconditions.ts:75](https://github.com/aiao-i
 readonly EntityType: EntityType;
 ```
 
-Defined in: [rx/src/capture/write-preconditions.ts:72](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/write-preconditions.ts#L72)
+Defined in: [rx/src/capture/write-preconditions.ts:72](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/write-preconditions.ts#L72)
 
 实体类
 
@@ -53,7 +53,7 @@ Defined in: [rx/src/capture/write-preconditions.ts:72](https://github.com/aiao-i
 readonly id: AiaoRxEntityId;
 ```
 
-Defined in: [rx/src/capture/write-preconditions.ts:78](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/write-preconditions.ts#L78)
+Defined in: [rx/src/capture/write-preconditions.ts:78](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/write-preconditions.ts#L78)
 
 实体主键
 
@@ -65,7 +65,7 @@ Defined in: [rx/src/capture/write-preconditions.ts:78](https://github.com/aiao-i
 readonly operation: WorkingTreeWriteOperation;
 ```
 
-Defined in: [rx/src/capture/write-preconditions.ts:69](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/write-preconditions.ts#L69)
+Defined in: [rx/src/capture/write-preconditions.ts:69](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/write-preconditions.ts#L69)
 
 操作种类
 
@@ -77,6 +77,6 @@ Defined in: [rx/src/capture/write-preconditions.ts:69](https://github.com/aiao-i
 readonly values: Readonly<Record<string, unknown>>;
 ```
 
-Defined in: [rx/src/capture/write-preconditions.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/write-preconditions.ts#L81)
+Defined in: [rx/src/capture/write-preconditions.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/write-preconditions.ts#L81)
 
 这次要写下去的字段

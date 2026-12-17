@@ -4,7 +4,7 @@
 type CommitConflictKind = 'working_tree_revision' | 'head_revision' | 'activation_revision';
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/commit-conflict.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-conflict.ts#L40)
+Defined in: [rx-plugin-working-tree/src/working-tree/commit-conflict.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/commit-conflict.ts#L40)
 
 三次比较各自对应的冲突种类。
 

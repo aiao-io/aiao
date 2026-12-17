@@ -1,6 +1,6 @@
 # HttpRequestBuildError
 
-Defined in: [rx-adapter-http/src/errors.ts:270](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L270)
+Defined in: [rx-adapter-http/src/errors.ts:270](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L270)
 
 请求在**发出之前**就构造失败（US-212 AC#12 / #34）。
 
@@ -43,7 +43,7 @@ new HttpRequestBuildError(
 ): HttpRequestBuildError;
 ```
 
-Defined in: [rx-adapter-http/src/errors.ts:271](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L271)
+Defined in: [rx-adapter-http/src/errors.ts:271](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L271)
 
 #### Parameters
 
@@ -83,7 +83,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: string;
 ```
 
-Defined in: [rx-adapter-http/src/errors.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L29)
+Defined in: [rx-adapter-http/src/errors.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L29)
 
 #### Inherited from
 
@@ -125,7 +125,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly operation: string;
 ```
 
-Defined in: [rx-adapter-http/src/errors.ts:273](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L273)
+Defined in: [rx-adapter-http/src/errors.ts:273](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L273)
 
 ---
 
@@ -135,7 +135,7 @@ Defined in: [rx-adapter-http/src/errors.ts:273](https://github.com/aiao-io/rx/bl
 readonly reason: HttpRequestBuildFailure;
 ```
 
-Defined in: [rx-adapter-http/src/errors.ts:272](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L272)
+Defined in: [rx-adapter-http/src/errors.ts:272](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L272)
 
 ---
 

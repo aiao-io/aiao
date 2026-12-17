@@ -24,7 +24,7 @@ type WorktreeHeldBranchWhere =
     };
 ```
 
-Defined in: [rx/src/system/worktree-table-set.ts:72](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L72)
+Defined in: [rx/src/system/worktree-table-set.ts:72](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L72)
 
 [WorktreeTableSet.heldBranchWhere](/api/rx/classes/WorktreeTableSet.md#heldbranchwhere) 的形状：只有一条规则的条件组
 

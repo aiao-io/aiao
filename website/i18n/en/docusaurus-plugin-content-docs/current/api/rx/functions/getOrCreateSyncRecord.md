@@ -4,7 +4,7 @@
 function getOrCreateSyncRecord(repoSyncRepo, params, instantiate): Promise<AiaoRxSync>;
 ```
 
-Defined in: [rx/src/sync-contract/sync-record-utils.ts:124](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/sync-record-utils.ts#L124)
+Defined in: [rx/src/sync-contract/sync-record-utils.ts:124](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/sync-record-utils.ts#L124)
 
 取出（或首次创建）某个 repository/branch 的同步水位记录
 

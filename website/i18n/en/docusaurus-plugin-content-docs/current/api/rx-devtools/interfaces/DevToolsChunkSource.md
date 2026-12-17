@@ -1,6 +1,6 @@
 # DevToolsChunkSource
 
-Defined in: [rx-devtools/src/provider/types.ts:134](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L134)
+Defined in: [rx-devtools/src/provider/types.ts:134](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L134)
 
 分块传输的字节来源；[DevToolsChunkSink](/api/rx-devtools/interfaces/DevToolsChunkSink.md) 的反向。
 
@@ -22,7 +22,7 @@ main 整体缓存文件」这条约束一旦只靠纪律维持，就会在某次
 readonly totalBytes: number;
 ```
 
-Defined in: [rx-devtools/src/provider/types.ts:136](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L136)
+Defined in: [rx-devtools/src/provider/types.ts:136](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L136)
 
 总字节数；用于 `TRANSFER_START` 的 `totalBytes` 与限额预检。
 
@@ -34,7 +34,7 @@ Defined in: [rx-devtools/src/provider/types.ts:136](https://github.com/aiao-io/r
 close(): Promise<void>;
 ```
 
-Defined in: [rx-devtools/src/provider/types.ts:158](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L158)
+Defined in: [rx-devtools/src/provider/types.ts:158](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L158)
 
 释放这次读取占用的句柄。
 
@@ -58,7 +58,7 @@ Defined in: [rx-devtools/src/provider/types.ts:158](https://github.com/aiao-io/r
 read(offset, length): Promise<Uint8Array<ArrayBufferLike>>;
 ```
 
-Defined in: [rx-devtools/src/provider/types.ts:146](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L146)
+Defined in: [rx-devtools/src/provider/types.ts:146](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L146)
 
 读取 `[offset, offset + length)`。
 

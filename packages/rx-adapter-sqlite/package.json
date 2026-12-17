@@ -4,7 +4,7 @@
   "description": "Official SQLite WASM adapter for AiaoRX.",
   "homepage": "https://rx.aiao.io/docs/adapters/sqlite",
   "bugs": {
-    "url": "https://github.com/aiao-io/rx/issues"
+    "url": "https://github.com/aiao-io/aiao/issues"
   },
   "keywords": [
     "aiao",
@@ -17,7 +17,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aiao-io/rx.git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
     "directory": "packages/rx-adapter-sqlite"
   },
   "type": "module",

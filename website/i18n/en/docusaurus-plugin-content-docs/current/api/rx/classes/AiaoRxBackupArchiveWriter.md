@@ -1,6 +1,6 @@
 # AiaoRxBackupArchiveWriter
 
-Defined in: [rx/src/backup/backup-archive.ts:140](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-archive.ts#L140)
+Defined in: [rx/src/backup/backup-archive.ts:140](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-archive.ts#L140)
 
 流式归档写入器。
 
@@ -29,7 +29,7 @@ const trailer = await writer.finish();
 new AiaoRxBackupArchiveWriter(sink, signal?): AiaoRxBackupArchiveWriter;
 ```
 
-Defined in: [rx/src/backup/backup-archive.ts:150](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-archive.ts#L150)
+Defined in: [rx/src/backup/backup-archive.ts:150](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-archive.ts#L150)
 
 #### Parameters
 
@@ -50,7 +50,7 @@ Defined in: [rx/src/backup/backup-archive.ts:150](https://github.com/aiao-io/rx/
 beginEntry(header): Promise<void>;
 ```
 
-Defined in: [rx/src/backup/backup-archive.ts:175](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-archive.ts#L175)
+Defined in: [rx/src/backup/backup-archive.ts:175](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-archive.ts#L175)
 
 开始一个条目。上一个文件必须已写满声明的字节数。
 
@@ -72,7 +72,7 @@ Defined in: [rx/src/backup/backup-archive.ts:175](https://github.com/aiao-io/rx/
 finish(): Promise<AiaoRxBackupTrailer>;
 ```
 
-Defined in: [rx/src/backup/backup-archive.ts:214](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-archive.ts#L214)
+Defined in: [rx/src/backup/backup-archive.ts:214](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-archive.ts#L214)
 
 写结束标记。结束标记本身不进摘要。
 
@@ -90,7 +90,7 @@ Defined in: [rx/src/backup/backup-archive.ts:214](https://github.com/aiao-io/rx/
 writeData(bytes): Promise<void>;
 ```
 
-Defined in: [rx/src/backup/backup-archive.ts:197](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-archive.ts#L197)
+Defined in: [rx/src/backup/backup-archive.ts:197](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-archive.ts#L197)
 
 写当前文件的一段数据；超过 [RX\_BACKUP\_CHUNK\_SIZE](/api/rx/variables/RX_BACKUP_CHUNK_SIZE.md) 的输入会被切成多帧。
 输入缓冲区只读不改，返回后调用方可以复用。
@@ -113,7 +113,7 @@ Defined in: [rx/src/backup/backup-archive.ts:197](https://github.com/aiao-io/rx/
 writeManifest(manifest): Promise<void>;
 ```
 
-Defined in: [rx/src/backup/backup-archive.ts:160](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-archive.ts#L160)
+Defined in: [rx/src/backup/backup-archive.ts:160](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/backup/backup-archive.ts#L160)
 
 写魔数与 manifest。必须是第一次调用。
 

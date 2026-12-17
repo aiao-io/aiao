@@ -4,7 +4,7 @@
 function dateStringWithTimezone(date, time, offset): string;
 ```
 
-Defined in: [utils/src/date/dateStringWithTimezone.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/date/dateStringWithTimezone.ts#L26)
+Defined in: [utils/src/date/dateStringWithTimezone.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/date/dateStringWithTimezone.ts#L26)
 
 UTC 时间转换
 

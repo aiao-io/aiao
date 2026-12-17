@@ -8,7 +8,7 @@ sidebar_label: 'Plugin⟨Options⟩'
 type Plugin<Options> = (aiaoRx, options?) => IAiaoRxPlugin;
 ```
 
-Defined in: [rx/src/rx-plugin.ts:201](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L201)
+Defined in: [rx/src/rx-plugin.ts:201](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-plugin.ts#L201)
 
 AiaoRx 插件
 

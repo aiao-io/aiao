@@ -1,6 +1,6 @@
 # BranchNotMaterializedError
 
-Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:123](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts#L123)
+Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:123](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts#L123)
 
 物化依据不足，整次尝试以 `branch_not_materialized` 全量回滚（FR-044）。
 
@@ -36,7 +36,7 @@ new BranchNotMaterializedError(
 ): BranchNotMaterializedError;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:143](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts#L143)
+Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:143](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts#L143)
 
 #### Parameters
 
@@ -74,7 +74,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:1
 readonly attemptId: string | null;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:145](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts#L145)
+Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:145](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts#L145)
 
 本次尝试的 attempt id，可据此清理或续用；一次都还没开始时是 `null`
 
@@ -86,7 +86,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:1
 readonly branchId: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:144](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts#L144)
+Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:144](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts#L144)
 
 物化失败的目标分支 id
 
@@ -98,7 +98,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:1
 readonly cause?: unknown;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:148](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts#L148)
+Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:148](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts#L148)
 
 来源方抛出的原始错误；只有 `source_failed` 带它
 
@@ -114,7 +114,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:1
 readonly code: CommitErrorCode = CommitErrorCode.branch_not_materialized;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:125](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts#L125)
+Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:125](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts#L125)
 
 错误码，恒为 [CommitErrorCode.branch\_not\_materialized](/api/rx-plugin-working-tree/variables/CommitErrorCode.md#branch_not_materialized)
 
@@ -126,7 +126,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:1
 readonly detail: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:147](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts#L147)
+Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:147](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts#L147)
 
 人读的补充说明
 
@@ -166,7 +166,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly reason: BranchNotMaterializedReason;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:146](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts#L146)
+Defined in: [rx-plugin-working-tree/src/working-tree/branch-materialization.ts:146](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts#L146)
 
 成因
 

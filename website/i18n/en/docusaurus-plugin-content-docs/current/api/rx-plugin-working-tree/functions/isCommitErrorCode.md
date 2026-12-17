@@ -4,7 +4,7 @@
 function isCommitErrorCode(value): value is CommitErrorCode;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-error-codes.ts:211](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-error-codes.ts#L211)
+Defined in: [rx-plugin-working-tree/src/commit/commit-error-codes.ts:211](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-error-codes.ts#L211)
 
 判定一个值是否为已登记的提交错误码
 

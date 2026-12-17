@@ -4,7 +4,7 @@
 function buildResetFtsSql(plan): string;
 ```
 
-Defined in: [rx-plugin-search/src/core/fts5-runtime.ts:186](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/fts5-runtime.ts#L186)
+Defined in: [rx-plugin-search/src/core/fts5-runtime.ts:186](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/fts5-runtime.ts#L186)
 
 **`Internal`**
 

@@ -1,6 +1,6 @@
 # AiaoRxEventMap
 
-Defined in: [rx/src/rx-events.ts:682](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L682)
+Defined in: [rx/src/rx-events.ts:682](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L682)
 
 AiaoRx 完整事件映射接口
 
@@ -16,7 +16,7 @@ AiaoRx 完整事件映射接口
 CAPABILITY_ENABLED: CapabilityEnabledEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:701](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L701)
+Defined in: [rx/src/rx-events.ts:701](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L701)
 
 ---
 
@@ -26,7 +26,7 @@ Defined in: [rx/src/rx-events.ts:701](https://github.com/aiao-io/rx/blob/da799da
 CONFLICT_DETECTED: ConflictDetectedEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:695](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L695)
+Defined in: [rx/src/rx-events.ts:695](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L695)
 
 ---
 
@@ -36,7 +36,7 @@ Defined in: [rx/src/rx-events.ts:695](https://github.com/aiao-io/rx/blob/da799da
 CONFLICT_PENDING: ConflictPendingEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:696](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L696)
+Defined in: [rx/src/rx-events.ts:696](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L696)
 
 ---
 
@@ -46,7 +46,7 @@ Defined in: [rx/src/rx-events.ts:696](https://github.com/aiao-io/rx/blob/da799da
 ENTITY_LOCAL_CREATE: EntityLocalCreatedEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:673](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L673)
+Defined in: [rx/src/rx-events.ts:673](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L673)
 
 #### Inherited from
 
@@ -60,7 +60,7 @@ Defined in: [rx/src/rx-events.ts:673](https://github.com/aiao-io/rx/blob/da799da
 ENTITY_LOCAL_NEW: EntityLocalNewEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:672](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L672)
+Defined in: [rx/src/rx-events.ts:672](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L672)
 
 #### Inherited from
 
@@ -74,7 +74,7 @@ Defined in: [rx/src/rx-events.ts:672](https://github.com/aiao-io/rx/blob/da799da
 ENTITY_LOCAL_REMOVE: EntityLocalRemovedEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:675](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L675)
+Defined in: [rx/src/rx-events.ts:675](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L675)
 
 #### Inherited from
 
@@ -88,7 +88,7 @@ Defined in: [rx/src/rx-events.ts:675](https://github.com/aiao-io/rx/blob/da799da
 ENTITY_LOCAL_UPDATE: EntityLocalUpdatedEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:674](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L674)
+Defined in: [rx/src/rx-events.ts:674](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L674)
 
 #### Inherited from
 
@@ -102,7 +102,7 @@ Defined in: [rx/src/rx-events.ts:674](https://github.com/aiao-io/rx/blob/da799da
 ENTITY_REMOTE_CREATE: EntityRemoteCreatedEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:676](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L676)
+Defined in: [rx/src/rx-events.ts:676](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L676)
 
 #### Inherited from
 
@@ -116,7 +116,7 @@ Defined in: [rx/src/rx-events.ts:676](https://github.com/aiao-io/rx/blob/da799da
 ENTITY_REMOTE_REMOVE: EntityRemoteRemovedEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:678](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L678)
+Defined in: [rx/src/rx-events.ts:678](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L678)
 
 #### Inherited from
 
@@ -130,7 +130,7 @@ Defined in: [rx/src/rx-events.ts:678](https://github.com/aiao-io/rx/blob/da799da
 ENTITY_REMOTE_UPDATE: EntityRemoteUpdatedEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:677](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L677)
+Defined in: [rx/src/rx-events.ts:677](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L677)
 
 #### Inherited from
 
@@ -144,7 +144,7 @@ Defined in: [rx/src/rx-events.ts:677](https://github.com/aiao-io/rx/blob/da799da
 MERGE_BRANCH_BEGIN: MergeBranchBeginEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:689](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L689)
+Defined in: [rx/src/rx-events.ts:689](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L689)
 
 ---
 
@@ -154,7 +154,7 @@ Defined in: [rx/src/rx-events.ts:689](https://github.com/aiao-io/rx/blob/da799da
 MERGE_BRANCH_COMMIT: MergeBranchCommitEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:690](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L690)
+Defined in: [rx/src/rx-events.ts:690](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L690)
 
 ---
 
@@ -164,7 +164,7 @@ Defined in: [rx/src/rx-events.ts:690](https://github.com/aiao-io/rx/blob/da799da
 MERGE_BRANCH_FAILED: MergeBranchFailedEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:691](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L691)
+Defined in: [rx/src/rx-events.ts:691](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L691)
 
 ---
 
@@ -174,7 +174,7 @@ Defined in: [rx/src/rx-events.ts:691](https://github.com/aiao-io/rx/blob/da799da
 REMOTE_ENTITY_INVALIDATED: RemoteEntityInvalidatedEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:700](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L700)
+Defined in: [rx/src/rx-events.ts:700](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L700)
 
 ---
 
@@ -184,7 +184,7 @@ Defined in: [rx/src/rx-events.ts:700](https://github.com/aiao-io/rx/blob/da799da
 REPOSITORY_SYNC_BEGIN: RepositorySyncBeginEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:697](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L697)
+Defined in: [rx/src/rx-events.ts:697](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L697)
 
 ---
 
@@ -194,7 +194,7 @@ Defined in: [rx/src/rx-events.ts:697](https://github.com/aiao-io/rx/blob/da799da
 REPOSITORY_SYNC_COMPLETE: RepositorySyncCompleteEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:698](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L698)
+Defined in: [rx/src/rx-events.ts:698](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L698)
 
 ---
 
@@ -204,7 +204,7 @@ Defined in: [rx/src/rx-events.ts:698](https://github.com/aiao-io/rx/blob/da799da
 REPOSITORY_SYNC_ERROR: RepositorySyncErrorEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:699](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L699)
+Defined in: [rx/src/rx-events.ts:699](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L699)
 
 ---
 
@@ -214,7 +214,7 @@ Defined in: [rx/src/rx-events.ts:699](https://github.com/aiao-io/rx/blob/da799da
 SWITCH_BRANCH_BEGIN: SwitchBranchBeginEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:686](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L686)
+Defined in: [rx/src/rx-events.ts:686](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L686)
 
 ---
 
@@ -224,7 +224,7 @@ Defined in: [rx/src/rx-events.ts:686](https://github.com/aiao-io/rx/blob/da799da
 SWITCH_BRANCH_COMMIT: SwitchBranchCommitEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:687](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L687)
+Defined in: [rx/src/rx-events.ts:687](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L687)
 
 ---
 
@@ -234,7 +234,7 @@ Defined in: [rx/src/rx-events.ts:687](https://github.com/aiao-io/rx/blob/da799da
 SWITCH_BRANCH_ROLLBACK: SwitchBranchRollbackEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:688](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L688)
+Defined in: [rx/src/rx-events.ts:688](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L688)
 
 ---
 
@@ -244,7 +244,7 @@ Defined in: [rx/src/rx-events.ts:688](https://github.com/aiao-io/rx/blob/da799da
 SYNC_BEGIN: SyncBeginEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:692](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L692)
+Defined in: [rx/src/rx-events.ts:692](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L692)
 
 ---
 
@@ -254,7 +254,7 @@ Defined in: [rx/src/rx-events.ts:692](https://github.com/aiao-io/rx/blob/da799da
 SYNC_COMPLETE: SyncCompleteEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:693](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L693)
+Defined in: [rx/src/rx-events.ts:693](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L693)
 
 ---
 
@@ -264,7 +264,7 @@ Defined in: [rx/src/rx-events.ts:693](https://github.com/aiao-io/rx/blob/da799da
 SYNC_ERROR: SyncErrorEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:694](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L694)
+Defined in: [rx/src/rx-events.ts:694](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L694)
 
 ---
 
@@ -274,7 +274,7 @@ Defined in: [rx/src/rx-events.ts:694](https://github.com/aiao-io/rx/blob/da799da
 TRANSACTION_BEGIN: TransactionBeginEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:683](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L683)
+Defined in: [rx/src/rx-events.ts:683](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L683)
 
 ---
 
@@ -284,7 +284,7 @@ Defined in: [rx/src/rx-events.ts:683](https://github.com/aiao-io/rx/blob/da799da
 TRANSACTION_COMMIT: TransactionCommitEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:684](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L684)
+Defined in: [rx/src/rx-events.ts:684](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L684)
 
 ---
 
@@ -294,4 +294,4 @@ Defined in: [rx/src/rx-events.ts:684](https://github.com/aiao-io/rx/blob/da799da
 TRANSACTION_ROLLBACK: TransactionRollbackEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:685](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L685)
+Defined in: [rx/src/rx-events.ts:685](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L685)

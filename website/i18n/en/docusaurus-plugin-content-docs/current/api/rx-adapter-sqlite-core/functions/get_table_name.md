@@ -4,7 +4,7 @@
 function get_table_name(name, namespace): string;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/table-name-resolver.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/table-name-resolver.ts#L40)
+Defined in: [rx-adapter-sqlite-core/src/table-name-resolver.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/table-name-resolver.ts#L40)
 
 拼主表集的物理名：`<命名空间>$<逻辑名>`。
 

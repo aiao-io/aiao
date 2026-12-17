@@ -4,7 +4,7 @@
 function chunkByPgParamLimit<T>(rows, paramsPerRow): T[][];
 ```
 
-Defined in: [rx-adapter-pglite/src/pglite.utils.ts:213](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L213)
+Defined in: [rx-adapter-pglite/src/pglite.utils.ts:213](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L213)
 
 按参数数量上限把批量数据分片。
 

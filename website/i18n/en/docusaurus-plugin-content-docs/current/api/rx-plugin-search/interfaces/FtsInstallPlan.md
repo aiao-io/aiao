@@ -1,6 +1,6 @@
 # FtsInstallPlan
 
-Defined in: [rx-plugin-search/src/core/fts5-installer.ts:19](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/fts5-installer.ts#L19)
+Defined in: [rx-plugin-search/src/core/fts5-installer.ts:19](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/fts5-installer.ts#L19)
 
 单个 entity 的 FTS5 安装计划
 
@@ -12,7 +12,7 @@ Defined in: [rx-plugin-search/src/core/fts5-installer.ts:19](https://github.com/
 readonly fields: readonly FtsField[];
 ```
 
-Defined in: [rx-plugin-search/src/core/fts5-installer.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/fts5-installer.ts#L48)
+Defined in: [rx-plugin-search/src/core/fts5-installer.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/fts5-installer.ts#L48)
 
 已抽取的可搜索字段列表
 
@@ -24,7 +24,7 @@ Defined in: [rx-plugin-search/src/core/fts5-installer.ts:48](https://github.com/
 readonly primaryKey: string;
 ```
 
-Defined in: [rx-plugin-search/src/core/fts5-installer.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/fts5-installer.ts#L46)
+Defined in: [rx-plugin-search/src/core/fts5-installer.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/fts5-installer.ts#L46)
 
 原表主键列名（external-content 模式 `content_rowid`）
 
@@ -36,7 +36,7 @@ Defined in: [rx-plugin-search/src/core/fts5-installer.ts:46](https://github.com/
 readonly schema?: string;
 ```
 
-Defined in: [rx-plugin-search/src/core/fts5-installer.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/fts5-installer.ts#L44)
+Defined in: [rx-plugin-search/src/core/fts5-installer.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/fts5-installer.ts#L44)
 
 PostgreSQL 里这张表所在的 schema（未加引号）；省略时不限定，交给 `search_path`。
 
@@ -60,7 +60,7 @@ pg 后端此前照搬 `sqlTableName`，于是所有 DDL 与查询都指向一张
 readonly signature: string;
 ```
 
-Defined in: [rx-plugin-search/src/core/fts5-installer.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/fts5-installer.ts#L50)
+Defined in: [rx-plugin-search/src/core/fts5-installer.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/fts5-installer.ts#L50)
 
 schema 签名（用于运行时漂移检测）
 
@@ -72,7 +72,7 @@ schema 签名（用于运行时漂移检测）
 readonly sqlTableName?: string;
 ```
 
-Defined in: [rx-plugin-search/src/core/fts5-installer.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/fts5-installer.ts#L29)
+Defined in: [rx-plugin-search/src/core/fts5-installer.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/fts5-installer.ts#L29)
 
 SQLite 物理表名（含 namespace 前缀，如 `public$article`）。
 
@@ -89,6 +89,6 @@ extractFtsPlanFromMetadata 给的是主表集的；可写检出位的影子表�
 readonly tableName: string;
 ```
 
-Defined in: [rx-plugin-search/src/core/fts5-installer.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/fts5-installer.ts#L21)
+Defined in: [rx-plugin-search/src/core/fts5-installer.ts:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/core/fts5-installer.ts#L21)
 
 原表表名（FTS5 external-content 表 `_fts_<tableName>` 引用）

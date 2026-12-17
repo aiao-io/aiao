@@ -1,6 +1,6 @@
 # EntityRemoteUpdatedEvent
 
-Defined in: [rx/src/rx-events.ts:373](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L373)
+Defined in: [rx/src/rx-events.ts:373](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L373)
 
 远程实体更新事件
 
@@ -12,7 +12,7 @@ Defined in: [rx/src/rx-events.ts:373](https://github.com/aiao-io/rx/blob/da799da
 new EntityRemoteUpdatedEvent(entities): EntityRemoteUpdatedEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:375](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L375)
+Defined in: [rx/src/rx-events.ts:375](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L375)
 
 #### Parameters
 
@@ -32,7 +32,7 @@ Defined in: [rx/src/rx-events.ts:375](https://github.com/aiao-io/rx/blob/da799da
 readonly entities: AiaoRxEntityRemoteUpdatedEventData<EntityType>[];
 ```
 
-Defined in: [rx/src/rx-events.ts:375](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L375)
+Defined in: [rx/src/rx-events.ts:375](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L375)
 
 ---
 
@@ -42,4 +42,4 @@ Defined in: [rx/src/rx-events.ts:375](https://github.com/aiao-io/rx/blob/da799da
 type: 'ENTITY_REMOTE_UPDATE' = ENTITY_REMOTE_UPDATE_EVENT;
 ```
 
-Defined in: [rx/src/rx-events.ts:374](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L374)
+Defined in: [rx/src/rx-events.ts:374](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L374)

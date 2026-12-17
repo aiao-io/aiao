@@ -1,6 +1,6 @@
 # AiaoRxQueryCacheCapabilityError
 
-Defined in: [rx/src/AiaoRxError.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L73)
+Defined in: [rx/src/AiaoRxError.ts:73](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L73)
 
 QueryCache 必需能力缺失 —— 适配器没有提供 QueryCache 同步流程所需的 duck。
 
@@ -40,7 +40,7 @@ new AiaoRxQueryCacheCapabilityError(
 ): AiaoRxQueryCacheCapabilityError;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L76)
+Defined in: [rx/src/AiaoRxError.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L76)
 
 #### Parameters
 
@@ -80,7 +80,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: "RX_QUERY_CACHE_CAPABILITY_MISSING";
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:74](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L74)
+Defined in: [rx/src/AiaoRxError.ts:74](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L74)
 
 ---
 
@@ -90,7 +90,7 @@ Defined in: [rx/src/AiaoRxError.ts:74](https://github.com/aiao-io/rx/blob/da799d
 readonly entity: string;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:78](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L78)
+Defined in: [rx/src/AiaoRxError.ts:78](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L78)
 
 实体名（元数据里的 `name`）
 
@@ -116,7 +116,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly missing: readonly string[];
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:82](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L82)
+Defined in: [rx/src/AiaoRxError.ts:82](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L82)
 
 缺失的 duck 名，按声明顺序
 
@@ -142,7 +142,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly side: "local" | "remote";
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:80](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L80)
+Defined in: [rx/src/AiaoRxError.ts:80](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L80)
 
 缺能力的是哪一侧适配器
 

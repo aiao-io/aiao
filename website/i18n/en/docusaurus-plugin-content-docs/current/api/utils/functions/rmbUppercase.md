@@ -4,7 +4,7 @@
 function rmbUppercase(value): string;
 ```
 
-Defined in: [utils/src/string/rmb.ts:20](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/rmb.ts#L20)
+Defined in: [utils/src/string/rmb.ts:20](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/rmb.ts#L20)
 
 转换人民币大写
 

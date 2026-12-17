@@ -6,7 +6,7 @@ This is a **breaking change** affecting all code that catches network failures b
 
 ## Why it had to change
 
-Offline degradation is gated by core's [`isNetworkError`](https://github.com/aiao-io/rx/blob/main/packages/rx/src/repository/network-error.ts), and its **default verdict is "not a network error"**: anything it does not recognize is judged `false` and rethrown as-is.
+Offline degradation is gated by core's [`isNetworkError`](https://github.com/aiao-io/aiao/blob/main/packages/rx/src/repository/network-error.ts), and its **default verdict is "not a network error"**: anything it does not recognize is judged `false` and rethrown as-is.
 
 `SupabaseDataError` missed all five of its criteria — not a `NetworkOfflineError` instance, no numeric `status`, `code` is `'DATA_ERROR'`, `name` is not in `NETWORK_ERROR_NAMES`, and it is not a `TypeError`. So the promise "with QueryCache configured, reads hit the cache when offline" never held on supabase, **without an error or a warning** — it just looked like the query failed.
 

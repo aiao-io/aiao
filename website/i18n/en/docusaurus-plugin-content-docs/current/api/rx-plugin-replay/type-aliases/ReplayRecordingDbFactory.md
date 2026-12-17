@@ -4,7 +4,7 @@
 type ReplayRecordingDbFactory = (entities) => AiaoRx | Promise<AiaoRx>;
 ```
 
-Defined in: [rx-plugin-replay/src/options.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/options.ts#L29)
+Defined in: [rx-plugin-replay/src/options.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/options.ts#L29)
 
 录制库工厂：收到本插件的实体清单，返回一个**独立**的 `AiaoRx`（不要是被录的应用库）。
 

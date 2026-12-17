@@ -4,7 +4,7 @@ sidebar_label: 'UseQueryTableResult⟨T⟩'
 
 # UseQueryTableResult`<T>`
 
-Defined in: [rx-model-vue/src/headless.ts:180](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/headless.ts#L180)
+Defined in: [rx-model-vue/src/headless.ts:180](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/headless.ts#L180)
 
 UseQueryTableResult 的控制器与响应式快照。
 
@@ -22,7 +22,7 @@ UseQueryTableResult 的控制器与响应式快照。
 readonly controller: QueryTableController<T>;
 ```
 
-Defined in: [rx-model-vue/src/headless.ts:181](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/headless.ts#L181)
+Defined in: [rx-model-vue/src/headless.ts:181](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/headless.ts#L181)
 
 ---
 
@@ -32,4 +32,4 @@ Defined in: [rx-model-vue/src/headless.ts:181](https://github.com/aiao-io/rx/blo
 readonly snapshot: ShallowRef<QueryTableSnapshot<T>>;
 ```
 
-Defined in: [rx-model-vue/src/headless.ts:182](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/headless.ts#L182)
+Defined in: [rx-model-vue/src/headless.ts:182](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/headless.ts#L182)

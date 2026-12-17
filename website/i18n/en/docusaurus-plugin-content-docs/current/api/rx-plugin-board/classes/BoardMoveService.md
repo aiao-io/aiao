@@ -1,6 +1,6 @@
 # BoardMoveService
 
-Defined in: [rx-plugin-board/src/move-service.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/move-service.ts#L21)
+Defined in: [rx-plugin-board/src/move-service.ts:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/move-service.ts#L21)
 
 移动服务（US-535）：跨列移动 / 同列改序 / 拖列。
 
@@ -24,7 +24,7 @@ new BoardMoveService(
 ): BoardMoveService;
 ```
 
-Defined in: [rx-plugin-board/src/move-service.ts:22](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/move-service.ts#L22)
+Defined in: [rx-plugin-board/src/move-service.ts:22](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/move-service.ts#L22)
 
 #### Parameters
 
@@ -46,7 +46,7 @@ Defined in: [rx-plugin-board/src/move-service.ts:22](https://github.com/aiao-io/
 moveColumn(columnId, target): Promise<void>;
 ```
 
-Defined in: [rx-plugin-board/src/move-service.ts:54](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/move-service.ts#L54)
+Defined in: [rx-plugin-board/src/move-service.ts:54](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/move-service.ts#L54)
 
 拖列：板内列序重排（`boardId` 分组排序域）。
 
@@ -71,7 +71,7 @@ Defined in: [rx-plugin-board/src/move-service.ts:54](https://github.com/aiao-io/
 moveTask(taskId, target): Promise<void>;
 ```
 
-Defined in: [rx-plugin-board/src/move-service.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/move-service.ts#L29)
+Defined in: [rx-plugin-board/src/move-service.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/move-service.ts#L29)
 
 单卡移动：目标来自 [resolveCardDrop](/api/rx-plugin-board/functions/resolveCardDrop.md) 的同一份换算表。
 

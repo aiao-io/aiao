@@ -4,7 +4,7 @@
 type FieldCardinality = 'multiple' | 'single';
 ```
 
-Defined in: [rx/src/entity/entity-field.utils.ts:200](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L200)
+Defined in: [rx/src/entity/entity-field.utils.ts:200](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L200)
 
 字段基数。
 

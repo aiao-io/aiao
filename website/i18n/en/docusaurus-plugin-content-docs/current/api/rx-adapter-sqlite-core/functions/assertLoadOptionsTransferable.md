@@ -4,7 +4,7 @@
 function assertLoadOptionsTransferable(loadOptions, options): void;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/create\_sqlite\_client.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/create_sqlite_client.ts#L97)
+Defined in: [rx-adapter-sqlite-core/src/create\_sqlite\_client.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/create_sqlite_client.ts#L97)
 
 断言即将跨 worker 传递的 load options 可被结构化克隆。
 

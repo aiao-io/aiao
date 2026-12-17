@@ -8,7 +8,7 @@ sidebar_label: 'AiaoRxChangeCounter⟨W⟩'
 type AiaoRxChangeCounter<W> = (options) => Promise<number>;
 ```
 
-Defined in: [rx/src/sync-contract/change-records.ts:18](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/change-records.ts#L18)
+Defined in: [rx/src/sync-contract/change-records.ts:18](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/change-records.ts#L18)
 
 按条件数变更行。
 

@@ -4,7 +4,7 @@
 function openTab(state, tab, options): TabsState;
 ```
 
-Defined in: [rx-admin/src/tabs/tabs-ops.ts:81](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-ops.ts#L81)
+Defined in: [rx-admin/src/tabs/tabs-ops.ts:81](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/tabs/tabs-ops.ts#L81)
 
 打开（或激活）页签：已存在则更新标题并激活，不存在则追加到非固定区末尾；超出上限时淘汰最早的非固定、非当前页签。
 

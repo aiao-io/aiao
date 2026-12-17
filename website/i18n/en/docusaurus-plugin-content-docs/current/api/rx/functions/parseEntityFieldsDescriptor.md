@@ -4,7 +4,7 @@
 function parseEntityFieldsDescriptor(value): EntityFieldsDescriptor;
 ```
 
-Defined in: [rx/src/entity/entity-field.utils.ts:983](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L983)
+Defined in: [rx/src/entity/entity-field.utils.ts:983](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-field.utils.ts#L983)
 
 解析并校验来自网络或存储的字段描述。
 

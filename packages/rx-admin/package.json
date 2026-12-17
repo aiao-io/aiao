@@ -4,7 +4,7 @@
   "description": "Framework-agnostic admin shell core for AiaoRX: preferences, theme, layout, tabs, shortcuts, command palette and extensions.",
   "homepage": "https://rx.aiao.io/docs",
   "bugs": {
-    "url": "https://github.com/aiao-io/rx/issues"
+    "url": "https://github.com/aiao-io/aiao/issues"
   },
   "keywords": [
     "aiao",
@@ -17,7 +17,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aiao-io/rx.git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
     "directory": "packages/rx-admin"
   },
   "type": "module",

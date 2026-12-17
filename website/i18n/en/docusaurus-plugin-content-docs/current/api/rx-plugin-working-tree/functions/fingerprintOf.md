@@ -4,7 +4,7 @@
 function fingerprintOf(operation, patch): string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:120](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L120)
+Defined in: [rx-plugin-working-tree/src/working-tree/capture-runtime.ts:120](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/capture-runtime.ts#L120)
 
 单元当前状态的指纹（FNV-1a/32，十六进制定长 8 位）。
 

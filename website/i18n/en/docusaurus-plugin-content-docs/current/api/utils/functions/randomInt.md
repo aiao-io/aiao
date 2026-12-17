@@ -4,7 +4,7 @@
 function randomInt(min?, max?): number;
 ```
 
-Defined in: [utils/src/random/randomInt.ts:17](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/random/randomInt.ts#L17)
+Defined in: [utils/src/random/randomInt.ts:17](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/random/randomInt.ts#L17)
 
 生成指定范围内的随机整数
 使用 Math.random() 生成随机数，然后使用 Math.floor() 向下取整

@@ -1,6 +1,6 @@
 # EntityMetadataValidationInstance
 
-Defined in: [rx/src/entity/metadata-validate.ts:590](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/metadata-validate.ts#L590)
+Defined in: [rx/src/entity/metadata-validate.ts:590](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/metadata-validate.ts#L590)
 
 元数据校验要核对的实例配置（US-039）：只用到库级作用域
 
@@ -16,7 +16,7 @@ Defined in: [rx/src/entity/metadata-validate.ts:590](https://github.com/aiao-io/
 readonly access?: object;
 ```
 
-Defined in: [rx/src/entity/metadata-validate.ts:592](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/metadata-validate.ts#L592)
+Defined in: [rx/src/entity/metadata-validate.ts:592](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/metadata-validate.ts#L592)
 
 实例的 `AiaoRxOptions.access`
 

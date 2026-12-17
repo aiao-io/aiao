@@ -4,7 +4,7 @@
 function useState(namespace): (name) => NamespacedState;
 ```
 
-Defined in: [rx-angular/src/use-state.ts:286](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-angular/src/use-state.ts#L286)
+Defined in: [rx-angular/src/use-state.ts:286](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-angular/src/use-state.ts#L286)
 
 创建命名空间下的持久化状态读写入口。
 

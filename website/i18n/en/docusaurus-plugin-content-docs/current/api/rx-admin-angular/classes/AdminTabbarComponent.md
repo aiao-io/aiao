@@ -1,6 +1,6 @@
 # AdminTabbarComponent
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L33)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L33)
 
 页签栏：多页签、固定、拖拽 / 键盘排序、右键菜单、中键关闭、滚轮横向滚动；
 切换页面时自动滚到当前页签，放不下的页签收进最后的「更多页签」菜单。偏好关闭或还没有页签时不渲染。
@@ -13,7 +13,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:33](https://github.
 new AdminTabbarComponent(): AdminTabbarComponent;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:65](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L65)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:65](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L65)
 
 #### Returns
 
@@ -27,7 +27,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:65](https://github.
 protected readonly anchor: WritableSignal<TabMenuAnchor | null>;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:60](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L60)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:60](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L60)
 
 ---
 
@@ -37,7 +37,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:60](https://github.
 protected readonly ChevronDown: typeof LucideChevronDown = LucideChevronDown;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L61)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L61)
 
 ---
 
@@ -47,7 +47,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:61](https://github.
 protected readonly contentClass: "bg-base-100 rounded-box border-base-300 z-50 min-w-40 border p-1 shadow-lg outline-none" = MENU_CONTENT_CLASS;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:43](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L43)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:43](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L43)
 
 ---
 
@@ -57,7 +57,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:43](https://github.
 protected readonly hidden: Signal<TabItem[]>;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L52)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L52)
 
 没有完整显示出来的页签，按页签顺序。
 
@@ -69,7 +69,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:52](https://github.
 protected readonly icons: Signal<Map<string, LucideIconInput | undefined>>;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:57](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L57)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:57](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L57)
 
 页签图标取自它所在地址对应的菜单节点。
 
@@ -81,7 +81,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:57](https://github.
 protected readonly itemClass: "rounded-field flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-start text-sm outline-none select-none data-[highlighted]:bg-base-200 data-[disabled]:cursor-default data-[disabled]:opacity-40" = MENU_ITEM_CLASS;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L44)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L44)
 
 ---
 
@@ -91,7 +91,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:44](https://github.
 protected readonly layout: Signal<LayoutState>;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L45)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L45)
 
 ---
 
@@ -101,7 +101,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:45](https://github.
 protected readonly menu: Signal<readonly MenuNode<LucideIconInput>[]>;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L48)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L48)
 
 ---
 
@@ -111,7 +111,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:48](https://github.
 protected readonly Pin: typeof LucidePin = LucidePin;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:62](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L62)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:62](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L62)
 
 ---
 
@@ -121,7 +121,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:62](https://github.
 protected readonly prefs: Signal<AdminPreferences>;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L46)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L46)
 
 ---
 
@@ -131,7 +131,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:46](https://github.
 protected readonly t: (key, params?) => string;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L42)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L42)
 
 翻译外壳文案。
 
@@ -165,7 +165,7 @@ protected readonly tabbar: Signal<{
 }>;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:49](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L49)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:49](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L49)
 
 ---
 
@@ -175,7 +175,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:49](https://github.
 protected readonly tabsState: Signal<TabsState>;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L47)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L47)
 
 ---
 
@@ -185,7 +185,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:47](https://github.
 protected readonly visible: Signal<boolean>;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L50)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L50)
 
 ---
 
@@ -195,7 +195,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:50](https://github.
 protected readonly X: typeof LucideX = LucideX;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:63](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L63)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:63](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L63)
 
 ## Methods
 
@@ -205,7 +205,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:63](https://github.
 protected activate(event, key): void;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:88](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L88)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:88](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L88)
 
 #### Parameters
 
@@ -226,7 +226,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:88](https://github.
 protected close(key): void;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:84](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L84)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:84](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L84)
 
 #### Parameters
 
@@ -246,7 +246,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:84](https://github.
 protected closeMenu(): void;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:80](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L80)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:80](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L80)
 
 #### Returns
 
@@ -264,7 +264,7 @@ protected onAuxClick(
 ): void;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:121](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L121)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:121](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L121)
 
 #### Parameters
 
@@ -286,7 +286,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:121](https://github
 protected onContextMenu(event, key): void;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L100)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L100)
 
 #### Parameters
 
@@ -311,7 +311,7 @@ protected onKeyDown(
 ): void;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:105](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L105)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:105](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L105)
 
 #### Parameters
 
@@ -333,7 +333,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:105](https://github
 protected onMouseDown(event): void;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:117](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L117)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:117](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L117)
 
 #### Parameters
 
@@ -353,7 +353,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:117](https://github
 protected onWheel(event): void;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:128](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L128)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:128](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L128)
 
 #### Parameters
 
@@ -373,7 +373,7 @@ Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:128](https://github
 protected selectHidden(event, key): void;
 ```
 
-Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L93)
+Defined in: [rx-admin-angular/src/tabbar/tabbar.component.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/tabbar/tabbar.component.ts#L93)
 
 「更多页签」里的条目：被点的页签可能正是当前页签（被用户滚出了视口），此时切换页面没有任何变化，只能直接把它滚回来。
 

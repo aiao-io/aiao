@@ -1,6 +1,6 @@
 # DevToolsChunkSink
 
-Defined in: [rx-devtools/src/provider/types.ts:92](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L92)
+Defined in: [rx-devtools/src/provider/types.ts:92](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L92)
 
 分块传输的字节下沉口。
 
@@ -26,7 +26,7 @@ Defined in: [rx-devtools/src/provider/types.ts:92](https://github.com/aiao-io/rx
 commit(): Promise<void>;
 ```
 
-Defined in: [rx-devtools/src/provider/types.ts:109](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L109)
+Defined in: [rx-devtools/src/provider/types.ts:109](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L109)
 
 把临时文件提交为正式文件。仅在完整校验通过的 COMPLETE 之后调用。
 
@@ -44,7 +44,7 @@ Defined in: [rx-devtools/src/provider/types.ts:109](https://github.com/aiao-io/r
 discard(): Promise<void>;
 ```
 
-Defined in: [rx-devtools/src/provider/types.ts:119](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L119)
+Defined in: [rx-devtools/src/provider/types.ts:119](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L119)
 
 丢弃临时文件与全部中间状态。
 
@@ -66,7 +66,7 @@ Defined in: [rx-devtools/src/provider/types.ts:119](https://github.com/aiao-io/r
 write(data): Promise<void>;
 ```
 
-Defined in: [rx-devtools/src/provider/types.ts:102](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L102)
+Defined in: [rx-devtools/src/provider/types.ts:102](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/provider/types.ts#L102)
 
 写入一块已解码的字节。
 

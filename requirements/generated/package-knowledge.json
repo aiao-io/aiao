@@ -710,7 +710,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "> Implements: [US-503 图数据插件](https://github.com/aiao-io/rx/blob/main/requirements/stories/plugin/US-503-graph-data.md)",
+        "description": "> Implements: [US-503 图数据插件](https://github.com/aiao-io/aiao/blob/main/requirements/stories/plugin/US-503-graph-data.md)",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -754,7 +754,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
+        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -786,7 +786,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
+        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -1100,7 +1100,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
+        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -1138,7 +1138,7 @@
         "version": "0.0.28"
       },
       {
-        "description": "> Implements: [US-025 核心插件化拆分](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
+        "description": "> Implements: [US-025 核心插件化拆分](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
         "framework": null,
         "homepage": "https://rxdb.aiao.io/docs/plugins",
         "hosts": [
@@ -2811,7 +2811,7 @@
         "version": "0.0.29"
       },
       {
-        "description": "> Implements: [US-503 图数据插件](https://github.com/aiao-io/rx/blob/main/requirements/stories/plugin/US-503-graph-data.md)",
+        "description": "> Implements: [US-503 图数据插件](https://github.com/aiao-io/aiao/blob/main/requirements/stories/plugin/US-503-graph-data.md)",
         "framework": null,
         "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
@@ -2855,7 +2855,7 @@
         "version": "0.0.29"
       },
       {
-        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
+        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
         "framework": null,
         "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
@@ -2915,7 +2915,7 @@
         "version": "0.0.29"
       },
       {
-        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
+        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
         "framework": null,
         "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
@@ -3229,7 +3229,7 @@
         "version": "0.0.29"
       },
       {
-        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
+        "description": "> Implements: [US-025 核心插件化外移](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
         "framework": null,
         "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [
@@ -3267,7 +3267,7 @@
         "version": "0.0.29"
       },
       {
-        "description": "> Implements: [US-025 核心插件化拆分](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
+        "description": "> Implements: [US-025 核心插件化拆分](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
         "framework": null,
         "homepage": "https://rx.aiao.io/docs/plugins",
         "hosts": [

@@ -4,7 +4,7 @@
 function build_rule_group_join(adapter, entityMetadata, ruleGroup, orderBy?, options?): object;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/query/join\_sql.ts:512](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query/join_sql.ts#L512)
+Defined in: [rx-adapter-sqlite-core/src/query/join\_sql.ts:512](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query/join_sql.ts#L512)
 
 计算查询需要的 JOIN 字符串
 

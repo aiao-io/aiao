@@ -1,6 +1,6 @@
 # EntityAccessScopeOptions
 
-Defined in: [rx/src/entity/entity-options.interface.ts:91](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L91)
+Defined in: [rx/src/entity/entity-options.interface.ts:91](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L91)
 
 行所属的作用域：作用域键 = `prefix` + 属性值（US-029）
 
@@ -20,7 +20,7 @@ Defined in: [rx/src/entity/entity-options.interface.ts:91](https://github.com/ai
 readonly prefix?: string;
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:99](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L99)
+Defined in: [rx/src/entity/entity-options.interface.ts:99](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L99)
 
 作用域键前缀，如 `'tenant:'`
 
@@ -38,6 +38,6 @@ Defined in: [rx/src/entity/entity-options.interface.ts:99](https://github.com/ai
 readonly property: string;
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:93](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L93)
+Defined in: [rx/src/entity/entity-options.interface.ts:93](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L93)
 
 作用域属性名，如 `'tenantId'`

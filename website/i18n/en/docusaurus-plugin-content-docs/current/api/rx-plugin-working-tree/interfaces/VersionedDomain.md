@@ -1,6 +1,6 @@
 # VersionedDomain
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:187](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L187)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:187](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L187)
 
 版本化域的完整视图：表 / 列平面（继承自 [VersionedDomainView](/api/rx-plugin-working-tree/interfaces/VersionedDomainView.md)）加上实体平面
 
@@ -21,7 +21,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:187](ht
 readonly versionedTables: ReadonlySet<string>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:147](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L147)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:147](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L147)
 
 全部 tracked 实体的**可寻址表名**集合，小写、无引号、无点号 schema 限定
 
@@ -52,7 +52,7 @@ spec.md 明列的域外目标）切完正好等于 `post`，于是一条本该�
 classifyEntity(entityName, namespace?): VersionedEntityClass;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:219](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L219)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:219](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L219)
 
 这个实体进不进版本控制
 
@@ -87,7 +87,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:219](ht
 createTransactionGuard(): VersionedTransactionGuard;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:240](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L240)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:240](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L240)
 
 开一个事务级的混用守卫
 
@@ -110,7 +110,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:240](ht
 hasEntity(entityName, namespace?): boolean;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:201](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L201)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:201](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L201)
 
 这个库登记过这个实体吗
 
@@ -146,7 +146,7 @@ isUntrackedField(
 ): boolean;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:229](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L229)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:229](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L229)
 
 这个字段的变化构不构成业务净变化
 
@@ -172,7 +172,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:229](ht
 untrackedFieldsOf(table): ReadonlySet<string>;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:155](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L155)
+Defined in: [rx-plugin-working-tree/src/working-tree/versioned-domain.ts:155](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/versioned-domain.ts#L155)
 
 取某张表上不构成业务净变化的列集合
 

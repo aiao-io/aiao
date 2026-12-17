@@ -1,6 +1,6 @@
 # WorkingTreeWriteHost
 
-Defined in: [rx/src/capture/capture-interceptor.ts:59](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/capture-interceptor.ts#L59)
+Defined in: [rx/src/capture/capture-interceptor.ts:59](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/capture-interceptor.ts#L59)
 
 一次写调用的**宿主**：真实适配器本身，或事务内的 executor 门面
 
@@ -22,7 +22,7 @@ Defined in: [rx/src/capture/capture-interceptor.ts:59](https://github.com/aiao-i
 runInTransaction<T>(fun, transactionLog?): Promise<Awaited<ReturnType<T>>>;
 ```
 
-Defined in: [rx/src/capture/capture-interceptor.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/capture-interceptor.ts#L61)
+Defined in: [rx/src/capture/capture-interceptor.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/capture-interceptor.ts#L61)
 
 新开（真实适配器）或复用（executor 门面）一个事务
 

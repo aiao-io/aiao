@@ -3,7 +3,7 @@
  *
  * @remarks
  * 变更日志的 `entityId` / `patch` / `inversePatch` 三列存的都是**编码后**的形态
- * （`entityId` 带 {@link https://github.com/aiao-io/rx | codec} 信封，两个 patch 里
+ * （`entityId` 带 {@link https://github.com/aiao-io/aiao | codec} 信封，两个 patch 里
  * bigint / binary 等特殊类型另有编码）。任何把这三列 hydrate 成 `AiaoRxChange` 实体的
  * 路径都必须先过这里，否则实体上留下的是字符串信封而不是原值。
  *

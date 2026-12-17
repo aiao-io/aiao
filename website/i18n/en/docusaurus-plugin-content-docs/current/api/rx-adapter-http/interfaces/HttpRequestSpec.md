@@ -1,6 +1,6 @@
 # HttpRequestSpec
 
-Defined in: [rx-adapter-http/src/http.interface.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L31)
+Defined in: [rx-adapter-http/src/http.interface.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L31)
 
 handler 产出、**适配器执行**的请求描述。
 
@@ -16,7 +16,7 @@ auth header 由适配器叠加，不在这里写。
 body?: unknown;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L36)
+Defined in: [rx-adapter-http/src/http.interface.ts:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L36)
 
 适配器负责 JSON 序列化
 
@@ -28,7 +28,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:36](https://github.com/aiao-i
 headers?: Record<string, string>;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:45](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L45)
+Defined in: [rx-adapter-http/src/http.interface.ts:45](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L45)
 
 附加 header；与 auth hook 冲突时 **auth hook 优先**。
 
@@ -46,7 +46,7 @@ Defined in: [rx-adapter-http/src/http.interface.ts:45](https://github.com/aiao-i
 method: HttpMethod;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:34](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L34)
+Defined in: [rx-adapter-http/src/http.interface.ts:34](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L34)
 
 ---
 
@@ -56,6 +56,6 @@ Defined in: [rx-adapter-http/src/http.interface.ts:34](https://github.com/aiao-i
 url: string;
 ```
 
-Defined in: [rx-adapter-http/src/http.interface.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L33)
+Defined in: [rx-adapter-http/src/http.interface.ts:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/http.interface.ts#L33)
 
 绝对 URL，或相对于 `baseUrl` 的路径

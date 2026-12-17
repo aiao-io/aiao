@@ -4,7 +4,7 @@
 const SQLITE_WASM_IDB_MAX_DATABASE_NAME_BYTES: 46 = 46;
 ```
 
-Defined in: [rx-adapter-sqlite-wasm/src/database-name.ts:16](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/database-name.ts#L16)
+Defined in: [rx-adapter-sqlite-wasm/src/database-name.ts:16](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-wasm/src/database-name.ts#L16)
 
 idb 与 idb-memory VFS 下库名（`rx.config.dbName`，含 `@0_1` 后缀）的 UTF-8 字节上限。
 

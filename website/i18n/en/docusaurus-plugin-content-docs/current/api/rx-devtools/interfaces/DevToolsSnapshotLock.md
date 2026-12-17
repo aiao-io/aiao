@@ -1,6 +1,6 @@
 # DevToolsSnapshotLock
 
-Defined in: [rx-devtools/src/native/native-snapshot-source.ts:47](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-snapshot-source.ts#L47)
+Defined in: [rx-devtools/src/native/native-snapshot-source.ts:47](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-snapshot-source.ts#L47)
 
 storage 全局独占锁。
 
@@ -12,7 +12,7 @@ storage 全局独占锁。
 run<TValue>(signal, task): Promise<DevToolsSnapshotLockResult<TValue>>;
 ```
 
-Defined in: [rx-devtools/src/native/native-snapshot-source.ts:60](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-snapshot-source.ts#L60)
+Defined in: [rx-devtools/src/native/native-snapshot-source.ts:60](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/native/native-snapshot-source.ts#L60)
 
 取得独占锁并在锁内运行 `task`。
 

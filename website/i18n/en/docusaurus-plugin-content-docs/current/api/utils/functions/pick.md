@@ -4,7 +4,7 @@
 function pick<T, Keys>(obj, keys): Pick<T, Keys>;
 ```
 
-Defined in: [utils/src/object/pick.ts:25](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/pick.ts#L25)
+Defined in: [utils/src/object/pick.ts:25](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/object/pick.ts#L25)
 
 从对象中选取指定的属性，创建并返回一个新对象
 只包含指定的自有属性，忽略继承属性和不存在的属性

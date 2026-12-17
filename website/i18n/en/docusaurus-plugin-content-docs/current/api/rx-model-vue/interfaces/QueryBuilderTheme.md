@@ -1,6 +1,6 @@
 # QueryBuilderTheme
 
-Defined in: [rx-model-vue/src/query-builder/theme/query-builder-theme.ts:11](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/theme/query-builder-theme.ts#L11)
+Defined in: [rx-model-vue/src/query-builder/theme/query-builder-theme.ts:11](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/theme/query-builder-theme.ts#L11)
 
 QueryBuilder 主题接口（对齐 Angular 侧的 `QueryBuilderTheme`）。
 
@@ -18,7 +18,7 @@ QueryBuilder 主题接口（对齐 Angular 侧的 `QueryBuilderTheme`）。
 fieldSelector: Component;
 ```
 
-Defined in: [rx-model-vue/src/query-builder/theme/query-builder-theme.ts:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/theme/query-builder-theme.ts#L13)
+Defined in: [rx-model-vue/src/query-builder/theme/query-builder-theme.ts:13](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/theme/query-builder-theme.ts#L13)
 
 字段选择器组件
 
@@ -30,7 +30,7 @@ Defined in: [rx-model-vue/src/query-builder/theme/query-builder-theme.ts:13](htt
 operatorSelector: Component;
 ```
 
-Defined in: [rx-model-vue/src/query-builder/theme/query-builder-theme.ts:15](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/theme/query-builder-theme.ts#L15)
+Defined in: [rx-model-vue/src/query-builder/theme/query-builder-theme.ts:15](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/theme/query-builder-theme.ts#L15)
 
 操作符选择器组件
 
@@ -42,6 +42,6 @@ Defined in: [rx-model-vue/src/query-builder/theme/query-builder-theme.ts:15](htt
 valueInput: Component;
 ```
 
-Defined in: [rx-model-vue/src/query-builder/theme/query-builder-theme.ts:17](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/theme/query-builder-theme.ts#L17)
+Defined in: [rx-model-vue/src/query-builder/theme/query-builder-theme.ts:17](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model-vue/src/query-builder/theme/query-builder-theme.ts#L17)
 
 值输入组件

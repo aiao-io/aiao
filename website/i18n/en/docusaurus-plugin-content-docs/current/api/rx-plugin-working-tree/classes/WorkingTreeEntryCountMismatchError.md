@@ -1,6 +1,6 @@
 # WorkingTreeEntryCountMismatchError
 
-Defined in: [rx-plugin-working-tree/src/working-tree/status.ts:87](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/status.ts#L87)
+Defined in: [rx-plugin-working-tree/src/working-tree/status.ts:87](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/status.ts#L87)
 
 冗余列与实际条目行数对不上。
 
@@ -26,7 +26,7 @@ new WorkingTreeEntryCountMismatchError(
 ): WorkingTreeEntryCountMismatchError;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/status.ts:95](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/status.ts#L95)
+Defined in: [rx-plugin-working-tree/src/working-tree/status.ts:95](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/status.ts#L95)
 
 只由 [assertWorkingTreeEntryCountIntact](/api/rx-plugin-working-tree/functions/assertWorkingTreeEntryCountIntact.md) 构造；两个偏差方向都走这里。
 
@@ -59,7 +59,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/status.ts:95](https://githu
 readonly actual: number;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/status.ts:101](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/status.ts#L101)
+Defined in: [rx-plugin-working-tree/src/working-tree/status.ts:101](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/status.ts#L101)
 
 条目表里真实的行数
 
@@ -71,7 +71,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/status.ts:101](https://gith
 readonly branchId: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/status.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/status.ts#L97)
+Defined in: [rx-plugin-working-tree/src/working-tree/status.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/status.ts#L97)
 
 出问题的分支
 
@@ -97,7 +97,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly expected: number;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/status.ts:99](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/status.ts#L99)
+Defined in: [rx-plugin-working-tree/src/working-tree/status.ts:99](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/status.ts#L99)
 
 冗余列说的数
 

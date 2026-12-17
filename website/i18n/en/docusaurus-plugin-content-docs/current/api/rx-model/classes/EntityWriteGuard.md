@@ -1,6 +1,6 @@
 # EntityWriteGuard
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:208](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L208)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:208](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L208)
 
 一个表单会话的写入守卫
 
@@ -29,7 +29,7 @@ new EntityWriteGuard(
 ): EntityWriteGuard;
 ```
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:234](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L234)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:234](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L234)
 
 #### Parameters
 
@@ -53,7 +53,7 @@ Defined in: [rx-model/src/entity-detail/write-conflict.ts:234](https://github.co
 get canSave(): boolean;
 ```
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:225](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L225)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:225](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L225)
 
 冲突字段都已选定（没有冲突时为 `true`）
 
@@ -71,7 +71,7 @@ Defined in: [rx-model/src/entity-detail/write-conflict.ts:225](https://github.co
 get hasConflict(): boolean;
 ```
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:220](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L220)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:220](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L220)
 
 有待处理的冲突
 
@@ -87,7 +87,7 @@ Defined in: [rx-model/src/entity-detail/write-conflict.ts:220](https://github.co
 choose(field, choice): void;
 ```
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:272](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L272)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:272](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L272)
 
 选定一个冲突字段
 
@@ -114,7 +114,7 @@ Defined in: [rx-model/src/entity-detail/write-conflict.ts:272](https://github.co
 renewExpectedBranch(position, anyBranch?): Promise<void>;
 ```
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:256](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L256)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:256](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L256)
 
 库回到这张表单打开时的那条分支之后，按此刻的激活次数重新记下预期分支（[renewEntityWriteExpectations](/api/rx-model/functions/renewEntityWriteExpectations.md) 调用）
 
@@ -141,7 +141,7 @@ Defined in: [rx-model/src/entity-detail/write-conflict.ts:256](https://github.co
 save(): Promise<EntityWriteOutcome>;
 ```
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:327](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L327)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:327](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L327)
 
 带前置条件保存
 
@@ -166,7 +166,7 @@ view(formFields, i18n?):
   | null;
 ```
 
-Defined in: [rx-model/src/entity-detail/write-conflict.ts:283](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L283)
+Defined in: [rx-model/src/entity-detail/write-conflict.ts:283](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-model/src/entity-detail/write-conflict.ts#L283)
 
 冲突区的呈现
 

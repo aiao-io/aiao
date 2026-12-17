@@ -1,6 +1,6 @@
 # P2PTcpSocketLike
 
-Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:8](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L8)
+Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:8](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L8)
 
 桌面端 TCP/TLS socket 的最小事件接口，Electron（Node `tls.TLSSocket`）与 Tauri 均可适配。
 
@@ -12,7 +12,7 @@ Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:8](https://github.com/ai
 readonly encrypted?: boolean;
 ```
 
-Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L10)
+Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:10](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L10)
 
 TLS 握手完成的 socket 为 true；默认拒绝明文 socket。
 
@@ -24,7 +24,7 @@ TLS 握手完成的 socket 为 true；默认拒绝明文 socket。
 destroy(): void;
 ```
 
-Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:14](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L14)
+Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:14](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L14)
 
 立即关闭连接并释放底层资源。
 
@@ -42,7 +42,7 @@ Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:14](https://github.com/a
 off(event, listener): void;
 ```
 
-Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:20](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L20)
+Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:20](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L20)
 
 退订 socket 事件。
 
@@ -63,7 +63,7 @@ Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:20](https://github.com/a
 off(event, listener): void;
 ```
 
-Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L21)
+Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:21](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L21)
 
 ##### Parameters
 
@@ -82,7 +82,7 @@ Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:21](https://github.com/a
 off(event, listener): void;
 ```
 
-Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:22](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L22)
+Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:22](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L22)
 
 ##### Parameters
 
@@ -105,7 +105,7 @@ Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:22](https://github.com/a
 on(event, listener): void;
 ```
 
-Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:16](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L16)
+Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:16](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L16)
 
 订阅 socket 事件：`data` 带字节，`error` 带错误，`close` / `drain` 不带参数。
 
@@ -126,7 +126,7 @@ Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:16](https://github.com/a
 on(event, listener): void;
 ```
 
-Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:17](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L17)
+Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:17](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L17)
 
 ##### Parameters
 
@@ -145,7 +145,7 @@ Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:17](https://github.com/a
 on(event, listener): void;
 ```
 
-Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:18](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L18)
+Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:18](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L18)
 
 ##### Parameters
 
@@ -166,7 +166,7 @@ Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:18](https://github.com/a
 write(data): boolean | void;
 ```
 
-Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:12](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L12)
+Defined in: [rx-plugin-p2p/src/session/tcp-transport.ts:12](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-p2p/src/session/tcp-transport.ts#L12)
 
 写入一段字节；返回 false 表示写缓冲已满，须等 `drain` 再写。
 

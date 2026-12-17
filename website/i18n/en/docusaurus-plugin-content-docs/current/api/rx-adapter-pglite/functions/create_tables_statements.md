@@ -4,7 +4,7 @@
 function create_tables_statements<T>(adapter, tableSet, EntityTypes, entities?): Promise<string[]>;
 ```
 
-Defined in: [rx-adapter-pglite/src/table/create\_tables\_sql.ts:83](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/table/create_tables_sql.ts#L83)
+Defined in: [rx-adapter-pglite/src/table/create\_tables\_sql.ts:83](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/table/create_tables_sql.ts#L83)
 
 生成多张表的创建语句列表
 

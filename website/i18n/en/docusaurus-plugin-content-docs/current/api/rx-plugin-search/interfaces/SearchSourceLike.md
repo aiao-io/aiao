@@ -1,6 +1,6 @@
 # SearchSourceLike
 
-Defined in: [rx-plugin-search/src/types.ts:112](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L112)
+Defined in: [rx-plugin-search/src/types.ts:112](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L112)
 
 暴露 `search()` 方法的最小数据源形状（`AiaoRx` / `RxCollection`）。
 
@@ -15,7 +15,7 @@ Defined in: [rx-plugin-search/src/types.ts:112](https://github.com/aiao-io/rx/bl
 search(query, options?): SearchHandle;
 ```
 
-Defined in: [rx-plugin-search/src/types.ts:113](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L113)
+Defined in: [rx-plugin-search/src/types.ts:113](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L113)
 
 #### Parameters
 

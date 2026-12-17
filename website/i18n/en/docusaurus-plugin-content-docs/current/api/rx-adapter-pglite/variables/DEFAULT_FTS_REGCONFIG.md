@@ -4,7 +4,7 @@
 const DEFAULT_FTS_REGCONFIG: 'simple' = 'simple';
 ```
 
-Defined in: [rx-adapter-pglite/src/fts/types.ts:61](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/fts/types.ts#L61)
+Defined in: [rx-adapter-pglite/src/fts/types.ts:61](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/fts/types.ts#L61)
 
 FTS 默认 PostgreSQL `regconfig`，决定 tokenizer / stopwords / stemmer。
 

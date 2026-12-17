@@ -4,7 +4,7 @@
 function findActiveRoot<T>(nodes, url): MenuNode<T> | undefined;
 ```
 
-Defined in: [rx-admin/src/layout/menu.ts:115](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/layout/menu.ts#L115)
+Defined in: [rx-admin/src/layout/menu.ts:115](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/layout/menu.ts#L115)
 
 当前地址所属的一级节点。
 

@@ -1,6 +1,6 @@
 # ReplaySessionExport
 
-Defined in: [rx-plugin-replay/src/types.ts:72](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L72)
+Defined in: [rx-plugin-replay/src/types.ts:72](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L72)
 
 `exportSession()` 的结果：会话概要 + 按 `seq` 排好的全部事件。
 
@@ -12,7 +12,7 @@ Defined in: [rx-plugin-replay/src/types.ts:72](https://github.com/aiao-io/rx/blo
 readonly events: readonly eventWithTime[];
 ```
 
-Defined in: [rx-plugin-replay/src/types.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L76)
+Defined in: [rx-plugin-replay/src/types.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L76)
 
 ---
 
@@ -22,7 +22,7 @@ Defined in: [rx-plugin-replay/src/types.ts:76](https://github.com/aiao-io/rx/blo
 readonly format: "aiao-rx-replay-session";
 ```
 
-Defined in: [rx-plugin-replay/src/types.ts:73](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L73)
+Defined in: [rx-plugin-replay/src/types.ts:73](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L73)
 
 ---
 
@@ -32,7 +32,7 @@ Defined in: [rx-plugin-replay/src/types.ts:73](https://github.com/aiao-io/rx/blo
 readonly session: ReplaySessionInfo;
 ```
 
-Defined in: [rx-plugin-replay/src/types.ts:75](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L75)
+Defined in: [rx-plugin-replay/src/types.ts:75](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L75)
 
 ---
 
@@ -42,4 +42,4 @@ Defined in: [rx-plugin-replay/src/types.ts:75](https://github.com/aiao-io/rx/blo
 readonly version: 1;
 ```
 
-Defined in: [rx-plugin-replay/src/types.ts:74](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L74)
+Defined in: [rx-plugin-replay/src/types.ts:74](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-replay/src/types.ts#L74)

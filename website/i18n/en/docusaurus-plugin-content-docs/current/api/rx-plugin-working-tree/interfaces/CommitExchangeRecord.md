@@ -1,6 +1,6 @@
 # CommitExchangeRecord
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L38)
+Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L38)
 
 一个提交的交换记录：导入的入参、导出的产物（US-319）。
 
@@ -18,7 +18,7 @@ Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:38](https://gi
 readonly authorId: string | null;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:62](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L62)
+Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:62](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L62)
 
 作者；普通与合并提交必填（trim 后非空），两种系统根节点为 `null`
 
@@ -30,7 +30,7 @@ Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:62](https://gi
 readonly commitId: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L40)
+Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L40)
 
 提交 id；导入后原样作为本地 id
 
@@ -42,7 +42,7 @@ Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:40](https://gi
 readonly contentFingerprint: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:74](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L74)
+Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:74](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L74)
 
 64 位小写 hex 的内容指纹；导入时按 [CommitExchangeRecord.units](#units) 等字段复算核对
 
@@ -54,7 +54,7 @@ Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:74](https://gi
 readonly createdAt: Date;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:71](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L71)
+Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:71](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L71)
 
 创建时间
 
@@ -71,7 +71,7 @@ Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:71](https://gi
 readonly kind: CommitKind;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:51](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L51)
+Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:51](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L51)
 
 提交种类；`merge` 只能经导入写下
 
@@ -83,7 +83,7 @@ Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:51](https://gi
 readonly message: string;
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:59](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L59)
+Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:59](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L59)
 
 提交消息，原样保存，不 trim
 
@@ -99,7 +99,7 @@ Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:59](https://gi
 readonly parentIds: readonly string[];
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:48](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L48)
+Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:48](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L48)
 
 全部父，有序：第 0 个是第一父，ChangeSet 就是相对它的增量
 
@@ -115,7 +115,7 @@ Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:48](https://gi
 readonly units: readonly CommitChangeUnitContent[];
 ```
 
-Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:83](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L83)
+Defined in: [rx-plugin-working-tree/src/commit/commit-exchange.ts:83](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/commit/commit-exchange.ts#L83)
 
 全部变更单元，按 `sequence` 升序，**落库形态**
 

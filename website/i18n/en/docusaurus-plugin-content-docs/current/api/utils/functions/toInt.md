@@ -4,7 +4,7 @@
 function toInt(value): number;
 ```
 
-Defined in: [utils/src/number/toInt.ts:22](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/number/toInt.ts#L22)
+Defined in: [utils/src/number/toInt.ts:22](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/number/toInt.ts#L22)
 
 将值转换为整数，使用向下取整（正数）和向上取整（负数）的策略
 

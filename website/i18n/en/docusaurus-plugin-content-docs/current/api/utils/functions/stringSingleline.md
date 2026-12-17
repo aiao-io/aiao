@@ -4,7 +4,7 @@
 function stringSingleline(value): string;
 ```
 
-Defined in: [utils/src/string/stringSingleline.ts:17](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/stringSingleline.ts#L17)
+Defined in: [utils/src/string/stringSingleline.ts:17](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/string/stringSingleline.ts#L17)
 
 将多行文本转换为单行文本，移除多余的空白字符
 去除首尾空白，并将连续的空白字符替换为单个空格

@@ -1,6 +1,6 @@
 # HttpResponseError
 
-Defined in: [rx-adapter-http/src/errors.ts:290](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L290)
+Defined in: [rx-adapter-http/src/errors.ts:290](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L290)
 
 远端返回了非 2xx 响应（US-212 AC#12）。
 
@@ -26,7 +26,7 @@ new HttpResponseError(
 ): HttpResponseError;
 ```
 
-Defined in: [rx-adapter-http/src/errors.ts:291](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L291)
+Defined in: [rx-adapter-http/src/errors.ts:291](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L291)
 
 #### Parameters
 
@@ -52,7 +52,7 @@ Defined in: [rx-adapter-http/src/errors.ts:291](https://github.com/aiao-io/rx/bl
 readonly body?: string;
 ```
 
-Defined in: [rx-adapter-http/src/errors.ts:294](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L294)
+Defined in: [rx-adapter-http/src/errors.ts:294](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L294)
 
 ---
 
@@ -76,7 +76,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: string;
 ```
 
-Defined in: [rx-adapter-http/src/errors.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L29)
+Defined in: [rx-adapter-http/src/errors.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L29)
 
 #### Inherited from
 
@@ -132,7 +132,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly status: number;
 ```
 
-Defined in: [rx-adapter-http/src/errors.ts:292](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L292)
+Defined in: [rx-adapter-http/src/errors.ts:292](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L292)
 
 ---
 
@@ -142,7 +142,7 @@ Defined in: [rx-adapter-http/src/errors.ts:292](https://github.com/aiao-io/rx/bl
 readonly url: string;
 ```
 
-Defined in: [rx-adapter-http/src/errors.ts:293](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L293)
+Defined in: [rx-adapter-http/src/errors.ts:293](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-http/src/errors.ts#L293)
 
 ---
 

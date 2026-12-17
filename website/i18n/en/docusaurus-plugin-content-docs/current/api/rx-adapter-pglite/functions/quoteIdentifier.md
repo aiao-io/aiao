@@ -4,7 +4,7 @@
 function quoteIdentifier(value): string;
 ```
 
-Defined in: [rx-adapter-pglite/src/pglite.utils.ts:186](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L186)
+Defined in: [rx-adapter-pglite/src/pglite.utils.ts:186](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L186)
 
 把标识符（schema 名、表名、列名）包成双引号形式。
 

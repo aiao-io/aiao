@@ -145,10 +145,10 @@ await rx.workingTree.enable();
 
 ## 文档
 
-- 仓库主页与路线图：[https://github.com/aiao-io/rx](https://github.com/aiao-io/rx)
+- 仓库主页与路线图：[https://github.com/aiao-io/aiao](https://github.com/aiao-io/aiao)
 - API 参考、快速上手与框架集成指南见项目文档站
 - 工作树与提交历史：[`@aiao/rx-plugin-working-tree` 插件页](https://rx.aiao.io/docs/plugins/rx-plugin-working-tree)
 
 ## License
 
-[MIT](https://github.com/aiao-io/rx/blob/main/LICENSE)
+[MIT](https://github.com/aiao-io/aiao/blob/main/LICENSE)

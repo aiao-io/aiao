@@ -4,7 +4,7 @@
 function formatCountdown(startDate, endDate, config?): string;
 ```
 
-Defined in: [utils/src/date/formatCountdown.ts:15](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/date/formatCountdown.ts#L15)
+Defined in: [utils/src/date/formatCountdown.ts:15](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/date/formatCountdown.ts#L15)
 
 倒计时
 

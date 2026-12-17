@@ -65,7 +65,7 @@ I18n 面板显示当前语言、可用语言、消息目录的来源与覆盖优
 
 安装浏览器扩展后，DevTools 面板会出现在浏览器开发者工具中（F12 → AiaoRX 标签页）。
 
-扩展源码位于 [apps/rx-devtools-extension](https://github.com/aiao-io/rx/tree/main/apps/rx-devtools-extension)（Manifest V3）。面板本体在共享 library `modules/rx-devtools-panel`，Chrome / Electron / Tauri 三个宿主共用同一份 UI 与状态机；`apps/rx-devtools-extension` 只提供 Chrome 侧的宿主适配。
+扩展源码位于 [apps/rx-devtools-extension](https://github.com/aiao-io/aiao/tree/main/apps/rx-devtools-extension)（Manifest V3）。面板本体在共享 library `modules/rx-devtools-panel`，Chrome / Electron / Tauri 三个宿主共用同一份 UI 与状态机；`apps/rx-devtools-extension` 只提供 Chrome 侧的宿主适配。
 
 ## 桌面端调试
 

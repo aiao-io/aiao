@@ -4,7 +4,7 @@
 function makeAiaoRxDependencyInjector<T>(): AiaoRxDependencyInjection<T>;
 ```
 
-Defined in: [rx-vue/src/rx-vue.ts:182](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/rx-vue.ts#L182)
+Defined in: [rx-vue/src/rx-vue.ts:182](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/rx-vue.ts#L182)
 
 创建一组类型安全的 AiaoRx Vue 依赖注入函数。
 

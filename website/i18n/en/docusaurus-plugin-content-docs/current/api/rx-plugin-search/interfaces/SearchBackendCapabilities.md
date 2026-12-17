@@ -1,6 +1,6 @@
 # SearchBackendCapabilities
 
-Defined in: [rx-plugin-search/src/backend/search-backend.ts:38](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/backend/search-backend.ts#L38)
+Defined in: [rx-plugin-search/src/backend/search-backend.ts:38](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/backend/search-backend.ts#L38)
 
 后端**自我声明**的能力集合。
 
@@ -16,7 +16,7 @@ adapter 能不能用由这里决定，不由名字决定：注册表把 adapter 
 readonly arrayFields: boolean;
 ```
 
-Defined in: [rx-plugin-search/src/backend/search-backend.ts:46](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/backend/search-backend.ts#L46)
+Defined in: [rx-plugin-search/src/backend/search-backend.ts:46](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/backend/search-backend.ts#L46)
 
 能把数组列展开成可索引文本
 
@@ -28,7 +28,7 @@ Defined in: [rx-plugin-search/src/backend/search-backend.ts:46](https://github.c
 readonly containsFallback: boolean;
 ```
 
-Defined in: [rx-plugin-search/src/backend/search-backend.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/backend/search-backend.ts#L44)
+Defined in: [rx-plugin-search/src/backend/search-backend.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/backend/search-backend.ts#L44)
 
 全表零命中时支持无索引的中缀兜底扫描
 
@@ -40,7 +40,7 @@ Defined in: [rx-plugin-search/src/backend/search-backend.ts:44](https://github.c
 readonly fullTextIndex: boolean;
 ```
 
-Defined in: [rx-plugin-search/src/backend/search-backend.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/backend/search-backend.ts#L40)
+Defined in: [rx-plugin-search/src/backend/search-backend.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/backend/search-backend.ts#L40)
 
 具备可被索引加速的全文匹配（FTS5 虚拟表 / GIN + tsvector）
 
@@ -52,6 +52,6 @@ Defined in: [rx-plugin-search/src/backend/search-backend.ts:40](https://github.c
 readonly snippet: boolean;
 ```
 
-Defined in: [rx-plugin-search/src/backend/search-backend.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/backend/search-backend.ts#L42)
+Defined in: [rx-plugin-search/src/backend/search-backend.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/backend/search-backend.ts#L42)
 
 能由存储层直接产出高亮片段（`snippet()` / `ts_headline()`）

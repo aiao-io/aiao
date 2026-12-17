@@ -4,7 +4,7 @@ sidebar_label: 'AiaoRxResource⟨T⟩'
 
 # AiaoRxResource`<T>`
 
-Defined in: [rx-react/src/hooks.ts:27](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/hooks.ts#L27)
+Defined in: [rx-react/src/hooks.ts:27](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/hooks.ts#L27)
 
 React 查询 hook 在当前 render 返回的资源快照。
 
@@ -36,7 +36,7 @@ React 查询 hook 在当前 render 返回的资源快照。
 readonly error: Error | undefined;
 ```
 
-Defined in: [rx-react/src/hooks.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/hooks.ts#L31)
+Defined in: [rx-react/src/hooks.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/hooks.ts#L31)
 
 最近一次查询错误。
 
@@ -48,7 +48,7 @@ Defined in: [rx-react/src/hooks.ts:31](https://github.com/aiao-io/rx/blob/da799d
 readonly hasValue: boolean;
 ```
 
-Defined in: [rx-react/src/hooks.ts:37](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/hooks.ts#L37)
+Defined in: [rx-react/src/hooks.ts:37](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/hooks.ts#L37)
 
 当前查询是否已产生成功值。
 
@@ -60,7 +60,7 @@ Defined in: [rx-react/src/hooks.ts:37](https://github.com/aiao-io/rx/blob/da799d
 readonly isEmpty: boolean | undefined;
 ```
 
-Defined in: [rx-react/src/hooks.ts:35](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/hooks.ts#L35)
+Defined in: [rx-react/src/hooks.ts:35](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/hooks.ts#L35)
 
 成功结果是否为空；加载或错误状态为 undefined。
 
@@ -72,7 +72,7 @@ Defined in: [rx-react/src/hooks.ts:35](https://github.com/aiao-io/rx/blob/da799d
 readonly isLoading: boolean;
 ```
 
-Defined in: [rx-react/src/hooks.ts:33](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/hooks.ts#L33)
+Defined in: [rx-react/src/hooks.ts:33](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/hooks.ts#L33)
 
 当前查询是否仍在等待结果。
 
@@ -84,6 +84,6 @@ Defined in: [rx-react/src/hooks.ts:33](https://github.com/aiao-io/rx/blob/da799d
 readonly value: T;
 ```
 
-Defined in: [rx-react/src/hooks.ts:29](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/hooks.ts#L29)
+Defined in: [rx-react/src/hooks.ts:29](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-react/src/hooks.ts#L29)
 
 当前值；查询失败时保留最后一次成功值。

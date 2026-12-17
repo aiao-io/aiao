@@ -1,6 +1,6 @@
 # SupabaseSyncError
 
-Defined in: [rx-adapter-supabase/src/errors.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/errors.ts#L10)
+Defined in: [rx-adapter-supabase/src/errors.ts:10](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/errors.ts#L10)
 
 Supabase 同步错误基类
 
@@ -22,7 +22,7 @@ Supabase 同步错误基类
 new SupabaseSyncError(message, code?): SupabaseSyncError;
 ```
 
-Defined in: [rx-adapter-supabase/src/errors.ts:11](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/errors.ts#L11)
+Defined in: [rx-adapter-supabase/src/errors.ts:11](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/errors.ts#L11)
 
 #### Parameters
 
@@ -61,7 +61,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code?: string;
 ```
 
-Defined in: [rx-adapter-supabase/src/errors.ts:13](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/errors.ts#L13)
+Defined in: [rx-adapter-supabase/src/errors.ts:13](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-supabase/src/errors.ts#L13)
 
 ---
 

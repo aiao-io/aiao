@@ -4,7 +4,7 @@
 const CONNECTOR_MUTATION_POLICY: DevToolsMutationPolicy = 'omit';
 ```
 
-Defined in: [rx-devtools/src/connector-providers.ts:49](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-providers.ts#L49)
+Defined in: [rx-devtools/src/connector-providers.ts:49](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-providers.ts#L49)
 
 页内 connector 的默认写入开关。
 

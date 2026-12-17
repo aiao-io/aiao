@@ -1,6 +1,6 @@
 # AiaoRxMixedPrimaryAdapterError
 
-Defined in: [rx/src/entity/primary-adapter.ts:201](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/primary-adapter.ts#L201)
+Defined in: [rx/src/entity/primary-adapter.ts:201](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/primary-adapter.ts#L201)
 
 一次批量修改里的实体分属不同主适配器。
 
@@ -20,7 +20,7 @@ Defined in: [rx/src/entity/primary-adapter.ts:201](https://github.com/aiao-io/rx
 new AiaoRxMixedPrimaryAdapterError(assignments): AiaoRxMixedPrimaryAdapterError;
 ```
 
-Defined in: [rx/src/entity/primary-adapter.ts:202](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/primary-adapter.ts#L202)
+Defined in: [rx/src/entity/primary-adapter.ts:202](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/primary-adapter.ts#L202)
 
 #### Parameters
 
@@ -44,7 +44,7 @@ Defined in: [rx/src/entity/primary-adapter.ts:202](https://github.com/aiao-io/rx
 readonly assignments: readonly PrimaryAdapterAssignment[];
 ```
 
-Defined in: [rx/src/entity/primary-adapter.ts:202](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/primary-adapter.ts#L202)
+Defined in: [rx/src/entity/primary-adapter.ts:202](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/primary-adapter.ts#L202)
 
 ---
 

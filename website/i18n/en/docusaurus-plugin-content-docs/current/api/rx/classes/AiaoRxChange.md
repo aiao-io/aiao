@@ -1,6 +1,6 @@
 # AiaoRxChange
 
-Defined in: [rx/src/system/change.ts:140](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L140)
+Defined in: [rx/src/system/change.ts:140](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L140)
 
 数据库变更记录
 
@@ -31,7 +31,7 @@ new AiaoRxChange(): AiaoRxChange;
 branch$: RelationEntityObservable<typeof AiaoRxBranch>;
 ```
 
-Defined in: [rx/src/system/change.ts:720](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L720)
+Defined in: [rx/src/system/change.ts:720](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L720)
 
 所属分支
 
@@ -43,7 +43,7 @@ Defined in: [rx/src/system/change.ts:720](https://github.com/aiao-io/rx/blob/da7
 branchId?: string;
 ```
 
-Defined in: [rx/src/system/change.ts:189](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L189)
+Defined in: [rx/src/system/change.ts:189](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L189)
 
 分支 id
 
@@ -59,7 +59,7 @@ Defined in: [rx/src/system/change.ts:189](https://github.com/aiao-io/rx/blob/da7
 createdAt: Date;
 ```
 
-Defined in: [rx/src/system/change.ts:330](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L330)
+Defined in: [rx/src/system/change.ts:330](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L330)
 
 创建时间
 
@@ -81,7 +81,7 @@ new Date();
 entity: string;
 ```
 
-Defined in: [rx/src/system/change.ts:179](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L179)
+Defined in: [rx/src/system/change.ts:179](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L179)
 
 实体名称
 
@@ -97,7 +97,7 @@ Defined in: [rx/src/system/change.ts:179](https://github.com/aiao-io/rx/blob/da7
 entityId: AiaoRxEntityId;
 ```
 
-Defined in: [rx/src/system/change.ts:184](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L184)
+Defined in: [rx/src/system/change.ts:184](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L184)
 
 实体 ID
 
@@ -113,7 +113,7 @@ Defined in: [rx/src/system/change.ts:184](https://github.com/aiao-io/rx/blob/da7
 id: number;
 ```
 
-Defined in: [rx/src/system/change.ts:146](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L146)
+Defined in: [rx/src/system/change.ts:146](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L146)
 
 id
 
@@ -129,7 +129,7 @@ id
 inversePatch?: Record<string, unknown> | null;
 ```
 
-Defined in: [rx/src/system/change.ts:266](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L266)
+Defined in: [rx/src/system/change.ts:266](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L266)
 
 逆向补丁 - 用于回滚操作的旧值记录
 
@@ -198,7 +198,7 @@ Defined in: [rx/src/system/change.ts:266](https://github.com/aiao-io/rx/blob/da7
 localId?: number | null;
 ```
 
-Defined in: [rx/src/system/change.ts:208](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L208)
+Defined in: [rx/src/system/change.ts:208](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L208)
 
 本地变更 ID（仅远程 rx_change 表使用）
 
@@ -219,7 +219,7 @@ localId 存在时用于回填本地 change 的 remoteId。
 namespace: string;
 ```
 
-Defined in: [rx/src/system/change.ts:174](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L174)
+Defined in: [rx/src/system/change.ts:174](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L174)
 
 命名空间
 
@@ -235,7 +235,7 @@ Defined in: [rx/src/system/change.ts:174](https://github.com/aiao-io/rx/blob/da7
 patch?: Record<string, unknown> | null;
 ```
 
-Defined in: [rx/src/system/change.ts:324](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L324)
+Defined in: [rx/src/system/change.ts:324](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L324)
 
 正向补丁 - 用于重放操作的新值记录
 
@@ -310,7 +310,7 @@ Defined in: [rx/src/system/change.ts:324](https://github.com/aiao-io/rx/blob/da7
 redoInvalidatedAt?: Date | null;
 ```
 
-Defined in: [rx/src/system/change.ts:715](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L715)
+Defined in: [rx/src/system/change.ts:715](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L715)
 
 Redo 废弃时间戳
 
@@ -460,7 +460,7 @@ AiaoRxChange.findAll({
 rejectedAt?: Date | null;
 ```
 
-Defined in: [rx/src/system/change.ts:162](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L162)
+Defined in: [rx/src/system/change.ts:162](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L162)
 
 远端拒绝这条本地变更的时间
 
@@ -480,7 +480,7 @@ rejection?:
   | null;
 ```
 
-Defined in: [rx/src/system/change.ts:170](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L170)
+Defined in: [rx/src/system/change.ts:170](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L170)
 
 远端拒绝这条本地变更的原因，形状同远端回执里的拒绝详情
 
@@ -496,7 +496,7 @@ Defined in: [rx/src/system/change.ts:170](https://github.com/aiao-io/rx/blob/da7
 remoteId?: number | null;
 ```
 
-Defined in: [rx/src/system/change.ts:152](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L152)
+Defined in: [rx/src/system/change.ts:152](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L152)
 
 远程变更 ID
 说明这个变更是远程同步过来的
@@ -509,7 +509,7 @@ Defined in: [rx/src/system/change.ts:152](https://github.com/aiao-io/rx/blob/da7
 revertChangedAt?: Date | null;
 ```
 
-Defined in: [rx/src/system/change.ts:424](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L424)
+Defined in: [rx/src/system/change.ts:424](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L424)
 
 撤销时间戳
 
@@ -607,7 +607,7 @@ Defined in: [rx/src/system/change.ts:424](https://github.com/aiao-io/rx/blob/da7
 revertChangeId?: number | null;
 ```
 
-Defined in: [rx/src/system/change.ts:574](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L574)
+Defined in: [rx/src/system/change.ts:574](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L574)
 
 撤销此次变更的 ID
 
@@ -767,7 +767,7 @@ const txId = 'a1b2c3d4-...';
 tableSetSuffix?: string | null;
 ```
 
-Defined in: [rx/src/system/change.ts:192](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L192)
+Defined in: [rx/src/system/change.ts:192](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L192)
 
 写入时的物理表集后缀；主表集与旧日志为 `null`，不参与远端同步。
 
@@ -779,7 +779,7 @@ Defined in: [rx/src/system/change.ts:192](https://github.com/aiao-io/rx/blob/da7
 transactionId?: `${string}-${string}-${string}-${string}-${string}` | null;
 ```
 
-Defined in: [rx/src/system/change.ts:198](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L198)
+Defined in: [rx/src/system/change.ts:198](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L198)
 
 事务 ID，用于关联同一事务中的多个变更
 如果 undo/redo 操作涉及多个变更记录，可以通过相同的 transactionId 进行关联
@@ -796,7 +796,7 @@ Defined in: [rx/src/system/change.ts:198](https://github.com/aiao-io/rx/blob/da7
 type: 'INSERT' | 'UPDATE' | 'DELETE';
 ```
 
-Defined in: [rx/src/system/change.ts:213](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L213)
+Defined in: [rx/src/system/change.ts:213](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L213)
 
 变更类型
 
@@ -812,7 +812,7 @@ Defined in: [rx/src/system/change.ts:213](https://github.com/aiao-io/rx/blob/da7
 updatedAt: Date;
 ```
 
-Defined in: [rx/src/system/change.ts:336](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L336)
+Defined in: [rx/src/system/change.ts:336](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L336)
 
 更新时间
 
@@ -834,7 +834,7 @@ new Date();
 static [ENTITY_STATIC_TYPES]: AiaoRxChangeStaticTypes;
 ```
 
-Defined in: [rx/src/system/change.ts:141](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L141)
+Defined in: [rx/src/system/change.ts:141](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L141)
 
 ---
 
@@ -844,7 +844,7 @@ Defined in: [rx/src/system/change.ts:141](https://github.com/aiao-io/rx/blob/da7
 static count: (options) => Observable<number>;
 ```
 
-Defined in: [rx/src/system/change.ts:744](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L744)
+Defined in: [rx/src/system/change.ts:744](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L744)
 
 count 查询
 
@@ -886,7 +886,7 @@ AiaoRxChange.count({
 static find: (options) => Observable<AiaoRxChange[]>;
 ```
 
-Defined in: [rx/src/system/change.ts:761](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L761)
+Defined in: [rx/src/system/change.ts:761](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L761)
 
 find 查询
 
@@ -920,7 +920,7 @@ AiaoRxChange.find({
 static findAll: (options) => Observable<AiaoRxChange[]>;
 ```
 
-Defined in: [rx/src/system/change.ts:780](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L780)
+Defined in: [rx/src/system/change.ts:780](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L780)
 
 findAll 查询
 
@@ -955,7 +955,7 @@ AiaoRxChange.findAll({
 static findByCursor: (options) => Observable<AiaoRxChange[]>;
 ```
 
-Defined in: [rx/src/system/change.ts:787](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L787)
+Defined in: [rx/src/system/change.ts:787](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L787)
 
 findByCursor 查询
 
@@ -977,7 +977,7 @@ findByCursor 查询
 static findOne: (options) => Observable<AiaoRxChange | null>;
 ```
 
-Defined in: [rx/src/system/change.ts:805](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L805)
+Defined in: [rx/src/system/change.ts:805](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L805)
 
 findOne 查询
 
@@ -1012,7 +1012,7 @@ AiaoRxChange.findOne({
 static findOneOrFail: (options) => Observable<AiaoRxChange>;
 ```
 
-Defined in: [rx/src/system/change.ts:822](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L822)
+Defined in: [rx/src/system/change.ts:822](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L822)
 
 findOneOrFail 查询
 
@@ -1046,7 +1046,7 @@ AiaoRxChange.findOneOrFail({
 static get: (options) => Observable<AiaoRxChange>;
 ```
 
-Defined in: [rx/src/system/change.ts:834](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L834)
+Defined in: [rx/src/system/change.ts:834](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/change.ts#L834)
 
 get 查询
 

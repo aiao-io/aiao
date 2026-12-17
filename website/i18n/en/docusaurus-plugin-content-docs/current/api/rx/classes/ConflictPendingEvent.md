@@ -1,6 +1,6 @@
 # ConflictPendingEvent
 
-Defined in: [rx/src/rx-events.ts:554](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L554)
+Defined in: [rx/src/rx-events.ts:554](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L554)
 
 冲突待处理事件
 
@@ -14,7 +14,7 @@ Defined in: [rx/src/rx-events.ts:554](https://github.com/aiao-io/rx/blob/da799da
 new ConflictPendingEvent(conflicts): ConflictPendingEvent;
 ```
 
-Defined in: [rx/src/rx-events.ts:557](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L557)
+Defined in: [rx/src/rx-events.ts:557](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L557)
 
 #### Parameters
 
@@ -34,7 +34,7 @@ Defined in: [rx/src/rx-events.ts:557](https://github.com/aiao-io/rx/blob/da799da
 readonly conflicts: Conflict[];
 ```
 
-Defined in: [rx/src/rx-events.ts:559](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L559)
+Defined in: [rx/src/rx-events.ts:559](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L559)
 
 待处理的冲突列表
 
@@ -46,4 +46,4 @@ Defined in: [rx/src/rx-events.ts:559](https://github.com/aiao-io/rx/blob/da799da
 readonly type: "CONFLICT_PENDING" = CONFLICT_PENDING_EVENT;
 ```
 
-Defined in: [rx/src/rx-events.ts:555](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L555)
+Defined in: [rx/src/rx-events.ts:555](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L555)

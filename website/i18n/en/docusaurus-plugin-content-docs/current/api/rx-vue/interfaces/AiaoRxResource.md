@@ -4,7 +4,7 @@ sidebar_label: 'AiaoRxResource⟨T⟩'
 
 # AiaoRxResource`<T>`
 
-Defined in: [rx-vue/src/hooks.ts:77](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L77)
+Defined in: [rx-vue/src/hooks.ts:77](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L77)
 
 基础查询 hooks 返回的响应式资源。
 
@@ -58,7 +58,7 @@ const { value } = useGet(User, 'user-1'); // ❌ 一次性快照，之后永不�
 readonly error: Error | undefined;
 ```
 
-Defined in: [rx-vue/src/hooks.ts:86](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L86)
+Defined in: [rx-vue/src/hooks.ts:86](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L86)
 
 本轮查询的错误；成功或重查开始时清空。非 `Error` 载荷会被包成真正的 `Error`。
 
@@ -70,7 +70,7 @@ Defined in: [rx-vue/src/hooks.ts:86](https://github.com/aiao-io/rx/blob/da799dae
 readonly hasValue: boolean;
 ```
 
-Defined in: [rx-vue/src/hooks.ts:99](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L99)
+Defined in: [rx-vue/src/hooks.ts:99](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L99)
 
 `value` 是否属于**当前**查询条件。重查开始即落回 `false`，收到 next 才为 `true`。
 
@@ -82,7 +82,7 @@ Defined in: [rx-vue/src/hooks.ts:99](https://github.com/aiao-io/rx/blob/da799dae
 readonly isEmpty: boolean | undefined;
 ```
 
-Defined in: [rx-vue/src/hooks.ts:95](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L95)
+Defined in: [rx-vue/src/hooks.ts:95](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L95)
 
 结果是否为空：数组按 `length === 0`，单实体按 `== null`。
 `undefined` 表示本轮尚无结论（加载中、出错、或无 next 就 complete）。
@@ -95,7 +95,7 @@ Defined in: [rx-vue/src/hooks.ts:95](https://github.com/aiao-io/rx/blob/da799dae
 readonly isLoading: boolean;
 ```
 
-Defined in: [rx-vue/src/hooks.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L90)
+Defined in: [rx-vue/src/hooks.ts:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L90)
 
 是否有一轮查询正在进行（从订阅入口到首个 next / error / complete）。
 
@@ -107,7 +107,7 @@ Defined in: [rx-vue/src/hooks.ts:90](https://github.com/aiao-io/rx/blob/da799dae
 readonly value: T;
 ```
 
-Defined in: [rx-vue/src/hooks.ts:82](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L82)
+Defined in: [rx-vue/src/hooks.ts:82](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-vue/src/hooks.ts#L82)
 
 查询结果；订阅前与出错时是 hook 的 `defaultValue`，
 重查期间保留上一轮的值（配合 `hasValue` 判断是否可信）。

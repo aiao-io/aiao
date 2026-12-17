@@ -4,7 +4,7 @@
 const SYSTEM_ENTITIES: readonly EntityType[] = SYSTEM_ENTITY_REGISTRY;
 ```
 
-Defined in: [rx/src/system/system-entities.ts:55](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system-entities.ts#L55)
+Defined in: [rx/src/system/system-entities.ts:55](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/system-entities.ts#L55)
 
 本进程见过的全部系统表身份
 

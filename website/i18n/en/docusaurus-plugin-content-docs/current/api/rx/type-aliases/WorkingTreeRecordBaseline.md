@@ -4,7 +4,7 @@
 type WorkingTreeRecordBaseline = Readonly<Record<string, unknown>>;
 ```
 
-Defined in: [rx/src/capture/write-preconditions.ts:40](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/write-preconditions.ts#L40)
+Defined in: [rx/src/capture/write-preconditions.ts:40](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/write-preconditions.ts#L40)
 
 一条记录的基线：调用方读出这条记录时各字段的落库值
 

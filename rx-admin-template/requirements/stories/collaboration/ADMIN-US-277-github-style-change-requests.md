@@ -21,7 +21,7 @@ capabilities: []
 
 ## 背景
 
-- 依据 [D-33](../../decisions.md#d-33变更请求照-github-的拉取请求改版列表-pulls-与详情-pullid-分三个页签分支页可以新建变更请求)（2026-12-08 产品负责人提出并拍板）。参照物：GitHub 的拉取请求列表（https://github.com/aiao-io/rx/pulls）、详情（https://github.com/aiao-io/rx/pull/267）与 branches 页（https://github.com/aiao-io/rx/branches）。
+- 依据 [D-33](../../decisions.md#d-33变更请求照-github-的拉取请求改版列表-pulls-与详情-pullid-分三个页签分支页可以新建变更请求)（2026-12-08 产品负责人提出并拍板）。参照物：GitHub 的拉取请求列表（https://github.com/aiao-io/aiao/pulls）、详情（https://github.com/aiao-io/aiao/pull/267）与 branches 页（https://github.com/aiao-io/aiao/branches）。
 - 规则、权限、命令与数据不变，只改呈现、地址与入口位置。协作界面是协作包里写一份的原生 DOM，三端同时生效；按 [D-30](../../decisions.md#d-30本轮收口只以-react-端验收angular-与-vue-不作为放行条件) 只在 React 上验收。
 - 本故事接替 [ADMIN-US-263](ADMIN-US-263-single-screen-review-merge-checklist.md) AC#1 里「一屏、没有页签」（清单、批准、合并、离线与改动上评论的规则不变，只是分在三个页签里），原 AC 旁写明接替关系。[ADMIN-US-265](ADMIN-US-265-review-inbox-notifications-presence-in-shell.md) AC#2 的三组与口径不变，只是从列表上方挪到框的表头右边；ADMIN-US-237、240、247、265 的 AC 与证据里写到的变更请求地址随之换成新地址。
 - 旧地址：产品没上线，`/changes` 与 `/changes/:id` 不留重定向（[D-31](../../decisions.md#d-31首发无需旧版本升级)）。

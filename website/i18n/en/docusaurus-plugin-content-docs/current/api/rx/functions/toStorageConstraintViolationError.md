@@ -4,7 +4,7 @@
 function toStorageConstraintViolationError(cause, metadata, rows): unknown;
 ```
 
-Defined in: [rx/src/system/exclusion-violation.ts:308](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/exclusion-violation.ts#L308)
+Defined in: [rx/src/system/exclusion-violation.ts:308](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/exclusion-violation.ts#L308)
 
 写入路径的存储约束违约归一化：CHECK 归 [AiaoRxCheckViolationError](/api/rx/classes/AiaoRxCheckViolationError.md)、区间排他归
 [AiaoRxExclusionViolationError](/api/rx/classes/AiaoRxExclusionViolationError.md)，其余原样返回。

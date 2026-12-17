@@ -4,7 +4,7 @@
 type QueryCachePendingWriteIds = () => Promise<ReadonlySet<string>>;
 ```
 
-Defined in: [rx/src/repository/query-cache.interface.ts:177](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache.interface.ts#L177)
+Defined in: [rx/src/repository/query-cache.interface.ts:177](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/repository/query-cache.interface.ts#L177)
 
 查询出站队列此刻占着哪些实体 id。
 

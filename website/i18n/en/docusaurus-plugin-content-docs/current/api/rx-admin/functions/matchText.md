@@ -4,7 +4,7 @@
 function matchText(query, text): MatchResult | null;
 ```
 
-Defined in: [rx-admin/src/palette/fuzzy.ts:77](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/palette/fuzzy.ts#L77)
+Defined in: [rx-admin/src/palette/fuzzy.ts:77](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin/src/palette/fuzzy.ts#L77)
 
 模糊匹配：查询按空白拆成多个词，每个词都必须命中；连续子串优于离散子序列，开头与词边界加分。
 

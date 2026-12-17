@@ -1,6 +1,6 @@
 # AiaoRxMissingPluginError
 
-Defined in: [rx/src/AiaoRxError.ts:164](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L164)
+Defined in: [rx/src/AiaoRxError.ts:164](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L164)
 
 声明了某个策略、却没装提供它的插件。
 
@@ -46,7 +46,7 @@ new AiaoRxMissingPluginError(
 ): AiaoRxMissingPluginError;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:167](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L167)
+Defined in: [rx/src/AiaoRxError.ts:167](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L167)
 
 #### Parameters
 
@@ -74,7 +74,7 @@ Defined in: [rx/src/AiaoRxError.ts:167](https://github.com/aiao-io/rx/blob/da799
 readonly capability: string;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:171](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L171)
+Defined in: [rx/src/AiaoRxError.ts:171](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L171)
 
 该实体声明的、需要插件支撑的能力
 
@@ -100,7 +100,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: "RX_PLUGIN_MISSING";
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:165](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L165)
+Defined in: [rx/src/AiaoRxError.ts:165](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L165)
 
 ---
 
@@ -110,7 +110,7 @@ Defined in: [rx/src/AiaoRxError.ts:165](https://github.com/aiao-io/rx/blob/da799
 readonly entity: string;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:169](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L169)
+Defined in: [rx/src/AiaoRxError.ts:169](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L169)
 
 触发这条错误的实体名（元数据里的 `name`）
 
@@ -150,7 +150,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly packageName: string;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:173](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L173)
+Defined in: [rx/src/AiaoRxError.ts:173](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L173)
 
 要安装的包名
 
@@ -162,7 +162,7 @@ Defined in: [rx/src/AiaoRxError.ts:173](https://github.com/aiao-io/rx/blob/da799
 readonly registration: string;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:175](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L175)
+Defined in: [rx/src/AiaoRxError.ts:175](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L175)
 
 装上之后的注册写法
 
@@ -188,7 +188,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly subject: string = 'engine';
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:181](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L181)
+Defined in: [rx/src/AiaoRxError.ts:181](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L181)
 
 缺的那一半叫什么，嵌进 `no ${subject} is installed`。
 

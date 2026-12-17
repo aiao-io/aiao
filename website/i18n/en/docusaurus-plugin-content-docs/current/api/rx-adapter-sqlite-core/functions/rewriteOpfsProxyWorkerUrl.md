@@ -4,7 +4,7 @@
 function rewriteOpfsProxyWorkerUrl(scriptUrl, opfsProxyPath): string | URL;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-oo1-load.utils.ts:134](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-oo1-load.utils.ts#L134)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-oo1-load.utils.ts:134](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-oo1-load.utils.ts#L134)
 
 把 sqlite3 内置的 OPFS proxy worker URL 重写到用户提供的路径。
 

@@ -113,12 +113,12 @@ Vue `@aiao/rx-plugin-working-tree-vue`（本包） 的
 
 ## 文档
 
-- 仓库主页：[https://github.com/aiao-io/rx](https://github.com/aiao-io/rx)
+- 仓库主页：[https://github.com/aiao-io/aiao](https://github.com/aiao-io/aiao)
 - 工作树与提交能力见 [`@aiao/rx-plugin-working-tree`](/api/rx-plugin-working-tree/README.md)
 
 ## License
 
-[MIT](https://github.com/aiao-io/rx/blob/main/LICENSE)
+[MIT](https://github.com/aiao-io/aiao/blob/main/LICENSE)
 
 rx-plugin-working-tree-vue - Vue 集成层
 

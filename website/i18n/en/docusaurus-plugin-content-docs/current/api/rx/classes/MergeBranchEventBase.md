@@ -1,6 +1,6 @@
 # MergeBranchEventBase
 
-Defined in: [rx/src/rx-events.ts:451](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L451)
+Defined in: [rx/src/rx-events.ts:451](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L451)
 
 三个分支合并事件的共同载荷
 
@@ -23,7 +23,7 @@ Defined in: [rx/src/rx-events.ts:451](https://github.com/aiao-io/rx/blob/da799da
 new MergeBranchEventBase(sourceBranch, targetBranch): MergeBranchEventBase;
 ```
 
-Defined in: [rx/src/rx-events.ts:452](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L452)
+Defined in: [rx/src/rx-events.ts:452](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L452)
 
 #### Parameters
 
@@ -44,7 +44,7 @@ Defined in: [rx/src/rx-events.ts:452](https://github.com/aiao-io/rx/blob/da799da
 readonly sourceBranch: string;
 ```
 
-Defined in: [rx/src/rx-events.ts:454](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L454)
+Defined in: [rx/src/rx-events.ts:454](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L454)
 
 源分支名称
 
@@ -56,6 +56,6 @@ Defined in: [rx/src/rx-events.ts:454](https://github.com/aiao-io/rx/blob/da799da
 readonly targetBranch: string;
 ```
 
-Defined in: [rx/src/rx-events.ts:456](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L456)
+Defined in: [rx/src/rx-events.ts:456](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-events.ts#L456)
 
 目标分支名称

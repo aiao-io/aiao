@@ -4,7 +4,7 @@
 function isStaleEntityEvent<T>(rx, event): boolean;
 ```
 
-Defined in: [rx/src/query/stale-event.utils.ts:62](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/query/stale-event.utils.ts#L62)
+Defined in: [rx/src/query/stale-event.utils.ts:62](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/query/stale-event.utils.ts#L62)
 
 判断一条实体变更事件相对实体缓存是否陈旧。
 

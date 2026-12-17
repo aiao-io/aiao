@@ -4,7 +4,7 @@
 function formatFileSize(bytes): string;
 ```
 
-Defined in: [utils/src/file/index.ts:19](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/file/index.ts#L19)
+Defined in: [utils/src/file/index.ts:19](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/file/index.ts#L19)
 
 把字节数格式化成带单位的可读字符串。
 

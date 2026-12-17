@@ -4,7 +4,7 @@
 function validateQueryAgainstEncryptedColumns(args): void;
 ```
 
-Defined in: [rx-adapter-encrypted/src/metadata-validation.ts:289](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/metadata-validation.ts#L289)
+Defined in: [rx-adapter-encrypted/src/metadata-validation.ts:289](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-encrypted/src/metadata-validation.ts#L289)
 
 拒绝在加密列上过滤、排序、分组或显式投影。
 

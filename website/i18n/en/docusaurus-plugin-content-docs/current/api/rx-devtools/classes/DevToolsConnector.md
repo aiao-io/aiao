@@ -1,6 +1,6 @@
 # DevToolsConnector
 
-Defined in: [rx-devtools/src/connector.ts:136](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector.ts#L136)
+Defined in: [rx-devtools/src/connector.ts:136](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector.ts#L136)
 
 AiaoRX DevTools 连接器。
 
@@ -14,7 +14,7 @@ AiaoRX DevTools 连接器。
 new DevToolsConnector(options?): DevToolsConnector;
 ```
 
-Defined in: [rx-devtools/src/connector.ts:206](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector.ts#L206)
+Defined in: [rx-devtools/src/connector.ts:206](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector.ts#L206)
 
 #### Parameters
 
@@ -40,7 +40,7 @@ RangeError 当 `options.maxBufferSize` 不是正安全整数时（由 `EventBuff
 get capabilities(): DevToolsCapability;
 ```
 
-Defined in: [rx-devtools/src/connector.ts:198](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector.ts#L198)
+Defined in: [rx-devtools/src/connector.ts:198](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector.ts#L198)
 
 本页授予 DevTools 的命令能力档。
 
@@ -62,7 +62,7 @@ Defined in: [rx-devtools/src/connector.ts:198](https://github.com/aiao-io/rx/blo
 get connected(): boolean;
 ```
 
-Defined in: [rx-devtools/src/connector.ts:177](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector.ts#L177)
+Defined in: [rx-devtools/src/connector.ts:177](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector.ts#L177)
 
 DevTools 是否已确认握手。
 
@@ -85,7 +85,7 @@ buffer 会一次性冲出。[disconnect](#disconnect) 与 `DISCONNECT` 命令都
 get enabled(): boolean;
 ```
 
-Defined in: [rx-devtools/src/connector.ts:188](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector.ts#L188)
+Defined in: [rx-devtools/src/connector.ts:188](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector.ts#L188)
 
 连接器是否启用。
 
@@ -106,7 +106,7 @@ Defined in: [rx-devtools/src/connector.ts:188](https://github.com/aiao-io/rx/blo
 disconnect(): void;
 ```
 
-Defined in: [rx-devtools/src/connector.ts:275](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector.ts#L275)
+Defined in: [rx-devtools/src/connector.ts:275](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector.ts#L275)
 
 断开 connector 通信并清理本地监听。
 
@@ -136,7 +136,7 @@ init(
 ): void;
 ```
 
-Defined in: [rx-devtools/src/connector.ts:233](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector.ts#L233)
+Defined in: [rx-devtools/src/connector.ts:233](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector.ts#L233)
 
 初始化连接器并注册唯一的 AiaoRx 实例。
 

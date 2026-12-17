@@ -1,6 +1,6 @@
 # @aiao/rx-plugin-querycache
 
-> Implements: [US-025 core plugin extraction](https://github.com/aiao-io/rx/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)
+> Implements: [US-025 core plugin extraction](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)
 
 The read engine for `SyncType.QueryCache`: fetch from the remote by `where`, compare `updatedAt` metadata, write results into a local disposable cache, and deduplicate concurrent identical queries.
 

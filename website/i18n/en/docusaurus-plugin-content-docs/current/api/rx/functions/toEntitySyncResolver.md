@@ -4,7 +4,7 @@
 function toEntitySyncResolver(source): EntitySyncResolver;
 ```
 
-Defined in: [rx/src/sync-contract/entity-sync-resolver.ts:150](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/entity-sync-resolver.ts#L150)
+Defined in: [rx/src/sync-contract/entity-sync-resolver.ts:150](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/sync-contract/entity-sync-resolver.ts#L150)
 
 把历史签名里的 `databaseSync` 参数归一成解析器。
 

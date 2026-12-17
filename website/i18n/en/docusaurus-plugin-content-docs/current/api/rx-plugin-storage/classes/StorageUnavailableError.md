@@ -1,6 +1,6 @@
 # StorageUnavailableError
 
-Defined in: [rx-plugin-storage/src/errors.ts:142](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L142)
+Defined in: [rx-plugin-storage/src/errors.ts:142](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L142)
 
 当前环境或 AiaoRx 配置无法提供 storage 依赖时抛出。
 
@@ -16,7 +16,7 @@ Defined in: [rx-plugin-storage/src/errors.ts:142](https://github.com/aiao-io/rx/
 new StorageUnavailableError(message): StorageUnavailableError;
 ```
 
-Defined in: [rx-plugin-storage/src/errors.ts:144](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L144)
+Defined in: [rx-plugin-storage/src/errors.ts:144](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-storage/src/errors.ts#L144)
 
 创建 storage 不可用错误。
 

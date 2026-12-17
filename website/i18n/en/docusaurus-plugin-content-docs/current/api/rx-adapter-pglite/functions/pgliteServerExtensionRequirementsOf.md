@@ -4,7 +4,7 @@
 function pgliteServerExtensionRequirementsOf(entities, resolveMetadata?): PGliteServerExtensionRequirements;
 ```
 
-Defined in: [rx-adapter-pglite/src/pglite.utils.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L42)
+Defined in: [rx-adapter-pglite/src/pglite.utils.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L42)
 
 一组实体要求适配器装载的 PGlite 服务端扩展（见 `pglite-server-extensions.ts`）：
 有实体声明了区间排他（`exclusions`）即要 `btree_gist`。

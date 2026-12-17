@@ -1,6 +1,6 @@
 # I18nBinding
 
-Defined in: [rx-i18n-vue/src/use-i18n.ts:19](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-vue/src/use-i18n.ts#L19)
+Defined in: [rx-i18n-vue/src/use-i18n.ts:19](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-vue/src/use-i18n.ts#L19)
 
 Vue 原生响应式国际化绑定。
 
@@ -22,7 +22,7 @@ Vue 原生响应式国际化绑定。
 readonly availableLocales: ComputedRef<string[]>;
 ```
 
-Defined in: [rx-i18n-vue/src/use-i18n.ts:26](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-vue/src/use-i18n.ts#L26)
+Defined in: [rx-i18n-vue/src/use-i18n.ts:26](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-vue/src/use-i18n.ts#L26)
 
 已注册目录的语言集合。
 
@@ -122,7 +122,7 @@ Defined in: packages/rx-i18n/dist/i18n.d.ts:137
 readonly locale: Readonly<Ref<string>>;
 ```
 
-Defined in: [rx-i18n-vue/src/use-i18n.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-vue/src/use-i18n.ts#L24)
+Defined in: [rx-i18n-vue/src/use-i18n.ts:24](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-i18n-vue/src/use-i18n.ts#L24)
 
 当前生效语言。
 

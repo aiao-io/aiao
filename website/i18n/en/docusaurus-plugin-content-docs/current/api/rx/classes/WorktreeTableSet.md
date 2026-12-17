@@ -1,6 +1,6 @@
 # WorktreeTableSet
 
-Defined in: [rx/src/system/worktree-table-set.ts:90](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L90)
+Defined in: [rx/src/system/worktree-table-set.ts:90](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L90)
 
 一套业务表。
 
@@ -21,7 +21,7 @@ Defined in: [rx/src/system/worktree-table-set.ts:90](https://github.com/aiao-io/
 readonly suffix: string | null;
 ```
 
-Defined in: [rx/src/system/worktree-table-set.ts:97](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L97)
+Defined in: [rx/src/system/worktree-table-set.ts:97](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L97)
 
 物理名后缀；主表集为 `null`
 
@@ -33,7 +33,7 @@ Defined in: [rx/src/system/worktree-table-set.ts:97](https://github.com/aiao-io/
 readonly static MAIN: WorktreeTableSet;
 ```
 
-Defined in: [rx/src/system/worktree-table-set.ts:94](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L94)
+Defined in: [rx/src/system/worktree-table-set.ts:94](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L94)
 
 主检出位的那一套：现有业务表
 
@@ -47,7 +47,7 @@ Defined in: [rx/src/system/worktree-table-set.ts:94](https://github.com/aiao-io/
 get heldBranchWhere(): WorktreeHeldBranchWhere;
 ```
 
-Defined in: [rx/src/system/worktree-table-set.ts:126](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L126)
+Defined in: [rx/src/system/worktree-table-set.ts:126](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L126)
 
 这套表的检出位持有的那条分支怎么查：主表集是 `activated = true`，影子表集是 `activeKey = 持有键`
 
@@ -71,7 +71,7 @@ Defined in: [rx/src/system/worktree-table-set.ts:126](https://github.com/aiao-io
 get holderKey(): string;
 ```
 
-Defined in: [rx/src/system/worktree-table-set.ts:114](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L114)
+Defined in: [rx/src/system/worktree-table-set.ts:114](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L114)
 
 这套表的检出位持有分支时写进 `rx_branch.activeKey` 的键
 
@@ -97,7 +97,7 @@ Defined in: [rx/src/system/worktree-table-set.ts:114](https://github.com/aiao-io
 get isMain(): boolean;
 ```
 
-Defined in: [rx/src/system/worktree-table-set.ts:100](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L100)
+Defined in: [rx/src/system/worktree-table-set.ts:100](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L100)
 
 是否主检出位的那一套
 
@@ -113,7 +113,7 @@ Defined in: [rx/src/system/worktree-table-set.ts:100](https://github.com/aiao-io
 accepts(metadata, eventSuffix): boolean;
 ```
 
-Defined in: [rx/src/system/worktree-table-set.ts:240](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L240)
+Defined in: [rx/src/system/worktree-table-set.ts:240](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L240)
 
 挂着这套表的实例收不收一条实体事件：事件那一行所在的表，是不是这套表上这个实体读的那张。
 
@@ -144,7 +144,7 @@ Defined in: [rx/src/system/worktree-table-set.ts:240](https://github.com/aiao-io
 eventTagOf(metadata): object;
 ```
 
-Defined in: [rx/src/system/worktree-table-set.ts:254](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L254)
+Defined in: [rx/src/system/worktree-table-set.ts:254](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L254)
 
 这套表上一个实体的事件要带的表集标记，展开进事件数据：写落在影子表上带 `tableSetSuffix`，落在主表集什么都不带。
 
@@ -178,7 +178,7 @@ readonly tableSetSuffix?: string;
 has(metadata): boolean;
 ```
 
-Defined in: [rx/src/system/worktree-table-set.ts:210](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L210)
+Defined in: [rx/src/system/worktree-table-set.ts:210](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L210)
 
 该实体在这套表里有没有自己的副本。
 
@@ -202,7 +202,7 @@ Defined in: [rx/src/system/worktree-table-set.ts:210](https://github.com/aiao-io
 ownerSuffixOf(metadata): string | undefined;
 ```
 
-Defined in: [rx/src/system/worktree-table-set.ts:224](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L224)
+Defined in: [rx/src/system/worktree-table-set.ts:224](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L224)
 
 这套表上一个实体的写落在哪套表：有副本落在本套（返回后缀），没有副本落在主表集（返回 `undefined`）。
 
@@ -231,7 +231,7 @@ Defined in: [rx/src/system/worktree-table-set.ts:224](https://github.com/aiao-io
 static isSuffix(value): boolean;
 ```
 
-Defined in: [rx/src/system/worktree-table-set.ts:173](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L173)
+Defined in: [rx/src/system/worktree-table-set.ts:173](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L173)
 
 是不是表集后缀的形状（`wt_` 加 1～12 位小写字母或数字）。
 
@@ -259,7 +259,7 @@ Defined in: [rx/src/system/worktree-table-set.ts:173](https://github.com/aiao-io
 static of(suffix, entities): WorktreeTableSet;
 ```
 
-Defined in: [rx/src/system/worktree-table-set.ts:145](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L145)
+Defined in: [rx/src/system/worktree-table-set.ts:145](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L145)
 
 可写检出位的一套表。
 
@@ -288,7 +288,7 @@ Defined in: [rx/src/system/worktree-table-set.ts:145](https://github.com/aiao-io
 static schemaFingerprintOf(entities, entityStorage?): string;
 ```
 
-Defined in: [rx/src/system/worktree-table-set.ts:192](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L192)
+Defined in: [rx/src/system/worktree-table-set.ts:192](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L192)
 
 一套表的结构指纹（US-314 B2.6）：成员实体的结构，在备份清单的结构指纹之外还看约束（`checks` / `exclusions`）、生成列与 `log`，
 并上成员的实例级存储声明。
@@ -322,7 +322,7 @@ Defined in: [rx/src/system/worktree-table-set.ts:192](https://github.com/aiao-io
 static suffixOfHolderKey(activeKey): string | null;
 ```
 
-Defined in: [rx/src/system/worktree-table-set.ts:160](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L160)
+Defined in: [rx/src/system/worktree-table-set.ts:160](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/worktree-table-set.ts#L160)
 
 从持有键读回影子表集的后缀。
 

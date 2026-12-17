@@ -4,7 +4,7 @@
 function resolveSingleActiveBranch(executor, host): Promise<AiaoRxBranch>;
 ```
 
-Defined in: [rx/src/system/active-branch-guard.ts:354](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L354)
+Defined in: [rx/src/system/active-branch-guard.ts:354](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/active-branch-guard.ts#L354)
 
 **只给首次启用迁移用**：读出唯一的 active 分支，零 active 时恢复到 `main`。
 

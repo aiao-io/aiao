@@ -1,6 +1,6 @@
 # RemoteMergeResult
 
-Defined in: [rx/src/rx-adapter.ts:52](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L52)
+Defined in: [rx/src/rx-adapter.ts:52](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L52)
 
 远端合并一批本地变更之后回传的结果
 
@@ -19,7 +19,7 @@ Defined in: [rx/src/rx-adapter.ts:52](https://github.com/aiao-io/rx/blob/da799da
 maxChangeId?: number;
 ```
 
-Defined in: [rx/src/rx-adapter.ts:54](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L54)
+Defined in: [rx/src/rx-adapter.ts:54](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L54)
 
 本次远端最大变更 id
 
@@ -31,6 +31,6 @@ Defined in: [rx/src/rx-adapter.ts:54](https://github.com/aiao-io/rx/blob/da799da
 results: RemoteChangeResult[];
 ```
 
-Defined in: [rx/src/rx-adapter.ts:56](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L56)
+Defined in: [rx/src/rx-adapter.ts:56](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L56)
 
 每条源变更的结果；必须恰好覆盖调用时传入的全部 `changes`

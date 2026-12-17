@@ -4,7 +4,7 @@
 function injectAdminShell(): AdminShell<LucideIconInput>;
 ```
 
-Defined in: [rx-admin-angular/src/context.ts:49](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/context.ts#L49)
+Defined in: [rx-admin-angular/src/context.ts:49](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-admin-angular/src/context.ts#L49)
 
 读取最近的外壳，须在注入上下文中调用。
 

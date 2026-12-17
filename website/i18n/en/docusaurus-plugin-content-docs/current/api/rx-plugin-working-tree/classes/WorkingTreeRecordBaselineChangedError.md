@@ -1,6 +1,6 @@
 # WorkingTreeRecordBaselineChangedError
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:107](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L107)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:107](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L107)
 
 写入带的记录基线之后，库里的记录已被改过（或已被删除）
 
@@ -22,7 +22,7 @@ Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:107]
 new WorkingTreeRecordBaselineChangedError(conflicts): WorkingTreeRecordBaselineChangedError;
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:114](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L114)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:114](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L114)
 
 #### Parameters
 
@@ -60,7 +60,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly conflicts: readonly WorkingTreeRecordConflict[];
 ```
 
-Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:109](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L109)
+Defined in: [rx-plugin-working-tree/src/working-tree/write-preconditions.ts:109](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-working-tree/src/working-tree/write-preconditions.ts#L109)
 
 全部不符的条目，按写入顺序
 

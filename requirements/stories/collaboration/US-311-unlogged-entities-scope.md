@@ -133,6 +133,6 @@ demo 的草稿页只显示 `entity === 'Todo'` 的条目（`workspace.page.ts` �
 
 ## References
 
-- [PR #122](https://github.com/aiao-io/rx/pull/122)（squash `b109ba33`）— 交付
+- [PR #122](https://github.com/aiao-io/aiao/pull/122)（squash `b109ba33`）— 交付
 - [epic-006 多检出位对 storage 与 workspace 插件的影响](../../epics/epic-006-working-tree-commits.md#对-storage-与-workspace-插件的影响)
 - [epic-006 版本化域](../../epics/epic-006-working-tree-commits.md#版本化域tracked--untracked)

@@ -2,17 +2,13 @@
 
 # AiaoRX
 
-[![PR CI](https://github.com/aiao-io/rx/actions/workflows/aiao.yml/badge.svg?branch=main)](https://github.com/aiao-io/rx/actions/workflows/aiao.yml)
+[![PR CI](https://github.com/aiao-io/aiao/actions/workflows/aiao.yml/badge.svg?branch=main)](https://github.com/aiao-io/aiao/actions/workflows/aiao.yml)
 [![npm](https://img.shields.io/npm/v/@aiao/rx)](https://www.npmjs.com/package/@aiao/rx)
-[![codecov](https://codecov.io/gh/aiao-io/rx/graph/badge.svg?token=VJW8U2PNBG)](https://codecov.io/gh/aiao-io/rx)
+[![codecov](https://codecov.io/gh/aiao-io/aiao/graph/badge.svg?token=VJW8U2PNBG)](https://codecov.io/gh/aiao-io/aiao)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![Docs](https://img.shields.io/badge/docs-rx.aiao.io-0ea5e9)](https://rx.aiao.io/en/)
 
 </div>
-
-> **Naming notice:** `@aiao/rx` is a temporary npm package name. We’ll continue using it for a transition period before switching to a new name. We haven’t chosen a permanent name yet.
->
-> **Acknowledgment:** Daniel Meyer’s [RxDB](https://rxdb.info), published as `rxdb` on npm, is a great project that inspired many of our ideas. Thank you, Daniel, for creating it. Our project is developed independently and is not affiliated with RxDB. It is neither a fork of RxDB nor a plugin for it.
 
 This project is a TypeScript data layer for local-first applications. It combines SQL storage, reactive queries, entity management, and Angular, React, and Vue integrations. The current published baseline is `v0.0.28`, and the project is still evolving in the 0.x series. See the [release plan](requirements/release-plan.md) for the published scope and the next migration release.
 
@@ -66,7 +62,7 @@ Related projects include [Jazz](https://jazz.tools/), [LiveStore](https://github
 > [!NOTE]
 > The API is still evolving. Pin versions before production use and follow the [migration guide](https://rx.aiao.io/en/docs/migration/). The status overview tracks progress ([138/191 delivered](requirements/status-overview.md)).
 
-Support and feedback are welcome. Use the [bug report](https://github.com/aiao-io/rx/issues/new?template=bug_report.yml), [feature request](https://github.com/aiao-io/rx/issues/new?template=feature_request.yml), or [question form](https://github.com/aiao-io/rx/issues/new?template=question.yml).
+Support and feedback are welcome. Use the [bug report](https://github.com/aiao-io/aiao/issues/new?template=bug_report.yml), [feature request](https://github.com/aiao-io/aiao/issues/new?template=feature_request.yml), or [question form](https://github.com/aiao-io/aiao/issues/new?template=question.yml).
 
 ## Install
 

@@ -4,7 +4,7 @@
 function build_order_by(orderBy?, metadata?, adapter?, fieldAliasMap?): string | undefined;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/query/query\_sql.ts:72](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query/query_sql.ts#L72)
+Defined in: [rx-adapter-sqlite-core/src/query/query\_sql.ts:72](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query/query_sql.ts#L72)
 
 构建排序 SQL
 

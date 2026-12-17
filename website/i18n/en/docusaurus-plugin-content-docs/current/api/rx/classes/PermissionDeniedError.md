@@ -1,6 +1,6 @@
 # PermissionDeniedError
 
-Defined in: [rx/src/entity/entity-permissions.ts:261](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-permissions.ts#L261)
+Defined in: [rx/src/entity/entity-permissions.ts:261](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-permissions.ts#L261)
 
 公开写入口拒绝了写操作：只许系统写（US-027），或缺少行所属作用域上的成员权限（US-029）
 
@@ -38,7 +38,7 @@ try {
 new PermissionDeniedError(violations): PermissionDeniedError;
 ```
 
-Defined in: [rx/src/entity/entity-permissions.ts:262](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-permissions.ts#L262)
+Defined in: [rx/src/entity/entity-permissions.ts:262](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-permissions.ts#L262)
 
 #### Parameters
 
@@ -118,7 +118,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly violations: readonly PermissionViolation[];
 ```
 
-Defined in: [rx/src/entity/entity-permissions.ts:267](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-permissions.ts#L267)
+Defined in: [rx/src/entity/entity-permissions.ts:267](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-permissions.ts#L267)
 
 本次调用的全部违规，按 create / update / delete 排序：`'system'` 的同一实体同一操作只出现一次，
 规则形式的一行一个作用域一条

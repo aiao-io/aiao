@@ -1,6 +1,6 @@
 # AiaoRxIdentity
 
-Defined in: [rx/src/system/identity-binding.ts:31](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L31)
+Defined in: [rx/src/system/identity-binding.ts:31](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L31)
 
 本地库所属的身份
 
@@ -16,7 +16,7 @@ Defined in: [rx/src/system/identity-binding.ts:31](https://github.com/aiao-io/rx
 readonly scope: string;
 ```
 
-Defined in: [rx/src/system/identity-binding.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L42)
+Defined in: [rx/src/system/identity-binding.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L42)
 
 后端标识：同一个身份在不同后端是不同的库
 
@@ -40,7 +40,7 @@ Defined in: [rx/src/system/identity-binding.ts:42](https://github.com/aiao-io/rx
 readonly subject: string;
 ```
 
-Defined in: [rx/src/system/identity-binding.ts:50](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L50)
+Defined in: [rx/src/system/identity-binding.ts:50](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/identity-binding.ts#L50)
 
 身份：未登录用 [RX\_ANONYMOUS\_SUBJECT](/api/rx/variables/RX_ANONYMOUS_SUBJECT.md)，登录用用户 id
 

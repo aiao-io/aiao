@@ -4,7 +4,7 @@
 function queryNeedRefreshCreate<T>(task, changes, refresh_rules, recalculate_rules): object;
 ```
 
-Defined in: [rx/src/query/need\_refresh\_create.ts:24](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/query/need_refresh_create.ts#L24)
+Defined in: [rx/src/query/need\_refresh\_create.ts:24](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/query/need_refresh_create.ts#L24)
 
 ## Type Parameters
 

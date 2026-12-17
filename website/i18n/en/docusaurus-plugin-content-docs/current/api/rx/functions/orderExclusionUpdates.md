@@ -4,7 +4,7 @@
 function orderExclusionUpdates<T>(metadata, items, changeOf): T[];
 ```
 
-Defined in: [rx/src/system/exclusion-write-order.ts:114](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/exclusion-write-order.ts#L114)
+Defined in: [rx/src/system/exclusion-write-order.ts:114](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/exclusion-write-order.ts#L114)
 
 给一个实体的一组更新排序：收窄类在前，其余保持原相对顺序（稳定分组，不做全排序）。
 

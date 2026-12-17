@@ -1,6 +1,6 @@
 # EntityAccessOptions
 
-Defined in: [rx/src/entity/entity-options.interface.ts:129](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L129)
+Defined in: [rx/src/entity/entity-options.interface.ts:129](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L129)
 
 实体的访问声明（US-029、US-039）
 
@@ -38,7 +38,7 @@ class Asset extends EntityBase {}
 readonly scope: EntityAccessScopeOptions | "database";
 ```
 
-Defined in: [rx/src/entity/entity-options.interface.ts:137](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L137)
+Defined in: [rx/src/entity/entity-options.interface.ts:137](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/entity/entity-options.interface.ts#L137)
 
 行所属的作用域
 

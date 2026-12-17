@@ -1,6 +1,6 @@
 # AiaoRxMixedVersionedCacheTransactionError
 
-Defined in: [rx/src/AiaoRxError.ts:210](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L210)
+Defined in: [rx/src/AiaoRxError.ts:210](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L210)
 
 一次批量修改混入了 QueryCache 实体与版本化（Full / Filter）实体。
 
@@ -40,7 +40,7 @@ Defined in: [rx/src/AiaoRxError.ts:210](https://github.com/aiao-io/rx/blob/da799
 new AiaoRxMixedVersionedCacheTransactionError(cacheEntities, versionedEntities): AiaoRxMixedVersionedCacheTransactionError;
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:214](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L214)
+Defined in: [rx/src/AiaoRxError.ts:214](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L214)
 
 #### Parameters
 
@@ -65,7 +65,7 @@ Defined in: [rx/src/AiaoRxError.ts:214](https://github.com/aiao-io/rx/blob/da799
 readonly cacheEntities: readonly string[];
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:216](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L216)
+Defined in: [rx/src/AiaoRxError.ts:216](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L216)
 
 本批中走 QueryCache 的实体名
 
@@ -91,7 +91,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly code: "mixed_versioned_cache_transaction" = 'mixed_versioned_cache_transaction';
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:212](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L212)
+Defined in: [rx/src/AiaoRxError.ts:212](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L212)
 
 US-306 FR-046 指定的稳定错误码；写字面量而非取自码表的理由见本类
 
@@ -147,7 +147,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly versionedEntities: readonly string[];
 ```
 
-Defined in: [rx/src/AiaoRxError.ts:218](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L218)
+Defined in: [rx/src/AiaoRxError.ts:218](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/AiaoRxError.ts#L218)
 
 本批中走版本化同步的实体名
 

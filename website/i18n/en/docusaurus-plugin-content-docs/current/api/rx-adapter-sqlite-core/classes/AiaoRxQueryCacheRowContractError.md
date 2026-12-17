@@ -1,6 +1,6 @@
 # AiaoRxQueryCacheRowContractError
 
-Defined in: [rx-adapter-sqlite-core/src/query-cache-row-contract.ts:22](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query-cache-row-contract.ts#L22)
+Defined in: [rx-adapter-sqlite-core/src/query-cache-row-contract.ts:22](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query-cache-row-contract.ts#L22)
 
 QueryCache 拉取落地时，远端行不满足本地表列契约。
 
@@ -32,7 +32,7 @@ try {
 new AiaoRxQueryCacheRowContractError(message): AiaoRxQueryCacheRowContractError;
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/query-cache-row-contract.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query-cache-row-contract.ts#L23)
+Defined in: [rx-adapter-sqlite-core/src/query-cache-row-contract.ts:23](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/query-cache-row-contract.ts#L23)
 
 #### Parameters
 
@@ -73,7 +73,7 @@ readonly code?:
   | "legacy_system_names_conflict";
 ```
 
-Defined in: [rx-adapter-sqlite-core/src/sqlite-core.utils.ts:318](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.utils.ts#L318)
+Defined in: [rx-adapter-sqlite-core/src/sqlite-core.utils.ts:318](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-sqlite-core/src/sqlite-core.utils.ts#L318)
 
 适配器已断开，或独立连接尚未取得写锁便超过等待上限；
 `legacy_system_names_conflict`：库里同时有改名前后的两套系统表且都有内容，升级不替人挑一套。

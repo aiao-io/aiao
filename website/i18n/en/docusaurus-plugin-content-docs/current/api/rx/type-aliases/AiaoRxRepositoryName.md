@@ -4,7 +4,7 @@
 type AiaoRxRepositoryName = keyof AiaoRxRepositories | (string & object);
 ```
 
-Defined in: [rx/src/rx-adapter.ts:1314](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1314)
+Defined in: [rx/src/rx-adapter.ts:1314](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/rx-adapter.ts#L1314)
 
 门面仓储名称
 

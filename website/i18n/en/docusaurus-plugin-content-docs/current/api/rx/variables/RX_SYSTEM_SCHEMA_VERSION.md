@@ -4,7 +4,7 @@
 const RX_SYSTEM_SCHEMA_VERSION: 10;
 ```
 
-Defined in: [rx/src/system/migration.ts:66](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L66)
+Defined in: [rx/src/system/migration.ts:66](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/system/migration.ts#L66)
 
 系统表结构版本
 

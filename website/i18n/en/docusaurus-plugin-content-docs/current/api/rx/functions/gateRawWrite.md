@@ -4,7 +4,7 @@
 function gateRawWrite<T>(sql, context, execute): Promise<T>;
 ```
 
-Defined in: [rx/src/capture/raw-write-gate.ts:79](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/raw-write-gate.ts#L79)
+Defined in: [rx/src/capture/raw-write-gate.ts:79](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx/src/capture/raw-write-gate.ts#L79)
 
 判定一次 raw 写，放行时才执行语句
 

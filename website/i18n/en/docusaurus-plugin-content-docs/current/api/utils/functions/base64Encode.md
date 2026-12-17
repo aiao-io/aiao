@@ -4,7 +4,7 @@
 function base64Encode(value): string;
 ```
 
-Defined in: [utils/src/crypto/base64Encode.ts:36](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/crypto/base64Encode.ts#L36)
+Defined in: [utils/src/crypto/base64Encode.ts:36](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/crypto/base64Encode.ts#L36)
 
 将 UTF-8 文本或字节数据编码为 Base64。
 

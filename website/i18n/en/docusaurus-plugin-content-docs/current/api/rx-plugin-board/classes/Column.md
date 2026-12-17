@@ -1,6 +1,6 @@
 # Column
 
-Defined in: [rx-plugin-board/src/entities/column.entity.ts:41](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/column.entity.ts#L41)
+Defined in: [rx-plugin-board/src/entities/column.entity.ts:41](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/column.entity.ts#L41)
 
 `Column` —— 看板的列：以 `boardId` 为分组字段的排序域（板内拖列）。
 
@@ -53,7 +53,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:117
 boardId: `${string}-${string}-${string}-${string}-${string}`;
 ```
 
-Defined in: [rx-plugin-board/src/entities/column.entity.ts:42](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/column.entity.ts#L42)
+Defined in: [rx-plugin-board/src/entities/column.entity.ts:42](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/column.entity.ts#L42)
 
 ---
 
@@ -180,7 +180,7 @@ Defined in: packages/rx/dist/entity/entity-base.d.ts:110
 sortOrder: string;
 ```
 
-Defined in: [rx-plugin-board/src/entities/column.entity.ts:44](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/column.entity.ts#L44)
+Defined in: [rx-plugin-board/src/entities/column.entity.ts:44](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/column.entity.ts#L44)
 
 排序键，非空
 
@@ -196,7 +196,7 @@ Defined in: [rx-plugin-board/src/entities/column.entity.ts:44](https://github.co
 title: string;
 ```
 
-Defined in: [rx-plugin-board/src/entities/column.entity.ts:43](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/column.entity.ts#L43)
+Defined in: [rx-plugin-board/src/entities/column.entity.ts:43](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-board/src/entities/column.entity.ts#L43)
 
 ---
 

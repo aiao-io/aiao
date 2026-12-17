@@ -1,6 +1,6 @@
 # IdentityMismatchError
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:284](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L284)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:284](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L284)
 
 本地库绑定的身份与当前会话的身份对不上
 
@@ -29,7 +29,7 @@ new IdentityMismatchError(
 ): IdentityMismatchError;
 ```
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:285](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L285)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:285](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L285)
 
 #### Parameters
 
@@ -56,7 +56,7 @@ Defined in: [rx-plugin-sync/src/scoped-sync.ts:285](https://github.com/aiao-io/r
 readonly boundFingerprint: string;
 ```
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:291](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L291)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:291](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L291)
 
 本地库绑定的身份指纹
 
@@ -68,7 +68,7 @@ Defined in: [rx-plugin-sync/src/scoped-sync.ts:291](https://github.com/aiao-io/r
 readonly boundIdentityKind: ScopedIdentityKind;
 ```
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:287](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L287)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:287](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L287)
 
 本地库绑定的身份种类
 
@@ -110,7 +110,7 @@ Defined in: packages/rx/dist/system/identity-binding.d.ts:110
 readonly currentFingerprint: string;
 ```
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:293](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L293)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:293](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L293)
 
 当前会话的身份指纹
 
@@ -122,7 +122,7 @@ Defined in: [rx-plugin-sync/src/scoped-sync.ts:293](https://github.com/aiao-io/r
 readonly currentIdentityKind: ScopedIdentityKind;
 ```
 
-Defined in: [rx-plugin-sync/src/scoped-sync.ts:289](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L289)
+Defined in: [rx-plugin-sync/src/scoped-sync.ts:289](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-sync/src/scoped-sync.ts#L289)
 
 当前会话的身份种类
 

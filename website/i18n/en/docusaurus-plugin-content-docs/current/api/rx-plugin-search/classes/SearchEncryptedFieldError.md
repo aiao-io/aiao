@@ -1,6 +1,6 @@
 # SearchEncryptedFieldError
 
-Defined in: [rx-plugin-search/src/types.ts:250](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L250)
+Defined in: [rx-plugin-search/src/types.ts:250](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L250)
 
 一个字段同时声明 `encrypted: true` 与 `searchable: true`。
 
@@ -19,7 +19,7 @@ FTS5 只能索引明文，对密文列建立索引毫无意义。这是不可恢
 new SearchEncryptedFieldError(table, column): SearchEncryptedFieldError;
 ```
 
-Defined in: [rx-plugin-search/src/types.ts:251](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L251)
+Defined in: [rx-plugin-search/src/types.ts:251](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L251)
 
 #### Parameters
 
@@ -58,7 +58,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly column: string;
 ```
 
-Defined in: [rx-plugin-search/src/types.ts:255](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L255)
+Defined in: [rx-plugin-search/src/types.ts:255](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L255)
 
 字段名（列名）
 
@@ -112,7 +112,7 @@ Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb141
 readonly table: string;
 ```
 
-Defined in: [rx-plugin-search/src/types.ts:253](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L253)
+Defined in: [rx-plugin-search/src/types.ts:253](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-plugin-search/src/types.ts#L253)
 
 表名
 

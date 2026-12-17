@@ -4,7 +4,7 @@
 function sleep(ms): Promise<void>;
 ```
 
-Defined in: [utils/src/async/sleep.ts:10](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/sleep.ts#L10)
+Defined in: [utils/src/async/sleep.ts:10](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/utils/src/async/sleep.ts#L10)
 
 等待指定的毫秒数
 

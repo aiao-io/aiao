@@ -4,7 +4,7 @@
 function saveFileThroughPage(file, name): Promise<void>;
 ```
 
-Defined in: [rx-devtools/src/connector-providers.ts:76](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-providers.ts#L76)
+Defined in: [rx-devtools/src/connector-providers.ts:76](https://github.com/aiao-io/aiao/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-devtools/src/connector-providers.ts#L76)
 
 用页面自己的下载路径保存一个文件。
 
