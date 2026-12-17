@@ -3,7 +3,7 @@
 > 本文回答下一步顺序、前置与当前准入条件，是排期建议，不改变 story 的 YAML 状态。
 > 状态见 [status-overview](status-overview.md)，当前能力见 [capability-matrix](capability-matrix.md)，发布执行见 [release-plan](release-plan.md)。
 
-## 现状快照
+## 现状快照（截至 2026-12-18 核对）
 
 | 状态           | 数量   |
 | :------------- | :----- |
@@ -22,12 +22,15 @@
 | Story                                                                                                                                                                   | 状态           | 剩什么                                                                                                 | 排期位置 |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------ | -------- |
 | [US-105](stories/framework/US-105-form-field-error-feedback.md)                                                                                                         | 📝 Backlog     | 字段内联错误、保存失败归因、摘要定位与三端状态一致；方案待评审，AC 待实现与验收                        | 需求评审 |
+| [US-018](stories/core/US-018-generator-default-serialization.md)                                                                                                           | 👀 In Review   | 补齐原 PR 的 BREAKING CHANGE 声明与 Release 文本证据，不以 CHANGELOG 补录代替                         | 批次 3   |
 | [US-211](stories/adapter/US-211-multi-miniprogram-platforms.md)                                                                                                         | 🚧 In Progress | 按平台矩阵核对剩余设备验证、demo 走查与公开支持边界                                                    | 批次 3   |
 | [US-403](stories/ui/US-403-entity-components-headless.md)                                                                                                               | 🚧 In Progress | 独立构建产物消费、Angular secondary entry 与三框架质量门禁待收口                                       | 批次 3   |
 | [US-219](stories/adapter/US-219-taro-plugin.md)                                                                                                                         | 👀 In Review   | 当前 Taro 版本的外部安装与开发者工具验收证据                                                           | 批次 3   |
+| [US-530](stories/domain/US-530-admin-shell-preferences-appearance.md) / [US-531](stories/domain/US-531-admin-shell-layout-tabbar.md) / [US-532](stories/domain/US-532-admin-shell-shortcuts-palette-extensions.md) / [US-533](stories/domain/US-533-admin-shell-widgets-lock-general.md) | 🚧 In Progress | 偏好中心、布局、快捷键与顶栏扩展按各故事 AC 收口；三框架公共包与 React 模板同 PR 验证                    | 批次 5   |
 | [US-528](stories/domain/US-528-admin-consumer-example.md)                                                                                                               | 📝 Backlog     | 由 React Admin 模板承接公开包消费与成本验证；仓外闭环和实际业务增量均待验，本轮仅仓内孵化              | 批次 5   |
 | [US-537](stories/domain/US-537-board-backup-restore.md)                                                                                                                 | 🚧 In Progress | 恢复中配额不足、关闭页面后重开的注入分支（AC#9）                                                       | 批次 6   |
 | [US-540](stories/domain/US-540-board-end-to-end-demo.md)                                                                                                                | 🚧 In Progress | demo 既有库初态（AC#7）与无搜索插件构建（AC#12）                                                       | 批次 6   |
+| [US-549](stories/domain/US-549-admin-shell-ui-sdk.md)                                                                                                                    | 👀 In Review   | 完整栈外壳 e2e 与 axe 验收（AC#8）                                                                     | 批次 17  |
 | [US-541](stories/domain/US-541-board-team-sync.md)                                                                                                                      | 📝 Backlog     | 具名团队触发后冻结身份、成员权限、RLS 与冲突规则                                                       | 立项池   |
 | [US-226](stories/adapter/US-226-supabase-pull-count-records.md)                                                                                                         | 📝 Backlog     | 远端日志补记 `transactionId`、广播带上它、按记录重算；先定旧服务端的处理方式                           | 立项池   |
 | [US-041](stories/core/US-041-grant-snapshot-taken-time.md)                                                                                                              | 📝 Backlog     | 授权快照的取得时间借用了记账列 `updatedAt`，共用本地库的交错刷新会丢掉较新的结果；先定做法             | 立项池   |
@@ -36,9 +39,9 @@
 | [US-043](stories/core/US-043-entity-scoped-bucket-pull.md)                                                                                                              | 📝 Backlog     | 价值待证：分区实体只拉登记的分区，撤权与频道仍按完整可读分区；基线 16 / 18 次                          | 立项池   |
 | [US-244](stories/adapter/US-244-supabase-sync-metadata-round-trips.md)                                                                                                  | 📝 Backlog     | 价值待证：A 去掉多余的元数据问询 → B 拉取与写入带回远端标识（候选）                                    | 立项池   |
 | [US-323](stories/collaboration/US-323-switch-branch-writes-never-lost.md)                                                                                               | ✅ Done        | 切换进行中的写入不丢、不串分支（Admin V4）；拉取不切换的另一半是 US-332（立项池）                      | 批次 14  |
-| ADMIN-US-226 立项的其余平台缺口（编号见立项池；US-324、US-333、US-546、US-547 已排进批次 15）                                                                           | 📝 Backlog     | Admin 各有不依赖平台交付的做法；4 条价值待证，见立项池                                                 | 立项池   |
+| ADMIN-US-226 的平台缺口收尾（US-324 / US-333 / US-546 / US-547）                                                                                                         | ✅ Done        | 四条均已按批次 15 验收交付；其他未排期缺口按下方各自准入条件跟踪                                           | 批次 15（已交付） |
 | [US-910](stories/future/US-910-data-i18n.md)                                                                                                                            | 📝 Backlog     | 先证明语言启停入口、删除判据与迟到子行合入；不能只归因于缺夹具                                         | 立项池   |
-| [US-704](stories/future/US-704-p2p-manifest-discovery.md) / [US-705](stories/future/US-705-p2p-byte-transfer.md) / [US-706](stories/future/US-706-p2p-fallback-auth.md) | 🚧 In Progress | 协议层已实现；先选定认证宿主，再接信令、mDNS 与桌面握手，按 AC 在真实宿主上验收                        | 批次 7   |
+| [US-704](stories/future/US-704-p2p-manifest-discovery.md) / [US-705](stories/future/US-705-p2p-byte-transfer.md) / [US-706](stories/future/US-706-p2p-fallback-auth.md) | 🚧 In Progress | 协议层已实现；认证宿主已定为 Supabase Auth + Cloudflare Worker，剩余信令、mDNS、桌面握手及真实宿主验收 | 批次 7   |
 | [US-707](stories/future/US-707-p2p-cross-runtime-e2e.md)                                                                                                                | 🚧 In Progress | 认证宿主已选定（Supabase + Cloudflare）；本轮做独立 demo 与浏览器半边，Electron 下一轮，Tauri 归阶段 B | 批次 7   |
 | [US-713](stories/future/US-713-p2p-admin-console.md)                                                                                                                    | 👀 In Review   | 管理接口、信令踢下线与管理页已在真栈上验收 AC#1～#10；AC#11 待首次 CI 运行确认                         | 批次 7   |
 | [epic-012 P2P 会话与局域网协作](epics/epic-012-p2p-lan-collaboration.md)（US-709 / US-710 / US-711 / US-712）                                                           | 📝 Backlog     | 价值待证；以 US-708 为前置，owner 已定先做 US-709 整库克隆                                             | 立项池   |
@@ -87,7 +90,7 @@ owner 已决定推进 US-704～US-707，US-713 管理后台随独立 demo 交付
 
 | 范围            | 关闭条件                                                                                                                                         |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| US-704          | 先选定认证宿主、用户/设备标识与服务端授权合同（含离线凭据）；再接服务器信令、桌面 mDNS 与会话握手，持有断言按 US-708 在请求时做，并按 AC 验收    |
+| US-704          | 认证宿主已定为 Supabase Auth + Cloudflare Worker，用户/设备标识与服务端授权合同已明确；桌面离线凭据有效期在 US-707 阶段 B 冻结。完成服务器信令、桌面 mDNS 与会话握手，持有断言按 US-708 在请求时做并按 AC 验收 |
 | US-705 / US-706 | 浏览器两上下文与桌面双进程的直传、续传、多源、坏 peer 退避与服务器回退按各自 AC 验收；桌面 TCP 以链路加密为前置                                  |
 | US-707          | 阶段 A 浏览器双 context、Electron 双进程与服务器回退进 CI；阶段 B Tauri 双进程、离线局域网与大文件自动化                                         |
 | US-713          | Worker 管理接口、信令踢下线与管理后台页面；AC 在真实 Supabase 栈与本地 Worker 上验收，处置结果以数据库与 R2 的实际状态为准；AC#11 待首次 CI 运行 |
@@ -182,11 +185,11 @@ Admin 阶段 0 的 V4 实测：拉取窗口内整段落在 `switchBranch()` 进�
 | ---- | ------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | 1    | US-323 | US-306、US-308（Done） | 切换进行中的写入整笔落在确定的分支上，不丢、不串；六个 SQLite 系后端、PGlite 与 sqlite-wasm 浏览器层一致；Admin V4 以意外通过报红 |
 
-ADMIN-US-226 立项的其余平台缺口都在立项池，见下表；它们各自写明 Admin 在平台交付前的做法，不阻塞 Admin 本轮交付。
+ADMIN-US-226 尚未排期的平台缺口按下方立项池的准入条件跟踪；各自的 Admin 侧做法已写明，不阻塞本轮交付。
 
-### 批次 15：Admin 收口的平台前置
+### 批次 15：Admin 收口的平台前置（已交付）
 
-owner 2026-12-06 要求 Admin 本轮范围内的故事全部收口（[Admin 收口计划](../rx-admin-template/requirements/roadmap.md#收口计划)），把挡着 Admin 验收的四条从立项池挪进本批。三端对称、六个后端的证据按各故事 AC 收集；在独立检出位实现，完成后与 Admin 改动同一 PR（#228）评审合入。
+owner 2026-12-06 要求 Admin 本轮范围内的故事全部收口（[Admin 收口计划](../rx-admin-template/requirements/roadmap.md#收口计划)），把挡着 Admin 验收的四条从立项池挪进本批。US-333、US-547、US-546、US-324 均已验收交付；三端对称与六个后端的证据按各故事 AC 收集。
 
 | 顺序 | 范围   | 前置                               | 关闭条件                                                                                                                                 |
 | ---- | ------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
