@@ -1,0 +1,52 @@
+{
+  "name": "@aiao/benchmarks",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "AiaoRX performance benchmarks for SQLite adapter (React version)",
+  "scripts": {
+    "dev": "vite",
+    "build": "pnpm run typecheck && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.typecheck.json"
+  },
+  "dependencies": {
+    "@aiao/orbit": "workspace:*",
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-adapter-pglite": "workspace:*",
+    "@aiao/rx-adapter-sqlite": "workspace:*",
+    "@aiao/rx-adapter-sqlite-wasm": "workspace:*",
+    "@aiao/rx-adapter-sqliteai": "workspace:*",
+    "@aiao/rx-adapter-wa-sqlite": "workspace:*",
+    "@aiao/rx-devtools": "workspace:*",
+    "@aiao/rx-i18n": "workspace:*",
+    "@aiao/rx-i18n-react": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@aiao/rx-plugin-querycache": "workspace:*",
+    "@aiao/rx-plugin-search": "workspace:*",
+    "@aiao/rx-plugin-sync": "workspace:*",
+    "@aiao/rx-plugin-working-tree": "workspace:*",
+    "@aiao/rx-test": "workspace:*",
+    "@aiao/utils": "workspace:*",
+    "@modules/orbit": "workspace:*",
+    "@tailwindcss/postcss": "^4.3.5",
+    "comlink": "^4.4.2",
+    "lucide-react": "^1.91.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "simple-statistics": "^8.0.0",
+    "tailwindcss": "^4.3.5",
+    "wa-sqlite": "https://codeload.github.com/rhashimoto/wa-sqlite/tar.gz/2bf1c59d89eb6497535a4217bc62fec68a0bb994"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "buffer": "6.0.3",
+    "daisyui": "^5.8.3",
+    "isomorphic-git": "1.45.10",
+    "typescript": "~6.0.3",
+    "vite": "8.4.2",
+    "vite-plugin-static-copy": "^4.1.1",
+    "wasm-git": "0.0.17"
+  }
+}

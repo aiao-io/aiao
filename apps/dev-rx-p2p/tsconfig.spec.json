@@ -1,0 +1,37 @@
+{
+  "compilerOptions": {
+    "outDir": "./out-tsc/vitest",
+    "types": ["vitest/globals", "vitest/importMeta", "vite/client", "node", "vitest"],
+    "module": "preserve",
+    "moduleResolution": "bundler"
+  },
+  "extends": "./tsconfig.json",
+  "files": ["src/test-setup.ts"],
+  "include": ["vite.config.mts", "src/**/*.ts", "server/**/*.ts", "shared/**/*.ts"],
+  "references": [
+    {
+      "path": "../../packages/rx-plugin-p2p/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-devtools/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-sync/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-history/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-adapter-supabase/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-adapter-wa-sqlite/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/utils/tsconfig.lib.json"
+    }
+  ]
+}

@@ -1,0 +1,134 @@
+{
+  "format": "aiao-rx-e2e-board-parity",
+  "snapshot": {
+    "seed": {
+      "boardTitle": "AiaoRX 1.0 发布计划",
+      "columns": [
+        {
+          "title": "To do",
+          "tasks": [
+            {
+              "title": "修复登录 bug",
+              "labels": ["核心"],
+              "dueDate": "2026-11-05"
+            },
+            {
+              "title": "写发布说明",
+              "labels": ["文档"],
+              "dueDate": null
+            },
+            {
+              "title": "同步插件适配 Supabase",
+              "labels": ["核心"],
+              "dueDate": "2026-11-08"
+            },
+            {
+              "title": "回归测试：工作树同步",
+              "labels": ["测试"],
+              "dueDate": "2026-11-12"
+            },
+            {
+              "title": "整理同步迁移指南",
+              "labels": ["文档"],
+              "dueDate": "2026-11-12"
+            }
+          ]
+        },
+        {
+          "title": "Doing",
+          "tasks": [
+            {
+              "title": "树拖拽落点修复",
+              "labels": ["核心"],
+              "dueDate": "2026-10-30"
+            },
+            {
+              "title": "同步水位线调优",
+              "labels": ["核心"],
+              "dueDate": "2026-11-01"
+            },
+            {
+              "title": "DevTools 同步面板重构",
+              "labels": [],
+              "dueDate": null
+            },
+            {
+              "title": "补齐三端对称",
+              "labels": ["测试"],
+              "dueDate": "2026-10-28"
+            }
+          ]
+        },
+        {
+          "title": "Done",
+          "tasks": [
+            {
+              "title": "发布桥接版本 v0.0.26",
+              "labels": ["发布"],
+              "dueDate": "2026-10-01"
+            },
+            {
+              "title": "全量同步测试门禁接通",
+              "labels": ["测试"],
+              "dueDate": "2026-10-05"
+            },
+            {
+              "title": "API 基线自动化",
+              "labels": ["发布"],
+              "dueDate": "2026-10-08"
+            }
+          ]
+        },
+        {
+          "title": "Ideas",
+          "tasks": []
+        }
+      ],
+      "labels": [
+        {
+          "name": "核心",
+          "color": "rgb(225, 29, 72)"
+        },
+        {
+          "name": "文档",
+          "color": "rgb(37, 99, 235)"
+        },
+        {
+          "name": "测试",
+          "color": "rgb(22, 163, 74)"
+        },
+        {
+          "name": "发布",
+          "color": "rgb(217, 119, 6)"
+        }
+      ]
+    },
+    "afterDrag": {
+      "columns": [
+        {
+          "title": "To do",
+          "taskTitles": ["写发布说明", "同步插件适配 Supabase", "回归测试：工作树同步", "整理同步迁移指南"]
+        },
+        {
+          "title": "Doing",
+          "taskTitles": ["修复登录 bug", "树拖拽落点修复", "同步水位线调优", "DevTools 同步面板重构", "补齐三端对称"]
+        },
+        {
+          "title": "Done",
+          "taskTitles": ["发布桥接版本 v0.0.26", "全量同步测试门禁接通", "API 基线自动化"]
+        },
+        {
+          "title": "Ideas",
+          "taskTitles": []
+        }
+      ]
+    },
+    "afterEdit": {
+      "taskTitle": "修复登录 bug（回归）",
+      "description": "回归修复验证",
+      "dueDate": "2026-11-20",
+      "labels": ["文档", "核心"]
+    }
+  },
+  "version": 1
+}

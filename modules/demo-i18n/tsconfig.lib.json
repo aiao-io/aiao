@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "out-tsc",
+    "emitDeclarationOnly": true
+  },
+  "extends": "../../tsconfig.base.json",
+  "include": ["*.ts"],
+  "references": [
+    {
+      "path": "../../packages/rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-i18n/tsconfig.lib.json"
+    }
+  ]
+}

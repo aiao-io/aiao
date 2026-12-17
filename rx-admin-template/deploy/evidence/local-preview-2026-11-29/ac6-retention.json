@@ -1,0 +1,175 @@
+{
+  "archive": {
+    "hotBefore": 50308,
+    "hotAfter": 20000,
+    "archived": 30308,
+    "archiveCommandMs": 7141,
+    "oldestHotEvent": "2026-09-19T08:59:32.866Z",
+    "pagesIdentical": true,
+    "recentIdentical": true,
+    "byPrIdentical": true,
+    "events": 50308,
+    "walkMsBefore": 3183,
+    "walkMsAfter": 6068
+  },
+  "at": "2026-11-29T06:38:25.050Z",
+  "auditCountUnchanged": true,
+  "budgets": {
+    "commandMs": 50,
+    "teamPageBytes": 51200
+  },
+  "checks": {
+    "commandsWithinBudget": true,
+    "teamPageWithinBudget": true,
+    "retryReturnsOriginal": true,
+    "expiredRetryIsNewRequest": true,
+    "expiredReceiptsCleaned": true,
+    "archiveMovedEvents": true,
+    "archivedStillQueryable": true,
+    "auditCountUnchanged": true
+  },
+  "commandsAfter": {
+    "thread": {
+      "server": {
+        "count": 100,
+        "p50": 5.6,
+        "p95": 9,
+        "max": 44.6
+      },
+      "endToEnd": {
+        "count": 100,
+        "p50": 8.9,
+        "p95": 16,
+        "max": 95.4
+      }
+    },
+    "read_notice": {
+      "server": {
+        "count": 100,
+        "p50": 4.6,
+        "p95": 6.3,
+        "max": 31
+      },
+      "endToEnd": {
+        "count": 100,
+        "p50": 7.2,
+        "p95": 11.9,
+        "max": 35.9
+      }
+    },
+    "subscribe": {
+      "server": {
+        "count": 100,
+        "p50": 4.7,
+        "p95": 6.1,
+        "max": 7.6
+      },
+      "endToEnd": {
+        "count": 100,
+        "p50": 8.1,
+        "p95": 11.4,
+        "max": 17.5
+      }
+    }
+  },
+  "commandsBefore": {
+    "thread": {
+      "server": {
+        "count": 100,
+        "p50": 6,
+        "p95": 8.2,
+        "max": 12.5
+      },
+      "endToEnd": {
+        "count": 100,
+        "p50": 10,
+        "p95": 14.7,
+        "max": 19.3
+      }
+    },
+    "read_notice": {
+      "server": {
+        "count": 100,
+        "p50": 4.9,
+        "p95": 6,
+        "max": 7.1
+      },
+      "endToEnd": {
+        "count": 100,
+        "p50": 8.5,
+        "p95": 12.5,
+        "max": 17.1
+      }
+    },
+    "subscribe": {
+      "server": {
+        "count": 100,
+        "p50": 4.8,
+        "p95": 6.1,
+        "max": 9
+      },
+      "endToEnd": {
+        "count": 100,
+        "p50": 8.1,
+        "p95": 11,
+        "max": 13.8
+      }
+    }
+  },
+  "expiredAfter": 1,
+  "expiredBefore": 5000,
+  "idempotency": {
+    "original": {
+      "status": 200,
+      "body": {
+        "taskId": "retry-task",
+        "head": "01a22606-bb2d-7f78-995a-7166bcfa2657"
+      }
+    },
+    "within29Days": {
+      "status": 200,
+      "body": {
+        "head": "01a22606-bb2d-7f78-995a-7166bcfa2657",
+        "taskId": "retry-task"
+      },
+      "sameResult": true
+    },
+    "tasksAfterRetry": 1,
+    "beyond31Days": {
+      "status": 409,
+      "error": "exists",
+      "message": "任务标识已存在"
+    }
+  },
+  "kind": "retention",
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据",
+  "policy": {
+    "afterDays": 90,
+    "keepLatest": 20000
+  },
+  "release": "r20261129-062347-de83d51",
+  "rounds": 100,
+  "scale": {
+    "receipts": 20000,
+    "expired": 5000,
+    "audit": 50000,
+    "notices": 10000
+  },
+  "seedMs": 1294,
+  "teamPageAfter": {
+    "ms": 154,
+    "pageBytes": 9418,
+    "responseBytes": 10470,
+    "requests": 7,
+    "unread": 4798,
+    "auditCount": 50611
+  },
+  "teamPageBefore": {
+    "ms": 160,
+    "pageBytes": 9183,
+    "responseBytes": 10220,
+    "requests": 7,
+    "unread": 4899,
+    "auditCount": 50307
+  }
+}

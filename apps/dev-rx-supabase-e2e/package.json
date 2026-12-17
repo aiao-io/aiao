@@ -1,0 +1,8 @@
+{
+  "name": "@aiao/dev-rx-supabase-e2e",
+  "version": "0.0.1",
+  "private": true,
+  "nx": {
+    "name": "dev-rx-supabase-e2e"
+  }
+}

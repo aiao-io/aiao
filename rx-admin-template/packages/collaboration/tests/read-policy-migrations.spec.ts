@@ -1,0 +1,60 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * ADMIN-US-280 AC#7、AC#10 的静态一半：迁移按文件逐个提交、每次发布全量重跑，所以读取判定的加固版本必须是每一处的唯一定义。
+ * 逐个迁移文件找定义或改写读取判定的语句（can_read / can_manage / can_read_topic、admin_workspaces 视图、审核收件箱），
+ * 每一处都要核对邮箱验证；任何一个文件里留着只看成员行的旧写法，全量重跑到它时就会把判定换回宽松的版本。
+ * 运行期的同一项核对是迁移 202612130280 的 admin_private.unverified_read_paths()。
+ */
+const directory = new URL('../../../supabase/migrations/', import.meta.url);
+const migrations = readdirSync(directory)
+  .filter(name => name.endsWith('.sql'))
+  .sort()
+  .map(name => ({ name, sql: readFileSync(new URL(name, directory), 'utf8') }));
+
+/** 一条 CREATE 语句从开头到下一个 `$$;` 或 `;`（视图）为止。 */
+function statements(sql: string, head: RegExp): string[] {
+  const found: string[] = [];
+  for (const match of sql.matchAll(head)) {
+    const start = match.index ?? 0;
+    const body = sql.slice(start);
+    const end =
+      /\$\$/.test(body.slice(0, 400)) ? body.indexOf('$$;', body.indexOf('$$') + 2) + 3 : body.indexOf(';') + 1;
+    found.push(body.slice(0, end));
+  }
+  return found;
+}
+
+const readChecks: readonly [string, RegExp][] = [
+  ['can_read()', /CREATE OR REPLACE FUNCTION admin_private\.can_read\(/g],
+  ['can_manage()', /CREATE OR REPLACE FUNCTION admin_private\.can_manage\(/g],
+  ['can_read_topic()', /CREATE OR REPLACE FUNCTION admin_private\.can_read_topic\(/g],
+  ['admin_workspaces', /CREATE OR REPLACE VIEW public\.admin_workspaces\b/g],
+  ['admin_review_inbox()', /CREATE OR REPLACE FUNCTION public\.admin_review_inbox\(/g]
+];
+
+describe('读取判定在每个迁移文件里都是加固后的版本（ADMIN-US-280）', () => {
+  it('每一处定义都核对邮箱验证，没有只看成员行的旧写法', () => {
+    const loose: string[] = [];
+    let definitions = 0;
+    for (const { name, sql } of migrations)
+      for (const [check, head] of readChecks)
+        for (const statement of statements(sql, head)) {
+          definitions++;
+          if (!statement.includes('admin_private.caller_verified()')) loose.push(`${name}：${check}`);
+        }
+    expect(loose).toEqual([]);
+    // can_read、can_manage、can_read_topic 各一处，admin_workspaces 三处，审核收件箱一处
+    expect(definitions).toBe(7);
+  });
+
+  it('邮箱验证的判定定义在首个迁移里、早于第一处引用', () => {
+    const first = migrations.findIndex(({ sql }) => sql.includes('admin_private.caller_verified()'));
+    expect(migrations[first]?.name).toBe('202611160001_collaboration.sql');
+    const sql = migrations[first].sql;
+    expect(sql.indexOf('FUNCTION admin_private.caller_verified()')).toBeLessThan(
+      sql.indexOf('FUNCTION admin_private.can_read(')
+    );
+  });
+});

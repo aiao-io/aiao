@@ -1,0 +1,327 @@
+{
+  "packages": [
+    {
+      "name": "@aiao/rx",
+      "description": "rx fixture",
+      "role": "core",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null
+    },
+    {
+      "name": "@aiao/rx-adapter-pglite",
+      "description": "rx-adapter-pglite fixture",
+      "role": "backend",
+      "hosts": ["node"],
+      "slots": ["local"],
+      "framework": null
+    },
+    {
+      "name": "@aiao/rx-adapter-supabase",
+      "description": "rx-adapter-supabase fixture",
+      "role": "backend",
+      "hosts": ["node"],
+      "slots": ["remote"],
+      "framework": null
+    },
+    {
+      "name": "@aiao/rx-adapter-http",
+      "description": "rx-adapter-http fixture",
+      "role": "backend",
+      "hosts": ["node"],
+      "slots": ["remote"],
+      "framework": null
+    },
+    {
+      "name": "@aiao/rx-adapter-sqlite-core",
+      "description": "rx-adapter-sqlite-core fixture",
+      "role": "shared-impl",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null
+    },
+    {
+      "name": "@aiao/rx-adapter-encrypted",
+      "description": "rx-adapter-encrypted fixture",
+      "role": "capability",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null
+    },
+    {
+      "name": "@aiao/rx-plugin-history",
+      "description": "rx-plugin-history fixture",
+      "role": "plugin",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null,
+      "plugin": {
+        "source": "src/plugin.ts",
+        "class": "AiaoRxPluginHistory",
+        "factory": "aiaoRxPluginHistory"
+      }
+    },
+    {
+      "name": "@aiao/rx-plugin-sync",
+      "description": "rx-plugin-sync fixture",
+      "role": "plugin",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null,
+      "plugin": {
+        "source": "src/plugin.ts",
+        "class": "AiaoRxPluginSync",
+        "factory": "aiaoRxPluginSync"
+      }
+    },
+    {
+      "name": "@aiao/rx-plugin-querycache",
+      "description": "rx-plugin-querycache fixture",
+      "role": "plugin",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null,
+      "plugin": {
+        "source": "src/plugin.ts",
+        "class": "AiaoRxPluginQueryCache",
+        "factory": "aiaoRxPluginQueryCache"
+      }
+    },
+    {
+      "name": "@aiao/rx-plugin-graph",
+      "description": "rx-plugin-graph fixture",
+      "role": "plugin",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null,
+      "plugin": {
+        "source": "src/plugin.ts",
+        "class": "AiaoRxPluginGraph",
+        "factory": "aiaoRxPluginGraph"
+      }
+    },
+    {
+      "name": "@aiao/rx-plugin-tree",
+      "description": "rx-plugin-tree fixture",
+      "role": "plugin",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null,
+      "plugin": {
+        "source": "src/plugin.ts",
+        "class": "AiaoRxPluginTree",
+        "factory": "aiaoRxPluginTree"
+      }
+    },
+    {
+      "name": "@aiao/rx-angular",
+      "description": "rx-angular fixture",
+      "role": "binding",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": "angular"
+    },
+    {
+      "name": "@aiao/rx-react",
+      "description": "rx-react fixture",
+      "role": "binding",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": "react"
+    },
+    {
+      "name": "@aiao/rx-vue",
+      "description": "rx-vue fixture",
+      "role": "binding",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": "vue"
+    },
+    {
+      "name": "@aiao/code-editor",
+      "description": "code-editor fixture",
+      "role": "standalone",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null
+    },
+    {
+      "name": "@aiao/rx-test",
+      "description": "rx-test fixture",
+      "role": "tool",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null
+    },
+    {
+      "name": "@aiao/rx-adapter-wa-sqlite",
+      "description": "rx-adapter-wa-sqlite fixture",
+      "role": "backend",
+      "hosts": ["browser", "node"],
+      "slots": ["local"],
+      "framework": null
+    },
+    {
+      "name": "@aiao/rx-adapter-miniprogram",
+      "description": "rx-adapter-miniprogram fixture",
+      "role": "backend",
+      "hosts": ["miniprogram"],
+      "slots": ["local"],
+      "framework": null
+    },
+    {
+      "name": "@aiao/rx-adapter-electron",
+      "description": "rx-adapter-electron fixture",
+      "role": "backend",
+      "hosts": ["electron", "node"],
+      "slots": ["local"],
+      "framework": null
+    }
+  ],
+  "release": "v1.2.3",
+  "scenarios": [
+    {
+      "id": "local",
+      "description": "纯本地",
+      "packages": ["@aiao/rx", "@aiao/rx-adapter-pglite"],
+      "plugins": [],
+      "slots": {
+        "local": "@aiao/rx-adapter-pglite"
+      },
+      "timing": ["use-before-connect"]
+    },
+    {
+      "id": "supabase",
+      "description": "双向同步",
+      "packages": ["@aiao/rx", "@aiao/rx-adapter-pglite", "@aiao/rx-adapter-supabase"],
+      "plugins": ["@aiao/rx-plugin-sync"],
+      "slots": {
+        "local": "@aiao/rx-adapter-pglite",
+        "remote": "@aiao/rx-adapter-supabase"
+      },
+      "timing": ["use-before-connect"]
+    },
+    {
+      "id": "http-querycache",
+      "description": "HTTP QueryCache",
+      "packages": ["@aiao/rx", "@aiao/rx-adapter-pglite", "@aiao/rx-adapter-http"],
+      "plugins": ["@aiao/rx-plugin-querycache", "@aiao/rx-plugin-sync"],
+      "slots": {
+        "local": "@aiao/rx-adapter-pglite",
+        "remote": "@aiao/rx-adapter-http"
+      },
+      "timing": ["use-before-connect"]
+    },
+    {
+      "id": "graph",
+      "description": "图插件",
+      "packages": ["@aiao/rx", "@aiao/rx-adapter-pglite"],
+      "plugins": ["@aiao/rx-plugin-graph"],
+      "slots": {
+        "local": "@aiao/rx-adapter-pglite"
+      },
+      "timing": ["use-before-init"]
+    },
+    {
+      "id": "tree",
+      "description": "树插件",
+      "packages": ["@aiao/rx", "@aiao/rx-adapter-pglite"],
+      "plugins": ["@aiao/rx-plugin-tree"],
+      "slots": {
+        "local": "@aiao/rx-adapter-pglite"
+      },
+      "timing": ["use-before-init"]
+    },
+    {
+      "id": "code-editor",
+      "description": "独立编辑器",
+      "packages": ["@aiao/code-editor"],
+      "plugins": [],
+      "slots": {},
+      "timing": []
+    },
+    {
+      "id": "binding-angular",
+      "description": "angular",
+      "packages": ["@aiao/rx", "@aiao/rx-adapter-pglite", "@aiao/rx-angular"],
+      "plugins": [],
+      "slots": {
+        "local": "@aiao/rx-adapter-pglite"
+      },
+      "timing": ["use-before-connect"]
+    },
+    {
+      "id": "binding-react",
+      "description": "react",
+      "packages": ["@aiao/rx", "@aiao/rx-adapter-pglite", "@aiao/rx-react"],
+      "plugins": [],
+      "slots": {
+        "local": "@aiao/rx-adapter-pglite"
+      },
+      "timing": ["use-before-connect"]
+    },
+    {
+      "id": "binding-vue",
+      "description": "vue",
+      "packages": ["@aiao/rx", "@aiao/rx-adapter-pglite", "@aiao/rx-vue"],
+      "plugins": [],
+      "slots": {
+        "local": "@aiao/rx-adapter-pglite"
+      },
+      "timing": ["use-before-connect"]
+    },
+    {
+      "id": "wa-sqlite-supabase",
+      "description": "SQLite 与 Supabase",
+      "packages": ["@aiao/rx", "@aiao/rx-adapter-wa-sqlite", "@aiao/rx-adapter-supabase"],
+      "plugins": [],
+      "slots": {
+        "local": "@aiao/rx-adapter-wa-sqlite",
+        "remote": "@aiao/rx-adapter-supabase"
+      },
+      "timing": ["use-before-connect"]
+    },
+    {
+      "id": "sqlite-http-querycache",
+      "description": "SQLite 与 HTTP QueryCache",
+      "packages": ["@aiao/rx", "@aiao/rx-adapter-wa-sqlite", "@aiao/rx-adapter-http"],
+      "plugins": ["@aiao/rx-plugin-querycache", "@aiao/rx-plugin-sync"],
+      "slots": {
+        "local": "@aiao/rx-adapter-wa-sqlite",
+        "remote": "@aiao/rx-adapter-http"
+      },
+      "timing": ["use-before-connect"]
+    },
+    {
+      "id": "local-encrypted",
+      "description": "本地后端加密",
+      "packages": ["@aiao/rx", "@aiao/rx-adapter-wa-sqlite", "@aiao/rx-adapter-encrypted"],
+      "plugins": [],
+      "slots": {
+        "local": "@aiao/rx-adapter-wa-sqlite"
+      },
+      "timing": ["use-before-connect"]
+    },
+    {
+      "id": "miniprogram",
+      "description": "小程序后端",
+      "packages": ["@aiao/rx", "@aiao/rx-adapter-miniprogram"],
+      "plugins": [],
+      "slots": {
+        "local": "@aiao/rx-adapter-miniprogram"
+      },
+      "timing": ["use-before-connect"]
+    },
+    {
+      "id": "electron",
+      "description": "Electron 后端",
+      "packages": ["@aiao/rx", "@aiao/rx-adapter-electron"],
+      "plugins": [],
+      "slots": {
+        "local": "@aiao/rx-adapter-electron"
+      },
+      "timing": ["use-before-connect"]
+    }
+  ],
+  "schemaVersion": 1
+}

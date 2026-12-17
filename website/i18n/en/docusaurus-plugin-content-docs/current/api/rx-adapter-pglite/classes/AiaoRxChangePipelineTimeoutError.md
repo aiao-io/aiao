@@ -1,0 +1,256 @@
+# AiaoRxChangePipelineTimeoutError
+
+Defined in: [rx-adapter-pglite/src/change-pipeline.types.ts:20](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/change-pipeline.types.ts#L20)
+
+PGlite 变更管道在时限内未空闲。
+
+分支切换 / 建表后的冲刷必须等 NOTIFY 处理完，否则后续读会看到陈旧视图。
+
+## Extends
+
+- [`AiaoRxAdapterPGliteError`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md)
+
+## Constructors
+
+### Constructor
+
+```ts
+new AiaoRxChangePipelineTimeoutError(diagnostics, cause): AiaoRxChangePipelineTimeoutError;
+```
+
+Defined in: [rx-adapter-pglite/src/change-pipeline.types.ts:23](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/change-pipeline.types.ts#L23)
+
+#### Parameters
+
+| Parameter     | Type                                                                                                                    |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `diagnostics` | [`AiaoRxChangePipelineTimeoutDiagnostics`](/api/rx-adapter-pglite/interfaces/AiaoRxChangePipelineTimeoutDiagnostics.md) |
+| `cause`       | `Error`                                                                                                                 |
+
+#### Returns
+
+`AiaoRxChangePipelineTimeoutError`
+
+#### Overrides
+
+[`AiaoRxAdapterPGliteError`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md).[`constructor`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md#constructor)
+
+## Properties
+
+### cause? \{#cause\}
+
+```ts
+cause?: unknown;
+```
+
+Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb/node\_modules/typescript/lib/lib.es2022.error.d.ts:24
+
+#### Inherited from
+
+[`AiaoRxAdapterPGliteError`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md).[`cause`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md#cause)
+
+---
+
+### code? \{#code\}
+
+```ts
+readonly code?: string;
+```
+
+Defined in: [rx-adapter-pglite/src/pglite.utils.ts:152](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L152)
+
+错误代码（例如：[INVALID\_QUERY\_ERROR\_CODE](/api/rx-adapter-pglite/variables/INVALID_QUERY_ERROR_CODE.md)、DUPLICATE_ENTITY、INVALID_SQL）
+
+#### Inherited from
+
+[`AiaoRxAdapterPGliteError`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md).[`code`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md#code)
+
+---
+
+### diagnostics \{#diagnostics\}
+
+```ts
+readonly diagnostics: AiaoRxChangePipelineTimeoutDiagnostics;
+```
+
+Defined in: [rx-adapter-pglite/src/change-pipeline.types.ts:21](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/change-pipeline.types.ts#L21)
+
+---
+
+### message \{#message\}
+
+```ts
+message: string;
+```
+
+Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb/node\_modules/typescript/lib/lib.es5.d.ts:1075
+
+#### Inherited from
+
+[`AiaoRxAdapterPGliteError`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md).[`message`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md#message)
+
+---
+
+### name \{#name\}
+
+```ts
+name: string;
+```
+
+Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb/node\_modules/typescript/lib/lib.es5.d.ts:1074
+
+#### Inherited from
+
+[`AiaoRxAdapterPGliteError`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md).[`name`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md#name)
+
+---
+
+### originalError? \{#originalerror\}
+
+```ts
+readonly originalError?: Error;
+```
+
+Defined in: [rx-adapter-pglite/src/pglite.utils.ts:157](https://github.com/aiao-io/rx/blob/da799daec8cebad164b93593b42ca9bf3e33f362/packages/rx-adapter-pglite/src/pglite.utils.ts#L157)
+
+原始错误对象（如果是从其他错误转换而来）
+
+#### Inherited from
+
+[`AiaoRxAdapterPGliteError`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md).[`originalError`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md#originalerror)
+
+---
+
+### stack? \{#stack\}
+
+```ts
+stack?: string;
+```
+
+Defined in: node\_modules/.pnpm/typescript@6.0.3\_patch\_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb/node\_modules/typescript/lib/lib.es5.d.ts:1076
+
+#### Inherited from
+
+[`AiaoRxAdapterPGliteError`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md).[`stack`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md#stack)
+
+---
+
+### stackTraceLimit \{#stacktracelimit\}
+
+```ts
+static stackTraceLimit: number;
+```
+
+Defined in: node\_modules/.pnpm/@types+node@26.6.11/node\_modules/@types/node/globals.d.ts:67
+
+The `Error.stackTraceLimit` property specifies the number of stack frames
+collected by a stack trace (whether generated by `new Error().stack` or
+`Error.captureStackTrace(obj)`).
+
+The default value is `10` but may be set to any valid JavaScript number. Changes
+will affect any stack trace captured _after_ the value has been changed.
+
+If set to a non-number value, or set to a negative number, stack traces will
+not capture any frames.
+
+#### Inherited from
+
+[`AiaoRxAdapterPGliteError`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md).[`stackTraceLimit`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md#stacktracelimit)
+
+## Methods
+
+### captureStackTrace() \{#capturestacktrace\}
+
+```ts
+static captureStackTrace(targetObject, constructorOpt?): void;
+```
+
+Defined in: node\_modules/.pnpm/@types+node@26.6.11/node\_modules/@types/node/globals.d.ts:51
+
+Creates a `.stack` property on `targetObject`, which when accessed returns
+a string representing the location in the code at which
+`Error.captureStackTrace()` was called.
+
+```js
+const myObject = {};
+Error.captureStackTrace(myObject);
+myObject.stack; // Similar to `new Error().stack`
+```
+
+The first line of the trace will be prefixed with
+`${myObject.name}: ${myObject.message}`.
+
+The optional `constructorOpt` argument accepts a function. If given, all frames
+above `constructorOpt`, including `constructorOpt`, will be omitted from the
+generated stack trace.
+
+The `constructorOpt` argument is useful for hiding implementation
+details of error generation from the user. For instance:
+
+```js
+function a() {
+  b();
+}
+
+function b() {
+  c();
+}
+
+function c() {
+  // Create an error without stack trace to avoid calculating the stack trace twice.
+  const { stackTraceLimit } = Error;
+  Error.stackTraceLimit = 0;
+  const error = new Error();
+  Error.stackTraceLimit = stackTraceLimit;
+
+  // Capture the stack trace above function b
+  Error.captureStackTrace(error, b); // Neither function c, nor b is included in the stack trace
+  throw error;
+}
+
+a();
+```
+
+#### Parameters
+
+| Parameter         | Type       |
+| ----------------- | ---------- |
+| `targetObject`    | `object`   |
+| `constructorOpt?` | `Function` |
+
+#### Returns
+
+`void`
+
+#### Inherited from
+
+[`AiaoRxAdapterPGliteError`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md).[`captureStackTrace`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md#capturestacktrace)
+
+---
+
+### prepareStackTrace() \{#preparestacktrace\}
+
+```ts
+static prepareStackTrace(err, stackTraces): any;
+```
+
+Defined in: node\_modules/.pnpm/@types+node@26.6.11/node\_modules/@types/node/globals.d.ts:55
+
+#### Parameters
+
+| Parameter     | Type         |
+| ------------- | ------------ |
+| `err`         | `Error`      |
+| `stackTraces` | `CallSite`[] |
+
+#### Returns
+
+`any`
+
+#### See
+
+https://v8.dev/docs/stack-trace-api#customizing-stack-traces
+
+#### Inherited from
+
+[`AiaoRxAdapterPGliteError`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md).[`prepareStackTrace`](/api/rx-adapter-pglite/classes/AiaoRxAdapterPGliteError.md#preparestacktrace)

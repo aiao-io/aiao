@@ -1,0 +1,24 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "rx-adapter-pglite",
+  "tags": ["js-lib"],
+  "targets": {
+    "typecheck": {
+      "dependsOn": ["build", "^typecheck"]
+    },
+    "test": {
+      "dependsOn": ["^build", { "target": "test-node", "params": "ignore" }],
+      "inputs": ["default", "^production", { "env": "RX_PGLITE_NODE_TEST" }, { "env": "RX_PGLITE_TEST_FILE" }]
+    },
+    "test-node": {
+      "cache": true,
+      "dependsOn": ["^build"],
+      "executor": "nx:run-commands",
+      "inputs": ["default", "^production", { "env": "RX_PGLITE_NODE_TEST" }, { "env": "RX_PGLITE_TEST_FILE" }],
+      "options": {
+        "command": "vitest src/__tests__/system-schema-migration.spec.ts src/__tests__/legacy-system-names-upgrade.spec.ts --browser.enabled=false --reporter=default",
+        "cwd": "packages/rx-adapter-pglite"
+      }
+    }
+  }
+}

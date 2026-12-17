@@ -1,0 +1,63 @@
+<section
+  class="container mx-auto max-w-3xl space-y-6 p-6"
+  [attr.aria-busy]="$importing()"
+  [attr.data-phase]="$state().phase"
+  data-testid="failure-archive-page"
+>
+  <div class="space-y-2">
+    <h1 class="text-2xl font-bold">{{ 'page.failureArchive.title' | i18n }}</h1>
+    <p class="text-base-content/70 text-sm">
+      选择 e2e 失败用例附件里的
+      <code>rx-failure-archive</code>
+      ，恢复成同名的本地库并打开，可接着在 Working Tree 页查看提交历史、丢弃或恢复。本机已有同名库时不会覆盖。
+    </p>
+  </div>
+
+  <fieldset class="fieldset">
+    <label class="fieldset-legend" for="failure-archive-file">{{ 'common.open' | i18n }}</label>
+    <input
+      class="file-input w-full"
+      id="failure-archive-file"
+      #fileInput
+      [disabled]="$importing()"
+      (change)="choose(fileInput.files)"
+      data-testid="failure-archive-file"
+      type="file"
+    />
+  </fieldset>
+
+  @if ($info(); as info) {
+    <div class="card card-border bg-base-100">
+      <div class="card-body space-y-3">
+        <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt class="text-base-content/70">{{ 'page.failureArchive.archiveName' | i18n }}</dt>
+          <dd class="font-mono" data-testid="failure-archive-db-name">{{ info.dbName }}</dd>
+          <dt class="text-base-content/70">{{ 'page.failureArchive.createdAt' | i18n }}</dt>
+          <dd data-testid="failure-archive-created-at">{{ info.createdAt | date: 'medium' }}</dd>
+          <dt class="text-base-content/70">{{ 'page.failureArchive.formatVersion' | i18n }}</dt>
+          <dd data-testid="failure-archive-format-version">{{ info.formatVersion }}</dd>
+        </dl>
+        <div class="card-actions">
+          <button class="btn btn-primary" [disabled]="$importing()" (click)="import()" type="button">
+            @if ($importing()) {
+              <span class="loading loading-spinner loading-sm" aria-hidden="true"></span>
+            }
+            导入并打开
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if ($failure(); as failure) {
+    <div class="alert alert-error alert-soft flex-col items-start" data-testid="failure-archive-error" role="alert">
+      <p>
+        <code data-testid="failure-archive-error-code">{{ failure.failure.code }}</code>
+        <span class="ml-2">{{ failure.failure.message }}</span>
+      </p>
+      @if ($openableDbName(); as dbName) {
+        <button class="btn btn-sm" (click)="open(dbName)" type="button">{{ 'page.failureArchive.open' | i18n }}</button>
+      }
+    </div>
+  }
+</section>

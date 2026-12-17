@@ -1,0 +1,19 @@
+{
+  "$schemaVersion": 1,
+  "bridge": {
+    "tag": "v0.0.28",
+    "version": "0.0.28"
+  },
+  "oldBundlePolicy": {
+    "strategy": "force-update",
+    "minimumVersion": "0.0.29",
+    "enforced": true
+  },
+  "release": {
+    "kind": "migration",
+    "version": "0.0.29",
+    "protocolVersion": 1,
+    "systemSchemaUpgrade": true,
+    "changeCodecUpgrade": false
+  }
+}

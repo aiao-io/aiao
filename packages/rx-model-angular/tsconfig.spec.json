@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "emitDeclarationOnly": false,
+    "outDir": "../../dist/out-tsc/rx-model-angular/spec",
+    "types": ["vitest/globals"],
+    "rootDir": "."
+  },
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*.ts", "src/**/*.d.ts"],
+  "references": [
+    {
+      "path": "../rx-i18n-angular/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-test/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-angular/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-model/tsconfig.lib.json"
+    }
+  ]
+}

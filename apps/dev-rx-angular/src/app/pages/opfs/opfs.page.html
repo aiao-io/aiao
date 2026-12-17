@@ -1,0 +1,360 @@
+<div class="flex h-full flex-col">
+  <!-- Header -->
+  <div class="border-base-300 flex items-center justify-between border-b px-3 py-2">
+    <div class="flex items-center gap-3">
+      <span class="text-sm font-bold">{{ 'file.opfsTitle' | i18n }}</span>
+      <!-- 连接状态 -->
+      <div class="flex items-center gap-1.5">
+        <div
+          class="h-2 w-2 rounded-full"
+          [class.bg-error]="!opfsAvailable()"
+          [class.bg-success]="opfsAvailable()"
+        ></div>
+        <span class="text-base-content/60 text-xs">
+          {{ (opfsAvailable() ? 'file.connected' : 'file.disconnected') | i18n }}
+        </span>
+      </div>
+      @if (error(); as issue) {
+        <span class="text-error text-xs" data-testid="opfs-error">{{ messageText(issue) }}</span>
+      }
+    </div>
+    <div class="tabs tabs-boxed tabs-xs" role="tablist">
+      <button
+        class="tab gap-1"
+        [class.tab-active]="viewMode() === 'list'"
+        (click)="$event.target === $event.currentTarget && viewMode.set('list')"
+        role="tab"
+      >
+        <svg [lucideIcon]="List" size="12"></svg>
+        {{ 'file.list' | i18n }}
+      </button>
+      <button class="tab gap-1" [class.tab-active]="viewMode() === 'grid'" (click)="viewMode.set('grid')" role="tab">
+        <svg [lucideIcon]="Grid3x3" size="12"></svg>
+        {{ 'file.grid' | i18n }}
+      </button>
+    </div>
+  </div>
+
+  <!-- 工具栏 -->
+  <div class="border-base-300 flex flex-wrap items-center gap-2 border-b p-2">
+    <button class="btn btn-xs btn-ghost" [attr.title]="'file.root' | i18n" (click)="navigateTo('/')">
+      <svg [lucideIcon]="Home" size="16"></svg>
+    </button>
+    <button class="btn btn-xs btn-ghost" [attr.title]="'file.refresh' | i18n" (click)="refresh()">
+      <svg [class.animate-spin]="loading()" [lucideIcon]="RefreshCw" size="16"></svg>
+    </button>
+    <div class="divider divider-horizontal m-0"></div>
+    <button class="btn btn-xs btn-primary" (click)="fileInputRef?.click()">
+      <svg [lucideIcon]="Upload" size="16"></svg>
+      {{ 'file.upload' | i18n }}
+    </button>
+    <button class="btn btn-xs btn-primary" (click)="folderInputRef?.click()">
+      <svg [lucideIcon]="Folder" size="16"></svg>
+      {{ 'file.uploadFolder' | i18n }}
+    </button>
+    <button class="btn btn-xs btn-secondary" (click)="showNewFolder.set(true)">
+      <svg [lucideIcon]="FolderPlus" size="16"></svg>
+      {{ 'file.newFolder' | i18n }}
+    </button>
+    @if (selectedPaths().size > 0) {
+      <div class="divider divider-horizontal m-0"></div>
+      <span class="text-base-content/60 text-xs">
+        {{ 'file.selected' | i18n: { count: selectedPaths().size } }}
+      </span>
+      <button class="btn btn-xs btn-ghost" [attr.title]="'file.cancel' | i18n" (click)="clearSelection()">
+        <svg [lucideIcon]="X" size="14"></svg>
+      </button>
+      <button class="btn btn-xs btn-info" [attr.title]="'file.batchDownload' | i18n" (click)="handleBatchDownload()">
+        <svg [lucideIcon]="Download" size="16"></svg>
+        {{ 'file.download' | i18n }}
+      </button>
+      <button class="btn btn-xs btn-error" [attr.title]="'file.batchDelete' | i18n" (click)="handleBatchDelete()">
+        <svg [lucideIcon]="Trash2" size="16"></svg>
+        {{ 'file.delete' | i18n }}
+      </button>
+    }
+  </div>
+
+  <!-- 面包屑导航 -->
+  <div class="border-base-300 flex items-center gap-1 overflow-x-auto border-b px-3 py-2 text-sm whitespace-nowrap">
+    <button class="hover:underline" (click)="navigateTo('/')">{{ 'file.root' | i18n }}</button>
+    @for (segment of pathSegments; track segment.path) {
+      <div class="flex items-center gap-1">
+        <svg class="text-base-content/40" [lucideIcon]="ChevronRight" size="14"></svg>
+        <button class="hover:underline" (click)="navigateTo(segment.path)">
+          {{ segment.name }}
+        </button>
+      </div>
+    }
+  </div>
+
+  <!-- 文件列表/网格 -->
+  <div
+    class="relative flex-1 overflow-auto"
+    #gridContainer
+    (dragenter)="isDragging.set(true); $event.preventDefault()"
+    (dragleave)="isDragging.set(false); $event.preventDefault()"
+    (dragover)="$event.preventDefault()"
+    (drop)="isDragging.set(false); handleDrop($event); $event.preventDefault()"
+    (mousedown)="handleMouseDown($event)"
+  >
+    @if (viewMode() === 'list') {
+      <app-opfs-file-list
+        [currentPath]="currentPath()"
+        [entries]="entries()"
+        [selectedPaths]="selectedPaths()"
+        (contextMenu)="handleContextMenu($event.event, $event.entry)"
+        (delete)="handleDelete($event)"
+        (download)="handleDownload($event)"
+        (entryClick)="handleEntryClick($event.entry, $event.event)"
+        (navigate)="handleNavigate($event)"
+        (preview)="previewEntry.set($event)"
+        (rename)="openRenameDialog($event)"
+      ></app-opfs-file-list>
+    } @else {
+      <app-opfs-file-grid
+        [currentPath]="currentPath()"
+        [entries]="entries()"
+        [selectedPaths]="selectedPaths()"
+        (contextMenu)="handleContextMenu($event.event, $event.entry)"
+        (delete)="handleDelete($event)"
+        (download)="handleDownload($event)"
+        (entryClick)="handleEntryClick($event.entry, $event.event)"
+        (navigate)="handleNavigate($event)"
+        (preview)="previewEntry.set($event)"
+        (rename)="openRenameDialog($event)"
+      ></app-opfs-file-grid>
+    }
+
+    <!-- 框选框 -->
+    @if (selectionBox()?.active) {
+      <div
+        class="border-primary bg-primary/10 pointer-events-none absolute border-2"
+        [style.height.px]="Math.abs(selectionBox()!.currentY - selectionBox()!.startY)"
+        [style.left.px]="Math.min(selectionBox()!.startX, selectionBox()!.currentX)"
+        [style.top.px]="Math.min(selectionBox()!.startY, selectionBox()!.currentY)"
+        [style.width.px]="Math.abs(selectionBox()!.currentX - selectionBox()!.startX)"
+      ></div>
+    }
+
+    <!-- 拖放遮罩 -->
+    @if (isDragging()) {
+      <div
+        class="bg-primary/10 border-primary pointer-events-none absolute inset-0 z-50 flex items-center justify-center border-2 border-dashed"
+      >
+        <div class="bg-base-100 rounded-lg p-8 shadow-lg">
+          <svg class="text-primary mx-auto mb-2" [lucideIcon]="Upload" size="48"></svg>
+          <p class="text-primary text-lg font-semibold">{{ 'file.drop' | i18n }}</p>
+        </div>
+      </div>
+    }
+  </div>
+
+  <!-- 统计信息 -->
+  <div class="border-base-300 text-base-content/60 flex items-center gap-4 border-t px-3 py-1 text-xs">
+    <span>{{ 'file.stats' | i18n: { count: entries().length, folders: dirCount, files: fileCount } }}</span>
+  </div>
+
+  <!-- 预览弹窗 -->
+  <app-opfs-file-preview [entry]="previewEntry()" (closed)="previewEntry.set(null)"></app-opfs-file-preview>
+
+  <!-- 新建文件夹弹窗 -->
+  @if (showNewFolder()) {
+    <div
+      class="modal modal-open"
+      (click)="showNewFolder.set(false)"
+      (keydown.escape)="showNewFolder.set(false)"
+      aria-modal="true"
+      role="dialog"
+      tabindex="-1"
+    >
+      <div
+        class="modal-box"
+        (click)="$event.target === $event.currentTarget && $event.stopPropagation()"
+        (keydown.enter)="$event.stopPropagation()"
+        tabindex="-1"
+      >
+        <h3 class="mb-4 text-base font-bold">{{ 'file.newFolder' | i18n }}</h3>
+        <input
+          class="input input-bordered w-full"
+          [placeholder]="'file.folderName' | i18n"
+          [value]="newFolderName()"
+          (input)="onNewFolderNameInput($event)"
+          (keydown.enter)="handleCreateFolder()"
+          type="text"
+        />
+        <div class="modal-action">
+          <button class="btn btn-sm" (click)="showNewFolder.set(false)">{{ 'file.cancel' | i18n }}</button>
+          <button class="btn btn-sm btn-primary" (click)="handleCreateFolder()">{{ 'file.create' | i18n }}</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- 文件覆盖确认弹窗 -->
+  @if (overwriteConfirm().show && overwriteConfirm().file && overwriteConfirm().existingEntry) {
+    <div
+      class="modal modal-open"
+      (click)="handleOverwriteResponse(false)"
+      (keydown.escape)="handleOverwriteResponse(false)"
+      aria-modal="true"
+      role="dialog"
+      tabindex="-1"
+    >
+      <div class="modal-box">
+        <h3 class="mb-4 flex items-center gap-2 text-base font-bold">
+          <svg class="text-warning" [lucideIcon]="AlertTriangle" size="18"></svg>
+          {{ 'file.fileExists' | i18n }}
+        </h3>
+        <p class="mb-4">{{ 'file.overwriteQuestion' | i18n: { name: overwriteConfirm().file!.name } }}</p>
+        <div class="bg-base-200 mb-4 space-y-2 rounded-lg p-3">
+          <div class="flex justify-between text-sm">
+            <span class="text-base-content/60">{{ 'file.existingFile' | i18n }}</span>
+            <span class="font-mono">{{ formatFileSize(overwriteConfirm().existingEntry!.size || 0) }}</span>
+          </div>
+          <div class="flex justify-between text-sm">
+            <span class="text-base-content/60">{{ 'file.newFile' | i18n }}</span>
+            <span class="font-mono">{{ formatFileSize(overwriteConfirm().file!.size) }}</span>
+          </div>
+        </div>
+        <div class="modal-action">
+          <button class="btn btn-sm" (click)="handleOverwriteResponse(false)">{{ 'file.cancel' | i18n }}</button>
+          <button class="btn btn-sm btn-warning" (click)="handleOverwriteResponse(true)">
+            {{ 'file.overwrite' | i18n }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- 右键菜单 -->
+  @if (contextMenu().show && contextMenu().entry) {
+    <div
+      class="menu border-base-content/10 bg-base-300/95 fixed z-50 w-40 rounded-lg border p-1.5 text-sm shadow-2xl"
+      [style.left.px]="contextMenu().x"
+      [style.top.px]="contextMenu().y"
+      role="menu"
+      style="backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px)"
+      tabindex="-1"
+    >
+      <li>
+        <button class="gap-2 px-2 py-1.5" (click)="handleContextMenuAction('view')" type="button">
+          @if (contextMenu().entry!.kind === 'file') {
+            <svg [lucideIcon]="Eye" size="14"></svg>
+            <span>{{ 'file.view' | i18n }}</span>
+          } @else {
+            <svg [lucideIcon]="FolderOpen" size="14"></svg>
+            <span>{{ 'file.open' | i18n }}</span>
+          }
+        </button>
+      </li>
+      <li>
+        <button class="gap-2 px-2 py-1.5" (click)="handleContextMenuAction('rename')" type="button">
+          <svg [lucideIcon]="Edit3" size="14"></svg>
+          <span>{{ 'file.rename' | i18n }}</span>
+        </button>
+      </li>
+      <li>
+        <button class="text-error gap-2 px-2 py-1.5" (click)="handleContextMenuAction('delete')" type="button">
+          <svg [lucideIcon]="Trash2" size="14"></svg>
+          <span>{{ 'file.delete' | i18n }}</span>
+        </button>
+      </li>
+    </div>
+  }
+
+  <!-- 删除确认对话框 -->
+  @let deleteTarget = deleteConfirm().target;
+  @if (deleteConfirm().show && deleteTarget) {
+    <div
+      class="modal modal-open"
+      (click)="$event.target === $event.currentTarget && handleDeleteResponse(false)"
+      (keydown.escape)="handleDeleteResponse(false)"
+      aria-modal="true"
+      role="dialog"
+      tabindex="-1"
+    >
+      <div
+        class="modal-box"
+        (click)="$event.target === $event.currentTarget && $event.stopPropagation()"
+        (keydown.enter)="$event.stopPropagation()"
+        tabindex="-1"
+      >
+        <h3 class="mb-4 flex items-center gap-2 text-base font-bold">
+          <svg class="text-error" [lucideIcon]="Trash2" size="18"></svg>
+          {{ 'file.confirmDelete' | i18n }}
+        </h3>
+        <p class="mb-4">
+          @if (deleteTarget.type === 'batch') {
+            {{ 'file.deleteMany' | i18n: { count: deleteTarget.count } }}
+          } @else {
+            {{ 'file.deleteOne' | i18n: { kind: deleteTarget.entry.kind, name: deleteTarget.entry.name } }}
+          }
+        </p>
+        @if (deleteTarget.type === 'single' && deleteTarget.entry.kind === 'directory') {
+          <p class="text-warning mb-4 flex items-center gap-1 text-sm">
+            <svg [lucideIcon]="AlertTriangle" size="16"></svg>
+            {{ 'file.deleteContents' | i18n }}
+          </p>
+        }
+        <div class="modal-action">
+          <button class="btn btn-sm" (click)="handleDeleteResponse(false)">{{ 'file.cancel' | i18n }}</button>
+          <button class="btn btn-sm btn-error" (click)="handleDeleteResponse(true)">
+            {{ 'file.delete' | i18n }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- 重命名对话框 -->
+  @if (renameDialog().show && renameDialog().entry) {
+    <div
+      class="modal modal-open"
+      (click)="renameDialog.set({ show: false, entry: null, newName: '' })"
+      (keydown.escape)="renameDialog.set({ show: false, entry: null, newName: '' })"
+      aria-modal="true"
+      role="dialog"
+      tabindex="-1"
+    >
+      <div class="modal-box">
+        <h3 class="mb-4 text-base font-bold">
+          {{ 'file.renameEntry' | i18n: { kind: renameDialog().entry!.kind } }}
+        </h3>
+        <input
+          class="input input-bordered w-full"
+          [placeholder]="(renameDialog().entry!.kind === 'file' ? 'file.fileName' : 'file.folderName') | i18n"
+          [value]="renameDialog().newName"
+          (input)="onRenameInput($event)"
+          (keydown.enter)="handleRename()"
+          type="text"
+        />
+        <div class="modal-action">
+          <button class="btn btn-sm" (click)="renameDialog.set({ show: false, entry: null, newName: '' })">
+            {{ 'file.cancel' | i18n }}
+          </button>
+          <button class="btn btn-sm btn-primary" (click)="handleRename()">
+            {{ 'file.confirm' | i18n }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Toast 通知 -->
+  @if (toast().show) {
+    <div class="toast toast-top toast-end">
+      <div
+        class="alert"
+        [class.alert-error]="toast().type === 'error'"
+        [class.alert-info]="toast().type === 'info'"
+        [class.alert-success]="toast().type === 'success'"
+      >
+        <span>{{ messageText(toast().message) }}</span>
+        <button class="btn btn-sm btn-ghost" (click)="closeToast()">
+          <svg [lucideIcon]="X" size="14"></svg>
+        </button>
+      </div>
+    </div>
+  }
+</div>

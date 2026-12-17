@@ -1,0 +1,94 @@
+{
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "out-tsc/tsconfig.lib.tsbuildinfo",
+    "emitDeclarationOnly": true,
+    "forceConsistentCasingInFileNames": true,
+    "types": ["node", "vite/client"],
+    "paths": {
+      "@aiao/code-editor": ["../../packages/code-editor/src/index.ts"],
+      "@aiao/code-editor-angular": ["../../packages/code-editor-angular/src/index.ts"],
+      "@aiao/code-editor-react": ["../../packages/code-editor-react/src/index.ts"],
+      "@aiao/code-editor-vue": ["../../packages/code-editor-vue/src/index.ts"],
+      "@aiao/rx": ["../../packages/rx/src/index.ts"],
+      "@aiao/rx-devtools": ["../../packages/rx-devtools/src/index.ts"],
+      "@aiao/rx-adapter-pglite": ["../../packages/rx-adapter-pglite/src/index.ts"],
+      "@aiao/rx-adapter-pglite/testing": ["../../packages/rx-adapter-pglite/src/testing.ts"],
+      "@aiao/rx-adapter-wa-sqlite": ["../../packages/rx-adapter-wa-sqlite/src/index.ts"],
+      "@aiao/rx-adapter-sqlite-wasm": ["../../packages/rx-adapter-sqlite-wasm/src/index.ts"],
+      "@aiao/rx-adapter-sqlite-core": ["../../packages/rx-adapter-sqlite-core/src/index.ts"],
+      "@aiao/rx-adapter-sqlite-core/testing": ["../../packages/rx-adapter-sqlite-core/src/testing.ts"],
+      "@aiao/rx-adapter-sqlite": ["../../packages/rx-adapter-sqlite/src/index.ts"],
+      "@aiao/rx-adapter-sqliteai": ["../../packages/rx-adapter-sqliteai/src/index.ts"],
+      "@aiao/rx-adapter-supabase": ["../../packages/rx-adapter-supabase/src/index.ts"],
+      "@aiao/rx-angular": ["../../packages/rx-angular/src/index.ts"],
+      "@aiao/rx-client-generator": ["../../packages/rx-client-generator/src/index.ts"],
+      "@aiao/rx-plugin-graph": ["../../packages/rx-plugin-graph/src/index.ts"],
+      "@aiao/rx-plugin-graph/sqlite": ["../../packages/rx-plugin-graph/src/sqlite.ts"],
+      "@aiao/rx-plugin-search": ["../../packages/rx-plugin-search/src/index.ts"],
+      "@aiao/rx-plugin-search-angular": ["../../packages/rx-plugin-search-angular/src/index.ts"],
+      "@aiao/rx-plugin-search-react": ["../../packages/rx-plugin-search-react/src/index.ts"],
+      "@aiao/rx-plugin-search-vue": ["../../packages/rx-plugin-search-vue/src/index.ts"],
+      "@aiao/rx-plugin-storage": ["../../packages/rx-plugin-storage/src/index.ts"],
+      "@aiao/rx-plugin-workspace": ["../../packages/rx-plugin-workspace/src/index.ts"],
+      "@aiao/rx-react": ["../../packages/rx-react/src/index.ts"],
+      "@aiao/rx-test": ["../../packages/rx-test/src/index.ts"],
+      "@aiao/rx-test/encrypted": ["../../packages/rx-test/src/encrypted/index.ts"],
+      "@aiao/rx-test/entities": ["../../packages/rx-test/entities/index.ts"],
+      "@aiao/rx-test/shop": ["../../packages/rx-test/shop/index.ts"],
+      "@aiao/rx-vue": ["../../packages/rx-vue/src/index.ts"],
+      "@aiao/utils": ["../../packages/utils/src/index.ts"],
+      "@modules/angular": ["../../modules/angular/src/index.ts"],
+      "@modules/angular-todo": ["../../modules/angular-todo/src/index.ts"],
+      "@modules/angular-todo/todo-page": ["../../modules/angular-todo/todo-page/index.ts"],
+      "@modules/angular-todo/todo-cursor-page": ["../../modules/angular-todo/todo-cursor-page/index.ts"]
+    }
+  },
+  "exclude": [
+    "vite.config.ts",
+    "vite.config.mts",
+    "vitest.config.ts",
+    "vitest.config.mts",
+    "src/**/__tests__/**",
+    "src/**/*.test.ts",
+    "src/**/*.spec.ts",
+    "src/**/*.test.tsx",
+    "src/**/*.spec.tsx",
+    "src/**/*.test.js",
+    "src/**/*.spec.js",
+    "src/**/*.test.jsx",
+    "src/**/*.spec.jsx"
+  ],
+  "extends": "../../tsconfig.base.json",
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../utils/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-plugin-tree/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-adapter-encrypted/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-plugin-sync/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-test/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-plugin-working-tree/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-plugin-querycache/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-plugin-history/tsconfig.lib.json"
+    }
+  ]
+}

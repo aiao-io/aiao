@@ -1,0 +1,49 @@
+{
+  "name": "@aiao/rx-admin-angular",
+  "version": "0.0.29",
+  "description": "Angular bindings for the AiaoRX admin shell: layout, preferences drawer, tab bar, command palette and lock screen.",
+  "homepage": "https://rx.aiao.io/docs",
+  "bugs": {
+    "url": "https://github.com/aiao-io/rx/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "angular",
+    "admin",
+    "preferences",
+    "layout",
+    "command-palette"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/rx.git",
+    "directory": "packages/rx-admin-angular"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./tailwind.css": "./tailwind.css"
+  },
+  "peerDependencies": {
+    "@aiao/rx-admin": "workspace:^",
+    "@angular/common": "^22.3.3",
+    "@angular/core": "^22.3.3",
+    "@angular/platform-browser": "^22.3.3",
+    "@lucide/angular": "^1.91.0",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@aiao/rx-admin": "workspace:*",
+    "@angular/compiler": "22.3.3",
+    "vitest": "4.1.11"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@ui-sdk/angular": "0.1.0-beta.25",
+    "@ui-sdk/core": "0.1.0-beta.25"
+  }
+}

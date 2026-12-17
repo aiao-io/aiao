@@ -1,0 +1,58 @@
+{
+  "data": [
+    {
+      "name": "target-deleted-source-modified",
+      "conflictsBeforeChoice": 1,
+      "conflicts": 0,
+      "checks": 0,
+      "replay": "written"
+    },
+    {
+      "name": "source-deleted-target-modified",
+      "conflictsBeforeChoice": 1,
+      "conflicts": 0,
+      "checks": 0,
+      "replay": "written",
+      "pushed": "accepted-clean"
+    },
+    {
+      "name": "unique-collision",
+      "conflictsBeforeChoice": 0,
+      "conflicts": 0,
+      "checks": 1,
+      "replay": "refused-by-checks"
+    },
+    {
+      "name": "dangling-reference",
+      "conflictsBeforeChoice": 0,
+      "conflicts": 0,
+      "checks": 1,
+      "replay": "refused-by-checks"
+    },
+    {
+      "name": "same-field-with-choice",
+      "conflictsBeforeChoice": 1,
+      "conflicts": 0,
+      "checks": 0,
+      "replay": "written",
+      "pushed": "accepted-clean"
+    },
+    {
+      "name": "random-2",
+      "conflictsBeforeChoice": 2,
+      "conflicts": 0,
+      "checks": 0,
+      "replay": "written",
+      "pushed": "accepted-clean"
+    },
+    {
+      "name": "random-4",
+      "conflictsBeforeChoice": 2,
+      "conflicts": 0,
+      "checks": 0,
+      "replay": "written",
+      "error": "CollaborationError: 服务暂时不可用，请稍后按原请求重试"
+    }
+  ],
+  "measuredAt": "2026-12-04T09:48:13.884Z"
+}

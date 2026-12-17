@@ -1,0 +1,90 @@
+{
+  "compilerOptions": {
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/tsconfig.app.tsbuildinfo",
+    "jsx": "react-jsx",
+    "lib": ["dom", "es2024"],
+    "types": ["node", "@nx/react/typings/cssmodule.d.ts", "@nx/react/typings/image.d.ts", "vite/client"],
+    "rootDir": "src",
+    "module": "esnext",
+    "moduleResolution": "bundler"
+  },
+  "exclude": [
+    "out-tsc",
+    "dist",
+    "src/**/*.spec.ts",
+    "src/**/*.test.ts",
+    "src/**/*.spec.tsx",
+    "src/**/*.test.tsx",
+    "src/**/*.spec.js",
+    "src/**/*.test.js",
+    "src/**/*.spec.jsx",
+    "src/**/*.test.jsx",
+    "eslint.config.js",
+    "eslint.config.cjs",
+    "eslint.config.mjs",
+    "vite.config.ts",
+    "vite.config.mts",
+    "vitest.config.ts",
+    "vitest.config.mts"
+  ],
+  "extends": "../../../tsconfig.base.json",
+  "include": [
+    "app.config.json",
+    "src/e2e-fixture/space-access.json",
+    "src/**/*.js",
+    "src/**/*.jsx",
+    "src/**/*.ts",
+    "src/**/*.tsx"
+  ],
+  "references": [
+    {
+      "path": "../../packages/collaboration/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-test/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-react/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-plugin-search-react/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-plugin-search/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-plugin-sync/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-plugin-history/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-model-react/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-model/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-i18n-react/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-i18n/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-devtools/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-admin-react/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-adapter-sqlite-wasm/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-admin/tsconfig.lib.json"
+    }
+  ]
+}

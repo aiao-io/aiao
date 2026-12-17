@@ -1,0 +1,27 @@
+@import 'tailwindcss' source(none);
+
+@plugin 'daisyui/index.js' {
+  themes:
+    light --default,
+    dark --prefersdark;
+  root: ':is(:host, :root)';
+}
+
+/* 只扫页面的模板：自动探测会把源码里的普通文本也当成类名 */
+@source './app/**/*.ts';
+
+/* Tailwind v4 preflight 不再给裸 button 设手形；禁用态由 DaisyUI 规则保持 not-allowed */
+@layer base {
+  button:not(:disabled):not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  background: var(--color-base-200);
+}

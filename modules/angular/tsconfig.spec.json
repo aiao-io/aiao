@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "emitDeclarationOnly": false,
+    "outDir": "../../dist/out-tsc/angular/spec",
+    "types": ["vitest/globals"],
+    "rootDir": "."
+  },
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*.ts", "src/**/*.d.ts"],
+  "references": [
+    {
+      "path": "../../packages/rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../orbit/tsconfig.lib.json"
+    },
+    {
+      "path": "./tsconfig.lib.json"
+    }
+  ]
+}

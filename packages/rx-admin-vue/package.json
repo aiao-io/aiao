@@ -1,0 +1,64 @@
+{
+  "name": "@aiao/rx-admin-vue",
+  "version": "0.0.29",
+  "description": "Vue bindings for the AiaoRX admin shell: layout, preferences drawer, tab bar, command palette and lock screen.",
+  "homepage": "https://rx.aiao.io/docs",
+  "bugs": {
+    "url": "https://github.com/aiao-io/rx/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "vue",
+    "admin",
+    "preferences",
+    "layout",
+    "command-palette"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/rx.git",
+    "directory": "packages/rx-admin-vue"
+  },
+  "files": [
+    "dist",
+    "src",
+    "tailwind.css",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./tailwind.css": "./tailwind.css"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "@aiao/rx-admin": "workspace:^",
+    "@lucide/vue": "^1.91.0",
+    "rxjs": "^7.8.2",
+    "vue": "^3.5.43"
+  },
+  "devDependencies": {
+    "@aiao/rx-admin": "workspace:*",
+    "vue": "^3.5.44"
+  },
+  "dependencies": {
+    "@ui-sdk/core": "0.1.0-beta.25",
+    "@ui-sdk/vue": "0.1.0-beta.25"
+  }
+}

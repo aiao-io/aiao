@@ -1,0 +1,80 @@
+{
+  "name": "@aiao/rx-devtools",
+  "version": "0.0.29",
+  "description": "Runtime development tools for inspecting AiaoRX databases.",
+  "homepage": "https://rx.aiao.io/docs/devtools",
+  "bugs": {
+    "url": "https://github.com/aiao-io/rx/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "devtools",
+    "debugging",
+    "database",
+    "chrome"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/rx.git",
+    "directory": "packages/rx-devtools"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "@aiao/source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
+    },
+    "./testing-providers": {
+      "@aiao/source": "./src/testing-providers.ts",
+      "types": "./dist/testing-providers.d.ts",
+      "import": "./dist/testing-providers.js",
+      "default": "./dist/testing-providers.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "rx-devtools",
+    "tags": [
+      "js-lib"
+    ]
+  },
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^",
+    "vitest": "4.1.11"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-adapter-encrypted": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
+    "vitest": "4.1.11"
+  }
+}

@@ -1,0 +1,172 @@
+<div class="container mx-auto max-w-3xl space-y-6 p-6">
+  <div class="flex items-center gap-3">
+    <svg
+      class="size-6"
+      [class.text-error]="$isLocked()"
+      [class.text-success]="!$isLocked()"
+      [lucideIcon]="$isLocked() ? Lock : LockOpen"
+    ></svg>
+    <h1 class="text-2xl font-bold">{{ 'page.encrypted.title' | i18n }}</h1>
+    <span
+      class="badge"
+      [class.badge-error]="$isLocked()"
+      [class.badge-success]="!$isLocked()"
+      data-testid="encryption-status"
+    >
+      {{ $isLocked() ? ('page.encrypted.locked' | i18n) : ('page.encrypted.unlocked' | i18n) }}
+    </span>
+  </div>
+
+  @if ($error()) {
+    <div class="alert alert-error alert-soft" role="alert">
+      <span>{{ $error() }}</span>
+    </div>
+  }
+
+  <!-- Unlock form -->
+  @if ($isLocked()) {
+    <div class="card card-border bg-base-100">
+      <div class="card-body space-y-4">
+        <h2 class="card-title text-lg">{{ 'page.encrypted.unlockTitle' | i18n }}</h2>
+        @if ($isFirstTime()) {
+          <div class="alert alert-info alert-soft" role="alert">
+            <span>{{ 'page.encrypted.firstUse' | i18n }}</span>
+          </div>
+        } @else {
+          <p class="text-base-content/70 text-sm">{{ 'page.encrypted.unlockHint' | i18n }}</p>
+        }
+        <fieldset class="fieldset">
+          <legend class="fieldset-legend">{{ 'page.encrypted.passphraseLabel' | i18n }}</legend>
+          <input
+            class="input input-bordered w-full"
+            [(ngModel)]="passphrase"
+            [placeholder]="'page.encrypted.passphrasePlaceholder' | i18n"
+            (keyup.enter)="unlock()"
+            data-testid="encryption-passphrase"
+            type="password"
+          />
+        </fieldset>
+        <div class="card-actions">
+          <button
+            class="btn btn-primary"
+            [disabled]="!passphrase.trim()"
+            (click)="unlock()"
+            data-testid="encryption-unlock"
+          >
+            <svg class="size-4" [lucideIcon]="LockOpen"></svg>
+            {{ 'page.encrypted.unlock' | i18n }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Unlocked state -->
+  @if (!$isLocked()) {
+    <!-- Toolbar -->
+    <div class="flex items-center justify-between">
+      <button class="btn btn-sm btn-ghost" (click)="loadUsers()">
+        <svg class="size-4" [class.animate-spin]="$isLoading()" [lucideIcon]="RefreshCw"></svg>
+        {{ 'page.encrypted.refresh' | i18n }}
+      </button>
+      <button class="btn btn-sm btn-error btn-outline" (click)="lock()" data-testid="encryption-lock">
+        <svg class="size-4" [lucideIcon]="Lock"></svg>
+        {{ 'page.encrypted.lock' | i18n }}
+      </button>
+    </div>
+
+    <!-- Create new user -->
+    <div class="card card-border bg-base-100">
+      <div class="card-body space-y-3">
+        <h2 class="card-title text-base">{{ 'page.encrypted.createTitle' | i18n }}</h2>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <fieldset class="fieldset">
+            <legend class="fieldset-legend">{{ 'page.encrypted.nameLabel' | i18n }}</legend>
+            <input
+              class="input input-bordered w-full"
+              [(ngModel)]="newName"
+              [placeholder]="'page.i18n.namePlaceholder' | i18n"
+              data-testid="encryption-name"
+              type="text"
+            />
+          </fieldset>
+          <fieldset class="fieldset">
+            <legend class="fieldset-legend">{{ 'page.encrypted.cardLabel' | i18n }}</legend>
+            <input
+              class="input input-bordered w-full"
+              [(ngModel)]="newCard"
+              data-testid="encryption-card"
+              placeholder="4242 4242 4242 4242"
+              type="text"
+            />
+          </fieldset>
+          <fieldset class="fieldset">
+            <legend class="fieldset-legend">{{ 'page.encrypted.apiKeyLabel' | i18n }}</legend>
+            <input
+              class="input input-bordered w-full"
+              [(ngModel)]="newSecret"
+              data-testid="encryption-secret"
+              placeholder="sk_live_…"
+              type="text"
+            />
+          </fieldset>
+        </div>
+        <div class="card-actions">
+          <button
+            class="btn btn-primary btn-sm"
+            [disabled]="!newName.trim()"
+            (click)="createUser()"
+            data-testid="encryption-save-user"
+          >
+            <svg class="size-4" [lucideIcon]="Plus"></svg>
+            {{ 'page.encrypted.saveUser' | i18n }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Users table -->
+    @if ($hasUsers()) {
+      <div class="overflow-x-auto">
+        <table class="table-zebra table-sm table">
+          <thead>
+            <tr>
+              <th>{{ 'page.encrypted.name' | i18n }}</th>
+              <th>
+                {{ 'page.encrypted.card' | i18n }}
+                <span class="badge badge-warning badge-xs ml-1">{{ 'page.encrypted.encryptedBadge' | i18n }}</span>
+              </th>
+              <th>
+                {{ 'page.encrypted.apiKey' | i18n }}
+                <span class="badge badge-warning badge-xs ml-1">{{ 'page.encrypted.encryptedBadge' | i18n }}</span>
+              </th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (user of $users(); track user.id) {
+              <tr data-testid="encryption-user-row">
+                <td>{{ user.name }}</td>
+                <td class="font-mono text-xs">{{ user.creditCardInfo ?? '—' }}</td>
+                <td class="font-mono text-xs">{{ user.apiSecret ?? '—' }}</td>
+                <td>
+                  <button
+                    class="btn btn-ghost btn-xs text-error"
+                    (click)="removeUser(user)"
+                    data-testid="encryption-delete-user"
+                  >
+                    <svg class="size-3" [lucideIcon]="Trash2"></svg>
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="text-base-content/50 py-10 text-center">
+        <p>{{ 'page.encrypted.empty' | i18n }}</p>
+      </div>
+    }
+  }
+</div>

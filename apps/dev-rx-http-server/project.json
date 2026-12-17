@@ -1,0 +1,28 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "dev-rx-http-server",
+  "projectType": "application",
+  "sourceRoot": "apps/dev-rx-http-server/src",
+  "tags": ["node-app"],
+  "targets": {
+    "serve": {
+      "continuous": true,
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node apps/dev-rx-http-server/src/main.ts serve"
+      }
+    },
+    "seed": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node apps/dev-rx-http-server/src/main.ts seed"
+      }
+    },
+    "reset": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node apps/dev-rx-http-server/src/main.ts reset seed"
+      }
+    }
+  }
+}

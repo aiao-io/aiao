@@ -1,0 +1,182 @@
+# CI 专用精简版 Supabase 配置
+# 仅包含测试必需的核心服务：db, rest, auth, kong
+# 启动时间约 30-60 秒
+
+# `name:`/`container_name:` 默认值必须原样保留：.github/actions/supabase/action.yml
+# 和 CI 用固定字面量（supabase-db/supabase-kong/54331 等）直接 docker exec/inspect，
+# 不传 -p，不认 compose 的 project 前缀。改默认值 = 破坏 CI。
+#
+# `container_name:` 是宿主机全局唯一的，compose 的 -p/project 隔离对它完全不生效
+# ——多个 checkout 同时跑 test-env 会直接撞容器名。这里把每个 container_name 和
+# Kong 发布端口都换成 `${VAR:-字面量}`，未设变量时字节级等价于之前；按 checkout
+# 派生唯一值见 docker/supabase-ci-identity.sh。
+name: ${SUPABASE_CI_PROJECT_NAME:-supabase-ci}
+
+services:
+  db:
+    container_name: ${SUPABASE_DB_CONTAINER:-supabase-db}
+    image: supabase/postgres:17.6.1.136
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'postgres', '-h', 'localhost']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    environment:
+      POSTGRES_HOST: /var/run/postgresql
+      PGPORT: 5432
+      POSTGRES_PORT: 5432
+      PGPASSWORD: postgres
+      POSTGRES_PASSWORD: postgres
+      PGDATABASE: postgres
+      POSTGRES_DB: postgres
+      JWT_SECRET: your-super-secret-jwt-token-with-at-least-32-characters-long
+      JWT_EXP: 3600
+    volumes:
+      # 初始化数据库角色密码（authenticator 等用户）
+      - ./ci/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:Z
+      # _realtime schema 必须在 initdb 阶段建好，不能靠事后的 init-db.sh：
+      # realtime 容器的 DB_AFTER_CONNECT_QUERY 是 `SET search_path TO _realtime`，
+      # 它一起来就跑 /app/bin/migrate，schema 不存在就报
+      # `3F000 invalid_schema_name` 并以非零码退出 → 容器直接停掉、不会自愈。
+      # 挂在 migrations/ 下由镜像的 migrate.sh 以 supabase_admin 执行，
+      # 而 depends_on: db(service_healthy) 保证这一步先于 realtime 启动完成。
+      - ./sql/00-realtime-schema.sql:/docker-entrypoint-initdb.d/migrations/99-realtime.sql:Z
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+      # 不能压到 fatal：ERROR 级别的服务端日志（含死锁的 DETAIL/语句上下文）会被一并
+      # 吞掉，客户端只剩一句 “HINT: See server log for query details.” 指向空日志。
+      # 排查那次 `deadlock detected` 时就是这样，多花了一整轮复现才拿到锁表。
+      - -c
+      - log_min_messages=error
+      # 死锁/长时间等锁时打印是谁挡着谁，等价信息在客户端拿不到。
+      - -c
+      - log_lock_waits=on
+
+  kong:
+    container_name: ${SUPABASE_KONG_CONTAINER:-supabase-kong}
+    image: kong/kong:3.9.3
+    healthcheck:
+      test: ['CMD', 'kong', 'health']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    ports:
+      # 刻意避开 Supabase 默认的 54321：aiao-enterprise 的本地开发栈占用该端口，
+      # 两仓同机开发时端口相撞 → kong 发布不出去，测试会打到 enterprise 的库并报
+      # "Could not find the table 'public.rx_branch'"。改端口须同步：
+      # packages/rx-adapter-supabase/project.json、.github/workflows/ci-template.yml、
+      # .github/actions/supabase/action.yml、相关 README。
+      - '${SUPABASE_KONG_PORT:-54331}:8000'
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      KONG_DATABASE: 'off'
+      KONG_DECLARATIVE_CONFIG: /home/kong/kong.yml
+      KONG_DNS_ORDER: LAST,A,CNAME
+      KONG_PLUGINS: request-transformer,cors,key-auth,acl,basic-auth
+      KONG_NGINX_PROXY_PROXY_BUFFER_SIZE: 160k
+      KONG_NGINX_PROXY_PROXY_BUFFERS: 64 160k
+      SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyAgCiAgICAicm9sZSI6ICJhbm9uIiwKICAgICJpc3MiOiAic3VwYWJhc2UtZGVtbyIsCiAgICAiaWF0IjogMTY0MTc2OTIwMCwKICAgICJleHAiOiAxNzk5NTM1NjAwCn0.dc_X5iR_VP_qT0zsiyj_I_OZ2T9FtRU2BBNWN8Bu4GE
+      SUPABASE_SERVICE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyAgCiAgICAicm9sZSI6ICJzZXJ2aWNlX3JvbGUiLAogICAgImlzcyI6ICJzdXBhYmFzZS1kZW1vIiwKICAgICJpYXQiOiAxNjQxNzY5MjAwLAogICAgImV4cCI6IDE3OTk1MzU2MDAKfQ.DaYlNEoUrrEn2Ig7tqibS-PHK5vgusbcbo7X36XVt4Q
+    volumes:
+      - ./ci/kong.yml:/home/kong/kong.yml:ro
+
+  auth:
+    container_name: ${SUPABASE_AUTH_CONTAINER:-supabase-auth}
+    image: supabase/gotrue:v2.189.0
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '--no-verbose', '--tries=1', '--spider', 'http://localhost:9999/health']
+      timeout: 5s
+      interval: 5s
+      retries: 3
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      # 仅用于 GoTrue 拼邮件链接，测试走 MAILER_AUTOCONFIRM 不会真发信；
+      # 隔离环境里端口是起容器之后才知道的动态值，这里给不上也无妨。
+      API_EXTERNAL_URL: http://localhost:${SUPABASE_KONG_PORT:-54331}
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:postgres@db:5432/postgres
+      GOTRUE_SITE_URL: http://localhost:3000
+      GOTRUE_URI_ALLOW_LIST: ''
+      GOTRUE_DISABLE_SIGNUP: 'false'
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_EXP: 3600
+      GOTRUE_JWT_SECRET: your-super-secret-jwt-token-with-at-least-32-characters-long
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: 'true'
+      GOTRUE_MAILER_AUTOCONFIRM: 'true'
+      # 日志同步只对已登录身份开放（US-225）：dev-rx-supabase 无会话时匿名登录，e2e 每个浏览器上下文都是
+      # 一个新的匿名用户。默认每 IP 每小时 30 个，本地反复跑 e2e 会撞上限，测试栈放宽
+      GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: 'true'
+      GOTRUE_RATE_LIMIT_ANONYMOUS_USERS: '10000'
+
+  rest:
+    container_name: ${SUPABASE_REST_CONTAINER:-supabase-rest}
+    image: postgrest/postgrest:v14.12
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://authenticator:postgres@db:5432/postgres
+      PGRST_DB_SCHEMAS: public,shop,storage,p2p
+      PGRST_DB_ANON_ROLE: anon
+      # 与 docker-compose.yml（开发/部署）的默认值保持一致。
+      # 此前 CI 环境不设该值 = 服务端不限行数，于是「结果集超过 max-rows 被静默截断」
+      # 这一整类缺陷（SUPA-004 / SUPA-005）在门禁里**物理上无法复现**。
+      PGRST_DB_MAX_ROWS: ${PGRST_DB_MAX_ROWS:-1000}
+      PGRST_JWT_SECRET: your-super-secret-jwt-token-with-at-least-32-characters-long
+      PGRST_DB_USE_LEGACY_GUCS: 'false'
+      PGRST_APP_SETTINGS_JWT_SECRET: your-super-secret-jwt-token-with-at-least-32-characters-long
+      PGRST_APP_SETTINGS_JWT_EXP: 3600
+
+  realtime:
+    container_name: ${SUPABASE_REALTIME_CONTAINER:-realtime-dev.supabase-realtime}
+    # Kong（ci/kong.yml）按主机名 realtime-dev.supabase-realtime 转发，Realtime 又按这个主机名的首段认租户
+    # （realtime-dev）。隔离栈改了 container_name，没有这个别名 Kong 就解析不到，Realtime 只在 CI 默认名下可用。
+    networks:
+      default:
+        aliases:
+          - realtime-dev.supabase-realtime
+    image: supabase/realtime:v2.102.3
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'curl -sSfL --head -o /dev/null -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyAgCiAgICAicm9sZSI6ICJhbm9uIiwKICAgICJpc3MiOiAic3VwYWJhc2UtZGVtbyIsCiAgICAiaWF0IjogMTY0MTc2OTIwMCwKICAgICJleHAiOiAxNzk5NTM1NjAwCn0.dc_X5iR_VP_qT0zsiyj_I_OZ2T9FtRU2BBNWN8Bu4GE" http://localhost:4000/api/tenants/realtime-dev/health'
+        ]
+      timeout: 5s
+      # 与本文件其余服务对齐用 5s：上游 docker-compose.yml 的 30s 是给长跑部署用的，
+      # 放在 CI 里意味着 realtime 要多花近半分钟才被判定 healthy，白等。
+      interval: 5s
+      retries: 3
+      start_period: 10s
+    environment:
+      PORT: 4000
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: supabase_admin
+      DB_PASSWORD: postgres
+      DB_NAME: postgres
+      DB_AFTER_CONNECT_QUERY: 'SET search_path TO _realtime'
+      DB_ENC_KEY: supabaserealtime
+      API_JWT_SECRET: your-super-secret-jwt-token-with-at-least-32-characters-long
+      SECRET_KEY_BASE: EAx3IQ/wRG1v47ZD4NE4/9RzBI8Jmil3x0yhcW4V2NHBP6c2iPIzwjofi2Ep4HIG
+      METRICS_JWT_SECRET: your-super-secret-jwt-token-with-at-least-32-characters-long
+      ERL_AFLAGS: -proto_dist inet_tcp
+      DNS_NODES: "''"
+      RLIMIT_NOFILE: '10000'
+      APP_NAME: realtime
+      SEED_SELF_HOST: 'true'
+      RUN_JANITOR: 'true'
+      DISABLE_HEALTHCHECK_LOGGING: 'true'

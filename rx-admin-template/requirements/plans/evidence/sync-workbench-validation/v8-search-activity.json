@@ -1,0 +1,239 @@
+{
+  "data": {
+    "backfillMs": 788.5,
+    "records": 10000,
+    "checks": [
+      {
+        "step": "opened",
+        "term": "alphaone",
+        "searched": [],
+        "expected": [],
+        "matches": true
+      },
+      {
+        "step": "opened",
+        "term": "alphatwo",
+        "searched": [],
+        "expected": [],
+        "matches": true
+      },
+      {
+        "step": "b1 edited",
+        "term": "alphaone",
+        "searched": [
+          "08777ddd-3574-4deb-9117-e862723b3be9",
+          "0a969cf4-936b-4fc6-8e81-3c5a442446ae",
+          "15e60952-d200-4343-92e1-a78b7d5d6aba",
+          "2d9989ab-4689-42ca-a2fe-3b4e20786f5f",
+          "4f6363b4-4529-4cbb-a322-410ac0e8bdf7",
+          "7839bf2f-0d5d-4ca1-b1b4-46b32d315138",
+          "7971beb7-8324-4142-9d29-542bb4f2f58e",
+          "79f68853-bcc0-4a6f-9066-0e77c346a461",
+          "7f4f8dbd-df82-4cb7-b3ef-ca09aaced70a",
+          "8501a8be-b3af-4ec2-863c-723d336558c4",
+          "b8dc55be-3f29-416e-9060-be580a3a67fa",
+          "bcf7a8b5-9771-44cb-911d-af01326bdf85",
+          "d2285d8b-2b84-415e-a49b-ba378a9fa39e",
+          "d2b3eae3-acb4-47d5-a12a-4899d3ca3248",
+          "f16267ce-a0d1-4a14-8e12-b2038c32c83c"
+        ],
+        "expected": [
+          "08777ddd-3574-4deb-9117-e862723b3be9",
+          "0a969cf4-936b-4fc6-8e81-3c5a442446ae",
+          "15e60952-d200-4343-92e1-a78b7d5d6aba",
+          "2d9989ab-4689-42ca-a2fe-3b4e20786f5f",
+          "4f6363b4-4529-4cbb-a322-410ac0e8bdf7",
+          "7839bf2f-0d5d-4ca1-b1b4-46b32d315138",
+          "7971beb7-8324-4142-9d29-542bb4f2f58e",
+          "79f68853-bcc0-4a6f-9066-0e77c346a461",
+          "7f4f8dbd-df82-4cb7-b3ef-ca09aaced70a",
+          "8501a8be-b3af-4ec2-863c-723d336558c4",
+          "b8dc55be-3f29-416e-9060-be580a3a67fa",
+          "bcf7a8b5-9771-44cb-911d-af01326bdf85",
+          "d2285d8b-2b84-415e-a49b-ba378a9fa39e",
+          "d2b3eae3-acb4-47d5-a12a-4899d3ca3248",
+          "f16267ce-a0d1-4a14-8e12-b2038c32c83c"
+        ],
+        "matches": true
+      },
+      {
+        "step": "b1 edited",
+        "term": "alphatwo",
+        "searched": [],
+        "expected": [],
+        "matches": true
+      },
+      {
+        "step": "switched to b2",
+        "term": "alphaone",
+        "searched": [],
+        "expected": [],
+        "matches": true
+      },
+      {
+        "step": "switched to b2",
+        "term": "alphatwo",
+        "searched": [
+          "046d497d-1f1b-4001-bf6e-72394ca1fc0f",
+          "5928f66c-f2a6-43b9-a19b-157aebea64c1",
+          "bfa4f3de-fc57-4e2c-ac24-d4833efd2161",
+          "e080bdac-0a99-48c3-90ed-f59bd13d23fe",
+          "f97b79bd-196f-4a43-9fa3-001d641b4d2d"
+        ],
+        "expected": [
+          "046d497d-1f1b-4001-bf6e-72394ca1fc0f",
+          "5928f66c-f2a6-43b9-a19b-157aebea64c1",
+          "bfa4f3de-fc57-4e2c-ac24-d4833efd2161",
+          "e080bdac-0a99-48c3-90ed-f59bd13d23fe",
+          "f97b79bd-196f-4a43-9fa3-001d641b4d2d"
+        ],
+        "matches": true
+      },
+      {
+        "step": "imported on main",
+        "term": "alphaone",
+        "searched": [],
+        "expected": [],
+        "matches": true
+      },
+      {
+        "step": "imported on main",
+        "term": "alphatwo",
+        "searched": [],
+        "expected": [],
+        "matches": true
+      },
+      {
+        "step": "switched back to b1",
+        "term": "alphaone",
+        "searched": [
+          "08777ddd-3574-4deb-9117-e862723b3be9",
+          "0a969cf4-936b-4fc6-8e81-3c5a442446ae",
+          "15e60952-d200-4343-92e1-a78b7d5d6aba",
+          "2d9989ab-4689-42ca-a2fe-3b4e20786f5f",
+          "4f6363b4-4529-4cbb-a322-410ac0e8bdf7",
+          "7839bf2f-0d5d-4ca1-b1b4-46b32d315138",
+          "7971beb7-8324-4142-9d29-542bb4f2f58e",
+          "79f68853-bcc0-4a6f-9066-0e77c346a461",
+          "7f4f8dbd-df82-4cb7-b3ef-ca09aaced70a",
+          "8501a8be-b3af-4ec2-863c-723d336558c4",
+          "b8dc55be-3f29-416e-9060-be580a3a67fa",
+          "bcf7a8b5-9771-44cb-911d-af01326bdf85",
+          "d2285d8b-2b84-415e-a49b-ba378a9fa39e",
+          "d2b3eae3-acb4-47d5-a12a-4899d3ca3248",
+          "f16267ce-a0d1-4a14-8e12-b2038c32c83c"
+        ],
+        "expected": [
+          "08777ddd-3574-4deb-9117-e862723b3be9",
+          "0a969cf4-936b-4fc6-8e81-3c5a442446ae",
+          "15e60952-d200-4343-92e1-a78b7d5d6aba",
+          "2d9989ab-4689-42ca-a2fe-3b4e20786f5f",
+          "4f6363b4-4529-4cbb-a322-410ac0e8bdf7",
+          "7839bf2f-0d5d-4ca1-b1b4-46b32d315138",
+          "7971beb7-8324-4142-9d29-542bb4f2f58e",
+          "79f68853-bcc0-4a6f-9066-0e77c346a461",
+          "7f4f8dbd-df82-4cb7-b3ef-ca09aaced70a",
+          "8501a8be-b3af-4ec2-863c-723d336558c4",
+          "b8dc55be-3f29-416e-9060-be580a3a67fa",
+          "bcf7a8b5-9771-44cb-911d-af01326bdf85",
+          "d2285d8b-2b84-415e-a49b-ba378a9fa39e",
+          "d2b3eae3-acb4-47d5-a12a-4899d3ca3248",
+          "f16267ce-a0d1-4a14-8e12-b2038c32c83c"
+        ],
+        "matches": true
+      },
+      {
+        "step": "switched back to b1",
+        "term": "alphatwo",
+        "searched": [],
+        "expected": [],
+        "matches": true
+      },
+      {
+        "step": "discarded on b1",
+        "term": "alphaone",
+        "searched": [
+          "08777ddd-3574-4deb-9117-e862723b3be9",
+          "15e60952-d200-4343-92e1-a78b7d5d6aba",
+          "2d9989ab-4689-42ca-a2fe-3b4e20786f5f",
+          "4f6363b4-4529-4cbb-a322-410ac0e8bdf7",
+          "7839bf2f-0d5d-4ca1-b1b4-46b32d315138",
+          "79f68853-bcc0-4a6f-9066-0e77c346a461",
+          "bcf7a8b5-9771-44cb-911d-af01326bdf85",
+          "d2285d8b-2b84-415e-a49b-ba378a9fa39e",
+          "d2b3eae3-acb4-47d5-a12a-4899d3ca3248",
+          "f16267ce-a0d1-4a14-8e12-b2038c32c83c"
+        ],
+        "expected": [
+          "08777ddd-3574-4deb-9117-e862723b3be9",
+          "15e60952-d200-4343-92e1-a78b7d5d6aba",
+          "2d9989ab-4689-42ca-a2fe-3b4e20786f5f",
+          "4f6363b4-4529-4cbb-a322-410ac0e8bdf7",
+          "7839bf2f-0d5d-4ca1-b1b4-46b32d315138",
+          "79f68853-bcc0-4a6f-9066-0e77c346a461",
+          "bcf7a8b5-9771-44cb-911d-af01326bdf85",
+          "d2285d8b-2b84-415e-a49b-ba378a9fa39e",
+          "d2b3eae3-acb4-47d5-a12a-4899d3ca3248",
+          "f16267ce-a0d1-4a14-8e12-b2038c32c83c"
+        ],
+        "matches": true
+      },
+      {
+        "step": "restored on b1",
+        "term": "alphaone",
+        "searched": [],
+        "expected": [],
+        "matches": true
+      }
+    ],
+    "activity": {
+      "opened": {
+        "branch": "main",
+        "count": 50,
+        "onlyCurrent": true
+      },
+      "b1 edited": {
+        "branch": "b1",
+        "count": 15,
+        "onlyCurrent": true
+      },
+      "switched to b2": {
+        "branch": "b2",
+        "count": 5,
+        "onlyCurrent": true
+      },
+      "imported on main": {
+        "branch": "main",
+        "count": 50,
+        "onlyCurrent": true
+      },
+      "switched back to b1": {
+        "branch": "b1",
+        "count": 15,
+        "onlyCurrent": true
+      },
+      "discarded on b1": {
+        "branch": "b1",
+        "count": 20,
+        "onlyCurrent": true
+      },
+      "restored on b1": {
+        "branch": "b1",
+        "count": 30,
+        "onlyCurrent": true
+      }
+    },
+    "restore": {
+      "ok": true,
+      "restoredCount": 10,
+      "sessionId": "01a22f9c-9a43-724e-bb0b-ff9526f9f0df",
+      "workingTreeRevision": 18
+    },
+    "observation": {
+      "reopenWithoutSearch": "ok",
+      "reopenWithSearch": "ok",
+      "writtenWithoutPluginFound": ["e6be5f1b-77fe-4f9f-9964-e69042bfbb61"]
+    }
+  },
+  "measuredAt": "2026-12-01T03:18:43.092Z"
+}

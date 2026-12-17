@@ -1,0 +1,42 @@
+/**
+ * 查询规则组样式（Angular 侧内联 styles 的移植）。
+ */
+
+.rx-drag-item {
+  position: relative;
+}
+
+.rx-drag-item.dragging {
+  opacity: 0.4;
+}
+
+[data-rx-drop-placeholder='into'] {
+  margin-inline-start: 1.5rem;
+}
+
+/* 拖放占位：与页签栏、偏好里顶栏部件列表同一个样式，出现时按被拖项的高度展开（150ms，偏好减少动效时不动） */
+[data-rx-drop-placeholder] {
+  border-color: color-mix(in oklab, var(--color-primary) 70%, transparent);
+  border-radius: var(--radius-field, 0.5rem);
+  background: color-mix(in oklab, var(--color-primary) 12%, var(--color-base-100));
+  animation: rx-drop-placeholder-in 150ms ease;
+}
+
+@keyframes rx-drop-placeholder-in {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-rx-drop-placeholder] {
+    animation: none;
+  }
+}
+
+.rx-drag-item.drop-invalid {
+  outline: 2px dashed oklch(0.6 0.2 30);
+  outline-offset: -2px;
+  border-radius: 0.5rem;
+}

@@ -1,0 +1,239 @@
+@let current_tab = $current_tab();
+<!-- 撤销、重做、操作历史与推拉在顶栏（页面登记，epic-016）；页面只留 Todo 自己的操作 -->
+<div class="flex h-full">
+  <main class="h-full min-w-0 flex-1 overflow-auto" #mainContainer cdkVirtualScrollingElement>
+    <!-- Sticky Header (简化版) -->
+    @if ($show_sticky_header()) {
+      <div class="border-base-300 bg-base-100 sticky top-0 z-10 border-b px-4 py-2 shadow-sm">
+        <div class="mx-auto flex max-w-5xl items-center justify-between">
+          <div class="flex items-center gap-3">
+            <!-- P2-3：与 :64 的 <h1> 同名同文案，e2e 只能靠 `.first()` 区分。补 testid 让两者可辨。 -->
+            <h2 class="text-lg font-semibold" data-testid="todo-sticky-title">Todos</h2>
+            <div class="badge badge-primary badge-sm">{{ $todo_count_left() }} 待办</div>
+          </div>
+          <div class="tabs tabs-box tabs-xs" aria-label="按完成状态筛选" role="tablist">
+            @for (tab of tabs; track tab.key) {
+              <button
+                class="tab"
+                [attr.aria-selected]="current_tab === tab.key"
+                [class.tab-active]="current_tab === tab.key"
+                (click)="sticky_tab_click(tab.key)"
+                role="tab"
+                type="button"
+              >
+                {{ tab.label }}
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- Full Header -->
+    <div class="border-base-300 flex-none border-b p-4" #fullHeader>
+      <div class="mx-auto flex max-w-5xl flex-col gap-3">
+        @if (remoteSync.$connected() && !session.canSyncTodo) {
+          <div class="alert alert-info" data-testid="todo-visitor-notice" role="status">
+            <span>
+              访客的 Todo 只存在本机。Todo
+              演示的是日志同步与推送，只对登录身份开放；匿名登录之后就能在多个浏览器之间同步。
+            </span>
+            <button
+              class="btn btn-sm btn-primary"
+              [disabled]="session.$switching()"
+              (click)="session.switchTo('anonymous')"
+              type="button"
+            >
+              匿名登录
+            </button>
+          </div>
+        }
+        <!-- Title Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-3">
+            <h1 class="text-2xl font-bold" data-testid="todo-title">Todos</h1>
+            <div class="badge badge-primary">{{ $todo_count_left() }} 待办</div>
+
+            <!-- 批量添加：details/summary 原生开合（触屏 tap 不产生 :focus，靠焦点开合的下拉在移动端打不开）；
+                 选完一项、或焦点移到别处就收起 -->
+            <details
+              class="dropdown dropdown-end"
+              #batchDropdown
+              (focusout)="close_on_focus_out($event, batchDropdown)"
+              data-testid="todo-batch-dropdown"
+            >
+              <summary
+                class="btn btn-circle btn-sm"
+                [attr.aria-busy]="add_many.isPending()"
+                aria-label="批量添加"
+                data-testid="todo-batch-add"
+              >
+                @if (add_many.isPending()) {
+                  <span class="loading loading-spinner loading-xs"></span>
+                } @else {
+                  <svg [lucideIcon]="Plus" size="16"></svg>
+                }
+              </summary>
+              <ul class="menu dropdown-content rounded-box bg-base-200 z-[1] w-40 p-2 shadow">
+                @for (size of batchSizes; track size) {
+                  <li>
+                    <button
+                      [attr.data-testid]="'todo-batch-option-' + size"
+                      [disabled]="add_many.isPending()"
+                      (click)="add_many.execute(size); batchDropdown.removeAttribute('open')"
+                      type="button"
+                    >
+                      添加 {{ size }} 条
+                    </button>
+                  </li>
+                }
+              </ul>
+            </details>
+          </div>
+        </div>
+
+        <!-- Tabs and Action Buttons -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="tabs tabs-box tabs-sm" aria-label="按完成状态筛选" role="tablist">
+            @for (tab of tabs; track tab.key) {
+              <button
+                class="tab"
+                [attr.aria-selected]="current_tab === tab.key"
+                [attr.data-testid]="'todo-tab-' + tab.key"
+                [class.tab-active]="current_tab === tab.key"
+                (click)="set_current_tab(tab.key)"
+                role="tab"
+                type="button"
+              >
+                {{ tab.label }}
+              </button>
+            }
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              class="btn btn-sm"
+              [disabled]="$disabled_toggle_all_btn()"
+              (click)="toggle_all()"
+              aria-label="全选/取消全选"
+            >
+              全选
+            </button>
+            <button
+              class="btn btn-sm"
+              [disabled]="$disabled_clear_completed_btn()"
+              (click)="clear_completed()"
+              aria-label="清除已完成"
+            >
+              清除已完成
+            </button>
+            <button class="btn btn-sm" (click)="toggle_complete_sort()" aria-label="排序">
+              <svg [lucideIcon]="$completed_sort() === 'asc' ? ArrowUp : ArrowDown" size="16"></svg>
+              排序
+            </button>
+          </div>
+        </div>
+
+        <!-- Add Todo Input -->
+        <div class="flex w-full gap-2">
+          <input
+            class="input input-bordered input-sm flex-1"
+            [(ngModel)]="title"
+            (keyup.enter)="add_todo($event)"
+            aria-label="添加新任务"
+            placeholder="添加新任务..."
+            type="text"
+          />
+          <button class="btn btn-primary btn-sm" [disabled]="!title()" (click)="add_todo($event)" aria-label="添加">
+            <svg [lucideIcon]="Plus" size="16"></svg>
+            添加
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Todo List -->
+    <!-- P2-3：原先 e2e 只能写 `cdk-virtual-scroll-viewport li`（拿 CDK 的实现细节当选择器）
+         和 `input.todo-input`（页面级、不限定行）。补上 viewport 与行级 testid。 -->
+    <cdk-virtual-scroll-viewport class="mx-auto min-h-60 max-w-5xl" [itemSize]="itemSize" data-testid="todo-viewport">
+      @if (todo_resource.isEmpty()) {
+        <div class="hero min-h-60">
+          <div class="hero-content text-center">
+            <div>
+              <p class="text-base-content/60">暂无任务</p>
+              <p class="text-base-content/40 text-sm">添加一个新任务开始吧</p>
+            </div>
+          </div>
+        </div>
+      } @else if (todo_resource.isLoading()) {
+        <div class="hero min-h-60">
+          <div class="hero-content text-center">
+            <span class="loading loading-spinner loading-md"></span>
+          </div>
+        </div>
+      }
+
+      <ul class="divide-base-200 divide-y">
+        <li
+          class="group border-base-200 hover:bg-base-200/50 flex items-center border-b px-4 py-2 transition-colors"
+          *cdkVirtualFor="let todo of todo_resource.value(); let i = index; trackBy: trackByFn"
+          [style.height.px]="itemSize"
+          data-testid="todo-item"
+        >
+          @let isEditing = is_todo_editing(todo);
+          <div class="flex w-full flex-1 items-center gap-3" #liEle>
+            @if (isEditing) {
+              <input
+                class="todo-input input input-bordered input-sm flex-1"
+                #inputEle
+                [(ngModel)]="todo.title"
+                (blur)="todo_cancel_edit(todo)"
+                (keyup.enter)="todo_save($event, inputEle, todo)"
+                (keyup.escape)="todo_cancel_edit(todo)"
+                data-testid="todo-edit-input"
+                placeholder="任务名称..."
+                type="text"
+              />
+              <button
+                class="btn btn-sm"
+                (click)="todo_save($event, inputEle, todo)"
+                (mousedown)="$event.preventDefault()"
+                aria-label="保存"
+              >
+                保存
+              </button>
+            } @else {
+              <input
+                class="checkbox"
+                [attr.aria-label]="'完成 ' + todo.title"
+                [checked]="todo.completed"
+                (change)="toggle_todo_completed($event, todo)"
+                type="checkbox"
+              />
+              <div
+                class="flex-1 cursor-pointer truncate select-none"
+                [class.line-through]="todo.completed"
+                [class.opacity-50]="todo.completed"
+                (dblclick)="todo_edit($event, liEle, todo)"
+                title="双击编辑"
+              >
+                {{ todo.title }}
+              </div>
+              <!-- 悬停才显示；键盘聚焦、窄屏与触屏（没有悬停）上常显 -->
+              <div
+                class="flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100"
+              >
+                <button class="btn btn-ghost btn-xs" (click)="todo_edit($event, liEle, todo)" aria-label="编辑">
+                  <svg [lucideIcon]="Pen" size="14"></svg>
+                </button>
+                <button class="btn btn-ghost btn-xs text-error" (click)="todo_remove($event, todo)" aria-label="删除">
+                  <svg [lucideIcon]="X" size="14"></svg>
+                </button>
+              </div>
+            }
+          </div>
+        </li>
+      </ul>
+    </cdk-virtual-scroll-viewport>
+  </main>
+</div>

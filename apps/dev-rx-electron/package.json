@@ -1,0 +1,24 @@
+{
+  "name": "dev-rx-electron",
+  "productName": "DevAiaoRxElectron",
+  "version": "0.1.0",
+  "description": "AiaoRX Electron Development App",
+  "main": "src-electron/main.js",
+  "author": {
+    "name": "Aiao Team"
+  },
+  "license": "MIT",
+  "private": true,
+  "dependencies": {
+    "@electric-sql/pglite": "^0.5.12"
+  },
+  "devDependencies": {
+    "@aiao/rx-adapter-electron": "workspace:*",
+    "@aiao/rx-devtools": "workspace:*",
+    "@aiao/rx-i18n": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@aiao/rx-plugin-tree": "workspace:*",
+    "@aiao/rx-test": "workspace:*",
+    "electron": "44.10.2"
+  }
+}

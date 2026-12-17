@@ -1,0 +1,37 @@
+{
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据",
+  "runs": [
+    {
+      "kind": "e2e",
+      "release": "r20261213-203429-ab5cb93",
+      "functions": "r20261213-203429-ab5cb93",
+      "startedAt": "2026-12-13T20:43:32.252Z",
+      "finishedAt": "2026-12-13T21:02:52.772Z",
+      "args": [
+        "--project=react",
+        "--project=angular",
+        "--project=vue",
+        "--project=rls",
+        "e2e/collaboration.spec.ts",
+        "e2e/deployed-rls.spec.ts"
+      ],
+      "otpExpirySeconds": null,
+      "report": "acceptance/e2e-r20261213-203429-ab5cb93-20261213T204332.json",
+      "expected": 55,
+      "unexpected": 0,
+      "skipped": 0,
+      "flaky": 0,
+      "durationMs": 1154583,
+      "failures": [],
+      "skippedTests": [],
+      "releaseBefore": "r20261213-203429-ab5cb93",
+      "releaseAfter": "r20261213-203429-ab5cb93",
+      "releaseVerified": true,
+      "releaseProblems": [],
+      "parity": [],
+      "cleanup": null,
+      "passed": true,
+      "problems": []
+    }
+  ]
+}

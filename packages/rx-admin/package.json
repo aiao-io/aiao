@@ -1,0 +1,61 @@
+{
+  "name": "@aiao/rx-admin",
+  "version": "0.0.29",
+  "description": "Framework-agnostic admin shell core for AiaoRX: preferences, theme, layout, tabs, shortcuts, command palette and extensions.",
+  "homepage": "https://rx.aiao.io/docs",
+  "bugs": {
+    "url": "https://github.com/aiao-io/rx/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "admin",
+    "preferences",
+    "layout",
+    "command-palette"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/rx.git",
+    "directory": "packages/rx-admin"
+  },
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "@aiao/source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
+    },
+    "./admin.css": "./admin.css"
+  },
+  "files": [
+    "dist",
+    "src",
+    "admin.css",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@aiao/rx-i18n": "workspace:^",
+    "rxjs": "^7.8.2"
+  }
+}

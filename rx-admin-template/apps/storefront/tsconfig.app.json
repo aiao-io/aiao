@@ -1,0 +1,52 @@
+{
+  "angularCompilerOptions": {
+    "strictTemplates": true,
+    "strictInjectionParameters": true
+  },
+  "compilerOptions": {
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/tsconfig.app.tsbuildinfo",
+    "types": ["node", "vite/client"],
+    "rootDir": "../../..",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "emitDeclarationOnly": false
+  },
+  "exclude": [
+    "out-tsc",
+    "dist",
+    "src/**/*.spec.ts",
+    "src/**/*.test.ts",
+    "eslint.config.js",
+    "eslint.config.cjs",
+    "eslint.config.mjs",
+    "vitest.config.ts",
+    "vitest.config.mts",
+    "src/test-setup.ts"
+  ],
+  "extends": "../../../tsconfig.base.json",
+  "include": ["app.config.json", "src/**/*.ts"],
+  "references": [
+    {
+      "path": "../../../packages/rx-plugin-sync/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-plugin-history/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-i18n-angular/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-i18n/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-adapter-supabase/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-adapter-sqlite-wasm/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx/tsconfig.lib.json"
+    }
+  ]
+}

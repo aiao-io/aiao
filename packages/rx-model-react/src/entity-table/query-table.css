@@ -1,0 +1,10 @@
+/**
+ * 查询表格样式（Angular `query-table.component.scss` 的移植）。
+ */
+
+.rx-query-table {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}

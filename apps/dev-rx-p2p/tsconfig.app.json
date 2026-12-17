@@ -1,0 +1,35 @@
+{
+  "compilerOptions": {
+    "outDir": "../../dist/out-tsc/apps/dev-rx-p2p/app",
+    "types": []
+  },
+  "exclude": ["src/**/*.spec.ts", "shared/**/*.spec.ts", "src/test-setup.ts", "src/**/*.worker.ts"],
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*.ts", "shared/**/*.ts"],
+  "references": [
+    {
+      "path": "../../packages/rx-plugin-p2p/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-devtools/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-sync/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-history/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-adapter-supabase/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-adapter-wa-sqlite/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/utils/tsconfig.lib.json"
+    }
+  ]
+}

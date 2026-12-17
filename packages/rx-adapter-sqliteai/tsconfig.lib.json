@@ -1,0 +1,52 @@
+{
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "out-tsc/tsconfig.lib.tsbuildinfo",
+    "emitDeclarationOnly": true,
+    "forceConsistentCasingInFileNames": true,
+    "types": ["node", "vite/client"]
+  },
+  "exclude": [
+    "vite.config.ts",
+    "vite.config.mts",
+    "vitest.config.ts",
+    "vitest.config.mts",
+    "src/**/*.test.ts",
+    "src/__tests__/**/*.ts",
+    "src/**/*.spec.ts",
+    "src/**/*.test.tsx",
+    "src/**/*.spec.tsx",
+    "src/**/*.test.js",
+    "src/**/*.spec.js",
+    "src/**/*.test.jsx",
+    "src/**/*.spec.jsx"
+  ],
+  "extends": "../../tsconfig.base.json",
+  "include": ["src/**/*.ts"],
+  "nx": {
+    "sync": {
+      "ignoredDependencies": ["rx-test"]
+    }
+  },
+  "references": [
+    {
+      "path": "../rx-adapter-sqlite-core/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-plugin-sync/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-plugin-querycache/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-plugin-working-tree/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-plugin-history/tsconfig.lib.json"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "name": "@aiao/rx-plugin-replay-vue",
+  "version": "0.0.29",
+  "description": "Vue replayer component for the AiaoRX session replay plugin.",
+  "homepage": "https://rx.aiao.io/docs/plugins",
+  "bugs": {
+    "url": "https://github.com/aiao-io/rx/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "vue",
+    "rrweb",
+    "session-replay",
+    "component"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/rx.git",
+    "directory": "packages/rx-plugin-replay-vue"
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "rx-plugin-replay-vue",
+    "tags": [
+      "vue-lib"
+    ]
+  },
+  "peerDependencies": {
+    "@aiao/rx-plugin-replay": "workspace:^",
+    "vue": "^3.5.43"
+  },
+  "devDependencies": {
+    "@aiao/rx-plugin-replay": "workspace:*",
+    "vue": "^3.5.44"
+  }
+}

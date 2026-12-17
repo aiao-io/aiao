@@ -1,0 +1,22 @@
+{
+  "entries": {
+    ".": [
+      {
+        "name": "QueryCacheEngine",
+        "kind": "both"
+      },
+      {
+        "name": "aiaoRxPluginQueryCache",
+        "kind": "value"
+      },
+      {
+        "name": "AiaoRxPluginQueryCache",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxPluginQueryCacheOptions",
+        "kind": "type"
+      }
+    ]
+  }
+}

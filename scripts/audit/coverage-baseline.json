@@ -1,0 +1,299 @@
+{
+  "generatedBy": "coverage-check.mjs --update",
+  "packages": {
+    "code-editor": {
+      "statements": 99,
+      "branches": 97,
+      "functions": 100,
+      "lines": 100
+    },
+    "code-editor-angular": {
+      "statements": 98,
+      "branches": 94,
+      "functions": 96,
+      "lines": 99
+    },
+    "code-editor-react": {
+      "statements": 97,
+      "branches": 94,
+      "functions": 100,
+      "lines": 100
+    },
+    "code-editor-vue": {
+      "statements": 96,
+      "branches": 88,
+      "functions": 100,
+      "lines": 100
+    },
+    "rx": {
+      "statements": 92,
+      "branches": 90,
+      "functions": 92,
+      "lines": 93
+    },
+    "rx-adapter-electron": {
+      "statements": 93,
+      "branches": 84,
+      "functions": 92,
+      "lines": 95
+    },
+    "rx-adapter-encrypted": {
+      "statements": 95,
+      "branches": 91,
+      "functions": 98,
+      "lines": 97
+    },
+    "rx-adapter-http": {
+      "statements": 99,
+      "branches": 96,
+      "functions": 100,
+      "lines": 99
+    },
+    "rx-adapter-miniprogram": {
+      "statements": 99,
+      "branches": 96,
+      "functions": 100,
+      "lines": 99
+    },
+    "rx-adapter-pglite": {
+      "statements": 99,
+      "branches": 93,
+      "functions": 98,
+      "lines": 99
+    },
+    "rx-adapter-sqlite": {
+      "statements": 95,
+      "branches": 100,
+      "functions": 100,
+      "lines": 95
+    },
+    "rx-adapter-sqlite-core": {
+      "statements": 96,
+      "branches": 91,
+      "functions": 96,
+      "lines": 97
+    },
+    "rx-adapter-sqlite-wasm": {
+      "statements": 95,
+      "branches": 89,
+      "functions": 97,
+      "lines": 96
+    },
+    "rx-adapter-sqliteai": {
+      "statements": 95,
+      "branches": 100,
+      "functions": 100,
+      "lines": 95
+    },
+    "rx-adapter-supabase": {
+      "statements": 96,
+      "branches": 86,
+      "functions": 97,
+      "lines": 97
+    },
+    "rx-adapter-tauri": {
+      "statements": 93,
+      "branches": 94,
+      "functions": 87,
+      "lines": 93
+    },
+    "rx-adapter-wa-sqlite": {
+      "statements": 89,
+      "branches": 84,
+      "functions": 83,
+      "lines": 92
+    },
+    "rx-angular": {
+      "statements": 100,
+      "branches": 95,
+      "functions": 100,
+      "lines": 100
+    },
+    "rx-client-generator": {
+      "statements": 94,
+      "branches": 85,
+      "functions": 97,
+      "lines": 95
+    },
+    "rx-devtools": {
+      "statements": 94,
+      "branches": 92,
+      "functions": 96,
+      "lines": 97
+    },
+    "rx-model": {
+      "statements": 96,
+      "branches": 89,
+      "functions": 95,
+      "lines": 97
+    },
+    "rx-model-angular": {
+      "statements": 91,
+      "branches": 83,
+      "functions": 89,
+      "lines": 93
+    },
+    "rx-model-react": {
+      "statements": 91,
+      "branches": 82,
+      "functions": 88,
+      "lines": 94
+    },
+    "rx-model-vue": {
+      "statements": 89,
+      "branches": 84,
+      "functions": 81,
+      "lines": 91
+    },
+    "rx-plugin-graph": {
+      "statements": 97,
+      "branches": 93,
+      "functions": 100,
+      "lines": 97
+    },
+    "rx-plugin-history": {
+      "statements": 97,
+      "branches": 93,
+      "functions": 97,
+      "lines": 98
+    },
+    "rx-plugin-querycache": {
+      "statements": 97,
+      "branches": 87,
+      "functions": 99,
+      "lines": 97
+    },
+    "rx-plugin-replay": {
+      "statements": 96,
+      "branches": 89,
+      "functions": 96,
+      "lines": 98
+    },
+    "rx-plugin-replay-angular": {
+      "statements": 97,
+      "branches": 93,
+      "functions": 100,
+      "lines": 100
+    },
+    "rx-plugin-replay-react": {
+      "statements": 96,
+      "branches": 87,
+      "functions": 100,
+      "lines": 100
+    },
+    "rx-plugin-replay-vue": {
+      "statements": 95,
+      "branches": 87,
+      "functions": 100,
+      "lines": 100
+    },
+    "rx-plugin-search": {
+      "statements": 93,
+      "branches": 84,
+      "functions": 96,
+      "lines": 94
+    },
+    "rx-plugin-search-angular": {
+      "statements": 100,
+      "branches": 100,
+      "functions": 100,
+      "lines": 100
+    },
+    "rx-plugin-search-react": {
+      "statements": 96,
+      "branches": 81,
+      "functions": 100,
+      "lines": 100
+    },
+    "rx-plugin-search-vue": {
+      "statements": 100,
+      "branches": 100,
+      "functions": 100,
+      "lines": 100
+    },
+    "rx-plugin-storage": {
+      "statements": 93,
+      "branches": 86,
+      "functions": 95,
+      "lines": 94
+    },
+    "rx-plugin-sync": {
+      "statements": 93,
+      "branches": 86,
+      "functions": 96,
+      "lines": 94
+    },
+    "rx-plugin-tree": {
+      "statements": 93,
+      "branches": 90,
+      "functions": 97,
+      "lines": 94
+    },
+    "rx-plugin-tree-angular": {
+      "statements": 100,
+      "branches": 100,
+      "functions": 100,
+      "lines": 100
+    },
+    "rx-plugin-tree-react": {
+      "statements": 100,
+      "branches": 100,
+      "functions": 100,
+      "lines": 100
+    },
+    "rx-plugin-tree-vue": {
+      "statements": 100,
+      "branches": 100,
+      "functions": 100,
+      "lines": 100
+    },
+    "rx-plugin-working-tree": {
+      "statements": 97,
+      "branches": 91,
+      "functions": 97,
+      "lines": 98
+    },
+    "rx-plugin-working-tree-angular": {
+      "statements": 100,
+      "branches": 100,
+      "functions": 100,
+      "lines": 100
+    },
+    "rx-plugin-working-tree-react": {
+      "statements": 100,
+      "branches": 100,
+      "functions": 100,
+      "lines": 100
+    },
+    "rx-plugin-working-tree-vue": {
+      "statements": 100,
+      "branches": 100,
+      "functions": 100,
+      "lines": 100
+    },
+    "rx-plugin-workspace": {
+      "statements": 90,
+      "branches": 81,
+      "functions": 95,
+      "lines": 94
+    },
+    "rx-react": {
+      "statements": 99,
+      "branches": 95,
+      "functions": 98,
+      "lines": 100
+    },
+    "rx-vue": {
+      "statements": 98,
+      "branches": 93,
+      "functions": 99,
+      "lines": 98
+    },
+    "utils": {
+      "statements": 95,
+      "branches": 93,
+      "functions": 96,
+      "lines": 97
+    }
+  }
+}

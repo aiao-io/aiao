@@ -1,0 +1,851 @@
+# 同步策略
+
+AiaoRX 支持在本地与远程之间灵活同步数据。通过配置 `sync` 选项，你可以实现从完全离线到实时同步的各种模式。
+
+```ts
+import { AiaoRx, SyncType } from '@aiao/rx';
+
+const rx = new AiaoRx({
+  dbName: 'demo',
+  entities: [...],
+  sync: {
+    type: SyncType.None,          // 策略类型
+    local: { adapter: 'wa-sqlite' }, // 本地存储（可选）
+    // remote: { adapter: 'xxx' } // 远程存储（可选）
+  }
+});
+```
+
+## 策略类型
+
+| 策略         | 数据流向 | 场景         |
+| :----------- | :------- | :----------- |
+| `None`       | 单向     | 离线应用     |
+| `Full`       | 双向     | 完整离线访问 |
+| `Filter`     | 双向     | 条件过滤     |
+| `QueryCache` | 按需     | 海量数据缓存 |
+
+:::tip 推荐配置
+对于需要离线访问的应用，推荐使用 `SyncType.Full` 实现双向数据同步。
+:::
+
+## Full 同步快速入门
+
+`SyncType.Full` 是最常用的同步策略，适用于需要完整离线访问能力的应用。
+
+### 基本配置
+
+推拉同步不在 core 里，需要装两个插件：
+
+```bash
+pnpm add @aiao/rx-plugin-history @aiao/rx-plugin-sync
+```
+
+`@aiao/rx-plugin-sync` 声明 `inject: ['plugin:history']`，历史插件是它进入 active 的硬前置——一次往返结束要作废 undo 边界、结算待拉计数，那些状态的主人在历史侧。没装历史插件时同步插件不会安装，`rx.syncManager` 这个槽位就不存在。
+
+```ts
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
+import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
+import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
+import { AiaoRxAdapterSupabase } from '@aiao/rx-adapter-supabase';
+
+const rx = new AiaoRx({
+  dbName: 'my-app',
+  entities: [Todo, User],
+  sync: {
+    type: SyncType.Full,
+    local: { adapter: 'wa-sqlite' },
+    remote: { adapter: 'supabase' }
+  }
+});
+
+// 注册适配器
+rx.adapter('wa-sqlite', db => new AiaoRxAdapterWaSqlite(db, { vfs: 'IDBBatchAtomicVFS' }));
+rx.adapter(
+  'supabase',
+  db =>
+    new AiaoRxAdapterSupabase(db, {
+      supabaseUrl: 'YOUR_SUPABASE_URL',
+      supabaseKey: 'YOUR_SUPABASE_KEY'
+    })
+);
+
+// 注册插件。顺序随意：宿主按 `inject` 拓扑排序，历史插件一定先装完
+rx.use(aiaoRxPluginHistory);
+rx.use(aiaoRxPluginSync);
+
+await rx.connect('wa-sqlite');
+```
+
+`use()` 传的是**插件工厂函数本身**，不要调用它（`rx.use(aiaoRxPluginSync)`，不是 `rx.use(aiaoRxPluginSync())`）。
+
+### 执行同步
+
+同步入口挂在 `rx.syncManager` 上，由同步插件在连接纪元内装配——**`await connect()` 之后才可用**。
+
+```ts
+const sync = rx.syncManager;
+
+// 双向同步单个仓库
+const result = await sync.syncRepository('public', 'Todo');
+console.log(`拉取: ${result.pullResult.pulled}, 推送: ${result.pushResult.pushed}`);
+
+// 批量同步所有仓库
+const bulkResult = await sync.bulkSync();
+console.log(`同步了 ${bulkResult.results.length} 个仓库`);
+
+// 仅拉取远程数据
+await sync.syncRepository('public', 'Todo', { direction: 'pull' });
+
+// 仅推送本地变更
+await sync.syncRepository('public', 'Todo', { direction: 'push' });
+```
+
+:::warning 从 `versionManager` 迁移
+同步方法过去挂在 `rx.versionManager` 上，现在全部搬到 `rx.syncManager`。`versionManager` 仍然存在，但只保留历史与分支 API。对照表见[历史与同步拆包](../migration/history-sync-plugins.md)。
+:::
+
+### 推送顺序
+
+推送的跨仓顺序只由外键决定，与 `config.entities` 的书写顺序无关：删除子先父后，新建与修改父先子后。父行和引用它的子行同批新建时，父行一定先到远端，子行不会撞上外键被拒。
+
+- `push()`（以及 `bulkSync({ operation: 'push' })`）把所有要推的仓库合成一次推完，每个仓库只计一次，级联顺带推上去的仓库同样计入 `pushed` / `failed`，它们的失败也进 `failures`。系统表不在推送目标里。
+- `pushRepository(namespace, entity)` 默认（`includeRelated: true`）推目标所在的整个连通分量：它引用的父仓、引用它的子仓，以及沿外键能连到的其余仓库。只推子仓时，父仓的新行会先推上去。
+- `push({ repositoryFilter })` 与 `bulkSync` 点名仓库时同样连同连通分量一起推；带进来的关联仓在 `bulkSync` 的 `results` 里各占一条，排在点名的仓库之后。
+- 外键取实体合并后的元数据：父类上声明的关系、实体级复合外键 `foreignKeys` 都算。
+- 远端确实没有父行（例如已被别的客户端删掉）时，子行照旧以 `dependency` 被拒，本地对齐成远端的样子。
+- 已知限制：删掉被引用的行、引用它的一侧随之置空（`onDelete: SET_NULL`）时，删除与置空的修改分两次请求推送，先删除、后修改。远端的外键动作在第一次请求里就把那一列置空了，可这次置空要等第二次请求才写进日志。两次请求之间，本地还没有那一行、又把它的新建与删除在同一轮里拉下来的客户端（例如从头拉取的新客户端）会撞上本地外键：这一轮拉取失败、什么都不落库，下一次拉取就恢复。
+
+### 条件推送
+
+`pushRepository(namespace, entity, { conditional: true })`（US-247）把「推前先拉一遍」并进写入：远端在本机游标之后没有别的客户端的改动才写，写完在同一个请求里带回推后对账要读的那一段（US-044），紧接着的 `pullRepository()` 读同一范围、同一游标时用它落库，不再请求。
+
+- 远端有别的改动时一行不写，回执与水位不动，交回从游标读起的那一页。插件用它拉取落库，冲突解决器照常按编辑时刻裁决，再带条件推一次；连着两次撞上就照常推送（那时已经拉过）。
+- 途中的拉取有失败就停下抛出，没经过裁决的改动不推。先拉下来的改动改写了本地数据时清空撤销历史。
+- 前提：远端适配器的 `supportsMergeReconcile` 与 `supportsExpectedBackendId` 都为真、这个仓库走批读、本机快照已拉完、`includeRelated: false`。不满足时拉一次再照常推送，与不带条件的先拉后推相同。
+- 分成多批时只有第一批带条件，每一批都带回读取，留给拉取的是最后一批之后的那一段。
+- 不带条件的推送与直接写表不参与条件。清空同一分区的服务端命令要参与，就先取同一把分区锁（见 [Supabase 适配器](../adapters/supabase.md#写入并读取rx_mutations_reconcile)）。
+
+### 外键成环
+
+两个实体互相持有外键时，依赖图里出现环，例如 shop 的 `User.idCard` ↔ `IdCard.owner`（见[双向一对一](../model-definition/relations.md#双向一对一)）。同步层找出环，在环上的可空外键处断开（US-038）：
+
+- **断环**：环上的可空外键按（仓库，属性）排序，逐条加回，加回之后会成环的那条就是断环边。shop 夹具断在 `User.idCardId`。
+- **推送**：环上的仓库在同一个相位里一起推。互相引用的行放进同一次 `mergeChanges`，不会拆到两次请求里；断环边上的外键先写空，再在同一个请求里补写。`batchSize` 装不下时按组切批，一组互相引用的行不拆开。
+- **拉取**：一轮拉取里环上的行在一个本地事务里落库。一页在环中间截断时（例如 `limit` 很小），从被引用的仓库续拉，直到引用的行都拉到为止。`pullRepository` 拉环上的任一仓库时，整个环一起拉。续拉最多 16 页：被引用的行远端一直拉不到（例如被行级安全挡住、在别的分支上）时到此为止，这一轮如实以外键失败，不会把被引用仓库此后的整段历史拉进内存。
+- **认出引用的是哪一行**：按关系外键，或引用了被引用实体 `id` 的复合外键（`foreignKeys` 的 `mappedProperties` 含 `id`），只由这样的复合外键成的环同样支持。复合外键引用的是别的唯一列时认不出被引用的行，推送并组与拉取补齐都看不到这条外键。
+- **只影响环和下游**：环推不上、拉不下时，只有环上的仓库和依赖它们的下游失败，其他仓库照常推拉。
+
+失败时报 `AiaoRxForeignKeyCycleError`（从 `@aiao/rx-plugin-sync` 导出），`reason` 说明原因：
+
+| `reason`                  | 什么时候                                                                                                                | 怎么办                                                                                                                                                             |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `unbreakable`             | 环上没有可空外键，排不出写入顺序                                                                                        | 把一侧的外键改为可空。消息里给出环路                                                                                                                               |
+| `remote-unsupported`      | 本批要先写空、再补写，远端适配器不支持（`supportsDeferredForeignKeys` 为 `false`）                                      | 升级远端。这一环不发请求、不动本地，待推的变更原样保留                                                                                                             |
+| `pull-unsupported-member` | 环上有按条件同步（`SyncType.Filter`）或按授权分区同步的成员，或只存本地、同步关着（`AiaoRxSync.enabled = false`）的成员 | 前两种仓库逐仓、逐区拉取，凑不进一个本地事务；后两种的行不写进本地，续拉补进来也会撞外键。环上的成员改用整仓同步（`Full`）并开着同步。消息里写明是哪个成员、为什么 |
+
+只有本批确实有指向同批行的非空外键时，推送才要求先写空、再补写；外键为空或指向远端已有的行时照常写，远端不支持也能推。远端适配器要显式声明 `supportsDeferredForeignKeys = true`，再从 `mergeChanges` 的第四个参数 `options.deferredForeignKeys` 里取出要先写空的外键。Supabase 适配器已经支持，服务端要先升级参考 SQL，见 [Supabase 外键成环的推送](../migration/supabase-fk-cycle-push.md)。
+
+### 多对多的连接表
+
+多对多的连接实体由 AiaoRX 生成，不在 `entities` 里，也不能被 `syncOverrides` 直接覆盖（按 `unregistered` 拒绝）。它的同步配置跟随两端（US-228）：两端里有一端只在本地或不同步（解析为 `local` / `none`），连接表就用那一端的配置；两端都同步时，连接表照旧按库级默认。访客把两端设成只存本地，连接表也只存本地，不会还按库级默认去推拉。两端是 `Filter` / `QueryCache` 的多对多不在支持范围内。
+
+连接表依赖两端：推送时两端的新行先到远端，删除时连接行先删；拉取连接表时两端一并拉。关联行 id 由两端派生，两个客户端关联同一对只落成远端的一行，见[关联行的 id](../model-definition/relations.md#关联行的-id)。
+
+### 冲突解决
+
+当 pull 或 sync 过程中检测到本地未推送变更与远程变更命中同一实体时，系统会先进入冲突检测，再默认使用 **Last Write Wins (LWW)** 策略：
+
+- 比较两侧的编辑时刻（变更的 `createdAt`），较晚的修改获胜。本地一侧取该实体最后一条未推送的变更；远端一侧取推送方写入时的编辑时刻，Supabase 适配器把它原样存进 `rx_change.createdAt`，推送时刻另存在 `updatedAt`，所以离线很久才推送的一方不会凭推送时刻压过别人更晚的编辑
+- 编辑时刻相等时按两侧 `clientId` 的字典序决胜，各端独立裁决也会收敛到同一个结果
+- 两侧时刻来自不同设备的时钟：时钟偏快的设备在冲突中占优，这是 LWW 本身的限制
+
+当前运行时会自动执行两种结果：
+
+- `KEEP_LOCAL`：跳过远程 patch，保留本地待推送变更
+- `KEEP_REMOTE`：应用远程 patch，并将本地冲突变更标记为已被远端覆盖
+
+如果自定义 resolver 返回 `MERGE` 或 `DEFER`，运行时会抛出错误并发出冲突待处理事件，避免在没有持久化冲突状态的情况下静默丢失远端变更。
+
+```ts
+import { LWWConflictResolver, type Conflict, type ConflictResolution, type ConflictResolver } from '@aiao/rx';
+
+// 设置类数据以远端为准，其余照常按 LWW
+class SettingsFollowRemote implements ConflictResolver {
+  readonly #lww = new LWWConflictResolver();
+
+  async resolve(conflict: Conflict): Promise<ConflictResolution> {
+    if (conflict.entityKey.startsWith('public:Settings:')) return { type: 'KEEP_REMOTE' };
+    return this.#lww.resolve(conflict);
+  }
+}
+
+const result = await rx.syncManager.syncRepository('public', 'Todo', {
+  pull: {
+    conflictResolver: new SettingsFollowRemote()
+  }
+});
+```
+
+### 远端重置
+
+拉取游标是远端变更日志的自增 id，只在同一个远端库里有效。远端重建、或变更日志被清空并重新计数之后，旧游标会越过新库的全部 id。
+为此远端适配器提供一个身份值（`backendId()`），同步插件把它和游标存在同一条 `AiaoRxSync` 记录里，每次与远端交换数据之前先比对：
+
+- 对不上时，`pull` / `push` / `sync`、各个按仓库的入口、`bulkSync`、`syncBranches` 与待拉计数一律抛 `RemoteBackendMismatchError`，
+  同一个错误写进 `rx.syncState` 的 `lastError`，本地数据不动；
+- 同步途中被重建也会停下：拉回的每一轮、推送的回执在落库之前再比对一次，对不上就停，游标与推送水位都不推进，
+  已经发到新库的那一批下次照原水位重推。前面已经落库的轮次照常算进度，这时抛的是 `AiaoRxPartialSyncError`，
+  `cause` 才是 `RemoteBackendMismatchError`；
+- 远端能在请求里核对时（Supabase 协商出批读与写入核对），`pullRepository()`、不带仓库过滤的 `pull()` 与
+  `pushRepository()` 进门不单独问远端：本地同步记录都绑在同一个身份上，就以它为预期，第一次远端往返（批读、推送）
+  在请求里比对，推送对不上时远端整批回滚、一行未写。第一次往返不是它们时，往返之前补问；本地还没有绑定、或绑在不同身份上时，
+  照旧进门就问。一次远端往返都没有的入口（没有待推变更的推送）不问远端身份；
+- 切到只有元数据的远端分支时，物化把远端身份和截止 id 一起冻结，续拉之前、每一页之后都比对。对不上时切换以
+  `BranchNotMaterializedError`（`reason` 为 `source_failed`，`cause` 为 `RemoteBackendMismatchError`）失败，改绑之后重试会按新远端重新冻结；
+- 不会自动改绑：远端地址被改到另一个项目时报的也是这个错。确认新远端就是要同步的那一个之后，应用调
+  `rx.syncManager.rebindRemoteBackend()`，所有不属于新远端的拉取游标被清空，下一次拉取从头全量拉；推送水位不动，
+  已经推到旧远端的本地变更不会重推。
+
+```ts
+import { AiaoRxPartialSyncError } from '@aiao/rx';
+import { RemoteBackendMismatchError } from '@aiao/rx-plugin-sync';
+
+try {
+  await rx.syncManager.sync();
+} catch (error) {
+  const cause = error instanceof AiaoRxPartialSyncError ? error.cause : error;
+  if (!(cause instanceof RemoteBackendMismatchError)) throw error;
+  if (await confirm('远端已重建，改为从新远端重新拉取？')) {
+    await rx.syncManager.rebindRemoteBackend();
+    await rx.syncManager.pull({ fetchAll: true });
+  }
+}
+```
+
+Supabase 的服务端配置与已有部署的升级步骤见[远端身份迁移说明](../migration/supabase-remote-backend.md)。
+
+### 监听同步事件
+
+```ts
+import { SYNC_COMPLETE_EVENT, SYNC_ERROR_EVENT } from '@aiao/rx';
+
+// 监听同步完成
+rx.addEventListener(SYNC_COMPLETE_EVENT, event => {
+  console.log(`${event.direction} 同步完成:`, event.result);
+});
+
+// 监听同步错误
+rx.addEventListener(SYNC_ERROR_EVENT, event => {
+  console.error(`${event.direction} 同步失败:`, event.error);
+});
+
+// 监听冲突检测
+rx.addEventListener('CONFLICT_DETECTED', event => {
+  console.log('自动解决冲突数:', event.resolved, '待处理冲突数:', event.deferred);
+});
+```
+
+## Filter 同步快速入门
+
+`SyncType.Filter` 适用于需要条件过滤同步的场景，例如只同步最近 30 天的数据。
+
+### Filter 基本配置
+
+```ts
+import { Entity, EntityBase, PropertyType, SyncType } from '@aiao/rx';
+import { subDays } from 'date-fns';
+
+@Entity({
+  name: 'Todo',
+  properties: [
+    { name: 'title', type: PropertyType.string, required: true },
+    { name: 'completed', type: PropertyType.boolean, default: false },
+    { name: 'updatedAt', type: PropertyType.date }
+  ],
+  sync: {
+    type: SyncType.Filter,
+    local: { adapter: 'wa-sqlite' },
+    remote: {
+      adapter: 'supabase',
+      // 动态过滤：只同步最近 30 天的数据
+      filter: () => ({
+        combinator: 'and',
+        rules: [{ field: 'updatedAt', operator: '>=', value: subDays(new Date(), 30) }]
+      })
+    }
+  }
+})
+export class Todo extends EntityBase {}
+```
+
+:::info filter 函数
+`filter` 是一个返回 `RuleGroup` 的函数，**每次 pull 时都会重新执行**。这意味着：
+
+- 滚动时间窗口会自动更新（如 "最近30天" 会随时间推移）
+- 可以基于运行时状态动态调整过滤条件
+  :::
+
+### Filter 执行同步
+
+```ts
+const sync = rx.syncManager;
+
+// 拉取：只获取满足 filter 条件的远程数据
+await sync.syncRepository('public', 'Todo', { direction: 'pull' });
+
+// 推送：本地变更无限制推送
+await sync.syncRepository('public', 'Todo', { direction: 'push' });
+
+// 双向同步（拉取受限，推送不受限）
+await sync.syncRepository('public', 'Todo');
+```
+
+### 清理过期数据
+
+当使用滚动时间窗口时，本地可能存在不再满足 filter 条件的"过期"数据。使用 `cleanupExpired` 清理：
+
+```ts
+const sync = rx.syncManager;
+
+// 删除不再满足 filter 条件的本地数据
+const result = await sync.cleanupExpired('public', 'Todo');
+console.log(`清理了 ${result.removed} 条过期记录`);
+
+// 预览模式：仅返回将被删除的数据，不实际执行删除
+const preview = await sync.cleanupExpired('public', 'Todo', { dryRun: true });
+console.log(`将清理 ${preview.removed} 条记录:`, preview.removedIds);
+```
+
+### 复杂过滤条件
+
+```ts
+// 多条件组合：最近 30 天 且 未归档
+sync: {
+  type: SyncType.Filter,
+  local: { adapter: 'wa-sqlite' },
+  remote: {
+    adapter: 'supabase',
+    filter: () => ({
+      combinator: 'and',
+      rules: [
+        { field: 'updatedAt', operator: '>=', value: subDays(new Date(), 30) },
+        { field: 'archived', operator: '=', value: false }
+      ]
+    })
+  }
+}
+```
+
+### Filter vs Full 对比
+
+| 特性     | Full 同步            | Filter 同步            |
+| -------- | -------------------- | ---------------------- |
+| 拉取范围 | 全量数据             | 仅满足条件             |
+| 推送范围 | 全量数据             | 全量数据（不受限）     |
+| 本地存储 | 完整数据集           | 数据子集               |
+| 使用场景 | 小数据集，需完整离线 | 大数据集，只需最近数据 |
+
+## QueryCache 快速入门
+
+`SyncType.QueryCache` 适用于**数据量远超本地能装下的范围**、又希望重复查询能命中本地的场景。
+它与 Full / Filter 的根本区别是：**远端是唯一事实源，本地只是缓存**。
+
+### QueryCache 基本配置
+
+```ts
+import { AiaoRx, SyncType } from '@aiao/rx';
+
+const rx = new AiaoRx({
+  dbName: 'catalog',
+  entities: [Product],
+  sync: {
+    type: SyncType.QueryCache,
+    local: { adapter: 'wa-sqlite' },
+    remote: { adapter: 'supabase' }
+  }
+});
+
+const repo = rx.entityManager.getRepository(Product);
+
+// 与其他策略完全相同的调用面：Promise / 实体实例 / limit / offset / orderBy
+const rows = await repo.find({
+  where: { combinator: 'and', rules: [{ field: 'categoryId', operator: '=', value: 'c-1' }] },
+  limit: 20,
+  offset: 0
+});
+```
+
+### 一次 find 发生了什么
+
+1. `fetchMetadata(where)` 从远端取该查询命中的全部 `{ id, updatedAt }`；
+2. 同时读本地对该 `where` 的投影，得到本地已有的行；
+3. 两侧比对，分成四类：**缺失**（本地没有）、**过时**（本地 `updatedAt` 更旧）、**新鲜**、**孤儿**（本地有、远端已无）；
+4. 孤儿从本地删除，缺失 + 过时经 `findByIds` 拉回并写入本地；
+5. 从本地行仓储按完整查询选项读出结果，`limit` / `offset` / `orderBy` 下推成 SQL。
+
+### 与其他策略的行为差异
+
+| 行为           | Full / Filter                    | QueryCache                                                                                                                  |
+| :------------- | :------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| 事实源         | 本地（可离线写）                 | 远端（离线时本地可写，联网后重放）                                                                                          |
+| 写路径         | 写本地，随同步推送               | 先写远端，成功后才更新本地缓存；远端返回业务错误（401、校验等）则本地不动；网络不可达时落本地并排队，联网后按 REST 动词重放 |
+| 本地 changelog | 记录（支持 undo/redo、冲突解决） | 远端可达时**不记录**；离线排队走独立的出站队列（复用 `rx_change`，由 `@aiao/rx-plugin-sync` 重放）                          |
+| 远端删除       | 经变更流下发                     | 同步时按孤儿从本地清除                                                                                                      |
+| 本地数据完整性 | 完整数据集 / 子集                | 仅「查过的 `where`」的并集                                                                                                  |
+
+:::warning 同步粒度是 `where`，不是 `limit`
+`fetchMetadata` 的粒度就是整个 `where`：`limit: 20` 不会让同步只处理 20 条。
+用 `where` 收窄结果集；靠 `limit` 收窄会造成拉取放大。放大程度可用 `onSyncStats` 观测。
+:::
+
+### 同步记忆（`syncStaleTime`）
+
+同步的粒度既然是整个 `where`，翻页就只改 `limit` / `offset` —— 同一个 `where` 的第二页
+不该再向远端校验一次。`sync.local.syncStaleTime`（毫秒，默认 `1000`）就是这段「刚同步过」的记忆窗口：
+窗口内对同一 `where` 的重复读直接读本地投影，一次翻页交互只发生一次同步。
+
+```ts
+sync: {
+  type: SyncType.QueryCache,
+  local: { adapter: 'wa-sqlite', syncStaleTime: 5000 },
+  remote: { adapter: 'supabase' }
+}
+```
+
+窗口只**推迟**重新校验，不取消它：到期、本实体发生写、适配器重连，三者任一都会立即让记忆失效。
+配 `0` 表示完全关闭记忆，回到「每次读都向远端校验」。
+
+### 缓存优先与离线降级
+
+```ts
+const rows = await repo.find({
+  where,
+  // 先把本地缓存交出来，远端校验在后台跑完并落本地（stale-while-revalidate）
+  localCacheFirst: true,
+  // 网络故障时降级读本地缓存；本地也没有则抛 NetworkOfflineError
+  offlineFallback: true,
+  onSyncStats: stats => {
+    // remoteCount 是 where 命中的远端总数，据此判断拉取是否放大
+    console.log(stats.remoteCount, stats.pulledCount, stats.durationMs);
+  }
+});
+```
+
+`localCacheFirst` 也可以在 `sync.local.localCacheFirst` 里配成默认值，调用级传入的值优先。
+
+`offlineFallback` **只吞网络故障**（连接失败、DNS、超时）。业务错误——401、唯一键冲突、
+字段校验失败等带 HTTP 状态码的响应——原样上抛，不会被静默换成一份陈旧缓存。
+
+### 适配器能力要求
+
+两侧适配器需实现 QueryCache 的必需方法：本地 `getMetadataByIds` / `upsertMany` / `deleteByIds`，
+远端 `fetchMetadata` / `findByIds`。继承适配器基类时它们是 `abstract`，编译期即有保证；
+自定义适配器对象缺任一项时，构造仓储即抛 `AiaoRxQueryCacheCapabilityError` 并列出缺失的方法名。
+
+### 远端行的列契约
+
+**`findByIds` 返回的每一行，必须带齐本地表的全部非空列，并给出非空值** —— 包括 `EntityBase`
+声明的 `createdAt` / `updatedAt`。这条约束对所有 QueryCache 远端成立（HTTP、Supabase、自研服务），
+因为它来自**落地路径**而不是某个协议。
+
+「带齐」判的是**值**而不只是键：`{ createdAt: null }` 与整个不写 `createdAt` 一样会被拒。
+远端那一列可空、或 join 落空时，`select('*')` 返回的正是前一种形状。两者最终都撞同一条
+`NOT NULL`——`null` 原样绑进参数，`undefined` 则让 INSERT 干脆不提这一列——因此契约一视同仁，
+只是在消息里分成两栏：「没带这一列」要让远端把列发出来，「带了键但值为空」要查远端为什么给 `null`。
+
+原因是 `upsertMany` 是绕开仓储的裸 SQL 写：
+
+```ts
+// 实体上写了默认值 —— 但它是**仓储层**的东西
+{ name: 'createdAt', type: PropertyType.date, default: () => new Date() }
+```
+
+函数形式的 `default` 一个字都不会进 `CREATE TABLE`，本地表上 `createdAt` 就是 `NOT NULL`。
+QueryCache 的拉取落地不经过仓储，于是远端不带这一列 → INSERT 不含该列 → 被数据库拒绝。
+
+哪些列可以省略，**两个本地后端共同成立**的部分：
+
+- 可空列（`nullable: true`）；
+- 写了**字面量** `default` 的列——它进了 DDL 的 `DEFAULT` 子句。**`binary` 除外**：
+  建表时明确跳过这一类的默认值，列上仍是光秃秃的 `NOT NULL`；
+- `integer` 主键（sqlite 的 `AUTOINCREMENT` / PostgreSQL 的 `serial` 都能自己生成）。
+
+关系的外键列（`ONE_TO_ONE` / `MANY_TO_ONE`）也是本地表上的物理列，同样要带，但豁免口径与
+普通列**不一样**：可空才可省；字面量 `default` **只对 `MANY_TO_ONE` 生效**——DDL 的
+`DEFAULT` 子句嵌在 `kind === MANY_TO_ONE` 分支里，一对一列建出来只有 `NOT NULL`，
+跟着放行等于让「过了校验的行」在 INSERT 时被数据库拒掉。
+
+#### 两处按后端不同
+
+判据算的是「**本地后端的建表 DDL** 会把哪些列建成 NOT NULL 且拿不到默认值」，
+而两个后端的建表规则在两处结论不同：
+
+| 情形                                                              | SQLite family（wa-sqlite / sqlite-wasm / sqliteai / desktop） | PGlite                                               |
+| ----------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------- |
+| `uuid`（以及 `string` / `bigint`）主键                            | **可省**：建表发 `DEFAULT (lower(hex(randomblob(16))))`       | **必带**：建表只发 `"id" uuid PRIMARY KEY`，无默认值 |
+| 关系列 `onDelete` / `onUpdate` 为 `SET NULL` 且 `nullable: false` | **可省**：DDL 把这种列降级为可空，不发 `NOT NULL`             | **必带**：DDL 只看 `nullable`，照发 `NOT NULL`       |
+
+第一行是**两边 DDL 本来就不同**：SQLite 给非 integer 主键塞得进一个随机默认值，PostgreSQL 这一侧
+没有等价写法。**给 PGlite 用的远端必须自带主键值**；想写一份两个后端通吃的远端实现，按 PGlite
+这一列来（它是两者中更严的那一侧）。
+
+第二行不一样——它是 **PGlite 建表的一个已知缺陷，不是设计上的后端差异**。同一张表上
+`NOT NULL` 与 `ON DELETE SET NULL` 自相矛盾：父行被删时 PostgreSQL 要把这一列置空，而列上的
+`NOT NULL` 又不许，删父行必然失败。SQLite 侧把这种列降级为可空正是为了避开它。契约的职责是
+**如实反映本后端当前的 DDL**，不是替它纠偏，所以这一列今天照发 `NOT NULL`、契约也就照要——
+但这一格会随 PGlite 建表修好而变成「可省」，届时向宽松方向收敛，不会弄红既有的远端实现。
+
+#### 键名的三种写法
+
+其余一律必须自带。校验与落地路径**共用同一张写法表**（各包的
+`queryCacheForeignKeyColumns`），因此「校验放行的写法」与「落地认得的写法」一字不差：
+
+- **属性名 / 关系名**：`nickName`、`owner`；
+- **物理列名**：`nick_name`、`owner_id`（远端走 `select('*')` 时返回的就是这一种）；
+- 关系列另加**外键别名**：`ownerId`。
+
+三种写法对同一个外键列完全等价，落地时一律翻译成物理列名 `owner_id`。
+
+:::warning 同一列只能用一种写法
+一行里给同一个列写两种（`ownerId` 与 `owner_id`，或 `nickName` 与 `nick_name`）会被
+**两个后端一致拒绝**，不会静默取一个：两个值不同时，落地哪一个取决于键的枚举顺序，
+且没有任何信号 —— SQLite 对重复列名根本不报错，它留第一个、丢第二个，库里于是多出一个
+「写入成功」的错值。远端一行里每个列只发一次。
+:::
+
+#### 批内列集一致：只有 SQLite family 要求
+
+SQLite family 侧同一批里的行还必须**列集一致**。批内异构（第 1 行带 `tag`、第 2 行不带）会被
+拒绝：它按批生成一条 INSERT，缺键的行会被绑成 `NULL`，把可空列**静默清空**。
+PGlite 侧**不作此要求**——它按列集把批分组，每组一条 INSERT，缺的键根本不会出现在列清单里。
+
+不满足时，**两个后端都**在落地**之前**抛 `AiaoRxQueryCacheRowContractError`（各包一个同名类，
+`name` 与消息骨架逐字一致），点名实体、缺失列与成因，且这一批**一行都不会写入**，
+连事务都不会开。
+
+:::warning 缺列不会就地补默认值
+补一个 `new Date()` 出来的是**本机拉取的时刻**，不是记录创建的时刻：两台设备拉同一行会得到
+不同的 `createdAt`，而这个差异要到跨设备对比时才暴露。缺列是后端或协议实现的问题，
+在这里补齐等于把它伪装成成功。
+:::
+
+## 每个身份一个本地库
+
+同一个本地库换了登录身份，上一个身份同步下来的行仍留在库里：新账号离线打开就读得到，上一个账号留下的待推变更也会被新账号的会话推出去。
+`AiaoRxOptions.identity` 让库记住它属于谁，身份对不上就拒绝打开、也不与远端交换数据。
+
+```ts
+import { getAiaoRxIdentityDatabaseName, RX_ANONYMOUS_SUBJECT, AiaoRx, SyncType } from '@aiao/rx';
+
+// 先有会话，再创建 AiaoRx：库名要在创建时就定下来
+const identity = {
+  scope: 'https://project-a.supabase.co', // 后端标识：同一个用户在不同后端是不同的库
+  subject: session?.user.id ?? RX_ANONYMOUS_SUBJECT // 登录用用户 id，未登录用 anon
+};
+
+const rx = new AiaoRx({
+  dbName: getAiaoRxIdentityDatabaseName('todo', identity), // 同一个身份恒得同一个名字
+  identity,
+  entities: [Todo],
+  sync: { type: SyncType.Full, local: { adapter: 'wa-sqlite' }, remote: { adapter: 'supabase' } }
+});
+```
+
+声明了身份之后，有两处核对：
+
+- **打开时**：库里记着它属于谁。新库在建库时记下身份；对不上就拒绝 `connect()` 并抛 `AiaoRxIdentityMismatchError`，库里一行数据都不动，查询拿不到任何行。离线同样生效。
+- **与远端交换数据之前**：同步（`pull` / `push` / `sync`、各个按仓库的入口、分支同步、检查更新、QueryCache 离线写重放）与 QueryCache 的读写，每次碰远端之前都问远端适配器当前调用者是谁
+  （`callerIdentity()`），对不上就停下、一个请求都不发，抛同一个错误并写进 `rx.syncState` 的 `lastError`；本地数据不动，待推变更留在原处，会话换回原来的身份之后照常推送。
+  同一个用户刷新令牌不算变化。
+
+身份不匹配只有一种处置：换到该身份自己的库（用 `getAiaoRxIdentityDatabaseName` 重新算库名，销毁旧实例再创建新实例）。
+**不提供自动改绑**：把库改绑给另一个身份，等于把上一个身份的数据交给他。
+
+```ts
+import { AiaoRxIdentityMismatchError } from '@aiao/rx';
+
+try {
+  await rx.connect('wa-sqlite');
+} catch (error) {
+  if (!(error instanceof AiaoRxIdentityMismatchError)) throw error;
+  // 应用拿着旧身份的库打开了新会话：销毁它，按当前会话的身份重新创建
+}
+```
+
+要点：
+
+- **只防误混，不是保密边界**：本地库不加密时，能读浏览器存储的人仍然读得到每个身份的库。需要保密请用加密适配器。
+- **不带 `identity` 时行为不变**，包括打开一个已经绑定了某个身份的库：不核对、不改绑。
+- **本功能之前建的库没有绑定**：第一次带 `identity` 打开时就地绑给这个身份，之后别的身份打不开它。
+  应用改用按身份命名的库之后，原先那个固定名字的库不会自动搬过去，是否搬、怎么搬由应用决定。
+- **库名长度**：名字是 `<基础名>-<16 位十六进制>`，比基础名多 17 个字节，后端看到的库名再多 `@0_1` 4 个字节。wa-sqlite 内置 VFS 的上限 49 字节（基础名 28 字节以内），sqlite-wasm idb / idb-memory VFS 46 字节（基础名 25 字节以内）。给 `getAiaoRxIdentityDatabaseName(base, identity, { maxBytes })` 传后端的上限（`WA_SQLITE_MAX_DATABASE_NAME_BYTES` / `SQLITE_WASM_IDB_MAX_DATABASE_NAME_BYTES`），超出时在算名字时就报错，写明上限与实际长度。
+- **远端适配器要实现 `callerIdentity()`**：声明了身份却问到不支持的适配器会拒绝同步，不会当作通过。Supabase 适配器按当前会话令牌回答
+  （已登录是用户 id，未登录是 `anon`）；自己写适配器时继承 `AiaoRxAdapterRemoteBase` 并覆盖它。
+- **`scope` 与适配器报告的写法逐字一致**：核对是严格相等，不做归一化。Supabase 适配器报告的是项目 URL 的 origin（`new URL(url).origin`），
+  `https://project-a.supabase.co/` 这样带尾斜杠、路径或大写的写法会被判成另一个身份，每次同步都报身份不匹配。
+- **身份是会话的属性，不是授权**：它防的是本机数据误混。谁能读哪些行仍由服务端的 RLS 决定。
+- **备份恢复按身份核对**：恢复归档时，库里绑定的是别的身份就在提交之前拒绝，目标保持空库；没有绑定的旧备份照常恢复，第一次连接时绑给目标的身份。见[备份与恢复的身份绑定](../adapters/backup.md#身份绑定)。
+
+## 实例级覆盖（`syncOverrides`）
+
+同一个实体类在不同的 `AiaoRx` 实例里可以走不同的策略。典型场景是前后端共享领域模块：
+浏览器端按装饰器声明的 QueryCache 走 HTTP，Node 后端是权威库，同一个类只需要纯本地。
+
+```ts
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { Recipe } from '@modules/recipes-domain'; // 装饰器声明 QueryCache + http
+
+const server = new AiaoRx({
+  dbName: 'recipes-server',
+  entities: [Recipe],
+  sync: { type: SyncType.None, local: { adapter: 'pglite' } },
+  syncOverrides: [{ entity: Recipe, sync: { type: SyncType.None, local: { adapter: 'pglite' } } }]
+});
+```
+
+**优先级**：实例覆盖 > 实体装饰器 `sync` > 库级 `sync`。
+
+**整体替换，不深合并**：覆盖条目的 `sync` 是该实体在本实例里的完整配置，装饰器上的
+`remote`、适配器名与缓存选项（如 `syncStaleTime`）一个都不残留。
+
+**只作用于本实例**：覆盖不改写实体类的元数据，也不冻结调用方传入的对象——构造时即拍快照，
+之后改动传入的条目不影响运行中或重连后的实例。另一个实例注册同一个类，照旧按自己的配置走。
+
+**生效配置只读**：被覆盖实体的 `repository.sync` 与 `rx.entitySync.resolve(Entity)` 返回的是
+本实例冻结的快照，运行时给它赋值会抛 `TypeError`。要换策略就用新的 `syncOverrides` 重建实例，
+不要在运行中改配置对象。
+
+**不换适配器**：适配器只从库级 `sync` 注册。覆盖声明的每一侧都必须在库级注册同名适配器；
+库级缺侧或名字不同的覆盖在构造期就被拒绝，不会留下永不发射的适配器流。
+
+**生效配置决定校验**：覆盖声明的 `remote` 若未在库级注册，构造期即报 `invalid-sync`；
+QueryCache 缺插件、适配器不支持该模式等 fail-fast 错误按覆盖后的生效配置触发；
+覆盖成纯本地的实体既不需要远端适配器，也不进入出站重放与缓存刷新管道。
+
+非法条目在建立实体绑定与任何数据库写入之前抛出 `AiaoRxSyncOverrideError`，按 `reason` 判别：
+
+| `reason`        | 含义                                                                                                                                                                                               |
+| :-------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unregistered`  | 目标不在本实例的 `entities` 里（含自动生成的关系中间实体）                                                                                                                                         |
+| `system-entity` | 目标是 AiaoRX 或插件注入的系统表                                                                                                                                                                   |
+| `duplicate`     | 同一实体出现多条覆盖                                                                                                                                                                               |
+| `invalid-entry` | `syncOverrides` 不是数组、数组里有空位（稀疏数组）、条目不是对象，或 `entity` 不是实体类                                                                                                           |
+| `invalid-sync`  | `sync` 为 `null`、缺少或写错 `type`、适配器选项形状不对；Full / Filter / QueryCache 缺一侧，Filter 的 `remote.filter` 缺失或不是函数（返回值到拉取时才校验）；覆盖声明的一侧未在库级注册同名适配器 |
+
+:::tip 插件作者
+读取实体策略一律经 `rx.entitySync.resolve(Entity)` / `resolveType(Entity)`，不要直接读
+`getEntityMetadata(Entity).sync`——后者是装饰器原值，看不到实例覆盖。
+:::
+
+## 关系查询与同步
+
+**核心规则**：外键只能从本地指向任意位置，不能从远程指向本地
+
+### 查询路由规则
+
+查询引擎根据**查询条件涉及的表**和**表的存储位置**自动选择查询路径：
+
+| 查询条件     | 主表位置 | 从表位置 | 查询路径 |
+| ------------ | -------- | -------- | -------- |
+| 仅主表属性   | 本地     | -        | 本地     |
+| 仅主表属性   | 远程     | -        | 远程     |
+| 仅主表属性   | 同步     | -        | 本地     |
+| 包含从表属性 | 本地     | 本地     | 本地     |
+| 包含从表属性 | 本地     | 远程     | 远程     |
+| 包含从表属性 | 本地     | 同步     | 本地     |
+| 包含从表属性 | 远程     | 本地     | ❌       |
+| 包含从表属性 | 远程     | 远程     | 远程     |
+| 包含从表属性 | 远程     | 同步     | 远程     |
+| 包含从表属性 | 同步     | 本地     | 本地     |
+| 包含从表属性 | 同步     | 远程     | 远程     |
+| 包含从表属性 | 同步     | 同步     | 本地     |
+
+**规则总结**：
+
+1. **仅主表属性**：优先本地（同步表走本地）
+2. **包含从表属性**：任一表在远程 → 远程查询
+3. **远程主表 + 本地从表**：不可行（违反外键规则）
+
+```ts
+// 示例：Article(同步) 关联 Author(远程)
+
+// 仅主表属性 → 本地查询
+repository.find({ where: { title: 'Hello' } });
+
+// 包含从表属性 → 远程查询
+repository.find({
+  where: { author: { name: 'Alice' } },
+  relations: ['author']
+});
+```
+
+---
+
+### 主表：纯本地
+
+#### 一对多（主表1 ← 从表N，外键在从表）
+
+| 从表策略 | 可行性 | 原因                     |
+| -------- | ------ | ------------------------ |
+| 纯本地   | ✅     | 外键在本地，可引用本地   |
+| 纯远程   | ❌     | 外键在远程，无法引用本地 |
+| 全量同步 | ❌     | 外键在远程，无法引用本地 |
+| 条件同步 | ❌     | 外键在远程，无法引用本地 |
+| 按需缓存 | ❌     | 外键在远程，无法引用本地 |
+
+**示例**：本地 `User` ← 远程 `Article` **不可行**（远程无法存储本地用户ID）
+
+#### 多对一（从表N → 主表1，外键在从表）
+
+当前实体是从表，主表策略：
+
+| 主表策略 | 可行性 | 原因                   |
+| -------- | ------ | ---------------------- |
+| 纯本地   | ✅     | 外键在本地，可引用本地 |
+| 纯远程   | ✅     | 外键在本地，可引用远程 |
+| 全量同步 | ✅     | 外键在本地，可引用远程 |
+| 条件同步 | ✅     | 外键在本地，可引用远程 |
+| 按需缓存 | ✅     | 外键在本地，可引用远程 |
+
+**示例**：本地 `Article` → 远程 `User` **可行**（本地可存储远程用户ID）
+
+#### 一对一（外键在任一方）
+
+| 从表策略 | 外键位置 | 可行性 | 原因                     |
+| -------- | -------- | ------ | ------------------------ |
+| 纯本地   | 任一方   | ✅     | 都在本地                 |
+| 纯远程   | 本地     | ✅     | 外键在本地，可引用远程   |
+| 纯远程   | 远程     | ❌     | 外键在远程，无法引用本地 |
+| 全量同步 | 本地     | ✅     | 外键在本地，可引用远程   |
+| 全量同步 | 远程     | ❌     | 外键在远程，无法引用本地 |
+| 条件同步 | 本地     | ✅     | 外键在本地，可引用远程   |
+| 条件同步 | 远程     | ❌     | 外键在远程，无法引用本地 |
+| 按需缓存 | 本地     | ✅     | 外键在本地，可引用远程   |
+| 按需缓存 | 远程     | ❌     | 外键在远程，无法引用本地 |
+
+#### 多对多（中间表存储双方ID）
+
+| 从表策略 | 中间表位置 | 可行性 | 原因                       |
+| -------- | ---------- | ------ | -------------------------- |
+| 纯本地   | 本地       | ✅     | 都在本地                   |
+| 纯远程   | 本地       | ✅     | 中间表在本地，可引用双方   |
+| 纯远程   | 远程       | ❌     | 中间表在远程，无法引用本地 |
+| 全量同步 | 本地       | ✅     | 中间表在本地，可引用双方   |
+| 全量同步 | 远程       | ❌     | 中间表在远程，无法引用本地 |
+| 条件同步 | 本地       | ✅     | 中间表在本地，可引用双方   |
+| 条件同步 | 远程       | ❌     | 中间表在远程，无法引用本地 |
+| 按需缓存 | 本地       | ✅     | 中间表在本地，可引用双方   |
+| 按需缓存 | 远程       | ❌     | 中间表在远程，无法引用本地 |
+
+---
+
+### 主表：纯远程
+
+```ts
+{ type: SyncType.None, remote: { adapter: 'supabase' } }
+```
+
+查询远程数据，无本地存储，无法建立本地关系。
+
+---
+
+### 主表：全量同步
+
+```ts
+{
+  type: SyncType.Full,
+  local: { adapter: 'wa-sqlite' },
+  remote: { adapter: 'supabase' }
+}
+```
+
+#### 一对多（主表1 ← 从表N，外键在从表）
+
+| 从表策略 | 可行性 | 原因                       |
+| -------- | ------ | -------------------------- |
+| 纯本地   | ✅     | 外键在本地，可引用本地     |
+| 纯远程   | ❌     | 外键在远程，无法引用本地   |
+| 全量同步 | ✅     | 外键在本地，可引用同步数据 |
+| 条件同步 | ✅     | 外键在本地，可引用同步数据 |
+| 按需缓存 | ✅     | 外键在本地，可引用缓存数据 |
+
+#### 多对一（从表N → 主表1，外键在从表）
+
+当前实体是从表，主表策略：
+
+| 从表策略 | 可行性 | 原因                       |
+| -------- | ------ | -------------------------- |
+| 纯本地   | ✅     | 外键在本地，可引用本地     |
+| 纯远程   | ✅     | 外键在本地，可引用远程     |
+| 全量同步 | ✅     | 外键在本地，可引用同步数据 |
+| 条件同步 | ✅     | 外键在本地，可引用同步数据 |
+| 按需缓存 | ✅     | 外键在本地，可引用缓存数据 |
+
+#### 一对一（外键在任一方）
+
+| 从表策略 | 外键位置 | 可行性 | 原因                       |
+| -------- | -------- | ------ | -------------------------- |
+| 纯本地   | 任一方   | ✅     | 都在本地                   |
+| 纯远程   | 本地     | ✅     | 外键在本地，可引用远程     |
+| 纯远程   | 远程     | ❌     | 外键在远程，无法引用本地   |
+| 全量同步 | 任一方   | ✅     | 都已同步到本地             |
+| 条件同步 | 本地     | ✅     | 外键在本地，可引用同步数据 |
+| 条件同步 | 远程     | ❌     | 外键在远程，无法引用本地   |
+| 按需缓存 | 本地     | ✅     | 外键在本地，可引用缓存数据 |
+| 按需缓存 | 远程     | ❌     | 外键在远程，无法引用本地   |
+
+#### 多对多（中间表存储双方ID）
+
+| 从表策略 | 中间表位置 | 可行性 | 原因                         |
+| -------- | ---------- | ------ | ---------------------------- |
+| 纯本地   | 本地       | ✅     | 都在本地                     |
+| 纯远程   | 本地       | ✅     | 中间表在本地，可引用双方     |
+| 纯远程   | 远程       | ❌     | 中间表在远程，无法引用本地   |
+| 全量同步 | 本地       | ✅     | 中间表在本地，可引用双方     |
+| 全量同步 | 远程       | ✅     | 双方都已同步，可在远程关联   |
+| 条件同步 | 本地       | ✅     | 中间表在本地，可引用双方     |
+| 条件同步 | 远程       | ⚠️     | 需确保关联数据都已同步       |
+| 按需缓存 | 本地       | ✅     | 中间表在本地，可引用双方     |
+| 按需缓存 | 远程       | ❌     | 缓存不可预测，无法保证一致性 |
+
+---
+
+### 主表：条件同步
+
+```ts
+{
+  type: SyncType.Filter,
+  local: { adapter: 'wa-sqlite' },
+  remote: {
+    adapter: 'supabase',
+    filter: () => ({
+      combinator: 'and',
+      rules: [{ field: 'updatedAt', operator: '>=', value: new Date(Date.now() - 30 * 86400000) }]
+    })
+  }
+}
+```
+
+同"全量同步"，但需注意：
+
+- 从表若也是条件同步，需确保过滤条件能保证数据完整性
+- 中间表在远程时，需确保关联的双方都满足同步条件
+
+---
+
+### 主表：按需缓存
+
+```ts
+{
+  type: SyncType.QueryCache,
+  local: { adapter: 'wa-sqlite' },
+  remote: { adapter: 'supabase' }
+}
+```
+
+同"全量同步"，但限制更多：
+
+- 不建议中间表在远程（缓存数据不稳定）
+- 从表建议纯本地或也是按需缓存（确保关联数据可用）

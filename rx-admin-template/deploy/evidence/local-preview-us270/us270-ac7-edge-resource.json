@@ -1,0 +1,532 @@
+{
+  "baseline": {
+    "label": "task(baseline)",
+    "status": 200,
+    "requestBytes": 154,
+    "wallMs": 463,
+    "cpuMs": 71,
+    "reason": "EarlyDrop",
+    "memoryTotalMb": 13,
+    "memoryHeapMb": 9.9
+  },
+  "cpuHeadroom": 1.08,
+  "environment": {
+    "edgeRuntime": "supabase/edge-runtime:v1.74.0",
+    "limits": {
+      "cpuSoftMs": 1000,
+      "cpuHardMs": 2000,
+      "memoryMb": 256
+    },
+    "postgresImage": "supabase/postgres:17.6.1.136",
+    "workspace": {
+      "shared": 10000,
+      "commits": 1003
+    }
+  },
+  "generatedAt": "2026-12-13T21:07:00.602Z",
+  "hundredCommits": {
+    "label": "upload(100 commits)",
+    "status": 200,
+    "requestBytes": 150665,
+    "wallMs": 515,
+    "cpuMs": 160,
+    "reason": "EarlyDrop",
+    "memoryTotalMb": 13.5,
+    "memoryHeapMb": 10.5
+  },
+  "margins": [
+    {
+      "memoryLimitMb": 64,
+      "failed": "merge(10000) failed: {\"code\":\"WORKER_LIMIT\",\"message\":\"Worker failed to respond due to a resource limit (please check logs)\"}"
+    },
+    {
+      "memoryLimitMb": 32,
+      "failed": "upload(10000) failed: {\"code\":\"WORKER_LIMIT\",\"message\":\"Worker failed to respond due to a resource limit (please check logs)\"}"
+    },
+    {
+      "cpuLimitMs": 1000,
+      "failed": "merge(10000) failed: {\"code\":\"WORKER_LIMIT\",\"message\":\"Worker failed to respond due to a resource limit (please check logs)\"}"
+    },
+    {
+      "cpuLimitMs": 500,
+      "failed": "upload(10000) failed: {\"code\":\"WORKER_LIMIT\",\"message\":\"Worker failed to respond due to a resource limit (please check logs)\"}"
+    }
+  ],
+  "method": "每个请求由新建的 worker 处理并在响应后回收，cpuMs 是该 worker 的 cpu_time_used（含冷启动、建连与 SCRAM 认证），memory 是关闭时的占用",
+  "note": "基准自己起的临时 PostgreSQL 与 edge-runtime 容器（与预演栈同一镜像）上的结果，⚠️ 不能替代真实部署环境的证据；托管平台的冷启动与 CPU 计量不在本地验证",
+  "oneClickMerge": {
+    "label": "merge_branch(10000)",
+    "status": 200,
+    "requestBytes": 202,
+    "wallMs": 3085,
+    "cpuMs": 1360,
+    "reason": "EarlyDrop",
+    "memoryTotalMb": 13.3,
+    "memoryHeapMb": 10.3,
+    "limits": {
+      "cpuMs": 1500,
+      "memoryMb": 128
+    },
+    "pass": true
+  },
+  "peakCpuMs": 1852,
+  "review": {
+    "submit": {
+      "label": "submit(10000)",
+      "status": 200,
+      "requestBytes": 219,
+      "wallMs": 1022,
+      "cpuMs": 860,
+      "reason": "EarlyDrop",
+      "memoryTotalMb": 13.5,
+      "memoryHeapMb": 10.5,
+      "limits": {
+        "cpuMs": 1500,
+        "memoryMb": 128
+      },
+      "pass": true
+    },
+    "uploadInReview": {
+      "label": "upload-in-review(10000)",
+      "status": 200,
+      "requestBytes": 2388517,
+      "wallMs": 1760,
+      "cpuMs": 1371,
+      "reason": "EarlyDrop",
+      "memoryTotalMb": 29.6,
+      "memoryHeapMb": 23.6,
+      "limits": {
+        "cpuMs": 1500,
+        "memoryMb": 128
+      },
+      "pass": true
+    }
+  },
+  "rounds": {
+    "100": [
+      {
+        "label": "task(100)",
+        "status": 200,
+        "requestBytes": 160,
+        "wallMs": 135,
+        "cpuMs": 67,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13,
+        "memoryHeapMb": 9.9
+      },
+      {
+        "label": "upload(100)",
+        "status": 200,
+        "requestBytes": 23994,
+        "wallMs": 159,
+        "cpuMs": 86,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13.2,
+        "memoryHeapMb": 10.1
+      },
+      {
+        "label": "pr(100)",
+        "status": 200,
+        "requestBytes": 162,
+        "wallMs": 133,
+        "cpuMs": 72,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13,
+        "memoryHeapMb": 10
+      },
+      {
+        "label": "pr_state(100)",
+        "status": 200,
+        "requestBytes": 131,
+        "wallMs": 179,
+        "cpuMs": 101,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13.3,
+        "memoryHeapMb": 10.3
+      },
+      {
+        "label": "candidate(100)",
+        "status": 200,
+        "requestBytes": 131,
+        "wallMs": 159,
+        "cpuMs": 96,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13.3,
+        "memoryHeapMb": 10.3
+      },
+      {
+        "label": "merge(100)",
+        "status": 200,
+        "requestBytes": 254,
+        "wallMs": 212,
+        "cpuMs": 115,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13.4,
+        "memoryHeapMb": 10.4
+      }
+    ],
+    "1000": [
+      {
+        "label": "task(1000)",
+        "status": 200,
+        "requestBytes": 162,
+        "wallMs": 130,
+        "cpuMs": 67,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13,
+        "memoryHeapMb": 9.9
+      },
+      {
+        "label": "upload(1000)",
+        "status": 200,
+        "requestBytes": 235399,
+        "wallMs": 266,
+        "cpuMs": 150,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13.4,
+        "memoryHeapMb": 10.4
+      },
+      {
+        "label": "pr(1000)",
+        "status": 200,
+        "requestBytes": 165,
+        "wallMs": 139,
+        "cpuMs": 78,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13,
+        "memoryHeapMb": 10
+      },
+      {
+        "label": "pr_state(1000)",
+        "status": 200,
+        "requestBytes": 132,
+        "wallMs": 265,
+        "cpuMs": 186,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13.4,
+        "memoryHeapMb": 10.4
+      },
+      {
+        "label": "candidate(1000)",
+        "status": 200,
+        "requestBytes": 132,
+        "wallMs": 263,
+        "cpuMs": 188,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13.4,
+        "memoryHeapMb": 10.4
+      },
+      {
+        "label": "merge(1000)",
+        "status": 200,
+        "requestBytes": 255,
+        "wallMs": 550,
+        "cpuMs": 276,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13.6,
+        "memoryHeapMb": 10.6
+      }
+    ],
+    "5000": [
+      {
+        "label": "task(5000)",
+        "status": 200,
+        "requestBytes": 162,
+        "wallMs": 124,
+        "cpuMs": 68,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13,
+        "memoryHeapMb": 9.9
+      },
+      {
+        "label": "upload(5000)",
+        "status": 200,
+        "requestBytes": 1174955,
+        "wallMs": 457,
+        "cpuMs": 285,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13.4,
+        "memoryHeapMb": 10.4
+      },
+      {
+        "label": "pr(5000)",
+        "status": 200,
+        "requestBytes": 165,
+        "wallMs": 127,
+        "cpuMs": 71,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13,
+        "memoryHeapMb": 10
+      },
+      {
+        "label": "pr_state(5000)",
+        "status": 200,
+        "requestBytes": 132,
+        "wallMs": 666,
+        "cpuMs": 547,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13.5,
+        "memoryHeapMb": 10.5
+      },
+      {
+        "label": "candidate(5000)",
+        "status": 200,
+        "requestBytes": 132,
+        "wallMs": 658,
+        "cpuMs": 545,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13.5,
+        "memoryHeapMb": 10.5
+      },
+      {
+        "label": "merge(5000)",
+        "status": 200,
+        "requestBytes": 255,
+        "wallMs": 1859,
+        "cpuMs": 859,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13.2,
+        "memoryHeapMb": 10.2
+      }
+    ],
+    "10000": [
+      {
+        "label": "task(10000)",
+        "status": 200,
+        "requestBytes": 164,
+        "wallMs": 127,
+        "cpuMs": 68,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13,
+        "memoryHeapMb": 9.9
+      },
+      {
+        "label": "upload(10000)",
+        "status": 200,
+        "requestBytes": 2375027,
+        "wallMs": 809,
+        "cpuMs": 521,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13.4,
+        "memoryHeapMb": 10.4
+      },
+      {
+        "label": "pr(10000)",
+        "status": 200,
+        "requestBytes": 168,
+        "wallMs": 130,
+        "cpuMs": 69,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13,
+        "memoryHeapMb": 10
+      },
+      {
+        "label": "pr_state(10000)",
+        "status": 200,
+        "requestBytes": 133,
+        "wallMs": 1034,
+        "cpuMs": 878,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13.5,
+        "memoryHeapMb": 10.5
+      },
+      {
+        "label": "candidate(10000)",
+        "status": 200,
+        "requestBytes": 133,
+        "wallMs": 1005,
+        "cpuMs": 853,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 13.5,
+        "memoryHeapMb": 10.5
+      },
+      {
+        "label": "merge(10000)",
+        "status": 200,
+        "requestBytes": 256,
+        "wallMs": 3734,
+        "cpuMs": 1852,
+        "reason": "EarlyDrop",
+        "memoryTotalMb": 48,
+        "memoryHeapMb": 38.2
+      }
+    ]
+  },
+  "statistics": {
+    "task(100)": {
+      "runs": 1,
+      "cpuMedianMs": 67,
+      "cpuMaxMs": 67,
+      "memoryMaxMb": 13,
+      "wallMedianMs": 135
+    },
+    "upload(100)": {
+      "runs": 1,
+      "cpuMedianMs": 86,
+      "cpuMaxMs": 86,
+      "memoryMaxMb": 13.2,
+      "wallMedianMs": 159
+    },
+    "pr(100)": {
+      "runs": 1,
+      "cpuMedianMs": 72,
+      "cpuMaxMs": 72,
+      "memoryMaxMb": 13,
+      "wallMedianMs": 133
+    },
+    "pr_state(100)": {
+      "runs": 1,
+      "cpuMedianMs": 101,
+      "cpuMaxMs": 101,
+      "memoryMaxMb": 13.3,
+      "wallMedianMs": 179
+    },
+    "candidate(100)": {
+      "runs": 1,
+      "cpuMedianMs": 96,
+      "cpuMaxMs": 96,
+      "memoryMaxMb": 13.3,
+      "wallMedianMs": 159
+    },
+    "merge(100)": {
+      "runs": 1,
+      "cpuMedianMs": 115,
+      "cpuMaxMs": 115,
+      "memoryMaxMb": 13.4,
+      "wallMedianMs": 212
+    },
+    "task(1000)": {
+      "runs": 1,
+      "cpuMedianMs": 67,
+      "cpuMaxMs": 67,
+      "memoryMaxMb": 13,
+      "wallMedianMs": 130
+    },
+    "upload(1000)": {
+      "runs": 1,
+      "cpuMedianMs": 150,
+      "cpuMaxMs": 150,
+      "memoryMaxMb": 13.4,
+      "wallMedianMs": 266
+    },
+    "pr(1000)": {
+      "runs": 1,
+      "cpuMedianMs": 78,
+      "cpuMaxMs": 78,
+      "memoryMaxMb": 13,
+      "wallMedianMs": 139
+    },
+    "pr_state(1000)": {
+      "runs": 1,
+      "cpuMedianMs": 186,
+      "cpuMaxMs": 186,
+      "memoryMaxMb": 13.4,
+      "wallMedianMs": 265
+    },
+    "candidate(1000)": {
+      "runs": 1,
+      "cpuMedianMs": 188,
+      "cpuMaxMs": 188,
+      "memoryMaxMb": 13.4,
+      "wallMedianMs": 263
+    },
+    "merge(1000)": {
+      "runs": 1,
+      "cpuMedianMs": 276,
+      "cpuMaxMs": 276,
+      "memoryMaxMb": 13.6,
+      "wallMedianMs": 550
+    },
+    "task(5000)": {
+      "runs": 1,
+      "cpuMedianMs": 68,
+      "cpuMaxMs": 68,
+      "memoryMaxMb": 13,
+      "wallMedianMs": 124
+    },
+    "upload(5000)": {
+      "runs": 1,
+      "cpuMedianMs": 285,
+      "cpuMaxMs": 285,
+      "memoryMaxMb": 13.4,
+      "wallMedianMs": 457
+    },
+    "pr(5000)": {
+      "runs": 1,
+      "cpuMedianMs": 71,
+      "cpuMaxMs": 71,
+      "memoryMaxMb": 13,
+      "wallMedianMs": 127
+    },
+    "pr_state(5000)": {
+      "runs": 1,
+      "cpuMedianMs": 547,
+      "cpuMaxMs": 547,
+      "memoryMaxMb": 13.5,
+      "wallMedianMs": 666
+    },
+    "candidate(5000)": {
+      "runs": 1,
+      "cpuMedianMs": 545,
+      "cpuMaxMs": 545,
+      "memoryMaxMb": 13.5,
+      "wallMedianMs": 658
+    },
+    "merge(5000)": {
+      "runs": 1,
+      "cpuMedianMs": 859,
+      "cpuMaxMs": 859,
+      "memoryMaxMb": 13.2,
+      "wallMedianMs": 1859
+    },
+    "task(10000)": {
+      "runs": 1,
+      "cpuMedianMs": 68,
+      "cpuMaxMs": 68,
+      "memoryMaxMb": 13,
+      "wallMedianMs": 127
+    },
+    "upload(10000)": {
+      "runs": 1,
+      "cpuMedianMs": 521,
+      "cpuMaxMs": 521,
+      "memoryMaxMb": 13.4,
+      "wallMedianMs": 809
+    },
+    "pr(10000)": {
+      "runs": 1,
+      "cpuMedianMs": 69,
+      "cpuMaxMs": 69,
+      "memoryMaxMb": 13,
+      "wallMedianMs": 130
+    },
+    "pr_state(10000)": {
+      "runs": 1,
+      "cpuMedianMs": 878,
+      "cpuMaxMs": 878,
+      "memoryMaxMb": 13.5,
+      "wallMedianMs": 1034
+    },
+    "candidate(10000)": {
+      "runs": 1,
+      "cpuMedianMs": 853,
+      "cpuMaxMs": 853,
+      "memoryMaxMb": 13.5,
+      "wallMedianMs": 1005
+    },
+    "merge(10000)": {
+      "runs": 1,
+      "cpuMedianMs": 1852,
+      "cpuMaxMs": 1852,
+      "memoryMaxMb": 48,
+      "wallMedianMs": 3734
+    },
+    "upload(100 commits)": {
+      "runs": 1,
+      "cpuMedianMs": 160,
+      "cpuMaxMs": 160,
+      "memoryMaxMb": 13.5,
+      "wallMedianMs": 515
+    }
+  }
+}

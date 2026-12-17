@@ -1,0 +1,46 @@
+export { workingTreeCaptureConformanceSuite } from './capture.suite.js';
+export { workingTreeCommitBatchesConformanceSuite } from './commit-batches.suite.js';
+export { workingTreeCommitConformanceSuite } from './commit.suite.js';
+export {
+  ConformanceCache,
+  ConformanceNote,
+  WORKING_TREE_CONFORMANCE_ENTITIES,
+  WORKING_TREE_CONFORMANCE_LOCAL_ADAPTER,
+  WORKING_TREE_CONFORMANCE_REMOTE_ADAPTER,
+  WORKING_TREE_CONFORMANCE_USER_ID
+} from './conformance-entities.js';
+export type { WorkingTreeConformanceSuiteContext, WorktreeConformanceSuiteContext } from './suite-context.js';
+export { workingTreeSwitchWindowConformanceSuite } from './switch-window.suite.js';
+export {
+  CREDENTIALS,
+  IMPORT_OK,
+  IMPORT_RECORD,
+  REJECTED_IMPORTS,
+  REJECTED_RESTORES,
+  RESTORE_OK,
+  RESTORE_TARGET,
+  createWorkingTreeHookStubs,
+  deferred,
+  diffWith,
+  exportWith,
+  logWith,
+  sessionWith,
+  statusWith
+} from './use-working-tree-fixtures.js';
+export type {
+  Deferred,
+  VersionManagerStub,
+  WorkingTreeHookStubs,
+  WorkingTreeManagerStub
+} from './use-working-tree-fixtures.js';
+export { createWorktreeHookStubs } from './use-worktrees-fixtures.js';
+export type { WorktreeHookStubs, WorktreeManagerStub } from './use-worktrees-fixtures.js';
+export {
+  WORKTREE_CONFORMANCE_ENTITIES,
+  WORKTREE_CONFORMANCE_KEY,
+  WorktreeConformanceLabel,
+  WorktreeConformanceSecret,
+  WorktreeConformanceTask
+} from './worktree-conformance-entities.js';
+export { worktreeConformanceSuite } from './worktree.suite.js';
+export { workingTreeWritePreconditionsConformanceSuite } from './write-preconditions.suite.js';

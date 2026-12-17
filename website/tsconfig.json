@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "ignoreDeprecations": "6.0",
+    "types": ["@docusaurus/module-type-aliases"]
+  },
+  "exclude": [".docusaurus", "build", "public", "tmp"],
+  // This file is not used in compilation. It is here just for a nice editor experience.
+  "extends": "@docusaurus/tsconfig",
+  "references": [
+    {
+      "path": "../modules/orbit"
+    },
+    {
+      "path": "../packages/rx-adapter-wa-sqlite"
+    },
+    {
+      "path": "../packages/orbit"
+    },
+    {
+      "path": "../packages/code-editor-react"
+    },
+    {
+      "path": "../packages/rx-plugin-history"
+    },
+    {
+      "path": "../packages/rx-adapter-pglite"
+    },
+    {
+      "path": "../packages/rx"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@aiao/rx-adapter-miniprogram",
+  "version": "1.2.3",
+  "type": "module",
+  "dependencies": {
+    "@aiao/rx-adapter-wa-sqlite": "workspace:^"
+  },
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^"
+  }
+}

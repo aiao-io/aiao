@@ -1,0 +1,403 @@
+{
+  "behind100": {
+    "serverMs": {
+      "n": 200,
+      "median": 95.1,
+      "p95": 167,
+      "max": 212.5
+    },
+    "cpuMs": {
+      "n": 200,
+      "median": 150,
+      "p95": 158,
+      "max": 163
+    },
+    "memoryMb": {
+      "n": 200,
+      "median": 13.5,
+      "p95": 13.5,
+      "max": 13.5
+    },
+    "freshServerMs": {
+      "n": 200,
+      "median": 166.5,
+      "p95": 181.4,
+      "max": 242.5
+    }
+  },
+  "budgets": {
+    "ordinaryMs": 50,
+    "pushMs": 300,
+    "pullMs": 100,
+    "behindMs": 500,
+    "cpuMs": 1500,
+    "memoryMb": 128,
+    "teamPageBytes": 51200,
+    "firstLoadDrift": 0.2
+  },
+  "cap": {
+    "5000": {
+      "failures": 0,
+      "failureStatuses": [],
+      "cpuMs": {
+        "n": 200,
+        "median": 687,
+        "p95": 708,
+        "max": 751
+      },
+      "memoryMb": {
+        "n": 200,
+        "median": 13.2,
+        "p95": 13.6,
+        "max": 13.6
+      },
+      "serverMs": {
+        "n": 200,
+        "median": 1168.4,
+        "p95": 1249.6,
+        "max": 1549.7
+      }
+    },
+    "10000": {
+      "failures": 0,
+      "failureStatuses": [],
+      "cpuMs": {
+        "n": 200,
+        "median": 1241,
+        "p95": 1280,
+        "max": 1352
+      },
+      "memoryMb": {
+        "n": 200,
+        "median": 39,
+        "p95": 46.1,
+        "max": 48.7
+      },
+      "serverMs": {
+        "n": 200,
+        "median": 2211.6,
+        "p95": 2451.3,
+        "max": 2683.4
+      }
+    }
+  },
+  "checks": [
+    {
+      "item": "普通命令 thread 服务端 p95",
+      "measured": 9.7,
+      "limit": 50,
+      "unit": "ms",
+      "pass": true
+    },
+    {
+      "item": "普通命令 review 服务端 p95",
+      "measured": 16,
+      "limit": 50,
+      "unit": "ms",
+      "pass": true
+    },
+    {
+      "item": "普通命令 read_notice 服务端 p95",
+      "measured": 7.6,
+      "limit": 50,
+      "unit": "ms",
+      "pass": true
+    },
+    {
+      "item": "普通命令 member 服务端 p95",
+      "measured": 9.6,
+      "limit": 50,
+      "unit": "ms",
+      "pass": true
+    },
+    {
+      "item": "推送上传改 5 条 服务端 p95",
+      "measured": 15.1,
+      "limit": 300,
+      "unit": "ms",
+      "pass": true
+    },
+    {
+      "item": "一键合并到主干改 5 条 服务端 p95",
+      "measured": 22,
+      "limit": 300,
+      "unit": "ms",
+      "pass": true
+    },
+    {
+      "item": "推送上传改 100 条 服务端 p95",
+      "measured": 25.5,
+      "limit": 300,
+      "unit": "ms",
+      "pass": true
+    },
+    {
+      "item": "一键合并到主干改 100 条 服务端 p95",
+      "measured": 57.6,
+      "limit": 300,
+      "unit": "ms",
+      "pass": true
+    },
+    {
+      "item": "合并已推送的分支 10000 条 Edge CPU p95",
+      "measured": 1280,
+      "limit": 1500,
+      "unit": "ms",
+      "pass": true
+    },
+    {
+      "item": "合并已推送的分支 10000 条 Edge 内存 p95",
+      "measured": 46.1,
+      "limit": 128,
+      "unit": "MB",
+      "pass": true
+    },
+    {
+      "item": "合并已推送的分支 10000 条 失败次数",
+      "measured": 0,
+      "limit": 0,
+      "unit": "次",
+      "pass": true
+    },
+    {
+      "item": "拉取落后 1 个版本 单次调用 p95",
+      "measured": 4.2,
+      "limit": 100,
+      "unit": "ms",
+      "pass": true
+    },
+    {
+      "item": "拉取落后 100 个版本 单次调用 p95",
+      "measured": 10.9,
+      "limit": 100,
+      "unit": "ms",
+      "pass": true
+    },
+    {
+      "item": "起点落后 100 个版本 生成合并预览并合并 服务端 p95",
+      "measured": 167,
+      "limit": 500,
+      "unit": "ms",
+      "pass": true
+    },
+    {
+      "item": "起点落后 100 个版本 生成合并预览并合并 Edge CPU p95",
+      "measured": 158,
+      "limit": 1500,
+      "unit": "ms",
+      "pass": true
+    },
+    {
+      "item": "团队页体积（响应体）",
+      "measured": 39066,
+      "limit": 51200,
+      "unit": "B",
+      "pass": true
+    }
+  ],
+  "environment": {
+    "node": "v26.13.1",
+    "edgeRuntime": "supabase/edge-runtime:v1.74.0",
+    "postgres": "supabase/postgres:17.6.1.136"
+  },
+  "finalHeadSeq": 42200,
+  "firstLoad": {
+    "pages": 11,
+    "versions": 1001,
+    "remainingAtStart": 1001,
+    "totalMs": 319,
+    "downloadBytes": 4463202,
+    "pageMs": {
+      "n": 11,
+      "median": 10.3,
+      "p95": 212.2,
+      "max": 212.2
+    },
+    "firstPageMs": 212.2,
+    "firstPagesMeanMs": 10.4,
+    "lastPagesMeanMs": 9,
+    "drift": 0.138,
+    "window": 5
+  },
+  "generatedAt": "2026-12-06T19:08:05.507Z",
+  "label": "fe9440b05644e94aaa8d6f770972b7e7fd8e858d run 47688812552",
+  "oneClick100": {
+    "n": 200,
+    "median": 38.9,
+    "p95": 57.6,
+    "max": 141.1
+  },
+  "oneClick5": {
+    "n": 200,
+    "median": 17.2,
+    "p95": 22,
+    "max": 71.9
+  },
+  "ordinary": {
+    "thread": {
+      "n": 200,
+      "median": 7.4,
+      "p95": 9.7,
+      "max": 14.5
+    },
+    "review": {
+      "n": 200,
+      "median": 10.5,
+      "p95": 16,
+      "max": 61.4
+    },
+    "read_notice": {
+      "n": 200,
+      "median": 5.9,
+      "p95": 7.6,
+      "max": 16.8
+    },
+    "member": {
+      "n": 200,
+      "median": 7.6,
+      "p95": 9.6,
+      "max": 72.6
+    }
+  },
+  "pull1": {
+    "ms": {
+      "n": 200,
+      "median": 2.7,
+      "p95": 4.2,
+      "max": 5.2
+    },
+    "blocks": 32,
+    "bytes": 1604
+  },
+  "pull100": {
+    "ms": {
+      "n": 200,
+      "median": 10.2,
+      "p95": 10.9,
+      "max": 19.5
+    },
+    "blocks": 929,
+    "bytes": 151888
+  },
+  "scale": {
+    "versions": 1000,
+    "records": 10000,
+    "changedPerCommit": 5,
+    "samples": 200,
+    "capTiers": [10000, 5000],
+    "capSamples": 200,
+    "retention": {
+      "receipts": 20000,
+      "expired": 5000,
+      "audit": 50000,
+      "notices": 10000
+    }
+  },
+  "seedMs": 6957,
+  "storagePerMerge": {
+    "quotaBytes": 2615,
+    "databaseBytes": 22241
+  },
+  "teamPage": {
+    "responseBytes": 36641,
+    "responseParts": {
+      "admin_workspaces": 401,
+      "admin_members": 333,
+      "admin_notice_page": 9513,
+      "admin_invitations": 280,
+      "admin_pr_page": 14485,
+      "admin_task_page": 11629
+    },
+    "bytes": 55291,
+    "parts": {
+      "teamId": 38,
+      "appId": 8,
+      "name": 23,
+      "revision": 1,
+      "schemaVersion": 1,
+      "head": 38,
+      "root": 38,
+      "policy": 25,
+      "members": 331,
+      "invitations": 265,
+      "tasks": 23901,
+      "prs": 18101,
+      "previews": 2,
+      "earlier": 25,
+      "notices": 12217,
+      "auditCount": 5,
+      "usage": 35,
+      "quota": 46
+    },
+    "ms": {
+      "n": 200,
+      "median": 37.7,
+      "p95": 40.2,
+      "max": 53
+    },
+    "after": {
+      "responseBytes": 39066,
+      "responseParts": {
+        "admin_workspaces": 405,
+        "admin_members": 335,
+        "admin_notice_page": 13413,
+        "admin_invitations": 280,
+        "admin_pr_page": 14331,
+        "admin_task_page": 10302
+      },
+      "bytes": 59422,
+      "parts": {
+        "teamId": 38,
+        "appId": 8,
+        "name": 23,
+        "revision": 4,
+        "schemaVersion": 1,
+        "head": 38,
+        "root": 38,
+        "policy": 25,
+        "members": 333,
+        "invitations": 265,
+        "tasks": 25601,
+        "prs": 17901,
+        "previews": 2,
+        "earlier": 25,
+        "notices": 14842,
+        "auditCount": 5,
+        "usage": 36,
+        "quota": 46
+      },
+      "ms": {
+        "n": 200,
+        "median": 38,
+        "p95": 40.5,
+        "max": 53.8
+      }
+    }
+  },
+  "upload100": {
+    "n": 200,
+    "median": 17.2,
+    "p95": 25.5,
+    "max": 112.3
+  },
+  "upload5": {
+    "n": 200,
+    "median": 11.6,
+    "p95": 15.1,
+    "max": 108.7
+  },
+  "workspace": {
+    "mainline": 1001,
+    "commits": 2001,
+    "changes": 29990,
+    "records": 10000,
+    "merged_requests": 1000,
+    "previews": 1000,
+    "branches": 1000,
+    "receipts": 25006,
+    "audit": 50007,
+    "notifications": 10001,
+    "database_bytes": 125283475,
+    "headSeq": 1000
+  }
+}

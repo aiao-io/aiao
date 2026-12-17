@@ -1,0 +1,55 @@
+{
+  "name": "@aiao/rx-i18n-vue",
+  "version": "0.0.29",
+  "description": "Vue bindings for reactive AiaoRX internationalization.",
+  "homepage": "https://rx.aiao.io/docs/plugins",
+  "bugs": {
+    "url": "https://github.com/aiao-io/rx/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "vue",
+    "i18n",
+    "localization"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/rx.git",
+    "directory": "packages/rx-i18n-vue"
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "peerDependencies": {
+    "rxjs": "^7.8.2",
+    "vue": "^3.5.43",
+    "@aiao/rx-i18n": "workspace:^"
+  },
+  "devDependencies": {
+    "vue": "^3.5.44",
+    "@aiao/rx-i18n": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,62 @@
+<div data-testid="pref-widgets">
+  <ul class="admin-widget-list" #list [attr.aria-label]="t('prefs.widgets.visible')">
+    @for (key of visible(); track key) {
+      @let name = label(key);
+      <li
+        class="admin-widget-row"
+        [attr.data-testid]="'pref-widget-' + key"
+        [id]="'pref-widget-' + key"
+        (keydown)="onKeyDown($event, key, false)"
+        draggable="true"
+        tabindex="0"
+      >
+        <svg class="admin-widget-handle" [lucideIcon]="GripVertical" [size]="16"></svg>
+        <span class="grow" [textContent]="name"></span>
+        <button
+          class="btn btn-ghost btn-xs btn-square"
+          [attr.aria-label]="t('prefs.widgets.hide') + '：' + name"
+          [attr.data-testid]="'pref-widget-toggle-' + key"
+          [attr.title]="pinnedTitle(key)"
+          [disabled]="pinned.includes(key)"
+          (action)="toggle(key)"
+          uiButton
+        >
+          <svg [lucideIcon]="Eye" [size]="14"></svg>
+        </button>
+      </li>
+    }
+  </ul>
+  <p class="admin-row-hint mt-3 mb-1" [textContent]="t('prefs.widgets.hidden')"></p>
+  <ul class="admin-widget-list" #hiddenList [attr.aria-label]="t('prefs.widgets.hidden')">
+    @if (hidden().length === 0) {
+      <li
+        class="admin-widget-row admin-widget-empty"
+        [textContent]="t('prefs.widgets.hiddenEmpty')"
+        aria-hidden="true"
+      ></li>
+    }
+    @for (key of hidden(); track key) {
+      @let name = label(key);
+      <li
+        class="admin-widget-row"
+        [attr.data-testid]="'pref-widget-' + key"
+        [id]="'pref-widget-' + key"
+        (keydown)="onKeyDown($event, key, true)"
+        draggable="true"
+        tabindex="0"
+      >
+        <svg class="admin-widget-handle" [lucideIcon]="GripVertical" [size]="16"></svg>
+        <span class="grow line-through opacity-60" [textContent]="name"></span>
+        <button
+          class="btn btn-ghost btn-xs btn-square"
+          [attr.aria-label]="t('prefs.widgets.show') + '：' + name"
+          [attr.data-testid]="'pref-widget-toggle-' + key"
+          (action)="toggle(key)"
+          uiButton
+        >
+          <svg [lucideIcon]="EyeOff" [size]="14"></svg>
+        </button>
+      </li>
+    }
+  </ul>
+</div>

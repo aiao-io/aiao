@@ -1,0 +1,22 @@
+@if (tab(); as target) {
+  <ng-container [open]="true" (openChange)="onOpenChange($event)" uiMenu>
+    <div
+      *uiMenuContent="{ anchor: point(), side: 'bottom', align: 'start' }"
+      [attr.aria-label]="target.title"
+      [class]="contentClass"
+      data-testid="admin-tab-menu"
+    >
+      @for (item of items(); track item.id) {
+        <div
+          [attr.data-testid]="'admin-tab-menu-' + item.id"
+          [class]="itemClass"
+          [disabled]="item.disabled"
+          [textContent]="item.label"
+          [value]="item.id"
+          (select)="item.run()"
+          uiMenuItem
+        ></div>
+      }
+    </div>
+  </ng-container>
+}

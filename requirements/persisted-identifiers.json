@@ -1,0 +1,375 @@
+{
+  "baseline": "v0.0.29",
+  "entries": [
+    {
+      "id": "system.migration.table",
+      "level": "A",
+      "state": "migrated",
+      "old": "rxdb_migration",
+      "target": "rx_migration",
+      "canonicalFiles": ["packages/rx/src/system/migration.ts"]
+    },
+    {
+      "id": "system.change.table",
+      "level": "A",
+      "state": "migrated",
+      "old": "rxdb_change",
+      "target": "rx_change",
+      "canonicalFiles": ["packages/rx/src/system/change.ts"]
+    },
+    {
+      "id": "system.branch.table",
+      "level": "A",
+      "state": "migrated",
+      "old": "rxdb_branch",
+      "target": "rx_branch",
+      "canonicalFiles": ["packages/rx/src/system/branch.ts"]
+    },
+    {
+      "id": "system.sync.table",
+      "level": "A",
+      "state": "migrated",
+      "old": "rxdb_sync",
+      "target": "rx_sync",
+      "canonicalFiles": ["packages/rx/src/system/sync.ts"]
+    },
+    {
+      "id": "system.grant-state.table",
+      "level": "A",
+      "state": "migrated",
+      "old": "rxdb_grant_state",
+      "target": "rx_grant_state",
+      "canonicalFiles": ["packages/rx/src/grants/grant-state.ts"]
+    },
+    {
+      "id": "system.entity.namespace",
+      "level": "A",
+      "state": "migrated",
+      "old": "namespace: 'rxdb'",
+      "target": "namespace: 'rx'",
+      "canonicalFiles": [
+        "packages/rx/src/system/branch.ts",
+        "packages/rx-plugin-working-tree/src/commit/commit.entity.ts"
+      ]
+    },
+    {
+      "id": "system.entity-name.change",
+      "level": "A",
+      "state": "migrated",
+      "old": "RxDBChange",
+      "target": "AiaoRxChange",
+      "canonicalFiles": ["packages/rx/src/system/change.ts"]
+    },
+    {
+      "id": "system.entity-name.branch",
+      "level": "A",
+      "state": "migrated",
+      "old": "RxDBBranch",
+      "target": "AiaoRxBranch",
+      "canonicalFiles": ["packages/rx/src/system/branch.ts"]
+    },
+    {
+      "id": "system.entity-name.sync",
+      "level": "A",
+      "state": "migrated",
+      "old": "RxDBSync",
+      "target": "AiaoRxSync",
+      "canonicalFiles": ["packages/rx/src/system/sync.ts"]
+    },
+    {
+      "id": "system.entity-name.migration",
+      "level": "A",
+      "state": "migrated",
+      "old": "RxDBMigration",
+      "target": "AiaoRxMigration",
+      "canonicalFiles": ["packages/rx/src/system/migration.ts"]
+    },
+    {
+      "id": "system.watermark.schema",
+      "level": "A",
+      "state": "migrated",
+      "old": "__rxdb_system_schema__:",
+      "canonicalFiles": ["packages/rx/src/system/migration.ts"],
+      "target": "__rx_system_schema__:",
+      "note": "新库与升级后的库写现名行；旧名行只留在适配器升级时建的旧名迁移表（墓碑）里，让 0.0.28 客户端按版本号拒绝"
+    },
+    {
+      "id": "system.watermark.codec",
+      "level": "A",
+      "state": "migrated",
+      "old": "__rxdb_change_codec__:",
+      "canonicalFiles": ["packages/rx/src/system/migration.ts"],
+      "target": "__rx_change_codec__:",
+      "note": "同上：墓碑里保留 __rxdb_change_codec__:1"
+    },
+    {
+      "id": "system.watermark.capability",
+      "level": "C",
+      "state": "migrated",
+      "old": "__rxdb_capability__:",
+      "target": "__rx_capability__:",
+      "canonicalFiles": ["packages/rx/src/system/capability-watermark.ts"]
+    },
+    {
+      "id": "system.watermark.identity",
+      "level": "C",
+      "state": "migrated",
+      "old": "__rxdb_identity__:",
+      "target": "__rx_identity__:",
+      "canonicalFiles": ["packages/rx/src/system/identity-binding.ts"]
+    },
+    {
+      "id": "system.watermark.identity-claim",
+      "level": "C",
+      "state": "migrated",
+      "old": "__rxdb_identity_claim__",
+      "target": "__rx_identity_claim__",
+      "canonicalFiles": ["packages/rx/src/system/identity-binding.ts"]
+    },
+    {
+      "id": "system.bootstrap-fingerprint",
+      "level": "C",
+      "state": "migrated",
+      "old": "__rxdb_bootstrap__",
+      "target": "__rx_bootstrap__",
+      "canonicalFiles": ["packages/rx/src/system/bootstrap-fingerprint.ts"]
+    },
+    {
+      "id": "change.entity-id-prefix",
+      "level": "D",
+      "state": "frozen",
+      "old": "__rxdb_change_id__:",
+      "canonicalFiles": ["packages/rx/src/system/change-codec.ts"]
+    },
+    {
+      "id": "change.value-envelope",
+      "level": "D",
+      "state": "frozen",
+      "old": "$rxdbChangeValue",
+      "canonicalFiles": ["packages/rx/src/system/change-codec.ts"]
+    },
+    {
+      "id": "sqlite.restore-marker",
+      "level": "C",
+      "state": "migrated",
+      "old": "rxdb$restore_in_progress",
+      "target": "rx$restore_in_progress",
+      "canonicalFiles": ["packages/rx-adapter-sqlite-core/src/backup/sqlite-backup-sql.ts"]
+    },
+    {
+      "id": "sqlite.storage-lock",
+      "level": "C",
+      "state": "migrated",
+      "old": "rxdb-sqlite-storage:",
+      "target": "rx-sqlite-storage:",
+      "canonicalFiles": ["packages/rx-adapter-sqlite-core/src/backup/sqlite-backup.interface.ts"]
+    },
+    {
+      "id": "pglite.storage-lock",
+      "level": "C",
+      "state": "migrated",
+      "old": "rxdb-pglite-storage:",
+      "target": "rx-pglite-storage:",
+      "canonicalFiles": ["packages/rx-adapter-pglite/src/backup/pglite-restore-lock.ts"]
+    },
+    {
+      "id": "keyring.table",
+      "level": "A",
+      "state": "migrated",
+      "old": "rxdb_db_keyring",
+      "target": "rx_db_keyring",
+      "canonicalFiles": ["packages/rx-adapter-sqlite-core/src/keyring/sqlite-core-keyring-storage.ts"]
+    },
+    {
+      "id": "devtools.theme-key",
+      "level": "C",
+      "state": "compat-read",
+      "old": "rxdb-devtools-theme",
+      "target": "rx-devtools-theme",
+      "canonicalFiles": ["modules/rx-devtools-panel/src/services/theme.service.ts"]
+    },
+    {
+      "id": "desktop.database-directory",
+      "level": "A",
+      "state": "migrated",
+      "old": "rxdb-data",
+      "target": "rx-data",
+      "canonicalFiles": [
+        "packages/rx-adapter-tauri/rust/src/paths.rs",
+        "apps/dev-rx-electron/src-electron/desktop-legacy-directories.ts"
+      ]
+    },
+    {
+      "id": "desktop.files-directory",
+      "level": "A",
+      "state": "migrated",
+      "old": "rxdb-files",
+      "target": "rx-files",
+      "canonicalFiles": [
+        "packages/rx-adapter-tauri/rust/src/paths.rs",
+        "apps/dev-rx-electron/src-electron/desktop-legacy-directories.ts"
+      ]
+    },
+    {
+      "id": "desktop.tauri-command",
+      "level": "C",
+      "state": "migrated",
+      "old": "rxdb_desktop_request",
+      "target": "rx_desktop_request",
+      "canonicalFiles": ["packages/rx-adapter-tauri/rust/src/commands.rs"]
+    },
+    {
+      "id": "change.hash-domain.change-unit",
+      "level": "D",
+      "state": "frozen",
+      "old": "rxdb.commit.change-unit.v1",
+      "canonicalFiles": ["packages/rx-plugin-working-tree/src/commit/change-unit.ts"],
+      "note": "提交指纹的摘要域串，v1 兼作算法版本；服务端（含 Admin 的 Edge Function）按同一域串复算"
+    },
+    {
+      "id": "change.hash-domain.commit-content",
+      "level": "D",
+      "state": "frozen",
+      "old": "rxdb.commit.content.v1",
+      "canonicalFiles": ["packages/rx-plugin-working-tree/src/commit/change-unit.ts"],
+      "note": "提交内容指纹的摘要域串"
+    },
+    {
+      "id": "change.hash-domain.idempotency",
+      "level": "D",
+      "state": "frozen",
+      "old": "rxdb.commit.idempotency.v1",
+      "canonicalFiles": ["packages/rx-plugin-working-tree/src/commit/commit-idempotency.ts"],
+      "note": "提交幂等键的摘要域串；改了同一次提交重试会被当成新提交"
+    },
+    {
+      "id": "change.hash-domain.import",
+      "level": "D",
+      "state": "frozen",
+      "old": "rxdb.commit.import.v1",
+      "canonicalFiles": ["packages/rx-plugin-working-tree/src/commit/commit-idempotency.ts"],
+      "note": "导入提交的幂等域串"
+    },
+    {
+      "id": "change.operation-id.branch-baseline",
+      "level": "D",
+      "state": "frozen",
+      "old": "rxdb.commit.branch-baseline.v1",
+      "canonicalFiles": ["packages/rx-plugin-working-tree/src/commit/branch-commit-rows.ts"],
+      "note": "分支基线提交的操作 ID，已落盘并参与幂等判定"
+    },
+    {
+      "id": "change.operation-id.enable-migration",
+      "level": "D",
+      "state": "frozen",
+      "old": "rxdb.commit.enable-migration.v1",
+      "canonicalFiles": ["packages/rx-plugin-working-tree/src/commit/enable-migration.ts"],
+      "note": "启用迁移提交的操作 ID，已落盘并参与幂等判定"
+    },
+    {
+      "id": "change.hash-domain.materialization",
+      "level": "D",
+      "state": "frozen",
+      "old": "rxdb.working-tree.materialization.v1",
+      "canonicalFiles": ["packages/rx-plugin-working-tree/src/working-tree/branch-materialization.ts"],
+      "note": "分支物化指纹的摘要域串，是跨系统契约"
+    },
+    {
+      "id": "change.hash-domain.materialization-page",
+      "level": "D",
+      "state": "frozen",
+      "old": "rxdb.working-tree.materialization.page.v1",
+      "canonicalFiles": ["packages/rx/src/sync-contract/branch-materialization-source.ts"],
+      "note": "分页物化指纹的摘要域串，是跨系统契约"
+    },
+    {
+      "id": "backup.archive-magic",
+      "level": "D",
+      "state": "frozen",
+      "old": "RXDBBAK",
+      "canonicalFiles": ["packages/rx/src/backup/backup-archive.ts"],
+      "note": "备份归档文件头的 8 字节魔数（RXDBBAK + 格式代号 1）；改了旧归档全部读不出来"
+    },
+    {
+      "id": "server.bucket-column",
+      "level": "C",
+      "state": "compat-read",
+      "old": "rxdb_bucket",
+      "target": "rx_bucket",
+      "canonicalFiles": ["docker/sql/02-rx-sync-functions.sql"]
+    },
+    {
+      "id": "entity.junction-id-prefix",
+      "level": "D",
+      "state": "frozen",
+      "old": "rxdb-junction:v1:",
+      "canonicalFiles": ["packages/rx/src/entity/many-to-many-entity.ts"],
+      "note": "多对多连接行 id 的 uuid v5 名字前缀；id 已落在本地库与服务端表里，服务端 SQL 按同一公式复算"
+    }
+  ],
+  "legacyNameGate": {
+    "$comment": "旧名闸门（scripts/audit/legacy-names.mjs）：旧品牌名只许出现在这里登记过的地方。冻结值取自上面 state=frozen 的条目。",
+    "exemptPaths": [
+      "**/evidence/**",
+      "CHANGELOG.md",
+      "pnpm-lock.yaml",
+      "requirements/reviews/**",
+      "benchmarks/reports/**",
+      "requirements/generated/package-knowledge.*",
+      "requirements/2026-12-04-rxdb-to-rx-rename-plan.md",
+      "requirements/2026-12-13-rx-persisted-identifier-migration-plan.md",
+      "scripts/audit/legacy-names.mjs",
+      "scripts/audit/legacy-names.spec.mjs",
+      "scripts/check-migration-release-gate.mjs",
+      "scripts/check-migration-release-gate.spec.mjs",
+      "scripts/audit/lib/package-discovery.mjs",
+      "scripts/check-doc-code.mjs",
+      "scripts/commit-lint.mjs",
+      "scripts/audit/requirements-consistency.mjs",
+      "website/scripts/generate-llms.test.mjs",
+      "website/docs/migration/**",
+      "website/i18n/en/docusaurus-plugin-content-docs/current/migration/**",
+      "website/docs/getting-started/compare.md",
+      "requirements/domain-research/task-board.md",
+      "requirements/livestore-research.md",
+      "README.md",
+      ".claude/launch.json",
+      "requirements/data-i18n-research.md",
+      "website/i18n/en/docusaurus-plugin-content-docs/current/getting-started/compare.md",
+      "requirements/persisted-identifiers.json",
+      "scripts/audit/persisted-identifiers.mjs",
+      "scripts/audit/persisted-identifiers.spec.mjs"
+    ],
+    "legacyModules": [
+      "**/*legacy*",
+      "**/*rename-upgrade*",
+      "packages/rx/src/__tests__/backup/backup-manifest.spec.ts",
+      "packages/rx/src/backup/backup-manifest.ts",
+      "packages/rx-adapter-electron/src/__tests__/pglite-data-directory.spec.ts",
+      "modules/rx-devtools-panel/src/services/theme.service.spec.ts"
+    ],
+    "exemptLinePatterns": [
+      ".*rxdb\\.info.*",
+      ".*Daniel Meyer.*",
+      ".*pubkey/rxdb.*",
+      "rxdb\\.aiao\\.io",
+      "aiao-io/rxdb",
+      "github\\.com/[A-Za-z0-9_-]+/rxdb",
+      "@aiao/rxdb[a-z0-9-]*",
+      "(?<![A-Za-z0-9_-])rxdb-adapter-desktop",
+      "rxdb_ai",
+      "Documents/aiao/rxdb",
+      "npm (?:i|install) rxdb",
+      "(?:idb|opfs)://rxdb-",
+      "blob/[0-9a-f]{7,40}/\\S*",
+      "UnsupportedRxDBSystemVersionError",
+      ".*\\b(?:LEGACY|OLD)_[A-Z_]+.*",
+      ".*[Ll]egacy.*",
+      ".*(?:旧名|改名前|改名之前|改名以前|改名之后|改名后).*",
+      ".*rxdb_bucket.*",
+      ".*rxdb-(?:import-verification|product-incubation)\\.md.*",
+      ".*pre-rename.*"
+    ]
+  },
+  "version": 1
+}
