@@ -92,10 +92,9 @@ INVEST 检查清单:
 
 ### 当前存储与分支合同
 
-- 系统 schema 8；已发布基线为 schema 7，下一次发布必须完成 7 → 8 的真实迁移门禁，见
-  [release-plan](../../release-plan.md#迁移发布的关闭条件)。故事代码交付不代替发布验收。
-  **待平台负责人改正**：源码常量 `RX_SYSTEM_SCHEMA_VERSION`（`packages/rx/src/system/migration.ts`）已是 9（9 号水位给 `AiaoRxSync` 补 `remoteBackendId`），
-  本条与实现文件里的「系统 schema 8」与它不一致；登记与改正范围见 [release-plan「开项：系统 schema 版本号与源码常量不一致」](../../release-plan.md#开项系统-schema-版本号与源码常量不一致)。
+- 本故事的存储改动（`AiaoRxChange.tableSetSuffix`）落在系统 schema 8。8 没有单独发布，随 `v0.0.29` 的 7 → 9 迁移发布上线
+  （9 号水位给 `AiaoRxSync` 补 `remoteBackendId`），之后 `v0.0.30` 改名首发为 9 → 10；当前常量以 `RX_SYSTEM_SCHEMA_VERSION`
+  （`packages/rx/src/system/migration.ts`）为准。迁移发布的验收见 [release-plan](../../release-plan.md#迁移发布的关闭条件)，故事代码交付不代替发布验收。
 - 库内影子表是选定方案，分库方案的否决理由见 [存储方案](US-314-storage-options.md)。主表集保留旧物理名；
   SQLite 影子表加表集后缀，PGlite 使用影子 schema。物理名只从适配器表名解析器产生，系统表、QueryCache 和无日志实体共享。
 - `WorktreeTableSet.heldBranchWhere` 决定实例当前分支。`AiaoRxBranch.activeKey` 区分主检出位哨兵和可写检出位持有键；
@@ -186,7 +185,7 @@ A/B/C 的代码交付事实不作为新场景的准入豁免；现有授权只�
   `worktree-manager.ts`（`rename`）/ `worktree.entity.ts`、`plugin.ts` — 检出位里切分支、激活版本号按表集、改名（阶段 B）
 - `packages/rx/src/rx-events.ts`（`tableSetSuffix`）、`system/worktree-table-set.ts`（`accepts` / `ownerSuffixOf` / `eventTagOf`）、
   `AiaoRx.ts`（挂载信号）、`entity/entity-manager.ts`、`repository/QueryManager.ts`、`system/change.ts`（`tableSetSuffix` 列）、
-  `system/migration.ts`（系统 schema 8）；两个适配器的 `handle_rx_change.ts`、`version/execute_switch_actions.ts`；`packages/rx-plugin-search/src/plugin.ts`；
+  `system/migration.ts`（本故事引入的系统 schema 8：`tableSetSuffix`）；两个适配器的 `handle_rx_change.ts`、`version/execute_switch_actions.ts`；`packages/rx-plugin-search/src/plugin.ts`；
   `packages/rx-adapter-wa-sqlite/src/__tests__/worktree-cross-connection.spec.ts` — 事件按表集路由（阶段 B）
 - `packages/rx-adapter-sqlite-core/src/AiaoRxAdapterSqliteBase.ts`（`sharedClientLockName` / `clientOwner`）、`sqlite-core.types.ts`
   （`release` / `rollbackOrphanTransaction`）、`handle_rx_change.ts`；`packages/rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts`、

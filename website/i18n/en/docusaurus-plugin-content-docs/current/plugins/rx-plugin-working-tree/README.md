@@ -626,7 +626,7 @@ When a plugin needs its own attached objects (such as indexes) per shadow table 
 - The auto-rebuild cannot layer deltas onto a new structure: a renamed column, or a new required column without a default, fails the whole rebuild (`schema_rebuild_failed`); the checkout stays as it was and cannot be mounted. Newly encrypted columns are plaintext in old changes and are copied as-is by the rebuild; writes on the main checkout that do not log (pull backfills and the like) blend into the rebuilt copy.
 - With integer auto-increment primary keys, the two table sets increment independently and may produce identical ids across sets (the sequence is aligned at seeding).
 - A remote branch must first be switched to once on the main checkout, materializing its data locally, before you can create a checkout for it or switch to it inside a checkout.
-- Checkouts are a local concept with no downgrade guarantee: databases with hold keys have migrated to system schema 8, and older clients are refused at connection (`UnsupportedAiaoRxSystemVersionError`).
+- Checkouts are a local concept with no downgrade guarantee: a database opened by the current version is at system schema 10, and clients at 0.0.29 and earlier are refused at connection (`UnsupportedAiaoRxSystemVersionError`).
 
 PGlite and the SQLite family (wa-sqlite, sqlite-wasm, sqlite, sqliteai, Electron) are all supported, with one shared conformance suite. When an adapter has no table-set create/drop slots (`createWorktreeTableSet` / `dropWorktreeTableSet`), `add()` reports `unsupported_adapter`.
 

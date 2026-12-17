@@ -22,24 +22,6 @@
 
 旧产物无法靠修改源码修复。不要重打历史 tag，也不要把“新版本覆盖”写成原坏版本已经修复。
 
-## 开项：系统 schema 版本号与源码常量不一致
-
-`v0.0.29` 已按常量 9 发布（7→9）：9 号水位给 `AiaoRxSync` 补可空列 `remoteBackendId`，记下游标所属的远端身份；
-8 没有单独发布过。下表各处仍写「源码 8」「7→8」，与已发布事实不一致。
-Admin [ADMIN-US-226](../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 立项时登记，**由平台负责人改正**：
-各处按已发布的 7→9 重写，一并改。
-
-| 位置                                                                                                         | 现写                 |
-| ------------------------------------------------------------------------------------------------------------ | -------------------- |
-| [US-314](stories/collaboration/US-314-writable-worktrees.md) 技术笔记「当前存储与分支合同」第 1 条与实现文件 | 系统 schema 8、7 → 8 |
-| [US-303](stories/collaboration/US-303-bigint-binary-change-codec.md) 开头的提示                              | 源码 8、7 → 8        |
-| [roadmap](roadmap.md) 排期约束 5                                                                             | 已发布 7、源码 8     |
-| [epic-006](epics/epic-006-working-tree-commits.md)「依赖顺序」第 1 步                                        | 源码已到 8、7 → 8    |
-| `website/docs/plugins/rx-plugin-working-tree/README.md`（检出位不保证降级）、`website/docs/migration/v1.md`  | 系统 schema 8、7 → 8 |
-
-US-314 与 US-303 里的发布链接指向本文「[迁移发布的关闭条件](#迁移发布的关闭条件)」（0.0.29 那次迁移发布的验收）。
-复验（在旧仓库 aiao-io/rxdb 执行）：用改名前的路径 `git show v0.0.29:packages/rxdb/src/system/migration.ts` 核对为 9，`git show v0.0.28:packages/rxdb/src/system/migration.ts` 核对为 7。
-
 ## 开项：迁移发布须承接的发布说明
 
 ①～④ 已随 `v0.0.29` 的 CHANGELOG 发布（改名前的旧仓库 aiao-io/rxdb）；③ 对 0.0.30 改名发布同样适用（9→10），已写进本仓库 CHANGELOG 的 0.0.30 一节。

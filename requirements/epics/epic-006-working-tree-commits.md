@@ -660,10 +660,11 @@ raw 写路径，先补一条能证明身份的传递通道，判据见 `git show
 下面是**发布顺序**。只有第 2 步是 US-305 的**开工**前置；第 1 步是**发布**前置，由 owner 手动控制时点，
 开工不必等它（逐条说明见各步）。
 
-1. 已发布线是 `v0.0.28`（系统 schema 7，tag 打在发布提交 `23d8a098`，`main` 的祖先）：它把 3 → 7 当 `kind=normal` 发了出去，
-   已按迁移发布追认；`v0.0.26`（`852f3b20`）是 3 → 7 那一段的桥接锚点，历史 `v0.0.25` 不在当前 ancestry、只保留审计意义。
-   [migration-release.json](../migration-release.json) 现为 `kind=normal`、`release.version` 为 `0.0.28`；源码已到 8，
-   下一次发布按 7 → 8 的 `kind=migration` 走，`bridge.tag` / `bridge.version` 回填 `v0.0.28` / `0.0.28`。
+1. `v0.0.28`（系统 schema 7，发布提交 `23d8a098`）把 3 → 7 当 `kind=normal` 发了出去，已按迁移发布追认；
+   `v0.0.26`（`852f3b20`）是 3 → 7 那一段的桥接锚点，历史 `v0.0.25` 只保留审计意义。这些 tag 与提交只在改名前的旧仓库 aiao-io/rxdb。
+   之后的迁移发布已经完成：`v0.0.29` 按 7 → 9 的 `kind=migration` 发布、桥接 `v0.0.28`（8 没有单独发布）；
+   `v0.0.30` 改名首发为 9 → 10、桥接 `v0.0.29`。[migration-release.json](../migration-release.json) 现为 0.0.30 的声明，
+   当前发布基线见 [release-plan](../release-plan.md)。
 
    **这一步是排在 US-305 的「迁移发布」之前的独立发布事项，不是 US-305 的交付物**（见
    [release-plan](../release-plan.md) 的执行顺序）。理由是发布门禁本身：bridge 版本**不得抬升系统版本常量**，
