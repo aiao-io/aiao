@@ -877,7 +877,7 @@ importers:
         version: 1.3.1
       '@tarojs/components':
         specifier: 4.3.3
-        version: 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
+        version: 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
       '@tarojs/helper':
         specifier: 4.3.3
         version: 4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1)
@@ -889,10 +889,10 @@ importers:
         version: 4.3.3(@tarojs/service@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@tarojs/shared@4.3.3)
       '@tarojs/plugin-platform-h5':
         specifier: 4.3.3
-        version: 4.3.3(@swc/helpers@0.5.24)(@tarojs/taro@4.3.3(3e5a6082c5f4df82bb33a046ed3b5808))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@3.30.0)(solid-js@2.0.5)(supports-color@8.1.1)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
+        version: 4.3.3(@swc/helpers@0.5.24)(@tarojs/taro@4.3.3(e6abf713c0d25079dc785d23d6afd508))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@3.30.0)(solid-js@2.0.5)(supports-color@8.1.1)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
       '@tarojs/plugin-platform-harmony-hybrid':
         specifier: 4.3.3
-        version: 4.3.3(a8ed32dbe3b70c60a43a1aa7b8545dfc)
+        version: 4.3.3(3a45e5a9581796d885654f60e3f0c750)
       '@tarojs/plugin-platform-jd':
         specifier: 4.3.3
         version: 4.3.3(@tarojs/service@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@tarojs/shared@4.3.3)
@@ -919,7 +919,7 @@ importers:
         version: 4.3.3
       '@tarojs/taro':
         specifier: 4.3.3
-        version: 4.3.3(3e5a6082c5f4df82bb33a046ed3b5808)
+        version: 4.3.3(e6abf713c0d25079dc785d23d6afd508)
       react:
         specifier: ^18.3.1
         version: 18.3.1
@@ -940,8 +940,8 @@ importers:
         specifier: 4.3.3
         version: 4.3.3(patch_hash=48c6b8a7bf5200c572ad2e1eb3b78ce03ac999a41e3768eac600fc3f5f547e1a)(@swc/helpers@0.5.24)(@tarojs/runtime@4.3.3)(@types/babel__core@7.20.5)(jiti@2.7.0)(postcss@8.5.35)(rollup@3.30.0)(supports-color@8.1.1)(terser@5.51.4)(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb))(vite@6.4.6(@types/node@26.6.12)(jiti@2.7.0)(less@4.9.1(supports-color@8.1.1))(lightningcss@1.33.0)(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))
       '@types/react':
-        specifier: ^18.3.32
-        version: 18.3.32
+        specifier: ^19.3.3
+        version: 19.3.3
       '@vitejs/plugin-react':
         specifier: ^4.7.0
         version: 4.7.0(supports-color@8.1.1)(vite@6.4.6(@types/node@26.6.12)(jiti@2.7.0)(less@4.9.1(supports-color@8.1.1))(lightningcss@1.33.0)(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))
@@ -10069,7 +10069,7 @@ packages:
     engines: {node: '>= 18'}
     peerDependencies:
       '@types/react': '*'
-      vue: ^3.5.47
+      vue: '*'
     peerDependenciesMeta:
       '@types/react':
         optional: true
@@ -10799,9 +10799,6 @@ packages:
   '@types/prismjs@1.26.6':
     resolution: {integrity: sha512-vqlvI7qlMvcCBbVe0AKAb4f97//Hy0EBTaiW8AalRnG/xAN5zOiWWyrNqNXeq8+KAuvRewjCVY1+IPxk4RdNYw==}
 
-  '@types/prop-types@15.7.15':
-    resolution: {integrity: sha512-F6bEyamV9jKGAFBEmlQnesRPGOQqS2+Uwi0Em15xenOxHaf2hv6L8YCVn3rPdPJOiJfPiCnLIRyvwVaqMY3MIw==}
-
   '@types/qs@6.15.1':
     resolution: {integrity: sha512-GZHUBZR9hckSUhrxmp1nG6NwdpM9fCunJwyThLW1X3AyHgd9IlHb6VANpQQqDr2o/qQp6McZ3y/IA2rVzKzSbw==}
 
@@ -10821,9 +10818,6 @@ packages:
 
   '@types/react-router@5.1.20':
     resolution: {integrity: sha512-jGjmu/ZqS7FjSH6owMcD5qpq19+1RS9DeVRqfl1FeBMxTDQAGwlMWOcs52NDoXaNKyG3d1cYQFMs9rCrb88o9Q==}
-
-  '@types/react@18.3.32':
-    resolution: {integrity: sha512-hKTeN+STHjfr2eS1uLImPsGpmIQD5SD8DUTQ+14zSne5CTwRpYh25ggOKG/pFIs2r0JmNYrSv4ZqIL07ipSvOA==}
 
   '@types/react@19.3.3':
     resolution: {integrity: sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog==}
@@ -16701,7 +16695,7 @@ packages:
       imagemin: '*'
       lightningcss: '*'
       postcss: '*'
-      sharp: ^0.35.6
+      sharp: '*'
       svgo: '*'
       uglify-js: '*'
       webpack: ^5.1.0
@@ -29798,12 +29792,12 @@ snapshots:
       - debug
       - supports-color
 
-  '@tarojs/components-react@4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@3.30.0)(solid-js@2.0.5)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))':
+  '@tarojs/components-react@4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@3.30.0)(solid-js@2.0.5)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))':
     dependencies:
       '@babel/runtime': 7.29.19
-      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
+      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
       '@tarojs/shared': 4.3.3
-      '@tarojs/taro': 4.3.3(3e5a6082c5f4df82bb33a046ed3b5808)
+      '@tarojs/taro': 4.3.3(e6abf713c0d25079dc785d23d6afd508)
       classnames: 2.5.1
       identity-obj-proxy: 3.0.0
       react: 18.3.1
@@ -29823,12 +29817,12 @@ snapshots:
       - webpack-chain
       - webpack-dev-server
 
-  '@tarojs/components-react@4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@2.0.5)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))':
+  '@tarojs/components-react@4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@2.0.5)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))':
     dependencies:
       '@babel/runtime': 7.29.19
-      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
+      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
       '@tarojs/shared': 4.3.3
-      '@tarojs/taro': 4.3.3(3e5a6082c5f4df82bb33a046ed3b5808)
+      '@tarojs/taro': 4.3.3(e6abf713c0d25079dc785d23d6afd508)
       classnames: 2.5.1
       identity-obj-proxy: 3.0.0
       react: 19.3.1
@@ -29848,12 +29842,12 @@ snapshots:
       - webpack-chain
       - webpack-dev-server
 
-  '@tarojs/components@4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))':
+  '@tarojs/components@4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))':
     dependencies:
       '@stencil/core': 2.22.3
       '@tarojs/runtime': 4.3.3
       '@tarojs/shared': 4.3.3
-      '@tarojs/taro': 4.3.3(3e5a6082c5f4df82bb33a046ed3b5808)
+      '@tarojs/taro': 4.3.3(e6abf713c0d25079dc785d23d6afd508)
       classnames: 2.5.1
       hammerjs: 2.0.10
       hls.js: 1.7.5
@@ -29861,7 +29855,7 @@ snapshots:
       swiper: 12.2.0
       tslib: 2.9.1
     optionalDependencies:
-      '@types/react': 18.3.32
+      '@types/react': 19.3.3
       vue: 3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb))
     transitivePeerDependencies:
       - '@tarojs/helper'
@@ -30031,16 +30025,16 @@ snapshots:
       '@tarojs/service': 4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1)
       '@tarojs/shared': 4.3.3
 
-  '@tarojs/plugin-platform-h5@4.3.3(@swc/helpers@0.5.24)(@tarojs/taro@4.3.3(3e5a6082c5f4df82bb33a046ed3b5808))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@3.30.0)(solid-js@2.0.5)(supports-color@8.1.1)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))':
+  '@tarojs/plugin-platform-h5@4.3.3(@swc/helpers@0.5.24)(@tarojs/taro@4.3.3(e6abf713c0d25079dc785d23d6afd508))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@3.30.0)(solid-js@2.0.5)(supports-color@8.1.1)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))':
     dependencies:
       '@babel/core': 7.29.19(supports-color@8.1.1)
-      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
-      '@tarojs/components-react': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@3.30.0)(solid-js@2.0.5)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
+      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
+      '@tarojs/components-react': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@3.30.0)(solid-js@2.0.5)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
       '@tarojs/helper': 4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1)
       '@tarojs/runtime': 4.3.3
       '@tarojs/service': 4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1)
       '@tarojs/shared': 4.3.3
-      '@tarojs/taro-h5': 4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(@tarojs/taro@4.3.3(3e5a6082c5f4df82bb33a046ed3b5808))
+      '@tarojs/taro-h5': 4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(@tarojs/taro@4.3.3(e6abf713c0d25079dc785d23d6afd508))
       babel-plugin-transform-taroapi: 4.3.3(@babel/core@7.29.19(supports-color@8.1.1))
       change-case: 4.1.2
       lodash-es: 4.18.1
@@ -30061,16 +30055,16 @@ snapshots:
       - webpack-chain
       - webpack-dev-server
 
-  '@tarojs/plugin-platform-h5@4.3.3(@swc/helpers@0.5.24)(@tarojs/taro@4.3.3(3e5a6082c5f4df82bb33a046ed3b5808))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@2.0.5)(supports-color@8.1.1)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))':
+  '@tarojs/plugin-platform-h5@4.3.3(@swc/helpers@0.5.24)(@tarojs/taro@4.3.3(e6abf713c0d25079dc785d23d6afd508))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@2.0.5)(supports-color@8.1.1)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))':
     dependencies:
       '@babel/core': 7.29.19(supports-color@8.1.1)
-      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
-      '@tarojs/components-react': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@2.0.5)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
+      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
+      '@tarojs/components-react': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@2.0.5)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
       '@tarojs/helper': 4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1)
       '@tarojs/runtime': 4.3.3
       '@tarojs/service': 4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1)
       '@tarojs/shared': 4.3.3
-      '@tarojs/taro-h5': 4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(@tarojs/taro@4.3.3(3e5a6082c5f4df82bb33a046ed3b5808))
+      '@tarojs/taro-h5': 4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(@tarojs/taro@4.3.3(e6abf713c0d25079dc785d23d6afd508))
       babel-plugin-transform-taroapi: 4.3.3(@babel/core@7.29.19(supports-color@8.1.1))
       change-case: 4.1.2
       lodash-es: 4.18.1
@@ -30091,18 +30085,18 @@ snapshots:
       - webpack-chain
       - webpack-dev-server
 
-  '@tarojs/plugin-platform-harmony-hybrid@4.3.3(a8ed32dbe3b70c60a43a1aa7b8545dfc)':
+  '@tarojs/plugin-platform-harmony-hybrid@4.3.3(3a45e5a9581796d885654f60e3f0c750)':
     dependencies:
       '@tarojs/api': 4.3.3(@tarojs/runtime@4.3.3)(@tarojs/shared@4.3.3)
-      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
-      '@tarojs/components-react': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@2.0.5)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
+      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
+      '@tarojs/components-react': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@2.0.5)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
       '@tarojs/helper': 4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1)
-      '@tarojs/plugin-platform-h5': 4.3.3(@swc/helpers@0.5.24)(@tarojs/taro@4.3.3(3e5a6082c5f4df82bb33a046ed3b5808))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@2.0.5)(supports-color@8.1.1)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
-      '@tarojs/router': 4.3.3(@tarojs/runtime@4.3.3)(@tarojs/shared@4.3.3)(@tarojs/taro@4.3.3(3e5a6082c5f4df82bb33a046ed3b5808))
+      '@tarojs/plugin-platform-h5': 4.3.3(@swc/helpers@0.5.24)(@tarojs/taro@4.3.3(e6abf713c0d25079dc785d23d6afd508))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(react-dom@18.3.1(react@18.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@2.0.5)(supports-color@8.1.1)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
+      '@tarojs/router': 4.3.3(@tarojs/runtime@4.3.3)(@tarojs/shared@4.3.3)(@tarojs/taro@4.3.3(e6abf713c0d25079dc785d23d6afd508))
       '@tarojs/runtime': 4.3.3
       '@tarojs/service': 4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1)
       '@tarojs/shared': 4.3.3
-      '@tarojs/taro-h5': 4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(@tarojs/taro@4.3.3(3e5a6082c5f4df82bb33a046ed3b5808))
+      '@tarojs/taro-h5': 4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(@tarojs/taro@4.3.3(e6abf713c0d25079dc785d23d6afd508))
       axios: 1.22.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       babel-plugin-transform-taroapi: 4.3.3(@babel/core@7.29.19(supports-color@8.1.1))
       base64-js: 1.5.1
@@ -30162,11 +30156,11 @@ snapshots:
       react: 18.3.1
       react-reconciler: 0.29.0(react@18.3.1)
 
-  '@tarojs/router@4.3.3(@tarojs/runtime@4.3.3)(@tarojs/shared@4.3.3)(@tarojs/taro@4.3.3(3e5a6082c5f4df82bb33a046ed3b5808))':
+  '@tarojs/router@4.3.3(@tarojs/runtime@4.3.3)(@tarojs/shared@4.3.3)(@tarojs/taro@4.3.3(e6abf713c0d25079dc785d23d6afd508))':
     dependencies:
       '@tarojs/runtime': 4.3.3
       '@tarojs/shared': 4.3.3
-      '@tarojs/taro': 4.3.3(3e5a6082c5f4df82bb33a046ed3b5808)
+      '@tarojs/taro': 4.3.3(e6abf713c0d25079dc785d23d6afd508)
       dingtalk-jsapi: 2.15.6
       history: 5.3.0
       mobile-detect: 1.4.5
@@ -30205,11 +30199,11 @@ snapshots:
 
   '@tarojs/shared@4.3.3': {}
 
-  '@tarojs/taro-h5@4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(@tarojs/taro@4.3.3(3e5a6082c5f4df82bb33a046ed3b5808))':
+  '@tarojs/taro-h5@4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(@tarojs/taro@4.3.3(e6abf713c0d25079dc785d23d6afd508))':
     dependencies:
       '@tarojs/api': 4.3.3(@tarojs/runtime@4.3.3)(@tarojs/shared@4.3.3)
-      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
-      '@tarojs/router': 4.3.3(@tarojs/runtime@4.3.3)(@tarojs/shared@4.3.3)(@tarojs/taro@4.3.3(3e5a6082c5f4df82bb33a046ed3b5808))
+      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
+      '@tarojs/router': 4.3.3(@tarojs/runtime@4.3.3)(@tarojs/shared@4.3.3)(@tarojs/taro@4.3.3(e6abf713c0d25079dc785d23d6afd508))
       '@tarojs/runtime': 4.3.3
       '@tarojs/shared': 4.3.3
       abortcontroller-polyfill: 1.7.8
@@ -30225,17 +30219,17 @@ snapshots:
     transitivePeerDependencies:
       - '@tarojs/taro'
 
-  '@tarojs/taro@4.3.3(3e5a6082c5f4df82bb33a046ed3b5808)':
+  '@tarojs/taro@4.3.3(e6abf713c0d25079dc785d23d6afd508)':
     dependencies:
       '@tarojs/api': 4.3.3(@tarojs/runtime@4.3.3)(@tarojs/shared@4.3.3)
-      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@18.3.32)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
+      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3)))(postcss@8.5.35)(rollup@3.30.0)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
       '@tarojs/helper': 4.3.3(@swc/helpers@0.5.24)(supports-color@8.1.1)
       '@tarojs/runtime': 4.3.3
       '@tarojs/shared': 4.3.3
       '@types/postcss-url': 10.0.4
       postcss: 8.5.35
     optionalDependencies:
-      '@types/react': 18.3.32
+      '@types/react': 19.3.3
       html-webpack-plugin: 5.6.8(@rspack/core@1.7.12(@swc/helpers@0.5.24))(webpack@5.113.0(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/html@1.16.30)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@7.2.0)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.6(@types/node@26.6.12))(svgo@3.3.5)(uglify-js@3.19.3))
       rollup: 3.30.0
       vue: 3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb))
@@ -30758,8 +30752,6 @@ snapshots:
 
   '@types/prismjs@1.26.6': {}
 
-  '@types/prop-types@15.7.15': {}
-
   '@types/qs@6.15.1': {}
 
   '@types/range-parser@1.2.7': {}
@@ -30784,11 +30776,6 @@ snapshots:
     dependencies:
       '@types/history': 4.7.11
       '@types/react': 19.3.3
-
-  '@types/react@18.3.32':
-    dependencies:
-      '@types/prop-types': 15.7.15
-      csstype: 3.2.4
 
   '@types/react@19.3.3':
     dependencies:
