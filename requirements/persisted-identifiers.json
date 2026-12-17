@@ -308,7 +308,7 @@
     }
   ],
   "legacyNameGate": {
-    "$comment": "旧名闸门（scripts/audit/legacy-names.mjs）：旧品牌名只许出现在这里登记过的地方。冻结值取自上面 state=frozen 的条目。",
+    "$comment": "旧名闸门（scripts/audit/legacy-names.mjs）：旧品牌名只许出现在这里登记过的地方。冻结值取自上面 state=frozen 的条目。exemptLinePatterns 里的 aiao-io/rxdb 只放行指向旧仓库某个 PR / issue / CI 运行的引用（#N、/pull/N、/issues/N、/actions/runs/N）：这些编号只存在于迁仓前的旧仓库，改成 aiao-io/aiao 就成了错链；裸仓库名与代码链接仍须改成现名。",
     "exemptPaths": [
       "**/evidence/**",
       "CHANGELOG.md",
@@ -358,6 +358,7 @@
       "npm (?:i|install) rxdb",
       "(?:idb|opfs)://rxdb-",
       "blob/[0-9a-f]{7,40}/\\S*",
+      "aiao-io/rxdb(?:#\\d+|/(?:pull|issues)/\\d+|/actions/runs/\\d+)",
       "UnsupportedRxDBSystemVersionError",
       ".*\\b(?:LEGACY|OLD)_[A-Z_]+.*",
       ".*[Ll]egacy.*",
