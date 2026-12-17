@@ -63,7 +63,7 @@ describe('退出确认（ADMIN-US-234 AC#1、AC#2）', () => {
     expect(unpushedBranches(storage, 'carol')).toEqual([]);
   });
 
-  it('逐行列出分支名与项数，写明只保存在此设备、退出不会删除、其他设备看不到；三个动作各自交回选择', async () => {
+  it('逐行列出分支名与项数，写明退出会清理本机数据；三个动作各自交回选择', async () => {
     const cancelled = confirmSignOut(branches, true);
     const rows = [...dialog()!.querySelectorAll<HTMLElement>('[data-testid="sign-out-confirm-row"]')];
     expect(rows.map(row => [row.dataset['branchId'], row.dataset['unpushed'], row.textContent])).toEqual([
@@ -71,7 +71,8 @@ describe('退出确认（ADMIN-US-234 AC#1、AC#2）', () => {
       ['b', '1', '分支乙：1 项未推送的修改']
     ]);
     expect(dialog()!.textContent).toContain('只保存在此设备');
-    expect(dialog()!.textContent).toContain('退出不会删除');
+    expect(dialog()!.textContent).toContain('退出会清除此设备上的当前账号数据');
+    expect(dialog()!.textContent).toContain('未推送修改将永久丢失');
     expect(dialog()!.textContent).toContain('其他设备看不到');
     // 可导出修改清单（一个文件覆盖这些分支）：本页没开着工作台时保留但停用并读出原因
     expect(dialog()!.querySelector('[data-testid="unpushed-export"]')).not.toBeNull();
@@ -86,13 +87,13 @@ describe('退出确认（ADMIN-US-234 AC#1、AC#2）', () => {
     await expect(anyway).resolves.toBe('anyway');
   });
 
-  it('离线：写明不能推送、退出后要联网登录才能再打开这些修改；「先去推送」停用但可聚焦并读出原因，点了不交回；其余动作可用', async () => {
+  it('离线：写明未推送修改会随退出清除；「先去推送」停用但可聚焦并读出原因，点了不交回；其余动作可用', async () => {
     const offline = confirmSignOut(branches, false);
     const push = dialog()!.querySelector<HTMLButtonElement>('[data-testid="sign-out-goto-push"]')!;
     expect(push.getAttribute('aria-disabled')).toBe('true');
     expect(push.disabled).toBe(false);
     const reason = document.getElementById(push.getAttribute('aria-describedby')!)!;
-    expect(reason.textContent).toBe('当前离线，不能推送；退出后要联网登录才能再打开这些修改');
+    expect(reason.textContent).toBe('当前离线，不能推送；未推送的修改会在退出时删除');
     push.click();
     expect(dialog()).not.toBeNull();
     click('sign-out-anyway');

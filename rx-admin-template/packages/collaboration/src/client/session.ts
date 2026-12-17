@@ -206,6 +206,11 @@ export class AuthSession extends EventTarget {
     return () => this.guards.delete(check);
   }
 
+  /** 执行退出检查，但不清除会话；退出前清理设备数据时先调用它，避免有未保存输入却先删库。 */
+  assertCanLogout(): void {
+    this.checkGuards();
+  }
+
   /** 向邮箱发送一次性验证码。 */
   async sendCode(email: string): Promise<void> {
     const auth = this.auth;

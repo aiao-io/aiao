@@ -1,6 +1,6 @@
 /**
  * 退出确认（ADMIN-US-234 AC#1、AC#2）：此设备上还有未推送的修改时，「退出账号」先弹确认，逐行列出分支名与项数，写明这些修改只保存在
- * 此设备、退出不会删除、其他设备看不到；动作是取消、先去推送与仍然退出。
+ * 此设备、退出会清除此账号的本机数据与未推送修改、其他设备看不到；动作是取消、先去推送与清理后退出。
  *
  * @remarks
  * 账号菜单在首屏的轻量入口里，不能为了读项数去加载协作包其余部分或打开团队库：汇总只读本机记录（{@link TaskLedger}，`localStorage`
@@ -67,7 +67,7 @@ export function takeGotoPush(storage: Pick<Storage, 'getItem' | 'removeItem'>, u
 export type SignOutChoice = 'cancel' | 'push' | 'anyway' | 'device-data';
 
 /**
- * 弹出退出确认：逐行列出有未推送修改的分支与项数；离线时写明不能推送、退出后要联网登录才能再打开这些修改，「先去推送」停用并读出
+ * 弹出退出确认：逐行列出有未推送修改的分支与项数；离线时写明不能推送、未推送修改会随退出清除，「先去推送」停用并读出
  * 原因。按 Esc 与「取消」一样，会话与数据不变。
  *
  * 订单库里未推送的订单操作另起一行写明条数（ADMIN-US-284 AC#12）：它们不属于任何分支，同样只保存在此设备。
@@ -87,7 +87,7 @@ export function confirmSignOut(
   return new Promise(resolve => {
     const { dialog, box, close } = modal('退出账号', {
       icon: 'log-out',
-      description: '这些修改只保存在此设备：退出不会删除它们，其他设备看不到；同一账号在此设备重新登录后仍在。'
+      description: '这些修改只保存在此设备，其他设备看不到；退出会清除此设备上的当前账号数据，未推送修改将永久丢失，已同步内容可重新登录后从云端恢复。'
     });
     dialog.dataset['testid'] = 'sign-out-confirm';
     const list = element('ul', '', 'list-disc space-y-1 ps-5 text-sm');
@@ -117,7 +117,7 @@ export function confirmSignOut(
     if (!online) {
       const offline = element(
         'p',
-        '当前离线，不能推送；退出后要联网登录才能再打开这些修改',
+        '当前离线，不能推送；未推送的修改会在退出时删除',
         'text-sm text-warning-content'
       );
       offline.id = reasonId;
@@ -142,7 +142,7 @@ export function confirmSignOut(
       push.setAttribute('aria-describedby', reasonId);
       push.classList.add('btn-disabled');
     }
-    const anyway = button('仍然退出', () => settle('anyway'), false, {
+    const anyway = button('清理并退出', () => settle('anyway'), false, {
       tone: 'danger',
       icon: 'log-out',
       testid: 'sign-out-anyway'

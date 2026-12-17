@@ -53,6 +53,8 @@ export interface DeviceDataOptions {
   readonly estimate?: () => Promise<{ readonly usage?: number }>;
   /** 是否在线 */
   readonly online: () => boolean;
+  /** 退出前运行未保存输入检查，必须在删库之前执行。 */
+  readonly assertCanLogout: () => void;
   /** 退出账号（全部移除的最后一步；此前已逐项确认，不再弹退出确认） */
   readonly logout: () => Promise<void>;
   /** 等标签页确认离开的上限（毫秒）；缺省 5 秒 */
@@ -66,8 +68,9 @@ export interface DeviceDataOptions {
 }
 
 /** 全部移除并退出的一步。 */
-type Step = 'workbench' | 'records' | 'logout';
+type Step = 'preflight' | 'workbench' | 'records' | 'logout';
 const stepLabels: Readonly<Record<Step, string>> = {
+  preflight: '检查未保存输入',
   workbench: '移除工作台副本',
   records: '清除此账号的本机记录',
   logout: '退出账号'
@@ -80,9 +83,10 @@ const reasonOf = (error: unknown) => (error instanceof Error && error.message ? 
  * 打开「此设备上的数据」。
  *
  * @param options - 账号、存储、移除入口与通道
+ * @param removeAllOnOpen - 已在退出确认中获准时立即清理并退出
  * @returns 对话框关闭时完成
  */
-export function openDeviceData(options: DeviceDataOptions): Promise<void> {
+export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = false): Promise<void> {
   const { dialog, box, close } = modal('此设备上的数据', {
     icon: 'hard-drive',
     description: '只列出当前账号在此设备上的数据；其他账号的数据不在这里。'
@@ -100,6 +104,8 @@ export function openDeviceData(options: DeviceDataOptions): Promise<void> {
   /** 全部移除并退出的进度（AC#7）：已完成的步与失败的那一步 */
   let removal: { done: Step[]; failed: { step: Step; reason: string } | null } | null = null;
   let busy = false;
+  let closeButton: HTMLButtonElement | undefined;
+  let preflightAnswers: TabAnswer[] = [];
 
   void options.estimate?.().then(estimate => {
     if (estimate.usage === undefined) return;
@@ -135,6 +141,7 @@ export function openDeviceData(options: DeviceDataOptions): Promise<void> {
     if (removal) parts.push(progress(removal));
     if (notice) parts.push(notice);
     content.replaceChildren(...parts);
+    if (closeButton) closeButton.disabled = busy;
   };
 
   const workbenchRow = (copy: WorkbenchCopy) => {
@@ -213,14 +220,8 @@ export function openDeviceData(options: DeviceDataOptions): Promise<void> {
         : 'pending';
       item.append(element('span', stepLabels[step]));
       if (failed) {
-        item.append(
-          element(
-            'span',
-            tx('失败：{v0}。关闭其他标签页后从这一项重试', { v0: state.failed!.reason }),
-            'text-error',
-            true
-          )
-        );
+        const next = step === 'preflight' ? '保存或取消未保存的输入后重试' : '关闭其他标签页后从这一项重试';
+        item.append(element('span', tx('失败：{v0}。{v1}', { v0: state.failed!.reason, v1: tx(next) }), 'text-error', true));
         item.append(button('重试', () => removeAll(), busy, { tone: 'ghost', testid: 'device-data-retry' }));
       }
       list.append(item);
@@ -230,6 +231,7 @@ export function openDeviceData(options: DeviceDataOptions): Promise<void> {
 
   /** 全部移除的步骤：此设备上有工作台副本时先移除它。 */
   const stepsOf = (): Step[] => [
+    'preflight',
     ...(workbenchCopy(options.storage, options.userId) || removal?.done.includes('workbench') ?
       (['workbench'] as const)
     : []),
@@ -301,8 +303,10 @@ export function openDeviceData(options: DeviceDataOptions): Promise<void> {
 
   /** 全部移除并退出：从第一项没完成的开始逐项做，失败即停。 */
   const removeAll = async () => {
+    if (busy) return;
     removal ??= { done: [], failed: null };
     const state = removal;
+    state.done = state.done.filter(step => step !== 'preflight');
     state.failed = null;
     notice = null;
     busy = true;
@@ -330,13 +334,17 @@ export function openDeviceData(options: DeviceDataOptions): Promise<void> {
   };
 
   const runStep = async (step: Step, channel: AccountChannel | undefined) => {
+    if (step === 'preflight') {
+      options.assertCanLogout();
+      preflightAnswers = channel ? await askTabs(channel, options.askWait) : [];
+      const blocking = preflightAnswers.find(answer => answer.unsaved);
+      if (blocking) throw new Error(tx('标签页「{v0}」有未保存的输入', { v0: blocking.path || '/' }));
+      return;
+    }
     if (step === 'workbench') {
       const copy = workbenchCopy(options.storage, options.userId);
       if (!copy) return;
-      const answers = channel ? await askTabs(channel, options.askWait) : [];
-      const blocking = answers.find(answer => answer.unsaved);
-      if (blocking) throw new Error(tx('标签页「{v0}」有未保存的输入', { v0: blocking.path || '/' }));
-      await dropCopy(copy, channel, answers);
+      await dropCopy(copy, channel, preflightAnswers);
       return;
     }
     if (step === 'records') return clearAccount(options);
@@ -350,19 +358,24 @@ export function openDeviceData(options: DeviceDataOptions): Promise<void> {
   };
 
   render();
-  box.append(
-    modalActions(
+  closeButton = button('关闭', () => close(), false, { tone: 'ghost', testid: 'device-data-close' });
+  const actions = [closeButton];
+  if (!removeAllOnOpen)
+    actions.unshift(
       button('全部移除并退出', () => confirmAll(), false, {
         tone: 'danger',
         icon: 'log-out',
         testid: 'device-data-remove-all'
-      }),
-      button('关闭', () => close(), false, { tone: 'ghost', testid: 'device-data-close' })
-    )
-  );
+      })
+    );
+  box.append(modalActions(...actions));
   return new Promise(resolve => {
     dialog.addEventListener('close', () => resolve());
+    dialog.addEventListener('cancel', event => {
+      if (busy) event.preventDefault();
+    });
     dialog.showModal();
+    if (removeAllOnOpen) void removeAll();
   });
 }
 

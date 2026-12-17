@@ -42,7 +42,8 @@ const entry = (taskId: string, unpushed: number, userId = 'alice'): TaskEntry =>
 /** 此设备上 alice 有工作台副本（3 项未推送）与本机数据，bob 也有一份副本；`prepare` 在打开对话框之前再往本机记录里写东西。 */
 function scene(
   overrides: Partial<DeviceDataOptions> = {},
-  prepare?: (storage: ReturnType<typeof memoryStorage>) => void
+  prepare?: (storage: ReturnType<typeof memoryStorage>) => void,
+  removeAllOnOpen = false
 ) {
   const storage = memoryStorage();
   const session = memoryStorage();
@@ -55,12 +56,17 @@ function scene(
   session.setItem('admin-collaboration-form:x', '{}');
   prepare?.(storage);
   const hub = accountHub();
-  const dropStorage = vi.fn(async () => undefined);
+  const events: string[] = [];
+  const dropStorage = vi.fn(async () => {
+    events.push('drop');
+  });
   const factory = vi.fn(() => ({
     config: { sync: { local: { adapter: 'sqlite-wasm' } } },
     getAdapter: async () => ({ dropStorage })
   }));
-  const logout = vi.fn(async () => undefined);
+  const logout = vi.fn(async () => {
+    events.push('logout');
+  });
   const locks = new MemoryLocks();
   const options: DeviceDataOptions = {
     userId: 'alice',
@@ -71,6 +77,7 @@ function scene(
     channel: () => hub.open(),
     estimate: async () => ({ usage: 12.5 * 1_048_576 }),
     online: () => true,
+    assertCanLogout: () => events.push('preflight'),
     logout,
     leaveWait: 50,
     askWait: 20,
@@ -78,7 +85,7 @@ function scene(
     closeWait: 50,
     ...overrides
   };
-  const closed = openDeviceData(options);
+  const closed = openDeviceData(options, removeAllOnOpen);
   const dialog = () => document.querySelector<HTMLElement>('[data-testid="device-data"]')!;
   const q = (testid: string, root: ParentNode = document) =>
     root.querySelector<HTMLElement>(`[data-testid="${testid}"]`);
@@ -98,7 +105,7 @@ function scene(
       locks,
       new MemoryChannelHub().open()
     ).holdOpen();
-  return { storage, session, ledger, dropStorage, factory, logout, closed, dialog, q, all, tab, holdOpen };
+  return { storage, session, ledger, dropStorage, factory, logout, events, closed, dialog, q, all, tab, holdOpen };
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 80));
@@ -220,6 +227,47 @@ describe('「此设备上的数据」（ADMIN-US-234 AC#5）', () => {
   });
 });
 
+describe('退出账号时自动清理（ADMIN-US-234 AC#1）', () => {
+  it('未保存输入拦截时不删数据；修正输入后重试清理', async () => {
+    const guard = vi.fn().mockImplementationOnce(() => {
+      throw new Error('先在编辑界面里保存或取消未保存的输入');
+    });
+    const { closed, q, dropStorage, logout, events, ledger, session } = scene(
+      { assertCanLogout: guard },
+      undefined,
+      true
+    );
+
+    await vi.waitFor(() => expect(q('device-data-step')?.dataset['state']).toBe('failed'));
+    expect(events).toEqual([]);
+    expect(dropStorage).not.toHaveBeenCalled();
+    expect(logout).not.toHaveBeenCalled();
+    expect(ledger.list('alice')).toHaveLength(1);
+    expect(session.getItem('admin-collaboration-form:x')).toBe('{}');
+    guard.mockImplementation(() => undefined);
+    q('device-data-retry')!.click();
+    await closed;
+
+    expect(events).toEqual(['preflight', 'drop', 'logout']);
+    expect(dropStorage).toHaveBeenCalledOnce();
+    expect(logout).toHaveBeenCalledOnce();
+  });
+
+  it('先检查未保存输入，再移除当前账号的副本与记录，最后才退出，不再二次确认', async () => {
+    const { closed, dialog, q, dropStorage, logout, events, ledger, session } = scene({}, undefined, true);
+    await vi.waitFor(() => expect(q('device-data-step')?.dataset['step']).toBe('preflight'));
+    expect(dialog().querySelector('[data-testid="device-data-remove-all-confirm"]')).toBeNull();
+    await closed;
+
+    expect(events).toEqual(['preflight', 'drop', 'logout']);
+    expect(dropStorage).toHaveBeenCalledOnce();
+    expect(logout).toHaveBeenCalledOnce();
+    expect(ledger.list('alice')).toEqual([]);
+    expect(ledger.list('bob')).toHaveLength(1);
+    expect(session.getItem('admin-collaboration-form:x')).toBeNull();
+  });
+});
+
 describe('全部移除并退出（ADMIN-US-234 AC#7）', () => {
   it('确认框只列工作台副本与将丢失的项数，不提此设备上的旧本机库（ADMIN-US-267 AC#4）；确认后逐项移除、最后退出账号', async () => {
     const { q, dropStorage, logout, ledger } = scene();
@@ -248,6 +296,7 @@ describe('全部移除并退出（ADMIN-US-234 AC#7）', () => {
     q('device-data-confirm', q('device-data-remove-all-confirm')!)!.click();
     await vi.waitFor(() =>
       expect(all('device-data-step').map(step => [step.dataset['step'], step.dataset['state']])).toEqual([
+        ['preflight', 'done'],
         ['workbench', 'failed'],
         ['records', 'pending'],
         ['logout', 'pending']

@@ -7,6 +7,7 @@
     "@aiao/rx": "workspace:*",
     "@aiao/rx-adapter-sqlite-wasm": "workspace:*",
     "@aiao/rx-adapter-supabase": "workspace:*",
+    "@aiao/rx-devtools": "workspace:*",
     "@aiao/rx-i18n": "workspace:*",
     "@aiao/rx-i18n-angular": "workspace:*",
     "@aiao/rx-plugin-history": "workspace:*",

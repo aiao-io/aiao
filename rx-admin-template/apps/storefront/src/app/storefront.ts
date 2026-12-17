@@ -23,6 +23,7 @@ import {
 } from 'rxjs';
 import { appConfig, traceSync } from './app-config';
 import { catalogSnapshotSource } from './data/catalog-snapshot';
+import { connectStorefrontDevTools, disconnectStorefrontDevTools } from './data/devtools';
 import {
   createUserDatabase,
   createVisitorDatabase,
@@ -492,6 +493,7 @@ export class Storefront {
   /** 释放（页面卸载）。 */
   destroy(): void {
     this.#destroyed = true;
+    disconnectStorefrontDevTools(this.#user?.rx ?? this.#visitor);
     this.#cancelStartRetry?.();
     this.#autoSync?.stop();
     void this.#closeVisitor();
@@ -577,6 +579,7 @@ export class Storefront {
     }
     if (this.#destroyed) return closeVisitor(visitor);
     this.#visitor = visitor;
+    if (!this.#user) connectStorefrontDevTools(visitor);
     this.#watchCatalog(visitor);
   }
 
@@ -585,7 +588,10 @@ export class Storefront {
     this.#catalogSubscription = undefined;
     const visitor = this.#visitor;
     this.#visitor = undefined;
-    if (visitor) await closeVisitor(visitor);
+    if (visitor) {
+      disconnectStorefrontDevTools(visitor);
+      await closeVisitor(visitor);
+    }
   }
 
   /**
@@ -614,6 +620,7 @@ export class Storefront {
     await database.rx.connect(LOCAL_ADAPTER);
     if (this.#destroyed) return;
     this.#user = { ...database, name, identity, userId, email };
+    connectStorefrontDevTools(database.rx);
     this.account.set({ id: userId, email });
     this.#watchUser(this.#user);
     this.cartKeyMissing.set((await this.#storedCartKey(this.#user)) === null);
@@ -863,6 +870,8 @@ export class Storefront {
   async #dropUser(user: OpenUser): Promise<boolean> {
     this.#user = undefined;
     for (const subscription of this.#userSubscriptions.splice(0)) subscription.unsubscribe();
+    if (this.#visitor) connectStorefrontDevTools(this.#visitor);
+    else disconnectStorefrontDevTools(user.rx);
     try {
       await user.rx.destroy();
       await dropUserDatabase(user.name, user.identity);

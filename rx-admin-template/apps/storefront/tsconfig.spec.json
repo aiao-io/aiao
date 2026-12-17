@@ -26,6 +26,9 @@
       "path": "../../../packages/rx-adapter-supabase/tsconfig.lib.json"
     },
     {
+      "path": "../../../packages/rx-devtools/tsconfig.lib.json"
+    },
+    {
       "path": "../../../packages/rx-adapter-sqlite-wasm/tsconfig.lib.json"
     },
     {

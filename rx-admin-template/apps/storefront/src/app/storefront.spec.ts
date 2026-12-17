@@ -13,11 +13,17 @@ import { Storefront, UNPUSHED_READ_TIMEOUT_MS } from './storefront';
 const mocks = vi.hoisted(() => ({
   createVisitorDatabase: vi.fn(),
   createUserDatabase: vi.fn(),
+  connectStorefrontDevTools: vi.fn(),
+  disconnectStorefrontDevTools: vi.fn(),
   dropUserDatabase: vi.fn(),
   createStorefrontSession: vi.fn(),
   createVisitorSession: vi.fn()
 }));
 
+vi.mock('./data/devtools', () => ({
+  connectStorefrontDevTools: mocks.connectStorefrontDevTools,
+  disconnectStorefrontDevTools: mocks.disconnectStorefrontDevTools
+}));
 vi.mock('./data/databases', async importOriginal => ({
   ...(await importOriginal<typeof import('./data/databases')>()),
   createVisitorDatabase: mocks.createVisitorDatabase,
@@ -384,6 +390,8 @@ describe('启动与阶段（ADMIN-US-283）', () => {
     await starting;
     await settled(target);
     expect(target.account()?.id).toBe(USER);
+    expect(mocks.connectStorefrontDevTools.mock.calls[0]).toEqual([visitor]);
+    expect(mocks.connectStorefrontDevTools.mock.calls.at(-1)?.[0]).toBe(opened[0]);
     expect(mocks.createVisitorDatabase).toHaveBeenCalledOnce();
     // 访客库带上公开目录的版本清单与共享快照（US-248）
     expect(mocks.createVisitorDatabase.mock.calls[0][3]).toMatchObject({
@@ -942,6 +950,7 @@ describe('退出（ADMIN-US-285 AC#9）', () => {
     expect(user.destroy).toHaveBeenCalledTimes(1);
     expect(mocks.dropUserDatabase).toHaveBeenCalledWith(USER_DB, IDENTITY);
     expect(disk.has(USER_DB)).toBe(false);
+    expect(mocks.connectStorefrontDevTools.mock.calls.at(-1)?.[0]).toBe(visitor);
     expect(session.signOut).toHaveBeenCalledTimes(1);
     expect(mocks.dropUserDatabase.mock.invocationCallOrder[0]).toBeLessThan(
       session.signOut.mock.invocationCallOrder[0]
@@ -956,6 +965,7 @@ describe('退出（ADMIN-US-285 AC#9）', () => {
     expect(target.notices().map(item => item.notice)).toEqual([{ key: 'logout.failed' }]);
     expect(target.account()).toEqual({ id: USER, email: 'shopper@example.test' });
     expect(opened).toHaveLength(2);
+    expect(mocks.connectStorefrontDevTools.mock.calls.at(-1)?.[0]).toBe(opened[1]);
     expect(opened[1].connect).toHaveBeenCalledWith('sqlite-wasm');
     expect(target.cartRows().map(row => [row.id, row.quantity])).toEqual([[lampRow, 2]]);
     expect(await target.addToCart(LAMP)).toBe('added');

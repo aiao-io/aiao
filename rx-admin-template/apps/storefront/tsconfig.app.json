@@ -40,6 +40,9 @@
       "path": "../../../packages/rx-i18n/tsconfig.lib.json"
     },
     {
+      "path": "../../../packages/rx-devtools/tsconfig.lib.json"
+    },
+    {
       "path": "../../../packages/rx-adapter-supabase/tsconfig.lib.json"
     },
     {

@@ -130,6 +130,19 @@ describe('全局登录会话', () => {
       message: '验证码已过期或无效，请重新获取'
     });
   });
+  it('清理设备数据前可先运行退出检查，拒绝时不触碰数据', async () => {
+    authClient();
+    const { session } = create();
+    await session.initialize();
+    const guard = vi.fn(() => {
+      throw new CollaborationError('unsaved', '先在编辑界面里保存或取消未保存的输入');
+    });
+    session.guardLogout(guard);
+
+    expect(() => session.assertCanLogout()).toThrowError('先在编辑界面里保存或取消未保存的输入');
+    expect(guard).toHaveBeenCalledOnce();
+    expect(session.user?.id).toBe('alice');
+  });
   it('退出：先跑登记过的检查（被拒绝时保持登录），再清除身份与缓存授权、清除本机会话', async () => {
     const { auth } = authClient();
     const { session, events } = create();

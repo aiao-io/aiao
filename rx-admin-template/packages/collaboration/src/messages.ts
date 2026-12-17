@@ -1366,13 +1366,13 @@ export const collaborationEnglish: Record<string, string> = {
   '当时表单里未保存的输入没有保留。': 'Unsaved input in the form at that time was not kept.',
   '重新被邀请加入后，这些修改解锁、可以继续：从邀请链接加入即可。':
     'If you are invited again, these changes unlock and you can continue: just join from the invitation link.',
-  '这些修改只保存在此设备：退出不会删除它们，其他设备看不到；同一账号在此设备重新登录后仍在。':
-    "These changes are saved only on this device: signing out doesn't delete them and other devices can't see them. They're still here when you sign in again with the same account on this device.",
+  '这些修改只保存在此设备，其他设备看不到；退出会清除此设备上的当前账号数据，未推送修改将永久丢失，已同步内容可重新登录后从云端恢复。':
+    "These changes exist only on this device and aren't visible elsewhere. Signing out deletes this account's data from this device, including these unpushed changes; synced data can be downloaded again after you sign in.",
   '{v0}：{v1} 项未推送的修改': '{v0}: {v1} unpushed changes',
-  '当前离线，不能推送；退出后要联网登录才能再打开这些修改':
-    "You're offline and can't push. After signing out you need to be online to sign in and open these changes again",
+  '当前离线，不能推送；未推送的修改会在退出时删除':
+    "You're offline and can't push. Unpushed changes will be deleted when you sign out",
   先去推送: 'Push first',
-  仍然退出: 'Sign out anyway',
+  清理并退出: 'Clear this device and sign out',
   已推送的版本成员可见: 'Pushed versions are visible to members',
   '此设备的数据不会被浏览器自动清理；主动清除站点数据仍会丢失':
     "The browser won't clear this device's data automatically; clearing the site's data yourself still deletes it",

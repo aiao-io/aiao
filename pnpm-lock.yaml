@@ -3156,6 +3156,9 @@ importers:
       '@aiao/rx-adapter-supabase':
         specifier: workspace:*
         version: link:../../../packages/rx-adapter-supabase
+      '@aiao/rx-devtools':
+        specifier: workspace:*
+        version: link:../../../packages/rx-devtools
       '@aiao/rx-i18n':
         specifier: workspace:*
         version: link:../../../packages/rx-i18n

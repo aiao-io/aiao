@@ -196,7 +196,7 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
   }
   /**
    * 「退出账号」（ADMIN-US-234 AC#1、AC#2）：此设备有未推送修改时先弹退出确认——取消什么都不做；先去推送记下第一条有未推送修改的
-   * 分支、收起菜单并到「我的修改」页（内核进入工作台之后切过去），账号不退出；仍然退出才经全局会话退出。
+   * 分支、收起菜单并到「我的修改」页（内核进入工作台之后切过去），账号不退出；仍然退出会先清除此账号在本机的工作台副本与记录，再退出会话。
    */
   async function signOut(): Promise<void> {
     failure = '';
@@ -210,6 +210,7 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
       branches.length || orders ? await confirmSignOut(branches, online(), !!options.deviceData, orders) : 'anyway';
     if (choice === 'cancel') return;
     if (choice === 'device-data') return openDeviceData();
+    if (choice === 'anyway' && options.deviceData) return openDeviceData(true);
     if (choice === 'push') {
       const details = host.querySelector('details');
       if (details) details.open = false;
@@ -277,7 +278,7 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
   function online(): boolean {
     return globalThis.navigator?.onLine !== false && session.online;
   }
-  async function openDeviceData(): Promise<void> {
+  async function openDeviceData(removeAllOnOpen = false): Promise<void> {
     const user = session.user;
     const removal = options.deviceData;
     if (!user || !removal) return;
@@ -302,9 +303,10 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
       channel: () => (options.channel ?? browserAccountChannel)(user.id),
       estimate: typeof navigator.storage?.estimate === 'function' ? () => navigator.storage.estimate() : undefined,
       online,
+      assertCanLogout: () => session.assertCanLogout(),
       logout: () => session.logout(),
       askWait: options.askWait
-    });
+    }, removeAllOnOpen);
   }
   /** 「我的角色」：读位置信号里工作台的角色（授权快照），授权未知时写明角色未知（ADMIN-US-241）。 */
   function roleRow(role: Role | null): HTMLElement {
