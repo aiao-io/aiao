@@ -1,0 +1,8 @@
+{
+  "declared": {
+    "planning/Milestone": { "requires": ["merge"] },
+    "space-fixture-report": { "requires": ["merge"] }
+  },
+  "unknown-entity": { "planning/NotAnEntity": { "requires": ["merge"] } },
+  "unknown-permission": { "space-fixture-report": { "requires": ["approve"] } }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@aiao/rx-adapter-electron",
+  "version": "1.2.3",
+  "type": "module",
+  "dependencies": {
+    "@aiao/rx-adapter-sqlite-core": "workspace:^"
+  },
+  "peerDependencies": {
+    "@aiao/rx-adapter-pglite": "workspace:^",
+    "@aiao/rx": "workspace:^"
+  },
+  "peerDependenciesMeta": {
+    "@aiao/rx-adapter-pglite": {
+      "optional": true
+    }
+  }
+}

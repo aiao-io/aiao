@@ -1,0 +1,316 @@
+{
+  "compileOnSave": false,
+  "compilerOptions": {
+    "ignoreDeprecations": "6.0"
+  },
+  "extends": "./tsconfig.base.json",
+  "files": [],
+  "references": [
+    {
+      "path": "./packages/utils"
+    },
+    {
+      "path": "./packages/rx"
+    },
+    {
+      "path": "./packages/rx-adapter-pglite"
+    },
+    {
+      "path": "./packages/rx-adapter-wa-sqlite"
+    },
+    {
+      "path": "./packages/rx-adapter-sqlite-wasm"
+    },
+    {
+      "path": "./packages/rx-client-generator"
+    },
+    {
+      "path": "./packages/rx-plugin-workspace"
+    },
+    {
+      "path": "./packages/rx-plugin-graph"
+    },
+    {
+      "path": "./packages/rx-test"
+    },
+    {
+      "path": "./packages/rx-react"
+    },
+    {
+      "path": "./packages/rx-devtools"
+    },
+    {
+      "path": "./packages/rx-vue"
+    },
+    {
+      "path": "./packages/code-editor"
+    },
+    {
+      "path": "./packages/rx-adapter-supabase"
+    },
+    {
+      "path": "./packages/code-editor-react"
+    },
+    {
+      "path": "./packages/code-editor-vue"
+    },
+    {
+      "path": "./packages/code-editor-angular"
+    },
+    {
+      "path": "./apps/dev-rx-http-server"
+    },
+    {
+      "path": "./apps/dev-rx-http"
+    },
+    {
+      "path": "./apps/dev-rx-http-e2e"
+    },
+    {
+      "path": "./apps/dev-rx-supabase-e2e"
+    },
+    {
+      "path": "./apps/dev-rx-angular-e2e"
+    },
+    {
+      "path": "./apps/dev-rx-electron"
+    },
+    {
+      "path": "./apps/dev-rx-supabase"
+    },
+    {
+      "path": "./apps/dev-rx-angular"
+    },
+    {
+      "path": "./packages/rx-angular"
+    },
+    {
+      "path": "./modules/angular-todo"
+    },
+    {
+      "path": "./apps/dev-rx-tauri"
+    },
+    {
+      "path": "./modules/angular"
+    },
+    {
+      "path": "./benchmarks"
+    },
+    {
+      "path": "./packages/rx-plugin-storage"
+    },
+    {
+      "path": "./apps/rx-devtools-extension"
+    },
+    {
+      "path": "./packages/rx-adapter-sqlite-core"
+    },
+    {
+      "path": "./packages/rx-adapter-sqliteai"
+    },
+    {
+      "path": "./packages/rx-adapter-sqlite"
+    },
+    {
+      "path": "./packages/rx-plugin-replay"
+    },
+    {
+      "path": "./packages/rx-plugin-replay-angular"
+    },
+    {
+      "path": "./packages/rx-plugin-replay-react"
+    },
+    {
+      "path": "./packages/rx-plugin-replay-vue"
+    },
+    {
+      "path": "./packages/rx-plugin-search-angular"
+    },
+    {
+      "path": "./packages/rx-plugin-search-react"
+    },
+    {
+      "path": "./packages/rx-plugin-search-vue"
+    },
+    {
+      "path": "./packages/rx-plugin-search"
+    },
+    {
+      "path": "./apps/dev-rx-react-e2e"
+    },
+    {
+      "path": "./apps/dev-rx-vue-e2e"
+    },
+    {
+      "path": "./apps/dev-rx-react"
+    },
+    {
+      "path": "./apps/dev-rx-vue"
+    },
+    {
+      "path": "./packages/rx-adapter-encrypted"
+    },
+    {
+      "path": "./apps/dev-rx-electron-e2e"
+    },
+    {
+      "path": "./packages/rx-adapter-miniprogram"
+    },
+    {
+      "path": "./packages/rx-taro"
+    },
+    {
+      "path": "./packages/rx-adapter-electron"
+    },
+    {
+      "path": "./apps/dev-rx-tauri-e2e"
+    },
+    {
+      "path": "./packages/rx-adapter-tauri"
+    },
+    {
+      "path": "./modules/orbit"
+    },
+    {
+      "path": "./packages/rx-adapter-http"
+    },
+    {
+      "path": "./modules/rx-devtools-panel"
+    },
+    {
+      "path": "./apps/rx-devtools-extension-e2e"
+    },
+    {
+      "path": "./modules/recipes-domain"
+    },
+    {
+      "path": "./apps/dev-rx-miniprogram-e2e"
+    },
+    {
+      "path": "./apps/dev-rx-miniprogram-douyin-spike"
+    },
+    {
+      "path": "./apps/dev-rx-miniprogram-alipay-probe"
+    },
+    {
+      "path": "./apps/dev-rx-miniprogram-alipay-probe-e2e"
+    },
+    {
+      "path": "./packages/rx-plugin-working-tree"
+    },
+    {
+      "path": "./packages/rx-plugin-working-tree-angular"
+    },
+    {
+      "path": "./packages/rx-plugin-working-tree-react"
+    },
+    {
+      "path": "./packages/rx-plugin-working-tree-vue"
+    },
+    {
+      "path": "./packages/rx-plugin-querycache"
+    },
+    {
+      "path": "./packages/rx-plugin-history"
+    },
+    {
+      "path": "./packages/rx-plugin-p2p"
+    },
+    {
+      "path": "./packages/rx-plugin-sync"
+    },
+    {
+      "path": "./packages/rx-model-angular"
+    },
+    {
+      "path": "./packages/rx-model"
+    },
+    {
+      "path": "./packages/rx-model-react"
+    },
+    {
+      "path": "./packages/rx-model-vue"
+    },
+    {
+      "path": "./packages/rx-plugin-tree"
+    },
+    {
+      "path": "./packages/rx-plugin-tree-angular"
+    },
+    {
+      "path": "./packages/rx-plugin-tree-react"
+    },
+    {
+      "path": "./packages/rx-plugin-tree-vue"
+    },
+    {
+      "path": "./packages/rx-plugin-board"
+    },
+    {
+      "path": "./packages/rx-plugin-board-angular"
+    },
+    {
+      "path": "./packages/rx-plugin-board-react"
+    },
+    {
+      "path": "./packages/rx-plugin-board-vue"
+    },
+    {
+      "path": "./apps/dev-rx-board"
+    },
+    {
+      "path": "./rx-admin-template/apps/react"
+    },
+    {
+      "path": "./packages/rx-i18n"
+    },
+    {
+      "path": "./packages/rx-i18n-angular"
+    },
+    {
+      "path": "./packages/rx-i18n-react"
+    },
+    {
+      "path": "./packages/rx-i18n-vue"
+    },
+    {
+      "path": "./packages/orbit"
+    },
+    {
+      "path": "./packages/rx-admin"
+    },
+    {
+      "path": "./packages/rx-admin-angular"
+    },
+    {
+      "path": "./packages/rx-admin-react"
+    },
+    {
+      "path": "./packages/rx-admin-vue"
+    },
+    {
+      "path": "./apps/dev-rx-p2p-e2e"
+    },
+    {
+      "path": "./apps/dev-rx-p2p"
+    },
+    {
+      "path": "./rx-admin-template/apps/vue"
+    },
+    {
+      "path": "./rx-admin-template/apps/angular"
+    },
+    {
+      "path": "./rx-admin-template/packages/collaboration"
+    },
+    {
+      "path": "./rx-admin-template/apps/storefront"
+    },
+    {
+      "path": "./apps/dev-rx-miniprogram"
+    },
+    {
+      "path": "./website"
+    }
+  ]
+}

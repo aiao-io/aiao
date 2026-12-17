@@ -1,0 +1,100 @@
+{
+  "name": "@aiao/rx-adapter-sqlite-core",
+  "version": "0.0.30",
+  "description": "Shared SQLite storage primitives for AiaoRX adapters.",
+  "homepage": "https://rx.aiao.io/docs/adapters",
+  "bugs": {
+    "url": "https://github.com/aiao-io/aiao/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "sqlite",
+    "storage",
+    "adapter",
+    "typescript"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
+    "directory": "packages/rx-adapter-sqlite-core"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./desktop-host": {
+      "@aiao/source": "./src/desktop-host.ts",
+      "types": "./dist/desktop-host.d.ts",
+      "import": "./dist/desktop-host.js",
+      "default": "./dist/desktop-host.js"
+    },
+    "./testing": {
+      "@aiao/source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "rx-adapter-sqlite-core",
+    "tags": [
+      "js-lib"
+    ]
+  },
+  "dependencies": {
+    "@aiao/rx-adapter-encrypted": "workspace:^",
+    "@aiao/utils": "workspace:^",
+    "comlink": "^4.4.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@aiao/rx-plugin-tree": "workspace:*",
+    "@aiao/rx-test": "workspace:*",
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "ms": "^2.1.3",
+    "vitest": "4.1.11"
+  },
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^",
+    "@aiao/rx-plugin-history": "workspace:^",
+    "@aiao/rx-plugin-tree": "workspace:^",
+    "@aiao/rx-test": "workspace:^",
+    "vitest": "4.1.11"
+  },
+  "peerDependenciesMeta": {
+    "@aiao/rx-plugin-history": {
+      "optional": true
+    },
+    "@aiao/rx-plugin-tree": {
+      "optional": true
+    },
+    "@aiao/rx-test": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
+  }
+}

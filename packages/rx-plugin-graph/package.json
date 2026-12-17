@@ -1,0 +1,75 @@
+{
+  "name": "@aiao/rx-plugin-graph",
+  "version": "0.0.30",
+  "description": "Graph entities and traversal queries for AiaoRX.",
+  "homepage": "https://rx.aiao.io/docs/plugins",
+  "bugs": {
+    "url": "https://github.com/aiao-io/aiao/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "graph",
+    "graph-database",
+    "query",
+    "typescript"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
+    "directory": "packages/rx-plugin-graph"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./sqlite": {
+      "@aiao/source": "./src/sqlite.ts",
+      "import": "./dist/sqlite.js",
+      "types": "./dist/sqlite.d.ts"
+    },
+    "./generator": {
+      "@aiao/source": "./src/generator/index.ts",
+      "import": "./dist/generator.js",
+      "types": "./dist/generator/index.d.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "rx-plugin-graph",
+    "tags": [
+      "js-lib"
+    ]
+  },
+  "dependencies": {
+    "@aiao/rx-adapter-sqlite-core": "workspace:^",
+    "@aiao/rx-client-generator": "workspace:^",
+    "@aiao/utils": "workspace:^",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@aiao/rx-adapter-wa-sqlite": "workspace:*"
+  },
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^"
+  }
+}

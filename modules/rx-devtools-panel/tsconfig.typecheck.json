@@ -1,0 +1,27 @@
+{
+  "//paths": "独立类型检查使用已构建声明，避免 composite 项目的 rootDir 把 workspace 依赖源码吸进 panel。",
+  "compilerOptions": {
+    "paths": {
+      "@aiao/rx-devtools": ["../../packages/rx-devtools/dist/index.d.ts"],
+      "@aiao/rx-model": ["../../packages/rx-model/dist/index.d.ts"],
+      "@aiao/rx-model-angular": ["../../dist/packages/rx-model-angular/types/aiao-rx-model-angular.d.ts"],
+      "@aiao/rx": ["../../packages/rx/dist/index.d.ts"],
+      "@aiao/rx-plugin-history": ["../../packages/rx-plugin-history/dist/index.d.ts"],
+      "@aiao/utils": ["../../packages/utils/dist/index.d.ts"],
+      "@modules/rx-devtools-panel": ["./src/index.ts"],
+      "@modules/rx-devtools-panel/wire": ["./wire/index.ts"]
+    }
+  },
+  "extends": "./tsconfig.lib.json",
+  "references": [
+    {
+      "path": "../../packages/rx-devtools/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-model/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-model-angular/tsconfig.lib.json"
+    }
+  ]
+}

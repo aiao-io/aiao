@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>AiaoRX Demo - Angular</title>
+    <base href="/" />
+    <meta content="width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes" name="viewport" />
+    <meta content="yes" name="mobile-web-app-capable" />
+    <meta content="yes" name="apple-mobile-web-app-capable" />
+    <meta content="Local-first AiaoRX demo with Angular - Offline-first database for web apps" name="description" />
+    <meta content="light dark" name="color-scheme" />
+    <link href="favicon.ico" rel="icon" type="image/x-icon" />
+    <script>
+      try {
+        let theme = localStorage.getItem('theme') || 'auto';
+        if (theme === 'auto') theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) {}
+    </script>
+    <link href="manifest.webmanifest" rel="manifest" />
+  </head>
+  <body>
+    <app-root></app-root>
+    <noscript>Please enable JavaScript to continue using this application.</noscript>
+  </body>
+</html>

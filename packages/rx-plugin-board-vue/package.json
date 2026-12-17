@@ -1,0 +1,71 @@
+{
+  "name": "@aiao/rx-plugin-board-vue",
+  "version": "0.0.30",
+  "description": "Vue bindings for the AiaoRX board plugin.",
+  "homepage": "https://rx.aiao.io/docs/plugins",
+  "bugs": {
+    "url": "https://github.com/aiao-io/aiao/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "vue",
+    "board",
+    "kanban",
+    "composables"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
+    "directory": "packages/rx-plugin-board-vue"
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./board-view.css": "./dist/board-view.css"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "rx-plugin-board-vue",
+    "tags": [
+      "vue-lib"
+    ]
+  },
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^",
+    "@aiao/rx-plugin-board": "workspace:^",
+    "rxjs": "^7.8.2",
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-adapter-pglite": "workspace:*",
+    "@aiao/rx-plugin-board": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@vue/test-utils": "^2.6.0",
+    "vitest": "4.1.11",
+    "vue": "^3.5.0"
+  }
+}

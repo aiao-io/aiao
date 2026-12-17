@@ -1,0 +1,23 @@
+{
+  "name": "@aiao/dev-rx-http-server",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "//": "阶段 A（US-216）起，协议端点由 AiaoRX 引擎（pglite memory）实现，因此新增 workspace 依赖。「零第三方依赖」属性随依赖引入消失（README「零依赖」一节在阶段 B 修订）。",
+  "dependencies": {
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-adapter-pglite": "workspace:*",
+    "@aiao/rx-i18n": "workspace:*",
+    "@modules/recipes-domain": "workspace:*"
+  },
+  "nx": {
+    "name": "dev-rx-http-server"
+  },
+  "devDependencies": {
+    "@aiao/rx-adapter-electron": "workspace:*",
+    "@aiao/rx-adapter-http": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@aiao/rx-plugin-querycache": "workspace:*",
+    "@aiao/rx-plugin-sync": "workspace:*"
+  }
+}

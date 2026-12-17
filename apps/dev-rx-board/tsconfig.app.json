@@ -1,0 +1,40 @@
+{
+  "compilerOptions": {
+    "outDir": "../../dist/out-tsc/apps/dev-rx-board/app",
+    "types": ["node"]
+  },
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/*.spec.ts",
+    "vite.config.ts",
+    "vite.config.mts",
+    "vitest.config.ts",
+    "vitest.config.mts",
+    "src/test-setup.ts"
+  ],
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../../packages/rx-devtools/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-search/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-history/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-adapter-sqlite-wasm/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-board-angular/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-board/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx/tsconfig.lib.json"
+    }
+  ]
+}

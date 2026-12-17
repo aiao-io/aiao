@@ -1,0 +1,120 @@
+{
+  "data": {
+    "rounds": 200,
+    "baseline": {
+      "saves": 633,
+      "misplaced": 41,
+      "missing": 39,
+      "rejected": 329,
+      "rereads": 0,
+      "rereadMismatches": 0,
+      "pushes": [],
+      "pullErrors": 161,
+      "pullErrorSamples": [
+        {
+          "round": 1,
+          "error": "RxDBAdapterSqliteError: sqlite-wasm execute() failed for SQL \"UPDATE \"rxdb$rxdb_working_tree_activation\" SET \"activationRevision\" = \"activationRevision\" + 1 WHERE \"id\" = 'default'\": database is locked"
+        },
+        {
+          "round": 3,
+          "error": "RxDBAdapterSqliteError: sqlite-wasm execute() failed for SQL \"UPDATE \"rxdb$rxdb_working_tree_activation\" SET \"activationRevision\" = \"activationRevision\" + 1 WHERE \"id\" = 'default'\": database is locked"
+        },
+        {
+          "round": 4,
+          "error": "RxDBAdapterSqliteError: sqlite-wasm execute() failed for SQL \"UPDATE \"rxdb$rxdb_working_tree_activation\" SET \"activationRevision\" = \"activationRevision\" + 1 WHERE \"id\" = 'default'\": database is locked"
+        }
+      ],
+      "ackMs": null,
+      "samples": [
+        {
+          "id": "66e69221-fc53-478e-bb46-7a6295485b11",
+          "value": "B-14",
+          "branch": "main",
+          "outcome": "saved"
+        },
+        {
+          "id": "c66bb623-f8a7-400c-bb7a-a865c574d4b8",
+          "value": "B-21",
+          "branch": "work-a",
+          "outcome": "saved"
+        },
+        {
+          "id": "ba268352-f521-4a61-a5c3-a10191fd8452",
+          "value": "B-28",
+          "branch": "work-b",
+          "outcome": "saved"
+        },
+        {
+          "id": "0cf0593b-056b-49cd-b70f-e58804aecc74",
+          "value": "B-48",
+          "branch": "main",
+          "outcome": "saved"
+        },
+        {
+          "id": "8d556f3c-acd8-4400-87c6-b3e6b25cabd6",
+          "value": "B-64",
+          "branch": "main",
+          "outcome": "saved"
+        }
+      ]
+    },
+    "coordinated": {
+      "saves": 327,
+      "misplaced": 0,
+      "missing": 0,
+      "rejected": 0,
+      "rereads": 200,
+      "rereadMismatches": 0,
+      "pushes": [
+        {
+          "ok": true,
+          "retries": 0
+        },
+        {
+          "ok": true,
+          "retries": 0
+        },
+        {
+          "ok": true,
+          "retries": 0
+        },
+        {
+          "ok": true,
+          "retries": 0
+        },
+        {
+          "ok": true,
+          "retries": 0
+        },
+        {
+          "ok": true,
+          "retries": 0
+        },
+        {
+          "ok": true,
+          "retries": 0
+        },
+        {
+          "ok": true,
+          "retries": 0
+        },
+        {
+          "ok": true,
+          "retries": 0
+        },
+        {
+          "ok": true,
+          "retries": 0
+        }
+      ],
+      "pullErrors": 0,
+      "pullErrorSamples": [],
+      "ackMs": {
+        "max": 104.40000000596046,
+        "median": 24.900000005960464
+      },
+      "samples": []
+    }
+  },
+  "measuredAt": "2026-12-01T02:49:33.340Z"
+}

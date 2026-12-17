@@ -1,0 +1,72 @@
+{
+  "name": "@aiao/rx-plugin-board-react",
+  "version": "0.0.30",
+  "description": "React bindings for the AiaoRX board plugin.",
+  "homepage": "https://rx.aiao.io/docs/plugins",
+  "bugs": {
+    "url": "https://github.com/aiao-io/aiao/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "react",
+    "board",
+    "kanban",
+    "hooks"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
+    "directory": "packages/rx-plugin-board-react"
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./board-view.css": "./dist/board-view.css"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "rx-plugin-board-react",
+    "tags": [
+      "react-lib"
+    ]
+  },
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^",
+    "@aiao/rx-plugin-board": "workspace:^",
+    "react": "^19.0.0",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-adapter-pglite": "workspace:*",
+    "@aiao/rx-plugin-board": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@aiao/rx-plugin-search": "workspace:*",
+    "@types/react": "^19.3.3",
+    "react": "^19.3.1",
+    "vitest": "4.1.11"
+  }
+}

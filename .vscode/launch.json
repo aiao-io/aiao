@@ -1,0 +1,27 @@
+{
+  "configurations": [
+    {
+      "type": "node",
+      "name": "dev-rx-angular",
+      "request": "launch",
+      "runtimeExecutable": "pnpm",
+      "cwd": "${workspaceFolder}",
+      "args": ["nx", "serve", "dev-rx-angular"],
+      "serverReadyAction": {
+        "action": "debugWithChrome",
+        "killOnServerStop": true,
+        "pattern": "http://localhost:.*",
+        "uriFormat": "http://localhost:4200"
+      }
+    },
+    {
+      "type": "node",
+      "name": "rx-adapter-sqlite",
+      "request": "launch",
+      "runtimeExecutable": "pnpm",
+      "cwd": "${workspaceFolder}",
+      "args": ["nx", "test", "rx-adapter-sqlite", "--ui", "--watch"]
+    }
+  ],
+  "version": "0.2.0"
+}

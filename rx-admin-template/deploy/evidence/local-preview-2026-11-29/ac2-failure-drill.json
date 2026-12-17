@@ -1,0 +1,394 @@
+{
+  "at": "2026-11-29T06:29:03.596Z",
+  "drills": [
+    {
+      "step": 1,
+      "attemptedRelease": "r20261129-062502-de83d51",
+      "exit": 1,
+      "error": "注入的失败：第 1 步（ADMIN_DEPLOY_FAIL_STEP=1）",
+      "steps": ["1:failed", "2:skipped", "3:skipped", "4:skipped", "5:skipped", "6:skipped", "7:skipped", "8:skipped"],
+      "compensations": [],
+      "links": {
+        "current": "r20261129-062347-de83d51",
+        "staged": null,
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": {
+        "status": "ok",
+        "entry": "edge",
+        "release": "r20261129-062347-de83d51",
+        "checks": {
+          "database": {
+            "status": "ok",
+            "latencyMs": 9
+          },
+          "auth": {
+            "status": "ok",
+            "latencyMs": 3
+          }
+        }
+      },
+      "served": {
+        "react": true,
+        "angular": true,
+        "vue": true
+      },
+      "checks": {
+        "exitedNonZero": true,
+        "recordedFailedStep": true,
+        "laterStepsSkipped": true,
+        "compensationsSucceeded": true,
+        "currentUnchanged": true,
+        "stagedRemoved": true,
+        "functionIsPrevious": true,
+        "oldVersionServed": true
+      }
+    },
+    {
+      "step": 2,
+      "attemptedRelease": "r20261129-062509-de83d51",
+      "exit": 1,
+      "error": "注入的失败：第 2 步（ADMIN_DEPLOY_FAIL_STEP=2）",
+      "steps": ["1:ok", "2:failed", "3:skipped", "4:skipped", "5:skipped", "6:skipped", "7:skipped", "8:skipped"],
+      "compensations": [],
+      "links": {
+        "current": "r20261129-062347-de83d51",
+        "staged": null,
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": {
+        "status": "ok",
+        "entry": "edge",
+        "release": "r20261129-062347-de83d51",
+        "checks": {
+          "database": {
+            "status": "ok",
+            "latencyMs": 6
+          },
+          "auth": {
+            "status": "ok",
+            "latencyMs": 1
+          }
+        }
+      },
+      "served": {
+        "react": true,
+        "angular": true,
+        "vue": true
+      },
+      "checks": {
+        "exitedNonZero": true,
+        "recordedFailedStep": true,
+        "laterStepsSkipped": true,
+        "compensationsSucceeded": true,
+        "currentUnchanged": true,
+        "stagedRemoved": true,
+        "functionIsPrevious": true,
+        "oldVersionServed": true
+      }
+    },
+    {
+      "step": 3,
+      "attemptedRelease": "r20261129-062521-de83d51",
+      "exit": 1,
+      "error": "注入的失败：第 3 步（ADMIN_DEPLOY_FAIL_STEP=3）",
+      "steps": ["1:ok", "2:ok", "3:failed", "4:skipped", "5:skipped", "6:skipped", "7:skipped", "8:skipped"],
+      "compensations": [
+        {
+          "name": "函数换回上一份产物（r20261129-062347-de83d51）",
+          "status": "ok"
+        }
+      ],
+      "links": {
+        "current": "r20261129-062347-de83d51",
+        "staged": null,
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": {
+        "status": "ok",
+        "entry": "edge",
+        "release": "r20261129-062347-de83d51",
+        "checks": {
+          "database": {
+            "status": "ok",
+            "latencyMs": 1
+          },
+          "auth": {
+            "status": "ok",
+            "latencyMs": 2
+          }
+        }
+      },
+      "served": {
+        "react": true,
+        "angular": true,
+        "vue": true
+      },
+      "checks": {
+        "exitedNonZero": true,
+        "recordedFailedStep": true,
+        "laterStepsSkipped": true,
+        "compensationsSucceeded": true,
+        "currentUnchanged": true,
+        "stagedRemoved": true,
+        "functionIsPrevious": true,
+        "oldVersionServed": true
+      }
+    },
+    {
+      "step": 4,
+      "attemptedRelease": "r20261129-062548-de83d51",
+      "exit": 1,
+      "error": "注入的失败：第 4 步（ADMIN_DEPLOY_FAIL_STEP=4）",
+      "steps": ["1:ok", "2:ok", "3:ok", "4:failed", "5:skipped", "6:skipped", "7:skipped", "8:skipped"],
+      "compensations": [
+        {
+          "name": "函数换回上一份产物（r20261129-062347-de83d51）",
+          "status": "ok"
+        }
+      ],
+      "links": {
+        "current": "r20261129-062347-de83d51",
+        "staged": null,
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": {
+        "status": "ok",
+        "entry": "edge",
+        "release": "r20261129-062347-de83d51",
+        "checks": {
+          "database": {
+            "status": "ok",
+            "latencyMs": 1
+          },
+          "auth": {
+            "status": "ok",
+            "latencyMs": 2
+          }
+        }
+      },
+      "served": {
+        "react": true,
+        "angular": true,
+        "vue": true
+      },
+      "checks": {
+        "exitedNonZero": true,
+        "recordedFailedStep": true,
+        "laterStepsSkipped": true,
+        "compensationsSucceeded": true,
+        "currentUnchanged": true,
+        "stagedRemoved": true,
+        "functionIsPrevious": true,
+        "oldVersionServed": true
+      }
+    },
+    {
+      "step": 5,
+      "attemptedRelease": "r20261129-062623-de83d51",
+      "exit": 1,
+      "error": "注入的失败：第 5 步（ADMIN_DEPLOY_FAIL_STEP=5）",
+      "steps": ["1:ok", "2:ok", "3:ok", "4:ok", "5:failed", "6:skipped", "7:skipped", "8:skipped"],
+      "compensations": [
+        {
+          "name": "函数换回上一份产物（r20261129-062347-de83d51）",
+          "status": "ok"
+        }
+      ],
+      "links": {
+        "current": "r20261129-062347-de83d51",
+        "staged": null,
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": {
+        "status": "ok",
+        "entry": "edge",
+        "release": "r20261129-062347-de83d51",
+        "checks": {
+          "database": {
+            "status": "ok",
+            "latencyMs": 1
+          },
+          "auth": {
+            "status": "ok",
+            "latencyMs": 2
+          }
+        }
+      },
+      "served": {
+        "react": true,
+        "angular": true,
+        "vue": true
+      },
+      "checks": {
+        "exitedNonZero": true,
+        "recordedFailedStep": true,
+        "laterStepsSkipped": true,
+        "compensationsSucceeded": true,
+        "currentUnchanged": true,
+        "stagedRemoved": true,
+        "functionIsPrevious": true,
+        "oldVersionServed": true
+      }
+    },
+    {
+      "step": 6,
+      "attemptedRelease": "r20261129-062702-de83d51",
+      "exit": 1,
+      "error": "注入的失败：第 6 步（ADMIN_DEPLOY_FAIL_STEP=6）",
+      "steps": ["1:ok", "2:ok", "3:ok", "4:ok", "5:ok", "6:failed", "7:skipped", "8:skipped"],
+      "compensations": [
+        {
+          "name": "撤掉 staged 预览链接",
+          "status": "ok"
+        },
+        {
+          "name": "函数换回上一份产物（r20261129-062347-de83d51）",
+          "status": "ok"
+        }
+      ],
+      "links": {
+        "current": "r20261129-062347-de83d51",
+        "staged": null,
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": {
+        "status": "ok",
+        "entry": "edge",
+        "release": "r20261129-062347-de83d51",
+        "checks": {
+          "database": {
+            "status": "ok",
+            "latencyMs": 1
+          },
+          "auth": {
+            "status": "ok",
+            "latencyMs": 1
+          }
+        }
+      },
+      "served": {
+        "react": true,
+        "angular": true,
+        "vue": true
+      },
+      "checks": {
+        "exitedNonZero": true,
+        "recordedFailedStep": true,
+        "laterStepsSkipped": true,
+        "compensationsSucceeded": true,
+        "currentUnchanged": true,
+        "stagedRemoved": true,
+        "functionIsPrevious": true,
+        "oldVersionServed": true
+      }
+    },
+    {
+      "step": 7,
+      "attemptedRelease": "r20261129-062741-de83d51",
+      "exit": 1,
+      "error": "注入的失败：第 7 步（ADMIN_DEPLOY_FAIL_STEP=7）",
+      "steps": ["1:ok", "2:ok", "3:ok", "4:ok", "5:ok", "6:ok", "7:failed", "8:skipped"],
+      "compensations": [
+        {
+          "name": "撤掉 staged 预览链接",
+          "status": "ok"
+        },
+        {
+          "name": "函数换回上一份产物（r20261129-062347-de83d51）",
+          "status": "ok"
+        }
+      ],
+      "links": {
+        "current": "r20261129-062347-de83d51",
+        "staged": null,
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": {
+        "status": "ok",
+        "entry": "edge",
+        "release": "r20261129-062347-de83d51",
+        "checks": {
+          "database": {
+            "status": "ok",
+            "latencyMs": 1
+          },
+          "auth": {
+            "status": "ok",
+            "latencyMs": 1
+          }
+        }
+      },
+      "served": {
+        "react": true,
+        "angular": true,
+        "vue": true
+      },
+      "checks": {
+        "exitedNonZero": true,
+        "recordedFailedStep": true,
+        "laterStepsSkipped": true,
+        "compensationsSucceeded": true,
+        "currentUnchanged": true,
+        "stagedRemoved": true,
+        "functionIsPrevious": true,
+        "oldVersionServed": true
+      }
+    },
+    {
+      "step": 8,
+      "attemptedRelease": "r20261129-062822-de83d51",
+      "exit": 1,
+      "error": "注入的失败：第 8 步（ADMIN_DEPLOY_FAIL_STEP=8）",
+      "steps": ["1:ok", "2:ok", "3:ok", "4:ok", "5:ok", "6:ok", "7:ok", "8:failed"],
+      "compensations": [
+        {
+          "name": "撤掉 staged 预览链接",
+          "status": "ok"
+        },
+        {
+          "name": "函数换回上一份产物（r20261129-062347-de83d51）",
+          "status": "ok"
+        }
+      ],
+      "links": {
+        "current": "r20261129-062347-de83d51",
+        "staged": null,
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": {
+        "status": "ok",
+        "entry": "edge",
+        "release": "r20261129-062347-de83d51",
+        "checks": {
+          "database": {
+            "status": "ok",
+            "latencyMs": 2
+          },
+          "auth": {
+            "status": "ok",
+            "latencyMs": 1
+          }
+        }
+      },
+      "served": {
+        "react": true,
+        "angular": true,
+        "vue": true
+      },
+      "checks": {
+        "exitedNonZero": true,
+        "recordedFailedStep": true,
+        "laterStepsSkipped": true,
+        "compensationsSucceeded": true,
+        "currentUnchanged": true,
+        "stagedRemoved": true,
+        "functionIsPrevious": true,
+        "oldVersionServed": true
+      }
+    }
+  ],
+  "kind": "failure-drill",
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据",
+  "online": "r20261129-062347-de83d51"
+}

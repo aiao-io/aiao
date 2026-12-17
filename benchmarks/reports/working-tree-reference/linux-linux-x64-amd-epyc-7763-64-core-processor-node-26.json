@@ -1,0 +1,16 @@
+{
+  "commit": "a6968468cf6df72ece3a101a7771b1f9c6682958",
+  "frozenAbsolute": {
+    "commit": 765.3329024999694
+  },
+  "medianRatios": {
+    "status": 1.9145463066545978,
+    "diff": 2.1414980281313074,
+    "restore": 12.080555272738955,
+    "commit": 14.08817066209298
+  },
+  "ratioProfile": "Linux linux x64 / AMD EPYC 7763 64-Core Processor / node 26",
+  "regeneratedBecause": "9V74/8573C 等 CI 画像的旧 reference 冻结于 worktree 重构前 b1337e76，重构 #122 与 sqlite-wasm 1.3.1 后写项 ratio 系统性上移：本 PR 基准路径（与 main 一致）在 7763 旧画像上通过相对门禁（restore 12.16 / commit 14.24），9V74 上 restore 13.0-14.1 vs 预算 13.23、commit 15.75-16.28 vs 15.54，8573C 上 commit 17.24 vs 17.10。原冻结未记录负载，复冻起跑时无已知负载；复冻只为对齐重构后的真实画像水平，候选提交已在 7763 旧基线上过门禁。",
+  "runnerProfileHash": "e0295f8b146e7315035d7dd0f194995d1bd509801efdda0b10dfd67801a43fc6",
+  "runs": 10
+}

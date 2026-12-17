@@ -1,0 +1,498 @@
+{
+  "entries": {
+    ".": [
+      {
+        "name": "CompatibleProtocol",
+        "kind": "type"
+      },
+      {
+        "name": "createOrbit",
+        "kind": "value"
+      },
+      {
+        "name": "createOrbitBinding",
+        "kind": "value"
+      },
+      {
+        "name": "IncompatibleProtocol",
+        "kind": "type"
+      },
+      {
+        "name": "negotiateProtocol",
+        "kind": "value"
+      },
+      {
+        "name": "OrbitAppOptions",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitBinding",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitClient",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitClientContext",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitClientOptions",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitError",
+        "kind": "both"
+      },
+      {
+        "name": "OrbitErrorCode",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitEventBus",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitEventHandler",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitInstance",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitObject",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitOptions",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitProps",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitProtocolError",
+        "kind": "both"
+      },
+      {
+        "name": "OrbitRequestHandler",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitRequestOptions",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitRuntime",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitSnapshot",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitState",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitValue",
+        "kind": "type"
+      },
+      {
+        "name": "PROTOCOL_NAME",
+        "kind": "value"
+      },
+      {
+        "name": "PROTOCOL_VERSION",
+        "kind": "value"
+      },
+      {
+        "name": "ProtocolNegotiation",
+        "kind": "type"
+      }
+    ],
+    "./angular": [
+      {
+        "name": "injectOrbit",
+        "kind": "value"
+      },
+      {
+        "name": "OrbitBinding",
+        "kind": "type"
+      }
+    ],
+    "./client": [
+      {
+        "name": "connectOrbitClient",
+        "kind": "value"
+      },
+      {
+        "name": "OrbitClient",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitClientContext",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitClientOptions",
+        "kind": "type"
+      }
+    ],
+    "./desktop": [
+      {
+        "name": "decodeBase64",
+        "kind": "value"
+      },
+      {
+        "name": "DESKTOP_APPEARANCE_VALUES",
+        "kind": "value"
+      },
+      {
+        "name": "DESKTOP_CAPABILITIES",
+        "kind": "value"
+      },
+      {
+        "name": "DESKTOP_ERROR_CODES",
+        "kind": "value"
+      },
+      {
+        "name": "DESKTOP_ERROR_PRESENTATION",
+        "kind": "value"
+      },
+      {
+        "name": "DESKTOP_LIMITS",
+        "kind": "value"
+      },
+      {
+        "name": "DESKTOP_METHOD_CAPABILITIES",
+        "kind": "value"
+      },
+      {
+        "name": "DESKTOP_PROP",
+        "kind": "value"
+      },
+      {
+        "name": "DESKTOP_WORKSPACE_OPERATIONS",
+        "kind": "value"
+      },
+      {
+        "name": "DESKTOP_WORKSPACE_PROJECT_ID_PROP",
+        "kind": "value"
+      },
+      {
+        "name": "DesktopAccent",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopAppClient",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopAppearance",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopAppearanceClient",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopAppearanceHost",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopAppearanceMode",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopAppearancePatch",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopAppHost",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopArguments",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopAwaitable",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopCapability",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopClipboardClient",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopClipboardHost",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopEnvelope",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopError",
+        "kind": "both"
+      },
+      {
+        "name": "DesktopErrorCode",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopErrorPresentation",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopFailure",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopFilesystemClient",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopFilesystemHost",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopHost",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopInteraction",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopMenu",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopMenuClient",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopMenuCommand",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopMenuHost",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopMenuItem",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopMenuSeparator",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopMethod",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopNotificationClient",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopNotificationHost",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopNotificationInput",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopNotificationReceipt",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopOpenedFile",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopOpenOptions",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopOverlayBinding",
+        "kind": "type"
+      },
+      {
+        "name": "desktopProps",
+        "kind": "value"
+      },
+      {
+        "name": "DesktopResults",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopSavedFile",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopSaveRequest",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopServeOptions",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopServer",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopSuccess",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopWindowClient",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopWindowHost",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopWindowState",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopWorkspaceClient",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopWorkspaceFile",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopWorkspaceHost",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopWorkspaceOperation",
+        "kind": "type"
+      },
+      {
+        "name": "DesktopWorkspaceRequest",
+        "kind": "type"
+      },
+      {
+        "name": "encodeBase64",
+        "kind": "value"
+      },
+      {
+        "name": "getDesktop",
+        "kind": "value"
+      },
+      {
+        "name": "OPEN_WORKSPACE_FILE_METHOD",
+        "kind": "value"
+      },
+      {
+        "name": "OrbitDesktop",
+        "kind": "type"
+      },
+      {
+        "name": "OVERLAY_BINDING_EVENT",
+        "kind": "value"
+      },
+      {
+        "name": "parseDesktopArguments",
+        "kind": "value"
+      },
+      {
+        "name": "readOverlayBinding",
+        "kind": "value"
+      },
+      {
+        "name": "serveDesktop",
+        "kind": "value"
+      }
+    ],
+    "./react": [
+      {
+        "name": "OrbitBinding",
+        "kind": "type"
+      },
+      {
+        "name": "useOrbit",
+        "kind": "value"
+      }
+    ],
+    "./vue": [
+      {
+        "name": "OrbitBinding",
+        "kind": "type"
+      },
+      {
+        "name": "useOrbit",
+        "kind": "value"
+      }
+    ],
+    "./window": [
+      {
+        "name": "collectDragRegions",
+        "kind": "value"
+      },
+      {
+        "name": "getCurrentWindow",
+        "kind": "value"
+      },
+      {
+        "name": "OrbitDragRegion",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitRect",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitWindow",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitWindowFrame",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitWindowHost",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitWindowPlatform",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitWindowServer",
+        "kind": "type"
+      },
+      {
+        "name": "OrbitWindowState",
+        "kind": "type"
+      },
+      {
+        "name": "serveWindow",
+        "kind": "value"
+      },
+      {
+        "name": "WINDOW_PROP",
+        "kind": "value"
+      },
+      {
+        "name": "windowProps",
+        "kind": "value"
+      }
+    ]
+  }
+}

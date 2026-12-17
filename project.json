@@ -1,0 +1,187 @@
+{
+  "$schema": "node_modules/nx/schemas/project-schema.json",
+  "// implicitDependencies": "headless-consumer 读这四个包的构建产物，根 package.json 却不依赖它们：缺了这条边，只改模型包的 PR 不会让根项目进 affected，CI extras 也就不跑这道门禁。target 的 inputs 只管缓存哈希，不参与 affected 判定。",
+  "implicitDependencies": ["rx-model", "rx-model-angular", "rx-model-react", "rx-model-vue"],
+  "name": "@aiao/source",
+  "targets": {
+    "local-registry": {
+      "executor": "@nx/js:verdaccio",
+      "options": {
+        "port": 4873,
+        "config": ".verdaccio/config.yml",
+        "storage": "tmp/local-registry/storage"
+      }
+    },
+    "migration-release-gate": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node scripts/check-migration-release-gate.mjs --check"
+      }
+    },
+    "migration-release-gate-test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node --test scripts/check-migration-release-gate.spec.mjs"
+      }
+    },
+    "test-scripts": {
+      "// cache": "spec 会读 scripts/ 之外的真实文件（api 基线、迁移常量、pnpm-lock.yaml、workflow、packages/**），列不全的 inputs 会让改了被测文件仍命中旧绿灯。",
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "node --test \"scripts/**/*.spec.mjs\""
+      }
+    },
+    "audit-package-graph": {
+      "// cache": "门禁读登记发布标签的树（git），标签内容不在任何 Nx 输入里；与 audit:api-surface 等同类门禁一样不缓存。",
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "node scripts/audit/package-graph.mjs --check"
+      }
+    },
+    "audit-persisted-identifiers": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "node scripts/audit/persisted-identifiers.mjs --check"
+      }
+    },
+    "ai-example": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "{workspaceRoot}/scripts/audit/ai-*.mjs",
+        "{workspaceRoot}/scripts/examples/ai-local/**/*",
+        "{workspaceRoot}/packages/rx-adapter-*/src/**/*",
+        "^production"
+      ],
+      "dependsOn": [
+        {
+          "target": "build",
+          "projects": ["rx", "rx-adapter-pglite", "rx-plugin-history"]
+        }
+      ],
+      "options": {
+        "command": "node scripts/audit/ai-example.mjs"
+      }
+    },
+    "release-consumers": {
+      "// cache": "消费者在 /tmp 里真实 pnpm pack 并分别经 npm/pnpm 安装，输入是各发布包的 manifest、project.json 与构建产物。",
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "{workspaceRoot}/scripts/audit/release-consumers.mjs",
+        "{workspaceRoot}/scripts/examples/ai-local/**/*",
+        "{workspaceRoot}/nx.json",
+        "{workspaceRoot}/packages/*/package.json",
+        "{workspaceRoot}/packages/*/project.json",
+        "^production"
+      ],
+      "dependsOn": [
+        {
+          "target": "build",
+          "projects": [
+            "utils",
+            "rx",
+            "rx-adapter-sqlite-core",
+            "rx-adapter-encrypted",
+            "rx-adapter-http",
+            "rx-plugin-history",
+            "rx-plugin-querycache",
+            "rx-plugin-sync",
+            "rx-client-generator",
+            "rx-plugin-graph",
+            "rx-angular",
+            "rx-react",
+            "rx-vue",
+            "rx-adapter-pglite",
+            "rx-adapter-sqlite-wasm",
+            "rx-plugin-replay",
+            "rx-plugin-search",
+            "rx-plugin-board",
+            "rx-plugin-board-angular",
+            "rx-plugin-board-react",
+            "rx-plugin-board-vue",
+            "rx-i18n",
+            "rx-admin",
+            "rx-admin-angular",
+            "rx-admin-react",
+            "rx-admin-vue"
+          ]
+        }
+      ],
+      "options": {
+        "command": "node scripts/audit/release-consumers.mjs"
+      }
+    },
+    "headless-consumer": {
+      "// cache": "在工作区外复制四个 headless 构建产物，验证 exports、类型文件和无 VTable 导入。",
+      "executor": "nx:run-commands",
+      "cache": false,
+      "inputs": ["{workspaceRoot}/scripts/audit/headless-consumer.mjs", "^production"],
+      "dependsOn": [
+        {
+          "target": "build",
+          "projects": ["rx-model", "rx-model-angular", "rx-model-react", "rx-model-vue"]
+        }
+      ],
+      "options": {
+        "command": "node scripts/audit/headless-consumer.mjs"
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "inputs": ["{workspaceRoot}/scripts/**/*", "{workspaceRoot}/eslint.config.mjs"],
+      "options": {
+        "command": "eslint scripts --max-warnings=0 --ignore-pattern \"scripts/**/__fixtures__/**\""
+      }
+    },
+    "audit-api-surface": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "node scripts/audit/api-surface.mjs"
+      }
+    },
+    "audit-build-entries": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "node scripts/audit/subpath-build-entries.mjs"
+      }
+    },
+    "audit-requirements": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "node scripts/audit/requirements-consistency.mjs"
+      }
+    },
+    "audit-coverage": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "node scripts/audit/coverage-check.mjs"
+      }
+    },
+    "audit-i18n": {
+      "// cache": "检查 Admin、Model、Application 和演示应用的中英文文案键集合。inputs 必须覆盖脚本读取的每个目录文件，否则改了目录仍命中 CI 主线的旧缓存。",
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "{workspaceRoot}/scripts/audit/i18n-catalogs.mjs",
+        "{workspaceRoot}/modules/demo-i18n/*.ts",
+        "{workspaceRoot}/packages/rx-admin/src/i18n/**/*",
+        "{workspaceRoot}/packages/rx-model/src/messages.ts",
+        "{workspaceRoot}/rx-admin-template/apps/*/src/app/i18n/**/*",
+        "{workspaceRoot}/benchmarks/src/i18n/messages.ts",
+        "{workspaceRoot}/modules/rx-devtools-panel/src/i18n/messages.ts",
+        "{workspaceRoot}/packages/rx-plugin-board/src/i18n/messages.ts"
+      ],
+      "options": {
+        "command": "node scripts/audit/i18n-catalogs.mjs"
+      }
+    }
+  }
+}

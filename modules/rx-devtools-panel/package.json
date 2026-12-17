@@ -1,0 +1,20 @@
+{
+  "name": "@modules/rx-devtools-panel",
+  "version": "0.0.1",
+  "description": "Internal DevTools panel library shared by the Chrome extension, Electron and Tauri hosts. Consumed by source through tsconfig paths; never published.",
+  "private": true,
+  "type": "module",
+  "peerDependencies": {
+    "@aiao/rx-devtools": "workspace:*",
+    "@aiao/rx-model": "workspace:*",
+    "@aiao/rx-model-angular": "workspace:*",
+    "@angular/cdk": ">=22.0.0",
+    "@angular/common": "^22.0.0",
+    "@angular/core": "^22.0.0",
+    "@angular/router": "^22.0.0",
+    "@lucide/angular": "^1.91.0",
+    "@visactor/vtable": "~1.26.5",
+    "rxjs": "^7.8.2"
+  },
+  "sideEffects": false
+}

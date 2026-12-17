@@ -1,0 +1,510 @@
+@let undo_count = (history.undoCount$ | async) ?? 0;
+@let redo_count = (history.redoCount$ | async) ?? 0;
+@let undo_disabled = undo_count === 0;
+@let redo_disabled = redo_count === 0;
+@let menuCount = menuResource.value().length;
+@let state = dragDropState();
+@let parentId = selectedParentId();
+@let showHistory = $show_history();
+@let keyword = searchKeyword();
+@let showStickyHeader = $show_sticky_header();
+@let matchedCount = matchedMenuIds().size;
+<div class="flex h-full">
+  <!-- 历史侧边栏 -->
+  <ao-history-sidebar
+    [borderSide]="'right'"
+    [histories]="(history.histories$ | async) ?? []"
+    [scopeType]="history.type"
+    [show]="showHistory"
+    (closeClick)="toggle_history()"
+  />
+
+  <main class="h-full min-w-0 flex-1 overflow-auto" #mainContainer cdkVirtualScrollingElement>
+    <!-- Sticky Header (简化版) -->
+    @if (showStickyHeader) {
+      <div class="border-base-300 bg-base-100 sticky top-0 z-10 border-b px-4 py-2 shadow-sm">
+        <div class="mx-auto flex max-w-4xl items-center justify-between">
+          <div class="flex items-center gap-3">
+            <h2
+              class="cursor-pointer text-lg font-semibold"
+              (click)="scroll_to_top()"
+              (keydown.enter)="scroll_to_top()"
+              (keydown.space)="scroll_to_top()"
+              role="button"
+              tabindex="0"
+            >
+              {{ 'page.tree.lazy' | i18n }}
+            </h2>
+            @if (keyword) {
+              <div class="badge badge-warning badge-sm">
+                {{ 'page.tree.searchCount' | i18n: { count: matchedCount } }}
+              </div>
+            } @else {
+              <div class="badge badge-primary badge-sm">{{ 'page.tree.itemCount' | i18n: { count: menuCount } }}</div>
+            }
+          </div>
+          <div class="flex items-center gap-2">
+            <!-- Undo/Redo -->
+            <div class="join">
+              <button
+                class="btn btn-sm join-item"
+                [attr.aria-label]="'common.undo' | i18n"
+                [disabled]="undo_disabled"
+                (click)="undo()"
+              >
+                <svg [lucideIcon]="Undo2" size="16"></svg>
+                @if (undo_count) {
+                  <span class="badge badge-xs" data-testid="menu-undo-count">{{ undo_count }}</span>
+                }
+              </button>
+              <button
+                class="btn btn-sm join-item"
+                [attr.aria-label]="'common.redo' | i18n"
+                [disabled]="redo_disabled"
+                (click)="redo()"
+              >
+                <svg [lucideIcon]="Redo2" size="16"></svg>
+                @if (redo_count) {
+                  <span class="badge badge-xs" data-testid="menu-redo-count">{{ redo_count }}</span>
+                }
+              </button>
+            </div>
+            <!-- History Toggle -->
+            <button
+              class="btn btn-sm"
+              [attr.aria-label]="'history.open' | i18n"
+              [class.btn-primary]="$show_history()"
+              (click)="toggle_history()"
+            >
+              <svg [lucideIcon]="History" size="16"></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- Full Header -->
+    <div class="border-base-300 bg-base-100 flex-none border-b p-4" #fullHeader>
+      <div class="mx-auto flex max-w-4xl flex-col gap-3">
+        <!-- Title Bar -->
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <h1 class="text-2xl font-bold">{{ 'page.tree.lazy' | i18n }}</h1>
+            <div class="badge badge-primary" data-testid="menu-count">
+              {{ 'page.tree.itemCount' | i18n: { count: menuCount } }}
+            </div>
+
+            <!-- 批量添加：details/summary 原生切换（触屏 tap 不产生 :focus，focus 驱动的 daisyUI dropdown 在移动端打不开） -->
+            <details class="dropdown dropdown-end" #batchDropdown>
+              <summary
+                class="btn btn-sm btn-circle"
+                [attr.aria-label]="'common.batchAdd' | i18n"
+                data-testid="menu-batch-add"
+              >
+                <svg [lucideIcon]="Plus" [size]="16" />
+              </summary>
+              <ul class="dropdown-content menu bg-base-100 rounded-box z-[1] w-52 p-2 shadow">
+                @for (option of batchAddOptions; track option.count) {
+                  <li>
+                    <button
+                      [attr.data-testid]="'menu-batch-option-' + option.count"
+                      [disabled]="option.action.isPending()"
+                      (click)="option.action.execute(option.count); batchDropdown.removeAttribute('open')"
+                    >
+                      @if (option.action.isPending()) {
+                        <span class="loading loading-spinner loading-xs"></span>
+                      }
+                      {{ option.labelKey | i18n: { count: option.count } }}
+                    </button>
+                  </li>
+                }
+              </ul>
+            </details>
+          </div>
+          <div class="flex items-center gap-2">
+            <!-- Undo/Redo -->
+            <div class="join">
+              <button
+                class="btn btn-sm join-item"
+                [attr.aria-label]="'common.undo' | i18n"
+                [disabled]="undo_disabled"
+                (click)="undo()"
+              >
+                <svg [lucideIcon]="Undo2" size="16"></svg>
+                @if (undo_count) {
+                  <span class="badge badge-xs">{{ undo_count }}</span>
+                }
+              </button>
+              <button
+                class="btn btn-sm join-item"
+                [attr.aria-label]="'common.redo' | i18n"
+                [disabled]="redo_disabled"
+                (click)="redo()"
+              >
+                <svg [lucideIcon]="Redo2" size="16"></svg>
+                @if (redo_count) {
+                  <span class="badge badge-xs">{{ redo_count }}</span>
+                }
+              </button>
+            </div>
+            <!-- History Toggle -->
+            <button
+              class="btn btn-sm"
+              [attr.aria-label]="'history.open' | i18n"
+              [class.btn-primary]="showHistory"
+              (click)="toggle_history()"
+            >
+              <svg [lucideIcon]="History" size="16"></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- 统计信息 & 操作栏 -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <div class="bg-base-100 border-base-200 flex items-center gap-2 rounded-lg border px-3 py-1 shadow-sm">
+              <span class="text-xs opacity-70">{{ 'page.tree.expanded' | i18n }}</span>
+              <span class="font-mono text-lg font-bold" data-testid="menu-expanded-count">{{ expandedCount() }}</span>
+            </div>
+            <button
+              class="btn btn-sm btn-ghost btn-square"
+              [title]="(isAllExpanded() ? 'common.collapseAll' : 'common.expandAll') | i18n"
+              (click)="toggleExpandAll()"
+              data-testid="menu-toggle-all"
+            >
+              <svg [lucideIcon]="isAllExpanded() ? ChevronsUp : ChevronsDown" [size]="20" />
+            </button>
+          </div>
+
+          <button
+            class="btn btn-sm btn-error btn-outline"
+            [disabled]="delete_all.isPending()"
+            (click)="delete_all.execute()"
+            data-testid="menu-delete-all"
+          >
+            @if (delete_all.isPending()) {
+              <span class="loading loading-spinner loading-xs"></span>
+            } @else {
+              <svg [lucideIcon]="Trash2" [size]="16" />
+            }
+            {{ 'common.deleteAll' | i18n }}
+          </button>
+        </div>
+
+        <!-- 添加菜单 (根/子) -->
+        <div class="flex flex-wrap gap-2">
+          <div class="join flex-1">
+            @if (parentId) {
+              <div
+                class="join-item bg-base-200 border-base-300 flex items-center border border-r-0 px-3 text-sm"
+                data-testid="menu-selected-parent"
+              >
+                <span class="mr-1 opacity-70">{{ 'page.tree.parent' | i18n }}</span>
+                <span class="max-w-[8rem] truncate font-medium">{{ getSelectedParentTitle() }}</span>
+                <button
+                  class="btn btn-ghost btn-xs btn-circle ml-1 h-5 min-h-0 w-5"
+                  [attr.title]="'common.selectParent' | i18n"
+                  (click)="cancelSelectParent()"
+                  type="button"
+                >
+                  <svg [lucideIcon]="X" [size]="14" />
+                </button>
+              </div>
+            }
+            <input
+              class="input input-bordered input-sm join-item min-w-0 flex-1"
+              id="menu-title-input"
+              [(ngModel)]="$new_menu_title"
+              [placeholder]="(parentId ? 'page.tree.childTitlePlaceholder' : 'page.tree.rootTitlePlaceholder') | i18n"
+              (keyup.enter)="onFormSubmit($event)"
+              autocomplete="off"
+              data-testid="menu-title-input"
+              type="text"
+            />
+          </div>
+          <button
+            class="btn btn-primary btn-sm"
+            [attr.data-testid]="parentId ? 'menu-submit-child' : 'menu-add-root'"
+            (click)="onFormSubmit($event)"
+            type="button"
+          >
+            <svg [lucideIcon]="Plus" [size]="16" />
+            {{ parentId ? ('page.tree.addChild' | i18n) : ('page.tree.addRoot' | i18n) }}
+          </button>
+        </div>
+
+        <!-- 搜索框 -->
+        <div class="flex flex-wrap gap-2">
+          <div class="relative flex-1">
+            <svg
+              class="text-base-content/40 absolute top-1/2 left-3 -translate-y-1/2"
+              [lucideIcon]="Search"
+              [size]="16"
+            />
+            <input
+              class="input input-bordered input-sm w-full pl-10"
+              [(ngModel)]="$search_keyword"
+              [placeholder]="'page.tree.searchPlaceholder' | i18n"
+              data-testid="menu-search-input"
+              type="text"
+            />
+          </div>
+          @if (keyword) {
+            <button class="btn btn-ghost btn-sm" (click)="clearSearch()" data-testid="menu-clear-search" type="button">
+              <svg [lucideIcon]="X" [size]="16" />
+              {{ 'common.clear' | i18n }}
+            </button>
+          }
+        </div>
+      </div>
+    </div>
+
+    <!-- 主内容区 -->
+    <div class="p-6">
+      <div class="mx-auto max-w-4xl space-y-6">
+        <!-- {{ 'page.tree.searchScope' | i18n }}警告 -->
+        @if (store.searchWarning(); as warning) {
+          <div class="alert alert-info">
+            <svg [lucideIcon]="TriangleAlert" [size]="20" />
+            <div class="flex-1">
+              <div class="font-semibold">{{ 'page.tree.searchScope' | i18n }}</div>
+              <div class="text-sm">
+                {{ warning.messageKey | i18n }}
+                <span class="ml-2 opacity-70">
+                  {{ 'page.tree.loadedCount' | i18n: { count: warning.loadedCount } }}
+                </span>
+              </div>
+            </div>
+          </div>
+        }
+
+        <!-- 写入失败提示（新建 / 重命名 / 批量添加 / 删除） -->
+        <app-tree-write-error [message]="writeError()" (closed)="clearWriteError()" />
+
+        <!-- {{ 'page.tree.pathConflict' | i18n }} -->
+        @if (pathConflictWarning()) {
+          <div class="alert alert-warning">
+            <svg [lucideIcon]="TriangleAlert" [size]="20" />
+            <div class="flex-1">
+              <div class="font-semibold">{{ 'page.tree.pathConflict' | i18n }}</div>
+              <div class="text-sm">
+                {{ 'page.tree.duplicateMenuConflict' | i18n }}
+                <strong>{{ pathConflictWarning()?.conflictPath }}</strong>
+              </div>
+            </div>
+            <button class="btn btn-ghost btn-sm btn-circle" (click)="clearPathWarning()">
+              <svg [lucideIcon]="X" [size]="16" />
+            </button>
+          </div>
+        }
+
+        <!-- 树形列表（虚拟滚动） -->
+        <div class="card bg-base-100 shadow-sm">
+          <div class="card-body p-0">
+            @if (treeNodes().length === 0) {
+              <div class="empty-state text-base-content/60 py-8 text-center">
+                <p class="mb-2 text-lg">{{ 'page.tree.emptyMenu' | i18n }}</p>
+                <p class="text-sm">{{ 'page.tree.createMenuHint' | i18n }}</p>
+              </div>
+            } @else {
+              <!-- 虚拟滚动容器 -->
+              <cdk-virtual-scroll-viewport class="virtual-scroll-viewport" #virtualScrollViewport [itemSize]="44">
+                <ul class="tree-list">
+                  <li
+                    class="tree-node"
+                    *cdkVirtualFor="let node of treeNodes(); trackBy: trackByMenuId"
+                    [attr.data-drop-mode]="state.targetItemId === node.menu.id ? state.dropMode : ''"
+                    [attr.data-drop-valid]="state.targetItemId === node.menu.id ? state.isValidTarget : ''"
+                    [attr.data-level]="node.level"
+                    [attr.data-menu-id]="node.menu.id"
+                    [attr.data-parent-id]="node.menu.parentId ?? ''"
+                    [class.dragging]="state.draggedItemId === node.menu.id"
+                    [class.drop-after]="
+                      state.targetItemId === node.menu.id && state.dropMode === 'after' && state.isValidTarget
+                    "
+                    [class.drop-before]="
+                      state.targetItemId === node.menu.id && state.dropMode === 'before' && state.isValidTarget
+                    "
+                    [class.drop-highlighted]="highlightedMenuIds().has(node.menu.id)"
+                    [class.drop-into]="
+                      state.targetItemId === node.menu.id && state.dropMode === 'into' && state.isValidTarget
+                    "
+                    [class.drop-invalid]="state.targetItemId === node.menu.id && !state.isValidTarget"
+                    [style.padding-left.px]="node.level * 24"
+                    data-testid="menu-row"
+                  >
+                    <div class="tree-node-content hover:bg-base-200 group flex items-center gap-2 rounded px-2 py-2">
+                      <!-- 拖拽手柄 -->
+                      <button
+                        class="btn btn-ghost btn-xs btn-square drag-handle touch-none opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"
+                        [attr.title]="'common.dragSort' | i18n"
+                        (click)="$event.stopPropagation()"
+                        (pointercancel)="onPointerUp($event)"
+                        (pointerdown)="startPointerDrag($event, node.menu)"
+                        (pointermove)="onPointerMove($event)"
+                        (pointerup)="onPointerUp($event)"
+                        data-testid="menu-drag-handle"
+                        type="button"
+                      >
+                        <svg [lucideIcon]="GripVertical" [size]="14" />
+                      </button>
+
+                      <!-- 展开/折叠按钮 -->
+                      <button
+                        class="btn btn-ghost btn-xs btn-square"
+                        [class.invisible]="!node.hasChildren"
+                        [disabled]="isNodeLoading(node.menu.id)"
+                        (click)="toggleExpand(node.menu)"
+                        data-testid="menu-node-toggle"
+                      >
+                        @if (isNodeLoading(node.menu.id)) {
+                          <span class="loading loading-spinner loading-xs"></span>
+                        } @else if (node.isExpanded) {
+                          <svg [lucideIcon]="ChevronDown" [size]="16" />
+                        } @else {
+                          <svg [lucideIcon]="ChevronRight" [size]="16" />
+                        }
+                      </button>
+
+                      <!-- 菜单标题（编辑模式） -->
+                      @if (editingMenuId() === node.menu.id) {
+                        <div class="flex flex-1 gap-2">
+                          <input
+                            class="input input-bordered input-sm flex-1"
+                            [(ngModel)]="$edit_menu_title"
+                            (keydown.escape)="cancelEdit()"
+                            (keyup.enter)="saveEdit($event)"
+                            data-testid="menu-edit-input"
+                            type="text"
+                          />
+                          <button class="btn btn-primary btn-sm" (click)="saveEdit($event)" type="button">
+                            {{ 'common.confirm' | i18n }}
+                          </button>
+                          <button class="btn btn-ghost btn-sm" (click)="cancelEdit()" type="button">
+                            {{ 'common.cancel' | i18n }}
+                          </button>
+                        </div>
+                      } @else {
+                        <!-- 菜单标题（显示模式） -->
+                        <span
+                          class="flex-1 text-sm"
+                          [class.bg-yellow-200]="isMenuMatched(node.menu.id)"
+                          [class.font-semibold]="isMenuMatched(node.menu.id)"
+                        >
+                          {{ node.menu.title }}
+                        </span>
+
+                        <!-- 错误状态 -->
+                        @if (getNodeError(node.menu.id); as error) {
+                          <button
+                            class="btn btn-error btn-xs"
+                            [attr.title]="'common.retryLoad' | i18n"
+                            (click)="retryLoadChildren(node.menu.id)"
+                          >
+                            <svg [lucideIcon]="TriangleAlert" [size]="14" />
+                            {{ 'common.retry' | i18n }}
+                          </button>
+                        }
+
+                        <!-- 操作按钮 -->
+                        <div
+                          class="actions flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100"
+                        >
+                          <!-- 添加子菜单 -->
+                          <button
+                            class="btn btn-ghost btn-xs"
+                            [attr.title]="'common.addChild' | i18n"
+                            (click)="selectParent(node.menu.id)"
+                            data-testid="menu-add-child"
+                          >
+                            <svg [lucideIcon]="Plus" [size]="14" />
+                          </button>
+
+                          <!-- 编辑 -->
+                          <button
+                            class="btn btn-ghost btn-xs"
+                            [attr.title]="'common.edit' | i18n"
+                            (click)="startEdit($event, node.menu)"
+                            data-testid="menu-edit"
+                          >
+                            <svg [lucideIcon]="Pen" [size]="14" />
+                          </button>
+
+                          <!-- 删除 -->
+                          <button
+                            class="btn btn-ghost btn-xs text-error"
+                            [attr.title]="'common.delete' | i18n"
+                            (click)="deleteMenu($event, node.menu)"
+                            data-testid="menu-delete"
+                          >
+                            <svg [lucideIcon]="Trash2" [size]="14" />
+                          </button>
+                        </div>
+                      }
+                    </div>
+                  </li>
+                </ul>
+              </cdk-virtual-scroll-viewport>
+            }
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- 删除{{ 'common.confirm' | i18n }}对话框 -->
+@if (menuToDelete(); as menu) {
+  <dialog class="modal modal-open" role="dialog">
+    <div class="modal-box">
+      <h3 class="text-lg font-bold">{{ 'page.tree.confirmDelete' | i18n }}</h3>
+
+      <div class="py-4">
+        <p class="mb-3">
+          {{ 'page.tree.deleteConfirmPrefix' | i18n }}
+          <span class="text-primary font-semibold">"{{ menu.title }}"</span>
+          {{ 'page.tree.deleteConfirmSuffix' | i18n }}
+        </p>
+
+        @let impact = deleteImpact();
+        @if (impact.childrenCount > 0) {
+          <div class="alert alert-warning">
+            <svg [lucideIcon]="TriangleAlert" [size]="20" />
+            <div class="flex flex-col gap-1 text-sm">
+              <p class="font-medium">{{ 'page.tree.cascadeDelete' | i18n }}</p>
+              <ul class="ml-4 list-disc">
+                <li>{{ 'page.tree.directChildrenCount' | i18n: { count: impact.childrenCount } }}</li>
+                @if (impact.descendantsCount > impact.childrenCount) {
+                  <li>{{ 'page.tree.descendantsCount' | i18n: { count: impact.descendantsCount } }}</li>
+                }
+              </ul>
+            </div>
+          </div>
+        }
+      </div>
+
+      <div class="modal-action flex-col gap-2 sm:flex-row">
+        <button class="btn btn-ghost" (click)="cancelDelete()" type="button">{{ 'common.cancel' | i18n }}</button>
+
+        @if (impact.childrenCount > 0) {
+          <button class="btn btn-warning" (click)="executePromoteChildrenDelete()" type="button">
+            <svg [lucideIcon]="Trash2" [size]="16" />
+            {{ 'page.tree.promoteDelete' | i18n }}
+          </button>
+          <button class="btn btn-error" (click)="executeCascadeDelete()" type="button">
+            <svg [lucideIcon]="Trash2" [size]="16" />
+            {{ 'page.tree.cascadeDeleteAll' | i18n }}
+          </button>
+        } @else {
+          <button class="btn btn-error" (click)="executeCascadeDelete()" type="button">
+            <svg [lucideIcon]="Trash2" [size]="16" />
+            {{ 'page.tree.confirmDelete' | i18n }}
+          </button>
+        }
+      </div>
+    </div>
+    <form class="modal-backdrop" (click)="cancelDelete()" (keydown.escape)="cancelDelete()" method="dialog">
+      <button [attr.aria-label]="'common.close' | i18n" type="button">{{ 'common.close' | i18n }}</button>
+    </form>
+  </dialog>
+}

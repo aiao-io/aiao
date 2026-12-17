@@ -1,0 +1,19 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "rx-plugin-p2p",
+  "projectType": "library",
+  "sourceRoot": "packages/rx-plugin-p2p/src",
+  "tags": ["js-lib"],
+  "targets": {
+    "typecheck": { "dependsOn": ["build", "^typecheck"] },
+    "build": {
+      "options": { "command": "vite build && node ../../scripts/audit/package-api-docs.mjs . --members" }
+    },
+    "test": { "options": { "cwd": "packages/rx-plugin-p2p", "command": "vitest run" } },
+    "coverage": {
+      "executor": "nx:run-commands",
+      "outputs": ["{workspaceRoot}/coverage/packages/rx-plugin-p2p"],
+      "options": { "cwd": "packages/rx-plugin-p2p", "command": "vitest run --coverage" }
+    }
+  }
+}

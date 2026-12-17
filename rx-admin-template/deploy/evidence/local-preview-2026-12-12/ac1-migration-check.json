@@ -1,0 +1,275 @@
+{
+  "at": "2026-12-12T03:29:31.617Z",
+  "catalog": {
+    "productTables": 25,
+    "productViews": 15,
+    "policies": 31,
+    "grants": 213,
+    "columnGrants": 550,
+    "functions": 27,
+    "triggers": 15,
+    "unguardedProjections": [],
+    "publication": [],
+    "role": {
+      "rolname": "admin_collaboration",
+      "rolsuper": false,
+      "rolinherit": false,
+      "rolcreaterole": false,
+      "rolcreatedb": false,
+      "rolreplication": false,
+      "rolbypassrls": false
+    }
+  },
+  "checks": {
+    "secondRunSucceeded": true,
+    "fullDumpIdentical": true,
+    "productDumpIdentical": true,
+    "catalogIdentical": true,
+    "dataUnchanged": true,
+    "rlsOnEveryProductTable": true,
+    "noProductTableInRealtimePublication": true,
+    "realtimeMessagePolicies": true,
+    "readOnlyGuardOnEveryProjection": true,
+    "serviceRoleIsRestricted": true
+  },
+  "data": {
+    "admin_private.audit_archive": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.candidates": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.comments": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.commit_changes": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.commits": {
+      "rows": 1,
+      "md5": "7ff59daa747fcafe5e0c8e494e51b60a"
+    },
+    "admin_private.invitations": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.memberships": {
+      "rows": 1,
+      "md5": "29bbca04cc89472b903f71c7ac0dad5a"
+    },
+    "admin_private.notifications": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.operations": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.policies": {
+      "rows": 1,
+      "md5": "8b7662dacaf626b2c49ff7383e63b483"
+    },
+    "admin_private.prs": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.record_keys": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.refs": {
+      "rows": 1,
+      "md5": "9a4977a86e8a346b2f70b795ec592cd7"
+    },
+    "admin_private.reviews": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.schemas": {
+      "rows": 1,
+      "md5": "44f5f77ad66ac0a191a35c2122c6f819"
+    },
+    "admin_private.task_comparisons": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.task_states": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.tasks": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.threads": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.workspaces": {
+      "rows": 1,
+      "md5": "914ae8017ca44ea034404935bad582b4"
+    },
+    "public.admin_audit": {
+      "rows": 1,
+      "md5": "85db07e8e4e8faab3ff12eff773df112"
+    },
+    "public.admin_changes": {
+      "rows": 0,
+      "md5": ""
+    },
+    "public.admin_shared": {
+      "rows": 1,
+      "md5": "77fa7120e8778a8fa67047223ef52f65"
+    },
+    "public.admin_workspace_versions": {
+      "rows": 1,
+      "md5": "62608564270ba3d0ce234a2069ce6010"
+    },
+    "public.shared_records": {
+      "rows": 0,
+      "md5": ""
+    }
+  },
+  "directory": "acceptance/migration-check-20261212T032825",
+  "dumps": {
+    "full": {
+      "sha256": "671ac08295a8ba73eefc78cb81b9d67ce6dfaa11ab07f87fe94a937a8b18bf8c",
+      "bytes": 300344,
+      "lines": 8794
+    },
+    "product": {
+      "sha256": "47140182063a01cca98a79a59beba4e521076e5442caafb7ed474291485f5efd",
+      "bytes": 139982
+    }
+  },
+  "kind": "migration-check",
+  "migrations": [
+    {
+      "name": "202611160001_collaboration.sql",
+      "sha256": "494db8eb95e6c06f7beddca56c8399f26244b8c656904a97dc7ebaddc62fc122"
+    },
+    {
+      "name": "202611170001_commit_store.sql",
+      "sha256": "931c5265211b7af32015466cf5701bb63def6b5ace97ffdec0e06fc6fb71a35f"
+    },
+    {
+      "name": "202611170002_workspace_tables.sql",
+      "sha256": "dcb241a023cec27c8de640609128ca7297da9d37133d6e1bc576b29482e106af"
+    },
+    {
+      "name": "202611170003_schema_manifests.sql",
+      "sha256": "19c2a81c68bc4ae8224127e8a6a8160867f6222767db7edbfeea266a41850090"
+    },
+    {
+      "name": "202611170004_supabase_native.sql",
+      "sha256": "72615fd6a5923fb63738a845e90475f6bda18c2611f85a1e17cd6b308750ba2b"
+    },
+    {
+      "name": "202611180001_service_role.sql",
+      "sha256": "177dd6aae8ba1cca3e16e4e2a64c720406b0c03f2552f08d97fa161b3f256489"
+    },
+    {
+      "name": "202611180002_exchange_commits.sql",
+      "sha256": "135fc7d32f18934d6ca1f6c867fc5366a0e43f28f659a3793c57616affb4b988"
+    },
+    {
+      "name": "202611180003_audit_archive.sql",
+      "sha256": "7bc298086839f3aa56bfcef8b54654b37467cf79559d8ae1b93714b7086f815c"
+    },
+    {
+      "name": "202611290001_rxdb_caller_grants.sql",
+      "sha256": "6cd2e3eeb737a752faaa161d18fc544636e8bcbe0e85dca3bcce92d5746ed6c6"
+    },
+    {
+      "name": "202612010001_normalize_unique_keys.sql",
+      "sha256": "9b5202b0e191ead7376b957327ec8c684496edd80fd788ef806c36b6ce77900b"
+    },
+    {
+      "name": "202612020245_invitation_preview_decline.sql",
+      "sha256": "39e4669f5ddaf77bc66b0542b6e04a60e7a984250787ddbee379cbddb5143779"
+    },
+    {
+      "name": "202612020275_squash_merge.sql",
+      "sha256": "939429bbc42df090e9ab893bdb5aac8d8f178eabd02c56ab0daca257b67b4ce0"
+    },
+    {
+      "name": "202612030239_exchange_remaining.sql",
+      "sha256": "7b402410d3d764a38dd7a31af7e5bdfae0a4ba6a937d356fb2338803caa1e904"
+    },
+    {
+      "name": "202612030258_commit_change_counts.sql",
+      "sha256": "736b032e8ae4da58fd3b981c7629e7519de6fe2384fe477482d9446e55056b16"
+    },
+    {
+      "name": "202612040253_branch_overview.sql",
+      "sha256": "98889bfe6fd2b3be00793de4ac97c8d70091e7bb5109107e104096ac1ecd42c8"
+    },
+    {
+      "name": "202612040256_branch_succession.sql",
+      "sha256": "19c864f28deec2da8c7c5de9e2104a2a47bf22a3c24f4289fb1a161af69eb098"
+    },
+    {
+      "name": "202612050253_branch_states.sql",
+      "sha256": "5c16081e84f547d2e4b4c3715be8be6262e4facb03cd480ca7d1a3a9dcdbd7e8"
+    },
+    {
+      "name": "202612060254_branch_transfer.sql",
+      "sha256": "87f9bfc8f57b2ae26c7cec53ffd675d1d3e6e8135c0b33482f9ab583607c3dae"
+    },
+    {
+      "name": "202612060259_audit_log.sql",
+      "sha256": "bc81b4d6f0a81ee73b70877ba404547e2cb88ff6ef1a67c8e7dee55af0b25db2"
+    },
+    {
+      "name": "202612060263_auto_merge.sql",
+      "sha256": "54d0d6480384f183859a1a50f986536977f1028266b9902d5f3c39a64d98f0fa"
+    },
+    {
+      "name": "202612070248_quota.sql",
+      "sha256": "e180fe551e8caaf819f75049d74c5759831157b80984dd1bcf753449db9a1a58"
+    },
+    {
+      "name": "202612070249_mainline_seq.sql",
+      "sha256": "51f69f09f705eec2b3af4c19e15ab9b6142c9702e0acd422d5223d84de4facbc"
+    },
+    {
+      "name": "202612070257_succession_trace.sql",
+      "sha256": "5ad14f30fa82d68514c13b5630260c8aa586730b88ecf7ec2f35e170aaf5c8dd"
+    },
+    {
+      "name": "202612080265_review_inbox.sql",
+      "sha256": "00383365b4ec78db026301fbc7864b50b875842201c94ac4ef0a98a226152926"
+    },
+    {
+      "name": "202612090248_team_page_windows.sql",
+      "sha256": "19b7c3dac35036b685c8aa3daceadac83015618f6175587fd6917922902f689d"
+    },
+    {
+      "name": "202612090254_branch_changes_page.sql",
+      "sha256": "96d92aec167ee8be547becbe5be5019f01f5608b84dc3d9f85b0909817915d13"
+    },
+    {
+      "name": "202612090264_approval_retention.sql",
+      "sha256": "5932eaafb78c93a42a568cf550eee0932aa48276d3d019f25dd957d6ce145a21"
+    },
+    {
+      "name": "202612100254_commit_path_retired.sql",
+      "sha256": "ca54d7334d2d4a03b9efcf80b7768036ffc50897eb1950e1ca6320dbda6b67ac"
+    },
+    {
+      "name": "202612100259_audit_hot_read_policy.sql",
+      "sha256": "f19689a10b1da21a08cec7957a75722edf7e60bbe0d7b5c879ef81a393f3e201"
+    },
+    {
+      "name": "202612120279_read_only_projections.sql",
+      "sha256": "bc5f7d3f3f53474f520fcb95e9f89c6a3d6b5f6790320034e6ee1ca37f342604"
+    }
+  ],
+  "migrationsRoot": "../../supabase/migrations",
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据",
+  "secondRun": "ok"
+}

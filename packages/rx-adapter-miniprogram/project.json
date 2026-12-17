@@ -1,0 +1,21 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "rx-adapter-miniprogram",
+  "projectType": "library",
+  "sourceRoot": "packages/rx-adapter-miniprogram/src",
+  "tags": ["js-lib"],
+  "targets": {
+    "typecheck": {
+      "dependsOn": ["build", "^typecheck"]
+    },
+    "test": {
+      "// inputs": "unsupported-platform.spec.ts 用 `?raw` 当场解析可行性矩阵，核对平台登记表与拒绝表。那个文件不在 {projectRoot} 里，默认 inputs 看不见它。",
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/requirements/stories/adapter/miniprogram-platform-feasibility.md"
+      ]
+    },
+    "lint": {}
+  }
+}

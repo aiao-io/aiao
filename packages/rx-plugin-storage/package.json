@@ -1,0 +1,99 @@
+{
+  "name": "@aiao/rx-plugin-storage",
+  "version": "0.0.30",
+  "description": "File and quota storage plugin for AiaoRX.",
+  "homepage": "https://rx.aiao.io/docs/plugins",
+  "bugs": {
+    "url": "https://github.com/aiao-io/aiao/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "storage",
+    "opfs",
+    "files",
+    "local-first"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
+    "directory": "packages/rx-plugin-storage"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./desktop": {
+      "@aiao/source": "./src/desktop.ts",
+      "types": "./dist/desktop.d.ts",
+      "import": "./dist/desktop.js",
+      "default": "./dist/desktop.js"
+    },
+    "./devtools-desktop": {
+      "@aiao/source": "./src/devtools-desktop-filesystem.ts",
+      "types": "./dist/devtools-desktop-filesystem.d.ts",
+      "import": "./dist/devtools-desktop-filesystem.js",
+      "default": "./dist/devtools-desktop-filesystem.js"
+    },
+    "./devtools-desktop-snapshot": {
+      "@aiao/source": "./src/devtools-desktop-snapshot.ts",
+      "types": "./dist/devtools-desktop-snapshot.d.ts",
+      "import": "./dist/devtools-desktop-snapshot.js",
+      "default": "./dist/devtools-desktop-snapshot.js"
+    },
+    "./testing": {
+      "@aiao/source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@aiao/utils": "workspace:^",
+    "rxjs": "^7.8.2"
+  },
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^",
+    "@aiao/rx-adapter-sqlite-core": "workspace:^",
+    "@aiao/rx-devtools": "workspace:^",
+    "vitest": "4.1.11"
+  },
+  "peerDependenciesMeta": {
+    "@aiao/rx-adapter-sqlite-core": {
+      "optional": true
+    },
+    "@aiao/rx-devtools": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@aiao/rx-adapter-electron": "workspace:*",
+    "@aiao/rx-adapter-sqlite-core": "workspace:*",
+    "@aiao/rx-adapter-wa-sqlite": "workspace:*",
+    "@aiao/rx-devtools": "workspace:*",
+    "vitest": "4.1.11"
+  }
+}

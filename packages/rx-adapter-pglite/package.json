@@ -1,0 +1,94 @@
+{
+  "name": "@aiao/rx-adapter-pglite",
+  "version": "0.0.30",
+  "description": "PGlite adapter for running PostgreSQL locally in the browser.",
+  "homepage": "https://rx.aiao.io/docs/adapters/pglite",
+  "bugs": {
+    "url": "https://github.com/aiao-io/aiao/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "pglite",
+    "postgresql",
+    "local-first",
+    "wasm"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
+    "directory": "packages/rx-adapter-pglite"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "@aiao/source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
+    },
+    "./fts": {
+      "@aiao/source": "./src/fts/index.ts",
+      "types": "./dist/fts/index.d.ts",
+      "import": "./dist/fts/index.js",
+      "default": "./dist/fts/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "rx-adapter-pglite",
+    "targets": {
+      "test": {
+        "parallelism": false
+      }
+    },
+    "tags": [
+      "js-lib"
+    ]
+  },
+  "dependencies": {
+    "@aiao/rx-adapter-encrypted": "workspace:^",
+    "@aiao/utils": "workspace:^",
+    "@electric-sql/pglite": "^0.5.12",
+    "rxjs": "^7.8.2",
+    "type-fest": "^5.10.0"
+  },
+  "devDependencies": {
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@aiao/rx-plugin-querycache": "workspace:*",
+    "@aiao/rx-plugin-sync": "workspace:*",
+    "@aiao/rx-plugin-tree": "workspace:*",
+    "@aiao/rx-plugin-working-tree": "workspace:*",
+    "@aiao/rx-test": "workspace:*"
+  },
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^",
+    "@aiao/rx-plugin-tree": "workspace:^"
+  },
+  "peerDependenciesMeta": {
+    "@aiao/rx-plugin-tree": {
+      "optional": true
+    }
+  }
+}

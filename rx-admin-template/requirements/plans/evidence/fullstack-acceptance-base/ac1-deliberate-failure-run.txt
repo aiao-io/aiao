@@ -1,0 +1,23 @@
+✅ 一次性栈就绪：http://localhost:55006（rxdb-supabase-admin-e2e-85819）
+[WebServer] Collaboration browser fixtures ready (commands: node at http://127.0.0.1:8310)
+  ✘  1 [react] › e2e/shell/deliberate-failure.spec.ts:6:1 › 基座自检：故意失败的一条用例 (6.5s)
+  ✘  2 [angular] › e2e/shell/deliberate-failure.spec.ts:6:1 › 基座自检：故意失败的一条用例 (5.5s)
+  ✘  3 [vue] › e2e/shell/deliberate-failure.spec.ts:6:1 › 基座自检：故意失败的一条用例 (5.0s)
+    test-results/shell-deliberate-failure-基座自检：故意失败的一条用例-react/test-failed-1.png
+    Error Context: test-results/shell-deliberate-failure-基座自检：故意失败的一条用例-react/error-context.md
+    test-results/shell-deliberate-failure-基座自检：故意失败的一条用例-react/trace.zip
+        pnpm exec playwright show-trace test-results/shell-deliberate-failure-基座自检：故意失败的一条用例-react/trace.zip
+    test-results/shell-deliberate-failure-基座自检：故意失败的一条用例-angular/test-failed-1.png
+    Error Context: test-results/shell-deliberate-failure-基座自检：故意失败的一条用例-angular/error-context.md
+    test-results/shell-deliberate-failure-基座自检：故意失败的一条用例-angular/trace.zip
+        pnpm exec playwright show-trace test-results/shell-deliberate-failure-基座自检：故意失败的一条用例-angular/trace.zip
+    test-results/shell-deliberate-failure-基座自检：故意失败的一条用例-vue/test-failed-1.png
+    Error Context: test-results/shell-deliberate-failure-基座自检：故意失败的一条用例-vue/error-context.md
+    test-results/shell-deliberate-failure-基座自检：故意失败的一条用例-vue/trace.zip
+        pnpm exec playwright show-trace test-results/shell-deliberate-failure-基座自检：故意失败的一条用例-vue/trace.zip
+  3 failed
+🔎 核对：三端执行的用例文件、标题与结果一致（ADMIN-US-225 AC#7）
+✅ 三端全栈用例的文件、标题与结果一致
+🔎 核对：public 里 RxDB 的对象只有产品迁移的授权函数（ADMIN-US-224 AC#6）
+exit=1
+containers-after=0

@@ -1,0 +1,77 @@
+{
+  "name": "@aiao/rx-plugin-board",
+  "version": "0.0.30",
+  "description": "Board entities, kanban domain services and deterministic seeds for AiaoRX.",
+  "homepage": "https://rx.aiao.io/docs/plugins",
+  "bugs": {
+    "url": "https://github.com/aiao-io/aiao/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "board",
+    "kanban",
+    "typescript"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
+    "directory": "packages/rx-plugin-board"
+  },
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "@aiao/source": "./src/testing/index.ts",
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
+    },
+    "./board.css": "./board.css"
+  },
+  "files": [
+    "dist",
+    "src",
+    "board.css",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "rx-plugin-board",
+    "tags": [
+      "js-lib"
+    ]
+  },
+  "dependencies": {
+    "@aiao/rx-i18n": "workspace:^",
+    "@aiao/rx-plugin-search": "workspace:^",
+    "@aiao/utils": "workspace:^",
+    "rxjs": "^7.8.2"
+  },
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^"
+  },
+  "devDependencies": {
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-adapter-pglite": "workspace:*",
+    "@aiao/rx-adapter-sqlite-wasm": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*"
+  }
+}

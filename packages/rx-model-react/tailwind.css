@@ -1,0 +1,16 @@
+/**
+ * Tailwind source 注册入口（非编译产物）
+ *
+ * 消费方在自己的 Tailwind 入口中引入本文件，即可让 Tailwind 扫描本库模板、
+ * 按需生成用到的工具类：
+ *
+ *   @import '@aiao/rx-model-react/tailwind.css';
+ *
+ * 本库不输出 preflight / theme / daisyUI 主题，全部由消费方决定。
+ */
+
+/* 发布产物：模板已被 vite 编译进 dist 的字符串字面量 */
+@source './dist/**/*.js';
+
+/* 本地开发：node_modules 软链指向源码目录 */
+@source './src/**/*.{ts,tsx}';

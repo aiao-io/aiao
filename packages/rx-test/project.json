@@ -1,0 +1,44 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "rx-test",
+  "tags": ["js-lib"],
+  "targets": {
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["build", "^typecheck"],
+      "syncGenerators": [],
+      "cache": true,
+      "outputs": [
+        "{projectRoot}/out-tsc/lib",
+        "{projectRoot}/out-tsc/shop",
+        "{projectRoot}/out-tsc/tsconfig.lib.tsbuildinfo",
+        "{projectRoot}/out-tsc/tsconfig.shop.tsbuildinfo"
+      ],
+      "options": {
+        "cwd": "packages/rx-test",
+        "command": "tsc --build tsconfig.lib.json && tsc --project tsconfig.check.json"
+      }
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "syncGenerators": [],
+      "outputs": ["{projectRoot}/dist"],
+      "options": {
+        "cwd": "packages/rx-test",
+        "command": "vite build && node scripts/verify-public-contract.mjs && tsc --build tsconfig.publish.json"
+      }
+    },
+    "test": {
+      "outputs": ["{workspaceRoot}/coverage/packages/rx-test"]
+    },
+    "coverage-acceptance": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "outputs": ["{workspaceRoot}/coverage/packages/rx-test"],
+      "options": {
+        "cwd": "packages/rx-test",
+        "command": "node scripts/run-coverage-acceptance.mjs"
+      }
+    }
+  }
+}

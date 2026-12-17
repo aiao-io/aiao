@@ -1,0 +1,232 @@
+codecov:
+  max_report_age: off
+
+# 全局忽略：只有 packages/**（可发布库）参与覆盖率统计。
+#
+# CI 上报的产物是 `coverage/**/lcov.info` 全量合并的结果，里面还含 apps/（演示应用）、
+# modules/（内部共享模块）、benchmarks/ 等非发布物。它们进统计会稀释总覆盖率与徽章，
+# 也会让「只改了个 demo 页面」被要求补到 80% 补丁覆盖率。这里在 Codecov 侧直接剔除，
+# 剔除后的文件不进任何报表 —— total / badge / project / patch / components 同一口径。
+ignore:
+  - 'apps/**'
+  - 'benchmarks/**'
+  - 'docker/**'
+  - 'examples/**'
+  - 'modules/**'
+  - 'scripts/**'
+  - 'tools/**'
+  - 'website/**'
+  # 测试相关文件（各包 vitest 配置之外的兜底守卫）
+  - '**/__tests__/**'
+  - '**/*.spec.*'
+  - '**/*.test.*'
+  # 共享测试套件（describe/it 工厂，供其它包 import 执行）。它们是包的公开导出，
+  # 不能搬进 __tests__/（package.json files 与 tsconfig.lib 都排除该目录），只能在这里挡。
+  - '**/*.suite.*'
+
+coverage:
+  precision: 2 # 覆盖率精度（小数点后位数）
+  round: down # 向下取整
+  range: 70..100 # 覆盖率颜色范围
+
+  status:
+    # 项目整体覆盖率
+    project:
+      default:
+        target: 75% # 项目目标覆盖率
+        threshold: 5% # 允许下降的阈值
+        base: auto # 与哪个分支比较 (auto/parent/pr)
+        if_ci_failed: error # CI 失败时的行为
+        only_pulls: false # 也对非 PR 提交进行检查
+        paths:
+          - 'packages/**'
+
+    # 补丁（新增代码）覆盖率
+    patch:
+      default:
+        target: 80% # 新代码的目标覆盖率（要求更高）
+        threshold: 50% # 允许下降的阈值
+        base: auto
+        if_ci_failed: error
+        only_pulls: false
+        # 与 project 同口径。顶部 ignore 已经把 packages/ 以外的文件全部剔除，
+        # 这里再限定一次是防配置漂移：新增顶层目录忘了加 ignore 时，
+        # 状态检查的口径不会跟着变。
+        paths:
+          - 'packages/**'
+
+comment:
+  layout: 'condensed_header, diff, flags, components'
+  behavior: default # 评论行为：default, once, new, or off
+  require_changes: false # 只有覆盖率变化时才评论
+  require_base: false # 需要基础分支覆盖率数据
+  require_head: true # 需要当前分支覆盖率数据
+  require_bundle_changes: true # 只有 bundle 大小变化时才评论
+  bundle_change_threshold: '1Kb' # bundle 变化阈值
+
+# Bundle Analysis 配置
+bundle_analysis:
+  warning_threshold: '5%' # 超过 5% 的增长会显示警告
+  status: 'informational' # 信息性状态（不会阻塞 PR）
+
+component_management:
+  individual_components:
+    - component_id: code-editor
+      name: '@aiao/code-editor'
+      paths:
+        - packages/code-editor
+
+    - component_id: code-editor-angular
+      name: '@aiao/code-editor-angular'
+      paths:
+        - packages/code-editor-angular
+
+    - component_id: code-editor-react
+      name: '@aiao/code-editor-react'
+      paths:
+        - packages/code-editor-react
+
+    - component_id: code-editor-vue
+      name: '@aiao/code-editor-vue'
+      paths:
+        - packages/code-editor-vue
+
+    - component_id: rx
+      name: '@aiao/rx'
+      paths:
+        - packages/rx
+
+    - component_id: rx-adapter-encrypted
+      name: '@aiao/rx-adapter-encrypted'
+      paths:
+        - packages/rx-adapter-encrypted
+
+    - component_id: rx-adapter-miniprogram
+      name: '@aiao/rx-adapter-miniprogram'
+      paths:
+        - packages/rx-adapter-miniprogram
+
+    - component_id: rx-adapter-pglite
+      name: '@aiao/rx-adapter-pglite'
+      paths:
+        - packages/rx-adapter-pglite
+
+    - component_id: rx-adapter-sqlite
+      name: '@aiao/rx-adapter-sqlite'
+      paths:
+        - packages/rx-adapter-sqlite
+
+    - component_id: rx-adapter-sqlite-core
+      name: '@aiao/rx-adapter-sqlite-core'
+      paths:
+        - packages/rx-adapter-sqlite-core
+
+    - component_id: rx-adapter-sqlite-wasm
+      name: '@aiao/rx-adapter-sqlite-wasm'
+      paths:
+        - packages/rx-adapter-sqlite-wasm
+
+    - component_id: rx-adapter-sqliteai
+      name: '@aiao/rx-adapter-sqliteai'
+      paths:
+        - packages/rx-adapter-sqliteai
+
+    - component_id: rx-adapter-supabase
+      name: '@aiao/rx-adapter-supabase'
+      paths:
+        - packages/rx-adapter-supabase
+
+    - component_id: rx-adapter-wa-sqlite
+      name: '@aiao/rx-adapter-wa-sqlite'
+      paths:
+        - packages/rx-adapter-wa-sqlite
+
+    - component_id: rx-angular
+      name: '@aiao/rx-angular'
+      paths:
+        - packages/rx-angular
+
+    - component_id: rx-client-generator
+      name: '@aiao/rx-client-generator'
+      paths:
+        - packages/rx-client-generator
+
+    - component_id: rx-devtools
+      name: '@aiao/rx-devtools'
+      paths:
+        - packages/rx-devtools
+
+    - component_id: rx-plugin-graph
+      name: '@aiao/rx-plugin-graph'
+      paths:
+        - packages/rx-plugin-graph
+
+    - component_id: rx-plugin-replay
+      name: '@aiao/rx-plugin-replay'
+      paths:
+        - packages/rx-plugin-replay
+
+    - component_id: rx-plugin-replay-angular
+      name: '@aiao/rx-plugin-replay-angular'
+      paths:
+        - packages/rx-plugin-replay-angular
+
+    - component_id: rx-plugin-replay-react
+      name: '@aiao/rx-plugin-replay-react'
+      paths:
+        - packages/rx-plugin-replay-react
+
+    - component_id: rx-plugin-replay-vue
+      name: '@aiao/rx-plugin-replay-vue'
+      paths:
+        - packages/rx-plugin-replay-vue
+
+    - component_id: rx-plugin-search
+      name: '@aiao/rx-plugin-search'
+      paths:
+        - packages/rx-plugin-search
+
+    - component_id: rx-plugin-search-angular
+      name: '@aiao/rx-plugin-search-angular'
+      paths:
+        - packages/rx-plugin-search-angular
+
+    - component_id: rx-plugin-search-react
+      name: '@aiao/rx-plugin-search-react'
+      paths:
+        - packages/rx-plugin-search-react
+
+    - component_id: rx-plugin-search-vue
+      name: '@aiao/rx-plugin-search-vue'
+      paths:
+        - packages/rx-plugin-search-vue
+
+    - component_id: rx-plugin-storage
+      name: '@aiao/rx-plugin-storage'
+      paths:
+        - packages/rx-plugin-storage
+
+    - component_id: rx-plugin-workspace
+      name: '@aiao/rx-plugin-workspace'
+      paths:
+        - packages/rx-plugin-workspace
+
+    - component_id: rx-react
+      name: '@aiao/rx-react'
+      paths:
+        - packages/rx-react
+
+    - component_id: rx-test
+      name: '@aiao/rx-test'
+      paths:
+        - packages/rx-test
+
+    - component_id: rx-vue
+      name: '@aiao/rx-vue'
+      paths:
+        - packages/rx-vue
+
+    - component_id: utils
+      name: '@aiao/utils'
+      paths:
+        - packages/utils

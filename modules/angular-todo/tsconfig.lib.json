@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "outDir": "../../dist/out-tsc/angular-todo/lib",
+    "declaration": true,
+    "declarationMap": true,
+    "emitDeclarationOnly": false,
+    "types": [],
+    "rootDir": "."
+  },
+  "exclude": ["**/*.spec.ts", "**/*.test.ts"],
+  "extends": "./tsconfig.json",
+  "include": ["**/*.ts"],
+  "references": [
+    {
+      "path": "../angular/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/utils/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-test/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-history/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-angular/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx/tsconfig.lib.json"
+    }
+  ]
+}

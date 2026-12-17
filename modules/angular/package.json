@@ -1,0 +1,15 @@
+{
+  "name": "@modules/angular",
+  "version": "0.0.1",
+  "peerDependencies": {
+    "@angular/common": "^22.0.0",
+    "@angular/core": "^22.0.0",
+    "@aiao/rx": ">=0.0.9",
+    "@modules/orbit": "workspace:*",
+    "@angular/cdk": ">=21.0.5",
+    "@lucide/angular": "^1.91.0",
+    "@angular/service-worker": ">=21.0.6",
+    "rxjs": "^7.8.2"
+  },
+  "sideEffects": false
+}

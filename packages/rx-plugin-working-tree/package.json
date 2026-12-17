@@ -1,0 +1,82 @@
+{
+  "name": "@aiao/rx-plugin-working-tree",
+  "version": "0.0.30",
+  "description": "Local working tree and commit history for AiaoRX: capture uncommitted edits, review diffs, and commit them onto a branch.",
+  "homepage": "https://rx.aiao.io/docs/getting-started",
+  "bugs": {
+    "url": "https://github.com/aiao-io/aiao/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "local-first",
+    "working-tree",
+    "commit",
+    "version-control"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
+    "directory": "packages/rx-plugin-working-tree"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "@aiao/source": "./src/working-tree/testing/index.ts",
+      "types": "./dist/working-tree/testing/index.d.ts",
+      "import": "./dist/working-tree/testing/index.js",
+      "default": "./dist/working-tree/testing/index.js"
+    },
+    "./exchange": {
+      "@aiao/source": "./src/exchange.ts",
+      "types": "./dist/exchange.d.ts",
+      "import": "./dist/exchange.js",
+      "default": "./dist/exchange.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "rx-plugin-working-tree",
+    "tags": [
+      "js-lib"
+    ]
+  },
+  "dependencies": {
+    "@aiao/rx-plugin-history": "workspace:^",
+    "@aiao/utils": "workspace:^",
+    "rxjs": "^7.8.2"
+  },
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^",
+    "vitest": "4.1.11"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "vitest": "4.1.11"
+  }
+}

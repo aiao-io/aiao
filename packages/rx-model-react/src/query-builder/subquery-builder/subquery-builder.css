@@ -1,0 +1,24 @@
+/**
+ * 子查询构建器样式（Angular 侧 `::ng-deep` 嵌套组样式去边框的移植）。
+ */
+
+.rx-subquery-builder .rx-query-group {
+  border: 0;
+  padding: 0;
+}
+
+/* 子条件已被外层缩进挤占宽度：每条子规则保持单行（字段 / 操作符 / 值 / 删除），
+   选择器与输入框允许收缩并截断，而不是换行成多排。 */
+.rx-subquery-builder .rx-query-rule-row {
+  flex-wrap: nowrap;
+}
+
+.rx-subquery-builder .rx-query-rule-row > * {
+  min-width: 0;
+}
+
+.rx-subquery-builder .rx-query-rule-row [data-rx-query-picker],
+.rx-subquery-builder .rx-query-rule-row .input,
+.rx-subquery-builder .rx-query-rule-row .select {
+  min-width: 5rem !important;
+}

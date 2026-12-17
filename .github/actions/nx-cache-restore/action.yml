@@ -1,0 +1,50 @@
+name: Restore Nx cache
+description: 固定 Nx 缓存位置，并只读恢复 main 上一轮写入的 Nx 任务缓存。
+
+# Nx 24 的本地缓存由两部分组成，缺一不可：
+#   1. 产物目录（每个 task hash 一个子目录）
+#   2. workspace-data 里的 SQLite 索引（`cache_outputs` 表）。查缓存时只查这张表，
+#      表里没有的 hash 一律当 miss，哪怕产物目录里就躺着那份产物。
+#
+# 2026-12 之前这里只恢复 `.nx/cache`，跨 run 命中率实测为 0（main run 47043026314、
+# PR run 47469511524 的 test lane：首次出现的任务 108/108、115/115 全部 miss，
+# 日志里的 `[local cache]` 全是同一 job 里前一步刚建过的）。原因有两层：
+#   - Nx 24 默认把缓存放在 `~/.nx/<workspace-id>/cache`，`.nx/cache` 根本不是它读的目录；
+#   - 索引库按机器 ID 命名（`<machine-id>-v6.db`），在 workspace-data 里，
+#     每个 runner 的机器 ID 都不同，恢复了也对不上名字。
+#
+# 所以下面先把两者都钉死：NX_CACHE_DIRECTORY 让产物进 `.nx/cache`，NX_DB_NAME 让索引库
+# 固定叫 `ci-v<schema>.db`，再把这两样一起恢复。写进 $GITHUB_ENV，本 job 后续所有 nx 调用都生效。
+# 只缓存索引库这一个文件，不缓存整个 workspace-data（project graph 缓存跨 job 复用有陈旧风险）。
+#
+# 只读：全仓只有 ci-template.yml 的 build job 在 main 上回写（见那边的 Save Nx cache）。
+# PR 上不回写是 Actions cache 的作用域使然：分支上写的缓存只有该分支看得见，
+# 只有默认分支写的缓存对所有 PR 可见。PR 回写只会把配额塞满，把 main 那份挤出 LRU。
+#
+# key 用 github.sha：同一 commit 重跑时精确命中；跨 commit 由 restore-keys 回退到 main 最近一份。
+# Nx 的 hash 保证陈旧条目只会 miss，不会用错产物。
+# 前缀里的 v2 是为了不恢复修复前那份没有索引、Nx 也不读的旧缓存。
+# 改 path 或环境变量时，ci-template.yml 里 Save Nx cache 的 path / key 必须同步改。
+
+runs:
+  using: composite
+  steps:
+    - name: Pin Nx cache location
+      shell: bash
+      run: |
+        {
+          echo "NX_CACHE_DIRECTORY=.nx/cache"
+          echo "NX_DB_NAME=ci"
+          # main 每次回写都是「上一份 + 本轮新产物」，靠这个上限让 Nx 按最近访问时间淘汰
+          # （Nx 自己也会删 7 天没访问的条目）。全量 build 产物约 1.5GB，留出 typecheck 与一轮增量的余量。
+          echo "NX_MAX_CACHE_SIZE=3GB"
+        } >> "$GITHUB_ENV"
+
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          .nx/cache
+          .nx/workspace-data/ci-*.db
+        key: nx-cache-v2-${{ runner.os }}-${{ github.sha }}
+        restore-keys: |
+          nx-cache-v2-${{ runner.os }}-

@@ -1,0 +1,43 @@
+{
+  "name": "@aiao/rx-angular",
+  "version": "0.0.30",
+  "description": "Angular integration for AiaoRX reactive data.",
+  "homepage": "https://rx.aiao.io/docs/frameworks/angular",
+  "bugs": {
+    "url": "https://github.com/aiao-io/aiao/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "angular",
+    "rxjs",
+    "signals",
+    "local-first"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
+    "directory": "packages/rx-angular"
+  },
+  "type": "module",
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^",
+    "@aiao/rx-plugin-graph": "workspace:^",
+    "@aiao/utils": "workspace:^",
+    "@angular/core": "^22.3.3",
+    "@angular/platform-browser": "^22.3.3",
+    "ngxtension": "^7.0.1",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@aiao/rx-plugin-graph": "workspace:*",
+    "@aiao/rx-test": "workspace:*",
+    "@angular/compiler": "22.3.3",
+    "vitest": "4.1.11"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "sideEffects": false
+}

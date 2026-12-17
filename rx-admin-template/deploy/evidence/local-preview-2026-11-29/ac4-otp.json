@@ -1,0 +1,21 @@
+{
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据；验证码邮件经本地收件服务（inbucket）读取，不是真实邮箱",
+  "runs": [
+    {
+      "kind": "otp",
+      "release": "r20261129-062347-de83d51",
+      "functions": "r20261129-062347-de83d51",
+      "startedAt": "2026-11-29T06:29:49.019Z",
+      "finishedAt": "2026-11-29T06:31:31.877Z",
+      "args": ["--project", "otp-react", "--project", "otp-angular", "--project", "otp-vue"],
+      "otpExpirySeconds": 20,
+      "report": "acceptance/e2e-r20261129-062347-de83d51-20261129T062949.json",
+      "expected": 3,
+      "unexpected": 0,
+      "skipped": 0,
+      "flaky": 0,
+      "durationMs": 84009,
+      "failures": []
+    }
+  ]
+}

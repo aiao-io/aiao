@@ -1,0 +1,126 @@
+name: Start Supabase
+description: 拉起 docker/docker-compose.ci.yml 的本地 Supabase 栈，灌入初始化 SQL，等到 REST API 真正可用。
+
+inputs:
+  anon-key:
+    description: 'PostgREST 就绪探测用的 anon JWT'
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # 这里曾经有一步 `actions/cache` 缓存 /var/lib/docker，用来省掉镜像 pull 的时间。
+    # 它从来没生效过：/var/lib/docker 属 root，runner 用户打包时 post 步骤必然
+    # `EACCES: permission denied, scandir '/var/lib/docker'`，于是永远存不下来，
+    # 每一轮的 restore 也就永远 miss（run 31579171814 的两个 job 都是这样）。
+    # 就算权限通了也没用 —— 在 dockerd 运行中把文件塞回它的数据目录，daemon 不会
+    # 重新扫描，镜像照样不认。要缓存镜像只能 `docker save/load` tar 包。
+    # 与其留一步每轮报 warning 的空操作，不如删掉，让「pull 很慢」这件事显式可见。
+    - name: Start Supabase
+      shell: bash
+      working-directory: docker
+      env:
+        ANON_KEY: ${{ inputs.anon-key }}
+      run: |
+        set -euo pipefail
+
+        docker compose -f docker-compose.ci.yml pull
+        docker compose -f docker-compose.ci.yml up -d
+
+        echo "⏳ Waiting for PostgreSQL..."
+        timeout 60 bash -c 'until docker exec supabase-db pg_isready -U postgres -q; do sleep 1; done'
+
+        dump_and_fail() {
+          echo "❌ $1"
+          docker ps -a --format "table {{.Names}}\t{{.Status}}" | grep -E 'supabase|realtime' || true
+          for c in supabase-kong supabase-rest supabase-auth realtime-dev.supabase-realtime; do
+            echo "--- $c ---"
+            docker logs "$c" --tail 30 2>&1 || true
+          done
+          exit 1
+        }
+
+        # compose 的 depends_on 只保证容器起来了，不保证它跑完自己的库迁移。
+        # 这里复用 compose 里已声明的 healthcheck 结论：容器一旦退出立即失败，
+        # 而不是干等满 60s 再报一个没有信息量的超时。
+        wait_healthy() {
+          local container=$1 label=$2 state=''
+          for i in $(seq 1 60); do
+            # 容器不存在时 docker inspect 会先往 stdout 吐一个空行再以非零码退出，
+            # 用 `|| echo` 兜底会拼出带前导换行的值、把报错信息断成两行 —— 取末行 + 判空。
+            state=$(docker inspect -f '{{.State.Status}}/{{.State.Health.Status}}' "$container" 2>/dev/null | tail -n1)
+            [ -n "$state" ] || state='missing/missing'
+            case "$state" in
+              running/healthy) echo "✅ $label ready (${i}s)"; return 0 ;;
+              running/*) sleep 1 ;;
+              *) dump_and_fail "$label container is not running ($state)" ;;
+            esac
+          done
+          dump_and_fail "$label failed to become healthy after 60s ($state)"
+        }
+
+        # GoTrue 一被 db 的 healthcheck 放行就开始在同一个库里跑它那 69 个建表迁移
+        # （auth.users / auth.sessions / auth.refresh_tokens …），耗时几秒。初始化 SQL
+        # 和它并发时两边的 DDL 会互等锁 —— `e2e (supabase remote)` 就是这样间歇性挂在
+        # 01-rx-system-tables.sql 上报 `deadlock detected` 的。根因已在 SQL 侧修掉
+        # （不再用 DROP TRIGGER 全库加锁），这里再补一道顺序保证：GoTrue 的 /health
+        # 只有在迁移全部跑完之后才应答，等到它 healthy 就等于等到 auth.* 的 DDL 收工。
+        echo "⏳ Waiting for Auth migrations..."
+        wait_healthy supabase-auth Auth
+
+        # `-v ON_ERROR_STOP=1`：psql 非交互执行脚本时默认「报错继续、exit 0」，
+        # 不加这个开关，建表失败的库会带着绿色的 setup 进入测试。
+        #
+        # 这里没有 sql/00-realtime-schema.sql：它必须比 realtime 容器更早执行，
+        # 而本步骤跑在 `up -d` 之后，来不及。改由 docker-compose.ci.yml 把它挂进
+        # db 的 /docker-entrypoint-initdb.d/migrations/ 里，在 initdb 阶段建好。
+        echo "🔧 Initializing database..."
+        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < sql/01-rx-system-tables.sql
+        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < sql/02-rx-sync-functions.sql
+        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < sql/03-business-tables.sql
+        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < sql/04-rx-utils-functions.sql
+        # dev-rx-p2p 的设备登记与清单表（p2p schema）。PGRST_DB_SCHEMAS 含 p2p，schema 不存在时
+        # PostgREST 加载不了 schema 缓存（PGRST002），下面的 REST 就绪探测会一直等到超时。
+        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < ../apps/dev-rx-p2p/supabase/p2p-schema.sql
+        # dev-rx-supabase 的按身份同步演示（epic-015），依赖 03 的 catalog_items 夹具；与 init-db.sh 同一条初始化链
+        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < ../apps/dev-rx-supabase/supabase/catalog-demo.sql
+        # dev-rx-supabase 的关系数据演示（US-227）：客户、订单与订单项；与 init-db.sh 同一条初始化链
+        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < ../apps/dev-rx-supabase/supabase/orders-demo.sql
+        # 生产权限脚本要在 realtime.messages 上建通知频道的接收策略（US-225）。realtime.messages 与
+        # realtime.send 由 Realtime 服务启动后自己建，全新的栈上往往比这一步慢；等它就绪再加载，
+        # 超时就失败，不跳过——跳过会让策略静默缺失。与 init-db.sh 同一道等待。
+        echo "⏳ Waiting for Realtime schema..."
+        realtime_ready=""
+        for i in $(seq 1 120); do
+          if [ "$(docker exec supabase-db psql -U postgres -d postgres -tAc "SELECT pg_catalog.to_regclass('realtime.messages') IS NOT NULL AND pg_catalog.to_regprocedure('realtime.send(jsonb,text,text,boolean)') IS NOT NULL" 2>/dev/null)" = "t" ]; then
+            echo "✅ Realtime schema ready (${i}s)"
+            realtime_ready=1
+            break
+          fi
+          sleep 1
+        done
+        [ -n "$realtime_ready" ] || dump_and_fail "Realtime did not create realtime.messages / realtime.send within 120s"
+
+        # 与 init-db.sh 保持同一条初始化链：01～04 之后收紧日志协议的权限（零散收尾项第 13 条、US-225），
+        # 测试以 authenticated 测试用户运行，对日志表的直写/清理经 service_role（VITE_SUPABASE_SERVICE_ROLE_KEY）。
+        docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < sql/production/rx-change-grants.sql
+
+        # pg_isready 只说明数据库起来了，Kong/PostgREST 还要几秒才接得住请求。
+        echo "⏳ Waiting for REST API..."
+        rest_ready=""
+        for i in $(seq 1 60); do
+          if curl -sf -H "apikey: $ANON_KEY" http://localhost:54331/rest/v1/ >/dev/null 2>&1; then
+            echo "✅ REST ready (${i}s)"
+            rest_ready=1
+            break
+          fi
+          sleep 1
+        done
+        [ -n "$rest_ready" ] || dump_and_fail "REST API failed to start after 60s"
+
+        # realtime 不在 Kong 的就绪路径上，此前它整轮 CI 死着也没人发现：容器
+        # migrate 失败会直接退出，测试只会报一堆莫名其妙的订阅超时。
+        echo "⏳ Waiting for Realtime..."
+        wait_healthy realtime-dev.supabase-realtime Realtime
+
+        echo "✅ Supabase ready"

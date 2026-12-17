@@ -1,0 +1,528 @@
+name: Release Desktop
+
+# 桌面发布形态的门禁：US-207 AC#8 与 US-210 AC#1 / AC#9。
+#
+# 这里验的四件事，PR 门禁一件都验不到，而且**只有真的打包才验得到**：
+#
+#   1. Electron 打包产物在三个平台上都能起来、写库、重启后数据还在（US-207 AC#8）
+#   2. Tauri 打包产物同上（US-210 AC#1 + AC#9）
+#   3. `@aiao/rx-adapter-electron` 与 `@aiao/rx-adapter-tauri` 的发布 tarball
+#      可解析、可类型检查、可运行（US-207 的「三条发布性质」，E7 后两个包各跑一遍）
+#   4. 任一平台打包产物备份出的归档，能在其余两个平台的打包产物上恢复并启动
+#      （US-217 AC#20，见 backup-cross-os）
+#
+# 触发面（见 on:）：release published / workflow_dispatch / 改动桌面链路代码的 PR。
+# 为什么不并进 `pr.yml` / `main.yml`：三平台冷编译 Rust release + 解包 Electron
+# 发行包，墙钟以十分钟计 —— 这三条性质只在打包配置、`exports` 字段、入口切分或
+# 宿主协议变动时才可能退化，PR 侧就用 paths 过滤到桌面链路本身（两个桌面应用与
+# 各自 e2e、desktop adapter、DevTools 面板/protocol、storage plugin 与 workflow
+# 基建），无关 PR 一分墙钟都不交。仓库公开后 Actions 分钟免费，「省钱」不再是把
+# smoke 推迟到 release 的理由；PR 侧要省的是反馈延迟与 runner 队列，路径过滤省
+# 的就是这个。`ci-template.yml` 因此一个字都没改。
+#
+# ⚠️ 新增 job 必须同步加进 `desktop-gate` 的 `needs` 和断言列表，否则新门禁形同虚设。
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+  # PR 侧跑整套桌面 smoke：paths 限到「会改桌面打包行为」的代码 —— 两个桌面应用、
+  # 各自 e2e project、desktop adapter、DevTools 面板/protocol、storage plugin、
+  # adapter 发布审计脚本与 workflow 自身基建。改动落在别处的 PR 不触发。
+  # 保留 workflow 自触发路径的原因不变：这份文件第一次真实运行若发生在打 tag 之后，
+  # 发布当天才发现语法写错、runner 上缺个系统库，是最不该省的那点时间。
+  #
+  # ⚠️ 这份清单也是 ci-template.yml 里 DESKTOP_CHANGED（PR 门禁的桌面 job 路径过滤）
+  # 的同源清单：那边去掉 workflow 基建条目（本文件自身、configure-apt、xvfb、
+  # desktop-adapter-consumer.mjs）后逐条对应。改任何一边必须同步改另一边，
+  # 漂移会让「无桌面变更却跑桌面 smoke / 桌面变更却不跑」悄悄复发。
+  pull_request:
+    paths:
+      - '.github/workflows/release-desktop.yml'
+      - '.github/actions/configure-apt/**'
+      - '.github/actions/xvfb/**'
+      - 'apps/dev-rx-tauri/**'
+      - 'apps/dev-rx-tauri-e2e/**'
+      - 'apps/dev-rx-electron/**'
+      - 'apps/dev-rx-electron-e2e/**'
+      - 'apps/rx-devtools-extension/**'
+      - 'apps/rx-devtools-extension-e2e/**'
+      - 'packages/rx-adapter-tauri/**'
+      - 'packages/rx-adapter-electron/**'
+      - 'packages/rx-adapter-sqlite-core/**'
+      - 'packages/rx-adapter-encrypted/**'
+      - 'packages/rx-devtools/**'
+      - 'packages/rx-plugin-storage/**'
+      - 'modules/rx-devtools-panel/**'
+      - 'scripts/audit/desktop-adapter-consumer.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-desktop-${{ github.event.release.tag_name || github.ref }}
+  # PR 与 release 共用一条规则：同一 group 的新运行取消旧运行。
+  #  - PR：group 是 refs/pull/N/merge，新 push 取消本 PR 没跑完的旧矩阵 ——
+  #    三平台冷编译以十分钟计，连推压出的串行队列比取消更糟。
+  #  - release：group 是 tag 名，tag 不可变，一个 tag 只有一次发布 —— 取消规则
+  #    对发布事件实际上永远不生效，不必担心发布验证被取消。
+  #  - workflow_dispatch：同 ref 再触发即取代前一次，与手动重跑的直觉一致。
+  cancel-in-progress: true
+
+env:
+  CI: true
+  NX_DAEMON: false
+  NX_TUI: false
+  # Nx Cloud 因免费额度用尽而被硬关，详见 ci-template.yml 里的长注释。
+  # 不关的话 nx 会在握手处被直接掐掉（401，消息正文是 "exceeding the FREE plan"）。
+  NX_NO_CLOUD: true
+  NODE_OPTIONS: '--max-old-space-size=6144'
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # US-207 AC#8：electron-builder 的真实产物在三平台上跑通打包 smoke。
+  #
+  # `dev-rx-electron-e2e:e2e` 的 dependsOn 已指向 `electron-package-dir`，
+  # Nx 会自动先打包，这里不必也不该再手写一遍打包命令。
+  # ---------------------------------------------------------------------------
+  electron-smoke:
+    name: electron-smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # 冷跑要装全量依赖 + 建整棵依赖子树 + 下载并解包 Electron 发行包（约 100MB）。
+    timeout-minutes: 60
+    strategy:
+      # 三个平台各自独立：Windows 挂了不该掩盖 macOS 的结果，反之亦然。
+      # 发布前需要看到的是**完整的**平台矩阵，不是第一个红。
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+
+      # free-disk 删的是 runner 预装的 android / dotnet / CodeQL 等，只有 Linux 镜像有。
+      - uses: ./.github/actions/setup-workspace
+        with:
+          free-disk: ${{ runner.os == 'Linux' }}
+      - uses: ./.github/actions/nx-cache-restore
+
+      # Electron 没有 headless 模式，Linux 上必须有 X server。详见该 action 的注释。
+      - uses: ./.github/actions/xvfb
+        if: runner.os == 'Linux'
+
+      # Linux 上有两组用例必须走 Chromium 真沙箱，各自要一份配好的 `chrome-sandbox`：
+      #  - US-904 阶段 A 的 MV3 门禁与 `pglite-tx-experiment` 的探针直接 spawn
+      #    `require('electron')` 的二进制（不走 `_electron.launch()`，那会被强制加 --no-sandbox）；
+      #  - US-904 阶段 D / US-906 的 7 个 devtools 面板用例走 `_electron.launch()`，但经
+      #    `realSandbox()` 传了 `chromiumSandbox: true`，用的是**打包产物**里的那一份。
+      # 带 --no-sandbox 时扩展 devtools_page 的渲染进程初始化会失败，面板永不进 tab 条，
+      # 12 条用例全红在「DevTools 里始终没有出现扩展面板 tab」。
+      # 而 pnpm 解包置不了 setuid 位（只有 root 能置），落地是 0755，Chromium 见到
+      # 「文件在但没配好」不降级、直接 FATAL。详见 packaged-app.ts 里 assertSandboxUsable
+      # 的 @remarks。与 ci-template.yml 的 e2e job 里同源步骤一致；
+      # macOS / Windows 没有 SUID 沙箱概念，spec 里的自查在非 Linux 上直接放行。
+      #
+      # 打包显式跑在前面：产物本来是下面 `Run Electron packaging smoke` 里由 nx dependsOn
+      # 触发的，这一步跑的时候 release/ 还不存在。
+      #
+      # ⚠️ 这里曾写着「后面那条命令直接命中 Nx 缓存」——那句是错的。`electron-package-dir`
+      # 不是缓存目标（自身没有 `cache: true`，nx.json 的 targetDefaults 里也没有它的条目），
+      # Nx 每次都会重跑它。于是 smoke 那条命令会在 chmod **之后**重新解包 linux-unpacked/，
+      # 刚配好的 chrome-sandbox 被 runner 属主、0755 的新拷贝覆盖，面板用例全红在
+      # assertSandboxUsable，而上一步的 `ls -l` 还打印着 `-rwsr-xr-x root root`。
+      #
+      # 所以：先建完依赖 → 再配 SUID 助手 → 最后带 `--excludeTaskDependencies` 跑，
+      # 配置之后不允许再有任何一步重写产物。这两条命令的任务闭包等于 e2e 的全部依赖
+      # （dependsOn 三项，见 apps/dev-rx-electron-e2e/project.json）。
+      # 三平台一律显式建：总工作量和让 nx 自己解依赖时一样，但省掉一条「Linux 走这边、
+      # 其它平台走那边」的分叉。
+      # shell: bash 是必需的 —— windows-latest 的默认 shell 是 pwsh，`set -e` 在那里会被
+      # 当成 `Set-Variable -e` 直接报错。Windows runner 自带 Git Bash，指定即可。
+      - name: Build E2E dependencies (nothing may rewrite the artifact after the chmod)
+        shell: bash
+        run: |
+          set -e
+          pnpm exec nx run-many -t build build-desktop-dev -p rx-devtools-extension --output-style=stream
+          pnpm exec nx run dev-rx-electron:electron-package-dir --output-style=stream
+
+      - name: Configure Electron SUID sandbox
+        if: runner.os == 'Linux'
+        run: |
+          set -e
+          # Electron 42+ 不在 postinstall 下载二进制，改为首次 require 时懒下载，
+          # 下载进度会打进 stdout（"Downloading Electron binary..."）。先空跑一次
+          # 触发下载并丢弃输出，下一行拿到的才是干净的可执行文件路径，不会污染命令替换。
+          # 走脚本而不是 `node -e`：`@electron/get` 不重试，一次 `TypeError: fetch failed`
+          # 就让整个 job 红掉，重试逻辑在 tools/ensure-electron-binary.mjs（唯一定义）。
+          node apps/dev-rx-electron/tools/ensure-electron-binary.mjs >/dev/null
+          for helper in \
+            "$(dirname "$(node -p 'require("electron")')")/chrome-sandbox" \
+            "dist/apps/dev-rx-electron/release/linux-unpacked/chrome-sandbox"; do
+            sudo chown root:root "$helper"
+            sudo chmod 4755 "$helper"
+            ls -l "$helper"
+          done
+
+      # 刻意**不**装 Playwright 浏览器：除探针外的用例全程走 `_electron.launch()`，用的是
+      # 产物自带的 Chromium；`playwright.config.ts` 里既没有 `projects` 也没有用到
+      # `page` / `browser` fixture，装 chromium 是三个平台上白交的下载时间。
+      # （顺带：`.github/actions/playwright-chromium` 的缓存路径写死了 Linux 的
+      # `~/.cache/ms-playwright`，本来也不能直接用在 macOS / Windows 上。）
+      #
+      # ELECTRON_MIRROR / ELECTRON_BUILDER_BINARIES_MIRROR 是 electron-builder 唯一
+      # 认的两个镜像变量（`.npmrc` 里的 `electron_mirror` 它**不读**）—— 这里刻意不设，
+      # 写下来是为了让排查下载失败的人不必再查一遍。
+      # --excludeTaskDependencies：依赖已在上面建完，重跑 electron-package-dir 会抹掉
+      # 刚配好的 SUID 助手（见 Build E2E dependencies 的注释）。
+      #
+      # US-217 AC#20：`backup-restore.spec.ts` 见到 RX_BACKUP_EXPORT_DIR 就把本平台两个后端的归档
+      # 另存进去，下面上传给 backup-cross-os。`--skipNxCache`：e2e 是缓存目标，nx-cache-restore
+      # 的前缀 restore-key 可能恢复出一份命中的结果，那样用例根本不跑、目录是空的。
+      - name: Run Electron packaging smoke
+        env:
+          RX_BACKUP_EXPORT_DIR: ${{ github.workspace }}/backup-archives
+        run: pnpm exec nx run dev-rx-electron-e2e:e2e --output-style=stream --excludeTaskDependencies --skipNxCache
+
+      # 缺归档不在这里报错（if-no-files-found 默认只警告）：backup-cross-os 的用例对每个承诺组合
+      # 断言归档存在，缺一份会在那边以「缺少 <平台> 产出的归档」红掉，定位比这里更直接。
+      - name: Upload backup archives (US-217 AC#20)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: backup-archives-electron-${{ matrix.os }}
+          path: backup-archives/
+          retention-days: 1
+
+      # 打包产物原样交给本平台的 backup-cross-os，那边不再打包：恢复用的必须是与备份同一条
+      # 流水线产出的产物。先 tar 再上传——artifact 的 zip 会丢掉可执行位与 macOS .app 里的符号链接。
+      - name: Archive packaged app for backup-cross-os
+        shell: bash
+        run: tar -cf electron-app.tar -C dist/apps/dev-rx-electron release
+      - name: Upload packaged app for backup-cross-os
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: electron-app-${{ matrix.os }}
+          path: electron-app.tar
+          retention-days: 1
+          if-no-files-found: error
+
+      # 失败复盘用：`trace: 'on-first-retry'` 开着，重试产生的 trace.zip 落在
+      # test-output/playwright/output/ 下，`pnpm exec playwright show-trace <zip>` 打开。
+      - name: Upload Playwright artifacts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: electron-smoke-${{ matrix.os }}
+          path: |
+            apps/dev-rx-electron-e2e/test-output/playwright/output/
+            apps/dev-rx-electron-e2e/test-output/playwright/report/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  # US-210 AC#1 + AC#9：Tauri 打包产物跨进程持久化。
+  #
+  # US-505 AC#6 + AC#7、US-905 AC#17 也挂在这个 job 上，**都不另起一个**：
+  # - AC#7（三平台打包后文件仍能持久化）要的正是这条三 OS 矩阵；
+  # - AC#6（三家 webview 的 download()/fetch() 行为）只有在真实 webview 里才成立，而
+  #   `desktop-webview-capability.spec.ts` 与另外两个 spec 落在同一个 `include` 下，
+  #   `desktop-smoke` 一次跑完；
+  # - US-905 AC#17（三平台开/关调试窗口、握手、session 释放）要的是同一套 Rust 工具链与
+  #   WebKitGTK/Xvfb，只是换一份 dev 产物 —— 见下面那一步的注释。
+  # 新增 job 的代价是要同步改下面 `desktop-gate` 的 `needs` 与断言列表，换不来任何覆盖。
+  #
+  # ⚠️ `desktop-webview-capability.spec.ts` 里的 `EXPECTED_BY_PLATFORM` 三列已回填
+  # （darwin 本机核对；linux / win32 按这个 job 的真实输出回填）。缺列时用例会红，
+  # 失败消息里直接给出可粘贴的实测字面量 —— 那次红是锁定过程的一部分，不是失败。
+  #
+  # 与 electron-smoke 分开而不是合成一个 job：两套工具链完全不重叠（Tauri 要 Rust +
+  # WebKitGTK 开发库，Electron 要下发行包），合并后每个 runner 都得付两份安装税，
+  # 而且两个 smoke 会串行 —— 墙钟从 max 变成 sum。
+  # ---------------------------------------------------------------------------
+  tauri-smoke:
+    name: tauri-smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # Rust 冷编译（tauri + rusqlite bundled 的依赖树）在 Windows 上实测量级是 20-30 分钟，
+    # 而这个 job 要编**两份**：desktop-smoke 的 release 与 devtools-smoke 的 dev debug。
+    # 两个 profile 不共享产物（正是 `tauri-package-dev` 落 target/debug 的理由），
+    # 所以是两份全量，不是一份加增量。90 同样是下界不是余量。
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      # WebKitGTK 在 ubuntu 上默认走 DMA-BUF 渲染器；Xvfb 下没有 GPU、也没有 DRM 节点，
+      # 典型表现是**窗口起来了但页面永远白屏** —— 症状与「应用真有 bug」不可区分。
+      # 这个变量把它退回软件渲染路径。
+      #
+      # 设在 job 级而不是某一步：`tauri build` / `cargo build` 与两个 smoke 里拉起的产物
+      # 是不同的进程，都需要它；devtools-smoke 更是一个进程里开**两个** WebView。
+      # 非 Linux 上这个变量无人读取，多设一个环境变量不构成代价。
+      WEBKIT_DISABLE_DMABUF_RENDERER: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+
+      - uses: ./.github/actions/setup-workspace
+        with:
+          free-disk: ${{ runner.os == 'Linux' }}
+      - uses: ./.github/actions/nx-cache-restore
+
+      # tauri 2 在 Linux 上经 wry 链到 WebKitGTK，这些是**编译期**依赖：
+      # 缺了连 `cargo check` 都过不去（build script 的 pkg-config 就会失败）。
+      # 清单与 ci-template.yml 的 rust job 逐字一致。
+      - uses: ./.github/actions/configure-apt
+        if: runner.os == 'Linux'
+      - name: Install Tauri system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev
+
+      # 不用 @stable：那是会移动的分支引用，等于把 CI 的执行内容交给上游。
+      # toolchain 版本仍然是 stable（下面的 with.toolchain），只是 action 代码钉死。
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: stable
+
+      # 两个 smoke 都要拉起真实窗口，Linux 上必须有 X server。
+      # 渲染器的那一半（DMA-BUF → 软件渲染）设在 job 级 env 上，见上。
+      - uses: ./.github/actions/xvfb
+        if: runner.os == 'Linux'
+
+      # 刻意**不缓存**任何 cargo target 目录（US-210 T2 之后有两个：
+      # `apps/dev-rx-tauri/src-tauri/target/` 与 `packages/rx-adapter-tauri/rust/target/`）：
+      #   - 照抄 ci-template 的 key 会与 PR 门禁的 rust job 撞上，但两边 profile 不同
+      #     （debug vs release）—— 白读约 800MB 又一条都用不上，且本 workflow 不回写。
+      #   - 换独立 key 则 3 OS × ~1GB 会啃掉 10GB 配额的一大块，而 ci-template 里已经
+      #     记录过一次事故：缓存涨到 9.43 GiB 后 LRU 开始驱逐 playwright 与 pnpm store，
+      #     「加缓存」反而让别的 job 冷跑。
+      # 发布是稀有事件，PR 门禁每天几十次 —— 不该让前者挤后者。冷编译由 timeout 兜住。
+      #
+      # desktop-smoke 的 dependsOn 指向 `dev-rx-tauri:tauri-package-release`，
+      # Nx 会自动先 `tauri build --ci --no-bundle`。
+      # ⚠️ `--no-bundle` 意味着这条路**不验证安装包本身**（Info.plist / MSI / NSIS）；
+      # 验的是 release 二进制的启动、写入、退出、再启动，正是 AC#9 的文本所要求的。
+      #
+      # US-217 AC#20：`desktop-backup-restore.spec.ts` 见到 RX_BACKUP_EXPORT_DIR 就把本平台的归档
+      # 另存进去；`--skipNxCache` 的理由同 electron-smoke。
+      - name: Run Tauri packaging smoke
+        env:
+          RX_BACKUP_EXPORT_DIR: ${{ github.workspace }}/backup-archives
+        run: pnpm exec nx run dev-rx-tauri-e2e:desktop-smoke --output-style=stream --skipNxCache
+
+      # 两步的理由同 electron-smoke。release 二进制已内嵌前端（custom-protocol），单文件即完整产物。
+      - name: Upload backup archives (US-217 AC#20)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: backup-archives-tauri-${{ matrix.os }}
+          path: backup-archives/
+          retention-days: 1
+      - name: Archive packaged app for backup-cross-os
+        shell: bash
+        run: |
+          set -e
+          binary=dev-rx-tauri
+          if [ "$RUNNER_OS" = Windows ]; then binary=dev-rx-tauri.exe; fi
+          tar -cf tauri-app.tar -C apps/dev-rx-tauri/src-tauri/target/release "$binary"
+      - name: Upload packaged app for backup-cross-os
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: tauri-app-${{ matrix.os }}
+          path: tauri-app.tar
+          retention-days: 1
+          if-no-files-found: error
+
+      # US-905 AC#17：三平台上开/关调试窗口、握手、session 释放。
+      #
+      # 用的是**另一份产物**：`devtools-smoke` 依赖 `tauri-package-dev`（裸 `cargo build`，
+      # 不带 `custom-protocol` feature，`cfg(dev)` 成立），调试窗口与 `devtools_message`
+      # 只存在于那一份里 —— 上一步的 release 产物按定义验不到它们（那正是 AC#1 的隔离判据）。
+      # 前端产物由 Nx 经 `build-devtools → build` 顺带建出（面板经 build 的 assets 进
+      # `browser/devtools/`），套件自己在 1420 上服务它。
+      #
+      # 加**步**而不是加 job：新 job 必须同步改 `desktop-gate` 的 `needs` 与断言列表（本文件开头的
+      # ⚠️），漏改就是一条形同虚设的门禁；而这一步要的 Rust 工具链、WebKitGTK 开发库、
+      # Xvfb 与上面完全同一套，另起一个 job 等于把那份安装税在三个 runner 上再交一遍。
+      #
+      # `!cancelled()`：默认语义下上一步一红就整个跳过，三平台矩阵里会缺掉「调试窗口在
+      # 这个平台上行不行」的结论，且缺得毫无痕迹。发布前要看到的是完整矩阵，不是第一个红。
+      - name: Run Tauri devtools smoke
+        if: ${{ !cancelled() }}
+        run: pnpm exec nx run dev-rx-tauri-e2e:devtools-smoke --output-style=stream
+      - name: Upload Tauri DevTools probe diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: tauri-devtools-probe-${{ matrix.os }}
+          path: test-output/tauri-devtools/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  # US-217 AC#20：支持矩阵承诺「任一平台的归档能在其余平台恢复」，每格都要有真实证据。
+  #
+  # 两段式：两个 smoke 在各自平台备份并上传归档与打包产物；这里在每个平台上取回**本平台**的
+  # 产物与**全部**归档，恢复其余两个平台产出的每一份（Electron 两个后端 × 2 + Tauri × 2），
+  # 恢复后以 restore 与普通模式各启动一次。不在这里重新打包：用的就是 smoke 验过的那份产物。
+  #
+  # 用例由 RX_BACKUP_IMPORT_DIR 打开（不设时整组跳过），`--grep` / `-t` 只挑 AC#20 那组，
+  # 本平台的 AC#18 已在 smoke 里跑过。`--skipNxCache` 同 smoke：命中缓存就等于没验。
+  #
+  # 不依赖 adapter-consumer；只要一个 smoke 红了这里就不跑，desktop-gate 把 skipped 记作失败。
+  # ---------------------------------------------------------------------------
+  backup-cross-os:
+    name: backup-cross-os (${{ matrix.os }})
+    needs: [electron-smoke, tauri-smoke]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      # 同 tauri-smoke：Xvfb 下 WebKitGTK 不退回软件渲染就白屏。
+      WEBKIT_DISABLE_DMABUF_RENDERER: 1
+      RX_BACKUP_IMPORT_DIR: ${{ github.workspace }}/backup-archives
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+
+      # 只要 node_modules（Playwright / Vitest 与 nx 本身），不建任何东西。
+      - uses: ./.github/actions/setup-workspace
+        with:
+          free-disk: ${{ runner.os == 'Linux' }}
+
+      # Tauri 产物运行期要 WebKitGTK；清单与 tauri-smoke 逐字一致，-dev 包带着运行库。
+      - uses: ./.github/actions/configure-apt
+        if: runner.os == 'Linux'
+      - name: Install Tauri system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev
+
+      - uses: ./.github/actions/xvfb
+        if: runner.os == 'Linux'
+
+      - name: Download packaged apps
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: '*-app-${{ matrix.os }}'
+          path: packaged
+      - name: Download backup archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: backup-archives-*
+          path: backup-archives
+          merge-multiple: true
+
+      # 解回两个 e2e 套件的 resolveExecutable 找产物的原位置。
+      - name: Unpack packaged apps
+        shell: bash
+        run: |
+          set -e
+          mkdir -p dist/apps/dev-rx-electron apps/dev-rx-tauri/src-tauri/target/release
+          tar -xf "packaged/electron-app-${{ matrix.os }}/electron-app.tar" -C dist/apps/dev-rx-electron
+          tar -xf "packaged/tauri-app-${{ matrix.os }}/tauri-app.tar" -C apps/dev-rx-tauri/src-tauri/target/release
+          ls -l backup-archives
+
+      # Linux 上不必配 SUID 沙箱：这组用例全走 `_electron.launch()`，Playwright 会加 --no-sandbox。
+      - name: Restore other platforms' archives (Electron)
+        run: >-
+          pnpm exec nx run dev-rx-electron-e2e:e2e --output-style=stream
+          --excludeTaskDependencies --skipNxCache -- --grep "AC#20"
+
+      # `!cancelled()`：Electron 一红就跳过 Tauri 的话，矩阵里会毫无痕迹地缺掉一整列。
+      - name: Restore other platforms' archives (Tauri)
+        if: ${{ !cancelled() }}
+        run: >-
+          pnpm exec nx run dev-rx-tauri-e2e:desktop-smoke --output-style=stream
+          --excludeTaskDependencies --skipNxCache -- desktop-backup-restore -t "AC#20"
+
+  # ---------------------------------------------------------------------------
+  # US-207 的「三条发布性质」：只有对着 `pnpm pack` 的产物才验得到。
+  #
+  # 不上矩阵：`pnpm pack` → 临时消费者 → tsc（NodeNext + Bundler）→ host 真开库往返，
+  # 全程与 OS 无关。三份一样的结论不值三个 runner。
+  #
+  # E7 之后一个 job 跑两个包（electron / tauri）：脚本内部参数化，共享闭包只 pack 一次，
+  # 拆成两个 job 反而要把 `pnpm install` 与 `pnpm pack` 各付一遍。
+  # ---------------------------------------------------------------------------
+  adapter-consumer:
+    name: adapter-consumer
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+
+      - uses: ./.github/actions/setup-workspace
+      - uses: ./.github/actions/nx-cache-restore
+
+      # 脚本 pack 的是 `files` 里声明的 `dist/`，所以必须先构建 —— 否则打出来的 tarball
+      # 里 `exports` 指向的文件根本不存在，报的会是「模块找不到」这种和真实原因无关的错。
+      - name: Build packages under audit
+        run: |
+          pnpm exec nx run-many -t build --output-style=stream \
+            --projects=utils,rx,rx-adapter-encrypted,rx-adapter-sqlite-core,rx-adapter-electron,rx-adapter-tauri
+
+      # 脚本用 `process.cwd()` 当 workspace root，必须从仓库根目录跑。
+      - name: Audit published consumer
+        run: node scripts/audit/desktop-adapter-consumer.mjs
+
+  # ---------------------------------------------------------------------------
+  # 分支保护 / 发布检查只需要挂这一个 status check。
+  # 不叫 `gate`：ci-template 的 PR 门禁里已有一个同名 job，GitHub 分支保护按检查名
+  # 匹配，同名之下任一通过都算数 —— tauri-smoke 红了会被 ci-template 的 gate 顶包。
+  # PR 侧想把它设成必过项，就挂 `desktop-gate` 这一个名字。
+  # ---------------------------------------------------------------------------
+  desktop-gate:
+    name: desktop-gate
+    needs: [electron-smoke, tauri-smoke, backup-cross-os, adapter-consumer]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # 与 ci-template 的 gate 有一处**刻意的差异**：这里 `skipped` 也算失败。
+      # 那边大部分 job 在 affected 模式下本来就该跳过，这里没有任何条件 job ——
+      # 一条 smoke 被跳过只可能意味着接线断了，而那正是最该红的时候。
+      - name: Assert all jobs green
+        run: |
+          set -uo pipefail
+
+          failed=()
+          check() {
+            case "$2" in
+              success) printf '  %-18s %s\n' "$1" "$2" ;;
+              *)
+                printf '  %-18s %s  ⟵\n' "$1" "$2"
+                failed+=("$1")
+                ;;
+            esac
+          }
+
+          echo "job 结果："
+          check electron-smoke   "${{ needs.electron-smoke.result }}"
+          check tauri-smoke      "${{ needs.tauri-smoke.result }}"
+          check backup-cross-os  "${{ needs.backup-cross-os.result }}"
+          check adapter-consumer "${{ needs.adapter-consumer.result }}"
+
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo
+            echo "❌ 未通过：${failed[*]}"
+            exit 1
+          fi
+
+          echo
+          echo "✅ 桌面发布形态四项门禁全绿"

@@ -1,0 +1,39 @@
+{
+  "compilerOptions": {
+    "emitDeclarationOnly": false,
+    "outDir": "../../dist/out-tsc/rx-model-angular/lib",
+    "declaration": true,
+    "declarationMap": true,
+    "types": [],
+    "rootDir": "."
+  },
+  "exclude": ["src/**/*.spec.ts", "src/**/*.test.ts", "src/**/__tests__/**"],
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../rx-i18n/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-plugin-working-tree/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-test/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-plugin-history/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-model/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-i18n-angular/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-angular/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx/tsconfig.lib.json"
+    }
+  ]
+}

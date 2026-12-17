@@ -1,0 +1,565 @@
+@let undoCount = (history.undoCount$ | async) ?? 0;
+@let redoCount = (history.redoCount$ | async) ?? 0;
+@let undoDisabled = undoCount === 0;
+@let redoDisabled = redoCount === 0;
+@let fileCount = fileResource.value().length;
+@let keyword = searchKeyword();
+@let matchedCount = matchedFileIds().size;
+@let selectedFolder = selectedFolderId();
+@let showHistory = $show_history();
+
+<div class="flex h-full">
+  <!-- 历史侧边栏 -->
+  <ao-history-sidebar
+    [borderSide]="'right'"
+    [histories]="(history.histories$ | async) ?? []"
+    [scopeType]="history.type"
+    [show]="showHistory"
+    (closeClick)="toggle_history()"
+  />
+
+  <main
+    class="h-full min-w-0 flex-1 overflow-auto"
+    #mainContainer
+    (scroll)="onScroll($event)"
+    cdkVirtualScrollingElement
+  >
+    <!-- Sticky Header (简化版) -->
+    @if ($show_sticky_header()) {
+      <div class="border-base-300 bg-base-100 sticky top-0 z-10 border-b px-4 py-2 shadow-sm">
+        <div class="mx-auto flex max-w-4xl items-center justify-between">
+          <div class="flex items-center gap-3">
+            <h2
+              class="cursor-pointer text-lg font-semibold"
+              (click)="scroll_to_top()"
+              (keydown.enter)="scroll_to_top()"
+              (keydown.space)="scroll_to_top()"
+              role="button"
+              tabindex="0"
+            >
+              {{ 'page.file.virtual' | i18n }}
+            </h2>
+            @if (keyword) {
+              <div class="badge badge-warning badge-sm">
+                {{ 'page.file.searchCount' | i18n: { count: matchedCount } }}
+              </div>
+            } @else {
+              <div class="badge badge-primary badge-sm">{{ 'page.tree.itemCount' | i18n: { count: fileCount } }}</div>
+            }
+          </div>
+          <div class="flex items-center gap-2">
+            <!-- Undo/Redo -->
+            <div class="join">
+              <button
+                class="btn btn-sm join-item"
+                [attr.aria-label]="'common.undo' | i18n"
+                [disabled]="undoDisabled"
+                (click)="undo()"
+              >
+                <svg [lucideIcon]="Undo2" size="16"></svg>
+                @if (undoCount) {
+                  <span class="badge badge-xs">{{ undoCount }}</span>
+                }
+              </button>
+              <button
+                class="btn btn-sm join-item"
+                [attr.aria-label]="'common.redo' | i18n"
+                [disabled]="redoDisabled"
+                (click)="redo()"
+              >
+                <svg [lucideIcon]="Redo2" size="16"></svg>
+                @if (redoCount) {
+                  <span class="badge badge-xs">{{ redoCount }}</span>
+                }
+              </button>
+            </div>
+            <!-- History Toggle -->
+            <button
+              class="btn btn-sm"
+              [attr.aria-label]="'history.open' | i18n"
+              [class.btn-primary]="showHistory"
+              (click)="toggle_history()"
+            >
+              <svg [lucideIcon]="History" size="16"></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- Full Header -->
+    <div class="border-base-300 bg-base-100 flex-none border-b p-4" #fullHeader>
+      <div class="mx-auto flex max-w-4xl flex-col gap-3">
+        <!-- Title Bar -->
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <h1 class="text-2xl font-bold">{{ 'page.file.virtual' | i18n }}</h1>
+            @if (keyword) {
+              <div class="badge badge-warning badge-sm">
+                {{ 'page.file.searchCount' | i18n: { count: matchedCount } }}
+              </div>
+            } @else {
+              <div class="badge badge-primary">{{ 'page.tree.itemCount' | i18n: { count: fileCount } }}</div>
+            }
+
+            <!-- 批量添加 -->
+            <!-- 批量添加：details/summary 原生切换（触屏 tap 不产生 :focus，focus 驱动的 daisyUI dropdown 在移动端打不开） -->
+            <details class="dropdown dropdown-end" #batchDropdown>
+              <summary class="btn btn-sm btn-circle" [attr.aria-label]="'common.batchAdd' | i18n">
+                <svg [lucideIcon]="Plus" [size]="16" />
+              </summary>
+              <ul class="dropdown-content menu bg-base-100 rounded-box z-[1] w-52 p-2 shadow">
+                @for (option of batchAddOptions; track option.count) {
+                  <li>
+                    <button
+                      [disabled]="add_many.isPending()"
+                      (click)="add_many.execute(option.count); batchDropdown.removeAttribute('open')"
+                    >
+                      @if (add_many.isPending()) {
+                        <span class="loading loading-spinner loading-xs"></span>
+                      }
+                      {{ option.labelKey | i18n: { count: option.count } }}
+                    </button>
+                  </li>
+                }
+              </ul>
+            </details>
+          </div>
+          <div class="flex items-center gap-2">
+            <!-- Undo/Redo -->
+            <div class="join">
+              <button
+                class="btn btn-sm join-item"
+                [attr.aria-label]="'common.undo' | i18n"
+                [disabled]="undoDisabled"
+                (click)="undo()"
+              >
+                <svg [lucideIcon]="Undo2" size="16"></svg>
+                @if (undoCount) {
+                  <span class="badge badge-xs">{{ undoCount }}</span>
+                }
+              </button>
+              <button
+                class="btn btn-sm join-item"
+                [attr.aria-label]="'common.redo' | i18n"
+                [disabled]="redoDisabled"
+                (click)="redo()"
+              >
+                <svg [lucideIcon]="Redo2" size="16"></svg>
+                @if (redoCount) {
+                  <span class="badge badge-xs">{{ redoCount }}</span>
+                }
+              </button>
+            </div>
+            <!-- History Toggle -->
+            <button
+              class="btn btn-sm"
+              [attr.aria-label]="'history.open' | i18n"
+              [class.btn-primary]="showHistory"
+              (click)="toggle_history()"
+            >
+              <svg [lucideIcon]="History" size="16"></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- 统计信息 & 操作栏 -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <div class="bg-base-100 border-base-200 flex items-center gap-2 rounded-lg border px-3 py-1 shadow-sm">
+              <span class="text-xs opacity-70">{{ 'page.tree.expanded' | i18n }}</span>
+              <span class="font-mono text-lg font-bold">{{ expandedCount() }}</span>
+            </div>
+            <button
+              class="btn btn-sm btn-ghost btn-square"
+              [title]="(isAllExpanded() ? 'common.collapseAll' : 'common.expandAll') | i18n"
+              (click)="toggleExpandAll()"
+            >
+              <svg [lucideIcon]="isAllExpanded() ? ChevronsUp : ChevronsDown" [size]="20" />
+            </button>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button
+              class="btn btn-sm btn-error btn-outline"
+              [disabled]="delete_all.isPending()"
+              (click)="delete_all.execute()"
+            >
+              @if (delete_all.isPending()) {
+                <span class="loading loading-spinner loading-xs"></span>
+              } @else {
+                <svg [lucideIcon]="Trash2" [size]="16" />
+              }
+              {{ 'common.deleteAll' | i18n }}
+            </button>
+          </div>
+        </div>
+
+        <!-- 搜索框和排序 -->
+        <div class="flex flex-wrap gap-2">
+          <div class="relative flex-1">
+            <svg
+              class="text-base-content/40 absolute top-1/2 left-3 -translate-y-1/2"
+              [lucideIcon]="Search"
+              [size]="16"
+            />
+            <input
+              class="input input-bordered input-sm w-full pl-10"
+              [(ngModel)]="$search_keyword"
+              [placeholder]="'page.file.searchPlaceholder' | i18n"
+              type="text"
+            />
+            @if (keyword) {
+              <button
+                class="btn btn-ghost btn-xs absolute top-1/2 right-2 -translate-y-1/2"
+                [attr.aria-label]="'common.clearSearch' | i18n"
+                (click)="clearSearch()"
+              >
+                <svg [lucideIcon]="X" [size]="14" />
+              </button>
+            }
+          </div>
+
+          <!-- 排序选择器 -->
+          <select
+            class="select select-bordered select-sm w-32"
+            [value]="sortMode()"
+            (change)="onSortModeChange($event)"
+          >
+            <option value="manual">{{ 'page.tree.sortManual' | i18n }}</option>
+            <option value="name-asc">{{ 'page.tree.nameAsc' | i18n }}</option>
+            <option value="name-desc">{{ 'page.tree.nameDesc' | i18n }}</option>
+            <option value="type-asc">{{ 'page.tree.typeAsc' | i18n }}</option>
+            <option value="type-desc">{{ 'page.tree.typeDesc' | i18n }}</option>
+            <option value="ext-asc">{{ 'page.tree.extensionAsc' | i18n }}</option>
+            <option value="ext-desc">{{ 'page.tree.extensionDesc' | i18n }}</option>
+            <option value="size-asc">{{ 'page.tree.sizeAsc' | i18n }}</option>
+            <option value="size-desc">{{ 'page.tree.sizeDesc' | i18n }}</option>
+          </select>
+        </div>
+
+        <!-- 添加文件/文件夹表单 -->
+        @let isAddingFile = $is_adding_file();
+        <div class="flex flex-col gap-2">
+          <!-- 父文件夹选择提示 -->
+          @if (selectedFolder) {
+            <div class="bg-info/10 flex items-center gap-2 rounded px-3 py-1 text-sm">
+              <svg class="text-info" [lucideIcon]="Folder" [size]="14" />
+              <span class="flex-1">
+                {{ 'page.file.addTo' | i18n }}
+                <span class="font-semibold">{{ getSelectedFolderTitle() }}</span>
+              </span>
+              <button
+                class="btn btn-ghost btn-xs"
+                [attr.aria-label]="'common.cancel' | i18n"
+                (click)="cancelSelectFolder()"
+              >
+                <svg [lucideIcon]="X" [size]="14" />
+              </button>
+            </div>
+          }
+
+          <div class="flex flex-wrap gap-2">
+            <!-- 文件/文件夹模式切换 -->
+            <button
+              class="btn btn-sm"
+              [attr.aria-label]="'common.switchMode' | i18n"
+              [class.btn-info]="isAddingFile"
+              [class.btn-warning]="!isAddingFile"
+              (click)="toggleAddingMode()"
+              type="button"
+            >
+              <svg [lucideIcon]="isAddingFile ? File : Folder" [size]="16" />
+              {{ (isAddingFile ? 'page.file.file' : 'page.file.folder') | i18n }}
+            </button>
+
+            <!-- 扩展名选择器 (仅文件模式) -->
+            @if (isAddingFile) {
+              <select class="select select-bordered select-sm w-24" [(ngModel)]="$new_file_extension">
+                @for (opt of extensionOptions; track opt.value) {
+                  <option [value]="opt.value">{{ opt.label }}</option>
+                }
+              </select>
+            }
+
+            <input
+              class="input input-bordered input-sm flex-1"
+              id="file-name-input"
+              [(ngModel)]="$new_file_name"
+              [placeholder]="
+                (isAddingFile ? 'page.file.rootNamePlaceholder' : 'page.file.folderNamePlaceholder')
+                  | i18n: { suffix: selectedFolder ? '' : ' (root)' }
+              "
+              (keyup.enter)="onFormSubmit($event)"
+              autocomplete="off"
+              type="text"
+            />
+
+            <button
+              class="btn btn-neutral btn-sm"
+              [disabled]="isSubmitDisabled()"
+              (click)="onFormSubmit($event)"
+              type="button"
+            >
+              <svg [lucideIcon]="Plus" [size]="16" />
+              {{ 'common.add' | i18n }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 主内容区 -->
+    <div class="p-6">
+      <div class="mx-auto max-w-4xl space-y-6">
+        <!-- 写入失败提示（新建 / 重命名 / 批量添加 / 删除） -->
+        <app-tree-write-error [message]="writeError()" (closed)="clearWriteError()" />
+
+        <!-- {{ 'page.tree.pathConflict' | i18n }} -->
+        @if (pathConflictWarning(); as warning) {
+          <div class="alert alert-warning">
+            <svg
+              class="h-6 w-6 shrink-0 stroke-current"
+              fill="none"
+              viewBox="0 0 24 24"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+              />
+            </svg>
+            <div class="flex-1">
+              <div class="font-semibold">{{ 'page.tree.pathConflict' | i18n }}</div>
+              <div class="text-sm">
+                {{ 'page.file.pathConflictBody' | i18n }}
+                <strong>{{ warning.conflictPath }}</strong>
+              </div>
+            </div>
+            <button class="btn btn-ghost btn-sm btn-circle" (click)="clearPathWarning()">
+              <svg [lucideIcon]="X" [size]="16" />
+            </button>
+          </div>
+        }
+
+        <!-- 文件树列表（虚拟滚动） -->
+        <div class="card bg-base-100 shadow-sm">
+          <div class="card-body p-0">
+            @if (treeNodes().length === 0) {
+              <div class="empty-state text-base-content/60 py-8 text-center">
+                <p class="mb-2 text-lg">{{ 'page.tree.emptyFile' | i18n }}</p>
+                <p class="text-sm">{{ 'page.tree.createFileHint' | i18n }}</p>
+              </div>
+            } @else {
+              <!-- 虚拟滚动容器 -->
+              <cdk-virtual-scroll-viewport class="virtual-scroll-viewport" #virtualScrollViewport [itemSize]="44">
+                <ul class="tree-list py-2">
+                  <li
+                    class="tree-node relative"
+                    *cdkVirtualFor="let node of treeNodes(); trackBy: trackByFileId"
+                    [attr.data-drop-mode]="dropModeAttr(node.node.id)"
+                    [attr.data-drop-valid]="dropValidAttr(node.node.id)"
+                    [attr.data-file-id]="node.node.id"
+                    [attr.data-parent-id]="node.node.parentId ?? ''"
+                    [class.dragging]="isDragging(node.node.id)"
+                    [class.drop-after]="getDragState(node.node.id) === 'drop-after'"
+                    [class.drop-before]="getDragState(node.node.id) === 'drop-before'"
+                    [class.drop-highlighted]="isHighlighted(node.node.id)"
+                    [class.drop-into]="getDragState(node.node.id) === 'drop-into'"
+                    [class.drop-invalid]="isInvalidTarget(node.node.id)"
+                    [class.z-10]="selectedFolder === node.node.id"
+                    [style.padding-left.px]="node.level * 24"
+                  >
+                    <div
+                      class="tree-node-content hover:bg-base-200 group flex items-center gap-2 rounded px-2 py-2"
+                      [class.ring-2]="selectedFolderId() === node.node.id"
+                      [class.ring-inset]="selectedFolderId() === node.node.id"
+                      [class.ring-primary]="selectedFolderId() === node.node.id"
+                    >
+                      <!-- 拖拽手柄（pointer 起拖，触屏可用） -->
+                      <button
+                        class="btn btn-ghost btn-xs btn-square drag-handle touch-none opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"
+                        [attr.title]="'common.dragSort' | i18n"
+                        (click)="$event.stopPropagation()"
+                        (pointercancel)="onPointerUp($event)"
+                        (pointerdown)="startPointerDrag($event, node.node)"
+                        (pointermove)="onPointerMove($event)"
+                        (pointerup)="onPointerUp($event)"
+                        data-testid="file-drag-handle"
+                        type="button"
+                      >
+                        <svg [lucideIcon]="GripVertical" [size]="14" />
+                      </button>
+                      <!-- 展开/折叠按钮 -->
+                      <button
+                        class="btn btn-ghost btn-xs btn-square"
+                        [class.invisible]="!node.hasChildren"
+                        (click)="toggleExpand(node.node)"
+                      >
+                        @if (node.isExpanded) {
+                          <svg [lucideIcon]="ChevronDown" [size]="16" />
+                        } @else {
+                          <svg [lucideIcon]="ChevronRight" [size]="16" />
+                        }
+                      </button>
+
+                      <!-- 文件/文件夹图标 -->
+                      <div class="flex-shrink-0">
+                        @if (node.node.type === 'folder') {
+                          @if (node.isExpanded) {
+                            <svg class="text-yellow-500" [lucideIcon]="FolderOpen" [size]="18" />
+                          } @else {
+                            <svg class="text-yellow-500" [lucideIcon]="Folder" [size]="18" />
+                          }
+                        } @else {
+                          @let iconName = getFileIconName(node.node);
+                          @if (iconName === 'file-text') {
+                            <svg class="text-blue-500" [lucideIcon]="FileText" [size]="18" />
+                          } @else if (iconName === 'file-code') {
+                            <svg class="text-green-500" [lucideIcon]="FileCode" [size]="18" />
+                          } @else if (iconName === 'file-image') {
+                            <svg class="text-purple-500" [lucideIcon]="FileImage" [size]="18" />
+                          } @else if (iconName === 'file-video') {
+                            <svg class="text-red-500" [lucideIcon]="FileVideo" [size]="18" />
+                          } @else if (iconName === 'file-audio') {
+                            <svg class="text-pink-500" [lucideIcon]="FileAudio" [size]="18" />
+                          } @else if (iconName === 'file-archive') {
+                            <svg class="text-orange-500" [lucideIcon]="FileArchive" [size]="18" />
+                          } @else {
+                            <svg class="text-gray-500" [lucideIcon]="File" [size]="18" />
+                          }
+                        }
+                      </div>
+
+                      <!-- 文件名（编辑模式） -->
+                      @if (editingFileId() === node.node.id) {
+                        <form class="flex flex-1 gap-2" (submit)="saveEdit($event)">
+                          <input
+                            class="input input-bordered input-sm flex-1"
+                            [(ngModel)]="$edit_file_name"
+                            (keydown.escape)="cancelEdit()"
+                            (keyup.enter)="saveEdit($event)"
+                            type="text"
+                          />
+                          <button class="btn btn-primary btn-sm" type="submit">{{ 'common.confirm' | i18n }}</button>
+                          <button class="btn btn-ghost btn-sm" (click)="cancelEdit()" type="button">
+                            {{ 'common.cancel' | i18n }}
+                          </button>
+                        </form>
+                      } @else {
+                        <!-- 文件名（显示模式） -->
+                        <span
+                          class="flex-1 text-sm"
+                          [class.bg-yellow-200]="node.isMatched"
+                          [class.cursor-pointer]="node.node.type === 'folder'"
+                          [class.font-semibold]="selectedFolderId() === node.node.id"
+                          [class.px-1]="node.isMatched"
+                          [class.rounded]="node.isMatched"
+                          [class.text-primary]="selectedFolderId() === node.node.id"
+                          (click)="node.node.type === 'folder' ? selectFolder(node.node.id) : null"
+                          aria-hidden="true"
+                        >
+                          {{ getDisplayName(node.node) }}
+                        </span>
+
+                        <!-- 操作按钮 -->
+                        <div
+                          class="actions flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100"
+                        >
+                          <!-- 添加子文件夹 (仅文件夹显示) -->
+                          @if (node.node.type === 'folder') {
+                            <button
+                              class="btn btn-ghost btn-xs"
+                              [attr.title]="'common.addChild' | i18n"
+                              (click)="selectFolder(node.node.id)"
+                            >
+                              <svg [lucideIcon]="Plus" [size]="14" />
+                            </button>
+                          }
+
+                          <!-- 编辑 -->
+                          <button
+                            class="btn btn-ghost btn-xs"
+                            [attr.title]="'common.rename' | i18n"
+                            (click)="startEdit($event, node.node)"
+                          >
+                            <svg [lucideIcon]="Pen" [size]="14" />
+                          </button>
+
+                          <!-- 删除 -->
+                          <button
+                            class="btn btn-ghost btn-xs text-error"
+                            [attr.title]="'common.delete' | i18n"
+                            (click)="deleteFile($event, node.node)"
+                          >
+                            <svg [lucideIcon]="Trash2" [size]="14" />
+                          </button>
+                        </div>
+                      }
+                    </div>
+                  </li>
+                </ul>
+              </cdk-virtual-scroll-viewport>
+            }
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- 删除{{ 'common.confirm' | i18n }}对话框 -->
+@if (fileToDelete(); as file) {
+  <dialog class="modal modal-open" role="dialog">
+    <div class="modal-box">
+      <h3 class="text-lg font-bold">{{ 'page.tree.confirmDelete' | i18n }}</h3>
+
+      <div class="py-4">
+        <p class="mb-3">
+          {{ 'page.file.deleteOne' | i18n: { name: '"' + getDisplayName(file) + '"' } }}
+        </p>
+
+        @let impact = deleteImpact();
+        @if (impact.childrenCount > 0) {
+          <div class="alert alert-warning">
+            <svg
+              class="h-6 w-6 shrink-0 stroke-current"
+              fill="none"
+              viewBox="0 0 24 24"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+              />
+            </svg>
+            <div class="flex flex-col gap-1 text-sm">
+              <p class="font-medium">{{ 'page.tree.cascadeDelete' | i18n }}</p>
+              <ul class="ml-4 list-disc">
+                <li>{{ 'page.file.directChildrenCount' | i18n: { count: impact.childrenCount } }}</li>
+                @if (impact.descendantsCount > impact.childrenCount) {
+                  <li>{{ 'page.file.descendantsCount' | i18n: { count: impact.descendantsCount } }}</li>
+                }
+              </ul>
+            </div>
+          </div>
+        }
+      </div>
+
+      <div class="modal-action">
+        <button class="btn btn-ghost" (click)="cancelDelete()" type="button">{{ 'common.cancel' | i18n }}</button>
+        <button class="btn btn-error" (click)="executeCascadeDelete()" type="button">
+          <svg [lucideIcon]="Trash2" [size]="16" />
+          {{ impact.childrenCount > 0 ? ('page.tree.deleteCascade' | i18n) : ('page.tree.confirmDelete' | i18n) }}
+        </button>
+      </div>
+    </div>
+    <form class="modal-backdrop" (click)="cancelDelete()" (keydown.escape)="cancelDelete()" method="dialog">
+      <button [attr.aria-label]="'common.close' | i18n" type="button">{{ 'common.close' | i18n }}</button>
+    </form>
+  </dialog>
+}

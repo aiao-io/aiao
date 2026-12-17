@@ -1,0 +1,85 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "dev-rx-board",
+  "prefix": "app",
+  "projectType": "application",
+  "sourceRoot": "apps/dev-rx-board/src",
+  "tags": ["angular-app"],
+  "targets": {
+    "build": {
+      "defaultConfiguration": "production",
+      "executor": "@angular/build:application",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "assets": [
+          {
+            "glob": "**/*",
+            "input": "apps/dev-rx-board/public"
+          },
+          {
+            "glob": "wa-sqlite.wasm",
+            "input": "./packages/rx-adapter-sqlite-wasm/node_modules/@subframe7536/sqlite-wasm/dist",
+            "output": "./sqlite-wasm/",
+            "followSymlinks": true
+          },
+          {
+            "glob": "wa-sqlite-async.wasm",
+            "input": "./packages/rx-adapter-sqlite-wasm/node_modules/@subframe7536/sqlite-wasm/dist",
+            "output": "./sqlite-wasm/",
+            "followSymlinks": true
+          }
+        ],
+        "browser": "apps/dev-rx-board/src/main.ts",
+        "inlineStyleLanguage": "scss",
+        "outputPath": "dist/apps/dev-rx-board",
+        "polyfills": [],
+        "styles": ["apps/dev-rx-board/src/styles.scss"],
+        "tsConfig": "apps/dev-rx-board/tsconfig.app.json"
+      },
+      "configurations": {
+        "development": {
+          "extractLicenses": false,
+          "optimization": false,
+          "sourceMap": true
+        },
+        "production": {}
+      },
+      "defaultConfiguration": "production"
+    },
+    "serve": {
+      "executor": "@angular/build:dev-server",
+      "configurations": {
+        "production": {
+          "buildTarget": "dev-rx-board:build:production"
+        },
+        "development": {
+          "buildTarget": "dev-rx-board:build:development"
+        }
+      },
+      "defaultConfiguration": "development",
+      "options": {
+        "port": 4312
+      }
+    },
+    "serve-static": {
+      "executor": "@nx/web:file-server",
+      "options": {
+        "buildTarget": "dev-rx-board:build",
+        "port": 4312,
+        "spa": true
+      }
+    },
+    "serve-e2e": {
+      "executor": "@nx/web:file-server",
+      "options": {
+        "buildTarget": "dev-rx-board:build",
+        "port": 4312,
+        "spa": true,
+        "staticFilePath": "dist/apps/dev-rx-board/browser"
+      }
+    },
+    "extract-i18n": {
+      "executor": "@angular/build:extract-i18n"
+    }
+  }
+}

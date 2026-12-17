@@ -1,0 +1,30 @@
+{
+  "data": [
+    {
+      "name": "target-deleted-source-modified",
+      "outcome": "written",
+      "matches": true
+    },
+    {
+      "name": "source-deleted-target-modified",
+      "outcome": "written",
+      "matches": true
+    },
+    {
+      "name": "unique-collision",
+      "outcome": "refused-by-checks",
+      "matches": true
+    },
+    {
+      "name": "dangling-reference",
+      "outcome": "refused-by-checks",
+      "matches": true
+    },
+    {
+      "name": "same-field-with-choice",
+      "outcome": "written",
+      "matches": true
+    }
+  ],
+  "measuredAt": "2026-12-07T03:34:19.162Z"
+}

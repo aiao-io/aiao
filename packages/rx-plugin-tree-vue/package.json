@@ -1,0 +1,60 @@
+{
+  "name": "@aiao/rx-plugin-tree-vue",
+  "version": "0.0.30",
+  "description": "Vue bindings for the AiaoRX tree plugin.",
+  "homepage": "https://rx.aiao.io/docs/plugins",
+  "bugs": {
+    "url": "https://github.com/aiao-io/aiao/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "vue",
+    "tree",
+    "hierarchy",
+    "composables"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
+    "directory": "packages/rx-plugin-tree-vue"
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^",
+    "@aiao/rx-plugin-tree": "workspace:^",
+    "@aiao/rx-vue": "workspace:^",
+    "rxjs": "^7.8.2",
+    "vue": "^3.5.43"
+  },
+  "devDependencies": {
+    "@aiao/rx": "workspace:*",
+    "@aiao/rx-plugin-tree": "workspace:*",
+    "@aiao/rx-vue": "workspace:*",
+    "vue": "^3.5.44"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

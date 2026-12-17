@@ -1,0 +1,95 @@
+{
+  "compilerOptions": {
+    "outDir": "./out-tsc/vitest",
+    "types": ["vitest/globals", "vitest/importMeta", "vite/client", "node", "vitest"],
+    "jsx": "react-jsx",
+    "module": "preserve",
+    "moduleResolution": "bundler"
+  },
+  "extends": "../../tsconfig.base.json",
+  "include": [
+    "vite.config.ts",
+    "vite.config.mts",
+    "vitest.config.ts",
+    "vitest.config.mts",
+    "src/**/*.test.ts",
+    "src/**/*.spec.ts",
+    "src/**/*.test.tsx",
+    "src/**/*.spec.tsx",
+    "src/**/*.test.js",
+    "src/**/*.spec.js",
+    "src/**/*.test.jsx",
+    "src/**/*.spec.jsx",
+    "src/**/*.d.ts",
+    "src/**/*.ts",
+    "src/**/*.tsx"
+  ],
+  "references": [
+    {
+      "path": "../../modules/demo-i18n/tsconfig.lib.json"
+    },
+    {
+      "path": "../../modules/orbit/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/code-editor-react/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-adapter-sqlite-core/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-adapter-sqlite-wasm/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-adapter-wa-sqlite/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-client-generator/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-devtools/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-model-react/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-board-react/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-board/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-graph/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-search-react/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-search/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-storage/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-working-tree-react/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-working-tree/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-plugin-workspace/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-react/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx-test/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/utils/tsconfig.lib.json"
+    }
+  ]
+}

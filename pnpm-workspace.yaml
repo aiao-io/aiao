@@ -1,0 +1,117 @@
+packages:
+  - 'packages/*'
+  - 'apps/*'
+  - 'rx-admin-template/apps/*'
+  - 'rx-admin-template/packages/*'
+  # modules/ 其余成员只靠 tsconfig paths 被消费，不必进 workspace；orbit 与 recipes-domain 是例外：
+  # orbit 给 Docusaurus 的 webpack 走 node_modules 软链；recipes-domain 给 dev-rx-http-server
+  # 的 Node 类型剥离直跑（`node src/main.ts` 不认 tsconfig paths，只能顺着 node_modules 找 dist）。
+  - 'modules/orbit'
+  - 'modules/recipes-domain'
+  - 'website'
+  - 'benchmarks'
+allowBuilds:
+  '@parcel/watcher': true
+  '@swc/core': true
+  '@tarojs/binding': false
+  '@tarojs/cli': false
+  core-js: false
+  electron: true
+  electron-winstaller: false
+  esbuild: true
+  lmdb: true
+  msgpackr-extract: true
+  nx: true
+  pnpm: true
+  postman-code-generators: false
+  sharp: true
+  unrs-resolver: true
+  workerd: false
+autoInstallPeers: true
+enablePrePostScripts: true
+minimumReleaseAge: 0
+gitShallowHosts:
+  - github.com
+  - gitlab.com
+  - bitbucket.org
+overrides:
+  '@babel/core@7': ^7.29.7
+  # 0.5.15 把 Emscripten FS 移出 JS 产物（懒加载 artifact），rx-adapter-pglite 的
+  # 恢复/清理链路依赖 `Module.FS.filesystems.IDBFS` 直接失效（40+ 用例崩溃）。钉在 0.5.12，
+  # 升 0.5.16+ 前先让适配器适配新的 FS 生命周期。
+  '@electric-sql/pglite': 0.5.12
+  '@angular/cdk': 22.3.3
+  '@angular/common': 22.3.3
+  '@angular/core': 22.3.3
+  '@angular/forms': 22.3.3
+  '@angular/platform-browser': 22.3.3
+  '@codemirror/language': ^6.13.1
+  '@codemirror/state': ^6.7.6
+  '@codecov/bundler-plugin-core>zod': 4.6.6
+  '@codemirror/view': 6.44.3
+  'app-builder-lib>tar': 8.1.8
+  '@jimp/core>mkdirp': ^0.5.6
+  '@jimp/core>phin': ^3.7.1
+  '@jimp/jpeg>jpeg-js': ^0.4.4
+  miniprogram-automator>debug: ^4.4.3
+  'node-gyp>tar': 8.1.8
+  '@lucide/angular': 1.91.0
+  '@tarojs/helper>esbuild': ^0.25.12
+  '@tarojs/plugin-doctor>glob': ^10.5.0
+  '@tarojs/plugin-framework-react>vite': 6.4.4
+  '@tarojs/vite-runner>vite': 6.4.4
+  '@tarojs/vite-runner>vite-plugin-static-copy': ^2.3.2
+  '@visactor/vtable>lodash': ^4.18.1
+  '@vitejs/plugin-legacy>vite': 6.4.4
+  adm-zip: ^0.6.1
+  axios@1: ^1.20.0
+  brace-expansion@1: ^1.1.21
+  brace-expansion@2: ^2.1.7
+  brace-expansion@5: ^5.0.12
+  cacheable-request@2>http-cache-semantics: ^4.2.0
+  compression@1: ^1.8.2
+  dev-rx-miniprogram>react: ^18.3.1
+  dev-rx-miniprogram>react-dom: ^18.3.1
+  dompurify@3: ^3.4.16
+  fast-uri@3: ^3.1.8
+  follow-redirects: ^1.16.2
+  geojson-flatten>minimist: ^1.2.8
+  handlebars@4: ^4.7.10
+  image-size@2: ^2.0.3
+  joi@17: ^17.13.8
+  js-yaml@4: ^4.3.2
+  katex@0.16: 0.18.11
+  lodash-es: ^4.18.1
+  postcss-selector-parser@6: ^7.1.6
+  postman-collection>uuid: ^11.1.1
+  query-string>decode-uri-component: 0.5.1
+  proxy-addr@2: ^2.0.8
+  qs: ^6.16.0
+  react: ^19.3.0
+  react-dom: ^19.3.0
+  sass-embedded: 1.104.1
+  serialize-javascript: ^7.1.2
+  sharp: ^0.35.6
+  shell-quote@1: ^1.11.0
+  smol-toml: ^1.9.0
+  sockjs>uuid: ^11.1.1
+  source-map-js@1: ^1.2.2
+  swiper: ^12.2.0
+  tinypool@1: 2.2.0
+  typescript: 6.0.3
+  undici@7: ^7.29.1
+  vitest: 4.1.11
+  vue: ^3.5.47
+  yaml@1: ^1.10.3
+patchedDependencies:
+  '@easyops-cn/docusaurus-search-local@0.55.3': patches/@easyops-cn__docusaurus-search-local@0.55.3.patch
+  '@tarojs/vite-runner@4.3.3': patches/@tarojs__vite-runner@4.3.3.patch
+  typescript@6.0.3: patches/typescript@6.0.3.patch
+peerDependencyRules:
+  allowedVersions:
+    '@tarojs/components-react>react': '18'
+    '@tarojs/plugin-framework-react>react': '18'
+    '@tarojs/react>react': '18'
+    react-dom>react: '18'
+    react-reconciler>react: '18'
+strictPeerDependencies: false

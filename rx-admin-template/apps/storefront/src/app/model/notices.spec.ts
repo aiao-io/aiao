@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import { cartRejectionNotice, operationRejectionNotice, rejectedProductName } from './notices';
+import type { OperationRecord } from './operation-queue';
+
+const productA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const op = (overrides: Partial<OperationRecord>): OperationRecord => ({
+  id: 'op',
+  kind: 'checkout',
+  state: 'rejected',
+  orderId: 'order',
+  key: 'key',
+  initiator: 'user',
+  queuedAt: 1,
+  lines: [{ productId: productA, name: '甲', unitPrice: 10, quantity: 1 }],
+  reason: null,
+  reasonText: null,
+  productId: null,
+  limit: null,
+  number: null,
+  ...overrides
+});
+
+describe('被拒时的一句提示（ADMIN-US-285 AC#7、AC#18，ADMIN-US-286）', () => {
+  it('购物车上限按服务端的消息原文认出是哪一种、取出上限值', () => {
+    expect(
+      cartRejectionNotice({ code: '42501', reason: 'denied', message: 'cart can hold at most 50 items' }, '甲')
+    ).toEqual({ key: 'notice.cart.rows', params: { name: '甲', limit: 50 } });
+    expect(
+      cartRejectionNotice({ code: '42501', reason: 'denied', message: 'cart quantity must be between 1 and 999' }, '甲')
+    ).toEqual({ key: 'notice.cart.quantity', params: { name: '甲', limit: 999 } });
+    expect(
+      cartRejectionNotice(
+        { code: '42501', reason: 'denied', message: 'cart writes are limited to 60 per minute' },
+        null
+      )
+    ).toEqual({ key: 'notice.cart.rate', params: { name: '', limit: 60 } });
+  });
+
+  it('行级策略的拒绝与行已不存在各有一句', () => {
+    expect(
+      cartRejectionNotice(
+        { code: '42501', reason: 'denied', message: 'new row violates row-level security policy' },
+        '甲'
+      ).key
+    ).toBe('notice.cart.denied');
+    expect(cartRejectionNotice({ code: 'RX001', reason: 'gone', message: 'row is gone' }, '甲').key).toBe(
+      'notice.cart.gone'
+    );
+  });
+
+  it('下单被拒：价格已变与已下架指出是哪一件；改为内部与删除是同一句', () => {
+    expect(operationRejectionNotice(op({ reason: 'price_changed', productId: productA }), '甲')).toEqual({
+      key: 'notice.checkout.priceChanged',
+      params: { name: '甲' }
+    });
+    expect(operationRejectionNotice(op({ reason: 'unavailable', productId: productA }), '甲')).toEqual({
+      key: 'notice.checkout.unavailable',
+      params: { name: '甲' }
+    });
+  });
+
+  it('两种下单上限按服务端的原因分开，上限值取服务端给的数（待处理上限设成 24 也不会被当成 24 小时的那一种）', () => {
+    expect(
+      operationRejectionNotice(
+        op({
+          reason: 'limit-pending',
+          reasonText: '待处理的订单至多 24 张，请等之前的订单处理之后再下单',
+          limit: 24
+        }),
+        null
+      )
+    ).toEqual({ key: 'notice.checkout.limitPending', params: { limit: 24 } });
+    expect(
+      operationRejectionNotice(op({ reason: 'limit-daily', reasonText: '最近 24 小时至多下单 20 次', limit: 20 }), null)
+    ).toEqual({ key: 'notice.checkout.limitDaily', params: { limit: 20 } });
+  });
+
+  it('取消被拒：订单已在处理、没有这张订单；身份不对两种操作同一句', () => {
+    expect(operationRejectionNotice(op({ kind: 'cancel', reason: 'state' }), null).key).toBe('notice.cancel.state');
+    expect(operationRejectionNotice(op({ kind: 'cancel', reason: 'not_found' }), null).key).toBe(
+      'notice.cancel.notFound'
+    );
+    expect(operationRejectionNotice(op({ kind: 'cancel', reason: 'initiator' }), null).key).toBe(
+      'notice.operation.identity'
+    );
+    expect(operationRejectionNotice(op({ reason: 'unauthenticated' }), null).key).toBe('notice.operation.identity');
+    expect(operationRejectionNotice(op({ reason: 'invalid' }), null).key).toBe('notice.checkout.invalid');
+  });
+
+  it('被拒的商品名先取结算时的快照，再取这台设备上见过的', () => {
+    expect(rejectedProductName(op({ productId: productA }), new Map())).toBe('甲');
+    const other = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    expect(rejectedProductName(op({ productId: other }), new Map([[other, '乙']]))).toBe('乙');
+    expect(rejectedProductName(op({ productId: null }), new Map())).toBeNull();
+  });
+});

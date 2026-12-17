@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "outDir": "../../dist/out-tsc/apps/dev-rx-p2p/server",
+    "tsBuildInfoFile": "../../dist/out-tsc/apps/dev-rx-p2p/server/tsconfig.server.tsbuildinfo",
+    "types": []
+  },
+  "exclude": ["server/**/*.spec.ts", "shared/**/*.spec.ts"],
+  "extends": "./tsconfig.json",
+  "include": ["server/**/*.ts", "shared/**/*.ts"],
+  "references": [
+    {
+      "path": "../../packages/rx-plugin-p2p/tsconfig.lib.json"
+    }
+  ]
+}

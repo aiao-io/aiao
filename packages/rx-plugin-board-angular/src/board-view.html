@@ -1,0 +1,1369 @@
+<section
+  class="rxb"
+  #boardArea
+  [class.has-overlay]="dialog() !== null || detailTaskId() !== null"
+  (dragend)="clearDragFeedback()"
+  (dragover)="onTaskDragOver($event)"
+  (drop)="onColumnDrop($event)"
+  data-testid="board-view"
+>
+  @if (board(); as b) {
+    <!-- 页头：板切换 / 标题 / 描述 / 操作（GitHub Projects 项目头） -->
+    <header class="rxb-header" data-testid="board-header">
+      <div class="rxb-header-main">
+        <div class="rxb-board-switch">
+          <select
+            class="rxb-select"
+            [attr.aria-label]="t('view.header.selectBoard')"
+            (change)="onBoardSelectionChange($event)"
+            data-testid="board-selector"
+          >
+            <!-- 逐项绑 selected：新板的选项晚于当前板 id 渲染时，select 的 value 绑定会失配 -->
+            @for (item of b.boards(); track item.id) {
+              <option [selected]="item.id === b.currentBoardId()" [value]="item.id">{{ item.title }}</option>
+            }
+          </select>
+          <button
+            class="rxb-btn rxb-btn-sm rxb-btn-invisible"
+            [disabled]="writeLocked()"
+            (click)="openBoardComposer($event)"
+            data-testid="create-board"
+          >
+            <span class="rxb-i rxb-i-plus" aria-hidden="true"></span>
+            {{ t('common.newBoard') }}
+          </button>
+        </div>
+        @if (b.currentBoard(); as current) {
+          <h1 class="rxb-board-title">
+            @if (editingBoardTitle()) {
+              <input
+                class="rxb-input"
+                [attr.aria-label]="t('view.header.boardTitle')"
+                [value]="boardTitleDraft()"
+                (blur)="commitBoardTitle()"
+                (input)="boardTitleDraft.set(inputValue($event))"
+                (keydown.enter)="commitBoardTitle()"
+                (keydown.escape)="cancelBoardTitle($event)"
+                data-autofocus
+                data-testid="board-title-editor"
+              />
+            } @else {
+              <button
+                class="rxb-title-button"
+                [attr.aria-label]="t('view.header.renameBoard', { title: current.title })"
+                [disabled]="writeLocked()"
+                (click)="startBoardTitle()"
+                data-testid="rename-board"
+              >
+                {{ current.title }}
+              </button>
+            }
+          </h1>
+          <div class="rxb-board-desc">
+            @if (editingBoardDescription()) {
+              <textarea
+                class="rxb-textarea"
+                [attr.aria-label]="t('view.header.boardDescription')"
+                [value]="boardDescriptionDraft()"
+                (blur)="commitBoardDescription()"
+                (input)="boardDescriptionDraft.set(inputValue($event))"
+                (keydown)="onBoardDescriptionKeydown($event)"
+                data-autofocus
+                data-testid="board-description-editor"
+                rows="2"
+              ></textarea>
+            } @else {
+              <button
+                class="rxb-title-button"
+                [disabled]="writeLocked()"
+                [title]="t('view.header.editDescription')"
+                (click)="startBoardDescription()"
+                data-testid="board-description"
+              >
+                @if (current.description) {
+                  {{ current.description }}
+                } @else {
+                  <span class="rxb-placeholder">{{ t('view.header.addDescription') }}</span>
+                }
+              </button>
+            }
+          </div>
+        }
+      </div>
+      <div class="rxb-header-actions">
+        @if (b.restoring()) {
+          <span class="rxb-badge rxb-badge-attention" aria-live="polite" data-testid="restoring-badge">
+            {{ t('view.header.restoring') }}
+          </span>
+        }
+        <div class="rxb-btn-group">
+          <button
+            class="rxb-btn rxb-btn-icon"
+            [attr.aria-label]="t('view.undo.label')"
+            [disabled]="writeLocked() || b.undoCount() === 0"
+            [title]="t('view.undo.title')"
+            (click)="undo()"
+            data-testid="undo"
+          >
+            <span class="rxb-i rxb-i-undo" aria-hidden="true"></span>
+          </button>
+          <button
+            class="rxb-btn rxb-btn-icon"
+            [attr.aria-label]="t('view.redo.label')"
+            [disabled]="writeLocked() || b.redoCount() === 0"
+            [title]="t('view.redo.title')"
+            (click)="redo()"
+            data-testid="redo"
+          >
+            <span class="rxb-i rxb-i-redo" aria-hidden="true"></span>
+          </button>
+        </div>
+        @if (b.searchSource || b.searchUnavailableReason) {
+          <button
+            class="rxb-btn"
+            [title]="t('view.header.searchTitle')"
+            (click)="openSearch($event)"
+            data-testid="search-open"
+          >
+            <span class="rxb-i rxb-i-search" aria-hidden="true"></span>
+            {{ t('view.header.search') }}
+          </button>
+        }
+        <button class="rxb-btn" [disabled]="!b.currentBoard()" (click)="openLabels($event)" data-testid="labels-open">
+          <span class="rxb-i rxb-i-tag" aria-hidden="true"></span>
+          {{ t('view.header.labels') }}
+        </button>
+        <button
+          class="rxb-btn rxb-btn-icon"
+          [attr.aria-expanded]="popover()?.kind === 'board-menu'"
+          [attr.aria-label]="t('view.header.boardMenu')"
+          (click)="openBoardMenu($event)"
+          aria-haspopup="menu"
+          data-testid="board-menu-trigger"
+        >
+          <span class="rxb-i rxb-i-kebab" aria-hidden="true"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 筛选条（看板 v2 阶段 2）：关键词 + field:value 令牌，补全与命中数 -->
+    @if (b.currentBoard()) {
+      <div class="rxb-toolbar">
+        <div class="rxb-filter" data-testid="board-filter">
+          <span class="rxb-i rxb-i-search" aria-hidden="true"></span>
+          <input
+            class="rxb-filter-input"
+            #filterInput
+            [attr.aria-activedescendant]="activeSuggestionId()"
+            [attr.aria-controls]="suggestionListId"
+            [attr.aria-expanded]="suggestionsOpen()"
+            [attr.aria-label]="t('view.toolbar.filter')"
+            [placeholder]="t('view.toolbar.filterPlaceholder')"
+            [value]="filterQuery()"
+            (blur)="filterFocused.set(false)"
+            (focus)="filterFocused.set(true)"
+            (input)="onFilterInput(inputValue($event))"
+            (keydown)="onFilterKeydown($event)"
+            aria-autocomplete="list"
+            autocomplete="off"
+            data-testid="board-filter-input"
+            role="combobox"
+          />
+          @if (filterActive()) {
+            <span class="rxb-filter-count" aria-live="polite" data-testid="board-filter-count">
+              {{ t('view.toolbar.count', { count: visibleCount() }) }}
+            </span>
+            <button
+              class="rxb-btn rxb-btn-sm rxb-btn-icon rxb-btn-invisible"
+              [attr.aria-label]="t('view.toolbar.clearFilter')"
+              (click)="clearFilter()"
+              data-testid="board-filter-clear"
+            >
+              <span class="rxb-i rxb-i-close" aria-hidden="true"></span>
+            </button>
+          }
+          @if (suggestionsOpen()) {
+            <ul
+              class="rxb-popover"
+              [attr.aria-label]="t('view.toolbar.suggestions')"
+              [id]="suggestionListId"
+              [style.left.px]="0"
+              [style.position]="'absolute'"
+              [style.top]="'calc(100% + 4px)'"
+              data-testid="board-filter-suggestions"
+              role="listbox"
+            >
+              @for (suggestion of suggestions(); track suggestion.query; let index = $index) {
+                <li
+                  class="rxb-menu-item rxb-suggestion"
+                  [attr.aria-selected]="index === activeSuggestion()"
+                  [class.is-active]="index === activeSuggestion()"
+                  [id]="suggestionListId + '-' + index"
+                  (click)="applySuggestion(suggestion.query)"
+                  (mousedown)="$event.preventDefault()"
+                  data-testid="board-filter-suggestion"
+                  role="option"
+                >
+                  @if (suggestion.color) {
+                    <span class="rxb-swatch" [style.background-color]="suggestion.color" aria-hidden="true"></span>
+                  }
+                  <span class="rxb-suggestion-value">{{ suggestion.value }}</span>
+                  <span class="rxb-suggestion-desc">{{ suggestion.description }}</span>
+                </li>
+              }
+            </ul>
+          }
+        </div>
+      </div>
+    }
+
+    @if (b.loading()) {
+      <p class="rxb-banner" data-testid="board-loading" role="status">
+        <span>{{ t('view.banner.loading') }}</span>
+      </p>
+    } @else if (b.readError(); as message) {
+      <p class="rxb-banner rxb-banner-danger" data-testid="board-read-error" role="alert">
+        <span>{{ t('view.banner.readError', { message }) }}</span>
+        <button class="rxb-btn rxb-btn-sm" (click)="b.retryReads()" data-testid="board-read-retry">
+          {{ t('view.banner.retry') }}
+        </button>
+      </p>
+    }
+    @if (b.restoring()) {
+      <p class="rxb-banner rxb-banner-attention" data-testid="restoring-note">
+        <span>{{ t('view.banner.restoring') }}</span>
+      </p>
+    }
+    @if (notice(); as message) {
+      <p class="rxb-banner rxb-banner-danger" data-testid="board-notice" role="alert">
+        <span>{{ message }}</span>
+        <!-- 关提示不抢焦点：正在编辑的字段失焦会把刚被拒的草稿再提交一次 -->
+        <button
+          class="rxb-btn rxb-btn-sm rxb-btn-icon rxb-btn-invisible"
+          [attr.aria-label]="t('view.banner.closeNotice')"
+          (click)="notice.set(null)"
+          (mousedown)="$event.preventDefault()"
+          data-testid="board-notice-close"
+        >
+          <span class="rxb-i rxb-i-close" aria-hidden="true"></span>
+        </button>
+      </p>
+    }
+
+    <!-- 列区 -->
+    @if (b.currentBoard()) {
+      <div class="rxb-columns" (scroll)="closePopover(false)" data-testid="columns">
+        @for (column of b.columns(); track column.id; let columnIndex = $index) {
+          <section
+            class="rxb-column"
+            [attr.aria-label]="t('view.column.ariaLabel', { title: column.title })"
+            [attr.data-column-id]="column.id"
+            [class.is-drop-end]="isDropEnd(column)"
+            [class.is-drop-target]="isDropColumn(column)"
+            (dragover)="onColumnDragOver($event)"
+            (drop)="onTaskDrop($event)"
+            data-testid="column"
+          >
+            <header
+              class="rxb-column-header"
+              [attr.data-column-header-id]="column.id"
+              [attr.draggable]="!writeLocked() && editingColumnId() !== column.id"
+              [class.is-dragging]="isDraggingColumn(column)"
+              [class.is-drop-after]="isColumnDropAfter(column)"
+              [class.is-drop-before]="isColumnDropBefore(column)"
+              (dragstart)="onColumnDragStart($event, column)"
+              data-testid="column-header"
+            >
+              @if (editingColumnId() === column.id) {
+                <input
+                  class="rxb-input"
+                  [attr.aria-label]="t('view.column.titleEditor')"
+                  [value]="columnTitleDraft()"
+                  (blur)="commitColumnTitle()"
+                  (input)="columnTitleDraft.set(inputValue($event))"
+                  (keydown.enter)="commitColumnTitle()"
+                  (keydown.escape)="cancelColumnTitle($event)"
+                  data-autofocus
+                  data-testid="column-title-editor"
+                />
+              } @else {
+                <h2 class="rxb-column-title" data-testid="column-title">{{ column.title }}</h2>
+                <span class="rxb-counter" [attr.title]="countLabel(column)" data-testid="column-count">
+                  {{ visibleTasksOf(column).length }}
+                </span>
+                @if (overdueCount(column); as overdue) {
+                  <span class="rxb-column-overdue" data-testid="column-overdue">
+                    {{ t('view.column.overdue', { count: overdue }) }}
+                  </span>
+                }
+              }
+              <div class="rxb-column-actions">
+                <button
+                  class="rxb-btn rxb-btn-sm rxb-btn-icon rxb-btn-invisible"
+                  [attr.aria-expanded]="isPopoverFor('column-menu', column.id)"
+                  [attr.aria-label]="t('view.column.menu', { title: column.title })"
+                  (click)="openColumnMenu($event, column)"
+                  aria-haspopup="menu"
+                  data-testid="column-menu-trigger"
+                >
+                  <span class="rxb-i rxb-i-kebab" aria-hidden="true"></span>
+                </button>
+                <button
+                  class="rxb-btn rxb-btn-sm rxb-btn-icon rxb-btn-invisible"
+                  [attr.aria-label]="t('view.column.addTask', { title: column.title })"
+                  [disabled]="writeLocked()"
+                  (click)="openAddTask(column.id)"
+                  data-testid="column-add-task"
+                >
+                  <span class="rxb-i rxb-i-plus" aria-hidden="true"></span>
+                </button>
+              </div>
+            </header>
+
+            <div class="rxb-cards">
+              @for (task of visibleTasksOf(column); track task.id) {
+                <article
+                  class="rxb-card"
+                  [attr.aria-label]="t('view.task.ariaLabel', { title: task.title })"
+                  [attr.data-task-id]="task.id"
+                  [attr.draggable]="!writeLocked() && editingTaskId() !== task.id"
+                  [attr.tabindex]="rovingTaskId() === task.id ? 0 : -1"
+                  [class.is-dragging]="isDraggingTask(task)"
+                  [class.is-drop-after]="isDropAfter(task)"
+                  [class.is-drop-before]="isDropBefore(task)"
+                  [class.is-search-hit]="searchHighlightId() === task.id"
+                  [class.is-selected]="detailTaskId() === task.id"
+                  (dragstart)="onTaskDragStart($event, task)"
+                  (focus)="focusedTaskId.set(task.id)"
+                  (keydown)="onCardKeydown($event, task)"
+                  data-testid="task-card"
+                >
+                  @if (editingTaskId() === task.id) {
+                    <div class="rxb-card-editor">
+                      <input
+                        class="rxb-input"
+                        [attr.aria-label]="t('view.task.titleEditor')"
+                        [value]="taskTitleDraft()"
+                        (input)="taskTitleDraft.set(inputValue($event))"
+                        (keydown.enter)="commitTaskTitle(task)"
+                        (keydown.escape)="cancelTaskTitle($event)"
+                        data-autofocus
+                        data-testid="task-title-editor"
+                      />
+                      <div class="rxb-composer-actions">
+                        <button
+                          class="rxb-btn rxb-btn-sm"
+                          [attr.aria-label]="t('common.cancel')"
+                          (click)="cancelTaskTitle()"
+                          data-testid="task-title-cancel"
+                        >
+                          {{ t('common.cancel') }}
+                        </button>
+                        <button
+                          class="rxb-btn rxb-btn-sm rxb-btn-primary"
+                          [attr.aria-label]="t('view.task.saveTitle')"
+                          (click)="commitTaskTitle(task)"
+                          data-testid="task-title-save"
+                        >
+                          {{ t('common.save') }}
+                        </button>
+                      </div>
+                    </div>
+                  } @else {
+                    <div class="rxb-card-main">
+                      <button
+                        class="rxb-card-title"
+                        (click)="openDetail(task.id)"
+                        data-testid="task-title"
+                        tabindex="-1"
+                      >
+                        {{ task.title }}
+                      </button>
+                      <button
+                        class="rxb-btn rxb-btn-sm rxb-btn-icon rxb-btn-invisible rxb-card-menu"
+                        [attr.aria-expanded]="isPopoverFor('task-menu', task.id)"
+                        [attr.aria-label]="t('view.task.menu', { title: task.title })"
+                        (click)="openTaskMenu($event, task)"
+                        aria-haspopup="menu"
+                        data-testid="task-menu-trigger"
+                        tabindex="-1"
+                      >
+                        <span class="rxb-i rxb-i-kebab" aria-hidden="true"></span>
+                      </button>
+                    </div>
+                    @if (labelsOf(task.id).length > 0 || task.dueDate) {
+                      <div class="rxb-card-fields">
+                        @for (label of labelsOf(task.id); track label.id) {
+                          <button
+                            class="rxb-label"
+                            [attr.aria-label]="label.name"
+                            [attr.aria-pressed]="isLabelFiltered(label.name)"
+                            [class.is-active]="isLabelFiltered(label.name)"
+                            [style.background-color]="label.color"
+                            [style.color]="labelTextColor(label.color)"
+                            [title]="t('view.task.filterByLabel')"
+                            (click)="toggleLabelFilter(label.name)"
+                            data-testid="card-label"
+                            tabindex="-1"
+                          >
+                            {{ label.name }}
+                          </button>
+                        }
+                        @if (task.dueDate; as due) {
+                          <span
+                            class="rxb-due"
+                            [class.is-overdue]="dueStatusOf(due) === 'overdue'"
+                            [class.is-today]="dueStatusOf(due) === 'today'"
+                            data-testid="task-due"
+                          >
+                            <span class="rxb-i rxb-i-calendar" aria-hidden="true"></span>
+                            {{ dueText(due) }}
+                          </span>
+                        }
+                      </div>
+                    }
+                  }
+                </article>
+              } @empty {
+                <p class="rxb-column-empty" data-testid="column-empty">
+                  {{
+                    filterActive() && tasksOf(column).length > 0 ?
+                      t('view.column.empty.filtered')
+                    : t('view.column.empty.plain')
+                  }}
+                </p>
+              }
+              @if (addTaskColumnId() === column.id) {
+                <div class="rxb-composer" data-testid="add-task-form">
+                  <input
+                    class="rxb-input"
+                    [attr.aria-label]="t('view.task.newTitle')"
+                    [disabled]="creatingTask()"
+                    [placeholder]="t('view.task.createPlaceholder')"
+                    [value]="addTaskTitle()"
+                    (input)="addTaskTitle.set(inputValue($event))"
+                    (keydown.enter)="commitAddTask()"
+                    (keydown.escape)="cancelAddTask($event)"
+                    data-autofocus
+                    data-testid="add-task-input"
+                  />
+                  <div class="rxb-composer-actions">
+                    <button
+                      class="rxb-btn rxb-btn-sm"
+                      [attr.aria-label]="t('common.cancel')"
+                      [disabled]="creatingTask()"
+                      (click)="cancelAddTask()"
+                      data-testid="add-task-cancel"
+                    >
+                      {{ t('common.cancel') }}
+                    </button>
+                    <button
+                      class="rxb-btn rxb-btn-sm rxb-btn-primary"
+                      [disabled]="creatingTask() || addTaskTitle().trim() === ''"
+                      (click)="commitAddTask()"
+                      data-testid="add-task-submit"
+                    >
+                      {{ t('view.task.add') }}
+                    </button>
+                  </div>
+                </div>
+              } @else {
+                <button
+                  class="rxb-add-item"
+                  [disabled]="writeLocked() || creatingTask()"
+                  (click)="openAddTask(column.id)"
+                  data-testid="add-task"
+                >
+                  <span class="rxb-i rxb-i-plus" aria-hidden="true"></span>
+                  {{ t('view.task.addTask') }}
+                </button>
+              }
+            </div>
+          </section>
+        }
+        <div class="rxb-add-column">
+          @if (addingColumn()) {
+            <div class="rxb-composer">
+              <input
+                class="rxb-input"
+                [attr.aria-label]="t('view.column.newTitle')"
+                [placeholder]="t('view.column.namePlaceholder')"
+                [value]="addColumnTitle()"
+                (input)="addColumnTitle.set(inputValue($event))"
+                (keydown.enter)="commitAddColumn()"
+                (keydown.escape)="cancelAddColumn($event)"
+                data-autofocus
+                data-testid="column-composer-input"
+              />
+              <div class="rxb-composer-actions">
+                <button class="rxb-btn rxb-btn-sm" (click)="cancelAddColumn()" data-testid="column-composer-cancel">
+                  {{ t('common.cancel') }}
+                </button>
+                <button
+                  class="rxb-btn rxb-btn-sm rxb-btn-primary"
+                  [disabled]="addColumnTitle().trim() === ''"
+                  (click)="commitAddColumn()"
+                  data-testid="column-composer-submit"
+                >
+                  {{ t('view.column.add') }}
+                </button>
+              </div>
+            </div>
+          } @else {
+            <button class="rxb-btn" [disabled]="writeLocked()" (click)="openAddColumn()" data-testid="create-column">
+              <span class="rxb-i rxb-i-plus" aria-hidden="true"></span>
+              {{ t('view.column.add') }}
+            </button>
+          }
+        </div>
+      </div>
+    } @else if (!b.loading() && b.readError() === null) {
+      <div class="rxb-empty" data-testid="empty-board">
+        <p class="rxb-empty-title">
+          {{ b.boards().length === 0 ? t('view.empty.noBoards') : t('view.empty.selectBoard') }}
+        </p>
+        <p>{{ t('view.empty.description') }}</p>
+        <button
+          class="rxb-btn rxb-btn-primary"
+          [disabled]="writeLocked()"
+          (click)="openBoardComposer($event)"
+          data-testid="create-board-empty"
+        >
+          {{ t('common.newBoard') }}
+        </button>
+      </div>
+    }
+
+    <!-- 任务详情侧栏：叠加在看板之上，字段即改即存（每次改动一个可撤销事务） -->
+    @if (detailTaskId(); as taskId) {
+      <section
+        class="rxb-panel"
+        [attr.aria-label]="t('view.detail.ariaLabel', { title: detailTitle() })"
+        data-testid="detail-panel"
+        role="dialog"
+      >
+        <div class="rxb-panel-header">
+          <span class="rxb-panel-kicker">
+            {{ columnTitleOf(detailBase()?.columnId ?? null) }}
+            @if (detailStatus(); as status) {
+              ·
+              <span class="rxb-panel-status" aria-live="polite" data-testid="detail-status">{{ status }}</span>
+              @if (status === t('view.detail.statusSaved')) {
+                <button
+                  class="rxb-link-button"
+                  [disabled]="writeLocked() || b.undoCount() === 0"
+                  (click)="undo()"
+                  data-testid="detail-undo"
+                >
+                  {{ t('view.undo.label') }}
+                </button>
+              }
+            }
+          </span>
+          <button
+            class="rxb-btn rxb-btn-icon rxb-btn-invisible"
+            [attr.aria-label]="t('view.detail.close')"
+            (click)="closeDetail()"
+            data-testid="detail-close"
+          >
+            <span class="rxb-i rxb-i-close" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="rxb-panel-title">
+          <input
+            class="rxb-input"
+            [attr.aria-label]="t('view.detail.title')"
+            [disabled]="writeLocked()"
+            [value]="detailTitle()"
+            (blur)="commitDetailTitle()"
+            (input)="detailTitle.set(inputValue($event))"
+            (keydown.enter)="commitDetailTitle()"
+            (keydown.escape)="revertDetailTitle($event)"
+            data-testid="detail-title"
+          />
+        </div>
+        <div class="rxb-panel-body">
+          <section class="rxb-panel-main">
+            <label class="rxb-panel-section-title" [for]="detailDescriptionId">
+              {{ t('view.detail.description') }}
+            </label>
+            <textarea
+              class="rxb-textarea"
+              [disabled]="writeLocked()"
+              [id]="detailDescriptionId"
+              [placeholder]="t('view.detail.descriptionPlaceholder')"
+              [value]="detailDescription()"
+              (blur)="commitDetailDescription()"
+              (input)="detailDescription.set(inputValue($event))"
+              (keydown)="onDetailDescriptionKeydown($event)"
+              data-testid="detail-description"
+            ></textarea>
+            <p class="rxb-hint">{{ t('view.detail.saveHint') }}</p>
+          </section>
+          <aside class="rxb-panel-fields" [attr.aria-label]="t('view.detail.fields')">
+            <div class="rxb-field">
+              <span class="rxb-field-label">{{ t('view.detail.column') }}</span>
+              <button
+                class="rxb-field-value"
+                [attr.aria-expanded]="popover()?.kind === 'detail-column-picker'"
+                [disabled]="writeLocked()"
+                (click)="openDetailColumnPicker($event)"
+                aria-haspopup="listbox"
+                data-testid="detail-column"
+              >
+                {{ columnTitleOf(detailBase()?.columnId ?? null) }}
+                <span class="rxb-i rxb-i-chevron-down" aria-hidden="true"></span>
+              </button>
+            </div>
+            <div class="rxb-field">
+              <span class="rxb-field-label">{{ t('view.detail.labels') }}</span>
+              <button
+                class="rxb-field-value"
+                [attr.aria-expanded]="popover()?.kind === 'detail-label-picker'"
+                [disabled]="writeLocked()"
+                (click)="openDetailLabelPicker($event)"
+                aria-haspopup="listbox"
+                data-testid="detail-labels"
+              >
+                @for (label of detailLabels(); track label.id) {
+                  <span
+                    class="rxb-label"
+                    [style.background-color]="label.color"
+                    [style.color]="labelTextColor(label.color)"
+                    data-testid="detail-label"
+                  >
+                    {{ label.name }}
+                  </span>
+                } @empty {
+                  <span class="rxb-placeholder">{{ t('view.detail.noLabels') }}</span>
+                }
+              </button>
+            </div>
+            <div class="rxb-field">
+              <label class="rxb-field-label" [for]="detailDueId">{{ t('view.detail.due') }}</label>
+              <div class="rxb-field-row">
+                <input
+                  class="rxb-input"
+                  [disabled]="writeLocked()"
+                  [id]="detailDueId"
+                  [value]="detailBase()?.dueDate ?? ''"
+                  (change)="commitDetailDue(inputValue($event))"
+                  data-testid="detail-due"
+                  type="date"
+                />
+                @if (detailBase()?.dueDate) {
+                  <button
+                    class="rxb-btn rxb-btn-icon rxb-btn-invisible"
+                    [attr.aria-label]="t('view.detail.clearDue')"
+                    [disabled]="writeLocked()"
+                    (click)="commitDetailDue('')"
+                    data-testid="detail-due-clear"
+                  >
+                    <span class="rxb-i rxb-i-close" aria-hidden="true"></span>
+                  </button>
+                }
+              </div>
+            </div>
+            <div class="rxb-panel-actions">
+              <button
+                class="rxb-btn rxb-btn-danger"
+                [disabled]="writeLocked()"
+                (click)="deleteDetailTask($event)"
+                data-testid="detail-delete"
+              >
+                <span class="rxb-i rxb-i-trash" aria-hidden="true"></span>
+                {{ t('common.deleteTask') }}
+              </button>
+            </div>
+          </aside>
+        </div>
+      </section>
+    }
+
+    <!-- 弹层：菜单与选择器（根层 fixed 定位，避免被横向滚动的列区裁切） -->
+    @if (popover(); as pop) {
+      <div
+        class="rxb-popover"
+        [attr.aria-label]="popoverLabel(pop)"
+        [attr.role]="pop.kind.endsWith('picker') ? 'dialog' : 'menu'"
+        [style.left.px]="pop.left"
+        [style.top.px]="pop.top"
+        [style.width.px]="pop.width"
+        (keydown)="onPopoverKeydown($event)"
+        data-testid="popover"
+      >
+        @switch (pop.kind) {
+          @case ('board-menu') {
+            <button
+              class="rxb-menu-item"
+              [disabled]="writeLocked()"
+              (click)="onExportBackup()"
+              data-testid="export-backup"
+              role="menuitem"
+            >
+              <span class="rxb-i rxb-i-download" aria-hidden="true"></span>
+              {{ t('view.boardMenu.exportBackup') }}
+            </button>
+            <button class="rxb-menu-item" (click)="openShortcuts()" data-testid="shortcuts-open" role="menuitem">
+              <span class="rxb-i rxb-i-keyboard" aria-hidden="true"></span>
+              {{ t('common.keyboardShortcuts') }}
+              <kbd class="rxb-kbd">?</kbd>
+            </button>
+            <div class="rxb-menu-divider" role="separator"></div>
+            <button
+              class="rxb-menu-item rxb-menu-item-danger"
+              [disabled]="writeLocked() || !b.currentBoard()"
+              (click)="confirmBoardDelete()"
+              data-testid="delete-board"
+              role="menuitem"
+            >
+              <span class="rxb-i rxb-i-trash" aria-hidden="true"></span>
+              {{ t('view.boardMenu.deleteBoard') }}
+            </button>
+          }
+          @case ('column-menu') {
+            @if (columnById(pop.targetId); as column) {
+              <div [attr.aria-label]="t('view.columnMenu.group')" role="group">
+                <p class="rxb-menu-heading" aria-hidden="true">{{ t('view.columnMenu.group') }}</p>
+                <button
+                  class="rxb-menu-item"
+                  [disabled]="writeLocked()"
+                  (click)="startColumnTitle(column.id)"
+                  data-testid="column-rename"
+                  role="menuitem"
+                >
+                  <span class="rxb-i rxb-i-pencil" aria-hidden="true"></span>
+                  {{ t('view.columnMenu.rename') }}
+                </button>
+                <button
+                  class="rxb-menu-item rxb-menu-item-danger"
+                  [disabled]="writeLocked()"
+                  (click)="confirmColumnDelete(column)"
+                  data-testid="column-delete"
+                  role="menuitem"
+                >
+                  <span class="rxb-i rxb-i-trash" aria-hidden="true"></span>
+                  {{ t('view.columnMenu.delete') }}
+                </button>
+              </div>
+              <div class="rxb-menu-divider" role="separator"></div>
+              <div [attr.aria-label]="t('view.columnMenu.sortGroupLabel')" role="group">
+                <p class="rxb-menu-heading" aria-hidden="true">{{ t('view.columnMenu.sortGroup') }}</p>
+                <button
+                  class="rxb-menu-item"
+                  [disabled]="writeLocked() || sortingColumnId() !== null"
+                  (click)="sortColumnBy(column.id, 'dueDate')"
+                  data-testid="column-sort-due"
+                  role="menuitem"
+                >
+                  <span class="rxb-i rxb-i-calendar" aria-hidden="true"></span>
+                  {{ t('view.columnMenu.sortDue') }}
+                </button>
+                <button
+                  class="rxb-menu-item"
+                  [disabled]="writeLocked() || sortingColumnId() !== null"
+                  (click)="sortColumnBy(column.id, 'title')"
+                  data-testid="column-sort-title"
+                  role="menuitem"
+                >
+                  <span class="rxb-i rxb-i-sort" aria-hidden="true"></span>
+                  {{ t('view.columnMenu.sortTitle') }}
+                </button>
+              </div>
+              <div class="rxb-menu-divider" role="separator"></div>
+              <div [attr.aria-label]="t('view.columnMenu.position')" role="group">
+                <p class="rxb-menu-heading" aria-hidden="true">{{ t('view.columnMenu.position') }}</p>
+                <button
+                  class="rxb-menu-item"
+                  [disabled]="writeLocked() || isFirstColumn(column)"
+                  (click)="moveColumnBy(column.id, -1)"
+                  data-testid="column-move-back"
+                  role="menuitem"
+                >
+                  <span class="rxb-i rxb-i-arrow-left" aria-hidden="true"></span>
+                  <span class="rxb-menu-item-label">
+                    {{ t('view.columnMenu.moveLeft') }}
+                    @if (isFirstColumn(column)) {
+                      <span class="rxb-menu-item-hint">{{ t('view.columnMenu.leftmost') }}</span>
+                    }
+                  </span>
+                </button>
+                <button
+                  class="rxb-menu-item"
+                  [disabled]="writeLocked() || isLastColumn(column)"
+                  (click)="moveColumnBy(column.id, 1)"
+                  data-testid="column-move-forward"
+                  role="menuitem"
+                >
+                  <span class="rxb-i rxb-i-arrow-right" aria-hidden="true"></span>
+                  <span class="rxb-menu-item-label">
+                    {{ t('view.columnMenu.moveRight') }}
+                    @if (isLastColumn(column)) {
+                      <span class="rxb-menu-item-hint">{{ t('view.columnMenu.rightmost') }}</span>
+                    }
+                  </span>
+                </button>
+              </div>
+            }
+          }
+          @case ('task-menu') {
+            @if (taskById(pop.targetId); as task) {
+              <button class="rxb-menu-item" (click)="openDetail(task.id)" data-testid="task-menu-open" role="menuitem">
+                <span class="rxb-i rxb-i-open" aria-hidden="true"></span>
+                {{ t('view.taskMenu.open') }}
+                <kbd class="rxb-kbd">↵</kbd>
+              </button>
+              <button
+                class="rxb-menu-item"
+                [disabled]="writeLocked()"
+                (click)="startTaskTitle(task)"
+                data-testid="task-edit-title"
+                role="menuitem"
+              >
+                <span class="rxb-i rxb-i-pencil" aria-hidden="true"></span>
+                {{ t('view.taskMenu.editTitle') }}
+                <kbd class="rxb-kbd">F2</kbd>
+              </button>
+              <div class="rxb-menu-divider" role="separator"></div>
+              <button
+                class="rxb-menu-item"
+                [disabled]="writeLocked()"
+                (click)="openMovePicker(task)"
+                aria-haspopup="listbox"
+                data-testid="task-move-to-column"
+                role="menuitem"
+              >
+                <span class="rxb-i rxb-i-arrow-right" aria-hidden="true"></span>
+                {{ t('view.taskMenu.moveToColumn') }}
+                <span class="rxb-i rxb-i-chevron-right" aria-hidden="true"></span>
+              </button>
+              <button
+                class="rxb-menu-item"
+                [disabled]="writeLocked() || !canMoveTask(task, 'up')"
+                (click)="moveTaskBy(task, 'up')"
+                data-testid="task-move-up"
+                role="menuitem"
+              >
+                <span class="rxb-i rxb-i-arrow-up" aria-hidden="true"></span>
+                {{ t('view.taskMenu.moveUp') }}
+                <kbd class="rxb-kbd">⌥↑</kbd>
+              </button>
+              <button
+                class="rxb-menu-item"
+                [disabled]="writeLocked() || !canMoveTask(task, 'down')"
+                (click)="moveTaskBy(task, 'down')"
+                data-testid="task-move-down"
+                role="menuitem"
+              >
+                <span class="rxb-i rxb-i-arrow-down" aria-hidden="true"></span>
+                {{ t('view.taskMenu.moveDown') }}
+                <kbd class="rxb-kbd">⌥↓</kbd>
+              </button>
+              <div class="rxb-menu-divider" role="separator"></div>
+              <button
+                class="rxb-menu-item rxb-menu-item-danger"
+                [disabled]="writeLocked()"
+                (click)="confirmTaskDelete(task)"
+                data-testid="task-delete"
+                role="menuitem"
+              >
+                <span class="rxb-i rxb-i-trash" aria-hidden="true"></span>
+                {{ t('common.deleteTask') }}
+                <kbd class="rxb-kbd">Del</kbd>
+              </button>
+            }
+          }
+          @default {
+            <p class="rxb-picker-title">
+              {{ pop.kind === 'detail-label-picker' ? t('view.picker.chooseLabels') : t('view.picker.moveToColumn') }}
+            </p>
+            <div class="rxb-picker-filter">
+              <input
+                class="rxb-input"
+                [attr.aria-label]="t('view.picker.filter')"
+                [placeholder]="t('view.picker.filter')"
+                [value]="pickerQuery()"
+                (input)="onPickerInput(inputValue($event))"
+                (keydown)="onPickerKeydown($event)"
+                data-autofocus
+                data-testid="picker-filter"
+              />
+            </div>
+            <!-- listbox 只容 option：空态段落放在 listbox 之外 -->
+            @if (pickerOptions().length > 0) {
+              <div
+                [attr.aria-label]="
+                  pop.kind === 'detail-label-picker' ? t('view.picker.chooseLabels') : t('view.picker.moveToColumn')
+                "
+                [attr.aria-multiselectable]="pop.kind === 'detail-label-picker'"
+                role="listbox"
+              >
+                @for (option of pickerOptions(); track option.id; let index = $index) {
+                  <button
+                    class="rxb-menu-item"
+                    [attr.aria-selected]="option.selected"
+                    [class.is-active]="index === pickerActive()"
+                    (click)="choosePickerOption(option.id)"
+                    data-testid="picker-option"
+                    role="option"
+                  >
+                    <span class="rxb-picker-check">
+                      @if (option.selected) {
+                        <span class="rxb-i rxb-i-check" aria-hidden="true"></span>
+                      }
+                    </span>
+                    @if (option.color) {
+                      <span class="rxb-swatch" [style.background-color]="option.color" aria-hidden="true"></span>
+                    }
+                    {{ option.label }}
+                  </button>
+                }
+              </div>
+            } @else {
+              <p class="rxb-picker-empty">{{ t('view.picker.empty') }}</p>
+            }
+            @if (canCreateLabelFromPicker()) {
+              <div class="rxb-menu-divider" role="separator"></div>
+              <button class="rxb-menu-item" (click)="createLabelFromPicker()" data-testid="picker-create">
+                <span class="rxb-i rxb-i-plus" aria-hidden="true"></span>
+                {{ t('view.picker.createLabel', { name: pickerQuery().trim() }) }}
+              </button>
+            }
+          }
+        }
+      </div>
+    }
+
+    <!-- 模态对话框 -->
+    @if (dialog(); as current) {
+      <div class="rxb-dialog-backdrop" (mousedown)="onBackdropMousedown($event)" data-testid="dialog-backdrop">
+        @switch (current.kind) {
+          @case ('confirm-delete') {
+            <div
+              class="rxb-dialog"
+              [attr.aria-labelledby]="dialogTitleId"
+              aria-modal="true"
+              data-testid="confirm-delete"
+              role="alertdialog"
+            >
+              <div class="rxb-dialog-header">
+                <h2 class="rxb-dialog-title" [id]="dialogTitleId">{{ t('common.confirmDelete') }}</h2>
+              </div>
+              <div class="rxb-dialog-body">
+                @switch (current.plan.kind) {
+                  @case ('task') {
+                    <p>{{ t('view.dialog.confirmTaskDelete', { title: current.plan.taskTitle }) }}</p>
+                    <div class="rxb-impact">
+                      <span>{{ t('view.dialog.confirmTaskImpact', { count: current.plan.taskLabelIds.length }) }}</span>
+                    </div>
+                  }
+                  @case ('column') {
+                    <p>{{ t('view.dialog.confirmColumnDelete', { title: current.plan.columnTitle }) }}</p>
+                    <div class="rxb-impact">
+                      <span>{{ t('view.dialog.confirmColumnImpact1', { count: current.plan.taskIds.length }) }}</span>
+                      <span>
+                        {{ t('view.dialog.confirmColumnImpact2', { count: current.plan.taskLabelIds.length }) }}
+                      </span>
+                    </div>
+                  }
+                  @case ('board') {
+                    <p>{{ t('view.dialog.confirmBoardDelete', { title: current.plan.boardTitle }) }}</p>
+                    <div class="rxb-impact">
+                      <span>
+                        {{
+                          t('view.dialog.confirmBoardImpact', {
+                            columns: current.plan.columnIds.length,
+                            tasks: current.plan.taskIds.length,
+                            labels: current.plan.boardLabelIds.length,
+                            taskLabels: current.plan.taskLabelIds.length
+                          })
+                        }}
+                      </span>
+                    </div>
+                  }
+                }
+                <p class="rxb-hint">{{ t('view.dialog.deleteUndoHint') }}</p>
+              </div>
+              <div class="rxb-dialog-footer">
+                <button class="rxb-btn" (click)="closeDialog()" data-autofocus data-testid="confirm-delete-no">
+                  {{ t('common.cancel') }}
+                </button>
+                <button
+                  class="rxb-btn rxb-btn-danger"
+                  (click)="executeConfirmedDelete()"
+                  data-testid="confirm-delete-yes"
+                >
+                  {{ t('common.confirmDelete') }}
+                </button>
+              </div>
+            </div>
+          }
+          @case ('confirm-label-delete') {
+            <div
+              class="rxb-dialog"
+              [attr.aria-labelledby]="dialogTitleId"
+              aria-modal="true"
+              data-testid="confirm-delete"
+              role="alertdialog"
+            >
+              <div class="rxb-dialog-header">
+                <h2 class="rxb-dialog-title" [id]="dialogTitleId">{{ t('view.dialog.deleteLabelTitle') }}</h2>
+              </div>
+              <div class="rxb-dialog-body">
+                <p>{{ t('view.dialog.confirmLabelDelete', { name: current.plan.labelName }) }}</p>
+                <div class="rxb-impact">
+                  <span>{{ t('view.dialog.labelImpact', { count: current.plan.taskLabelIds.length }) }}</span>
+                </div>
+                <p class="rxb-hint">{{ t('view.dialog.deleteUndoHint') }}</p>
+              </div>
+              <div class="rxb-dialog-footer">
+                <button class="rxb-btn" (click)="closeDialog()" data-autofocus data-testid="confirm-delete-no">
+                  {{ t('common.cancel') }}
+                </button>
+                <button
+                  class="rxb-btn rxb-btn-danger"
+                  (click)="executeConfirmedDelete()"
+                  data-testid="confirm-delete-yes"
+                >
+                  {{ t('common.confirmDelete') }}
+                </button>
+              </div>
+            </div>
+          }
+          @case ('board-composer') {
+            <div
+              class="rxb-dialog"
+              [attr.aria-labelledby]="dialogTitleId"
+              aria-modal="true"
+              data-testid="board-composer"
+              role="dialog"
+            >
+              <div class="rxb-dialog-header">
+                <h2 class="rxb-dialog-title" [id]="dialogTitleId">{{ t('common.newBoard') }}</h2>
+                <button
+                  class="rxb-btn rxb-btn-sm rxb-btn-icon rxb-btn-invisible"
+                  [attr.aria-label]="t('common.close')"
+                  (click)="closeDialog()"
+                  data-testid="dialog-close"
+                >
+                  <span class="rxb-i rxb-i-close" aria-hidden="true"></span>
+                </button>
+              </div>
+              <div class="rxb-dialog-body">
+                <label class="rxb-form-field">
+                  {{ t('view.dialog.boardName') }}
+                  <input
+                    class="rxb-input"
+                    [placeholder]="t('view.dialog.boardNamePlaceholder')"
+                    [value]="boardComposerTitle()"
+                    (input)="boardComposerTitle.set(inputValue($event))"
+                    (keydown.enter)="submitBoardComposer()"
+                    data-autofocus
+                    data-testid="board-composer-input"
+                  />
+                </label>
+              </div>
+              <div class="rxb-dialog-footer">
+                <button class="rxb-btn" (click)="closeDialog()">{{ t('common.cancel') }}</button>
+                <button
+                  class="rxb-btn rxb-btn-primary"
+                  [disabled]="boardComposerTitle().trim() === ''"
+                  (click)="submitBoardComposer()"
+                  data-testid="board-composer-submit"
+                >
+                  {{ t('view.dialog.create') }}
+                </button>
+              </div>
+            </div>
+          }
+          @case ('labels') {
+            <div
+              class="rxb-dialog"
+              [attr.aria-labelledby]="dialogTitleId"
+              aria-modal="true"
+              data-testid="label-manager"
+              role="dialog"
+            >
+              <div class="rxb-dialog-header">
+                <h2 class="rxb-dialog-title" [id]="dialogTitleId">
+                  {{
+                    labelEditor() === null ? t('view.dialog.labelsTitle')
+                    : labelEditor()?.labelId === null ? t('view.dialog.newLabelTitle')
+                    : t('view.dialog.editLabelTitle')
+                  }}
+                </h2>
+                <button
+                  class="rxb-btn rxb-btn-sm rxb-btn-icon rxb-btn-invisible"
+                  [attr.aria-label]="t('common.close')"
+                  (click)="closeDialog()"
+                  data-testid="dialog-close"
+                >
+                  <span class="rxb-i rxb-i-close" aria-hidden="true"></span>
+                </button>
+              </div>
+              @if (labelEditor(); as editor) {
+                <div class="rxb-dialog-body" data-testid="label-editor">
+                  <div class="rxb-label-preview">
+                    <span
+                      class="rxb-label"
+                      [style.background-color]="previewColor(editor.color)"
+                      [style.color]="labelTextColor(previewColor(editor.color))"
+                    >
+                      {{ editor.name.trim() || t('view.dialog.labelPreview') }}
+                    </span>
+                  </div>
+                  <label class="rxb-form-field">
+                    {{ t('view.dialog.name') }}
+                    <input
+                      class="rxb-input"
+                      [value]="editor.name"
+                      (input)="updateLabelEditor({ name: inputValue($event) })"
+                      (keydown.enter)="saveLabelEditor()"
+                      data-autofocus
+                      data-testid="label-name-input"
+                    />
+                  </label>
+                  <div class="rxb-form-field" [attr.aria-label]="t('view.dialog.color')" role="group">
+                    {{ t('view.dialog.color') }}
+                    <div class="rxb-swatches">
+                      @for (option of labelColors; track option.color) {
+                        <button
+                          class="rxb-swatch-button"
+                          [attr.aria-label]="option.name"
+                          [attr.aria-pressed]="sameColor(option.color, editor.color)"
+                          [style.background-color]="option.color"
+                          (click)="updateLabelEditor({ color: option.color })"
+                          data-testid="label-color-option"
+                        >
+                          @if (sameColor(option.color, editor.color)) {
+                            <span
+                              class="rxb-i rxb-i-check"
+                              [style.color]="labelTextColor(option.color)"
+                              aria-hidden="true"
+                            ></span>
+                          }
+                        </button>
+                      }
+                    </div>
+                    <div class="rxb-color-row">
+                      <span class="rxb-hint">{{ t('view.dialog.customColor') }}</span>
+                      <input
+                        class="rxb-input"
+                        [attr.aria-label]="t('view.dialog.customColorLabel')"
+                        [value]="editor.color"
+                        (input)="updateLabelEditor({ color: inputValue($event) })"
+                        data-testid="label-color-input"
+                        maxlength="7"
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div class="rxb-dialog-footer">
+                  <button class="rxb-btn" (click)="cancelLabelEditor()" data-testid="label-editor-cancel">
+                    {{ t('common.cancel') }}
+                  </button>
+                  <button
+                    class="rxb-btn rxb-btn-primary"
+                    [disabled]="editor.name.trim() === '' || !isValidColor(editor.color)"
+                    (click)="saveLabelEditor()"
+                    data-testid="label-editor-save"
+                  >
+                    {{ t('common.save') }}
+                  </button>
+                </div>
+              } @else {
+                <div class="rxb-dialog-body">
+                  @if (b.labels().length === 0) {
+                    <p class="rxb-hint">{{ t('view.dialog.noLabels') }}</p>
+                  }
+                  <ul class="rxb-label-list">
+                    @for (label of b.labels(); track label.id) {
+                      <li class="rxb-label-row" data-testid="label-row">
+                        <span
+                          class="rxb-label"
+                          [style.background-color]="label.color"
+                          [style.color]="labelTextColor(label.color)"
+                          data-testid="label-chip"
+                        >
+                          {{ label.name }}
+                        </span>
+                        <button
+                          class="rxb-btn rxb-btn-sm"
+                          [attr.aria-label]="t('view.dialog.editLabel', { name: label.name })"
+                          [disabled]="writeLocked()"
+                          (click)="startEditLabel(label)"
+                          data-testid="label-edit"
+                        >
+                          {{ t('common.edit') }}
+                        </button>
+                        <button
+                          class="rxb-btn rxb-btn-sm rxb-btn-danger"
+                          [attr.aria-label]="t('view.dialog.deleteLabel', { name: label.name })"
+                          [disabled]="writeLocked()"
+                          (click)="deleteLabel(label)"
+                          data-testid="label-delete"
+                        >
+                          {{ t('common.delete') }}
+                        </button>
+                      </li>
+                    }
+                  </ul>
+                </div>
+                <div class="rxb-dialog-footer">
+                  <button
+                    class="rxb-btn rxb-btn-primary"
+                    [disabled]="writeLocked()"
+                    (click)="startCreateLabel()"
+                    data-autofocus
+                    data-testid="create-label"
+                  >
+                    <span class="rxb-i rxb-i-plus" aria-hidden="true"></span>
+                    {{ t('view.dialog.newLabelTitle') }}
+                  </button>
+                </div>
+              }
+            </div>
+          }
+          @case ('search') {
+            <div
+              class="rxb-dialog rxb-dialog-wide"
+              [attr.aria-labelledby]="dialogTitleId"
+              aria-modal="true"
+              data-testid="board-search"
+              role="dialog"
+            >
+              <div class="rxb-dialog-header">
+                <h2 class="rxb-dialog-title" [id]="dialogTitleId">{{ t('view.search.title') }}</h2>
+                <button
+                  class="rxb-btn rxb-btn-sm rxb-btn-icon rxb-btn-invisible"
+                  [attr.aria-label]="t('common.close')"
+                  (click)="closeDialog()"
+                  data-testid="dialog-close"
+                >
+                  <span class="rxb-i rxb-i-close" aria-hidden="true"></span>
+                </button>
+              </div>
+              <div class="rxb-dialog-body">
+                <input
+                  class="rxb-input"
+                  [attr.aria-label]="t('view.search.title')"
+                  [disabled]="!b.searchSource"
+                  [placeholder]="
+                    b.searchSource ? t('view.search.placeholder') : searchUnavailableText(b.searchUnavailableReason)
+                  "
+                  [value]="searchQuery()"
+                  (input)="onSearchInput(inputValue($event))"
+                  data-autofocus
+                  data-testid="board-search-input"
+                />
+                @if (!b.searchSource) {
+                  <p class="rxb-hint" data-testid="board-search-unavailable">
+                    {{ searchUnavailableText(b.searchUnavailableReason) }}
+                  </p>
+                }
+                @if (searchQuery().trim() !== '') {
+                  <div class="rxb-search-results" data-testid="board-search-results">
+                    @switch (searchState()) {
+                      @case ('loading') {
+                        <p class="rxb-hint" data-testid="board-search-loading">{{ t('view.search.loading') }}</p>
+                      }
+                      @case ('error') {
+                        <p class="rxb-hint" data-testid="board-search-error">{{ searchErrorText() }}</p>
+                      }
+                      @case ('empty') {
+                        <p class="rxb-hint" data-testid="board-search-empty">{{ t('view.search.empty') }}</p>
+                      }
+                      @default {
+                        @for (result of searchResults(); track result.id) {
+                          <button
+                            class="rxb-search-result"
+                            (click)="onSearchResultClick(result)"
+                            data-testid="board-search-result"
+                          >
+                            <span class="rxb-search-result-title">{{ searchResultTitle(result) }}</span>
+                            <span class="rxb-search-result-column">{{ searchColumnTitle(result) }}</span>
+                            <span class="rxb-search-result-snippet">{{ result.snippet }}</span>
+                          </button>
+                        }
+                        @if (searchHasMore()) {
+                          <button class="rxb-btn rxb-btn-sm" (click)="onSearchMore()" data-testid="board-search-more">
+                            {{ t('view.search.more') }}
+                          </button>
+                        }
+                      }
+                    }
+                  </div>
+                }
+              </div>
+            </div>
+          }
+          @case ('shortcuts') {
+            <div
+              class="rxb-dialog rxb-dialog-wide"
+              [attr.aria-labelledby]="dialogTitleId"
+              aria-modal="true"
+              data-testid="shortcuts-dialog"
+              role="dialog"
+            >
+              <div class="rxb-dialog-header">
+                <h2 class="rxb-dialog-title" [id]="dialogTitleId">{{ t('common.keyboardShortcuts') }}</h2>
+                <button
+                  class="rxb-btn rxb-btn-sm rxb-btn-icon rxb-btn-invisible"
+                  [attr.aria-label]="t('common.close')"
+                  (click)="closeDialog()"
+                  data-autofocus
+                  data-testid="dialog-close"
+                >
+                  <span class="rxb-i rxb-i-close" aria-hidden="true"></span>
+                </button>
+              </div>
+              <div class="rxb-dialog-body">
+                <div class="rxb-shortcuts">
+                  @for (group of shortcutGroups; track group.titleKey) {
+                    <section class="rxb-shortcut-group">
+                      <h3 class="rxb-panel-section-title">{{ t(group.titleKey) }}</h3>
+                      @for (item of group.items; track item.labelKey) {
+                        <div class="rxb-shortcut">
+                          <span>{{ t(item.labelKey) }}</span>
+                          <span>
+                            @for (key of item.keys; track key) {
+                              <kbd class="rxb-kbd">{{ key }}</kbd>
+                            }
+                          </span>
+                        </div>
+                      }
+                    </section>
+                  }
+                </div>
+              </div>
+            </div>
+          }
+        }
+      </div>
+    }
+
+    @if (toast(); as current) {
+      <div class="rxb-toast" aria-live="polite" data-testid="board-toast" role="status">
+        <span>{{ current.message }}</span>
+        @if (current.undoable) {
+          <button
+            class="rxb-btn rxb-btn-sm rxb-toast-undo"
+            [disabled]="writeLocked() || b.undoCount() === 0"
+            (click)="undoFromToast()"
+            data-testid="board-toast-undo"
+          >
+            {{ t('view.undo.label') }}
+          </button>
+        }
+        <button
+          class="rxb-btn rxb-btn-sm rxb-btn-icon"
+          [attr.aria-label]="t('view.banner.closeNotice')"
+          (click)="toast.set(null)"
+          data-testid="board-toast-close"
+        >
+          <span class="rxb-i rxb-i-close" aria-hidden="true"></span>
+        </button>
+      </div>
+    }
+  }
+</section>

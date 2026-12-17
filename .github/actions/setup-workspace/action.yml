@@ -1,0 +1,116 @@
+name: Setup workspace
+description: pnpm + Node + 依赖安装。CI 里每个 job 的固定开销，抽出来避免十几处复制粘贴各自漂移。
+
+inputs:
+  save-metadata-cache:
+    description: >
+      安装后保存 pnpm 元数据与 lockfile 校验记录；在 main 上还保存 pnpm store。
+      只由 CI setup job 写入（多个 job 用同一 key 写入只有第一个生效，其余打 warning）。
+    required: false
+    default: 'false'
+  free-disk:
+    description: >
+      根分区紧张时是否删除 runner 预装但本仓库用不到的工具链（约 16-19GB）。
+      只有会写大量产物的 job 需要：全量 build、Supabase lane、e2e。
+      普通 test lane 不开。删除本身不再是固定开销：先查空闲，
+      低于阈值才动手（2026-09 实测新镜像删前 ~87G 空闲，多数 job 零成本）。
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    # 根分区写满曾导致两类事故：Chromium 因 /tmp 共享内存归零而崩溃、
+    # rolldown 报 ENOSPC（os error 28）。删的都是 runner 预装、本仓库不碰的东西。
+    # 但这只在真不够时才需要：旧 7GB runner 时代的无条件删除，在现在的
+    # 145G 镜像上每 job 白付 30-100s（run 96566026767 的 extras 甚至花了 276s，
+    # 而删前日志显示已有 87G 空闲）。阈值防御保留，常态下零成本。
+    - name: Free disk space
+      if: inputs.free-disk == 'true'
+      shell: bash
+      run: |
+        free_kb=$(df -P / | awk 'NR==2 {print $4}')
+        echo "root free space: $((free_kb / 1024 / 1024))G"
+        if [ "$free_kb" -lt $((20 * 1024 * 1024)) ]; then
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/.ghcup
+          df -h / | tail -1
+        else
+          echo "skip cleanup: free space above 20G threshold"
+        fi
+
+    # 第三方 action 一律钉 commit SHA，不用可变的 tag/分支：tag 可以被强推，
+    # 一次上游账号失陷就能拿到所有 CI 的 secrets 和 id-token。尾注的 `# vX` 是
+    # Dependabot 的约定 —— 它认这个注释，升级时 SHA 和注释一起改。
+    - name: Install pnpm
+      uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      with:
+        run_install: false
+
+    # 不用 setup-node 的 `cache: 'pnpm'`：它在 job 结束时无条件回写，每个改了 lockfile 的 PR
+    # 都存一份只有自己看得见的 store（Actions cache 的分支作用域）。2026-12-05 时仓库缓存
+    # 10.74GB / 上限 10GB，其中 PR 作用域的 store 有 5 份共约 4.6GB（含 release-desktop 的 macOS / Windows），
+    # LRU 于是开始驱逐所有 PR 共用的 main 缓存。改成下面显式的 restore + 只在 main 上 save。
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: .nvmrc
+
+    - name: Resolve pnpm store path
+      id: store-path
+      shell: bash
+      run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+    # restore-keys 前缀回退：改了 lockfile 的 PR 也能拿到 main 上最近一份 store，只补下载差量。
+    # 之前 setup-node 的 key 是精确匹配，lockfile 一变就整份冷下载。
+    - name: Restore pnpm store
+      id: store-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.store-path.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', '.nvmrc') }}
+        restore-keys: |
+          pnpm-store-${{ runner.os }}-${{ runner.arch }}-
+
+    # 上面只缓存 store，pnpm 12 的供应链校验记录与元数据另在 cacheDir。
+    # run 40650707113 全部 3322 个包复用，却在一次元数据请求上等了 565 秒。
+    - name: Resolve pnpm metadata cache
+      id: metadata-path
+      shell: bash
+      run: echo "path=$(pnpm cache path)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore pnpm metadata cache
+      id: metadata-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.metadata-path.outputs.path }}
+        key: pnpm-metadata-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json', '.nvmrc') }}
+        restore-keys: |
+          pnpm-metadata-${{ runner.os }}-
+
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile --prefer-offline --fetch-timeout=30000
+
+    # restore-keys 回退会把上一份 store 整个带进来，不修剪的话每换一次 lockfile 就多攒一批旧包。
+    # runner 上只有本仓库，prune 后剩下的正好是当前 lockfile 用到的包。
+    - name: Prune pnpm store
+      if: inputs.save-metadata-cache == 'true' && github.ref == 'refs/heads/main' && steps.store-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: pnpm store prune
+
+    - name: Save pnpm store
+      if: inputs.save-metadata-cache == 'true' && github.ref == 'refs/heads/main' && steps.store-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.store-path.outputs.path }}
+        key: ${{ steps.store-cache.outputs.cache-primary-key }}
+
+    - name: Save pnpm metadata cache
+      if: inputs.save-metadata-cache == 'true' && steps.metadata-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.metadata-path.outputs.path }}
+        key: ${{ steps.metadata-cache.outputs.cache-primary-key }}

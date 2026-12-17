@@ -1,0 +1,1552 @@
+{
+  "entries": {
+    ".": [
+      {
+        "name": "_resetEditorRegistry",
+        "kind": "value"
+      },
+      {
+        "name": "actionsColumn",
+        "kind": "value"
+      },
+      {
+        "name": "AngularHeadlessOptions",
+        "kind": "type"
+      },
+      {
+        "name": "applyClipboard",
+        "kind": "value"
+      },
+      {
+        "name": "applyListViewColumns",
+        "kind": "value"
+      },
+      {
+        "name": "applyPopoverPosition",
+        "kind": "value"
+      },
+      {
+        "name": "applySystemText",
+        "kind": "value"
+      },
+      {
+        "name": "BatchChangeItem",
+        "kind": "type"
+      },
+      {
+        "name": "buildDetailTabs",
+        "kind": "value"
+      },
+      {
+        "name": "buildEditableColumns",
+        "kind": "value"
+      },
+      {
+        "name": "BuildEditableColumnsOptions",
+        "kind": "type"
+      },
+      {
+        "name": "buildFieldTree",
+        "kind": "value"
+      },
+      {
+        "name": "buildFieldTreeView",
+        "kind": "value"
+      },
+      {
+        "name": "buildFormFields",
+        "kind": "value"
+      },
+      {
+        "name": "buildListViewOrderBy",
+        "kind": "value"
+      },
+      {
+        "name": "buildListViewRecords",
+        "kind": "value"
+      },
+      {
+        "name": "buildListViewTableOptions",
+        "kind": "value"
+      },
+      {
+        "name": "buildPropertyColumn",
+        "kind": "value"
+      },
+      {
+        "name": "buildTableOptions",
+        "kind": "value"
+      },
+      {
+        "name": "BUILTIN_VALIDATION_RULES",
+        "kind": "value"
+      },
+      {
+        "name": "calcPopoverPosition",
+        "kind": "value"
+      },
+      {
+        "name": "calculateDropMode",
+        "kind": "value"
+      },
+      {
+        "name": "calendarDateOf",
+        "kind": "value"
+      },
+      {
+        "name": "canReorderEntityList",
+        "kind": "value"
+      },
+      {
+        "name": "CapabilityDeniedReason",
+        "kind": "type"
+      },
+      {
+        "name": "CellChangeEvent",
+        "kind": "type"
+      },
+      {
+        "name": "CellTooltipManager",
+        "kind": "both"
+      },
+      {
+        "name": "changeCellValue",
+        "kind": "value"
+      },
+      {
+        "name": "ClipboardCell",
+        "kind": "type"
+      },
+      {
+        "name": "ClipboardContent",
+        "kind": "type"
+      },
+      {
+        "name": "cloneStructured",
+        "kind": "value"
+      },
+      {
+        "name": "cn",
+        "kind": "value"
+      },
+      {
+        "name": "collectDeleteWrites",
+        "kind": "value"
+      },
+      {
+        "name": "collectReorderedIds",
+        "kind": "value"
+      },
+      {
+        "name": "commitRowMove",
+        "kind": "value"
+      },
+      {
+        "name": "completeTableEdit",
+        "kind": "value"
+      },
+      {
+        "name": "computeTooltipPosition",
+        "kind": "value"
+      },
+      {
+        "name": "CreateCapability",
+        "kind": "type"
+      },
+      {
+        "name": "createDefaultFormData",
+        "kind": "value"
+      },
+      {
+        "name": "createEntityDetailController",
+        "kind": "value"
+      },
+      {
+        "name": "createEntityDetailHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "createEntityDialogController",
+        "kind": "value"
+      },
+      {
+        "name": "createEntityDialogHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "createEntityDirtyTracker",
+        "kind": "value"
+      },
+      {
+        "name": "createEntityFormController",
+        "kind": "value"
+      },
+      {
+        "name": "createEntityFormHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "createEntityListController",
+        "kind": "value"
+      },
+      {
+        "name": "createEntityListHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "createEntityRowNavigator",
+        "kind": "value"
+      },
+      {
+        "name": "createFieldNodeMap",
+        "kind": "value"
+      },
+      {
+        "name": "createListTable",
+        "kind": "value"
+      },
+      {
+        "name": "createListViewState",
+        "kind": "value"
+      },
+      {
+        "name": "createOperatorRegistry",
+        "kind": "value"
+      },
+      {
+        "name": "createQueryBuilderController",
+        "kind": "value"
+      },
+      {
+        "name": "createQueryBuilderHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "createQueryBuilderService",
+        "kind": "value"
+      },
+      {
+        "name": "createQueryConverter",
+        "kind": "value"
+      },
+      {
+        "name": "createQueryTableController",
+        "kind": "value"
+      },
+      {
+        "name": "createQueryTableHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "createSchemaFromEntities",
+        "kind": "value"
+      },
+      {
+        "name": "createSchemaFromEntity",
+        "kind": "value"
+      },
+      {
+        "name": "createSchemaParser",
+        "kind": "value"
+      },
+      {
+        "name": "createTheme",
+        "kind": "value"
+      },
+      {
+        "name": "createValidationService",
+        "kind": "value"
+      },
+      {
+        "name": "CSSVariables",
+        "kind": "type"
+      },
+      {
+        "name": "DAISY_COLORS",
+        "kind": "value"
+      },
+      {
+        "name": "DateEditor",
+        "kind": "both"
+      },
+      {
+        "name": "dateFieldDisplay",
+        "kind": "value"
+      },
+      {
+        "name": "DateFieldDisplay",
+        "kind": "type"
+      },
+      {
+        "name": "DateFieldParts",
+        "kind": "type"
+      },
+      {
+        "name": "DEFAULT_COLUMN_SIZES",
+        "kind": "value"
+      },
+      {
+        "name": "DEFAULT_OPERATORS",
+        "kind": "value"
+      },
+      {
+        "name": "DEFAULT_QUERY_BUILDER_THEME",
+        "kind": "value"
+      },
+      {
+        "name": "defaultListOrderBy",
+        "kind": "value"
+      },
+      {
+        "name": "defaultModelI18n",
+        "kind": "value"
+      },
+      {
+        "name": "DELETE_COLOR",
+        "kind": "value"
+      },
+      {
+        "name": "deriveCreateCapability",
+        "kind": "value"
+      },
+      {
+        "name": "deriveEntityCapabilities",
+        "kind": "value"
+      },
+      {
+        "name": "deriveRowCapabilities",
+        "kind": "value"
+      },
+      {
+        "name": "deriveWriteBlockedReason",
+        "kind": "value"
+      },
+      {
+        "name": "describeEntityRow",
+        "kind": "value"
+      },
+      {
+        "name": "describeHistoryBarrier",
+        "kind": "value"
+      },
+      {
+        "name": "DetailFormTab",
+        "kind": "type"
+      },
+      {
+        "name": "DetailTab",
+        "kind": "type"
+      },
+      {
+        "name": "DetailTabBase",
+        "kind": "type"
+      },
+      {
+        "name": "DetailTableTab",
+        "kind": "type"
+      },
+      {
+        "name": "DetailTabType",
+        "kind": "type"
+      },
+      {
+        "name": "disabledEditorForReadonly",
+        "kind": "value"
+      },
+      {
+        "name": "DISPLAY_ONLY_FIELDS",
+        "kind": "value"
+      },
+      {
+        "name": "ensureBaseEditorRegistered",
+        "kind": "value"
+      },
+      {
+        "name": "ENTITY_TABLE_CONFIG",
+        "kind": "value"
+      },
+      {
+        "name": "EntityCapabilities",
+        "kind": "type"
+      },
+      {
+        "name": "EntityCapabilityContext",
+        "kind": "type"
+      },
+      {
+        "name": "EntityDetailComponent",
+        "kind": "both"
+      },
+      {
+        "name": "EntityDetailController",
+        "kind": "both"
+      },
+      {
+        "name": "EntityDetailControllerOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityDetailDialogData",
+        "kind": "type"
+      },
+      {
+        "name": "EntityDetailSnapshot",
+        "kind": "type"
+      },
+      {
+        "name": "EntityDialogComponent",
+        "kind": "both"
+      },
+      {
+        "name": "EntityDialogController",
+        "kind": "both"
+      },
+      {
+        "name": "EntityDialogControllerOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityDialogSnapshot",
+        "kind": "type"
+      },
+      {
+        "name": "EntityDirtyListener",
+        "kind": "type"
+      },
+      {
+        "name": "EntityDirtyTracker",
+        "kind": "both"
+      },
+      {
+        "name": "EntityFieldConfig",
+        "kind": "type"
+      },
+      {
+        "name": "EntityFieldType",
+        "kind": "type"
+      },
+      {
+        "name": "EntityFormComponent",
+        "kind": "both"
+      },
+      {
+        "name": "EntityFormController",
+        "kind": "both"
+      },
+      {
+        "name": "EntityFormControllerOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityFormData",
+        "kind": "type"
+      },
+      {
+        "name": "EntityFormEvent",
+        "kind": "type"
+      },
+      {
+        "name": "EntityFormFieldSnapshot",
+        "kind": "type"
+      },
+      {
+        "name": "EntityFormSnapshot",
+        "kind": "type"
+      },
+      {
+        "name": "EntityFormSubmitResult",
+        "kind": "type"
+      },
+      {
+        "name": "EntityFormValidationEvent",
+        "kind": "type"
+      },
+      {
+        "name": "EntityInstance",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListComponent",
+        "kind": "both"
+      },
+      {
+        "name": "EntityListController",
+        "kind": "both"
+      },
+      {
+        "name": "EntityListControllerOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListDataSource",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListEvent",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListInput",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListLoadContext",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListLoadResult",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListSnapshot",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRowAction",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRowActionIcon",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRowNavigator",
+        "kind": "both"
+      },
+      {
+        "name": "EntityRowNavigatorOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityTableComponent",
+        "kind": "both"
+      },
+      {
+        "name": "EntityTableConfig",
+        "kind": "type"
+      },
+      {
+        "name": "EntityTableHandle",
+        "kind": "type"
+      },
+      {
+        "name": "EntityTableRecord",
+        "kind": "type"
+      },
+      {
+        "name": "entityToFormData",
+        "kind": "value"
+      },
+      {
+        "name": "EntityWriteBlockedReason",
+        "kind": "type"
+      },
+      {
+        "name": "EntityWriteConflictChoice",
+        "kind": "type"
+      },
+      {
+        "name": "EntityWriteConflictField",
+        "kind": "type"
+      },
+      {
+        "name": "EntityWriteConflictView",
+        "kind": "type"
+      },
+      {
+        "name": "EntityWriteGuard",
+        "kind": "both"
+      },
+      {
+        "name": "EntityWriteOutcome",
+        "kind": "type"
+      },
+      {
+        "name": "EnumEditor",
+        "kind": "both"
+      },
+      {
+        "name": "EnumItem",
+        "kind": "type"
+      },
+      {
+        "name": "extractEntityFields",
+        "kind": "value"
+      },
+      {
+        "name": "extractFieldsFromMetadata",
+        "kind": "value"
+      },
+      {
+        "name": "extractKeyValueFields",
+        "kind": "value"
+      },
+      {
+        "name": "extractRelationTargetFields",
+        "kind": "value"
+      },
+      {
+        "name": "extractSystemFields",
+        "kind": "value"
+      },
+      {
+        "name": "FieldExtractorConfig",
+        "kind": "type"
+      },
+      {
+        "name": "FieldMetadata",
+        "kind": "type"
+      },
+      {
+        "name": "FieldSelectorComponent",
+        "kind": "both"
+      },
+      {
+        "name": "FieldTreeNode",
+        "kind": "type"
+      },
+      {
+        "name": "FieldTreeViewItem",
+        "kind": "type"
+      },
+      {
+        "name": "FieldValidationError",
+        "kind": "type"
+      },
+      {
+        "name": "FilterQuery",
+        "kind": "type"
+      },
+      {
+        "name": "filterVisibleFields",
+        "kind": "value"
+      },
+      {
+        "name": "findNodeByValue",
+        "kind": "value"
+      },
+      {
+        "name": "findOptionLabel",
+        "kind": "value"
+      },
+      {
+        "name": "flattenFieldTree",
+        "kind": "value"
+      },
+      {
+        "name": "formatAsTsv",
+        "kind": "value"
+      },
+      {
+        "name": "formatDateToYmd",
+        "kind": "value"
+      },
+      {
+        "name": "formatDateValue",
+        "kind": "value"
+      },
+      {
+        "name": "formatEntityFieldValue",
+        "kind": "value"
+      },
+      {
+        "name": "formatEntitySaveError",
+        "kind": "value"
+      },
+      {
+        "name": "formDataToEntityChanges",
+        "kind": "value"
+      },
+      {
+        "name": "FormFieldChangeEvent",
+        "kind": "type"
+      },
+      {
+        "name": "FormFieldConfig",
+        "kind": "type"
+      },
+      {
+        "name": "FormFieldValidationError",
+        "kind": "type"
+      },
+      {
+        "name": "FormMode",
+        "kind": "type"
+      },
+      {
+        "name": "FormValidationResult",
+        "kind": "type"
+      },
+      {
+        "name": "generateId",
+        "kind": "value"
+      },
+      {
+        "name": "getCellRecord",
+        "kind": "value"
+      },
+      {
+        "name": "getCSSVariables",
+        "kind": "value"
+      },
+      {
+        "name": "getCSSVariableValue",
+        "kind": "value"
+      },
+      {
+        "name": "getDefaultColors",
+        "kind": "value"
+      },
+      {
+        "name": "getDefaultOperatorRegistry",
+        "kind": "value"
+      },
+      {
+        "name": "getDefaultValueForType",
+        "kind": "value"
+      },
+      {
+        "name": "getDisplayNamePath",
+        "kind": "value"
+      },
+      {
+        "name": "getDocumentRootStyle",
+        "kind": "value"
+      },
+      {
+        "name": "getInputType",
+        "kind": "value"
+      },
+      {
+        "name": "getListViewFields",
+        "kind": "value"
+      },
+      {
+        "name": "getOperatorsForType",
+        "kind": "value"
+      },
+      {
+        "name": "getOptionGroupChildren",
+        "kind": "value"
+      },
+      {
+        "name": "getRelationIgnoreKeys",
+        "kind": "value"
+      },
+      {
+        "name": "getRowActions",
+        "kind": "value"
+      },
+      {
+        "name": "getTableContainer",
+        "kind": "value"
+      },
+      {
+        "name": "GlobalOverlayEditor",
+        "kind": "both"
+      },
+      {
+        "name": "handleTableKeydown",
+        "kind": "value"
+      },
+      {
+        "name": "HeaderPositionChange",
+        "kind": "type"
+      },
+      {
+        "name": "HeaderSortClick",
+        "kind": "type"
+      },
+      {
+        "name": "IconData",
+        "kind": "type"
+      },
+      {
+        "name": "IconLabeledItem",
+        "kind": "type"
+      },
+      {
+        "name": "IconListEditor",
+        "kind": "both"
+      },
+      {
+        "name": "injectEntityDetail",
+        "kind": "value"
+      },
+      {
+        "name": "injectEntityDetailHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "InjectEntityDetailReturn",
+        "kind": "type"
+      },
+      {
+        "name": "injectEntityDialog",
+        "kind": "value"
+      },
+      {
+        "name": "injectEntityDialogHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "InjectEntityDialogReturn",
+        "kind": "type"
+      },
+      {
+        "name": "injectEntityForm",
+        "kind": "value"
+      },
+      {
+        "name": "injectEntityFormHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "InjectEntityFormReturn",
+        "kind": "type"
+      },
+      {
+        "name": "injectEntityList",
+        "kind": "value"
+      },
+      {
+        "name": "injectEntityListHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "InjectEntityListReturn",
+        "kind": "type"
+      },
+      {
+        "name": "injectQueryBuilder",
+        "kind": "value"
+      },
+      {
+        "name": "injectQueryBuilderHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "InjectQueryBuilderReturn",
+        "kind": "type"
+      },
+      {
+        "name": "injectQueryTable",
+        "kind": "value"
+      },
+      {
+        "name": "injectQueryTableHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "InjectQueryTableReturn",
+        "kind": "type"
+      },
+      {
+        "name": "isDocumentDarkMode",
+        "kind": "value"
+      },
+      {
+        "name": "isNumberStepSnap",
+        "kind": "value"
+      },
+      {
+        "name": "isReadonly",
+        "kind": "value"
+      },
+      {
+        "name": "isReadonlyOrAddRow",
+        "kind": "value"
+      },
+      {
+        "name": "isRecordBaselineChangedError",
+        "kind": "value"
+      },
+      {
+        "name": "isRowDragEnabled",
+        "kind": "value"
+      },
+      {
+        "name": "isRule",
+        "kind": "value"
+      },
+      {
+        "name": "isRuleGroup",
+        "kind": "value"
+      },
+      {
+        "name": "isStaleActiveBranchError",
+        "kind": "value"
+      },
+      {
+        "name": "isTableEditing",
+        "kind": "value"
+      },
+      {
+        "name": "JsonEditor",
+        "kind": "both"
+      },
+      {
+        "name": "KeyboardHandlerContext",
+        "kind": "type"
+      },
+      {
+        "name": "KeyValueEditor",
+        "kind": "both"
+      },
+      {
+        "name": "KeyValueSchemaEntry",
+        "kind": "type"
+      },
+      {
+        "name": "KVSchemaEntry",
+        "kind": "type"
+      },
+      {
+        "name": "ListFixedQuery",
+        "kind": "type"
+      },
+      {
+        "name": "ListReorderState",
+        "kind": "type"
+      },
+      {
+        "name": "ListViewField",
+        "kind": "type"
+      },
+      {
+        "name": "ListViewSettingsController",
+        "kind": "both"
+      },
+      {
+        "name": "ListViewSettingsControllerOptions",
+        "kind": "type"
+      },
+      {
+        "name": "ListViewState",
+        "kind": "type"
+      },
+      {
+        "name": "localizeEntityFormFields",
+        "kind": "value"
+      },
+      {
+        "name": "localizeEntityMetadata",
+        "kind": "value"
+      },
+      {
+        "name": "lucideToSvgElement",
+        "kind": "value"
+      },
+      {
+        "name": "makeDeleteIcons",
+        "kind": "value"
+      },
+      {
+        "name": "makeEditorForReadonly",
+        "kind": "value"
+      },
+      {
+        "name": "makeViewIcons",
+        "kind": "value"
+      },
+      {
+        "name": "ManualOrderListMetadata",
+        "kind": "type"
+      },
+      {
+        "name": "mapPropertyType",
+        "kind": "value"
+      },
+      {
+        "name": "ModelEditorI18n",
+        "kind": "both"
+      },
+      {
+        "name": "modelEnMessages",
+        "kind": "value"
+      },
+      {
+        "name": "ModelI18n",
+        "kind": "type"
+      },
+      {
+        "name": "ModelInfo",
+        "kind": "type"
+      },
+      {
+        "name": "modelMessages",
+        "kind": "value"
+      },
+      {
+        "name": "modelText",
+        "kind": "value"
+      },
+      {
+        "name": "modelZhHansMessages",
+        "kind": "value"
+      },
+      {
+        "name": "moveListViewItem",
+        "kind": "value"
+      },
+      {
+        "name": "MultiSelectEditor",
+        "kind": "both"
+      },
+      {
+        "name": "MultiSelectOption",
+        "kind": "type"
+      },
+      {
+        "name": "normalizeKVSchemaEntryType",
+        "kind": "value"
+      },
+      {
+        "name": "NumberEditor",
+        "kind": "both"
+      },
+      {
+        "name": "NumberEditorOptions",
+        "kind": "type"
+      },
+      {
+        "name": "observeDocumentTheme",
+        "kind": "value"
+      },
+      {
+        "name": "openEntityCreateDialog",
+        "kind": "value"
+      },
+      {
+        "name": "OperatorDefinition",
+        "kind": "type"
+      },
+      {
+        "name": "OperatorName",
+        "kind": "type"
+      },
+      {
+        "name": "OperatorRegistry",
+        "kind": "both"
+      },
+      {
+        "name": "OperatorRegistryOptions",
+        "kind": "type"
+      },
+      {
+        "name": "OperatorSelectorComponent",
+        "kind": "both"
+      },
+      {
+        "name": "organizeFields",
+        "kind": "value"
+      },
+      {
+        "name": "parseCommaSeparatedInput",
+        "kind": "value"
+      },
+      {
+        "name": "parseEntityFieldValue",
+        "kind": "value"
+      },
+      {
+        "name": "parseEntityFieldValueStrict",
+        "kind": "value"
+      },
+      {
+        "name": "parsePropertyColumnValue",
+        "kind": "value"
+      },
+      {
+        "name": "parseYmdToLocalDate",
+        "kind": "value"
+      },
+      {
+        "name": "patchDragIconForReadonlyRows",
+        "kind": "value"
+      },
+      {
+        "name": "PendingWrite",
+        "kind": "type"
+      },
+      {
+        "name": "pinsSingleOrderDomain",
+        "kind": "value"
+      },
+      {
+        "name": "PopoverSelectComponent",
+        "kind": "both"
+      },
+      {
+        "name": "positionOverlayPanel",
+        "kind": "value"
+      },
+      {
+        "name": "preserveActionsColumnWidthOnResize",
+        "kind": "value"
+      },
+      {
+        "name": "projectEntityList",
+        "kind": "value"
+      },
+      {
+        "name": "PropertyColumnConfig",
+        "kind": "type"
+      },
+      {
+        "name": "PropertyType",
+        "kind": "type"
+      },
+      {
+        "name": "PropertyTypeString",
+        "kind": "type"
+      },
+      {
+        "name": "provideQueryBuilderTheme",
+        "kind": "value"
+      },
+      {
+        "name": "QUERY_BUILDER_THEME",
+        "kind": "value"
+      },
+      {
+        "name": "QueryBuilderComponent",
+        "kind": "both"
+      },
+      {
+        "name": "QueryBuilderConfig",
+        "kind": "type"
+      },
+      {
+        "name": "QueryBuilderController",
+        "kind": "both"
+      },
+      {
+        "name": "QueryBuilderControllerOptions",
+        "kind": "type"
+      },
+      {
+        "name": "QueryBuilderEvent",
+        "kind": "type"
+      },
+      {
+        "name": "QueryBuilderOperator",
+        "kind": "type"
+      },
+      {
+        "name": "QueryBuilderRule",
+        "kind": "type"
+      },
+      {
+        "name": "QueryBuilderRuleGroup",
+        "kind": "type"
+      },
+      {
+        "name": "QueryBuilderService",
+        "kind": "both"
+      },
+      {
+        "name": "QueryBuilderServiceOptions",
+        "kind": "type"
+      },
+      {
+        "name": "QueryBuilderSnapshot",
+        "kind": "type"
+      },
+      {
+        "name": "QueryBuilderState",
+        "kind": "type"
+      },
+      {
+        "name": "QueryBuilderTheme",
+        "kind": "type"
+      },
+      {
+        "name": "QueryConverter",
+        "kind": "both"
+      },
+      {
+        "name": "QueryConverterOptions",
+        "kind": "type"
+      },
+      {
+        "name": "QueryDragDropHandler",
+        "kind": "both"
+      },
+      {
+        "name": "QueryDragDropState",
+        "kind": "type"
+      },
+      {
+        "name": "QueryDropMode",
+        "kind": "type"
+      },
+      {
+        "name": "QueryExample",
+        "kind": "type"
+      },
+      {
+        "name": "QueryGroupComponent",
+        "kind": "both"
+      },
+      {
+        "name": "QueryRuleComponent",
+        "kind": "both"
+      },
+      {
+        "name": "QueryTableComponent",
+        "kind": "both"
+      },
+      {
+        "name": "QueryTableController",
+        "kind": "both"
+      },
+      {
+        "name": "QueryTableControllerOptions",
+        "kind": "type"
+      },
+      {
+        "name": "QueryTableHandle",
+        "kind": "type"
+      },
+      {
+        "name": "QueryTableSnapshot",
+        "kind": "type"
+      },
+      {
+        "name": "readDateFieldParts",
+        "kind": "value"
+      },
+      {
+        "name": "readRowMove",
+        "kind": "value"
+      },
+      {
+        "name": "RecordDeletePredicate",
+        "kind": "type"
+      },
+      {
+        "name": "refocusTable",
+        "kind": "value"
+      },
+      {
+        "name": "refreshFormValidationResult",
+        "kind": "value"
+      },
+      {
+        "name": "registerEditor",
+        "kind": "value"
+      },
+      {
+        "name": "RelatedEntityItem",
+        "kind": "type"
+      },
+      {
+        "name": "RelatedEntityProvider",
+        "kind": "type"
+      },
+      {
+        "name": "RelatedItemsProviderFactory",
+        "kind": "type"
+      },
+      {
+        "name": "RelationEditor",
+        "kind": "both"
+      },
+      {
+        "name": "RelationFieldActionContext",
+        "kind": "type"
+      },
+      {
+        "name": "renewEntityWriteExpectations",
+        "kind": "value"
+      },
+      {
+        "name": "RestoreRowFocusOptions",
+        "kind": "type"
+      },
+      {
+        "name": "restoreTableRecords",
+        "kind": "value"
+      },
+      {
+        "name": "revalidateFormField",
+        "kind": "value"
+      },
+      {
+        "name": "ROW_SERIES_COL_OFFSET",
+        "kind": "value"
+      },
+      {
+        "name": "RowCapabilities",
+        "kind": "type"
+      },
+      {
+        "name": "RowDeleteEvent",
+        "kind": "type"
+      },
+      {
+        "name": "RowMoveCommitHooks",
+        "kind": "type"
+      },
+      {
+        "name": "RowMoveEvent",
+        "kind": "type"
+      },
+      {
+        "name": "RowReorderEvent",
+        "kind": "type"
+      },
+      {
+        "name": "Rule",
+        "kind": "type"
+      },
+      {
+        "name": "RuleGroup",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxQueryOutput",
+        "kind": "type"
+      },
+      {
+        "name": "SafeListEditor",
+        "kind": "both"
+      },
+      {
+        "name": "scheduleEditorSetup",
+        "kind": "value"
+      },
+      {
+        "name": "SchemaInfo",
+        "kind": "type"
+      },
+      {
+        "name": "SchemaParser",
+        "kind": "both"
+      },
+      {
+        "name": "SchemaParserOptions",
+        "kind": "type"
+      },
+      {
+        "name": "setCellSwitchState",
+        "kind": "value"
+      },
+      {
+        "name": "setRowDragEnabled",
+        "kind": "value"
+      },
+      {
+        "name": "setTableI18n",
+        "kind": "value"
+      },
+      {
+        "name": "SKIP_FIELDS",
+        "kind": "value"
+      },
+      {
+        "name": "snapshotSelection",
+        "kind": "value"
+      },
+      {
+        "name": "sortFormFields",
+        "kind": "value"
+      },
+      {
+        "name": "sourceListColumns",
+        "kind": "value"
+      },
+      {
+        "name": "structuralEqual",
+        "kind": "value"
+      },
+      {
+        "name": "SubqueryBuilderComponent",
+        "kind": "both"
+      },
+      {
+        "name": "SwitchDisableCallback",
+        "kind": "type"
+      },
+      {
+        "name": "switchDisabledForReadonly",
+        "kind": "value"
+      },
+      {
+        "name": "syncHeaderSortIcon",
+        "kind": "value"
+      },
+      {
+        "name": "TableClipboardManager",
+        "kind": "both"
+      },
+      {
+        "name": "TagsEditor",
+        "kind": "both"
+      },
+      {
+        "name": "TagsMode",
+        "kind": "type"
+      },
+      {
+        "name": "TreeItemDirective",
+        "kind": "both"
+      },
+      {
+        "name": "TreeSelectComponent",
+        "kind": "both"
+      },
+      {
+        "name": "UIRule",
+        "kind": "type"
+      },
+      {
+        "name": "UIRuleGroup",
+        "kind": "type"
+      },
+      {
+        "name": "UIRuleWithWhere",
+        "kind": "type"
+      },
+      {
+        "name": "updateSourceRows",
+        "kind": "value"
+      },
+      {
+        "name": "updateTableRecords",
+        "kind": "value"
+      },
+      {
+        "name": "UUID_RE",
+        "kind": "value"
+      },
+      {
+        "name": "validateEntityFieldValue",
+        "kind": "value"
+      },
+      {
+        "name": "validateField",
+        "kind": "value"
+      },
+      {
+        "name": "validateForm",
+        "kind": "value"
+      },
+      {
+        "name": "ValidationContext",
+        "kind": "type"
+      },
+      {
+        "name": "ValidationError",
+        "kind": "type"
+      },
+      {
+        "name": "ValidationGroupInput",
+        "kind": "type"
+      },
+      {
+        "name": "ValidationResult",
+        "kind": "type"
+      },
+      {
+        "name": "ValidationRule",
+        "kind": "type"
+      },
+      {
+        "name": "ValidationService",
+        "kind": "both"
+      },
+      {
+        "name": "ValidationServiceOptions",
+        "kind": "type"
+      },
+      {
+        "name": "ValueInputComponent",
+        "kind": "both"
+      },
+      {
+        "name": "writeDateFieldParts",
+        "kind": "value"
+      }
+    ],
+    "./headless": [
+      {
+        "name": "AngularHeadlessOptions",
+        "kind": "type"
+      },
+      {
+        "name": "injectEntityDetail",
+        "kind": "value"
+      },
+      {
+        "name": "injectEntityDetailHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "InjectEntityDetailReturn",
+        "kind": "type"
+      },
+      {
+        "name": "injectEntityDialog",
+        "kind": "value"
+      },
+      {
+        "name": "injectEntityDialogHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "InjectEntityDialogReturn",
+        "kind": "type"
+      },
+      {
+        "name": "injectEntityForm",
+        "kind": "value"
+      },
+      {
+        "name": "injectEntityFormHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "InjectEntityFormReturn",
+        "kind": "type"
+      },
+      {
+        "name": "injectEntityList",
+        "kind": "value"
+      },
+      {
+        "name": "injectEntityListHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "InjectEntityListReturn",
+        "kind": "type"
+      },
+      {
+        "name": "injectQueryBuilder",
+        "kind": "value"
+      },
+      {
+        "name": "injectQueryBuilderHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "InjectQueryBuilderReturn",
+        "kind": "type"
+      },
+      {
+        "name": "injectQueryTable",
+        "kind": "value"
+      },
+      {
+        "name": "injectQueryTableHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "InjectQueryTableReturn",
+        "kind": "type"
+      }
+    ]
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "@aiao/rx-adapter-sqlite-core",
+  "version": "1.2.3",
+  "type": "module",
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^"
+  }
+}

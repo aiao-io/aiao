@@ -1,0 +1,987 @@
+{
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据",
+  "records": [
+    {
+      "release": "r20261129-062347-de83d51",
+      "result": "released",
+      "startedAt": "2026-11-29T06:23:47.830Z",
+      "finishedAt": "2026-11-29T06:24:44.126Z",
+      "git": {
+        "commit": "de83d518b2ec8e747063b781bcff5cc7b7417195",
+        "dirty": true,
+        "platformChanges": []
+      },
+      "failedStep": null,
+      "error": null,
+      "injected": false,
+      "steps": [
+        {
+          "n": 1,
+          "name": "迁移",
+          "status": "ok",
+          "durationMs": 6292
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 6233
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "ok",
+          "durationMs": 10549
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "ok",
+          "durationMs": 6392
+        },
+        {
+          "n": 5,
+          "name": "构建三端产物",
+          "status": "ok",
+          "durationMs": 26604
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "ok",
+          "durationMs": 86
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "ok",
+          "durationMs": 130
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "ok",
+          "durationMs": 8
+        }
+      ],
+      "compensations": [],
+      "before": {
+        "current": null,
+        "functions": null
+      },
+      "after": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": {
+        "function": {
+          "status": "ok",
+          "entry": "edge",
+          "release": "r20261129-062347-de83d51",
+          "checks": {
+            "database": {
+              "status": "ok",
+              "latencyMs": 9
+            },
+            "auth": {
+              "status": "ok",
+              "latencyMs": 4
+            }
+          }
+        },
+        "auth": 200,
+        "rest": 200,
+        "realtime": 200,
+        "react": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-DwQq4c-1.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "angular": {
+          "index": "ok",
+          "route": "ok",
+          "script": "main-OYJJP55J.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "vue": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-CPVFWTSl.js",
+          "config": "ok",
+          "rewrite": "ok"
+        }
+      }
+    },
+    {
+      "release": "r20261129-062502-de83d51",
+      "result": "failed",
+      "startedAt": "2026-11-29T06:25:02.463Z",
+      "finishedAt": "2026-11-29T06:25:08.985Z",
+      "git": {
+        "commit": "de83d518b2ec8e747063b781bcff5cc7b7417195",
+        "dirty": true,
+        "platformChanges": []
+      },
+      "failedStep": 1,
+      "error": "注入的失败：第 1 步（ADMIN_DEPLOY_FAIL_STEP=1）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "迁移",
+          "status": "failed",
+          "durationMs": 6520,
+          "error": "注入的失败：第 1 步（ADMIN_DEPLOY_FAIL_STEP=1）"
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 5,
+          "name": "构建三端产物",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "skipped",
+          "durationMs": 0
+        }
+      ],
+      "compensations": [],
+      "before": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "after": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": null
+    },
+    {
+      "release": "r20261129-062509-de83d51",
+      "result": "failed",
+      "startedAt": "2026-11-29T06:25:09.201Z",
+      "finishedAt": "2026-11-29T06:25:21.741Z",
+      "git": {
+        "commit": "de83d518b2ec8e747063b781bcff5cc7b7417195",
+        "dirty": true,
+        "platformChanges": []
+      },
+      "failedStep": 2,
+      "error": "注入的失败：第 2 步（ADMIN_DEPLOY_FAIL_STEP=2）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "迁移",
+          "status": "ok",
+          "durationMs": 6351
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "failed",
+          "durationMs": 6188,
+          "error": "注入的失败：第 2 步（ADMIN_DEPLOY_FAIL_STEP=2）"
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 5,
+          "name": "构建三端产物",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "skipped",
+          "durationMs": 0
+        }
+      ],
+      "compensations": [],
+      "before": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "after": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": null
+    },
+    {
+      "release": "r20261129-062521-de83d51",
+      "result": "failed",
+      "startedAt": "2026-11-29T06:25:21.916Z",
+      "finishedAt": "2026-11-29T06:25:48.760Z",
+      "git": {
+        "commit": "de83d518b2ec8e747063b781bcff5cc7b7417195",
+        "dirty": true,
+        "platformChanges": []
+      },
+      "failedStep": 3,
+      "error": "注入的失败：第 3 步（ADMIN_DEPLOY_FAIL_STEP=3）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "迁移",
+          "status": "ok",
+          "durationMs": 6091
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 6003
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "failed",
+          "durationMs": 9821,
+          "error": "注入的失败：第 3 步（ADMIN_DEPLOY_FAIL_STEP=3）"
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 5,
+          "name": "构建三端产物",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "skipped",
+          "durationMs": 0
+        }
+      ],
+      "compensations": [
+        {
+          "name": "函数换回上一份产物（r20261129-062347-de83d51）",
+          "status": "ok"
+        }
+      ],
+      "before": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "after": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": null
+    },
+    {
+      "release": "r20261129-062548-de83d51",
+      "result": "failed",
+      "startedAt": "2026-11-29T06:25:48.926Z",
+      "finishedAt": "2026-11-29T06:26:22.944Z",
+      "git": {
+        "commit": "de83d518b2ec8e747063b781bcff5cc7b7417195",
+        "dirty": true,
+        "platformChanges": []
+      },
+      "failedStep": 4,
+      "error": "注入的失败：第 4 步（ADMIN_DEPLOY_FAIL_STEP=4）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "迁移",
+          "status": "ok",
+          "durationMs": 6546
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 6274
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "ok",
+          "durationMs": 10039
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "failed",
+          "durationMs": 6371,
+          "error": "注入的失败：第 4 步（ADMIN_DEPLOY_FAIL_STEP=4）"
+        },
+        {
+          "n": 5,
+          "name": "构建三端产物",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "skipped",
+          "durationMs": 0
+        }
+      ],
+      "compensations": [
+        {
+          "name": "函数换回上一份产物（r20261129-062347-de83d51）",
+          "status": "ok"
+        }
+      ],
+      "before": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "after": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": null
+    },
+    {
+      "release": "r20261129-062623-de83d51",
+      "result": "failed",
+      "startedAt": "2026-11-29T06:26:23.112Z",
+      "finishedAt": "2026-11-29T06:27:01.851Z",
+      "git": {
+        "commit": "de83d518b2ec8e747063b781bcff5cc7b7417195",
+        "dirty": true,
+        "platformChanges": []
+      },
+      "failedStep": 5,
+      "error": "注入的失败：第 5 步（ADMIN_DEPLOY_FAIL_STEP=5）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "迁移",
+          "status": "ok",
+          "durationMs": 6474
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 6022
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "ok",
+          "durationMs": 10154
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "ok",
+          "durationMs": 6402
+        },
+        {
+          "n": 5,
+          "name": "构建三端产物",
+          "status": "failed",
+          "durationMs": 5208,
+          "error": "注入的失败：第 5 步（ADMIN_DEPLOY_FAIL_STEP=5）"
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "skipped",
+          "durationMs": 0
+        }
+      ],
+      "compensations": [
+        {
+          "name": "函数换回上一份产物（r20261129-062347-de83d51）",
+          "status": "ok"
+        }
+      ],
+      "before": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "after": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": null
+    },
+    {
+      "release": "r20261129-062702-de83d51",
+      "result": "failed",
+      "startedAt": "2026-11-29T06:27:02.014Z",
+      "finishedAt": "2026-11-29T06:27:41.758Z",
+      "git": {
+        "commit": "de83d518b2ec8e747063b781bcff5cc7b7417195",
+        "dirty": true,
+        "platformChanges": []
+      },
+      "failedStep": 6,
+      "error": "注入的失败：第 6 步（ADMIN_DEPLOY_FAIL_STEP=6）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "迁移",
+          "status": "ok",
+          "durationMs": 7012
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 6011
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "ok",
+          "durationMs": 10042
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "ok",
+          "durationMs": 6450
+        },
+        {
+          "n": 5,
+          "name": "构建三端产物",
+          "status": "ok",
+          "durationMs": 5200
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "failed",
+          "durationMs": 138,
+          "error": "注入的失败：第 6 步（ADMIN_DEPLOY_FAIL_STEP=6）"
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "skipped",
+          "durationMs": 0
+        }
+      ],
+      "compensations": [
+        {
+          "name": "撤掉 staged 预览链接",
+          "status": "ok"
+        },
+        {
+          "name": "函数换回上一份产物（r20261129-062347-de83d51）",
+          "status": "ok"
+        }
+      ],
+      "before": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "after": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": null
+    },
+    {
+      "release": "r20261129-062741-de83d51",
+      "result": "failed",
+      "startedAt": "2026-11-29T06:27:41.922Z",
+      "finishedAt": "2026-11-29T06:28:22.337Z",
+      "git": {
+        "commit": "de83d518b2ec8e747063b781bcff5cc7b7417195",
+        "dirty": true,
+        "platformChanges": []
+      },
+      "failedStep": 7,
+      "error": "注入的失败：第 7 步（ADMIN_DEPLOY_FAIL_STEP=7）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "迁移",
+          "status": "ok",
+          "durationMs": 6338
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 6149
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "ok",
+          "durationMs": 10165
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "ok",
+          "durationMs": 7018
+        },
+        {
+          "n": 5,
+          "name": "构建三端产物",
+          "status": "ok",
+          "durationMs": 5614
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "ok",
+          "durationMs": 121
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "failed",
+          "durationMs": 168,
+          "error": "注入的失败：第 7 步（ADMIN_DEPLOY_FAIL_STEP=7）"
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "skipped",
+          "durationMs": 0
+        }
+      ],
+      "compensations": [
+        {
+          "name": "撤掉 staged 预览链接",
+          "status": "ok"
+        },
+        {
+          "name": "函数换回上一份产物（r20261129-062347-de83d51）",
+          "status": "ok"
+        }
+      ],
+      "before": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "after": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": {
+        "function": {
+          "status": "ok",
+          "entry": "edge",
+          "release": "r20261129-062741-de83d51",
+          "checks": {
+            "database": {
+              "status": "ok",
+              "latencyMs": 7
+            },
+            "auth": {
+              "status": "ok",
+              "latencyMs": 3
+            }
+          }
+        },
+        "auth": 200,
+        "rest": 200,
+        "realtime": 200,
+        "react": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-DwQq4c-1.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "angular": {
+          "index": "ok",
+          "route": "ok",
+          "script": "main-OYJJP55J.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "vue": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-CPVFWTSl.js",
+          "config": "ok",
+          "rewrite": "ok"
+        }
+      }
+    },
+    {
+      "release": "r20261129-062822-de83d51",
+      "result": "failed",
+      "startedAt": "2026-11-29T06:28:22.493Z",
+      "finishedAt": "2026-11-29T06:29:03.574Z",
+      "git": {
+        "commit": "de83d518b2ec8e747063b781bcff5cc7b7417195",
+        "dirty": true,
+        "platformChanges": []
+      },
+      "failedStep": 8,
+      "error": "注入的失败：第 8 步（ADMIN_DEPLOY_FAIL_STEP=8）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "迁移",
+          "status": "ok",
+          "durationMs": 6908
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 6334
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "ok",
+          "durationMs": 10151
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "ok",
+          "durationMs": 6462
+        },
+        {
+          "n": 5,
+          "name": "构建三端产物",
+          "status": "ok",
+          "durationMs": 5683
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "ok",
+          "durationMs": 145
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "ok",
+          "durationMs": 180
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "failed",
+          "durationMs": 0,
+          "error": "注入的失败：第 8 步（ADMIN_DEPLOY_FAIL_STEP=8）"
+        }
+      ],
+      "compensations": [
+        {
+          "name": "撤掉 staged 预览链接",
+          "status": "ok"
+        },
+        {
+          "name": "函数换回上一份产物（r20261129-062347-de83d51）",
+          "status": "ok"
+        }
+      ],
+      "before": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "after": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "health": {
+        "function": {
+          "status": "ok",
+          "entry": "edge",
+          "release": "r20261129-062822-de83d51",
+          "checks": {
+            "database": {
+              "status": "ok",
+              "latencyMs": 9
+            },
+            "auth": {
+              "status": "ok",
+              "latencyMs": 3
+            }
+          }
+        },
+        "auth": 200,
+        "rest": 200,
+        "realtime": 200,
+        "react": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-DwQq4c-1.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "angular": {
+          "index": "ok",
+          "route": "ok",
+          "script": "main-OYJJP55J.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "vue": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-CPVFWTSl.js",
+          "config": "ok",
+          "rewrite": "ok"
+        }
+      }
+    },
+    {
+      "release": "r20261129-063901-de83d51",
+      "result": "released",
+      "startedAt": "2026-11-29T06:39:01.133Z",
+      "finishedAt": "2026-11-29T06:39:35.989Z",
+      "git": {
+        "commit": "de83d518b2ec8e747063b781bcff5cc7b7417195",
+        "dirty": true,
+        "platformChanges": []
+      },
+      "failedStep": null,
+      "error": null,
+      "injected": false,
+      "steps": [
+        {
+          "n": 1,
+          "name": "迁移",
+          "status": "ok",
+          "durationMs": 6587
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 6052
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "ok",
+          "durationMs": 10229
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "ok",
+          "durationMs": 6421
+        },
+        {
+          "n": 5,
+          "name": "构建三端产物",
+          "status": "ok",
+          "durationMs": 5280
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "ok",
+          "durationMs": 124
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "ok",
+          "durationMs": 153
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "ok",
+          "durationMs": 9
+        }
+      ],
+      "compensations": [],
+      "before": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "after": {
+        "current": "r20261129-063901-de83d51",
+        "functions": "r20261129-063901-de83d51"
+      },
+      "health": {
+        "function": {
+          "status": "ok",
+          "entry": "edge",
+          "release": "r20261129-063901-de83d51",
+          "checks": {
+            "database": {
+              "status": "ok",
+              "latencyMs": 7
+            },
+            "auth": {
+              "status": "ok",
+              "latencyMs": 2
+            }
+          }
+        },
+        "auth": 200,
+        "rest": 200,
+        "realtime": 200,
+        "react": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-DwQq4c-1.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "angular": {
+          "index": "ok",
+          "route": "ok",
+          "script": "main-OYJJP55J.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "vue": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-CPVFWTSl.js",
+          "config": "ok",
+          "rewrite": "ok"
+        }
+      }
+    },
+    {
+      "release": "r20261129-062347-de83d51",
+      "result": "rolled_back",
+      "from": "r20261129-063901-de83d51",
+      "to": "r20261129-062347-de83d51",
+      "startedAt": "2026-11-29T06:39:36.192Z",
+      "finishedAt": "2026-11-29T06:39:41.082Z",
+      "before": {
+        "current": "r20261129-063901-de83d51",
+        "functions": "r20261129-063901-de83d51"
+      },
+      "after": {
+        "current": "r20261129-062347-de83d51",
+        "functions": "r20261129-062347-de83d51"
+      },
+      "migrationsKept": [],
+      "health": {
+        "status": "ok",
+        "entry": "edge",
+        "release": "r20261129-062347-de83d51",
+        "checks": {
+          "database": {
+            "status": "ok",
+            "latencyMs": 1
+          },
+          "auth": {
+            "status": "ok",
+            "latencyMs": 1
+          }
+        }
+      }
+    }
+  ]
+}

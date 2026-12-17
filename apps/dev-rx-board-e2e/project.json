@@ -1,0 +1,12 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "implicitDependencies": ["dev-rx-board"],
+  "name": "dev-rx-board-e2e",
+  "projectType": "application",
+  "sourceRoot": "apps/dev-rx-board-e2e/src",
+  "targets": {
+    "e2e": {
+      "dependsOn": ["dev-rx-board:build"]
+    }
+  }
+}

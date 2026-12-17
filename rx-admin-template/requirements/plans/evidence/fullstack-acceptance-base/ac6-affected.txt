@@ -1,0 +1,10 @@
+# ADMIN-US-225 AC#6：nx show projects --affected --withTarget e2e --files=<文件>（15fb702e + 工作区改动，2026-12-01T01:53:34Z）
+rxdb-admin-template/apps/react/src/app/shell/workbench-menu.tsx -> ["rxdb-admin-template-fullstack-e2e","rxdb-admin-template-react-e2e","rxdb-admin-template-angular-e2e","rxdb-admin-template-vue-e2e"]
+rxdb-admin-template/apps/angular/src/app/shell/workbench-menu.ts -> ["rxdb-admin-template-fullstack-e2e","rxdb-admin-template-angular-e2e"]
+rxdb-admin-template/apps/vue/src/app/shell/workbench-menu.ts -> ["rxdb-admin-template-fullstack-e2e","rxdb-admin-template-vue-e2e"]
+rxdb-admin-template/apps/react-e2e/src/account-isolation.spec.ts -> ["rxdb-admin-template-react-e2e","rxdb-admin-template-angular-e2e","rxdb-admin-template-vue-e2e"]
+
+# 三个应用用例项目的 e2e 依赖（不含全栈用例项目）
+rxdb-admin-template-react-e2e:e2e dependsOn ['rxdb-admin-template-react:build']
+rxdb-admin-template-angular-e2e:e2e dependsOn ['rxdb-admin-template-angular:build']
+rxdb-admin-template-vue-e2e:e2e dependsOn ['rxdb-admin-template-vue:build']
