@@ -27,6 +27,7 @@ import {
   type CandidateSummary,
   type Command,
   type Comment,
+  type Member,
   type Permission,
   type PullRequest,
   type PullRequestDetail,
@@ -65,7 +66,6 @@ import {
   badge,
   button,
   checkbox,
-  checkControl,
   code,
   element,
   emptyState,
@@ -84,7 +84,6 @@ import {
   withUserContent,
   type BadgeTone,
   type ButtonOptions,
-  type CheckControl,
   type Perform
 } from './elements.js';
 import { personName, shortId, timeElement } from './format.js';
@@ -275,15 +274,43 @@ function bindSubmit(body: HTMLTextAreaElement, submit: HTMLButtonElement): void 
     }
   });
 }
-/** 清空一个评论框：文字与提及勾选都清掉，并派发输入事件让草稿机制记下空值（重绘之后不再带回发送过的文字）。 */
-function clearComposer(body: HTMLTextAreaElement, boxes: readonly CheckControl[]): void {
+/** 清空一个评论框，并派发输入事件让草稿机制记下空值（重绘之后不再带回发送过的文字）。 */
+function clearComposer(body: HTMLTextAreaElement): void {
   body.value = '';
   body.dispatchEvent(new Event('input', { bubbles: true }));
-  for (const box of boxes)
-    if (box.checked) {
-      box.checked = false;
-      box.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+type MentionMember = Pick<Member, 'id' | 'email'>;
+interface MentionContext {
+  readonly start: number;
+  readonly query: string;
+}
+
+let mentionListIds = 0;
+
+function mentionContext(value: string, caret: number): MentionContext | null {
+  const before = value.slice(0, caret);
+  const match = before.match(/(?:^|[\s([{,，、:：;；!?！？])@([^\s@]*)$/u);
+  if (!match) return null;
+  const prefix = match[0].startsWith('@') ? 0 : 1;
+  return { start: caret - match[0].length + prefix, query: match[1] };
+}
+
+/** 评论正文里真实写出的邮箱提及，按成员邮箱解析为通知收件人。 */
+function mentionedMemberIds(value: string, members: readonly MentionMember[]): string[] {
+  const byEmail = new Map(members.map(member => [member.email.toLowerCase(), member.id]));
+  const result: string[] = [];
+  const seen = new Set<string>();
+  const token = /(?:^|[\s([{,，、:：;；!?！？])@([^\s]+)/gu;
+  for (const match of value.matchAll(token)) {
+    const email = match[1].replace(/[.,!?;:，。！？；：)\]}]+$/u, '').toLowerCase();
+    const id = byEmail.get(email);
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      result.push(id);
     }
+  }
+  return result;
 }
 /** 右侧栏的一块（GitHub 详情右栏的一节）：小标题（已翻译）与内容。 */
 function sideBlock(title: string, testid: string): HTMLElement {
@@ -2966,8 +2993,7 @@ export class PullRequestView {
     }
     const reply = textarea('回复', '', { placeholder: '回复这条讨论' });
     reply.control.dataset['formKey'] = `reply:${thread.id}`;
-    // 回复也可以提及多名成员（ADMIN-US-263 AC#8）
-    const mention = this.mentionPicker(`reply:${thread.id}`);
+    const mention = this.mentionPicker(reply.control);
     const [send] = this.gated(
       pr,
       '发送回复',
@@ -2979,7 +3005,7 @@ export class PullRequestView {
             body: reply.control.value,
             mentions: mention.chosen()
           });
-          clearComposer(reply.control, mention.boxes);
+          clearComposer(reply.control);
           this.refocusReply(thread.id);
         }),
       null,
@@ -2987,7 +3013,7 @@ export class PullRequestView {
     );
     bindSubmit(reply.control, send);
     actions.append(send);
-    form.append(reply.wrapper, ...mention.nodes, actions);
+    form.append(reply.wrapper, actions);
     return form;
   }
   /** 回复发表之后把焦点还给这个线程的回复框（重绘换掉了元素：按草稿键找回）。 */
@@ -3016,36 +3042,118 @@ export class PullRequestView {
     );
     return node;
   }
-  /**
-   * 提及成员的多选（ADMIN-US-263 AC#8，`pr-mention`）：团队页里的有效成员（不含自己）每人一个复选框，按 Tab 与空格即可操作；`key` 区分
-   * 页面上的几处（改动上的评论框、整条变更请求的评论、各条讨论的回复），表单状态在重绘之间按它保留。没有别的成员时没有这一项。
-   */
-  private mentionPicker(key: string): {
-    nodes: HTMLElement[];
-    boxes: readonly CheckControl[];
-    chosen: () => string[];
-  } {
+  /** 输入 @ 时筛选有查看权的有效成员；提交时按正文中的邮箱现算通知收件人。 */
+  private mentionPicker(control: HTMLTextAreaElement): { chosen: () => string[] } {
     const userId = this.controller.user!.id;
-    const others = this.controller.snapshot!.members.filter(member => member.id !== userId);
-    if (!others.length) return { nodes: [], boxes: [], chosen: () => [] };
-    const node = element('fieldset', '', 'flex flex-wrap gap-x-4 gap-y-1 text-sm');
-    node.dataset['testid'] = 'pr-mention';
-    node.append(element('legend', '提及成员', 'mb-1 text-sm font-medium'));
-    const boxes = others.map(member => {
-      const label = element('label', '', 'flex cursor-pointer items-center gap-2');
-      const box = checkControl(false);
-      box.setAttribute('aria-label', member.email);
-      box.dataset['memberId'] = member.id;
-      box.dataset['formKey'] = `mention:${key}:${member.id}`;
-      label.append(box, userElement('span', member.email, 'break-all'));
-      node.append(label);
-      return box;
-    });
-    return {
-      nodes: [node],
-      boxes,
-      chosen: () => boxes.filter(box => box.checked).map(box => box.dataset['memberId']!)
+    const members = this.controller.snapshot!.members.filter(
+      member => member.id !== userId && member.active && member.permissions.includes('read')
+    );
+    if (!members.length) return { chosen: () => [] };
+    const popup = element(
+      'div',
+      '',
+      'absolute left-0 top-full z-50 mt-1 hidden max-h-56 w-full overflow-auto rounded-box border border-base-300 bg-base-100 p-1 text-sm shadow-xl'
+    );
+    popup.id = `pr-mention-list-${++mentionListIds}`;
+    popup.dataset['testid'] = 'pr-mention-suggestions';
+    popup.setAttribute('role', 'listbox');
+    popup.setAttribute('aria-label', tx('提及成员'));
+    control.setAttribute('aria-autocomplete', 'list');
+    control.setAttribute('aria-haspopup', 'listbox');
+    control.setAttribute('aria-controls', popup.id);
+    control.setAttribute('aria-expanded', 'false');
+    const field = control.closest<HTMLElement>('ui-field');
+    field?.classList.add('relative');
+    field?.append(popup);
+    let context: MentionContext | null = null;
+    let matches: MentionMember[] = [];
+    let active = 0;
+    const hide = () => {
+      popup.classList.add('hidden');
+      popup.replaceChildren();
+      control.setAttribute('aria-expanded', 'false');
+      control.removeAttribute('aria-activedescendant');
+      context = null;
+      matches = [];
+      active = 0;
     };
+    const choose = (member: MentionMember) => {
+      if (!context) return;
+      const start = context.start;
+      const before = control.value.slice(0, start);
+      const after = control.value.slice(control.selectionEnd);
+      const insertion = `@${member.email} `;
+      control.value = `${before}${insertion}${after}`;
+      const caret = before.length + insertion.length;
+      control.focus();
+      control.setSelectionRange(caret, caret);
+      control.dispatchEvent(new Event('input', { bubbles: true }));
+      hide();
+    };
+    const refresh = () => {
+      const next = mentionContext(control.value, control.selectionStart);
+      if (!next) return hide();
+      context = next;
+      matches = members.filter(member => member.email.toLowerCase().includes(next.query.toLowerCase()));
+      active = Math.min(active, Math.max(matches.length - 1, 0));
+      popup.replaceChildren();
+      popup.classList.remove('hidden');
+      control.setAttribute('aria-expanded', 'true');
+      if (!matches.length) {
+        popup.append(element('p', '没有匹配的可提及成员', 'px-3 py-2 text-xs text-base-content/60'));
+        control.removeAttribute('aria-activedescendant');
+        return;
+      }
+      matches.forEach((member, index) => {
+        const option = element(
+          'div',
+          '',
+          `flex w-full items-center gap-2 rounded-field px-3 py-2 text-left hover:bg-base-200 ${index === active ? 'bg-base-200' : ''}`
+        );
+        option.tabIndex = -1;
+        option.id = `${popup.id}-${index}`;
+        option.dataset['testid'] = 'pr-mention-option';
+        option.dataset['memberId'] = member.id;
+        option.setAttribute('role', 'option');
+        option.setAttribute('aria-selected', String(index === active));
+        option.append(avatar(member.email, 'xs'), userElement('span', member.email, 'min-w-0 break-all'));
+        option.addEventListener('pointerdown', event => event.preventDefault());
+        option.addEventListener('click', () => choose(member));
+        popup.append(option);
+      });
+      control.setAttribute('aria-activedescendant', `${popup.id}-${active}`);
+    };
+    control.addEventListener('input', () => {
+      active = 0;
+      refresh();
+    });
+    control.addEventListener('click', refresh);
+    control.addEventListener('keyup', event => {
+      if (['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(event.key)) return;
+      refresh();
+    });
+    control.addEventListener('keydown', event => {
+      if (popup.classList.contains('hidden')) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        hide();
+        return;
+      }
+      if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && matches.length) {
+        event.preventDefault();
+        active = (active + (event.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length;
+        refresh();
+        return;
+      }
+      if (event.key === 'Enter' && matches.length && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        event.preventDefault();
+        choose(matches[active]!);
+      }
+    });
+    control.addEventListener('blur', () => globalThis.setTimeout(() => {
+      if (!popup.contains(document.activeElement)) hide();
+    }, 0));
+    return { chosen: () => mentionedMemberIds(control.value, members) };
   }
   /**
    * 改动行上的「评论」（ADMIN-US-263 AC#8，`change-comment`，带 `data-record-id` 与 `data-field`）：功能可用（有评论权）、变更请求没有关闭或
@@ -3101,7 +3209,7 @@ export class PullRequestView {
     const required = checkbox('必须处理');
     required.control.dataset['formKey'] = `required:${scope}`;
     required.wrapper.dataset['testid'] = 'pr-comment-required';
-    const mention = this.mentionPicker(scope);
+    const mention = this.mentionPicker(body.control);
     const actions = element('div', '', 'flex flex-wrap items-center justify-end gap-2');
     if (this.allows('mark-required')) actions.append(required.wrapper);
     actions.append(
@@ -3122,7 +3230,7 @@ export class PullRequestView {
               required: isChecked(required.control),
               mentions: mention.chosen()
             });
-            clearComposer(body.control, mention.boxes);
+            clearComposer(body.control);
             this.closeComposer();
             this.refocusCommentEntry(recordId, field);
           }),
@@ -3135,7 +3243,6 @@ export class PullRequestView {
     box.append(
       wrap('p', withParts('评论 {v0}', {}, { v0: this.place(candidate, recordId, field) }), 'text-sm font-medium'),
       body.wrapper,
-      ...mention.nodes,
       actions
     );
     return box;
@@ -3300,7 +3407,7 @@ export class PullRequestView {
     });
     const required = checkbox('必须处理');
     required.wrapper.dataset['testid'] = 'pr-comment-required';
-    const mention = this.mentionPicker('request');
+    const mention = this.mentionPicker(body.control);
     const threadId = crypto.randomUUID();
     const actions = element('div', '', 'flex flex-wrap items-center justify-between gap-3');
     const [send] = this.gated(
@@ -3319,7 +3426,7 @@ export class PullRequestView {
             required: isChecked(required.control),
             mentions: mention.chosen()
           });
-          clearComposer(body.control, mention.boxes);
+          clearComposer(body.control);
           this.scrollToNewThread(threadId);
           this.refocusCommentForm();
         }),
@@ -3328,7 +3435,7 @@ export class PullRequestView {
     );
     bindSubmit(body.control, send);
     actions.append(this.allows('mark-required') ? required.wrapper : element('span'), send);
-    form.append(body.wrapper, ...mention.nodes, actions);
+    form.append(body.wrapper, actions);
     return form;
   }
   /** 发表整条变更请求的评论之后滚到新线程（按线程标识找回；页签或筛选把它藏起来时不动）。 */

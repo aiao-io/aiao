@@ -2335,6 +2335,7 @@ export const collaborationEnglish: Record<string, string> = {
   '搜索变更请求…': 'Search change requests…',
   搜索变更请求: 'Search change requests',
   没有匹配的变更请求: 'No matching change requests',
+  没有匹配的可提及成员: 'No matching members to mention',
   没有打开的变更请求: 'No open change requests',
   没有已关闭的变更请求: 'No closed change requests',
   '分支推送之后，用「新建变更请求」、分支页或「我的修改」页送审；审核通过并通过检查后合并进主干。':
