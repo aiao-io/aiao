@@ -4,6 +4,7 @@ import { fillSettled, showMainMenu } from './editor.js';
 import { t } from './i18n.js';
 import { firstOpenOnNewDevice } from './session.js';
 import type { Fixture } from './types.js';
+import { attachWebLocks } from './web-locks.js';
 
 /** 顶栏分支芯片（ADMIN-US-249）：当前位置与状态。 */
 export const branchChip = (page: Page) => page.getByTestId('branch-chip');
@@ -211,12 +212,17 @@ const inWorkbench = (url: string) => {
 /**
  * 进入工作台（ADMIN-US-237，D-25：一个部署一个工作台，登录后直接进入，没有空间切换器）：不在工作台的地址上（登录页、旧地址）
  * 时打开站点根；已经在工作台里时留在原页面。等进入完成：首次载入与开库结束之后顶栏才出现同步组（ADMIN-US-237 AC#2），
- * 位置确定之后才有分支芯片（ADMIN-US-249）；之前就开始填表会被随后的重绘清空。
+ * 位置确定之后才有分支芯片（ADMIN-US-249）；之前就开始填表会被随后的重绘清空。等不到时把页面上的锁请求附进报告（根 US-249 AC#6）。
  */
 export async function enterWorkbench(page: Page) {
   if (!inWorkbench(page.url())) await page.goto('/');
-  await expect(syncGroup(page)).toBeVisible(firstOpenOnNewDevice);
-  await expect(page.getByTestId('branch-chip')).toBeVisible(firstOpenOnNewDevice);
+  try {
+    await expect(syncGroup(page)).toBeVisible(firstOpenOnNewDevice);
+    await expect(page.getByTestId('branch-chip')).toBeVisible(firstOpenOnNewDevice);
+  } catch (error) {
+    await attachWebLocks(page);
+    throw error;
+  }
 }
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** 工作台分区与侧栏菜单项、地址段的对应（ADMIN-US-237 的路由清单）。 */

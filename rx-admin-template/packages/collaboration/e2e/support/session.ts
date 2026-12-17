@@ -6,6 +6,7 @@ import { fixtures } from '../fixtures.js';
 import { t } from './i18n.js';
 import type { Account } from './types.js';
 import { chooseItemByName } from './ui-sdk.js';
+import { recordWebLocksIn } from './web-locks.js';
 
 /**
  * 经全局登录页登录（全站都要登录），登录后回到 `target`（默认站点根：工作台的首页，ADMIN-US-237）；顶栏出现这个账号的
@@ -29,6 +30,8 @@ export async function submitLogin(page: Page, account: Account) {
   };
   await page.context().addInitScript(initializeTestPoints, testPointsKey);
   await page.evaluate(initializeTestPoints, testPointsKey);
+  // 登录之后整页载入工作台、开库：开库撞锁时由 enterWorkbench 把这段锁请求附进报告（根 US-249 AC#6）
+  await recordWebLocksIn(page);
   await page.getByLabel(t('邮箱'), { exact: true }).fill(account.email);
   await page.getByLabel(t('验证码'), { exact: true }).fill(account.otp);
   await page.getByRole('button', { name: t('登录'), exact: true }).click();

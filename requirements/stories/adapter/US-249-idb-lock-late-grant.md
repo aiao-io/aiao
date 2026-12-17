@@ -89,8 +89,11 @@ INVEST 检查清单:
   该用例的浏览器上下文里只有一个页面，不是「别的标签页读得久」那种范围外情形。频率从「同一提交 4 轮挂 3 轮」降到 2 轮 1 例，没有清零。
   两轮里其余失败（`acceptance-base.spec.ts:57` 退出清理、`branch-succession.spec.ts:500`、`local-decommission.spec.ts:261`、`protection.spec.ts:569`）
   的页面与 trace 里都没有 `database is locked` / `disk I/O error`，与本故事无关。
-- 剩余：查清单页面里 `COMMIT` 撞上的是哪一把锁——同一页面对同一库文件的第二条连接，还是本连接某一步漏放的锁；
-  CI 失败时导出 `navigator.locks.query()` 能区分两者。
+- 剩余：查清单页面里 `COMMIT` 撞上的是哪一把锁——同一页面对同一库文件的第二条连接，还是本连接某一步漏放的锁。
+  Admin 全栈 e2e 登录时在页面上记下每次 Web Locks 请求（锁名、模式与请求、批下、放开的时刻），`enterWorkbench` 等不到同步组或分支芯片时
+  连同 `navigator.locks.query()` 的快照附进 Playwright 报告的 `web-locks.json`（[web-locks.ts](../../../rx-admin-template/packages/collaboration/e2e/support/web-locks.ts)），
+  CI 的 `playwright-<矩阵键>` 产物里带着报告。父类锁名里 `##rx-private-` 后缀有几种，同一库文件就开了几条连接（正常开库只有一种）；
+  跨连接的锁（`lock##<库文件>##<种类>`）批下之后没放开的就是漏放的那一把。
 
 ## 技术笔记
 
