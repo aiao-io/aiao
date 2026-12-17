@@ -17,7 +17,7 @@ import { assetSchema } from '../schema.testing.js';
 import { spaceFeatureState, type SpaceFeatureKey } from '../space-features.js';
 import { auditActor, describeAudit, type AuditContext } from './audit-text.js';
 import type { CollaborationController } from './controller.js';
-import type { CheckControl, Perform, SelectControl } from './elements.js';
+import type { Perform, SelectControl } from './elements.js';
 import { FormDrafts } from './form-drafts.js';
 import { useLabels } from './labels.js';
 import { PullRequestView, setClipboardWriter } from './pr-view.js';
@@ -2485,29 +2485,27 @@ describe('详情页（D-33 起照 GitHub 分三个页签）、合并条件清单
         drafts.restore('test');
       }
     });
-    members(value).push(person('u2', []));
+    members(value).push(person('u3', reviewer));
     value.loadAll();
     const root = value.draw();
     host.replaceChildren(root);
     drafts.restore('test');
     const reply = root.querySelector<HTMLTextAreaElement>('[data-form-key="reply:thread"]')!;
-    reply.value = '我的回复';
+    reply.value = '我的回复 @u3@example.test';
     reply.dispatchEvent(new Event('input', { bubbles: true }));
-    const mention = root.querySelector<HTMLInputElement>('[data-form-key="mention:reply:thread:u2"]')!;
-    mention.checked = true;
-    mention.dispatchEvent(new Event('change', { bubbles: true }));
     testid(root, 'pr-reply')!.click();
     await flush();
     expect(value.run).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'reply', threadId: 'thread', body: '我的回复', mentions: ['u2'] })
+      expect.objectContaining({
+        type: 'reply',
+        threadId: 'thread',
+        body: '我的回复 @u3@example.test',
+        mentions: ['u3']
+      })
     );
-    // 发送成功：当前框与提及勾选已清空
     expect(reply.value).toBe('');
-    expect(mention.checked).toBe(false);
-    // 重绘之后草稿是清空后的值，不再带回发送过的文字
     const redrawn = value.draw();
     expect(redrawn.querySelector<HTMLTextAreaElement>('[data-form-key="reply:thread"]')!.value).toBe('');
-    expect(redrawn.querySelector<HTMLInputElement>('[data-form-key="mention:reply:thread:u2"]')!.checked).toBe(false);
   });
 
   it('评论框空内容时「发表评论」停用，输入后启用；Ctrl/Cmd+Enter 直接发表', async () => {
@@ -3000,7 +2998,7 @@ describe('详情页（D-33 起照 GitHub 分三个页签）、合并条件清单
     expect(testid(offline, 'stage-no-approver')).toBeNull();
   });
 
-  it('改动行上评论自动带上合并预览、记录与字段，不需要填写标识；提及多选，回复同样可提及（AC#8）', async () => {
+  it('评论与回复里输入 @ 可选有查看权的成员；通知收件人由正文里的邮箱提及计算（AC#8）', async () => {
     const value = setup({ candidate: true, permissions: reviewer, author: 'u2' });
     value.loadAll();
     members(value).splice(
@@ -3008,13 +3006,15 @@ describe('详情页（D-33 起照 GitHub 分三个页签）、合并条件清单
       1,
       person('u1', reviewer),
       person('u3', merger),
-      person('u4', ['read', 'edit', 'comment'])
+      person('u4', ['read', 'edit', 'comment']),
+      person('u5', ['edit', 'comment']),
+      { ...person('u6', reviewer), active: false }
     );
     value.view.tab = 'files';
     let root = value.draw();
     expect(root.querySelector('input[aria-label="记录标识（留空为变更请求讨论）"]')).toBeNull();
     expect(root.querySelector('input[aria-label="字段名（可选）"]')).toBeNull();
-    expect(root.querySelector('select[aria-label="提及成员"]')).toBeNull();
+    expect(root.querySelector('[data-testid="pr-mention"]')).toBeNull();
     const entries = all(root, 'change-comment');
     expect(entries.map(node => [node.dataset['recordId'], node.dataset['field'] ?? null])).toEqual([
       ['c', null],
@@ -3025,15 +3025,26 @@ describe('详情页（D-33 起照 GitHub 分三个页签）、合并条件清单
     const composer = testid(root, 'change-composer')!;
     expect(composer.closest('[data-testid="diff-record"]')).not.toBeNull();
     expect(composer.textContent).toContain('Final · 分类名');
-    // 提及：有效成员的多选（不含自己），用复选框，键盘可操作
-    const picker = composer.querySelector<HTMLFieldSetElement>('fieldset[data-testid="pr-mention"]')!;
-    const options = [...picker.querySelectorAll<CheckControl>('ui-checkbox')];
-    expect(options.map(option => option.dataset['memberId'])).toEqual(['u3', 'u4']);
-    expect(picker.querySelector('legend')!.textContent).toBe('提及成员');
+    expect(testid(composer, 'pr-mention')).toBeNull();
     const composerBody = composer.querySelector<HTMLTextAreaElement>('textarea')!;
-    composerBody.value = '分类名要统一';
+    composerBody.value = '分类名要统一，@u3';
+    composerBody.setSelectionRange(composerBody.value.length, composerBody.value.length);
     composerBody.dispatchEvent(new Event('input', { bubbles: true }));
-    options.forEach(option => (option.checked = true));
+    const suggestions = testid(composer, 'pr-mention-suggestions')!;
+    expect(suggestions.classList.contains('hidden')).toBe(false);
+    expect(all(suggestions, 'pr-mention-option').map(option => option.dataset['memberId'])).toEqual(['u3']);
+    expect(composer.querySelector('[data-testid="pr-mention-option"][data-member-id="u5"]')).toBeNull();
+    expect(composer.querySelector('[data-testid="pr-mention-option"][data-member-id="u6"]')).toBeNull();
+    composerBody.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }) as unknown as Event);
+    expect(composerBody.value).toBe('分类名要统一，@u3@example.test ');
+    composerBody.value += '@u';
+    composerBody.setSelectionRange(composerBody.value.length, composerBody.value.length);
+    composerBody.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(
+      all(testid(composer, 'pr-mention-suggestions')!, 'pr-mention-option').map(option => option.dataset['memberId'])
+    ).toEqual(['u3', 'u4']);
+    composerBody.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }) as unknown as Event);
+    composerBody.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }) as unknown as Event);
     testid(composer, 'pr-comment')!.click();
     await flush();
     expect(value.run).toHaveBeenLastCalledWith(
@@ -3043,38 +3054,42 @@ describe('详情页（D-33 起照 GitHub 分三个页签）、合并条件清单
         candidateId: 'cand',
         recordId: 'c',
         field: 'name',
-        body: '分类名要统一',
+        body: '分类名要统一，@u3@example.test @u4@example.test ',
         required: false,
         mentions: ['u3', 'u4']
       })
     );
-    // 发表成功后评论框收起
     expect(testid(value.draw(), 'change-composer')).toBeNull();
-    // 整条变更请求的评论（对话页签合并框下面的评论框）：同一个多选，定位为空
+
     value.view.tab = 'conversation';
     root = value.draw();
     const general = testid(root, 'pr-comment-form')!;
     const generalBody = general.querySelector<HTMLTextAreaElement>('textarea[aria-label="新评论"]')!;
-    generalBody.value = '整体看过了';
+    generalBody.value = '整体看过了 @u4@example.test';
     generalBody.dispatchEvent(new Event('input', { bubbles: true }));
-    general.querySelector<CheckControl>(
-      'fieldset[data-testid="pr-mention"] ui-checkbox[data-member-id="u4"]'
-    )!.checked = true;
     testid(general, 'pr-comment')!.click();
     await flush();
     expect(value.run).toHaveBeenLastCalledWith(
-      expect.objectContaining({ type: 'thread', recordId: null, field: null, body: '整体看过了', mentions: ['u4'] })
+      expect.objectContaining({
+        type: 'thread',
+        recordId: null,
+        field: null,
+        body: '整体看过了 @u4@example.test',
+        mentions: ['u4']
+      })
     );
-    // 回复也可以提及
-    const thread = root.querySelector<HTMLElement>('#thread-thread')!;
-    const replyBody = thread.querySelector<HTMLTextAreaElement>('textarea')!;
-    replyBody.value = '同意';
+    const replyThread = root.querySelector<HTMLElement>('#thread-thread')!;
+    const replyBody = replyThread.querySelector<HTMLTextAreaElement>('textarea')!;
+    replyBody.value = '同意 @u3@example.test';
     replyBody.dispatchEvent(new Event('input', { bubbles: true }));
-    thread.querySelector<CheckControl>('fieldset[data-testid="pr-mention"] ui-checkbox[data-member-id="u3"]')!.checked =
-      true;
-    testid(thread, 'pr-reply')!.click();
+    testid(replyThread, 'pr-reply')!.click();
     await flush();
-    expect(value.run).toHaveBeenLastCalledWith({ type: 'reply', threadId: 'thread', body: '同意', mentions: ['u3'] });
+    expect(value.run).toHaveBeenLastCalledWith({
+      type: 'reply',
+      threadId: 'thread',
+      body: '同意 @u3@example.test',
+      mentions: ['u3']
+    });
   });
 
   it('讨论定位写记录显示名加字段标签，点定位回到改动里那一行（AC#8）', () => {
@@ -3103,7 +3118,7 @@ describe('详情页（D-33 起照 GitHub 分三个页签）、合并条件清单
     const value = setup({ candidate: true, permissions: ['read'], author: 'u2' });
     value.loadAll();
     const root = value.draw();
-    for (const id of ['change-comment', 'pr-comment', 'pr-reply', 'pr-mention']) expect(all(root, id), id).toEqual([]);
+    for (const id of ['change-comment', 'pr-comment', 'pr-reply', 'pr-mention-suggestions']) expect(all(root, id), id).toEqual([]);
   });
 
   it('合并预览一项写明审核的是哪一份预览、按哪个主干保护修订号生成、是不是当前版本（原审核区的这一行收进清单，不丢）', () => {
