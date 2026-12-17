@@ -8,9 +8,9 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 138  |
+| ✅ Done        | 139  |
 | 🚧 In Progress | 14   |
-| 👀 In Review   | 4    |
+| 👀 In Review   | 3    |
 | 📝 Backlog     | 36   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 192  |
@@ -35,12 +35,11 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - [US-706 服务器兜底与认证](stories/future/US-706-p2p-fallback-auth.md)：未通过 AC#3～#5（3/6）
 - [US-707 跨运行时 demo 与多实例 e2e](stories/future/US-707-p2p-cross-runtime-e2e.md)：未通过 AC#4～#8（5/8）
 
-## 待评审（4 条）
+## 待评审（3 条）
 
 - [US-018 生成器元数据序列化管线与 default 语义](stories/core/US-018-generator-default-serialization.md)：未通过 AC#10（1/10）
 - [US-219 Taro 插件一行接入小程序 adapter 的构建配置](stories/adapter/US-219-taro-plugin.md)：未通过 AC#9、#10、#17（3/17）
 - [US-549 三端 Admin 外壳的菜单、锁屏、命令面板、偏好抽屉与设置控件换成 ui-sdk](stories/domain/US-549-admin-shell-ui-sdk.md)：未通过 AC#8（1/8）
-- [US-713 P2P demo 管理后台：管理员总览并处置账号与服务](stories/future/US-713-p2p-admin-console.md)：未通过 AC#11（1/11）
 
 ## 阻塞（0 条）
 
@@ -238,7 +237,7 @@ US-704～US-707 已获 owner 授权，US-708 会话层由 owner 决定在 PR #17
 - 🚧 [US-706 服务器兜底与认证](stories/future/US-706-p2p-fallback-auth.md)
 - 🚧 [US-707 跨运行时 demo 与多实例 e2e](stories/future/US-707-p2p-cross-runtime-e2e.md)
 - ✅ [US-708 P2P 会话层：一对设备一条会话、多协议复用](stories/future/US-708-p2p-peer-session.md)
-- 👀 [US-713 P2P demo 管理后台：管理员总览并处置账号与服务](stories/future/US-713-p2p-admin-console.md)
+- ✅ [US-713 P2P demo 管理后台：管理员总览并处置账号与服务](stories/future/US-713-p2p-admin-console.md)
 
 ### [提交图远端交换与草稿回写](epics/epic-014-commit-graph-remote-exchange.md)
 

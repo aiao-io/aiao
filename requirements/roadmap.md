@@ -7,14 +7,14 @@
 
 | 状态           | 数量   |
 | :------------- | :----- |
-| ✅ Done        | 138    |
+| ✅ Done        | 139    |
 | 🚧 In Progress | 14     |
-| 👀 In Review   | 4      |
+| 👀 In Review   | 3      |
 | 📝 Backlog     | 36     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **54** |
+| **未完成合计** | **53** |
 
-仓库还剩 **54 条**未关闭故事（14 In Progress + 4 In Review + 36 Backlog + 0 Blocked）。
+仓库还剩 **53 条**未关闭故事（14 In Progress + 3 In Review + 36 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -43,7 +43,7 @@
 | [US-910](stories/future/US-910-data-i18n.md)                                                                                                                                                                                                                                             | 📝 Backlog     | 先证明语言启停入口、删除判据与迟到子行合入；不能只归因于缺夹具                                                              | 立项池            |
 | [US-704](stories/future/US-704-p2p-manifest-discovery.md) / [US-705](stories/future/US-705-p2p-byte-transfer.md) / [US-706](stories/future/US-706-p2p-fallback-auth.md)                                                                                                                  | 🚧 In Progress | 协议层已实现；认证宿主已定为 Supabase Auth + Cloudflare Worker，剩余信令、mDNS、桌面握手及真实宿主验收                      | 批次 7            |
 | [US-707](stories/future/US-707-p2p-cross-runtime-e2e.md)                                                                                                                                                                                                                                 | 🚧 In Progress | 认证宿主已选定（Supabase + Cloudflare）；本轮做独立 demo 与浏览器半边，Electron 下一轮，Tauri 归阶段 B                      | 批次 7            |
-| [US-713](stories/future/US-713-p2p-admin-console.md)                                                                                                                                                                                                                                     | 👀 In Review   | 管理接口、信令踢下线与管理页已在真栈上验收 AC#1～#10；AC#11 待首次 CI 运行确认                                              | 批次 7            |
+| [US-713](stories/future/US-713-p2p-admin-console.md)                                                                                                                                                                                                                                     | ✅ Done        | 管理接口、信令踢下线与管理页已在真栈上验收 AC#1～#10；AC#11 由本仓库 main 首轮 CI 的 `e2e-remote` 作业确认                  | 批次 7            |
 | [epic-012 P2P 会话与局域网协作](epics/epic-012-p2p-lan-collaboration.md)（US-709 / US-710 / US-711 / US-712）                                                                                                                                                                            | 📝 Backlog     | 价值待证；以 US-708 为前置，owner 已定先做 US-709 整库克隆                                                                  | 立项池            |
 | [US-603](stories/tooling/US-603-manual-release-preflight.md)                                                                                                                                                                                                                             | 🚧 In Progress | 两个手工发布入口已接入共享 preflight；待受控 registry 替身验收                                                              | 本轮执行          |
 | [US-249](stories/adapter/US-249-idb-lock-late-grant.md)                                                                                                                                                                                                                                  | 🚧 In Progress | 本仓库两轮 CI 各 32 片仍有 1 例开库撞锁（装触发器的 `COMMIT;` 报 `database is locked`，单页面上下文），待查清撞的是哪一把锁 | 批次 22           |
@@ -93,7 +93,7 @@ owner 已决定推进 US-704～US-707，US-713 管理后台随独立 demo 交付
 | US-704          | 认证宿主已定为 Supabase Auth + Cloudflare Worker，用户/设备标识与服务端授权合同已明确；桌面离线凭据有效期在 US-707 阶段 B 冻结。完成服务器信令、桌面 mDNS 与会话握手，持有断言按 US-708 在请求时做并按 AC 验收 |
 | US-705 / US-706 | 浏览器两上下文与桌面双进程的直传、续传、多源、坏 peer 退避与服务器回退按各自 AC 验收；桌面 TCP 以链路加密为前置                                                                                                |
 | US-707          | 阶段 A 浏览器双 context、Electron 双进程与服务器回退进 CI；阶段 B Tauri 双进程、离线局域网与大文件自动化                                                                                                       |
-| US-713          | Worker 管理接口、信令踢下线与管理后台页面；AC 在真实 Supabase 栈与本地 Worker 上验收，处置结果以数据库与 R2 的实际状态为准；AC#11 待首次 CI 运行                                                               |
+| US-713          | Worker 管理接口、信令踢下线与管理后台页面；AC 在真实 Supabase 栈与本地 Worker 上验收，处置结果以数据库与 R2 的实际状态为准；AC#11 已由本仓库 main 首轮 CI 确认，已关闭                                         |
 
 ### 批次 8：按授权分区同步（epic-015 已立项）
 
