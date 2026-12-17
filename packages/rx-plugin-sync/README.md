@@ -77,6 +77,12 @@ QueryCache 的实体标识 `queryCacheEntityIdentifier(namespace, entity)` 由�
 
 `syncState` 面板上的待拉数由本包维护：远端适配器在实时订阅恢复后发 `syncState.requestPullableRefresh()`，本包接住它并调 `refreshPullableCount()`。没装本包，那个读数就是无人维护——这正是实情，不是零。
 
+远端协商出批读（Supabase 的 `bucketExchange`）时，批读先等适配器的实时订阅这一批有了结局（`realtimeSettled()`，最多 2 秒）再发出；订阅之后发出的整库批读完整结束，读到的就覆盖了订阅之前攒下的变更，本包不再为这一批重算待拉数。批读发在订阅之前、拉取没拉完，或 2 秒内没有整库拉取时，照常调 `refreshPullableCount()`（US-246）。
+
+## 条件推送
+
+`pushRepository(namespace, entity, { conditional: true })`（US-247）：远端在本机游标之后没有别的客户端的改动才写，写完在同一个请求里带回推后对账要读的那一段（US-044），紧接着读同一范围、同一游标的 `pullRepository()` 用它落库，不再请求。远端有别的改动时一行不写，本包用交回的那一页拉取落库、按编辑时刻裁决，再带条件推一次；连着两次撞上就照常推送。途中的拉取失败就停下，没经过裁决的改动不推。远端适配器的 `supportsMergeReconcile` 与 `supportsExpectedBackendId` 都为真、仓库走批读、本机快照已拉完、`includeRelated: false` 时才做条件写入，否则拉一次再照常推送。
+
 ## 连接纪元
 
 插件声明 `lifecycle: 'scoped'`，三处宿主改动全部登记在 `install(scope)` 收到的作用域上，`disconnectAll()` 时逆序释放，宿主不调用 `destroy()`：`SyncManager` 实例本身（`destroy()` 随它撤掉 `connected$` 自动回推订阅与远端事件监听）、`rx.syncManager` 槽位、`syncState.bindPullableRefresh()` 跳板。释放走逆拓扑序，本包先于历史插件撤销。

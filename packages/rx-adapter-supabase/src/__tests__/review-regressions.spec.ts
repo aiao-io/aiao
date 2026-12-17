@@ -2361,6 +2361,134 @@ describe('supabase review regressions', () => {
     });
   });
 
+  // US-246：批读在订阅就绪之后才发出，读到的就覆盖了订阅之前的变更，同步插件据此免掉订阅之后的那次待拉统计。
+  // 次序是关键：这一批有了结局时先请求待拉校验、再放行等着的批读，批读发出的时刻才排在请求之后
+  describe('等这一批频道有了结局：realtimeSettled（US-246）', () => {
+    type StatusHandler = (status: string, err?: { message?: string }) => void;
+
+    function createSettlingRealtime(log: string[]) {
+      const handlers: StatusHandler[] = [];
+      const channel = vi.fn(() => {
+        const instance: Record<string, unknown> = {};
+        instance['on'] = vi.fn(() => instance);
+        instance['subscribe'] = vi.fn((handler: StatusHandler) => {
+          handlers.push(handler);
+          return instance;
+        });
+        return instance;
+      });
+      const rpc = vi.fn(async (name: string) =>
+        name === 'rx_caller_buckets' ?
+          { data: ['public', 'user:test-user'], error: null, status: 200 }
+        : { data: null, error: null, status: 200 }
+      );
+      const removeChannel = vi.fn(async () => undefined);
+      const adapter = createAdapter({ channel, rpc, removeChannel }, { rlsCheck: false }, [Todo]);
+      adapter.rx.syncState.bindPullableRefresh(() => log.push('refresh'));
+      const settled = () => adapter.realtimeSettled().then(() => log.push('settled'));
+      return { adapter, handlers, settled };
+    }
+
+    const settleQueue = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    it('这一批每个频道都报过状态才完成，待拉校验的请求排在它前面', async () => {
+      const log: string[] = [];
+      const { adapter, handlers, settled } = createSettlingRealtime(log);
+      await adapter.connect();
+      const waiting = settled();
+
+      handlers[0]('SUBSCRIBED');
+      handlers[1]('SUBSCRIBED');
+      await settleQueue();
+      expect(log).toEqual([]);
+
+      handlers[2]('SUBSCRIBED');
+      await waiting;
+      expect(log).toEqual(['refresh', 'settled']);
+      await adapter.disconnect();
+    });
+
+    it('订阅失败也算有了结局：不请求待拉校验，等着的批读照常放行', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const log: string[] = [];
+      const { adapter, handlers, settled } = createSettlingRealtime(log);
+      await adapter.connect();
+      const waiting = settled();
+
+      for (const handler of handlers) handler('CHANNEL_ERROR', { message: 'join refused' });
+
+      await waiting;
+      expect(log).toEqual(['settled']);
+      await adapter.disconnect();
+    });
+
+    it('没在订阅时立即完成：连接之前、这一批已有结局之后、断开之后', async () => {
+      const log: string[] = [];
+      const { adapter, handlers, settled } = createSettlingRealtime(log);
+      await settled();
+      await adapter.connect();
+      for (const handler of handlers) handler('SUBSCRIBED');
+      await settled();
+      await adapter.disconnect();
+      await settled();
+      expect(log).toEqual(['settled', 'refresh', 'settled', 'settled']);
+    });
+
+    it('频道还没有结局就断开：等着的批读立即放行，不等满上限', async () => {
+      const log: string[] = [];
+      const { adapter, settled } = createSettlingRealtime(log);
+      await adapter.connect();
+      const waiting = settled();
+      await settleQueue();
+
+      await adapter.disconnect();
+
+      await waiting;
+      expect(log).toEqual(['settled']);
+    });
+
+    // Realtime 连不上（代理拦了 WebSocket）时重连一批接一批，每批都要等到加入超时：拉取不陪着等。
+    // 重连那一批没有订阅上就不会请求待拉校验，订阅上了则由插件等随后的拉取或照常统计
+    it('断线重连建出的这一批不让批读等', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const log: string[] = [];
+      const { adapter, handlers, settled } = createSettlingRealtime(log);
+      await adapter.connect();
+      vi.useFakeTimers();
+      try {
+        for (const handler of handlers) handler('CHANNEL_ERROR', { message: 'socket closed' });
+        await vi.advanceTimersByTimeAsync(500);
+        expect(handlers).toHaveLength(6);
+
+        await settled();
+        expect(log).toEqual(['settled']);
+      } finally {
+        vi.useRealTimers();
+      }
+      await adapter.disconnect();
+    });
+
+    it('频道迟迟没有结局：最多等两秒', async () => {
+      const log: string[] = [];
+      const { adapter, settled } = createSettlingRealtime(log);
+      await adapter.connect();
+      vi.useFakeTimers();
+      try {
+        const waiting = settled();
+        await vi.advanceTimersByTimeAsync(1_999);
+        expect(log).toEqual([]);
+        await vi.advanceTimersByTimeAsync(1);
+        await waiting;
+        expect(log).toEqual(['settled']);
+      } finally {
+        vi.useRealTimers();
+      }
+      await adapter.disconnect();
+    });
+  });
+
   // 跳板是即发即忘的：执行者慢（这里干脆永不 settle）也不能把 `disconnect()` 拖住。
   it('does not let a pending pullable count refresh block disconnect', async () => {
     const removeChannel = vi.fn(async () => undefined);

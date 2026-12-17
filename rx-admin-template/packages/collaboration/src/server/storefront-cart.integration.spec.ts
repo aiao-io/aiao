@@ -1,4 +1,5 @@
 import { junctionEntityId, type SyncRejection, type UUID } from '@aiao/rx';
+import { RemoteBackendMismatchError } from '@aiao/rx-plugin-sync';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
@@ -113,9 +114,11 @@ interface Batch {
   deletes?: string[];
 }
 let localId = 0;
-/** 经平台的推送入口推一批购物车改动：业务写与日志一一配对，`p_skip_sync = true`、`p_receipts = true`，与用户端相同。 */
-async function push(who: Identity, batch: Batch, pool = db.pool) {
-  const clientId = `cart-spec-${who.id.slice(0, 8)}`;
+/**
+ * 一批购物车改动在平台推送入口上的参数（`p_upserts`、`p_deletes`、`p_changes`、`p_updates` 的 JSON）：业务写与日志一一配对，
+ * 与用户端相同。
+ */
+function mutationPayload(who: Identity, batch: Batch, clientId: string): [string, string, string, string] {
   const change = (entityId: string, type: string, extra: Record<string, unknown>) => ({
     namespace: 'public',
     entity: 'CartItem',
@@ -152,15 +155,19 @@ async function push(who: Identity, batch: Batch, pool = db.pool) {
       })
     )
   ];
+  return [
+    JSON.stringify(inserts.length ? [{ schema: 'public', table, data: inserts }] : []),
+    JSON.stringify(deletes.length ? [{ schema: 'public', table, ids: deletes }] : []),
+    JSON.stringify(changes),
+    JSON.stringify(updates.length ? [{ schema: 'public', table, data: updates }] : [])
+  ];
+}
+/** 经平台的推送入口推一批购物车改动：`p_skip_sync = true`、`p_receipts = true`，与用户端相同。 */
+async function push(who: Identity, batch: Batch, pool = db.pool, clientId = `cart-spec-${who.id.slice(0, 8)}`) {
   const outcome = await as(
     who,
     'SELECT public.rx_mutations($1::jsonb, $2::jsonb, $3::jsonb, true, $4::jsonb, true) AS r',
-    [
-      JSON.stringify(inserts.length ? [{ schema: 'public', table, data: inserts }] : []),
-      JSON.stringify(deletes.length ? [{ schema: 'public', table, ids: deletes }] : []),
-      JSON.stringify(changes),
-      JSON.stringify(updates.length ? [{ schema: 'public', table, data: updates }] : [])
-    ],
+    mutationPayload(who, batch, clientId),
     pool
   );
   if ('error' in outcome) return outcome;
@@ -604,9 +611,12 @@ describe('购物车已到行数上限，一轮拉取购物车的途中又加入�
 });
 
 /**
- * ADMIN-US-288 的请求预算：用户端只改了购物车时，那一轮只同步购物车（`apps/storefront/src/app/storefront.ts` 的 `#cartRound`），
- * 先拉取购物车、再推送、再拉一次购物车对账。这里照这个次序在平台真实的日志同步上数经网关调用的函数，固定为回归基线。
- * - 购物车只在本人分区中，空查次数不随工作台个数变化。三个入口各核对一次身份，写回执前再复核一次。
+ * ADMIN-US-288 的请求预算：用户端只改了购物车时，那一轮只同步购物车（`apps/storefront/src/app/storefront.ts` 的 `#cartRound`）。
+ * 这里在平台真实的日志同步上数经网关调用的函数，固定为回归基线：
+ * - 先拉取购物车、再推送、再拉一次购物车对账（不带条件的推送，`cartRound`）；
+ * - 用户端现在的做法：条件推送（US-247），写入请求带回对账读取（US-044），再拉一次购物车对账用的就是它（`conditionalCartRound`）。
+ * - 购物车只在本人分区中，空查次数不随工作台个数变化。
+ * - 远端身份在请求里核对（US-245）：批读带着本地绑定的身份比对，写入在同一个事务里比对，三个入口与回执落库前都不再单独问。
  */
 describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）', () => {
   const devices: StorefrontDevice[] = [];
@@ -627,11 +637,28 @@ describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8�
   }
 
   /**
+   * 用户端现在的购物车一轮（US-247）：条件推送（先拉后推由平台保证），再拉一次购物车对账（用推送请求带回的那一段），
+   * 交回这一轮经网关调用的各个函数的次数。
+   */
+  async function conditionalCartRound(device: StorefrontDevice, calls: string[]): Promise<Record<string, number>> {
+    const { syncManager } = device.rx;
+    calls.length = 0;
+    expect(
+      await syncManager.pushRepository('public', 'CartItem', { includeRelated: false, conditional: true })
+    ).toMatchObject({ rejected: 0, failures: [] });
+    expect((await syncManager.pullRepository('public', 'CartItem', { fetchAll: true })).failures).toEqual([]);
+    const counts: Record<string, number> = {};
+    for (const name of calls) counts[name] = (counts[name] ?? 0) + 1;
+    return counts;
+  }
+
+  /**
    * 一台设备同步过一轮之后（快照已经拉完）再加入一件商品，数这一轮。
    *
    * @param workbenches - 另有几个可读工作台
+   * @param round - 购物车的一轮怎么同步；默认先拉、推送、再拉
    */
-  async function addOneAfterSynced(workbenches: number): Promise<Record<string, number>> {
+  async function addOneAfterSynced(workbenches: number, round = cartRound): Promise<Record<string, number>> {
     const shopper = person(`budget-shopper-${workbenches}`);
     await registerUsers(db, [shopper]);
     for (let index = 0; index < workbenches; index++) {
@@ -643,16 +670,39 @@ describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8�
     const calls: string[] = [];
     const device = await openStorefrontDevice({ id: shopper.id, pool: db.pool, calls });
     devices.push(device);
-    const refresh = vi.spyOn(device.rx.syncManager, 'refreshPullableCount');
+    const check = vi.spyOn(device.rx.syncManager, 'settleSubscriptionCheck');
     await device.rx.connect('supabase');
     await edit(device, shopper, cartRowId(key, products.lamp), products.lamp, 1);
-    await cartRound(device, calls);
-    // 首次订阅的所有频道只触发一次重算，等它结束再计量下一轮。
-    await Promise.all(refresh.mock.results.map(result => result.value));
-    expect(refresh).toHaveBeenCalledOnce();
+    await round(device, calls);
+    // 首次订阅的所有频道只触发一次待拉校验，等它结束再计量下一轮：这一轮只拉了购物车、没有整库拉取覆盖它，
+    // 校验等满 2 秒照常统计（US-246）。
+    await Promise.all(check.mock.results.map(result => result.value));
+    expect(check).toHaveBeenCalledOnce();
     await edit(device, shopper, cartRowId(key, products.bulb), products.bulb, 1);
-    return cartRound(device, calls);
+    return round(device, calls);
   }
+
+  it('连上之后整库拉取一轮：批读等订阅有了结局再发，覆盖了订阅之前的变更，订阅之后不再统计（US-246）', async () => {
+    const shopper = person('exchange-covers-subscription');
+    await registerUsers(db, [shopper]);
+    const key = await keyOf(shopper);
+    await push(shopper, { inserts: [{ id: cartRowId(key, products.lamp), productId: products.lamp, quantity: 2 }] });
+    const calls: string[] = [];
+    const device = await openStorefrontDevice({ id: shopper.id, pool: db.pool, calls });
+    devices.push(device);
+    const check = vi.spyOn(device.rx.syncManager, 'settleSubscriptionCheck');
+    const count = vi.spyOn(device.rx.syncManager, 'refreshPullableCount');
+    await device.rx.connect('supabase');
+
+    expect((await device.rx.syncManager.pull({ fetchAll: true })).failures).toEqual([]);
+    await Promise.all(check.mock.results.map(result => result.value));
+
+    expect(check).toHaveBeenCalledOnce();
+    expect(count).not.toHaveBeenCalled();
+    expect(await quantities(device)).toEqual({ [products.lamp]: 2 });
+    expect(calls.filter(name => name === 'rx_sync_exchange')).toHaveLength(1);
+    expect(calls).not.toContain('rx_pending_change_counts');
+  });
 
   it('游标不变时仍按读取授权清理，恢复后从快照重建', async () => {
     const shopper = person('exchange-permissions');
@@ -668,6 +718,40 @@ describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8�
       expect(result.failures).toEqual([]);
       expect(await quantities(device)).toEqual(verified ? { [products.lamp]: 3 } : {});
     }
+  });
+
+  it('撤权时本机还有没推上去的改动：只由同步带来的行清掉，没推的改动留在本机；恢复授权之后推上去，两边一致', async () => {
+    const shopper = person('exchange-revoke-pending');
+    await registerUsers(db, [shopper]);
+    const key = await keyOf(shopper);
+    const [lamp, bulb, fan] = [products.lamp, products.bulb, products.fan].map(productId => cartRowId(key, productId));
+    await push(shopper, {
+      inserts: [
+        { id: lamp, productId: products.lamp, quantity: 3 },
+        { id: bulb, productId: products.bulb, quantity: 1 }
+      ]
+    });
+    const device = await openStorefrontDevice({ id: shopper.id, pool: db.pool });
+    devices.push(device);
+    await device.rx.connect('supabase');
+    expect((await device.rx.syncManager.pull({ fetchAll: true })).failures).toEqual([]);
+    // 本机改了台灯、加了风扇，都还没推；灯泡只是同步来的
+    await edit(device, shopper, lamp, products.lamp, 5);
+    await edit(device, shopper, fan, products.fan, 2);
+
+    await registerUsers(db, [{ ...shopper, verified: false }]);
+    const revoked = await device.rx.syncManager.pull({ fetchAll: true });
+    expect(revoked.failures).toEqual([]);
+    expect(await quantities(device)).toEqual({ [products.lamp]: 5, [products.fan]: 2 });
+
+    await registerUsers(db, [{ ...shopper, verified: true }]);
+    const { syncManager } = device.rx;
+    expect((await syncManager.pullRepository('public', 'CartItem', { fetchAll: true })).failures).toEqual([]);
+    expect(await syncManager.pushRepository('public', 'CartItem')).toMatchObject({ rejected: 0, failures: [] });
+    expect((await syncManager.pull({ fetchAll: true })).failures).toEqual([]);
+    const expected = { [products.lamp]: 5, [products.bulb]: 1, [products.fan]: 2 };
+    expect(await quantities(device)).toEqual(expected);
+    expect(Object.fromEntries((await cartOf(shopper)).map(row => [row.productId, row.quantity]))).toEqual(expected);
   });
 
   it('批读首页保留快照与增量的分页进度，续页不会跨过并发写入', async () => {
@@ -711,12 +795,309 @@ describe('只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8�
     ).toEqual([{ response: { backendId: backend } }]);
   });
 
-  it.each([0, 1, 3])('有 %i 个可读工作台的账号只拉本人分区，共 7 次，只有一次写入', async workbenches => {
-    expect(await addOneAfterSynced(workbenches)).toEqual({
-      rx_backend_id: 4,
-      rx_sync_exchange: 2,
-      rx_mutations: 1
-    });
+  it.each([0, 1, 3])(
+    '有 %i 个可读工作台的账号只拉本人分区，共 3 次，只有一次写入（US-245 AC#1）',
+    async workbenches => {
+      expect(await addOneAfterSynced(workbenches)).toEqual({
+        rx_sync_exchange: 2,
+        rx_mutations: 1
+      });
+    }
+  );
+
+  it.each([0, 1, 3])(
+    '有 %i 个可读工作台的账号：条件推送的一轮只有一个请求，写入与对账读取在同一个事务里，只拉本人分区（US-247）',
+    async workbenches => {
+      expect(await addOneAfterSynced(workbenches, conditionalCartRound)).toEqual({ rx_mutations_reconcile: 1 });
+    }
+  );
+
+  it('另一台设备在本机游标之后改过购物车：条件推送一行不写、带回那一段，平台落库按编辑时刻裁决之后再推；两台设备与服务端一致（US-247）', async () => {
+    const shopper = person('conditional-conflict');
+    await registerUsers(db, [shopper]);
+    const key = await keyOf(shopper);
+    const [lamp, bulb] = [products.lamp, products.bulb].map(productId => cartRowId(key, productId));
+    const callsA: string[] = [];
+    const deviceA = await openStorefrontDevice({ id: shopper.id, pool: db.pool, calls: callsA });
+    const deviceB = await openStorefrontDevice({ id: shopper.id, pool: db.pool });
+    devices.push(deviceA, deviceB);
+    await deviceA.rx.connect('supabase');
+    await deviceB.rx.connect('supabase');
+    await edit(deviceA, shopper, lamp, products.lamp, 1);
+    await conditionalCartRound(deviceA, callsA);
+    expect((await deviceB.rx.syncManager.pull({ fetchAll: true })).failures).toEqual([]);
+    // 同一行两台设备各改一次：B 先改（编辑时刻早）、A 后改；B 先联网推上去，A 的游标落在 B 的改动之前
+    await edit(deviceB, shopper, lamp, products.lamp, 7);
+    await edit(deviceA, shopper, lamp, products.lamp, 5);
+    await edit(deviceA, shopper, bulb, products.bulb, 2);
+    await conditionalCartRound(deviceB, []);
+
+    expect(await conditionalCartRound(deviceA, callsA)).toEqual({ rx_mutations_reconcile: 2 });
+
+    const expected = { [products.lamp]: 5, [products.bulb]: 2 };
+    expect(await quantities(deviceA)).toEqual(expected);
+    expect(Object.fromEntries((await cartOf(shopper)).map(row => [row.productId, row.quantity]))).toEqual(expected);
+    expect((await deviceB.rx.syncManager.pull({ fetchAll: true })).failures).toEqual([]);
+    expect(await quantities(deviceB)).toEqual(expected);
+  });
+
+  it('清空同一个分区的命令拿着分区锁时，条件推送等它提交，看到它的删除先裁决再写：改数量的那一行按被拒回到云端，不会被写回去（US-247）', async () => {
+    const shopper = person('conditional-bucket-lock');
+    await registerUsers(db, [shopper]);
+    const key = await keyOf(shopper);
+    const lamp = cartRowId(key, products.lamp);
+    const calls: string[] = [];
+    const device = await openStorefrontDevice({ id: shopper.id, pool: db.pool, calls });
+    devices.push(device);
+    await device.rx.connect('supabase');
+    await edit(device, shopper, lamp, products.lamp, 1);
+    await conditionalCartRound(device, calls);
+    // 本机先改数量；随后别处的命令像结算那样：拿本人分区的写锁、删掉这一行、停在提交之前
+    await edit(device, shopper, lamp, products.lamp, 3);
+    const command = await db.pool.connect();
+    await command.query('BEGIN');
+    await command.query('SET LOCAL ROLE authenticated');
+    await command.query(
+      "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
+      [JSON.stringify({ sub: shopper.id, role: 'authenticated', aud: 'authenticated' }), shopper.id]
+    );
+    await command.query(
+      "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('rx_bucket'), pg_catalog.hashtext($1))",
+      [`user:${shopper.id}`]
+    );
+    await command.query('DELETE FROM public.storefront_cart_items WHERE id = $1', [lamp]);
+    let settled = false;
+    calls.length = 0;
+    const pushing = device.rx.syncManager
+      .pushRepository('public', 'CartItem', { includeRelated: false, conditional: true })
+      .then(result => {
+        settled = true;
+        return result;
+      });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    // 条件写入在分区锁上等着，还没核对、也没写
+    expect(settled).toBe(false);
+    await command.query('COMMIT');
+    command.release();
+
+    // 提交之后核对：游标之后有这条删除（别的客户端写的），先交回冲突、落库，再推一次；本机还没推的改数量在落库时留着，
+    // 推上去时那一行已经不在、按记录被拒，本机回到云端的状态（与先拉后推相同）
+    expect((await pushing).failures).toEqual([]);
+    expect(calls.filter(name => name === 'rx_mutations_reconcile').length).toBeGreaterThanOrEqual(2);
+    expect((await device.rx.syncManager.pullRepository('public', 'CartItem', { fetchAll: true })).failures).toEqual([]);
+    expect(await cartOf(shopper)).toEqual([]);
+    expect(await quantities(device)).toEqual({});
+  });
+
+  // 推前读到游标，另一台设备随后写了一条，本机这次再写：带回的读取从游标起读，别人那条在本机这次之前，游标不会越过它（US-044）；
+  // 带条件时游标之后有别人的改动，这次一行不写，交回同一段（US-247）
+  it.each([
+    { conditional: false, story: 'US-044' },
+    { conditional: true, story: 'US-247' }
+  ])(
+    '写入带回的读取从游标起：游标之后另一台设备的改动在那一页里（p_conditional = $conditional，$story）',
+    async ({ conditional }) => {
+      const shopper = person(`reconcile-window-${conditional}`);
+      await registerUsers(db, [shopper]);
+      const key = await keyOf(shopper);
+      const [lamp, bulb] = [products.lamp, products.bulb].map(productId => cartRowId(key, productId));
+      const bucket = `user:${shopper.id}`;
+      await push(shopper, { inserts: [{ id: lamp, productId: products.lamp, quantity: 1 }] }, db.pool, 'this-device');
+      const point = await as(
+        shopper,
+        "SELECT public.rx_bucket_snapshot_point('public', 'CartItem', $1, ARRAY['main']) AS point",
+        [bucket]
+      );
+      const cursor = Number(rows(point)[0]['point']);
+      await push(shopper, { inserts: [{ id: bulb, productId: products.bulb, quantity: 1 }] }, db.pool, 'other-device');
+      const [upserts, deletes, changes, updates] = mutationPayload(
+        shopper,
+        { updates: [{ id: lamp, quantity: 4 }] },
+        'this-device'
+      );
+
+      const outcome = await as(
+        shopper,
+        `SELECT public.rx_mutations_reconcile(
+         p_backend_id => public.rx_backend_id(), p_requests => $1::jsonb, p_limit => 10, p_conditional => $2,
+         p_upserts => $3::jsonb, p_deletes => $4::jsonb, p_changes => $5::jsonb, p_updates => $6::jsonb) AS r`,
+        [
+          JSON.stringify([{ namespace: 'public', entity: 'CartItem', bucket, cursor }]),
+          conditional,
+          upserts,
+          deletes,
+          changes,
+          updates
+        ]
+      );
+
+      expect(outcome).not.toHaveProperty('error');
+      const response = rows(outcome)[0]['r'] as {
+        conflict?: boolean;
+        mutations?: { entity_results: Record<string, unknown>[] };
+        exchange: {
+          pages: { kind: string; rows: { id: number; entityId: string; clientId: string; type: string }[] }[];
+        };
+      };
+      const [page] = response.exchange.pages;
+      expect(page.kind).toBe('changes');
+      expect(page.rows.every(row => row.id > cursor)).toBe(true);
+      if (conditional) {
+        expect(response).toMatchObject({ conflict: true });
+        expect(response.mutations).toBeUndefined();
+        expect(page.rows.map(row => [row.entityId, row.clientId, row.type])).toEqual([
+          [bulb, 'other-device', 'INSERT']
+        ]);
+        expect(Object.fromEntries((await cartOf(shopper)).map(row => [row.productId, row.quantity]))).toEqual({
+          [products.lamp]: 1,
+          [products.bulb]: 1
+        });
+      } else {
+        expect(response.conflict).toBeUndefined();
+        expect(response.mutations?.entity_results).toMatchObject([{ entityId: lamp, status: 'applied' }]);
+        expect(page.rows.map(row => [row.entityId, row.clientId, row.type])).toEqual([
+          [bulb, 'other-device', 'INSERT'],
+          [lamp, 'this-device', 'UPDATE']
+        ]);
+        expect(Object.fromEntries((await cartOf(shopper)).map(row => [row.productId, row.quantity]))).toEqual({
+          [products.lamp]: 4,
+          [products.bulb]: 1
+        });
+      }
+    }
+  );
+
+  // 拿锁与写入之前先核对请求（安全评审）：请求里写别人的分区、范围太多、每页太大、游标为空，或带条件却没有客户端标识，
+  // 都在拿分区锁之前报 22023；别人正拿着那个分区的锁时也立刻报错，不会陪着等，一行不写
+  it.each([
+    { title: '别人的分区', victimBucket: true, limit: 10, cursor: 0, count: 1, clientId: true },
+    { title: '每页超过 100 行', victimBucket: false, limit: 101, cursor: 0, count: 1, clientId: true },
+    { title: '超过 4 个范围', victimBucket: false, limit: 10, cursor: 0, count: 5, clientId: true },
+    { title: '游标为空', victimBucket: false, limit: 10, cursor: null, count: 1, clientId: true },
+    { title: '带条件却没有客户端标识', victimBucket: false, limit: 10, cursor: 0, count: 1, clientId: false }
+  ])(
+    '条件写入的请求不合规（$title）：拿锁之前报 22023，一行不写（US-247）',
+    async ({ victimBucket, limit, cursor, count, clientId }) => {
+      const [shopper, victim] = [person('reconcile-guard-shopper'), person('reconcile-guard-victim')];
+      await registerUsers(db, [shopper, victim]);
+      const key = await keyOf(shopper);
+      const lamp = cartRowId(key, products.lamp);
+      await push(shopper, { inserts: [{ id: lamp, productId: products.lamp, quantity: 1 }] }, db.pool, 'guard-device');
+      const bucket = `user:${(victimBucket ? victim : shopper).id}`;
+      const requests = Array.from({ length: count }, () => ({
+        namespace: 'public',
+        entity: 'CartItem',
+        bucket,
+        cursor
+      }));
+      const [upserts, deletes, changes, updates] = mutationPayload(
+        shopper,
+        { updates: [{ id: lamp, quantity: 9 }] },
+        'guard-device'
+      );
+      // 去掉客户端标识的那一批：只拿得到日志行里的其余字段
+      const withoutClient = (JSON.parse(changes) as Record<string, unknown>[]).map(change =>
+        Object.fromEntries(Object.entries(change).filter(([field]) => field !== 'clientId'))
+      );
+      const payloadChanges = clientId ? changes : JSON.stringify(withoutClient);
+      // 另一个连接拿着那个分区的锁：函数要是先拿锁，就会在这里等到 lock_timeout（55P03），而不是报 22023
+      const holder = await db.pool.connect();
+      const caller = await db.pool.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query(
+          "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('rx_bucket'), pg_catalog.hashtext($1))",
+          [bucket]
+        );
+        await caller.query('BEGIN');
+        await caller.query('SET LOCAL ROLE authenticated');
+        await caller.query("SET LOCAL lock_timeout = '1s'");
+        await caller.query(
+          "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
+          [JSON.stringify({ sub: shopper.id, role: 'authenticated', aud: 'authenticated' }), shopper.id]
+        );
+        const failure = await caller
+          .query(
+            `SELECT public.rx_mutations_reconcile(
+             p_backend_id => public.rx_backend_id(), p_requests => $1::jsonb, p_limit => $2, p_conditional => true,
+             p_upserts => $3::jsonb, p_deletes => $4::jsonb, p_changes => $5::jsonb, p_updates => $6::jsonb)`,
+            [JSON.stringify(requests), limit, upserts, deletes, payloadChanges, updates]
+          )
+          .then(
+            () => null,
+            (error: Error & { code?: string }) => error.code
+          );
+        expect(failure).toBe('22023');
+      } finally {
+        await caller.query('ROLLBACK').catch(() => undefined);
+        caller.release();
+        await holder.query('ROLLBACK');
+        holder.release();
+      }
+      expect(Object.fromEntries((await cartOf(shopper)).map(row => [row.productId, row.quantity]))).toEqual({
+        [products.lamp]: 1
+      });
+    }
+  );
+
+  it('远端在批读之前换了身份：拉取只发一次批读就报远端身份不匹配，本机购物车不动（US-245 AC#3）', async () => {
+    const shopper = person('backend-rotated-pull');
+    await registerUsers(db, [shopper]);
+    const key = await keyOf(shopper);
+    const calls: string[] = [];
+    const device = await openStorefrontDevice({ id: shopper.id, pool: db.pool, calls });
+    devices.push(device);
+    await device.rx.connect('supabase');
+    await edit(device, shopper, cartRowId(key, products.lamp), products.lamp, 1);
+    await cartRound(device, calls);
+    const local = await quantities(device);
+    const original = String((await db.pool.query('SELECT id FROM public.rx_backend WHERE singleton')).rows[0]['id']);
+    await db.pool.query('UPDATE public.rx_backend SET id = gen_random_uuid() WHERE singleton');
+    try {
+      calls.length = 0;
+      const failure = await device.rx.syncManager
+        .pullRepository('public', 'CartItem', { fetchAll: true })
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(RemoteBackendMismatchError);
+      expect(calls).toEqual(['rx_sync_exchange']);
+      expect(await quantities(device)).toEqual(local);
+      expect(device.rx.syncState.snapshot.lastError).toBe(failure);
+    } finally {
+      await db.pool.query('UPDATE public.rx_backend SET id = $1 WHERE singleton', [original]);
+    }
+  });
+
+  it('远端在写入之前换了身份：推送一行未写，报远端身份不匹配，本机回执与水位不动（US-245 AC#2）', async () => {
+    const shopper = person('backend-rotated');
+    await registerUsers(db, [shopper]);
+    const key = await keyOf(shopper);
+    const calls: string[] = [];
+    const device = await openStorefrontDevice({ id: shopper.id, pool: db.pool, calls });
+    devices.push(device);
+    await device.rx.connect('supabase');
+    await edit(device, shopper, cartRowId(key, products.lamp), products.lamp, 1);
+    await cartRound(device, calls);
+    const before = await cartOf(shopper);
+    const original = String((await db.pool.query('SELECT id FROM public.rx_backend WHERE singleton')).rows[0]['id']);
+    await edit(device, shopper, cartRowId(key, products.bulb), products.bulb, 1);
+    await db.pool.query('UPDATE public.rx_backend SET id = gen_random_uuid() WHERE singleton');
+    try {
+      calls.length = 0;
+      const failure = await device.rx.syncManager.pushRepository('public', 'CartItem').catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(RemoteBackendMismatchError);
+      expect(calls).toEqual(['rx_mutations']);
+      expect(await cartOf(shopper)).toEqual(before);
+      expect(device.rx.syncState.snapshot.lastError).toBe(failure);
+    } finally {
+      await db.pool.query('UPDATE public.rx_backend SET id = $1 WHERE singleton', [original]);
+    }
+    // 回执与水位没动：远端换回原来的身份之后，这一处修改仍在待推清单里，原样推上去
+    expect(await device.rx.syncManager.pushRepository('public', 'CartItem')).toMatchObject({ pushed: 1, failures: [] });
+    expect(sortedCart(await cartOf(shopper))).toEqual(
+      sortedCart([...before, { productId: products.bulb, quantity: 1 }])
+    );
   });
 });
 

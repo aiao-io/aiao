@@ -7,7 +7,7 @@ epic: epic-015-identity-scoped-sync
 created: 2026-12-14
 updated: 2026-12-15
 tags: [adapter, supabase, sync, remote-backend, performance]
-candidate_acs: [6, 7, 8, 9, 10]
+candidate_acs: [6]
 ---
 
 # 用户故事：合并重复的元数据往返
@@ -36,7 +36,7 @@ candidate_acs: [6, 7, 8, 9, 10]
 | 推送       | 2    | 入口一次；`persistPushReceipts` 落回执之前一次                                            |
 | 再拉购物车 | 3    | 入口一次；`pullBucketedRepository` 开头一次；取回刚推上去的那条变更、落库之前一次         |
 
-`pullBucketedRepository` 开头的那次比对紧跟在入口那次之后（[bucketed-pull.ts#L163](../../../packages/rx-plugin-sync/src/bucketed-pull.ts#L163)），两次之间只有本地读和一次 `getEntitySyncInfo()`：
+`pullBucketedRepository` 开头的那次比对紧跟在入口那次之后（[bucketed-pull.ts](../../../packages/rx-plugin-sync/src/bucketed-pull.ts)），两次之间只有本地读和一次 `getEntitySyncInfo()`：
 
 ```ts
 await sm.verifyRemoteBackend();
@@ -64,16 +64,16 @@ SELECT pg_catalog.version();
 按代码推出的变化，落地时改这两条用例，以用例为准：
 
 - 阶段 A 去掉两次拉取开头的比对：`rx_backend_id` 7 → 5，普通用户合计 14，成员 16。购物车这一轮每个入口本来就只问一次分区，「一个入口只问一次分区」不改这两条用例，收益在 `pull()` 一轮拉多个分区实体、或级联拉到多个分区仓库时。
-- 阶段 B 让落库之前的比对改用响应里的标识：`rx_backend_id` 5 → 3，只剩三个入口各一次，普通用户合计 12，成员 14。
+- 阶段 B（候选）让不经批读的分区拉取在落库之前比对响应里的标识。批读与写入的请求内核对见 [US-245](US-245-supabase-backend-check-in-request.md)，购物车这一轮的数以它为准。
 
 ## 交付阶段
 
-| 阶段             | 内容                                                                                                                                                              | 前置                                        | 当前承诺 | 状态 |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | -------- | ---- |
-| A 客户端去冗余   | 一个同步入口里可读分区只问一次，各分区实体共用（`pull()` 的各仓库与 `includeRelated` 级联的各节点）；证明 `pullBucketedRepository` 开头那次比对可以去掉，然后去掉 | 解锁                                        | 是       | ⬜   |
-| B 服务端合约变更 | 拉取与写入的响应带回远端标识，与数据在同一事务里读出；落库之前的比对直接比响应里的标识，不再单独打 `rx_backend_id`                                                | 阶段 A 交付；合约版本协商方案；独立安全评审 | 否，候选 | ⬜   |
+| 阶段             | 内容                                                                                                                                                                              | 前置                      | 当前承诺 | 状态 |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | -------- | ---- |
+| A 客户端去冗余   | 一个同步入口里可读分区只问一次，各分区实体共用（`pull()` 的各仓库与 `includeRelated` 级联的各节点）；证明 `pullBucketedRepository` 开头那次比对可以去掉，然后去掉                 | 解锁                      | 是       | ⬜   |
+| B 服务端合约变更 | 不经批读的分区拉取（`rx_pull_bucket_changes`、`rx_pull_bucket_snapshot`）的响应带回远端标识，与数据在同一事务里读出；落库之前的比对直接比响应里的标识，不再单独打 `rx_backend_id` | 阶段 A 交付；独立安全评审 | 否，候选 | ⬜   |
 
-阶段 B 是候选阶段：AC#6～#10 登记在 `candidate_acs`，不参与本故事按阶段 A 关闭。阶段 B 的准入是阶段 A 交付之后仍有实测症状，且 owner 同意改服务端合约。解锁时重新评审范围；它有独立的用户价值、前置和关闭条件时另开编号承接。
+阶段 B 是候选阶段：AC#6 登记在 `candidate_acs`，不参与本故事按阶段 A 关闭。写入一侧与入口核对由 [US-245](US-245-supabase-backend-check-in-request.md) 承接，写入途中的远端重建、新旧客户端与服务端组合、Admin 升级与独立安全评审都在那里验收：批读与写入在请求里核对远端身份，入口与回执落库前不再单独问。余下的是不经批读的分区拉取，准入是阶段 A 交付之后仍有实测症状，且 owner 同意改这两个拉取函数的合约。
 
 ## 阶段 A：去掉入口之后紧跟的那次比对要证明什么
 
@@ -88,7 +88,7 @@ SELECT pg_catalog.version();
 ## 阶段 B：服务端合约的约束
 
 - **守住不变式。** 每次往返落库的前后都要比对一次远端身份。响应里带回的标识与数据同一事务读出，可以当「落库前那次」；入口那次照旧。响应里没有标识（旧服务端）时，不能拿缓存的标识顶替，只能按协商出的合约版本走单独比对。
-- **先有合约版本。** `rx_server_version()` 今天返回 Postgres 版本，协商之前要先定合约版本从哪来：改这个函数的含义（`AiaoRxAdapterSupabase.version()` 的调用方随之变），还是另加函数。
+- **按能力位协商。** `rx_server_protocol()` 交回协议版本与能力位（批读 `bucketExchange`、写入核对 `pushBackendCheck`），连接时探一次；拉取带回标识另加一个能力位，没协商出时照旧单独比对。
 - **独立安全评审。** 评审覆盖：改动函数的 `SECURITY DEFINER` / `INVOKER` 与执行授权、生产权限脚本（`docker/sql/production/rx-change-grants.sql`）列出的函数、响应里多带的字段有没有越过分区可见性。
 - **Admin 的覆盖函数。** 改 `rx_pull_bucket_changes` 或 `rx_mutations` 要在 Admin 的库上重跑平台 SQL，这会把 Admin 覆盖的三个函数换回平台默认（[caller_buckets 覆盖迁移](../../../rx-admin-template/supabase/migrations/202612130281_caller_buckets.sql)文件头：02 换回分区函数，04 换回授权函数与编辑判定）。升级要走 Admin 的安装步骤，在同一事务里重建三个函数，并同步 Admin 的[安装集基线](../../../rx-admin-template/supabase/install-baseline.json)。
 
@@ -102,7 +102,7 @@ SELECT pg_catalog.version();
 ### In Scope
 
 - 阶段 A：一个入口只问一次可读分区；去掉 `pullBucketedRepository` 开头的比对，连同证明。
-- 阶段 B（候选）：拉取与写入的响应带回远端标识，合约版本协商，Admin 升级路径。
+- 阶段 B（候选）：不经批读的分区拉取带回远端标识，能力位协商，Admin 升级路径。
 - 同一 PR 内：请求预算用例改数。
 
 ### Out of Scope
@@ -120,11 +120,7 @@ SELECT pg_catalog.version();
 | 3   | 会话在入口比对之后换号                                                                             | 拉取                   | 身份不一致被拦下，一行都不写                                                                               | ⬜   |
 | 4   | `pull()` 一轮拉多个分区实体；或 `pullRepository(..., { includeRelated: true })` 级联到多个分区仓库 | 数 `rx_caller_buckets` | 一个入口只有一次；撤权清理照常                                                                             | ⬜   |
 | 5   | 阶段 A 落地                                                                                        | 跑请求预算用例         | `rx_backend_id` 两类账号都是 5，用例改数                                                                   | ⬜   |
-| 6   | 阶段 B：新服务端                                                                                   | 拉取与推送             | 落库前的比对用响应里的远端标识，不再单独请求；请求预算用例 `rx_backend_id` 为 3                            | ⬜   |
-| 7   | 阶段 B：远端在一次拉取或写入途中被重建                                                             | 落库之前               | 响应里的标识与本地绑定的不一致，抛 `RemoteBackendMismatchError`，游标与推送水位不动                        | ⬜   |
-| 8   | 阶段 B：新客户端连旧服务端                                                                         | 同步                   | 按协商出的合约版本走单独比对；不拿缓存的标识顶替                                                           | ⬜   |
-| 9   | 阶段 B：Admin 的库按安装步骤升级                                                                   | 升级之后查三个覆盖函数 | `rx_caller_buckets()`、`rx_caller_grants()`、`rx_caller_can_edit()` 仍是 Admin 的版本，安装集基线已同步    | ⬜   |
-| 10  | 阶段 B                                                                                             | 独立安全评审           | 评审结论通过，记录可复验                                                                                   | ⬜   |
+| 6   | 阶段 B：新服务端，不经批读的分区拉取                                                               | 拉取                   | 落库前的比对用响应里的远端标识，不再单独请求                                                               | ⬜   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
@@ -133,7 +129,7 @@ SELECT pg_catalog.version();
 ## 技术笔记
 
 - 阶段 A 只动 `packages/rx-plugin-sync`：分区在入口取一次，随拉取上下文传给各仓库，级联的各节点同样；`getCallerBuckets()` 仍在每次成功后带动 `#followRealtimeBuckets()`，问一次不影响频道跟随。
-- 阶段 B 动平台 SQL（`02-rx-sync-functions.sql` 的 `rx_pull_bucket_changes`、`rx_pull_bucket_snapshot`，`04-rx-utils-functions.sql` 的 `rx_mutations`）、`AiaoRxAdapterSupabase` 的解析，以及插件里落库前的比对入口。02 与 04 都要重跑，Admin 覆盖的三个函数都会被换回平台默认。
+- 阶段 B 动平台 SQL（`02-rx-sync-functions.sql` 的 `rx_pull_bucket_changes`、`rx_pull_bucket_snapshot`）、`AiaoRxAdapterSupabase` 的解析，以及插件里落库前的比对入口。02 与 04 都要重跑，Admin 覆盖的三个函数都会被换回平台默认。
 
 ## 实现文件
 

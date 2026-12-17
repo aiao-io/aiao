@@ -118,3 +118,25 @@ SELECT public.rxdb_backend_id();
 客户端升级后第一次同步时，会把已有的同步记录绑到远端当前的身份上。远端如果在升级之前就重建过，这次重建认不出来，
 游标照样越过新库的 `id`；绑定之后再调 `rebindRemoteBackend()` 也不会清游标，因为记录已经属于当前身份。
 怀疑某个客户端的游标还停在旧库上时，先确认它的本地变更都已推送，再删掉本地库重新同步，从头拉取一遍。
+
+## 批读与写入在请求里核对
+
+新版 `docker/sql/04-rx-utils-functions.sql` 给 `rx_mutations` 加了可选参数 `p_backend_id`：给了就先在入口与 `rx_backend_id()` 比一次，写完日志之后再比一次，对不上抛 `RX005`、整个事务回滚，业务行、日志、变更历史与实时通知一条不留，`DETAIL` 是远端当前的身份。`rx_server_protocol()` 随之声明 `pushBackendCheck: 1`。
+
+升级服务端：已有部署在同一个事务里执行新版 04 与生产权限脚本，`psql --single-transaction -f docker/sql/04-rx-utils-functions.sql -f docker/sql/production/rx-change-grants.sql`。新版 04 删掉七参数的 `rx_mutations`、换成八参数版本，权限脚本按新签名重新授权；04 会把 `rx_caller_can_edit` 恢复成平台默认，覆盖过它的部署要在生产权限脚本之前重新加载自己的覆盖。旧客户端不传这个参数，照常推送，响应形状不变。
+
+升级客户端之后，适配器连接时探到 `pushBackendCheck`，同步插件给 `pushRepository()` 的每一批写入带上本地同步记录绑定的身份，回执落库之前不再单独问；协商出批读（`bucketExchange`）时，`pullRepository()` 与不带仓库过滤的 `pull()` 同样由批读在请求里核对。本地同步记录都绑在同一个身份上时，这三个入口进门不问远端；还没有绑定、或绑在不同身份上时照旧先问。对不上时报的仍是 `RemoteBackendMismatchError`。回执证明的是写入当时属于这个远端：远端在最后一批之后、回执落库之前被重建时，这批照常记账，改绑之后不重推，与两次同步之间被重建同一口径。服务端没升级，或连接时协议探针没答上来，客户端照旧单独核对。服务端在客户端连上之后退回旧 SQL，带 `p_backend_id` 的推送报 `SupabaseConfigError`，重连之后按旧协议走。
+
+自定义远端适配器：`AiaoRxAdapterRemoteBase.supportsExpectedBackendId` 默认 `false`。回答 `true` 的实现要让远端在写入的同一个事务里比对 `RemoteMergeOptions.expectedBackendId`，并在 `RemoteMergeResult.backendId` 交回远端读到的身份；身份不同时一行都不能写，`results` 为空。
+
+## 写入带回读取与条件写入
+
+新版 `docker/sql/04-rx-utils-functions.sql` 新增 `rx_mutations_reconcile`：一次写入与推后对账的读取在同一个事务里（US-044），可选按游标做条件写入（US-247）。远端在本机游标之后有别的客户端的改动时，条件写入一行不写、交回从游标读起的那一页。`rx_server_protocol()` 随之声明 `mutationsReconcile: 1`。
+
+升级服务端：与上一节相同，在同一个事务里执行新版 04 与生产权限脚本。新函数只授给 `authenticated`。`rx_mutations` 的签名与响应不变，旧客户端照常推送。
+
+升级客户端之后，`pushRepository(…, { conditional: true })` 在服务端声明了 `mutationsReconcile` 时用新函数：平常一个请求写完，紧接着的 `pullRepository()` 用带回的那一段落库。服务端没升级时协商不出能力，条件推送照原来的先拉后推，结果相同。不带 `conditional` 的推送与从前相同。
+
+产品里清空同一个分区的服务端命令（例如结算清空购物车）要参与条件写入，就在写业务行与日志之前取同一把分区锁：`pg_advisory_xact_lock(hashtext('rx_bucket'), hashtext(<分区>))`。
+
+自定义远端适配器：`AiaoRxAdapterRemoteBase.supportsMergeReconcile` 默认 `false`，同步插件不会给它带读取，条件推送照原来的先拉后推。回答 `true` 的实现要在写入的同一个事务里按 `RemoteMergeOptions.reconcile` 读一页，在 `RemoteMergeResult.reconcile` 交回（与批读同形）；`reconcile.conditional` 为真、游标之后有别的客户端的改动时一行不写，`results` 为空、`conflict` 为 `true`。

@@ -74,6 +74,29 @@ export interface RemoteMergeResult {
   maxChangeId?: number;
   /** 每条源变更的结果；必须恰好覆盖调用时传入的全部 `changes` */
   results: RemoteChangeResult[];
+  /**
+   * 远端在写入事务里读到的身份（US-245）
+   *
+   * @remarks
+   * 只在调用时带了 {@link RemoteMergeOptions.expectedBackendId} 时出现。与预期相同：这批写入已在这个远端上提交，
+   * 回执属于它。与预期不同：远端已换了身份，这批一行未写，`results` 为空，不受覆盖检查约束。
+   */
+  backendId?: string;
+  /**
+   * 写入同一个请求里带回的读取（US-044）：按 {@link RemoteMergeOptions.reconcile} 的范围与游标读的一页，与批读同形
+   *
+   * @remarks
+   * 只在调用时带了 `reconcile` 时出现。写入了：读的是写完之后、同一个事务里的远端，包含这批写入本身的日志。
+   * 条件写入没有写（{@link RemoteMergeResult.conflict}）：读的是从请求的游标开始、本该先拉的那一段。
+   */
+  reconcile?: BucketReadResult;
+  /**
+   * 条件写入没有写（US-247）：远端在请求的游标之后有别的客户端的改动，`results` 为空、不受覆盖检查约束
+   *
+   * @remarks
+   * 调用方先把 {@link RemoteMergeResult.reconcile} 那一段按拉取落库（冲突在本机按规则裁决），再重新推送。
+   */
+  conflict?: boolean;
 }
 
 /**
@@ -1010,6 +1033,28 @@ export interface RemoteMergeOptions {
    * 只发给声明了 {@link AiaoRxAdapterRemoteBase.supportsDeferredForeignKeys} 的适配器，且只在本批确有要补写的值时才带。
    */
   readonly deferredForeignKeys?: readonly RemoteDeferredForeignKey[];
+  /**
+   * 调用方认定的远端身份（US-245）：远端在写入的同一个事务里与它比对，对不上整批不写
+   *
+   * @remarks
+   * 只发给 {@link AiaoRxAdapterRemoteBase.supportsExpectedBackendId} 为 `true` 的适配器。比对结果经
+   * {@link RemoteMergeResult.backendId} 交回：相同即回执属于这个远端，调用方落库之前不必再单独问远端身份。
+   */
+  readonly expectedBackendId?: string;
+  /**
+   * 写入同一个请求里带回一页读取（US-044），可选做条件写入（US-247）
+   *
+   * @remarks
+   * 只发给 {@link AiaoRxAdapterRemoteBase.supportsMergeReconcile} 为 `true` 的适配器，且要同时带
+   * {@link RemoteMergeOptions.expectedBackendId}。`requests` 与批读同形：每个范围从各自的 `cursor` 之后读，`limit` 是每个范围这一页
+   * 最多几行。`conditional` 为 `true` 时，远端在这些游标之后有别的客户端的改动就一行不写，只交回读取
+   * （{@link RemoteMergeResult.conflict}）。
+   */
+  readonly reconcile?: {
+    readonly requests: readonly BucketReadRequest[];
+    readonly limit: number;
+    readonly conditional?: boolean;
+  };
 }
 
 export abstract class AiaoRxAdapterRemoteBase extends AiaoRxAdapterBase {
@@ -1022,6 +1067,29 @@ export abstract class AiaoRxAdapterRemoteBase extends AiaoRxAdapterBase {
    * 才声明 `true`，忽略第四个参数的实现不能声明。
    */
   readonly supportsDeferredForeignKeys: boolean = false;
+
+  /**
+   * 写入能否在同一个事务里核对远端身份（{@link RemoteMergeOptions.expectedBackendId}，US-245）
+   *
+   * @remarks
+   * 默认 `false`。能力可以随连接协商（Supabase 按服务端 `rx_server_protocol()` 的 `pushBackendCheck`），所以是读取器：
+   * 同步插件每次推送时现问。为 `true` 时，同步插件给每一批写入带上本地同步记录绑定的远端身份，回执落库之前不再单独问
+   * {@link AiaoRxAdapterRemoteBase.backendId}；忽略这个选项的实现不能回答 `true`。
+   */
+  get supportsExpectedBackendId(): boolean {
+    return false;
+  }
+
+  /**
+   * 写入能否在同一个请求里带回读取、做条件写入（{@link RemoteMergeOptions.reconcile}，US-044、US-247）
+   *
+   * @remarks
+   * 默认 `false`。与 {@link AiaoRxAdapterRemoteBase.supportsExpectedBackendId} 一样随连接协商，是读取器。
+   * 为 `true` 时同步插件可以把推后对账的那次读取、推前拉取的那次核对并进写入；忽略这个选项的实现不能回答 `true`。
+   */
+  get supportsMergeReconcile(): boolean {
+    return false;
+  }
 
   /**
    * 远端身份：远端库建立时生成、重建后改变的标识

@@ -9,7 +9,7 @@ import {
   type EntityType
 } from '@aiao/rx';
 import { AiaoRxAdapterSqlite } from '@aiao/rx-adapter-sqlite-wasm';
-import { AiaoRxAdapterSupabase } from '@aiao/rx-adapter-supabase';
+import { AiaoRxAdapterSupabase, type SupabasePublicSnapshotSource } from '@aiao/rx-adapter-supabase';
 import type { SupabaseSession } from '@aiao/rx-adapter-supabase/session';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
@@ -49,14 +49,28 @@ function withLocalAdapter(rx: AiaoRx): AiaoRx {
   return rx.adapter(LOCAL_ADAPTER, db => new AiaoRxAdapterSqlite(db, { vfs: 'idb', wasmUrl: wasmUrl() }));
 }
 
+/**
+ * 远端适配器：主干批读（`public` 或本人分区），不做连接时的 RLS 自检。
+ *
+ * @remarks
+ * 自检每次连接各花一次请求，只确认表开着行级安全、不看策略内容；部署由安装步骤保证并核对：`install` 装完自动跑
+ * `verify-install`，逐表比对行级安全开关与策略（ADMIN-US-281）。管理端的订单库同样不做自检。
+ */
 function withRemoteAdapter(
   rx: AiaoRx,
   client: () => Promise<SessionClient>,
-  bucketExchange: 'public' | 'user'
+  bucketExchange: 'public' | 'user',
+  publicSnapshot?: SupabasePublicSnapshotSource
 ): AiaoRx {
   return rx.adapter(
     REMOTE_ADAPTER,
-    async db => new AiaoRxAdapterSupabase(db, { client: await client(), bucketExchange })
+    async db =>
+      new AiaoRxAdapterSupabase(db, {
+        client: await client(),
+        bucketExchange,
+        rlsCheck: false,
+        ...(publicSnapshot ? { publicSnapshot } : {})
+      })
   );
 }
 
@@ -71,12 +85,14 @@ function withRemoteAdapter(
  * @param name - 这个项目的本机库名
  * @param config - 公开配置
  * @param anonClient - 取没有会话的客户端（只在连远端时调用）
+ * @param publicSnapshot - 公开目录的版本清单与共享快照（US-248）：平台先看清单，本机已是最新就不发请求，第一次打开取共享快照
  * @returns 尚未连接的访客库
  */
 export function createVisitorDatabase(
   name: string,
   config: PublicConfig,
-  anonClient: () => Promise<SessionClient>
+  anonClient: () => Promise<SessionClient>,
+  publicSnapshot: SupabasePublicSnapshotSource
 ): AiaoRx {
   const rx = new AiaoRx({
     dbName: name,
@@ -86,7 +102,7 @@ export function createVisitorDatabase(
     syncOverrides: [synced(PublishedCatalogItem)]
   });
   rx.use(aiaoRxPluginHistory).use(aiaoRxPluginSync);
-  return withRemoteAdapter(withLocalAdapter(rx), anonClient, 'public');
+  return withRemoteAdapter(withLocalAdapter(rx), anonClient, 'public', publicSnapshot);
 }
 
 /** 用户库登记的实体（每个实例一份克隆：同一个实体类不能注册到两个 AiaoRx 实例，退出时删库要另建一个实例）。 */

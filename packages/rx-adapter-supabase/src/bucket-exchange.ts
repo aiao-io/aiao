@@ -3,7 +3,8 @@ import {
   type BucketReadPage,
   type BucketReadRequest,
   type BucketReadResult,
-  type RemoteChange
+  type RemoteChange,
+  type RemoteMergeResult
 } from '@aiao/rx';
 import { SupabaseDataError } from './errors.js';
 
@@ -113,4 +114,38 @@ export function parseBucketExchange(
     return page;
   });
   return { mismatch: false, backendId, buckets, pages: parsed };
+}
+
+/**
+ * `rx_mutations_reconcile` 的应答（US-044、US-247）：写入与读取同一个事务
+ *
+ * @param data - 应答体
+ * @param expectedBackendId - 请求里带的远端身份
+ * @param parseRead - 按批读的规则校验读回的那一页（{@link parseBucketExchange}）
+ * @param parseReceipts - 按 `rx_mutations` 的规则校验回执
+ * @returns 写成：回执与读到的页；条件不满足：空回执、`conflict` 与读到的页；远端换了身份：空回执与远端当前的身份
+ * @throws {@link SupabaseDataError} 应答形状不对：既没写也没说冲突、冲突却带了回执、缺了读取，或读回的页不合批读的规则
+ */
+export function parseMergeAndRead(
+  data: unknown,
+  expectedBackendId: string,
+  parseRead: (read: unknown) => BucketReadResult,
+  parseReceipts: (mutations: unknown) => RemoteMergeResult
+): RemoteMergeResult {
+  if (!record(data)) return invalid();
+  const { backendId, conflict, mutations, exchange } = data;
+  if (backendId !== undefined) {
+    // 远端换了身份：服务端只回身份、一行不写
+    if (typeof backendId !== 'string' || !backendId || backendId === expectedBackendId) return invalid();
+    if (conflict !== undefined || mutations !== undefined || exchange !== undefined) return invalid();
+    return { results: [], backendId };
+  }
+  const read = parseRead(exchange);
+  if (read.mismatch) return invalid();
+  if (conflict === true) {
+    if (mutations !== undefined) return invalid();
+    return { results: [], backendId: expectedBackendId, conflict: true, reconcile: read };
+  }
+  if (conflict !== undefined || mutations === undefined) return invalid();
+  return { ...parseReceipts(mutations), reconcile: read };
 }

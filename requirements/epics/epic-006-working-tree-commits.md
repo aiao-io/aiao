@@ -396,7 +396,7 @@ Repository 拿不到同事务的原子边界，也覆盖不了同步与撤销路
 | 9   | `cleanup-expired.ts`        | `cleanupExpired`                 | `executor.mergeChanges(…, true)`  | 217  | `remote_sync` | **必须产生**   |
 | 10  | `materialize-branch.ts`     | `switchWithMaterialization`      | `adapter.switchBranch`            | 322  | 分支物化      | **不产生**     |
 | 11  | `materialize-branch.ts`     | `applyMaterializedActions`       | `executor.mergeChanges(…, true)`  | 369  | 分支物化      | **不产生**     |
-| 12  | `push-repository.ts`        | `alignRejectedEntities`          | `executor.mergeChanges(…, true)`  | 1713 | `remote_sync` | **必须产生**   |
+| 12  | `push-repository.ts`        | `alignRejectedEntities`          | `executor.mergeChanges(…, true)`  | 1820 | `remote_sync` | **必须产生**   |
 | 13  | `bucketed-pull.ts`          | `applyScopedBatch`               | `executor.mergeChanges(…, true)`  | 699  | `remote_sync` | **必须产生**   |
 | 14  | `bucketed-scope-cleanup.ts` | `removeBucketScopeInTransaction` | `executor.mergeChanges(…, true)`  | 87   | `remote_sync` | **必须产生**   |
 | 15  | `discard-command.ts`        | `rewriteProjectionToHead`        | `executor.mergeChanges(…, false)` | 139  | 工作树投影    | **不产生**     |

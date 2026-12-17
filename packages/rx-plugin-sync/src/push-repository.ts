@@ -27,6 +27,7 @@ import {
   type RemoteChangeRejection,
   type RemoteChangeResult,
   type RemoteMergeOptions,
+  type RemoteMergeResult,
   repositoryKey,
   RepositorySyncBeginEvent,
   RepositorySyncCompleteEvent,
@@ -42,6 +43,7 @@ import {
 import type { PushInFlightSession } from '@aiao/rx-plugin-history';
 import { firstValueFrom } from 'rxjs';
 import { getAncestorBranchIds } from './branch-utils.js';
+import { exchangeScope } from './bucket-exchange.js';
 import { findBlockingDependency } from './cascade-blocking.js';
 import {
   buildDependencyGraph,
@@ -52,7 +54,7 @@ import {
 } from './dependency-graph.js';
 import { AiaoRxForeignKeyCycleError } from './foreign-key-cycle-error.js';
 import { planCycleBatches } from './push-cycle.js';
-import { instantiateSyncRecord } from './remote-backend.js';
+import { instantiateSyncRecord, settleRemoteBackend, stopOnRemoteBackendMismatch } from './remote-backend.js';
 import { assertSyncOnMainCheckout } from './sync-manager.utils.js';
 import type { SyncManager } from './SyncManager.js';
 import { dependencyEdgeForAction, type SortActionKind, topologicalSortForAction } from './topological-sort.js';
@@ -81,6 +83,17 @@ export interface PushRepositoryOptions {
    * @default true
    */
   includeRelated?: boolean;
+
+  /**
+   * 条件推送（US-247）：只在远端没有别的客户端改过这个仓库之后才写，推前拉取与推后对账都并进写入的请求
+   *
+   * @remarks
+   * 与核心 `PushRepositoryOptions.conditional` 同义：结果与先拉取这个仓库、再推送相同，只是往返更少；
+   * 写成时紧接着的 `pullRepository()` 直接用写入请求带回的那一段。条件不满足时照旧先拉后推。
+   *
+   * @default false
+   */
+  conditional?: boolean;
 }
 
 // `PushRepositoryResult` 此前在本文件和 `VersionManager.interface.ts`
@@ -93,8 +106,47 @@ export type { PushRepositoryResult };
  */
 const DEFAULT_PUSH_REPOSITORY_OPTIONS: Required<PushRepositoryOptions> = {
   batchSize: 1000,
-  includeRelated: true
+  includeRelated: true,
+  conditional: false
 };
+
+/**
+ * 条件推送的写入请求里，每个范围带回的那一页最多几行（US-247）
+ *
+ * @remarks
+ * 读取发生在写入事务持有日志追加锁的期间，别的写入在排队，页要小。超出的部分由紧接着的拉取照常续页。
+ */
+const RECONCILE_PAGE_LIMIT = 100;
+
+/**
+ * 条件推送这一次没有写（US-247）
+ *
+ * - `remote`：远端在本机游标之后有别的客户端的改动，写入请求带回的那一段已暂存（{@link SyncManager.stashRead}）
+ * - `ineligible`：此刻做不了条件写入（远端不支持、不能批读、快照没拉完、要级联推送），调用方先拉取再照常推送
+ *
+ * @internal
+ */
+export type ConditionalPushConflict = 'remote' | 'ineligible';
+
+/**
+ * 推送一个仓库的结果；条件推送没写成时带 `conflict`（{@link SyncManager.pushRepository} 自己处理，不交给调用方）
+ *
+ * @internal
+ */
+export type PushRepositoryOutcome = PushRepositoryResult & { readonly conflict?: ConditionalPushConflict };
+
+/** 条件推送这一次一行没写：没有回执、水位不动，交给 {@link SyncManager.pushRepository} 先拉再推 */
+const unwritten = (repository: RepositoryIdentifier, conflict: ConditionalPushConflict): PushRepositoryOutcome => ({
+  repository,
+  success: true,
+  pushed: 0,
+  rejected: 0,
+  failed: 0,
+  compacted: 0,
+  originalCount: 0,
+  failures: [],
+  conflict
+});
 
 function assertBatchSize(batchSize: number): void {
   if (!Number.isSafeInteger(batchSize) || batchSize <= 0) {
@@ -188,7 +240,7 @@ export async function pushRepository(
   entity: string,
   options?: PushRepositoryOptions,
   rejectionSink?: SyncRejection[]
-): Promise<PushRepositoryResult> {
+): Promise<PushRepositoryOutcome> {
   const opts = resolvePushRepositoryOptions(options);
   const rx = sm.rx;
 
@@ -207,7 +259,7 @@ export async function pushRepository(
 
   try {
     assertBatchSize(opts.batchSize);
-    let result: PushRepositoryResult;
+    let result: PushRepositoryOutcome;
     try {
       result = await _pushRepositoryImpl(sm, namespace, entity, opts, inFlight, rejections);
     } finally {
@@ -243,7 +295,7 @@ async function _pushRepositoryImpl(
   opts: Required<PushRepositoryOptions>,
   inFlight: PushInFlightSession,
   rejections: SyncRejection[]
-): Promise<PushRepositoryResult> {
+): Promise<PushRepositoryOutcome> {
   // 验证仓库是否存在
   const EntityType = sm.rx.config.entities.find(e => {
     const meta = getEntityMetadata(e);
@@ -265,8 +317,9 @@ async function _pushRepositoryImpl(
     throw new AiaoRxError(`Cannot push repository ${namespace}:${entity}: ${ineligible}.`);
   }
 
-  // 处理级联推送
+  // 处理级联推送；条件推送只推这一个仓库，要级联时照常先拉后推
   if (opts.includeRelated) {
+    if (opts.conditional) return unwritten({ namespace, entity }, 'ineligible');
     return await pushWithCascade(sm, namespace, entity, opts, inFlight, rejections);
   }
 
@@ -377,7 +430,8 @@ function resolvePushRepositoryOptions(options: PushRepositoryOptions | undefined
   return {
     batchSize: options?.batchSize === undefined ? DEFAULT_PUSH_REPOSITORY_OPTIONS.batchSize : options.batchSize,
     includeRelated:
-      options?.includeRelated === undefined ? DEFAULT_PUSH_REPOSITORY_OPTIONS.includeRelated : options.includeRelated
+      options?.includeRelated === undefined ? DEFAULT_PUSH_REPOSITORY_OPTIONS.includeRelated : options.includeRelated,
+    conditional: options?.conditional ?? DEFAULT_PUSH_REPOSITORY_OPTIONS.conditional
   };
 }
 
@@ -730,7 +784,7 @@ async function pushCyclePlans(
     try {
       assertSyncOnMainCheckout(sm.rx.worktreeTableSet, 'pushRepository');
       const options = batch.deferredForeignKeys.length > 0 ? { deferredForeignKeys: batch.deferredForeignKeys } : {};
-      const classified = await mergePushBatch(remoteAdapter, batch.branchId, entries, options);
+      const classified = await mergePushBatch(sm, remoteAdapter, batch.branchId, entries, options);
       distributeCycleReceipts(entries, owners, classified);
     } catch (error) {
       const normalized = error instanceof Error ? error : new Error(String(error));
@@ -757,6 +811,7 @@ function distributeCycleReceipts(
   for (const entry of entries) {
     const plan = owners.get(entry)!;
     if (!rejectedEntries.has(entry)) plan.pushed += 1;
+    plan.backendUnverified ||= !classified.backendVerified;
     touched.add(plan);
   }
   for (const plan of touched) {
@@ -1032,6 +1087,10 @@ interface RejectedPushEntry {
 interface ClassifiedPushBatch {
   readonly applied: Array<{ change: AiaoRxChange; remoteId: number }>;
   readonly rejected: RejectedPushEntry[];
+  /** 这一批在写入事务里核对过远端身份（US-245）：回执本身就是它属于这个远端的证明 */
+  readonly backendVerified: boolean;
+  /** 条件写入没有写（US-247）：远端在本机游标之后有别的客户端的改动 */
+  readonly conflict?: boolean;
 }
 
 /**
@@ -1064,23 +1123,61 @@ function entryRejection(
   return rejected.rejection;
 }
 
+/**
+ * 写入回执里的远端身份（US-245）：与预期不同说明远端已换身份、这一批一行未写，停下；相同就是回执属于这个远端的证明
+ *
+ * @throws {@link RemoteBackendMismatchError} 远端报出的身份不是预期的那个；同时写进 `SyncState.lastError`
+ * @throws AiaoRxError 带了预期身份，回执里却没有身份：适配器违约
+ */
+function assertMergedOnBackend(sm: SyncManager, result: RemoteMergeResult, expected: string): void {
+  if (result.backendId === undefined) {
+    throw new AiaoRxError('Remote merge result has no backend id although expectedBackendId was passed');
+  }
+  if (result.backendId !== expected) stopOnRemoteBackendMismatch(sm, result.backendId, expected);
+  sm.confirmRemoteBackend(expected);
+}
+
 async function mergePushBatch(
+  sm: SyncManager,
   remoteAdapter: AiaoRxAdapterRemoteBase,
   branchId: string,
   entries: CompactedPushEntry[],
-  options?: RemoteMergeOptions
+  options?: RemoteMergeOptions,
+  reconcile?: RemoteMergeOptions['reconcile']
 ): Promise<ClassifiedPushBatch> {
   const batch = createCompactedPushBatch(entries);
-  // 只有环内的批才带第四个参数（US-038），其余调用与从前逐字相同
+  // 适配器能在写入事务里核对远端身份时（US-245），每一批都带上本地同步记录绑定的那个
+  const expectedBackendId = remoteAdapter.supportsExpectedBackendId ? (sm.remoteBackendId ?? undefined) : undefined;
+  // 这一批不在请求里核对（适配器此刻不支持）：入口推迟的核对在写入之前补上
+  if (expectedBackendId === undefined) await settleRemoteBackend(sm);
+  // 条件推送带回读取要求写入核对远端身份（US-247）：调用方已按适配器的能力与本地绑定判定过，此刻没有就是绑定在途中被清掉了。
+  // 不改成普通推送（那样写入就没经过条件），报错停下
+  if (reconcile !== undefined && expectedBackendId === undefined) {
+    throw new AiaoRxError('Internal error: a conditional push lost its expected remote backend before writing');
+  }
+  const withRead = expectedBackendId !== undefined && reconcile !== undefined;
+  const mergeOptions =
+    expectedBackendId === undefined ? options
+    : withRead ? { ...options, expectedBackendId, reconcile }
+    : { ...options, expectedBackendId };
+  // 只有环内的批与写入核对才带第四个参数（US-038、US-245），其余调用与从前逐字相同
   const mergeResult =
-    options ?
-      await remoteAdapter.mergeChanges(batch.actions, branchId, batch.sourceChanges, options)
+    mergeOptions ?
+      await remoteAdapter.mergeChanges(batch.actions, branchId, batch.sourceChanges, mergeOptions)
     : await remoteAdapter.mergeChanges(batch.actions, branchId, batch.sourceChanges);
+  if (expectedBackendId !== undefined) assertMergedOnBackend(sm, mergeResult, expectedBackendId);
+  // 写入请求里带回的那一段留给紧接着的拉取（没写成时是本该先拉的那一段）
+  if (withRead && mergeResult.reconcile) sm.stashRead(reconcile.requests, mergeResult.reconcile);
+  if (withRead && mergeResult.conflict) return { applied: [], rejected: [], backendVerified: true, conflict: true };
   assertMergeResultCoversBatch(mergeResult.results, batch.sourceChanges);
 
   const resultByLocalId = new Map(mergeResult.results.map(result => [result.localId, result]));
   const changeByLocalId = new Map(batch.sourceChanges.map(change => [change.id, change]));
-  const classified: ClassifiedPushBatch = { applied: [], rejected: [] };
+  const classified: ClassifiedPushBatch = {
+    applied: [],
+    rejected: [],
+    backendVerified: expectedBackendId !== undefined
+  };
   for (const entry of entries) {
     const rejection = entryRejection(entry, resultByLocalId);
     if (rejection) classified.rejected.push({ entry, rejection });
@@ -1126,6 +1223,10 @@ interface RepositoryPushPlan {
   readonly remoteIdsByChange: Map<AiaoRxChange, number>;
   /** 各相位累积被远端拒绝的条目，最终与远端 id 同一个事务落库。 */
   readonly rejectedEntries: RejectedPushEntry[];
+  /** 有一批写入没在请求里核对远端身份（US-245）：回执落库之前要单独问 */
+  backendUnverified: boolean;
+  /** 条件推送的第一批没有写（US-247）：远端在本机游标之后有别的客户端的改动，这一次一行没写 */
+  conflict?: boolean;
   error?: Error;
 }
 
@@ -1279,7 +1380,8 @@ async function planRepositoryPush(
     compacted,
     pushed: 0,
     remoteIdsByChange: new Map<AiaoRxChange, number>(),
-    rejectedEntries: []
+    rejectedEntries: [],
+    backendUnverified: false
   };
 }
 
@@ -1297,7 +1399,8 @@ async function pushPlanEntries(
   sm: SyncManager,
   plan: RepositoryPushPlan,
   kinds: ReadonlySet<CompactedActionKind>,
-  batchSize: number
+  batchSize: number,
+  reconcile?: RemoteMergeOptions['reconcile']
 ): Promise<void> {
   if (plan.error) return;
 
@@ -1306,10 +1409,17 @@ async function pushPlanEntries(
 
   const { namespace, entity } = plan.repository;
 
-  for (const { branchId, entries: batchEntries } of splitPushBatches(entries, batchSize)) {
+  for (const [index, { branchId, entries: batchEntries }] of splitPushBatches(entries, batchSize).entries()) {
     try {
       assertSyncOnMainCheckout(sm.rx.worktreeTableSet, 'pushRepository');
-      const classified = await mergePushBatch(plan.remoteAdapter, branchId, batchEntries);
+      // 条件推送（US-247）：只有第一批带条件；每一批都带回读取，留下的是最后一批写完之后的那一段
+      const read = reconcile && { ...reconcile, conditional: reconcile.conditional === true && index === 0 };
+      const classified = await mergePushBatch(sm, plan.remoteAdapter, branchId, batchEntries, undefined, read);
+      if (classified.conflict) {
+        plan.conflict = true;
+        return;
+      }
+      plan.backendUnverified ||= !classified.backendVerified;
       for (const { change, remoteId } of classified.applied) {
         plan.remoteIdsByChange.set(change, remoteId);
       }
@@ -1462,7 +1572,9 @@ async function persistPushReceipts(sm: SyncManager, plans: readonly RepositoryPu
   // 回执与水位记的是「这些变更已经在这个远端上」。入口那次核对之后可能隔着整趟拉取与前面的批次，
   // 远端在这期间被重建，这一批就写进了新库：此时记账，这些变更就再也不会推给用户最终认定的那个远端。
   // 远端往返全部结束之后再核对一次，对不上就整轮不落，水位不动，下一次同步按同一水位重推。
-  await sm.verifyRemoteBackend();
+  // 每一批都在写入事务里核对过远端身份（US-245）、也没为被拒的行读远端当前行时，回执本身就是证明，不再单独问
+  const fetchedRemoteRows = plans.some(plan => plan.rejectedEntries.length > 0);
+  if (fetchedRemoteRows || plans.some(plan => plan.backendUnverified)) await sm.verifyRemoteBackend();
 
   const pushedAt = new Date();
   const restorers = plans.map(snapshotPushState);
@@ -1792,16 +1904,32 @@ async function pushSingleRepository(
   options: Required<PushRepositoryOptions>,
   inFlight: PushInFlightSession,
   rejections: SyncRejection[]
-): Promise<PushRepositoryResult> {
+): Promise<PushRepositoryOutcome> {
   const planned = await planRepositoryPush(sm, namespace, entity, inFlight);
   if ('emptyResult' in planned) return planned.emptyResult;
 
-  await pushPlanEntries(sm, planned, ALL_ACTION_KINDS, options.batchSize);
+  const reconcile = options.conditional ? await conditionalRead(sm, planned) : undefined;
+  if (options.conditional && !reconcile) return unwritten(planned.repository, 'ineligible');
+  await pushPlanEntries(sm, planned, ALL_ACTION_KINDS, options.batchSize, reconcile);
+  if (planned.conflict) return unwritten(planned.repository, 'remote');
   const result = (await commitPushPlans(sm, [planned], rejections)).get(planned);
   if (!result) throw new AiaoRxError(`Internal error: push result missing for ${namespace}:${entity}`);
   // 与级联路径同一个失败出口，见 throwPushFailure 的 @remarks
   if (!result.success) throwPushFailure(result);
   return result;
+}
+
+/**
+ * 条件推送的读取范围（US-247）：这个仓库按本机进度从游标起读，写入请求带着它做条件写入、带回对账读取
+ *
+ * @returns 做不了条件写入（远端不支持写入核对或带回读取、不能批读、快照没拉完）时为 `undefined`
+ */
+async function conditionalRead(sm: SyncManager, plan: RepositoryPushPlan): Promise<RemoteMergeOptions['reconcile']> {
+  const remote = plan.remoteAdapter;
+  if (!remote.supportsMergeReconcile || !remote.supportsExpectedBackendId) return undefined;
+  const scope = await exchangeScope(sm, remote, [plan.repository], RECONCILE_PAGE_LIMIT);
+  if (!scope || scope.requests.some(request => request.cursor === null)) return undefined;
+  return { requests: scope.requests, limit: RECONCILE_PAGE_LIMIT, conditional: true };
 }
 
 /** 一组变更里最大的 change id（调用方保证非空） */

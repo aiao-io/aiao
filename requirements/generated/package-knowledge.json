@@ -3892,7 +3892,7 @@
       }
     ]
   },
-  "digest": "2bdf8f8e00f82f20f7bfc92fddece512917f474fdea2f5a023b3fdc9e2c446ee",
+  "digest": "99ddd211913dfe12d9c6ef8c186332877fa1177c139493b673f3ff55084a13e6",
   "sample": {
     "compilerOptions": {
       "experimentalDecorators": true,

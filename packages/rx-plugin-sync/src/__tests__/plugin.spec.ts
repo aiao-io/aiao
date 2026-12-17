@@ -7,6 +7,8 @@
  *
  * 「重算待拉数」那两条是 US-025 阶段 D 从 `@aiao/rx-plugin-history` 的同名文件搬来的：
  * `refreshPullableCount` 随实现进了本包，接住 `requestPullableRefresh()` 于是也归本插件。
+ * 那个请求只由远端适配器在实时订阅有了结局之后发出，自 US-246 起接到 `settleSubscriptionCheck()`：
+ * 订阅之后的整库批读已经覆盖时不再统计，否则照常调 `refreshPullableCount()`。
  */
 
 import { type Plugin, AiaoRx, SyncType } from '@aiao/rx';
@@ -37,12 +39,12 @@ const createDB = async (plugins: ReadonlyArray<Plugin<object>>): Promise<AiaoRx>
 };
 
 describe('aiaoRxPluginSync 装配', () => {
-  let refreshPullableCount: ReturnType<typeof vi.fn>;
+  let settleSubscriptionCheck: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    refreshPullableCount = vi.fn(async () => 0);
-    vi.spyOn(SyncManager.prototype, 'refreshPullableCount').mockImplementation(
-      refreshPullableCount as unknown as SyncManager['refreshPullableCount']
+    settleSubscriptionCheck = vi.fn(async () => undefined);
+    vi.spyOn(SyncManager.prototype, 'settleSubscriptionCheck').mockImplementation(
+      settleSubscriptionCheck as unknown as SyncManager['settleSubscriptionCheck']
     );
   });
 
@@ -76,7 +78,7 @@ describe('aiaoRxPluginSync 装配', () => {
 
     rx.syncState.requestPullableRefresh();
 
-    expect(refreshPullableCount).toHaveBeenCalledOnce();
+    expect(settleSubscriptionCheck).toHaveBeenCalledOnce();
     await rx.disconnectAll();
   });
 
@@ -84,19 +86,19 @@ describe('aiaoRxPluginSync 装配', () => {
   // 每个请求都整库重数一遍，就是 (频道数 × 仓库数 × 分区数) 个 RPC 的突发
   it('一串重算请求合成正在数的这一遍加收尾一遍：数的途中来的请求不各自重数', async () => {
     const rx = await createDB([aiaoRxPluginHistory, aiaoRxPluginSync]);
-    let finishFirst!: (count: number) => void;
-    refreshPullableCount.mockImplementationOnce(() => new Promise<number>(resolve => (finishFirst = resolve)));
+    let finishFirst!: () => void;
+    settleSubscriptionCheck.mockImplementationOnce(() => new Promise<void>(resolve => (finishFirst = resolve)));
 
     for (let channel = 0; channel < 4; channel++) rx.syncState.requestPullableRefresh();
-    expect(refreshPullableCount).toHaveBeenCalledOnce();
+    expect(settleSubscriptionCheck).toHaveBeenCalledOnce();
 
-    finishFirst(0);
+    finishFirst();
     await new Promise(resolve => setTimeout(resolve, 0));
     // 收尾那一遍覆盖了数的途中才订阅上的频道
-    expect(refreshPullableCount).toHaveBeenCalledTimes(2);
+    expect(settleSubscriptionCheck).toHaveBeenCalledTimes(2);
 
     rx.syncState.requestPullableRefresh();
-    expect(refreshPullableCount).toHaveBeenCalledTimes(3);
+    expect(settleSubscriptionCheck).toHaveBeenCalledTimes(3);
     await rx.disconnectAll();
   });
 
@@ -104,7 +106,7 @@ describe('aiaoRxPluginSync 装配', () => {
   // 让它冒出去会炸在适配器的订阅恢复路径上，那条路径没有调用方接得住。
   it('重算失败只告警，不把错误抛回跳板', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => void 0);
-    refreshPullableCount.mockRejectedValue(new Error('remote down'));
+    settleSubscriptionCheck.mockRejectedValue(new Error('remote down'));
     const rx = await createDB([aiaoRxPluginHistory, aiaoRxPluginSync]);
 
     expect(() => rx.syncState.requestPullableRefresh()).not.toThrow();
@@ -123,7 +125,7 @@ describe('aiaoRxPluginSync 装配', () => {
 
     rx.syncState.requestPullableRefresh();
 
-    expect(refreshPullableCount).not.toHaveBeenCalled();
+    expect(settleSubscriptionCheck).not.toHaveBeenCalled();
   });
 
   it('断连之后槽位连同管理器一起撤掉', async () => {

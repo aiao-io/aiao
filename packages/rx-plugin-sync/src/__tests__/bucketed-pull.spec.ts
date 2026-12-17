@@ -17,6 +17,7 @@ import {
 } from '@aiao/rx';
 import { describe, expect, it, vi } from 'vitest';
 import { AiaoRxBucketCleanupBlockedError } from '../bucket-cleanup-blocked-error.js';
+import { prefetchBuckets } from '../bucket-exchange.js';
 import { pullBucketedRepositoryIfSupported } from '../bucketed-pull.js';
 import { RemoteBackendMismatchError } from '../remote-backend.js';
 import { AiaoRxSyncBucketProgress, AiaoRxSyncBucketRow } from '../scoped-sync.entity.js';
@@ -285,7 +286,9 @@ const createHarness = (options: HarnessOptions): BucketHarness => {
     remoteBackendId: 'backend-test',
     readableBuckets: () => adapter.getCallerBuckets(),
     getLocalRepositories: vi.fn(async () => ({ adapter: localAdapter })),
-    verifyRemoteBackend: vi.fn(async () => undefined)
+    verifyRemoteBackend: vi.fn(async () => undefined),
+    // 推送请求里带回的读取（US-044）：默认没有暂存，批读照常请求
+    takeStashedRead: vi.fn(() => undefined)
   } as unknown as SyncManager;
 
   return { sm, adapter, repoSync, progress, mappings, entities, children, changes, localAdapter };
@@ -343,7 +346,8 @@ describe('bucketed pull', () => {
     });
     Object.assign(harness.sm, {
       getCurrentBranch: async () => ({ id: 'main' }),
-      getRemoteRepositories: async () => ({ adapter: {} })
+      getRemoteRepositories: async () => ({ adapter: {} }),
+      confirmRemoteBackend: vi.fn()
     });
     const respond = (page: BucketReadPage) =>
       read.mockResolvedValueOnce({ mismatch: false, backendId: 'backend-test', buckets: ['public'], pages: [page] });
@@ -1027,5 +1031,200 @@ describe('bucketed pull', () => {
       expect(harness.entities.map(item => item['id']).sort()).toEqual(['one', 'two']);
       expect(harness.progress.map(item => item.filterFingerprint)).toEqual([filterFingerprint(anyValue)]);
     });
+  });
+});
+
+describe('入口推迟的远端身份核对（US-245）', () => {
+  /** 入口推迟了核对：补问之后清掉标记，与 `SyncManager.verifyRemoteBackend` 同口径 */
+  function deferEntryCheck(harness: BucketHarness) {
+    const sm = harness.sm as unknown as {
+      remoteBackendPending: boolean;
+      verifyRemoteBackend: ReturnType<typeof vi.fn>;
+    };
+    sm.remoteBackendPending = true;
+    sm.verifyRemoteBackend.mockImplementation(async () => {
+      sm.remoteBackendPending = false;
+    });
+    return sm.verifyRemoteBackend;
+  }
+
+  function exchanging() {
+    const harness = createHarness({ buckets: ['public'], snapshotRows: { public: [row('one')] }, changes: {} });
+    const read = vi.fn();
+    const confirmRemoteBackend = vi.fn();
+    Object.assign(harness.adapter, {
+      bucketExchangeScope: 'public',
+      syncIdentity: async () => ({ subject: 'anon' }),
+      readBucketPages: read
+    });
+    Object.assign(harness.sm, {
+      getCurrentBranch: async () => ({ id: 'main' }),
+      getRemoteRepositories: async () => ({ adapter: {} }),
+      confirmRemoteBackend
+    });
+    return { harness, read, confirmRemoteBackend };
+  }
+
+  it('批读首页在请求里核对过：确认这一次入口核对完成，落库之前不再单独问', async () => {
+    const { harness, read, confirmRemoteBackend } = exchanging();
+    const verify = deferEntryCheck(harness);
+    read.mockResolvedValueOnce({
+      mismatch: false,
+      backendId: 'backend-test',
+      buckets: ['public'],
+      pages: [{ kind: 'snapshot', rows: [row('one')], point: 4, hasMore: false }]
+    });
+
+    await expect(pull(harness)).resolves.toMatchObject({ pulled: 1, hasMore: false });
+
+    expect(read.mock.calls[0][0]).toBe('backend-test');
+    expect(confirmRemoteBackend).toHaveBeenCalledWith('backend-test');
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it('批读条件不满足（一页超过 1000 行）：不批读，问登记信息之前先补问远端身份', async () => {
+    const { harness, read } = exchanging();
+    const verify = deferEntryCheck(harness);
+
+    await pull(harness, undefined, 1001);
+
+    expect(read).not.toHaveBeenCalled();
+    expect(verify.mock.invocationCallOrder[0]).toBeLessThan(
+      harness.adapter.getEntitySyncInfo.mock.invocationCallOrder[0]
+    );
+  });
+
+  it('带过滤条件不走批读：问登记信息之前先补问远端身份', async () => {
+    const { harness, read } = exchanging();
+    const verify = deferEntryCheck(harness);
+
+    await pull(harness, activeFilter);
+
+    expect(read).not.toHaveBeenCalled();
+    expect(verify.mock.invocationCallOrder[0]).toBeLessThan(
+      harness.adapter.getEntitySyncInfo.mock.invocationCallOrder[0]
+    );
+  });
+
+  it('适配器不分区：交回通用日志拉取之前先补问远端身份', async () => {
+    const harness = createHarness({ buckets: ['public'], snapshotRows: {}, changes: {} });
+    const verify = deferEntryCheck(harness);
+
+    const result = await pullBucketedRepositoryIfSupported(
+      harness.sm,
+      { pullChanges: vi.fn() } as never,
+      harness.localAdapter as never,
+      BucketPullItem,
+      harness.repoSync,
+      'public',
+      'BucketPullItem',
+      'main',
+      { limit: 2, fetchAll: true, includeRelated: false },
+      undefined
+    );
+
+    expect(result).toBeNull();
+    expect(verify).toHaveBeenCalledOnce();
+  });
+});
+
+// US-246：批读在实时订阅这一批有了结局之后才发出，读到的就覆盖了订阅之前的变更；
+// 整库拉取再把发出的时刻交给 SyncManager，订阅之后的待拉校验据此判断要不要再统计
+describe('批读等订阅有了结局再发（US-246）', () => {
+  function settling(log: string[]) {
+    const harness = createHarness({ buckets: ['public'], snapshotRows: { public: [row('one')] }, changes: {} });
+    const settled = Promise.withResolvers<void>();
+    const read = vi.fn(async () => {
+      log.push('read');
+      return {
+        mismatch: false,
+        backendId: 'backend-test',
+        buckets: ['public'],
+        pages: [{ kind: 'snapshot', rows: [row('one')], point: 4, hasMore: false }]
+      };
+    });
+    Object.assign(harness.adapter, {
+      bucketExchangeScope: 'public',
+      syncIdentity: async () => ({ subject: 'anon' }),
+      readBucketPages: read,
+      realtimeSettled: async () => {
+        await settled.promise;
+        log.push('settled');
+      }
+    });
+    Object.assign(harness.sm, {
+      getCurrentBranch: async () => ({ id: 'main' }),
+      getRemoteRepositories: async () => ({ adapter: {} }),
+      confirmRemoteBackend: vi.fn()
+    });
+    return { harness, read, settle: () => settled.resolve() };
+  }
+
+  it('订阅还没有结局时批读不发，有了结局才发', async () => {
+    const log: string[] = [];
+    const { harness, read, settle } = settling(log);
+
+    const pulling = pull(harness);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(read).not.toHaveBeenCalled();
+
+    settle();
+    await expect(pulling).resolves.toMatchObject({ pulled: 1, hasMore: false });
+    expect(log).toEqual(['settled', 'read']);
+  });
+
+  it('读取时刻在订阅有了结局之后、批读发出之前交出', async () => {
+    const log: string[] = [];
+    const { harness, settle } = settling(log);
+    settle();
+
+    await prefetchBuckets(
+      harness.sm,
+      harness.adapter as never,
+      [{ namespace: 'public', entity: 'BucketPullItem' }],
+      2,
+      () => log.push('mark')
+    );
+
+    expect(log).toEqual(['settled', 'mark', 'read']);
+  });
+
+  // US-044：条件推送的写入请求带回了从同一游标起读的那一段，暂存在 SyncManager 上
+  it('推送请求里刚带回同一段：直接用它落库，不再请求，也不记整库读取的时刻', async () => {
+    const log: string[] = [];
+    const { harness, read, settle } = settling(log);
+    settle();
+    const stashed = {
+      mismatch: false,
+      backendId: 'backend-test',
+      buckets: ['public'],
+      pages: [{ kind: 'snapshot', rows: [row('one')], point: 4, hasMore: false }]
+    };
+    const take = vi.mocked((harness.sm as unknown as { takeStashedRead: () => unknown }).takeStashedRead);
+    take.mockReturnValueOnce(stashed);
+
+    const pages = await prefetchBuckets(
+      harness.sm,
+      harness.adapter as never,
+      [{ namespace: 'public', entity: 'BucketPullItem' }],
+      2,
+      () => log.push('mark')
+    );
+
+    expect(read).not.toHaveBeenCalled();
+    expect(take).toHaveBeenCalledWith([
+      { namespace: 'public', entity: 'BucketPullItem', bucket: 'public', cursor: null }
+    ]);
+    expect(pages?.get('public:BucketPullItem')?.first?.page).toEqual(stashed.pages[0]);
+    expect(log).toEqual(['settled']);
+  });
+
+  it('适配器没有订阅可等（没实现 realtimeSettled）：照常批读', async () => {
+    const log: string[] = [];
+    const { harness } = settling(log);
+    Reflect.deleteProperty(harness.adapter, 'realtimeSettled');
+
+    await expect(pull(harness)).resolves.toMatchObject({ pulled: 1 });
+    expect(log).toEqual(['read']);
   });
 });

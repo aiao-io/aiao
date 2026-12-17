@@ -51,6 +51,7 @@ epic-001～006 都以**产品能力**分组（核心引擎、同步、UI、平�
 - [US-601 子路径入口纳入 API 表面基线](../stories/tooling/US-601-subpath-api-surface-baseline.md) (Medium)
 - [US-602 发布产物面向 AI 的可理解性](../stories/tooling/US-602-ai-comprehensible-artifacts.md) (Medium)
 - [US-603 手工发布入口的提交与校验结果一致性](../stories/tooling/US-603-manual-release-preflight.md) (Medium)
+- [US-604 站点全文按包分片](../stories/tooling/US-604-llms-api-shards.md) (Medium)
 
 ## 非目标
 

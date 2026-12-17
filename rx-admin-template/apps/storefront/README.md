@@ -29,7 +29,7 @@ pnpm nx run rx-admin-template-fullstack-e2e:e2e -- --project=storefront --projec
 
 | 本机库 | 库名                                           | 实体                                                                               | 怎么进出                                                                         |
 | ------ | ---------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| 访客库 | `storefront-visitor` 加项目摘要，匿名访客共用  | 公开商品（只读）                                                                   | 经 `public` 分区自动拉取，用没有会话的客户端                                     |
+| 访客库 | `storefront-visitor` 加项目摘要，匿名访客共用  | 公开商品（只读）                                                                   | 经 `public` 分区自动拉取，用没有会话的客户端；先看公开目录的版本清单             |
 | 用户库 | `storefront-user` 加账号身份的摘要（每人一个） | 购物车（可写）、我的订单（只读副本）、还没发出的下单与取消、购物车密钥（只在本机） | 购物车直写在本人的个人分区；下单与取消经服务端的两个函数；订单副本经个人分区拉取 |
 
 自动更新的时机：打开页面、回到前台、联网恢复、改了购物车之后（稍等片刻合成一次）、登录用户收到实时通知，以及页面可见时每 60 秒一次（[app.config.json](app.config.json) 的 `syncIntervalSeconds`）。连不上时保留已有内容，写明暂时连不上、会自动重试。
@@ -38,17 +38,19 @@ pnpm nx run rx-admin-template-fullstack-e2e:e2e -- --project=storefront --projec
 
 ## 配置与部署
 
-| 定制内容                                           | 入口                                                   |
-| -------------------------------------------------- | ------------------------------------------------------ |
-| 品牌与中英文标题、库名、本机存储前缀、定时周期     | [app.config.json](app.config.json)                     |
-| 中英文词条                                         | [src/app/i18n/messages.ts](src/app/i18n/messages.ts)   |
-| 实体（公开商品、购物车、我的订单、还没发出的操作） | [src/app/model/entities.ts](src/app/model/entities.ts) |
-| 访客库与用户库                                     | [src/app/data/databases.ts](src/app/data/databases.ts) |
-| 自动更新的时机                                     | [src/app/sync/auto-sync.ts](src/app/sync/auto-sync.ts) |
-| 离线外壳                                           | [public/storefront-sw.js](public/storefront-sw.js)     |
+| 定制内容                                                     | 入口                                                   |
+| ------------------------------------------------------------ | ------------------------------------------------------ |
+| 品牌与中英文标题、库名、本机存储前缀、定时周期、公开目录地址 | [app.config.json](app.config.json)                     |
+| 中英文词条                                                   | [src/app/i18n/messages.ts](src/app/i18n/messages.ts)   |
+| 实体（公开商品、购物车、我的订单、还没发出的操作）           | [src/app/model/entities.ts](src/app/model/entities.ts) |
+| 访客库与用户库                                               | [src/app/data/databases.ts](src/app/data/databases.ts) |
+| 自动更新的时机                                               | [src/app/sync/auto-sync.ts](src/app/sync/auto-sync.ts) |
+| 离线外壳                                                     | [public/storefront-sw.js](public/storefront-sw.js)     |
 
 - **公开配置**从 `/collaboration-api/config` 读取 Supabase 地址与公开密钥，与管理端同源。完成过一次自动更新后，回访时用缓存配置打开本机访客库，查询返回就展示商品或空列表。在线时并行刷新配置，恢复会话后才开放加购。离线时沿用本机配置。
 - 配置刷新确认项目地址变更后，商城切到新项目的访客库和登录会话。升级前的固定库及会话继续归原项目。
+- **公开目录的版本清单与共享快照**（根 US-248）：访客库从 `catalogPath`（默认 `/collaboration-api/catalog`，与公开配置同源）读 `manifest` 与 `snapshot?backend=&version=&limit=`。本机已读到清单的版本就不发请求，第一次打开取这个版本的快照，落后于清单时照常从 Supabase 拉增量。清单让共享缓存（CDN、反向代理）存 30 秒、浏览器每次重新取；同一个版本的快照浏览器长期缓存、共享缓存存 1 小时。两个地址由协作服务以公开密钥读出，与访客自己读到的行与列相同；读不到时这一轮按暂时连不上处理，已有的商品照常显示。离线外壳不接管这两个地址。
+- **购物车推送**是条件推送（根 US-247）：远端在本机进度之后没有别的设备的改动时一个请求写完，并带回对账要读的那一段（根 US-044）；有的话先拉下来按编辑时刻取舍再推。
 - **登录会话**：建在平台会话层之上，存储键以 `aiao.storefront.` 开头，与管理端的不同；同一个浏览器里管理端登录管理员、用户端登录普通用户，两边互不顶替。
 - **离线外壳**：自己的 Service Worker（`storefront-sw.js`），注册在用户端所在的目录，缓存前缀 `storefront-shell-v1`。可以单独一个源，也可以与管理端同源、放在子路径下（`--base-href /shop/`）：管理端外壳的 scope 是站点根、导航回退只认工作台的路由、静态资源只认管理端产物的位置，用户端外壳只管自己的目录，两边互不顶替。子路径不能与工作台的路由或管理端产物的目录（`assets`、`sqlite-wasm`、`media`）同名。
 - **发布**：发布流水线第 5、6 步随三端一起构建与发布（`releases/<发布 ID>/web/storefront/`），见 [deploy/README.md](../../deploy/README.md)。

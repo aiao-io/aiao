@@ -90,10 +90,14 @@ owner 明确了目标：不同用户同步到自己有权限的数据是关键�
 - [US-242 按库读取本机存储占用：「此设备上的数据」能列出每个库各占多少](../stories/adapter/US-242-per-database-storage-usage.md) (Low)
 - [US-243 不建库判断本机库是否存在、有无内容](../stories/adapter/US-243-local-database-exists-without-creating.md) (Low)
 - [US-043 按实体限定拉取的分区：购物车、个人订单只拉本人分区，公开商品只拉公开分区](../stories/core/US-043-entity-scoped-bucket-pull.md) (Low) — 立项池，价值待证
-- [US-244 合并 Supabase 日志同步重复的元数据往返：先在客户端去掉多余的问询，再让拉取与写入带回远端标识](../stories/adapter/US-244-supabase-sync-metadata-round-trips.md) (Low) — 立项池，价值待证；A 客户端去冗余 → B 服务端合约变更（候选，前置合约版本协商与独立安全评审）
-- [US-044 推送之后按回执判定要不要立即对账：回执足以确认服务端结果时省掉推后那次拉取，撤权清理照样清干净](../stories/core/US-044-skip-reconcile-pull-after-push.md) (Low) — 立项池，价值待证
+- [US-244 合并 Supabase 日志同步重复的元数据往返：先在客户端去掉多余的问询，再让拉取与写入带回远端标识](../stories/adapter/US-244-supabase-sync-metadata-round-trips.md) (Low) — 立项池，价值待证；A 客户端去冗余 → B 不经批读的分区拉取带回远端标识（候选，写入一侧由 US-245 承接）
+- [US-044 推送请求带回对账读取：写入与推后那次读取在同一个事务里，推后拉取不再单独请求，撤权清理照样清干净](../stories/core/US-044-skip-reconcile-pull-after-push.md) (Medium) — Storefront 计划 P6
+- [US-245 Supabase 日志同步的远端身份核对并进请求：批读与写入在请求里核对，入口与回执落库前不再单独问 rx_backend_id](../stories/adapter/US-245-supabase-backend-check-in-request.md) (Medium) — 承接 US-244 阶段 B 的写入一侧
+- [US-246 订阅之后的待拉校验由订阅之后的整库批读结清：批读等实时订阅有了结局再发，覆盖了就不再统计](../stories/adapter/US-246-subscription-check-settled-by-exchange.md) (Medium) — Storefront 计划 §3.3
+- [US-247 条件写入代替推前读取：远端在本机游标之后有别的客户端的改动时一行不写、交回那一段，本机裁决之后再推](../stories/adapter/US-247-conditional-push-replaces-pre-pull.md) (Medium) — Storefront 计划 P7
+- [US-248 公开目录按版本共享快照：访客先看版本清单，本机已是最新就不发请求，第一次打开取能被 CDN 缓存的快照](../stories/adapter/US-248-public-snapshot-by-version.md) (Medium) — Storefront 计划 P8
 
-US-043 / US-244 / US-044 是 Supabase 日志同步的请求优化，改公共包与平台 SQL，所以登记在平台、不挂 Admin（Admin 的 ADMIN-EPIC-011 不改公共包）。三条共用一个基线：Admin 购物车集成用例里 ADMIN-US-288 AC#8 的请求预算，只改了购物车的一轮普通用户 16 次、有一个可读工作台的成员 18 次；哪一条落地就在同一 PR 里改这两个数。
+US-043 / US-244 / US-044 是 Supabase 日志同步的请求优化，改公共包与平台 SQL，所以登记在平台、不挂 Admin（Admin 的 ADMIN-EPIC-011 不改公共包）。三条共用一个基线：Admin 购物车集成用例里 ADMIN-US-288 AC#8 的请求预算。立项时只改了购物车的一轮普通用户 16 次、有一个可读工作台的成员 18 次；US-245 之后两类账号都是 3 次，US-044 与 US-247 之后是 1 次。
 
 前置的访问底线 [US-225](../stories/adapter/US-225-supabase-sync-protocol-access-baseline.md) 归 epic-004。
 

@@ -120,7 +120,8 @@ test(
     expect(await headerOrder(page), '预览期间顶栏不变').toEqual(['search', 'sync', 'presence', 'bell', 'preferences']);
     await page.mouse.up();
     await expect(list).not.toHaveAttribute('data-reordering', /.*/);
-    expect(await listOrder(page)).toEqual(['presence', 'search', 'sync', 'bell', 'preferences']);
+    // 放下时先收起预览、再把新顺序交给偏好存储，列表随存储重新渲染：等它跟上，不在收起预览的那一刻读
+    await expect.poll(() => listOrder(page)).toEqual(['presence', 'search', 'sync', 'bell', 'preferences']);
     await expect.poll(() => headerOrder(page)).toEqual(['presence', 'search', 'sync', 'bell', 'preferences']);
 
     // 拖到最后一行下面、指针落在列表之外（「已隐藏」的说明文字上）再放手，照样提交
@@ -132,7 +133,7 @@ test(
     await page.mouse.move(last.x + 40, last.y + last.height + 18, { steps: 14 });
     await expect(list).toHaveAttribute('data-reordering', 'y');
     await page.mouse.up();
-    expect(await listOrder(page)).toEqual(['presence', 'search', 'bell', 'preferences', 'sync']);
+    await expect.poll(() => listOrder(page)).toEqual(['presence', 'search', 'bell', 'preferences', 'sync']);
     await expect.poll(() => headerOrder(page)).toEqual(['presence', 'search', 'bell', 'preferences', 'sync']);
   }
 );
@@ -162,18 +163,20 @@ test(
     await expect(visible).not.toHaveAttribute('data-reordering', /.*/);
     await page.mouse.up();
     await expect(hidden).not.toHaveAttribute('data-reorder-sink', /.*/);
-    expect(await listOrder(page)).toEqual([
-      'language',
-      'timezone',
-      'theme',
-      'fullscreen',
-      'refresh',
-      'lock',
-      'sync',
-      'presence',
-      'bell',
-      'preferences'
-    ]);
+    await expect
+      .poll(() => listOrder(page))
+      .toEqual([
+        'language',
+        'timezone',
+        'theme',
+        'fullscreen',
+        'refresh',
+        'lock',
+        'sync',
+        'presence',
+        'bell',
+        'preferences'
+      ]);
     await expect
       .poll(() => headerOrder(page))
       .toEqual([

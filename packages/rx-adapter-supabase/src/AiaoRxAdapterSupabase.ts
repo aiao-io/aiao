@@ -30,7 +30,14 @@ import type {
   RuleGroup,
   SwitchVersionActions
 } from '@aiao/rx';
-import { AiaoRxAdapterRemoteBase, getEntityMetadata, getSyncConfig, needsPull, tryGetEntityStatus } from '@aiao/rx';
+import {
+  AiaoRxAdapterRemoteBase,
+  getEntityMetadata,
+  getSyncConfig,
+  needsPull,
+  RX_ANONYMOUS_SUBJECT,
+  tryGetEntityStatus
+} from '@aiao/rx';
 import {
   createClient,
   RealtimeChannel,
@@ -45,7 +52,7 @@ import {
   build_upsert_params,
   group_by_type
 } from './AiaoRxAdapterSupabase.utils.js';
-import { parseBucketExchange } from './bucket-exchange.js';
+import { parseBucketExchange, parseMergeAndRead } from './bucket-exchange.js';
 import { resolveEntityScope, type EntityScope } from './entity_scope.js';
 import { SupabaseConfigError, SupabaseDataError, SupabaseUnsupportedPropertyTypeError } from './errors.js';
 import {
@@ -68,6 +75,7 @@ import { normalizeSupabaseScope } from './supabase-scope.js';
 import {
   ADAPTER_NAME,
   assertSnapshotFilterSupported,
+  backendMismatchOf,
   canReceiveChangeNotifications,
   getUnsupportedProperty,
   identityOfAccessToken,
@@ -76,9 +84,11 @@ import {
   REALTIME_RECONNECT_BASE_DELAY_MS,
   REALTIME_RECONNECT_MAX_DELAY_MS,
   REALTIME_RECONNECTABLE_STATUSES,
+  REALTIME_SETTLE_WAIT_MS,
   RealtimeSubscriptionBatch,
   RETRYABLE_SUPABASE_WRITE_MAX_ATTEMPTS,
   RETRYABLE_SUPABASE_WRITE_RETRY_DELAY_MS,
+  settleWithin,
   SUPABASE_SDK_VERSION,
   supabaseSyncedEntities,
   validateArrayResponse,
@@ -96,6 +106,7 @@ import {
   type SupabaseEntityHistoryOptions,
   type SupabaseEntitySyncInfo,
   type SupabasePendingChangeProbe,
+  type SupabasePublicSnapshotManifest,
   type SupabaseRlsCheckTable,
   type SupabaseScopedSyncIdentity
 } from './supabase.interface.js';
@@ -134,6 +145,20 @@ const isEntitySyncInfo = (value: unknown): value is SupabaseEntitySyncInfo => {
     (typeof tableName === 'string' || tableName === null) &&
     typeof bucketed === 'boolean' &&
     (bucketScope === undefined || (bucketed && (bucketScope === 'public' || bucketScope === 'user')))
+  );
+};
+
+/**
+ * 公开分区的版本清单（US-248）：非空字符串的远端身份与对象形状的版本表（每一项的版本在用到时再逐项校验）
+ */
+const validManifest = (value: unknown): value is SupabasePublicSnapshotManifest => {
+  const { backendId, versions } = (value ?? {}) as Partial<Record<keyof SupabasePublicSnapshotManifest, unknown>>;
+  return (
+    typeof backendId === 'string' &&
+    backendId.length > 0 &&
+    typeof versions === 'object' &&
+    versions !== null &&
+    !Array.isArray(versions)
   );
 };
 
@@ -194,10 +219,17 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
    * `getCallerBuckets()` 拿读到的分区与它对账，见 `#followRealtimeBuckets()`。
    */
   #subscribedBuckets: ReadonlySet<string> = new Set();
+  /**
+   * 批读要等的那一批订阅（US-246）：`connect()` 或换身份建出的现有频道；没有频道、或现有频道是断线重连建出的时为 `undefined`，
+   * 见 {@link AiaoRxAdapterSupabase.realtimeSettled}
+   */
+  #realtimeBatch: RealtimeSubscriptionBatch<RealtimeChannel> | undefined;
   #authStateSubscription: { unsubscribe: () => void } | null = null;
   /** 服务端协议探针已得到确定答复（新服务端，或新旧函数都不在）；探针失败时保持 `false`，下一次连接再问 */
   #serverProtocolChecked = false;
   #bucketExchange = false;
+  #pushBackendCheck = false;
+  #mutationsReconcile = false;
   #rlsCheckDone = false;
   #databaseVersion: string | null = null;
   #supabaseScope: string | null = null;
@@ -218,6 +250,29 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
   /** 当前连接已协商的单分区批读范围。 */
   get bucketExchangeScope(): 'public' | 'user' | undefined {
     return this.#bucketExchange ? this.options.bucketExchange : undefined;
+  }
+
+  /**
+   * 写入能否在同一个事务里核对远端身份（US-245）
+   *
+   * @remarks
+   * 服务端 `rx_server_protocol()` 声明了 `pushBackendCheck` 时为 `true`：`rx_mutations` 收 `p_backend_id`，写完日志之后比对，
+   * 对不上整个事务回滚。连接时随协议探针协商；探针没答上来（离线）时为 `false`，下一次连接再问。
+   */
+  override get supportsExpectedBackendId(): boolean {
+    return this.#pushBackendCheck;
+  }
+
+  /**
+   * 写入能否在同一个事务里带回读取（US-044）、做条件写入（US-247）
+   *
+   * @remarks
+   * 服务端 `rx_server_protocol()` 声明了 `mutationsReconcile` 时为 `true`：带 `reconcile` 的 `mergeChanges()` 换成
+   * `rx_mutations_reconcile`，写入（条件写入时先核对游标之后没有别的客户端的改动）与按请求读一页在同一个事务里。
+   * 连接时随协议探针协商；探针没答上来（离线）时为 `false`，下一次连接再问。
+   */
+  override get supportsMergeReconcile(): boolean {
+    return this.#mutationsReconcile;
   }
 
   constructor(
@@ -263,7 +318,7 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
       }
 
       this.#realtimeState = 'connecting';
-      this.#channels = (await this.#createRealtimeChannels()) ?? [];
+      this.#channels = (await this.#createRealtimeChannels(true)) ?? [];
       // 没登录、或实例里没有实体经这个远端同步（US-238）时不订阅：保持 idle，下一次 connect() 会按新的令牌重新判断
       if (this.#channels.length === 0) this.#realtimeState = 'idle';
     });
@@ -591,6 +646,8 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
   ): Promise<BucketReadResult> {
     this.#assertSyncsEntities('readBucketPages');
     if (!this.bucketExchangeScope) throw new SupabaseConfigError('Bucket exchange not enabled');
+    const shared = await this.#readPublicSnapshot(backendId, requests, limit);
+    if (shared) return shared;
     const { data, error, status } = await this.#client.rpc('rx_sync_exchange', {
       p_backend_id: backendId,
       p_requests: requests,
@@ -601,6 +658,24 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
     const result = parseBucketExchange(data, backendId, subject, requests, limit);
     if (!result.mismatch) this.#followRealtimeBuckets(result.buckets);
     return result;
+  }
+
+  /**
+   * 等最近一次订阅的那一批变更频道都有了结局（订阅上或失败），最多等 2 秒（US-246）
+   *
+   * @returns 有了结局、频道被拆掉或等满上限时完成；没在订阅（连接之前、访客、断开之后、这一批早已有了结局）时立即完成；不会失败
+   *
+   * @remarks
+   * 同步插件在批读之前等它：订阅就绪之后发出的读取覆盖了订阅之前的全部变更，之后的变更由通知计数，
+   * 订阅之后的那次待拉统计就不必再发。这一批有了结局时先请求待拉校验、再让等着的读取继续，
+   * 读取发出的时刻因此排在校验请求之后。只是等待：不发请求，也不改变订阅本身。
+   *
+   * 等的是 `connect()` 与换身份建出的那一批；断线重连建出的那一批不等：Realtime 连不上时重连一批接一批，
+   * 每批都要等到加入超时，拉取不陪着等。
+   */
+  async realtimeSettled(): Promise<void> {
+    const batch = this.#realtimeBatch;
+    if (batch) await settleWithin(batch.settled, REALTIME_SETTLE_WAIT_MS);
   }
 
   /**
@@ -1012,8 +1087,11 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
    * @param branchId - 分支 ID
    * @param changes - 完整的原始变更记录（可选，用于保留完整历史）
    *
-   * @param options - 外键成环时先写空、再补写的外键（US-038），换成 `p_deferred_columns` 发给 `rx_mutations`
-   * @throws {SupabaseConfigError} 带了延迟外键、服务端的 `rx_mutations` 却还没有 `p_deferred_columns`（PGRST202）
+   * @param options - 外键成环时先写空、再补写的外键（US-038），换成 `p_deferred_columns` 发给 `rx_mutations`；
+   *   预期的远端身份（US-245），换成 `p_backend_id`
+   * @returns 回执；带了预期身份时多一个 `backendId`：服务端比对不上（`RX005`）时是远端当前的身份，`results` 为空、一行未写
+   * @throws {SupabaseConfigError} 带了延迟外键、服务端的 `rx_mutations` 却还没有 `p_deferred_columns`（PGRST202）；
+   *   带了预期身份、连接时却没协商出 `pushBackendCheck`，或服务端之后退回了没有 `p_backend_id` 的 SQL
    *
    * @remarks
    * 载荷一律以 `id` 键定位行，不读实体主键的 columnName：同步协议的两端（变更日志触发器记 `NEW.id`、
@@ -1062,30 +1140,44 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
     };
 
     const p_deferred_columns = (branchId ?? 'main') === 'main' ? this.#deferredColumns(options) : [];
+    if (options?.reconcile) {
+      const payload = { p_upserts, p_updates, p_deletes, p_changes, p_deferred_columns };
+      return this.#mergeAndRead(payload, changes, resolveDependsOnEntity, options, options.reconcile);
+    }
+    const expectedBackendId = options?.expectedBackendId;
+    if (expectedBackendId !== undefined && !this.#pushBackendCheck) {
+      throw new SupabaseConfigError(
+        'mergeChanges() got an expectedBackendId, but the server did not declare pushBackendCheck in ' +
+          'rx_server_protocol() when this adapter connected; check supportsExpectedBackendId before passing it.'
+      );
+    }
 
     // 调用 RPC（单一事务，跳过触发器；p_receipts 开启逐实体回执，一条被拒不拖垮整批；瞬时网络错误自动重试）
-    return this.executeRetryableWrite(
-      'merge changes',
-      async () => {
-        const { data, error, status } = await this.#client.rpc('rx_mutations', {
-          p_upserts,
-          p_updates,
-          p_deletes,
-          p_changes,
-          p_skip_sync: true,
-          p_receipts: true,
-          ...(p_deferred_columns.length > 0 ? { p_deferred_columns } : {})
-        });
-        if (p_deferred_columns.length > 0 && error?.code === 'PGRST202') {
-          throw new SupabaseConfigError(
-            'The server rx_mutations does not accept p_deferred_columns, so rows whose foreign keys form a cycle ' +
-              'cannot be pushed. Upgrade the reference SQL first: website/docs/migration/supabase-fk-cycle-push.md'
-          );
-        }
-        return { data, error, status };
-      },
-      data => validateMergeResponse(data, changes, resolveDependsOnEntity)
-    );
+    try {
+      return await this.executeRetryableWrite(
+        'merge changes',
+        async () => {
+          const { data, error, status } = await this.#client.rpc('rx_mutations', {
+            p_upserts,
+            p_updates,
+            p_deletes,
+            p_changes,
+            p_skip_sync: true,
+            p_receipts: true,
+            ...(p_deferred_columns.length > 0 ? { p_deferred_columns } : {}),
+            ...(expectedBackendId === undefined ? {} : { p_backend_id: expectedBackendId })
+          });
+          if (error?.code === 'PGRST202') this.#assertMergeSignature(p_deferred_columns.length > 0, expectedBackendId);
+          return { data, error, status };
+        },
+        data => validateMergeResponse(data, changes, resolveDependsOnEntity, expectedBackendId)
+      );
+    } catch (error) {
+      // 远端换了身份（US-245）：服务端整个事务回滚，这批一行未写，交回远端当前的身份由同步插件报远端已重建
+      const current = expectedBackendId === undefined ? undefined : backendMismatchOf(error);
+      if (current === undefined) throw error;
+      return { results: [], backendId: current };
+    }
   }
 
   /**
@@ -1430,6 +1522,150 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
     return results;
   }
 
+  /**
+   * 写入与读取同一个事务（`rx_mutations_reconcile`，US-044、US-247）：条件写入时远端先核对游标之后没有别的客户端的改动
+   *
+   * @returns 写成：回执、远端身份与读到的那一页；条件不满足：空回执、`conflict` 与从游标起读的那一页；远端换了身份：空回执与远端当前身份
+   * @throws {@link SupabaseConfigError} 没协商出 `mutationsReconcile`，或没带预期身份（读到的页要按身份校验）
+   * @throws {@link SupabaseDataError} 应答形状不对：读回的页缺项、越界、重复，或既没写也没说冲突
+   */
+  async #mergeAndRead(
+    payload: {
+      readonly p_upserts: unknown;
+      readonly p_updates: unknown;
+      readonly p_deletes: unknown;
+      readonly p_changes: unknown;
+      readonly p_deferred_columns: readonly unknown[];
+    },
+    changes: IAiaoRxChange[] | undefined,
+    resolveDependsOnEntity: (ref: { schema: string; table: string; entityId: string }) => RemoteEntityRef,
+    options: RemoteMergeOptions,
+    reconcile: NonNullable<RemoteMergeOptions['reconcile']>
+  ): Promise<RemoteMergeResult> {
+    const expectedBackendId = options.expectedBackendId;
+    if (!this.#mutationsReconcile || expectedBackendId === undefined) {
+      throw new SupabaseConfigError(
+        'mergeChanges() got a reconcile read, but the server did not declare mutationsReconcile in rx_server_protocol() ' +
+          'when this adapter connected, or no expectedBackendId came with it; check supportsMergeReconcile first.'
+      );
+    }
+    const { subject } = await this.callerIdentity();
+    const { p_upserts, p_updates, p_deletes, p_changes, p_deferred_columns } = payload;
+    try {
+      const result = await this.executeRetryableWrite(
+        'merge changes',
+        async () => {
+          const { data, error, status } = await this.#client.rpc('rx_mutations_reconcile', {
+            p_backend_id: expectedBackendId,
+            p_requests: reconcile.requests,
+            p_limit: reconcile.limit,
+            p_conditional: reconcile.conditional === true,
+            p_upserts,
+            p_updates,
+            p_deletes,
+            p_changes,
+            ...(p_deferred_columns.length > 0 ? { p_deferred_columns } : {})
+          });
+          return { data, error, status };
+        },
+        data =>
+          parseMergeAndRead(
+            data,
+            expectedBackendId,
+            read => parseBucketExchange(read, expectedBackendId, subject, reconcile.requests, reconcile.limit),
+            mutations => validateMergeResponse(mutations, changes, resolveDependsOnEntity, expectedBackendId)
+          )
+      );
+      if (result.reconcile && !result.reconcile.mismatch) this.#followRealtimeBuckets(result.reconcile.buckets);
+      return result;
+    } catch (error) {
+      // 写入事务里远端换了身份（RX005）：整个事务回滚，这批一行未写
+      const current = backendMismatchOf(error);
+      if (current === undefined) throw error;
+      return { results: [], backendId: current };
+    }
+  }
+
+  /**
+   * 公开分区先看共享的版本清单与快照（US-248）
+   *
+   * @returns 本机已读到清单的水位：空页；本机还没有快照：清单版本的共享快照；本机落后于清单、清单没有这个实体、清单的远端身份
+   *   不是本机绑定的那一个、调用者已登录或没配置共享快照时为 `undefined`（照常批读）
+   * @throws {@link SupabaseDataError} 清单的形状不对（没有远端身份或版本表、版本不是非负整数），快照的远端身份不符或形状不合
+   *   批读的规则；清单与快照取不到时原样抛出
+   */
+  async #readPublicSnapshot(
+    backendId: string,
+    requests: readonly BucketReadRequest[],
+    limit: number
+  ): Promise<BucketReadResult | undefined> {
+    const source = this.options.publicSnapshot;
+    if (!source || this.bucketExchangeScope !== 'public') return undefined;
+    // 共享快照是匿名调用者看到的那一份：登录的调用者按自己的身份读（行级安全与列权限可能不同）
+    const { subject } = await this.callerIdentity();
+    if (subject !== RX_ANONYMOUS_SUBJECT) return undefined;
+    const manifest: unknown = await source.manifest();
+    if (!validManifest(manifest)) throw new SupabaseDataError('Invalid public snapshot manifest');
+    // 清单是缓存过的提示，远端身份以批读为准：对不上就去问远端
+    if (manifest.backendId !== backendId) return undefined;
+    const pages: Record<string, unknown>[] = [];
+    for (const request of requests) {
+      const version = manifest.versions[`${request.namespace}:${request.entity}`];
+      if (version === undefined) return undefined;
+      // 负数或小数会让「本机游标不小于清单的版本」恒成立，一直当成没有变化：不收
+      if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0) {
+        throw new SupabaseDataError('Invalid public snapshot manifest');
+      }
+      const scope = { namespace: request.namespace, entity: request.entity, bucket: request.bucket };
+      if (request.cursor !== null && request.cursor >= version) {
+        pages.push({ ...scope, kind: 'changes', rows: [], hasMore: false });
+        continue;
+      }
+      if (request.cursor !== null) return undefined;
+      const snapshot = await source.snapshot({
+        namespace: request.namespace,
+        entity: request.entity,
+        version,
+        backendId,
+        limit
+      });
+      if (snapshot.backendId !== backendId || typeof snapshot.page !== 'object' || snapshot.page === null) {
+        throw new SupabaseDataError('Invalid public snapshot');
+      }
+      pages.push({ ...scope, ...(snapshot.page as Record<string, unknown>) });
+    }
+    return parseBucketExchange(
+      { backendId, subject: null, buckets: ['public'], pages },
+      backendId,
+      subject,
+      requests,
+      limit
+    );
+  }
+
+  /**
+   * `rx_mutations` 回 `PGRST202`（找不到带这些参数的函数）时，按这次带了哪个新参数报服务端 SQL 太旧
+   *
+   * @param deferredColumns - 这次带了延迟外键（US-038）
+   * @param expectedBackendId - 这次带了预期的远端身份（US-245）
+   * @throws {SupabaseConfigError} 带了新参数；都没带时什么都不做，交给通用的错误处理
+   */
+  #assertMergeSignature(deferredColumns: boolean, expectedBackendId: string | undefined): void {
+    if (deferredColumns) {
+      throw new SupabaseConfigError(
+        'The server rx_mutations does not accept p_deferred_columns, so rows whose foreign keys form a cycle ' +
+          'cannot be pushed. Upgrade the reference SQL first: website/docs/migration/supabase-fk-cycle-push.md'
+      );
+    }
+    if (expectedBackendId !== undefined) {
+      throw new SupabaseConfigError(
+        'The server rx_mutations does not accept p_backend_id although rx_server_protocol() declared pushBackendCheck ' +
+          'when this adapter connected: the reference SQL was rolled back. Reconnect, or upgrade the reference SQL: ' +
+          'website/docs/migration/supabase-remote-backend.md'
+      );
+    }
+  }
+
   /** 延迟外键换成 `rx_mutations` 的 `p_deferred_columns`：表取实体的表名，列即属性名 */
   #deferredColumns(options: RemoteMergeOptions | undefined): { schema: string; table: string; column: string }[] {
     return (options?.deferredForeignKeys ?? []).map(key => {
@@ -1554,18 +1790,26 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
     }
     if (!response) return 'unreachable';
     if (!response.error) {
-      const info = response.data;
-      this.#bucketExchange =
-        name === 'rx_server_protocol' &&
-        typeof info === 'object' &&
-        info !== null &&
-        'protocol' in info &&
-        info.protocol === 1 &&
-        'bucketExchange' in info &&
-        info.bucketExchange === 1;
+      if (name === 'rx_server_protocol') this.#adoptServerProtocol(response.data);
       return 'present';
     }
     return response.error.code === 'PGRST202' ? 'missing' : 'unreachable';
+  }
+
+  /**
+   * 按 `rx_server_protocol()` 的答复记下可选能力：批读（`bucketExchange`）与写入核对远端身份（`pushBackendCheck`，US-245）
+   *
+   * @param info - 服务端的答复；协议版本不是 1 时一律不用
+   */
+  #adoptServerProtocol(info: unknown): void {
+    const declared = (capability: string): boolean =>
+      typeof info === 'object' &&
+      info !== null &&
+      (info as Record<string, unknown>)['protocol'] === 1 &&
+      (info as Record<string, unknown>)[capability] === 1;
+    this.#bucketExchange = declared('bucketExchange');
+    this.#pushBackendCheck = declared('pushBackendCheck');
+    this.#mutationsReconcile = declared('mutationsReconcile');
   }
 
   async #verifyRlsConfiguration(): Promise<void> {
@@ -1656,9 +1900,11 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
    * `#channels` 一定是空的（`connect()`、轮换、重连都先清空频道再调用本方法），那一次问分区不会触发对账，
    * 重建不会递归；改动这几处调用顺序时要守住这一点。
    *
+   * @param readsWait - 批读要不要等这一批有了结局（{@link AiaoRxAdapterSupabase.realtimeSettled}，US-246）。`connect()` 与换身份
+   *   的轮换要等：那是这个身份的第一批订阅。断线重连不等：Realtime 连不上时重连一批接一批，每批都要等到加入超时，拉取不该陪着等
    * @returns 订阅中的频道；未登录或实例里没有实体经这个远端同步时为 `null`
    */
-  async #createRealtimeChannels(): Promise<RealtimeChannel[] | null> {
+  async #createRealtimeChannels(readsWait: boolean): Promise<RealtimeChannel[] | null> {
     // 只接身份与授权的实例没有要听的变更（US-238）：连接、登录事件与令牌换人触发的轮换都到此为止，一个请求都不发
     if (!this.#syncsEntities()) return null;
     await this.#client.realtime.setAuth();
@@ -1695,8 +1941,9 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
     this.#subscribedBuckets = new Set(buckets);
 
     const generation = this.#realtimeGeneration;
-    // 这一批都有了结局才请求一次重算，见 RealtimeSubscriptionBatch（US-236）
+    // 这一批都有了结局才请求一次重算，见 RealtimeSubscriptionBatch（US-236）；批读等它有结局再发（US-246）
     const batch = new RealtimeSubscriptionBatch<RealtimeChannel>(() => this.#refreshPullableCount());
+    if (readsWait) this.#realtimeBatch = batch;
     return [...new Set(topics)].map(topic => {
       const channel = this.#client
         .channel(topic, { config: { private: true } })
@@ -1787,7 +2034,7 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
     await this.#removeRealtimeChannels();
 
     this.#realtimeState = 'connecting';
-    this.#channels = (await this.#createRealtimeChannels()) ?? [];
+    this.#channels = (await this.#createRealtimeChannels(false)) ?? [];
     // 重连途中退出了登录：不再订阅，也就不再重试
     if (this.#channels.length === 0) this.#realtimeState = 'idle';
   }
@@ -1911,13 +2158,16 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
     if (this.#realtimeState === 'closed') return;
     this.#reconnectAttempt = 0;
     this.#realtimeState = 'connecting';
-    this.#channels = (await this.#createRealtimeChannels()) ?? [];
+    this.#channels = (await this.#createRealtimeChannels(true)) ?? [];
     if (this.#channels.length === 0) this.#realtimeState = 'idle';
   }
 
   async #removeRealtimeChannels(): Promise<void> {
     const channels = this.#channels;
     this.#channels = [];
+    // 这一批不会再有结局：等着它的批读不再等
+    this.#realtimeBatch?.abandon();
+    this.#realtimeBatch = undefined;
     for (const channel of channels) {
       try {
         await this.#client.removeChannel(channel);

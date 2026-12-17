@@ -22,6 +22,7 @@ import {
   type Subscription
 } from 'rxjs';
 import { appConfig, traceSync } from './app-config';
+import { catalogSnapshotSource } from './data/catalog-snapshot';
 import {
   createUserDatabase,
   createVisitorDatabase,
@@ -554,11 +555,16 @@ export class Storefront {
     this.#project = project;
     this.catalogSyncedAt.set(readNumber(project.catalogSyncedAt));
     this.knownNames.set(readNames(project.productNames));
-    const visitor = createVisitorDatabase(project.dbName, local, async () => {
-      const session = createVisitorSession(await current, project.prefix);
-      await session.start();
-      return session.client;
-    });
+    const visitor = createVisitorDatabase(
+      project.dbName,
+      local,
+      async () => {
+        const session = createVisitorSession(await current, project.prefix);
+        await session.start();
+        return session.client;
+      },
+      catalogSnapshotSource(appConfig.catalogPath)
+    );
     try {
       await visitor.connect(LOCAL_ADAPTER);
     } catch (error) {
@@ -712,8 +718,8 @@ export class Storefront {
   }
 
   /**
-   * 只同步购物车的一轮（ADMIN-US-288）：先拉取、再推送购物车（同 `#pushCart`），再拉一次购物车对账；不拉公开商品与个人分区的
-   * 其余内容，不提交下单与取消。
+   * 只同步购物车的一轮（ADMIN-US-288）：条件推送购物车（同 `#pushCart`），再拉一次购物车对账（用推送请求带回的那一段，不再请求，
+   * 根 US-044）；不拉公开商品与个人分区的其余内容，不提交下单与取消。
    *
    * @remarks
    * 开头现查本机的待推清单：读到 0（这次改动已经由别的一轮推上去了，例如紧接着的结算）时整轮跳过；读不出来时按可能有处理，照常同步。
@@ -749,8 +755,8 @@ export class Storefront {
    * 登录用户的一轮：拉取购物车 → 推送购物车 → 按顺序提交待提交的下单与取消 → 拉取个人分区 → 清掉已生效的操作。
    *
    * @remarks
-   * - 推送之前先拉取购物车，两台设备离线各改同一行时数量取编辑时刻靠后的那一次，与联网的先后无关（ADMIN-US-285 AC#4，见 `#pushCart`）。
-   *   拉取失败时这一轮不推送，按推送失败处理。
+   * - 购物车是条件推送：远端有别的设备的改动时先拉下来再推，两台设备离线各改同一行时数量取编辑时刻靠后的那一次，与联网的先后无关
+   *   （ADMIN-US-285 AC#4，见 `#pushCart`）。拉取失败时这一轮不推送，按推送失败处理。
    * - 在线结算之前先等购物车的改动推上去（ADMIN-US-286 技术笔记）：推送失败、而购物车还有没推上去的改动时这一轮不提交订单，
    *   免得订单与购物车各说各的；购物车没有待推的改动时照常提交（下单与取消是另外的服务端函数，不经日志同步）。本机的待推清单
    *   读不出来时按还有没推上去的改动处理，同样不提交。
@@ -869,15 +875,15 @@ export class Storefront {
   }
 
   /**
-   * 先拉取购物车、再推送购物车（ADMIN-US-285 AC#4）；被服务端按记录拒绝的改动每处给一句提示（本机已回到云端的状态，ADMIN-US-285
+   * 条件推送购物车（根 US-247，ADMIN-US-285 AC#4）；被服务端按记录拒绝的改动每处给一句提示（本机已回到云端的状态，ADMIN-US-285
    * AC#7、AC#18）。
    *
    * @remarks
-   * - 拉取在先：平台在拉取时按编辑时刻取舍「本机还没推上去的改动」与「别的设备推上去的同一行」（`LWWConflictResolver`，两侧比的都是
-   *   改动在本机发生的时刻，推送原样保留它），本机的改动更早时被远端取代、不再推送，更晚时留着推上去。推送在先的话服务端按行标识直接
-   *   覆盖、不比编辑时刻，行上留下的是后联网的那一台，后改的一台先联网时数量就成了先改的那一次。拉取失败时这一轮不推送：推上去的
-   *   改动就没经过这一步取舍。
-   * - 被拒的提示：这两步期间平台上报的购物车被拒都给提示（见 `#watchCartRejections`），不论推送结果数到几处、这一轮是否失败；
+   * - 远端的改动先落库：远端在本机游标之后有别的设备的改动时一行不写、交回那一段，平台先落库，按编辑时刻取舍「本机还没推上去的改动」
+   *   与「别的设备推上去的同一行」（`LWWConflictResolver`，两侧比的都是改动在本机发生的时刻，推送原样保留它），本机的改动更早时被远端
+   *   取代、不再推送，更晚时留着再推。不先落库的话服务端按行标识直接覆盖、不比编辑时刻，行上留下的是后联网的那一台。拉取失败时这一轮
+   *   不推送：推上去的改动就没经过这一步取舍。远端没有别的改动时一个请求写完，并带回对账读取。
+   * - 被拒的提示：推送期间（含途中的拉取）平台上报的购物车被拒都给提示（见 `#watchCartRejections`），不论推送结果数到几处、这一轮是否失败；
    *   是哪一件商品按行标识查 `#cartRowProducts`。
    *
    * @returns 拉取或推送没完成时的错误（连不上）；完成时为 undefined
@@ -885,8 +891,11 @@ export class Storefront {
   async #pushCart(user: OpenUser): Promise<unknown> {
     const rejections = this.#watchCartRejections(user.rx);
     try {
-      assertSynced(await user.rx.syncManager.pullRepository('public', 'CartItem', { fetchAll: true }));
-      assertSynced(await user.rx.syncManager.pushRepository('public', 'CartItem'));
+      // 条件推送（US-247）：先拉后推的次序由平台保证。远端在本机游标之后有别的设备的改动时一行不写、交回那一段，平台先落库、
+      // 按编辑时刻裁决再推；写成时同一个请求带回对账读取，紧接着的拉取不再请求。远端不支持时平台照旧先拉取购物车、再推送
+      assertSynced(
+        await user.rx.syncManager.pushRepository('public', 'CartItem', { includeRelated: false, conditional: true })
+      );
       return undefined;
     } catch (error) {
       return error;
@@ -961,10 +970,15 @@ export class Storefront {
         repository.findOne({ where: { combinator: 'and', rules: [{ field: 'id', operator: '=', value: asUuid(id) }] } })
       );
     return {
-      list: async () =>
-        (await firstValueFrom(repository.findAll({ where: ALL, orderBy: [{ field: 'queuedAt', sort: 'asc' }] }))).map(
-          recordOf
-        ),
+      // 现查本机库，不经页面订阅着的那条活查询：活查询是共用的，新订阅先拿到它上一次的结果，刚记下的下单要等它赶上之后才在里面
+      // （实测几十毫秒）。一轮同步在这之前开始就会漏提交刚下的单，订单停在「待提交」直到下一轮
+      list: async () => {
+        const local = await user.rx.getAdapter(LOCAL_ADAPTER);
+        const rows = await local
+          .getRepository(user.entities.PendingOperation)
+          .find({ where: ALL, orderBy: [{ field: 'queuedAt', sort: 'asc' }] });
+        return rows.map(recordOf);
+      },
       update: async (id, patch) => {
         const operation = await find(id);
         if (!operation) return;

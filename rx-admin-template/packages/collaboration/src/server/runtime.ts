@@ -60,7 +60,7 @@ export interface CollaborationRuntime {
   rules: TokenRules;
 }
 /**
- * 装配时的扩展：引擎扩展（特殊业务检查）、取 JWKS、访问 Auth 与投递错误报告用的 fetch（测试注入），以及错误上报器。
+ * 装配时的扩展：引擎扩展（特殊业务检查）、取 JWKS、访问 Auth、读公开目录与投递错误报告用的 fetch（测试注入），以及错误上报器。
  * 不给 `reporter` 时按环境建（`reporterFromEnv`：控制台日志汇，配置了 `ADMIN_ERROR_REPORT_URL` 时另发 HTTP 收集器）。
  */
 export interface RuntimeOptions {
@@ -71,7 +71,7 @@ export interface RuntimeOptions {
 
 /**
  * 按部署环境装配命令入口，Node 入口（`start.ts`）与 Supabase Edge Function（`edge.ts`）共用这一份，只是 `entry` 不同：
- * - `SUPABASE_URL`、`SUPABASE_ANON_KEY`：本入口访问 Supabase（接受邀请时向 Auth 确认邮箱）的地址与公开 key，后者只能是 anon /
+ * - `SUPABASE_URL`、`SUPABASE_ANON_KEY`：本入口访问 Supabase（接受邀请时向 Auth 确认邮箱、读公开目录）的地址与公开 key，后者只能是 anon /
  *   publishable key，Edge Function 里二者由平台注入；它们也是 `GET /config` 下发给浏览器的公开配置。只有入口访问 Supabase 的地址
  *   与浏览器不同时（自托管时函数经内部网络访问网关）才另设 `ADMIN_PUBLIC_SUPABASE_URL`，作为下发给浏览器的地址；
  * - 身份校验：JWKS 地址或 HS256 共享密钥恰好一个，以及签发者，变量名见 `entry.variables`；
@@ -80,7 +80,8 @@ export interface RuntimeOptions {
  * - `ADMIN_ALLOWED_ORIGINS`：允许的工作台来源，逗号分隔；
  * - 可选的 `ADMIN_RELEASE`（发布标识，出现在健康检查与错误报告里，不是密钥）与 `ADMIN_ERROR_REPORT_URL`（错误收集器地址）。
  * 只读取这些变量，平台注入的 service role key 与数据库连接串一概不读。缺少或配置矛盾时抛出配置错误，入口不启动。
- * 处理函数另带健康检查（`GET /health`：数据库与 Auth，见 `health.ts`）；未处理错误与连接池错误经上报器脱敏后上报（见 `monitor.ts`）。
+ * 处理函数另带健康检查（`GET /health`：数据库与 Auth，见 `health.ts`）与公开目录的版本清单和共享快照
+ * （`GET /catalog/manifest`、`GET /catalog/snapshot`，以公开 key 读，见 `catalog-snapshot.ts`）；未处理错误与连接池错误经上报器脱敏后上报（见 `monitor.ts`）。
  */
 export function collaborationRuntime(
   env: Readonly<Record<string, string | undefined>>,
@@ -120,6 +121,8 @@ export function collaborationRuntime(
     }),
     origins,
     publicConfig: { supabaseUrl: publicUrl, supabaseKey, quota },
+    // 公开目录的版本清单与共享快照（US-248）：入口自己访问 Supabase 的地址，与确认邮箱同一个
+    catalog: { supabaseUrl, supabaseKey, fetch: options.fetch },
     basePath: entry.basePath,
     onError: (error, request) => report(error, 'request', request),
     health: healthCheck({

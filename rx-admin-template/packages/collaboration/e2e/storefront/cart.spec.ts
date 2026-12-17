@@ -21,6 +21,7 @@ import {
   putProduct,
   readAs,
   serverCart,
+  setEmailConfirmed,
   setLimits,
   setQuantity,
   shellCached,
@@ -367,6 +368,35 @@ test(
     await expect(cartLine(page, first).getByTestId('cart-quantity')).toHaveValue('1', period);
   }
 );
+
+test('同一个账号开着两个标签页，邮箱改成未验证（收回个人分区的读取授权）：两个标签页都不再显示购物车，服务端的购物车不动；恢复验证之后两边都从服务端重新显示', async ({
+  page,
+  request
+}) => {
+  const shop = await openShop(request, 1);
+  const [shopper] = shop.shoppers;
+  const first = await putProduct(request, shop, '甲', 10);
+  await signedIn(page, shop, shopper);
+  await addToCart(page, first);
+  await expectServerCart(request, shopper, { [first.id]: 1 });
+  await syncRoundSettled(page);
+  // 第二个标签页：同一个浏览器上下文，同一份本机库与会话
+  const other = await page.context().newPage();
+  await openStorefront(other);
+  await filterCatalog(other, shop);
+  await expect(cartLine(other, first)).toBeVisible(period);
+
+  await setEmailConfirmed(request, shopper, false);
+  // 下一轮自动同步（5 秒一周期）读到个人分区被收回，清掉同步来的行；两个标签页读的是同一份本机库
+  for (const tab of [page, other]) await expect(tab.getByTestId('cart-empty')).toHaveText(label('cart.empty'), period);
+  await expectServerCart(request, shopper, { [first.id]: 1 });
+
+  await setEmailConfirmed(request, shopper, true);
+  // 游标没动也从快照重建：两个标签页都回到服务端的购物车
+  for (const tab of [page, other]) {
+    await expect(cartLine(tab, first).getByTestId('cart-quantity')).toHaveValue('1', period);
+  }
+});
 
 test(
   '离线时有同步不上去的购物车修改，点退出：确认框写明有几项、退出将丢失；取消留在页面，确认之后退出并删除此设备上这个账号的库（AC#9）',

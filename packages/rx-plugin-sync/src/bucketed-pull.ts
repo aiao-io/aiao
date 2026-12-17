@@ -39,7 +39,7 @@ import {
   queryPendingLocalChanges,
   resolveConflictsAndBuildActions
 } from './pull-conflict-utils.js';
-import { bindScopedIdentity, RemoteBackendMismatchError } from './remote-backend.js';
+import { bindScopedIdentity, RemoteBackendMismatchError, settleRemoteBackend } from './remote-backend.js';
 import { AiaoRxSyncBucketProgress, AiaoRxSyncBucketRow } from './scoped-sync.entity.js';
 import { entityBuckets, filterFingerprint, type ScopedEntitySyncInfo, type ScopedSyncAdapter } from './scoped-sync.js';
 import { assertSyncOnMainCheckout } from './sync-manager.utils.js';
@@ -118,13 +118,19 @@ export async function pullBucketedRepositoryIfSupported(
   filter: RuleGroup | undefined,
   syncInfo?: PullSyncInfo
 ): Promise<PullRepositoryResult | null> {
-  if (!isBucketedRemoteAdapter(remoteAdapter)) return null;
+  if (!isBucketedRemoteAdapter(remoteAdapter)) {
+    // 交回通用日志拉取：入口推迟的远端身份核对在那次往返之前补上（US-245）
+    await settleRemoteBackend(sm);
+    return null;
+  }
 
   // `pull()` 一轮问一次全部仓库的登记信息，带着答案来的不再重问（US-236）
   if (!syncInfo && !filter && branchId === MAIN_BRANCH_ID) {
     const repo = { namespace, entity };
     syncInfo = (await prefetchBuckets(sm, remoteAdapter, [repo], options.limit ?? 1000))?.get(repositoryKey(repo));
   }
+  // 批读首页在请求里核对过远端身份；带过滤条件、不在主干或没有批读时，在下一次远端往返之前补上（US-245）
+  if (!syncInfo?.first) await settleRemoteBackend(sm);
   const { bucketed, bucketScope } = syncInfo ?? (await remoteAdapter.getEntitySyncInfo(namespace, entity));
   if (syncInfo?.first && (filter || branchId !== MAIN_BRANCH_ID))
     throw new AiaoRxError('Bucket exchange scope changed');

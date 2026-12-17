@@ -2520,7 +2520,11 @@ export const collaborationEnglish: Record<string, string> = {
   '订单：{v0} 个未推送的订单操作': 'Orders: {v0} unpushed order operations',
   // 订单命令对金额的按规则拒绝（迁移 202612130284 的 order_check_amount，被拒清单里显示）
   金额要是数字: 'The amount must be a number',
-  金额超出上限: 'The amount is over the limit'
+  金额超出上限: 'The amount is over the limit',
+  // 公开目录的版本清单与共享快照（US-248，server/catalog-snapshot.ts）
+  '公开目录暂时读不到，请稍后重试': 'The public catalog cannot be read right now. Try again later',
+  快照的版本不对: 'The snapshot version is not valid',
+  快照的远端身份不对: 'The snapshot belongs to another backend'
 };
 /** 中文消息表，供应用的 i18n 运行时注册：消息键为 `collaboration.<中文原文>`，值就是中文原文。 */
 export const collaborationZhMessages = Object.fromEntries(

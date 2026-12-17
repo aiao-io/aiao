@@ -10,9 +10,11 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   assertRemoteBackendIs,
   bindRemoteBackend,
+  boundRemoteBackend,
   instantiateSyncRecord,
   rebindRemoteBackend,
-  RemoteBackendMismatchError
+  RemoteBackendMismatchError,
+  settleRemoteBackend
 } from '../remote-backend.js';
 import { AiaoRxSyncBucketProgress, AiaoRxSyncBucketRow } from '../scoped-sync.entity.js';
 import type { SyncManager } from '../SyncManager.js';
@@ -272,5 +274,49 @@ describe('远端身份', () => {
     expect(record).toBeInstanceOf(AiaoRxSync);
     expect(record.remoteBackendId).toBe('backend-a');
     expect(harness.instantiate).toHaveBeenCalledWith(AiaoRxSync);
+  });
+});
+
+describe('入口推迟核对远端身份（US-245）', () => {
+  it('boundRemoteBackend：全部同步记录绑在同一个身份上时交回它', async () => {
+    const harness = createHarness({
+      backendId: 'unused',
+      records: [syncRecord('Todo', 'backend-a', 5), syncRecord('Tag', 'backend-a', 9)]
+    });
+
+    await expect(boundRemoteBackend(harness.sm)).resolves.toBe('backend-a');
+  });
+
+  it.each([
+    ['没有同步记录', []],
+    ['有未绑定的记录', [syncRecord('Todo', 'backend-a', 5), syncRecord('Tag', null, 9)]],
+    ['只有未绑定的记录', [syncRecord('Todo', null, 5)]],
+    ['绑在不同身份上', [syncRecord('Todo', 'backend-a', 5), syncRecord('Tag', 'backend-b', 9)]]
+  ])('boundRemoteBackend：%s时没有可推迟的预期身份', async (_label, records) => {
+    const harness = createHarness({ backendId: 'unused', records });
+
+    await expect(boundRemoteBackend(harness.sm)).resolves.toBeUndefined();
+  });
+
+  it('settleRemoteBackend：入口推迟了核对时补问一次，之后不再问', async () => {
+    const sm = { remoteBackendPending: true } as { remoteBackendPending: boolean; verifyRemoteBackend?: unknown };
+    const verifyRemoteBackend = vi.fn(async () => {
+      sm.remoteBackendPending = false;
+    });
+    sm.verifyRemoteBackend = verifyRemoteBackend;
+
+    await settleRemoteBackend(sm as unknown as SyncManager);
+    await settleRemoteBackend(sm as unknown as SyncManager);
+
+    expect(verifyRemoteBackend).toHaveBeenCalledOnce();
+  });
+
+  it('settleRemoteBackend：入口没推迟、或这一次已经核对过时什么都不做', async () => {
+    const verifyRemoteBackend = vi.fn();
+    const sm = { remoteBackendPending: false, verifyRemoteBackend } as unknown as SyncManager;
+
+    await settleRemoteBackend(sm);
+
+    expect(verifyRemoteBackend).not.toHaveBeenCalled();
   });
 });

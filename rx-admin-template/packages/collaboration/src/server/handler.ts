@@ -1,6 +1,14 @@
 import { requestBodyLimit } from '../commit.js';
 import type { QuotaSettings } from '../model.js';
 import { CollaborationError, demand, type Command, type Identity } from '../model.js';
+import {
+  catalogManifest,
+  catalogSnapshot,
+  MANIFEST_SHARED_MAX_AGE,
+  SNAPSHOT_SHARED_MAX_AGE,
+  snapshotRequestOf,
+  type CatalogConfig
+} from './catalog-snapshot.js';
 import { fromUtf8, sha256Hex } from './encoding.js';
 import type { HealthReport } from './health.js';
 import type { Identities } from './identity.js';
@@ -34,6 +42,11 @@ export interface HandlerOptions {
   onError?: (error: unknown, request: RequestContext) => void | Promise<void>;
   /** 健康检查（`GET /health`，不要求令牌）：报告 ok 回 200，否则 503（见 `health.ts`）；不装配时没有这个接口。 */
   health?: () => Promise<HealthReport>;
+  /**
+   * 公开目录的版本清单与共享快照（`GET /catalog/manifest`、`GET /catalog/snapshot?backend=&version=&limit=`，不要求令牌，US-248）：
+   * 入口访问 Supabase 的地址与公开 key（见 `catalog-snapshot.ts`）；不装配时没有这两个接口。
+   */
+  catalog?: CatalogConfig;
 }
 /** 单个请求体的上限：与客户端分批上传用的是同一个常量（`requestBodyLimit`，取值理由见那里）。 */
 export const bodyLimit = requestBodyLimit;
@@ -154,7 +167,8 @@ async function route(request: Request, path: string[], token: string, user: Iden
 }
 
 /**
- * 协作命令入口的处理函数：浏览器只能读取公开配置与提交命令，监控另可访问健康检查（`GET /health`）。用户身份来自每个请求本地验签的 Supabase access token，
+ * 协作命令入口的处理函数：浏览器只能读取公开配置、公开目录的版本清单与共享快照（`GET /catalog/*`，装配了才有）与提交命令，
+ * 监控另可访问健康检查（`GET /health`）。用户身份来自每个请求本地验签的 Supabase access token，
  * 稳态下不访问 Auth；接受邀请时才向 Auth 确认邮箱已验证并与邀请匹配。来源不在白名单里的请求一律拒绝；
  * 跨源调用时额外暴露 `Retry-After` 与 `Server-Timing`，浏览器脚本才能读到可重试错误的等待时间与服务端耗时。
  * 每个响应都带 `Server-Timing: app;dur=<毫秒>`：本处理函数自己的耗时（不含网关、Edge Function 冷启动与网络），
@@ -169,7 +183,7 @@ export function commandHandler(options: HandlerOptions): CommandHandler {
   };
 }
 
-/** 处理一个请求（不含计时）：来源与预检、公开配置、健康检查、身份校验与命令路由，错误统一转成响应。 */
+/** 处理一个请求（不含计时）：来源与预检、公开配置、公开目录、健康检查、身份校验与命令路由，错误统一转成响应。 */
 async function respond(request: Request, options: HandlerOptions): Promise<Response> {
   const headers = baseHeaders();
   try {
@@ -185,8 +199,27 @@ async function respond(request: Request, options: HandlerOptions): Promise<Respo
       headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
       return new Response(null, { status: 204, headers });
     }
-    const path = pathSegments(new URL(request.url).pathname, options.basePath ?? '');
+    const url = new URL(request.url);
+    const path = pathSegments(url.pathname, options.basePath ?? '');
     if (request.method === 'GET' && path.join('/') === 'config') return json(options.publicConfig, 200, headers);
+    // 公开目录的版本清单与共享快照（US-248）：不要求令牌，以公开密钥读，可以被共享缓存。
+    // 共享缓存按来源分开存：不带 Origin 的请求存下的那一份没有跨源许可，不能交给跨源的浏览器
+    if (request.method === 'GET' && path.join('/') === 'catalog/manifest' && options.catalog) {
+      headers.set('Vary', 'Origin');
+      const manifest = await catalogManifest(options.catalog);
+      headers.set('Cache-Control', `public, max-age=0, s-maxage=${MANIFEST_SHARED_MAX_AGE}`);
+      return json(manifest, 200, headers);
+    }
+    if (request.method === 'GET' && path.join('/') === 'catalog/snapshot' && options.catalog) {
+      headers.set('Vary', 'Origin');
+      const wanted = snapshotRequestOf(url.searchParams);
+      const snapshot = await catalogSnapshot(options.catalog, wanted);
+      // 版本对得上才按版本缓存（地址里带着远端身份，远端重建之后同一个版本号是另一个地址）：请求之后又发布过时交回的是
+      // 更新的快照，不能存在旧版本的地址下
+      if (snapshot.version === wanted.version)
+        headers.set('Cache-Control', `public, max-age=31536000, s-maxage=${SNAPSHOT_SHARED_MAX_AGE}, immutable`);
+      return json(snapshot, 200, headers);
+    }
     if (request.method === 'GET' && path.join('/') === 'health' && options.health) {
       const report = await options.health();
       return json(report, report.status === 'ok' ? 200 : 503, headers);

@@ -10,11 +10,14 @@ export interface StorefrontLocaleConfig {
  *
  * @remarks
  * Supabase 地址与公开密钥不在这里：用户端在运行时从 {@link StorefrontConfig.configPath} 读公开配置，来源与管理端相同
- * （协作服务的 `/collaboration-api/config`，ADMIN-US-283 技术笔记「公开配置」），只读这一项，不调用任何协作命令。
+ * （协作服务的 `/collaboration-api/config`，ADMIN-US-283 技术笔记「公开配置」）。协作服务上另外只读公开目录的版本清单与共享快照
+ * （{@link StorefrontConfig.catalogPath}，US-248），不调用任何协作命令。
  */
 export interface StorefrontConfig {
   /** 顶栏的品牌名（中文）。 */
   readonly brandTitle: string;
+  /** 公开目录的版本清单与共享快照的地址前缀（站点根之下的绝对路径，US-248）：`<前缀>/manifest`、`<前缀>/snapshot?backend=&version=&limit=`。 */
+  readonly catalogPath: string;
   /** 公开配置的地址（站点根之下的绝对路径）。 */
   readonly configPath: string;
   /** 页面描述（中文）。 */

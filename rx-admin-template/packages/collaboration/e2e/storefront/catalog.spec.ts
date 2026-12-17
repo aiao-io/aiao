@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { bilingual } from '../support/i18n.js';
 import {
+  autoSyncEvery,
   blockServer,
   catalogRow,
   changeProduct,
@@ -61,6 +62,45 @@ test(
     await expectAccessible(page);
   }
 );
+
+test('同步请求预算 · 访客首次打开与重载：首次取公开目录的共享快照，重载看版本清单，都不发批读（US-248）', async ({
+  page,
+  request
+}) => {
+  const shop = await openShop(request, 0);
+  const lamp = await putProduct(request, shop, '预算', 6);
+  // 定时同步调成 10 分钟：这一页只有打开时的那一轮
+  await autoSyncEvery(page, 600);
+  const calls: string[] = [];
+  page.on('framenavigated', frame => {
+    if (frame === page.mainFrame()) calls.length = 0;
+  });
+  page.on('request', item => {
+    // 公开目录的版本清单与共享快照经协作服务读（US-248）：记下来，与发给 Supabase 的 RPC 分开
+    if (item.url().includes('/collaboration-api/catalog/'))
+      calls.push(`catalog:${new URL(item.url()).pathname.split('/').at(-1)!}`);
+    if (item.method() === 'POST' && item.url().includes('/rest/v1/rpc/')) calls.push(item.url().split('/').at(-1)!);
+  });
+  const settled = async () => {
+    await expect.poll(() => page.evaluate(() => performance.getEntriesByName('storefront:end').length), period).toBe(1);
+    await page.waitForLoadState('networkidle');
+  };
+
+  await openStorefront(page);
+  await filterCatalog(page, shop);
+  await expect(catalogRow(page, lamp)).toBeVisible(period);
+  await settled();
+  // 访客没有实时订阅，不做连接时的 RLS 自检；新建的访客库没有绑定的远端身份，读之前先问一次；
+  // 首页按版本清单取共享快照，不发批读
+  expect(calls.splice(0)).toEqual(['rx_server_protocol', 'rx_backend_id', 'catalog:manifest', 'catalog:snapshot']);
+
+  await page.reload();
+  await filterCatalog(page, shop);
+  await expect(catalogRow(page, lamp)).toBeVisible(period);
+  await settled();
+  // 重载：访客库同步过、版本清单说本机已是最新，整页只有一次 RPC（协议探测）
+  expect(calls).toEqual(['rx_server_protocol', 'catalog:manifest']);
+});
 
 test(
   '合并者改了一件公开商品的售价：访客不做任何操作，一个周期之内显示新售价（AC#2）',

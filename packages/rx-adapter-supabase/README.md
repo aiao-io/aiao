@@ -21,6 +21,16 @@ AiaoRX Supabase 适配器 — 基于 PostgreSQL 的远程同步实现。
 
 服务端按顺序安装 `docker/sql/02-rx-sync-functions.sql`、`04-rx-utils-functions.sql` 和 `production/rx-change-grants.sql`。部署方须在同一事务恢复自定义授权函数。连接时 `rx_server_protocol()` 返回 `bucketExchange: 1` 后，主干无过滤的整仓读取可用 `rx_sync_exchange` 合并首批数据和远端标识。服务端未声明此能力时沿用原有读取。写入、离线冲突裁决和推后对账保持原有顺序。
 
+批读等实时订阅这一批有了结局再发：`realtimeSettled()` 在 `connect()`（或换身份）订阅的那一批频道都订阅上或失败、频道被拆掉，或等满 2 秒时完成，没在订阅时立即完成；断线重连建出的那一批不等。订阅之后发出的整库批读覆盖了订阅之前的变更，同步插件据此不再为这一批重算待拉数（US-246）。
+
+## 写入并读取与条件写入
+
+服务端声明 `mutationsReconcile` 时（`rx_server_protocol()`），`supportsMergeReconcile` 为 `true`：`mergeChanges` 收到 `reconcile` 就改调 `rx_mutations_reconcile`，写入与推后对账的读取在同一个事务里（US-044）；`reconcile.conditional` 为真时远端在游标之后有别的客户端的改动就一行不写，交回 `conflict` 与从游标读起的那一页（US-247）。读回的页按批读的规则校验。同步插件的 `pushRepository(…, { conditional: true })` 用它。
+
+## 公开分区的共享快照
+
+访客库（`bucketExchange: 'public'`、匿名调用者）可以配 `publicSnapshot`（`SupabasePublicSnapshotSource`）：批读之前先看版本清单，本机游标不小于清单的版本就不发请求，本机还没有快照就取清单版本的共享快照，按批读的规则校验；落后于清单或清单对不上时照常批读（US-248）。清单与快照通常是同源服务上能被 CDN 缓存的两个地址，要以公开密钥经 PostgREST 读出。
+
 ## 何时使用
 
 - 需要多端数据同步（Web / 移动端 / 桌面端）

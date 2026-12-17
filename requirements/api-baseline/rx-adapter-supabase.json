@@ -50,6 +50,22 @@
         "kind": "type"
       },
       {
+        "name": "SupabasePublicSnapshot",
+        "kind": "type"
+      },
+      {
+        "name": "SupabasePublicSnapshotManifest",
+        "kind": "type"
+      },
+      {
+        "name": "SupabasePublicSnapshotRequest",
+        "kind": "type"
+      },
+      {
+        "name": "SupabasePublicSnapshotSource",
+        "kind": "type"
+      },
+      {
         "name": "SupabaseRepository",
         "kind": "both"
       },

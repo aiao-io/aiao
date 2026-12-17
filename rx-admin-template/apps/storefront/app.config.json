@@ -1,5 +1,6 @@
 {
   "brandTitle": "商店",
+  "catalogPath": "/collaboration-api/catalog",
   "configPath": "/collaboration-api/config",
   "description": "公开商品、购物车与我的订单：不用登录就能看商品，数据自动更新，离线也能看",
   "locales": {

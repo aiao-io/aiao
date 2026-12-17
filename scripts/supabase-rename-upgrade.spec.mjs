@@ -639,7 +639,9 @@ test('0.0.28 发布的参考 SQL：整批升级到新名并补齐之后新增的
     assert.deepEqual(await value(db, `SELECT public.rx_server_protocol()`), {
       protocol: 1,
       release: '0.0.30',
-      bucketExchange: 1
+      bucketExchange: 1,
+      pushBackendCheck: 1,
+      mutationsReconcile: 1
     });
   } finally {
     await db.close();

@@ -480,6 +480,19 @@ export interface PushRepositoryOptions {
    * @default true
    */
   includeRelated?: boolean;
+
+  /**
+   * 条件推送（US-247）：只在远端没有别的客户端改过这个仓库之后才写，推前拉取与推后对账都并进写入的请求
+   *
+   * @remarks
+   * 结果与先 `pullRepository()` 再 `pushRepository()` 相同，只是往返更少。远端支持条件写入（Supabase 的 `mutationsReconcile`）、
+   * 这个仓库能批读（单一分区、主干、快照已拉完）、只推它自己（`includeRelated: false`）时：写入带着本机的拉取游标，远端在游标之后
+   * 有别的客户端的改动就一行不写、交回那一段，同步插件按拉取落库、在本机按规则裁决冲突，再推一次；写成时同一个请求带回对账读取，
+   * 紧接着的 `pullRepository()` 直接用它、不再请求（US-044）。条件不满足时照旧先拉取这个仓库，再推送。
+   *
+   * @default false
+   */
+  conditional?: boolean;
 }
 
 /**

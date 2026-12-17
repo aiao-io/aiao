@@ -8,12 +8,12 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 132  |
+| ✅ Done        | 138  |
 | 🚧 In Progress | 13   |
 | 👀 In Review   | 4    |
-| 📝 Backlog     | 37   |
+| 📝 Backlog     | 36   |
 | 🚫 Blocked     | 0    |
-| **合计**       | 186  |
+| **合计**       | 191  |
 
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
@@ -175,6 +175,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-601 子路径入口纳入 API 表面基线](stories/tooling/US-601-subpath-api-surface-baseline.md)
 - ✅ [US-602 发布产物面向 AI 的可理解性](stories/tooling/US-602-ai-comprehensible-artifacts.md)
 - 🚧 [US-603 手工发布入口的提交与校验结果一致性](stories/tooling/US-603-manual-release-preflight.md)
+- ✅ [US-604 站点全文按包分片](stories/tooling/US-604-llms-api-shards.md)
 
 ### [生命周期作用域](epics/epic-008-lifecycle-scope.md)
 
@@ -258,7 +259,7 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - ⬜ [US-041 授权快照的取得时间不借用 updatedAt：刷新改写那一行之后读回的仍是取得时间，交错的刷新按开始的先后定胜负](stories/core/US-041-grant-snapshot-taken-time.md)
 - ⬜ [US-042 从此设备移除此账户数据：dropStorage 登记为受支持的移除入口，按身份移除本机的全部库](stories/core/US-042-remove-account-data-from-device.md)
 - ⬜ [US-043 按实体限定拉取的分区：购物车、个人订单只拉本人分区，公开商品只拉公开分区](stories/core/US-043-entity-scoped-bucket-pull.md)
-- ⬜ [US-044 推送之后按回执判定要不要立即对账：回执足以确认服务端结果时省掉推后那次拉取，撤权清理照样清干净](stories/core/US-044-skip-reconcile-pull-after-push.md)
+- ✅ [US-044 推送请求带回对账读取：写入与推后那次读取在同一个事务里，推后拉取不再单独请求，撤权清理照样清干净](stories/core/US-044-skip-reconcile-pull-after-push.md)
 - ✅ [US-229 Supabase 远端变更历史：每次业务写入记完整前后快照，只对能编辑的成员开放](stories/adapter/US-229-supabase-change-history.md)
 - ✅ [US-234 Supabase 租户内成员权限：管理员能改、员工只能看，dev-rx-supabase 完整演示](stories/adapter/US-234-supabase-tenant-member-permissions.md)
 - ✅ [US-237 Supabase 会话层：一个客户端负责登录、会话恢复、离线身份与按身份换库，应用不再各写一套](stories/adapter/US-237-supabase-session-layer.md)
@@ -267,6 +268,10 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - ⬜ [US-242 按库读取本机存储占用：「此设备上的数据」能列出每个库各占多少](stories/adapter/US-242-per-database-storage-usage.md)
 - ⬜ [US-243 不建库判断本机库是否存在、有无内容](stories/adapter/US-243-local-database-exists-without-creating.md)
 - ⬜ [US-244 合并 Supabase 日志同步重复的元数据往返：先在客户端去掉多余的问询，再让拉取与写入带回远端标识](stories/adapter/US-244-supabase-sync-metadata-round-trips.md)
+- ✅ [US-245 Supabase 日志同步的远端身份核对并进请求：批读与写入在请求里核对，入口与回执落库前不再单独问 rx_backend_id](stories/adapter/US-245-supabase-backend-check-in-request.md)
+- ✅ [US-246 订阅之后的待拉校验由订阅之后的整库批读结清：批读等实时订阅有了结局再发，覆盖了就不再统计](stories/adapter/US-246-subscription-check-settled-by-exchange.md)
+- ✅ [US-247 条件写入代替推前读取：远端在本机游标之后有别的客户端的改动时一行不写、交回那一段，本机裁决之后再推](stories/adapter/US-247-conditional-push-replaces-pre-pull.md)
+- ✅ [US-248 公开目录按版本共享快照：访客先看版本清单，本机已是最新就不发请求，第一次打开取能被 CDN 缓存的快照](stories/adapter/US-248-public-snapshot-by-version.md)
 
 ### [本机修改工作台：推送、拉取、撤销与历史的统一交互](epics/epic-016-local-change-workbench.md)
 

@@ -64,7 +64,8 @@ const SYNC_SYSTEM_CONTRIBUTION: AiaoRxSystemContribution = {
  * 2. {@link AiaoRx.syncState} 上的「重算待拉数」跳板 —— 远端适配器在实时订阅恢复后按
  *    `syncState.requestPullableRefresh()` 发信号，它不认识 {@link SyncManager}，接住这一跳
  *    是本插件的活（US-025 阶段 D 之前这条绑定在历史插件上，随 `refreshPullableCount` 一起
- *    搬过来）。没装插件时那个请求发进空里，正是「待拉数无人维护」的实情。
+ *    搬过来）。接到的是 {@link SyncManager.settleSubscriptionCheck}：订阅之后发出的整库批读已经
+ *    覆盖时不再统计（US-246）。没装插件时那个请求发进空里，正是「待拉数无人维护」的实情。
  * 3. {@link AiaoRx.queryCacheOutbox} 这个出站队列槽 —— QueryCache 实体的读引擎要靠它把
  *    「远端没返回」和「本地离线写过」区分开。这一条**没有**缺席形态：槽空着时核心在
  *    `connect()` 就抛 `AiaoRxMissingPluginError`，因为「当空集」等于把每条离线写都当孤儿删掉。
@@ -116,12 +117,12 @@ export class AiaoRxPluginSync extends AiaoRxPluginBase implements IAiaoRxPlugin 
 
     // 跳板约定「回调不得抛出」：这里即发即忘，没有调用方接得住错误，也没有位置重试。
     // 重算失败只说明这一次的读数没刷新，下一次实时恢复还会再请求一次，不该炸掉
-    // 适配器的订阅恢复路径。
+    // 适配器的订阅恢复路径。请求只在订阅有了结局之后发出，订阅之后的整库批读覆盖了就不再统计（US-246）。
     scope.acquire(
       () =>
         this.rx.syncState.bindPullableRefresh(
           coalesceRefresh(() =>
-            syncManager.refreshPullableCount().then(
+            syncManager.settleSubscriptionCheck().then(
               () => undefined,
               (error: unknown) => {
                 const message = error instanceof Error ? error.message : String(error);

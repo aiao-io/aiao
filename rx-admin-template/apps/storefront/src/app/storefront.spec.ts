@@ -60,10 +60,15 @@ interface IdQuery {
  * @remarks
  * 应用的保存与删除像真的库一样要过一会儿才落库（下一个宏任务），落库时记一次还没推上去的写入（`unpushed`，推送成功清零）；
  * 库关掉之后才落库的写入失败。`put` 是夹具与拉取直接放进来的行：立即可见，不算本机的写入。
+ *
+ * 活查询（`findAll`）像平台一样是共用的：新订阅先拿到它上一次的结果，库里刚有的行要等它赶上（`putUnseen` 之后不发出）；
+ * 本机库的现查（`find`）每次读库里此刻的行。
  */
 class FakeTable {
   readonly #rows = new Map<string, FakeRecord>();
   readonly #changes = new BehaviorSubject<void>(undefined);
+  /** 活查询上一次的结果 */
+  readonly #visible = new BehaviorSubject<FakeRecord[]>([]);
   /** 还没推上去的本机写入。 */
   unpushed = 0;
   /** 库关掉了：之后落库的写入失败。 */
@@ -84,7 +89,7 @@ class FakeTable {
   put(data: Fields): void {
     const record = this.record(data);
     this.#rows.set(record.id, record);
-    this.#changes.next();
+    this.#emit();
   }
 
   /** 别的标签页写进同一个库的行：库里有了，这一页的活查询还没赶上（不发出），现查才看得到。 */
@@ -96,7 +101,7 @@ class FakeTable {
   /** 平台把被拒的新增行对齐成云端的状态（云端没有这一行）：直接移除，不算本机的写入。 */
   drop(id: string): void {
     this.#rows.delete(id);
-    this.#changes.next();
+    this.#emit();
   }
 
   get(id: string): FakeRecord | undefined {
@@ -108,7 +113,12 @@ class FakeTable {
   }
 
   findAll(): Observable<FakeRecord[]> {
-    return this.#changes.pipe(map(() => this.rows()));
+    return this.#visible.asObservable();
+  }
+
+  /** 本机库的现查：库里此刻的行 */
+  async find(): Promise<FakeRecord[]> {
+    return this.rows();
   }
 
   findOne(query: IdQuery): Observable<FakeRecord | undefined> {
@@ -120,6 +130,11 @@ class FakeTable {
     if (this.closed) throw new Error('The database is closed.');
     apply();
     this.unpushed++;
+    this.#emit();
+  }
+
+  #emit(): void {
+    this.#visible.next(this.rows());
     this.#changes.next();
   }
 }
@@ -161,6 +176,7 @@ function fakeRx(table: (entity: unknown) => FakeTable) {
       getRepository: table,
       instantiate: (entity: unknown, data: Fields) => table(entity).record(data)
     },
+    getAdapter: async () => ({ getRepository: table }),
     versionManager: {
       pushableCount$: new BehaviorSubject(0),
       pushableHistories$: defer(() => of(Array.from({ length: cart().unpushed }, (_, index) => ({ index })))),
@@ -369,6 +385,11 @@ describe('启动与阶段（ADMIN-US-283）', () => {
     await settled(target);
     expect(target.account()?.id).toBe(USER);
     expect(mocks.createVisitorDatabase).toHaveBeenCalledOnce();
+    // 访客库带上公开目录的版本清单与共享快照（US-248）
+    expect(mocks.createVisitorDatabase.mock.calls[0][3]).toMatchObject({
+      manifest: expect.any(Function),
+      snapshot: expect.any(Function)
+    });
     const client = mocks.createVisitorDatabase.mock.calls[0][2] as () => Promise<unknown>;
     await client();
     expect(mocks.createVisitorSession).toHaveBeenCalledWith(CONFIG, appConfig.storagePrefix);
@@ -635,7 +656,10 @@ describe('别的设备的改动经实时通知自动出现（ADMIN-US-285 AC#3�
     await vi.waitFor(() => expect(rounds()).toBe(2));
     await settled(target);
     expect(user.syncManager.pushRepository).toHaveBeenCalledTimes(pushes + 1);
-    expect(user.syncManager.pushRepository).toHaveBeenLastCalledWith('public', 'CartItem');
+    expect(user.syncManager.pushRepository).toHaveBeenLastCalledWith('public', 'CartItem', {
+      includeRelated: false,
+      conditional: true
+    });
     expect(user.syncManager.pull).toHaveBeenLastCalledWith({ fetchAll: true });
     expect(visitor.syncManager.pullRepository).toHaveBeenCalledTimes(2);
 
@@ -652,19 +676,20 @@ describe('别的设备的改动经实时通知自动出现（ADMIN-US-285 AC#3�
 });
 
 describe('两台设备离线各改同一行，数量取后改的那一次（ADMIN-US-285 AC#4）', () => {
-  it('一轮先拉取购物车（平台按编辑时刻取舍本机还没推上去的改动），再推送购物车、提交待提交的下单，最后拉取个人分区', async () => {
+  it('一轮先条件推送购物车（平台先拉取、按编辑时刻取舍本机还没推上去的改动，US-247），再提交待提交的下单，最后拉取个人分区', async () => {
     const { store: target } = await signedInWithLamp();
     tablesOf(USER_DB).CartItem.unpushed = 1;
     const [user] = opened;
     await target.checkout([lampLine]);
     const placed = session.client.rpc.mock.calls.findIndex(([name]) => name === 'storefront_place_order');
     expect(placed).toBeGreaterThanOrEqual(0);
-    expect(user.syncManager.pullRepository).toHaveBeenLastCalledWith('public', 'CartItem', { fetchAll: true });
-    expect(user.syncManager.pushRepository).toHaveBeenLastCalledWith('public', 'CartItem');
+    expect(user.syncManager.pushRepository).toHaveBeenLastCalledWith('public', 'CartItem', {
+      includeRelated: false,
+      conditional: true
+    });
     expect(user.syncManager.pull).toHaveBeenLastCalledWith({ fetchAll: true });
     const last = (order: readonly number[]) => order.at(-1)!;
     const steps = [
-      last(user.syncManager.pullRepository.mock.invocationCallOrder),
       last(user.syncManager.pushRepository.mock.invocationCallOrder),
       session.client.rpc.mock.invocationCallOrder[placed]!,
       last(user.syncManager.pull.mock.invocationCallOrder)
@@ -672,21 +697,24 @@ describe('两台设备离线各改同一行，数量取后改的那一次（ADMI
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
   });
 
-  it('先拉取购物车失败（连不上）：这一轮不推送购物车，购物车有没推上去的改动时也不提交订单，状态为暂时连不上；下一轮照常', async () => {
+  it('推送购物车时平台先拉取就连不上：购物车有没推上去的改动，这一轮不提交订单，状态为暂时连不上；下一轮照常', async () => {
     const { store: target, tables } = await signedInWithLamp();
     const [user] = opened;
     const pushes = user.syncManager.pushRepository.mock.calls.length;
     tables.CartItem.unpushed = 1;
-    user.syncManager.pullRepository.mockResolvedValueOnce({ failures: [{ error: new Error('fetch failed') }] });
+    user.syncManager.pushRepository.mockResolvedValueOnce({
+      rejected: 0,
+      failures: [{ error: new Error('fetch failed') }]
+    });
     await target.checkout([lampLine]);
     await settled(target);
-    expect(user.syncManager.pushRepository).toHaveBeenCalledTimes(pushes);
+    expect(user.syncManager.pushRepository).toHaveBeenCalledTimes(pushes + 1);
     expect(session.client.rpc.mock.calls.filter(([name]) => name === 'storefront_place_order')).toHaveLength(0);
     expect(target.operations().map(item => item.state)).toEqual(['queued']);
     expect(target.sync().unreachable).toBe(true);
-    // 下一轮拉取成功：推送之后提交
+    // 下一轮推送成功：推送之后提交
     window.dispatchEvent(new Event('online'));
-    await vi.waitFor(() => expect(user.syncManager.pushRepository).toHaveBeenCalledTimes(pushes + 1));
+    await vi.waitFor(() => expect(user.syncManager.pushRepository).toHaveBeenCalledTimes(pushes + 2));
     await settled(target);
     expect(serverOrders).toHaveLength(1);
     expect(target.sync().unreachable).toBe(false);
@@ -701,29 +729,26 @@ describe('购物车的改动被服务端按记录拒绝：每处给一句写明�
     pending = 0;
   });
 
-  it('一轮已经开始、正在拉取购物车时加入的商品赶上了这一轮的推送、因行数上限被拒：提示写明是哪一件商品，本机回到云端的状态（AC#7）', async () => {
+  it('一轮已经开始、正在推送购物车时加入的商品赶上了这一轮的推送、因行数上限被拒：提示写明是哪一件商品，本机回到云端的状态（AC#7）', async () => {
     const { store: target, tables } = await signedInWithLamp();
     catalog.put({ id: BULB, name: '灯泡', category: '灯具', price: 5 });
     tablesOf(USER_DB).CartItem.unpushed = 1;
     const [user] = opened;
     const bulbRow = await cartRowId(CART_KEY, BULB);
-    const pulls = user.syncManager.pullRepository.mock.calls.length;
-    // 这一轮拉取购物车停在半路（网络往返），用户这时加入灯泡、写入落库
-    let release = () => undefined as void;
-    const pulling = new Promise<void>(resolve => (release = resolve));
-    user.syncManager.pullRepository.mockImplementationOnce(async () => {
-      await pulling;
-      return { failures: [] };
-    });
+    const pushes = user.syncManager.pushRepository.mock.calls.length;
+    // 这一轮推送购物车停在半路（平台先拉取的网络往返），用户这时加入灯泡、写入落库；
     // 平台：灯泡这一行赶上了这一轮的推送，被服务端按记录拒绝；新增的行在云端没有，本机移除；被拒清单随推送上报
+    let release = () => undefined as void;
+    const pushing = new Promise<void>(resolve => (release = resolve));
     user.syncManager.pushRepository.mockImplementationOnce(async () => {
+      await pushing;
       tables.CartItem.unpushed = 0;
       tables.CartItem.drop(bulbRow);
       user.syncState.reportRejections([rejection(bulbRow, 'INSERT', 'cart can hold at most 1 items')]);
       return { rejected: 1, failures: [] };
     });
     notifyRound(user);
-    await vi.waitFor(() => expect(user.syncManager.pullRepository).toHaveBeenCalledTimes(pulls + 1));
+    await vi.waitFor(() => expect(user.syncManager.pushRepository).toHaveBeenCalledTimes(pushes + 1));
     expect(await target.addToCart(BULB)).toBe('added');
     release();
     await vi.waitFor(() => expect(target.notices()).toHaveLength(1));
@@ -733,14 +758,14 @@ describe('购物车的改动被服务端按记录拒绝：每处给一句写明�
     expect(target.cartRows().map(row => row.productId)).toEqual([LAMP]);
   });
 
-  it('被拒在这一轮购物车同步的哪一步上报都给提示：拉取那一步上报、推送的结果没数到的也给，每处只给一次，下一轮不重复（AC#18）', async () => {
+  it('被拒在这一轮购物车同步的哪一步上报都给提示：推送里平台先拉取那一步上报、推送的结果没数到的也给，每处只给一次，下一轮不重复（AC#18）', async () => {
     const { store: target, lampRow } = await signedInWithLamp();
     catalog.put({ id: LAMP, name: '台灯', category: '灯具', price: 10 });
     tablesOf(USER_DB).CartItem.unpushed = 1;
     const [user] = opened;
-    user.syncManager.pullRepository.mockImplementationOnce(async () => {
+    user.syncManager.pushRepository.mockImplementationOnce(async () => {
       user.syncState.reportRejections([rejection(lampRow, 'UPDATE', 'cart writes are limited to 60 per minute')]);
-      return { failures: [] };
+      return { rejected: 0, failures: [] };
     });
     const rounds = user.syncManager.pull.mock.calls.length;
     notifyRound(user);
@@ -778,7 +803,10 @@ describe('本机的待推清单读不出来：一轮同步与退出都不一直�
     const [user] = opened;
     const reads = stuckPushable(user);
     const pulls = user.syncManager.pull.mock.calls.length;
-    user.syncManager.pullRepository.mockResolvedValueOnce({ failures: [{ error: new Error('fetch failed') }] });
+    user.syncManager.pushRepository.mockResolvedValueOnce({
+      rejected: 0,
+      failures: [{ error: new Error('fetch failed') }]
+    });
     const checkout = target.checkout([lampLine]);
     await vi.waitFor(() => expect(reads.count).toBe(1));
     await vi.advanceTimersByTimeAsync(UNPUSHED_READ_TIMEOUT_MS);
@@ -964,21 +992,26 @@ describe('只改了购物车时这一轮只同步购物车（ADMIN-US-288）', (
     return reads;
   }
 
-  it('加入一件商品、去抖到点：先拉购物车、再推送、再拉购物车对账；不拉公开商品与个人分区、不提交订单，内容时间不变（AC#1）', async () => {
+  it('加入一件商品、去抖到点：条件推送购物车（先拉后推由平台保证，US-247）、再拉购物车对账；不拉公开商品与个人分区、不提交订单，内容时间不变（AC#1）', async () => {
     const { store: target } = await signedInWithLamp();
     const [user] = opened;
     const syncedAt = target.catalogSyncedAt();
     const before = calls(user);
     expect(await target.addToCart(BULB)).toBe('added');
-    await vi.waitFor(() => expect(calls(user).cartPulls).toBe(before.cartPulls + 2), debounced);
+    await vi.waitFor(() => expect(calls(user).cartPulls).toBe(before.cartPulls + 1), debounced);
     await settled(target);
-    expect(calls(user)).toEqual({ ...before, cartPulls: before.cartPulls + 2, pushes: before.pushes + 1 });
-    const cart = ['public', 'CartItem', { fetchAll: true }];
-    expect(user.syncManager.pullRepository.mock.calls.slice(before.cartPulls)).toEqual([cart, cart]);
-    const [pullFirst, pullAfter] = user.syncManager.pullRepository.mock.invocationCallOrder.slice(before.cartPulls);
+    expect(calls(user)).toEqual({ ...before, cartPulls: before.cartPulls + 1, pushes: before.pushes + 1 });
+    expect(user.syncManager.pushRepository.mock.calls.at(-1)).toEqual([
+      'public',
+      'CartItem',
+      { includeRelated: false, conditional: true }
+    ]);
+    expect(user.syncManager.pullRepository.mock.calls.slice(before.cartPulls)).toEqual([
+      ['public', 'CartItem', { fetchAll: true }]
+    ]);
     const push = user.syncManager.pushRepository.mock.invocationCallOrder.at(-1)!;
-    expect(pullFirst).toBeLessThan(push);
-    expect(push).toBeLessThan(pullAfter!);
+    const pullAfter = user.syncManager.pullRepository.mock.invocationCallOrder.at(-1)!;
+    expect(push).toBeLessThan(pullAfter);
     expect(target.catalogSyncedAt()).toBe(syncedAt);
     expect(target.sync()).toMatchObject({ running: false, offline: false, unreachable: false });
   });

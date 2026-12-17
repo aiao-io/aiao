@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { generateLlms, KNOWLEDGE_PATH, renderLlms } from './generate-llms.mjs';
+import { generateLlms, KNOWLEDGE_PATH, LLMS_LIMITS, renderLlms } from './generate-llms.mjs';
 
 const knowledge = {
   version: 'v1.2.3',
@@ -88,6 +88,19 @@ const docs = [
   { relativePath: 'getting-started/install.md', source: '---\ntitle: 安装\n---\n\n# 安装\n\n```ts\nconst x = 1;\n```' }
 ];
 
+/** 手册、`api/` 根下的落地页与 TypeDoc 的 `_media`，加上两个包的 API 页。 */
+const docsWithApi = [
+  ...docs,
+  { relativePath: 'api/README.md', source: '# API 文档\n\n| 包 | 说明 |' },
+  { relativePath: 'api/_media/headless.md', source: '# 无头组件' },
+  { relativePath: 'api/rx/README.md', source: '# rx\n\n核心包 API' },
+  {
+    relativePath: 'api/rx/classes/AiaoRx.md',
+    source: '---\ntitle: AiaoRx\n---\n\n# 类：AiaoRx\n\n```ts\nnew AiaoRx(options);\n```'
+  },
+  { relativePath: 'api/rx-adapter-pglite/README.md', source: '# rx-adapter-pglite\n\nPGlite 后端' }
+];
+
 const render = (overrides = {}) => renderLlms({ siteUrl: 'https://docs.example.test/', knowledge, docs, ...overrides });
 
 test('links use the configured site and keep only the homepage path; unpublished packages get no install command', () => {
@@ -96,7 +109,7 @@ test('links use the configured site and keep only the homepage path; unpublished
   assert.match(rendered.index, /https:\/\/docs\.example\.test\/docs\/adapters\/pglite/);
   assert.match(rendered.index, /https:\/\/docs\.example\.test\/docs\/frameworks\/react\//);
   assert.match(rendered.index, /https:\/\/docs\.example\.test\/docs\/adapters\/desktop/);
-  assert.match(rendered.index, /完整文档：https:\/\/docs\.example\.test\/llms-full\.txt/);
+  assert.match(rendered.index, /手册全文：https:\/\/docs\.example\.test\/llms-full\.txt/);
   assert.doesNotMatch(rendered.index, /rxdb\.netlify\.app/);
   assert.match(rendered.index, /@aiao\/rx-model.*未发布/);
   assert.doesNotMatch(rendered.index, /pnpm add @aiao\/rx-model/);
@@ -128,8 +141,51 @@ test('unknown roles fail instead of falling back', () => {
 });
 
 test('UTF-8 byte limits fail instead of truncating Chinese or code blocks', () => {
-  assert.throws(() => render({ limits: { indexBytes: 10, fullBytes: 100000 } }), /llms\.txt 超出 UTF-8 上限/);
-  assert.throws(() => render({ limits: { indexBytes: 100000, fullBytes: 10 } }), /llms-full\.txt 超出 UTF-8 上限/);
+  assert.throws(() => render({ limits: { ...LLMS_LIMITS, indexBytes: 10 } }), /llms\.txt 超出 UTF-8 上限/);
+  assert.throws(() => render({ limits: { ...LLMS_LIMITS, fullBytes: 10 } }), /llms-full\.txt 超出 UTF-8 上限/);
+  assert.throws(
+    () => render({ docs: docsWithApi, limits: { ...LLMS_LIMITS, shardBytes: 10 } }),
+    /llms-api\/rx\.txt 超出 UTF-8 上限：\d+ > 10/
+  );
+});
+
+test('API pages move into one shard per package; manuals, the API landing page and media stay in llms-full.txt', () => {
+  const rendered = render({ docs: docsWithApi });
+  assert.deepEqual(
+    rendered.shards.map(shard => shard.path),
+    ['llms-api/rx.txt', 'llms-api/rx-adapter-pglite.txt']
+  );
+  assert.match(rendered.full, /## getting-started\/install\.md/);
+  assert.match(rendered.full, /## api\/README\.md/);
+  assert.match(rendered.full, /## api\/_media\/headless\.md/);
+  assert.doesNotMatch(rendered.full, /类：AiaoRx|核心包 API|PGlite 后端/);
+  const [rx, pglite] = rendered.shards;
+  assert.match(rx.text, /^# AiaoRX API 全文：rx\n/);
+  assert.match(rx.text, /发布版本：`v1\.2\.3`/);
+  assert.match(rx.text, /事实摘要：`digest`/);
+  assert.match(rx.text, /## api\/rx\/classes\/AiaoRx\.md\n\n# 类：AiaoRx\n\n```ts\nnew AiaoRx\(options\);\n```/);
+  assert.doesNotMatch(rx.text, /title: AiaoRx|PGlite 后端/);
+  assert.equal(rx.bytes, Buffer.byteLength(rx.text, 'utf8'));
+  assert.match(pglite.text, /## api\/rx-adapter-pglite\/README\.md\n\n# rx-adapter-pglite\n\nPGlite 后端/);
+  const outputs = [rendered.full, ...rendered.shards.map(shard => shard.text)];
+  for (const doc of docsWithApi) {
+    const heading = `## ${doc.relativePath}\n`;
+    const copies = outputs.reduce((count, text) => count + text.split(heading).length - 1, 0);
+    assert.equal(copies, 1, `${doc.relativePath} 应恰好出现一次`);
+  }
+});
+
+test('the index lists every shard under the configured site and baseUrl', () => {
+  const rendered = render({ docs: docsWithApi, siteUrl: 'https://docs.example.test/rx/' });
+  assert.match(rendered.index, /## API 全文分片/);
+  assert.match(rendered.index, /- `rx`：https:\/\/docs\.example\.test\/rx\/llms-api\/rx\.txt\n/);
+  assert.match(
+    rendered.index,
+    /- `rx-adapter-pglite`：https:\/\/docs\.example\.test\/rx\/llms-api\/rx-adapter-pglite\.txt\n/
+  );
+  assert.match(rendered.full, /https:\/\/docs\.example\.test\/rx\/llms-api\/rx\.txt/);
+  assert.match(rendered.shards[0].text, /索引见 https:\/\/docs\.example\.test\/rx\/llms\.txt/);
+  assert.doesNotMatch(render().index, /API 全文分片/);
 });
 
 test('generation reads the committed knowledge only, without git', async () => {
@@ -138,12 +194,20 @@ test('generation reads the committed knowledge only, without git', async () => {
     const file = join(root, KNOWLEDGE_PATH);
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, JSON.stringify(knowledge));
-    await mkdir(join(root, 'website/docs/getting-started'), { recursive: true });
-    await writeFile(join(root, 'website/docs/getting-started/install.md'), docs[0].source);
+    for (const doc of docsWithApi) {
+      const target = join(root, 'website/docs', doc.relativePath);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, doc.source);
+    }
     const outDir = join(root, 'out');
     generateLlms({ root, outDir, siteUrl: 'https://docs.example.test/' });
     assert.match(await readFile(join(outDir, 'llms.txt'), 'utf8'), /发布版本：`v1\.2\.3`/);
     assert.match(await readFile(join(outDir, 'llms-full.txt'), 'utf8'), /## getting-started\/install\.md/);
+    assert.match(await readFile(join(outDir, 'llms-api/rx.txt'), 'utf8'), /## api\/rx\/classes\/AiaoRx\.md/);
+    assert.match(
+      await readFile(join(outDir, 'llms-api/rx-adapter-pglite.txt'), 'utf8'),
+      /## api\/rx-adapter-pglite\/README\.md/
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }

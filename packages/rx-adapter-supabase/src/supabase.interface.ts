@@ -147,6 +147,61 @@ export interface SupabaseRlsCheckOptions {
 }
 
 /**
+ * 公开分区的目录版本清单（US-248）：生成时远端的身份，与每个实体在公开分区的日志水位
+ */
+export interface SupabasePublicSnapshotManifest {
+  /** 生成清单时远端的身份（`rx_backend_id()`） */
+  readonly backendId: string;
+  /** 每个实体（`namespace:entity`）在公开分区的日志水位：快照读到这一刻为止 */
+  readonly versions: Readonly<Record<string, number>>;
+}
+
+/**
+ * 按版本共享的公开分区快照（US-248）：一个实体在某个水位的首页
+ */
+export interface SupabasePublicSnapshot {
+  /** 生成快照时远端的身份 */
+  readonly backendId: string;
+  /** 快照读到的水位；可以比请求的新（清单之后又发布过） */
+  readonly version: number;
+  /** 批读的 `snapshot` 页（`kind`、`point`、`rows`、`hasMore`），适配器按批读的规则校验 */
+  readonly page: unknown;
+}
+
+/**
+ * 取一份共享快照的请求（US-248）
+ */
+export interface SupabasePublicSnapshotRequest {
+  /** 实体的命名空间 */
+  readonly namespace: string;
+  /** 实体名 */
+  readonly entity: string;
+  /** 清单里的版本（日志水位） */
+  readonly version: number;
+  /** 清单里、也是本机绑定的远端身份：放进缓存键，远端重建之后同一个版本号不会取到旧远端的快照 */
+  readonly backendId: string;
+  /** 这一次批读每页多少行：快照首页按它读，适配器按它校验 */
+  readonly limit: number;
+}
+
+/**
+ * 公开分区的共享快照与版本清单（US-248），由应用提供
+ *
+ * @remarks
+ * 通常是同源服务上的两个地址：清单短时间缓存（陈旧多久由部署决定），快照按远端身份、版本与每页行数缓存，CDN 与浏览器共享。
+ * 只在 `bucketExchange: 'public'` 且调用者是匿名（访客）时使用：快照是匿名调用者看到的那一份，登录的调用者照常按自己的身份批读。
+ * 批读公开分区时先看清单，本机已读到清单的水位就不发请求，本机还没有快照就取清单版本的快照；
+ * 本机落后于清单、清单没有这个实体或清单的远端身份不是本机绑定的那一个时照常批读。清单与快照取不到、形状不对
+ * （版本不是非负整数、快照的远端身份不符、页不合批读的规则）时照样报错。
+ */
+export interface SupabasePublicSnapshotSource {
+  /** 当前的版本清单 */
+  manifest(): Promise<SupabasePublicSnapshotManifest>;
+  /** 一个实体在清单版本的快照首页 */
+  snapshot(request: SupabasePublicSnapshotRequest): Promise<SupabasePublicSnapshot>;
+}
+
+/**
  * Supabase Adapter 配置选项
  *
  * 支持两种初始化方式：
@@ -156,6 +211,9 @@ export interface SupabaseRlsCheckOptions {
 export interface SupabaseAdapterOptions extends IAiaoRxAdapterOptions {
   /** 整库的可拉取实体均登记在同一类单分区时，启用主干批读。个人区的读取权限须与 rx_caller_scopes 一致。 */
   bucketExchange?: 'public' | 'user';
+
+  /** 公开分区的共享快照与版本清单（US-248）：只在 `bucketExchange: 'public'` 且调用者匿名时使用，见 {@link SupabasePublicSnapshotSource} */
+  publicSnapshot?: SupabasePublicSnapshotSource;
 
   /** Supabase 项目 URL（与 supabaseKey 配合使用） */
   supabaseUrl?: string;

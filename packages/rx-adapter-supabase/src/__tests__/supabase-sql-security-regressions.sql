@@ -508,6 +508,41 @@ CREATE TRIGGER count_idempotency_effect
 AFTER INSERT OR UPDATE ON rx_sql_regression.idempotency_probe
 FOR EACH ROW EXECUTE FUNCTION rx_sql_regression.count_idempotency_effect();
 
+-- push-backend-check 夹具（US-245）：以属主身份数一行在业务表、日志与变更历史里留下的痕迹；
+-- 客户端对 rx_change_history 没有任何权限，日志也只读得到一部分
+CREATE FUNCTION rx_sql_regression.push_traces(p_entity_id text)
+RETURNS jsonb
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT pg_catalog.jsonb_build_object(
+    'rows', (SELECT pg_catalog.count(*) FROM rx_sql_regression.idempotency_probe WHERE id = p_entity_id),
+    'changes', (SELECT pg_catalog.count(*) FROM public.rx_change WHERE "entityId" = p_entity_id),
+    'history', (SELECT pg_catalog.count(*) FROM public.rx_change_history WHERE "entityId" = p_entity_id)
+  )
+$$;
+
+-- 以属主身份读日志序列的当前值：序列不随回滚倒退，被拒的写入只要碰过日志，这个值就变了
+CREATE FUNCTION rx_sql_regression.change_sequence_value()
+RETURNS bigint
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT pg_catalog.pg_sequence_last_value('public.rx_change_id_seq'::regclass)
+$$;
+
+-- 以属主身份把远端身份换掉（不清日志），模拟写入之前远端被重建；调用方在子事务里用完即回滚
+CREATE FUNCTION rx_sql_regression.rotate_backend_id()
+RETURNS uuid
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  UPDATE public.rx_backend SET id = pg_catalog.gen_random_uuid() WHERE singleton RETURNING id
+$$;
+
 -- receipts-unclassified 夹具：唯一约束冲突触发不可归类的 23505，整批失败
 CREATE TABLE rx_sql_regression.unique_conflict_ids (
   id text PRIMARY KEY,
@@ -1296,7 +1331,7 @@ DECLARE
     pg_catalog.to_regprocedure('public.rx_batch_upsert(text,text,jsonb)'),
     pg_catalog.to_regprocedure('public.rx_batch_update(text,text,jsonb)'),
     pg_catalog.to_regprocedure('public.rx_batch_delete(text,text,text[])'),
-    pg_catalog.to_regprocedure('public.rx_mutations(jsonb,jsonb,jsonb,boolean,jsonb,boolean,jsonb)')
+    pg_catalog.to_regprocedure('public.rx_mutations(jsonb,jsonb,jsonb,boolean,jsonb,boolean,jsonb,uuid)')
   ];
   no_dml_blocked boolean := false;
   rls_blocked boolean := false;
@@ -1307,16 +1342,17 @@ BEGIN
     pg_catalog.format('every write RPC signature must resolve: %s', write_rpcs)
   );
 
-  -- US-218 阶段 B 删掉旧 5 参签名，US-038 删掉 6 参签名：只剩 7 参签名，且非 SECURITY DEFINER
+  -- US-218 阶段 B 删掉旧 5 参签名，US-038 删掉 6 参签名，US-245 删掉 7 参签名：只剩 8 参签名，且非 SECURITY DEFINER
   old_signature_gone := pg_catalog.to_regprocedure('public.rx_mutations(jsonb,jsonb,jsonb,boolean,jsonb)') IS NULL
-    AND pg_catalog.to_regprocedure('public.rx_mutations(jsonb,jsonb,jsonb,boolean,jsonb,boolean)') IS NULL;
-  SELECT pg_catalog.to_regprocedure('public.rx_mutations(jsonb,jsonb,jsonb,boolean,jsonb,boolean,jsonb)') IS NOT NULL
+    AND pg_catalog.to_regprocedure('public.rx_mutations(jsonb,jsonb,jsonb,boolean,jsonb,boolean)') IS NULL
+    AND pg_catalog.to_regprocedure('public.rx_mutations(jsonb,jsonb,jsonb,boolean,jsonb,boolean,jsonb)') IS NULL;
+  SELECT pg_catalog.to_regprocedure('public.rx_mutations(jsonb,jsonb,jsonb,boolean,jsonb,boolean,jsonb,uuid)') IS NOT NULL
     AND NOT p.prosecdef
   INTO new_signature_invoker
   FROM pg_catalog.pg_proc AS p
-  WHERE p.oid = pg_catalog.to_regprocedure('public.rx_mutations(jsonb,jsonb,jsonb,boolean,jsonb,boolean,jsonb)');
-  PERFORM rx_sql_regression.assert_true(old_signature_gone, 'the old 5-arg and 6-arg rx_mutations signatures must be dropped');
-  PERFORM rx_sql_regression.assert_true(new_signature_invoker, 'the 7-arg rx_mutations signature must exist and run as SECURITY INVOKER');
+  WHERE p.oid = pg_catalog.to_regprocedure('public.rx_mutations(jsonb,jsonb,jsonb,boolean,jsonb,boolean,jsonb,uuid)');
+  PERFORM rx_sql_regression.assert_true(old_signature_gone, 'the old 5-arg, 6-arg and 7-arg rx_mutations signatures must be dropped');
+  PERFORM rx_sql_regression.assert_true(new_signature_invoker, 'the 8-arg rx_mutations signature must exist and run as SECURITY INVOKER');
 
   SELECT pg_catalog.count(*)::integer
   INTO unsafe_write_rpcs
@@ -2987,6 +3023,122 @@ BEGIN
 END;
 $$;
 
+-- US-245：写入带上预期的远端身份，在写完日志之后比对。对不上抛 RX005、整个事务回滚，DETAIL 是远端当前身份；
+-- 对上了回执带 backend_id；不带预期身份的调用与从前逐字相同（旧客户端连新服务端）
+CREATE FUNCTION rx_sql_regression.test_push_backend_check()
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  backend uuid := public.rx_backend_id();
+  rotated uuid;
+  result jsonb;
+  failed_state text;
+  failed_detail text;
+  sequence_before bigint;
+  upserts jsonb := '[{"schema":"rx_sql_regression","table":"idempotency_probe","data":[{"id":"push-backend-check-1","value":"v1"}]}]';
+  changes jsonb := '[{
+    "namespace":"rx_sql_regression","entity":"IdempotencyProbe","schema":"rx_sql_regression","table":"idempotency_probe",
+    "entityId":"push-backend-check-1","type":"INSERT","patch":{"id":"push-backend-check-1","value":"v1"},
+    "branchId":"main","clientId":"sql-push-backend-check-client","localId":850001
+  }]';
+  rotated_upserts jsonb := '[{"schema":"rx_sql_regression","table":"idempotency_probe","data":[{"id":"push-backend-check-2","value":"v2"}]}]';
+  rotated_changes jsonb := '[{
+    "namespace":"rx_sql_regression","entity":"IdempotencyProbe","schema":"rx_sql_regression","table":"idempotency_probe",
+    "entityId":"push-backend-check-2","type":"INSERT","patch":{"id":"push-backend-check-2","value":"v2"},
+    "branchId":"main","clientId":"sql-push-backend-check-client","localId":850002
+  }]';
+BEGIN
+  PERFORM rx_sql_regression.assert_true(
+    (public.rx_server_protocol()->>'pushBackendCheck')::integer = 1,
+    pg_catalog.format('push-backend-check: rx_server_protocol() must declare pushBackendCheck: %s', public.rx_server_protocol())
+  );
+  PERFORM rx_sql_regression.clear_change_log(ARRAY['sql-push-backend-check-client']);
+  DELETE FROM rx_sql_regression.idempotency_probe WHERE id IN ('push-backend-check-1', 'push-backend-check-2');
+
+  -- 1. 预期身份不是这个远端：入口就拒绝（RX005，DETAIL 是远端当前身份），没碰过日志，序列不动
+  sequence_before := rx_sql_regression.change_sequence_value();
+  BEGIN
+    result := public.rx_mutations(
+      p_upserts => upserts, p_changes => changes, p_skip_sync => true, p_receipts => true,
+      p_backend_id => pg_catalog.gen_random_uuid()
+    );
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS failed_state = RETURNED_SQLSTATE, failed_detail = PG_EXCEPTION_DETAIL;
+  END;
+  PERFORM rx_sql_regression.assert_true(
+    failed_state = 'RX005' AND failed_detail = backend::text,
+    pg_catalog.format('push-backend-check: a foreign backend id must raise RX005 with the current id: %s %s', failed_state, failed_detail)
+  );
+  PERFORM rx_sql_regression.assert_true(
+    rx_sql_regression.push_traces('push-backend-check-1') = '{"rows":0,"changes":0,"history":0}'::jsonb,
+    pg_catalog.format('push-backend-check: a refused write must leave nothing: %s', rx_sql_regression.push_traces('push-backend-check-1'))
+  );
+  PERFORM rx_sql_regression.assert_true(
+    rx_sql_regression.change_sequence_value() IS NOT DISTINCT FROM sequence_before,
+    'push-backend-check: a foreign backend id must be refused before the log is appended'
+  );
+
+  -- 2. 预期身份就是这个远端：照常写入，回执带上事务里读到的身份
+  result := public.rx_mutations(
+    p_upserts => upserts, p_changes => changes, p_skip_sync => true, p_receipts => true, p_backend_id => backend
+  );
+  PERFORM rx_sql_regression.assert_true(
+    result->>'backend_id' = backend::text AND (result->'entity_results'->0)->>'status' = 'applied',
+    pg_catalog.format('push-backend-check: a matching backend id must apply and echo the id: %s', result)
+  );
+  PERFORM rx_sql_regression.assert_true(
+    rx_sql_regression.push_traces('push-backend-check-1') = '{"rows":1,"changes":1,"history":1}'::jsonb,
+    pg_catalog.format('push-backend-check: the accepted write must be logged once: %s', rx_sql_regression.push_traces('push-backend-check-1'))
+  );
+
+  -- 3. 不带预期身份（旧客户端）：响应形状不变；同一 (clientId, localId) 照旧幂等
+  result := public.rx_mutations(p_upserts => upserts, p_changes => changes, p_skip_sync => true, p_receipts => true);
+  PERFORM rx_sql_regression.assert_true(
+    NOT (result ? 'backend_id') AND (result->'entity_results'->0)->>'status' = 'applied',
+    pg_catalog.format('push-backend-check: a call without p_backend_id must keep the legacy response: %s', result)
+  );
+
+  -- 4. 写入之前远端换了身份：以旧身份写入被拒，DETAIL 是新身份；幂等重放同样被拒
+  failed_state := NULL;
+  failed_detail := NULL;
+  BEGIN
+    rotated := rx_sql_regression.rotate_backend_id();
+    result := public.rx_mutations(
+      p_upserts => rotated_upserts, p_changes => rotated_changes, p_skip_sync => true, p_receipts => true,
+      p_backend_id => backend
+    );
+    RAISE EXCEPTION USING ERRCODE = 'RXT02', MESSAGE = 'push-backend-check: the write must not pass after a rotation';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS failed_state = RETURNED_SQLSTATE, failed_detail = PG_EXCEPTION_DETAIL;
+  END;
+  PERFORM rx_sql_regression.assert_true(
+    failed_state = 'RX005' AND failed_detail = rotated::text,
+    pg_catalog.format('push-backend-check: a rotated backend must raise RX005 with the new id: %s %s', failed_state, failed_detail)
+  );
+  PERFORM rx_sql_regression.assert_true(
+    public.rx_backend_id() = backend
+      AND rx_sql_regression.push_traces('push-backend-check-2') = '{"rows":0,"changes":0,"history":0}'::jsonb,
+    'push-backend-check: the refused write and the rotation must both roll back'
+  );
+  failed_state := NULL;
+  BEGIN
+    rotated := rx_sql_regression.rotate_backend_id();
+    result := public.rx_mutations(
+      p_upserts => upserts, p_changes => changes, p_skip_sync => true, p_receipts => true, p_backend_id => backend
+    );
+    RAISE EXCEPTION USING ERRCODE = 'RXT02', MESSAGE = 'push-backend-check: the replay must not pass after a rotation';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS failed_state = RETURNED_SQLSTATE;
+  END;
+  PERFORM rx_sql_regression.assert_true(
+    failed_state = 'RX005',
+    pg_catalog.format('push-backend-check: an idempotent replay must be checked as well: %s', failed_state)
+  );
+END;
+$$;
+
 -- T036 (AC#15)：同一批调两次幂等；首次被拒的实体在放开策略后重试变为 applied
 CREATE FUNCTION rx_sql_regression.test_receipts_idempotent()
 RETURNS void
@@ -4014,6 +4166,19 @@ BEGIN
   EXCEPTION
     WHEN insufficient_privilege THEN denied := denied || 'rx_mutations branch'::text;
   END;
+  -- 写入带回读取与条件写入（US-247）：同样只给已登录身份
+  BEGIN
+    PERFORM public.rx_mutations_reconcile(
+      p_backend_id => public.rx_backend_id(),
+      p_requests => '[]'::jsonb,
+      p_limit => 1,
+      p_conditional => true,
+      p_upserts => '[{"schema":"rx_sql_regression","table":"push_open_ids","data":[{"id":"anon-protocol-reconcile","value":"pushed"}]}]'::jsonb,
+      p_changes => pg_catalog.jsonb_build_array(rx_sql_regression.push_log('anon-protocol-reconcile', 'INSERT', 890003))
+    );
+  EXCEPTION
+    WHEN insufficient_privilege THEN denied := denied || 'rx_mutations_reconcile'::text;
+  END;
   BEGIN
     PERFORM public.rx_existing_ids('push_open_ids', 'rx_sql_regression', ARRAY['open-1']);
   EXCEPTION
@@ -4028,7 +4193,7 @@ BEGIN
   PERFORM rx_sql_regression.assert_true(
     denied = ARRAY[
       'select rx_branch', 'rx_pull_changes', 'rx_mutations main',
-      'rx_mutations branch', 'rx_existing_ids', 'rx_enable_sync_for_branch'
+      'rx_mutations branch', 'rx_mutations_reconcile', 'rx_existing_ids', 'rx_enable_sync_for_branch'
     ],
     pg_catalog.format('anon-sync-protocol: every sync protocol entry must be denied to anon, denied: %s', denied)
   );
@@ -4083,10 +4248,12 @@ AS $$
 BEGIN
   PERFORM rx_sql_regression.assert_true(
     NOT EXISTS (
-      SELECT 1 FROM rx_sql_regression.push_open_ids WHERE id IN ('anon-protocol-main', 'anon-protocol-branch')
+      SELECT 1 FROM rx_sql_regression.push_open_ids
+      WHERE id IN ('anon-protocol-main', 'anon-protocol-branch', 'anon-protocol-reconcile')
     )
       AND NOT EXISTS (
-        SELECT 1 FROM public.rx_change WHERE "entityId" IN ('anon-protocol-main', 'anon-protocol-branch')
+        SELECT 1 FROM public.rx_change
+        WHERE "entityId" IN ('anon-protocol-main', 'anon-protocol-branch', 'anon-protocol-reconcile')
       )
       AND NOT EXISTS (SELECT 1 FROM public.rx_branch WHERE id = 'sql-anon-branch')
       AND NOT EXISTS (SELECT 1 FROM public.rx_branch_owner WHERE "branchId" = 'sql-anon-branch'),
@@ -5277,8 +5444,8 @@ BEGIN
     'production-grants-idempotent: table privileges must match the production model'
   );
   PERFORM rx_sql_regression.assert_true(
-    NOT pg_catalog.has_function_privilege('anon', 'public.rx_mutations(jsonb, jsonb, jsonb, boolean, jsonb, boolean, jsonb)', 'EXECUTE')
-      AND pg_catalog.has_function_privilege('authenticated', 'public.rx_mutations(jsonb, jsonb, jsonb, boolean, jsonb, boolean, jsonb)', 'EXECUTE')
+    NOT pg_catalog.has_function_privilege('anon', 'public.rx_mutations(jsonb, jsonb, jsonb, boolean, jsonb, boolean, jsonb, uuid)', 'EXECUTE')
+      AND pg_catalog.has_function_privilege('authenticated', 'public.rx_mutations(jsonb, jsonb, jsonb, boolean, jsonb, boolean, jsonb, uuid)', 'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('anon', 'public.rx_assert_push_integrity(jsonb, jsonb, jsonb, boolean, jsonb)', 'EXECUTE')
       AND NOT pg_catalog.has_function_privilege('authenticated', 'public.rx_claim_branch(text)', 'EXECUTE')
       AND pg_catalog.has_function_privilege('anon', 'public.rx_server_version()', 'EXECUTE')
@@ -6264,6 +6431,8 @@ SELECT rx_sql_regression.test_receipts_unclassified()
 WHERE :'test_case' IN ('all', 'receipts-unclassified');
 SELECT rx_sql_regression.test_receipts_idempotent()
 WHERE :'test_case' IN ('all', 'receipts-idempotent');
+SELECT rx_sql_regression.test_push_backend_check()
+WHERE :'test_case' IN ('all', 'push-backend-check');
 SELECT rx_sql_regression.test_receipts_legacy()
 WHERE :'test_case' IN ('all', 'receipts-legacy');
 SELECT rx_sql_regression.test_receipts_many_groups()

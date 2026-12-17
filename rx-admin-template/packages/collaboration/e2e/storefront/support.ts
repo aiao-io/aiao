@@ -56,6 +56,22 @@ async function fixtureGet(request: APIRequestContext, path: string, query: Recor
 }
 
 /**
+ * 把一个账号的邮箱改成未验证或已验证（夹具 `/__email-confirmed`，只改本轮建的账号）：会话仍然有效，个人分区的读取授权随之收回或恢复
+ * （授权函数只给邮箱已验证的账号读写个人分区）。
+ *
+ * @param request - 请求上下文
+ * @param account - 账号
+ * @param confirmed - 改成已验证
+ */
+export async function setEmailConfirmed(
+  request: APIRequestContext,
+  account: Account,
+  confirmed: boolean
+): Promise<void> {
+  await fixtureGet(request, '/__email-confirmed', { userId: account.id, confirmed: confirmed ? '1' : '0' });
+}
+
+/**
  * 在部署的工作台主干上放一件商品（缺省公开）。
  *
  * @param request - 请求上下文
@@ -461,15 +477,20 @@ export async function autoSyncEvery(page: Page, seconds: number): Promise<void> 
 }
 
 /**
- * 让服务端对这一页不可达（Supabase 的全部请求失败）。
+ * 让服务端对这一页不可达：Supabase 的全部请求失败，协作服务上公开目录的版本清单与共享快照（US-248）也失败。
+ *
+ * @remarks
+ * 访客库同步过之后先看版本清单，清单说本机已是最新就不碰 Supabase；只挡 Supabase 时访客那一轮照样成功，模拟不出服务端不可达。
  *
  * @returns 恢复
  */
 export async function blockServer(page: Page, shop: Shop): Promise<() => Promise<void>> {
-  const pattern = `${shop.fixture.supabaseUrl}/**`;
+  const patterns = [`${shop.fixture.supabaseUrl}/**`, '**/collaboration-api/catalog/**'];
   const handler = (route: Parameters<Parameters<Page['route']>[1]>[0]) => route.abort('connectionrefused');
-  await page.route(pattern, handler);
-  return () => page.unroute(pattern, handler);
+  for (const pattern of patterns) await page.route(pattern, handler);
+  return async () => {
+    for (const pattern of patterns) await page.unroute(pattern, handler);
+  };
 }
 
 /**

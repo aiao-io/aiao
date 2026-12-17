@@ -9,7 +9,15 @@
  * 本包要守的是**传过去的是不是原件**：选项与结果原样交出，两边的口径才不会漂。
  */
 
-import { AiaoRx, AiaoRxBranch, AiaoRxChange, AiaoRxError, AiaoRxPartialSyncError, WorktreeTableSet } from '@aiao/rx';
+import {
+  AiaoRx,
+  AiaoRxBranch,
+  AiaoRxChange,
+  AiaoRxError,
+  AiaoRxPartialSyncError,
+  type PullResult,
+  WorktreeTableSet
+} from '@aiao/rx';
 import { NEVER, of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SyncManager } from '../SyncManager.js';
@@ -41,6 +49,7 @@ const doubles = vi.hoisted(() => ({
   remoteBackend: {
     bindScopedIdentity: vi.fn<(manager: unknown) => Promise<void>>(),
     bind: vi.fn<(manager: unknown) => Promise<string>>(),
+    bound: vi.fn<(manager: unknown) => Promise<string | undefined>>(),
     rebind: vi.fn<(manager: unknown) => Promise<unknown>>()
   }
 }));
@@ -63,9 +72,11 @@ vi.mock('../push-repository.js', () => ({ pushRepository: doubles.delegates.push
 vi.mock('../push.js', () => ({ push: doubles.delegates.push }));
 vi.mock('../sync-branches.js', () => ({ syncBranches: doubles.delegates.syncBranches }));
 vi.mock('../sync-repository.js', () => ({ syncRepository: doubles.delegates.syncRepository }));
-vi.mock('../remote-backend.js', () => ({
+vi.mock('../remote-backend.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../remote-backend.js')>()),
   bindScopedIdentity: doubles.remoteBackend.bindScopedIdentity,
   bindRemoteBackend: doubles.remoteBackend.bind,
+  boundRemoteBackend: doubles.remoteBackend.bound,
   rebindRemoteBackend: doubles.remoteBackend.rebind
 }));
 
@@ -936,6 +947,326 @@ describe('同步入口一次只跑一个（评审 #5）', () => {
   });
 });
 
+// US-246：实时订阅这一批有了结局之后，断线或订阅之前攒下的变更要补数一遍（待拉统计，Supabase 上 4 次请求）。
+// 订阅之后才发出的整库批读完整结束时，它读到的已覆盖那些变更，之后的由通知计数，不必再统计
+// US-247：条件推送。远端没写成时先把那一段拉下来（用写入请求带回的暂存，不再请求）、在本机裁决，再推；
+// 此刻做不了条件写入时照原来的先拉后推
+describe('条件推送（US-247）', () => {
+  const repoResult = (pushed: number, conflict?: 'remote' | 'ineligible') => ({
+    repository: { namespace: 'public', entity: 'CartItem' },
+    success: true,
+    pushed,
+    rejected: 0,
+    failed: 0,
+    compacted: 0,
+    originalCount: pushed,
+    failures: [],
+    ...(conflict ? { conflict } : {})
+  });
+  const pulled = (historyInvalidated = false, failures: Array<{ error: Error }> = []) => ({
+    ...createPullResult(historyInvalidated ? 1 : 0),
+    historyInvalidated,
+    failures,
+    repository: { namespace: 'public', entity: 'CartItem' }
+  });
+  const order = () =>
+    [
+      ...doubles.delegates.pushRepository.mock.calls.map((call, index) => ({
+        at: doubles.delegates.pushRepository.mock.invocationCallOrder[index],
+        what: `push:${(call[3] as { conditional?: boolean }).conditional ? 'conditional' : 'plain'}`
+      })),
+      ...doubles.delegates.pullRepository.mock.calls.map((_, index) => ({
+        at: doubles.delegates.pullRepository.mock.invocationCallOrder[index],
+        what: 'pull'
+      }))
+    ]
+      .sort((left, right) => left.at - right.at)
+      .map(item => item.what);
+
+  it('写成了：只推一次，不拉取', async () => {
+    const { manager, history } = createHarness();
+    doubles.delegates.pushRepository.mockResolvedValueOnce(repoResult(1));
+
+    const result = await manager.pushRepository('public', 'CartItem', { includeRelated: false, conditional: true });
+
+    expect(result).toMatchObject({ pushed: 1 });
+    expect(order()).toEqual(['push:conditional']);
+    expect(history.clearUndoHistory).toHaveBeenCalledOnce();
+  });
+
+  it('远端在游标之后有别的客户端的改动：先拉这个仓库（用暂存的那一段），再带条件推一次', async () => {
+    const { manager } = createHarness();
+    doubles.delegates.pushRepository
+      .mockResolvedValueOnce(repoResult(0, 'remote'))
+      .mockResolvedValueOnce(repoResult(1));
+    doubles.delegates.pullRepository.mockResolvedValueOnce(pulled());
+
+    const result = await manager.pushRepository('public', 'CartItem', { includeRelated: false, conditional: true });
+
+    expect(result).toMatchObject({ pushed: 1 });
+    expect(order()).toEqual(['push:conditional', 'pull', 'push:conditional']);
+    expect(doubles.delegates.pullRepository).toHaveBeenCalledWith(manager, 'public', 'CartItem', {
+      fetchAll: true,
+      includeRelated: false
+    });
+  });
+
+  it('做不了条件写入：拉一次，再照常推送（不带条件）', async () => {
+    const { manager } = createHarness();
+    doubles.delegates.pushRepository
+      .mockResolvedValueOnce(repoResult(0, 'ineligible'))
+      .mockResolvedValueOnce(repoResult(1));
+    doubles.delegates.pullRepository.mockResolvedValueOnce(pulled());
+
+    await manager.pushRepository('public', 'CartItem', { includeRelated: false, conditional: true });
+
+    expect(order()).toEqual(['push:conditional', 'pull', 'push:plain']);
+  });
+
+  it('连着两次撞上远端的新改动：拉过之后照常推送，不再带条件', async () => {
+    const { manager } = createHarness();
+    doubles.delegates.pushRepository
+      .mockResolvedValueOnce(repoResult(0, 'remote'))
+      .mockResolvedValueOnce(repoResult(0, 'remote'))
+      .mockResolvedValueOnce(repoResult(1));
+    doubles.delegates.pullRepository.mockResolvedValue(pulled());
+
+    await manager.pushRepository('public', 'CartItem', { includeRelated: false, conditional: true });
+
+    expect(order()).toEqual(['push:conditional', 'pull', 'push:conditional', 'pull', 'push:plain']);
+  });
+
+  it('先拉下来的改动改写了本地数据：即使这次一行没推上去也清空 undo 历史', async () => {
+    const { manager, history } = createHarness();
+    doubles.delegates.pushRepository
+      .mockResolvedValueOnce(repoResult(0, 'remote'))
+      .mockResolvedValueOnce(repoResult(0));
+    doubles.delegates.pullRepository.mockResolvedValueOnce(pulled(true));
+
+    await manager.pushRepository('public', 'CartItem', { includeRelated: false, conditional: true });
+
+    expect(history.clearUndoHistory).toHaveBeenCalledOnce();
+  });
+
+  it('拉取有仓库失败：停下，没经过裁决的改动不推', async () => {
+    const { manager } = createHarness();
+    doubles.delegates.pushRepository.mockResolvedValueOnce(repoResult(0, 'remote'));
+    doubles.delegates.pullRepository.mockResolvedValueOnce(pulled(false, [{ error: new Error('offline') }]));
+
+    await expect(
+      manager.pushRepository('public', 'CartItem', { includeRelated: false, conditional: true })
+    ).rejects.toThrow('offline');
+    expect(order()).toEqual(['push:conditional', 'pull']);
+  });
+
+  it('不带条件的推送与从前相同：只推一次', async () => {
+    const { manager } = createHarness();
+    doubles.delegates.pushRepository.mockResolvedValueOnce(repoResult(1));
+
+    await manager.pushRepository('public', 'CartItem', { includeRelated: false });
+
+    expect(doubles.delegates.pushRepository).toHaveBeenCalledOnce();
+    expect(doubles.delegates.pullRepository).not.toHaveBeenCalled();
+  });
+});
+
+describe('推送请求里带回的读取（US-044）', () => {
+  const requests = [{ namespace: 'public', entity: 'CartItem', bucket: 'user:u-1', cursor: 5 }];
+  const result = { backendId: 'backend-a', mismatch: false as const, buckets: ['user:u-1'], pages: [] };
+
+  it('同一段只交给紧接着的那一次拉取', () => {
+    const { manager } = createHarness();
+    manager.stashRead(requests, result);
+
+    expect(manager.takeStashedRead(requests)).toBe(result);
+    expect(manager.takeStashedRead(requests)).toBeUndefined();
+  });
+
+  it.each([
+    { title: '游标变了', other: [{ ...requests[0], cursor: 6 }] },
+    { title: '分区不同', other: [{ ...requests[0], bucket: 'user:u-2' }] },
+    { title: '多了一个仓库', other: [...requests, { ...requests[0], entity: 'MyOrder' }] }
+  ])('$title：不交，也清掉', ({ other }) => {
+    const { manager } = createHarness();
+    manager.stashRead(requests, result);
+
+    expect(manager.takeStashedRead(other)).toBeUndefined();
+    expect(manager.takeStashedRead(requests)).toBeUndefined();
+  });
+
+  it('放了 30 秒以上：不交', () => {
+    vi.useFakeTimers();
+    try {
+      const { manager } = createHarness();
+      manager.stashRead(requests, result);
+      vi.advanceTimersByTime(30_001);
+
+      expect(manager.takeStashedRead(requests)).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('订阅有了结局之后的待拉校验（US-246）', () => {
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  /** 远端能批读：适配器带批读范围、批读与同步身份 */
+  function exchanging(harness: Harness): Harness {
+    Object.assign(harness.remoteAdapter, {
+      bucketExchangeScope: 'user',
+      readBucketPages: vi.fn(),
+      syncIdentity: vi.fn()
+    });
+    doubles.delegates.getAllRepositorySyncStatus.mockResolvedValue([{ enabled: true, pullableCount: 0 }]);
+    return harness;
+  }
+
+  /**
+   * 一次停在门口的整库拉取
+   *
+   * @param readFirst - 批读在停下之前就发出（订阅校验请求之前）
+   * @param result - 拉取交回的结果
+   */
+  function gatedPull(manager: SyncManager, readFirst: boolean, result: PullResult = createPullResult(0)) {
+    const entered = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    doubles.delegates.pull.mockImplementationOnce(async () => {
+      if (readFirst) manager.markCoveringRead();
+      entered.resolve();
+      await gate.promise;
+      if (!readFirst) manager.markCoveringRead();
+      return result;
+    });
+    const pulling = manager.pull({ fetchAll: true });
+    return { entered: entered.promise, release: () => gate.resolve(), pulling };
+  }
+
+  it('整库拉取的批读发在校验请求之后、完整结束：不再统计', async () => {
+    const { manager } = exchanging(createHarness());
+    const { entered, release, pulling } = gatedPull(manager, false);
+    await entered;
+
+    const check = manager.settleSubscriptionCheck();
+    release();
+    await Promise.all([pulling, check]);
+
+    expect(doubles.delegates.getAllRepositorySyncStatus).not.toHaveBeenCalled();
+  });
+
+  it('批读发在校验请求之前：等这次拉取结束，再照常统计一次', async () => {
+    const { manager, history } = exchanging(createHarness());
+    const { entered, release, pulling } = gatedPull(manager, true);
+    await entered;
+
+    const check = manager.settleSubscriptionCheck();
+    await flush();
+    expect(doubles.delegates.getAllRepositorySyncStatus).not.toHaveBeenCalled();
+    release();
+    await Promise.all([pulling, check]);
+
+    expect(doubles.delegates.getAllRepositorySyncStatus).toHaveBeenCalledOnce();
+    expect(history.reconcilePullableCount).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { title: '还有下一页', result: { ...createPullResult(1), hasMore: true } },
+    {
+      title: '有仓库失败',
+      result: {
+        ...createPullResult(0),
+        failures: [{ repository: { namespace: 'public', entity: 'Todo' }, error: new Error('offline') }]
+      }
+    }
+  ])('订阅之后的整库拉取没拉完（$title）：照常统计', async ({ result }) => {
+    const { manager } = exchanging(createHarness());
+    const { entered, release, pulling } = gatedPull(manager, false, result);
+    await entered;
+
+    const check = manager.settleSubscriptionCheck();
+    release();
+    await Promise.all([pulling, check]);
+
+    expect(doubles.delegates.getAllRepositorySyncStatus).toHaveBeenCalledOnce();
+  });
+
+  it('校验请求时还没有拉取：等两秒内开始的那次整库拉取，它的批读完整结束就不再统计', async () => {
+    const { manager } = exchanging(createHarness());
+    const check = manager.settleSubscriptionCheck();
+    await flush();
+
+    doubles.delegates.pull.mockImplementationOnce(async () => {
+      manager.markCoveringRead();
+      return createPullResult(0);
+    });
+    await manager.pull({ fetchAll: true });
+    await check;
+
+    expect(doubles.delegates.getAllRepositorySyncStatus).not.toHaveBeenCalled();
+  });
+
+  it('两秒内没有整库拉取：照常统计', async () => {
+    const { manager } = exchanging(createHarness());
+    vi.useFakeTimers();
+    try {
+      const check = manager.settleSubscriptionCheck();
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(doubles.delegates.getAllRepositorySyncStatus).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      await check;
+      expect(doubles.delegates.getAllRepositorySyncStatus).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('远端不能批读：立即统计，不等拉取', async () => {
+    const { manager } = createHarness();
+    doubles.delegates.getAllRepositorySyncStatus.mockResolvedValue([{ enabled: true, pullableCount: 2 }]);
+    vi.useFakeTimers();
+    try {
+      const check = manager.settleSubscriptionCheck();
+      await vi.advanceTimersByTimeAsync(0);
+      await check;
+      expect(doubles.delegates.getAllRepositorySyncStatus).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('只覆盖到上一次订阅：重新订阅之后的校验照常统计', async () => {
+    const { manager } = exchanging(createHarness());
+    const { entered, release, pulling } = gatedPull(manager, false);
+    await entered;
+    const first = manager.settleSubscriptionCheck();
+    release();
+    await Promise.all([pulling, first]);
+
+    vi.useFakeTimers();
+    try {
+      const again = manager.settleSubscriptionCheck();
+      await vi.advanceTimersByTimeAsync(2_000);
+      await again;
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(doubles.delegates.getAllRepositorySyncStatus).toHaveBeenCalledOnce();
+  });
+
+  it('等拉取期间断开：不再统计', async () => {
+    const { manager } = exchanging(createHarness());
+    const check = manager.settleSubscriptionCheck();
+    await flush();
+
+    manager.destroy();
+    await check;
+
+    expect(doubles.delegates.getAllRepositorySyncStatus).not.toHaveBeenCalled();
+  });
+});
+
 describe('远端身份', () => {
   type Delegate = keyof typeof doubles.delegates;
   const EXCHANGES: ReadonlyArray<{
@@ -1061,6 +1392,136 @@ describe('远端身份', () => {
 
     expect(doubles.remoteBackend.rebind).toHaveBeenCalledWith(harness.manager);
     expect(harness.manager.remoteBackendId).toBe('backend-b');
+  });
+
+  describe('第一次远端往返在请求里核对时，入口不问远端（US-245）', () => {
+    const EXCHANGE = { bucketExchangeScope: 'user', readBucketPages: vi.fn(), syncIdentity: vi.fn() };
+    const CHECKED_WRITE = { supportsExpectedBackendId: true };
+    const DEFERRED: ReadonlyArray<{
+      operation: string;
+      delegate: Delegate;
+      capability: object;
+      call: (manager: SyncManager) => Promise<unknown>;
+    }> = [
+      {
+        operation: 'pullRepository',
+        delegate: 'pullRepository',
+        capability: EXCHANGE,
+        call: manager => manager.pullRepository('public', 'Todo')
+      },
+      { operation: 'pull', delegate: 'pull', capability: EXCHANGE, call: manager => manager.pull() },
+      {
+        operation: 'pushRepository',
+        delegate: 'pushRepository',
+        capability: CHECKED_WRITE,
+        call: manager => manager.pushRepository('public', 'Todo')
+      }
+    ];
+
+    /** 下游开跑时看到的入口状态；看完就停 */
+    const captureEntry = (harness: Harness, delegate: Delegate) => {
+      const seen: { pending?: boolean; backendId?: string | null } = {};
+      doubles.delegates[delegate].mockImplementation(async () => {
+        seen.pending = harness.manager.remoteBackendPending;
+        seen.backendId = harness.manager.remoteBackendId;
+        throw new Error('stop after delegate');
+      });
+      return seen;
+    };
+
+    it.each(DEFERRED)(
+      '$operation：本地同步记录都绑在同一个身份上时不问远端，以它为预期；本地身份照旧核对，入口结束就清掉',
+      async ({ delegate, capability, call }) => {
+        const harness = createHarness();
+        Object.assign(harness.remoteAdapter, capability);
+        doubles.remoteBackend.bound.mockResolvedValue('backend-a');
+        const seen = captureEntry(harness, delegate);
+
+        await call(harness.manager).catch(() => undefined);
+
+        expect(doubles.remoteBackend.bind).not.toHaveBeenCalled();
+        expect(doubles.remoteBackend.bindScopedIdentity).toHaveBeenCalledWith(harness.manager);
+        expect(seen).toEqual({ pending: true, backendId: 'backend-a' });
+        expect(harness.manager.remoteBackendPending).toBe(false);
+        expect(harness.rx.grants.refresh).toHaveBeenCalledOnce();
+      }
+    );
+
+    it.each(DEFERRED)('$operation：本地还没有一致绑定的身份时照旧进门就问', async ({ delegate, capability, call }) => {
+      const harness = createHarness();
+      Object.assign(harness.remoteAdapter, capability);
+      doubles.remoteBackend.bound.mockResolvedValue(undefined);
+      doubles.remoteBackend.bind.mockResolvedValue('backend-a');
+      const seen = captureEntry(harness, delegate);
+
+      await call(harness.manager).catch(() => undefined);
+
+      expect(doubles.remoteBackend.bind).toHaveBeenCalledWith(harness.manager);
+      expect(seen).toEqual({ pending: false, backendId: 'backend-a' });
+    });
+
+    it.each(DEFERRED)('$operation：适配器不能在请求里核对时照旧进门就问，不读本地绑定', async ({ delegate, call }) => {
+      const harness = createHarness();
+      doubles.remoteBackend.bind.mockResolvedValue('backend-a');
+      captureEntry(harness, delegate);
+
+      await call(harness.manager).catch(() => undefined);
+
+      expect(doubles.remoteBackend.bound).not.toHaveBeenCalled();
+      expect(doubles.remoteBackend.bind).toHaveBeenCalledWith(harness.manager);
+    });
+
+    it.each([
+      {
+        operation: 'pull 带仓库过滤',
+        delegate: 'pull' as Delegate,
+        call: (m: SyncManager) => m.pull({ repositoryFilter: ['Todo'] })
+      },
+      { operation: 'push', delegate: 'push' as Delegate, call: (m: SyncManager) => m.push() },
+      { operation: 'sync', delegate: 'pull' as Delegate, call: (m: SyncManager) => m.sync() },
+      {
+        operation: 'syncRepository',
+        delegate: 'syncRepository' as Delegate,
+        call: (m: SyncManager) => m.syncRepository('public', 'Todo')
+      }
+    ])('$operation：第一次远端往返不在请求里核对，照旧进门就问', async ({ delegate, call }) => {
+      const harness = createHarness();
+      Object.assign(harness.remoteAdapter, EXCHANGE, CHECKED_WRITE);
+      doubles.remoteBackend.bound.mockResolvedValue('backend-a');
+      doubles.remoteBackend.bind.mockResolvedValue('backend-a');
+      captureEntry(harness, delegate);
+
+      await call(harness.manager).catch(() => undefined);
+
+      expect(doubles.remoteBackend.bind).toHaveBeenCalledWith(harness.manager);
+    });
+
+    it('confirmRemoteBackend 只认预期的身份：认了就算这一次入口核对过', async () => {
+      const harness = createHarness();
+      Object.assign(harness.remoteAdapter, CHECKED_WRITE);
+      doubles.remoteBackend.bound.mockResolvedValue('backend-a');
+      const outcomes: unknown[] = [];
+      const attempt = (backendId: string): unknown => {
+        try {
+          harness.manager.confirmRemoteBackend(backendId);
+          return 'accepted';
+        } catch (error) {
+          return error;
+        }
+      };
+      doubles.delegates.pushRepository.mockImplementation(async () => {
+        outcomes.push(attempt('backend-b'));
+        outcomes.push(harness.manager.remoteBackendPending);
+        harness.manager.confirmRemoteBackend('backend-a');
+        outcomes.push(harness.manager.remoteBackendPending);
+        return createPushResult(0);
+      });
+
+      await harness.manager.pushRepository('public', 'Todo');
+
+      expect(outcomes[0]).toBeInstanceOf(AiaoRxError);
+      expect(outcomes.slice(1)).toEqual([true, false]);
+    });
   });
 
   it('rebindRemoteBackend 在可写检出位上一进门就拒绝', async () => {

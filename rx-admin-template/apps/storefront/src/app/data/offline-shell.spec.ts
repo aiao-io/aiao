@@ -109,6 +109,11 @@ describe('用户端的离线外壳（ADMIN-US-283 AC#4～AC#6、AC#13）', () =>
     expect(handles(worker, `${origin}/shop/sqlite-wasm/wa-sqlite-async.wasm`, 'no-cors')).toBe(true);
     expect(handles(worker, `${origin}/shop/main-ABC.js?v=1`, 'no-cors')).toBe(false);
     expect(handles(worker, `${origin}/collaboration-api/config`, 'no-cors')).toBe(false);
+    // 公开目录的版本清单与共享快照（US-248）由协作服务给出缓存头，外壳不经手
+    expect(handles(worker, `${origin}/collaboration-api/catalog/manifest`, 'no-cors')).toBe(false);
+    expect(
+      handles(worker, `${origin}/collaboration-api/catalog/snapshot?backend=b&version=1&limit=1000`, 'no-cors')
+    ).toBe(false);
     // 管理端的地址不归用户端的外壳
     expect(handles(worker, `${origin}/`)).toBe(false);
     expect(handles(worker, `${origin}/entities/assets/Asset`)).toBe(false);

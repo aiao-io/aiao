@@ -44,7 +44,7 @@ import {
 } from './pull-conflict-utils.js';
 import { closeCycleReferences } from './pull-cycle.js';
 import { preparePulledChanges } from './pull-round.js';
-import { instantiateSyncRecord } from './remote-backend.js';
+import { instantiateSyncRecord, settleRemoteBackend } from './remote-backend.js';
 import { assertSyncOnMainCheckout } from './sync-manager.utils.js';
 import type { SyncManager } from './SyncManager.js';
 import { topologicalSortForPull } from './topological-sort.js';
@@ -194,6 +194,8 @@ async function pullBatchOnce(
 
   const { adapter: remoteAdapter } = await sm.getRemoteRepositories();
   const { adapter: localAdapter } = await sm.getLocalRepositories();
+  // 批量日志拉取不在请求里核对远端身份：入口推迟的核对在拉之前补上（US-245；调用方通常已补过，这里不再问）
+  await settleRemoteBackend(sm);
   const branch = await sm.getCurrentBranch();
   const branchId = branch.id;
 

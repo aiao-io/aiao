@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: epic-007-public-api-gates
 created: 2026-09-22
-updated: 2026-11-18
+updated: 2026-12-17
 tags: [tooling, dx, llms-txt, agent-skills, package-graph]
 ---
 
@@ -160,6 +160,8 @@ Docusaurus 的 `postBuild` 通过 `website/scripts/generate-llms.mjs` 生成 `ll
 只读提交知识快照，站点链接取解析后的 `url` + `baseUrl`。生成器回归见
 `website/scripts/generate-llms.test.mjs`；AC#10 的线上验收检查两个固定地址返回 HTTP 200、零重定向、
 `text/plain; charset=utf-8`，正文为完整 Markdown、版本标识和站内链接正确。
+API 页按包分片到 `llms-api/<包目录>.txt`，`llms-full.txt` 只收手册，索引列出各分片地址；
+分片规则与上限的当前契约见 [US-604](US-604-llms-api-shards.md)。
 
 2026-10-15 的 Netlify 线上验收关闭了 AC#10：主域 `rx.aiao.io` 与旧域 `rx.netlify.app` 当时直出同一部署，
 符合 [PR #109](https://github.com/aiao-io/rx/pull/109) 的约定。索引标明 `v0.0.26`，40 处站内链接均指向主域；全文无截断。
@@ -227,7 +229,7 @@ SKILL.md 使用纯 YAML 围栏和必需的 `name` / `description`，manifest 的
 - **B · 语料口径**：投递范围内的包全部进 `llms.txt` 选型索引（一句话简述 + 权威链接）；范围外的包（只在 `main` 上，
   或 npm 上停在旧版本如 `rx-model` 系）一律不给安装命令，是不列还是显式标「未发布（仅 `main`）」在 B plan 二选一。
   站点从 `main` 构建（`.github/workflows/website.yml`），所以这条过滤必须在生成器里，不能指望站点内容自然对齐 npm。
-  `llms-full.txt` 只承诺**站点公开文档全文**（手册 + API 页），不承诺「所有包全文」。未进 TypeDoc 入口的包在索引里显式标出覆盖方式
+  `llms-full.txt` 与 `llms-api/` 分片合起来承诺**站点公开文档全文**（手册 + API 页，分片见 [US-604](US-604-llms-api-shards.md)），不承诺「所有包全文」。未进 TypeDoc 入口的包在索引里显式标出覆盖方式
 - **C**：`@aiao/rx` 主包内 `skills/aiao-rx/SKILL.md`（frontmatter 按锁定 exporter 的 schema），正文由事实源与样例源生成、只覆盖投递范围；
   `files` 白名单加 `"skills"`、`keywords` 加 `agent-skills`；`package.json` 的元数据字段按锁定 exporter 的 schema 声明（不预设 `agents`）
 
@@ -268,6 +270,8 @@ SKILL.md 使用纯 YAML 围栏和必需的 `name` / `description`，manifest 的
 | 17  | C：生成生命周期已接线                 | 暖缓存后只改语义事实或模板，不手动生成，直接 build 并 `pnpm pack` 主包                                                                                                                                                                                                                                                                                | tgz 内的 `SKILL.md` 与事实源同版，不带出旧 Skill                                                                                                                                                                                                                                                                                                                        | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
+
+AC#9 的「两文件不超过上限」已由 [US-604](US-604-llms-api-shards.md) 接替：API 页按包拆进 `llms-api/` 分片，全文与每个分片各自校验上限。
 
 ## 技术笔记
 
@@ -342,7 +346,7 @@ backend 之间的单向依赖边真实存在且合法（`rx-adapter-miniprogram`
 
 **体积预算**（均按 UTF-8 字节计）：当前 `@aiao/rx-plugin-graph@0.0.26` 为 76 文件 / 46,288 B tarball（解包 186,600 B，
 `npm view @aiao/rx-plugin-graph@0.0.26 dist.fileCount dist.unpackedSize` 可复验；测试与 `*.tsbuildinfo` 已由 `files` 负向模式正确排除）。C 只动主包，单份 `SKILL.md` ≤ 8192 字节。
-`llms.txt` / `llms-full.txt` 的上限在 B plan 定案；若另用 token 上限须固定估算方式。超限按模块分片 + 索引链接，不静默截断。
+上限见 `generate-llms.mjs` 的 `LLMS_LIMITS`：`llms.txt` 128 KiB，`llms-full.txt` 与每个 API 分片各 12 MiB。API 页已按包分片 + 索引链接（[US-604](US-604-llms-api-shards.md)），超限构建失败，不静默截断。
 
 **语料覆盖**：[typedoc.config.cjs](../../../website/typedoc.config.cjs) 的 `entryPoints` 有 50 个包（含未发布的 tree / working-tree / replay 系、`rx-taro` 与 `rx-model` 系），
 发布包中不在其中的只有 `rx-test`。这是 API 页覆盖差异，不是说站点没有它们的手册——

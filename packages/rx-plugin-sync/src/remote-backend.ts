@@ -201,6 +201,56 @@ const stopOnMismatch = (sm: SyncManager, backendId: string, boundBackendIds: rea
 };
 
 /**
+ * 远端在请求里报出的身份不是预期的那个（US-245）：停止同步，错误写进 `SyncState.lastError` 再抛
+ *
+ * @param sm - 同步管理器
+ * @param backendId - 远端在请求里报出的身份
+ * @param expected - 调用方带去的预期身份
+ * @throws {@link RemoteBackendMismatchError} 恒抛
+ *
+ * @internal
+ */
+export function stopOnRemoteBackendMismatch(sm: SyncManager, backendId: string, expected: string): never {
+  return stopOnMismatch(sm, backendId, [expected]);
+}
+
+/**
+ * 本地同步记录一致绑定的远端身份（US-245）
+ *
+ * @param sm - 同步管理器
+ * @returns 至少有一条同步记录、且全部绑在同一个身份上时为那个身份；没有记录、有未绑定的、或绑在不同身份上时为 `undefined`
+ *
+ * @remarks
+ * 入口据此决定能不能推迟远端身份核对：推迟时这个身份就是本次入口里请求带去的预期身份。远端身份不复用（`rx_rotate_backend_id`
+ * 每次换成随机值），远端在请求里报出它，就说明从绑定那一刻起一直是这个库。
+ *
+ * @internal
+ */
+export async function boundRemoteBackend(sm: SyncManager): Promise<string | undefined> {
+  const { adapter } = await sm.getLocalRepositories();
+  const records = await adapter.getRepository(AiaoRxSync).find(ALL_RECORDS);
+  const bound = new Set(records.map(record => record.remoteBackendId));
+  const [backendId] = bound;
+  return bound.size === 1 && backendId ? backendId : undefined;
+}
+
+/**
+ * 入口推迟的远端身份核对在这里补上（US-245）
+ *
+ * @param sm - 同步管理器
+ * @throws {@link RemoteBackendMismatchError} 同 {@link SyncManager.verifyRemoteBackend}
+ *
+ * @remarks
+ * 推迟核对的入口，第一次远端往返本该在请求里核对远端身份（批读、带预期身份的写入）。没走那条路时，在第一次别的远端往返之前调它；
+ * 入口没有推迟、或这一次已经核对过时什么都不做。
+ *
+ * @internal
+ */
+export async function settleRemoteBackend(sm: SyncManager): Promise<void> {
+  if (sm.remoteBackendPending) await sm.verifyRemoteBackend();
+}
+
+/**
  * 比对远端身份，只读不写
  *
  * @param sm - 同步管理器

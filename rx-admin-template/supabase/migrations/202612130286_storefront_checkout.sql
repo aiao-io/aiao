@@ -302,6 +302,10 @@ BEGIN
   END LOOP;
   -- 同一个账号的结算排队：并发的两次结算不能一起越过上限（安全评审）
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('admin-checkout:' || v_user::text, 0));
+  -- 本人分区的写锁，与平台的条件写入（rx_mutations_reconcile 的 p_conditional，US-247）同一把：条件写入核对
+  -- 「游标之后没有别人的改动」到写完之间，结算清空购物车插不进来，不会把刚清掉的行又写回去。
+  -- 锁序与条件写入相同：分区锁在下面写订单拿平台日志锁之前
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('rx_bucket'), pg_catalog.hashtext('user:' || v_user::text));
   SELECT * INTO v_limits FROM admin_private.checkout_limits WHERE singleton;
   IF (SELECT pg_catalog.count(*) FROM public.admin_orders o
       WHERE o.source = 'customer' AND o."customerId" = v_user AND o.status = 'pending') >= v_limits.max_pending THEN

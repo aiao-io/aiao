@@ -48,6 +48,8 @@ npm install @aiao/rx @aiao/rx-adapter-supabase @supabase/supabase-js
 所以远端还有一个身份值：单行表 `rx_backend` 的 `id`，经 `rx_backend_id()` 读出（适配器的 `backendId()`）。
 库重建时这张表跟着重建、生成新值，`TRUNCATE rx_change` 时触发器 `rx_change_rotate_backend_id` 换新值。
 同步插件 `@aiao/rx-plugin-sync` 把它和游标存在一起，对不上就停止同步并报 `RemoteBackendMismatchError`，见[同步策略](../collaboration/sync.md#远端重置)。
+批读（`rx_sync_exchange`）与推送（`rx_mutations` 的 `p_backend_id`）在请求里带上本地绑定的身份比对：服务端在 `rx_server_protocol()` 里声明了 `bucketExchange` 与 `pushBackendCheck` 时，按仓库拉取、不带仓库过滤的 `pull()` 与按仓库推送进门不再单独调 `rx_backend_id()`。
+服务端还声明了 `mutationsReconcile` 时，条件推送（`pushRepository(…, { conditional: true })`）改调 `rx_mutations_reconcile`：远端在本机游标之后没有别的客户端的改动才写，写完在同一个事务里读回对账要的那一段，见[写入并读取](#写入并读取rx_mutations_reconcile)。
 
 ### QueryCache 模式
 
@@ -654,6 +656,12 @@ interface SupabaseAdapterOptions extends IAiaoRxAdapterOptions {
   /** 已有的 Supabase 客户端实例（优先级高于 URL + Key；同时给了 supabaseUrl 时须指向同一个项目） */
   client?: SupabaseClient;
 
+  /** 整库的可拉取实体都登记在同一类单分区时启用主干批读（`rx_sync_exchange`） */
+  bucketExchange?: 'public' | 'user';
+
+  /** 公开分区的版本清单与共享快照：只在 `bucketExchange: 'public'` 且调用者匿名时使用，见下文 */
+  publicSnapshot?: SupabasePublicSnapshotSource;
+
   /**
    * 连接时执行 RLS 自检。
    * 默认会调用 `rx_check_rls` RPC 并在发现表未启用 RLS 时输出告警。
@@ -682,6 +690,29 @@ interface SupabaseAdapterOptions extends IAiaoRxAdapterOptions {
 
 仓库内置的 SQL 安装脚本已经包含 `rx_check_rls(jsonb)`，同步数据库初始化脚本后即可生效。
 
+### 公开分区的版本清单与共享快照
+
+访客库只读公开分区时（`bucketExchange: 'public'`），可以给适配器一个 `publicSnapshot`：版本清单与按版本取的快照，通常是同源服务上能被 CDN 缓存的两个地址（US-248）。
+
+```typescript
+interface SupabasePublicSnapshotSource {
+  /** { backendId, versions: { 'namespace:entity': 版本 } } */
+  manifest(): Promise<SupabasePublicSnapshotManifest>;
+  /** request 是 { namespace, entity, version, backendId, limit }；答 { backendId, version, page }，page 是批读的 snapshot 页 */
+  snapshot(request: SupabasePublicSnapshotRequest): Promise<SupabasePublicSnapshot>;
+}
+```
+
+版本是实体在公开分区的日志水位（`rx_bucket_snapshot_point`，主干）。批读之前先取清单：
+
+- 本机游标不小于清单的版本：交回空的 `changes` 页，不发请求；
+- 本机还没有快照：取清单版本的快照（请求里带着远端身份与这次批读的每页行数，地址按它们区分缓存，远端重建之后同一个版本号不会取到旧远端的快照），按批读的规则校验之后交回，不发批读；快照的远端身份不符或形状不对时报 `SupabaseDataError`；
+- 本机游标落后于清单、清单没有这个实体，或清单的远端身份不是本机绑定的那一个：照常批读；
+- 清单的形状不对（没有远端身份或版本表、版本不是非负整数）：报 `SupabaseDataError`，不当成「没有变化」；
+- 清单或快照取不到：错误原样抛出，这一轮按暂时连不上处理，不换成别的读法。
+
+共享快照是匿名调用者看到的那一份，登录的调用者照常按自己的身份批读。两个地址要以公开密钥经 PostgREST 读（与访客自己读到的行与列相同），不要用服务端密钥生成。快照超过一页时，续页照常经 `rx_pull_bucket_snapshot` 拉取。Admin 模板的协作服务提供了这两个地址（`GET /catalog/manifest`、`GET /catalog/snapshot?backend=&version=&limit=`）。
+
 ## 实时同步
 
 适配器订阅 Supabase Realtime 的私有频道。未分区旧日志使用 `rx:changes`，按 bucket 分区的日志使用 `rx:changes:bucket:<bucket>`。适配器根据当前身份从 `rx_caller_buckets()` 获取可订阅的分区频道。收到「哪些实体在哪个分支变了」的通知后，由同步插件累计可拉取条数，数据本身以订阅者自己的身份拉取：
@@ -697,6 +728,7 @@ interface SupabaseAdapterOptions extends IAiaoRxAdapterOptions {
 - 派发的 Remote 事件 `data` 只有 `id`，不是整行。同步插件只用它累计可拉取条数（按当前分支过滤），活查询不监听远端事件。
 - 当订阅状态变成 `CHANNEL_ERROR`、`TIMED_OUT` 或 `CLOSED` 时，适配器会自动以指数退避重连。成功重新订阅后，退避计数清零，并按各仓库的水位线重算一次可拉取条数。
 - 一次建出的一批频道（统一频道加每个分区一个）都有了订阅结局才请求一次重算，不是每个频道各请求一次：数的时候这一批都已订阅上，断线期间攒下的变更一次数进来。这一批之后某个频道自己重新加入时，再为它单独重算一次。重算一轮只核一次远端身份、调一次 `rx_entity_sync_infos` 与 `rx_pending_change_counts`，见[同步状态统计 RPC](#同步状态统计-rpc)。
+- 启用主干批读（`bucketExchange`）时，批读等 `connect()`（或换身份）订阅的那一批有了结局再发（`realtimeSettled()`，最多等 2 秒；没在订阅时立即发出，断线重连建出的那一批不等）。订阅之后发出的整库批读完整结束，读到的就覆盖了订阅之前的变更，之后的由通知计数，同步插件不再为这一批重算；批读发在订阅之前、拉取有失败或还有下一页，或订阅之后 2 秒内没有整库拉取时照常重算（US-246）。连上之后紧接着拉一轮的应用因此省掉这 4 次请求。
 
 ```text
 客户端 A 推送（rx_mutations RPC）或直接写业务表
@@ -755,6 +787,7 @@ const { data } = await client.rpc('rx_mutations', {
 | `p_changes`          | `json[]`  | 变更记录（写入 AiaoRxChange 表）                                                                    |
 | `p_skip_sync`        | `boolean` | 显式变更是否使用 `p_changes`；触发器捕获实际删除，RPC 在源日志后统一写入隐式 DELETE                 |
 | `p_deferred_columns` | `json[]`  | 可选。外键成环时先写空、再补写的外键列 `{schema, table, column}`，见[外键成环](#外键成环的三遍执行) |
+| `p_backend_id`       | `uuid`    | 可选。调用方认定的远端身份，见[写入核对远端身份](#写入在同一个事务里核对远端身份)                   |
 
 实体表按 `p_upserts` → `p_updates` → `p_deletes` 的顺序执行。返回对象的 `upserted` 数组包含新增行，直写事务（`p_skip_sync = false`）另包含修改的服务器行；推送不返回修改行。`updated` / `deleted` 为计数；推送还返回变更 ID 映射，启用推送回执时另含逐实体结果。
 
@@ -790,6 +823,25 @@ const { data } = await client.rpc('rx_mutations', {
 同批显式删除的子行保留客户端日志与 ID 映射，触发器只捕获 `OLD`，避免重复日志；显式删除与实际删除按 id 列类型的等值关系配对（与 DELETE 同一判据，uuid 大小写、`numeric` 的 `1` 与 `1.00` 认成同一行），并按分区根表归并，经分区根表或叶分区删除同样只记一条。若它先被行级策略拒绝、随后被允许的父删除级联，最终回执以实际删除为准，记为 `applied`；最后一条显式 DELETE 的快照一律取实际删除的 `OLD`，客户端 DELETE 的 `inversePatch` 不含 `id`，不能替代。成功批次重试会跳过实体副作用，隐式日志不会重复产生。
 
 外键动作可删除调用方按业务表 RLS 看不到的子行。补出的日志沿用现有触发器模式的完整快照与可读范围，可能包含该子行的全部列。业务表 RLS 不会自动给日志提供逐行授权隔离，日志的读取策略必须按应用的数据边界单独设计。
+
+#### 写入在同一个事务里核对远端身份
+
+给了 `p_backend_id` 时，`rx_mutations` 先在入口与 `rx_backend_id()` 比一次，远端已换身份时一行不写就拒绝；写完日志之后再比一次。这时本事务持有 `rx_change` 上的锁，换身份的唯一途径 `TRUNCATE rx_change` 要等它结束。对不上抛 `RX005`，`DETAIL` 是远端当前的身份，整个事务回滚：业务行、日志、变更历史与实时通知一条不留。对上了，响应多一个 `backend_id`。不给时与从前逐字相同。
+
+服务端在 `rx_server_protocol()` 里声明 `pushBackendCheck: 1`。适配器连接时探到它，`supportsExpectedBackendId` 为 `true`；同步插件给每一批推送带上本地同步记录绑定的身份，回执落库之前不再单独问。适配器把 `RX005` 交回成 `{ results: [], backendId }`，同步插件据此报 `RemoteBackendMismatchError`。
+
+#### 写入并读取：rx_mutations_reconcile
+
+`rx_mutations_reconcile(p_backend_id, p_requests, p_limit, p_conditional, p_upserts, p_deletes, p_changes, p_updates, p_deferred_columns)` 把一次写入与推后对账的读取放进同一个事务（US-044），可选做条件写入（US-247）：
+
+1. 先比远端身份，对不上只回 `{ backendId }`，一行不写。
+2. 拿锁与写入之前先核对请求：最多 4 个范围，`p_limit` 在 1～100，游标是非负整数（快照没拉完的客户端先拉取，不走这里），每个范围的分区按服务端登记推出来（与 `rx_sync_exchange` 同一个规则，登录用户只能是 `user:<自己>`），对不上报 `22023`。
+3. `p_conditional` 为真时，按推出来的分区取事务级咨询锁（键是 `hashtext('rx_bucket')` 与分区名，按分区名排序），再看每个范围在游标之后有没有别的客户端写的日志（按 `clientId` 认，本客户端早先推上去的不算；`p_changes` 第一条必须带 `clientId`）。有就一行不写，回 `{ conflict: true, exchange }`。判定要求读已提交隔离级别。
+4. 写入照常走 `rx_mutations`（逐项回执，写入事务里核对 `p_backend_id`），写完按 `p_requests` 读一页，读法与 `rx_sync_exchange` 相同，回 `{ mutations, exchange }`。
+
+读取在写入之后的同一个事务里：写日志的事务持有日志追加锁直到提交，本事务日志之前的 id 都已提交、读得到，所以从推前的游标读起不会越过别处的改动。读取发生在锁持有期间，所以范围与每页行数都有服务端上限；同步插件每页读 100 行，超出时 `hasMore` 续页。函数只授给 `authenticated`，读取以调用者身份受 RLS 与列权限约束。服务端在 `rx_server_protocol()` 里声明 `mutationsReconcile: 1`，适配器连接时探到它，`supportsMergeReconcile` 为 `true`。
+
+清空同一个分区的服务端命令要参与条件写入，就先取同一把分区锁，再写业务行与日志。Admin 模板的结算 `storefront_place_order` 是这样做的：条件写入核对到写完之间，结算清空购物车插不进来。
 
 #### 外键成环的三遍执行
 
@@ -1093,6 +1145,14 @@ REVOKE ALL ON FUNCTION public.rx_caller_can_edit(text, text, jsonb) FROM PUBLIC,
 ### 装上外键成环的推送
 
 已有部署在同一个事务里执行新版 `docker/sql/04-rx-utils-functions.sql` 与生产权限脚本：`psql --single-transaction -f docker/sql/04-rx-utils-functions.sql -f docker/sql/production/rx-change-grants.sql`。新版 04 删掉旧的六参数 `rx_mutations`、换成带 `p_deferred_columns` 的七参数版本，权限脚本按新签名重新授权。04 会把 `rx_caller_can_edit` 恢复成平台默认，覆盖过它的部署要重新加载自己的覆盖，再执行一次生产权限脚本。旧客户端不传这个参数，照常推送。环上的表要给行的创建者开 UPDATE 策略。完整步骤见[迁移说明](../migration/supabase-fk-cycle-push.md)。
+
+### 装上写入核对远端身份
+
+已有部署在同一个事务里执行新版 `docker/sql/04-rx-utils-functions.sql` 与生产权限脚本：`psql --single-transaction -f docker/sql/04-rx-utils-functions.sql -f docker/sql/production/rx-change-grants.sql`。新版 04 删掉七参数的 `rx_mutations`、换成带 `p_backend_id` 的八参数版本，`rx_server_protocol()` 声明 `pushBackendCheck`，权限脚本按新签名重新授权。04 会把 `rx_caller_can_edit` 恢复成平台默认，覆盖过它的部署要在生产权限脚本之前重新加载自己的覆盖。旧客户端不传这个参数，照常推送，响应形状不变；新客户端连旧服务端时照旧单独核对。完整说明见[迁移说明](../migration/supabase-remote-backend.md#批读与写入在请求里核对)。
+
+### 装上写入并读取与条件写入
+
+已有部署在同一个事务里执行新版 `docker/sql/04-rx-utils-functions.sql` 与生产权限脚本：`psql --single-transaction -f docker/sql/04-rx-utils-functions.sql -f docker/sql/production/rx-change-grants.sql`。新版 04 新增 `rx_mutations_reconcile`，`rx_server_protocol()` 声明 `mutationsReconcile`，权限脚本把它只授给 `authenticated`。不带读取的推送与旧客户端不受影响；新客户端连旧服务端时协商不出能力，条件推送照原来的先拉后推。完整说明见[迁移说明](../migration/supabase-remote-backend.md#写入带回读取与条件写入)。
 
 ### 装上成员权限
 

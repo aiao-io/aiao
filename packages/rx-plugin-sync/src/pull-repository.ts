@@ -55,7 +55,7 @@ import {
 } from './pull-conflict-utils.js';
 import { cycleMemberPullDetail } from './pull-cycle.js';
 import { preparePulledChanges } from './pull-round.js';
-import { instantiateSyncRecord } from './remote-backend.js';
+import { instantiateSyncRecord, settleRemoteBackend } from './remote-backend.js';
 import type { ScopedSyncAdapter } from './scoped-sync.js';
 import { assertPullLimit, assertSyncOnMainCheckout } from './sync-manager.utils.js';
 import type { SyncManager } from './SyncManager.js';
@@ -460,6 +460,8 @@ export async function findUnsupportedCycleMember(
     if (detail !== undefined) return { member, detail };
   }
   const { adapter: remoteAdapter } = await sm.getRemoteRepositories();
+  // 外键环整个走批量日志拉取、不经批读：入口推迟的远端身份核对在问远端之前补上（US-245）
+  await settleRemoteBackend(sm);
   const scoped = remoteAdapter as unknown as Partial<ScopedSyncAdapter>;
   if (typeof scoped.getEntitySyncInfo !== 'function') return undefined;
   for (const member of members) {

@@ -676,6 +676,30 @@ describe('下单与我的订单（ADMIN-US-286）', () => {
 });
 
 describe('安全评审的回归', () => {
+  it('结算先取本人分区的写锁（与平台条件写入同一把，US-247）：分区锁被占着时结算等它提交，之后照常完成、清掉购物车', async () => {
+    const who = await shopper('checkout-bucket-lock');
+    expect(rows(await addToCart(who, products.bulb, 1))).toHaveLength(1);
+    // 另一个连接拿着本人分区的写锁、停在提交之前：就像条件写入正在核对游标之后有没有别人的改动
+    const holder = await ownerClient();
+    await holder.query('BEGIN');
+    await holder.query(
+      "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('rx_bucket'), pg_catalog.hashtext($1))",
+      [`user:${who.id}`]
+    );
+    let done = false;
+    const placing = place(who, bulbLine).then(outcome => {
+      done = true;
+      return outcome;
+    });
+    await pause(300);
+    expect(done).toBe(false);
+    await holder.query('COMMIT');
+    await holder.end();
+
+    expect(receipt(await placing)).toMatchObject({ status: 'applied' });
+    expect(await cartOf(who)).toEqual([]);
+  });
+
   it('同一个账号并发结算：待处理的订单数上限不会被一起越过', async () => {
     const shopper = person('shop-race');
     await registerUsers(db, [shopper]);

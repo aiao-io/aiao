@@ -179,3 +179,46 @@ describe('pull() 一轮只问一次远端登记信息（US-236）', () => {
     expect(syncInfoPassedFor('InfoCatalog')).toBeUndefined();
   });
 });
+
+describe('pull() 入口推迟的远端身份核对（US-245）', () => {
+  beforeEach(() => {
+    vi.mocked(pullBatch)
+      .mockReset()
+      .mockImplementation(async () => emptyPull());
+    vi.mocked(pullRepository)
+      .mockReset()
+      .mockImplementation(
+        async (_sm, namespace, entity) =>
+          ({ ...emptyPull(), repository: { namespace, entity }, success: true }) as PullRepositoryResult
+      );
+  });
+
+  /** 入口推迟了核对：补问之后清掉标记，与 `SyncManager.verifyRemoteBackend` 同口径 */
+  const deferEntryCheck = (sm: SyncManager) => {
+    const verifyRemoteBackend = vi.fn(async () => {
+      Object.assign(sm, { remoteBackendPending: false });
+    });
+    Object.assign(sm, { remoteBackendPending: true, verifyRemoteBackend });
+    return verifyRemoteBackend;
+  };
+
+  it('不全是整仓同步、不走批读：问登记信息之前先补问一次', async () => {
+    const { sm, getEntitySyncInfos } = syncManagerOf('batch');
+    const verify = deferEntryCheck(sm);
+
+    await pull(sm);
+
+    expect(verify).toHaveBeenCalledOnce();
+    expect(verify.mock.invocationCallOrder[0]).toBeLessThan(getEntitySyncInfos.mock.invocationCallOrder[0]);
+  });
+
+  it('远端不支持按区同步：交给批量拉取之前先补问一次', async () => {
+    const { sm } = syncManagerOf('plain');
+    const verify = deferEntryCheck(sm);
+
+    await pull(sm);
+
+    expect(verify).toHaveBeenCalledOnce();
+    expect(verify.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(pullBatch).mock.invocationCallOrder[0]);
+  });
+});

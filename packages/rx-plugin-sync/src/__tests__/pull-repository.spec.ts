@@ -31,7 +31,7 @@ import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiaoRxForeignKeyCycleError } from '../foreign-key-cycle-error.js';
 import { pullBatch } from '../pull-batch.js';
-import { pullRepository, type PullRepositoryResult } from '../pull-repository.js';
+import { findUnsupportedCycleMember, pullRepository, type PullRepositoryResult } from '../pull-repository.js';
 import { RemoteBackendMismatchError } from '../remote-backend.js';
 import type { SyncManager } from '../SyncManager.js';
 import { createTransactionExecutorStub } from './fixtures/transaction-executor-stub.js';
@@ -1302,5 +1302,30 @@ describe('pullRepository 的级联把外键环当一个单元拉（US-038）', (
       ['CascadeCycleOwner', boom],
       ['CascadeCycleCard', boom]
     ]);
+  });
+});
+
+describe('外键环的登记信息查询与推迟的入口核对（US-245）', () => {
+  it('问远端哪些成员分区之前，先补上入口推迟的远端身份核对', async () => {
+    const getEntitySyncInfo = vi.fn(async () => ({ bucketed: false }));
+    const sm = {
+      remoteBackendPending: true,
+      rx: { config: { entities: [] } },
+      getRemoteRepositories: vi.fn(async () => ({ adapter: { getEntitySyncInfo } }))
+    } as { remoteBackendPending: boolean; verifyRemoteBackend?: unknown };
+    const verifyRemoteBackend = vi.fn(async () => {
+      sm.remoteBackendPending = false;
+    });
+    sm.verifyRemoteBackend = verifyRemoteBackend;
+
+    await expect(
+      findUnsupportedCycleMember(sm as unknown as SyncManager, [
+        { namespace: 'public', entity: 'CycleA' },
+        { namespace: 'public', entity: 'CycleB' }
+      ])
+    ).resolves.toBeUndefined();
+
+    expect(verifyRemoteBackend).toHaveBeenCalledOnce();
+    expect(verifyRemoteBackend.mock.invocationCallOrder[0]).toBeLessThan(getEntitySyncInfo.mock.invocationCallOrder[0]);
   });
 });

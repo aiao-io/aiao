@@ -658,12 +658,26 @@ test('独立订单库复用资产列表的字段排序、分组、行内编辑�
   const rowCount = () =>
     canvas.evaluate(el => (el as unknown as { __vtable__: { rowCount: number } }).__vtable__.rowCount);
   await expect.poll(rowCount).toBe(3);
-  await canvas.evaluate(el =>
-    (
-      el as unknown as { __vtable__: { toggleHierarchyState(col: number, row: number): void } }
-    ).__vtable__.toggleHierarchyState(1, 1)
-  );
-  await expect.poll(rowCount).toBe(2);
+  // 收起第一个分组。表格随数据重新设置记录（setRecords）时分组回到展开，新建订单之后列表可能还在跟上数据：
+  // 看分组的状态，没收起就再收一次（只在展开时切换，不会来回开合），直到只剩表头与分组行
+  const collapseFirstGroup = () =>
+    canvas.evaluate(el => {
+      const table = (
+        el as unknown as {
+          __vtable__: {
+            getHierarchyState(col: number, row: number): string;
+            toggleHierarchyState(col: number, row: number): void;
+          };
+        }
+      ).__vtable__;
+      if (table.getHierarchyState(1, 1) === 'expand') table.toggleHierarchyState(1, 1);
+    });
+  await expect
+    .poll(async () => {
+      await collapseFirstGroup();
+      return rowCount();
+    })
+    .toBe(2);
   await grid.getByRole('button', { name: /^分组/ }).click();
   await page.getByRole('combobox', { name: '分组字段' }).click();
   await page.getByRole('option', { name: '不分组', exact: true }).click();

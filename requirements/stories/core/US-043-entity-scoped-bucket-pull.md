@@ -25,7 +25,7 @@ tags: [core, sync, bucket, supabase, performance]
 
 ## 现状
 
-每个分区实体都按调用者的全部可读分区逐个拉。[`pullBucketedRepository`](../../../packages/rx-plugin-sync/src/bucketed-pull.ts#L166) 一开始取一次分区列表，后面逐个分区拉：
+每个分区实体都按调用者的全部可读分区逐个拉。[`pullBucketedRepository`](../../../packages/rx-plugin-sync/src/bucketed-pull.ts) 一开始取一次分区列表，后面逐个分区拉：
 
 ```ts
 const buckets = [...new Set(await remoteAdapter.getCallerBuckets())].sort();

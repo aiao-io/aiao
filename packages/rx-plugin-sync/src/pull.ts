@@ -26,6 +26,7 @@ import { AiaoRxForeignKeyCycleError } from './foreign-key-cycle-error.js';
 import { pullBatch } from './pull-batch.js';
 import { cycleMemberPullDetail, unsupportedPullCycles } from './pull-cycle.js';
 import { pullRepository } from './pull-repository.js';
+import { settleRemoteBackend } from './remote-backend.js';
 import { entitySyncInfosOf, type ScopedSyncAdapter } from './scoped-sync.js';
 import { assertPullLimit } from './sync-manager.utils.js';
 import type { SyncManager } from './SyncManager.js';
@@ -176,16 +177,23 @@ function pullableConsumers(sm: SyncManager): EntityMetadata[] {
 async function remoteSyncInfos(sm: SyncManager, limit: number): Promise<ReadonlyMap<string, PullSyncInfo>> {
   const consumers = pullableConsumers(sm);
   const candidates = consumers.map(metadata => ({ namespace: metadata.namespace, entity: metadata.name }));
-  if (candidates.length === 0) return new Map();
+  if (candidates.length === 0) {
+    // 没有要问的仓库：入口推迟的远端身份核对照样补上，这一轮之后的远端往返都在核对之后（US-245）
+    await settleRemoteBackend(sm);
+    return new Map();
+  }
 
   const { adapter: remoteAdapter } = await sm.getRemoteRepositories();
   const scopedAdapter = remoteAdapter as unknown as Partial<ScopedSyncAdapter>;
-  if (typeof scopedAdapter.getEntitySyncInfo !== 'function') return new Map();
-
-  if (consumers.every(meta => getSyncType(meta, sm.rx.entitySync) === 'full')) {
-    const pages = await prefetchBuckets(sm, remoteAdapter, candidates, limit);
+  const scoped = typeof scopedAdapter.getEntitySyncInfo === 'function';
+  if (scoped && consumers.every(meta => getSyncType(meta, sm.rx.entitySync) === 'full')) {
+    // 一次批读问齐了全部能拉取的仓库：发出的时刻交给订阅之后的待拉校验（US-246）
+    const pages = await prefetchBuckets(sm, remoteAdapter, candidates, limit, () => sm.markCoveringRead());
     if (pages) return pages;
   }
+  // 批读在请求里核对过远端身份；没走批读时，入口推迟的核对在这一轮第一次别的远端往返之前补上（US-245）
+  await settleRemoteBackend(sm);
+  if (!scoped) return new Map();
   const infos = await entitySyncInfosOf(scopedAdapter as ScopedSyncAdapter, candidates);
   return new Map(
     candidates.map((repository, index) => {
