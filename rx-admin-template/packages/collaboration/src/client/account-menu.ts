@@ -205,8 +205,7 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
     const branches = user ? unpushedBranches(storage.ledger, user.id) : [];
     // 订单库里未推送的订单操作同样只在此设备（ADMIN-US-284 AC#12）：只读本机记录，不打开订单库
     const orders = user ? unpushedOrders(storage.ledger, user.id) : 0;
-    const choice =
-      branches.length || orders ? await confirmSignOut(branches, online(), true, orders) : 'anyway';
+    const choice = branches.length || orders ? await confirmSignOut(branches, online(), true, orders) : 'anyway';
     if (choice === 'cancel') return;
     if (choice === 'device-data') return openDeviceData();
     if (choice === 'anyway') return openDeviceData(true);
@@ -288,20 +287,23 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
     }
     const { openDeviceData: open } = loaded;
     const storage = options.storage?.ledger ?? localStorage;
-    await open({
-      userId: user.id,
-      identity: () => session.databaseIdentityFor(user.id),
-      storage,
-      session: sessionStorage,
-      teamDatabase: removal.teamDatabase,
-      orderDatabase: removal.orderDatabase,
-      channel: () => (options.channel ?? browserAccountChannel)(user.id),
-      estimate: typeof navigator.storage?.estimate === 'function' ? () => navigator.storage.estimate() : undefined,
-      online,
-      assertCanLogout: () => session.assertCanLogout(),
-      logout: () => session.logoutAfterCheck(),
-      askWait: options.askWait
-    }, removeAllOnOpen);
+    await open(
+      {
+        userId: user.id,
+        identity: () => session.databaseIdentityFor(user.id),
+        storage,
+        session: sessionStorage,
+        teamDatabase: removal.teamDatabase,
+        orderDatabase: removal.orderDatabase,
+        channel: () => (options.channel ?? browserAccountChannel)(user.id),
+        estimate: typeof navigator.storage?.estimate === 'function' ? () => navigator.storage.estimate() : undefined,
+        online,
+        assertCanLogout: () => session.assertCanLogout(),
+        logout: () => session.logoutAfterCheck(),
+        askWait: options.askWait
+      },
+      removeAllOnOpen
+    );
   }
   /** 「我的角色」：读位置信号里工作台的角色（授权快照），授权未知时写明角色未知（ADMIN-US-241）。 */
   function roleRow(role: Role | null): HTMLElement {

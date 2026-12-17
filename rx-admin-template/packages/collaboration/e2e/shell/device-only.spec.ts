@@ -84,7 +84,9 @@ test('有两条分支各有未推送修改时退出账号：确认框列出将�
   await expect(rows.nth(1)).toHaveAttribute('data-unpushed', '1');
   await expect(rows.nth(1)).toContainText('分支乙');
   await expect(confirm).toContainText(
-    t('这些修改只保存在此设备，其他设备看不到；退出会清除此设备上的当前账号数据，未推送修改将永久丢失，已同步内容可重新登录后从云端恢复。')
+    t(
+      '这些修改只保存在此设备，其他设备看不到；退出会清除此设备上的当前账号数据，未推送修改将永久丢失，已推送的内容可重新登录后从云端恢复。'
+    )
   );
   await confirm.getByTestId('sign-out-cancel').click();
   await expect(confirm).toHaveCount(0);

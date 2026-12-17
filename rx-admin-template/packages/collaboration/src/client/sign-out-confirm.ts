@@ -87,7 +87,8 @@ export function confirmSignOut(
   return new Promise(resolve => {
     const { dialog, box, close } = modal('退出账号', {
       icon: 'log-out',
-      description: '这些修改只保存在此设备，其他设备看不到；退出会清除此设备上的当前账号数据，未推送修改将永久丢失，已同步内容可重新登录后从云端恢复。'
+      description:
+        '这些修改只保存在此设备，其他设备看不到；退出会清除此设备上的当前账号数据，未推送修改将永久丢失，已推送的内容可重新登录后从云端恢复。'
     });
     dialog.dataset['testid'] = 'sign-out-confirm';
     const list = element('ul', '', 'list-disc space-y-1 ps-5 text-sm');
@@ -115,11 +116,7 @@ export function confirmSignOut(
     );
     const reasonId = `${dialog.getAttribute('aria-labelledby') ?? 'sign-out'}-push-reason`;
     if (!online) {
-      const offline = element(
-        'p',
-        '当前离线，不能推送；未推送的修改会在退出时删除',
-        'text-sm text-warning-content'
-      );
+      const offline = element('p', '当前离线，不能推送；未推送的修改会在退出时删除', 'text-sm text-warning-content');
       offline.id = reasonId;
       box.append(offline);
     }

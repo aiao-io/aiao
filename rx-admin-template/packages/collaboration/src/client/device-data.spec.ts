@@ -269,7 +269,9 @@ describe('退出账号时自动清理（ADMIN-US-234 AC#1）', () => {
     expect(ledger.list('alice')).toEqual([]);
     expect(ledger.list('bob')).toHaveLength(1);
     expect(session.getItem(`admin-collaboration-form:${JSON.stringify(['alice', 'team', 'app'])}`)).toBeNull();
-    expect(session.getItem(`admin-collaboration-form:conflicts:${JSON.stringify(['alice', 'team', 'app', 'pr:123'])}`)).toBeNull();
+    expect(
+      session.getItem(`admin-collaboration-form:conflicts:${JSON.stringify(['alice', 'team', 'app', 'pr:123'])}`)
+    ).toBeNull();
     expect(session.getItem(`admin-collaboration-form:${JSON.stringify(['bob', 'team', 'app'])}`)).toBe('{}');
   });
 });

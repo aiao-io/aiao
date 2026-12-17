@@ -2,8 +2,8 @@ import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Identity } from '../model.js';
 import { mountAccount } from './account-menu.js';
-import type { AuthSession } from './session.js';
 import type { DeviceDataOptions } from './device-data.js';
+import type { AuthSession } from './session.js';
 import { ShellLocationSignal } from './shell-location.js';
 import { TaskLedger, type TaskEntry } from './task-ledger.js';
 import { memoryStorage } from './team.testing.js';
@@ -35,10 +35,7 @@ class FakeSession extends EventTarget {
   logout = vi.fn(async () => undefined);
 }
 
-const setup = (
-  session: FakeSession,
-  storage = { ledger: memoryStorage(), intents: memoryStorage() }
-) => {
+const setup = (session: FakeSession, storage = { ledger: memoryStorage(), intents: memoryStorage() }) => {
   const host = document.createElement('span');
   document.body.append(host);
   const dispose = mountAccount(host, {
@@ -52,7 +49,8 @@ const setup = (
   return {
     dispose,
     signOut: () => host.querySelector<HTMLButtonElement>('button')?.click(),
-    item: (name: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === name)
+    item: (name: string) =>
+      [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === name)
   };
 };
 

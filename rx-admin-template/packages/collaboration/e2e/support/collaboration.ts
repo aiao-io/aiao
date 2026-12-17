@@ -391,6 +391,25 @@ export async function openPrTab(page: Page, tab: 'conversation' | 'commits' | 'f
   if (tab !== 'conversation') await expect(page).toHaveURL(new RegExp(`[?&]tab=${tab}(&|$)`));
 }
 /**
+ * 在评论框或回复框里经 `@` 提及一名成员（ADMIN-US-263 AC#8）：在正文末尾输入 `@`，从弹出的候选（`pr-mention-option`）里点选这名成员，
+ * 正文末尾写成 `@邮箱 `；发表时按正文里的邮箱决定通知收件人。协作面板可能在输入与点选之间整块重绘，每次尝试都从同一份正文重新输入。
+ *
+ * @param textbox - 评论框或回复框
+ * @param member - 被提及的成员：候选项按账号标识定位，正文里写的是邮箱
+ */
+export async function mentionMember(textbox: Locator, member: { id: string; email: string }) {
+  const typed = (await textbox.inputValue()).trimEnd();
+  const prefix = typed ? `${typed} @` : '@';
+  const option = textbox
+    .locator('xpath=ancestor::ui-field[1]')
+    .locator(`[data-testid="pr-mention-option"][data-member-id="${member.id}"]`);
+  await expect(async () => {
+    await textbox.fill(prefix);
+    await option.click({ timeout: 2_000 });
+    await expect(textbox).toHaveValue(`${prefix}${member.email} `, { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+}
+/**
  * 送审当前分支（ADMIN-US-262，一步完成）：经分支菜单里的主动作打开送审对话框（标题预填分支名），可选地填说明，确认后变更请求直接进入
  * 审核中、带合并预览，页面切到这条变更请求。主干保护为无需审核时同一个主动作写作「请求合并」，是同一条命令。调用前分支已推送、
  * 没有未推送的修改。

@@ -222,7 +222,9 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
       item.append(element('span', stepLabels[step]));
       if (failed) {
         const next = step === 'preflight' ? '保存或取消未保存的输入后重试' : '关闭其他标签页后从这一项重试';
-        item.append(element('span', tx('失败：{v0}。{v1}', { v0: state.failed!.reason, v1: tx(next) }), 'text-error', true));
+        item.append(
+          element('span', tx('失败：{v0}。{v1}', { v0: state.failed!.reason, v1: tx(next) }), 'text-error', true)
+        );
         item.append(button('重试', () => removeAll(), busy, { tone: 'ghost', testid: 'device-data-retry' }));
       }
       list.append(item);
@@ -394,7 +396,8 @@ function clearAccount(options: DeviceDataOptions): void {
   const drafts: string[] = [];
   for (let index = 0; index < session.length; index++) {
     const key = session.key(index);
-    if (key && (ownerOfFormDraft(key) === userId || key === `admin-collaboration-goto-push:${userId}`)) drafts.push(key);
+    if (key && (ownerOfFormDraft(key) === userId || key === `admin-collaboration-goto-push:${userId}`))
+      drafts.push(key);
   }
   for (const key of drafts) session.removeItem(key);
 }
@@ -403,7 +406,8 @@ function clearAccount(options: DeviceDataOptions): void {
 function ownerOfFormDraft(key: string): string | null {
   const prefix = 'admin-collaboration-form:';
   if (!key.startsWith(prefix)) return null;
-  const suffix = key.startsWith(`${prefix}conflicts:`) ? key.slice(`${prefix}conflicts:`.length) : key.slice(prefix.length);
+  const suffix =
+    key.startsWith(`${prefix}conflicts:`) ? key.slice(`${prefix}conflicts:`.length) : key.slice(prefix.length);
   try {
     const context: unknown = JSON.parse(suffix);
     return Array.isArray(context) && typeof context[0] === 'string' ? context[0] : null;

@@ -3,7 +3,6 @@ import { CollaborationError, demand } from '../model.js';
 import { quotaLimits } from '../quota-limits.js';
 import { noSpaceAccess } from '../space-features.js';
 import { auditView } from './audit-view.js';
-import { deviceDataLogout } from './device-data-entry.js';
 import { mountBranches } from './branches-view.js';
 import {
   changeRequestGroupOf,
@@ -16,6 +15,7 @@ import {
   type ChangeRequestTab
 } from './change-request-path.js';
 import type { SpaceGate } from './controller.js';
+import { deviceDataLogout } from './device-data-entry.js';
 import { isDetails, type Disclosures } from './disclosure.js';
 import {
   alert,

@@ -1,1 +1,1 @@
-export const sample = "fixture";
+export const sample = 'fixture';

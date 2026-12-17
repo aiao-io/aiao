@@ -10,6 +10,7 @@ import {
   enterWorkbench,
   exchangeCommit,
   login,
+  mentionMember,
   openPr,
   openPrTab,
   openView,
@@ -22,7 +23,7 @@ import {
 /**
  * 在改动上评论与审核、讨论的通知分类（ADMIN-US-263 AC#8，交付阶段第 1 步）的三端用例：三个 Playwright 项目跑同一份文件，中文与英文各一遍。
  * 作者甲是编辑者，乙是审核者，丙是合并者，丁由管理员担任（通知只看收件人是不是有效、持有查看权的成员，与他持有的其余权限无关）。
- * 评论、提及与回复走界面（改动行上的 `change-comment`、评论框 `change-composer`、提及多选 `pr-mention`）；退回修改、丁的回复与合并经命令入口
+ * 评论、提及与回复走界面（改动行上的 `change-comment`、评论框 `change-composer`、正文里输入 `@` 选的 `pr-mention-option`）；退回修改、丁的回复与合并经命令入口
  * （与界面上的同一条命令）。通知按收件人经只读投影逐条核对：类别、所在的变更请求与载荷（只有标识）。
  */
 
@@ -164,8 +165,7 @@ test(
     let composer = yi.page.getByTestId('change-composer');
     await expect(composer.getByRole('textbox')).toBeFocused();
     await composer.getByRole('textbox').fill('名称请再核对');
-    for (const id of [merger.id, admin.id])
-      await composer.locator(`[data-testid="pr-mention"] [data-member-id="${id}"]`).check();
+    for (const member of [merger, admin]) await mentionMember(composer.getByRole('textbox'), member);
     await composer.getByTestId('pr-comment').click();
     await expect(composer).toHaveCount(0, live);
     // 对整条记录、对整条变更请求各一条
@@ -210,8 +210,9 @@ test(
     await mentioned.click();
     const landed = thread(bing.page, '名称请再核对');
     await expect(landed).toBeInViewport(live);
-    await landed.locator(`[data-testid="pr-mention"] [data-member-id="${editor.id}"]`).check();
-    await landed.getByRole('textbox', { name: t('回复'), exact: true }).fill('已核对，甲再看一下');
+    const reply = landed.getByRole('textbox', { name: t('回复'), exact: true });
+    await reply.fill('已核对，甲再看一下');
+    await mentionMember(reply, editor);
     await landed.getByTestId('pr-reply').click();
     await expect(landed).toContainText('已核对，甲再看一下', live);
 
