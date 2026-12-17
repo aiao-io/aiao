@@ -20,9 +20,8 @@ function packageName({ source, manifest }) {
 }
 
 /**
- * rx → rx 品牌改名（2026-12-04，requirements/2026-12-04-rxdb-to-rx-rename-plan.md）：
- * 发布标签树里的旧包名按此表映射到现名后再做 baseline 对比，否则改名会被误读为
- * 「optional peer 被删 / 发布包未登记」。每完成一族改名追加一族，改名全部落地后此表封闭。
+ * 历史发布标签里的旧包名按此表映射到现名后再做 baseline 对比，否则改名会被误读为
+ * 「optional peer 被删 / 发布包未登记」。映射表用于兼容旧标签，不能删除。
  */
 const RENAMED_PACKAGE_NAMES = new Map([
   ['@aiao/rxdb', '@aiao/rx'],

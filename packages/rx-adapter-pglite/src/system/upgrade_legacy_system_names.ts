@@ -5,7 +5,8 @@
  * `AiaoRx.connect()` 在读迁移表**之前**调本模块（经 `AiaoRxAdapterPGlite.upgradeLegacySystemNames()`）：先问「现名迁移表在不在」
  * 会得到「不在」，于是走建新库的分支，旧库里的数据就看不见了。
  *
- * 约定（`requirements/2026-12-13-rx-persisted-identifier-migration-plan.md` §3.1、§3.3）：
+ * 约定见 `requirements/persisted-identifiers.json` 的系统标识条目和
+ * `website/docs/migration/persisted-identifiers.md`：
  * - **按目录探测，不看版本号**：0.0.28（系统 schema 7）、0.0.29（系统 schema 9）与开发分支上标成 8 的库走同一条路径。
  * - **原子**：全部改名、触发器重建、行名改写与墓碑在一个事务里；PostgreSQL 的 DDL 是事务性的，失败即整体回滚，
  *   库停在旧名完整状态。对端持有同一份存储或锁不到表时抛 `AiaoRxSystemMigrationLockError`，一行没动。

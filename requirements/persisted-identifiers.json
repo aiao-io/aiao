@@ -316,8 +316,6 @@
       "requirements/reviews/**",
       "benchmarks/reports/**",
       "requirements/generated/package-knowledge.*",
-      "requirements/2026-12-04-rxdb-to-rx-rename-plan.md",
-      "requirements/2026-12-13-rx-persisted-identifier-migration-plan.md",
       "scripts/audit/legacy-names.mjs",
       "scripts/audit/legacy-names.spec.mjs",
       "scripts/check-migration-release-gate.mjs",
