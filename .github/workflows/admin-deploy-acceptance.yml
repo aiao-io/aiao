@@ -1,0 +1,117 @@
+name: Admin deploy acceptance
+
+# 本地预演栈上的部署验收：ADMIN-US-217 与 ADMIN-US-270（D-12；D-39 把 ADMIN-US-270 的上线复验改为在本地预演栈上验证，
+# 这个工作流在全新的预演栈上全部通过即可关闭它）。部署层与演练类入口会替换预演栈上在线的发布、清空数据卷，不在开发机上跑，
+# 交给 CI 的全新环境。
+# 顺序照 rx-admin-template/deploy/README.md 的验收表（migration-check 必须在干净栈上第一个跑）。每一步都在前面失败时照跑，
+# 一次看全结果。全部通过后收集证据（collect-evidence 写到 $RUNNER_TEMP/admin-deploy-evidence，写完逐字节搜密钥原值），整个目录
+# 作为制品 admin-deploy-evidence 保留 30 天；失败时只上传 e2e 结果、.state/acceptance 与两份记录，不上传整个 .state（private/ 有密钥）。
+# 用时：此前约 13 分钟。第 5 步改为三端协作 e2e 加 RLS（Playwright 单 worker；ADMIN-US-217 在 11-18、11-29 的预演证据里
+# 55～61 例用了 6～12 分钟，CI 上按两倍估约 25 分钟），加上第 10 步的备份演练（一两分钟），估计 40～45 分钟，90 分钟上限仍够。
+# 只在本文件自己变动时触发；要重跑把下面 rerun 的数字加一。
+# rerun: 5
+on:
+  push:
+    branches: [admin-template]
+    paths:
+      - .github/workflows/admin-deploy-acceptance.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: true
+  NX_DAEMON: false
+  NX_NO_CLOUD: true
+  NODE_OPTIONS: --max-old-space-size=6144
+
+jobs:
+  deploy:
+    name: deploy acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+      - uses: ./.github/actions/setup-workspace
+        with:
+          free-disk: 'true'
+      - uses: ./.github/actions/nx-cache-restore
+      - uses: ./.github/actions/playwright-chromium
+
+      - name: 1 migration-check（干净栈）
+        run: |
+          pnpm exec nx run rx-admin-template:local-up --output-style=stream
+          pnpm exec nx run rx-admin-template:migration-check --output-style=stream
+      - name: 2 deploy-local 与 failure-drill
+        if: ${{ !cancelled() }}
+        run: |
+          pnpm exec nx run rx-admin-template:deploy-local --output-style=stream
+          pnpm exec nx run rx-admin-template:failure-drill --output-style=stream
+      - name: 3 env-check 与 secrets-check
+        if: ${{ !cancelled() }}
+        run: |
+          pnpm exec nx run rx-admin-template:env-check --output-style=stream
+          pnpm exec nx run rx-admin-template:secrets-check --output-style=stream
+      - name: 4 e2e-local otp
+        if: ${{ !cancelled() }}
+        run: pnpm exec nx run rx-admin-template:e2e-local --output-style=stream -- --otp 20
+      - name: 5 e2e-local 三端协作 e2e 与 RLS（打部署地址）
+        if: ${{ !cancelled() }}
+        run: pnpm exec nx run rx-admin-template:e2e-local --output-style=stream -- --project react --project angular --project vue --project rls e2e/collaboration.spec.ts e2e/deployed-rls.spec.ts
+      - name: 6 retention-check
+        if: ${{ !cancelled() }}
+        run: pnpm exec nx run rx-admin-template:retention-check --output-style=stream
+      - name: 7 monitor-drill
+        if: ${{ !cancelled() }}
+        run: pnpm exec nx run rx-admin-template:monitor-drill --output-style=stream
+      - name: 8 rollback-drill
+        if: ${{ !cancelled() }}
+        run: pnpm exec nx run rx-admin-template:rollback-drill --output-style=stream
+      - name: 9 benchmark-growth 与 benchmark-edge
+        if: ${{ !cancelled() }}
+        # 报告写进 .state/acceptance（collect-evidence 从那里取、过密钥扫描），不直接写进证据目录：
+        # collect-evidence 拒绝往已有文件的 --out 目录里写
+        run: |
+          acceptance="$GITHUB_WORKSPACE/rx-admin-template/deploy/local/.state/acceptance"
+          mkdir -p "$acceptance"
+          BENCH_LABEL='admin-deploy-acceptance' BENCH_OUT="$acceptance/benchmark-growth-$(date -u +%Y%m%dT%H%M%S).json" \
+            pnpm exec nx run admin-collaboration:benchmark-growth --output-style=stream
+          BENCH_OUT="$acceptance/benchmark-edge-$(date -u +%Y%m%dT%H%M%S).json" \
+            pnpm exec nx run admin-collaboration:benchmark-edge --output-style=stream
+      - name: 10 backup-drill
+        if: ${{ !cancelled() }}
+        run: pnpm exec nx run rx-admin-template:backup-drill --output-style=stream
+
+      - name: Collect deploy evidence
+        run: pnpm exec nx run rx-admin-template:collect-evidence --output-style=stream -- --out "$RUNNER_TEMP/admin-deploy-evidence"
+      - name: Upload deploy evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: admin-deploy-evidence
+          path: ${{ runner.temp }}/admin-deploy-evidence
+          retention-days: 30
+          if-no-files-found: error
+
+      # 只传这几样：.state/private 有由 .env.local 生成的 Kong 配置（含 API key）与 PgBouncer 口令文件，整个 .state 不能上传
+      - name: Upload results on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: deploy-acceptance-e2e
+          path: |
+            rx-admin-template/packages/collaboration/test-results
+            rx-admin-template/deploy/local/.state/acceptance
+            rx-admin-template/deploy/local/.state/acceptance.jsonl
+            rx-admin-template/deploy/local/.state/deployments.jsonl
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stack logs on failure
+        if: ${{ failure() }}
+        run: docker ps -a; docker compose -f rx-admin-template/deploy/local/docker-compose.yml logs --tail=200 2>&1 | tail -400 || true

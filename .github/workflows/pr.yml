@@ -1,0 +1,114 @@
+name: PR
+
+on:
+  pull_request:
+    # labeled：给 PR 加 `preview` 标签即可请求网站预览，不用再 push。
+    types: [opened, synchronize, reopened, labeled]
+
+# 最小权限。ci-template.yml 里也有一份同样的声明（reusable workflow 的 job 权限
+# 取调用方与被调用方的**交集**，两边都写死才不会被将来某次改动悄悄放宽）。
+#   actions: read     nrwl/nx-set-shas 要读历史 workflow run 找 base SHA
+#   contents: read    checkout
+#   id-token: write   Codecov 的 OIDC 上传（use_oidc: true）
+# pull-requests: write 仅由 website-preview-comment job 申请，用于更新预览链接。
+#
+# 这里的 id-token 只是**上限**：ci-template.yml 没有在 workflow 级要它，
+# 只有 coverage job 自己声明，其余 job 一律拿不到。这一行删不得（交集为空就没得签），
+# 但也别据此以为每个 job 都带着 id-token。
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+
+concurrency:
+  # 非 preview 的标签事件用 run_id 单独成组，避免取消同一分支上正在跑的 CI。
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'preview' && format('-label-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+jobs:
+  # lint / typecheck / build / test / coverage / e2e，全部按 affected 铺开成并行 job。
+  # 分支保护的 required status check 只需要挂一个：`ci / gate`。
+  # 它在 ci-template.yml 里 needs 了所有其它 job，任何一个红就红。
+  ci:
+    if: github.event.action != 'labeled' || github.event.label.name == 'preview'
+    uses: ./.github/workflows/ci-template.yml
+    with:
+      run_mode: affected
+      is_pr: true
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
+
+  # ---- Website 预览：给 PR 加 `preview` 标签 + CI 全绿 + 人工批准才构建、发布 ----------------------------------
+  # 拆开前每个 PR 每次 push 都要白跑一遍约 17 分钟的整站构建（只改 README 的 PR #252：
+  # CI 5 分钟，预览 23 分钟），还多占一个并发位。现在默认不构建。
+  #
+  # 没有 `preview` 标签的 PR 不会出现 website-approval，PR 检查不再停在 pending。
+  # 流程：加 `preview` 标签 → ci 全绿 → website-approval 停在「Waiting」→ PR 页面点 Review deployments → Approve
+  #       → website-build（约 17 分钟）→ website-preview 发布 → website-preview-comment 更新链接。
+  # 不批准就到此为止，不占 runner。新的 push 会取消上一轮（含在等批准的那个，见上面的 concurrency）。
+  #
+  # 环境 `website-preview` 在仓库 Settings → Environments 里配了 Required reviewers。
+  # 环境被删掉时 GitHub 会在首次引用时自动重建一个**没有保护规则**的同名环境，
+  # 这里就退化成「CI 一绿就自动发布」—— 删环境之前先改这里。
+  #
+  # fork / Dependabot PR 不发预览（website.yml 里也会拦），所以连批准都不请求。
+  website-approval:
+    needs: ci
+    if: contains(github.event.pull_request.labels.*.name, 'preview') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: website-preview
+    permissions: {}
+    steps:
+      # PR 编号经 env 传入；也别把 `#` 写进未加引号的 YAML 标量，那会被当成注释截断命令。
+      - env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: echo "Website preview approved for PR $PR_NUMBER"
+
+  website-build:
+    needs: website-approval
+    uses: ./.github/workflows/website-build.yml
+    permissions:
+      contents: read
+
+  website-preview:
+    needs: website-build
+    uses: ./.github/workflows/website.yml
+    permissions:
+      contents: read
+      deployments: write
+      pull-requests: read
+    with:
+      deployment-branch: pr-${{ github.event.pull_request.number }}
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+  website-preview-comment:
+    needs: website-preview
+    if: ${{ !cancelled() && needs.website-preview.outputs.deployment-url != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: website-preview-comment-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    env:
+      NX_NO_CLOUD: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+      - name: Update preview comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_STATE: open
+          ALIAS_URL: ${{ needs.website-preview.outputs.alias-url }}
+          DEPLOYMENT_URL: ${{ needs.website-preview.outputs.deployment-url }}
+        run: pnpm exec nx run website:preview-comment --output-style=stream

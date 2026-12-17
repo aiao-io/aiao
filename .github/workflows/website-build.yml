@@ -1,0 +1,58 @@
+name: Website build
+
+# 只构建、不发布：不拿任何部署凭据，产物以 artifact 交给同一轮 run 里的 website.yml 发布。
+#
+# 从 website.yml 拆出来，是为了让构建不必等 CI：
+#   - main：构建与 ci 并行，ci 绿了直接发布。拆开前 deploy-website `needs: ci`，
+#     17 分钟的构建排在 ci 之后串行（main run 47043026314：ci 27m + website 19m = 47m）。
+#   - PR：构建排在 CI 通过与人工审批之后（见 pr.yml），未审批的 PR 不构建。
+#
+# 产物先打成一个 tar.gz 再上传：website/build 约 2 万个文件、1.8GB，upload-artifact 逐个处理会慢得多；
+# 已经 gzip 过，上传时不再压缩（compression-level: 0）。
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NX_NO_CLOUD: 'true'
+      NODE_OPTIONS: --max-old-space-size=4096
+      DOCUSAURUS_SSR_CONCURRENCY: '1'
+      DOCUSAURUS_SSG_WORKER_THREAD_COUNT: '1'
+      DOCUSAURUS_NO_PERSISTENT_CACHE: 'true'
+      RAYON_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-workspace
+        with:
+          free-disk: 'true'
+
+      - uses: ./.github/actions/nx-cache-restore
+
+      - name: Build website
+        run: pnpm exec nx run website:build --output-style=stream
+
+      - name: Check Pages asset limits
+        run: pnpm exec nx run website:pages-check --output-style=stream
+
+      - name: Pack website build
+        run: tar -czf "$RUNNER_TEMP/website-build.tar.gz" -C website build
+
+      - name: Upload website build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: website-build
+          path: ${{ runner.temp }}/website-build.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error

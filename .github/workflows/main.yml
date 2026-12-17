@@ -1,0 +1,55 @@
+name: main
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# 与 pr.yml 同一份最小权限。id-token 只是给被调用 workflow 的**上限**：
+# ci-template.yml 里只有 coverage job 声明它（Codecov OIDC），其余 job 拿不到。
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+
+# cancel-in-progress 必须是 false：group 里的 ref 在 main 上恒等于 refs/heads/main，
+# 开着的话连续两次推送会把前一次**取消掉**，于是那个 commit 在 GitHub 上永远停在
+# 「已取消」——既没有绿也没有红。想二分定位一次回归时，历史上会有一串空洞。
+# PR 上则相反：新 push 意味着旧 commit 的结论已经没人关心了，那边保持 true。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # 推送从上次成功的 main 累计变更。手动运行、缺少可信基线或改动公共基础设施时走全量。
+  ci:
+    uses: ./.github/workflows/ci-template.yml
+    with:
+      run_mode: ${{ github.event_name == 'push' && 'affected' || 'run-many' }}
+      is_pr: false
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
+
+  # 构建不等 ci：两者并行，ci 绿了再发布（拆开前构建排在 ci 之后串行，main 一轮 47 分钟里有 19 分钟是它）。
+  # 构建 job 不拿部署凭据；ci 红了发布 job 不启动，构建产物 1 天后过期。
+  website-build:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/website-build.yml
+    permissions:
+      contents: read
+
+  deploy-website:
+    needs: [ci, website-build]
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/website.yml
+    permissions:
+      contents: read
+      deployments: write
+      pull-requests: read
+    with:
+      deployment-branch: main
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

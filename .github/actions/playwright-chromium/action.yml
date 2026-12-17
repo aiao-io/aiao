@@ -1,0 +1,155 @@
+name: Playwright chromium
+description: 装 Playwright chromium（含系统依赖），带缓存。
+
+# 只装 chromium，不装全套。
+# 理由：全仓 16 处 `browser:` 声明里，firefox / webkit 那 3 处都是注释掉的
+# （packages/rx、rx-plugin-graph、rx-adapter-wa-sqlite），四个 e2e config 同理。
+# 旧 CI 在 test job 里 `playwright install --with-deps` 装全套、e2e job 只装 chromium，
+# 两边被迫用不同的 cache key 才不会互相污染。现在统一成一个 key，缓存复用率也上来了。
+# 将来若真放开 firefox/webkit：改这里的安装参数**和** key，两者必须同时改。
+#
+# 系统依赖不走 `--with-deps`，改成「探测缺库才装」，见下方两个 Linux-only 步骤。
+# 背景：run 里 `install-deps` 单步跑了 31 分钟（job timeout 才 40 分钟）。不是 apt
+# 装得慢，是 GitHub runner 默认的 azure.archive.ubuntu.com 那会儿不可达，日志里
+# 一片 `Ign:` 就是证据；apt 默认 Timeout 120s / Retries 3，六个 repo 条目轮着超时
+# 重试才回落到 archive.ubuntu.com。这个 action 一轮 CI 被引用 5 处（test lane × N /
+# test-browser / acceptance / e2e / benchmark），等于每轮都要赌好几次。
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve Playwright versions
+      id: version
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        package_count=$(find node_modules/.pnpm -path '*/node_modules/playwright/package.json' -type f | wc -l | tr -d ' ')
+        if [ "$package_count" -eq 0 ]; then
+          echo "未找到已安装的 Playwright 包" >&2
+          exit 1
+        fi
+
+        version_key=$(
+          find node_modules/.pnpm -path '*/node_modules/playwright/package.json' -type f |
+            while read -r package_json; do
+              node -p "require(process.argv[1]).version" "$PWD/$package_json"
+            done |
+            sort -u |
+            paste -sd- -
+        )
+        echo "versions=$version_key" >> "$GITHUB_OUTPUT"
+        echo "Playwright versions: $version_key"
+
+    # restore + 只在 main 上 save，不用会在每个分支回写的 actions/cache：PR 作用域写的那份只有该 PR
+    # 看得见（2026-12-05 缓存列表里 3 份 PR 作用域的副本、main 上一份都没有，后者已被 LRU 挤掉）。
+    - name: Restore Playwright browsers
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-chromium-${{ runner.os }}-${{ steps.version.outputs.versions }}
+
+    # Playwright 用 marker 文件判断浏览器是否已安装。缓存可能同时含有多个版本，
+    # 所以按每个已安装的 CLI 定位目录，再按真实可执行文件决定是否强制补装。
+    - name: Verify and install chromium
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        cli_file=$(mktemp)
+        trap 'rm -f "$cli_file"' EXIT
+        find node_modules/.pnpm -path '*/node_modules/playwright/package.json' -type f |
+          while read -r package_json; do
+            package_dir=${package_json%/package.json}
+            version=$(node -p "require(process.argv[1]).version" "$PWD/$package_json")
+            printf '%s\t%s\n' "$version" "$package_dir/cli.js"
+          done |
+          sort -t $'\t' -k1,1 -u > "$cli_file"
+
+        while IFS=$'\t' read -r version cli; do
+          echo "检查 Playwright $version 的 Chromium"
+
+          chromium_dir=$(node "$cli" install --dry-run --no-shell chromium \
+            | awk '/Chrome for Testing/{capture=1; next} capture && /Install location:/ {print $3; exit}')
+          headless_shell_dir=$(node "$cli" install --dry-run --only-shell chromium \
+            | awk '/Chrome Headless Shell/{capture=1; next} capture && /Install location:/ {print $3; exit}')
+
+          chromium_bin=''
+          if [ -n "$chromium_dir" ]; then
+            chromium_bin=$(find "$chromium_dir" -type f -perm -111 -name chrome -print -quit 2>/dev/null || true)
+          fi
+          if [ -z "$chromium_bin" ]; then
+            echo "未找到 Playwright $version 的 Chromium，强制补装"
+            node "$cli" install --force --no-shell chromium
+          fi
+
+          headless_shell_bin=''
+          if [ -n "$headless_shell_dir" ]; then
+            headless_shell_bin=$(find "$headless_shell_dir" -type f -perm -111 \
+              -name chrome-headless-shell -print -quit 2>/dev/null || true)
+          fi
+          if [ -z "$headless_shell_bin" ]; then
+            echo "未找到 Playwright $version 的 Chromium headless shell，强制补装"
+            node "$cli" install --force --only-shell chromium
+          fi
+
+          chromium_bin=$(find "$chromium_dir" -type f -perm -111 -name chrome -print -quit 2>/dev/null || true)
+          headless_shell_bin=$(find "$headless_shell_dir" -type f -perm -111 \
+            -name chrome-headless-shell -print -quit 2>/dev/null || true)
+          if [ -z "$chromium_bin" ] || [ -z "$headless_shell_bin" ]; then
+            echo "Playwright $version 浏览器安装后仍缺少可执行文件" >&2
+            exit 1
+          fi
+        done < "$cli_file"
+
+    # 一轮 CI 里有十几个 job 用这个 action，同 key 只有第一个写入成功，其余打一条 warning，无害。
+    - name: Save Playwright browsers
+      if: steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+
+    # 这份配置对整个 job 生效（不止本 action），有意为之：任何 apt 使用者都该有上界，
+    # 同时把 runner 偶发不可达的 azure 镜像切到 archive 镜像。
+    - name: Configure apt network
+      if: runner.os == 'Linux'
+      uses: ./.github/actions/configure-apt
+
+    # 缓存只覆盖 ~/.cache/ms-playwright 里的浏览器二进制，apt 装的系统库不在里面，
+    # 所以缓存命中时依赖仍需确认 —— 但 ubuntu-latest 镜像本身预装了 Chrome/Chromium/
+    # Firefox，chromium 要的那批库（libnss3 / libatk / libgbm / libasound2t64 …）本来就在。
+    # 与其无条件跑 apt，不如 ldd 探一把：正常情况 0 秒，镜像哪天真裁了库也能自愈。
+    # 探不到二进制（理论上不该发生）时按「需要装」处理，宁可慢也不要跑到测试里才炸。
+    - name: Ensure system dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        need=0
+        found=0
+        for bin in ~/.cache/ms-playwright/*/chrome-linux*/chrome \
+                   ~/.cache/ms-playwright/*/chrome-linux*/headless_shell \
+                   ~/.cache/ms-playwright/*/chrome-headless-shell-linux*/chrome-headless-shell; do
+          [ -x "$bin" ] || continue
+          found=1
+          if ldd "$bin" 2>/dev/null | grep -q 'not found'; then
+            need=1
+            echo "缺库：$bin"
+            ldd "$bin" 2>/dev/null | grep 'not found' || true
+          fi
+        done
+
+        if [ "$found" = 0 ]; then
+          echo "未找到 chromium 二进制，保守起见执行 install-deps"
+          need=1
+        fi
+
+        if [ "$need" = 0 ]; then
+          echo "runner 镜像已含 chromium 全部系统依赖，跳过 apt"
+          exit 0
+        fi
+
+        # 有上界地失败，而不是磨到 job timeout 才被掐。
+        timeout 600 pnpm exec playwright install-deps chromium

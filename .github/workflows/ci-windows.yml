@@ -1,0 +1,69 @@
+name: CI Windows
+
+# Windows 上只验一件事：**跨平台可移植性**。
+#
+# 这个仓库到处是路径拼接、`file://` URL、OPFS/SQLite 的文件句柄、以及生成器
+# 往磁盘写文件 —— 这些正是在 Windows 上会因为 `\` vs `/`、盘符、大小写不敏感
+# 而炸掉的地方。功能正确性由 Linux 上的 PR/main 流水线负责，这里不重复。
+#
+# 因此**故意不做**的事：
+#   - 不装 Playwright、不跑 e2e：浏览器行为与 OS 无关，装一次要 5 分钟。
+#   - 不传 Codecov：覆盖率按包合并，同一份数据传两遍只会让 Codecov 的
+#     基线在 Linux/Windows 之间反复横跳，制造假告警。
+#   - 不跑 affected：手动触发时没有可靠的 base SHA，全量跑才有意义。
+#
+# 手动触发（workflow_dispatch）而非定时：Windows runner 的分钟数按 2 倍计费，
+# 而这类问题的引入频率远低于每日一次。改动到路径处理时手动跑一轮即可。
+
+on:
+  workflow_dispatch:
+
+# 只读。这条流水线不上传任何东西，也就不需要 id-token。
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # nx.app 上的 workspace 处于 disabled 状态（免费额度用尽），不关掉的话
+  # 下面的 run-many 会在握手处被 Nx 直接掐掉。详见 ci-template.yml 的同名注释。
+  NX_NO_CLOUD: true
+
+jobs:
+  main-windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+
+      # 这里没有 ssh-agent。历史版本挂了 webfactory/ssh-agent + SSH_PRIVATE_KEY，
+      # 但 pnpm-lock.yaml 里 `git+ssh` / `ssh://` 依赖是 0 条 —— 唯一看起来像
+      # 私有源的 wa-sqlite 走的是 codeload 的 HTTPS tarball。也就是说那把私钥
+      # 从来没被用过，却在每次运行里被注入进 runner 环境。删掉。
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: 'pnpm'
+
+      - run: pnpm install --frozen-lockfile
+
+      # typecheck 排在最前，且单独一步：TS 的 moduleResolution 在大小写不敏感的
+      # NTFS 上会放过 `import './Foo'` 引 `foo.ts` 这类写法，反过来也一样 ——
+      # 这是 Windows 专属 CI 最有价值的一条信号，不该被埋在 run-many 的合并输出里。
+      - run: pnpm exec nx run-many -t typecheck --output-style=stream
+
+      - run: pnpm exec nx run-many -t build lint test --output-style=stream
+
+      # scripts/ 下的工具脚本不属于任何 Nx 项目，run-many 碰不到。
+      # 它们里面全是 path.join / file URL / `git` 子进程调用，恰恰是最容易只在
+      # Windows 上炸的一类代码。
+      - run: pnpm test-scripts

@@ -1,0 +1,21 @@
+[mcp_servers.angular-cli]
+command = "npx"
+args = [
+    "-y",
+    "@angular/cli",
+    "mcp",
+]
+
+[mcp_servers.nx-mcp]
+command = "npx"
+args = [
+    "nx",
+    "mcp",
+]
+
+[mcp_servers.playwright]
+command = "npx"
+args = [
+    "-y",
+    "@playwright/mcp@latest",
+]
