@@ -2,7 +2,7 @@
 
 # AiaoRX
 
-[![PR CI](https://github.com/aiao-io/rx/actions/workflows/pr.yml/badge.svg?branch=main)](https://github.com/aiao-io/rx/actions/workflows/pr.yml)
+[![PR CI](https://github.com/aiao-io/rx/actions/workflows/aiao.yml/badge.svg?branch=main)](https://github.com/aiao-io/rx/actions/workflows/aiao.yml)
 [![npm](https://img.shields.io/npm/v/@aiao/rx)](https://www.npmjs.com/package/@aiao/rx)
 [![codecov](https://codecov.io/gh/aiao-io/rx/graph/badge.svg?token=VJW8U2PNBG)](https://codecov.io/gh/aiao-io/rx)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
