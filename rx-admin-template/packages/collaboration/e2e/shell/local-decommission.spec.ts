@@ -270,11 +270,11 @@ test(
     await enterWorkbench(page);
     await createRecord(page, '资产分类', { 分类名: '推送的一条' });
     await pushBranch(page);
-    await createRecord(page, '资产分类', { 分类名: '未推送甲' });
-    await createRecord(page, '资产分类', { 分类名: '未推送乙' });
     await logout(page);
     await login(page, await freshOtp(request, fixture.accounts.editor));
     await enterWorkbench(page);
+    await createRecord(page, '资产分类', { 分类名: '未推送甲' });
+    await createRecord(page, '资产分类', { 分类名: '未推送乙' });
     await accountMenu(page).click();
     await page.getByTestId('account-device-data').click();
     const dialog = page.getByTestId('device-data');

@@ -4,6 +4,7 @@
  */
 
 let opener: (() => void) | undefined;
+let logout: (() => Promise<void>) | undefined;
 
 /**
  * 登记打开「此设备上的数据」的函数（账号菜单挂载时）。
@@ -25,4 +26,26 @@ export function registerDeviceDataOpener(open: () => void): () => void {
  */
 export function deviceDataOpener(): (() => void) | undefined {
   return opener;
+}
+
+/**
+ * 登记账号菜单的清理并退出动作，供邀请页的「换用其他账号」共用。
+ *
+ * @param run - 清理当前账号的本机数据并退出
+ * @returns 撤销登记
+ */
+export function registerDeviceDataLogout(run: () => Promise<void>): () => void {
+  logout = run;
+  return () => {
+    if (logout === run) logout = undefined;
+  };
+}
+
+/**
+ * 运行当前登记的账号清理并退出动作。
+ *
+ * @returns 清理并退出；账号菜单尚未挂载时为 null
+ */
+export function deviceDataLogout(): (() => Promise<void>) | null {
+  return logout ?? null;
 }

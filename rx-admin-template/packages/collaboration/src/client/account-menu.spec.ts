@@ -1,6 +1,6 @@
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CollaborationError, type Identity } from '../model.js';
+import type { Identity } from '../model.js';
 import type { Role } from '../roles.js';
 import { answerTabs } from './account-channel.js';
 import { mountAccount, type AccountMenuOptions } from './account-menu.js';
@@ -14,6 +14,7 @@ import { TaskLedger, type TaskEntry } from './task-ledger.js';
 import { accountHub, memoryStorage } from './team.testing.js';
 import { disposeUiSdkDom, installUiSdkDom } from './ui-sdk-dom.testing.js';
 
+const RuntimeEvent = globalThis.Event;
 let window: Window;
 beforeEach(async () => {
   window = new Window();
@@ -31,9 +32,11 @@ afterEach(async () => {
 class FakeSession extends EventTarget {
   user: Identity | null = { id: 'alice', email: 'alice@example.test', verified: true };
   online = true;
+  assertCanLogout = vi.fn();
+  logoutAfterCheck = vi.fn(async () => this.logout());
   logout = vi.fn(async () => {
     this.user = null;
-    this.dispatchEvent(new Event('change'));
+    this.dispatchEvent(new RuntimeEvent('change'));
   });
 }
 function setup(
@@ -52,7 +55,9 @@ function setup(
     navigate,
     currentUrl: () => current,
     storage,
-    ...extra
+    ...extra,
+    channel: extra.channel ?? (() => undefined),
+    deviceData: extra.deviceData ?? { teamDatabase: async () => (() => undefined) as never }
   });
   const details = () => host.querySelector<HTMLDetailsElement>('details[data-testid="account-menu"]');
   const item = (name: string) => [...host.querySelectorAll('button')].find(node => node.textContent === name)!;
@@ -95,11 +100,12 @@ describe('顶栏账号菜单', () => {
     expect(item('团队协作')).toBeUndefined();
     expect(item('退出账号')).toBeDefined();
   });
-  it('没有本机数据的入口：本机工作台库已下线（ADMIN-US-267 AC#2）', () => {
+  it('账号菜单提供此设备数据清理入口，但不再列出已下线的本机工作台库（ADMIN-US-267 AC#2）', () => {
     const { details, item, host } = setup();
     details()!.open = true;
     expect(host.querySelector('[data-testid="account-local-data"]')).toBeNull();
     expect(details()!.textContent).not.toContain('本机数据');
+    expect(item('此设备上的数据')).toBeDefined();
     expect(item('退出账号')).toBeDefined();
   });
   it('离线时说明正在使用上次验证过的身份', () => {
@@ -107,7 +113,7 @@ describe('顶栏账号菜单', () => {
     fake.online = false;
     expect(setup(fake).details()!.textContent).toContain('离线 · 使用上次验证过的身份');
   });
-  it('此设备有未推送修改时「退出账号」先弹确认（ADMIN-US-234 AC#1）：取消时会话不变；仍然退出才退出；先去推送记下第一条分支、到「我的修改」页，账号未退出', async () => {
+  it('此设备有未推送修改时「退出账号」先弹确认（ADMIN-US-234 AC#1）：取消时会话不变；清理并退出才启动本机清理；先去推送记下第一条分支、到「我的修改」页，账号未退出', async () => {
     const storage = { ledger: memoryStorage(), intents: memoryStorage() };
     const ledger = new TaskLedger(storage.ledger);
     const entry = (taskId: string, unpushed: number, createdAt: number): TaskEntry => ({
@@ -191,22 +197,27 @@ describe('顶栏账号菜单', () => {
     expect(dialog()!.textContent).toContain('当前离线，不能推送');
     expect(dialog()!.querySelector('[data-testid="sign-out-goto-push"]')!.getAttribute('aria-disabled')).toBe('true');
   });
-  it('此设备没有未推送修改：不弹确认，直接退出', async () => {
+  it('此设备没有未推送修改：不弹退出确认，先自动清理本机数据再退出', async () => {
     const { item, fake } = setup();
     item('退出账号').click();
-    await vi.waitFor(() => expect(fake.logout).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(fake.logoutAfterCheck).toHaveBeenCalledOnce());
+    expect(fake.assertCanLogout).toHaveBeenCalledOnce();
+    expect(fake.logout).toHaveBeenCalledOnce();
     expect(document.querySelector('[data-testid="sign-out-confirm"]')).toBeNull();
+    expect(document.querySelector('[data-testid="device-data"]')).toBeNull();
   });
-  it('退出账号经全局会话；被拒绝（例如还有没保存的输入）时原因显示在菜单里', async () => {
+  it('会话退出失败时保留清理进度并可从退出步骤重试', async () => {
     const fake = new FakeSession();
-    fake.logout.mockRejectedValueOnce(new CollaborationError('unsaved', '先在编辑界面里保存或取消未保存的输入'));
-    const { details, item, host } = setup(fake);
-    details()!.open = true;
+    fake.logoutAfterCheck.mockRejectedValueOnce(new Error('认证服务退出失败'));
+    const { item } = setup(fake);
     item('退出账号').click();
-    await vi.waitFor(() => expect(host.textContent).toContain('先在编辑界面里保存或取消未保存的输入'));
-    expect(details()!.open).toBe(true);
-    item('退出账号').click();
-    await vi.waitFor(() => expect(details()).toBeNull());
+    const step = () => document.querySelector<HTMLElement>('[data-testid="device-data-step"][data-step="logout"]');
+    await vi.waitFor(() => expect(step()?.dataset['state']).toBe('failed'));
+    expect(step()?.textContent).toContain('认证服务退出失败');
+    expect(fake.logoutAfterCheck).toHaveBeenCalledOnce();
+    document.querySelector<HTMLButtonElement>('[data-testid="device-data-retry"]')!.click();
+    await vi.waitFor(() => expect(fake.logoutAfterCheck).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(document.querySelector('[data-testid="device-data"]')).toBeNull());
     expect(item('登录')).toBeDefined();
   });
   it('点在菜单外或按 Esc 收起', () => {
@@ -278,16 +289,13 @@ describe('账号菜单里的「我的角色」（ADMIN-US-241、契约 C12）', 
     expect(fake.logout).not.toHaveBeenCalled();
     expect(document.querySelector('[data-testid="sign-out-confirm"]')).toBeNull();
   });
-  it('「此设备上的数据」：给出移除入口时菜单里有这一项，点它收起菜单并按需打开对话框（ADMIN-US-234 AC#5）', async () => {
-    const { host, details } = setup(undefined, undefined, undefined, undefined, {
-      deviceData: { teamDatabase: async () => (() => undefined) as never }
-    });
+  it('「此设备上的数据」入口打开同一个清理对话框（ADMIN-US-234 AC#5）', async () => {
+    const { host, details } = setup();
     details()!.open = true;
     host.querySelector<HTMLButtonElement>('[data-testid="account-device-data"]')!.click();
     expect(details()!.open).toBe(false);
     await vi.waitFor(() => expect(document.querySelector('[data-testid="device-data"]')).not.toBeNull());
-    const { host: plain } = setup();
-    expect(plain.querySelector('[data-testid="account-device-data"]')).toBeNull();
+    document.querySelector<HTMLButtonElement>('[data-testid="device-data-close"]')!.click();
   });
   it('给出移除入口时登记移除工作台副本的入口（ADMIN-US-236 重新载入本机副本经它删库），卸载时撤销', () => {
     const { dispose } = setup(undefined, undefined, undefined, undefined, {

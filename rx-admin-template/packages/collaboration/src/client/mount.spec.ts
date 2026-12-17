@@ -6,6 +6,7 @@ import type { SpaceLoadState, WorkspaceEntry } from './controller.js';
 import { modal } from './elements.js';
 import { firstSaveHint } from './hints.js';
 import { createInvitationLink } from './invitation-link.js';
+import { registerDeviceDataLogout } from './device-data-entry.js';
 import { mountCollaboration, type CollaborationOptions, type SpaceRouteState } from './mount.js';
 import { schemaTabChannelName } from './schema-gate.js';
 import type { AuthSession } from './session.js';
@@ -1182,10 +1183,14 @@ describe('邀请的落地卡片', () => {
       outsider(prepared);
       prepared.previewInvitation.mockResolvedValue(null);
     });
+    const logout = vi.fn(async () => controller.logout());
+    const unregister = registerDeviceDataLogout(logout);
     await vi.waitFor(() => expect(card(host).dataset['state']).toBe('invalid'));
     action(host, 'invite-switch-account').click();
-    await vi.waitFor(() => expect(controller.logout).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
+    expect(controller.logout).toHaveBeenCalledTimes(1);
     expect(location.hash).toMatch(/^#join=/);
+    unregister();
   });
 
   it('页面已经打开时地址的片段换成另一份邀请（在地址栏里再打开一条链接）：卡片重新读预览；卸载后不再响应', async () => {

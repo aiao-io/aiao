@@ -25,7 +25,6 @@ import {
   login,
   logout,
   mergedElsewhere,
-  openBranch,
   openPushBox,
   openView,
   pushBoxAction,
@@ -780,7 +779,7 @@ test(
 );
 
 test(
-  '换账号：甲退出后同步组从页面移除；乙登录进入后读不到甲的分支、↑N、轮次、最近一轮结果与需要处理，轮次从 0 起；甲在途请求的回应迟到不改乙的状态；甲再登录回来，未推送的修改仍在（ADMIN-US-227 AC#10）',
+  '换账号：甲退出后同步组从页面移除；乙登录进入后读不到甲的分支、↑N、轮次、最近一轮结果与需要处理，轮次从 0 起；甲在途请求的回应迟到不改乙的状态；甲再登录回来，已清理的未推送修改不恢复（ADMIN-US-227 AC#10）',
   bilingual,
   async ({ page }) => {
     const fixture = await roleFixture(page.request);
@@ -839,12 +838,11 @@ test(
     await expect(group(page)).toHaveAttribute('data-sync-round', '0');
     await logout(page);
 
-    // 甲再登录回来：分支与未推送的修改都在
+    // 甲再登录回来：上次退出清理了本机副本与未推送修改
     await login(page, await freshOtp(page.request, editor));
     await enterWorkbench(page);
-    await expect.poll(() => branchMenuNames(page), firstOpenOnNewDevice).toContain('甲的分支');
-    await openBranch(page, '甲的分支');
-    await expectUnpushed(page, 2);
-    await expectList(page, '资产分类', 'name', ['甲的一', '甲的二']);
+    await expect.poll(() => branchMenuNames(page), firstOpenOnNewDevice).not.toContain('甲的分支');
+    await expect(part(page, 'sync-pushable-count')).toHaveCount(0);
+    await expectList(page, '资产分类', 'name', []);
   }
 );

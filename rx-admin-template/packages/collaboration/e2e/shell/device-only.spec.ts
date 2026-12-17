@@ -55,7 +55,7 @@ test('已推送过的分支另有 2 项未推送修改：芯片显示「未推�
   await expect(branchChip(page)).toContainText(t('未推送 {v0}', { v0: 1 }));
 });
 
-test('有两条分支各有未推送修改时退出账号：确认框逐行列出分支名与项数，写明只保存在此设备、退出不会删除、其他设备看不到；取消不变；先去推送切到第一条分支并打开「我的修改」页、账号未退出；仍然退出回到登录页，重新登录后两条分支的修改仍在（AC#1）', async ({
+test('有两条分支各有未推送修改时退出账号：确认框列出将清理的修改；取消不变；先去推送不清理；清理并退出后本机数据删除（AC#1）', async ({
   page
 }) => {
   const fixture = await roleFixture(page.request, 0, 'none');
@@ -63,7 +63,6 @@ test('有两条分支各有未推送修改时退出账号：确认框逐行列�
   await enterWorkbench(page);
   await createTask(page, '分支甲');
   for (const name of ['甲一', '甲二', '甲三']) await createRecord(page, '资产分类', { 分类名: name });
-  // 离开分支时内核把此刻的 ↑N 记进这条分支的本机记录（退出确认读它）：等 ↑N 算到 3 再建分支，否则记下的是还没算完的 2
   await expect(pushableBadge(page)).toHaveText('3');
   await createTask(page, '分支乙');
   await createRecord(page, '资产分类', { 分类名: '乙一' });
@@ -85,32 +84,40 @@ test('有两条分支各有未推送修改时退出账号：确认框逐行列�
   await expect(rows.nth(1)).toHaveAttribute('data-unpushed', '1');
   await expect(rows.nth(1)).toContainText('分支乙');
   await expect(confirm).toContainText(
-    t('这些修改只保存在此设备：退出不会删除它们，其他设备看不到；同一账号在此设备重新登录后仍在。')
+    t('这些修改只保存在此设备，其他设备看不到；退出会清除此设备上的当前账号数据，未推送修改将永久丢失，已同步内容可重新登录后从云端恢复。')
   );
   await confirm.getByTestId('sign-out-cancel').click();
   await expect(confirm).toHaveCount(0);
   await expect(accountMenu(page)).toBeVisible();
-  // 先去推送：切到第一条有未推送修改的分支，打开「我的修改」页；账号未退出
+  await expect(pushableBadge(page)).toHaveText('1');
   await signOut();
   await confirm.getByTestId('sign-out-goto-push').click();
   await expect(page).toHaveURL(/\/my-changes(\?|$)/);
   await expect(branchChip(page)).toContainText(t('分支：{v0}', { v0: '分支甲' }), { timeout: 20_000 });
   await expect(myChanges(page).getByTestId('my-changes-row')).toHaveCount(3);
   await expect(accountMenu(page)).toBeVisible();
-  // 仍然退出：回到登录页；同一账号重新登录后两条分支的修改仍在
   await signOut();
   await confirm.getByTestId('sign-out-anyway').click();
-  await expect(page).toHaveURL(/\/login\?redirect=/);
-  // 验证码用过即失效：重新登录换新的
+  await expect(page.getByTestId('device-data')).toBeVisible();
+  await expect(page).toHaveURL(/\/login\?redirect=/, { timeout: 30_000 });
+  const remaining = await page.evaluate(async userId => {
+    const prefix = `admin-collaboration-branch-v1:${JSON.stringify([userId]).slice(0, -1)},`;
+    return {
+      branches: Object.keys(localStorage).filter(key => key.startsWith(prefix)),
+      workbench: localStorage.getItem(`admin-collaboration-workbench-v1:${JSON.stringify([userId])}`),
+      databases: (await indexedDB.databases())
+        .map(database => database.name ?? '')
+        .filter(name => /-[0-9a-f]{20}@0_1\.sqlite\.db$/.test(name))
+    };
+  }, fixture.accounts.editor.id);
+  expect(remaining).toEqual({ branches: [], workbench: null, databases: [] });
   await login(page, await freshOtp(page.request, fixture.accounts.editor));
   await enterWorkbench(page);
-  await openBranch(page, '分支甲');
-  await expect(pushableBadge(page)).toHaveText('3');
-  await openBranch(page, '分支乙');
-  await expect(pushableBadge(page)).toHaveText('1');
+  await expect(pushableBadge(page)).toHaveCount(0);
+  await expect(branchChip(page)).toHaveAttribute('data-branch-state', 'trunk');
 });
 
-test('设备离线且有未推送修改时退出账号：确认框写明离线不能推送、退出后要联网登录才能再打开这些修改；「先去推送」停用、点了不动并读出原因，取消、导出与仍然退出仍可用；取消后账号与修改不变（AC#2）', async ({
+test('设备离线且有未推送修改时退出账号：确认框写明退出会删除未推送修改；「先去推送」停用、点了不动并读出原因，取消与导出可用；取消后账号与修改不变（AC#2）', async ({
   page
 }) => {
   const fixture = await roleFixture(page.request, 0, 'none');
@@ -130,7 +137,7 @@ test('设备离线且有未推送修改时退出账号：确认框写明离线�
     await expect(confirm).toBeVisible();
     await expect(confirm.getByTestId('sign-out-confirm-row')).toHaveCount(1);
     await expect(confirm.getByTestId('sign-out-confirm-row')).toHaveAttribute('data-unpushed', '2');
-    const reason = t('当前离线，不能推送；退出后要联网登录才能再打开这些修改');
+    const reason = t('当前离线，不能推送；未推送的修改会在退出时删除');
     await expect(confirm).toContainText(reason);
     // 「先去推送」停用但仍可聚焦，描述指向写明原因的那一句；点它不动
     const push = confirm.getByTestId('sign-out-goto-push');

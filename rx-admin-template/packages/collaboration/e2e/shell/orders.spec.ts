@@ -700,7 +700,7 @@ test(
       t('订单：{v0} 个未推送的订单操作', { v0: 2 })
     );
     await expect(confirm).toContainText(
-      t('这些修改只保存在此设备：退出不会删除它们，其他设备看不到；同一账号在此设备重新登录后仍在。')
+      t('这些修改只保存在此设备，其他设备看不到；退出会清除此设备上的当前账号数据，未推送修改将永久丢失，已同步内容可重新登录后从云端恢复。')
     );
     await confirm.getByTestId('sign-out-device-data').click();
     const data = page.getByTestId('device-data');

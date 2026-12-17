@@ -44,7 +44,7 @@ export const caseMigrations: Readonly<Record<string, CaseFate>> = {
   '离线冷启动只恢复有效授权上下文；过期和退出会锁定保留的草稿': {
     fate: 'keep',
     file: 'e2e/collaboration.spec.ts',
-    title: '离线冷启动只恢复有效授权的空间；过期和退出会锁定保留的修改',
+    title: '离线冷启动恢复有效授权；过期锁定副本，主动退出清理本机修改',
     by: 'ADMIN-US-237'
   },
   '错误账号不能消费邀请；验证码不可重复登录': {

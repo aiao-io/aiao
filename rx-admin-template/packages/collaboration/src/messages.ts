@@ -1453,6 +1453,7 @@ export const collaborationEnglish: Record<string, string> = {
     "Removal didn't finish: {v0}. The copy and its records are unchanged and can still be opened; close the tabs still using it, then retry",
   移除: 'Remove',
   '失败：{v0}。关闭其他标签页后从这一项重试': 'Failed: {v0}. Close other tabs, then retry from this step',
+  '保存或取消未保存的输入后重试': 'Save or cancel unsaved input, then retry',
   '标签页「{v0}」有未保存的输入：先在那里保存或取消，再移除':
     'The tab "{v0}" has unsaved input: save or cancel it there, then remove',
   已从此设备移除工作台副本: 'Workbench copy removed from this device',

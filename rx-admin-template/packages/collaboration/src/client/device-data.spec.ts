@@ -53,7 +53,9 @@ function scene(
   ledger.markOpened({ userId: 'alice', teamId: 'team', appId: 'app' }, Date.UTC(2026, 11, 2, 8, 0));
   ledger.rememberWorkbench('bob', { teamId: 'team', appId: 'app', name: '资产工作台' });
   ledger.write(entry('b', 5, 'bob').context, () => entry('b', 5, 'bob'));
-  session.setItem('admin-collaboration-form:x', '{}');
+  session.setItem(`admin-collaboration-form:${JSON.stringify(['alice', 'team', 'app'])}`, '{}');
+  session.setItem(`admin-collaboration-form:conflicts:${JSON.stringify(['alice', 'team', 'app', 'pr:123'])}`, '{}');
+  session.setItem(`admin-collaboration-form:${JSON.stringify(['bob', 'team', 'app'])}`, '{}');
   prepare?.(storage);
   const hub = accountHub();
   const events: string[] = [];
@@ -243,12 +245,14 @@ describe('退出账号时自动清理（ADMIN-US-234 AC#1）', () => {
     expect(dropStorage).not.toHaveBeenCalled();
     expect(logout).not.toHaveBeenCalled();
     expect(ledger.list('alice')).toHaveLength(1);
-    expect(session.getItem('admin-collaboration-form:x')).toBe('{}');
+    expect(session.getItem(`admin-collaboration-form:${JSON.stringify(['alice', 'team', 'app'])}`)).toBe('{}');
+    expect(session.getItem(`admin-collaboration-form:${JSON.stringify(['bob', 'team', 'app'])}`)).toBe('{}');
     guard.mockImplementation(() => undefined);
     q('device-data-retry')!.click();
     await closed;
 
-    expect(events).toEqual(['preflight', 'drop', 'logout']);
+    expect(events).toEqual(['drop', 'logout']);
+    expect(guard).toHaveBeenCalledTimes(2);
     expect(dropStorage).toHaveBeenCalledOnce();
     expect(logout).toHaveBeenCalledOnce();
   });
@@ -264,7 +268,9 @@ describe('退出账号时自动清理（ADMIN-US-234 AC#1）', () => {
     expect(logout).toHaveBeenCalledOnce();
     expect(ledger.list('alice')).toEqual([]);
     expect(ledger.list('bob')).toHaveLength(1);
-    expect(session.getItem('admin-collaboration-form:x')).toBeNull();
+    expect(session.getItem(`admin-collaboration-form:${JSON.stringify(['alice', 'team', 'app'])}`)).toBeNull();
+    expect(session.getItem(`admin-collaboration-form:conflicts:${JSON.stringify(['alice', 'team', 'app', 'pr:123'])}`)).toBeNull();
+    expect(session.getItem(`admin-collaboration-form:${JSON.stringify(['bob', 'team', 'app'])}`)).toBe('{}');
   });
 });
 
