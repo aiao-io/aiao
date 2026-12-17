@@ -35,9 +35,12 @@ export interface FileSpec {
   readonly chunkSize: number;
 }
 
-/** 按种子生成确定性的文件内容。 */
-export const patterned = (size: number, seed: number): Uint8Array => {
+/** 按种子生成确定性内容里 `[offset, offset + size)` 这一段：大文件随取随算，不必整份放进内存。 */
+export const patternedRange = (offset: number, size: number, seed: number): Uint8Array => {
   const bytes = new Uint8Array(size);
-  for (let index = 0; index < size; index += 1) bytes[index] = (index * 31 + seed * 17) % 251;
+  for (let index = 0; index < size; index += 1) bytes[index] = ((offset + index) * 31 + seed * 17) % 251;
   return bytes;
 };
+
+/** 按种子生成确定性的文件内容。 */
+export const patterned = (size: number, seed: number): Uint8Array => patternedRange(0, size, seed);

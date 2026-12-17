@@ -1,6 +1,7 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
+import { writeFile } from 'node:fs/promises';
 import { HARNESS_PORT, PROBE_PROTOCOL, type Harness, type HarnessOptions } from './browser/harness-api.ts';
-import { withinDeadline } from './shared/deadline.ts';
+import { CALL_DEADLINE_MS, withinDeadline } from './shared/deadline.ts';
 import { credentialFor, PEERS, type FileSpec } from './shared/fixtures.ts';
 
 const HARNESS_URL = `http://127.0.0.1:${HARNESS_PORT}/`;
@@ -12,18 +13,112 @@ const FILES: readonly FileSpec[] = [
   { seed: 3, size: 512 * 1024, chunkSize: 1024 * 1024 }
 ];
 
+/** 大文件（US-705 AC#8 浏览器半边）：256 MiB，按默认的 48 KiB 分块。 */
+const LARGE: FileSpec = { seed: 21, size: 256 * 1024 * 1024, chunkSize: 48 * 1024 };
+
+/** 大文件的一步（算清单、整份传完再逐块复核）的时限：远超普通夹具调用，但仍点名卡在哪一步。 */
+const LARGE_CALL_MS = 5 * 60_000;
+
 type Method = keyof Harness;
 type Result<M extends Method> = Awaited<ReturnType<Harness[M]>>;
 
-/** 在某个上下文的夹具页里调用 `window.p2pHarness[method]`；卡住时按 `withinDeadline` 的时限点名失败。 */
-const call = <M extends Method>(page: Page, method: M, ...args: Parameters<Harness[M]>): Promise<Result<M>> =>
+const invoke = <M extends Method>(
+  page: Page,
+  ms: number,
+  method: M,
+  args: Parameters<Harness[M]>
+): Promise<Result<M>> =>
   withinDeadline(
     page.evaluate(
       ([name, params]) => (window.p2pHarness[name] as (...values: readonly unknown[]) => unknown)(...params),
       [method, args] as const
     ) as Promise<Result<M>>,
-    `p2pHarness.${method}`
+    `p2pHarness.${method}`,
+    ms
   );
+
+/** 在某个上下文的夹具页里调用 `window.p2pHarness[method]`；卡住时按 `withinDeadline` 的时限点名失败。 */
+const call = <M extends Method>(page: Page, method: M, ...args: Parameters<Harness[M]>): Promise<Result<M>> =>
+  invoke(page, CALL_DEADLINE_MS, method, args);
+
+/** 同 {@link call}，时限放宽到 {@link LARGE_CALL_MS}：只给大文件的那几步用。 */
+const callLong = <M extends Method>(page: Page, method: M, ...args: Parameters<Harness[M]>): Promise<Result<M>> =>
+  invoke(page, LARGE_CALL_MS, method, args);
+
+const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
+
+/** 页面此刻仍被引用的内存（字节）：先强制回收，再取 JS 堆与 ArrayBuffer 底层存储之和。 */
+const liveBytes = async (cdp: CDPSession): Promise<number> => {
+  await cdp.send('HeapProfiler.collectGarbage');
+  const usage = (await cdp.send('Runtime.getHeapUsage')) as { usedSize: number; backingStorageSize?: number };
+  if (usage.backingStorageSize === undefined) throw new Error('Runtime.getHeapUsage did not report backingStorageSize');
+  return usage.usedSize + usage.backingStorageSize;
+};
+
+/** 传输期间每秒量一次各页面的存活内存，记下比开始时多出的峰值。 */
+class MemoryProbe {
+  readonly #sessions: readonly CDPSession[];
+  readonly #baseline: readonly number[];
+  readonly #peaks: number[];
+  #stopped = false;
+  #running: Promise<void> = Promise.resolve();
+
+  private constructor(sessions: readonly CDPSession[], baseline: readonly number[]) {
+    this.#sessions = sessions;
+    this.#baseline = baseline;
+    this.#peaks = [...baseline];
+  }
+
+  static async start(pages: readonly Page[]): Promise<MemoryProbe> {
+    const sessions = await Promise.all(pages.map(page => page.context().newCDPSession(page)));
+    const probe = new MemoryProbe(sessions, await Promise.all(sessions.map(liveBytes)));
+    probe.#running = probe.#run();
+    return probe;
+  }
+
+  /** 停下并返回各页面比开始时多出的峰值（MiB，保留一位小数）。 */
+  async stop(): Promise<readonly number[]> {
+    this.#stopped = true;
+    await this.#running;
+    return this.#peaks.map((peak, index) => Math.round(((peak - (this.#baseline[index] ?? 0)) / 2 ** 20) * 10) / 10);
+  }
+
+  async #run(): Promise<void> {
+    while (!this.#stopped) {
+      const now = await Promise.all(this.#sessions.map(liveBytes));
+      now.forEach((value, index) => (this.#peaks[index] = Math.max(this.#peaks[index] ?? 0, value)));
+      await pause(1000);
+    }
+  }
+}
+
+/** 一次大文件传输的计量：只作报告，不参与判定。 */
+interface TransferMeasure {
+  readonly elapsedMs: number;
+  /** 这次实际传过来的字节。 */
+  readonly bytes: number;
+  /** 供块端、接收端的存活内存比开始时多出的峰值（MiB）。 */
+  readonly liveMemoryGrowthMiB: readonly number[];
+  /** 接收端同时持有的块最多几个。 */
+  readonly maxHeldChunks: number;
+  /** 供块端 DataChannel 排队字节的峰值：浏览器异步回报，比实际排队的偏大。 */
+  readonly channelBufferedPeak?: number;
+}
+
+/** 把计量写进这个用例的输出目录（`transfer-report.json`，随 Playwright 产物归档）并记进注解。 */
+const archive = async (measure: TransferMeasure): Promise<void> => {
+  const mibPerSecond = Math.round((measure.bytes / 2 ** 20 / (measure.elapsedMs / 1000)) * 10) / 10;
+  const path = test.info().outputPath('transfer-report.json');
+  await writeFile(path, JSON.stringify({ ...measure, mibPerSecond }, null, 2));
+  await test.info().attach('transfer-report', { path, contentType: 'application/json' });
+  const [sender, receiver] = measure.liveMemoryGrowthMiB;
+  test
+    .info()
+    .annotations.push(
+      { type: 'elapsed', description: `${measure.elapsedMs} ms（${mibPerSecond} MiB/s）` },
+      { type: 'live-memory-growth', description: `供块端 ${sender} MiB，接收端 ${receiver} MiB` }
+    );
+};
 
 const contexts: BrowserContext[] = [];
 
@@ -323,5 +418,117 @@ test.describe('US-705 阶段 A：两个浏览器上下文经 DataChannel 分块�
     expect(aliceReads + bobReads).toBe(chunks);
     expect((await call(carol, 'stats')).pulledChunks).toBe(chunks);
     expect(bobReads).toBeLessThan(aliceReads);
+  });
+});
+
+test.describe('US-705 AC#8 浏览器半边：256 MiB 文件分块直传，接收端写进块存储', () => {
+  // 一个用例里要算 256 MiB 的清单、传完再逐块复核：时限按大文件放宽，耗时只作报告
+  test.setTimeout(15 * 60_000);
+
+  test('慢接收端：字节一致；两端各至多持有 8 块，存活内存不随文件大小增长；传完复核之后才发布', async ({ browser }) => {
+    const { alice, bob } = await connectedPair(browser);
+    // 第 2000 块晚到 1.5 秒：后面的块先到，接收窗口挡住它们，接收端不会趁等的时候把后面的块堆进手里
+    const manifest = await callLong(alice, 'holdStreamed', LARGE, { chunk: 2000, ms: 1500 });
+    const chunks = manifest.chunkHashes.length;
+    const probe = await MemoryProbe.start([alice, bob]);
+    // 每块落盘前停 1 毫秒、请求并发开到上限 8：接收端是瓶颈，供块端只能等它要
+    await call(bob, 'startDiskPull', 'c1', manifest, { writeDelayMs: 1, concurrency: 8 });
+    await callLong(bob, 'waitPulledChunks', Math.ceil(chunks / 2));
+    const halfway = await call(bob, 'diskState', manifest.contentHash);
+    expect(halfway.published).toBe(false);
+    expect(halfway.storedChunks).toBeGreaterThanOrEqual(Math.ceil(chunks / 2));
+
+    const pulled = await callLong(bob, 'finishDiskPull');
+    const growth = await probe.stop();
+    const serving = await call(alice, 'servingStats');
+    await archive({
+      elapsedMs: pulled.elapsedMs,
+      bytes: LARGE.size,
+      liveMemoryGrowthMiB: growth,
+      maxHeldChunks: pulled.maxHeldChunks,
+      channelBufferedPeak: serving.maxChannelBuffered
+    });
+    expect(pulled).toMatchObject({ outcome: 'done', error: null, digest: manifest.contentHash, fetchedChunks: chunks });
+    expect(await call(bob, 'diskState', manifest.contentHash)).toEqual({ published: true, storedChunks: chunks });
+    // 接收端：在途与到了等着按序写入的块合计至多 8 块
+    expect(pulled.maxInFlight).toBeLessThanOrEqual(8);
+    expect(pulled.maxHeldChunks).toBeLessThanOrEqual(8);
+    // 供块端：每块只读一次，已读出、尚未交给 DataChannel 的块至多 8 块。交出之后还在排队的应答都对应接收端还没收齐的
+    // 请求，受上面的在途上限约束；DataChannel 的 bufferedAmount 由浏览器异步回报、比实际排队的偏大，只记进报告
+    expect((await call(alice, 'stats')).reads).toBe(chunks);
+    expect(serving.maxServing).toBeLessThanOrEqual(8);
+    // 存活内存比开始时多出的峰值远小于文件：整份缓冲至少要 256 MiB
+    for (const mib of growth) expect(mib).toBeLessThan(LARGE.size / 2 ** 20 / 8);
+  });
+
+  test('传到一半对端掉线：已落盘的块留在块存储里，重连后只拉其余的块，结果一致', async ({ browser }) => {
+    const [first, bob] = await Promise.all([openPeer(browser, { name: 'alice' }), openPeer(browser, { name: 'bob' })]);
+    const manifest = await callLong(first, 'holdStreamed', LARGE);
+    const chunks = manifest.chunkHashes.length;
+    await connect(bob, first, 'c1');
+    await expect(call(bob, 'ready', 'c1')).resolves.toEqual({ ok: true, peer: 'alice' });
+    await call(bob, 'startDiskPull', 'c1', manifest, { writeDelayMs: 1 });
+    await callLong(bob, 'waitPulledChunks', Math.ceil(chunks / 2));
+    // 对端断开：alice 的页面直接关掉（掉线），不是会话层的正常结束
+    await first.context().close();
+    const interrupted = await callLong(bob, 'finishDiskPull');
+    expect(interrupted.outcome).toBe('failed');
+    const kept = await call(bob, 'diskState', manifest.contentHash);
+    expect(kept).toEqual({ published: false, storedChunks: interrupted.fetchedChunks });
+    expect(kept.storedChunks).toBeGreaterThanOrEqual(Math.ceil(chunks / 2));
+
+    // 同一台设备重新上线、仍持有这个文件；bob 重新拨号，从块存储里已有的块接着拉
+    const again = await openPeer(browser, { name: 'alice' });
+    await callLong(again, 'holdStreamed', LARGE);
+    await connect(bob, again, 'c2');
+    await expect(call(bob, 'ready', 'c2')).resolves.toEqual({ ok: true, peer: 'alice' });
+    const probe = await MemoryProbe.start([again, bob]);
+    await call(bob, 'startDiskPull', 'c2', manifest, { writeDelayMs: 1, resume: true, concurrency: 8 });
+    const resumed = await callLong(bob, 'finishDiskPull');
+    const growth = await probe.stop();
+    await archive({
+      elapsedMs: resumed.elapsedMs,
+      bytes: LARGE.size - kept.storedChunks * LARGE.chunkSize,
+      liveMemoryGrowthMiB: growth,
+      maxHeldChunks: resumed.maxHeldChunks
+    });
+    expect(resumed).toMatchObject({
+      outcome: 'done',
+      digest: manifest.contentHash,
+      resumedFrom: kept.storedChunks,
+      fetchedChunks: chunks - kept.storedChunks
+    });
+    expect((await call(again, 'stats')).reads).toBe(resumed.fetchedChunks);
+    expect(resumed.maxHeldChunks).toBeLessThanOrEqual(8);
+    expect(await call(bob, 'diskState', manifest.contentHash)).toEqual({ published: true, storedChunks: chunks });
+    for (const mib of growth) expect(mib).toBeLessThan(LARGE.size / 2 ** 20 / 8);
+  });
+
+  test('传输中取消：不再向对端要块，已落盘的块清掉，没有发布，会话照常', async ({ browser }) => {
+    const { alice, bob } = await connectedPair(browser);
+    const manifest = await callLong(alice, 'holdStreamed', LARGE);
+    await call(bob, 'startDiskPull', 'c1', manifest, { cancelAfterChunks: 1000 });
+    const cancelled = await callLong(bob, 'finishDiskPull');
+    expect(cancelled).toMatchObject({ outcome: 'cancelled', digest: null });
+    expect(cancelled.error).toBe('cancelled by the acceptance test');
+    // 取消时已经到手、排在窗口里的块（至多 8 块）照样写完，之后不再写
+    expect(cancelled.fetchedChunks).toBeGreaterThanOrEqual(1000);
+    expect(cancelled.fetchedChunks).toBeLessThanOrEqual(1000 + 8);
+    expect(await call(bob, 'diskState', manifest.contentHash)).toEqual({ published: false, storedChunks: 0 });
+    // 传输结束时供块端被要过的块不超过取消时的窗口
+    expect((await call(alice, 'stats')).reads).toBeLessThanOrEqual(1000 + 8);
+    expect((await call(bob, 'stats')).states).toEqual({ c1: 'ready' });
+  });
+
+  test('传输中写失败：按存储故障结束、不再重拉，已落盘的块清掉，没有发布，会话照常', async ({ browser }) => {
+    const { alice, bob } = await connectedPair(browser);
+    const manifest = await callLong(alice, 'holdStreamed', LARGE);
+    await call(bob, 'startDiskPull', 'c1', manifest, { failWriteAt: 1000 });
+    const failed = await callLong(bob, 'finishDiskPull');
+    expect(failed).toMatchObject({ outcome: 'failed', digest: null, fetchedChunks: 1000 });
+    expect(failed.error).toBe('failed to persist chunk 1000: injected write failure at chunk 1000');
+    expect(await call(bob, 'diskState', manifest.contentHash)).toEqual({ published: false, storedChunks: 0 });
+    expect((await call(alice, 'stats')).reads).toBeLessThanOrEqual(1000 + 8);
+    expect((await call(bob, 'stats')).states).toEqual({ c1: 'ready' });
   });
 });
