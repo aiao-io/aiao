@@ -250,8 +250,14 @@ export async function chooseLocale(page: Page, locale: 'zh-Hans' | 'en'): Promis
 /**
  * 等页面上所有有限动画结束再继续（axe 扫描弹层前必须：入场动画途中前景色会混成灰，报假的对比度违规）。
  * 滚动驱动动画永不 finished，只等 DocumentTimeline 上的有限动画。
+ *
+ * @remarks
+ * ui-sdk 弹层先带着 `data-starting-style` 挂进页面，过一帧再移除它，入场过渡这时才开始：属性还在时 `getAnimations()`
+ * 里没有这段过渡，只看「此刻在跑的动画」会立刻放行，axe 扫到透明度近 0 的弹层（React 端打开命令面板后偶发）。
+ * 所以先等属性移除；`getAnimations()` 会先刷新样式，属性一移除，过渡就在列表里。
  */
 export async function settleAnimations(page: Page): Promise<void> {
+  await expect(page.locator('[data-starting-style]')).toHaveCount(0);
   await page.evaluate(async () => {
     const finite = document
       .getAnimations()

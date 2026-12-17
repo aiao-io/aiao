@@ -11,7 +11,7 @@ import {
 } from './app-support.js';
 
 /**
- * 后台外壳 a11y 走查（axe）：弹层（偏好抽屉各页签、命令面板、锁屏）与主题 / 布局 / 移动端变体。
+ * 后台外壳 a11y 走查（axe）：弹层（偏好抽屉各页签、命令面板、锁屏、打开的菜单）与主题 / 布局 / 移动端变体。
  * 页面内容的走查见 workbench.a11y.spec.ts；这里只管外壳自己的 DOM，发现的违规就地修组件。
  *
  * @remarks
@@ -66,6 +66,24 @@ test.describe('后台外壳 a11y 走查', () => {
     await page.getByTestId('admin-widget-lock').click();
     await expect(page.getByTestId('admin-lock-forgot')).toBeVisible();
     expect(await scan(page, '[data-testid="admin-lock"]'), '锁屏 / 解锁').toEqual([]);
+  });
+
+  for (const widget of ['language', 'timezone']) {
+    test(`顶栏 ${widget} 菜单：打开时 axe 零违规`, async ({ page, workbench }) => {
+      // 平台部件默认不在顶栏（D-26，ADMIN-US-227）：语言与时区菜单挂在顶栏部件上，先在偏好里打开它们
+      await showAllHeaderWidgets(page);
+      await openApp(page, workbench, '/search');
+      await page.getByTestId(`admin-widget-${widget}`).click();
+      await expect(page.getByRole('menu')).toBeVisible();
+      expect(await scan(page, '[role="menu"]'), `菜单 / ${widget}`).toEqual([]);
+    });
+  }
+
+  test('页签右键菜单：打开时 axe 零违规', async ({ page, workbench }) => {
+    await openApp(page, workbench, '/search');
+    await page.getByTestId('admin-tab').first().click({ button: 'right' });
+    await expect(page.getByTestId('admin-tab-menu')).toBeVisible();
+    expect(await scan(page, '[data-testid="admin-tab-menu"]'), '菜单 / 页签右键').toEqual([]);
   });
 
   for (const theme of ['light', 'dark', 'dracula', 'corporate']) {

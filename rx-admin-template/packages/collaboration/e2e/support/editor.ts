@@ -50,8 +50,12 @@ export async function chooseRelation(page: Page, label: string, option: string) 
   await select.click();
   await page.getByRole('option', { name: option, exact: true }).click();
 }
-/** 等页面上的有限动画结束（对话框与页签切换有入场动画，画布坐标要等它结束再换算）。 */
+/**
+ * 等页面上的有限动画结束（对话框与页签切换有入场动画，画布坐标要等它结束再换算）。
+ * 先等 ui-sdk 弹层移除 `data-starting-style`：入场过渡从移除那一帧才开始，之前 `getAnimations()` 里还没有它。
+ */
 export async function settleAnimations(page: Page) {
+  await expect(page.locator('[data-starting-style]')).toHaveCount(0);
   await page.evaluate(async () => {
     const finite = document
       .getAnimations()

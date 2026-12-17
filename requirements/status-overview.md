@@ -8,9 +8,9 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 139  |
+| ✅ Done        | 140  |
 | 🚧 In Progress | 13   |
-| 👀 In Review   | 4    |
+| 👀 In Review   | 3    |
 | 📝 Backlog     | 36   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 192  |
@@ -34,11 +34,10 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - [US-706 服务器兜底与认证](stories/future/US-706-p2p-fallback-auth.md)：未通过 AC#3、#5（2/6）
 - [US-707 跨运行时 demo 与多实例 e2e](stories/future/US-707-p2p-cross-runtime-e2e.md)：未通过 AC#4～#8（5/8）
 
-## 待评审（4 条）
+## 待评审（3 条）
 
 - [US-018 生成器元数据序列化管线与 default 语义](stories/core/US-018-generator-default-serialization.md)：未通过 AC#10（1/10）
 - [US-219 Taro 插件一行接入小程序 adapter 的构建配置](stories/adapter/US-219-taro-plugin.md)：未通过 AC#9、#10、#17（3/17）
-- [US-549 三端 Admin 外壳的菜单、锁屏、命令面板、偏好抽屉与设置控件换成 ui-sdk](stories/domain/US-549-admin-shell-ui-sdk.md)：未通过 AC#8（1/8）
 - [US-603 手工发布入口的提交与校验结果一致性](stories/tooling/US-603-manual-release-preflight.md)：未通过 AC#5（1/6）
 
 ## 阻塞（0 条）
@@ -201,7 +200,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-546 EntityList 行内操作的键盘入口：只用键盘定位记录、打开详情、删除，焦点回到原来那一行](stories/domain/US-546-entity-list-row-actions-keyboard.md)
 - ✅ [US-547 实体表单的写入冲突：保存被拒时保留输入，按字段并排给出原值、当前值与我的修改](stories/domain/US-547-entity-form-write-conflict.md)
 - ✅ [US-548 实体表单、查询构造器与表格编辑器的输入控件换成 ui-sdk：日期、时间、数字、颜色](stories/domain/US-548-model-inputs-ui-sdk.md)
-- 👀 [US-549 三端 Admin 外壳的菜单、锁屏、命令面板、偏好抽屉与设置控件换成 ui-sdk](stories/domain/US-549-admin-shell-ui-sdk.md)
+- ✅ [US-549 三端 Admin 外壳的菜单、锁屏、命令面板、偏好抽屉与设置控件换成 ui-sdk](stories/domain/US-549-admin-shell-ui-sdk.md)
 - ✅ [US-550 三端 EntityList 接入独立数据库的模型数据源](stories/domain/US-550-entity-list-data-source.md)
 
 ### [任务看板领域模型](epics/epic-011-task-board-domain-model.md)

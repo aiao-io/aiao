@@ -1,11 +1,11 @@
 ---
 id: US-549
 title: 三端 Admin 外壳的菜单、锁屏、命令面板、偏好抽屉与设置控件换成 ui-sdk
-status: In Review
+status: Done
 priority: Medium
 epic: epic-010-model-driven-admin-framework
 created: 2026-12-11
-updated: 2026-12-11
+updated: 2026-12-18
 tags: [domain, admin-framework, rx-admin, ui-sdk, menu, dialog, drawer, command, tri-framework]
 ---
 
@@ -57,7 +57,7 @@ tags: [domain, admin-framework, rx-admin, ui-sdk, menu, dialog, drawer, command,
 | 5   | 三端，命令面板                                 | 快捷键打开，输入、方向键、回车、Esc；输入法组合中按回车                               | 模型仍是筛选与分组的唯一来源；方向键高亮并循环，回车执行高亮项，组合输入中的回车不执行，Esc 关闭；空、加载中、部分来源失败各有提示；`admin-palette*` 标识不变      | ✅   |
 | 6   | 三端，偏好抽屉                                 | 打开抽屉；改下拉、取色、开关、文本与数字；窄屏下打开                                  | 宽屏停靠面板，窄屏是 ui-sdk Drawer（模态，Esc 与点背景关闭）；页签方向键切换；下拉用 Select，取色用 ColorPicker，开关用 Switch；`pref-*` 标识不变                  | ✅   |
 | 7   | 三端各一套同名同断言的组件用例                 | 跑 `rx-admin-{react,angular,vue}` 的 test、lint、typecheck、build                     | 全部通过，覆盖率阈值满足；三端不再有 `<dialog>` 同步代码，源码里剩下的原生控件只有 Out of Scope 列出的                                                             | ✅   |
-| 8   | 三端演示应用，完整栈（OTP 登录、协作命令服务） | 复跑 `admin-shell.spec.ts`、`admin-shell.a11y.spec.ts` 与偏好、锁屏、命令面板相关用例 | 全部通过；axe 对锁屏、命令面板、抽屉、打开的菜单零违规；开关改为 `role=switch` 后 Angular / Vue 的 `check()` / `uncheck()` 用例仍通过                              | ⚠️   |
+| 8   | 三端演示应用，完整栈（OTP 登录、协作命令服务） | 复跑 `admin-shell.spec.ts`、`admin-shell.a11y.spec.ts` 与偏好、锁屏、命令面板相关用例 | 全部通过；axe 对锁屏、命令面板、抽屉、打开的菜单零违规；开关改为 `role=switch` 后 Angular / Vue 的 `check()` / `uncheck()` 用例仍通过                              | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
@@ -67,7 +67,7 @@ tags: [domain, admin-framework, rx-admin, ui-sdk, menu, dialog, drawer, command,
 - AC#4、AC#5：三端 `palette-lock.spec.*`。
 - AC#6：三端 `preferences-drawer.spec.*`。
 - AC#7：`pnpm nx run-many -t lint typecheck build --projects=rx-admin,rx-admin-react,rx-admin-angular,rx-admin-vue --parallel=1`。
-- AC#8：还没有证据。外壳在 OTP 登录与协作命令服务之后，本次只起了前端，过不了登录页；happy-dom 也证明不了菜单打开时的初始焦点、弹层定位、抽屉动画与锁屏遮罩的实际外观。`rx-admin-template/packages/collaboration/e2e/app/admin-shell.spec.ts`、`admin-shell.a11y.spec.ts`、`shell/preferences-dock.spec.ts` 已按新 DOM 改写（移动端抽屉改看 `role=dialog`），但没有跑过。
+- AC#8：完整栈（一次性 Supabase 栈、OTP 登录、协作命令服务）上三端复跑 `rx-admin-template/packages/collaboration/e2e/` 的 `app/admin-shell.spec.ts`、`app/admin-shell.a11y.spec.ts`、`shell/preferences-dock.spec.ts` 与 `shell/header-widgets.spec.ts`（react / angular / vue 及双语项目）。axe 覆盖锁屏的设置密码与解锁两种界面、命令面板、偏好抽屉的五个页签，以及打开的语言菜单、时区菜单与页签右键菜单（后三条是本故事补的走查）；偏好里的开关是 `role=switch`，水印、页脚、灰色模式、快捷键总开关与单条停用这几条用 `check()` / `uncheck()` 的用例三端照常通过。复跑中 React 端命令面板的 axe 偶发报对比度违规：共用的 `settleAnimations` 在 ui-sdk 移除 `data-starting-style` 之前就放行（入场过渡那时还没开始，`getAnimations()` 里没有它），扫到透明度近 0 的面板；两份助手（`e2e/app/app-support.ts`、`e2e/support/editor.ts`）改为先等属性移除，之后各 a11y 用例三端通过、三端比对一致。复验：`ADMIN_E2E_PARITY_FULLFLOW=optional pnpm nx run rx-admin-template-fullstack-e2e:e2e -- e2e/app/admin-shell.spec.ts e2e/app/admin-shell.a11y.spec.ts e2e/shell/preferences-dock.spec.ts e2e/shell/header-widgets.spec.ts`。
 
 ## 技术笔记
 

@@ -7,14 +7,14 @@
 
 | 状态           | 数量   |
 | :------------- | :----- |
-| ✅ Done        | 139    |
+| ✅ Done        | 140    |
 | 🚧 In Progress | 13     |
-| 👀 In Review   | 4      |
+| 👀 In Review   | 3      |
 | 📝 Backlog     | 36     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **53** |
+| **未完成合计** | **52** |
 
-仓库还剩 **53 条**未关闭故事（13 In Progress + 4 In Review + 36 Backlog + 0 Blocked）。
+仓库还剩 **52 条**未关闭故事（13 In Progress + 3 In Review + 36 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -30,7 +30,6 @@
 | [US-528](stories/domain/US-528-admin-consumer-example.md)                                                                                                                                                                                                                                | 📝 Backlog     | 由 React Admin 模板承接公开包消费与成本验证；仓外闭环和实际业务增量均待验，本轮仅仓内孵化                                   | 批次 5            |
 | [US-537](stories/domain/US-537-board-backup-restore.md)                                                                                                                                                                                                                                  | 🚧 In Progress | 恢复中配额不足、关闭页面后重开的注入分支（AC#9）                                                                            | 批次 6            |
 | [US-540](stories/domain/US-540-board-end-to-end-demo.md)                                                                                                                                                                                                                                 | 🚧 In Progress | demo 既有库初态（AC#7）与无搜索插件构建（AC#12）                                                                            | 批次 6            |
-| [US-549](stories/domain/US-549-admin-shell-ui-sdk.md)                                                                                                                                                                                                                                    | 👀 In Review   | 完整栈外壳 e2e 与 axe 验收（AC#8）                                                                                          | 批次 17           |
 | [US-541](stories/domain/US-541-board-team-sync.md)                                                                                                                                                                                                                                       | 📝 Backlog     | 具名团队触发后冻结身份、成员权限、RLS 与冲突规则                                                                            | 立项池            |
 | [US-226](stories/adapter/US-226-supabase-pull-count-records.md)                                                                                                                                                                                                                          | 📝 Backlog     | 远端日志补记 `transactionId`、广播带上它、按记录重算；先定旧服务端的处理方式                                                | 立项池            |
 | [US-041](stories/core/US-041-grant-snapshot-taken-time.md)                                                                                                                                                                                                                               | 📝 Backlog     | 授权快照的取得时间借用了记账列 `updatedAt`，共用本地库的交错刷新会丢掉较新的结果；先定做法                                  | 立项池            |
@@ -210,10 +209,10 @@ owner 定下四点：表格单元格编辑器一起换、视觉按 daisyUI、日
 
 延续批次 16 的决定（视觉按 daisyUI、不引入 `web.css`）。语言、时区与页签右键菜单、锁屏、命令面板、偏好抽屉与设置控件三端同步换成 ui-sdk；侧栏菜单树保持原生折叠。
 
-| 顺序 | 范围   | 前置 | 关闭条件                                                                                                                               |
-| ---- | ------ | ---- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | US-549 | 无   | 三端同名同断言的组件用例、lint、类型检查与构建通过；完整栈上复跑外壳 e2e 与 axe，锁屏、命令面板、抽屉与打开的菜单零违规（AC#8 转通过） |
-| 2    | US-550 | 无   | 三端 EntityList 接入独立数据库的模型数据源，管理端订单与资产共用实体列表交互                                                           |
+| 顺序 | 范围   | 前置 | 关闭条件                                                                                                                        |
+| ---- | ------ | ---- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | US-549 | 无   | 已交付：三端同名同断言的组件用例、lint、类型检查与构建通过；完整栈上复跑外壳 e2e 与 axe，锁屏、命令面板、抽屉与打开的菜单零违规 |
+| 2    | US-550 | 无   | 三端 EntityList 接入独立数据库的模型数据源，管理端订单与资产共用实体列表交互                                                    |
 
 ### 批次 18：Supabase 远端身份核对并进请求
 
