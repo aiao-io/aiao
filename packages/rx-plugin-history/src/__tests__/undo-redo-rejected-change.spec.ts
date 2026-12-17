@@ -1,9 +1,19 @@
 /**
- * 被拒变更 × undo / redo 的交互（roadmap「零散收尾项」第 11 条评估）
+ * 被拒变更 × undo / redo 的交互
  *
  * US-218 阶段 B 之后，「待推」查询都加了 `rejectedAt = null`，唯独 `undo-redo-apply.ts`
- * 按故事 Out of Scope 没改。撤销 / 重做一条被拒变更会怎样，此前没有任何测试覆盖。
- * 本文件补上这组测试，并把观察到的行为逐条写进用例注释。
+ * 按故事 Out of Scope 没改。本文件固定撤销 / 重做遇到被拒变更时的行为，观察逐条写进用例注释。
+ *
+ * 评估结论：下面第 4 条经公开入口不可达，不改代码（roadmap 的零散收尾项据此关闭）。
+ * - 被拒标记只在推进水位线的同一个本地事务里写下，同一事务还把被拒实体对齐到远端当前行：rx-plugin-sync
+ *   `push-repository.spec.ts`「applied 写 remoteId，被拒实体的全部源变更写 rejectedAt / rejection，水位线越过两者」
+ *   与「本地提交事务失败：remoteId 与被拒标记都不留，水位线不动」。
+ * - undo 选候选时与写事务里各按水位线排除一次（本文件「HistoryManager.history().undo() 对被拒变更」，
+ *   `undo-push-claim-recheck.spec.ts`「选取之后回执已落库、水位线越过这条变更：undo 同样中止」），被拒变更进不了 redo 栈；
+ *   redo 栈里只有本会话撤销过的变更，撤销期间它们不在待推集合里，不会在栈上被拒。
+ * - 待推计数与待推清单共用 `buildPendingPushWhere`（US-317），同样靠水位线排除，与推送规划的结果一致。
+ * 只有水位线退到被拒变更之下，第 2、3 条的间接排除才会失效。今天写水位线的路径只会前移
+ * （`push-repository.ts`、`query-cache-outbox.ts`），新同步记录从 null 起步；改水位线语义之前先回到这里。
  *
  * 观察到的实际行为（与下方用例一一对应）：
  * 1. `applyUndoRedoHistories` 对被拒变更一视同仁：undo 照常落 inversePatch 并打

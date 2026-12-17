@@ -321,9 +321,8 @@ rx-admin-template 分支深度评审中确认成立、但修法要先定设计�
 
 1. `ci / benchmarks` 缺少 Xeon 8370C 参考档：同一机型再次出现时按既有基准冻结规则处理。
 2. 23505 / 23502 / 23514 仍整批失败，不作为逐实体 rejected；只有真实部署反馈出现后才评估改判。
-3. 被拒变更与 undo/redo 的交互：现有 `undo-redo-rejected-change.spec.ts` 固定了水位线行为；redo 后可能本地重放而不再推送、待推计数缺显式 rejected 过滤，仍待评估，不宣称已修复。
-4. `@aiao/rxdb-model@0.0.26`（改名前的包名）坏产物的处置与 GitHub Release 正文同步，见 [发布计划](release-plan.md#开项版本漂移)。
-5. working-tree 的分支清理：`removeBranch` 不能删除当前分支与有子分支的分支，另存、快进之后的旧任务分支会一直留在库里。待出现长期使用的真实团队库后评估。`listCommits` / `exportCommits` 的读取成本随历史增长，见「working-tree 交换与重放路径评审顺延的项」。
+3. `@aiao/rxdb-model@0.0.26`（改名前的包名）坏产物的处置与 GitHub Release 正文同步，见 [发布计划](release-plan.md#开项版本漂移)。
+4. working-tree 的分支清理：`removeBranch` 不能删除当前分支与有子分支的分支，另存、快进之后的旧任务分支会一直留在库里。待出现长期使用的真实团队库后评估。`listCommits` / `exportCommits` 的读取成本随历史增长，见「working-tree 交换与重放路径评审顺延的项」。
 
 US-603 已有独立故事，不在这里另建一份待办。
 

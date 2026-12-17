@@ -105,7 +105,8 @@ INVEST 检查清单:
 - 作用域声明与本地判定（[US-029](../core/US-029-rbac-owner-role-permission.md) 的范围）
 - 拉取侧过滤与按租户水位：包括「用户能拉到自己按 SELECT 策略读不到的行」本身，本故事只保证对这种行的写入被正确拒绝
 - Supabase 之外的远端适配器实现 RLS 等价物；阶段 B 只改它们共享的契约，并让它们按新契约返回结果
-- rejected 变更与撤销 / 重做的交互：阶段 B 只要求 rejected 变更不再被重推、被拒实体回到远端状态；撤销语义另议
+- rejected 变更与撤销 / 重做的交互：阶段 B 只要求 rejected 变更不再被重推、被拒实体回到远端状态；撤销语义另议。
+  评估结论见 `packages/rx-plugin-history/src/__tests__/undo-redo-rejected-change.spec.ts` 文件头：被拒变更经公开入口撤销不了，也就重做不了
 
 ## 验收标准
 
