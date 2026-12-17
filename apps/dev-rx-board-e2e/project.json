@@ -6,7 +6,7 @@
   "sourceRoot": "apps/dev-rx-board-e2e/src",
   "targets": {
     "e2e": {
-      "dependsOn": ["dev-rx-board:build"]
+      "dependsOn": ["dev-rx-board:build", "dev-rx-board:build-no-search"]
     }
   }
 }

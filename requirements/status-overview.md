@@ -28,7 +28,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - [US-532 后台外壳快捷键、命令面板与扩展偏好项](stories/domain/US-532-admin-shell-shortcuts-palette-extensions.md)：未通过 AC#1～#6（6/6）
 - [US-533 后台外壳顶栏部件、锁屏与通用设置：语言、时区、水印、版权页脚](stories/domain/US-533-admin-shell-widgets-lock-general.md)：未通过 AC#1～#7（7/7）
 - [US-537 重开恢复与备份导出](stories/domain/US-537-board-backup-restore.md)：未通过 AC#9（1/10）
-- [US-540 看板端到端 demo：一份数据集走完全域](stories/domain/US-540-board-end-to-end-demo.md)：未通过 AC#7、#12（2/13）
+- [US-540 看板端到端 demo：一份数据集走完全域](stories/domain/US-540-board-end-to-end-demo.md)：未通过 AC#7（1/13）
 - [US-704 文件清单与 P2P 发现](stories/future/US-704-p2p-manifest-discovery.md)：未通过 AC#2、#4、#5、#7、#8（5/9）
 - [US-705 P2P 字节传输](stories/future/US-705-p2p-byte-transfer.md)：未通过 AC#1～#8（8/8）
 - [US-706 服务器兜底与认证](stories/future/US-706-p2p-fallback-auth.md)：未通过 AC#3、#5（2/6）

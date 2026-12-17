@@ -1,7 +1,7 @@
 import { workspaceRoot } from '@nx/devkit';
 import { nxE2EPreset } from '@nx/playwright/preset';
 import { defineConfig } from '@playwright/test';
-import { APP_BASE_URL, APP_PORT } from './src/env';
+import { APP_BASE_URL, APP_PORT, NO_SEARCH_APP_BASE_URL, NO_SEARCH_APP_PORT } from './src/env';
 
 const isCI = Boolean(process.env['CI']);
 /** 显式开关：对开着的 `nx serve dev-rx-board`（同占 4312）跑本套件时设 `BOARD_E2E_REUSE_SERVER=1`。 */
@@ -36,6 +36,14 @@ export default defineConfig({
       cwd: workspaceRoot,
       url: APP_BASE_URL,
       reuseExistingServer: reuseServer,
+      timeout: 180000
+    },
+    {
+      // 不装搜索插件的构建（US-540 AC#12）：另一份产物、另一个端口，只给 board-no-search.spec.ts 用
+      command: `node scripts/e2e-static-server.mjs --root dist/apps/dev-rx-board-no-search/browser --port ${NO_SEARCH_APP_PORT}`,
+      cwd: workspaceRoot,
+      url: NO_SEARCH_APP_BASE_URL,
+      reuseExistingServer: false,
       timeout: 180000
     }
   ]

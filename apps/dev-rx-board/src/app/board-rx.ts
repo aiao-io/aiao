@@ -2,8 +2,7 @@ import { AiaoRx, getEntityMetadata, SyncType } from '@aiao/rx';
 import { AiaoRxAdapterSqlite } from '@aiao/rx-adapter-sqlite-wasm';
 import { getDevToolsConnector } from '@aiao/rx-devtools';
 import { Board, BoardLabel, Column, Task, TaskLabel } from '@aiao/rx-plugin-board';
-import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
-import { aiaoRxPluginSearch } from '@aiao/rx-plugin-search';
+import { BOARD_PLUGINS } from './board-plugins';
 
 let connectedDevToolsDb: AiaoRx | null = null;
 
@@ -26,9 +25,7 @@ export const createBoardAiaoRx = (dbName: string): AiaoRx => {
     entities: [Board, Column, Task, BoardLabel, TaskLabel],
     sync: { local: { adapter: 'sqlite-wasm' }, type: SyncType.None }
   });
-  // 搜索插件自阶段 A 起安装并维护索引（schema 一次到位）
-  db.use(aiaoRxPluginHistory);
-  db.use(aiaoRxPluginSearch);
+  for (const plugin of BOARD_PLUGINS) db.use(plugin);
   db.adapter(
     'sqlite-wasm',
     () => new AiaoRxAdapterSqlite(db, { vfs: 'idb', wasmUrl: `${document.baseURI}sqlite-wasm/wa-sqlite-async.wasm` })

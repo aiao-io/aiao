@@ -28,8 +28,8 @@
 | [US-219](stories/adapter/US-219-taro-plugin.md)                                                                                                                                                                                                                                          | 👀 In Review   | 当前 Taro 版本的外部安装与开发者工具验收证据                                                                                | 批次 3            |
 | [US-530](stories/domain/US-530-admin-shell-preferences-appearance.md) / [US-531](stories/domain/US-531-admin-shell-layout-tabbar.md) / [US-532](stories/domain/US-532-admin-shell-shortcuts-palette-extensions.md) / [US-533](stories/domain/US-533-admin-shell-widgets-lock-general.md) | 🚧 In Progress | 偏好中心、布局、快捷键与顶栏扩展按各故事 AC 收口；三框架公共包与 React 模板同 PR 验证                                       | 批次 5            |
 | [US-528](stories/domain/US-528-admin-consumer-example.md)                                                                                                                                                                                                                                | 📝 Backlog     | 由 React Admin 模板承接公开包消费与成本验证；仓外闭环和实际业务增量均待验，本轮仅仓内孵化                                   | 批次 5            |
-| [US-537](stories/domain/US-537-board-backup-restore.md)                                                                                                                                                                                                                                  | 🚧 In Progress | 恢复中配额不足、关闭页面后重开的注入分支（AC#9）                                                                            | 批次 6            |
-| [US-540](stories/domain/US-540-board-end-to-end-demo.md)                                                                                                                                                                                                                                 | 🚧 In Progress | demo 既有库初态（AC#7）与无搜索插件构建（AC#12）                                                                            | 批次 6            |
+| [US-537](stories/domain/US-537-board-backup-restore.md)                                                                                                                                                                                                                                  | 🚧 In Progress | 真实 idb 栈上配额耗尽报成 `io_error`，释放空间的提示出不来（AC#9）；修法待 owner 定                                         | 批次 6            |
+| [US-540](stories/domain/US-540-board-end-to-end-demo.md)                                                                                                                                                                                                                                 | 🚧 In Progress | demo 既有库初态（AC#7）：与「演示数据只装进新库」冲突，入口待 owner 定                                                      | 批次 6            |
 | [US-541](stories/domain/US-541-board-team-sync.md)                                                                                                                                                                                                                                       | 📝 Backlog     | 具名团队触发后冻结身份、成员权限、RLS 与冲突规则                                                                            | 立项池            |
 | [US-226](stories/adapter/US-226-supabase-pull-count-records.md)                                                                                                                                                                                                                          | 📝 Backlog     | 远端日志补记 `transactionId`、广播带上它、按记录重算；先定旧服务端的处理方式                                                | 立项池            |
 | [US-041](stories/core/US-041-grant-snapshot-taken-time.md)                                                                                                                                                                                                                               | 📝 Backlog     | 授权快照的取得时间借用了记账列 `updatedAt`，共用本地库的交错刷新会丢掉较新的结果；先定做法                                  | 立项池            |
@@ -77,10 +77,10 @@ owner 已批准以完整单人演示应用驱动 US-534～US-540，范围与默�
 当前收尾按 US-537、US-540 的保留 AC 推进，组合验收由 `apps/dev-rx-board` 承接。
 US-541 团队版没有随首轮解锁，仍按具名团队症状和身份/冲突合同准入。
 
-| 范围   | 关闭条件                                                                                           |
-| ------ | -------------------------------------------------------------------------------------------------- |
-| US-537 | 三端宿主恢复入口已验；恢复异常分支（AC#9）按原承诺验收。                                           |
-| US-540 | 独立 demo 的搜索隔离、升级重开组合证据齐全；剩 AC#7（demo 既有库初态）与 AC#12（无搜索插件构建）。 |
+| 范围   | 关闭条件                                                                                                 |
+| ------ | -------------------------------------------------------------------------------------------------------- |
+| US-537 | 三端宿主恢复入口已验；关闭页面后重开已验，配额不足的提示在真实 idb 栈上出不来，修法待 owner 定（AC#9）。 |
+| US-540 | 独立 demo 的搜索隔离、升级重开与无搜索插件构建证据齐全；剩 AC#7（demo 既有库初态，入口待 owner 定）。    |
 
 ### 批次 7：局域网 P2P 大文件共享（P2P epic 已解锁）
 

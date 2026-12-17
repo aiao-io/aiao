@@ -1,4 +1,4 @@
-import type { AiaoRx } from '@aiao/rx';
+import { AiaoRxBackupError, type AiaoRx } from '@aiao/rx';
 import { of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,7 +21,9 @@ vi.mock('../i18n/board-i18n.js', () => {
     'shell.error.newBoardCleanupFailed': '新看板清理失败：{message}',
     'shell.error.adapterUnsupported': '适配器 {adapter} 不支持备份与恢复（需要 backup / restore / dropStorage）',
     'shell.error.disconnectFailed': '看板连接释放失败',
-    'shell.error.restoreDisconnectFailed': '恢复目标断开失败'
+    'shell.error.restoreDisconnectFailed': '恢复目标断开失败',
+    'shell.error.storageFull': '存储空间不足，恢复没有完成：请释放浏览器的存储空间后重试，当前看板未受影响',
+    'shell.error.restoreInterrupted': '上次恢复没有完成（页面在恢复途中关闭），未完成的恢复已清理'
   };
   const fill = (template: string, params?: Record<string, unknown>): string =>
     Object.entries(params ?? {}).reduce((out, [name, value]) => out.replaceAll(`{${name}}`, String(value)), template);
@@ -72,6 +74,8 @@ const createWorld = () => {
     /** 另一页面占着恢复锁。 */
     otherPageHoldsLock: false,
     listFailure: null as Error | null,
+    /** 恢复写到一半失败：目标留下没做完的恢复，再抛出这个错误。 */
+    restoreFailure: null as Error | null,
     backupMethods: true,
     reload: vi.fn(),
     download: vi.fn<(archive: Blob, fileName: string) => void>(),
@@ -124,14 +128,19 @@ const createAiaoRxIn =
         await writer.close();
       },
       restore: async source => {
+        if (world.restoreFailure) {
+          world.dbs.set(dbName, { boards: 0, incomplete: true });
+          throw world.restoreFailure;
+        }
         const text = await new Response(source).text();
         if (!text.startsWith('archive:')) throw new Error('归档已损坏');
         world.dbs.set(dbName, { boards: Number(text.slice('archive:'.length)), incomplete: false });
       },
+      // 与 sqlite 适配器一致：只抹掉半恢复的内容与标记，库本身还在，删库要另调 dropStorage
       cleanupIncompleteRestore: async () => {
         const stored = world.dbs.get(dbName);
         if (!stored?.incomplete) return false;
-        world.dbs.delete(dbName);
+        world.dbs.set(dbName, { boards: 0, incomplete: false });
         return true;
       },
       dropStorage: async () => void world.dbs.delete(dbName)
@@ -439,28 +448,62 @@ describe('BoardShellController（US-537 宿主编排 / US-539 AC#4 / #5）', () 
     expect(world.storage.get(PENDING_SWITCH_KEY)).toBe('rx-board-restore-0');
   });
 
-  it('中断的恢复：重开时清理没做完的目标，完整的孤儿库整库删除，活动库不动', async () => {
+  it('中断的恢复：重开时没做完的目标先清理再整库删除，完整的孤儿库直接删除，活动库不动', async () => {
     const world = createWorld();
     world.storage.set(ACTIVE_DB_KEY, 'rx-board-restore-0');
     world.dbs.set('rx-board-restore-0', { boards: 1, incomplete: false });
     world.dbs.set('rx-board-restore-1', { boards: 0, incomplete: true });
     world.storage.set(RESTORE_TARGET_KEY, 'rx-board-restore-1');
     world.storage.set(RESTORING_MARKER_KEY, '1');
-    await createShell(world).start();
+    const reopened = createShell(world);
+    await reopened.start();
     expect([...world.dbs.keys()]).toEqual(['rx-board-restore-0']);
+    // 半恢复库只被清理、从没被连接：不会当成空库初始化
+    expect(world.connected.has('rx-board-restore-1')).toBe(false);
+    expect(reopened.state.phase).toBe('board');
+    expect(reopened.state.error).toBe('上次恢复没有完成（页面在恢复途中关闭），未完成的恢复已清理');
 
     world.dbs.set('rx-board-restore-2', { boards: 3, incomplete: false });
     world.storage.set(RESTORE_TARGET_KEY, 'rx-board-restore-2');
     const shell = createShell(world);
     await shell.start();
     expect([...world.dbs.keys()]).toEqual(['rx-board-restore-0']);
-    expect(shell.state.error).toBeNull();
+    expect(shell.state.error).toBe('上次恢复没有完成（页面在恢复途中关闭），未完成的恢复已清理');
 
-    // 目标记录指向活动库：不清理
+    // 目标记录指向活动库：切换其实已经完成，不清理、不提示
     world.storage.set(RESTORE_TARGET_KEY, 'rx-board-restore-0');
-    await createShell(world).start();
+    const switched = createShell(world);
+    await switched.start();
     expect(world.dbs.has('rx-board-restore-0')).toBe(true);
     expect(world.storage.has(RESTORE_TARGET_KEY)).toBe(false);
+    expect(switched.state.error).toBeNull();
+  });
+
+  it('恢复写入时空间不足：提示释放空间，清理只处理本次目标，活动库与其他库不动', async () => {
+    const world = createWorld();
+    world.storage.set(ACTIVE_DB_KEY, 'rx-board-restore-0');
+    world.dbs.set('rx-board-restore-0', { boards: 1, incomplete: false });
+    world.dbs.set('rx-board-restore-1', { boards: 2, incomplete: false });
+    world.restoreFailure = new AiaoRxBackupError('storage_full', 'Failed to write rx-board-restore-2');
+    const shell = createShell(world);
+    await shell.start();
+    const restoring = shell.restoreFromFile(archiveOf('archive:3'));
+    await settled();
+    shell.settleConfirm(true);
+    await restoring;
+
+    const storageFull = '存储空间不足，恢复没有完成：请释放浏览器的存储空间后重试，当前看板未受影响';
+    expect(shell.state.error).toBe(storageFull);
+    expect(shell.state.restore.failure).toEqual({ kind: 'restore_failed', reason: storageFull });
+    expect(shell.state.phase).toBe('board');
+    expect(world.storage.get(ACTIVE_DB_KEY)).toBe('rx-board-restore-0');
+    expect([...world.dbs.keys()].sort()).toEqual(['rx-board-restore-0', 'rx-board-restore-1']);
+    expect(world.dbs.get('rx-board-restore-0')).toEqual({ boards: 1, incomplete: false });
+    expect(world.dbs.get('rx-board-restore-1')).toEqual({ boards: 2, incomplete: false });
+    for (const key of [PENDING_SWITCH_KEY, RESTORE_TARGET_KEY, RESTORING_MARKER_KEY]) {
+      expect(world.storage.has(key)).toBe(false);
+    }
+    expect(world.reload).not.toHaveBeenCalled();
   });
 
   it('清理失败：照常打开活动库并提示，目标记录留着、恢复中标记清除', async () => {

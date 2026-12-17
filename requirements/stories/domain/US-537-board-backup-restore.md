@@ -5,7 +5,7 @@ status: In Progress
 priority: Low
 epic: epic-011-task-board-domain-model
 created: 2026-10-19
-updated: 2026-11-16
+updated: 2026-12-18
 tags: [domain, board, backup, restore]
 ---
 
@@ -72,7 +72,7 @@ tags: [domain, board, backup, restore]
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
 **验收证据与保留项**：AC#1～8、#10 由核心包单测与独立 board demo 的闭环 / 恢复 e2e 覆盖；
-AC#9 的「配额不足 / 关闭页面后重开」注入分支尚未全部验收，保持 ⚠️。
+AC#9 的「关闭页面后重开」分支由独立 demo 的 `board-recovery.spec.ts`「AC#9」验收：扣住归档末尾，让恢复写进目标库后停在等后续字节上，此时关掉页面；重开后打开原看板并提示「上次恢复没有完成」，活动位置不变，半恢复库整库删除（不只抹掉内容），恢复记录与标记清除，原看板照常可写。「配额不足」分支的外壳半边已做：恢复失败的原因是 `storage_full` 时提示释放空间，清理只处理本次目标（`board-shell.node.spec.ts` 注入 `storage_full` 验证）。保留项：真实的 sqlite-wasm `idb` 栈上配额耗尽报不成 `storage_full`。`@subframe7536/sqlite-wasm` 的 IndexedDB VFS 在事务中止时只抛「transaction aborted」，丢掉了 `tx.error` 里的 `QuotaExceededError`，同步失败回成 `SQLITE_IOERR`，恢复因此归为 `io_error`，释放空间的提示出不来；改法（上游 VFS 透传错误，或本仓的 VFS 子类把配额错误映射成 `SQLITE_FULL`）待 owner 定，在此之前保持 ⚠️。
 宿主共用核心包 `BoardShellController` 驱动 `restoreStateMachine`，切换完成前保持恢复中标记；
 三端绑定提供外壳组件，供独立 demo 与三端宿主使用。宿主启动页 / 工具菜单恢复与跨页门禁
 由 US-539 AC#4 / #5 的 `board-restore.spec.ts` 验收。
