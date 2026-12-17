@@ -14,7 +14,11 @@ vi.mock('@subframe7536/sqlite-wasm', () => ({
   initSQLiteCore: storageMocks.initSQLiteCore,
   useMemoryStorage: storageMocks.useMemoryStorage
 }));
-vi.mock('@subframe7536/sqlite-wasm/idb', () => ({ useIdbStorage: storageMocks.useIdbStorage }));
+vi.mock('@subframe7536/sqlite-wasm/idb', () => ({
+  // idb 档的 VFS 是它的子类（US-249）
+  IDBBatchAtomicVFS: class {},
+  useIdbStorage: storageMocks.useIdbStorage
+}));
 vi.mock('@subframe7536/sqlite-wasm/idb-memory', () => ({
   useIdbMemoryStorage: storageMocks.useIdbMemoryStorage
 }));
@@ -23,6 +27,7 @@ vi.mock('@subframe7536/sqlite-wasm/fs-handle', () => ({
   useFsHandleStorage: storageMocks.useFsHandleStorage
 }));
 
+import { AiaoRxIdbVfs } from '../idb-vfs.js';
 import { checkVFSConfig, SQLITE_WASM_VFS_LIST, sqliteLoad } from '../sqlite-load.utils.js';
 import type { LoadModuleOptions } from '../sqlite.interface.js';
 
@@ -152,7 +157,7 @@ describe('sqlite-load.utils', () => {
       expect(storageMocks.initSQLiteCore).toHaveBeenCalledWith(storage);
     });
 
-    it('idb 传递文件名与锁配置', async () => {
+    it('idb 传递文件名与锁配置，VFS 换成接管锁逻辑的子类', async () => {
       const storage = { kind: 'idb' };
       storageMocks.useIdbStorage.mockReturnValue(storage);
 
@@ -170,7 +175,7 @@ describe('sqlite-load.utils', () => {
         lockPolicy: 'exclusive',
         lockTimeout: 250
       });
-      expect(storageMocks.initSQLiteCore).toHaveBeenCalledWith(storage);
+      expect(storageMocks.initSQLiteCore).toHaveBeenCalledWith({ ...storage, vfsFn: AiaoRxIdbVfs.create });
     });
 
     it('idb-memory 传递文件名与基础配置', async () => {

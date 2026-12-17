@@ -102,6 +102,8 @@ rx.adapter(
 
 使用 `vfs: 'idb'` 的主线程连接时，VFS 单次等待默认 250 毫秒，可用 `idbLockTimeout` 调整。写事务序幕遇到 `SQLITE_BUSY` 会依次退避 25、50、100、200、400、800、1200 毫秒，总退避上限 2775 毫秒。达到上限会抛出 `AiaoRxAdapterSqliteError`，`code` 为 `lock_timeout`。超时发生在业务事务回调执行之前。wa-sqlite 还会在 SQLite 执行层有限次重试 `SQLITE_BUSY`。
 
+`idb` 的跨连接锁由适配器自己实现，协议与锁名同 wa-sqlite 的 `WebLocksMixin`，所以新旧版本的标签页照样互斥。主线程卡过等待上限时，超时之后才批下的锁会当场放掉；开读时没拿到访问锁，按 `SQLITE_BUSY` 交回，由上面的退避重试处理。
+
 ### 多个标签页共用一条连接（SharedWorker）
 
 SharedWorker 里放一个 `SqliteClient`、每个连上来的端口都 `expose` 它，多个标签页就共用这一条连接：事务按库名在一把跨标签页的

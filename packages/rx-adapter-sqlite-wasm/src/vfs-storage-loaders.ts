@@ -31,6 +31,7 @@ import { useFsHandleStorage } from '@subframe7536/sqlite-wasm/fs-handle';
 import { useIdbStorage } from '@subframe7536/sqlite-wasm/idb';
 import { useIdbMemoryStorage } from '@subframe7536/sqlite-wasm/idb-memory';
 import { useOpfsStorage } from '@subframe7536/sqlite-wasm/opfs';
+import { AiaoRxIdbVfs } from './idb-vfs.js';
 import type { LoadModuleOptions } from './sqlite.interface.js';
 
 const SQLITE_CANTOPEN = 14;
@@ -54,11 +55,13 @@ const buildStorageOptions = async (dbName: string, options: LoadModuleOptions): 
       return useMemoryStorage(base);
     }
     case 'idb': {
-      return useIdbStorage(fileName, {
+      const storage = await useIdbStorage(fileName, {
         ...base,
         lockPolicy: options.idbLockPolicy,
         lockTimeout: options.idbLockTimeout
       });
+      // 锁等待超时之后迟到的锁要当场放掉，开读时没拿到访问锁要按忙处理（US-249）
+      return { ...storage, vfsFn: AiaoRxIdbVfs.create };
     }
     case 'idb-memory': {
       return useIdbMemoryStorage(fileName, base);

@@ -1,0 +1,105 @@
+---
+id: US-249
+title: sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理
+status: In Review
+priority: High
+epic: epic-006-working-tree-commits
+created: 2026-12-17
+updated: 2026-12-17
+tags: [adapter, sqlite-wasm, indexeddb, web-locks, flaky-ci, admin]
+---
+
+<!--
+INVEST 检查清单:
+- [x] Independent: 只换 `idb` 档 VFS 的锁逻辑，协议与锁名不变，不动 sqlite-core 的重试与 Admin 代码
+- [x] Negotiable: 接管方式（子类 + 父类锁空转）与留在范围外的提交重试在技术笔记里定案
+- [x] Valuable: Admin 工作台开库时偶发卡在「正在打开」，CI 全栈 e2e 同一提交 4 轮挂 3 轮
+- [x] Estimable: 一个锁协议模块、一个 VFS 子类、存储加载器换 `vfsFn`
+- [x] Small: 一个 PR 内完成
+- [x] Testable: 在真实 Chromium 里推迟锁的批下复现两种报错；协议单测覆盖三种策略的每一步
+-->
+
+# 用户故事：主线程 IndexedDB 的锁等待超时之后
+
+## 作为/我想要/以便
+
+**作为** 在浏览器主线程用 sqlite-wasm + IndexedDB 的应用开发者
+**我想要** 锁等待超时之后，晚到的锁不被记账占着，没拿到的锁不被当成拿到
+**以便** 主线程卡顿或标签页相争时，事务要么照常提交、要么以带类型的超时失败，不留下挡住后续提交的锁
+
+## 病灶
+
+[US-241](US-241-sqlite-wasm-cross-connection-write-wait.md) 让主线程上每次锁等待最多 250 毫秒，序幕遇到 `SQLITE_BUSY` 退避重试。
+锁协议本身来自 `@subframe7536/sqlite-wasm` 1.3.1 打包的 wa-sqlite `WebLocksMixin`，它的超时处理有两处缺陷：
+
+- **超时之后才批下的锁照样记账。** `#acquire` 超时只交回「没拿到」，不管之后批下的锁；回调照样把放锁函数记进状态，锁一直占着。
+  门锁这样漏掉之后，自己提交要的门锁独占锁永远拿不到，`COMMIT` 持续报 `database is locked`。
+- **开读时不看访问锁拿没拿到。** NONE → SHARED 的 `await this.#acquire(lockState, 'access', SHARED)` 不看结果，
+  没拿到也进入共享态；升保留锁时调用空的放锁函数抛 `TypeError`，被兜成 `SQLITE_IOERR_LOCK`，即 `disk I/O error`。
+
+主线程被长任务占住时，锁在浏览器里已经批下，回调却排在超时之后执行，不需要第二条连接也会触发。CI 上的表现：
+
+- PR #307 的 [run 49941338644](https://github.com/aiao-io/rxdb/actions/runs/49941338644) 第 1、2 轮分别挂在 vue-en 2/3 与 angular-en 2/3，
+  `review-comments.spec.ts:126` 等用例的 `enterWorkbench` 等不到 `branch-chip`，页面技术详情是 `COMMIT;` 报 `database is locked`。
+- [run 49973642963](https://github.com/aiao-io/rxdb/actions/runs/49973642963) 第 1 轮 react-en 2/3（`review-stages.spec.ts:110`）报
+  `PRAGMA write_hint; BEGIN IMMEDIATE;` 的 `disk I/O error`；第 2 轮 angular-en 2/3（`orders.spec.ts:662`）装变更触发器的 `COMMIT;` 报 `database is locked`。
+- #306 的 [run 49756106040](https://github.com/aiao-io/rxdb/actions/runs/49756106040) 第 1 轮 angular-en 2/3 同一条 `review-comments.spec.ts:126`。
+
+## 范围边界
+
+### In Scope
+
+- `idb` 档的 VFS 换成 `IDBBatchAtomicVFS` 的子类，跨连接锁由适配器实现：锁名 `lock##<文件>##<锁>` 与升降级协议同 wa-sqlite，
+  `exclusive`、`shared`、`shared+hint` 三种策略都保留
+- 等待超时之后批下的锁当场放开；每一步取锁都看结果，没拿到交回 `SQLITE_BUSY` 并退回原级别，交给 sqlite-core 已有的序幕退避
+- 父类刷新或同步 IndexedDB 出错时，跨连接的锁照样放开
+- 主线程与 Worker 传输走同一个存储加载器，一起换
+
+### Out of Scope
+
+- 提交时等读者超过上限的重试：别的标签页读得久时，`COMMIT` 照旧交回 `database is locked`，sqlite-core 不重试提交
+- 其他 VFS（`opfs`、`idb-memory`、`fs-handle`、内存）与其他后端
+- 向上游提交修复：做法与范围先在本仓库验证
+
+## 验收标准
+
+| #   | 前置条件                                                | 操作                                                                               | 预期结果                                                                                   | 状态 |
+| --- | ------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ---- |
+| 1   | 主线程 `idb`，开读时的共享访问锁迟于等待上限才批下      | 写一笔事务                                                                         | 照常提交，不报 `disk I/O error`；空闲之后这个库文件不留任何 VFS 锁                         | ✅   |
+| 2   | 门锁在连接空闲时迟于等待上限批下                        | 之后再写两笔                                                                       | 都提交，不报 `database is locked`；空闲之后不留锁                                          | ✅   |
+| 3   | 写提示锁在连接空闲时迟于等待上限批下                    | 之后再写一笔                                                                       | 照常提交，不卡住；空闲之后不留锁                                                           | ✅   |
+| 4   | 同一个库的另一条连接一直占着写事务                      | 写入                                                                               | 等过上限以 `lock_timeout` 失败；放开之后照常写入，空闲之后不留锁（US-241 AC#3 的语义不变） | ✅   |
+| 5   | 锁协议单元用例，真实 `navigator.locks` 与迟到批下的替身 | 三种策略各级升降、提交时等读者、热日志回滚、查保留锁、文件关闭、`LockManager` 报错 | 每一步占着的锁与 wa-sqlite 相同；等过上限交回 `SQLITE_BUSY` 且不留锁；迟到的锁当场放开     | ✅   |
+| 6   | PR #308 的 CI                                           | Admin 全栈 e2e 各片                                                                | 不再出现开库撞锁（`database is locked` / `disk I/O error`）导致的 `branch-chip` 超时       | ⬜   |
+
+状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
+
+验收证据：
+
+- AC#1～#4：[`idb-lock-late-grant.spec.ts`](../../../packages/rx-adapter-sqlite-wasm/src/__tests__/idb-lock-late-grant.spec.ts)。
+  把存储加载器换回上游的 `vfsFn` 跑同一份用例，AC#1～#3 三条都红，AC#4 照常通过。
+- AC#5：[`idb-vfs-locks.spec.ts`](../../../packages/rx-adapter-sqlite-wasm/src/__tests__/idb-vfs-locks.spec.ts)，15 条。
+- 验收入口：`pnpm nx test rx-adapter-sqlite-wasm`。
+
+## 技术笔记
+
+- **接管方式**：`IDBBatchAtomicVFS` 的锁写在 `WebLocksMixin` 的私有方法里，子类换不掉；它的 `jLock` 取到共享锁后还要刷新 IndexedDB 元数据，
+  也不能整段跳过。子类 [`AiaoRxIdbVfs`](../../../packages/rx-adapter-sqlite-wasm/src/idb-vfs.ts) 先按 [`IdbVfsLocks`](../../../packages/rx-adapter-sqlite-wasm/src/idb-vfs-locks.ts) 取跨连接的锁，
+  再调父类；父类的锁名带上本实例独占的随机后缀、策略 `exclusive`、等待不设上限，这些锁不跨连接相争，等于空转。
+  后缀必须全局唯一：Web Lock 跨标签页共享，按实例计数会让两个标签页的空转锁同名相争。
+- **兼容**：锁名与协议同 wa-sqlite，新旧版本的标签页照样互斥。
+- **放锁顺序**：解锁时父类先把改动同步进 IndexedDB，再放跨连接的锁，别的连接看得到刚提交的数据。
+- **复现手法**：用例把第一条匹配的锁请求推迟到等待上限之后再发、且不带请求方的中止信号，等同「请求方放弃之后锁又批下来」；
+  门锁与写提示锁推迟到连接空闲之后，下一笔事务开头再取同一把锁，上游的状态覆盖就会把迟到的锁永远漏掉。
+
+## 实现文件
+
+- `packages/rx-adapter-sqlite-wasm/src/idb-vfs-locks.ts` — 锁协议：取锁超时之后迟到的锁当场放开，每一步看结果
+- `packages/rx-adapter-sqlite-wasm/src/idb-vfs.ts` — `IDBBatchAtomicVFS` 子类，接上锁协议
+- `packages/rx-adapter-sqlite-wasm/src/vfs-storage-loaders.ts` — `idb` 档的 `vfsFn` 换成 `AiaoRxIdbVfs.create`
+- `packages/rx-adapter-sqlite-wasm/README.md` — 多连接写入一节写明锁由适配器实现
+
+## References
+
+- [US-241](US-241-sqlite-wasm-cross-connection-write-wait.md)：主线程 IndexedDB 的等待上限、序幕退避与 `lock_timeout`
+- wa-sqlite [`WebLocksMixin.js`](https://github.com/rhashimoto/wa-sqlite/blob/master/src/WebLocksMixin.js)：上游锁协议

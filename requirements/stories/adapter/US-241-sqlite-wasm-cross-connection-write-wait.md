@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: epic-006-working-tree-commits
 created: 2026-12-01
-updated: 2026-12-07
+updated: 2026-12-17
 tags: [adapter, sqlite-wasm, indexeddb, multi-tab, worktree, admin]
 ---
 
@@ -79,6 +79,8 @@ tags: [adapter, sqlite-wasm, indexeddb, multi-tab, worktree, admin]
 ## 技术笔记
 
 主线程 IndexedDB 用 VFS 每次等待控制底层锁请求，默认 250 毫秒。事务序幕遇到 `SQLITE_BUSY` 时复用 SQLite Core 的 7 次退避，总退避 2775 毫秒。耗尽后在业务回调开始前交回 `AiaoRxAdapterSqliteError` 的 `lock_timeout`。适配器保留显式的 `idbLockTimeout`。用例在 Chromium 内真实打开 `vfs: 'idb'` 的独立连接。
+
+VFS 的跨连接锁现由适配器实现，协议与锁名不变；等待超时之后迟到的锁、开读时没拿到访问锁的处理见 [US-249](US-249-idb-lock-late-grant.md)。
 
 ## 实现文件
 
