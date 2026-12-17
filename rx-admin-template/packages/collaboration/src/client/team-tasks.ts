@@ -283,6 +283,8 @@ export class TeamTasks {
   private queue: Promise<unknown> = Promise.resolve();
   /** 串行队列里正在执行的动作数（{@link TeamTasks.operating}）。 */
   private running = 0;
+  /** 已发起、还没结束的动作数（含排队等跨标签页的锁与串行队列的）：{@link TeamTasks.pending}。 */
+  private outstanding = 0;
   /** 当前空间的锁与通道（ADMIN-US-250）：换空间时换一把；没有协调能力时为 undefined。 */
   private space?: { readonly key: string; readonly lock: SpaceLock; readonly unsubscribe: () => void };
   private readonly spaceListeners = new Set<(event: SpaceEvent) => void>();
@@ -295,6 +297,13 @@ export class TeamTasks {
   /** 当前打开的团队库；没有时为 undefined。 */
   get database(): TeamDatabase | undefined {
     return this.current;
+  }
+  /**
+   * 有已发起、还没结束的动作（含还在排队、尚未打开团队库的进入）：这时团队库随时可能被打开，移除工作台副本前要让本页离开
+   * （ADMIN-US-234 AC#6）。
+   */
+  get pending(): boolean {
+    return this.outstanding > 0;
   }
   /**
    * 本页正在执行串行队列里的动作（切换、拉取、带走、恢复等）：其间的本机写入是动作自己写的，不是界面的保存，
@@ -2707,6 +2716,22 @@ export class TeamTasks {
     operation: SpaceOperation,
     section: () => Promise<T>,
     { queue = false, onWait, advanced = true }: SectionOptions = {}
+  ): Promise<T> {
+    // 发起之后、轮到之前退出或让出了工作台（纪元变了）：不再执行，免得排队中的进入在让出之后重新开库、占住「库开着」锁
+    const epoch = this.generation;
+    const fresh = () => {
+      demand(epoch === this.generation, 'cancelled', '上下文已切换');
+      return section();
+    };
+    this.outstanding++;
+    return this.held(scope, operation, fresh, { queue, onWait, advanced }).finally(() => this.outstanding--);
+  }
+  /** {@link TeamTasks.sectioned} 的锁与遮罩部分。 */
+  private held<T>(
+    scope: TeamScope,
+    operation: SpaceOperation,
+    section: () => Promise<T>,
+    { queue = false, onWait, advanced = true }: SectionOptions
   ): Promise<T> {
     const lock = this.lockFor(scope);
     if (!lock) return section();

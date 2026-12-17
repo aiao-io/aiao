@@ -541,6 +541,8 @@ export class CollaborationController extends EventTarget {
   );
   /** 位置选择器读到过的分支（ADMIN-US-258）：团队页窗口之外的分支按它找头与起点，读分支的版本列表。 */
   private readonly listedBranches = new Map<string, Task>();
+  /** 正在进入的工作台的纪元（{@link selectWorkspace} 进行中、团队页还没读到时 {@link workspace} 仍为 null）；没有时为 0。 */
+  private selecting = 0;
   /**
    * `visibilitychange` 的来源：浏览器里是 `document`，Node 环境没有。没有来源时只挂周期核对，
    * 页面回到前台的立即核对无从监听（Node 也没有页面），`dispose` 同样不碰它——周期核对与浏览器无关，照常运行。
@@ -768,11 +770,11 @@ export class CollaborationController extends EventTarget {
     this.messageDetail = null;
   }
   /**
-   * 本页开着团队库（持有「库开着」锁，ADMIN-US-234 AC#6）：首次载入完成之前库已打开、还没交给编辑界面（{@link teamDatabase} 为
-   * undefined）时也为 true。移除工作台副本前据此让本页关库。
+   * 本页开着或正在打开团队库（持有或随时会持有「库开着」锁，ADMIN-US-234 AC#6）：首次载入完成之前库已打开、还没交给编辑界面
+   * （{@link teamDatabase} 为 undefined），以及正在进入工作台、库还没打开时也为 true。移除工作台副本前据此让本页离开、关库。
    */
   databaseOpen(): boolean {
-    return !!this.tasks.database;
+    return !!this.tasks.database || this.tasks.pending || this.workspace !== null || this.selecting !== 0;
   }
   /** 当前打开着的任务所在的团队库（编辑界面读写它）；没有打开任务时为 undefined。 */
   teamDatabase(): TeamDatabase | undefined {
@@ -887,32 +889,37 @@ export class CollaborationController extends EventTarget {
     demand(this.user, 'locked', '先登录');
     const user = this.user;
     const epoch = ++this.generation;
-    this.feed?.stop();
-    this.sessions = [];
-    this.revokedUsers.clear();
-    this.signals = [];
-    this.windows = { prs: teamWindowSize, tasks: teamWindowSize, notices: teamWindowSize };
-    this.prIds = [];
-    this.taskIds = [];
-    this.presenceTaskIds = [];
-    this.closeTask();
-    const cached = options.localFirst ? this.cachedWorkbench() : null;
-    if (cached && sameSpace(cached, workspace)) {
-      await this.openCachedWorkspace(workspace, user, epoch);
-      return;
+    this.selecting = epoch;
+    try {
+      this.feed?.stop();
+      this.sessions = [];
+      this.revokedUsers.clear();
+      this.signals = [];
+      this.windows = { prs: teamWindowSize, tasks: teamWindowSize, notices: teamWindowSize };
+      this.prIds = [];
+      this.taskIds = [];
+      this.presenceTaskIds = [];
+      this.closeTask();
+      const cached = options.localFirst ? this.cachedWorkbench() : null;
+      if (cached && sameSpace(cached, workspace)) {
+        await this.openCachedWorkspace(workspace, user, epoch);
+        return;
+      }
+      const request = this.loadTeamRequest(workspace, epoch);
+      const data = await this.current(request.promise, epoch);
+      if (epoch !== this.generation) return;
+      this.unlockConfirmed(user.id, workspace, request);
+      this.workspace = workspace;
+      this.tasks.ledger.rememberWorkbench(user.id, workspace);
+      this.resetContents();
+      this.adopt(data);
+      this.feed?.start(workspace, { userId: user.id, sessionId: this.sessionId });
+      this.startRevisionWatch();
+      this.changed();
+      await this.loadSpace(workspace, user, epoch);
+    } finally {
+      if (this.selecting === epoch) this.selecting = 0;
     }
-    const request = this.loadTeamRequest(workspace, epoch);
-    const data = await this.current(request.promise, epoch);
-    if (epoch !== this.generation) return;
-    this.unlockConfirmed(user.id, workspace, request);
-    this.workspace = workspace;
-    this.tasks.ledger.rememberWorkbench(user.id, workspace);
-    this.resetContents();
-    this.adopt(data);
-    this.feed?.start(workspace, { userId: user.id, sessionId: this.sessionId });
-    this.startRevisionWatch();
-    this.changed();
-    await this.loadSpace(workspace, user, epoch);
   }
   /**
    * 首次载入失败之后重试（ADMIN-US-237）：只由用户点「重试」发起，重连与回到前台不自动重试（C07 不允许由重连导入版本）。
@@ -950,6 +957,7 @@ export class CollaborationController extends EventTarget {
   async leaveRemoved(): Promise<void> {
     this.removedCopy = true;
     this.generation++;
+    this.selecting = 0;
     this.feed?.stop();
     this.sessions = [];
     this.revokedUsers.clear();
