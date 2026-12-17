@@ -73,7 +73,7 @@
     "@aiao/rx-test": "workspace:*",
     "@aiao/rx-vue": "workspace:*",
     "@aiao/rx-plugin-working-tree": "workspace:*",
-    "vitest": "4.1.12",
+    "vitest": "5.1.2",
     "vue": "^3.5.44"
   },
   "publishConfig": {

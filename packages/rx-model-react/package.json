@@ -74,7 +74,7 @@
     "@aiao/rx-test": "workspace:*",
     "react": "^19.3.1",
     "@aiao/rx-plugin-working-tree": "workspace:*",
-    "vitest": "4.1.12"
+    "vitest": "5.1.2"
   },
   "publishConfig": {
     "access": "public"
