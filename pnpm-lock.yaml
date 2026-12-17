@@ -390,8 +390,8 @@ importers:
         specifier: ^36.3.0
         version: 36.3.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       ag-grid-vue3:
-        specifier: ^36.3.0
-        version: 36.3.0(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))
+        specifier: ^37.0.0
+        version: 37.0.0(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))
       angular-split:
         specifier: ^20.0.0
         version: 20.0.0(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2)
@@ -10069,7 +10069,7 @@ packages:
     engines: {node: '>= 18'}
     peerDependencies:
       '@types/react': '*'
-      vue: ^3.5.47
+      vue: '*'
     peerDependenciesMeta:
       '@types/react':
         optional: true
@@ -11774,6 +11774,9 @@ packages:
   ag-charts-types@14.3.0:
     resolution: {integrity: sha512-6VtzUYBKN5mFY24/Eye3RUn1AAq7s+/B4hEu83ZOK/Pjqx26tHq2MoxiXlBE8F7oQO0VpjV5rZZaw6wxSpMNJg==}
 
+  ag-charts-types@15.0.0:
+    resolution: {integrity: sha512-L4f3T+Lh4ae8fTMN6eHkwxd4UYb4M1STNSZuBXpbMBJc0qVLTx23nUlvjbJ7aoFtkLoHlV0WnEgizfLJP4m/PQ==}
+
   ag-grid-angular@36.3.0:
     resolution: {integrity: sha512-Ci+C0Me8TtxwxHVeWGqBY/6buaLB+Yq4W8EAfyhuJzpqt3L9R65k8NThELL7HwWQq4Qz83Df1ZiBXLFrK+8dow==}
     peerDependencies:
@@ -11782,6 +11785,9 @@ packages:
 
   ag-grid-community@36.3.0:
     resolution: {integrity: sha512-0JRaIwE82TuOcx+upA3OnTyhDAIUDqrMxLoBib6yVON0SyfICdpOnwD4QdiT0A1lgrC8SkzLBFRst73bTREF6Q==}
+
+  ag-grid-community@37.0.0:
+    resolution: {integrity: sha512-SE0FIZf7ThOEpxWdPjvf4extYWeMpCL9h/4r+m8On83SAzAeOo6Qss3AUNAYwQ+d4H1bsC5RNEaGwlTsm00KHg==}
 
   ag-grid-enterprise@36.3.0:
     resolution: {integrity: sha512-VZ1t+3MeoSFDlwMvacJbNu+A6b2gSceiaKh44c//DB4mZAMvKxsZAFCw4/51TAw/MkW5FKeVIwpUreHEemkf4g==}
@@ -11792,13 +11798,16 @@ packages:
       react: ^19.3.0
       react-dom: ^19.3.0
 
-  ag-grid-vue3@36.3.0:
-    resolution: {integrity: sha512-dTuGy9t2ff2gs4uuuA1qvsDoxqMN4moC9G/S2xdyhg4cJ8jH+sxbPwD6+YmvVEQeHrtcyO/3kK2KcXiZB1S9fg==}
+  ag-grid-vue3@37.0.0:
+    resolution: {integrity: sha512-Ull+c6kGjpl8+I/6goD2T9JM9ivDgX8gPbRQS9O1/MsMMDwcTnGI2gqR9ad3+di+DTvZ6YKbJ6DHjQHWoF8DBg==}
     peerDependencies:
       vue: ^3.5.47
 
   ag-stack@36.3.0:
     resolution: {integrity: sha512-KbX/b6cM0GIJ4cz6W3jk8YoDG/XpqOC4WurYl8CDuQtER2d4rihjPI4tOLN4LqS0yfVspZ31ED1273kfG+6m0w==}
+
+  ag-stack@37.0.0:
+    resolution: {integrity: sha512-/EI0CPsmFKY/9LbvHWR/jdqXeeXjht9aLQ6xTeI11JCp8l8JYu4eHSAT+fPo/DbT3+wiwN7hyjzgDUZemo7eqQ==}
 
   agent-base@6.0.2:
     resolution: {integrity: sha512-RZNwNclF7+MS/8bDg70amg32dyeZGZxiDuQmZxKLAlQjr3jGyLx+4Kkk58UO7D2QdgFIQCovuSuZESne6RG6XQ==}
@@ -16701,7 +16710,7 @@ packages:
       imagemin: '*'
       lightningcss: '*'
       postcss: '*'
-      sharp: ^0.35.6
+      sharp: '*'
       svgo: '*'
       uglify-js: '*'
       webpack: ^5.1.0
@@ -32115,6 +32124,8 @@ snapshots:
 
   ag-charts-types@14.3.0: {}
 
+  ag-charts-types@15.0.0: {}
+
   ag-grid-angular@36.3.0(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4)):
     dependencies:
       '@angular/common': 22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2)
@@ -32126,6 +32137,11 @@ snapshots:
     dependencies:
       ag-charts-types: 14.3.0
       ag-stack: 36.3.0
+
+  ag-grid-community@37.0.0:
+    dependencies:
+      ag-charts-types: 15.0.0
+      ag-stack: 37.0.0
 
   ag-grid-enterprise@36.3.0:
     dependencies:
@@ -32142,12 +32158,14 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  ag-grid-vue3@36.3.0(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb))):
+  ag-grid-vue3@37.0.0(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb))):
     dependencies:
-      ag-grid-community: 36.3.0
+      ag-grid-community: 37.0.0
       vue: 3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb))
 
   ag-stack@36.3.0: {}
+
+  ag-stack@37.0.0: {}
 
   agent-base@6.0.2(supports-color@10.2.2):
     dependencies:

@@ -104,7 +104,7 @@
     "ag-grid-community": "^36.3.0",
     "ag-grid-enterprise": "^36.3.0",
     "ag-grid-react": "^36.3.0",
-    "ag-grid-vue3": "^36.3.0",
+    "ag-grid-vue3": "^37.0.0",
     "angular-split": "^20.0.0",
     "codemirror": "^6.0.2",
     "comlink": "^4.4.2",
