@@ -767,6 +767,13 @@ export class CollaborationController extends EventTarget {
     this.messageTone = tone;
     this.messageDetail = null;
   }
+  /**
+   * 本页开着团队库（持有「库开着」锁，ADMIN-US-234 AC#6）：首次载入完成之前库已打开、还没交给编辑界面（{@link teamDatabase} 为
+   * undefined）时也为 true。移除工作台副本前据此让本页关库。
+   */
+  databaseOpen(): boolean {
+    return !!this.tasks.database;
+  }
   /** 当前打开着的任务所在的团队库（编辑界面读写它）；没有打开任务时为 undefined。 */
   teamDatabase(): TeamDatabase | undefined {
     const database = this.tasks.database;

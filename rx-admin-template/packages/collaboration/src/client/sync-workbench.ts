@@ -2344,7 +2344,8 @@ export class SyncWorkbench {
   #tabResponder(controller: CollaborationController) {
     return {
       state: () => ({
-        workbench: !!controller.teamDatabase(),
+        // 开着库（含首次载入期间）就算开着工作台：退出或移除副本时要让它关库，否则删库等不到「库开着」锁
+        workbench: controller.databaseOpen(),
         unsaved: controller.unsavedInput,
         path: this.#deps.path?.() ?? ''
       }),
