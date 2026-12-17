@@ -3150,9 +3150,11 @@ export class PullRequestView {
         choose(matches[active]!);
       }
     });
-    control.addEventListener('blur', () => globalThis.setTimeout(() => {
-      if (!popup.contains(document.activeElement)) hide();
-    }, 0));
+    control.addEventListener('blur', () =>
+      globalThis.setTimeout(() => {
+        if (!popup.contains(document.activeElement)) hide();
+      }, 0)
+    );
     return { chosen: () => mentionedMemberIds(control.value, members) };
   }
   /**

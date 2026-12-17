@@ -414,18 +414,21 @@ test(
     await page.keyboard.press('Enter');
     await expect(page.locator('#merge-condition-stages')).toBeFocused();
 
-    // 键盘评论并提及作者：Tab 到提及的复选框按空格，再到发表按回车
+    // 键盘评论并提及作者：正文里输入 @ 与作者邮箱的开头，候选只剩作者且已高亮，回车把邮箱写进正文，再到发表按回车
     const form = page.getByTestId('pr-comment-form');
     const body = form.locator('textarea').first();
     await body.focus();
-    await page.keyboard.type('请补上采购单号');
-    const mention = form.locator(`[data-testid="pr-mention"] [data-member-id="${editor.id}"]`);
-    await mention.focus();
-    await page.keyboard.press('Space');
-    await expect(mention).toBeChecked();
+    await page.keyboard.type(`请补上采购单号 @${editor.email.split('@')[0]}`);
+    const mention = form.getByTestId('pr-mention-option');
+    await expect(mention).toHaveCount(1);
+    await expect(mention).toHaveAttribute('data-member-id', editor.id);
+    await expect(mention).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Enter');
+    const commented = `请补上采购单号 @${editor.email}`;
+    await expect(body).toHaveValue(`${commented} `);
     await form.getByTestId('pr-comment').focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByTestId('pr-discussions').getByText('请补上采购单号', { exact: true })).toBeVisible(live);
+    await expect(page.getByTestId('pr-discussions').getByText(commented, { exact: true })).toBeVisible(live);
     await expect
       .poll(() => noticesOn(authorSide.page, fixture, request.id), live)
       .toContainEqual(['mentioned', { actorId: merger.id }]);

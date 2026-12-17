@@ -293,20 +293,23 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
     }
     const { openDeviceData: open } = loaded;
     const storage = options.storage?.ledger ?? localStorage;
-    await open({
-      userId: user.id,
-      identity: () => session.databaseIdentityFor(user.id),
-      storage,
-      session: sessionStorage,
-      teamDatabase: removal.teamDatabase,
-      orderDatabase: removal.orderDatabase,
-      channel: () => (options.channel ?? browserAccountChannel)(user.id),
-      estimate: typeof navigator.storage?.estimate === 'function' ? () => navigator.storage.estimate() : undefined,
-      online,
-      assertCanLogout: () => session.assertCanLogout(),
-      logout: () => session.logout(),
-      askWait: options.askWait
-    }, removeAllOnOpen);
+    await open(
+      {
+        userId: user.id,
+        identity: () => session.databaseIdentityFor(user.id),
+        storage,
+        session: sessionStorage,
+        teamDatabase: removal.teamDatabase,
+        orderDatabase: removal.orderDatabase,
+        channel: () => (options.channel ?? browserAccountChannel)(user.id),
+        estimate: typeof navigator.storage?.estimate === 'function' ? () => navigator.storage.estimate() : undefined,
+        online,
+        assertCanLogout: () => session.assertCanLogout(),
+        logout: () => session.logout(),
+        askWait: options.askWait
+      },
+      removeAllOnOpen
+    );
   }
   /** 「我的角色」：读位置信号里工作台的角色（授权快照），授权未知时写明角色未知（ADMIN-US-241）。 */
   function roleRow(role: Role | null): HTMLElement {

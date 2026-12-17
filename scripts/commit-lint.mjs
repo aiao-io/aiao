@@ -236,9 +236,7 @@ function readLatestLocalCommit() {
   const upstream = remotes.find(remote => remote.includes('aiao-io/aiao.git'));
 
   if (!upstream) {
-    console.error(
-      'No upstream remote found for aiao-io/aiao.git. Skipping comparison against upstream main.'
-    );
+    console.error('No upstream remote found for aiao-io/aiao.git. Skipping comparison against upstream main.');
     return git('log', '-1', '--no-merges', '--pretty=%B').trim();
   }
 

@@ -104,7 +104,8 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
   /** 全部移除并退出的进度（AC#7）：已完成的步与失败的那一步 */
   let removal: { done: Step[]; failed: { step: Step; reason: string } | null } | null = null;
   let busy = false;
-  let closeButton: HTMLButtonElement | undefined;
+  /** 清理进行中不可关闭：每次 `render()` 都按 `busy` 同步它的可用状态，所以要在首次渲染之前建好 */
+  const closeButton = button('关闭', () => close(), false, { tone: 'ghost', testid: 'device-data-close' });
   let preflightAnswers: TabAnswer[] = [];
 
   void options.estimate?.().then(estimate => {
@@ -141,7 +142,7 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
     if (removal) parts.push(progress(removal));
     if (notice) parts.push(notice);
     content.replaceChildren(...parts);
-    if (closeButton) closeButton.disabled = busy;
+    closeButton.disabled = busy;
   };
 
   const workbenchRow = (copy: WorkbenchCopy) => {
@@ -221,7 +222,9 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
       item.append(element('span', stepLabels[step]));
       if (failed) {
         const next = step === 'preflight' ? '保存或取消未保存的输入后重试' : '关闭其他标签页后从这一项重试';
-        item.append(element('span', tx('失败：{v0}。{v1}', { v0: state.failed!.reason, v1: tx(next) }), 'text-error', true));
+        item.append(
+          element('span', tx('失败：{v0}。{v1}', { v0: state.failed!.reason, v1: tx(next) }), 'text-error', true)
+        );
         item.append(button('重试', () => removeAll(), busy, { tone: 'ghost', testid: 'device-data-retry' }));
       }
       list.append(item);
@@ -358,7 +361,6 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
   };
 
   render();
-  closeButton = button('关闭', () => close(), false, { tone: 'ghost', testid: 'device-data-close' });
   const actions = [closeButton];
   if (!removeAllOnOpen)
     actions.unshift(

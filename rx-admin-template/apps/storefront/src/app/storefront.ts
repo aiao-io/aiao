@@ -23,7 +23,6 @@ import {
 } from 'rxjs';
 import { appConfig, traceSync } from './app-config';
 import { catalogSnapshotSource } from './data/catalog-snapshot';
-import { connectStorefrontDevTools, disconnectStorefrontDevTools } from './data/devtools';
 import {
   createUserDatabase,
   createVisitorDatabase,
@@ -34,6 +33,7 @@ import {
   type SessionClient,
   type UserDatabase
 } from './data/databases';
+import { connectStorefrontDevTools, disconnectStorefrontDevTools } from './data/devtools';
 import { prepareStorefrontShell } from './data/offline-shell';
 import {
   cachedPublicConfig,

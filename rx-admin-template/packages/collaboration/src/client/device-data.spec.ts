@@ -244,7 +244,8 @@ describe('退出账号时自动清理（ADMIN-US-234 AC#1）', () => {
     expect(logout).not.toHaveBeenCalled();
     expect(ledger.list('alice')).toHaveLength(1);
     expect(session.getItem('admin-collaboration-form:x')).toBe('{}');
-    guard.mockImplementation(() => undefined);
+    // 重试从检查这一步重新开始：放行后照样记一笔，下面的顺序断言才证明检查先于删库
+    guard.mockImplementation(() => void events.push('preflight'));
     q('device-data-retry')!.click();
     await closed;
 

@@ -42,6 +42,7 @@ import {
   login,
   logout,
   mainRecords,
+  mentionMember,
   mergeToMain,
   notificationPanel,
   openBranch,
@@ -168,18 +169,17 @@ test('真实身份、分支保存、推送、非作者审批与原子合并', as
   await expect(reviewPage.getByTestId('pr-merge')).toHaveCount(0);
   await enterWorkbench(page);
   await openPr(page, '采购电脑 · 待审核');
-  await fillSettled(page.getByLabel('新评论', { exact: true }), '请核对整单采购');
+  const newComment = page.getByLabel('新评论', { exact: true });
+  await fillSettled(newComment, '请核对整单采购');
   await page.getByLabel('必须处理', { exact: true }).check();
-  // 提及改为多选（ADMIN-US-263 AC#8）
-  await page
-    .getByTestId('pr-comment-form')
-    .locator(`[data-testid="pr-mention"] [data-member-id="${fixture.reviewer.id}"]`)
-    .check();
+  // 提及在正文里输入 @ 选择成员（ADMIN-US-263 AC#8），正文里留下被提及者的邮箱
+  await mentionMember(newComment, fixture.reviewer);
+  const adminBody = `请核对整单采购 @${fixture.reviewer.email}`;
   await page.getByRole('button', { name: '发表评论', exact: true }).click();
   // 评论按作者分行显示：作者是成员邮箱，正文单独一段
   const adminComment = page.locator(`[data-author-id="${fixture.admin.id}"]`).filter({ hasText: '请核对整单采购' });
   await expect(adminComment).toContainText(fixture.admin.email);
-  await expect(page.getByText('请核对整单采购', { exact: true })).toBeVisible();
+  await expect(page.getByText(adminBody, { exact: true })).toBeVisible();
   // 未解决的必须处理讨论同样让合并入口停用并写明原因（ADMIN-US-262 AC#4）
   await expect(page.getByTestId('pr-merge')).toHaveAttribute('aria-disabled', 'true');
   await expect(page.getByTestId('pr-merge-reason')).toHaveText('必须处理的讨论尚未解决');
@@ -190,7 +190,7 @@ test('真实身份、分支保存、推送、非作者审批与原子合并', as
   await expect(
     reviewPage.getByTestId('pr-discussions').locator('[id^="thread-"]').filter({ hasText: '请核对整单采购' })
   ).toBeInViewport();
-  const adminText = reviewPage.getByText('请核对整单采购', { exact: true });
+  const adminText = reviewPage.getByText(adminBody, { exact: true });
   // ui-sdk 下拉：触发按钮是 combobox；展开过之后弹层（`ui-select-content`）也以同一个标签命名，`getByLabel` 会同时命中两个
   const discussionFilter = reviewPage.getByRole('combobox', { name: '讨论筛选', exact: true });
   await chooseItem(discussionFilter, 'required');

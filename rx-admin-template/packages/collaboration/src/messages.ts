@@ -1366,8 +1366,8 @@ export const collaborationEnglish: Record<string, string> = {
   '当时表单里未保存的输入没有保留。': 'Unsaved input in the form at that time was not kept.',
   '重新被邀请加入后，这些修改解锁、可以继续：从邀请链接加入即可。':
     'If you are invited again, these changes unlock and you can continue: just join from the invitation link.',
-  '这些修改只保存在此设备，其他设备看不到；退出会清除此设备上的当前账号数据，未推送修改将永久丢失，已同步内容可重新登录后从云端恢复。':
-    "These changes exist only on this device and aren't visible elsewhere. Signing out deletes this account's data from this device, including these unpushed changes; synced data can be downloaded again after you sign in.",
+  '这些修改只保存在此设备，其他设备看不到；退出会清除此设备上的当前账号数据，未推送修改将永久丢失，已推送的内容可重新登录后从云端恢复。':
+    "These changes exist only on this device and aren't visible elsewhere. Signing out deletes this account's data from this device, including these unpushed changes; pushed content can be downloaded again after you sign in.",
   '{v0}：{v1} 项未推送的修改': '{v0}: {v1} unpushed changes',
   '当前离线，不能推送；未推送的修改会在退出时删除':
     "You're offline and can't push. Unpushed changes will be deleted when you sign out",
@@ -1435,6 +1435,7 @@ export const collaborationEnglish: Record<string, string> = {
     'The tab "{v0}" has unsaved input: save or cancel it there, then sign out',
   此设备上的数据: 'Data on this device',
   此设备的存储不支持移除工作台副本: "This device's storage can't remove the workbench copy",
+  检查未保存输入: 'Check for unsaved input',
   移除工作台副本: 'Remove workbench copy',
   清除此账号的本机记录: "Clear this account's records on this device",
   移除失败: 'Removal failed',
@@ -1452,7 +1453,9 @@ export const collaborationEnglish: Record<string, string> = {
   '移除未完成：{v0}。副本与本机记录保持原样，仍可打开；关闭仍占用它的标签页后重试':
     "Removal didn't finish: {v0}. The copy and its records are unchanged and can still be opened; close the tabs still using it, then retry",
   移除: 'Remove',
-  '失败：{v0}。关闭其他标签页后从这一项重试': 'Failed: {v0}. Close other tabs, then retry from this step',
+  '失败：{v0}。{v1}': 'Failed: {v0}. {v1}',
+  关闭其他标签页后从这一项重试: 'Close other tabs, then retry from this step',
+  保存或取消未保存的输入后重试: 'Save or cancel the unsaved input, then retry',
   '标签页「{v0}」有未保存的输入：先在那里保存或取消，再移除':
     'The tab "{v0}" has unsaved input: save or cancel it there, then remove',
   已从此设备移除工作台副本: 'Workbench copy removed from this device',

@@ -3035,7 +3035,9 @@ describe('详情页（D-33 起照 GitHub 分三个页签）、合并条件清单
     expect(all(suggestions, 'pr-mention-option').map(option => option.dataset['memberId'])).toEqual(['u3']);
     expect(composer.querySelector('[data-testid="pr-mention-option"][data-member-id="u5"]')).toBeNull();
     expect(composer.querySelector('[data-testid="pr-mention-option"][data-member-id="u6"]')).toBeNull();
-    composerBody.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }) as unknown as Event);
+    composerBody.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }) as unknown as Event
+    );
     expect(composerBody.value).toBe('分类名要统一，@u3@example.test ');
     composerBody.value += '@u';
     composerBody.setSelectionRange(composerBody.value.length, composerBody.value.length);
@@ -3043,8 +3045,12 @@ describe('详情页（D-33 起照 GitHub 分三个页签）、合并条件清单
     expect(
       all(testid(composer, 'pr-mention-suggestions')!, 'pr-mention-option').map(option => option.dataset['memberId'])
     ).toEqual(['u3', 'u4']);
-    composerBody.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }) as unknown as Event);
-    composerBody.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }) as unknown as Event);
+    composerBody.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }) as unknown as Event
+    );
+    composerBody.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }) as unknown as Event
+    );
     testid(composer, 'pr-comment')!.click();
     await flush();
     expect(value.run).toHaveBeenLastCalledWith(
@@ -3118,7 +3124,8 @@ describe('详情页（D-33 起照 GitHub 分三个页签）、合并条件清单
     const value = setup({ candidate: true, permissions: ['read'], author: 'u2' });
     value.loadAll();
     const root = value.draw();
-    for (const id of ['change-comment', 'pr-comment', 'pr-reply', 'pr-mention-suggestions']) expect(all(root, id), id).toEqual([]);
+    for (const id of ['change-comment', 'pr-comment', 'pr-reply', 'pr-mention-suggestions'])
+      expect(all(root, id), id).toEqual([]);
   });
 
   it('合并预览一项写明审核的是哪一份预览、按哪个主干保护修订号生成、是不是当前版本（原审核区的这一行收进清单，不丢）', () => {
