@@ -10,7 +10,7 @@
   "license": "MIT",
   "private": true,
   "dependencies": {
-    "@electric-sql/pglite": "^0.5.12"
+    "@electric-sql/pglite": "^0.6.3"
   },
   "devDependencies": {
     "@aiao/rx-adapter-electron": "workspace:*",

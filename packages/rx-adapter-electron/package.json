@@ -92,6 +92,6 @@
     "@aiao/rx-plugin-sync": "workspace:*",
     "@aiao/rx-plugin-working-tree": "workspace:*",
     "@aiao/rx-test": "workspace:*",
-    "@electric-sql/pglite": "^0.5.12"
+    "@electric-sql/pglite": "^0.6.3"
   }
 }
