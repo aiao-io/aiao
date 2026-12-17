@@ -22,6 +22,10 @@ const snapshot = (overrides = {}) => ({
   ...overrides
 });
 
+/** 门禁命令的可读名：清单门禁取 Nx 目标，构建取 `build`，全量校验取脚本名。 */
+const checkName = args =>
+  args.find(argument => argument.startsWith('@aiao/source:')) ?? (args.includes('run-many') ? 'build' : args[0]);
+
 test('parseArgs 只解析前置参数并透传发布命令', () => {
   assert.deepEqual(parseArgs(['--', 'pnpm', 'exec', 'nx', 'release', 'publish']), {
     help: false,
@@ -108,8 +112,8 @@ test('秒级的清单门禁先跑，构建与全量校验在后，全部通过�
 
   assert.equal(result.head, 'abc');
   assert.deepEqual(calls, [
-    ['pnpm', ['nx', 'run', '@aiao/source:migration-release-gate'], '/workspace'],
-    ['pnpm', ['nx', 'run', '@aiao/source:audit-package-graph'], '/workspace'],
+    ['pnpm', ['nx', 'run', '@aiao/source:migration-release-gate', '--output-style=static'], '/workspace'],
+    ['pnpm', ['nx', 'run', '@aiao/source:audit-package-graph', '--output-style=static'], '/workspace'],
     [
       'pnpm',
       [
@@ -136,7 +140,7 @@ test('任一门禁失败都短路，后续门禁不会运行', () => {
       runPreflight({
         snapshot: () => snapshot(),
         runCommand: (command, args) => {
-          calls.push(args.at(-1));
+          calls.push(checkName(args));
           return { status: args.includes('@aiao/source:migration-release-gate') ? 1 : 0 };
         }
       }),
@@ -152,13 +156,13 @@ test('构建失败时不再跑全量包校验', () => {
       runPreflight({
         snapshot: () => snapshot(),
         runCommand: (command, args) => {
-          calls.push(args.at(-1));
+          calls.push(checkName(args));
           return { status: args.includes('build') ? 1 : 0 };
         }
       }),
     /全量包构建失败/
   );
-  assert.deepEqual(calls, ['@aiao/source:migration-release-gate', '@aiao/source:audit-package-graph', '--nxBail']);
+  assert.deepEqual(calls, ['@aiao/source:migration-release-gate', '@aiao/source:audit-package-graph', 'build']);
 });
 
 test('门禁进程无法启动也必须失败', () => {

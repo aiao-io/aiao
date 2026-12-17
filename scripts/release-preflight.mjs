@@ -128,10 +128,13 @@ export function normalizeDryRunArgs(command) {
  *
  * 两道清单门禁只读源码、清单与 git tag，不读构建产物，几秒就能跑完，所以排在最前：
  * 清单写错时不必先等全量构建与全量校验跑完才失败。
+ *
+ * 每条 Nx 命令都用 `--output-style=static`：否则失败任务的输出不内联，
+ * 终端只剩一行日志路径，看不到是哪条清单规则拦下了发布。
  */
 const CHECKS = [
-  ['pnpm', ['nx', 'run', '@aiao/source:migration-release-gate'], '迁移发布清单'],
-  ['pnpm', ['nx', 'run', '@aiao/source:audit-package-graph'], '包组合清单'],
+  ['pnpm', ['nx', 'run', '@aiao/source:migration-release-gate', '--output-style=static'], '迁移发布清单'],
+  ['pnpm', ['nx', 'run', '@aiao/source:audit-package-graph', '--output-style=static'], '包组合清单'],
   [
     'pnpm',
     [
