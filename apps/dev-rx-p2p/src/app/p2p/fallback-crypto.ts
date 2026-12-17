@@ -174,7 +174,12 @@ export const encryptChunk = async (
   return concatBytes(iv, new Uint8Array(sealed));
 };
 
-/** 解密一个密文块；块号错位、跨文件重放或密文被篡改都会抛错。 */
+/**
+ * 解密一个密文块；块号错位、跨文件重放、换了密钥或密文被篡改都会抛错。
+ *
+ * @remarks
+ * AES-GCM 校验失败时浏览器抛的 `OperationError` 不带消息（Chrome 是空串），这里改抛写明块号的错误，原错误放进 `cause`。
+ */
 export const decryptChunk = async (
   key: CryptoKey,
   shape: EncodedFileShape,
@@ -182,17 +187,20 @@ export const decryptChunk = async (
   encoded: Uint8Array<ArrayBuffer>
 ): Promise<Uint8Array<ArrayBuffer>> => {
   if (encoded.byteLength < IV_BYTES + TAG_BYTES) throw new Error('fallback encryption: chunk is too short');
-  return new Uint8Array(
-    await subtle().decrypt(
-      {
-        name: CONTENT_ALGORITHM,
-        iv: encoded.slice(0, IV_BYTES),
-        additionalData: chunkAad(shape.contentHash, chunkIndex)
-      },
-      key,
-      encoded.slice(IV_BYTES)
-    )
-  );
+  const params = {
+    name: CONTENT_ALGORITHM,
+    iv: encoded.slice(0, IV_BYTES),
+    additionalData: chunkAad(shape.contentHash, chunkIndex)
+  };
+  const plaintext = await subtle()
+    .decrypt(params, key, encoded.slice(IV_BYTES))
+    .catch((error: unknown) => {
+      throw new Error(
+        `fallback encryption: chunk ${chunkIndex} failed authentication: the server copy was altered or is not this file`,
+        { cause: error }
+      );
+    });
+  return new Uint8Array(plaintext);
 };
 
 /** 第 `index` 块明文长度：最后一块按剩余字节。 */

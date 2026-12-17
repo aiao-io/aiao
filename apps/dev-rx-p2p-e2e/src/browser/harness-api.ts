@@ -20,6 +20,10 @@ export interface HarnessOptions {
   readonly heartbeatTimeoutMs?: number;
   /** files 协议拒绝授权的内容哈希。 */
   readonly denied?: readonly string[];
+  /** 供块时把每块的首字节取反：持续发坏块的对端。 */
+  readonly corrupt?: boolean;
+  /** 供块时把这几块（按清单块号）各取反一次首字节：传输中注入的坏块，再被请求时照常供出。 */
+  readonly corruptOnce?: readonly number[];
 }
 
 /** 拉取完成的一个文件：整文件 SHA-256 应等于清单的 `contentHash`。 */
@@ -27,6 +31,17 @@ export interface PulledFile {
   readonly contentHash: string;
   readonly digest: string;
   readonly size: number;
+}
+
+/** 多源拉取的结果：`sourcesUsed` 是送达过有效块的连接，按首次送达排序。 */
+export interface MultiSourcePull extends PulledFile {
+  readonly sourcesUsed: readonly string[];
+}
+
+/** 续传的结果：`resumedFrom` 是续传前已落盘的块数，`fetchedChunks` 是这次实际拉取并落盘的块数。 */
+export interface ResumedPull extends PulledFile {
+  readonly resumedFrom: number;
+  readonly fetchedChunks: number;
 }
 
 /** 一次请求的结果。 */
@@ -87,6 +102,10 @@ export interface Harness {
     manifests: readonly P2PFileManifest[],
     concurrency?: number
   ): Promise<readonly PulledFile[]>;
+  /** 同时从几条会话拉同一个文件，每条会话是一个来源，来源名取连接标识。 */
+  pullFrom(connectionIds: readonly string[], manifest: P2PFileManifest): Promise<MultiSourcePull>;
+  /** 续传：上次 `pull` / `startPull` 已落盘的块先按清单复核，只拉没落盘的块。 */
+  resumePull(connectionId: string, manifest: P2PFileManifest): Promise<ResumedPull>;
   /** 开始拉取但不等完成；用 {@link Harness.finishPull} 取结果。 */
   startPull(connectionId: string, manifests: readonly P2PFileManifest[], concurrency?: number): void;
   /** 等到拉取已落盘至少 `chunks` 个块。 */

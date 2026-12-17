@@ -4,10 +4,11 @@ import type { P2PPeerIdentity, P2PPrincipal } from '@aiao/rx-plugin-p2p';
 /** 夹具里两端约定的连接标识；凭据绑定到它。 */
 export const CONNECTION_ID = 'acceptance-connection';
 
-/** 两台「设备」的身份。 */
+/** 夹具里「设备」的身份：多源拉取的用例要第三台。 */
 export const PEERS = {
   alice: { principal: { principal: 'alice', deviceId: 'laptop' }, instanceId: 'alice-laptop-1' },
-  bob: { principal: { principal: 'bob', deviceId: 'desktop' }, instanceId: 'bob-desktop-1' }
+  bob: { principal: { principal: 'bob', deviceId: 'desktop' }, instanceId: 'bob-desktop-1' },
+  carol: { principal: { principal: 'carol', deviceId: 'tablet' }, instanceId: 'carol-tablet-1' }
 } as const satisfies Record<string, P2PPeerIdentity>;
 
 /** 夹具里的设备名。 */

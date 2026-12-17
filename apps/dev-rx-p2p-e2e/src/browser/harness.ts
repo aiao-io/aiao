@@ -32,15 +32,23 @@ import {
   type ClosedOutcome,
   type Harness,
   type HarnessOptions,
+  type MultiSourcePull,
   type PulledFile,
   type ReadyOutcome,
   type RequestOutcome,
+  type ResumedPull,
   type TraceEntry
 } from './harness-api.ts';
 
 interface HeldFile {
   readonly manifest: P2PFileManifest;
   readonly bytes: Uint8Array;
+}
+
+/** 拉取中的文件：落盘的字节与已落盘的块号，续传从这里接着拉。 */
+interface PartialFile {
+  readonly bytes: Uint8Array;
+  readonly written: Set<number>;
 }
 
 interface Connection {
@@ -55,6 +63,9 @@ let options: HarnessOptions = { name: 'alice' };
 const connections = new Map<string, Connection>();
 const registry = new P2PSessionRegistry();
 const held = new Map<string, HeldFile>();
+const partials = new Map<string, PartialFile>();
+/** 还没注入的坏块（块号）：每块只坏一次。 */
+let corruptions = new Set<number>();
 const counters = { reads: 0, authorizeCalls: 0, offers: 0, answers: 0, pulledChunks: 0, probes: 0 };
 let readDelayMs = 0;
 /** 发送闸：关着时，会话交给 DataChannel 的下一帧停在闸口，其后的帧留在会话自己的发送队列里。 */
@@ -104,7 +115,10 @@ const lookup = (contentHash: string): P2PLocalContent | undefined => {
       counters.reads += 1;
       // 不设延迟时不经过定时器：应答在收到请求的同一轮微任务里入队，先后完全由请求顺序决定。
       if (readDelayMs > 0) await delay(readDelayMs);
-      return file.bytes.slice(offset, offset + size);
+      const bytes = file.bytes.slice(offset, offset + size);
+      const injected = corruptions.delete(Math.floor(offset / file.manifest.chunkSize));
+      if ((options.corrupt || injected) && bytes.byteLength > 0) bytes[0] = (bytes[0] as number) ^ 0xff;
+      return bytes;
     }
   };
 };
@@ -226,23 +240,78 @@ const requestOutcomeOf = (error: unknown): RequestOutcome => ({
   message: messageOf(error)
 });
 
+const emptyPartial = (manifest: P2PFileManifest): PartialFile => ({
+  bytes: new Uint8Array(manifest.size),
+  written: new Set()
+});
+
+/** 落盘一个已校验的块，记下块号供续传。 */
+const writeTo =
+  (partial: PartialFile, manifest: P2PFileManifest) =>
+  async (index: number, chunk: Uint8Array): Promise<void> => {
+    partial.bytes.set(chunk, index * manifest.chunkSize);
+    partial.written.add(index);
+    counters.pulledChunks += 1;
+    notifyChunkWaiters();
+  };
+
 const pullOne = async (
   session: P2PPeerSession,
   manifest: P2PFileManifest,
   concurrency?: number
 ): Promise<PulledFile> => {
-  const bytes = new Uint8Array(manifest.size);
+  const partial = emptyPartial(manifest);
+  partials.set(manifest.contentHash, partial);
   await transferP2PFile({
     manifest,
     sources: [createP2PFilesSource(session, 'peer')],
     concurrency,
+    writeChunk: writeTo(partial, manifest)
+  });
+  return { contentHash: manifest.contentHash, digest: await digestSha256Hex(partial.bytes), size: manifest.size };
+};
+
+const resumePull = async (connectionId: string, manifest: P2PFileManifest): Promise<ResumedPull> => {
+  const partial = partials.get(manifest.contentHash);
+  if (!partial) throw new Error(`no earlier pull of ${manifest.contentHash} to resume`);
+  const session = await existing(connectionId).session;
+  const resumedFrom = partial.written.size;
+  const write = writeTo(partial, manifest);
+  let fetchedChunks = 0;
+  await transferP2PFile({
+    manifest,
+    sources: [createP2PFilesSource(session, 'peer')],
+    completedChunks: [...partial.written],
+    readChunk: async index =>
+      partial.bytes.slice(index * manifest.chunkSize, Math.min(manifest.size, (index + 1) * manifest.chunkSize)),
     writeChunk: async (index, chunk) => {
-      bytes.set(chunk, index * manifest.chunkSize);
-      counters.pulledChunks += 1;
-      notifyChunkWaiters();
+      fetchedChunks += 1;
+      await write(index, chunk);
     }
   });
-  return { contentHash: manifest.contentHash, digest: await digestSha256Hex(bytes), size: bytes.byteLength };
+  return {
+    contentHash: manifest.contentHash,
+    digest: await digestSha256Hex(partial.bytes),
+    size: manifest.size,
+    resumedFrom,
+    fetchedChunks
+  };
+};
+
+const pullFrom = async (connectionIds: readonly string[], manifest: P2PFileManifest): Promise<MultiSourcePull> => {
+  const sessions = await Promise.all(connectionIds.map(connectionId => existing(connectionId).session));
+  const partial = emptyPartial(manifest);
+  const { sourcesUsed } = await transferP2PFile({
+    manifest,
+    sources: sessions.map((session, index) => createP2PFilesSource(session, connectionIds[index] as string)),
+    writeChunk: writeTo(partial, manifest)
+  });
+  return {
+    contentHash: manifest.contentHash,
+    digest: await digestSha256Hex(partial.bytes),
+    size: manifest.size,
+    sourcesUsed
+  };
 };
 
 const pullAll = async (
@@ -257,6 +326,7 @@ const pullAll = async (
 const harness: Harness = {
   configure(next) {
     options = next;
+    corruptions = new Set(next.corruptOnce);
   },
   async createOffer(connectionId, credential) {
     const pc = new RTCPeerConnection({ iceServers: [] });
@@ -310,6 +380,8 @@ const harness: Harness = {
     return manifests;
   },
   pull: pullAll,
+  pullFrom,
+  resumePull,
   startPull(connectionId, manifests, concurrency) {
     pendingPull = pullAll(connectionId, manifests, concurrency);
     pendingPull.catch(() => undefined);

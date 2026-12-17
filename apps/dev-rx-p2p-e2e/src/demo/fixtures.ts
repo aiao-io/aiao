@@ -141,3 +141,21 @@ export const storedDigest = (device: Device, contentHash: string): Promise<strin
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
     return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
   }, contentHash);
+
+/**
+ * 本设备 OPFS 里某个内容的文件有多少字节，没有这个文件时为 0：直接看盘，不经应用代码。
+ *
+ * @remarks
+ * 下载开始时应用先建好目标文件再写交换文件，失败时 `abort()` 只丢弃交换文件，留下的是 0 字节的空文件，
+ * 没有持有记录也就不算持有（见 dev-rx-p2p 的 `held-files.ts`）。「没有落盘」因此看字节数，而不是看文件在不在。
+ */
+export const storedBytes = (device: Device, contentHash: string): Promise<number> =>
+  device.page.evaluate(async hash => {
+    const root = await navigator.storage.getDirectory();
+    try {
+      return (await (await (await root.getDirectoryHandle('p2p-files')).getFileHandle(hash)).getFile()).size;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'NotFoundError') return 0;
+      throw error;
+    }
+  }, contentHash);

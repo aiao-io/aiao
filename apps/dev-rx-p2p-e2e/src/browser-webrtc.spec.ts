@@ -210,3 +210,118 @@ test.describe('US-708：两个浏览器上下文经真实 WebRTC DataChannel 建
     expect(overtaken).toHaveLength(7);
   });
 });
+
+test.describe('US-706 AC#3：多源拉取时，持续发坏块的对端被退避', () => {
+  test('carol 同时从 alice 与 bob 拉同一个文件，bob 每块都发坏字节：bob 连续失败后被隔离，文件由 alice 补齐', async ({
+    browser
+  }) => {
+    const [alice, bob, carol] = await Promise.all([
+      openPeer(browser, { name: 'alice' }),
+      openPeer(browser, { name: 'bob', corrupt: true }),
+      openPeer(browser, { name: 'carol' })
+    ]);
+    const [manifest] = await call(alice, 'hold', [FILES[0]]);
+    await call(bob, 'hold', [FILES[0]]);
+    await connect(carol, alice, 'to-alice');
+    await connect(carol, bob, 'to-bob');
+    await expect(Promise.all([call(carol, 'ready', 'to-alice'), call(carol, 'ready', 'to-bob')])).resolves.toEqual([
+      { ok: true, peer: 'alice' },
+      { ok: true, peer: 'bob' }
+    ]);
+
+    const pulled = await call(carol, 'pullFrom', ['to-alice', 'to-bob'], manifest);
+    expect(pulled.digest).toBe(manifest.contentHash);
+    expect(pulled.sourcesUsed).toEqual(['to-alice']);
+    // bob 确实被问过，但连续失败几次后就不再被选中：读块次数远少于块数，其余块都由 alice 供出
+    const chunks = manifest.chunkHashes.length;
+    const bobReads = (await call(bob, 'stats')).reads;
+    expect(bobReads).toBeGreaterThan(0);
+    expect(bobReads).toBeLessThan(chunks / 4);
+    expect((await call(alice, 'stats')).reads).toBeGreaterThanOrEqual(chunks);
+    expect((await call(carol, 'stats')).states).toEqual({ 'to-alice': 'ready', 'to-bob': 'ready' });
+  });
+});
+
+test.describe('US-705 阶段 A：两个浏览器上下文经 DataChannel 分块直传', () => {
+  test('AC#1：字节全部由对端直传，每块按清单校验一次就通过，整文件哈希与清单一致', async ({ browser }) => {
+    const { alice, bob } = await connectedPair(browser);
+    const [manifest] = await call(alice, 'hold', [FILES[0]]);
+    const [pulled] = await call(bob, 'pull', 'c1', [manifest]);
+    const chunks = manifest.chunkHashes.length;
+    expect(pulled).toEqual({ contentHash: manifest.contentHash, digest: manifest.contentHash, size: FILES[0].size });
+    // 每块只读一次、只落盘一次：没有块因为校验不过被重拉
+    expect((await call(alice, 'stats')).reads).toBe(chunks);
+    expect((await call(bob, 'stats')).pulledChunks).toBe(chunks);
+  });
+
+  test('AC#2：传输中注入一个坏块：该块被丢弃并重拉，最终整文件哈希与清单一致', async ({ browser }) => {
+    const { alice, bob } = await connectedPair(browser, { corruptOnce: [7] });
+    const [manifest] = await call(alice, 'hold', [FILES[0]]);
+    const [pulled] = await call(bob, 'pull', 'c1', [manifest]);
+    const chunks = manifest.chunkHashes.length;
+    expect(pulled.digest).toBe(manifest.contentHash);
+    // 坏块多读了一次（重拉），落盘的仍是每块一次：坏字节没有写进文件；坏块不是会话错误，会话照常
+    expect((await call(alice, 'stats')).reads).toBe(chunks + 1);
+    expect((await call(bob, 'stats')).pulledChunks).toBe(chunks);
+    expect((await call(bob, 'stats')).states).toEqual({ c1: 'ready' });
+  });
+
+  test('AC#3：传输到一半时对端断开，重连后只拉没落盘的块，最终一致', async ({ browser }) => {
+    const [first, bob] = await Promise.all([openPeer(browser, { name: 'alice' }), openPeer(browser, { name: 'bob' })]);
+    // 每块读盘前停 100 毫秒：断开时传输确实停在中途
+    const [manifest] = await call(first, 'hold', [FILES[0]], 100);
+    await connect(bob, first, 'c1');
+    await expect(call(bob, 'ready', 'c1')).resolves.toEqual({ ok: true, peer: 'alice' });
+    const chunks = manifest.chunkHashes.length;
+    await call(bob, 'startPull', 'c1', [manifest]);
+    await call(bob, 'waitPulledChunks', Math.ceil(chunks / 2));
+    // 对端断开：alice 的页面直接关掉（掉线），不是会话层的正常结束
+    await first.context().close();
+    await expect(call(bob, 'finishPull')).rejects.toThrow();
+    await expect.poll(async () => (await call(bob, 'stats')).states).toEqual({ c1: 'closed' });
+
+    // 同一台设备重新上线、仍持有这个文件；bob 重新拨号后续传
+    const again = await openPeer(browser, { name: 'alice' });
+    await call(again, 'hold', [FILES[0]]);
+    await connect(bob, again, 'c2');
+    await expect(call(bob, 'ready', 'c2')).resolves.toEqual({ ok: true, peer: 'alice' });
+    const resumed = await call(bob, 'resumePull', 'c2', manifest);
+    expect(resumed.digest).toBe(manifest.contentHash);
+    expect(resumed.resumedFrom).toBeGreaterThanOrEqual(Math.ceil(chunks / 2));
+    expect(resumed.resumedFrom).toBeLessThan(chunks);
+    expect(resumed.fetchedChunks).toBe(chunks - resumed.resumedFrom);
+    // 重连后 alice 只被问到没落盘的那些块
+    expect((await call(again, 'stats')).reads).toBe(resumed.fetchedChunks);
+  });
+
+  test('AC#4：两个持有者同时供块：两边都送达有效块，慢的一边不拖住另一边，块不重复，结果一致', async ({ browser }) => {
+    const [alice, bob, carol] = await Promise.all([
+      openPeer(browser, { name: 'alice' }),
+      openPeer(browser, { name: 'bob' }),
+      openPeer(browser, { name: 'carol' })
+    ]);
+    const [manifest] = await call(alice, 'hold', [FILES[0]]);
+    // bob 每块读盘前停 200 毫秒：慢源
+    await call(bob, 'hold', [FILES[0]], 200);
+    await connect(carol, alice, 'to-alice');
+    await connect(carol, bob, 'to-bob');
+    await expect(Promise.all([call(carol, 'ready', 'to-alice'), call(carol, 'ready', 'to-bob')])).resolves.toEqual([
+      { ok: true, peer: 'alice' },
+      { ok: true, peer: 'bob' }
+    ]);
+
+    const started = Date.now();
+    const pulled = await call(carol, 'pullFrom', ['to-alice', 'to-bob'], manifest);
+    // 耗时只作报告：本机调度与 DataChannel 的吞吐不受控，不按墙钟判绿
+    test.info().annotations.push({ type: 'elapsed', description: `${Date.now() - started} ms` });
+    expect(pulled.digest).toBe(manifest.contentHash);
+    expect([...pulled.sourcesUsed].sort()).toEqual(['to-alice', 'to-bob']);
+    const chunks = manifest.chunkHashes.length;
+    const aliceReads = (await call(alice, 'stats')).reads;
+    const bobReads = (await call(bob, 'stats')).reads;
+    // 每块只向一个来源要了一次、只落盘一次；慢源只分到少数块，其余都由 alice 供出
+    expect(aliceReads + bobReads).toBe(chunks);
+    expect((await call(carol, 'stats')).pulledChunks).toBe(chunks);
+    expect(bobReads).toBeLessThan(aliceReads);
+  });
+});
