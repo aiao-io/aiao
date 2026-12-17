@@ -125,7 +125,17 @@ describe('IdbVfsLocks：shared+hint 协议', () => {
     await reader.unlock(FILE, NONE);
   });
 
-  it('回滚热日志的 SHARED → EXCLUSIVE：拿到闸门与独占访问锁；有读者时交回 BUSY 并放开闸门', async () => {
+  it('回滚热日志的 SHARED → EXCLUSIVE：拿到闸门与独占访问锁', async () => {
+    const name = fileName();
+    const recovering = connection();
+    await recovering.lock(FILE, name, SHARED);
+    expect(await recovering.lock(FILE, name, EXCLUSIVE)).toBe(SQLITE_OK);
+    await expectHeld(name, ['access:exclusive', 'gate:exclusive']);
+    await recovering.unlock(FILE, NONE);
+    await expectHeld(name, []);
+  });
+
+  it('回滚热日志时有别的读者：交回 BUSY、放开闸门，自己仍持共享访问锁，写者提交不了', async () => {
     const name = fileName();
     const other = connection();
     await other.lock(FILE, name, SHARED);
@@ -133,14 +143,16 @@ describe('IdbVfsLocks：shared+hint 协议', () => {
     await recovering.lock(FILE, name, SHARED);
 
     expect(await recovering.lock(FILE, name, EXCLUSIVE)).toBe(SQLITE_BUSY);
-    await expectHeld(name, ['access:shared']);
-    await recovering.unlock(FILE, NONE);
+    await expectHeld(name, ['access:shared', 'access:shared']);
     await other.unlock(FILE, NONE);
+    const writer = connection();
+    await writer.lock(FILE, name, SHARED);
+    await writer.lock(FILE, name, RESERVED);
+    expect(await writer.lock(FILE, name, EXCLUSIVE)).toBe(SQLITE_BUSY);
 
-    await recovering.lock(FILE, name, SHARED);
-    expect(await recovering.lock(FILE, name, EXCLUSIVE)).toBe(SQLITE_OK);
-    await expectHeld(name, ['access:exclusive', 'gate:exclusive']);
     await recovering.unlock(FILE, NONE);
+    expect(await writer.lock(FILE, name, EXCLUSIVE)).toBe(SQLITE_OK);
+    await writer.unlock(FILE, NONE);
     await expectHeld(name, []);
   });
 
