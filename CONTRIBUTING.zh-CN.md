@@ -150,6 +150,24 @@ pnpm test-all --skip-nx-cache
 
 ## 版本发布
 
+### 正式发布入口
+
+发布由 owner 手工执行，版本与时点见[发布计划](requirements/release-plan.md)。仓库支持两个发布入口，二者先走同一个发布前置（`scripts/release-preflight.mjs`）：
+
+```sh
+pnpm run publish              # nx release publish，非交互
+pnpm publish:sequential       # 按依赖顺序逐包 pnpm publish，可走网页 2FA；中断后重跑会跳过已发布的包
+pnpm run release:preflight    # 只跑发布前置，不发包
+```
+
+发布前置要求工作区干净，依次跑迁移发布清单、包组合清单、全量包构建（跳过 Nx 缓存）与 `pnpm test-packages`，再核对校验期间提交、工作区、版本、发布项目配置与发布产物都没有变化。任一步失败或有变化就停下，不写 registry。
+
+- 用 `pnpm run publish`，不要用 `pnpm publish`：后者是 pnpm 自带的发布命令，不经过发布前置。
+- `--dry-run` 跳过发布前置，只模拟发布命令，不写 registry。
+- `--registry=<url>` 把发布指到别的 registry（如下文的本地 Verdaccio），前置规则不变。
+- `pnpm publish-local` 只用于本地 Verdaccio 测试，不经过发布前置。
+- 发布前置只约束这两个入口：直接执行 `npm publish`、`pnpm -r publish` 或 `nx release publish` 都会绕过它，仓库拦不住仓库外的发布命令。
+
 ### 本地测试
 
 在发布包到 npm 之前，可以先将包发布到本地 Verdaccio 注册表进行测试。
@@ -160,7 +178,7 @@ pnpm test-all --skip-nx-cache
 pnpm nx local-registry
 ```
 
-这将启动 Verdaccio 本地实例于 <http://localhost:4873>，并自动配置 pnpm/npm/yarn 的注册表指向本地。
+这将启动 Verdaccio 本地实例于 <http://localhost:4873>，并自动配置 pnpm/npm/yarn 的注册表指向本地。`@aiao/*` 只从本地存储提供、不代理到 npm，要先发布到本地注册表再从它安装。
 
 > **注意**：关闭终端窗口（Ctrl+C）后，注册表会停止，已安装的包会被清理， registries 会恢复到原始状态。
 

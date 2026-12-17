@@ -122,9 +122,27 @@ A pull request should include the following information.
 
 Use the repository pull request template. Keep issue references in the `Related Stories` or issue section of the description and do not use a story ID as a GitHub issue number.
 
+## Releasing
+
+Releases are run by hand by the owner; versions and timing are in the [release plan](requirements/release-plan.md). The repository supports two release entries, and both run the same release preflight (`scripts/release-preflight.mjs`) first.
+
+```sh
+pnpm run publish              # nx release publish, non-interactive
+pnpm publish:sequential       # pnpm publish per package in dependency order, works with web 2FA; a rerun skips packages already published
+pnpm run release:preflight    # run only the preflight, publish nothing
+```
+
+The preflight requires a clean working tree. It runs the migration release manifest gate, the package composition gate, a full package build that skips the Nx cache, and `pnpm test-packages`, then checks that the commit, working tree, version, release project config, and release artifacts did not change while it ran. Any failure or change stops the release before anything is written to a registry.
+
+- Use `pnpm run publish`, not `pnpm publish`. The latter is pnpm's built-in publish command and skips the preflight.
+- `--dry-run` skips the preflight and only simulates the publish command; nothing is written to a registry.
+- `--registry=<url>` points the release at another registry, such as the local Verdaccio below; the preflight rules stay the same.
+- `pnpm publish-local` is for the local Verdaccio only and does not run the preflight.
+- The preflight only guards these two entries. Running `npm publish`, `pnpm -r publish`, or `nx release publish` directly bypasses it; the repository cannot stop release commands run outside it.
+
 ## Local package publishing
 
-The workspace provides a local Verdaccio registry for testing package output.
+The workspace provides a local Verdaccio registry for testing package output. It serves `@aiao/*` from its own storage only and never proxies that scope to npm, so publish the packages to it before installing them from it.
 
 ```sh
 pnpm nx local-registry

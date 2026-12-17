@@ -123,7 +123,15 @@ export function normalizeDryRunArgs(command) {
   return publishes ? [...command, '--dry-run'] : command;
 }
 
+/**
+ * 发布前置的门禁，按顺序执行、任一失败即停。
+ *
+ * 两道清单门禁只读源码、清单与 git tag，不读构建产物，几秒就能跑完，所以排在最前：
+ * 清单写错时不必先等全量构建与全量校验跑完才失败。
+ */
 const CHECKS = [
+  ['pnpm', ['nx', 'run', '@aiao/source:migration-release-gate'], '迁移发布清单'],
+  ['pnpm', ['nx', 'run', '@aiao/source:audit-package-graph'], '包组合清单'],
   [
     'pnpm',
     [
@@ -139,9 +147,7 @@ const CHECKS = [
     ],
     '全量包构建'
   ],
-  ['pnpm', ['test-packages'], '全量包校验'],
-  ['pnpm', ['nx', 'run', '@aiao/source:migration-release-gate'], '迁移发布清单'],
-  ['pnpm', ['nx', 'run', '@aiao/source:audit-package-graph'], '包组合清单']
+  ['pnpm', ['test-packages'], '全量包校验']
 ];
 
 function defaultRunner(command, args, cwd) {
