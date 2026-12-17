@@ -9,8 +9,8 @@
 | 状态           | 数量 |
 | :------------- | :--- |
 | ✅ Done        | 139  |
-| 🚧 In Progress | 14   |
-| 👀 In Review   | 3    |
+| 🚧 In Progress | 13   |
+| 👀 In Review   | 4    |
 | 📝 Backlog     | 36   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 192  |
@@ -18,7 +18,7 @@
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
 
-## 进行中（14 条）
+## 进行中（13 条）
 
 - [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)：未通过 AC#9、#14、#16、#18（4/21）
 - [US-249 sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理](stories/adapter/US-249-idb-lock-late-grant.md)：未通过 AC#6（1/7）
@@ -29,17 +29,17 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - [US-533 后台外壳顶栏部件、锁屏与通用设置：语言、时区、水印、版权页脚](stories/domain/US-533-admin-shell-widgets-lock-general.md)：未通过 AC#1～#7（7/7）
 - [US-537 重开恢复与备份导出](stories/domain/US-537-board-backup-restore.md)：未通过 AC#9（1/10）
 - [US-540 看板端到端 demo：一份数据集走完全域](stories/domain/US-540-board-end-to-end-demo.md)：未通过 AC#7、#12（2/13）
-- [US-603 手工发布入口的提交与校验结果一致性](stories/tooling/US-603-manual-release-preflight.md)：未通过 AC#1～#6（6/6）
 - [US-704 文件清单与 P2P 发现](stories/future/US-704-p2p-manifest-discovery.md)：未通过 AC#2、#4、#5、#7、#8（5/9）
 - [US-705 P2P 字节传输](stories/future/US-705-p2p-byte-transfer.md)：未通过 AC#1～#8（8/8）
 - [US-706 服务器兜底与认证](stories/future/US-706-p2p-fallback-auth.md)：未通过 AC#3～#5（3/6）
 - [US-707 跨运行时 demo 与多实例 e2e](stories/future/US-707-p2p-cross-runtime-e2e.md)：未通过 AC#4～#8（5/8）
 
-## 待评审（3 条）
+## 待评审（4 条）
 
 - [US-018 生成器元数据序列化管线与 default 语义](stories/core/US-018-generator-default-serialization.md)：未通过 AC#10（1/10）
 - [US-219 Taro 插件一行接入小程序 adapter 的构建配置](stories/adapter/US-219-taro-plugin.md)：未通过 AC#9、#10、#17（3/17）
 - [US-549 三端 Admin 外壳的菜单、锁屏、命令面板、偏好抽屉与设置控件换成 ui-sdk](stories/domain/US-549-admin-shell-ui-sdk.md)：未通过 AC#8（1/8）
+- [US-603 手工发布入口的提交与校验结果一致性](stories/tooling/US-603-manual-release-preflight.md)：未通过 AC#5（1/6）
 
 ## 阻塞（0 条）
 
@@ -175,7 +175,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 
 - ✅ [US-601 子路径入口纳入 API 表面基线](stories/tooling/US-601-subpath-api-surface-baseline.md)
 - ✅ [US-602 发布产物面向 AI 的可理解性](stories/tooling/US-602-ai-comprehensible-artifacts.md)
-- 🚧 [US-603 手工发布入口的提交与校验结果一致性](stories/tooling/US-603-manual-release-preflight.md)
+- 👀 [US-603 手工发布入口的提交与校验结果一致性](stories/tooling/US-603-manual-release-preflight.md)
 - ✅ [US-604 站点全文按包分片](stories/tooling/US-604-llms-api-shards.md)
 
 ### [生命周期作用域](epics/epic-008-lifecycle-scope.md)
