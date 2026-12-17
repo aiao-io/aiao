@@ -15,7 +15,6 @@ vi.mock('@subframe7536/sqlite-wasm', () => ({
   useMemoryStorage: storageMocks.useMemoryStorage
 }));
 vi.mock('@subframe7536/sqlite-wasm/idb', () => ({
-  // idb 档的 VFS 是它的子类（US-249）
   IDBBatchAtomicVFS: class {},
   useIdbStorage: storageMocks.useIdbStorage
 }));

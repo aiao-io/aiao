@@ -5,6 +5,9 @@
  * 它的 `jLock` 还要在取到共享锁后刷新 IndexedDB 里的元数据，所以也不能整段跳过。做法：
  * 让它的锁名带上本实例独占的随机后缀、等待不设上限，这些锁不跨连接相争，等于空转；
  * 跨连接的互斥由本类先行完成，锁名与 wa-sqlite 相同。
+ *
+ * 异步的 `j*` 方法不能拒绝：wa-sqlite 的 `handleAsync` 只接 `then`，拒绝之后这次 SQLite 调用永远不返回，
+ * 连接挂住、跨连接的锁也一直占着。出错一律记进 `lastError`，交回错误码。
  */
 
 import type { FacadeVFS } from '@subframe7536/sqlite-wasm';
@@ -90,26 +93,17 @@ export class AiaoRxIdbVfs extends IdbBatchAtomicVfs {
     return `${this.#sharedName(fileId)}${this.#innerSuffix}`;
   }
 
+  /** 先拿跨连接的锁，再让父类加锁、刷新 IndexedDB 元数据；任一步没成，跨连接的锁退回原级别。 */
   override async jLock(fileId: number, lockType: number): Promise<number> {
-    try {
-      const result = await this.#locks.lock(fileId, this.#sharedName(fileId), lockType);
-      if (result !== SQLITE_OK) return result;
-    } catch (error) {
-      this.lastError = error;
-      return SQLITE_IOERR_LOCK;
-    }
-    return super.jLock(fileId, lockType);
+    const previous = this.#locks.level(fileId);
+    const result = await this.#lockBoth(fileId, lockType);
+    if (result !== SQLITE_OK) await this.#unlock(fileId, previous);
+    return result;
   }
 
-  /** 父类先把改动同步进 IndexedDB，再放跨连接的锁；父类抛错时锁照样放，异常原样抛出。 */
+  /** 父类先把改动同步进 IndexedDB，再放跨连接的锁；父类出错时锁照样放。 */
   override async jUnlock(fileId: number, lockType: number): Promise<number> {
-    let result: number;
-    try {
-      result = await super.jUnlock(fileId, lockType);
-    } catch (error) {
-      await this.#unlock(fileId, lockType);
-      throw error;
-    }
+    const result = await this.#unlockParent(fileId, lockType);
     const released = await this.#unlock(fileId, lockType);
     return result === SQLITE_OK ? released : result;
   }
@@ -143,6 +137,27 @@ export class AiaoRxIdbVfs extends IdbBatchAtomicVfs {
   /** 跨连接共用的文件名，即父类原本的 `getFilename`。 */
   #sharedName(fileId: number): string {
     return super.getFilename(fileId);
+  }
+
+  /** 跨连接的锁与父类的加锁；出错记下原因，交回 `SQLITE_IOERR_LOCK`。 */
+  async #lockBoth(fileId: number, lockType: number): Promise<number> {
+    try {
+      const result = await this.#locks.lock(fileId, this.#sharedName(fileId), lockType);
+      return result === SQLITE_OK ? await super.jLock(fileId, lockType) : result;
+    } catch (error) {
+      this.lastError = error;
+      return SQLITE_IOERR_LOCK;
+    }
+  }
+
+  /** 父类解锁，降到 NONE 时先把改动同步进 IndexedDB；出错记下原因，交回 `SQLITE_IOERR_UNLOCK`。 */
+  async #unlockParent(fileId: number, lockType: number): Promise<number> {
+    try {
+      return await super.jUnlock(fileId, lockType);
+    } catch (error) {
+      this.lastError = error;
+      return SQLITE_IOERR_UNLOCK;
+    }
   }
 
   /** 放跨连接的锁；降回共享态没能重新拿到访问锁时记下原因，交回 `SQLITE_IOERR_UNLOCK`。 */

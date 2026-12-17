@@ -1,10 +1,12 @@
 /**
  * @fileoverview `idb` VFS 跨连接锁协议（US-249）
  *
- * 协议、锁名与 wa-sqlite 的 `WebLocksMixin` 相同，新旧代码的连接照样互斥。改了两处：
+ * 协议、锁名与 wa-sqlite 的 `WebLocksMixin` 相同，新旧代码的连接照样互斥。改了三处：
  * - 等待超时之后才批下的锁当场放掉。上游超时只交回「没拿到」，迟到的锁照样记账、一直占着；
  *   主线程卡过等待上限时，这把锁挡住同库所有连接、也挡住自己之后的提交。
  * - 每一步取锁都看结果。上游开读时不看访问锁拿没拿到，没拿到也进入共享态，升保留锁时调用空的放锁函数，报 `disk I/O error`。
+ * - 升级没成（等过上限、轮询没拿到或 `LockManager` 报错）就退回原级别。上游中途失败时，已拿的闸门可能一直占着，
+ *   回滚热日志没拿到独占访问锁时，自己的共享访问锁也丢了。
  */
 
 /** SQLite 结果码：成功。 */
@@ -16,6 +18,9 @@ const LOCK_NONE = 0;
 const LOCK_SHARED = 1;
 const LOCK_RESERVED = 2;
 const LOCK_EXCLUSIVE = 4;
+
+/** `setTimeout` 能表示的最长延时（毫秒）；更长的会溢出成立即触发。 */
+const MAX_TIMER_DELAY = 2 ** 31 - 1;
 
 const SHARED: LockOptions = { mode: 'shared' };
 const EXCLUSIVE: LockOptions = { mode: 'exclusive' };
@@ -34,7 +39,7 @@ export interface IdbLockManager {
 export interface IdbVfsLocksOptions {
   /** 锁策略 */
   readonly policy: IdbLockPolicy;
-  /** 每次等待的上限（毫秒）；`Infinity` 表示一直等 */
+  /** 每次等待的上限（毫秒）；`Infinity` 或超过 `setTimeout` 能表示的最大值（约 24.8 天）表示一直等 */
   readonly timeout: number;
   /** 取锁的 `LockManager`，浏览器里是 `navigator.locks` */
   readonly locks: IdbLockManager;
@@ -42,12 +47,15 @@ export interface IdbVfsLocksOptions {
 
 type Release = () => void;
 type LockKind = 'gate' | 'access' | 'reserved' | 'hint';
+type HeldLocks = Partial<Record<LockKind, Release>>;
+
+const LOCK_KINDS: readonly LockKind[] = ['access', 'gate', 'reserved', 'hint'];
 
 interface FileLocks {
   readonly baseName: string;
   type: number;
   writeHint: boolean;
-  held: Partial<Record<LockKind, Release>>;
+  held: HeldLocks;
 }
 
 const isAbortError = (error: unknown): boolean => error instanceof DOMException && error.name === 'AbortError';
@@ -57,6 +65,7 @@ const isAbortError = (error: unknown): boolean => error instanceof DOMException 
  *
  * @remarks
  * 超时之后才批下的锁，回调直接返回，锁当场放开，不交给调用方。
+ * 等待上限超过 `setTimeout` 能表示的最大值时不设定时器，一直等。
  */
 function acquire(
   locks: IdbLockManager,
@@ -66,7 +75,7 @@ function acquire(
 ): Promise<Release | undefined> {
   return new Promise((resolve, reject) => {
     let settled = false;
-    const controller = options.ifAvailable || timeout === Infinity ? undefined : new AbortController();
+    const controller = options.ifAvailable || timeout > MAX_TIMER_DELAY ? undefined : new AbortController();
     const finish = (release: Release | undefined) => {
       settled = true;
       clearTimeout(timer);
@@ -124,21 +133,39 @@ export class IdbVfsLocks {
   }
 
   /**
+   * 文件现在的锁级别。
+   *
+   * @param fileId - SQLite 的文件句柄
+   * @returns 没加过锁或已经关闭的文件为 `0`（NONE）
+   */
+  level(fileId: number): number {
+    return this.#files.get(fileId)?.type ?? LOCK_NONE;
+  }
+
+  /**
    * 把文件的锁升到 `lockType`。
    *
    * @param fileId - SQLite 的文件句柄
    * @param baseName - 跨连接共用的文件名
    * @param lockType - 目标锁级别
-   * @returns 拿到交回 `SQLITE_OK`；等过上限或轮询没拿到交回 `SQLITE_BUSY`，已拿的锁退回原级别
-   * @throws Error SQLite 请求了协议之外的升级路径
+   * @returns 拿到交回 `SQLITE_OK`；等过上限或轮询没拿到交回 `SQLITE_BUSY`
+   * @throws Error SQLite 请求了协议之外的升级路径，或 `LockManager` 报错
+   *
+   * @remarks
+   * 交回 `SQLITE_BUSY` 或抛错时都退回原级别：这一轮新拿的锁放开，放掉的共享访问锁拿回来。
    */
   async lock(fileId: number, baseName: string, lockType: number): Promise<number> {
     const file = this.#file(fileId, baseName);
     if (lockType <= file.type) return SQLITE_OK;
-    const result =
-      this.#options.policy === 'exclusive' ? await this.#lockExclusive(file) : await this.#lockShared(file, lockType);
-    if (result === SQLITE_OK) file.type = lockType;
-    return result;
+    const before = { ...file.held };
+    let raised = false;
+    try {
+      raised = await this.#raise(file, lockType);
+    } finally {
+      if (raised) file.type = lockType;
+      else await this.#restore(file, before);
+    }
+    return raised ? SQLITE_OK : SQLITE_BUSY;
   }
 
   /**
@@ -197,110 +224,85 @@ export class IdbVfsLocks {
     return acquire(this.#options.locks, `lock##${file.baseName}##${kind}`, options, timeout);
   }
 
+  /** 拿一把锁，拿到就记进 `held`，升级没成时 {@link IdbVfsLocks.lock} 据此放开。 */
+  async #take(file: FileLocks, kind: LockKind, options: LockOptions, timeout?: number): Promise<boolean> {
+    const release = await this.#acquire(file, kind, options, timeout);
+    if (release) file.held[kind] = release;
+    return !!release;
+  }
+
   #release(file: FileLocks, kind: LockKind): void {
     file.held[kind]?.();
     delete file.held[kind];
   }
 
   #releaseAll(file: FileLocks): void {
-    for (const kind of ['access', 'gate', 'reserved', 'hint'] as const) this.#release(file, kind);
+    for (const kind of LOCK_KINDS) this.#release(file, kind);
     file.writeHint = false;
   }
 
-  async #lockExclusive(file: FileLocks): Promise<number> {
-    if (file.held.access) return SQLITE_OK;
-    const access = await this.#acquire(file, 'access', EXCLUSIVE);
-    if (!access) return SQLITE_BUSY;
-    file.held.access = access;
-    return SQLITE_OK;
-  }
-
-  #lockShared(file: FileLocks, lockType: number): Promise<number> {
+  /** 按策略升一级；拿到交回 `true`。 */
+  async #raise(file: FileLocks, lockType: number): Promise<boolean> {
+    if (this.#options.policy === 'exclusive') return !!file.held.access || this.#take(file, 'access', EXCLUSIVE);
     if (file.type === LOCK_NONE && lockType === LOCK_SHARED) return this.#enterShared(file);
     if (file.type === LOCK_SHARED && lockType === LOCK_RESERVED) return this.#reserve(file);
-    if (file.type === LOCK_SHARED && lockType === LOCK_EXCLUSIVE) return this.#exclusiveFromShared(file);
-    if (file.type === LOCK_RESERVED && lockType === LOCK_EXCLUSIVE) return this.#exclusiveFromReserved(file);
+    if (file.type !== LOCK_NONE && lockType === LOCK_EXCLUSIVE) return this.#exclusive(file);
     throw new Error(`unsupported lock transition ${file.type} -> ${lockType}`);
   }
 
-  /** NONE → SHARED：写者先拿写提示，再过闸门拿共享访问锁；任一步没拿到就退回 NONE。 */
-  async #enterShared(file: FileLocks): Promise<number> {
-    if (file.writeHint) {
-      const hint = await this.#acquire(file, 'hint', EXCLUSIVE);
-      if (!hint) return SQLITE_BUSY;
-      file.held.hint = hint;
-    }
-    const gate = await this.#acquire(file, 'gate', SHARED);
-    if (!gate) {
-      this.#release(file, 'hint');
-      return SQLITE_BUSY;
-    }
-    const access = await this.#acquire(file, 'access', SHARED);
-    gate();
-    if (!access) {
-      this.#release(file, 'hint');
-      return SQLITE_BUSY;
-    }
-    file.held.access = access;
-    return SQLITE_OK;
+  /** NONE → SHARED：写者先拿写提示，再过闸门拿共享访问锁，过了闸门随即放开它。 */
+  async #enterShared(file: FileLocks): Promise<boolean> {
+    if (file.writeHint && !(await this.#take(file, 'hint', EXCLUSIVE))) return false;
+    if (!(await this.#take(file, 'gate', SHARED)) || !(await this.#take(file, 'access', SHARED))) return false;
+    this.#release(file, 'gate');
+    return true;
   }
 
   /** SHARED → RESERVED：只轮询不等待，两个持共享锁的连接互等就是死锁。 */
-  async #reserve(file: FileLocks): Promise<number> {
-    if (this.#options.policy === 'shared+hint' && !file.held.hint) {
-      const hint = await this.#acquire(file, 'hint', POLL_EXCLUSIVE);
-      if (!hint) return SQLITE_BUSY;
-      file.held.hint = hint;
-    }
-    const reserved = await this.#acquire(file, 'reserved', POLL_EXCLUSIVE);
-    if (!reserved) {
-      this.#release(file, 'hint');
-      return SQLITE_BUSY;
-    }
-    file.held.reserved = reserved;
+  async #reserve(file: FileLocks): Promise<boolean> {
+    const needsHint = this.#options.policy === 'shared+hint' && !file.held.hint;
+    if (needsHint && !(await this.#take(file, 'hint', POLL_EXCLUSIVE))) return false;
+    if (!(await this.#take(file, 'reserved', POLL_EXCLUSIVE))) return false;
     this.#release(file, 'access');
-    return SQLITE_OK;
-  }
-
-  /** SHARED → EXCLUSIVE：只在回滚热日志时发生。 */
-  async #exclusiveFromShared(file: FileLocks): Promise<number> {
-    const gate = await this.#acquire(file, 'gate', EXCLUSIVE);
-    if (!gate) return SQLITE_BUSY;
-    this.#release(file, 'access');
-    const access = await this.#acquire(file, 'access', EXCLUSIVE);
-    if (!access) {
-      gate();
-      return SQLITE_BUSY;
-    }
-    file.held.gate = gate;
-    file.held.access = access;
-    return SQLITE_OK;
-  }
-
-  /** RESERVED → EXCLUSIVE：关上闸门，等其他连接读完。 */
-  async #exclusiveFromReserved(file: FileLocks): Promise<number> {
-    const gate = await this.#acquire(file, 'gate', EXCLUSIVE);
-    if (!gate) return SQLITE_BUSY;
-    const access = await this.#acquire(file, 'access', EXCLUSIVE);
-    if (!access) {
-      gate();
-      return SQLITE_BUSY;
-    }
-    file.held.gate = gate;
-    file.held.access = access;
-    return SQLITE_OK;
+    return true;
   }
 
   /**
-   * EXCLUSIVE / RESERVED → SHARED：重新拿共享访问锁。此时没有别的连接能持有访问锁的独占锁，不设上限，一定拿得到。
+   * SHARED / RESERVED → EXCLUSIVE：关上闸门，等其他连接读完。
+   *
+   * @remarks
+   * 从 SHARED 来只在回滚热日志时发生：访问锁不能原地升级，先放开自己的共享访问锁再等独占的。RESERVED 时本来就不持访问锁。
    */
+  async #exclusive(file: FileLocks): Promise<boolean> {
+    if (!(await this.#take(file, 'gate', EXCLUSIVE))) return false;
+    this.#release(file, 'access');
+    return this.#take(file, 'access', EXCLUSIVE);
+  }
+
+  /**
+   * 升级没成，退回原级别：先趁闸门还关着拿回放掉的共享访问锁，写者在这个空当提交不了；再放开这一轮新拿的锁。
+   */
+  async #restore(file: FileLocks, before: HeldLocks): Promise<void> {
+    try {
+      if (before.access && !file.held.access) await this.#reacquireShared(file);
+    } finally {
+      for (const kind of LOCK_KINDS) if (file.held[kind] && !before[kind]) this.#release(file, kind);
+    }
+  }
+
+  /** EXCLUSIVE / RESERVED → SHARED：换回共享访问锁，再放开闸门、保留锁与写提示。 */
   async #downgradeToShared(file: FileLocks): Promise<void> {
     this.#release(file, 'access');
-    const access = await this.#acquire(file, 'access', SHARED, Infinity);
-    if (!access) throw new Error(`failed to reacquire shared access lock for ${file.baseName}`);
-    file.held.access = access;
+    await this.#reacquireShared(file);
     this.#release(file, 'gate');
     this.#release(file, 'reserved');
     this.#release(file, 'hint');
+  }
+
+  /** 重新拿共享访问锁。此时没有别的连接能持有访问锁的独占锁，不设上限，一定拿得到。 */
+  async #reacquireShared(file: FileLocks): Promise<void> {
+    if (!(await this.#take(file, 'access', SHARED, Infinity))) {
+      throw new Error(`failed to reacquire shared access lock for ${file.baseName}`);
+    }
   }
 }

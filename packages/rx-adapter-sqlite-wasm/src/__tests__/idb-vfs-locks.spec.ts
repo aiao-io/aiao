@@ -247,9 +247,66 @@ describe('IdbVfsLocks：超时之后迟到的锁', () => {
     await expect(locks.lock(FILE, 'broken', SHARED)).rejects.toThrow('locks unavailable');
   });
 
-  it('等待不设上限时一直等到批下', async () => {
+  it.each([Infinity, 2 ** 31])('等待上限为 %s（不设上限，或超过定时器能表示的最大值）时一直等到批下', async timeout => {
     const { manager } = lateManager({ gate: 30 });
-    const locks = new IdbVfsLocks({ policy: 'shared', timeout: Infinity, locks: manager });
+    const locks = new IdbVfsLocks({ policy: 'shared', timeout, locks: manager });
     expect(await locks.lock(FILE, 'patient', SHARED)).toBe(SQLITE_OK);
+  });
+});
+
+describe('IdbVfsLocks：LockManager 在升级途中报错', () => {
+  /** 浏览器真实的 `navigator.locks`，只是以 `mode` 请求 `kind` 这把锁时报错。 */
+  const failingOn = (kind: string, mode: LockMode) =>
+    new IdbVfsLocks({
+      policy: 'shared+hint',
+      timeout: 50,
+      locks: {
+        request: (name, options, callback) =>
+          name.endsWith(`##${kind}`) && options.mode === mode ?
+            Promise.reject(new TypeError('locks unavailable'))
+          : navigator.locks.request(name, options, callback)
+      }
+    });
+
+  it('开读时拿共享访问锁报错：已拿的写提示与闸门都放开，停在 NONE', async () => {
+    const name = fileName();
+    const locks = failingOn('access', 'shared');
+    locks.hint(FILE, name);
+    await expect(locks.lock(FILE, name, SHARED)).rejects.toThrow('locks unavailable');
+    await expectHeld(name, []);
+    expect(locks.level(FILE)).toBe(NONE);
+  });
+
+  it('升保留锁报错：这一轮拿到的写提示放开，仍停在 SHARED', async () => {
+    const name = fileName();
+    const locks = failingOn('reserved', 'exclusive');
+    await locks.lock(FILE, name, SHARED);
+    await expect(locks.lock(FILE, name, RESERVED)).rejects.toThrow('locks unavailable');
+    await expectHeld(name, ['access:shared']);
+    expect(locks.level(FILE)).toBe(SHARED);
+    await locks.unlock(FILE, NONE);
+  });
+
+  it('提交时拿独占访问锁报错：闸门放开，仍停在 RESERVED', async () => {
+    const name = fileName();
+    const locks = failingOn('access', 'exclusive');
+    locks.hint(FILE, name);
+    await locks.lock(FILE, name, SHARED);
+    await locks.lock(FILE, name, RESERVED);
+    await expect(locks.lock(FILE, name, EXCLUSIVE)).rejects.toThrow('locks unavailable');
+    await expectHeld(name, ['hint:exclusive', 'reserved:exclusive']);
+    expect(locks.level(FILE)).toBe(RESERVED);
+    await locks.unlock(FILE, NONE);
+    await expectHeld(name, []);
+  });
+
+  it('回滚热日志时拿独占访问锁报错：拿回共享访问锁、放开闸门，仍停在 SHARED', async () => {
+    const name = fileName();
+    const locks = failingOn('access', 'exclusive');
+    await locks.lock(FILE, name, SHARED);
+    await expect(locks.lock(FILE, name, EXCLUSIVE)).rejects.toThrow('locks unavailable');
+    await expectHeld(name, ['access:shared']);
+    expect(locks.level(FILE)).toBe(SHARED);
+    await locks.unlock(FILE, NONE);
   });
 });

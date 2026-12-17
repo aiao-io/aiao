@@ -43,7 +43,7 @@
 | [US-713](stories/future/US-713-p2p-admin-console.md)                                                                                                                    | 👀 In Review   | 管理接口、信令踢下线与管理页已在真栈上验收 AC#1～#10；AC#11 待首次 CI 运行确认                         | 批次 7   |
 | [epic-012 P2P 会话与局域网协作](epics/epic-012-p2p-lan-collaboration.md)（US-709 / US-710 / US-711 / US-712）                                                           | 📝 Backlog     | 价值待证；以 US-708 为前置，owner 已定先做 US-709 整库克隆                                             | 立项池   |
 | [US-603](stories/tooling/US-603-manual-release-preflight.md)                                                                                                            | 🚧 In Progress | 两个手工发布入口已接入共享 preflight；待受控 registry 替身验收                                         | 本轮执行 |
-| [US-249](stories/adapter/US-249-idb-lock-late-grant.md)                                                                                                                 | 👀 In Review   | 已实现；待 PR #308 的 Admin 全栈 e2e 确认开库不再撞锁                                                  | 批次 22  |
+| [US-249](stories/adapter/US-249-idb-lock-late-grant.md)                                                                                                                 | 👀 In Review   | 已实现；待本仓库交付 PR 的 Admin 全栈 e2e 确认开库不再撞锁                                             | 批次 22  |
 
 ## 即办清单
 
@@ -248,11 +248,11 @@ owner 2026-12-17 选定按模块分片、不调高上限：PR #307 加的文档�
 
 ### 批次 22：主线程 IndexedDB 的锁超时缺陷
 
-owner 2026-12-17 选定修掉：Admin 全栈 e2e 开库时撞锁，同一提交 4 轮挂 3 轮。原定随 #307，#307 先行合入，改由 PR #308 交付。
+owner 2026-12-17 选定修掉：Admin 全栈 e2e 开库时撞锁，同一提交 4 轮挂 3 轮。原定随 #307，#307 先行合入，改由 aiao-io/rxdb#308 交付；仓库迁到 aiao-io/aiao 后，改动连同评审修正迁入本仓库交付。
 
 | 顺序 | 范围   | 前置   | 关闭条件                                                                                                                      |
 | ---- | ------ | ------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| 1    | US-249 | US-241 | 适配器接管 `idb` VFS 的跨连接锁：超时之后迟到的锁当场放开，没拿到访问锁按忙处理；PR #308 的 Admin 全栈 e2e 不再因开库撞锁超时 |
+| 1    | US-249 | US-241 | 适配器接管 `idb` VFS 的跨连接锁：超时之后迟到的锁当场放开，没拿到访问锁按忙处理；交付 PR 的 Admin 全栈 e2e 不再因开库撞锁超时 |
 
 ### 线 A：桥接版本发布（owner 门控）
 
