@@ -9,7 +9,8 @@
  * 1. **发布依赖写法**：每个 tgz 的 manifest 里 `@aiao/*` 安装边全部改写为 `^<版本>`，
  *    不残留 `workspace:` 协议；核心只在 peerDependencies；入口与 `.d.ts` 齐全。
  * 2. **代表组合可装配**：本地 QueryCache 链（adapter + 三个插件）、三框架绑定、
- *    optional peer 缺口（未发布的可选 peer 缺失不炸安装）分别经 npm 与 pnpm 安装并类型检查 / 最小构建。
+ *    optional peer 缺口（未发布的可选 peer 缺失不炸安装）分别经 npm 与 pnpm 安装并类型检查 / 最小构建；
+ *    实体模型的 headless 入口在不装 VTable 时也能安装、构建与运行（US-403 AC#13）。
  * 3. **核心单实例**：同一消费者里从不同包的上下文解析 `@aiao/rx` 得到同一物理路径，
  *    `node_modules` 里只有一份核心目录。
  * 4. **核心版本冲突明确失败**：核心与 utils 的 tgz 抬一个 patch 后与旧版插件同装，
@@ -213,6 +214,49 @@ const COMBOS = [
     }
   },
   {
+    // US-403 AC#13：只用 headless 入口的消费方不装 VTable 也能安装、类型检查、最小构建与运行。VTable 与它的编辑器是
+    // 模型包的可选 peer，这里故意不装：headless 入口一旦引到它们，esbuild 解析不到就构建失败。根入口带默认表格，
+    // 不装 VTable 时本来就导入不了，探针对模型包只导入 /headless。
+    id: 'model-headless',
+    directories: [
+      'utils',
+      'rx',
+      'rx-adapter-sqlite-core',
+      'rx-adapter-encrypted',
+      'rx-client-generator',
+      'rx-plugin-graph',
+      'rx-plugin-history',
+      'rx-i18n',
+      'rx-i18n-angular',
+      'rx-i18n-react',
+      'rx-i18n-vue',
+      'rx-angular',
+      'rx-react',
+      'rx-vue',
+      'rx-model',
+      'rx-model-angular',
+      'rx-model-react',
+      'rx-model-vue'
+    ],
+    headlessOnly: ['@aiao/rx-model', '@aiao/rx-model-angular', '@aiao/rx-model-react', '@aiao/rx-model-vue'],
+    registryDependencies: {
+      rxjs: '^7.8.2',
+      react: '^19.3.0',
+      'react-dom': '^19.3.0',
+      'lucide-react': '^1.77.0',
+      vue: '^3.5.43',
+      '@lucide/vue': '^1.91.0',
+      '@angular/core': '22.3.3',
+      '@angular/common': '22.3.3',
+      '@angular/forms': '22.3.3',
+      '@angular/platform-browser': '22.3.3',
+      '@angular/compiler': '22.3.3',
+      '@angular/cdk': '22.3.3',
+      '@lucide/angular': '1.91.0',
+      ngxtension: '^7.0.1'
+    }
+  },
+  {
     id: 'optional-peers',
     directories: [
       'utils',
@@ -382,8 +426,11 @@ const auditPackedManifest = async (tgzPath, versions, destination) => {
   }
 };
 
-/** 消费者内跑的运行时探针：入口可导入、核心解析为同一物理路径且只有一份。 */
-const writeProbe = async (root, packageNames) => {
+/**
+ * 消费者内跑的运行时探针：入口可导入、核心解析为同一物理路径且只有一份。
+ * `headlessOnly` 里的包只导入 `/headless` 子路径（它们的根入口带着没装的可选 peer）。
+ */
+const writeProbe = async (root, packageNames, headlessOnly = []) => {
   const source = `
 import assert from 'node:assert/strict';
 import { readdirSync, realpathSync, existsSync } from 'node:fs';
@@ -392,13 +439,15 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const packages = ${JSON.stringify(packageNames)};
+const headlessOnly = new Set(${JSON.stringify(headlessOnly)});
 
 // Angular 绑定是部分编译库：无 AOT 的裸 Node 导入需要 JIT 编译器兜底（Angular 官方提示的注册方式）。
 if (packages.some(name => name.endsWith('-angular'))) await import('@angular/compiler');
 
 for (const pkg of packages) {
-  const namespace = await import(pkg);
-  assert.ok(Object.keys(namespace).length > 0, pkg + ' 入口没有任何导出');
+  const specifier = headlessOnly.has(pkg) ? pkg + '/headless' : pkg;
+  const namespace = await import(specifier);
+  assert.ok(Object.keys(namespace).length > 0, specifier + ' 入口没有任何导出');
 }
 
 const core = require.resolve('@aiao/rx');
@@ -483,8 +532,9 @@ const writeTsconfig = async (root, files, resolution = 'NodeNext') => {
  * 子路径声明没进 tgz 或 `types` 指错时严格模式下是 TS7016，运行时目标缺失时 esbuild 构建失败。
  * 后台外壳组合三端都导入核心包的 `admin.css`（三端共享的样式契约，同样断言构建产物内容），
  * 并导出各自的布局组件与外壳提供入口；`admin-testing` 入口导入 `@aiao/rx-admin/testing`，守护方式同 `board-testing`。
+ * 模型组合（US-403）四个入口分别从核心与三框架绑定的 `/headless` 导出六个控制器工厂 / 绑定，不导入任何根入口。
  * @param {string} root 消费者根目录
- * @param {'core' | 'board' | 'admin'} kind 组合种类
+ * @param {'core' | 'board' | 'admin' | 'model'} kind 组合种类
  */
 const writeBindingEntries = async (root, kind) => {
   const entriesByKind = {
@@ -525,11 +575,30 @@ const writeBindingEntries = async (root, kind) => {
         "import '@aiao/rx-admin/admin.css';\nexport { AdminLayout, AdminShellProvider, useAdminStore } from '@aiao/rx-admin-vue';\n"
       ],
       ['admin-testing', "export { createTestShell } from '@aiao/rx-admin/testing';\n"]
+    ],
+    model: [
+      [
+        'model-core',
+        "export { createEntityDetailController, createEntityDialogController, createEntityFormController, createEntityListController, createQueryBuilderController, createQueryTableController } from '@aiao/rx-model/headless';\n"
+      ],
+      [
+        'model-angular',
+        "import '@angular/compiler';\nexport { injectEntityDetail, injectEntityDialog, injectEntityForm, injectEntityList, injectQueryBuilder, injectQueryTable } from '@aiao/rx-model-angular/headless';\n"
+      ],
+      [
+        'model-react',
+        "export { useEntityDetail, useEntityDialog, useEntityForm, useEntityList, useQueryBuilder, useQueryTable } from '@aiao/rx-model-react/headless';\n"
+      ],
+      [
+        'model-vue',
+        "export { useEntityDetail, useEntityDialog, useEntityForm, useEntityList, useQueryBuilder, useQueryTable } from '@aiao/rx-model-vue/headless';\n"
+      ]
     ]
   };
   const entries = entriesByKind[kind];
   for (const [name, content] of entries) await writeFile(path.join(root, `binding-${name}.ts`), content);
-  if (kind !== 'core') await writeFile(path.join(root, 'binding-assets.d.ts'), "declare module '*.css' {}\n");
+  if (kind === 'board' || kind === 'admin')
+    await writeFile(path.join(root, 'binding-assets.d.ts'), "declare module '*.css' {}\n");
   return entries.map(([name]) => `binding-${name}.ts`);
 };
 
@@ -597,19 +666,24 @@ const auditConsumer = async (combo, manager, packed, bumped) => {
     assert.ok(!result.failed, `${combo.id}/${manager}: 安装失败\n${result.output}`);
 
     const packageNames = combo.directories.map(directory => `@aiao/${directory}`).sort();
-    await writeProbe(root, packageNames);
+    await writeProbe(root, packageNames, combo.headlessOnly);
 
     const tscPath = path.join(workspaceRoot, 'node_modules/typescript/bin/tsc');
-    if (combo.id === 'bindings' || combo.id === 'board-bindings' || combo.id === 'admin-shell') {
-      const kind = {
-        bindings: 'core',
-        'board-bindings': 'board',
-        'admin-shell': 'admin'
-      }[combo.id];
+    const kind = {
+      bindings: 'core',
+      'board-bindings': 'board',
+      'admin-shell': 'admin',
+      'model-headless': 'model'
+    }[combo.id];
+    if (kind) {
       const files = await writeBindingEntries(root, kind);
       // UI 绑定走 Bundler 解析（应用消费者标准姿势）；NodeNext 下 rx-vue 的
       // 无扩展名 `export *` d.ts 链不可见（已发布 0.0.26 同样如此，预存在缺陷，见 PR 遗留）。
-      await writeTsconfig(root, kind === 'core' ? files : [...files, 'binding-assets.d.ts'], 'Bundler');
+      await writeTsconfig(
+        root,
+        kind === 'board' || kind === 'admin' ? [...files, 'binding-assets.d.ts'] : files,
+        'Bundler'
+      );
       await run(process.execPath, [tscPath, '--project', 'tsconfig.json', '--pretty', 'false'], root);
       await run(process.execPath, ['probe.mjs'], root);
       const esbuildPath = path.join(workspaceRoot, 'node_modules/esbuild/bin/esbuild');
@@ -617,7 +691,15 @@ const auditConsumer = async (combo, manager, packed, bumped) => {
         // esbuild 是原生二进制，直接执行（不能经 node 执行）。
         await run(
           esbuildPath,
-          [file, '--bundle', '--platform=node', '--format=esm', `--outfile=dist/${file}.mjs`, '--log-level=warning'],
+          [
+            file,
+            '--bundle',
+            '--platform=node',
+            '--format=esm',
+            `--outfile=dist/${file}.mjs`,
+            `--metafile=dist/${file}.meta.json`,
+            '--log-level=warning'
+          ],
           root
         );
       }
@@ -631,6 +713,24 @@ const auditConsumer = async (combo, manager, packed, bumped) => {
         assert.ok(css.includes('.admin-shell'), `${framework}: 发布产物缺少外壳布局样式`);
         assert.ok(css.includes('.admin-tabbar'), `${framework}: 发布产物缺少页签栏样式`);
         assert.ok(css.includes('.admin-palette'), `${framework}: 发布产物缺少命令面板样式`);
+      }
+      if (kind === 'model') {
+        assert.ok(
+          !existsSync(path.join(root, 'node_modules/@visactor')),
+          `${combo.id}/${manager}: 消费者里装进了 @visactor/*，验不出 headless 入口不依赖 VTable`
+        );
+        // 依赖闭包里没有默认展示层：图标库与输入控件库只给默认组件用（VTable 没装，引到就已构建失败）。
+        for (const file of files) {
+          const { inputs } = JSON.parse(await readFile(path.join(root, `dist/${file}.meta.json`), 'utf8'));
+          const presentational = Object.keys(inputs).filter(input => /lucide|@ui-sdk\//.test(input));
+          assert.deepEqual(presentational, [], `${combo.id}/${manager}: ${file} 的依赖闭包引入了默认展示层`);
+        }
+        // 构建产物在 Node 里能跑：入口求值不要求 VTable，也不初始化 DOM。
+        for (const file of files) await run(process.execPath, [`dist/${file}.mjs`], root);
+        process.stdout.write(
+          `Published consumer passed: ${combo.id}/${manager} 未装 VTable，四个 headless 入口安装、tsc、最小构建与运行通过\n`
+        );
+        return;
       }
       process.stdout.write(`Published consumer passed: ${combo.id}/${manager} 三框架绑定导入、tsc 与最小构建通过\n`);
       return;

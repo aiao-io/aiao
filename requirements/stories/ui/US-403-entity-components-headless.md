@@ -5,7 +5,7 @@ status: In Progress
 priority: Medium
 epic: epic-003-ui-developer-tools
 created: 2026-10-26
-updated: 2026-11-02
+updated: 2026-12-18
 tags: [ui, headless, rx-model, cross-framework, customization]
 ---
 
@@ -46,7 +46,7 @@ tags: [ui, headless, rx-model, cross-framework, customization]
 | C    | EntityList / EntityDetail / EntityDialog / QueryTable 的状态与动作边界，VTable 可选装配 | 自定义列表工具栏、详情布局、弹窗外壳和数据展示，继续复用数据操作 | A、B         | ⚠️   |
 | D    | 独立消费示例、依赖边界验证与文档                                                        | 三框架消费方按文档接入自己的样式，并能继续使用默认组件           | A、B、C      | ⚠️   |
 
-当前已具备公开控制器和三框架绑定，但阶段仍有未完成验收：默认 QueryBuilder、EntityList / QueryTable、EntityDetail / EntityDialog 尚未全部消费同一控制器；headless 列表历史与手动排序动作未接线；三框架无样式管线的完整 UI 消费示例、仓外发布安装和完整质量门禁仍待验证。现有运行时入口探针不替代这些验收。
+当前已具备公开控制器和三框架绑定，但阶段仍有未完成验收：默认 QueryBuilder、EntityList / QueryTable、EntityDetail / EntityDialog 尚未全部消费同一控制器；headless 列表历史与手动排序动作未接线；三框架无样式管线的完整 UI 消费示例和完整质量门禁仍待验证。现有运行时入口探针不替代这些验收。
 
 三个演示应用（`apps/dev-rx-{angular,react,vue}` 的 `/headless` 页）已用自有控件与普通 CSS 走通表单、筛选、列表和详情弹窗，三端共用 `headless-entity.spec.ts` 在开发服务器与生产构建上各跑通，并核对到该页面的静态依赖闭包不含 VTable。这些页面仍运行在带 Tailwind / daisyUI 管线的应用里，不替代 AC#18 要求的无管线独立示例，也不替代仓外安装验证。该验证补齐了查询构建器所需的字段、操作符、能力与文案入口，并把基线、国际化和各框架接入要点写入[接入文档](../../../website/docs/entity-model/headless.md)。
 
@@ -101,7 +101,7 @@ tags: [ui, headless, rx-model, cross-framework, customization]
 | 10  | headless EntityList / QueryTable 已连接实体查询                                       | 使用自定义工具栏和数据展示执行筛选、排序、分页、选择及已有增删改动作 | 状态与动作无需访问默认组件内部；查询切换后不混入旧查询结果，数据操作沿用既有语义                           | ⚠️   |
 | 11  | 配置已有能力约束、历史插件或手动排序实体                                              | 经 headless API 执行受限动作、撤销/重做及排序                        | 可用性状态可读取；执行结果与默认组件及已有权限/能力契约一致，不新增授权规则或绕过已有约束                  | ⚠️   |
 | 12  | headless EntityDetail 使用自定义布局和弹窗                                            | 切换 Tab / 关系视图，创建实体并分别取消、保存                        | 可读取所需状态并调用公开动作；创建草稿仅在保存时持久化，取消不留下实体；关闭结果与资源清理可接入消费方弹窗 | ⚠️   |
-| 13  | 消费方只使用 headless 表单、查询、列表或详情，未安装 VTable                           | 安装公开包、导入 headless 入口并构建最小应用                         | 安装与运行不要求 VTable；该入口的运行时依赖图不引入默认 UI、VTable 或其编辑器，表格渲染保持可选装配        | ⚠️   |
+| 13  | 消费方只使用 headless 表单、查询、列表或详情，未安装 VTable                           | 安装公开包、导入 headless 入口并构建最小应用                         | 安装与运行不要求 VTable；该入口的运行时依赖图不引入默认 UI、VTable 或其编辑器，表格渲染保持可选装配        | ✅   |
 | 14  | 使用现有 EntityTable / QueryTable / EntityList / EntityDetail / EntityDialog 默认组件 | 执行原有查询、编辑、弹窗、选择、拖拽、缩放及键盘操作                 | 原有公开入口、默认主题、可访问性交互和功能保持兼容，VTable 渲染路径仍可用                                  | ⚠️   |
 
 ### 阶段 D：消费证明与质量门禁
@@ -117,6 +117,10 @@ tags: [ui, headless, rx-model, cross-framework, customization]
 | 21  | 消费方希望选择接入方式                                                   | 按文档分别接入默认组件与 headless API                                            | 文档给出三框架等价用法、状态/动作/事件契约、样式与依赖要求、交互接线责任及渐进迁移步骤               | ⚠️   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
+
+## 验收证据
+
+- **AC#13**：发布消费门禁的 `model-headless` 组合（[release-consumers.mjs](../../../scripts/audit/release-consumers.mjs)），复验：`pnpm nx run @aiao/source:release-consumers -- --combo=model-headless`。真实 `pnpm pack` 出四个模型包及其 `@aiao/*` 依赖的 tgz，在工作区外的临时目录分别用 npm 与 pnpm 安装（pnpm 不开 auto-install-peers，必装 peer 显式列出），不装 `@visactor/vtable` 与 `@visactor/vtable-editors`。四个入口分别从 `@aiao/rx-model/headless` 与三框架绑定的 `/headless` 导出六个控制器工厂或绑定：消费端 `tsc` 通过，esbuild 打成 Node 包能构建、能运行；依赖闭包里没有图标库与输入控件库（`lucide*`、`@ui-sdk/*`），消费者的 `node_modules` 里没有 `@visactor`。把根入口的 `createListTable` 加进同一入口时，esbuild 因解析不到 `@visactor/vtable` 构建失败——验的是引到 VTable 就失败，而不是碰巧没引。VTable 在四个模型包里都声明为可选 peer（`peerDependenciesMeta`），npm 与 pnpm 都不会替消费者装它；表格渲染仍从根入口装配，由要默认表格的消费者自己安装 VTable。
 
 ## 技术笔记
 

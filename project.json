@@ -107,7 +107,14 @@
             "rx-admin",
             "rx-admin-angular",
             "rx-admin-react",
-            "rx-admin-vue"
+            "rx-admin-vue",
+            "rx-i18n-angular",
+            "rx-i18n-react",
+            "rx-i18n-vue",
+            "rx-model",
+            "rx-model-angular",
+            "rx-model-react",
+            "rx-model-vue"
           ]
         }
       ],
