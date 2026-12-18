@@ -172,6 +172,11 @@ export const appRoutes: Route[] = [
     loadComponent: () => import('./pages/failure-archive/failure-archive.page')
   },
   {
+    // 多标签页共用主检出位的 e2e 承载页（US-325）：不用应用自己的库，按 `?db=` 开主线程 IndexedDB 连接
+    path: 'multi-tab',
+    loadComponent: () => import('./pages/multi-tab/multi-tab.page')
+  },
+  {
     // 录制回放（US-909 阶段 C）：点 commit 标记要调 `workingTree.restore()`，深链进来时先把连接带起来
     path: 'replay',
     canActivate: [connectBeforeEnter],

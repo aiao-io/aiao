@@ -8,10 +8,10 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 157  |
+| ✅ Done        | 158  |
 | 🚧 In Progress | 6    |
 | 👀 In Review   | 6    |
-| 📝 Backlog     | 23   |
+| 📝 Backlog     | 22   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 192  |
 
@@ -158,7 +158,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-315 撤销子分支已继承的变更之后，切回父分支写错数据](stories/collaboration/US-315-undo-inherited-change-switch-corruption.md)
 - ✅ [US-323 切换分支进行中发起的写入不静默丢失、不串到别的分支](stories/collaboration/US-323-switch-branch-writes-never-lost.md)
 - ✅ [US-324 超限拆分：工作树的净变更超过单个提交的上限时，整棵工作树按序拆成几个提交](stories/collaboration/US-324-oversized-working-tree-split-commits.md)
-- ⬜ [US-325 多标签页共用主检出位的浏览器级证据：sqlite-wasm 主线程 + IndexedDB 上一方切分支、另一方持续保存](stories/collaboration/US-325-multi-tab-main-checkout-browser-evidence.md)
+- ✅ [US-325 多标签页共用主检出位的浏览器级证据：sqlite-wasm 主线程 + IndexedDB 上一方切分支、另一方持续保存](stories/collaboration/US-325-multi-tab-main-checkout-browser-evidence.md)
 - ⬜ [US-326 启用提交能力的库与全文搜索、派生索引插件的组合验收：切分支、导入、放弃、恢复之后搜索结果跟随当前分支](stories/collaboration/US-326-working-tree-search-index-acceptance.md)
 - ⬜ [US-327 启用提交能力的库的备份与恢复组合验收：分支、分支头、版本历史与未提交修改原样回来](stories/collaboration/US-327-working-tree-backup-restore-acceptance.md)
 - ✅ [US-330 工作树变更流与全部分支的汇总：未提交条数随写入更新，一次读出各分支的头、未提交条数与领先落后](stories/collaboration/US-330-working-tree-change-stream-branch-summary.md)

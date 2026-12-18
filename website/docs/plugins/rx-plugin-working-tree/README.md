@@ -779,6 +779,45 @@ s6:normalp1:s2:p1s4:新建任务s5:aliceu1:f64:613a8d5cca23db9957f32007b498b1f86
 
 提交指纹 `b70f7d4cd7d8bf73ee6853947958f79dedf7501be7c6b152777239710bd4bf54`。
 
+## 多标签页共用主检出位
+
+同一个库在几个标签页里同时打开时，它们共用**主检出位**：激活分支是库级状态，一个标签页切了分支，别的标签页的下一次写就落在新分支上（US-325）。
+
+**平台保证的：**
+
+- 切换进行中发起的写入不静默丢失、不串分支（US-323）：返回成功的保存一定落在某条分支上。
+- 两条连接争写锁时等待而不是报错（US-241）：sqlite-wasm 主线程 + IndexedDB 上不报 `database is locked`。
+- 实体变更经跨标签页网关转发，另一个标签页的活查询与 `status$` 跟着重读。
+
+**平台不保证的：**
+
+- **不广播激活分支的变化**：另一个标签页不知道分支已经换了。它在切换之后的保存落在新分支上，而它的界面以为自己还在旧分支——不加协调时这是已知代价。
+- 另一个标签页在 `status()` 与 `commit()` 之间保存，会让这次 `commit()` 返回 `CommitConflict`（epic-006 非目标）。
+
+**推荐的协调做法：Web Locks 互斥加广播后重读。**
+
+```typescript
+const lockName = `branch-switch:${dbName}`;
+const channel = new BroadcastChannel(`branch-switch:${dbName}`);
+
+// 切分支的一方：握住互斥锁切换，切完广播
+await navigator.locks.request(lockName, async () => {
+  await db.versionManager.switchBranch(target);
+  channel.postMessage({ type: 'switched' });
+});
+
+// 保存的一方：握住同一把锁保存；收到广播就重读激活分支，不信消息内容
+channel.onmessage = () => void db.versionManager.getCurrentBranch().then(branch => render(branch?.id));
+await navigator.locks.request(lockName, () => entity.save());
+```
+
+浏览器级用例（`apps/dev-rx-angular-e2e/src/multi-tab-main-checkout.spec.ts`，承载页 `/multi-tab`）：同一浏览器上下文的两个标签页以 sqlite-wasm 主线程 + IndexedDB 开同一个库，甲在两条分支之间切 200 次，乙持续保存，每条保存按变更日志定位落在哪条分支上。
+
+- **加上协调**：零写错分支、零丢失、零拒绝，存储不报错；乙不刷新即读到甲最后切到的分支。
+- **不加协调**：用例记下写错分支、丢失、拒绝的条数（附件 `uncoordinated.json`）；断言没有返回成功却不在任何分支上的保存、存储不报 `database is locked`；写错分支只记数，那是上面写明的边界。
+
+复验：`pnpm nx e2e dev-rx-angular-e2e -- src/multi-tab-main-checkout.spec.ts`。
+
 ## 只读检出位
 
 不切换分支、不动工作树，以只读方式打开另一条分支或当前分支上一个可达提交的**完整数据**，用平常的查询与实体列表浏览（US-313）。`db.workingTree.checkouts` 把业务数据复制进一个独立的快照库，叠上从当前分支走到目标点的增量，再用第二个 AiaoRX 实例只读打开它。
