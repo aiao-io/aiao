@@ -70,6 +70,14 @@
         "kind": "value"
       },
       {
+        "name": "buildRelationFixedFormData",
+        "kind": "value"
+      },
+      {
+        "name": "buildRelationFixedQuery",
+        "kind": "value"
+      },
+      {
         "name": "buildTableOptions",
         "kind": "value"
       },
@@ -1138,6 +1146,10 @@
         "kind": "type"
       },
       {
+        "name": "RelationFixedQuery",
+        "kind": "type"
+      },
+      {
         "name": "renewEntityWriteExpectations",
         "kind": "value"
       },
@@ -1328,7 +1340,19 @@
     ],
     "./headless": [
       {
+        "name": "buildDetailTabs",
+        "kind": "value"
+      },
+      {
         "name": "buildFormFields",
+        "kind": "value"
+      },
+      {
+        "name": "buildRelationFixedFormData",
+        "kind": "value"
+      },
+      {
+        "name": "buildRelationFixedQuery",
         "kind": "value"
       },
       {
@@ -1805,6 +1829,10 @@
       },
       {
         "name": "RelationFieldActionContext",
+        "kind": "type"
+      },
+      {
+        "name": "RelationFixedQuery",
         "kind": "type"
       },
       {

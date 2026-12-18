@@ -14,7 +14,7 @@ import { useModelI18n } from '../i18n';
  * 对话框关闭经注入的 {@link ENTITY_DIALOG_CONTEXT}（CDK `DialogRef` 的包内替代）：
  * 无对话框语境时组件以独立表单形态运行，不主动关闭任何宿主。
  */
-import { getEntityMetadata, RelationKind, type EntityMetadata, type EntityType, type AiaoRx } from '@aiao/rx';
+import { getEntityMetadata, type EntityMetadata, type EntityType, type AiaoRx } from '@aiao/rx';
 import type {
   DetailTableTab,
   EntityFormData,
@@ -31,6 +31,8 @@ import type {
 import {
   buildDetailTabs,
   buildFormFields,
+  buildRelationFixedFormData,
+  buildRelationFixedQuery,
   createEntityDirtyTracker,
   entityToFormData,
   EntityWriteGuard,
@@ -555,31 +557,16 @@ const onCancel = (): void => {
   onFormCancelled();
 };
 
-const buildFixedQuery = (tab: DetailTableTab): { combinator: 'and'; rules: unknown[] } | undefined => {
-  const entityId = draftEntity.value?.id ?? (formDataValue.value as Record<string, unknown>)['id'];
-  if (!entityId) return undefined;
+/** 关系页签按它过滤：create 模式取内存草稿实体的主键，其余取表单数据里的 `id`。 */
+const relationOwnerId = (): unknown => draftEntity.value?.id ?? (formDataValue.value as Record<string, unknown>)['id'];
 
-  if (tab.relationKind === RelationKind.ONE_TO_MANY && tab.foreignKeyField) {
-    return { combinator: 'and', rules: [{ field: tab.foreignKeyField, operator: '=', value: entityId }] };
-  }
+/** 关系页签的固定查询（规则见 `buildRelationFixedQuery`，headless 消费方用同一函数）。 */
+const buildFixedQuery = (tab: DetailTableTab): { combinator: 'and'; rules: unknown[] } | undefined =>
+  buildRelationFixedQuery(tab, relationOwnerId());
 
-  if (tab.relationKind === RelationKind.MANY_TO_MANY && tab.mappedProperty) {
-    return { combinator: 'and', rules: [{ field: `${tab.mappedProperty}.id`, operator: '=', value: entityId }] };
-  }
-
-  return undefined;
-};
-
-const buildFixedFormData = (tab: DetailTableTab): EntityFormData | undefined => {
-  const entityId = draftEntity.value?.id ?? (formDataValue.value as Record<string, unknown>)['id'];
-  if (!entityId) return undefined;
-
-  if (tab.relationKind === RelationKind.ONE_TO_MANY && tab.foreignKeyField) {
-    return { [tab.foreignKeyField]: entityId };
-  }
-
-  return undefined;
-};
+/** 关系页签里新建关联记录的固定表单数据（规则见 `buildRelationFixedFormData`）。 */
+const buildFixedFormData = (tab: DetailTableTab): EntityFormData | undefined =>
+  buildRelationFixedFormData(tab, relationOwnerId());
 
 /** 将表单数据同步到草稿实体 */
 const syncDraftEntity = (): void => {

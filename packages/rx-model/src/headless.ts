@@ -17,6 +17,7 @@ export {
   type RowCapabilities
 } from './entity-capabilities.js';
 export * from './entity-date.utils.js';
+export * from './entity-detail/detail-tabs.js';
 export * from './entity-detail/headless.js';
 export * from './entity-detail/interfaces.js';
 export * from './entity-dialog/headless.js';

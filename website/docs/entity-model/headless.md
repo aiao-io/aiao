@@ -122,6 +122,35 @@ const undoHint =
 
 详情 `save(onSave)` 只把合法草稿交给持久化回调；创建实例和关系装配由消费方完成。重复保存会拒绝；保存期间切换输入、继续编辑、取消或关闭后，迟到的成功不会覆盖新草稿或重新关闭新会话，迟到的失败只拒绝原 Promise，不写入新会话的 `snapshot.error`。当前会话的保存失败通过 rejected Promise 和 `snapshot.error` 暴露。`cancel()` 重置草稿，`close()` 关闭状态；自己的弹窗应连接这两个动作及结果处理。对话框的 `setData` 按内容比较，与最近一次数据结构相同时不发布 `dataChanged`：宿主每次渲染重建同样内容的 `data`（如 React 里的内联对象）不会引发重渲染循环，数据里的函数按引用比较，需保持引用稳定。
 
+### 详情的关系页签
+
+`buildDetailTabs(metadata, i18n)` 生成与默认详情页相同的页签：首个是基本信息表单，其后每个一对多、多对多关系各一个 `type: 'table'` 的页签，带 `relationName`、`relatedEntityName`、`relationKind` 以及外键或映射属性。关系视图用一个列表控制器展示，固定条件与新建预填取自默认详情页关系表格用的同一组函数：
+
+```ts
+import {
+  buildRelationFixedFormData,
+  buildRelationFixedQuery,
+  createEntityListController
+} from '@aiao/rx-model/headless';
+
+const fixedQuery = buildRelationFixedQuery(tab, entity.id); // 一对多按外键，多对多按「映射属性.id」
+const fixedData = buildRelationFixedFormData(tab, entity.id); // 一对多预填外键，多对多为 undefined
+const related = createEntityListController({
+  load: async ({ query }) => {
+    const user = (query as RuleGroup | undefined)?.rules ?? [];
+    const where = { combinator: 'and', rules: [...(fixedQuery?.rules ?? []), ...user] };
+    return { records: await firstValueFrom(repository.find({ where })) };
+  },
+  onCreate: async data => {
+    const comment = Object.assign(new Comment(), data, fixedData);
+    await comment.save();
+    return comment;
+  }
+});
+```
+
+实体还没有主键时两个函数都返回 `undefined`，这时不展示关系视图。
+
 ## 未保存输入
 
 `createEntityDirtyTracker()`（`EntityDirtyTracker`）汇总「有没有未保存输入」，三端默认 `EntityList` / `EntityDetail` 的 `onDirtyChange` / `dirtyChange` / `dirty-change` 都由它判定，自建表单与弹窗也可以直接用：

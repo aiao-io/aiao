@@ -74,6 +74,14 @@
         "kind": "value"
       },
       {
+        "name": "buildRelationFixedFormData",
+        "kind": "value"
+      },
+      {
+        "name": "buildRelationFixedQuery",
+        "kind": "value"
+      },
+      {
         "name": "buildTableOptions",
         "kind": "value"
       },
@@ -1295,6 +1303,10 @@
       },
       {
         "name": "RelationFieldActionContext",
+        "kind": "type"
+      },
+      {
+        "name": "RelationFixedQuery",
         "kind": "type"
       },
       {

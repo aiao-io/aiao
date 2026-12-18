@@ -1,4 +1,4 @@
-import { AiaoRx, getEntityMetadata, RelationKind, type EntityMetadata, type EntityType } from '@aiao/rx';
+import { AiaoRx, getEntityMetadata, type EntityMetadata, type EntityType } from '@aiao/rx';
 import type {
   DetailTab,
   DetailTableTab,
@@ -16,6 +16,8 @@ import type {
 import {
   buildDetailTabs,
   buildFormFields,
+  buildRelationFixedFormData,
+  buildRelationFixedQuery,
   createEntityDirtyTracker,
   entityToFormData,
   EntityWriteGuard,
@@ -600,30 +602,14 @@ export class EntityDetailComponent implements OnDestroy {
     this.onFormCancelled();
   }
 
+  /** 关系页签的固定查询（规则见 `buildRelationFixedQuery`，headless 消费方用同一函数）。 */
   buildFixedQuery(tab: DetailTableTab): { combinator: 'and'; rules: unknown[] } | undefined {
-    const entityId = this.#draftEntity?.id ?? (this.formDataValue as Record<string, unknown>)['id'];
-    if (!entityId) return undefined;
-
-    if (tab.relationKind === RelationKind.ONE_TO_MANY && tab.foreignKeyField) {
-      return { combinator: 'and', rules: [{ field: tab.foreignKeyField, operator: '=', value: entityId }] };
-    }
-
-    if (tab.relationKind === RelationKind.MANY_TO_MANY && tab.mappedProperty) {
-      return { combinator: 'and', rules: [{ field: `${tab.mappedProperty}.id`, operator: '=', value: entityId }] };
-    }
-
-    return undefined;
+    return buildRelationFixedQuery(tab, this.#relationOwnerId());
   }
 
+  /** 关系页签里新建关联记录的固定表单数据（规则见 `buildRelationFixedFormData`）。 */
   buildFixedFormData(tab: DetailTableTab): EntityFormData | undefined {
-    const entityId = this.#draftEntity?.id ?? (this.formDataValue as Record<string, unknown>)['id'];
-    if (!entityId) return undefined;
-
-    if (tab.relationKind === RelationKind.ONE_TO_MANY && tab.foreignKeyField) {
-      return { [tab.foreignKeyField]: entityId };
-    }
-
-    return undefined;
+    return buildRelationFixedFormData(tab, this.#relationOwnerId());
   }
 
   /** 关系页签里的嵌套列表报告它的未保存输入（对话框里的表单、随父实体保存的本地草稿），按页签各记一个来源。 */
@@ -634,6 +620,11 @@ export class EntityDetailComponent implements OnDestroy {
 
   protected onRelationDirtyChange(tabKey: string, dirty: boolean): void {
     this.#dirty.setSource(`relation:${tabKey}`, dirty);
+  }
+
+  /** 关系页签按它过滤：create 模式取内存草稿实体的主键，其余取表单数据里的 `id`。 */
+  #relationOwnerId(): unknown {
+    return this.#draftEntity?.id ?? (this.formDataValue as Record<string, unknown>)['id'];
   }
 
   /**

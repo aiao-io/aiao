@@ -15,7 +15,7 @@ import { useModelI18n } from '../i18n.js';
  *
  * @module entity-detail
  */
-import { getEntityMetadata, RelationKind, type AiaoRx, type EntityMetadata, type EntityType } from '@aiao/rx';
+import { getEntityMetadata, type AiaoRx, type EntityMetadata, type EntityType } from '@aiao/rx';
 import type {
   DetailTableTab,
   EntityFormData,
@@ -30,6 +30,8 @@ import type {
 import {
   buildDetailTabs,
   buildFormFields,
+  buildRelationFixedFormData,
+  buildRelationFixedQuery,
   cn,
   createEntityDirtyTracker,
   entityToFormData,
@@ -623,38 +625,20 @@ export function EntityDetail({
     handleFormCancelled();
   }, [handleFormCancelled]);
 
-  /** 关系 tab 的固定查询（O2M 外键 / M2M 映射属性）。 */
+  /** 关系 tab 按它过滤：create 模式取内存草稿实体的主键，其余取表单数据里的 `id`。 */
+  const relationOwnerId: unknown = draftEntity?.id ?? (formDataValue as Record<string, unknown>)['id'];
+
+  /** 关系 tab 的固定查询（规则见 `buildRelationFixedQuery`，headless 消费方用同一函数）。 */
   const buildFixedQuery = useCallback(
-    (tab: DetailTableTab): { combinator: 'and'; rules: unknown[] } | undefined => {
-      const entityId = draftEntity?.id ?? (formDataValue as Record<string, unknown>)['id'];
-      if (!entityId) return undefined;
-
-      if (tab.relationKind === RelationKind.ONE_TO_MANY && tab.foreignKeyField) {
-        return { combinator: 'and', rules: [{ field: tab.foreignKeyField, operator: '=', value: entityId }] };
-      }
-
-      if (tab.relationKind === RelationKind.MANY_TO_MANY && tab.mappedProperty) {
-        return { combinator: 'and', rules: [{ field: `${tab.mappedProperty}.id`, operator: '=', value: entityId }] };
-      }
-
-      return undefined;
-    },
-    [draftEntity, formDataValue]
+    (tab: DetailTableTab): { combinator: 'and'; rules: unknown[] } | undefined =>
+      buildRelationFixedQuery(tab, relationOwnerId),
+    [relationOwnerId]
   );
 
-  /** 关系 tab 的固定表单数据（O2M 外键预填）。 */
+  /** 关系 tab 里新建关联记录的固定表单数据（规则见 `buildRelationFixedFormData`）。 */
   const buildFixedFormData = useCallback(
-    (tab: DetailTableTab): EntityFormData | undefined => {
-      const entityId = draftEntity?.id ?? (formDataValue as Record<string, unknown>)['id'];
-      if (!entityId) return undefined;
-
-      if (tab.relationKind === RelationKind.ONE_TO_MANY && tab.foreignKeyField) {
-        return { [tab.foreignKeyField]: entityId };
-      }
-
-      return undefined;
-    },
-    [draftEntity, formDataValue]
+    (tab: DetailTableTab): EntityFormData | undefined => buildRelationFixedFormData(tab, relationOwnerId),
+    [relationOwnerId]
   );
 
   return (
