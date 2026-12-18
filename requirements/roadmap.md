@@ -7,14 +7,14 @@
 
 | 状态           | 数量   |
 | :------------- | :----- |
-| ✅ Done        | 149    |
-| 🚧 In Progress | 7      |
+| ✅ Done        | 150    |
+| 🚧 In Progress | 6      |
 | 👀 In Review   | 3      |
 | 📝 Backlog     | 33     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **43** |
+| **未完成合计** | **42** |
 
-仓库还剩 **43 条**未关闭故事（7 In Progress + 3 In Review + 33 Backlog + 0 Blocked）。
+仓库还剩 **42 条**未关闭故事（6 In Progress + 3 In Review + 33 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -36,7 +36,7 @@
 | [US-219](stories/adapter/US-219-taro-plugin.md)                                                                                                                                                                                                                                                                                           | 👀 In Review   | 当前 Taro 版本的外部安装与开发者工具验收证据                                                                                                                         | 批次 3                    |
 | [US-528](stories/domain/US-528-admin-consumer-example.md)                                                                                                                                                                                                                                                                                 | 📝 Backlog     | 由 React Admin 模板承接公开包消费与成本验证；仓外闭环和实际业务增量均待验，本轮仅仓内孵化                                                                            | 批次 5                    |
 | [US-537](stories/domain/US-537-board-backup-restore.md)                                                                                                                                                                                                                                                                                   | ✅ Done        | 已交付：配额错误在 VFS 子类映射成 `SQLITE_FULL`，失败清理整库删除；真实配额下的恢复 e2e 通过                                                                         | 批次 6                    |
-| [US-540](stories/domain/US-540-board-end-to-end-demo.md)                                                                                                                                                                                                                                                                                  | 🚧 In Progress | demo 既有库初态（AC#7）：与「演示数据只装进新库」冲突，入口待 owner 定                                                                                               | 批次 6                    |
+| [US-540](stories/domain/US-540-board-end-to-end-demo.md)                                                                                                                                                                                                                                                                                  | ✅ Done        | 已交付：开发者专用初态构建 `build-preexisting` 在已有非看板数据的库上装看板与种子，e2e 通过                                                                          | 批次 6                    |
 | [US-541](stories/domain/US-541-board-team-sync.md)                                                                                                                                                                                                                                                                                        | 📝 Backlog     | 具名团队触发后冻结身份、成员权限、RLS 与冲突规则                                                                                                                     | 立项池                    |
 | [US-240](stories/framework/US-240-swap-rx-instance-on-identity-change.md)                                                                                                                                                                                                                                                                 | 📝 Backlog     | 价值待证：US-237 的换号保持整页重新载入（owner 2026-11-29 定），三端绑定的实例替换等真实需求                                                                         | 立项池                    |
 | [US-043](stories/core/US-043-entity-scoped-bucket-pull.md)                                                                                                                                                                                                                                                                                | 📝 Backlog     | 价值待证：购物车路径已由单分区批读做到只拉本人分区（一轮 3 次、条件推送 1 次），剩不走批读的多分区拉取，有实测损失再排                                               | 立项池                    |
@@ -123,10 +123,10 @@ owner 已批准以完整单人演示应用驱动 US-534～US-540，范围与默�
 当前收尾按 US-537、US-540 的保留 AC 推进，组合验收由 `apps/dev-rx-board` 承接。
 US-541 团队版没有随首轮解锁，仍按具名团队症状和身份/冲突合同准入。
 
-| 范围   | 关闭条件                                                                                              |
-| ------ | ----------------------------------------------------------------------------------------------------- |
-| US-537 | 已交付：真实 idb 栈上配额不足提示释放空间、只整库删除本次目标（owner 定 VFS 子类映射）                |
-| US-540 | 独立 demo 的搜索隔离、升级重开与无搜索插件构建证据齐全；剩 AC#7（demo 既有库初态，入口待 owner 定）。 |
+| 范围   | 关闭条件                                                                               |
+| ------ | -------------------------------------------------------------------------------------- |
+| US-537 | 已交付：真实 idb 栈上配额不足提示释放空间、只整库删除本次目标（owner 定 VFS 子类映射） |
+| US-540 | 已交付：AC#7 由开发者专用初态构建承接（owner 定），正式构建仍只把演示数据装进新库      |
 
 ### 批次 7：局域网 P2P 大文件共享（P2P epic 已解锁）
 
