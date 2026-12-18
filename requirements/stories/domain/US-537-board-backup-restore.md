@@ -1,7 +1,7 @@
 ---
 id: US-537
 title: 重开恢复与备份导出
-status: In Progress
+status: Done
 priority: Low
 epic: epic-011-task-board-domain-model
 created: 2026-10-19
@@ -66,13 +66,13 @@ tags: [domain, board, backup, restore]
 | 6   | 恢复成功                                            | 继续建列、拖任务、改详情，再导出、重开                           | 功能照常；重开仍打开已恢复的库，新归档包含恢复后新增数据                                                                                                     | ✅   |
 | 7   | 已有本地板 A，归档包含另一份状态 B                  | 确认恢复并完成                                                   | B 恢复到新库名、整页重载后读回成功才成为活动位置；A 不被写入且原样保留；切换提交前取消或失败均继续打开 A                                                     | ✅   |
 | 8   | 另一标签页打开着看板                                | 在本页发起恢复，期间在另一页尝试建任务或再发起一次恢复           | 恢复开始后所有页面进入「恢复中」，写入口与第二次恢复被拒；切换成功后其他页面随活动位置变更重载到新库；失败或取消后各页回到原库并恢复可写                     | ✅   |
-| 9   | 恢复正在写入、读回或切换                            | 取消、注入配额不足或关闭页面后重开                               | 读回成功前活动位置保持原值；重开时检测到未完成的恢复先清理本次目标再打开原库并提示，不把半恢复库当空库初始化；配额不足给出释放空间的提示，清理只处理本次目标 | ⚠️   |
+| 9   | 恢复正在写入、读回或切换                            | 取消、注入配额不足或关闭页面后重开                               | 读回成功前活动位置保持原值；重开时检测到未完成的恢复先清理本次目标再打开原库并提示，不把半恢复库当空库初始化；配额不足给出释放空间的提示，清理只处理本次目标 | ✅   |
 | 10  | 核心包恢复状态机                                    | 以同一组输入驱动：启动恢复、已有库恢复、损坏归档、取消、读回失败 | 产出相同的状态序列与失败去向；种子不会抢先初始化恢复目标（三端接线由 US-539 AC#4 验收）                                                                      | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
 **验收证据与保留项**：AC#1～8、#10 由核心包单测与独立 board demo 的闭环 / 恢复 e2e 覆盖；
-AC#9 的「关闭页面后重开」分支由独立 demo 的 `board-recovery.spec.ts`「AC#9」验收：扣住归档末尾，让恢复写进目标库后停在等后续字节上，此时关掉页面；重开后打开原看板并提示「上次恢复没有完成」，活动位置不变，半恢复库整库删除（不只抹掉内容），恢复记录与标记清除，原看板照常可写。「配额不足」分支的外壳半边已做：恢复失败的原因是 `storage_full` 时提示释放空间，清理只处理本次目标（`board-shell.node.spec.ts` 注入 `storage_full` 验证）。保留项：真实的 sqlite-wasm `idb` 栈上配额耗尽报不成 `storage_full`。`@subframe7536/sqlite-wasm` 的 IndexedDB VFS 在事务中止时只抛「transaction aborted」，丢掉了 `tx.error` 里的 `QuotaExceededError`，同步失败回成 `SQLITE_IOERR`，恢复因此归为 `io_error`，释放空间的提示出不来；改法（上游 VFS 透传错误，或本仓的 VFS 子类把配额错误映射成 `SQLITE_FULL`）待 owner 定，在此之前保持 ⚠️。
+AC#9 的「关闭页面后重开」分支由独立 demo 的 `board-recovery.spec.ts`「AC#9」验收：扣住归档末尾，让恢复写进目标库后停在等后续字节上，此时关掉页面；重开后打开原看板并提示「上次恢复没有完成」，活动位置不变，半恢复库整库删除（不只抹掉内容），恢复记录与标记清除，原看板照常可写。「配额不足」分支的外壳半边已做：恢复失败的原因是 `storage_full` 时提示释放空间，清理只处理本次目标（`board-shell.node.spec.ts` 注入 `storage_full` 验证）。真实的 sqlite-wasm `idb` 栈上的配额分支（owner 定：本仓的 VFS 子类把配额错误映射成 `SQLITE_FULL`）：[`AiaoRxIdbVfs`](../../../packages/rx-adapter-sqlite-wasm/src/idb-vfs.ts) 在父类打开 IndexedDB 时截住库对象，在捕获阶段听事务的 `abort`，原因是 `QuotaExceededError` 时把父类交回的 `SQLITE_IOERR` 一族换成 `SQLITE_FULL`（「database or disk is full」，恢复归为 `storage_full`）。真栈上还暴露出第二处：配额用尽时适配器在库里抹掉半恢复内容同样要写、跟着失败，恢复报的是 `cleanup_pending`（原因组的第一个是空间不足）；外壳据此照样给出释放空间的提示，失败清理改为直接整库删除（删除不增用量，配额满时照样删得掉；另一页面在恢复时 `dropStorage()` 拿不到独占锁、不删）。验收：`board-recovery.spec.ts`「AC#9：真实 idb 栈上恢复撞到存储配额」在磁盘上的持久化上下文里经 CDP `Storage.overrideQuotaForOrigin` 把配额定在 0.6 MB（演示数据加导出约 0.78 MB 靠用量缓存的滞后写得进去，恢复时已被拦），恢复报「存储空间不足……」、本次目标库被删、活动位置与三个标记复原、原看板照常可写；撤掉 VFS 映射时这一条红（界面只有清理失败的原始说明）。外壳单测 `board-shell.node.spec.ts` 补「真实 idb 栈上配额用尽：库内清理也写不进去」；`board-recovery.spec.ts` 全文件复跑通过（`pnpm nx e2e dev-rx-board-e2e`）。
 宿主共用核心包 `BoardShellController` 驱动 `restoreStateMachine`，切换完成前保持恢复中标记；
 三端绑定提供外壳组件，供独立 demo 与三端宿主使用。宿主启动页 / 工具菜单恢复与跨页门禁
 由 US-539 AC#4 / #5 的 `board-restore.spec.ts` 验收。
