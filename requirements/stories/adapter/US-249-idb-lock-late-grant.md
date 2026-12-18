@@ -89,11 +89,21 @@ INVEST 检查清单:
   该用例的浏览器上下文里只有一个页面，不是「别的标签页读得久」那种范围外情形。频率从「同一提交 4 轮挂 3 轮」降到 2 轮 1 例，没有清零。
   两轮里其余失败（`acceptance-base.spec.ts:57` 退出清理、`branch-succession.spec.ts:500`、`local-decommission.spec.ts:261`、`protection.spec.ts:569`）
   的页面与 trace 里都没有 `database is locked` / `disk I/O error`，与本故事无关。
-- 剩余：查清单页面里 `COMMIT` 撞上的是哪一把锁——同一页面对同一库文件的第二条连接，还是本连接某一步漏放的锁。
+- 剩余：撞上的是哪一把锁已查清（跨连接的独占 `gate`），挡住它的客户端待下一例 CI 的 `blockers` 记录确认。
   Admin 全栈 e2e 登录时在页面上记下每次 Web Locks 请求（锁名、模式与请求、批下、放开的时刻），`enterWorkbench` 等不到同步组或分支芯片时
   连同 `navigator.locks.query()` 的快照附进 Playwright 报告的 `web-locks.json`（[web-locks.ts](../../../rx-admin-template/packages/collaboration/e2e/support/web-locks.ts)），
   CI 的 `playwright-<矩阵键>` 产物里带着报告。父类锁名里 `##rx-private-` 后缀有几种，同一库文件就开了几条连接（正常开库只有一种）；
   跨连接的锁（`lock##<库文件>##<种类>`）批下之后没放开的就是漏放的那一把。
+- 第一例的锁记录（PR #11 [run 50280793342](https://github.com/aiao-io/aiao/actions/runs/50280793342) 的 vue-en 1/3，同一条 `conflict-merge.spec.ts:28`，
+  `playwright-admin-fullstack-vue-en-1` 产物里编辑者页面的 `web-locks.json`）排除了两种假设：
+  - 不是第二条连接：319 条请求里父类锁名只有一种 `##rx-private-` 后缀，本页对这个库文件只开了一条连接。
+  - 不是本连接漏放：出错的是装触发器那一批 `COMMIT` 的升级——本连接此刻持有 `hint` 与 `reserved`（独占），在页面时钟 `4721.5` 请求独占 `gate`，
+    一直没批下，按等待上限被中止（之后 `4980.3` 按「升级没成，退回原级别」拿回共享访问锁）。本页记录里最后一次 `gate` 在 `4635.5` 放开，
+    此后到中止没有任何一条 `gate` 被本页持有；之前每笔提交的独占 `gate` 都在 1～15 毫秒内批下。
+  - 所以挡住它的是本页记录之外的客户端：同源里别的文档或 worker 持有、或排在它前面的 `gate` 请求。记录脚本在 `goto('/login')` 之后才装，
+    登录之后又整页导航到 `/dashboard`，登录页那个文档的请求不在记录里；失败时的 `query()` 快照是一分钟之后取的，那时已经没有锁。
+  - 补的诊断：[web-locks.ts](../../../rx-admin-template/packages/collaboration/e2e/support/web-locks.ts) 在请求被中止的那一刻另抓一份 `navigator.locks.query()`，
+    把同名锁的持有者与排队者（含 clientId）和本页自己的 clientId 记在那条请求的 `blockers` 上；下一例出现时直接看出是哪个客户端。
 
 ## 技术笔记
 

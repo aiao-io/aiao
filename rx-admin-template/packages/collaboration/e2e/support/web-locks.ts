@@ -5,6 +5,10 @@ import { writeFile } from 'node:fs/promises';
  * 页面上 Web Locks 请求的记录（根 US-249 AC#6 的诊断）：CI 偶发开库时装变更触发器那一批的 `COMMIT;` 报 `database is locked`，
  * 要分清撞上的是同一页面对同一库文件的第二条连接，还是本连接某一步漏放的锁。`idb` 档 VFS 的父类锁名带每个实例独占的随机后缀，
  * 锁名里出现几种后缀就是开了几条连接；跨连接的锁（`lock##<库文件>##<种类>`）看请求、批下与放开的先后。
+ *
+ * 只记得到本页文档里的请求：别的文档（装记录脚本之前载入的登录页）与 worker 里的请求不在记录里。CI 一例里 `COMMIT` 等的独占 `gate`
+ * 在本页记录里没人持有，所以请求被中止的那一刻另抓一份 `navigator.locks.query()`：它列出这个源里所有客户端持有与排队的锁，
+ * 挡住它的是谁（哪个 clientId、持有还是排在前面）直接写在那条记录上。
  */
 const lockLogKey = '__adminE2eWebLockLog';
 
@@ -21,6 +25,8 @@ interface LockRequestRecord {
   releasedAt?: number;
   /** `ifAvailable` 没拿到（回调收到 `null`），或请求被中止 / 出错 */
   ended?: 'unavailable' | 'aborted' | 'error';
+  /** 被中止的那一刻同名锁的持有者与排队者（含 clientId），以及本页文档自己的 clientId */
+  blockers?: { readonly held: readonly LockInfo[]; readonly pending: readonly LockInfo[]; readonly self?: string };
 }
 
 /**
@@ -61,9 +67,23 @@ const recordWebLocks = ({ key, limit }: { key: string; limit: number }) => {
       void Promise.resolve(result).then(released, released);
       return result;
     };
+    const snapshotBlockers = () =>
+      locks.query().then(
+        snapshot => {
+          const same = (info: LockInfo) => info.name === name;
+          const self = snapshot.held?.find(info => info.name?.includes('##rx-private-'))?.clientId;
+          record.blockers = {
+            held: (snapshot.held ?? []).filter(same),
+            pending: (snapshot.pending ?? []).filter(same),
+            self
+          };
+        },
+        () => undefined
+      );
     return request(name, options, granted).then(undefined, (error: unknown) => {
       if (record.grantedAt === undefined)
         record.ended = error instanceof DOMException && error.name === 'AbortError' ? 'aborted' : 'error';
+      if (record.ended === 'aborted') void snapshotBlockers();
       throw error;
     });
   };
