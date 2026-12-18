@@ -1,0 +1,124 @@
+{
+  "entries": {
+    ".": [
+      {
+        "name": "aiaoRxPluginTeam",
+        "kind": "value"
+      },
+      {
+        "name": "AiaoRxPluginTeam",
+        "kind": "both"
+      },
+      {
+        "name": "AiaoRxPluginTeamOptions",
+        "kind": "type"
+      },
+      {
+        "name": "parseTeamChange",
+        "kind": "value"
+      },
+      {
+        "name": "parseTeamRevocation",
+        "kind": "value"
+      },
+      {
+        "name": "TeamChangeEvent",
+        "kind": "type"
+      },
+      {
+        "name": "TeamChannel",
+        "kind": "both"
+      },
+      {
+        "name": "TeamChannelOptions",
+        "kind": "type"
+      },
+      {
+        "name": "TeamChannelState",
+        "kind": "type"
+      },
+      {
+        "name": "TeamChannelStatus",
+        "kind": "type"
+      },
+      {
+        "name": "teamChannelTopic",
+        "kind": "value"
+      },
+      {
+        "name": "TeamCommandError",
+        "kind": "both"
+      },
+      {
+        "name": "TeamErrorCode",
+        "kind": "type"
+      },
+      {
+        "name": "TeamInvitationIssued",
+        "kind": "type"
+      },
+      {
+        "name": "TeamInvitationPreview",
+        "kind": "type"
+      },
+      {
+        "name": "TeamMember",
+        "kind": "type"
+      },
+      {
+        "name": "TeamMembersClient",
+        "kind": "both"
+      },
+      {
+        "name": "TeamPermission",
+        "kind": "type"
+      },
+      {
+        "name": "teamPermissions",
+        "kind": "value"
+      },
+      {
+        "name": "TeamPresence",
+        "kind": "type"
+      },
+      {
+        "name": "teamPresenceOf",
+        "kind": "value"
+      },
+      {
+        "name": "TeamRevokeEvent",
+        "kind": "type"
+      },
+      {
+        "name": "teamScope",
+        "kind": "value"
+      },
+      {
+        "name": "TeamSession",
+        "kind": "type"
+      },
+      {
+        "name": "TeamViewContext",
+        "kind": "type"
+      }
+    ],
+    "./server": [
+      {
+        "name": "teamEventStatement",
+        "kind": "value"
+      },
+      {
+        "name": "teamMigrationFiles",
+        "kind": "value"
+      },
+      {
+        "name": "TeamServerEvent",
+        "kind": "type"
+      },
+      {
+        "name": "TeamStatement",
+        "kind": "type"
+      }
+    ]
+  }
+}

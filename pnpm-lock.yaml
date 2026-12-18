@@ -2716,6 +2716,82 @@ importers:
         specifier: ^7.8.2
         version: 7.8.2
 
+  packages/rx-plugin-team:
+    dependencies:
+      '@aiao/rx':
+        specifier: workspace:^
+        version: link:../rx
+      '@aiao/utils':
+        specifier: workspace:^
+        version: link:../utils
+      '@supabase/supabase-js':
+        specifier: ^2.120.0
+        version: 2.120.0(@opentelemetry/api@1.10.0)
+      rxjs:
+        specifier: ^7.8.2
+        version: 7.8.2
+    devDependencies:
+      '@aiao/rx-adapter-pglite':
+        specifier: workspace:*
+        version: link:../rx-adapter-pglite
+      '@aiao/rx-adapter-supabase':
+        specifier: workspace:*
+        version: link:../rx-adapter-supabase
+      '@aiao/supabase-sql':
+        specifier: workspace:*
+        version: link:../supabase-sql
+
+  packages/rx-plugin-team-angular:
+    dependencies:
+      rxjs:
+        specifier: ^7.8.2
+        version: 7.8.2
+    devDependencies:
+      '@aiao/rx-plugin-team':
+        specifier: workspace:*
+        version: link:../rx-plugin-team
+      '@angular/common':
+        specifier: 22.3.3
+        version: 22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2)
+      '@angular/compiler':
+        specifier: 22.3.3
+        version: 22.3.3
+      '@angular/core':
+        specifier: 22.3.3
+        version: 22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4)
+      '@angular/platform-browser':
+        specifier: 22.3.3
+        version: 22.3.3(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))
+      vitest:
+        specifier: 4.1.11
+        version: 4.1.11(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-playwright@4.1.11)(@vitest/coverage-istanbul@4.1.11)(@vitest/coverage-v8@4.1.11)(@vitest/ui@4.1.11)(happy-dom@21.0.4)(jsdom@22.1.0(supports-color@10.2.2))(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))
+
+  packages/rx-plugin-team-react:
+    dependencies:
+      rxjs:
+        specifier: ^7.8.2
+        version: 7.8.2
+    devDependencies:
+      '@aiao/rx-plugin-team':
+        specifier: workspace:*
+        version: link:../rx-plugin-team
+      react:
+        specifier: ^19.3.0
+        version: 19.3.1
+
+  packages/rx-plugin-team-vue:
+    dependencies:
+      rxjs:
+        specifier: ^7.8.2
+        version: 7.8.2
+    devDependencies:
+      '@aiao/rx-plugin-team':
+        specifier: workspace:*
+        version: link:../rx-plugin-team
+      vue:
+        specifier: ^3.5.47
+        version: 3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb))
+
   packages/rx-plugin-tree:
     dependencies:
       '@aiao/rx':

@@ -1,7 +1,7 @@
 ---
 id: US-239
 title: Supabase 团队成员、邀请与协作实时：邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员
-status: Backlog
+status: Done
 priority: High
 epic: epic-017-pr-only-team-data
 created: 2026-11-28
@@ -47,23 +47,51 @@ tags: [adapter, supabase, membership, realtime, presence]
 
 | #   | 前置条件                    | 操作                          | 预期结果                                                            | 状态 |
 | --- | --------------------------- | ----------------------------- | ------------------------------------------------------------------- | ---- |
-| 1   | 成员只有 `read` 与 `manage` | 给别人授予 `edit`             | 拒绝：不能授予自己没有的权限                                        | ⬜   |
-| 2   | 团队只剩一个 `manage`       | 撤掉他的 `manage`，或他退出   | 都被拒绝                                                            | ⬜   |
-| 3   | 邀请目标是 x@a.com          | 用 y@a.com 或未验证的邮箱接受 | 拒绝且不消耗邀请；x@a.com 接受后成为成员，重复接受返回原结果        | ⬜   |
-| 4   | 邀请被重发                  | 用旧链接接受                  | 拒绝                                                                | ⬜   |
-| 5   | 成员被撤权                  | 观察该成员的频道与授权快照    | 撤权事件到达他的客户端；下一次 `rx.grants.refresh()` 不再含该作用域 | ⬜   |
-| 6   | 两个成员在同一团队频道      | 其中一个打开某条记录          | 另一个看到他在线与所看的记录；断线后在超时内消失                    | ⬜   |
-| 7   | 非成员                      | 订阅团队频道                  | 订阅被拒                                                            | ⬜   |
+| 1   | 成员只有 `read` 与 `manage` | 给别人授予 `edit`             | 拒绝：不能授予自己没有的权限                                        | ✅   |
+| 2   | 团队只剩一个 `manage`       | 撤掉他的 `manage`，或他退出   | 都被拒绝                                                            | ✅   |
+| 3   | 邀请目标是 x@a.com          | 用 y@a.com 或未验证的邮箱接受 | 拒绝且不消耗邀请；x@a.com 接受后成为成员，重复接受返回原结果        | ✅   |
+| 4   | 邀请被重发                  | 用旧链接接受                  | 拒绝                                                                | ✅   |
+| 5   | 成员被撤权                  | 观察该成员的频道与授权快照    | 撤权事件到达他的客户端；下一次 `rx.grants.refresh()` 不再含该作用域 | ✅   |
+| 6   | 两个成员在同一团队频道      | 其中一个打开某条记录          | 另一个看到他在线与所看的记录；断线后在超时内消失                    | ✅   |
+| 7   | 非成员                      | 订阅团队频道                  | 订阅被拒                                                            | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：随实现补齐。
+验收证据：
+
+- 包：新插件包 `packages/rx-plugin-team`（`@aiao/rx-plugin-team`，epic-017 决策 2：主入口是客户端，`./server` 子路径零依赖，参考 SQL 随包发布在 `sql/`）与三端绑定 `packages/rx-plugin-team-{angular,react,vue}`（`useTeamChannel`，字段同名同义），进 `requirements/package-graph.json`（插件 `AiaoRxPluginTeam` / `aiaoRxPluginTeam`）与 `requirements/api-baseline/`。参考 SQL：`sql/01-teams.sql`（团队）、`02-grants.sql`（成员表、`rx_caller_grants()` / `rx_caller_scopes()`）、`03-invitations.sql`（邀请），这两份由 `@aiao/supabase-sql`（US-915）的授权快照模板与邀请模板生成（`pnpm nx run rx-plugin-team:generate-sql`，单测核对生成物与参数一致）；`04-members.sql`（成员命令）、`05-realtime.sql`（团队私有频道）。单测 `src/__tests__/{channel,members,plugin}.spec.ts` 与三端的 `use-team-channel.spec.ts`；真栈验收 `src/__tests__/stack/team.stack.spec.ts`。复验：`pnpm nx run-many -t lint test build typecheck -p rx-plugin-team rx-plugin-team-angular rx-plugin-team-react rx-plugin-team-vue`、`pnpm nx run rx-plugin-team:test-stack`。
+- 验收环境：`test-stack` 起一个一次性 Supabase 栈（自己的 `SUPABASE_CI_ID`，不碰本 checkout 的共享测试栈；GoTrue、PostgREST、Realtime v2.102.3、`supabase/postgres`），不装平台参考 SQL，只装本包 `sql/01～05`（各装两遍，验幂等），跑完整栈 `down -v`。账号经 GoTrue 管理接口建，访问令牌按栈的 JWT 密钥签发；命令全部经 `TeamMembersClient`（PostgREST RPC），频道全部经 `TeamChannel`（Realtime 私有频道），不用 mock。
+- AC#1 ✅：只有 `read` 与 `manage` 的成员给别人授予 `edit` 报 `forbidden`；他也不能调整权限比自己多的成员（`forbidden`）；持有 `edit` 的管理员可以授予，成员的权限代次加一，带过期代次再改报 `conflict`。
+- AC#2 ✅：只剩一名 `manage` 的团队里，撤掉他的 `manage`、把他移出（权限给空）与他自己退出都报 `state`，成员行不变。
+- AC#3 ✅：邀请 x：y 接受报 `forbidden`；x 的邮箱改成未验证后接受报 `forbidden`、预览为空；恢复验证后预览仍是可加入（邀请没被消耗）；x 接受后成为成员（授权快照里出现 `team:<团队>` 的 read + edit），重复接受返回同一结果；用过的链接别人再用被拒；表里没有原始令牌。邀请的并发接受、撤回、拒绝、过期与邀请人失权另在 US-915 的模板验收里逐条覆盖。
+- AC#4 ✅：重发后版本号加一、令牌换新；旧链接接受报 `forbidden`，新链接可用；带过期版本号的重发报 `conflict`（经 PostgREST）。
+- AC#5 ✅：两层。频道一层：成员加入团队频道后被移出，撤权事件（只含修订号与他的标识）到达他的客户端，`TeamChannel` 标记 `revoked` 并回调，随后读 `rx_caller_grants()` 不再含 `team:<团队>`，同一事务里的 `changed` 通知也到达。AiaoRx 一层：一个真实的 AiaoRx（本地 PGlite、远端 Supabase 适配器只接身份与授权、实体按 `team:` 作用域判定写权限）装上 `aiaoRxPluginTeam`，经插件打开的频道收到点名自己的撤权事件，插件调 `rx.grants.refresh()`：降权（去掉 edit）之后快照里该作用域只剩 read、本机写被拒；再移出之后快照不再含该作用域。单测另覆盖插件只在点名本会话成员时重读、重读失败只记日志、断开连接时离开打开的频道。
+- AC#6 ✅：两个成员加入同一团队频道，一个上报正在看的记录，另一个的在线列表里出现他与这条记录；他离开频道后立即消失。网络中断（没有 FIN）：经本机转发连栈，切断时只丢客户端一侧、服务端一侧的连接留着不关，Realtime 在空闲超时后移除他的在线状态，本机实测约 60 秒（与 ADMIN-US-219 的约 59 秒同一量级），用例等待上限 150 秒。
+- AC#7 ✅：非成员加入团队频道，状态为 `denied`（`realtime.messages` 上的频道策略按授权快照判定）；已被移出的成员与邮箱未验证的成员同样被拒。广播只由服务端写入：登录用户调 `rx_team_broadcast()` 报 42501；service_role 发带业务内容的载荷报 `invalid`，合规的载荷可发。
+- 三框架：`useTeamChannel(channel)` 三端各三条同名用例（挂载当场是当前快照、在线成员 / 变更通知 / 撤权事件随状态流更新、卸载后退订）；Angular 返回 `Signal`、Vue 返回 `ComputedRef`、React 返回渲染快照，字段名一致。
+- 范围里没有落 AC 的一项：`apps/dev-rx-supabase/supabase/catalog-demo.sql` 的演示覆盖还没换成本包的参考实现，作用域键怎么统一待 owner 定（技术笔记「演示没有换」）；文档口径已统一。
 
 ## 技术笔记
 
 - 网络中断（没有 FIN）时，在线成员由 Realtime 空闲超时移除；Admin 本机实测约 59 秒（ADMIN-US-219），AC#6 的「超时」按这一量级定。
 - `rx:changes` 未分区主题对全部 authenticated 开放的收口不在本故事；若决定按分区收口，可以复用本故事的频道授权写法。
 - 成员表与授权函数、邀请的参考 SQL 用 [US-915](../future/US-915-supabase-sql-templates-package.md) 的授权快照模板与邀请模板生成（批次 23 里它排在本故事之前），不另写一份。
+
+- 包名与形态：按 epic-017 决策 2 建一个新插件包 `rx-plugin-team` 加三端绑定 `rx-plugin-team-{angular,react,vue}`（包名在 US-321 开工时定，本故事先用这个名字建成员与实时所需的部分）。主入口是客户端：`TeamMembersClient`（成员与邀请命令）、`TeamChannel`（框架无关的订阅接口，`state$` 由 BehaviorSubject 支撑）与插件；`./server` 零依赖，只有 `teamMigrationFiles` 与 `teamEventStatement`，前端产物不引入。US-321 / US-322 的领域引擎与命令入口以后放进 `./server`
+- 成员命令落在参考 SQL（定义者函数 + PostgREST RPC），不在 TypeScript 引擎：本故事交付的是「成员与邀请的参考 SQL」，规则与 Admin 引擎（`membership.ts`）的现行口径一致；US-322 的引擎需要与审核、合并同一把锁裁决成员变动时（本故事 Out of Scope 的锁顺序整合），再决定由引擎调这些函数还是在引擎里实现同一组规则
+- 参考 SQL 的命名：私有 schema `rx_team`（成员表、团队表、邀请表，客户端没有任何权限），public 下的 `rx_caller_grants()`、`rx_caller_scopes()`、`rx_team_*()`。作用域键 `team:<团队>`，频道名 `rx:team:<团队>`——去掉 `rx:` 前缀就是作用域键，频道策略直接按授权快照判定，三处同口径；`rx:` 前缀下与日志同步的 `rx:changes` 频道不冲突
+- 规则取 Admin 现行版本，两处按本故事改：「不能撤掉最后一个」按 `manage` 判（故事原文；Admin 按六项俱全的成员判）；邀请的权限是邀请人权限的任意子集（含 read），不限五个预设角色（平台没有角色预设）。授予不能超出授予者自己的权限、不能调整权限比自己多的成员、有效成员必须有 read、改权限带预期代次，与 Admin 相同
+- 撤权广播由成员表上的触发器发：任何路径（成员命令、接受邀请、部署方直接改表）改了成员行，团队修订号加一、同一个事务里发 `changed`（`kinds: ['members']`、成员标识）；原来可读的成员少了任何一项权限（含移出、退出）另发 `revoked`。服务端自己的业务事件经 `rx_team_broadcast()`（只授给 service_role），载荷只能有 `revision`、`kinds`、`ids`、`userIds`
+- 错误码：版本或代次过期（`conflict`）用 SQLSTATE `P0001`，不用 `40001`——后者是序列化失败，经 PostgREST 调用时约一分钟后才以别的错误返回，客户端拿不到 `conflict`（序列化失败按可重试处理）。同一处修正落在 `@aiao/supabase-sql` 的邀请模板（命令部分，Admin 不取这一部分，生成物不变）
+- 在线状态：会话标识是 Presence 的键，载荷只有成员标识与正在看的记录；每次（重新）订阅成功后重新上报，位置不变不重复上报。网络中断时由 Realtime 的空闲超时移除（本机约 60 秒），AC#6 的「超时」按这一量级
+- 演示没有换：`catalog-demo.sql` 的成员模型是演示专用的「自助加入任意租户」，作用域键是 `tenant:<租户>`、成员的用户标识是 uuid，商品的写策略、共享夹具 `CatalogItem`（`@aiao/rx-test`）的作用域、适配器的真栈用例（US-234 / US-029 / US-229）与 `dev-rx-supabase` 的成员面板都按它写。改用本包要么把演示的作用域键整体换成 `team:`（连带夹具、适配器用例与三端演示 e2e），要么让参考 SQL 的作用域前缀可配；两条路都牵动 CI 才能跑的演示 e2e，本次没有动，留给 owner 定。文档口径已统一：Supabase 适配器文档「配置成员权限」指向本包作为参考实现（定义者函数、成员表不授给客户端），演示注明不是生产写法
+
+## 实现文件
+
+- `packages/rx-plugin-team/` — 新插件包：客户端（`src/channel.ts`、`src/members.ts`、`src/plugin.ts`）、`./server`（`src/server.ts`）、参考 SQL（`sql/`，`02`、`03` 由 `scripts/generate-sql.mjs` 从模板生成）、一次性栈验收（`scripts/stack.mjs`、`src/__tests__/stack/`）
+- `packages/rx-plugin-team-angular/`、`packages/rx-plugin-team-react/`、`packages/rx-plugin-team-vue/` — 三端绑定 `useTeamChannel`
+- `packages/supabase-sql/templates/invitations.sql` — 版本过期改用 `P0001`
+- `website/docs/adapters/supabase.md`（及英文版）— 成员权限一节指向参考实现
 
 ## References
 

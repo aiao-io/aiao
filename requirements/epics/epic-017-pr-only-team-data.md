@@ -1,6 +1,6 @@
 ---
 id: epic-017-pr-only-team-data
-status: Backlog
+status: In Progress
 startDate: TBD
 targetDate: TBD
 owner: jimmy
@@ -34,7 +34,7 @@ owner: jimmy
 
 - [ ] 提交图远端交换：服务端存提交与引用，按预期头比较交换上传、分页下载，与 working-tree 的导出 / 导入对接（[US-321](../stories/collaboration/US-321-supabase-commit-exchange.md)）
 - [ ] 仅经 PR 写入：实体声明写入模式；数据 PR、绑定候选的检查与审核、三方字段合并、原子合并与审计（[US-322](../stories/collaboration/US-322-pr-only-write-mode.md)）
-- [ ] 团队成员、邀请与协作实时：六项权限的授予与撤回、邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员（[US-239](../stories/adapter/US-239-supabase-team-membership-realtime.md)）
+- [x] 团队成员、邀请与协作实时：六项权限的授予与撤回、邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员（[US-239](../stories/adapter/US-239-supabase-team-membership-realtime.md)）
 
 ## 故事
 

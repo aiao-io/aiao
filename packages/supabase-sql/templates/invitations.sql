@@ -113,7 +113,7 @@ GRANT EXECUTE ON FUNCTION {{preview_function}}({{partition_types}}, text, text) 
 
 -- 邀请命令（创建与重发、撤销、接受、拒绝）：都是定义者函数，同一分区的成员与邀请命令先锁分区行（FOR UPDATE）再读写，按同一把锁串行。
 -- 失败以异常报出：消息是固定的错误码（forbidden、invalid、exists、conflict、state、not_found、declined、voided、expired），
--- 细节在 DETAIL 里；异常回滚整个调用，邀请不被消耗。
+-- 细节在 DETAIL 里；异常回滚整个调用，邀请不被消耗。版本过期（conflict）不用 40001：那是序列化失败，连接池与 PostgREST 会自动重试。
 
 -- 创建或重发：只有邮箱已验证、有效的成员管理者能发；邀请的权限必须含 read，且不超出邀请人自己的权限；有效期不超过上限；
 -- 对方已是有效成员时拒绝（改权限走成员命令）。同一邀请标识再发一次即重发：带预期的版本号，换新令牌、版本加一，旧链接随之失效。
@@ -156,7 +156,7 @@ BEGIN
   WHERE {{match_i_params}} AND i.id = p_invitation_id
   FOR UPDATE;
   IF coalesce(v_previous.version, 0) <> coalesce(p_expected_version, 0) THEN
-    RAISE EXCEPTION 'conflict' USING ERRCODE = '40001', DETAIL = 'the invitation changed since it was read';
+    RAISE EXCEPTION 'conflict' USING ERRCODE = 'P0001', DETAIL = 'the invitation changed since it was read';
   END IF;
   IF v_previous.state = 'accepted' THEN
     RAISE EXCEPTION 'state' USING ERRCODE = '22023', DETAIL = 'an accepted invitation cannot be resent';
@@ -197,7 +197,7 @@ BEGIN
     RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0002', DETAIL = 'no such invitation';
   END IF;
   IF v_invitation.version <> p_expected_version THEN
-    RAISE EXCEPTION 'conflict' USING ERRCODE = '40001', DETAIL = 'the invitation changed since it was read';
+    RAISE EXCEPTION 'conflict' USING ERRCODE = 'P0001', DETAIL = 'the invitation changed since it was read';
   END IF;
   IF v_invitation.state = 'accepted' THEN
     RAISE EXCEPTION 'state' USING ERRCODE = '22023', DETAIL = 'remove the member instead of revoking an accepted invitation';

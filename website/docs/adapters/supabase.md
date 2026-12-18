@@ -277,6 +277,8 @@ $$;
 
 和 caller buckets 一样，`(SELECT …)::text[]` 让成员权限每条语句只求值一次，不按行重复查成员表。读策略不变：员工仍是成员，`rx_caller_buckets()` 照样给他租户区，本租户的数据照常同步。
 
+成员表、授权函数与成员命令的平台参考实现是 [`@aiao/rx-plugin-team`](https://github.com/aiao-io/aiao/blob/main/packages/rx-plugin-team/README.md)（US-239）：随包发布的 `sql/` 建团队成员表（六项权限）、按它派生的 `rx_caller_grants()` / `rx_caller_scopes()`（`SECURITY DEFINER`、只交出邮箱已验证的有效成员的作用域 `team:<团队>`，成员表不授给客户端），成员命令（授予不超出授予者自己的权限、团队里至少留一名 `manage`）、邀请（绑定已验证邮箱、一次性消费）与按团队授权的私有频道；成员表、授权函数与邀请由 [`@aiao/supabase-sql`](https://github.com/aiao-io/aiao/blob/main/packages/supabase-sql/README.md) 的模板生成，自己的成员表按同一份模板生成即可。下文演示（`catalog-demo.sql`）为了一键模拟成员变动允许自助加入任意租户，不是生产写法。
+
 几条要点：
 
 - **防自我提权**：客户端不能写权限列。演示那样允许自助加入的，成员表的 `INSERT` 只按列授予作用域列（`GRANT INSERT (tenant_id) ON … TO authenticated`），不授予 `UPDATE`：PostgreSQL 的 INSERT 列权限只检查语句里写到的列，自助加入只写作用域列，权限取缺省的 `read`。改权限只经 `SECURITY DEFINER` 的 RPC，函数里校验调用者在该作用域有 `manage`，并拒绝撤掉最后一个有 `manage` 的成员；参考实现是 `apps/dev-rx-supabase/supabase/catalog-demo.sql` 的 `demo_set_member_permissions`（先锁租户行，两个管理员同时互相降权也不会一个都不剩）。允许成员自己退出的，退出同样只经 `SECURITY DEFINER` 的 RPC、守同一个不变量（演示的 `demo_leave_tenant`），成员表不授 `DELETE`：唯一的管理员直接删掉自己的成员行，作用域就没人能再管成员了。

@@ -39,6 +39,7 @@ const scopes = [
   { value: 'rx-plugin-replay',          name: 'rx-plugin-replay:             rx-plugin-replay 变更' },
   { value: 'rx-plugin-search',          name: 'rx-plugin-search:             rx-plugin-search 变更' },
   { value: 'rx-plugin-storage',         name: 'rx-plugin-storage:            rx-plugin-storage 变更' },
+  { value: 'rx-plugin-team',            name: 'rx-plugin-team:               rx-plugin-team 变更' },
   { value: 'rx-plugin-workspace',       name: 'rx-plugin-workspace:          rx-plugin-workspace 变更' },
   { value: 'rx-taro',                   name: 'rx-taro:                      rx-taro 变更' },
 ];

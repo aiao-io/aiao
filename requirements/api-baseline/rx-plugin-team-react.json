@@ -1,0 +1,18 @@
+{
+  "entries": {
+    ".": [
+      {
+        "name": "TeamChannelResource",
+        "kind": "type"
+      },
+      {
+        "name": "TeamChannelSource",
+        "kind": "type"
+      },
+      {
+        "name": "useTeamChannel",
+        "kind": "value"
+      }
+    ]
+  }
+}

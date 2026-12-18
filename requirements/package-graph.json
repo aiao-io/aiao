@@ -444,6 +444,44 @@
       }
     },
     {
+      "name": "@aiao/rx-plugin-team",
+      "description": "团队成员、邀请与协作实时（Supabase）：参考 SQL（六项权限的授予与撤回、rx_caller_grants() 从成员表派生、邀请绑定已验证邮箱且只能消费一次）、按团队授权的私有频道（变更通知、撤权广播、在线成员）与框架无关的订阅接口。",
+      "role": "plugin",
+      "hosts": ["browser", "node"],
+      "slots": [],
+      "framework": null,
+      "plugin": {
+        "source": "src/plugin.ts",
+        "class": "AiaoRxPluginTeam",
+        "factory": "aiaoRxPluginTeam"
+      },
+      "notes": "./server 子路径零依赖（Node 与 Edge Function 都能导入），前端产物不引入；参考 SQL 随包发布在 sql/，其中成员表、授权快照与邀请由 @aiao/supabase-sql 的模板生成。"
+    },
+    {
+      "name": "@aiao/rx-plugin-team-angular",
+      "description": "@aiao/rx-plugin-team 的 Angular 绑定：useTeamChannel 把团队私有频道接成 signal。",
+      "role": "binding",
+      "hosts": ["browser"],
+      "slots": [],
+      "framework": "angular"
+    },
+    {
+      "name": "@aiao/rx-plugin-team-react",
+      "description": "@aiao/rx-plugin-team 的 React 绑定：useTeamChannel 把团队私有频道接到渲染快照。",
+      "role": "binding",
+      "hosts": ["browser"],
+      "slots": [],
+      "framework": "react"
+    },
+    {
+      "name": "@aiao/rx-plugin-team-vue",
+      "description": "@aiao/rx-plugin-team 的 Vue 绑定：useTeamChannel 把团队私有频道接成 ComputedRef。",
+      "role": "binding",
+      "hosts": ["browser"],
+      "slots": [],
+      "framework": "vue"
+    },
+    {
       "name": "@aiao/rx-plugin-tree",
       "description": "> Implements: [US-025 核心插件化拆分](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
       "role": "plugin",
