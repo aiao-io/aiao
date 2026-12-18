@@ -47,7 +47,13 @@ const capture = async (command, commandArgs) => (await promisify(execFile)(comma
 
 /** 本栈的 compose 项目名：取自 docker/supabase-ci-identity.sh（与起栈、删栈脚本同一份推导）。 */
 const projectName = () =>
-  capture('bash', ['-c', `source "${dockerDir}/supabase-ci-identity.sh" && printf %s "$SUPABASE_CI_PROJECT_NAME"`]);
+  // 路径作为位置参数传给 bash，不拼进命令字符串
+  capture('bash', [
+    '-c',
+    'source "$1" && printf %s "$SUPABASE_CI_PROJECT_NAME"',
+    'supabase-ci-identity',
+    path.join(dockerDir, 'supabase-ci-identity.sh')
+  ]);
 async function psql(sql) {
   const project = await projectName();
   const composeArgs = ['compose', '-p', project, '-f', path.join(dockerDir, 'docker-compose.ci.yml')];
