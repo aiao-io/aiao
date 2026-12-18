@@ -1,8 +1,65 @@
 /** 无表格渲染依赖的实体列表状态。 */
-import type { OrderBy } from '@aiao/rx';
+import type { HistoryScopeAPI, OrderBy } from '@aiao/rx';
+import type { ObservedValueOf, Subscription } from 'rxjs';
 import type { EntityCapabilities } from '../entity-capabilities.js';
 import { cloneStructured, structuralEqual } from '../structural-equal.js';
+import { subscribeWeakly } from '../weak-subscription.js';
+import {
+  canReorderEntityList,
+  type ListFixedQuery,
+  type ManualOrderListMetadata,
+  type RowMoveEvent
+} from './manual-order-list.js';
 import type { EntityInstance } from './types.js';
+
+/** 撤销 / 重做栈停下的原因，即 `HistoryScopeAPI.undoBarrier$` 的值；可交给 `describeHistoryBarrier` 生成说明。 */
+export type EntityListHistoryBarrier = ObservedValueOf<HistoryScopeAPI['undoBarrier$']>;
+
+/**
+ * 列表撤销 / 重做读取的历史来源。
+ * @remarks 装了 `@aiao/rx-plugin-history` 时，`rx.versionManager.history()` 返回的作用域即满足，与默认列表用的是同一个。
+ */
+export type EntityListHistorySource = Pick<
+  HistoryScopeAPI,
+  'undoCount$' | 'redoCount$' | 'undoBarrier$' | 'redoBarrier$' | 'undo' | 'redo'
+>;
+
+/** 撤销 / 重做状态。 */
+export interface EntityListHistoryState {
+  readonly undoCount: number;
+  readonly redoCount: number;
+  /** 有可撤销的变更，与默认列表的撤销按钮同一判据 */
+  readonly canUndo: boolean;
+  /** 有可重做的变更 */
+  readonly canRedo: boolean;
+  /** 撤销栈停在子分支分叉点时的原因；没有拦着时为 `null` */
+  readonly undoBarrier: EntityListHistoryBarrier;
+  /** 重做栈停下的原因，口径同 `undoBarrier` */
+  readonly redoBarrier: EntityListHistoryBarrier;
+}
+
+/** 手动排序实体的重排配置。 */
+export interface EntityListReorderOptions<T extends EntityInstance = EntityInstance> {
+  /** 实体元数据：手动排序声明、分组字段与主键类型 */
+  readonly metadata: ManualOrderListMetadata;
+  /**
+   * 钉住排序域的固定条件（如详情页关系视图按父实体过滤）；缺省时实体须为整表排序。
+   * 列表的 `query` 只放用户条件，固定条件由 `load` 自行合并，与默认列表的 `fixedQuery` 同一口径。
+   */
+  readonly fixedQuery?: ListFixedQuery;
+  /** 行能否编辑（如用 `deriveRowCapabilities` 按行判定）；缺省按 `capabilities.canEdit` */
+  readonly canEditRow?: (record: T) => boolean;
+  /** 落库重排，通常为 `repository.reorder(move.id, { prevId: move.prevId, nextId: move.nextId })` */
+  readonly commit: (move: RowMoveEvent) => Promise<unknown> | unknown;
+}
+
+/** 手动排序状态。 */
+export interface EntityListReorderState {
+  /** 当前能否重排：判据与默认列表的拖拽开关相同（`canReorderEntityList`） */
+  readonly canReorder: boolean;
+  /** 一次重排正在落库 */
+  readonly pending: boolean;
+}
 
 /** 当前查询、分页、选择、记录及能力约束的列表快照。 */
 export interface EntityListSnapshot<T extends EntityInstance = EntityInstance> {
@@ -19,6 +76,10 @@ export interface EntityListSnapshot<T extends EntityInstance = EntityInstance> {
   readonly loading: boolean;
   readonly error: unknown;
   readonly capabilities?: EntityCapabilities;
+  /** 撤销 / 重做状态；未提供 `history` 时为空。 */
+  readonly history?: EntityListHistoryState;
+  /** 手动排序状态；未提供 `reorder` 时为空。 */
+  readonly reorder?: EntityListReorderState;
 }
 
 /** 列表动作或数据源推进状态时发出的事件。 */
@@ -32,6 +93,8 @@ export type EntityListEvent<T extends EntityInstance = EntityInstance> =
   | { readonly type: 'created'; readonly record: T }
   | { readonly type: 'updated'; readonly record: T }
   | { readonly type: 'deleted'; readonly ids: readonly string[] }
+  | { readonly type: 'reordered'; readonly move: RowMoveEvent }
+  | { readonly type: 'historyChanged' }
   | { readonly type: 'statusChanged' };
 
 /** 查询数据源收到的请求上下文。 */
@@ -62,6 +125,10 @@ export interface EntityListControllerOptions<T extends EntityInstance = EntityIn
   readonly onCreate?: (data: Record<string, unknown>) => Promise<T> | T;
   readonly onUpdate?: (record: T, changes: Record<string, unknown>) => Promise<T | void> | T | void;
   readonly onDelete?: (record: T) => Promise<void> | void;
+  /** 撤销 / 重做的历史来源，通常为 `rx.versionManager.history()`；只在构造时读取。 */
+  readonly history?: EntityListHistorySource;
+  /** 手动排序实体的重排配置；只在构造时读取。 */
+  readonly reorder?: EntityListReorderOptions<T>;
 }
 
 /** 列表可随宿主更新的输入，经 `syncInput` 同步；`load` 与写入回调只在构造时读取。 */
@@ -94,6 +161,33 @@ const pageInputChanged = (next: EntityListInput, previous: EntityListInput): boo
   (next.page !== undefined || next.pageSize !== undefined) &&
   (next.page !== previous.page || next.pageSize !== previous.pageSize);
 
+/** 查询是否带用户条件：空值与规则为空的规则组都不算。 */
+const hasQueryRules = (query: unknown): boolean => {
+  if (query === undefined || query === null) return false;
+  const rules = (query as { readonly rules?: unknown }).rules;
+  return !Array.isArray(rules) || rules.length > 0;
+};
+
+/** 把一行移到邻居之间：有前邻居时排在它后面，否则排在后邻居前面。 */
+const moveRecord = <T extends EntityInstance>(records: readonly T[], move: RowMoveEvent): T[] => {
+  const moved = records.find(record => record.id === move.id);
+  if (!moved) return [...records];
+  const rest = records.filter(record => record.id !== move.id);
+  const index =
+    move.prevId === null ?
+      rest.findIndex(record => record.id === move.nextId)
+    : rest.findIndex(record => record.id === move.prevId) + 1;
+  rest.splice(Math.max(0, index), 0, moved);
+  return rest;
+};
+
+interface HistoryValues {
+  readonly undoCount: number;
+  readonly redoCount: number;
+  readonly undoBarrier: EntityListHistoryBarrier;
+  readonly redoBarrier: EntityListHistoryBarrier;
+}
+
 /** 列表筛选、分页、选择与数据状态的共享控制器。 */
 export class EntityListController<T extends EntityInstance = EntityInstance> {
   readonly #listeners = new Set<ListListener<T>>();
@@ -111,6 +205,11 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
   readonly #onCreate?: EntityListControllerOptions<T>['onCreate'];
   readonly #onUpdate?: EntityListControllerOptions<T>['onUpdate'];
   readonly #onDelete?: EntityListControllerOptions<T>['onDelete'];
+  readonly #historySource?: EntityListHistorySource;
+  #history: HistoryValues = { undoCount: 0, redoCount: 0, undoBarrier: null, redoBarrier: null };
+  #historySubscription: Subscription | undefined;
+  readonly #reorder?: EntityListReorderOptions<T>;
+  #reorderPending = false;
   #requestId = 0;
   #abortController: AbortController | undefined;
   #viewEpoch = 0;
@@ -137,8 +236,11 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     this.#onCreate = options.onCreate;
     this.#onUpdate = options.onUpdate;
     this.#onDelete = options.onDelete;
+    this.#historySource = options.history;
+    this.#reorder = options.reorder;
     this.#input = captureInput(options);
     this.#snapshot = this.#buildSnapshot();
+    if (options.history) this.#historySubscription = EntityListController.#watchHistory(this, options.history);
   }
 
   /** 订阅后续状态变化，返回取消订阅函数。 */
@@ -339,9 +441,14 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     };
     const operation = previous ? previous.catch(() => undefined).then(run) : run();
     const tracked = operation.finally(() => {
-      if (this.#updateQueues.get(id) === tracked) this.#updateQueues.delete(id);
+      if (this.#updateQueues.get(id) !== tracked) return;
+      this.#updateQueues.delete(id);
+      // 未完成的写入挡着重排：最后一笔写入落定（无论成败）后重新发布，可重排状态随之恢复
+      if (this.#reorder && this.#updateQueues.size === 0) this.#publish({ type: 'statusChanged' });
     });
+    const wasIdle = this.#updateQueues.size === 0;
     this.#updateQueues.set(id, tracked);
+    if (this.#reorder && wasIdle) this.#publish({ type: 'statusChanged' });
     return tracked as Promise<T>;
   }
 
@@ -406,6 +513,50 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     this.select([]);
   }
 
+  /** 撤销一步；没有可撤销的变更时不做任何事。有查询数据源时完成后重新加载当前页。 */
+  async undo(): Promise<void> {
+    await this.#travel('undo');
+  }
+  /** 重做一步；没有可重做的变更时不做任何事。有查询数据源时完成后重新加载当前页。 */
+  async redo(): Promise<void> {
+    await this.#travel('redo');
+  }
+
+  /**
+   * 把一行移到两个邻居之间（手动排序），形状同 `Repository.reorder(id, { prevId, nextId })`。
+   * @remarks 只在 `snapshot.reorder.canReorder` 为真时落库，否则拒绝且零写入。成功后有查询数据源时重新加载，
+   * 以数据库的顺序为准；没有时按邻居就地移动。落库失败只以 rejected Promise 报告，记录保持原顺序。
+   */
+  async reorder(move: RowMoveEvent): Promise<void> {
+    this.#assertActive();
+    const options = this.#reorder;
+    if (!options) throw new Error('EntityListController has no reorder action');
+    if (!this.#canReorder(options)) throw new Error('Entity reorder is not allowed');
+    const known = new Set(this.#records.map(record => record.id));
+    const unknown = [move.id, move.prevId, move.nextId].find(id => id !== null && !known.has(id));
+    if (unknown !== undefined) throw new Error(`Unknown entity: ${unknown}`);
+    const epoch = this.#viewEpoch;
+    this.#beginMutation();
+    this.#reorderPending = true;
+    this.#publish({ type: 'statusChanged' });
+    try {
+      await options.commit(move);
+    } catch (error) {
+      this.#reorderPending = false;
+      this.#publish({ type: 'statusChanged' });
+      throw error;
+    }
+    this.#reorderPending = false;
+    if (this.#disposed) return;
+    if (epoch !== this.#viewEpoch) {
+      this.#publish({ type: 'statusChanged' });
+      return;
+    }
+    if (!this.#load) this.#records = moveRecord(this.#records, move);
+    this.#publish({ type: 'reordered', move });
+    if (this.#load) await this.refresh();
+  }
+
   /** 中止查询并移除订阅，销毁后的迟到结果不会回写。 */
   dispose(): void {
     this.#disposed = true;
@@ -413,6 +564,8 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     this.#viewEpoch++;
     this.#abortController?.abort();
     this.#abortController = undefined;
+    this.#historySubscription?.unsubscribe();
+    this.#historySubscription = undefined;
     this.#listeners.clear();
   }
 
@@ -428,8 +581,54 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
       selectedIds: [...this.#selectedIds],
       loading: this.#loading,
       error: this.#error,
-      capabilities: this.#capabilities
+      capabilities: this.#capabilities,
+      history: this.#historySource ? this.#historyState() : undefined,
+      reorder:
+        this.#reorder ? { canReorder: this.#canReorder(this.#reorder), pending: this.#reorderPending } : undefined
     };
+  }
+
+  #historyState(): EntityListHistoryState {
+    const { undoCount, redoCount, undoBarrier, redoBarrier } = this.#history;
+    return { undoCount, redoCount, canUndo: undoCount > 0, canRedo: redoCount > 0, undoBarrier, redoBarrier };
+  }
+
+  #applyHistory(patch: Partial<HistoryValues>): void {
+    const next = { ...this.#history, ...patch };
+    if (structuralEqual(next, this.#history)) return;
+    this.#history = next;
+    this.#publish({ type: 'historyChanged' });
+  }
+
+  async #travel(operation: 'undo' | 'redo'): Promise<void> {
+    this.#assertActive();
+    const source = this.#historySource;
+    if (!source) throw new Error('EntityListController has no history source');
+    const available = operation === 'undo' ? this.#history.undoCount : this.#history.redoCount;
+    if (available === 0) return;
+    const epoch = this.#viewEpoch;
+    this.#beginMutation();
+    await (operation === 'undo' ? source.undo() : source.redo());
+    if (this.#disposed || epoch !== this.#viewEpoch || !this.#load) return;
+    await this.refresh();
+  }
+
+  /** 列表状态映射到默认列表的拖拽判据：看到的行必须恰好是一条完整排序域。 */
+  #canReorder(options: EntityListReorderOptions<T>): boolean {
+    const canEditRow = options.canEditRow ?? ((): boolean => this.#capabilities?.canEdit !== false);
+    return canReorderEntityList({
+      metadata: options.metadata,
+      sortOrder: this.#sorts[0]?.sort ?? 'normal',
+      hasUserFilter: hasQueryRules(this.#query),
+      selectMode: false,
+      fixedQuery: options.fixedQuery,
+      fullyLoaded:
+        this.#page === 0 && !this.#loading && this.#total !== undefined && this.#records.length === this.#total,
+      hasReadonlyRows: this.#records.some(record => !canEditRow(record)),
+      hasDrafts: false,
+      hasPendingEdits: this.#updateQueues.size > 0,
+      reorderPending: this.#reorderPending
+    });
   }
   #publish(event: EntityListEvent<T>): void {
     if (this.#disposed) return;
@@ -473,6 +672,27 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
       this.#total = undefined;
       this.#selectedIds = [];
     }
+  }
+
+  /**
+   * 订阅历史来源的计数与停止原因。
+   * @remarks 历史来源与应用同寿命，只能弱引用控制器（见 `subscribeWeakly`）：这里不创建任何闭包，
+   * 回调由 {@link EntityListController.#historyPatcher} 在不含 `owner` 的作用域里生成，只经参数拿到仍存活的控制器。
+   */
+  static #watchHistory<R extends EntityInstance>(
+    owner: EntityListController<R>,
+    source: EntityListHistorySource
+  ): Subscription {
+    const subscription = subscribeWeakly(source.undoCount$, owner, EntityListController.#historyPatcher('undoCount'));
+    subscription.add(subscribeWeakly(source.redoCount$, owner, EntityListController.#historyPatcher('redoCount')));
+    subscription.add(subscribeWeakly(source.undoBarrier$, owner, EntityListController.#historyPatcher('undoBarrier')));
+    subscription.add(subscribeWeakly(source.redoBarrier$, owner, EntityListController.#historyPatcher('redoBarrier')));
+    return subscription;
+  }
+
+  static #historyPatcher<K extends keyof HistoryValues>(key: K) {
+    return <R extends EntityInstance>(alive: EntityListController<R>, value: HistoryValues[K]): void =>
+      alive.#applyHistory({ [key]: value });
   }
 }
 

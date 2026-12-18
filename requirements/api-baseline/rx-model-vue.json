@@ -10,6 +10,10 @@
         "kind": "value"
       },
       {
+        "name": "AiaoRxQueryOutput",
+        "kind": "type"
+      },
+      {
         "name": "applyClipboard",
         "kind": "value"
       },
@@ -486,6 +490,18 @@
         "kind": "type"
       },
       {
+        "name": "EntityListHistoryBarrier",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListHistorySource",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListHistoryState",
+        "kind": "type"
+      },
+      {
         "name": "EntityListInput",
         "kind": "type"
       },
@@ -495,6 +511,14 @@
       },
       {
         "name": "EntityListLoadResult",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListReorderOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListReorderState",
         "kind": "type"
       },
       {
@@ -1227,10 +1251,6 @@
       },
       {
         "name": "RuleGroup",
-        "kind": "type"
-      },
-      {
-        "name": "AiaoRxQueryOutput",
         "kind": "type"
       },
       {

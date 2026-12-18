@@ -71,12 +71,9 @@ export class QueryBuilderController<T = Record<string, unknown>> {
     this.#subscriptions.push(
       this.#service.state$.subscribe(state => this.#publish({ type: 'stateChanged', state })),
       this.#service.validation$.subscribe(validation => this.#publish({ type: 'validationChanged', validation })),
-      // 语言或目录变化后，已显示的校验文案按新语言重发；规则与字段不变，查询输出不受影响。回调只用参数、不捕获 this
-      onModelI18nChange(i18n, this, builder => {
-        if (builder.#snapshot.validation.errors?.length) {
-          builder.#publish({ type: 'validationChanged', validation: builder.#service.validate() });
-        }
-      })
+      // 运行时的 changes$ 与应用同寿命，只能弱引用控制器。回调不能写在这里：上面两个箭头函数引用了 this，
+      // 同一作用域里再建的闭包会经共享的上下文连带持有 this，宿主不调用 dispose() 时控制器就永远回收不了
+      onModelI18nChange(i18n, this, QueryBuilderController.#refreshLanguage)
     );
   }
 
@@ -183,6 +180,13 @@ export class QueryBuilderController<T = Record<string, unknown>> {
 
   #assertActive(): void {
     if (this.#disposed) throw new Error('QueryBuilderController has been disposed');
+  }
+
+  /** 语言或目录变化后，已显示的校验文案按新语言重发；规则与字段不变，查询输出不受影响。 */
+  static #refreshLanguage<R>(builder: QueryBuilderController<R>): void {
+    if (builder.#snapshot.validation.errors?.length) {
+      builder.#publish({ type: 'validationChanged', validation: builder.#service.validate() });
+    }
   }
 }
 

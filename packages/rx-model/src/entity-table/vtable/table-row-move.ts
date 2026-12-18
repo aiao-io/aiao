@@ -6,23 +6,8 @@
  * {@link setRowDragEnabled} 记下的开关在 `patchDragIconForReadonlyRows` 打的补丁里收掉手柄。
  */
 import type * as VTable from '@visactor/vtable';
+import type { RowMoveEvent } from '../../entity-list/manual-order-list.js';
 import type { EntityTableRecord } from '../interfaces.js';
-
-/**
- * 单行拖放的结果：被拖行与它落点前后的邻居
- *
- * @remarks
- * 形状对齐 `Repository.reorder(id, { prevId, nextId })`；落到首部时 `prevId` 为 `null`，
- * 落到尾部时 `nextId` 为 `null`。只描述表格里看到的位置，是否允许落库由调用方决定。
- */
-export interface RowMoveEvent {
-  /** 被拖动行的主键 */
-  readonly id: string;
-  /** 落点之前那一行的主键；落到首部为 `null` */
-  readonly prevId: string | null;
-  /** 落点之后那一行的主键；落到尾部为 `null` */
-  readonly nextId: string | null;
-}
 
 /**
  * VTable `change_header_position` 事件参数中本模块用到的部分

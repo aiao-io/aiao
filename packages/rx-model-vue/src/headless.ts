@@ -22,7 +22,7 @@ import {
   type QueryTableControllerOptions,
   type QueryTableSnapshot
 } from '@aiao/rx-model/headless';
-import { onBeforeUnmount, shallowRef, watch, type ShallowRef } from 'vue';
+import { onBeforeUnmount, shallowRef, toRaw, watch, type ShallowRef } from 'vue';
 export { useEntityForm, useEntityFormHeadless, type UseEntityFormResult } from './entity-form/headless';
 
 type Subscribable<TSnapshot> = { snapshot: TSnapshot; subscribe(listener: () => void): () => void; dispose(): void };
@@ -92,12 +92,23 @@ function watchListInput<T extends EntityInstance>(
   );
 }
 
+/**
+ * 列表控制器只在创建时读取的对象选项按原对象传入。
+ * @remarks 选项放进 `reactive()` 时，读出来的历史来源与重排配置是深层代理：实体元数据里冻结的 Map 经代理读取违反
+ * Proxy 不变式而抛错，历史插件的流也不该被逐层追踪。它们不随宿主更新，用不到响应性。
+ */
+function constructorOptions<T extends EntityInstance>(
+  options: EntityListControllerOptions<T>
+): EntityListControllerOptions<T> {
+  return { ...options, history: toRaw(options.history), reorder: toRaw(options.reorder) };
+}
+
 /** Vue 实体列表绑定；查询、排序、分页、记录与能力输入只同步真正变化的项。 */
 export function useEntityList<T extends EntityInstance = EntityInstance>(
   options: EntityListControllerOptions<T> = {}
 ): UseEntityListResult<T> {
   const result = useController<EntityListController<T>, EntityListSnapshot<T>>(() =>
-    createEntityListController(options)
+    createEntityListController(constructorOptions(options))
   );
   watchListInput(result.controller, options);
   return result;
@@ -186,7 +197,7 @@ export function useQueryTable<T extends EntityInstance = EntityInstance>(
   options: QueryTableControllerOptions<T> = {}
 ): UseQueryTableResult<T> {
   const result = useController<QueryTableController<T>, QueryTableSnapshot<T>>(() =>
-    createQueryTableController(options)
+    createQueryTableController(constructorOptions(options))
   );
   watchListInput(result.controller, options);
   return result;

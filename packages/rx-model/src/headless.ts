@@ -27,6 +27,8 @@ export * from './entity-form/form-validation.js';
 export * from './entity-form/headless.js';
 export * from './entity-form/interfaces.js';
 export * from './entity-list/headless.js';
+export * from './entity-list/history-barrier.js';
+export * from './entity-list/manual-order-list.js';
 export * from './entity-list/types.js';
 export * from './entity-table/headless.js';
 export { modelText, type ModelI18n } from './i18n.js';

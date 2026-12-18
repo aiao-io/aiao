@@ -43,7 +43,7 @@ function Form({ fields, data }: Props): React.JSX.Element {
 }
 ```
 
-各 `use*` hook 返回 `{ controller, snapshot }`，订阅随 effect 建立与清理，外部快照缓存保持 React 所需的稳定引用。控制器保存在组件 state 中，hook 不调用 `dispose()`：StrictMode 回放、`<Activity>` 隐藏与 Fast Refresh 都会清理并重建 effects、保留 state，与真正卸载无从区分。重显后同一控制器的草稿与动作照常可用；卸载后控制器随组件回收，进行中的列表查询不会被中止，迟到结果只写入已脱离的控制器。表单与详情的字段、模式、关系候选更新保留本地草稿；内容实际变化的 `data` / `entity` 才重置输入。
+各 `use*` hook 返回 `{ controller, snapshot }`，订阅随 effect 建立与清理，外部快照缓存保持 React 所需的稳定引用。控制器保存在组件 state 中，hook 不调用 `dispose()`：StrictMode 回放、`<Activity>` 隐藏与 Fast Refresh 都会清理并重建 effects、保留 state，与真正卸载无从区分。重显后同一控制器的草稿与动作照常可用；卸载后控制器随组件回收，进行中的列表查询不会被中止，迟到结果只写入已脱离的控制器。控制器对翻译运行时与历史来源的订阅只弱引用控制器，不会因为这些与应用同寿命的流而回收不了。表单与详情的字段、模式、关系候选更新保留本地草稿；内容实际变化的 `data` / `entity` 才重置输入。
 
 ## Angular
 
@@ -80,7 +80,33 @@ Vue 的同名 `use*` composable 返回 `{ controller, snapshot }`，`snapshot` �
 
 三框架绑定把 `query`、`sorts`、`page`、`pageSize`、`records` 和 `capabilities` 视为可随宿主更新的输入，经 `syncInput()` 只转发相对上一次输入真正变化的项，并按查询、排序、分页、记录、能力的次序应用：同批传入的新页记录不会被随后的翻页清掉，重传等值输入也不会中止进行中的查询。控制器保存查询、排序与能力的副本，宿主原地修改这些对象后再同步同样能识别变化。`load` 与写入回调只在创建时读取。
 
-`create`、`update`、`remove` 使用消费方提供的写入回调，沿用传入的 `capabilities`。同一实体的更新按调用顺序执行；有数据源时写入成功后重新查询。没有数据源时，`create` 在无查询、无排序的首页与默认列表的最新在前一致：新记录排在最前并保持每页条数，被挤出本页的最旧一条连同选择一起移出；有查询、排序或不在首页时清空当前页，等宿主补数据。写入开始会中止进行中的查询，公开 `loading` 随即回到 false；写入失败只以 rejected Promise 报告，不写入 `snapshot.error`，也不自动重新查询，需要时由消费方调用 `setError()` 或 `refresh()`。批量 `remove` 可能部分成功：成功项先从当前记录和选择中移除，失败原因以 `AggregateError.errors` 抛出，消费方应按实际结果提示并决定是否刷新。当前 headless 控制器尚未接入默认列表的撤销/重做和手动排序动作。
+`create`、`update`、`remove` 使用消费方提供的写入回调，沿用传入的 `capabilities`。同一实体的更新按调用顺序执行；有数据源时写入成功后重新查询。没有数据源时，`create` 在无查询、无排序的首页与默认列表的最新在前一致：新记录排在最前并保持每页条数，被挤出本页的最旧一条连同选择一起移出；有查询、排序或不在首页时清空当前页，等宿主补数据。写入开始会中止进行中的查询，公开 `loading` 随即回到 false；写入失败只以 rejected Promise 报告，不写入 `snapshot.error`，也不自动重新查询，需要时由消费方调用 `setError()` 或 `refresh()`。批量 `remove` 可能部分成功：成功项先从当前记录和选择中移除，失败原因以 `AggregateError.errors` 抛出，消费方应按实际结果提示并决定是否刷新。
+
+### 撤销 / 重做与手动排序
+
+列表与 QueryTable 可以接入默认列表用的同一套历史与手动排序，可用性判据与默认列表一致：
+
+```ts
+import { createEntityListController, defaultListOrderBy, describeHistoryBarrier } from '@aiao/rx-model/headless';
+
+const metadata = getEntityMetadata(Task);
+const list = createEntityListController({
+  load, // 未按列排序时以 defaultListOrderBy(metadata) 作 orderBy，并返回 total
+  history: rx.versionManager.history(),
+  reorder: {
+    metadata,
+    fixedQuery: { combinator: 'and', rules: [{ field: 'completed', operator: '=', value: false }] },
+    commit: ({ id, prevId, nextId }) => repository.reorder(id, { prevId, nextId })
+  }
+});
+const undoHint =
+  list.snapshot.history?.canUndo ? null : describeHistoryBarrier('undo', list.snapshot.history?.undoBarrier ?? null);
+```
+
+- `history` 接 `@aiao/rx-plugin-history` 的作用域（与默认列表同一个）。`snapshot.history` 给出 `undoCount` / `redoCount`、`canUndo` / `canRedo` 与停止原因 `undoBarrier` / `redoBarrier`，后者交给 `describeHistoryBarrier()` 得到按钮停用时的说明；变化时发出 `historyChanged`。`undo()` / `redo()` 在没有可撤销 / 可重做的变更时什么也不做；执行前先中止进行中的查询，完成后有 `load` 时重新加载当前页。
+- `reorder` 只对声明了 `manualOrder` 的实体有意义。`snapshot.reorder.canReorder` 与默认列表的拖拽开关同一判据（`canReorderEntityList`）：字符串主键、未按列排序、`query` 没有条件、固定条件钉住一条完整排序域（分组排序须对全部分组字段各一条等值条件）、首页即全部（总数已知且记录数等于总数）、不在加载中、没有只读行（`canEditRow` 缺省按 `capabilities.canEdit`，按行权限可传 `deriveRowCapabilities` 的结论）、没有未完成的更新、上一次重排已落定。`query` 只放用户条件，固定条件写在 `reorder.fixedQuery`，由 `load` 自行合并。
+- `reorder({ id, prevId, nextId })` 在不能重排时拒绝且零写入，被移动的行或邻居不在当前列表时同样拒绝；成功后有 `load` 时重新加载，以数据库的顺序为准，没有时按邻居就地移动并发出 `reordered`。落库失败只以 rejected Promise 报告，记录保持原顺序，`snapshot.reorder.pending` 回到 false。
+- 两项都只在创建时读取；`dispose()` 退订历史来源。
 
 详情 `save(onSave)` 只把合法草稿交给持久化回调；创建实例和关系装配由消费方完成。重复保存会拒绝；保存期间切换输入、继续编辑、取消或关闭后，迟到的成功不会覆盖新草稿或重新关闭新会话，迟到的失败只拒绝原 Promise，不写入新会话的 `snapshot.error`。当前会话的保存失败通过 rejected Promise 和 `snapshot.error` 暴露。`cancel()` 重置草稿，`close()` 关闭状态；自己的弹窗应连接这两个动作及结果处理。对话框的 `setData` 按内容比较，与最近一次数据结构相同时不发布 `dataChanged`：宿主每次渲染重建同样内容的 `data`（如 React 里的内联对象）不会引发重渲染循环，数据里的函数按引用比较，需保持引用稳定。
 
@@ -166,15 +192,15 @@ useEffect(() => {
 
 - **Angular**：signal 输入在组件实例化后才可读取，而 `injectEntity*` 在注入上下文里立即读取选项。选项依赖输入时，先用占位选项创建，再由 effect 写入真实选项（默认表单组件也是这样做的）。
 - **三个框架通用**：详情的 `tabs` 与 `activeTab` 只在创建时读取，绑定不会同步后续变化；Tab 随模式变化时，保持 `tabs` 不变，在自己的模板里隐藏不需要的 Tab。
-- **Vue**：`useEntity*` 返回的 `controller` 不能放进 `reactive` / `ref`，ES 私有字段会报 `Cannot read private member`，直接使用返回值即可。
+- **Vue**：`useEntity*` 返回的 `controller` 不能放进 `reactive` / `ref`，ES 私有字段会报 `Cannot read private member`，直接使用返回值即可。列表与 QueryTable 的 `history`、`reorder` 只在创建时读取，绑定按原对象使用：选项放进 `reactive()` 时它们也不会被深层代理（实体元数据里冻结的 Map 经代理读取会抛错）。
 - **自有弹窗的焦点**：`<dialog>.showModal()` 提供焦点约束，但弹窗随组件卸载后浏览器不会把焦点还给打开它的元素；打开前记下 `document.activeElement`，关闭时自己 `focus()`。
 
 ## 依赖和交互责任
 
-四个公开包的 `/headless` 是独立构建入口，VTable 为可选 peer。默认 `EntityTable` / `QueryTable` 渲染或 VTable 列工具仍需安装表格 peer。`pnpm verify:headless-consumer` 检查构建产物入口及拒绝 VTable 的运行时导入，四个模型包或该脚本有改动时 CI 的 extras job 同样执行；它复用工作区第三方依赖，不能替代尚待完成的仓外 tarball 安装与三框架完整 UI 示例。
+四个公开包的 `/headless` 是独立构建入口，VTable 为可选 peer。默认 `EntityTable` / `QueryTable` 渲染或 VTable 列工具仍需安装表格 peer。`pnpm verify:headless-consumer` 检查构建产物入口及拒绝 VTable 的运行时导入，四个模型包或该脚本有改动时 CI 的 extras job 同样执行；它复用工作区第三方依赖。仓外安装由发布消费门禁的 `model-headless` 组合验证（`pnpm nx run @aiao/source:release-consumers -- --combo=model-headless`）：真实 tgz 在工作区外分别用 npm 与 pnpm 安装、不装 VTable，四个 headless 入口类型检查、打包并在 Node 里运行。三框架完整 UI 示例仍待完成。
 
 消费方须连接原生标签或 `aria-label`、输入与错误的 `aria-describedby`、只读/禁用状态、提交/取消键盘行为，以及自定义弹窗的初始焦点、焦点约束和关闭后焦点恢复。默认组件的样式接线见[样式接入](styling.md)。
 
 ## 渐进迁移
 
-先选择一个表单使用自定义控件，将事件处理连接到共享控制器；确认标签、错误关联、键盘和焦点行为后再扩展到查询、列表和详情。同页可并存默认组件与 headless 消费方。默认展示复用、列表历史/手动排序和独立消费闭环仍按 US-403 验收，不应据现有 API 提前宣称全部完成。
+先选择一个表单使用自定义控件，将事件处理连接到共享控制器；确认标签、错误关联、键盘和焦点行为后再扩展到查询、列表和详情。同页可并存默认组件与 headless 消费方。默认展示复用和独立消费闭环仍按 US-403 验收，不应据现有 API 提前宣称全部完成。
