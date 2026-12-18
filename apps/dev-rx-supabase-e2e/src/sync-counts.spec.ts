@@ -67,6 +67,15 @@ if (runsAlone) {
       await push(page);
     }
 
+    /** 删掉别人批量推上去的那些 Todo 再推；用例中途失败时可能一条都还没建出来，跳过 */
+    async function removeTodosIfPushed(page: Page, titles: readonly string[]): Promise<void> {
+      for (const text of titles) {
+        const row = page.getByTestId('todo-item').filter({ hasText: text.trim() });
+        if ((await row.count()) > 0) await row.getByRole('button', { name: '删除' }).click();
+      }
+      if (titles.length > 0) await push(page);
+    }
+
     /** 删掉别人推上去的那条 Todo 再推；用例中途失败时它可能还没建出来，跳过 */
     async function removeTodoIfPushed(page: Page, title: string): Promise<void> {
       const row = page.getByTestId('todo-item').filter({ hasText: title });
@@ -210,11 +219,7 @@ if (runsAlone) {
         await pull(page);
         await expect(pullableCount(page)).toHaveCount(0);
       } finally {
-        for (const text of added) {
-          const row = other.getByTestId('todo-item').filter({ hasText: text.trim() });
-          if ((await row.count()) > 0) await row.getByRole('button', { name: '删除' }).click();
-        }
-        if (added.length > 0) await push(other);
+        await removeTodosIfPushed(other, added);
         await otherContext.close();
       }
     });

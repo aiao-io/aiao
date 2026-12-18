@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  SupabaseJwtError,
-  createSupabaseJwtVerifier,
-  supabaseJwtRulesFromEnv,
-  unverifiedClaims,
-  type SupabaseJwtRules
-} from './index.js';
-import {
   countingFetch,
   ecKeys,
   encode,
@@ -18,6 +11,13 @@ import {
   token,
   type Signer
 } from './__tests__/jws.js';
+import {
+  SupabaseJwtError,
+  createSupabaseJwtVerifier,
+  supabaseJwtRulesFromEnv,
+  unverifiedClaims,
+  type SupabaseJwtRules
+} from './index.js';
 
 /**
  * 同一组用例在 Node（vitest）与打包后的 Deno（Supabase Edge Runtime）、Workers（workerd）里各跑一遍（`test-runtimes` 目标），
