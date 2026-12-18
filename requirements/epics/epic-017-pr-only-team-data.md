@@ -1,8 +1,8 @@
 ---
 id: epic-017-pr-only-team-data
-status: In Progress
-startDate: TBD
-targetDate: TBD
+status: Done
+startDate: 2026-12-18
+targetDate: 2026-12-18
 owner: jimmy
 ---
 
@@ -33,7 +33,7 @@ owner: jimmy
 ## 目标
 
 - [x] 提交图远端交换：服务端存提交与引用，按预期头比较交换上传、分页下载，与 working-tree 的导出 / 导入对接（[US-321](../stories/collaboration/US-321-supabase-commit-exchange.md)）
-- [ ] 仅经 PR 写入：实体声明写入模式；数据 PR、绑定候选的检查与审核、三方字段合并、原子合并与审计（[US-322](../stories/collaboration/US-322-pr-only-write-mode.md)）
+- [x] 仅经 PR 写入：实体声明写入模式；数据 PR、绑定候选的检查与审核、三方字段合并、原子合并与审计（[US-322](../stories/collaboration/US-322-pr-only-write-mode.md)）
 - [x] 团队成员、邀请与协作实时：六项权限的授予与撤回、邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员（[US-239](../stories/adapter/US-239-supabase-team-membership-realtime.md)）
 
 ## 故事
@@ -55,6 +55,8 @@ owner: jimmy
 立项时具名使用方只有 Admin，它已有可用的产品实现，三条故事按 [CONVENTIONS「价值待证」](../CONVENTIONS.md#价值待证)留在立项池。
 
 2026-12-18 owner 决定把 Admin 协作包的服务端迁到平台（US-321、US-322 解锁条件的第二条），三条一并解锁，同日冻结下一节的三项决策。排期见 [roadmap 批次 23](../roadmap.md#批次-23supabase-适配器与-admin-协作包) 主线第 4 步：US-239 → US-321 → US-322；平台交付之后由 Admin 另立故事迁移（主线第 5 步）。
+
+三条故事都已交付（US-239、US-321、US-322），本 Epic 关闭。Admin 改用平台包是 roadmap 批次 23 主线第 5 步，在 Admin 需求里另立故事；迁移面按 Admin 协作契约当时的生效版本评审（见上文「迁移成本随 Admin 下一版规则增长」）。
 
 ## 已冻结的决策
 
