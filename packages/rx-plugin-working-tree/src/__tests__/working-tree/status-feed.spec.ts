@@ -53,6 +53,14 @@ describe('watchWorkingTreeStatus（US-330）', () => {
     expect(phases.at(-1)).toEqual({ phase: 'error', error: failure });
   });
 
+  it('流以不是 Error 的值结束：包成 Error，消息是它的字符串形态', () => {
+    const { status$, phases } = createFixture();
+
+    status$.error('读失败');
+
+    expect(phases.at(-1)).toEqual({ phase: 'error', error: new Error('读失败') });
+  });
+
   it('退订之后不再落状态', () => {
     const { status$, phases, stop } = createFixture();
 
