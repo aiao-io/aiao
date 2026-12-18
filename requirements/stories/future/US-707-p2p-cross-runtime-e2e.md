@@ -89,7 +89,7 @@ demo 的构建产物经 wrangler 起 Worker（静态资源、信令 Durable Obje
 - **AC#3**：同文件「AC#3」。持有方上传服务器副本后关闭，下载走 R2 回退。
 - **AC#5**：现有用例都在仓库门禁里，不依赖人工环境：`e2e-remote` 由 CI 编入 e2e 矩阵（`ci / e2e (remote: p2p, supabase)`，拉起 supabase action），`dev-rx-p2p-e2e:e2e` 的桌面 Node 双进程与浏览器 WebRTC 夹具在 `ci / e2e (light: …)` 里；本仓库 main 的首轮 CI（run 50112672179）这两个作业都通过。Electron / Tauri 两实例的用例（AC#4、#7）还没有写，写好后须进同一矩阵，在此之前保持 ⚠️。
 - **AC#6 浏览器部分**：已建立的会话在信令断开后继续传（AC#2 用例）；没连过的设备在信令不可达时显示「信令不可达」，下载按钮为「持有者离线」（「AC#6」用例）。桌面半边归阶段 B。
-- **AC#8 浏览器半边**：不在 demo 上跑，在浏览器 WebRTC 夹具里（[browser-webrtc.spec.ts](../../../apps/dev-rx-p2p-e2e/src/browser-webrtc.spec.ts)，`pnpm nx e2e dev-rx-p2p-e2e -- --project=browser-webrtc`，随 `dev-rx-p2p-e2e:e2e` 进 CI）：大文件是 US-705 AC#8 那组 256 MiB 用例，块存储由夹具扮演宿主（IndexedDB）；多源是 US-705 AC#4 的用例，说明见 [US-705 验收证据](US-705-p2p-byte-transfer.md#验收证据)。缓冲上限与取消、写失败的清理按块数与块存储状态判定；内存与吞吐只写进报告，归档在 [US-705 验收记录](US-705-evidence.md)；多源判的是各来源分到的块数与结果一致，耗时只记进注解，没有「比单源更快」的墙钟断言。Electron 与 Tauri 的 1 GiB 归阶段 B。
+- **AC#8 浏览器半边**：不在 demo 上跑，在浏览器 WebRTC 夹具里（[browser-webrtc.spec.ts](../../../apps/dev-rx-p2p-e2e/src/browser-webrtc.spec.ts)，`pnpm nx e2e dev-rx-p2p-e2e -- --project=browser-webrtc`，随 `dev-rx-p2p-e2e:e2e` 进 CI）：大文件是 US-705 AC#8 那组 256 MiB 用例，块存储由夹具扮演宿主（IndexedDB）；多源是 US-705 AC#4 的用例，说明见 [US-705 验收证据](US-705-p2p-byte-transfer.md#验收证据)。缓冲上限与取消、写失败的清理按块数与块存储状态判定；内存与吞吐只写进报告，归档在 [US-705 验收记录](US-705-evidence.md)；多源判的是各来源分到的块数与结果一致，耗时只记进注解，没有「比单源更快」的墙钟断言。桌面那半边的协议与通道已在两个 Node 进程之间验过（US-705 AC#8 桌面半边，经 TLS TCP），本故事要的是 Electron 与 Tauri 宿主上的 1 GiB，仍归阶段 B。
 
 ## 技术笔记
 

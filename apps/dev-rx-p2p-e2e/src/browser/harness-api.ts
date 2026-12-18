@@ -1,6 +1,9 @@
 /** 浏览器夹具页暴露给用例的 API；用例经 `page.evaluate` 调用 `window.p2pHarness`。 */
 import type { P2PFileManifest } from '@aiao/rx-plugin-p2p';
+import type { ChunkStall, DiskPullOptions, DiskPullReport } from '../shared/disk-pull.ts';
 import type { FileSpec, PeerName } from '../shared/fixtures.ts';
+
+export type { ChunkStall, DiskPullOptions, DiskPullReport } from '../shared/disk-pull.ts';
 
 /** 夹具页的端口。 */
 export const HARNESS_PORT = 4371;
@@ -42,50 +45,6 @@ export interface MultiSourcePull extends PulledFile {
 export interface ResumedPull extends PulledFile {
   readonly resumedFrom: number;
   readonly fetchedChunks: number;
-}
-
-/**
- * 拉进本上下文块存储的选项（US-705 AC#8）：块存储在 IndexedDB 里，块按「内容哈希 + 块号」落盘，
- * 传完复核之后才登记为已发布；取消与写失败清掉已落盘的块，对端掉线时留着供续传。
- */
-export interface DiskPullOptions {
-  /** 每块落盘前停多少毫秒：受控的慢接收端。 */
-  readonly writeDelayMs?: number;
-  /** 落盘到这一块（清单块号）时报写失败。 */
-  readonly failWriteAt?: number;
-  /** 落盘这么多块之后取消。 */
-  readonly cancelAfterChunks?: number;
-  /** 续传：块存储里已落盘的块先按清单复核，只拉其余的块。 */
-  readonly resume?: boolean;
-  /** 同时在途的块请求数，1～8。 */
-  readonly concurrency?: number;
-}
-
-/** 供块时让某一块晚到：它后面的块先到，接收端要么等它、要么把后面的块堆在手里。 */
-export interface ChunkStall {
-  /** 清单块号。 */
-  readonly chunk: number;
-  /** 第一次被要时晚多少毫秒读出。 */
-  readonly ms: number;
-}
-
-/** 落盘拉取的结局与接收端的计量。 */
-export interface DiskPullReport {
-  readonly outcome: 'done' | 'cancelled' | 'failed';
-  /** 失败或取消的原因（连同原因链）。 */
-  readonly error: string | null;
-  /** 已发布文件逐块读盘算出的 SHA-256；没有发布时为 `null`。 */
-  readonly digest: string | null;
-  /** 这次续传前块存储里已有的块数。 */
-  readonly resumedFrom: number;
-  /** 这次实际拉取并落盘的块数。 */
-  readonly fetchedChunks: number;
-  /** 接收端同时持有的块最多几个：已请求、尚未落盘（在途或等着按序写入）。 */
-  readonly maxHeldChunks: number;
-  /** 同时在途的块请求最多几个。 */
-  readonly maxInFlight: number;
-  /** 从开始拉取到结束的毫秒数，只作报告。 */
-  readonly elapsedMs: number;
 }
 
 /** 块存储里某个内容的现状。 */
@@ -162,7 +121,10 @@ export interface Harness {
    * `stall` 让其中一块（清单块号）第一次被要时晚这么多毫秒才读出。
    */
   holdStreamed(file: FileSpec, stall?: ChunkStall): Promise<P2PFileManifest>;
-  /** 开始拉进本上下文的块存储（见 {@link DiskPullOptions}），用 {@link Harness.finishDiskPull} 取结局。 */
+  /**
+   * 开始拉进本上下文的块存储（见 {@link DiskPullOptions}），用 {@link Harness.finishDiskPull} 取结局。块存储在 IndexedDB 里，
+   * 块按「内容哈希 + 块号」落盘，传完复核之后才登记为已发布。
+   */
   startDiskPull(connectionId: string, manifest: P2PFileManifest, options?: DiskPullOptions): void;
   finishDiskPull(): Promise<DiskPullReport>;
   diskState(contentHash: string): Promise<DiskState>;

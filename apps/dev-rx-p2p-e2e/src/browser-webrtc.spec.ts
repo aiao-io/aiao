@@ -1,8 +1,8 @@
 import { expect, test, type Browser, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
-import { writeFile } from 'node:fs/promises';
 import { HARNESS_PORT, PROBE_PROTOCOL, type Harness, type HarnessOptions } from './browser/harness-api.ts';
 import { CALL_DEADLINE_MS, withinDeadline } from './shared/deadline.ts';
 import { credentialFor, PEERS, type FileSpec } from './shared/fixtures.ts';
+import { archive, LIVE_GROWTH_LIMIT_MIB } from './transfer-report.ts';
 
 const HARNESS_URL = `http://127.0.0.1:${HARNESS_PORT}/`;
 
@@ -91,34 +91,6 @@ class MemoryProbe {
     }
   }
 }
-
-/** 一次大文件传输的计量：只作报告，不参与判定。 */
-interface TransferMeasure {
-  readonly elapsedMs: number;
-  /** 这次实际传过来的字节。 */
-  readonly bytes: number;
-  /** 供块端、接收端的存活内存比开始时多出的峰值（MiB）。 */
-  readonly liveMemoryGrowthMiB: readonly number[];
-  /** 接收端同时持有的块最多几个。 */
-  readonly maxHeldChunks: number;
-  /** 供块端 DataChannel 排队字节的峰值：浏览器异步回报，比实际排队的偏大。 */
-  readonly channelBufferedPeak?: number;
-}
-
-/** 把计量写进这个用例的输出目录（`transfer-report.json`，随 Playwright 产物归档）并记进注解。 */
-const archive = async (measure: TransferMeasure): Promise<void> => {
-  const mibPerSecond = Math.round((measure.bytes / 2 ** 20 / (measure.elapsedMs / 1000)) * 10) / 10;
-  const path = test.info().outputPath('transfer-report.json');
-  await writeFile(path, JSON.stringify({ ...measure, mibPerSecond }, null, 2));
-  await test.info().attach('transfer-report', { path, contentType: 'application/json' });
-  const [sender, receiver] = measure.liveMemoryGrowthMiB;
-  test
-    .info()
-    .annotations.push(
-      { type: 'elapsed', description: `${measure.elapsedMs} ms（${mibPerSecond} MiB/s）` },
-      { type: 'live-memory-growth', description: `供块端 ${sender} MiB，接收端 ${receiver} MiB` }
-    );
-};
 
 const contexts: BrowserContext[] = [];
 
@@ -458,7 +430,7 @@ test.describe('US-705 AC#8 浏览器半边：256 MiB 文件分块直传，接收
     expect((await call(alice, 'stats')).reads).toBe(chunks);
     expect(serving.maxServing).toBeLessThanOrEqual(8);
     // 存活内存比开始时多出的峰值远小于文件：整份缓冲至少要 256 MiB
-    for (const mib of growth) expect(mib).toBeLessThan(LARGE.size / 2 ** 20 / 8);
+    for (const mib of growth) expect(mib).toBeLessThan(LIVE_GROWTH_LIMIT_MIB);
   });
 
   test('传到一半对端掉线：已落盘的块留在块存储里，重连后只拉其余的块，结果一致', async ({ browser }) => {
@@ -501,7 +473,7 @@ test.describe('US-705 AC#8 浏览器半边：256 MiB 文件分块直传，接收
     expect((await call(again, 'stats')).reads).toBe(resumed.fetchedChunks);
     expect(resumed.maxHeldChunks).toBeLessThanOrEqual(8);
     expect(await call(bob, 'diskState', manifest.contentHash)).toEqual({ published: true, storedChunks: chunks });
-    for (const mib of growth) expect(mib).toBeLessThan(LARGE.size / 2 ** 20 / 8);
+    for (const mib of growth) expect(mib).toBeLessThan(LIVE_GROWTH_LIMIT_MIB);
   });
 
   test('传输中取消：不再向对端要块，已落盘的块清掉，没有发布，会话照常', async ({ browser }) => {

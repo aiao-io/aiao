@@ -20,7 +20,6 @@ import {
   P2PSessionRegistry,
   transferP2PFile,
   type P2PByteTransport,
-  type P2PChunkSource,
   type P2PFileManifest,
   type P2PFilesAuthorizeContext,
   type P2PLocalContent,
@@ -28,6 +27,7 @@ import {
   type P2PProtocol,
   type P2PSessionRole
 } from '@aiao/rx-plugin-p2p';
+import { HeldChunks, messageChain, metered } from '../shared/disk-pull.ts';
 import {
   credentialFor,
   patterned,
@@ -358,12 +358,6 @@ const pullAll = async (
   return Promise.all(manifests.map(manifest => pullOne(session, manifest, concurrency)));
 };
 
-/** 错误连同原因链的消息。 */
-const messageChain = (error: unknown): string => {
-  if (!(error instanceof Error)) return String(error);
-  return error.cause === undefined ? error.message : `${error.message}: ${messageChain(error.cause)}`;
-};
-
 /**
  * 接收端的块存储（US-705 AC#8）：IndexedDB 里按 `[内容哈希, 块号]` 存块，写入即可读回，续传与传完复核都从这里读；
  * `published` 登记传完并复核过的内容。
@@ -448,42 +442,6 @@ const storedDigest = async (manifest: P2PFileManifest): Promise<string> => {
   return hash.digestHex();
 };
 
-/** 接收端持有的块：已请求、尚未落盘（在途，或到了却等着按序写入）。 */
-class HeldChunks {
-  readonly #held = new Set<number>();
-  #inFlight = 0;
-  maxHeld = 0;
-  maxInFlight = 0;
-
-  requested(index: number): void {
-    this.#held.add(index);
-    this.#inFlight += 1;
-    this.maxHeld = Math.max(this.maxHeld, this.#held.size);
-    this.maxInFlight = Math.max(this.maxInFlight, this.#inFlight);
-  }
-
-  answered(): void {
-    this.#inFlight -= 1;
-  }
-
-  written(index: number): void {
-    this.#held.delete(index);
-  }
-}
-
-/** 在来源外面量接收端持有的块：请求发出即持有，落盘才放下。 */
-const metered = (source: P2PChunkSource, chunkSize: number, held: HeldChunks): P2PChunkSource => ({
-  id: source.id,
-  requestChunk: async (request, signal) => {
-    held.requested(request.offset / chunkSize);
-    try {
-      return await source.requestChunk(request, signal);
-    } finally {
-      held.answered();
-    }
-  }
-});
-
 /**
  * 拉进块存储：传完、整文件复核通过才登记发布；取消与写失败清掉已落盘的块（没有半份文件留下），
  * 对端掉线之类的传输失败留着它们供续传。
@@ -515,10 +473,16 @@ const runDiskPull = async (
     notifyChunkWaiters();
     if (fetchedChunks === pull.cancelAfterChunks) controller.abort(new Error('cancelled by the acceptance test'));
   };
-  const report = (outcome: DiskPullReport['outcome'], error: string | null, digest: string | null) => ({
+  const report = (
+    outcome: DiskPullReport['outcome'],
+    error: string | null,
+    digest: string | null,
+    sourcesUsed: readonly string[] | null
+  ): DiskPullReport => ({
     outcome,
     error,
     digest,
+    sourcesUsed,
     resumedFrom: completed.length,
     fetchedChunks,
     maxHeldChunks: held.maxHeld,
@@ -526,7 +490,7 @@ const runDiskPull = async (
     elapsedMs: Math.round(performance.now() - started)
   });
   try {
-    await transferP2PFile({
+    const { sourcesUsed } = await transferP2PFile({
       manifest,
       sources: [metered(createP2PFilesSource(session, 'peer'), chunkSize, held)],
       concurrency: pull.concurrency,
@@ -535,11 +499,11 @@ const runDiskPull = async (
       ...(pull.resume ? { completedChunks: completed, readChunk: index => readStored(contentHash, index) } : {})
     });
     await writeDisk(PUBLISHED, store => store.put(true, contentHash));
-    return report('done', null, await storedDigest(manifest));
+    return report('done', null, await storedDigest(manifest), sourcesUsed);
   } catch (error) {
     const cancelled = controller.signal.aborted;
     if (cancelled || writeFailed) await writeDisk(CHUNKS, store => store.delete(chunksOf(contentHash)));
-    return report(cancelled ? 'cancelled' : 'failed', messageChain(error), null);
+    return report(cancelled ? 'cancelled' : 'failed', messageChain(error), null, null);
   }
 };
 
