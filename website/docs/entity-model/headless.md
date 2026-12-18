@@ -1,6 +1,6 @@
 # Headless 实体能力
 
-Headless 入口提供状态、动作和事件，不创建 DOM，也不引入 Tailwind、daisyUI 或 VTable。消费方负责字段控件、布局、样式、键盘和焦点语义。默认组件入口继续可用；本故事仍在实现，默认 QueryBuilder、列表和详情尚未全部迁移到新控制器。
+Headless 入口提供状态、动作和事件，不创建 DOM，也不引入 Tailwind、daisyUI 或 VTable。消费方负责字段控件、布局、样式、键盘和焦点语义。默认组件入口继续可用：默认查询构建器已改用同一个 `QueryBuilderController`，默认列表和详情尚未全部迁移到新控制器。
 
 ## 框架无关表单状态
 
@@ -109,7 +109,7 @@ Vue 的同名 `use*` composable 返回 `{ controller, snapshot }`，`snapshot` �
 
 ## 查询、列表与详情动作
 
-`createQueryBuilderController` 复用已有 `QueryBuilderService` 的分组、规则、校验和查询转换。`setFields` 更新字段元数据；规则操作通过 `addRule`、`addGroup`、`updateRule`、`updateGroupCombinator`、`moveItem`、`remove` 和 `clear` 完成。
+`createQueryBuilderController` 复用已有 `QueryBuilderService` 的分组、规则、校验和查询转换，三端默认查询构建器用的也是它。`setFields` 更新字段元数据，`setMaxNestingLevel` 调整之后新增分组的嵌套上限；规则操作通过 `addRule`、`addGroup`、`updateRule`、`updateGroupCombinator`、`moveItem`、`remove` 和 `clear` 完成。
 
 列表和 QueryTable 的 `load` 接收 `{ query, sorts, page, pageSize, signal }`，返回 `{ records, total? }`。`setQuery`、`setSorts`、`setPage` 会使旧查询失效并清掉旧页，与当前值相同时不做任何事；调用 `refresh()` 执行当前请求。刷新同一页时保留已有记录，失败通过 `snapshot.error` 暴露。过期结果不会回写，数据源应将 `signal` 传入自己的可取消请求。
 

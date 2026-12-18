@@ -55,6 +55,21 @@ describe('查询构建器控制器', () => {
     controller.dispose();
   });
 
+  it('改嵌套上限后按新上限判定能否加分组，已有分组不受影响', () => {
+    const controller = createQueryBuilderController({ fields: [title], config: { maxNestingLevel: 3 } });
+    const root = controller.snapshot.state.rootGroup.id;
+    const outer = controller.addGroup(root);
+    controller.setMaxNestingLevel(2);
+    expect(() => controller.addGroup(outer)).toThrow();
+    controller.setMaxNestingLevel(3);
+    const inner = controller.addGroup(outer);
+    expect(controller.snapshot.state.rootGroup.rules).toMatchObject([{ id: outer, rules: [{ id: inner }] }]);
+    controller.setMaxNestingLevel(2);
+    expect(controller.snapshot.state.rootGroup.rules).toMatchObject([{ id: outer, rules: [{ id: inner }] }]);
+    controller.dispose();
+    expect(() => controller.setMaxNestingLevel(4)).toThrow(/disposed/);
+  });
+
   it('释放后订阅只返回空操作，动作报错，重复释放没有副作用', () => {
     const controller = createQueryBuilderController({ fields: [title] });
     controller.dispose();

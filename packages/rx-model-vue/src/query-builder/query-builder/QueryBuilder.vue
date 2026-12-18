@@ -14,7 +14,7 @@ import { useModelI18n } from '../../i18n';
  * - 标题栏（标题、条件数、清空）固定在顶部，只滚条件区；新增条件 / 分组后滚到它并聚焦。
  */
 import {
-  createQueryBuilderService,
+  createQueryBuilderController,
   defaultQueryRule,
   type FieldMetadata,
   type RuleGroup,
@@ -57,20 +57,25 @@ const emit = defineEmits<{
   validationChange: [result: ValidationResult];
 }>();
 
-const service = createQueryBuilderService<Record<string, unknown>>({
+// 查询状态与动作来自 headless 的 QueryBuilderController（与自定义展示同一个控制器）
+const controller = createQueryBuilderController<Record<string, unknown>>({
   i18n: modelI18n,
   config: { maxNestingLevel: props.maxDepth }
 });
 
-const rootGroup = shallowRef<UIRuleGroup | undefined>(undefined);
-const validation = shallowRef<ValidationResult | undefined>(undefined);
-const rootSub = service.rootGroup$.subscribe(g => (rootGroup.value = g as UIRuleGroup));
-const validationSub = service.validation$.subscribe(v => (validation.value = v));
+// 订阅不回放当前状态：先取创建时的快照，之后只跟随状态与校验事件
+const start = controller.snapshot;
+const rootGroup = shallowRef<UIRuleGroup | undefined>(start.state.rootGroup as UIRuleGroup);
+const validation = shallowRef<ValidationResult | undefined>(start.validation);
+const unsubscribe = controller.subscribe((snapshot, event) => {
+  if (event.type === 'stateChanged') rootGroup.value = snapshot.state.rootGroup as UIRuleGroup;
+  else if (event.type === 'validationChanged') validation.value = snapshot.validation;
+});
 
 const scrollContainer = ref<HTMLElement | null>(null);
 
 const dragDropHandler = new QueryDragDropHandler((itemId, targetGroupId, targetIndex) =>
-  service.moveItem(itemId, targetGroupId, targetIndex)
+  controller.moveItem(itemId, targetGroupId, targetIndex)
 );
 
 /** 上次应用的 initialQuery 引用，用于检测是否有新查询需要加载 */
@@ -102,9 +107,9 @@ const countRules = (group: UIRuleGroup): number =>
 /** 条件数（含子分组里的条件），显示在标题栏。 */
 const ruleCount = computed(() => (rootGroup.value ? countRules(rootGroup.value) : 0));
 
-// 监听字段变化并同步到服务：空列表同样同步——字段被撤下后，既有规则要立即按「字段不存在」校验，
-// 不能让服务留着界面上已经选不到的旧字段
-watch(fieldsComputed, fields => service.setFields(fields), { immediate: true });
+// 监听字段变化并同步到控制器：空列表同样同步——字段被撤下后，既有规则要立即按「字段不存在」校验，
+// 不能让控制器留着界面上已经选不到的旧字段
+watch(fieldsComputed, fields => controller.setFields(fields), { immediate: true });
 
 // 监听初始查询并加载（引用变化时重新加载，用户修改不影响此 prop 故不会覆盖）
 watch(
@@ -112,7 +117,7 @@ watch(
   initial => {
     if (initial !== undefined && initial !== lastAppliedInitialQuery) {
       lastAppliedInitialQuery = initial;
-      service.fromAiaoRxQuery(initial as unknown as RuleGroup<Record<string, unknown>>);
+      controller.fromAiaoRxQuery(initial as unknown as RuleGroup<Record<string, unknown>>);
     }
   },
   { immediate: true }
@@ -123,7 +128,7 @@ watch(
   rootGroup,
   group => {
     if (group) {
-      emit('queryChange', service.toAiaoRxQuery() as AiaoRxQueryOutput<Record<string, unknown>>);
+      emit('queryChange', controller.toAiaoRxQuery() as AiaoRxQueryOutput<Record<string, unknown>>);
     }
   },
   { immediate: true }
@@ -140,19 +145,18 @@ watch(
   { immediate: true }
 );
 
-// 同步 maxDepth 到 service
+// 同步 maxDepth 到控制器
 watch(
   () => props.maxDepth,
   depth => {
-    service.setMaxNestingLevel(depth);
+    controller.setMaxNestingLevel(depth);
   },
   { immediate: true }
 );
 
 onScopeDispose(() => {
-  rootSub.unsubscribe();
-  validationSub.unsubscribe();
-  service.destroy();
+  unsubscribe();
+  controller.dispose();
 });
 
 /** 新增的条件 / 分组：滚到可见处并聚焦它的第一个选择器（加在子分组里时不一定在底部）。 */
@@ -169,37 +173,37 @@ const revealItem = (id: string | undefined): void => {
 /** 添加第一个规则（用首个字段建规则，起始操作符与值见 `defaultQueryRule`） */
 const addFirstRule = (): void => {
   const firstField = fieldsComputed.value[0];
-  if (firstField) revealItem(service.addRule(undefined, defaultQueryRule(firstField)));
+  if (firstField) revealItem(controller.addRule(undefined, defaultQueryRule(firstField)));
 };
 
 /** 清空所有规则 */
 const clearAll = (): void => {
-  service.clear();
+  controller.clear();
 };
 
 /** 添加规则到指定组 */
 const onAddRule = (event: { parentId: string; rule: Omit<UIRule, 'id'> }): void => {
-  revealItem(service.addRule(event.parentId, event.rule));
+  revealItem(controller.addRule(event.parentId, event.rule));
 };
 
 /** 添加子组到指定组 */
 const onAddGroup = (parentId: string): void => {
-  revealItem(service.addGroup(parentId));
+  revealItem(controller.addGroup(parentId));
 };
 
 /** 删除规则或组 */
 const onRemoveItem = (id: string): void => {
-  service.remove(id);
+  controller.remove(id);
 };
 
 /** 更新规则 */
 const onUpdateRule = (event: { id: string; updates: Partial<UIRule> }): void => {
-  service.updateRule(event.id, event.updates);
+  controller.updateRule(event.id, event.updates);
 };
 
 /** 更新组合器 */
 const onUpdateCombinator = (event: { id: string; combinator: 'and' | 'or' }): void => {
-  service.updateGroupCombinator(event.id, event.combinator);
+  controller.updateGroupCombinator(event.id, event.combinator);
 };
 
 defineExpose({

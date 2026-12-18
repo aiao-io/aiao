@@ -1,8 +1,16 @@
 import { PropertyType } from '@aiao/rx';
-import type { FieldMetadata, SchemaInfo, ValidationResult } from '@aiao/rx-model';
+import { I18n } from '@aiao/rx-i18n';
+import { provideI18n } from '@aiao/rx-i18n-vue';
+import {
+  modelEnMessages,
+  modelMessages,
+  type FieldMetadata,
+  type SchemaInfo,
+  type ValidationResult
+} from '@aiao/rx-model';
 import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { nextTick } from 'vue';
+import { defineComponent, h, nextTick } from 'vue';
 import QueryBuilder from '../../../query-builder/query-builder/QueryBuilder.vue';
 import type { AiaoRxQueryOutput } from '../../../query-builder/query-builder/query-builder-types';
 
@@ -366,5 +374,40 @@ describe('QueryBuilder（真实组件）', () => {
       expect(host.validations().at(-1)?.valid).toBe(true);
       expect(host.queryCount()).toBe(queryCount);
     });
+  });
+});
+
+describe('QueryBuilder 的校验文案跟随应用语言（与 headless 控制器同一机制）', () => {
+  it('切换语言后已显示的校验文案换成新语言，查询输出不变', async () => {
+    const runtime = new I18n({
+      locale: 'zh-Hans',
+      catalogs: [...modelMessages, { locale: 'en', namespace: 'rx-model', messages: modelEnMessages }]
+    });
+    const validations: ValidationResult[] = [];
+    const queries: unknown[] = [];
+    const Host = defineComponent({
+      setup() {
+        provideI18n(runtime);
+        return () =>
+          h(QueryBuilder, {
+            fields: FIELDS,
+            initialQuery: { combinator: 'and', rules: [{ field: 'title', operator: 'contains', value: '' }] },
+            onValidationChange: (result: ValidationResult) => validations.push(result),
+            onQueryChange: (query: unknown) => queries.push(query)
+          });
+      }
+    });
+    const wrapper = mount(Host);
+    await nextTick();
+    const message = (): string => validations.at(-1)?.errors?.[0]?.message ?? '';
+    expect(message()).toContain('需要提供一个值');
+    const queryCount = queries.length;
+
+    await runtime.setLocale('en');
+    await nextTick();
+    expect(message()).toContain('requires a value');
+    expect(queries).toHaveLength(queryCount);
+    wrapper.unmount();
+    runtime.destroy();
   });
 });

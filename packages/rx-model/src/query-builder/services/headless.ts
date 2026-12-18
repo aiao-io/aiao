@@ -93,6 +93,12 @@ export class QueryBuilderController<T = Record<string, unknown>> {
     this.#publish({ type: 'fieldsChanged', fields: nextFields });
   }
 
+  /** 更新最大嵌套层级：之后新增分组按新上限判定，已有分组不受影响。 */
+  setMaxNestingLevel(level: number): void {
+    this.#assertActive();
+    this.#service.setMaxNestingLevel(level);
+  }
+
   /** 在目标组中新增规则，返回规则 ID。 */
   addRule(parentGroupId?: string | null, rule?: Partial<Omit<QueryBuilderRule<T>, 'id'>>): string {
     this.#assertWritable();
