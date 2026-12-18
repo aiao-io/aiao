@@ -449,8 +449,9 @@ export class TaskLedger {
     this.storage.setItem(schemaVersionKey(scope), String(version));
   }
   /**
-   * 拉取进行中的标记（ADMIN-US-250 AC#4、AC#6）：拉取切到主干镜像之前记下发起时所在的平台分支，回到原位置之后清除。拉取在落地途中
-   * 被打断（标签页被关、下载停住超时）时库停在主干镜像上，下次进入据它回到拉取前的那条分支，而不是「主干」位置。
+   * 拉取进行中的标记（ADMIN-US-250 AC#4、AC#6）：要停到主干镜像上之前记下发起时所在的平台分支，回到原位置之后清除。拉取落地不切到
+   * 镜像（US-332），只有发现镜像上有误写时停过去（交给 mirror-dirty 遮罩，搬完回到这条分支）；更新分支的第一段读主干一侧时也停在镜像上。
+   * 期间被打断（标签页被关）时库停在主干镜像上，下次进入据它回到之前的那条分支，而不是「主干」位置。
    * @returns 拉取前所在的平台分支；没有进行中的拉取时为 null
    */
   pullOrigin(scope: SpaceScope): string | null {

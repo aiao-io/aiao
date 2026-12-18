@@ -1,9 +1,11 @@
 import { getEntityMetadata, type AiaoRx } from '@aiao/rx';
 import type {
+  CommitBranchImportOptions,
   CommitImportOptions,
   CommitImportResult,
   CommitOptions,
   CommitResult,
+  WorkingTreeBranchFromCommitOptions,
   WorkingTreeDiscardOptions,
   WorkingTreeDiscardResult,
   WorkingTreeRestoreOptions,
@@ -115,8 +117,8 @@ const conflictOf = (branchId: string, expected: number, actual: number) => ({
 
 /**
  * 内存里的团队库桩（只用于控制器的状态机用例）：按平台文档的语义模拟分支、工作树与提交图——
- * 提交的父是当前头、导入只接受快进或空分支、导出是 `after..HEAD`、从提交建分支要求目标在当前分支的历史里、
- * 恢复只沿第一父链、三个捕获位对不上即冲突。业务数据不建模，`edit()` 在当前分支上记一条未提交单元，`changes` 记下按变更写入的批次。
+ * 提交的父是当前头、导入只接受快进或空分支、导入到非激活分支（US-332）拒绝被检出与工作树不干净的目标、导出是 `after..HEAD`、
+ * 从提交建分支要求目标在当前分支（或给定的源分支）的历史里、恢复只沿第一父链、三个捕获位对不上即冲突。业务数据不建模，`edit()` 在当前分支上记一条未提交单元，`changes` 记下按变更写入的批次。
  * 真实平台的行为由 `team-tasks.spec.ts`（PGlite）与集成测试覆盖。
  */
 export class MemoryTeamDatabase implements TeamDatabase {
@@ -150,13 +152,15 @@ export class MemoryTeamDatabase implements TeamDatabase {
     discard: async options => this.guarded(() => this.discard(options)),
     restore: async (target, options) => this.guarded(() => this.restore(target, options)),
     importCommits: async (commits, options) => this.guarded(() => this.importCommits(commits, options)),
+    importCommitsToBranch: async (branchId, commits, options) => this.importCommitsToBranch(branchId, commits, options),
     exportCommits: async options => this.guarded(() => this.exportCommits(options.afterCommitId)),
-    createBranchFromCommit: async (branchId, commitId) =>
-      this.guarded(() => this.createBranchFromCommit(branchId, commitId)),
+    createBranchFromCommit: async (branchId, commitId, options) =>
+      this.createBranchFromCommit(branchId, commitId, options),
     listCommits: async () => ({
       headCommitId: this.branch().head,
       entries: this.firstParents(this.branch().head).map(id => this.commits.get(id)!)
-    })
+    }),
+    branchSummary: async baseBranchId => this.branchSummary(baseBranchId)
   };
   constructor(readonly scope: TeamScope) {
     const root = sealed({
@@ -203,8 +207,9 @@ export class MemoryTeamDatabase implements TeamDatabase {
     this.listeners.forEach(listener => listener({ own: origin === 'own', entity: 'Item', id: entityId }));
   }
   /**
-   * 测试：下一次 `importCommits()` 交回给定的拒绝（零写入），之后照常（ADMIN-US-236）。多次调用按先后排队。桩自己只模拟捕获位冲突、
-   * 工作树有修改、不能快进与同标识不同内容；前像不符（`precondition_mismatch`）、缺父、指纹不符等平台成因经这里注入。
+   * 测试：下一次导入（`importCommits()` 或 `importCommitsToBranch()`）交回给定的拒绝（零写入），之后照常（ADMIN-US-236）。多次调用按
+   * 先后排队。桩自己只模拟捕获位冲突、目标被检出、工作树有修改、不能快进与同标识不同内容；前像不符（`precondition_mismatch`）、缺父、
+   * 指纹不符等平台成因经这里注入。
    * @param rejection 平台的拒绝结果
    */
   rejectNextImport(rejection: ImportRejection): void {
@@ -386,6 +391,37 @@ export class MemoryTeamDatabase implements TeamDatabase {
     if (conflict) return { ok: false, reason: 'conflict', conflict };
     const branch = this.branch();
     if (branch.entries.length || branch.restoring) return { ok: false, reason: 'dirty_working_tree' };
+    return this.fastForward(branch, commits);
+  }
+  /**
+   * 像平台一样导入到一条非激活分支（US-332）：激活分支与它的工作树都不动。目标被检出时 `branch_checked_out`，HEAD 修订号对不上时
+   * `conflict`，目标的工作树有修改时 `dirty_working_tree`；目标分支不存在或版本图损坏时抛出。
+   */
+  private importCommitsToBranch(
+    branchId: string,
+    commits: readonly CommitExchangeRecord[],
+    options: CommitBranchImportOptions
+  ): CommitImportResult {
+    const rejected = this.importRejections.shift();
+    if (rejected) return rejected;
+    const branch = this.branches.get(branchId);
+    if (!branch) throw new Error(`分支 ${branchId} 不存在`);
+    if (branchId === this.active) return { ok: false, reason: 'branch_checked_out' };
+    if (this.corrupted.has(branchId)) throw commitGraphCorrupted(branchId, branch.head);
+    if (options.expectedHeadRevision !== branch.headRevision) {
+      const conflict = {
+        kind: 'head_revision' as const,
+        expected: options.expectedHeadRevision,
+        actual: branch.headRevision,
+        branchId
+      };
+      return { ok: false, reason: 'conflict', conflict };
+    }
+    if (branch.entries.length || branch.restoring) return { ok: false, reason: 'dirty_working_tree' };
+    return this.fastForward(branch, commits);
+  }
+  /** 把一批提交快进到一条分支上（导入的两种共用）：空分支直接接上，不是快进时拒绝，已在历史里时原样不动。 */
+  private fastForward(branch: StubBranch, commits: readonly CommitExchangeRecord[]): CommitImportResult {
     const known = new Map([...this.commits, ...commits.map(record => [record.commitId, record] as const)]);
     const head = commits[commits.length - 1].commitId;
     const chain = firstParentsIn(known, head);
@@ -428,9 +464,25 @@ export class MemoryTeamDatabase implements TeamDatabase {
     const ids = (index < 0 ? chain : chain.slice(0, index)).reverse();
     return { headCommitId: this.branch().head, commits: ids.map(id => this.commits.get(id)!) };
   }
-  private createBranchFromCommit(branchId: string, commitId: string) {
+  /** 像平台一样一次读出全部分支的头、头的修订号与未提交条目数（US-330），不切换；基准分支不存在时抛出。 */
+  private branchSummary(baseBranchId: string) {
+    if (!this.branches.has(baseBranchId)) throw new Error(`基准分支 ${baseBranchId} 不存在`);
+    const branches = [...this.branches].map(([branchId, branch]) => ({
+      branchId,
+      headCommitId: branch.head,
+      headRevision: branch.headRevision,
+      entryCount: branch.entries.length
+    }));
+    return { branches };
+  }
+  /** 从源分支（缺省为当前分支）历史里的一个提交建分支；源分支版本图损坏时抛出，同平台的损坏守卫。 */
+  private createBranchFromCommit(branchId: string, commitId: string, options?: WorkingTreeBranchFromCommitOptions) {
+    const sourceId = options?.sourceBranchId ?? this.active;
+    const source = this.branches.get(sourceId);
+    if (!source) throw new Error(`Commit branch ref for branch '${sourceId}' is missing.`);
+    if (this.corrupted.has(sourceId)) throw commitGraphCorrupted(sourceId, source.head);
     if (this.branches.has(branchId)) throw new Error(`Branch id (${branchId}) already exists`);
-    const head = this.branch().head;
+    const head = source.head;
     if (head !== commitId && !this.reachable(head).has(commitId))
       return { ok: false as const, reason: 'unreachable_target' as const };
     this.branches.set(branchId, {

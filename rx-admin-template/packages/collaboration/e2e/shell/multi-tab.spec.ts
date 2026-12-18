@@ -15,7 +15,6 @@ import {
   createPr,
   createRecord,
   createTask,
-  directWrite,
   editor,
   enterWorkbench,
   entityTab,
@@ -30,6 +29,7 @@ import {
   login,
   mainVersion,
   mergedElsewhere,
+  mirrorWrite,
   notice,
   oneTab,
   openBranch,
@@ -200,7 +200,7 @@ test(
 );
 
 test(
-  '拉取中断、本机库停在主干镜像上（只开着一个标签页，落地途中被关掉）：重新进入先回到中断前的那条分支，之后才能编辑，已保存的修改都在，↓N 写明尚未拉取的数量（AC#6）',
+  '拉取在落地途中中断（只开着一个标签页，落地途中被关掉；落地不切到主干镜像，US-332）：重新进入停在中断前的那条分支，之后才能编辑，已保存的修改都在，↓N 写明尚未拉取的数量（AC#6）',
   bilingual,
   async ({ page, browser, baseURL }) => {
     await holdPullLanding(page, false);
@@ -210,7 +210,7 @@ test(
     const context = page.context();
     await startPull(page);
     await page.close();
-    // 同一浏览器上下文里再开一页：登录会话与本机库都还在，库此刻停在主干镜像上
+    // 同一浏览器上下文里再开一页：登录会话与本机库都还在（拉取落地不切到主干镜像，US-332：库一直停在「调价」上）
     const reopened = await context.newPage();
     await reopened.goto(url);
     await expect(branchChip(reopened)).toContainText(branchText('调价'), firstOpenOnNewDevice);
@@ -301,8 +301,8 @@ test(
     const url = page.url();
     const context = page.context();
     await startPull(page);
-    // 落地停住时库在主干镜像上：直接写入 1 条，随后页面被关掉
-    expect((await directWrite(page, ['镜像上的修改'])).ids).toHaveLength(1);
+    // 落地停住时把库切到主干镜像上写入 1 条、留在镜像上（拉取落地本身不切到镜像，US-332），随后页面被关掉
+    expect(await mirrorWrite(page, ['镜像上的修改'], true)).toHaveLength(1);
     await page.close();
     const commands = countCommands(context);
     const again = await context.newPage();

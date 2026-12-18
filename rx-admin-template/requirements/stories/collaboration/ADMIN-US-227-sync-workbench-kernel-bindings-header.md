@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: ADMIN-EPIC-006
 created: 2026-11-29
-updated: 2026-12-17
+updated: 2026-12-18
 tags: [admin, sync, shell, a11y, angular, react, vue]
 dependsOn: [ADMIN-US-221, ADMIN-US-223, ADMIN-US-224, ADMIN-US-225]
 capabilities: [rx:US-306, rx:US-237, rx:US-029]
@@ -309,6 +309,15 @@ capabilities: [rx:US-306, rx:US-237, rx:US-029]
 
 - V1（三端原生页面在路由子树里换绑到工作台本机库、实体类可反复克隆）：影响 ADMIN-US-237 把 `enterSpace` 改为进入即开库之后的开库时机。
 - V3（两个标签页共用主检出位）：另一个标签页的写入本页能否读到，决定回到前台重算后的 ↑N 是否可信。结论出来前不承诺跨标签页计数一致，该项归 ADMIN-US-250。
+
+**平台交付之后的替换（roadmap 批次 23 主线第 3 步，根 US-106、US-330、US-332）**
+
+逐项核对「平台缺口与平台交付前的做法」里内核自带的部分，平台已有的换掉，平台没有的口径保留，三端绑定的键不变：
+
+- 换掉：拉取「切到主干镜像 → 导入 → 切回」改为导入非激活的主干镜像（根 US-332，ADMIN-US-230 技术笔记末节）；读主干镜像与别的分支的头、头修订号与未提交条数改读分支汇总（根 US-330 `branchSummary()`），不再切过去读 `status()`（`client/team-tasks.ts` 的 `mirrorRow()`、`entryCountOf()`，原 `entryCountOn()` 删去）；团队库的分支列表改读 `VersionManager.listBranches()`（根 US-106，`client/team-database.ts` 的 `branchIds()`，原先自己查分支表）；停在「主干」位置拉取之后从镜像的新头建分支改用平台补的 `createBranchFromCommit(…, { sourceBranchId })`。
+- 保留 `useSyncWorkbench()` / `useSpaceAccess()` 三端薄绑定（`apps/{angular,react,vue}/src/app/shell/sync-workbench.ts`）：它们绑定的是内核快照——↑N 与按实体的未推送数（云端已确认头之后的本机版本加工作树条目，按记录折叠）、↓N 与落后数（服务端读取函数与本机落地的主干版本）、需要处理、停用原因、同步按钮的判定与推送 / 拉取 / 检查命令、授权快照——平台的 `useWorkingTreeStatus()` 只给当前分支工作树的未提交条数与按实体分布，`useWorkingTree()` 的分支命令带的是单个命令的异步状态，都不是这些口径；改成平台绑定等于在三端各重算一遍产品口径。
+- 保留 ↑N 重算订阅写入事件（`TeamDatabase.onWrite()`），不订阅平台的 `status$`：要知道这次写的是哪条记录、是不是本页写的（保存即得名、首次保存的说明、落点的事后核对），状态流不带这些；ADMIN-US-250 的「另一个标签页在独占段里时不读库」也由内核自己掌握读的时机。
+- 保留分支芯片、分支菜单与分支页走内核：它们是协作包里的一份原生 DOM，切换与删除在内核的跨标签页独占段里、调的就是平台的 `VersionManager.switchBranch()` / `removeBranch()`，界面状态来自内核快照，不经三端的分支命令绑定。
 
 ## 实现文件
 

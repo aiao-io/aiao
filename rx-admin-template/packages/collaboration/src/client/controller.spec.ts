@@ -5344,6 +5344,39 @@ describe('本机副本自检与修复（ADMIN-US-236）', () => {
     ]);
   });
 
+  it('测试注入的主干镜像误写（write-mirror）：拉取停在落地注入点时写到主干镜像上、库回到本页的分支；放行之后拉取的自检拦下，停到镜像上起 mirror-dirty 遮罩（拉取不再切到镜像之后浏览器用例造误写的办法，US-332）', async () => {
+    let release: () => void = () => undefined;
+    const landing = new Promise<void>(resolve => (release = resolve));
+    let reached = false;
+    const points: Record<string, unknown> = {
+      'pull-landing': () => {
+        reached = true;
+        return landing;
+      }
+    };
+    vi.stubGlobal(testPointsKey, points);
+    const { controller, database } = await setup();
+    await controller.loadSchema();
+    const here = await database.currentBranch();
+    const writeMirror = points['write-mirror'] as (
+      entity: string,
+      records: readonly Record<string, string>[],
+      stay: boolean
+    ) => Promise<string[]>;
+    const pulled = controller.pullMain().catch((reason: unknown) => reason);
+    await vi.waitFor(() => expect(reached).toBe(true));
+    // 拉取停在落地注入点：库还在本页的分支上（落地不切到主干镜像）
+    expect(await database.currentBranch()).toBe(here);
+    const ids = await writeMirror('AssetCategory', [{ name: '甲' }, { name: '乙' }], false);
+    expect(ids).toHaveLength(2);
+    expect(await database.currentBranch()).toBe(here);
+    expect(database.branches.get(sharedBranchId)?.entries.map(entry => entry.entityId)).toEqual(ids);
+    release();
+    expect(await pulled).toMatchObject({ code: 'local-copy', details: { subkind: 'mirror', entryCount: 2 } });
+    expect(controller.gate).toMatchObject({ reason: 'mirror-dirty' });
+    expect(await database.currentBranch()).toBe(sharedBranchId);
+  });
+
   it('主干镜像写入触发的遮罩在清单读取在途时等它读完再取名：冷窗口不冻结回退名', async () => {
     const { controller, database, storage } = await setup();
     // 全新页面的冷窗口：清掉落盘清单与内存缓存（版本号保留），清单读取换成可控挂起

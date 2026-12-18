@@ -91,7 +91,7 @@ async function noMisplacedGate(...pages: Page[]) {
   }
 }
 
-test('乙在受控时刻直接写入、带写入时预期的「调价」：甲开始之前写进「调价」；甲的拉取落地期间、切到「补货」之后、往返切回「调价」之后都被写入前置条件拒绝、什么都不写；各分支与主干上只有成功的那一条，没有落错位置的遮罩（AC#9）', async ({
+test('乙在受控时刻直接写入、带写入时预期的「调价」：甲开始之前与甲的拉取落地期间（落地不切换，US-332）都写进「调价」；切到「补货」之后、往返切回「调价」之后都被写入前置条件拒绝、什么都不写；各分支与主干上只有成功的那两条，没有落错位置的遮罩（AC#9）', async ({
   page,
   browser,
   baseURL
@@ -104,12 +104,12 @@ test('乙在受控时刻直接写入、带写入时预期的「调价」：甲�
   // 甲开始操作之前
   const before = await directWrite(other, ['写入一'], expected);
   expect(before.rejected).toBeNull();
-  // 甲的拉取落地期间（库在主干镜像上）
+  // 甲的拉取落地期间：落地导入非激活的主干镜像，库一直停在「调价」上，激活次数不变，写入照常写进「调价」
   await merger.next();
   const syncRound = Number(await page.getByTestId('workbench-sync-group').getAttribute('data-sync-round'));
   await startPull(page);
   const duringPull = await directWrite(other, ['写入二'], expected);
-  expect(duringPull.rejected).toBe('StaleActiveBranchError');
+  expect(duringPull.rejected).toBeNull();
   await page.evaluate(() => (globalThis as unknown as { __releasePullLanding: () => void }).__releasePullLanding());
   await expect(page.getByTestId('workbench-sync-group')).toHaveAttribute('data-sync-round', String(syncRound + 1), {
     timeout: 30_000
@@ -127,14 +127,15 @@ test('乙在受控时刻直接写入、带写入时预期的「调价」：甲�
   await merger.close();
   await noMisplacedGate(page, other);
   await other.close();
-  const rejected = ['写入二', '写入三', '写入四'];
+  const written = ['写入一', '写入二'];
+  const rejected = ['写入三', '写入四'];
   const absent = (names: string[], missing: readonly string[]) => {
     for (const name of missing) expect(names).not.toContain(name);
   };
   await landed(page, {
-    pricing: names => expect(names).toEqual(['写入一', '调价上的修改']),
-    restock: names => absent(names, ['写入一', ...rejected]),
-    trunk: names => absent(names, ['写入一', ...rejected])
+    pricing: names => expect(names).toEqual([...written, '调价上的修改']),
+    restock: names => absent(names, [...written, ...rejected]),
+    trunk: names => absent(names, [...written, ...rejected])
   });
 });
 
@@ -167,9 +168,11 @@ const rejectedBecause = {
   changed: /提交时预期的分支是|you started on branch/
 } as const;
 
-/** AC#8 的三轮：甲在乙的保存停住期间完成的操作，以及乙被拒时表单写明的原因。 */
+/**
+ * AC#8 里乙被拒的两轮：甲在乙的保存停住期间完成的操作，以及乙被拒时表单写明的原因。拉取那一轮不在这里：落地导入非激活的主干镜像、不切换
+ * （US-332），「调价」的激活次数不变，放行后保存成功（见下一条用例）。
+ */
 const rounds = [
-  { round: 'pull', title: '拉取', record: '乙在拉取时的', reason: rejectedBecause.switched },
   { round: 'switch', title: '切到「补货」', record: '乙在切走时的', reason: rejectedBecause.changed },
   {
     round: 'round-trip',
@@ -181,31 +184,19 @@ const rounds = [
 
 for (const { round, title, record, reason } of rounds) {
   test(`乙的表单在甲${title}之前打开，保存停在落库边界期间甲${title}完成：放行后保存被拒，表单与输入原样保留并写明原因；各分支与主干上都没有这条记录，没有落错位置的遮罩（AC#8）`, async ({
-    page,
-    browser,
-    baseURL
+    page
   }) => {
     test.slow();
     await offerTestPoints(page);
-    const { other, fixture } = await twoTabs(page, 'none');
+    const { other } = await twoTabs(page, 'none');
     await unsavedForm(other, record);
     // 表单打开时已记下预期分支「调价」（含激活次数）；乙点保存，保存停在落库边界
     const release = await holdNextSave(other);
     await other.getByRole('button', { name: t('保存'), exact: true }).click();
     await heldSave(other);
-    if (round === 'pull') {
-      const merger = await mainMerger(browser, baseURL, fixture);
-      await merger.next();
-      await merger.close();
-      await startPullAndFinish(page);
-      // 甲的独占段在乙这边走完：乙的位置没变，遮罩撤下、落后数归零
-      await expect(gate(other)).toHaveCount(0, { timeout: 30_000 });
-      await expect(syncGroup(other).getByTestId('sync-pullable-count')).toHaveCount(0, { timeout: 30_000 });
-    } else {
-      await openBranch(page, '补货');
-      // 乙有未保存的输入、不跟随：起 moved 遮罩
-      await expect(gate(other)).toHaveAttribute('data-reason', 'moved', { timeout: 20_000 });
-    }
+    await openBranch(page, '补货');
+    // 乙有未保存的输入、不跟随：起 moved 遮罩
+    await expect(gate(other)).toHaveAttribute('data-reason', 'moved', { timeout: 20_000 });
     if (round === 'round-trip') {
       // 甲切回「调价」：乙的位置看似没变，遮罩自动撤下；激活次数却变了
       await openBranch(page, '调价');
@@ -223,6 +214,38 @@ for (const { round, title, record, reason } of rounds) {
     });
   });
 }
+
+test('乙的表单在甲拉取之前打开，保存停在落库边界期间甲拉取完成：落地导入非激活的主干镜像、不切换（US-332），「调价」的激活次数不变，放行后保存成功，这条记录只在「调价」上，「补货」与主干上都没有，没有落错位置的遮罩（AC#8）', async ({
+  page,
+  browser,
+  baseURL
+}) => {
+  test.slow();
+  await offerTestPoints(page);
+  const { other, fixture } = await twoTabs(page, 'none');
+  const record = '乙在拉取时的';
+  await unsavedForm(other, record);
+  // 表单打开时已记下预期分支「调价」（含激活次数）；乙点保存，保存停在落库边界
+  const release = await holdNextSave(other);
+  await other.getByRole('button', { name: t('保存'), exact: true }).click();
+  await heldSave(other);
+  const merger = await mainMerger(browser, baseURL, fixture);
+  await merger.next();
+  await merger.close();
+  await startPullAndFinish(page);
+  // 甲的独占段在乙这边走完：乙的位置没变，遮罩撤下、落后数归零
+  await expect(gate(other)).toHaveCount(0, { timeout: 30_000 });
+  await expect(syncGroup(other).getByTestId('sync-pullable-count')).toHaveCount(0, { timeout: 30_000 });
+  await release();
+  expect(await saveOutcome(other, record)).toBe('saved');
+  await noMisplacedGate(page, other);
+  await other.close();
+  await landed(page, {
+    pricing: names => expect(names).toContain(record),
+    restock: names => expect(names).not.toContain(record),
+    trunk: names => expect(names).not.toContain(record)
+  });
+});
 
 test('对照：乙的保存先于甲的拉取与往返切换落库，只落在「调价」上；之后甲拉取、「调价」→「补货」→「调价」往返切换，「补货」与主干上都没有这条记录，没有落错位置的遮罩（AC#8 的对照一轮）', async ({
   page,

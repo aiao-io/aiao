@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: ADMIN-EPIC-008
 created: 2026-11-29
-updated: 2026-12-06
+updated: 2026-12-18
 tags: [admin, branch, working-tree, header, collaboration]
 dependsOn: [ADMIN-US-226, ADMIN-US-227, ADMIN-US-238]
 capabilities: [rx:US-306, rx:US-308, rx:US-314, rx:US-545]
@@ -258,6 +258,11 @@ A、B、C、D 四个阶段都是当前承诺，可以分开合入，每个阶段
 
 - V1：空间布局按键重建页面出口时，三端的实体页都重新读到新位置的数据。
 - V2：`switchBranch(main)`、`createBranchFromCommit()`、切回三步在万级数据下的耗时；超出预算时「回到主干位置每次重建」改为复用未命名分支并在拉取时重建。
+
+**平台交付之后的替换（roadmap 批次 23 主线第 3 步，根 US-106、US-332）**
+
+- 「本机记录指向的分支还在不在」读的分支列表改为平台的 `VersionManager.listBranches()`（`client/team-database.ts` 的 `branchIds()`），不再自己查分支表。
+- 停在「主干」位置拉取之后在新的本机主干头重建它：版本导入非激活的主干镜像，用平台补的 `createBranchFromCommit(branchId, head, { sourceBranchId: 'main' })` 从镜像的新头建新分支、切过去、删掉旧的，不再先切到镜像（V2 那三步里的 `switchBranch(main)` 与切回省掉，只剩切到新分支这一次）。回到「主干」（`trunk()`）与新建工作分支（`createWorkingBranch()`）仍先切到镜像读头再建，不在本轮。
 
 ## 实现文件
 

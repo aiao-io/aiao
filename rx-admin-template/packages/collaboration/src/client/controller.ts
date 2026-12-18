@@ -738,7 +738,8 @@ export class CollaborationController extends EventTarget {
     this.tasks.onSpace(event => void this.onSpaceEvent(event).catch(error => this.failure(error)));
     offerTestWrite(
       (entity, records, expected) => this.directWrite(entity, records, expected),
-      () => this.writeExpectation()
+      () => this.writeExpectation(),
+      (entity, records, stay) => this.mirrorWrite(entity, records, stay)
     );
     this.api = new CollaborationApi(
       base,
@@ -4687,6 +4688,31 @@ export class CollaborationController extends EventTarget {
     if (first) this.ownWrite = { own: true, entity, id: first.id };
     await this.misplaced();
     return result;
+  }
+  /**
+   * 测试注入的主干镜像误写（{@link offerTestWrite} 的 `write-mirror`，ADMIN-US-236 AC#1、AC#2，ADMIN-US-250 AC#7）：库切到主干镜像、按实体名与
+   * 字段值各写一条，`stay` 为 false 时切回原位置，交回记录标识。拉取落地不再切到镜像（US-332），浏览器用例在拉取停在 `pull-landing` 注入点时
+   * 调它造出镜像上的误写：那时本页在独占段里，写入监听不核对落点、↑N 不重算，放行之后拉取的自检发现它；`stay` 为 true 时库留在镜像上，
+   * 关掉页面再进入由位置自检发现。
+   */
+  private async mirrorWrite(
+    entity: string,
+    records: readonly Readonly<Record<string, Value>>[],
+    stay: boolean
+  ): Promise<string[]> {
+    const database = this.tasks.database;
+    demand(database, 'missing', '先打开分支');
+    const origin = await database.currentBranch();
+    const changes = records.map(fields => ({
+      operation: 'insert' as const,
+      entity,
+      id: crypto.randomUUID(),
+      fields
+    }));
+    await database.switchBranch(sharedBranchId);
+    await database.writeChanges(changes, [entity]);
+    if (!stay) await database.switchBranch(origin);
+    return changes.map(change => change.id);
   }
   /**
    * 此刻本页记住的位置作为写入时的预期分支（测试注入点 `expected`，ADMIN-US-250 AC#9）：打开着的平台分支与库里它此刻的激活次数；库已不在

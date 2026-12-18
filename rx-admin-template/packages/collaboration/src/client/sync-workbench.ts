@@ -2105,8 +2105,8 @@ export class SyncWorkbench {
     const generation = this.#generation;
     const controller = this.#controller;
     if (controller?.gate?.reason === 'busy' && controller.gate.remote) return;
-    // 库停在主干镜像上（拉取进行中，或误写被拦在镜像上、起了 mirror-dirty 遮罩）：读到的是镜像的工作树，不是这条分支的 ↑N，沿用上一次的值
-    // （ADMIN-US-236 AC#1）；拉取结束、搬走或遮罩撤掉之后会再算一次
+    // 拉取进行中（落地不切换，US-332；但停在「主干」位置时会换到新建的分支、本页记住的位置随后才改）或误写被拦在镜像上、起了 mirror-dirty
+    // 遮罩（库停在主干镜像上）：读到的不是这条分支的 ↑N，沿用上一次的值（ADMIN-US-236 AC#1）；拉取结束、搬走或遮罩撤掉之后会再算一次
     if (this.#running === 'pull' || controller?.gate?.reason === 'mirror-dirty') return;
     if (this.#running === 'push' && !settled) return;
     const kept: PushableCounts = {
