@@ -106,7 +106,7 @@ INVEST 检查清单:
     把同名锁的持有者与排队者（含 clientId）和本页自己的 clientId 记在那条请求的 `blockers` 上；下一例出现时直接看出是哪个客户端。
 - 第二例（PR #12 [run 50345410942](https://github.com/aiao-io/aiao/actions/runs/50345410942) 的 angular-en 3/3，`terms-walkthrough.spec.ts:93` 开库等不到 `branch-chip`）带上了 `blockers`：
   - 被中止的同样是装触发器那一批 `COMMIT` 的独占 `gate`；本页仍只有一种 `##rx-private-` 后缀。
-  - `blockers.held` 里拿着这把独占 `gate` 的 clientId 等于本页自己（`self`），没有排队者；而本页记录里 78 次跨连接 `gate` 申请全都放开了，最后一次在 `3627.7`，中止在 `3681.3` 之后。
+  - `blockers.held` 里拿着这把独占 `gate` 的 clientId 等于本页自己（`self`），没有排队者；而本页记录里的跨连接 `gate` 申请全都放开了，最后一次在 `3627.7`，中止在 `3681.3` 之后。
   - 所以挡住它的不是别的标签页、文档或 worker，而是本页里一次没经 `navigator.locks.request` 实例方法的申请（例如直接调 `LockManager.prototype.request`），或浏览器在「批下」与「中止」之间的竞态。
   - 再补的诊断：记录器同时包住 `LockManager.prototype.request`（这类申请记 `viaPrototype`），跨连接的独占 `gate` 申请记下调用栈（`stack`）；下一例直接看出是哪段代码拿着它。
 
