@@ -11,8 +11,8 @@
  */
 
 import { AiaoRx, cloneEntityClasses, SyncType, type AiaoRxIdentity, type EntityType } from '@aiao/rx';
-import { firstValueFrom } from 'rxjs';
 import { Todo } from '@aiao/rx-test/entities';
+import { firstValueFrom } from 'rxjs';
 import { AiaoRxAdapterWaSqlite } from '../AiaoRxAdapterSqlite.js';
 import { asyncWasmPath } from './wa-sqlite-wasm.js';
 

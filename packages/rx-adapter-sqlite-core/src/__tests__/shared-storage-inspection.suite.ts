@@ -85,7 +85,8 @@ function supportedInspection(harness: DeviceStorageHarness): void {
   afterEach(async () => {
     const instances = created.splice(0);
     for (const rx of instances) await rx.disconnectAll();
-    for (const rx of instances) await rx.getAdapter(harness.adapterName).then(adapter => (adapter as LocalAiaoRxAdapter).dropStorage?.());
+    for (const rx of instances)
+      await rx.getAdapter(harness.adapterName).then(adapter => (adapter as LocalAiaoRxAdapter).dropStorage?.());
     await harness.release?.();
   });
 
