@@ -73,6 +73,7 @@ tags: [core, identity, device-data, storage, admin]
 - AC#3：另一个标签页先放开、拿到「库开着」的独占锁才删；不肯放开（`onStorageReleaseRequest` 返回 `false`）立刻返回 `blocked` 并写明库名，被挂起收不到广播的到时返回 `blocked`（`reason: 'timeout'`），一个都不删。同页另一个实例：核心 spec 与共享套件的两条 AC#3 用例；跨上下文：[identity-data-removal-cross-context.spec.ts](../../../packages/rx-adapter-wa-sqlite/src/__tests__/identity-data-removal-cross-context.spec.ts) 用专用 Worker（独立 realm 与事件循环、同源共用 BroadcastChannel 与 Web Locks）跑放开、拒绝、事件循环被卡住三种情形，真 Chromium。锁要等适配器真正关掉才放（`#init_storage_presence` 等登记中的拆卸走完），Electron 宿主在会话关掉之前拒删的竞态由共享套件在桌面后端上钉住。
 - AC#4：没带确认时返回 `pending` 并列出库与条数、一个都不删，带 `discardPending: true` 再调用才删：核心 spec「AC#4」与共享套件「AC#4」（`SyncType.Full` 带远端的库写一行，待推送 1 条）。平台数的是变更日志里还没推上去的记录（各分支、同一事务算一条，口径同待推数），协议特有的状态由 `countPending` 补充；本机没有的库不打开（`inspectStorage()` 报 `missing` 时跳过）。
 - AC#5：同一组用例在 wa-sqlite、sqlite-wasm、sqlite、sqliteai、Electron 的 `setup` 里登记 `identityDataRemovalSuite`，PGlite 跑同名 spec，结论一致（复验：各包 `pnpm nx test <项目> -- src/__tests__/setup.spec.ts -t "Identity data removal"`，PGlite `pnpm nx test rx-adapter-pglite -- src/__tests__/identity-data-removal.spec.ts`）。⚠️ Tauri 不在其中：Rust 宿主没有删库文件的 `drop` 请求（US-313 起即如此，`AiaoRxAdapterTauri` 不实现 `dropStorage()`），按身份移除对它在删任何库之前明确拒绝；补上要改 Rust 宿主与它的 conformance 作业，本机没有 Rust 工具链，留在本故事里。
+- Admin 替代做法换成平台入口（roadmap 批次 23 的关闭条件）：移除工作台副本、全部移除并退出、ADMIN-US-236 的重新载入经 `dropWorkbenchCopy()` 改走 `removeAiaoRxIdentityData()`，storefront 退出删用户库同；协作包单测 `device-copy.spec.ts` / `device-data.spec.ts` 本机通过，Admin 全栈 e2e 由 PR #12 的 CI 验证，本机不跑。
 
 ## 技术笔记
 

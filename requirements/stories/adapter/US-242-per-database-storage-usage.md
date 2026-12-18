@@ -64,7 +64,7 @@ tags: [adapter, storage, device-data, admin]
 - AC#3：同一套件与 PGlite spec「两个库各算各的」：写进一个库，另一个库的读数逐字节不变。
 - AC#4：方法缺席即不支持（`AiaoRxAdapterLocalBase.storageUsage?()`），没有回退到站点估算；认不出本库存储的后端在没连着时明确拒绝：[storage-inspection.spec.ts](../../../packages/rx-adapter-sqlite-core/src/__tests__/worktree/storage-inspection.spec.ts)「认不出本库存储的后端」，Electron（库在宿主进程里）在共享套件「没连着」用例里拒绝，PGlite `opfs-ahp://` 拒绝；没连着时能读的后端读出与连着时同一个数（同一用例）。
 - 后端：共享套件在 wa-sqlite（IndexedDB VFS）、sqlite-wasm（idb）、sqlite / sqliteai（OPFS）、Electron 本机跑通；Tauri 的 `conformance/setup.spec.ts` 已登记 `storageUsageSuite`，由 CI 的 Rust 作业跑（本机没有 Rust 工具链）。
-- Admin「此设备上的数据」的占用从 `navigator.storage.estimate()` 的站点估算换成工作台副本按库读出的占用（ADMIN-US-234 背景「平台入口替换」，`device-data.spec.ts` 断言文案）。
+- Admin「此设备上的数据」的占用从 `navigator.storage.estimate()` 的站点估算换成工作台副本按库读出的占用（ADMIN-US-234 背景「平台入口替换」；协作包单测 `device-data.spec.ts` 断言文案，本机通过；Admin 全栈 e2e 的同一断言由 PR #12 的 CI 验证）。
 
 ## 技术笔记
 
