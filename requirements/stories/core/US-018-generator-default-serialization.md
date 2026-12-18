@@ -212,7 +212,7 @@ G4.2 把 `undefined` 列进了"改写后守卫的实际落点"，这里是对该
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
 AC#10 ✅：回归与 G5 迁移表（[generator-default.md](../../../website/docs/migration/generator-default.md)）均已就位；实现随 `a63321c9`（旧仓库 [aiao-io/rxdb#39](https://github.com/aiao-io/rxdb/pull/39)，标题是 HTTP 适配器）合入，提交与 PR 当时都没有标破坏性。
-原 PR 的描述末尾已补「BREAKING CHANGE（补注）」一节：写明首发版本 `@aiao/rx-client-generator@0.0.26`、五类 `default` 的变更前后与迁移做法，并链到迁移表；发布侧的 Release 文本是旧仓库 `v0.0.26` 的 GitHub Release「⚠️ Breaking Changes」里 `rxdb-client-generator` 那一条（同样链到迁移表与 #39）。CHANGELOG 的 0.0.26 补录照旧保留，不作为这一条的证据。发布侧约束见 [roadmap 约束 12](../../roadmap.md#排期约束)。
+原 PR 的描述末尾已补「BREAKING CHANGE（补注）」一节：写明首发版本 `@aiao/rx-client-generator@0.0.26`、五类 `default` 的变更前后与迁移做法，并链到迁移表；发布侧的 Release 文本是旧仓库 `v0.0.26` 的 GitHub Release「⚠️ Breaking Changes」里生成器那一条（同样链到迁移表与 #39）。CHANGELOG 的 0.0.26 补录照旧保留，不作为这一条的证据。发布侧约束见 [roadmap 约束 12](../../roadmap.md#排期约束)。
 
 ## 技术笔记
 
