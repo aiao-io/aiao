@@ -89,7 +89,7 @@ INVEST 检查清单:
   该用例的浏览器上下文里只有一个页面，不是「别的标签页读得久」那种范围外情形。频率从「同一提交 4 轮挂 3 轮」降到 2 轮 1 例，没有清零。
   两轮里其余失败（`acceptance-base.spec.ts:57` 退出清理、`branch-succession.spec.ts:500`、`local-decommission.spec.ts:261`、`protection.spec.ts:569`）
   的页面与 trace 里都没有 `database is locked` / `disk I/O error`，与本故事无关。
-- 剩余：撞上的是哪一把锁已查清（跨连接的独占 `gate`），挡住它的客户端待下一例 CI 的 `blockers` 记录确认。
+- 剩余：撞上的是跨连接的独占 `gate`，持有者是本页自己但不在申请记录里；申请它的代码路径待下一例 CI 的 `stack` / `viaPrototype` 记录确认。
   Admin 全栈 e2e 登录时在页面上记下每次 Web Locks 请求（锁名、模式与请求、批下、放开的时刻），`enterWorkbench` 等不到同步组或分支芯片时
   连同 `navigator.locks.query()` 的快照附进 Playwright 报告的 `web-locks.json`（[web-locks.ts](../../../rx-admin-template/packages/collaboration/e2e/support/web-locks.ts)），
   CI 的 `playwright-<矩阵键>` 产物里带着报告。父类锁名里 `##rx-private-` 后缀有几种，同一库文件就开了几条连接（正常开库只有一种）；
@@ -104,6 +104,11 @@ INVEST 检查清单:
     登录之后又整页导航到 `/dashboard`，登录页那个文档的请求不在记录里；失败时的 `query()` 快照是一分钟之后取的，那时已经没有锁。
   - 补的诊断：[web-locks.ts](../../../rx-admin-template/packages/collaboration/e2e/support/web-locks.ts) 在请求被中止的那一刻另抓一份 `navigator.locks.query()`，
     把同名锁的持有者与排队者（含 clientId）和本页自己的 clientId 记在那条请求的 `blockers` 上；下一例出现时直接看出是哪个客户端。
+- 第二例（PR #12 [run 50345410942](https://github.com/aiao-io/aiao/actions/runs/50345410942) 的 angular-en 3/3，`terms-walkthrough.spec.ts:93` 开库等不到 `branch-chip`）带上了 `blockers`：
+  - 被中止的同样是装触发器那一批 `COMMIT` 的独占 `gate`；本页仍只有一种 `##rx-private-` 后缀。
+  - `blockers.held` 里拿着这把独占 `gate` 的 clientId 等于本页自己（`self`），没有排队者；而本页记录里 78 次跨连接 `gate` 申请全都放开了，最后一次在 `3627.7`，中止在 `3681.3` 之后。
+  - 所以挡住它的不是别的标签页、文档或 worker，而是本页里一次没经 `navigator.locks.request` 实例方法的申请（例如直接调 `LockManager.prototype.request`），或浏览器在「批下」与「中止」之间的竞态。
+  - 再补的诊断：记录器同时包住 `LockManager.prototype.request`（这类申请记 `viaPrototype`），跨连接的独占 `gate` 申请记下调用栈（`stack`）；下一例直接看出是哪段代码拿着它。
 
 ## 技术笔记
 

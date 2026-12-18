@@ -25,6 +25,10 @@ interface LockRequestRecord {
   releasedAt?: number;
   /** `ifAvailable` 没拿到（回调收到 `null`），或请求被中止 / 出错 */
   ended?: 'unavailable' | 'aborted' | 'error';
+  /** 跨连接的独占 `gate` 申请的调用栈：CI 一例里本页自己拿着它却不在记录里，要看是谁申请的 */
+  stack?: string;
+  /** 经 `LockManager.prototype.request` 而不是 `navigator.locks.request` 申请的 */
+  viaPrototype?: true;
   /** 被中止的那一刻同名锁的持有者与排队者（含 clientId），以及本页文档自己的 clientId */
   blockers?: { readonly held: readonly LockInfo[]; readonly pending: readonly LockInfo[]; readonly self?: string };
 }
@@ -38,56 +42,70 @@ const recordWebLocks = ({ key, limit }: { key: string; limit: number }) => {
   if (!locks || Reflect.has(globalThis, key)) return;
   const log: LockRequestRecord[] = [];
   Reflect.set(globalThis, key, log);
-  const request = locks.request.bind(locks) as (
+  const original = LockManager.prototype.request as (
+    this: LockManager,
     name: string,
     options: LockOptions,
     callback: LockGrantedCallback<unknown>
   ) => Promise<unknown>;
-  const recorded = (name: string, ...rest: unknown[]): Promise<unknown> => {
-    const callback = rest.at(-1) as LockGrantedCallback<unknown>;
-    const options = (rest.length > 1 ? rest[0] : {}) as LockOptions;
-    const record: LockRequestRecord = {
-      name,
-      mode: options.mode ?? 'exclusive',
-      ifAvailable: options.ifAvailable === true,
-      requestedAt: performance.now()
+  const request = (name: string, options: LockOptions, callback: LockGrantedCallback<unknown>) =>
+    original.call(locks, name, options, callback);
+  const recordVia =
+    (viaPrototype: boolean) =>
+    (name: string, ...rest: unknown[]): Promise<unknown> => {
+      const callback = rest.at(-1) as LockGrantedCallback<unknown>;
+      const options = (rest.length > 1 ? rest[0] : {}) as LockOptions;
+      const record: LockRequestRecord = {
+        name,
+        mode: options.mode ?? 'exclusive',
+        ifAvailable: options.ifAvailable === true,
+        requestedAt: performance.now()
+      };
+      if (viaPrototype) record.viaPrototype = true;
+      if (name.endsWith('##gate') && !name.includes('##rx-private-') && record.mode === 'exclusive')
+        record.stack = new Error('gate').stack?.split('\n').slice(2, 12).join('\n');
+      log.push(record);
+      if (log.length > limit) log.shift();
+      const released = () => {
+        record.releasedAt = performance.now();
+      };
+      const granted = (lock: Lock | null) => {
+        if (!lock) {
+          record.ended = 'unavailable';
+          return callback(lock);
+        }
+        record.grantedAt = performance.now();
+        const result = callback(lock);
+        void Promise.resolve(result).then(released, released);
+        return result;
+      };
+      const snapshotBlockers = () =>
+        locks.query().then(
+          snapshot => {
+            const same = (info: LockInfo) => info.name === name;
+            const self = snapshot.held?.find(info => info.name?.includes('##rx-private-'))?.clientId;
+            record.blockers = {
+              held: (snapshot.held ?? []).filter(same),
+              pending: (snapshot.pending ?? []).filter(same),
+              self
+            };
+          },
+          () => undefined
+        );
+      return request(name, options, granted).then(undefined, (error: unknown) => {
+        if (record.grantedAt === undefined)
+          record.ended = error instanceof DOMException && error.name === 'AbortError' ? 'aborted' : 'error';
+        if (record.ended === 'aborted') void snapshotBlockers();
+        throw error;
+      });
     };
-    log.push(record);
-    if (log.length > limit) log.shift();
-    const released = () => {
-      record.releasedAt = performance.now();
-    };
-    const granted = (lock: Lock | null) => {
-      if (!lock) {
-        record.ended = 'unavailable';
-        return callback(lock);
-      }
-      record.grantedAt = performance.now();
-      const result = callback(lock);
-      void Promise.resolve(result).then(released, released);
-      return result;
-    };
-    const snapshotBlockers = () =>
-      locks.query().then(
-        snapshot => {
-          const same = (info: LockInfo) => info.name === name;
-          const self = snapshot.held?.find(info => info.name?.includes('##rx-private-'))?.clientId;
-          record.blockers = {
-            held: (snapshot.held ?? []).filter(same),
-            pending: (snapshot.pending ?? []).filter(same),
-            self
-          };
-        },
-        () => undefined
-      );
-    return request(name, options, granted).then(undefined, (error: unknown) => {
-      if (record.grantedAt === undefined)
-        record.ended = error instanceof DOMException && error.name === 'AbortError' ? 'aborted' : 'error';
-      if (record.ended === 'aborted') void snapshotBlockers();
-      throw error;
-    });
-  };
+  const recorded = recordVia(false);
   Reflect.set(locks, 'request', recorded);
+  // 绕过实例方法、直接调原型上的 request 的申请同样记下（CI 一例里本页拿着的 gate 不在记录里）
+  const viaPrototype = recordVia(true);
+  LockManager.prototype.request = function (this: LockManager, name: string, ...rest: unknown[]) {
+    return this === locks ? viaPrototype(name, ...rest) : original.apply(this, [name, ...rest] as never);
+  } as LockManager['request'];
 };
 
 /** 在这个浏览器上下文之后载入的每个页面上记下 Web Locks 请求（见 {@link attachWebLocks}）。 */
