@@ -5,7 +5,7 @@ status: Backlog
 priority: Low
 epic: epic-015-identity-scoped-sync
 created: 2026-12-14
-updated: 2026-12-15
+updated: 2026-12-18
 tags: [adapter, supabase, sync, remote-backend, performance]
 candidate_acs: [6]
 ---
@@ -22,13 +22,13 @@ candidate_acs: [6]
 
 价值待证，留在立项池。来源是 Supabase 第二轮标准化讨论稿（`next-111` 分支 `PLAN.md` 第 5 节建议 3），评审确认它有真实收益，也有远端重建保护被绕过的风险。
 
-今天没有用户踩得到的具体症状：基线一轮 16 次请求里有 11 次是元数据（成员 18 次里同样 11 次），但还没有实测把它对应到用户看得到的耗时或配额损失。
+今天没有用户踩得到的具体症状：立项时购物车一轮 16 次请求里有 11 次是元数据（成员 18 次里同样 11 次），这条路径上的已由 US-245 消掉（见「基线」）；不走单分区批读的多分区拉取还没有实测把元数据往返对应到用户看得到的耗时或配额损失。
 
 ## 现状
 
 **远端身份每次都问。** [`AiaoRxAdapterSupabase.backendId()`](../../../packages/rx-adapter-supabase/src/AiaoRxAdapterSupabase.ts) 不缓存，每次调用都打 `rx_backend_id`。同步插件的不变式写在 [`remote-backend.ts`](../../../packages/rx-plugin-sync/src/remote-backend.ts) 文件头：入口比对一次，拉回的每一轮、推送的回执在落库之前再比对一次，「前后两次都是同一个身份，夹在中间的那次往返才算这个远端上的进度」。
 
-**基线里 7 次 `rx_backend_id` 的来处**（按代码逐步推出，与用例的分项相符）：
+**立项时（US-245 之前）购物车一轮 7 次 `rx_backend_id` 的来处**（按代码逐步推出，与当时用例的分项相符）：
 
 | 步骤       | 次数 | 来处                                                                                      |
 | ---------- | ---- | ----------------------------------------------------------------------------------------- |
@@ -54,17 +54,12 @@ SELECT pg_catalog.version();
 
 ## 基线
 
-[购物车集成用例](../../../rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts)的分组「只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）」按「拉购物车 → 推送 → 再拉购物车」的次序，数一轮经网关调用的各个函数。这个分组随 ADMIN-US-288 引入（[PR #292](https://github.com/aiao-io/aiao/pull/292)）。
+[购物车集成用例](../../../rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts)的分组「只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）」数一轮经网关调用的各个函数。立项时普通用户一轮 16 次、有一个可读工作台的成员 18 次，元数据往返各占 11 次（`rx_backend_id` 7、`rx_entity_sync_info` 2、`rx_caller_buckets` 2）。[US-245](US-245-supabase-backend-check-in-request.md)、[US-247](US-247-conditional-push-replaces-pre-pull.md) 交付之后，同一分组断言：
 
-| 账号                                     | 合计 | `rx_backend_id` | `rx_entity_sync_info` | `rx_caller_buckets` | `rx_pull_bucket_changes` | `rx_mutations` |
-| ---------------------------------------- | ---- | --------------- | --------------------- | ------------------- | ------------------------ | -------------- |
-| 普通用户（公开、个人两个分区）           | 16   | 7               | 2                     | 2                   | 4                        | 1              |
-| 有一个可读工作台的成员（多一个工作台区） | 18   | 7               | 2                     | 2                   | 6                        | 1              |
+- 有 0 / 1 / 3 个可读工作台的账号都只拉本人分区，一轮 3 次（`rx_sync_exchange` 2 次、`rx_mutations` 1 次），不再单独问 `rx_backend_id`；
+- 条件推送的一轮只有 1 次（`rx_mutations_reconcile`）。
 
-按代码推出的变化，落地时改这两条用例，以用例为准：
-
-- 阶段 A 去掉两次拉取开头的比对：`rx_backend_id` 7 → 5，普通用户合计 14，成员 16。购物车这一轮每个入口本来就只问一次分区，「一个入口只问一次分区」不改这两条用例，收益在 `pull()` 一轮拉多个分区实体、或级联拉到多个分区仓库时。
-- 阶段 B（候选）让不经批读的分区拉取在落库之前比对响应里的标识。批读与写入的请求内核对见 [US-245](US-245-supabase-backend-check-in-request.md)，购物车这一轮的数以它为准。
+购物车这条路径上本故事要合并的元数据往返已经没有了。剩下的收益只在不走单分区批读的多分区拉取上：`pull()` 一轮拉多个分区实体、`includeRelated` 级联到多个分区仓库时，每个仓库仍各问一次可读分区，`pullBucketedRepository` 开头仍比对一次远端身份。解锁时先在那条路径上重测基线（2026-12-18 owner 定：改基线，留在立项池）。
 
 ## 交付阶段
 
@@ -119,7 +114,7 @@ SELECT pg_catalog.version();
 | 2   | 远端在入口比对之后、第一次数据往返之前被重建                                                       | 拉取                   | 落库前的比对抛 `RemoteBackendMismatchError`，游标、进度与本地行都不动                                      | ⬜   |
 | 3   | 会话在入口比对之后换号                                                                             | 拉取                   | 身份不一致被拦下，一行都不写                                                                               | ⬜   |
 | 4   | `pull()` 一轮拉多个分区实体；或 `pullRepository(..., { includeRelated: true })` 级联到多个分区仓库 | 数 `rx_caller_buckets` | 一个入口只有一次；撤权清理照常                                                                             | ⬜   |
-| 5   | 阶段 A 落地                                                                                        | 跑请求预算用例         | `rx_backend_id` 两类账号都是 5，用例改数                                                                   | ⬜   |
+| 5   | 阶段 A 落地；不走单分区批读的多分区 `pull()`                                                       | 数 `rx_backend_id`     | 每个分区仓库少了拉取开头那一次比对；请求预算按解锁时重测的基线改数                                         | ⬜   |
 | 6   | 阶段 B：新服务端，不经批读的分区拉取                                                               | 拉取                   | 落库前的比对用响应里的远端标识，不再单独请求                                                               | ⬜   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过

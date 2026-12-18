@@ -34,7 +34,7 @@ Admin 连 Supabase 只用一套标准逻辑：会话、身份、按身份分库�
 
 ## 后续候选
 
-协作服务端迁到平台的仅经 PR 能力：根 [epic-017](../../../requirements/epics/epic-017-pr-only-team-data.md) 的 US-321（提交图远端交换）、US-322（仅经 PR 写入）、US-239（成员、邀请与协作实时）。三条都价值待证，平台交付后另立 Admin 故事；在此之前协作包按 D-14 的蓝图演进，迁移成本的增长登记在根 epic-017。
+协作服务端迁到平台的仅经 PR 能力：根 [epic-017](../../../requirements/epics/epic-017-pr-only-team-data.md) 的 US-321（提交图远端交换）、US-322（仅经 PR 写入）、US-239（成员、邀请与协作实时）。owner 2026-12-18 已解锁（[D-41](../decisions.md#d-41协作服务端迁到平台)），排在根 [roadmap 批次 23](../../../requirements/roadmap.md#批次-23supabase-适配器与-admin-协作包)；平台交付后另立 Admin 故事；在此之前协作包按 D-14 的蓝图演进，迁移成本的增长登记在根 epic-017。
 
 ## 非目标
 

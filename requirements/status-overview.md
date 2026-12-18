@@ -162,7 +162,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ⬜ [US-327 启用提交能力的库的备份与恢复组合验收：分支、分支头、版本历史与未提交修改原样回来](stories/collaboration/US-327-working-tree-backup-restore-acceptance.md)
 - ⬜ [US-330 工作树变更流与全部分支的汇总：未提交条数随写入更新，一次读出各分支的头、未提交条数与领先落后](stories/collaboration/US-330-working-tree-change-stream-branch-summary.md)
 - ⬜ [US-331 检出位认领状态的公开查询：不挂上就知道某个检出位此刻是否被别的标签页占着](stories/collaboration/US-331-checkout-claim-state-query.md)
-- ⬜ [US-332 拉取不再切到主干镜像：导入提交到非激活分支，或分支级写保护](stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md)
+- ⬜ [US-332 拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换](stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md)
 - ✅ [US-333 写入前置条件：普通写入口带预期分支与记录基线，落库的同一事务里核对](stories/collaboration/US-333-write-preconditions-expected-branch-record-baseline.md)
 
 ### [公开 API 门禁](epics/epic-007-public-api-gates.md)

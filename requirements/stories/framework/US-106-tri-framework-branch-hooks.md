@@ -2,10 +2,10 @@
 id: US-106
 title: 三端绑定包装分支命令：建分支、删分支、对比分支与分支列表
 status: Backlog
-priority: Low
+priority: High
 epic: epic-006-working-tree-commits
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-18
 tags: [framework, angular, react, vue, branch, tri-framework, admin]
 ---
 

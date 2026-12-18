@@ -2,10 +2,10 @@
 id: US-542
 title: EntityList 外部只读入参、撤销开关与行装饰位：三端由宿主页面关掉写入口与撤销、给行加标记
 status: Backlog
-priority: Medium
+priority: High
 epic: epic-010-model-driven-admin-framework
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-18
 tags: [domain, admin-framework, rx-model, entity-list, tri-framework, admin]
 ---
 

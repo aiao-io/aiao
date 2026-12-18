@@ -2,10 +2,10 @@
 id: US-913
 title: Supabase JWT 本地验签包：@aiao/supabase-jwt
 status: Backlog
-priority: Medium
+priority: High
 epic: epic-018-server-public-packages
 created: 2026-12-08
-updated: 2026-12-08
+updated: 2026-12-18
 tags: [supabase, jwt, auth, server, packaging]
 ---
 
@@ -19,7 +19,11 @@ tags: [supabase, jwt, auth, server, packaging]
 
 ## 解决的问题
 
-协作命令入口的 `identity.ts`（配合 `encoding.ts` 的验签部分）已交付生产级本地验签：按签名密钥验 Supabase access token，JWKS（生产）与 HS256 共享密钥（本地隔离栈）由部署环境显式二选一，都缺或都给时启动即失败，运行中不在两种方式之间回退；验签只用 WebCrypto。该实现目前随 admin-template 私有包，闭源企业平台与未来产品无法依赖。
+协作命令入口的 `identity.ts`（配合 `encoding.ts` 的验签部分）已交付生产级本地验签：按签名密钥验 Supabase access token，JWKS（生产）与 HS256 共享密钥（本地隔离栈）由部署环境显式二选一，都缺或都给时启动即失败，运行中不在两种方式之间回退；验签只用 WebCrypto。该实现目前在 Admin 的产品私有协作包里（`@rx-admin-template/collaboration`，`private: true`），闭源企业平台与未来产品无法依赖。
+
+## 立项
+
+2026-12-18 owner 拍板：开源发布到 npm `@aiao` 作用域，协作包在同一个 PR 里改用本包、删掉原实现，仓库里不留两份。排在 [roadmap 批次 23](../../roadmap.md#批次-23supabase-适配器与-admin-协作包) 主线第 2 步。
 
 ## 范围边界
 
@@ -30,12 +34,12 @@ tags: [supabase, jwt, auth, server, packaging]
 - **残留窗口口径**：本地验签只证明「这是一个有效会话」；账号在 Auth 里被删除后，已签发 token 在过期前仍能通过——作为包的公开语义文档化，与 admin-template 现状一致
 - **运行时一致**：只用 WebCrypto 与标准库，Node、Deno 与 Workers（workerd）跑同一组用例
 - **发布纪律**：TSDoc 补齐、可发布构建、npm `@aiao` 作用域
+- **协作包同 PR 改用**：协作命令入口（Edge Function 与 Node 两个入口）改从本包导入，`identity.ts` 与 `encoding.ts` 的验签实现删掉
 
 ### Out of Scope
 
 - GoTrue Admin API 操作与邮箱确认流程（调用方自理）
 - 闭源企业平台 `@aiao/platform-jwt` 的改造（在闭源仓库决定改为依赖还是保留）
-- admin-template 协作包回采本包（后续单独评估）
 
 ## 验收标准
 
@@ -47,6 +51,7 @@ tags: [supabase, jwt, auth, server, packaging]
 | 4   | 有效会话与轮换后的 JWKS                | 验签并观测网络调用                     | 密钥已缓存时零网络调用；公钥轮换后新 token 经 kid 未命中刷新路径可验；刷新后仍未知按「验签不可用」拒绝 | ⬜   |
 | 5   | Node、Deno 与 Workers（workerd）运行时 | 跑同一组用例                           | 结果一致（WebCrypto 同代码）                                                                           | ⬜   |
 | 6   | 账号已删除、token 未过期               | 验签                                   | 仍通过（按残留窗口口径），包文档写明该语义                                                             | ⬜   |
+| 7   | 协作包改从本包导入                     | 跑协作包单测、Deno 验签用例与全栈 e2e  | 全部通过；协作包里不再有验签实现的副本                                                                 | ⬜   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
@@ -54,7 +59,7 @@ tags: [supabase, jwt, auth, server, packaging]
 
 ## 技术笔记
 
-- 来源：admin-template 协作命令入口 `rx-admin-template/packages/collaboration/src/server/identity.ts` 与 `encoding.ts` 的验签部分。**该代码当前在 `admin-template` 分支，尚未合入 main**：抽包以该分支的已交付实现为准，开工前置是该代码合入 main（或抽包 PR 直接基于 `admin-template` 分支先行）
+- 来源：协作命令入口 `rx-admin-template/packages/collaboration/src/server/identity.ts` 与 `encoding.ts` 的验签部分，已在 main；回归基线是同目录的 `identity.spec.ts` 与 `scripts/deno-identity.mjs`
 - 配置校验放工厂（启动路径），运行中零分支切换；错误码区分「验签不通过」与「验签不可用」（调用方可映射 401 / 503）
 
 ## 实现文件

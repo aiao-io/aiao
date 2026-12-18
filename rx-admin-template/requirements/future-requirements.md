@@ -134,19 +134,19 @@ Admin 模板通用能力：
 
 ### 平台能力候选（来自 Supabase 接入标准化）
 
-2026-11-28 owner 定方向（[D-11](decisions.md#d-11supabase-接入走平台标准层)）：连 Supabase 走平台标准逻辑。连接层的平台缺口已立项，由 [ADMIN-EPIC-005](epics/ADMIN-EPIC-005.md) 消费（平台 US-237 会话层、US-039 整库一个作用域、US-238 只接身份与授权）。Admin 独有、日志同步给不了的部分在根 requirements 登记为 [epic-017](../../requirements/epics/epic-017-pr-only-team-data.md)，价值待证：
+2026-11-28 owner 定方向（[D-11](decisions.md#d-11supabase-接入走平台标准层)）：连 Supabase 走平台标准逻辑。连接层的平台缺口已立项，由 [ADMIN-EPIC-005](epics/ADMIN-EPIC-005.md) 消费（平台 US-237 会话层、US-039 整库一个作用域、US-238 只接身份与授权）。Admin 独有、日志同步给不了的部分在根 requirements 登记为 [epic-017](../../requirements/epics/epic-017-pr-only-team-data.md)，owner 2026-12-18 已解锁（[D-41](decisions.md#d-41协作服务端迁到平台)），排在根 [roadmap 批次 23](../../requirements/roadmap.md#批次-23supabase-适配器与-admin-协作包)：
 
 - [US-321](../../requirements/stories/collaboration/US-321-supabase-commit-exchange.md) Supabase 上的提交图远端交换；
 - [US-322](../../requirements/stories/collaboration/US-322-pr-only-write-mode.md) 仅经 PR 写入；
 - [US-239](../../requirements/stories/adapter/US-239-supabase-team-membership-realtime.md) 团队成员、邀请与协作实时。
 
-平台交付并解锁之后，另立 Admin 故事把协作服务端迁上去；在那之前协作包按 [D-14](decisions.md#d-14单一数据通道) 的蓝图演进，迁移成本的增长由根 epic-017 登记。
+平台交付之后，另立 Admin 故事把协作服务端迁上去；在那之前协作包按 [D-14](decisions.md#d-14单一数据通道) 的蓝图演进。
 
 ### 平台能力候选（来自混合写入）
 
 2026-12-12 登记，验证与排期见[路线图](roadmap.md#后续验证与优化日志游标与全库锁)：
 
-- 日志写入不再全库排队。平台靠一把全库咨询锁让日志 id 顺序等于提交顺序，所有写日志的事务都排它。候选做法是按实体与分区缩小锁的范围（拉取游标本来就按实体与分区分开），或者让拉取只读到最老的未提交事务之前。先由 [ADMIN-EPIC-011](epics/ADMIN-EPIC-011.md) 交付之后的并发写入基准判断要不要做，要做时在根 requirements 立项。
+- 日志写入不再全库排队。平台靠一把全库咨询锁让日志 id 顺序等于提交顺序，所有写日志的事务都排它。候选做法是按实体与分区缩小锁的范围（拉取游标本来就按实体与分区分开），或者让拉取只读到最老的未提交事务之前。先由 [ADMIN-EPIC-011](epics/ADMIN-EPIC-011.md) 交付之后的并发写入基准判断要不要做，要做时在根 requirements 立项；基准排在根 [roadmap 批次 23](../../requirements/roadmap.md#批次-23supabase-适配器与-admin-协作包) 副线。
 
 ### 2026-11-17 代码评审登记的工程收敛
 
@@ -169,6 +169,6 @@ Admin 模板通用能力：
 
 ## Angular 与 Vue 的三端补验（D-30）
 
-本轮收口按 [D-30](decisions.md#d-30本轮收口只以-react-端验收angular-与-vue-不作为放行条件) 只以 React 端验收。之后恢复三端放行时：本轮标 `Done` 的故事里写「三端」的 AC，在 Angular 与 Vue（含 `-en` 项目）上补跑同一份全栈用例并恢复三端比对（ADMIN-US-225 AC#7），失败的按缺陷处理，不重开故事状态以外的范围。
+本轮收口按 [D-30](decisions.md#d-30本轮收口只以-react-端验收angular-与-vue-不作为放行条件) 只以 React 端验收。补验与恢复三端放行按 [D-40](decisions.md#d-40恢复三端放行) 排在根 roadmap 批次 23 主线第 1 步。之后恢复三端放行时：本轮标 `Done` 的故事里写「三端」的 AC，在 Angular 与 Vue（含 `-en` 项目）上补跑同一份全栈用例并恢复三端比对（ADMIN-US-225 AC#7），失败的按缺陷处理，不重开故事状态以外的范围。
 
 - ADMIN-US-242 AC#6 的用例（`e2e/shell/space-access-declaration.spec.ts`）依赖 React 用例构建里的夹具（`apps/react/src/e2e-fixture/`，`build-e2e`）：补验前给 Angular 与 Vue 各加一份同样由 localStorage 开关打开的夹具与用例构建，全栈用例改为托管它们。

@@ -2,10 +2,10 @@
 id: US-243
 title: 不建库判断本机库是否存在、有无内容
 status: Backlog
-priority: Low
+priority: High
 epic: epic-015-identity-scoped-sync
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-18
 tags: [adapter, storage, device-data, admin]
 ---
 

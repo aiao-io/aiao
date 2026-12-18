@@ -2,10 +2,10 @@
 id: US-329
 title: 导入支持已知浅边界：首次载入只取最近一段历史，不必下载主干全部提交
 status: Backlog
-priority: Low
+priority: High
 epic: epic-014-commit-graph-remote-exchange
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-18
 tags: [collaboration, working-tree, import, history, admin]
 ---
 

@@ -2,10 +2,10 @@
 id: US-330
 title: 工作树变更流与全部分支的汇总：未提交条数随写入更新，一次读出各分支的头、未提交条数与领先落后
 status: Backlog
-priority: Low
+priority: High
 epic: epic-006-working-tree-commits
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-18
 tags: [collaboration, working-tree, branch, admin]
 ---
 

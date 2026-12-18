@@ -27,8 +27,8 @@ owner: jimmy
 - **日志同步不替代提交图。** 日志同步按行传最终状态，不保留提交 ID、父链与原作者，也表达不了「只有合并能改共享数据」；同一个实体不同时走日志同步与提交交换（epic-015 非目标）。仅经 PR 的实体与直写实体可以在同一个部署里并存，各走各的通道（[Admin D-36](../../rx-admin-template/requirements/decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读)）；把主干上公开的记录写进只读投影、再经日志同步下行，是合并的只读下游，不算第二条写通道。
 - **服务端权威。** 共享数据、共享头与合并审计只在服务端事务里写；本地判定只是快速失败。
 - **规则以 Admin 协作契约的现行版本与下一版规则为准。** 现行版本 C01～C06 是 Admin 已交付的行为；[下一版规则](../../rx-admin-template/requirements/collaboration-contract.md#下一版规则)修订 C01～C06（C02、C03、C05 按 Admin D-15、D-16、D-19、D-20）并新增 C07～C11，随 Admin 对应故事交付生效。平台故事按验收时契约的生效版本取规则；审核绑定合并预览、审核聚合与共享数据唯一写入口（C04～C06）不被便捷入口放宽（Admin D-19）。[ADMIN-US-264](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-264-keep-approvals-on-clean-advance.md) 的「保留已有批准」是按空间显式开启、默认关闭的选项（D-19），平台化时同样只作选项、不作默认。
-- **Admin 不等平台。** Admin 仅经 PR 的实体只走提交交换 + 服务端权威合并（[Admin 决策](../../rx-admin-template/requirements/decisions.md#d-14单一数据通道) D-14；D-36 把它修订为按实体定写入模式，直写实体另走日志同步），协作私有包按同步工作台重做蓝图继续演进；本 Epic 的故事不是 Admin 的前置，平台交付后迁不迁、怎么迁由 Admin 另立故事评估。
-- **迁移成本随 Admin 下一版规则增长。** 平台化今天要承接的是 C01～C06；Admin 下一版规则落地后，迁移面还包括 C07～C11（同步词汇与计量、空间与角色、分支生命周期与可见性、主干保护与直接推送、工作树），以及接替（D-20）、合并预览惰性重算与批准的阶段归入（D-19）、自助建空间的定义者函数（D-21）与个人空间。这些先落在 Admin 私有协作包里，每多交付一条，迁到平台的工作量只增不减；协作包提交通道的字段类型限制也随之带入（Admin 由 ADMIN-US-246 在启动期报出）。三条平台故事（US-321、US-322、US-239）不因此改变范围，迁移面在解锁时按当时的契约生效版本重新评审。
+- **Admin 不等平台。** Admin 仅经 PR 的实体只走提交交换 + 服务端权威合并（[Admin 决策](../../rx-admin-template/requirements/decisions.md#d-14单一数据通道) D-14；D-36 把它修订为按实体定写入模式，直写实体另走日志同步），协作私有包按同步工作台重做蓝图继续演进；本 Epic 的故事不是 Admin 的前置。owner 2026-12-18 已决定迁移：平台交付之后由 Admin 另立故事改用平台包，在那之前协作包照常演进。
+- **迁移成本随 Admin 下一版规则增长。** 平台化今天要承接的是 C01～C06；Admin 下一版规则落地后，迁移面还包括 C07～C11（同步词汇与计量、空间与角色、分支生命周期与可见性、主干保护与直接推送、工作树），以及接替（D-20）、合并预览惰性重算与批准的阶段归入（D-19）、自助建空间的定义者函数（D-21）与个人空间。这些先落在 Admin 私有协作包里，每多交付一条，迁到平台的工作量只增不减；协作包提交通道的字段类型限制也随之带入（Admin 由 ADMIN-US-246 在启动期报出）。三条平台故事（US-321、US-322、US-239）不因此改变范围，迁移面在每条开工时按契约的生效版本重新评审。
 
 ## 目标
 
@@ -40,9 +40,9 @@ owner: jimmy
 
 > 本清单只列范围，**不带状态**。状态见 [status-overview](../status-overview.md)（真相源是各 story 的 YAML `status`）。
 
-- [US-321 Supabase 上的提交图远端交换：服务端存提交与引用，按预期头上传、分页下载，跨设备保留提交身份](../stories/collaboration/US-321-supabase-commit-exchange.md) (Medium)
-- [US-322 仅经 PR 写入：实体声明写入模式，共享数据只能经绑定候选的审核与原子合并改变](../stories/collaboration/US-322-pr-only-write-mode.md) (Medium) — 前置 US-321
-- [US-239 Supabase 团队成员、邀请与协作实时：邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员](../stories/adapter/US-239-supabase-team-membership-realtime.md) (Low)
+- [US-321 Supabase 上的提交图远端交换：服务端存提交与引用，按预期头上传、分页下载，跨设备保留提交身份](../stories/collaboration/US-321-supabase-commit-exchange.md) (High) — 前置 US-239
+- [US-322 仅经 PR 写入：实体声明写入模式，共享数据只能经绑定候选的审核与原子合并改变](../stories/collaboration/US-322-pr-only-write-mode.md) (High) — 前置 US-321、US-239
+- [US-239 Supabase 团队成员、邀请与协作实时：邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员](../stories/adapter/US-239-supabase-team-membership-realtime.md) (High)
 
 ## 非目标
 
@@ -50,12 +50,16 @@ owner: jimmy
 - 由实体配置生成 RLS；在浏览器里持有 service role 或其他绕过 RLS 的凭据。
 - 多区域部署、跨组织共享、组织层级。
 
-## 价值待证
+## 解锁记录
 
-具名使用方只有 Admin，它已有可用的产品实现；第二个使用方尚未出现。按 [CONVENTIONS「价值待证」](../CONVENTIONS.md#价值待证)，三条故事留在 Backlog 的立项池，各自的解锁信号写在故事的「解锁条件」节。解锁任何一条，都在本节补一条解锁记录。
+立项时具名使用方只有 Admin，它已有可用的产品实现，三条故事按 [CONVENTIONS「价值待证」](../CONVENTIONS.md#价值待证)留在立项池。
 
-## 待冻结的决策
+2026-12-18 owner 决定把 Admin 协作包的服务端迁到平台（US-321、US-322 解锁条件的第二条），三条一并解锁，同日冻结下一节的三项决策。排期见 [roadmap 批次 23](../roadmap.md#批次-23supabase-适配器与-admin-协作包) 主线第 4 步：US-239 → US-321 → US-322；平台交付之后由 Admin 另立故事迁移（主线第 5 步）。
 
-1. **服务端形态**：领域引擎用 TypeScript（Admin 现状，Edge Function 与 Node 入口共用一个引擎）还是 PL/pgSQL RPC（平台现有的 Supabase 部署只有 PostgREST + RPC + RLS，没有 Edge Function）。Admin D-09 第 1 条定过「不改写为 PL/pgSQL」，平台化时重新权衡。**阻塞 US-321 与 US-322。**
-2. **包划分**：客户端部分（写入模式声明、上传队列、导入）进 `rx-plugin-working-tree` 还是新包；服务端引擎与 SQL 放在哪个包、怎么发布。
-3. **合并规则的可配置面**：审批阶段、免审批、必须处理线程是平台默认还是全部交给应用。
+## 已冻结的决策
+
+owner 2026-12-18 定。
+
+1. **服务端形态：TypeScript 领域引擎。** Edge Function 与 Node 两个命令入口共用一个引擎，沿用 Admin D-09 第 1 条「不改写为 PL/pgSQL」；Admin 的单测、PostgreSQL 集成用例与全栈 e2e 是现成的回归基线。平台的 Supabase 部署因此从「只装参考 SQL」变成「参考 SQL 加一个函数」；验签与错误上报用 epic-018 的 `@aiao/supabase-jwt`、`@aiao/error-reporting`，批次 23 里排在本 Epic 之前。不采用 PL/pgSQL RPC：三方字段合并、候选、审核聚合与检查都要用 SQL 重写，现有的 TS 用例作废。
+2. **包划分：一个新插件包加三端绑定。** `rx-plugin-<名称>`（名称在 US-321 开工时定）：主入口是客户端（写入模式声明、上传队列、导入、PR 与审核客户端），`./server` 子路径是领域引擎与 fetch 风格的命令入口，SQL 迁移随包发布；三端绑定 `rx-plugin-<名称>-{angular,react,vue}`，API 对称。沿用 epic-018「不按 client/server 拆包」的守则，前端产物不引入 `./server`。
+3. **合并规则：平台给默认，应用可配。** 默认取 Admin 现行规则（要求修改阻塞、不能自审、批准随权限代次失效）；审批阶段、主干保护档位与保留已有批准的开关（默认关）由应用按工作台配置；任何配置都不放宽候选绑定、审核聚合与唯一写入口（C04～C06）。
