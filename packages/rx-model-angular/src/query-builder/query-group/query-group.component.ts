@@ -20,8 +20,10 @@ export interface UIRuleGroup {
   rules: Array<UIRule | UIRuleGroup>;
 }
 
+/** 拖拽放置模式：落在目标之前、之后，或放进目标分组。 */
 export type QueryDropMode = 'before' | 'after' | 'into';
 
+/** 拖拽状态快照。 */
 export interface QueryDragDropState {
   draggedItemId: string | null;
   targetItemId: string | null;
@@ -32,6 +34,7 @@ export interface QueryDragDropState {
   draggedItemHeight?: number | undefined;
 }
 
+/** 拖拽状态机：记录被拖项、目标项与放置模式，`drop` 时调用移动函数并复位。 */
 export class QueryDragDropHandler {
   readonly state = signal<QueryDragDropState>({
     draggedItemId: null,

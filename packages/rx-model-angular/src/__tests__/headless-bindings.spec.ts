@@ -83,6 +83,31 @@ class AllBindingsHostComponent {
   readonly table = injectQueryTable({ records: [item] });
 }
 
+/** 宿主用信号输入控制弹窗开关。 */
+@Component({ standalone: true, template: '' })
+class DialogInputHostComponent {
+  readonly options = signal<{ open: boolean; data: { id: string } }>({ open: false, data: { id: 'a' } });
+  readonly dialog = injectEntityDialog<string, { id: string }>(this.options);
+}
+
+/** 只传 entity 的表单与详情。 */
+@Component({ standalone: true, template: '' })
+class EntityInputHostComponent {
+  readonly options = signal<{ fields: FormFieldConfig[]; entity: Record<string, unknown>; mode: 'edit' }>({
+    fields,
+    entity: { title: 'A' },
+    mode: 'edit'
+  });
+  readonly form = injectEntityForm(this.options);
+  readonly detail = injectEntityDetail(this.options);
+}
+
+/** 查询构建器不传字段。 */
+@Component({ standalone: true, template: '' })
+class BareQueryBuilderHostComponent {
+  readonly query = injectQueryBuilder();
+}
+
 /** 以 zoneless 变更检测创建宿主组件并完成首次检测。 */
 function mount<T>(type: Type<T>) {
   TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
@@ -218,5 +243,39 @@ describe('Angular headless bindings', () => {
     expect(other.form.snapshot().data['title']).toBe('B');
     expect(other.dialog.snapshot()).toMatchObject({ open: true, data: { id: 'x' } });
     second.destroy();
+  });
+
+  it('宿主用 open 输入开关弹窗，打开时带上当时的数据', () => {
+    const { fixture, host } = mount(DialogInputHostComponent);
+    expect(host.dialog.snapshot()).toMatchObject({ open: false, data: { id: 'a' } });
+    host.options.set({ open: true, data: { id: 'b' } });
+    fixture.detectChanges();
+    expect(host.dialog.snapshot()).toMatchObject({ open: true, data: { id: 'b' } });
+    host.options.set({ open: false, data: { id: 'b' } });
+    fixture.detectChanges();
+    expect(host.dialog.snapshot().open).toBe(false);
+  });
+
+  it('只传 entity 时，实体内容变了才重置表单与详情；同内容的新对象不冲掉草稿', () => {
+    const { fixture, host } = mount(EntityInputHostComponent);
+    host.form.controller.setField('title', 'draft');
+    host.detail.controller.setField('title', 'draft');
+    host.options.set({ fields, entity: { title: 'A' }, mode: 'edit' });
+    fixture.detectChanges();
+    expect([host.form.snapshot().data, host.detail.snapshot().form.data]).toEqual([
+      { title: 'draft' },
+      { title: 'draft' }
+    ]);
+    host.options.set({ fields, entity: { title: 'B' }, mode: 'edit' });
+    fixture.detectChanges();
+    expect([host.form.snapshot().data, host.detail.snapshot().form.data]).toEqual([{ title: 'B' }, { title: 'B' }]);
+  });
+
+  it('查询构建器不传字段时沿用控制器里的字段', () => {
+    const { fixture, host } = mount(BareQueryBuilderHostComponent);
+    expect(host.query.snapshot().fields).toEqual([]);
+    host.query.controller.setFields([{ name: 'title', displayName: '标题', type: 'string' }]);
+    fixture.detectChanges();
+    expect(host.query.snapshot().fields.map(field => field.name)).toEqual(['title']);
   });
 });

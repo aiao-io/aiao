@@ -256,4 +256,71 @@ describe('Vue headless bindings', () => {
     expect(other.dialog.snapshot.value).toMatchObject({ open: true, data: { id: 'x' } });
     second.unmount();
   });
+
+  it('宿主用 open 输入开关弹窗，打开时带上当时的数据', async () => {
+    const options = reactive<{ open: boolean; data: { id: string } }>({ open: false, data: { id: 'a' } });
+    const { wrapper, binding } = mountWith(() => useEntityDialog<string, { id: string }>(options));
+    expect(binding.snapshot.value).toMatchObject({ open: false, data: { id: 'a' } });
+    options.data = { id: 'b' };
+    options.open = true;
+    await nextTick();
+    expect(binding.snapshot.value).toMatchObject({ open: true, data: { id: 'b' } });
+    options.open = false;
+    await nextTick();
+    expect(binding.snapshot.value.open).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('只传 entity 时，实体内容变了才重置表单与详情；同内容的新对象不冲掉草稿', async () => {
+    const options = reactive<{ fields: typeof fields; entity: Record<string, unknown>; mode: 'edit' }>({
+      fields,
+      entity: { title: 'A' },
+      mode: 'edit'
+    });
+    const form = mountWith(() => useEntityForm(options));
+    const detail = mountWith(() => useEntityDetail(options));
+    form.binding.controller.setField('title', 'draft');
+    detail.binding.controller.setField('title', 'draft');
+    options.entity = { title: 'A' };
+    await nextTick();
+    expect([form.binding.snapshot.value.data, detail.binding.snapshot.value.form.data]).toEqual([
+      { title: 'draft' },
+      { title: 'draft' }
+    ]);
+    options.entity = { title: 'B' };
+    await nextTick();
+    expect([form.binding.snapshot.value.data, detail.binding.snapshot.value.form.data]).toEqual([
+      { title: 'B' },
+      { title: 'B' }
+    ]);
+    form.wrapper.unmount();
+    detail.wrapper.unmount();
+  });
+
+  it('查询构建器与详情不传字段 / 数据时沿用控制器里的状态', async () => {
+    const builder = mountWith(() => useQueryBuilder());
+    expect(builder.binding.snapshot.value.fields).toEqual([]);
+    builder.binding.controller.setFields([{ name: 'title', displayName: '标题', type: 'string' }]);
+    await nextTick();
+    expect(builder.binding.snapshot.value.fields.map(field => field.name)).toEqual(['title']);
+    const detail = mountWith(() => useEntityDetail({ fields, mode: 'edit' }));
+    detail.binding.controller.setField('title', 'draft');
+    expect(detail.binding.snapshot.value.form.data).toMatchObject({ title: 'draft' });
+    builder.wrapper.unmount();
+    detail.wrapper.unmount();
+  });
 });
+
+/** 在组件 setup 里调用 composable，返回绑定结果。 */
+function mountWith<T>(setup: () => T) {
+  const host = defineComponent({
+    setup() {
+      return { binding: setup() };
+    },
+    render() {
+      return h('div');
+    }
+  });
+  const wrapper = mount(host);
+  return { wrapper, binding: (wrapper.vm as unknown as { binding: T }).binding };
+}

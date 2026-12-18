@@ -84,6 +84,29 @@ const title = form.snapshot.value.data['title'];
 
 Vue 的同名 `use*` composable 返回 `{ controller, snapshot }`，`snapshot` 是 ref。传入响应式选项以跟随输入变化；组件卸载时清理订阅与控制器。
 
+## 三框架对照
+
+三端绑定都只做输入同步与订阅，状态转换全在核心控制器里，`controller` 就是核心实例，动作与事件三端相同。差别只在框架惯用的命名与响应式：
+
+| 核心工厂（`@aiao/rx-model/headless`） | React（`/headless`） | Angular（`/headless`） | Vue（`/headless`） |
+| ------------------------------------- | -------------------- | ---------------------- | ------------------ |
+| `createEntityFormController`          | `useEntityForm`      | `injectEntityForm`     | `useEntityForm`    |
+| `createQueryBuilderController`        | `useQueryBuilder`    | `injectQueryBuilder`   | `useQueryBuilder`  |
+| `createEntityListController`          | `useEntityList`      | `injectEntityList`     | `useEntityList`    |
+| `createEntityDetailController`        | `useEntityDetail`    | `injectEntityDetail`   | `useEntityDetail`  |
+| `createEntityDialogController`        | `useEntityDialog`    | `injectEntityDialog`   | `useEntityDialog`  |
+| `createQueryTableController`          | `useQueryTable`      | `injectQueryTable`     | `useQueryTable`    |
+
+| 项目       | React                                | Angular                                                | Vue                            |
+| ---------- | ------------------------------------ | ------------------------------------------------------ | ------------------------------ |
+| 返回类型名 | `Use*Result`                         | `Inject*Return`                                        | `Use*Result`                   |
+| 快照       | `snapshot`（值，随重渲染更新）       | `snapshot()`（只读 signal）                            | `snapshot.value`（shallowRef） |
+| 输入       | 普通对象，每次渲染传入               | 普通对象、signal 或 getter（`AngularHeadlessOptions`） | 普通对象或 `reactive` / props  |
+| 释放       | 不调用 `dispose()`，卸载后随组件回收 | `DestroyRef` 销毁时 `dispose()`                        | 卸载前 `dispose()`             |
+| 别名       | `use*Headless`                       | `inject*Headless`                                      | `use*Headless`                 |
+
+核心工厂另有 `create*Headless` 别名。
+
 ## 查询、列表与详情动作
 
 `createQueryBuilderController` 复用已有 `QueryBuilderService` 的分组、规则、校验和查询转换。`setFields` 更新字段元数据；规则操作通过 `addRule`、`addGroup`、`updateRule`、`updateGroupCombinator`、`moveItem`、`remove` 和 `clear` 完成。
@@ -267,7 +290,7 @@ useEffect(() => {
 
 四个公开包的 `/headless` 是独立构建入口，VTable 为可选 peer。默认 `EntityTable` / `QueryTable` 渲染或 VTable 列工具仍需安装表格 peer。`pnpm verify:headless-consumer` 检查构建产物入口及拒绝 VTable 的运行时导入，四个模型包或该脚本有改动时 CI 的 extras job 同样执行；它复用工作区第三方依赖。仓外安装由发布消费门禁的 `model-headless` 组合验证（`pnpm nx run @aiao/source:release-consumers -- --combo=model-headless`）：真实 tgz 在工作区外分别用 npm 与 pnpm 安装、不装 VTable，四个 headless 入口类型检查、打包并在 Node 里运行。三框架完整 UI 示例仍待完成。
 
-消费方须连接原生标签或 `aria-label`、输入与错误的 `aria-describedby`、只读/禁用状态、提交/取消键盘行为，以及自定义弹窗的初始焦点、焦点约束和关闭后焦点恢复。默认组件的样式接线见[样式接入](styling.md)。
+库只提供可读的状态：字段快照的 `error`、`readonly`、`hidden` 与 `config.required`，`submit()` 返回的错误列表，弹窗的开关与结果；不渲染元素，也不设任何 ARIA 属性。消费方据此接线：控件配原生标签（`<label for>`）或 `aria-label`；出错时给控件加 `aria-invalid`，用 `aria-describedby` 指向错误文本；必填加 `aria-required`，只读字段禁用控件；提交失败时把焦点移到第一个出错的控件；提交 / 取消的键盘行为；自定义弹窗的初始焦点、焦点约束与关闭后的焦点恢复（`<dialog>.showModal()` 负责前两项）。三端 `/headless` 示例页按这套接线，`headless-entity.a11y.spec.ts` 用 axe 与焦点断言核对。默认组件的样式接线见[样式接入](styling.md)。
 
 ## 渐进迁移
 

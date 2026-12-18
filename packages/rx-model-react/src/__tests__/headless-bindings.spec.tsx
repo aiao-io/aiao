@@ -237,4 +237,49 @@ describe('React headless bindings', () => {
     expect(result.current.snapshot.data).toEqual({ id: 'a' });
     expect(renders).toBeLessThan(5);
   });
+
+  it('宿主用 open 输入开关弹窗，打开时带上当时的数据', () => {
+    const { result, rerender } = renderHook(
+      ({ open, data }: { open: boolean; data: { id: string } }) =>
+        useEntityDialog<string, { id: string }>({ open, data }),
+      { initialProps: { open: false, data: { id: 'a' } } }
+    );
+    expect(result.current.snapshot).toMatchObject({ open: false, data: { id: 'a' } });
+    rerender({ open: true, data: { id: 'b' } });
+    expect(result.current.snapshot).toMatchObject({ open: true, data: { id: 'b' } });
+    rerender({ open: false, data: { id: 'b' } });
+    expect(result.current.snapshot.open).toBe(false);
+  });
+
+  it('只传 entity 时，实体内容变了才重置表单与详情；同内容的新对象不冲掉草稿', () => {
+    const { result, rerender } = renderHook(
+      ({ entity }: { entity: Record<string, unknown> }) => ({
+        form: useEntityForm({ fields, entity, mode: 'edit' }),
+        detail: useEntityDetail({ fields, entity, mode: 'edit' })
+      }),
+      { initialProps: { entity: { title: 'A' } } }
+    );
+    act(() => {
+      result.current.form.controller.setField('title', 'draft');
+      result.current.detail.controller.setField('title', 'draft');
+    });
+    rerender({ entity: { title: 'A' } });
+    expect([result.current.form.snapshot.data, result.current.detail.snapshot.form.data]).toEqual([
+      { title: 'draft' },
+      { title: 'draft' }
+    ]);
+    rerender({ entity: { title: 'B' } });
+    expect([result.current.form.snapshot.data, result.current.detail.snapshot.form.data]).toEqual([
+      { title: 'B' },
+      { title: 'B' }
+    ]);
+  });
+
+  it('查询构建器不传字段时沿用控制器里的字段', () => {
+    const { result, rerender } = renderHook(() => useQueryBuilder());
+    expect(result.current.snapshot.fields).toEqual([]);
+    act(() => void result.current.controller.setFields(queryFields));
+    rerender();
+    expect(result.current.snapshot.fields.map(field => field.name)).toEqual(['title']);
+  });
 });
