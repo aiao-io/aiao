@@ -16,6 +16,9 @@
       "path": "./packages/supabase-jwt"
     },
     {
+      "path": "./packages/supabase-sql"
+    },
+    {
       "path": "./packages/utils"
     },
     {

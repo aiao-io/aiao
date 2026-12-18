@@ -1,0 +1,110 @@
+{
+  "entries": {
+    ".": [
+      {
+        "name": "AuditArchiveCronOptions",
+        "kind": "type"
+      },
+      {
+        "name": "auditArchiveCronSql",
+        "kind": "value"
+      },
+      {
+        "name": "AuditArchiveIndex",
+        "kind": "type"
+      },
+      {
+        "name": "AuditArchiveOptions",
+        "kind": "type"
+      },
+      {
+        "name": "AuditArchivePart",
+        "kind": "type"
+      },
+      {
+        "name": "auditArchiveSql",
+        "kind": "value"
+      },
+      {
+        "name": "AuditColumn",
+        "kind": "type"
+      },
+      {
+        "name": "CallerGrantsOptions",
+        "kind": "type"
+      },
+      {
+        "name": "CallerGrantsPart",
+        "kind": "type"
+      },
+      {
+        "name": "callerGrantsSql",
+        "kind": "value"
+      },
+      {
+        "name": "InvitationsOptions",
+        "kind": "type"
+      },
+      {
+        "name": "InvitationsPart",
+        "kind": "type"
+      },
+      {
+        "name": "invitationsSql",
+        "kind": "value"
+      },
+      {
+        "name": "InvitationTokenArgument",
+        "kind": "type"
+      },
+      {
+        "name": "MembersTable",
+        "kind": "type"
+      },
+      {
+        "name": "QuotaMetric",
+        "kind": "type"
+      },
+      {
+        "name": "QuotaOptions",
+        "kind": "type"
+      },
+      {
+        "name": "QuotaPart",
+        "kind": "type"
+      },
+      {
+        "name": "quotaSql",
+        "kind": "value"
+      },
+      {
+        "name": "readTemplate",
+        "kind": "value"
+      },
+      {
+        "name": "renderTemplate",
+        "kind": "value"
+      },
+      {
+        "name": "SqlTemplateError",
+        "kind": "both"
+      },
+      {
+        "name": "TeamPermission",
+        "kind": "type"
+      },
+      {
+        "name": "teamPermissions",
+        "kind": "value"
+      },
+      {
+        "name": "TemplateName",
+        "kind": "type"
+      },
+      {
+        "name": "TemplateValues",
+        "kind": "type"
+      }
+    ]
+  }
+}

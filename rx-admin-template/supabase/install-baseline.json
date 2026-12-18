@@ -289,7 +289,7 @@
   "overrides": {
     "rx_caller_buckets()": "20e4eac2b10fe8c5e73d83315bf94c16",
     "rx_caller_can_edit(p_namespace text, p_entity text, p_row jsonb)": "c26d6bae27813d3e5d5831ed3299528a",
-    "rx_caller_grants()": "94f0bc5634ed166bbc99231a7760fbf8"
+    "rx_caller_grants()": "ee0f53deea5426420da802cc29b5a940"
   },
   "policies": {
     "public.admin_audit:admin_audit_read": {

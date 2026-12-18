@@ -42,6 +42,9 @@
     },
     {
       "path": "../../../packages/supabase-dev/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/supabase-sql/tsconfig.lib.json"
     }
   ]
 }

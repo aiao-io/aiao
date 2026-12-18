@@ -8,10 +8,10 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 158  |
+| ✅ Done        | 159  |
 | 🚧 In Progress | 6    |
 | 👀 In Review   | 6    |
-| 📝 Backlog     | 22   |
+| 📝 Backlog     | 21   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 192  |
 
@@ -294,7 +294,7 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - ⬜ [US-912 信令服务抽包：@aiao/rx-signaling](stories/future/US-912-rx-signaling-package.md)
 - 👀 [US-913 Supabase JWT 本地验签包：@aiao/supabase-jwt](stories/future/US-913-supabase-jwt-package.md)
 - 👀 [US-914 脱敏错误上报包：@aiao/error-reporting](stories/future/US-914-error-reporting-package.md)
-- ⬜ [US-915 Supabase SQL 模板包：@aiao/supabase-sql](stories/future/US-915-supabase-sql-templates-package.md)
+- ✅ [US-915 Supabase SQL 模板包：@aiao/supabase-sql](stories/future/US-915-supabase-sql-templates-package.md)
 - 👀 [US-916 Supabase 开发配套包：@aiao/supabase-dev](stories/future/US-916-supabase-dev-package.md)
 
 ## 前置阻塞（不体现在 Blocked 计数里）

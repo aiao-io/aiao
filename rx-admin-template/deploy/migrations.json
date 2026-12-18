@@ -66,7 +66,7 @@
     },
     {
       "name": "202611180003_audit_archive.sql",
-      "summary": "审计归档：归档表 admin_private.audit_archive、热表时间索引与归档函数 admin_private.archive_audit()；合并两表的只读投影 admin_audit_events 与审计分页的读取函数 admin_audit_page() 原在这里定义，自 202612060259_audit_log.sql 起移到那里（这里再建一遍，按名称顺序或倒序重跑时会建回六参数的旧签名与旧投影）",
+      "summary": "审计归档：归档表 admin_private.audit_archive、热表时间索引与归档函数 admin_private.archive_audit()；合并两表的只读投影 admin_audit_events 与审计分页的读取函数 admin_audit_page() 原在这里定义，自 202612060259_audit_log.sql 起移到那里（这里再建一遍，按名称顺序或倒序重跑时会建回六参数的旧签名与旧投影）（US-915 起由 @aiao/supabase-sql 的 audit-archive 模板按 Admin 参数生成，参数在 packages/collaboration/src/server/sql-templates.ts，改完运行 nx run admin-collaboration:generate-sql，不手改）",
       "reversible": true,
       "previousRelease": "兼容：只新增对象；上一版前端只读热表 admin_audit，归档过的事件在上一版里看不到（数据仍在归档表）",
       "dataImpact": "归档只搬家不删除；撤销前必须先把归档表的行移回热表，否则直接 DROP 会丢失已归档的审计",
@@ -75,7 +75,7 @@
     },
     {
       "name": "202611290001_rx_caller_grants.sql",
-      "summary": "团队库的授权快照来源 public.rx_caller_grants()：按调用者自己的成员行交出 team:<团队>:app:<应用> 作用域上的六项权限，与 authorize() 同口径（成员启用、带 read、邮箱已验证），平台 Supabase 适配器在团队库连接与刷新时读它（ADMIN-US-224）",
+      "summary": "团队库的授权快照来源 public.rx_caller_grants()：按调用者自己的成员行交出 team:<团队>:app:<应用> 作用域上的六项权限，与 authorize() 同口径（成员启用、带 read、邮箱已验证），平台 Supabase 适配器在团队库连接与刷新时读它（ADMIN-US-224）（US-915 起由 @aiao/supabase-sql 的 caller-grants 模板按 Admin 参数生成，参数在 packages/collaboration/src/server/sql-templates.ts，改完运行 nx run admin-collaboration:generate-sql，不手改）",
       "reversible": true,
       "previousRelease": "兼容：只新增一个函数；上一版前端的团队库不连 Supabase 适配器，不调它",
       "dataImpact": "不存数据；删除后团队库连接报 SupabaseConfigError（没有授权函数），团队任务打不开",
@@ -93,12 +93,21 @@
     },
     {
       "name": "202612020245_invitation_preview_decline.sql",
-      "summary": "邀请预览与拒绝邀请（ADMIN-US-245）：邀请状态约束加「已拒绝」；通知表变更请求列放开非空并加类别列 kind 与详情列 details，投影 admin_notifications 带出新列；新增只授给 authenticated 的邀请预览读取函数 public.admin_invitation_preview()（先核令牌摘要与已验证邮箱，只有可加入的邀请与已是成员的调用者得到内容，其余只有状态码）",
+      "summary": "邀请预览与拒绝邀请（ADMIN-US-245）：邀请状态约束加「已拒绝」；新增只授给 authenticated 的邀请预览读取函数 public.admin_invitation_preview()（先核令牌摘要与已验证邮箱，只有可加入的邀请与已是成员的调用者得到内容，其余只有状态码）。通知表的类别与详情两列原也在这里，US-915 起拆到紧随其后的 202612020245_notification_kinds.sql（US-915 起由 @aiao/supabase-sql 的 invitations 模板按 Admin 参数生成，参数在 packages/collaboration/src/server/sql-templates.ts，改完运行 nx run admin-collaboration:generate-sql，不手改）",
       "reversible": true,
       "previousRelease": "兼容：上一版服务端不写已拒绝的邀请与非变更请求类通知，新增的函数、列与状态它都不读；回到上一版之前先按下面的步骤清掉已拒绝的邀请与邀请被拒绝的通知，否则上一版的邀请记录把已拒绝显示成待接受，通知列表里没有变更请求的通知点开会失败",
       "dataImpact": "不改已有数据：通知表已有的行取默认类别 change-request 与空详情；已拒绝的邀请与邀请被拒绝的通知是之后才产生的行",
-      "rollback": "可以回滚（通常不需要）：先把已拒绝的邀请改回已撤销（UPDATE admin_private.invitations SET state = 'revoked' WHERE state = 'declined'），删掉没有变更请求的通知（DELETE FROM admin_private.notifications WHERE pr_id IS NULL），再恢复约束与列（DROP FUNCTION public.admin_invitation_preview(text, text, text, text)；通知投影去掉 kind 与 details 后 DROP 两列并 SET NOT NULL pr_id；状态约束改回 pending、revoked、accepted 三种）",
-      "forwardFix": "函数与投影是 CREATE OR REPLACE，状态约束与列都是幂等的，修正后重跑迁移即可；预览口径要改时与 server/membership.ts 的 accept() 一起改"
+      "rollback": "可以回滚（通常不需要）：先把已拒绝的邀请改回已撤销（UPDATE admin_private.invitations SET state = 'revoked' WHERE state = 'declined'），再 DROP FUNCTION public.admin_invitation_preview(text, text, text, text)，状态约束改回 pending、revoked、accepted 三种；通知的两列按 202612020245_notification_kinds.sql 的说明另行撤销",
+      "forwardFix": "函数是 CREATE OR REPLACE、状态约束幂等，修正后重跑迁移即可；预览口径要改时改 @aiao/supabase-sql 的邀请模板（或 sql-templates.ts 的参数）后重新生成，并与 server/membership.ts 的 accept() 一起改"
+    },
+    {
+      "name": "202612020245_notification_kinds.sql",
+      "summary": "通知的类别与详情（ADMIN-US-245，原在 202612020245_invitation_preview_decline.sql，US-915 把那一份改为模板生成时原样拆到这里）：通知表变更请求列放开非空并加类别列 kind 与详情列 details（条件检查约束 notifications_change_request_check 保证变更请求类的通知仍带变更请求），投影 admin_notifications 带出新列",
+      "reversible": true,
+      "previousRelease": "兼容：上一版服务端不写非变更请求类通知，新增的列它都不读；回到上一版之前先删掉没有变更请求的通知，否则通知列表里没有变更请求的通知点开会失败",
+      "dataImpact": "不改已有数据：通知表已有的行取默认类别 change-request 与空详情；邀请被拒绝等通知是之后才产生的行",
+      "rollback": "可以回滚（通常不需要）：删掉没有变更请求的通知（DELETE FROM admin_private.notifications WHERE pr_id IS NULL），通知投影去掉 kind 与 details 后 DROP 约束与两列并 SET NOT NULL pr_id",
+      "forwardFix": "投影是 CREATE OR REPLACE（只追加列），约束与列都是幂等的，修正后重跑迁移即可"
     },
     {
       "name": "202612020275_squash_merge.sql",
@@ -183,12 +192,21 @@
     },
     {
       "name": "202612070248_quota.sql",
-      "summary": "工作台的配额、用量与成员份额（ADMIN-US-248）：工作区行新增可空的配额覆盖值 quota_versions、quota_storage（检查约束 workspaces_quota_positive），只由部署命令设置、专用角色不可写；版本行 admin_workspace_versions 新增 mainline_versions、storage_bytes 并授专用角色这两列的 UPDATE；成员行新增 branch_versions、branch_bytes；存量回填（只动仍为 0 的行：主干版本数沿共享头第一父链计数，存储与成员分支用量按变更行 JSON 字节数近似）；只读投影 admin_workspaces 末尾追加四列，202611180002 的投影语句改为只在投影还没有 root 列时建",
+      "summary": "工作台的配额、用量与成员份额（ADMIN-US-248）：工作区行新增可空的配额覆盖值 quota_versions、quota_storage（检查约束 workspaces_quota_positive），只由部署命令设置、专用角色只读；版本行 admin_workspace_versions 新增 mainline_versions、storage_bytes 并授专用角色这两列的 UPDATE；成员行新增 branch_versions、branch_bytes。存量回填与投影追加的四列原也在这里，US-915 起拆到紧随其后的 202612070248_quota_usage_backfill.sql（US-915 起由 @aiao/supabase-sql 的 quota 模板按 Admin 参数生成，参数在 packages/collaboration/src/server/sql-templates.ts，改完运行 nx run admin-collaboration:generate-sql，不手改）",
       "reversible": true,
       "previousRelease": "兼容（有保留）：上一版服务端不读不写新列，用量在它运行期间不累加、配额不判定；上一版前端按列名读投影，多出的列被忽略",
-      "dataImpact": "不改已有业务数据：只新增列、约束与授权，存量回填只写新列；投影只追加列",
-      "rollback": "通常不回滚。必须撤销时：投影按 202611180002 的写法 DROP 后重建（去掉末尾四列，重新 GRANT SELECT 给 authenticated），REVOKE UPDATE (mainline_versions, storage_bytes) ON public.admin_workspace_versions FROM admin_collaboration，再删约束与六列；撤销后用量与配额覆盖值丢失，推送不再判定配额",
-      "forwardFix": "列 ADD COLUMN IF NOT EXISTS、约束按目录判断后才加、回填只动仍为 0 的行、投影 CREATE OR REPLACE 只追加列，修正后重跑迁移即可；投影的列要改时与 src/reader.ts 的 workspaceColumns 一起改，用量的写回与 src/server/pg-workspace.ts 的 publish()、memberUsage() 一起改"
+      "dataImpact": "不改已有业务数据：只新增列、约束与授权（存量回填在 202612070248_quota_usage_backfill.sql）",
+      "rollback": "通常不回滚。必须撤销时先按 202612070248_quota_usage_backfill.sql 的说明撤销投影，再 REVOKE UPDATE (mainline_versions, storage_bytes) ON public.admin_workspace_versions FROM admin_collaboration、REVOKE SELECT (quota_versions, quota_storage) ON admin_private.workspaces FROM admin_collaboration，再删约束与六列；撤销后用量与配额覆盖值丢失，推送不再判定配额",
+      "forwardFix": "列 ADD COLUMN IF NOT EXISTS、约束按目录判断后才加，修正后重跑迁移即可；改 @aiao/supabase-sql 的配额模板（或 sql-templates.ts 的参数）后重新生成；用量的写回与 src/server/pg-workspace.ts 的 publish()、memberUsage() 一起改"
+    },
+    {
+      "name": "202612070248_quota_usage_backfill.sql",
+      "summary": "配额用量的存量回填与工作区投影（ADMIN-US-248，原在 202612070248_quota.sql 的末尾，US-915 把那一份改为模板生成时原样拆到这里）：存量回填只动仍为 0 的行（主干版本数沿共享头第一父链计数，存储与成员分支用量按变更行 JSON 字节数近似）；只读投影 admin_workspaces 末尾追加四列，202611180002 的投影语句改为只在投影还没有 root 列时建",
+      "reversible": true,
+      "previousRelease": "兼容（有保留）：上一版前端按列名读投影，多出的列被忽略",
+      "dataImpact": "存量回填只写新列（仍为 0 的行）；投影只追加列",
+      "rollback": "通常不回滚。必须撤销时：投影按 202611180002 的写法 DROP 后重建（去掉末尾四列，重新 GRANT SELECT 给 authenticated）；回填写入的用量随 202612070248_quota.sql 的列一起撤销",
+      "forwardFix": "回填只动仍为 0 的行、投影 CREATE OR REPLACE 只追加列，修正后重跑迁移即可；投影的列要改时与 src/reader.ts 的 workspaceColumns 一起改"
     },
     {
       "name": "202612070249_mainline_seq.sql",

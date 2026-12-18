@@ -590,6 +590,15 @@
       "notes": "服务端包，不依赖任何 @aiao 包；只用 WebCrypto 与标准库，Deno（Supabase Edge Function）与 Workers（workerd）跑同一份代码，hosts 词表里没有这两项。"
     },
     {
+      "name": "@aiao/supabase-sql",
+      "description": "参数化的 Supabase SQL 模板：授权快照 rx_caller_grants()、审计归档（热表、分批 archive_audit()、合并只读投影、pg_cron 调度）、邀请（令牌只存摘要、原子一次性消费、邮箱已验证）与配额（用量 + 限额、原子计量），每套在干净库上验收。",
+      "role": "tool",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null,
+      "notes": "生成期工具：按参数渲染出迁移 SQL，由使用方提交进自己的迁移目录；不进产品构建产物。"
+    },
+    {
       "name": "@aiao/utils",
       "description": "Aiao 项目通用工具库，提供常用的工具函数。",
       "role": "standalone",
