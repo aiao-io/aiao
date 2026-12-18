@@ -62,15 +62,6 @@ import { SpaceEmptyStateComponent } from './space-empty-state';
             </p>
           }
         }
-        @if (readonly(); as role) {
-          <p
-            class="alert alert-info alert-soft text-base-content mx-4 mt-2 text-sm"
-            data-testid="space-entity-readonly"
-            role="status"
-          >
-            {{ t('space.entityReadonly', { role: t('collaboration.' + roleLabel(role)) }) }}
-          </p>
-        }
         <ng-template #categoryAction let-field="field" let-select="select">
           @if (field.field === 'categoryId') {
             <app-asset-category-create [select]="select" />
@@ -90,6 +81,8 @@ import { SpaceEmptyStateComponent } from './space-empty-state';
             [initialFilter]="initialFilter()"
             [name]="name()"
             [namespace]="namespace()"
+            [readOnly]="readonly() !== null"
+            [readOnlyReason]="readonlyReason()"
             [relationFieldAction]="relationFieldAction"
             (dirtyChange)="report($event)"
           />
@@ -144,6 +137,13 @@ export default class EntityListPage {
     if (here.kind !== 'space') return null;
     const write = spaceFeatureState('write', locationGrants(here));
     return write.state !== 'available' && write.reason === 'missing-permission' ? here.role : null;
+  });
+  /** 交给实体列表的只读说明（根 US-542：外部只读由平台列表显示原因、关掉写入口），写明角色 */
+  readonly readonlyReason = computed(() => {
+    const role = this.readonly();
+    return role === null ? undefined : (
+        this.t('space.entityReadonly', { role: this.t('collaboration.' + roleLabel(role)) })
+      );
   });
   constructor() {
     const destroy = inject(DestroyRef);

@@ -511,6 +511,8 @@ interface Source {
 
 const clientRoot = fileURLToPath(new URL('./client/', import.meta.url));
 const appsRoot = fileURLToPath(new URL('../../../apps/', import.meta.url));
+/** 平台实体列表的三端实现：只读说明（`entity-write-blocked`）由它渲染，页面只把只读与原因交给它（根 US-542） */
+const platformListRoot = fileURLToPath(new URL('../../../../packages/', import.meta.url));
 const bypassSpec = fileURLToPath(new URL('../e2e/shell/role-bypass.spec.ts', import.meta.url));
 
 /** 一个目录下的非测试源码（`.ts`、`.tsx`、`.vue`，不含 `*.spec.*` 与 `*.testing.ts`）。 */
@@ -611,8 +613,11 @@ function missingBypass(features: readonly SpaceFeature[], spec: string): string[
 }
 
 describe('登记完整性与源码扫描（AC#7）', () => {
-  it('表里每一行登记的入口标识都在协作包或三端应用的源码里', () => {
-    expect(missingEntries(spaceFeatures, entrySources())).toEqual([]);
+  it('表里每一行登记的入口标识都在协作包、三端应用或它们交给平台实体列表渲染的源码里', () => {
+    const platformList = (['react', 'angular', 'vue'] as const).flatMap(framework =>
+      sourcesIn(`${platformListRoot}rx-model-${framework}/src/entity-list/`, `rx-model-${framework}/`)
+    );
+    expect(missingEntries(spaceFeatures, [...entrySources(), ...platformList])).toEqual([]);
   });
 
   it('负例：新增入口没有登记到表里（表里的标识在源码里找不到、源码里另起了直接判定权限的入口）都指出位置', () => {

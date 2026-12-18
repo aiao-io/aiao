@@ -395,7 +395,7 @@ test(
       // 站点根落到概览（ADMIN-US-247 AC#10）：经侧栏进入第一个实体页
       await openView(page, '分支');
       await expect(editor(page).locator('canvas').first()).toBeVisible();
-      const notice = page.getByTestId('space-entity-readonly');
+      const notice = writeBlocked(page);
       await expect(notice).toContainText(t(label));
       await expect(notice).toHaveAttribute('role', 'status');
       await expect(addButton(page)).toHaveCount(0);
@@ -423,7 +423,7 @@ test(
       await enterWorkbench(page);
       await entityTab(page, '资产分类');
       await expectList(page, '资产分类', 'name', ['乙分类', '甲分类']);
-      const notice = page.getByTestId('space-entity-readonly');
+      const notice = writeBlocked(page);
       await expect(notice).toHaveAttribute('role', 'status');
       // 焦点从实体页顶部出发，只按 Tab 走四十下，记下每一站的可访问名称
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -620,7 +620,6 @@ test(
     await openView(page, '分支');
     await expect(editor(page).locator('canvas').first()).toBeVisible();
     await expect(writeBlocked(page)).toHaveText(t('还没取到授权：暂时不能新增、编辑或删除'));
-    await expect(page.getByTestId('space-entity-readonly')).toHaveCount(0);
     await expect(addButton(page)).toHaveCount(0);
     await release();
     // 触发重连：联网后补齐空间状态时团队库连上授权来源，不刷新页面
@@ -628,7 +627,6 @@ test(
     await page.context().setOffline(false);
     await expect(writeBlocked(page)).toHaveCount(0);
     await expect(addButton(page)).toBeVisible();
-    await expect(page.getByTestId('space-entity-readonly')).toHaveCount(0);
   }
 );
 
@@ -662,7 +660,7 @@ test(
     await login(page, fixture.accounts.viewer);
     await enterWorkbench(page);
     await entityTab(page, '资产分类');
-    const notice = page.getByTestId('space-entity-readonly');
+    const notice = writeBlocked(page);
     await expect(notice).toHaveAttribute('role', 'status');
     await expect(notice).toContainText(t('只读成员'));
     await expectAboveList(page, notice);

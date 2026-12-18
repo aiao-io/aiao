@@ -60,6 +60,12 @@ const readonly = computed(() => {
   const write = spaceFeatureState('write', locationGrants(current));
   return write.state !== 'available' && write.reason === 'missing-permission' ? current.role : null;
 });
+/** 交给实体列表的只读说明（根 US-542：外部只读由平台列表显示原因、关掉写入口），写明角色 */
+const readonlyReason = computed(() =>
+  readonly.value === null ?
+    undefined
+  : t('space.entityReadonly', { role: t(`collaboration.${roleLabel(readonly.value)}`) })
+);
 /** 工作台里的位置（ADMIN-US-240 的空态按它判定有没有编辑权）；不在工作台时为 null。 */
 const space = computed(() => {
   const current = here.value;
@@ -99,12 +105,6 @@ onUnmounted(() => {
       role="status"
       data-testid="space-entity-record-list-expired"
       >{{ t('space.recordListExpired') }}</p
-    ><p
-      v-if="readonly"
-      class="alert alert-info alert-soft text-base-content mx-4 mt-2 text-sm"
-      role="status"
-      data-testid="space-entity-readonly"
-      >{{ t('space.entityReadonly', { role: t(`collaboration.${roleLabel(readonly)}`) }) }}</p
     ><SpaceEmptyState
       v-if="readonly && space"
       :key="`${namespace}/${name}`"
@@ -115,6 +115,8 @@ onUnmounted(() => {
       :name="name"
       :initial-filter="initialFilter"
       :fixed-query="fixedQuery"
+      :read-only="readonly !== null"
+      :read-only-reason="readonlyReason"
       @dirty-change="report"
     >
       <template

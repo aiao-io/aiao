@@ -127,6 +127,7 @@ capabilities: [rx:US-029, rx:US-039, rx:US-306, rx:US-546]
 
 - 平台 `EntityList` 的提示条只覆盖两种原因（`rx-model` 的 `EntityWriteBlockedReason`：`read-only-instance`、`grants-unknown`）。成员没有 `edit` 属于 `missing-permission`：入口隐藏、行只读，没有文字。
 - 工作台实体页在列表上方加一条说明，读 ADMIN-US-227 的 `useSpaceAccess()`：授权已知且没有 `edit` 时显示，写明我的角色、可以浏览、不能新增编辑删除、需要修改时找管理员。`role="status"`，标识 `space-entity-readonly`。页面壳各端原生；词条放各端的 `i18n/page-messages.ts`，三端键名与文案相同，角色名取 ADMIN-US-227 的角色常量。
+- 根 US-542 交付之后，这条说明改由平台 `EntityList` 的外部只读显示：三端实体页把 `readOnly` 与写明角色的 `readOnlyReason` 交给列表，列表顶部的 `entity-write-blocked`（`role="status"`）显示同一句文案、关掉写入口；页面不再自己渲染 `space-entity-readonly`，功能登记表与浏览器用例改认 `entity-write-blocked`。拉取期间的遮罩与 `resetSessionState()` 不动（它们还管 moved 与待拉计数），团队空间的撤销照常可用（owner 定）。
 - 这条说明之后的变化：[ADMIN-US-242](ADMIN-US-242-role-based-visibility.md) 交付后，改读按功能判定的键（功能权限表的「写数据」行），不再直接读 `edit`。工作台不提供归档（D-25），快照缺 `edit` 只会是角色造成的，没有「空间已归档」的写法。
 - 本机拒绝是快速失败，不是安全边界（C08）：公开写入口对没有 `edit` 的快照抛 `PermissionDeniedError`，不进工作树。页面里没有交出库实例的测试口子，这一条由 AC#8 在协作包对真实 AiaoRX 的单测里验收（`client/team-database.spec.ts`）；AC#3 的浏览器用例验证没有入口，并用 ADMIN-US-225 的助手直接调用命令入口验证服务端拒绝。
 - 授权还没取到时（AC#9）：快照状态未知，平台 `EntityList` 收起写入口并显示「还没取到授权」的提示条（`grants-unknown`）；工作台实体页的只读说明只在授权已知且没有 `edit` 时出现，两者不同时出现。ADMIN-US-242 交付后，其余工作台页面由路由的门显示同一句。
