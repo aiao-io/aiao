@@ -7,6 +7,7 @@ import {
   getEntityAccessScope,
   getEntityMetadata,
   getEntityPermissionRule,
+  getSystemEntityIdentities,
   isNetworkError,
   PropertyType,
   SyncType,
@@ -717,11 +718,17 @@ function rxTeamDatabase(
       if (changes.length) await rx.entityManager.mutations(batch, expected ? { expectedBranch: expected } : undefined);
     },
     onWrite(listener) {
-      const relay = (event: { readonly entities: readonly { entity: string; id: unknown; origin?: string }[] }) => {
-        const [first] = event.entities;
+      // 平台自己的簿记行（授权快照、迁移记录等系统表）不是本页保存的记录：照样通知订阅者重读，但不交出记录，
+      // 免得落点核对把一次授权刷新当成「刚保存的那条」（ADMIN-US-250 AC#9）
+      const relay = (event: {
+        readonly entities: readonly { namespace: string; entity: string; id: unknown; origin?: string }[];
+      }) => {
+        const system = getSystemEntityIdentities();
+        const records = event.entities.filter(item => !system.has(`${item.namespace}:${item.entity}`));
+        const [first] = records;
         listener(
           first && {
-            own: event.entities.some(item => item.origin !== 'cross-tab'),
+            own: records.some(item => item.origin !== 'cross-tab'),
             entity: first.entity,
             id: String(first.id)
           }

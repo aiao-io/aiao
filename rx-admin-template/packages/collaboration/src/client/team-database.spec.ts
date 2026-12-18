@@ -288,6 +288,17 @@ describe('打开团队库：连接前装上 working-tree，空库上启用提交
       message: '工作台副本配置不正确'
     });
   });
+  it('刷新授权改写的是平台的簿记行，不当作本页保存的记录通知订阅者', async () => {
+    const database = await open();
+    opened.push(database);
+    const written = vi.fn();
+    database.onWrite(written);
+
+    await database.refreshGrants();
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    expect(written.mock.calls.map(([write]) => write)).toEqual(written.mock.calls.map(() => undefined));
+  });
   it('拒绝时关闭已经建立的连接', async () => {
     const destroy = vi.spyOn(AiaoRx.prototype, 'destroy');
     await expect(open(factory({ history: false }))).rejects.toMatchObject({
