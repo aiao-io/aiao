@@ -16,7 +16,7 @@
 
 import type { TransactionExecutor } from '@aiao/rx';
 import { AiaoRxBranch, AiaoRxError } from '@aiao/rx';
-import { isCommitReachable } from '../commit/commit-ancestry.js';
+import { isBeyondShallowBoundary, isCommitReachable } from '../commit/commit-ancestry.js';
 import type { CommitForkPoint } from '../commit/commit-fork-point.entity.js';
 import { isForkPointLineageRewritten, readCommitForkPoint } from '../commit/commit-fork-point.js';
 import { assertCommitGraphIntact } from '../commit/commit-graph-guard.js';
@@ -28,13 +28,15 @@ import { readActiveBranchToken } from './capture-runtime.js';
  *
  * @remarks
  * - `unreachable_target`：不在当前分支 HEAD 沿全部父链的可达集里（与 restore 同名；侧枝提交在这里算可达，见文件头）；
+ * - `beyond_shallow_boundary`：本库没有这个提交，而当前分支的历史截在浅边界上——它在还没下载的更早历史里（US-329）；
  * - `fork_point_unknown`：这个提交没有记下分叉点——分叉点表出现之前的提交、metadata-only 分支首次物化写下的基线，
  *   或导入进来、只作为合并侧枝入库的提交（US-319：它的 ChangeSet 从没在本库落过业务表）；
  * - `history_rewritten`：提交之后有过撤销或重做，改动了新分支要继承的那段变更日志，切过去读到的已经不是那次提交时的数据。
  *
  * @public
  */
-export type WorkingTreeBranchFromCommitRejection = 'unreachable_target' | 'fork_point_unknown' | 'history_rewritten';
+export type WorkingTreeBranchFromCommitRejection =
+  'unreachable_target' | 'beyond_shallow_boundary' | 'fork_point_unknown' | 'history_rewritten';
 
 /**
  * {@link WorkingTreeManager.checkBranchFromCommit} 的结果
@@ -96,7 +98,8 @@ export const planBranchFromCommit = async (
   await assertCommitGraphIntact(executor, branchId);
   const { headCommitId } = await readCommitBranchRef(executor, branchId);
   if (!(await isCommitReachable(executor, headCommitId, commitId))) {
-    return { ok: false, reason: 'unreachable_target' };
+    const beyond = await isBeyondShallowBoundary(executor, headCommitId, commitId);
+    return { ok: false, reason: beyond ? 'beyond_shallow_boundary' : 'unreachable_target' };
   }
   const forkPoint = await readCommitForkPoint(executor, commitId);
   if (!forkPoint) return { ok: false, reason: 'fork_point_unknown' };

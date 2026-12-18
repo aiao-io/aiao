@@ -42,7 +42,7 @@ const harness = vi.hoisted(() => {
     changeSetCount: 1
   };
   const history: { state: WorkingTreeQueryState<CommitLogPage> } = {
-    state: { phase: 'empty', value: { branchId: 'main', headCommitId: null, entries: [] } }
+    state: { phase: 'empty', value: { branchId: 'main', headCommitId: null, entries: [], shallow: false } }
   };
   const tree = {
     isEnabledState: () => ({ phase: 'success', value: true }),
@@ -87,7 +87,10 @@ vi.mock('@aiao/rx-plugin-working-tree-angular', () => ({
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  harness.history.state = { phase: 'empty', value: { branchId: 'main', headCommitId: null, entries: [] } };
+  harness.history.state = {
+    phase: 'empty',
+    value: { branchId: 'main', headCommitId: null, entries: [], shallow: false }
+  };
   harness.tree.status.mockResolvedValue(harness.tree.statusState().value);
   harness.compareBranches.mockResolvedValue(harness.comparison('dirty'));
   await TestBed.configureTestingModule({

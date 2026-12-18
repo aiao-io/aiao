@@ -43,6 +43,8 @@ import {
   ConformanceNote,
   workingTreeBranchesConformanceSuite,
   workingTreeCommitConformanceSuite,
+  workingTreeImportToBranchConformanceSuite,
+  workingTreeShallowImportConformanceSuite,
   workingTreeSwitchWindowConformanceSuite,
   workingTreeWritePreconditionsConformanceSuite
 } from '@aiao/rx-plugin-working-tree/testing';
@@ -89,3 +91,7 @@ workingTreeSwitchWindowConformanceSuite(context);
 workingTreeWritePreconditionsConformanceSuite(context);
 // 同一个库再问：三端共用的分支命令与分支汇总，在真库上与 VersionManager、status() 读回的一致（US-106、US-330）
 workingTreeBranchesConformanceSuite(context);
+// 同一个库再问：远端提交导入到非激活分支，拉取全程不切换（US-332）
+workingTreeImportToBranchConformanceSuite(context);
+// 同一个库再问：导入支持已知浅边界（US-329）
+workingTreeShallowImportConformanceSuite(context);

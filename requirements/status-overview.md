@@ -8,10 +8,10 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 155  |
+| ✅ Done        | 157  |
 | 🚧 In Progress | 6    |
 | 👀 In Review   | 6    |
-| 📝 Backlog     | 25   |
+| 📝 Backlog     | 23   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 192  |
 
@@ -163,7 +163,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ⬜ [US-327 启用提交能力的库的备份与恢复组合验收：分支、分支头、版本历史与未提交修改原样回来](stories/collaboration/US-327-working-tree-backup-restore-acceptance.md)
 - ✅ [US-330 工作树变更流与全部分支的汇总：未提交条数随写入更新，一次读出各分支的头、未提交条数与领先落后](stories/collaboration/US-330-working-tree-change-stream-branch-summary.md)
 - ⬜ [US-331 检出位认领状态的公开查询：不挂上就知道某个检出位此刻是否被别的标签页占着](stories/collaboration/US-331-checkout-claim-state-query.md)
-- ⬜ [US-332 拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换](stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md)
+- ✅ [US-332 拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换](stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md)
 - ✅ [US-333 写入前置条件：普通写入口带预期分支与记录基线，落库的同一事务里核对](stories/collaboration/US-333-write-preconditions-expected-branch-record-baseline.md)
 
 ### [公开 API 门禁](epics/epic-007-public-api-gates.md)
@@ -239,7 +239,7 @@ US-704～US-707 已获 owner 授权，US-708 会话层由 owner 决定在 PR #17
 - ✅ [US-319 导入远端提交：保留提交身份并快进分支头](stories/collaboration/US-319-remote-commit-import.md)
 - ✅ [US-320 放弃与恢复回写业务表](stories/collaboration/US-320-discard-restore-projection.md)
 - ⬜ [US-328 可写检出位内导入远端提交：挂在可写检出位上也能快进它持有的分支](stories/collaboration/US-328-import-commits-in-writable-checkout.md)
-- ⬜ [US-329 导入支持已知浅边界：首次载入只取最近一段历史，不必下载主干全部提交](stories/collaboration/US-329-import-known-shallow-boundary.md)
+- ✅ [US-329 导入支持已知浅边界：首次载入只取最近一段历史，不必下载主干全部提交](stories/collaboration/US-329-import-known-shallow-boundary.md)
 
 ### [按身份授权的同步与本机数据隔离](epics/epic-015-identity-scoped-sync.md)
 

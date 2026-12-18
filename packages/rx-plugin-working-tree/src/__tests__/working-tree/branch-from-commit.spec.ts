@@ -9,7 +9,7 @@
 import type { TransactionExecutor } from '@aiao/rx';
 import { AiaoRxError } from '@aiao/rx';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isCommitReachable } from '../../commit/commit-ancestry.js';
+import { isBeyondShallowBoundary, isCommitReachable } from '../../commit/commit-ancestry.js';
 import type { CommitForkPoint } from '../../commit/commit-fork-point.entity.js';
 import { isForkPointLineageRewritten, readCommitForkPoint } from '../../commit/commit-fork-point.js';
 import { assertCommitGraphIntact } from '../../commit/commit-graph-guard.js';
@@ -32,7 +32,8 @@ vi.mock('../../commit/list-commits.js', async importOriginal => ({
 // US-319：从提交建分支的可达性走全部父链（侧枝提交有分叉点时也能建），不再借 restore 的第一父链路径
 vi.mock('../../commit/commit-ancestry.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../../commit/commit-ancestry.js')>()),
-  isCommitReachable: vi.fn()
+  isCommitReachable: vi.fn(),
+  isBeyondShallowBoundary: vi.fn()
 }));
 vi.mock('../../commit/commit-fork-point.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../../commit/commit-fork-point.js')>()),
@@ -56,6 +57,7 @@ beforeEach(() => {
   vi.mocked(assertCommitGraphIntact).mockResolvedValue(undefined);
   vi.mocked(readCommitBranchRef).mockResolvedValue({ headCommitId: 'c3' } as never);
   vi.mocked(isCommitReachable).mockResolvedValue(true);
+  vi.mocked(isBeyondShallowBoundary).mockResolvedValue(false);
   vi.mocked(readCommitForkPoint).mockResolvedValue(FORK_POINT);
   vi.mocked(isForkPointLineageRewritten).mockResolvedValue(false);
 });
@@ -72,6 +74,18 @@ describe('planBranchFromCommit', () => {
     vi.mocked(isCommitReachable).mockResolvedValue(false);
 
     await expect(planBranchFromCommit(executor, 'c1')).resolves.toEqual({ ok: false, reason: 'unreachable_target' });
+    expect(vi.mocked(readCommitForkPoint)).not.toHaveBeenCalled();
+  });
+
+  it('本库没有这个提交、当前分支的历史截在浅边界上：beyond_shallow_boundary（US-329）', async () => {
+    vi.mocked(isCommitReachable).mockResolvedValue(false);
+    vi.mocked(isBeyondShallowBoundary).mockResolvedValue(true);
+
+    await expect(planBranchFromCommit(executor, 'c0')).resolves.toEqual({
+      ok: false,
+      reason: 'beyond_shallow_boundary'
+    });
+    expect(vi.mocked(isBeyondShallowBoundary)).toHaveBeenCalledWith(executor, 'c3', 'c0');
     expect(vi.mocked(readCommitForkPoint)).not.toHaveBeenCalled();
   });
 

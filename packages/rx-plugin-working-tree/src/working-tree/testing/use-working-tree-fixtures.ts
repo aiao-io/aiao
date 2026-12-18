@@ -31,6 +31,7 @@ import type { WorkingTreeCredentials } from '../commit-conflict.js';
 import type { WorkingTreeDiff } from '../diff.js';
 import type { WorkingTreeDiscardResult } from '../discard-command.js';
 import type { CommitImportOptions, CommitImportResult } from '../import-command.js';
+import type { CommitBranchImportOptions } from '../import-to-branch-command.js';
 import type { WorkingTreeLiveStatus } from '../live-status.js';
 import type { WorkingTreeRestoreResult, WorkingTreeRestoreSessionInfo } from '../restore-command.js';
 import type { WorkingTreeRestoreTarget } from '../restore-precheck.js';
@@ -103,8 +104,24 @@ export const liveStatusWith = (entryCount: number): WorkingTreeLiveStatus => ({
 export const BRANCH_SUMMARY = {
   baseBranchId: 'main',
   branches: [
-    { branchId: 'main', activated: true, headCommitId: 'commit-2', entryCount: 0, ahead: 0, behind: 0 },
-    { branchId: 'feature', activated: false, headCommitId: 'commit-f', entryCount: 3, ahead: 2, behind: 1 }
+    {
+      branchId: 'main',
+      activated: true,
+      headCommitId: 'commit-2',
+      headRevision: 2,
+      entryCount: 0,
+      ahead: 0,
+      behind: 0
+    },
+    {
+      branchId: 'feature',
+      activated: false,
+      headCommitId: 'commit-f',
+      headRevision: 4,
+      entryCount: 3,
+      ahead: 2,
+      behind: 1
+    }
   ]
 } as const satisfies WorkingTreeBranchSummary;
 
@@ -152,7 +169,8 @@ export const logWith = (entryCount: number): CommitLogPage => ({
     authorId: 'alice',
     createdAt: new Date(0),
     changeSetCount: 1
-  }))
+  })),
+  shallow: false
 });
 
 /**
@@ -362,6 +380,14 @@ export interface WorkingTreeManagerStub {
   readonly status$: Subject<WorkingTreeLiveStatus>;
   /** 分支汇总（US-330）。 */
   readonly branchSummary: Mock<(baseBranchId: string) => Promise<WorkingTreeBranchSummary>>;
+  /** 导入到非激活分支（US-332）。 */
+  readonly importCommitsToBranch: Mock<
+    (
+      branchId: string,
+      commits: readonly CommitExchangeRecord[],
+      options: CommitBranchImportOptions
+    ) => Promise<CommitImportResult>
+  >;
 }
 
 /**
@@ -443,7 +469,15 @@ export const createWorkingTreeHookStubs = (): WorkingTreeHookStubs => {
     exportCommits: vi.fn<(options?: CommitExportOptions) => Promise<CommitExportPage>>(),
     commits$: NEVER,
     status$: new Subject<WorkingTreeLiveStatus>(),
-    branchSummary: vi.fn<(baseBranchId: string) => Promise<WorkingTreeBranchSummary>>()
+    branchSummary: vi.fn<(baseBranchId: string) => Promise<WorkingTreeBranchSummary>>(),
+    importCommitsToBranch:
+      vi.fn<
+        (
+          branchId: string,
+          commits: readonly CommitExchangeRecord[],
+          options: CommitBranchImportOptions
+        ) => Promise<CommitImportResult>
+      >()
   };
   workingTree.status.mockResolvedValue(statusWith(0));
 

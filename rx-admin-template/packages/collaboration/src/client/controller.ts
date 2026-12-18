@@ -226,6 +226,7 @@ const restoreRejections: Readonly<Record<RestoreRejection, string>> = {
   incompatible_schema: '这个版本含有本应用不认识的数据：请改选其他版本，或在应用更新后再试',
   unreachable_target: '这个版本尚未拉取到此设备：先拉取再恢复',
   side_branch_target: '只能恢复到主干上的版本：分支上的版本不能恢复',
+  beyond_shallow_boundary: '这个版本尚未下载到此设备：先载入更早的历史再恢复',
   nothing: '这就是此设备主干的最新版本，没有需要恢复的改动'
 };
 

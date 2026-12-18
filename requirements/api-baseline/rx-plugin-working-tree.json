@@ -122,6 +122,10 @@
         "kind": "value"
       },
       {
+        "name": "CommitBranchImportOptions",
+        "kind": "type"
+      },
+      {
         "name": "CommitCapabilityInfo",
         "kind": "type"
       },
@@ -231,6 +235,14 @@
       },
       {
         "name": "CommitResult",
+        "kind": "type"
+      },
+      {
+        "name": "CommitShallowBase",
+        "kind": "type"
+      },
+      {
+        "name": "CommitShallowImportOption",
         "kind": "type"
       },
       {
@@ -1138,8 +1150,16 @@
         "kind": "type"
       },
       {
+        "name": "workingTreeImportToBranchConformanceSuite",
+        "kind": "value"
+      },
+      {
         "name": "WorkingTreeManagerStub",
         "kind": "type"
+      },
+      {
+        "name": "workingTreeShallowImportConformanceSuite",
+        "kind": "value"
       },
       {
         "name": "workingTreeSwitchWindowConformanceSuite",

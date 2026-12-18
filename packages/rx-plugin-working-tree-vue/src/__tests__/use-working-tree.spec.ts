@@ -99,7 +99,7 @@ afterEach(() => {
 describe('useWorkingTree：初始状态', () => {
   // 挂上去就去读库，会让每个用到这个入口的组件在挂载时各发一轮查询，
   // 而其中大多数只是想拿到 commit() 这个方法。
-  it('二十一格全是 idle，创建入口本身一次 IO 都不发', () => {
+  it('二十二格全是 idle，创建入口本身一次 IO 都不发', () => {
     const { workingTree, tree } = createFixture();
 
     expect([
@@ -123,8 +123,9 @@ describe('useWorkingTree：初始状态', () => {
       tree.removeBranchState.value.phase,
       tree.compareBranchesState.value.phase,
       tree.branchesState.value.phase,
-      tree.branchSummaryState.value.phase
-    ]).toEqual(Array.from({ length: 21 }, () => 'idle'));
+      tree.branchSummaryState.value.phase,
+      tree.importCommitsToBranchState.value.phase
+    ]).toEqual(Array.from({ length: 22 }, () => 'idle'));
     expect(workingTree.status).not.toHaveBeenCalled();
     expect(workingTree.isEnabled).not.toHaveBeenCalled();
   });
@@ -567,7 +568,7 @@ describe('useWorkingTree：导入与导出远端提交（US-319 AC#9）', () => 
 });
 
 describe('tri-framework-api.md §3 清单守卫', () => {
-  // 清单原有十二项，US-314 阶段 A 又补两项，US-319 再补导入与导出两项，US-106 再补建、删、对比分支与分支列表四项，US-330 再补分支汇总一项，二十一项到齐：`deliveredIn` 从此只是出处，不再是开关。表保留而不是删掉——
+  // 清单原有十二项，US-314 阶段 A 又补两项，US-319 再补导入与导出两项，US-106 再补建、删、对比分支与分支列表四项，US-330 再补分支汇总一项，US-332 再补导入到非激活分支一项，二十二项到齐：`deliveredIn` 从此只是出处，不再是开关。表保留而不是删掉——
   // 它现在守的是反方向的那件事：任何一项被摘掉（重构时顺手改了返回值、某端漏接一次）
   // 都会在这里当场红，而不是等到另外两端的用户先发现分歧。
   // `switchBranch` 那一行今天从「不该有」翻成「该有」，靠的就是这条断言先红。
@@ -594,7 +595,9 @@ describe('tri-framework-api.md §3 清单守卫', () => {
     { member: 'listBranches', deliveredIn: 'US-106' },
     { member: 'branchesState', deliveredIn: 'US-106' },
     { member: 'branchSummary', deliveredIn: 'US-330' },
-    { member: 'branchSummaryState', deliveredIn: 'US-330' }
+    { member: 'branchSummaryState', deliveredIn: 'US-330' },
+    { member: 'importCommitsToBranch', deliveredIn: 'US-332' },
+    { member: 'importCommitsToBranchState', deliveredIn: 'US-332' }
   ] as const;
 
   it.each(CHECKLIST)('$member 由 $deliveredIn 交付', ({ member }) => {
@@ -603,7 +606,7 @@ describe('tri-framework-api.md §3 清单守卫', () => {
     expect(member in tree).toBe(true);
   });
 
-  it('二十一格状态与核心那一份同名同数', () => {
+  it('二十二格状态与核心那一份同名同数', () => {
     const { tree } = createFixture();
 
     expect(
@@ -625,6 +628,7 @@ describe('tri-framework-api.md §3 清单守卫', () => {
       'enableState',
       'exportCommitsState',
       'importCommitsState',
+      'importCommitsToBranchState',
       'isEnabledState',
       'listCommitsState',
       'removeBranchState',
@@ -753,5 +757,32 @@ describe('useWorkingTree：分支汇总（US-330）', () => {
     await flush();
 
     expect(tree.branchSummaryState.value).toEqual({ phase: 'error', error: failure });
+  });
+});
+
+describe('useWorkingTree：导入到非激活分支（US-332）', () => {
+  it('importCommitsToBranch 的三个实参原样交给核心，结果落在 success，不重读当前分支的 status', async () => {
+    const { workingTree, tree } = createFixture();
+    workingTree.importCommitsToBranch.mockResolvedValue(IMPORT_OK);
+
+    await tree.importCommitsToBranch('main', [IMPORT_RECORD], { expectedHeadRevision: 2 });
+    await flush();
+
+    expect(workingTree.importCommitsToBranch).toHaveBeenCalledWith('main', [IMPORT_RECORD], {
+      expectedHeadRevision: 2
+    });
+    expect(tree.importCommitsToBranchState.value).toEqual({ phase: 'success', value: IMPORT_OK });
+    expect(workingTree.status).not.toHaveBeenCalled();
+  });
+
+  it('目标分支被检出是结果不是异常，落在 success', async () => {
+    const { workingTree, tree } = createFixture();
+    const rejected = { ok: false, reason: 'branch_checked_out' } as const;
+    workingTree.importCommitsToBranch.mockResolvedValue(rejected);
+
+    await tree.importCommitsToBranch('work', [IMPORT_RECORD], { expectedHeadRevision: 0 });
+    await flush();
+
+    expect(tree.importCommitsToBranchState.value).toEqual({ phase: 'success', value: rejected });
   });
 });

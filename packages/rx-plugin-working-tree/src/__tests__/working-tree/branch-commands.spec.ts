@@ -46,7 +46,8 @@ const createFixture = () => {
     status: vi.fn<() => Promise<WorkingTreeStatus>>().mockResolvedValue(STATUS),
     importCommits: vi.fn<() => Promise<CommitImportResult>>(),
     createBranchFromCommit: vi.fn<() => Promise<WorkingTreeCreateBranchFromCommitResult>>(),
-    branchSummary: vi.fn<(baseBranchId: string) => Promise<WorkingTreeBranchSummary>>()
+    branchSummary: vi.fn<(baseBranchId: string) => Promise<WorkingTreeBranchSummary>>(),
+    importCommitsToBranch: vi.fn<() => Promise<CommitImportResult>>()
   };
   const versionManager = {
     createBranch: vi.fn<(branchId: string, fromChangeId?: number) => Promise<AiaoRxBranch>>(),
@@ -173,7 +174,9 @@ describe('分支汇总（US-330 AC#5 的命令层）', () => {
     const { commands, states, workingTree } = createFixture();
     const summary: WorkingTreeBranchSummary = {
       baseBranchId: 'main',
-      branches: [{ branchId: 'main', activated: true, headCommitId: 'c', entryCount: 0, ahead: 0, behind: 0 }]
+      branches: [
+        { branchId: 'main', activated: true, headCommitId: 'c', headRevision: 1, entryCount: 0, ahead: 0, behind: 0 }
+      ]
     };
     workingTree.branchSummary.mockResolvedValue(summary);
 
@@ -181,5 +184,28 @@ describe('分支汇总（US-330 AC#5 的命令层）', () => {
 
     expect(workingTree.branchSummary).toHaveBeenCalledWith('main');
     expect(states.branchSummaryState).toEqual({ phase: 'success', value: summary });
+  });
+});
+
+describe('导入到非激活分支（US-332 的命令层）', () => {
+  it('结果进 importCommitsToBranchState；不重读当前分支的 status，读过分支列表的话重读', async () => {
+    const { commands, states, workingTree, versionManager } = createFixture();
+    const imported: CommitImportResult = {
+      ok: true,
+      headCommitId: 'c',
+      headRevision: 3,
+      importedCount: 1,
+      appliedCount: 1
+    };
+    workingTree.importCommitsToBranch.mockResolvedValue(imported);
+    versionManager.listBranches.mockResolvedValue([branchOf('main'), branchOf('work')]);
+    await commands.listBranches();
+
+    await expect(commands.importCommitsToBranch('main', [], { expectedHeadRevision: 2 })).resolves.toBe(imported);
+
+    expect(workingTree.importCommitsToBranch).toHaveBeenCalledWith('main', [], { expectedHeadRevision: 2 });
+    expect(states.importCommitsToBranchState).toEqual({ phase: 'success', value: imported });
+    expect(workingTree.status).not.toHaveBeenCalled();
+    expect(versionManager.listBranches).toHaveBeenCalledTimes(2);
   });
 });

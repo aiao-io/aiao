@@ -115,7 +115,8 @@ const commitLogWith = (entryCount: number): CommitLogPage => ({
     authorId: 'u-1',
     createdAt: new Date(0),
     changeSetCount: 1
-  }))
+  })),
+  shallow: false
 });
 
 /** 一份未结束的恢复会话；`status` 是唯一的变量。 */
@@ -326,6 +327,7 @@ describe('三端共用的初始状态', () => {
       | 'removeBranchState'
       | 'compareBranchesState'
       | 'branchesState'
+      | 'importCommitsToBranchState'
       | 'branchSummaryState'
     >();
   });

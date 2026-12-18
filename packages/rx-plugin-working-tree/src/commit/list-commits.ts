@@ -30,6 +30,7 @@ import type { CommitChangeUnitContent } from './change-unit.js';
 import { CommitBranchRef } from './commit-branch-ref.entity.js';
 import { CommitChangeSet } from './commit-change-set.entity.js';
 import { decodeCommitChangeSetUnits } from './commit-codec.js';
+import { readShallowCommitIds } from './commit-shallow.js';
 import { Commit } from './commit.entity.js';
 
 /** {@link listCommits} 的入参。 */
@@ -166,6 +167,7 @@ export const loadCommitsByIds = async (executor: TransactionExecutor, ids: reado
  *
  * @param level - 本层已取回的节点
  * @param seen - 已入队过的 id；本函数就地登记
+ * @param shallow - 浅边界上的提交（US-329）：它们的父没有下载，不往父那边展开
  * @returns 下一层的 id，按本层顺序展开
  *
  * @remarks
@@ -177,9 +179,10 @@ export const loadCommitsByIds = async (executor: TransactionExecutor, ids: reado
  * 差别只在取回本层时对缺失 id 的判定（见 {@link loadCommitsByIds}）。两份各自演化，
  * 迟早在「父指针怎么展开」上分叉。
  */
-export const nextFrontier = (level: readonly Commit[], seen: Set<string>): string[] => {
+export const nextFrontier = (level: readonly Commit[], seen: Set<string>, shallow: ReadonlySet<string>): string[] => {
   const next: string[] = [];
   for (const commit of level) {
+    if (shallow.has(commit.id)) continue;
     for (const parentId of commit.parentIds) {
       if (seen.has(parentId)) continue;
       seen.add(parentId);
@@ -284,6 +287,7 @@ const traverseFromHead = async (
 ): Promise<Commit[]> => {
   const collected: Commit[] = [];
   const seen = new Set<string>([headCommitId]);
+  const shallow = await readShallowCommitIds(executor);
   let frontier: string[] = [headCommitId];
   let sawMerge = false;
 
@@ -292,7 +296,7 @@ const traverseFromHead = async (
     collected.push(...level);
     sawMerge ||= level.some(commit => commit.parentIds.length > 1);
     if (!sawMerge && budget !== undefined && collected.length >= budget) break;
-    frontier = nextFrontier(level, seen);
+    frontier = nextFrontier(level, seen, shallow);
   }
   return sawMerge ? orderChildrenFirst(collected) : collected;
 };

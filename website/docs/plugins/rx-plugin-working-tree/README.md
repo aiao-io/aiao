@@ -2,7 +2,7 @@
 
 `@aiao/rx-plugin-working-tree` 为 `@aiao/rx` 提供**本地工作树与提交历史**：把「未提交的改动」与「提交历史」作为一等概念加进数据库——用户的编辑先落进工作树而不是直接改主数据，`status()` / `diff()` 查看摘要与逐条改动，`commit()` 一次性提交成快照，`discard()` 连同业务表一起整体退回 HEAD，`listCommits()` 读取当前分支的提交历史，`restore()` 把业务表恢复成历史版本的数据、差异记作未提交改动。
 
-未装本包的库**零成本**——十二张系统表、写捕获、提交图编解码全部随包走，核心侧只留下装卸口与两道转交门。
+未装本包的库**零成本**——十三张系统表、写捕获、提交图编解码全部随包走，核心侧只留下装卸口与两道转交门。
 
 ## 能力范围
 
@@ -609,6 +609,50 @@ if (!result.ok) console.warn(result.reason);
 - **加密列**：信封绑在写下它的那个库的密钥环身份（kid）上，同一份密钥在两个库里也是两个 kid。另一台设备导入时解不开，叠业务表这一步抛错、整笔回滚。跨设备交换加密列要先有共享的密钥环，不在本插件的范围里；
 - **跨后端**：单元是写下它的那台设备的落库形态（布尔、日期在 JSON 里的写法随后端不同），叠业务表时由本机适配器按列类型转换。
 
+### 浅导入：首次载入只取最近一段历史
+
+历史很长的库第一次打开时，不必下载主干的全部提交（US-329）。导入时带上 `shallow`：
+
+```typescript
+const result = await db.workingTree.importCommits(recentCommits, {
+  ...credentials,
+  shallow: {
+    parentId: boundaryParentId, // 批次里最早那批提交缺的父，本机不下载它
+    rows: boundaryRows // 那个提交时的数据：受版本控制的每一行一个插入单元（落库形态）
+  }
+});
+```
+
+- **为什么要带 `rows`**：每个提交的 ChangeSet 是相对第一父的增量，只收最近一段历史时，业务表要有一个起点才能叠上去——边界之外那个提交时的数据由服务端随批次给出，只在快进链从浅边界开始（目标分支此刻为空）时先叠上去。
+- **浅边界**：批次里父是 `parentId` 的提交登记为浅边界（系统表 `rx_commit_shallow`，按提交 id 主键，本机状态、不同步）。提交图的遍历、损坏守卫、`listCommits()`、可达性判定都在边界提交上停下，不把「父读不回来」判成损坏，之后照常提交、切分支、导入新提交。
+- **除 `parentId` 之外的缺父照旧整批拒绝**（`missing_parent`）；不带 `shallow` 时与以前完全一样。
+- **`listCommits()` 的 `shallow` 位**：这一页含有边界提交时为 `true`，表示更早的历史没有下载。
+- **越过边界**：`restore()`、`checkBranchFromCommit()` / `createBranchFromCommit()` 的目标是本库没有的提交、而当前分支的历史截在浅边界上时，返回 `beyond_shallow_boundary`，一行不写。
+- **加深**：之后导入一批正好以某个边界提交的父为头的提交，是一次加深——只写提交节点，分支头、业务表与工作树都不动（`appliedCount: 0`），补齐了父的边界提交从边界上移除；这批里父仍没下载的提交带上 `shallow: { parentId, rows: [] }` 成为新的边界。加深到根之后 `listCommits()` 的 `shallow` 回到 `false`。
+- `importCommitsToBranch()` 收同一个 `shallow` 选项。
+- 下发侧怎么选边界的位置、怎么算边界时的数据，由使用方的协议决定。
+
+### `importCommitsToBranch(branchId, commits, options)`：导入到非激活分支
+
+拉取主干时不必「切到主干镜像 → 导入 → 切回」：把远端提交导入一条**不是当前激活**的分支，激活分支与业务表都不动（US-332）。
+
+```typescript
+const { branches } = await db.workingTree.branchSummary('main');
+const trunk = branches.find(branch => branch.branchId === 'main')!;
+const result = await db.workingTree.importCommitsToBranch('main', page.commits, {
+  expectedHeadRevision: trunk.headRevision
+});
+```
+
+- **只推进目标分支的头与变更日志**：提交节点照常入库；第一父链上新到的每个提交，它的单元写成目标分支名下的变更日志行。业务表一行不动，切到目标分支时由切换重放带上。
+- **拉取窗口里不切换**：经普通写入口的保存落在激活分支上，不会落到目标分支；活查询也看不到还没落到业务表上的导入内容。
+- **判定与 `importCommits()` 相同**（批次形状、内容指纹、快进、实体、前像），前像按「业务表叠上切到目标分支的增量」换算出目标分支上的那一行。
+- **入参只有一个捕获位** `expectedHeadRevision`（`branchSummary()` 的 `headRevision`，或上一次导入结果里的 `headRevision`）；目标分支的工作树必须干净。
+- **被拒走返回值**，多一种成因 `branch_checked_out`：目标是激活分支或被可写检出位持有，那条分支要用 `importCommits()`。目标分支不存在时抛错。
+- **撤销**：整次导入记在目标分支的撤销栈上，是一步；切到目标分支之后撤销，与 `importCommits()` 一样把业务表退回导入之前，退回的改动落成工作树条目。
+- 三端 `useWorkingTree()` 同名包装，结果进 `importCommitsToBranchState`；不重读当前分支的 `status()`，读过分支列表的话重读。
+- 对比：`benchmarks/node/working-tree/import-to-branch.bench.ts`（`pnpm nx run benchmarks:bench-import-to-branch`）在 1 万条记录、落后 100 个版本时比较两种做法的耗时，并核对拉取窗口里主干镜像的工作树一直为空。
+
 ### `exportCommits(options?)`
 
 ```typescript
@@ -892,12 +936,13 @@ PGlite 与 SQLite 系（wa-sqlite、sqlite-wasm、sqlite、sqliteai、Electron�
 
 ## 系统表
 
-十二张，顺序即建表顺序：
+十三张，顺序即建表顺序：
 
 `CommitCapabilityState`、`WorkingTreeActivationState`、`Commit`、`CommitChangeSet`、`CommitBranchRef`、
 `WorkingTreeState`、`WorkingTreeEntry`、`WorkingTreeRestoreSession`、`WorkingTreeMaterializationStage`、
 `WorkingTreeMaterializationPage`、`Worktree`（只读检出位登记表，`rx_worktree`）、`CommitForkPoint`
-（提交的分叉点，`rx_commit_fork_point`）。都不记变更日志。
+（提交的分叉点，`rx_commit_fork_point`）、`CommitShallow`（已知的浅边界，`rx_commit_shallow`）。都不记变更日志。
+既有库连接时由核心补建缺的贡献表，不需要迁移。
 
 它们经 `registerSystemEntities()` 进入核心的系统表身份集，因此 `isSystemEntity()` 认得它们——`@aiao/rx-adapter-http` 等跨包消费者不会把它们当接入方数据推上远端。
 
@@ -948,7 +993,7 @@ export class CommitBar {
 }
 ```
 
-`useWorkingTree()` **必须在 Angular 注入上下文中调用**——它经 `useAiaoRx()` 取库，因此上游要有 `provideAiaoRx()`。二十一格状态各自装进 `Signal`：模板只读了 `statusState` 时，一次 `diff()` 的相位变化不会让它重新求值。
+`useWorkingTree()` **必须在 Angular 注入上下文中调用**——它经 `useAiaoRx()` 取库，因此上游要有 `provideAiaoRx()`。二十二格状态各自装进 `Signal`：模板只读了 `statusState` 时，一次 `diff()` 的相位变化不会让它重新求值。
 
 ### React
 
@@ -985,7 +1030,7 @@ export function CommitBar() {
 }
 ```
 
-`useWorkingTree()` 经 `useAiaoRx()` 取库，因此组件树里必须有 `AiaoRxProvider`。二十一个状态字段是**普通只读值**（`Readonly<WorkingTreeAsyncStates>`），可以直接解构；二十一个方法**引用稳定**，可以安全放进 `useEffect` / `useMemo` 的依赖数组。
+`useWorkingTree()` 经 `useAiaoRx()` 取库，因此组件树里必须有 `AiaoRxProvider`。二十二个状态字段是**普通只读值**（`Readonly<WorkingTreeAsyncStates>`），可以直接解构；二十二个方法**引用稳定**，可以安全放进 `useEffect` / `useMemo` 的依赖数组。
 
 ### Vue
 
@@ -1020,9 +1065,9 @@ const save = async (): Promise<void> => {
 </template>
 ```
 
-`useWorkingTree()` 经 `useAiaoRx()` 取库，因此上游要有 `provideAiaoRx()`。二十一格状态各自装进 `ComputedRef`：模板只读了 `statusState` 时，一次 `diff()` 的相位变化不会让它重新求值。
+`useWorkingTree()` 经 `useAiaoRx()` 取库，因此上游要有 `provideAiaoRx()`。二十二格状态各自装进 `ComputedRef`：模板只读了 `statusState` 时，一次 `diff()` 的相位变化不会让它重新求值。
 
-### 二十一格异步状态
+### 二十二格异步状态
 
 三端共享同一份状态契约（`WorkingTreeAsyncStates`，定义在插件包而不是三个框架包里）：
 
@@ -1048,6 +1093,7 @@ const save = async (): Promise<void> => {
 | `removeBranchState`           | 命令态 `<void>`                                    | `removeBranch()` 的状态；**没有 empty**                                            |
 | `compareBranchesState`        | 命令态 `<WorkingTreeBranchComparison>`             | `compareBranches()` 的状态；没有差异也是结果，**没有 empty**                       |
 | `branchesState`               | 查询态 `<readonly WorkingTreeBranch[]>`            | `listBranches()` 的状态；读过一次之后随分支命令更新                                |
+| `importCommitsToBranchState`  | 命令态 `<CommitImportResult>`                      | `importCommitsToBranch()` 的状态；**没有 empty** —— 被拒与 no-op 都是结果          |
 | `branchSummaryState`          | 命令态 `<WorkingTreeBranchSummary>`                | `branchSummary()` 的状态；**没有 empty**                                           |
 
 查询态五相：`idle → loading → success / empty / error`；命令态四相（无 `empty`）。两条判别细节：
@@ -1060,7 +1106,7 @@ const save = async (): Promise<void> => {
 
 ### 行为约定（三端一致）
 
-- **创建入口本身一次 IO 都不发**：二十一格状态初值全是 `idle`，只有真调了方法才去读库。
+- **创建入口本身一次 IO 都不发**：二十二格状态初值全是 `idle`，只有真调了方法才去读库。
 - **`statusState` 只在命令之后更新**：经本入口的命令之后重读。要随每次写入（含别的标签页、直接走 `entity.save()` 的写入）自动更新，用三端同名的 `useWorkingTreeStatus()`：订阅核心的 `status$`，返回一格查询状态（Angular `Signal`、React 渲染值、Vue `ComputedRef`），订阅即 `loading`，干净工作树是 `empty`，有未提交是 `success`，流以错误结束是 `error`；组件销毁时退订。
 - **分支汇总（US-330）**：`branchSummary(baseBranchId)` 与 `db.workingTree.branchSummary()` 同签名，结果进 `branchSummaryState`。
 - 拿不到数据库时**抛错**，而不是返回一份「一切干净」的默认值。
@@ -1090,7 +1136,7 @@ const save = async (): Promise<void> => {
 
 - `mounted.isMain` 即挂在主检出位；可写检出位的登记行里 `tableSetSuffix === mounted.suffix` 的那一行就是挂着的（登记行有只读、可写两种，按 `mode` 区分）。
 - 当前分支是 `activeKey === mounted.holderKey` 的那一条。不要再拿 `activated` 认：它只说主检出位停在哪条分支上，挂在可写检出位上时持有分支的 `activated` 是假。
-- 换挂之后 `useWorkingTree()` 的二十一格**不会自己重读**（它的状态只在命令之后更新，见上；`useWorkingTreeStatus()` 会跟着重读）。要跟着换的组件订阅 `mounted` 再重读：React `useEffect(() => …, [worktrees.mounted])`、Angular `effect()` 读 `worktrees.mounted()`、Vue `watch(worktrees.mounted, …)`，跳过第一次的初值。
+- 换挂之后 `useWorkingTree()` 的二十二格**不会自己重读**（它的状态只在命令之后更新，见上；`useWorkingTreeStatus()` 会跟着重读）。要跟着换的组件订阅 `mounted` 再重读：React `useEffect(() => …, [worktrees.mounted])`、Angular `effect()` 读 `worktrees.mounted()`、Vue `watch(worktrees.mounted, …)`，跳过第一次的初值。
 - `mounted` 从流取初值，订阅时流没交出当前那一套就抛；Angular 在注入器销毁、Vue 在作用域销毁、React 在卸载时退订。Vue 的 `useWorktrees()` 要在 `setup()` 或 `effectScope` 里调。
 
 打开只读检出位得到的视图把 `view.rx` 交给各端现成的 Provider，里面的查询 hook 与 rx-model 的实体列表照用（只读实例上列表不出写控件）：

@@ -83,6 +83,7 @@ import type { CommitExchangeRecord } from '../commit/commit-exchange.js';
 import { readCommitForkPoint, recordCommitForkPoint } from '../commit/commit-fork-point.js';
 import { assertCommitGraphIntact } from '../commit/commit-graph-guard.js';
 import { deriveImportedCommitOperationId } from '../commit/commit-idempotency.js';
+import { addShallowCommits, readShallowCommitIds, removeShallowCommits } from '../commit/commit-shallow.js';
 import type { Commit } from '../commit/commit.entity.js';
 import { loadCommitsByIds, readCommitBranchRef } from '../commit/list-commits.js';
 import { buildAdvanceHeadCas, buildCommitRows } from '../commit/write-commit.js';
@@ -106,7 +107,37 @@ import { WorkingTreeState } from './working-tree-state.entity.js';
  *
  * @public
  */
-export type CommitImportOptions = WorkingTreeCredentials;
+export type CommitImportOptions = WorkingTreeCredentials & CommitShallowImportOption;
+
+/**
+ * 浅导入的边界（US-329）：批次里最早那批提交缺的那个父，与那个提交时的数据。
+ *
+ * @remarks
+ * 每个提交的 ChangeSet 是相对第一父的增量，只收最近一段历史时，业务表要有一个起点才能叠上去——那就是边界之外那个提交时的数据，
+ * 由服务端随批次给出（受版本控制的每一行一个插入单元，落库形态，与交换记录的单元同一种）。批次里父是 `parentId` 的提交登记为浅边界：
+ * 遍历与损坏守卫在它们身上停下，不把「父读不回来」判成损坏。除 `parentId` 之外的缺父照旧整批拒绝（`missing_parent`）。
+ *
+ * 之后导入一批正好以某个边界提交的父为头的提交是一次**加深**：只写提交节点，分支头、业务表与工作树都不动，`rows` 不用（给空数组）；
+ * 补齐了父的边界提交从边界上移除，这批里父仍没下载的提交成为新的边界。
+ *
+ * @public
+ */
+export interface CommitShallowBase {
+  /** 浅边界之外的那个提交：批次里最早那批提交缺的父，本机不下载它 */
+  readonly parentId: string;
+  /** 那个提交时的数据：受版本控制的每一行一个插入单元；加深时为空数组 */
+  readonly rows: readonly CommitChangeUnitContent[];
+}
+
+/**
+ * 导入是否只收最近一段历史（US-329）。
+ *
+ * @public
+ */
+export interface CommitShallowImportOption {
+  /** 缺省不收浅父：缺父整批拒绝，服务端漏发一段历史不会被悄悄当成浅边界 */
+  readonly shallow?: CommitShallowBase;
+}
 
 export type { CommitImportBatchProblem } from './import-batch.js';
 
@@ -158,6 +189,15 @@ export type CommitImportResult =
       readonly ok: false;
       /** 判别位 */
       readonly reason: 'not_main_checkout';
+    }
+  | {
+      /**
+       * 只出自 `importCommitsToBranch()`：目标分支此刻被检出（主检出位上的激活分支，或被可写检出位持有），
+       * 它的数据在业务表或影子表里，导入要走 `importCommits()`（US-332）
+       */
+      readonly ok: false;
+      /** 判别位 */
+      readonly reason: 'branch_checked_out';
     }
   | {
       /** 工作树里有未提交条目，或有未结束的恢复会话；先 commit 或 discard */
@@ -246,7 +286,7 @@ export type CommitImportResult =
     };
 
 /** {@link CommitImportResult} 里被拒的那些分支。 */
-type CommitImportRejection = Extract<CommitImportResult, { ok: false }>;
+export type CommitImportRejection = Extract<CommitImportResult, { ok: false }>;
 
 /**
  * 导入要向库问的三件事：哪些实体受版本控制、库里有哪些业务实体、实体走不走通用同步推送。
@@ -311,21 +351,30 @@ const findUnregisteredEntity = (
  * 取记录的**原样**消息与作者、不 trim——落库的就是这一份，守卫日后按落库值复算出的也是这一个。服务端经 `./exchange`
  * 复算用的也是它，两端对「这条记录的指纹是多少」只有一个答案。
  */
-const verifyContent = async (
+export const verifyContent = async (
   executor: TransactionExecutor,
   context: CommitWriteContext,
-  commits: readonly CommitExchangeRecord[]
-): Promise<{ readonly rejection?: CommitImportRejection; readonly existing: ReadonlyMap<string, Commit> }> => {
+  commits: readonly CommitExchangeRecord[],
+  shallow: CommitShallowBase | undefined
+): Promise<{
+  readonly rejection?: CommitImportRejection;
+  readonly existing: ReadonlyMap<string, Commit>;
+  readonly shallowRoots: readonly string[];
+}> => {
   const none = new Map<string, Commit>();
   const unregistered = findUnregisteredEntity(context, commits);
-  if (unregistered) return { rejection: unregistered, existing: none };
+  if (unregistered) return { rejection: unregistered, existing: none, shallowRoots: [] };
   assertCommitUnitsEncryptedAtRest(
     context.codec,
     commits.flatMap(record => record.units)
   );
   const mismatch = commits.find(record => computeCommitExchangeRecordFingerprint(record) !== record.contentFingerprint);
   if (mismatch)
-    return { rejection: { ok: false, reason: 'fingerprint_mismatch', commitId: mismatch.commitId }, existing: none };
+    return {
+      rejection: { ok: false, reason: 'fingerprint_mismatch', commitId: mismatch.commitId },
+      existing: none,
+      shallowRoots: []
+    };
 
   const existing = new Map(
     (
@@ -340,22 +389,35 @@ const verifyContent = async (
     return local !== undefined && local.contentFingerprint !== record.contentFingerprint;
   });
   if (conflicting)
-    return { rejection: { ok: false, reason: 'commit_id_conflict', commitId: conflicting.commitId }, existing };
-  return { rejection: await findMissingParent(executor, commits, existing), existing };
+    return {
+      rejection: { ok: false, reason: 'commit_id_conflict', commitId: conflicting.commitId },
+      existing,
+      shallowRoots: []
+    };
+  const missing = await findMissingParents(executor, commits, existing);
+  const first = missing.find(item => item.parentId !== shallow?.parentId);
+  if (first) {
+    return {
+      rejection: { ok: false, reason: 'missing_parent', commitId: first.commitId, parentId: first.parentId },
+      existing,
+      shallowRoots: []
+    };
+  }
+  return { existing, shallowRoots: [...new Set(missing.map(item => item.commitId))] };
 };
 
 /**
- * 第一个缺父的新提交。
+ * 缺父的新提交：每个缺的父一项，批次顺序。
  *
  * @remarks
- * 只查本库还没有的提交：已有的那些在它们第一次落库时父就都在。父在批次里的已由形状判定保证排在前面；
+ * 只查本库还没有的提交：已有的那些在它们第一次落库时父就都在（或已登记为浅边界）。父在批次里的已由形状判定保证排在前面；
  * 剩下的父一次 `in` 读完——空集合时不发这条查询（空的 `IN ()` 在六个后端上写法各不相同）。
  */
-const findMissingParent = async (
+const findMissingParents = async (
   executor: TransactionExecutor,
   commits: readonly CommitExchangeRecord[],
   existing: ReadonlyMap<string, Commit>
-): Promise<CommitImportRejection | undefined> => {
+): Promise<{ readonly commitId: string; readonly parentId: string }[]> => {
   const batchIds = new Set(commits.map(record => record.commitId));
   const fresh = commits.filter(record => !existing.has(record.commitId));
   const outside = [...new Set(fresh.flatMap(record => record.parentIds).filter(parentId => !batchIds.has(parentId)))];
@@ -363,11 +425,11 @@ const findMissingParent = async (
     outside.length === 0 ?
       new Set<string>()
     : new Set((await loadCommitsByIds(executor, outside)).map(commit => commit.id));
-  for (const record of fresh) {
-    const parentId = record.parentIds.find(candidate => !batchIds.has(candidate) && !present.has(candidate));
-    if (parentId !== undefined) return { ok: false, reason: 'missing_parent', commitId: record.commitId, parentId };
-  }
-  return undefined;
+  return fresh.flatMap(record =>
+    record.parentIds
+      .filter(candidate => !batchIds.has(candidate) && !present.has(candidate))
+      .map(parentId => ({ commitId: record.commitId, parentId }))
+  );
 };
 
 /**
@@ -408,7 +470,8 @@ const walkFirstParents = async (
   executor: TransactionExecutor,
   batchById: ReadonlyMap<string, CommitExchangeRecord>,
   headCommitId: string,
-  currentHead: string | null
+  currentHead: string | null,
+  boundary: ReadonlySet<string>
 ): Promise<FirstParentWalk> => {
   const walked: string[] = [];
   const seen = new Set<string>();
@@ -418,6 +481,8 @@ const walkFirstParents = async (
     if (seen.has(cursor)) return { walked, end: 'broken' };
     seen.add(cursor);
     walked.push(cursor);
+    // 浅边界上的提交是已下载历史的根：链从它开始，与走到真正的根同一个结局（US-329）
+    if (boundary.has(cursor)) return { walked, end: 'root' };
     const next = await firstParentOf(executor, batchById, cursor);
     if (next === undefined) return { walked, end: 'broken' };
     cursor = next;
@@ -432,7 +497,7 @@ const isSystemRoot = (commit: Commit): boolean =>
   commit.changeSetCount === 0;
 
 /** HEAD 上还没有任何用户提交：为 `null`（还没有根），或是一个系统根节点。 */
-const isEmptyHead = async (executor: TransactionExecutor, headCommitId: string | null): Promise<boolean> => {
+export const isEmptyHead = async (executor: TransactionExecutor, headCommitId: string | null): Promise<boolean> => {
   if (headCommitId === null) return true;
   const [head] = await loadCommitsByIds(executor, [headCommitId]);
   return head !== undefined && isSystemRoot(head);
@@ -453,19 +518,27 @@ const isEmptyBranch = async (
   headCommitId: string | null
 ): Promise<boolean> => {
   if (!(await isEmptyHead(executor, headCommitId))) return false;
-  const tracked = environment.businessEntities.filter(EntityType => {
-    const { name, namespace } = getEntityMetadata(EntityType);
-    return environment.domain.classifyEntity(name, namespace) === 'tracked';
-  });
-  for (const EntityType of tracked) {
+  for (const EntityType of trackedEntitiesOf(environment)) {
     const rows = await executor.getRepository(EntityType).count({ where: { combinator: 'and', rules: [] } });
     if (rows > 0) return false;
   }
   return true;
 };
 
+/**
+ * 受版本控制的业务实体：链根代表空状态时要数行的那些表。
+ *
+ * @param environment - 导入环境
+ * @returns 版本化域判为 tracked 的业务实体
+ */
+export const trackedEntitiesOf = (environment: CommitImportEnvironment): readonly EntityType[] =>
+  environment.businessEntities.filter(EntityType => {
+    const { name, namespace } = getEntityMetadata(EntityType);
+    return environment.domain.classifyEntity(name, namespace) === 'tracked';
+  });
+
 /** 快进判定的三种结论。 */
-type FastForwardPlan =
+export type FastForwardPlan =
   | {
       /** 判别位：可以快进；`commitIds` 为空就是新头恰好就是当前头 */
       readonly kind: 'advance';
@@ -488,18 +561,19 @@ type FastForwardPlan =
  * 三条判据的理由写在本文件头「快进的判定」。「已经在历史里」排在「不是快进」之前判：同一批再导入一次、导入之后又在本地
  * 提交过一次，两种都是正常的重放，不该被当成分叉拒掉。
  */
-const planFastForward = async (
+export const planFastForward = async (
   executor: TransactionExecutor,
-  environment: CommitImportEnvironment,
   commits: readonly CommitExchangeRecord[],
-  currentHead: string | null
+  currentHead: string | null,
+  isEmptyTarget: () => Promise<boolean>,
+  boundary: ReadonlySet<string>
 ): Promise<FastForwardPlan> => {
   const head = commits[commits.length - 1];
   const batchById = new Map(commits.map(record => [record.commitId, record]));
-  const walk = await walkFirstParents(executor, batchById, head.commitId, currentHead);
+  const walk = await walkFirstParents(executor, batchById, head.commitId, currentHead, boundary);
   const chain = [...walk.walked].reverse();
   if (walk.end === 'head') return { kind: 'advance', commitIds: chain };
-  if (walk.end === 'root' && (await isEmptyBranch(executor, environment, currentHead))) {
+  if (walk.end === 'root' && (await isEmptyTarget())) {
     return { kind: 'advance', commitIds: chain };
   }
   if (await isCommitReachable(executor, currentHead, head.commitId)) return { kind: 'contained' };
@@ -507,7 +581,7 @@ const planFastForward = async (
 };
 
 /** 一个要叠到业务表上的提交：id 与它的落库形态单元（前像核对收的就是这一种）。 */
-type ApplyingCommit = ImportApplyingCommit;
+export type ApplyingCommit = ImportApplyingCommit;
 
 /**
  * 读一个本库已有、却不在批次里的提交的单元。
@@ -535,7 +609,7 @@ const readLocalUnits = async (executor: TransactionExecutor, commitId: string): 
 };
 
 /** 快进链上每个提交的单元：批次里的取记录，本库的取落库行。 */
-const unitsAlong = async (
+export const unitsAlong = async (
   executor: TransactionExecutor,
   commits: readonly CommitExchangeRecord[],
   commitIds: readonly string[]
@@ -556,7 +630,7 @@ const unitsAlong = async (
  * 只查快进链上的单元：侧枝提交不落业务表，它们指向什么实体与这条分支的数据无关（注册与否已经在 {@link findUnregisteredEntity} 里查过）。
  * 本库已有、不在批次里的提交也要再查一遍注册：它们落库之后，客户端可能已经去掉了那个实体。
  */
-const findUnwritableEntity = (
+export const findUnwritableEntity = (
   context: CommitWriteContext,
   environment: CommitImportEnvironment,
   applying: readonly ApplyingCommit[]
@@ -632,7 +706,7 @@ const applyImportedCommit = async (executor: TransactionExecutor, actions: Switc
  * 已经与记录声明的那个核对过，算出来的就是它。`operationId` 由提交 id 派生（`deriveImportedCommitOperationId`）。
  * 节点先于变更集行写：后者对前者挂着外键。
  */
-const insertImportedCommits = async (
+export const insertImportedCommits = async (
   executor: TransactionExecutor,
   context: CommitWriteContext,
   records: readonly CommitExchangeRecord[]
@@ -662,7 +736,7 @@ const insertImportedCommits = async (
  * 分叉点让「从这个提交建分支」（US-314）读到它刚完成时的数据：它记的是此刻变更日志上本分支停在哪。在别的分支上提交过、
  * 被快进进本分支的提交已经有一条（主键是提交 id，表只追加），沿用那一条——它指的也是那个提交刚完成时的数据。
  */
-const recordForkPointOnce = async (
+export const recordForkPointOnce = async (
   executor: TransactionExecutor,
   context: CommitWriteContext,
   commitId: string,
@@ -673,13 +747,101 @@ const recordForkPointOnce = async (
 };
 
 /** 把 HEAD 那条 CAS 的落空翻译成 {@link CommitConflict}；重读一次只为报出真实的当前值。 */
-const toHeadConflict = async (
+export const toHeadConflict = async (
   executor: TransactionExecutor,
   branchId: string,
   expected: number
 ): Promise<CommitConflict> => {
   const ref = await readCommitBranchRef(executor, branchId);
   return { kind: 'head_revision', expected, actual: ref.headRevision, branchId };
+};
+
+/** 一次导入与浅边界的关系（US-329）。 */
+export interface ShallowImportPlan {
+  /** 此刻已登记的浅边界 */
+  readonly registered: ReadonlySet<string>;
+  /** 快进判定要当成根的提交：已登记的，加这批新登记的 */
+  readonly boundary: ReadonlySet<string>;
+  /** 这批新登记为浅边界的提交 */
+  readonly roots: readonly string[];
+  /** 这批是一次加深：头正好是某个已登记边界提交缺的父 */
+  readonly deepening: boolean;
+  /** 加深之后父都齐了、要从边界上移除的已登记提交 */
+  readonly completed: readonly string[];
+}
+
+/**
+ * 算一次导入与浅边界的关系：没登记过浅边界、也没收浅父的导入里各项都是空的。
+ *
+ * @param executor - 事务执行器
+ * @param commits - 批次
+ * @param roots - 这批里父没下载的提交（`verifyContent` 交回的）
+ * @returns 见 {@link ShallowImportPlan}
+ */
+export const planShallowImport = async (
+  executor: TransactionExecutor,
+  commits: readonly CommitExchangeRecord[],
+  roots: readonly string[]
+): Promise<ShallowImportPlan> => {
+  const registered = await readShallowCommitIds(executor);
+  const boundary = new Set([...registered, ...roots]);
+  if (registered.size === 0) return { registered, boundary, roots, deepening: false, completed: [] };
+  const head = commits[commits.length - 1].commitId;
+  const batchIds = new Set(commits.map(record => record.commitId));
+  const nodes = await loadCommitsByIds(executor, [...registered]);
+  const deepening = nodes.some(node => node.parentIds.includes(head));
+  const outside = [...new Set(nodes.flatMap(node => node.parentIds).filter(id => !batchIds.has(id)))];
+  const present = new Set((await loadCommitsByIds(executor, outside)).map(node => node.id));
+  const completed = nodes
+    .filter(node => node.parentIds.every(id => batchIds.has(id) || present.has(id)))
+    .map(node => node.id);
+  return { registered, boundary, roots, deepening, completed };
+};
+
+/**
+ * 加深：只写提交节点并挪动浅边界，分支头、业务表与工作树一格不动（US-329）。
+ *
+ * @param executor - 写事务
+ * @param context - 造节点行用
+ * @param fresh - 本库还没有的提交
+ * @param plan - 见 {@link ShallowImportPlan}
+ * @param ref - 目标分支的头行；结果原样交回它的头
+ * @returns 成功出口，`appliedCount` 为 0
+ */
+export const writeDeepen = async (
+  executor: TransactionExecutor,
+  context: CommitWriteContext,
+  fresh: readonly CommitExchangeRecord[],
+  plan: ShallowImportPlan,
+  ref: CommitBranchRef
+): Promise<CommitImportResult> => {
+  await insertImportedCommits(executor, context, fresh);
+  await addShallowCommits(executor, context.entityManager, plan.roots, plan.registered);
+  await removeShallowCommits(executor, plan.completed);
+  return {
+    ok: true,
+    headCommitId: ref.headCommitId,
+    headRevision: ref.headRevision,
+    importedCount: fresh.length,
+    appliedCount: 0
+  };
+};
+
+/**
+ * 浅导入的起点数据：只在快进链从浅边界开始（目标分支此刻为空）时叠，排在第一个提交之前（US-329）。
+ *
+ * @param shallow - 调用方给的边界
+ * @param plan - 见 {@link ShallowImportPlan}
+ * @param chain - 要叠上去的提交，老的在前
+ * @returns 要先叠上去的一个伪提交（只有单元，不写节点）；不需要时为空数组
+ */
+export const shallowBaseOf = (
+  shallow: CommitShallowBase | undefined,
+  plan: ShallowImportPlan,
+  chain: readonly string[]
+): ApplyingCommit[] => {
+  if (!shallow || chain.length === 0 || !plan.roots.includes(chain[0])) return [];
+  return [{ commitId: chain[0], units: shallow.rows }];
 };
 
 /** {@link writeImport} 的入参；单列成型只为把主函数的参数表压短。 */
@@ -692,6 +854,10 @@ interface ImportWrite {
   readonly fresh: readonly CommitExchangeRecord[];
   /** 要叠到业务表上的提交，老的在前，最后一个是新头 */
   readonly applying: readonly ApplyingCommit[];
+  /** 浅导入的起点数据，排在 `applying` 之前叠；没有时为空数组 */
+  readonly base: readonly ApplyingCommit[];
+  /** 见 {@link ShallowImportPlan} */
+  readonly shallow: ShallowImportPlan;
 }
 
 /**
@@ -724,6 +890,8 @@ const writeImport = async (
   }
 
   await insertImportedCommits(executor, context, input.fresh);
+  await addShallowCommits(executor, context.entityManager, input.shallow.roots, input.shallow.registered);
+  for (const base of input.base) await applyImportedCommit(executor, actionsOf(context, base.units));
   for (const commit of applying) {
     await applyImportedCommit(executor, actionsOf(context, commit.units));
     await recordForkPointOnce(executor, context, commit.commitId, branchId);
@@ -796,10 +964,19 @@ export const importWorkingTreeCommits = async (
 
   const malformed = checkCommitExchangeBatch(commits);
   if (malformed) return { ok: false, reason: 'invalid_batch', ...malformed };
-  const { rejection, existing } = await verifyContent(executor, context, commits);
+  const { rejection, existing, shallowRoots } = await verifyContent(executor, context, commits, options.shallow);
   if (rejection) return rejection;
+  const fresh = commits.filter(record => !existing.has(record.commitId));
+  const shallow = await planShallowImport(executor, commits, shallowRoots);
+  if (shallow.deepening) return writeDeepen(executor, context, fresh, shallow, ref);
 
-  const plan = await planFastForward(executor, environment, commits, ref.headCommitId);
+  const plan = await planFastForward(
+    executor,
+    commits,
+    ref.headCommitId,
+    () => isEmptyBranch(executor, environment, ref.headCommitId),
+    shallow.boundary
+  );
   if (plan.kind === 'not_fast_forward') {
     return { ok: false, reason: 'not_fast_forward', headCommitId: ref.headCommitId };
   }
@@ -813,11 +990,15 @@ export const importWorkingTreeCommits = async (
     };
   }
   const applying = await unitsAlong(executor, commits, plan.commitIds);
-  const unwritable = findUnwritableEntity(context, environment, applying);
+  const base = shallowBaseOf(options.shallow, shallow, plan.commitIds);
+  const unwritable = findUnwritableEntity(context, environment, [...base, ...applying]);
   if (unwritable) return unwritable;
-  const mismatch = await findImportPreconditionMismatch(executor, context, environment.domain, applying);
+  assertCommitUnitsEncryptedAtRest(
+    context.codec,
+    base.flatMap(commit => commit.units)
+  );
+  const mismatch = await findImportPreconditionMismatch(executor, context, environment.domain, [...base, ...applying]);
   if (mismatch) return { ok: false, reason: 'precondition_mismatch', ...mismatch };
 
-  const fresh = commits.filter(record => !existing.has(record.commitId));
-  return writeImport(executor, context, { branchId: token.branchId, ref, fresh, applying });
+  return writeImport(executor, context, { branchId: token.branchId, ref, fresh, applying, base, shallow });
 };

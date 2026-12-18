@@ -40,7 +40,7 @@ export type ImportVerdict =
  * 向主干镜像导入：`dirty_working_tree` 是误写；`conflict`（捕获位对不上）按重读的工作树判定——有条目或在恢复中是误写，否则只是期间有
  * 并发动作（`stale`）；`not_fast_forward`（镜像上有云端不认识的版本）与四种内容成因是需要重新载入。向分支导入：`dirty_working_tree`
  * 仍是「先处理本机修改」，`not_fast_forward` 仍按分叉，只有四种内容成因归重新载入。`invalid_batch`、`unsupported_entity` 是下发内容
- * 或数据模式的问题；`not_main_checkout` 只在工作树里出现，不归本故事。平台新增成因时这里编译不过，不会漏判。
+ * 或数据模式的问题；`not_main_checkout` 只在工作树里出现、`branch_checked_out` 只出自导入到非激活分支（平台 US-332，Admin 未用），不归本故事。平台新增成因时这里编译不过，不会漏判。
  *
  * @param result - 平台的拒绝结果
  * @param target - 导入的目标
@@ -66,6 +66,7 @@ export function classifyImportRejection(
     case 'unsupported_entity':
       return { kind: 'invalid' };
     case 'not_main_checkout':
+    case 'branch_checked_out':
       return { kind: 'unclassified' };
     // 本机副本里的内容与云端对不上：任何目标上都归「需要重新载入」
     case 'precondition_mismatch':

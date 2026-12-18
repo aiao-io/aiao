@@ -140,7 +140,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   harness.tree.listCommitsState = shallowRef({
     phase: 'empty',
-    value: { branchId: 'main', headCommitId: null, entries: [] }
+    value: { branchId: 'main', headCommitId: null, entries: [], shallow: false }
   });
   harness.tree.statusState = shallowRef({ phase: 'success', value: harness.status });
   harness.tree.diffState = shallowRef({ phase: 'success', value: harness.diffWith([harness.entry]) });
@@ -242,7 +242,12 @@ describe('WorkingTreePage 的历史菜单快照', () => {
   it('菜单打开后历史进入重读，仍从原提交打开新建分支对话框', async () => {
     harness.tree.listCommitsState.value = {
       phase: 'success',
-      value: { branchId: 'main', headCommitId: harness.commitEntry.commitId, entries: [harness.commitEntry] }
+      value: {
+        branchId: 'main',
+        headCommitId: harness.commitEntry.commitId,
+        entries: [harness.commitEntry],
+        shallow: false
+      }
     };
     wrapper = mount(WorkingTreePage, { global: { stubs: { RouterLink: true } } });
     await page().get('[data-testid="wt-tab-history"]').trigger('click');

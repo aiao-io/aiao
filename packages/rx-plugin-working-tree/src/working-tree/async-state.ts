@@ -210,6 +210,9 @@ export interface WorkingTreeAsyncStates {
    */
   readonly branchesState: WorkingTreeQueryState<readonly WorkingTreeBranch[]>;
 
+  /** 上一次 `importCommitsToBranch()` 的相位；**没有 empty**——被拒的各种成因与 no-op 都是结果（US-332） */
+  readonly importCommitsToBranchState: WorkingTreeCommandState<CommitImportResult>;
+
   /** 上一次 `branchSummary()` 的相位；**没有 empty**（US-330） */
   readonly branchSummaryState: WorkingTreeCommandState<WorkingTreeBranchSummary>;
 }
@@ -236,6 +239,7 @@ export const WORKING_TREE_INITIAL_ASYNC_STATES: WorkingTreeAsyncStates = Object.
   removeBranchState: { phase: 'idle' },
   compareBranchesState: { phase: 'idle' },
   branchesState: { phase: 'idle' },
+  importCommitsToBranchState: { phase: 'idle' },
   branchSummaryState: { phase: 'idle' }
 } satisfies WorkingTreeAsyncStates);
 

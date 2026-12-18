@@ -52,8 +52,12 @@ export type {
   CommitImportBatchProblem,
   CommitImportEntityProblem,
   CommitImportOptions,
-  CommitImportResult
+  CommitImportResult,
+  CommitShallowBase,
+  CommitShallowImportOption
 } from './import-command.js';
+// 导入到非激活分支（US-332）：只出入参类型，命令体同 `importWorkingTreeCommits` 由门面调
+export type { CommitBranchImportOptions } from './import-to-branch-command.js';
 export * from './raw-write-judgment.js';
 // 恢复（US-307）：命令体与它的预检各占一个模块，两个都在公开面上。
 // 预检要导出，是因为 `RestoreIncompatibility` 是 `restore()` 失败出口的**载荷**——调用方不 import

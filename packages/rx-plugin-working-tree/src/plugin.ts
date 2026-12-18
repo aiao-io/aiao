@@ -36,6 +36,7 @@ import { CommitCapabilityState } from './commit/commit-capability-state.entity.j
 import { isCommitCapabilityEnabled } from './commit/commit-capability.js';
 import { CommitChangeSet } from './commit/commit-change-set.entity.js';
 import { CommitForkPoint } from './commit/commit-fork-point.entity.js';
+import { CommitShallow } from './commit/commit-shallow.entity.js';
 import { latchBranchCorruption } from './commit/commit-graph-guard.js';
 import { Commit } from './commit/commit.entity.js';
 import {
@@ -69,10 +70,10 @@ import { WorkingTreeState } from './working-tree/working-tree-state.entity.js';
 export const WORKING_TREE_CAPABILITY_VERSION = 1;
 
 /**
- * 本插件贡献的 12 张系统表，顺序即建表顺序。
+ * 本插件贡献的 13 张系统表，顺序即建表顺序。
  *
  * @remarks
- * 前 10 张照 `data-model.md` §1 的 1→10 抄，第 11 张是只读检出位的登记表（US-313），第 12 张是提交的分叉点（US-314）。
+ * 前 10 张照 `data-model.md` §1 的 1→10 抄，第 11 张是只读检出位的登记表（US-313），第 12 张是提交的分叉点（US-314），第 13 张是已知的浅边界（US-329）。
  * 与一致性套件里那份手写清单
  * （`working-tree/testing/capture.suite.ts` 的 `EPIC_006_SYSTEM_ENTITIES`）逐项一致。
  * 那份清单故意**不**从这里算差集：新增一张表必须先让它编译失败，逐条过一遍 §1.5 的三条断言。
@@ -91,7 +92,8 @@ const WORKING_TREE_SYSTEM_ENTITIES: readonly EntityType[] = [
   WorkingTreeMaterializationStage,
   WorkingTreeMaterializationPage,
   Worktree,
-  CommitForkPoint
+  CommitForkPoint,
+  CommitShallow
 ];
 
 /** 连接期的启动清理判定要回给插件实例的两件事（只读检出位，US-313）。 */

@@ -1,7 +1,7 @@
 ---
 id: US-332
 title: 拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换
-status: Backlog
+status: Done
 priority: High
 epic: epic-006-working-tree-commits
 created: 2026-12-01
@@ -53,14 +53,22 @@ tags: [collaboration, working-tree, branch, import, admin]
 
 | #   | 前置条件                           | 操作                                             | 预期结果                                                                                                                                 | 状态 |
 | --- | ---------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | 激活的是工作分支，上面有未提交改动 | 把远端提交导入主干镜像的过程中，经普通写入口保存 | 保存留在工作分支、不落到主干镜像；导入全程激活分支不变                                                                                   | ⬜   |
-| 2   | 同 AC#1                            | 导入之后切到主干镜像读头与工作树，再撤销、切回   | 主干镜像的头快进到导入的提交、工作树为空，业务表在切过去时由物化带上；撤销与切分支的语义与 [US-319](US-319-remote-commit-import.md) 一致 | ⬜   |
-| 3   | Angular / React / Vue              | 经三端绑定把提交导入非激活分支                   | 三端 API 对称，入参与返回值用插件包同一份类型                                                                                            | ⬜   |
-| 4   | 1 万条记录、落后 100 个版本        | 导入非激活分支，与「切换 → 导入 → 切回」对比     | 省掉两次切换的耗时；拉取窗口里没有写入落到主干镜像                                                                                       | ⬜   |
+| 1   | 激活的是工作分支，上面有未提交改动 | 把远端提交导入主干镜像的过程中，经普通写入口保存 | 保存留在工作分支、不落到主干镜像；导入全程激活分支不变                                                                                   | ✅   |
+| 2   | 同 AC#1                            | 导入之后切到主干镜像读头与工作树，再撤销、切回   | 主干镜像的头快进到导入的提交、工作树为空，业务表在切过去时由物化带上；撤销与切分支的语义与 [US-319](US-319-remote-commit-import.md) 一致 | ✅   |
+| 3   | Angular / React / Vue              | 经三端绑定把提交导入非激活分支                   | 三端 API 对称，入参与返回值用插件包同一份类型                                                                                            | ✅   |
+| 4   | 1 万条记录、落后 100 个版本        | 导入非激活分支，与「切换 → 导入 → 切回」对比     | 省掉两次切换的耗时；拉取窗口里没有写入落到主干镜像                                                                                       | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：尚未实现。交付时按 AC 编号补测试文件与复验命令。
+验收证据：
+
+- 实现：[`importCommitsToBranch(branchId, commits, { expectedHeadRevision })`](../../../packages/rx-plugin-working-tree/src/working-tree/import-to-branch-command.ts)。判定与 `importCommits()` 同一套（批次形状、内容指纹、快进、实体、前像），目标分支被检出（激活或被可写检出位持有）时返回 `branch_checked_out`；前像按「业务表叠上切到目标分支的切换增量」换算（[`import-precondition.ts`](../../../packages/rx-plugin-working-tree/src/working-tree/import-precondition.ts) 的叠加层）。写入只推进目标分支的头、提交节点、分叉点与工作树基线，第一父链上新到的单元写成目标分支名下的变更日志行（整次导入共用一个 `transactionId`），业务表不动；这些变更行由捕获认领（`writeUncapturedChangeRows()`），表集标记是一个没有任何实例挂着的后缀，派出的实体事件活查询不收。`branchSummary()` 的每条分支带 `headRevision`，作为导入的捕获位。三端 `useWorkingTree()` 加 `importCommitsToBranch` 与 `importCommitsToBranchState`。
+- 撤销栈落点（技术笔记要求写明）：整次导入记在**目标分支**的撤销栈上，是一步；切到目标分支之后撤销，与 US-319 一样把业务表退回导入之前，退回的改动落成工作树条目（相对新 HEAD）。
+- AC#1～AC#2：一致性套件 [`import-to-branch.suite.ts`](../../../packages/rx-plugin-working-tree/src/working-tree/testing/import-to-branch.suite.ts) 在 wa-sqlite、sqlite-wasm、sqlite（Node）、sqliteai、electron 与 PGlite 上通过。AC#1：停在工作分支、有一条未提交改动时把远端两个版本导入主干镜像，导入进行中经普通写入口保存一条；之后激活分支仍是工作分支，工作分支的未提交改动是 2 条、业务表是工作分支的数据，订阅中的活查询从没出现过导入的两条记录；主干镜像的头是导入的最后一个提交、`headRevision` 加一、工作树为空。AC#2：切到主干镜像，头是导入的提交、工作树为空、业务表由切换带上远端两个版本；撤销一次，业务表回到导入之前、工作树出现 2 条、头不变；切回工作分支，数据与未提交改动原样。另有一条被拒零写入：目标是激活分支（`branch_checked_out`）、凭据过期（`conflict`）、缺父（`missing_parent`），主干镜像的头与数据都不变。
+- AC#3：三端 `use-working-tree.spec` 同名同断言的「导入到非激活分支（US-332）」一组（三个实参原样交给核心、结果进 `importCommitsToBranchState`、不重读当前分支的 status、`branch_checked_out` 落在 `success`）与清单守卫（22 格状态）；入参与返回值用插件包的 `CommitBranchImportOptions` 与 `CommitImportResult`。命令层接线见 [`branch-commands.spec.ts`](../../../packages/rx-plugin-working-tree/src/__tests__/working-tree/branch-commands.spec.ts)。
+- AC#4：[`import-to-branch.bench.ts`](../../../benchmarks/node/working-tree/import-to-branch.bench.ts)（`pnpm nx run benchmarks:bench-import-to-branch`，PGlite memory，单进程顺序跑）：远端主干 1 万条记录（100 个提交）之上再提交 100 个版本（各改 10 条），两个本机库各导入那 1 万条的历史、停在工作分支上并留 100 条未提交改动。旧做法切到主干 2446 ms、导入 11295 ms、切回 2261 ms，合计 16003 ms；导入到非激活分支一步 3053 ms，省下 12950 ms。新做法的导入进行中在工作分支上保存一条，拉取之后主干镜像的工作树条目为 0，工作分支的未提交改动是 100 加那一条，激活分支没变。数字是本机一次运行，只在同一次运行里比。
+- 文档：[工作树插件文档](../../../website/docs/plugins/rx-plugin-working-tree/README.md)「导入到非激活分支」一节。
+- Admin：协作包的拉取仍是「切到主干镜像 → 导入 → 切回」，三端薄绑定也未换（见 roadmap 批次 23 主线第 3 步的关闭条件）。换成本能力要同时改主干镜像的写脏检测、拉取前位置的本机记录、`TeamDatabase` 接口与它的测试替身，以及落地后从新头建工作分支的路径（从提交建分支要求提交在当前分支可达），本次未做。
 
 ## 技术笔记
 

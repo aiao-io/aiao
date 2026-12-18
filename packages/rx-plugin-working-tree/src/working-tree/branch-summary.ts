@@ -25,6 +25,8 @@ export interface WorkingTreeBranchSummaryEntry {
   readonly activated: boolean;
   /** 分支头；还没有任何提交为 `null` */
   readonly headCommitId: string | null;
+  /** 分支头的 revision：导入到这条分支（`importCommitsToBranch()`）要带的那个捕获位 */
+  readonly headRevision: number;
   /** 未提交条目数，与切到这条分支后 `status().entryCount` 相同 */
   readonly entryCount: number;
   /** 这条分支可达、基准分支不可达的提交数 */
@@ -94,10 +96,19 @@ export const readWorkingTreeBranchSummary = async (
   const baseHead = requireRow(refs, baseBranchId, 'rx_commit_branch_ref').headCommitId ?? null;
   const entries: WorkingTreeBranchSummaryEntry[] = [];
   for (const branch of branches) {
-    const headCommitId = requireRow(refs, branch.id, 'rx_commit_branch_ref').headCommitId ?? null;
+    const ref = requireRow(refs, branch.id, 'rx_commit_branch_ref');
+    const headCommitId = ref.headCommitId ?? null;
     const { entryCount } = requireRow(states, branch.id, 'rx_working_tree_state');
     const { ahead, behind } = await countCommitAheadBehind(load, headCommitId, baseHead);
-    entries.push({ branchId: branch.id, activated: branch.activated, headCommitId, entryCount, ahead, behind });
+    entries.push({
+      branchId: branch.id,
+      activated: branch.activated,
+      headCommitId,
+      headRevision: ref.headRevision,
+      entryCount,
+      ahead,
+      behind
+    });
   }
   return { baseBranchId, branches: entries };
 };

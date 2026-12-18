@@ -235,6 +235,7 @@ export const workingTreeBranchesConformanceSuite = (context: WorkingTreeConforma
         const log = await database.workingTree.listCommits();
         const reachable = await reachableIds(database);
         expect(entry.entryCount, entry.branchId).toBe(status.entryCount);
+        expect(entry.headRevision, entry.branchId).toBe(status.headRevision);
         expect(entry.headCommitId, entry.branchId).toBe(log.headCommitId);
         expect(entry.ahead, entry.branchId).toBe([...reachable].filter(id => !baseReachable.has(id)).length);
         expect(entry.behind, entry.branchId).toBe([...baseReachable].filter(id => !reachable.has(id)).length);

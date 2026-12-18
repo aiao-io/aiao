@@ -48,6 +48,7 @@ import type { CommitOptions, CommitResult } from './commit-command.js';
 import type { WorkingTreeDiff, WorkingTreeDiffOptions } from './diff.js';
 import type { WorkingTreeDiscardOptions, WorkingTreeDiscardResult } from './discard-command.js';
 import type { CommitImportOptions, CommitImportResult } from './import-command.js';
+import type { CommitBranchImportOptions } from './import-to-branch-command.js';
 import type {
   WorkingTreeRestoreOptions,
   WorkingTreeRestoreResult,
@@ -76,7 +77,7 @@ export type WorkingTreeStatePatch = <K extends keyof WorkingTreeAsyncStates>(
 ) => void;
 
 /**
- * 三端入口对外暴露的二十一个命令；签名与 {@link WorkingTreeManager}
+ * 三端入口对外暴露的二十二个命令；签名与 {@link WorkingTreeManager}
  * （以及 `switchBranch` 那一个 {@link VersionManager}）上的同名方法一致。
  *
  * @remarks
@@ -142,6 +143,17 @@ export interface WorkingTreeCommands {
    * 读过一次之后，经同一个入口建分支、删分支、切分支、导入、从提交建分支都会重读，`branchesState` 跟着更新。
    */
   readonly listBranches: () => Promise<readonly WorkingTreeBranch[]>;
+  /**
+   * 把远端提交导入一条非激活分支，拉取全程不切换（US-332）；被拒走返回值。
+   *
+   * @remarks
+   * 当前分支的工作树没动，不重读 status；目标分支的头变了，读过分支列表的话重读。
+   */
+  readonly importCommitsToBranch: (
+    branchId: string,
+    commits: readonly CommitExchangeRecord[],
+    options: CommitBranchImportOptions
+  ) => Promise<CommitImportResult>;
   /** 全部本地分支的头、未提交条数与相对 `baseBranchId` 的领先落后（US-330） */
   readonly branchSummary: (baseBranchId: string) => Promise<WorkingTreeBranchSummary>;
 }
@@ -218,7 +230,7 @@ const assertWorkingTreeEntry = (database: AiaoRx): WorkingTreeManager => {
 };
 
 /**
- * 把二十一个命令接到状态格子上。
+ * 把二十二个命令接到状态格子上。
  *
  * @param database - 宿主库；命令取的是它的 `workingTree` 与 `versionManager` 两个入口
  * @param patch - 每一次相位变化的落点；见 {@link WorkingTreeStatePatch}
@@ -411,6 +423,14 @@ export const createWorkingTreeCommands = (database: AiaoRx, patch: WorkingTreeSt
       ),
 
     listBranches: runListBranches,
+
+    importCommitsToBranch: async (branchId, commits, options) => {
+      const result = await trackWorkingTreeCommand(sinkFor('importCommitsToBranchState'), () =>
+        workingTree.importCommitsToBranch(branchId, commits, options)
+      );
+      await refreshBranches();
+      return result;
+    },
 
     branchSummary: baseBranchId =>
       trackWorkingTreeCommand(sinkFor('branchSummaryState'), () => workingTree.branchSummary(baseBranchId))

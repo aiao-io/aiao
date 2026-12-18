@@ -90,6 +90,7 @@ import {
   type CommitImportOptions,
   type CommitImportResult
 } from './import-command.js';
+import { importWorkingTreeCommitsToBranch, type CommitBranchImportOptions } from './import-to-branch-command.js';
 import { isSameWorkingTreeLiveStatus, readWorkingTreeLiveStatus, type WorkingTreeLiveStatus } from './live-status.js';
 import {
   readActiveRestoreSession,
@@ -385,6 +386,41 @@ export class WorkingTreeManager {
    */
   async status(): Promise<WorkingTreeStatus> {
     return this.runEnabled(executor => readWorkingTreeStatus(executor));
+  }
+
+  /**
+   * 把一段远端提交导入一条**非激活**分支，分支头快进到最后一个；激活分支与业务表都不动（US-332）。
+   *
+   * @param branchId - 目标分支；不能是此刻被检出的分支
+   * @param commits - 批次：父先于子，最后一个是新头（形状同 {@link importCommits}）
+   * @param options - 见 {@link CommitBranchImportOptions}
+   * @returns 见 {@link CommitImportResult}；被拒走返回值。目标分支是激活分支或被可写检出位持有时 `branch_checked_out`
+   * @throws {@link WorkingTreeCapabilityDisabledError} 未启用时
+   * @throws {@link AiaoRxError} 目标分支不存在时
+   * @throws {@link CommitGraphCorruptedError} 目标分支的提交图已损坏时
+   *
+   * @remarks
+   * 拉取不必「切到目标分支 → 导入 → 切回」：拉取窗口里激活分支一直不变，经普通写入口的保存落在激活分支上。
+   * 导入的内容随之后切到目标分支时的重放落到业务表上；整次导入在目标分支的撤销栈上是一步。
+   * 与 `importCommits()` 一样不经 `commits$` 发事件。
+   */
+  async importCommitsToBranch(
+    branchId: string,
+    commits: readonly CommitExchangeRecord[],
+    options: CommitBranchImportOptions
+  ): Promise<CommitImportResult> {
+    return this.#touching(
+      this.runEnabled((executor, adapter) =>
+        importWorkingTreeCommitsToBranch(
+          executor,
+          createCommitWriteContext(adapter),
+          importEnvironmentOf(this.#rx, adapter),
+          branchId,
+          commits,
+          options
+        )
+      )
+    );
   }
 
   /**

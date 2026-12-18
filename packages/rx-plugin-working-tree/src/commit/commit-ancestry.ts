@@ -18,6 +18,7 @@
  */
 
 import type { TransactionExecutor } from '@aiao/rx';
+import { readShallowCommitIds } from './commit-shallow.js';
 import { loadCommitsByIds, nextFrontier } from './list-commits.js';
 
 /**
@@ -38,12 +39,13 @@ import { loadCommitsByIds, nextFrontier } from './list-commits.js';
 export const collectReachableCommitIds = async (executor: TransactionExecutor, rootId: string): Promise<string[]> => {
   const collected: string[] = [];
   const seen = new Set<string>([rootId]);
+  const shallow = await readShallowCommitIds(executor);
   let frontier: string[] = [rootId];
 
   while (frontier.length > 0) {
     const level = await loadCommitsByIds(executor, frontier);
     collected.push(...level.map(commit => commit.id));
-    frontier = nextFrontier(level, seen);
+    frontier = nextFrontier(level, seen, shallow);
   }
   return collected;
 };
@@ -63,6 +65,30 @@ export const isCommitReachable = async (
 ): Promise<boolean> => {
   if (fromCommitId === null) return false;
   return (await collectReachableCommitIds(executor, fromCommitId)).includes(targetCommitId);
+};
+
+/**
+ * 目标是不是落在浅边界之外（US-329）：本库没有这个提交，而起点的可达历史走到了浅边界。
+ *
+ * @param executor - 当前事务执行器
+ * @param fromCommitId - 起点；空分支为 `null`
+ * @param targetCommitId - 目标
+ * @returns 是为 `true`
+ *
+ * @remarks
+ * 本库有这个提交却不可达，是它在别的分支上，照旧是「不可达」；本库没有、而这条分支的历史本来就截在浅边界上，
+ * 它多半是更早、还没下载的历史——给调用方一个能据以「先加深再试」的明确成因，而不是笼统的不可达。
+ */
+export const isBeyondShallowBoundary = async (
+  executor: TransactionExecutor,
+  fromCommitId: string | null,
+  targetCommitId: string
+): Promise<boolean> => {
+  if (fromCommitId === null) return false;
+  if ((await loadCommitsByIds(executor, [targetCommitId])).length > 0) return false;
+  const shallow = await readShallowCommitIds(executor);
+  if (shallow.size === 0) return false;
+  return (await collectReachableCommitIds(executor, fromCommitId)).some(id => shallow.has(id));
 };
 
 /**
@@ -112,11 +138,14 @@ export const resolveFirstParentReplayPath = async (
 ): Promise<FirstParentReplayPath> => {
   const path: string[] = [];
   const seen = new Set<string>();
+  const shallow = await readShallowCommitIds(executor);
   let cursor: string | null = headCommitId;
   while (cursor !== null && !seen.has(cursor)) {
     if (cursor === targetCommitId) return { kind: 'path', path };
     seen.add(cursor);
     path.push(cursor);
+    // 浅边界上的提交不往父那边走：父没有下载，退到它的父就是退到一个本库没有的提交（US-329）
+    if (shallow.has(cursor)) break;
     const [commit] = await loadCommitsByIds(executor, [cursor]);
     cursor = commit?.parentIds[0] ?? null;
   }
