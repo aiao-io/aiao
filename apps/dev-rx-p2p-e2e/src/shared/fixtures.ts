@@ -42,7 +42,8 @@ const PATTERN_PERIOD = 251;
  * 按种子生成确定性内容里 `[offset, offset + size)` 这一段：大文件随取随算，不必整份放进内存。
  *
  * @remarks
- * 只逐字节算第一个周期，之后按倍增把已填好的前缀（总是周期的整数倍）复制到后面：1 GiB 的文件逐块生成也只要零点几秒。
+ * 只逐字节算第一个周期，之后按倍增把已填好的前缀（总是周期的整数倍）复制到后面，比逐字节计算快几百倍：
+ * 1 GiB 的大文件逐块生成，供块端与清单各要走一遍。
  */
 export const patternedRange = (offset: number, size: number, seed: number): Uint8Array => {
   const bytes = new Uint8Array(size);
