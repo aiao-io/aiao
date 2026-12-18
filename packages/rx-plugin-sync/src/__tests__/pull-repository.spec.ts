@@ -442,7 +442,10 @@ describe('pullRepository', () => {
 
   it('pulledRecords 按记录计：同一事务跨页只算一条，不在事务里的各算一条（US-226）', async () => {
     const syncRecord = createSyncRecord('PullSliceItem', 4);
-    const inTransaction = (id: number): RemoteChange => ({ ...createRemoteChange(id), transactionId: '33333333-3333-4333-8333-333333333333' });
+    const inTransaction = (id: number): RemoteChange => ({
+      ...createRemoteChange(id),
+      transactionId: '33333333-3333-4333-8333-333333333333'
+    });
     const harness = createHarness({
       syncRecords: [syncRecord],
       remoteChanges: [inTransaction(5), inTransaction(9), inTransaction(12), createRemoteChange(13)]
