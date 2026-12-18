@@ -1628,7 +1628,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
    *
    * @remarks
    * `dropStorage()` 落在各个具体适配器上而不是这里：库落在哪（IndexedDB 库名、OPFS 文件名、宿主上的文件）
-   * 只有它们知道，基类实现一份会被 Tauri、小程序这些不知道怎么删的子类原样继承。
+   * 只有它们知道，基类实现一份会被小程序这类不知道怎么删的子类原样继承。
    */
   protected assertDisconnectedForDrop(): void {
     if (this.#client_promise) throw new AiaoRxAdapterSqliteError('dropStorage: 适配器还连着，先断开再删库');

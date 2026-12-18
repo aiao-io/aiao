@@ -18,6 +18,7 @@ import {
   customPrimaryKeySuite,
   entityAccessRulesSuite,
   grantTakenTimeSuite,
+  identityDataRemovalSuite,
   joinSqlSuite,
   menuIntegrationSuite,
   querySqlSuite,
@@ -26,6 +27,7 @@ import {
   sqliteClientBatchTimeoutSuite,
   sqliteClientSuite,
   sqliteRepositorySuite,
+  storageInspectionSuite,
   storageUsageSuite,
   systemSchemaMigrationSuite,
   tableIndexSuite,
@@ -80,6 +82,8 @@ versionBranchSuite(rustAdapterFactory);
 undoRedoSuite(rustAdapterFactory);
 worktreeTableSetSuite(rustAdapterFactory);
 
-// 按库读本机存储占用（US-242）：读数由引擎按页面算，Rust 宿主上同一组用例。
-// 按身份移除（US-042）与不建库判断存在（US-243）不在这里：Rust 宿主还没有删库文件与不建库判断的请求。
+// 本机存储套件（US-042 / US-242 / US-243），与 Electron 同一组登记。读占用由引擎按页面算；
+// 按身份移除经宿主的 `drop` 请求删库文件；宿主没有不建库判断存储的请求，不建库判断按「不支持」核对。
 storageUsageSuite(rustAdapterFactory);
+storageInspectionSuite(rustAdapterFactory);
+identityDataRemovalSuite(rustAdapterFactory);

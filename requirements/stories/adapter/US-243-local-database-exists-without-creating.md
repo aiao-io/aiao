@@ -62,7 +62,7 @@ tags: [adapter, storage, device-data, admin]
 - AC#1：[shared-storage-inspection.suite.ts](../../../packages/rx-adapter-sqlite-core/src/__tests__/shared-storage-inspection.suite.ts)「AC#1」判断之后直接看站点存储（`IDBBatchAtomicVFS` 共用库的记录、`indexedDB.databases()`、OPFS 根目录），没有这个库的任何记录或文件；[storage-inspection.spec.ts](../../../packages/rx-adapter-pglite/src/__tests__/storage-inspection.spec.ts)「AC#1」同；wa-sqlite / sqlite-wasm 的 `drop-storage.spec.ts` 另验 `IDBMirrorVFS` 与 OPFS 路径不建文件。
 - AC#2：同一套件与 PGlite spec「AC#2」；连过一次的实例 `init()` 把系统表补进 `config.entities` 也仍是空库：[storage-inspection.spec.ts](../../../packages/rx-adapter-sqlite-core/src/__tests__/worktree/storage-inspection.spec.ts)。
 - AC#3：同一套件与 PGlite spec「AC#3」：同页另一个实例连着并写，判断报有数据，之后它照常写读（PGlite 另验关掉再开数据完整）；跨上下文见 [identity-data-removal-cross-context.spec.ts](../../../packages/rx-adapter-wa-sqlite/src/__tests__/identity-data-removal-cross-context.spec.ts)「US-243 AC#3」（专用 Worker 连着并写）。
-- AC#4：方法缺席即不支持：Electron 共享套件「AC#4」（库在宿主进程里，没有 `inspectStorage()`），Tauri 同理；认不出本库存储的配置明确拒绝、不退回连接一次：wa-sqlite `AccessHandlePoolVFS`、sqlite-wasm `fs-handle`、PGlite `opfs-ahp://`（各自 spec），Electron PGlite 覆写为 `unsupported_operation`。
+- AC#4：方法缺席即不支持：Electron 与 Tauri 共享套件「AC#4」（库在宿主进程里，宿主没有不建库判断存储的请求，没有 `inspectStorage()`；Tauri 在 Rust 宿主的 `conformance/setup.spec.ts` 登记 `storageInspectionSuite`，本机 `pnpm nx run rx-adapter-tauri:test-conformance` 通过）；认不出本库存储的配置明确拒绝、不退回连接一次：wa-sqlite `AccessHandlePoolVFS`、sqlite-wasm `fs-handle`、PGlite `opfs-ahp://`（各自 spec），Electron PGlite 覆写为 `unsupported_operation`。
 - 后端：wa-sqlite（IndexedDB / OPFS VFS）、sqlite-wasm（idb / opfs）、sqlite / sqliteai（OPFS）、PGlite（idb）在真 Chromium 跑通。Admin 的旧工作台库按 D-11 第 4 条不打开、不探测、不删除（ADMIN-US-267 已不再「连接一次并计数」），没有需要换成本入口的替代做法。
 
 ## 技术笔记
@@ -75,7 +75,7 @@ tags: [adapter, storage, device-data, admin]
 - `packages/rx-adapter-sqlite-core/src/AiaoRxAdapterSqliteBase.ts`（`inspectSqliteStorage()` / `storageExists()`）、`src/worktree/drop-storage.ts`（`indexedDatabaseExists()` / `opfsFileExists()`）
 - `packages/rx-adapter-wa-sqlite/src/drop-storage.utils.ts`（`idbVfsFileExists()`）与 wa-sqlite / sqlite-wasm / sqlite / sqliteai 的 `inspectStorage()` / `storageExists()`
 - `packages/rx-adapter-pglite/src/AiaoRxAdapterPGlite.ts`、`src/backup/pglite-restore-fs.ts`（`ProbeIdbFs`）
-- `packages/rx-adapter-sqlite-core/src/__tests__/shared-storage-inspection.suite.ts` — 共享套件 `storageInspectionSuite`；PGlite 同名 spec `storage-inspection.spec.ts`
+- `packages/rx-adapter-sqlite-core/src/__tests__/shared-storage-inspection.suite.ts` — 共享套件 `storageInspectionSuite`；PGlite 同名 spec `storage-inspection.spec.ts`；Electron 与 Tauri（`packages/rx-adapter-tauri/conformance/setup.spec.ts`）按「不支持」登记
 
 ## References
 

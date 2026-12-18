@@ -166,25 +166,25 @@ Electron 那侧的 IPC 是结构化克隆，搬得动非有限数，因此同样
 
 程序分支请读 `error.code`，不要匹配消息文本（消息以 `[code]` 加一个空格作前缀，仅便于日志检索）。错误码与 Electron 侧**完全共用同一套**，定义在 `@aiao/rx-adapter-sqlite-core/desktop-host` 的 `AiaoRxAdapterDesktopErrorCode`：
 
-| code                         | 含义                                                            |
-| ---------------------------- | --------------------------------------------------------------- |
-| `unsupported_runtime_engine` | 存储 `engine` 不在能力矩阵内（例如 PGlite data directory）      |
-| `invalid_database_name`      | 逻辑库名非法，或试图越出应用作用域                              |
-| `host_unavailable`           | 请求没递到宿主（命令未注册 / capability 不许 / 参数序列化失败） |
-| `session_closed`             | 会话已断开后继续使用                                            |
-| `protocol_violation`         | 请求或响应不符合协议形状                                        |
-| `open_failed`                | 打开数据库失败，`cause` 保留原始原因                            |
-| `permission_denied`          | 路径无权限，或语句被授权器拒绝                                  |
-| `database_corrupted`         | 目标文件不是可用的 SQLite 数据库                                |
-| `statement_failed`           | SQL 本身执行失败（语法、约束等）                                |
-| `host_internal_error`        | 宿主自身出错，属于缺陷而非调用方问题                            |
-| `database_busy`              | 另一个连接正持有冲突的锁，重试即可，数据无损                    |
-| `file_not_found`             | 目标文件或目录不存在                                            |
-| `invalid_file_path`          | 路径逃出存储根，或指向的类型与操作不符                          |
-| `disk_full`                  | 磁盘空间或配额耗尽                                              |
-| `write_aborted`              | 写入令牌已失效，目标保持写入前的内容                            |
-| `transaction_not_found`      | 事务 ID 不存在、已结束，或不属于本会话；一条语句都没执行        |
-| `transaction_unavailable`    | 等待开启事务超时，另一个事务正占着连接；库无损，重试即可        |
+| code                         | 含义                                                                   |
+| ---------------------------- | ---------------------------------------------------------------------- |
+| `unsupported_runtime_engine` | 存储 `engine` 不在能力矩阵内（例如 PGlite data directory）             |
+| `invalid_database_name`      | 逻辑库名非法，或试图越出应用作用域                                     |
+| `host_unavailable`           | 请求没递到宿主（命令未注册 / capability 不许 / 参数序列化失败）        |
+| `session_closed`             | 会话已断开后继续使用                                                   |
+| `protocol_violation`         | 请求或响应不符合协议形状                                               |
+| `open_failed`                | 打开数据库失败，`cause` 保留原始原因                                   |
+| `permission_denied`          | 路径无权限，或语句被授权器拒绝                                         |
+| `database_corrupted`         | 目标文件不是可用的 SQLite 数据库                                       |
+| `statement_failed`           | SQL 本身执行失败（语法、约束等）                                       |
+| `host_internal_error`        | 宿主自身出错，属于缺陷而非调用方问题                                   |
+| `database_busy`              | 另一个连接正持有冲突的锁，重试即可，数据无损；删库时还有会话开着同名库 |
+| `file_not_found`             | 目标文件或目录不存在                                                   |
+| `invalid_file_path`          | 路径逃出存储根，或指向的类型与操作不符                                 |
+| `disk_full`                  | 磁盘空间或配额耗尽                                                     |
+| `write_aborted`              | 写入令牌已失效，目标保持写入前的内容                                   |
+| `transaction_not_found`      | 事务 ID 不存在、已结束，或不属于本会话；一条语句都没执行               |
+| `transaction_unavailable`    | 等待开启事务超时，另一个事务正占着连接；库无损，重试即可               |
 
 后六个只出现在文件存储（`@aiao/rx-plugin-storage` 的桌面后端）与事务这两条路径上。
 
@@ -228,6 +228,14 @@ await target.connect(TAURI_ADAPTER_NAME);
 - **FTS5 可用**：Rust 宿主不以 defensive 模式运行，含 FTS5 虚表的库可以备份，恢复后照常能按词检索。这是与 `sqlite-electron` 的一处差异：那边的 host 开着 defensive，同样的库报 `unsupported_combination`。
 
 归档只恢复进**同一个 adapter**：`sqlite-tauri` 的归档不能恢复进 `sqlite-electron` 或浏览器里的 SQLite，反之亦然，都报 `incompatible_archive`。
+
+## 删库与本机存储
+
+与 `sqlite-electron` 同一组行为，`removeAiaoRxIdentityData()`（从此设备移除此账户数据）经 `dropStorage()` 删库：
+
+- `dropStorage()`：断开之后经宿主的 `drop` 请求删掉库文件与 `-wal` / `-shm` / `-journal`（先删旁文件、最后删库文件），库文件本就不在时什么都不做。本宿主上还有会话开着同名库（按小写比）时报 `database_busy`，一个字节都不删。`canDropStorage()` 恒为 `true`。
+- `storageUsage()`：连着时按引擎在用的页面算；没连着时明确拒绝——库文件在宿主进程里，WebView 判断不了它在不在。
+- 没有 `inspectStorage()`：宿主没有不建库判断存储的请求，方法缺席即不支持。
 
 ## 完整示例
 

@@ -168,8 +168,9 @@ owner 2026-10-16 确认，与 US-312 同在 PR #122 交付：
     快照工厂在连接之前以 `unsupported_adapter` 拒绝：建得出却删不掉的快照库关闭时抛错、之后每次回收都报错，
     而先删一次来试会删掉还没验明身份的库（工厂配错、指到主库存储时那就是主库）
 - **桌面线协议的 `drop`**：不依附会话，先握手再发；加入它没有抬高 `DESKTOP_HOST_PROTOCOL_VERSION`——老宿主不认识它，
-  在任何副作用之前以 `protocol_violation` 拒绝。Tauri 的 Rust 宿主同样不认识，`AiaoRxAdapterTauri` 也不实现 `dropStorage`，
-  因此不是快照库的候选。demo 主进程的请求种类闭集与 preload 的内联副本一并加上 `drop`。
+  在任何副作用之前以 `protocol_violation` 拒绝。demo 主进程的请求种类闭集与 preload 的内联副本一并加上 `drop`。
+  Tauri 的 Rust 宿主自 [US-042](../core/US-042-remove-account-data-from-device.md) 起也认 `drop`（同样先删旁文件、按小写比会话），
+  `AiaoRxAdapterTauri` 实现了 `dropStorage()`；它没有快照原语，仍不是快照库的候选。
 - **比对口径**：快照与「切过去读到的数据」逐行比对时去掉 `ENTITY_BOOKKEEPING_FIELDS`：切换写回的行 `updatedAt` 取写入时刻。
 - **只读三层**：(1) 核心：`AiaoRxOptions.readOnly`、`AiaoRx.readOnly`，`Repository.create/update/remove/reorder`、
   `EntityManager` 的 save / saveMany / removeMany 与 `notifyExternalUpdate` 在权限判定之前抛 `AiaoRxReadOnlyError`；

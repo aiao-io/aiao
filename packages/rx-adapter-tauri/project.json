@@ -95,7 +95,7 @@
         "parallel": false
       },
       "metadata": {
-        "description": "US-210 AC#2/#3/#5/#7 + US-505 AC#2/#5/#8：Rust 引擎跑 20 个共享套件 + 5 个加密套件，Rust 文件宿主跑 storage 后端一致性套件、52 MiB 流式量级与内存曲线（AC#5）、真实小容量卷的磁盘满（AC#8，Windows 平台跳过）"
+        "description": "US-210 AC#2/#3/#5/#7 + US-505 AC#2/#5/#8：Rust 引擎跑 SQLite 系共享套件（含 US-041 授权快照取得时间、US-042 / US-242 / US-243 本机存储）+ 5 个加密套件，Rust 文件宿主跑 storage 后端一致性套件、52 MiB 流式量级与内存曲线（AC#5）、真实小容量卷的磁盘满（AC#8，Windows 平台跳过）"
       }
     }
   }

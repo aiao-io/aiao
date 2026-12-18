@@ -15,6 +15,8 @@
 //! 因此退避交给 [`super::engine`] 里的 `busy_timeout`，这一层不再重复实现。
 
 use std::collections::HashMap;
+use std::ffi::OsString;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -22,7 +24,7 @@ use serde_json::{json, Value};
 
 use super::engine::{ChangeEvent, Engine, EngineOptions, ExecuteResult, DEFAULT_BATCH_TIMEOUT_MS};
 use super::error::{ErrorCode, HostError, HostResult};
-use super::paths::resolve_database_path;
+use super::paths::{database_path, resolve_database_path};
 use super::protocol::{error_response, parse_request, Request, PROTOCOL_VERSION};
 use super::value::{encode_bigint, encode_date_ms, encode_real, encode_sqlite_value};
 
@@ -43,6 +45,16 @@ const BEGIN_TRANSACTION_SQL: &str = "BEGIN IMMEDIATE;";
 /// 系统 schema 迁移使用的最强锁，与 `Oo1ClientBase` 保持一致。
 const BEGIN_SYSTEM_MIGRATION_TRANSACTION_SQL: &str = "BEGIN EXCLUSIVE;";
 
+/// 库文件的日志旁文件：WAL 模式的 `-wal` / `-shm`，回滚日志模式的 `-journal`。
+/// 与 Electron 宿主的 `DATABASE_SIDECAR_SUFFIXES` 逐字相同。
+const DATABASE_SIDECAR_SUFFIXES: [&str; 3] = ["-wal", "-shm", "-journal"];
+
+/// Windows 上别的进程开着文件时，删除报 `ERROR_SHARING_VIOLATION`（32）或 `ERROR_LOCK_VIOLATION`（33）。
+///
+/// std 不把这两个码归进 `io::ErrorKind::ResourceBusy`，不单独认出来就会落成 `host_internal_error`；
+/// Electron 宿主那边 libuv 把它们翻成 `EBUSY`、报 `database_busy`，这里对齐。
+const WINDOWS_FILE_IN_USE_ERRORS: [i32; 2] = [32, 33];
+
 /// 变更事件的出口：拿到的是已经编码好的 `{ kind: "change", ... }` 消息。
 ///
 /// Tauri 下是 `app.emit`，stdio 测试二进制下是往标准输出写一行 JSON。
@@ -56,12 +68,26 @@ pub struct HostOptions {
     pub deliver: ChangeDelivery,
 }
 
+/// 一个开着的会话：连接本身，以及它开的是哪个库。
+struct OpenSession {
+    /// renderer 给的逻辑库名，原样保存；删库时按它找还开着同名库的会话（按小写比）。
+    database_name: String,
+    engine: Arc<Mutex<Engine>>,
+}
+
 /// 桌面 SQLite host。
 pub struct Host {
     app_data_dir: PathBuf,
     deliver: ChangeDelivery,
     /// 外层锁只保护表本身，连接各自加锁——两个会话因此能真正并行。
-    sessions: Mutex<HashMap<String, Arc<Mutex<Engine>>>>,
+    sessions: Mutex<HashMap<String, OpenSession>>,
+    /// 开库与删库互斥（US-042）。
+    ///
+    /// 删库先看会话表里有没有同名库、再删文件；这两步之间若插进一条 `open`，它会连上一个马上被删掉的文件，
+    /// POSIX 下那条连接对着一个已经不在目录里的 inode 继续写，写进去的东西随连接关闭凭空消失。
+    /// 两边都持这把锁：`open` 从建连接到登记进会话表、`drop` 从查表到删完文件。
+    /// 用一把锁而不是按库名分锁：开库只是建连接、跑几条 pragma，毫秒级，串行的代价远小于再维护一张按名字的锁表。
+    storage_lifecycle: Mutex<()>,
 }
 
 impl Host {
@@ -71,6 +97,7 @@ impl Host {
             app_data_dir: options.app_data_dir,
             deliver: options.deliver,
             sessions: Mutex::new(HashMap::new()),
+            storage_lifecycle: Mutex::new(()),
         }
     }
 
@@ -105,8 +132,8 @@ impl Host {
             let mut table = lock_through_poison(&self.sessions);
             std::mem::take(&mut *table)
         };
-        for engine in sessions.into_values() {
-            let _ = lock_through_poison(&engine).close();
+        for session in sessions.into_values() {
+            let _ = lock_through_poison(&session.engine).close();
         }
     }
 
@@ -130,6 +157,7 @@ impl Host {
             Request::Version { session_id } => self.version(&session_id),
             Request::Close { session_id } => self.close(&session_id),
             Request::Mute { session_id, muted } => self.mute(&session_id, muted),
+            Request::Drop { database_name } => self.drop_database(&database_name),
         }
     }
 
@@ -140,14 +168,18 @@ impl Host {
     fn open(&self, database_name: &str, batch_timeout: Option<u64>) -> HostResult<Value> {
         let session_id = uuid::Uuid::new_v4().to_string();
         let file_path = resolve_database_path(&self.app_data_dir, database_name)?;
+        let _lifecycle = lock_through_poison(&self.storage_lifecycle);
         let engine = Engine::open(EngineOptions {
             file_path,
             db_name: database_name.to_string(),
             batch_timeout_ms: batch_timeout.unwrap_or(DEFAULT_BATCH_TIMEOUT_MS),
             sink: self.change_sink(&session_id),
         })?;
-        let mut table = lock_through_poison(&self.sessions);
-        table.insert(session_id.clone(), Arc::new(Mutex::new(engine)));
+        let session = OpenSession {
+            database_name: database_name.to_string(),
+            engine: Arc::new(Mutex::new(engine)),
+        };
+        lock_through_poison(&self.sessions).insert(session_id.clone(), session);
         Ok(json!({
             "kind": "open",
             "result": {
@@ -194,6 +226,41 @@ impl Host {
         Ok(json!({ "kind": "close" }))
     }
 
+    /// 删一个库文件及其日志旁文件（US-042：按身份移除本机的库；Electron 宿主的 `drop` 的对照实现）。
+    ///
+    /// 本 host 上还有会话开着同名库就报 `database_busy`，一个字节都不删：会话没关时删掉文件，POSIX 下
+    /// 那条连接会对着一个已经不在目录里的 inode 继续写，写进去的东西随连接关闭凭空消失。库名按小写比：
+    /// 白名单只有 ASCII，而 macOS 与 Windows 的默认文件系统不分大小写，`App.sqlite3` 与 `app.sqlite3` 是同一个文件。
+    /// 别的进程开着同一个文件这里看不见；Windows 上删除会被它挡住，同样报 `database_busy`。
+    ///
+    /// 先删旁文件、最后删库文件：中途失败时留下的是一个还能再删一次的库文件；反过来先删库文件，
+    /// 留下的孤儿日志会在下一个同名库打开时被当成热日志回放进去，把新库写坏。
+    /// 库文件本就不在时什么都不建（不建 `rx-data/`），答 `dropped: false`。
+    fn drop_database(&self, database_name: &str) -> HostResult<Value> {
+        let file_path = database_path(&self.app_data_dir, database_name)?;
+        let _lifecycle = lock_through_poison(&self.storage_lifecycle);
+        self.refuse_if_open(database_name)?;
+        for suffix in DATABASE_SIDECAR_SUFFIXES {
+            remove_database_file(&with_suffix(&file_path, suffix), &format!("{database_name}{suffix}"))?;
+        }
+        let dropped = remove_database_file(&file_path, database_name)?;
+        Ok(json!({ "kind": "drop", "result": { "dropped": dropped } }))
+    }
+
+    fn refuse_if_open(&self, database_name: &str) -> HostResult<()> {
+        let table = lock_through_poison(&self.sessions);
+        let open = table
+            .values()
+            .any(|session| session.database_name.eq_ignore_ascii_case(database_name));
+        match open {
+            true => Err(HostError::new(
+                ErrorCode::DatabaseBusy,
+                format!("desktop database {database_name} is still open on this host"),
+            )),
+            false => Ok(()),
+        }
+    }
+
     fn change_sink(&self, session_id: &str) -> Arc<dyn Fn(ChangeEvent) + Send + Sync> {
         let deliver = Arc::clone(&self.deliver);
         let session_id = session_id.to_string();
@@ -202,12 +269,18 @@ impl Host {
 
     fn require_session(&self, session_id: &str) -> HostResult<Arc<Mutex<Engine>>> {
         let table = lock_through_poison(&self.sessions);
-        table.get(session_id).map(Arc::clone).ok_or_else(|| unknown(session_id))
+        table
+            .get(session_id)
+            .map(|session| Arc::clone(&session.engine))
+            .ok_or_else(|| unknown(session_id))
     }
 
     fn take_session(&self, session_id: &str) -> HostResult<Arc<Mutex<Engine>>> {
         let mut table = lock_through_poison(&self.sessions);
-        table.remove(session_id).ok_or_else(|| unknown(session_id))
+        table
+            .remove(session_id)
+            .map(|session| session.engine)
+            .ok_or_else(|| unknown(session_id))
     }
 }
 
@@ -230,6 +303,45 @@ impl Drop for Host {
 /// 非法 UTF-8），这里只保证它的影响不扩散到别的请求和退出路径上。
 fn lock_through_poison<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// 库文件路径后面接一个旁文件后缀；走 `OsString` 而不是 `Display`，非 UTF-8 的根目录也不会被改写。
+fn with_suffix(file_path: &Path, suffix: &str) -> PathBuf {
+    let mut name = OsString::from(file_path.as_os_str());
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// 删一个库文件或旁文件。
+///
+/// `label` 是回给 renderer 的逻辑名：错误消息里不出现物理路径（AC#4），`io::Error` 自己也不带路径。
+/// 返回文件此前在不在。
+fn remove_database_file(path: &Path, label: &str) -> HostResult<bool> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(HostError::new(
+            removal_error_code(&error),
+            format!("failed to remove {label}: {error}"),
+        )),
+    }
+}
+
+/// 删除失败 → 稳定错误码，与 Electron 宿主的 `removeDatabaseFile` 同一张表：占用报 `database_busy`，
+/// 无权限报 `permission_denied`，认不出的归 `host_internal_error` 而不是猜一个近似码。
+fn removal_error_code(error: &io::Error) -> ErrorCode {
+    let in_use_on_windows = cfg!(windows)
+        && error
+            .raw_os_error()
+            .is_some_and(|code| WINDOWS_FILE_IN_USE_ERRORS.contains(&code));
+    if in_use_on_windows {
+        return ErrorCode::DatabaseBusy;
+    }
+    match error.kind() {
+        io::ErrorKind::ResourceBusy => ErrorCode::DatabaseBusy,
+        io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => ErrorCode::PermissionDenied,
+        _ => ErrorCode::HostInternalError,
+    }
 }
 
 fn unknown(session_id: &str) -> HostError {
@@ -574,6 +686,88 @@ mod tests {
         }));
         assert_eq!(response["kind"], "error");
         assert_eq!(response["code"], "session_closed");
+    }
+
+    fn drop_request(database_name: &str) -> Value {
+        json!({ "kind": "drop", "storage": { "engine": "sqlite", "databaseName": database_name } })
+    }
+
+    /// `rx-data/` 里还剩哪些文件，按字典序。
+    fn database_files(directory: &Path) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(directory.join(crate::paths::DATABASE_DIRECTORY)) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// 删库（US-042）：库文件与 `-wal` / `-shm` / `-journal` 一起删掉，别的库与名字恰好以本库名开头的库都不动。
+    #[test]
+    fn drops_the_database_file_and_its_sidecars_only() {
+        let harness = harness();
+        for name in ["app.sqlite3", "other.sqlite3", "app.sqlite3-extra"] {
+            let session = open_session(&harness.host, name);
+            run(&harness.host, &session, "CREATE TABLE t (a)");
+            harness.host.handle(&json!({ "kind": "close", "sessionId": session }));
+        }
+        // 干净关闭后 SQLite 自己会删掉 WAL 旁文件；崩溃留下的旁文件要靠删库一并带走，这里手工造出来。
+        let data = harness.directory.join(crate::paths::DATABASE_DIRECTORY);
+        for suffix in ["-wal", "-shm", "-journal"] {
+            std::fs::write(data.join(format!("app.sqlite3{suffix}")), b"left over").unwrap();
+        }
+
+        let response = harness.host.handle(&drop_request("app.sqlite3"));
+
+        assert_eq!(response, json!({ "kind": "drop", "result": { "dropped": true } }));
+        assert_eq!(database_files(&harness.directory), ["app.sqlite3-extra", "other.sqlite3"]);
+    }
+
+    /// 库文件本就不在：答 `dropped: false`，而且不为此建出 `rx-data/`。
+    #[test]
+    fn answers_a_missing_database_without_touching_the_disk() {
+        let directory = std::env::temp_dir().join(format!("rx-drop-{}", uuid::Uuid::new_v4()));
+        let host = Host::new(HostOptions {
+            app_data_dir: directory.clone(),
+            deliver: Arc::new(|_| ()),
+        });
+
+        let response = host.handle(&drop_request("never.sqlite3"));
+
+        assert_eq!(response, json!({ "kind": "drop", "result": { "dropped": false } }));
+        assert!(!directory.exists(), "{}", directory.display());
+    }
+
+    /// 还有会话开着同名库就拒绝、一个字节都不删；库名按小写比，macOS 与 Windows 的默认文件系统不分大小写。
+    #[test]
+    fn refuses_to_drop_a_database_that_is_still_open() {
+        let harness = harness();
+        let session = open_session(&harness.host, "app.sqlite3");
+        run(&harness.host, &session, "CREATE TABLE t (a)");
+
+        for name in ["app.sqlite3", "APP.sqlite3"] {
+            let response = harness.host.handle(&drop_request(name));
+            assert_eq!(response["kind"], "error", "for {name}: {response}");
+            assert_eq!(response["code"], "database_busy", "for {name}: {response}");
+        }
+        assert!(database_files(&harness.directory).contains(&"app.sqlite3".to_string()));
+        run(&harness.host, &session, "INSERT INTO t VALUES (1)");
+
+        harness.host.handle(&json!({ "kind": "close", "sessionId": session }));
+        let response = harness.host.handle(&drop_request("app.sqlite3"));
+        assert_eq!(response, json!({ "kind": "drop", "result": { "dropped": true } }));
+        assert_eq!(database_files(&harness.directory), Vec::<String>::new());
+    }
+
+    /// 删库与开库走同一道库名校验：越界的名字在碰文件系统之前就被拒。
+    #[test]
+    fn refuses_to_drop_a_database_outside_the_app_scope() {
+        let harness = harness();
+        let response = harness.host.handle(&drop_request("../escape.sqlite3"));
+        assert_eq!(response["kind"], "error");
+        assert_eq!(response["code"], "invalid_database_name");
     }
 
     /// 库名校验发生在建目录之前，越界的名字不得在磁盘上留下任何痕迹。
