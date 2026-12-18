@@ -267,7 +267,7 @@ try {
         ADMIN_DATABASE_URL: databaseUrl('127.0.0.1', relayPort, serviceRole, servicePassword),
         ADMIN_ALLOWED_ORIGINS: origins
       }
-      // 内部错误由默认的上报器脱敏后写标准错误（ADMIN_ERROR <JSON>），进测试日志
+      // 内部错误由默认的上报器脱敏后写标准错误（AIAO_ERROR <JSON>），进测试日志
     );
     servers.push(service.server);
     await listen(service.server, ports.commands);

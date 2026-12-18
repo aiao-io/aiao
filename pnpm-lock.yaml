@@ -1506,6 +1506,8 @@ importers:
         specifier: ^3.5.47
         version: 3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb))
 
+  packages/error-reporting: {}
+
   packages/orbit:
     devDependencies:
       '@angular/core':
@@ -3277,6 +3279,9 @@ importers:
 
   rx-admin-template/packages/collaboration:
     dependencies:
+      '@aiao/error-reporting':
+        specifier: workspace:*
+        version: link:../../../packages/error-reporting
       '@aiao/rx':
         specifier: workspace:*
         version: link:../../../packages/rx

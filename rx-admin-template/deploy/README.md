@@ -290,11 +290,11 @@ pnpm nx run rx-admin-template:migration-check
 
 全部可用回 200，任一不可用回 503，并给出该项的 `reason`（`timeout` / `error` / `status`）与可公开的 `code`（SQLSTATE、系统错误码或 HTTP 状态）；不带连接串、密钥、令牌或错误原文。
 
-**错误监控**：命令入口里的未处理错误（请求处理中抛出的非业务错误，回 500 `internal`）与连接池里空闲连接的错误交给可插拔的上报器（`packages/collaboration/src/server/monitor.ts`）：
+**错误监控**：命令入口里的未处理错误（请求处理中抛出的非业务错误，回 500 `internal`）与连接池里空闲连接的错误交给可插拔的上报器（公共包 `@aiao/error-reporting`，`packages/error-reporting`）：
 
-- 控制台上报器总是开着：每条一行 `ADMIN_ERROR <JSON>`，写进函数日志 / Node 进程的标准错误，由平台的日志汇收集；
-- 配置了 `ADMIN_ERROR_REPORT_URL` 时另发 HTTP 收集器（JSON POST，2 秒超时；投递失败只记一行 `ADMIN_ERROR_DELIVERY_FAILED <原因>`，不带收集器地址）。本地预演发给 `collector`（4505，`GET /events` 读回），生产换成真正的监控服务；
-- 报告只带时刻、入口、发布 ID、来源（请求或连接池）、请求的方法与路径（不含查询串、请求头与请求体）、错误名、消息、SQLSTATE、详情与堆栈，**全部先脱敏**：JWT（access token 与 API key）、`Bearer` / `Basic` 凭据、`sb_secret_` / `sb_publishable_` key、URL 里的口令、`token` / `password` / `secret` / `apikey` / `otp` 等键值、邮箱（含受邀邮箱）、32 位以上的十六进制串（令牌摘要）与 6～10 位数字（验证码）；保留 UUID 标识、SQLSTATE 与压缩产物里的堆栈行列号。SQL 文本与绑定参数从不进入报告。单测见 `monitor.spec.ts`。
+- 控制台上报器总是开着：每条一行 `AIAO_ERROR <JSON>`，写进函数日志 / Node 进程的标准错误，由平台的日志汇收集；
+- 配置了 `ADMIN_ERROR_REPORT_URL` 时另发 HTTP 收集器（JSON POST，2 秒超时；投递失败只记一行 `AIAO_ERROR_DELIVERY_FAILED <原因>`，不带收集器地址）。本地预演发给 `collector`（4505，`GET /events` 读回），生产换成真正的监控服务；
+- 报告只带时刻、入口、发布 ID、来源（请求或连接池）、请求的方法与路径（不含查询串、请求头与请求体）、错误名、消息、SQLSTATE、详情与堆栈，**全部先脱敏**：JWT（access token 与 API key）、`Bearer` / `Basic` 凭据、`sb_secret_` / `sb_publishable_` key、URL 里的口令、`token` / `password` / `secret` / `apikey` / `otp` 等键值、邮箱（含受邀邮箱）、32 位以上的十六进制串（令牌摘要）与 6～10 位数字（验证码）；保留 UUID 标识、SQLSTATE 与压缩产物里的堆栈行列号。SQL 文本与绑定参数从不进入报告。单测见 `packages/error-reporting/src/reporting.spec.ts`。
 
 **演练**：`pnpm nx run rx-admin-template:monitor-drill`——健康检查（直连网关与经三端改写）、停连接池与停 Auth 时的 503 与恢复、以迁移所有者临时装一个让邀请写入抛出「带受邀邮箱、6 位数字与令牌形状串」异常的触发器，再以真实会话发邀请、以受邀人的会话发拒绝邀请（请求体带明文邀请令牌，ADMIN-US-245）：断言各是 500 `internal`、收集器与函数日志各有这两次报告、发布 ID 与路径正确、任何地方都不含 access token、验证码、受邀邮箱、明文邀请令牌与它的摘要和密钥原值，最后删掉触发器。
 

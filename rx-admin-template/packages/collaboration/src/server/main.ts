@@ -2,7 +2,7 @@ import { closeServer, listenPort } from './http.js';
 import { collaborationService } from './start.js';
 
 // 特殊业务检查（`checks`，见 checks.ts 的 RecordCheck）在这里注入：collaborationService(process.env, { engine: { checks } })；默认没有。
-// 请求处理中的未处理错误与连接池错误经脱敏后写标准错误（`ADMIN_ERROR <JSON>`），配置了 ADMIN_ERROR_REPORT_URL 时另发给收集器（见 monitor.ts）；
+// 请求处理中的未处理错误与连接池错误经脱敏后写标准错误（`AIAO_ERROR <JSON>`），配置了 ADMIN_ERROR_REPORT_URL 时另发给收集器（@aiao/error-reporting）；
 // 装配与监听失败（配置错误只带变量名、端口占用只带地址，不含请求数据）照常以原始错误退出，进程不带病启动。
 const port = listenPort(process.env);
 const { server, pool, rules } = collaborationService(process.env);

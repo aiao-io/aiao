@@ -35,6 +35,7 @@
     }
   },
   "dependencies": {
+    "@aiao/error-reporting": "workspace:*",
     "@aiao/rx": "workspace:*",
     "@aiao/rx-adapter-supabase": "workspace:*",
     "@aiao/rx-model": "workspace:*",

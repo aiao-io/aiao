@@ -1,6 +1,6 @@
+import type { ErrorReport } from '@aiao/error-reporting';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CollaborationError } from '../model.js';
-import type { ErrorReport } from './monitor.js';
 import { defaultQuota } from './quota.js';
 import { collaborationRuntime, edgeEntry, nodeEntry, type CollaborationRuntime } from './runtime.js';
 

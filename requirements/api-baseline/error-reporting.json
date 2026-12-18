@@ -1,0 +1,62 @@
+{
+  "entries": {
+    ".": [
+      {
+        "name": "combineReporters",
+        "kind": "value"
+      },
+      {
+        "name": "consoleReporter",
+        "kind": "value"
+      },
+      {
+        "name": "consoleTag",
+        "kind": "value"
+      },
+      {
+        "name": "createErrorReporter",
+        "kind": "value"
+      },
+      {
+        "name": "deliveryFailedTag",
+        "kind": "value"
+      },
+      {
+        "name": "errorReport",
+        "kind": "value"
+      },
+      {
+        "name": "ErrorReport",
+        "kind": "type"
+      },
+      {
+        "name": "ErrorReporter",
+        "kind": "type"
+      },
+      {
+        "name": "ErrorReporterOptions",
+        "kind": "type"
+      },
+      {
+        "name": "httpReporter",
+        "kind": "value"
+      },
+      {
+        "name": "HttpReporterOptions",
+        "kind": "type"
+      },
+      {
+        "name": "redact",
+        "kind": "value"
+      },
+      {
+        "name": "ReportContext",
+        "kind": "type"
+      },
+      {
+        "name": "RequestContext",
+        "kind": "type"
+      }
+    ]
+  }
+}

@@ -1,0 +1,98 @@
+# @aiao/error-reporting
+
+服务端的脱敏错误上报：报告**先脱敏再交出**，控制台与 HTTP 收集器两种上报器，零依赖，只用 `fetch` 与标准库，Node、Deno（Supabase Edge Function）与 Workers（workerd）跑同一份代码。
+
+## 报告里有什么、没有什么
+
+每条报告只带排障需要的内容：
+
+```jsonc
+{
+  "at": "2026-11-18T08:00:00.000Z",
+  "entry": "edge", // 调用方给出
+  "release": "r-20261118-1", // 没有时为 null
+  "source": "request", // 调用方给出，如 request / pool
+  "request": { "method": "POST", "path": "/workspaces/team/commands" }, // 查询串已去掉
+  "error": { "name": "Error", "message": "…", "code": "23505", "detail": "…", "stack": "…" }
+}
+```
+
+- **只取五项**：错误名、消息、SQLSTATE（或 `ECONNREFUSED` 这类系统错误码）、数据库错误的 DETAIL 与堆栈；消息与详情截断到 1000 字符，堆栈 4000 字符。
+- **从不读取**：查询串、请求头、请求体、SQL 文本与绑定参数——即使它们挂在错误对象上。
+- **脱敏**：消息、详情、堆栈与路径里的 access / refresh token（JWT 与键值形式）、`Authorization` 头（Bearer / Basic）、API key（`sb_secret_…` / `sb_publishable_…` 与 `apikey=` 键值）、连接串口令、`password` / `secret` / `otp` / `token_hash` 等敏感键值、邮箱、32 位以上的十六进制摘要与 6～10 位数字验证码，一律替换成 `[jwt]`、`[token]`、`[api-key]`、`[password]`、`[redacted]`、`[email]`、`[hex]`、`[digits]`。UUID、SQLSTATE、短数字与堆栈行列号保留。
+
+### 边界：不做猜测替换
+
+脱敏只认得出**有标注**的敏感内容。脱离上下文的裸不透明串与普通标识无从区分，本包不做猜测替换。调用方必须遵守：**不要把秘密写进错误消息、详情与堆栈**。
+
+```ts
+// ✗ 裸串无从识别，会原样出现在报告里
+throw new Error(`lookup failed for ${inviteToken}`);
+// ✓ 带上键名，按键值规则脱敏
+throw new Error(`lookup failed for token=${inviteToken}`);
+// ✓ 更好：根本不放进错误文本
+throw new Error('lookup failed for the invitation');
+```
+
+脱敏清单以负例用例为门禁（`src/reporting.spec.ts`），新增脱敏字段时同时补负例。
+
+## 安装
+
+```bash
+pnpm add @aiao/error-reporting
+```
+
+## 使用
+
+```ts
+import { createErrorReporter, errorReport } from '@aiao/error-reporting';
+
+// 总是写控制台（每条一行 `AIAO_ERROR <JSON>`）；配置了收集器地址时另以 JSON POST 给它
+const reporter = createErrorReporter({ collectorUrl: process.env['ERROR_REPORT_URL'] });
+
+export async function handle(request: Request): Promise<Response> {
+  try {
+    return await route(request);
+  } catch (error) {
+    const { pathname } = new URL(request.url);
+    await reporter.report(
+      errorReport(error, {
+        entry: 'node',
+        release: null,
+        source: 'request',
+        request: { method: request.method, path: pathname }
+      })
+    );
+    return new Response(null, { status: 500 });
+  }
+}
+```
+
+### 上报器
+
+| 导出                                | 说明                                                                                                                      |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `consoleReporter(write?)`           | 每条一行 `AIAO_ERROR <JSON>`（标签见 `consoleTag`），由平台或容器的日志汇按行收集                                         |
+| `httpReporter({ url, timeoutMs? })` | JSON POST 给收集器，默认 2 秒超时；投递失败只记一行 `AIAO_ERROR_DELIVERY_FAILED <状态码或错误名>`，不抛错、不带收集器地址 |
+| `combineReporters(list)`            | 依次交给每一个                                                                                                            |
+| `createErrorReporter(options)`      | 控制台 + 可选的 HTTP 收集器（空地址等同未配置）                                                                           |
+
+两种上报器交出的是同一份报告：控制台行里的 JSON 与收集器收到的请求体逐字段相同。收集器地址可能带收集器自己的密钥，按服务端密钥对待，前端产物不得出现。
+
+### 其他导出
+
+- `errorReport(error, context)`：把任意抛出的值转成一条已脱敏的报告；
+- `redact(text)`：单独使用脱敏规则；
+- `deliveryFailedTag`：投递失败行的标签。
+
+## 运行时
+
+同一组用例打包后在三种运行时各跑一遍：
+
+```bash
+pnpm nx run error-reporting:test-runtimes   # Node、Deno（Supabase Edge Runtime，docker）、Workers（workerd）
+```
+
+## License
+
+MIT

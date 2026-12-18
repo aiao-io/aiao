@@ -7,7 +7,7 @@
  *    unavailable；恢复后回到 200（只操作本栈自己的容器）；
  * 3. 人为触发未处理错误：以迁移所有者在邀请表上临时装一个触发器，让写入时抛出带受邀邮箱、6 位数字与令牌形状字符串的异常；
  *    以真实会话发一条邀请命令、再以受邀人的会话发一条拒绝邀请命令（请求体带明文邀请令牌，ADMIN-US-245 AC#17）→ 各是 500
- *    `internal`；错误经 HTTP 上报器进入收集器（`.state/monitor/errors.jsonl`），同时写函数日志（`ADMIN_ERROR <JSON>`）。断言收集器
+ *    `internal`；错误经 HTTP 上报器进入收集器（`.state/monitor/errors.jsonl`），同时写函数日志（`AIAO_ERROR <JSON>`，`@aiao/error-reporting` 的控制台行标签）。断言收集器
  *    与日志里各有这两次错误、发布 ID 与请求路径正确，且都不含 access token、验证码、受邀邮箱、明文邀请令牌与它的摘要和任何密钥原值；
  *    最后删掉触发器。
  * 结果写到 `.state/acceptance/monitor-<时刻>.json`。
@@ -22,6 +22,9 @@ import { composeProject, deployedWorkspace, frameworks, local, ownerEmail, siteR
 import { compose, request, run, waitFor } from './lib/process.mjs';
 import { linkedRelease } from './lib/releases.mjs';
 import { functionHealth } from './lib/stack.mjs';
+
+/** 函数日志里错误报告那一行的标签：`@aiao/error-reporting` 的 `consoleTag`（本脚本不经工作区链接导入包，这里按值对照）。 */
+const consoleTag = 'AIAO_ERROR';
 
 /** 在一段文本里找出出现过的敏感值（只返回名字）。 */
 const leaked = (text, values) =>
@@ -155,8 +158,8 @@ async function main() {
     });
     const logLines = logs
       .split('\n')
-      .filter(line => line.includes('ADMIN_ERROR '))
-      .map(line => line.slice(line.indexOf('ADMIN_ERROR ')));
+      .filter(line => line.includes(`${consoleTag} `))
+      .map(line => line.slice(line.indexOf(`${consoleTag} `)));
     const report = collected.at(-1).report;
     const commandPath = `/admin-collaboration/workspaces/${deployedWorkspace.teamId}/${deployedWorkspace.appId}/commands`;
     result.collector = { events: collected.length, report };
