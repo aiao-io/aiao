@@ -178,5 +178,45 @@ if (runsAlone) {
         await otherContext.close();
       }
     });
+
+    test('US-226 AC#9：别人批量添加 10 条并推送，↓ 显示 1——一个事务一条记录，不刷新与刷新都是 1', async ({
+      browser,
+      page
+    }) => {
+      await openAsAnonymous(page, '/todo', 'todo-title');
+      await pull(page);
+      await expect(pullableCount(page)).toHaveCount(0);
+
+      const otherContext = await browser.newContext();
+      const other = await otherContext.newPage();
+      let added: string[] = [];
+      try {
+        await openAsAnonymous(other, new URL('/todo', page.url()).href, 'todo-title');
+        await pull(other);
+        const items = other.getByTestId('todo-item');
+        const before = new Set(await items.allInnerTexts());
+        await other.getByTestId('todo-batch-add').click();
+        await other.getByTestId('todo-batch-option-10').click();
+        await expect.poll(async () => (await items.allInnerTexts()).filter(text => !before.has(text)).length).toBe(10);
+        added = (await items.allInnerTexts()).filter(text => !before.has(text));
+        await push(other);
+
+        // 不刷新：一个事务的 10 条变更只记 1 条待拉（US-226 之前是 10）
+        await expect(pullableCount(page)).toHaveText('1', { timeout: 30_000 });
+        // 刷新：按远端日志重新数（rx_pending_change_counts 按记录数），还是 1
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await expect(pullableCount(page)).toHaveText('1', { timeout: 60_000 });
+
+        await pull(page);
+        await expect(pullableCount(page)).toHaveCount(0);
+      } finally {
+        for (const text of added) {
+          const row = other.getByTestId('todo-item').filter({ hasText: text.trim() });
+          if ((await row.count()) > 0) await row.getByRole('button', { name: '删除' }).click();
+        }
+        if (added.length > 0) await push(other);
+        await otherContext.close();
+      }
+    });
   });
 }

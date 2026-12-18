@@ -57,6 +57,14 @@ export interface PullResult extends SyncProgress {
   pulled: number;
 
   /**
+   * 拉取的变更按记录计的条数：同一事务的变更算一条，不在事务里的各算一条（US-226）
+   *
+   * @remarks
+   * 待拉数（`pullableCount$`）按记录计，拉取没拉完时按它扣减。
+   */
+  pulledRecords: number;
+
+  /**
    * 被压缩/丢弃的变更数量
    * 例如：INSERT → DELETE 的变更会被丢弃
    */
@@ -532,6 +540,11 @@ export interface PullRepositoryResult extends SyncProgress {
    * 从远程拉取的变更数量（压缩前）
    */
   pulled: number;
+
+  /**
+   * 拉取的变更按记录计的条数：同一事务的变更算一条，不在事务里的各算一条（US-226）
+   */
+  pulledRecords: number;
 
   /**
    * 被压缩/丢弃的变更数量

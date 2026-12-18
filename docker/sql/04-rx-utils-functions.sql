@@ -902,7 +902,7 @@ BEGIN
           WHEN v_moved ? v_move_key THEN '[]'::jsonb
           ELSE pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
             'namespace', v_change->>'namespace', 'entity', v_change->>'entity', 'entityId', v_entity_id,
-            'type', 'DELETE', 'branchId', 'main', 'bucket', v_old_bucket,
+            'type', 'DELETE', 'branchId', 'main', 'bucket', v_old_bucket, 'transactionId', v_change->'transactionId',
             'createdAt', v_change->'createdAt', 'updatedAt', v_change->'updatedAt'
           ))
         END;
@@ -916,11 +916,12 @@ BEGIN
     normalized_changes := normalized_changes || pg_catalog.jsonb_build_array(v_change);
   END LOOP;
 
-  -- 整批一条 INSERT：日志按原顺序拿 id，实时通知按语句分批（rx_change_broadcast 是语句级触发器）
+  -- 整批一条 INSERT：日志按原顺序拿 id，实时通知按语句分批（rx_change_broadcast 是语句级触发器）。
+  -- transactionId 是客户端事务（US-226），待拉数按它把同一事务的日志算成一条；不是 uuid 整批拒绝（22P02）
   WITH inserted AS (
     INSERT INTO public.rx_change (
       namespace, entity, bucket, "entityId", type, patch, "inversePatch",
-      "branchId", "clientId", "localId", "createdAt", "updatedAt",
+      "branchId", "clientId", "localId", "transactionId", "createdAt", "updatedAt",
       "beforeData", "afterData", "snapshotComplete"
     )
     SELECT
@@ -934,6 +935,7 @@ BEGIN
       COALESCE(c->>'branchId', 'main'),
       c->>'clientId',
       (c->>'localId')::integer,
+      (c->>'transactionId')::uuid,
       COALESCE((c->>'createdAt')::timestamptz, pg_catalog.now()),
       COALESCE((c->>'updatedAt')::timestamptz, pg_catalog.now()),
       CASE WHEN metadata.bucketed THEN NULL ELSE c->'beforeData' END,
@@ -1747,15 +1749,24 @@ BEGIN
      OR (v_entities->(c->>'rxEntityKey')->>'status') = 'applied';
 
   -- 隐式删除必须排在源 INSERT / UPDATE 之后，避免拉取端把同批已删子行重新插回。
-  -- 变更历史按 rxHistorySource 把它们记成服务端级联（US-229）
+  -- 变更历史按 rxHistorySource 把它们记成服务端级联（US-229）。
+  -- 整批源日志同属一个客户端事务时，级联删除也记进这个事务，待拉数里仍是一条记录（US-226）
   SELECT v_changes_to_log || COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
     'namespace', value->>'namespace', 'entity', value->>'entity', 'entityId', value->'beforeData'->>'id',
     'type', 'DELETE', 'patch', value->'beforeData', 'branchId', 'main',
     'clientId', NULL, 'localId', NULL, 'beforeData', value->'beforeData', 'snapshotComplete', true,
-    'rxHistorySource', 'cascade'
+    'rxHistorySource', 'cascade', 'transactionId', batch.transaction_id
   ) ORDER BY key), '[]'::jsonb)
   INTO v_changes_to_log
   FROM pg_catalog.jsonb_each(v_delete_context)
+  CROSS JOIN (
+    SELECT CASE
+      WHEN pg_catalog.count(*) = pg_catalog.count(source.c->>'transactionId')
+        AND pg_catalog.count(DISTINCT source.c->>'transactionId') = 1
+      THEN pg_catalog.min(source.c->>'transactionId')
+    END AS transaction_id
+    FROM pg_catalog.jsonb_array_elements(v_changes_to_log) AS source(c)
+  ) AS batch
   WHERE NOT (key = ANY(v_matched_keys));
 
   -- 落库交给 rx_insert_changes（SECURITY DEFINER）：生产权限下调用方没有 rx_change 写权限（US-218 阶段 C）
@@ -2225,7 +2236,8 @@ SECURITY INVOKER
 SET search_path = pg_catalog, pg_temp
 AS $$
   SELECT pg_catalog.jsonb_build_object(
-    'protocol', 1, 'release', '0.0.30', 'bucketExchange', 1, 'pushBackendCheck', 1, 'mutationsReconcile', 1
+    'protocol', 1, 'release', '0.0.30', 'bucketExchange', 1, 'pushBackendCheck', 1, 'mutationsReconcile', 1,
+    'pullRecordCount', 1
   )
 $$;
 

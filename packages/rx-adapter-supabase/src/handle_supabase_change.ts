@@ -45,6 +45,7 @@ interface ChangeNotice {
   clientId?: unknown;
   createdAt?: unknown;
   bucket?: unknown;
+  transactionId?: unknown;
 }
 
 /** 校验通过、要派发的一条变更 */
@@ -54,6 +55,7 @@ interface RemoteChange {
   entity: string;
   id: string;
   branchId?: string;
+  transactionId?: string;
   recordAt: Date;
 }
 
@@ -89,6 +91,8 @@ function toRemoteChange(adapter: AiaoRxAdapterSupabase, notice: ChangeNotice): R
     entity,
     id,
     branchId: optionalString(notice.branchId),
+    // 服务端声明了按记录计数才认通知里的事务（US-226）：旧服务端不带它，待拉数照旧按行计
+    transactionId: adapter.pullRecordCount ? optionalString(notice.transactionId) : undefined,
     recordAt: createdAt ? new Date(createdAt) : new Date()
   };
 }
@@ -103,6 +107,7 @@ function dispatchRun(adapter: AiaoRxAdapterSupabase, run: RemoteChange[]): void 
         entity: change.entity,
         id: change.id,
         branchId: change.branchId,
+        transactionId: change.transactionId,
         data: { id: change.id },
         recordAt: change.recordAt
       }))

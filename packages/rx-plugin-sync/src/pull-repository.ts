@@ -41,6 +41,7 @@ import { getAncestorBranchIds } from './branch-utils.js';
 import type { PullSyncInfo } from './bucket-exchange.js';
 import { pullBucketedRepositoryIfSupported } from './bucketed-pull.js';
 import { findBlockingDependency } from './cascade-blocking.js';
+import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import { buildDependencyGraph, type DependencyCycle, type DependencyGraph } from './dependency-graph.js';
 import { AiaoRxForeignKeyCycleError } from './foreign-key-cycle-error.js';
 import { pullAncestorBranchChanges } from './pull-ancestor-changes.js';
@@ -83,6 +84,7 @@ export type { PullRepositoryOptions, PullRepositoryResult };
 function emptyRepositoryProgress(): Omit<PullRepositoryResult, 'repository'> {
   return {
     pulled: 0,
+    pulledRecords: 0,
     compacted: 0,
     applied: 0,
     hasMore: false,
@@ -711,6 +713,8 @@ async function pullSingleRepository(
 
   // 汇总结果
   let totalPulled = 0;
+  // 一个事务可能分在几页里，跨页一起数
+  const pulledRecords = new AiaoRxChangeRecordTally();
   let totalCompacted = 0;
   let totalApplied = 0;
   let totalConflictsResolved = 0;
@@ -740,6 +744,7 @@ async function pullSingleRepository(
       );
 
       totalPulled += remoteChanges.length;
+      pulledRecords.add(remoteChanges);
       hasMore = remoteChanges.length >= options.limit;
       if (remoteChanges.length === 0) {
         // 即使没有拉取到变更，也要更新 lastPulledAt 时间戳
@@ -855,6 +860,7 @@ async function pullSingleRepository(
       {
         repository: { namespace, entity },
         pulled: totalPulled,
+        pulledRecords: pulledRecords.count,
         compacted: totalCompacted,
         applied: totalApplied,
         hasMore: true,
@@ -873,6 +879,7 @@ async function pullSingleRepository(
   return {
     repository: { namespace, entity },
     pulled: totalPulled,
+    pulledRecords: pulledRecords.count,
     compacted: totalCompacted,
     applied: totalApplied,
     hasMore,

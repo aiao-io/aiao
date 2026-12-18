@@ -136,7 +136,7 @@ const createHarness = (changeCount = 1) => {
     settlePull: vi.fn(),
     settleAbortedPull: vi.fn(),
     reconcilePullableCount: vi.fn(),
-    incrementPullableCount: vi.fn()
+    incrementPullableRecords: vi.fn()
   } satisfies SyncHistoryBridge;
   const manager = new SyncManager(rx, history);
   return {

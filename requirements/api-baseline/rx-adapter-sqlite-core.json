@@ -1338,6 +1338,10 @@
         "kind": "type"
       },
       {
+        "name": "grantTakenTimeSuite",
+        "kind": "value"
+      },
+      {
         "name": "hostKillingRestoreWorker",
         "kind": "value"
       },

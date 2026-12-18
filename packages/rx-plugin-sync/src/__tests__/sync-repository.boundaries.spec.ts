@@ -67,6 +67,7 @@ const repository = { namespace: 'public', entity: 'SyncEntity' };
 const createPullResult = (): PullRepositoryResult => ({
   repository,
   pulled: 2,
+  pulledRecords: 2,
   compacted: 1,
   applied: 1,
   hasMore: false,

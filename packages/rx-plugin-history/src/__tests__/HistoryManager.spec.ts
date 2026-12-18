@@ -935,6 +935,35 @@ describe('HistoryManager - Class Methods', () => {
       historyManager.resetPullableCount();
       expect(count).toBe(0);
     });
+
+    it('按记录累加：同一结算窗口里同一事务只计一次，不在事务里的各计一条（US-226）', () => {
+      let count = 0;
+      historyManager.pullableCount$.subscribe(c => (count = c));
+
+      // 一个 500 条的事务分在三条广播里
+      historyManager.incrementPullableRecords([{ transactionId: 't1' }, { transactionId: 't1' }]);
+      historyManager.incrementPullableRecords([{ transactionId: 't1' }]);
+      historyManager.incrementPullableRecords([{ transactionId: 't1' }, {}, { transactionId: null }]);
+      expect(count).toBe(3);
+
+      historyManager.incrementPullableRecords([{ transactionId: 't2' }]);
+      expect(count).toBe(4);
+    });
+
+    it('结算与重置开启新窗口：之后再到的同一事务重新计一条', () => {
+      let count = 0;
+      historyManager.pullableCount$.subscribe(c => (count = c));
+
+      historyManager.incrementPullableRecords([{ transactionId: 't1' }]);
+      historyManager.settlePullableCount(historyManager.beginPullableSettlement(), { complete: true, pulled: 1 });
+      expect(count).toBe(0);
+      historyManager.incrementPullableRecords([{ transactionId: 't1' }]);
+      expect(count).toBe(1);
+
+      historyManager.resetPullableCount();
+      historyManager.incrementPullableRecords([{ transactionId: 't1' }]);
+      expect(count).toBe(1);
+    });
   });
 
   describe('isExecutingUndoRedo', () => {

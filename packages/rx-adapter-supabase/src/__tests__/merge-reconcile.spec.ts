@@ -151,6 +151,20 @@ describe('写入带回读取与条件写入的协商（US-044、US-247）', () =
   });
 });
 
+describe('待拉数按记录计的协商（US-226）', () => {
+  it('服务端声明了 pullRecordCount：连上之后按记录计', async () => {
+    const { adapter } = await connected({}, { ...PROTOCOL, pullRecordCount: 1 });
+
+    expect(adapter.pullRecordCount).toBe(true);
+  });
+
+  it('旧服务端没有声明：照旧按行计，连接照常', async () => {
+    const { adapter } = await connected({});
+
+    expect(adapter.pullRecordCount).toBe(false);
+  });
+});
+
 describe('mergeChanges 带回读取（US-044）、做条件写入（US-247）', () => {
   it('换成 rx_mutations_reconcile：回执照常解析，带回的那一页按批读校验后交回', async () => {
     const { adapter, fake } = await connected({
