@@ -222,6 +222,36 @@ console.log(status.entryCount, status.clean, status.byOrigin);
 
 三个 revision 字段缺一不可：它们恰好是 `commit()` / `discard()` 要求调用方捕获的那三个位。少给一个，调用方就永远构造不出一次不会撞 `CommitConflict` 的提交。
 
+### `status$`：随写入更新的状态流
+
+`status()` 是一次性读取；要让「未推送 N 条」跟着每次写入变，订阅 `status$`（US-330）：
+
+```typescript
+const subscription = db.workingTree.status$.subscribe(status => {
+  console.log(status.entryCount, status.byEntity); // byEntity：按实体的未提交条数
+});
+```
+
+- 订阅时推一次；之后本库的每次实体写入（保存、撤销、切分支、导入，以及网关从**同一个库的其他标签页**转发来的写入）与经本入口的 `commit()` / `discard()` / `restore()` / `importCommits()` / `enable()` 之后重读，内容变了才推。同一轮里的多次触发合成一次读。
+- 推送的是 `WorkingTreeLiveStatus`：`status()` 的全部字段加 `byEntity`，未提交条数与同一时刻 `status().entryCount` 相同。
+- 另一个标签页里的 `commit()` 不写变更日志、网关不转发，本标签页要等下一次写入或命令才跟上。
+- 未启用的库上以 `WorkingTreeCapabilityDisabledError` 结束；读失败同样结束这条流，重新订阅即重试。
+- 两条连接开同一个 IndexedDB 库时，一边保存到另一边推出新状态的时限用例按 2 秒断言（`packages/rx-adapter-wa-sqlite/src/__tests__/working-tree-status-cross-connection.spec.ts`）。
+
+### `branchSummary(baseBranchId)`：全部分支的汇总
+
+一次读出全部本地分支的头、未提交条数，以及相对 `baseBranchId` 的领先与落后提交数（US-330）：
+
+```typescript
+const { branches } = await db.workingTree.branchSummary('main');
+for (const branch of branches)
+  console.log(branch.branchId, branch.headCommitId, branch.entryCount, branch.ahead, branch.behind);
+```
+
+- 分支表没有另外的名称列，`branchId` 就是名称；`entryCount` 与切到那条分支后的 `status().entryCount` 相同。
+- 领先落后只比本地分支；与远端比由使用方的协议提供。
+- 成本：分支、分支头与工作树状态各一次整表读；领先落后按 git 的 `paint_down_to_common` 从两个头往下涂色，读到的提交数约等于各分支与基准分叉之后的提交数，不随公共历史长度增长。前提是父提交的创建时间不晚于子提交，时钟回拨时可能把公共提交算进领先或落后（与 git 没有提交图世代号时的局限相同）。
+
 ### `diff(options?)`
 
 只有一条 diff 轴：`HEAD ↔ 工作树`。没有 `from` / `to` / `ref` 入参，也不收 `branchId`。
@@ -918,7 +948,7 @@ export class CommitBar {
 }
 ```
 
-`useWorkingTree()` **必须在 Angular 注入上下文中调用**——它经 `useAiaoRx()` 取库，因此上游要有 `provideAiaoRx()`。二十格状态各自装进 `Signal`：模板只读了 `statusState` 时，一次 `diff()` 的相位变化不会让它重新求值。
+`useWorkingTree()` **必须在 Angular 注入上下文中调用**——它经 `useAiaoRx()` 取库，因此上游要有 `provideAiaoRx()`。二十一格状态各自装进 `Signal`：模板只读了 `statusState` 时，一次 `diff()` 的相位变化不会让它重新求值。
 
 ### React
 
@@ -955,7 +985,7 @@ export function CommitBar() {
 }
 ```
 
-`useWorkingTree()` 经 `useAiaoRx()` 取库，因此组件树里必须有 `AiaoRxProvider`。二十个状态字段是**普通只读值**（`Readonly<WorkingTreeAsyncStates>`），可以直接解构；二十个方法**引用稳定**，可以安全放进 `useEffect` / `useMemo` 的依赖数组。
+`useWorkingTree()` 经 `useAiaoRx()` 取库，因此组件树里必须有 `AiaoRxProvider`。二十一个状态字段是**普通只读值**（`Readonly<WorkingTreeAsyncStates>`），可以直接解构；二十一个方法**引用稳定**，可以安全放进 `useEffect` / `useMemo` 的依赖数组。
 
 ### Vue
 
@@ -990,9 +1020,9 @@ const save = async (): Promise<void> => {
 </template>
 ```
 
-`useWorkingTree()` 经 `useAiaoRx()` 取库，因此上游要有 `provideAiaoRx()`。二十格状态各自装进 `ComputedRef`：模板只读了 `statusState` 时，一次 `diff()` 的相位变化不会让它重新求值。
+`useWorkingTree()` 经 `useAiaoRx()` 取库，因此上游要有 `provideAiaoRx()`。二十一格状态各自装进 `ComputedRef`：模板只读了 `statusState` 时，一次 `diff()` 的相位变化不会让它重新求值。
 
-### 二十格异步状态
+### 二十一格异步状态
 
 三端共享同一份状态契约（`WorkingTreeAsyncStates`，定义在插件包而不是三个框架包里）：
 
@@ -1018,6 +1048,7 @@ const save = async (): Promise<void> => {
 | `removeBranchState`           | 命令态 `<void>`                                    | `removeBranch()` 的状态；**没有 empty**                                            |
 | `compareBranchesState`        | 命令态 `<WorkingTreeBranchComparison>`             | `compareBranches()` 的状态；没有差异也是结果，**没有 empty**                       |
 | `branchesState`               | 查询态 `<readonly WorkingTreeBranch[]>`            | `listBranches()` 的状态；读过一次之后随分支命令更新                                |
+| `branchSummaryState`          | 命令态 `<WorkingTreeBranchSummary>`                | `branchSummary()` 的状态；**没有 empty**                                           |
 
 查询态五相：`idle → loading → success / empty / error`；命令态四相（无 `empty`）。两条判别细节：
 
@@ -1029,8 +1060,9 @@ const save = async (): Promise<void> => {
 
 ### 行为约定（三端一致）
 
-- **创建入口本身一次 IO 都不发**：二十格状态初值全是 `idle`，只有真调了方法才去读库。
-- **没有变更流**：状态只在经本入口发出的命令之后更新。别的标签页写进来的改动、直接走 `entity.save()` 的写入，都不会推一份新的 status 过来——要最新值就再调一次 `status()`。
+- **创建入口本身一次 IO 都不发**：二十一格状态初值全是 `idle`，只有真调了方法才去读库。
+- **`statusState` 只在命令之后更新**：经本入口的命令之后重读。要随每次写入（含别的标签页、直接走 `entity.save()` 的写入）自动更新，用三端同名的 `useWorkingTreeStatus()`：订阅核心的 `status$`，返回一格查询状态（Angular `Signal`、React 渲染值、Vue `ComputedRef`），订阅即 `loading`，干净工作树是 `empty`，有未提交是 `success`，流以错误结束是 `error`；组件销毁时退订。
+- **分支汇总（US-330）**：`branchSummary(baseBranchId)` 与 `db.workingTree.branchSummary()` 同签名，结果进 `branchSummaryState`。
 - 拿不到数据库时**抛错**，而不是返回一份「一切干净」的默认值。
 - `commit()` / `discard()` / `restore()` / `checkBranchFromCommit()` / `createBranchFromCommit()` / `importCommits()` 的被拒走返回值（`result.ok === false`），不是异常；`switchBranch()` 的被拒**走异常**。
 - `createBranchFromCommit()` 不切换，也不重读 `status()`：当前分支的工作树一格都没动，切过去那一步的 `switchBranch()` 会重读。
@@ -1058,7 +1090,7 @@ const save = async (): Promise<void> => {
 
 - `mounted.isMain` 即挂在主检出位；可写检出位的登记行里 `tableSetSuffix === mounted.suffix` 的那一行就是挂着的（登记行有只读、可写两种，按 `mode` 区分）。
 - 当前分支是 `activeKey === mounted.holderKey` 的那一条。不要再拿 `activated` 认：它只说主检出位停在哪条分支上，挂在可写检出位上时持有分支的 `activated` 是假。
-- 换挂之后 `useWorkingTree()` 的二十格**不会自己重读**（它没有变更流，见上）。要跟着换的组件订阅 `mounted` 再重读：React `useEffect(() => …, [worktrees.mounted])`、Angular `effect()` 读 `worktrees.mounted()`、Vue `watch(worktrees.mounted, …)`，跳过第一次的初值。
+- 换挂之后 `useWorkingTree()` 的二十一格**不会自己重读**（它的状态只在命令之后更新，见上；`useWorkingTreeStatus()` 会跟着重读）。要跟着换的组件订阅 `mounted` 再重读：React `useEffect(() => …, [worktrees.mounted])`、Angular `effect()` 读 `worktrees.mounted()`、Vue `watch(worktrees.mounted, …)`，跳过第一次的初值。
 - `mounted` 从流取初值，订阅时流没交出当前那一套就抛；Angular 在注入器销毁、Vue 在作用域销毁、React 在卸载时退订。Vue 的 `useWorktrees()` 要在 `setup()` 或 `effectScope` 里调。
 
 打开只读检出位得到的视图把 `view.rx` 交给各端现成的 Provider，里面的查询 hook 与 rx-model 的实体列表照用（只读实例上列表不出写控件）：

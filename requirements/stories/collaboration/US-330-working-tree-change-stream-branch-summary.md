@@ -1,7 +1,7 @@
 ---
 id: US-330
 title: 工作树变更流与全部分支的汇总：未提交条数随写入更新，一次读出各分支的头、未提交条数与领先落后
-status: Backlog
+status: Done
 priority: High
 epic: epic-006-working-tree-commits
 created: 2026-12-01
@@ -51,15 +51,22 @@ tags: [collaboration, working-tree, branch, admin]
 
 | #   | 前置条件                             | 操作                                 | 预期结果                                                                  | 状态 |
 | --- | ------------------------------------ | ------------------------------------ | ------------------------------------------------------------------------- | ---- |
-| 1   | 订阅当前分支的工作树状态流           | 保存、撤销、放弃、导入、切分支各一次 | 每次之后推送新状态，未提交条数与 `status()` 读回一致                      | ⬜   |
-| 2   | 两个标签页开同一个库                 | 一边保存                             | 另一边的状态流在可写明的时限内推送新状态                                  | ⬜   |
-| 3   | 库里有多条分支，各有提交与未提交修改 | 读分支汇总，指定一条基准分支         | 每条分支的头、未提交条数与逐条 `status()`、`compareBranches()` 的结果一致 | ⬜   |
-| 4   | 历史长度相差一个数量级的两个库       | 读分支汇总                           | 耗时不随历史长度线性增长（口径写进用例）                                  | ⬜   |
-| 5   | Angular / React / Vue                | 经三端绑定订阅状态流、读分支汇总     | 三端 API 对称                                                             | ⬜   |
+| 1   | 订阅当前分支的工作树状态流           | 保存、撤销、放弃、导入、切分支各一次 | 每次之后推送新状态，未提交条数与 `status()` 读回一致                      | ✅   |
+| 2   | 两个标签页开同一个库                 | 一边保存                             | 另一边的状态流在可写明的时限内推送新状态                                  | ✅   |
+| 3   | 库里有多条分支，各有提交与未提交修改 | 读分支汇总，指定一条基准分支         | 每条分支的头、未提交条数与逐条 `status()`、`compareBranches()` 的结果一致 | ✅   |
+| 4   | 历史长度相差一个数量级的两个库       | 读分支汇总                           | 耗时不随历史长度线性增长（口径写进用例）                                  | ✅   |
+| 5   | Angular / React / Vue                | 经三端绑定订阅状态流、读分支汇总     | 三端 API 对称                                                             | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：待实现。
+验收证据：
+
+- 实现：[`WorkingTreeManager.status$`](../../../packages/rx-plugin-working-tree/src/working-tree/working-tree-facade.ts)（实例字段）在订阅时推一次，之后每次本库实体事件（含网关从同一个库其他标签页转发的）与经本入口的 `commit()` / `discard()` / `restore()` / `importCommits()` / `enable()` 之后重读，同一轮合成一次读、内容变了才推；推的是 `status()` 加按实体分布的 `WorkingTreeLiveStatus`（[`live-status.ts`](../../../packages/rx-plugin-working-tree/src/working-tree/live-status.ts)）。未提交条数读的是捕获时增量维护的 `entryCount` 冗余列，不重扫工作树。[`branchSummary(baseBranchId)`](../../../packages/rx-plugin-working-tree/src/working-tree/branch-summary.ts) 对分支、分支头、工作树状态各一次整表读，领先落后按 git 的 `paint_down_to_common` 涂色（[`commit-ahead-behind.ts`](../../../packages/rx-plugin-working-tree/src/commit/commit-ahead-behind.ts)）。三端绑定：`useWorkingTreeStatus()`（共用 [`watchWorkingTreeStatus()`](../../../packages/rx-plugin-working-tree/src/working-tree/status-feed.ts)），`useWorkingTree()` 加 `branchSummary` 与 `branchSummaryState`。
+- AC#1、AC#3：一致性套件 [`branches.suite.ts`](../../../packages/rx-plugin-working-tree/src/working-tree/testing/branches.suite.ts)「工作树状态流与分支汇总（US-330）」在 wa-sqlite、sqlite-wasm、sqlite（Node）、sqliteai、electron 与 PGlite 上通过。AC#1：订阅之后保存、撤销、放弃、切分支、导入（另一个库导出的提交）各一次，每次之后推出的那一份去掉 `byEntity` 与此刻 `status()` 逐字段相等，`byEntity` 给出实体与条数。AC#3：主干两个提交加一条未提交、一条分支领先两个提交、一条分支只有两条未提交，`branchSummary(main)` 每条分支的 `headCommitId` 与切过去之后 `listCommits().headCommitId` 一致、`entryCount` 与 `status().entryCount` 一致，`ahead` / `behind` 与两边 `listCommits()` 可达集合的差集大小一致；基准分支不存在时报错。
+- AC#2：[`working-tree-status-cross-connection.spec.ts`](../../../packages/rx-adapter-wa-sqlite/src/__tests__/working-tree-status-cross-connection.spec.ts)：两条真实连接开同一个 IndexedDB 库（wa-sqlite 主线程），A 保存一条，B 的 `status$` 推出未提交条数 1，从 A 的保存事务提交到 B 推出的时限断言为 2 秒，推出的那一份与 B 自己读回的 `status()` 一致。另一个标签页里的 `commit()` 不写变更日志、网关不转发，写进了文档的边界。
+- AC#4：[`commit-ahead-behind.spec.ts`](../../../packages/rx-plugin-working-tree/src/__tests__/commit/commit-ahead-behind.spec.ts)，口径是「读到的提交行数」：分叉点之上各有 4 / 3 个提交，公共历史 100 与 1000 个提交时读到的行数相同（且少于 20 行）；300 步随机合并图上每一对头与按可达集合算的结果一致。前提（父不晚于子创建）与时钟回拨的局限写在源码与文档里。
+- AC#5：三端 `use-working-tree-status.spec` 同名同断言（订阅即 `loading`、干净落 `empty`、有未提交落 `success`、流出错落 `error`、作用域销毁即退订），三端 `use-working-tree.spec` 的「分支汇总（US-330）」一组与清单守卫（21 格状态、`branchSummary` / `branchSummaryState`）；三端 `index.ts` 运行时导出都是 `useWorkingTree`、`useWorkingTreeStatus`、`useWorktrees`。
+- 文档：[工作树插件文档](../../../website/docs/plugins/rx-plugin-working-tree/README.md)「`status$`」「`branchSummary()`」两节与框架绑定的行为约定。
 
 ## 技术笔记
 

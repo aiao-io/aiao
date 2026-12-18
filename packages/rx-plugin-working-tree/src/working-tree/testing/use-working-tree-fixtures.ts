@@ -18,18 +18,20 @@
  */
 import type { AiaoRx } from '@aiao/rx';
 import type { BranchComparison } from '@aiao/rx-plugin-history';
-import { NEVER, type Observable } from 'rxjs';
+import { NEVER, Subject, type Observable } from 'rxjs';
 import type { Mock } from 'vitest';
 import { vi } from 'vitest';
 import type { CommitCapabilityInfo } from '../../commit/commit-capability.js';
 import type { CommitChangeSetPage } from '../../commit/commit-changes.js';
 import type { CommitExchangeRecord, CommitExportOptions, CommitExportPage } from '../../commit/commit-exchange.js';
 import type { CommitLogPage } from '../../commit/commit-log.js';
+import type { WorkingTreeBranchSummary } from '../branch-summary.js';
 import type { CommitResult } from '../commit-command.js';
 import type { WorkingTreeCredentials } from '../commit-conflict.js';
 import type { WorkingTreeDiff } from '../diff.js';
 import type { WorkingTreeDiscardResult } from '../discard-command.js';
 import type { CommitImportOptions, CommitImportResult } from '../import-command.js';
+import type { WorkingTreeLiveStatus } from '../live-status.js';
 import type { WorkingTreeRestoreResult, WorkingTreeRestoreSessionInfo } from '../restore-command.js';
 import type { WorkingTreeRestoreTarget } from '../restore-precheck.js';
 import type { WorkingTreeStatus } from '../status.js';
@@ -85,6 +87,26 @@ export const statusWith = (entryCount: number): WorkingTreeStatus => ({
   headRevision: 2,
   workingTreeRevision: 3
 });
+
+/**
+ * 状态流推送的一份（US-330）：`status()` 的摘要加按实体的分布。
+ *
+ * @param entryCount - 未提交条目数
+ * @returns 对应条目数的 {@link WorkingTreeLiveStatus}
+ */
+export const liveStatusWith = (entryCount: number): WorkingTreeLiveStatus => ({
+  ...statusWith(entryCount),
+  byEntity: entryCount === 0 ? [] : [{ namespace: 'app', entity: 'Note', count: entryCount }]
+});
+
+/** 一份两条分支的汇总（US-330）：feature 相对 main 领先 2、落后 1，有 3 条未提交。 */
+export const BRANCH_SUMMARY = {
+  baseBranchId: 'main',
+  branches: [
+    { branchId: 'main', activated: true, headCommitId: 'commit-2', entryCount: 0, ahead: 0, behind: 0 },
+    { branchId: 'feature', activated: false, headCommitId: 'commit-f', entryCount: 3, ahead: 2, behind: 1 }
+  ]
+} as const satisfies WorkingTreeBranchSummary;
 
 /**
  * 一份实体粒度的工作树差异。
@@ -336,6 +358,10 @@ export interface WorkingTreeManagerStub {
   readonly exportCommits: Mock<(options?: CommitExportOptions) => Promise<CommitExportPage>>;
   /** 提交后事件流；桩上永不发值——三端入口目前都不订阅它。 */
   readonly commits$: Observable<WorkingTreeCommitEvent>;
+  /** 工作树状态流（US-330）；由 spec 手动 `next` / `error` */
+  readonly status$: Subject<WorkingTreeLiveStatus>;
+  /** 分支汇总（US-330）。 */
+  readonly branchSummary: Mock<(baseBranchId: string) => Promise<WorkingTreeBranchSummary>>;
 }
 
 /**
@@ -415,7 +441,9 @@ export const createWorkingTreeHookStubs = (): WorkingTreeHookStubs => {
     importCommits:
       vi.fn<(commits: readonly CommitExchangeRecord[], options: CommitImportOptions) => Promise<CommitImportResult>>(),
     exportCommits: vi.fn<(options?: CommitExportOptions) => Promise<CommitExportPage>>(),
-    commits$: NEVER
+    commits$: NEVER,
+    status$: new Subject<WorkingTreeLiveStatus>(),
+    branchSummary: vi.fn<(baseBranchId: string) => Promise<WorkingTreeBranchSummary>>()
   };
   workingTree.status.mockResolvedValue(statusWith(0));
 

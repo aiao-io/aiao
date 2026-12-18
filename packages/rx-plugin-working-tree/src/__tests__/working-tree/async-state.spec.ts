@@ -326,6 +326,7 @@ describe('三端共用的初始状态', () => {
       | 'removeBranchState'
       | 'compareBranchesState'
       | 'branchesState'
+      | 'branchSummaryState'
     >();
   });
 

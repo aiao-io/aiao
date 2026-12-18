@@ -526,6 +526,10 @@
         "kind": "type"
       },
       {
+        "name": "watchWorkingTreeStatus",
+        "kind": "value"
+      },
+      {
         "name": "WORKING_TREE_CAPABILITY_VERSION",
         "kind": "value"
       },
@@ -563,6 +567,14 @@
       },
       {
         "name": "WorkingTreeBranchFromCommitRejection",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeBranchSummary",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeBranchSummaryEntry",
         "kind": "type"
       },
       {
@@ -666,6 +678,10 @@
         "kind": "type"
       },
       {
+        "name": "WorkingTreeEntityCount",
+        "kind": "type"
+      },
+      {
         "name": "WorkingTreeEntryCountMismatchError",
         "kind": "both"
       },
@@ -687,6 +703,10 @@
       },
       {
         "name": "WorkingTreeIdleState",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeLiveStatus",
         "kind": "type"
       },
       {
@@ -990,6 +1010,10 @@
         "kind": "value"
       },
       {
+        "name": "BRANCH_SUMMARY",
+        "kind": "value"
+      },
+      {
         "name": "branchWith",
         "kind": "value"
       },
@@ -1035,6 +1059,10 @@
       },
       {
         "name": "IMPORT_RECORD",
+        "kind": "value"
+      },
+      {
+        "name": "liveStatusWith",
         "kind": "value"
       },
       {

@@ -88,6 +88,9 @@ export * from './switch-branch-options.js';
 // 一遍流水线。挑出来的两样是**契约载荷**：失败出口那个错误类与它的成因枚举——少一样，
 // 调用方就只能靠 `error.message` 认成因。
 export { BranchNotMaterializedError, type BranchNotMaterializedReason } from './branch-materialization.js';
+export type { WorkingTreeBranchSummary, WorkingTreeBranchSummaryEntry } from './branch-summary.js';
+export type { WorkingTreeEntityCount, WorkingTreeLiveStatus } from './live-status.js';
+export * from './status-feed.js';
 export * from './trusted-callsite-capture.js';
 export * from './versioned-domain.js';
 export * from './working-tree-branches.js';

@@ -16,6 +16,7 @@ import {
   type WorkingTreeBranch,
   type WorkingTreeBranchComparison,
   type WorkingTreeBranchFromCommitCheck,
+  type WorkingTreeBranchSummary,
   type WorkingTreeCommandState,
   type WorkingTreeCreateBranchFromCommitResult,
   type WorkingTreeDiff,
@@ -38,9 +39,9 @@ import { computed, shallowRef, type ComputedRef } from 'vue';
  * {@link useWorkingTree} 的返回值。
  *
  * @remarks
- * 二十个状态字段与核心的 `WorkingTreeAsyncStates` 一一对应，只是每一项各自装进
+ * 二十一个状态字段与核心的 `WorkingTreeAsyncStates` 一一对应，只是每一项各自装进
  * `ComputedRef`：成员可以安全解构，模板只读了 `statusState` 时，一次 `diff()` 的相位变化
- * 不会让它重新求值。二十个方法的签名与插件包 `WorkingTreeManager`（`switchBranch` 那一个是
+ * 不会让它重新求值。二十一个方法的签名与插件包 `WorkingTreeManager`（`switchBranch` 那一个是
  * `VersionManager`）上的同名方法完全一致 —— 入参与返回值用的都是
  * `@aiao/rx-plugin-working-tree` 那一份类型，本包**不重定义**（tri-framework-api.md §1）。
  *
@@ -106,6 +107,8 @@ export interface WorkingTreeResource {
   readonly compareBranchesState: ComputedRef<WorkingTreeCommandState<WorkingTreeBranchComparison>>;
   /** 分支列表的相位；读过一次之后随建、删、切分支、导入与从提交建分支更新（US-106） */
   readonly branchesState: ComputedRef<WorkingTreeQueryState<readonly WorkingTreeBranch[]>>;
+  /** 上一次 `branchSummary()` 的相位；**没有 empty**（US-330） */
+  readonly branchSummaryState: ComputedRef<WorkingTreeCommandState<WorkingTreeBranchSummary>>;
 
   /** 读取这个库启没启用提交能力。 */
   readonly isEnabled: () => Promise<boolean>;
@@ -156,6 +159,8 @@ export interface WorkingTreeResource {
   readonly compareBranches: (fromBranchId: string, toBranchId: string) => Promise<WorkingTreeBranchComparison>;
   /** 读本地全部分支；读过一次之后 `branchesState` 随分支命令更新（US-106）。 */
   readonly listBranches: () => Promise<readonly WorkingTreeBranch[]>;
+  /** 一次读出全部本地分支的头、未提交条数与相对基准分支的领先落后（US-330）。 */
+  readonly branchSummary: (baseBranchId: string) => Promise<WorkingTreeBranchSummary>;
 }
 
 /**
@@ -185,15 +190,13 @@ export interface WorkingTreeResource {
  * @remarks
  * **必须在 setup 中调用** —— 它经 `useAiaoRx()` 取库（`inject` 只在 setup 期可用）。
  *
- * **创建入口本身一次 IO 都不发**：二十格初值全是 `idle`，只有真的调了方法才会去读库。
+ * **创建入口本身一次 IO 都不发**：二十一格初值全是 `idle`，只有真的调了方法才会去读库。
  * 挂上就查会让每个只想拿到 `commit()` 的组件在挂载时白发一轮查询。
  *
- * **没有变更流**：状态只在经本入口发出的命令之后更新，因此这里也没有需要退订的订阅。
- * 别的标签页写进来的改动、直接走 `entity.save()` 的写入，都不会推一份新的 status 过来
- * —— 需要最新值就再调一次 `status()`。这是核心侧至今没有工作树变更流的如实反映，
- * 不是这里省了一步。
+ * **`statusState` 只在命令之后更新**：经本入口的命令之后重读。要随每次写入（含别的标签页、直接走 `entity.save()` 的写入）
+ * 自动更新的状态，用 `useWorkingTreeStatus()` 订阅核心的 `workingTree.status$`（US-330）。
  *
- * 状态装在 `shallowRef` 里：整份状态每次都是新对象，深响应只会让 Vue 白白遍历十六棵
+ * 状态装在 `shallowRef` 里：整份状态每次都是新对象，深响应只会让 Vue 白白遍历二十一棵
  * 结构固定的树。
  *
  * 数据库取不到时**抛错而不是**返回一份「一切干净」的默认值：那会把「入口没接上」
@@ -231,6 +234,7 @@ export const useWorkingTree = (): WorkingTreeResource => {
     removeBranchState: computed(() => states.value.removeBranchState),
     compareBranchesState: computed(() => states.value.compareBranchesState),
     branchesState: computed(() => states.value.branchesState),
+    branchSummaryState: computed(() => states.value.branchSummaryState),
     ...commands
   };
 };

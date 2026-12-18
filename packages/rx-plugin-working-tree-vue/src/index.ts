@@ -13,6 +13,7 @@
 // 的静态类型是 `Error`，真正要 `instanceof` 的类有十来个，全转等于在一个纯适配包上
 // 复制插件包的公开面。调用方本来就得装 `@aiao/rx-plugin-working-tree`（peer），
 // 类型与错误类一律从它直接 import —— 这也正是本次搬迁前的既有写法。
+export { useWorkingTreeStatus } from './use-working-tree-status.js';
 export { useWorkingTree } from './use-working-tree.js';
 export type { WorkingTreeResource } from './use-working-tree.js';
 export { useWorktrees } from './use-worktrees.js';

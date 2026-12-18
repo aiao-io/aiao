@@ -14,6 +14,7 @@ export type { WorkingTreeConformanceSuiteContext, WorktreeConformanceSuiteContex
 export { workingTreeSwitchWindowConformanceSuite } from './switch-window.suite.js';
 export {
   BRANCH_COMPARISON,
+  BRANCH_SUMMARY,
   CREDENTIALS,
   IMPORT_OK,
   IMPORT_RECORD,
@@ -26,6 +27,7 @@ export {
   deferred,
   diffWith,
   exportWith,
+  liveStatusWith,
   logWith,
   sessionWith,
   statusWith

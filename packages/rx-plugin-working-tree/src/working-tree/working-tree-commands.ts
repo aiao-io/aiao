@@ -43,6 +43,7 @@ import type {
   WorkingTreeBranchFromCommitCheck,
   WorkingTreeCreateBranchFromCommitResult
 } from './branch-from-commit.js';
+import type { WorkingTreeBranchSummary } from './branch-summary.js';
 import type { CommitOptions, CommitResult } from './commit-command.js';
 import type { WorkingTreeDiff, WorkingTreeDiffOptions } from './diff.js';
 import type { WorkingTreeDiscardOptions, WorkingTreeDiscardResult } from './discard-command.js';
@@ -75,7 +76,7 @@ export type WorkingTreeStatePatch = <K extends keyof WorkingTreeAsyncStates>(
 ) => void;
 
 /**
- * 三端入口对外暴露的二十个命令；签名与 {@link WorkingTreeManager}
+ * 三端入口对外暴露的二十一个命令；签名与 {@link WorkingTreeManager}
  * （以及 `switchBranch` 那一个 {@link VersionManager}）上的同名方法一致。
  *
  * @remarks
@@ -141,6 +142,8 @@ export interface WorkingTreeCommands {
    * 读过一次之后，经同一个入口建分支、删分支、切分支、导入、从提交建分支都会重读，`branchesState` 跟着更新。
    */
   readonly listBranches: () => Promise<readonly WorkingTreeBranch[]>;
+  /** 全部本地分支的头、未提交条数与相对 `baseBranchId` 的领先落后（US-330） */
+  readonly branchSummary: (baseBranchId: string) => Promise<WorkingTreeBranchSummary>;
 }
 
 /**
@@ -215,7 +218,7 @@ const assertWorkingTreeEntry = (database: AiaoRx): WorkingTreeManager => {
 };
 
 /**
- * 把二十个命令接到状态格子上。
+ * 把二十一个命令接到状态格子上。
  *
  * @param database - 宿主库；命令取的是它的 `workingTree` 与 `versionManager` 两个入口
  * @param patch - 每一次相位变化的落点；见 {@link WorkingTreeStatePatch}
@@ -407,6 +410,9 @@ export const createWorkingTreeCommands = (database: AiaoRx, patch: WorkingTreeSt
         versionManager().compareBranches(fromBranchId, toBranchId)
       ),
 
-    listBranches: runListBranches
+    listBranches: runListBranches,
+
+    branchSummary: baseBranchId =>
+      trackWorkingTreeCommand(sinkFor('branchSummaryState'), () => workingTree.branchSummary(baseBranchId))
   };
 };

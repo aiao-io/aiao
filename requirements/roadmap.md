@@ -7,14 +7,14 @@
 
 | 状态           | 数量   |
 | :------------- | :----- |
-| ✅ Done        | 154    |
+| ✅ Done        | 155    |
 | 🚧 In Progress | 6      |
 | 👀 In Review   | 6      |
-| 📝 Backlog     | 26     |
+| 📝 Backlog     | 25     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **38** |
+| **未完成合计** | **37** |
 
-仓库还剩 **38 条**未关闭故事（6 In Progress + 6 In Review + 26 Backlog + 0 Blocked）。
+仓库还剩 **37 条**未关闭故事（6 In Progress + 6 In Review + 25 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -24,7 +24,7 @@
 | [US-249](stories/adapter/US-249-idb-lock-late-grant.md)                                                                                                                                                                                                                         | 🚧 In Progress | 本仓库两轮 CI 各 32 片仍有 1 例开库撞锁（装触发器的 `COMMIT;` 报 `database is locked`，单页面上下文），待查清撞的是哪一把锁                                                                                                                                                                                     | 批次 23 主线 0（批次 22） |
 | [US-913](stories/future/US-913-supabase-jwt-package.md) / [US-914](stories/future/US-914-error-reporting-package.md) / [US-916](stories/future/US-916-supabase-dev-package.md)（epic-018）                                                                                      | 👀 In Review   | 三包已建、协作包与产品脚本已改用；剩 Deno CLI、监控演练、从零整套与构建产物扫描，Admin 三端全栈 e2e 由 PR #12 的 CI 验证                                                                                                                                                                                        | 批次 23 主线 2            |
 | [US-915](stories/future/US-915-supabase-sql-templates-package.md)（epic-018）                                                                                                                                                                                                   | 📝 Backlog     | owner 2026-12-18 拍板开源发布到 npm，协作包与产品脚本同 PR 改用、不留副本；来源代码已在 main                                                                                                                                                                                                                    | 批次 23 主线 2            |
-| [US-106](stories/framework/US-106-tri-framework-branch-hooks.md)                                                                                                                                                                                                                | ✅ Done        | 已交付：三端绑定包装建分支、删分支、对比分支与分支列表，六个后端的一致性套件通过                                                                                                                                                                                                                                | 批次 23 主线 3            |
+| [US-106](stories/framework/US-106-tri-framework-branch-hooks.md) / [US-330](stories/collaboration/US-330-working-tree-change-stream-branch-summary.md)                                                                                                                          | ✅ Done        | 已交付：三端绑定包装建分支、删分支、对比分支与分支列表；工作树状态流随写入与其他标签页的保存推送，全部分支的汇总一次读出，六个后端的一致性套件通过                                                                                                                                                              | 批次 23 主线 3            |
 | [epic-017 仅经 PR 的团队数据](epics/epic-017-pr-only-team-data.md)（[US-239](stories/adapter/US-239-supabase-team-membership-realtime.md) / [US-321](stories/collaboration/US-321-supabase-commit-exchange.md) / [US-322](stories/collaboration/US-322-pr-only-write-mode.md)） | 📝 Backlog     | owner 2026-12-18 解锁：TypeScript 引擎 + Edge Function，一个新插件包加三端绑定，合并规则平台给默认、应用可配；平台交付后 Admin 另立故事迁移                                                                                                                                                                     | 批次 23 主线 4            |
 | [US-226](stories/adapter/US-226-supabase-pull-count-records.md)                                                                                                                                                                                                                 | ✅ Done        | 已交付：日志记下客户端事务、通知带上它、待拉数与重算按记录计；旧服务端按能力位照旧按行计，Admin 安装集核对通过                                                                                                                                                                                                  | 批次 23 副线              |
 | [US-041](stories/core/US-041-grant-snapshot-taken-time.md)                                                                                                                                                                                                                      | ✅ Done        | 已交付：改写走同一事务里的删后新建，六个 SQLite 系后端与 PGlite 的契约用例通过（tauri 由 CI 的 Rust 作业跑）                                                                                                                                                                                                    | 批次 23 副线              |

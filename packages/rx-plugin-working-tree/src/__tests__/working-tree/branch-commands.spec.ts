@@ -11,6 +11,7 @@ import type { BranchComparison } from '@aiao/rx-plugin-history';
 import { describe, expect, it, vi } from 'vitest';
 import { WORKING_TREE_INITIAL_ASYNC_STATES, type WorkingTreeAsyncStates } from '../../working-tree/async-state.js';
 import type { WorkingTreeCreateBranchFromCommitResult } from '../../working-tree/branch-from-commit.js';
+import type { WorkingTreeBranchSummary } from '../../working-tree/branch-summary.js';
 import type { CommitImportResult } from '../../working-tree/import-command.js';
 import type { WorkingTreeStatus } from '../../working-tree/status.js';
 import { createWorkingTreeCommands, type WorkingTreeStatePatch } from '../../working-tree/working-tree-commands.js';
@@ -44,7 +45,8 @@ const createFixture = () => {
   const workingTree = {
     status: vi.fn<() => Promise<WorkingTreeStatus>>().mockResolvedValue(STATUS),
     importCommits: vi.fn<() => Promise<CommitImportResult>>(),
-    createBranchFromCommit: vi.fn<() => Promise<WorkingTreeCreateBranchFromCommitResult>>()
+    createBranchFromCommit: vi.fn<() => Promise<WorkingTreeCreateBranchFromCommitResult>>(),
+    branchSummary: vi.fn<(baseBranchId: string) => Promise<WorkingTreeBranchSummary>>()
   };
   const versionManager = {
     createBranch: vi.fn<(branchId: string, fromChangeId?: number) => Promise<AiaoRxBranch>>(),
@@ -163,5 +165,21 @@ describe('分支列表（US-106 AC#3）', () => {
 
     expect(states.createBranchState.phase).toBe('success');
     expect(states.branchesState).toEqual({ phase: 'error', error: failure });
+  });
+});
+
+describe('分支汇总（US-330 AC#5 的命令层）', () => {
+  it('branchSummary 原样交给 workingTree，结果进 branchSummaryState', async () => {
+    const { commands, states, workingTree } = createFixture();
+    const summary: WorkingTreeBranchSummary = {
+      baseBranchId: 'main',
+      branches: [{ branchId: 'main', activated: true, headCommitId: 'c', entryCount: 0, ahead: 0, behind: 0 }]
+    };
+    workingTree.branchSummary.mockResolvedValue(summary);
+
+    await expect(commands.branchSummary('main')).resolves.toBe(summary);
+
+    expect(workingTree.branchSummary).toHaveBeenCalledWith('main');
+    expect(states.branchSummaryState).toEqual({ phase: 'success', value: summary });
   });
 });
