@@ -881,6 +881,8 @@ export const collaborationEnglish: Record<string, string> = {
     'This version has not been pulled to this device yet: pull first, then restore',
   '只能恢复到主干上的版本：分支上的版本不能恢复':
     'You can only restore to a version on main: versions on a branch cannot be restored',
+  '这个版本尚未下载到此设备：先载入更早的历史再恢复':
+    'This version has not been downloaded to this device yet: load earlier history first, then restore',
   '这就是此设备主干的最新版本，没有需要恢复的改动':
     'This is already the latest main version on this device; there is nothing to restore',
   '没有编辑权限，不能恢复': 'Without edit permission you cannot restore',
