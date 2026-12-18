@@ -36,6 +36,8 @@ import {
   type WorkingTreeSwitchBranchOptions
 } from '@aiao/rx-plugin-working-tree';
 import {
+  BRANCH_COMPARISON,
+  branchWith,
   createWorkingTreeHookStubs,
   CREDENTIALS,
   deferred,
@@ -80,7 +82,7 @@ afterEach(cleanup);
 describe('useWorkingTree：初始状态', () => {
   // 挂上去就去读库，会让每个用到这个入口的组件在挂载时各发一轮查询，
   // 而其中大多数只是想拿到 commit() 这个方法。
-  it('十六格全是 idle，创建入口本身一次 IO 都不发', () => {
+  it('二十格全是 idle，创建入口本身一次 IO 都不发', () => {
     const { workingTree, tree } = createFixture();
 
     expect([
@@ -99,8 +101,12 @@ describe('useWorkingTree：初始状态', () => {
       tree().checkBranchFromCommitState.phase,
       tree().createBranchFromCommitState.phase,
       tree().importCommitsState.phase,
-      tree().exportCommitsState.phase
-    ]).toEqual(Array.from({ length: 16 }, () => 'idle'));
+      tree().exportCommitsState.phase,
+      tree().createBranchState.phase,
+      tree().removeBranchState.phase,
+      tree().compareBranchesState.phase,
+      tree().branchesState.phase
+    ]).toEqual(Array.from({ length: 20 }, () => 'idle'));
     expect(workingTree.status).not.toHaveBeenCalled();
     expect(workingTree.isEnabled).not.toHaveBeenCalled();
   });
@@ -591,7 +597,7 @@ describe('useWorkingTree：导入与导出远端提交（US-319 AC#9）', () => 
 });
 
 describe('tri-framework-api.md §3 清单守卫', () => {
-  // 清单原有十二项，US-314 阶段 A 又补两项，US-319 再补导入与导出两项，十六项到齐：`deliveredIn` 从此只是出处，不再是开关。表保留而不是删掉——
+  // 清单原有十二项，US-314 阶段 A 又补两项，US-319 再补导入与导出两项，US-106 再补建、删、对比分支与分支列表四项，二十项到齐：`deliveredIn` 从此只是出处，不再是开关。表保留而不是删掉——
   // 它现在守的是反方向的那件事：任何一项被摘掉（重构时顺手改了返回值、某端漏接一次）
   // 都会在这里当场红，而不是等到另外两端的用户先发现分歧。
   // `switchBranch` 那一行今天从「不该有」翻成「该有」，靠的就是这条断言先红。
@@ -611,7 +617,12 @@ describe('tri-framework-api.md §3 清单守卫', () => {
     { member: 'checkBranchFromCommit', deliveredIn: 'US-314' },
     { member: 'createBranchFromCommit', deliveredIn: 'US-314' },
     { member: 'importCommits', deliveredIn: 'US-319' },
-    { member: 'exportCommits', deliveredIn: 'US-319' }
+    { member: 'exportCommits', deliveredIn: 'US-319' },
+    { member: 'createBranch', deliveredIn: 'US-106' },
+    { member: 'removeBranch', deliveredIn: 'US-106' },
+    { member: 'compareBranches', deliveredIn: 'US-106' },
+    { member: 'listBranches', deliveredIn: 'US-106' },
+    { member: 'branchesState', deliveredIn: 'US-106' }
   ] as const;
 
   it.each(CHECKLIST)('$member 由 $deliveredIn 交付', ({ member }) => {
@@ -620,7 +631,7 @@ describe('tri-framework-api.md §3 清单守卫', () => {
     expect(member in tree()).toBe(true);
   });
 
-  it('十六格状态与核心那一份同名同数', () => {
+  it('二十格状态与核心那一份同名同数', () => {
     const { tree } = createFixture();
 
     expect(
@@ -628,10 +639,13 @@ describe('tri-framework-api.md §3 清单守卫', () => {
         .filter(key => key.endsWith('State'))
         .sort()
     ).toEqual([
+      'branchesState',
       'checkBranchFromCommitState',
       'commitChangesState',
       'commitState',
+      'compareBranchesState',
       'createBranchFromCommitState',
+      'createBranchState',
       'diffState',
       'discardState',
       'enableIfEmptyState',
@@ -640,6 +654,7 @@ describe('tri-framework-api.md §3 清单守卫', () => {
       'importCommitsState',
       'isEnabledState',
       'listCommitsState',
+      'removeBranchState',
       'restoreSessionState',
       'restoreState',
       'statusState',
@@ -651,7 +666,7 @@ describe('tri-framework-api.md §3 清单守卫', () => {
   // 把这些方法放进 `useEffect` / `useMemo` 的依赖数组。没有这条断言的话，摘掉那两个
   // `useMemo` / `useCallback`（或给依赖数组多塞一个每次 render 都换的值）本文件一条都不会红——
   // 红的是消费者那边一个永远重跑的 effect，而那时问题已经不在本包里了。
-  it('十六个方法的引用跨 render 稳定，状态字段则换新', async () => {
+  it('二十个方法的引用跨 render 稳定，状态字段则换新', async () => {
     const { workingTree, tree } = createFixture();
     workingTree.status.mockResolvedValue(statusWith(1));
     const before = tree();
@@ -665,8 +680,8 @@ describe('tri-framework-api.md §3 清单守卫', () => {
     expect(after).not.toBe(before);
     const drifted = Object.keys(commandsBefore).filter(name => commandsOf(after)[name] !== commandsBefore[name]);
     expect(drifted, '这些方法的引用在重渲染后换了新闭包').toEqual([]);
-    // 十六个方法一个不少地被比过——漏掉一半的话「全都稳定」这句话只覆盖了另一半。
-    expect(Object.keys(commandsBefore)).toHaveLength(16);
+    // 二十个方法一个不少地被比过——漏掉一半的话「全都稳定」这句话只覆盖了另一半。
+    expect(Object.keys(commandsBefore)).toHaveLength(20);
   });
 
   // 第十项的清单文字是「`switchBranch` 的 `WorkingTreeSwitchBranchOptions`」——在场还不够，
@@ -695,5 +710,76 @@ describe('tri-framework-api.md §3 清单守卫', () => {
 
     expect(status.branchId).toBe('main');
     expect(resource.statusState.phase).toBe('success');
+  });
+});
+
+describe('useWorkingTree：分支命令（US-106）', () => {
+  it('createBranch 依次经过 loading 与 success，入参原样交给 VersionManager', async () => {
+    const { versionManager, tree } = createFixture();
+    const pending = deferred<ReturnType<typeof branchWith>>();
+    versionManager.createBranch.mockReturnValue(pending.promise);
+
+    const running = tree().createBranch('feature', 7);
+    await flush();
+    expect(tree().createBranchState.phase).toBe('loading');
+    pending.resolve(branchWith('feature'));
+    await act(async () => void (await running));
+    await flush();
+
+    expect(versionManager.createBranch).toHaveBeenCalledWith('feature', 7);
+    expect(tree().createBranchState).toEqual({ phase: 'success', value: branchWith('feature') });
+  });
+
+  it('removeBranch 失败时错误进状态并原样抛给调用方', async () => {
+    const { versionManager, tree } = createFixture();
+    const failure = new Error('不能删当前分支');
+    versionManager.removeBranch.mockRejectedValue(failure);
+
+    await expect(tree().removeBranch('main')).rejects.toBe(failure);
+    await flush();
+
+    expect(tree().removeBranchState).toEqual({ phase: 'error', error: failure });
+  });
+
+  it('compareBranches 的结果就是 VersionManager.compareBranches() 的那一份', async () => {
+    const { versionManager, tree } = createFixture();
+    versionManager.compareBranches.mockResolvedValue(BRANCH_COMPARISON);
+
+    await act(async () => void (await tree().compareBranches('main', 'feature')));
+    await flush();
+
+    expect(versionManager.compareBranches).toHaveBeenCalledWith('main', 'feature');
+    expect(tree().compareBranchesState).toEqual({ phase: 'success', value: BRANCH_COMPARISON });
+  });
+
+  it('读过分支列表之后，建、删、切分支与导入之后列表各更新一次', async () => {
+    const { versionManager, workingTree, tree } = createFixture();
+    const ids = () => {
+      const state = tree().branchesState;
+      return state.phase === 'success' ? state.value.map(branch => branch.id) : [];
+    };
+    versionManager.createBranch.mockResolvedValue(branchWith('feature'));
+    versionManager.removeBranch.mockResolvedValue(undefined);
+    workingTree.importCommits.mockResolvedValue(IMPORT_OK);
+
+    await act(async () => void (await tree().listBranches()));
+    await flush();
+    expect(ids()).toEqual(['main']);
+
+    versionManager.listBranches.mockResolvedValue([branchWith('main'), branchWith('feature')]);
+    await act(async () => void (await tree().createBranch('feature')));
+    await flush();
+    expect(ids()).toEqual(['main', 'feature']);
+
+    versionManager.listBranches.mockResolvedValue([branchWith('main')]);
+    await act(async () => void (await tree().removeBranch('feature')));
+    await flush();
+    expect(ids()).toEqual(['main']);
+
+    await act(async () => void (await tree().switchBranch('main')));
+    await act(async () => void (await tree().importCommits([IMPORT_RECORD], CREDENTIALS)));
+    await flush();
+
+    expect(versionManager.listBranches).toHaveBeenCalledTimes(5);
   });
 });

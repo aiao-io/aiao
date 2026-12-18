@@ -90,6 +90,7 @@ export * from './switch-branch-options.js';
 export { BranchNotMaterializedError, type BranchNotMaterializedReason } from './branch-materialization.js';
 export * from './trusted-callsite-capture.js';
 export * from './versioned-domain.js';
+export * from './working-tree-branches.js';
 export * from './working-tree-commands.js';
 export * from './working-tree-commit-event.js';
 export * from './write-entry-matrix.js';

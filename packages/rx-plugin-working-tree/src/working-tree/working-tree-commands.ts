@@ -55,6 +55,11 @@ import type {
 } from './restore-command.js';
 import type { WorkingTreeStatus } from './status.js';
 import type { WorkingTreeSwitchBranchOptions } from './switch-branch-options.js';
+import {
+  isWorkingTreeBranchListEmpty,
+  type WorkingTreeBranch,
+  type WorkingTreeBranchComparison
+} from './working-tree-branches.js';
 import type { WorkingTreeEnableIfEmptyResult, WorkingTreeManager } from './working-tree-facade.js';
 
 /**
@@ -70,7 +75,7 @@ export type WorkingTreeStatePatch = <K extends keyof WorkingTreeAsyncStates>(
 ) => void;
 
 /**
- * 三端入口对外暴露的十六个命令；签名与 {@link WorkingTreeManager}
+ * 三端入口对外暴露的二十个命令；签名与 {@link WorkingTreeManager}
  * （以及 `switchBranch` 那一个 {@link VersionManager}）上的同名方法一致。
  *
  * @remarks
@@ -123,6 +128,19 @@ export interface WorkingTreeCommands {
   ) => Promise<CommitImportResult>;
   /** 列出某个提交之后的提交供上传；那之后没有新提交是 `empty` 相位（US-319） */
   readonly exportCommits: (options?: CommitExportOptions) => Promise<CommitExportPage>;
+  /** 建分支，不切换；签名同 `VersionManager.createBranch()`（US-106） */
+  readonly createBranch: (branchId: string, fromChangeId?: number) => Promise<WorkingTreeBranch>;
+  /** 删分支；签名同 `VersionManager.removeBranch()`（US-106） */
+  readonly removeBranch: (branchId: string) => Promise<void>;
+  /** 对比两条分支；结果就是 `VersionManager.compareBranches()` 的结果（US-106） */
+  readonly compareBranches: (fromBranchId: string, toBranchId: string) => Promise<WorkingTreeBranchComparison>;
+  /**
+   * 读本地全部分支（US-106）。
+   *
+   * @remarks
+   * 读过一次之后，经同一个入口建分支、删分支、切分支、导入、从提交建分支都会重读，`branchesState` 跟着更新。
+   */
+  readonly listBranches: () => Promise<readonly WorkingTreeBranch[]>;
 }
 
 /**
@@ -197,7 +215,7 @@ const assertWorkingTreeEntry = (database: AiaoRx): WorkingTreeManager => {
 };
 
 /**
- * 把十六个命令接到状态格子上。
+ * 把二十个命令接到状态格子上。
  *
  * @param database - 宿主库；命令取的是它的 `workingTree` 与 `versionManager` 两个入口
  * @param patch - 每一次相位变化的落点；见 {@link WorkingTreeStatePatch}
@@ -252,6 +270,23 @@ export const createWorkingTreeCommands = (database: AiaoRx, patch: WorkingTreeSt
       () => undefined,
       () => undefined
     );
+
+  // 分支列表只在读过一次之后才跟着命令重读：没人看列表的入口不该在每次切分支后多发一轮查询
+  let branchesWatched = false;
+  const runListBranches = (): Promise<readonly WorkingTreeBranch[]> => {
+    branchesWatched = true;
+    return trackWorkingTreeQuery(sinkFor('branchesState'), isWorkingTreeBranchListEmpty, () =>
+      versionManager().listBranches()
+    );
+  };
+  // 重读失败已经落进 `branchesState` 的 error 相位，与 `refreshStatus` 同理不再抛
+  const refreshBranches = async (): Promise<void> => {
+    if (!branchesWatched) return;
+    await runListBranches().then(
+      () => undefined,
+      () => undefined
+    );
+  };
 
   return {
     isEnabled: () => trackWorkingTreeCommand(sinkFor('isEnabledState'), () => workingTree.isEnabled()),
@@ -321,16 +356,20 @@ export const createWorkingTreeCommands = (database: AiaoRx, patch: WorkingTreeSt
       // 切过去之后那份摘要属于**另一条**分支：`branchId`、`entryCount`、三个 revision 全换了人。
       // 不重读的话面板上留着的是上一条分支的未提交计数，而用户正要按着它决定提不提交。
       await refreshStatus();
+      await refreshBranches();
     },
 
     checkBranchFromCommit: commitId =>
       trackWorkingTreeCommand(sinkFor('checkBranchFromCommitState'), () => workingTree.checkBranchFromCommit(commitId)),
 
     // 不重读 status：新分支建好了，当前分支的工作树一格都没动。切过去由调用方接着调 `switchBranch()`，那一步会重读
-    createBranchFromCommit: (branchId, commitId) =>
-      trackWorkingTreeCommand(sinkFor('createBranchFromCommitState'), () =>
+    createBranchFromCommit: async (branchId, commitId) => {
+      const result = await trackWorkingTreeCommand(sinkFor('createBranchFromCommitState'), () =>
         workingTree.createBranchFromCommit(branchId, commitId)
-      ),
+      );
+      await refreshBranches();
+      return result;
+    },
 
     importCommits: async (commits, options) => {
       // 与 restore 同形：抛出来的（能力未启用、提交图损坏、加密列里的明文）一个字节都没写，status 保持原样。
@@ -340,12 +379,34 @@ export const createWorkingTreeCommands = (database: AiaoRx, patch: WorkingTreeSt
         workingTree.importCommits(commits, options)
       );
       await refreshStatus();
+      await refreshBranches();
       return result;
     },
 
     exportCommits: options =>
       trackWorkingTreeQuery(sinkFor('exportCommitsState'), isCommitExportPageEmpty, () =>
         workingTree.exportCommits(options)
-      )
+      ),
+
+    // 建分支、删分支都不动当前分支的工作树，不重读 status；分支列表变了，读过的话重读
+    createBranch: async (branchId, fromChangeId) => {
+      const branch = await trackWorkingTreeCommand(sinkFor('createBranchState'), () =>
+        versionManager().createBranch(branchId, fromChangeId)
+      );
+      await refreshBranches();
+      return branch;
+    },
+
+    removeBranch: async branchId => {
+      await trackWorkingTreeCommand(sinkFor('removeBranchState'), () => versionManager().removeBranch(branchId));
+      await refreshBranches();
+    },
+
+    compareBranches: (fromBranchId, toBranchId) =>
+      trackWorkingTreeCommand(sinkFor('compareBranchesState'), () =>
+        versionManager().compareBranches(fromBranchId, toBranchId)
+      ),
+
+    listBranches: runListBranches
   };
 };

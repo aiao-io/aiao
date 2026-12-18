@@ -29,6 +29,7 @@ import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginWorkingTree } from '@aiao/rx-plugin-working-tree';
 import {
   ConformanceNote,
+  workingTreeBranchesConformanceSuite,
   workingTreeCommitConformanceSuite,
   workingTreeSwitchWindowConformanceSuite,
   workingTreeWritePreconditionsConformanceSuite
@@ -69,3 +70,5 @@ workingTreeCommitConformanceSuite(context);
 workingTreeSwitchWindowConformanceSuite(context);
 // 同一个库再问：带预期分支与记录基线的写入，落库事务里对不上就整笔拒绝（US-333）
 workingTreeWritePreconditionsConformanceSuite(context);
+// 同一个库再问：三端共用的分支命令与分支汇总，在真库上与 VersionManager、status() 读回的一致（US-106、US-330）
+workingTreeBranchesConformanceSuite(context);

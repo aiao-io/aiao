@@ -1101,11 +1101,11 @@ describe('库上没装工作树插件时，建入口这一步就抛', () => {
     expect(() => createWorkingTreeCommands(database, () => undefined)).toThrow(/aiaoRxPluginWorkingTree/);
   });
 
-  it('装了插件时照常建出十六个命令', () => {
+  it('装了插件时照常建出二十个命令', () => {
     // 守卫写成无条件抛的话这条会红。
     const { commands } = createFixture();
 
-    expect(Object.keys(commands)).toHaveLength(16);
+    expect(Object.keys(commands)).toHaveLength(20);
   });
 });
 

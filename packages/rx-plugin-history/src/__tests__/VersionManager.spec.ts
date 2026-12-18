@@ -1017,6 +1017,21 @@ describe('VersionManager', () => {
     });
   });
 
+  describe('listBranches（US-106）', () => {
+    it('读本地分支表的全部行，按创建时间升序', async () => {
+      const rows = [{ id: 'main' }, { id: 'feature' }];
+      mockBranchRepository.find.mockResolvedValue(rows);
+
+      await expect(versionManager.listBranches()).resolves.toBe(rows);
+
+      expect(mockBranchRepository.find).toHaveBeenCalledWith({
+        where: { combinator: 'and', rules: [] },
+        orderBy: [{ field: 'createdAt', sort: 'asc' }],
+        limit: Number.MAX_SAFE_INTEGER
+      });
+    });
+  });
+
   describe('removeBranch', () => {
     it('把 remove_branch 的失败原样抛给调用方，不吞不包', async () => {
       const failure = new Error('remove_branch exploded');

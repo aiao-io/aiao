@@ -17,6 +17,7 @@
  * 合并它们只会把差异藏起来。
  */
 import type { AiaoRx } from '@aiao/rx';
+import type { BranchComparison } from '@aiao/rx-plugin-history';
 import { NEVER, type Observable } from 'rxjs';
 import type { Mock } from 'vitest';
 import { vi } from 'vitest';
@@ -33,6 +34,7 @@ import type { WorkingTreeRestoreResult, WorkingTreeRestoreSessionInfo } from '..
 import type { WorkingTreeRestoreTarget } from '../restore-precheck.js';
 import type { WorkingTreeStatus } from '../status.js';
 import type { WorkingTreeSwitchBranchOptions } from '../switch-branch-options.js';
+import type { WorkingTreeBranch } from '../working-tree-branches.js';
 import type { WorkingTreeCommitEvent } from '../working-tree-commit-event.js';
 import type { WorkingTreeManager } from '../working-tree-facade.js';
 
@@ -347,7 +349,31 @@ export interface WorkingTreeManagerStub {
 export interface VersionManagerStub {
   /** 切换分支；`options` 由调用方原样带下去。 */
   readonly switchBranch: Mock<(branchId: string, options?: WorkingTreeSwitchBranchOptions) => Promise<void>>;
+  /** 建分支（US-106）。 */
+  readonly createBranch: Mock<(branchId: string, fromChangeId?: number) => Promise<WorkingTreeBranch>>;
+  /** 删分支（US-106）。 */
+  readonly removeBranch: Mock<(branchId: string) => Promise<void>>;
+  /** 对比分支（US-106）。 */
+  readonly compareBranches: Mock<(fromBranchId: string, toBranchId: string) => Promise<BranchComparison>>;
+  /** 列出分支（US-106）；预置为只有 `main`。 */
+  readonly listBranches: Mock<() => Promise<WorkingTreeBranch[]>>;
 }
+
+/**
+ * 一条分支表的行；三端 spec 只看 `id`。
+ *
+ * @param id - 分支 id
+ * @returns 只带 `id` 与 `activated` 的分支
+ */
+export const branchWith = (id: string): WorkingTreeBranch =>
+  ({ id, activated: id === 'main' }) as unknown as WorkingTreeBranch;
+
+/** 一份 main 与 feature 的对比结果（US-106）；三端只验它原样交回，不看内容。 */
+export const BRANCH_COMPARISON = {
+  fromBranchId: 'main',
+  toBranchId: 'feature',
+  entries: []
+} as unknown as BranchComparison;
 
 /**
  * 一套 `useWorkingTree` 入口所需的桩，外加把它们装好的 `AiaoRx`。
@@ -394,9 +420,14 @@ export const createWorkingTreeHookStubs = (): WorkingTreeHookStubs => {
   workingTree.status.mockResolvedValue(statusWith(0));
 
   const versionManager: VersionManagerStub = {
-    switchBranch: vi.fn<(branchId: string, options?: WorkingTreeSwitchBranchOptions) => Promise<void>>()
+    switchBranch: vi.fn<(branchId: string, options?: WorkingTreeSwitchBranchOptions) => Promise<void>>(),
+    createBranch: vi.fn<(branchId: string, fromChangeId?: number) => Promise<WorkingTreeBranch>>(),
+    removeBranch: vi.fn<(branchId: string) => Promise<void>>(),
+    compareBranches: vi.fn<(fromBranchId: string, toBranchId: string) => Promise<BranchComparison>>(),
+    listBranches: vi.fn<() => Promise<WorkingTreeBranch[]>>()
   };
   versionManager.switchBranch.mockResolvedValue(undefined);
+  versionManager.listBranches.mockResolvedValue([branchWith('main')]);
 
   const rx = {
     workingTree: workingTree as unknown as WorkingTreeManager,

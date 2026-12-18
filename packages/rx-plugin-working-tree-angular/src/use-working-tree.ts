@@ -20,6 +20,8 @@ import {
   type CommitOptions,
   type CommitResult,
   type WorkingTreeAsyncStates,
+  type WorkingTreeBranch,
+  type WorkingTreeBranchComparison,
   type WorkingTreeBranchFromCommitCheck,
   type WorkingTreeCommandState,
   type WorkingTreeCreateBranchFromCommitResult,
@@ -42,8 +44,8 @@ import { computed, signal, Signal } from '@angular/core';
  * {@link useWorkingTree} 的返回值。
  *
  * @remarks
- * 十六个状态字段与核心的 `WorkingTreeAsyncStates` 一一对应，只是每一项各自装进 `Signal`：
- * 模板只读了 `statusState` 时，一次 `diff()` 的相位变化不会让它重新求值。十六个方法的签名
+ * 二十个状态字段与核心的 `WorkingTreeAsyncStates` 一一对应，只是每一项各自装进 `Signal`：
+ * 模板只读了 `statusState` 时，一次 `diff()` 的相位变化不会让它重新求值。二十个方法的签名
  * 与插件包 `WorkingTreeManager`（`switchBranch` 那一个是 `VersionManager`）上的同名方法完全
  * 一致 —— 入参与返回值用的都是 `@aiao/rx-plugin-working-tree` 那一份类型，
  * 本包**不重定义**（tri-framework-api.md §1）。
@@ -101,6 +103,14 @@ export interface WorkingTreeResource {
   readonly importCommitsState: Signal<WorkingTreeCommandState<CommitImportResult>>;
   /** 上一次 `exportCommits()` 的相位；那个提交之后没有新提交是 `empty`，**带着**那一页（US-319） */
   readonly exportCommitsState: Signal<WorkingTreeQueryState<CommitExportPage>>;
+  /** 上一次 `createBranch()` 的相位；**没有 empty**（US-106） */
+  readonly createBranchState: Signal<WorkingTreeCommandState<WorkingTreeBranch>>;
+  /** 上一次 `removeBranch()` 的相位；**没有 empty**（US-106） */
+  readonly removeBranchState: Signal<WorkingTreeCommandState<void>>;
+  /** 上一次 `compareBranches()` 的相位；没有差异也是结果，**没有 empty**（US-106） */
+  readonly compareBranchesState: Signal<WorkingTreeCommandState<WorkingTreeBranchComparison>>;
+  /** 分支列表的相位；读过一次之后随建、删、切分支、导入与从提交建分支更新（US-106） */
+  readonly branchesState: Signal<WorkingTreeQueryState<readonly WorkingTreeBranch[]>>;
 
   /** 读取这个库启没启用提交能力。 */
   readonly isEnabled: () => Promise<boolean>;
@@ -143,6 +153,14 @@ export interface WorkingTreeResource {
   ) => Promise<CommitImportResult>;
   /** 列出某个提交之后的提交供上传，父先于子、落库形态（US-319）。 */
   readonly exportCommits: (options?: CommitExportOptions) => Promise<CommitExportPage>;
+  /** 建分支，不切换；签名同 `VersionManager.createBranch()`（US-106）。 */
+  readonly createBranch: (branchId: string, fromChangeId?: number) => Promise<WorkingTreeBranch>;
+  /** 删分支；签名同 `VersionManager.removeBranch()`（US-106）。 */
+  readonly removeBranch: (branchId: string) => Promise<void>;
+  /** 对比两条分支，结果就是 `VersionManager.compareBranches()` 的结果（US-106）。 */
+  readonly compareBranches: (fromBranchId: string, toBranchId: string) => Promise<WorkingTreeBranchComparison>;
+  /** 读本地全部分支；读过一次之后 `branchesState` 随分支命令更新（US-106）。 */
+  readonly listBranches: () => Promise<readonly WorkingTreeBranch[]>;
 }
 
 /**
@@ -183,10 +201,10 @@ export interface WorkingTreeResource {
  * ```
  *
  * @remarks
- * **必须在 Angular 注入上下文中调用** —— 它经 `useAiaoRx()` 取库。十六格状态挂在本次调用
+ * **必须在 Angular 注入上下文中调用** —— 它经 `useAiaoRx()` 取库。二十格状态挂在本次调用
  * 自己的 signal 上，没有跨组件共享的单例缓存。
  *
- * **创建入口本身一次 IO 都不发**：十六格初值全是 `idle`，只有真的调了方法才会去读库。
+ * **创建入口本身一次 IO 都不发**：二十格初值全是 `idle`，只有真的调了方法才会去读库。
  * 挂上就查会让每个只想拿到 `commit()` 的组件在挂载时白发一轮查询。
  *
  * **没有变更流**：状态只在经本入口发出的命令之后更新。别的标签页写进来的改动、
@@ -224,6 +242,10 @@ export const useWorkingTree = (): WorkingTreeResource => {
     createBranchFromCommitState: computed(() => states().createBranchFromCommitState),
     importCommitsState: computed(() => states().importCommitsState),
     exportCommitsState: computed(() => states().exportCommitsState),
+    createBranchState: computed(() => states().createBranchState),
+    removeBranchState: computed(() => states().removeBranchState),
+    compareBranchesState: computed(() => states().compareBranchesState),
+    branchesState: computed(() => states().branchesState),
     ...commands
   };
 };

@@ -322,6 +322,10 @@ describe('三端共用的初始状态', () => {
       | 'createBranchFromCommitState'
       | 'importCommitsState'
       | 'exportCommitsState'
+      | 'createBranchState'
+      | 'removeBranchState'
+      | 'compareBranchesState'
+      | 'branchesState'
     >();
   });
 

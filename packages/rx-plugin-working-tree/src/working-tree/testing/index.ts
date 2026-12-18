@@ -1,3 +1,4 @@
+export { workingTreeBranchesConformanceSuite } from './branches.suite.js';
 export { workingTreeCaptureConformanceSuite } from './capture.suite.js';
 export { workingTreeCommitBatchesConformanceSuite } from './commit-batches.suite.js';
 export { workingTreeCommitConformanceSuite } from './commit.suite.js';
@@ -12,6 +13,7 @@ export {
 export type { WorkingTreeConformanceSuiteContext, WorktreeConformanceSuiteContext } from './suite-context.js';
 export { workingTreeSwitchWindowConformanceSuite } from './switch-window.suite.js';
 export {
+  BRANCH_COMPARISON,
   CREDENTIALS,
   IMPORT_OK,
   IMPORT_RECORD,
@@ -19,6 +21,7 @@ export {
   REJECTED_RESTORES,
   RESTORE_OK,
   RESTORE_TARGET,
+  branchWith,
   createWorkingTreeHookStubs,
   deferred,
   diffWith,

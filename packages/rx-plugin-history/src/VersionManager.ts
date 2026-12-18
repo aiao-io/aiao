@@ -331,6 +331,23 @@ export class VersionManager {
   }
 
   /**
+   * 列出本地全部分支，按创建时间升序（US-106）。
+   *
+   * @returns 分支表的全部行
+   *
+   * @remarks
+   * 每次现读，不缓存：分支表不写变更日志，缓存没有可靠的失效信号。三端绑定的分支列表在经同一个入口建、删、切分支与导入之后重读它。
+   */
+  async listBranches(): Promise<InstanceType<typeof AiaoRxBranch>[]> {
+    const { branchRepository } = await this.getLocalRepositories();
+    return branchRepository.find({
+      where: { combinator: 'and', rules: [] },
+      orderBy: [{ field: 'createdAt', sort: 'asc' }],
+      limit: Number.MAX_SAFE_INTEGER
+    });
+  }
+
+  /**
    * 删除分支
    * @param branchId 分支 id
    */

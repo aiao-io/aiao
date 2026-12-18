@@ -8,10 +8,10 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 153  |
+| ✅ Done        | 154  |
 | 🚧 In Progress | 6    |
 | 👀 In Review   | 6    |
-| 📝 Backlog     | 27   |
+| 📝 Backlog     | 26   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 192  |
 
@@ -143,7 +143,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 
 ### [本地工作树与提交历史](epics/epic-006-working-tree-commits.md)
 
-- ⬜ [US-106 三端绑定包装分支命令：建分支、删分支、对比分支与分支列表](stories/framework/US-106-tri-framework-branch-hooks.md)
+- ✅ [US-106 三端绑定包装分支命令：建分支、删分支、对比分支与分支列表](stories/framework/US-106-tri-framework-branch-hooks.md)
 - ✅ [US-222 删分支之后按活查询列分支的地方不刷新：`log: false` 的实体删行派不出本地事件](stories/adapter/US-222-unlogged-entity-delete-live-query.md)
 - ✅ [US-241 sqlite-wasm 主线程 + IndexedDB 上同一个库的多条连接争写锁时等待或串行，不以 database is locked 失败](stories/adapter/US-241-sqlite-wasm-cross-connection-write-wait.md)
 - 🚧 [US-249 sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理](stories/adapter/US-249-idb-lock-late-grant.md)

@@ -350,6 +350,10 @@
         "kind": "value"
       },
       {
+        "name": "isWorkingTreeBranchListEmpty",
+        "kind": "value"
+      },
+      {
         "name": "isWorkingTreeCaptureMountPoint",
         "kind": "value"
       },
@@ -543,6 +547,14 @@
       },
       {
         "name": "WorkingTreeAsyncStates",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeBranch",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeBranchComparison",
         "kind": "type"
       },
       {
@@ -974,6 +986,14 @@
     ],
     "./testing": [
       {
+        "name": "BRANCH_COMPARISON",
+        "kind": "value"
+      },
+      {
+        "name": "branchWith",
+        "kind": "value"
+      },
+      {
         "name": "ConformanceCache",
         "kind": "both"
       },
@@ -1063,6 +1083,10 @@
       },
       {
         "name": "WORKING_TREE_CONFORMANCE_USER_ID",
+        "kind": "value"
+      },
+      {
+        "name": "workingTreeBranchesConformanceSuite",
         "kind": "value"
       },
       {
