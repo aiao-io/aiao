@@ -12,6 +12,7 @@ import { useModelI18n } from '../../i18n.js';
  */
 import {
   createQueryBuilderService,
+  defaultQueryRule,
   type FieldMetadata,
   type QueryBuilderRuleGroup,
   type QueryBuilderService,
@@ -125,16 +126,7 @@ export function SubqueryBuilder({
   /** 添加第一条规则。 */
   const handleAddFirstRule = (): void => {
     const firstField = fields[0];
-    if (firstField) {
-      serviceRef.current?.addRule(undefined, {
-        field: firstField.name,
-        operator:
-          firstField.isRelation ? 'exists'
-          : firstField.type === 'keyValue' ? 'null'
-          : '=',
-        value: firstField.type === 'boolean' ? false : ''
-      });
-    }
+    if (firstField) serviceRef.current?.addRule(undefined, defaultQueryRule(firstField));
   };
 
   /** 清空所有规则。 */

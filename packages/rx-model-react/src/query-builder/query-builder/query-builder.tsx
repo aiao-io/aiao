@@ -13,6 +13,7 @@ import { useModelI18n } from '../../i18n.js';
  */
 import {
   createQueryBuilderService,
+  defaultQueryRule,
   type FieldMetadata,
   type QueryBuilderRuleGroup,
   type QueryBuilderService,
@@ -197,18 +198,7 @@ export function QueryBuilder<T extends object = Record<string, unknown>>({
   /** 添加第一个规则。 */
   const addFirstRule = (): void => {
     const firstField = fieldsComputed[0];
-    if (firstField) {
-      revealItem(
-        serviceRef.current?.addRule(undefined, {
-          field: firstField.name,
-          operator:
-            firstField.isRelation ? 'exists'
-            : firstField.type === 'keyValue' ? 'null'
-            : '=',
-          value: firstField.type === 'boolean' ? false : ''
-        })
-      );
-    }
+    if (firstField) revealItem(serviceRef.current?.addRule(undefined, defaultQueryRule(firstField)));
   };
 
   /** 清空所有规则。 */

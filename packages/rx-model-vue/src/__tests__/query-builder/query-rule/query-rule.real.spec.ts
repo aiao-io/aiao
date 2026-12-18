@@ -215,7 +215,7 @@ describe('QueryRule（真实组件）', () => {
     it('普通字段切到 =，值置空', () => {
       host.vm.onFieldChange('views');
 
-      expect(host.wrapper.emitted('update')).toEqual([
+      expect(host.wrapper.emitted('update')).toStrictEqual([
         [{ id: 'r1', updates: { field: 'views', operator: '=', value: '', where: undefined } }]
       ]);
     });
@@ -223,7 +223,7 @@ describe('QueryRule（真实组件）', () => {
     it('boolean 字段默认值为 false', () => {
       host.vm.onFieldChange('published');
 
-      expect(host.wrapper.emitted('update')?.[0][0]).toEqual({
+      expect(host.wrapper.emitted('update')?.[0][0]).toStrictEqual({
         id: 'r1',
         updates: { field: 'published', operator: '=', value: false, where: undefined }
       });
@@ -264,7 +264,7 @@ describe('QueryRule（真实组件）', () => {
       const withWhere = render({ rule: rule({ operator: '=', where }) });
       withWhere.vm.onOperatorChange('exists');
 
-      expect(withWhere.wrapper.emitted('update')).toEqual([
+      expect(withWhere.wrapper.emitted('update')).toStrictEqual([
         [{ id: 'r1', updates: { operator: 'exists', value: null } }]
       ]);
 
@@ -273,19 +273,21 @@ describe('QueryRule（真实组件）', () => {
       const back = render({ rule: rule({ operator: 'exists', where }) });
       back.vm.onOperatorChange('=');
 
-      expect(back.wrapper.emitted('update')).toEqual([[{ id: 'r1', updates: { operator: '=', where: undefined } }]]);
+      expect(back.wrapper.emitted('update')).toStrictEqual([
+        [{ id: 'r1', updates: { operator: '=', where: undefined } }]
+      ]);
       expect(back.vm.showSubquery).toBe(false);
     });
 
     it('切到 null / notNull 清空 value 与 where', () => {
       host.vm.onOperatorChange('null');
-      expect(host.wrapper.emitted('update')).toEqual([
+      expect(host.wrapper.emitted('update')).toStrictEqual([
         [{ id: 'r1', updates: { operator: 'null', value: null, where: undefined } }]
       ]);
 
       const again = render();
       again.vm.onOperatorChange('notNull');
-      expect(again.wrapper.emitted('update')).toEqual([
+      expect(again.wrapper.emitted('update')).toStrictEqual([
         [{ id: 'r1', updates: { operator: 'notNull', value: null, where: undefined } }]
       ]);
     });

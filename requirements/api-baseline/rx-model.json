@@ -290,6 +290,14 @@
         "kind": "value"
       },
       {
+        "name": "defaultQueryRule",
+        "kind": "value"
+      },
+      {
+        "name": "defaultQuerySubcondition",
+        "kind": "value"
+      },
+      {
         "name": "DELETE_COLOR",
         "kind": "value"
       },
@@ -1046,8 +1054,28 @@
         "kind": "type"
       },
       {
+        "name": "QueryDropPosition",
+        "kind": "type"
+      },
+      {
+        "name": "QueryDropTarget",
+        "kind": "type"
+      },
+      {
         "name": "QueryExample",
         "kind": "type"
+      },
+      {
+        "name": "QueryRuleDraft",
+        "kind": "type"
+      },
+      {
+        "name": "queryRuleFieldChange",
+        "kind": "value"
+      },
+      {
+        "name": "queryRuleOperatorChange",
+        "kind": "value"
       },
       {
         "name": "QueryTableController",
@@ -1111,6 +1139,10 @@
       },
       {
         "name": "renewEntityWriteExpectations",
+        "kind": "value"
+      },
+      {
+        "name": "resolveQueryDrop",
         "kind": "value"
       },
       {
@@ -1397,6 +1429,14 @@
       },
       {
         "name": "defaultListOrderBy",
+        "kind": "value"
+      },
+      {
+        "name": "defaultQueryRule",
+        "kind": "value"
+      },
+      {
+        "name": "defaultQuerySubcondition",
         "kind": "value"
       },
       {
@@ -1716,6 +1756,26 @@
         "kind": "type"
       },
       {
+        "name": "QueryDropPosition",
+        "kind": "type"
+      },
+      {
+        "name": "QueryDropTarget",
+        "kind": "type"
+      },
+      {
+        "name": "QueryRuleDraft",
+        "kind": "type"
+      },
+      {
+        "name": "queryRuleFieldChange",
+        "kind": "value"
+      },
+      {
+        "name": "queryRuleOperatorChange",
+        "kind": "value"
+      },
+      {
         "name": "QueryTableController",
         "kind": "both"
       },
@@ -1746,6 +1806,10 @@
       {
         "name": "RelationFieldActionContext",
         "kind": "type"
+      },
+      {
+        "name": "resolveQueryDrop",
+        "kind": "value"
       },
       {
         "name": "revalidateFormField",
@@ -1798,6 +1862,14 @@
       {
         "name": "validateForm",
         "kind": "value"
+      },
+      {
+        "name": "ValidationError",
+        "kind": "type"
+      },
+      {
+        "name": "ValidationResult",
+        "kind": "type"
       },
       {
         "name": "writeDateFieldParts",

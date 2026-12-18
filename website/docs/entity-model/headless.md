@@ -164,6 +164,33 @@ const kind = getInputType(field.type, rule.operator, field.enum); // 'string' | 
 
 规则的 `value` 按控件传入的值原样记录，数值字段请把输入框文本转成 number 再写入。能力约束同样来自这里的 `deriveEntityCapabilities(metadata, { readOnly, grants })`（`grants` 取 `rx.grants.snapshot`，快照变化时重新传），传给列表的 `capabilities`；声明了规则形式的实体按行能不能改、能不能删用 `deriveRowCapabilities()`，见[界面按行派生](../model-definition/permissions.md#界面按行派生)。
 
+### 查询构建器的联动、拖放与错误定位
+
+新增规则从哪个操作符起步、换字段与换操作符时怎么重置值和子查询、拖放落点换算成哪个分组的第几位，三端默认查询构建器调用的都是 `/headless` 里的同一组函数。自定义展示用它们，就能得到与默认构建器相同的结果：
+
+```ts
+import {
+  defaultQueryRule,
+  defaultQuerySubcondition,
+  queryRuleFieldChange,
+  queryRuleOperatorChange,
+  resolveQueryDrop
+} from '@aiao/rx-model/headless';
+
+controller.addRule(groupId, defaultQueryRule(fields[0])); // 关系字段 exists、键值字段 null、其余 =
+controller.updateRule(rule.id, queryRuleFieldChange(fields, name)); // 换字段：重置操作符与值，清掉子查询
+controller.updateRule(rule.id, queryRuleOperatorChange(operator)); // exists / null 类清空值，非 exists 类清掉子查询
+const where = defaultQuerySubcondition(field.relationFields ?? []); // 关系规则「添加子条件」的起点
+
+// 拖放：position 为 'before' | 'after' | 'into'；目标不存在、放进规则或拖到自身时返回 undefined
+const to = resolveQueryDrop(controller.snapshot.state.rootGroup, draggedId, targetId, position);
+if (to) controller.moveItem(draggedId, to.groupId, to.index);
+```
+
+换字段与换操作符的结果里，`where: undefined` 是显式的键：`updateRule` 按展开合并，自己拼更新时漏掉这个键等于保留旧子查询。
+
+`snapshot.validation.errors` 里每条错误带 `ruleId`。同一字段有多条规则时，据此把错误显示在出错的那一行；子查询里的错误归到外层的关系规则，`field` 带外层字段前缀（如 `author.name`）。
+
 ### 新建表单的基线
 
 默认组件创建实体时先用 `entityManager.instantiate(Entity)` 建草稿，保留实体构造函数里的默认值。控制器缺省的基线 `createDefaultFormData` 把未填字段置 `null`，整份 `data` 拿去建实体会覆盖这些默认值；遇到带默认值且 NOT NULL 的列（示例里 `Article.viewCount`）写入直接失败。新建时用实例化的草稿作基线：

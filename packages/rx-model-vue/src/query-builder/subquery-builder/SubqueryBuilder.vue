@@ -10,6 +10,7 @@ import { useModelI18n } from '../../i18n';
  */
 import {
   createQueryBuilderService,
+  defaultQueryRule,
   type FieldMetadata,
   type QueryBuilderRuleGroup,
   type UIRule,
@@ -122,19 +123,10 @@ const hasRules = computed(() => {
   return !!group && group.rules.length > 0;
 });
 
-/** 添加第一条规则 */
+/** 添加第一条规则（起始操作符与值见 `defaultQueryRule`） */
 const handleAddFirstRule = (): void => {
   const firstField = props.fields[0];
-  if (firstField) {
-    service.addRule(undefined, {
-      field: firstField.name,
-      operator:
-        firstField.isRelation ? 'exists'
-        : firstField.type === 'keyValue' ? 'null'
-        : '=',
-      value: firstField.type === 'boolean' ? false : ''
-    });
-  }
+  if (firstField) service.addRule(undefined, defaultQueryRule(firstField));
 };
 
 /** 清空所有规则 */

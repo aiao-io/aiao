@@ -1,5 +1,6 @@
 import {
   createQueryBuilderService,
+  defaultQueryRule,
   type FieldMetadata,
   type QueryBuilderService,
   type RuleGroup,
@@ -309,18 +310,7 @@ export class QueryBuilderComponent<T extends object> implements OnDestroy {
   /** 添加第一个规则 */
   addFirstRule(): void {
     const firstField = this.fieldsComputed()[0];
-    if (firstField) {
-      this.revealItem(
-        this.service.addRule(undefined, {
-          field: firstField.name,
-          operator:
-            firstField.isRelation ? 'exists'
-            : firstField.type === 'keyValue' ? 'null'
-            : '=',
-          value: firstField.type === 'boolean' ? false : ''
-        })
-      );
-    }
+    if (firstField) this.revealItem(this.service.addRule(undefined, defaultQueryRule(firstField)));
   }
 
   /** 清空所有规则 */

@@ -37,6 +37,7 @@ export * from './number-input.utils.js';
 export * from './query-builder/models/config.interface.js';
 export type { OperatorDefinition } from './query-builder/models/operator.interface.js';
 export * from './query-builder/models/query-builder-state.js';
+export type { ValidationError, ValidationResult } from './query-builder/models/validation.interface.js';
 export * from './query-builder/services/headless.js';
 export {
   OperatorRegistry,
@@ -44,6 +45,7 @@ export {
   type OperatorRegistryOptions
 } from './query-builder/services/operator-registry.service.js';
 export type { SchemaParserOptions } from './query-builder/services/schema-parser.service.js';
+export * from './query-builder/utils/rule-linkage.js';
 export { createSchemaFromEntity } from './query-builder/utils/schema-factory.js';
 export { getDefaultValueForType, getInputType } from './query-builder/utils/value-input.js';
 export * from './structural-equal.js';

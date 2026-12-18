@@ -15,6 +15,7 @@ import { useModelI18n } from '../../i18n';
  */
 import {
   createQueryBuilderService,
+  defaultQueryRule,
   type FieldMetadata,
   type RuleGroup,
   type SchemaInfo,
@@ -165,21 +166,10 @@ const revealItem = (id: string | undefined): void => {
   }, 0);
 };
 
-/** 添加第一个规则（用首个字段建规则） */
+/** 添加第一个规则（用首个字段建规则，起始操作符与值见 `defaultQueryRule`） */
 const addFirstRule = (): void => {
   const firstField = fieldsComputed.value[0];
-  if (firstField) {
-    revealItem(
-      service.addRule(undefined, {
-        field: firstField.name,
-        operator:
-          firstField.isRelation ? 'exists'
-          : firstField.type === 'keyValue' ? 'null'
-          : '=',
-        value: firstField.type === 'boolean' ? false : ''
-      })
-    );
-  }
+  if (firstField) revealItem(service.addRule(undefined, defaultQueryRule(firstField)));
 };
 
 /** 清空所有规则 */

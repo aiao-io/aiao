@@ -10,7 +10,14 @@ import { useModelI18n } from '../../i18n.js';
  *
  * @module query-builder/query-group
  */
-import { cn, type FieldMetadata, type UIRule, type ValidationError } from '@aiao/rx-model';
+import {
+  cn,
+  defaultQueryRule,
+  resolveQueryDrop,
+  type FieldMetadata,
+  type UIRule,
+  type ValidationError
+} from '@aiao/rx-model';
 import { useState, useSyncExternalStore, type JSX } from 'react';
 import { QueryRule } from '../query-rule/query-rule';
 import './query-group.css';
@@ -205,22 +212,10 @@ export function QueryGroup({
     !handlerState.isValidTarget &&
     !!handlerState.draggedItemId;
 
-  /** 添加规则：用首个字段构造规则；boolean 默认 false、关系字段用 exists、keyValue 用 null。 */
+  /** 添加规则：从首个字段起步（起始操作符与值见 `defaultQueryRule`）。 */
   const handleAddRule = (): void => {
     const firstField = fields[0];
-    if (firstField) {
-      onAddRule?.({
-        parentId: group.id,
-        rule: {
-          field: firstField.name,
-          operator:
-            firstField.isRelation ? 'exists'
-            : firstField.type === 'keyValue' ? 'null'
-            : '=',
-          value: firstField.type === 'boolean' ? false : ''
-        }
-      });
-    }
+    if (firstField) onAddRule?.({ parentId: group.id, rule: defaultQueryRule(firstField) });
   };
 
   /** 添加子组：按钮的 disabled 挡不住键盘/程序化调用，这里再守一次。 */
@@ -265,12 +260,7 @@ export function QueryGroup({
     }
   };
 
-  const onItemDrop = (
-    event: React.DragEvent,
-    targetItem: UIRule | UIRuleGroup,
-    targetIndex: number,
-    isGroup: boolean
-  ): void => {
+  const onItemDrop = (event: React.DragEvent, targetItem: UIRule | UIRuleGroup): void => {
     event.preventDefault();
     event.stopPropagation();
     if (!dragDropHandler) return;
@@ -279,32 +269,18 @@ export function QueryGroup({
       dragDropHandler.end();
       return;
     }
-    const dropMode = state.dropMode;
-    let finalTargetGroupId: string;
-    let finalTargetIndex: number;
-    if (dropMode === 'into' && isGroup) {
-      const subGroup = targetItem as UIRuleGroup;
-      finalTargetGroupId = subGroup.id;
-      const draggedInTarget = subGroup.rules.some(r => r.id === state.draggedItemId);
-      finalTargetIndex = draggedInTarget ? subGroup.rules.length - 1 : subGroup.rules.length;
-    } else {
-      finalTargetGroupId = group.id;
-      const rules = group.rules;
-      const draggedIndex = rules.findIndex(r => r.id === state.draggedItemId);
-      const isInSameGroup = draggedIndex !== -1;
-      let adjustedIndex = targetIndex;
-      if (isInSameGroup && draggedIndex < targetIndex) {
-        adjustedIndex--;
-      }
-      finalTargetIndex = dropMode === 'before' ? adjustedIndex : adjustedIndex + 1;
+    const target = resolveQueryDrop(group, state.draggedItemId, targetItem.id, state.dropMode);
+    if (!target) {
+      dragDropHandler.end();
+      return;
     }
-    dragDropHandler.drop(state.draggedItemId, finalTargetGroupId, finalTargetIndex);
+    dragDropHandler.drop(state.draggedItemId, target.groupId, target.index);
   };
 
   /** 类型守卫：是否为规则组。 */
   const isRuleGroup = (item: UIRuleGroup | UIRule): item is UIRuleGroup => 'combinator' in item && 'rules' in item;
 
-  const renderItem = (item: UIRule | UIRuleGroup, index: number): JSX.Element => {
+  const renderItem = (item: UIRule | UIRuleGroup): JSX.Element => {
     const itemIsGroup = isRuleGroup(item);
     const classes = ['rx-drag-item'];
     if (isDragging(item.id)) classes.push('dragging');
@@ -342,7 +318,7 @@ export function QueryGroup({
           onDragEnd={() => dragDropHandler?.end()}
           onDragLeave={onItemDragLeave}
           onDragOver={event => onItemDragOver(event, item, true)}
-          onDrop={event => onItemDrop(event, item, index, true)}
+          onDrop={event => onItemDrop(event, item)}
         >
           {mode === 'before' && placeholder}
           <div className='flex items-start gap-1' data-rx-drag-content>
@@ -377,7 +353,7 @@ export function QueryGroup({
         onDragEnd={() => dragDropHandler?.end()}
         onDragLeave={onItemDragLeave}
         onDragOver={event => onItemDragOver(event, item, false)}
-        onDrop={event => onItemDrop(event, item, index, false)}
+        onDrop={event => onItemDrop(event, item)}
       >
         {mode === 'before' && placeholder}
         <div className='flex items-center gap-1' data-rx-drag-content>
@@ -492,7 +468,7 @@ export function QueryGroup({
 
       {!collapsed && (
         <>
-          <div className='space-y-1'>{group.rules.map((item, index) => renderItem(item, index))}</div>
+          <div className='space-y-1'>{group.rules.map(item => renderItem(item))}</div>
           {group.rules.length === 0 && (
             <div className='text-base-content/50 py-2 text-center text-sm select-none'>{t('text.9b25f95c75')}</div>
           )}

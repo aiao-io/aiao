@@ -101,7 +101,7 @@ type QueryGroupVM = InstanceType<typeof QueryGroup> & {
   onItemDragStart(event: DragEvent, item: UIRuleGroup | Record<string, unknown>): void;
   onItemDragOver(event: DragEvent, item: UIRuleGroup | Record<string, unknown>, isGroup: boolean): void;
   onItemDragLeave(event: DragEvent): void;
-  onItemDrop(event: DragEvent, item: UIRuleGroup | Record<string, unknown>, index: number, isGroup: boolean): void;
+  onItemDrop(event: DragEvent, item: UIRuleGroup | Record<string, unknown>): void;
   onItemDragEnd(): void;
 };
 
@@ -276,7 +276,7 @@ describe('QueryGroup（真实组件）', () => {
 
     handler.start('r1');
     handler.over('r3', 'after', true, 0);
-    withHandler.vm.onItemDrop(new DragEvent('drop'), rule('r3') as never, 2, false);
+    withHandler.vm.onItemDrop(new DragEvent('drop'), rule('r3') as never);
 
     // 目标 index 2 → 同组内 r1 在其前面，调整为 1，再因 after 加 1 → 2
     expect(moved).toEqual([['r1', 'root', 2]]);
@@ -290,7 +290,7 @@ describe('QueryGroup（真实组件）', () => {
 
     handler.start('r1');
     handler.over('sub', 'into', true, 0);
-    withHandler.vm.onItemDrop(new DragEvent('drop'), subGroup, 1, true);
+    withHandler.vm.onItemDrop(new DragEvent('drop'), subGroup);
 
     expect(moved).toEqual([['r1', 'sub', 1]]);
   });
@@ -302,7 +302,7 @@ describe('QueryGroup（真实组件）', () => {
 
     handler.start('r1');
     handler.over('r1', 'before', false, 0); // isValidTarget = false
-    withHandler.vm.onItemDrop(new DragEvent('drop'), rule('r1') as never, 0, false);
+    withHandler.vm.onItemDrop(new DragEvent('drop'), rule('r1') as never);
 
     expect(moveItemFn).not.toHaveBeenCalled();
     expect(handler.state.value.draggedItemId).toBeNull();
@@ -639,13 +639,13 @@ describe('QueryGroup（模板与拖拽事件链补充）', () => {
 
       handler.start('r1');
       handler.over('r3', 'before', true, 0);
-      h.vm.onItemDrop(new DragEvent('drop'), rule('r3') as never, 2, false);
+      h.vm.onItemDrop(new DragEvent('drop'), rule('r3') as never);
       // before + 同组被拖项在前 → 目标 2 - 1 = 1
       expect(moved).toEqual([['r1', 'root', 1]]);
 
       handler.start('r3');
       handler.over('r1', 'after', true, 0);
-      h.vm.onItemDrop(new DragEvent('drop'), rule('r1') as never, 0, false);
+      h.vm.onItemDrop(new DragEvent('drop'), rule('r1') as never);
       // after + 被拖项在目标之后 → 不加不减，目标 0 + 1 = 1
       expect(moved.at(-1)).toEqual(['r3', 'root', 1]);
     });
@@ -658,7 +658,7 @@ describe('QueryGroup（模板与拖拽事件链补充）', () => {
 
       handler.start('r1');
       handler.over('sub', 'into', true, 0);
-      h.vm.onItemDrop(new DragEvent('drop'), sub, 1, true);
+      h.vm.onItemDrop(new DragEvent('drop'), sub);
 
       // r1 已在 sub 中 → rules.length - 1 = 1
       expect(moved).toEqual([['r1', 'sub', 1]]);
@@ -669,12 +669,12 @@ describe('QueryGroup（模板与拖拽事件链补充）', () => {
       const handler = new QueryDragDropHandler(moveItemFn);
       const h = render({ rules: [rule('r1')] as never }, { handler });
 
-      h.vm.onItemDrop(new DragEvent('drop'), rule('r1') as never, 0, false);
+      h.vm.onItemDrop(new DragEvent('drop'), rule('r1') as never);
       expect(moveItemFn).not.toHaveBeenCalled();
       expect(handler.state.value.draggedItemId).toBeNull();
 
       const noHandler = render({ rules: [rule('r1')] as never });
-      expect(() => noHandler.vm.onItemDrop(new DragEvent('drop'), rule('r1') as never, 0, false)).not.toThrow();
+      expect(() => noHandler.vm.onItemDrop(new DragEvent('drop'), rule('r1') as never)).not.toThrow();
     });
   });
 });

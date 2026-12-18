@@ -1,5 +1,6 @@
 import {
   createQueryBuilderService,
+  defaultQueryRule,
   type FieldMetadata,
   type QueryBuilderRuleGroup,
   type QueryBuilderService,
@@ -193,16 +194,7 @@ export class SubqueryBuilderComponent implements OnDestroy {
   /** 添加第一条规则 */
   handleAddFirstRule(): void {
     const firstField = this.fields()[0];
-    if (firstField) {
-      this.service.addRule(undefined, {
-        field: firstField.name,
-        operator:
-          firstField.isRelation ? 'exists'
-          : firstField.type === 'keyValue' ? 'null'
-          : '=',
-        value: firstField.type === 'boolean' ? false : ''
-      });
-    }
+    if (firstField) this.service.addRule(undefined, defaultQueryRule(firstField));
   }
 
   /** 清空所有规则 */

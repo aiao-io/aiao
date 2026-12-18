@@ -306,6 +306,14 @@
         "kind": "value"
       },
       {
+        "name": "defaultQueryRule",
+        "kind": "value"
+      },
+      {
+        "name": "defaultQuerySubcondition",
+        "kind": "value"
+      },
+      {
         "name": "DELETE_COLOR",
         "kind": "value"
       },
@@ -1206,6 +1214,14 @@
         "kind": "type"
       },
       {
+        "name": "QueryDropPosition",
+        "kind": "type"
+      },
+      {
+        "name": "QueryDropTarget",
+        "kind": "type"
+      },
+      {
         "name": "QueryExample",
         "kind": "type"
       },
@@ -1216,6 +1232,18 @@
       {
         "name": "QueryRuleComponent",
         "kind": "both"
+      },
+      {
+        "name": "QueryRuleDraft",
+        "kind": "type"
+      },
+      {
+        "name": "queryRuleFieldChange",
+        "kind": "value"
+      },
+      {
+        "name": "queryRuleOperatorChange",
+        "kind": "value"
       },
       {
         "name": "QueryTableComponent",
@@ -1283,6 +1311,10 @@
       },
       {
         "name": "renewEntityWriteExpectations",
+        "kind": "value"
+      },
+      {
+        "name": "resolveQueryDrop",
         "kind": "value"
       },
       {
