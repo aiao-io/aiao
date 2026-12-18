@@ -354,7 +354,7 @@ export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
     writePrimitive: 'executor.mergeChanges',
     intent: TrustedWriteIntent.remote_commit_import,
     entrance: 'projection_rewrite',
-    verifiedAtLine: 618
+    verifiedAtLine: 693
   }
 ];
 

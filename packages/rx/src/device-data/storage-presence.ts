@@ -66,7 +66,9 @@ export const rethrowUnlessAborted = (error: unknown): void => {
 
 /** 环境里有没有登记「开着」所需的两样 API */
 export const hasStoragePresenceApis = (): boolean =>
-  typeof navigator !== 'undefined' && navigator.locks !== undefined && typeof BroadcastChannel === 'function';
+  typeof navigator !== 'undefined' &&
+  typeof navigator.locks?.request === 'function' &&
+  typeof BroadcastChannel === 'function';
 
 /**
  * 连接期间登记「开着」，并应答释放请求。
