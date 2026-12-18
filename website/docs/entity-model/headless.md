@@ -198,7 +198,11 @@ stop();
 
 ## 接入真实应用
 
-三个演示应用各有一个只经 headless 入口驱动的示例页 `/headless`（`apps/dev-rx-{angular,react,vue}/` 的 `pages/headless/`）：表单、筛选、列表、详情与弹窗的 DOM、控件和样式都是页面自己的，不渲染默认组件。`apps/dev-rx-*-e2e/src/headless-entity.spec.ts` 是三端同一份用例，在生产构建上跑。下面是接入时需要留意的点。
+三个演示应用各有一个只经 headless 入口驱动的示例页 `/headless`（`apps/dev-rx-{angular,react,vue}/` 的 `pages/headless/`）：表单、筛选、列表、详情与弹窗的 DOM、控件和样式都是页面自己的，不渲染默认组件。`apps/dev-rx-*-e2e/src/headless-entity.spec.ts` 是三端同一份用例，在生产构建上跑。
+
+演示应用本身带 Tailwind / daisyUI 管线。完全不用这套管线的最小示例在仓库的 `scripts/examples/headless-ui/`：React、Vue、Angular 各一个入口，共用一份普通 CSS 和一个内存数据源，只从公开入口导入（`@aiao/rx`、`@aiao/rx-model/headless` 与各框架的 `/headless`），完成新建、筛选、列表与详情编辑。Vue 示例用渲染函数，不需要 SFC 编译；Angular 示例按 JIT 运行，组件输入输出用装饰器声明。发布消费门禁会把三个示例装进工作区外的消费者里构建，并在 Chromium 里跑完整场景（见下文「依赖和交互责任」）。
+
+下面是接入时需要留意的点。
 
 ### 查询构建器的字段、操作符与输入类型
 
@@ -288,10 +292,13 @@ useEffect(() => {
 
 ## 依赖和交互责任
 
-四个公开包的 `/headless` 是独立构建入口，VTable 为可选 peer。默认 `EntityTable` / `QueryTable` 渲染或 VTable 列工具仍需安装表格 peer。`pnpm verify:headless-consumer` 检查构建产物入口及拒绝 VTable 的运行时导入，四个模型包或该脚本有改动时 CI 的 extras job 同样执行；它复用工作区第三方依赖。仓外安装由发布消费门禁的 `model-headless` 组合验证（`pnpm nx run @aiao/source:release-consumers -- --combo=model-headless`）：真实 tgz 在工作区外分别用 npm 与 pnpm 安装、不装 VTable，四个 headless 入口类型检查、打包并在 Node 里运行。三框架完整 UI 示例仍待完成。
+四个公开包的 `/headless` 是独立构建入口，VTable 为可选 peer。默认 `EntityTable` / `QueryTable` 渲染或 VTable 列工具仍需安装表格 peer。`pnpm verify:headless-consumer` 检查构建产物入口及拒绝 VTable 的运行时导入，四个模型包或该脚本有改动时 CI 的 extras job 同样执行；它复用工作区第三方依赖。仓外安装由发布消费门禁的 `model-headless` 组合验证（`pnpm nx run @aiao/source:release-consumers -- --combo=model-headless`）：真实 tgz 在工作区外分别用 npm 与 pnpm 安装、不装 VTable，四个 headless 入口类型检查、打包并在 Node 里运行；`scripts/examples/headless-ui/` 的三个示例在消费端类型检查、打包成浏览器产物，并在 Chromium 里走完新建、筛选与详情编辑，同时核对页面只有示例自己的样式表、axe 零违规。
 
 库只提供可读的状态：字段快照的 `error`、`readonly`、`hidden` 与 `config.required`，`submit()` 返回的错误列表，弹窗的开关与结果；不渲染元素，也不设任何 ARIA 属性。消费方据此接线：控件配原生标签（`<label for>`）或 `aria-label`；出错时给控件加 `aria-invalid`，用 `aria-describedby` 指向错误文本；必填加 `aria-required`，只读字段禁用控件；提交失败时把焦点移到第一个出错的控件；提交 / 取消的键盘行为；自定义弹窗的初始焦点、焦点约束与关闭后的焦点恢复（`<dialog>.showModal()` 负责前两项）。三端 `/headless` 示例页按这套接线，`headless-entity.a11y.spec.ts` 用 axe 与焦点断言核对。默认组件的样式接线见[样式接入](styling.md)。
 
 ## 渐进迁移
 
-先选择一个表单使用自定义控件，将事件处理连接到共享控制器；确认标签、错误关联、键盘和焦点行为后再扩展到查询、列表和详情。同页可并存默认组件与 headless 消费方。默认展示复用和独立消费闭环仍按 US-403 验收，不应据现有 API 提前宣称全部完成。
+1. 先选一个表单换成自定义控件，事件处理接到共享控制器（对照 `scripts/examples/headless-ui/` 里同框架的示例）。
+2. 确认标签、错误关联、键盘和焦点行为（见上文的接线清单），再扩展到查询、列表和详情。
+3. 同页可以并存默认组件与 headless 消费方：默认查询构建器与自定义展示用的是同一个控制器，查询输出相同；默认表单同样复用表单控制器。默认列表与详情尚未全部迁移到控制器，它们的状态暂时还在组件里，替换时以本页的控制器契约为准。
+4. 不再需要默认组件时可以去掉 Tailwind / daisyUI 管线；只用 `/headless` 入口时 VTable 也不必安装。

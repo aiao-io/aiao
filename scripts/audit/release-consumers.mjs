@@ -10,7 +10,9 @@
  *    不残留 `workspace:` 协议；核心只在 peerDependencies；入口与 `.d.ts` 齐全。
  * 2. **代表组合可装配**：本地 QueryCache 链（adapter + 三个插件）、三框架绑定、
  *    optional peer 缺口（未发布的可选 peer 缺失不炸安装）分别经 npm 与 pnpm 安装并类型检查 / 最小构建；
- *    实体模型的 headless 入口在不装 VTable 时也能安装、构建与运行（US-403 AC#13）。
+ *    实体模型的 headless 入口在不装 VTable 时也能安装、构建与运行（US-403 AC#13），
+ *    三框架的 headless 最小示例（`scripts/examples/headless-ui/`）无样式管线地在浏览器里跑通（US-403 AC#18，
+ *    见 `headless-ui-examples.mjs`）。
  * 3. **核心单实例**：同一消费者里从不同包的上下文解析 `@aiao/rx` 得到同一物理路径，
  *    `node_modules` 里只有一份核心目录。
  * 4. **核心版本冲突明确失败**：核心与 utils 的 tgz 抬一个 patch 后与旧版插件同装，
@@ -35,6 +37,7 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { auditHeadlessUiExamples } from './headless-ui-examples.mjs';
 import { linkReleasePeers } from './link-release-peers.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -254,6 +257,11 @@ const COMBOS = [
       '@angular/cdk': '22.3.3',
       '@lucide/angular': '1.91.0',
       ngxtension: '^7.0.1'
+    },
+    // 三框架最小示例的消费端类型检查要 React 的类型声明（Vue / Angular 自带）
+    devDependencies: {
+      '@types/react': workspacePackageJson.devDependencies['@types/react'],
+      '@types/react-dom': workspacePackageJson.devDependencies['@types/react-dom']
     }
   },
   {
@@ -727,6 +735,7 @@ const auditConsumer = async (combo, manager, packed, bumped) => {
         }
         // 构建产物在 Node 里能跑：入口求值不要求 VTable，也不初始化 DOM。
         for (const file of files) await run(process.execPath, [`dist/${file}.mjs`], root);
+        await auditHeadlessUiExamples({ root, label: `${combo.id}/${manager}`, tscPath, esbuildPath, run });
         process.stdout.write(
           `Published consumer passed: ${combo.id}/${manager} 未装 VTable，四个 headless 入口安装、tsc、最小构建与运行通过\n`
         );

@@ -41,14 +41,14 @@ tags: [ui, headless, rx-model, cross-framework, customization]
 
 | 阶段 | 交付内容                                                                                | 独立验收价值                                                     | 前置         | 状态 |
 | ---- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------ | ---- |
-| A    | 共享契约、稳定公开入口、EntityForm headless 与三框架绑定                                | 用自己的控件完成实体表单，复用解析、校验、提交与取消             | 无           | ⚠️   |
+| A    | 共享契约、稳定公开入口、EntityForm headless 与三框架绑定                                | 用自己的控件完成实体表单，复用解析、校验、提交与取消             | 无           | ✅   |
 | B    | QueryBuilder 已有 service 的独立消费与三框架绑定、默认展示复用                          | 自定义分组、规则行和控件，生成与默认组件等价的查询               | A 的共享契约 | ✅   |
 | C    | EntityList / EntityDetail / EntityDialog / QueryTable 的状态与动作边界，VTable 可选装配 | 自定义列表工具栏、详情布局、弹窗外壳和数据展示，继续复用数据操作 | A、B         | ⚠️   |
-| D    | 独立消费示例、依赖边界验证与文档                                                        | 三框架消费方按文档接入自己的样式，并能继续使用默认组件           | A、B、C      | ⚠️   |
+| D    | 独立消费示例、依赖边界验证与文档                                                        | 三框架消费方按文档接入自己的样式，并能继续使用默认组件           | A、B、C      | ✅   |
 
-当前已具备公开控制器和三框架绑定，默认 QueryBuilder 已消费同一控制器；阶段仍有未完成验收：EntityList / QueryTable、EntityDetail / EntityDialog 尚未全部消费同一控制器，三框架无样式管线的完整 UI 消费示例仍待验证。现有运行时入口探针不替代这些验收。
+当前已具备公开控制器和三框架绑定，默认表单与默认 QueryBuilder 已消费同一控制器，三框架无样式管线的最小示例已在仓外安装的消费者里跑通（AC#18）。阶段 C 仍有未完成验收：默认 EntityList / QueryTable、EntityDetail / EntityDialog 尚未消费列表与详情控制器，见 AC#14。
 
-三个演示应用（`apps/dev-rx-{angular,react,vue}` 的 `/headless` 页）已用自有控件与普通 CSS 走通表单、筛选、列表和详情弹窗，三端共用 `headless-entity.spec.ts` 在开发服务器与生产构建上各跑通，并核对到该页面的静态依赖闭包不含 VTable。这些页面仍运行在带 Tailwind / daisyUI 管线的应用里，不替代 AC#18 要求的无管线独立示例，也不替代仓外安装验证。该验证补齐了查询构建器所需的字段、操作符、能力与文案入口，并把基线、国际化和各框架接入要点写入[接入文档](../../../website/docs/entity-model/headless.md)。
+三个演示应用（`apps/dev-rx-{angular,react,vue}` 的 `/headless` 页）已用自有控件与普通 CSS 走通表单、筛选、列表和详情弹窗，三端共用 `headless-entity.spec.ts` 在开发服务器与生产构建上各跑通，并核对到该页面的静态依赖闭包不含 VTable。这些页面运行在带 Tailwind / daisyUI 管线的应用里；无管线的独立示例与仓外安装分别见 AC#18 与 AC#13。该验证补齐了查询构建器所需的字段、操作符、能力与文案入口，并把基线、国际化和各框架接入要点写入[接入文档](../../../website/docs/entity-model/headless.md)。
 
 每阶段都包含 Angular / React / Vue 等价能力及默认组件回归；单框架实现不能关闭该阶段。整个故事仅在 A～D 全部验收通过后进入 Done。
 
@@ -79,7 +79,7 @@ tags: [ui, headless, rx-model, cross-framework, customization]
 
 | #   | 前置条件                                                          | 操作                                                      | 预期结果                                                                                                     | 状态 |
 | --- | ----------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---- |
-| 1   | 使用任一框架绑定，消费方没有 Tailwind / daisyUI 管线              | 通过公开入口创建 headless 表单，并用自己的 DOM 和控件绑定 | 字段、状态和动作可用；入口不自动渲染默认表单，不注入 CSS，也不要求固定布局或视觉类名                         | ⚠️   |
+| 1   | 使用任一框架绑定，消费方没有 Tailwind / daisyUI 管线              | 通过公开入口创建 headless 表单，并用自己的 DOM 和控件绑定 | 字段、状态和动作可用；入口不自动渲染默认表单，不注入 CSS，也不要求固定布局或视觉类名                         | ✅   |
 | 2   | 字段包含已有支持类型、格式及关系候选，模式为 create / edit / view | 读取字段配置、值、只读状态和展示值                        | 消费方取得完整渲染所需数据；字段可见性、格式与模式语义与默认表单一致，view / readonly 不能经编辑动作产生修改 | ✅   |
 | 3   | 使用自定义控件绑定字段                                            | 输入合法值、非法值和空值                                  | 沿用严格解析与校验规则；合法值输出既有字段变更语义，解析失败可读取错误且不覆盖最近合法值                     | ✅   |
 | 4   | 表单包含必填或其他已有约束                                        | 提交合法数据与不合法数据                                  | 仅合法数据产生提交结果；不合法数据暴露按字段定位的错误，消费方可自行展示                                     | ✅   |
@@ -111,15 +111,16 @@ tags: [ui, headless, rx-model, cross-framework, customization]
 | 15  | Angular / React / Vue 使用同一实体和行为场景                             | 对拍表单、查询构建器、列表和详情状态、动作及事件序列                             | 三框架能力和语义对称；框架惯用命名差异有映射说明，共享领域状态转换不复制三份实现                     | ✅   |
 | 16  | headless 实例存在响应式订阅、待完成查询或事件绑定                        | 卸载/销毁实例、切换数据源、重复挂载                                              | 订阅和事件按生命周期清理；旧任务结果不更新新实例，无重复监听与写入                                   | ✅   |
 | 17  | 不存在 document / window 的 Node 环境                                    | 导入框架无关 headless 核心并执行字段解析、校验和查询状态转换                     | 导入与这些纯逻辑操作成功，不隐式初始化 DOM、表格或默认展示                                           | ✅   |
-| 18  | 三框架各有一个只通过公开包入口消费的最小示例，无 Tailwind / daisyUI 管线 | 用自定义控件和普通 CSS 完成表单录入、查询筛选、列表与详情编辑                    | 完整闭环可运行；与默认组件样例的业务结果一致，消费方可独立改变结构、控件与外观                       | ⚠️   |
+| 18  | 三框架各有一个只通过公开包入口消费的最小示例，无 Tailwind / daisyUI 管线 | 用自定义控件和普通 CSS 完成表单录入、查询筛选、列表与详情编辑                    | 完整闭环可运行；与默认组件样例的业务结果一致，消费方可独立改变结构、控件与外观                       | ✅   |
 | 19  | 使用默认组件或 headless 交互绑定构建自定义展示                           | 按文档连接标签、错误关联、禁用状态、键盘与焦点行为，并运行自动化用例             | 默认组件原有可访问性不退化；文档明确库提供的绑定和消费方需完成的语义/焦点接线，自定义示例可操作      | ✅   |
 | 20  | 各阶段实现完成                                                           | 运行三框架 API 对称检查、相关测试、覆盖率、lint、typecheck、构建及公开包消费验证 | 检查全部通过；新增逻辑遵循 TDD，核心逻辑覆盖率 ≥90%、框架绑定 ≥80%，公开入口具备类型声明及中文 TSDoc | ✅   |
-| 21  | 消费方希望选择接入方式                                                   | 按文档分别接入默认组件与 headless API                                            | 文档给出三框架等价用法、状态/动作/事件契约、样式与依赖要求、交互接线责任及渐进迁移步骤               | ⚠️   |
+| 21  | 消费方希望选择接入方式                                                   | 按文档分别接入默认组件与 headless API                                            | 文档给出三框架等价用法、状态/动作/事件契约、样式与依赖要求、交互接线责任及渐进迁移步骤               | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
 ## 验收证据
 
+- **AC#1**：三框架最小示例（[scripts/examples/headless-ui/](../../../scripts/examples/headless-ui/)）没有 Tailwind / daisyUI 管线，只从公开入口导入；表单用 `useEntityForm` / `injectEntityForm` 取字段、状态与动作，标签、输入、错误与布局都是示例自己的 DOM 和普通 CSS。发布消费门禁在 Chromium 里核对页面只有示例自己的 `app.css`、库没有注入任何 `<style>`，表单的必填校验、错误关联与提交都由示例接线完成（详见 AC#18）。
 - **AC#2**：字段快照给出渲染所需的全部状态：配置、值、错误、只读、隐藏标记（`hidden`）、展示值与关系候选（`relatedItems`，读自 `relatedEntityProvider`，只含 `id` 与显示名）。核心用例 [headless.spec.ts](../../../packages/rx-model/src/__tests__/entity-form/headless.spec.ts) 覆盖可见性、关系候选与按候选回显的展示值，以及 view 与只读字段经 `setField` 不改数据、不发事件、不进变更集。三端默认表单的只读展示值与关系下拉候选都读同一份快照（React 原先另算一份展示值，已删去），各类型与 format 的展示由三端默认表单的既有用例经控制器验证。顺带修复：Angular / Vue 默认表单的只读关系显示名在关联列表加载后不刷新——provider 读信号 / ref、引用不变，控制器只在换 provider 时重算。现在同一 provider 再次传入也会重读候选，Angular 绑定在 effect、Vue 绑定在 `watchEffect` 里重读，候选变化只发 `relatedItemsChanged`，不再发 `reset`：不清消费方自存的输入，也不让详情进行中的保存失效。变异核对：恢复「同一 provider 不重读」，核心、Angular、Vue 的对应用例变红；Vue 绑定改回按引用 `watch`，Vue 用例变红；详情把 `relatedItemsChanged` 计入保存会话，保存用例变红。
 - **AC#3 / AC#4**：合法值写入并发出带旧值的 `fieldChanged`；非法值保留最近合法值，错误按字段可读并阻止提交；空值解析为 `null`，再由必填等约束在校验与提交时按字段报出（核心用例同上）。三端 `/headless` 页用自有控件走通必填校验、解析失败保留原始输入并拒绝提交，三端共用 [headless-entity.spec.ts](../../../apps/dev-rx-react-e2e/src/headless-entity.spec.ts)。
 - **AC#5**：宿主更新输入后，提交使用新数据，变更集相对新输入计算，取消回到新输入；`setEntity` 只取字段对应的值，并清掉旧输入与解析失败（核心用例）。三端默认表单各有「改了草稿后宿主换 `data`，再提交、再取消」用例；绑定用例覆盖字段与模式更新保留草稿、`data` 内容变化才重置。
@@ -135,6 +136,9 @@ tags: [ui, headless, rx-model, cross-framework, customization]
 - **AC#15**：三端 headless 子路径的导出按 `inject*` ↔ `use*`、`Inject*Return` ↔ `Use*Result` 换算后都是同样 18 个（取自 API 表面基线），Angular 另有 `AngularHeadlessOptions`，用于接收 signal 或 getter 输入。文档「三框架对照」列出核心工厂、三端绑定、快照形态、输入与释放方式的对应（[headless.md](../../../website/docs/entity-model/headless.md)）。三端绑定只做输入同步与订阅，`controller` 就是核心实例；默认组件里原先三端各写一份的领域转换已收进核心：表单（AC#6）、查询构建器的联动与拖放（AC#8）、详情的关系页签（AC#12）。同场景对拍：自定义展示的查询构建器、详情关系视图、列表撤销 / 重做与排序、绑定生命周期各有三端同场景用例；`/headless` 页的 e2e 与可访问性用例三端内容一致，由 `audit:e2e-spec-copies` 守护。
 - **AC#19**：默认组件的可访问性不退化：三端既有的 `entity-list-keyboard.a11y.spec.ts`（只用键盘定位记录、打开详情、删除，焦点回到原来那一行，四种状态 axe 零违规）与 `entity-form-ui-sdk-controls.a11y.spec.ts` 在本故事改动默认组件后于生产构建复跑通过。自定义展示：新增三端内容一致的 [headless-entity.a11y.spec.ts](../../../apps/dev-rx-react-e2e/src/headless-entity.a11y.spec.ts)，`/headless` 页的表单、筛选、列表与打开的详情弹窗 axe 零违规；提交失败时焦点落到第一个出错的控件，控件带 `aria-invalid` 与 `aria-required`，可访问描述就是错误文本，填入合法值后 `aria-invalid` 撤掉；弹窗打开后焦点在弹窗内，Esc 关闭后焦点回到打开按钮。文档「依赖和交互责任」写明库提供的状态（字段快照的 `error`、`readonly`、`hidden`、`config.required`，`submit()` 的错误列表，弹窗开关与结果）和消费方要完成的语义与焦点接线。
 - **AC#20**：三框架对称见 AC#15。四个模型包 `pnpm nx run-many -t test lint typecheck build --projects=rx-model,rx-model-angular,rx-model-react,rx-model-vue` 通过；公开包消费：`pnpm verify:headless-consumer` 与发布消费门禁 `model-headless` 组合通过。覆盖率按本故事的新增逻辑计：核心的 headless 逻辑（表单、查询构建器、列表、详情、弹窗、QueryTable 控制器，查询联动与关系页签）合计语句 98.68%、分支 95.62%、函数 99.49%、行 99.85%，每个文件四项都在 92% 以上；三端绑定文件四项都在 83% 以上。补测的是此前只经绑定或默认组件间接走到的公开动作（[headless-controller-actions.spec.ts](../../../packages/rx-model/src/__tests__/headless-controller-actions.spec.ts) 与三端绑定用例里弹窗 `open` 输入、只传 `entity`、不传字段三条），抽查变异：取消选择改成总是追加、换字段不判等、绑定不跟随 `open: false`，对应用例都变红。整包口径：`rx-model` 语句 94.18%、分支 87.82%、函数 94.5%、行 95.46%，分支缺口在 VTable 编辑器等展示代码（如 `text-number-editor.ts` 74 条未覆盖分支）；三端绑定包四项都在 86% 以上。公开入口：`package-api-docs` 审计四个模型包通过（补上 Angular / Vue 拖拽类型 `QueryDropMode` 等三处缺的 TSDoc），三端 `/headless` 入口的导出都有中文 TSDoc。
+- **AC#14（部分）**：本故事改动默认组件之后的兼容核对：三端默认组件的单元用例全部通过（含 EntityDialog 的拖拽与八向缩放、EntityTable / QueryTable / EntityList / EntityDetail 的真实组件用例）；三端生产构建上 `entity-model.spec.ts`（筛选弹层重查、经详情弹窗新建、撤销 / 重做、规则拖动占位、只读系统表）、`entity-model-parity.spec.ts`（与三端共享 golden 一致）、`entity-list-keyboard.a11y.spec.ts`（键盘定位、打开详情、删除，焦点回到原行，axe 零违规）、`entity-form-ui-sdk-controls.a11y.spec.ts` 与 `entity-list-sort.spec.ts`（行拖拽排序）复跑通过，默认列表经 VTable 渲染；API 表面基线没有删减。剩余：默认 EntityList / QueryTable 与 EntityDetail / EntityDialog 仍各自持有列表与详情状态（默认列表基于实体活查询），尚未改用 `EntityListController` / `EntityDetailController`；这一步牵涉活查询与 `load` 刷新两种取数模型的取舍，改造后再按本条复验。
+- **AC#18**：三个最小示例在 [scripts/examples/headless-ui/](../../../scripts/examples/headless-ui/)：React（JSX）、Vue（渲染函数，不需要 SFC 编译）、Angular（JIT，组件输入输出用装饰器）各一个入口，共用一份普通 CSS 与内存数据源；数据源的筛选与排序用 `@aiao/rx` 的 `isEntityMatchWhere` / `calculateOrderBy`，与 SQL 适配器同一套查询语义。发布消费门禁的 `model-headless` 组合（[headless-ui-examples.mjs](../../../scripts/audit/headless-ui-examples.mjs)，复验：`pnpm nx run @aiao/source:release-consumers -- --combo=model-headless`）在 npm 与 pnpm 各装一次真实 tgz 的消费者里：消费端 `tsc` 检查三个示例源码，esbuild 打成浏览器产物且依赖闭包不含图标库、输入控件库与 VTable，再在 Chromium 里逐个走完同一场景：空标题提交被拒、焦点落到出错控件、错误关联到控件；新建一篇；把条件换成「浏览量 >= 25」后筛出两行；在详情弹窗里改标题保存后列表更新；页面只有示例自己的样式表、axe 零违规、没有页面错误。查询输出与默认查询构建器对同样编辑的输出一致（默认构建器与示例用的是同一个控制器和同一组联动函数，门禁断言输出为 `{"combinator":"and","rules":[{"field":"views","operator":">=","value":25}]}`）。CI 的 extras job 为此装上 chromium。
+- **AC#21**：[接入文档](../../../website/docs/entity-model/headless.md)（及英文版）给出：三框架等价用法与「三框架对照」表；表单、查询构建器、列表、详情、弹窗的状态 / 动作 / 事件契约（含联动、拖放、错误定位、关系页签、撤销 / 重做与手动排序、未保存输入、列表取数时机）；样式与依赖要求（headless 入口独立构建、VTable 可选 peer、默认组件的样式接线链到[样式接入](../../../website/docs/entity-model/styling.md)）；库与消费方的可访问性接线分工；分四步的渐进迁移，并指向无管线的最小示例与仓外验证命令。
 
 ## 技术笔记
 
