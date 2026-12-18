@@ -786,3 +786,21 @@ describe('useWorkingTree：导入到非激活分支（US-332）', () => {
     expect(tree.importCommitsToBranchState.value).toEqual({ phase: 'success', value: rejected });
   });
 });
+
+describe('useWorkingTree：从非激活分支的提交建分支（US-332）', () => {
+  it('checkBranchFromCommit 与 createBranchFromCommit 的源分支原样交给核心，结果落在 success', async () => {
+    const { workingTree, tree } = createFixture();
+    const created = { ok: true, branch: branchWith('landed') } as const;
+    workingTree.checkBranchFromCommit.mockResolvedValue({ ok: true });
+    workingTree.createBranchFromCommit.mockResolvedValue(created);
+
+    await tree.checkBranchFromCommit('c1', { sourceBranchId: 'main' });
+    await tree.createBranchFromCommit('landed', 'c1', { sourceBranchId: 'main' });
+    await flush();
+
+    expect(workingTree.checkBranchFromCommit).toHaveBeenCalledWith('c1', { sourceBranchId: 'main' });
+    expect(workingTree.createBranchFromCommit).toHaveBeenCalledWith('landed', 'c1', { sourceBranchId: 'main' });
+    expect(tree.checkBranchFromCommitState.value).toEqual({ phase: 'success', value: { ok: true } });
+    expect(tree.createBranchFromCommitState.value).toEqual({ phase: 'success', value: created });
+  });
+});

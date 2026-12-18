@@ -6,22 +6,22 @@
 
 ## 能力范围
 
-| 能力                       | 说明                                                                                                                                                 |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 写捕获                     | 用户编辑落进工作树而不是直接改主数据；库自己的簿记写入（`rx_change` 等）不被捕获                                                                     |
-| `status()`                 | 当前分支的未提交摘要：条目数、三个捕获位（revision）、来源分布                                                                                       |
-| `diff()`                   | 逐条未提交改动；`entity` / `transaction` 两种粒度，支持分页游标                                                                                      |
-| `commit()`                 | 把工作树里的**全部**未提交单元提交成一次快照；CAS 落败走返回值而非异常                                                                               |
-| `discard()`                | 把工作树整体退回 HEAD，业务表逐行一起退回（见[放弃与恢复回写业务表](#放弃与恢复回写业务表)）                                                         |
-| `listCommits()`            | 当前分支从 HEAD 沿父链可达的提交历史                                                                                                                 |
-| `restore()`                | 把业务表恢复成一个可达历史提交的数据，与 HEAD 的差异作为**新的未提交变更**写进工作树；不移动 HEAD、不删历史                                          |
-| `restoreSession()`         | 当前分支那个尚未结束的恢复会话                                                                                                                       |
-| `commits$`                 | 每次 `commit()` **确实写入了新 commit** 时发一次 `{ commitId, branchId }`，供录制回放等订阅方关联提交                                                |
-| `switchBranch()`           | 切分支时可以要求「当前分支必须干净」「激活代际必须对得上」；挂在 `@aiao/rx-plugin-history` 的 `db.versionManager` 上                                 |
-| `checkouts`                | 只读检出位：不切换分支、不动工作树，以只读方式打开另一条分支或当前分支上一个可达提交的完整数据（见[只读检出位](#只读检出位)）                        |
-| `createBranchFromCommit()` | 从当前分支历史里的一个提交建分支：HEAD 就是那个提交、工作树为空，不切换；`checkBranchFromCommit()` 先问建不建得了（见[从提交建分支](#从提交建分支)） |
-| `importCommits()`          | 把服务端下发的一段提交原样写进当前分支、分支头快进到最后一个；支持多父的合并提交（见[导入与导出远端提交](#导入与导出远端提交)）                      |
-| `exportCommits()`          | 列出当前分支某个提交之后的提交，交出与导入同一种交换记录，供上传                                                                                     |
+| 能力                       | 说明                                                                                                                                                                                   |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 写捕获                     | 用户编辑落进工作树而不是直接改主数据；库自己的簿记写入（`rx_change` 等）不被捕获                                                                                                       |
+| `status()`                 | 当前分支的未提交摘要：条目数、三个捕获位（revision）、来源分布                                                                                                                         |
+| `diff()`                   | 逐条未提交改动；`entity` / `transaction` 两种粒度，支持分页游标                                                                                                                        |
+| `commit()`                 | 把工作树里的**全部**未提交单元提交成一次快照；CAS 落败走返回值而非异常                                                                                                                 |
+| `discard()`                | 把工作树整体退回 HEAD，业务表逐行一起退回（见[放弃与恢复回写业务表](#放弃与恢复回写业务表)）                                                                                           |
+| `listCommits()`            | 当前分支从 HEAD 沿父链可达的提交历史                                                                                                                                                   |
+| `restore()`                | 把业务表恢复成一个可达历史提交的数据，与 HEAD 的差异作为**新的未提交变更**写进工作树；不移动 HEAD、不删历史                                                                            |
+| `restoreSession()`         | 当前分支那个尚未结束的恢复会话                                                                                                                                                         |
+| `commits$`                 | 每次 `commit()` **确实写入了新 commit** 时发一次 `{ commitId, branchId }`，供录制回放等订阅方关联提交                                                                                  |
+| `switchBranch()`           | 切分支时可以要求「当前分支必须干净」「激活代际必须对得上」；挂在 `@aiao/rx-plugin-history` 的 `db.versionManager` 上                                                                   |
+| `checkouts`                | 只读检出位：不切换分支、不动工作树，以只读方式打开另一条分支或当前分支上一个可达提交的完整数据（见[只读检出位](#只读检出位)）                                                          |
+| `createBranchFromCommit()` | 从当前分支（或 `sourceBranchId` 指定的分支）历史里的一个提交建分支：HEAD 就是那个提交、工作树为空，不切换；`checkBranchFromCommit()` 先问建不建得了（见[从提交建分支](#从提交建分支)） |
+| `importCommits()`          | 把服务端下发的一段提交原样写进当前分支、分支头快进到最后一个；支持多父的合并提交（见[导入与导出远端提交](#导入与导出远端提交)）                                                        |
+| `exportCommits()`          | 列出当前分支某个提交之后的提交，交出与导入同一种交换记录，供上传                                                                                                                       |
 
 ## 用之前要知道的六件事
 
@@ -508,7 +508,7 @@ v1 **没有自动 stash，也不携带脏工作树跨分支**：工作树属于�
 
 ## 从提交建分支
 
-### `createBranchFromCommit(branchId, commitId)` 与 `checkBranchFromCommit(commitId)`
+### `createBranchFromCommit(branchId, commitId, options?)` 与 `checkBranchFromCommit(commitId, options?)`
 
 从当前分支历史里的一个提交建一条分支（US-314 阶段 A），与 git 的 `git branch <name> <commit>` 同义：新分支的 HEAD 就是那个提交，与原分支共享它之前的历史；工作树为空；切过去读到的是那次 `commit()` 刚完成时的业务表。当前分支一格都不动，它的未提交改动留在原地。
 
@@ -535,6 +535,13 @@ if (result.ok) {
 | `history_rewritten`  | 提交之后有过撤销或重做，改动了新分支要继承的那段变更日志，切过去读到的已经不是那次提交时的数据 |
 
 能力未启用、提交图损坏、分支 id 不可用或本地 / 远端已有同名分支，**抛错**，与 `createBranch()` 同文案。
+
+**从非激活分支的提交建分支**：`options.sourceBranchId` 指定判可达性的分支（缺省是当前激活分支），提交须在它的 HEAD 沿全部父链可达，损坏守卫与浅边界也在它上面判；源分支不存在时抛错。拉取把远端提交导入非激活的主干镜像（见[导入到非激活分支](#importcommitstobranchbranchid-commits-options导入到非激活分支)）之后，从它的新头建工作分支不必先切过去（US-332）：
+
+```typescript
+const created = await db.workingTree.createBranchFromCommit('work-2', landedHead, { sourceBranchId: 'main' });
+if (created.ok) await db.versionManager.switchBranch(created.branch.id);
+```
 
 分叉点在提交时与提交同一事务记下（`rx_commit_fork_point`）：新分支挂在提交所在的分支上，在那一刻它停下的变更处分叉，数据由变更日志沿谱系折叠出来。两点与切分支今天的行为一致，要心里有数：
 
@@ -650,6 +657,7 @@ const result = await db.workingTree.importCommitsToBranch('main', page.commits, 
 - **入参只有一个捕获位** `expectedHeadRevision`（`branchSummary()` 的 `headRevision`，或上一次导入结果里的 `headRevision`）；目标分支的工作树必须干净。
 - **被拒走返回值**，多一种成因 `branch_checked_out`：目标是激活分支或被可写检出位持有，那条分支要用 `importCommits()`。目标分支不存在时抛错。
 - **撤销**：整次导入记在目标分支的撤销栈上，是一步；切到目标分支之后撤销，与 `importCommits()` 一样把业务表退回导入之前，退回的改动落成工作树条目。
+- **落地之后从新头建分支**：`createBranchFromCommit(newBranchId, headCommitId, { sourceBranchId })` 按目标分支判可达，不必先切过去；导入时每个提交都记下了分叉点，切到新分支读到的是导入之后的数据（见[从提交建分支](#从提交建分支)）。
 - 三端 `useWorkingTree()` 同名包装，结果进 `importCommitsToBranchState`；不重读当前分支的 `status()`，读过分支列表的话重读。
 - 对比：`benchmarks/node/working-tree/import-to-branch.bench.ts`（`pnpm nx run benchmarks:bench-import-to-branch`）在 1 万条记录、落后 100 个版本时比较两种做法的耗时，并核对拉取窗口里主干镜像的工作树一直为空。
 

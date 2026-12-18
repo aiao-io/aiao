@@ -17,6 +17,7 @@ import { ConformanceNote } from './conformance-entities.js';
 import type { WorkingTreeConformanceSuiteContext } from './suite-context.js';
 
 const WORK = 'conformance-work';
+const LANDED = 'conformance-landed';
 const POLL = { timeout: 5_000 };
 const ALL = { where: { combinator: 'and' as const, rules: [] } };
 
@@ -139,6 +140,30 @@ export const workingTreeImportToBranchConformanceSuite = (context: WorkingTreeCo
       await local.versionManager.switchBranch(WORK);
       expect(await titlesOf(local)).toEqual(['基线', '工作分支上没提交的'].sort());
       expect((await local.workingTree.status()).entryCount).toBe(1);
+    });
+
+    it('落地之后从导入的头建工作分支、不切换（sourceBranchId）：激活分支不动；切过去读到导入的数据、工作树为空', async () => {
+      const commits = await remoteVersions();
+      const { headRevision } = await trunkEntry();
+      await local.workingTree.importCommitsToBranch(trunk, commits, { expectedHeadRevision: headRevision });
+      const head = commits[commits.length - 1].commitId;
+
+      // 不给源分支：判定落在激活的工作分支上，导入的头不在它的历史里
+      expect(await local.workingTree.createBranchFromCommit(LANDED, head)).toEqual({
+        ok: false,
+        reason: 'unreachable_target'
+      });
+      expect(await local.workingTree.checkBranchFromCommit(head, { sourceBranchId: trunk })).toEqual({ ok: true });
+      expect(await local.workingTree.createBranchFromCommit(LANDED, head, { sourceBranchId: trunk })).toMatchObject({
+        ok: true
+      });
+      expect((await local.workingTree.status()).branchId).toBe(WORK);
+      expect(await titlesOf(local)).toEqual(['基线', '工作分支上没提交的'].sort());
+
+      await local.versionManager.switchBranch(LANDED);
+      expect((await local.workingTree.listCommits({ limit: 1 })).headCommitId).toBe(head);
+      expect((await local.workingTree.status()).entryCount).toBe(0);
+      expect(await titlesOf(local)).toEqual(['基线', '远端第一版', '远端第二版'].sort());
     });
 
     it('被拒零写入：目标是激活分支、凭据过期、批次不是快进', async () => {

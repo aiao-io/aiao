@@ -70,6 +70,26 @@ describe('planBranchFromCommit', () => {
     expect(vi.mocked(isCommitReachable)).toHaveBeenCalledWith(executor, 'c3', 'c1');
   });
 
+  it('指定源分支（US-332）：损坏守卫、读头与可达性都落在源分支上，不读激活分支', async () => {
+    vi.mocked(readCommitBranchRef).mockResolvedValue({ headCommitId: 'm5' } as never);
+
+    await expect(planBranchFromCommit(executor, 'm5', { sourceBranchId: 'mirror' })).resolves.toEqual({
+      ok: true,
+      forkPoint: FORK_POINT
+    });
+    expect(vi.mocked(readActiveBranchToken)).not.toHaveBeenCalled();
+    expect(vi.mocked(assertCommitGraphIntact)).toHaveBeenCalledWith(executor, 'mirror');
+    expect(vi.mocked(readCommitBranchRef)).toHaveBeenCalledWith(executor, 'mirror');
+    expect(vi.mocked(isCommitReachable)).toHaveBeenCalledWith(executor, 'm5', 'm5');
+  });
+
+  it('不给源分支：判定落在激活分支上', async () => {
+    await planBranchFromCommit(executor, 'c1');
+
+    expect(vi.mocked(assertCommitGraphIntact)).toHaveBeenCalledWith(executor, 'main');
+    expect(vi.mocked(readCommitBranchRef)).toHaveBeenCalledWith(executor, 'main');
+  });
+
   it('不在 HEAD 可达父链上：unreachable_target，不读分叉点', async () => {
     vi.mocked(isCommitReachable).mockResolvedValue(false);
 

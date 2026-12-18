@@ -24,6 +24,7 @@ import {
   type WorkingTreeBranch,
   type WorkingTreeBranchComparison,
   type WorkingTreeBranchFromCommitCheck,
+  type WorkingTreeBranchFromCommitOptions,
   type WorkingTreeBranchSummary,
   type WorkingTreeCommandState,
   type WorkingTreeCreateBranchFromCommitResult,
@@ -145,12 +146,16 @@ export interface WorkingTreeResource {
   readonly restoreSession: () => Promise<WorkingTreeRestoreSessionInfo | null>;
   /** 切到另一条分支；被 `requireClean` 拒掉时抛 `WorkingTreeDirtyError`。成功后自动重读一次 status。 */
   readonly switchBranch: (branchId: string, options?: WorkingTreeSwitchBranchOptions) => Promise<void>;
-  /** 判一个可达提交能不能拿来建分支；三种被拒成因走返回值，不是异常。 */
-  readonly checkBranchFromCommit: (commitId: string) => Promise<WorkingTreeBranchFromCommitCheck>;
-  /** 从一个可达提交建分支，不切换、不重读 status；三种被拒成因走返回值，不是异常。 */
+  /** 判一个可达提交能不能拿来建分支；三种被拒成因走返回值，不是异常。`options` 可指定判可达性的源分支（US-332）。 */
+  readonly checkBranchFromCommit: (
+    commitId: string,
+    options?: WorkingTreeBranchFromCommitOptions
+  ) => Promise<WorkingTreeBranchFromCommitCheck>;
+  /** 从一个可达提交建分支，不切换、不重读 status；三种被拒成因走返回值，不是异常。`options` 可指定判可达性的源分支（US-332）。 */
   readonly createBranchFromCommit: (
     branchId: string,
-    commitId: string
+    commitId: string,
+    options?: WorkingTreeBranchFromCommitOptions
   ) => Promise<WorkingTreeCreateBranchFromCommitResult>;
   /** 导入一段远端提交并快进分支头；被拒走返回值，不是异常。无论结果都重读一次 status（US-319）。 */
   readonly importCommits: (

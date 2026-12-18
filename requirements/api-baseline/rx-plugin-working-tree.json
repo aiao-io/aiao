@@ -578,6 +578,10 @@
         "kind": "type"
       },
       {
+        "name": "WorkingTreeBranchFromCommitOptions",
+        "kind": "type"
+      },
+      {
         "name": "WorkingTreeBranchFromCommitRejection",
         "kind": "type"
       },

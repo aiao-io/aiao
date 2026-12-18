@@ -41,6 +41,7 @@ import {
 } from './async-state.js';
 import type {
   WorkingTreeBranchFromCommitCheck,
+  WorkingTreeBranchFromCommitOptions,
   WorkingTreeCreateBranchFromCommitResult
 } from './branch-from-commit.js';
 import type { WorkingTreeBranchSummary } from './branch-summary.js';
@@ -116,12 +117,16 @@ export interface WorkingTreeCommands {
   readonly restoreSession: () => Promise<WorkingTreeRestoreSessionInfo | null>;
   /** 切到另一条分支；成功后顺带重读一次 status。被 `requireClean` 拒掉时**抛** `WorkingTreeDirtyError` */
   readonly switchBranch: (branchId: string, options?: WorkingTreeSwitchBranchOptions) => Promise<void>;
-  /** 判一个可达提交能不能拿来建分支；三种被拒成因走返回值，不是异常 */
-  readonly checkBranchFromCommit: (commitId: string) => Promise<WorkingTreeBranchFromCommitCheck>;
-  /** 从一个可达提交建分支，不切换；三种被拒成因走返回值，不是异常 */
+  /** 判一个可达提交能不能拿来建分支；三种被拒成因走返回值，不是异常。`options` 可指定判可达性的源分支（US-332） */
+  readonly checkBranchFromCommit: (
+    commitId: string,
+    options?: WorkingTreeBranchFromCommitOptions
+  ) => Promise<WorkingTreeBranchFromCommitCheck>;
+  /** 从一个可达提交建分支，不切换；三种被拒成因走返回值，不是异常。`options` 可指定判可达性的源分支（US-332） */
   readonly createBranchFromCommit: (
     branchId: string,
-    commitId: string
+    commitId: string,
+    options?: WorkingTreeBranchFromCommitOptions
   ) => Promise<WorkingTreeCreateBranchFromCommitResult>;
   /** 导入一段远端提交并快进分支头；被拒走返回值，不是异常。无论结果都重读一次 status（US-319） */
   readonly importCommits: (
@@ -374,13 +379,13 @@ export const createWorkingTreeCommands = (database: AiaoRx, patch: WorkingTreeSt
       await refreshBranches();
     },
 
-    checkBranchFromCommit: commitId =>
-      trackWorkingTreeCommand(sinkFor('checkBranchFromCommitState'), () => workingTree.checkBranchFromCommit(commitId)),
+    checkBranchFromCommit: (...args) =>
+      trackWorkingTreeCommand(sinkFor('checkBranchFromCommitState'), () => workingTree.checkBranchFromCommit(...args)),
 
     // 不重读 status：新分支建好了，当前分支的工作树一格都没动。切过去由调用方接着调 `switchBranch()`，那一步会重读
-    createBranchFromCommit: async (branchId, commitId) => {
+    createBranchFromCommit: async (...args) => {
       const result = await trackWorkingTreeCommand(sinkFor('createBranchFromCommitState'), () =>
-        workingTree.createBranchFromCommit(branchId, commitId)
+        workingTree.createBranchFromCommit(...args)
       );
       await refreshBranches();
       return result;

@@ -25,6 +25,11 @@ import type { CommitCapabilityInfo } from '../../commit/commit-capability.js';
 import type { CommitChangeSetPage } from '../../commit/commit-changes.js';
 import type { CommitExchangeRecord, CommitExportOptions, CommitExportPage } from '../../commit/commit-exchange.js';
 import type { CommitLogPage } from '../../commit/commit-log.js';
+import type {
+  WorkingTreeBranchFromCommitCheck,
+  WorkingTreeBranchFromCommitOptions,
+  WorkingTreeCreateBranchFromCommitResult
+} from '../branch-from-commit.js';
 import type { WorkingTreeBranchSummary } from '../branch-summary.js';
 import type { CommitResult } from '../commit-command.js';
 import type { WorkingTreeCredentials } from '../commit-conflict.js';
@@ -368,6 +373,18 @@ export interface WorkingTreeManagerStub {
   readonly restore: Mock<() => Promise<WorkingTreeRestoreResult>>;
   /** 读当前未结束的恢复会话。 */
   readonly restoreSession: Mock<() => Promise<WorkingTreeRestoreSessionInfo | null>>;
+  /** 判一个提交能不能拿来建分支（US-314；`options` 的源分支来自 US-332）。 */
+  readonly checkBranchFromCommit: Mock<
+    (commitId: string, options?: WorkingTreeBranchFromCommitOptions) => Promise<WorkingTreeBranchFromCommitCheck>
+  >;
+  /** 从提交建分支（US-314；`options` 的源分支来自 US-332）。 */
+  readonly createBranchFromCommit: Mock<
+    (
+      branchId: string,
+      commitId: string,
+      options?: WorkingTreeBranchFromCommitOptions
+    ) => Promise<WorkingTreeCreateBranchFromCommitResult>
+  >;
   /** 导入一段远端提交（US-319）。 */
   readonly importCommits: Mock<
     (commits: readonly CommitExchangeRecord[], options: CommitImportOptions) => Promise<CommitImportResult>
@@ -464,6 +481,18 @@ export const createWorkingTreeHookStubs = (): WorkingTreeHookStubs => {
     discard: vi.fn<() => Promise<WorkingTreeDiscardResult>>(),
     restore: vi.fn<() => Promise<WorkingTreeRestoreResult>>(),
     restoreSession: vi.fn<() => Promise<WorkingTreeRestoreSessionInfo | null>>(),
+    checkBranchFromCommit:
+      vi.fn<
+        (commitId: string, options?: WorkingTreeBranchFromCommitOptions) => Promise<WorkingTreeBranchFromCommitCheck>
+      >(),
+    createBranchFromCommit:
+      vi.fn<
+        (
+          branchId: string,
+          commitId: string,
+          options?: WorkingTreeBranchFromCommitOptions
+        ) => Promise<WorkingTreeCreateBranchFromCommitResult>
+      >(),
     importCommits:
       vi.fn<(commits: readonly CommitExchangeRecord[], options: CommitImportOptions) => Promise<CommitImportResult>>(),
     exportCommits: vi.fn<(options?: CommitExportOptions) => Promise<CommitExportPage>>(),
