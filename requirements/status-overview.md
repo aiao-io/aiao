@@ -8,9 +8,9 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 150  |
+| ✅ Done        | 151  |
 | 🚧 In Progress | 6    |
-| 👀 In Review   | 3    |
+| 👀 In Review   | 2    |
 | 📝 Backlog     | 33   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 192  |
@@ -27,9 +27,8 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - [US-705 P2P 字节传输](stories/future/US-705-p2p-byte-transfer.md)：未通过 AC#5、#7（2/8）
 - [US-707 跨运行时 demo 与多实例 e2e](stories/future/US-707-p2p-cross-runtime-e2e.md)：未通过 AC#4～#8（5/8）
 
-## 待评审（3 条）
+## 待评审（2 条）
 
-- [US-018 生成器元数据序列化管线与 default 语义](stories/core/US-018-generator-default-serialization.md)：未通过 AC#10（1/10）
 - [US-219 Taro 插件一行接入小程序 adapter 的构建配置](stories/adapter/US-219-taro-plugin.md)：未通过 AC#9、#10、#17（3/17）
 - [US-603 手工发布入口的提交与校验结果一致性](stories/tooling/US-603-manual-release-preflight.md)：未通过 AC#5（1/6）
 
@@ -131,7 +130,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 
 - ✅ [US-011 定义 bigint 与 binary 类型及公共 API 契约](stories/core/US-011-property-type-bigint-binary.md)
 - ✅ [US-012 扩展字段语义与前端通信契约](stories/core/US-012-field-semantic-metadata.md)
-- 👀 [US-018 生成器元数据序列化管线与 default 语义](stories/core/US-018-generator-default-serialization.md)
+- ✅ [US-018 生成器元数据序列化管线与 default 语义](stories/core/US-018-generator-default-serialization.md)
 - ✅ [US-019 拒绝重复声明的 URL scheme](stories/core/US-019-url-scheme-duplicate-rejection.md)
 - ✅ [US-206 本地适配器持久化与查询 bigint/binary](stories/adapter/US-206-bigint-binary-adapter.md)
 - ✅ [US-303 bigint/binary change codec 与系统迁移](stories/collaboration/US-303-bigint-binary-change-codec.md)

@@ -7,14 +7,14 @@
 
 | 状态           | 数量   |
 | :------------- | :----- |
-| ✅ Done        | 150    |
+| ✅ Done        | 151    |
 | 🚧 In Progress | 6      |
-| 👀 In Review   | 3      |
+| 👀 In Review   | 2      |
 | 📝 Backlog     | 33     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **42** |
+| **未完成合计** | **41** |
 
-仓库还剩 **42 条**未关闭故事（6 In Progress + 3 In Review + 33 Backlog + 0 Blocked）。
+仓库还剩 **41 条**未关闭故事（6 In Progress + 2 In Review + 33 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -30,7 +30,7 @@
 | [US-042](stories/core/US-042-remove-account-data-from-device.md) / [US-242](stories/adapter/US-242-per-database-storage-usage.md) / [US-243](stories/adapter/US-243-local-database-exists-without-creating.md)                                                                                                                            | 📝 Backlog     | `dropStorage()` 转为受支持入口、按身份移除本机全部库（保留策略照 Admin：不自动清理）；按库读占用、不建库判断存在                                                     | 批次 23 副线              |
 | US-542（已交付，见 [故事](stories/domain/US-542-entity-list-external-readonly-undo-row-decoration.md)） / [US-329](stories/collaboration/US-329-import-known-shallow-boundary.md)                                                                                                                                                         | 📝 Backlog     | US-542 已交付（三端 `readOnly` / `readOnlyReason` / `undoEnabled` / `rowDecoration`）；剩 US-329 导入支持已知浅边界，与 Admin 的替代做法换成平台能力                 | 批次 23 副线              |
 | [US-105](stories/framework/US-105-form-field-error-feedback.md)                                                                                                                                                                                                                                                                           | 📝 Backlog     | 字段内联错误、保存失败归因、摘要定位与三端状态一致；方案待评审，AC 待实现与验收                                                                                      | 需求评审                  |
-| [US-018](stories/core/US-018-generator-default-serialization.md)                                                                                                                                                                                                                                                                          | 👀 In Review   | 补齐原 PR 的 BREAKING CHANGE 声明与 Release 文本证据，不以 CHANGELOG 补录代替                                                                                        | 批次 3                    |
+| [US-018](stories/core/US-018-generator-default-serialization.md)                                                                                                                                                                                                                                                                          | ✅ Done        | 已交付：原 PR 描述补注 BREAKING CHANGE 与迁移表，`v0.0.26` Release 文本已有该条                                                                                      | 批次 3                    |
 | [US-211](stories/adapter/US-211-multi-miniprogram-platforms.md)                                                                                                                                                                                                                                                                           | 🚧 In Progress | 按平台矩阵核对剩余设备验证、demo 走查与公开支持边界                                                                                                                  | 批次 3                    |
 | [US-403](stories/ui/US-403-entity-components-headless.md)                                                                                                                                                                                                                                                                                 | 🚧 In Progress | 除 AC#14 外已验（含无样式管线的三框架示例与仓外 UI 验证）；剩默认列表 / 详情改用列表与详情控制器（活查询与 load 取数模型待定）                                       | 批次 3                    |
 | [US-219](stories/adapter/US-219-taro-plugin.md)                                                                                                                                                                                                                                                                                           | 👀 In Review   | 当前 Taro 版本的外部安装与开发者工具验收证据                                                                                                                         | 批次 3                    |
@@ -101,10 +101,10 @@ owner 2026-12-18 要求下一步重点完成 Admin 协作包（`rx-admin-templat
 
 ### 批次 3：能力补齐（可并行开 PR）
 
-| 顺序     | 范围            | 关闭条件                                                                      |
-| -------- | --------------- | ----------------------------------------------------------------------------- |
-| 并行收尾 | US-018          | 补齐原 PR 的 BREAKING CHANGE 声明与 Release 文本证据，不以 CHANGELOG 补录代替 |
-| 并行收尾 | US-211 / US-219 | 当前构建/工具/设备矩阵可复验，未验证的设备与平台不扩大支持声明                |
+| 顺序     | 范围            | 关闭条件                                                       |
+| -------- | --------------- | -------------------------------------------------------------- |
+| 并行收尾 | US-018          | 已交付：原 PR 补注与 Release 文本均就位                        |
+| 并行收尾 | US-211 / US-219 | 当前构建/工具/设备矩阵可复验，未验证的设备与平台不扩大支持声明 |
 
 US-211/219 有人工宿主验收，不用单元测试通过替代。
 
