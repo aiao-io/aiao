@@ -13,7 +13,7 @@ import { MemoryWorkspace } from '../server/memory.testing.js';
 import type { UpdatePlan } from './branch-update.js';
 import { localCopyOf, type MirrorPackage } from './local-copy-repair.js';
 import { memoryRepairStore } from './repair-store.js';
-import { SpaceLock } from './space-lock.js';
+import { openLockName, SpaceLock } from './space-lock.js';
 import { MemoryChannelHub, MemoryLocks } from './space-lock.testing.js';
 import { TaskLedger, uploadCommand, type Context } from './task-ledger.js';
 import { openTeamDatabase, type TeamDatabase, type TeamWorkingTree } from './team-database.js';
@@ -4227,6 +4227,28 @@ describe('本页的独占段与遮罩（ADMIN-US-250 AC#3，内存团队库）',
     release();
     await pulling;
     other.close();
+  });
+  it('排队等锁的进入在让出工作台之后不再执行：不重新开库、不占「库开着」锁，按 cancelled 拒绝（ADMIN-US-234 AC#6）', async () => {
+    const { locks, hub, name, tasks, order } = await tab();
+    const other = new SpaceLock(name, 'b', locks, hub.open());
+    let release: () => void = () => undefined;
+    const pulling = other.exclusive('pull', () => new Promise<void>(resolve => (release = resolve)));
+    await vi.waitFor(() => expect(order).toContain('remote'));
+    const entering = tasks.locate(scope);
+    const outcome = entering.then(
+      () => null,
+      (error: unknown) => error
+    );
+    await vi.waitFor(() => expect(tasks.pending).toBe(true));
+    await tasks.release();
+    release();
+    await pulling;
+    other.close();
+    expect(await outcome).toMatchObject({ code: 'cancelled' });
+    expect(tasks.database).toBeUndefined();
+    expect(tasks.pending).toBe(false);
+    const free = await locks.request(openLockName(name), { mode: 'exclusive', ifAvailable: true }, lock => !!lock);
+    expect(free).toBe(true);
   });
 });
 

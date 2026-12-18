@@ -414,6 +414,9 @@ class FakeController extends EventTarget {
   teamDatabase() {
     return this.database;
   }
+  databaseOpen() {
+    return !!this.database;
+  }
   schemaDirection(): SchemaDirection {
     return this.direction;
   }
@@ -2271,6 +2274,21 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     controller.unsavedInput = true;
     await expect(askTabs(channels.open(), 20)).resolves.toEqual([
       { from: pageId, workbench: true, unsaved: true, path: '/workbench/entities' }
+    ]);
+    await expect(leaveTabs(channels.open(), [pageId], 50)).resolves.toEqual([]);
+    expect(controller.leaveRemoved).toHaveBeenCalledOnce();
+  });
+
+  it('首次载入期间库已打开（还没交给编辑界面）也应答开着工作台，收到离开时照样关库：否则退出时删库一直等不到「库开着」锁（ADMIN-US-234 AC#6）', async () => {
+    const channels = accountHub();
+    const { workbench, controllers } = setup({ accountChannel: () => channels.open(), path: () => '/dashboard' });
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, []);
+    controller.spaceLoading = true;
+    vi.spyOn(controller, 'teamDatabase').mockReturnValue(undefined);
+    await expect(askTabs(channels.open(), 20)).resolves.toEqual([
+      { from: pageId, workbench: true, unsaved: false, path: '/dashboard' }
     ]);
     await expect(leaveTabs(channels.open(), [pageId], 50)).resolves.toEqual([]);
     expect(controller.leaveRemoved).toHaveBeenCalledOnce();
