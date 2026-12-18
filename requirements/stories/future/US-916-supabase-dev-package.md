@@ -1,7 +1,7 @@
 ---
 id: US-916
 title: Supabase 开发配套包：@aiao/supabase-dev
-status: Backlog
+status: In Review
 priority: High
 epic: epic-018-server-public-packages
 created: 2026-12-08
@@ -46,16 +46,24 @@ Admin 协作包的 `bootstrap.ts`（幂等初始化）与 `scripts/e2e-own-stack
 
 | #   | 前置条件           | 操作                                                | 预期结果                                                                                   | 状态 |
 | --- | ------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------ | ---- |
-| 1   | 干净环境           | bootstrap 连续执行两次，并同时启动两个 bootstrap    | 结果一致：迁移幂等，稳定键初始化不产生重复账号/组织/权限；修改已预置数据后重跑，修改被保留 | ⬜   |
-| 2   | 一次性隔离栈脚本   | 起栈 → 装迁移 → 验收 → 删除；另跑一次迁移失败的路径 | 成功与失败两条路径都跑完即删、无残留；共享测试库不受影响                                   | ⬜   |
-| 3   | 开发导航           | 启动，并用非本地 Host 头访问                        | 只监听 127.0.0.1 且拒绝非本地 Host 头；展示服务状态、测试账号与验证码、常用命令            | ⬜   |
-| 4   | 全新 checkout      | 从零执行整套                                        | 可跑通；端口被占用时报错不换号                                                             | ⬜   |
-| 5   | 生产构建产物       | 扫描产物                                            | 开发导航与其测试账号/验证码数据不在产物中                                                  | ⬜   |
-| 6   | Admin 改从本包导入 | 跑 Admin 的开发脚本单测与三端全栈用例（一次性栈）   | 全部通过；协作包与产品根 `scripts/` 里不再有初始化、隔离栈与开发导航实现的副本             | ⬜   |
+| 1   | 干净环境           | bootstrap 连续执行两次，并同时启动两个 bootstrap    | 结果一致：迁移幂等，稳定键初始化不产生重复账号/组织/权限；修改已预置数据后重跑，修改被保留 | ✅   |
+| 2   | 一次性隔离栈脚本   | 起栈 → 装迁移 → 验收 → 删除；另跑一次迁移失败的路径 | 成功与失败两条路径都跑完即删、无残留；共享测试库不受影响                                   | ✅   |
+| 3   | 开发导航           | 启动，并用非本地 Host 头访问                        | 只监听 127.0.0.1 且拒绝非本地 Host 头；展示服务状态、测试账号与验证码、常用命令            | ✅   |
+| 4   | 全新 checkout      | 从零执行整套                                        | 可跑通；端口被占用时报错不换号                                                             | ⚠️   |
+| 5   | 生产构建产物       | 扫描产物                                            | 开发导航与其测试账号/验证码数据不在产物中                                                  | ⚠️   |
+| 6   | Admin 改从本包导入 | 跑 Admin 的开发脚本单测与三端全栈用例（一次性栈）   | 全部通过；协作包与产品根 `scripts/` 里不再有初始化、隔离栈与开发导航实现的副本             | ⚠️   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：待实现 PR 内按 AC 编号补齐（证据规则见 story 模板）。
+验收证据：
+
+- 包：`packages/supabase-dev`（`@aiao/supabase-dev`，0.0.30，`js-lib`，零依赖，Node 端；子入口 `./sql` 只用 WebCrypto 与标准库，Edge Function 里也能导入），进 Nx release 的 `packages/*`、`requirements/package-graph.json`（role `tool`）与 `requirements/api-baseline/supabase-dev.json`。单测 `src/*.spec.ts`；真实 PostgreSQL 验收 `scripts/postgres.mjs`。复验：`pnpm nx run-many -t lint test build typecheck -p supabase-dev`、`pnpm nx run supabase-dev:test-postgres`。
+- AC#1 ✅：`test-postgres` 在一次性 postgres 容器上按稳定键初始化（`ensureRows` 的 `INSERT … ON CONFLICT (<稳定键>) DO NOTHING` 加 `rolePasswordStatement` 设服务角色口令，整体在 `withBootstrapLock` 的事务级咨询锁里）连续执行两次、再同时启动两个：只有第一次插入，账号与工作台没有重复；改过的预置行重跑后保持；服务角色能用口令登录。首轮实跑暴露了并发 `ALTER ROLE` 的 `tuple concurrently updated`，因此加了咨询锁。单测 `src/sql.spec.ts` 覆盖语句形状（标识符加引号、取值全部参数化、列不一致与不合规标识符拒绝）、SCRAM 校验值与 RFC 5802 独立计算一致、口令明文不进 SQL；`src/accounts.spec.ts` 覆盖测试账号在 Auth 里的幂等准备（已有的保留 ID、只重新确认邮箱）。迁移本身的幂等由各产品的安装流程保证（Admin 是安装清单，ADMIN-US-281），本包不重写。
+- AC#2 ✅：`runIsolatedStack`（`src/isolated-stack.spec.ts`）：成功路径按顺序执行后删栈；必需步骤（装迁移）失败时后面的步骤不再执行、照样删栈；非必需步骤失败时其余核对照常执行、一次报全；起栈失败、删栈失败都报成失败；收到 SIGINT / SIGTERM 先删栈再按信号退出、只删一次。`test-postgres` 用真实容器各跑一次成功路径与迁移语法错误的失败路径：两条路径跑完容器与匿名卷都不在了，「共享库」容器里的数据不受影响。
+- AC#3 ✅：`src/tools.spec.ts`「开发导航服务」：`listenLoopback` 只在 127.0.0.1 上监听；`evil.example`、`127.0.0.1.nip.io:<端口>` 与端口不符的 Host 一律 403，`localhost` / `[::1]` 通过；只接受 GET 与 HEAD；响应不缓存、不带来源、CSP 限制脚本与嵌入；重置只接受同源 POST、拒绝并发；服务状态、验证码（收件服务按标题取最新一封）与渲染出错的应答。Admin 的导航页内容（服务清单、测试账号与验证码、连接信息、常用命令）仍由 `scripts/dev/dashboard.mjs` 注入，`dashboard.spec.mjs` 照常通过。
+- AC#4 ⚠️：固定端口部分已验——`checkPorts` 并行检查、一次报全，被占用时报出占用者且不换号（`src/tools.spec.ts`「固定端口」），开发导航经 `listenLoopback` 监听固定端口、被占用时报错退出。**还差**：全新 checkout 从零执行整套（`pnpm nx dev rx-admin-template`）本次未跑（本机负载很高，且要拉起整套本地 Supabase 栈与三端开发服务器）。
+- AC#5 ⚠️：静态边界已查——三端应用（`rx-admin-template/apps/*/src`）与协作包客户端源码里没有 `@aiao/supabase-dev`、`scripts/dev` 的引用，也没有测试账号邮箱；开发导航只在 `scripts/dev/dashboard.mjs` 里装配，`@aiao/supabase-dev` 只被 Node 端脚本与协作包服务端（`service-role.ts` 用 `./sql` 子入口）导入。**还差**：三端生产构建产物的逐文件扫描本次未做。
+- AC#6 ⚠️：Admin 改用本包、删掉原实现：`scripts/dev/lifecycle.mjs`、`mail.mjs`（及其用例）删掉，`check-ports.mjs` 只留 Admin 的端口清单，`dashboard.mjs` 的导航服务、模板渲染与探测改从本包导入，`accounts.mjs` 的 `ensureAuthUsers` 改为本包导出；协作包 `service-role.ts` 的 SCRAM 实现删掉、改用 `@aiao/supabase-dev/sql`，`scripts/e2e-own-stack.sh` 换成 `e2e-own-stack.mjs`（编排用 `runIsolatedStack`，起栈、删栈仍用 `docker/supabase-ci-*.sh`）。`pnpm nx run rx-admin-template:dev-test`、协作包 `src/server` 与 `tests/` 的单测、`admin-collaboration:build-server` / `build-edge` / `lint` / `typecheck` 与 `rx-admin-template:lint` 通过；`admin-collaboration:test-integration`（服务角色口令改走本包后，契约栈与服务角色用例照常以 SCRAM 校验值设口令并登录）通过（高负载下撞时限的三份读路径用例单独重跑通过）。**还差**：三端全栈用例（经 `e2e-own-stack.mjs` 的一次性栈）不在本机跑，由 PR #12 的 CI 验证。说明：协作包的 `bootstrap.ts` 是 Admin 自己的部署命令行（安装清单、数据模式登记、配额与工作台初始化都是产品领域逻辑），留在产品里，只把通用的口令设置换成本包。
 
 ## 技术笔记
 

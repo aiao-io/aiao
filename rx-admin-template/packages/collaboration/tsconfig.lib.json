@@ -57,6 +57,9 @@
     },
     {
       "path": "../../../packages/error-reporting/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/supabase-dev/tsconfig.lib.json"
     }
   ]
 }

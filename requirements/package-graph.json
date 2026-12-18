@@ -572,6 +572,15 @@
       "notes": "服务端包，不依赖任何 @aiao 包；只用 fetch 与标准库，Deno（Supabase Edge Function）与 Workers（workerd）跑同一份代码，hosts 词表里没有这两项。"
     },
     {
+      "name": "@aiao/supabase-dev",
+      "description": "Supabase 本地开发与验收配套：稳定键幂等初始化与 SCRAM 角色口令、跑完即删的一次性隔离栈、只监听 127.0.0.1 的开发导航与固定端口检查。",
+      "role": "tool",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null,
+      "notes": "开发期工具，不进产品构建产物；子入口 ./sql 只用 WebCrypto 与标准库，Edge Function 里也能导入。"
+    },
+    {
       "name": "@aiao/supabase-jwt",
       "description": "Supabase access token 的服务端本地验签：WebCrypto 验 JWKS（ES256 / RS256）或 HS256，签名方式启动时显式二选一，稳态不访问 Auth。",
       "role": "standalone",

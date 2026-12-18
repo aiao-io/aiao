@@ -42,6 +42,7 @@
     "@aiao/rx-plugin-history": "workspace:*",
     "@aiao/rx-plugin-sync": "workspace:*",
     "@aiao/rx-plugin-working-tree": "workspace:*",
+    "@aiao/supabase-dev": "workspace:*",
     "@aiao/supabase-jwt": "workspace:*",
     "@supabase/supabase-js": "^2.120.0",
     "@ui-sdk/core": "0.1.0-beta.25",

@@ -2,10 +2,10 @@
  * nx dev 的最后一步：开发导航、协作命令服务与三端开发服务器都就绪后，用系统浏览器打开一次导航，然后保持运行
  * （Nx 把持续任务提前退出当成服务停了）。设 `AIAO_DEV_OPEN=false` 不打开浏览器。
  */
+import { untilStopped } from '@aiao/supabase-dev';
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { untilStopped } from './lifecycle.mjs';
 import { dashboardUrl } from './services.mjs';
 
 const OPENERS = {

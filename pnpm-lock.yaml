@@ -483,6 +483,9 @@ importers:
       '@aiao/rx-plugin-history':
         specifier: workspace:*
         version: link:packages/rx-plugin-history
+      '@aiao/supabase-dev':
+        specifier: workspace:*
+        version: link:packages/supabase-dev
       '@analogjs/vite-plugin-angular':
         specifier: ^3.1.0
         version: 3.1.0(@angular/build@22.3.1(427f1cd22d81967e5357f9dd19bd91da))(@emnapi/core@2.0.0-beta.3)(@emnapi/runtime@2.0.0-beta.3)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))
@@ -2986,6 +2989,8 @@ importers:
         specifier: ^3.5.47
         version: 3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb))
 
+  packages/supabase-dev: {}
+
   packages/supabase-jwt: {}
 
   packages/utils:
@@ -3300,6 +3305,9 @@ importers:
       '@aiao/rx-plugin-working-tree':
         specifier: workspace:*
         version: link:../../../packages/rx-plugin-working-tree
+      '@aiao/supabase-dev':
+        specifier: workspace:*
+        version: link:../../../packages/supabase-dev
       '@aiao/supabase-jwt':
         specifier: workspace:*
         version: link:../../../packages/supabase-jwt

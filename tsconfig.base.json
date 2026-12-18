@@ -115,6 +115,8 @@
       "@aiao/rx-test/encrypted": ["./packages/rx-test/src/encrypted/index.ts"],
       "@aiao/rx-vue": ["./packages/rx-vue/src/index.ts"],
       "@aiao/error-reporting": ["./packages/error-reporting/src/index.ts"],
+      "@aiao/supabase-dev": ["./packages/supabase-dev/src/index.ts"],
+      "@aiao/supabase-dev/sql": ["./packages/supabase-dev/src/sql.ts"],
       "@aiao/supabase-jwt": ["./packages/supabase-jwt/src/index.ts"],
       "@aiao/utils": ["./packages/utils/src/index.ts"],
       "@modules/angular": ["./modules/angular/src/index.ts"],

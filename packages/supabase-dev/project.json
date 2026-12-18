@@ -1,0 +1,29 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "supabase-dev",
+  "tags": ["js-lib"],
+  "targets": {
+    "typecheck": {
+      "dependsOn": ["build", "^typecheck"]
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/supabase-dev",
+        "command": "eslint . --max-warnings=0"
+      }
+    },
+    "test-postgres": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build"],
+      "options": {
+        "cwd": "packages/supabase-dev",
+        "command": "node scripts/postgres.mjs"
+      },
+      "metadata": {
+        "description": "US-916 AC#1/#2: on throwaway postgres containers, run the stable-key bootstrap twice and concurrently (no duplicates, edits kept, SCRAM role password logs in), and run the isolated stack runner on a success path and a failing-migration path (both leave no container or volume behind)"
+      }
+    }
+  }
+}
