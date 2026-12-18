@@ -117,7 +117,9 @@ describe('removeAiaoRxIdentityData 跨上下文（US-042 AC#3）', () => {
     const frozen = new Promise<void>(resolve =>
       other.worker.addEventListener('message', event => event.data === 'frozen' && resolve())
     );
-    other.worker.postMessage({ type: 'freeze', ms: 2_000 });
+    // 挂起要盖住整次移除：移除方广播释放请求之前先开库数待推送，负载高时这一步就能超过几秒；
+    // 对方提前醒来会照常放开，测到的就成了「放开之后删」。afterEach 直接 terminate，挂多久都不拖测试。
+    other.worker.postMessage({ type: 'freeze', ms: 60_000 });
     await frozen;
 
     const result = await removeAiaoRxIdentityData({ identity: A, databases: [rx], releaseTimeout: 300 });
