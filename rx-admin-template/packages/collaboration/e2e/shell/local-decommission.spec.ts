@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { roleFixture } from '../fixtures.js';
-import { openSearch } from '../support/collaboration.js';
+import { expectUnpushed, openSearch } from '../support/collaboration.js';
 import {
   accountMenu,
   bilingual,
@@ -277,6 +277,8 @@ test(
     await enterWorkbench(page);
     await createRecord(page, '资产分类', { 分类名: '未推送甲' });
     await createRecord(page, '资产分类', { 分类名: '未推送乙' });
+    // 保存之后 ↑N 异步重算，算完才写进本机记录（对话框读它）：等芯片上的未推送数跟上，再打开「此设备上的数据」
+    await expectUnpushed(page, 2);
     await accountMenu(page).click();
     await page.getByTestId('account-device-data').click();
     const dialog = page.getByTestId('device-data');
