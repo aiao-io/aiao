@@ -8,9 +8,10 @@ import {
   connectTo,
   fileRow,
   generateFile,
+  isStored,
   newAccount,
   openDevice,
-  storedBytes,
+  removeStoredBytes,
   storedDigest,
   transferOf
 } from './fixtures.ts';
@@ -44,19 +45,16 @@ test.describe('US-704 持有者发现（宿主级）', () => {
     await connectTo(fetcher, holder);
     const session = fetcher.page.getByTestId('session-row').filter({ hasText: holder.name });
     await expect(session).toHaveCount(1);
-    // 只删对端本机的字节、不撤回持有声明：清单里仍写着它持有这个文件
-    await holder.page.evaluate(async hash => {
-      const root = await navigator.storage.getDirectory();
-      await (await root.getDirectoryHandle('p2p-files')).removeEntry(hash);
-    }, missing.contentHash);
-    expect(await storedBytes(holder, missing.contentHash)).toBe(0);
+    // 只删对端本机落盘的字节、不撤回持有声明：清单里仍写着它持有这个文件
+    await removeStoredBytes(holder, missing.contentHash);
+    expect(await isStored(holder, missing.contentHash)).toBe(false);
     await expect(fileRow(fetcher, missing.fileName)).toContainText(holder.name);
 
     await fileRow(fetcher, missing.fileName).getByTestId('file-download').click();
     const failed = transferOf(fetcher, missing.fileName);
     await expect(failed).toHaveAttribute('data-state', 'failed');
     await expect(failed.getByTestId('transfer-error')).toContainText('does not hold');
-    expect(await storedBytes(fetcher, missing.contentHash)).toBe(0);
+    expect(await isStored(fetcher, missing.contentHash)).toBe(false);
     await expect(session).toHaveCount(1);
     await expect(session).toHaveAttribute('data-state', 'ready');
 

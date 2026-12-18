@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { fileRow, generateFile, newAccount, openDevice, storedDigest, transferOf } from './fixtures.ts';
+import { fileRow, generateFile, isStored, newAccount, openDevice, storedDigest, transferOf } from './fixtures.ts';
 
 test.describe('文件共享与本机管理交互', () => {
   test('未登录时，管理地址进入登录页', async ({ page }) => {
@@ -78,21 +78,7 @@ test.describe('文件共享与本机管理交互', () => {
       await confirmation.getByRole('button', { name: '确认移除', exact: true }).click();
       await expect(confirmation).toHaveCount(0);
       await expect(managedFile).toHaveCount(0);
-      await expect
-        .poll(() =>
-          fetcher.page.evaluate(async hash => {
-            const root = await navigator.storage.getDirectory();
-            const directory = await root.getDirectoryHandle('p2p-files');
-            try {
-              await directory.getFileHandle(hash);
-              return true;
-            } catch (error) {
-              if (error instanceof DOMException && error.name === 'NotFoundError') return false;
-              throw error;
-            }
-          }, contentHash)
-        )
-        .toBe(false);
+      await expect.poll(() => isStored(fetcher, contentHash)).toBe(false);
 
       await fetcher.page.getByRole('link', { name: '文件共享', exact: true }).click();
       await expect(fileRow(fetcher, fileName).getByTestId('file-revoke')).toHaveCount(0);

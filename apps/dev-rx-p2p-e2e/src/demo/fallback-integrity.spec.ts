@@ -5,7 +5,16 @@
  * 一次是整份换成另一个文件的服务器副本（缓存命中了过期或别的对象）。
  */
 import { expect, test, type Browser, type Route } from '@playwright/test';
-import { fileRow, generateFile, newAccount, openDevice, storedBytes, transferOf, type Device } from './fixtures.ts';
+import {
+  fileRow,
+  generateFile,
+  incomingFiles,
+  isStored,
+  newAccount,
+  openDevice,
+  transferOf,
+  type Device
+} from './fixtures.ts';
 
 /** 某个文件行登记的服务器副本地址（密文副本是 `/api/files/enc/<密文哈希>`）。 */
 const sourceOf = async (device: Device, fileName: string): Promise<string> => {
@@ -34,7 +43,8 @@ const expectRejected = async (fetcher: Device, file: { fileName: string; content
   await expect(transfer).toContainText('服务器回退');
   // 密文副本逐块认证：改过的块、别的文件的副本都在解密时被拒，报错写明哪一块没通过
   await expect(transfer.getByTestId('transfer-error')).toContainText('failed authentication');
-  expect(await storedBytes(fetcher, file.contentHash)).toBe(0);
+  expect(await isStored(fetcher, file.contentHash)).toBe(false);
+  expect(await incomingFiles(fetcher)).toEqual([]);
   await expect(fileRow(fetcher, file.fileName).getByTestId('file-revoke')).toHaveCount(0);
   await expect(fileRow(fetcher, file.fileName).getByTestId('file-download')).toBeEnabled();
 };
