@@ -355,6 +355,7 @@ type SuiteExportName =
   | 'crudIntegrationSuite'
   | 'customPrimaryKeySuite'
   | 'entityAccessRulesSuite'
+  | 'grantTakenTimeSuite'
   | 'joinSqlSuite'
   | 'menuIntegrationSuite'
   | 'querySqlSuite'
@@ -468,6 +469,11 @@ export const cascadeMutationSuite = getSharedSuite(
 export const entityAccessRulesSuite = getSharedSuite(
   './__tests__/shared-entity-access-rules.suite.ts',
   'entityAccessRulesSuite'
+);
+/** 授权快照的取得时间不借用 updatedAt（US-041）：与 PGlite 的同名用例结果一致 */
+export const grantTakenTimeSuite = getSharedSuite(
+  './__tests__/shared-grant-taken-time.suite.ts',
+  'grantTakenTimeSuite'
 );
 export const createSqliteClientSuite = getSharedSuite(
   './__tests__/shared-create-sqlite-client.suite.ts',

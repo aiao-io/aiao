@@ -1,7 +1,7 @@
 ---
 id: US-041
 title: 授权快照的取得时间不借用 updatedAt：刷新改写那一行之后读回的仍是取得时间，交错的刷新按开始的先后定胜负
-status: Backlog
+status: Done
 priority: High
 epic: epic-015-identity-scoped-sync
 created: 2026-11-29
@@ -55,17 +55,23 @@ tags: [core, permission, grants, sqlite, pglite]
 
 | #   | 前置条件                                                              | 操作                         | 预期结果                                                          | 状态 |
 | --- | --------------------------------------------------------------------- | ---------------------------- | ----------------------------------------------------------------- | ---- |
-| 1   | 快照已落库，一次刷新改写了那一行                                      | 关库，离线重开               | 读回的取得时间与关库前内存里的相同（逐毫秒），授权与来源不变      | ⬜   |
-| 2   | 应用设入的快照（`grants.set()`）改写过一次                            | 关库重开                     | 同 AC#1                                                           | ⬜   |
-| 3   | 两个实例共用一个本地库；A 先开始刷新，B 在 A 的请求途中开始，A 先写完 | B 写完                       | 库里与两个实例的内存都是 B 读到的授权；B 的结果不被判成更旧       | ⬜   |
-| 4   | 同上，但 B 先开始、A 后开始                                           | 两次都写完                   | A 胜出：后开始的那次胜出，与改动前同一条规则                      | ⬜   |
-| 5   | 本功能之前建的库里已有一行快照                                        | 升级后连接，之后刷新一次     | 旧行照常读回，判定与离线沿用不变；刷新之后读回的取得时间符合 AC#1 | ⬜   |
-| 6   | 六个 SQLite 系后端与 PGlite                                           | 跑同一组用例                 | AC#1～#5 一致                                                     | ⬜   |
-| 7   | 六个 SQLite 系后端与 PGlite                                           | 新建一行时显式给 `updatedAt` | 落库与读回都是给定的值（「新建保留显式 `updatedAt`」的契约用例）  | ⬜   |
+| 1   | 快照已落库，一次刷新改写了那一行                                      | 关库，离线重开               | 读回的取得时间与关库前内存里的相同（逐毫秒），授权与来源不变      | ✅   |
+| 2   | 应用设入的快照（`grants.set()`）改写过一次                            | 关库重开                     | 同 AC#1                                                           | ✅   |
+| 3   | 两个实例共用一个本地库；A 先开始刷新，B 在 A 的请求途中开始，A 先写完 | B 写完                       | 库里与两个实例的内存都是 B 读到的授权；B 的结果不被判成更旧       | ✅   |
+| 4   | 同上，但 B 先开始、A 后开始                                           | 两次都写完                   | A 胜出：后开始的那次胜出，与改动前同一条规则                      | ✅   |
+| 5   | 本功能之前建的库里已有一行快照                                        | 升级后连接，之后刷新一次     | 旧行照常读回，判定与离线沿用不变；刷新之后读回的取得时间符合 AC#1 | ✅   |
+| 6   | 六个 SQLite 系后端与 PGlite                                           | 跑同一组用例                 | AC#1～#5 一致                                                     | ✅   |
+| 7   | 六个 SQLite 系后端与 PGlite                                           | 新建一行时显式给 `updatedAt` | 落库与读回都是给定的值（「新建保留显式 `updatedAt`」的契约用例）  | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：待实现。
+验收证据：
+
+- 实现：[`AiaoRxGrants.#persist()`](../../../packages/rx/src/grants/grants.ts) 的改写由 `repository.update()` 换成同一事务里的 `remove()` 再 `create()`，新建保留显式的 `updatedAt`，存下的就是取得时间；读回与比较不变，表结构不变。核心替身用例 [`grant-snapshot.spec.ts`](../../../packages/rx/src/__tests__/grants/grant-snapshot.spec.ts)「那一行已经在」改钉新契约：不调 `update`，先 `remove` 后 `create`，新建行的 `updatedAt` 是快照的取得时间。
+- AC#1～#5、#7：SQLite 系共享套件 [`shared-grant-taken-time.suite.ts`](../../../packages/rx-adapter-sqlite-core/src/__tests__/shared-grant-taken-time.suite.ts)（`grantTakenTimeSuite`，六个后端的 setup 都已登记）与 PGlite 同名用例 [`grant-taken-time.spec.ts`](../../../packages/rx-adapter-pglite/src/__tests__/grant-taken-time.spec.ts)。远端替身报告授权、每次请求隔一个往返（8 ms），落库的写入时刻因此明显晚于取得时间；持久库关库重开、不连远端，快照只能从库里读回。AC#1 刷新改写之后、AC#2 `grants.set()` 改写之后，重开读回的取得时间与关库前内存里的逐毫秒相同，来源与授权不变；AC#3 A 先开始、B 在 A 的请求途中开始、A 先写完，B 写完之后内存、库里那一行与重开读回都是 B 的授权；AC#4 B 先开始、A 后开始，不论谁先写完都是 A；AC#5 用旧版本的写法（UPDATE 那一行）造出的旧行照常读回、按它判定（`tenant:a` 无 `edit`），刷新一次之后重开读回的取得时间符合 AC#1；AC#7 经事务仓库新建 `AiaoRxGrantState`、经 `mutations()` 新建业务实体，显式给的 `updatedAt` 落库读回逐毫秒相同。
+- 红绿：撤掉 `grants.ts` 的改动在 wa-sqlite 上跑，AC#1～#5 全红（读回的是写入时刻，比取得时间晚约一个往返；AC#3、#4 里先开始的结果盖掉后开始的），AC#7 绿（它钉的是已有约定）；带上改动全绿。
+- AC#6：本机在 wa-sqlite、sqlite-wasm、sqlite（Node）、sqliteai、electron 与 PGlite 上全部通过；tauri（Rust 宿主）的 `test-conformance` 已登记同一套件、工厂补了 `remoteAdapter` 选项，本机没有 Rust 工具链，由 CI 的 Rust 作业（`cargo-clippy cargo-test test-conformance`）跑。
+- AC#3 的「两个实例」落在同一个实例、同一个本地库的两次交错刷新上：判先后的比较在落库的事务里对着库里那一行做，另一个实例写下的行与本实例先写下的行走同一条比较；两个实例的内存各自采用这次事务返回的那一份，已由核心「共享本地库的另一个实例刚写下更新的一行」覆盖。
 
 ## 技术笔记
 

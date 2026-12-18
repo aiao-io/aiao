@@ -121,6 +121,7 @@ async function createRustAdapter(options?: Record<string, unknown>): Promise<Que
     /** 本库所属的作用域（US-039） */
     access?: { readonly scope: string };
     plugins?: readonly Plugin[];
+    remoteAdapter?: string;
   };
   const entities = rawOptions.entities?.slice() ?? [];
   const plugins = rawOptions.plugins ?? [];
@@ -131,6 +132,7 @@ async function createRustAdapter(options?: Record<string, unknown>): Promise<Que
     ...(rawOptions.access === undefined ? {} : { access: rawOptions.access }),
     sync: {
       local: { adapter: TAURI_ADAPTER_NAME },
+      ...(rawOptions.remoteAdapter === undefined ? {} : { remote: { adapter: rawOptions.remoteAdapter } }),
       type: SyncType.None
     }
   });

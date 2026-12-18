@@ -7,6 +7,7 @@ import {
   crudIntegrationSuite,
   customPrimaryKeySuite,
   entityAccessRulesSuite,
+  grantTakenTimeSuite,
   joinSqlSuite,
   menuIntegrationSuite,
   querySqlSuite,
@@ -47,6 +48,7 @@ relationIntegrationSuite(sqliteOfficialFactory);
 menuIntegrationSuite(sqliteOfficialFactory);
 cascadeMutationSuite(sqliteOfficialFactory);
 entityAccessRulesSuite(sqliteOfficialFactory);
+grantTakenTimeSuite(sqliteOfficialFactory);
 treeIntegrationSuite(sqliteOfficialFactory);
 
 versionBranchSuite(sqliteOfficialFactory);

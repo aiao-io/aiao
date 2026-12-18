@@ -7,14 +7,14 @@
 
 | 状态           | 数量   |
 | :------------- | :----- |
-| ✅ Done        | 145    |
+| ✅ Done        | 146    |
 | 🚧 In Progress | 8      |
 | 👀 In Review   | 3      |
-| 📝 Backlog     | 36     |
+| 📝 Backlog     | 35     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **47** |
+| **未完成合计** | **46** |
 
-仓库还剩 **47 条**未关闭故事（8 In Progress + 3 In Review + 36 Backlog + 0 Blocked）。
+仓库还剩 **46 条**未关闭故事（8 In Progress + 3 In Review + 35 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -26,7 +26,7 @@
 | [US-106](stories/framework/US-106-tri-framework-branch-hooks.md) / [US-330](stories/collaboration/US-330-working-tree-change-stream-branch-summary.md) / [US-332](stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md) / [US-325](stories/collaboration/US-325-multi-tab-main-checkout-browser-evidence.md) | 📝 Backlog     | 工作树地基：三端分支命令、变更流与分支汇总、远端提交导入到非激活分支（owner 2026-12-18 定做法）、多标签页的浏览器级证据（前置 US-323、US-241 已交付）                | 批次 23 主线 3            |
 | [epic-017 仅经 PR 的团队数据](epics/epic-017-pr-only-team-data.md)（[US-239](stories/adapter/US-239-supabase-team-membership-realtime.md) / [US-321](stories/collaboration/US-321-supabase-commit-exchange.md) / [US-322](stories/collaboration/US-322-pr-only-write-mode.md)）                                                           | 📝 Backlog     | owner 2026-12-18 解锁：TypeScript 引擎 + Edge Function，一个新插件包加三端绑定，合并规则平台给默认、应用可配；平台交付后 Admin 另立故事迁移                          | 批次 23 主线 4            |
 | [US-226](stories/adapter/US-226-supabase-pull-count-records.md)                                                                                                                                                                                                                                                                           | 📝 Backlog     | 远端日志补记 `transactionId`、广播带上它、按记录重算；旧服务端按能力位协商、照旧按行计（owner 2026-12-18 定）                                                        | 批次 23 副线              |
-| [US-041](stories/core/US-041-grant-snapshot-taken-time.md)                                                                                                                                                                                                                                                                                | 📝 Backlog     | 改写走同一事务里的删后新建（owner 2026-12-18 定），先钉「新建保留显式 `updatedAt`」的契约用例                                                                        | 批次 23 副线              |
+| [US-041](stories/core/US-041-grant-snapshot-taken-time.md)                                                                                                                                                                                                                                                                                | ✅ Done        | 已交付：改写走同一事务里的删后新建，六个 SQLite 系后端与 PGlite 的契约用例通过（tauri 由 CI 的 Rust 作业跑）                                                         | 批次 23 副线              |
 | [US-042](stories/core/US-042-remove-account-data-from-device.md) / [US-242](stories/adapter/US-242-per-database-storage-usage.md) / [US-243](stories/adapter/US-243-local-database-exists-without-creating.md)                                                                                                                            | 📝 Backlog     | `dropStorage()` 转为受支持入口、按身份移除本机全部库（保留策略照 Admin：不自动清理）；按库读占用、不建库判断存在                                                     | 批次 23 副线              |
 | [US-542](stories/domain/US-542-entity-list-external-readonly-undo-row-decoration.md) / [US-329](stories/collaboration/US-329-import-known-shallow-boundary.md)                                                                                                                                                                            | 📝 Backlog     | EntityList 外部只读、撤销开关与行装饰位；导入支持已知浅边界                                                                                                          | 批次 23 副线              |
 | [US-105](stories/framework/US-105-form-field-error-feedback.md)                                                                                                                                                                                                                                                                           | 📝 Backlog     | 字段内联错误、保存失败归因、摘要定位与三端状态一致；方案待评审，AC 待实现与验收                                                                                      | 需求评审                  |

@@ -17,6 +17,7 @@ import {
   crudIntegrationSuite,
   customPrimaryKeySuite,
   entityAccessRulesSuite,
+  grantTakenTimeSuite,
   joinSqlSuite,
   menuIntegrationSuite,
   querySqlSuite,
@@ -71,6 +72,7 @@ relationIntegrationSuite(rustAdapterFactory);
 menuIntegrationSuite(rustAdapterFactory);
 cascadeMutationSuite(rustAdapterFactory);
 entityAccessRulesSuite(rustAdapterFactory);
+grantTakenTimeSuite(rustAdapterFactory);
 treeIntegrationSuite(rustAdapterFactory);
 
 versionBranchSuite(rustAdapterFactory);

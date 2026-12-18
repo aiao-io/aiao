@@ -12,6 +12,7 @@ import {
   crudIntegrationSuite,
   customPrimaryKeySuite,
   entityAccessRulesSuite,
+  grantTakenTimeSuite,
   joinSqlSuite,
   menuIntegrationSuite,
   querySqlSuite,
@@ -53,6 +54,7 @@ relationIntegrationSuite(waSqliteFactory);
 menuIntegrationSuite(waSqliteFactory);
 cascadeMutationSuite(waSqliteFactory);
 entityAccessRulesSuite(waSqliteFactory);
+grantTakenTimeSuite(waSqliteFactory);
 treeIntegrationSuite(waSqliteFactory);
 
 // 版本管理套件。
