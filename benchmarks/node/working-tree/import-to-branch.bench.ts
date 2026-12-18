@@ -36,9 +36,15 @@ const assert: (condition: unknown, message: string) => asserts condition = (cond
   if (!condition) throw new Error(message);
 };
 
+/** 取出一定存在的值；不在就是夹具坏了，当场报出是哪一个 */
+const required = <T>(value: T | null | undefined, what: string): T => {
+  if (value === null || value === undefined) throw new Error(`${what} 不存在`);
+  return value;
+};
+
 /** 远端主干在 1 万条之上再提交 `BEHIND_VERSIONS` 个版本，返回这些版本的交换记录。 */
 const remoteVersions = async (remote: AiaoRx, plan: WorkingTreeFixturePlan): Promise<CommitExchangeRecord[]> => {
-  const base = (await remote.workingTree.listCommits({ limit: 1 })).headCommitId!;
+  const base = required((await remote.workingTree.listCommits({ limit: 1 })).headCommitId, '远端主干的头提交');
   const notes = plan.commitPlans.flatMap(commit => commit.notes);
   const repository = remote.entityManager.getRepository(ConformanceNote);
   for (let version = 0; version < BEHIND_VERSIONS; version++) {
@@ -129,9 +135,12 @@ const main = async (): Promise<void> => {
   const legacyTotal = toTrunk.ms + legacyImport.ms + back.ms;
 
   const current = await localDevice(history, plan);
-  const trunkBefore = (await current.local.workingTree.branchSummary(current.trunk)).branches.find(
-    branch => branch.branchId === current.trunk
-  )!;
+  const trunkBefore = required(
+    (await current.local.workingTree.branchSummary(current.trunk)).branches.find(
+      branch => branch.branchId === current.trunk
+    ),
+    '导入前的主干镜像'
+  );
   const note = current.local.entityManager.instantiate(ConformanceNote, { title: '拉取期间保存', body: null });
   const [inactiveImport] = await Promise.all([
     time(() =>
@@ -143,8 +152,14 @@ const main = async (): Promise<void> => {
   ]);
   assert(inactiveImport.value.ok, `新做法的导入被拒：${JSON.stringify(inactiveImport.value)}`);
   const after = await current.local.workingTree.branchSummary(current.trunk);
-  const trunkAfter = after.branches.find(branch => branch.branchId === current.trunk)!;
-  const work = after.branches.find(branch => branch.branchId === WORK)!;
+  const trunkAfter = required(
+    after.branches.find(branch => branch.branchId === current.trunk),
+    '导入后的主干镜像'
+  );
+  const work = required(
+    after.branches.find(branch => branch.branchId === WORK),
+    '工作分支'
+  );
   assert(trunkAfter.entryCount === 0, `拉取窗口里有 ${trunkAfter.entryCount} 条写入落到了主干镜像`);
   assert(work.entryCount === plan.uncommittedUnits + 1, `工作分支的未提交改动是 ${work.entryCount}`);
   assert((await current.local.versionManager.getCurrentBranch())?.id === WORK, '激活分支变了');

@@ -36,8 +36,8 @@ import { CommitCapabilityState } from './commit/commit-capability-state.entity.j
 import { isCommitCapabilityEnabled } from './commit/commit-capability.js';
 import { CommitChangeSet } from './commit/commit-change-set.entity.js';
 import { CommitForkPoint } from './commit/commit-fork-point.entity.js';
-import { CommitShallow } from './commit/commit-shallow.entity.js';
 import { latchBranchCorruption } from './commit/commit-graph-guard.js';
+import { CommitShallow } from './commit/commit-shallow.entity.js';
 import { Commit } from './commit/commit.entity.js';
 import {
   createWorkingTreeCommitsInitialRows,

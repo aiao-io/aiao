@@ -4299,7 +4299,7 @@
       }
     ]
   },
-  "digest": "36cffab5647f90d6544867835993fc21202c4bd419849f3a0e7c9aaf61491bcb",
+  "digest": "4d143f21ede07458adee928c007b580ac407281b18f33e6cbcf38880f34ad92d",
   "sample": {
     "compilerOptions": {
       "experimentalDecorators": true,

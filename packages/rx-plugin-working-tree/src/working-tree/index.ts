@@ -29,8 +29,8 @@ export type {
 } from './branch-from-commit.js';
 // `writeUncapturedChangeRows` 是导入到非激活分支（US-332）与捕获运行时之间的包内接缝，不出公开面
 export {
-  createWorkingTreeCaptureRuntime,
   WorkingTreeCaptureRuntime,
+  createWorkingTreeCaptureRuntime,
   type WorkingTreeCaptureRuntimeOptions
 } from './capture-hook.js';
 export * from './capture-mount-points.js';
