@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url';
  */
 export type TemplateValues = Readonly<Record<string, string | boolean>>;
 
-/** 本包附带的四套模板（外加审计归档的 pg_cron 调度脚本）。 */
-export type TemplateName = 'caller-grants' | 'audit-archive' | 'audit-archive-cron' | 'invitations' | 'quota';
+/** 本包附带的五套模板（外加审计归档的 pg_cron 调度脚本）。 */
+export type TemplateName =
+  'caller-grants' | 'members' | 'audit-archive' | 'audit-archive-cron' | 'invitations' | 'quota';
 
 /** 模板渲染失败：占位符没有取值、块没有闭合、取值类型不对，或参数不合规。 */
 export class SqlTemplateError extends Error {
@@ -203,4 +204,24 @@ export function parseScopePattern(
  */
 export function scopeExpression(parts: readonly { text?: string; column?: string }[], alias: string): string {
   return parts.map(part => (part.column ? `${alias}.${part.column}` : sqlLiteral(part.text ?? ''))).join(' || ');
+}
+
+/**
+ * 按作用域键模式拼出以函数入参表示的 SQL 表达式：列段换成同名入参 `p_<列>`，用于函数里按入参判定调用者的授权。
+ *
+ * @param parts - {@link parseScopePattern} 的结果
+ * @returns 例如 `'team:' || p_team_id`
+ */
+export function scopeParamsExpression(parts: readonly { text?: string; column?: string }[]): string {
+  return parts.map(part => (part.column ? `p_${part.column}` : sqlLiteral(part.text ?? ''))).join(' || ');
+}
+
+/**
+ * 分区列名转成命令结果里的驼峰键：`team_id` → `teamId`。
+ *
+ * @param column - 分区列
+ * @returns 驼峰键
+ */
+export function camelKey(column: string): string {
+  return column.replace(/_([a-z0-9])/g, (_match, letter: string) => letter.toUpperCase());
 }

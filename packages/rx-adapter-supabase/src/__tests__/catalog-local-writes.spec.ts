@@ -164,7 +164,7 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('分区实体的本地写入（U
     expect(tenantError, 'demo_tenants 缺失：先用 nx run rx-adapter-supabase:test-env 初始化测试栈').toBeNull();
     const { error: memberError } = await service
       .from('demo_tenant_members')
-      .insert({ user_id: alice, tenant_id: tenant, permissions: EDITOR });
+      .insert({ user_id: alice, tenant_id: tenant, permissions: EDITOR, generation: 1, active: true });
     expect(memberError).toBeNull();
   });
 
@@ -305,7 +305,7 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('分区实体的本地写入（U
     const outsider = crypto.randomUUID();
     const { error: joinError } = await service
       .from('demo_tenant_members')
-      .insert({ user_id: outsider, tenant_id: tenant, permissions: EDITOR });
+      .insert({ user_id: outsider, tenant_id: tenant, permissions: EDITOR, generation: 1, active: true });
     expect(joinError).toBeNull();
     const [kept] = await seed(row('kicked', 'tenant'));
     const { rx, local } = await open(client(outsider));

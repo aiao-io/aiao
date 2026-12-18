@@ -121,8 +121,11 @@ Todo、商品目录、订单三页的撤销、重做、操作历史与推拉都�
 数据模型：参考夹具 `catalog_items` 与公开视图 `catalog_items_public` 在 `docker/sql/03-business-tables.sql`；
 演示用的租户、成员关系与成员权限、按成员关系扩展的 `rx_caller_buckets()` 与 `rx_caller_grants()`、
 按 `edit` 判定的写策略与种子数据在 [`supabase/catalog-demo.sql`](supabase/catalog-demo.sql)，由 `docker/init-db.sh` 与 CI
-在初始化链里加载。已经起好的本地栈重新加载一次它与生产权限脚本即可（第一次加载时成员表加上权限列，
-Alice、Bob 在各自登记的租户补成管理员，其余成员是员工）：
+在初始化链里加载。其中成员表、`rx_caller_grants()` / `rx_caller_scopes()` 与成员命令（改权限、退出、列成员）在文件的生成区里，
+由 `@aiao/supabase-sql` 的授权快照模板与成员命令模板按 `tenant:<租户>` 生成（US-239），与平台参考实现
+[`@aiao/rx-plugin-team`](../../packages/rx-plugin-team/README.md) 同一份成员表形状与规则，只是作用域键前缀不同（参考实现是
+`team:<团队>`）。生成区不要手改：改 `scripts/generate-sql.mjs` 后运行 `pnpm nx run dev-rx-supabase:generate-sql`，单测核对两者一致。
+已经起好的本地栈重新加载一次它与生产权限脚本即可（US-234 时的成员表第一次重新加载时迁到新的形状，成员关系与权限原样搬过去）：
 
 ```bash
 docker/supabase-ci-compose.sh exec -T db psql -U postgres -v ON_ERROR_STOP=1 --single-transaction \
@@ -170,7 +173,7 @@ docker/supabase-ci-compose.sh exec -T db psql -U postgres -c "NOTIFY pgrst, 'rel
 管理员与员工（US-234）：同一个租户里，管理员（`read + edit + manage`）能改商品、调整成员权限，员工（`read`）能同步、
 浏览本租户的全部商品（成本价也看得到：列权限按数据库角色授予，员工和管理员都是 authenticated），但不能改，也看不到「历史」。
 演示账号第一次登录时加入各自的默认租户，由服务端按登记的邮箱授予管理员（`demo_tenant_initial_admins`）；
-其他人自助加入都是员工，加入请求只写 `tenant_id`，写不到权限列。
+其他人自助加入都是员工：成员表不授给客户端，加入只经 `demo_join_tenant`，请求只带租户，写不到权限。
 
 1. Bob 登录：「身份与权限」写着「极光百货 · 管理员」；极光百货的商品能新建、编辑、删除、公开 / 收回，有「历史」。
 2. Alice 在「模拟服务端变更」里加入极光百货并拉取：多出「极光百货 · 员工」，极光百货的内部商品同步进本机、成本价可见；
@@ -195,7 +198,8 @@ docker/supabase-ci-compose.sh exec -T db psql -U postgres -c "NOTIFY pgrst, 'rel
 本机判定只是快速失败，安全边界在服务端的 RLS：两次刷新之间（比如刚被降权、还没同步）本机仍按旧快照放行，
 那时写下的修改推送时被拒、按回执对齐。员工绕过本机直接写远端同样被拒（新建报 42501，修改、删除改到零行），
 改自己的成员行、插带权限的成员行也都被拒；改权限只经服务端的 `demo_set_member_permissions`，退出只经
-`demo_leave_tenant`，两者守同一个「至少留一个管理员」：唯一的管理员要先把别人升为管理员才能退出。
+`demo_leave_tenant`，两者是生成的成员命令外面的一层薄包装，守参考实现的同一个「至少留一个管理员」：唯一的管理员要先把别人
+升为管理员才能退出。
 
 「模拟服务端变更」以当前身份直接写远端业务表（RLS 只放行你有 `edit` 的租户的商品，员工所在租户的商品不在这里列）；
 自助加入、退出租户只为演示方便，真实应用由管理员或服务端维护成员关系。恢复初始演示数据（成员关系不动）：

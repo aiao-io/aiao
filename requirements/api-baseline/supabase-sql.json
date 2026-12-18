@@ -58,6 +58,22 @@
         "kind": "type"
       },
       {
+        "name": "MembersFunctions",
+        "kind": "type"
+      },
+      {
+        "name": "MembersOptions",
+        "kind": "type"
+      },
+      {
+        "name": "MembersPart",
+        "kind": "type"
+      },
+      {
+        "name": "membersSql",
+        "kind": "value"
+      },
+      {
         "name": "MembersTable",
         "kind": "type"
       },

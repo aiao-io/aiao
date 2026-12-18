@@ -86,8 +86,15 @@ describe('标识符、字面量与作用域键', () => {
 });
 
 describe('包内模板', () => {
-  it('四套模板与调度脚本都在 templates/ 里，块标记成对', () => {
-    const names: TemplateName[] = ['caller-grants', 'audit-archive', 'audit-archive-cron', 'invitations', 'quota'];
+  it('五套模板与调度脚本都在 templates/ 里，块标记成对', () => {
+    const names: TemplateName[] = [
+      'caller-grants',
+      'members',
+      'audit-archive',
+      'audit-archive-cron',
+      'invitations',
+      'quota'
+    ];
     for (const name of names) {
       const source = readTemplate(name);
       const opens = source.match(/^-- \{\{[#^][a-z_]+\}\}$/gm) ?? [];

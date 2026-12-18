@@ -85,7 +85,7 @@ export async function fetchTenantMembers(client: CatalogRemoteClient, tenantId: 
  *
  * @remarks
  * 只经服务端的 `demo_set_member_permissions`：调用者要有这个租户的 manage，最后一个管理员撤不掉，
- * 权限只能取六项且必须含 read。成员表不授 UPDATE，客户端改不了自己的成员行。
+ * 权限只能取六项且必须含 read，也不能授予自己没有的权限。成员表不授给客户端，客户端改不了自己的成员行。
  */
 export async function setMemberPermissions(
   client: CatalogRemoteClient,
@@ -106,18 +106,18 @@ export async function setMemberPermissions(
  * 加入租户（演示用的自助成员关系，模拟管理员把你加进去）。
  *
  * @remarks
- * 只写 `tenant_id`：成员表的 INSERT 只按这一列授权，加入之后是员工（只有 read）。
- * 演示账号加入为它登记的租户时，服务端授予管理员（Alice 管星河零售，Bob 管极光百货）。
+ * 只经服务端的 `demo_join_tenant`（US-239：成员表不授给客户端），只带租户：加入之后是员工（只有 read）。
+ * 演示账号加入为它登记的租户时，服务端授予管理员（Alice 管星河零售，Bob 管极光百货）。已经在里面时服务端拒绝，报错原样抛出。
  */
 export async function joinTenant(client: CatalogRemoteClient, tenantId: string): Promise<void> {
-  check(await client.from('demo_tenant_members').insert({ tenant_id: tenantId }));
+  check(await client.rpc('demo_join_tenant', { p_tenant_id: tenantId }));
 }
 
 /**
  * 退出租户。
  *
  * @remarks
- * 只经服务端的 `demo_leave_tenant`：成员表不授 DELETE，最后一个管理员不能退出（与改权限同一个不变量），
+ * 只经服务端的 `demo_leave_tenant`：成员表不授给客户端，最后一个管理员不能退出（与改权限同一个不变量），
  * 被拒时报错原样抛出。
  */
 export async function leaveTenant(client: CatalogRemoteClient, tenantId: string): Promise<void> {

@@ -46,7 +46,7 @@ INVEST 检查清单:
 
    所以租户里每个成员都能增删改本租户的商品，Bob（极光百货）实际就是管理员，演示里没有员工。远端变更历史的可见性 [`rx_caller_can_edit`](../../../apps/dev-rx-supabase/supabase/catalog-demo.sql) 在商品分支上同样只判成员资格。
 
-3. **成员表整表可插入。** 自助加入靠 [`demo_tenant_members_join`](../../../apps/dev-rx-supabase/supabase/catalog-demo.sql) 策略（`WITH CHECK (user_id = (SELECT auth.uid()))`）与整表授权：
+3. **成员表整表可插入。** 自助加入靠 `demo_tenant_members_join` 策略（[US-239](US-239-supabase-team-membership-realtime.md) 起成员表不授给客户端，自助加入改经 `demo_join_tenant`）（`WITH CHECK (user_id = (SELECT auth.uid()))`）与整表授权：
 
    ```sql
    GRANT SELECT, INSERT, DELETE ON public.demo_tenant_members TO authenticated;

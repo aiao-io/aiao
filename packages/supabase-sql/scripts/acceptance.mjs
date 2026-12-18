@@ -1,16 +1,24 @@
 /**
- * 在干净的 Supabase 兼容 PostgreSQL 上验收四套模板（US-915 AC#1～#5），Nx 目标 `supabase-sql:test-postgres`。
+ * 在干净的 Supabase 兼容 PostgreSQL 上验收五套模板（US-915 AC#1～#5，成员命令模板随 US-239），Nx 目标 `supabase-sql:test-postgres`。
  *
  * 每组参数起一个一次性 `supabase/postgres` 容器（与 Supabase 项目同一个镜像：authenticated / anon 角色、auth.uid()、pg_cron），
- * 前置脚本只补 GoTrue 才会建的 auth.users.email_confirmed_at 一列，然后以迁移所有者（postgres）装本包渲染出的四套模板，
+ * 前置脚本只补 GoTrue 才会建的 auth.users.email_confirmed_at 一列，然后以迁移所有者（postgres）装本包渲染出的五套模板，
  * 按 AC 逐条断言。两组参数：默认（一个分区列、函数用平台名字）与全部改名（两个分区列、另一个 schema、表名 / 函数名 / 作用域键 /
- * 列名 / 令牌入参都换掉）——AC#5 的「参数替换后用例仍通过」就是第二组跑同一套用例。容器跑完无论成败都删掉。失败时退出码非 0。
+ * 列名 / 令牌入参都换掉，成员命令锁的分区表键列另起名、改权限不核邮箱）——AC#5 的「参数替换后用例仍通过」就是第二组跑同一套用例。
+ * 容器跑完无论成败都删掉。失败时退出码非 0。
  */
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { auditArchiveCronSql, auditArchiveSql, callerGrantsSql, invitationsSql, quotaSql } from '../dist/index.js';
+import {
+  auditArchiveCronSql,
+  auditArchiveSql,
+  callerGrantsSql,
+  invitationsSql,
+  membersSql,
+  quotaSql
+} from '../dist/index.js';
 
 const run = promisify(execFile);
 const image = 'supabase/postgres:17.6.1.136';
@@ -42,6 +50,7 @@ const parameterSets = [
       projection: 'public.team_audit_events'
     },
     invitations: { table: 'team_private.invitations', functions: undefined, token: 'token', titleKey: 'team' },
+    memberCommands: { functions: undefined, lock: undefined, verifiedEmail: true },
     quota: {
       limits: 'team_private.quota_limits',
       usage: 'team_private.quota_usage',
@@ -84,6 +93,15 @@ const parameterSets = [
       },
       token: 'hash',
       titleKey: 'unit'
+    },
+    memberCommands: {
+      functions: {
+        list: 'org_core.list_people',
+        setPermissions: 'org_core.set_person_permissions',
+        leave: 'org_core.leave_unit'
+      },
+      lock: { table: 'org_core.unit_keys', columns: ['org_key', 'unit_key'] },
+      verifiedEmail: false
     },
     quota: {
       limits: 'org_core.org_limits',
@@ -207,11 +225,23 @@ async function install(owner, set) {
     `CREATE TABLE IF NOT EXISTS ${set.teams} (${cols.map(column => `${column} text NOT NULL`).join(', ')}, name text NOT NULL,
        PRIMARY KEY (${cols.join(', ')}))`
   );
-  for (const n of [1, 2, 3])
+  const lock = set.memberCommands.lock;
+  if (lock)
+    await owner.query(
+      `CREATE TABLE IF NOT EXISTS ${lock.table} (${lock.columns.map(column => `${column} text NOT NULL`).join(', ')},
+         PRIMARY KEY (${lock.columns.join(', ')}))`
+    );
+  for (const n of [1, 2, 3, 4, 5]) {
     await owner.query(
       `INSERT INTO ${set.teams} (${cols.join(', ')}, name) VALUES (${placeholders(cols.length)}, $${cols.length + 1})`,
       [...set.keys(n), `团队 ${n}`]
     );
+    if (lock)
+      await owner.query(
+        `INSERT INTO ${lock.table} (${lock.columns.join(', ')}) VALUES (${placeholders(lock.columns.length)})`,
+        set.keys(n)
+      );
+  }
   await owner.query('DO $$ BEGIN CREATE ROLE audit_writer NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$');
   await owner.query('DO $$ BEGIN CREATE ROLE quota_service NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$');
   // 用例以迁移所有者的连接切到这两个角色；schema 的使用权归使用方（模板只管表与函数上的权限）
@@ -225,6 +255,14 @@ async function install(owner, set) {
       grantsFunction: set.grantsFunction,
       scopesFunction: set.scopesFunction,
       personalScope: set.personal
+    }),
+    membersSql({
+      members,
+      partitionTable: set.memberCommands.lock ?? { table: set.teams },
+      scope: set.scope,
+      scopesFunction: set.scopesFunction,
+      functions: set.memberCommands.functions,
+      verifiedEmail: set.memberCommands.verifiedEmail
     }),
     auditArchiveSql({
       hotTable: set.audit.hot,
@@ -850,6 +888,130 @@ async function quota(set, owner, connection) {
   check(set, 'AC#4 成员份额列存在，从 0 起计', memberColumn?.column_default === '0');
 }
 
+/** 成员命令（US-239）：授予不超出授予者、不能调整权限更多的成员、代次、有效成员必须有 read、至少留一名 manage、列成员与退出。 */
+async function memberCommands(set, owner, client) {
+  const cols = columns(set);
+  const fns = {
+    list: set.memberCommands.functions?.list ?? 'public.rx_member_list',
+    setPermissions: set.memberCommands.functions?.setPermissions ?? 'public.rx_member_set_permissions',
+    leave: set.memberCommands.functions?.leave ?? 'public.rx_member_leave'
+  };
+  const call = (uid, n, fn, args, select = `${fn}(${placeholders(cols.length + args.length)}) AS r`) =>
+    asUser(client, uid, db => db.query(`SELECT ${select}`, [...set.keys(n), ...args])).then(result => result.rows);
+  const where = `${cols.map((c, i) => `${c} = $${i + 1}`).join(' AND ')} AND user_id = $${cols.length + 1}`;
+  const memberRow = async (n, user) =>
+    (
+      await owner.query(`SELECT permissions, generation, active FROM ${set.members} WHERE ${where}`, [
+        ...set.keys(n),
+        user.id
+      ])
+    ).rows[0];
+  const setPermissions = async (n, by, user, permissions, generation) => {
+    const expected = generation ?? (await memberRow(n, user)).generation;
+    return call(by.id, n, fns.setPermissions, [user.id, permissions, expected]).then(rows => rows[0].r);
+  };
+  const leave = (n, user) => call(user.id, n, fns.leave, []).then(rows => rows[0].r);
+  const list = (n, user) =>
+    call(user.id, n, fns.list, [], `* FROM ${fns.list}(${placeholders(cols.length)})`).then(rows =>
+      rows.map(row => row.user_id)
+    );
+
+  // 分区 4：bob 有 read + manage（没有 edit），alice 六项俱全，dave 只有 read，carol 邮箱未验证但有 read + manage
+  const n = 4;
+  await addMember(owner, set, n, users.bob, ['read', 'manage']);
+  await addMember(owner, set, n, users.alice, ['read', 'edit', 'comment', 'review', 'merge', 'manage']);
+  await addMember(owner, set, n, users.dave, ['read']);
+  await addMember(owner, set, n, users.carol, ['read', 'manage']);
+  await addMember(owner, set, n, users.zoe, ['read']);
+  const beyond = await failure(setPermissions(n, users.bob, users.dave, ['read', 'edit']));
+  check(set, '成员命令：授予不能超出授予者自己的权限', beyond?.message === 'forbidden', beyond?.message);
+  const above = await failure(setPermissions(n, users.bob, users.alice, ['read']));
+  check(set, '成员命令：不能调整权限比自己多的成员', above?.message === 'forbidden', above?.message);
+  const before = await memberRow(n, users.dave);
+  const granted = await setPermissions(n, users.alice, users.dave, ['edit', 'read']);
+  const after = await memberRow(n, users.dave);
+  check(
+    set,
+    '成员命令：持有该权限的管理员可以授予，权限按词表排序存下，代次加一，结果带改动前的权限',
+    granted.generation === before.generation + 1 &&
+      after.permissions.join() === 'read,edit' &&
+      granted.previousPermissions.join() === 'read' &&
+      granted.userId === users.dave.id,
+    JSON.stringify(granted)
+  );
+  const stale = await failure(setPermissions(n, users.alice, users.dave, ['read'], before.generation));
+  check(set, '成员命令：带过期代次报 conflict（P0001）', stale?.message === 'conflict' && stale?.code === 'P0001');
+  const noRead = await failure(setPermissions(n, users.alice, users.dave, ['edit']));
+  const unknown = await failure(setPermissions(n, users.alice, users.dave, ['read', 'owner']));
+  check(
+    set,
+    '成员命令：有效成员必须有 read，词表以外的权限被拒',
+    noRead?.message === 'invalid' && unknown?.message === 'invalid'
+  );
+  const unverified = await failure(setPermissions(n, users.carol, users.zoe, ['read', 'manage']));
+  check(
+    set,
+    set.memberCommands.verifiedEmail ?
+      '成员命令：邮箱未验证的管理员不能改权限'
+    : '成员命令：不核邮箱时邮箱未验证的管理员也能改权限',
+    set.memberCommands.verifiedEmail ? unverified?.message === 'forbidden' : unverified === null,
+    unverified?.message
+  );
+  const members = await list(n, users.dave);
+  check(
+    set,
+    '成员命令：分区的可读成员按加入顺序列出全部有效成员，非成员得到空结果',
+    members.join() === [users.bob, users.alice, users.dave, users.carol, users.zoe].map(user => user.id).join() &&
+      (await list(n, users.yvonne)).length === 0,
+    `${members.length}`
+  );
+
+  // 分区 5：bob 是唯一的管理员
+  const last = 5;
+  await addMember(owner, set, last, users.bob, ['read', 'manage']);
+  await addMember(owner, set, last, users.dave, ['read']);
+  const demote = await failure(setPermissions(last, users.bob, users.bob, ['read']));
+  const remove = await failure(setPermissions(last, users.bob, users.bob, []));
+  const quit = await failure(leave(last, users.bob));
+  check(
+    set,
+    '成员命令：撤掉最后一名 manage、移出他、他自己退出都报 state，成员行不变',
+    [demote, remove, quit].every(error => error?.message === 'state') &&
+      (await memberRow(last, users.bob)).permissions.join() === 'read,manage'
+  );
+  const left = await leave(last, users.dave);
+  const gone = await memberRow(last, users.dave);
+  const again = await failure(leave(last, users.dave));
+  check(
+    set,
+    '成员命令：成员退出即停用、清空权限、代次加一，再退出报 forbidden；列成员不再含他',
+    left.userId === users.dave.id &&
+      !gone.active &&
+      gone.permissions.length === 0 &&
+      again?.message === 'forbidden' &&
+      !(await list(last, users.bob)).includes(users.dave.id),
+    JSON.stringify(gone)
+  );
+  await setPermissions(last, users.bob, users.dave, ['read']);
+  await setPermissions(last, users.bob, users.dave, []);
+  const removed = await memberRow(last, users.dave);
+  check(
+    set,
+    '成员命令：管理员能把停用的成员重新加回，权限给空即移出',
+    !removed.active && removed.permissions.length === 0 && removed.generation === gone.generation + 2
+  );
+  const { rows: privileges } = await owner.query(
+    `SELECT has_function_privilege('authenticated', $1, 'EXECUTE') AS authenticated,
+            has_function_privilege('anon', $1, 'EXECUTE') AS anon, has_function_privilege('public', $1, 'EXECUTE') AS public`,
+    [`${fns.setPermissions}(${cols.map(() => 'text').join(', ')}, text, text[], integer)`]
+  );
+  check(
+    set,
+    '成员命令：authenticated 执行，anon 与 PUBLIC 没有执行权',
+    privileges[0].authenticated && !privileges[0].anon && !privileges[0].public
+  );
+}
+
 async function runSet(set, index) {
   const name = `aiao-sql-${randomUUID().slice(0, 8)}-${index}`;
   try {
@@ -870,6 +1032,7 @@ async function runSet(set, index) {
       await auditArchive(set, owner, client, connection);
       await invitations(set, owner, client);
       await quota(set, owner, connection);
+      await memberCommands(set, owner, client);
     } finally {
       await client.end();
       await owner.end();

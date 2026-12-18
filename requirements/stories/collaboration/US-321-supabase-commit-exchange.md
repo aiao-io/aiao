@@ -105,7 +105,7 @@ tags: [collaboration, working-tree, supabase, commit-graph]
 
 - 下载每页从头沿第一父链走到已知提交，首次载入一条很长的历史时总成本随长度平方增长（1 万个提交、每页 100 个约 50 万次索引查找）；按主干序号取页（Admin 的 `mainline_seq`）在需要时再做。
 - 上传之后不在团队频道发通知（见上文「锁」），其他设备要自己拉取或由应用的服务端经 `teamEventStatement()` 发。
-- 演示应用 `dev-rx-supabase` 没有接提交交换（与 US-239 的演示没换同一个原因）；全栈 e2e 不涉及本故事。
+- 演示应用 `dev-rx-supabase` 没有接提交交换：提交与引用按团队 × 应用分区（`rx_team`），演示的成员按租户分区、没有应用这一层；全栈 e2e 不涉及本故事。
 
 ## 实现文件
 

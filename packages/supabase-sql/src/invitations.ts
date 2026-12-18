@@ -1,5 +1,6 @@
 import { checkMembers, partitionColumnsDdl, roleList, type MembersTable } from './caller-grants.js';
 import {
+  camelKey,
   commentHeader,
   qualifiedName,
   readTemplate,
@@ -85,7 +86,7 @@ export function invitationsSql(options: InvitationsOptions): string {
     partition_params: partition.map(column => `p_${column} text`).join(', '),
     partition_types: partition.map(() => 'text').join(', '),
     partition_args: partition.map(column => `p_${column}`).join(', '),
-    partition_result: partition.map(column => `${sqlLiteral(camel(column))}, p_${column}`).join(', '),
+    partition_result: partition.map(column => `${sqlLiteral(camelKey(column))}, p_${column}`).join(', '),
     match_i_params: matchParams(partition, 'i'),
     match_m_params: matchParams(partition, 'm'),
     match_w_params: matchParams(partition, 'w'),
@@ -102,9 +103,4 @@ export function invitationsSql(options: InvitationsOptions): string {
     decline_function: fn('decline'),
     executors: roleList(options.executors ?? ['authenticated'], 'executors')
   });
-}
-
-/** `team_id` → `teamId`：命令结果里的分区键按驼峰写。 */
-function camel(column: string): string {
-  return column.replace(/_([a-z0-9])/g, (_match, letter: string) => letter.toUpperCase());
 }

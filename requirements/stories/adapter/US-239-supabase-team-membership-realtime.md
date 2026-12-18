@@ -69,7 +69,12 @@ tags: [adapter, supabase, membership, realtime, presence]
 - AC#6 ✅：两个成员加入同一团队频道，一个上报正在看的记录，另一个的在线列表里出现他与这条记录；他离开频道后立即消失。网络中断（没有 FIN）：经本机转发连栈，切断时只丢客户端一侧、服务端一侧的连接留着不关，Realtime 在空闲超时后移除他的在线状态，本机实测约 60 秒（与 ADMIN-US-219 的约 59 秒同一量级），用例等待上限 150 秒。
 - AC#7 ✅：非成员加入团队频道，状态为 `denied`（`realtime.messages` 上的频道策略按授权快照判定）；已被移出的成员与邮箱未验证的成员同样被拒。广播只由服务端写入：登录用户调 `rx_team_broadcast()` 报 42501；service_role 发带业务内容的载荷报 `invalid`，合规的载荷可发。
 - 三框架：`useTeamChannel(channel)` 三端各三条同名用例（挂载当场是当前快照、在线成员 / 变更通知 / 撤权事件随状态流更新、卸载后退订）；Angular 返回 `Signal`、Vue 返回 `ComputedRef`、React 返回渲染快照，字段名一致。
-- 范围里没有落 AC 的一项：`apps/dev-rx-supabase/supabase/catalog-demo.sql` 的演示覆盖还没换成本包的参考实现，作用域键怎么统一待 owner 定（技术笔记「演示没有换」）；文档口径已统一。
+- 范围里没有落 AC 的一项「`rx_caller_grants()` / `rx_caller_scopes()` 从参考成员表派生，替换演示里的覆盖」（owner 定：参考 SQL 的作用域前缀可配，演示按 `tenant:` 生成）：
+  - 模板：`@aiao/supabase-sql` 新增成员命令模板 `membersSql`（`templates/members.sql`：列成员、改权限（给空即移出）、退出），规则就是本包 `sql/04-members.sql` 的那一组；作用域键前缀随 `scope` 参数，与授权快照模板同一个写法（`'team:{team_id}'` / `'tenant:{tenant_id}'`）。本包传 `team:`，`02`、`03` 的生成物不变（`pnpm nx run rx-plugin-team:generate-sql --check` 与 `rx-plugin-team:test` 通过）；Admin 的四份生成物也不变（`admin-collaboration` 的 `sql-templates.spec.ts` 通过）。单测 `packages/supabase-sql/src/templates.spec.ts` 的 `membersSql` 一组（先红后绿）；`pnpm nx run supabase-sql:test-postgres` 两组参数各加一组成员命令用例（授予不超出授予者、不能调整权限更多的成员、代次与 `conflict`、有效成员必须有 read、核与不核邮箱、列成员与非成员空结果、最后一名 manage 撤不掉 / 移不出 / 退不出、退出即停用、停用的重新加回与移出、执行权；第二组换函数名、锁的分区表键列另起名、不核邮箱），全部通过。
+  - 演示：`catalog-demo.sql` 的成员表 `demo_tenant_members`、`rx_caller_grants()` / `rx_caller_scopes()` 与成员命令改为文件里的生成区，由 `apps/dev-rx-supabase/scripts/generate-sql.mjs` 按 `tenant:` 渲染（`pnpm nx run dev-rx-supabase:generate-sql`，单测 `src/app/catalog/catalog-demo-sql.spec.ts` 核对生成区与参数一致、手写部分不再定义成员表与这两个函数）；手写的成员表与授权覆盖、`demo_assert_keeps_manager` 与初始管理员触发器删掉。成员表不授给客户端，与参考实现同一个口径。参考实现没有的演示入口是薄包装：新增 `demo_join_tenant`（自助加入只得 read、演示账号按登记授予管理员、退出过的重新启用），`demo_set_member_permissions` / `demo_leave_tenant` / `demo_tenant_member_list` 签名不变，改调生成的成员命令，错误码换回原来的中文提示与 SQLSTATE。US-234 时的旧成员表第一次重新加载时迁到新形状：本机栈上先装旧文件、写三条旧成员关系，再加载新文件两遍（一遍逐条、一遍单事务），成员关系、权限（按词表排序）与加入顺序原样搬过去，旧表与旧函数删掉，客户端角色对成员表没有任何权限。
+  - 可见行为不变：自助加入任意租户（员工只有 read）、演示账号首次加入默认租户是管理员、「管理员 / 员工」两档切换、最后一个管理员撤不掉也退不出（提示原文不变）、匿名用户能加入也能被升为管理员（演示的授权快照与成员命令都不核邮箱）、成员列表只对管理员开放且匿名用户没有邮箱。参考实现多出的两条规则（不能授予自己没有的权限、不能调整权限比自己多的成员）在演示里碰不到：演示的管理员都是 read + edit + manage，界面只给两档。依据：适配器真栈用例 `tenant-member-permissions`（US-234 AC#2～#9、#18、#19）、`caller-grants-source`、`change-history`、`catalog-local-writes` 照常通过（自助加入改走 `demo_join_tenant`，service_role 直写的成员行补上 `active`、`generation`，AC#7 另验重复加入报 23505），迁移之后再跑一遍同样通过。
+  - 客户端：`joinTenant` 改调 `demo_join_tenant`（单测 `catalog-remote.spec.ts`），其余入口不变；演示 e2e 的选择器不用改。
+  - 复验：`pnpm nx run rx-adapter-supabase:test-env` 后 `pnpm nx run rx-adapter-supabase:sql-security-regressions` 全过；`pnpm nx run rx-adapter-supabase:test` 全量跑里唯一失败的是 `catalog-local-writes` 的 AC#7（本机写与远端写按编辑时刻 LWW，满载时浏览器与数据库容器的时钟先后颠倒，与成员无关），单独或与成员用例一起重跑都过；`dev-rx-supabase` 单测；Admin 的 `install.integration.spec.ts`（在回滚的事务里执行演示 SQL）通过；`rx-plugin-team:test-stack`。演示 e2e（`apps/dev-rx-supabase-e2e`）由 PR #12 的 CI 验证。
 
 ## 技术笔记
 
@@ -84,13 +89,16 @@ tags: [adapter, supabase, membership, realtime, presence]
 - 撤权广播由成员表上的触发器发：任何路径（成员命令、接受邀请、部署方直接改表）改了成员行，团队修订号加一、同一个事务里发 `changed`（`kinds: ['members']`、成员标识）；原来可读的成员少了任何一项权限（含移出、退出）另发 `revoked`。服务端自己的业务事件经 `rx_team_broadcast()`（只授给 service_role），载荷只能有 `revision`、`kinds`、`ids`、`userIds`
 - 错误码：版本或代次过期（`conflict`）用 SQLSTATE `P0001`，不用 `40001`——后者是序列化失败，经 PostgREST 调用时约一分钟后才以别的错误返回，客户端拿不到 `conflict`（序列化失败按可重试处理）。同一处修正落在 `@aiao/supabase-sql` 的邀请模板（命令部分，Admin 不取这一部分，生成物不变）
 - 在线状态：会话标识是 Presence 的键，载荷只有成员标识与正在看的记录；每次（重新）订阅成功后重新上报，位置不变不重复上报。网络中断时由 Realtime 的空闲超时移除（本机约 60 秒），AC#6 的「超时」按这一量级
-- 演示没有换：`catalog-demo.sql` 的成员模型是演示专用的「自助加入任意租户」，作用域键是 `tenant:<租户>`、成员的用户标识是 uuid，商品的写策略、共享夹具 `CatalogItem`（`@aiao/rx-test`）的作用域、适配器的真栈用例（US-234 / US-029 / US-229）与 `dev-rx-supabase` 的成员面板都按它写。改用本包要么把演示的作用域键整体换成 `team:`（连带夹具、适配器用例与三端演示 e2e），要么让参考 SQL 的作用域前缀可配；两条路都牵动 CI 才能跑的演示 e2e，本次没有动，留给 owner 定。文档口径已统一：Supabase 适配器文档「配置成员权限」指向本包作为参考实现（定义者函数、成员表不授给客户端），演示注明不是生产写法
+- 演示换成生成物（owner 定：参考 SQL 的作用域前缀可配）：作用域键前缀不另设参数——授权快照模板原来就收作用域键模式 `scope`（花括号是分区列，前缀是模式里的文本段），新的成员命令模板收同一个参数，参考实现传 `team:{team_id}`、演示传 `tenant:{tenant_id}`。演示的成员表放在 `public`（只为 service_role 的测试与运维经 REST 准备成员，`anon` / `authenticated` 没有任何权限），生成的成员命令放在私有 schema `demo_private`（客户端没有 USAGE、PostgREST 不暴露），只经 public 下的演示入口调用。授权快照与成员命令都不核邮箱（`verifiedEmail: false`）：演示的匿名用户也能加入租户、被升为管理员，原来就是这样。演示入口对参考实现的差异只在入口层补：界面不带代次，包装锁住租户行后读目标当前的代次交给命令；演示的成员一直有 read，权限不含 read 在包装里就拒绝（移出只经退出）；退出由删行改为参考实现的停用，再加入是重新启用（代次加一）；成员列表的返回列去掉 `"createdAt"`（成员表按加入顺序编号，不记加入时间，界面没用到它）。生成区写在 `catalog-demo.sql` 里而不是另起一个文件：初始化链（`docker/init-db.sh`、CI 的 supabase action、Admin 的安装集核对、README 的手动重载）都只加载这一个文件，旧表的迁移也要排在生成的建表语句之前
+- 本包的 `04-members.sql` 暂不改成成员命令模板的生成物：规则逐条相同（模板由它泛化而来，`test-postgres` 与本包 `test-stack` 各验一遍），但生成会换掉注释与错误细节的文本（`TeamCommandError` 的消息带细节），而 US-322 要按锁顺序整合成员命令（本故事 Out of Scope）；等它定了再一并生成，免得两边同时改这份文件
 
 ## 实现文件
 
 - `packages/rx-plugin-team/` — 新插件包：客户端（`src/channel.ts`、`src/members.ts`、`src/plugin.ts`）、`./server`（`src/server.ts`）、参考 SQL（`sql/`，`02`、`03` 由 `scripts/generate-sql.mjs` 从模板生成）、一次性栈验收（`scripts/stack.mjs`、`src/__tests__/stack/`）
 - `packages/rx-plugin-team-angular/`、`packages/rx-plugin-team-react/`、`packages/rx-plugin-team-vue/` — 三端绑定 `useTeamChannel`
 - `packages/supabase-sql/templates/invitations.sql` — 版本过期改用 `P0001`
+- `packages/supabase-sql/templates/members.sql`、`src/members.ts` — 成员命令模板 `membersSql`（作用域键前缀随 `scope`），验收用例在 `scripts/acceptance.mjs`
+- `apps/dev-rx-supabase/supabase/catalog-demo.sql`、`scripts/generate-sql.mjs` — 演示的成员表、授权快照与成员命令改为按 `tenant:` 生成，演示入口改为薄包装，旧成员表迁移；`src/app/catalog/catalog-remote.ts` 的自助加入改调 `demo_join_tenant`
 - `website/docs/adapters/supabase.md`（及英文版）— 成员权限一节指向参考实现
 
 ## References

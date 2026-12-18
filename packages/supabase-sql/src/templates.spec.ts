@@ -1,6 +1,7 @@
 import { auditArchiveCronSql, auditArchiveSql } from './audit-archive.js';
 import { callerGrantsSql } from './caller-grants.js';
 import { invitationsSql } from './invitations.js';
+import { membersSql } from './members.js';
 import { quotaSql } from './quota.js';
 import { SqlTemplateError } from './template.js';
 
@@ -56,6 +57,106 @@ describe('callerGrantsSql', () => {
       /at least one column/
     );
     expect(() => callerGrantsSql({ members, scope: '{team_id}', executors: [] })).toThrow(/at least one role/);
+  });
+});
+
+describe('membersSql', () => {
+  const base = { members, partitionTable: { table: 'team_private.teams' }, scope: 'team:{team_id}' };
+
+  it('默认输出列成员、改权限与退出三个定义者函数，先锁分区行，改权限的调用者要邮箱已验证', () => {
+    const sql = membersSql(base);
+    expect(sql).toContain('BEGIN;');
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION public.rx_member_list(p_team_id text)');
+    expect(sql).toContain("AND ('team:' || p_team_id) = ANY (public.rx_caller_scopes('read'))");
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION public.rx_member_set_permissions(');
+    expect(sql).toContain('  p_team_id text, p_user_id text, p_permissions text[], p_expected_generation integer)');
+    expect(sql).toContain('PERFORM 1 FROM team_private.teams w WHERE w.team_id = p_team_id FOR UPDATE;');
+    expect(sql).toContain('v_actor team_private.members%ROWTYPE;');
+    expect(sql).toContain(
+      "  WHERE m.team_id = p_team_id AND m.user_id = auth.uid()::text AND m.can_read AND 'manage' = ANY (m.permissions)\n" +
+        '    AND EXISTS (SELECT 1 FROM auth.users u WHERE u.id = auth.uid() AND u.email_confirmed_at IS NOT NULL);'
+    );
+    expect(sql).toContain(
+      "v_vocabulary constant text[] := ARRAY['read', 'edit', 'comment', 'review', 'merge', 'manage']::text[];"
+    );
+    expect(sql).toContain("RAISE EXCEPTION 'state' USING ERRCODE = '22023'");
+    expect(sql).toContain("RETURN jsonb_build_object('teamId', p_team_id, 'userId', p_user_id,");
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION public.rx_member_leave(p_team_id text)');
+    expect(sql).toContain(
+      'GRANT EXECUTE ON FUNCTION public.rx_member_set_permissions(text, text, text[], integer) TO authenticated;'
+    );
+    expect(sql).toContain("NOTIFY pgrst, 'reload schema';");
+    expect(sql).toContain('COMMIT;');
+    expect(sql).not.toContain('{{');
+  });
+
+  it('作用域前缀跟着 scope 走：tenant: 前缀、分区表的键列另起名、不核邮箱、函数放进私有 schema', () => {
+    const sql = membersSql({
+      members: { table: 'public.demo_tenant_members', partition: ['tenant_id'] },
+      partitionTable: { table: 'public.demo_tenants', columns: ['id'] },
+      scope: 'tenant:{tenant_id}',
+      verifiedEmail: false,
+      functions: {
+        list: 'demo_private.tenant_member_list',
+        setPermissions: 'demo_private.tenant_set_permissions',
+        leave: 'demo_private.tenant_leave'
+      },
+      transaction: false
+    });
+    expect(sql).not.toContain('BEGIN;');
+    expect(sql).not.toContain('COMMIT;');
+    expect(sql).not.toContain('team');
+    expect(sql).not.toContain('email_confirmed_at');
+    expect(sql).toContain("AND ('tenant:' || p_tenant_id) = ANY (public.rx_caller_scopes('read'))");
+    expect(sql).toContain('PERFORM 1 FROM public.demo_tenants w WHERE w.id = p_tenant_id FOR UPDATE;');
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION demo_private.tenant_set_permissions(');
+    expect(sql).toContain("RETURN jsonb_build_object('tenantId', p_tenant_id, 'userId', p_user_id,");
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION demo_private.tenant_leave(text) TO authenticated;');
+  });
+
+  it('两个分区列：入参与作用域键按分区列拼出；只要改权限一部分', () => {
+    const sql = membersSql({
+      members: { table: 'org_core.people', partition: ['org_id', 'unit_id'] },
+      partitionTable: { table: 'org_core.units' },
+      scope: 'org:{org_id}/unit:{unit_id}',
+      scopesFunction: 'org_core.caller_scopes',
+      parts: ['permissions'],
+      executors: ['authenticated', 'service_role']
+    });
+    expect(sql).not.toContain('rx_member_list');
+    expect(sql).not.toContain('rx_member_leave');
+    expect(sql).toContain(
+      '  p_org_id text, p_unit_id text, p_user_id text, p_permissions text[], p_expected_generation integer)'
+    );
+    expect(sql).toContain(
+      'PERFORM 1 FROM org_core.units w WHERE w.org_id = p_org_id AND w.unit_id = p_unit_id FOR UPDATE;'
+    );
+    expect(sql).toContain("RETURN jsonb_build_object('orgId', p_org_id, 'unitId', p_unit_id, 'userId', p_user_id,");
+    expect(sql).toContain(
+      'GRANT EXECUTE ON FUNCTION public.rx_member_set_permissions(text, text, text, text[], integer) TO authenticated, service_role;'
+    );
+  });
+
+  it('列成员按作用域键模式判读权限，模式里每个分区列都换成入参', () => {
+    const sql = membersSql({
+      members: { table: 'org_core.people', partition: ['org_id', 'unit_id'] },
+      partitionTable: { table: 'org_core.units' },
+      scope: 'org:{org_id}/unit:{unit_id}',
+      scopesFunction: 'org_core.caller_scopes',
+      parts: ['list']
+    });
+    expect(sql).toContain("AND ('org:' || p_org_id || '/unit:' || p_unit_id) = ANY (org_core.caller_scopes('read'))");
+  });
+
+  it('参数不合规时报错', () => {
+    expect(() => membersSql({ ...base, scope: 'team:{tenant_id}' })).toThrow(SqlTemplateError);
+    expect(() => membersSql({ ...base, partitionTable: { table: 'team_private.teams', columns: [] } })).toThrow(
+      /partitionTable.columns/
+    );
+    expect(() => membersSql({ ...base, vocabulary: ['read', 'edit'] })).toThrow(/manage/);
+    expect(() => membersSql({ ...base, vocabulary: ['edit', 'manage'] })).toThrow(/read/);
+    expect(() => membersSql({ ...base, executors: [] })).toThrow(/at least one role/);
+    expect(() => membersSql({ ...base, functions: { leave: 'rx_member_leave' } })).toThrow(/schema-qualified/);
   });
 });
 
