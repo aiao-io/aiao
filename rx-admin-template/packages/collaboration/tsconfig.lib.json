@@ -51,6 +51,9 @@
     },
     {
       "path": "../../../packages/rx-model/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/supabase-jwt/tsconfig.lib.json"
     }
   ]
 }

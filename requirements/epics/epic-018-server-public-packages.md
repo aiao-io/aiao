@@ -1,6 +1,6 @@
 ---
 id: epic-018-server-public-packages
-status: Backlog
+status: In Progress
 startDate: TBD
 targetDate: TBD
 owner: jimmy

@@ -14,6 +14,7 @@ const scopes = [
   { value: 'aiao',                        name: 'aiao:                           框架变更' },
   { value: 'website',                     name: 'website:                        website 变更' },
   { value: 'utils',                       name: 'utils:                          utils 变更' },
+  { value: 'supabase-jwt',                name: 'supabase-jwt:                   supabase-jwt 变更' },
   { value: 'code-editor',                 name: 'code-editor:                    code-editor 变更' },
   { value: 'i18n',                        name: 'i18n:                            i18n 变更' },
   { value: 'rx',                          name: 'rx:                             rx 变更' },

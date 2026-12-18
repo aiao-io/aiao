@@ -1,0 +1,53 @@
+{
+  "name": "@aiao/supabase-jwt",
+  "version": "0.0.30",
+  "description": "Local verification of Supabase access tokens with WebCrypto: JWKS (ES256 / RS256) or HS256, chosen explicitly at startup; runs unchanged on Node, Deno and Workers.",
+  "homepage": "https://rx.aiao.io/docs/",
+  "bugs": {
+    "url": "https://github.com/aiao-io/aiao/issues"
+  },
+  "keywords": [
+    "aiao",
+    "supabase",
+    "jwt",
+    "jwks",
+    "webcrypto",
+    "auth"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
+    "directory": "packages/supabase-jwt"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "supabase-jwt",
+    "tags": [
+      "js-lib"
+    ]
+  }
+}

@@ -1,7 +1,7 @@
 ---
 id: US-913
 title: Supabase JWT 本地验签包：@aiao/supabase-jwt
-status: Backlog
+status: In Review
 priority: High
 epic: epic-018-server-public-packages
 created: 2026-12-08
@@ -45,22 +45,33 @@ tags: [supabase, jwt, auth, server, packaging]
 
 | #   | 前置条件                               | 操作                                   | 预期结果                                                                                               | 状态 |
 | --- | -------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---- |
-| 1   | 配置 JWKS issuer                       | 用 GoTrue 签发的有效 access token 验签 | 返回身份；签名、过期或受众不符的 token 被拒                                                            | ⬜   |
-| 2   | 配置 HS256 共享密钥（本地栈）          | 用该密钥签发的 token 验签              | 通过；两种签名方式只能二选一                                                                           | ⬜   |
-| 3   | 只配其一、都配或都不配                 | 启动校验器                             | 都缺或都给时启动即失败；运行中不切换、不回退                                                           | ⬜   |
-| 4   | 有效会话与轮换后的 JWKS                | 验签并观测网络调用                     | 密钥已缓存时零网络调用；公钥轮换后新 token 经 kid 未命中刷新路径可验；刷新后仍未知按「验签不可用」拒绝 | ⬜   |
-| 5   | Node、Deno 与 Workers（workerd）运行时 | 跑同一组用例                           | 结果一致（WebCrypto 同代码）                                                                           | ⬜   |
-| 6   | 账号已删除、token 未过期               | 验签                                   | 仍通过（按残留窗口口径），包文档写明该语义                                                             | ⬜   |
-| 7   | 协作包改从本包导入                     | 跑协作包单测、Deno 验签用例与全栈 e2e  | 全部通过；协作包里不再有验签实现的副本                                                                 | ⬜   |
+| 1   | 配置 JWKS issuer                       | 用 GoTrue 签发的有效 access token 验签 | 返回身份；签名、过期或受众不符的 token 被拒                                                            | ✅   |
+| 2   | 配置 HS256 共享密钥（本地栈）          | 用该密钥签发的 token 验签              | 通过；两种签名方式只能二选一                                                                           | ✅   |
+| 3   | 只配其一、都配或都不配                 | 启动校验器                             | 都缺或都给时启动即失败；运行中不切换、不回退                                                           | ✅   |
+| 4   | 有效会话与轮换后的 JWKS                | 验签并观测网络调用                     | 密钥已缓存时零网络调用；公钥轮换后新 token 经 kid 未命中刷新路径可验；刷新后仍未知按「验签不可用」拒绝 | ✅   |
+| 5   | Node、Deno 与 Workers（workerd）运行时 | 跑同一组用例                           | 结果一致（WebCrypto 同代码）                                                                           | ✅   |
+| 6   | 账号已删除、token 未过期               | 验签                                   | 仍通过（按残留窗口口径），包文档写明该语义                                                             | ✅   |
+| 7   | 协作包改从本包导入                     | 跑协作包单测、Deno 验签用例与全栈 e2e  | 全部通过；协作包里不再有验签实现的副本                                                                 | ⚠️   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：待实现 PR 内按 AC 编号补齐（证据规则见 story 模板）。
+验收证据：
+
+- 包：`packages/supabase-jwt`（`@aiao/supabase-jwt`，0.0.30，`js-lib`，零依赖，进 Nx release 的 `packages/*`、`requirements/package-graph.json` 与 `requirements/api-baseline/supabase-jwt.json`）。单测 `src/verifier.spec.ts`；真 GoTrue 验收 `scripts/gotrue.mjs`；跨运行时驱动 `scripts/runtimes/run-specs.mjs`（仓库根，与 US-914 共用）。复验：`pnpm nx run-many -t lint test build typecheck -p supabase-jwt`、`pnpm nx run supabase-jwt:test-gotrue`、`pnpm nx run supabase-jwt:test-runtimes`。
+- AC#1 ✅：`test-gotrue` 起一次性的 `supabase/postgres` + `supabase/gotrue:v2.189.0`（与 CLI 栈同版本），GoTrue 配 ES256 签名密钥，注册账号拿到的 access token 按它的 `/.well-known/jwks.json` 验签通过、身份取自 sub 与 email；篡改载荷、签发者不符、受众不符与过期的令牌按 `invalid` 被拒。单测另覆盖 RS256、算法混淆（拿公钥当 HS256 密钥）、缺 kid、`none` 头部与格式不对的令牌。
+- AC#2 ✅：`test-gotrue` 的第二个 GoTrue 只配共享密钥，签发的 HS256 令牌按 `{ kind: 'secret' }` 规则通过、按 JWKS 规则不通过；单测「HS256 共享密钥（本机隔离栈）的本地验签」覆盖有效期、签发者、受众、角色与 sub 的拒绝面。规则只能是两种之一（类型上是判别联合，工厂对未知 `kind` 按 `configuration` 拒绝）。
+- AC#3 ✅：单测「签名方式由部署环境显式二选一」：`supabaseJwtRulesFromEnv` 在都缺、都给（含都为空串）时抛 `configuration`（`reason: 'signing-keys'`，只带变量名、不带变量值）；JWKS 缺签发者、地址不合法同样抛出；`createSupabaseJwtVerifier` 在创建时再校验一遍规则。校验器只按创建时的规则走一条路径，没有运行中切换或回退的分支。
+- AC#4 ✅：单测「公钥轮换」「刷新后仍未知的 kid」「并发的未命中只取一次」：缓存命中零网络调用；kid 未命中时 30 秒退避内不刷新、按 `unavailable` 拒绝，退避后刷新一次再验；刷新后仍未知按 `unavailable` 拒绝；JWKS 非 2xx、超时、非 JSON、公钥不可导入同样按 `unavailable`，失败冷却 5 秒。`test-gotrue` 在真 GoTrue 上换签名密钥（同一地址，旧公钥仍发布）复现：轮换前一次 JWKS 请求，新 kid 刷新后通过（共两次），伪造的 kid 刷新后按 `unavailable` 拒绝。
+- AC#5 ✅：`pnpm nx run supabase-jwt:test-runtimes` 把 `src/verifier.spec.ts` 原样打成一个产物（`vitest` 换成最小替身），在 Node、Supabase Edge Runtime v1.74（docker，内置 Deno 2.1.4，即 Edge Function 线上运行时）与 workerd（wrangler 本地运行时，`nodejs_compat`）里各跑一遍，三端全部通过且用例名单一致。用例只用 WebCrypto 签测试令牌，不用 `node:crypto` / Buffer。说明：本机没有独立的 Deno CLI，`--runtimes=deno`（`deno test`）未跑，Deno 一端是 Edge Runtime。
+- AC#6 ✅：`test-gotrue` 在库里删掉账号后，删除前签发、未过期的令牌仍通过本地验签；单测「残留窗口」同样钉住本包从不访问 Auth。语义写进包 README「公开语义：残留窗口」与 `createSupabaseJwtVerifier` 的 TSDoc。
+- AC#7 ⚠️：协作包 `identity.ts` 只剩接缝（Node / Edge 的变量名、把 `SupabaseJwtError` 换成协作错误码、`confirm` 向 Auth 确认邮箱），验签、JWKS 缓存与 base64url 解码都从本包导入；`encoding.ts` 删掉 `fromBase64Url` / `base64UrlJson`，`config.ts` 读 anon key 角色改用 `unverifiedClaims`。`pnpm nx run admin-collaboration:test` 全部通过；`identity.spec.ts`（`scripts/deno-identity.mjs` 的打包方式）在 Supabase Edge Runtime 里全部通过；`pnpm nx run admin-collaboration:test-integration`（一次性 PG 容器，命令入口的契约用例在 Node 与 Edge Runtime 各跑一遍）全部通过。**还差**：`admin-collaboration:test-deno` 的第一步需要本机 Deno CLI，本机没有，未跑通；Admin 三端全栈 e2e 不在本机跑，由 PR #12 的 CI 验证（按 roadmap 批次 23，改协作包的 PR 以 Admin 全栈 e2e 的三端分片放行）。
 
 ## 技术笔记
 
 - 来源：协作命令入口 `rx-admin-template/packages/collaboration/src/server/identity.ts` 与 `encoding.ts` 的验签部分，已在 main；回归基线是同目录的 `identity.spec.ts` 与 `scripts/deno-identity.mjs`
 - 配置校验放工厂（启动路径），运行中零分支切换；错误码区分「验签不通过」与「验签不可用」（调用方可映射 401 / 503）
+- 行为变化（随本故事落到 Admin）：原实现把「刷新后仍找不到的 kid」与「退避期内的未知 kid」按 `unauthenticated`（401）拒绝，本包按 AC#4 改为「验签不可用」，协作入口随之回 503 `unavailable`；其余拒绝面不变
+- 接口：`createSupabaseJwtVerifier({ rules, fetch?, timeoutMs?, now? })` → `verify(token)` 返回 `{ sub, email, claims }`；`supabaseJwtRulesFromEnv(env, variables)` 的变量名由调用方给（Edge Function 不能用 `SUPABASE_` 前缀）；`SupabaseJwtError` 的 `code` 为 `invalid` / `unavailable` / `configuration`，配置错误另带 `reason` 与 `variables`；`unverifiedClaims` 只解码不验签，供启动时检查 API key 角色
 
 ## 实现文件
 

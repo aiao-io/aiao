@@ -33,6 +33,9 @@
     },
     {
       "path": "../../../packages/rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/supabase-jwt/tsconfig.lib.json"
     }
   ]
 }

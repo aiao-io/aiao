@@ -2984,6 +2984,8 @@ importers:
         specifier: ^3.5.47
         version: 3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb))
 
+  packages/supabase-jwt: {}
+
   packages/utils:
     dependencies:
       fastest-levenshtein:
@@ -3293,6 +3295,9 @@ importers:
       '@aiao/rx-plugin-working-tree':
         specifier: workspace:*
         version: link:../../../packages/rx-plugin-working-tree
+      '@aiao/supabase-jwt':
+        specifier: workspace:*
+        version: link:../../../packages/supabase-jwt
       '@supabase/supabase-js':
         specifier: ^2.120.0
         version: 2.120.0(@opentelemetry/api@1.10.0)

@@ -1,0 +1,62 @@
+{
+  "entries": {
+    ".": [
+      {
+        "name": "assertSupabaseJwtRules",
+        "kind": "value"
+      },
+      {
+        "name": "createSupabaseJwtVerifier",
+        "kind": "value"
+      },
+      {
+        "name": "SigningKeys",
+        "kind": "type"
+      },
+      {
+        "name": "SupabaseJwtConfigurationReason",
+        "kind": "type"
+      },
+      {
+        "name": "SupabaseJwtError",
+        "kind": "both"
+      },
+      {
+        "name": "SupabaseJwtErrorCode",
+        "kind": "type"
+      },
+      {
+        "name": "SupabaseJwtErrorOptions",
+        "kind": "type"
+      },
+      {
+        "name": "SupabaseJwtRules",
+        "kind": "type"
+      },
+      {
+        "name": "supabaseJwtRulesFromEnv",
+        "kind": "value"
+      },
+      {
+        "name": "SupabaseJwtVariables",
+        "kind": "type"
+      },
+      {
+        "name": "SupabaseJwtVerifier",
+        "kind": "type"
+      },
+      {
+        "name": "SupabaseJwtVerifierOptions",
+        "kind": "type"
+      },
+      {
+        "name": "SupabaseSession",
+        "kind": "type"
+      },
+      {
+        "name": "unverifiedClaims",
+        "kind": "value"
+      }
+    ]
+  }
+}

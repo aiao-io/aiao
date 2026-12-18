@@ -563,6 +563,15 @@
       "framework": "vue"
     },
     {
+      "name": "@aiao/supabase-jwt",
+      "description": "Supabase access token 的服务端本地验签：WebCrypto 验 JWKS（ES256 / RS256）或 HS256，签名方式启动时显式二选一，稳态不访问 Auth。",
+      "role": "standalone",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null,
+      "notes": "服务端包，不依赖任何 @aiao 包；只用 WebCrypto 与标准库，Deno（Supabase Edge Function）与 Workers（workerd）跑同一份代码，hosts 词表里没有这两项。"
+    },
+    {
       "name": "@aiao/utils",
       "description": "Aiao 项目通用工具库，提供常用的工具函数。",
       "role": "standalone",

@@ -1,7 +1,13 @@
 import { createHmac, generateKeyPairSync, randomUUID, sign as signBytes, type KeyObject } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { CollaborationError } from '../model.js';
-import { createIdentities, tokenRulesFromEnv, type AuthLookup, type TokenRules } from './identity.js';
+import {
+  createIdentities,
+  edgeTokenVariables,
+  tokenRulesFromEnv,
+  type AuthLookup,
+  type TokenRules
+} from './identity.js';
 
 /** 测试令牌：按 JWS 紧凑格式自己签，不依赖任何 JWT 库。 */
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -67,6 +73,32 @@ describe('部署环境必须显式二选一签名密钥，配置不全时启动�
     ).toThrow(CollaborationError);
     expect(() => tokenRulesFromEnv({ SUPABASE_JWKS_URL: '', SUPABASE_JWT_SECRET: '' })).toThrow(CollaborationError);
   });
+  it('配置错误带出出错的变量名（协作错误码 configuration）', () => {
+    const thrown = (work: () => unknown) => {
+      try {
+        work();
+      } catch (error) {
+        const { code, message, details } = error as CollaborationError;
+        return { code, message, details };
+      }
+      return undefined;
+    };
+    expect(thrown(() => tokenRulesFromEnv({}))).toEqual({
+      code: 'configuration',
+      message: '身份校验必须且只能配置一种签名密钥',
+      details: { variables: ['SUPABASE_JWKS_URL', 'SUPABASE_JWT_SECRET'] }
+    });
+    expect(thrown(() => tokenRulesFromEnv({ ADMIN_JWKS_URL: 'https://x.test/jwks' }, edgeTokenVariables))).toEqual({
+      code: 'configuration',
+      message: '使用 JWKS 校验令牌时必须配置签发者',
+      details: { variables: ['ADMIN_JWT_ISSUER'] }
+    });
+    expect(
+      thrown(() =>
+        createIdentities({ rules: { keys: { kind: 'secret', secret: '' }, issuer: undefined }, auth: noAuth })
+      )
+    ).toMatchObject({ code: 'configuration' });
+  });
   it('JWKS 必须同时配置签发者；共享密钥模式的签发者可选，未配置即要求令牌不带 iss', () => {
     expect(() => tokenRulesFromEnv({ SUPABASE_JWKS_URL: 'https://x.test/jwks' })).toThrow(CollaborationError);
     expect(
@@ -85,6 +117,11 @@ describe('部署环境必须显式二选一签名密钥，配置不全时启动�
   });
 });
 
+/**
+ * 验签本身的完整用例在 `@aiao/supabase-jwt`（packages/supabase-jwt/src/verifier.spec.ts，Node / Deno / workerd 各跑一遍）；
+ * 这里只钉协作入口的接缝：环境变量名、错误换成协作错误码（验签不通过 → unauthenticated、验签不可用 → unavailable、
+ * 配置错误 → configuration）、会话换成协作身份，以及接受邀请时向 Auth 确认邮箱。
+ */
 describe('HS256 共享密钥（本机隔离栈）的本地验签', () => {
   const secret = 'local-hs256-secret-with-at-least-32-characters';
   const rules: TokenRules = { keys: { kind: 'secret', secret }, issuer: undefined };
@@ -111,29 +148,6 @@ describe('HS256 共享密钥（本机隔离栈）的本地验签', () => {
     ['缺少 sub', { sub: '' }]
   ])('拒绝%s的令牌', async (_label, overrides) => {
     expect(await codeOf(() => identities.verify(signed(overrides)))).toBe('unauthenticated');
-  });
-  it('拒绝被篡改的载荷、伪造的签名、换成 none 或非对称算法的头部', async () => {
-    const [header, , signature] = signed().split('.');
-    const forged = `${header}.${encode(claims({ sub: randomUUID() }))}.${signature}`;
-    expect(await codeOf(() => identities.verify(forged))).toBe('unauthenticated');
-    expect(
-      await codeOf(() => identities.verify(token({ alg: 'HS256' }, claims(), hs256('another-secret-entirely'))))
-    ).toBe('unauthenticated');
-    expect(await codeOf(() => identities.verify(`${encode({ alg: 'none' })}.${encode(claims())}.`))).toBe(
-      'unauthenticated'
-    );
-    expect(await codeOf(() => identities.verify(signed({}, { alg: 'RS256' })))).toBe('unauthenticated');
-    expect(await codeOf(() => identities.verify('not-a-token'))).toBe('unauthenticated');
-  });
-  it('配置了签发者时只接受该签发者签发的令牌', async () => {
-    const strict = createIdentities({
-      rules: { keys: { kind: 'secret', secret }, issuer: 'http://local/auth/v1' },
-      auth: noAuth,
-      now: () => now
-    });
-    await expect(strict.verify(signed({ iss: 'http://local/auth/v1' }))).resolves.toMatchObject({ id: user });
-    expect(await codeOf(() => strict.verify(signed()))).toBe('unauthenticated');
-    expect(await codeOf(() => strict.verify(signed({ iss: 'http://local/auth/v2' })))).toBe('unauthenticated');
   });
 });
 
@@ -172,72 +186,6 @@ describe('非对称签名密钥（JWKS）的本地验签', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(noAuth.getUser).not.toHaveBeenCalled();
   });
-  it.each([
-    ['已过期', { exp: now / 1000 - 1 }],
-    ['签发者不对', { iss: 'https://other.supabase.test/auth/v1' }],
-    ['缺少签发者', { iss: undefined }],
-    ['受众不对', { aud: ['anon'] }],
-    ['角色不对', { role: 'service_role' }]
-  ])('拒绝%s的令牌', async (_label, overrides) => {
-    const identities = createIdentities({
-      rules,
-      auth: noAuth,
-      now: () => now,
-      fetch: jwks([jwk(ec.publicKey, 'ec-1', 'ES256')])
-    });
-    expect(
-      await codeOf(() => identities.verify(signedBy(es256(ec.privateKey), { alg: 'ES256', kid: 'ec-1' }, overrides)))
-    ).toBe('unauthenticated');
-  });
-  it('拒绝篡改、换算法（含拿公钥当 HS256 密钥）与密钥不匹配的令牌', async () => {
-    const identities = createIdentities({
-      rules,
-      auth: noAuth,
-      now: () => now,
-      fetch: jwks([jwk(ec.publicKey, 'ec-1', 'ES256'), jwk(rsa.publicKey, 'rsa-1', 'RS256')])
-    });
-    const good = signedBy(es256(ec.privateKey), { alg: 'ES256', kid: 'ec-1' });
-    const [header, , signature] = good.split('.');
-    const forged = `${header}.${encode(claims({ iss: issuer, role: 'authenticated', sub: randomUUID() }))}.${signature}`;
-    expect(await codeOf(() => identities.verify(forged))).toBe('unauthenticated');
-    const publicPem = ec.publicKey.export({ format: 'pem', type: 'spki' }).toString();
-    expect(await codeOf(() => identities.verify(signedBy(hs256(publicPem), { alg: 'HS256', kid: 'ec-1' })))).toBe(
-      'unauthenticated'
-    );
-    expect(await codeOf(() => identities.verify(signedBy(rs256(rsa.privateKey), { alg: 'RS256', kid: 'ec-1' })))).toBe(
-      'unauthenticated'
-    );
-    const other = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-    expect(
-      await codeOf(() => identities.verify(signedBy(es256(other.privateKey), { alg: 'ES256', kid: 'ec-1' })))
-    ).toBe('unauthenticated');
-  });
-  it('遇到未知 kid 时重新取 JWKS（轮换密钥），仍找不到则拒绝；30 秒内不因未知 kid 反复重取', async () => {
-    const rotated = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-    let published = [jwk(ec.publicKey, 'ec-1', 'ES256')];
-    const fetch = vi.fn(async () => new Response(JSON.stringify({ keys: published })));
-    let clock = now;
-    const identities = createIdentities({ rules, auth: noAuth, now: () => clock, fetch });
-    await identities.verify(signedBy(es256(ec.privateKey), { alg: 'ES256', kid: 'ec-1' }));
-    published = [...published, jwk(rotated.publicKey, 'ec-2', 'ES256')];
-    const rotatedToken = () => signedBy(es256(rotated.privateKey), { alg: 'ES256', kid: 'ec-2' });
-    // 刚取过 JWKS：伪造的 kid 不能让每个请求都去取一次
-    expect(await codeOf(() => identities.verify(rotatedToken()))).toBe('unauthenticated');
-    expect(fetch).toHaveBeenCalledTimes(1);
-    clock += 31_000;
-    await expect(identities.verify(rotatedToken())).resolves.toMatchObject({ id: user });
-    expect(fetch).toHaveBeenCalledTimes(2);
-    for (let i = 0; i < 3; i++)
-      expect(
-        await codeOf(() => identities.verify(signedBy(es256(rotated.privateKey), { alg: 'ES256', kid: 'unknown' })))
-      ).toBe('unauthenticated');
-    expect(fetch).toHaveBeenCalledTimes(2);
-    clock += 31_000;
-    expect(
-      await codeOf(() => identities.verify(signedBy(es256(rotated.privateKey), { alg: 'ES256', kid: 'unknown' })))
-    ).toBe('unauthenticated');
-    expect(fetch).toHaveBeenCalledTimes(3);
-  });
   it('取 JWKS 失败按服务暂不可用处理，不放行也不改用别的校验方式', async () => {
     const fetch = vi.fn(async () => new Response('unavailable', { status: 503 }));
     const identities = createIdentities({ rules, auth: noAuth, now: () => now, fetch });
@@ -245,43 +193,6 @@ describe('非对称签名密钥（JWKS）的本地验签', () => {
       'unavailable'
     );
     expect(noAuth.getUser).not.toHaveBeenCalled();
-  });
-  it('JWKS 端点接受连接却不应答时按时限中止，按服务暂不可用处理', async () => {
-    let signal: AbortSignal | null | undefined;
-    const hanging = vi.fn(
-      (_input: RequestInfo | URL, init?: RequestInit) =>
-        new Promise<Response>((_resolve, reject) => {
-          signal = init?.signal;
-          signal?.addEventListener('abort', () => reject(signal?.reason));
-        })
-    );
-    const identities = createIdentities({ rules, auth: noAuth, now: () => now, fetch: hanging, timeoutMs: 20 });
-    expect(await codeOf(() => identities.verify(signedBy(es256(ec.privateKey), { alg: 'ES256', kid: 'ec-1' })))).toBe(
-      'unavailable'
-    );
-    expect(signal?.aborted).toBe(true);
-  });
-  it('JWKS 返回 2xx 但不是 JSON（网关错误页）时按服务暂不可用处理；失败后冷却期内不反复重取，冷却后恢复', async () => {
-    let clock = now;
-    let published: () => Response = () => new Response('<html>bad gateway</html>', { status: 200 });
-    const fetch = vi.fn(async () => published());
-    const identities = createIdentities({ rules, auth: noAuth, now: () => clock, fetch });
-    const verify = () => identities.verify(signedBy(es256(ec.privateKey), { alg: 'ES256', kid: 'ec-1' }));
-    expect(await codeOf(verify)).toBe('unavailable');
-    // 冷启动期间 JWKS 坏掉：伪造或真实的 kid 都不能让每个请求都去取一次
-    for (let i = 0; i < 3; i++) expect(await codeOf(verify)).toBe('unavailable');
-    expect(fetch).toHaveBeenCalledTimes(1);
-    published = () => new Response(JSON.stringify({ keys: [jwk(ec.publicKey, 'ec-1', 'ES256')] }));
-    clock += 5_000;
-    await expect(verify()).resolves.toMatchObject({ id: user });
-    expect(fetch).toHaveBeenCalledTimes(2);
-  });
-  it('JWKS 里有不可导入的公钥时按服务暂不可用处理，不按内部错误返回', async () => {
-    const broken = { kty: 'EC', crv: 'P-256', kid: 'ec-1', alg: 'ES256', use: 'sig', x: 'not-a-point', y: 'AA' };
-    const identities = createIdentities({ rules, auth: noAuth, now: () => now, fetch: jwks([broken]) });
-    expect(await codeOf(() => identities.verify(signedBy(es256(ec.privateKey), { alg: 'ES256', kid: 'ec-1' })))).toBe(
-      'unavailable'
-    );
   });
 });
 
