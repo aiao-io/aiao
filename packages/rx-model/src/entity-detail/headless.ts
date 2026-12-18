@@ -5,6 +5,7 @@ import {
   type EntityFormSnapshot,
   type EntityFormSubmitResult
 } from '../entity-form/headless.js';
+import { structuralEqual } from '../structural-equal.js';
 import type { DetailTab } from './interfaces.js';
 
 /** 详情页模式、Tab、表单草稿和保存生命周期快照。 */
@@ -28,9 +29,20 @@ export interface EntityDetailControllerOptions extends EntityFormControllerOptio
 
 type DetailListener = (snapshot: EntityDetailSnapshot, event: { readonly type: string }) => void;
 
+/**
+ * 保存的落库回调：收到通过校验的提交结果；返回 `false` 表示这次没有写入（如还有写入冲突待用户选择），
+ * 保存随即结束、详情保持打开、不记错误；抛错即保存失败。
+ */
+export type EntityDetailSaveHandler = (
+  result: Extract<EntityFormSubmitResult, { valid: true }>
+) => void | boolean | Promise<void | boolean>;
+
+/** 一次保存的结局：已保存、未通过校验、没有写入（回调返回 `false`）或会话已切换。失败另以抛错报告。 */
+export type EntityDetailSaveOutcome = 'saved' | 'invalid' | 'declined' | 'superseded';
+
 /** 详情页的 Tab、草稿、保存与取消状态。 */
 export class EntityDetailController {
-  readonly #tabs: DetailTab[];
+  #tabs: DetailTab[];
   readonly #listeners = new Set<DetailListener>();
   #activeTab: string;
   #saving = false;
@@ -56,8 +68,12 @@ export class EntityDetailController {
     this.#open = options.open ?? true;
     this.#snapshot = this.#buildSnapshot();
     this.#unsubscribeForm = this.form.subscribe((_snapshot, event) => {
-      // 重新校验（含语言变化后刷新文案）与关系候选刷新都不改草稿，不能让进行中的保存会话失效
-      if (event.type !== 'validationChanged' && event.type !== 'relatedItemsChanged') this.#session++;
+      // 重新校验（含语言变化后刷新文案）与关系候选刷新都不改草稿，不能让进行中的保存会话失效；
+      // 草稿变了（输入、解析失败、重置、提交、取消），上一次保存的失败原因随之作废
+      if (event.type !== 'validationChanged' && event.type !== 'relatedItemsChanged') {
+        this.#session++;
+        this.#error = null;
+      }
       this.#publish('formChanged');
     });
   }
@@ -66,6 +82,17 @@ export class EntityDetailController {
     if (this.#disposed) return () => undefined;
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
+  }
+  /**
+   * 替换页签（如元数据、创建链路或语言变了）；与当前页签结构相同时不做任何事。
+   * @remarks 页签变了就回到第一个页签（没有页签时为 `basic`），与默认详情组件原来的规则一致，发出 `tabsChanged`。
+   */
+  setTabs(tabs: readonly DetailTab[]): void {
+    this.#assertActive();
+    if (structuralEqual(this.#tabs, tabs)) return;
+    this.#tabs = [...tabs];
+    this.#activeTab = this.#tabs[0]?.key ?? 'basic';
+    this.#publish('tabsChanged');
   }
   /** 激活已声明的 Tab，未知 key 会抛错。 */
   selectTab(key: string): void {
@@ -91,10 +118,11 @@ export class EntityDetailController {
     this.form.cancel();
     this.#publish('cancelled');
   }
-  /** 持久化当前草稿；重入、过期会话和销毁后的迟到结果均不会回写界面。 */
-  async save(
-    onSave?: (result: Extract<EntityFormSubmitResult, { valid: true }>) => void | Promise<void>
-  ): Promise<EntityFormSubmitResult> {
+  /**
+   * 持久化当前草稿；重入、过期会话和销毁后的迟到结果均不会回写界面。
+   * @remarks `onSave` 返回 `false` 时这次没有写入：保存结束、详情保持打开、不记错误，发出 `saveDeclined`。
+   */
+  async save(onSave?: EntityDetailSaveHandler): Promise<EntityFormSubmitResult> {
     this.#assertActive();
     if (this.#savePromise) throw new Error('EntityDetailController save already in progress');
     const result = this.form.submit();
@@ -107,11 +135,16 @@ export class EntityDetailController {
       try {
         // 让 savePromise 先登记，onSave 内部再次调用 save() 也会被拒绝。
         await Promise.resolve();
-        await onSave?.(result);
+        const written = await onSave?.(result);
         if (this.#disposed) return result;
         if (session !== this.#session) {
           this.#saving = false;
           this.#publish('saveSuperseded');
+          return result;
+        }
+        if (written === false) {
+          this.#saving = false;
+          this.#publish('saveDeclined');
           return result;
         }
         this.#saving = false;
@@ -143,11 +176,12 @@ export class EntityDetailController {
     this.#open = false;
     this.#publish('closed');
   }
-  /** 打开一个新的详情会话。 */
+  /** 打开一个新的详情会话：进行中的保存迟到的结果不再生效，上一次保存的失败原因随之作废。 */
   open(): void {
     this.#assertActive();
     this.#session++;
     this.#open = true;
+    this.#error = null;
     this.#publish('opened');
   }
   /** 释放表单订阅和资源，阻止迟到任务更新。 */
@@ -178,6 +212,39 @@ export class EntityDetailController {
 
   #assertActive(): void {
     if (this.#disposed) throw new Error('EntityDetailController has been disposed');
+  }
+}
+
+/**
+ * 保存详情并给出这次保存的结局。
+ *
+ * @param detail - 详情控制器
+ * @param onSave - 落库回调，返回 `false` 表示没有写入
+ * @returns `saved` 只在这次保存真正写入、会话也没有切换时出现，宿主据此关闭弹窗或通知；失败时照旧抛错
+ *
+ * @example
+ * ```typescript
+ * if ((await saveEntityDetail(detail, persist)) === 'saved') dialog.close('saved');
+ * ```
+ */
+export async function saveEntityDetail(
+  detail: EntityDetailController,
+  onSave: EntityDetailSaveHandler
+): Promise<EntityDetailSaveOutcome> {
+  let outcome: EntityDetailSaveOutcome = 'invalid';
+  const settle: Readonly<Record<string, EntityDetailSaveOutcome>> = {
+    saved: 'saved',
+    saveDeclined: 'declined',
+    saveSuperseded: 'superseded'
+  };
+  const unsubscribe = detail.subscribe((_snapshot, event) => {
+    outcome = settle[event.type] ?? outcome;
+  });
+  try {
+    await detail.save(onSave);
+    return outcome;
+  } finally {
+    unsubscribe();
   }
 }
 

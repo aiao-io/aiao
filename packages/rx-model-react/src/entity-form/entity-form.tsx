@@ -9,13 +9,15 @@ import { useModelI18n } from '../i18n.js';
  *
  * 语义与 Angular 侧一致：按字段类型渲染对应输入控件，支持 create / edit / view 三模式；
  * 表单状态、解析、校验、只读展示值与关系候选全部来自 `@aiao/rx-model` 的表单控制器（`useEntityForm`）。
- * `data` 输入变化时重置本地表单（Angular 侧 `linkedSignal` 同语义）。
+ * `data` 输入变化时重置本地表单（Angular 侧 `linkedSignal` 同语义）。传入 `controller` 时改用宿主的表单控制器
+ * （如默认详情把详情控制器的 `form` 交进来），草稿只有那一份。
  *
  * @module entity-form
  */
 import {
   cn,
   dateFieldDisplay,
+  type EntityFormController,
   type EntityFormData,
   type FormFieldChangeEvent,
   type FormFieldConfig,
@@ -26,12 +28,13 @@ import {
   type RelationFieldActionContext
 } from '@aiao/rx-model';
 import { Check } from 'lucide-react';
-import { useId, useMemo, type JSX, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, type JSX, type ReactNode } from 'react';
+import { useExternalControllerSnapshot } from '../controller-store.js';
 import { ColorField } from '../controls/color-field.js';
 import { NumberField } from '../controls/number-field.js';
 import { FormDateField } from './form-date-field.js';
 import { FormSelect } from './form-select.js';
-import { useEntityForm } from './headless.js';
+import { useEntityForm, type UseEntityFormResult } from './headless.js';
 
 /** {@link EntityForm} 的 props。 */
 export interface EntityFormProps {
@@ -64,6 +67,14 @@ export interface EntityFormProps {
   onFormCancelled?: () => void;
   /** 校验失败（解析失败或提交校验失败）。 */
   onValidationErrors?: (result: FormValidationResult) => void;
+  /**
+   * 宿主的表单控制器（如详情控制器的 `form`）：传入时表单的数据与草稿都在它里面，表单不再自建控制器。
+   *
+   * @remarks
+   * `data` 不再同步，由控制器的持有方经 `setData` / `setEntity` 维护；字段、模式与关系候选照常同步进它。
+   * 不传时表单自建控制器，`data` 变化即重置。Angular / Vue 端同名输入。
+   */
+  controller?: EntityFormController;
 }
 
 /** 数字类 format 的值域约束（min / max / step）。 */
@@ -139,29 +150,52 @@ function binaryToHex(value: unknown): string {
 /**
  * 元数据驱动表单组件：按字段类型渲染对应输入控件，支持 create / edit / view 三模式。
  */
-export function EntityForm({
+export function EntityForm(props: EntityFormProps): JSX.Element {
+  return props.controller ?
+      <HostedEntityForm {...props} controller={props.controller} />
+    : <OwnedEntityForm {...props} />;
+}
+
+/** 自建控制器：`data` 变化即重置本地表单。 */
+function OwnedEntityForm(props: EntityFormProps): JSX.Element {
+  const { runtime: modelI18n } = useModelI18n();
+  const binding = useEntityForm({
+    fields: props.fields,
+    data: props.data,
+    mode: props.mode ?? 'view',
+    i18n: modelI18n,
+    relatedEntityProvider: props.relatedEntityProvider
+  });
+  return <EntityFormView {...props} binding={binding} />;
+}
+
+/** 宿主的控制器：只同步字段、模式与关系候选，数据由宿主维护。 */
+function HostedEntityForm(props: EntityFormProps & { readonly controller: EntityFormController }): JSX.Element {
+  const { controller, fields, mode = 'view', relatedEntityProvider } = props;
+  const snapshot = useExternalControllerSnapshot(controller);
+  useEffect(() => controller.setFields(fields), [controller, fields]);
+  useEffect(() => controller.setMode(mode), [controller, mode]);
+  useEffect(() => controller.setRelatedEntityProvider(relatedEntityProvider), [controller, relatedEntityProvider]);
+  return <EntityFormView {...props} binding={{ controller, snapshot }} />;
+}
+
+/** 表单的展示：状态与动作都来自传入的控制器绑定。 */
+function EntityFormView({
   fields,
-  data,
   fieldErrors,
   mode = 'view',
-  relatedEntityProvider,
   relationFieldAction,
   showActions = true,
   submitDisabled = false,
   onFieldChanged,
   onFormSubmitted,
   onFormCancelled,
-  onValidationErrors
-}: EntityFormProps): JSX.Element {
-  const { t, runtime: modelI18n } = useModelI18n();
+  onValidationErrors,
+  binding
+}: EntityFormProps & { readonly binding: UseEntityFormResult }): JSX.Element {
+  const { t } = useModelI18n();
 
-  const { controller: formController, snapshot: formSnapshot } = useEntityForm({
-    fields,
-    data,
-    mode,
-    i18n: modelI18n,
-    relatedEntityProvider
-  });
+  const { controller: formController, snapshot: formSnapshot } = binding;
   const formData = formSnapshot.data;
   const formId = useId();
   const errorMessages = useMemo(

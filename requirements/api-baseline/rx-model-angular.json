@@ -22,6 +22,10 @@
         "kind": "value"
       },
       {
+        "name": "applyEntityRowChanges",
+        "kind": "value"
+      },
+      {
         "name": "applyListViewColumns",
         "kind": "value"
       },
@@ -202,6 +206,10 @@
         "kind": "value"
       },
       {
+        "name": "createEntityListCursorWatch",
+        "kind": "value"
+      },
+      {
         "name": "createEntityListHeadless",
         "kind": "value"
       },
@@ -247,6 +255,10 @@
       },
       {
         "name": "createQueryTableHeadless",
+        "kind": "value"
+      },
+      {
+        "name": "createRepositoryListController",
         "kind": "value"
       },
       {
@@ -414,6 +426,14 @@
         "kind": "type"
       },
       {
+        "name": "EntityDetailSaveHandler",
+        "kind": "type"
+      },
+      {
+        "name": "EntityDetailSaveOutcome",
+        "kind": "type"
+      },
+      {
         "name": "EntityDetailSnapshot",
         "kind": "type"
       },
@@ -502,6 +522,18 @@
         "kind": "type"
       },
       {
+        "name": "EntityListCursorQuery",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListCursorRepository",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListCursorWatchOptions",
+        "kind": "type"
+      },
+      {
         "name": "EntityListDataSource",
         "kind": "type"
       },
@@ -542,7 +574,15 @@
         "kind": "type"
       },
       {
+        "name": "EntityListRowChanges",
+        "kind": "type"
+      },
+      {
         "name": "EntityListSnapshot",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListWatchContext",
         "kind": "type"
       },
       {
@@ -1350,6 +1390,14 @@
         "kind": "value"
       },
       {
+        "name": "RepositoryListController",
+        "kind": "both"
+      },
+      {
+        "name": "RepositoryListControllerOptions",
+        "kind": "type"
+      },
+      {
         "name": "resolveQueryDrop",
         "kind": "value"
       },
@@ -1404,6 +1452,10 @@
       {
         "name": "SafeListEditor",
         "kind": "both"
+      },
+      {
+        "name": "saveEntityDetail",
+        "kind": "value"
       },
       {
         "name": "scheduleEditorSetup",

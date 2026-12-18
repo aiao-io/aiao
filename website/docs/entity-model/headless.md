@@ -1,6 +1,6 @@
 # Headless 实体能力
 
-Headless 入口提供状态、动作和事件，不创建 DOM，也不引入 Tailwind、daisyUI 或 VTable。消费方负责字段控件、布局、样式、键盘和焦点语义。默认组件入口继续可用：默认查询构建器已改用同一个 `QueryBuilderController`，默认列表和详情尚未全部迁移到新控制器。
+Headless 入口提供状态、动作和事件，不创建 DOM，也不引入 Tailwind、daisyUI 或 VTable。消费方负责字段控件、布局、样式、键盘和焦点语义。默认组件入口继续可用，并且复用同一套控制器：默认表单、查询构建器、列表（活查询模式）与详情分别用表单、查询构建器、列表与详情控制器。
 
 ## 框架无关表单状态
 
@@ -117,6 +117,12 @@ Vue 的同名 `use*` composable 返回 `{ controller, snapshot }`，`snapshot` �
 
 `create`、`update`、`remove` 使用消费方提供的写入回调，沿用传入的 `capabilities`。同一实体的更新按调用顺序执行；有数据源时写入成功后重新查询。没有数据源时，`create` 在无查询、无排序的首页与默认列表的最新在前一致：新记录排在最前并保持每页条数，被挤出本页的最旧一条连同选择一起移出；有查询、排序或不在首页时清空当前页，等宿主补数据。写入开始会中止进行中的查询，公开 `loading` 随即回到 false；写入失败只以 rejected Promise 报告，不写入 `snapshot.error`，也不自动重新查询，需要时由消费方调用 `setError()` 或 `refresh()`。批量 `remove` 可能部分成功：成功项先从当前记录和选择中移除，失败原因以 `AggregateError.errors` 抛出，消费方应按实际结果提示并决定是否刷新。
 
+### 活查询取数与合并写入
+
+列表需要随库实时更新时，用 `watch` 代替 `load`（二者只能选一个）：`watch` 收到 `{ query, sorts, page, pageSize, limit }`，返回一个可订阅的结果流（RxJS 的 `Observable` 即可），每次推送都是这个窗口的完整结果。控制器在第一个订阅者登记时开始订阅、最后一个退订或 `dispose()` 时停止；查询、排序、分页变化时按新上下文重新订阅，旧流迟到的推送不会落进列表。第一次推送之前 `loading` 为 true。`loadMore()` 把窗口扩大一页（`limit` 加 `pageSize`）并重新订阅，期间保留已显示的记录；正在加载或已知没有下一页时什么也不做。`hasNext` 在没有总数时按窗口是否装满判断。写入之后不重新取数，`refresh()` 只是重新订阅并等下一次推送。默认 `EntityList` 就是这样接实体游标查询的（`createRepositoryListController`，固定条件与用户条件 AND 合并、排序按列表视图生成），数据随库实时更新。
+
+`queueUpdate(id, changes)` 把同一微任务里排入的改动按行合并，交给 `onUpdateMany(rows)` 一次落库（默认列表的单元格编辑与粘贴走这里，`applyEntityRowChanges` 只写真正变化的字段、失败时还原）。排入即算未完成的写入，重排随之关闭，这一批落定后恢复。
+
 ### 撤销 / 重做与手动排序
 
 列表与 QueryTable 可以接入默认列表用的同一套历史与手动排序，可用性判据与默认列表一致：
@@ -143,7 +149,7 @@ const undoHint =
 - `reorder({ id, prevId, nextId })` 在不能重排时拒绝且零写入，被移动的行或邻居不在当前列表时同样拒绝；成功后有 `load` 时重新加载，以数据库的顺序为准，没有时按邻居就地移动并发出 `reordered`。落库失败只以 rejected Promise 报告，记录保持原顺序，`snapshot.reorder.pending` 回到 false。
 - 两项都只在创建时读取；`dispose()` 退订历史来源。
 
-详情 `save(onSave)` 只把合法草稿交给持久化回调；创建实例和关系装配由消费方完成。重复保存会拒绝；保存期间切换输入、继续编辑、取消或关闭后，迟到的成功不会覆盖新草稿或重新关闭新会话，迟到的失败只拒绝原 Promise，不写入新会话的 `snapshot.error`。当前会话的保存失败通过 rejected Promise 和 `snapshot.error` 暴露。`cancel()` 重置草稿，`close()` 关闭状态；自己的弹窗应连接这两个动作及结果处理。对话框的 `setData` 按内容比较，与最近一次数据结构相同时不发布 `dataChanged`：宿主每次渲染重建同样内容的 `data`（如 React 里的内联对象）不会引发重渲染循环，数据里的函数按引用比较，需保持引用稳定。
+详情 `save(onSave)` 只把合法草稿交给持久化回调；创建实例和关系装配由消费方完成。`onSave` 返回 `false` 表示这次没有写入（如写入冲突还待用户选择）：保存结束、详情保持打开、不记错误，发出 `saveDeclined`；`saveEntityDetail(controller, onSave)` 给出这次保存的结局（`saved` / `invalid` / `declined` / `superseded`），只有 `saved` 时才该关闭弹窗或通知宿主。草稿变化（输入、重置、取消）或 `open()` 开新会话时，上一次保存的失败原因随之作废。重复保存会拒绝；保存期间切换输入、继续编辑、取消或关闭后，迟到的成功不会覆盖新草稿或重新关闭新会话，迟到的失败只拒绝原 Promise，不写入新会话的 `snapshot.error`。当前会话的保存失败通过 rejected Promise 和 `snapshot.error` 暴露。`cancel()` 重置草稿，`close()` 关闭状态；自己的弹窗应连接这两个动作及结果处理。对话框的 `setData` 按内容比较，与最近一次数据结构相同时不发布 `dataChanged`：宿主每次渲染重建同样内容的 `data`（如 React 里的内联对象）不会引发重渲染循环，数据里的函数按引用比较，需保持引用稳定。
 
 ### 详情的关系页签
 
@@ -274,7 +280,7 @@ const catalogs = [...modelMessages, { locale: 'en', namespace: 'rx-model', messa
 
 ### 列表何时取数
 
-列表控制器不会自己取数：查询、排序、分页变化只会清掉旧页，之后要调用 `refresh()`。快照里的 `sorts` 每次发布都是新数组，不能直接当依赖，用序列化后的请求键触发：
+用 `load` 时列表控制器不会自己取数：查询、排序、分页变化只会清掉旧页，之后要调用 `refresh()`（用 `watch` 时控制器自己订阅，见上文）。不要把整个快照当依赖，用序列化后的请求键触发：
 
 ```ts
 const key = JSON.stringify([snapshot.query, snapshot.sorts, snapshot.page, snapshot.pageSize]);
@@ -286,7 +292,7 @@ useEffect(() => {
 ### 各框架的注意事项
 
 - **Angular**：signal 输入在组件实例化后才可读取，而 `injectEntity*` 在注入上下文里立即读取选项。选项依赖输入时，先用占位选项创建，再由 effect 写入真实选项（默认表单组件也是这样做的）。
-- **三个框架通用**：详情的 `tabs` 与 `activeTab` 只在创建时读取，绑定不会同步后续变化；Tab 随模式变化时，保持 `tabs` 不变，在自己的模板里隐藏不需要的 Tab。
+- **三个框架通用**：详情的 `tabs` 与 `activeTab` 只在创建时读取，绑定不会同步后续变化；页签要随宿主更新时调用 `controller.setTabs(tabs)`，内容变了会回到第一个页签。Tab 只随模式显隐时，保持 `tabs` 不变，在自己的模板里隐藏不需要的 Tab。
 - **Vue**：`useEntity*` 返回的 `controller` 不能放进 `reactive` / `ref`，ES 私有字段会报 `Cannot read private member`，直接使用返回值即可。列表与 QueryTable 的 `history`、`reorder` 只在创建时读取，绑定按原对象使用：选项放进 `reactive()` 时它们也不会被深层代理（实体元数据里冻结的 Map 经代理读取会抛错）。
 - **自有弹窗的焦点**：`<dialog>.showModal()` 提供焦点约束，但弹窗随组件卸载后浏览器不会把焦点还给打开它的元素；打开前记下 `document.activeElement`，关闭时自己 `focus()`。
 
@@ -300,5 +306,5 @@ useEffect(() => {
 
 1. 先选一个表单换成自定义控件，事件处理接到共享控制器（对照 `scripts/examples/headless-ui/` 里同框架的示例）。
 2. 确认标签、错误关联、键盘和焦点行为（见上文的接线清单），再扩展到查询、列表和详情。
-3. 同页可以并存默认组件与 headless 消费方：默认查询构建器与自定义展示用的是同一个控制器，查询输出相同；默认表单同样复用表单控制器。默认列表与详情尚未全部迁移到控制器，它们的状态暂时还在组件里，替换时以本页的控制器契约为准。
+3. 同页可以并存默认组件与 headless 消费方：默认查询构建器与自定义展示用的是同一个控制器，查询输出相同；默认表单复用表单控制器，也可以经 `controller` 输入接你自己的表单控制器；默认列表的状态在活查询模式的列表控制器里（独立数据源 `dataSource` 时由宿主的数据源负责），默认详情的页签、表单草稿与保存会话在详情控制器里。
 4. 不再需要默认组件时可以去掉 Tailwind / daisyUI 管线；只用 `/headless` 入口时 VTable 也不必安装。

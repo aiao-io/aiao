@@ -12,6 +12,7 @@ import { useModelI18n } from '../i18n';
  * 逐项等价，模板文案逐字一致。
  */
 import type {
+  EntityFormController,
   EntityFormData,
   FormFieldChangeEvent,
   FormFieldConfig,
@@ -22,7 +23,7 @@ import type {
   RelationFieldActionContext
 } from '@aiao/rx-model';
 import { dateFieldDisplay } from '@aiao/rx-model';
-import { computed, useId } from 'vue';
+import { computed, toRaw, useId } from 'vue';
 import { Check } from '@lucide/vue';
 import { Button } from '@ui-sdk/vue/button';
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/vue/checkbox';
@@ -33,7 +34,7 @@ import ColorField from '../controls/ColorField.vue';
 import NumberField from '../controls/NumberField.vue';
 import FormDateField from './FormDateField.vue';
 import FormSelect from './FormSelect.vue';
-import { useEntityForm } from './headless';
+import { useEntityForm, useHostedEntityForm } from './headless';
 
 const props = withDefaults(
   defineProps<{
@@ -51,8 +52,21 @@ const props = withDefaults(
     showActions?: boolean;
     /** 保存按钮不可用（如写入冲突还有字段待选，US-547）；为真时回车也不提交 */
     submitDisabled?: boolean;
+    /**
+     * 宿主的表单控制器（如详情控制器的 `form`）：传入时表单的数据与草稿都在它里面，表单不再自建控制器。
+     * `data` 不再同步，由控制器的持有方经 `setData` / `setEntity` 维护；字段、模式与关系候选照常同步进它。
+     * 只在创建时读取。React / Angular 端同名输入。
+     */
+    controller?: EntityFormController;
   }>(),
-  { mode: 'view', showActions: true, submitDisabled: false, relatedEntityProvider: undefined, fieldErrors: undefined }
+  {
+    mode: 'view',
+    showActions: true,
+    submitDisabled: false,
+    relatedEntityProvider: undefined,
+    fieldErrors: undefined,
+    controller: undefined
+  }
 );
 
 const formId = useId();
@@ -84,21 +98,36 @@ const emit = defineEmits<{
   validationErrors: [result: FormValidationResult];
 }>();
 
-const { controller, snapshot } = useEntityForm({
+const formInputs = {
   get fields() {
     return props.fields;
-  },
-  get data() {
-    return props.data;
   },
   get mode() {
     return props.mode;
   },
   get relatedEntityProvider() {
     return props.relatedEntityProvider;
-  },
-  i18n: modelI18n
-});
+  }
+};
+// 宿主传入控制器时只接它（数据由宿主维护），否则自建并跟随 `data` 重置
+const { controller, snapshot } =
+  props.controller ?
+    useHostedEntityForm(toRaw(props.controller), formInputs)
+  : useEntityForm({
+      get fields() {
+        return props.fields;
+      },
+      get data() {
+        return props.data;
+      },
+      get mode() {
+        return props.mode;
+      },
+      get relatedEntityProvider() {
+        return props.relatedEntityProvider;
+      },
+      i18n: modelI18n
+    });
 /** 控制器快照中的当前值；默认模板继续使用原有 `formData.value` 形态。 */
 const formData = computed(() => snapshot.value.data);
 /** 控制器快照中的取消基线。 */

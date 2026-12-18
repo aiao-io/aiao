@@ -1,6 +1,6 @@
 /** 无表格渲染依赖的实体列表状态。 */
 import type { HistoryScopeAPI, OrderBy } from '@aiao/rx';
-import type { ObservedValueOf, Subscription } from 'rxjs';
+import type { ObservedValueOf, Subscribable, Subscription, Unsubscribable } from 'rxjs';
 import type { EntityCapabilities } from '../entity-capabilities.js';
 import { cloneStructured, structuralEqual } from '../structural-equal.js';
 import { subscribeWeakly } from '../weak-subscription.js';
@@ -112,6 +112,22 @@ export interface EntityListLoadResult<T extends EntityInstance = EntityInstance>
   readonly total?: number;
 }
 
+/** 活查询的订阅上下文：与 `load` 同口径的查询、排序与分页，另带这次要取的条数。 */
+export interface EntityListWatchContext {
+  readonly query: unknown;
+  readonly sorts: readonly OrderBy[];
+  readonly page: number;
+  readonly pageSize: number;
+  /** 从第 `page` 页起要取的条数：首次为 `pageSize`，每次 `loadMore()` 再加一页 */
+  readonly limit: number;
+}
+
+/** 一行合并后的改动，`onUpdateMany` 按行收到。 */
+export interface EntityListRowChanges<T extends EntityInstance = EntityInstance> {
+  readonly record: T;
+  readonly changes: Record<string, unknown>;
+}
+
 /** 列表初始状态、查询数据源与持久化动作。 */
 export interface EntityListControllerOptions<T extends EntityInstance = EntityInstance> {
   readonly query?: unknown;
@@ -122,8 +138,17 @@ export interface EntityListControllerOptions<T extends EntityInstance = EntityIn
   readonly capabilities?: EntityCapabilities;
   /** 查询数据源；返回值过期时会自动丢弃。 */
   readonly load?: (context: EntityListLoadContext) => Promise<EntityListLoadResult<T>> | EntityListLoadResult<T>;
+  /**
+   * 活查询数据源，与 `load` 二选一；只在构造时读取。
+   * @remarks 控制器按当前查询、排序与窗口订阅它，每次推送都是这个窗口的完整结果，即替换记录；
+   * 查询、排序、分页变化或 `loadMore()` 时重新订阅。有订阅者时才订阅（第一个 `subscribe` 登记时开始，
+   * 最后一个退订或 `dispose()` 时停止）。写入后不重新取数，由数据源推送新结果。RxJS 的 `Observable` 即满足。
+   */
+  readonly watch?: (context: EntityListWatchContext) => Subscribable<EntityListLoadResult<T>>;
   readonly onCreate?: (data: Record<string, unknown>) => Promise<T> | T;
   readonly onUpdate?: (record: T, changes: Record<string, unknown>) => Promise<T | void> | T | void;
+  /** 合并写入（`queueUpdate`）的落库动作：一次收到同一批里每一行合并后的改动，通常在一个事务里写入。 */
+  readonly onUpdateMany?: (rows: readonly EntityListRowChanges<T>[]) => Promise<void> | void;
   readonly onDelete?: (record: T) => Promise<void> | void;
   /** 撤销 / 重做的历史来源，通常为 `rx.versionManager.history()`；只在构造时读取。 */
   readonly history?: EntityListHistorySource;
@@ -157,6 +182,24 @@ const diffInput = <V>(next: V, previous: V): { readonly changed: boolean; readon
 
 const copySorts = (sorts: readonly OrderBy[]): OrderBy[] => sorts.map(sort => ({ ...sort }));
 
+/**
+ * 快照里的只读副本：内部数组没换就沿用上一份副本，换了才复制。
+ * @remarks 状态、历史计数等无关事件也会重建快照，按引用比较的消费方（如表格只在记录换了才重绘）因此不受打扰；
+ * 内部数组每次变化都整体替换，所以按引用判断即可。数据源推来同一批实例（属性已原地更新）也是一次替换，照样换新副本。
+ */
+class SnapshotArray<V> {
+  #source: readonly V[] | undefined;
+  #copy: readonly V[] = [];
+
+  of(source: readonly V[]): readonly V[] {
+    if (source !== this.#source) {
+      this.#source = source;
+      this.#copy = [...source];
+    }
+    return this.#copy;
+  }
+}
+
 const pageInputChanged = (next: EntityListInput, previous: EntityListInput): boolean =>
   (next.page !== undefined || next.pageSize !== undefined) &&
   (next.page !== previous.page || next.pageSize !== previous.pageSize);
@@ -188,6 +231,18 @@ interface HistoryValues {
   readonly redoBarrier: EntityListHistoryBarrier;
 }
 
+/** 一批合并写入：按行合并的改动，与这一批落定的 Promise。 */
+interface UpdateBatch<T extends EntityInstance> {
+  readonly rows: Map<string, EntityListRowChanges<T>>;
+  readonly settled: Promise<void>;
+}
+
+/** 等下一次活查询推送的 `refresh()` 调用方。 */
+interface LiveWaiter<T extends EntityInstance> {
+  readonly resolve: (records: readonly T[]) => void;
+  readonly reject: (error: unknown) => void;
+}
+
 /** 列表筛选、分页、选择与数据状态的共享控制器。 */
 export class EntityListController<T extends EntityInstance = EntityInstance> {
   readonly #listeners = new Set<ListListener<T>>();
@@ -202,8 +257,10 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
   #error: unknown = null;
   #capabilities?: EntityCapabilities;
   readonly #load?: EntityListControllerOptions<T>['load'];
+  readonly #watch?: EntityListControllerOptions<T>['watch'];
   readonly #onCreate?: EntityListControllerOptions<T>['onCreate'];
   readonly #onUpdate?: EntityListControllerOptions<T>['onUpdate'];
+  readonly #onUpdateMany?: EntityListControllerOptions<T>['onUpdateMany'];
   readonly #onDelete?: EntityListControllerOptions<T>['onDelete'];
   readonly #historySource?: EntityListHistorySource;
   #history: HistoryValues = { undoCount: 0, redoCount: 0, undoBarrier: null, redoBarrier: null };
@@ -214,8 +271,23 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
   #abortController: AbortController | undefined;
   #viewEpoch = 0;
   readonly #updateQueues = new Map<string, Promise<unknown>>();
+  /** 正在排入、还没交给 `onUpdateMany` 的一批 */
+  #batch: UpdateBatch<T> | undefined;
+  /** 已排入但还没落定的批数 */
+  #pendingBatches = 0;
+  /** 活查询窗口的页数：从第 `page` 页起取 `window * pageSize` 条 */
+  #window = 1;
+  #liveSubscription: Unsubscribable | undefined;
+  /** 有订阅者、活查询在运行 */
+  #liveActive = false;
+  /** 活查询订阅代次：每次重新订阅或停止都递增，旧流迟到的推送凭它丢弃 */
+  #liveEpoch = 0;
+  #liveWaiters: LiveWaiter<T>[] = [];
   #input: EntityListInput;
   #snapshot: EntityListSnapshot<T>;
+  readonly #recordsView = new SnapshotArray<T>();
+  readonly #sortsView = new SnapshotArray<OrderBy>();
+  readonly #selectionView = new SnapshotArray<string>();
   #disposed = false;
 
   /** 读取当前列表状态；实体实例保留原有方法。 */
@@ -224,6 +296,7 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
   }
 
   constructor(options: EntityListControllerOptions<T> = {}) {
+    if (options.load && options.watch) throw new Error('EntityListController accepts either load or watch');
     // 查询、排序与能力存自己的副本：宿主原地修改输入对象既不会绕过 setter 改写状态，也不会让等值守卫看不出变化
     this.#query = cloneStructured(options.query);
     this.#sorts = copySorts(options.sorts ?? []);
@@ -233,8 +306,12 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     this.#total = undefined;
     this.#capabilities = cloneStructured(options.capabilities);
     this.#load = options.load;
+    this.#watch = options.watch;
+    // 活查询在第一次推送之前都算加载中：订阅者先看到加载态而不是空列表
+    this.#loading = !!options.watch;
     this.#onCreate = options.onCreate;
     this.#onUpdate = options.onUpdate;
+    this.#onUpdateMany = options.onUpdateMany;
     this.#onDelete = options.onDelete;
     this.#historySource = options.history;
     this.#reorder = options.reorder;
@@ -243,11 +320,15 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     if (options.history) this.#historySubscription = EntityListController.#watchHistory(this, options.history);
   }
 
-  /** 订阅后续状态变化，返回取消订阅函数。 */
+  /** 订阅后续状态变化，返回取消订阅函数；有活查询时第一个订阅者登记即开始订阅数据源，最后一个退订时停止。 */
   subscribe(listener: ListListener<T>): () => void {
     if (this.#disposed) return () => undefined;
     this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
+    if (this.#listeners.size === 1) this.#startLive();
+    return () => {
+      if (!this.#listeners.delete(listener) || this.#listeners.size > 0) return;
+      this.#stopLive();
+    };
   }
   /**
    * 同步宿主输入，只转发相对上一次输入（首次为构造选项）真正变化的项。
@@ -275,7 +356,10 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     if (records.changed && input.records !== undefined) this.setRecords(input.records);
     if (capabilities.changed) this.setCapabilities(input.capabilities);
   }
-  /** 切换查询并清除旧页与待完成请求，随后可调用 refresh 取数；与当前查询结构相同时不做任何事。 */
+  /**
+   * 切换查询并清除旧页与待完成请求，随后可调用 refresh 取数；与当前查询结构相同时不做任何事。
+   * @remarks 活查询按新查询重新订阅，不用再调用 refresh。
+   */
   setQuery(query: unknown): void {
     this.#assertActive();
     if (structuralEqual(this.#query, query)) return;
@@ -283,6 +367,7 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     this.#query = cloneStructured(query);
     this.#page = 0;
     this.#error = null;
+    this.#restartLive();
     this.#publish({ type: 'queryChanged', query: this.#query });
   }
   /** 替换排序规则并回到第一页，丢弃旧查询结果。 */
@@ -297,6 +382,7 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     this.#sorts = copySorts(sorts);
     this.#page = 0;
     this.#error = null;
+    this.#restartLive();
     this.#publish({ type: 'statusChanged' });
   }
   /** 设置从零开始的页码和每页条数，丢弃旧页；与当前页相同时不做任何事。 */
@@ -309,6 +395,7 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     this.#page = nextPage;
     this.#pageSize = nextPageSize;
     this.#error = null;
+    this.#restartLive();
     this.#publish({ type: 'pageChanged', page: this.#page, pageSize: this.#pageSize });
   }
   /** 用宿主记录替换当前页，可同时提供总数。 */
@@ -340,9 +427,13 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     this.#publish({ type: 'statusChanged' });
   }
 
-  /** 执行当前查询；刷新期间保留旧页，成功后替换，失败时保留旧页并暴露错误。 */
+  /**
+   * 执行当前查询；刷新期间保留旧页，成功后替换，失败时保留旧页并暴露错误。
+   * @remarks 活查询重新订阅数据源，等下一次推送；没有订阅者时不订阅，直接给出当前记录。
+   */
   async refresh(loader = this.#load): Promise<readonly T[]> {
     this.#assertActive();
+    if (this.#watch) return this.#refreshLive();
     if (!loader) return this.#records;
     const requestId = ++this.#requestId;
     this.#abortController?.abort();
@@ -379,6 +470,20 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
   }
 
   /**
+   * 活查询再展开一页：保留已显示的记录，按扩大后的条数重新订阅；正在加载或已知没有下一页时不做任何事。
+   * @remarks 查询、排序或分页变化时窗口回到一页。没有活查询时拒绝。
+   */
+  loadMore(): void {
+    this.#assertActive();
+    if (!this.#watch) throw new Error('EntityListController has no live source');
+    if (this.#loading || this.#hasNext() === false) return;
+    this.#window++;
+    this.#loading = true;
+    this.#publish({ type: 'loadStarted' });
+    if (this.#liveActive) this.#subscribeLive();
+  }
+
+  /**
    * 创建实体；有查询数据源时保存成功后重新加载当前页。
    * @remarks 没有数据源时，未受约束的视图（无查询、无排序的首页）与默认列表的 `id desc`（UUID v7，最新在前）一致：
    * 新记录排在最前并保持每页条数，被挤出本页的最旧一条连同选择一起移出；受约束的视图判断不了新记录的位置，清空当前页等宿主补数据。
@@ -392,6 +497,10 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     const created = await this.#onCreate(data);
     if (this.#disposed || epoch !== this.#viewEpoch) return created;
     this.#beginMutation();
+    if (this.#watch) {
+      this.#publish({ type: 'created', record: created });
+      return created;
+    }
     if (this.#isConstrainedView() && !this.#load) {
       this.#records = [];
       this.#total = undefined;
@@ -426,6 +535,10 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
       const replacement = await this.#onUpdate(record, changes);
       if (this.#disposed || epoch !== this.#viewEpoch) return record;
       this.#beginMutation();
+      if (this.#watch) {
+        this.#publish({ type: 'updated', record: replacement ?? record });
+        return replacement ?? record;
+      }
       if (this.#isConstrainedView() && !this.#load) {
         this.#records = [];
         this.#total = undefined;
@@ -450,6 +563,25 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     this.#updateQueues.set(id, tracked);
     if (this.#reorder && wasIdle) this.#publish({ type: 'statusChanged' });
     return tracked as Promise<T>;
+  }
+
+  /**
+   * 排入一行改动：同一微任务里排入的改动按行合并，再交给 `onUpdateMany` 一次落库（如表格的单元格编辑与粘贴）。
+   * @remarks 排入即算未完成的写入，重排随之关闭，这一批落定（无论成败）后恢复。返回这一批落定的 Promise，落库失败时 reject；
+   * 视图在落定前切换时只结算、不发出 `updated`。有查询数据源时落定后重新加载当前页，活查询由数据源推送新结果。
+   */
+  queueUpdate(id: string, changes: Record<string, unknown>): Promise<void> {
+    this.#assertActive();
+    if (this.#capabilities && !this.#capabilities.canEdit)
+      return Promise.reject(new Error('Entity update is not allowed'));
+    const onUpdateMany = this.#onUpdateMany;
+    if (!onUpdateMany) return Promise.reject(new Error('EntityListController has no batch update action'));
+    const record = this.#records.find(item => item.id === id);
+    if (!record) return Promise.reject(new Error(`Unknown entity: ${id}`));
+    const batch = this.#batch ?? this.#openBatch(onUpdateMany);
+    const queued = batch.rows.get(id);
+    batch.rows.set(id, { record: queued?.record ?? record, changes: { ...queued?.changes, ...changes } });
+    return batch.settled;
   }
 
   /** 删除实体；部分成功时先收敛成功项，再以 AggregateError 报告失败项。 */
@@ -480,15 +612,7 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
       targets.filter((_record, index) => settled[index]?.status === 'fulfilled').map(record => record.id)
     );
     if (deleted.size > 0) {
-      if (this.#isConstrainedView() && !this.#load) {
-        this.#records = [];
-        this.#selectedIds = [];
-        this.#total = undefined;
-      } else {
-        this.#records = this.#records.filter(record => !deleted.has(record.id));
-        this.#selectedIds = this.#selectedIds.filter(id => !deleted.has(id));
-        if (this.#total !== undefined) this.#total = Math.max(0, this.#total - deleted.size);
-      }
+      this.#dropDeleted(deleted);
       this.#publish({ type: 'deleted', ids: [...deleted] });
     }
     if (failure) throw failure;
@@ -552,13 +676,14 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
       this.#publish({ type: 'statusChanged' });
       return;
     }
-    if (!this.#load) this.#records = moveRecord(this.#records, move);
+    if (!this.#load && !this.#watch) this.#records = moveRecord(this.#records, move);
     this.#publish({ type: 'reordered', move });
     if (this.#load) await this.refresh();
   }
 
   /** 中止查询并移除订阅，销毁后的迟到结果不会回写。 */
   dispose(): void {
+    this.#stopLive();
     this.#disposed = true;
     this.#requestId++;
     this.#viewEpoch++;
@@ -572,13 +697,13 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
   #buildSnapshot(): EntityListSnapshot<T> {
     return {
       query: this.#query,
-      sorts: [...this.#sorts],
+      sorts: this.#sortsView.of(this.#sorts),
       page: this.#page,
       pageSize: this.#pageSize,
-      records: [...this.#records],
+      records: this.#recordsView.of(this.#records),
       total: this.#total,
-      hasNext: this.#total === undefined ? undefined : (this.#page + 1) * this.#pageSize < this.#total,
-      selectedIds: [...this.#selectedIds],
+      hasNext: this.#hasNext(),
+      selectedIds: this.#selectionView.of(this.#selectedIds),
       loading: this.#loading,
       error: this.#error,
       capabilities: this.#capabilities,
@@ -622,11 +747,10 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
       hasUserFilter: hasQueryRules(this.#query),
       selectMode: false,
       fixedQuery: options.fixedQuery,
-      fullyLoaded:
-        this.#page === 0 && !this.#loading && this.#total !== undefined && this.#records.length === this.#total,
+      fullyLoaded: this.#page === 0 && !this.#loading && this.#domainLoaded(),
       hasReadonlyRows: this.#records.some(record => !canEditRow(record)),
       hasDrafts: false,
-      hasPendingEdits: this.#updateQueues.size > 0,
+      hasPendingEdits: this.#updateQueues.size > 0 || this.#pendingBatches > 0,
       reorderPending: this.#reorderPending
     });
   }
@@ -640,9 +764,13 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     if (this.#disposed) throw new Error('EntityListController has been disposed');
   }
 
-  /** 写入开始与回写前使进行中的查询失效；中止了加载就立即发布，写入失败时公开 loading 也不会停在 true。 */
+  /**
+   * 写入开始与回写前使进行中的查询失效；中止了加载就立即发布，写入失败时公开 loading 也不会停在 true。
+   * @remarks 活查询不因写入中断：之后的推送就是写入后的结果。
+   */
   #beginMutation(): void {
     this.#assertActive();
+    if (this.#watch) return;
     const wasLoading = this.#loading;
     this.#abortController?.abort();
     this.#abortController = undefined;
@@ -671,7 +799,155 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
       this.#records = [];
       this.#total = undefined;
       this.#selectedIds = [];
+      this.#window = 1;
     }
+  }
+
+  /** 已知是否还有下一页：有总数时按总数算；活查询按窗口是否装满判断；其余未知。 */
+  #hasNext(): boolean | undefined {
+    const limit = this.#window * this.#pageSize;
+    if (this.#total !== undefined) return this.#page * this.#pageSize + limit < this.#total;
+    return this.#watch ? this.#records.length >= limit : undefined;
+  }
+
+  /** 排序域是否已全部在列表里：活查询看没有下一页，查询数据源看记录数等于总数。 */
+  #domainLoaded(): boolean {
+    if (this.#watch) return this.#hasNext() === false;
+    return this.#total !== undefined && this.#records.length === this.#total;
+  }
+
+  /** 删除成功后收敛本地记录；有数据源时由数据源给出删除后的结果，不在这里改。 */
+  #dropDeleted(deleted: ReadonlySet<string>): void {
+    if (this.#watch) return;
+    if (this.#isConstrainedView() && !this.#load) {
+      this.#records = [];
+      this.#selectedIds = [];
+      this.#total = undefined;
+      return;
+    }
+    this.#records = this.#records.filter(record => !deleted.has(record.id));
+    this.#selectedIds = this.#selectedIds.filter(id => !deleted.has(id));
+    if (this.#total !== undefined) this.#total = Math.max(0, this.#total - deleted.size);
+  }
+
+  /** 开一批合并写入：在下一个微任务里交给 `onUpdateMany`；从开批起算未完成的写入。 */
+  #openBatch(onUpdateMany: NonNullable<EntityListControllerOptions<T>['onUpdateMany']>): UpdateBatch<T> {
+    const rows = new Map<string, EntityListRowChanges<T>>();
+    const epoch = this.#viewEpoch;
+    const settled = Promise.resolve()
+      .then(() => this.#flushBatch(rows, epoch, onUpdateMany))
+      .finally(() => {
+        this.#pendingBatches--;
+        this.#publish({ type: 'statusChanged' });
+      });
+    const batch = { rows, settled };
+    this.#batch = batch;
+    this.#pendingBatches++;
+    this.#publish({ type: 'statusChanged' });
+    return batch;
+  }
+
+  /** 交出一批改动；已排入的写入即使宿主随后销毁控制器也照常落库，只是不再发布。 */
+  async #flushBatch(
+    rows: ReadonlyMap<string, EntityListRowChanges<T>>,
+    epoch: number,
+    onUpdateMany: NonNullable<EntityListControllerOptions<T>['onUpdateMany']>
+  ): Promise<void> {
+    this.#batch = undefined;
+    const batch = [...rows.values()];
+    if (!this.#disposed) this.#beginMutation();
+    await onUpdateMany(batch);
+    if (this.#disposed || epoch !== this.#viewEpoch) return;
+    for (const row of batch) this.#publish({ type: 'updated', record: row.record });
+    if (this.#load) await this.refresh();
+  }
+
+  /** 第一个订阅者登记：开始订阅活查询；此前停过的话先回到加载态。 */
+  #startLive(): void {
+    if (!this.#watch) return;
+    this.#liveActive = true;
+    if (!this.#loading) {
+      this.#loading = true;
+      this.#publish({ type: 'loadStarted' });
+    }
+    this.#subscribeLive();
+  }
+
+  /** 最后一个订阅者离开或销毁：退订活查询，等推送的 `refresh()` 拿到当前记录。 */
+  #stopLive(): void {
+    this.#liveActive = false;
+    this.#liveEpoch++;
+    this.#liveSubscription?.unsubscribe();
+    this.#liveSubscription = undefined;
+    for (const waiter of this.#takeLiveWaiters()) waiter.resolve(this.#records);
+  }
+
+  /** 视图变化后的活查询：回到加载态，有订阅者时按新上下文重新订阅。 */
+  #restartLive(): void {
+    if (!this.#watch) return;
+    this.#loading = true;
+    if (this.#liveActive) this.#subscribeLive();
+  }
+
+  #refreshLive(): Promise<readonly T[]> {
+    if (!this.#liveActive) return Promise.resolve(this.#records);
+    const next = new Promise<readonly T[]>((resolve, reject) => this.#liveWaiters.push({ resolve, reject }));
+    this.#loading = true;
+    this.#error = null;
+    this.#publish({ type: 'loadStarted' });
+    this.#subscribeLive();
+    return next;
+  }
+
+  /** 按当前查询、排序、分页与窗口重新订阅；旧流迟到的推送凭代次丢弃。 */
+  #subscribeLive(): void {
+    this.#liveSubscription?.unsubscribe();
+    const epoch = ++this.#liveEpoch;
+    const source = this.#watch!({
+      query: this.#query,
+      sorts: copySorts(this.#sorts),
+      page: this.#page,
+      pageSize: this.#pageSize,
+      limit: this.#window * this.#pageSize
+    });
+    const subscription = source.subscribe({
+      next: result => {
+        if (epoch === this.#liveEpoch) this.#applyLive(result);
+      },
+      error: (error: unknown) => {
+        if (epoch === this.#liveEpoch) this.#failLive(error);
+      }
+    });
+    // 订阅期间同步推送可能已触发下一次重订阅：那时这一个已经过期
+    if (epoch === this.#liveEpoch) this.#liveSubscription = subscription;
+    else subscription.unsubscribe();
+  }
+
+  #applyLive(result: EntityListLoadResult<T>): void {
+    const wasLoading = this.#loading;
+    this.#loading = false;
+    this.#error = null;
+    this.#records = [...result.records];
+    this.#total = result.total;
+    this.#pruneSelection();
+    const waiters = this.#takeLiveWaiters();
+    this.#publish({ type: 'recordsChanged', records: this.#records });
+    if (wasLoading) this.#publish({ type: 'loadFinished', records: this.#records });
+    for (const waiter of waiters) waiter.resolve(this.#records);
+  }
+
+  #failLive(error: unknown): void {
+    this.#loading = false;
+    this.#error = error;
+    const waiters = this.#takeLiveWaiters();
+    this.#publish({ type: 'statusChanged' });
+    for (const waiter of waiters) waiter.reject(error);
+  }
+
+  #takeLiveWaiters(): LiveWaiter<T>[] {
+    const waiters = this.#liveWaiters;
+    this.#liveWaiters = [];
+    return waiters;
   }
 
   /**
