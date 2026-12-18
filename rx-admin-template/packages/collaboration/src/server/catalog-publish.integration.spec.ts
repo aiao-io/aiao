@@ -892,7 +892,17 @@ describe('写不进与对外看不到（AC#11、AC#12 的数据库层）', () =>
     expect(JSON.stringify(received)).not.toContain(never);
     for (const notice of received)
       expect(Object.keys(notice).sort()).toEqual(
-        ['branchId', 'bucket', 'clientId', 'createdAt', 'entity', 'entityId', 'namespace', 'type'].sort()
+        [
+          'branchId',
+          'bucket',
+          'clientId',
+          'createdAt',
+          'entity',
+          'entityId',
+          'namespace',
+          'transactionId',
+          'type'
+        ].sort()
       );
     const probe = `SELECT public.rx_existing_ids('published_catalog_items', 'public', $1::text[]) AS ids`;
     expect((await as(outsider, probe, [three])).rows).toEqual([{ ids: [] }]);
