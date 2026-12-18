@@ -292,4 +292,4 @@ capabilities: [rx:US-306, rx:US-308, rx:US-302, rx:US-333, rx:US-547]
 - 平台能力：[US-308 分支隔离与跨 realm 冲突检测](../../../../requirements/stories/collaboration/US-308-branch-isolation-conflict.md)
 - 平台能力：[US-302 撤销/重做](../../../../requirements/stories/collaboration/US-302-undo-redo.md)
 - 相关平台能力：[US-315 撤销子分支已继承的变更之后，切回父分支写错数据](../../../../requirements/stories/collaboration/US-315-undo-inherited-change-switch-corruption.md)（撤销按钮现有的停用说明）
-- 相关平台能力：[US-332 拉取不再切到主干镜像：导入提交到非激活分支，或分支级写保护](../../../../requirements/stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md)（相关，不是前置：只保护主干镜像，不核对预期分支与记录基线）
+- 相关平台能力：[US-332 拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换](../../../../requirements/stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md)（相关，不是前置：只保护主干镜像，不核对预期分支与记录基线）

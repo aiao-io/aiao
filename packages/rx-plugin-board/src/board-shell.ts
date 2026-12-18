@@ -6,7 +6,7 @@
  * 组件只渲染 {@link BoardShellState} 并转发用户动作；状态转换走 {@link restoreStateMachine}。
  */
 
-import type { AiaoRx, IAiaoRxAdapter } from '@aiao/rx';
+import { AiaoRxBackupError, type AiaoRx, type IAiaoRxAdapter } from '@aiao/rx';
 import { BehaviorSubject, firstValueFrom, type Observable } from 'rxjs';
 import { boardT } from './i18n/board-i18n.js';
 
@@ -108,7 +108,16 @@ export interface BoardShellOptions {
   readonly runtime?: BoardShellRuntime;
 }
 
-const failureMessage = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
+/**
+ * 失败的人读说明：空间不足换成「释放空间后重试」的提示（US-537 AC#9），其余取原错误的说明。
+ *
+ * @param cause - 捕获到的异常
+ * @returns 给用户看的说明
+ */
+const failureMessage = (cause: unknown): string => {
+  if (cause instanceof AiaoRxBackupError && cause.code === 'storage_full') return boardT('shell.error.storageFull');
+  return cause instanceof Error ? cause.message : String(cause);
+};
 
 /** 装载演示数据的目标原本就有看板（库名列表过时）：它不是本次新建的库，失败清理时不能删。 */
 class ExistingBoardDatabaseError extends Error {}
@@ -327,8 +336,12 @@ export class BoardShellController {
   async #initialize(): Promise<void> {
     const pending = this.#read(PENDING_SWITCH_KEY);
     if (pending !== null) return this.#completePendingSwitch(pending);
+    // 持着恢复锁走到这里还留着目标记录（且不是活动库），只能是上次恢复途中页面被关掉了：清理之后要告诉用户
+    const target = this.#read(RESTORE_TARGET_KEY);
+    const interrupted = target !== null && target !== this.#read(ACTIVE_DB_KEY);
     const cleanupFailure = await this.#cleanupInterruptedRestore();
     if (cleanupFailure !== null) this.#patch({ error: cleanupFailure });
+    else if (interrupted) this.#patch({ error: boardT('shell.error.restoreInterrupted') });
     const active = this.#read(ACTIVE_DB_KEY);
     if (active !== null) return this.#openBoard(active);
     this.#patch({ phase: 'startup' });
@@ -490,11 +503,17 @@ export class BoardShellController {
     }
   }
 
-  /** 实际存在的目标：先清理没做完的恢复，没有残留标记时整库删除（完整的孤儿库）。 */
+  /**
+   * 实际存在的目标整库删除：先清理没做完的恢复，再删存储。
+   *
+   * @remarks
+   * `cleanupIncompleteRestore()` 只抹掉半恢复的内容与恢复标记，库本身还在；不接着删，每次中断都会留下一个空库。
+   */
   async #cleanupTarget(dbName: string): Promise<void> {
     if (!(await this.#runtime.listDatabases()).includes(dbName)) return;
     const adapter = await this.#backupAdapter(this.#options.createAiaoRx(dbName));
-    if (!(await adapter.cleanupIncompleteRestore())) await adapter.dropStorage();
+    await adapter.cleanupIncompleteRestore();
+    await adapter.dropStorage();
   }
 
   /** 读回前确认目标存储存在：连接一个不存在的库名会静默建出空库，把丢失的恢复库当成空看板打开。 */

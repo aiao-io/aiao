@@ -19,6 +19,13 @@
   root: ':is(:host, :root)';
 }
 
+/* retro 的正文色 oklch(41% …) 偏浅：工作台的次要文字是正文色的 70%（`text-base-content/70`，外壳的 `--admin-muted` 为 72%），
+   落在 retro 的底色上对比度只有 3.7，不到 WCAG AA 的 4.5:1。这里只压暗正文色、色相与彩度不变，70% 次要文字在 base-100 / base-200 上为 4.8 / 4.6 */
+@plugin 'daisyui/theme' {
+  name: 'retro';
+  --color-base-content: oklch(32% 0.112 45.904);
+}
+
 @utility page-host {
   @apply bg-base-100 flex h-full flex-col;
 }

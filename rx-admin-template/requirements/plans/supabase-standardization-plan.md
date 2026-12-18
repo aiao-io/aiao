@@ -100,7 +100,7 @@ rx.adapter(
 
 ### 阶段三 · 提交交换与协作协议
 
-[epic-017](../../../requirements/epics/epic-017-pr-only-team-data.md) 的三条故事仍为 Backlog，价值待证。第二个应用出现相应需求，或负责人明确决定迁移 Admin 服务端与领域引擎，可按各自条件提请解锁 US-321、US-322。US-239 需单独核对邀请、在线成员或即时撤权的复用需求。Admin 迁移另立产品故事。
+[epic-017](../../../requirements/epics/epic-017-pr-only-team-data.md) 的三条故事由负责人 2026-12-18 决定迁移 Admin 服务端与领域引擎而解锁（[D-41](../decisions.md#d-41协作服务端迁到平台)），排在根 roadmap 批次 23 主线第 4 步。Admin 迁移另立产品故事。
 
 - [ ] 先评审 [US-321](../../../requirements/stories/collaboration/US-321-supabase-commit-exchange.md)。分页交换保留提交 ID、父链、原作者和指纹，校验预期分支头。两台设备并发推进时拒绝过时上传，允许另存分支，不能覆盖对方的提交。行日志无法还原这些信息。
 - [ ] 再评审 [US-322](../../../requirements/stories/collaboration/US-322-pr-only-write-mode.md)。实现数据 PR、schema 检查、三方字段合并、冲突选择、候选绑定的审核和压缩合并。候选变化或批准人失权时按现行契约重验。主干、提交、审计和回执必须一起提交或回滚。

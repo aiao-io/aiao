@@ -1,4 +1,10 @@
-import type { FieldMetadata, UIRule, ValidationError } from '@aiao/rx-model';
+import {
+  defaultQueryRule,
+  resolveQueryDrop,
+  type FieldMetadata,
+  type UIRule,
+  type ValidationError
+} from '@aiao/rx-model';
 import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { Button } from '@ui-sdk/angular/button';
@@ -14,8 +20,10 @@ export interface UIRuleGroup {
   rules: Array<UIRule | UIRuleGroup>;
 }
 
+/** 拖拽放置模式：落在目标之前、之后，或放进目标分组。 */
 export type QueryDropMode = 'before' | 'after' | 'into';
 
+/** 拖拽状态快照。 */
 export interface QueryDragDropState {
   draggedItemId: string | null;
   targetItemId: string | null;
@@ -26,6 +34,7 @@ export interface QueryDragDropState {
   draggedItemHeight?: number | undefined;
 }
 
+/** 拖拽状态机：记录被拖项、目标项与放置模式，`drop` 时调用移动函数并复位。 */
 export class QueryDragDropHandler {
   readonly state = signal<QueryDragDropState>({
     draggedItemId: null,
@@ -216,7 +225,7 @@ export function calculateDropMode(clientY: number, rect: DOMRect, isGroup: boole
                 (dragend)="onItemDragEnd()"
                 (dragleave)="onItemDragLeave($event)"
                 (dragover)="onItemDragOver($event, item, idx, true)"
-                (drop)="onItemDrop($event, item, idx, true)"
+                (drop)="onItemDrop($event, item)"
               >
                 @if (isDropTarget(item.id, 'before') && draggedItemHeight()) {
                   <div
@@ -271,7 +280,7 @@ export function calculateDropMode(clientY: number, rect: DOMRect, isGroup: boole
                 (dragend)="onItemDragEnd()"
                 (dragleave)="onItemDragLeave($event)"
                 (dragover)="onItemDragOver($event, item, idx, false)"
-                (drop)="onItemDrop($event, item, idx, false)"
+                (drop)="onItemDrop($event, item)"
               >
                 @if (isDropTarget(item.id, 'before') && draggedItemHeight()) {
                   <div
@@ -406,22 +415,10 @@ export class QueryGroupComponent {
     }
   }
 
-  /** 添加规则 */
+  /** 添加规则：从首个字段起步（起始操作符与值见 `defaultQueryRule`） */
   onAddRule(): void {
     const firstField = this.fields()[0];
-    if (firstField) {
-      this.addRule.emit({
-        parentId: this.group().id,
-        rule: {
-          field: firstField.name,
-          operator:
-            firstField.isRelation ? 'exists'
-            : firstField.type === 'keyValue' ? 'null'
-            : '=',
-          value: firstField.type === 'boolean' ? false : ''
-        }
-      });
-    }
+    if (firstField) this.addRule.emit({ parentId: this.group().id, rule: defaultQueryRule(firstField) });
   }
 
   /** 添加子组 */
@@ -518,7 +515,13 @@ export class QueryGroupComponent {
     }
   }
 
-  onItemDrop(event: DragEvent, targetItem: UIRule | UIRuleGroup, targetIndex: number, isGroup: boolean): void {
+  /**
+   * 放置：落点按 `targetItem` 在规则树中的位置换算（`resolveQueryDrop`，与 headless 消费方同一规则），
+   * 换算不出落点时只复位。
+   * @param event - drop 事件
+   * @param targetItem - 落点所在的项
+   */
+  onItemDrop(event: DragEvent, targetItem: UIRule | UIRuleGroup): void {
     event.preventDefault();
     event.stopPropagation();
     const handler = this.dragDropHandler();
@@ -527,26 +530,12 @@ export class QueryGroupComponent {
       handler?.end();
       return;
     }
-    const dropMode = state.dropMode;
-    let finalTargetGroupId: string;
-    let finalTargetIndex: number;
-    if (dropMode === 'into' && isGroup) {
-      const subGroup = targetItem as UIRuleGroup;
-      finalTargetGroupId = subGroup.id;
-      const draggedInTarget = subGroup.rules.some(r => r.id === state.draggedItemId);
-      finalTargetIndex = draggedInTarget ? subGroup.rules.length - 1 : subGroup.rules.length;
-    } else {
-      finalTargetGroupId = this.group().id;
-      const rules = this.group().rules;
-      const draggedIndex = rules.findIndex(r => r.id === state.draggedItemId);
-      const isInSameGroup = draggedIndex !== -1;
-      let adjustedIndex = targetIndex;
-      if (isInSameGroup && draggedIndex < targetIndex) {
-        adjustedIndex--;
-      }
-      finalTargetIndex = dropMode === 'before' ? adjustedIndex : adjustedIndex + 1;
+    const target = resolveQueryDrop(this.group(), state.draggedItemId, targetItem.id, state.dropMode);
+    if (!target) {
+      handler.end();
+      return;
     }
-    handler.drop(state.draggedItemId, finalTargetGroupId, finalTargetIndex);
+    handler.drop(state.draggedItemId, target.groupId, target.index);
   }
 
   onItemDragEnd(): void {

@@ -11,7 +11,7 @@ import {
 } from './app-support.js';
 
 /**
- * 后台外壳 a11y 走查（axe）：弹层（偏好抽屉各页签、命令面板、锁屏）与主题 / 布局 / 移动端变体。
+ * 后台外壳 a11y 走查（axe）：弹层（偏好抽屉各页签、命令面板、锁屏、打开的菜单）与主题 / 布局 / 移动端变体。
  * 页面内容的走查见 workbench.a11y.spec.ts；这里只管外壳自己的 DOM，发现的违规就地修组件。
  *
  * @remarks
@@ -68,12 +68,46 @@ test.describe('后台外壳 a11y 走查', () => {
     expect(await scan(page, '[data-testid="admin-lock"]'), '锁屏 / 解锁').toEqual([]);
   });
 
-  for (const theme of ['light', 'dark', 'dracula', 'corporate']) {
-    test(`主题 ${theme}：外壳 axe 零违规`, async ({ page, workbench }) => {
+  for (const widget of ['language', 'timezone']) {
+    test(`顶栏 ${widget} 菜单：打开时 axe 零违规`, async ({ page, workbench }) => {
+      // 平台部件默认不在顶栏（D-26，ADMIN-US-227）：语言与时区菜单挂在顶栏部件上，先在偏好里打开它们
+      await showAllHeaderWidgets(page);
+      await openApp(page, workbench, '/search');
+      await page.getByTestId(`admin-widget-${widget}`).click();
+      await expect(page.getByRole('menu')).toBeVisible();
+      expect(await scan(page, '[role="menu"]'), `菜单 / ${widget}`).toEqual([]);
+    });
+  }
+
+  test('页签右键菜单：打开时 axe 零违规', async ({ page, workbench }) => {
+    await openApp(page, workbench, '/search');
+    await page.getByTestId('admin-tab').first().click({ button: 'right' });
+    await expect(page.getByTestId('admin-tab-menu')).toBeVisible();
+    expect(await scan(page, '[data-testid="admin-tab-menu"]'), '菜单 / 页签右键').toEqual([]);
+  });
+
+  // 三个工作台启用的主题（workbench-shell.ts 的 pickThemes）逐个走查：外壳与打开的偏好面板
+  for (const theme of [
+    'light',
+    'dark',
+    'material',
+    'material-dark',
+    'cupcake',
+    'emerald',
+    'corporate',
+    'retro',
+    'nord',
+    'dracula',
+    'night',
+    'business'
+  ]) {
+    test(`主题 ${theme}：外壳与偏好面板 axe 零违规`, async ({ page, workbench }) => {
       await seedPreferences(page, { theme: { name: theme } });
       await openApp(page, workbench, '/search');
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       expect(await scan(page, '#layout-main'), `主题 ${theme}`).toEqual([]);
+      await openPreferences(page);
+      expect(await scan(page, '[data-testid="admin-preferences"]'), `主题 ${theme} / 偏好面板`).toEqual([]);
     });
   }
 
@@ -93,12 +127,18 @@ test.describe('后台外壳 a11y 走查', () => {
     expect(await scan(page, '#layout-main'), '图标轨').toEqual([]);
   });
 
-  test('开启水印、页脚、多页签：axe 零违规', async ({ page, workbench }) => {
-    await seedPreferences(page, { app: { watermark: true, watermarkContent: '内部资料' }, footer: { enable: true } });
+  test('开启水印、页脚、全部顶栏部件与多页签：axe 零违规', async ({ page, workbench }) => {
+    await seedPreferences(page, {
+      app: { watermark: true, watermarkContent: '内部资料' },
+      footer: { enable: true },
+      widget: { hidden: [] }
+    });
     await openApp(page, workbench, '/search');
     await page.getByTestId('space-dashboard').first().click();
     await expect(page.getByTestId('admin-tab')).toHaveCount(2);
-    expect(await scan(page, '#layout-main'), '水印 / 页脚 / 页签').toEqual([]);
+    for (const key of ['language', 'timezone', 'theme', 'fullscreen', 'refresh', 'lock'])
+      await expect(page.getByTestId(`admin-widget-${key}`), `顶栏的 ${key}`).toBeVisible();
+    expect(await scan(page, '#layout-main'), '水印 / 页脚 / 顶栏部件 / 页签').toEqual([]);
   });
 
   test('移动端：抽屉关闭与打开两种状态 axe 零违规', async ({ page, workbench }) => {

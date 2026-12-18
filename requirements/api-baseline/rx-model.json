@@ -70,6 +70,14 @@
         "kind": "value"
       },
       {
+        "name": "buildRelationFixedFormData",
+        "kind": "value"
+      },
+      {
+        "name": "buildRelationFixedQuery",
+        "kind": "value"
+      },
+      {
         "name": "buildTableOptions",
         "kind": "value"
       },
@@ -290,6 +298,14 @@
         "kind": "value"
       },
       {
+        "name": "defaultQueryRule",
+        "kind": "value"
+      },
+      {
+        "name": "defaultQuerySubcondition",
+        "kind": "value"
+      },
+      {
         "name": "DELETE_COLOR",
         "kind": "value"
       },
@@ -450,6 +466,18 @@
         "kind": "type"
       },
       {
+        "name": "EntityListHistoryBarrier",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListHistorySource",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListHistoryState",
+        "kind": "type"
+      },
+      {
         "name": "EntityListInput",
         "kind": "type"
       },
@@ -459,6 +487,14 @@
       },
       {
         "name": "EntityListLoadResult",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListReorderOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListReorderState",
         "kind": "type"
       },
       {
@@ -1026,8 +1062,28 @@
         "kind": "type"
       },
       {
+        "name": "QueryDropPosition",
+        "kind": "type"
+      },
+      {
+        "name": "QueryDropTarget",
+        "kind": "type"
+      },
+      {
         "name": "QueryExample",
         "kind": "type"
+      },
+      {
+        "name": "QueryRuleDraft",
+        "kind": "type"
+      },
+      {
+        "name": "queryRuleFieldChange",
+        "kind": "value"
+      },
+      {
+        "name": "queryRuleOperatorChange",
+        "kind": "value"
       },
       {
         "name": "QueryTableController",
@@ -1090,7 +1146,15 @@
         "kind": "type"
       },
       {
+        "name": "RelationFixedQuery",
+        "kind": "type"
+      },
+      {
         "name": "renewEntityWriteExpectations",
+        "kind": "value"
+      },
+      {
+        "name": "resolveQueryDrop",
         "kind": "value"
       },
       {
@@ -1276,11 +1340,27 @@
     ],
     "./headless": [
       {
+        "name": "buildDetailTabs",
+        "kind": "value"
+      },
+      {
         "name": "buildFormFields",
         "kind": "value"
       },
       {
+        "name": "buildRelationFixedFormData",
+        "kind": "value"
+      },
+      {
+        "name": "buildRelationFixedQuery",
+        "kind": "value"
+      },
+      {
         "name": "calendarDateOf",
+        "kind": "value"
+      },
+      {
+        "name": "canReorderEntityList",
         "kind": "value"
       },
       {
@@ -1289,6 +1369,10 @@
       },
       {
         "name": "cloneStructured",
+        "kind": "value"
+      },
+      {
+        "name": "commitRowMove",
         "kind": "value"
       },
       {
@@ -1368,6 +1452,18 @@
         "kind": "type"
       },
       {
+        "name": "defaultListOrderBy",
+        "kind": "value"
+      },
+      {
+        "name": "defaultQueryRule",
+        "kind": "value"
+      },
+      {
+        "name": "defaultQuerySubcondition",
+        "kind": "value"
+      },
+      {
         "name": "deriveCreateCapability",
         "kind": "value"
       },
@@ -1381,6 +1477,10 @@
       },
       {
         "name": "deriveWriteBlockedReason",
+        "kind": "value"
+      },
+      {
+        "name": "describeHistoryBarrier",
         "kind": "value"
       },
       {
@@ -1492,6 +1592,18 @@
         "kind": "type"
       },
       {
+        "name": "EntityListHistoryBarrier",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListHistorySource",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListHistoryState",
+        "kind": "type"
+      },
+      {
         "name": "EntityListInput",
         "kind": "type"
       },
@@ -1501,6 +1613,14 @@
       },
       {
         "name": "EntityListLoadResult",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListReorderOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListReorderState",
         "kind": "type"
       },
       {
@@ -1576,6 +1696,18 @@
         "kind": "value"
       },
       {
+        "name": "ListFixedQuery",
+        "kind": "type"
+      },
+      {
+        "name": "ListReorderState",
+        "kind": "type"
+      },
+      {
+        "name": "ManualOrderListMetadata",
+        "kind": "type"
+      },
+      {
         "name": "modelEnMessages",
         "kind": "value"
       },
@@ -1606,6 +1738,10 @@
       {
         "name": "OperatorRegistryOptions",
         "kind": "type"
+      },
+      {
+        "name": "pinsSingleOrderDomain",
+        "kind": "value"
       },
       {
         "name": "PropertyType",
@@ -1644,6 +1780,26 @@
         "kind": "type"
       },
       {
+        "name": "QueryDropPosition",
+        "kind": "type"
+      },
+      {
+        "name": "QueryDropTarget",
+        "kind": "type"
+      },
+      {
+        "name": "QueryRuleDraft",
+        "kind": "type"
+      },
+      {
+        "name": "queryRuleFieldChange",
+        "kind": "value"
+      },
+      {
+        "name": "queryRuleOperatorChange",
+        "kind": "value"
+      },
+      {
         "name": "QueryTableController",
         "kind": "both"
       },
@@ -1676,11 +1832,27 @@
         "kind": "type"
       },
       {
+        "name": "RelationFixedQuery",
+        "kind": "type"
+      },
+      {
+        "name": "resolveQueryDrop",
+        "kind": "value"
+      },
+      {
         "name": "revalidateFormField",
         "kind": "value"
       },
       {
         "name": "RowCapabilities",
+        "kind": "type"
+      },
+      {
+        "name": "RowMoveCommitHooks",
+        "kind": "type"
+      },
+      {
+        "name": "RowMoveEvent",
         "kind": "type"
       },
       {
@@ -1718,6 +1890,14 @@
       {
         "name": "validateForm",
         "kind": "value"
+      },
+      {
+        "name": "ValidationError",
+        "kind": "type"
+      },
+      {
+        "name": "ValidationResult",
+        "kind": "type"
       },
       {
         "name": "writeDateFieldParts",

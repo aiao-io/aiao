@@ -73,6 +73,8 @@
       "inputs": [
         "{workspaceRoot}/scripts/audit/release-consumers.mjs",
         "{workspaceRoot}/scripts/examples/ai-local/**/*",
+        "{workspaceRoot}/scripts/audit/headless-ui-examples.mjs",
+        "{workspaceRoot}/scripts/examples/headless-ui/**/*",
         "{workspaceRoot}/nx.json",
         "{workspaceRoot}/packages/*/package.json",
         "{workspaceRoot}/packages/*/project.json",
@@ -107,7 +109,14 @@
             "rx-admin",
             "rx-admin-angular",
             "rx-admin-react",
-            "rx-admin-vue"
+            "rx-admin-vue",
+            "rx-i18n-angular",
+            "rx-i18n-react",
+            "rx-i18n-vue",
+            "rx-model",
+            "rx-model-angular",
+            "rx-model-react",
+            "rx-model-vue"
           ]
         }
       ],

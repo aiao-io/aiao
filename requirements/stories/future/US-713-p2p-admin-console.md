@@ -1,11 +1,11 @@
 ---
 id: US-713
 title: P2P demo 管理后台：管理员总览并处置账号与服务
-status: In Review
+status: Done
 priority: Medium
 epic: epic-013-p2p-file-share
 created: 2026-11-05
-updated: 2026-12-01
+updated: 2026-12-18
 tags: [p2p, admin, supabase, cloudflare, demo]
 ---
 
@@ -60,7 +60,7 @@ tags: [p2p, admin, supabase, cloudflare, demo]
 | 8   | 两台设备在线                                                    | 管理员踢其中一台            | 该设备的信令断开且不自动重连，另一台的在线列表更新                                           | ✅   |
 | 9   | 管理员对自己或名单里的另一位管理员                              | 封禁或删除                  | 409，账号状态不变                                                                            | ✅   |
 | 10  | 普通登录用户与匿名角色                                          | 直接调用 `p2p.admin_*` RPC  | 被数据库拒绝（permission denied），不泄露数据                                                | ✅   |
-| 11  | 全部用例                                                        | 入 CI                       | 进入仓库门禁（`e2e-remote`），不依赖人工环境                                                 | ⚠️   |
+| 11  | 全部用例                                                        | 入 CI                       | 进入仓库门禁（`e2e-remote`），不依赖人工环境                                                 | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
@@ -80,7 +80,7 @@ Worker 经 wrangler 起（真 Durable Object、本地 R2），认证与清单同
 - **AC#8**：e2e「AC#8」——被踢设备的信令状态为 `rejected` 且连接数不再增加，见证者的在线设备数少一台，管理员的在线设备表里该行消失。单测：[signaling-hub.spec.ts](../../../apps/dev-rx-p2p/server/signaling-hub.spec.ts)「administration」、[signaling-room.spec.ts](../../../apps/dev-rx-p2p/server/signaling-room.spec.ts)「administration endpoints」。
 - **AC#9**：e2e「AC#9」——以管理员令牌封禁、删除自己得 409，账号仍在。单测：admin.spec.ts「refuses to ban %s」「refuses to delete %s」（对「去掉自我保护」「去掉其他管理员保护」做过变异检查，用例会变红）。
 - **AC#10**：e2e「AC#10」——普通用户与匿名角色经 PostgREST 调三个函数得 401 / 403，调用后用户自己的声明与设备仍在，service role 得 200 与真实数据。数据库侧：admin-schema.spec.ts「permissions」（对「去掉 REVOKE」「service_role 授 ALL」做过变异检查）。
-- **AC#11**：`e2e-remote` 目标由 CI 自动编入 e2e 矩阵并拉起 supabase action，`admin.spec.ts` 与现有用例同目录、自动进入；首次 CI 运行确认前保持 ⚠️。
+- **AC#11**：`e2e-remote` 目标由 CI 自动编入 e2e 矩阵并拉起 supabase action，`admin.spec.ts` 与现有用例同目录、自动进入；e2e 矩阵在 `gate` 的 needs 里。本仓库 main 首轮 CI（run 50112672179，提交 `555ccb5a`）的 `ci / e2e (remote: p2p, supabase)` 作业通过：`playwright.demo.config.ts` 的用例全部通过、没有 flaky，admin.spec.ts 的 AC#1～#10 用例都在这份配置里（复核：在 `apps/dev-rx-p2p-e2e` 下跑 `pnpm exec playwright test --list -c playwright.demo.config.ts`）。同一轮 `gate` 为红，红项是 admin 全栈与 acceptance 分片里与本故事无关的用例。
 
 ## 技术笔记
 

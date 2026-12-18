@@ -6,6 +6,7 @@
  * 不经信令服务器，也不做 trickle ICE：等候选收集完再交出整份描述。发出的每一帧都记进 trace，
  * 供「控制帧先于批量帧」的验收按交给 DataChannel 的先后核对。
  */
+import { createSha256 } from '@aiao/rx';
 import {
   createP2PFileManifest,
   createP2PFilesProtocol,
@@ -26,21 +27,42 @@ import {
   type P2PProtocol,
   type P2PSessionRole
 } from '@aiao/rx-plugin-p2p';
-import { credentialFor, patterned, PEERS, verifyCredential, type FileSpec } from '../shared/fixtures.ts';
+import { HeldChunks, messageChain, metered } from '../shared/disk-pull.ts';
+import {
+  credentialFor,
+  patterned,
+  patternedRange,
+  PEERS,
+  verifyCredential,
+  type FileSpec
+} from '../shared/fixtures.ts';
 import {
   PROBE_PROTOCOL,
+  type ChunkStall,
   type ClosedOutcome,
+  type DiskPullOptions,
+  type DiskPullReport,
+  type DiskState,
   type Harness,
   type HarnessOptions,
+  type MultiSourcePull,
   type PulledFile,
   type ReadyOutcome,
   type RequestOutcome,
+  type ResumedPull,
   type TraceEntry
 } from './harness-api.ts';
 
 interface HeldFile {
   readonly manifest: P2PFileManifest;
+  /** 取 `[offset, offset + size)` 的字节，返回的是新数组（注入坏块时可以就地改）。 */
+  readonly read: (offset: number, size: number) => Uint8Array;
+}
+
+/** 拉取中的文件：落盘的字节与已落盘的块号，续传从这里接着拉。 */
+interface PartialFile {
   readonly bytes: Uint8Array;
+  readonly written: Set<number>;
 }
 
 interface Connection {
@@ -55,6 +77,11 @@ let options: HarnessOptions = { name: 'alice' };
 const connections = new Map<string, Connection>();
 const registry = new P2PSessionRegistry();
 const held = new Map<string, HeldFile>();
+const partials = new Map<string, PartialFile>();
+/** 还没发生的晚到（按内容哈希）：每个文件一次。 */
+const stalls = new Map<string, ChunkStall>();
+/** 还没注入的坏块（块号）：每块只坏一次。 */
+let corruptions = new Set<number>();
 const counters = { reads: 0, authorizeCalls: 0, offers: 0, answers: 0, pulledChunks: 0, probes: 0 };
 let readDelayMs = 0;
 /** 发送闸：关着时，会话交给 DataChannel 的下一帧停在闸口，其后的帧留在会话自己的发送队列里。 */
@@ -64,6 +91,10 @@ let gate: Promise<void> | undefined;
 let openGate: (() => void) | undefined;
 let pendingRequest: { readonly controller: AbortController; readonly outcome: Promise<string> } | undefined;
 let pendingPull: Promise<readonly PulledFile[]> | undefined;
+let pendingDiskPull: Promise<DiskPullReport> | undefined;
+/** 供块端已读出、尚未交给 DataChannel 的块数，及其与 DataChannel 排队字节的峰值（US-705 AC#8）。 */
+let serving = 0;
+const servingPeaks = { maxServing: 0, maxChannelBuffered: 0 };
 let chunkWaiters: Array<{ readonly chunks: number; readonly resolve: () => void }> = [];
 
 /** 发生过一次就一直算发生过：等待者早于或晚于事件注册都能兑现。 */
@@ -102,9 +133,20 @@ const lookup = (contentHash: string): P2PLocalContent | undefined => {
     manifest: file.manifest,
     readRange: async (offset, size) => {
       counters.reads += 1;
+      serving += 1;
+      servingPeaks.maxServing = Math.max(servingPeaks.maxServing, serving);
       // 不设延迟时不经过定时器：应答在收到请求的同一轮微任务里入队，先后完全由请求顺序决定。
       if (readDelayMs > 0) await delay(readDelayMs);
-      return file.bytes.slice(offset, offset + size);
+      const index = Math.floor(offset / file.manifest.chunkSize);
+      const stall = stalls.get(contentHash);
+      if (stall?.chunk === index) {
+        stalls.delete(contentHash);
+        await delay(stall.ms);
+      }
+      const bytes = file.read(offset, size);
+      const injected = corruptions.delete(index);
+      if ((options.corrupt || injected) && bytes.byteLength > 0) bytes[0] = (bytes[0] as number) ^ 0xff;
+      return bytes;
     }
   };
 };
@@ -142,12 +184,19 @@ const summarize = (bytes: Uint8Array): TraceEntry => {
   return { kind: frame?.kind ?? 'unknown', id, payloadBytes: 0, result: null };
 };
 
-/** 记下每一帧交给 DataChannel 的先后；发送闸关着时先停在闸口。 */
-const recording = (transport: P2PByteTransport, trace: TraceEntry[]): P2PByteTransport => ({
+/**
+ * 记下每一帧交给 DataChannel 的先后；发送闸关着时先停在闸口。带数据的应答交出之后，
+ * 供块端少持有一块，并记下 DataChannel 此刻排队待发的字节。
+ */
+const recording = (transport: P2PByteTransport, trace: TraceEntry[], channel: RTCDataChannel): P2PByteTransport => ({
   send: async frame => {
     await sendGate;
-    trace.push(summarize(frame));
-    return transport.send(frame);
+    const entry = summarize(frame);
+    trace.push(entry);
+    await transport.send(frame);
+    if (entry.kind !== 'response' || entry.payloadBytes === 0) return;
+    serving -= 1;
+    servingPeaks.maxChannelBuffered = Math.max(servingPeaks.maxChannelBuffered, channel.bufferedAmount);
   },
   receive: signal => transport.receive(signal),
   close: () => transport.close()
@@ -176,7 +225,7 @@ const openSession = (
 ): void => {
   const local = PEERS[options.name];
   const session = openP2PSession({
-    transport: recording(createWebRTCTransport(channel), connection.trace),
+    transport: recording(createWebRTCTransport(channel), connection.trace, channel),
     role,
     connectionId,
     local,
@@ -226,23 +275,78 @@ const requestOutcomeOf = (error: unknown): RequestOutcome => ({
   message: messageOf(error)
 });
 
+const emptyPartial = (manifest: P2PFileManifest): PartialFile => ({
+  bytes: new Uint8Array(manifest.size),
+  written: new Set()
+});
+
+/** 落盘一个已校验的块，记下块号供续传。 */
+const writeTo =
+  (partial: PartialFile, manifest: P2PFileManifest) =>
+  async (index: number, chunk: Uint8Array): Promise<void> => {
+    partial.bytes.set(chunk, index * manifest.chunkSize);
+    partial.written.add(index);
+    counters.pulledChunks += 1;
+    notifyChunkWaiters();
+  };
+
 const pullOne = async (
   session: P2PPeerSession,
   manifest: P2PFileManifest,
   concurrency?: number
 ): Promise<PulledFile> => {
-  const bytes = new Uint8Array(manifest.size);
+  const partial = emptyPartial(manifest);
+  partials.set(manifest.contentHash, partial);
   await transferP2PFile({
     manifest,
     sources: [createP2PFilesSource(session, 'peer')],
     concurrency,
+    writeChunk: writeTo(partial, manifest)
+  });
+  return { contentHash: manifest.contentHash, digest: await digestSha256Hex(partial.bytes), size: manifest.size };
+};
+
+const resumePull = async (connectionId: string, manifest: P2PFileManifest): Promise<ResumedPull> => {
+  const partial = partials.get(manifest.contentHash);
+  if (!partial) throw new Error(`no earlier pull of ${manifest.contentHash} to resume`);
+  const session = await existing(connectionId).session;
+  const resumedFrom = partial.written.size;
+  const write = writeTo(partial, manifest);
+  let fetchedChunks = 0;
+  await transferP2PFile({
+    manifest,
+    sources: [createP2PFilesSource(session, 'peer')],
+    completedChunks: [...partial.written],
+    readChunk: async index =>
+      partial.bytes.slice(index * manifest.chunkSize, Math.min(manifest.size, (index + 1) * manifest.chunkSize)),
     writeChunk: async (index, chunk) => {
-      bytes.set(chunk, index * manifest.chunkSize);
-      counters.pulledChunks += 1;
-      notifyChunkWaiters();
+      fetchedChunks += 1;
+      await write(index, chunk);
     }
   });
-  return { contentHash: manifest.contentHash, digest: await digestSha256Hex(bytes), size: bytes.byteLength };
+  return {
+    contentHash: manifest.contentHash,
+    digest: await digestSha256Hex(partial.bytes),
+    size: manifest.size,
+    resumedFrom,
+    fetchedChunks
+  };
+};
+
+const pullFrom = async (connectionIds: readonly string[], manifest: P2PFileManifest): Promise<MultiSourcePull> => {
+  const sessions = await Promise.all(connectionIds.map(connectionId => existing(connectionId).session));
+  const partial = emptyPartial(manifest);
+  const { sourcesUsed } = await transferP2PFile({
+    manifest,
+    sources: sessions.map((session, index) => createP2PFilesSource(session, connectionIds[index] as string)),
+    writeChunk: writeTo(partial, manifest)
+  });
+  return {
+    contentHash: manifest.contentHash,
+    digest: await digestSha256Hex(partial.bytes),
+    size: manifest.size,
+    sourcesUsed
+  };
 };
 
 const pullAll = async (
@@ -254,9 +358,159 @@ const pullAll = async (
   return Promise.all(manifests.map(manifest => pullOne(session, manifest, concurrency)));
 };
 
+/**
+ * 接收端的块存储（US-705 AC#8）：IndexedDB 里按 `[内容哈希, 块号]` 存块，写入即可读回，续传与传完复核都从这里读；
+ * `published` 登记传完并复核过的内容。
+ */
+const DISK_DB = 'p2p-acceptance-disk';
+const CHUNKS = 'chunks';
+const PUBLISHED = 'published';
+let disk: Promise<IDBDatabase> | undefined;
+
+const settled = <T>(request: IDBRequest<T>): Promise<T> =>
+  new Promise((resolve, reject) => {
+    request.addEventListener('success', () => resolve(request.result));
+    request.addEventListener('error', () => reject(request.error));
+  });
+
+const committed = (transaction: IDBTransaction): Promise<void> =>
+  new Promise((resolve, reject) => {
+    transaction.addEventListener('complete', () => resolve());
+    transaction.addEventListener('error', () => reject(transaction.error));
+    transaction.addEventListener('abort', () => reject(transaction.error));
+  });
+
+const openDisk = (): Promise<IDBDatabase> => {
+  disk ??= new Promise((resolve, reject) => {
+    const request = indexedDB.open(DISK_DB, 1);
+    request.addEventListener('upgradeneeded', () => {
+      request.result.createObjectStore(CHUNKS);
+      request.result.createObjectStore(PUBLISHED);
+    });
+    request.addEventListener('success', () => resolve(request.result));
+    request.addEventListener('error', () => reject(request.error));
+  });
+  return disk;
+};
+
+/** 一个内容的全部块。 */
+const chunksOf = (contentHash: string): IDBKeyRange =>
+  IDBKeyRange.bound([contentHash, 0], [contentHash, Number.MAX_SAFE_INTEGER]);
+
+const writeStored = async (contentHash: string, index: number, bytes: Uint8Array): Promise<void> => {
+  const transaction = (await openDisk()).transaction(CHUNKS, 'readwrite', { durability: 'relaxed' });
+  transaction.objectStore(CHUNKS).put(bytes, [contentHash, index]);
+  await committed(transaction);
+};
+
+const readStored = async (contentHash: string, index: number): Promise<Uint8Array> => {
+  const bytes: unknown = await settled(
+    (await openDisk()).transaction(CHUNKS).objectStore(CHUNKS).get([contentHash, index])
+  );
+  if (!(bytes instanceof Uint8Array)) throw new Error(`chunk ${index} of ${contentHash} is not stored`);
+  return bytes;
+};
+
+const storedIndexes = async (contentHash: string): Promise<number[]> => {
+  const keys = await settled(
+    (await openDisk()).transaction(CHUNKS).objectStore(CHUNKS).getAllKeys(chunksOf(contentHash))
+  );
+  return keys.map(key => (key as [string, number])[1]);
+};
+
+const writeDisk = async (store: string, change: (target: IDBObjectStore) => void): Promise<void> => {
+  const transaction = (await openDisk()).transaction(store, 'readwrite');
+  change(transaction.objectStore(store));
+  await committed(transaction);
+};
+
+const readDiskState = async (contentHash: string): Promise<DiskState> => {
+  const database = await openDisk();
+  const [published, storedChunks] = await Promise.all([
+    settled(database.transaction(PUBLISHED).objectStore(PUBLISHED).get(contentHash)),
+    settled(database.transaction(CHUNKS).objectStore(CHUNKS).count(chunksOf(contentHash)))
+  ]);
+  return { published: published === true, storedChunks };
+};
+
+/** 已发布的文件逐块读盘算 SHA-256，不把整份文件读进内存。 */
+const storedDigest = async (manifest: P2PFileManifest): Promise<string> => {
+  const hash = createSha256();
+  for (let index = 0; index < manifest.chunkHashes.length; index += 1) {
+    hash.update(await readStored(manifest.contentHash, index));
+  }
+  return hash.digestHex();
+};
+
+/**
+ * 拉进块存储：传完、整文件复核通过才登记发布；取消与写失败清掉已落盘的块（没有半份文件留下），
+ * 对端掉线之类的传输失败留着它们供续传。
+ */
+const runDiskPull = async (
+  connectionId: string,
+  manifest: P2PFileManifest,
+  pull: DiskPullOptions
+): Promise<DiskPullReport> => {
+  const session = await existing(connectionId).session;
+  const { contentHash, chunkSize } = manifest;
+  const completed = pull.resume ? await storedIndexes(contentHash) : [];
+  if (!pull.resume) await writeDisk(CHUNKS, store => store.delete(chunksOf(contentHash)));
+  const held = new HeldChunks();
+  const controller = new AbortController();
+  const started = performance.now();
+  let fetchedChunks = 0;
+  let writeFailed = false;
+  const writeChunk = async (index: number, bytes: Uint8Array): Promise<void> => {
+    if (pull.writeDelayMs) await delay(pull.writeDelayMs);
+    if (index === pull.failWriteAt) {
+      writeFailed = true;
+      throw new Error(`injected write failure at chunk ${index}`);
+    }
+    await writeStored(contentHash, index, bytes);
+    held.written(index);
+    fetchedChunks += 1;
+    counters.pulledChunks += 1;
+    notifyChunkWaiters();
+    if (fetchedChunks === pull.cancelAfterChunks) controller.abort(new Error('cancelled by the acceptance test'));
+  };
+  const report = (
+    outcome: DiskPullReport['outcome'],
+    error: string | null,
+    digest: string | null,
+    sourcesUsed: readonly string[] | null
+  ): DiskPullReport => ({
+    outcome,
+    error,
+    digest,
+    sourcesUsed,
+    resumedFrom: completed.length,
+    fetchedChunks,
+    maxHeldChunks: held.maxHeld,
+    maxInFlight: held.maxInFlight,
+    elapsedMs: Math.round(performance.now() - started)
+  });
+  try {
+    const { sourcesUsed } = await transferP2PFile({
+      manifest,
+      sources: [metered(createP2PFilesSource(session, 'peer'), chunkSize, held)],
+      concurrency: pull.concurrency,
+      signal: controller.signal,
+      writeChunk,
+      ...(pull.resume ? { completedChunks: completed, readChunk: index => readStored(contentHash, index) } : {})
+    });
+    await writeDisk(PUBLISHED, store => store.put(true, contentHash));
+    return report('done', null, await storedDigest(manifest), sourcesUsed);
+  } catch (error) {
+    const cancelled = controller.signal.aborted;
+    if (cancelled || writeFailed) await writeDisk(CHUNKS, store => store.delete(chunksOf(contentHash)));
+    return report(cancelled ? 'cancelled' : 'failed', messageChain(error), null, null);
+  }
+};
+
 const harness: Harness = {
   configure(next) {
     options = next;
+    corruptions = new Set(next.corruptOnce);
   },
   async createOffer(connectionId, credential) {
     const pc = new RTCPeerConnection({ iceServers: [] });
@@ -304,12 +558,37 @@ const harness: Harness = {
         chunkSize: spec.chunkSize,
         readChunk: async (offset, size) => bytes.slice(offset, offset + size)
       });
-      held.set(manifest.contentHash, { manifest, bytes });
+      held.set(manifest.contentHash, { manifest, read: (offset, size) => bytes.slice(offset, offset + size) });
       manifests.push(manifest);
     }
     return manifests;
   },
+  async holdStreamed(spec, stall) {
+    const read = (offset: number, size: number): Uint8Array => patternedRange(offset, size, spec.seed);
+    const manifest = await createP2PFileManifest({
+      fileName: `file-${spec.seed}.bin`,
+      size: spec.size,
+      chunkSize: spec.chunkSize,
+      readChunk: async (offset, size) => read(offset, size)
+    });
+    held.set(manifest.contentHash, { manifest, read });
+    if (stall) stalls.set(manifest.contentHash, stall);
+    return manifest;
+  },
+  startDiskPull(connectionId, manifest, pull = {}) {
+    pendingDiskPull = runDiskPull(connectionId, manifest, pull);
+  },
+  async finishDiskPull() {
+    if (!pendingDiskPull) throw new Error('no disk pull is in flight');
+    return pendingDiskPull;
+  },
+  diskState: readDiskState,
+  servingStats() {
+    return { ...servingPeaks };
+  },
   pull: pullAll,
+  pullFrom,
+  resumePull,
   startPull(connectionId, manifests, concurrency) {
     pendingPull = pullAll(connectionId, manifests, concurrency);
     pendingPull.catch(() => undefined);

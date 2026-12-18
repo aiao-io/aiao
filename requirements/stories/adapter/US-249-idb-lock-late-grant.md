@@ -1,11 +1,11 @@
 ---
 id: US-249
 title: sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理
-status: In Review
+status: In Progress
 priority: High
 epic: epic-006-working-tree-commits
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 tags: [adapter, sqlite-wasm, indexeddb, web-locks, flaky-ci, admin]
 ---
 
@@ -70,7 +70,7 @@ INVEST 检查清单:
 | 3   | 写提示锁在连接空闲时迟于等待上限批下                    | 之后再写一笔                                                                       | 照常提交，不卡住；空闲之后不留锁                                                                                                                                                    | ✅   |
 | 4   | 同一个库的另一条连接一直占着写事务                      | 写入                                                                               | 等过上限以 `lock_timeout` 失败；放开之后照常写入，空闲之后不留锁（US-241 AC#3 的语义不变）                                                                                          | ✅   |
 | 5   | 锁协议单元用例，真实 `navigator.locks` 与迟到批下的替身 | 三种策略各级升降、提交时等读者、热日志回滚、查保留锁、文件关闭、`LockManager` 报错 | 每一步占着的锁与 wa-sqlite 相同；等过上限交回 `SQLITE_BUSY` 且不留锁；迟到的锁当场放开；升级途中没拿到或 `LockManager` 报错时退回原级别，回滚热日志没拿到独占访问锁时仍持共享访问锁 | ✅   |
-| 6   | 本仓库交付 PR 的 CI                                     | Admin 全栈 e2e 各片                                                                | 不再出现开库撞锁（`database is locked` / `disk I/O error`）导致的 `branch-chip` 超时                                                                                                | ⬜   |
+| 6   | 本仓库交付 PR 的 CI                                     | Admin 全栈 e2e 各片                                                                | 不再出现开库撞锁（`database is locked` / `disk I/O error`）导致的 `branch-chip` 超时                                                                                                | ⚠️   |
 | 7   | 主线程 `idb`，开读时刷新 IndexedDB 元数据出错           | 写一笔事务                                                                         | 以 `disk I/O error` 失败而不挂住；跨连接的锁全部放开，同库的另一条连接照常写入                                                                                                      | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
@@ -82,6 +82,18 @@ INVEST 检查清单:
   AC#1～#3 还断言推迟确实发生、迟到的锁批下时回调当场放开它，推迟落空时不会空过。
 - AC#5：[`idb-vfs-locks.spec.ts`](../../../packages/rx-adapter-sqlite-wasm/src/__tests__/idb-vfs-locks.spec.ts)。
 - 验收入口：`pnpm nx test rx-adapter-sqlite-wasm`。
+- AC#6（未通过）：本仓库两轮带本故事改动的 CI，各 32 片 Admin 全栈 e2e。
+  PR #9 末轮 [run 50095625956](https://github.com/aiao-io/aiao/actions/runs/50095625956) 没有开库撞锁；
+  根提交的 main [run 50112672179](https://github.com/aiao-io/aiao/actions/runs/50112672179) 里 angular-en 1/3 的
+  `conflict-merge.spec.ts:28` 仍在开库时等不到 `branch-chip`，页面技术详情是装变更触发器那一批的 `COMMIT;` 报 `database is locked`。
+  该用例的浏览器上下文里只有一个页面，不是「别的标签页读得久」那种范围外情形。频率从「同一提交 4 轮挂 3 轮」降到 2 轮 1 例，没有清零。
+  两轮里其余失败（`acceptance-base.spec.ts:57` 退出清理、`branch-succession.spec.ts:500`、`local-decommission.spec.ts:261`、`protection.spec.ts:569`）
+  的页面与 trace 里都没有 `database is locked` / `disk I/O error`，与本故事无关。
+- 剩余：查清单页面里 `COMMIT` 撞上的是哪一把锁——同一页面对同一库文件的第二条连接，还是本连接某一步漏放的锁。
+  Admin 全栈 e2e 登录时在页面上记下每次 Web Locks 请求（锁名、模式与请求、批下、放开的时刻），`enterWorkbench` 等不到同步组或分支芯片时
+  连同 `navigator.locks.query()` 的快照附进 Playwright 报告的 `web-locks.json`（[web-locks.ts](../../../rx-admin-template/packages/collaboration/e2e/support/web-locks.ts)），
+  CI 的 `playwright-<矩阵键>` 产物里带着报告。父类锁名里 `##rx-private-` 后缀有几种，同一库文件就开了几条连接（正常开库只有一种）；
+  跨连接的锁（`lock##<库文件>##<种类>`）批下之后没放开的就是漏放的那一把。
 
 ## 技术笔记
 

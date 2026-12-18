@@ -188,4 +188,4 @@ capabilities: [rx:US-319, rx:US-306, rx:US-320, rx:US-305, rx:US-313]
 - 平台能力：[US-319 导入远端提交：保留提交身份并快进分支头](../../../../requirements/stories/collaboration/US-319-remote-commit-import.md)
 - 平台能力：[US-320 放弃与恢复回写业务表](../../../../requirements/stories/collaboration/US-320-discard-restore-projection.md)
 - 平台能力：[US-313 只读检出位](../../../../requirements/stories/collaboration/US-313-read-only-checkout.md)（`dropStorage()` 目前登记在它名下）
-- 相关平台能力：[US-333 写入前置条件：预期分支与记录基线](../../../../requirements/stories/collaboration/US-333-write-preconditions-expected-branch-record-baseline.md)（正常保存的落点保证，是 250 的发布前置，不是本故事的前置）、[US-332 拉取不再切到主干镜像：导入提交到非激活分支，或分支级写保护](../../../../requirements/stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md)
+- 相关平台能力：[US-333 写入前置条件：预期分支与记录基线](../../../../requirements/stories/collaboration/US-333-write-preconditions-expected-branch-record-baseline.md)（正常保存的落点保证，是 250 的发布前置，不是本故事的前置）、[US-332 拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换](../../../../requirements/stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md)

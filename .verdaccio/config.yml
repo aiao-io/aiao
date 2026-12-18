@@ -8,6 +8,14 @@ uplinks:
     maxage: 60m
 
 packages:
+  # the workspace's own scope is served from local storage only, never proxied:
+  # once a version exists on npm, a proxied lookup makes the publish entries skip
+  # the local build as "already published" and still exit 0
+  '@aiao/*':
+    access: $all
+    publish: $all
+    unpublish: $all
+
   '**':
     # give all users (including non-authenticated users) full access
     # because it is a local registry

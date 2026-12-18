@@ -1,9 +1,9 @@
 import type { EntityListLoadResult, QueryBuilderControllerOptions } from '@aiao/rx-model/headless';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
-import { defineComponent, h, nextTick, reactive } from 'vue';
+import { defineComponent, h, nextTick, reactive, ref } from 'vue';
 import { useEntityForm } from '../entity-form/headless';
-import { useEntityDetail, useEntityList, useQueryBuilder, useQueryTable } from '../headless';
+import { useEntityDetail, useEntityDialog, useEntityList, useQueryBuilder, useQueryTable } from '../headless';
 
 const fields = [{ field: 'title', displayName: '标题', type: 'string' as const }];
 const record = (id: string) => ({ id, title: id, save: async () => undefined, remove: async () => undefined });
@@ -91,6 +91,46 @@ describe('Vue headless bindings', () => {
     expect(vm.form.controller.submit().valid).toBe(true);
   });
 
+  it('provider 读取的 ref 变化后，表单与详情的关系候选和展示值随之刷新，草稿保留', async () => {
+    const users = ref<{ id: string; displayName: string }[]>([]);
+    const host = defineComponent({
+      setup() {
+        const options = {
+          fields: [
+            { field: 'title', displayName: '标题', type: 'string' as const },
+            { field: 'owner', displayName: '负责人', type: 'manyToOne' as const, relatedEntityName: 'User' }
+          ],
+          data: { title: 'A', owner: 'u-1' },
+          mode: 'edit' as const,
+          // provider 读 ref：关联列表加载完成时 provider 不换新，候选靠绑定跟随 ref 刷新
+          relatedEntityProvider: () => users.value
+        };
+        return { form: useEntityForm(options), detail: useEntityDetail(options) };
+      },
+      render() {
+        return h('div');
+      }
+    });
+    const wrapper = mount(host);
+    const vm = wrapper.vm as unknown as {
+      form: ReturnType<typeof useEntityForm>;
+      detail: ReturnType<typeof useEntityDetail>;
+    };
+    vm.form.controller.setField('title', 'draft');
+    vm.detail.controller.form.setField('title', 'draft');
+
+    users.value = [{ id: 'u-1', displayName: '张三' }];
+    await nextTick();
+
+    for (const form of [vm.form.snapshot.value, vm.detail.snapshot.value.form]) {
+      expect(form.fieldStates.find(state => state.config.field === 'owner')).toMatchObject({
+        displayValue: '张三',
+        relatedItems: [{ id: 'u-1', displayName: '张三' }]
+      });
+      expect(form.data.title).toBe('draft');
+    }
+  });
+
   it('查询构建器深度监听原地修改的字段元数据', async () => {
     const state = reactive({ fields: [{ name: 'title', displayName: '标题', type: 'string' as const }] });
     const host = defineComponent({
@@ -167,4 +207,120 @@ describe('Vue headless bindings', () => {
     }
     wrapper.unmount();
   });
+
+  it('卸载时六个绑定都退订并释放控制器，进行中的查询晚到也不写快照；另一个宿主不受影响', async () => {
+    const one = record('one');
+    const host = defineComponent({
+      setup() {
+        return {
+          form: useEntityForm({ fields, data: { title: 'A' }, mode: 'edit' }),
+          query: useQueryBuilder({ fields: [{ name: 'title', displayName: '标题', type: 'string' }] }),
+          list: useEntityList({ records: [one] }),
+          detail: useEntityDetail({ fields, data: { title: 'A' }, mode: 'edit' }),
+          dialog: useEntityDialog<string, { id: string }>(),
+          table: useQueryTable({ records: [one] })
+        };
+      },
+      render() {
+        return h('div');
+      }
+    });
+    type Host = {
+      form: ReturnType<typeof useEntityForm>;
+      query: ReturnType<typeof useQueryBuilder>;
+      list: ReturnType<typeof useEntityList>;
+      detail: ReturnType<typeof useEntityDetail>;
+      dialog: ReturnType<typeof useEntityDialog<string, { id: string }>>;
+      table: ReturnType<typeof useQueryTable>;
+    };
+    const first = mount(host);
+    const second = mount(host);
+    const vm = first.vm as unknown as Host;
+    const bindings = [vm.form, vm.query, vm.list, vm.detail, vm.dialog, vm.table];
+    const disposals = bindings.map(binding => vi.spyOn(binding.controller, 'dispose'));
+    let finish: (result: EntityListLoadResult) => void = () => undefined;
+    const pending = vm.list.controller.refresh(() => new Promise(resolve => (finish = resolve)));
+    expect(vm.list.snapshot.value).toMatchObject({ loading: true, records: [one] });
+
+    first.unmount();
+    for (const dispose of disposals) expect(dispose).toHaveBeenCalledTimes(1);
+    expect(() => vm.form.controller.setField('title', 'B')).toThrow();
+    finish({ records: [] });
+    await pending;
+    expect(vm.list.snapshot.value).toMatchObject({ loading: true, records: [one] });
+
+    const other = second.vm as unknown as Host;
+    other.form.controller.setField('title', 'B');
+    other.dialog.controller.open({ id: 'x' });
+    expect(other.form.snapshot.value.data['title']).toBe('B');
+    expect(other.dialog.snapshot.value).toMatchObject({ open: true, data: { id: 'x' } });
+    second.unmount();
+  });
+
+  it('宿主用 open 输入开关弹窗，打开时带上当时的数据', async () => {
+    const options = reactive<{ open: boolean; data: { id: string } }>({ open: false, data: { id: 'a' } });
+    const { wrapper, binding } = mountWith(() => useEntityDialog<string, { id: string }>(options));
+    expect(binding.snapshot.value).toMatchObject({ open: false, data: { id: 'a' } });
+    options.data = { id: 'b' };
+    options.open = true;
+    await nextTick();
+    expect(binding.snapshot.value).toMatchObject({ open: true, data: { id: 'b' } });
+    options.open = false;
+    await nextTick();
+    expect(binding.snapshot.value.open).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('只传 entity 时，实体内容变了才重置表单与详情；同内容的新对象不冲掉草稿', async () => {
+    const options = reactive<{ fields: typeof fields; entity: Record<string, unknown>; mode: 'edit' }>({
+      fields,
+      entity: { title: 'A' },
+      mode: 'edit'
+    });
+    const form = mountWith(() => useEntityForm(options));
+    const detail = mountWith(() => useEntityDetail(options));
+    form.binding.controller.setField('title', 'draft');
+    detail.binding.controller.setField('title', 'draft');
+    options.entity = { title: 'A' };
+    await nextTick();
+    expect([form.binding.snapshot.value.data, detail.binding.snapshot.value.form.data]).toEqual([
+      { title: 'draft' },
+      { title: 'draft' }
+    ]);
+    options.entity = { title: 'B' };
+    await nextTick();
+    expect([form.binding.snapshot.value.data, detail.binding.snapshot.value.form.data]).toEqual([
+      { title: 'B' },
+      { title: 'B' }
+    ]);
+    form.wrapper.unmount();
+    detail.wrapper.unmount();
+  });
+
+  it('查询构建器与详情不传字段 / 数据时沿用控制器里的状态', async () => {
+    const builder = mountWith(() => useQueryBuilder());
+    expect(builder.binding.snapshot.value.fields).toEqual([]);
+    builder.binding.controller.setFields([{ name: 'title', displayName: '标题', type: 'string' }]);
+    await nextTick();
+    expect(builder.binding.snapshot.value.fields.map(field => field.name)).toEqual(['title']);
+    const detail = mountWith(() => useEntityDetail({ fields, mode: 'edit' }));
+    detail.binding.controller.setField('title', 'draft');
+    expect(detail.binding.snapshot.value.form.data).toMatchObject({ title: 'draft' });
+    builder.wrapper.unmount();
+    detail.wrapper.unmount();
+  });
 });
+
+/** 在组件 setup 里调用 composable，返回绑定结果。 */
+function mountWith<T>(setup: () => T) {
+  const host = defineComponent({
+    setup() {
+      return { binding: setup() };
+    },
+    render() {
+      return h('div');
+    }
+  });
+  const wrapper = mount(host);
+  return { wrapper, binding: (wrapper.vm as unknown as { binding: T }).binding };
+}

@@ -165,7 +165,7 @@ describe('QueryRule（真实组件）', () => {
     it('普通字段切到 =，值置空', () => {
       pickField(host, '浏览量');
 
-      expect(host.updates).toEqual([
+      expect(host.updates).toStrictEqual([
         { id: 'r1', updates: { field: 'views', operator: '=', value: '', where: undefined } }
       ]);
     });
@@ -173,7 +173,7 @@ describe('QueryRule（真实组件）', () => {
     it('boolean 字段默认值为 false', () => {
       pickField(host, '已发布');
 
-      expect(host.updates[0]).toEqual({
+      expect(host.updates[0]).toStrictEqual({
         id: 'r1',
         updates: { field: 'published', operator: '=', value: false, where: undefined }
       });
@@ -214,7 +214,7 @@ describe('QueryRule（真实组件）', () => {
       const withWhere = renderRule({ rule: rule({ field: 'author', operator: '=', where }), fields: relationFields });
       pickOperator(withWhere, '存在');
 
-      expect(withWhere.updates).toEqual([{ id: 'r1', updates: { operator: 'exists', value: null } }]);
+      expect(withWhere.updates).toStrictEqual([{ id: 'r1', updates: { operator: 'exists', value: null } }]);
     });
 
     it('切到 null / notNull 清空 value 与 where', () => {

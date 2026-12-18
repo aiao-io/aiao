@@ -22,6 +22,50 @@ test('恢复中断留下标记时重新打开原活动库', async ({ page }) => 
   await expect(page.getByTestId('task-card')).toHaveCount(12);
 });
 
+test('AC#9：恢复写到一半时关掉页面，重开时清理半恢复库、打开原看板并提示', async ({ page, context }) => {
+  const restoreTargetExists = (target: string | null) =>
+    indexedDB.databases().then(dbs => dbs.some(db => db.name?.split('@')[0] === target));
+  await page.goto(APP_BASE_URL);
+  await page.getByTestId('start-seed').click();
+  await expect(page.getByTestId('task-card')).toHaveCount(12);
+  const active = await page.evaluate(() => localStorage.getItem('rx-board-active-db'));
+  const downloading = page.waitForEvent('download');
+  await page.getByTestId('board-menu-trigger').click();
+  await page.getByTestId('export-backup').click();
+  const archive = await (await downloading).path();
+  // 归档的最后一段扣住不给：恢复把前面的内容写进目标库之后停在等归档的后续字节上，就是「写到一半」
+  await page.evaluate(() => {
+    Blob.prototype.stream = function (this: Blob) {
+      const head = this.arrayBuffer().then(buffer => new Uint8Array(buffer, 0, Math.max(0, buffer.byteLength - 32)));
+      return new ReadableStream<Uint8Array<ArrayBuffer>>({
+        async start(controller) {
+          controller.enqueue(await head);
+        }
+      });
+    };
+  });
+  await page.getByTestId('restore-file-menu').setInputFiles(archive!);
+  await page.getByTestId('host-confirm-yes').click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('rx-board-restore-target'))).not.toBeNull();
+  const target = await page.evaluate(() => localStorage.getItem('rx-board-restore-target'));
+  expect(target).not.toBe(active);
+  await expect.poll(() => page.evaluate(restoreTargetExists, target)).toBe(true);
+  await page.close();
+
+  const reopened = await context.newPage();
+  await reopened.goto(APP_BASE_URL);
+  await expect(reopened.getByTestId('task-card')).toHaveCount(12);
+  await expect(reopened.getByTestId('app-error')).toContainText('上次恢复没有完成');
+  expect(await reopened.evaluate(() => localStorage.getItem('rx-board-active-db'))).toBe(active);
+  expect(await reopened.evaluate(restoreTargetExists, target)).toBe(false);
+  expect(await reopened.evaluate(() => localStorage.getItem('rx-board-restore-target'))).toBeNull();
+  expect(await reopened.evaluate(() => localStorage.getItem('rx-board-restoring'))).toBeNull();
+  await reopened.getByTestId('add-task').first().click();
+  await reopened.getByTestId('add-task-input').fill('重开后的新任务');
+  await reopened.getByTestId('add-task-input').press('Enter');
+  await expect(reopened.getByTestId('task-card')).toHaveCount(13);
+});
+
 test('没有看板行的合法空库归档也能恢复', async ({ page }) => {
   await page.goto(APP_BASE_URL);
   await page.getByTestId('start-empty').click();

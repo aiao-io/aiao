@@ -10,6 +10,10 @@
         "kind": "value"
       },
       {
+        "name": "AiaoRxQueryOutput",
+        "kind": "type"
+      },
+      {
         "name": "AngularHeadlessOptions",
         "kind": "type"
       },
@@ -71,6 +75,14 @@
       },
       {
         "name": "buildPropertyColumn",
+        "kind": "value"
+      },
+      {
+        "name": "buildRelationFixedFormData",
+        "kind": "value"
+      },
+      {
+        "name": "buildRelationFixedQuery",
         "kind": "value"
       },
       {
@@ -302,6 +314,14 @@
         "kind": "value"
       },
       {
+        "name": "defaultQueryRule",
+        "kind": "value"
+      },
+      {
+        "name": "defaultQuerySubcondition",
+        "kind": "value"
+      },
+      {
         "name": "DELETE_COLOR",
         "kind": "value"
       },
@@ -486,6 +506,18 @@
         "kind": "type"
       },
       {
+        "name": "EntityListHistoryBarrier",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListHistorySource",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListHistoryState",
+        "kind": "type"
+      },
+      {
         "name": "EntityListInput",
         "kind": "type"
       },
@@ -495,6 +527,14 @@
       },
       {
         "name": "EntityListLoadResult",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListReorderOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListReorderState",
         "kind": "type"
       },
       {
@@ -1182,6 +1222,14 @@
         "kind": "type"
       },
       {
+        "name": "QueryDropPosition",
+        "kind": "type"
+      },
+      {
+        "name": "QueryDropTarget",
+        "kind": "type"
+      },
+      {
         "name": "QueryExample",
         "kind": "type"
       },
@@ -1192,6 +1240,18 @@
       {
         "name": "QueryRuleComponent",
         "kind": "both"
+      },
+      {
+        "name": "QueryRuleDraft",
+        "kind": "type"
+      },
+      {
+        "name": "queryRuleFieldChange",
+        "kind": "value"
+      },
+      {
+        "name": "queryRuleOperatorChange",
+        "kind": "value"
       },
       {
         "name": "QueryTableComponent",
@@ -1258,7 +1318,15 @@
         "kind": "type"
       },
       {
+        "name": "RelationFixedQuery",
+        "kind": "type"
+      },
+      {
         "name": "renewEntityWriteExpectations",
+        "kind": "value"
+      },
+      {
+        "name": "resolveQueryDrop",
         "kind": "value"
       },
       {
@@ -1303,10 +1371,6 @@
       },
       {
         "name": "RuleGroup",
-        "kind": "type"
-      },
-      {
-        "name": "AiaoRxQueryOutput",
         "kind": "type"
       },
       {

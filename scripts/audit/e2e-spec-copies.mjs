@@ -37,6 +37,7 @@ export const COPY_GROUPS = [
   'entity-form-ui-sdk-controls.a11y.spec.ts',
   'entity-list-keyboard.a11y.spec.ts',
   'entity-model-parity.spec.ts',
+  'headless-entity.a11y.spec.ts',
   'headless-entity.spec.ts'
 ];
 

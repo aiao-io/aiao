@@ -10,7 +10,15 @@ import { useModelI18n } from '../../i18n.js';
  *
  * @module query-builder/query-rule
  */
-import type { FieldMetadata, QueryBuilderRuleGroup, UIRule, ValidationError } from '@aiao/rx-model';
+import {
+  defaultQuerySubcondition,
+  queryRuleFieldChange,
+  queryRuleOperatorChange,
+  type FieldMetadata,
+  type QueryBuilderRuleGroup,
+  type UIRule,
+  type ValidationError
+} from '@aiao/rx-model';
 import { useContext, useMemo, useState, type JSX } from 'react';
 import { DEFAULT_QUERY_BUILDER_THEME } from '../theme/default-query-builder-theme';
 import { QUERY_BUILDER_THEME } from '../theme/query-builder-theme';
@@ -82,58 +90,22 @@ export function QueryRule({ rule, fields, errors = [], onUpdate, onRemove }: Que
   const currentEnumOptions = currentField?.enum ?? [];
   const currentRelationFields = currentField?.relationFields ?? [];
 
-  /** 字段变更：按字段类型推导默认操作符并重置子查询。 */
+  /** 字段变更：按新字段重置操作符与值，并清掉子查询（见 `queryRuleFieldChange`）。 */
   const onFieldChange = (fieldName: string): void => {
-    const field = fields.find(f => f.name === fieldName);
-    onUpdate?.({
-      id: rule.id,
-      updates: {
-        field: fieldName,
-        operator:
-          field?.isRelation ? 'exists'
-          : field?.type === 'keyValue' ? 'null'
-          : '=',
-        value: field?.type === 'boolean' ? false : '',
-        where: undefined
-      }
-    });
+    onUpdate?.({ id: rule.id, updates: queryRuleFieldChange(fields, fieldName) });
   };
 
-  /** 添加子条件：展开面板并创建一条默认子规则。 */
+  /** 添加子条件：展开面板并创建一条默认子规则（见 `defaultQuerySubcondition`）。 */
   const onAddSubcondition = (): void => {
     setShowSubquery(true);
-    const firstField = currentRelationFields[0];
-    if (firstField) {
-      const where: QueryBuilderRuleGroup<Record<string, unknown>> = {
-        id: '',
-        combinator: 'and',
-        rules: [
-          {
-            id: '',
-            field: firstField.name,
-            operator:
-              firstField.isRelation ? 'exists'
-              : firstField.type === 'keyValue' ? 'null'
-              : '=',
-            value: firstField.type === 'boolean' ? false : ''
-          }
-        ]
-      };
-      onUpdate?.({ id: rule.id, updates: { where } });
-    }
+    const where = defaultQuerySubcondition(currentRelationFields);
+    if (where) onUpdate?.({ id: rule.id, updates: { where } });
   };
 
-  /** 操作符变更：exists/null 类清空 value；切回普通操作符清掉 where。 */
+  /** 操作符变更：exists / null 类清空值，切回普通操作符清掉子查询并收起面板（见 `queryRuleOperatorChange`）。 */
   const onOperatorChange = (operator: string): void => {
-    const updates: Partial<UIRuleWithWhere> = { operator };
-    if (EXISTS_OPERATORS.has(operator) || NO_VALUE_OPERATORS.has(operator)) {
-      updates.value = null;
-    }
-    if (!EXISTS_OPERATORS.has(operator)) {
-      updates.where = undefined;
-      setShowSubquery(false);
-    }
-    onUpdate?.({ id: rule.id, updates });
+    if (!EXISTS_OPERATORS.has(operator)) setShowSubquery(false);
+    onUpdate?.({ id: rule.id, updates: queryRuleOperatorChange(operator) });
   };
 
   const onValueChange = (value: unknown): void => {

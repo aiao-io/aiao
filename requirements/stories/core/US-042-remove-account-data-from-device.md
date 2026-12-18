@@ -2,10 +2,10 @@
 id: US-042
 title: 从此设备移除此账户数据：dropStorage 登记为受支持的移除入口，按身份移除本机的全部库
 status: Backlog
-priority: Medium
+priority: High
 epic: epic-015-identity-scoped-sync
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-18
 tags: [core, identity, device-data, storage, admin]
 ---
 
@@ -20,6 +20,8 @@ tags: [core, identity, device-data, storage, admin]
 ## 立项
 
 [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 13「适配器 dropStorage 登记为受支持的移除入口」（不验证；ADMIN-US-236 的「释放后可删」随 V3 观测，本轮未测）。本故事认领 [epic-015](../../epics/epic-015-identity-scoped-sync.md) 目标「本机数据按账号隔离」里「从此设备移除此账户数据」这一半（含工作台库的移除），并随之冻结 epic-015 待冻结的决策 2。
+
+2026-12-18 owner 排进 [roadmap 批次 23](../../roadmap.md#批次-23supabase-适配器与-admin-协作包) 副线（连同 US-242、US-243），同日按 Admin 的做法冻结决策 2 的前三项（见范围边界）。
 
 ## Admin 踩到的症状
 
@@ -43,7 +45,7 @@ tags: [core, identity, device-data, storage, admin]
 - `dropStorage()` / `canDropStorage()` 登记为受支持的公开 API，文档与 api-baseline 不再挂在只读检出位名下；US-313 撤掉快照库路径时它们保留。
 - 按身份移除：给定一个身份，移除它在此设备上的全部库（主库、各空间或用途的库、工作台库）。先让各标签页释放连接（广播），全部释放后再删；有标签页不释放时整次拒绝并说明是哪个库，不删一半。
 - 有待推送内容时返回明确结果，由调用方确认后再删；其他身份的库不动。
-- 冻结 epic-015 待冻结决策 2 里本故事范围内的几项：锁定后保留多久、无待发送内容时是否自动清理、共享设备是否退出即清理。
+- 按 epic-015 决策 2 已冻结的三项实现（照 Admin ADMIN-US-234 的做法）：平台不自动清理，锁定后的本机数据一直保留到用户手动移除；没有待推送内容也不自动清理；共享设备退出即清理不作平台默认，由应用决定是否调用按身份移除。
 
 ### Out of Scope
 
@@ -59,11 +61,14 @@ tags: [core, identity, device-data, storage, admin]
 | 3   | 另一个标签页正连着 A 的一个库                            | 移除 A 的数据             | 那个标签页收到广播并释放连接后删除；不释放时整次拒绝并说明是哪个库，一个也不删 | ⬜   |
 | 4   | A 的某个库有待推送内容                                   | 移除 A 的数据，不带确认   | 返回明确结果列出有待推送内容的库，不删；带确认再调用才删                       | ⬜   |
 | 5   | 六个 SQLite 系后端与 PGlite                              | 跑 AC#2～AC#4 同一组用例  | 结论一致                                                                       | ⬜   |
-| 6   | epic-015 待冻结的决策 2                                  | 本故事开工前              | 保留时长、自动清理条件、共享设备退出即清理三项冻结并写进 epic-015              | ⬜   |
+| 6   | epic-015 待冻结的决策 2                                  | 本故事开工前              | 保留时长、自动清理条件、共享设备退出即清理三项冻结并写进 epic-015              | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：待实现。
+验收证据：
+
+- AC#6：[epic-015「待冻结的决策」第 2 条](../../epics/epic-015-identity-scoped-sync.md#待冻结的决策)写明三项的结论。
+- AC#1～#5：待实现。
 
 ## 技术笔记
 

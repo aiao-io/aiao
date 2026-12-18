@@ -1,11 +1,11 @@
 ---
 id: US-603
 title: 手工发布入口的提交与校验结果一致性
-status: In Progress
+status: In Review
 priority: Medium
 epic: epic-007-public-api-gates
 created: 2026-10-28
-updated: 2026-10-31
+updated: 2026-12-18
 tags: [tooling, release, preflight]
 ---
 
@@ -42,12 +42,12 @@ tags: [tooling, release, preflight]
 
 | #   | 前置条件                                    | 操作                                   | 预期结果                                               | 状态 |
 | --- | ------------------------------------------- | -------------------------------------- | ------------------------------------------------------ | ---- |
-| 1   | 当前提交没有通过全量校验                    | 使用任一受支持发布入口                 | 发出任何 registry 写入之前拒绝发布，指出缺失/失败校验  | ⬜   |
-| 2   | 提交 A 通过校验，之后改动工作区或切到提交 B | 使用受支持发布入口                     | 不复用 A 的证据，要求验证当前待发布内容                | ⬜   |
-| 3   | 当前提交通过校验，但版本/迁移清单不符       | 使用受支持发布入口                     | 现有对应门禁失败即停止，不能继续发包                   | ⬜   |
-| 4   | 产物构建或打包之后又修改源码                | 使用受支持发布入口                     | 拒绝过期产物，或从已验证内容重新构建打包               | ⬜   |
-| 5   | 当前提交、校验、版本清单与产物全部一致      | 使用受支持发布入口的可控 registry 替身 | 允许执行发布步骤，两条入口遵守同一前置规则             | ⬜   |
-| 6   | 阅读发布文档                                | 对照支持范围                           | 明确手工入口及绕过路径边界，不宣称能约束仓库外发布命令 | ⬜   |
+| 1   | 当前提交没有通过全量校验                    | 使用任一受支持发布入口                 | 发出任何 registry 写入之前拒绝发布，指出缺失/失败校验  |      | ✅  |
+| 2   | 提交 A 通过校验，之后改动工作区或切到提交 B | 使用受支持发布入口                     | 不复用 A 的证据，要求验证当前待发布内容                |      | ✅  |
+| 3   | 当前提交通过校验，但版本/迁移清单不符       | 使用受支持发布入口                     | 现有对应门禁失败即停止，不能继续发包                   |      | ✅  |
+| 4   | 产物构建或打包之后又修改源码                | 使用受支持发布入口                     | 拒绝过期产物，或从已验证内容重新构建打包               |      | ✅  |
+| 5   | 当前提交、校验、版本清单与产物全部一致      | 使用受支持发布入口的可控 registry 替身 | 允许执行发布步骤，两条入口遵守同一前置规则             |      | ⚠️  |
+| 6   | 阅读发布文档                                | 对照支持范围                           | 明确手工入口及绕过路径边界，不宣称能约束仓库外发布命令 |      | ✅  |
 
 ## 实现文件
 
@@ -57,9 +57,38 @@ tags: [tooling, release, preflight]
 
 ## 当前实现
 
-- `scripts/release-preflight.mjs` 统一在当前干净提交上重建全部发布包，执行全包校验、迁移清单门禁和包组合门禁，并在门禁期间复核提交、工作区、版本、发布项目配置和产物未变化。
-- 根 `publish` 与 `publish:sequential` 接入同一前置；dry-run 只模拟发布命令、不写 registry，可跳过耗时门禁；真实发布入口没有绕过开关。
-- `scripts/release-preflight.spec.mjs` 覆盖门禁顺序、失败短路、脏工作区、输入漂移和入口接线；真实 registry 替身发布验收仍待执行。
+- `scripts/release-preflight.mjs` 要求工作区干净，依次跑迁移发布清单门禁、包组合门禁、跳过 Nx 缓存的全量包构建与 `pnpm test-packages`，任一步失败即停；
+  两道清单门禁不读构建产物，排在最前，Nx 命令一律内联失败输出。门禁跑完后复核提交、工作区、版本、发布项目配置与产物摘要都没有变化。
+- 根 `publish` 与 `publish:sequential` 接入同一前置；顺序发布在每个包发布前再比对一次。dry-run 只模拟发布命令、不写 registry，可跳过耗时门禁；真实发布入口没有绕过开关。
+- 本地 registry（`.verdaccio/config.yml`）的 `@aiao/*` 只从本地存储提供、不代理到 npm：代理时 npm 上已有的版本会被两条入口判为已发布而跳过，退出码为 0 却一个包没发。
+- `scripts/release-preflight.spec.mjs` 覆盖门禁顺序、失败短路、脏工作区、输入漂移、入口接线与本地 registry 的作用域配置。
+
+## 验收证据
+
+替身 registry 的搭法（AC#1～#5 共用）：
+
+- 在独立 worktree（`git worktree add`）里装依赖（Node 26），验收用的临时提交都落在这棵树上，不碰工作分支。
+- 用仓库的配置直接起 Verdaccio：`node_modules/.bin/verdaccio --config .verdaccio/config.yml --listen 4874`。不用 `nx local-registry`：它运行期间会改写全局的 npm / pnpm / yarn registry 配置。
+  `curl http://localhost:4874/@aiao%2frx` 回 404 说明 `@aiao/*` 没有代理到 npm。
+- 入口命令的 npm 用户配置换成只含 `//localhost:4874/:_authToken=<任意值>` 的临时文件（`NPM_CONFIG_USERCONFIG`），并去掉 `NODE_AUTH_TOKEN`：真实 npm 令牌不进进程。
+- 结果只认存储目录 `tmp/local-registry/storage/@aiao/` 里的包与 tarball 内容，不认退出码。
+
+逐条：
+
+- **AC#1**：提交一条故意失败的 `utils` 单测，`pnpm run publish -- --registry=http://localhost:4874` 与 `pnpm publish:sequential --registry=http://localhost:4874` 都停在全量包校验，
+  报「全量包校验失败（exit 1），已停止发布」并内联失败用例；存储里没有任何 `@aiao/*` 包。
+- **AC#2**：工作区有未跟踪文件时两条入口都报「发布前工作区必须干净」并列出该文件；提交 A 跑通 `pnpm run release:preflight` 后切到在 A 上加了失败单测的提交 B，
+  前置重新构建、重新校验，停在全量包校验，不沿用 A 的结果。校验期间输入变化的回归见 `scripts/release-preflight.spec.mjs`「发布校验期间提交、清单或版本变化都会失效」「校验完成后输入变化会阻止继续发布」。
+- **AC#3**：把 `requirements/migration-release.json` 的 `release.version` 改成与 `packages/rx/package.json` 不符并提交，两条入口都停在迁移发布清单，
+  内联 `release.version … does not match packages/rx/package.json version …`，构建与全量校验都不跑。
+- **AC#4**：先构建，再往每个包的发布产物根目录（`packages/*/dist`，Angular 包是 `dist/packages/*`）放一个多余文件，并提交一处会进 `.d.ts` 的源码注释改动；
+  `pnpm run release:preflight` 跳过 Nx 缓存重建全部发布包后，多余文件全部消失，新注释出现在重建的 `.d.ts` 里，发布前比对的产物摘要按重建后的产物计算。
+- **AC#5**：两条入口对替身 registry 的真实发包还没有跑。做法同上：在通过前置的提交上 `pnpm run publish -- --registry=http://localhost:4874` 与
+  `pnpm publish:sequential --registry=http://localhost:4874` 各发一轮（两轮之间清空存储），核对存储里每个发布包都有当前版本、tarball 不含多余文件、带最新提交的源码标记。
+- **AC#6**：[CONTRIBUTING.zh-CN.md「正式发布入口」](../../../CONTRIBUTING.zh-CN.md#正式发布入口)与 [CONTRIBUTING.md「Releasing」](../../../CONTRIBUTING.md#releasing)：
+  两个入口与前置步骤、`--dry-run` 与 `--registry` 的作用、`pnpm publish-local` 不走前置，以及直接执行 `npm publish`、`pnpm -r publish` 或 `nx release publish` 会绕过前置、仓库拦不住。
+
+运行记录见 [US-603-evidence.md](US-603-evidence.md)。
 
 ## References
 

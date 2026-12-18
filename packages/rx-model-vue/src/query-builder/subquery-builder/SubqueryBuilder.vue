@@ -9,7 +9,8 @@ import { useModelI18n } from '../../i18n';
  * 用于 EXISTS / NOT EXISTS 操作符的嵌套查询条件：添加子条件、嵌套规则组、清空子条件。
  */
 import {
-  createQueryBuilderService,
+  createQueryBuilderController,
+  defaultQueryRule,
   type FieldMetadata,
   type QueryBuilderRuleGroup,
   type UIRule,
@@ -40,23 +41,28 @@ const emit = defineEmits<{
   validationChange: [result: ValidationResult];
 }>();
 
-const service = createQueryBuilderService<Record<string, unknown>>({
+// 查询状态与动作来自 headless 的 QueryBuilderController（与自定义展示同一个控制器）
+const controller = createQueryBuilderController<Record<string, unknown>>({
   i18n: modelI18n,
   config: { maxNestingLevel: props.maxDepth }
 });
 
-const rootGroup = shallowRef<UIRuleGroup | undefined>(undefined);
-const validation = shallowRef<ValidationResult | undefined>(undefined);
-const rootSub = service.rootGroup$.subscribe(g => (rootGroup.value = g as UIRuleGroup));
-const validationSub = service.validation$.subscribe(v => (validation.value = v));
+// 订阅不回放当前状态：先取创建时的快照，之后只跟随状态与校验事件
+const start = controller.snapshot;
+const rootGroup = shallowRef<UIRuleGroup | undefined>(start.state.rootGroup as UIRuleGroup);
+const validation = shallowRef<ValidationResult | undefined>(start.validation);
+const unsubscribe = controller.subscribe((snapshot, event) => {
+  if (event.type === 'stateChanged') rootGroup.value = snapshot.state.rootGroup as UIRuleGroup;
+  else if (event.type === 'validationChanged') validation.value = snapshot.validation;
+});
 
 /** initialQuery 是否已应用（只应用一次） */
 let initialQueryApplied = false;
 
-// 监听字段变化并同步到服务：空列表同样同步，字段被撤下后既有子规则立即按「字段不存在」校验
+// 监听字段变化并同步到控制器：空列表同样同步，字段被撤下后既有子规则立即按「字段不存在」校验
 watch(
   () => props.fields,
-  fields => service.setFields(fields),
+  fields => controller.setFields(fields),
   { immediate: true }
 );
 
@@ -67,7 +73,7 @@ watch(
     if (!initialQueryApplied) {
       if (initial) {
         initialQueryApplied = true;
-        service.fromAiaoRxQuery(initial);
+        controller.fromAiaoRxQuery(initial);
       }
     }
   },
@@ -79,7 +85,7 @@ watch(
   rootGroup,
   group => {
     if (group) {
-      const query = service.toAiaoRxQuery();
+      const query = controller.toAiaoRxQuery();
       if (!query.rules || query.rules.length === 0) {
         emit('queryChange', undefined);
       } else {
@@ -101,19 +107,18 @@ watch(
   { immediate: true }
 );
 
-// 同步 maxDepth 到 service
+// 同步 maxDepth 到控制器
 watch(
   () => props.maxDepth,
   depth => {
-    service.setMaxNestingLevel(depth);
+    controller.setMaxNestingLevel(depth);
   },
   { immediate: true }
 );
 
 onScopeDispose(() => {
-  rootSub.unsubscribe();
-  validationSub.unsubscribe();
-  service.destroy();
+  unsubscribe();
+  controller.dispose();
 });
 
 /** 是否有规则 */
@@ -122,49 +127,40 @@ const hasRules = computed(() => {
   return !!group && group.rules.length > 0;
 });
 
-/** 添加第一条规则 */
+/** 添加第一条规则（起始操作符与值见 `defaultQueryRule`） */
 const handleAddFirstRule = (): void => {
   const firstField = props.fields[0];
-  if (firstField) {
-    service.addRule(undefined, {
-      field: firstField.name,
-      operator:
-        firstField.isRelation ? 'exists'
-        : firstField.type === 'keyValue' ? 'null'
-        : '=',
-      value: firstField.type === 'boolean' ? false : ''
-    });
-  }
+  if (firstField) controller.addRule(undefined, defaultQueryRule(firstField));
 };
 
 /** 清空所有规则 */
 const handleClear = (): void => {
-  service.clear();
+  controller.clear();
 };
 
 /** 添加规则到指定组 */
 const onAddRule = (event: { parentId: string; rule: Omit<UIRule, 'id'> }): void => {
-  service.addRule(event.parentId, event.rule);
+  controller.addRule(event.parentId, event.rule);
 };
 
 /** 添加子组到指定组 */
 const onAddGroup = (parentId: string): void => {
-  service.addGroup(parentId);
+  controller.addGroup(parentId);
 };
 
 /** 删除规则或组 */
 const onRemoveItem = (id: string): void => {
-  service.remove(id);
+  controller.remove(id);
 };
 
 /** 更新规则 */
 const onUpdateRule = (event: { id: string; updates: Partial<UIRule> }): void => {
-  service.updateRule(event.id, event.updates);
+  controller.updateRule(event.id, event.updates);
 };
 
 /** 更新组合器 */
 const onUpdateCombinator = (event: { id: string; combinator: 'and' | 'or' }): void => {
-  service.updateGroupCombinator(event.id, event.combinator);
+  controller.updateGroupCombinator(event.id, event.combinator);
 };
 
 defineExpose({

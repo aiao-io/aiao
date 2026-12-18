@@ -791,6 +791,28 @@ describe('P2PWorkspace file lifecycle', () => {
     expect(workspace.transfers()).toMatchObject([{ state: 'failed', error: expect.stringContaining('没有解密信封') }]);
   });
 
+  it('says why an encrypted server copy was rejected even when the browser crypto error carries no message', async () => {
+    await workspace.start();
+    const record = await recordFor(content(), remotePrincipal, true);
+    addRecord({ ...record, sourceUrl: `/api/files/enc/${'e'.repeat(64)}` });
+    envelopeApi.envelopeFor.mockResolvedValue({ kid: 'p256-1', epk: 'epk', iv: 'iv', ct: 'ct', tag: 'tag' });
+    // Chrome 里 AES-GCM 校验失败的 OperationError 消息是空串：原因只在 fallback-crypto 包装的那一层
+    const rejected = new Error('fallback encryption: chunk 0 failed authentication', {
+      cause: new DOMException('', 'OperationError')
+    });
+    vi.mocked(fallbackCrypto.decodeEncryptedStream).mockImplementationOnce(
+      () => new ReadableStream<Uint8Array>({ pull: controller => controller.error(rejected) })
+    );
+    fetcher.mockResolvedValueOnce(new Response(bytes));
+    await workspace.download(record.contentHash);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(writer.discard).toHaveBeenCalledOnce();
+    expect(writer.commit).not.toHaveBeenCalled();
+    expect(workspace.transfers()).toMatchObject([
+      { state: 'failed', error: 'fallback encryption: chunk 0 failed authentication' }
+    ]);
+  });
+
   it('keeps a verified download it could not register and says that registration failed', async () => {
     await workspace.start();
     const record = await recordFor(content(), remotePrincipal, true);

@@ -1,7 +1,13 @@
-import type { EntityFormData, FormFieldChangeEvent, FormFieldConfig, FormValidationResult } from '@aiao/rx-model';
+import type {
+  EntityFormData,
+  FormFieldChangeEvent,
+  FormFieldConfig,
+  FormValidationResult,
+  RelatedEntityItem
+} from '@aiao/rx-model';
 import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
-import { nextTick } from 'vue';
+import { nextTick, ref } from 'vue';
 import EntityForm from '../../entity-form/EntityForm.vue';
 
 /**
@@ -649,5 +655,73 @@ describe('文本输入保留未失焦的草稿', () => {
     await wrapper.get('form').trigger('submit');
     expect(wrapper.emitted('formSubmitted')?.at(-1)?.[0]).toEqual({ [field.field]: '未失焦的草稿' });
     wrapper.unmount();
+  });
+});
+
+describe('EntityForm 复用表单控制器（US-403 AC#2、#5、#6）', () => {
+  const RELATION_FIELDS: FormFieldConfig[] = [
+    { field: 'name', displayName: '名称', type: 'string', required: true },
+    { field: 'owner', displayName: '负责人', type: 'manyToOne', relatedEntityName: 'User' }
+  ];
+
+  function fieldOf(wrapper: { element: Element }, displayName: string): HTMLElement {
+    const legend = [...wrapper.element.querySelectorAll('legend')].find(
+      l => l.textContent?.trim().replace(/ \*$/, '') === displayName
+    );
+    if (!legend) throw new Error(`legend not found: ${displayName}`);
+    return legend.parentElement as HTMLElement;
+  }
+
+  it('宿主更新 data 后丢弃本地草稿：提交输出新数据，取消回到新输入', async () => {
+    const wrapper = mount(EntityForm, {
+      attachTo: document.body,
+      props: { fields: RELATION_FIELDS, data: { name: 'A', owner: null }, mode: 'edit' }
+    });
+    const nameInput = (): HTMLInputElement => fieldOf(wrapper, '名称').querySelector('input')!;
+    nameInput().value = '本地草稿';
+    nameInput().dispatchEvent(new Event('input'));
+    await wrapper.setProps({ data: { name: '宿主', owner: null } });
+    expect(nameInput().value).toBe('宿主');
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('formSubmitted')).toEqual([[{ name: '宿主', owner: null }]]);
+
+    nameInput().value = '再改';
+    nameInput().dispatchEvent(new Event('input'));
+    await nextTick();
+    const cancel = [...wrapper.element.querySelectorAll('button')].find(
+      button => button.textContent?.trim() === '取消'
+    );
+    cancel!.click();
+    await nextTick();
+    expect(nameInput().value).toBe('宿主');
+    expect(wrapper.emitted('formCancelled')).toHaveLength(1);
+  });
+
+  it('provider 读取的 ref 变化后，只读展示值与下拉候选都刷新，草稿保留', async () => {
+    const users = ref<RelatedEntityItem[]>([]);
+    const wrapper = mount(EntityForm, {
+      attachTo: document.body,
+      props: {
+        fields: RELATION_FIELDS,
+        data: { name: 'A', owner: 'u-1' },
+        mode: 'view',
+        relatedEntityProvider: () => users.value
+      }
+    });
+    const ghost = (name: string) => fieldOf(wrapper, name).querySelector('.input-ghost')?.textContent?.trim();
+    expect(ghost('负责人')).toBe('u-1');
+    users.value = [{ id: 'u-1', displayName: '张三' }];
+    await nextTick();
+    expect(ghost('负责人')).toBe('张三');
+
+    await wrapper.setProps({ mode: 'edit' });
+    const nameInput = fieldOf(wrapper, '名称').querySelector('input')!;
+    nameInput.value = '草稿';
+    nameInput.dispatchEvent(new Event('input'));
+    users.value = [...users.value, { id: 'u-2', displayName: '李四' }];
+    await nextTick();
+    const options = (await selectOptions(fieldOf(wrapper, '负责人'))).map(option => option.textContent?.trim());
+    expect(options).toEqual(['(空)', '张三', '李四']);
+    expect(fieldOf(wrapper, '名称').querySelector('input')!.value).toBe('草稿');
   });
 });

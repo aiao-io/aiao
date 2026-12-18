@@ -174,6 +174,29 @@ test(
   }
 );
 
+test(
+  '平台部件全部打开时顶栏收到极简档：主题、语言、时区、全屏、刷新、锁屏收起，设置入口仍在顶栏里且能打开偏好',
+  bilingual,
+  async ({ page }) => {
+    await presetPreferences(page, { widget: { hidden: [] } });
+    await page.setViewportSize(desktop);
+    await enterAsEditor(page);
+    const header = page.getByRole('banner');
+    const secondary = ['theme', 'language', 'timezone', 'fullscreen', 'refresh', 'lock'];
+    await expect(header).toHaveAttribute('data-density', 'full');
+    for (const key of secondary)
+      await expect(header.getByTestId(`admin-widget-${key}`), `完整档的 ${key}`).toBeVisible();
+
+    await page.setViewportSize(phone);
+    await expect(header).toHaveAttribute('data-density', 'minimal');
+    for (const key of secondary)
+      await expect(header.getByTestId(`admin-widget-${key}`), `极简档的 ${key}`).toBeHidden();
+    await expect.poll(() => widgetsInsideHeader(page)).toBe(true);
+    await header.getByTestId('admin-widget-preferences').click();
+    await expect(page.getByTestId('admin-preferences')).toBeVisible();
+  }
+);
+
 test('窄屏：弹层贴着视口，铃铛排在顶栏中间时通知面板也不越出视口左缘', bilingual, async ({ page }) => {
   // 铃铛排到部件区最前：向左展开的面板在从前的写法里会越出视口左缘
   await presetPreferences(page, { widget: { order: ['bell', 'sync', 'presence'] } });

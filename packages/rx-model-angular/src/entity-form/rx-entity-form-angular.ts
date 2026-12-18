@@ -8,7 +8,6 @@ import {
   type FormFieldValidationError,
   type FormMode,
   type FormValidationResult,
-  type RelatedEntityItem,
   type RelatedEntityProvider,
   type RelationFieldActionContext
 } from '@aiao/rx-model';
@@ -363,18 +362,17 @@ export class EntityFormComponent {
 
   readonly isReadonly = computed(() => this.mode() === 'view');
 
-  readonly relatedItemsMap = computed(() => {
-    const provider = this.relatedEntityProvider();
-    const fields = this.editableFields();
-    const map = new Map<string, RelatedEntityItem[]>();
-    if (!provider) return map;
-    for (const field of fields) {
-      if (field.relatedEntityName) {
-        map.set(field.field, provider(field.relatedEntityName, field.relatedNamespace));
-      }
-    }
-    return map;
-  });
+  /** 关系字段候选，读控制器快照：provider 读取的信号变化时由 formInputSync 重读。 */
+  readonly relatedItemsMap = computed(
+    () =>
+      new Map(
+        this.formBinding
+          .snapshot()
+          .fieldStates.flatMap(({ config, relatedItems }) =>
+            relatedItems ? [[config.field, relatedItems] as const] : []
+          )
+      )
+  );
 
   readonly displayValueMap = computed(
     () =>

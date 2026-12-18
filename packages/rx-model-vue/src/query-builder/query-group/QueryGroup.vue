@@ -11,7 +11,13 @@ import { useModelI18n } from '../../i18n';
  * - 添加规则/子组（达到嵌套上限时按钮保留但禁用，并给出可见原因）；
  * - 删除组、递归嵌套显示、拖拽重排（before / after / into）。
  */
-import type { FieldMetadata, UIRule, ValidationError } from '@aiao/rx-model';
+import {
+  defaultQueryRule,
+  resolveQueryDrop,
+  type FieldMetadata,
+  type UIRule,
+  type ValidationError
+} from '@aiao/rx-model';
 import { Button } from '@ui-sdk/vue/button';
 import { computed, ref } from 'vue';
 import QueryRule from '../query-rule/QueryRule.vue';
@@ -74,22 +80,10 @@ const toggleCombinator = (combinator: 'and' | 'or'): void => {
   }
 };
 
-/** 添加规则（用首个字段构造默认规则） */
+/** 添加规则：从首个字段起步（起始操作符与值见 `defaultQueryRule`） */
 const onAddRule = (): void => {
   const firstField = props.fields[0];
-  if (firstField) {
-    emit('addRule', {
-      parentId: props.group.id,
-      rule: {
-        field: firstField.name,
-        operator:
-          firstField.isRelation ? 'exists'
-          : firstField.type === 'keyValue' ? 'null'
-          : '=',
-        value: firstField.type === 'boolean' ? false : ''
-      }
-    });
-  }
+  if (firstField) emit('addRule', { parentId: props.group.id, rule: defaultQueryRule(firstField) });
 };
 
 /** 添加子组（按钮的 disabled 挡不住键盘/程序化调用，这里再守一次） */
@@ -177,12 +171,13 @@ const onItemDragLeave = (event: DragEvent): void => {
   }
 };
 
-const onItemDrop = (
-  event: DragEvent,
-  targetItem: UIRule | UIRuleGroup,
-  targetIndex: number,
-  isGroup: boolean
-): void => {
+/**
+ * 放置：落点按 `targetItem` 在规则树中的位置换算（`resolveQueryDrop`，与 headless 消费方同一规则），
+ * 换算不出落点时只复位。
+ * @param event - drop 事件
+ * @param targetItem - 落点所在的项
+ */
+const onItemDrop = (event: DragEvent, targetItem: UIRule | UIRuleGroup): void => {
   event.preventDefault();
   event.stopPropagation();
   const handler = props.dragDropHandler;
@@ -191,26 +186,12 @@ const onItemDrop = (
     handler?.end();
     return;
   }
-  const dropMode = state.dropMode;
-  let finalTargetGroupId: string;
-  let finalTargetIndex: number;
-  if (dropMode === 'into' && isGroup) {
-    const subGroup = targetItem as UIRuleGroup;
-    finalTargetGroupId = subGroup.id;
-    const draggedInTarget = subGroup.rules.some(r => r.id === state.draggedItemId);
-    finalTargetIndex = draggedInTarget ? subGroup.rules.length - 1 : subGroup.rules.length;
-  } else {
-    finalTargetGroupId = props.group.id;
-    const rules = props.group.rules;
-    const draggedIndex = rules.findIndex(r => r.id === state.draggedItemId);
-    const isInSameGroup = draggedIndex !== -1;
-    let adjustedIndex = targetIndex;
-    if (isInSameGroup && draggedIndex < targetIndex) {
-      adjustedIndex--;
-    }
-    finalTargetIndex = dropMode === 'before' ? adjustedIndex : adjustedIndex + 1;
+  const target = resolveQueryDrop(props.group, state.draggedItemId, targetItem.id, state.dropMode);
+  if (!target) {
+    handler.end();
+    return;
   }
-  handler.drop(state.draggedItemId, finalTargetGroupId, finalTargetIndex);
+  handler.drop(state.draggedItemId, target.groupId, target.index);
 };
 
 const onItemDragEnd = (): void => {
@@ -342,7 +323,7 @@ defineExpose({
       class="space-y-1"
     >
       <div
-        v-for="(item, idx) in group.rules"
+        v-for="item in group.rules"
         :key="trackByItem(item)"
         class="rx-drag-item"
         :class="{
@@ -355,7 +336,7 @@ defineExpose({
         @dragend="onItemDragEnd"
         @dragleave="onItemDragLeave"
         @dragover="onItemDragOver($event, item, isRuleGroup(item))"
-        @drop="onItemDrop($event, item, idx, isRuleGroup(item))"
+        @drop="onItemDrop($event, item)"
       >
         <div
           v-if="draggedItemHeight && isDropTarget(item.id, 'before')"

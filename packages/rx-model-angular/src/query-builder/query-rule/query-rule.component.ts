@@ -1,4 +1,12 @@
-import type { FieldMetadata, QueryBuilderRuleGroup, UIRule, ValidationError } from '@aiao/rx-model';
+import {
+  defaultQuerySubcondition,
+  queryRuleFieldChange,
+  queryRuleOperatorChange,
+  type FieldMetadata,
+  type QueryBuilderRuleGroup,
+  type UIRule,
+  type ValidationError
+} from '@aiao/rx-model';
 import { CommonModule, NgComponentOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -189,59 +197,22 @@ export class QueryRuleComponent {
   }
 
   // === 公有方法 ===
-  /** 字段变更 */
+  /** 字段变更：按新字段重置操作符与值，并清掉子查询（见 `queryRuleFieldChange`） */
   onFieldChange(fieldName: string): void {
-    const field = this.fields().find(f => f.name === fieldName);
-    this.update.emit({
-      id: this.rule().id,
-      updates: {
-        field: fieldName,
-        operator:
-          field?.isRelation ? 'exists'
-          : field?.type === 'keyValue' ? 'null'
-          : '=',
-        value: field?.type === 'boolean' ? false : '',
-        where: undefined // 重置子查询
-      }
-    });
+    this.update.emit({ id: this.rule().id, updates: queryRuleFieldChange(this.fields(), fieldName) });
   }
 
-  /** 添加子条件：展开面板并创建一条默认子规则 */
+  /** 添加子条件：展开面板并创建一条默认子规则（见 `defaultQuerySubcondition`） */
   onAddSubcondition(): void {
     this.showSubquery.set(true);
-    const relationFields = this.currentRelationFields();
-    const firstField = relationFields[0];
-    if (firstField) {
-      const where: QueryBuilderRuleGroup<Record<string, unknown>> = {
-        id: '',
-        combinator: 'and',
-        rules: [
-          {
-            id: '',
-            field: firstField.name,
-            operator:
-              firstField.isRelation ? 'exists'
-              : firstField.type === 'keyValue' ? 'null'
-              : '=',
-            value: firstField.type === 'boolean' ? false : ''
-          }
-        ]
-      };
-      this.update.emit({ id: this.rule().id, updates: { where } });
-    }
+    const where = defaultQuerySubcondition(this.currentRelationFields());
+    if (where) this.update.emit({ id: this.rule().id, updates: { where } });
   }
 
-  /** 操作符变更 */
+  /** 操作符变更：exists / null 类清空值，切回普通操作符清掉子查询并收起面板（见 `queryRuleOperatorChange`） */
   onOperatorChange(operator: string): void {
-    const updates: Partial<UIRuleWithWhere> = { operator };
-    if (this.existsOperators.has(operator) || this.noValueOperators.has(operator)) {
-      updates.value = null;
-    }
-    if (!this.existsOperators.has(operator)) {
-      updates.where = undefined;
-      this.showSubquery.set(false);
-    }
-    this.update.emit({ id: this.rule().id, updates });
+    if (!this.existsOperators.has(operator)) this.showSubquery.set(false);
+    this.update.emit({ id: this.rule().id, updates: queryRuleOperatorChange(operator) });
   }
 
   /** 值变更 */

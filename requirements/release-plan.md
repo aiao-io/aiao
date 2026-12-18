@@ -9,7 +9,7 @@
 - `0.0.30` 是改名首发：全部 65 个包以现名发布，是系统 schema **9→10** 的迁移发布，codec 仍为 **1**。桥接锚点是以旧包名发布的 `@aiao/rxdb*@0.0.29`（schema 9 / codec 1），旧 bundle 策略 `force-update`，最低版本 `0.0.30`。
 - `migration-release.json` 是 0.0.30 的声明，下一次发布时整份改写（不抬系统常量即为 `normal`，`bridge` 置 `null`）。
 - 当前清单检查通过只说明声明可读取，不说明下一次发布已就绪。开发、测试、合入不受发布时点阻塞。
-- 发布前必须跑绿 `pnpm run release:preflight`；该入口会禁用 Nx 构建缓存重建全部发布包，并把全包校验结果绑定到待发布提交和产物，当前已接入两个手工入口，待受控 registry 验收。
+- 发布前必须跑绿 `pnpm run release:preflight`；该入口会禁用 Nx 构建缓存重建全部发布包，并把全包校验结果绑定到待发布提交和产物，当前已接入两个手工入口；替身 registry 上已验收拒绝路径与重建，两条入口对替身的真实发包（US-603 AC#5）待跑。
 
 0.0.29 的常量用 `npm pack @aiao/rxdb@0.0.29` 解包后的改名前常量 `RXDB_SYSTEM_SCHEMA_VERSION` / `RXDB_CHANGE_CODEC_VERSION` 复核，或在旧仓库执行 `git show v0.0.29:packages/rxdb/src/system/migration.ts`。0.0.30 起以本仓库的 tag、当前 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION` 与 registry 为准。
 
@@ -21,24 +21,6 @@
 | 旧仓库 GitHub Release `v0.0.26` 正文      | 旧仓库 CHANGELOG 已补录 US-018 首发的 default factory 破坏性语义，Release 正文仍需同步                    |
 
 旧产物无法靠修改源码修复。不要重打历史 tag，也不要把“新版本覆盖”写成原坏版本已经修复。
-
-## 开项：系统 schema 版本号与源码常量不一致
-
-`v0.0.29` 已按常量 9 发布（7→9）：9 号水位给 `AiaoRxSync` 补可空列 `remoteBackendId`，记下游标所属的远端身份；
-8 没有单独发布过。下表各处仍写「源码 8」「7→8」，与已发布事实不一致。
-Admin [ADMIN-US-226](../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 立项时登记，**由平台负责人改正**：
-各处按已发布的 7→9 重写，一并改。
-
-| 位置                                                                                                         | 现写                 |
-| ------------------------------------------------------------------------------------------------------------ | -------------------- |
-| [US-314](stories/collaboration/US-314-writable-worktrees.md) 技术笔记「当前存储与分支合同」第 1 条与实现文件 | 系统 schema 8、7 → 8 |
-| [US-303](stories/collaboration/US-303-bigint-binary-change-codec.md) 开头的提示                              | 源码 8、7 → 8        |
-| [roadmap](roadmap.md) 排期约束 5                                                                             | 已发布 7、源码 8     |
-| [epic-006](epics/epic-006-working-tree-commits.md)「依赖顺序」第 1 步                                        | 源码已到 8、7 → 8    |
-| `website/docs/plugins/rx-plugin-working-tree/README.md`（检出位不保证降级）、`website/docs/migration/v1.md`  | 系统 schema 8、7 → 8 |
-
-US-314 与 US-303 里的发布链接指向本文「[迁移发布的关闭条件](#迁移发布的关闭条件)」（0.0.29 那次迁移发布的验收）。
-复验（在旧仓库 aiao-io/rxdb 执行）：用改名前的路径 `git show v0.0.29:packages/rxdb/src/system/migration.ts` 核对为 9，`git show v0.0.28:packages/rxdb/src/system/migration.ts` 核对为 7。
 
 ## 开项：迁移发布须承接的发布说明
 

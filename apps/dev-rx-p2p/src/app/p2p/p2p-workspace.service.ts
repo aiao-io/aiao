@@ -93,9 +93,11 @@ const TRANSFER_EMIT_MS = 200;
 const RANDOM_FILL_LIMIT = 65_536;
 
 /** 错误信息连同 `cause` 链：传输失败时包里只说「哪一块拿不到」，原因在 cause 上（例如对端拒绝授权）。 */
+/** 错误连同原因链的消息；没有消息的一层（如浏览器 WebCrypto 的 `OperationError`）不留空段。 */
 const messageOf = (error: unknown): string => {
   if (!(error instanceof Error)) return String(error);
-  return error.cause === undefined ? error.message : `${error.message}：${messageOf(error.cause)}`;
+  const cause = error.cause === undefined ? '' : messageOf(error.cause);
+  return [error.message, cause].filter(Boolean).join('：');
 };
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 const fileUrl = (contentHash: string): string => `/api/files/${contentHash}`;

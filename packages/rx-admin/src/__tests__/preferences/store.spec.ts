@@ -135,6 +135,24 @@ describe('PreferencesStore', () => {
       store.flush();
       expect(store.value.app.layout).toBe('header-nav');
     });
+
+    it('应用调整默认值后重新加载：用户没改过的项跟随新默认值，改过的项保持', () => {
+      const storage = createMemoryStorage();
+      const before = create({ storage }).store;
+      before.update({ theme: { name: 'dark' } });
+      before.flush();
+      const { store } = create({
+        storage,
+        defaults: {
+          ...structuredClone(defaultPreferences),
+          app: { ...defaultPreferences.app, layout: 'header-nav' },
+          theme: { ...defaultPreferences.theme, name: 'light' }
+        }
+      });
+      expect(store.value.app.layout).toBe('header-nav');
+      expect(store.value.theme.name).toBe('dark');
+      expect(stored(storage)).toEqual({ version: PREFERENCES_VERSION, values: { theme: { name: 'dark' } } });
+    });
   });
 
   describe('旧键迁移', () => {

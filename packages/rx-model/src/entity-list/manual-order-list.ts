@@ -13,7 +13,23 @@ import {
   manualOrderGroupFields,
   normalizeManualOrderBy
 } from '@aiao/rx';
-import type { RowMoveEvent } from '../entity-table/vtable/table-row-move.js';
+
+/**
+ * 单行拖放的结果：被拖行与它落点前后的邻居
+ *
+ * @remarks
+ * 形状对齐 `Repository.reorder(id, { prevId, nextId })`；落到首部时 `prevId` 为 `null`，
+ * 落到尾部时 `nextId` 为 `null`。只描述界面上看到的位置，是否允许落库由调用方决定。
+ * 默认表格从 VTable 的拖放事件读出它，headless 列表的 `reorder()` 直接接收它。
+ */
+export interface RowMoveEvent {
+  /** 被拖动行的主键 */
+  readonly id: string;
+  /** 落点之前那一行的主键；落到首部为 `null` */
+  readonly prevId: string | null;
+  /** 落点之后那一行的主键；落到尾部为 `null` */
+  readonly nextId: string | null;
+}
 
 /** 列表排序判定需要的实体元数据 */
 export type ManualOrderListMetadata = Pick<EntityMetadata, 'manualOrder' | 'propertyMap'>;

@@ -1,6 +1,9 @@
 /** 浏览器夹具页暴露给用例的 API；用例经 `page.evaluate` 调用 `window.p2pHarness`。 */
 import type { P2PFileManifest } from '@aiao/rx-plugin-p2p';
+import type { ChunkStall, DiskPullOptions, DiskPullReport } from '../shared/disk-pull.ts';
 import type { FileSpec, PeerName } from '../shared/fixtures.ts';
+
+export type { ChunkStall, DiskPullOptions, DiskPullReport } from '../shared/disk-pull.ts';
 
 /** 夹具页的端口。 */
 export const HARNESS_PORT = 4371;
@@ -20,6 +23,10 @@ export interface HarnessOptions {
   readonly heartbeatTimeoutMs?: number;
   /** files 协议拒绝授权的内容哈希。 */
   readonly denied?: readonly string[];
+  /** 供块时把每块的首字节取反：持续发坏块的对端。 */
+  readonly corrupt?: boolean;
+  /** 供块时把这几块（按清单块号）各取反一次首字节：传输中注入的坏块，再被请求时照常供出。 */
+  readonly corruptOnce?: readonly number[];
 }
 
 /** 拉取完成的一个文件：整文件 SHA-256 应等于清单的 `contentHash`。 */
@@ -27,6 +34,33 @@ export interface PulledFile {
   readonly contentHash: string;
   readonly digest: string;
   readonly size: number;
+}
+
+/** 多源拉取的结果：`sourcesUsed` 是送达过有效块的连接，按首次送达排序。 */
+export interface MultiSourcePull extends PulledFile {
+  readonly sourcesUsed: readonly string[];
+}
+
+/** 续传的结果：`resumedFrom` 是续传前已落盘的块数，`fetchedChunks` 是这次实际拉取并落盘的块数。 */
+export interface ResumedPull extends PulledFile {
+  readonly resumedFrom: number;
+  readonly fetchedChunks: number;
+}
+
+/** 块存储里某个内容的现状。 */
+export interface DiskState {
+  /** 已登记为发布（传完并复核过）。 */
+  readonly published: boolean;
+  /** 已落盘的块数。 */
+  readonly storedChunks: number;
+}
+
+/** 供块端的计量（US-705 AC#8）。 */
+export interface ServingStats {
+  /** 已读出、尚未交给 DataChannel 的块最多几个。 */
+  readonly maxServing: number;
+  /** 交出应答帧之后 DataChannel 里排队待发的字节最多多少。 */
+  readonly maxChannelBuffered: number;
 }
 
 /** 一次请求的结果。 */
@@ -82,11 +116,28 @@ export interface Harness {
   ready(connectionId: string): Promise<ReadyOutcome>;
   closed(connectionId: string): Promise<ClosedOutcome>;
   hold(files: readonly FileSpec[], readDelayMs?: number): Promise<readonly P2PFileManifest[]>;
+  /**
+   * 大文件：内容按种子随取随算，供块时不把整份文件放进内存，只登记清单。
+   * `stall` 让其中一块（清单块号）第一次被要时晚这么多毫秒才读出。
+   */
+  holdStreamed(file: FileSpec, stall?: ChunkStall): Promise<P2PFileManifest>;
+  /**
+   * 开始拉进本上下文的块存储（见 {@link DiskPullOptions}），用 {@link Harness.finishDiskPull} 取结局。块存储在 IndexedDB 里，
+   * 块按「内容哈希 + 块号」落盘，传完复核之后才登记为已发布。
+   */
+  startDiskPull(connectionId: string, manifest: P2PFileManifest, options?: DiskPullOptions): void;
+  finishDiskPull(): Promise<DiskPullReport>;
+  diskState(contentHash: string): Promise<DiskState>;
+  servingStats(): ServingStats;
   pull(
     connectionId: string,
     manifests: readonly P2PFileManifest[],
     concurrency?: number
   ): Promise<readonly PulledFile[]>;
+  /** 同时从几条会话拉同一个文件，每条会话是一个来源，来源名取连接标识。 */
+  pullFrom(connectionIds: readonly string[], manifest: P2PFileManifest): Promise<MultiSourcePull>;
+  /** 续传：上次 `pull` / `startPull` 已落盘的块先按清单复核，只拉没落盘的块。 */
+  resumePull(connectionId: string, manifest: P2PFileManifest): Promise<ResumedPull>;
   /** 开始拉取但不等完成；用 {@link Harness.finishPull} 取结果。 */
   startPull(connectionId: string, manifests: readonly P2PFileManifest[], concurrency?: number): void;
   /** 等到拉取已落盘至少 `chunks` 个块。 */

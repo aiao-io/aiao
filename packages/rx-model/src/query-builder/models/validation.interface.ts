@@ -84,6 +84,12 @@ export interface ValidationError {
    * 错误消息
    */
   message: string;
+
+  /**
+   * 出错规则的 ID（`validateGroup` 校验规则树时填写），同一字段有多条规则时据此定位到具体那一条。
+   * @remarks 子查询里的错误归到外层的关系规则，`field` 带外层字段前缀（如 `author.name`）。
+   */
+  ruleId?: string;
 }
 
 /**

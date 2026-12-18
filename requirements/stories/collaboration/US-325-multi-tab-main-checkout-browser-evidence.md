@@ -2,10 +2,10 @@
 id: US-325
 title: 多标签页共用主检出位的浏览器级证据：sqlite-wasm 主线程 + IndexedDB 上一方切分支、另一方持续保存
 status: Backlog
-priority: Medium
+priority: High
 epic: epic-006-working-tree-commits
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-18
 tags: [collaboration, working-tree, multi-tab, sqlite-wasm, admin]
 ---
 

@@ -1,11 +1,11 @@
 ---
 id: US-706
 title: 服务器兜底与认证
-status: In Progress
+status: Done
 priority: Medium
 epic: epic-013-p2p-file-share
 created: 2026-10-26
-updated: 2026-11-16
+updated: 2026-12-18
 tags: [p2p, fallback, auth, security]
 ---
 
@@ -42,9 +42,9 @@ epic-013 已由 owner 解锁；认证部分依赖 US-704 选定的真实认证�
 | --- | ---------------------------------------- | ------------- | -------------------------------------------------------------------------------- | ---- |
 | 1   | 无持有 peer 在线                         | 拉取文件      | 回退服务器下载成功，字节对照清单 `contentHash` 复核后落盘，与 P2P 结果逐字节一致 | ✅   |
 | 2   | 未认证对等方                             | 发起信令/连接 | 被拒，不泄露清单细节                                                             | ✅   |
-| 3   | 一个 peer 持续发坏块                     | 多源拉取      | 该 peer 被退避，其余源正常完成                                                   | ⬜   |
-| 4   | 桌面两 peer 之间                         | 抓包          | 数据面密文，无明文块                                                             | ⬜   |
-| 5   | 服务器返回字节与清单不符，或缓存命中过期 | 拉取          | 报错不落盘，不返回错误文件                                                       | ⬜   |
+| 3   | 一个 peer 持续发坏块                     | 多源拉取      | 该 peer 被退避，其余源正常完成                                                   | ✅   |
+| 4   | 桌面两 peer 之间                         | 抓包          | 数据面密文，无明文块                                                             | ✅   |
+| 5   | 服务器返回字节与清单不符，或缓存命中过期 | 拉取          | 报错不落盘，不返回错误文件                                                       | ✅   |
 | 6   | 客户端自报他人 `holderId` 的清单行       | 同步          | 写入口按认证身份派生/校验 `holderId`，伪造行被拒                                 | ✅   |
 
 ## 验收证据
@@ -54,7 +54,9 @@ epic-013 已由 owner 解锁；认证部分依赖 US-704 选定的真实认证�
 - **AC#1**：[transfer.spec.ts](../../../apps/dev-rx-p2p-e2e/src/demo/transfer.spec.ts)「AC#3」。持有方离线后下载走 R2 回退，落盘文件的 SHA-256 等于清单 `contentHash`；R2 写入时也按 `contentHash` 校验。
 - **AC#2**：[server-contract.spec.ts](../../../apps/dev-rx-p2p-e2e/src/demo/server-contract.spec.ts)。未认证的信令 hello 得到不带细节的 `unauthorized`；回退文件接口无 token 返回 401。
 - **AC#6**：同文件。清单表 RLS 只放行由 `auth.uid()` 与本人登记设备派生的 `holderId`，伪造行返回 403。
-- AC#3（坏 peer 退避）在 demo 的故障注入里可手工演示，尚无自动化用例；AC#4、#5 未覆盖。
+- **AC#4**：[desktop-tls.spec.ts](../../../apps/dev-rx-p2p-e2e/src/desktop-tls.spec.ts)「US-706 AC#4」。两个桌面对端进程（与 [US-708](US-708-p2p-peer-session.md) AC#10 同一套夹具，各自经 `createTcpTransport` 跑在真实 TLS socket 上）之间插一个 TCP 转发器（[wire-tap.ts](../../../apps/dev-rx-p2p-e2e/src/desktop/wire-tap.ts)），它不参与握手、拿不到密钥，按方向记下线上全部字节。拉完三个文件后：两个方向都切得成首尾相接的 TLS 记录，切换密钥之后只有加密的 Finished 与应用数据，供块端发出的应用数据多于三个文件的总字节数；每个文件的明文探针、清单 `contentHash` 与两端凭据都不在线上。探针取文件开头 32 字节，内容以 251 字节为周期，任何不短于 282 字节的明文都含有它。复验：`pnpm nx e2e dev-rx-p2p-e2e -- --project=desktop-tls`。把对端进程改成明文 TCP（`node:net` 加 `requireEncryption: false`）时这条用例按 TLS 记录切分即失败；跳过记录检查时，三个文件的探针、清单哈希与凭据都在线上被找到。
+- **AC#3**：[browser-webrtc.spec.ts](../../../apps/dev-rx-p2p-e2e/src/browser-webrtc.spec.ts)「US-706 AC#3」，在浏览器验收夹具上跑（三个浏览器上下文经真实 DataChannel 建会话，夹具与复验方式见 [US-705 验收证据](US-705-p2p-byte-transfer.md#验收证据)）。carol 同时从 alice 与 bob 拉同一个文件，bob 供出的每一块首字节都被取反：bob 被问过、连续失败几次后不再被选中，读块次数不到块数的四分之一，其余块都由 alice 供出；整文件哈希与清单一致，两条会话照常。把来源的失败计数改成空操作时 bob 分到约一半的块，这条用例失败。
+- **AC#5**：[fallback-integrity.spec.ts](../../../apps/dev-rx-p2p-e2e/src/demo/fallback-integrity.spec.ts)。持有方上传两个文件的服务器副本（密文，见 POOL-US-101）后下线，下载方只能走服务器回退；用例在下载方的浏览器上下文里拦下回退请求，取到 Worker 的真实响应后，一次把中间一个字节取反（传输或存储损坏），一次整份换成另一个文件的服务器副本（缓存命中了别的对象）。两次下载都失败，报错写明哪一块没通过认证（`failed authentication`）；本机 OPFS 里这份内容没有落下任何字节，也没有登记为持有者，可以重新下载。明文回退的逐块校验（坏块不落盘、长度与清单不符报错）由 [fallback.spec.ts](../../../packages/rx-plugin-p2p/src/__tests__/fallback.spec.ts) 覆盖。
 
 ## 技术笔记
 

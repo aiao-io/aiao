@@ -1,5 +1,13 @@
 import { PropertyType } from '@aiao/rx';
-import type { FieldMetadata, SchemaInfo, ValidationResult } from '@aiao/rx-model';
+import { I18n } from '@aiao/rx-i18n';
+import { provideI18n } from '@aiao/rx-i18n-angular';
+import {
+  modelEnMessages,
+  modelMessages,
+  type FieldMetadata,
+  type SchemaInfo,
+  type ValidationResult
+} from '@aiao/rx-model';
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -305,5 +313,36 @@ describe('QueryBuilderComponent（真实组件）', () => {
       expect(host.validations.at(-1)?.valid).toBe(true);
       expect(host.queries).toHaveLength(queryCount);
     });
+  });
+});
+
+describe('QueryBuilderComponent 的校验文案跟随应用语言（与 headless 控制器同一机制）', () => {
+  it('切换语言后已显示的校验文案换成新语言，查询输出不变', async () => {
+    const runtime = new I18n({
+      locale: 'zh-Hans',
+      catalogs: [...modelMessages, { locale: 'en', namespace: 'rx-model', messages: modelEnMessages }]
+    });
+    TestBed.configureTestingModule({ providers: [provideI18n(runtime)] });
+    const fixture = TestBed.createComponent<QueryBuilderComponent<object>>(QueryBuilderComponent);
+    const validations: ValidationResult[] = [];
+    const queries: Array<AiaoRxQueryOutput<object>> = [];
+    fixture.componentInstance.validationChange.subscribe(result => validations.push(result));
+    fixture.componentInstance.queryChange.subscribe(query => queries.push(query));
+    fixture.componentRef.setInput('fields', FIELDS);
+    fixture.componentRef.setInput('initialQuery', {
+      combinator: 'and',
+      rules: [{ field: 'title', operator: 'contains', value: '' }]
+    });
+    fixture.detectChanges();
+    const message = (): string => validations.at(-1)?.errors?.[0]?.message ?? '';
+    expect(message()).toContain('需要提供一个值');
+    const queryCount = queries.length;
+
+    await runtime.setLocale('en');
+    fixture.detectChanges();
+    expect(message()).toContain('requires a value');
+    expect(queries).toHaveLength(queryCount);
+    fixture.destroy();
+    runtime.destroy();
   });
 });

@@ -30,7 +30,7 @@
 
 ## 未完成验收与关闭条件
 
-- [POOL-US-101](stories/ops/POOL-US-101-fallback-content-encryption.md)：AC1～AC4、AC7～AC10 已关闭（AC1/3/4/7/8/9/10 本地真栈 e2e，AC2 代码级证据 + 三轮真栈日志复核）；AC5 只有单元证据，缺 R2 副本被篡改后浏览器回退下载的端到端验证；AC6 的分块 AAD 有单元证据，浏览器断点续传端到端交互待 rx:US-705 续传补齐；阶段 D（正式环境复验）未开始。
+- [POOL-US-101](stories/ops/POOL-US-101-fallback-content-encryption.md)：AC1～AC5、AC7～AC10 已关闭（AC1/3/4/5/7/8/9/10 本地真栈 e2e，AC2 代码级证据 + 三轮真栈日志复核）；AC6 的分块 AAD 有单元证据，浏览器断点续传端到端交互待 rx:US-705 续传补齐；阶段 D（正式环境复验）未开始。
 - [POOL-US-102](stories/ops/POOL-US-102-rate-limit-report-invite.md)：AC1～AC8 已在本地真栈 e2e 关闭（governance / governance-gated / governance-limits）；AC9 只有单元证据，缺对真栈限流存储与日志的逐项检查。
 - 底座故事的剩余验收以根故事为准；US-707 阶段 B（Tauri 双进程、离线局域网、大文件）与桌面端归 M2。
 

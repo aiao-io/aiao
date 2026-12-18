@@ -2,10 +2,10 @@
 id: US-321
 title: Supabase 上的提交图远端交换：服务端存提交与引用，按预期头上传、分页下载，跨设备保留提交身份
 status: Backlog
-priority: Medium
+priority: High
 epic: epic-017-pr-only-team-data
 created: 2026-11-28
-updated: 2026-11-28
+updated: 2026-12-18
 tags: [collaboration, working-tree, supabase, commit-graph]
 ---
 
@@ -17,12 +17,9 @@ tags: [collaboration, working-tree, supabase, commit-graph]
 **我想要** 平台提供提交图的服务端一半：提交与引用存在 Supabase，上传时校验父链、作者与内容指纹并按预期头比较交换，下载按页返回某个提交之后的提交
 **以便** 第二台设备拿到的是原提交（ID、父链、作者、指纹都不变）；另一台设备先推进时上传被拒、可以另存为新分支；而不必每个应用自写一套服务端
 
-## 解锁条件
+## 立项
 
-价值待证（[epic-017](../../epics/epic-017-pr-only-team-data.md#价值待证)）。出现以下任一信号即可提请解锁：
-
-- Admin 之外的第二个应用需要跨设备续作草稿，并且要保留提交身份；
-- owner 决定把 Admin 协作包的服务端迁到平台（先定 epic-017「待冻结的决策」第 1 条）。
+2026-12-18 owner 决定把 Admin 协作包的服务端迁到平台，本故事随 [epic-017](../../epics/epic-017-pr-only-team-data.md#解锁记录) 解锁；同日冻结 epic-017 的[三项决策](../../epics/epic-017-pr-only-team-data.md#已冻结的决策)：服务端用 TypeScript 引擎、Edge Function 与 Node 两个入口共用，客户端、服务端与 SQL 迁移放进一个新插件包加三端绑定，合并规则平台给默认、应用可配。排在 [roadmap 批次 23](../../roadmap.md#批次-23supabase-适配器与-admin-协作包) 主线第 4 步，在 US-239 之后。
 
 ## 现状
 
@@ -35,10 +32,10 @@ tags: [collaboration, working-tree, supabase, commit-graph]
 ### In Scope
 
 - 参考 SQL：提交、提交变更、引用三张表，按分区（如团队 × 应用）隔离，客户端只经 RLS 只读投影读取；引用按预期头比较交换推进。
-- 上传：一批提交（父先于子）连同预期远端头；服务端校验父链从预期头延续、作者等于真实会话、内容指纹按规范化变更集重算一致；同一操作重试返回原回执；预期头不符返回当前头。
-- 下载：某个已知提交之后的提交，按页、父先于子，交换记录形态与 `importCommits()` 直接对接；不受 PostgREST `max-rows` 截断。
+- 上传：一批提交（父先于子）连同预期远端头，经命令入口（TypeScript 引擎，Edge Function 与 Node 两个入口共用）提交；服务端校验父链从预期头延续、作者等于真实会话、内容指纹按规范化变更集重算一致；同一操作重试返回原回执；预期头不符返回当前头。
+- 下载：某个已知提交之后的提交，经 RLS 只读函数按页、父先于子返回，交换记录形态与 `importCommits()` 直接对接；不受 PostgREST `max-rows` 截断。
 - 分叉：上传被拒之后，客户端按 `createBranchFromCommit()` 另存为新分支，以新的操作 ID 上传。
-- 客户端入口：上传与下载接在适配器或 working-tree 侧，会话与身份取自 [US-237](../adapter/US-237-supabase-session-layer.md) 的会话层。
+- 客户端入口：上传与下载在 epic-017 决策 2 的新插件包里，三端绑定各一个包、API 对称；会话与身份取自 [US-237](../adapter/US-237-supabase-session-layer.md) 的会话层。
 
 ### Out of Scope
 
@@ -64,7 +61,8 @@ tags: [collaboration, working-tree, supabase, commit-graph]
 ## 技术笔记
 
 - Admin 的实现与证据是现成的参照：上传成本与历史长度无关（ADMIN-US-218 切片 C、D），读取函数不受 `max-rows` 截断（ADMIN-US-219）。
-- 回执保留期（Admin 为 30 天）与超期之后的处理，随 epic-017 待冻结的决策 1 一起定。
+- 回执保留期与超期之后的处理在本故事实现时定，Admin 现为 30 天（引擎的 `receiptRetentionMs`）。
+- 平台化之后每个使用方的每次推送都走 `exportCommits({ afterCommitId })`、读头走 `listCommits({ limit: 1 })`：[roadmap「working-tree 交换与重放路径评审顺延的项」](../../roadmap.md#working-tree-交换与重放路径评审顺延的项)里的增量导出水位与合并图分页，开工时按各自「何时必须处理」复核。
 
 ## References
 

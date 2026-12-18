@@ -109,6 +109,40 @@ describe('React headless bindings', () => {
     expect(result.current.snapshot.data.title).toBe('B');
   });
 
+  it('宿主换新 provider 后，表单与详情的关系候选和展示值随之刷新，草稿保留', () => {
+    const relationFields = [
+      { field: 'title', displayName: '标题', type: 'string' as const },
+      { field: 'owner', displayName: '负责人', type: 'manyToOne' as const, relatedEntityName: 'User' }
+    ];
+    type Props = { provider: () => { id: string; displayName: string }[] };
+    const { result, rerender } = renderHook(
+      ({ provider }: Props) => {
+        const options = {
+          fields: relationFields,
+          data: { title: 'A', owner: 'u-1' },
+          mode: 'edit' as const,
+          relatedEntityProvider: provider
+        };
+        return { form: useEntityForm(options), detail: useEntityDetail(options) };
+      },
+      { initialProps: { provider: () => [] } as Props }
+    );
+    act(() => {
+      result.current.form.controller.setField('title', 'draft');
+      result.current.detail.controller.form.setField('title', 'draft');
+    });
+
+    rerender({ provider: () => [{ id: 'u-1', displayName: '张三' }] });
+
+    for (const form of [result.current.form.snapshot, result.current.detail.snapshot.form]) {
+      expect(form.fieldStates.find(state => state.config.field === 'owner')).toMatchObject({
+        displayValue: '张三',
+        relatedItems: [{ id: 'u-1', displayName: '张三' }]
+      });
+      expect(form.data.title).toBe('draft');
+    }
+  });
+
   it('StrictMode 回放与卸载只增减订阅：卸载后不留监听，也不终结控制器', async () => {
     const original = EntityFormController.prototype.subscribe;
     let active = 0;
@@ -202,5 +236,50 @@ describe('React headless bindings', () => {
     rerender();
     expect(result.current.snapshot.data).toEqual({ id: 'a' });
     expect(renders).toBeLessThan(5);
+  });
+
+  it('宿主用 open 输入开关弹窗，打开时带上当时的数据', () => {
+    const { result, rerender } = renderHook(
+      ({ open, data }: { open: boolean; data: { id: string } }) =>
+        useEntityDialog<string, { id: string }>({ open, data }),
+      { initialProps: { open: false, data: { id: 'a' } } }
+    );
+    expect(result.current.snapshot).toMatchObject({ open: false, data: { id: 'a' } });
+    rerender({ open: true, data: { id: 'b' } });
+    expect(result.current.snapshot).toMatchObject({ open: true, data: { id: 'b' } });
+    rerender({ open: false, data: { id: 'b' } });
+    expect(result.current.snapshot.open).toBe(false);
+  });
+
+  it('只传 entity 时，实体内容变了才重置表单与详情；同内容的新对象不冲掉草稿', () => {
+    const { result, rerender } = renderHook(
+      ({ entity }: { entity: Record<string, unknown> }) => ({
+        form: useEntityForm({ fields, entity, mode: 'edit' }),
+        detail: useEntityDetail({ fields, entity, mode: 'edit' })
+      }),
+      { initialProps: { entity: { title: 'A' } } }
+    );
+    act(() => {
+      result.current.form.controller.setField('title', 'draft');
+      result.current.detail.controller.setField('title', 'draft');
+    });
+    rerender({ entity: { title: 'A' } });
+    expect([result.current.form.snapshot.data, result.current.detail.snapshot.form.data]).toEqual([
+      { title: 'draft' },
+      { title: 'draft' }
+    ]);
+    rerender({ entity: { title: 'B' } });
+    expect([result.current.form.snapshot.data, result.current.detail.snapshot.form.data]).toEqual([
+      { title: 'B' },
+      { title: 'B' }
+    ]);
+  });
+
+  it('查询构建器不传字段时沿用控制器里的字段', () => {
+    const { result, rerender } = renderHook(() => useQueryBuilder());
+    expect(result.current.snapshot.fields).toEqual([]);
+    act(() => void result.current.controller.setFields(queryFields));
+    rerender();
+    expect(result.current.snapshot.fields.map(field => field.name)).toEqual(['title']);
   });
 });

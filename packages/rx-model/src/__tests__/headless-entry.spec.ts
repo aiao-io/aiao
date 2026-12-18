@@ -1,4 +1,4 @@
-import { PropertyType, type EntityMetadata, type EntityPropertyMetadata } from '@aiao/rx';
+import { PropertyType, RelationKind, type EntityMetadata, type EntityPropertyMetadata } from '@aiao/rx';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,6 +49,28 @@ describe('@aiao/rx-model/headless entry', () => {
       combinator: 'and',
       rules: [{ field: 'title', operator: 'contains', value: 'headless' }]
     });
+  });
+
+  it('详情的关系页签、关系视图的固定查询与新建预填无需根入口即可取得', () => {
+    const metadata = {
+      ...articleMetadata([{ name: 'title', type: PropertyType.string, columnName: 'title', nullable: false }]),
+      relationMap: new Map([
+        [
+          'comments',
+          { name: 'comments', kind: RelationKind.ONE_TO_MANY, mappedEntity: 'Comment', mappedProperty: 'article' }
+        ]
+      ])
+    } as unknown as EntityMetadata;
+    const tabs = headless.buildDetailTabs(metadata);
+    expect(tabs.map(tab => tab.key)).toEqual(['basic', 'comments']);
+    const relation = tabs[1];
+    expect(relation?.type).toBe('table');
+    if (relation?.type !== 'table') return;
+    expect(headless.buildRelationFixedQuery(relation, 'a-1')).toEqual({
+      combinator: 'and',
+      rules: [{ field: 'articleId', operator: '=', value: 'a-1' }]
+    });
+    expect(headless.buildRelationFixedFormData(relation, 'a-1')).toEqual({ articleId: 'a-1' });
   });
 
   it('在 Node 环境导入时不初始化 DOM 或 VTable', () => {

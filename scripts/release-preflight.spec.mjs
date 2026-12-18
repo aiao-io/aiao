@@ -22,6 +22,10 @@ const snapshot = (overrides = {}) => ({
   ...overrides
 });
 
+/** 门禁命令的可读名：清单门禁取 Nx 目标，构建取 `build`，全量校验取脚本名。 */
+const checkName = args =>
+  args.find(argument => argument.startsWith('@aiao/source:')) ?? (args.includes('run-many') ? 'build' : args[0]);
+
 test('parseArgs 只解析前置参数并透传发布命令', () => {
   assert.deepEqual(parseArgs(['--', 'pnpm', 'exec', 'nx', 'release', 'publish']), {
     help: false,
@@ -95,7 +99,7 @@ test('发布校验期间提交、清单或版本变化都会失效', () => {
   assert.throws(() => assertStableInputs({ artifactDigest: 'before' }, { artifactDigest: 'after' }), /发布产物/);
 });
 
-test('三个门禁按顺序执行，全部通过后才返回产物快照', () => {
+test('秒级的清单门禁先跑，构建与全量校验在后，全部通过后才返回产物快照', () => {
   const calls = [];
   const result = runPreflight({
     cwd: '/workspace',
@@ -108,6 +112,8 @@ test('三个门禁按顺序执行，全部通过后才返回产物快照', () =>
 
   assert.equal(result.head, 'abc');
   assert.deepEqual(calls, [
+    ['pnpm', ['nx', 'run', '@aiao/source:migration-release-gate', '--output-style=static'], '/workspace'],
+    ['pnpm', ['nx', 'run', '@aiao/source:audit-package-graph', '--output-style=static'], '/workspace'],
     [
       'pnpm',
       [
@@ -123,9 +129,7 @@ test('三个门禁按顺序执行，全部通过后才返回产物快照', () =>
       ],
       '/workspace'
     ],
-    ['pnpm', ['test-packages'], '/workspace'],
-    ['pnpm', ['nx', 'run', '@aiao/source:migration-release-gate'], '/workspace'],
-    ['pnpm', ['nx', 'run', '@aiao/source:audit-package-graph'], '/workspace']
+    ['pnpm', ['test-packages'], '/workspace']
   ]);
 });
 
@@ -136,28 +140,29 @@ test('任一门禁失败都短路，后续门禁不会运行', () => {
       runPreflight({
         snapshot: () => snapshot(),
         runCommand: (command, args) => {
-          calls.push([command, args]);
-          return { status: command === 'pnpm' && args[0] === 'nx' ? 1 : 0 };
+          calls.push(checkName(args));
+          return { status: args.includes('@aiao/source:migration-release-gate') ? 1 : 0 };
+        }
+      }),
+    /迁移发布清单失败/
+  );
+  assert.deepEqual(calls, ['@aiao/source:migration-release-gate']);
+});
+
+test('构建失败时不再跑全量包校验', () => {
+  const calls = [];
+  assert.throws(
+    () =>
+      runPreflight({
+        snapshot: () => snapshot(),
+        runCommand: (command, args) => {
+          calls.push(checkName(args));
+          return { status: args.includes('build') ? 1 : 0 };
         }
       }),
     /全量包构建失败/
   );
-  assert.deepEqual(calls, [
-    [
-      'pnpm',
-      [
-        'nx',
-        'run-many',
-        '-t',
-        'build',
-        '--projects=packages/*',
-        '--skipNxCache',
-        '--output-style=static',
-        '--parallel=4',
-        '--nxBail'
-      ]
-    ]
-  ]);
+  assert.deepEqual(calls, ['@aiao/source:migration-release-gate', '@aiao/source:audit-package-graph', 'build']);
 });
 
 test('门禁进程无法启动也必须失败', () => {
@@ -207,4 +212,23 @@ test('根发布入口经过共享 preflight，publish-local 保持原入口', ()
   assert.match(scripts.publish, /release-preflight\.mjs/);
   assert.match(scripts.publish, /pnpm exec nx release publish/);
   assert.doesNotMatch(scripts['publish-local'], /release-preflight\.mjs/);
+});
+
+test('本地 registry 只从本地存储提供 @aiao/*，不代理到上游', () => {
+  const lines = readFileSync(new URL('../.verdaccio/config.yml', import.meta.url), 'utf8').split('\n');
+  const entries = [];
+  for (const line of lines.slice(lines.indexOf('packages:') + 1)) {
+    if (/^\S/.test(line)) break;
+    const key = line.match(/^ {2}'([^']+)':\s*$/);
+    if (key) entries.push({ pattern: key[1], body: [] });
+    else entries.at(-1)?.body.push(line.trim());
+  }
+  const patterns = entries.map(entry => entry.pattern);
+  const own = entries.find(entry => entry.pattern === '@aiao/*');
+  assert.ok(own, '缺少 @aiao/* 段：npm 上已有的版本会经代理被发布入口判成「已发布」而跳过');
+  assert.ok(patterns.indexOf('@aiao/*') < patterns.indexOf('**'), '@aiao/* 必须排在 ** 之前');
+  assert.equal(
+    own.body.some(line => line.startsWith('proxy:')),
+    false
+  );
 });

@@ -18,7 +18,6 @@ import type {
   FormFieldValidationError,
   FormMode,
   FormValidationResult,
-  RelatedEntityItem,
   RelatedEntityProvider,
   RelationFieldActionContext
 } from '@aiao/rx-model';
@@ -111,22 +110,19 @@ const editableFields = computed(() => props.fields.filter(f => !f.hidden));
 /** view 模式整体只读 */
 const isReadonly = computed(() => props.mode === 'view');
 
-/** 关系字段候选（field → 关联实体条目列表） */
 defineSlots<{
   relationFieldAction?(context: RelationFieldActionContext): unknown;
 }>();
 
-const relatedItemsMap = computed(() => {
-  const provider = props.relatedEntityProvider;
-  const map = new Map<string, RelatedEntityItem[]>();
-  if (!provider) return map;
-  for (const field of editableFields.value) {
-    if (field.relatedEntityName) {
-      map.set(field.field, provider(field.relatedEntityName, field.relatedNamespace));
-    }
-  }
-  return map;
-});
+/** 关系字段候选（field → 关联实体条目列表），读控制器快照：provider 读取的 ref 变化时由 useEntityForm 重读。 */
+const relatedItemsMap = computed(
+  () =>
+    new Map(
+      snapshot.value.fieldStates.flatMap(({ config, relatedItems }) =>
+        relatedItems ? [[config.field, relatedItems] as const] : []
+      )
+    )
+);
 
 /** 只读字段的展示值（field → 格式化字符串） */
 const displayValueMap = computed(() => {

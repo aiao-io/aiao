@@ -51,7 +51,7 @@ owner: jimmy
 Admin 同步工作台暴露的平台缺口（Admin [ADMIN-US-226](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 立项；标「价值待证」的留在立项池）：
 
 - [x] 切换分支进行中发起的写入不静默丢失、不串到别的分支（[US-323](../stories/collaboration/US-323-switch-branch-writes-never-lost.md)，本轮修复）
-- [ ] 拉取不再切到主干镜像：导入提交到非激活分支，或分支级写保护（[US-332](../stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md)，立项池）
+- [ ] 拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换（[US-332](../stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md)，roadmap 批次 23）
 - [ ] 普通写入口带预期分支与记录基线，在落库的同一事务里核对，不符整笔拒绝、什么都不写（[US-333](../stories/collaboration/US-333-write-preconditions-expected-branch-record-baseline.md)；与 US-332 互不替代，是 Admin ADMIN-US-250 的发布前置）
 - [x] 工作树净变更超过单个提交的上限时整棵按序拆成几个提交，不引入选择性提交（[US-324](../stories/collaboration/US-324-oversized-working-tree-split-commits.md)）
 - [ ] 多标签页共用主检出位在 sqlite-wasm 主线程 + IndexedDB 上有浏览器级证据（[US-325](../stories/collaboration/US-325-multi-tab-main-checkout-browser-evidence.md)）
@@ -660,10 +660,11 @@ raw 写路径，先补一条能证明身份的传递通道，判据见 `git show
 下面是**发布顺序**。只有第 2 步是 US-305 的**开工**前置；第 1 步是**发布**前置，由 owner 手动控制时点，
 开工不必等它（逐条说明见各步）。
 
-1. 已发布线是 `v0.0.28`（系统 schema 7，tag 打在发布提交 `23d8a098`，`main` 的祖先）：它把 3 → 7 当 `kind=normal` 发了出去，
-   已按迁移发布追认；`v0.0.26`（`852f3b20`）是 3 → 7 那一段的桥接锚点，历史 `v0.0.25` 不在当前 ancestry、只保留审计意义。
-   [migration-release.json](../migration-release.json) 现为 `kind=normal`、`release.version` 为 `0.0.28`；源码已到 8，
-   下一次发布按 7 → 8 的 `kind=migration` 走，`bridge.tag` / `bridge.version` 回填 `v0.0.28` / `0.0.28`。
+1. `v0.0.28`（系统 schema 7，发布提交 `23d8a098`）把 3 → 7 当 `kind=normal` 发了出去，已按迁移发布追认；
+   `v0.0.26`（`852f3b20`）是 3 → 7 那一段的桥接锚点，历史 `v0.0.25` 只保留审计意义。这些 tag 与提交只在改名前的旧仓库 aiao-io/rxdb。
+   之后的迁移发布已经完成：`v0.0.29` 按 7 → 9 的 `kind=migration` 发布、桥接 `v0.0.28`（8 没有单独发布）；
+   `v0.0.30` 改名首发为 9 → 10、桥接 `v0.0.29`。[migration-release.json](../migration-release.json) 现为 0.0.30 的声明，
+   当前发布基线见 [release-plan](../release-plan.md)。
 
    **这一步是排在 US-305 的「迁移发布」之前的独立发布事项，不是 US-305 的交付物**（见
    [release-plan](../release-plan.md) 的执行顺序）。理由是发布门禁本身：bridge 版本**不得抬升系统版本常量**，
@@ -719,17 +720,17 @@ raw 写路径，先补一条能证明身份的传递通道，判据见 `git show
 - [US-315 撤销子分支已继承的变更之后，切回父分支写错数据](../stories/collaboration/US-315-undo-inherited-change-switch-corruption.md) (High) — 撤销 / 重做停在子分支分叉点（修法 A）
 - [US-222 删分支之后按活查询列分支的地方不刷新：`log: false` 的实体删行派不出本地事件](../stories/adapter/US-222-unlogged-entity-delete-live-query.md) (Medium) — 关掉变更日志的实体删行之后直接派删除事件（修法 A）
 - [US-323 切换分支进行中发起的写入不静默丢失、不串到别的分支](../stories/collaboration/US-323-switch-branch-writes-never-lost.md) (High) — 增量在切换事务里核对、对不上按新增量重来；切换后的回填避让未保存修改。Admin ADMIN-US-226 缺口 1 阻塞的一半
-- [US-332 拉取不再切到主干镜像：导入提交到非激活分支，或分支级写保护](../stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md) (Medium) — 缺口 1 不阻塞的一半，实现前先定做法
+- [US-332 拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换](../stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md) (High) — 缺口 1 不阻塞的一半；批次 23 主线，做法已定：导入到非激活分支
 - [US-333 写入前置条件：普通写入口带预期分支与记录基线，落库的同一事务里核对](../stories/collaboration/US-333-write-preconditions-expected-branch-record-baseline.md) (High) — Admin ADMIN-US-226 缺口 24，ADMIN-US-250 的发布前置；表单一侧的冲突呈现是 US-547（归 epic-010），与 US-332 互不替代
 - [US-324 超限拆分：工作树的净变更超过单个提交的上限时，整棵工作树按序拆成几个提交](../stories/collaboration/US-324-oversized-working-tree-split-commits.md) (Medium)
-- [US-325 多标签页共用主检出位的浏览器级证据：sqlite-wasm 主线程 + IndexedDB 上一方切分支、另一方持续保存](../stories/collaboration/US-325-multi-tab-main-checkout-browser-evidence.md) (Medium)
+- [US-325 多标签页共用主检出位的浏览器级证据：sqlite-wasm 主线程 + IndexedDB 上一方切分支、另一方持续保存](../stories/collaboration/US-325-multi-tab-main-checkout-browser-evidence.md) (High) — 批次 23 主线；前置 US-323、US-241 均已交付
 - [US-241 sqlite-wasm 主线程 + IndexedDB 上同一个库的多条连接争写锁时等待或串行，不以 database is locked 失败](../stories/adapter/US-241-sqlite-wasm-cross-connection-write-wait.md) (Medium) — US-314 的存储组合缺口
 - [US-249 sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理](../stories/adapter/US-249-idb-lock-late-grant.md) (High) — US-241 之后的锁超时缺陷
 - [US-326 启用提交能力的库与全文搜索、派生索引插件的组合验收](../stories/collaboration/US-326-working-tree-search-index-acceptance.md) (Low) — 立项池，价值待证
 - [US-327 启用提交能力的库的备份与恢复组合验收](../stories/collaboration/US-327-working-tree-backup-restore-acceptance.md) (Low) — 立项池，价值待证
-- [US-330 工作树变更流与全部分支的汇总](../stories/collaboration/US-330-working-tree-change-stream-branch-summary.md) (Low)
+- [US-330 工作树变更流与全部分支的汇总](../stories/collaboration/US-330-working-tree-change-stream-branch-summary.md) (High) — 批次 23 主线
 - [US-331 检出位认领状态的公开查询](../stories/collaboration/US-331-checkout-claim-state-query.md) (Low) — 立项池，价值待证
-- [US-106 三端绑定包装分支命令：建分支、删分支、对比分支与分支列表](../stories/framework/US-106-tri-framework-branch-hooks.md) (Low)
+- [US-106 三端绑定包装分支命令：建分支、删分支、对比分支与分支列表](../stories/framework/US-106-tri-framework-branch-hooks.md) (High) — 批次 23 主线
 
 ## 性能预算的口径
 

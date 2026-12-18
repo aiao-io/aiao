@@ -16,6 +16,7 @@ export interface UIRuleGroup {
   rules: Array<UIRule | UIRuleGroup>;
 }
 
+/** 拖拽放置模式：落在目标之前、之后，或放进目标分组。 */
 export type QueryDropMode = 'before' | 'after' | 'into';
 
 /** 拖拽状态 */

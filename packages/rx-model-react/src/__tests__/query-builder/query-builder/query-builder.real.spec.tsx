@@ -6,8 +6,16 @@
  * 所有交互经 DOM（按钮点击 / Escape / 规则控件）驱动 —— 对应 Angular 侧
  * 直接调用组件方法的覆盖点。
  */
-import type { FieldMetadata, SchemaInfo, ValidationResult } from '@aiao/rx-model';
-import { fireEvent, render, waitFor } from '@testing-library/react';
+import { I18n } from '@aiao/rx-i18n';
+import { I18nProvider } from '@aiao/rx-i18n-react';
+import {
+  modelEnMessages,
+  modelMessages,
+  type FieldMetadata,
+  type SchemaInfo,
+  type ValidationResult
+} from '@aiao/rx-model';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { Activity, StrictMode, type JSX } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { QueryBuilder, type AiaoRxQueryOutput } from '../../../query-builder/query-builder/query-builder';
@@ -410,5 +418,36 @@ describe('QueryBuilder（真实组件）', () => {
       expect(valueInput(host.container)?.value).toBe('world');
       expect(host.queries.slice(emitted)).toEqual([]);
     });
+  });
+});
+
+describe('QueryBuilder 的校验文案跟随应用语言（与 headless 控制器同一机制）', () => {
+  it('切换语言后已显示的校验文案换成新语言，查询输出不变', async () => {
+    const runtime = new I18n({
+      locale: 'zh-Hans',
+      catalogs: [...modelMessages, { locale: 'en', namespace: 'rx-model', messages: modelEnMessages }]
+    });
+    const validations: ValidationResult[] = [];
+    const queries: unknown[] = [];
+    const initialQuery = { combinator: 'and' as const, rules: [{ field: 'title', operator: 'contains', value: '' }] };
+    const view = render(
+      <I18nProvider value={runtime}>
+        <QueryBuilder
+          fields={FIELDS}
+          initialQuery={initialQuery}
+          onValidationChange={result => validations.push(result)}
+          onQueryChange={query => queries.push(query)}
+        />
+      </I18nProvider>
+    );
+    const message = (): string => validations.at(-1)?.errors?.[0]?.message ?? '';
+    expect(message()).toContain('需要提供一个值');
+    const queryCount = queries.length;
+
+    await act(() => runtime.setLocale('en'));
+    expect(message()).toContain('requires a value');
+    expect(queries).toHaveLength(queryCount);
+    view.unmount();
+    runtime.destroy();
   });
 });

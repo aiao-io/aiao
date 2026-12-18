@@ -61,6 +61,8 @@ export const boardZhMessages = {
   'shell.error.noOpenBoard': '当前没有打开的看板',
   'shell.error.noSeed': '宿主没有提供演示数据',
   'shell.error.seedOnlyNew': '演示数据只能装进新库',
+  'shell.error.storageFull': '存储空间不足，恢复没有完成：请释放浏览器的存储空间后重试，当前看板未受影响',
+  'shell.error.restoreInterrupted': '上次恢复没有完成（页面在恢复途中关闭），未完成的恢复已清理',
 
   // —— 页头：板切换 / 标题 / 描述 / 操作 ——
   'view.header.selectBoard': '选择看板',
@@ -312,6 +314,10 @@ export const boardEnMessages = {
   'shell.error.noOpenBoard': 'No board is currently open',
   'shell.error.noSeed': 'The host did not provide demo data',
   'shell.error.seedOnlyNew': 'Demo data can only be loaded into a new database',
+  'shell.error.storageFull':
+    'Not enough storage space to finish the restore: free up browser storage and try again; your current board is unchanged',
+  'shell.error.restoreInterrupted':
+    'The last restore did not finish (the page was closed while restoring); the unfinished restore has been cleaned up',
 
   'view.header.selectBoard': 'Choose board',
   'view.header.boardTitle': 'Board title',

@@ -816,7 +816,7 @@ export function EntityList({
    * 关系字段下拉的数据源（对应 Angular `#makeRelatedEntityProvider`）。
    *
    * 读本轮渲染的列表资源而不是 ref 镜像：关联列表每次发射都换出新的 provider，打开中的表单据此重算候选。
-   * Angular / Vue 的 provider 读信号 / ref，模板天然跟随；React 只能靠 provider 换新驱动。
+   * Angular / Vue 的 provider 读信号 / ref，表单绑定在 effect / watchEffect 里重读候选即可跟随；React 只能靠 provider 换新驱动。
    */
   const makeRelatedEntityProvider = useCallback(
     (draftParent: EntityInstance | null): RelatedEntityProvider => {

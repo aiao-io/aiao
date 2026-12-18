@@ -91,6 +91,8 @@ export default defineConfig(() => ({
     globals: true,
     // 默认 node 环境；DOM 依赖的 spec 通过文件头 `// @vitest-environment happy-dom` 切换。
     include: ['{src,tests}/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
+    // 真实 GC：验证宿主不调用 dispose() 时控制器可被回收（headless-weak-subscriptions.spec.ts）
+    execArgv: ['--expose-gc'],
     // happy-dom 没有 ElementInternals：补给 @ui-sdk/web 的可参与表单的元素（node 环境下什么都不做）
     setupFiles: ['src/__tests__/testing/setup.ts'],
     reporters: ['default', 'junit'],

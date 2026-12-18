@@ -17,6 +17,8 @@ import {
 
 const bytes = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text);
 const text = (data: Uint8Array): string => new TextDecoder().decode(data);
+const AUTHENTICATION_FAILED = (index: number): string =>
+  `fallback encryption: chunk ${index} failed authentication: the server copy was altered or is not this file`;
 
 const shape: EncodedFileShape = {
   contentHash: 'a'.repeat(64),
@@ -54,15 +56,26 @@ describe('fallback-crypto', () => {
     const key = await generateContentKey();
     const chunk = await encryptChunk(key, shape, 3, bytes('chunk three'));
     expect(text(await decryptChunk(key, shape, 3, chunk))).toBe('chunk three');
-    await expect(decryptChunk(key, shape, 4, chunk)).rejects.toThrow();
-    await expect(decryptChunk(key, { ...shape, contentHash: 'b'.repeat(64) }, 3, chunk)).rejects.toThrow();
+    await expect(decryptChunk(key, shape, 4, chunk)).rejects.toThrow(AUTHENTICATION_FAILED(4));
+    await expect(decryptChunk(key, { ...shape, contentHash: 'b'.repeat(64) }, 3, chunk)).rejects.toThrow(
+      AUTHENTICATION_FAILED(3)
+    );
   });
 
-  it('分块密文被篡改：AEAD 校验失败，不解出错误字节', async () => {
+  it('分块密文被篡改：AEAD 校验失败，不解出错误字节，报错写明哪一块没通过校验并保留底层原因', async () => {
     const key = await generateContentKey();
     const chunk = await encryptChunk(key, shape, 0, bytes('integrity'));
     chunk[12] = (chunk[12] as number) ^ 0xff;
-    await expect(decryptChunk(key, shape, 0, chunk)).rejects.toThrow();
+    // 浏览器里 AES-GCM 校验失败的 OperationError 不带消息，原因只能由这一层写明
+    const error = await decryptChunk(key, shape, 0, chunk).catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe(AUTHENTICATION_FAILED(0));
+    expect((error as Error).cause).toMatchObject({ name: 'OperationError' });
+  });
+
+  it('换了密钥（另一个文件的服务器副本）：同样报这一块没通过校验', async () => {
+    const chunk = await encryptChunk(await generateContentKey(), shape, 0, bytes('another file'));
+    await expect(decryptChunk(await generateContentKey(), shape, 0, chunk)).rejects.toThrow(AUTHENTICATION_FAILED(0));
   });
 
   it('封装：密文流以魔数开头，解密流与原文逐字节一致，encHash 是 64 位 hex', async () => {

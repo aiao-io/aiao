@@ -1,14 +1,25 @@
 import {
-  createQueryBuilderService,
+  createQueryBuilderController,
+  defaultQueryRule,
   type FieldMetadata,
+  type QueryBuilderController,
   type QueryBuilderRuleGroup,
-  type QueryBuilderService,
   type UIRule,
   type ValidationResult
 } from '@aiao/rx-model';
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, effect, input, OnDestroy, output, Signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  input,
+  OnDestroy,
+  output,
+  signal,
+  Signal,
+  type WritableSignal
+} from '@angular/core';
 import { Button } from '@ui-sdk/angular/button';
 import { useModelI18n } from '../../i18n';
 import { QueryGroupComponent, type UIRuleGroup } from '../query-group/query-group.component';
@@ -84,16 +95,18 @@ import { QueryGroupComponent, type UIRuleGroup } from '../query-group/query-grou
 })
 export class SubqueryBuilderComponent implements OnDestroy {
   readonly #modelBinding = useModelI18n();
+  /** 退订控制器事件（销毁时调用） */
+  readonly #unsubscribe: () => void;
 
-  private readonly service: QueryBuilderService<Record<string, unknown>>;
+  private readonly controller: QueryBuilderController<Record<string, unknown>>;
   /** initialQuery 是否已应用（只应用一次） */
   private initialQueryApplied = false;
 
   /** 根规则组 Signal */
-  private readonly rootGroupSignal: Signal<unknown>;
+  private readonly rootGroupSignal: WritableSignal<unknown>;
 
   /** 验证 Signal */
-  private readonly validationSignal: Signal<ValidationResult | undefined>;
+  private readonly validationSignal: WritableSignal<ValidationResult | undefined>;
 
   /** 字段列表 */
   readonly fields = input.required<FieldMetadata[]>();
@@ -129,21 +142,26 @@ export class SubqueryBuilderComponent implements OnDestroy {
   }
 
   constructor() {
-    // 在构造函数中初始化服务
-    this.service = createQueryBuilderService<Record<string, unknown>>({
+    // 在构造函数中创建控制器（headless 的 QueryBuilderController，与自定义展示同一个）
+    this.controller = createQueryBuilderController<Record<string, unknown>>({
       i18n: this.modelI18n,
       config: {
         maxNestingLevel: this.maxDepth()
       }
     });
 
-    // 转换 Observable 为 Signal
-    this.rootGroupSignal = toSignal(this.service.rootGroup$, { requireSync: true });
-    this.validationSignal = toSignal(this.service.validation$, { initialValue: undefined });
+    // 控制器订阅不回放当前状态：信号先取创建时的快照，之后只跟随状态与校验事件
+    const start = this.controller.snapshot;
+    this.rootGroupSignal = signal<unknown>(start.state.rootGroup);
+    this.validationSignal = signal<ValidationResult | undefined>(start.validation);
+    this.#unsubscribe = this.controller.subscribe((snapshot, event) => {
+      if (event.type === 'stateChanged') this.rootGroupSignal.set(snapshot.state.rootGroup);
+      else if (event.type === 'validationChanged') this.validationSignal.set(snapshot.validation);
+    });
 
-    // 监听字段变化并同步到服务：空列表同样同步，字段被撤下后既有子规则立即按「字段不存在」校验
+    // 监听字段变化并同步到控制器：空列表同样同步，字段被撤下后既有子规则立即按「字段不存在」校验
     effect(() => {
-      this.service.setFields(this.fields());
+      this.controller.setFields(this.fields());
     });
 
     // 监听初始查询并加载（只应用一次，避免用户修改后被重置）
@@ -152,7 +170,7 @@ export class SubqueryBuilderComponent implements OnDestroy {
         const initial = this.initialQuery();
         if (initial) {
           this.initialQueryApplied = true;
-          this.service.fromAiaoRxQuery(initial);
+          this.controller.fromAiaoRxQuery(initial);
         }
       }
     });
@@ -161,7 +179,7 @@ export class SubqueryBuilderComponent implements OnDestroy {
     effect(() => {
       const group = this.rootGroup();
       if (group) {
-        const query = this.service.toAiaoRxQuery();
+        const query = this.controller.toAiaoRxQuery();
         // 如果没有规则，返回 undefined 而不是空的 RuleGroup
         if (!query.rules || query.rules.length === 0) {
           this.queryChange.emit(undefined);
@@ -179,59 +197,51 @@ export class SubqueryBuilderComponent implements OnDestroy {
       }
     });
 
-    // 同步 maxDepth 到 service
+    // 同步 maxDepth 到控制器
     effect(() => {
-      this.service.setMaxNestingLevel(this.maxDepth());
+      this.controller.setMaxNestingLevel(this.maxDepth());
     });
   }
 
-  /** 销毁服务 */
+  /** 退订并释放控制器 */
   ngOnDestroy(): void {
-    this.service.destroy();
+    this.#unsubscribe();
+    this.controller.dispose();
   }
 
   /** 添加第一条规则 */
   handleAddFirstRule(): void {
     const firstField = this.fields()[0];
-    if (firstField) {
-      this.service.addRule(undefined, {
-        field: firstField.name,
-        operator:
-          firstField.isRelation ? 'exists'
-          : firstField.type === 'keyValue' ? 'null'
-          : '=',
-        value: firstField.type === 'boolean' ? false : ''
-      });
-    }
+    if (firstField) this.controller.addRule(undefined, defaultQueryRule(firstField));
   }
 
   /** 清空所有规则 */
   handleClear(): void {
-    this.service.clear();
+    this.controller.clear();
   }
 
   /** 添加规则到指定组 */
   onAddRule(event: { parentId: string; rule: Omit<UIRule, 'id'> }): void {
-    this.service.addRule(event.parentId, event.rule);
+    this.controller.addRule(event.parentId, event.rule);
   }
 
   /** 添加子组到指定组 */
   onAddGroup(parentId: string): void {
-    this.service.addGroup(parentId);
+    this.controller.addGroup(parentId);
   }
 
   /** 删除规则或组 */
   onRemoveItem(id: string): void {
-    this.service.remove(id);
+    this.controller.remove(id);
   }
 
   /** 更新规则 */
   onUpdateRule(event: { id: string; updates: Partial<UIRule> }): void {
-    this.service.updateRule(event.id, event.updates);
+    this.controller.updateRule(event.id, event.updates);
   }
 
   /** 更新组合器 */
   onUpdateCombinator(event: { id: string; combinator: 'and' | 'or' }): void {
-    this.service.updateGroupCombinator(event.id, event.combinator);
+    this.controller.updateGroupCombinator(event.id, event.combinator);
   }
 }

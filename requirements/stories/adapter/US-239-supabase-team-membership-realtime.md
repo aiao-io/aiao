@@ -2,10 +2,10 @@
 id: US-239
 title: Supabase 团队成员、邀请与协作实时：邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员
 status: Backlog
-priority: Low
+priority: High
 epic: epic-017-pr-only-team-data
 created: 2026-11-28
-updated: 2026-11-28
+updated: 2026-12-18
 tags: [adapter, supabase, membership, realtime, presence]
 ---
 
@@ -17,12 +17,9 @@ tags: [adapter, supabase, membership, realtime, presence]
 **我想要** 平台提供成员与邀请的参考实现（六项权限的授予与撤回、不能撤掉最后一个管理员、邀请只给已验证的目标邮箱且只能消费一次），以及按团队授权的私有频道（服务端在事务里发业务通知、撤权时广播、频道上能看到谁在线）
 **以便** 成员管理与协作实时不必每个应用各写一份，`rx_caller_grants()` 也直接从这份成员表派生
 
-## 解锁条件
+## 立项
 
-价值待证（[epic-017](../../epics/epic-017-pr-only-team-data.md#价值待证)）。出现以下任一信号即可提请解锁：
-
-- dev-rx-supabase 或其他应用要把「自助加入租户」换成邀请；
-- Admin 之外的第二个应用要做在线成员或撤权即时生效。
+2026-12-18 owner 决定把 Admin 协作包的服务端迁到平台，本故事随 [epic-017](../../epics/epic-017-pr-only-team-data.md#解锁记录) 解锁：审核权与合并权的判定要用它的成员与权限（US-322），提交交换要用它的分区成员资格（US-321）。按同日冻结的[三项决策](../../epics/epic-017-pr-only-team-data.md#已冻结的决策)实现，排在 [roadmap 批次 23](../../roadmap.md#批次-23supabase-适配器与-admin-协作包) 主线第 4 步的第一条。
 
 ## 现状
 
@@ -66,6 +63,7 @@ tags: [adapter, supabase, membership, realtime, presence]
 
 - 网络中断（没有 FIN）时，在线成员由 Realtime 空闲超时移除；Admin 本机实测约 59 秒（ADMIN-US-219），AC#6 的「超时」按这一量级定。
 - `rx:changes` 未分区主题对全部 authenticated 开放的收口不在本故事；若决定按分区收口，可以复用本故事的频道授权写法。
+- 成员表与授权函数、邀请的参考 SQL 用 [US-915](../future/US-915-supabase-sql-templates-package.md) 的授权快照模板与邀请模板生成（批次 23 里它排在本故事之前），不另写一份。
 
 ## References
 

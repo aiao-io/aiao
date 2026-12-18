@@ -28,7 +28,7 @@ owner: jimmy
 
 - [US-319 导入远端提交：保留提交身份并快进分支头](../stories/collaboration/US-319-remote-commit-import.md) (High)
 - [US-320 放弃与恢复回写业务表](../stories/collaboration/US-320-discard-restore-projection.md) (High)
-- [US-329 导入支持已知浅边界：首次载入只取最近一段历史，不必下载主干全部提交](../stories/collaboration/US-329-import-known-shallow-boundary.md) (Low)
+- [US-329 导入支持已知浅边界：首次载入只取最近一段历史，不必下载主干全部提交](../stories/collaboration/US-329-import-known-shallow-boundary.md) (High) — 批次 23 副线
 - [US-328 可写检出位内导入远端提交：挂在可写检出位上也能快进它持有的分支](../stories/collaboration/US-328-import-commits-in-writable-checkout.md) (Low) — 立项池，价值待证
 
 ## 非目标

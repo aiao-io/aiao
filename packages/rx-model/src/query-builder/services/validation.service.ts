@@ -236,14 +236,15 @@ export class ValidationService {
           errors.push({
             field: item.field as string,
             rule: 'fieldExists',
-            message: modelText('text.81ce7b0bb9', { p0: item.field }, this.i18n)
+            message: modelText('text.81ce7b0bb9', { p0: item.field }, this.i18n),
+            ruleId: item.id
           });
           continue;
         }
 
         const result = this.validateRule(item, field);
         if (!result.valid && result.errors) {
-          errors.push(...result.errors);
+          errors.push(...result.errors.map(error => ({ ...error, ruleId: item.id })));
         }
       }
     }

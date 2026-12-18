@@ -53,3 +53,13 @@ export interface DetailTableTab extends DetailTabBase {
  * 详情页标签配置
  */
 export type DetailTab = DetailFormTab | DetailTableTab;
+
+/**
+ * 关系页签的固定查询：一条按当前实体过滤关联记录的条件，可直接作为列表的 `fixedQuery`。
+ */
+export interface RelationFixedQuery {
+  /** 组合方式 */
+  combinator: 'and';
+  /** 过滤条件：一对多为外键，多对多为映射属性的 `id` */
+  rules: Array<{ field: string; operator: '='; value: unknown }>;
+}

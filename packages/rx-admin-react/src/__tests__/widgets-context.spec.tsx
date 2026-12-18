@@ -157,7 +157,7 @@ describe('顶栏部件', () => {
     vi.setSystemTime(new Date('2026-01-15T00:00:00Z'));
     mount();
     await act(async () => fireEvent.click(screen.getByTestId('admin-widget-timezone')));
-    expect(screen.getByRole('menuitemradio', { name: /Tokyo/ }).textContent).toContain('09:00');
+    expect(screen.getByRole('menuitemradio', { name: /Tokyo/ }).textContent).toContain('09:00 · GMT+9');
     act(() => void vi.advanceTimersByTime(60_000));
     expect(screen.getByRole('menuitemradio', { name: /Tokyo/ }).textContent).toContain('09:01');
   });

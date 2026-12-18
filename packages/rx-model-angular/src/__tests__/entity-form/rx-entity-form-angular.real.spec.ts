@@ -1,5 +1,11 @@
-import type { EntityFormData, FormFieldChangeEvent, FormFieldConfig, FormValidationResult } from '@aiao/rx-model';
-import { provideZonelessChangeDetection } from '@angular/core';
+import type {
+  EntityFormData,
+  FormFieldChangeEvent,
+  FormFieldConfig,
+  FormValidationResult,
+  RelatedEntityItem
+} from '@aiao/rx-model';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EntityFormComponent } from '../../entity-form/rx-entity-form-angular';
@@ -603,5 +609,83 @@ describe('EntityFormComponent format 语义控件（真实组件）', () => {
     expect(fieldset(fixture, '价格').textContent).toContain('9.9 CNY');
     expect(fieldset(fixture, '字节序列').textContent).toContain('dead');
     expect(fieldset(fixture, '评分').textContent).toContain('3.5 ★');
+  });
+});
+
+describe('EntityFormComponent 复用表单控制器（US-403 AC#2、#5、#6）', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
+  });
+
+  const RELATION_FIELDS: FormFieldConfig[] = [
+    { field: 'name', displayName: '名称', type: 'string', required: true },
+    { field: 'owner', displayName: '负责人', type: 'manyToOne', relatedEntityName: 'User' }
+  ];
+
+  function fieldOf(root: HTMLElement, displayName: string): HTMLElement {
+    const legend = [...root.querySelectorAll('legend')].find(
+      l => l.textContent?.replace(/\s+/g, ' ').trim().replace(/ \*$/, '') === displayName
+    );
+    if (!legend) throw new Error(`legend not found: ${displayName}`);
+    return legend.parentElement as HTMLElement;
+  }
+
+  function typeInto(input: HTMLInputElement, value: string): void {
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+  }
+
+  it('宿主更新 data 后丢弃本地草稿：提交输出新数据，取消回到新输入', () => {
+    const fixture = TestBed.createComponent(EntityFormComponent);
+    const submitted: EntityFormData[] = [];
+    const cancelled: unknown[] = [];
+    fixture.componentInstance.formSubmitted.subscribe(data => submitted.push(data));
+    fixture.componentInstance.formCancelled.subscribe(() => cancelled.push(null));
+    fixture.componentRef.setInput('fields', RELATION_FIELDS);
+    fixture.componentRef.setInput('data', { name: 'A', owner: null });
+    fixture.componentRef.setInput('mode', 'edit');
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const nameInput = (): HTMLInputElement => fieldOf(root, '名称').querySelector('input')!;
+
+    typeInto(nameInput(), '本地草稿');
+    fixture.componentRef.setInput('data', { name: '宿主', owner: null });
+    fixture.detectChanges();
+    expect(nameInput().value).toBe('宿主');
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    expect(submitted).toEqual([{ name: '宿主', owner: null }]);
+
+    typeInto(nameInput(), '再改');
+    fixture.detectChanges();
+    [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === '取消')!.click();
+    fixture.detectChanges();
+    expect(nameInput().value).toBe('宿主');
+    expect(cancelled).toHaveLength(1);
+  });
+
+  it('provider 读取的信号变化后，只读展示值与下拉候选都刷新，草稿保留', () => {
+    const users = signal<RelatedEntityItem[]>([]);
+    const fixture = TestBed.createComponent(EntityFormComponent);
+    fixture.componentRef.setInput('fields', RELATION_FIELDS);
+    fixture.componentRef.setInput('data', { name: 'A', owner: 'u-1' });
+    fixture.componentRef.setInput('mode', 'view');
+    fixture.componentRef.setInput('relatedEntityProvider', () => users());
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const ghost = (name: string) => fieldOf(root, name).querySelector('.input-ghost')?.textContent?.trim();
+    expect(ghost('负责人')).toBe('u-1');
+
+    users.set([{ id: 'u-1', displayName: '张三' }]);
+    fixture.detectChanges();
+    expect(ghost('负责人')).toBe('张三');
+
+    fixture.componentRef.setInput('mode', 'edit');
+    fixture.detectChanges();
+    typeInto(fieldOf(root, '名称').querySelector('input')!, '草稿');
+    users.set([...users(), { id: 'u-2', displayName: '李四' }]);
+    fixture.detectChanges();
+    const options = selectOptions(fixture, fieldOf(root, '负责人')).map(option => option.textContent?.trim());
+    expect(options).toEqual(['(空)', '张三', '李四']);
+    expect(fieldOf(root, '名称').querySelector('input')!.value).toBe('草稿');
   });
 });

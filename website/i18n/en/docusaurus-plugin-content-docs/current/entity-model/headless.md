@@ -1,6 +1,6 @@
 # Headless entity capabilities
 
-The headless entry points provide state, actions, and events without creating DOM, and without pulling in Tailwind, daisyUI, or VTable. Consumers own field controls, layout, styling, keyboard, and focus semantics. The default component entry points keep working; this story is still being implemented, and the default QueryBuilder, list, and detail have not all migrated to the new controllers yet.
+The headless entry points provide state, actions, and events without creating DOM, and without pulling in Tailwind, daisyUI, or VTable. Consumers own field controls, layout, styling, keyboard, and focus semantics. The default component entry points keep working: the default query builder now uses the same `QueryBuilderController`, while the default list and detail have not all migrated to the new controllers yet.
 
 ## Framework-agnostic form state
 
@@ -72,21 +72,77 @@ const title = form.snapshot.value.data['title'];
 
 Vue's `use*` composables of the same names return `{ controller, snapshot }`, where `snapshot` is a ref. Pass reactive options to follow input changes; subscriptions and the controller are cleaned up on component unmount.
 
+## Three-framework mapping
+
+The three bindings only sync inputs and subscribe; all state transitions live in the core controllers, and `controller` is the core instance, so actions and events are identical across frameworks. Only the framework idioms differ:
+
+| Core factory (`@aiao/rx-model/headless`) | React (`/headless`) | Angular (`/headless`) | Vue (`/headless`) |
+| ---------------------------------------- | ------------------- | --------------------- | ----------------- |
+| `createEntityFormController`             | `useEntityForm`     | `injectEntityForm`    | `useEntityForm`   |
+| `createQueryBuilderController`           | `useQueryBuilder`   | `injectQueryBuilder`  | `useQueryBuilder` |
+| `createEntityListController`             | `useEntityList`     | `injectEntityList`    | `useEntityList`   |
+| `createEntityDetailController`           | `useEntityDetail`   | `injectEntityDetail`  | `useEntityDetail` |
+| `createEntityDialogController`           | `useEntityDialog`   | `injectEntityDialog`  | `useEntityDialog` |
+| `createQueryTableController`             | `useQueryTable`     | `injectQueryTable`    | `useQueryTable`   |
+
+| Aspect      | React                                        | Angular                                                    | Vue                                |
+| ----------- | -------------------------------------------- | ---------------------------------------------------------- | ---------------------------------- |
+| Result type | `Use*Result`                                 | `Inject*Return`                                            | `Use*Result`                       |
+| Snapshot    | `snapshot` (a value, updated on re-render)   | `snapshot()` (read-only signal)                            | `snapshot.value` (shallowRef)      |
+| Inputs      | Plain object passed on every render          | Plain object, signal, or getter (`AngularHeadlessOptions`) | Plain object or `reactive` / props |
+| Release     | No `dispose()`; reclaimed with the component | `dispose()` when `DestroyRef` fires                        | `dispose()` before unmount         |
+| Aliases     | `use*Headless`                               | `inject*Headless`                                          | `use*Headless`                     |
+
+The core factories also have `create*Headless` aliases.
+
 ## Query, list, and detail actions
 
-`createQueryBuilderController` reuses the existing `QueryBuilderService`'s grouping, rules, validation, and query conversion. `setFields` updates field metadata; rule operations go through `addRule`, `addGroup`, `updateRule`, `updateGroupCombinator`, `moveItem`, `remove`, and `clear`.
+`createQueryBuilderController` reuses the existing `QueryBuilderService`'s grouping, rules, validation, and query conversion; the default query builders on all three frameworks use it too. `setFields` updates field metadata and `setMaxNestingLevel` changes the nesting limit for groups added afterwards; rule operations go through `addRule`, `addGroup`, `updateRule`, `updateGroupCombinator`, `moveItem`, `remove`, and `clear`.
 
 The list and QueryTable `load` receives `{ query, sorts, page, pageSize, signal }` and returns `{ records, total? }`. `setQuery`, `setSorts`, and `setPage` invalidate the old query and clear the old page, doing nothing when the values equal the current ones; call `refresh()` to run the current request. Refreshing the same page keeps the existing records; failures surface through `snapshot.error`. Stale results are never written back; data sources should pass `signal` into their own cancellable requests.
 
 The three framework bindings treat `query`, `sorts`, `page`, `pageSize`, `records`, and `capabilities` as inputs the host can update; through `syncInput()` they forward only the items that actually changed since the last input, applying them in the order query, sorts, paging, records, capabilities: new page records passed in the same batch are not wiped by a subsequent page turn, and re-passing equal inputs does not abort in-flight queries. The controller keeps copies of the query, sorts, and capabilities, so hosts that mutate these objects in place are still recognized when syncing. `load` and the write callbacks are read only at creation.
 
-`create`, `update`, and `remove` use the consumer-provided write callbacks and the `capabilities` passed in. Updates to the same entity run in call order; with a data source, a successful write re-queries. Without a data source, `create` on the first page with no query and no sorts matches the default list's newest-first order: the new record goes first and the page size is kept, with the oldest record pushed off this page removed along with its selection; with a query, sorts, or when not on the first page, the current page is cleared and the host refills the data. Starting a write aborts in-flight queries, and the public `loading` returns to false right after; a failed write only reports through a rejected Promise — it does not write into `snapshot.error` and does not auto re-query; consumers call `setError()` or `refresh()` when needed. Batch `remove` can partially succeed: succeeded items are removed from the current records and selection first, failure reasons are thrown as `AggregateError.errors`, and consumers should inform the user from the actual result and decide whether to refresh. The current headless controllers are not yet wired to the default list's undo/redo and manual ordering actions.
+`create`, `update`, and `remove` use the consumer-provided write callbacks and the `capabilities` passed in. Updates to the same entity run in call order; with a data source, a successful write re-queries. Without a data source, `create` on the first page with no query and no sorts matches the default list's newest-first order: the new record goes first and the page size is kept, with the oldest record pushed off this page removed along with its selection; with a query, sorts, or when not on the first page, the current page is cleared and the host refills the data. Starting a write aborts in-flight queries, and the public `loading` returns to false right after; a failed write only reports through a rejected Promise — it does not write into `snapshot.error` and does not auto re-query; consumers call `setError()` or `refresh()` when needed. Batch `remove` can partially succeed: succeeded items are removed from the current records and selection first, failure reasons are thrown as `AggregateError.errors`, and consumers should inform the user from the actual result and decide whether to refresh. Lists and QueryTable can plug into the same undo/redo history and manual ordering as the default list through the `history` and `reorder` options, with the same availability rules.
 
 Detail `save(onSave)` only hands a valid draft to the persistence callback; instance creation and relation assembly are the consumer's job. Repeated saves are refused; when inputs switch, editing continues, or the session is cancelled or closed during a save, a late success does not overwrite the new draft or re-close the new session, and a late failure only rejects the original Promise without writing into the new session's `snapshot.error`. A save failure in the current session surfaces through the rejected Promise and `snapshot.error`. `cancel()` resets the draft, `close()` closes the state; your own dialogs should wire both actions plus result handling. The dialog's `setData` compares by content and does not emit `dataChanged` when the data is structurally equal to the most recent one: hosts that rebuild equal-content `data` on every render (e.g. inline objects in React) do not cause re-render loops. Functions in the data compare by reference and must keep stable references.
 
+### Relation tabs in the detail
+
+`buildDetailTabs(metadata, i18n)` produces the same tabs as the default detail: the basic form first, then one `type: 'table'` tab per one-to-many or many-to-many relation, carrying `relationName`, `relatedEntityName`, `relationKind`, and the foreign key or mapped property. Show a relation view with a list controller, taking the fixed condition and the create prefill from the same functions the default detail's relation table uses:
+
+```ts
+import {
+  buildRelationFixedFormData,
+  buildRelationFixedQuery,
+  createEntityListController
+} from '@aiao/rx-model/headless';
+
+const fixedQuery = buildRelationFixedQuery(tab, entity.id); // one-to-many by foreign key, many-to-many by "mappedProperty.id"
+const fixedData = buildRelationFixedFormData(tab, entity.id); // one-to-many prefills the foreign key; undefined for many-to-many
+const related = createEntityListController({
+  load: async ({ query }) => {
+    const user = (query as RuleGroup | undefined)?.rules ?? [];
+    const where = { combinator: 'and', rules: [...(fixedQuery?.rules ?? []), ...user] };
+    return { records: await firstValueFrom(repository.find({ where })) };
+  },
+  onCreate: async data => {
+    const comment = Object.assign(new Comment(), data, fixedData);
+    await comment.save();
+    return comment;
+  }
+});
+```
+
+Both functions return `undefined` while the entity has no primary key; do not show the relation view then.
+
 ## Integrating into a real app
 
-Each of the three demo apps has a sample page `/headless` driven only through the headless entry points (`pages/headless/` under `apps/dev-rx-{angular,react,vue}/`): the DOM, controls, and styles of the form, filter, list, detail, and dialogs all belong to the page; no default components render. `apps/dev-rx-*-e2e/src/headless-entity.spec.ts` is the same test suite on all three sides, run against the production builds. Points to watch when integrating:
+Each of the three demo apps has a sample page `/headless` driven only through the headless entry points (`pages/headless/` under `apps/dev-rx-{angular,react,vue}/`): the DOM, controls, and styles of the form, filter, list, detail, and dialogs all belong to the page; no default components render. `apps/dev-rx-*-e2e/src/headless-entity.spec.ts` is the same test suite on all three sides, run against the production builds.
+
+The demo apps themselves carry a Tailwind / daisyUI pipeline. Minimal examples that use no such pipeline live in the repository under `scripts/examples/headless-ui/`: one entry each for React, Vue, and Angular, sharing one plain CSS file and an in-memory data source, importing only public entry points (`@aiao/rx`, `@aiao/rx-model/headless`, and each framework's `/headless`), and covering create, filter, list, and detail editing. The Vue example uses render functions and needs no SFC compiler; the Angular example runs under JIT and declares component inputs and outputs with decorators. The release consumer gate installs all three into a consumer outside the workspace, builds them, and runs the full scenario in Chromium (see "Dependency and interaction responsibilities" below).
+
+Points to watch when integrating:
 
 ### Query builder fields, operators, and input types
 
@@ -102,7 +158,35 @@ const operators = getDefaultOperatorRegistry().getForField(fields[0]);
 const kind = getInputType(field.type, rule.operator, field.enum); // 'string' | 'number' | 'enum' | 'none' …
 ```
 
-A rule's `value` is recorded exactly as the control passes it; for numeric fields convert the input text to a number before writing. Capability constraints also come from here via `deriveEntityCapabilities(metadata, { readOnly, grants })` (`grants` is `rx.grants.snapshot`; pass it again when the snapshot changes), passed to the list's `capabilities`; for entities declared with rules, whether a given row can be edited or deleted comes from `deriveRowCapabilities()`, see [Per-row UI derivation](../model-definition/permissions.md#per-row-ui-derivation).
+A rule's `value` is recorded exactly as the control passes it; for numeric fields convert the input text to a number before writing.
+
+### Query builder linkage, drop targets, and error location
+
+Which operator a new rule starts from, how changing the field or operator resets the value and the subquery, and how a drop position maps to a group and index are the same functions from `/headless` that the default query builders on all three frameworks call. Use them in custom UIs to get the same results as the default builder:
+
+```ts
+import {
+  defaultQueryRule,
+  defaultQuerySubcondition,
+  queryRuleFieldChange,
+  queryRuleOperatorChange,
+  resolveQueryDrop
+} from '@aiao/rx-model/headless';
+
+controller.addRule(groupId, defaultQueryRule(fields[0])); // relation fields start at exists, key-value at null, others at =
+controller.updateRule(rule.id, queryRuleFieldChange(fields, name)); // reset operator and value, clear the subquery
+controller.updateRule(rule.id, queryRuleOperatorChange(operator)); // exists / null operators clear the value; non-exists clear the subquery
+const where = defaultQuerySubcondition(field.relationFields ?? []); // starting point for "add subcondition" on a relation rule
+
+// drop: position is 'before' | 'after' | 'into'; undefined when the target is missing, a rule, or the item itself
+const to = resolveQueryDrop(controller.snapshot.state.rootGroup, draggedId, targetId, position);
+if (to) controller.moveItem(draggedId, to.groupId, to.index);
+```
+
+In the field and operator change results, `where: undefined` is an explicit key: `updateRule` merges by spreading, so leaving the key out of an update you build yourself keeps the old subquery.
+
+Every error in `snapshot.validation.errors` carries `ruleId`. When several rules use the same field, use it to show the error on the rule that failed; errors inside a subquery are attributed to the outer relation rule, with the outer field as a prefix (such as `author.name`).
+Capability constraints also come from here via `deriveEntityCapabilities(metadata, { readOnly, grants })` (`grants` is `rx.grants.snapshot`; pass it again when the snapshot changes), passed to the list's `capabilities`; for entities declared with rules, whether a given row can be edited or deleted comes from `deriveRowCapabilities()`, see [Per-row UI derivation](../model-definition/permissions.md#per-row-ui-derivation).
 
 ### The create form's baseline
 
@@ -149,10 +233,13 @@ useEffect(() => {
 
 ## Dependency and interaction responsibilities
 
-The `/headless` entries of the four public packages are independent build entry points; VTable is an optional peer. Rendering the default `EntityTable` / `QueryTable` or using VTable column utilities still requires installing the table peer. `pnpm verify:headless-consumer` checks the built artifact entries and rejects runtime imports of VTable; when any of the four model packages or that script changes, the CI extras job runs it as well. It reuses the workspace's third-party dependencies and cannot replace the still-pending out-of-repo tarball install and full three-framework UI samples.
+The `/headless` entries of the four public packages are independent build entry points; VTable is an optional peer. Rendering the default `EntityTable` / `QueryTable` or using VTable column utilities still requires installing the table peer. `pnpm verify:headless-consumer` checks the built artifact entries and rejects runtime imports of VTable; when any of the four model packages or that script changes, the CI extras job runs it as well. It reuses the workspace's third-party dependencies. Installing outside the repository is verified by the `model-headless` combination of the release consumer gate (`pnpm nx run @aiao/source:release-consumers -- --combo=model-headless`): real tarballs are installed outside the workspace with npm and with pnpm, without VTable; the four headless entries type-check, bundle, and run in Node, and the three examples under `scripts/examples/headless-ui/` type-check on the consumer side, bundle for the browser, and complete create, filter, and detail editing in Chromium, while the gate checks that the page has only the example's own stylesheet and zero axe violations.
 
-Consumers must wire native labels or `aria-label`, `aria-describedby` from inputs to errors, read-only/disabled states, submit/cancel keyboard behavior, and — for custom dialogs — initial focus, focus containment, and focus restore on close. See [Styling](styling.md) for the default components' style wiring.
+The library only exposes readable state: the field snapshot's `error`, `readonly`, `hidden`, and `config.required`, the error list returned by `submit()`, and the dialog's open state and result; it renders no elements and sets no ARIA attributes. Consumers wire the rest from that: native labels (`<label for>`) or `aria-label` on controls; `aria-invalid` on a control in error, with `aria-describedby` pointing at the error text; `aria-required` for required fields and disabled controls for read-only fields; moving focus to the first control in error when a submit fails; submit / cancel keyboard behavior; and, for custom dialogs, initial focus, focus containment, and focus restore on close (`<dialog>.showModal()` covers the first two). The `/headless` sample pages follow this wiring, and `headless-entity.a11y.spec.ts` checks it with axe and focus assertions. See [Styling](styling.md) for the default components' style wiring.
 
 ## Incremental migration
 
-Start with one form using custom controls, connecting event handling to the shared controller; after confirming labels, error associations, keyboard, and focus behavior, extend to query, list, and detail. Default components and headless consumers can coexist on the same page. Default display reuse, list history/manual ordering, and the standalone consumer closed loop are still accepted under US-403; do not claim them all complete based on the current API.
+1. Switch one form to custom controls first and connect its event handling to the shared controller (use the same-framework example under `scripts/examples/headless-ui/` as a reference).
+2. Confirm labels, error associations, keyboard, and focus behavior (see the wiring checklist above), then extend to query, list, and detail.
+3. Default components and headless consumers can coexist on one page: the default query builder and a custom UI use the same controller and produce the same query output, and the default form reuses the form controller as well. The default list and detail have not all migrated to the controllers yet and still keep part of their state inside the components; when replacing them, follow the controller contracts on this page.
+4. Once you no longer need the default components, you can drop the Tailwind / daisyUI pipeline; when you only use the `/headless` entries you do not need to install VTable either.

@@ -1318,7 +1318,9 @@ jobs:
   #   ai-example          真实 pack 核心包查入口 TSDoc，再编译、执行离线 AI 样例（dependsOn 三个包的 build）。
   #   release-consumers   发布 tarball 的隔离消费验证（US-602 AC#8）：按 release.projects 解析发布根、
   #                       真实 pnpm pack，在 /tmp 分别经 npm 与 pnpm 安装代表组合，断言依赖写法、
-  #                       入口 / .d.ts、三框架绑定可导入并最小构建、核心单实例与版本冲突明确失败。
+  #                       入口 / .d.ts、三框架绑定可导入并最小构建、核心单实例与版本冲突明确失败；
+  #                       model-headless 组合还在 chromium 里跑三框架的 headless 最小示例（US-403 AC#18），
+  #                       所以这个 job 也要装 chromium。
   #   headless-consumer   四个模型包 /headless 构建产物的工作区外消费验证（US-403）：exports 目标与 .d.ts 存在、
   #                       四个入口可导入，loader 拒绝任何 VTable 导入（dependsOn 四个包的 build，下面的 TypeDoc 预构建已覆盖）。
   #
@@ -1342,6 +1344,8 @@ jobs:
           # 三个 Angular 生产构建，加上下面 TypeDoc 那 26 个包的产物。
           free-disk: 'true'
       - uses: ./.github/actions/nx-cache-restore
+      # release-consumers 的 model-headless 组合在 chromium 里跑三框架 headless 示例
+      - uses: ./.github/actions/playwright-chromium
 
       # api-docs 的 TypeDoc 用**每个包自己的** tsconfig 编译 src/index.ts，跨包 import
       # 走 node_modules → workspace link → package.json exports → dist。没有产物就是

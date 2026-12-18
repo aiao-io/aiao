@@ -2,10 +2,10 @@
 id: US-242
 title: 按库读取本机存储占用：「此设备上的数据」能列出每个库各占多少
 status: Backlog
-priority: Low
+priority: High
 epic: epic-015-identity-scoped-sync
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-18
 tags: [adapter, storage, device-data, admin]
 ---
 

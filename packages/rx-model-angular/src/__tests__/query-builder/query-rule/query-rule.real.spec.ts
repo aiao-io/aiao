@@ -197,7 +197,7 @@ describe('QueryRuleComponent（真实组件）', () => {
     it('普通字段切到 =，值置空', () => {
       host.component.onFieldChange('views');
 
-      expect(host.updates).toEqual([
+      expect(host.updates).toStrictEqual([
         { id: 'r1', updates: { field: 'views', operator: '=', value: '', where: undefined } }
       ]);
     });
@@ -205,7 +205,7 @@ describe('QueryRuleComponent（真实组件）', () => {
     it('boolean 字段默认值为 false', () => {
       host.component.onFieldChange('published');
 
-      expect(host.updates[0]).toEqual({
+      expect(host.updates[0]).toStrictEqual({
         id: 'r1',
         updates: { field: 'published', operator: '=', value: false, where: undefined }
       });
@@ -240,24 +240,26 @@ describe('QueryRuleComponent（真实组件）', () => {
       const withWhere = render({ rule: rule({ operator: '=', where }) });
       withWhere.component.onOperatorChange('exists');
 
-      expect(withWhere.updates).toEqual([{ id: 'r1', updates: { operator: 'exists', value: null } }]);
+      expect(withWhere.updates).toStrictEqual([{ id: 'r1', updates: { operator: 'exists', value: null } }]);
 
       // 已存在的 where 未在 updates 中重置（仍归该规则所有）；
       // 面板展开态由 showSubquery 收起，等父组件按 update 回写 where 后生效
       const back = render({ rule: rule({ operator: 'exists', where }) });
       back.component.onOperatorChange('=');
 
-      expect(back.updates).toEqual([{ id: 'r1', updates: { operator: '=', where: undefined } }]);
+      expect(back.updates).toStrictEqual([{ id: 'r1', updates: { operator: '=', where: undefined } }]);
       expect(back.component['showSubquery']()).toBe(false);
     });
 
     it('切到 null / notNull 清空 value 与 where', () => {
       host.component.onOperatorChange('null');
-      expect(host.updates).toEqual([{ id: 'r1', updates: { operator: 'null', value: null, where: undefined } }]);
+      expect(host.updates).toStrictEqual([{ id: 'r1', updates: { operator: 'null', value: null, where: undefined } }]);
 
       const again = render();
       again.component.onOperatorChange('notNull');
-      expect(again.updates).toEqual([{ id: 'r1', updates: { operator: 'notNull', value: null, where: undefined } }]);
+      expect(again.updates).toStrictEqual([
+        { id: 'r1', updates: { operator: 'notNull', value: null, where: undefined } }
+      ]);
     });
   });
 

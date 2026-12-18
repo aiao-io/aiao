@@ -2,17 +2,17 @@
 id: US-226
 title: Supabase 待拉数按记录计：一个事务一条
 status: Backlog
-priority: Medium
+priority: High
 epic: epic-004-future-features
 created: 2026-11-24
-updated: 2026-11-24
+updated: 2026-12-18
 tags: [adapter, supabase, sync, pull, realtime, sql]
 ---
 
 <!--
 INVEST 检查清单:
 - [x] Independent (独立): 本地待推数已按记录计（见「现状」），本故事只补远端与拉取这一半
-- [x] Negotiable (可协商): 远端计数走新 RPC 还是 PostgREST 聚合、旧服务端怎么处理，留待实现前定
+- [x] Negotiable (可协商): 远端计数走新 RPC 还是 PostgREST 聚合留待实现时定；旧服务端按能力位协商（见技术笔记）
 - [x] Valuable (有价值): 一次批量操作在对端显示 1 条待拉记录，与操作历史、待推数同一口径
 - [x] Estimable (可估算): 参考 SQL 两处 + 计数 RPC + 生产升级脚本 + 适配器推送载荷 / 通知解析 / 计数 + 同步插件累计与结算
 - [ ] Small (小): 跨 SQL、适配器与同步插件三层，一个 PR 偏大
@@ -26,6 +26,10 @@ INVEST 检查清单:
 **作为** 在多个客户端之间做日志同步（`SyncType.Full` / `SyncType.Filter`）的用户
 **我想要** 对端的待拉数（Pull 徽标）按记录计：一个事务一条，不在事务里的变更各一条
 **以便** 一次批量添加 10 条在对端显示 1 条待拉记录，与本端的待推数、操作历史同一口径
+
+## 立项
+
+2026-12-18 owner 排进 [roadmap 批次 23](../../roadmap.md#批次-23supabase-适配器与-admin-协作包) 副线，同日定下新客户端连旧服务端时的处理：按能力位协商，旧服务端照旧按行计（见技术笔记「旧服务端」）。
 
 ## 现状
 
@@ -62,6 +66,8 @@ INVEST 检查清单:
 - 推送载荷带上本地变更的 `transactionId`，`rx_insert_changes` 校验它是 uuid 并落库。
 - `rx_change_broadcast` 的载荷带 `transactionId`；适配器解析后交给远端事件。
 - 远端按记录计数的入口，与 `getChangeCount` 同口径（水位线、分支、`bucket IS NULL`、仓库过滤），供重算使用。
+- `rx_server_protocol()` 加一个能力位声明按记录计数；适配器连接时协商，服务端声明了才按记录计，没声明照旧按行计。
+- Admin 的库按 Admin 的安装步骤升级平台 SQL（Admin 覆盖的三个函数不被换回平台默认）。
 - 同步插件：实时累加按 `transactionId` 去重（同一结算窗口内同一事务只计一次，事务可能跨多条广播），拉取结算按记录数扣减。
 - 生产升级脚本（`docker/sql/production/`）与迁移文档；`RepositorySyncStatus.pullableCount`、`pullableCount$` 的文档改为记录数。
 - dev-rx-supabase：对端批量添加 10 条并推送后，本端 Pull 徽标显示 1。
@@ -74,25 +80,28 @@ INVEST 检查清单:
 
 ## 验收标准
 
-| #   | 前置条件                             | 操作                                         | 预期结果                                                        | 状态 |
-| --- | ------------------------------------ | -------------------------------------------- | --------------------------------------------------------------- | ---- |
-| 1   | 客户端 A 以登录身份连着远端          | `saveMany` 写 10 条并推送                    | 远端 `rx_change` 新增 10 行，`transactionId` 相同且等于本地事务 | ⬜   |
-| 2   | 客户端 B 以登录身份订阅着实时通知    | A 完成 AC#1 的推送                           | B 的 `pullableCount$` 加 1                                      | ⬜   |
-| 3   | 同 AC#2，事务超过一条广播（200 条）  | A 一个事务写 500 条并推送                    | B 的 `pullableCount$` 只加 1                                    | ⬜   |
-| 4   | B 未订阅期间 A 推送了 AC#1 的批次    | B 重新订阅、按水位线重算                     | B 的 `pullableCount$` 为 1                                      | ⬜   |
-| 5   | A 推送了 3 条不在事务里的单条变更    | B 收到通知                                   | B 的 `pullableCount$` 加 3                                      | ⬜   |
-| 6   | 服务端直接写业务表（触发器记日志）   | B 收到通知                                   | 每条日志各算一条                                                | ⬜   |
-| 7   | B 待拉 2 条记录                      | B 拉取完整                                   | `pullableCount$` 归零                                           | ⬜   |
-| 8   | 推送载荷里 `transactionId` 不是 uuid | 调 `rx_mutations`                            | 整批拒绝（22P02），日志一行不写                                 | ⬜   |
-| 9   | dev-rx-supabase 两个浏览器以登录身份 | 一边批量添加 10 条并推送，另一边看 Pull 徽标 | 显示 1                                                          | ⬜   |
+| #   | 前置条件                                          | 操作                                              | 预期结果                                                                                                | 状态 |
+| --- | ------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---- |
+| 1   | 客户端 A 以登录身份连着远端                       | `saveMany` 写 10 条并推送                         | 远端 `rx_change` 新增 10 行，`transactionId` 相同且等于本地事务                                         | ⬜   |
+| 2   | 客户端 B 以登录身份订阅着实时通知                 | A 完成 AC#1 的推送                                | B 的 `pullableCount$` 加 1                                                                              | ⬜   |
+| 3   | 同 AC#2，事务超过一条广播（200 条）               | A 一个事务写 500 条并推送                         | B 的 `pullableCount$` 只加 1                                                                            | ⬜   |
+| 4   | B 未订阅期间 A 推送了 AC#1 的批次                 | B 重新订阅、按水位线重算                          | B 的 `pullableCount$` 为 1                                                                              | ⬜   |
+| 5   | A 推送了 3 条不在事务里的单条变更                 | B 收到通知                                        | B 的 `pullableCount$` 加 3                                                                              | ⬜   |
+| 6   | 服务端直接写业务表（触发器记日志）                | B 收到通知                                        | 每条日志各算一条                                                                                        | ⬜   |
+| 7   | B 待拉 2 条记录                                   | B 拉取完整                                        | `pullableCount$` 归零                                                                                   | ⬜   |
+| 8   | 推送载荷里 `transactionId` 不是 uuid              | 调 `rx_mutations`                                 | 整批拒绝（22P02），日志一行不写                                                                         | ⬜   |
+| 9   | dev-rx-supabase 两个浏览器以登录身份              | 一边批量添加 10 条并推送，另一边看 Pull 徽标      | 显示 1                                                                                                  | ⬜   |
+| 10  | 旧服务端：`rx_server_protocol()` 没声明按记录计数 | A 完成 AC#1 的推送，B 订阅着；之后 B 重新订阅重算 | B 的 `pullableCount$` 两次都按行计为 10，与今天一致；连接与同步不报错                                   | ⬜   |
+| 11  | Admin 的库按安装步骤升级平台 SQL                  | 升级之后查三个覆盖函数                            | `rx_caller_buckets()`、`rx_caller_grants()`、`rx_caller_can_edit()` 仍是 Admin 的版本，安装集基线已同步 | ⬜   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：待实现。AC#1、#8 由 SQL 回归套件（`rx-adapter-supabase:sql-security-regressions`）断言；AC#2～#7 由适配器真栈测试覆盖；AC#9 由 dev-rx-supabase-e2e 覆盖。
+验收证据：待实现。AC#1、#8 由 SQL 回归套件（`rx-adapter-supabase:sql-security-regressions`）断言；AC#2～#7、#10 由适配器真栈测试覆盖；AC#9 由 dev-rx-supabase-e2e 覆盖；AC#11 由 Admin 的安装集核对覆盖。
 
 ## 技术笔记
 
-- **待澄清：旧服务端。** 新客户端连没跑升级脚本的服务端时，计数入口不存在。是按 `rx_server_version` 门控、在旧服务端上仍按行计，还是连接时报错要求升级，实现前定。
+- **旧服务端。** 新客户端连没跑升级脚本的服务端时，计数入口不存在。`rx_server_protocol()` 加一个能力位，沿用 `bucketExchange` / `pushBackendCheck` 的协商先例：服务端声明了才按记录计；没声明时实时累加与重算都照旧按行计，已部署的库行为不变（AC#10）。不走连接即报错：待拉数只是计数口径，不值得让只升客户端的部署连不上。
+- **Admin 的库。** 本故事改 02 与 04，Admin 的库重跑平台 SQL 会把它覆盖的三个函数换回平台默认（见 [caller_buckets 覆盖迁移](../../../rx-admin-template/supabase/migrations/202612130281_caller_buckets.sql)文件头）；升级走 Admin 的安装步骤，在同一事务里重建三个函数并同步 Admin 的[安装集基线](../../../rx-admin-template/supabase/install-baseline.json)（AC#11）。
 - **事务跨广播。** 广播按 bucket 每 200 条聚合一条（`rx_change_broadcast` 的 `/ 200 AS batch`），一个大事务会分成多条广播，去重不能只在单条广播内做。
 - **计数入口。** 候选是新 RPC（`SECURITY INVOKER`，与 `getChangeCount` 同口径的过滤 + `COUNT(DISTINCT COALESCE("transactionId"::text, id::text))`）；PostgREST 聚合需要部署方开 `db-aggregates-enabled`，不能作为默认路径。
 - **观察（未复验根因）：** dev-rx-supabase 里推送 10 条之后重新加载，本端的待拉数多出 10，疑似重算把本端自己推送的日志也数了进去。实现时一并核对 `getChangeCount` 的过滤。
@@ -106,6 +115,7 @@ INVEST 检查清单:
 - `packages/rx-plugin-sync/` — 实时累加去重、拉取结算
 - `packages/rx-plugin-history/` — `pullableCount$` 的结算口径
 - `apps/dev-rx-supabase/`、`apps/dev-rx-supabase-e2e/` — demo 与端到端验收
+- `rx-admin-template/supabase/` — Admin 的安装步骤与安装集基线
 
 ## References
 
