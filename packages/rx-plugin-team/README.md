@@ -6,6 +6,7 @@
 - **授权快照**：`rx_caller_grants()` / `rx_caller_scopes()` 从成员表派生（作用域键 `team:<团队>`，另有调用者自己的 `user:<uid>`），只交出邮箱已验证的有效成员的作用域；Supabase 适配器连接与 `rx.grants.refresh()` 读的就是它。
 - **邀请**：创建、重发（换令牌、旧链接失效）、撤销、预览、接受、拒绝；表里只存令牌摘要，只有服务端确认的已验证邮箱与邀请目标一致的登录用户能接受，一次性消费。
 - **团队私有频道** `rx:team:<团队>`：只有团队的可读成员能加入（频道策略按授权快照判定）；服务端在事务里发 `changed`（修订号、类别与标识）与 `revoked`（被撤权的成员），成员变动由触发器自动发；频道上的 Presence 显示谁在线、正在看哪条记录。
+- **提交图的远端交换**（US-321）：提交、提交变更与引用存在服务端、按分区（团队 × 应用）隔离；上传经命令入口按预期头比较交换，校验父链、作者与内容指纹，同一操作 ID 幂等；下载经只读函数按页、父先于子，与工作树的 `exportCommits()` / `importCommits()` 直接对接，跨设备保留提交身份（ID、父链、作者、指纹）。
 
 成员表、授权快照与邀请这三部分由 [`@aiao/supabase-sql`](../supabase-sql/README.md) 的模板生成，不另写一份。
 
@@ -13,21 +14,24 @@
 
 ```bash
 pnpm add @aiao/rx-plugin-team @supabase/supabase-js
+# 提交图的远端交换另要工作树插件与历史插件（建分支、切分支走 rx.versionManager，由 @aiao/rx-plugin-history 提供）
+pnpm add @aiao/rx-plugin-working-tree @aiao/rx-plugin-history
 ```
 
 ## 部署参考 SQL
 
 参考 SQL 随包发布在 `sql/`，按顺序以迁移所有者执行（每个文件自带事务、可重复执行）：
 
-| 文件                 | 内容                                                                                                                       |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `01-teams.sql`       | `rx_team` schema 与团队表（团队标识只用字母、数字、下划线与连字符）                                                        |
-| `02-grants.sql`      | 成员表、`rx_caller_grants()` 与 `rx_caller_scopes()`（模板生成）                                                           |
-| `03-invitations.sql` | 邀请表、`rx_team_invitation_preview()` 与邀请命令（模板生成）                                                              |
-| `04-members.sql`     | `rx_team.ensure_team()`（部署方建团队与第一名管理员）、`rx_team_members()`、`rx_team_set_permissions()`、`rx_team_leave()` |
-| `05-realtime.sql`    | 团队频道的广播与频道策略、成员变动触发器、服务端广播入口 `rx_team_broadcast()`（只授给 `service_role`）                    |
+| 文件                 | 内容                                                                                                                        |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `01-teams.sql`       | `rx_team` schema 与团队表（团队标识只用字母、数字、下划线与连字符）                                                         |
+| `02-grants.sql`      | 成员表、`rx_caller_grants()` 与 `rx_caller_scopes()`（模板生成）                                                            |
+| `03-invitations.sql` | 邀请表、`rx_team_invitation_preview()` 与邀请命令（模板生成）                                                               |
+| `04-members.sql`     | `rx_team.ensure_team()`（部署方建团队与第一名管理员）、`rx_team_members()`、`rx_team_set_permissions()`、`rx_team_leave()`  |
+| `05-realtime.sql`    | 团队频道的广播与频道策略、成员变动触发器、服务端广播入口 `rx_team_broadcast()`（只授给 `service_role`）                     |
+| `06-commits.sql`     | 提交、提交变更、引用与幂等回执四张表；命令入口的角色 `rx_team_commands`；只读投影 `rx_team_refs` 与 `rx_team_commit_page()` |
 
-频道策略建在 `realtime.messages` 上：Realtime 首次连库建出它之后再执行（或重跑）`05-realtime.sql`。`02-grants.sql` 覆盖平台默认的 `rx_caller_grants()`，与平台日志同步 SQL 一起装时放在平台脚本之后。`@aiao/rx-plugin-team/server` 的 `teamMigrationFiles` 按顺序列出这五个文件。
+频道策略建在 `realtime.messages` 上：Realtime 首次连库建出它之后再执行（或重跑）`05-realtime.sql`。`02-grants.sql` 覆盖平台默认的 `rx_caller_grants()`，与平台日志同步 SQL 一起装时放在平台脚本之后。`@aiao/rx-plugin-team/server` 的 `teamMigrationFiles` 按顺序列出这六个文件。
 
 团队由部署方建立（自助建团队不在范围内）：
 
@@ -84,7 +88,87 @@ await client.query(text, values); // 提交才发，回滚不发
 await client.query('COMMIT');
 ```
 
-`./server` 零依赖，Node 与 Edge Function（Deno）都能导入；前端产物不引入它。
+`./server` 不导入 `node:` 模块与数据库驱动，Node 与 Edge Function（Deno）都能导入；它依赖 `@aiao/supabase-jwt`（验签）、`@aiao/error-reporting`（错误上报）与 `@aiao/rx-plugin-working-tree/exchange`（交换记录的解析与指纹）。前端产物不引入它。
+
+## 提交图的远端交换
+
+working-tree 只交付了本地一半（`exportCommits()` / `importCommits()`）；服务端一半在这里：命令入口收上传、只读函数给下载，与 Admin 协作包的提交通道同一套规则（epic-017 决策 1：TypeScript 领域引擎，Edge Function 与 Node 两个入口共用）。
+
+### 规则
+
+- **分区**：提交、提交变更、引用与回执都带团队与应用两个键（`{ teamId, appId }`），不同分区互不可见；读写权限按 `team:<团队>` 作用域判定（授权快照同一份）。上传要团队里带 `edit` 的有效成员（邮箱已验证），下载要可读成员。
+- **根**：每个分区至多一个根（没有父的提交）。第一台设备上传的根就是这个分区的根（`exportCommits()` 不给 `afterCommitId` 时交出整条历史，含启用时写下的基线）；其余设备在**空库**上启用之后先拉取（`importCommits()` 把本机的基线换成服务端那一份），再提交、上传。
+- **上传**：一批至多 100 个提交、请求体至多 4 MiB，父先于子，最后一个是新头。引用不存在时 `expectedHead` 为 `null`，链首要接在服务端已有的提交上（或是分区的第一个根）；引用存在时链首的父必须是 `expectedHead`，且它就是当前头，否则 `diverged` 并带回当前头。新提交的作者必须是调用者；内容指纹按平台规则（`@aiao/rx-plugin-working-tree/exchange`）复算；同一个提交 ID 已经存了另一份内容是 `conflict`。合并提交只由服务端写（US-322），上传里不收。
+- **幂等**：同一操作 ID 在 30 天内重发返回原回执、不重复写；同一个 ID 配了别的请求或别的调用者是 `idempotency`。过期之后同一 ID 按新请求处理，提交仍按提交 ID 去重。
+- **下载**：`rx_team_commit_page(团队, 应用, 引用, 已知提交, 每页个数)` 交出已知提交之后到头为止的一页（至多 100 个），父先于子，可以原样交给 `importCommits()`；返回一个 jsonb，不受 PostgREST `max-rows` 截断。已知提交要在这条引用的第一父链上（本机只从这条引用导入时恒成立），否则报 `ancestry`。合并提交与它带进来的侧枝在同一页、侧枝在前。不是可读成员时返回 `null`（客户端报 `forbidden`）。
+- **成本**：上传只读这一批与链首的父，与历史长度无关；下载每页从头沿第一父链走到已知提交，成本与「已知提交之后的提交数」成正比，首次载入一条很长的历史时总成本随长度平方增长（见 US-321「已知边界」）。
+
+### 客户端
+
+```ts
+import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
+import { aiaoRxPluginTeam, type AiaoRxPluginTeam } from '@aiao/rx-plugin-team';
+import { aiaoRxPluginWorkingTree } from '@aiao/rx-plugin-working-tree';
+
+rx.use(aiaoRxPluginHistory);
+rx.use(aiaoRxPluginWorkingTree);
+rx.use(aiaoRxPluginTeam, { supabase, commands: { url: `${supabaseUrl}/functions/v1/rx-team-commits` } });
+const [team] = rx.getPlugins('team') as AiaoRxPluginTeam[];
+const sync = team.commitSync({ teamId: 'acme', appId: 'notes' });
+
+// 推送当前分支在服务端之后的提交（远端头由应用记着：上次推送或拉取的结果里有）
+const pushed = await sync.push({ ref: 'tasks/42', expectedHead: remoteHead });
+if (!pushed.ok) {
+  // 别的设备先推进了：另存为新分支，从分叉点（服务端已有的最后一个提交）之后推到新引用，原提交身份不变
+  await rx.workingTree.createBranchFromCommit('tasks-42-mine', localHead);
+  await rx.versionManager.switchBranch('tasks-42-mine');
+  await sync.push({ ref: 'tasks/42-mine', expectedHead: null, since: remoteHead });
+}
+
+// 拉取：按页下载、逐页导入当前分支
+const pulled = await sync.pull({ ref: 'tasks/42', afterCommitId: remoteHead });
+```
+
+`push()` 按 100 个与 4 MiB 分批，操作 ID 由（分区、引用、预期头、这批提交）决定：超时重推就是同一个 ID，服务端返回原回执；服务端的头恰好是自己这一批里的某个提交（传上去了但回执丢了）时，从它之后接着传。`pull()` 每页导入之前读一次 `status()` 取三个捕获位，本机拒绝导入时停在那一页、带回 `importCommits()` 的结果。推送与拉取排队执行，状态流 `sync.state$` 交出进行中的操作、上一次的结果与错误；Angular / React / Vue 用各自绑定包的 `useTeamCommitSync(sync)` 订阅，三端字段同名同义。
+
+只要上传与下载、不经工作树时直接用 `TeamCommitClient`（`team.commits`）：`upload()`、`download()` 与读头的 `head()`（只读投影 `rx_team_refs`）。失败抛 `TeamCommitError`，`code` 是固定的错误码：`unauthenticated`、`forbidden`、`invalid`（`details.problem` 指明哪一种，如 `fingerprint_mismatch`）、`limit`、`not_found`、`ancestry`、`conflict`、`idempotency`、`unavailable`（按原请求、同一个操作 ID 重试）、`internal`；`diverged` 不抛，是 `upload()` 的 `{ ok: false, head }`。细节只带枚举、位置与 ID，不带提交内容。
+
+### 部署命令入口
+
+命令入口以专用数据库角色连库（不是 postgres 或 service_role）：
+
+```sql
+CREATE ROLE rx_team_api LOGIN PASSWORD '<口令>' IN ROLE rx_team_commands;
+```
+
+两个入口读同一组环境变量：`RX_TEAM_JWKS_URL`（生产，ES256 / RS256）与 `RX_TEAM_JWT_SECRET`（本机隔离栈的 HS256）恰好一个，用 JWKS 时 `RX_TEAM_JWT_ISSUER` 必填；`RX_TEAM_ALLOWED_ORIGINS`（浏览器来源，逗号分隔）；`RX_TEAM_DATABASE_URL`（上面那个角色，生产经 Supavisor 的 transaction 模式）；可选的 `RX_TEAM_RELEASE` 与 `RX_TEAM_ERROR_REPORT_URL`（错误收集器，`@aiao/error-reporting`）。不用 `SUPABASE_` 前缀：Supabase 不接受这个前缀的函数密钥。
+
+Supabase Edge Function（`supabase/functions/rx-team-commits/index.ts`）：
+
+```ts
+import pg from 'npm:pg';
+import { pgCommitDatabase, teamCommitHandlerFromEnv } from 'npm:@aiao/rx-plugin-team/server';
+
+const env = Deno.env.toObject();
+const pool = new pg.Pool({ connectionString: env.RX_TEAM_DATABASE_URL, max: 3 });
+Deno.serve(
+  teamCommitHandlerFromEnv(env, { database: pgCommitDatabase(pool), entry: 'edge', basePath: '/rx-team-commits' })
+);
+```
+
+Node：
+
+```ts
+import { createServer } from 'node:http';
+import pg from 'pg';
+import { pgCommitDatabase, teamCommitHandlerFromEnv, teamCommitNodeListener } from '@aiao/rx-plugin-team/server';
+
+const pool = new pg.Pool({ connectionString: process.env.RX_TEAM_DATABASE_URL, max: 10 });
+const handler = teamCommitHandlerFromEnv(process.env, { database: pgCommitDatabase(pool), entry: 'node' });
+createServer(teamCommitNodeListener(handler)).listen(8088);
+```
+
+唯一的接口是 `POST <入口>/teams/:teamId/apps/:appId/commits`；`./server` 另交出领域引擎（`parseTeamCommitUpload`、`uploadTeamCommits`）与存储接口，换别的数据库驱动时实现 `TeamCommitDatabase` 即可。
 
 ## 网络中断
 
@@ -92,4 +176,4 @@ await client.query('COMMIT');
 
 ## 验收
 
-`pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例，跑完整栈删除。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03` 两份。
+`pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例；再把提交交换的命令入口以 Node 与 Edge Function 两种形态部署进栈的网络，用真实的 AiaoRx 设备跑上传、下载、分叉与授权的用例，跑完删掉入口容器、整栈删除。`pnpm nx run rx-plugin-team:test-runtimes` 把命令入口的用例打包之后在 Node 与 Supabase Edge Runtime 里各跑一遍。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03` 两份。

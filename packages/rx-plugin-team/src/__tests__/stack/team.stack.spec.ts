@@ -9,90 +9,30 @@
 import { AiaoRx, Entity, EntityBase, PropertyType, SyncType } from '@aiao/rx';
 import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
 import { AiaoRxAdapterSupabase } from '@aiao/rx-adapter-supabase';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { execFile } from 'node:child_process';
-import { createHmac, randomUUID } from 'node:crypto';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { randomUUID } from 'node:crypto';
 import { createServer, Socket, type Server } from 'node:net';
-import { promisify } from 'node:util';
 import { TeamChannel } from '../../channel.js';
 import { TeamCommandError, TeamMembersClient } from '../../members.js';
 import { aiaoRxPluginTeam, type AiaoRxPluginTeam } from '../../plugin.js';
 import type { TeamChannelState, TeamPermission } from '../../types.js';
+import {
+  account,
+  clientOf,
+  container,
+  literal,
+  member,
+  runId,
+  service,
+  sql,
+  team,
+  url,
+  verified,
+  type Account
+} from './stack-env.js';
 
-const run = promisify(execFile);
-const url = process.env['TEAM_STACK_URL'] ?? '';
-const anonKey = process.env['TEAM_STACK_ANON_KEY'] ?? '';
-const serviceKey = process.env['TEAM_STACK_SERVICE_KEY'] ?? '';
-const jwtSecret = process.env['TEAM_STACK_JWT_SECRET'] ?? '';
-const container = process.env['TEAM_STACK_DB_CONTAINER'] ?? '';
-const runId = randomUUID().slice(0, 8);
 const all: TeamPermission[] = ['read', 'edit', 'comment', 'review', 'merge', 'manage'];
 
-const base64Url = (value: Buffer | string) => Buffer.from(value).toString('base64url');
-/** 以栈的 JWT 密钥签发 authenticated 访问令牌（与 GoTrue 签发的同形）。 */
-function accessToken(userId: string): string {
-  const now = Math.floor(Date.now() / 1000);
-  const unsigned = `${base64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))}.${base64Url(
-    JSON.stringify({ sub: userId, role: 'authenticated', aud: 'authenticated', iat: now, exp: now + 3600 })
-  )}`;
-  return `${unsigned}.${createHmac('sha256', jwtSecret).update(unsigned).digest('base64url')}`;
-}
-
-/** 以某个用户身份连栈的客户端；`endpoint` 可以换成本机的转发端口（断线用例）。 */
-function clientOf(userId: string, endpoint = url): SupabaseClient {
-  return createClient(endpoint, anonKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    accessToken: async () => accessToken(userId)
-  });
-}
-
-/** 以迁移所有者（或超级用户）在库里执行 SQL。 */
-async function sql(query: string, user = 'postgres'): Promise<string> {
-  const { stdout } = await run('docker', [
-    'exec',
-    container,
-    'psql',
-    '-X',
-    '-tA',
-    '-v',
-    'ON_ERROR_STOP=1',
-    '-U',
-    user,
-    '-d',
-    'postgres',
-    '-c',
-    query
-  ]);
-  return stdout.trim();
-}
-const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
-
-interface Account {
-  id: string;
-  email: string;
-}
-const service = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-async function account(name: string, verified = true): Promise<Account> {
-  const email = `${name}-${runId}@team.test`;
-  const { data, error } = await service.auth.admin.createUser({ email, email_confirm: verified });
-  expect(error).toBeNull();
-  return { id: data.user?.id ?? '', email };
-}
-async function team(teamId: string, admin: Account): Promise<void> {
-  await sql(
-    `SELECT rx_team.ensure_team(${literal(teamId)}, ${literal(`团队 ${teamId}`)}, ${literal(admin.id)}, ${literal(admin.email)})`
-  );
-}
-async function member(teamId: string, who: Account, permissions: readonly TeamPermission[]): Promise<void> {
-  await sql(`INSERT INTO rx_team.members (team_id, user_id, email, permissions, generation, active)
-    VALUES (${literal(teamId)}, ${literal(who.id)}, ${literal(who.email)}, ARRAY[${permissions.map(literal).join(', ')}]::text[], 1, true)`);
-}
-async function verified(who: Account, value: boolean): Promise<void> {
-  await sql(
-    `UPDATE auth.users SET email_confirmed_at = ${value ? 'now()' : 'NULL'} WHERE id = ${literal(who.id)}`,
-    'supabase_admin'
-  );
-}
 async function failure(promise: Promise<unknown>): Promise<TeamCommandError> {
   const error: unknown = await promise.then(
     () => undefined,

@@ -42,12 +42,46 @@ export class FakeChannel {
   }
 }
 
-/** 桩客户端：建频道、移除频道与 RPC。 */
+/** 桩查询：记下表名、选的列与条件，`maybeSingle()` 交出 {@link FakeSupabase.next}。 */
+export class FakeQuery {
+  readonly filters: [string, unknown][] = [];
+  columns = '';
+
+  constructor(
+    readonly table: string,
+    readonly owner: FakeSupabase
+  ) {}
+
+  select(columns: string): this {
+    this.columns = columns;
+    return this;
+  }
+
+  eq(column: string, value: unknown): this {
+    this.filters.push([column, value]);
+    return this;
+  }
+
+  maybeSingle(): Promise<FakeSupabase['next']> {
+    return Promise.resolve(this.owner.next);
+  }
+}
+
+/** 桩客户端：建频道、移除频道、RPC、表查询与当前会话。 */
 export class FakeSupabase {
   readonly channels: FakeChannel[] = [];
   readonly removed: FakeChannel[] = [];
   readonly calls: { fn: string; args: Record<string, unknown> }[] = [];
-  next: { data: unknown; error: { message: string; details?: string | null } | null } = { data: null, error: null };
+  readonly queries: FakeQuery[] = [];
+  next: { data: unknown; error: { message: string; details?: string | null; code?: string } | null } = {
+    data: null,
+    error: null
+  };
+  /** `auth.getSession()` 交出的会话；为 null 时没有会话。 */
+  session: { access_token: string } | null = null;
+  readonly auth = {
+    getSession: () => Promise.resolve({ data: { session: this.session }, error: null })
+  };
 
   /** 当作 Supabase 客户端交给被测代码（只用到下面几个方法）。 */
   get client(): SupabaseClient {
@@ -70,6 +104,12 @@ export class FakeSupabase {
   removeChannel(channel: FakeChannel): Promise<string> {
     this.removed.push(channel);
     return Promise.resolve('ok');
+  }
+
+  from(table: string): FakeQuery {
+    const query = new FakeQuery(table, this);
+    this.queries.push(query);
+    return query;
   }
 
   rpc(fn: string, args: Record<string, unknown>): Promise<FakeSupabase['next']> {

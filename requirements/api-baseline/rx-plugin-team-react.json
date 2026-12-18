@@ -10,7 +10,19 @@
         "kind": "type"
       },
       {
+        "name": "TeamCommitSyncResource",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitSyncSource",
+        "kind": "type"
+      },
+      {
         "name": "useTeamChannel",
+        "kind": "value"
+      },
+      {
+        "name": "useTeamCommitSync",
         "kind": "value"
       }
     ]

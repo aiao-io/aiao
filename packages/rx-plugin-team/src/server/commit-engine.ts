@@ -1,0 +1,295 @@
+/**
+ * @fileoverview 提交交换的领域引擎（US-321，epic-017 决策 1）：上传的解析、核对与写入。Edge Function 与 Node 两个入口共用。
+ *
+ * @remarks
+ * 一次上传分两段：
+ *
+ * 1. **解析**（{@link parseTeamCommitUpload}，纯函数、不碰存储）：请求字段、批次长度，记录按平台的
+ *    `parseCommitExchangeRecord()` 严格解析、整批过 `checkCommitExchangeBatch()`（`importCommits()` 判 `invalid_batch` 用的就是它，
+ *    服务端收下的批次原样下发给别的设备时不会在形状上被拒），再按平台的 `computeCommitExchangeRecordFingerprint()` 逐个复算内容指纹。
+ *    另有服务端自己的两条：合并提交只由服务端写（US-322），上传里不收；存不进 PostgreSQL 的值（字符串里的 NUL、过长的 ID、
+ *    四位数之外的年份）在这里拒绝，而不是等写库时报 500。
+ * 2. **核对与写入**（{@link uploadTeamCommits}，一个事务）：调用者是不是团队里带 edit 的成员 → 同一操作 ID 的回执（有就原样返回）
+ *    → 锁住引用、预期头是不是当前头（不是即 `diverged`，带回当前头）→ 链首接不接得上（新引用要接在服务端已有的提交上，或者是
+ *    分区的第一个根；已有引用要接在当前头上）→ 已有的提交按指纹判同一性、新提交的作者必须是调用者 → 写提交、推进引用、记回执。
+ *
+ * 读的只有这一批提交与链首的父，成本与历史长度无关。任一步被拒都在写入之前，整个事务回滚、服务端没有任何写入。
+ */
+import {
+  checkCommitExchangeBatch,
+  CommitExchangeJsonError,
+  computeCommitExchangeRecordFingerprint,
+  parseCommitExchangeRecord,
+  type CommitExchangeRecord
+} from '@aiao/rx-plugin-working-tree/exchange';
+import {
+  demandCommit,
+  isTeamCommitOperationId,
+  isTeamCommitPartition,
+  isTeamCommitRef,
+  teamCommitBatchLimit,
+  TeamCommitError,
+  teamCommitReceiptRetentionMs,
+  type TeamCommitPartition,
+  type TeamCommitReceipt
+} from '../commit-protocol.js';
+import type { TeamCommitDatabase, TeamCommitStore, TeamCommitStoredReceipt } from './commit-store.js';
+
+/**
+ * 解析过的一次上传。
+ *
+ * @public
+ */
+export interface TeamCommitUploadCommand {
+  /** 目标分区（取自请求路径） */
+  readonly partition: TeamCommitPartition;
+  /** 幂等键 */
+  readonly operationId: string;
+  /** 目标引用 */
+  readonly ref: string;
+  /** 预期的远端头；引用还不存在时为 `null` */
+  readonly expectedHead: string | null;
+  /** 一批提交，父先于子，最后一个是新头；`createdAt` 已还原成 `Date` */
+  readonly commits: readonly CommitExchangeRecord[];
+}
+
+/**
+ * {@link uploadTeamCommits} 的选项。
+ *
+ * @public
+ */
+export interface TeamCommitUploadOptions {
+  /** 当前时刻（毫秒），默认 `Date.now()`；回执的时间与保留期按它算 */
+  readonly now?: number;
+}
+
+/** 请求体的四个字段：多一个、少一个都拒绝。 */
+const requestFields: readonly string[] = ['operationId', 'ref', 'expectedHead', 'commits'];
+/** 提交 ID 的长度上限（与 `rx_team.commits` 的约束一致）。 */
+const commitIdLimit = 128;
+
+/** 请求字段不合法。 */
+const invalidRequest = (field: string) =>
+  new TeamCommitError('invalid', '请求字段不合法', { problem: 'invalid_request', field });
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** 一条字段不合规时报它的名字。 */
+function demandField(condition: boolean, field: string): asserts condition {
+  if (!condition) throw invalidRequest(field);
+}
+
+/** 预期头：`null`，或 1～128 位的字符串。 */
+const isExpectedHead = (value: unknown): value is string | null =>
+  value === null || (typeof value === 'string' && value.length > 0 && value.length <= commitIdLimit);
+
+/** 平台的严格解析；不合格转成 `invalid`，只带问题枚举、位置与提交 ID（平台的错误本身就不带内容）。 */
+function parseRecord(json: unknown): CommitExchangeRecord {
+  try {
+    return parseCommitExchangeRecord(json);
+  } catch (error) {
+    if (!(error instanceof CommitExchangeJsonError)) throw error;
+    throw new TeamCommitError('invalid', '提交记录的格式不对', {
+      problem: error.problem,
+      path: error.path,
+      commitId: error.commitId
+    });
+  }
+}
+
+/** 一个 JSON 值（含对象的键）里有没有 NUL：PostgreSQL 的 text 与 jsonb 都存不下它。 */
+const hasNul = (value: unknown): boolean => {
+  if (typeof value === 'string') return value.includes('\u0000');
+  if (Array.isArray(value)) return value.some(hasNul);
+  if (!isPlainObject(value)) return false;
+  return Object.entries(value).some(([key, item]) => key.includes('\u0000') || hasNul(item));
+};
+
+/**
+ * 服务端对一条记录额外的要求：不收合并提交；ID 不超过 128 位；没有存不进库的 NUL；年份在 1～9999
+ * （存进 timestamptz 再按 `toISOString()` 的写法读出，只有四位年份能逐字往返）。
+ */
+function assertUploadable(record: CommitExchangeRecord): void {
+  const { commitId } = record;
+  demandCommit(record.kind !== 'merge', 'invalid', '合并提交只由服务端写', {
+    problem: 'merge_not_uploadable',
+    commitId
+  });
+  const ids = [commitId, ...record.parentIds];
+  demandCommit(
+    ids.every(id => id.length <= commitIdLimit) && !hasNul({ ...record, createdAt: null }),
+    'invalid',
+    '提交里有存不下的值',
+    { problem: 'unstorable_value', commitId }
+  );
+  const year = record.createdAt.getUTCFullYear();
+  demandCommit(year >= 1 && year <= 9999, 'invalid', '提交时间超出可存的范围', {
+    problem: 'unstorable_created_at',
+    commitId
+  });
+}
+
+/** 按规范化的变更集复算内容指纹，与声明的不一致即拒绝整批（AC#4）。 */
+function assertFingerprint(record: CommitExchangeRecord): void {
+  demandCommit(
+    computeCommitExchangeRecordFingerprint(record) === record.contentFingerprint,
+    'invalid',
+    '提交的内容指纹与内容不符',
+    { problem: 'fingerprint_mismatch', commitId: record.commitId }
+  );
+}
+
+/**
+ * 解析并核对一次上传的请求体，不碰存储。
+ *
+ * @param partition - 目标分区（取自请求路径）
+ * @param body - `JSON.parse` 之后的请求体
+ * @returns 解析过的上传
+ * @throws {@link TeamCommitError} `invalid`（`details.problem` 指明哪一种）或 `limit`（超过 100 个提交）
+ *
+ * @public
+ */
+export function parseTeamCommitUpload(partition: TeamCommitPartition, body: unknown): TeamCommitUploadCommand {
+  demandField(isTeamCommitPartition(partition), 'partition');
+  demandField(isPlainObject(body), 'body');
+  const missing = requestFields.find(field => !Object.hasOwn(body, field));
+  demandField(missing === undefined, missing ?? '');
+  const extra = Object.keys(body).find(field => !requestFields.includes(field));
+  demandField(extra === undefined, extra ?? '');
+  const { operationId, ref, expectedHead, commits } = body;
+  demandField(typeof operationId === 'string' && isTeamCommitOperationId(operationId), 'operationId');
+  demandField(typeof ref === 'string' && isTeamCommitRef(ref), 'ref');
+  demandField(isExpectedHead(expectedHead), 'expectedHead');
+  demandField(Array.isArray(commits), 'commits');
+  demandCommit(commits.length <= teamCommitBatchLimit, 'limit', '一次至多上传 100 个提交', {
+    problem: 'batch_limit',
+    limit: teamCommitBatchLimit
+  });
+  const records = commits.map(parseRecord);
+  const finding = checkCommitExchangeBatch(records);
+  if (finding)
+    throw new TeamCommitError('invalid', '提交批次的形状不对', {
+      problem: finding.problem,
+      commitId: finding.commitId
+    });
+  records.forEach(assertUploadable);
+  records.forEach(assertFingerprint);
+  return { partition, operationId, ref, expectedHead, commits: records };
+}
+
+/** 请求指纹：引用、预期头与每个提交的 ID 和内容指纹（内容已由指纹担保），SHA-256。 */
+async function requestFingerprintOf(command: TeamCommitUploadCommand): Promise<string> {
+  const text = JSON.stringify([
+    command.ref,
+    command.expectedHead,
+    command.commits.map(commit => [commit.commitId, commit.contentFingerprint])
+  ]);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** 同一操作 ID 的回执：同一个调用者发的同一个请求才原样返回。 */
+function replay(previous: TeamCommitStoredReceipt, userId: string, fingerprint: string): TeamCommitReceipt {
+  demandCommit(
+    previous.actorId === userId && previous.requestFingerprint === fingerprint,
+    'idempotency',
+    '这个操作 ID 已经用于另一个请求'
+  );
+  return previous.receipt;
+}
+
+/**
+ * 链首接不接得上：有父时，新引用要接在服务端已有的提交上、已有引用要接在当前头上；没有父（根）时只能开新引用，
+ * 且分区里还没有别的根（同一个根可以再用来建引用）。
+ */
+async function assertLinked(
+  store: TeamCommitStore,
+  command: TeamCommitUploadCommand,
+  head: string | null,
+  known: ReadonlyMap<string, string>
+): Promise<void> {
+  const [first] = command.commits;
+  const parentId = first.parentIds[0] ?? null;
+  const linked = parentId === null ? head === null : (head ?? parentId) === parentId && known.has(parentId);
+  demandCommit(linked, 'ancestry', '父链接不上服务端已有的提交', { commitId: first.commitId, parentId });
+  if (parentId !== null || known.has(first.commitId)) return;
+  const root = await store.lockRoot(command.partition);
+  demandCommit(root === null, 'ancestry', '这个分区已经有根，请先导入它', { commitId: first.commitId, root });
+}
+
+/** 已有的提交按指纹判同一性（不同即 `conflict`），新提交的作者必须是调用者（系统根节点没有作者）。 */
+function isFresh(commit: CommitExchangeRecord, known: ReadonlyMap<string, string>, userId: string): boolean {
+  const stored = known.get(commit.commitId);
+  if (stored !== undefined) {
+    demandCommit(stored === commit.contentFingerprint, 'conflict', '同一个提交 ID 已经存了另一份内容', {
+      commitId: commit.commitId
+    });
+    return false;
+  }
+  demandCommit(commit.authorId === null || commit.authorId === userId, 'forbidden', '新提交的作者必须是当前用户', {
+    commitId: commit.commitId
+  });
+  return true;
+}
+
+/** 这一批里要新写入的提交：只读这一批与链首的父。 */
+async function freshCommits(
+  store: TeamCommitStore,
+  command: TeamCommitUploadCommand,
+  head: string | null,
+  userId: string
+): Promise<CommitExchangeRecord[]> {
+  const ids = command.commits.flatMap((commit, index) =>
+    index === 0 ? [commit.commitId, ...commit.parentIds] : [commit.commitId]
+  );
+  const stored = await store.readCommits(command.partition, ids);
+  const known = new Map(stored.map(commit => [commit.commitId, commit.contentFingerprint]));
+  await assertLinked(store, command, head, known);
+  return command.commits.filter(commit => isFresh(commit, known, userId));
+}
+
+/**
+ * 在一个事务里执行一次上传：核对成员资格、回执、预期头、父链与作者，写入新提交、推进引用、记下回执。
+ *
+ * @param database - 存储
+ * @param userId - 调用者（本地验签得到的 `sub`）
+ * @param command - {@link parseTeamCommitUpload} 的结果
+ * @param options - 见 {@link TeamCommitUploadOptions}
+ * @returns 回执；同一操作 ID 在保留期内重发时是原回执
+ * @throws {@link TeamCommitError} `forbidden`、`idempotency`、`diverged`（`details.head` 是当前头）、`ancestry`、`conflict`
+ *
+ * @public
+ */
+export async function uploadTeamCommits(
+  database: TeamCommitDatabase,
+  userId: string,
+  command: TeamCommitUploadCommand,
+  options: TeamCommitUploadOptions = {}
+): Promise<TeamCommitReceipt> {
+  const now = options.now ?? Date.now();
+  const expired = new Date(now - teamCommitReceiptRetentionMs);
+  const fingerprint = await requestFingerprintOf(command);
+  return database.transaction(async store => {
+    const { partition, ref } = command;
+    demandCommit(await store.canWrite(partition, userId), 'forbidden', '只有团队里带 edit 的成员能上传');
+    const previous = await store.readReceipt(partition, command.operationId, expired);
+    if (previous) return replay(previous, userId, fingerprint);
+    const current = await store.lockRef(partition, ref);
+    const head = current?.head ?? null;
+    demandCommit(head === command.expectedHead, 'diverged', '分支已被推进，请另存为新分支', { head });
+    const fresh = await freshCommits(store, command, head, userId);
+    await store.insertCommits(partition, fresh, userId);
+    const last = command.commits[command.commits.length - 1].commitId;
+    const revision = await store.writeRef(partition, ref, last, current, userId);
+    const receipt: TeamCommitReceipt = { ref, head: last, revision, created: fresh.length };
+    await store.writeReceipt(
+      partition,
+      command.operationId,
+      { actorId: userId, requestFingerprint: fingerprint, receipt },
+      new Date(now)
+    );
+    await store.sweepReceipts(partition, expired);
+    return receipt;
+  });
+}

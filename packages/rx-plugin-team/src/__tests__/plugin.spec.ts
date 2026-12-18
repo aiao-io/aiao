@@ -2,8 +2,20 @@ import { AiaoRx } from '@aiao/rx';
 import type { LifecycleScope } from '@aiao/utils';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { TeamCommitSync } from '../commit-sync.js';
 import { AiaoRxPluginTeam, aiaoRxPluginTeam } from '../plugin.js';
-import { teamEventStatement, teamMigrationFiles } from '../server.js';
+import {
+  parseTeamCommitUpload,
+  pgCommitDatabase,
+  teamCommitHandler,
+  teamCommitHandlerFromEnv,
+  teamCommitNodeListener,
+  teamCommitTokenVariables,
+  teamEventStatement,
+  teamMigrationFiles,
+  uploadTeamCommits
+} from '../server.js';
+import { acme, alice, chainOf } from './commit-fixtures.js';
 import { FakeSupabase } from './fake-supabase.js';
 
 /** 只有插件用到的 `grants.refresh()`：记下调用次数，按需失败。 */
@@ -79,6 +91,47 @@ describe('AiaoRxPluginTeam', () => {
     await plugin.members.list('acme');
     expect(supabase.calls).toEqual([{ fn: 'rx_team_members', args: { p_team_id: 'acme' } }]);
   });
+
+  it('提交交换：没配命令入口时 commitSync() 报错', () => {
+    const plugin = new AiaoRxPluginTeam(
+      rxWith(() => Promise.resolve()),
+      { supabase: new FakeSupabase().client }
+    );
+    expect(() => plugin.commitSync(acme)).toThrow(/commands: \{ url \}/);
+  });
+
+  it('提交交换：commitSync() 接上本库的工作树与插件的 Supabase 客户端、命令入口', async () => {
+    const supabase = new FakeSupabase();
+    const exported = chainOf('c2', alice, 1, 'a');
+    const workingTree = { exportCommits: vi.fn(async () => ({ commits: exported })) };
+    const rx = { grants: { refresh: () => Promise.resolve() }, workingTree } as unknown as AiaoRx;
+    const fetch = vi.fn(async () => Response.json({ ref: 'tasks/x', head: 'a1', revision: 2, created: 1 }));
+    const plugin = new AiaoRxPluginTeam(rx, {
+      supabase: supabase.client,
+      commands: { url: 'https://commands.test', accessToken: async () => 'token', fetch }
+    });
+    const sync = plugin.commitSync(acme);
+    expect(sync).toBeInstanceOf(TeamCommitSync);
+    expect(await sync.push({ ref: 'tasks/x', expectedHead: 'c2' })).toEqual({
+      ok: true,
+      head: 'a1',
+      uploaded: 1,
+      created: 1
+    });
+    expect(workingTree.exportCommits).toHaveBeenCalledWith({ afterCommitId: 'c2' });
+    expect(fetch).toHaveBeenCalledWith('https://commands.test/teams/acme/apps/notes/commits', expect.anything());
+  });
+
+  it('提交交换：本库没装工作树插件时 commitSync() 报错', () => {
+    const plugin = new AiaoRxPluginTeam(
+      rxWith(() => Promise.resolve()),
+      {
+        supabase: new FakeSupabase().client,
+        commands: { url: 'https://commands.test' }
+      }
+    );
+    expect(() => plugin.commitSync(acme)).toThrow(/aiaoRxPluginWorkingTree/);
+  });
 });
 
 describe('@aiao/rx-plugin-team/server', () => {
@@ -109,11 +162,30 @@ describe('@aiao/rx-plugin-team/server', () => {
       'sql/02-grants.sql',
       'sql/03-invitations.sql',
       'sql/04-members.sql',
-      'sql/05-realtime.sql'
+      'sql/05-realtime.sql',
+      'sql/06-commits.sql'
     ]);
     const packageRoot = path.join(import.meta.dirname, '..', '..');
     expect(() =>
       execFileSync('node', ['scripts/generate-sql.mjs', '--check'], { cwd: packageRoot, stdio: 'pipe' })
     ).not.toThrow();
+  });
+
+  it('提交交换的引擎与命令入口（US-321）从 ./server 交出', () => {
+    expect(
+      [
+        parseTeamCommitUpload,
+        uploadTeamCommits,
+        teamCommitHandler,
+        teamCommitHandlerFromEnv,
+        teamCommitNodeListener,
+        pgCommitDatabase
+      ].map(value => typeof value)
+    ).toEqual(['function', 'function', 'function', 'function', 'function', 'function']);
+    expect(teamCommitTokenVariables).toEqual({
+      jwksUrl: 'RX_TEAM_JWKS_URL',
+      jwtSecret: 'RX_TEAM_JWT_SECRET',
+      jwtIssuer: 'RX_TEAM_JWT_ISSUER'
+    });
   });
 });

@@ -2718,9 +2718,18 @@ importers:
 
   packages/rx-plugin-team:
     dependencies:
+      '@aiao/error-reporting':
+        specifier: workspace:^
+        version: link:../error-reporting
       '@aiao/rx':
         specifier: workspace:^
         version: link:../rx
+      '@aiao/rx-plugin-working-tree':
+        specifier: workspace:^
+        version: link:../rx-plugin-working-tree
+      '@aiao/supabase-jwt':
+        specifier: workspace:^
+        version: link:../supabase-jwt
       '@aiao/utils':
         specifier: workspace:^
         version: link:../utils
@@ -2737,6 +2746,9 @@ importers:
       '@aiao/rx-adapter-supabase':
         specifier: workspace:*
         version: link:../rx-adapter-supabase
+      '@aiao/rx-plugin-history':
+        specifier: workspace:*
+        version: link:../rx-plugin-history
       '@aiao/supabase-sql':
         specifier: workspace:*
         version: link:../supabase-sql

@@ -14,6 +14,14 @@
         "kind": "type"
       },
       {
+        "name": "isTeamCommitPartition",
+        "kind": "value"
+      },
+      {
+        "name": "isTeamCommitRef",
+        "kind": "value"
+      },
+      {
         "name": "parseTeamChange",
         "kind": "value"
       },
@@ -48,6 +56,106 @@
       {
         "name": "TeamCommandError",
         "kind": "both"
+      },
+      {
+        "name": "teamCommitBatchLimit",
+        "kind": "value"
+      },
+      {
+        "name": "teamCommitBodyLimit",
+        "kind": "value"
+      },
+      {
+        "name": "TeamCommitClient",
+        "kind": "both"
+      },
+      {
+        "name": "TeamCommitClientOptions",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitDownloadRequest",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitError",
+        "kind": "both"
+      },
+      {
+        "name": "TeamCommitErrorCode",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitHead",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitPage",
+        "kind": "type"
+      },
+      {
+        "name": "teamCommitPageLimit",
+        "kind": "value"
+      },
+      {
+        "name": "TeamCommitPartition",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitPullOptions",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitPullResult",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitPushOptions",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitPushResult",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitReceipt",
+        "kind": "type"
+      },
+      {
+        "name": "teamCommitReceiptRetentionMs",
+        "kind": "value"
+      },
+      {
+        "name": "TeamCommitSync",
+        "kind": "both"
+      },
+      {
+        "name": "TeamCommitSyncOptions",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitSyncState",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitSyncStatus",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitTransport",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitUploadRequest",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitUploadResult",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitWorkingTree",
+        "kind": "type"
       },
       {
         "name": "TeamErrorCode",
@@ -104,6 +212,122 @@
     ],
     "./server": [
       {
+        "name": "parseTeamCommitUpload",
+        "kind": "value"
+      },
+      {
+        "name": "pgCommitDatabase",
+        "kind": "value"
+      },
+      {
+        "name": "PgCommitDatabaseOptions",
+        "kind": "type"
+      },
+      {
+        "name": "teamCommitBatchLimit",
+        "kind": "value"
+      },
+      {
+        "name": "teamCommitBodyLimit",
+        "kind": "value"
+      },
+      {
+        "name": "TeamCommitDatabase",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitEnvOptions",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitError",
+        "kind": "both"
+      },
+      {
+        "name": "TeamCommitErrorBody",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitErrorCode",
+        "kind": "type"
+      },
+      {
+        "name": "teamCommitHandler",
+        "kind": "value"
+      },
+      {
+        "name": "teamCommitHandlerFromEnv",
+        "kind": "value"
+      },
+      {
+        "name": "TeamCommitHandlerOptions",
+        "kind": "type"
+      },
+      {
+        "name": "teamCommitNodeListener",
+        "kind": "value"
+      },
+      {
+        "name": "TeamCommitNodeRequest",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitNodeResponse",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitPartition",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitReceipt",
+        "kind": "type"
+      },
+      {
+        "name": "teamCommitReceiptRetentionMs",
+        "kind": "value"
+      },
+      {
+        "name": "TeamCommitRefState",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitRequestHandler",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitStore",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitStoredCommit",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitStoredReceipt",
+        "kind": "type"
+      },
+      {
+        "name": "teamCommitTokenVariables",
+        "kind": "value"
+      },
+      {
+        "name": "TeamCommitUploadBody",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitUploadCommand",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitUploadOptions",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitVerifier",
+        "kind": "type"
+      },
+      {
         "name": "teamEventStatement",
         "kind": "value"
       },
@@ -116,8 +340,24 @@
         "kind": "type"
       },
       {
+        "name": "TeamSqlPool",
+        "kind": "type"
+      },
+      {
+        "name": "TeamSqlPoolClient",
+        "kind": "type"
+      },
+      {
+        "name": "TeamSqlResult",
+        "kind": "type"
+      },
+      {
         "name": "TeamStatement",
         "kind": "type"
+      },
+      {
+        "name": "uploadTeamCommits",
+        "kind": "value"
       }
     ]
   }

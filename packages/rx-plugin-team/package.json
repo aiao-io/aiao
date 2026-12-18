@@ -50,8 +50,13 @@
     "!src/**/__tests__/**",
     "!**/*.tsbuildinfo"
   ],
+  "dependencies": {
+    "@aiao/error-reporting": "workspace:^",
+    "@aiao/supabase-jwt": "workspace:^"
+  },
   "peerDependencies": {
     "@aiao/rx": "workspace:^",
+    "@aiao/rx-plugin-working-tree": "workspace:^",
     "@aiao/utils": "workspace:^",
     "@supabase/supabase-js": "^2.120.0",
     "rxjs": "^7.8.2"
@@ -59,6 +64,7 @@
   "devDependencies": {
     "@aiao/rx-adapter-pglite": "workspace:*",
     "@aiao/rx-adapter-supabase": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
     "@aiao/supabase-sql": "workspace:*"
   },
   "publishConfig": {

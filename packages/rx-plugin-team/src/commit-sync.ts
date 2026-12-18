@@ -1,0 +1,346 @@
+/**
+ * @fileoverview 工作树与服务端之间的提交交换（US-321）：把 `exportCommits()` 的提交分批上传、把下载的页逐页交给
+ * `importCommits()`，状态流给三端绑定订阅。
+ */
+import type { CommitImportResult, WorkingTreeManager, WorkingTreeStatus } from '@aiao/rx-plugin-working-tree';
+import { serializeCommitExchangeRecord, type CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
+import { BehaviorSubject, type Observable } from 'rxjs';
+import {
+  teamCommitBatchLimit,
+  teamCommitBodyLimit,
+  TeamCommitError,
+  teamCommitPageLimit,
+  type TeamCommitPartition
+} from './commit-protocol.js';
+import type { TeamCommitClient } from './commits.js';
+
+/**
+ * 交换用到的工作树入口（`rx.workingTree`）。
+ *
+ * @public
+ */
+export type TeamCommitWorkingTree = Pick<WorkingTreeManager, 'status' | 'exportCommits' | 'importCommits'>;
+
+/**
+ * 交换用到的客户端（{@link TeamCommitClient}）。
+ *
+ * @public
+ */
+export type TeamCommitTransport = Pick<TeamCommitClient, 'upload' | 'download'>;
+
+/**
+ * {@link TeamCommitSync} 的选项。
+ *
+ * @public
+ */
+export interface TeamCommitSyncOptions {
+  /** 上传与下载 */
+  readonly client: TeamCommitTransport;
+  /** 分区 */
+  readonly partition: TeamCommitPartition;
+  /** 本机的工作树 */
+  readonly workingTree: TeamCommitWorkingTree;
+  /** 请求体的字节上限，默认 4 MiB（与命令入口一致）；只在测试里改 */
+  readonly bodyLimit?: number;
+}
+
+/**
+ * 一次推送：把当前分支在服务端之后的提交传到一条引用上。
+ *
+ * @public
+ */
+export interface TeamCommitPushOptions {
+  /** 目标引用 */
+  readonly ref: string;
+  /** 这条引用在服务端的头（上次推送或拉取之后记下的）；引用还不存在时为 `null` */
+  readonly expectedHead: string | null;
+  /**
+   * 从哪个提交之后导出：服务端已有的、当前分支历史上的最后一个提交。缺省等于 `expectedHead`；
+   * 另存为新分支时是分叉点（新引用的 `expectedHead` 为 `null`），为 `null` 时导出整条历史（含根）
+   */
+  readonly since?: string | null;
+}
+
+/**
+ * 推送的结果：成功带新头；别的设备先推进了这条引用时带回服务端的头（之后另存为新分支再推）。其余失败抛 {@link TeamCommitError}。
+ *
+ * @public
+ */
+export type TeamCommitPushResult =
+  | {
+      readonly ok: true;
+      /** 引用的新头；没有要传的提交时是 `expectedHead` */
+      readonly head: string | null;
+      /** 服务端此刻已有的、这次导出的提交数 */
+      readonly uploaded: number;
+      /** 这次新写入服务端的提交数 */
+      readonly created: number;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: 'diverged';
+      /** 服务端此刻的头 */
+      readonly head: string | null;
+      /** 被拒之前已经传上去的提交数 */
+      readonly uploaded: number;
+    };
+
+/**
+ * 一次拉取：把一条引用在某个已知提交之后的提交导入当前分支。
+ *
+ * @public
+ */
+export interface TeamCommitPullOptions {
+  /** 引用 */
+  readonly ref: string;
+  /** 本机已有的、这条引用上的最后一个提交；第一次拉取为 `null`（从根开始） */
+  readonly afterCommitId: string | null;
+  /** 一页几个提交（1～100），默认 100 */
+  readonly pageSize?: number;
+}
+
+/**
+ * 拉取的结果：成功带本机此刻与服务端对齐的头；本机拒绝导入某一页时停在那里，带回 `importCommits()` 的结果。
+ *
+ * @public
+ */
+export type TeamCommitPullResult =
+  | {
+      readonly ok: true;
+      /** 导入之后与服务端对齐的头；服务端没有这条引用时为 `null` */
+      readonly head: string | null;
+      /** 新写入本机的提交数 */
+      readonly imported: number;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: 'import_rejected';
+      /** 被拒的那一页 `importCommits()` 的结果 */
+      readonly rejection: Exclude<CommitImportResult, { ok: true }>;
+      /** 被拒之前已经导入到的头 */
+      readonly head: string | null;
+      readonly imported: number;
+    };
+
+/**
+ * 进行中的操作：`idle` 空闲，`pushing` 推送中，`pulling` 拉取中。
+ *
+ * @public
+ */
+export type TeamCommitSyncStatus = 'idle' | 'pushing' | 'pulling';
+
+/**
+ * 交换的状态：进行中的操作、上一次推送与拉取的结果、上一次操作抛出的错误（下一次开始时清空）。
+ *
+ * @public
+ */
+export interface TeamCommitSyncState {
+  readonly status: TeamCommitSyncStatus;
+  readonly lastPush: TeamCommitPushResult | null;
+  readonly lastPull: TeamCommitPullResult | null;
+  readonly error: Error | null;
+}
+
+const initialState: TeamCommitSyncState = Object.freeze({
+  status: 'idle',
+  lastPush: null,
+  lastPull: null,
+  error: null
+});
+
+/** 请求体里提交之外的部分（操作 ID、引用、预期头与键名）留的字节数。 */
+const envelopeBytes = 1024;
+const encoder = new TextEncoder();
+
+/** 一次导入的三个捕获位，取自导入之前的 `status()`。 */
+const credentialsOf = (status: WorkingTreeStatus) => ({
+  expectedBranch: { branchId: status.branchId, activationRevision: status.activationRevision },
+  expectedHeadRevision: status.headRevision,
+  expectedWorkingTreeRevision: status.workingTreeRevision
+});
+
+/** 由内容决定的操作 ID：同一批提交接在同一个头之后，重试时就是同一个 ID，服务端返回原回执。 */
+async function operationIdOf(
+  partition: TeamCommitPartition,
+  ref: string,
+  expectedHead: string | null,
+  batch: readonly CommitExchangeRecord[]
+): Promise<string> {
+  const text = JSON.stringify([partition.teamId, partition.appId, ref, expectedHead, batch.map(c => c.commitId)]);
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(text));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * 工作树与服务端之间的提交交换：推送当前分支的新提交、拉取一条引用的新提交。
+ *
+ * @remarks
+ * - **推送**导出 `since`（缺省为预期头）之后的提交，按 100 个与 4 MiB 分批上传，每批的预期头是上一批的新头；操作 ID 由
+ *   （分区、引用、预期头、这批提交）决定，超时重推就是同一个 ID。服务端的头恰好是自己这一批里的某个提交（上一次传上去了
+ *   但回执丢了）时，从它之后接着传；是别的提交时交回 `diverged`。
+ * - **拉取**按页下载、逐页 `importCommits()`，每页导入之前读一次 `status()` 取三个捕获位；下一页从上一页的最后一个提交之后。
+ * - 推送与拉取排队执行，{@link TeamCommitSync.state$} 交出进行中的操作与上一次的结果，Angular / React / Vue 的
+ *   `useTeamCommitSync` 只订阅它。
+ *
+ * 远端的头由调用方记着（推送的回执、拉取的结果都带着它），本对象不持久化任何东西。
+ *
+ * @example
+ * ```ts
+ * const sync = team.commitSync({ teamId: 'acme', appId: 'notes' });
+ * const pushed = await sync.push({ ref: 'tasks/42', expectedHead: remoteHead });
+ * if (!pushed.ok) {
+ *   // 别人先推进了：另存为新分支，从分叉点之后推到新引用
+ *   await rx.workingTree.createBranchFromCommit('tasks-42-mine', localHead);
+ *   await rx.versionManager.switchBranch('tasks-42-mine');
+ *   await sync.push({ ref: 'tasks/42-mine', expectedHead: null, since: remoteHead });
+ * }
+ * ```
+ *
+ * @public
+ */
+export class TeamCommitSync {
+  readonly #options: TeamCommitSyncOptions;
+  readonly #state$ = new BehaviorSubject<TeamCommitSyncState>(initialState);
+  #queue: Promise<unknown> = Promise.resolve();
+
+  /** 状态流：由 BehaviorSubject 支撑，订阅当场交出当前快照。 */
+  readonly state$: Observable<TeamCommitSyncState> = this.#state$.asObservable();
+
+  /** 当前快照。 */
+  get snapshot(): TeamCommitSyncState {
+    return this.#state$.value;
+  }
+
+  /** @param options - 见 {@link TeamCommitSyncOptions} */
+  constructor(options: TeamCommitSyncOptions) {
+    this.#options = options;
+  }
+
+  /**
+   * 推送当前分支的新提交。
+   *
+   * @param options - 见 {@link TeamCommitPushOptions}
+   * @returns 见 {@link TeamCommitPushResult}
+   * @throws {@link TeamCommitError} 单个提交超过请求体上限（`limit`），或上传失败（见 `TeamCommitClient.upload`）
+   */
+  push(options: TeamCommitPushOptions): Promise<TeamCommitPushResult> {
+    return this.#run(
+      'pushing',
+      () => this.#push(options),
+      result => ({ lastPush: result })
+    );
+  }
+
+  /**
+   * 拉取一条引用的新提交，导入当前分支。
+   *
+   * @param options - 见 {@link TeamCommitPullOptions}
+   * @returns 见 {@link TeamCommitPullResult}
+   * @throws {@link TeamCommitError} 下载失败（见 `TeamCommitClient.download`）
+   */
+  pull(options: TeamCommitPullOptions): Promise<TeamCommitPullResult> {
+    return this.#run(
+      'pulling',
+      () => this.#pull(options),
+      result => ({ lastPull: result })
+    );
+  }
+
+  /** 排在前一个操作之后执行，进出时更新状态。 */
+  #run<T>(
+    status: Exclude<TeamCommitSyncStatus, 'idle'>,
+    work: () => Promise<T>,
+    record: (result: T) => Partial<TeamCommitSyncState>
+  ): Promise<T> {
+    const run = this.#queue.then(async () => {
+      this.#patch({ status, error: null });
+      try {
+        const result = await work();
+        this.#patch({ status: 'idle', ...record(result) });
+        return result;
+      } catch (error) {
+        this.#patch({ status: 'idle', error: error instanceof Error ? error : new Error(String(error)) });
+        throw error;
+      }
+    });
+    // 队列只管先后，不管成败：前一个失败不挡后一个
+    this.#queue = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  #patch(patch: Partial<TeamCommitSyncState>): void {
+    this.#state$.next(Object.freeze({ ...this.#state$.value, ...patch }));
+  }
+
+  /** 从 `start` 起取一批：至多 100 个、序列化之后不超过请求体上限。 */
+  #batchFrom(commits: readonly CommitExchangeRecord[], start: number): readonly CommitExchangeRecord[] {
+    const budget = (this.#options.bodyLimit ?? teamCommitBodyLimit) - envelopeBytes;
+    let bytes = 0;
+    let end = start;
+    while (end < commits.length && end - start < teamCommitBatchLimit) {
+      const size = encoder.encode(JSON.stringify(serializeCommitExchangeRecord(commits[end]))).byteLength + 1;
+      if (bytes + size > budget) break;
+      bytes += size;
+      end++;
+    }
+    if (end === start)
+      throw new TeamCommitError('limit', '单个提交超过了请求体上限，无法上传', {
+        problem: 'commit_too_large',
+        commitId: commits[start].commitId
+      });
+    return commits.slice(start, end);
+  }
+
+  async #push(options: TeamCommitPushOptions): Promise<TeamCommitPushResult> {
+    const { client, partition, workingTree } = this.#options;
+    const since = options.since === undefined ? options.expectedHead : options.since;
+    const { commits } = await workingTree.exportCommits(since === null ? {} : { afterCommitId: since });
+    let head = options.expectedHead;
+    let position = 0;
+    let created = 0;
+    while (position < commits.length) {
+      const batch = this.#batchFrom(commits, position);
+      const operationId = await operationIdOf(partition, options.ref, head, batch);
+      const result = await client.upload(partition, {
+        operationId,
+        ref: options.ref,
+        expectedHead: head,
+        commits: batch
+      });
+      if (result.ok) {
+        head = result.receipt.head;
+        position += batch.length;
+        created += result.receipt.created;
+        continue;
+      }
+      // 服务端的头是这次导出里的某个提交：之前已经传上去了，从它之后接着传
+      const landed = commits.findIndex(commit => commit.commitId === result.head);
+      if (landed < position) return { ok: false, reason: 'diverged', head: result.head, uploaded: position };
+      head = result.head;
+      position = landed + 1;
+    }
+    return { ok: true, head, uploaded: position, created };
+  }
+
+  async #pull(options: TeamCommitPullOptions): Promise<TeamCommitPullResult> {
+    const { client, partition, workingTree } = this.#options;
+    let after = options.afterCommitId;
+    let imported = 0;
+    for (;;) {
+      const page = await client.download(partition, {
+        ref: options.ref,
+        afterCommitId: after,
+        limit: options.pageSize ?? teamCommitPageLimit
+      });
+      if (page.commits.length === 0) return { ok: true, head: page.head, imported };
+      const result = await workingTree.importCommits(page.commits, credentialsOf(await workingTree.status()));
+      if (!result.ok) return { ok: false, reason: 'import_rejected', rejection: result, head: after, imported };
+      imported += result.importedCount;
+      after = page.commits[page.commits.length - 1].commitId;
+      if (!page.more) return { ok: true, head: after, imported };
+    }
+  }
+}

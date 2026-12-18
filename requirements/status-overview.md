@@ -8,10 +8,10 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 161  |
+| ✅ Done        | 162  |
 | 🚧 In Progress | 6    |
 | 👀 In Review   | 5    |
-| 📝 Backlog     | 20   |
+| 📝 Backlog     | 19   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 192  |
 
@@ -285,7 +285,7 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 价值待证：具名使用方只有 Admin，且它已有可用的产品实现；三条都在 [roadmap 立项池](roadmap.md#立项池待-owner-决策未进任何批次)，解锁信号见各故事的「解锁条件」。
 
 - ✅ [US-239 Supabase 团队成员、邀请与协作实时：邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员](stories/adapter/US-239-supabase-team-membership-realtime.md)
-- ⬜ [US-321 Supabase 上的提交图远端交换：服务端存提交与引用，按预期头上传、分页下载，跨设备保留提交身份](stories/collaboration/US-321-supabase-commit-exchange.md)
+- ✅ [US-321 Supabase 上的提交图远端交换：服务端存提交与引用，按预期头上传、分页下载，跨设备保留提交身份](stories/collaboration/US-321-supabase-commit-exchange.md)
 - ⬜ [US-322 仅经 PR 写入：实体声明写入模式，共享数据只能经绑定候选的审核与原子合并改变](stories/collaboration/US-322-pr-only-write-mode.md)
 
 ### [服务端公共包（open-core 上游）](epics/epic-018-server-public-packages.md)

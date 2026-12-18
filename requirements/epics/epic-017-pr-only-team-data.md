@@ -32,7 +32,7 @@ owner: jimmy
 
 ## 目标
 
-- [ ] 提交图远端交换：服务端存提交与引用，按预期头比较交换上传、分页下载，与 working-tree 的导出 / 导入对接（[US-321](../stories/collaboration/US-321-supabase-commit-exchange.md)）
+- [x] 提交图远端交换：服务端存提交与引用，按预期头比较交换上传、分页下载，与 working-tree 的导出 / 导入对接（[US-321](../stories/collaboration/US-321-supabase-commit-exchange.md)）
 - [ ] 仅经 PR 写入：实体声明写入模式；数据 PR、绑定候选的检查与审核、三方字段合并、原子合并与审计（[US-322](../stories/collaboration/US-322-pr-only-write-mode.md)）
 - [x] 团队成员、邀请与协作实时：六项权限的授予与撤回、邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员（[US-239](../stories/adapter/US-239-supabase-team-membership-realtime.md)）
 
@@ -61,5 +61,5 @@ owner: jimmy
 owner 2026-12-18 定。
 
 1. **服务端形态：TypeScript 领域引擎。** Edge Function 与 Node 两个命令入口共用一个引擎，沿用 Admin D-09 第 1 条「不改写为 PL/pgSQL」；Admin 的单测、PostgreSQL 集成用例与全栈 e2e 是现成的回归基线。平台的 Supabase 部署因此从「只装参考 SQL」变成「参考 SQL 加一个函数」；验签与错误上报用 epic-018 的 `@aiao/supabase-jwt`、`@aiao/error-reporting`，批次 23 里排在本 Epic 之前。不采用 PL/pgSQL RPC：三方字段合并、候选、审核聚合与检查都要用 SQL 重写，现有的 TS 用例作废。
-2. **包划分：一个新插件包加三端绑定。** `rx-plugin-<名称>`（名称在 US-321 开工时定）：主入口是客户端（写入模式声明、上传队列、导入、PR 与审核客户端），`./server` 子路径是领域引擎与 fetch 风格的命令入口，SQL 迁移随包发布；三端绑定 `rx-plugin-<名称>-{angular,react,vue}`，API 对称。沿用 epic-018「不按 client/server 拆包」的守则，前端产物不引入 `./server`。
+2. **包划分：一个新插件包加三端绑定。** `rx-plugin-team`（US-321 开工时定名：成员与实时、提交交换与数据 PR 都按团队分区、都在团队的权限之下，US-239 已以这个名字建包与三端绑定，改名只有搬迁成本）：主入口是客户端（写入模式声明、上传队列、导入、PR 与审核客户端），`./server` 子路径是领域引擎与 fetch 风格的命令入口，SQL 迁移随包发布；三端绑定 `rx-plugin-team-{angular,react,vue}`，API 对称。沿用 epic-018「不按 client/server 拆包」的守则，前端产物不引入 `./server`。
 3. **合并规则：平台给默认，应用可配。** 默认取 Admin 现行规则（要求修改阻塞、不能自审、批准随权限代次失效）；审批阶段、主干保护档位与保留已有批准的开关（默认关）由应用按工作台配置；任何配置都不放宽候选绑定、审核聚合与唯一写入口（C04～C06）。

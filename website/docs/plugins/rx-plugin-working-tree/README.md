@@ -550,7 +550,7 @@ if (created.ok) await db.versionManager.switchBranch(created.branch.id);
 
 ## 导入与导出远端提交
 
-把服务端下发的提交**原样**写进本地分支：提交 id、父链、种类、作者、消息、时间与内容指纹都不变，分支头快进到最后一个导入的提交；之后本地的 `commit()` 以它为父继续（US-319）。导出侧交出同一种记录，一台设备导出、服务端认可之后，原样交给另一台设备导入。推送协议、服务端与权威裁决由使用方负责；服务端要的校验与指纹复算不必自己写，见下文「服务端：`./exchange` 子路径」。
+把服务端下发的提交**原样**写进本地分支：提交 id、父链、种类、作者、消息、时间与内容指纹都不变，分支头快进到最后一个导入的提交；之后本地的 `commit()` 以它为父继续（US-319）。导出侧交出同一种记录，一台设备导出、服务端认可之后，原样交给另一台设备导入。推送协议、服务端与权威裁决不在本插件里：Supabase 上的平台实现是 [`@aiao/rx-plugin-team`](https://github.com/aiao-io/aiao/blob/main/packages/rx-plugin-team/README.md) 的「提交图的远端交换」（US-321：上传经命令入口按预期头比较交换、校验父链、作者与内容指纹，下载按页、父先于子，原样交给本节的 `importCommits()`）；自己写服务端时要的校验与指纹复算不必另写，见下文「服务端：`./exchange` 子路径」。
 
 ### `importCommits(commits, options)`
 

@@ -19,7 +19,16 @@
   "include": ["src/**/*.ts"],
   "references": [
     {
+      "path": "../supabase-jwt/tsconfig.lib.json"
+    },
+    {
+      "path": "../error-reporting/tsconfig.lib.json"
+    },
+    {
       "path": "../supabase-sql/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-plugin-history/tsconfig.lib.json"
     },
     {
       "path": "../rx-adapter-supabase/tsconfig.lib.json"
@@ -29,6 +38,9 @@
     },
     {
       "path": "../utils/tsconfig.lib.json"
+    },
+    {
+      "path": "../rx-plugin-working-tree/tsconfig.lib.json"
     },
     {
       "path": "../rx/tsconfig.lib.json"

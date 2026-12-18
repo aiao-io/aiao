@@ -33,7 +33,7 @@ export default defineConfig(() => ({
     reportCompressedSize: true,
     sourcemap: false,
     lib: {
-      // 主入口是客户端；./server 是服务端用的部分，零依赖，前端产物不引入
+      // 主入口是客户端；./server 是服务端用的部分（领域引擎与命令入口），前端产物不引入
       entry: { index: 'src/index.ts', server: 'src/server.ts' },
       name: '@aiao/rx-plugin-team',
       formats: ['es' as const]
@@ -42,7 +42,16 @@ export default defineConfig(() => ({
       // dts 插件生成声明文件天然比 Rolldown 原生链接阶段慢，抑制误报的 PLUGIN_TIMINGS 警告
       checks: { pluginTimings: false },
       // 不打进库里的外部依赖
-      external: ['@aiao/rx', '@aiao/utils', '@supabase/supabase-js', 'rxjs', /^node:/]
+      external: [
+        '@aiao/rx',
+        '@aiao/utils',
+        /^@aiao\/rx-plugin-working-tree(\/|$)/,
+        '@aiao/supabase-jwt',
+        '@aiao/error-reporting',
+        '@supabase/supabase-js',
+        'rxjs',
+        /^node:/
+      ]
     }
   },
   test: {
