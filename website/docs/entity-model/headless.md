@@ -23,7 +23,19 @@ stop();
 form.dispose();
 ```
 
-`snapshot` 提供 `fieldStates`、`fields`、`data`、`initialData`、`errors`、`valid`、`dirty`、`mode` 和 `readonly`。`fieldStates` 包含每个字段的配置、值、展示文本、错误和只读状态。快照中的结构化表单值与内部状态隔离。
+`snapshot` 提供 `fieldStates`、`fields`、`data`、`initialData`、`errors`、`valid`、`dirty`、`mode` 和 `readonly`。快照中的结构化表单值与内部状态隔离。`fieldStates` 按字段顺序给出渲染所需的状态，默认表单读的是同一份：
+
+| 属性           | 含义                                                                                               |
+| -------------- | -------------------------------------------------------------------------------------------------- |
+| `config`       | 字段配置：类型、`format`、`options`、`enumValues`、占位与帮助文本等                                |
+| `value`        | 当前值                                                                                             |
+| `error`        | 该字段的错误：必填等约束，以及尚未修正的解析失败                                                   |
+| `readonly`     | `view` 模式或字段只读；此时 `setField` 不改数据、不发布事件，变更集也不含该字段                    |
+| `hidden`       | 默认表单不渲染、也不校验的字段；值仍随数据提交                                                     |
+| `displayValue` | 只读展示文本：关系字段按候选回显显示名，枚举与多选按 `options` 回显标签，其余按 `format` 格式化    |
+| `relatedItems` | 关系字段（`oneToOne` / `manyToOne`）的候选，读自 `relatedEntityProvider`；没有 provider 时为空数组 |
+
+关系候选在创建控制器、`setFields` 与 `setRelatedEntityProvider` 时读取 provider。传入同一个 provider 也会重读，候选有变化才发布 `relatedItemsChanged`；草稿、输入与解析失败都保留，自己保存输入文本的控件不要据此清空输入，进行中的详情保存也不会因此失效。Angular / Vue 绑定在 effect / `watchEffect` 里重读，provider 读取的 signal / ref（如关联列表）变化时候选与关系显示名自动刷新；React 绑定按 provider 引用同步，候选数据变化时传入新的 provider。
 
 `setField` 先严格解析，失败时保留最近合法值并暴露字段错误；该错误保留到同字段输入合法值、`cancel()` 或宿主重置，期间 `validate()` 与 `submit()` 都拒绝。失败时返回的 `result` 和同时发布的 `validationErrors` 事件只含本次输入的解析错误（与默认表单的 `validationErrors` 输出一致），表单的全量错误读 `snapshot.errors`；`validate()` 发布的 `validationChanged` 是全量结果。控件若在解析失败后回显最近合法值（如受控输入绑定 `snapshot.data`），调用 `discardInput(field)` 丢弃这次输入，提交改按最近合法值校验；默认表单即按此保持原有提交语义。`setData` / `setEntity` 将宿主输入设为新基线并清除旧错误；`cancel` 恢复最近基线。`view` 模式阻止编辑和提交。核心实例由消费方调用 `dispose()` 释放。
 

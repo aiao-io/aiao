@@ -295,6 +295,26 @@ describe('详情和弹窗异步生命周期回归', () => {
     expect(controller.snapshot).toMatchObject({ open: true, saving: false, form: { data: { title: '后续编辑' } } });
   });
 
+  it('换关系候选（React 宿主随关联列表换 provider）不改草稿，也不让进行中的保存失效', async () => {
+    const controller = createEntityDetailController({
+      fields: [
+        { field: 'title', displayName: '标题', type: 'string' },
+        { field: 'owner', displayName: '负责人', type: 'manyToOne', relatedEntityName: 'User' }
+      ],
+      data: { title: '原值', owner: 'u-1' },
+      mode: 'edit',
+      relatedEntityProvider: () => []
+    });
+    const pending = deferred<void>();
+    controller.setField('title', '提交值');
+    const save = controller.save(() => pending.promise);
+    controller.form.setRelatedEntityProvider(() => [{ id: 'u-1', displayName: '张三' }]);
+    expect(controller.form.getFieldState('owner')?.displayValue).toBe('张三');
+    pending.resolve();
+    await save;
+    expect(controller.snapshot).toMatchObject({ open: false, saving: false, form: { data: { title: '提交值' } } });
+  });
+
   it('onSave 内部重入保存也被拒绝', async () => {
     const controller = detail();
     let nested: Promise<unknown> | undefined;

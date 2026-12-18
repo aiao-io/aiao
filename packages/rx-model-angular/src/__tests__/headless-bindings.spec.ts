@@ -1,4 +1,4 @@
-import type { FormFieldConfig } from '@aiao/rx-model';
+import type { FormFieldConfig, RelatedEntityItem } from '@aiao/rx-model';
 import type { EntityListControllerOptions, EntityListLoadContext, EntityListLoadResult } from '@aiao/rx-model/headless';
 import { Component, provideZonelessChangeDetection, signal, type Type, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -51,6 +51,25 @@ class QueryTableHostComponent {
   readonly binding = injectQueryTable(this.options);
 }
 
+const relationFields: FormFieldConfig[] = [
+  { field: 'title', displayName: '标题', type: 'string' },
+  { field: 'owner', displayName: '负责人', type: 'manyToOne', relatedEntityName: 'User' }
+];
+
+/** provider 读信号：关联列表加载完成时 provider 不换新，候选靠绑定的 effect 跟随信号刷新。 */
+@Component({ standalone: true, template: '' })
+class RelationHostComponent {
+  readonly users = signal<RelatedEntityItem[]>([]);
+  readonly options = {
+    fields: relationFields,
+    data: { title: 'A', owner: 'u-1' },
+    mode: 'edit' as const,
+    relatedEntityProvider: () => this.users()
+  };
+  readonly form = injectEntityForm(this.options);
+  readonly detail = injectEntityDetail(this.options);
+}
+
 /** 以 zoneless 变更检测创建宿主组件并完成首次检测。 */
 function mount<T>(type: Type<T>) {
   TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
@@ -92,6 +111,24 @@ describe('Angular headless bindings', () => {
     host.detail.controller.form.setField('title', 'B');
     expect(host.form.snapshot().data['title']).toBe('B');
     expect(host.detail.snapshot().form.data['title']).toBe('B');
+  });
+
+  it('provider 读取的信号变化后，表单与详情的关系候选和展示值随之刷新，草稿保留', () => {
+    const { fixture, host } = mount(RelationHostComponent);
+    host.form.controller.setField('title', 'draft');
+    host.detail.controller.form.setField('title', 'draft');
+    expect(host.form.controller.getFieldState('owner')).toMatchObject({ displayValue: 'u-1', relatedItems: [] });
+
+    host.users.set([{ id: 'u-1', displayName: '张三' }]);
+    fixture.detectChanges();
+
+    for (const form of [host.form.snapshot(), host.detail.snapshot().form]) {
+      expect(form.fieldStates.find(state => state.config.field === 'owner')).toMatchObject({
+        displayValue: '张三',
+        relatedItems: [{ id: 'u-1', displayName: '张三' }]
+      });
+      expect(form.data['title']).toBe('draft');
+    }
   });
 
   it('查询表格会同步宿主能力变化', () => {

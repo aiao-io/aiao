@@ -1,7 +1,7 @@
 import type { EntityListLoadResult, QueryBuilderControllerOptions } from '@aiao/rx-model/headless';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
-import { defineComponent, h, nextTick, reactive } from 'vue';
+import { defineComponent, h, nextTick, reactive, ref } from 'vue';
 import { useEntityForm } from '../entity-form/headless';
 import { useEntityDetail, useEntityList, useQueryBuilder, useQueryTable } from '../headless';
 
@@ -89,6 +89,46 @@ describe('Vue headless bindings', () => {
     expect(vm.form.snapshot.value.data.title).toBe('B');
     expect(vm.detail.snapshot.value.form.data.title).toBe('B');
     expect(vm.form.controller.submit().valid).toBe(true);
+  });
+
+  it('provider 读取的 ref 变化后，表单与详情的关系候选和展示值随之刷新，草稿保留', async () => {
+    const users = ref<{ id: string; displayName: string }[]>([]);
+    const host = defineComponent({
+      setup() {
+        const options = {
+          fields: [
+            { field: 'title', displayName: '标题', type: 'string' as const },
+            { field: 'owner', displayName: '负责人', type: 'manyToOne' as const, relatedEntityName: 'User' }
+          ],
+          data: { title: 'A', owner: 'u-1' },
+          mode: 'edit' as const,
+          // provider 读 ref：关联列表加载完成时 provider 不换新，候选靠绑定跟随 ref 刷新
+          relatedEntityProvider: () => users.value
+        };
+        return { form: useEntityForm(options), detail: useEntityDetail(options) };
+      },
+      render() {
+        return h('div');
+      }
+    });
+    const wrapper = mount(host);
+    const vm = wrapper.vm as unknown as {
+      form: ReturnType<typeof useEntityForm>;
+      detail: ReturnType<typeof useEntityDetail>;
+    };
+    vm.form.controller.setField('title', 'draft');
+    vm.detail.controller.form.setField('title', 'draft');
+
+    users.value = [{ id: 'u-1', displayName: '张三' }];
+    await nextTick();
+
+    for (const form of [vm.form.snapshot.value, vm.detail.snapshot.value.form]) {
+      expect(form.fieldStates.find(state => state.config.field === 'owner')).toMatchObject({
+        displayValue: '张三',
+        relatedItems: [{ id: 'u-1', displayName: '张三' }]
+      });
+      expect(form.data.title).toBe('draft');
+    }
   });
 
   it('查询构建器深度监听原地修改的字段元数据', async () => {

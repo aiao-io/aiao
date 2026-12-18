@@ -5,7 +5,7 @@ import {
   type EntityFormControllerOptions,
   type EntityFormSnapshot
 } from '@aiao/rx-model/headless';
-import { onBeforeUnmount, shallowRef, watch, type ShallowRef } from 'vue';
+import { onBeforeUnmount, shallowRef, watch, watchEffect, type ShallowRef } from 'vue';
 
 /** UseEntityFormResult 的控制器与响应式快照。 */
 export interface UseEntityFormResult {
@@ -31,11 +31,8 @@ export function useEntityForm(options: EntityFormControllerOptions): UseEntityFo
     mode => controller.setMode(mode ?? 'edit'),
     { immediate: true }
   );
-  watch(
-    () => options.relatedEntityProvider,
-    provider => controller.setRelatedEntityProvider(provider),
-    { immediate: true }
-  );
+  // provider 常读 ref（如关联列表）：在 watchEffect 里重读候选，provider 不换新也能跟随数据源刷新
+  watchEffect(() => controller.setRelatedEntityProvider(options.relatedEntityProvider));
   watch(
     [() => options.data, () => options.entity],
     ([data, entity]) => {

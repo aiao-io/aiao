@@ -19,6 +19,7 @@ import type {
   FormFieldValidationError,
   FormMode,
   FormValidationResult,
+  RelatedEntityItem,
   RelatedEntityProvider
 } from './interfaces.js';
 
@@ -52,18 +53,29 @@ export interface EntityFormFieldSnapshot {
   readonly value: unknown;
   readonly error?: FormFieldValidationError;
   readonly readonly: boolean;
+  /** 隐藏字段：默认表单不渲染，也不参与校验；值仍随数据提交。 */
+  readonly hidden: boolean;
+  /** 只读展示文本：关系字段按候选回显显示名，枚举与多选按 `options` 回显标签，其余按 `format` 格式化。 */
   readonly displayValue: string;
+  /**
+   * 关系字段（`oneToOne` / `manyToOne`）的可选条目，读自 `relatedEntityProvider`，只含 `id` 与 `displayName`。
+   * @remarks 没有 provider 或字段未声明关联实体时为空数组（默认表单此时显示「无可选项」提示）；非关系字段没有此属性。
+   */
+  readonly relatedItems?: readonly RelatedEntityItem[];
 }
 
 /**
  * 表单状态变化原因。
  * @remarks `validationErrors` 只描述本次 `setField` 输入的解析失败，与默认表单的 `validationErrors` 输出一致，
  * 不含其他字段的既有错误；全量错误读快照 `errors`，`validate()` 发布的 `validationChanged` 也是全量结果。
+ * `relatedItemsChanged` 只表示关系候选（及随之变化的关系展示值）有变化，数据、输入与解析失败都不变，
+ * 自己保存输入文本的控件不要据此清空输入。
  */
 export type EntityFormEvent =
   | { readonly type: 'fieldChanged'; readonly event: FormFieldChangeEvent }
   | { readonly type: 'validationErrors'; readonly result: FormValidationResult }
   | { readonly type: 'reset'; readonly data: EntityFormData }
+  | { readonly type: 'relatedItemsChanged' }
   | { readonly type: 'submitted'; readonly data: EntityFormData }
   | { readonly type: 'cancelled'; readonly data: EntityFormData };
 
@@ -99,6 +111,8 @@ const parseFailureError = (field: FormFieldConfig, message: string, raw: unknown
   reason: { kind: 'parse', value: cloneStructured(raw) }
 });
 
+const isRelationField = (field: FormFieldConfig): boolean => field.type === 'oneToOne' || field.type === 'manyToOne';
+
 const equalData = (left: EntityFormData, right: EntityFormData): boolean => {
   const leftKeys = Object.keys(left);
   const rightKeys = Object.keys(right);
@@ -114,6 +128,8 @@ export class EntityFormController {
   #fields: FormFieldConfig[];
   readonly #i18n?: ModelI18n;
   #relatedEntityProvider?: RelatedEntityProvider;
+  /** 关系字段 → 最近一次读到的候选；只在构造、`setFields`、`setRelatedEntityProvider` 时读取 provider。 */
+  #relatedItems: ReadonlyMap<string, readonly RelatedEntityItem[]>;
   readonly #listeners = new Set<Listener>();
   #mode: FormMode;
   #data: EntityFormData;
@@ -139,6 +155,7 @@ export class EntityFormController {
       (options.entity ? entityToFormData(options.entity, this.#fields) : createDefaultFormData(this.#fields));
     this.#data = cloneData(source);
     this.#initialData = cloneData(source);
+    this.#relatedItems = this.#readRelatedItems();
     this.#snapshot = this.#buildSnapshot();
     // 回调只用参数、不捕获 this（见 onModelI18nChange）；没有已显示的错误时无文案可刷新
     this.#language = onModelI18nChange(options.i18n, this, form => {
@@ -184,17 +201,24 @@ export class EntityFormController {
       const kept = this.#fields.some(field => field.field === fieldName && field.type === previousTypes.get(fieldName));
       if (!kept) this.#parseFailures.delete(fieldName);
     }
+    this.#relatedItems = this.#readRelatedItems();
     this.#snapshot = this.#buildSnapshot();
     this.#emit({ type: 'reset', data: cloneData(this.#data) });
   }
 
-  /** 更新关系候选提供者并刷新只读展示值。 */
+  /**
+   * 设置关系候选提供者，并重新读取全部关系字段的候选。
+   * @remarks 传入同一个 provider 也会重读：provider 读取的数据源变化后再调用一次即可刷新候选与关系展示值。
+   * 候选有变化才重建快照并发布 `relatedItemsChanged`；数据、输入与解析失败都保留。
+   */
   setRelatedEntityProvider(provider: RelatedEntityProvider | undefined): void {
     this.#assertActive();
-    if (this.#relatedEntityProvider === provider) return;
     this.#relatedEntityProvider = provider;
+    const relatedItems = this.#readRelatedItems();
+    if (structuralEqual([...relatedItems], [...this.#relatedItems])) return;
+    this.#relatedItems = relatedItems;
     this.#snapshot = this.#buildSnapshot();
-    this.#emit({ type: 'reset', data: cloneData(this.#data) });
+    this.#emit({ type: 'relatedItemsChanged' });
   }
 
   /** 切换模式；view 模式会阻止所有字段写入和提交。 */
@@ -314,13 +338,18 @@ export class EntityFormController {
     return {
       mode: this.#mode,
       fields: cloneStructured(this.#fields),
-      fieldStates: this.#fields.map(config => ({
-        config: cloneStructured(config),
-        value: cloneStructured(data[config.field]),
-        error: errors.get(config.field),
-        readonly: this.#mode === 'view' || config.readonly === true,
-        displayValue: this.#displayValue(config, data[config.field])
-      })),
+      fieldStates: this.#fields.map(config => {
+        const relatedItems = this.#relatedItems.get(config.field);
+        return {
+          config: cloneStructured(config),
+          value: cloneStructured(data[config.field]),
+          error: errors.get(config.field),
+          readonly: this.#mode === 'view' || config.readonly === true,
+          hidden: config.hidden === true,
+          displayValue: this.#displayValue(config, data[config.field]),
+          ...(relatedItems && { relatedItems: cloneStructured(relatedItems) })
+        };
+      }),
       data,
       initialData,
       errors: [...errors.values()],
@@ -349,13 +378,25 @@ export class EntityFormController {
     return result;
   }
 
-  #displayValue(field: FormFieldConfig, value: unknown): string {
-    if ((field.type === 'oneToOne' || field.type === 'manyToOne') && field.relatedEntityName) {
-      const item = this.#relatedEntityProvider?.(field.relatedEntityName, field.relatedNamespace).find(
-        entry => entry.id === value
+  /** 按当前 provider 读取每个关系字段的候选；没有 provider 或未声明关联实体的关系字段记为空数组。 */
+  #readRelatedItems(): ReadonlyMap<string, readonly RelatedEntityItem[]> {
+    const provider = this.#relatedEntityProvider;
+    const items = new Map<string, readonly RelatedEntityItem[]>();
+    for (const field of this.#fields) {
+      if (!isRelationField(field)) continue;
+      const entries =
+        field.relatedEntityName ? (provider?.(field.relatedEntityName, field.relatedNamespace) ?? []) : [];
+      items.set(
+        field.field,
+        entries.map(({ id, displayName }) => ({ id, displayName }))
       );
-      if (item) return item.displayName;
     }
+    return items;
+  }
+
+  #displayValue(field: FormFieldConfig, value: unknown): string {
+    const item = this.#relatedItems.get(field.field)?.find(entry => entry.id === value);
+    if (item) return item.displayName;
     if (field.type === 'enum' && field.options)
       return field.options[String(value)]?.label ?? formatEntityFieldValue(field.type, value, field.format);
     if (field.type === 'stringArray' && field.options) {

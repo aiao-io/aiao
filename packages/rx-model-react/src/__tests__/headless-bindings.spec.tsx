@@ -109,6 +109,40 @@ describe('React headless bindings', () => {
     expect(result.current.snapshot.data.title).toBe('B');
   });
 
+  it('宿主换新 provider 后，表单与详情的关系候选和展示值随之刷新，草稿保留', () => {
+    const relationFields = [
+      { field: 'title', displayName: '标题', type: 'string' as const },
+      { field: 'owner', displayName: '负责人', type: 'manyToOne' as const, relatedEntityName: 'User' }
+    ];
+    type Props = { provider: () => { id: string; displayName: string }[] };
+    const { result, rerender } = renderHook(
+      ({ provider }: Props) => {
+        const options = {
+          fields: relationFields,
+          data: { title: 'A', owner: 'u-1' },
+          mode: 'edit' as const,
+          relatedEntityProvider: provider
+        };
+        return { form: useEntityForm(options), detail: useEntityDetail(options) };
+      },
+      { initialProps: { provider: () => [] } as Props }
+    );
+    act(() => {
+      result.current.form.controller.setField('title', 'draft');
+      result.current.detail.controller.form.setField('title', 'draft');
+    });
+
+    rerender({ provider: () => [{ id: 'u-1', displayName: '张三' }] });
+
+    for (const form of [result.current.form.snapshot, result.current.detail.snapshot.form]) {
+      expect(form.fieldStates.find(state => state.config.field === 'owner')).toMatchObject({
+        displayValue: '张三',
+        relatedItems: [{ id: 'u-1', displayName: '张三' }]
+      });
+      expect(form.data.title).toBe('draft');
+    }
+  });
+
   it('StrictMode 回放与卸载只增减订阅：卸载后不留监听，也不终结控制器', async () => {
     const original = EntityFormController.prototype.subscribe;
     let active = 0;

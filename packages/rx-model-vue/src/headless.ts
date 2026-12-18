@@ -22,7 +22,7 @@ import {
   type QueryTableControllerOptions,
   type QueryTableSnapshot
 } from '@aiao/rx-model/headless';
-import { onBeforeUnmount, shallowRef, toRaw, watch, type ShallowRef } from 'vue';
+import { onBeforeUnmount, shallowRef, toRaw, watch, watchEffect, type ShallowRef } from 'vue';
 export { useEntityForm, useEntityFormHeadless, type UseEntityFormResult } from './entity-form/headless';
 
 type Subscribable<TSnapshot> = { snapshot: TSnapshot; subscribe(listener: () => void): () => void; dispose(): void };
@@ -137,11 +137,8 @@ export function useEntityDetail(options: EntityDetailControllerOptions): UseEnti
     mode => result.controller.form.setMode(mode ?? 'edit'),
     { immediate: true }
   );
-  watch(
-    () => options.relatedEntityProvider,
-    provider => result.controller.form.setRelatedEntityProvider(provider),
-    { immediate: true }
-  );
+  // 与 useEntityForm 相同：在 watchEffect 里重读候选，跟随 provider 读取的 ref 刷新
+  watchEffect(() => result.controller.form.setRelatedEntityProvider(options.relatedEntityProvider));
   watch(
     [() => options.data, () => options.entity],
     ([data, entity]) => {

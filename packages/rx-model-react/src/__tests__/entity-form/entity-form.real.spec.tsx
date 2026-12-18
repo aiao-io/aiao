@@ -548,3 +548,89 @@ describe('EntityForm format 语义控件（真实组件）', () => {
     expect(fieldset(container, '评分').textContent).toContain('3.5 ★');
   });
 });
+
+describe('EntityForm 复用表单控制器（US-403 AC#2、#5、#6）', () => {
+  const RELATION_FIELDS: FormFieldConfig[] = [
+    { field: 'name', displayName: '名称', type: 'string', required: true },
+    { field: 'owner', displayName: '负责人', type: 'manyToOne', relatedEntityName: 'User' }
+  ];
+
+  function fieldOf(container: HTMLElement, displayName: string): HTMLElement {
+    const legend = [...container.querySelectorAll('legend')].find(
+      l => l.textContent?.trim().replace(/ \*$/, '') === displayName
+    );
+    if (!legend) throw new Error(`legend not found: ${displayName}`);
+    return legend.parentElement as HTMLElement;
+  }
+
+  it('宿主更新 data 后丢弃本地草稿：提交输出新数据，取消回到新输入', () => {
+    const submitted: EntityFormData[] = [];
+    const cancelled: unknown[] = [];
+    const props = {
+      fields: RELATION_FIELDS,
+      mode: 'edit' as const,
+      onFormSubmitted: (data: EntityFormData) => submitted.push(data),
+      onFormCancelled: () => cancelled.push(null)
+    };
+    const { container, rerender, getByRole } = render(<EntityForm {...props} data={{ name: 'A', owner: null }} />);
+    const nameInput = (): HTMLInputElement => fieldOf(container, '名称').querySelector('input')!;
+
+    fireEvent.change(nameInput(), { target: { value: '本地草稿' } });
+    rerender(<EntityForm {...props} data={{ name: '宿主', owner: null }} />);
+    expect(nameInput().value).toBe('宿主');
+    fireEvent.submit(container.querySelector('form')!);
+    expect(submitted).toEqual([{ name: '宿主', owner: null }]);
+
+    fireEvent.change(nameInput(), { target: { value: '再改' } });
+    fireEvent.click(getByRole('button', { name: '取消' }));
+    expect(nameInput().value).toBe('宿主');
+    expect(cancelled).toHaveLength(1);
+  });
+
+  it('同一次交互里连续两次写入：第二次 fieldChanged 的旧值是第一次写入的值（与 Angular / Vue 一致）', () => {
+    const changes: FormFieldChangeEvent[] = [];
+    const { getByRole } = render(
+      <EntityForm
+        fields={RELATION_FIELDS}
+        data={{ name: 'A', owner: null }}
+        mode='edit'
+        relationFieldAction={({ select }) => (
+          <button
+            type='button'
+            onClick={() => {
+              select('u-1');
+              select('u-2');
+            }}
+          >
+            快速选择
+          </button>
+        )}
+        onFieldChanged={event => changes.push(event)}
+      />
+    );
+    fireEvent.click(getByRole('button', { name: '快速选择' }));
+    expect(changes).toEqual([
+      { field: 'owner', type: 'manyToOne', value: 'u-1', previousValue: null },
+      { field: 'owner', type: 'manyToOne', value: 'u-2', previousValue: 'u-1' }
+    ]);
+  });
+
+  it('关系候选与只读展示值来自控制器快照：宿主换新 provider 后刷新，草稿保留', () => {
+    const base = { fields: RELATION_FIELDS, data: { name: 'A', owner: 'u-1' } };
+    const { container, rerender } = render(<EntityForm {...base} mode='edit' relatedEntityProvider={() => []} />);
+    fireEvent.change(fieldOf(container, '名称').querySelector('input')!, { target: { value: '草稿' } });
+    expect(container.querySelector('[data-testid=relation-empty-hint]')).toBeTruthy();
+
+    rerender(<EntityForm {...base} mode='edit' relatedEntityProvider={() => [{ id: 'u-1', displayName: '张三' }]} />);
+    expect(container.querySelector('[data-testid=relation-empty-hint]')).toBeNull();
+    expect(selectOptions(fieldOf(container, '负责人')).map(option => option.textContent?.trim())).toEqual([
+      '(空)',
+      '张三'
+    ]);
+    expect(fieldOf(container, '名称').querySelector('input')!.value).toBe('草稿');
+
+    rerender(<EntityForm {...base} mode='view' relatedEntityProvider={() => [{ id: 'u-1', displayName: '李四' }]} />);
+    expect(fieldOf(container, '负责人').querySelector('.input-ghost')?.textContent?.trim()).toBe('李四');
+    expect(fieldOf(container, '名称').querySelector('.input-ghost')?.textContent?.trim()).toBe('草稿');
+  });
+});

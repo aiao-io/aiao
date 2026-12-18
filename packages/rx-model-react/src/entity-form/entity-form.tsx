@@ -8,8 +8,7 @@ import { useModelI18n } from '../i18n.js';
  * @fileoverview 元数据驱动表单组件（Angular `EntityFormComponent` 的 React 移植）。
  *
  * 语义与 Angular 侧一致：按字段类型渲染对应输入控件，支持 create / edit / view 三模式；
- * 解析、格式化与校验全部委托 `@aiao/rx-model`
- * （`parseEntityFieldValueStrict` / `validateForm` / `formatEntityFieldValue`）。
+ * 表单状态、解析、校验、只读展示值与关系候选全部来自 `@aiao/rx-model` 的表单控制器（`useEntityForm`）。
  * `data` 输入变化时重置本地表单（Angular 侧 `linkedSignal` 同语义）。
  *
  * @module entity-form
@@ -17,14 +16,12 @@ import { useModelI18n } from '../i18n.js';
 import {
   cn,
   dateFieldDisplay,
-  formatEntityFieldValue,
   type EntityFormData,
   type FormFieldChangeEvent,
   type FormFieldConfig,
   type FormFieldValidationError,
   type FormMode,
   type FormValidationResult,
-  type RelatedEntityItem,
   type RelatedEntityProvider,
   type RelationFieldActionContext
 } from '@aiao/rx-model';
@@ -49,8 +46,8 @@ export interface EntityFormProps {
   /**
    * 关联实体候选提供者（关系字段下拉数据源）。
    *
-   * @remarks 候选按 provider 实例缓存：候选数据变化时传入一个新的 provider 才会重算下拉
-   * （`EntityList` 随关联列表资源的每次发射换新）。
+   * @remarks 候选在 provider 换新时重读：候选数据变化时传入一个新的 provider 才会重算下拉与只读展示的关系显示名
+   * （`EntityList` 随关联列表资源的每次发射换新）。换 provider 不重置已填写的草稿。
    */
   relatedEntityProvider?: RelatedEntityProvider;
   /** 渲染可编辑关联字段的扩展操作。 */
@@ -175,56 +172,28 @@ export function EntityForm({
   const editableFields = useMemo(() => fields.filter(field => !field.hidden), [fields]);
   const isReadonly = mode === 'view';
 
-  /** 关联实体候选：provider 是同步快照，候选变化由宿主换新 provider 驱动重算（Angular / Vue 由信号 / ref 跟随）。 */
-  const relatedItemsMap = useMemo(() => {
-    const map = new Map<string, RelatedEntityItem[]>();
-    if (!relatedEntityProvider) return map;
-    for (const field of editableFields) {
-      if (field.relatedEntityName) {
-        map.set(field.field, relatedEntityProvider(field.relatedEntityName, field.relatedNamespace));
-      }
-    }
-    return map;
-  }, [relatedEntityProvider, editableFields]);
-
-  const displayValueMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const field of editableFields) {
-      if (!isReadonly && field.readonly !== true) continue;
-      const value = formData[field.field];
-      if ((field.type === 'oneToOne' || field.type === 'manyToOne') && field.relatedEntityName) {
-        const items = relatedItemsMap.get(field.field) ?? [];
-        const item = items.find(i => i.id === value);
-        map.set(field.field, item?.displayName ?? formatEntityFieldValue(field.type, value, field.format));
-      } else if (field.type === 'enum' && field.options) {
-        const label = field.options[String(value)]?.label;
-        map.set(field.field, label ?? formatEntityFieldValue(field.type, value, field.format));
-      } else if (field.type === 'stringArray' && field.options) {
-        const items =
-          Array.isArray(value) ? value
-          : typeof value === 'string' ? value.split(',')
-          : [];
-        map.set(field.field, items.map(v => field.options![String(v).trim()]?.label ?? String(v).trim()).join(', '));
-      } else {
-        map.set(field.field, formatEntityFieldValue(field.type, value, field.format));
-      }
-    }
-    return map;
-  }, [editableFields, formData, isReadonly, relatedItemsMap]);
+  /**
+   * 字段的展示值与关系候选都读控制器快照（与 Angular / Vue 同一份状态）。
+   * React 的 provider 是同步快照：候选变化由宿主换新 provider 驱动重读（Angular / Vue 由信号 / ref 跟随）。
+   */
+  const fieldStates = useMemo(
+    () => new Map(formSnapshot.fieldStates.map(state => [state.config.field, state])),
+    [formSnapshot]
+  );
 
   /**
    * 字段变更：严格解析失败输出 validationErrors 且不更新本地数据（Angular 侧同语义）。
    * 受控输入随即回显最近合法值，未通过解析的输入跟着作废，提交仍按最近合法值校验（已发布语义）。
+   * 变更事件原样转发控制器结果：同一次交互里连续写入时，旧值是上一次写入的值而不是渲染时的值。
    */
   const onFieldChange = (field: FormFieldConfig, rawValue: unknown): void => {
-    const previousValue = formData[field.field];
     const result = formController.setField(field.field, rawValue);
     if (!result.ok) {
       formController.discardInput(field.field);
       onValidationErrors?.(result.result);
       return;
     }
-    onFieldChanged?.({ ...result.event, previousValue });
+    onFieldChanged?.(result.event);
   };
 
   const onSubmit = (): void => {
@@ -273,7 +242,9 @@ export function EntityForm({
   const renderFieldInput = (field: FormFieldConfig, errorId: string | undefined): JSX.Element => {
     if (isReadonly || field.readonly === true) {
       return (
-        <div className='input input-ghost flex min-h-10 items-center'>{displayValueMap.get(field.field) ?? ''}</div>
+        <div className='input input-ghost flex min-h-10 items-center'>
+          {fieldStates.get(field.field)?.displayValue ?? ''}
+        </div>
       );
     }
     const errorAttributes = { 'aria-invalid': errorId ? true : undefined, 'aria-describedby': errorId };
@@ -421,7 +392,7 @@ export function EntityForm({
       }
       case 'oneToOne':
       case 'manyToOne': {
-        const relatedItems = relatedItemsMap.get(field.field) ?? [];
+        const relatedItems = fieldStates.get(field.field)?.relatedItems ?? [];
         return (
           <>
             <div className='flex items-center gap-2'>

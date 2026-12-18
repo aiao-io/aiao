@@ -56,8 +56,8 @@ export class EntityDetailController {
     this.#open = options.open ?? true;
     this.#snapshot = this.#buildSnapshot();
     this.#unsubscribeForm = this.form.subscribe((_snapshot, event) => {
-      // 重新校验（含语言变化后刷新文案）不改草稿，不能让进行中的保存会话失效
-      if (event.type !== 'validationChanged') this.#session++;
+      // 重新校验（含语言变化后刷新文案）与关系候选刷新都不改草稿，不能让进行中的保存会话失效
+      if (event.type !== 'validationChanged' && event.type !== 'relatedItemsChanged') this.#session++;
       this.#publish('formChanged');
     });
   }
