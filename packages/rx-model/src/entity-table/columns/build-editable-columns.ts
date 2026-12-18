@@ -13,13 +13,16 @@ import type { RelatedEntityItem } from '../../entity-form/interfaces.js';
 import { modelText, type ModelI18n } from '../../i18n.js';
 import { localizeEntityMetadata } from '../../localized-metadata.js';
 import { actionsColumn, buildPropertyColumn, formatDateValue, type KVSchemaEntry } from './column-utils.js';
-import { COLUMN_READONLY_KEY } from './column-writable.js';
+import { COLUMN_HOST_READONLY_KEY, COLUMN_READONLY_KEY } from './column-writable.js';
 
 /** 仅展示（不可编辑）的系统字段 */
 export const DISPLAY_ONLY_FIELDS = new Set(['createdBy', 'updatedBy']);
 
 /** 系统列（id / createdAt / updatedAt）的列级只读标记 */
 const SYSTEM_COLUMN_READONLY = { [COLUMN_READONLY_KEY]: true } as const;
+
+/** 只因宿主外部只读才不可编辑的列另带的标记（US-542） */
+const HOST_READONLY_MARK = { [COLUMN_HOST_READONLY_KEY]: true } as const;
 
 /** 跳过（不显示为独立列）的系统字段 */
 export const SKIP_FIELDS = new Set(['id', 'createdAt', 'updatedAt']);
@@ -154,6 +157,9 @@ export function buildEditableColumns(
     databaseScope
   } = options;
   const readOnly = instanceReadOnly || hostReadOnly;
+  /** 只因宿主的外部只读才不可编辑的列另带标记：双击只读行时照旧提示「仅可查看」 */
+  const markHost = (column: ColumnDefine, ownReadonly: boolean): ColumnDefine =>
+    hostReadOnly && !instanceReadOnly && !ownReadonly ? Object.assign(column, HOST_READONLY_MARK) : column;
 
   const metadata = localizeEntityMetadata(source, i18n);
   // 删除按行派生：简写与行无关、结论同实体级；规则形式看这一行的作用域（US-029）
@@ -167,17 +173,20 @@ export function buildEditableColumns(
     if (DISPLAY_ONLY_FIELDS.has(key) || SKIP_FIELDS.has(key)) continue;
     const raw = prop as Record<string, unknown>;
     columns.push(
-      buildPropertyColumn({
-        i18n,
-        field: key,
-        title: prop.displayName ?? key,
-        type: prop.type,
-        readonly: readOnly || raw['readonly'] === true,
-        enumValues: raw['enum'] as string[] | undefined,
-        keyValueSchema: prop.type === PropertyType.keyValue ? buildKeyValueSchema(prop) : undefined,
-        format: raw['format'] as FieldFormat | undefined,
-        options: raw['options'] as FieldOptions | undefined
-      })
+      markHost(
+        buildPropertyColumn({
+          i18n,
+          field: key,
+          title: prop.displayName ?? key,
+          type: prop.type,
+          readonly: readOnly || raw['readonly'] === true,
+          enumValues: raw['enum'] as string[] | undefined,
+          keyValueSchema: prop.type === PropertyType.keyValue ? buildKeyValueSchema(prop) : undefined,
+          format: raw['format'] as FieldFormat | undefined,
+          options: raw['options'] as FieldOptions | undefined
+        }),
+        raw['readonly'] === true
+      )
     );
   }
 
@@ -196,15 +205,18 @@ export function buildEditableColumns(
   for (const [fkField, relation] of metadata.foreignKeyRelationMap as Map<string, EntityRelationMetadata>) {
     const type = relation.kind === RelationKind.ONE_TO_ONE ? 'oneToOne' : 'manyToOne';
     columns.push(
-      buildPropertyColumn({
-        i18n,
-        field: fkField,
-        title: relation.displayName ?? fkField,
-        type,
-        readonly: readOnly,
-        nullable: (relation as Record<string, unknown>)['nullable'] === true,
-        relatedItemsProvider: relatedItemsProviderFactory?.(fkField, relation.mappedEntity)
-      })
+      markHost(
+        buildPropertyColumn({
+          i18n,
+          field: fkField,
+          title: relation.displayName ?? fkField,
+          type,
+          readonly: readOnly,
+          nullable: (relation as Record<string, unknown>)['nullable'] === true,
+          relatedItemsProvider: relatedItemsProviderFactory?.(fkField, relation.mappedEntity)
+        }),
+        false
+      )
     );
   }
 

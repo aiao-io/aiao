@@ -508,6 +508,31 @@ describe('buildEditableColumns', () => {
     expect(names).toEqual(['view-action']);
   });
 
+  it('外部只读（US-542）：本可编辑的属性列与外键列另带宿主只读标记，只读实例与本就只读的列不带', () => {
+    const meta = makeMeta({
+      propertyMap: new Map([
+        ['title', { name: 'title', columnName: 'title', type: PropertyType.string }],
+        ['code', { name: 'code', columnName: 'code', type: PropertyType.string, readonly: true } as never]
+      ]),
+      foreignKeyRelationMap: new Map([
+        [
+          'ownerId',
+          { name: 'owner', kind: RelationKind.MANY_TO_ONE, mappedEntity: 'Owner', displayName: 'Owner' } as never
+        ]
+      ])
+    });
+    const hostMarks = (options: { readOnly?: boolean; hostReadOnly?: boolean }) =>
+      Object.fromEntries(
+        (buildEditableColumns(meta, options) as Record<string, unknown>[])
+          .filter(column => ['title', 'code', 'ownerId'].includes(String(column['field'])))
+          .map(column => [column['field'], column['_hostReadonly'] === true])
+      );
+
+    expect(hostMarks({ hostReadOnly: true })).toEqual({ title: true, code: false, ownerId: true });
+    expect(hostMarks({ readOnly: true })).toEqual({ title: false, code: false, ownerId: false });
+    expect(hostMarks({ readOnly: true, hostReadOnly: true })).toEqual({ title: false, code: false, ownerId: false });
+  });
+
   it('透传操作列最大宽度，不设置最小宽度', () => {
     const columns = buildEditableColumns(makeMeta(), { actionsMaxWidth: 180 });
     const actions = columns.at(-1)!;

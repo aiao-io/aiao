@@ -1374,6 +1374,7 @@ test(
           'entity',
           'entityId',
           'namespace',
+          'transactionId',
           'type'
         ]);
         expect(notice).toMatchObject({ namespace: 'public', entity: 'PublishedCatalogItem', bucket: 'public' });

@@ -42,7 +42,8 @@ import {
   LEGACY_RESTORE_MARKER_TABLE,
   LEGACY_SYSTEM_TABLES,
   legacySystemTableName,
-  legacyTombstoneRowNames
+  legacyTombstoneRowNames,
+  SYSTEM_TABLES_BORN_AFTER_RENAME
 } from '../system/legacy-system-names.js';
 import { get_table_name_by_metadata } from '../table-name-resolver.js';
 import type { LegacyUpgradeSuiteOptions, SqliteBackupHarness } from '../testing.js';
@@ -428,7 +429,14 @@ export const legacyUpgradeSuite = (harness: SqliteBackupHarness, options: Legacy
       try {
         for (const plugin of options.systemPlugins ?? []) probe.use(plugin);
         expect(probe.systemEntities).toEqual(expect.arrayContaining([...CORE_SYSTEM_ENTITIES]));
-        const legacy = probe.systemEntities.map(Entity => legacySystemTableName(physical(Entity)));
+        const tables = probe.systemEntities.map(physical);
+        // 改名之后才有的表没有旧名；登记在那份清单里的必须真是现在的系统表，清单不能比现状多
+        expect(tables).toEqual(
+          expect.arrayContaining(options.systemPlugins ? [...SYSTEM_TABLES_BORN_AFTER_RENAME] : [])
+        );
+        const legacy = tables
+          .filter(table => !SYSTEM_TABLES_BORN_AFTER_RENAME.includes(table))
+          .map(table => legacySystemTableName(table));
         expect(legacy).not.toContain(undefined);
         // 调用方把贡献系统实体的插件都给全了，两份清单必须完全相等：旧名清单漏一张，那张表升级后就成了孤儿
         if (options.systemPlugins) expect(new Set(legacy)).toEqual(new Set(LEGACY_SYSTEM_TABLES));
