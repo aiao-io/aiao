@@ -680,6 +680,38 @@ describe('EntityListComponent（真实组件）', () => {
     expect(confirmed[0].map(e => e.id)).toEqual([a.id]);
   });
 
+  it('选择模式：换筛选条件不清空已勾选的项，回到全量时仍勾着，确认输出当前列表里勾选的实体', async () => {
+    const alpha = await seedTodo('pick-alpha');
+    await seedTodo('pick-beta');
+    const { component, confirmed } = await renderList({ mode: 'select' });
+    await FLUSH();
+    await vi.waitFor(() => expect(component.tableRecords()).toHaveLength(2));
+    component.onCellChanged({
+      col: 1,
+      row: 1,
+      field: '__selected',
+      value: true,
+      record: { id: alpha.id } as EntityTableRecord
+    });
+    expect(component.selectedCount()).toBe(1);
+
+    const filterBy = async (value: string): Promise<void> => {
+      component.onQueryChange({ combinator: 'and', rules: [{ field: 'title', operator: 'contains', value }] });
+      component.applyFilter();
+      await FLUSH();
+    };
+    await filterBy('beta');
+    await vi.waitFor(() => expect(component.tableRecords().map(r => r['title'])).toEqual(['pick-beta']));
+    expect(component.selectedCount()).toBe(1);
+
+    await filterBy('pick');
+    await vi.waitFor(() => expect(component.tableRecords()).toHaveLength(2));
+    expect(component.tableRecords().find(r => r['id'] === alpha.id)?.['__selected']).toBe(true);
+
+    component.confirmSelection();
+    expect((confirmed as Array<Array<{ id: string }>>).map(entities => entities.map(e => e.id))).toEqual([[alpha.id]]);
+  });
+
   it('选择模式：未选中时 confirm 走 selectionCancelled', async () => {
     await seedTodo('nothing-selected');
     const { component, cancelled } = await renderList({ mode: 'select' });

@@ -616,6 +616,34 @@ describe('EntityList（真实组件）', () => {
     expect(confirmed[0].map(e => e.id)).toEqual([a.id]);
   });
 
+  it('选择模式：换筛选条件不清空已勾选的项，回到全量时仍勾着，确认输出当前列表里勾选的实体', async () => {
+    const alpha = await seedTodo('pick-alpha');
+    await seedTodo('pick-beta');
+    const { confirmed, container, getByRole } = await renderList({ mode: 'select' });
+    await waitFor(() => expect(tableOf().records).toHaveLength(2));
+    const rowOf = (id: string): number => tableOf().records.findIndex(r => r['id'] === id) + 1;
+    act(() => tableOf().emit('checkbox_state_change', { col: 1, row: rowOf(alpha.id), checked: true }));
+    await waitFor(() => expect(container.textContent).toContain('已选 1 项'));
+
+    const filterBy = (value: string, first: boolean): void => {
+      fireEvent.click(getByRole('button', { name: /^筛选/ }));
+      const panel = getByRole('dialog', { name: '筛选' });
+      if (first) configureContainsRule(panel);
+      fireEvent.change(within(panel).getByPlaceholderText('输入值'), { target: { value } });
+      fireEvent.click(within(panel).getByRole('button', { name: '确定' }));
+    };
+    filterBy('beta', true);
+    await waitFor(() => expect(tableOf().records.map(r => r['title'])).toEqual(['pick-beta']));
+    expect(container.textContent).toContain('已选 1 项');
+
+    filterBy('pick', false);
+    await waitFor(() => expect(tableOf().records).toHaveLength(2));
+    expect(tableOf().records.find(r => r['id'] === alpha.id)?.['__selected']).toBe(true);
+
+    fireEvent.click([...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '确认添加')!);
+    expect(confirmed.map(entities => entities.map(e => e.id))).toEqual([[alpha.id]]);
+  });
+
   it('选择模式：只读实体仍可勾选关联', async () => {
     const invoice = new Invoice({ title: 'readonly selectable' });
     await invoice.save();

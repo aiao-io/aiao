@@ -113,6 +113,8 @@ When the list must follow the database in real time, use `watch` instead of `loa
 
 `queueUpdate(id, changes)` merges the changes queued in the same microtask per row and hands them to `onUpdateMany(rows)` in one write (the default list's cell edits and pastes go through it; `applyEntityRowChanges` writes only the fields that really changed and restores them on failure). Queuing counts as an unfinished write, so reordering is closed until the batch settles.
 
+By default, a query, sort, or paging change clears the selection, and record updates keep only the records still on the current page. `retainSelection: true` keeps the selected ids across those changes, while `select` can still only add records on the current page; the default list uses it, so in the relation picker dialog, checking a row and then filtering for the next one keeps the earlier checks, and confirming outputs the checked entities in the current list.
+
 ### Relation tabs in the detail
 
 `buildDetailTabs(metadata, i18n)` produces the same tabs as the default detail: the basic form first, then one `type: 'table'` tab per one-to-many or many-to-many relation, carrying `relationName`, `relatedEntityName`, `relationKind`, and the foreign key or mapped property. Show a relation view with a list controller, taking the fixed condition and the create prefill from the same functions the default detail's relation table uses:

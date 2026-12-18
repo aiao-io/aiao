@@ -61,6 +61,8 @@ function repositoryListOptions(
     query: options.query,
     sorts: options.sorts,
     pageSize: PAGE_SIZE,
+    // 关联选择弹窗里先勾选、再筛选找下一条：勾选跨筛选与排序保留，与默认列表改用控制器之前一致
+    retainSelection: true,
     capabilities: options.capabilities,
     history: options.history,
     watch:

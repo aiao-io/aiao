@@ -123,6 +123,8 @@ Vue 的同名 `use*` composable 返回 `{ controller, snapshot }`，`snapshot` �
 
 `queueUpdate(id, changes)` 把同一微任务里排入的改动按行合并，交给 `onUpdateMany(rows)` 一次落库（默认列表的单元格编辑与粘贴走这里，`applyEntityRowChanges` 只写真正变化的字段、失败时还原）。排入即算未完成的写入，重排随之关闭，这一批落定后恢复。
 
+缺省时换查询、排序或分页即清空选择，记录更新后只保留当前页仍在的记录。`retainSelection: true` 让已选的 id 跨这些变化保留，`select` 仍只能新选当前页里的记录；默认列表用它，关联选择弹窗里先勾选、再筛选找下一条时勾选不丢，确认时输出当前列表里勾选的实体。
+
 ### 撤销 / 重做与手动排序
 
 列表与 QueryTable 可以接入默认列表用的同一套历史与手动排序，可用性判据与默认列表一致：

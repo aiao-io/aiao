@@ -154,4 +154,18 @@ describe('createRepositoryListController', () => {
     expect(list.snapshot.reorder).toBeUndefined();
     list.dispose();
   });
+
+  it('默认列表的勾选跨筛选与排序保留（与改用控制器之前一致）', () => {
+    const db = database();
+    const list = setup(db);
+    list.subscribe(() => undefined);
+    db.results.next([task('a'), task('b')]);
+    list.select(['a']);
+
+    list.setQuery({ combinator: 'and', rules: [{ field: 'title', operator: 'contains', value: 'b' }] });
+    db.results.next([task('b')]);
+    list.setSorts([{ field: 'title', sort: 'desc' }]);
+    expect(list.snapshot.selectedIds).toEqual(['a']);
+    list.dispose();
+  });
 });

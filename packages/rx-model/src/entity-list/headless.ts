@@ -147,6 +147,12 @@ export interface EntityListControllerOptions<T extends EntityInstance = EntityIn
   readonly watch?: (context: EntityListWatchContext) => Subscribable<EntityListLoadResult<T>>;
   readonly onCreate?: (data: Record<string, unknown>) => Promise<T> | T;
   readonly onUpdate?: (record: T, changes: Record<string, unknown>) => Promise<T | void> | T | void;
+  /**
+   * 选择跨视图保留；只在构造时读取。
+   * @remarks 缺省时换查询、排序或分页即清空选择，记录更新后只保留当前页仍在的记录。为真时这些都不清掉已选的 id
+   * （如关联选择弹窗里先勾选、再筛选找下一条）：`select` 仍只能新选当前页里的记录，已选而不在当前页的照样保留。
+   */
+  readonly retainSelection?: boolean;
   /** 合并写入（`queueUpdate`）的落库动作：一次收到同一批里每一行合并后的改动，通常在一个事务里写入。 */
   readonly onUpdateMany?: (rows: readonly EntityListRowChanges<T>[]) => Promise<void> | void;
   readonly onDelete?: (record: T) => Promise<void> | void;
@@ -263,6 +269,7 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
   readonly #onUpdateMany?: EntityListControllerOptions<T>['onUpdateMany'];
   readonly #onDelete?: EntityListControllerOptions<T>['onDelete'];
   readonly #historySource?: EntityListHistorySource;
+  readonly #retainSelection: boolean;
   #history: HistoryValues = { undoCount: 0, redoCount: 0, undoBarrier: null, redoBarrier: null };
   #historySubscription: Subscription | undefined;
   readonly #reorder?: EntityListReorderOptions<T>;
@@ -314,6 +321,7 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     this.#onUpdateMany = options.onUpdateMany;
     this.#onDelete = options.onDelete;
     this.#historySource = options.history;
+    this.#retainSelection = options.retainSelection === true;
     this.#reorder = options.reorder;
     this.#input = captureInput(options);
     this.#snapshot = this.#buildSnapshot();
@@ -504,7 +512,7 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     if (this.#isConstrainedView() && !this.#load) {
       this.#records = [];
       this.#total = undefined;
-      this.#selectedIds = [];
+      this.#releaseSelection();
       this.#publish({ type: 'created', record: created });
       return created;
     }
@@ -542,7 +550,7 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
       if (this.#isConstrainedView() && !this.#load) {
         this.#records = [];
         this.#total = undefined;
-        this.#selectedIds = [];
+        this.#releaseSelection();
         this.#publish({ type: 'updated', record: replacement ?? record });
         return replacement ?? record;
       }
@@ -619,10 +627,11 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     if (this.#load && deleted.size > 0) await this.refresh();
   }
 
-  /** 选择当前页中存在的实体，自动去重和过滤未知 ID。 */
+  /** 选择当前页中存在的实体，自动去重和过滤未知 ID；保留选择时已选而不在当前页的也照样保留。 */
   select(ids: readonly string[]): void {
     this.#assertActive();
-    const known = new Set(this.#records.map(record => record.id));
+    const kept = this.#retainSelection ? this.#selectedIds : [];
+    const known = new Set([...this.#records.map(record => record.id), ...kept]);
     this.#selectedIds = [...new Set(ids)].filter(id => known.has(id));
     this.#publish({ type: 'selectionChanged', selectedIds: this.#selectedIds });
   }
@@ -783,8 +792,9 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     return this.#query !== undefined || this.#sorts.length > 0 || this.#page > 0;
   }
 
-  /** 选择只保留当前页仍在的记录。 */
+  /** 选择只保留当前页仍在的记录；保留选择时不裁剪。 */
   #pruneSelection(): void {
+    if (this.#retainSelection) return;
     const known = new Set(this.#records.map(record => record.id));
     this.#selectedIds = this.#selectedIds.filter(id => known.has(id));
   }
@@ -798,9 +808,14 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     if (clearRecords) {
       this.#records = [];
       this.#total = undefined;
-      this.#selectedIds = [];
+      this.#releaseSelection();
       this.#window = 1;
     }
+  }
+
+  /** 视图换了或当前页被清空：不保留选择时清空。 */
+  #releaseSelection(): void {
+    if (!this.#retainSelection) this.#selectedIds = [];
   }
 
   /** 已知是否还有下一页：有总数时按总数算；活查询按窗口是否装满判断；其余未知。 */
@@ -821,7 +836,7 @@ export class EntityListController<T extends EntityInstance = EntityInstance> {
     if (this.#watch) return;
     if (this.#isConstrainedView() && !this.#load) {
       this.#records = [];
-      this.#selectedIds = [];
+      this.#releaseSelection();
       this.#total = undefined;
       return;
     }

@@ -383,3 +383,44 @@ describe('headless 列表合并写入', () => {
     list.dispose();
   });
 });
+
+describe('headless 列表保留选择（retainSelection）', () => {
+  const query = (value: string) => ({ combinator: 'and', rules: [{ field: 'title', operator: 'contains', value }] });
+
+  it('换查询、排序与记录推送都不清掉选择；只能新选当前页里的记录，已选的不在当前页也保留', () => {
+    const source = liveSource();
+    const list = createEntityListController<Row>({ watch: source.watch, retainSelection: true });
+    list.subscribe(() => undefined);
+    source.push('a', 'b');
+    list.select(['a']);
+
+    list.setQuery(query('b'));
+    source.push('b');
+    expect(list.snapshot.selectedIds).toEqual(['a']);
+
+    list.select([...list.snapshot.selectedIds, 'b', 'zz']);
+    expect(list.snapshot.selectedIds).toEqual(['a', 'b']);
+
+    list.setSorts([{ field: 'title', sort: 'asc' }]);
+    source.push('a', 'b');
+    expect(list.snapshot.selectedIds).toEqual(['a', 'b']);
+
+    list.select(['b']);
+    expect(list.snapshot.selectedIds).toEqual(['b']);
+    list.dispose();
+  });
+
+  it('缺省时换查询即清空选择，记录推送后只保留当前页仍在的记录', () => {
+    const source = liveSource();
+    const list = createEntityListController<Row>({ watch: source.watch });
+    list.subscribe(() => undefined);
+    source.push('a', 'b');
+    list.select(['a', 'b']);
+    source.push('b');
+    expect(list.snapshot.selectedIds).toEqual(['b']);
+
+    list.setQuery(query('b'));
+    expect(list.snapshot.selectedIds).toEqual([]);
+    list.dispose();
+  });
+});
