@@ -33,6 +33,7 @@ import {
   commitRowMove,
   createEntityDirtyTracker,
   createListViewState,
+  decorateEntityRows,
   deriveEntityCapabilities,
   deriveRowCapabilities,
   deriveWriteBlockedReason,
@@ -43,13 +44,16 @@ import {
   organizeFields,
   parsePropertyColumnValue,
   projectEntityList,
+  readOnlyEntityListSource,
   sourceListColumns,
   updateSourceRows,
+  withRowDecorationColumn,
   type BatchChangeItem,
   type CellChangeEvent,
   type EntityFormData,
   type EntityInstance,
   type EntityListDataSource,
+  type EntityRowDecorator,
   type EntityTableRecord,
   type FieldMetadata,
   type FilterQuery,
@@ -169,6 +173,13 @@ interface PendingEntityChange {
   changes: Record<string, unknown>;
 }
 
+/** 写入口全关的原因 → 顶部说明的词条。 */
+const WRITE_BLOCKED_KEYS = {
+  'read-only-instance': 'list.writeBlocked.readOnly',
+  'read-only-host': 'list.writeBlocked.host',
+  'grants-unknown': 'list.writeBlocked.grantsUnknown'
+} as const;
+
 /** {@link EntityList} 的 props。 */
 export interface EntityListProps {
   /** 列表标题与计数之后的工具。 */
@@ -224,6 +235,25 @@ export interface EntityListProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** 渲染新建表单中可编辑关联字段的扩展操作。 */
   relationFieldAction?: EntityDetailDialogData['relationFieldAction'];
+  /**
+   * 外部只读（US-542）：为真时关掉新建、编辑、删除、拖拽排序与批量写，详情以查看模式打开。
+   *
+   * @remarks
+   * 宿主页面在拉取进行中、空间归档或降权期间临时打开；改回假时入口按实例与授权恢复。
+   * 只关界面入口，不拦 `repository.save()`。Angular / Vue 端同名入参。
+   */
+  readOnly?: boolean;
+  /** 外部只读的原因，显示在列表顶部（读屏可读）；不传时显示内置说明。 */
+  readOnlyReason?: string;
+  /** 撤销开关（US-542）：为假时撤销与重做按钮不显示、Ctrl+Z / Ctrl+Shift+Z 不响应；默认 `true`。 */
+  undoEnabled?: boolean;
+  /**
+   * 行装饰位（US-542）：按行给出徽标与色调，渲染在行首的标记列，可读名进当前行的读屏描述。
+   *
+   * @remarks
+   * 只改展示，不改变行的可编辑性与 `_readonly`。
+   */
+  rowDecoration?: EntityRowDecorator;
 }
 
 /**
@@ -232,7 +262,7 @@ export interface EntityListProps {
 export function EntityList({
   toolbarStart,
   toolbarEnd,
-  dataSource,
+  dataSource: hostDataSource,
   namespace,
   name,
   actionsMaxWidth,
@@ -251,11 +281,20 @@ export function EntityList({
   onSelectionConfirmed,
   onSelectionCancelled,
   onDirtyChange,
-  relationFieldAction
+  relationFieldAction,
+  readOnly = false,
+  readOnlyReason,
+  undoEnabled = true,
+  rowDecoration
 }: EntityListProps): JSX.Element {
   const { t, runtime: modelI18n } = useModelI18n();
 
   const rx = useAiaoRx();
+  /** 外部只读时数据源去掉新增、写入与删除（US-542）。 */
+  const dataSource = useMemo(
+    () => (hostDataSource && readOnly ? readOnlyEntityListSource(hostDataSource) : hostDataSource),
+    [hostDataSource, readOnly]
+  );
 
   const entityKey = `${namespace}:${name}`;
 
@@ -401,10 +440,10 @@ export function EntityList({
     const subscription = rx.grants.snapshot$.subscribe(setGrants);
     return () => subscription.unsubscribe();
   }, [rx]);
-  /** 能力派生的实例侧上下文：只读实例、授权快照与本库的作用域键（库级作用域的实体按它判，US-039）。 */
+  /** 能力派生的实例侧上下文：只读实例、外部只读（US-542）、授权快照与本库的作用域键（US-039）。 */
   const capabilityContext = useMemo(
-    () => ({ readOnly: rx.readOnly, grants, databaseScope: rx.grants.databaseScope }),
-    [rx, grants]
+    () => ({ readOnly: rx.readOnly, hostReadOnly: readOnly, grants, databaseScope: rx.grants.databaseScope }),
+    [rx, readOnly, grants]
   );
 
   /** 当前实体的界面能力，由 `permissions` 与授权快照派生（US-027 / US-029）；未注册实体无元数据可派生，为 `undefined`。 */
@@ -414,10 +453,10 @@ export function EntityList({
   );
 
   /** 整个实体的写入口为什么都关着（US-029 AC#20）：列表顶部据此给出可读的原因。 */
-  const writeBlockedReason = useMemo(
-    () => (entityCls ? deriveWriteBlockedReason(getEntityMetadata(entityCls), capabilityContext) : undefined),
-    [entityCls, capabilityContext]
-  );
+  const writeBlockedReason = useMemo(() => {
+    if (entityCls) return deriveWriteBlockedReason(getEntityMetadata(entityCls), capabilityContext);
+    return readOnly ? 'read-only-host' : undefined;
+  }, [entityCls, capabilityContext, readOnly]);
 
   // ── 历史 / 撤销重做（@aiao/rx-plugin-history 装配的 versionManager）──
   const vHistory = useMemo<HistoryScopeAPI>(() => {
@@ -527,6 +566,7 @@ export function EntityList({
 
   /** 当前列表是否允许拖拽排序（US-028 阶段 B）：看到的行必须恰好是一条完整排序域 */
   const rowDragEnabled =
+    !readOnly &&
     activeViewState.groupBy === null &&
     canReorderEntityList({
       metadata: entityCls ? getEntityMetadata(entityCls) : undefined,
@@ -555,7 +595,9 @@ export function EntityList({
 
   /** 当前实体不接受从列表新增：`create` 只许系统写，或已在祖先创建链路中（循环创建检测）。 */
   const isCreateBlocked =
-    dataSource ? !dataSource.create : capabilities?.canCreate === false || creationChain.includes(entityKey);
+    dataSource ?
+      !dataSource.create
+    : readOnly || capabilities?.canCreate === false || creationChain.includes(entityKey);
 
   const queryBuilderFields = useMemo<FieldMetadata[]>(() => {
     if (dataSource) return [...dataSource.fields];
@@ -573,7 +615,11 @@ export function EntityList({
       ...(inst as Record<string, unknown>),
       ...(readonlyRowIds.has(inst.id) ? { _readonly: true } : {})
     }));
-    const draftRecords = localDraftItems.map(inst => ({ ...(inst as Record<string, unknown>) }));
+    // 外部只读时草稿行同样只读（US-542）
+    const draftRecords = localDraftItems.map(inst => ({
+      ...(inst as Record<string, unknown>),
+      ...(readOnly ? { _readonly: true } : {})
+    }));
     let records: EntityTableRecord[] = [...draftRecords, ...dbRecords];
     if (isSelectMode) {
       records = records
@@ -581,7 +627,7 @@ export function EntityList({
         .map(record => ({ ...record, __selected: selectedIds.has(record['id'] as string) }));
     }
     return records;
-  }, [instances, localDraftItems, isSelectMode, alreadyLinkedIds, selectedIds, readonlyRowIds]);
+  }, [instances, localDraftItems, isSelectMode, alreadyLinkedIds, selectedIds, readonlyRowIds, readOnly]);
 
   const columnsCache = useMemo(() => {
     t('common.actions');
@@ -630,16 +676,16 @@ export function EntityList({
   }, [columnsCache, entityKey, isSelectMode, t, dataSource, modelI18n]);
 
   const tableColumns = useMemo(
-    () => applyListViewColumns(baseTableColumns, activeViewState),
-    [activeViewState, baseTableColumns]
+    () => withRowDecorationColumn(applyListViewColumns(baseTableColumns, activeViewState), !!rowDecoration, modelI18n),
+    [activeViewState, baseTableColumns, rowDecoration, modelI18n]
   );
   const viewFields = useMemo(
     () => getListViewFields(applyListViewColumns(baseTableColumns, { ...activeViewState, hiddenFields: [] })),
     [activeViewState, baseTableColumns]
   );
   const tableRecords = useMemo(
-    () => buildListViewRecords(projected ?? sourceTableRecords, activeViewState),
-    [activeViewState, sourceTableRecords, projected]
+    () => buildListViewRecords(decorateEntityRows(projected ?? sourceTableRecords, rowDecoration), activeViewState),
+    [activeViewState, sourceTableRecords, projected, rowDecoration]
   );
   const listTableOptions = useMemo(() => {
     t('common.actions');
@@ -790,6 +836,8 @@ export function EntityList({
         });
         return;
       }
+      // 外部只读：画布事件不进写入（US-542）
+      if (readOnly) return;
       const id = event.record['id'] as string;
       const cls = entityClsRef.current;
       let value = event.value;
@@ -799,7 +847,7 @@ export function EntityList({
       }
       enqueue(id, { [event.field]: value });
     },
-    [enqueue]
+    [enqueue, readOnly]
   );
 
   const undo = useCallback((): void => {
@@ -950,12 +998,13 @@ export function EntityList({
 
   const onBatchUpdated = useCallback(
     (mutations: BatchChangeItem[]): void => {
+      if (readOnly) return;
       for (const { recordId, changes } of mutations) {
         const filtered = Object.fromEntries(Object.entries(changes).filter(([k]) => k && k !== 'actions'));
         if (Object.keys(filtered).length) enqueue(recordId, filtered);
       }
     },
-    [enqueue]
+    [enqueue, readOnly]
   );
 
   // 放下那一刻的判定经 ref 读：VTable 事件回调里拿不到本轮渲染的闭包
@@ -1012,9 +1061,10 @@ export function EntityList({
     setFilterQuery({ ...EMPTY_FILTER });
   }, []);
 
-  /** Ctrl+Z / Ctrl+Shift+Z 键盘快捷键驱动 undo / redo（输入框内不拦截）。 */
+  /** Ctrl+Z / Ctrl+Shift+Z 键盘快捷键驱动 undo / redo（输入框内不拦截；撤销开关关闭时不响应）。 */
   const onKeydown = useCallback(
     (event: React.KeyboardEvent): void => {
+      if (!undoEnabled) return;
       const tag = (event.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if ((event.ctrlKey || event.metaKey) && event.key === 'z') {
@@ -1031,7 +1081,7 @@ export function EntityList({
         }
       }
     },
-    [canRedo, canUndo, redo, undo]
+    [canRedo, canUndo, redo, undo, undoEnabled]
   );
 
   /** 级联新增提交：有父实体时注册到关系并进本地草稿，否则新建落库。 */
@@ -1177,9 +1227,9 @@ export function EntityList({
           {toolbarStart}
         </div>
         <div className='flex flex-wrap items-center gap-2'>
-          {!isSelectMode && (
+          {!isSelectMode && undoEnabled && (
             <>
-              {/* Undo / Redo */}
+              {/* Undo / Redo（撤销开关关闭时不显示，US-542） */}
               <Button
                 className='btn btn-xs btn-ghost'
                 disabled={!canUndo}
@@ -1252,18 +1302,16 @@ export function EntityList({
         </div>
       </div>
 
-      {/* 写入口全关的原因（US-029 AC#20）：只读实例，或授权快照还没取到 */}
+      {/* 写入口全关的原因（US-029 AC#20）：只读实例、外部只读（US-542，显示宿主传入的原因），或授权快照还没取到 */}
       {writeBlockedReason !== undefined && (
         <div
           role='status'
           data-testid='entity-write-blocked'
           className='alert alert-info rounded-none px-4 py-2 text-sm'
         >
-          {t(
-            writeBlockedReason === 'read-only-instance' ? 'list.writeBlocked.readOnly' : (
-              'list.writeBlocked.grantsUnknown'
-            )
-          )}
+          {writeBlockedReason === 'read-only-host' ?
+            (readOnlyReason ?? t(WRITE_BLOCKED_KEYS[writeBlockedReason]))
+          : t(WRITE_BLOCKED_KEYS[writeBlockedReason])}
         </div>
       )}
 

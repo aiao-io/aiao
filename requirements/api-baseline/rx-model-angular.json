@@ -294,6 +294,10 @@
         "kind": "type"
       },
       {
+        "name": "decorateEntityRows",
+        "kind": "value"
+      },
+      {
         "name": "DEFAULT_COLUMN_SIZES",
         "kind": "value"
       },
@@ -550,6 +554,18 @@
         "kind": "type"
       },
       {
+        "name": "EntityRowDecoration",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRowDecorationTone",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRowDecorator",
+        "kind": "type"
+      },
+      {
         "name": "EntityRowNavigator",
         "kind": "both"
       },
@@ -775,6 +791,10 @@
       },
       {
         "name": "getRowActions",
+        "kind": "value"
+      },
+      {
+        "name": "getRowDecoration",
         "kind": "value"
       },
       {
@@ -1278,6 +1298,10 @@
         "kind": "value"
       },
       {
+        "name": "readOnlyEntityListSource",
+        "kind": "value"
+      },
+      {
         "name": "readRowMove",
         "kind": "value"
       },
@@ -1339,6 +1363,10 @@
       },
       {
         "name": "revalidateFormField",
+        "kind": "value"
+      },
+      {
+        "name": "ROW_DECORATION_FIELD",
         "kind": "value"
       },
       {
@@ -1528,6 +1556,10 @@
       {
         "name": "ValueInputComponent",
         "kind": "both"
+      },
+      {
+        "name": "withRowDecorationColumn",
+        "kind": "value"
       },
       {
         "name": "writeDateFieldParts",

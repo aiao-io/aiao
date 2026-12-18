@@ -12,6 +12,7 @@ import {
   commitRowMove,
   createEntityDirtyTracker,
   createListViewState,
+  decorateEntityRows,
   deriveEntityCapabilities,
   deriveRowCapabilities,
   deriveWriteBlockedReason,
@@ -22,13 +23,16 @@ import {
   organizeFields,
   parsePropertyColumnValue,
   projectEntityList,
+  readOnlyEntityListSource,
   sourceListColumns,
   updateSourceRows,
+  withRowDecorationColumn,
   type BatchChangeItem,
   type CellChangeEvent,
   type EntityFormData,
   type EntityInstance,
   type EntityListDataSource,
+  type EntityRowDecorator,
   type EntityTableRecord,
   type FieldMetadata,
   type FilterQuery,
@@ -105,6 +109,13 @@ declare module '@aiao/rx' {
 }
 
 const EMPTY_FILTER: FilterQuery = { combinator: 'and', rules: [] };
+
+/** 写入口全关的原因 → 顶部说明的词条。 */
+const WRITE_BLOCKED_KEYS = {
+  'read-only-instance': 'list.writeBlocked.readOnly',
+  'read-only-host': 'list.writeBlocked.host',
+  'grants-unknown': 'list.writeBlocked.grantsUnknown'
+} as const;
 
 /** 列表列头排序状态（normal = 默认 id desc） */
 type ListSortState = { field: string; order: 'asc' | 'desc' | 'normal' };
@@ -222,12 +233,18 @@ export class EntityListComponent implements OnDestroy {
   readonly #rx = inject(AiaoRx);
   /** 授权快照（US-029）：规则形式的新增、编辑、删除按它逐行派生，变化时不刷新页面即生效 */
   readonly #grants = toSignal(this.#rx.grants.snapshot$, { initialValue: this.#rx.grants.snapshot });
-  /** 能力派生的实例侧上下文：只读实例、授权快照与本库的作用域键（库级作用域的实体按它判，US-039） */
+  /** 能力派生的实例侧上下文：只读实例、外部只读（US-542）、授权快照与本库的作用域键（US-039） */
   readonly #capabilityContext = computed(() => ({
     readOnly: this.#rx.readOnly,
+    hostReadOnly: this.readOnly(),
     grants: this.#grants(),
     databaseScope: this.#rx.grants.databaseScope
   }));
+  /** 实际使用的数据源：外部只读时去掉新增、写入与删除（US-542）。 */
+  readonly #source = computed(() => {
+    const source = this.dataSource();
+    return source && this.readOnly() ? readOnlyEntityListSource(source) : source;
+  });
   readonly #injector = inject(Injector);
   readonly #dialog = inject(Dialog);
   readonly #errorHandler = inject(ErrorHandler);
@@ -271,7 +288,7 @@ export class EntityListComponent implements OnDestroy {
   readonly #columnsCache = computed(() => {
     this.t('common.actions');
     // 快照变了重建列：操作列的删除按行与快照派生（US-029）
-    const { readOnly, grants, databaseScope } = this.#capabilityContext();
+    const { readOnly, hostReadOnly, grants, databaseScope } = this.#capabilityContext();
     return new Map<string, ColumnsDefine>(
       this.#rx.config.entities.map(cls => {
         const meta = getEntityMetadata(cls);
@@ -280,6 +297,7 @@ export class EntityListComponent implements OnDestroy {
           buildEditableColumns(meta, {
             i18n: this.modelI18n,
             readOnly,
+            hostReadOnly,
             grants,
             databaseScope,
             actionsMaxWidth: this.actionsMaxWidth(),
@@ -323,14 +341,14 @@ export class EntityListComponent implements OnDestroy {
   readonly #redoBarrier = toSignal(this.#vHistory.redoBarrier$, { initialValue: null });
   readonly #entityKey = computed(() => `${this.namespace()}:${this.name()}`);
   readonly #repositoryList = signal<InfiniteScrollingList<EntityType> | undefined>(undefined);
-  readonly #currentList = computed(() => (this.dataSource() ? undefined : this.#repositoryList()));
+  readonly #currentList = computed(() => (this.#source() ? undefined : this.#repositoryList()));
 
   readonly #instances = computed<EntityInstance[]>(() => {
     const list = this.#currentList();
     return list ? (list.value() as EntityInstance[]) : [];
   });
 
-  readonly #entityCls = computed(() => (this.dataSource() ? undefined : this.#entityClsMap.get(this.#entityKey())));
+  readonly #entityCls = computed(() => (this.#source() ? undefined : this.#entityClsMap.get(this.#entityKey())));
 
   /**
    * 当前实体的界面能力，由 `permissions` 与授权快照派生（US-027 / US-029）；未注册实体无元数据可派生，为 `undefined`
@@ -379,7 +397,7 @@ export class EntityListComponent implements OnDestroy {
     return createListViewState();
   });
   protected readonly sourceTableRecords = computed<EntityTableRecord[]>(() => {
-    const source = this.dataSource();
+    const source = this.#source();
     if (source) return projectEntityList(source, this.viewState(), this.filterQuery(), this.fixedQuery());
     // 不可编辑的行（`update` 只许系统写，或规则形式而这一行的作用域上没有所需权限）交给现成的 `_readonly`
     // 行守卫挡住编辑与粘贴，详情走 view 模式；删除另由操作列按行判定。草稿尚未落库，仍可编辑
@@ -388,7 +406,12 @@ export class EntityListComponent implements OnDestroy {
       ...(inst as Record<string, unknown>),
       ...(readonlyIds.has(inst.id) ? { _readonly: true } : {})
     }));
-    const draftRecords = this.#localDraftItems().map(inst => ({ ...(inst as Record<string, unknown>) }));
+    // 外部只读时草稿行同样只读（US-542）
+    const draftReadonly = this.readOnly() ? { _readonly: true } : {};
+    const draftRecords = this.#localDraftItems().map(inst => ({
+      ...(inst as Record<string, unknown>),
+      ...draftReadonly
+    }));
     let records: EntityTableRecord[] = [...draftRecords, ...dbRecords];
     if (this.isSelectMode()) {
       const linkedIds = this.alreadyLinkedIds();
@@ -400,7 +423,7 @@ export class EntityListComponent implements OnDestroy {
     return records;
   });
   protected readonly baseTableColumns = computed<ColumnsDefine>(() => {
-    const source = this.dataSource();
+    const source = this.#source();
     if (source) return sourceListColumns(source, this.modelI18n);
     // 未注册实体无元数据可派生，不给删除
     const base = this.#columnsCache().get(this.#entityKey()) ?? [
@@ -432,6 +455,25 @@ export class EntityListComponent implements OnDestroy {
   readonly namespace = input.required<string>();
   /** 独立投影的读写与历史来源。 */
   readonly dataSource = input<EntityListDataSource>();
+  /**
+   * 外部只读（US-542）：为真时关掉新建、编辑、删除、拖拽排序与批量写，详情以查看模式打开。
+   *
+   * @remarks
+   * 宿主页面在拉取进行中、空间归档或降权期间临时打开；改回假时入口按实例与授权恢复。
+   * 只关界面入口，不拦 `repository.save()`。React / Vue 端同名属性。
+   */
+  readonly readOnly = input(false);
+  /** 外部只读的原因，显示在列表顶部（读屏可读）；不传时显示内置说明。 */
+  readonly readOnlyReason = input<string>();
+  /** 撤销开关（US-542）：为假时撤销与重做按钮不显示、Ctrl+Z / Ctrl+Shift+Z 不响应；默认 `true`。 */
+  readonly undoEnabled = input(true);
+  /**
+   * 行装饰位（US-542）：按行给出徽标与色调，渲染在行首的标记列，可读名进当前行的读屏描述。
+   *
+   * @remarks
+   * 只改展示，不改变行的可编辑性与 `_readonly`。
+   */
+  readonly rowDecoration = input<EntityRowDecorator>();
   readonly name = input.required<string>();
   /** 操作列最大宽度；初始宽度随按钮内容自动计算。 */
   readonly actionsMaxWidth = input<number | string>();
@@ -518,7 +560,7 @@ export class EntityListComponent implements OnDestroy {
   readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
   readonly displayName = computed(() => {
-    const source = this.dataSource();
+    const source = this.#source();
     if (source) return source.displayName;
     const cls = this.#entityCls();
     if (!cls) return this.name();
@@ -532,26 +574,31 @@ export class EntityListComponent implements OnDestroy {
    */
   readonly writeBlockedMessage = computed(() => {
     const cls = this.#entityCls();
-    const reason = cls ? deriveWriteBlockedReason(getEntityMetadata(cls), this.#capabilityContext()) : undefined;
+    const reason =
+      cls ? deriveWriteBlockedReason(getEntityMetadata(cls), this.#capabilityContext())
+      : this.readOnly() ? 'read-only-host'
+      : undefined;
     if (reason === undefined) return undefined;
-    return this.t(reason === 'read-only-instance' ? 'list.writeBlocked.readOnly' : 'list.writeBlocked.grantsUnknown');
+    // 外部只读（US-542）显示宿主传入的原因
+    if (reason === 'read-only-host') return this.readOnlyReason() ?? this.t(WRITE_BLOCKED_KEYS[reason]);
+    return this.t(WRITE_BLOCKED_KEYS[reason]);
   });
 
   /** 当前实体不接受从列表新增：`create` 只许系统写，或已在祖先创建链路中（循环创建检测） */
   readonly isCreateBlocked = computed(() =>
-    this.dataSource() ?
-      !this.dataSource()?.create
-    : this.#capabilities()?.canCreate === false || this.creationChain().includes(this.#entityKey())
+    this.#source() ?
+      !this.#source()?.create
+    : this.readOnly() || this.#capabilities()?.canCreate === false || this.creationChain().includes(this.#entityKey())
   );
 
   readonly isQueryActive = computed(() => this.filterQuery().rules.length > 0);
   readonly filteredCount = computed(() =>
-    this.dataSource() ? this.sourceTableRecords().length : this.#instances().length + this.#localDraftItems().length
+    this.#source() ? this.sourceTableRecords().length : this.#instances().length + this.#localDraftItems().length
   );
 
   readonly isInitialLoading = computed(() => {
     const list = this.#currentList();
-    return list ? list.isLoading() && list.value().length === 0 : !!this.dataSource()?.loading;
+    return list ? list.isLoading() && list.value().length === 0 : !!this.#source()?.loading;
   });
 
   readonly isLoadingMore = computed(() => {
@@ -560,24 +607,24 @@ export class EntityListComponent implements OnDestroy {
   });
 
   readonly undoCount = computed(() =>
-    this.dataSource() ? (this.dataSource()?.history?.undoCount ?? 0) : this.#databaseUndo()
+    this.#source() ? (this.#source()?.history?.undoCount ?? 0) : this.#databaseUndo()
   );
   readonly canUndo = computed(() => this.undoCount() > 0);
   readonly redoCount = computed(() =>
-    this.dataSource() ? (this.dataSource()?.history?.redoCount ?? 0) : this.#databaseRedo()
+    this.#source() ? (this.#source()?.history?.redoCount ?? 0) : this.#databaseRedo()
   );
   readonly canRedo = computed(() => this.redoCount() > 0);
   /** 撤销按钮停用时的说明：栈停在子分支分叉点（US-315）；能撤销或不是这个原因时为 `null` */
   readonly undoHint = computed(() =>
-    this.dataSource() || this.canUndo() ? null : describeHistoryBarrier('undo', this.#undoBarrier(), this.modelI18n)
+    this.#source() || this.canUndo() ? null : describeHistoryBarrier('undo', this.#undoBarrier(), this.modelI18n)
   );
   /** 重做按钮停用时的说明，同 {@link undoHint} */
   readonly redoHint = computed(() =>
-    this.dataSource() || this.canRedo() ? null : describeHistoryBarrier('redo', this.#redoBarrier(), this.modelI18n)
+    this.#source() || this.canRedo() ? null : describeHistoryBarrier('redo', this.#redoBarrier(), this.modelI18n)
   );
 
   readonly queryBuilderFields = computed<FieldMetadata[]>(() => {
-    const source = this.dataSource();
+    const source = this.#source();
     if (source) return [...source.fields];
     const cls = this.#entityCls();
     if (!cls) return [];
@@ -593,11 +640,19 @@ export class EntityListComponent implements OnDestroy {
     return buildFormFields(meta, 'create', this.modelI18n);
   });
 
-  readonly tableColumns = computed(() => applyListViewColumns(this.baseTableColumns(), this.viewState()));
+  readonly tableColumns = computed(() =>
+    withRowDecorationColumn(
+      applyListViewColumns(this.baseTableColumns(), this.viewState()),
+      !!this.rowDecoration(),
+      this.modelI18n
+    )
+  );
   readonly viewFields = computed(() =>
     getListViewFields(applyListViewColumns(this.baseTableColumns(), { ...this.viewState(), hiddenFields: [] }))
   );
-  readonly tableRecords = computed(() => buildListViewRecords(this.sourceTableRecords(), this.viewState()));
+  readonly tableRecords = computed(() =>
+    buildListViewRecords(decorateEntityRows(this.sourceTableRecords(), this.rowDecoration()), this.viewState())
+  );
 
   // ── Select mode ───────────────────────────────────────────────────────
   readonly isSelectMode = computed(() => this.mode() === 'select');
@@ -620,6 +675,7 @@ export class EntityListComponent implements OnDestroy {
     const cls = this.#entityCls();
     const list = this.#currentList();
     return (
+      !this.readOnly() &&
       this.viewState().groupBy === null &&
       canReorderEntityList({
         metadata: cls ? getEntityMetadata(cls) : undefined,
@@ -655,7 +711,7 @@ export class EntityListComponent implements OnDestroy {
   }
 
   constructor() {
-    toObservable(computed(() => (this.dataSource() ? null : this.#entityKey())))
+    toObservable(computed(() => (this.#source() ? null : this.#entityKey())))
       .pipe(takeUntilDestroyed())
       .subscribe(key => {
         const cls = key ? this.#entityClsMap.get(key) : undefined;
@@ -733,6 +789,8 @@ export class EntityListComponent implements OnDestroy {
 
   @HostListener('keydown', ['$event'])
   onKeydown(e: KeyboardEvent): void {
+    // 撤销开关关闭时快捷键不响应（US-542）
+    if (!this.undoEnabled()) return;
     const tag = (e.target as HTMLElement)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
@@ -771,6 +829,8 @@ export class EntityListComponent implements OnDestroy {
       });
       return;
     }
+    // 外部只读：画布事件不进写入（US-542）
+    if (this.readOnly()) return;
     const id = event.record['id'] as string;
     const entityCls = this.#entityCls();
     let value = event.value;
@@ -782,19 +842,19 @@ export class EntityListComponent implements OnDestroy {
   }
 
   undo(): void {
-    if (this.dataSource()) return this.dataSource()?.history?.undo();
+    if (this.#source()) return this.#source()?.history?.undo();
     this.#vHistory.undo();
   }
 
   redo(): void {
-    if (this.dataSource()) return this.dataSource()?.history?.redo();
+    if (this.#source()) return this.#source()?.history?.redo();
     this.#vHistory.redo();
   }
 
   async onIconClicked(event: { name: string; record: EntityTableRecord }): Promise<void> {
     if (event.name === 'view-action') {
       this.viewEntity.emit(event.record);
-      const source = this.dataSource();
+      const source = this.#source();
       if (source) return source.view(String(event.record['id']));
       this.#openViewDialog(event.record);
       return;
@@ -820,7 +880,7 @@ export class EntityListComponent implements OnDestroy {
       return;
     }
     const inst = this.#instances().find(i => i.id === id);
-    const source = this.dataSource();
+    const source = this.#source();
     try {
       if (source) {
         if (!source.remove || !source.canDelete?.(id)) return;
@@ -850,6 +910,7 @@ export class EntityListComponent implements OnDestroy {
   }
 
   onBatchUpdated(mutations: BatchChangeItem[]): void {
+    if (this.readOnly()) return;
     for (const { recordId, changes } of mutations) {
       const filtered = Object.fromEntries(Object.entries(changes).filter(([k]) => k && k !== 'actions'));
       if (Object.keys(filtered).length) this.#enqueue(recordId, filtered);
@@ -863,7 +924,7 @@ export class EntityListComponent implements OnDestroy {
    */
   openCreateDialog(): void {
     if (this.isCreateBlocked()) return;
-    const source = this.dataSource();
+    const source = this.#source();
     if (source) return source.create?.();
 
     const fields = this.createFormFieldConfigs();
@@ -1150,7 +1211,7 @@ export class EntityListComponent implements OnDestroy {
   }
 
   #enqueue(recordId: string, changes: Record<string, unknown>): void {
-    const source = this.dataSource();
+    const source = this.#source();
     if (source) {
       void updateSourceRows(source, [{ recordId, changes }]).catch(error => {
         this.deleteError.set(errorMessage(error));

@@ -50,6 +50,8 @@ export interface BuildEditableColumnsOptions {
   updatedAtTitle?: string;
   /** 实体所在的实例是只读的（`rx.readOnly`）：所有列都不可编辑，操作列只剩查看 */
   readOnly?: boolean;
+  /** 宿主页面传入的外部只读（US-542）：与 {@link readOnly} 同样所有列不可编辑、操作列只剩查看 */
+  hostReadOnly?: boolean;
   /**
    * 授权快照（`rx.grants.snapshot`，US-029）：规则形式的删除按行判定，见 {@link deriveRowCapabilities}
    *
@@ -146,15 +148,18 @@ export function buildEditableColumns(
     viewLabel = modelText('common.view', undefined, i18n),
     createdAtTitle = modelText('common.createdAt', undefined, i18n),
     updatedAtTitle = modelText('common.updatedAt', undefined, i18n),
-    readOnly = false,
+    readOnly: instanceReadOnly = false,
+    hostReadOnly = false,
     grants,
     databaseScope
   } = options;
+  const readOnly = instanceReadOnly || hostReadOnly;
 
   const metadata = localizeEntityMetadata(source, i18n);
   // 删除按行派生：简写与行无关、结论同实体级；规则形式看这一行的作用域（US-029）
   const canDeleteRecord = (record: Readonly<Record<string, unknown>>) =>
-    deriveRowCapabilities(source, record, { readOnly, grants, databaseScope }).canDelete;
+    deriveRowCapabilities(source, record, { readOnly: instanceReadOnly, hostReadOnly, grants, databaseScope })
+      .canDelete;
   // id 与时间戳列由系统维护：不挂编辑器，并打上列级只读标记，键盘 / 剪贴板 / 清空入口同样不写
   const columns: ColumnDefine[] = [{ field: 'id', title: 'ID', width: 260, sort: true, ...SYSTEM_COLUMN_READONLY }];
 

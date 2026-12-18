@@ -666,6 +666,9 @@ importers:
       autoprefixer:
         specifier: ^10.7.1
         version: 10.7.1(postcss@8.5.35)
+      axe-core:
+        specifier: ^4.14.1
+        version: 4.14.1
       chalk:
         specifier: ^6.0.1
         version: 6.0.1

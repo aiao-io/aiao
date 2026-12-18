@@ -7,14 +7,14 @@
 
 | 状态           | 数量   |
 | :------------- | :----- |
-| ✅ Done        | 148    |
+| ✅ Done        | 149    |
 | 🚧 In Progress | 7      |
 | 👀 In Review   | 3      |
-| 📝 Backlog     | 34     |
+| 📝 Backlog     | 33     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **44** |
+| **未完成合计** | **43** |
 
-仓库还剩 **44 条**未关闭故事（7 In Progress + 3 In Review + 34 Backlog + 0 Blocked）。
+仓库还剩 **43 条**未关闭故事（7 In Progress + 3 In Review + 33 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -28,7 +28,7 @@
 | [US-226](stories/adapter/US-226-supabase-pull-count-records.md)                                                                                                                                                                                                                                                                           | ✅ Done        | 已交付：日志记下客户端事务、通知带上它、待拉数与重算按记录计；旧服务端按能力位照旧按行计，Admin 安装集核对通过                                                       | 批次 23 副线              |
 | [US-041](stories/core/US-041-grant-snapshot-taken-time.md)                                                                                                                                                                                                                                                                                | ✅ Done        | 已交付：改写走同一事务里的删后新建，六个 SQLite 系后端与 PGlite 的契约用例通过（tauri 由 CI 的 Rust 作业跑）                                                         | 批次 23 副线              |
 | [US-042](stories/core/US-042-remove-account-data-from-device.md) / [US-242](stories/adapter/US-242-per-database-storage-usage.md) / [US-243](stories/adapter/US-243-local-database-exists-without-creating.md)                                                                                                                            | 📝 Backlog     | `dropStorage()` 转为受支持入口、按身份移除本机全部库（保留策略照 Admin：不自动清理）；按库读占用、不建库判断存在                                                     | 批次 23 副线              |
-| [US-542](stories/domain/US-542-entity-list-external-readonly-undo-row-decoration.md) / [US-329](stories/collaboration/US-329-import-known-shallow-boundary.md)                                                                                                                                                                            | 📝 Backlog     | EntityList 外部只读、撤销开关与行装饰位；导入支持已知浅边界                                                                                                          | 批次 23 副线              |
+| US-542（已交付，见 [故事](stories/domain/US-542-entity-list-external-readonly-undo-row-decoration.md)） / [US-329](stories/collaboration/US-329-import-known-shallow-boundary.md)                                                                                                                                                         | 📝 Backlog     | US-542 已交付（三端 `readOnly` / `readOnlyReason` / `undoEnabled` / `rowDecoration`）；剩 US-329 导入支持已知浅边界，与 Admin 的替代做法换成平台能力                 | 批次 23 副线              |
 | [US-105](stories/framework/US-105-form-field-error-feedback.md)                                                                                                                                                                                                                                                                           | 📝 Backlog     | 字段内联错误、保存失败归因、摘要定位与三端状态一致；方案待评审，AC 待实现与验收                                                                                      | 需求评审                  |
 | [US-018](stories/core/US-018-generator-default-serialization.md)                                                                                                                                                                                                                                                                          | 👀 In Review   | 补齐原 PR 的 BREAKING CHANGE 声明与 Release 文本证据，不以 CHANGELOG 补录代替                                                                                        | 批次 3                    |
 | [US-211](stories/adapter/US-211-multi-miniprogram-platforms.md)                                                                                                                                                                                                                                                                           | 🚧 In Progress | 按平台矩阵核对剩余设备验证、demo 走查与公开支持边界                                                                                                                  | 批次 3                    |

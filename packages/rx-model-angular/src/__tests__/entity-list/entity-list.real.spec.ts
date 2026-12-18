@@ -9,12 +9,18 @@ import {
   type EntityType,
   type HistoryScopeAPI
 } from '@aiao/rx';
-import { isRowDragEnabled, type EntityTableRecord } from '@aiao/rx-model';
+import {
+  isRowDragEnabled,
+  type EntityListDataSource,
+  type EntityRowDecorator,
+  type EntityTableRecord
+} from '@aiao/rx-model';
 import { Account, AuditLog, Contract, Invoice, Task, TenantNote, Todo } from '@aiao/rx-test/entities';
 import { Dialog } from '@angular/cdk/dialog';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
+import axe from 'axe-core';
 import { of } from 'rxjs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntityListComponent } from '../../entity-list/entity-list.component';
@@ -1337,6 +1343,278 @@ describe('EntityListComponent（真实组件）', () => {
     expect(fixture.nativeElement.textContent).not.toContain('+ 新增');
     expect(component.tableRecords().length).toBeGreaterThan(0);
     expect(component.tableRecords().every(r => r['_readonly'] === true)).toBe(true);
+  });
+
+  describe('US-542 外部只读、撤销开关与行装饰位', () => {
+    type IconColumn = { icon: (args: unknown) => Array<{ name: string }> };
+    type EditorColumn = { editor?: (args: unknown) => unknown };
+    type Fixture = ComponentFixture<EntityListComponent>;
+    type HostInputs = Partial<{
+      namespace: string;
+      name: string;
+      readOnly: boolean;
+      readOnlyReason: string;
+      undoEnabled: boolean;
+      rowDecoration: EntityRowDecorator;
+      fixedQuery: { combinator: 'and'; rules: { field: string; operator: string; value: unknown }[] };
+      dataSource: EntityListDataSource;
+    }>;
+    const ACTIVE_ONLY = {
+      combinator: 'and' as const,
+      rules: [{ field: 'completed', operator: '=', value: false }]
+    };
+    const REASON = '正在拉取远端更新，暂时只读';
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const colOf = (fixture: Fixture, field: string): number =>
+      tableOf(fixture).columns.findIndex(c => c['field'] === field) + 1;
+    const actionIconNames = (fixture: Fixture, row: number): string[] => {
+      const col = colOf(fixture, 'actions');
+      const column = tableOf(fixture).columns[col - 1] as unknown as IconColumn;
+      return [...new Set(column.icon({ table: tableOf(fixture), col, row }).map(i => i.name))];
+    };
+    /** 某一行 title 单元格的编辑器：列上没挂编辑器（整列只读）或这一行只读时为 `undefined`。 */
+    const titleEditorOf = (fixture: Fixture, row: number): unknown => {
+      const col = colOf(fixture, 'title');
+      return (tableOf(fixture).columns[col - 1] as unknown as EditorColumn).editor?.({
+        table: tableOf(fixture),
+        col,
+        row
+      });
+    };
+    const noticeOf = (fixture: Fixture): string | undefined =>
+      (fixture.nativeElement as HTMLElement).querySelector('[data-testid="entity-write-blocked"]')?.textContent?.trim();
+    const hasCreate = (fixture: Fixture): boolean =>
+      (fixture.nativeElement as HTMLElement).textContent?.includes('+ 新增') ?? false;
+    const undoButton = (fixture: Fixture) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[aria-label^="撤销 (Ctrl+Z)"]');
+    const redoButton = (fixture: Fixture) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[aria-label^="重做 (Ctrl+Shift+Z)"]');
+    const updates = (): number => adapter.changes.filter(c => c.type === 'UPDATE').length;
+    const titles = (fixture: Fixture): unknown[] => tableOf(fixture).records.map(r => r['title']);
+
+    /** 刷新变更检测后断言（zoneless：表格 records 的 effect 随变更检测执行） */
+    async function waitForView(fixture: Fixture, assert: () => void | Promise<void>) {
+      await vi.waitFor(async () => {
+        fixture.detectChanges();
+        await assert();
+      });
+    }
+
+    /** 挂载宿主页面里的列表，返回改入参的函数（不重新挂载）。 */
+    async function mountHost(initial: HostInputs) {
+      const fixture = TestBed.createComponent(EntityListComponent);
+      const update = async (inputs: HostInputs) => {
+        fixture.componentRef.setInput('namespace', inputs.namespace ?? 'public');
+        fixture.componentRef.setInput('name', inputs.name ?? 'Todo');
+        for (const key of [
+          'readOnly',
+          'readOnlyReason',
+          'undoEnabled',
+          'rowDecoration',
+          'fixedQuery',
+          'dataSource'
+        ] as const) {
+          if (key in inputs) fixture.componentRef.setInput(key, inputs[key]);
+        }
+        fixture.detectChanges();
+        await FLUSH();
+        fixture.detectChanges();
+      };
+      await update(initial);
+      return { fixture, component: fixture.componentInstance, update };
+    }
+
+    it('AC#1 外部只读：新建、编辑、删除与批量写入口全关，详情走查看模式，列表顶部显示传入的原因', async () => {
+      const target = await seedTodo('frozen');
+      const { fixture, component } = await mountHost({ readOnly: true, readOnlyReason: REASON });
+      await waitForView(fixture, () => expect(tableOf(fixture).records).toHaveLength(1));
+
+      expect(hasCreate(fixture)).toBe(false);
+      const notice = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="entity-write-blocked"]');
+      expect(notice?.getAttribute('role')).toBe('status');
+      expect(noticeOf(fixture)).toBe(REASON);
+      expect(tableOf(fixture).records.every(r => r['_readonly'] === true)).toBe(true);
+      expect(titleEditorOf(fixture, 1)).toBeUndefined();
+      expect(actionIconNames(fixture, 1)).toEqual(['view-action']);
+
+      // 批量写：选中单元格按 Delete 清空，不落库
+      const before = updates();
+      const table = tableOf(fixture);
+      table.selectedCellInfos = [[{ col: colOf(fixture, 'title'), row: 1, field: 'title' }]];
+      table.emit('selected_cell', { col: colOf(fixture, 'title'), row: 1 });
+      table.getElement().dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', cancelable: true }));
+      table.emit('change_cell_value', { col: colOf(fixture, 'title'), row: 1, changedValue: 'sneaky' });
+      await FLUSH();
+      fixture.detectChanges();
+      expect(updates()).toBe(before);
+      expect(tableOf(fixture).records[0]?.['title']).toBe('frozen');
+
+      // 详情走查看模式：无保存入口
+      await component.onIconClicked({ name: 'view-action', record: component.tableRecords()[0]! });
+      await vi.waitFor(() => {
+        const form = document.body.querySelector('.cdk-dialog-container form');
+        expect(form?.textContent).toContain(target.id);
+        expect(form?.textContent).not.toContain('保存');
+      });
+      document.body.querySelector<HTMLButtonElement>('.cdk-dialog-container button[aria-label="关闭"]')?.click();
+      await FLUSH();
+      fixture.destroy();
+    });
+
+    it('AC#1 外部只读：可手动排序的列表不开拖动手柄，强制拖放零写入', async () => {
+      for (const title of ['甲', '乙']) await new Task({ title, completed: false }).save();
+      const reorder = vi.spyOn(rx.entityManager.getRepository(Task as unknown as EntityType), 'reorder');
+      const { fixture } = await mountHost({ name: 'Task', fixedQuery: ACTIVE_ONLY, readOnly: true });
+      await waitForView(fixture, () => expect(titles(fixture)).toEqual(['甲', '乙']));
+      expect(isRowDragEnabled(tableOf(fixture) as never)).toBe(false);
+      tableOf(fixture).dragRow(2, 1);
+      await FLUSH();
+      expect(reorder).not.toHaveBeenCalled();
+    });
+
+    it('AC#1 外部只读不带原因：顶部显示内置说明', async () => {
+      const { fixture } = await mountHost({ readOnly: true });
+      expect(noticeOf(fixture)).toBe('列表当前只读：不能新增、编辑或删除');
+    });
+
+    it('AC#1 独立数据源：外部只读同样关掉新增、编辑与删除', async () => {
+      const source: EntityListDataSource = {
+        displayName: '工单',
+        fields: [{ name: 'label', displayName: '名称', type: PropertyType.string }],
+        records: [{ id: 'a', label: 'A' }],
+        editable: ['label'],
+        canEdit: () => true,
+        canDelete: () => true,
+        create: vi.fn(),
+        update: vi.fn(async () => undefined),
+        remove: vi.fn(async () => undefined),
+        view: vi.fn()
+      };
+      const { fixture } = await mountHost({
+        name: 'Ticket',
+        dataSource: source,
+        readOnly: true,
+        readOnlyReason: REASON
+      });
+      await waitForView(fixture, () => expect(tableOf(fixture).records).toHaveLength(1));
+      expect(hasCreate(fixture)).toBe(false);
+      expect(noticeOf(fixture)).toBe(REASON);
+      expect(tableOf(fixture).records.every(r => r['_readonly'] === true)).toBe(true);
+      expect(actionIconNames(fixture, 1)).toEqual(['view-action']);
+    });
+
+    it('AC#2 外部只读改回假：入口按实例与授权恢复，按行派生不变', async () => {
+      await seedTodo('thaw');
+      const { fixture, update } = await mountHost({ readOnly: true, readOnlyReason: REASON });
+      await waitForView(fixture, () => expect(tableOf(fixture).records).toHaveLength(1));
+      await update({ readOnly: false, readOnlyReason: REASON });
+
+      await waitForView(fixture, () => expect(noticeOf(fixture)).toBeUndefined());
+      expect(hasCreate(fixture)).toBe(true);
+      expect(tableOf(fixture).records[0]?.['_readonly']).toBeUndefined();
+      expect(titleEditorOf(fixture, 1)).toBeDefined();
+      expect(actionIconNames(fixture, 1)).toEqual(['view-action', 'delete-action']);
+
+      // 按行派生不变：update 只许系统写的实体，改回假之后行仍只读、仍可删
+      await new LockedTask({ title: 'locked' }).save();
+      await update({ namespace: 'test', name: 'LockedTask', readOnly: false });
+      await waitForView(fixture, () => expect(titles(fixture)).toEqual(['locked']));
+      expect(tableOf(fixture).records[0]?.['_readonly']).toBe(true);
+      expect(actionIconNames(fixture, 1)).toEqual(['view-action', 'delete-action']);
+    });
+
+    it('AC#3 撤销开关关闭：撤销与重做按钮不显示、快捷键不响应；打开开关后恢复', async () => {
+      await seedTodo('undo-off');
+      const { fixture, update } = await mountHost({ undoEnabled: false });
+      await waitForView(fixture, () => expect(tableOf(fixture).records).toHaveLength(1));
+      tableOf(fixture).emit('change_cell_value', { col: colOf(fixture, 'title'), row: 1, changedValue: 'edited' });
+      await waitForView(fixture, () => expect(tableOf(fixture).records[0]?.['title']).toBe('edited'));
+
+      expect(undoButton(fixture)).toBeNull();
+      expect(redoButton(fixture)).toBeNull();
+      const blocked = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+      fixture.nativeElement.dispatchEvent(blocked);
+      expect(blocked.defaultPrevented).toBe(false);
+      await FLUSH();
+      fixture.detectChanges();
+      expect(tableOf(fixture).records[0]?.['title']).toBe('edited');
+
+      await update({ undoEnabled: true });
+      await waitForView(fixture, () => expect(undoButton(fixture)?.disabled).toBe(false));
+      expect(redoButton(fixture)).not.toBeNull();
+      const allowed = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+      fixture.nativeElement.dispatchEvent(allowed);
+      expect(allowed.defaultPrevented).toBe(true);
+      await waitForView(fixture, () => expect(tableOf(fixture).records[0]?.['title']).toBe('undo-off'));
+    });
+
+    it('AC#4 行装饰：被装饰的行在行首显示徽标，读屏念出可读名；不影响可编辑性与 _readonly', async () => {
+      const pending = await seedTodo('pending');
+      await seedTodo('pushed');
+      await new LockedTask({ title: 'locked' }).save();
+      const decorate: EntityRowDecorator = record =>
+        record['title'] === 'pending' || record['title'] === 'locked' ?
+          { label: '未推送', badge: '●', tone: 'warning' }
+        : undefined;
+      const { fixture, update } = await mountHost({ rowDecoration: decorate });
+      await waitForView(fixture, () => expect(tableOf(fixture).records).toHaveLength(2));
+
+      expect(tableOf(fixture).columns[0]?.['field']).toBe('_decoration');
+      const format = tableOf(fixture).columns[0]?.['fieldFormat'] as (record: Record<string, unknown>) => string;
+      const rowOf = (id: string): number => tableOf(fixture).records.findIndex(r => r['id'] === id) + 1;
+      const pendingRow = rowOf(pending.id);
+      const record = tableOf(fixture).records[pendingRow - 1]!;
+      expect(record['_decoration']).toEqual({ label: '未推送', badge: '●', tone: 'warning' });
+      expect(format(record)).toBe('●');
+      expect(tableOf(fixture).records.find(r => r['title'] === 'pushed')?.['_decoration']).toBeUndefined();
+      // 不影响可编辑性
+      expect(record['_readonly']).toBeUndefined();
+      expect(titleEditorOf(fixture, pendingRow)).toBeDefined();
+      expect(actionIconNames(fixture, pendingRow)).toEqual(['view-action', 'delete-action']);
+
+      // 读屏：当前行的可读名带上装饰
+      const row = document.querySelector<HTMLElement>('[data-testid="entity-row"]')!;
+      row.focus();
+      for (let step = 1; step < pendingRow; step++) {
+        row.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+      }
+      expect(row.getAttribute('aria-label')).toContain('未推送');
+
+      // 只读行被装饰后仍是只读
+      await update({ namespace: 'test', name: 'LockedTask', rowDecoration: decorate });
+      await waitForView(fixture, () => expect(titles(fixture)).toEqual(['locked']));
+      expect(tableOf(fixture).records[0]).toMatchObject({ _readonly: true, _decoration: { label: '未推送' } });
+      fixture.destroy();
+    });
+
+    it('AC#4 不给装饰时没有标记列', async () => {
+      const { fixture } = await mountHost({});
+      expect(tableOf(fixture).columns.some(c => c['field'] === '_decoration')).toBe(false);
+    });
+
+    it('AC#5 外部只读、撤销关闭与行装饰同时开启：只读原因与当前行可被读屏读到，axe 零违规', async () => {
+      await seedTodo('pending');
+      const { fixture } = await mountHost({
+        readOnly: true,
+        readOnlyReason: REASON,
+        undoEnabled: false,
+        rowDecoration: record => (record['title'] === 'pending' ? { label: '未推送', badge: '●' } : undefined)
+      });
+      await waitForView(fixture, () => expect(tableOf(fixture).records).toHaveLength(1));
+      const root = fixture.nativeElement as HTMLElement;
+      expect(root.querySelector('[role="status"][data-testid="entity-write-blocked"]')?.textContent?.trim()).toBe(
+        REASON
+      );
+      expect(root.querySelector('[data-testid="entity-row"]')?.getAttribute('aria-label')).toContain('未推送');
+      // happy-dom 不排版，颜色对比度交给浏览器内的 e2e
+      const results = await axe.run(root, { rules: { 'color-contrast': { enabled: false } } });
+      expect(results.violations).toEqual([]);
+      fixture.destroy();
+    });
   });
 
   describe('US-027 新增 / 编辑 / 删除入口按实体 permissions 派生', () => {

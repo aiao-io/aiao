@@ -34,6 +34,7 @@ import {
   buildListViewTableOptions,
   createEntityDirtyTracker,
   createListViewState,
+  decorateEntityRows,
   getListViewFields,
   localizeEntityMetadata,
   type ListViewState,
@@ -51,8 +52,11 @@ import {
   type EntityTableRecord,
   type EntityListDataSource,
   projectEntityList,
+  readOnlyEntityListSource,
   sourceListColumns,
   updateSourceRows,
+  withRowDecorationColumn,
+  type EntityRowDecorator,
   type FieldMetadata,
   type FilterQuery,
   type FormFieldConfig,
@@ -96,6 +100,13 @@ declare module '@aiao/rx' {
 }
 
 const EMPTY_FILTER: FilterQuery = { combinator: 'and', rules: [] };
+
+/** 写入口全关的原因 → 顶部说明的词条。 */
+const WRITE_BLOCKED_KEYS = {
+  'read-only-instance': 'list.writeBlocked.readOnly',
+  'read-only-host': 'list.writeBlocked.host',
+  'grants-unknown': 'list.writeBlocked.grantsUnknown'
+} as const;
 
 /** 列表列头排序状态（normal = 默认 id desc） */
 type ListSortState = { field: string; order: 'asc' | 'desc' | 'normal' };
@@ -202,6 +213,19 @@ const props = withDefaults(
     mode?: 'default' | 'select';
     /** 已关联的实体 ID 集合（选择模式下过滤掉，不再展示） */
     alreadyLinkedIds?: Set<string>;
+    /**
+     * 外部只读（US-542）：为真时关掉新建、编辑、删除、拖拽排序与批量写，详情以查看模式打开。
+     *
+     * 宿主页面在拉取进行中、空间归档或降权期间临时打开；改回假时入口按实例与授权恢复。
+     * 只关界面入口，不拦 `repository.save()`。React / Angular 端同名入参。
+     */
+    readOnly?: boolean;
+    /** 外部只读的原因，显示在列表顶部（读屏可读）；不传时显示内置说明。 */
+    readOnlyReason?: string | undefined;
+    /** 撤销开关（US-542）：为假时撤销与重做按钮不显示、Ctrl+Z / Ctrl+Shift+Z 不响应；默认 `true`。 */
+    undoEnabled?: boolean;
+    /** 行装饰位（US-542）：按行给出徽标与色调，渲染在行首的标记列，可读名进当前行的读屏描述；不改变行的可编辑性与 `_readonly`。 */
+    rowDecoration?: EntityRowDecorator | undefined;
   }>(),
   {
     dataSource: undefined,
@@ -212,8 +236,17 @@ const props = withDefaults(
     editChain: () => [],
     relationKind: undefined,
     mode: 'default',
-    alreadyLinkedIds: () => new Set<string>()
+    alreadyLinkedIds: () => new Set<string>(),
+    readOnly: false,
+    readOnlyReason: undefined,
+    undoEnabled: true,
+    rowDecoration: undefined
   }
+);
+
+/** 实际使用的数据源：外部只读时去掉新增、写入与删除（US-542）。 */
+const listSource = computed(() =>
+  props.dataSource && props.readOnly ? readOnlyEntityListSource(props.dataSource) : props.dataSource
 );
 
 const emit = defineEmits<{
@@ -327,7 +360,7 @@ const buildListOptions = (key: string, metadata: EntityMetadata) => {
   };
 };
 
-for (const cls of props.dataSource ? [] : rx.config.entities) {
+for (const cls of listSource.value ? [] : rx.config.entities) {
   const meta = getEntityMetadata(cls);
   const key = `${meta.namespace}:${meta.name}`;
   const resource = useInfiniteScroll(
@@ -337,7 +370,7 @@ for (const cls of props.dataSource ? [] : rx.config.entities) {
   scrollListMap.set(key, resource);
 }
 
-const currentList = computed(() => (props.dataSource ? undefined : scrollListMap.get(entityKey.value)));
+const currentList = computed(() => (listSource.value ? undefined : scrollListMap.get(entityKey.value)));
 
 const instances = computed<EntityInstance[]>(() => {
   const list = currentList.value;
@@ -352,7 +385,7 @@ watch(
   hasDrafts => dirtyTracker.setSource('drafts', hasDrafts)
 );
 
-const entityCls = computed(() => (props.dataSource ? undefined : entityClsMap.get(entityKey.value)));
+const entityCls = computed(() => (listSource.value ? undefined : entityClsMap.get(entityKey.value)));
 
 /** 授权快照（US-029）：规则形式的新增、编辑、删除按它逐行派生，变化时不刷新页面即生效 */
 const grants = shallowRef(rx.grants.snapshot);
@@ -360,9 +393,10 @@ watchEffect(onCleanup => {
   const subscription = rx.grants.snapshot$.subscribe(snapshot => (grants.value = snapshot));
   onCleanup(() => subscription.unsubscribe());
 });
-/** 能力派生的实例侧上下文：只读实例、授权快照与本库的作用域键（库级作用域的实体按它判，US-039） */
+/** 能力派生的实例侧上下文：只读实例、外部只读（US-542）、授权快照与本库的作用域键（US-039） */
 const capabilityContext = computed(() => ({
   readOnly: rx.readOnly,
+  hostReadOnly: props.readOnly,
   grants: grants.value,
   databaseScope: rx.grants.databaseScope
 }));
@@ -389,9 +423,14 @@ const readonlyRowIds = computed(() => {
 /** 整个实体的写入口为什么都关着（US-029 AC#20）：列表顶部据此给出可读的原因，`undefined` 时不出提示 */
 const writeBlockedMessage = computed(() => {
   const cls = entityCls.value;
-  const reason = cls ? deriveWriteBlockedReason(getEntityMetadata(cls), capabilityContext.value) : undefined;
+  const reason =
+    cls ? deriveWriteBlockedReason(getEntityMetadata(cls), capabilityContext.value)
+    : props.readOnly ? 'read-only-host'
+    : undefined;
   if (reason === undefined) return undefined;
-  return t(reason === 'read-only-instance' ? 'list.writeBlocked.readOnly' : 'list.writeBlocked.grantsUnknown');
+  // 外部只读（US-542）显示宿主传入的原因
+  if (reason === 'read-only-host') return props.readOnlyReason ?? t(WRITE_BLOCKED_KEYS[reason]);
+  return t(WRITE_BLOCKED_KEYS[reason]);
 });
 
 // ── History (undo/redo) ───────────────────────────────────────────────
@@ -407,9 +446,9 @@ const vHistory =
   } satisfies HistoryLike);
 
 const databaseUndo = ref(0);
-const undoCount = computed(() => (props.dataSource ? (props.dataSource.history?.undoCount ?? 0) : databaseUndo.value));
+const undoCount = computed(() => (listSource.value ? (listSource.value.history?.undoCount ?? 0) : databaseUndo.value));
 const databaseRedo = ref(0);
-const redoCount = computed(() => (props.dataSource ? (props.dataSource.history?.redoCount ?? 0) : databaseRedo.value));
+const redoCount = computed(() => (listSource.value ? (listSource.value.history?.redoCount ?? 0) : databaseRedo.value));
 const undoBarrier = shallowRef<ObservedValueOf<HistoryScopeAPI['undoBarrier$']>>(null);
 const redoBarrier = shallowRef<ObservedValueOf<HistoryScopeAPI['redoBarrier$']>>(null);
 watchEffect(onCleanup => {
@@ -428,10 +467,10 @@ watchEffect(onCleanup => {
 const canUndo = computed(() => undoCount.value > 0);
 const canRedo = computed(() => redoCount.value > 0);
 const undoHint = computed(() =>
-  props.dataSource || canUndo.value ? null : describeHistoryBarrier('undo', undoBarrier.value, modelI18n)
+  listSource.value || canUndo.value ? null : describeHistoryBarrier('undo', undoBarrier.value, modelI18n)
 );
 const redoHint = computed(() =>
-  props.dataSource || canRedo.value ? null : describeHistoryBarrier('redo', redoBarrier.value, modelI18n)
+  listSource.value || canRedo.value ? null : describeHistoryBarrier('redo', redoBarrier.value, modelI18n)
 );
 
 // ── Columns cache（每实体一次） ───────────────────────────────────────
@@ -479,12 +518,12 @@ const loadMore = computed(() => {
 const $isFilterQuery = computed(() => filterQuery.value.rules.length > 0);
 const isQueryActive = computed(() => filterQuery.value.rules.length > 0);
 const filteredCount = computed(() =>
-  props.dataSource ? sourceTableRecords.value.length : instances.value.length + localDraftItems.value.length
+  listSource.value ? sourceTableRecords.value.length : instances.value.length + localDraftItems.value.length
 );
 
 const isInitialLoading = computed(() => {
   const list = currentList.value;
-  return list ? list.isLoading.value && list.value.value.length === 0 : !!props.dataSource?.loading;
+  return list ? list.isLoading.value && list.value.value.length === 0 : !!listSource.value?.loading;
 });
 
 const isLoadingMore = computed(() => {
@@ -493,7 +532,7 @@ const isLoadingMore = computed(() => {
 });
 
 const displayName = computed(() => {
-  if (props.dataSource) return props.dataSource.displayName;
+  if (listSource.value) return listSource.value.displayName;
   const cls = entityCls.value;
   if (!cls) return props.name;
   const meta = localizeEntityMetadata(getEntityMetadata(cls), modelI18n);
@@ -502,13 +541,13 @@ const displayName = computed(() => {
 
 /** 当前实体不接受从列表新增：`create` 只许系统写，或已在祖先创建链路中（循环创建检测） */
 const isCreateBlocked = computed(() =>
-  props.dataSource ?
-    !props.dataSource.create
-  : capabilities.value?.canCreate === false || props.creationChain.includes(entityKey.value)
+  listSource.value ?
+    !listSource.value.create
+  : props.readOnly || capabilities.value?.canCreate === false || props.creationChain.includes(entityKey.value)
 );
 
 const queryBuilderFields = computed<FieldMetadata[]>(() => {
-  if (props.dataSource) return [...props.dataSource.fields];
+  if (listSource.value) return [...listSource.value.fields];
   const cls = entityCls.value;
   if (!cls) return [];
   return organizeFields(
@@ -534,6 +573,7 @@ const rowDragEnabled = computed(() => {
   const cls = entityCls.value;
   const list = currentList.value;
   return (
+    !props.readOnly &&
     viewState.value.groupBy === null &&
     canReorderEntityList({
       metadata: cls ? getEntityMetadata(cls) : undefined,
@@ -551,8 +591,8 @@ const rowDragEnabled = computed(() => {
 });
 
 const sourceTableRecords = computed<EntityTableRecord[]>(() => {
-  if (props.dataSource)
-    return projectEntityList(props.dataSource, viewState.value, filterQuery.value, props.fixedQuery);
+  if (listSource.value)
+    return projectEntityList(listSource.value, viewState.value, filterQuery.value, props.fixedQuery);
   // 不可编辑的行（`update` 只许系统写，或规则形式而这一行的作用域上没有所需权限）交给现成的 `_readonly`
   // 行守卫挡住编辑与粘贴，详情走 view 模式；删除另由操作列按行判定。草稿尚未落库，仍可编辑
   const readonlyIds = readonlyRowIds.value;
@@ -560,7 +600,9 @@ const sourceTableRecords = computed<EntityTableRecord[]>(() => {
     ...(inst as Record<string, unknown>),
     ...(readonlyIds.has(inst.id) ? { _readonly: true } : {})
   }));
-  const draftRecords = localDraftItems.value.map(inst => ({ ...(inst as Record<string, unknown>) }));
+  // 外部只读时草稿行同样只读（US-542）
+  const draftReadonly = props.readOnly ? { _readonly: true } : {};
+  const draftRecords = localDraftItems.value.map(inst => ({ ...(inst as Record<string, unknown>), ...draftReadonly }));
   let records: EntityTableRecord[] = [...draftRecords, ...dbRecords];
   if (isSelectMode.value) {
     const linkedIds = props.alreadyLinkedIds;
@@ -573,7 +615,7 @@ const sourceTableRecords = computed<EntityTableRecord[]>(() => {
 });
 
 const baseTableColumns = computed<ColumnsDefine>(() => {
-  if (props.dataSource) return sourceListColumns(props.dataSource, modelI18n);
+  if (listSource.value) return sourceListColumns(listSource.value, modelI18n);
   // 未注册实体无元数据可派生，不给删除
   const base = columnsCache.value.get(entityKey.value) ?? [
     actionsColumn(t('common.actions'), t('common.delete'), () => false, t('common.view'))
@@ -585,11 +627,19 @@ const baseTableColumns = computed<ColumnsDefine>(() => {
   return base;
 });
 
-const tableColumns = computed(() => applyListViewColumns(baseTableColumns.value, viewState.value));
+const tableColumns = computed(() =>
+  withRowDecorationColumn(
+    applyListViewColumns(baseTableColumns.value, viewState.value),
+    !!props.rowDecoration,
+    modelI18n
+  )
+);
 const viewFields = computed(() =>
   getListViewFields(applyListViewColumns(baseTableColumns.value, { ...viewState.value, hiddenFields: [] }))
 );
-const tableRecords = computed(() => buildListViewRecords(sourceTableRecords.value, viewState.value));
+const tableRecords = computed(() =>
+  buildListViewRecords(decorateEntityRows(sourceTableRecords.value, props.rowDecoration), viewState.value)
+);
 const listTableOptions = computed(() => ({
   ...LIST_TABLE_OPTIONS,
   ...buildListViewTableOptions(viewState.value, baseTableColumns.value, modelI18n)
@@ -662,6 +712,8 @@ const onFilterKeydown = (event: KeyboardEvent): void => {
 
 /** 键盘快捷键：Ctrl/Cmd+Z 撤销、Ctrl/Cmd+Shift+Z 重做（输入控件内不拦截） */
 const onKeydown = (e: KeyboardEvent): void => {
+  // 撤销开关关闭时快捷键不响应（US-542）
+  if (!props.undoEnabled) return;
   const tag = (e.target as HTMLElement)?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
@@ -700,6 +752,8 @@ const onCellChanged = (event: CellChangeEvent): void => {
     })();
     return;
   }
+  // 外部只读：画布事件不进写入（US-542）
+  if (props.readOnly) return;
   const id = event.record['id'] as string;
   const cls = entityCls.value;
   let value = event.value;
@@ -711,19 +765,19 @@ const onCellChanged = (event: CellChangeEvent): void => {
 };
 
 const undo = (): void => {
-  if (props.dataSource) return props.dataSource.history?.undo();
+  if (listSource.value) return listSource.value.history?.undo();
   void vHistory.undo();
 };
 
 const redo = (): void => {
-  if (props.dataSource) return props.dataSource.history?.redo();
+  if (listSource.value) return listSource.value.history?.redo();
   void vHistory.redo();
 };
 
 const onIconClicked = async (event: { name: string; record: EntityTableRecord }): Promise<void> => {
   if (event.name === 'view-action') {
     emit('viewEntity', event.record);
-    if (props.dataSource) return props.dataSource.view(String(event.record['id']));
+    if (listSource.value) return listSource.value.view(String(event.record['id']));
     openViewDialog(event.record);
     return;
   }
@@ -770,7 +824,7 @@ const confirmDelete = async (): Promise<void> => {
   }
 
   const inst = instances.value.find(i => i.id === id);
-  const source = props.dataSource;
+  const source = listSource.value;
   try {
     if (source) {
       if (!source.remove || !source.canDelete?.(id)) return;
@@ -806,6 +860,7 @@ const onRowDeleted = async (event: EntityTableRecord): Promise<void> => {
 };
 
 const onBatchUpdated = (mutations: BatchChangeItem[]): void => {
+  if (props.readOnly) return;
   for (const { recordId, changes } of mutations) {
     const filtered = Object.fromEntries(Object.entries(changes).filter(([k]) => k && k !== 'actions'));
     if (Object.keys(filtered).length) enqueue(recordId, filtered);
@@ -814,7 +869,7 @@ const onBatchUpdated = (mutations: BatchChangeItem[]): void => {
 
 const openCreateDialog = (): void => {
   if (isCreateBlocked.value) return;
-  if (props.dataSource) return props.dataSource.create?.();
+  if (listSource.value) return listSource.value.create?.();
 
   const fields = createFormFieldConfigs.value;
   const cls = entityCls.value;
@@ -1035,8 +1090,8 @@ const handleCreateSubmit = async (data: EntityFormData): Promise<void> => {
 };
 
 const enqueue = (recordId: string, changes: Record<string, unknown>): void => {
-  if (props.dataSource) {
-    void updateSourceRows(props.dataSource, [{ recordId, changes }]).catch(error => {
+  if (listSource.value) {
+    void updateSourceRows(listSource.value, [{ recordId, changes }]).catch(error => {
       deleteError.value = errorMessage(error);
       queryTableRef.value?.restoreRecords();
     });
@@ -1215,8 +1270,8 @@ defineExpose({
         <slot name="toolbarStart" />
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <template v-if="!isSelectMode">
-          <!-- Undo / Redo -->
+        <template v-if="!isSelectMode && undoEnabled">
+          <!-- Undo / Redo（撤销开关关闭时不显示，US-542） -->
           <Button
             class="btn btn-xs btn-ghost"
             :disabled="!canUndo"
@@ -1368,7 +1423,7 @@ defineExpose({
       </div>
     </div>
 
-    <!-- 写入口全关的原因（US-029 AC#20）：只读实例，或授权快照还没取到 -->
+    <!-- 写入口全关的原因（US-029 AC#20）：只读实例、外部只读（US-542，显示宿主传入的原因），或授权快照还没取到 -->
     <div
       v-if="writeBlockedMessage"
       class="alert alert-info rounded-none px-4 py-2 text-sm"
