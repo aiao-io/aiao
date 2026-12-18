@@ -21,7 +21,7 @@ INVEST 检查清单:
 
 # 用户故事：bigint/binary change codec 与系统迁移
 
-> 已发布线：`v0.0.28`（系统 schema 7，含 3 → 7 的升级）→ `v0.0.29`（7 → 9，旧仓库 aiao-io/rxdb 以旧包名发布，8 没有单独发布）
+> 已发布线：`v0.0.28`（系统 schema 7，含 3 → 7 的升级）→ `v0.0.29`（7 → 9，在改名前的旧仓库 aiao-io/rxdb 以旧包名发布，8 没有单独发布）
 > → `v0.0.30`（9 → 10，改名首发）；change codec 一直是 1。3 → 7 的旧库 fixture 继续作为兼容回归。当前版本常量见
 > [`migration.ts`](../../../packages/rx/src/system/migration.ts)，发布与真实 tag 门禁见
 > [release-plan](../../release-plan.md#迁移发布的关闭条件)。AC10–AC14 的 fixture 通过不代替真实发布门禁。
