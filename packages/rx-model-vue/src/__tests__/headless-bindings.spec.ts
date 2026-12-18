@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick, reactive, ref } from 'vue';
 import { useEntityForm } from '../entity-form/headless';
-import { useEntityDetail, useEntityList, useQueryBuilder, useQueryTable } from '../headless';
+import { useEntityDetail, useEntityDialog, useEntityList, useQueryBuilder, useQueryTable } from '../headless';
 
 const fields = [{ field: 'title', displayName: '标题', type: 'string' as const }];
 const record = (id: string) => ({ id, title: id, save: async () => undefined, remove: async () => undefined });
@@ -206,5 +206,54 @@ describe('Vue headless bindings', () => {
       expect(load).toHaveBeenLastCalledWith(expect.objectContaining(request));
     }
     wrapper.unmount();
+  });
+
+  it('卸载时六个绑定都退订并释放控制器，进行中的查询晚到也不写快照；另一个宿主不受影响', async () => {
+    const one = record('one');
+    const host = defineComponent({
+      setup() {
+        return {
+          form: useEntityForm({ fields, data: { title: 'A' }, mode: 'edit' }),
+          query: useQueryBuilder({ fields: [{ name: 'title', displayName: '标题', type: 'string' }] }),
+          list: useEntityList({ records: [one] }),
+          detail: useEntityDetail({ fields, data: { title: 'A' }, mode: 'edit' }),
+          dialog: useEntityDialog<string, { id: string }>(),
+          table: useQueryTable({ records: [one] })
+        };
+      },
+      render() {
+        return h('div');
+      }
+    });
+    type Host = {
+      form: ReturnType<typeof useEntityForm>;
+      query: ReturnType<typeof useQueryBuilder>;
+      list: ReturnType<typeof useEntityList>;
+      detail: ReturnType<typeof useEntityDetail>;
+      dialog: ReturnType<typeof useEntityDialog<string, { id: string }>>;
+      table: ReturnType<typeof useQueryTable>;
+    };
+    const first = mount(host);
+    const second = mount(host);
+    const vm = first.vm as unknown as Host;
+    const bindings = [vm.form, vm.query, vm.list, vm.detail, vm.dialog, vm.table];
+    const disposals = bindings.map(binding => vi.spyOn(binding.controller, 'dispose'));
+    let finish: (result: EntityListLoadResult) => void = () => undefined;
+    const pending = vm.list.controller.refresh(() => new Promise(resolve => (finish = resolve)));
+    expect(vm.list.snapshot.value).toMatchObject({ loading: true, records: [one] });
+
+    first.unmount();
+    for (const dispose of disposals) expect(dispose).toHaveBeenCalledTimes(1);
+    expect(() => vm.form.controller.setField('title', 'B')).toThrow();
+    finish({ records: [] });
+    await pending;
+    expect(vm.list.snapshot.value).toMatchObject({ loading: true, records: [one] });
+
+    const other = second.vm as unknown as Host;
+    other.form.controller.setField('title', 'B');
+    other.dialog.controller.open({ id: 'x' });
+    expect(other.form.snapshot.value.data['title']).toBe('B');
+    expect(other.dialog.snapshot.value).toMatchObject({ open: true, data: { id: 'x' } });
+    second.unmount();
   });
 });

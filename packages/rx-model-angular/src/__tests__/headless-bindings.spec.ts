@@ -5,8 +5,10 @@ import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
 import {
   injectEntityDetail,
+  injectEntityDialog,
   injectEntityForm,
   injectEntityList,
+  injectQueryBuilder,
   injectQueryTable,
   type InjectEntityFormReturn
 } from '../headless/bindings';
@@ -68,6 +70,17 @@ class RelationHostComponent {
   };
   readonly form = injectEntityForm(this.options);
   readonly detail = injectEntityDetail(this.options);
+}
+
+/** 六个绑定挂在同一个宿主上，销毁时一起检查生命周期。 */
+@Component({ standalone: true, template: '' })
+class AllBindingsHostComponent {
+  readonly form = injectEntityForm({ fields, data: { title: 'A' }, mode: 'edit' });
+  readonly query = injectQueryBuilder({ fields: [{ name: 'title', displayName: '标题', type: 'string' }] });
+  readonly list = injectEntityList({ records: [item] });
+  readonly detail = injectEntityDetail({ fields, data: { title: 'A' }, mode: 'edit' });
+  readonly dialog = injectEntityDialog<string, { id: string }>();
+  readonly table = injectQueryTable({ records: [item] });
 }
 
 /** 以 zoneless 变更检测创建宿主组件并完成首次检测。 */
@@ -177,5 +190,33 @@ describe('Angular headless bindings', () => {
       void binding.controller.refresh(load);
       expect(load).toHaveBeenCalledWith(expect.objectContaining(request));
     }
+  });
+
+  it('宿主销毁时六个绑定都退订并释放控制器，进行中的查询晚到也不写快照；另一个宿主不受影响', async () => {
+    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
+    const first = TestBed.createComponent(AllBindingsHostComponent);
+    const second = TestBed.createComponent(AllBindingsHostComponent);
+    first.detectChanges();
+    second.detectChanges();
+    const host = first.componentInstance;
+    const bindings = [host.form, host.query, host.list, host.detail, host.dialog, host.table];
+    const disposals = bindings.map(binding => vi.spyOn(binding.controller, 'dispose'));
+    let finish: (result: EntityListLoadResult<typeof item>) => void = () => undefined;
+    const pending = host.list.controller.refresh(() => new Promise(resolve => (finish = resolve)));
+    expect(host.list.snapshot()).toMatchObject({ loading: true, records: [item] });
+
+    first.destroy();
+    for (const dispose of disposals) expect(dispose).toHaveBeenCalledTimes(1);
+    expect(() => host.form.controller.setField('title', 'B')).toThrow();
+    finish({ records: [] });
+    await pending;
+    expect(host.list.snapshot()).toMatchObject({ loading: true, records: [item] });
+
+    const other = second.componentInstance;
+    other.form.controller.setField('title', 'B');
+    other.dialog.controller.open({ id: 'x' });
+    expect(other.form.snapshot().data['title']).toBe('B');
+    expect(other.dialog.snapshot()).toMatchObject({ open: true, data: { id: 'x' } });
+    second.destroy();
   });
 });
