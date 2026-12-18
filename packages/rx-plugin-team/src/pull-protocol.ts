@@ -1,0 +1,427 @@
+/**
+ * @fileoverview 数据 PR 的线上协议（US-322）：客户端与命令入口共用的形状、默认规则与校验。纯模块，没有运行时依赖。
+ *
+ * @remarks
+ * 一个分区（团队 × 应用）登记了工作台（schema 清单与合并规则）之后，清单里的实体就是「仅经 PR」：
+ * 主干只经合并命令推进，任务分支经提交交换（US-321）上传，数据 PR 把任务分支合进主干。
+ * 合并候选由服务端生成、不可变，绑定共同起点 B、来源头 S、目标头 T、冲突选择、结果摘要、schema 版本与规则版本；
+ * 检查、批准与合并都指向同一个候选（Admin 协作契约 C04～C06）。
+ */
+
+/**
+ * schema 清单里的一个字段。
+ *
+ * @public
+ */
+export interface TeamSchemaField {
+  /** 字段名（补丁里的键） */
+  readonly name: string;
+  /** 必填：合并结果里这条记录必须有这个字段，且不是 `null` 或空串 */
+  readonly required?: boolean;
+  /** 唯一：同一实体的记录之间，这个字段的非空取值不能重复 */
+  readonly unique?: boolean;
+  /** 引用：非空取值必须是目标实体里一条记录的主键 */
+  readonly references?: { readonly namespace: string; readonly entity: string };
+  /** 取值：非空取值必须在这个集合里 */
+  readonly values?: readonly (string | number | boolean)[];
+}
+
+/**
+ * schema 清单里的一个实体：它就是这个工作台里「仅经 PR」的实体。
+ *
+ * @public
+ */
+export interface TeamSchemaEntity {
+  /** 命名空间（变更单元的 `namespace`） */
+  readonly namespace: string;
+  /** 实体名（变更单元的 `entity`） */
+  readonly entity: string;
+  /** 业务字段 */
+  readonly fields: readonly TeamSchemaField[];
+  /**
+   * 系统字段：每台设备自己的簿记（主键、审计时间与主体），不参与冲突、不按清单检查；
+   * 缺省为 {@link teamSystemFields}
+   */
+  readonly systemFields?: readonly string[];
+}
+
+/**
+ * 一个工作台的 schema 清单：版本号只增不减，新版本必须让现有共享数据全部通过检查。
+ *
+ * @public
+ */
+export interface TeamSchemaManifest {
+  /** 版本号：正整数，每次登记必须大于上一版 */
+  readonly version: number;
+  /** 仅经 PR 的实体 */
+  readonly entities: readonly TeamSchemaEntity[];
+}
+
+/**
+ * 缺省的系统字段：`EntityBase` 的主键与审计字段。
+ *
+ * @public
+ */
+export const teamSystemFields: readonly string[] = Object.freeze([
+  'id',
+  'createdAt',
+  'updatedAt',
+  'createdBy',
+  'updatedBy'
+]);
+
+/**
+ * 一个审批阶段：至少 `minimum` 名合格审核者批准当前候选。
+ *
+ * @public
+ */
+export interface TeamApprovalStage {
+  /** 阶段名（工作台里唯一） */
+  readonly name: string;
+  /** 所需的批准人数（1～20） */
+  readonly minimum: number;
+  /** 指定的审核人；空数组表示有审核权的成员都合格 */
+  readonly reviewers: readonly string[];
+}
+
+/**
+ * 合并规则：平台给默认（{@link teamDefaultMergePolicy}），应用按工作台配置。
+ *
+ * @remarks
+ * 配置的只有审批阶段与「保留已有批准」开关；主干保护档位由阶段推出（{@link teamProtectionOf}）。以下几条不可配置：
+ * 候选绑定 B / S / T、冲突选择、结果与规则版本，任一变化候选、检查与批准一起过期；未解除的要求修改阻塞合并；
+ * 不能批准自己的 PR（作者、来源提交的作者与当前候选上手动填写取值的人）；批准随审核者的权限代次失效；
+ * 共享数据、主干头与合并审计只在合并事务里写（Admin 协作契约 C04～C06）。
+ *
+ * @public
+ */
+export interface TeamMergePolicy {
+  /** 审批阶段，按先后排列：后一阶段要等前一阶段凑齐才能批准。零个阶段即「直接合并」档 */
+  readonly stages: readonly TeamApprovalStage[];
+  /**
+   * 保留已有批准（默认关）：主干前进而来源要改的内容逐项不变时，新候选沿用旧候选上的批准。
+   * 零个阶段时不能打开；规则版本、schema 版本、共同起点、来源头或冲突选择任一不同都不沿用。
+   */
+  readonly keepApprovals: boolean;
+}
+
+/**
+ * 主干保护档位：`direct` 零个审批阶段（合并仍要候选、检查与无阻塞意见）；`review` 一个阶段、一人批准、不指定审核人；
+ * `staged` 其余配置（多个阶段，或一个阶段但所需人数大于 1、指定了审核人）。
+ *
+ * @public
+ */
+export type TeamProtection = 'direct' | 'review' | 'staged';
+
+/**
+ * 平台默认的合并规则（Admin 现行规则）：一个阶段、一名非作者的审核者批准当前候选，不保留已有批准。
+ *
+ * @public
+ */
+export const teamDefaultMergePolicy: TeamMergePolicy = Object.freeze({
+  stages: Object.freeze([Object.freeze({ name: 'review', minimum: 1, reviewers: Object.freeze([]) })]),
+  keepApprovals: false
+});
+
+/**
+ * 由审批阶段推出主干保护档位。
+ *
+ * @param policy - 合并规则
+ * @returns 档位
+ *
+ * @public
+ */
+export function teamProtectionOf(policy: TeamMergePolicy): TeamProtection {
+  const [first] = policy.stages;
+  if (first === undefined) return 'direct';
+  const single = policy.stages.length === 1 && first.minimum === 1 && first.reviewers.length === 0;
+  return single ? 'review' : 'staged';
+}
+
+/**
+ * 工作台：一个分区的主干名、schema 清单与合并规则。
+ *
+ * @public
+ */
+export interface TeamWorkbench {
+  /** 主干引用名：只经合并命令推进 */
+  readonly trunk: string;
+  /** 当前的 schema 清单 */
+  readonly schema: TeamSchemaManifest;
+  /** 当前的合并规则 */
+  readonly policy: TeamMergePolicy;
+  /** 规则版本：每次修改合并规则加一 */
+  readonly policyRevision: number;
+  /** 由阶段推出的主干保护档位 */
+  readonly protection: TeamProtection;
+}
+
+/**
+ * 一条记录的位置：命名空间、实体与主键。
+ *
+ * @public
+ */
+export interface TeamRecordKey {
+  readonly namespace: string;
+  readonly entity: string;
+  readonly entityId: string;
+}
+
+/**
+ * 一个冲突的位置：`field` 为 `null` 时是整条记录（一侧删除、另一侧修改，或两侧插入了不同的记录）。
+ *
+ * @public
+ */
+export interface TeamConflictLocation extends TeamRecordKey {
+  readonly field: string | null;
+}
+
+/**
+ * 三方合并里的一个冲突：共同起点、来源与目标三处的取值。缺少的一侧（记录或字段不存在）不出现在对象上。
+ *
+ * @public
+ */
+export interface TeamConflict extends TeamConflictLocation {
+  readonly base?: unknown;
+  readonly source?: unknown;
+  readonly target?: unknown;
+}
+
+/**
+ * 一个冲突的选择：取来源、取目标，或手动填写（`custom`，`value` 是字段的值；整条记录时是字段对象，`null` 表示删除）。
+ *
+ * @public
+ */
+export interface TeamResolution extends TeamConflictLocation {
+  readonly choice: 'source' | 'target' | 'custom';
+  readonly value?: unknown;
+}
+
+/**
+ * 一条检查结果：
+ * - `unknown_entity`：实体不在清单里；
+ * - `unknown_field`：字段不在清单里（系统字段除外）；
+ * - `required`：必填字段缺失或为空；
+ * - `unique`：唯一字段的取值与同实体的另一条记录重复；
+ * - `reference`：引用指向不存在的记录，或删掉的记录仍被引用；
+ * - `value`：取值不在允许的集合里。
+ *
+ * @public
+ */
+export interface TeamCheckFinding extends TeamRecordKey {
+  readonly problem: 'unknown_entity' | 'unknown_field' | 'required' | 'unique' | 'reference' | 'value';
+  readonly field: string | null;
+}
+
+/**
+ * 候选结果的摘要：相对目标头新增、修改与删除的记录数。
+ *
+ * @public
+ */
+export interface TeamCandidateSummary {
+  readonly inserted: number;
+  readonly updated: number;
+  readonly deleted: number;
+}
+
+/**
+ * 合并候选：服务端生成、不可变。检查、批准与合并都指向它；B / S / T、冲突选择、结果、schema 版本或规则版本任一变化，
+ * 它就不再是当前候选，检查与批准随之过期。
+ *
+ * @public
+ */
+export interface TeamCandidate {
+  readonly candidateId: string;
+  readonly pullId: string;
+  /** 共同起点 B：来源分支第一父链上最近的主干提交 */
+  readonly base: string;
+  /** 来源头 S */
+  readonly source: string;
+  /** 目标头 T（主干头） */
+  readonly target: string;
+  /** 生成时提交的冲突选择 */
+  readonly resolutions: readonly TeamResolution[];
+  /** 没有被选择覆盖的冲突；不为空时不能批准、不能合并 */
+  readonly conflicts: readonly TeamConflict[];
+  /** 结果摘要 */
+  readonly summary: TeamCandidateSummary;
+  /** 结果的摘要指纹（相对目标头的增量，SHA-256）：合并时重算，不一致即拒绝 */
+  readonly digest: string;
+  /** 按 schema 清单检查合并结果的发现；为空即检查通过 */
+  readonly findings: readonly TeamCheckFinding[];
+  /** 生成时的 schema 版本 */
+  readonly schemaVersion: number;
+  /** 生成时的规则版本 */
+  readonly policyRevision: number;
+  /** 批准归属的候选：保留已有批准时沿用旧候选的这一项，否则是自己 */
+  readonly approvalBase: string;
+  /** 来源提交（B 之后到 S）的作者：他们不能批准 */
+  readonly sourceAuthors: readonly string[];
+  /** 生成者 */
+  readonly createdBy: string;
+  /** 生成时间（ISO 8601） */
+  readonly createdAt: string;
+}
+
+/**
+ * 数据 PR 的状态。
+ *
+ * @public
+ */
+export type TeamPullState = 'open' | 'closed' | 'merged';
+
+/**
+ * 一个数据 PR：把来源引用（任务分支）合进主干。
+ *
+ * @public
+ */
+export interface TeamPull {
+  readonly pullId: string;
+  /** 来源引用 */
+  readonly sourceRef: string;
+  readonly title: string;
+  /** 作者：建 PR 的成员 */
+  readonly authorId: string;
+  readonly state: TeamPullState;
+  /** PR 修订号：生成候选、关闭、重开与合并各加一；改动 PR 时带预期值 */
+  readonly revision: number;
+  /** 当前候选；还没生成时为 `null` */
+  readonly candidateId: string | null;
+  /** 合并提交；没合并时为 `null` */
+  readonly mergeCommitId: string | null;
+  /** 合并人 */
+  readonly mergedBy: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+/**
+ * 审核结论：`approve` 批准某个候选、`request_changes` 要求修改（阻塞合并，直到他本人批准或被撤销）、
+ * `dismiss` 撤销别人的要求修改（须有 manage 与 review，记在撤销者名下，不产生批准）。
+ *
+ * @public
+ */
+export type TeamReviewVerdict = 'approve' | 'request_changes' | 'dismiss';
+
+/**
+ * 一条审核记录：服务端按接受顺序编号，只追加。
+ *
+ * @public
+ */
+export interface TeamReview {
+  readonly seq: number;
+  readonly reviewerId: string;
+  readonly verdict: TeamReviewVerdict;
+  /** 批准与要求修改针对的候选（要求修改可以没有） */
+  readonly candidateId: string | null;
+  /** 审核者当时的权限代次：代次变了，这条批准就不再计数 */
+  readonly generation: number;
+  /** 撤销的是谁的要求修改 */
+  readonly dismissedReviewerId: string | null;
+  readonly reason: string;
+  readonly createdAt: string;
+}
+
+/**
+ * 一个审批阶段此刻的进度。
+ *
+ * @public
+ */
+export interface TeamStageProgress {
+  readonly name: string;
+  readonly minimum: number;
+  /** 计入这个阶段的批准者，按接受顺序 */
+  readonly approverIds: readonly string[];
+  readonly complete: boolean;
+}
+
+/**
+ * 合并的阻塞原因：
+ * - `closed`：PR 不是打开状态（关闭或已合并；这时只有这一个原因）；
+ * - `no_candidate`：还没有候选；
+ * - `stale`：当前候选已过期（来源头、主干头、schema 版本或规则版本变了），要重新生成；
+ * - `conflicts`：候选里有没选择的冲突；
+ * - `checks_failed`：合并结果没通过检查；
+ * - `changes_requested`：有未解除的要求修改；
+ * - `approvals_missing`：审批阶段没凑齐有效批准。
+ *
+ * @public
+ */
+export type TeamMergeBlocker =
+  'closed' | 'no_candidate' | 'stale' | 'conflicts' | 'checks_failed' | 'changes_requested' | 'approvals_missing';
+
+/**
+ * 调用者此刻在这个 PR 上能用的入口（服务端按同一份规则判定，三端照着显示或隐藏）。
+ *
+ * @public
+ */
+export interface TeamPullEntries {
+  /** 生成候选、提交冲突选择：PR 作者（有 edit）或有 merge 的成员 */
+  readonly generateCandidate: boolean;
+  /** 批准当前候选：有 review、不在回避名单上、候选可批准、轮到他所在的阶段 */
+  readonly approve: boolean;
+  /** 要求修改：有 review、不是作者或来源提交的作者 */
+  readonly requestChanges: boolean;
+  /** 撤销别人的要求修改：有 manage 与 review、不在回避名单上，且有未解除的要求修改 */
+  readonly dismiss: boolean;
+  /** 合并：有 merge，且没有任何阻塞原因 */
+  readonly merge: boolean;
+  /** 关闭：PR 作者（有 edit）或有 merge 的成员 */
+  readonly close: boolean;
+  /** 重开：同上 */
+  readonly reopen: boolean;
+}
+
+/**
+ * 读一个数据 PR 的结果：PR、当前候选、审核历史、阶段进度、阻塞原因与调用者的入口。
+ *
+ * @public
+ */
+export interface TeamPullView {
+  readonly pull: TeamPull;
+  readonly candidate: TeamCandidate | null;
+  /** 当前候选是否仍是当前的（来源头、主干头、schema 版本与规则版本都没变） */
+  readonly current: boolean;
+  readonly reviews: readonly TeamReview[];
+  readonly stages: readonly TeamStageProgress[];
+  /** 仍生效的要求修改的审核者 */
+  readonly changesRequestedBy: readonly string[];
+  readonly blockers: readonly TeamMergeBlocker[];
+  readonly protection: TeamProtection;
+  readonly viewer: {
+    readonly userId: string;
+    readonly permissions: readonly string[];
+    /** 调用者在这个 PR 上的审核修订号：审核时作为预期值传回 */
+    readonly reviewRevision: number;
+    readonly can: TeamPullEntries;
+  };
+}
+
+/**
+ * 合并成功的回执；同一幂等键重发时原样返回。
+ *
+ * @public
+ */
+export interface TeamMergeReceipt {
+  readonly pullId: string;
+  readonly candidateId: string;
+  /** 服务端写下的合并提交（第一父是原主干头，第二父是来源头） */
+  readonly mergeCommitId: string;
+  /** 主干引用 */
+  readonly trunk: string;
+  /** 主干的新修订号 */
+  readonly revision: number;
+}
+
+/** PR 标识：字母、数字、下划线与连字符，至多 64 位（服务端生成 UUID）。 */
+const pullIdPattern = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * PR 标识合不合规。
+ *
+ * @param pullId - PR 标识
+ * @returns 合规时为 `true`
+ *
+ * @public
+ */
+export const isTeamPullId = (pullId: string): boolean => pullIdPattern.test(pullId);

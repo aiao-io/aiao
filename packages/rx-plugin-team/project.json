@@ -31,10 +31,10 @@
       "dependsOn": ["^build"],
       "options": {
         "cwd": "packages/rx-plugin-team",
-        "command": "node ../../scripts/runtimes/run-specs.mjs --runtimes=node,edge-runtime src/__tests__/commit-handler.spec.ts"
+        "command": "node ../../scripts/runtimes/run-specs.mjs --runtimes=node,edge-runtime src/__tests__/commit-handler.spec.ts src/__tests__/pull-handler.spec.ts"
       },
       "metadata": {
-        "description": "US-321: the same commit-handler.spec.ts (domain engine and fetch-style command entry over an in-memory store, HS256 tokens signed with WebCrypto) bundled once and run on Node and on Supabase Edge Runtime v1.74 (Deno 2.1.4, via docker)"
+        "description": "US-321 / US-322: the same commit-handler.spec.ts and pull-handler.spec.ts (commit exchange and data pull requests through the fetch-style command entry over the in-memory store, HS256 tokens signed with WebCrypto) bundled once and run on Node and on Supabase Edge Runtime v1.74 (Deno 2.1.4, via docker)"
       }
     },
     "test-stack": {

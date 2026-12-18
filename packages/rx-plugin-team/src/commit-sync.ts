@@ -42,6 +42,11 @@ export interface TeamCommitSyncOptions {
   readonly workingTree: TeamCommitWorkingTree;
   /** 请求体的字节上限，默认 4 MiB（与命令入口一致）；只在测试里改 */
   readonly bodyLimit?: number;
+  /**
+   * 受保护的主干（US-322，仅经 PR 的工作台）：推送到它只在主干还不存在、这次只有一个空的根时放行，其余在发出之前就以
+   * `forbidden`（`protected_ref`）拒绝——主干只经数据 PR 的合并推进，服务端同样拒绝
+   */
+  readonly protectedRef?: string;
 }
 
 /**
@@ -171,6 +176,18 @@ async function operationIdOf(
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** 推送到受保护的主干：只有「主干还不存在、这次只有一个空的根」放行（与服务端同一条规则）。 */
+function assertTrunkSeed(options: TeamCommitPushOptions, commits: readonly CommitExchangeRecord[]): void {
+  const [first] = commits;
+  const seed =
+    options.expectedHead === null && commits.length === 1 && first.parentIds.length === 0 && first.units.length === 0;
+  if (!seed)
+    throw new TeamCommitError('forbidden', '主干只经数据 PR 的合并推进，请推到任务分支再建数据 PR', {
+      problem: 'protected_ref',
+      ref: options.ref
+    });
+}
+
 /**
  * 工作树与服务端之间的提交交换：推送当前分支的新提交、拉取一条引用的新提交。
  *
@@ -221,7 +238,8 @@ export class TeamCommitSync {
    *
    * @param options - 见 {@link TeamCommitPushOptions}
    * @returns 见 {@link TeamCommitPushResult}
-   * @throws {@link TeamCommitError} 单个提交超过请求体上限（`limit`），或上传失败（见 `TeamCommitClient.upload`）
+   * @throws {@link TeamCommitError} 单个提交超过请求体上限（`limit`）、推进受保护的主干（`forbidden`，US-322），
+   *   或上传失败（见 `TeamCommitClient.upload`）
    */
   push(options: TeamCommitPushOptions): Promise<TeamCommitPushResult> {
     return this.#run(
@@ -298,6 +316,7 @@ export class TeamCommitSync {
     const { client, partition, workingTree } = this.#options;
     const since = options.since === undefined ? options.expectedHead : options.since;
     const { commits } = await workingTree.exportCommits(since === null ? {} : { afterCommitId: since });
+    if (options.ref === this.#options.protectedRef) assertTrunkSeed(options, commits);
     let head = options.expectedHead;
     let position = 0;
     let created = 0;

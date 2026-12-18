@@ -1,7 +1,7 @@
 {
   "name": "@aiao/rx-plugin-team",
   "version": "0.0.30",
-  "description": "Team membership, invitations and collaboration realtime for AiaoRX on Supabase: reference SQL (six permissions, grant and revoke rules, rx_caller_grants derived from the member table, invitations bound to a verified email and consumed once), a private per-team channel with change and revoke events and presence, and a framework-agnostic subscription interface.",
+  "description": "Team collaboration for AiaoRX on Supabase: membership and invitations (six permissions, rx_caller_grants derived from the member table), a private per-team channel with change and revoke events and presence, commit-graph exchange (upload by expected head, paged download), and pr-only team data (workbench schema and merge rules, data pull requests, immutable merge candidates, three-way field merge, review aggregation and atomic merge through one command entry).",
   "homepage": "https://rx.aiao.io/docs/plugins",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
@@ -14,7 +14,10 @@
     "membership",
     "invitations",
     "realtime",
-    "presence"
+    "presence",
+    "pull-request",
+    "review",
+    "merge"
   ],
   "license": "MIT",
   "repository": {
@@ -39,6 +42,12 @@
       "types": "./dist/server.d.ts",
       "import": "./dist/server.js",
       "default": "./dist/server.js"
+    },
+    "./testing": {
+      "@aiao/source": "./src/testing/index.ts",
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
     }
   },
   "files": [

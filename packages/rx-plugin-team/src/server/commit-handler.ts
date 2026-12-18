@@ -1,12 +1,18 @@
 /**
- * @fileoverview 提交交换的命令入口（US-321，epic-017 决策 1）：fetch 风格的处理函数，Supabase Edge Function（`Deno.serve`）与
- * Node（`teamCommitNodeListener` 挂到 `node:http`）共用同一个，业务都在领域引擎里（`commit-engine.ts`）。
+ * @fileoverview 团队的命令入口（US-321 提交交换、US-322 数据 PR，epic-017 决策 1）：fetch 风格的处理函数，Supabase Edge Function
+ * （`Deno.serve`）与 Node（`teamCommitNodeListener` 挂到 `node:http`）共用同一个，业务都在领域引擎里（`commit-engine.ts`、
+ * `pull-engine.ts`）。
  *
  * @remarks
- * 唯一的业务接口是 `POST /teams/:teamId/apps/:appId/commits`（上传）。下载不经这里：客户端经 PostgREST 调只读函数
- * `rx_team_commit_page()`，授权由 RLS 投影的成员资格条件裁决。身份来自每个请求本地验签的 Supabase access token
- * （`@aiao/supabase-jwt`，稳态不访问 Auth）；成员资格与权限在上传事务里按成员表裁决，撤权即时生效。
- * 意外错误一律回 500 `internal`、不带细节，原错误交给上报钩子（`@aiao/error-reporting` 脱敏后写日志或发给收集器）。
+ * 接口都在 `/teams/:teamId/apps/:appId` 之下：
+ * - `POST commits`：上传一批提交（US-321）；
+ * - `GET workbench`、`POST workbench/schema`、`POST workbench/policy`：读工作台、登记 schema 版本、改合并规则；
+ * - `GET pulls`、`POST pulls`：列出与新建数据 PR；`GET pulls/:pullId`：读一个 PR（候选、审核、阻塞原因与调用者的入口）；
+ * - `POST pulls/:pullId/candidates`、`reviews`、`merge`、`close`、`reopen`：生成候选、审核、合并、关闭与重开。
+ *
+ * 下载不经这里：客户端经 PostgREST 调只读函数 `rx_team_commit_page()`，授权由 RLS 投影的成员资格条件裁决。身份来自每个请求
+ * 本地验签的 Supabase access token（`@aiao/supabase-jwt`，稳态不访问 Auth）；成员资格与权限在命令的事务里按成员表裁决，
+ * 撤权即时生效。意外错误一律回 500 `internal`、不带细节，原错误交给上报钩子（`@aiao/error-reporting` 脱敏后写日志或发给收集器）。
  */
 import { createErrorReporter, errorReport, type ErrorReporter, type RequestContext } from '@aiao/error-reporting';
 import {
@@ -17,14 +23,38 @@ import {
 } from '@aiao/supabase-jwt';
 import {
   demandCommit,
+  isTeamCommitPartition,
   teamCommitBodyLimit,
   TeamCommitError,
   type TeamCommitErrorBody,
   type TeamCommitErrorCode,
   type TeamCommitPartition
 } from '../commit-protocol.js';
+import { isTeamPullId, type TeamMergePolicy } from '../pull-protocol.js';
 import { parseTeamCommitUpload, uploadTeamCommits } from './commit-engine.js';
-import type { TeamCommitDatabase } from './commit-store.js';
+import {
+  createTeamPull,
+  generateTeamCandidate,
+  listTeamPulls,
+  mergeTeamPull,
+  readTeamPull,
+  readTeamWorkbench,
+  registerTeamSchema,
+  reviewTeamPull,
+  setTeamMergePolicy,
+  setTeamPullState,
+  type TeamPullContext
+} from './pull-engine.js';
+import {
+  parseTeamCandidateCommand,
+  parseTeamMergeCommand,
+  parseTeamPolicyCommand,
+  parseTeamPullCreateCommand,
+  parseTeamPullStateCommand,
+  parseTeamReviewCommand,
+  parseTeamSchemaCommand
+} from './pull-parse.js';
+import type { TeamPullDatabase } from './pull-store.js';
 
 /**
  * fetch 风格的处理函数。
@@ -48,8 +78,8 @@ export interface TeamCommitVerifier {
  * @public
  */
 export interface TeamCommitHandlerOptions {
-  /** 存储（PostgreSQL 见 `pgCommitDatabase()`） */
-  readonly database: TeamCommitDatabase;
+  /** 存储（PostgreSQL 见 `pgCommitDatabase()`）：提交交换与数据 PR 共用 */
+  readonly database: TeamPullDatabase;
   /** 本地验签 */
   readonly verifier: TeamCommitVerifier;
   /** 允许的浏览器来源（含协议与端口）；不带 `Origin` 的请求（服务端调用）不受限 */
@@ -62,6 +92,8 @@ export interface TeamCommitHandlerOptions {
   readonly onError?: (error: unknown, request: RequestContext) => void | Promise<void>;
   /** 当前时刻（毫秒），供测试注入；默认 `Date.now` */
   readonly now?: () => number;
+  /** 应用的默认合并规则：分区第一次登记工作台时采用，默认平台的 `teamDefaultMergePolicy`（US-322） */
+  readonly defaultPolicy?: TeamMergePolicy;
 }
 
 const statusOf: Readonly<Record<TeamCommitErrorCode, number>> = {
@@ -74,6 +106,9 @@ const statusOf: Readonly<Record<TeamCommitErrorCode, number>> = {
   ancestry: 409,
   conflict: 409,
   idempotency: 409,
+  stale: 409,
+  state: 409,
+  blocked: 409,
   unavailable: 503,
   internal: 500
 };
@@ -113,22 +148,83 @@ function stripPrefix(pathname: string, prefix: string): string {
   return pathname.slice(prefix.length) || '/';
 }
 
-/** 路由：只有 `POST /teams/:teamId/apps/:appId/commits`；残缺的百分号编码是客户端错误。 */
-function routeOf(request: Request, basePath: string): TeamCommitPartition {
-  demandCommit(request.method === 'POST', 'not_found', '接口不存在');
+/** 一个请求落到的接口：分区、方法与分区之下的路径段。 */
+interface Route {
+  readonly partition: TeamCommitPartition;
+  readonly method: string;
+  readonly rest: readonly string[];
+}
+
+/** 路由：`/teams/:teamId/apps/:appId/...`；残缺的百分号编码是客户端错误。 */
+function routeOf(request: Request, basePath: string): Route {
   let segments: string[];
   try {
     segments = stripPrefix(new URL(request.url).pathname, basePath).split('/').filter(Boolean).map(decodeURIComponent);
   } catch {
     throw new TeamCommitError('invalid', '请求路径格式错误', { problem: 'invalid_path' });
   }
-  const [teams, teamId, apps, appId, commits] = segments;
-  demandCommit(
-    segments.length === 5 && teams === 'teams' && apps === 'apps' && commits === 'commits',
-    'not_found',
-    '接口不存在'
-  );
-  return { teamId, appId };
+  const [teams, teamId, apps, appId, ...rest] = segments;
+  demandCommit(teams === 'teams' && apps === 'apps' && appId !== undefined, 'not_found', '接口不存在');
+  return { partition: { teamId, appId }, method: request.method, rest };
+}
+
+/** 一个接口的处理：拿到调用者与请求，交回响应体。 */
+type Endpoint = (context: TeamPullContext, request: Request) => Promise<unknown>;
+
+/** 读 JSON 请求体的接口。 */
+const withBody =
+  (options: TeamCommitHandlerOptions, work: (context: TeamPullContext, body: unknown) => Promise<unknown>): Endpoint =>
+  async (context, request) =>
+    work(context, await readJson(request, options.bodyLimit ?? teamCommitBodyLimit));
+
+/** 数据 PR 下的接口：`pulls/:pullId/<action>`。 */
+function pullEndpoint(options: TeamCommitHandlerOptions, pullId: string, action: string | undefined): Endpoint | null {
+  if (action === 'candidates')
+    return withBody(options, (context, body) =>
+      generateTeamCandidate(context, pullId, parseTeamCandidateCommand(body))
+    );
+  if (action === 'reviews')
+    return withBody(options, (context, body) => reviewTeamPull(context, pullId, parseTeamReviewCommand(body)));
+  if (action === 'merge')
+    return withBody(options, (context, body) => mergeTeamPull(context, pullId, parseTeamMergeCommand(body)));
+  if (action === 'close')
+    return withBody(options, (context, body) =>
+      setTeamPullState(context, pullId, 'closed', parseTeamPullStateCommand(body))
+    );
+  if (action === 'reopen')
+    return withBody(options, (context, body) =>
+      setTeamPullState(context, pullId, 'open', parseTeamPullStateCommand(body))
+    );
+  return null;
+}
+
+/** 按方法与路径找接口；没有即 `not_found`。 */
+function endpointOf(options: TeamCommitHandlerOptions, route: Route): Endpoint {
+  const [head, second, third, ...extra] = route.rest;
+  const post = route.method === 'POST';
+  const shape = `${route.method} ${[head, second === undefined ? '' : '*', third ?? ''].join('/')}`;
+  const table: Readonly<Record<string, Endpoint>> = {
+    'POST commits//': withBody(options, async (context, body) =>
+      uploadTeamCommits(context.database, context.userId, parseTeamCommitUpload(context.partition, body), {
+        now: context.now
+      })
+    ),
+    'GET workbench//': context => readTeamWorkbench(context),
+    'GET pulls//': context => listTeamPulls(context),
+    'POST pulls//': withBody(options, (context, body) => createTeamPull(context, parseTeamPullCreateCommand(body))),
+    'GET pulls/*/': context => readTeamPull(context, second ?? '')
+  };
+  const workbench = post && head === 'workbench' && third === undefined;
+  if (workbench && second === 'schema')
+    return withBody(options, (context, body) => registerTeamSchema(context, parseTeamSchemaCommand(body)));
+  if (workbench && second === 'policy')
+    return withBody(options, (context, body) => setTeamMergePolicy(context, parseTeamPolicyCommand(body)));
+  const pullRoute = head === 'pulls' && second !== undefined;
+  demandCommit(!pullRoute || isTeamPullId(second), 'not_found', '接口不存在');
+  const action = post && pullRoute && extra.length === 0 ? pullEndpoint(options, second, third) : null;
+  const endpoint = action ?? (extra.length === 0 ? table[shape] : undefined);
+  demandCommit(endpoint, 'not_found', '接口不存在');
+  return endpoint;
 }
 
 /** 本地验签，交出调用者；验签不通过按 `unauthenticated`（不说是哪一项），暂不可用按 `unavailable`。 */
@@ -187,7 +283,7 @@ async function readJson(request: Request, limit: number): Promise<unknown> {
 }
 
 /**
- * 处理一个请求：来源与预检、路由、验签、读请求体、解析并上传。
+ * 处理一个请求：来源与预检、路由、验签，再交给接口（读请求体、解析、执行）。
  */
 async function respond(request: Request, options: TeamCommitHandlerOptions, headers: Headers): Promise<Response> {
   const origin = request.headers.get('origin');
@@ -199,15 +295,24 @@ async function respond(request: Request, options: TeamCommitHandlerOptions, head
   }
   if (request.method === 'OPTIONS') {
     headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-    headers.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     return new Response(null, { status: 204, headers });
   }
-  const partition = routeOf(request, options.basePath ?? '');
+  const route = routeOf(request, options.basePath ?? '');
+  const endpoint = endpointOf(options, route);
   const userId = await callerOf(request, options.verifier);
-  const body = await readJson(request, options.bodyLimit ?? teamCommitBodyLimit);
-  const command = parseTeamCommitUpload(partition, body);
-  const receipt = await uploadTeamCommits(options.database, userId, command, options.now ? { now: options.now() } : {});
-  return json(receipt, 200, headers);
+  demandCommit(isTeamCommitPartition(route.partition), 'invalid', '请求字段不合法', {
+    problem: 'invalid_request',
+    field: 'partition'
+  });
+  const context: TeamPullContext = {
+    database: options.database,
+    userId,
+    partition: route.partition,
+    now: options.now?.(),
+    defaultPolicy: options.defaultPolicy
+  };
+  return json(await endpoint(context, request), 200, headers);
 }
 
 /**
@@ -261,7 +366,7 @@ export const teamCommitTokenVariables: SupabaseJwtVariables = Object.freeze({
  */
 export interface TeamCommitEnvOptions {
   /** 存储：部署方按 `RX_TEAM_DATABASE_URL` 建连接池，交给 `pgCommitDatabase()` */
-  readonly database: TeamCommitDatabase;
+  readonly database: TeamPullDatabase;
   /** 入口名，出现在错误报告里 */
   readonly entry: 'node' | 'edge';
   /** 见 {@link TeamCommitHandlerOptions.basePath} */
@@ -270,6 +375,8 @@ export interface TeamCommitEnvOptions {
   readonly fetch?: typeof globalThis.fetch;
   /** 错误上报器；不给时按环境建（控制台一行 `AIAO_ERROR <JSON>`，配置了收集器地址时另发 HTTP） */
   readonly reporter?: ErrorReporter;
+  /** 见 {@link TeamCommitHandlerOptions.defaultPolicy} */
+  readonly defaultPolicy?: TeamMergePolicy;
 }
 
 /**
@@ -305,6 +412,7 @@ export function teamCommitHandlerFromEnv(
     verifier: createSupabaseJwtVerifier({ rules, fetch: options.fetch }),
     origins,
     basePath: options.basePath,
+    defaultPolicy: options.defaultPolicy,
     onError: (error, request) =>
       reporter.report(errorReport(error, { entry: options.entry, release, source: 'request', request }))
   });

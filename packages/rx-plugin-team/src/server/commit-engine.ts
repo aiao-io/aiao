@@ -10,7 +10,7 @@
  *    另有服务端自己的两条：合并提交只由服务端写（US-322），上传里不收；存不进 PostgreSQL 的值（字符串里的 NUL、过长的 ID、
  *    四位数之外的年份）在这里拒绝，而不是等写库时报 500。
  * 2. **核对与写入**（{@link uploadTeamCommits}，一个事务）：调用者是不是团队里带 edit 的成员 → 同一操作 ID 的回执（有就原样返回）
- *    → 锁住引用、预期头是不是当前头（不是即 `diverged`，带回当前头）→ 链首接不接得上（新引用要接在服务端已有的提交上，或者是
+ *    → 锁住引用、它是不是受保护的主干（US-322：登记了工作台的分区，主干只经合并推进）→ 预期头是不是当前头（不是即 `diverged`，带回当前头）→ 链首接不接得上（新引用要接在服务端已有的提交上，或者是
  *    分区的第一个根；已有引用要接在当前头上）→ 已有的提交按指纹判同一性、新提交的作者必须是调用者 → 写提交、推进引用、记回执。
  *
  * 读的只有这一批提交与链首的父，成本与历史长度无关。任一步被拒都在写入之前，整个事务回滚、服务端没有任何写入。
@@ -33,7 +33,12 @@ import {
   type TeamCommitPartition,
   type TeamCommitReceipt
 } from '../commit-protocol.js';
-import type { TeamCommitDatabase, TeamCommitStore, TeamCommitStoredReceipt } from './commit-store.js';
+import type {
+  TeamCommitDatabase,
+  TeamCommitRefState,
+  TeamCommitStore,
+  TeamCommitStoredReceipt
+} from './commit-store.js';
 
 /**
  * 解析过的一次上传。
@@ -250,6 +255,17 @@ async function freshCommits(
 }
 
 /**
+ * 受保护的主干（US-322）：登记了工作台的分区里，主干只经合并命令推进。上传只能在主干还不存在时以一个空的根（没有父、没有单元）
+ * 建出它——那是所有任务分支的共同起点，不是业务数据；其余推进主干的上传一律拒绝，调用者有 edit 与 merge 也一样。
+ */
+function assertTrunkSeed(command: TeamCommitUploadCommand, current: TeamCommitRefState | null): void {
+  const [first] = command.commits;
+  const seed =
+    current === null && command.commits.length === 1 && first.parentIds.length === 0 && first.units.length === 0;
+  demandCommit(seed, 'forbidden', '主干只经数据 PR 的合并推进', { problem: 'protected_ref', ref: command.ref });
+}
+
+/**
  * 在一个事务里执行一次上传：核对成员资格、回执、预期头、父链与作者，写入新提交、推进引用、记下回执。
  *
  * @param database - 存储
@@ -257,7 +273,8 @@ async function freshCommits(
  * @param command - {@link parseTeamCommitUpload} 的结果
  * @param options - 见 {@link TeamCommitUploadOptions}
  * @returns 回执；同一操作 ID 在保留期内重发时是原回执
- * @throws {@link TeamCommitError} `forbidden`、`idempotency`、`diverged`（`details.head` 是当前头）、`ancestry`、`conflict`
+ * @throws {@link TeamCommitError} `forbidden`（含推进受保护的主干，`details.problem` 为 `protected_ref`）、`idempotency`、
+ *   `diverged`（`details.head` 是当前头）、`ancestry`、`conflict`
  *
  * @public
  */
@@ -276,6 +293,7 @@ export async function uploadTeamCommits(
     const previous = await store.readReceipt(partition, command.operationId, expired);
     if (previous) return replay(previous, userId, fingerprint);
     const current = await store.lockRef(partition, ref);
+    if ((await store.readTrunk(partition)) === ref) assertTrunkSeed(command, current);
     const head = current?.head ?? null;
     demandCommit(head === command.expectedHead, 'diverged', '分支已被推进，请另存为新分支', { head });
     const fresh = await freshCommits(store, command, head, userId);

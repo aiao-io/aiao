@@ -7,6 +7,7 @@
 - **邀请**：创建、重发（换令牌、旧链接失效）、撤销、预览、接受、拒绝；表里只存令牌摘要，只有服务端确认的已验证邮箱与邀请目标一致的登录用户能接受，一次性消费。
 - **团队私有频道** `rx:team:<团队>`：只有团队的可读成员能加入（频道策略按授权快照判定）；服务端在事务里发 `changed`（修订号、类别与标识）与 `revoked`（被撤权的成员），成员变动由触发器自动发；频道上的 Presence 显示谁在线、正在看哪条记录。
 - **提交图的远端交换**（US-321）：提交、提交变更与引用存在服务端、按分区（团队 × 应用）隔离；上传经命令入口按预期头比较交换，校验父链、作者与内容指纹，同一操作 ID 幂等；下载经只读函数按页、父先于子，与工作树的 `exportCommits()` / `importCommits()` 直接对接，跨设备保留提交身份（ID、父链、作者、指纹）。
+- **仅经 PR 写入**（US-322）：分区登记工作台（schema 清单与合并规则）之后，清单里的实体只经数据 PR 改变共享数据——主干只经合并命令推进；服务端生成不可变的合并候选（绑定 B / S / T、冲突选择、结果摘要、schema 版本与规则版本），三方字段级合并与冲突裁决、按清单检查（必填、唯一、引用、取值）、审核聚合（要求修改阻塞、不能自审、批准随权限代次失效、审批阶段），一个事务原子合并并写审计；合并提交经提交交换下载回各端。
 
 成员表、授权快照与邀请这三部分由 [`@aiao/supabase-sql`](../supabase-sql/README.md) 的模板生成，不另写一份。
 
@@ -30,8 +31,9 @@ pnpm add @aiao/rx-plugin-working-tree @aiao/rx-plugin-history
 | `04-members.sql`     | `rx_team.ensure_team()`（部署方建团队与第一名管理员）、`rx_team_members()`、`rx_team_set_permissions()`、`rx_team_leave()`  |
 | `05-realtime.sql`    | 团队频道的广播与频道策略、成员变动触发器、服务端广播入口 `rx_team_broadcast()`（只授给 `service_role`）                     |
 | `06-commits.sql`     | 提交、提交变更、引用与幂等回执四张表；命令入口的角色 `rx_team_commands`；只读投影 `rx_team_refs` 与 `rx_team_commit_page()` |
+| `07-pulls.sql`       | 仅经 PR 写入：工作台、主干内容、PR、候选、审核、审计与回执；命令入口锁团队行、读成员与发通知的定义者函数（US-322）          |
 
-频道策略建在 `realtime.messages` 上：Realtime 首次连库建出它之后再执行（或重跑）`05-realtime.sql`。`02-grants.sql` 覆盖平台默认的 `rx_caller_grants()`，与平台日志同步 SQL 一起装时放在平台脚本之后。`@aiao/rx-plugin-team/server` 的 `teamMigrationFiles` 按顺序列出这六个文件。
+频道策略建在 `realtime.messages` 上：Realtime 首次连库建出它之后再执行（或重跑）`05-realtime.sql`。`02-grants.sql` 覆盖平台默认的 `rx_caller_grants()`，与平台日志同步 SQL 一起装时放在平台脚本之后。`@aiao/rx-plugin-team/server` 的 `teamMigrationFiles` 按顺序列出这七个文件。
 
 团队由部署方建立（自助建团队不在范围内）：
 
@@ -168,7 +170,58 @@ const handler = teamCommitHandlerFromEnv(process.env, { database: pgCommitDataba
 createServer(teamCommitNodeListener(handler)).listen(8088);
 ```
 
-唯一的接口是 `POST <入口>/teams/:teamId/apps/:appId/commits`；`./server` 另交出领域引擎（`parseTeamCommitUpload`、`uploadTeamCommits`）与存储接口，换别的数据库驱动时实现 `TeamCommitDatabase` 即可。
+提交交换的接口是 `POST <入口>/teams/:teamId/apps/:appId/commits`，数据 PR 的接口见下文「仅经 PR 写入」；`./server` 另交出领域引擎（`parseTeamCommitUpload`、`uploadTeamCommits` 与数据 PR 的命令）与存储接口，换别的数据库驱动时实现 `TeamPullDatabase` 即可。
+
+## 仅经 PR 写入
+
+规则取自 Admin 协作契约 C04～C06（epic-017 决策 1、3）：领域引擎是 TypeScript，与提交交换同一个命令入口（Edge Function 与 Node 共用）；合并规则平台给默认、应用按工作台配置，任何配置都不放宽候选绑定、审核聚合与唯一写入口。
+
+### 工作台
+
+一个分区（团队 × 应用）一个工作台：主干名（默认 `main`）、schema 清单与合并规则。清单列出「仅经 PR」的实体与它们的字段规则（`required`、`unique`、`references`、`values`；系统字段默认 `id` 与审计字段），可以用 `teamSchemaOf([Price, Category], 版本)` 由实体声明生成。登记与改规则只有 `manage` 成员能做：
+
+- **登记 schema 版本**（`registerSchema`）：版本号只增不减；现有共享数据（主干内容）必须全部通过新版本的检查，否则以 `invalid`（`schema_violations`）拒绝并列出不合法的记录（至多 100 条，带总数）。第一次登记即建工作台，那时主干还不能有不经合并写下的提交。
+- **合并规则**（`setPolicy`，带预期的规则版本）：`stages` 是先后排列的审批阶段（名字、所需人数、可选的指定审核人），`keepApprovals` 是「保留已有批准」的开关（默认关，零个阶段时不能开）。主干保护档位由阶段推出：零个阶段是 `direct`（合并仍要候选、检查与无阻塞意见，只是不要批准）、一个阶段一人不指定是 `review`（平台默认）、其余是 `staged`。每次修改规则版本加一、写审计，进行中的候选与批准随之过期。应用也可以在命令入口上给 `defaultPolicy`，作为工作台第一次登记时的规则。
+
+### 数据 PR 的生命周期
+
+1. **任务分支**：设备在本地任务分支上提交，经提交交换推到 `tasks/...` 之类的引用（推到主干在本机与服务端都被拒，`forbidden` / `protected_ref`；只有主干还不存在时能以一个空的根建出它）。
+2. **建 PR**（`create`，要 `edit`）：同一条来源引用同时至多一个打开着的 PR；之后往来源引用追加提交即追加到 PR。
+3. **生成候选**（`generateCandidate`，PR 作者带 `edit` 或带 `merge` 的成员，带预期的 PR 修订号）：服务端从来源头往回找共同起点 B（主干第一父链上的提交）、推出三方内容、三方字段级合并（与 Admin `mergeRecords()` 同一规则，系统字段从不冲突），按冲突选择（`source` / `target` / `custom`）裁决，再按清单检查合并结果。候选不可变，记下 B / S / T、冲突选择、剩下的冲突、结果摘要与摘要指纹、检查发现、schema 版本与规则版本。在已经合并过的任务分支上继续提交找不到可信的共同起点（`ancestry` / `already_merged`），要从主干头开新分支。
+4. **审核**（`review`）：`approve` 只对当前、没有冲突、检查通过的候选接受；`request_changes` 阻塞合并，直到他本人批准或有 `manage` 与 `review` 的成员 `dismiss`（写理由、留审计）。PR 作者、来源提交的作者与当前候选上手动填写取值的人不能批准（`self_review`）。批准按服务端接受的先后归入阶段（前一阶段凑齐才进后一阶段，一人只计一个阶段，名单指定本人的阶段优先），批准人的权限代次变了即不再计数。
+5. **合并**（`merge`，要 `merge`，带候选、预期的来源头与主干头和幂等键）：一个事务里锁团队行 → 成员行 → PR 行 → 引用（与成员命令、上传同一组锁），重算候选并与摘要指纹比对，聚合审核；然后写合并提交（第一父原主干头、第二父来源头、单元是相对原主干头的增量、作者是合并人）、改主干内容、推进主干、改 PR、写审计与回执、向团队频道发 `changed`（`refs`、`pulls`）。任何一步失败整笔回滚；同一幂等键重试返回原回执。
+6. **回到各端**：其他设备 `commitSync(...).pull({ ref: 'main', ... })` 把合并提交连同它带进来的侧枝导入本地主干（US-321）。
+
+### 客户端
+
+```ts
+import { aiaoRxPluginTeam, teamSchemaOf, type AiaoRxPluginTeam } from '@aiao/rx-plugin-team';
+
+rx.use(aiaoRxPluginTeam, {
+  supabase,
+  commands: { url: `${supabaseUrl}/functions/v1/rx-team` },
+  // 仅经 PR 的实体：必须只在本机（不能配远端同步），推送到主干在发出之前就被拒
+  prOnly: { entities: [Price, Category] }
+});
+const [team] = rx.getPlugins('team') as AiaoRxPluginTeam[];
+const partition = { teamId: 'acme', appId: 'prices' };
+
+await team.pulls?.registerSchema(partition, { schema: teamSchemaOf([Price, Category], 1) });
+const pull = await team.pulls?.create(partition, { sourceRef: 'tasks/42', title: '调价' });
+
+// 一个 PR 的会话：命令取读到的状态里的预期值，执行之后重新读；入口（can）是服务端按同一份规则判定的
+const session = team.pull(partition, pull.pullId);
+await session.refresh();
+if (session.snapshot.can.merge) await session.merge();
+```
+
+Angular / React / Vue 用各自绑定包的 `useTeamPull(session)` 订阅（`status`、`view`、`can`、`blockers`、`lastMerge`、`error`，三端同名同义）。错误码在提交交换的基础上多了三个：`stale`（候选不是当前的，或头已经变了，要重新生成）、`state`（`details.problem` 指明哪一种，如 `not_open`、`pull_exists`、`not_approvable`）、`blocked`（`details.reasons` 列出 `conflicts`、`checks_failed`、`changes_requested`、`approvals_missing` 或 `stage_waiting`）。
+
+`@aiao/rx-plugin-team/testing` 交出内存里的命令入口（`memoryTeamServer()`：真的领域引擎与处理函数，存储在内存里、令牌是 `memory:<用户>`）与造提交的 `teamTestCommit()`，应用与三端绑定的用例不起 Supabase 也能跑通成员矩阵与服务端结果。
+
+### 部署
+
+参考 SQL `sql/07-pulls.sql` 在 `06` 之后执行：工作台、schema 历史、主干内容、主干上的提交、PR、候选、审核、审计与 PR 回执九张表（`rx_team`，客户端没有任何权限；命令入口的角色对候选、审核与审计只能读与追加），以及命令入口锁团队行、读成员与发通知用的三个定义者函数。命令入口与提交交换是同一个（上文「部署命令入口」），接口都在 `<入口>/teams/:teamId/apps/:appId` 之下：`GET workbench`、`POST workbench/schema`、`POST workbench/policy`、`GET pulls`、`POST pulls`、`GET pulls/:pullId`、`POST pulls/:pullId/{candidates,reviews,merge,close,reopen}`。
 
 ## 网络中断
 
@@ -176,4 +229,4 @@ createServer(teamCommitNodeListener(handler)).listen(8088);
 
 ## 验收
 
-`pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例；再把提交交换的命令入口以 Node 与 Edge Function 两种形态部署进栈的网络，用真实的 AiaoRx 设备跑上传、下载、分叉与授权的用例，跑完删掉入口容器、整栈删除。`pnpm nx run rx-plugin-team:test-runtimes` 把命令入口的用例打包之后在 Node 与 Supabase Edge Runtime 里各跑一遍。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03` 两份。
+`pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例；再把命令入口以 Node 与 Edge Function 两种形态部署进栈的网络，用真实的 AiaoRx 设备跑上传、下载、分叉与授权的用例，以及数据 PR 的候选、审核、合并、回滚、幂等与 schema 登记的用例，跑完删掉入口容器、整栈删除。`pnpm nx run rx-plugin-team:test-runtimes` 把命令入口的用例（提交交换与数据 PR）打包之后在 Node 与 Supabase Edge Runtime 里各跑一遍。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03` 两份。

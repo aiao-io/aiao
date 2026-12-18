@@ -18,11 +18,23 @@
         "kind": "type"
       },
       {
+        "name": "TeamPullResource",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullSource",
+        "kind": "type"
+      },
+      {
         "name": "useTeamChannel",
         "kind": "value"
       },
       {
         "name": "useTeamCommitSync",
+        "kind": "value"
+      },
+      {
+        "name": "useTeamPull",
         "kind": "value"
       }
     ]

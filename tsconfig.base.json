@@ -103,6 +103,7 @@
       "@aiao/rx-plugin-tree-vue": ["./packages/rx-plugin-tree-vue/src/index.ts"],
       "@aiao/rx-plugin-team": ["./packages/rx-plugin-team/src/index.ts"],
       "@aiao/rx-plugin-team/server": ["./packages/rx-plugin-team/src/server.ts"],
+      "@aiao/rx-plugin-team/testing": ["./packages/rx-plugin-team/src/testing/index.ts"],
       "@aiao/rx-plugin-team-angular": ["./packages/rx-plugin-team-angular/src/index.ts"],
       "@aiao/rx-plugin-team-react": ["./packages/rx-plugin-team-react/src/index.ts"],
       "@aiao/rx-plugin-team-vue": ["./packages/rx-plugin-team-vue/src/index.ts"],

@@ -7,7 +7,10 @@
  * - 提交交换（US-321，epic-017 决策 1）：领域引擎 {@link parseTeamCommitUpload} / {@link uploadTeamCommits}、fetch 风格的命令入口
  *   {@link teamCommitHandler} / {@link teamCommitHandlerFromEnv}（Edge Function 与 Node 共用）、Node 适配
  *   {@link teamCommitNodeListener} 与 PostgreSQL 存储 {@link pgCommitDatabase}。验签用 `@aiao/supabase-jwt`，错误上报用
- *   `@aiao/error-reporting`。
+ *   `@aiao/error-reporting`；
+ * - 数据 PR（US-322）：同一个命令入口上的工作台、PR、候选、审核与合并接口，领域引擎（{@link registerTeamSchema}、
+ *   {@link generateTeamCandidate}、{@link reviewTeamPull}、{@link mergeTeamPull} 等）、三方字段级合并 {@link mergeTeamRecords}、
+ *   schema 清单驱动的检查 {@link checkTeamRecords} 与审核聚合 {@link aggregateTeamReviews}。
  *
  * @packageDocumentation
  */
@@ -23,6 +26,21 @@ export {
   type TeamCommitReceipt,
   type TeamCommitUploadBody
 } from './commit-protocol.js';
+export { assertTeamSchema, checkTeamRecords, type TeamRecordLookup } from './pull-checks.js';
+export {
+  mergeTeamRecords,
+  type TeamChangeUnit,
+  type TeamMergeInput,
+  type TeamMergeOutput,
+  type TeamRecord
+} from './pull-records.js';
+export {
+  aggregateTeamReviews,
+  teamExcluded,
+  type TeamMemberState,
+  type TeamReviewAggregate,
+  type TeamReviewAggregateInput
+} from './pull-rules.js';
 export {
   parseTeamCommitUpload,
   uploadTeamCommits,
@@ -51,12 +69,52 @@ export {
   type TeamCommitNodeResponse
 } from './server/node-listener.js';
 export {
-  pgCommitDatabase,
   type PgCommitDatabaseOptions,
   type TeamSqlPool,
   type TeamSqlPoolClient,
   type TeamSqlResult
 } from './server/pg-commit-store.js';
+export { pgCommitDatabase } from './server/pg-pull-store.js';
+export {
+  createTeamPull,
+  generateTeamCandidate,
+  listTeamPulls,
+  mergeTeamPull,
+  readTeamPull,
+  readTeamWorkbench,
+  registerTeamSchema,
+  reviewTeamPull,
+  setTeamMergePolicy,
+  setTeamPullState,
+  type TeamPullContext
+} from './server/pull-engine.js';
+export {
+  parseTeamCandidateCommand,
+  parseTeamMergeCommand,
+  parseTeamMergePolicy,
+  parseTeamPolicyCommand,
+  parseTeamPullCreateCommand,
+  parseTeamPullStateCommand,
+  parseTeamReviewCommand,
+  parseTeamSchemaCommand,
+  type TeamCandidateCommand,
+  type TeamMergeCommand,
+  type TeamPolicyCommand,
+  type TeamPullCreateCommand,
+  type TeamPullStateCommand,
+  type TeamReviewCommand,
+  type TeamSchemaCommand
+} from './server/pull-parse.js';
+export type {
+  TeamAuditEntry,
+  TeamChainCommit,
+  TeamMainlineMerge,
+  TeamPullDatabase,
+  TeamPullStore,
+  TeamPullStoredReceipt,
+  TeamStoredWorkbench,
+  TeamTaskChain
+} from './server/pull-store.js';
 
 /** 随包发布的参考 SQL，相对包根，按顺序装（每个文件自带事务、可重复执行）。 */
 export const teamMigrationFiles = Object.freeze([
@@ -65,7 +123,8 @@ export const teamMigrationFiles = Object.freeze([
   'sql/03-invitations.sql',
   'sql/04-members.sql',
   'sql/05-realtime.sql',
-  'sql/06-commits.sql'
+  'sql/06-commits.sql',
+  'sql/07-pulls.sql'
 ] as const);
 
 /** 服务端发的团队事件：`changed` 带类别与标识，`revoked` 带被撤权的成员。载荷只有修订号、类别与标识，不含业务内容。 */

@@ -1,0 +1,199 @@
+/**
+ * @fileoverview 数据 PR 引擎读写存储的接口（US-322）：在提交交换的存储（US-321）之上加工作台、主干内容、PR、候选、审核、
+ * 审计与回执。PostgreSQL 的实现见 `pg-commit-store.ts`，表与函数见参考 SQL `sql/07-pulls.sql`。
+ */
+import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
+import type { TeamCommitPartition } from '../commit-protocol.js';
+import type {
+  TeamCandidate,
+  TeamMergePolicy,
+  TeamPull,
+  TeamRecordKey,
+  TeamReview,
+  TeamSchemaManifest
+} from '../pull-protocol.js';
+import type { TeamChangeUnit, TeamRecord } from '../pull-records.js';
+import type { TeamMemberState } from '../pull-rules.js';
+import type { TeamCommitStore } from './commit-store.js';
+
+/**
+ * 存着的工作台。
+ *
+ * @public
+ */
+export interface TeamStoredWorkbench {
+  readonly trunk: string;
+  readonly schema: TeamSchemaManifest;
+  readonly policy: TeamMergePolicy;
+  readonly policyRevision: number;
+}
+
+/**
+ * 来源分支第一父链上的一个提交（从来源头往回走，直到碰到主干上的提交）。
+ *
+ * @public
+ */
+export interface TeamChainCommit {
+  readonly commitId: string;
+  readonly parentIds: readonly string[];
+  readonly authorId: string | null;
+  readonly units: readonly TeamChangeUnit[];
+}
+
+/**
+ * 从来源头往回走到主干的结果。
+ *
+ * @public
+ */
+export type TeamTaskChain =
+  /** 碰到主干第一父链上的提交 `base`（主干序号 `seq`，分区的根为 0）；`commits` 是它之后到来源头，父先于子 */
+  | {
+      readonly kind: 'mainline';
+      readonly base: string;
+      readonly seq: number;
+      readonly commits: readonly TeamChainCommit[];
+    }
+  /** 碰到已经随别的合并进了主干、却不在主干第一父链上的提交：找不到可信的共同起点 */
+  | { readonly kind: 'merged'; readonly commitId: string }
+  /** 走了 `limit` 步还没碰到主干 */
+  | { readonly kind: 'too_long' };
+
+/**
+ * 主干第一父链上 B 之后的一个合并提交与它的单元。
+ *
+ * @public
+ */
+export interface TeamMainlineMerge {
+  readonly commitId: string;
+  readonly seq: number;
+  readonly units: readonly TeamChangeUnit[];
+}
+
+/**
+ * 一条审计记录：合并、规则与 schema 的变更、撤销阻塞意见。
+ *
+ * @public
+ */
+export interface TeamAuditEntry {
+  readonly kind: 'merge' | 'policy' | 'schema' | 'dismiss';
+  readonly pullId: string | null;
+  readonly candidateId: string | null;
+  readonly commitId: string | null;
+  readonly actorId: string;
+  /** 细节：合并时有规则快照、计入的批准与阶段、来源作者；规则变更时有新旧规则 */
+  readonly details: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * 一条 PR 命令的幂等回执。
+ *
+ * @public
+ */
+export interface TeamPullStoredReceipt {
+  readonly actorId: string;
+  readonly requestFingerprint: string;
+  readonly receipt: unknown;
+}
+
+/**
+ * 一个事务里的读写：在提交交换的读写（{@link TeamCommitStore}）之上加数据 PR 要的部分。
+ *
+ * @remarks
+ * 锁顺序（与成员命令一致，Admin D-09 第 2 条）：团队行（{@link TeamPullStore.lockTeam}，`FOR UPDATE`）→ 成员行（`FOR SHARE`）
+ * → PR 行（`FOR UPDATE`）→ 引用（按名字排序的事务级咨询锁，与上传同一把）。成员命令先锁团队行再锁成员行，所以撤权与批准、
+ * 合并要么先提交、要么等对方提交；上传不锁团队行，只与合并在引用上排队。
+ *
+ * @public
+ */
+export interface TeamPullStore extends TeamCommitStore {
+  /** 锁住团队行到事务结束；团队不存在为 `false`。 */
+  lockTeam(teamId: string): Promise<boolean>;
+  /** 读一批用户在团队里的有效成员状态（邮箱已验证、启用、带 read），锁住成员行；不是有效成员的不出现。 */
+  members(teamId: string, userIds: readonly string[]): Promise<TeamMemberState[]>;
+  /** 读工作台；没登记为 `null`。 */
+  readWorkbench(partition: TeamCommitPartition): Promise<TeamStoredWorkbench | null>;
+  /** 写工作台（新建或覆盖）；`schemaChanged` 时另记一条 schema 版本历史。 */
+  writeWorkbench(
+    partition: TeamCommitPartition,
+    workbench: TeamStoredWorkbench,
+    userId: string,
+    schemaChanged: boolean
+  ): Promise<void>;
+  /** 读引用的头（不加锁）；不存在为 `null`。 */
+  readHead(partition: TeamCommitPartition, ref: string): Promise<string | null>;
+  /** 读一批提交的完整记录（含单元）；没有的不出现。 */
+  readCommitRecords(partition: TeamCommitPartition, commitIds: readonly string[]): Promise<CommitExchangeRecord[]>;
+  /** 从 `head` 沿第一父往回走，直到碰到主干上的提交（见 {@link TeamTaskChain}），至多 `limit` 步。 */
+  readTaskChain(partition: TeamCommitPartition, head: string, limit: number): Promise<TeamTaskChain>;
+  /** 主干第一父链上序号大于 `seq` 的合并提交，按序号升序。 */
+  readMainlineAfter(partition: TeamCommitPartition, seq: number): Promise<TeamMainlineMerge[]>;
+  /** 读主干内容里的一批记录；不存在的不出现。 */
+  readRecords(partition: TeamCommitPartition, keys: readonly TeamRecordKey[]): Promise<TeamRecord[]>;
+  /** 主干内容里某实体某字段取这些值之一的记录。 */
+  findRecords(
+    partition: TeamCommitPartition,
+    entity: Pick<TeamRecordKey, 'namespace' | 'entity'>,
+    field: string,
+    values: readonly unknown[]
+  ): Promise<TeamRecord[]>;
+  /** 主干内容的全部记录（登记新 schema 版本时检查用）。 */
+  allRecords(partition: TeamCommitPartition): Promise<TeamRecord[]>;
+  /** 改主干内容：写入或覆盖 `upserts`，删掉 `deletes`。 */
+  writeRecords(
+    partition: TeamCommitPartition,
+    upserts: readonly TeamRecord[],
+    deletes: readonly TeamRecordKey[]
+  ): Promise<void>;
+  /** 记下主干上的合并提交（下一个主干序号）与它带进来的侧枝提交。 */
+  recordMerge(partition: TeamCommitPartition, mergeCommitId: string, sideCommitIds: readonly string[]): Promise<void>;
+  /** 新建 PR。 */
+  insertPull(partition: TeamCommitPartition, pull: TeamPull): Promise<void>;
+  /** 读 PR；`lock` 时锁住 PR 行到事务结束。没有为 `null`。 */
+  readPull(partition: TeamCommitPartition, pullId: string, lock: boolean): Promise<TeamPull | null>;
+  /** 来源引用上打开着的 PR；没有为 `null`。 */
+  openPullOf(partition: TeamCommitPartition, sourceRef: string): Promise<TeamPull | null>;
+  /** 分区里的 PR，新的在前，至多 `limit` 个。 */
+  listPulls(partition: TeamCommitPartition, limit: number): Promise<TeamPull[]>;
+  /** 改 PR（调用方已锁住它）。 */
+  updatePull(partition: TeamCommitPartition, pull: TeamPull): Promise<void>;
+  /** 记下一个候选（只追加，之后不改）。 */
+  insertCandidate(partition: TeamCommitPartition, candidate: TeamCandidate): Promise<void>;
+  /** 读一批候选；没有的不出现。 */
+  readCandidates(partition: TeamCommitPartition, candidateIds: readonly string[]): Promise<TeamCandidate[]>;
+  /** 记下一条审核（只追加），交回服务端编的序号。 */
+  insertReview(partition: TeamCommitPartition, pullId: string, review: Omit<TeamReview, 'seq'>): Promise<number>;
+  /** 一个 PR 的审核记录，按序号。 */
+  readReviews(partition: TeamCommitPartition, pullId: string): Promise<TeamReview[]>;
+  /** 记一条审计（只追加）。 */
+  insertAudit(partition: TeamCommitPartition, entry: TeamAuditEntry): Promise<void>;
+  /** 读一条不早于 `notBefore` 的 PR 命令回执；没有或已过期为 `null`。 */
+  readPullReceipt(
+    partition: TeamCommitPartition,
+    operationId: string,
+    notBefore: Date
+  ): Promise<TeamPullStoredReceipt | null>;
+  /** 记下 PR 命令的回执（同一个 ID 的过期回执被覆盖），顺带清理一批早于 `expired` 的回执。 */
+  writePullReceipt(
+    partition: TeamCommitPartition,
+    operationId: string,
+    receipt: TeamPullStoredReceipt,
+    at: Date,
+    expired: Date
+  ): Promise<void>;
+  /** 团队修订号加一，在同一个事务里向团队频道发 `changed`（提交才发、回滚不发）。 */
+  announce(teamId: string, kinds: readonly string[], ids: readonly string[]): Promise<void>;
+}
+
+/**
+ * 数据 PR 的数据库：给一个事务。
+ *
+ * @public
+ */
+export interface TeamPullDatabase {
+  /**
+   * 在一个事务里执行 `work`：正常返回即提交，抛错即回滚并把错误原样抛出。
+   *
+   * @param work - 事务体
+   */
+  transaction<T>(work: (store: TeamPullStore) => Promise<T>): Promise<T>;
+}

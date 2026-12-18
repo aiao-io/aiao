@@ -5,10 +5,13 @@
  * - {@link TeamChannel}：团队私有频道 `rx:team:<团队>` 的框架无关订阅接口（变更通知、撤权事件、在线成员）；
  * - {@link TeamCommitClient} / {@link TeamCommitSync}：提交图的远端交换（US-321）——上传经命令入口按预期头比较交换，
  *   下载经只读函数按页、父先于子，与工作树的 `exportCommits()` / `importCommits()` 直接对接；
- * - {@link aiaoRxPluginTeam}：插件，收到撤权事件时重读授权快照，`commitSync()` 把本库的工作树接到服务端的提交图；
+ * - {@link TeamPullClient} / {@link TeamPullSession}：仅经 PR 写入（US-322）——工作台（schema 清单与合并规则）、数据 PR、
+ *   不可变的合并候选、审核与原子合并，全部经命令入口；{@link teamSchemaOf} 由实体声明生成 schema 清单；
+ * - {@link aiaoRxPluginTeam}：插件，收到撤权事件时重读授权快照，`commitSync()` 把本库的工作树接到服务端的提交图，
+ *   `prOnly` 声明仅经 PR 的实体（推送到主干在发出之前就被拒），`pull()` 给出数据 PR 的会话；
  * - 参考 SQL 随包发布在 `sql/`，服务端用的部分（领域引擎与命令入口）在 `@aiao/rx-plugin-team/server`。
  *
- * Angular / React / Vue 绑定见 `@aiao/rx-plugin-team-{angular,react,vue}` 的 `useTeamChannel` 与 `useTeamCommitSync`。
+ * Angular / React / Vue 绑定见 `@aiao/rx-plugin-team-{angular,react,vue}` 的 `useTeamChannel`、`useTeamCommitSync` 与 `useTeamPull`。
  *
  * @packageDocumentation
  */
@@ -55,7 +58,52 @@ export {
   type TeamCommitUploadResult
 } from './commits.js';
 export { TeamCommandError, TeamMembersClient, type TeamErrorCode, type TeamInvitationIssued } from './members.js';
-export { AiaoRxPluginTeam, aiaoRxPluginTeam, type AiaoRxPluginTeamOptions } from './plugin.js';
+export {
+  AiaoRxPluginTeam,
+  aiaoRxPluginTeam,
+  type AiaoRxPluginTeamOptions,
+  type TeamPrOnlyOptions,
+  type TeamWriteMode
+} from './plugin.js';
+export {
+  isTeamPullId,
+  teamDefaultMergePolicy,
+  teamProtectionOf,
+  teamSystemFields,
+  type TeamApprovalStage,
+  type TeamCandidate,
+  type TeamCandidateSummary,
+  type TeamCheckFinding,
+  type TeamConflict,
+  type TeamConflictLocation,
+  type TeamMergeBlocker,
+  type TeamMergePolicy,
+  type TeamMergeReceipt,
+  type TeamProtection,
+  type TeamPull,
+  type TeamPullEntries,
+  type TeamPullState,
+  type TeamPullView,
+  type TeamRecordKey,
+  type TeamResolution,
+  type TeamReview,
+  type TeamReviewVerdict,
+  type TeamSchemaEntity,
+  type TeamSchemaField,
+  type TeamSchemaManifest,
+  type TeamStageProgress,
+  type TeamWorkbench
+} from './pull-protocol.js';
+export {
+  TeamPullClient,
+  TeamPullSession,
+  teamSchemaOf,
+  type TeamPullClientOptions,
+  type TeamPullCommandOptions,
+  type TeamPullSessionOptions,
+  type TeamPullSessionState,
+  type TeamPullSessionStatus
+} from './pulls.js';
 export {
   teamPermissions,
   type TeamChangeEvent,

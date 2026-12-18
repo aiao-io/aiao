@@ -22,12 +22,28 @@
         "kind": "value"
       },
       {
+        "name": "isTeamPullId",
+        "kind": "value"
+      },
+      {
         "name": "parseTeamChange",
         "kind": "value"
       },
       {
         "name": "parseTeamRevocation",
         "kind": "value"
+      },
+      {
+        "name": "TeamApprovalStage",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCandidate",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCandidateSummary",
+        "kind": "type"
       },
       {
         "name": "TeamChangeEvent",
@@ -52,6 +68,10 @@
       {
         "name": "teamChannelTopic",
         "kind": "value"
+      },
+      {
+        "name": "TeamCheckFinding",
+        "kind": "type"
       },
       {
         "name": "TeamCommandError",
@@ -158,6 +178,18 @@
         "kind": "type"
       },
       {
+        "name": "TeamConflict",
+        "kind": "type"
+      },
+      {
+        "name": "TeamConflictLocation",
+        "kind": "type"
+      },
+      {
+        "name": "teamDefaultMergePolicy",
+        "kind": "value"
+      },
+      {
         "name": "TeamErrorCode",
         "kind": "type"
       },
@@ -178,6 +210,18 @@
         "kind": "both"
       },
       {
+        "name": "TeamMergeBlocker",
+        "kind": "type"
+      },
+      {
+        "name": "TeamMergePolicy",
+        "kind": "type"
+      },
+      {
+        "name": "TeamMergeReceipt",
+        "kind": "type"
+      },
+      {
         "name": "TeamPermission",
         "kind": "type"
       },
@@ -194,8 +238,96 @@
         "kind": "value"
       },
       {
+        "name": "TeamPrOnlyOptions",
+        "kind": "type"
+      },
+      {
+        "name": "TeamProtection",
+        "kind": "type"
+      },
+      {
+        "name": "teamProtectionOf",
+        "kind": "value"
+      },
+      {
+        "name": "TeamPull",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullClient",
+        "kind": "both"
+      },
+      {
+        "name": "TeamPullClientOptions",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullCommandOptions",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullEntries",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullSession",
+        "kind": "both"
+      },
+      {
+        "name": "TeamPullSessionOptions",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullSessionState",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullSessionStatus",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullState",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullView",
+        "kind": "type"
+      },
+      {
+        "name": "TeamRecordKey",
+        "kind": "type"
+      },
+      {
+        "name": "TeamResolution",
+        "kind": "type"
+      },
+      {
+        "name": "TeamReview",
+        "kind": "type"
+      },
+      {
+        "name": "TeamReviewVerdict",
+        "kind": "type"
+      },
+      {
         "name": "TeamRevokeEvent",
         "kind": "type"
+      },
+      {
+        "name": "TeamSchemaEntity",
+        "kind": "type"
+      },
+      {
+        "name": "TeamSchemaField",
+        "kind": "type"
+      },
+      {
+        "name": "TeamSchemaManifest",
+        "kind": "type"
+      },
+      {
+        "name": "teamSchemaOf",
+        "kind": "value"
       },
       {
         "name": "teamScope",
@@ -206,13 +338,93 @@
         "kind": "type"
       },
       {
+        "name": "TeamStageProgress",
+        "kind": "type"
+      },
+      {
+        "name": "teamSystemFields",
+        "kind": "value"
+      },
+      {
         "name": "TeamViewContext",
+        "kind": "type"
+      },
+      {
+        "name": "TeamWorkbench",
+        "kind": "type"
+      },
+      {
+        "name": "TeamWriteMode",
         "kind": "type"
       }
     ],
     "./server": [
       {
+        "name": "aggregateTeamReviews",
+        "kind": "value"
+      },
+      {
+        "name": "assertTeamSchema",
+        "kind": "value"
+      },
+      {
+        "name": "checkTeamRecords",
+        "kind": "value"
+      },
+      {
+        "name": "createTeamPull",
+        "kind": "value"
+      },
+      {
+        "name": "generateTeamCandidate",
+        "kind": "value"
+      },
+      {
+        "name": "listTeamPulls",
+        "kind": "value"
+      },
+      {
+        "name": "mergeTeamPull",
+        "kind": "value"
+      },
+      {
+        "name": "mergeTeamRecords",
+        "kind": "value"
+      },
+      {
+        "name": "parseTeamCandidateCommand",
+        "kind": "value"
+      },
+      {
         "name": "parseTeamCommitUpload",
+        "kind": "value"
+      },
+      {
+        "name": "parseTeamMergeCommand",
+        "kind": "value"
+      },
+      {
+        "name": "parseTeamMergePolicy",
+        "kind": "value"
+      },
+      {
+        "name": "parseTeamPolicyCommand",
+        "kind": "value"
+      },
+      {
+        "name": "parseTeamPullCreateCommand",
+        "kind": "value"
+      },
+      {
+        "name": "parseTeamPullStateCommand",
+        "kind": "value"
+      },
+      {
+        "name": "parseTeamReviewCommand",
+        "kind": "value"
+      },
+      {
+        "name": "parseTeamSchemaCommand",
         "kind": "value"
       },
       {
@@ -221,6 +433,46 @@
       },
       {
         "name": "PgCommitDatabaseOptions",
+        "kind": "type"
+      },
+      {
+        "name": "readTeamPull",
+        "kind": "value"
+      },
+      {
+        "name": "readTeamWorkbench",
+        "kind": "value"
+      },
+      {
+        "name": "registerTeamSchema",
+        "kind": "value"
+      },
+      {
+        "name": "reviewTeamPull",
+        "kind": "value"
+      },
+      {
+        "name": "setTeamMergePolicy",
+        "kind": "value"
+      },
+      {
+        "name": "setTeamPullState",
+        "kind": "value"
+      },
+      {
+        "name": "TeamAuditEntry",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCandidateCommand",
+        "kind": "type"
+      },
+      {
+        "name": "TeamChainCommit",
+        "kind": "type"
+      },
+      {
+        "name": "TeamChangeUnit",
         "kind": "type"
       },
       {
@@ -332,8 +584,84 @@
         "kind": "value"
       },
       {
+        "name": "teamExcluded",
+        "kind": "value"
+      },
+      {
+        "name": "TeamMainlineMerge",
+        "kind": "type"
+      },
+      {
+        "name": "TeamMemberState",
+        "kind": "type"
+      },
+      {
+        "name": "TeamMergeCommand",
+        "kind": "type"
+      },
+      {
+        "name": "TeamMergeInput",
+        "kind": "type"
+      },
+      {
+        "name": "TeamMergeOutput",
+        "kind": "type"
+      },
+      {
         "name": "teamMigrationFiles",
         "kind": "value"
+      },
+      {
+        "name": "TeamPolicyCommand",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullContext",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullCreateCommand",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullDatabase",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullStateCommand",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullStore",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullStoredReceipt",
+        "kind": "type"
+      },
+      {
+        "name": "TeamRecord",
+        "kind": "type"
+      },
+      {
+        "name": "TeamRecordLookup",
+        "kind": "type"
+      },
+      {
+        "name": "TeamReviewAggregate",
+        "kind": "type"
+      },
+      {
+        "name": "TeamReviewAggregateInput",
+        "kind": "type"
+      },
+      {
+        "name": "TeamReviewCommand",
+        "kind": "type"
+      },
+      {
+        "name": "TeamSchemaCommand",
+        "kind": "type"
       },
       {
         "name": "TeamServerEvent",
@@ -356,7 +684,41 @@
         "kind": "type"
       },
       {
+        "name": "TeamStoredWorkbench",
+        "kind": "type"
+      },
+      {
+        "name": "TeamTaskChain",
+        "kind": "type"
+      },
+      {
         "name": "uploadTeamCommits",
+        "kind": "value"
+      }
+    ],
+    "./testing": [
+      {
+        "name": "MemoryTeamDatabase",
+        "kind": "both"
+      },
+      {
+        "name": "memoryTeamServer",
+        "kind": "value"
+      },
+      {
+        "name": "MemoryTeamServer",
+        "kind": "type"
+      },
+      {
+        "name": "MemoryTeamServerOptions",
+        "kind": "type"
+      },
+      {
+        "name": "MemoryTeamState",
+        "kind": "type"
+      },
+      {
+        "name": "teamTestCommit",
         "kind": "value"
       }
     ]

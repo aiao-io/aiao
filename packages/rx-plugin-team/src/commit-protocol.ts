@@ -122,9 +122,9 @@ export interface TeamCommitReceipt {
 }
 
 /**
- * 命令入口的错误码：
+ * 命令入口的错误码（提交交换与数据 PR 共用）：
  * - `unauthenticated`：没有令牌或令牌无效（401）；
- * - `forbidden`：不是该团队带 edit 的有效成员，或新提交的作者不是调用者（403）；
+ * - `forbidden`：不是该团队带所需权限的有效成员、新提交的作者不是调用者，或要推进受保护的主干（403）；
  * - `invalid`：请求或批次形状不对、内容指纹与内容不符、上传了合并提交（400，`details.problem` 指明哪一种）；
  * - `limit`：请求体或批次超过上限（413）；
  * - `not_found`：接口不存在（404）；
@@ -132,6 +132,9 @@ export interface TeamCommitReceipt {
  * - `ancestry`：父链接不上服务端已有的提交，或分区里已经有别的根（409）；
  * - `conflict`：同一个提交 ID 已经存了另一份内容（409）；
  * - `idempotency`：同一个操作 ID 已经绑定了别的请求或别的调用者（409）；
+ * - `stale`：数据 PR 的候选已经不是当前的，或请求针对的候选、主干头与来源头已经变了（409，US-322）；
+ * - `state`：数据 PR 或工作台的状态不允许这个操作（409，`details.problem` 指明哪一种，US-322）；
+ * - `blocked`：合并或批准的条件没满足（409，`details.reasons` 列出阻塞原因，US-322）；
  * - `unavailable`：暂时不可用，按原请求（同一个操作 ID）重试（503）；
  * - `internal`：其余服务端错误（500），不带细节。
  *
@@ -147,6 +150,9 @@ export type TeamCommitErrorCode =
   | 'ancestry'
   | 'conflict'
   | 'idempotency'
+  | 'stale'
+  | 'state'
+  | 'blocked'
   | 'unavailable'
   | 'internal';
 
@@ -165,6 +171,9 @@ export const teamCommitErrorCodes: readonly TeamCommitErrorCode[] = Object.freez
   'ancestry',
   'conflict',
   'idempotency',
+  'stale',
+  'state',
+  'blocked',
   'unavailable',
   'internal'
 ] as const);

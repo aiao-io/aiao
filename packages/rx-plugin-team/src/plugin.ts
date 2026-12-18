@@ -1,4 +1,4 @@
-import { AiaoRx, AiaoRxPluginBase, IAiaoRxPlugin, Plugin } from '@aiao/rx';
+import { AiaoRx, AiaoRxPluginBase, getEntityMetadata, IAiaoRxPlugin, Plugin, type EntityType } from '@aiao/rx';
 import type { LifecycleScope } from '@aiao/utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { TeamChannel } from './channel.js';
@@ -6,7 +6,27 @@ import type { TeamCommitPartition } from './commit-protocol.js';
 import { TeamCommitSync } from './commit-sync.js';
 import { TeamCommitClient } from './commits.js';
 import { TeamMembersClient } from './members.js';
+import { TeamPullClient, TeamPullSession } from './pulls.js';
 import type { TeamSession } from './types.js';
+
+/**
+ * 实体的写入模式：`pr-only` 只经数据 PR 改变共享数据（US-322），`direct` 是其余实体（日志同步与 RLS 直写，或只在本机）。
+ *
+ * @public
+ */
+export type TeamWriteMode = 'pr-only' | 'direct';
+
+/**
+ * 「仅经 PR」的声明（US-322）。
+ *
+ * @public
+ */
+export interface TeamPrOnlyOptions {
+  /** 仅经 PR 的实体：本地写只进任务分支的工作树，经提交交换上传、经数据 PR 合并进主干；它们不能走日志同步 */
+  readonly entities: readonly EntityType[];
+  /** 主干引用名（与工作台登记的一致），默认 `main` */
+  readonly trunk?: string;
+}
 
 /** {@link aiaoRxPluginTeam} 的选项。 */
 export interface AiaoRxPluginTeamOptions {
@@ -21,6 +41,22 @@ export interface AiaoRxPluginTeamOptions {
     accessToken?: () => Promise<string | null | undefined>;
     fetch?: typeof globalThis.fetch;
   };
+  /**
+   * 仅经 PR 的实体（US-322）。声明了的实体不能配远端同步（推送与离线重放都不会带上它们）；本库推送到主干在发出之前就被拒，
+   * 主干只经数据 PR 的合并推进。
+   */
+  prOnly?: TeamPrOnlyOptions;
+}
+
+/** 仅经 PR 的实体必须只在本机：配了远端同步，推送与离线重放就会带着它们直写共享数据。 */
+function assertLocalOnly(entity: EntityType): string {
+  const metadata = getEntityMetadata(entity);
+  const sync = metadata.sync as { remote?: unknown } | undefined;
+  if (sync?.remote !== undefined)
+    throw new Error(
+      `aiaoRxPluginTeam: ${metadata.namespace}.${metadata.name} is declared pr-only and must not sync to a remote (sync.remote)`
+    );
+  return `${metadata.namespace}.${metadata.name}`;
 }
 
 /**
@@ -30,7 +66,8 @@ export interface AiaoRxPluginTeamOptions {
  * 经 {@link AiaoRxPluginTeam.channel} 打开的频道收到点名本会话成员的撤权事件时，插件立即调 `rx.grants.refresh()` 重读授权快照
  * （Supabase 适配器读 `rx_caller_grants()`，被撤掉的作用域随之消失）；刷新失败（离线等）只记日志，下一次同步进门时核心照常再读。
  * 断开连接时插件离开它打开的全部频道。配了命令入口（`commands`）时，{@link AiaoRxPluginTeam.commitSync} 把本库的工作树
- * 与服务端的提交图接起来（US-321）。拿实例走 `rx.getPlugins('team')`。
+ * 与服务端的提交图接起来（US-321），{@link AiaoRxPluginTeam.pull} 给出数据 PR 的会话（US-322）；声明了仅经 PR 的实体时
+ * （`prOnly`），推送到主干在发出之前就被拒。拿实例走 `rx.getPlugins('team')`。
  *
  * @example
  * ```ts
@@ -43,6 +80,7 @@ export interface AiaoRxPluginTeamOptions {
 export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin {
   readonly #supabase: SupabaseClient;
   readonly #channels = new Set<TeamChannel>();
+  readonly #prOnly: ReadonlySet<string>;
   /** 作用域式生命周期：断开连接时离开打开的频道。 */
   readonly lifecycle = 'scoped' as const;
   /** 插件名。 */
@@ -51,19 +89,32 @@ export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin 
   readonly members: TeamMembersClient;
   /** 提交交换的客户端（上传、下载与读头）；没配命令入口时为 `null`。 */
   readonly commits: TeamCommitClient | null;
+  /** 数据 PR 的客户端（US-322）；没配命令入口时为 `null`。 */
+  readonly pulls: TeamPullClient | null;
+  /** 主干引用名（仅经 PR 的声明里的，默认 `main`）。 */
+  readonly trunk: string;
 
   /**
    * @param rx - 宿主实例
-   * @param options - Supabase 客户端
-   * @throws Error 没有传 Supabase 客户端
+   * @param options - Supabase 客户端、命令入口与仅经 PR 的声明
+   * @throws Error 没有传 Supabase 客户端；仅经 PR 的实体配了远端同步
    */
   constructor(rx: AiaoRx, options: AiaoRxPluginTeamOptions | undefined) {
     super(rx);
     if (!options?.supabase)
       throw new Error('aiaoRxPluginTeam needs { supabase }: the client the Supabase adapter uses');
-    this.#supabase = options.supabase;
-    this.members = new TeamMembersClient(options.supabase);
-    this.commits = options.commands ? new TeamCommitClient({ supabase: options.supabase, ...options.commands }) : null;
+    const supabase = options.supabase;
+    this.#supabase = supabase;
+    this.members = new TeamMembersClient(supabase);
+    this.commits = options.commands ? new TeamCommitClient({ supabase, ...options.commands }) : null;
+    const accessToken =
+      options.commands?.accessToken ?? (async () => (await supabase.auth.getSession()).data.session?.access_token);
+    this.pulls =
+      options.commands ?
+        new TeamPullClient({ url: options.commands.url, accessToken, fetch: options.commands.fetch })
+      : null;
+    this.#prOnly = new Set((options.prOnly?.entities ?? []).map(assertLocalOnly));
+    this.trunk = options.prOnly?.trunk ?? 'main';
   }
 
   /** 断开连接时离开本插件打开的全部频道。 */
@@ -108,7 +159,32 @@ export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin 
   commitSync(partition: TeamCommitPartition): TeamCommitSync {
     if (!this.commits) throw new Error('aiaoRxPluginTeam needs { commands: { url } } for commit exchange');
     if (!('workingTree' in this.rx)) throw new Error('commit exchange needs aiaoRxPluginWorkingTree on this database');
-    return new TeamCommitSync({ client: this.commits, partition, workingTree: this.rx.workingTree });
+    const protectedRef = this.#prOnly.size > 0 ? this.trunk : undefined;
+    return new TeamCommitSync({ client: this.commits, partition, workingTree: this.rx.workingTree, protectedRef });
+  }
+
+  /**
+   * 实体的写入模式（US-322）。
+   *
+   * @param entity - 实体
+   * @returns 声明为仅经 PR 时为 `pr-only`，否则 `direct`
+   */
+  writeModeOf(entity: EntityType): TeamWriteMode {
+    const metadata = getEntityMetadata(entity);
+    return this.#prOnly.has(`${metadata.namespace}.${metadata.name}`) ? 'pr-only' : 'direct';
+  }
+
+  /**
+   * 一个数据 PR 的会话（US-322）：读它、按它的状态发命令，状态流给三端的 `useTeamPull` 订阅。
+   *
+   * @param partition - 分区：团队 × 应用
+   * @param pullId - PR
+   * @returns 会话（还没读，调 `refresh()` 读）
+   * @throws Error 没配命令入口（`commands`）
+   */
+  pull(partition: TeamCommitPartition, pullId: string): TeamPullSession {
+    if (!this.pulls) throw new Error('aiaoRxPluginTeam needs { commands: { url } } for data pull requests');
+    return new TeamPullSession({ client: this.pulls, partition, pullId });
   }
 }
 

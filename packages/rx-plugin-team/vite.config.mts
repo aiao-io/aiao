@@ -33,8 +33,8 @@ export default defineConfig(() => ({
     reportCompressedSize: true,
     sourcemap: false,
     lib: {
-      // 主入口是客户端；./server 是服务端用的部分（领域引擎与命令入口），前端产物不引入
-      entry: { index: 'src/index.ts', server: 'src/server.ts' },
+      // 主入口是客户端；./server 是服务端用的部分（领域引擎与命令入口），./testing 是内存里的可信替身；前端产物都不引入
+      entry: { index: 'src/index.ts', server: 'src/server.ts', testing: 'src/testing/index.ts' },
       name: '@aiao/rx-plugin-team',
       formats: ['es' as const]
     },

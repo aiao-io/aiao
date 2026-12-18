@@ -4,12 +4,8 @@
  */
 import { TeamCommitError } from '../commit-protocol.js';
 import type { TeamCommitStore } from '../server/commit-store.js';
-import {
-  pgCommitDatabase,
-  type TeamSqlPool,
-  type TeamSqlPoolClient,
-  type TeamSqlResult
-} from '../server/pg-commit-store.js';
+import { type TeamSqlPool, type TeamSqlPoolClient, type TeamSqlResult } from '../server/pg-commit-store.js';
+import { pgCommitDatabase } from '../server/pg-pull-store.js';
 import { acme, alice, chainOf, rootCommit } from './commit-fixtures.js';
 
 /** 一条记下的语句。 */

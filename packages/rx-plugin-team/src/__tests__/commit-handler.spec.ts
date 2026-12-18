@@ -163,7 +163,7 @@ describe('teamCommitHandler：POST /teams/:teamId/apps/:appId/commits', () => {
     expect(allowed.headers.get('vary')).toBe('Origin');
     const preflight = await handler(new Request(url, { method: 'OPTIONS', headers: { origin } }));
     expect(preflight.status).toBe(204);
-    expect(preflight.headers.get('access-control-allow-methods')).toBe('POST, OPTIONS');
+    expect(preflight.headers.get('access-control-allow-methods')).toBe('GET, POST, OPTIONS');
     expect(preflight.headers.get('access-control-allow-headers')).toBe('Authorization, Content-Type');
     const stranger = await post(handler, firstUpload(), { userId: alice, headers: { origin: 'https://evil.test' } });
     expect(stranger.status).toBe(403);

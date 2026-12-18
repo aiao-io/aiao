@@ -54,6 +54,10 @@ export interface TeamCommitStore {
     operationId: string,
     notBefore: Date
   ): Promise<TeamCommitStoredReceipt | null>;
+  /**
+   * 这个分区登记的工作台的主干名（US-322）：主干只经合并命令推进，上传不能推进它；没登记工作台为 `null`。
+   */
+  readTrunk(partition: TeamCommitPartition): Promise<string | null>;
   /** 锁住这条引用（还不存在也锁住这个名字）到事务结束，读它的当前状态；不存在为 `null`。 */
   lockRef(partition: TeamCommitPartition, ref: string): Promise<TeamCommitRefState | null>;
   /** 按 ID 读分区里已有的提交；没有的不出现在结果里。 */

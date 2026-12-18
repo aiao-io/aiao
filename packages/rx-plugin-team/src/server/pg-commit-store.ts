@@ -1,5 +1,6 @@
 /**
- * @fileoverview 提交交换在 PostgreSQL 上的存储（US-321）：表与函数见参考 SQL `sql/06-commits.sql`。
+ * @fileoverview 提交交换在 PostgreSQL 上的存储（US-321）：表与函数见参考 SQL `sql/06-commits.sql`；数据 PR 的部分（US-322）
+ * 与对外的 `pgCommitDatabase()` 在 `pg-pull-store.ts`。
  *
  * @remarks
  * 只按结构使用连接池（`pg` 的 `Pool` 原样可传），本包不依赖任何数据库驱动：Node 入口用 `pg`，Edge Function 里同样用
@@ -13,7 +14,6 @@
 import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { TeamCommitError, type TeamCommitPartition, type TeamCommitReceipt } from '../commit-protocol.js';
 import type {
-  TeamCommitDatabase,
   TeamCommitRefState,
   TeamCommitStore,
   TeamCommitStoredCommit,
@@ -71,32 +71,41 @@ const sweepLimit = 100;
  */
 const transientCodes = new Set(['40001', '40P01', '57014', '55P03', '23505', '53300', '57P01']);
 
-const sqlstateOf = (error: unknown): string | null => {
+export const sqlstateOf = (error: unknown): string | null => {
   const code: unknown = typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : undefined;
   return typeof code === 'string' ? code : null;
 };
 
 /** 可重试的数据库错误换成 `unavailable`（带 SQLSTATE，不带消息）；其余原样。 */
-function translated(error: unknown): unknown {
+export function translated(error: unknown): unknown {
   const code = sqlstateOf(error);
   if (code === null || !(transientCodes.has(code) || code.startsWith('08'))) return error;
   return new TeamCommitError('unavailable', '服务暂时不可用，请稍后按原请求重试', { sqlstate: code });
 }
 
 /** 事务级咨询锁的键：同一个键的事务排队。 */
-const lockKey = (kind: 'ref' | 'root', partition: TeamCommitPartition, ref?: string) =>
+export const lockKey = (kind: 'ref' | 'root', partition: TeamCommitPartition, ref?: string) =>
   ['rx_team', kind, partition.teamId, partition.appId, ...(ref === undefined ? [] : [ref])].join('/');
 
-/** 一条连接上的存储：每个方法一两条语句。 */
-class PgCommitStore implements TeamCommitStore {
-  readonly #client: TeamSqlPoolClient;
+/** 一条连接上的提交交换存储：每个方法一两条语句。数据 PR 的部分在 `pg-pull-store.ts` 的子类里。 */
+export class PgCommitStore implements TeamCommitStore {
+  protected readonly client: TeamSqlPoolClient;
 
   constructor(client: TeamSqlPoolClient) {
-    this.#client = client;
+    this.client = client;
+  }
+
+  async readTrunk(partition: TeamCommitPartition): Promise<string | null> {
+    const { rows } = await this.client.query(
+      'SELECT trunk FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2',
+      [partition.teamId, partition.appId]
+    );
+    const [row] = rows;
+    return row ? String(row['trunk']) : null;
   }
 
   async canWrite(partition: TeamCommitPartition, userId: string): Promise<boolean> {
-    const { rows } = await this.#client.query('SELECT rx_team.commit_writer($1, $2) AS ok', [partition.teamId, userId]);
+    const { rows } = await this.client.query('SELECT rx_team.commit_writer($1, $2) AS ok', [partition.teamId, userId]);
     return rows[0]?.['ok'] === true;
   }
 
@@ -105,7 +114,7 @@ class PgCommitStore implements TeamCommitStore {
     operationId: string,
     notBefore: Date
   ): Promise<TeamCommitStoredReceipt | null> {
-    const { rows } = await this.#client.query(
+    const { rows } = await this.client.query(
       `SELECT actor_id, request_fingerprint, receipt FROM rx_team.commit_operations
        WHERE team_id = $1 AND app_id = $2 AND operation_id = $3 AND created_at >= $4`,
       [partition.teamId, partition.appId, operationId, notBefore]
@@ -120,8 +129,8 @@ class PgCommitStore implements TeamCommitStore {
   }
 
   async lockRef(partition: TeamCommitPartition, ref: string): Promise<TeamCommitRefState | null> {
-    await this.#client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [lockKey('ref', partition, ref)]);
-    const { rows } = await this.#client.query(
+    await this.client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [lockKey('ref', partition, ref)]);
+    const { rows } = await this.client.query(
       'SELECT head, revision FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
       [partition.teamId, partition.appId, ref]
     );
@@ -130,7 +139,7 @@ class PgCommitStore implements TeamCommitStore {
   }
 
   async readCommits(partition: TeamCommitPartition, commitIds: readonly string[]): Promise<TeamCommitStoredCommit[]> {
-    const { rows } = await this.#client.query(
+    const { rows } = await this.client.query(
       'SELECT commit_id, content_fingerprint FROM rx_team.commits WHERE team_id = $1 AND app_id = $2 AND commit_id = ANY ($3::text[])',
       [partition.teamId, partition.appId, [...commitIds]]
     );
@@ -141,8 +150,8 @@ class PgCommitStore implements TeamCommitStore {
   }
 
   async lockRoot(partition: TeamCommitPartition): Promise<string | null> {
-    await this.#client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [lockKey('root', partition)]);
-    const { rows } = await this.#client.query(
+    await this.client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [lockKey('root', partition)]);
+    const { rows } = await this.client.query(
       'SELECT commit_id FROM rx_team.commits WHERE team_id = $1 AND app_id = $2 AND cardinality(parent_ids) = 0',
       [partition.teamId, partition.appId]
     );
@@ -165,7 +174,7 @@ class PgCommitStore implements TeamCommitStore {
       created_at: commit.createdAt.toISOString(),
       content_fingerprint: commit.contentFingerprint
     }));
-    await this.#client.query(
+    await this.client.query(
       `INSERT INTO rx_team.commits (team_id, app_id, commit_id, parent_ids, kind, message, author_id, created_at,
          content_fingerprint, uploaded_by)
        SELECT $1, $2, x.commit_id, x.parent_ids, x.kind, x.message, x.author_id, x.created_at, x.content_fingerprint, $3
@@ -191,7 +200,7 @@ class PgCommitStore implements TeamCommitStore {
       }))
     );
     if (units.length === 0) return;
-    await this.#client.query(
+    await this.client.query(
       `INSERT INTO rx_team.commit_changes (team_id, app_id, commit_id, sequence, unit_id, transaction_id, namespace, entity,
          entity_id, operation, patch, inverse_patch, origin)
        SELECT $1, $2, x.commit_id, x.sequence, x.unit_id, x.transaction_id, x.namespace, x.entity, x.entity_id, x.operation,
@@ -210,13 +219,13 @@ class PgCommitStore implements TeamCommitStore {
     userId: string
   ): Promise<number> {
     if (previous === null) {
-      await this.#client.query(
+      await this.client.query(
         'INSERT INTO rx_team.refs (team_id, app_id, ref, head, revision, updated_by) VALUES ($1, $2, $3, $4, 1, $5)',
         [partition.teamId, partition.appId, ref, head, userId]
       );
       return 1;
     }
-    const { rows } = await this.#client.query(
+    const { rows } = await this.client.query(
       `UPDATE rx_team.refs SET head = $4, revision = revision + 1, updated_by = $5, updated_at = now()
        WHERE team_id = $1 AND app_id = $2 AND ref = $3 AND head = $6 AND revision = $7
        RETURNING revision`,
@@ -233,7 +242,7 @@ class PgCommitStore implements TeamCommitStore {
     receipt: TeamCommitStoredReceipt,
     at: Date
   ): Promise<void> {
-    await this.#client.query(
+    await this.client.query(
       `INSERT INTO rx_team.commit_operations (team_id, app_id, operation_id, actor_id, request_fingerprint, receipt, created_at)
        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
        ON CONFLICT (team_id, app_id, operation_id) DO UPDATE SET actor_id = EXCLUDED.actor_id,
@@ -255,7 +264,7 @@ class PgCommitStore implements TeamCommitStore {
    * 清理就不再有界。并发的上传用 SKIP LOCKED 各删各的，不为同一批过期行互等。
    */
   async sweepReceipts(partition: TeamCommitPartition, before: Date): Promise<void> {
-    await this.#client.query(
+    await this.client.query(
       `DELETE FROM rx_team.commit_operations
        WHERE team_id = $1 AND app_id = $2 AND operation_id = ANY (ARRAY(
          SELECT operation_id FROM rx_team.commit_operations
@@ -266,48 +275,39 @@ class PgCommitStore implements TeamCommitStore {
 }
 
 /**
- * 建出 PostgreSQL 上的提交交换存储：每个事务取一条连接，`BEGIN`、设语句与等锁的时限、执行、`COMMIT`，失败即 `ROLLBACK`。
+ * 在一条连接上开一个事务：`BEGIN`、设语句与等锁的时限、执行、`COMMIT`，失败即 `ROLLBACK`；可重试的数据库错误换成 `unavailable`。
  *
- * @param pool - 连接池（`new pg.Pool({ connectionString })` 原样可传），连接的角色要是 `rx_team_commands` 的成员
- * @param options - 见 {@link PgCommitDatabaseOptions}
- * @returns 交给 {@link teamCommitHandler} 的存储
- *
- * @example
- * ```ts
- * import pg from 'pg';
- *
- * const database = pgCommitDatabase(new pg.Pool({ connectionString: process.env.RX_TEAM_DATABASE_URL, max: 10 }));
- * ```
- *
- * @public
+ * @param pool - 连接池
+ * @param options - 时限
+ * @param work - 事务体，拿到这条连接
  */
-export function pgCommitDatabase(pool: TeamSqlPool, options: PgCommitDatabaseOptions = {}): TeamCommitDatabase {
+export async function pgTransaction<T>(
+  pool: TeamSqlPool,
+  options: PgCommitDatabaseOptions,
+  work: (client: TeamSqlPoolClient) => Promise<T>
+): Promise<T> {
   const statementTimeout = options.statementTimeoutMs ?? 10_000;
   const lockTimeout = options.lockTimeoutMs ?? 5_000;
-  return {
-    async transaction(work) {
-      const client = await pool.connect().catch((error: unknown) => {
-        throw new TeamCommitError('unavailable', '服务暂时不可用，请稍后按原请求重试', {
-          sqlstate: sqlstateOf(error)
-        });
-      });
-      try {
-        await client.query('BEGIN');
-        await client.query(`SET LOCAL statement_timeout = ${Math.trunc(statementTimeout)}`);
-        await client.query(`SET LOCAL lock_timeout = ${Math.trunc(lockTimeout)}`);
-        const result = await work(new PgCommitStore(client));
-        await client.query('COMMIT');
-        client.release();
-        return result;
-      } catch (error) {
-        // 回滚失败说明这条连接已经坏了：销毁它，不放回连接池
-        const rolledBack = await client.query('ROLLBACK').then(
-          () => true,
-          () => false
-        );
-        client.release(!rolledBack);
-        throw translated(error);
-      }
-    }
-  };
+  const client = await pool.connect().catch((error: unknown) => {
+    throw new TeamCommitError('unavailable', '服务暂时不可用，请稍后按原请求重试', {
+      sqlstate: sqlstateOf(error)
+    });
+  });
+  try {
+    await client.query('BEGIN');
+    await client.query(`SET LOCAL statement_timeout = ${Math.trunc(statementTimeout)}`);
+    await client.query(`SET LOCAL lock_timeout = ${Math.trunc(lockTimeout)}`);
+    const result = await work(client);
+    await client.query('COMMIT');
+    client.release();
+    return result;
+  } catch (error) {
+    // 回滚失败说明这条连接已经坏了：销毁它，不放回连接池
+    const rolledBack = await client.query('ROLLBACK').then(
+      () => true,
+      () => false
+    );
+    client.release(!rolledBack);
+    throw translated(error);
+  }
 }

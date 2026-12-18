@@ -163,7 +163,8 @@ describe('@aiao/rx-plugin-team/server', () => {
       'sql/03-invitations.sql',
       'sql/04-members.sql',
       'sql/05-realtime.sql',
-      'sql/06-commits.sql'
+      'sql/06-commits.sql',
+      'sql/07-pulls.sql'
     ]);
     const packageRoot = path.join(import.meta.dirname, '..', '..');
     expect(() =>
