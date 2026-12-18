@@ -8,6 +8,7 @@ import {
   customPrimaryKeySuite,
   entityAccessRulesSuite,
   grantTakenTimeSuite,
+  identityDataRemovalSuite,
   joinSqlSuite,
   menuIntegrationSuite,
   querySqlSuite,
@@ -16,6 +17,8 @@ import {
   sqliteClientBatchTimeoutSuite,
   sqliteClientSuite,
   sqliteRepositorySuite,
+  storageInspectionSuite,
+  storageUsageSuite,
   systemSchemaMigrationSuite,
   tableIndexSuite,
   transactionSqliteResultSuite,
@@ -54,3 +57,8 @@ treeIntegrationSuite(sqliteOfficialFactory);
 versionBranchSuite(sqliteOfficialFactory);
 undoRedoSuite(sqliteOfficialFactory);
 worktreeTableSetSuite(sqliteOfficialFactory);
+
+// 本机存储套件（US-042 / US-242 / US-243）。
+storageUsageSuite(sqliteOfficialFactory);
+storageInspectionSuite(sqliteOfficialFactory);
+identityDataRemovalSuite(sqliteOfficialFactory);

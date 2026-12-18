@@ -4,6 +4,7 @@ import type {
   AiaoRxBackupResult,
   AiaoRxEvent,
   AiaoRxMutationsMap,
+  AiaoRxStorageState,
   EntityMetadata,
   EntityType,
   IAiaoRxAdapter,
@@ -46,15 +47,16 @@ import {
   validateEncryptedPropertyMetadata
 } from '@aiao/rx-adapter-encrypted';
 import { AsyncQueueExecutor } from '@aiao/utils';
-import type { QueryOptions, Results } from '@electric-sql/pglite';
+import { PGlite, type QueryOptions, type Results } from '@electric-sql/pglite';
 import { defer, from, map, Observable, of, Subject } from 'rxjs';
 import { pgliteBackupExtensions, resolvePGliteBackupStorage } from './backup/pglite-backup-compat.js';
 import { writePGliteBackup } from './backup/pglite-backup.js';
-import { pgliteIdbDatabaseName } from './backup/pglite-restore-fs.js';
+import { pgliteIdbDatabaseName, ProbeIdbFs } from './backup/pglite-restore-fs.js';
 import {
   countPGliteStorageHolders,
   deleteIdbDatabase,
-  deletePGliteStorageBookkeeping
+  deletePGliteStorageBookkeeping,
+  isIdbStorageEmpty
 } from './backup/pglite-restore-lock.js';
 import {
   type ChangePipelineHost,
@@ -91,7 +93,7 @@ import { PGliteRepository } from './repository/PGliteRepository.js';
 import { PGliteTreeRepository } from './repository/PGliteTreeRepository.js';
 import { migrateSystemSchema, type SystemSchemaMigrationHost } from './system/migrate_system_schema.js';
 import { upgradeLegacySystemNames } from './system/upgrade_legacy_system_names.js';
-import { getSchemaName } from './table-name-resolver.js';
+import { getSchemaName, getTableNameByMetadata } from './table-name-resolver.js';
 import { check_entity_constraints_pglite } from './table/check-entity-constraints.js';
 import { create_table_indexes_sql } from './table/create_table_sql.js';
 import { create_tables_statements } from './table/create_tables_sql.js';
@@ -117,6 +119,9 @@ import { createSeededTableSet, dropTableSet, listTableSetSuffixes } from './work
  * `AiaoRx.connect()` 建表完成后调 {@link AiaoRxAdapterPGlite.completeBootstrap} 翻到 `ready`。
  */
 type AdapterLifecycleState = 'bootstrap' | 'ready' | 'closing' | 'closed';
+
+/** 本库占用的字节数（US-242）。 */
+const DATABASE_SIZE_SQL = 'SELECT pg_database_size(current_database()) AS "size"';
 
 /**
  * `dropStorage()` 删得掉的数据目录：内存与 `idb://`。
@@ -354,7 +359,7 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
   }
 
   /**
-   * 按当前数据目录，`dropStorage()` 删不删得掉本库（只读检出位建快照库之前问一次，US-313）。
+   * 按当前数据目录，`dropStorage()` 删不删得掉本库（US-042；只读检出位建快照库之前也问一次，US-313）。
    *
    * @returns 内存与 `idb://` 为 `true`；其余数据目录为 `false`
    */
@@ -363,7 +368,48 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
   }
 
   /**
-   * 删掉本库的持久存储（只读检出位回收快照库，US-313）。
+   * 读本库在本机占用的字节数（US-242）。
+   *
+   * @returns `pg_database_size(current_database())`：主表、影子表集、全文索引与系统表的关系文件都在内；
+   *   没连着、本机也没有这个库时为 0
+   * @throws {@link AiaoRxAdapterPGliteError} 没连着，而数据目录不是 `memory` / `idb://`（位置不由库名推导）
+   *
+   * @remarks
+   * 删掉的表随事务提交删掉它的关系文件，数值随之下降；WAL 与共享的系统目录不计在内。
+   * 没连着时与 `inspectStorage()` 一样起一个只读探查的 PGlite 读一次，不连接实例、一个字节都不写回。
+   */
+  override async storageUsage(): Promise<number> {
+    if (this.#client_promise) {
+      const result = await this.query<{ size: number | string }>(DATABASE_SIZE_SQL);
+      return Number(result.rows[0]?.size ?? 0);
+    }
+    return this.readDetachedStorage(async probe => {
+      const result = await probe.query<{ size: number | string }>(DATABASE_SIZE_SQL);
+      return Number(result.rows[0]?.size ?? 0);
+    }, 0);
+  }
+
+  /**
+   * 不连接、不建库，报告本库在本机的状态（US-243）。
+   *
+   * @returns 不存在、存在但业务表为空、业务表里有数据
+   * @throws {@link AiaoRxAdapterPGliteError} 还连着；数据目录不是 `memory` / `idb://`（位置不由库名推导，不知道看哪里）
+   *
+   * @remarks
+   * 内存库断开即无。`idb://` 先看 IndexedDB 库 `/pglite/<库名>` 里有没有文件记录，没有就不再往下（不建库）；
+   * 有的话起一个只读探查的 PGlite（{@link ProbeIdbFs}）：从 IndexedDB 读入数据目录，查完关掉，一个字节都不写回——
+   * 别的标签页正开着这份存储时，它们的提交不会被盖掉。业务表是 `rx.config.entities` 在主表集上的表。
+   */
+  override async inspectStorage(): Promise<AiaoRxStorageState> {
+    if (this.#client_promise) throw new AiaoRxAdapterPGliteError('inspectStorage: 适配器还连着，先断开再判断');
+    return this.readDetachedStorage(
+      async probe => ((await this.#hasBusinessRows(probe)) ? 'populated' : 'empty'),
+      'missing'
+    );
+  }
+
+  /**
+   * 删掉本库的持久存储（受支持的移除入口，US-042；只读检出位回收快照库也用它，US-313）。
    *
    * @throws {@link AiaoRxAdapterPGliteError} 还连着、存储正被别的上下文持有，或存储不是 `memory` / `idb://`
    *
@@ -1042,6 +1088,34 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
   }
 
   /**
+   * 没连着时读一次库：存储不在就交回 `missing`，在的话起一个只读探查的 PGlite 读完关掉。
+   *
+   * @param read - 在探查实例上做的只读工作
+   * @param missing - 存储不在时的结果
+   * @returns `read` 的结果，或 `missing`
+   * @throws {@link AiaoRxAdapterPGliteError} 数据目录不是 `memory` / `idb://`
+   *
+   * @remarks
+   * 数据目录不在本进程里的子类（Electron PGlite 的库在宿主上）覆写它、明确拒绝。
+   */
+  protected async readDetachedStorage<T>(read: (probe: PGlite) => Promise<T>, missing: T): Promise<T> {
+    const initOptions = resolvePGliteInitOptions(this.rx.config.dbName, this.options);
+    const { dataDir } = initOptions;
+    if (dataDir === undefined || dataDir === 'memory://') return missing;
+    if (!dataDir.startsWith('idb://')) {
+      throw new AiaoRxAdapterPGliteError(`inspectStorage: 不支持判断存储 ${dataDir}，只支持 memory 与 idb://`);
+    }
+    const directory = dataDir.slice('idb://'.length);
+    if (await isIdbStorageEmpty(pgliteIdbDatabaseName(directory))) return missing;
+    const probe = await PGlite.create({ ...initOptions, dataDir: undefined, fs: new ProbeIdbFs(directory) });
+    try {
+      return await read(probe);
+    } finally {
+      await probe.close();
+    }
+  }
+
+  /**
    * 创建底层客户端。子类覆写它即可换掉整条数据通路。
    *
    * @remarks
@@ -1098,6 +1172,24 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
   readonly #changeListener = (event: PGliteChangeEvent) => {
     void this.#trackChangeHandler(event);
   };
+
+  /** 主表集上的业务表里有没有行（{@link AiaoRxAdapterPGlite.inspectStorage}）。 */
+  async #hasBusinessRows(probe: PGlite): Promise<boolean> {
+    // 连过一次的实例，`init()` 已把系统表补进 `config.entities`：它们一建库就有行，不算数据
+    const business = this.rx.config.entities.filter(EntityType => !this.rx.systemEntities.includes(EntityType));
+    for (const EntityType of business) {
+      const metadata = getEntityMetadata(EntityType);
+      const listed = await probe.query<{ exists: boolean }>(
+        'SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2) AS "exists"',
+        [getSchemaName(metadata, WorktreeTableSet.MAIN), metadata.tableName]
+      );
+      if (!listed.rows[0]?.exists) continue;
+      const table = getTableNameByMetadata(metadata, WorktreeTableSet.MAIN);
+      const rows = await probe.query(`SELECT 1 FROM ${table} LIMIT 1`);
+      if (rows.rows.length > 0) return true;
+    }
+    return false;
+  }
 
   async #run_transaction<T extends TransactionFun>(
     transactionFun: T,

@@ -130,7 +130,7 @@ test('打开「此设备上的数据」：只列当前账号的工作台副本�
   await expect(pushableBadge(page)).toHaveCount(0);
 });
 
-test('移除工作台副本前可先导出修改清单，顶部写明站点占用是整个站点的估算；移除后工作台的本机分支记录、需要处理条目、最近活动与未推送提醒一并清除（AC#5）', async ({
+test('移除工作台副本前可先导出修改清单，顶部写明工作台副本在此设备上的占用（平台按库读占用）；移除后工作台的本机分支记录、需要处理条目、最近活动与未推送提醒一并清除（AC#5）', async ({
   page
 }) => {
   const fixture = await roleFixture(page.request, 0, 'none');
@@ -173,7 +173,7 @@ test('移除工作台副本前可先导出修改清单，顶部写明站点占�
   await openDeviceData(page);
   // 顶部是站点占用的估算，写明是整个站点
   await expect(dialog(page).getByTestId('device-data-usage')).toContainText('MB');
-  await expect(dialog(page).getByTestId('device-data-usage')).toContainText('整个站点的估算');
+  await expect(dialog(page).getByTestId('device-data-usage')).toContainText('工作台副本在此设备上占用');
   await row(page, 'workbench').getByTestId('device-data-remove').click();
   const confirm = page.getByTestId('device-data-remove-confirm');
   await expect(confirm.getByTestId('device-data-remove-loss')).toHaveAttribute('data-unpushed', '3');

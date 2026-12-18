@@ -3,6 +3,7 @@ import type {
   AiaoRxBackupOptions,
   AiaoRxBackupResult,
   AiaoRxRestoreResult,
+  AiaoRxStorageState,
   EntityMetadata,
   EntityType,
   IAiaoRxAdapter,
@@ -523,6 +524,51 @@ const assert_row_single_spelling = (
     }
     claimedBy.set(column, key);
   }
+};
+
+/**
+ * 库里在用的字节数（US-242）：`(page_count - freelist_count) × page_size`。
+ *
+ * @param client - 已打开的连接
+ * @returns 字节数
+ */
+const readStorageUsage = async (client: SqliteClientLike): Promise<number> => {
+  const pragma = async (name: string): Promise<number> =>
+    Number((await client.execute(`PRAGMA ${name}`)).results[0]?.rows[0]?.[0] ?? 0);
+  const pages = (await pragma('page_count')) - (await pragma('freelist_count'));
+  return pages * (await pragma('page_size'));
+};
+
+/**
+ * 接入方声明的实体（US-243 的「业务表」）：`config.entities` 去掉系统表。
+ *
+ * @param rx - 实例
+ * @returns 业务实体
+ *
+ * @remarks
+ * 连过一次的实例，`init()` 已把系统表补进 `config.entities`，它们一建库就有行（分支、迁移水位），不算数据。
+ */
+const businessEntitiesOf = (rx: AiaoRx): EntityType[] =>
+  rx.config.entities.filter(EntityType => !rx.systemEntities.includes(EntityType));
+
+/**
+ * 主表集上的业务表里有没有行（US-243）。
+ *
+ * @param client - 已打开的连接
+ * @param entities - `rx.config.entities`
+ * @returns 任一张已建出的业务表里有行时为 `true`
+ */
+const hasBusinessRows = async (client: SqliteClientLike, entities: readonly EntityType[]): Promise<boolean> => {
+  const listed = await client.execute(`SELECT "name" FROM "sqlite_master" WHERE "type" = 'table'`);
+  const existing = new Set((listed.results[0]?.rows ?? []).map(row => String(row[0])));
+  const tables = entities
+    .map(EntityType => get_table_name_by_metadata(getEntityMetadata(EntityType), WorktreeTableSet.MAIN))
+    .filter(table => existing.has(table));
+  for (const table of tables) {
+    const probe = await client.execute(`SELECT 1 FROM ${quote_sql_identifier(table)} LIMIT 1`);
+    if ((probe.results[0]?.rows.length ?? 0) > 0) return true;
+  }
+  return false;
 };
 
 /**
@@ -1522,6 +1568,60 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
   }
 
   /**
+   * 读本库在本机占用的字节数（US-242）。
+   *
+   * @returns `(page_count - freelist_count) × page_size`：在用的页面，主表、影子表集、全文索引与系统表都在一个库文件里；
+   *   没连着、本机也没有这个库时为 0
+   * @throws {@link AiaoRxAdapterSqliteError} 没连着，而后端认不出本库的存储（见 {@link AiaoRxAdapterSqliteBase.storageExists}）
+   *
+   * @remarks
+   * 空闲页不算：删掉检出位的表集或索引之后数值下降，文件本身要等 `VACUUM` 才缩小。
+   * 按引擎看到的库算，与 VFS 无关；IndexedDB 系 VFS 按块存储，每块的键与记录开销不计在内。
+   * 连着时在本适配器的串行队列里读，不与进行中的事务交错；没连着时与 `inspectStorage()` 一样临时开一条连接只读，
+   * 不连接实例（不跑迁移、不装插件），本机没有这个库时不开连接、不建库。
+   */
+  override async storageUsage(): Promise<number> {
+    if (this.#client_promise) return this.#enqueue(async () => readStorageUsage(await this.#client()));
+    return this.#readDetached(readStorageUsage, 0);
+  }
+
+  /**
+   * `inspectStorage()` 的共用部分（US-243）：库在不在由 {@link AiaoRxAdapterSqliteBase.storageExists} 判断，
+   * 在的话临时开一条连接看业务表里有没有行。
+   *
+   * @returns 本库在本机的状态
+   * @throws {@link AiaoRxAdapterSqliteError} 适配器还连着；后端认不出本库的存储
+   *
+   * @remarks
+   * 存储不在就不开连接，什么都不会建出来。在的话开一条与正常连接同一种的连接，只发只读语句：
+   * 列出 `sqlite_master` 里的表，逐张业务表（`rx.config.entities` 在主表集上的表）`SELECT 1 … LIMIT 1`。
+   * 别的上下文连着同一个库时，SQLite 自己的锁让两边的读写互不干扰。系统表、能力水位行、身份绑定行都不算数据。
+   * 公开的 `inspectStorage()` 落在各个具体适配器上而不是这里，理由与 `dropStorage()` 相同：库落在哪只有它们知道。
+   */
+  protected inspectSqliteStorage(): Promise<AiaoRxStorageState> {
+    if (this.#client_promise) {
+      return Promise.reject(new AiaoRxAdapterSqliteError('inspectStorage: 适配器还连着，先断开再判断'));
+    }
+    return this.#readDetached(
+      async client => ((await hasBusinessRows(client, businessEntitiesOf(this.rx))) ? 'populated' : 'empty'),
+      'missing'
+    );
+  }
+
+  /**
+   * 不建库地判断本库的存储在不在（US-242 / US-243）：IndexedDB 库或记录、OPFS 文件……
+   *
+   * @returns 存储在时为 `true`
+   * @throws {@link AiaoRxAdapterSqliteError} 默认实现：本后端认不出本库的存储（库在宿主进程里，或位置由调用方给）
+   *
+   * @remarks
+   * 知道库落在哪的子类覆写它；默认实现明确拒绝，不退回「连接一次」——连接会按库名建出存储。
+   */
+  protected storageExists(): Promise<boolean> {
+    return Promise.reject(new AiaoRxAdapterSqliteError(`${this.name}: 判断不了本库的存储在不在，先连上再读`));
+  }
+
+  /**
    * `dropStorage()` 的前置守卫：还连着就拒绝（只读检出位回收快照库，US-313）。
    *
    * @throws {@link AiaoRxAdapterSqliteError} 适配器还连着
@@ -1854,6 +1954,25 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
       code: 'no_encrypted_columns',
       message: `adapter.encryption.${method} called but no entity declares an encrypted column`
     });
+  }
+
+  /**
+   * 没连着时读一次库：存储不在就交回 `missing`，在的话临时开一条连接读完关掉。
+   *
+   * @param read - 在临时连接上做的只读工作
+   * @param missing - 存储不在时的结果
+   * @returns `read` 的结果，或 `missing`
+   */
+  async #readDetached<T>(read: (client: SqliteClientLike) => Promise<T>, missing: T): Promise<T> {
+    if (!(await this.storageExists())) return missing;
+    const client = await this.createClient();
+    try {
+      return await read(client);
+    } finally {
+      // 与断开同一个收尾：关掉连接，再放掉 Comlink 代理，Worker 传输才允许下一次连接租用它
+      await this.#closeClient(client);
+      releaseComlinkProxy(client);
+    }
   }
 
   /**

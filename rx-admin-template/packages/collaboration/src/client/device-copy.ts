@@ -1,14 +1,15 @@
 /**
- * 工作台在此设备上的副本（ADMIN-US-234 AC#5～AC#7）：「此设备上的数据」里那一行的汇总、移除副本时删工作台的本机库，以及删库成功之后
+ * 工作台在此设备上的副本（ADMIN-US-234 AC#5～AC#7）：「此设备上的数据」里那一行的汇总与占用、移除副本时删工作台的本机库，以及删库成功之后
  * 清掉协作包为这个工作台留下的全部本机存储。
  *
  * @remarks
  * 汇总只读本机记录（{@link TaskLedger}，`localStorage` 同步可读），不打开团队库：账号菜单在首屏的轻量入口里。
- * 删库走平台本地适配器的 `dropStorage()`（不自写按库名删除、不枚举 IndexedDB）：用应用的团队库工厂按作用域与身份建一个未连接的实例，
- * 取它的本地适配器删库；库还被别的连接占着时平台抛错，调用方什么都不清（AC#6「不出现记录已清而数据还在的状态」）。
+ * 删库走平台的按身份移除（`removeAiaoRxIdentityData()`，平台 US-042；不自写按库名删除、不枚举 IndexedDB）：用应用的团队库工厂
+ * 按作用域与身份建一个未连接的实例交给它，平台让别的标签页放开这个库、拿到独占之后才调本地适配器的 `dropStorage()`；
+ * 还有页面开着这个库时平台整次拒绝，这里抛错，调用方什么都不清（AC#6「不出现记录已清而数据还在的状态」）。
  * 工作台留在此设备上的协作包自有存储登记在 {@link clearWorkbenchStorage} 里：后续故事新增按 身份 × 工作台 的存储时一并登记。
  */
-import type { AiaoRxIdentity } from '@aiao/rx';
+import { removeAiaoRxIdentityData, type AiaoRxIdentity, type LocalAiaoRxAdapter } from '@aiao/rx';
 
 import { demand } from '../model.js';
 import { noticeReadsKey } from './access-change.js';
@@ -55,12 +56,15 @@ export function workbenchCopy(storage: LedgerStorage, userId: string): Workbench
 }
 
 /**
- * 删掉工作台在此设备上的本机库：按作用域与身份建一个未连接的实例，取本地适配器调 `dropStorage()`。
+ * 删掉工作台在此设备上的本机库：按作用域与身份建一个未连接的实例，交给平台的按身份移除（平台 US-042）。
  *
  * @param factory - 应用的团队库工厂
  * @param scope - 用户 × 团队 × 应用
  * @param identity - 本机库的身份（与打开时同一份）
- * @throws 本地适配器不支持删库时抛 `configuration`；库仍被占用、删除失败时原样抛出平台的错误
+ * @throws 本地适配器不支持删库时抛 `configuration`；还有页面开着这个库时抛 `locked`；删除失败时原样抛出平台的错误
+ *
+ * @remarks
+ * 未推送项数已在确认框里写明、用户确认过（AC#5），所以带 `discardPending`。
  */
 export async function dropWorkbenchCopy(
   factory: TeamDatabaseFactory,
@@ -70,18 +74,39 @@ export async function dropWorkbenchCopy(
   const rx = factory(scope, identity);
   const local = rx.config.sync.local?.adapter;
   demand(local, 'configuration', '工作台副本配置不正确');
-  const adapter: object = await rx.getAdapter(local);
-  demand(droppable(adapter), 'configuration', '此设备的存储不支持移除工作台副本');
-  await adapter.dropStorage();
+  const adapter = (await rx.getAdapter(local)) as Partial<LocalAiaoRxAdapter>;
+  demand(
+    adapter.dropStorage !== undefined && adapter.canDropStorage?.() !== false,
+    'configuration',
+    '此设备的存储不支持移除工作台副本'
+  );
+  const result = await removeAiaoRxIdentityData({ identity, databases: [rx], discardPending: true });
+  demand(result.status === 'removed', 'locked', '工作台仍在其他标签页里开着：关闭那些标签页后重试');
 }
 
-/** 能删存储的本地适配器（平台 `AiaoRxAdapterLocalBase.dropStorage()`）。 */
-interface DroppableAdapter {
-  dropStorage(): Promise<void>;
+/**
+ * 工作台副本在此设备上占用的字节数（平台 US-242）：按作用域与身份建一个未连接的实例，读本地适配器的 `storageUsage()`。
+ *
+ * @param factory - 应用的团队库工厂
+ * @param scope - 用户 × 团队 × 应用
+ * @param identity - 本机库的身份（与打开时同一份）
+ * @returns 字节数（本机没有这个库时为 0）；本地适配器不支持按库读占用时为 `null`，不拿站点估算顶替
+ * @throws 平台读存储失败时原样抛出
+ *
+ * @remarks
+ * 不连接团队库、不建库：平台临时开一条只读连接读页面数，所以对话框不必为了列占用把工作台打开。
+ */
+export async function workbenchCopyUsage(
+  factory: TeamDatabaseFactory,
+  scope: SpaceScope,
+  identity: AiaoRxIdentity
+): Promise<number | null> {
+  const rx = factory(scope, identity);
+  const local = rx.config.sync.local?.adapter;
+  demand(local, 'configuration', '工作台副本配置不正确');
+  const adapter = (await rx.getAdapter(local)) as Partial<LocalAiaoRxAdapter>;
+  return adapter.storageUsage ? adapter.storageUsage() : null;
 }
-
-const droppable = (adapter: object): adapter is DroppableAdapter =>
-  typeof (adapter as Partial<DroppableAdapter>).dropStorage === 'function';
 
 /**
  * 清掉工作台在此设备上的协作包自有存储（删库成功之后调用）：本机记录里这个工作台的分支条目与工作台级键（{@link TaskLedger.removeWorkbench}），

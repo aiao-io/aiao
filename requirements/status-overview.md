@@ -8,10 +8,10 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 151  |
+| ✅ Done        | 153  |
 | 🚧 In Progress | 6    |
-| 👀 In Review   | 2    |
-| 📝 Backlog     | 33   |
+| 👀 In Review   | 3    |
+| 📝 Backlog     | 30   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 192  |
 
@@ -27,8 +27,9 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - [US-705 P2P 字节传输](stories/future/US-705-p2p-byte-transfer.md)：未通过 AC#7（1/8）
 - [US-707 跨运行时 demo 与多实例 e2e](stories/future/US-707-p2p-cross-runtime-e2e.md)：未通过 AC#4～#8（5/8）
 
-## 待评审（2 条）
+## 待评审（3 条）
 
+- [US-042 从此设备移除此账户数据：dropStorage 登记为受支持的移除入口，按身份移除本机的全部库](stories/core/US-042-remove-account-data-from-device.md)：未通过 AC#5（1/6）
 - [US-219 Taro 插件一行接入小程序 adapter 的构建配置](stories/adapter/US-219-taro-plugin.md)：未通过 AC#9、#10、#17（3/17）
 - [US-603 手工发布入口的提交与校验结果一致性](stories/tooling/US-603-manual-release-preflight.md)：未通过 AC#5（1/6）
 
@@ -249,7 +250,7 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - ✅ [US-039 整库一个作用域：库里每一行都属于同一个团队时，实体不带作用域列也能按授权快照判定写入、三端按权限显隐](stories/core/US-039-instance-access-scope.md)
 - ✅ [US-040 恢复归档时核对身份绑定：别的身份的备份恢复不进当前身份的库，没有绑定的旧备份照常恢复](stories/core/US-040-restore-identity-binding.md)
 - ✅ [US-041 授权快照的取得时间不借用 updatedAt：刷新改写那一行之后读回的仍是取得时间，交错的刷新按开始的先后定胜负](stories/core/US-041-grant-snapshot-taken-time.md)
-- ⬜ [US-042 从此设备移除此账户数据：dropStorage 登记为受支持的移除入口，按身份移除本机的全部库](stories/core/US-042-remove-account-data-from-device.md)
+- 👀 [US-042 从此设备移除此账户数据：dropStorage 登记为受支持的移除入口，按身份移除本机的全部库](stories/core/US-042-remove-account-data-from-device.md)
 - ⬜ [US-043 按实体限定拉取的分区：购物车、个人订单只拉本人分区，公开商品只拉公开分区](stories/core/US-043-entity-scoped-bucket-pull.md)
 - ✅ [US-044 推送请求带回对账读取：写入与推后那次读取在同一个事务里，推后拉取不再单独请求，撤权清理照样清干净](stories/core/US-044-skip-reconcile-pull-after-push.md)
 - ✅ [US-229 Supabase 远端变更历史：每次业务写入记完整前后快照，只对能编辑的成员开放](stories/adapter/US-229-supabase-change-history.md)
@@ -257,8 +258,8 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - ✅ [US-237 Supabase 会话层：一个客户端负责登录、会话恢复、离线身份与按身份换库，应用不再各写一套](stories/adapter/US-237-supabase-session-layer.md)
 - ✅ [US-238 Supabase 适配器只接身份与授权：不走日志同步的库不订阅变更频道、不探日志表，服务端只需授权函数](stories/adapter/US-238-supabase-adapter-identity-grants-only.md)
 - ⬜ [US-240 换号不整页刷新：三端绑定支持把注入的 AiaoRX 实例换成另一个身份的库](stories/framework/US-240-swap-rx-instance-on-identity-change.md)
-- ⬜ [US-242 按库读取本机存储占用：「此设备上的数据」能列出每个库各占多少](stories/adapter/US-242-per-database-storage-usage.md)
-- ⬜ [US-243 不建库判断本机库是否存在、有无内容](stories/adapter/US-243-local-database-exists-without-creating.md)
+- ✅ [US-242 按库读取本机存储占用：「此设备上的数据」能列出每个库各占多少](stories/adapter/US-242-per-database-storage-usage.md)
+- ✅ [US-243 不建库判断本机库是否存在、有无内容](stories/adapter/US-243-local-database-exists-without-creating.md)
 - ⬜ [US-244 合并 Supabase 日志同步重复的元数据往返：先在客户端去掉多余的问询，再让拉取与写入带回远端标识](stories/adapter/US-244-supabase-sync-metadata-round-trips.md)
 - ✅ [US-245 Supabase 日志同步的远端身份核对并进请求：批读与写入在请求里核对，入口与回执落库前不再单独问 rx_backend_id](stories/adapter/US-245-supabase-backend-check-in-request.md)
 - ✅ [US-246 订阅之后的待拉校验由订阅之后的整库批读结清：批读等实时订阅有了结局再发，覆盖了就不再统计](stories/adapter/US-246-subscription-check-settled-by-exchange.md)

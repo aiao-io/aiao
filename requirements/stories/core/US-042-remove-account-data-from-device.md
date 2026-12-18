@@ -1,7 +1,7 @@
 ---
 id: US-042
 title: 从此设备移除此账户数据：dropStorage 登记为受支持的移除入口，按身份移除本机的全部库
-status: Backlog
+status: In Review
 priority: High
 epic: epic-015-identity-scoped-sync
 created: 2026-12-01
@@ -54,33 +54,40 @@ tags: [core, identity, device-data, storage, admin]
 
 ## 验收标准
 
-| #   | 前置条件                                                 | 操作                      | 预期结果                                                                       | 状态 |
-| --- | -------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------ | ---- |
-| 1   | 公开 API 基线与文档                                      | 查 `dropStorage()` 的归属 | 作为受支持的移除入口登记，不依赖只读检出位；撤掉快照库路径不影响它             | ⬜   |
-| 2   | 身份 A 在此设备上有主库与两个按用途的库，身份 B 有一个库 | 移除 A 的数据             | A 的全部库的存储都删掉；B 的库不动                                             | ⬜   |
-| 3   | 另一个标签页正连着 A 的一个库                            | 移除 A 的数据             | 那个标签页收到广播并释放连接后删除；不释放时整次拒绝并说明是哪个库，一个也不删 | ⬜   |
-| 4   | A 的某个库有待推送内容                                   | 移除 A 的数据，不带确认   | 返回明确结果列出有待推送内容的库，不删；带确认再调用才删                       | ⬜   |
-| 5   | 六个 SQLite 系后端与 PGlite                              | 跑 AC#2～AC#4 同一组用例  | 结论一致                                                                       | ⬜   |
-| 6   | epic-015 待冻结的决策 2                                  | 本故事开工前              | 保留时长、自动清理条件、共享设备退出即清理三项冻结并写进 epic-015              | ✅   |
+| #   | 前置条件                                                 | 操作                      | 预期结果                                                                       | 状态                        |
+| --- | -------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------ | --------------------------- |
+| 1   | 公开 API 基线与文档                                      | 查 `dropStorage()` 的归属 | 作为受支持的移除入口登记，不依赖只读检出位；撤掉快照库路径不影响它             | ✅                          |
+| 2   | 身份 A 在此设备上有主库与两个按用途的库，身份 B 有一个库 | 移除 A 的数据             | A 的全部库的存储都删掉；B 的库不动                                             | ✅                          |
+| 3   | 另一个标签页正连着 A 的一个库                            | 移除 A 的数据             | 那个标签页收到广播并释放连接后删除；不释放时整次拒绝并说明是哪个库，一个也不删 | ✅                          |
+| 4   | A 的某个库有待推送内容                                   | 移除 A 的数据，不带确认   | 返回明确结果列出有待推送内容的库，不删；带确认再调用才删                       | ✅                          |
+| 5   | 六个 SQLite 系后端与 PGlite                              | 跑 AC#2～AC#4 同一组用例  | 结论一致                                                                       | ⚠️ Tauri 未纳入，见验收证据 |
+| 6   | epic-015 待冻结的决策 2                                  | 本故事开工前              | 保留时长、自动清理条件、共享设备退出即清理三项冻结并写进 epic-015              | ✅                          |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
 验收证据：
 
 - AC#6：[epic-015「待冻结的决策」第 2 条](../../epics/epic-015-identity-scoped-sync.md#待冻结的决策)写明三项的结论。
-- AC#1～#5：待实现。
+- AC#1：[rx-adapter.ts](../../../packages/rx/src/rx-adapter.ts) 的 `dropStorage()` / `canDropStorage()` TSDoc 登记为受支持的移除入口（US-042），只读检出位回收快照库只是使用方之一，撤掉快照库路径不影响它；`removeAiaoRxIdentityData()` 经它删库。两者是 `AiaoRxAdapterLocalBase` 上已有的成员，`requirements/api-baseline/rx.json` 不按成员记录，新增的 `removeAiaoRxIdentityData` 与它的选项、结果类型登记进基线，`pnpm audit:api-surface` 通过（命名例外写在 `scripts/audit/api-surface.mjs`）。文档见 [同步与身份绑定](../../../website/docs/collaboration/sync.md)「从此设备移除此账户数据」。
+- AC#2：核心编排 [remove-identity-data.spec.ts](../../../packages/rx/src/__tests__/device-data/remove-identity-data.spec.ts)「AC#2：删掉 A 的全部库；B 的库不动」「混进一个别的身份的库时整次拒绝，一个都不删」；真实存储上共享套件 [shared-identity-data-removal.suite.ts](../../../packages/rx-adapter-sqlite-core/src/__tests__/shared-identity-data-removal.suite.ts) 同名两条，删没删直接看站点存储（IndexedDB 记录、OPFS 文件、宿主工作区里的库文件）。
+- AC#3：另一个标签页先放开、拿到「库开着」的独占锁才删；不肯放开（`onStorageReleaseRequest` 返回 `false`）立刻返回 `blocked` 并写明库名，被挂起收不到广播的到时返回 `blocked`（`reason: 'timeout'`），一个都不删。同页另一个实例：核心 spec 与共享套件的两条 AC#3 用例；跨上下文：[identity-data-removal-cross-context.spec.ts](../../../packages/rx-adapter-wa-sqlite/src/__tests__/identity-data-removal-cross-context.spec.ts) 用专用 Worker（独立 realm 与事件循环、同源共用 BroadcastChannel 与 Web Locks）跑放开、拒绝、事件循环被卡住三种情形，真 Chromium。锁要等适配器真正关掉才放（`#init_storage_presence` 等登记中的拆卸走完），Electron 宿主在会话关掉之前拒删的竞态由共享套件在桌面后端上钉住。
+- AC#4：没带确认时返回 `pending` 并列出库与条数、一个都不删，带 `discardPending: true` 再调用才删：核心 spec「AC#4」与共享套件「AC#4」（`SyncType.Full` 带远端的库写一行，待推送 1 条）。平台数的是变更日志里还没推上去的记录（各分支、同一事务算一条，口径同待推数），协议特有的状态由 `countPending` 补充；本机没有的库不打开（`inspectStorage()` 报 `missing` 时跳过）。
+- AC#5：同一组用例在 wa-sqlite、sqlite-wasm、sqlite、sqliteai、Electron 的 `setup` 里登记 `identityDataRemovalSuite`，PGlite 跑同名 spec，结论一致（复验：各包 `pnpm nx test <项目> -- src/__tests__/setup.spec.ts -t "Identity data removal"`，PGlite `pnpm nx test rx-adapter-pglite -- src/__tests__/identity-data-removal.spec.ts`）。⚠️ Tauri 不在其中：Rust 宿主没有删库文件的 `drop` 请求（US-313 起即如此，`AiaoRxAdapterTauri` 不实现 `dropStorage()`），按身份移除对它在删任何库之前明确拒绝；补上要改 Rust 宿主与它的 conformance 作业，本机没有 Rust 工具链，留在本故事里。
 
 ## 技术笔记
 
 - 「有没有待推送内容」对不同的同步方式口径不同：日志同步看待推队列，提交交换看未上传的提交与未提交的工作树。平台只报告它知道的（变更日志里未推送的行、未提交的工作树条目），使用方协议特有的状态由调用方补充判断。
-- 广播释放复用 US-237 的身份变化广播通道，不另开一条。
+- 广播释放没有复用 US-237 的身份变化广播通道：那条通道在 Supabase 会话层里、按项目键、只发账号级的退出，核心与别的后端都够不着它，而释放是按库的。核心按库名开一条释放通道（`rx-storage-release:<库名>`），连着的实例在连接期间持有同名的「库开着」共享 Web Lock（`rx-storage-presence:<库名>`，`multiInstance: false` 的实例不登记）；移除方拿到独占锁才删，锁等适配器真正关掉才放。只靠广播的应答判断不了被挂起的标签页，锁判断得了。
 
 ## 实现文件
 
-- `packages/rx/src/rx-adapter.ts` — `dropStorage()` / `canDropStorage()` 的公开登记
-- `packages/rx/src/` 身份与本机库的编排（与 US-035 同处）— 按身份移除
-- `requirements/api-baseline/` — 公开 API 基线
-- 六个 SQLite 系后端与 `packages/rx-adapter-pglite/` 的 `drop-storage.spec.ts` — 沿用并补按身份移除的用例
+- `packages/rx/src/rx-adapter.ts` — `dropStorage()` / `canDropStorage()` 登记为受支持的移除入口（TSDoc 不再挂在只读检出位名下）
+- `packages/rx/src/device-data/remove-identity-data.ts` — `removeAiaoRxIdentityData()`：核对、待推送内容、释放、删除
+- `packages/rx/src/device-data/storage-presence.ts`、`packages/rx/src/AiaoRx.ts`、`packages/rx/src/rx.interface.ts` — 连接期间的「库开着」共享锁与释放请求的应答（`AiaoRxOptions.onStorageReleaseRequest`）
+- `scripts/audit/api-surface.mjs`、`requirements/api-baseline/rx.json` — 新导出的命名例外与基线
+- `packages/rx-adapter-sqlite-core/src/__tests__/shared-identity-data-removal.suite.ts` — 共享套件（`identityDataRemovalSuite`，工厂的 `deviceStorage` 持久档）；五个有 `dropStorage()` 的 SQLite 系后端登记它
+- `packages/rx-adapter-pglite/src/__tests__/identity-data-removal.spec.ts`、`packages/rx-adapter-wa-sqlite/src/__tests__/identity-data-removal-cross-context.spec.ts` — PGlite 同名用例与跨上下文用例
+- Admin：`rx-admin-template/packages/collaboration/src/client/device-copy.ts`（移除工作台副本、ADMIN-US-236 的重新载入）、`rx-admin-template/apps/storefront/src/app/data/databases.ts`（退出时删用户库）改走平台入口
 
 ## References
 

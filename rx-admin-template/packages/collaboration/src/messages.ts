@@ -1442,8 +1442,7 @@ export const collaborationEnglish: Record<string, string> = {
   移除失败: 'Removal failed',
   '只列出当前账号在此设备上的数据；其他账号的数据不在这里。':
     "Only the current account's data on this device is listed; other accounts' data isn't shown here.",
-  '本站点共占用约 {v0} MB（整个站点的估算，不是单个副本）':
-    'This site uses about {v0} MB (an estimate for the whole site, not one copy)',
+  '工作台副本在此设备上占用约 {v0} MB': 'The workbench copy uses about {v0} MB on this device',
   此设备上没有当前账号的数据: 'There is no data for the current account on this device',
   '工作台副本：{v0}': 'Workbench copy: {v0}',
   '未推送 {v0} 项': '{v0} unpushed',

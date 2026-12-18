@@ -642,7 +642,18 @@ const NAMING = {
     // 第三方远端适配器实现它时必须能命名。它们与工作树、提交能力都无关，叫 `Commit*` / `WorkingTree*` 只会是个谎。
     'BucketReadPage',
     'BucketReadRequest',
-    'BucketReadResult'
+    'BucketReadResult',
+    // US-042 从此设备移除此账户数据：按身份移除本机的全部库。它编排的是本地库与身份的绑定（US-035 的
+    // `AiaoRxIdentity` / `getAiaoRxIdentityDatabaseName` 同族）、各标签页的连接释放与适配器契约里的 `dropStorage()`，
+    // 应用调用、按结果分支（`removed` / `pending` / `blocked`）与给选项起名时必须能命名这几个符号。
+    // 与工作树、提交能力都无关，叫 `Commit*` / `WorkingTree*` 等于宣称移除本机数据是提交能力的一部分。
+    // `AiaoRxStorageState` 是适配器契约 `inspectStorage()`（US-243）的返回形状，与 `dropStorage()` 同属本机存储的可选能力，
+    // 第三方本地适配器实现它时必须能命名；理由同上。
+    'removeAiaoRxIdentityData',
+    'AiaoRxIdentityDataRemoval',
+    'AiaoRxIdentityDataRemovalOptions',
+    'AiaoRxPendingDatabase',
+    'AiaoRxStorageState'
   ],
   /** 全部包都不许有的新前缀 */
   bannedPrefixes: ['Index', 'Workspace'],

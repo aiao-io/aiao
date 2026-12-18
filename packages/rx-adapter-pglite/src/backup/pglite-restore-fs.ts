@@ -128,3 +128,31 @@ export class RestoreIdbFs extends IdbFs {
     }
   }
 }
+
+/**
+ * 只读探查用的 IndexedDB 文件系统（US-243 `inspectStorage()`）：从 IndexedDB 读入数据目录，之后一个字节都不写回。
+ *
+ * @remarks
+ * PostgreSQL 启动时会写 `postmaster.pid`、做崩溃恢复，这些都只落在内存里：`syncToFs` 是空操作，关闭时只放掉连接。
+ * 别的上下文正开着同一份存储时，它们的提交不会被这里的内存视图盖掉。
+ */
+export class ProbeIdbFs extends IdbFs {
+  readonly #dataDir: string;
+
+  /**
+   * @param dataDir - `idb://` 之后的部分；对应的 IndexedDB 库必须已经存在，否则 `initialSyncFs` 会建出一个空库
+   */
+  constructor(dataDir: string) {
+    super(dataDir);
+    this.#dataDir = dataDir;
+  }
+
+  override async syncToFs(): Promise<void> {
+    // 只读探查：内存里的改动一律不落盘
+  }
+
+  override async closeFs(): Promise<void> {
+    closeIdbConnection(this.pg, this.#dataDir);
+    await super.closeFs();
+  }
+}

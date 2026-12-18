@@ -1,6 +1,6 @@
 import { AiaoRx, SyncType, type EntityType, type Plugin } from '@aiao/rx';
 import type { TransactionFun } from '@aiao/rx-adapter-sqlite-core';
-import type { AdapterFactory } from '@aiao/rx-adapter-sqlite-core/testing';
+import type { AdapterFactory, DeviceStorageHarness } from '@aiao/rx-adapter-sqlite-core/testing';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { queryCountOf, registerQueryCount, type EncryptedAdapterFactory } from '@aiao/rx-test/encrypted';
 import { AiaoRxAdapterWaSqlite } from '../AiaoRxAdapterSqlite.js';
@@ -45,8 +45,40 @@ const memoryAdapterOptions = (): WaSqliteOptions => ({
 export const createWaSqliteWorktreeAdapter = (db: AiaoRx): AiaoRxAdapterWaSqlite =>
   new AiaoRxAdapterWaSqlite(db, { ...memoryAdapterOptions(), vfs: 'IDBBatchAtomicVFS' });
 
+/**
+ * 直接读 `IDBBatchAtomicVFS` 的共用库：metadata 里有没有这个库文件的路径（不经适配器，库不在时也不建）。
+ *
+ * @param db - 实例
+ * @returns 有这个路径的记录时为 `true`
+ */
+const idbBatchAtomicPathStored = async (db: AiaoRx): Promise<boolean> => {
+  const databases = await indexedDB.databases();
+  if (!databases.some(info => info.name === 'IDBBatchAtomicVFS')) return false;
+  const path = new URL(`${db.config.dbName}.sqlite`, 'file://').pathname;
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('IDBBatchAtomicVFS');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const keys = request.result.transaction('metadata').objectStore('metadata').getAllKeys();
+      keys.onsuccess = () => {
+        request.result.close();
+        resolve(keys.result.map(String).includes(path));
+      };
+      keys.onerror = () => reject(keys.error);
+    };
+  });
+};
+
+/** 本机存储共享套件的持久档（US-042 / US-243）：与快照库同一份连法，`IDBBatchAtomicVFS` 的共用库里各占一组记录 */
+const deviceStorage: DeviceStorageHarness = {
+  adapterName: 'wa-sqlite',
+  createAdapter: createWaSqliteWorktreeAdapter,
+  storagePresent: idbBatchAtomicPathStored
+};
+
 export const waSqliteFactory: AdapterFactory = {
   name: 'wa-sqlite',
+  deviceStorage,
 
   async createAdapter<T = unknown>(options?: Record<string, unknown>): Promise<T> {
     return (await createWaSqliteAdapter(options)) as T;
