@@ -118,6 +118,8 @@ export async function ensureMemberships({ teamMembers, workspace, owner, members
  * @returns {SqlTeamMembers}
  */
 export function sqlTeamMembers(pool) {
+  // PostgREST 写进声明的角色与受众（登录用户）
+  const signedIn = 'authenticated';
   async function call(actor, fn, args) {
     const names = Object.keys(args);
     const client = await pool.connect();
@@ -126,7 +128,7 @@ export function sqlTeamMembers(pool) {
       await client.query('SET LOCAL ROLE authenticated');
       await client.query(
         "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
-        [JSON.stringify({ sub: actor.id, role: 'authenticated', aud: 'authenticated' }), actor.id]
+        [JSON.stringify({ sub: actor.id, role: signedIn, aud: signedIn }), actor.id]
       );
       const parameters = names.map((name, index) => `${name} => $${index + 1}`).join(', ');
       const { rows } = await client.query(
