@@ -83,6 +83,7 @@ export interface TeamInvitation {
   readonly email: string;
   /** 邀请授予的权限。 */
   readonly permissions: readonly TeamPermission[];
+  /** 邀请现在的状态；已过期由服务端按有效期算出（待接受且已过有效期）。 */
   readonly state: TeamInvitationState;
   /** 邀请人（最近一次发出或重发的成员）的用户标识。 */
   readonly inviterId: string;
