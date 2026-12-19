@@ -4424,7 +4424,7 @@
       }
     ]
   },
-  "digest": "a8fb47c77ba7ed2946f201d017519ead41de1e767fe7b9ac0d535398d19c5bf1",
+  "digest": "42ccf0f041b8f50495d7719b76c06c2d876d334e8ad763847ab3b9f36b6d35a6",
   "sample": {
     "compilerOptions": {
       "experimentalDecorators": true,

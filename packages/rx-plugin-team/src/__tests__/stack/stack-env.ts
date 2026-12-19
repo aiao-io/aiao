@@ -69,8 +69,15 @@ export async function holdWorkbenches(): Promise<() => Promise<void>> {
   );
   const closed = new Promise<void>(resolve => holder.once('close', () => resolve()));
   holder.stdin.write('BEGIN;\nLOCK TABLE rx_team.workbenches IN ACCESS EXCLUSIVE MODE;\n');
+  // 等不到锁时也要收掉 psql 子进程：留着它会让测试进程一直不退出
   await until(`EXISTS (SELECT 1 FROM pg_locks
-    WHERE relation = 'rx_team.workbenches'::regclass AND mode = 'AccessExclusiveLock' AND granted)`);
+    WHERE relation = 'rx_team.workbenches'::regclass AND mode = 'AccessExclusiveLock' AND granted)`).catch(
+    async (error: unknown) => {
+      holder.stdin.end('ROLLBACK;\n');
+      await closed;
+      throw error;
+    }
+  );
   return async () => {
     holder.stdin.end('ROLLBACK;\n');
     await closed;

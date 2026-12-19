@@ -384,7 +384,7 @@ BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION '加入租户要先登录' USING ERRCODE = 'insufficient_privilege';
   END IF;
-  PERFORM 1 FROM public.demo_tenants AS tenant WHERE tenant.id = p_tenant_id FOR UPDATE;
+  PERFORM 1 FROM public.demo_tenants AS tenant WHERE tenant.id = p_tenant_id FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION '租户 % 不存在', p_tenant_id USING ERRCODE = 'foreign_key_violation';
   END IF;
@@ -425,7 +425,7 @@ DECLARE
   v_generation integer;
   v_code text;
 BEGIN
-  PERFORM 1 FROM public.demo_tenants AS tenant WHERE tenant.id = p_tenant_id FOR UPDATE;
+  PERFORM 1 FROM public.demo_tenants AS tenant WHERE tenant.id = p_tenant_id FOR NO KEY UPDATE;
   IF NOT (('tenant:' || p_tenant_id) = ANY(public.rx_caller_scopes('manage'))) THEN
     RAISE EXCEPTION '只有租户 % 的管理员才能调整成员权限', p_tenant_id USING ERRCODE = 'insufficient_privilege';
   END IF;
@@ -462,7 +462,7 @@ BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION '退出租户要先登录' USING ERRCODE = 'insufficient_privilege';
   END IF;
-  PERFORM 1 FROM public.demo_tenants AS tenant WHERE tenant.id = p_tenant_id FOR UPDATE;
+  PERFORM 1 FROM public.demo_tenants AS tenant WHERE tenant.id = p_tenant_id FOR NO KEY UPDATE;
   IF NOT EXISTS (
     SELECT 1
     FROM public.demo_tenant_members AS member
