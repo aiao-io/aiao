@@ -8,9 +8,9 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 164  |
+| ✅ Done        | 165  |
 | 🚧 In Progress | 6    |
-| 👀 In Review   | 4    |
+| 👀 In Review   | 3    |
 | 📝 Backlog     | 18   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 192  |
@@ -27,12 +27,11 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - [US-705 P2P 字节传输](stories/future/US-705-p2p-byte-transfer.md)：未通过 AC#7（1/8）
 - [US-707 跨运行时 demo 与多实例 e2e](stories/future/US-707-p2p-cross-runtime-e2e.md)：未通过 AC#4～#8（5/8）
 
-## 待评审（4 条）
+## 待评审（3 条）
 
 - [US-219 Taro 插件一行接入小程序 adapter 的构建配置](stories/adapter/US-219-taro-plugin.md)：未通过 AC#9、#10、#17（3/17）
 - [US-913 Supabase JWT 本地验签包：@aiao/supabase-jwt](stories/future/US-913-supabase-jwt-package.md)：未通过 AC#7（1/7）
-- [US-914 脱敏错误上报包：@aiao/error-reporting](stories/future/US-914-error-reporting-package.md)：未通过 AC#6（1/6）
-- [US-916 Supabase 开发配套包：@aiao/supabase-dev](stories/future/US-916-supabase-dev-package.md)：未通过 AC#4～#6（3/6）
+- [US-916 Supabase 开发配套包：@aiao/supabase-dev](stories/future/US-916-supabase-dev-package.md)：未通过 AC#6（1/6）
 
 ## 阻塞（0 条）
 
@@ -291,7 +290,7 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 
 - ⬜ [US-912 信令服务抽包：@aiao/rx-signaling](stories/future/US-912-rx-signaling-package.md)
 - 👀 [US-913 Supabase JWT 本地验签包：@aiao/supabase-jwt](stories/future/US-913-supabase-jwt-package.md)
-- 👀 [US-914 脱敏错误上报包：@aiao/error-reporting](stories/future/US-914-error-reporting-package.md)
+- ✅ [US-914 脱敏错误上报包：@aiao/error-reporting](stories/future/US-914-error-reporting-package.md)
 - ✅ [US-915 Supabase SQL 模板包：@aiao/supabase-sql](stories/future/US-915-supabase-sql-templates-package.md)
 - 👀 [US-916 Supabase 开发配套包：@aiao/supabase-dev](stories/future/US-916-supabase-dev-package.md)
 
