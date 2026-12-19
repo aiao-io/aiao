@@ -220,6 +220,26 @@ export type TeamCommitPullResult =
     };
 
 /**
+ * 一次拉取的落地结果（US-336）：成功、且拉取带了 `landing` 时是它，其余（还没拉取、拉取被拒、不带 `landing`）为 `null`。
+ * 三端 `useTeamCommitSync` 的 `landing` 都按它从 `lastPull` 推出，同一份结果。
+ *
+ * @param pull - 拉取的结果（`TeamCommitSyncState.lastPull`）
+ * @returns 落地结果或 `null`
+ *
+ * @example
+ * ```ts
+ * const landing = teamCommitLandingOf(sync.snapshot.lastPull);
+ * const merged = landing?.merged.find(branch => branch.returned);
+ * ```
+ *
+ * @public
+ */
+export function teamCommitLandingOf(pull: TeamCommitPullResult | null): TeamCommitLanding | null {
+  if (pull?.ok !== true || pull.landing === undefined) return null;
+  return pull.landing;
+}
+
+/**
  * 进行中的操作：`idle` 空闲，`pushing` 推送中，`pulling` 拉取中。
  *
  * @public

@@ -1,11 +1,17 @@
-import type { TeamCommitSync, TeamCommitSyncState } from '@aiao/rx-plugin-team';
-import { useCallback, useSyncExternalStore } from 'react';
+import {
+  teamCommitLandingOf,
+  type TeamCommitLanding,
+  type TeamCommitSync,
+  type TeamCommitSyncState
+} from '@aiao/rx-plugin-team';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 
 /**
  * {@link useTeamCommitSync} 在当前 render 返回的提交交换快照。
  *
  * @remarks
- * 字段与 `TeamCommitSyncState` 一一对应：`status`、`lastPush`、`lastPull`、`error`，取值就是普通只读值。
+ * 字段与 `TeamCommitSyncState` 一一对应：`status`、`lastPush`、`lastPull`、`error`，取值就是普通只读值；另有 `landing`
+ * （US-336）：由 `lastPull` 按 `teamCommitLandingOf` 推出的落地结果。
  * 状态没变时引用稳定（同一个对象跨 render 复用），可以放进 `useEffect` / `useMemo` 的依赖数组。
  *
  * 三端等价实现：Angular `useTeamCommitSync`（每个字段一个 `Signal`）、Vue `useTeamCommitSync`（每个字段一个 `ComputedRef`），
@@ -13,7 +19,12 @@ import { useCallback, useSyncExternalStore } from 'react';
  *
  * @public
  */
-export type TeamCommitSyncResource = Readonly<TeamCommitSyncState>;
+export type TeamCommitSyncResource = Readonly<
+  TeamCommitSyncState & {
+    /** 上一次拉取的落地结果（US-336）：回到主干、哪条本机分支已合并、有没有未推送修改；不带 `landing` 的拉取为 `null`。 */
+    landing: TeamCommitLanding | null;
+  }
+>;
 
 /** 绑定只读交换的状态流与当前快照：传 `TeamCommitSync` 本身即可。 */
 export type TeamCommitSyncSource = Pick<TeamCommitSync, 'state$' | 'snapshot'>;
@@ -50,5 +61,6 @@ export const useTeamCommitSync = (sync: TeamCommitSyncSource): TeamCommitSyncRes
     [sync]
   );
   const getSnapshot = useCallback(() => sync.snapshot, [sync]);
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return useMemo(() => ({ ...state, landing: teamCommitLandingOf(state.lastPull) }), [state]);
 };

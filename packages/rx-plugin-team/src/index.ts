@@ -45,6 +45,7 @@ export {
 } from './commit-protocol.js';
 export {
   TeamCommitSync,
+  teamCommitLandingOf,
   type TeamCommitCheckout,
   type TeamCommitLanding,
   type TeamCommitLandingOptions,

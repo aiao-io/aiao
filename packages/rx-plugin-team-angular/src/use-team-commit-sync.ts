@@ -1,8 +1,10 @@
-import type {
-  TeamCommitPullResult,
-  TeamCommitPushResult,
-  TeamCommitSync,
-  TeamCommitSyncStatus
+import {
+  teamCommitLandingOf,
+  type TeamCommitLanding,
+  type TeamCommitPullResult,
+  type TeamCommitPushResult,
+  type TeamCommitSync,
+  type TeamCommitSyncStatus
 } from '@aiao/rx-plugin-team';
 import { computed, type Signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -12,6 +14,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
  *
  * @remarks
  * 字段与 `TeamCommitSyncState` 一一对应，只是每一项各自装进 `Signal`：模板只读了 `status` 时，`lastPull` 的变化不会让它重新求值。
+ * 另有 `landing`（US-336）：由 `lastPull` 按 `teamCommitLandingOf` 推出的落地结果。
  *
  * 三端等价实现：React `useTeamCommitSync`（渲染快照）、Vue `useTeamCommitSync`（`ComputedRef`），字段名与语义完全一致，只是容器形态不同。
  *
@@ -26,6 +29,8 @@ export interface TeamCommitSyncResource {
   readonly lastPull: Signal<TeamCommitPullResult | null>;
   /** 上一次操作抛出的错误；下一次开始时清空。 */
   readonly error: Signal<Error | null>;
+  /** 上一次拉取的落地结果（US-336）：回到主干、哪条本机分支已合并、有没有未推送修改；不带 `landing` 的拉取为 `null`。 */
+  readonly landing: Signal<TeamCommitLanding | null>;
 }
 
 /** 绑定只读交换的状态流与当前快照：传 `TeamCommitSync` 本身即可。 */
@@ -63,6 +68,7 @@ export function useTeamCommitSync(sync: TeamCommitSyncSource): TeamCommitSyncRes
     status: computed(() => state().status),
     lastPush: computed(() => state().lastPush),
     lastPull: computed(() => state().lastPull),
-    error: computed(() => state().error)
+    error: computed(() => state().error),
+    landing: computed(() => teamCommitLandingOf(state().lastPull))
   };
 }
