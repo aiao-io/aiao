@@ -158,19 +158,47 @@ describe('安装集核对：阶段 A 关着的平台成员与邀请命令（ADMI
     ]);
   });
 
-  it('登记的基线：这六个命令谁都不能执行；public 里登录账号能执行的团队函数只剩读取（成员列表、邀请列表、邀请预览与提交分页）', async () => {
+  /** 团队 SQL 建的函数（`public` 的 `rx_team_*` 与 `rx_team` 模式里的）里，这几个角色中有人能执行的，写成「名称: 角色, …」。 */
+  const teamFunctionHolders = (functions: InstallSnapshot['functions'], roles: readonly string[]) =>
+    Object.entries(functions)
+      .filter(([signature]) => signature.startsWith('rx_team_') || signature.startsWith('rx_team.'))
+      .map(([signature, entry]) => ({
+        name: signature.slice(0, signature.indexOf('(')),
+        holders: entry.executableBy.filter(role => roles.includes(role))
+      }))
+      .filter(({ holders }) => holders.length)
+      .map(({ name, holders }) => `${name}: ${holders.join(', ')}`)
+      .sort();
+
+  it('登记的基线：这六个命令谁都不能执行；访客与登录账号能执行的团队函数只剩读取（成员列表、邀请列表、邀请预览与提交分页），rx_team 模式里的一个都不能', async () => {
     const baseline = await readInstallBaseline();
     for (const signature of closedTeamWriters)
       expect(baseline.functions[signature], signature).toEqual({ executableBy: [], securityDefiner: true });
-    const open = Object.entries(baseline.functions)
-      .filter(([signature, entry]) => signature.startsWith('rx_team_') && entry.executableBy.length)
-      .map(([signature, entry]) => `${signature.slice(0, signature.indexOf('('))}: ${entry.executableBy.join(', ')}`);
-    expect(open).toEqual([
+    expect(teamFunctionHolders(baseline.functions, ['anon', 'authenticated'])).toEqual([
       'rx_team_commit_page: authenticated',
       'rx_team_invitation_preview: authenticated',
       'rx_team_invitations: authenticated',
       'rx_team_members: authenticated'
     ]);
+  });
+
+  it('登记的基线：平台命令入口的角色能执行的团队函数，专用角色经继承同样能执行（含平台第二批的事件函数，阶段 A 接受）；下载的两个内部函数只给迁移所有者', async () => {
+    const baseline = await readInstallBaseline();
+    expect(teamFunctionHolders(baseline.functions, ['admin_collaboration', 'rx_team_commands'])).toEqual([
+      'rx_team.commit_event: admin_collaboration, rx_team_commands',
+      'rx_team.commit_writer: admin_collaboration, rx_team_commands',
+      'rx_team.pull_event: admin_collaboration, rx_team_commands',
+      'rx_team.pull_lock: admin_collaboration, rx_team_commands',
+      'rx_team.pull_members: admin_collaboration, rx_team_commands',
+      'rx_team_broadcast: admin_collaboration, rx_team_commands'
+    ]);
+    const internal = Object.entries(baseline.functions)
+      .filter(([signature]) => /^rx_team\.(commit_records|trunk_page)\(/.test(signature))
+      .map(([signature, entry]) => [signature.slice(0, signature.indexOf('(')), entry]);
+    expect(Object.fromEntries(internal)).toEqual({
+      'rx_team.commit_records': { executableBy: [], securityDefiner: false },
+      'rx_team.trunk_page': { executableBy: [], securityDefiner: false }
+    });
   });
 
   it('平台 SQL 把执行权授回去：逐个命令报出，并提示重走安装步骤；别的函数多出执行权照旧是普通的偏差', () => {

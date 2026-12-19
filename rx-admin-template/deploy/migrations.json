@@ -39,7 +39,7 @@
     },
     {
       "name": "rx-plugin-team/sql/05-realtime.sql",
-      "summary": "团队 SQL 5/7（平台 US-239）：团队私有频道 rx:team:<团队> 的广播函数、成员表上的广播触发器与 realtime.messages 上的 rx_team_receive / rx_team_presence 策略",
+      "summary": "团队 SQL 5/7（平台 US-239、US-343）：团队私有频道 rx:team:<团队> 的广播函数（public.rx_team_broadcast() 授给 service_role，命令入口的角色在 06 里授予）、成员表上的广播触发器（撤权写明是否仍持有 read）与 realtime.messages 上的 rx_team_receive / rx_team_presence 策略",
       "reversible": false,
       "previousRelease": "阶段 A 之前的发布不装团队 SQL；它只新增 rx_team 模式、public 下的团队函数与只读投影 rx_team_refs、角色 rx_team_commands 与 Realtime 消息表上的团队频道策略，上一版代码不读它们",
       "dataImpact": "不存数据；成员表的镜像改动时触发器在团队频道上发 changed / revoked 广播（写进 realtime.messages，按天分区清理）",
@@ -48,7 +48,7 @@
     },
     {
       "name": "rx-plugin-team/sql/06-commits.sql",
-      "summary": "团队 SQL 6/7（平台 US-321）：角色 rx_team_commands、提交与引用表 rx_team.commits / commit_changes / refs / commit_operations、只读投影 public.rx_team_refs 与下发函数 public.rx_team_commit_page()",
+      "summary": "团队 SQL 6/7（平台 US-321、US-336、US-343）：角色 rx_team_commands、提交与引用表 rx_team.commits / commit_changes / refs（含压缩合并的来源标记 squashed_by）/ commit_operations、只读投影 public.rx_team_refs 与下发函数 public.rx_team_commit_page()（主干转给 07 的 rx_team.trunk_page()）、下载的内部函数 rx_team.commit_records()（只给迁移所有者）；上传之后的通知 rx_team.commit_event() 与 public.rx_team_broadcast() 的执行权授给 rx_team_commands（admin_collaboration 经继承同样持有，阶段 A 接受，见 202611290001_team_grants）",
       "reversible": false,
       "previousRelease": "阶段 A 之前的发布不装团队 SQL；它只新增 rx_team 模式、public 下的团队函数与只读投影 rx_team_refs、角色 rx_team_commands 与 Realtime 消息表上的团队频道策略，上一版代码不读它们",
       "dataImpact": "阶段 A 没有写入；阶段 C 起团队的提交与引用存在这里",
@@ -57,7 +57,7 @@
     },
     {
       "name": "rx-plugin-team/sql/07-pulls.sql",
-      "summary": "团队 SQL 7/7（平台 US-322）：工作台、schema 版本、记录、主干、PR、候选、审核、审计与回执表与命令入口用的锁、成员与事件函数",
+      "summary": "团队 SQL 7/7（平台 US-322、US-336、US-338）：工作台、schema 版本、记录、主干（含压缩合并的 merge_seq / squashed / candidate_id，早先装的库重跑时补记侧枝的主干序号）、PR（含自动合并四列）、候选、审核、审计与回执表，命令入口用的锁、成员与事件函数，主干下载 rx_team.trunk_page()（只给迁移所有者）",
       "reversible": false,
       "previousRelease": "阶段 A 之前的发布不装团队 SQL；它只新增 rx_team 模式、public 下的团队函数与只读投影 rx_team_refs、角色 rx_team_commands 与 Realtime 消息表上的团队频道策略，上一版代码不读它们",
       "dataImpact": "阶段 A 没有写入；阶段 C 起团队数据与 PR 存在这里",
@@ -147,7 +147,7 @@
     },
     {
       "name": "202611290001_team_grants.sql",
-      "summary": "团队的作用域与成员表的镜像（ADMIN-US-290 阶段 A，D-42 第 3 项）：Admin 独占的 public.rx_caller_grants() 同时给出 team:<团队>（读 rx_team.members，平台的团队读取与团队私有频道认它）与 team:<团队>:app:<应用>（照旧读 admin_private.memberships，订单、购物车与日志同步分区认它）；收回团队 SQL 03、04 授给 authenticated 的六个平台成员与邀请命令（rx_team_invite、rx_team_invitation_revoke / accept / decline、rx_team_set_permissions、rx_team_leave；阶段 M 再开放），阶段 A 只有 Admin 的命令入口写成员；admin_private.workspaces / memberships 上的触发器把工作区与成员镜像到 rx_team.teams / rx_team.members（能读的行权限取并集，内容没变不写；删最后一个工作区时连同镜像之外的成员行与平台邀请一起删），每次安装补齐并校正镜像（撤掉命令被重新开放时写进 rx_team 的成员与邀请）；GRANT rx_team_commands TO admin_collaboration WITH INHERIT TRUE。紧随生成的 202611290001_rx_caller_grants.sql",
+      "summary": "团队的作用域与成员表的镜像（ADMIN-US-290 阶段 A，D-42 第 3 项）：Admin 独占的 public.rx_caller_grants() 同时给出 team:<团队>（读 rx_team.members，平台的团队读取与团队私有频道认它）与 team:<团队>:app:<应用>（照旧读 admin_private.memberships，订单、购物车与日志同步分区认它）；收回团队 SQL 03、04 授给 authenticated 的六个平台成员与邀请命令（rx_team_invite、rx_team_invitation_revoke / accept / decline、rx_team_set_permissions、rx_team_leave；阶段 M 再开放），阶段 A 只有 Admin 的命令入口写成员；admin_private.workspaces / memberships 上的触发器把工作区与成员镜像到 rx_team.teams / rx_team.members（能读的行权限取并集，内容没变不写；删最后一个工作区时连同镜像之外的成员行与平台邀请一起删），每次安装补齐并校正镜像（撤掉命令被重新开放时写进 rx_team 的成员与邀请）；GRANT rx_team_commands TO admin_collaboration WITH INHERIT TRUE（继承连带团队 SQL 06 授给 rx_team_commands 的事件函数 rx_team_broadcast()、rx_team.commit_event()，阶段 A 接受）。紧随生成的 202611290001_rx_caller_grants.sql",
       "reversible": true,
       "previousRelease": "兼容：上一版代码只认团队 × 应用的作用域，多出的 team:<团队> 与镜像它不读；授权函数里团队 × 应用那一部分与上一版相同",
       "dataImpact": "镜像行（rx_team.teams、rx_team.members）由 Admin 的工作区与成员行算出，删掉可以由本迁移的补齐重建；rx_team.invitations 在阶段 A 没有合法的行（Admin 的邀请在 admin_private.invitations），每次安装清空，镜像之外的 rx_team.members 行同样删掉；Admin 自己的数据不变",

@@ -16,8 +16,9 @@
 --   - 照旧开放（只读）：02 的 rx_caller_scopes()，03 的 rx_team_invitation_preview()，04 的 rx_team_members()、rx_team_invitations()，
 --     06 的 rx_team_commit_page() 与只读投影 rx_team_refs。阶段 A 的 AC#2 靠成员列表与引用投影；邀请表在阶段 A 是空的，邀请预览与
 --     邀请列表什么都读不到；
---   - 本来就不给客户端，不动：05 的 rx_team_broadcast()（只授给 service_role），04 的 rx_team.ensure_team()、rx_team.set_member_rules()
---     （只给迁移所有者），06、07 的 rx_team.commit_writer()、pull_lock()、pull_members()、pull_event()（只给 rx_team_commands）。
+--   - 本来就不给客户端，不动：04 的 rx_team.ensure_team()、rx_team.set_member_rules()，06、07 的 rx_team.commit_records()、trunk_page()
+--     （下载的内部函数）只给迁移所有者；06、07 的 rx_team.commit_writer()、commit_event()、pull_lock()、pull_members()、pull_event()
+--     与 05 的 rx_team_broadcast()（另授 service_role）给 rx_team_commands，专用角色经下面的继承同样持有（见文件末尾的角色一段）。
 --   团队 SQL 03、04 每次执行都会把收回的六个命令授回 authenticated：安装步骤在这两个文件自己的事务里、提交之前就收回（协作包
 --   install.ts 的 closeTeamWritersSql），安装期间它们一直关着；本文件每次全量重跑照旧再收回一次。平台 SQL 绕过安装步骤重跑时它们
 --   重新开放，安装集核对（supabase/install-baseline.json 里它们谁都不能执行）逐个报出，重走安装步骤恢复。
@@ -36,7 +37,10 @@
 --   至多 64 个字符，rx_team.teams 的约束），否则建工作区失败。
 --
 -- 协作专用角色 admin_collaboration 是 NOINHERIT（202611180001）：加入平台命令入口的角色 rx_team_commands（团队 SQL 06 建）时要
--- 显式 WITH INHERIT TRUE（PostgreSQL 16 起按成员资格记继承），阶段 C 起命令入口以它写 rx_team 的表。
+-- 显式 WITH INHERIT TRUE（PostgreSQL 16 起按成员资格记继承），阶段 C 起命令入口以它写 rx_team 的表。继承连带 rx_team_commands 的全部
+-- 执行权，含团队 SQL 06 授予的事件函数 rx_team_broadcast() 与 rx_team.commit_event()，阶段 A 接受、不收回：继承来的权限不能逐个
+-- 函数收回，要收回只能改平台角色的授权（每次重跑 06 又授回去）；阶段 C 起平台的上传在自己的事务里调 commit_event()；专用角色本来
+-- 就经 admin_private.broadcast() 与 rx_team.pull_event() 发同一类通知（ADMIN-US-290 技术笔记「平台第二批的授权」）。
 --
 -- 本文件紧随生成的 202611290001_rx_caller_grants.sql（只给团队 × 应用的作用域）：每次发布全量重跑时，授权函数在那个文件提交之后、
 -- 本文件提交之前少了 team:<团队>（团队 × 应用的作用域始终都在，订单与购物车的读写没有拒绝窗口），空窗只在相邻两个文件之间。

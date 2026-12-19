@@ -5496,6 +5496,10 @@ BEGIN
   IF v_head IS NULL THEN
     RETURN jsonb_build_object('head', NULL, 'more', false, 'remaining', 0, 'commits', '[]'::jsonb);
   END IF;
+  IF EXISTS (SELECT 1 FROM rx_team.workbenches w
+      WHERE w.team_id = p_team_id AND w.app_id = p_app_id AND w.trunk = p_ref) THEN
+    RETURN rx_team.trunk_page(p_team_id, p_app_id, v_head, p_after, p_limit);
+  END IF;
   WITH RECURSIVE
   mainline AS (
     SELECT c.commit_id, c.parent_ids, 0 AS depth FROM rx_team.commits c
@@ -5552,22 +5556,8 @@ BEGIN
     'found', p_after IS NULL OR v_head = p_after OR EXISTS (SELECT 1 FROM mainline m WHERE m.parent_ids[1] = p_after),
     'more', (SELECT count(*) FROM numbered) > (SELECT count(*) FROM page),
     'remaining', (SELECT count(*) FROM numbered),
-    'commits', coalesce((
-      SELECT jsonb_agg(jsonb_build_object(
-          'commitId', c.commit_id, 'parentIds', to_jsonb(c.parent_ids), 'kind', c.kind, 'message', c.message,
-          'authorId', c.author_id,
-          'createdAt', to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-          'contentFingerprint', c.content_fingerprint,
-          'units', coalesce((
-            SELECT jsonb_agg(jsonb_build_object('unitId', x.unit_id, 'transactionId', x.transaction_id,
-                'namespace', x.namespace, 'entity', x.entity, 'entityId', x.entity_id, 'operation', x.operation,
-                'patch', x.patch, 'inversePatch', x.inverse_patch, 'origin', x.origin) ORDER BY x.sequence)
-            FROM rx_team.commit_changes x
-            WHERE x.team_id = p_team_id AND x.app_id = p_app_id AND x.commit_id = c.commit_id), '[]'::jsonb))
-        ORDER BY page.position)
-      FROM page
-      JOIN rx_team.commits c ON c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = page.commit_id),
-      '[]'::jsonb))
+    'commits', rx_team.commit_records(p_team_id, p_app_id,
+      ARRAY(SELECT page.commit_id FROM page ORDER BY page.position)))
   INTO v_page;
   IF NOT (v_page ->> 'found')::boolean THEN
     RAISE EXCEPTION 'ancestry' USING ERRCODE = 'P0001', DETAIL = 'p_after is not on the first-parent chain of this branch';
@@ -6223,6 +6213,50 @@ $$;
 ALTER FUNCTION public.update_updated_at_column() OWNER TO postgres;
 
 --
+-- Name: commit_event(text, text); Type: FUNCTION; Schema: rx_team; Owner: postgres
+--
+
+CREATE FUNCTION rx_team.commit_event(p_team_id text, p_ref text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+BEGIN
+  PERFORM rx_team.send(p_team_id, 'changed',
+    jsonb_build_object('kinds', jsonb_build_array('refs'), 'ids', jsonb_build_array(p_ref)));
+END
+$$;
+
+
+ALTER FUNCTION rx_team.commit_event(p_team_id text, p_ref text) OWNER TO postgres;
+
+--
+-- Name: commit_records(text, text, text[]); Type: FUNCTION; Schema: rx_team; Owner: postgres
+--
+
+CREATE FUNCTION rx_team.commit_records(p_team_id text, p_app_id text, p_ids text[]) RETURNS jsonb
+    LANGUAGE sql STABLE
+    SET search_path TO ''
+    AS $$
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+      'commitId', c.commit_id, 'parentIds', to_jsonb(c.parent_ids), 'kind', c.kind, 'message', c.message,
+      'authorId', c.author_id,
+      'createdAt', to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'contentFingerprint', c.content_fingerprint,
+      'units', coalesce((
+        SELECT jsonb_agg(jsonb_build_object('unitId', x.unit_id, 'transactionId', x.transaction_id,
+            'namespace', x.namespace, 'entity', x.entity, 'entityId', x.entity_id, 'operation', x.operation,
+            'patch', x.patch, 'inversePatch', x.inverse_patch, 'origin', x.origin) ORDER BY x.sequence)
+        FROM rx_team.commit_changes x
+        WHERE x.team_id = p_team_id AND x.app_id = p_app_id AND x.commit_id = c.commit_id), '[]'::jsonb))
+    ORDER BY i.position), '[]'::jsonb)
+  FROM unnest(p_ids) WITH ORDINALITY AS i(commit_id, position)
+  JOIN rx_team.commits c ON c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = i.commit_id
+$$;
+
+
+ALTER FUNCTION rx_team.commit_records(p_team_id text, p_app_id text, p_ids text[]) OWNER TO postgres;
+
+--
 -- Name: commit_writer(text, text); Type: FUNCTION; Schema: rx_team; Owner: postgres
 --
 
@@ -6313,7 +6347,9 @@ BEGIN
   RETURNING t.revision INTO v_revision;
   IF v_revoked THEN
     PERFORM rx_team.send(v_row.team_id, 'revoked',
-      jsonb_build_object('revision', v_revision, 'userIds', jsonb_build_array(v_row.user_id)));
+      jsonb_build_object('revision', v_revision, 'userIds', jsonb_build_array(v_row.user_id),
+        'keepsRead', CASE WHEN TG_OP = 'UPDATE' AND v_row.can_read THEN jsonb_build_array(v_row.user_id)
+          ELSE '[]'::jsonb END));
   END IF;
   PERFORM rx_team.send(v_row.team_id, 'changed',
     jsonb_build_object('revision', v_revision, 'kinds', jsonb_build_array('members'), 'ids', jsonb_build_array(v_row.user_id)));
@@ -6465,6 +6501,80 @@ $$;
 
 
 ALTER FUNCTION rx_team.set_member_rules(p_team_id text, p_last_admin_permissions text[], p_invitation_permission_sets jsonb) OWNER TO postgres;
+
+--
+-- Name: trunk_page(text, text, text, text, integer); Type: FUNCTION; Schema: rx_team; Owner: postgres
+--
+
+CREATE FUNCTION rx_team.trunk_page(p_team_id text, p_app_id text, p_head text, p_after text, p_limit integer) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    SET search_path TO ''
+    AS $$
+DECLARE
+  v_root text;
+  v_head_seq bigint;
+  v_after_seq bigint;
+  v_page jsonb;
+  v_squashes jsonb;
+BEGIN
+  SELECT c.commit_id INTO v_root FROM rx_team.commits c
+  WHERE c.team_id = p_team_id AND c.app_id = p_app_id AND cardinality(c.parent_ids) = 0;
+  SELECT CASE WHEN p_head = v_root THEN 0 ELSE t.mainline_seq END INTO v_head_seq
+  FROM (SELECT 1) AS one
+  LEFT JOIN rx_team.trunk_commits t ON t.team_id = p_team_id AND t.app_id = p_app_id AND t.commit_id = p_head;
+  IF v_head_seq IS NULL THEN
+    RAISE EXCEPTION 'trunk_inconsistent' USING ERRCODE = 'P0001', DETAIL = 'the trunk head has no mainline sequence';
+  END IF;
+  SELECT CASE WHEN p_after IS NULL THEN -1 WHEN p_after = v_root THEN 0 ELSE t.mainline_seq END INTO v_after_seq
+  FROM (SELECT 1) AS one
+  LEFT JOIN rx_team.trunk_commits t ON t.team_id = p_team_id AND t.app_id = p_app_id AND t.commit_id = p_after;
+  IF v_after_seq IS NULL OR v_after_seq > v_head_seq THEN
+    RAISE EXCEPTION 'ancestry' USING ERRCODE = 'P0001', DETAIL = 'p_after is not on the first-parent chain of this branch';
+  END IF;
+  WITH
+  listed AS (
+    SELECT v_root AS commit_id, 0::bigint AS grp, 1 AS ord, 0::bigint AS seq WHERE v_after_seq < 0
+    UNION ALL
+    SELECT t.commit_id, t.mainline_seq, 1, 0 FROM rx_team.trunk_commits t
+    WHERE t.team_id = p_team_id AND t.app_id = p_app_id
+      AND t.mainline_seq > v_after_seq AND t.mainline_seq <= v_head_seq
+    UNION ALL
+    SELECT t.commit_id, t.merge_seq, 0, c.seq FROM rx_team.trunk_commits t
+    JOIN rx_team.commits c ON c.team_id = t.team_id AND c.app_id = t.app_id AND c.commit_id = t.commit_id
+    WHERE t.team_id = p_team_id AND t.app_id = p_app_id AND t.mainline_seq IS NULL AND NOT t.squashed
+      AND t.merge_seq > v_after_seq AND t.merge_seq <= v_head_seq
+  ),
+  numbered AS (
+    SELECT l.commit_id, row_number() OVER (ORDER BY l.grp, l.ord, l.seq) AS position,
+      count(*) OVER (ORDER BY l.grp) AS through_group
+    FROM listed l
+  ),
+  page AS (
+    SELECT n.commit_id, n.position FROM numbered n
+    WHERE n.through_group <= greatest(greatest(1, least(p_limit, 100)), (SELECT min(x.through_group) FROM numbered x))
+  )
+  SELECT jsonb_build_object(
+      'head', p_head,
+      'more', (SELECT count(*) FROM numbered) > (SELECT count(*) FROM page),
+      'remaining', (SELECT count(*) FROM numbered),
+      'commits', rx_team.commit_records(p_team_id, p_app_id,
+        ARRAY(SELECT page.commit_id FROM page ORDER BY page.position))),
+    (SELECT jsonb_agg(jsonb_build_object('commitId', t.commit_id, 'pullId', d.pull_id, 'candidateId', d.candidate_id,
+        'sourceRef', p.source_ref, 'sourceHead', d.source) ORDER BY page.position)
+      FROM page
+      JOIN rx_team.trunk_commits t ON t.team_id = p_team_id AND t.app_id = p_app_id AND t.commit_id = page.commit_id
+      JOIN rx_team.candidates d ON d.team_id = t.team_id AND d.app_id = t.app_id AND d.candidate_id = t.candidate_id
+      JOIN rx_team.pulls p ON p.team_id = d.team_id AND p.app_id = d.app_id AND p.pull_id = d.pull_id)
+  INTO v_page, v_squashes;
+  IF v_squashes IS NULL THEN
+    RETURN v_page;
+  END IF;
+  RETURN v_page || jsonb_build_object('squashes', v_squashes);
+END
+$$;
+
+
+ALTER FUNCTION rx_team.trunk_page(p_team_id text, p_app_id text, p_head text, p_after text, p_limit integer) OWNER TO postgres;
 
 --
 -- Name: audit_archive; Type: TABLE; Schema: admin_private; Owner: postgres
@@ -7843,6 +7953,7 @@ CREATE TABLE rx_team.refs (
     revision bigint NOT NULL,
     updated_by text NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    squashed_by text,
     CONSTRAINT refs_name_safe CHECK ((ref ~ '^[A-Za-z0-9][A-Za-z0-9_./-]{0,127}$'::text)),
     CONSTRAINT refs_revision_positive CHECK ((revision >= 1))
 );
@@ -8182,6 +8293,11 @@ CREATE TABLE rx_team.pulls (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     seq bigint NOT NULL,
+    auto_merge_by text,
+    auto_merge_generation integer,
+    auto_merge_source text,
+    auto_merge_at timestamp with time zone,
+    CONSTRAINT pulls_auto_merge CHECK ((((auto_merge_by IS NULL) = (auto_merge_generation IS NULL)) AND ((auto_merge_by IS NULL) = (auto_merge_source IS NULL)) AND ((auto_merge_by IS NULL) = (auto_merge_at IS NULL)) AND ((auto_merge_by IS NULL) OR (state = 'open'::text)))),
     CONSTRAINT pulls_merged CHECK (((state = 'merged'::text) = ((merge_commit_id IS NOT NULL) AND (merged_by IS NOT NULL)))),
     CONSTRAINT pulls_revision_positive CHECK ((revision >= 1)),
     CONSTRAINT pulls_state CHECK ((state = ANY (ARRAY['open'::text, 'closed'::text, 'merged'::text])))
@@ -8302,7 +8418,11 @@ CREATE TABLE rx_team.trunk_commits (
     app_id text NOT NULL,
     commit_id text NOT NULL,
     mainline_seq bigint,
-    CONSTRAINT trunk_commits_seq_positive CHECK (((mainline_seq IS NULL) OR (mainline_seq >= 1)))
+    merge_seq bigint,
+    squashed boolean DEFAULT false NOT NULL,
+    candidate_id text,
+    CONSTRAINT trunk_commits_seq_positive CHECK (((mainline_seq IS NULL) OR (mainline_seq >= 1))),
+    CONSTRAINT trunk_commits_shape CHECK ((((mainline_seq IS NOT NULL) AND (merge_seq IS NULL) AND (NOT squashed)) OR ((mainline_seq IS NULL) AND (candidate_id IS NULL) AND ((merge_seq IS NOT NULL) OR (NOT squashed)))))
 );
 
 
@@ -9243,6 +9363,13 @@ CREATE INDEX records_fields ON rx_team.records USING gin (fields jsonb_path_ops)
 --
 
 CREATE UNIQUE INDEX trunk_commits_mainline ON rx_team.trunk_commits USING btree (team_id, app_id, mainline_seq) WHERE (mainline_seq IS NOT NULL);
+
+
+--
+-- Name: trunk_commits_side; Type: INDEX; Schema: rx_team; Owner: postgres
+--
+
+CREATE INDEX trunk_commits_side ON rx_team.trunk_commits USING btree (team_id, app_id, merge_seq) WHERE ((mainline_seq IS NULL) AND (NOT squashed));
 
 
 --
@@ -11616,6 +11743,7 @@ GRANT ALL ON FUNCTION public.rx_sync_exchange(p_backend_id uuid, p_requests json
 
 REVOKE ALL ON FUNCTION public.rx_team_broadcast(p_team_id text, p_event text, p_payload jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.rx_team_broadcast(p_team_id text, p_event text, p_payload jsonb) TO service_role;
+GRANT ALL ON FUNCTION public.rx_team_broadcast(p_team_id text, p_event text, p_payload jsonb) TO rx_team_commands;
 
 
 --
@@ -11748,6 +11876,21 @@ GRANT ALL ON FUNCTION public.update_updated_at_column() TO service_role;
 
 
 --
+-- Name: FUNCTION commit_event(p_team_id text, p_ref text); Type: ACL; Schema: rx_team; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION rx_team.commit_event(p_team_id text, p_ref text) FROM PUBLIC;
+GRANT ALL ON FUNCTION rx_team.commit_event(p_team_id text, p_ref text) TO rx_team_commands;
+
+
+--
+-- Name: FUNCTION commit_records(p_team_id text, p_app_id text, p_ids text[]); Type: ACL; Schema: rx_team; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION rx_team.commit_records(p_team_id text, p_app_id text, p_ids text[]) FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION commit_writer(p_team_id text, p_user_id text); Type: ACL; Schema: rx_team; Owner: postgres
 --
 
@@ -11812,6 +11955,13 @@ REVOKE ALL ON FUNCTION rx_team.send(p_team_id text, p_event text, p_payload json
 --
 
 REVOKE ALL ON FUNCTION rx_team.set_member_rules(p_team_id text, p_last_admin_permissions text[], p_invitation_permission_sets jsonb) FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION trunk_page(p_team_id text, p_app_id text, p_head text, p_after text, p_limit integer); Type: ACL; Schema: rx_team; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION rx_team.trunk_page(p_team_id text, p_app_id text, p_head text, p_after text, p_limit integer) FROM PUBLIC;
 
 
 --

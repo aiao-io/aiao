@@ -265,6 +265,14 @@
       "executableBy": ["anon", "authenticated"],
       "securityDefiner": false
     },
+    "rx_team.commit_event(p_team_id text, p_ref text)": {
+      "executableBy": ["admin_collaboration", "rx_team_commands"],
+      "securityDefiner": true
+    },
+    "rx_team.commit_records(p_team_id text, p_app_id text, p_ids text[])": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
     "rx_team.commit_writer(p_team_id text, p_user_id text)": {
       "executableBy": ["admin_collaboration", "rx_team_commands"],
       "securityDefiner": true
@@ -301,8 +309,12 @@
       "executableBy": [],
       "securityDefiner": false
     },
-    "rx_team_broadcast(p_team_id text, p_event text, p_payload jsonb)": {
+    "rx_team.trunk_page(p_team_id text, p_app_id text, p_head text, p_after text, p_limit integer)": {
       "executableBy": [],
+      "securityDefiner": false
+    },
+    "rx_team_broadcast(p_team_id text, p_event text, p_payload jsonb)": {
+      "executableBy": ["admin_collaboration", "rx_team_commands"],
       "securityDefiner": true
     },
     "rx_team_commit_page(p_team_id text, p_app_id text, p_ref text, p_after text, p_limit integer)": {
