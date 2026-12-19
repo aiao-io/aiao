@@ -565,16 +565,6 @@ const scenarios: readonly Scenario[] = [
   ]
 ];
 
-beforeAll(async () => {
-  db = await startTestDatabase({ name: 'admin-member-golden' });
-  pool = db.pool;
-  repository = new CollaborationRepository(pool);
-}, 120_000);
-
-afterAll(async () => {
-  await db?.stop();
-});
-
 /** 把一条退出的审计事件写成金样里的形状：自己把权限清空的那一步，平台的触发器记成退出（`leave`）。 */
 function asLeave(entry: unknown): unknown {
   const { event, ...row } = entry as { event: Record<string, unknown> } & Record<string, unknown>;
