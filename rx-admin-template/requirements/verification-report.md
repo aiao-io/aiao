@@ -108,7 +108,7 @@ ADMIN-US-264 的最终回归通过 3,015 项协作单测、15 项 PostgreSQL 集
 
 - 故事：Admin [收口计划](roadmap.md#收口计划)批次表（批次 1～8）里的故事，加上这一轮里新增、按 D-30 验收的 ADMIN-US-276、ADMIN-US-277，以及证据写明按 D-30 判定的 ADMIN-US-278、ADMIN-US-279。仓库的 git 历史从迁仓提交开始，看不出状态何时改为 `Done`，因此按批次表、故事证据里的 D-30 字样与 `dependsOn` 判定：例如 ADMIN-US-264 依赖的 ADMIN-US-243、254、259、262、263 都在这一轮里标 `Done`，它随之级联。
 - AC：这些故事的 AC 表里含上述字样的行，再按验收证据分两组：证据写明按 D-30 只在 React 上验收的（表一）；同一轮标 `Done`、证据已写三端运行的（表二，由同一次运行一并复核）。
-- 不在两张表里：三端证据是三端应用单测、契约测试或静态扫描的 AC（ADMIN-US-228 AC#7、ADMIN-US-242 AC#7、ADMIN-US-246 AC#2、ADMIN-US-267 AC#5），D-30 第 2 项让这几层照常在 CI 里三端运行，没有放宽；ADMIN-US-246 AC#3 是部署流水线的演练，与框架无关；混合写入一批（ADMIN-US-280～289）不属于这一轮，三端分片见[混合写入与访客读取](#混合写入与访客读取)；这一轮开始之前已 `Done` 的故事（如 ADMIN-US-255、ADMIN-US-275）。
+- 不在两张表里：三端证据是三端应用单测、契约测试或静态扫描的 AC（ADMIN-US-227 AC#5、AC#6，ADMIN-US-228 AC#7、ADMIN-US-239 AC#6、ADMIN-US-242 AC#7、ADMIN-US-246 AC#2、ADMIN-US-267 AC#5），D-30 第 2 项让这几层照常在 CI 里三端运行，没有放宽；ADMIN-US-246 AC#3 是部署流水线的演练，与框架无关；混合写入一批（ADMIN-US-280～289）不属于这一轮，三端分片见[混合写入与访客读取](#混合写入与访客读取)；这一轮开始之前已 `Done` 的故事（如 ADMIN-US-255、ADMIN-US-275）。
 
 **运行。** [PR #12](https://github.com/aiao-io/aiao/pull/12) 的 CI（工作流 `PR`）在提交 `b6434424` 上全部作业通过。管理端全栈分片 `admin react 1/5`～`admin react 5/5`、`admin angular 1/5`～`admin angular 5/5`、`admin vue 1/5`～`admin vue 5/5`，英文 `admin react-en 1/3`～`admin react-en 3/3`、`admin angular-en 1/3`～`admin angular-en 3/3`、`admin vue-en 1/3`～`admin vue-en 3/3`；用户端 `admin storefront 1/3`～`admin storefront 3/3`、`admin storefront-en 1/2`～`admin storefront-en 2/2`；全流程 `admin fullflow-react 1/1`、`admin fullflow-angular 1/1`、`admin fullflow-vue 1/1`。`ci / gate` 的「Compare admin fullstack E2E results」步骤以 `ADMIN_E2E_SCOPE=all` 对全部 `parity-admin-fullstack-*` 报告运行 `packages/collaboration/scripts/framework-parity.mjs`，打印成功行「三端全栈用例的文件、标题与结果一致」。
 
@@ -170,6 +170,8 @@ ADMIN-US-264 的最终回归通过 3,015 项协作单测、15 项 PostgreSQL 集
 
 几处说明：
 
+- ADMIN-US-227 AC#8 的证据（`sync-group.spec.ts` 三端全绿）本就是三端，这一轮同一份用例在三端照样通过，与表二同类。
+- ADMIN-US-270 AC#5、AC#6、AC#10 按 D-39 在本地预演栈上验证，验证码登录、协作全栈与回滚冒烟本就跑在部署验收工作流的 `otp-` / `smoke-` 三端项目上，不是 D-30 放宽的那一层。
 - ADMIN-US-228 AC#3 的已部署目标一半（回滚冒烟 `deployed-smoke.spec.ts`）只在部署验收工作流里运行，故事所记的证据本就是 `smoke-react`、`smoke-angular`、`smoke-vue` 三端；迁移清单校验 `tests/e2e-migration.spec.ts` 是协作包单测。两者都不在 PR 的全栈分片里，也不是 D-30 放宽的部分。
 - ADMIN-US-242 AC#6：全栈入口托管三端各自的用例构建，[后续方向](future-requirements.md#angular-与-vue-的三端补验d-30)里写的夹具前置已经满足。
 - ADMIN-US-279 AC#4：加固前后的逐条对比是服务端口径、与框架无关，故事证据里在 React 上做过；这里补的是加固已装时三端的协作链路照常通过。
