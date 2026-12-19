@@ -106,8 +106,9 @@ Admin 开库停在「正在打开」。按 SQLite 的语义，`COMMIT` 报 `SQLI
 - AC#6 进展：带上 `COMMIT` 退避重发（`fea35aa4`）之后，交付 PR #12 在提交 `15c6cafe` 上第一轮完整的 CI（[run 50478568411](https://github.com/aiao-io/aiao/actions/runs/50478568411)）Admin 全栈 e2e 的三端、`-en`、店面与整套流程各片全部通过，日志里没有 `database is locked` / `disk I/O error`，也没有靠重试转绿的用例（Admin 全栈配置不重试）。
   紧接着的提交 `2b97293a` 上又一轮完整的 CI（[run 50493731147](https://github.com/aiao-io/aiao/actions/runs/50493731147)）同样各片全部通过、日志里没有开库撞锁、没有重试，门禁通过。
   提交 `9a6ac98b` 上第三轮完整的 CI（[run 50506267725](https://github.com/aiao-io/aiao/actions/runs/50506267725)）同样各片全部通过、日志里没有开库撞锁、没有重试，门禁通过。
+  提交 `2adc3fa2` 上第四轮完整的 CI（[run 50519915933](https://github.com/aiao-io/aiao/actions/runs/50519915933)）各片日志里同样没有开库撞锁；这一轮有三条用例失败（成员页折叠区被重绘收起、重新载入用例的预检等待太短、测试辅助路由读到已释放的响应），都与撞锁无关，已另行修正。
   按本条此前「没有清零」的口径，一轮干净不够：修复之前的完整运行里本就有一部分是干净的，要连续五轮完整运行（不算只重跑失败任务的那种）都没有开库撞锁才算通过：修复之前约四成的完整运行本就干净，连续五轮都干净靠运气的机会约为 0.4⁵，约百分之一；中间任何一轮出现开库撞锁就从零重数。
-- 剩余：AC#6 还差两轮：之后完整的 PR CI 或合入后的 main CI 再有两轮 Admin 全栈 e2e 各片都没有开库撞锁。
+- 剩余：AC#6 还差一轮：之后完整的 PR CI 或合入后的 main CI 再有一轮 Admin 全栈 e2e 各片都没有开库撞锁。
   Admin 全栈 e2e 登录时在页面上记下每次 Web Locks 请求（锁名、模式与请求、批下、放开的时刻），`enterWorkbench` 等不到同步组或分支芯片时
   连同 `navigator.locks.query()` 的快照附进 Playwright 报告的 `web-locks.json`（[web-locks.ts](../../../rx-admin-template/packages/collaboration/e2e/support/web-locks.ts)），
   CI 的 `playwright-<矩阵键>` 产物里带着报告。父类锁名里 `##rx-private-` 后缀有几种，同一库文件就开了几条连接（正常开库只有一种）；
