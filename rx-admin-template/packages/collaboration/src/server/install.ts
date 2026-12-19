@@ -239,13 +239,7 @@ export async function teamSqlDirectory(from: string = path.dirname(fileURLToPath
  * 的覆盖换掉）。
  */
 export type StartPointKind =
-  | 'empty'
-  | 'installed'
-  | 'team-partial'
-  | 'pre-team-members'
-  | 'product-only'
-  | 'partial'
-  | 'occupied';
+  'empty' | 'installed' | 'team-partial' | 'pre-team-members' | 'product-only' | 'partial' | 'occupied';
 
 /** 起点判定的结果：类型与判定依据（给运维看的逐条事实）。 */
 export interface StartPoint {

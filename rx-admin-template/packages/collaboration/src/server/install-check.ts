@@ -84,7 +84,10 @@ export interface AdminTeamTrigger {
  * 触发器。它们必须对普通会话生效（`tgenabled = 'O'`）：只在复制会话里触发（R）或停用（D）时，成员命令开着却没有守卫。
  */
 export const adminTeamTriggers: readonly AdminTeamTrigger[] = Object.freeze([
-  { key: 'rx_team.invitations.admin_invitations_decline_usable', function: 'admin_private.invitation_decline_usable()' },
+  {
+    key: 'rx_team.invitations.admin_invitations_decline_usable',
+    function: 'admin_private.invitation_decline_usable()'
+  },
   { key: 'rx_team.invitations.admin_invitations_events', function: 'admin_private.invitation_events()' },
   { key: 'rx_team.invitations.admin_invitations_order', function: 'admin_private.invitation_order()' },
   { key: 'rx_team.members.admin_members_events', function: 'admin_private.member_events()' },
@@ -566,7 +569,9 @@ export function compareTeamMemberRules(rows: readonly TeamMemberRulesRow[]): str
         `team ${row.teamId} member rules: last admin holds ${row.lastAdmin.join(', ')} instead of ${six.join(', ')}`
       );
     if (row.sets === null)
-      out.push(`team ${row.teamId} member rules: invitations may grant any permission set instead of the five role presets`);
+      out.push(
+        `team ${row.teamId} member rules: invitations may grant any permission set instead of the five role presets`
+      );
     else if (JSON.stringify(row.sets) !== JSON.stringify(presets))
       out.push(`team ${row.teamId} member rules: invitation permission sets differ from the five role presets`);
   }
@@ -628,7 +633,10 @@ async function captureTeamMemberRules(connection: InstallConnection): Promise<Te
  * @param actual - 库里的安装集快照
  * @returns 逐条偏差；空数组表示通过
  */
-export async function verifyTeamMemberGuards(connection: InstallConnection, actual: InstallSnapshot): Promise<string[]> {
+export async function verifyTeamMemberGuards(
+  connection: InstallConnection,
+  actual: InstallSnapshot
+): Promise<string[]> {
   const clients = compareTeamClientFunctions(actual);
   const guards = [
     ...compareAdminTeamTriggers(await captureAdminTeamTriggers(connection)),
