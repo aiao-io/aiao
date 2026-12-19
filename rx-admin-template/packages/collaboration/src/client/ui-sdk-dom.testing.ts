@@ -149,3 +149,16 @@ export async function pressEscape(dialog: Element): Promise<void> {
   content.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   await new Promise(resolve => setTimeout(resolve, 0));
 }
+
+/**
+ * 在 `root` 里取用例要操作的元素；找不到时抛错，用例在这一步失败并写明选择器（代替非空断言）。
+ *
+ * @param root - 查找范围
+ * @param selector - CSS 选择器
+ * @returns 第一个匹配的元素
+ */
+export function queryRequired<T extends Element = HTMLElement>(root: ParentNode, selector: string): T {
+  const node = root.querySelector<T>(selector);
+  if (!node) throw new Error(`找不到元素：${selector}`);
+  return node;
+}

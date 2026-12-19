@@ -8,7 +8,13 @@ import type { CollaborationController } from './controller.js';
 import type { CheckControl, ModalDialog, Perform, SelectControl } from './elements.js';
 import { membersView } from './members-view.js';
 import { useTranslation } from './translate.js';
-import { disposeUiSdkDom, installUiSdkDom, selectOptions, setSelectValue } from './ui-sdk-dom.testing.js';
+import {
+  disposeUiSdkDom,
+  installUiSdkDom,
+  queryRequired,
+  selectOptions,
+  setSelectValue
+} from './ui-sdk-dom.testing.js';
 
 beforeEach(async () => {
   const window = new Window({ url: 'https://app.example/members' });
@@ -221,6 +227,26 @@ describe('成员与权限：改角色', () => {
     confirm();
     await vi.waitFor(() => expect(controller.run).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(roleSelect(rowOf(render(), 'eve')).value).toBe('editor'));
+  });
+
+  it('用键盘选了角色（change 发出那一刻焦点在触发按钮或展开的列表里的一项上），这一行重绘之后焦点回到新画出的角色触发按钮上，不掉到页面开头；按触发按钮上以成员标识为键的焦点键找，不随语言变（ADMIN-US-278）', () => {
+    const { view } = setup();
+    const parts = [
+      ['trigger', 'reviewer'],
+      ['option', 'viewer']
+    ] as const;
+    for (const [part, role] of parts) {
+      const row = rowOf(view, 'vic');
+      const before = roleTrigger(row);
+      const focused = part === 'trigger' ? before : queryRequired(roleSelect(row), 'ui-select-item');
+      focused.focus();
+      expect(document.activeElement, part).toBe(focused);
+      choose(row, role);
+      const after = roleTrigger(rowOf(view, 'vic'));
+      expect(after, part).not.toBe(before);
+      expect(after.dataset['focusKey'], part).toBe('member-role:vic');
+      expect(document.activeElement, part).toBe(after);
+    }
   });
 
   it('合并者改为编辑者：写明已有批准会失效，他是阶段「复核」的指定审核人、改后还剩 1 名合格审核者（AC#4）', async () => {

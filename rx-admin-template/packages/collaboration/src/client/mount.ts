@@ -25,6 +25,7 @@ import {
   emptyState,
   modalActions,
   sameChildren,
+  selectFocusKey,
   userElement,
   workbenchToasts
 } from './elements.js';
@@ -205,6 +206,8 @@ const viewOf = (section: SpaceSection): CollaborationView => sectionViews[sectio
  * 也是云端快照（ADMIN-US-245）。成员页与主干保护页离线时自己写明原因或只读显示，不在其中。
  */
 const cloudViews: ReadonlySet<CollaborationView> = new Set(['prs', 'invite', 'invitations']);
+/** ui-sdk 给新建的部件自动编的 id（`ui-sdk-select-N-trigger` 等）：每次重绘都换，不能拿来找回重绘之后的同一元素。 */
+const automaticId = /^ui-sdk-/;
 
 /** 一次重绘里各区域的内容：顶栏、提示、左栏与主栏。 */
 interface Regions {
@@ -656,17 +659,16 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     refreshOfflineShell(true);
   };
   /**
-   * 焦点在面板的输入控件里：用户正在打字，整块重绘会打断输入。取值只来自地址的控件（`data-route-control`，如审计页的筛选）不算：
-   * 重绘按地址画回同一个取值，焦点由重绘接回（{@link routeControlOf}），推迟反而让新条件的结果停在占位上。
+   * 焦点在面板的输入控件里：用户正在打字，整块重绘会打断输入。ui-sdk 下拉（ADMIN-US-278）同原生 `<select>`：焦点在触发按钮或展开的
+   * 列表里的一项上都算，免得与数据无关的重绘把展开着的列表换掉。取值只来自地址的控件（`data-route-control`，如审计页的筛选；ui-sdk
+   * 下拉挂在触发按钮上）不算：重绘按地址画回同一个取值，焦点由重绘接回（{@link routeControlOf}），推迟反而让新条件的结果停在占位上。
    */
   const typing = () => {
     const active = document.activeElement;
-    return (
-      !!active &&
-      host.contains(active) &&
-      active.matches('input, select, textarea') &&
-      !active.matches('[data-route-control]')
-    );
+    if (!active || !host.contains(active)) return false;
+    const picker = active.closest('ui-select');
+    if (picker) return !picker.querySelector('[data-route-control]');
+    return active.matches('input, select, textarea') && !active.matches('[data-route-control]');
   };
   /** 打字期间收到变化、跳过了重绘：焦点离开输入控件之后补上，免得面板停在过期的画面上。 */
   let stale = false;
@@ -1450,15 +1452,26 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     host.querySelector<HTMLElement>(`[data-route-control="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   }
   /**
-   * 重绘前焦点停在协作界面里一个不是输入框的元素上（停用的合并按钮、清单上的一项、讨论，ADMIN-US-263 AC#2）：记下重绘之后找回它的
-   * 选择器——有 `id` 按 `id`，否则按界面里唯一的 `data-testid`；都没有就不记。输入框由 {@link restoreFocus} 按标签找回。
+   * 重绘前焦点停在协作界面里一个不是输入框的元素上（停用的合并按钮、清单上的一项、讨论，ADMIN-US-263 AC#2；ui-sdk 下拉的触发按钮或
+   * 展开的列表里的一项，ADMIN-US-278 AC#8）：记下重绘之后找回它的选择器——有 `id` 按 `id`（ui-sdk 自动编的不算，每次新建都换），
+   * 在 ui-sdk 下拉里时按它触发按钮上的焦点键，否则按界面里唯一的 `data-testid`（{@link keptSelector}）；都没有就不记。输入框由
+   * {@link restoreFocus} 按标签找回。
    */
   function keptFocus(active: Element | null): { node: Element; selector: string } | null {
     if (!(active instanceof HTMLElement) || !host.contains(active)) return null;
-    if (active.id) return { node: active, selector: `#${CSS.escape(active.id)}` };
-    const testid = active.dataset['testid'];
-    const selector = testid ? `[data-testid="${CSS.escape(testid)}"]` : null;
+    if (active.id && !automaticId.test(active.id)) return { node: active, selector: `#${CSS.escape(active.id)}` };
+    const selector = keptSelector(active);
     return selector && host.querySelectorAll(selector).length === 1 ? { node: active, selector } : null;
+  }
+  /**
+   * 没有可用 `id` 时找回焦点元素的选择器：在 ui-sdk 下拉里时按它触发按钮上的焦点键（{@link selectFocusKey}），重绘之后焦点交给新下拉的
+   * 触发按钮，展开着的列表随旧下拉一起换掉了；否则按 `data-testid`。
+   */
+  function keptSelector(active: HTMLElement): string | null {
+    const key = selectFocusKey(active);
+    if (key) return `[data-focus-key="${CSS.escape(key)}"]`;
+    const testid = active.dataset['testid'];
+    return testid ? `[data-testid="${CSS.escape(testid)}"]` : null;
   }
   /**
    * 与本人无关的整页重绘（详情懒加载、实时送来的变化）换掉了有焦点的元素、焦点随之落到 body：还给重绘后的同一元素，键盘与读屏

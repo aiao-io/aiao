@@ -1,6 +1,6 @@
 import { Window } from 'happy-dom';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { disposeUiSdkDom, installUiSdkDom } from './ui-sdk-dom.testing.js';
+import { disposeUiSdkDom, installUiSdkDom, queryRequired } from './ui-sdk-dom.testing.js';
 
 // 先收拾窗口再撤全局：留在文档里的下拉 300 毫秒后还会查自己有没有名称，那时要用的全局（`CSS`）已经撤掉了
 afterEach(async () => {
@@ -24,4 +24,14 @@ describe('installUiSdkDom', () => {
       await vi.waitFor(() => expect(trigger.getAttribute('aria-haspopup')).toBe('listbox'));
     });
   }
+});
+
+describe('queryRequired', () => {
+  it('返回范围里第一个匹配的元素；找不到时抛错并写明选择器', () => {
+    vi.stubGlobal('document', new Window().document);
+    const host = document.createElement('div');
+    host.innerHTML = '<button data-key="a"></button><button data-key="b"></button>';
+    expect(queryRequired(host, 'button').getAttribute('data-key')).toBe('a');
+    expect(() => queryRequired(host, 'input')).toThrow('找不到元素：input');
+  });
 });

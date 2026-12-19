@@ -13,13 +13,14 @@ import {
   modal,
   modalActions,
   select,
+  selectFocusKey,
   steadyButton,
   tabList,
   tabPanel,
   textarea,
   withUserContent
 } from './elements.js';
-import { disposeUiSdkDom, installUiSdkDom, selectOptions } from './ui-sdk-dom.testing.js';
+import { disposeUiSdkDom, installUiSdkDom, queryRequired, selectOptions } from './ui-sdk-dom.testing.js';
 
 let window: Window;
 beforeEach(async () => {
@@ -356,6 +357,21 @@ describe('下拉选择', () => {
 
   it('没有给初始值时不选中任何选项，取值是空串', () => {
     expect(mounted('角色', roles).control.value).toBe('');
+  });
+
+  it('下拉的焦点键：焦点在下拉里（触发按钮、标签或列表里的一项）时取触发按钮上的键；不在下拉里、或触发按钮没有键时没有（ADMIN-US-278 AC#8）', () => {
+    // 真浏览器有顶层，展开的列表留在下拉元素里；happy-dom 没有顶层，ui-sdk 展开时把列表搬到 body，这里取收起时留在元素里的选项
+    const { control, trigger, caption } = mounted('角色', roles, 'viewer');
+    trigger.dataset['focusKey'] = 'member-role:vic';
+    const item = queryRequired(control, 'ui-select-item[value=editor]');
+    for (const node of [trigger, caption, item]) expect(selectFocusKey(node)).toBe('member-role:vic');
+    // 不在下拉里：元素自己带焦点键也不算（整页重绘对它照旧按 id 或 data-testid 找回）
+    const plain = element('button');
+    plain.dataset['focusKey'] = 'save';
+    document.body.append(plain);
+    expect(selectFocusKey(plain)).toBeUndefined();
+    delete trigger.dataset['focusKey'];
+    expect(selectFocusKey(item)).toBeUndefined();
   });
 
   it('ghost 外观是无边框的文字下拉；停用后触发按钮标 data-disabled', async () => {

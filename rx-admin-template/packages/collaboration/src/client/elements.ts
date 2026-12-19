@@ -371,6 +371,19 @@ export function select(
   return { wrapper, caption, control, trigger };
 }
 
+/**
+ * 焦点落在 ui-sdk 下拉里（触发按钮，或展开时列表里的一项：真浏览器里列表留在下拉元素里）时，这个下拉触发按钮上的焦点键
+ * （`data-focus-key`）。ui-sdk 给每个新建的下拉自动编号（`ui-sdk-select-N-*`），重绘之后按 id 找不回来，标签文字又随界面语言变，
+ * 只能靠调用方挂在触发按钮上的稳定键（如成员页的 `member-role:<成员标识>`）把焦点交给新下拉的触发按钮。
+ *
+ * @param active - 有焦点的元素
+ * @returns 焦点键；焦点不在下拉里、或下拉的触发按钮没有焦点键时为 undefined
+ */
+export function selectFocusKey(active: Element): string | undefined {
+  const trigger = active.closest('ui-select')?.querySelector(':scope > ui-select-trigger > [data-focus-key]');
+  return trigger instanceof HTMLElement ? trigger.dataset['focusKey'] : undefined;
+}
+
 /** ui-sdk 的复选框或开关；`checked` 是当前是否勾选，勾选变化后派发 `input` 与 `change`。 */
 export type CheckControl = (HTMLElementTagNameMap['ui-checkbox'] | HTMLElementTagNameMap['ui-switch']) & {
   checked: boolean;

@@ -41,6 +41,7 @@ import {
   modalActions,
   section,
   select,
+  selectFocusKey,
   userElement,
   withUserContent,
   type ModalDialog,
@@ -295,16 +296,25 @@ function memberRow(ctx: Context, member: Member): HTMLTableRowElement {
   /** 重绘这一行，焦点原来在行内的控件上时还给同一个控件。 */
   const redraw = (): void => {
     const active = document.activeElement;
-    const kept = active && row.contains(active) ? active : null;
-    const testid = kept?.getAttribute('data-testid');
-    const permission = kept?.getAttribute('data-permission');
+    const selector = active && row.contains(active) ? keptSelector(active) : null;
     draw();
-    if (!testid) return;
-    const selector = `[data-testid="${testid}"]${permission ? `[data-permission="${permission}"]` : ''}`;
-    row.querySelector<HTMLElement>(selector)?.focus();
+    if (selector) row.querySelector<HTMLElement>(selector)?.focus();
   };
   draw();
   return row;
+}
+
+/**
+ * 重绘一行之后找回焦点控件的选择器。角色下拉按触发按钮上的焦点键找（{@link selectFocusKey}）：键盘选定的那一刻焦点在触发按钮或展开的
+ * 列表里的一项上，两者都没有 `data-testid`（它在下拉根元素上），ui-sdk 的 id 每次新建都换。其余控件按 `data-testid`，权限复选框再加权限。
+ */
+function keptSelector(active: Element): string | null {
+  const key = selectFocusKey(active);
+  if (key) return `[data-focus-key="${CSS.escape(key)}"]`;
+  const testid = active.getAttribute('data-testid');
+  if (!testid) return null;
+  const permission = active.getAttribute('data-permission');
+  return `[data-testid="${testid}"]${permission ? `[data-permission="${permission}"]` : ''}`;
 }
 
 function identityCell(ctx: Context, member: Member): HTMLTableCellElement {
@@ -356,6 +366,8 @@ function roleCell(
   // 这一行的草稿由本页自己保存：不交给表单草稿（它按控件位置记值，重绘后会把别人改过的角色盖回去）
   delete control.dataset['formKey'];
   control.dataset['testid'] = 'member-role';
+  // 重绘（本行或整页）之后据它把焦点交给新下拉的触发按钮：ui-sdk 每次新建都换 id，标签随语言变，只认成员标识
+  trigger.dataset['focusKey'] = `member-role:${member.id}`;
   // 标签只作可访问名称（表格列头已说明这一列）
   caption.className = 'sr-only';
   // 锁定的下拉保留焦点、弹层打不开、取值改不了；原因经 aria-describedby 与悬停提示给出
