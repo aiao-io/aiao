@@ -312,7 +312,8 @@ export const get_primary_key_column = (metadata: EntityMetadata): string =>
  */
 export class AiaoRxAdapterSqliteError extends Error {
   /**
-   * 适配器已断开，或独立连接尚未取得写锁便超过等待上限；
+   * `adapter_disconnected`：适配器已断开。`lock_timeout`：独立连接等写锁超过等待上限——可能发生在事务开头（尚未写入），
+   * 也可能发生在提交时（COMMIT 退避重发用尽，US-249；此时事务体已经跑过、整笔已回滚，没有写入落库）。
    * `legacy_system_names_conflict`：库里同时有改名前后的两套系统表且都有内容，升级不替人挑一套。
    */
   readonly code?: 'adapter_disconnected' | 'lock_timeout' | 'legacy_system_names_conflict';

@@ -51,7 +51,7 @@ test(
     await openView(page, '成员与权限');
     const row = page.locator(memberRow(viewer.id));
     await expect(row).toBeVisible();
-    // 下拉展开：选项列表挂在 body 上
+    // 下拉展开：真实浏览器有顶层（top layer），选项列表留在 ui-select 里；焦点在列表里时与数据无关的重绘推迟
     const trigger = selectTrigger(row.getByTestId('member-role'));
     await trigger.click();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
