@@ -25,8 +25,10 @@ import { servicePasswordStatement } from './service-role.js';
  *   列出前 100 条违规与总数）；不能升级、编号相同而内容不同时退出状态非零，流水线停在这一步；
  * - `--archive-audit`：按策略把审计热表里的旧事件分批移入归档表（`ADMIN_AUDIT_ARCHIVE_AFTER_DAYS` / `ADMIN_AUDIT_KEEP_LATEST`，
  *   至少给一个，`ADMIN_AUDIT_ARCHIVE_BATCH` 可选，见 `audit-archive.ts`），可定期执行，重跑幂等；
- * - 不带参数：初始化一个团队工作区（还需要 `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY` 等，见协作包 README）；可选的
- *   `ADMIN_INITIAL_PROTECTION`（`none` 或 `review`）给出初始主干保护，不给时为需要审核（ADMIN-US-243）。
+ * - 不带参数：初始化一个团队工作区（还需要 `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY` 等，见协作包 README）：同一个事务里经
+ *   `rx_team.ensure_team()` 建平台的团队、经 `rx_team.set_member_rules()` 写下 Admin 的成员规则（最后一名管理员要持六项权限，邀请只能授予
+ *   五个角色预设；已有的工作台重跑时规则不变，ADMIN-US-290 阶段 M）；可选的 `ADMIN_INITIAL_PROTECTION`（`none` 或 `review`）给出初始
+ *   主干保护，不给时为需要审核（ADMIN-US-243）。
  * 未知参数或同时给出两个任务旗标时直接报错（见 `bootstrap-task.ts`），在连接数据库之前。
  * 命令入口本身只用专用角色的连接（`ADMIN_DATABASE_URL`），读不到初始化密钥，也不能新建工作区。
  */
