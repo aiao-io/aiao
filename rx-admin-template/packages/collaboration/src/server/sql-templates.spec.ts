@@ -6,7 +6,7 @@ import { migrationsDirectory, readMigrations } from './migrate.js';
 import { generatedMigrations } from './sql-templates.js';
 
 /**
- * US-915 AC#6 的静态一半：授权快照、审计归档、邀请与配额四份迁移是 `@aiao/supabase-sql` 模板按 Admin 参数生成的，
+ * US-915 AC#6 的静态一半：授权快照、审计归档、邀请预览与配额四份迁移是 `@aiao/supabase-sql` 模板按 Admin 参数生成的（ADMIN-US-290 阶段 M 另有由角色预设生成的 `role_of()`），
  * 磁盘上的文件与按参数渲染的结果逐字相同（有人手改了生成物、或改了参数没重新生成，这里就不通过）。
  * 语义一半（与原手写迁移装出来的目录逐项相同）见 `scripts/sql-templates-parity.mjs`。
  */
