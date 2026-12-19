@@ -220,12 +220,19 @@ Node：
 ```ts
 import { createServer } from 'node:http';
 import pg from 'pg';
-import { pgCommitDatabase, teamCommitHandlerFromEnv, teamCommitNodeListener } from '@aiao/rx-plugin-team/server';
+import {
+  pgCommitDatabase,
+  teamCommitHandlerFromEnv,
+  teamCommitNodeListener,
+  teamCommitNodeServerOptions
+} from '@aiao/rx-plugin-team/server';
 
 const pool = new pg.Pool({ connectionString: process.env.RX_TEAM_DATABASE_URL, max: 10 });
 const handler = teamCommitHandlerFromEnv(process.env, { database: pgCommitDatabase(pool), entry: 'node' });
-createServer(teamCommitNodeListener(handler)).listen(8088);
+createServer(teamCommitNodeServerOptions, teamCommitNodeListener(handler)).listen(8088);
 ```
+
+`teamCommitNodeServerOptions` 把空闲长连接留 65 秒、收齐请求头的期限 66 秒。`node:http` 默认 5 秒（另加 1 秒余量）就关空闲连接；客户端或代理复用一条空闲连接，正赶上服务端关它时，请求会在半路断掉，客户端只看到连不上（`unavailable`）。代理的空闲期常见 60 秒；Node 的 fetch 在事件循环被长任务卡住时，也可能复用空闲超过 5 秒的连接。
 
 提交交换的接口是 `POST <入口>/teams/:teamId/apps/:appId/commits`，数据 PR 的接口见下文「仅经 PR 写入」；`./server` 另交出领域引擎（`parseTeamCommitUpload`、`uploadTeamCommits` 与数据 PR 的命令）与存储接口，换别的数据库驱动时实现 `TeamPullDatabase` 即可。
 

@@ -7,8 +7,8 @@
  * - {@link teamEventStatement}：服务端命令在自己的事务里向团队频道发业务事件的语句（经 `public.rx_team_broadcast()`，只授给 service_role）；
  * - 提交交换（US-321，epic-017 决策 1）：领域引擎 {@link parseTeamCommitUpload} / {@link uploadTeamCommits}、fetch 风格的命令入口
  *   {@link teamCommitHandler} / {@link teamCommitHandlerFromEnv}（Edge Function 与 Node 共用）、Node 适配
- *   {@link teamCommitNodeListener} 与 PostgreSQL 存储 {@link pgCommitDatabase}。验签用 `@aiao/supabase-jwt`，错误上报用
- *   `@aiao/error-reporting`；
+ *   {@link teamCommitNodeListener}（服务器参数 {@link teamCommitNodeServerOptions}）与 PostgreSQL 存储
+ *   {@link pgCommitDatabase}。验签用 `@aiao/supabase-jwt`，错误上报用 `@aiao/error-reporting`；
  * - 数据 PR（US-322）：同一个命令入口上的工作台、PR、候选、审核与合并接口，领域引擎（{@link registerTeamSchema}、
  *   {@link generateTeamCandidate}、{@link reviewTeamPull}、{@link mergeTeamPull} 等）、三方字段级合并 {@link mergeTeamRecords}、
  *   schema 清单驱动的检查 {@link checkTeamRecords} 与审核聚合 {@link aggregateTeamReviews}；
@@ -95,8 +95,10 @@ export {
 } from './server/extension.js';
 export {
   teamCommitNodeListener,
+  teamCommitNodeServerOptions,
   type TeamCommitNodeRequest,
-  type TeamCommitNodeResponse
+  type TeamCommitNodeResponse,
+  type TeamCommitNodeServerOptions
 } from './server/node-listener.js';
 export {
   pgTeamTransaction,

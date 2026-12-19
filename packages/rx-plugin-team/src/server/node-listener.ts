@@ -3,7 +3,8 @@
  *
  * @remarks
  * 只按结构使用 `IncomingMessage` / `ServerResponse`，不导入任何 `node:` 模块：`./server` 因此在 Deno 与 Workers 里同样能导入。
- * 请求体以流交给处理函数，超过上限时处理函数取消读取，这里随之停止迭代请求。
+ * 请求体以流交给处理函数，超过上限时处理函数取消读取，这里随之停止迭代请求。服务器本身的连接参数见
+ * {@link teamCommitNodeServerOptions}。
  */
 import type { TeamCommitRequestHandler } from './commit-handler.js';
 
@@ -27,6 +28,42 @@ export interface TeamCommitNodeResponse {
   writeHead(status: number, headers: Record<string, string>): unknown;
   end(body?: Uint8Array): unknown;
 }
+
+/**
+ * 命令入口的 `node:http` 服务器要定的连接参数（`createServer()` 的选项里的两项）。
+ *
+ * @public
+ */
+export interface TeamCommitNodeServerOptions {
+  /** 写完一个响应之后，空闲的长连接留多久（毫秒） */
+  readonly keepAliveTimeout: number;
+  /** 收齐一个请求的请求头的期限（毫秒），不短于 `keepAliveTimeout` */
+  readonly headersTimeout: number;
+}
+
+/**
+ * 命令入口的 `node:http` 服务器参数：与 {@link teamCommitNodeListener} 一起交给 `createServer()`。
+ *
+ * @remarks
+ * `node:http` 默认空闲长连接 5 秒（另加 1 秒余量）就关。客户端或代理比这更久地复用一条空闲连接时，请求恰好在服务端关连接的那一刻
+ * 发出，就在半路被关掉，客户端只看到连接断了（命令按 `unavailable` 失败）。会这样复用的有：反向代理与负载均衡（空闲期常见 60 秒）；
+ * Node 的 fetch（undici）在事件循环被长任务卡住时，可能来不及丢掉已经到点的空闲连接。
+ * 这里的空闲期定为 65 秒，长于这些复用窗口；收齐请求头的期限定为 66 秒，不短于空闲期。
+ * Edge Function 的连接由它的运行时管理，不用这一项。
+ *
+ * @example
+ * ```ts
+ * import { createServer } from 'node:http';
+ *
+ * createServer(teamCommitNodeServerOptions, teamCommitNodeListener(handler)).listen(8088);
+ * ```
+ *
+ * @public
+ */
+export const teamCommitNodeServerOptions: TeamCommitNodeServerOptions = Object.freeze({
+  keepAliveTimeout: 65_000,
+  headersTimeout: 66_000
+});
 
 /** Node 的 fetch 要求以流作请求体时声明半双工。 */
 type StreamingInit = RequestInit & { duplex: 'half' };
@@ -74,13 +111,13 @@ const badTarget = () =>
  * 把处理函数包成 `node:http` 的请求监听器。
  *
  * @param handler - {@link teamCommitHandler} 或 {@link teamCommitHandlerFromEnv} 的返回值
- * @returns `createServer()` 收的监听器
+ * @returns `createServer()` 收的监听器，服务器参数用 {@link teamCommitNodeServerOptions}
  *
  * @example
  * ```ts
  * import { createServer } from 'node:http';
  *
- * createServer(teamCommitNodeListener(handler)).listen(8088);
+ * createServer(teamCommitNodeServerOptions, teamCommitNodeListener(handler)).listen(8088);
  * ```
  *
  * @public

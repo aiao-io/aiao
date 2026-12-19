@@ -560,6 +560,14 @@
         "kind": "type"
       },
       {
+        "name": "teamCommitNodeServerOptions",
+        "kind": "value"
+      },
+      {
+        "name": "TeamCommitNodeServerOptions",
+        "kind": "type"
+      },
+      {
         "name": "TeamCommitPartition",
         "kind": "type"
       },

@@ -1,6 +1,12 @@
 import { createSupabaseJwtVerifier } from '@aiao/supabase-jwt';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { teamCommitHandler } from '../server/commit-handler.js';
-import { teamCommitNodeListener, type TeamCommitNodeRequest } from '../server/node-listener.js';
+import {
+  teamCommitNodeListener,
+  teamCommitNodeServerOptions,
+  type TeamCommitNodeRequest
+} from '../server/node-listener.js';
 import { alice, chainOf, rootCommit, uploadBody } from './commit-fixtures.js';
 import { hs256Token } from './hs256.js';
 import { MemoryCommitDatabase } from './memory-commit-database.js';
@@ -104,5 +110,27 @@ describe('teamCommitNodeListener：node:http 与处理函数之间的转换', ()
     );
     expect(broken.written.status).toBe(400);
     expect(JSON.parse(broken.written.body)).toMatchObject({ error: 'invalid', details: { problem: 'invalid_path' } });
+  });
+});
+
+describe('teamCommitNodeServerOptions：命令入口的 node:http 服务器参数', () => {
+  it('空闲长连接留 65 秒（长于代理常见的 60 秒空闲期与客户端的复用窗口），收齐请求头的期限不短于它', () => {
+    expect(teamCommitNodeServerOptions).toEqual({ keepAliveTimeout: 65_000, headersTimeout: 66_000 });
+    expect(Object.isFrozen(teamCommitNodeServerOptions)).toBe(true);
+  });
+
+  it('交给 createServer：服务器照此设定，响应以 Keep-Alive 头告诉客户端空闲期 65 秒', async () => {
+    const server = createServer(teamCommitNodeServerOptions, teamCommitNodeListener(handler()));
+    expect([server.keepAliveTimeout, server.headersTimeout]).toEqual([65_000, 66_000]);
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const response = await fetch(`http://127.0.0.1:${port}/teams/acme/apps/notes/commits`, { method: 'OPTIONS' });
+      expect(response.status).toBe(204);
+      expect(response.headers.get('keep-alive')).toBe('timeout=65');
+    } finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
   });
 });
