@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { productOverrides } from './install-check.js';
+import { closedTeamWriters, productOverrides } from './install-check.js';
 import { applyMigrations } from './migrate.js';
 
 /**
@@ -14,8 +14,10 @@ import { applyMigrations } from './migrate.js';
  * - 团队 SQL 直接读 `@aiao/rx-plugin-team` 随包发布的参考 SQL（{@link teamScripts}，01～07），同样不复制。每个文件自带事务，
  *   逐个执行、各自提交；平台默认的授权函数（`08-default-grants.sql`）不装：`rx_caller_grants()` 由 Admin 独占（D-42 第 3 项，
  *   平台 US-335），在产品迁移里同时给出 `team:<团队>` 与 `team:<团队>:app:<应用>`。团队 SQL 不创建、不替换授权函数，重跑它
- *   不会出现拒绝窗口；它会把阶段 A 关着的六个平台成员与邀请命令授回 authenticated，紧接着全量重跑的产品迁移
- *   （`202611290001_team_grants.sql`）再收回，并撤掉这段时间里绕过 Admin 写进 `rx_team` 的成员与邀请。
+ *   不会出现拒绝窗口。团队 SQL 03、04 每次执行都把阶段 A 关着的六个平台成员与邀请命令授回 authenticated：安装在每个文件自己的
+ *   事务里、提交之前收回（{@link closeTeamWritersSql}），别的连接看不到它们开着，安装期间没有绕过 Admin 写成员与邀请的窗口；
+ *   产品迁移 `202611290001_team_grants.sql` 照旧再收回一次，并撤掉绕过安装步骤单独重跑团队 SQL 之后写进 `rx_team` 的成员
+ *   与邀请。
  * - 首次安装只面向空库：系统表、同步函数、工具函数与生产权限四份脚本放在同一个事务里，任一份失败整体回滚。系统表脚本末尾的整库授权
  *   与关掉日志表、分支表、远端身份表行级安全的那一段，由同一事务里随后的生产权限脚本收回，别的连接看不到这段宽松的状态。
  * - 已按本安装集装好的库走升级：平台的增量脚本、同步函数、工具函数与生产权限脚本同一个事务（平台的升级指引，不重跑系统表脚本）。
@@ -75,6 +77,44 @@ const teamMarkers: Readonly<Record<string, string>> = Object.freeze({
 });
 /** 团队 SQL 建在 `public` 里的表与视图（团队函数都以 `rx_` 开头，本来就不算安装集之外的对象）。 */
 const teamPublicRelations = Object.freeze(['rx_team_refs']);
+
+/** {@link closedTeamWriters} 写成 SQL 的字符串字面量列表。 */
+const closedWriterList = closedTeamWriters.map(signature => `'${signature.replaceAll("'", "''")}'`).join(', ');
+/**
+ * 在团队 SQL 每个文件自己的事务里、提交之前执行的收回（ADMIN-US-290 阶段 A 复核）：团队 SQL 03、04 每次执行都把阶段 A 关着的
+ * 六个平台成员与邀请命令授给 authenticated，这里在同一个事务里收回 `PUBLIC`、`anon` 与 `authenticated` 的执行权，提交之后别的连接
+ * 看到的始终是关着的。命令按安装集核对的同一份签名（{@link closedTeamWriters}，带参数名）在 `public` 的 `pg_proc` 里找：还没建出的
+ * （01、02 的事务里一个都没有）跳过，所以每个文件、首次安装与重复安装都执行同一句。阶段 M 开放这六个命令时连同这一句一起删。
+ */
+export const closeTeamWritersSql = `DO $close_team_writers$
+DECLARE
+  writer regprocedure;
+BEGIN
+  FOR writer IN
+    SELECT p.oid::regprocedure FROM pg_catalog.pg_proc p
+    WHERE p.pronamespace = 'public'::regnamespace
+      AND p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' IN (${closedWriterList})
+  LOOP
+    EXECUTE pg_catalog.format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated', writer);
+  END LOOP;
+END
+$close_team_writers$`;
+
+/**
+ * 团队 SQL 一个文件去掉末尾的 `COMMIT;`：执行之后事务还开着，安装在同一个事务里执行 {@link closeTeamWritersSql} 再提交。
+ * 文件要恰好一个独占一行的 `BEGIN;` 与 `COMMIT;`，且 `COMMIT;` 是最后一条语句；不是这个形状时抛错（平台改了文件的事务写法，
+ * 这里跟着改），不退回到让文件自己提交。
+ */
+function openTeamTransaction(script: string, body: string): string {
+  const begins = body.match(/^BEGIN;$/gm)?.length;
+  const commits = body.match(/^COMMIT;$/gm)?.length;
+  const end = /\nCOMMIT;\s*$/.exec(body);
+  if (begins !== 1 || commits !== 1 || !end)
+    throw new Error(
+      `Team SQL ${script} is not one transaction ending with COMMIT;: install.ts closes the phase A member and invitation commands inside each team SQL transaction, update it together with the platform SQL`
+    );
+  return body.slice(0, end.index);
+}
 
 /** 起点判定里列出已装的团队 SQL 文件的那一段 SQL；清单里有文件没有标志时抛错（平台加了文件，这里要跟着补标志）。 */
 function teamMarkerSql(): string {
@@ -400,15 +440,36 @@ async function runPlatform(
 }
 
 /**
- * 逐个执行团队 SQL（ADMIN-US-290 阶段 A）：每个文件原样执行、自带事务各自提交，不再包一层（文件里的 `BEGIN; … COMMIT;` 与
- * `SET LOCAL` 要求如此）。中途失败时之前的文件已经提交，起点判定为团队 SQL 没装齐，重走安装步骤接着装。
+ * 读出团队 SQL 并去掉每个文件末尾的 `COMMIT;`（{@link openTeamTransaction}）：在执行任何 SQL 之前读，哪个文件不是这个形状时
+ * 库里没有任何变化。
  */
-async function runTeam(connection: InstallConnection, options: InstallOptions): Promise<string[]> {
+async function readTeam(options: InstallOptions): Promise<string[]> {
   const directory = options.team ?? (await teamSqlDirectory());
-  const bodies = await Promise.all(teamScripts.map(script => readFile(path.join(directory, script), 'utf8')));
+  return Promise.all(
+    teamScripts.map(async script => openTeamTransaction(script, await readFile(path.join(directory, script), 'utf8')))
+  );
+}
+
+/**
+ * 逐个执行团队 SQL（ADMIN-US-290 阶段 A）：每个文件在它自己的事务里执行，不再包一层（文件里的 `BEGIN;` 与 `SET LOCAL` 要求如此）；
+ * 文件末尾的 `COMMIT;` 换成「收回阶段 A 关着的六个命令（{@link closeTeamWritersSql}），再提交」，03、04 授回的执行权不会提交出去。
+ * 某个文件失败时回滚它的事务再抛出：之前的文件已经提交，起点判定为团队 SQL 没装齐，重走安装步骤接着装。
+ */
+async function runTeam(
+  connection: InstallConnection,
+  bodies: readonly string[],
+  failAfter: string | undefined
+): Promise<string[]> {
   for (const [index, script] of teamScripts.entries()) {
-    await connection.query(bodies[index]);
-    if (options.failAfter === script) throw new InjectedInstallFailure(script);
+    try {
+      await connection.query(bodies[index]);
+      await connection.query(closeTeamWritersSql);
+      await connection.query('COMMIT');
+    } catch (error) {
+      await connection.query('ROLLBACK');
+      throw error;
+    }
+    if (failAfter === script) throw new InjectedInstallFailure(script);
   }
   return [...teamScripts];
 }
@@ -437,6 +498,7 @@ export async function installAdmin(
       'Realtime has not created realtime.messages yet: the production grants add channel policies on it, install once Realtime is ready'
     );
   const mode = startPoint.kind === 'empty' ? 'first' : 'upgrade';
+  const teamBodies = await readTeam(options);
   // 升级一个装过产品迁移的库：产品覆盖的三个函数随平台脚本同一个事务按原样重建
   const carry = mode === 'upgrade' && startPoint.evidence.includes(productEvidence);
   const platform = await runPlatform(connection, platformScripts[mode], options, carry);
@@ -446,8 +508,10 @@ export async function installAdmin(
         `; product overrides kept in the same transaction: ${platform.carried.join(', ')}`
       : '')
   );
-  const team = await runTeam(connection, options);
-  log(`team SQL (one transaction per file, Admin owns rx_caller_grants()): ${team.join(', ')}`);
+  const team = await runTeam(connection, teamBodies, options.failAfter);
+  log(
+    `team SQL (one transaction per file, phase A member and invitation commands closed before each commit, Admin owns rx_caller_grants()): ${team.join(', ')}`
+  );
   const migrations = await applyMigrations(connection, options.migrations);
   log(`product migrations: ${migrations.length} files`);
   return { startPoint, mode, platform: platform.scripts, team, migrations };
@@ -455,13 +519,14 @@ export async function installAdmin(
 
 /**
  * 在已按本安装集装好的库上只重跑产品迁移（迁移幂等的用例与逐文件重跑的夹具用），一并先重跑团队 SQL（ADMIN-US-290：产品迁移
- * 依赖团队 SQL 建的角色与表）：起点不是「已装好」时拒绝，所以不能用它在空库、团队 SQL 没装齐或只装了产品迁移的库上绕过安装清单。
+ * 依赖团队 SQL 建的角色与表；与安装一样在每个文件的事务里收回阶段 A 关着的六个命令）：起点不是「已装好」时拒绝，所以不能用它在空库、
+ * 团队 SQL 没装齐或只装了产品迁移的库上绕过安装清单。
  *
  * @returns 执行的产品迁移
  */
 export async function rerunProductMigrations(connection: InstallConnection, directory?: string): Promise<string[]> {
   const startPoint = await detectStartPoint(connection);
   if (startPoint.kind !== 'installed') throw new InstallRefused(startPoint);
-  await runTeam(connection, {});
+  await runTeam(connection, await readTeam({}), undefined);
   return applyMigrations(connection, directory);
 }

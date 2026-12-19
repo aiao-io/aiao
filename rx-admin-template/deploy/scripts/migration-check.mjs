@@ -19,7 +19,8 @@
  * - 初始管理员的授权快照同时含 `team:<团队>` 与 `team:<团队>:app:<应用>`，读得到自己的订单与购物车、团队的成员列表与引用投影；
  * - 第二次安装（升级）期间以初始管理员身份不停读那张订单：没有一次被拒或读到空（读的一方不等锁，撞上迁移的锁时那一次不算）；
  * - 平台的成员与邀请命令（团队 SQL 03、04 授给 authenticated 的六个写命令）在阶段 A 关着：初始管理员、非成员与访客调用都被拒，
- *   访客与登录账号都没有执行权；
+ *   访客与登录账号都没有执行权；两次安装期间不停查目录，没有一次看到访客或登录账号能执行它们（安装在团队 SQL 每个文件自己的事务里、
+ *   提交之前收回）；
  * - 篡改演练：直接重跑团队 SQL 01～07，授权函数不变，核对只报出六个写命令重新获得 authenticated 的执行权；再装平台默认的授权函数（08），
  *   核对指出授权函数不是产品的版本，重走安装步骤恢复成 Admin 的版本、六个写命令重新关上。
  * 安装集的演练（ADMIN-US-281，同在这个干净栈上）：
@@ -349,7 +350,8 @@ async function pollOrdersDuring(owner, ownerId, orderId, work) {
 }
 
 /**
- * ADMIN-US-290 阶段 A 复核：平台的成员与邀请命令（团队 SQL 03、04）在阶段 A 关着，迁移 202611290001_team_grants.sql 收回它们的执行权。
+ * ADMIN-US-290 阶段 A 复核：平台的成员与邀请命令（团队 SQL 03、04）在阶段 A 关着，安装步骤在这两个文件自己的事务里收回它们的执行权，
+ * 迁移 202611290001_team_grants.sql 也收回。
  * 以初始管理员（工作台的 manage）与一个非成员的身份、再以访客身份逐个调用（发自定义权限的邀请、接受、拒绝、撤销、调权限、退出），
  * 每一次都要被拒，错误是 `permission denied for function <命令>`；另查目录，访客与登录账号对它们都没有执行权。
  */
@@ -404,13 +406,45 @@ async function teamWritersClosed(owner, ownerId) {
   return { closed: !open.length && !rows.length, open, executable: rows.map(row => row.name) };
 }
 
+/** 六个平台成员与邀请命令里访客或登录账号能执行的（一行一个命令与角色；只读目录，不等锁）。 */
+const openWritersSql = `
+  SELECT p.proname AS name, r.role
+  FROM pg_proc p CROSS JOIN unnest(ARRAY['anon', 'authenticated']) AS r(role)
+  WHERE p.pronamespace = 'public'::regnamespace
+    AND p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' = ANY ($1::text[])
+    AND has_function_privilege(r.role, p.oid, 'EXECUTE')`;
+
+/**
+ * ADMIN-US-290 阶段 A 复核：`work`（一次安装）进行期间不停查六个平台成员与邀请命令的执行权。安装在团队 SQL 03、04 自己的事务里、
+ * 提交之前收回它们，任何一次都不该看到访客或登录账号能执行；看到的记下「角色 命令」。
+ */
+async function pollWritersDuring(owner, installer, work) {
+  const opened = new Set();
+  let checks = 0;
+  let running = true;
+  const poll = (async () => {
+    while (running) {
+      const { rows } = await owner.query(openWritersSql, [installer.closedTeamWriters]);
+      checks++;
+      for (const row of rows) opened.add(`${row.role} ${row.name}`);
+    }
+  })();
+  try {
+    await work();
+  } finally {
+    running = false;
+    await poll;
+  }
+  return { checks, opened: [...opened].sort() };
+}
+
 /** 平台 SQL 绕过安装步骤重跑之后核对报出的偏差：团队 SQL 03、04 把阶段 A 关着的六个命令授回 authenticated（按基线的键序）。 */
 const writersReopened = installer =>
   [...installer.closedTeamWriters]
     .sort()
     .map(
       signature =>
-        `function ${signature} gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)`
+        `function ${signature} gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran outside the install step? Run the install step again)`
     );
 
 /**
@@ -481,7 +515,8 @@ async function injectedFailures(owner, ownerEnv, scripts) {
 async function main() {
   const secrets = await loadEnv();
   const release = (await linkedRelease(siteRoot, 'functions')) ?? 'none';
-  const owner = new pg.Pool({ connectionString: ownerDatabaseUrl(secrets), max: 2 });
+  // 第二次安装期间同时有两个查询循环（读订单、查六个命令的执行权），各占一个连接
+  const owner = new pg.Pool({ connectionString: ownerDatabaseUrl(secrets), max: 3 });
   const ownerEnv = { ADMIN_OWNER_DATABASE_URL: ownerDatabaseUrl(secrets) };
   try {
     const { rows } = await owner.query(
@@ -502,7 +537,9 @@ async function main() {
     const platformDirectory = await installer.platformSqlDirectory();
     const injectionLeaks = await injectedFailures(owner, ownerEnv, installer.platformScripts.first);
     console.info(`第一次安装（平台的日志同步 SQL，再 ${migrations.length} 个产品迁移，最后安装集核对）`);
-    await nx(['run', 'admin-collaboration:install'], ownerEnv);
+    const firstInstallWriters = await pollWritersDuring(owner, installer, () =>
+      nx(['run', 'admin-collaboration:install'], ownerEnv)
+    );
     const firstDump = await fullDump(secrets, release);
     const firstProduct = await productDump(secrets, release);
     const firstCatalog = await catalog(owner);
@@ -525,14 +562,19 @@ async function main() {
     const access = await ownerAccess(owner, stack.ownerId, orderId);
     const writers = await teamWritersClosed(owner, stack.ownerId);
     const dataBefore = await dataDigest(owner);
-    console.info('第二次安装（已装好的库走升级），期间以初始管理员身份不停读那张订单（ADMIN-US-290 AC#2）');
+    console.info(
+      '第二次安装（已装好的库走升级），期间以初始管理员身份不停读那张订单（ADMIN-US-290 AC#2），并不停查六个平台成员与邀请命令的执行权'
+    );
     let secondRun = 'ok';
+    let upgradeWriters = { checks: 0, opened: [] };
     const upgradeReads = await pollOrdersDuring(owner, stack.ownerId, orderId, async () => {
-      try {
-        await nx(['run', 'admin-collaboration:install'], ownerEnv);
-      } catch (error) {
-        secondRun = error.message;
-      }
+      upgradeWriters = await pollWritersDuring(owner, installer, async () => {
+        try {
+          await nx(['run', 'admin-collaboration:install'], ownerEnv);
+        } catch (error) {
+          secondRun = error.message;
+        }
+      });
     });
     const secondDump = await fullDump(secrets, release);
     const secondProduct = await productDump(secrets, release);
@@ -591,6 +633,12 @@ async function main() {
       // 重走安装步骤之后重新关上
       teamWriterRpcsClosed:
         writers.closed && teamDrill.rerunReopenedWritersDetected && teamDrill.writersClosedAfterRestore,
+      // 团队 SQL 03、04 授回的执行权在它们自己的事务里收回：两次安装期间一次都没看到访客或登录账号能执行这六个命令
+      teamWritersClosedDuringInstall:
+        firstInstallWriters.checks > 10 &&
+        upgradeWriters.checks > 10 &&
+        !firstInstallWriters.opened.length &&
+        !upgradeWriters.opened.length,
       // 下面几项比对的数据里要有真的日志行，否则比的是两张空表
       workspaceLogsSeeded: seededLogs.length > 0 && dataBefore['public.rx_change'].rows >= seededLogs.length,
       upgradeHalfDetected: installer.productOverrides.every(notProductVersion),
@@ -637,6 +685,7 @@ async function main() {
         role: teamRole,
         access,
         writers,
+        writersDuringInstall: { first: firstInstallWriters, upgrade: upgradeWriters },
         upgradeReads,
         drill: teamDrill
       },

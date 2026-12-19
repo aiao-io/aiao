@@ -1,10 +1,12 @@
 import { teamDefaultGrantsFile, teamMigrationFiles } from '@aiao/rx-plugin-team/server';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { closedTeamWriters } from './install-check.js';
 import {
+  closeTeamWritersSql,
   detectStartPoint,
   InjectedInstallFailure,
   installAdmin,
@@ -75,6 +77,21 @@ const teamBodies = async () => {
   const root = await teamSqlDirectory();
   return Promise.all(teamScripts.map(script => readFile(path.join(root, script), 'utf8')));
 };
+/**
+ * 安装执行团队 SQL 的语句（ADMIN-US-290 阶段 A 复核）：每个文件去掉末尾的 `COMMIT;` 原样执行（事务开着），同一个事务里收回阶段 A
+ * 关着的六个命令（{@link closeTeamWritersSql}），再提交。
+ */
+const teamSteps = async () =>
+  (await teamBodies()).flatMap(body => [body.slice(0, body.lastIndexOf('\nCOMMIT;')), closeTeamWritersSql, 'COMMIT']);
+/** 一份团队 SQL 目录：平台的七个文件原样复制，`replace` 里给出的文件换成给定的内容。 */
+async function teamDirectory(replace: Record<string, string>): Promise<string> {
+  const directory = await mkdtemp(path.join(tmpdir(), 'collaboration-team-sql-'));
+  created.push(directory);
+  await mkdir(path.join(directory, 'sql'));
+  for (const [index, body] of (await teamBodies()).entries())
+    await writeFile(path.join(directory, teamScripts[index]), replace[teamScripts[index]] ?? body);
+  return directory;
+}
 
 describe('团队 SQL 的清单与目录（ADMIN-US-290 AC#1）', () => {
   it('取平台随包发布的清单，按顺序 01～07，不含平台默认的授权函数（US-335：Admin 独占 rx_caller_grants()）', () => {
@@ -167,7 +184,7 @@ describe('起点判定：团队 SQL（ADMIN-US-290 技术笔记）', () => {
 });
 
 describe('安装顺序：平台日志同步 SQL → 团队 SQL 01～07（逐个文件，各自的事务）→ 产品迁移（ADMIN-US-290 AC#1）', () => {
-  it('空库首次安装：平台四份脚本一个事务，之后逐个执行团队 SQL 原文（不包外层事务、不装 08），最后才是产品迁移', async () => {
+  it('空库首次安装：平台四份脚本一个事务，之后逐个执行团队 SQL（每个文件自己的事务，提交之前收回阶段 A 关着的六个命令；不包外层事务、不装 08），最后才是产品迁移', async () => {
     const { directory, sql } = await productMigrations();
     const platform = await platformSqlDirectory();
     const platformBodies = await Promise.all(
@@ -180,7 +197,7 @@ describe('安装顺序：平台日志同步 SQL → 团队 SQL 01～07（逐个�
     expect(report.platform).toEqual(platformScripts.first);
     expect(report.team).toEqual(teamScripts);
     expect(report.migrations).toEqual(['202601010001_only.sql']);
-    expect(executed).toEqual(['BEGIN', ...platformBodies, 'COMMIT', ...(await teamBodies()), sql]);
+    expect(executed).toEqual(['BEGIN', ...platformBodies, 'COMMIT', ...(await teamSteps()), sql]);
     const order = ['platform SQL', 'team SQL', 'product migrations'].map(head =>
       lines.findIndex(line => line.startsWith(head))
     );
@@ -196,7 +213,8 @@ describe('安装顺序：平台日志同步 SQL → 团队 SQL 01～07（逐个�
     expect(report.startPoint.kind).toBe('team-partial');
     expect(report.mode).toBe('upgrade');
     expect(report.team).toEqual(teamScripts);
-    expect(executed.slice(-teamScripts.length - 1)).toEqual([...(await teamBodies()), sql]);
+    const steps = await teamSteps();
+    expect(executed.slice(-steps.length - 1)).toEqual([...steps, sql]);
   });
 
   it('在一个团队 SQL 文件之后注入失败：之前的文件已各自提交，之后的文件与产品迁移都不执行', async () => {
@@ -208,8 +226,8 @@ describe('安装顺序：平台日志同步 SQL → 团队 SQL 01～07（逐个�
     );
     expect(failed).toBeInstanceOf(InjectedInstallFailure);
     expect((failed as Error).message).toContain(failAfter);
-    const bodies = await teamBodies();
-    expect(executed.slice(-3)).toEqual(bodies.slice(0, 3));
+    // 注入的失败在第三个文件提交之后：前三个文件各自「原文、收回、提交」
+    expect(executed.slice(-9)).toEqual((await teamSteps()).slice(0, 9));
     expect(executed.join('\n')).not.toContain('product_migration');
   });
 
@@ -217,9 +235,68 @@ describe('安装顺序：平台日志同步 SQL → 团队 SQL 01～07（逐个�
     const { directory, sql } = await productMigrations();
     const installed = fakeConnection(inventoryRow({ admin: true }));
     expect(await rerunProductMigrations(installed.connection, directory)).toEqual(['202601010001_only.sql']);
-    expect(installed.executed).toEqual([...(await teamBodies()), sql]);
+    expect(installed.executed).toEqual([...(await teamSteps()), sql]);
     const half = fakeConnection(inventoryRow({ admin: true, team: teamScripts.slice(0, 4) }));
     await expect(rerunProductMigrations(half.connection, directory)).rejects.toBeInstanceOf(InstallRefused);
     expect(half.executed).toEqual([]);
+  });
+});
+
+describe('阶段 A 关着的六个命令在团队 SQL 的同一个事务里收回（ADMIN-US-290 阶段 A 复核）', () => {
+  it('收回语句按安装集核对的同一份签名（closedTeamWriters）在 public 里找已建出的命令，逐个收回 PUBLIC、anon、authenticated 的执行权；还没建出的跳过', () => {
+    for (const signature of closedTeamWriters) expect(closeTeamWritersSql).toContain(`'${signature}'`);
+    expect(closeTeamWritersSql).toContain("p.pronamespace = 'public'::regnamespace");
+    expect(closeTeamWritersSql).toContain('pg_catalog.pg_get_function_identity_arguments(p.oid)');
+    expect(closeTeamWritersSql).toContain('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated');
+  });
+
+  it('每个团队 SQL 文件：原文去掉末尾的 COMMIT; 执行，同一个事务里收回，再提交；平台的七个文件都是恰好一个以 COMMIT; 结尾的事务', async () => {
+    const { connection, executed } = fakeConnection(inventoryRow({ admin: true }));
+    await rerunProductMigrations(connection, (await productMigrations()).directory);
+    const bodies = await teamBodies();
+    for (const [index, body] of bodies.entries()) {
+      const [open, close, commit] = executed.slice(index * 3, index * 3 + 3);
+      expect(`${open}\nCOMMIT;`, teamScripts[index]).toBe(body.trimEnd());
+      expect(open, teamScripts[index]).not.toMatch(/^COMMIT;$/m);
+      expect([close, commit], teamScripts[index]).toEqual([closeTeamWritersSql, 'COMMIT']);
+    }
+  });
+
+  it.each([
+    ['末尾没有 COMMIT;', (body: string) => body.slice(0, body.lastIndexOf('\nCOMMIT;'))],
+    ['两个事务', (body: string) => `${body}\nBEGIN;\nSELECT 1;\nCOMMIT;\n`],
+    ['没有 BEGIN;', (body: string) => body.replace(/^BEGIN;$/m, '')]
+  ])(
+    '团队 SQL 文件不是恰好一个以 COMMIT; 结尾的事务（%s）：执行任何 SQL 之前报错（平台事务也不开），不退回到各自提交',
+    async (_case, change) => {
+      const broken = teamScripts[4];
+      const team = await teamDirectory({ [broken]: change((await teamBodies())[4]) });
+      const { connection, executed } = fakeConnection(inventoryRow({ admin: true }));
+      const failed = await installAdmin(connection, { team, migrations: (await productMigrations()).directory }).catch(
+        (error: unknown) => error
+      );
+      expect(failed).toBeInstanceOf(Error);
+      expect((failed as Error).message).toContain(broken);
+      expect(executed).toEqual([]);
+    }
+  );
+
+  it('团队 SQL 文件在自己的事务里失败：回滚这个事务再抛出，之前的文件已提交，之后的文件与产品迁移都不执行', async () => {
+    const steps = await teamSteps();
+    const failing = steps[2 * 3];
+    const executed: string[] = [];
+    const connection: InstallConnection = {
+      query: async (sql: string) => {
+        if (sql.includes("to_regnamespace('admin_private')")) return { rows: [inventoryRow({ admin: true })] };
+        executed.push(sql);
+        if (sql === failing) throw new Error('team SQL failed');
+        return { rows: [] };
+      }
+    };
+    const failed = await rerunProductMigrations(connection, (await productMigrations()).directory).catch(
+      (error: unknown) => error
+    );
+    expect((failed as Error).message).toBe('team SQL failed');
+    expect(executed).toEqual([...steps.slice(0, 2 * 3 + 1), 'ROLLBACK']);
   });
 });

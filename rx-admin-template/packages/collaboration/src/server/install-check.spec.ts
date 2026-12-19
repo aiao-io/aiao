@@ -139,13 +139,13 @@ describe('安装集核对：团队 SQL 的模式与角色（ADMIN-US-290 AC#1）
 });
 
 /**
- * 阶段 A 只有 Admin 的命令入口写成员与邀请（ADMIN-US-290 阶段 A 复核）：团队 SQL 03、04 授给 authenticated 的平台成员与邀请命令由迁移
- * 202611290001_team_grants.sql 收回。登记的基线里它们谁都不能执行；平台 SQL 绕过安装步骤重跑、把执行权授回去时，核对逐个报出并提示
- * 重走安装步骤。
+ * 阶段 A 只有 Admin 的命令入口写成员与邀请（ADMIN-US-290 阶段 A 复核）：团队 SQL 03、04 授给 authenticated 的平台成员与邀请命令，安装
+ * 步骤在这两个文件自己的事务里收回，迁移 202611290001_team_grants.sql 也收回。登记的基线里它们谁都不能执行；平台 SQL 绕过安装步骤
+ * 重跑、把执行权授回去时，核对逐个报出并提示重走安装步骤。
  */
 describe('安装集核对：阶段 A 关着的平台成员与邀请命令（ADMIN-US-290 阶段 A 复核）', () => {
   const reason =
-    '(Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)';
+    '(Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran outside the install step? Run the install step again)';
 
   it('关着的是团队 SQL 03、04 里写成员表与邀请表的六个命令', () => {
     expect(closedTeamWriters.map(signature => signature.slice(0, signature.indexOf('(')))).toEqual([

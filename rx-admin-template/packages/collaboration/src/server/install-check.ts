@@ -44,9 +44,10 @@ export const productOverrides = Object.freeze([
 
 /**
  * 阶段 A 关着的平台成员与邀请命令（ADMIN-US-290 阶段 A 复核）：团队 SQL 03、04 把它们授给 authenticated，它们直接写 `rx_team.members`
- * 与 `rx_team.invitations`，而授权函数的 `team:<团队>` 读 `rx_team.members`。阶段 A 只有 Admin 的命令入口写成员（经镜像），迁移
- * `202611290001_team_grants.sql` 收回这六个命令的执行权，阶段 M 改走平台的成员命令时再开放。基线里它们谁都不能执行；平台 SQL 绕过
- * 安装步骤重跑、把执行权授回去时，核对逐个报出并提示原因。
+ * 与 `rx_team.invitations`，而授权函数的 `team:<团队>` 读 `rx_team.members`。阶段 A 只有 Admin 的命令入口写成员（经镜像）：安装步骤
+ * 在团队 SQL 每个文件自己的事务里、提交之前收回这六个命令的执行权（`install.ts` 的 `closeTeamWritersSql` 按这份签名找），迁移
+ * `202611290001_team_grants.sql` 也收回，阶段 M 改走平台的成员命令时再开放。基线里它们谁都不能执行；平台 SQL 绕过安装步骤重跑、
+ * 把执行权授回去时，核对逐个报出并提示原因。
  */
 export const closedTeamWriters = Object.freeze([
   'rx_team_invite(p_team_id text, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint, p_expected_version integer)',
@@ -58,7 +59,7 @@ export const closedTeamWriters = Object.freeze([
 ]);
 /** 关着的命令重新获得执行权时偏差里附的原因。 */
 const closedWriterReason =
-  '(Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)';
+  '(Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran outside the install step? Run the install step again)';
 
 const tablePrivileges = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 const sequencePrivileges = ['USAGE', 'SELECT', 'UPDATE'];

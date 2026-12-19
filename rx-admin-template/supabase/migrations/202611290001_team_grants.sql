@@ -18,8 +18,9 @@
 --     邀请列表什么都读不到；
 --   - 本来就不给客户端，不动：05 的 rx_team_broadcast()（只授给 service_role），04 的 rx_team.ensure_team()、rx_team.set_member_rules()
 --     （只给迁移所有者），06、07 的 rx_team.commit_writer()、pull_lock()、pull_members()、pull_event()（只给 rx_team_commands）。
---   团队 SQL 每次重跑都会把收回的六个命令授回 authenticated：安装步骤里团队 SQL 之后紧接着全量重跑产品迁移，本文件再收回；平台 SQL
---   绕过安装步骤重跑时，安装集核对（supabase/install-baseline.json 里它们谁都不能执行）逐个报出，重走安装步骤恢复。
+--   团队 SQL 03、04 每次执行都会把收回的六个命令授回 authenticated：安装步骤在这两个文件自己的事务里、提交之前就收回（协作包
+--   install.ts 的 closeTeamWritersSql），安装期间它们一直关着；本文件每次全量重跑照旧再收回一次。平台 SQL 绕过安装步骤重跑时它们
+--   重新开放，安装集核对（supabase/install-baseline.json 里它们谁都不能执行）逐个报出，重走安装步骤恢复。
 --
 -- 二、Admin 的工作区与成员行镜像到 rx_team.teams / rx_team.members，授权函数的 team:<团队> 读镜像：
 --   - 团队行：一个团队的第一个工作区建出时建（名称取那个工作区的），最后一个工作区删掉时删；镜像之外的成员行与平台邀请（只可能是
@@ -137,7 +138,7 @@ CREATE TRIGGER memberships_team_mirror
 
 -- 补齐并校正镜像（每次安装都跑，镜像一致时 rx_team 一侧什么都不写）。先锁住全部工作区行：Admin 的成员命令先锁工作区行（治理行）
 -- 再写成员行、由触发器锁团队行，这里按同一个顺序，与部署期间的成员命令不会互相等待成死锁。缺团队行的补团队行（阶段 A 之前已有的
--- 工作区）。上面六个命令被重新开放的那段时间里（平台 SQL 绕过安装步骤重跑，或升级时团队 SQL 03、04 提交到本文件提交之间）写进来的
+-- 工作区）。上面六个命令被重新开放的那段时间里（平台 SQL 绕过安装步骤重跑之后、重走安装步骤之前）写进来的
 -- 东西撤掉：平台邀请表清空（Admin 的邀请在 admin_private.invitations），没有 Admin 成员行的镜像成员行删掉；每个成员行原样写回一次
 -- 交给上面的触发器重算，缺的补上、被改过的改回，内容没变时不写。
 DO $$

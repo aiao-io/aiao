@@ -21,7 +21,7 @@
     },
     {
       "name": "rx-plugin-team/sql/03-invitations.sql",
-      "summary": "团队 SQL 3/7（平台 US-239）：邀请表 rx_team.invitations 与 public.rx_team_invite / rx_team_invitation_* 定义者函数（四个邀请命令在阶段 A 由 202611290001_team_grants 收回执行权，只留邀请预览）",
+      "summary": "团队 SQL 3/7（平台 US-239）：邀请表 rx_team.invitations 与 public.rx_team_invite / rx_team_invitation_* 定义者函数（四个邀请命令在阶段 A 关着：安装步骤在本文件的事务里、提交之前收回执行权，202611290001_team_grants 也收回；只留邀请预览）",
       "reversible": false,
       "previousRelease": "阶段 A 之前的发布不装团队 SQL；它只新增 rx_team 模式、public 下的团队函数与只读投影 rx_team_refs、角色 rx_team_commands 与 Realtime 消息表上的团队频道策略，上一版代码不读它们",
       "dataImpact": "阶段 A 没有写入（邀请仍走 Admin 的命令入口，平台的邀请命令关着；202611290001_team_grants 每次安装清空这张表）；阶段 M 起邀请存在这里",
@@ -30,7 +30,7 @@
     },
     {
       "name": "rx-plugin-team/sql/04-members.sql",
-      "summary": "团队 SQL 4/7（平台 US-239、US-341）：rx_team.ensure_team()、rx_team.set_member_rules()、public.rx_team_members / rx_team_set_permissions / rx_team_leave / rx_team_invitations 与邀请权限组合的触发器（调权限与退出在阶段 A 由 202611290001_team_grants 收回执行权）",
+      "summary": "团队 SQL 4/7（平台 US-239、US-341）：rx_team.ensure_team()、rx_team.set_member_rules()、public.rx_team_members / rx_team_set_permissions / rx_team_leave / rx_team_invitations 与邀请权限组合的触发器（调权限与退出在阶段 A 关着：安装步骤在本文件的事务里、提交之前收回执行权，202611290001_team_grants 也收回）",
       "reversible": false,
       "previousRelease": "阶段 A 之前的发布不装团队 SQL；它只新增 rx_team 模式、public 下的团队函数与只读投影 rx_team_refs、角色 rx_team_commands 与 Realtime 消息表上的团队频道策略，上一版代码不读它们",
       "dataImpact": "只有函数与触发器，不存数据",

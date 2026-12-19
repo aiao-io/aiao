@@ -172,15 +172,36 @@ const verify = async (connection: InstallConnection = main.pool) =>
 const grantsOf = (who: Identity) =>
   as(who, async client => (await client.query('SELECT scope, permissions FROM public.rx_caller_grants()')).rows);
 /**
- * 团队 SQL 重跑之后、产品迁移重跑之前核对报出的偏差（ADMIN-US-290 阶段 A 复核）：团队 SQL 03、04 把阶段 A 关着的六个平台成员与邀请
- * 命令授回 authenticated，按基线的键序逐个报出。
+ * 绕过安装步骤直接重跑团队 SQL 之后核对报出的偏差（ADMIN-US-290 阶段 A 复核）：团队 SQL 03、04 把阶段 A 关着的六个平台成员与邀请
+ * 命令授回 authenticated，按基线的键序逐个报出（安装步骤在每个团队 SQL 文件的同一个事务里收回，经它装不会出现）。
  */
 const writersReopened = [...closedTeamWriters]
   .sort()
   .map(
     signature =>
-      `function ${signature} gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)`
+      `function ${signature} gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran outside the install step? Run the install step again)`
   );
+
+/**
+ * 阶段 A 关着的六个命令里此刻已建出的那些（团队 SQL 03、04 建出）：访客与登录账号能否执行（两者都含授给 PUBLIC 的执行权），按签名
+ * 的码点排序。
+ */
+async function writerPrivileges(pool: pg.Pool) {
+  const { rows } = await pool.query<{ signature: string; anon: boolean; authenticated: boolean }>(
+    `SELECT p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS signature,
+       has_function_privilege('anon', p.oid, 'EXECUTE') AS anon,
+       has_function_privilege('authenticated', p.oid, 'EXECUTE') AS authenticated
+     FROM pg_proc p
+     WHERE p.pronamespace = 'public'::regnamespace
+       AND p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' = ANY ($1::text[])`,
+    [closedTeamWriters]
+  );
+  return rows.sort((a, b) => (a.signature < b.signature ? -1 : 1));
+}
+/** 六个命令都已建出、访客与登录账号都不能执行时 {@link writerPrivileges} 的结果。 */
+const writersClosed = [...closedTeamWriters]
+  .sort()
+  .map(signature => ({ signature, anon: false, authenticated: false }));
 
 beforeAll(async () => {
   [main, productOnly, partial] = await Promise.all([
@@ -814,7 +835,7 @@ describe('重跑（AC#8）、只做了平台升级的一半（AC#5）与核对�
     expect(await verify()).toEqual([]);
   });
 
-  it('安装步骤的升级：平台脚本与产品的三个覆盖同一个事务提交，产品迁移重跑之前没有任何账号多出或失去授权与分区，核对只报出团队 SQL 重新开放的平台成员与邀请命令；产品迁移重跑之后核对通过', async () => {
+  it('安装步骤的升级：平台脚本与产品的三个覆盖同一个事务提交，产品迁移重跑之前没有任何账号多出或失去授权与分区；团队 SQL 03、04 授回的平台成员与邀请命令在它们自己的事务里就收回，产品迁移重跑之前核对已经通过', async () => {
     const people = [admin, editor, reader, unverified, outsider];
     const access = () =>
       Promise.all(people.map(async who => ({ grants: await grantsOf(who), buckets: await bucketsOf(who) })));
@@ -828,9 +849,10 @@ describe('重跑（AC#8）、只做了平台升级的一半（AC#5）与核对�
       await rm(none, { recursive: true, force: true });
     }
     expect(await access()).toEqual(before);
-    // 团队 SQL 03、04 重跑时把平台的成员与邀请命令授回 authenticated，产品迁移 202611290001_team_grants.sql 再收回、并撤掉这段时间里
-    // 绕过 Admin 写进 rx_team 的成员与邀请（见上面「重跑团队 SQL」用例）
-    expect(await verify()).toEqual(writersReopened);
+    // 团队 SQL 03、04 重跑时把平台的成员与邀请命令授回 authenticated：安装步骤在同一个事务里、提交之前收回，别的连接看不到它们开着
+    // （ADMIN-US-290 阶段 A 复核），不用等产品迁移 202611290001_team_grants.sql
+    expect(await writerPrivileges(main.pool)).toEqual(writersClosed);
+    expect(await verify()).toEqual([]);
     await rerunProductMigrations(main.pool);
     expect(await verify()).toEqual([]);
   }, 180_000);
@@ -965,6 +987,8 @@ describe('团队 SQL 装到一半（ADMIN-US-290 技术笔记）', () => {
       "SELECT to_regclass('public.rx_team_refs') IS NOT NULL AS refs, to_regclass('rx_team.pulls') IS NULL AS no_pulls, to_regnamespace('admin_private') IS NULL AS no_product"
     );
     expect(rows[0]).toEqual({ refs: true, no_pulls: true, no_product: true });
+    // 团队 SQL 03、04 授给 authenticated 的六个命令在各自的事务里就收回：中断在产品迁移之前，它们照样关着
+    expect(await writerPrivileges(half.pool)).toEqual(writersClosed);
     const point = await detectStartPoint(half.pool);
     expect(point.kind).toBe('team-partial');
     expect(point.evidence).toContain(`team SQL 6/${teamScripts.length}`);
@@ -975,4 +999,18 @@ describe('团队 SQL 装到一半（ADMIN-US-290 技术笔记）', () => {
     expect((await detectStartPoint(half.pool)).kind).toBe('installed');
     expect(await verifyInstallSet(half.pool)).toEqual([]);
   }, 180_000);
+
+  // ADMIN-US-290 阶段 A 复核：团队 SQL 03、04 每次执行都把六个命令授回 authenticated。安装步骤在同一个事务里、提交之前收回，
+  // 所以每个团队 SQL 文件提交的那一刻它们都关着，安装期间没有能绕过 Admin 写成员与邀请的窗口
+  it('已装好的库再走安装步骤、在每个团队 SQL 文件提交之后中断：六个平台成员与邀请命令一直关着（访客与登录账号都不能执行），核对通过；装完之后同样', async () => {
+    for (const failAfter of teamScripts) {
+      const failed = await installOn(half.pool, { failAfter }).catch((error: unknown) => error);
+      expect(failed, failAfter).toBeInstanceOf(InjectedInstallFailure);
+      expect(await writerPrivileges(half.pool), failAfter).toEqual(writersClosed);
+      expect(await verifyInstallSet(half.pool), failAfter).toEqual([]);
+    }
+    expect(await installOn(half.pool)).toMatchObject({ mode: 'upgrade', team: teamScripts });
+    expect(await writerPrivileges(half.pool)).toEqual(writersClosed);
+    expect(await verifyInstallSet(half.pool)).toEqual([]);
+  }, 300_000);
 });
