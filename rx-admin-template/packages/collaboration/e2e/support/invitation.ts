@@ -3,11 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { rolePresets, type RoleId } from '../../src/roles.js';
 import { act } from './api.js';
 import { t } from './i18n.js';
+import { memberCommandOf, memberRpcRoute } from './members.js';
 import { firstOpenOnNewDevice } from './session.js';
 
 /**
  * 邀请用例的共享助手（ADMIN-US-245）：落地卡片、绕过界面签发邀请、令牌不进请求地址与本机存储的核对，以及让加入与拒绝的回执丢失。
- * 明文令牌只在邀请链接的片段、页面内存与加入或拒绝命令的请求体里；这里的核对都以一个已知令牌为准。
+ * 明文令牌只在邀请链接的片段、页面内存、签发邀请的响应与加入或拒绝的请求体里；这里的核对都以一个已知令牌为准。
+ * 阶段 M 起（ADMIN-US-290）成员与邀请经平台的 `rx_team_*` RPC，令牌由服务端生成；「命令」同时指协作命令入口与这六个 RPC（`members.ts`）。
  */
 
 /** 落地卡片（`invite-card`）：「还不是成员」页上，已是成员时在内容区上方。 */
@@ -55,8 +57,8 @@ export function linkOf(
   return link.toString();
 }
 /**
- * 以管理员的会话直接向命令入口签发（或重发）一份邀请，令牌由用例自己定，便于核对它没有出现在任何请求地址与本机存储里。
- * 默认编辑者、一小时有效；重发时传原邀请的标识与版本。
+ * 以管理员的会话绕过界面签发（或重发）一份邀请（平台的邀请 RPC，ADMIN-US-290 阶段 M），令牌是服务端返回的那一个，便于核对它没有出现在
+ * 任何请求地址与本机存储里。默认编辑者、一小时有效；重发时传原邀请的标识与版本。
  */
 export async function issueInvitation(
   admin: Page,
@@ -65,7 +67,6 @@ export async function issueInvitation(
   options: {
     role?: RoleId;
     id?: string;
-    token?: string;
     expiresAt?: number;
     expectedVersion?: number;
     /** 以别的账号的页面签发（它须持有成员管理权）。 */
@@ -73,16 +74,16 @@ export async function issueInvitation(
   } = {}
 ): Promise<IssuedInvitation> {
   const id = options.id ?? randomUUID();
-  const token = options.token ?? `${randomUUID()}${randomUUID()}`;
-  await act(options.as ?? admin, workspace, {
+  const issued = await act(options.as ?? admin, workspace, {
     type: 'invite',
     id,
     email,
     permissions: [...rolePresets[options.role ?? 'editor']],
-    tokenHash: token,
     expiresAt: options.expiresAt ?? Date.now() + 3_600_000,
     expectedVersion: options.expectedVersion ?? 0
   });
+  const token = issued['token'];
+  if (typeof token !== 'string') throw new Error(`The invitation response has no token: ${JSON.stringify(issued)}`);
   const link = linkOf(new URL(admin.url()).origin, workspace, id, token);
   return { id, token, link, target: `/${new URL(link).hash}` };
 }
@@ -120,13 +121,19 @@ export function watchTraffic(context: BrowserContext): Traffic {
   });
   return traffic;
 }
-/** 断言明文令牌没有出现在任何请求的地址里；请求体里只允许出现在这些命令里（加入、拒绝，或创建与重发）。 */
+/** 协作命令入口的请求地址。 */
+const commandUrl = /\/collaboration-api\/workspaces\/[^/]+\/[^/]+\/commands$/;
+/**
+ * 断言明文令牌没有出现在任何请求的地址里；请求体里只允许出现在这些命令里（加入、拒绝，或创建与重发）：协作命令入口按请求体的 `type`，
+ * 成员与邀请的平台 RPC 按函数对应的命令（ADMIN-US-290 阶段 M）。
+ */
 export function expectTokenOnlyInCommands(traffic: Traffic, secret: string, commands: string[]) {
   expect(traffic.urls.filter(url => url.includes(secret))).toEqual([]);
   const carriers = traffic.bodies.filter(({ body }) => body.includes(secret));
   for (const { url, body } of carriers) {
-    expect(url, '令牌只出现在命令入口的请求体里').toMatch(/\/collaboration-api\/workspaces\/[^/]+\/[^/]+\/commands$/);
-    expect(commands).toContain((JSON.parse(body) as { type: string }).type);
+    const member = memberCommandOf(url);
+    if (!member) expect(url, '令牌只出现在命令的请求体里').toMatch(commandUrl);
+    expect(commands).toContain(member ?? (JSON.parse(body) as { type: string }).type);
   }
 }
 
@@ -184,25 +191,29 @@ export async function storageLeaks(page: Page, secret: string): Promise<string[]
 const commandRoute = '**/collaboration-api/workspaces/*/*/commands';
 /**
  * 让接下来的 `count` 条命令「请求已到服务端、回执丢了」：请求照常转发并在服务端生效，浏览器却收不到响应（连接被重置）。
- * 浏览器会用同一个幂等键自动重发（最多四次），默认让四次全部丢掉，卡片因此走到结果不确定的核对。次数用完自动撤销。
+ * 浏览器会自动重发（最多四次；协作命令带同一个幂等键，成员与邀请的平台 RPC 带同样的参数，由版本、代次或状态守着不重复生效），默认让
+ * 四次全部丢掉，卡片因此走到结果不确定的核对。成员与邀请的六个平台 RPC 同样算作命令、共用这个次数。次数用完自动撤销。
  */
 export async function loseReceipts(context: BrowserContext, count = 4) {
   let remaining = count;
-  const handler = async (route: Route) => {
+  const unroute = async () => {
+    await Promise.all([context.unroute(commandRoute, handler), context.unroute(memberRpcRoute, handler)]);
+  };
+  async function handler(route: Route) {
     if (route.request().method() !== 'POST' || remaining <= 0) return route.fallback();
     remaining -= 1;
     await route.fetch();
     await route.abort('connectionreset');
-    if (remaining === 0) await context.unroute(commandRoute, handler);
-  };
+    if (remaining === 0) await unroute();
+  }
   await context.route(commandRoute, handler);
+  await context.route(memberRpcRoute, handler);
 }
-/** 数命令入口收到的请求（不拦截、不改动）：证明某个操作没有发请求。 */
+/** 数发出的命令（不拦截、不改动）：协作命令入口与成员与邀请的六个平台 RPC 都算；证明某个操作没有发请求。 */
 export function countCommands(context: BrowserContext): () => number {
   let count = 0;
   context.on('request', request => {
-    if (request.method() === 'POST' && /\/collaboration-api\/workspaces\/[^/]+\/[^/]+\/commands$/.test(request.url()))
-      count += 1;
+    if (request.method() === 'POST' && (commandUrl.test(request.url()) || memberCommandOf(request.url()))) count += 1;
   });
   return () => count;
 }

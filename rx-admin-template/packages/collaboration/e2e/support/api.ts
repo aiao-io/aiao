@@ -1,6 +1,7 @@
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
 import { expect, type BrowserContext, type CDPSession, type Page, type Route } from '@playwright/test';
 import type { Audit, ChangeSet, Commit } from '../../src/model.js';
+import { isMemberCommand, memberCall, memberRpcRoute, pageFetch, pageStack } from './members.js';
 import type { StackKeys, WorkspaceKey } from './types.js';
 
 /**
@@ -17,8 +18,12 @@ export function parsed<T>(
     throw new Error(`${label} 返回 ${status}，正文不是 JSON：${text.slice(0, 200)}`);
   }
 }
-/** 以页面里的会话向协作命令入口提交一条命令（唯一的写路径）。 */
+/**
+ * 以页面里的会话提交一条命令。成员与邀请的六种命令（ADMIN-US-290 阶段 M）换成平台的 `rx_team_*` RPC，结果写成命令入口的形状
+ * （见 `members.ts`）；其余命令发往协作命令入口。
+ */
 export async function api(page: Page, workspace: { teamId: string; appId: string }, command: Record<string, unknown>) {
+  if (isMemberCommand(command)) return memberCall(pageFetch(page), await pageStack(page), workspace.teamId, command);
   const response = await page.evaluate(
     async ({ workspace, command }) => {
       const key = Object.keys(localStorage).find(key => key.startsWith('admin-collaboration-auth:'));
@@ -72,8 +77,17 @@ export async function rest(page: Page, fixture: StackKeys, path: string) {
   );
   return parsed<unknown>(`GET /rest/v1/${path}`, response);
 }
+/**
+ * 阶段 M 起邀请预览是团队级的（ADMIN-US-290，构建计划 M8）：`admin_invitation_preview(p_team_id, p_invitation_id, p_token_hash)` 不再收
+ * `p_app_id`。用例照旧按工作台传参（阶段 C 合入之前全栈用例不改断言），这里去掉它再发；其余函数的参数原样。
+ */
+function teamLevelArgs(fn: string, args: Record<string, unknown>): Record<string, unknown> {
+  if (fn !== 'admin_invitation_preview') return args;
+  return Object.fromEntries(Object.entries(args).filter(([name]) => name !== 'p_app_id'));
+}
 /** 以页面里的会话调用一个读取函数（与浏览器的读取同样经 PostgREST 的 `rpc`，POST 带 JSON 参数）。 */
 export async function rpc(page: Page, fixture: StackKeys, fn: string, args: Record<string, unknown>) {
+  const sent = teamLevelArgs(fn, args);
   const response = await settledRead(() =>
     page.evaluate(
       async ({ url, key, fn, args }) => {
@@ -87,7 +101,7 @@ export async function rpc(page: Page, fixture: StackKeys, fn: string, args: Reco
         });
         return { status: response.status, text: await response.text() };
       },
-      { url: fixture.supabaseUrl, key: fixture.supabaseKey, fn, args }
+      { url: fixture.supabaseUrl, key: fixture.supabaseKey, fn, args: sent }
     )
   );
   return parsed<unknown>(`POST /rest/v1/rpc/${fn}`, response);
@@ -188,7 +202,8 @@ const commandRoute = '**/collaboration-api/workspaces/*/*/commands';
 /**
  * 让命令入口对接下来的 `count` 条命令返回 `status`（默认 503，与命令入口的 `unavailable` 同形：错误码、消息与 `Retry-After`）。
  * 在浏览器上下文里拦截、不转发到命令入口，所以空间状态不变；次数用完自动撤销，也可以提前调用返回的函数撤销。
- * 页面与经 {@link api} 绕过界面发出的命令都经过这里（同一个上下文）。
+ * 页面与经 {@link api} 绕过界面发出的命令都经过这里（同一个上下文）。成员与邀请的六个平台 RPC（ADMIN-US-290 阶段 M）同样算作命令、
+ * 共用这个次数：网关的 5xx 不带 SQLSTATE，应用按没有结果处理（跨源请求，响应带上允许跨源的头）。
  */
 export async function failNextCommands(
   target: Page | BrowserContext,
@@ -196,24 +211,28 @@ export async function failNextCommands(
 ) {
   const context = 'context' in target ? target.context() : target;
   let remaining = count;
-  const handler = async (route: Route) => {
+  const unroute = async () => {
+    await Promise.all([context.unroute(commandRoute, handler), context.unroute(memberRpcRoute, handler)]);
+  };
+  async function handler(route: Route) {
     if (route.request().method() !== 'POST' || remaining <= 0) return route.fallback();
     remaining -= 1;
     const unavailable = status === 503;
     await route.fulfill({
       status,
       contentType: 'application/json',
-      headers: unavailable ? { 'Retry-After': '1' } : {},
+      headers: { 'Access-Control-Allow-Origin': '*', ...(unavailable ? { 'Retry-After': '1' } : {}) },
       body: JSON.stringify({
         error: unavailable ? 'unavailable' : 'internal',
         message: '服务暂时不可用，请稍后按原请求重试',
         details: {}
       })
     });
-    if (remaining === 0) await context.unroute(commandRoute, handler);
-  };
+    if (remaining === 0) await unroute();
+  }
   await context.route(commandRoute, handler);
-  return () => context.unroute(commandRoute, handler);
+  await context.route(memberRpcRoute, handler);
+  return unroute;
 }
 /**
  * 负例断言用的空间状态：经只读投影读出的主干头、分支（任务与各自的头）、版本（提交 ID）与变更请求（PR 的状态、修订与合并预览）。

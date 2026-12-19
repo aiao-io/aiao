@@ -10,6 +10,7 @@ export * from './editor.js';
 export * from './elsewhere.js';
 export * from './i18n.js';
 export * from './invitation.js';
+export * from './members.js';
 export * from './multi-tab.js';
 export * from './realtime.js';
 export * from './scripts.js';

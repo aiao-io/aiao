@@ -14,11 +14,11 @@ import { emailConfirmation, fixtureService, teamAfterDeployed } from './e2e-fixt
  * - 账号与验证码经部署栈的 Auth 管理接口（service key）；
  * - 工作区经初始化步骤（`CollaborationRepository.initialize`，迁移所有者的连接），与部署流水线的初始化相同；团队标识排在部署的那一个
  *   工作台之后，用例的工作台不接管它；接管部署的工作台的 `/__roles?deployed=1` 被拒（只有一次性栈提供）；
- * - 邀请经部署出的命令入口发出，令牌来自真实的验证码登录（部署栈按非对称密钥签发，命令入口按 JWKS 验签）；
+ * - 邀请与接受经部署栈的 PostgREST 调平台的成员与邀请 RPC（ADMIN-US-290 阶段 M），令牌来自真实的验证码登录（部署栈按非对称密钥签发）；
  * - 邮箱验证的夹具（`/__email-confirmed`，ADMIN-US-280）经迁移所有者改认证服务的用户表，只改本轮建的账号。
  * service key 与所有者连接只在测试侧，由运行环境给出（本地预演由 `deploy/scripts/e2e-deployed.mjs` 从 `.env.local` 读出）：
  *   ADMIN_E2E_SUPABASE_URL、ADMIN_E2E_ANON_KEY、ADMIN_E2E_SERVICE_KEY、ADMIN_E2E_OWNER_DATABASE_URL、
- *   ADMIN_E2E_COMMANDS_URL（函数地址）、ADMIN_E2E_FIXTURES_PORT（本进程监听的端口）。
+ *   ADMIN_E2E_FIXTURES_PORT（本进程监听的端口）。
  * 结束时（Playwright 停服务）删除本轮建的全部团队的行与测试账号。
  */
 const required = name => {
@@ -29,7 +29,6 @@ const required = name => {
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const supabaseUrl = required('ADMIN_E2E_SUPABASE_URL');
 const supabaseKey = required('ADMIN_E2E_ANON_KEY');
-const commandBase = required('ADMIN_E2E_COMMANDS_URL');
 const port = Number(required('ADMIN_E2E_FIXTURES_PORT'));
 const auth = createClient(supabaseUrl, required('ADMIN_E2E_SERVICE_KEY'), {
   auth: { persistSession: false, autoRefreshToken: false }
@@ -40,7 +39,7 @@ const schema = parseSchemaManifest(
 const owner = new pg.Pool({ connectionString: required('ADMIN_E2E_OWNER_DATABASE_URL'), max: 4 });
 owner.on('error', error => console.error(`Idle database connection closed: ${error.message}`));
 
-/** 以真实的验证码登录取一个 access token（部署栈签发，命令入口按 JWKS 验签）；用掉的验证码之后由夹具重新签出。 */
+/** 以真实的验证码登录取一个 access token（部署栈签发）；用掉的验证码之后由夹具重新签出。 */
 async function accessToken(account) {
   const link = await auth.auth.admin.generateLink({ type: 'magiclink', email: account.email });
   if (link.error) throw link.error;
@@ -57,7 +56,6 @@ async function accessToken(account) {
 const fixtures = fixtureService({
   auth,
   repository: new CollaborationRepository(owner),
-  commandBase,
   schema,
   supabaseUrl,
   supabaseKey,
@@ -85,5 +83,5 @@ process.once('SIGINT', () => {
 });
 await owner.query('SELECT 1');
 server.listen(port, '127.0.0.1', () =>
-  console.info(`Collaboration deployed fixtures ready at http://127.0.0.1:${port} (commands: ${commandBase})`)
+  console.info(`Collaboration deployed fixtures ready at http://127.0.0.1:${port}`)
 );

@@ -3,9 +3,11 @@ import { rolePresets } from '../../../scripts/dev/accounts.mjs';
 
 /**
  * 三端协作 E2E 的测试夹具（两种目标共用）：建测试账号与工作区、签发验证码，结束时删掉本轮建的全部行与账号。
- * - 本机隔离栈（`browser-server.mjs`）：命令入口由测试服务自己起，夹具经它发邀请；
+ * - 本机隔离栈（`browser-server.mjs`）：命令入口由测试服务自己起；
  * - 已部署目标（`deployed-fixtures.mjs`，ADMIN-US-217 AC#5）：命令入口与三端都是部署出来的，夹具只经部署栈的管理接口
  *   （Auth 管理接口用 service key）与初始化步骤（迁移所有者的连接）准备数据，service key 与所有者连接只在测试侧。
+ * 成员与邀请（ADMIN-US-290 阶段 M）与页面同一条写路径：经栈的 PostgREST，以账号本人的令牌调平台的 `rx_team_*` RPC（{@link fixtureService} 的
+ * `rpc`），邀请的令牌由服务端生成、只在邀请的响应里出现一次，交给用例的就是它。
  * 两种目标的差别只在 `accessToken`：隔离栈按它的 HS256 共享密钥签令牌，已部署目标以真实的验证码登录取令牌（ES256）。
  */
 
@@ -44,9 +46,8 @@ export const workspaceTables = [
  * @param {import('@supabase/supabase-js').SupabaseClient} options.auth service key 的 Supabase 客户端（只用 Auth 管理接口）
  * @param {{ initialize(input: object): Promise<unknown>, registerSchema(input: object): Promise<unknown>, setQuota(input: object): Promise<unknown> }} options.repository
  *   以迁移所有者连接的仓储（初始化工作区；部署方登记数据模式，ADMIN-US-246；部署方设置配额，ADMIN-US-248）
- * @param {string} options.commandBase 命令入口的地址（其后接 `/workspaces/:team/:app/commands`）
  * @param {unknown} options.schema 产品的数据模式清单
- * @param {string} options.supabaseUrl 浏览器使用的 Supabase 地址
+ * @param {string} options.supabaseUrl 浏览器使用的 Supabase 地址（夹具也经它的 PostgREST 调成员与邀请 RPC）
  * @param {string} options.supabaseKey 公开 anon key
  * @param {(account: { id: string, email: string }) => Promise<string>} options.accessToken 取一个已登录用户的 access token
  * @param {(workspace: { teamId: string, appId: string }, commitId: string, source: string) => Promise<void>} [options.legacyMerge]
@@ -239,7 +240,7 @@ export function fixtureService(options) {
   }
   /**
    * 一组测试数据：三个已验证邮箱的账号（管理员、审核者、第二审核者），管理员名下的一个工作区（数据模式清单按正式初始化登记）
-   * 与发给审核者的一份邀请（经命令入口发出），另有一个只有管理员的隔离团队；`?sideApp=1` 时再建同一团队下的另一个应用。
+   * 与发给审核者的一份邀请（经平台的邀请 RPC 发出），另有一个只有管理员的隔离团队；`?sideApp=1` 时再建同一团队下的另一个应用。
    * 验证码最后签出，保证交给测试的都还有效。
    * @param {string} url 请求路径（带查询串）
    */
@@ -267,29 +268,14 @@ export function fixtureService(options) {
       admin,
       schema: options.schema
     });
+    // 邀请经平台的成员与邀请 RPC 发出，与管理员在页面上发邀请走同一条写路径；令牌是服务端返回的那一个
     const invitation = randomUUID();
-    const token = randomUUID();
-    // 邀请经命令入口发出（入口在服务端对令牌取摘要），与管理员在页面上发邀请走同一条写路径
-    const invited = await fetch(`${options.commandBase}/workspaces/${teamId}/${appId}/commands`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${await options.accessToken(admin)}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        type: 'invite',
-        id: invitation,
-        email: reviewer.email,
-        permissions: rolePresets.reviewer,
-        tokenHash: token,
-        expiresAt: Date.now() + 3600000,
-        expectedVersion: 0,
-        operationId: randomUUID()
-      })
-    });
-    if (!invited.ok) throw new Error(`Fixture invitation failed: ${invited.status} ${await invited.text()}`);
+    const token = await invite(admin, teamId, invitation, reviewer.email, rolePresets.reviewer);
     // 隔离团队的标识排在主工作区之后（`z-` 前缀，C12：账号可见多个工作区时按标识顺序取第一个），管理员进入的工作台稳定是主工作区
     const secondary = { teamId: `z-${randomUUID()}`, appId, name: `隔离团队-${suffix.slice(0, 8)}` };
     teams.push(secondary.teamId);
     await options.repository.initialize({ ...secondary, bootstrapKey: randomUUID(), admin, schema: options.schema });
-    // 可选：同一团队下的另一个应用（RLS 矩阵的跨应用用例），只有管理员
+    // 可选：同一团队下的另一个应用（RLS 矩阵的同团队用例）。成员是团队级的（ADMIN-US-290 阶段 M），团队的成员也是它的成员
     const side = sideApp ? { teamId, appId: 'side-app', name: `旁路应用-${suffix.slice(0, 8)}` } : undefined;
     if (side)
       await options.repository.initialize({ ...side, bootstrapKey: randomUUID(), admin, schema: options.schema });
@@ -316,22 +302,48 @@ export function fixtureService(options) {
     users.push(created.data.user.id);
     return { id: created.data.user.id, email, verified: true, otp: '' };
   }
-  /** 以某个账号经命令入口发一条命令（与页面上发出的命令同一条写路径），失败时带上命令类型、状态码与正文报错。 */
-  async function command(account, workspace, body) {
-    const response = await fetch(`${options.commandBase}/workspaces/${workspace.teamId}/${workspace.appId}/commands`, {
+  /**
+   * 以某个账号经 PostgREST 调一个平台 RPC（与页面同一条写路径：公开 key 加账号本人的令牌），失败时带上函数名、状态码与正文报错。
+   * @param {{ id: string, email: string }} account
+   * @param {string} fn `public` 里的函数名
+   * @param {Record<string, unknown>} args 参数名到取值
+   */
+  async function rpc(account, fn, args) {
+    const response = await fetch(`${options.supabaseUrl}/rest/v1/rpc/${fn}`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${await options.accessToken(account)}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ ...body, operationId: randomUUID() })
+      headers: {
+        apikey: options.supabaseKey,
+        authorization: `Bearer ${await options.accessToken(account)}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify(args)
     });
-    if (!response.ok) throw new Error(`Fixture ${body.type} failed: ${response.status} ${await response.text()}`);
+    if (!response.ok) throw new Error(`Fixture ${fn} failed: ${response.status} ${await response.text()}`);
     return response.json();
+  }
+  /**
+   * 管理员经 `rx_team_invite` 发一份新邀请（一小时有效），返回服务端生成的令牌（只在这次响应里出现）。
+   * @returns {Promise<string>}
+   */
+  async function invite(admin, teamId, id, email, permissions) {
+    const issued = await rpc(admin, 'rx_team_invite', {
+      p_team_id: teamId,
+      p_invitation_id: id,
+      p_email: email,
+      p_permissions: [...permissions],
+      p_expires_at: Date.now() + 3600000,
+      p_expected_version: 0
+    });
+    if (typeof issued?.token !== 'string')
+      throw new Error(`Fixture rx_team_invite returned no token: ${JSON.stringify(issued)}`);
+    return issued.token;
   }
   /**
    * 角色夹具（ADMIN-US-225，D-25 改写）：五个角色账号（管理员、合并者、编辑者、审核者、只读成员，权限取 `scripts/dev/accounts.mjs`
    * 的角色预设）与一个工作台（一个部署一个工作台，C12）。主干保护默认需要审核（初始化的默认策略：一个审核阶段）；
    * `?protection=none` 时为无需审核（可信初始化的初始档，修订 1，ADMIN-US-243 AC#14），两种进入主干的流程靠切换主干保护覆盖，
-   * 不再靠两个空间。管理员是初始管理员，其余四个账号经 `invite` 与 `accept_invite` 两条命令加入（与界面上邀请、接受同一条
-   * 写路径）。`?schema=older` 时工作台按落后一个编号的清单初始化（ADMIN-US-246 AC#6）。`?extra=n` 另建 n 个不属于任何工作台的账号（新账号、非成员与邮箱不匹配的受邀人）。
+   * 不再靠两个空间。管理员是初始管理员，其余四个账号经平台的 `rx_team_invite` 与 `rx_team_invitation_accept` 加入（与界面上邀请、接受
+   * 同一条写路径，ADMIN-US-290 阶段 M）。`?schema=older` 时工作台按落后一个编号的清单初始化（ADMIN-US-246 AC#6）。`?extra=n` 另建 n 个不属于任何工作台的账号（新账号、非成员与邮箱不匹配的受邀人）。
    * 只用现有入口，不新增服务端命令与迁移；验证码最后签出，保证交给测试的都还有效。
    * @param {string} url 请求路径（带查询串）
    */
@@ -370,17 +382,12 @@ export function fixtureService(options) {
     if (lock) await alignPublished(lock);
     for (const role of Object.keys(rolePresets).filter(item => item !== 'admin')) {
       const id = randomUUID();
-      const token = randomUUID();
-      await command(accounts.admin, workbench, {
-        type: 'invite',
-        id,
-        email: accounts[role].email,
-        permissions: rolePresets[role],
-        tokenHash: token,
-        expiresAt: Date.now() + 3600000,
-        expectedVersion: 0
+      const token = await invite(accounts.admin, workbench.teamId, id, accounts[role].email, rolePresets[role]);
+      await rpc(accounts[role], 'rx_team_invitation_accept', {
+        p_team_id: workbench.teamId,
+        p_invitation_id: id,
+        p_token: token
       });
-      await command(accounts[role], workbench, { type: 'accept_invite', id, tokenHash: token });
     }
     for (const account of [...Object.values(accounts), ...extra]) account.otp = await newOtp(account.email);
     return {

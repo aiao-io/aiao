@@ -26,9 +26,10 @@ import { fixtureService } from './e2e-fixtures.mjs';
  * - 命令入口有两种运行模式，由 `ADMIN_E2E_COMMANDS` 显式选择（ADMIN-US-220）：
  *   - `node`（默认）：本进程里的 Node 协作服务；
  *   - `edge`：本机 `supabase/edge-runtime` 容器里的 Edge Function（esbuild 产物，限额同线上），加入隔离栈的 docker 网络直连数据库，
- *     经隔离栈的网关向 Auth 确认邮箱；这时没有任何 Node 协作服务在运行，本进程只托管三端静态页面与测试夹具。
+ *     经隔离栈的网关探测 Auth、读公开目录；这时没有任何 Node 协作服务在运行，本进程只托管三端静态页面与测试夹具。
  *   两种模式下入口都以协作专用数据库角色连库（口令每轮随机，由迁移所有者在迁移之后设置），身份按隔离栈的 HS256 共享密钥本地验签。
- * - 迁移、初始化工作区（部署期的初始化步骤）与结束时的清理以迁移所有者（postgres）执行；夹具里的邀请也经命令入口发出。
+ * - 迁移、初始化工作区（部署期的初始化步骤）与结束时的清理以迁移所有者（postgres）执行；夹具里的邀请与接受经隔离栈的 PostgREST 调平台的
+ *   成员与邀请 RPC（ADMIN-US-290 阶段 M），与页面同一条写路径。
  * - 隔离栈的数据库端口没有发布到宿主机（docker/docker-compose.ci.yml 共用，不改），这里在本机开一个 TCP 端口，
  *   每个连接经 `docker exec -i <db> nc 127.0.0.1 5432` 原样转发字节：只是传输，不改写任何 SQL。
  * - 每个用例的团队 ID 都是随机 UUID，数据按团队隔离；结束时删除本轮建的全部团队的行与测试账号（夹具见 `e2e-fixtures.mjs`，
@@ -160,7 +161,7 @@ function databaseUrl(host, port, user, password) {
   url.password = password;
   return url.href;
 }
-/** 以隔离栈的 HS256 共享密钥签一个已登录用户的 access token：夹具经命令入口发邀请时用（与 GoTrue 签发的令牌同形）。 */
+/** 以隔离栈的 HS256 共享密钥签一个已登录用户的 access token：夹具调成员与邀请 RPC 时用（与 GoTrue 签发的令牌同形）。 */
 function accessToken(account) {
   const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
   const input = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({
@@ -248,7 +249,7 @@ try {
     edge = await startEdgeFunction({
       network: await containerNetwork(stackDatabase),
       env: {
-        // 函数经隔离栈的网关（docker 网络内）向 Auth 确认邮箱；浏览器拿到的公开地址仍是宿主机上的网关端口
+        // 函数经隔离栈的网关（docker 网络内）探测 Auth、读公开目录；浏览器拿到的公开地址仍是宿主机上的网关端口
         SUPABASE_URL: `http://${stackGateway}:8000`,
         ADMIN_PUBLIC_SUPABASE_URL: supabaseUrl,
         SUPABASE_ANON_KEY: supabaseKey,
@@ -276,7 +277,6 @@ try {
   fixtures = fixtureService({
     auth,
     repository: new CollaborationRepository(owner),
-    commandBase,
     schema,
     supabaseUrl,
     supabaseKey,
