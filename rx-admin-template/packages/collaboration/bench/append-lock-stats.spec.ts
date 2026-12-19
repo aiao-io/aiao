@@ -57,15 +57,9 @@ describe('按采样记时间', () => {
       sample({ name: 'bench:order:0', waitType: 'Lock', waitEvent: 'advisory', append: false }),
       sample({ name: 'bench:checkout:0', waitType: 'Lock', waitEvent: 'advisory', append: false })
     ];
-    attribute(rows, 10, 2, opOf, tally);
-    attribute(
-      [sample({ name: 'bench:order:0', append: true, waitType: 'IO', waitEvent: 'WALSync' })],
-      13,
-      3,
-      opOf,
-      tally
-    );
-    attribute([sample({ name: 'bench:order:0' })], 18, 5, opOf, null);
+    attribute(rows, 2, opOf, tally);
+    attribute([sample({ name: 'bench:order:0', append: true, waitType: 'IO', waitEvent: 'WALSync' })], 3, opOf, tally);
+    attribute([sample({ name: 'bench:order:0' })], 5, opOf, null);
     expect(cart.phases).toEqual({ ...zero, client: 2 });
     expect(cart.hold).toBe(2);
     expect(cart.holdPhases).toEqual({ ...zero, client: 2 });
@@ -75,11 +69,11 @@ describe('按采样记时间', () => {
     expect(tally).toEqual({ samples: 2, elapsed: 5, occupied: 5, queue: 4, intervals: [2, 3] });
   });
 
-  it('操作在上一次采样之后才开始：只记它开始之后的那一段', () => {
+  it('采样稀疏时也记整段间隔：在途的操作各记 dt，不按开始时间截短（截短会让比操作还长的间隔系统性地少记）', () => {
     const op = newOp('order', 9);
-    attribute([sample({ append: true })], 10, 4, () => op, null);
-    expect(op.phases.cpu).toBe(1);
-    expect(op.hold).toBe(1);
+    attribute([sample({ append: true })], 25, () => op, null);
+    expect(op.phases.cpu).toBe(25);
+    expect(op.hold).toBe(25);
   });
 });
 
@@ -114,8 +108,8 @@ describe('分位数与汇总', () => {
       errorCodes: { '40P01': 1 },
       throughput: 1,
       latencyMs: { mean: 20, p50: 10, p95: 30, p99: 30, max: 30 },
-      appendWaitMs: { mean: 11, p50: 4, p95: 18, p99: 18 },
-      holdMs: { mean: 1, p95: 1 },
+      appendWaitMs: 11,
+      holdMs: 1,
       holdShare: { appendWait: 0, otherLock: 0, io: 0.25, cpu: 0.5, client: 0.25 },
       share: { appendWait: 0.55, otherLock: 0, io: 0, cpu: 0.225, client: 0, unsampled: 0.225 }
     });
@@ -135,7 +129,7 @@ describe('分位数与汇总', () => {
     });
     const free = newOp('publish-prep', 0);
     free.end = 3;
-    expect(summarize([free], 1000)).toMatchObject({ holdMs: { mean: 0, p95: 0 }, holdShare: null });
+    expect(summarize([free], 1000)).toMatchObject({ holdMs: 0, holdShare: null });
   });
 });
 

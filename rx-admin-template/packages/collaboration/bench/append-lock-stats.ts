@@ -64,12 +64,14 @@ export function phaseOf({ state, waitType, append }: BackendSample): Phase {
 }
 
 /**
- * 把时刻 `at` 的一次采样记下来：距上一次采样的间隔 `dt` 记到每条连接在途的操作上（按它此刻所处的段；操作在这段间隔里才开始的，
- * 只记开始之后的部分），持有日志锁的另记持有时间与持有期间所处的段；`tally` 不为 null（测量窗里）时累计锁的占用与排队。
+ * 把一次采样记下来：距上一次采样的间隔 `dt` 整段记到发出采样时每条连接在途的操作上（按它此刻所处的段），持有日志锁的另记持有时间
+ * 与持有期间所处的段；`tally` 不为 null（测量窗里）时累计锁的占用与排队。
+ *
+ * 这是按时间均匀抽样的估计：单个操作记到的是 0 或若干个 `dt`，但同一类操作的各段之和、平均值与占比是无偏的；采样间隔比操作长时，
+ * 单个操作的分位数没有意义，所以汇总只给平均值。
  */
 export function attribute(
   rows: readonly BackendSample[],
-  at: number,
   dt: number,
   opOf: (name: string) => OpRecord | null,
   tally: LockTally | null
@@ -77,12 +79,11 @@ export function attribute(
   for (const row of rows) {
     const op = opOf(row.name);
     if (!op) continue;
-    const span = Math.min(dt, at - op.start);
     const phase = phaseOf(row);
-    op.phases[phase] += span;
+    op.phases[phase] += dt;
     if (row.append !== true) continue;
-    op.hold += span;
-    op.holdPhases[phase] += span;
+    op.hold += dt;
+    op.holdPhases[phase] += dt;
   }
   if (!tally) return;
   tally.samples += 1;
@@ -120,13 +121,13 @@ export interface TypeSummary {
   /** 每秒成功的次数。 */
   throughput: number;
   latencyMs: (Distribution & { max: number }) | null;
-  /** 每次排日志锁的时间（按采样估计）。 */
-  appendWaitMs: Distribution | null;
-  /** 每次持有日志锁的时间（按采样估计）。 */
-  holdMs: { mean: number; p95: number } | null;
+  /** 平均每次排日志锁的时间（按采样估计）。 */
+  appendWaitMs: number | null;
+  /** 平均每次持有日志锁的时间（按采样估计）。 */
+  holdMs: number | null;
   /** 持有期间各段之和占持有时间之和的比例（持有者在算、等 IO 还是等客户端）；没有持有过时为 null。 */
   holdShare: Record<Phase, number> | null;
-  /** 各段之和占耗时之和的比例；`unsampled` 是两次采样之间没覆盖到的部分（操作开始与结束处的零头）。 */
+  /** 各段之和占耗时之和的比例；`unsampled` 是实测耗时与采样估计之差的占比（抽样误差，可正可负）。 */
   share: (Record<Phase, number> & { unsampled: number }) | null;
 }
 
@@ -171,8 +172,8 @@ export function summarize(ops: readonly OpRecord[], windowMs: number): TypeSumma
   return {
     ...base,
     latencyMs: { ...distribution(latency), max: round(Math.max(...latency), 1) },
-    appendWaitMs: distribution(ok.map(op => op.phases.appendWait)),
-    holdMs: { mean: round(mean(holds), 1), p95: round(percentile(holds, 0.95), 1) },
+    appendWaitMs: round(mean(ok.map(op => op.phases.appendWait)), 1),
+    holdMs: round(mean(holds), 1),
     holdShare: held ? partsOf(ok, op => op.holdPhases, held) : null,
     share: shares(ok)
   };

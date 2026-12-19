@@ -55,19 +55,21 @@ import {
  * 档位按 BENCH_MIX 的配比分配角色；每一档另有一个发布者在后台按 BENCH_PUBLISH_INTERVAL_MS 的节奏合并（不计入并发数）。各档之前先跑
  * 单独一类、一个客户端、没有发布者的基线（`solo-*`），作为不排队时的耗时。
  *
- * 排锁时间按采样估计：另一条超级用户连接不停地读 `pg_stat_activity` 左连 `pg_locks` 里这把锁的那一行，按连接的 `application_name`
- * 找到发出采样时它在途的操作，把距上一次采样的间隔记到操作所处的那一段（排这把锁、等别的锁、等 IO、在算、等客户端），持有者另记
- * 持有时间与持有期间所处的段；同时累计锁被占用的时长与排队人数（归类规则见 `append-lock-stats.ts`）。合并那条连接另记下每次合并发出的
+ * 排锁时间按采样估计：另一条超级用户连接每隔 BENCH_SAMPLE_INTERVAL_MS 读一次 `pg_stat_activity` 左连 `pg_locks` 里这把锁的那一行，
+ * 按连接的 `application_name` 找到发出采样时它在途的操作，把距上一次采样的间隔记到操作所处的那一段（排这把锁、等别的锁、等 IO、
+ * 在算、等客户端），持有者另记持有时间与持有期间所处的段；同时累计锁被占用的时长与排队人数（归类与估计方法见 `append-lock-stats.ts`）。
+ * 读 `pg_locks` 要拿锁管理器的全部分区锁，一次接一次地读会拖慢放锁与授锁：8 个客户端起吞吐反而随并发下降，64 个时只剩十分之一，
+ * 所以默认每 20 毫秒采一次。合并那条连接另记下每次合并发出的
  * 语句，数出从写主干记录（发布触发器在这一句里写公开投影、拿到日志锁）到提交一共几次往返。
  *
  * 环境变量：
  * - BENCH_LEVELS（默认 1,2,4,8,16,32,64）：并发档位；BENCH_MIX（默认 cart:2,checkout:1,order:1）：角色配比。
- * - BENCH_WARMUP_MS（默认 3000）与 BENCH_DURATION_MS（默认 20000）：每档的预热与测量时长；BENCH_SOLO_MS（默认 10000，0 跳过）：
+ * - BENCH_WARMUP_MS（默认 3000）与 BENCH_DURATION_MS（默认 20000）：每档的预热与测量时长；BENCH_SOLO_MS（默认 20000，0 跳过）：
  *   每类基线的测量时长。
  * - BENCH_PUBLISHERS（默认 1，只能是 0 或 1：同一个工作台的合并按主干头排队，多一个发布者只会互相使旧）、
  *   BENCH_PUBLISH_INTERVAL_MS（默认 1000，相邻两次合并开始的间隔，0 为一次接一次）、BENCH_PUBLISH_ITEMS（默认 20）。
  * - BENCH_VACUUM（默认 1）：每档之前 `VACUUM (ANALYZE)` 与 `CHECKPOINT`，各档从同样的状态开始。
- * - BENCH_SAMPLE_INTERVAL_MS（默认 0，一次接一次）：相邻两次采样之间的停顿，用来核对采样本身对吞吐的影响。
+ * - BENCH_SAMPLE_INTERVAL_MS（默认 20）：相邻两次采样之间的停顿；设成 0（一次接一次）可以复现采样本身对吞吐的影响。
  * - BENCH_LABEL（写进结果的说明）、BENCH_OUT（结果 JSON 的路径，默认 `test-output/append-lock/` 下按时间命名）。
  */
 const run = promisify(execFile);
@@ -85,12 +87,12 @@ const config = {
   mix: parseMix(process.env['BENCH_MIX'] ?? 'cart:2,checkout:1,order:1'),
   warmupMs: numberEnv('BENCH_WARMUP_MS', '3000'),
   durationMs: numberEnv('BENCH_DURATION_MS', '20000'),
-  soloMs: numberEnv('BENCH_SOLO_MS', '10000'),
+  soloMs: numberEnv('BENCH_SOLO_MS', '20000'),
   publishers: numberEnv('BENCH_PUBLISHERS', '1'),
   publishIntervalMs: numberEnv('BENCH_PUBLISH_INTERVAL_MS', '1000'),
   publishItems: numberEnv('BENCH_PUBLISH_ITEMS', '20'),
   vacuum: (process.env['BENCH_VACUUM'] ?? '1') === '1',
-  sampleIntervalMs: numberEnv('BENCH_SAMPLE_INTERVAL_MS', '0'),
+  sampleIntervalMs: numberEnv('BENCH_SAMPLE_INTERVAL_MS', '20'),
   label: process.env['BENCH_LABEL'] ?? '',
   out: process.env['BENCH_OUT'] ?? ''
 };
@@ -165,7 +167,7 @@ async function sampleLoop(
     const inFlight = new Map([...registry].map(([name, slot]) => [name, slot.current]));
     const { rows } = await client.query<BackendSample>(samplerSql, [...stack.lockKey]);
     const opOf = (name: string) => inFlight.get(name) ?? null;
-    attribute(rows, at, Math.min(at - last, maxGapMs), opOf, window.measuring ? tally : null);
+    attribute(rows, Math.min(at - last, maxGapMs), opOf, window.measuring ? tally : null);
     last = at;
     if (config.sampleIntervalMs) await sleep(config.sampleIntervalMs);
   }
@@ -361,7 +363,7 @@ function printLevel(result: LevelResult): void {
     console.log(
       `  ${type.padEnd(13)} ${String(summary.throughput).padStart(7)}/s  p50=${latency?.p50 ?? '-'} ` +
         `p95=${latency?.p95 ?? '-'} p99=${latency?.p99 ?? '-'}ms ` +
-        `wait=${summary.appendWaitMs?.mean ?? '-'}ms(${pct(summary.share?.appendWait)}) hold=${summary.holdMs?.mean ?? '-'}ms` +
+        `wait=${summary.appendWaitMs ?? '-'}ms(${pct(summary.share?.appendWait)}) hold=${summary.holdMs ?? '-'}ms` +
         `(cpu ${pct(holdShare?.cpu)} io ${pct(holdShare?.io)} client ${pct(holdShare?.client)}) errors=${summary.errors}`
     );
   }
