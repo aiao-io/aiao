@@ -169,3 +169,177 @@ describe('checkTeamRecords：按清单检查合并结果', () => {
     expect(() => demandNoFindings([], 'ok')).not.toThrow();
   });
 });
+
+describe('US-340 清单的取值规则：类型、格式、范围与步长', () => {
+  const typed: TeamSchemaManifest = {
+    version: 1,
+    entities: [
+      {
+        namespace: 'public',
+        entity: 'Price',
+        fields: [
+          { name: 'stock', type: 'integer', min: 1, max: 100 },
+          { name: 'ratio', type: 'number', min: 0, step: 0.1 },
+          { name: 'label', type: 'string' },
+          { name: 'contact', type: 'string', format: 'email' },
+          { name: 'site', type: 'string', format: 'url' },
+          { name: 'phone', type: 'string', format: 'phone' },
+          { name: 'ref', type: 'string', format: 'uuid' },
+          { name: 'active', type: 'boolean' },
+          { name: 'listed', type: 'date' },
+          { name: 'size', type: 'string', values: ['S', 'M'] }
+        ]
+      }
+    ]
+  };
+  const findings = async (fields: Record<string, unknown>) => {
+    const records = [price('p1', fields)];
+    const found = await checkTeamRecords(typed, records, [], teamRecordLookupOf(records));
+    return found.map(item => [item.field, item.problem]);
+  };
+
+  it('带规则的清单通过形状校验；规则配错的逐项指出位置', () => {
+    expect(() => assertTeamSchema(typed)).not.toThrow();
+    const field = (rule: Record<string, unknown>) => ({
+      version: 1,
+      entities: [{ namespace: 'p', entity: 'A', fields: [{ name: 'x', ...rule }] }]
+    });
+    const at = (rule: Record<string, unknown>) => failure(() => assertTeamSchema(field(rule))).details['path'];
+    expect(at({ type: 'money' })).toBe('$.entities[0].fields[0].type');
+    expect(at({ format: 'email' })).toBe('$.entities[0].fields[0].format');
+    expect(at({ type: 'number', format: 'email' })).toBe('$.entities[0].fields[0].format');
+    expect(at({ type: 'string', format: 'fax' })).toBe('$.entities[0].fields[0].format');
+    expect(at({ type: 'string', min: 1 })).toBe('$.entities[0].fields[0].min');
+    expect(at({ min: 1 })).toBe('$.entities[0].fields[0].min');
+    expect(at({ type: 'number', max: Number.POSITIVE_INFINITY })).toBe('$.entities[0].fields[0].max');
+    expect(at({ type: 'number', min: 5, max: 1 })).toBe('$.entities[0].fields[0].max');
+    expect(at({ type: 'number', step: 0 })).toBe('$.entities[0].fields[0].step');
+    expect(at({ type: 'integer', step: '1' })).toBe('$.entities[0].fields[0].step');
+  });
+
+  it('合规的取值没有发现；空值只归必填管', async () => {
+    expect(
+      await findings({
+        stock: 100,
+        ratio: 0.3,
+        label: '',
+        contact: 'a@b.cn',
+        site: 'https://example.com/x',
+        phone: '+86 (10) 1234-5678',
+        ref: 'AAAAAAAA-0000-4000-8000-000000000001',
+        active: 0,
+        listed: '2026-12-18T08:00:00+08:00',
+        size: 'M'
+      })
+    ).toEqual([]);
+    expect(await findings({ stock: null, listed: '' })).toEqual([]);
+  });
+
+  it('类型不对是 type，格式不对是 format，越界或不在步长刻度上是 range；每个字段至多一条', async () => {
+    expect(
+      await findings({
+        stock: 3.5,
+        ratio: 0.35,
+        label: 7,
+        contact: 'a @b.cn',
+        site: 'not a url',
+        phone: 'call me',
+        ref: 'p1',
+        active: 'yes',
+        listed: '2026-02-30',
+        size: 7
+      })
+    ).toEqual([
+      ['active', 'type'],
+      ['contact', 'format'],
+      ['label', 'type'],
+      ['listed', 'type'],
+      ['phone', 'format'],
+      ['ratio', 'range'],
+      ['ref', 'format'],
+      ['site', 'format'],
+      ['size', 'type'],
+      ['stock', 'type']
+    ]);
+    expect(await findings({ stock: 101, ratio: -0.1 })).toEqual([
+      ['ratio', 'range'],
+      ['stock', 'range']
+    ]);
+    expect(await findings({ stock: 0, size: 'L', listed: 'not-a-date', active: 2 })).toEqual([
+      ['active', 'type'],
+      ['listed', 'type'],
+      ['size', 'value'],
+      ['stock', 'range']
+    ]);
+  });
+
+  it('唯一值按规范化之后比较：布尔的 1 与 true、同一时刻的不同日期写法相同；不带类型的字段照旧按原值', async () => {
+    const unique: TeamSchemaManifest = {
+      version: 1,
+      entities: [
+        {
+          namespace: 'public',
+          entity: 'Price',
+          fields: [
+            { name: 'featured', type: 'boolean', unique: true },
+            { name: 'launch', type: 'date', unique: true },
+            { name: 'raw', unique: true }
+          ]
+        }
+      ]
+    };
+    const records = [
+      price('p1', { featured: true, launch: '2026-12-18', raw: true }),
+      price('p2', { featured: 1, launch: '2026-12-18T00:00:00Z', raw: 1 }),
+      price('p3', { featured: false, launch: '2026-12-18T08:00:00+08:00' }),
+      price('p4', { featured: 0, launch: '2026-12-18T08:00:00' })
+    ];
+    const found = await checkTeamRecords(unique, records, [], teamRecordLookupOf(records));
+    expect(found.map(item => [item.entityId, item.field, item.problem])).toEqual([
+      ['p1', 'featured', 'unique'],
+      ['p1', 'launch', 'unique'],
+      ['p2', 'featured', 'unique'],
+      ['p2', 'launch', 'unique'],
+      ['p3', 'featured', 'unique'],
+      ['p3', 'launch', 'unique'],
+      ['p4', 'featured', 'unique']
+    ]);
+  });
+
+  it('取值集合按同一套规范化比较：布尔字段收 1 当 true，日期字段按时刻；不带类型的字段照旧按原值', async () => {
+    const valued: TeamSchemaManifest = {
+      version: 1,
+      entities: [
+        {
+          namespace: 'public',
+          entity: 'Price',
+          fields: [
+            { name: 'flag', type: 'boolean', values: [true] },
+            { name: 'day', type: 'date', values: ['2026-12-18T00:00:00.000Z'] },
+            { name: 'raw', values: [true] }
+          ]
+        }
+      ]
+    };
+    const records = [
+      price('p1', { flag: 1, day: '2026-12-18', raw: true }),
+      price('p2', { flag: 0, day: '2026-12-19', raw: 1 })
+    ];
+    const found = await checkTeamRecords(valued, records, [], teamRecordLookupOf(records));
+    expect(found.map(item => [item.entityId, item.field, item.problem])).toEqual([
+      ['p2', 'day', 'value'],
+      ['p2', 'flag', 'value'],
+      ['p2', 'raw', 'value']
+    ]);
+  });
+
+  it('内存视图按类型规范化查找：给了类型按规范化的取值，不给照旧按原值', async () => {
+    const records = [price('p1', { featured: 1, launch: '2026-12-18T08:00:00+08:00' })];
+    const lookup = teamRecordLookupOf(records);
+    const entity = { namespace: 'public', entity: 'Price' };
+    expect(await lookup.byField(entity, 'featured', [true], 'boolean')).toHaveLength(1);
+    expect(await lookup.byField(entity, 'featured', [true])).toHaveLength(0);
+    expect(await lookup.byField(entity, 'launch', ['2026-12-18T00:00:00.000Z'], 'date')).toHaveLength(1);
+    expect(await lookup.byField(entity, 'launch', ['2026-12-18T00:00:00.000Z'])).toHaveLength(0);
+  });
+});

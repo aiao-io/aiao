@@ -8,6 +8,7 @@
  */
 import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import type { TeamCommitPartition } from '../commit-protocol.js';
+import { teamUniqueProbesOf, teamUniqueValueOf } from '../pull-checks.js';
 import type {
   TeamAutoMerge,
   TeamCandidate,
@@ -15,7 +16,8 @@ import type {
   TeamPullState,
   TeamRecordKey,
   TeamReview,
-  TeamReviewVerdict
+  TeamReviewVerdict,
+  TeamSchemaField
 } from '../pull-protocol.js';
 import { canonicalJson, type TeamChangeUnit, type TeamRecord } from '../pull-records.js';
 import type { TeamMemberState } from '../pull-rules.js';
@@ -306,18 +308,32 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
     partition: TeamCommitPartition,
     entity: Pick<TeamRecordKey, 'namespace' | 'entity'>,
     field: string,
-    values: readonly unknown[]
+    values: readonly unknown[],
+    type?: TeamSchemaField['type']
   ): Promise<TeamRecord[]> {
     if (values.length === 0) return [];
-    const probes = values.map(value => JSON.stringify({ [field]: value }));
-    const { rows } = await this.client.query(
-      `SELECT namespace, entity, entity_id, fields FROM rx_team.records
+    // 给了取值类型（US-340）：布尔连同 0 / 1 一起按包含查；有确定时刻的日期文本另按前后一天的日期前缀取候选（时区写法千变万化，
+    // 包含查不全）。前缀这一支走不到 fields 的索引，只扫这个实体的行，只有声明唯一的日期字段才走到
+    const probe = teamUniqueProbesOf(type, values);
+    const probes = probe.values.map(value => JSON.stringify({ [field]: value }));
+    const scope = [partition.teamId, partition.appId, entity.namespace, entity.entity, probes];
+    const { rows } =
+      probe.days.length === 0 ?
+        await this.client.query(
+          `SELECT namespace, entity, entity_id, fields FROM rx_team.records
        WHERE team_id = $1 AND app_id = $2 AND namespace = $3 AND entity = $4 AND fields @> ANY ($5::jsonb[])`,
-      [partition.teamId, partition.appId, entity.namespace, entity.entity, probes]
-    );
-    // 包含（@>）对数组与对象是部分匹配：按规范化的 JSON 再筛一遍，只留取值相等的
-    const wanted = new Set(values.map(canonicalJson));
-    return rows.map(recordOf).filter(record => wanted.has(canonicalJson(record.fields[field])));
+          scope
+        )
+      : await this.client.query(
+          `SELECT namespace, entity, entity_id, fields FROM rx_team.records
+       WHERE team_id = $1 AND app_id = $2 AND namespace = $3 AND entity = $4
+         AND (fields @> ANY ($5::jsonb[]) OR left(fields ->> $6::text, 10) = ANY ($7::text[]))`,
+          [...scope, field, probe.days]
+        );
+    // 包含（@>）对数组与对象是部分匹配：按规范化（给了类型时先按类型归一）的 JSON 再筛一遍，只留取值相等的
+    const keyOf = (value: unknown) => canonicalJson(teamUniqueValueOf(type, value));
+    const wanted = new Set(values.map(keyOf));
+    return rows.map(recordOf).filter(record => wanted.has(keyOf(record.fields[field])));
   }
 
   async allRecords(partition: TeamCommitPartition): Promise<TeamRecord[]> {

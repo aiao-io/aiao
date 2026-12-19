@@ -63,10 +63,10 @@ function resultLookup(
 ): TeamRecordLookup {
   const merged = teamRecordLookupOf(result.values());
   return {
-    byField: async (entity, field, values) => {
-      const stored = await store.findRecords(partition, entity, field, values);
+    byField: async (entity, field, values, type) => {
+      const stored = await store.findRecords(partition, entity, field, values, type);
       const untouched = stored.filter(record => !touched.has(teamRecordKeyText(record)));
-      return [...untouched, ...(await merged.byField(entity, field, values))];
+      return [...untouched, ...(await merged.byField(entity, field, values, type))];
     },
     get: async keys => {
       const outside = keys.filter(key => !touched.has(teamRecordKeyText(key)));

@@ -141,6 +141,44 @@ describe('pgCommitDatabase：数据 PR 的读写', () => {
     ]);
   });
 
+  it('US-340 按类型查同值：布尔把 0 / 1 与 false / true 一起查，日期另按前后一天的日期前缀查，再按规范化的取值筛', async () => {
+    const entity = { namespace: 'public', entity: 'Price' };
+    const row = (entityId: string, fields: Record<string, unknown>) => ({
+      namespace: 'public',
+      entity: 'Price',
+      entity_id: entityId,
+      fields
+    });
+    const flags = new FakePool().answer('fields @> ANY', [row('p1', { featured: 1 }), row('p2', { featured: false })]);
+    const featured = await within(flags, store => store.findRecords(prices, entity, 'featured', [true], 'boolean'));
+    expect(featured.map(record => record.entityId)).toEqual(['p1']);
+    const [flagged] = flags.statements('fields @> ANY');
+    expect(flagged.text).not.toContain('left(');
+    expect(flagged.values).toEqual(['acme', 'prices', 'public', 'Price', ['{"featured":true}', '{"featured":1}']]);
+
+    const dates = new FakePool().answer('fields @> ANY', [
+      row('p3', { launch: '2026-12-18T08:00:00+08:00' }),
+      row('p4', { launch: '2026-12-18T08:00:00' }),
+      row('p5', { launch: '2026-12-19' })
+    ]);
+    const launch = await within(dates, store => store.findRecords(prices, entity, 'launch', ['2026-12-18'], 'date'));
+    expect(launch.map(record => record.entityId)).toEqual(['p3']);
+    const [dated] = dates.statements('fields @> ANY');
+    expect(dated.text).toContain('left(fields ->> $6::text, 10) = ANY ($7::text[])');
+    expect(dated.values).toEqual([
+      'acme',
+      'prices',
+      'public',
+      'Price',
+      ['{"launch":"2026-12-18"}'],
+      'launch',
+      ['2026-12-17', '2026-12-18', '2026-12-19']
+    ]);
+    const plain = new FakePool();
+    await within(plain, store => store.findRecords(prices, entity, 'sku', ['A'], 'string'));
+    expect(plain.statements('fields @> ANY')[0].values).toEqual(['acme', 'prices', 'public', 'Price', ['{"sku":"A"}']]);
+  });
+
   it('改主干内容、记合并、读 PR（锁行）与发通知的语句', async () => {
     const pool = new FakePool().answer('FROM rx_team.pulls', [
       {

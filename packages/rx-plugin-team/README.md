@@ -7,7 +7,7 @@
 - **邀请**：创建、重发（换令牌、旧链接失效）、撤销、预览、接受、拒绝；表里只存令牌摘要，只有服务端确认的已验证邮箱与邀请目标一致的登录用户能接受，一次性消费。团队可以把邀请能授予的权限限定为几个组合（角色预设）；持有 `manage` 的成员能读本团队的邀请列表（US-341）。
 - **团队私有频道** `rx:team:<团队>`：只有团队的可读成员能加入（频道策略按授权快照判定）；服务端在事务里发 `changed`（修订号、类别与标识）与 `revoked`（被撤权的成员），成员变动由触发器自动发；频道上的 Presence 显示谁在线、正在看哪条记录。
 - **提交图的远端交换**（US-321）：提交、提交变更与引用存在服务端、按分区（团队 × 应用）隔离；上传经命令入口按预期头比较交换，校验父链、作者与内容指纹，同一操作 ID 幂等；下载经只读函数按页、父先于子，与工作树的 `exportCommits()` / `importCommits()` 直接对接，跨设备保留提交身份（ID、父链、作者、指纹）。
-- **仅经 PR 写入**（US-322）：分区登记工作台（schema 清单与合并规则）之后，清单里的实体只经数据 PR 改变共享数据——主干只经合并命令推进；服务端生成不可变的合并候选（绑定 B / S / T、冲突选择、结果摘要、schema 版本与规则版本），三方字段级合并与冲突裁决、按清单检查（必填、唯一、引用、取值）、审核聚合（要求修改阻塞、不能自审、批准随权限代次失效、审批阶段），一个事务原子合并并写审计；合并提交经提交交换下载回各端。合并的形状按工作台配置：默认双父合并提交，可设为压缩合并（US-336），主干只写单父版本、下载按主干序号分页、客户端落地单父的合并。
+- **仅经 PR 写入**（US-322）：分区登记工作台（schema 清单与合并规则）之后，清单里的实体只经数据 PR 改变共享数据——主干只经合并命令推进；服务端生成不可变的合并候选（绑定 B / S / T、冲突选择、结果摘要、schema 版本与规则版本），三方字段级合并与冲突裁决、按清单检查（必填、唯一、引用、取值，以及类型、格式、范围与步长）、审核聚合（要求修改阻塞、不能自审、批准随权限代次失效、审批阶段），一个事务原子合并并写审计；合并提交经提交交换下载回各端。合并的形状按工作台配置：默认双父合并提交，可设为压缩合并（US-336），主干只写单父版本、下载按主干序号分页、客户端落地单父的合并。
 
 成员表、授权快照与邀请这三部分由 [`@aiao/supabase-sql`](../supabase-sql/README.md) 的模板生成，不另写一份。
 
@@ -254,9 +254,30 @@ createServer(teamCommitNodeServerOptions, teamCommitNodeListener(handler)).liste
 
 ### 工作台
 
-一个分区（团队 × 应用）一个工作台：主干名（默认 `main`）、schema 清单与合并规则。清单列出「仅经 PR」的实体与它们的字段规则（`required`、`unique`、`references`、`values`；系统字段默认 `id` 与审计字段），可以用 `teamSchemaOf([Price, Category], 版本)` 由实体声明生成。登记与改规则只有 `manage` 成员能做：
+一个分区（团队 × 应用）一个工作台：主干名（默认 `main`）、schema 清单与合并规则。清单列出「仅经 PR」的实体与它们的字段规则（`required`、`unique`、`references`、`values`，以及 US-340 的取值规则 `type`、`format`、`min`、`max`、`step`；系统字段默认 `id` 与审计字段），可以用 `teamSchemaOf([Price, Category], 版本)` 由实体声明生成（它只生成前四种规则）。登记与改规则只有 `manage` 成员能做（schema 也可以只由部署登记，见下文「schema 由部署登记」）：
 
 - **登记 schema 版本**（`registerSchema`）：版本号只增不减；现有共享数据（主干内容）必须全部通过新版本的检查，否则以 `invalid`（`schema_violations`）拒绝并列出不合法的记录（至多 100 条，带总数）。第一次登记即建工作台，那时主干还不能有不经合并写下的提交。
+- **取值规则**（US-340）：`type` 是 `string`、`number`、`integer`、`boolean` 或 `date`（`boolean` 也收 SQLite 系后端落库的 `0` / `1`，`date` 是以 `YYYY-MM-DD` 开头、日历上存在的日期文本），不是即 `type` 发现；`format` 只配 `string`，是 `email`、`url`、`phone` 或 `uuid`，不符合即 `format` 发现；`min`、`max`、`step` 只配 `number` / `integer`，越界或不在以 `min`（缺省 0）为起点的步长刻度上即 `range` 发现。判定与 `@aiao/rx` 的字段取值校验相同，声明了 `type` 时 `values` 与唯一同一套规范化比较（见下一条）；一个字段至多一条发现（按类型、`values`、格式、范围取第一条）；空值（不存在、`null`、空串）只归 `required` 管。配错的规则（格式配在非文本上、上下界配在非数值上、`min` 大于 `max`、`step` 不大于 0）以 `invalid_schema` 拒绝整份清单。
+- **规范化的唯一值**（US-340）：声明了 `type` 的唯一字段按规范化之后的取值比较。`boolean` 的 `1` 与 `true`、`0` 与 `false` 相同；`date` 的有确定时刻的文本（只有日期按 UTC 零点，或带 `Z` / `±HH:mm`）按时刻比较，`2026-12-18T08:00:00+08:00` 与 `2026-12-18T00:00:00.000Z` 重复；不带时区的日期时间原样比较。不带 `type` 的唯一字段照旧按原值比较。PostgreSQL 上布尔照旧走 `fields` 的索引；唯一的日期字段另按前后一天的日期前缀取候选，只扫这个实体的行。
+
+```ts
+const schema = {
+  version: 2,
+  entities: [
+    {
+      namespace: 'public',
+      entity: 'Price',
+      fields: [
+        { name: 'sku', required: true, unique: true },
+        { name: 'stock', type: 'integer', min: 1, max: 100 },
+        { name: 'contact', type: 'string', format: 'email' },
+        { name: 'launch', type: 'date', unique: true }
+      ]
+    }
+  ]
+};
+```
+
 - **合并规则**（`setPolicy`，带预期的规则版本）：`stages` 是审批阶段（至多 20 个；名字、所需人数 1～100、可选的指定审核人，以及标识 `id` 与前置 `after`），`keepApprovals` 是「保留已有批准」的开关（默认关，零个阶段时不能开）。主干保护档位由阶段推出：零个阶段是 `direct`（合并仍要候选、检查与无阻塞意见，只是不要批准）、一个阶段一人不指定是 `review`（平台默认）、其余是 `staged`。每次修改规则版本加一、写审计，进行中的候选与批准随之过期。应用也可以在命令入口上给 `defaultPolicy`，作为工作台第一次登记时的规则。
   - **合并的形状**（US-336）：`mergeMethod` 不带即 `merge`（双父合并提交，与之前相同）；设为 `squash` 即压缩合并，见下文「数据 PR 的生命周期」第 5 步。改它与改阶段一样走 `setPolicy`（要 `manage`、规则版本加一、写审计）；已经写下的合并提交不改写，两种形状可以混存在同一条主干上。
   - **阶段前置**（US-337）：`after` 列出前置阶段的 `id`，只能引用排在它前面的阶段（不成环、不引用自身、不重复），`id` 在规则里不重复；不合格时以 `invalid` 拒绝，`details.field` 指到出问题的项（如 `policy.stages[2].after[0]`）、`details.stage` 是那个阶段的标识。没有前置的阶段同时入座：业务与财务可以同时审，法务写 `after: ['business', 'finance']` 等两者都凑齐。
@@ -340,6 +361,24 @@ Angular / React / Vue 用各自绑定包的 `useTeamPull(session)` 订阅（`sta
 
 `@aiao/rx-plugin-team/testing` 交出内存里的命令入口（`memoryTeamServer()`：真的领域引擎与处理函数，存储在内存里、令牌是 `memory:<用户>`）与造提交的 `teamTestCommit()`，应用与三端绑定的用例不起 Supabase 也能跑通成员矩阵与服务端结果。
 
+### schema 由部署登记
+
+US-340：schema 可以只由部署脚本登记，成员会话（持有 `manage` 的管理员也一样）一律不能登记。
+
+- **部署登记**（`deployTeamSchema()`，`./server`）：部署脚本在服务端连接上调用（存储与命令入口同一种，连接以 `rx_team_commands` 的成员登录），不经命令入口、不要任何成员资格；`deployId` 是部署身份 `deploy:<发布号>`，记进审计、schema 历史与工作台的修改者。锁团队行，第一次登记时再锁主干引用，并照旧要求主干还不存在或只有一个空的根。**同编号同内容的重跑无变化**（清单按规范化的 JSON 比较、键序无关）：不写工作台、schema 历史与审计，团队修订号不变、不发通知，结果的 `changed` 为假。同编号不同内容以 `state`（`schema_content_differs`）拒绝，编号更低以 `state`（`schema_version_not_newer`）拒绝；新版本让现有共享数据不合规时以 `invalid`（`schema_violations`）拒绝、什么都不写。团队不存在是 `not_found`（`no_team`），`deployId` 不是 `deploy:` 开头是 `invalid`。不经扩展钩子、不记回执。
+- **预演**（`previewTeamSchema()`）：与部署登记同一套判定，对主干现有数据按新清单跑全部检查，交回 `{ unchanged, total, violations }`（`violations` 至多 100 条，与登记被拒的 `details` 同形）；不写、不加锁。
+- **关掉成员会话登记**：命令入口的 `deployOnlySchema: true`（`teamCommitHandler`、`teamCommitHandlerFromEnv` 与内存命令入口 `memoryTeamServer` 都有）打开后，`POST workbench/schema` 在验签之后一律以 `forbidden`（`schema_deploy_only`）拒绝；不打开时与之前相同。
+
+```ts
+import { deployTeamSchema, pgCommitDatabase, previewTeamSchema } from '@aiao/rx-plugin-team/server';
+
+const target = { database: pgCommitDatabase(pool), partition: { teamId: 'acme', appId: 'prices' }, schema };
+const preview = await previewTeamSchema(target);
+if (preview.total > 0) throw new Error(`${preview.total} 条共享数据不满足新清单`);
+const { changed } = await deployTeamSchema({ ...target, deployId: `deploy:${release}` });
+// 命令入口那一侧：teamCommitHandlerFromEnv(env, { database, entry: 'edge', deployOnlySchema: true })
+```
+
 ### 部署
 
 参考 SQL `sql/07-pulls.sql` 在 `06` 之后执行：工作台、schema 历史、主干内容、主干上的提交、PR、候选、审核、审计与 PR 回执九张表（`rx_team`，客户端没有任何权限；命令入口的角色对候选、审核与审计只能读与追加），以及命令入口锁团队行、读成员与发通知用的三个定义者函数，和 `rx_team_commit_page()` 在主干上转给的 `rx_team.trunk_page()`（US-336，客户端不能直接调用；早先装的库重跑 `07` 时补记侧枝的主干序号，重跑不改任何东西）。PR 行上的自动合并四列（`auto_merge_by`、`auto_merge_generation`、`auto_merge_source`、`auto_merge_at`，同在同缺、只在打开着的 PR 上，US-338）对早先装的库照样补上，重跑不改任何东西。命令入口与提交交换是同一个（上文「部署命令入口」），接口都在 `<入口>/teams/:teamId/apps/:appId` 之下：`GET workbench`、`POST workbench/schema`、`POST workbench/policy`、`GET pulls`、`POST pulls`、`POST pulls/submit`、`POST pulls/merge-branch`、`GET pulls/:pullId`、`POST pulls/:pullId/{candidates,reviews,merge,close,reopen,approve-merge,auto-merge}`。
@@ -392,4 +431,4 @@ Deno.serve(teamCommitHandlerFromEnv(Deno.env.toObject(), { database, extension, 
 
 ## 验收
 
-`pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，分三组跑：先在回滚的事务里比较拆分授权文件前后装出来的目录（US-335）；再只装 `01`～`07`、加一个测试用的应用授权函数，跑平台读取、频道与应用自己的 RLS 都可读、重跑 `02` 不碰应用函数的用例（US-335）；最后全部照装，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例，把命令入口以 Node 与 Edge Function 两种形态部署进栈的网络，用真实的 AiaoRx 设备跑上传、下载、分叉与授权的用例，以及数据 PR 的候选、审核、合并、回滚、幂等、schema 登记与压缩合并（US-336：单父版本、按主干序号下载与执行计划、设备落地、来源终态、两种形状混存）的用例、组合命令（一步送审、一键合并、批准并合并与自动合并，US-338）的用例，跑完删掉入口容器、整栈删除。`pnpm nx run rx-plugin-team:test-runtimes` 把命令入口的用例（提交交换与数据 PR）打包之后在 Node 与 Supabase Edge Runtime 里各跑一遍。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03`、`08` 三份（参数在 `scripts/team-sql.mjs`）。
+`pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，分三组跑：先在回滚的事务里比较拆分授权文件前后装出来的目录（US-335）；再只装 `01`～`07`、加一个测试用的应用授权函数，跑平台读取、频道与应用自己的 RLS 都可读、重跑 `02` 不碰应用函数的用例（US-335）；最后全部照装，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例，把命令入口以 Node 与 Edge Function 两种形态部署进栈的网络，用真实的 AiaoRx 设备跑上传、下载、分叉与授权的用例，以及数据 PR 的候选、审核、合并、回滚、幂等、schema 登记（含部署登记、预演与关掉成员会话登记，US-340）、压缩合并（US-336：单父版本、按主干序号下载与执行计划、设备落地、来源终态、两种形状混存）的用例、组合命令（一步送审、一键合并、批准并合并与自动合并，US-338）的用例，跑完删掉入口容器、整栈删除。`pnpm nx run rx-plugin-team:test-runtimes` 把命令入口的用例（提交交换与数据 PR）打包之后在 Node 与 Supabase Edge Runtime 里各跑一遍。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03`、`08` 三份（参数在 `scripts/team-sql.mjs`）。

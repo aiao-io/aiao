@@ -1,10 +1,15 @@
 /**
- * @fileoverview schema 清单驱动的检查（US-322）：清单的形状校验，以及按清单检查合并结果（必填、唯一、引用、取值）。
+ * @fileoverview schema 清单驱动的检查（US-322、US-340）：清单的形状校验，以及按清单检查合并结果（必填、唯一、引用、取值集合，
+ * 以及取值类型、文本格式、范围与步长）。
  *
  * @remarks
  * 检查只认清单，不认任何业务实体名：清单列出「仅经 PR」的实体与它们的字段规则，服务端在生成候选、合并与登记新 schema 版本时
  * 按它检查。合并时只查改到的记录（成本与改动有关，与共享数据的量无关），唯一与引用经 {@link TeamRecordLookup} 查合并结果的视图；
  * 登记新版本时查全部共享数据（{@link teamRecordLookupOf}）。
+ *
+ * 取值规则（US-340）与 Admin 协作包的检查同一口径：类型、格式与步长的判定同 `@aiao/rx` 的 `validateFieldValue()`，日期与布尔先按
+ * 落库形态解读（SQLite 系后端把布尔写成 0 / 1）；声明了类型的唯一字段按规范化之后的取值比较（{@link teamUniqueValueOf}）。
+ * 本模块是纯函数，客户端与服务端（Node、Edge Function）共用，不导入 `@aiao/rx`。
  */
 import { demandCommit, TeamCommitError } from './commit-protocol.js';
 import {
@@ -23,11 +28,15 @@ import { canonicalJson, teamRecordKeyText, type TeamRecord } from './pull-record
  * @public
  */
 export interface TeamRecordLookup {
-  /** 某实体里某字段取这些值之一的记录 */
+  /**
+   * 某实体里某字段取这些值之一的记录。给了取值类型（US-340）时按规范化之后的取值比较（{@link teamUniqueValueOf}：布尔的 0 / 1 与
+   * false / true 相同，有确定时刻的日期文本按时刻）；不给时按原值的规范化 JSON 比较
+   */
   byField(
     entity: Pick<TeamRecordKey, 'namespace' | 'entity'>,
     field: string,
-    values: readonly unknown[]
+    values: readonly unknown[],
+    type?: TeamSchemaField['type']
   ): Promise<readonly TeamRecord[]>;
   /** 按位置读记录；不存在的不出现在结果里 */
   get(keys: readonly TeamRecordKey[]): Promise<readonly TeamRecord[]>;
@@ -48,8 +57,34 @@ function demandSchema(condition: boolean, path: string): asserts condition {
   if (!condition) throw invalidSchema(path);
 }
 
-const fieldKeys = ['name', 'required', 'unique', 'references', 'values'];
+const fieldKeys = ['name', 'required', 'unique', 'references', 'values', 'type', 'format', 'min', 'max', 'step'];
 const entityKeys = ['namespace', 'entity', 'fields', 'systemFields'];
+
+/** 字段的取值类型与文本格式（US-340）。 */
+type FieldType = NonNullable<TeamSchemaField['type']>;
+type FieldFormat = NonNullable<TeamSchemaField['format']>;
+const fieldTypes: readonly string[] = ['string', 'number', 'integer', 'boolean', 'date'];
+const fieldFormats: readonly string[] = ['email', 'url', 'phone', 'uuid'];
+const numericTypes: readonly string[] = ['number', 'integer'];
+
+/** 取值规则（US-340）：类型是已知的一种；格式只配 `string`；上下界与步长只配数值类型，是有限数，下界不大于上界，步长大于 0。 */
+function assertValueRules(field: Record<string, unknown>, path: string): void {
+  const { type, format, min, max, step } = field;
+  demandSchema(type === undefined || (typeof type === 'string' && fieldTypes.includes(type)), `${path}.type`);
+  demandSchema(
+    format === undefined || (type === 'string' && typeof format === 'string' && fieldFormats.includes(format)),
+    `${path}.format`
+  );
+  const numeric = typeof type === 'string' && numericTypes.includes(type);
+  for (const [name, bound] of [
+    ['min', min],
+    ['max', max],
+    ['step', step]
+  ] as const)
+    demandSchema(bound === undefined || (numeric && Number.isFinite(bound)), `${path}.${name}`);
+  demandSchema(typeof min !== 'number' || typeof max !== 'number' || min <= max, `${path}.max`);
+  demandSchema(typeof step !== 'number' || step > 0, `${path}.step`);
+}
 
 function assertField(field: unknown, path: string): void {
   demandSchema(isPlainObject(field) && Object.keys(field).every(key => fieldKeys.includes(key)), path);
@@ -67,6 +102,7 @@ function assertField(field: unknown, path: string): void {
     values === undefined || (Array.isArray(values) && values.length > 0 && values.every(isScalar)),
     `${path}.values`
   );
+  assertValueRules(field, path);
 }
 
 function assertEntity(entity: unknown, path: string): void {
@@ -82,7 +118,8 @@ function assertEntity(entity: unknown, path: string): void {
 }
 
 /**
- * 校验 schema 清单的形状：版本是正整数；实体不重复；字段名不重复；引用指向清单里的实体。
+ * 校验 schema 清单的形状：版本是正整数；实体不重复；字段名不重复；引用指向清单里的实体；取值规则（US-340）配得对：类型是已知的
+ * 一种，格式只配 `string`，上下界与步长只配 `number` / `integer`（有限数，下界不大于上界，步长大于 0）。
  *
  * @param manifest - `JSON.parse` 之后的清单
  * @throws {@link TeamCommitError} `invalid`（`invalid_schema`，`details.path` 指明位置）
@@ -139,7 +176,95 @@ const finding = (key: TeamRecordKey, problem: TeamCheckFinding['problem'], field
   field
 });
 
-/** 不查库就能判的几项：实体、字段、必填与取值。 */
+/**
+ * 日期文本解读成的时刻（毫秒）：以 `YYYY-MM-DD` 开头、能解析、日历上存在（`2026-02-30` 不算）；不是即 `null`。
+ * 与 Admin 协作包的 `decodeDate()` 相同。
+ */
+function instantOf(value: unknown): number | null {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(value)) return null;
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return null;
+  const day = value.slice(0, 10);
+  const midnight = new Date(`${day}T00:00:00.000Z`);
+  return Number.isFinite(midnight.valueOf()) && midnight.toISOString().slice(0, 10) === day ? time : null;
+}
+
+/** 取值类型的判定（US-340）：`boolean` 也收 SQLite 系后端落库的 0 / 1。 */
+const typeMatches: Readonly<Record<FieldType, (value: unknown) => boolean>> = {
+  string: value => typeof value === 'string',
+  number: value => typeof value === 'number' && Number.isFinite(value),
+  integer: value => typeof value === 'number' && Number.isInteger(value),
+  boolean: value => typeof value === 'boolean' || value === 0 || value === 1,
+  date: value => instantOf(value) !== null
+};
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 文本格式的判定（US-340），与 `@aiao/rx` 的字段取值校验相同。 */
+const formatMatches: Readonly<Record<FieldFormat, (text: string) => boolean>> = {
+  // 邮箱：没有空白、恰好一个 @、本地部分非空、域名部分含 .
+  email: text => {
+    const parts = text.split('@');
+    return !/\s/.test(text) && parts.length === 2 && parts[0].length > 0 && parts[1].includes('.');
+  },
+  url: text => URL.canParse(text),
+  // 电话：可选 + 前缀，其余只有数字、空格、括号与连字符，3～32 位
+  phone: text => text.length >= 3 && text.length <= 32 && /^\+?[\d ()-]+$/.test(text),
+  uuid: text => uuidPattern.test(text)
+};
+
+/** 步长对齐的容差因子：与 `@aiao/rx` 的 `isOnStep()` 相同（浮点除法的误差按商的量级放大 `EPSILON`）。 */
+const stepTolerance = 8;
+
+/** 数值在上下界之内，且落在以 `min`（缺省 0）为起点、`step` 为步长的刻度上。 */
+function inRange(field: TeamSchemaField, value: number): boolean {
+  if (field.min !== undefined && value < field.min) return false;
+  if (field.max !== undefined && value > field.max) return false;
+  if (field.step === undefined) return true;
+  const quotient = (value - (field.min ?? 0)) / field.step;
+  return Math.abs(quotient - Math.round(quotient)) <= Number.EPSILON * Math.max(1, Math.abs(quotient)) * stepTolerance;
+}
+
+/**
+ * 有确定时刻的日期文本：只有日期（按 UTC 零点），或带 `Z` / `±HH:mm` 的日期时间。不带时区的日期时间各环境按本地时间解读，
+ * 同一段文本在客户端与服务端可能是不同时刻，不在其中。
+ */
+const zonedDatePattern = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+
+/** 有确定时刻的日期文本解读成的时刻；别的取值为 `null`。 */
+const zonedInstantOf = (value: unknown): number | null =>
+  typeof value === 'string' && zonedDatePattern.test(value) ? instantOf(value) : null;
+
+/**
+ * 唯一性比较用的取值（US-340）：声明了 `boolean` 的字段把 0 / 1 归为 false / true；声明了 `date` 的字段把有确定时刻的日期文本
+ * 归为同一时刻的 `toISOString()` 形态；其余取值与不带类型的字段原样。与 Admin 协作包的 `uniqueValue()` 同一规则。
+ *
+ * @param type - 字段的取值类型
+ * @param value - 落库形态的取值
+ * @returns 规范化之后的取值
+ *
+ * @internal
+ */
+export function teamUniqueValueOf(type: TeamSchemaField['type'], value: unknown): unknown {
+  if (type === 'boolean' && (value === 0 || value === 1)) return value === 1;
+  const instant = type === 'date' ? zonedInstantOf(value) : null;
+  return instant === null ? value : new Date(instant).toISOString();
+}
+
+/** 唯一性比较用的文本键：{@link teamUniqueValueOf} 的规范化 JSON。 */
+const uniqueKeyOf = (type: TeamSchemaField['type'], value: unknown) => canonicalJson(teamUniqueValueOf(type, value));
+
+/** 一个非空取值违反的第一条取值规则：类型 → 取值集合（按 {@link teamUniqueValueOf} 规范化之后比较）→ 格式 → 范围；都满足为 `null`。 */
+function valueProblem(field: TeamSchemaField, value: unknown): TeamCheckFinding['problem'] | null {
+  if (field.type !== undefined && !typeMatches[field.type](value)) return 'type';
+  // 取值集合与唯一同一套规范化：布尔字段的 1 当 true，日期字段按时刻；不带类型的字段按原值
+  const allowed = field.values?.map(item => uniqueKeyOf(field.type, item));
+  if (allowed && !allowed.includes(uniqueKeyOf(field.type, value))) return 'value';
+  if (field.format !== undefined && !formatMatches[field.format](String(value))) return 'format';
+  return typeof value === 'number' && !inRange(field, value) ? 'range' : null;
+}
+
+/** 不查库就能判的几项：实体、字段、必填与取值规则。 */
 function localFindings(record: TeamRecord, entity: TeamSchemaEntity | undefined): TeamCheckFinding[] {
   if (!entity) return [finding(record, 'unknown_entity', null)];
   const system = new Set(entity.systemFields ?? teamSystemFields);
@@ -150,14 +275,45 @@ function localFindings(record: TeamRecord, entity: TeamSchemaEntity | undefined)
   for (const field of entity.fields) {
     const value = record.fields[field.name];
     if (field.required && isEmpty(value)) found.push(finding(record, 'required', field.name));
-    const allowed = field.values?.map(canonicalJson);
-    if (allowed && !isEmpty(value) && !allowed.includes(canonicalJson(value)))
-      found.push(finding(record, 'value', field.name));
+    const problem = isEmpty(value) ? null : valueProblem(field, value);
+    if (problem) found.push(finding(record, problem, field.name));
   }
   return found;
 }
 
-/** 唯一字段：同实体的另一条记录（合并结果的视图）取了相同的值。 */
+/** 一天的毫秒数。 */
+const dayMs = 86_400_000;
+
+/**
+ * 按类型查同值时存储要查的原值与日期前缀（US-340，PostgreSQL 存储用）：布尔把 0 / 1 与 false / true 都列上；有确定时刻的日期文本
+ * 另给它 UTC 日期前后各一天的三个日期前缀（任何时区写法的本地日期都在其中），存储按前缀取出候选，再按 {@link teamUniqueValueOf} 筛。
+ *
+ * @param type - 字段的取值类型
+ * @param values - 要找的取值
+ * @returns 按包含查的原值与按前缀查的日期（`YYYY-MM-DD`，升序不重复）
+ *
+ * @internal
+ */
+export function teamUniqueProbesOf(
+  type: TeamSchemaField['type'],
+  values: readonly unknown[]
+): { readonly values: readonly unknown[]; readonly days: readonly string[] } {
+  if (type === 'boolean')
+    return {
+      values: values.flatMap(value => {
+        const normalized = teamUniqueValueOf(type, value);
+        return typeof normalized === 'boolean' ? [normalized, Number(normalized)] : [value];
+      }),
+      days: []
+    };
+  const instants = type === 'date' ? values.flatMap(value => zonedInstantOf(value) ?? []) : [];
+  const days = instants.flatMap(instant =>
+    [instant - dayMs, instant, instant + dayMs].map(time => new Date(time).toISOString().slice(0, 10))
+  );
+  return { values, days: [...new Set(days)].sort() };
+}
+
+/** 唯一字段：同实体的另一条记录（合并结果的视图）取了相同的值；声明了类型的按规范化之后的取值比较（US-340）。 */
 async function uniqueFindings(
   records: readonly TeamRecord[],
   entity: TeamSchemaEntity,
@@ -166,19 +322,17 @@ async function uniqueFindings(
 ): Promise<TeamCheckFinding[]> {
   const owners = records.filter(record => !isEmpty(record.fields[field.name]));
   if (owners.length === 0) return [];
-  const matches = await lookup.byField(
-    entity,
-    field.name,
-    owners.map(record => record.fields[field.name])
-  );
+  const values = owners.map(record => record.fields[field.name]);
+  const matches = await lookup.byField(entity, field.name, values, field.type);
+  const keyOf = (record: TeamRecord) => uniqueKeyOf(field.type, record.fields[field.name]);
   const holders = new Map<string, Set<string>>();
   for (const match of matches) {
-    const value = canonicalJson(match.fields[field.name]);
+    const value = keyOf(match);
     holders.set(value, (holders.get(value) ?? new Set()).add(teamRecordKeyText(match)));
   }
   return owners
     .filter(record => {
-      const others = holders.get(canonicalJson(record.fields[field.name])) ?? new Set<string>();
+      const others = holders.get(keyOf(record)) ?? new Set<string>();
       return [...others].some(text => text !== teamRecordKeyText(record));
     })
     .map(record => finding(record, 'unique', field.name));
@@ -281,19 +435,33 @@ export function teamRecordLookupOf(records: Iterable<TeamRecord>): TeamRecordLoo
   const all = [...records];
   const byKey = new Map(all.map(record => [teamRecordKeyText(record), record]));
   return {
-    byField: async (entity, field, values) => {
-      const wanted = new Set(values.map(canonicalJson));
+    byField: async (entity, field, values, type) => {
+      const wanted = new Set(values.map(value => uniqueKeyOf(type, value)));
       return all.filter(
         record =>
           record.namespace === entity.namespace &&
           record.entity === entity.entity &&
           Object.hasOwn(record.fields, field) &&
-          wanted.has(canonicalJson(record.fields[field]))
+          wanted.has(uniqueKeyOf(type, record.fields[field]))
       );
     },
     get: async keys => keys.flatMap(key => byKey.get(teamRecordKeyText(key)) ?? [])
   };
 }
+
+/** 报告里至多列出的发现条数。 */
+const violationLimit = 100;
+
+/**
+ * 发现的报告形状：总数与前 100 条（登记被拒时的 `details` 与预演的结果共用，US-340）。
+ *
+ * @param findings - 发现
+ * @returns 总数与至多 100 条发现
+ */
+export const teamViolationsOf = (findings: readonly TeamCheckFinding[]) => ({
+  total: findings.length,
+  violations: findings.slice(0, violationLimit)
+});
 
 /**
  * 发现必须为空，否则拒绝并列出不合法的记录（至多 100 条，`details.total` 是总数）。
@@ -305,7 +473,6 @@ export function teamRecordLookupOf(records: Iterable<TeamRecord>): TeamRecordLoo
 export function demandNoFindings(findings: readonly TeamCheckFinding[], message: string): void {
   demandCommit(findings.length === 0, 'invalid', message, {
     problem: 'schema_violations',
-    total: findings.length,
-    violations: findings.slice(0, 100)
+    ...teamViolationsOf(findings)
   });
 }

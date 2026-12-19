@@ -23,8 +23,22 @@ export interface TeamSchemaField {
   readonly unique?: boolean;
   /** 引用：非空取值必须是目标实体里一条记录的主键 */
   readonly references?: { readonly namespace: string; readonly entity: string };
-  /** 取值：非空取值必须在这个集合里 */
+  /** 取值：非空取值必须在这个集合里；声明了 `type` 时与唯一同一套规范化比较（布尔的 `1` 当 `true`，日期按时刻，US-340） */
   readonly values?: readonly (string | number | boolean)[];
+  /**
+   * 取值类型（US-340）：非空取值必须是这种类型，不是即 `type` 发现。`integer` 是有限的整数；`boolean` 也收 SQLite 系后端落库的
+   * `0` / `1`；`date` 是以 `YYYY-MM-DD` 开头、日历上存在的日期文本。声明了类型的唯一字段按规范化之后的取值比较：布尔的 `0` / `1`
+   * 与 `false` / `true` 相同，有确定时刻的日期文本（只有日期按 UTC 零点，或带 `Z` / `±HH:mm`）按时刻比较
+   */
+  readonly type?: 'string' | 'number' | 'integer' | 'boolean' | 'date';
+  /** 文本格式（US-340）：只能配 `type: 'string'`，不符合即 `format` 发现；规则与 `@aiao/rx` 的字段取值校验相同 */
+  readonly format?: 'email' | 'url' | 'phone' | 'uuid';
+  /** 下界（US-340）：只能配 `number` / `integer`，小于它即 `range` 发现 */
+  readonly min?: number;
+  /** 上界（US-340）：只能配 `number` / `integer`，不小于 `min`，大于它即 `range` 发现 */
+  readonly max?: number;
+  /** 步长（US-340）：只能配 `number` / `integer`，大于 0；取值必须落在以 `min`（缺省 0）为起点的刻度上，否则即 `range` 发现 */
+  readonly step?: number;
 }
 
 /**
@@ -288,12 +302,18 @@ export interface TeamResolution extends TeamConflictLocation {
  * - `required`：必填字段缺失或为空；
  * - `unique`：唯一字段的取值与同实体的另一条记录重复；
  * - `reference`：引用指向不存在的记录，或删掉的记录仍被引用；
- * - `value`：取值不在允许的集合里。
+ * - `value`：取值不在允许的集合里；
+ * - `type`：取值不是字段声明的类型（US-340）；
+ * - `format`：文本不符合字段声明的格式（US-340）；
+ * - `range`：数值越过上下界，或不在步长的刻度上（US-340）。
+ *
+ * 一个字段的取值规则至多给一条发现，按类型、取值集合、格式、范围的顺序取第一条不满足的。
  *
  * @public
  */
 export interface TeamCheckFinding extends TeamRecordKey {
-  readonly problem: 'unknown_entity' | 'unknown_field' | 'required' | 'unique' | 'reference' | 'value';
+  readonly problem:
+    'unknown_entity' | 'unknown_field' | 'required' | 'unique' | 'reference' | 'value' | 'type' | 'format' | 'range';
   readonly field: string | null;
 }
 

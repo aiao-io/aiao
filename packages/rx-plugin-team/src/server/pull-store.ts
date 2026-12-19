@@ -10,6 +10,7 @@ import type {
   TeamPull,
   TeamRecordKey,
   TeamReview,
+  TeamSchemaField,
   TeamSchemaManifest
 } from '../pull-protocol.js';
 import type { TeamChangeUnit, TeamRecord } from '../pull-records.js';
@@ -151,12 +152,16 @@ export interface TeamPullStore extends TeamCommitStore {
   readMainlineAfter(partition: TeamCommitPartition, seq: number): Promise<TeamMainlineMerge[]>;
   /** 读主干内容里的一批记录；不存在的不出现。 */
   readRecords(partition: TeamCommitPartition, keys: readonly TeamRecordKey[]): Promise<TeamRecord[]>;
-  /** 主干内容里某实体某字段取这些值之一的记录。 */
+  /**
+   * 主干内容里某实体某字段取这些值之一的记录。给了取值类型（US-340，唯一检查按字段声明的类型给）时按规范化之后的取值比较：布尔的
+   * 0 / 1 与 false / true 相同，有确定时刻的日期文本按时刻（规则见 `pull-checks.ts` 的 `teamUniqueValueOf()`）；不给时按原值比较。
+   */
   findRecords(
     partition: TeamCommitPartition,
     entity: Pick<TeamRecordKey, 'namespace' | 'entity'>,
     field: string,
-    values: readonly unknown[]
+    values: readonly unknown[],
+    type?: TeamSchemaField['type']
   ): Promise<TeamRecord[]>;
   /** 主干内容的全部记录（登记新 schema 版本时检查用）。 */
   allRecords(partition: TeamCommitPartition): Promise<TeamRecord[]>;

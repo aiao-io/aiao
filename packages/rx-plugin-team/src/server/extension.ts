@@ -652,7 +652,8 @@ export function hookReadsOf(store: TeamPullStore): TeamHookReads {
     readTaskChain: (partition, head, limit) => copy(store.readTaskChain(partition, head, limit)),
     readMainlineAfter: (partition, seq) => copy(store.readMainlineAfter(partition, seq)),
     readRecords: (partition, keys) => copy(store.readRecords(partition, keys)),
-    findRecords: (partition, entity, field, values) => copy(store.findRecords(partition, entity, field, values)),
+    findRecords: (partition, entity, field, values, type) =>
+      copy(store.findRecords(partition, entity, field, values, type)),
     openPullOf: (partition, sourceRef) => copy(store.openPullOf(partition, sourceRef)),
     listPulls: (partition, limit) => copy(store.listPulls(partition, limit)),
     readCandidates: (partition, ids) => copy(store.readCandidates(partition, ids)),

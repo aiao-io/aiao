@@ -12,6 +12,8 @@
  * - 数据 PR（US-322）：同一个命令入口上的工作台、PR、候选、审核与合并接口，领域引擎（{@link registerTeamSchema}、
  *   {@link generateTeamCandidate}、{@link reviewTeamPull}、{@link mergeTeamPull} 等）、三方字段级合并 {@link mergeTeamRecords}、
  *   schema 清单驱动的检查 {@link checkTeamRecords} 与审核聚合 {@link aggregateTeamReviews}；
+ * - schema 由部署登记（US-340）：不经成员会话的 {@link deployTeamSchema}（操作者记为部署身份，同编号同内容重跑无变化）与不写库的
+ *   预演 {@link previewTeamSchema}；命令入口的 `deployOnlySchema` 关掉成员会话登记；
  * - 事务内扩展点（US-334）：{@link TeamServerExtension} 的钩子在平台的同一个事务、同一把锁之下运行，应用的存储经
  *   {@link pgTeamDatabase} 与平台共用一条连接，应用自己的命令用 {@link pgTeamTransaction} 与 {@link pgTeamStore}；
  * - 组合命令（US-338）：一步送审 {@link submitTeamPull}、一键合并 {@link mergeTeamBranch}、批准并合并
@@ -115,10 +117,12 @@ export { pgCommitDatabase, pgTeamDatabase, pgTeamStore } from './server/pg-pull-
 export {
   approveAndMergeTeamPull,
   createTeamPull,
+  deployTeamSchema,
   generateTeamCandidate,
   listTeamPulls,
   mergeTeamBranch,
   mergeTeamPull,
+  previewTeamSchema,
   readTeamPull,
   readTeamWorkbench,
   registerTeamSchema,
@@ -127,7 +131,10 @@ export {
   setTeamMergePolicy,
   setTeamPullState,
   submitTeamPull,
-  type TeamPullContext
+  type TeamPullContext,
+  type TeamSchemaDeployResult,
+  type TeamSchemaDeployment,
+  type TeamSchemaPreview
 } from './server/pull-engine.js';
 export {
   parseTeamApproveMergeCommand,

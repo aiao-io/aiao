@@ -484,6 +484,10 @@
         "kind": "value"
       },
       {
+        "name": "deployTeamSchema",
+        "kind": "value"
+      },
+      {
         "name": "generateTeamCandidate",
         "kind": "value"
       },
@@ -558,6 +562,10 @@
       {
         "name": "PgCommitDatabaseOptions",
         "kind": "type"
+      },
+      {
+        "name": "previewTeamSchema",
+        "kind": "value"
       },
       {
         "name": "readTeamPull",
@@ -813,6 +821,18 @@
       },
       {
         "name": "TeamSchemaCommand",
+        "kind": "type"
+      },
+      {
+        "name": "TeamSchemaDeployment",
+        "kind": "type"
+      },
+      {
+        "name": "TeamSchemaDeployResult",
+        "kind": "type"
+      },
+      {
+        "name": "TeamSchemaPreview",
         "kind": "type"
       },
       {

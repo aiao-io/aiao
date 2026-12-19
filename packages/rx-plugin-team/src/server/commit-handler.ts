@@ -6,7 +6,8 @@
  * @remarks
  * 接口都在 `/teams/:teamId/apps/:appId` 之下：
  * - `POST commits`：上传一批提交（US-321）；
- * - `GET workbench`、`POST workbench/schema`、`POST workbench/policy`：读工作台、登记 schema 版本、改合并规则；
+ * - `GET workbench`、`POST workbench/schema`、`POST workbench/policy`：读工作台、登记 schema 版本（`deployOnlySchema` 时一律拒绝，
+ *   schema 只由部署经 `deployTeamSchema()` 登记，US-340）、改合并规则；
  * - `GET pulls`、`POST pulls`：列出与新建数据 PR；`GET pulls/:pullId`：读一个 PR（候选、审核、阻塞原因与调用者的入口）；
  * - `POST pulls/:pullId/candidates`、`reviews`、`merge`、`close`、`reopen`：生成候选、审核、合并、关闭与重开；
  * - 组合命令（US-338）：`POST pulls/submit` 一步送审、`POST pulls/merge-branch` 一键合并、`POST pulls/:pullId/approve-merge`
@@ -111,6 +112,12 @@ export interface TeamCommitHandlerOptions<X = void> {
    * 指定审核人是否持有 review 要看分区的成员，在设规则时才校验（US-337）。
    */
   readonly defaultPolicy?: TeamMergePolicy;
+  /**
+   * 关掉成员会话登记 schema（US-340，默认关）：打开后 `POST workbench/schema` 对任何会话（持有 manage 的管理员也一样）以
+   * `forbidden`（`schema_deploy_only`）拒绝，在验签之后、读请求体之前；schema 只由部署脚本在服务端连接上经 `deployTeamSchema()`
+   * 登记。不打开时与之前相同：持有 manage 的成员可以登记
+   */
+  readonly deployOnlySchema?: boolean;
 }
 
 const statusOf: Readonly<Record<TeamCommitErrorCode, number>> = {
@@ -245,6 +252,11 @@ function upload<X>(context: TeamPullContext<X>, body: unknown) {
   return uploadTeamCommits(database, userId, command, { now, extension });
 }
 
+/** 关掉成员会话登记时的 `POST workbench/schema`（US-340）：验签之后一律拒绝，不读请求体、不碰存储。 */
+const deployOnly = async (): Promise<never> => {
+  throw new TeamCommitError('forbidden', 'schema 只由部署登记', { problem: 'schema_deploy_only' });
+};
+
 /** 按方法与路径找接口；没有即 `not_found`。 */
 function endpointOf<X>(options: TeamCommitHandlerOptions<X>, route: Route): Endpoint<X> {
   const [head, second, third, ...extra] = route.rest;
@@ -258,6 +270,7 @@ function endpointOf<X>(options: TeamCommitHandlerOptions<X>, route: Route): Endp
     'GET pulls/*/': context => readTeamPull(context, second ?? '')
   };
   const workbench = post && head === 'workbench' && third === undefined;
+  if (workbench && second === 'schema' && options.deployOnlySchema === true) return deployOnly;
   if (workbench && second === 'schema')
     return withBody(options, (context, body) => registerTeamSchema(context, parseTeamSchemaCommand(body)));
   if (workbench && second === 'policy')
@@ -460,6 +473,8 @@ export interface TeamCommitEnvOptions<X = void> {
   readonly reporter?: ErrorReporter;
   /** 见 {@link TeamCommitHandlerOptions.defaultPolicy} */
   readonly defaultPolicy?: TeamMergePolicy;
+  /** 见 {@link TeamCommitHandlerOptions.deployOnlySchema} */
+  readonly deployOnlySchema?: boolean;
 }
 
 /**
@@ -516,6 +531,7 @@ export function teamCommitHandlerFromEnv<X>(
     origins,
     basePath: options.basePath,
     defaultPolicy: options.defaultPolicy,
+    deployOnlySchema: options.deployOnlySchema,
     onError: (error, request) =>
       reporter.report(errorReport(error, { entry: options.entry, release, source: 'request', request }))
   });

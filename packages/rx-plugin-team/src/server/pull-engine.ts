@@ -14,16 +14,27 @@
  * 装了扩展（US-334）时，钩子都在回执查找之后（只在新请求上）运行：建与重开之前的检查、掌舵人、回避名单与合并阻塞拿只读的
  * 应用存储；`afterCommand` 在命令的最后一次写入之后、团队频道通知与回执之前运行，交回的 `output` 进结果与回执，`announce`
  * 并进这条命令唯一的一次通知。不装扩展时语句与之前逐条相同。
+ *
+ * schema 还有一条不经成员会话的部署登记（US-340，{@link deployTeamSchema}）：部署脚本在服务端连接上调用，操作者记为部署身份，
+ * 同编号同内容重跑无变化；{@link previewTeamSchema} 是它不写库的预演。
  */
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
 import {
   demandCommit,
+  isTeamCommitPartition,
+  isTeamCommitRef,
   teamCommitReceiptRetentionMs,
   type TeamCommitPartition,
   type TeamJsonObject,
   type TeamWithExtension
 } from '../commit-protocol.js';
-import { checkTeamRecords, demandNoFindings, teamRecordLookupOf } from '../pull-checks.js';
+import {
+  assertTeamSchema,
+  checkTeamRecords,
+  demandNoFindings,
+  teamRecordLookupOf,
+  teamViolationsOf
+} from '../pull-checks.js';
 import {
   teamDefaultMergePolicy,
   teamMergeMethodOf,
@@ -32,6 +43,7 @@ import {
   type TeamAutoMerge,
   type TeamAutoMergeLapse,
   type TeamCandidate,
+  type TeamCheckFinding,
   type TeamExtensionBlocker,
   type TeamMergeBlocker,
   type TeamMergeBranchResult,
@@ -41,6 +53,7 @@ import {
   type TeamPullView,
   type TeamReview,
   type TeamReviewResult,
+  type TeamSchemaManifest,
   type TeamSquashMerge,
   type TeamSubmitResult,
   type TeamWorkbench
@@ -69,17 +82,18 @@ import {
   type TeamServerExtension
 } from './extension.js';
 import { computeTeamCandidate, type TeamCandidateComputation } from './pull-candidate.js';
-import type {
-  TeamApproveMergeCommand,
-  TeamAutoMergeCommand,
-  TeamCandidateCommand,
-  TeamMergeCommand,
-  TeamPolicyCommand,
-  TeamPullCreateCommand,
-  TeamPullStateCommand,
-  TeamReviewCommand,
-  TeamSchemaCommand,
-  TeamSubmitCommand
+import {
+  parseTeamMergePolicy,
+  type TeamApproveMergeCommand,
+  type TeamAutoMergeCommand,
+  type TeamCandidateCommand,
+  type TeamMergeCommand,
+  type TeamPolicyCommand,
+  type TeamPullCreateCommand,
+  type TeamPullStateCommand,
+  type TeamReviewCommand,
+  type TeamSchemaCommand,
+  type TeamSubmitCommand
 } from './pull-parse.js';
 import type { TeamAppBinding, TeamPullDatabase, TeamPullStore, TeamStoredWorkbench } from './pull-store.js';
 import {
@@ -327,13 +341,22 @@ async function withReceipt<X, T extends object>(
   });
 }
 
-/** 主干还不存在，或只有一个空的根：登记工作台之前主干上不能有业务数据。 */
+/** 主干头（`null` 即主干还不存在）是一个空的根，或主干还不存在：登记工作台之前主干上不能有业务数据。 */
+async function assertEmptyHead(
+  store: TeamPullStore,
+  partition: TeamCommitPartition,
+  head: string | null
+): Promise<void> {
+  if (head === null) return;
+  const [commit] = await store.readCommitRecords(partition, [head]);
+  const empty = commit !== undefined && commit.parentIds.length === 0 && commit.units.length === 0;
+  demandCommit(empty, 'state', '主干上已有不经合并写下的提交', { problem: 'trunk_not_empty', head });
+}
+
+/** 锁住主干（与上传同一把引用锁）并确认它还不存在，或只有一个空的根。 */
 async function assertTrunkEmpty(store: TeamPullStore, partition: TeamCommitPartition, trunk: string): Promise<void> {
   const state = await store.lockRef(partition, trunk);
-  if (state === null) return;
-  const [head] = await store.readCommitRecords(partition, [state.head]);
-  const empty = head !== undefined && head.parentIds.length === 0 && head.units.length === 0;
-  demandCommit(empty, 'state', '主干上已有不经合并写下的提交', { problem: 'trunk_not_empty', head: state.head });
+  await assertEmptyHead(store, partition, state?.head ?? null);
 }
 
 /**
@@ -395,6 +418,210 @@ export function registerTeamSchema<X = void>(
       event: { command: 'schema', before: current, result },
       announce: { kinds: ['workbench'], ids: [partition.appId] }
     };
+  });
+}
+
+/**
+ * 部署登记 schema 的输入（US-340）：不经成员会话，部署脚本在服务端连接上调用（与 `rx_team.ensure_team()` 同一类可信操作）。
+ *
+ * @public
+ */
+export interface TeamSchemaDeployment<X = void> {
+  /** 存储：与命令入口同一种（`pgCommitDatabase()` / `pgTeamDatabase()`，连接以 `rx_team_commands` 的成员登录） */
+  readonly database: TeamPullDatabase<X>;
+  readonly partition: TeamCommitPartition;
+  /**
+   * 部署身份：`deploy:` 加发布号（字母或数字开头，至多 120 位字母、数字与 `._:@+/-`，如 `deploy:r1`），记进审计、schema 历史与
+   * 工作台的修改者；前缀保证它与任何成员的用户标识都不相同
+   */
+  readonly deployId: string;
+  /** schema 清单：按 {@link assertTeamSchema} 校验 */
+  readonly schema: TeamSchemaManifest;
+  /** 主干名：第一次登记时缺省 `main`，之后给了就必须与工作台的相同 */
+  readonly trunk?: string;
+  /** 第一次登记时采用的合并规则，默认 {@link teamDefaultMergePolicy}；按设规则的同一套解析校验 */
+  readonly defaultPolicy?: TeamMergePolicy;
+}
+
+/**
+ * 部署登记的结果（US-340）。
+ *
+ * @public
+ */
+export interface TeamSchemaDeployResult {
+  /** 是否写了：`false` 即同编号同内容的重跑，工作台、schema 历史、审计与团队修订号都没动，也不发通知 */
+  readonly changed: boolean;
+  /** 登记之后（没写时是原样）的工作台 */
+  readonly workbench: TeamWorkbench;
+}
+
+/**
+ * 预演的结果（US-340）：与登记被拒时 `details` 里的 `total` 与 `violations` 同形。
+ *
+ * @public
+ */
+export interface TeamSchemaPreview {
+  /** 同编号同内容：登记会是无变化的重跑，不再检查数据（此时总数为 0） */
+  readonly unchanged: boolean;
+  /** 不满足新清单的检查发现总数 */
+  readonly total: number;
+  /** 检查发现（至多 100 条），按记录、字段与问题排序 */
+  readonly violations: readonly TeamCheckFinding[];
+}
+
+/** 部署身份：`deploy:` 加发布号。 */
+const deployIdPattern = /^deploy:[A-Za-z0-9][A-Za-z0-9._:@+/-]{0,119}$/;
+
+/** 部署登记与预演共用的输入：校验过的分区、清单与主干名。 */
+interface SchemaTarget {
+  readonly partition: TeamCommitPartition;
+  readonly schema: TeamSchemaManifest;
+  readonly trunk: string | undefined;
+}
+
+/** 校验部署登记与预演的输入：分区、清单（{@link assertTeamSchema}）与主干名，不碰存储。 */
+function schemaTargetOf(input: Pick<TeamSchemaDeployment<unknown>, 'partition' | 'schema' | 'trunk'>): SchemaTarget {
+  const { partition, schema, trunk } = input;
+  const invalid = (field: string) => ({ problem: 'invalid_request', field });
+  demandCommit(isTeamCommitPartition(partition), 'invalid', '请求字段不合法', invalid('partition'));
+  assertTeamSchema(schema);
+  demandCommit(trunk === undefined || isTeamCommitRef(trunk), 'invalid', '请求字段不合法', invalid('trunk'));
+  return { partition, schema, trunk };
+}
+
+/** 一次部署登记在事务里的判定：同编号同内容即 `unchanged`；否则是要写的工作台、它之前的工作台与新清单下的检查发现。 */
+type DeployPlan =
+  | { readonly kind: 'unchanged'; readonly current: TeamStoredWorkbench }
+  | {
+      readonly kind: 'register';
+      readonly current: TeamStoredWorkbench | null;
+      readonly next: TeamStoredWorkbench;
+      readonly findings: readonly TeamCheckFinding[];
+    };
+
+/**
+ * 部署登记与预演共用的判定：主干名不能改；同编号时内容（规范化的 JSON，键序无关）相同即无变化、不同即 `state`；否则版本号必须
+ * 更大，第一次登记时主干还不存在或只有空的根（`headOf` 交出主干头：登记锁住引用再读，预演只读）；现有共享数据按新清单检查。
+ */
+async function deployPlanOf(
+  store: TeamPullStore,
+  target: SchemaTarget,
+  headOf: (trunk: string) => Promise<string | null>,
+  defaultPolicy: TeamMergePolicy | undefined
+): Promise<DeployPlan> {
+  const { partition, schema } = target;
+  const current = await store.readWorkbench(partition);
+  const trunk = current?.trunk ?? target.trunk ?? 'main';
+  demandCommit(target.trunk === undefined || target.trunk === trunk, 'invalid', '工作台的主干名不能改', {
+    problem: 'trunk_fixed',
+    trunk
+  });
+  if (current?.schema.version === schema.version) {
+    demandCommit(
+      canonicalJson(current.schema) === canonicalJson(schema),
+      'state',
+      '这个版本号的 schema 已经登记过，内容不同',
+      { problem: 'schema_content_differs', version: schema.version }
+    );
+    return { kind: 'unchanged', current };
+  }
+  demandCommit(!current || schema.version > current.schema.version, 'state', 'schema 版本号必须大于当前版本', {
+    problem: 'schema_version_not_newer',
+    version: current?.schema.version
+  });
+  if (!current) await assertEmptyHead(store, partition, await headOf(trunk));
+  const records = await store.allRecords(partition);
+  const findings = await checkTeamRecords(schema, records, [], teamRecordLookupOf(records));
+  const next: TeamStoredWorkbench = {
+    trunk,
+    schema,
+    policy: current?.policy ?? defaultPolicy ?? teamDefaultMergePolicy,
+    policyRevision: current?.policyRevision ?? 1
+  };
+  return { kind: 'register', current, next, findings };
+}
+
+/**
+ * 部署登记 schema（US-340）：不经成员会话、不要任何成员资格，操作者记为部署身份。锁团队行 → 读工作台 →（第一次登记时）锁主干
+ * 引用，与成员命令、上传同一组锁。
+ *
+ * - 第一次登记即建工作台：主干还不存在或只有一个空的根，采用 `defaultPolicy`（缺省平台默认规则）；
+ * - 同编号同内容（规范化的 JSON，键序无关）的重跑无变化：不写工作台、schema 历史与审计，团队修订号不变、不发通知，`changed` 为假；
+ * - 同编号不同内容、编号更低都以 `state` 拒绝；
+ * - 新版本必须让现有共享数据全部通过检查，否则以 `invalid`（`schema_violations`）拒绝、什么都不写；通过时写工作台、schema 历史与
+ *   审计（操作者都是部署身份），发团队频道的 `changed`（`workbench`），进行中的候选随新版本过期。
+ *
+ * 不经命令入口的扩展钩子，也不记回执：幂等由「同编号同内容无变化」保证。
+ *
+ * @param deployment - 见 {@link TeamSchemaDeployment}
+ * @returns 见 {@link TeamSchemaDeployResult}
+ * @throws {@link TeamCommitError} `invalid`（`invalid_request`：`details.field` 是 `partition`、`deployId` 或 `trunk`；
+ *   `invalid_schema`；`trunk_fixed`；`schema_violations`：`details.violations` 列出至多 100 条，`details.total` 是总数）、
+ *   `not_found`（`no_team`）、`state`（`schema_content_differs`、`schema_version_not_newer`、`trunk_not_empty`）
+ *
+ * @example
+ * ```ts
+ * // 部署脚本：服务端连接池以 rx_team_commands 的成员登录，与命令入口用同一种存储
+ * const database = pgCommitDatabase(pool);
+ * const target = { database, partition: { teamId: 'acme', appId: 'prices' }, schema: teamSchemaOf([Price], 3) };
+ * const preview = await previewTeamSchema(target);
+ * if (preview.total > 0) throw new Error(`${preview.total} 条共享数据不满足新清单`);
+ * const { changed } = await deployTeamSchema({ ...target, deployId: `deploy:${release}` });
+ * ```
+ *
+ * @public
+ */
+export async function deployTeamSchema<X = void>(deployment: TeamSchemaDeployment<X>): Promise<TeamSchemaDeployResult> {
+  const target = schemaTargetOf(deployment);
+  const { deployId } = deployment;
+  demandCommit(deployIdPattern.test(deployId), 'invalid', '请求字段不合法', {
+    problem: 'invalid_request',
+    field: 'deployId'
+  });
+  const defaultPolicy =
+    deployment.defaultPolicy === undefined ? undefined : parseTeamMergePolicy(deployment.defaultPolicy);
+  return deployment.database.transaction(async store => {
+    const { partition } = target;
+    demandCommit(await store.lockTeam(partition.teamId), 'not_found', '团队不存在', { problem: 'no_team' });
+    const lockedHead = async (trunk: string) => (await store.lockRef(partition, trunk))?.head ?? null;
+    const plan = await deployPlanOf(store, target, lockedHead, defaultPolicy);
+    if (plan.kind === 'unchanged') return { changed: false, workbench: workbenchOf(plan.current) };
+    demandNoFindings(plan.findings, '现有共享数据不满足新的 schema 版本');
+    await store.writeWorkbench(partition, plan.next, deployId, true);
+    await store.insertAudit(partition, {
+      kind: 'schema',
+      pullId: null,
+      candidateId: null,
+      commitId: null,
+      actorId: deployId,
+      details: { version: plan.next.schema.version, previous: plan.current?.schema.version ?? null }
+    });
+    await store.announce(partition.teamId, ['workbench'], [partition.appId]);
+    return { changed: true, workbench: workbenchOf(plan.next) };
+  });
+}
+
+/**
+ * 预演部署登记（US-340）：与 {@link deployTeamSchema} 同一套判定（主干名、同编号的内容、版本号、第一次登记时主干为空、清单形状），
+ * 对主干现有数据按新清单跑登记时的全部检查，交回不合规的记录与总数；什么都不写、不加锁，也不核对团队是否存在（部署时团队不存在以
+ * `not_found` 拒绝）。部署登记照样在自己的事务里重新检查：预演之后有合并改了主干，以部署时的结论为准。
+ *
+ * @param preview - 存储、分区、清单与（可选的）主干名，同 {@link TeamSchemaDeployment}
+ * @returns 见 {@link TeamSchemaPreview}
+ * @throws {@link TeamCommitError} `invalid`（`invalid_request`、`invalid_schema`、`trunk_fixed`）、
+ *   `state`（`schema_content_differs`、`schema_version_not_newer`、`trunk_not_empty`）
+ *
+ * @public
+ */
+export async function previewTeamSchema<X = void>(
+  preview: Pick<TeamSchemaDeployment<X>, 'database' | 'partition' | 'schema' | 'trunk'>
+): Promise<TeamSchemaPreview> {
+  const target = schemaTargetOf(preview);
+  return preview.database.transaction(async store => {
+    const head = (trunk: string) => store.readHead(target.partition, trunk);
+    const plan = await deployPlanOf(store, target, head, undefined);
+    if (plan.kind === 'unchanged') return { unchanged: true, total: 0, violations: [] };
+    return { unchanged: false, ...teamViolationsOf(plan.findings) };
   });
 }
 

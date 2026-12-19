@@ -207,3 +207,40 @@ describe('teamCommitHandler：数据 PR 的接口', () => {
     expect((await call(reader, 'GET', '/workbench')).body).toBeNull();
   });
 });
+
+describe('US-340 AC#4 命令入口关掉成员会话登记（deployOnlySchema）', () => {
+  /** 打开「关掉成员会话登记」的命令入口；其余装配与 `setup()` 相同。 */
+  function deployOnly() {
+    const database = new MemoryTeamDatabase();
+    for (const [userId, permissions] of Object.entries(matrix)) database.member('acme', userId, permissions);
+    const handler = teamCommitHandler({
+      database,
+      verifier: createSupabaseJwtVerifier({ rules: { keys: { kind: 'secret', secret }, issuer: undefined } }),
+      origins: [],
+      basePath: '/rx-team',
+      deployOnlySchema: true
+    });
+    /** 以某个用户发请求（`userId` 为 `null` 时不带令牌），交出状态与响应体。 */
+    const call = async (userId: string | null, method: string, path: string, body?: object) => {
+      const headers = new Headers();
+      if (userId !== null) headers.set('authorization', `Bearer ${await hs256Token(secret, userId)}`);
+      if (body) headers.set('content-type', 'application/json');
+      const payload = body ? JSON.stringify({ operationId: `op-${String(userId)}`, ...body }) : undefined;
+      const response = await handler(new Request(`${base}${path}`, { method, headers, body: payload }));
+      return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+    };
+    return { database, call };
+  }
+
+  it('管理员与只读成员发部署清单都回 403 forbidden（schema_deploy_only），工作台与审计不变；先验签、其余接口照常', async () => {
+    const { call, database } = deployOnly();
+    for (const userId of [admin, reader]) {
+      const rejected = await call(userId, 'POST', '/workbench/schema', { schema: priceSchema });
+      expect(rejected.status).toBe(403);
+      expect(rejected.body).toMatchObject({ error: 'forbidden', details: { problem: 'schema_deploy_only' } });
+    }
+    expect((await call(null, 'POST', '/workbench/schema', { schema: priceSchema })).status).toBe(401);
+    expect((await call(reader, 'GET', '/workbench')).body).toBeNull();
+    expect(database.audit({ teamId: 'acme', appId: 'prices' })).toEqual([]);
+  });
+});

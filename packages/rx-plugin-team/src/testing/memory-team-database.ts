@@ -8,7 +8,8 @@
  */
 import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import type { TeamCommitPartition } from '../commit-protocol.js';
-import type { TeamCandidate, TeamPull, TeamRecordKey, TeamReview } from '../pull-protocol.js';
+import { teamUniqueValueOf } from '../pull-checks.js';
+import type { TeamCandidate, TeamPull, TeamRecordKey, TeamReview, TeamSchemaField } from '../pull-protocol.js';
 import { canonicalJson, teamRecordKeyText, type TeamRecord } from '../pull-records.js';
 import type { TeamMemberState } from '../pull-rules.js';
 import type { TeamCommitRefState, TeamCommitStoredReceipt } from '../server/commit-store.js';
@@ -454,15 +455,18 @@ class MemoryStore<S> implements TeamPullStore {
     partition: TeamCommitPartition,
     entity: Pick<TeamRecordKey, 'namespace' | 'entity'>,
     field: string,
-    values: readonly unknown[]
+    values: readonly unknown[],
+    type?: TeamSchemaField['type']
   ): Promise<TeamRecord[]> {
-    const wanted = new Set(values.map(canonicalJson));
+    // 给了取值类型（US-340）时按规范化之后的取值比较，与 PostgreSQL 存储同一规则
+    const keyOf = (value: unknown) => canonicalJson(teamUniqueValueOf(type, value));
+    const wanted = new Set(values.map(keyOf));
     return valuesIn(this.#state.records, partition).filter(
       record =>
         record.namespace === entity.namespace &&
         record.entity === entity.entity &&
         Object.hasOwn(record.fields, field) &&
-        wanted.has(canonicalJson(record.fields[field]))
+        wanted.has(keyOf(record.fields[field]))
     );
   }
 
