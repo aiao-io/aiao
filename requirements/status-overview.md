@@ -8,8 +8,8 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 178  |
-| 🚧 In Progress | 5    |
+| ✅ Done        | 179  |
+| 🚧 In Progress | 4    |
 | 👀 In Review   | 1    |
 | 📝 Backlog     | 18   |
 | 🚫 Blocked     | 0    |
@@ -18,10 +18,9 @@
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
 
-## 进行中（5 条）
+## 进行中（4 条）
 
 - [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)：未通过 AC#9、#14、#16、#18（4/21）
-- [US-249 sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理](stories/adapter/US-249-idb-lock-late-grant.md)：未通过 AC#6（1/9）
 - [US-704 文件清单与 P2P 发现](stories/future/US-704-p2p-manifest-discovery.md)：未通过 AC#4、#7、#8（3/9）
 - [US-705 P2P 字节传输](stories/future/US-705-p2p-byte-transfer.md)：未通过 AC#7（1/8）
 - [US-707 跨运行时 demo 与多实例 e2e](stories/future/US-707-p2p-cross-runtime-e2e.md)：未通过 AC#4～#8（5/8）
@@ -140,7 +139,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-106 三端绑定包装分支命令：建分支、删分支、对比分支与分支列表](stories/framework/US-106-tri-framework-branch-hooks.md)
 - ✅ [US-222 删分支之后按活查询列分支的地方不刷新：`log: false` 的实体删行派不出本地事件](stories/adapter/US-222-unlogged-entity-delete-live-query.md)
 - ✅ [US-241 sqlite-wasm 主线程 + IndexedDB 上同一个库的多条连接争写锁时等待或串行，不以 database is locked 失败](stories/adapter/US-241-sqlite-wasm-cross-connection-write-wait.md)
-- 🚧 [US-249 sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理](stories/adapter/US-249-idb-lock-late-grant.md)
+- ✅ [US-249 sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理](stories/adapter/US-249-idb-lock-late-grant.md)
 - ✅ [US-305 提交图与 HEAD 持久化](stories/collaboration/US-305-commit-graph-head.md)
 - ✅ [US-306 工作树与提交操作](stories/collaboration/US-306-working-tree-commits.md)
 - ✅ [US-307 历史恢复会话](stories/collaboration/US-307-restore-session.md)
