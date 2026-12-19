@@ -5,6 +5,7 @@ import { taskCommit } from '../commit.testing.js';
 import { permissions, type Command, type Identity, type Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { CollaborationRepository } from './repository.js';
+import { asMember, inviteLifetime, joinTeam } from './team-members.testing.js';
 import {
   registerUsers,
   rerunProductMigrationsOn,
@@ -161,21 +162,17 @@ beforeAll(async () => {
   // AC#4 的数据库层部分：下面整条协作链路都经引擎以专用角色写私有表，跑在已加固的库上
   await repository.initialize({ ...own, name: 'Guard', bootstrapKey: randomUUID(), admin, schema: assetSchema });
   await op(admin, { type: 'policy', stages: [], expectedVersion: 1 });
-  const invite = (id: string, email: string, granted: string[]) =>
-    op(admin, {
-      type: 'invite',
-      id,
-      email,
-      permissions: granted,
-      tokenHash: `token-hash-${id}`,
-      expiresAt: Date.now() + 3600000,
-      expectedVersion: 0
-    });
-  await invite('reader', reader.email, ['read']);
-  await op(reader, { type: 'accept_invite', id: 'reader', tokenHash: 'token-hash-reader' });
-  await invite('reviewer', reviewer.email, ['read', 'comment', 'review']);
-  await op(reviewer, { type: 'accept_invite', id: 'reviewer', tokenHash: 'token-hash-reviewer' });
-  await invite('pending', 'guard-pending@example.test', ['read']);
+  // 成员与邀请经平台的成员与邀请命令（ADMIN-US-290 阶段 M）
+  await joinTeam(pool, own.teamId, admin, reader, ['read']);
+  await joinTeam(pool, own.teamId, admin, reviewer, ['read', 'comment', 'review']);
+  await asMember(pool, admin, 'rx_team_invite', {
+    p_team_id: own.teamId,
+    p_invitation_id: 'pending',
+    p_email: 'guard-pending@example.test',
+    p_permissions: ['read'],
+    p_expires_at: Date.now() + inviteLifetime,
+    p_expected_version: 0
+  });
   const root = (
     await pool.query<{ id: string }>(
       "SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'",
@@ -302,9 +299,10 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
         }
       }
     }
-    // 只读成员看得到大半投影：拒写不是因为看不到
+    // 只读成员看得到大半投影：拒写不是因为看不到。他只经平台的邀请命令加入过（ADMIN-US-290 阶段 M），成员与邀请动作不留回执，
+    // 回执投影里没有他的行
     expect(visibleToReader).toEqual(
-      expect.arrayContaining(['admin_workspaces', 'admin_members', 'admin_prs', 'admin_commits', 'admin_receipts'])
+      expect.arrayContaining(['admin_workspaces', 'admin_members', 'admin_prs', 'admin_commits'])
     );
     expect(await dataDigest()).toEqual(before);
   });

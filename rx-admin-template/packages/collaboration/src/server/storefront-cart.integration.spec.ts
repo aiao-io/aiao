@@ -5,12 +5,13 @@ import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import { distinctUntilChanged, firstValueFrom, map, skip } from 'rxjs';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { teamAccessScope, type Command, type Identity } from '../model.js';
+import { teamAccessScope, type Identity } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
 import { openStorefrontDevice, type StorefrontDevice } from './storefront-device.testing.js';
+import { joinTeam } from './team-members.testing.js';
 import {
   registerUsers,
   rerunProductMigrationsOn,
@@ -246,24 +247,12 @@ function watchRejections({ rx }: StorefrontDevice): { readonly reported: SyncRej
   return { reported, stop: () => subscription.unsubscribe() };
 }
 
-/** 一个工作台：初始管理员建起，`editor` 经邀请以编辑者加入；返回工作台的作用域键。 */
+/** 一个工作台：初始管理员建起，`editor` 经平台的邀请与接受以编辑者加入（ADMIN-US-290 阶段 M）；返回工作台的作用域键。 */
 async function workbenchWithEditor(admin: Identity, editor: Identity): Promise<string> {
   const workspace = { teamId: randomUUID(), appId: 'assets' };
   const repository = new CollaborationRepository(db.pool);
   await repository.initialize({ ...workspace, name: 'probe', bootstrapKey: randomUUID(), admin, schema: assetSchema });
-  const op = (actor: Identity, data: Record<string, unknown>) =>
-    repository.operation(actor, workspace.teamId, workspace.appId, { operationId: randomUUID(), ...data } as Command);
-  const id = randomUUID();
-  await op(admin, {
-    type: 'invite',
-    id,
-    email: editor.email,
-    permissions: rolePresets.editor,
-    tokenHash: `t-${id}`,
-    expiresAt: Date.now() + 3600000,
-    expectedVersion: 0
-  });
-  await op(editor, { type: 'accept_invite', id, tokenHash: `t-${id}` });
+  await joinTeam(db.pool, workspace.teamId, admin, editor, rolePresets.editor);
   return teamAccessScope(workspace);
 }
 
@@ -1110,7 +1099,7 @@ describe('探不出别人的购物车（AC#17）', () => {
     const [alice, bob] = [person('probe-alice'), person('probe-bob')];
     const [admin, editor] = [person('probe-admin'), person('probe-editor')];
     await registerUsers(db, [alice, bob, admin, editor]);
-    // 成员：工作台的编辑者，授权函数交出工作台的 edit（另有自己的个人分区；ADMIN-US-290 阶段 A 起另有团队的作用域，权限相同）
+    // 成员：工作台的编辑者，授权函数交出工作台的 edit（另有自己的个人分区；ADMIN-US-290 起另有团队的作用域，权限相同）
     const workbench = await workbenchWithEditor(admin, editor);
     expect(rows(await as(editor, 'SELECT scope, permissions FROM public.rx_caller_grants()'))).toEqual([
       { scope: workbench.slice(0, workbench.lastIndexOf(':app:')), permissions: [...rolePresets.editor] },

@@ -36,6 +36,7 @@ import { emptyState, PgWorkspaceWriter } from './pg-workspace.js';
 import { noEffects } from './plan.js';
 import { CollaborationRepository } from './repository.js';
 import { stateChanges } from './state-changes.js';
+import { asMember, inviteLifetime, joinTeam, setTeamMember } from './team-members.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -57,7 +58,8 @@ const sideApp = person('matrix-side-app');
 const teamId = randomUUID();
 const own = { teamId, appId: 'assets' };
 const otherTeam = { teamId: randomUUID(), appId: 'assets' };
-const otherApp = { teamId, appId: 'other-app' };
+// 成员资格按团队算（ADMIN-US-290 阶段 M）：另一个应用的工作台放在另一个团队里，两边的成员才互不相同
+const otherApp = { teamId: randomUUID(), appId: 'other-app' };
 const topic = (workspace: { teamId: string; appId: string }) => `collab:${workspace.teamId}:${workspace.appId}`;
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
 const op = (actor: Identity, data: Record<string, unknown>, workspace = own) =>
@@ -223,21 +225,17 @@ beforeAll(async () => {
   await seed(otherTeam, outsider, 'Other team');
   await seed(otherApp, sideApp, 'Other app');
   await op(admin, { type: 'policy', stages: [], expectedVersion: 1 });
-  const invite = (id: string, who: Identity, permissions: string[]) =>
-    op(admin, {
-      type: 'invite',
-      id,
-      email: who.email,
-      permissions,
-      tokenHash: `token-hash-${id}`,
-      expiresAt: Date.now() + 3600000,
-      expectedVersion: 0
-    });
-  await invite('reviewer', reviewer, ['read', 'comment', 'review']);
-  await op(reviewer, { type: 'accept_invite', id: 'reviewer', tokenHash: 'token-hash-reviewer' });
-  await invite('revoked', revoked, ['read']);
-  await op(revoked, { type: 'accept_invite', id: 'revoked', tokenHash: 'token-hash-revoked' });
-  await invite('pending', person('matrix-pending'), ['read']);
+  // 成员与邀请经平台的成员与邀请命令（ADMIN-US-290 阶段 M）
+  await joinTeam(pool, teamId, admin, reviewer, ['read', 'comment', 'review']);
+  await joinTeam(pool, teamId, admin, revoked, ['read']);
+  await asMember(pool, admin, 'rx_team_invite', {
+    p_team_id: teamId,
+    p_invitation_id: 'pending',
+    p_email: person('matrix-pending').email,
+    p_permissions: ['read'],
+    p_expires_at: Date.now() + inviteLifetime,
+    p_expected_version: 0
+  });
   const category: Records = { category: { entity: 'AssetCategory', fields: { name: 'Computers' } } };
   root = (
     await pool.query<{ id: string }>(
@@ -311,7 +309,7 @@ beforeAll(async () => {
     mentions: [reviewer.id]
   });
   await op(reviewer, { type: 'reply', threadId: 'thread', body: 'Matrix reply', mentions: [] });
-  await op(admin, { type: 'member', userId: revoked.id, permissions: [], active: false, expectedGeneration: 1 });
+  await setTeamMember(pool, teamId, admin, revoked.id, []);
 }, 120_000);
 afterAll(async () => {
   await db?.stop();
@@ -879,19 +877,11 @@ describe('ADMIN-US-219 broadcast invalidation in the command transaction', () =>
   it('broadcasts a revocation event in the same transaction that removes the read permission', async () => {
     const member = person('matrix-short-lived');
     await registerUsers(db, [member]);
-    await op(admin, {
-      type: 'invite',
-      id: 'short-lived',
-      email: member.email,
-      permissions: ['read'],
-      tokenHash: 'token-hash-short-lived',
-      expiresAt: Date.now() + 3600000,
-      expectedVersion: 0
-    });
-    await op(member, { type: 'accept_invite', id: 'short-lived', tokenHash: 'token-hash-short-lived' });
+    await joinTeam(pool, teamId, admin, member, ['read']);
     const before = (await messages(own)).length;
-    await op(admin, { type: 'member', userId: member.id, permissions: [], active: false, expectedGeneration: 1 });
-    // 两条消息由同一条语句写入、属于同一个事务（插入时间相同），Realtime 提交后按写入顺序一并广播
+    // 移出经平台的成员命令（ADMIN-US-290 阶段 M）：Admin 挂在平台成员表上的触发器在同一个事务里写下两条消息（插入时间相同），
+    // Realtime 提交后按写入顺序一并广播
+    await setTeamMember(pool, teamId, admin, member.id, []);
     const sent = (await messages(own)).slice(before);
     expect(sent.map(message => message.event).sort()).toEqual(['changed', 'revoked']);
     const changed = sent.find(message => message.event === 'changed')!.payload;
@@ -1687,18 +1677,7 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
       admin: people.admin,
       schema: assetSchema
     });
-    for (const [who, permissions] of roles) {
-      await act(people.admin, {
-        type: 'invite',
-        id: `invite-${who.id}`,
-        email: who.email,
-        permissions,
-        tokenHash: `hash-${who.id}`,
-        expiresAt: Date.now() + 3_600_000,
-        expectedVersion: 0
-      });
-      await act(who, { type: 'accept_invite', id: `invite-${who.id}`, tokenHash: `hash-${who.id}` });
-    }
+    for (const [who, permissions] of roles) await joinTeam(pool, inbox.teamId, people.admin, who, permissions);
     // 需要审核：一个阶段，不指定审核人
     await act(people.admin, { type: 'policy', stages: [stage], expectedVersion: 1 });
     // 没有结论
@@ -1839,13 +1818,7 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
     expect(await value(people.stranger)).toBeNull();
     expect(await value(outsider)).toBeNull();
     expect(await attempt('anon', call, scoped)).toMatch(/permission denied/);
-    await act(people.admin, {
-      type: 'member',
-      userId: people.viewer.id,
-      permissions: [],
-      active: false,
-      expectedGeneration: 1
-    });
+    await setTeamMember(pool, inbox.teamId, people.admin, people.viewer.id, []);
     expect(await value(people.viewer)).toBeNull();
     expect(await reader(people.viewer).reviewInbox(entry)).toEqual([]);
   }, 60000);
