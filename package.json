@@ -15,6 +15,7 @@
     "audit:core-boundary": "node scripts/audit/core-plugin-boundary.mjs",
     "audit:coverage": "node scripts/audit/coverage-check.mjs --check",
     "audit:coverage:update": "node scripts/audit/coverage-check.mjs --update",
+    "audit:default-theme": "node scripts/audit/default-theme-classes.mjs",
     "audit:docs-plugins": "node scripts/audit/docs-plugin-surface.mjs",
     "audit:e2e-spec-copies": "node scripts/audit/e2e-spec-copies.mjs",
     "audit:i18n": "node scripts/audit/i18n-catalogs.mjs",
