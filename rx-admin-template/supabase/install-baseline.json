@@ -33,7 +33,7 @@
       "executableBy": ["authenticated"],
       "securityDefiner": true
     },
-    "admin_invitation_preview(p_team_id text, p_app_id text, p_invitation_id text, p_token_hash text)": {
+    "admin_invitation_preview(p_team_id text, p_invitation_id text, p_token_hash text)": {
       "executableBy": ["authenticated"],
       "securityDefiner": true
     },
@@ -322,11 +322,11 @@
       "securityDefiner": true
     },
     "rx_team_invitation_accept(p_team_id text, p_invitation_id text, p_token text)": {
-      "executableBy": [],
+      "executableBy": ["authenticated"],
       "securityDefiner": true
     },
     "rx_team_invitation_decline(p_team_id text, p_invitation_id text, p_token text)": {
-      "executableBy": [],
+      "executableBy": ["authenticated"],
       "securityDefiner": true
     },
     "rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text)": {
@@ -334,7 +334,7 @@
       "securityDefiner": true
     },
     "rx_team_invitation_revoke(p_team_id text, p_invitation_id text, p_expected_version integer)": {
-      "executableBy": [],
+      "executableBy": ["authenticated"],
       "securityDefiner": true
     },
     "rx_team_invitations(p_team_id text)": {
@@ -342,11 +342,11 @@
       "securityDefiner": true
     },
     "rx_team_invite(p_team_id text, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint, p_expected_version integer)": {
-      "executableBy": [],
+      "executableBy": ["authenticated"],
       "securityDefiner": true
     },
     "rx_team_leave(p_team_id text)": {
-      "executableBy": [],
+      "executableBy": ["authenticated"],
       "securityDefiner": true
     },
     "rx_team_members(p_team_id text)": {
@@ -354,7 +354,7 @@
       "securityDefiner": true
     },
     "rx_team_set_permissions(p_team_id text, p_user_id text, p_permissions text[], p_expected_generation integer)": {
-      "executableBy": [],
+      "executableBy": ["authenticated"],
       "securityDefiner": true
     },
     "rx_update_timestamp_trigger()": {
@@ -1386,9 +1386,34 @@
       "type": 19,
       "enabled": true
     },
+    "rx_team.invitations.admin_invitations_decline_usable": {
+      "function": "admin_private.invitation_decline_usable()",
+      "type": 19,
+      "enabled": true
+    },
+    "rx_team.invitations.admin_invitations_events": {
+      "function": "admin_private.invitation_events()",
+      "type": 21,
+      "enabled": true
+    },
+    "rx_team.invitations.admin_invitations_order": {
+      "function": "admin_private.invitation_order()",
+      "type": 23,
+      "enabled": true
+    },
     "rx_team.invitations.invitations_permission_sets": {
       "function": "rx_team.invitation_permissions_allowed()",
       "type": 23,
+      "enabled": true
+    },
+    "rx_team.members.admin_members_events": {
+      "function": "admin_private.member_events()",
+      "type": 17,
+      "enabled": true
+    },
+    "rx_team.members.admin_members_leave_verified": {
+      "function": "admin_private.member_leave_verified()",
+      "type": 19,
       "enabled": true
     },
     "rx_team.members.members_broadcast": {

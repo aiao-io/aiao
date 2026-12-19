@@ -66,9 +66,9 @@
     },
     {
       "name": "202611160001_collaboration.sql",
-      "summary": "首版协作结构：admin_private schema、治理行、成员、共享头、审计、逐记录变更日志、版本行与 can_read() 及读取策略（热表 admin_audit 的直读策略自 202612100259 起在那里定义）",
+      "summary": "首版协作结构：admin_private schema、治理行、成员、共享头、审计、逐记录变更日志、版本行与 can_read() 及读取策略（热表 admin_audit 的直读策略自 202612100259 起在那里定义）；ADMIN-US-290 阶段 M：成员表 admin_private.memberships 改成兼容视图（平台的 rx_team.members × 团队的工作区，成员资格按团队算），工作区加外键 workspaces_team_fk → rx_team.teams",
       "reversible": false,
-      "previousRelease": "首个迁移，没有更早的发布",
+      "previousRelease": "首个迁移，没有更早的发布。阶段 M 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库（admin_private.memberships 还是表或还有 admin_private.invitations）安装步骤以起点 pre-team-members 拒绝，跨过阶段 M 回滚要从空库重建",
       "dataImpact": "删除即丢失全部协作数据；所有后续迁移都依赖它",
       "rollback": "不回滚。应用回滚到任何发布都不需要撤销它",
       "forwardFix": "结构问题写新的幂等迁移修正（ALTER … / CREATE OR REPLACE …），按流水线第 1 步执行"
@@ -84,9 +84,9 @@
     },
     {
       "name": "202611170002_workspace_tables.sql",
-      "summary": "工作区整行 JSONB 拆表：成员、策略、任务与引用、PR、候选、审核、讨论、通知、邀请、回执分表，审计加 seq 与筛选列，版本行加审计条数",
+      "summary": "工作区整行 JSONB 拆表：成员、策略、任务与引用、PR、候选、审核、讨论、通知、邀请、回执分表，审计加 seq 与筛选列，版本行加审计条数；ADMIN-US-290 阶段 M：成员的分支用量单独成表 admin_private.member_usage（成员表变成视图），Admin 的邀请表 admin_private.invitations 删掉（邀请在平台的 rx_team.invitations）",
       "reversible": false,
-      "previousRelease": "不兼容：拆表之前的发布读写 workspaces.state",
+      "previousRelease": "不兼容：拆表之前的发布读写 workspaces.state。阶段 M 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库（admin_private.memberships 还是表或还有 admin_private.invitations）安装步骤以起点 pre-team-members 拒绝，跨过阶段 M 回滚要从空库重建",
       "dataImpact": "拆出的表承载全部协作状态，撤销即丢失",
       "rollback": "不回滚",
       "forwardFix": "写新迁移修正；回执过期按批清理，不需要人工处理"
@@ -102,27 +102,27 @@
     },
     {
       "name": "202611170004_supabase_native.sql",
-      "summary": "public 下的只读投影与读取函数、realtime.messages 的私有频道策略、can_manage() / can_read_topic()，删除 admin_presence",
-      "reversible": true,
-      "previousRelease": "兼容：只增加投影、函数与策略（admin_presence 在此之前已停用）",
+      "summary": "public 下的只读投影与读取函数、realtime.messages 的私有频道策略、can_manage() / can_read_topic()，删除 admin_presence；ADMIN-US-290 阶段 M：邀请记录投影 public.admin_invitations 改读平台的 rx_team.invitations（列不变）",
+      "reversible": false,
+      "previousRelease": "兼容：只增加投影、函数与策略（admin_presence 在此之前已停用）。阶段 M 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库（admin_private.memberships 还是表或还有 admin_private.invitations）安装步骤以起点 pre-team-members 拒绝，跨过阶段 M 回滚要从空库重建",
       "dataImpact": "投影与函数不存数据；删除 admin_presence 只丢在线状态（Presence 不再写库）",
-      "rollback": "可以回滚（DROP 这些视图、函数与 realtime.messages 上的两条策略），但当前前端读取全部经这些投影，回滚会让读取失败，通常不需要",
+      "rollback": "不回滚：跨过阶段 M 回滚要从空库重建；阶段 M 之内投影是 CREATE OR REPLACE，重跑迁移即可",
       "forwardFix": "视图与函数都是 CREATE OR REPLACE，修正后重跑迁移即可"
     },
     {
       "name": "202611180001_service_role.sql",
-      "summary": "协作专用角色 admin_collaboration（NOLOGIN）、最小表与列权限、只对它生效的 RLS 策略与广播函数 admin_private.broadcast()",
-      "reversible": true,
-      "previousRelease": "兼容：只新增角色与授权；回滚到用 postgres 连库的发布时它闲置",
+      "summary": "协作专用角色 admin_collaboration（NOLOGIN）、最小表与列权限、只对它生效的 RLS 策略与广播函数 admin_private.broadcast()；ADMIN-US-290 阶段 M：专用角色对成员的兼容视图只有 SELECT，对成员份额表 admin_private.member_usage 有 SELECT、INSERT、UPDATE 与自己的行级策略，Admin 的邀请表不在了",
+      "reversible": false,
+      "previousRelease": "兼容：只新增角色与授权；回滚到用 postgres 连库的发布时它闲置。阶段 M 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库（admin_private.memberships 还是表或还有 admin_private.invitations）安装步骤以起点 pre-team-members 拒绝，跨过阶段 M 回滚要从空库重建",
       "dataImpact": "不存数据；收回授权会让命令入口（只用这个角色连库）全部失败",
-      "rollback": "可以回滚（REVOKE 授权、DROP POLICY admin_collaboration_service、DROP FUNCTION admin_private.broadcast、DROP ROLE），前提是命令入口已改回其他连接；通常不需要",
+      "rollback": "不回滚：跨过阶段 M 回滚要从空库重建；授权写错时补 GRANT 写进新迁移",
       "forwardFix": "权限不足时补 GRANT 写进新迁移；口令泄露时重设口令（流水线第 2 步换 ADMIN_SERVICE_PASSWORD）并更新函数密钥"
     },
     {
       "name": "202611180002_exchange_commits.sql",
-      "summary": "提交改为平台 working-tree 的交换格式：commits / commit_changes 改表、admin_commits 投影与读取函数改写、新增下发接口 admin_commit_exchange()；遇到旧结构先清空全部协作数据",
+      "summary": "提交改为平台 working-tree 的交换格式：commits / commit_changes 改表、admin_commits 投影与读取函数改写、新增下发接口 admin_commit_exchange()；遇到旧结构先清空全部协作数据；ADMIN-US-290 阶段 M：旧结构的清空不再删成员与邀请（成员表是视图，邀请在平台）",
       "reversible": false,
-      "previousRelease": "不兼容：交换格式之前的发布按 parent_id 读写提交",
+      "previousRelease": "不兼容：交换格式之前的发布按 parent_id 读写提交。阶段 M 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库（admin_private.memberships 还是表或还有 admin_private.invitations）安装步骤以起点 pre-team-members 拒绝，跨过阶段 M 回滚要从空库重建",
       "dataImpact": "在旧结构上执行会清空全部协作数据（产品尚未部署，旧结构没有根提交）；在新结构上重跑不改数据",
       "rollback": "不回滚：旧格式无法表示合并提交的两个父，回退会丢历史",
       "forwardFix": "写新迁移修正；部署前确认目标库已是新结构（commits 没有 parent_id 列），否则先备份"
@@ -147,11 +147,11 @@
     },
     {
       "name": "202611290001_team_grants.sql",
-      "summary": "团队的作用域与成员表的镜像（ADMIN-US-290 阶段 A，D-42 第 3 项）：Admin 独占的 public.rx_caller_grants() 同时给出 team:<团队>（读 rx_team.members，平台的团队读取与团队私有频道认它）与 team:<团队>:app:<应用>（照旧读 admin_private.memberships，订单、购物车与日志同步分区认它）；收回团队 SQL 03、04 授给 authenticated 的六个平台成员与邀请命令（rx_team_invite、rx_team_invitation_revoke / accept / decline、rx_team_set_permissions、rx_team_leave；阶段 M 再开放），阶段 A 只有 Admin 的命令入口写成员；admin_private.workspaces / memberships 上的触发器把工作区与成员镜像到 rx_team.teams / rx_team.members（能读的行权限取并集，内容没变不写；删最后一个工作区时连同镜像之外的成员行与平台邀请一起删），每次安装补齐并校正镜像（撤掉命令被重新开放时写进 rx_team 的成员与邀请）；GRANT rx_team_commands TO admin_collaboration WITH INHERIT TRUE（继承连带团队 SQL 06 授给 rx_team_commands 的事件函数 rx_team_broadcast()、rx_team.commit_event()，阶段 A 接受）。紧随生成的 202611290001_rx_caller_grants.sql",
-      "reversible": true,
-      "previousRelease": "兼容：上一版代码只认团队 × 应用的作用域，多出的 team:<团队> 与镜像它不读；授权函数里团队 × 应用那一部分与上一版相同",
+      "summary": "团队的作用域、平台成员与邀请命令的执行权与工作区删除时的团队清理（ADMIN-US-290 阶段 A、阶段 M，D-42 第 3 项）：Admin 独占的 public.rx_caller_grants() 同时给出 team:<团队>（读 rx_team.members，平台的团队读取与团队私有频道认它）与 team:<团队>:app:<应用>（读成员的兼容视图，订单、购物车与日志同步分区认它）；阶段 M 起六个平台成员与邀请命令（rx_team_invite、rx_team_invitation_revoke / accept / decline、rx_team_set_permissions、rx_team_leave）只授给 authenticated，成员与邀请只经它们写；工作区删除时 admin_private.team_cleanup() 删掉团队最后一个工作区之后的邀请、成员与团队行（阶段 A 的成员表镜像与安装时的校正删掉）；GRANT rx_team_commands TO admin_collaboration WITH INHERIT TRUE",
+      "reversible": false,
+      "previousRelease": "阶段 M 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库（admin_private.memberships 还是表或还有 admin_private.invitations）安装步骤以起点 pre-team-members 拒绝，跨过阶段 M 回滚要从空库重建",
       "dataImpact": "镜像行（rx_team.teams、rx_team.members）由 Admin 的工作区与成员行算出，删掉可以由本迁移的补齐重建；rx_team.invitations 在阶段 A 没有合法的行（Admin 的邀请在 admin_private.invitations），每次安装清空，镜像之外的 rx_team.members 行同样删掉；Admin 自己的数据不变",
-      "rollback": "可以回滚：在一个事务里执行 `DROP TRIGGER IF EXISTS memberships_team_mirror ON admin_private.memberships; DROP TRIGGER IF EXISTS workspaces_team_mirror ON admin_private.workspaces; DROP FUNCTION IF EXISTS admin_private.mirror_team_member(), admin_private.mirror_team(); REVOKE rx_team_commands FROM admin_collaboration;`，再重跑 202611290001_rx_caller_grants.sql（授权函数回到只给团队 × 应用的版本）。六个平台成员与邀请命令保持收回（阶段 A 之前的代码不用它们，重跑团队 SQL 才会授回去，安装集核对会报出）。镜像行留在 rx_team 里不影响 Admin；只在回到阶段 A 之前的代码时才需要",
+      "rollback": "不回滚：跨过阶段 M 回滚要从空库重建；阶段 M 之内函数与触发器都是 CREATE OR REPLACE / DROP IF EXISTS 再建，重跑迁移即可",
       "forwardFix": "函数与触发器都是 CREATE OR REPLACE / 先删后建，修正后重走安装步骤即可；建工作区报 teams_topic_safe 时团队标识不符合平台的写法（字母、数字、下划线与连字符，至多 64 个字符），换一个团队标识"
     },
     {
@@ -165,11 +165,11 @@
     },
     {
       "name": "202612020245_invitation_preview_decline.sql",
-      "summary": "邀请预览与拒绝邀请（ADMIN-US-245）：邀请状态约束加「已拒绝」；新增只授给 authenticated 的邀请预览读取函数 public.admin_invitation_preview()（先核令牌摘要与已验证邮箱，只有可加入的邀请与已是成员的调用者得到内容，其余只有状态码）。通知表的类别与详情两列原也在这里，US-915 起拆到紧随其后的 202612020245_notification_kinds.sql（US-915 起由 @aiao/supabase-sql 的 invitations 模板按 Admin 参数生成，参数在 packages/collaboration/src/server/sql-templates.ts，改完运行 nx run admin-collaboration:generate-sql，不手改）",
-      "reversible": true,
-      "previousRelease": "兼容：上一版服务端不写已拒绝的邀请与非变更请求类通知，新增的函数、列与状态它都不读；回到上一版之前先按下面的步骤清掉已拒绝的邀请与邀请被拒绝的通知，否则上一版的邀请记录把已拒绝显示成待接受，通知列表里没有变更请求的通知点开会失败",
+      "summary": "邀请预览与拒绝邀请（ADMIN-US-245）：邀请状态约束加「已拒绝」；新增只授给 authenticated 的邀请预览读取函数 public.admin_invitation_preview()（先核令牌摘要与已验证邮箱，只有可加入的邀请与已是成员的调用者得到内容，其余只有状态码）。通知表的类别与详情两列原也在这里，US-915 起拆到紧随其后的 202612020245_notification_kinds.sql（US-915 起由 @aiao/supabase-sql 的 invitations 模板按 Admin 参数生成，参数在 packages/collaboration/src/server/sql-templates.ts，改完运行 nx run admin-collaboration:generate-sql，不手改）；ADMIN-US-290 阶段 M：只生成预览，改读平台的团队、成员与邀请表，签名变为 admin_invitation_preview(p_team_id, p_invitation_id, p_token_hash)（邀请状态约束由平台的团队 SQL 03 建）",
+      "reversible": false,
+      "previousRelease": "阶段 M 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库（admin_private.memberships 还是表或还有 admin_private.invitations）安装步骤以起点 pre-team-members 拒绝，跨过阶段 M 回滚要从空库重建",
       "dataImpact": "不改已有数据：通知表已有的行取默认类别 change-request 与空详情；已拒绝的邀请与邀请被拒绝的通知是之后才产生的行",
-      "rollback": "可以回滚（通常不需要）：先把已拒绝的邀请改回已撤销（UPDATE admin_private.invitations SET state = 'revoked' WHERE state = 'declined'），再 DROP FUNCTION public.admin_invitation_preview(text, text, text, text)，状态约束改回 pending、revoked、accepted 三种；通知的两列按 202612020245_notification_kinds.sql 的说明另行撤销",
+      "rollback": "不回滚：跨过阶段 M 回滚要从空库重建；阶段 M 之内是 CREATE OR REPLACE，重新生成后重跑迁移即可",
       "forwardFix": "函数是 CREATE OR REPLACE、状态约束幂等，修正后重跑迁移即可；预览口径要改时改 @aiao/supabase-sql 的邀请模板（或 sql-templates.ts 的参数）后重新生成，并与 server/membership.ts 的 accept() 一起改"
     },
     {
@@ -264,20 +264,20 @@
     },
     {
       "name": "202612070248_quota.sql",
-      "summary": "工作台的配额、用量与成员份额（ADMIN-US-248）：工作区行新增可空的配额覆盖值 quota_versions、quota_storage（检查约束 workspaces_quota_positive），只由部署命令设置、专用角色只读；版本行 admin_workspace_versions 新增 mainline_versions、storage_bytes 并授专用角色这两列的 UPDATE；成员行新增 branch_versions、branch_bytes。存量回填与投影追加的四列原也在这里，US-915 起拆到紧随其后的 202612070248_quota_usage_backfill.sql（US-915 起由 @aiao/supabase-sql 的 quota 模板按 Admin 参数生成，参数在 packages/collaboration/src/server/sql-templates.ts，改完运行 nx run admin-collaboration:generate-sql，不手改）",
-      "reversible": true,
-      "previousRelease": "兼容（有保留）：上一版服务端不读不写新列，用量在它运行期间不累加、配额不判定；上一版前端按列名读投影，多出的列被忽略",
+      "summary": "工作台的配额、用量与成员份额（ADMIN-US-248）：工作区行新增可空的配额覆盖值 quota_versions、quota_storage（检查约束 workspaces_quota_positive），只由部署命令设置、专用角色只读；版本行 admin_workspace_versions 新增 mainline_versions、storage_bytes 并授专用角色这两列的 UPDATE；成员行新增 branch_versions、branch_bytes。存量回填与投影追加的四列原也在这里，US-915 起拆到紧随其后的 202612070248_quota_usage_backfill.sql（US-915 起由 @aiao/supabase-sql 的 quota 模板按 Admin 参数生成，参数在 packages/collaboration/src/server/sql-templates.ts，改完运行 nx run admin-collaboration:generate-sql，不手改）；ADMIN-US-290 阶段 M：成员份额两列加在 admin_private.member_usage（成员表变成视图）",
+      "reversible": false,
+      "previousRelease": "阶段 M 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库（admin_private.memberships 还是表或还有 admin_private.invitations）安装步骤以起点 pre-team-members 拒绝，跨过阶段 M 回滚要从空库重建",
       "dataImpact": "不改已有业务数据：只新增列、约束与授权（存量回填在 202612070248_quota_usage_backfill.sql）",
-      "rollback": "通常不回滚。必须撤销时先按 202612070248_quota_usage_backfill.sql 的说明撤销投影，再 REVOKE UPDATE (mainline_versions, storage_bytes) ON public.admin_workspace_versions FROM admin_collaboration、REVOKE SELECT (quota_versions, quota_storage) ON admin_private.workspaces FROM admin_collaboration，再删约束与六列；撤销后用量与配额覆盖值丢失，推送不再判定配额",
+      "rollback": "不回滚：跨过阶段 M 回滚要从空库重建",
       "forwardFix": "列 ADD COLUMN IF NOT EXISTS、约束按目录判断后才加，修正后重跑迁移即可；改 @aiao/supabase-sql 的配额模板（或 sql-templates.ts 的参数）后重新生成；用量的写回与 src/server/pg-workspace.ts 的 publish()、memberUsage() 一起改"
     },
     {
       "name": "202612070248_quota_usage_backfill.sql",
-      "summary": "配额用量的存量回填与工作区投影（ADMIN-US-248，原在 202612070248_quota.sql 的末尾，US-915 把那一份改为模板生成时原样拆到这里）：存量回填只动仍为 0 的行（主干版本数沿共享头第一父链计数，存储与成员分支用量按变更行 JSON 字节数近似）；只读投影 admin_workspaces 末尾追加四列，202611180002 的投影语句改为只在投影还没有 root 列时建",
-      "reversible": true,
-      "previousRelease": "兼容（有保留）：上一版前端按列名读投影，多出的列被忽略",
+      "summary": "配额用量的存量回填与工作区投影（ADMIN-US-248，原在 202612070248_quota.sql 的末尾，US-915 把那一份改为模板生成时原样拆到这里）：存量回填只动仍为 0 的行（主干版本数沿共享头第一父链计数，存储与成员分支用量按变更行 JSON 字节数近似）；只读投影 admin_workspaces 末尾追加四列，202611180002 的投影语句改为只在投影还没有 root 列时建；ADMIN-US-290 阶段 M：成员的分支用量不再回填（用量在 admin_private.member_usage，从零重建没有要补算的版本）",
+      "reversible": false,
+      "previousRelease": "兼容（有保留）：上一版前端按列名读投影，多出的列被忽略。阶段 M 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库（admin_private.memberships 还是表或还有 admin_private.invitations）安装步骤以起点 pre-team-members 拒绝，跨过阶段 M 回滚要从空库重建",
       "dataImpact": "存量回填只写新列（仍为 0 的行）；投影只追加列",
-      "rollback": "通常不回滚。必须撤销时：投影按 202611180002 的写法 DROP 后重建（去掉末尾四列，重新 GRANT SELECT 给 authenticated）；回填写入的用量随 202612070248_quota.sql 的列一起撤销",
+      "rollback": "不回滚：跨过阶段 M 回滚要从空库重建；投影 CREATE OR REPLACE 只追加列，修正后重跑迁移即可",
       "forwardFix": "回填只动仍为 0 的行、投影 CREATE OR REPLACE 只追加列，修正后重跑迁移即可；投影的列要改时与 src/reader.ts 的 workspaceColumns 一起改"
     },
     {
@@ -363,7 +363,7 @@
     },
     {
       "name": "202612130280_read_policy_verified.sql",
-      "summary": "读策略与授权函数同口径（ADMIN-US-280）：读取判定 can_read() / can_manage() / can_read_topic()、admin_workspaces 视图与审核收件箱都要求调用者邮箱已验证（admin_private.caller_verified()，读 auth.users.email_confirmed_at），加固后的定义直接写在定义它们的旧迁移里（全量重跑不回退）；本迁移新增核对函数 admin_private.unverified_read_paths()（列出读成员行却没有核对邮箱验证的函数与视图）并在有遗漏时失败；触发器函数客户端调不到，不算读取路径（ADMIN-US-290 阶段 A 的成员表镜像触发器）",
+      "summary": "读策略与授权函数同口径（ADMIN-US-280）：读取判定 can_read() / can_manage() / can_read_topic()、admin_workspaces 视图与审核收件箱都要求调用者邮箱已验证（admin_private.caller_verified()，读 auth.users.email_confirmed_at），加固后的定义直接写在定义它们的旧迁移里（全量重跑不回退）；本迁移新增核对函数 admin_private.unverified_read_paths()（列出读成员行却没有核对邮箱验证的函数与视图）并在有遗漏时失败；触发器函数客户端调不到，不算读取路径（ADMIN-US-290 阶段 A 的成员表镜像触发器）；ADMIN-US-290 阶段 M：核对另覆盖客户端调得到、直接读平台成员表或邀请表的 Admin 函数与视图（经授权快照的 rx_caller_scopes() 判定也算已核对）",
       "reversible": true,
       "previousRelease": "兼容：上一版前端只读得到自己有权读的工作台；收紧之后邮箱未验证的成员读不到，与授权函数、命令入口的口径一致",
       "dataImpact": "不改数据：只替换判定函数与视图条件、新建两个私有函数",
@@ -423,6 +423,24 @@
       "dataImpact": "只增加读取函数，不修改数据，不向同步日志写入完整邮箱",
       "rollback": "执行 `DROP FUNCTION IF EXISTS public.admin_order_emails(text, text, uuid[]);`",
       "forwardFix": "修正函数后重跑安装步骤"
+    },
+    {
+      "name": "202612190290_member_roles.sql",
+      "summary": "角色的判定（ADMIN-US-290 阶段 M，M14）：admin_private.role_of(text[]) 按集合相等逐个对照五个角色预设，都不等时是 custom；由 packages/collaboration/src/server/sql-templates.ts 按 rolePresets 生成，改完运行 nx run admin-collaboration:generate-sql，不手改；只给迁移所有者",
+      "reversible": true,
+      "previousRelease": "兼容：只新增一个只给迁移所有者的函数，上一版不调用它",
+      "dataImpact": "不存数据",
+      "rollback": "可以回滚（DROP FUNCTION admin_private.role_of(text[])），前提是 202612190290_team_member_events.sql 的触发器已一并撤掉；通常不需要",
+      "forwardFix": "改 rolePresets 或生成参数后重新生成、重跑迁移（CREATE OR REPLACE）"
+    },
+    {
+      "name": "202612190290_team_member_events.sql",
+      "summary": "平台成员与邀请命令上的 Admin 规则与事件（ADMIN-US-290 阶段 M，AC#3、AC#4）：rx_team.invitations / rx_team.members 上的五个触发器——邀请权限按词表顺序去重、邀请人失权之后拒绝邀请为 voided、邮箱未验证的成员不能退出三条 BEFORE 规则，以及在 RPC 的事务里写 Admin 审计、通知（邀请被拒、角色变更、成员离开后的遗留）、版本行修订号与 collab: 广播的两个 AFTER 触发器；引擎锁成员行的 admin_private.lock_members()（只给专用角色）与 mask_email()、owned_work() 等只给迁移所有者的函数",
+      "reversible": false,
+      "previousRelease": "阶段 M 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库（admin_private.memberships 还是表或还有 admin_private.invitations）安装步骤以起点 pre-team-members 拒绝，跨过阶段 M 回滚要从空库重建",
+      "dataImpact": "不改已有数据：触发器只在之后的成员与邀请命令里写审计、通知与版本行",
+      "rollback": "不回滚：撤掉触发器即让平台的成员命令绕过 Admin 的规则与审计（安装集核对报「member commands open without Admin guards」）；跨过阶段 M 回滚要从空库重建",
+      "forwardFix": "函数 CREATE OR REPLACE、触发器 DROP IF EXISTS 再建，都在同一个事务里，修正后重跑迁移即可"
     }
   ]
 }
