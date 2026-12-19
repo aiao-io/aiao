@@ -5,12 +5,17 @@ import type { Audit, AuditPage, AuditQuery, Command, Identity } from '../model.j
 import { CollaborationReader } from '../reader.js';
 import { assetSchema } from '../schema.testing.js';
 import { archiveAudit } from './audit-archive.js';
-import { rerunProductMigrations } from './install.js';
 import { readMigrations } from './migrate.js';
 import { pgReadSource } from './pg-read.js';
 import { CollaborationRepository } from './repository.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
-import { registerUsers, startTestDatabase, type TestConnection, type TestDatabase } from './test-database.testing.js';
+import {
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestConnection,
+  type TestDatabase
+} from './test-database.testing.js';
 
 /**
  * ADMIN-US-217 AC#6 的审计归档：热表 public.admin_audit 里满足策略（早于若干天，或不在本工作区最新的若干条之内）的事件，
@@ -465,8 +470,8 @@ describe('ADMIN-US-217 AC#6：审计按策略归档且仍可查询', () => {
       ).rows.map(row => row.signature);
     const single = ['admin_audit_page(text,text,bigint,integer,text,text,text[],text)'];
     expect(await pageSignatures()).toEqual(single);
-    await rerunProductMigrations(pool);
-    await rerunProductMigrations(pool);
+    await rerunProductMigrationsOn(pool);
+    await rerunProductMigrationsOn(pool);
     expect(await signature()).toEqual(before);
     expect(await pageSignatures()).toEqual(single);
     for (const migration of [...(await readMigrations())].reverse()) await pool.query(migration.sql);
@@ -848,7 +853,7 @@ describe('ADMIN-US-259 AC#9：存量评论类事件的正文清除（20261206025
     expect(after.find(row => row.id === 'pr-a')!.details.details).toMatchObject({ description: '旧说明' });
     await pool.query(migration.sql);
     expect(await rowsOf(legacy)).toEqual(after);
-    await rerunProductMigrations(pool);
+    await rerunProductMigrationsOn(pool);
     expect(await rowsOf(legacy)).toEqual(after);
   }, 60000);
 

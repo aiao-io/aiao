@@ -18,7 +18,6 @@ import { assetSchema, diffAssets } from '../schema.testing.js';
 import { schemaExitCode } from './bootstrap-task.js';
 import { rootMessage } from './engine.js';
 import { historyAdmin, replayHistory, type HistoryDriver } from './history.testing.js';
-import { rerunProductMigrations } from './install.js';
 import { readMigrations } from './migrate.js';
 import { PgCommitStore } from './pg-store.js';
 import { advance, emptyState, PgWorkspaceWriter, receiptSweepLimit } from './pg-workspace.js';
@@ -26,7 +25,12 @@ import { noEffects } from './plan.js';
 import { pgReads } from './reads.testing.js';
 import { CollaborationRepository } from './repository.js';
 import { stateChanges } from './state-changes.js';
-import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
+import {
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestDatabase
+} from './test-database.testing.js';
 const admin: Identity = { id: randomUUID(), email: 'admin@example.test', verified: true };
 /** 部署身份（ADMIN-US-246）：数据模式只由它登记。 */
 const deployer: Identity = { id: 'deploy:release-1', email: '', verified: true, deploy: 'release-1' };
@@ -988,7 +992,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     expect(await projection()).toEqual(projected253);
     expect(await triggers()).toBe(1);
     expect(await pastOwnerTriggers()).toBe(1);
-    expect(await rerunProductMigrations(pool)).toEqual(migrations.map(migration => migration.name));
+    expect(await rerunProductMigrationsOn(pool)).toEqual(migrations.map(migration => migration.name));
     expect(await schemaSignature()).toEqual(before);
     expect(await projection()).toEqual(projected253);
     expect(await triggers()).toBe(1);

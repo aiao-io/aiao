@@ -16,8 +16,8 @@ import { applyMigrations } from './migrate.js';
  *   平台 US-335），在产品迁移里同时给出 `team:<团队>` 与 `team:<团队>:app:<应用>`。团队 SQL 不创建、不替换授权函数，重跑它
  *   不会出现拒绝窗口。团队 SQL 03、04 每次执行都把阶段 A 关着的六个平台成员与邀请命令授回 authenticated：安装在每个文件自己的
  *   事务里、提交之前收回（{@link closeTeamWritersSql}），别的连接看不到它们开着，安装期间没有绕过 Admin 写成员与邀请的窗口；
- *   产品迁移 `202611290001_team_grants.sql` 照旧再收回一次，并撤掉绕过安装步骤单独重跑团队 SQL 之后写进 `rx_team` 的成员
- *   与邀请。
+ *   平台改了其中一个命令的签名时，收回报错、这个文件回滚（失败关闭）。产品迁移 `202611290001_team_grants.sql` 照旧再收回一次，
+ *   并撤掉绕过安装步骤单独重跑团队 SQL 之后写进 `rx_team` 的成员与邀请。
  * - 首次安装只面向空库：系统表、同步函数、工具函数与生产权限四份脚本放在同一个事务里，任一份失败整体回滚。系统表脚本末尾的整库授权
  *   与关掉日志表、分支表、远端身份表行级安全的那一段，由同一事务里随后的生产权限脚本收回，别的连接看不到这段宽松的状态。
  * - 已按本安装集装好的库走升级：平台的增量脚本、同步函数、工具函数与生产权限脚本同一个事务（平台的升级指引，不重跑系统表脚本）。
@@ -31,9 +31,27 @@ import { applyMigrations } from './migrate.js';
  * 入口核对（`tests/install-entries.spec.ts`）不允许任何入口绕过它直接调用 `applyMigrations()`。
  */
 
-/** 能执行 SQL 的单个连接（`pg.Client` 或连接池借出的连接）。安装要在同一个连接上开事务，不能传连接池。 */
+/**
+ * 能执行 SQL 的连接。起点判定与安装集核对每次只发一条只读语句，连接池也行；安装与只重跑产品迁移要在同一个连接上开事务，参数是
+ * {@link SingleConnection}，不能传连接池。
+ */
 export interface InstallConnection {
   query: (sql: string) => Promise<{ rows: Record<string, unknown>[] }>;
+}
+
+/**
+ * 安装与只重跑产品迁移用的单个连接（`pg.Client` 或连接池借出的连接）：平台事务、团队 SQL 每个文件的「原文、收回、提交」都跨好几条
+ * 消息，必须落在同一个连接上，连接池会把它们分给不同的连接。连接池（`pg.Pool`，带 `totalCount` 计数）在编译期被拒绝；`.mjs` 脚本
+ * 绕过类型传进来时，在发出任何语句之前报错。调用方自己借出连接、用完归还，与发布流水线的 `bootstrap --install` 一样。
+ */
+export type SingleConnection = InstallConnection & { readonly totalCount?: never };
+
+/** 传进来的是连接池时抛错（{@link SingleConnection}），不替调用方借连接。 */
+function requireSingleConnection(connection: SingleConnection, entry: string): void {
+  if (!('totalCount' in connection)) return;
+  throw new Error(
+    `${entry} needs a single connection (pg.Client or a client borrowed from the pool), not a pool: the platform transaction and each team SQL transaction span several queries that must reach the same connection; borrow a client with pool.connect(), pass it and release it afterwards, as bootstrap --install does`
+  );
 }
 
 /** 平台的日志同步 SQL，路径相对仓库根的 `docker/sql`。 */
@@ -78,25 +96,46 @@ const teamMarkers: Readonly<Record<string, string>> = Object.freeze({
 /** 团队 SQL 建在 `public` 里的表与视图（团队函数都以 `rx_` 开头，本来就不算安装集之外的对象）。 */
 const teamPublicRelations = Object.freeze(['rx_team_refs']);
 
-/** {@link closedTeamWriters} 写成 SQL 的字符串字面量列表。 */
-const closedWriterList = closedTeamWriters.map(signature => `'${signature.replaceAll("'", "''")}'`).join(', ');
+/** 写成 SQL 的字符串字面量。 */
+const sqlLiteral = (text: string) => `'${text.replaceAll("'", "''")}'`;
+/** {@link closedTeamWriters} 写成 SQL 的 `(名字, 签名)` 行：名字取签名里括号之前的部分。 */
+const closedWriterRows = closedTeamWriters
+  .map(signature => `(${sqlLiteral(signature.slice(0, signature.indexOf('(')))}, ${sqlLiteral(signature)})`)
+  .join(', ');
 /**
  * 在团队 SQL 每个文件自己的事务里、提交之前执行的收回（ADMIN-US-290 阶段 A 复核）：团队 SQL 03、04 每次执行都把阶段 A 关着的
  * 六个平台成员与邀请命令授给 authenticated，这里在同一个事务里收回 `PUBLIC`、`anon` 与 `authenticated` 的执行权，提交之后别的连接
- * 看到的始终是关着的。命令按安装集核对的同一份签名（{@link closedTeamWriters}，带参数名）在 `public` 的 `pg_proc` 里找：还没建出的
- * （01、02 的事务里一个都没有）跳过，所以每个文件、首次安装与重复安装都执行同一句。阶段 M 开放这六个命令时连同这一句一起删。
+ * 看到的始终是关着的。命令按名字在 `public` 的 `pg_proc` 里找：还没建出的（01、02 的事务里一个都没有）没有可收回的，所以每个文件、
+ * 首次安装与重复安装都执行同一句。
+ *
+ * 失败关闭：名字对上的函数，签名（带参数名）必须是安装集核对的那一份（{@link closedTeamWriters}）。平台改了其中一个命令的参数名或
+ * 类型、或者加了同名的重载，新函数照样被 03、04 授给 authenticated，按签名却找不到；这时整句报错，指出函数与预期的签名，安装回滚
+ * 这个文件的事务，不跳过、不以开着的状态提交。之后跟着平台改 `closedTeamWriters`（连同安装基线与 `202611290001_team_grants.sql`
+ * 的收回）。阶段 M 开放这六个命令时连同这一句一起删。
  */
 export const closeTeamWritersSql = `DO $close_team_writers$
 DECLARE
-  writer regprocedure;
+  writer record;
+  drifted text[] := '{}';
 BEGIN
   FOR writer IN
-    SELECT p.oid::regprocedure FROM pg_catalog.pg_proc p
+    SELECT p.oid::regprocedure AS writer_oid,
+      p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS signature, w.expected
+    FROM pg_catalog.pg_proc p
+    JOIN (VALUES ${closedWriterRows}) AS w(proname, expected) ON p.proname = w.proname
     WHERE p.pronamespace = 'public'::regnamespace
-      AND p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' IN (${closedWriterList})
+    ORDER BY 2
   LOOP
-    EXECUTE pg_catalog.format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated', writer);
+    IF writer.signature = writer.expected THEN
+      EXECUTE pg_catalog.format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated', writer.writer_oid);
+    ELSE
+      drifted := drifted || pg_catalog.format('public.%s (expected %s)', writer.signature, writer.expected);
+    END IF;
   END LOOP;
+  IF pg_catalog.cardinality(drifted) > 0 THEN
+    RAISE EXCEPTION 'Team SQL changed a member or invitation command that Admin keeps closed in ADMIN-US-290 phase A: %. The install step only revokes the signatures in closedTeamWriters, so this team SQL file is rolled back instead of committing the command open; update closedTeamWriters in install-check.ts (with the install baseline and the REVOKE in 202611290001_team_grants.sql) together with the platform SQL',
+      pg_catalog.array_to_string(drifted, '; ');
+  END IF;
 END
 $close_team_writers$`;
 
@@ -480,14 +519,12 @@ async function runTeam(
  * （每个迁移文件自带事务，不能再包一层）。
  * 生产权限脚本在 Realtime 的消息表上建频道策略，所以要等 Realtime 建好 `realtime.messages` 之后才能安装。
  *
- * @param connection - 迁移所有者（Supabase 的 postgres 角色）的单个连接
+ * @param connection - 迁移所有者（Supabase 的 postgres 角色）的单个连接（{@link SingleConnection}，传连接池时报错）
  * @returns 起点、模式、执行的平台脚本、团队 SQL 与产品迁移
  * @throws InstallRefused 起点是只装了产品迁移、平台对象装到一半或 `public` 里有安装集之外的对象
  */
-export async function installAdmin(
-  connection: InstallConnection,
-  options: InstallOptions = {}
-): Promise<InstallReport> {
+export async function installAdmin(connection: SingleConnection, options: InstallOptions = {}): Promise<InstallReport> {
+  requireSingleConnection(connection, 'installAdmin()');
   const log = options.log ?? (() => undefined);
   const startPoint = await detectStartPoint(connection);
   log(`start point: ${startPoint.kind} (${startPoint.evidence.join('; ')})`);
@@ -520,11 +557,16 @@ export async function installAdmin(
 /**
  * 在已按本安装集装好的库上只重跑产品迁移（迁移幂等的用例与逐文件重跑的夹具用），一并先重跑团队 SQL（ADMIN-US-290：产品迁移
  * 依赖团队 SQL 建的角色与表；与安装一样在每个文件的事务里收回阶段 A 关着的六个命令）：起点不是「已装好」时拒绝，所以不能用它在空库、
- * 团队 SQL 没装齐或只装了产品迁移的库上绕过安装清单。
+ * 团队 SQL 没装齐或只装了产品迁移的库上绕过安装清单。团队 SQL 每个文件的「原文、收回、提交」是三条消息，要落在同一个连接上：
+ * 只收单个连接（{@link SingleConnection}），传连接池时在发出任何语句之前报错；集成用例经 `test-database.testing.ts` 的
+ * `rerunProductMigrationsOn()` 借出连接再调。
  *
+ * @param connection - 迁移所有者的单个连接
+ * @param directory - 产品迁移目录，默认 `supabase/migrations`
  * @returns 执行的产品迁移
  */
-export async function rerunProductMigrations(connection: InstallConnection, directory?: string): Promise<string[]> {
+export async function rerunProductMigrations(connection: SingleConnection, directory?: string): Promise<string[]> {
+  requireSingleConnection(connection, 'rerunProductMigrations()');
   const startPoint = await detectStartPoint(connection);
   if (startPoint.kind !== 'installed') throw new InstallRefused(startPoint);
   await runTeam(connection, await readTeam({}), undefined);

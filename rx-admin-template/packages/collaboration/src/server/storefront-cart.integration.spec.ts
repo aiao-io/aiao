@@ -8,11 +8,15 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { teamAccessScope, type Command, type Identity } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
-import { rerunProductMigrations } from './install.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
 import { openStorefrontDevice, type StorefrontDevice } from './storefront-device.testing.js';
-import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
+import {
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestDatabase
+} from './test-database.testing.js';
 
 /**
  * ADMIN-US-285 的购物车经平台的推送入口写入：用户端调用 `rx_mutations(p_skip_sync = true, p_receipts = true)`（与
@@ -1214,7 +1218,7 @@ describe('重跑产品迁移（AC#14、AC#15）', () => {
     const before = await snapshot();
     expect(before.cart.length).toBeGreaterThan(0);
     expect(before.logs.length).toBeGreaterThan(0);
-    for (let round = 0; round < 2; round++) await rerunProductMigrations(db.pool);
+    for (let round = 0; round < 2; round++) await rerunProductMigrationsOn(db.pool);
     expect(await snapshot()).toEqual(before);
   }, 180_000);
 });

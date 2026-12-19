@@ -1,6 +1,6 @@
 import { teamDefaultGrantsFile } from '@aiao/rx-plugin-team/server';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
@@ -23,7 +23,6 @@ import {
   InstallRefused,
   platformScripts,
   platformSqlDirectory,
-  rerunProductMigrations,
   teamScripts,
   teamSqlDirectory,
   type InstallConnection
@@ -31,7 +30,13 @@ import {
 // 夹具「只装了产品迁移的库」故意绕过安装清单（入口核对放行的唯一一处，见 tests/install-entries.spec.ts）
 import { applyMigrations as applyProductMigrationsOnly, readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
-import { installOn, registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
+import {
+  installOn,
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestDatabase
+} from './test-database.testing.js';
 
 /**
  * ADMIN-US-281：安装集加入平台的日志同步 SQL。
@@ -802,7 +807,7 @@ describe('重跑（AC#8）、只做了平台升级的一半（AC#5）与核对�
     const report = await installOn(main.pool);
     expect(report.mode).toBe('upgrade');
     expect(report.platform).toEqual(platformScripts.upgrade);
-    await rerunProductMigrations(main.pool);
+    await rerunProductMigrationsOn(main.pool);
     expect({ structure: await structure(main.pool), data: await dataDigest(main.pool, true) }).toEqual(before);
     expect(await verify()).toEqual([]);
   });
@@ -829,7 +834,7 @@ describe('重跑（AC#8）、只做了平台升级的一半（AC#5）与核对�
       expect(deviations).toContain(
         `${signature} is not the product migration version (platform SQL ran again without the product migrations?)`
       );
-    await rerunProductMigrations(main.pool);
+    await rerunProductMigrationsOn(main.pool);
     expect(await grantsOf(editor)).toEqual(before[1].grants);
     expect(await bucketsOf(editor)).toEqual(before[1].buckets);
     expect(await verify()).toEqual([]);
@@ -853,7 +858,7 @@ describe('重跑（AC#8）、只做了平台升级的一半（AC#5）与核对�
     // （ADMIN-US-290 阶段 A 复核），不用等产品迁移 202611290001_team_grants.sql
     expect(await writerPrivileges(main.pool)).toEqual(writersClosed);
     expect(await verify()).toEqual([]);
-    await rerunProductMigrations(main.pool);
+    await rerunProductMigrationsOn(main.pool);
     expect(await verify()).toEqual([]);
   }, 180_000);
 
@@ -864,7 +869,7 @@ describe('重跑（AC#8）、只做了平台升级的一半（AC#5）与核对�
     expect(deviations).toContain('trigger rx_change.admin_guard_pushed_log is disabled');
     expect(deviations).toContain('missing trigger rx_change.admin_reject_branch_log');
     await main.pool.query('ALTER TABLE public.rx_change ENABLE TRIGGER admin_guard_pushed_log');
-    await rerunProductMigrations(main.pool);
+    await rerunProductMigrationsOn(main.pool);
     expect(await verify()).toEqual([]);
   }, 180_000);
 
@@ -912,7 +917,7 @@ describe('误跑系统表脚本之后按手册恢复（AC#6）', () => {
     expect((await detectStartPoint(main.pool)).kind).toBe('partial');
     // 手册的恢复顺序：先平台的生产权限脚本，再产品迁移
     await runPlatformScripts(main.pool, ['production/rx-change-grants.sql']);
-    await rerunProductMigrations(main.pool);
+    await rerunProductMigrationsOn(main.pool);
     expect(await verify()).toEqual([]);
     for (const who of ['anon', outsider] as const) {
       expect((await attempt(who, 'SELECT id FROM public.rx_change WHERE bucket = $1', [scope])).rows ?? []).toEqual([]);
@@ -970,13 +975,59 @@ describe('按回滚说明撤销之后重新部署（评审：回滚要连同日�
   }, 180_000);
 });
 
+/** 团队 SQL 04：建 `rx_team_set_permissions` 与 `rx_team_leave`，并把它们授给 authenticated。 */
+const membersScript = 'sql/04-members.sql';
+/**
+ * 一份团队 SQL 目录：平台的七个文件原样复制，`script` 换成 `change` 改写之后的内容（模拟平台改了团队 SQL）。调用方用完删掉。
+ */
+async function changedTeamDirectory(script: string, change: (body: string) => string): Promise<string> {
+  const directory = await mkdtemp(path.join(tmpdir(), 'admin-team-sql-'));
+  await mkdir(path.join(directory, 'sql'));
+  for (const file of teamScripts)
+    await writeFile(path.join(directory, file), file === script ? change(await teamSql(file)) : await teamSql(file));
+  return directory;
+}
+/**
+ * 平台改了 `rx_team_leave` 的参数名（`p_team_id` → `p_team`）：改参数名不能 `CREATE OR REPLACE`，先删再建；文件末尾按参数类型写的
+ * 授权（`rx_team_leave(text)`）照样把新函数授给 authenticated。
+ */
+function renameLeaveParameter(body: string): string {
+  const start = body.indexOf('CREATE OR REPLACE FUNCTION public.rx_team_leave(p_team_id text)');
+  const end = body.indexOf('$$;', start);
+  if (start < 0 || end < 0) throw new Error(`${membersScript} 里找不到 rx_team_leave 的定义`);
+  return (
+    body.slice(0, start) +
+    'DROP FUNCTION IF EXISTS public.rx_team_leave(text);\n' +
+    body.slice(start, end).replaceAll('p_team_id', 'p_team') +
+    body.slice(end)
+  );
+}
+/** `public` 里叫 `rx_team_leave` 的函数（不论签名）：访客与登录账号能否执行（两者都含授给 PUBLIC 的执行权）。 */
+async function leavePrivileges(pool: pg.Pool) {
+  const { rows } = await pool.query<{ signature: string; anon: boolean; authenticated: boolean }>(
+    `SELECT p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS signature,
+       has_function_privilege('anon', p.oid, 'EXECUTE') AS anon,
+       has_function_privilege('authenticated', p.oid, 'EXECUTE') AS authenticated
+     FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'rx_team_leave' ORDER BY 1`
+  );
+  return rows;
+}
+
 describe('团队 SQL 装到一半（ADMIN-US-290 技术笔记）', () => {
   let half: TestDatabase;
+  /**
+   * 已装好的库（起库时经安装清单装好）：要「已装好」起点的用例都用它，各自先核对起点、结束时仍是已装好，不依赖别的用例留下的状态，
+   * 可以单独运行（`-t`）。
+   */
+  let installed: TestDatabase;
   beforeAll(async () => {
-    half = await startTestDatabase({ name: 'admin-install-team-half', install: false, poolSize: 2 });
-  }, 120_000);
+    [half, installed] = await Promise.all([
+      startTestDatabase({ name: 'admin-install-team-half', install: false, poolSize: 2 }),
+      startTestDatabase({ name: 'admin-install-team-installed', poolSize: 2 })
+    ]);
+  }, 180_000);
   afterAll(async () => {
-    await half?.stop();
+    await Promise.all([half?.stop(), installed?.stop()]);
   });
 
   it('首次安装在团队 SQL 06 之后中断：起点是团队 SQL 没装齐（public 里团队的只读投影不算安装集之外的对象），只重跑产品迁移被拒；重走安装步骤接着装完，核对通过', async () => {
@@ -993,7 +1044,7 @@ describe('团队 SQL 装到一半（ADMIN-US-290 技术笔记）', () => {
     expect(point.kind).toBe('team-partial');
     expect(point.evidence).toContain(`team SQL 6/${teamScripts.length}`);
     expect(point.evidence).toContain(`missing team SQL: ${teamScripts[6]}`);
-    await expect(rerunProductMigrations(half.pool)).rejects.toBeInstanceOf(InstallRefused);
+    await expect(rerunProductMigrationsOn(half.pool)).rejects.toBeInstanceOf(InstallRefused);
     const report = await installOn(half.pool);
     expect(report).toMatchObject({ mode: 'upgrade', team: teamScripts });
     expect((await detectStartPoint(half.pool)).kind).toBe('installed');
@@ -1003,14 +1054,40 @@ describe('团队 SQL 装到一半（ADMIN-US-290 技术笔记）', () => {
   // ADMIN-US-290 阶段 A 复核：团队 SQL 03、04 每次执行都把六个命令授回 authenticated。安装步骤在同一个事务里、提交之前收回，
   // 所以每个团队 SQL 文件提交的那一刻它们都关着，安装期间没有能绕过 Admin 写成员与邀请的窗口
   it('已装好的库再走安装步骤、在每个团队 SQL 文件提交之后中断：六个平台成员与邀请命令一直关着（访客与登录账号都不能执行），核对通过；装完之后同样', async () => {
+    expect((await detectStartPoint(installed.pool)).kind).toBe('installed');
     for (const failAfter of teamScripts) {
-      const failed = await installOn(half.pool, { failAfter }).catch((error: unknown) => error);
+      const failed = await installOn(installed.pool, { failAfter }).catch((error: unknown) => error);
       expect(failed, failAfter).toBeInstanceOf(InjectedInstallFailure);
-      expect(await writerPrivileges(half.pool), failAfter).toEqual(writersClosed);
-      expect(await verifyInstallSet(half.pool), failAfter).toEqual([]);
+      expect(await writerPrivileges(installed.pool), failAfter).toEqual(writersClosed);
+      expect(await verifyInstallSet(installed.pool), failAfter).toEqual([]);
     }
-    expect(await installOn(half.pool)).toMatchObject({ mode: 'upgrade', team: teamScripts });
-    expect(await writerPrivileges(half.pool)).toEqual(writersClosed);
-    expect(await verifyInstallSet(half.pool)).toEqual([]);
+    expect(await installOn(installed.pool)).toMatchObject({ mode: 'upgrade', team: teamScripts });
+    expect(await writerPrivileges(installed.pool)).toEqual(writersClosed);
+    expect(await verifyInstallSet(installed.pool)).toEqual([]);
   }, 300_000);
+
+  // ADMIN-US-290 阶段 A 复核：收回按 closedTeamWriters 的签名（带参数名）找命令。平台改了其中一个命令的参数名或类型，新签名对不上，
+  // 收回语句在这个文件自己的事务里报错、文件回滚，命令不会以开着的状态提交出去（失败关闭，不是跳过）。注入的失败排在 04 提交之后：
+  // 跳过时安装就停在 04 刚提交、产品迁移再收回之前，新函数对登录账号开着
+  it('团队 SQL 改了阶段 A 关着的命令的参数名（rx_team_leave 的 p_team_id 改成 p_team）：安装在 04 的事务里报错、指出命令与预期的签名，04 回滚，访客与登录账号照样不能执行，核对通过', async () => {
+    expect((await detectStartPoint(installed.pool)).kind).toBe('installed');
+    const team = await changedTeamDirectory(membersScript, renameLeaveParameter);
+    try {
+      const failed = await installOn(installed.pool, { team, failAfter: membersScript }).catch(
+        (error: unknown) => error
+      );
+      expect(failed).toBeInstanceOf(Error);
+      expect(failed).not.toBeInstanceOf(InjectedInstallFailure);
+      expect((failed as Error).message).toContain('public.rx_team_leave(p_team text)');
+      expect((failed as Error).message).toContain('expected rx_team_leave(p_team_id text)');
+    } finally {
+      await rm(team, { recursive: true, force: true });
+    }
+    expect(await leavePrivileges(installed.pool)).toEqual([
+      { signature: 'rx_team_leave(p_team_id text)', anon: false, authenticated: false }
+    ]);
+    expect(await writerPrivileges(installed.pool)).toEqual(writersClosed);
+    expect((await detectStartPoint(installed.pool)).kind).toBe('installed');
+    expect(await verifyInstallSet(installed.pool)).toEqual([]);
+  }, 180_000);
 });

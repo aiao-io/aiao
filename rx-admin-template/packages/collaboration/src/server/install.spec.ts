@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type pg from 'pg';
 import { afterEach, describe, expect, it } from 'vitest';
 import { closedTeamWriters } from './install-check.js';
 import {
@@ -19,6 +20,7 @@ import {
   teamSqlDirectory,
   type InstallConnection
 } from './install.js';
+import { rerunProductMigrationsOn } from './test-database.testing.js';
 
 /**
  * ADMIN-US-290 阶段 A 里不碰库的那一半：团队 SQL 的清单与目录、起点判定的「团队 SQL 没装齐」、安装顺序（平台日志同步 SQL →
@@ -250,6 +252,13 @@ describe('阶段 A 关着的六个命令在团队 SQL 的同一个事务里收�
     expect(closeTeamWritersSql).toContain('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated');
   });
 
+  it('名字在 public 里、签名对不上的命令（平台改了参数名或类型）：不跳过，收回语句在同一个事务里报错，指出命令与预期的签名（失败关闭）', () => {
+    // 按名字找：每个命令都带着名字与预期的签名，名字对上、签名对不上的就是平台改了它
+    for (const signature of closedTeamWriters)
+      expect(closeTeamWritersSql).toContain(`('${signature.slice(0, signature.indexOf('('))}', '${signature}')`);
+    expect(closeTeamWritersSql).toMatch(/RAISE EXCEPTION '[^']*closedTeamWriters[^']*'/);
+  });
+
   it('每个团队 SQL 文件：原文去掉末尾的 COMMIT; 执行，同一个事务里收回，再提交；平台的七个文件都是恰好一个以 COMMIT; 结尾的事务', async () => {
     const { connection, executed } = fakeConnection(inventoryRow({ admin: true }));
     await rerunProductMigrations(connection, (await productMigrations()).directory);
@@ -298,5 +307,76 @@ describe('阶段 A 关着的六个命令在团队 SQL 的同一个事务里收�
     );
     expect((failed as Error).message).toBe('team SQL failed');
     expect(executed).toEqual([...steps.slice(0, 2 * 3 + 1), 'ROLLBACK']);
+  });
+});
+
+/** 假的连接池借出的一个连接：记下自己收到的语句（目录快照除外）与归还时传的参数。 */
+interface FakeClient extends InstallConnection {
+  executed: string[];
+  released: (boolean | Error | undefined)[];
+  release: (destroy?: boolean | Error) => void;
+}
+
+/**
+ * 假的连接池：`query()` 每次交给一个新借出的连接（连接池并发时就是这样：开着的事务的下一条语句可能落在别的连接上），`connect()`
+ * 借出一个连接；目录快照按给出的那一行回答。
+ */
+function fakePool(row: Record<string, unknown>) {
+  const clients: FakeClient[] = [];
+  const borrow = (): FakeClient => {
+    const client: FakeClient = {
+      executed: [],
+      released: [],
+      query: async (sql: string) => {
+        if (sql.includes("to_regnamespace('admin_private')")) return { rows: [row] };
+        client.executed.push(sql);
+        return { rows: [] };
+      },
+      release: destroy => {
+        client.released.push(destroy);
+      }
+    };
+    clients.push(client);
+    return client;
+  };
+  const pool = {
+    totalCount: 0,
+    idleCount: 0,
+    connect: async () => borrow(),
+    query: (sql: string) => borrow().query(sql)
+  };
+  return { pool, clients };
+}
+
+describe('安装与只重跑产品迁移要单个连接：团队 SQL 每个文件的「原文、收回、提交」三条消息落在同一个连接上（ADMIN-US-290 阶段 A 复核）', () => {
+  it('传连接池（.mjs 脚本绕过类型）：只重跑产品迁移与安装都在发出任何语句之前报错，要调用方借出单个连接', async () => {
+    const { directory } = await productMigrations();
+    const { pool, clients } = fakePool(inventoryRow({ admin: true }));
+    // @ts-expect-error 连接池在编译期就被拒绝（类型里 totalCount 是 never）；这里模拟 .mjs 脚本绕过类型传进来
+    const rerun = await rerunProductMigrations(pool, directory).catch((error: unknown) => error);
+    // @ts-expect-error 安装同样在编译期拒绝连接池，这里同样模拟绕过类型
+    const install = await installAdmin(pool, { migrations: directory }).catch((error: unknown) => error);
+    for (const failed of [rerun, install]) {
+      expect(failed).toBeInstanceOf(Error);
+      expect((failed as Error).message).toContain('a single connection');
+      expect((failed as Error).message).toContain('not a pool');
+    }
+    expect(clients).toEqual([]);
+  });
+
+  it('集成用例的夹具 rerunProductMigrationsOn 借出一个连接：起点判定、每个团队 SQL 文件的原文、收回与提交、产品迁移都落在这一个连接上，用完归还', async () => {
+    const { directory, sql } = await productMigrations();
+    const { pool, clients } = fakePool(inventoryRow({ admin: true }));
+    expect(await rerunProductMigrationsOn(pool as unknown as pg.Pool, directory)).toEqual(['202601010001_only.sql']);
+    expect(clients).toHaveLength(1);
+    expect(clients[0].executed).toEqual([...(await teamSteps()), sql]);
+    expect(clients[0].released).toEqual([false]);
+  });
+
+  it('rerunProductMigrationsOn 失败时销毁借出的连接（失败的迁移会让它停在中止的事务里），不还给连接池', async () => {
+    const { pool, clients } = fakePool(inventoryRow({ admin: true, team: teamScripts.slice(0, 4) }));
+    await expect(rerunProductMigrationsOn(pool as unknown as pg.Pool)).rejects.toBeInstanceOf(InstallRefused);
+    expect(clients).toHaveLength(1);
+    expect(clients[0].released).toEqual([true]);
   });
 });

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { installAdmin, type InstallOptions, type InstallReport } from './install.js';
+import { installAdmin, rerunProductMigrations, type InstallOptions, type InstallReport } from './install.js';
 import { installRealtime } from './realtime-fixture.js';
 
 /**
@@ -57,6 +57,22 @@ export async function installOn(pool: pg.Pool, options?: InstallOptions): Promis
     return await installAdmin(client, options);
   } finally {
     client.release();
+  }
+}
+
+/**
+ * 在连接池借出的单个连接上只重跑产品迁移（{@link rerunProductMigrations}：团队 SQL 每个文件的「原文、收回、提交」三条消息要落在
+ * 同一个连接上）。失败时销毁这个连接、不还给连接池：失败的迁移文件停在自己的 `BEGIN;` 之后，连接留在中止的事务里。
+ */
+export async function rerunProductMigrationsOn(pool: pg.Pool, directory?: string): Promise<string[]> {
+  const client = await pool.connect();
+  let failed = true;
+  try {
+    const applied = await rerunProductMigrations(client, directory);
+    failed = false;
+    return applied;
+  } finally {
+    client.release(failed);
   }
 }
 

@@ -4,9 +4,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import { permissions, type Command, type Identity, type Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { rerunProductMigrations } from './install.js';
 import { CollaborationRepository } from './repository.js';
-import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
+import {
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestDatabase
+} from './test-database.testing.js';
 
 /**
  * ADMIN-US-279：`public` 里的 `admin_*` 只读投影在结构上只读，不取决于表权限。
@@ -335,7 +339,7 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
   });
 
   it('re-running the product migrations takes the mistaken grants back', async () => {
-    await rerunProductMigrations(pool);
+    await rerunProductMigrationsOn(pool);
     const { rows } = await pool.query<{ relation: string; grantee: string; privilege: string }>(
       `SELECT c.relname AS relation, g.grantee, p.privilege
        FROM pg_catalog.pg_class c,
@@ -377,7 +381,7 @@ describe('ADMIN-US-279 AC#5: the guard is part of the migrated structure', () =>
 
   it('keeps the structure unchanged when the migrations run again', async () => {
     const before = await structure();
-    await rerunProductMigrations(pool);
+    await rerunProductMigrationsOn(pool);
     expect(await structure()).toEqual(before);
   });
 });

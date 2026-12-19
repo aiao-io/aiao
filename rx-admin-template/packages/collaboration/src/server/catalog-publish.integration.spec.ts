@@ -14,10 +14,15 @@ import {
 } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { parseSchemaManifest } from '../schema.js';
-import { rerunProductMigrations } from './install.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
-import { installOn, registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
+import {
+  installOn,
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestDatabase
+} from './test-database.testing.js';
 
 /**
  * ADMIN-US-282：商品仅经变更请求进主干，公开商品随合并发布到只读的公开投影（迁移 202612130282）。合并都经协作引擎以真实命令执行。
@@ -629,7 +634,7 @@ describe('并发与发布范围（AC#15、AC#17）', () => {
       "INSERT INTO public.published_catalog_items (id, name, category, price) VALUES ($1, '遗留区', '杂货', 1)",
       [id]
     );
-    await rerunProductMigrations(db.pool);
+    await rerunProductMigrationsOn(db.pool);
     expect(await projection()).toEqual(others);
   });
 });
@@ -649,7 +654,7 @@ describe('安装即修复（AC#10）', () => {
       "INSERT INTO public.published_catalog_items (id, name, category, price) VALUES ($1, '修复乙', '杂货', 6)",
       [internal]
     );
-    await rerunProductMigrations(db.pool);
+    await rerunProductMigrationsOn(db.pool);
     expect((await projection()).map(({ id, name, category, price }) => ({ id, name, category, price }))).toEqual(
       expected
     );
@@ -663,7 +668,7 @@ describe('安装即修复（AC#10）', () => {
       logs: await allLogs(),
       notices: await notifications()
     };
-    await rerunProductMigrations(db.pool);
+    await rerunProductMigrationsOn(db.pool);
     expect({
       projection: await projection(),
       registration: await registration(),
@@ -711,7 +716,7 @@ describe('存量冲突（AC#16）', () => {
       const snapshot = async () =>
         (await legacy.pool.query('SELECT t::text FROM public.shared_records t ORDER BY 1')).rows;
       const before = await snapshot();
-      const failed = await failure(rerunProductMigrations(legacy.pool));
+      const failed = await failure(rerunProductMigrationsOn(legacy.pool));
       expect(failed?.message).toContain(shared);
       expect(failed?.message).toContain(deployed.teamId);
       expect(failed?.message).toContain(second.teamId);
@@ -724,10 +729,10 @@ describe('存量冲突（AC#16）', () => {
         second.teamId,
         shared
       ]);
-      const stillBad = await failure(rerunProductMigrations(legacy.pool));
+      const stillBad = await failure(rerunProductMigrationsOn(legacy.pool));
       expect(stillBad?.message).toContain(bad);
       await legacy.pool.query('DELETE FROM public.shared_records WHERE record_id = $1', [bad]);
-      await rerunProductMigrations(legacy.pool);
+      await rerunProductMigrationsOn(legacy.pool);
       expect((await legacy.pool.query('SELECT id::text FROM public.published_catalog_items')).rows).toEqual([
         { id: shared }
       ]);
