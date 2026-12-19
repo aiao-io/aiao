@@ -169,6 +169,6 @@ Admin 模板通用能力：
 
 ## Angular 与 Vue 的三端补验（D-30）
 
-本轮收口按 [D-30](decisions.md#d-30本轮收口只以-react-端验收angular-与-vue-不作为放行条件) 只以 React 端验收。补验与恢复三端放行按 [D-40](decisions.md#d-40恢复三端放行) 排在根 roadmap 批次 23 主线第 1 步。之后恢复三端放行时：本轮标 `Done` 的故事里写「三端」的 AC，在 Angular 与 Vue（含 `-en` 项目）上补跑同一份全栈用例并恢复三端比对（ADMIN-US-225 AC#7），失败的按缺陷处理，不重开故事状态以外的范围。
+[D-30](decisions.md#d-30本轮收口只以-react-端验收angular-与-vue-不作为放行条件) 那一轮只以 React 端验收的 AC，已按 [D-40](decisions.md#d-40恢复三端放行) 第 1 项在 Angular 与 Vue（含 `-en` 项目）上补跑同一份全栈用例，三端通过、三端比对（ADMIN-US-225 AC#7）通过，没有缺口，逐条见[验收台账](verification-report.md#三端补验d-40)。之后改协作包、三端宿主或全栈用例的 PR 按 D-40 第 2 项以 CI 三端分片与三端比对放行。ADMIN-US-242 AC#6 的夹具三端都有（`apps/<端>/src/e2e-fixture/` 加各端的 `build-e2e`），全栈入口托管三端的用例构建。
 
-- ADMIN-US-242 AC#6 的用例（`e2e/shell/space-access-declaration.spec.ts`）依赖 React 用例构建里的夹具（`apps/react/src/e2e-fixture/`，`build-e2e`）：补验前给 Angular 与 Vue 各加一份同样由 localStorage 开关打开的夹具与用例构建，全栈用例改为托管它们。
+剩下的只是文字：`e2e/shell/` 里部分用例的标题与注释仍写「按 D-30 只在 React 上验收」（如 `terms-walkthrough.spec.ts`、`team-branches.spec.ts`、`schema-rollout.spec.ts`、`space-access-declaration.spec.ts`），与现在的放行口径不符，随之后改这些文件的 PR 去掉；标题是三端比对的用例键，三端一起换，不影响比对。
