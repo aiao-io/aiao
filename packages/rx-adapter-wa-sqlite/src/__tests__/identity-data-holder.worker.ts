@@ -30,6 +30,32 @@ const saveNote = async (Note: EntityType, title: string): Promise<void> => {
   await note.save();
 };
 
+/** 本库里的行数 */
+const countNotes = (rx: AiaoRx, Note: EntityType): Promise<number> =>
+  firstValueFrom(rx.entityManager.getRepository(Note).count({ where: { combinator: 'and', rules: [] } }));
+
+/**
+ * 等本库安静下来：VFS 的存储锁（wa-sqlite WebLocksMixin 的 `lock##<文件>##<种类>`）连续一段时间既没拿着也没在排队。
+ *
+ * @remarks
+ * 连上之后本上下文还会在后台跑几次短事务（跨上下文的变更回读等），每个事务都按 `BEGIN IMMEDIATE` 拿 hint 写锁。
+ * 忙等正好落在其中一次里，挂起的上下文就拿着写锁不放（还在排队的申请在忙等期间照样会批下来），移除方开库被它挡住，
+ * 测到的就不是「收不到广播」。此刻只有本上下文开着这个库，查到的锁与申请都是自己的。
+ */
+const storageQuiet = async (dbName: string): Promise<void> => {
+  const file = `${dbName}.sqlite`;
+  const ofFile = (lock: LockInfo): boolean => lock.name?.startsWith('lock##') === true && lock.name.includes(file);
+  let quietSince = performance.now();
+  while (performance.now() - quietSince < QUIET_MS) {
+    const { held, pending } = await navigator.locks.query();
+    if (held?.some(ofFile) || pending?.some(ofFile)) quietSince = performance.now();
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+};
+
+/** 判定「安静」要连续多久没有存储锁 */
+const QUIET_MS = 500;
+
 /** 像被浏览器挂起的后台标签页：事件循环卡住这么久，期间收不到也回不了任何消息 */
 const freeze = (ms: number): void => {
   const until = Date.now() + ms;
@@ -41,6 +67,11 @@ const freeze = (ms: number): void => {
 self.onmessage = async (event: MessageEvent<HolderCommand>) => {
   if (event.origin !== '' && event.origin !== self.location.origin) return;
   if (event.data.type === 'freeze') {
+    // 挂起的是一个闲着的上下文：先等本库手上的读写都走完（同一连接的语句按序执行，读一次即等前面的写落地），
+    // 再等存储锁安静下来（见 storageQuiet）；否则挂起时还拿着锁，移除方开库数待推送就会被它挡住，测到的不是「收不到广播」
+    if (!opened) throw new Error('open first');
+    await countNotes(opened.rx, opened.Note);
+    await storageQuiet(opened.rx.config.dbName);
     self.postMessage('frozen');
     freeze(event.data.ms);
     return;
@@ -48,9 +79,7 @@ self.onmessage = async (event: MessageEvent<HolderCommand>) => {
   if (event.data.type === 'write') {
     if (!opened) throw new Error('open first');
     await saveNote(opened.Note, 'written after the probe');
-    const all = { where: { combinator: 'and' as const, rules: [] } };
-    const count = await firstValueFrom(opened.rx.entityManager.getRepository(opened.Note).count(all));
-    self.postMessage(`written:${count}`);
+    self.postMessage(`written:${await countNotes(opened.rx, opened.Note)}`);
     return;
   }
   const { dbName, identity, refuse } = event.data;
