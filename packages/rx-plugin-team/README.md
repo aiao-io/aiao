@@ -7,7 +7,7 @@
 - **邀请**：创建、重发（换令牌、旧链接失效）、撤销、预览、接受、拒绝；表里只存令牌摘要，只有服务端确认的已验证邮箱与邀请目标一致的登录用户能接受，一次性消费。团队可以把邀请能授予的权限限定为几个组合（角色预设）；持有 `manage` 的成员能读本团队的邀请列表（US-341）。
 - **团队私有频道** `rx:team:<团队>`：只有团队的可读成员能加入（频道策略按授权快照判定）；服务端在事务里发 `changed`（修订号、类别与标识）与 `revoked`（被撤权的成员），成员变动由触发器自动发；频道上的 Presence 显示谁在线、正在看哪条记录。
 - **提交图的远端交换**（US-321）：提交、提交变更与引用存在服务端、按分区（团队 × 应用）隔离；上传经命令入口按预期头比较交换，校验父链、作者与内容指纹，同一操作 ID 幂等；下载经只读函数按页、父先于子，与工作树的 `exportCommits()` / `importCommits()` 直接对接，跨设备保留提交身份（ID、父链、作者、指纹）。
-- **仅经 PR 写入**（US-322）：分区登记工作台（schema 清单与合并规则）之后，清单里的实体只经数据 PR 改变共享数据——主干只经合并命令推进；服务端生成不可变的合并候选（绑定 B / S / T、冲突选择、结果摘要、schema 版本与规则版本），三方字段级合并与冲突裁决、按清单检查（必填、唯一、引用、取值）、审核聚合（要求修改阻塞、不能自审、批准随权限代次失效、审批阶段），一个事务原子合并并写审计；合并提交经提交交换下载回各端。
+- **仅经 PR 写入**（US-322）：分区登记工作台（schema 清单与合并规则）之后，清单里的实体只经数据 PR 改变共享数据——主干只经合并命令推进；服务端生成不可变的合并候选（绑定 B / S / T、冲突选择、结果摘要、schema 版本与规则版本），三方字段级合并与冲突裁决、按清单检查（必填、唯一、引用、取值）、审核聚合（要求修改阻塞、不能自审、批准随权限代次失效、审批阶段），一个事务原子合并并写审计；合并提交经提交交换下载回各端。合并的形状按工作台配置：默认双父合并提交，可设为压缩合并（US-336），主干只写单父版本、下载按主干序号分页、客户端落地单父的合并。
 
 成员表、授权快照与邀请这三部分由 [`@aiao/supabase-sql`](../supabase-sql/README.md) 的模板生成，不另写一份。
 
@@ -160,7 +160,8 @@ working-tree 只交付了本地一半（`exportCommits()` / `importCommits()`）
 - **上传**：一批至多 100 个提交、请求体至多 4 MiB，父先于子，最后一个是新头。引用不存在时 `expectedHead` 为 `null`，链首要接在服务端已有的提交上（或是分区的第一个根）；引用存在时链首的父必须是 `expectedHead`，且它就是当前头，否则 `diverged` 并带回当前头。新提交的作者必须是调用者；内容指纹按平台规则（`@aiao/rx-plugin-working-tree/exchange`）复算；同一个提交 ID 已经存了另一份内容是 `conflict`。合并提交只由服务端写（US-322），上传里不收。
 - **幂等**：同一操作 ID 在 30 天内重发返回原回执、不重复写；同一个 ID 配了别的请求或别的调用者是 `idempotency`。过期之后同一 ID 按新请求处理，提交仍按提交 ID 去重。
 - **下载**：`rx_team_commit_page(团队, 应用, 引用, 已知提交, 每页个数)` 交出已知提交之后到头为止的一页（至多 100 个），父先于子，可以原样交给 `importCommits()`；返回一个 jsonb，不受 PostgREST `max-rows` 截断。已知提交要在这条引用的第一父链上（本机只从这条引用导入时恒成立），否则报 `ancestry`。合并提交与它带进来的侧枝在同一页、侧枝在前。不是可读成员时返回 `null`（客户端报 `forbidden`）。
-- **成本**：上传只读这一批与链首的父，与历史长度无关；下载每页从头沿第一父链走到已知提交，成本与「已知提交之后的提交数」成正比，首次载入一条很长的历史时总成本随长度平方增长（见 US-321「已知边界」）。
+- **工作台的主干按主干序号下载**（US-336）：引用是登记了工作台的分区的主干时，按 `rx_team.trunk_commits` 的主干序号取已知提交之后的合并提交，双父合并另带它的侧枝（按写入顺序在前），压缩合并压进去的分支提交不下发；页里的压缩合并另列在 `squashes`（主干上的版本、PR、候选引用、来源引用与合并时的来源头），页里没有时不带这一项。双父与单父的合并混存时照样成组下发。
+- **成本**：上传只读这一批与链首的父，与历史长度无关；主干的下载只走主干序号与侧枝序号两个索引的区间、不展开祖先，成本只与要下发的主干提交有关；任务分支的下载每页从头沿第一父链走到已知提交，成本与「已知提交之后的提交数」成正比（见 US-321「已知边界」）。
 
 ### 客户端
 
@@ -186,9 +187,20 @@ if (!pushed.ok) {
 
 // 拉取：按页下载、逐页导入当前分支
 const pulled = await sync.pull({ ref: 'tasks/42', afterCommitId: remoteHead });
+
+// 压缩合并的工作台（US-336）：拉主干时带 landing，主干导入本机的主干分支（当前分支不是它时不切换），
+// 被合并的本机分支干净且是当前分支时切回主干；有未推送修改时留在分支上，结果写明
+const landed = await sync.pull({
+  ref: 'main',
+  afterCommitId: localTrunkHead,
+  landing: { trunkBranch: 'main', branches: [{ branchId: 'tasks-42', ref: 'tasks/42', remoteHead }] }
+});
+if (landed.ok) console.log(landed.landing?.merged); // [{ branchId: 'tasks-42', pullId, unpushed: false, returned: true, … }]
 ```
 
 `push()` 按 100 个与 4 MiB 分批，操作 ID 由（分区、引用、预期头、这批提交）决定：超时重推就是同一个 ID，服务端返回原回执；服务端的头恰好是自己这一批里的某个提交（传上去了但回执丢了）时，从它之后接着传。`pull()` 每页导入之前读一次 `status()` 取三个捕获位，本机拒绝导入时停在那一页、带回 `importCommits()` 的结果。推送与拉取排队执行，状态流 `sync.state$` 交出进行中的操作、上一次的结果与错误；Angular / React / Vue 用各自绑定包的 `useTeamCommitSync(sync)` 订阅，三端字段同名同义。
+
+带 `landing` 的拉取（US-336）按页里的 `squashes` 认出本机被合并的分支（来源引用对上 `branches` 里的一条）：分支上有未提交的条目、或分支头不是 `remoteHead` 即「还有未推送修改」，修改留在分支上、不切换；没有未推送修改且是当前分支时切回 `trunkBranch`（它已经快进到这次合并）。结果的 `landing` 写明拉取之后的当前分支与每条被合并的本机分支（`pullId`、候选引用、主干上的版本、合并时的来源头、`unpushed`、`returned`），三端绑定的 `landing` 是同一份（`teamCommitLandingOf(lastPull)`）。切换分支用历史插件的 `rx.versionManager.switchBranch`：`team.commitSync()` 在本库装了历史插件时给出本机的分支操作，没装时带 `landing` 的拉取直接报错。
 
 只要上传与下载、不经工作树时直接用 `TeamCommitClient`（`team.commits`）：`upload()`、`download()` 与读头的 `head()`（只读投影 `rx_team_refs`）。失败抛 `TeamCommitError`，`code` 是固定的错误码：`unauthenticated`、`forbidden`、`invalid`（`details.problem` 指明哪一种，如 `fingerprint_mismatch`）、`limit`、`not_found`、`ancestry`、`conflict`、`idempotency`、`unavailable`（按原请求、同一个操作 ID 重试）、`internal`；`diverged` 不抛，是 `upload()` 的 `{ ok: false, head }`。细节只带枚举、位置与 ID，不带提交内容。
 
@@ -246,6 +258,7 @@ createServer(teamCommitNodeServerOptions, teamCommitNodeListener(handler)).liste
 
 - **登记 schema 版本**（`registerSchema`）：版本号只增不减；现有共享数据（主干内容）必须全部通过新版本的检查，否则以 `invalid`（`schema_violations`）拒绝并列出不合法的记录（至多 100 条，带总数）。第一次登记即建工作台，那时主干还不能有不经合并写下的提交。
 - **合并规则**（`setPolicy`，带预期的规则版本）：`stages` 是审批阶段（至多 20 个；名字、所需人数 1～100、可选的指定审核人，以及标识 `id` 与前置 `after`），`keepApprovals` 是「保留已有批准」的开关（默认关，零个阶段时不能开）。主干保护档位由阶段推出：零个阶段是 `direct`（合并仍要候选、检查与无阻塞意见，只是不要批准）、一个阶段一人不指定是 `review`（平台默认）、其余是 `staged`。每次修改规则版本加一、写审计，进行中的候选与批准随之过期。应用也可以在命令入口上给 `defaultPolicy`，作为工作台第一次登记时的规则。
+  - **合并的形状**（US-336）：`mergeMethod` 不带即 `merge`（双父合并提交，与之前相同）；设为 `squash` 即压缩合并，见下文「数据 PR 的生命周期」第 5 步。改它与改阶段一样走 `setPolicy`（要 `manage`、规则版本加一、写审计）；已经写下的合并提交不改写，两种形状可以混存在同一条主干上。
   - **阶段前置**（US-337）：`after` 列出前置阶段的 `id`，只能引用排在它前面的阶段（不成环、不引用自身、不重复），`id` 在规则里不重复；不合格时以 `invalid` 拒绝，`details.field` 指到出问题的项（如 `policy.stages[2].after[0]`）、`details.stage` 是那个阶段的标识。没有前置的阶段同时入座：业务与财务可以同时审，法务写 `after: ['business', 'finance']` 等两者都凑齐。
   - **指定审核人**：设规则时必须都是持有 `review` 的有效成员（命令在事务里以 `FOR SHARE` 读他们的成员行），否则以 `invalid`（`invalid_reviewers`）拒绝，`details.reviewers` 按在规则里第一次出现的顺序逐个列出（`not_member`：不在团队里、已停用、邮箱未验证或没有 `read`；`needs_review`：没有 `review`）。之后审核人失去 `review`，他的批准随权限代次不再计数，规则本身照样有效。
   - **旧形状**：`id` 与 `after` 要么每个阶段都带、要么都不带。都不带的规则（本故事之前登记的，平台默认规则也是）原样存下，命令也原样交回；读工作台与读 PR 时按先后推出（`teamApprovalStagesOf()`：标识取阶段名、前置是前一个阶段），行为与之前相同，`stage_waiting` 照旧列出阶段名。
@@ -271,7 +284,9 @@ await pulls.setPolicy(partition, {
 3. **生成候选**（`generateCandidate`，PR 作者带 `edit` 或带 `merge` 的成员，带预期的 PR 修订号）：服务端从来源头往回找共同起点 B（主干第一父链上的提交）、推出三方内容、三方字段级合并（与 Admin `mergeRecords()` 同一规则，系统字段从不冲突），按冲突选择（`source` / `target` / `custom`）裁决，再按清单检查合并结果。候选不可变，记下 B / S / T、冲突选择、剩下的冲突、结果摘要与摘要指纹、检查发现、schema 版本与规则版本。在已经合并过的任务分支上继续提交找不到可信的共同起点（`ancestry` / `already_merged`），要从主干头开新分支。
 4. **审核**（`review`）：`approve` 只对当前、没有冲突、检查通过的候选接受；`request_changes` 阻塞合并，直到他本人批准或有 `manage` 与 `review` 的成员 `dismiss`（写理由、留审计）。PR 作者、来源提交的作者与当前候选上手动填写取值的人不能批准（`self_review`）。批准按服务端接受的先后归入阶段（只能进前置都已凑齐的阶段，没有前置的阶段同时入座；一人只计一个阶段，名单指定本人的阶段优先），批准人的权限代次变了即不再计数。审核人合格的阶段里没有一个前置都已凑齐时，批准以 `blocked`（`stage_waiting`）拒绝，`details.waiting` 是他合格的第一个阶段直接或间接的前置里还没凑齐的阶段标识。读 PR 的 `stages` 每项带 `id`、`after` 与 `waiting`（这个阶段在等的阶段）。
 5. **合并**（`merge`，要 `merge`，带候选、预期的来源头与主干头和幂等键）：一个事务里锁团队行 → 成员行 → PR 行 → 引用（与成员命令、上传同一组锁），重算候选并与摘要指纹比对，聚合审核；然后写合并提交（第一父原主干头、第二父来源头、单元是相对原主干头的增量、作者是合并人）、改主干内容、推进主干、改 PR、写审计与回执、向团队频道发 `changed`（`refs`、`pulls`）。任何一步失败整笔回滚；同一幂等键重试返回原回执。幂等键按调用者区分：别的成员用过同一个键不影响你（会话合并的键由 PR 与候选决定，团队里谁都推得出），同一个人以同一个键换了请求才是 `idempotency`。
-6. **回到各端**：其他设备 `commitSync(...).pull({ ref: 'main', ... })` 把合并提交连同它带进来的侧枝导入本地主干（US-321）。
+   - **压缩合并**（US-336，`mergeMethod: 'squash'`）：合并提交只有一个父（事务内读到的主干头），种类是 `normal`，作者是合并人，单元是候选结果相对主干头的增量；主干上的这个版本带候选引用，分支上的提交不进主干的祖先链、不随主干下发，PR 的候选与合并审计记下合并时的来源头，分支上的版本与作者经它追溯。回执多一项 `squash`（主干上的版本、PR、候选引用、来源引用与来源头），审计细节多一项 `mergeMethod: 'squash'`。候选相对主干没有改动时没有可写的内容，以 `state`（`nothing_to_squash`）拒绝。批准、候选绑定、原子性与回避名单（按分支上的版本计）都不变。
+   - **来源分支终态**：压缩合并过的来源引用不再收上传、不能再作 PR 的来源，以 `state`（`source_merged`，`details.pullId` 是合并它的 PR）拒绝；继续改就从主干开新分支。从它的提交另开引用照样能上传，但生成候选时找不到可信的共同起点（`already_merged`）。
+6. **回到各端**：其他设备 `commitSync(...).pull({ ref: 'main', ... })` 把合并提交连同它带进来的侧枝导入本地主干（US-321）；压缩合并的工作台带 `landing` 拉取（上文「提交图的远端交换 · 客户端」）。
 
 ### 客户端
 
@@ -296,13 +311,13 @@ await session.refresh();
 if (session.snapshot.can.merge) await session.merge();
 ```
 
-Angular / React / Vue 用各自绑定包的 `useTeamPull(session)` 订阅（`status`、`view`、`can`、`blockers`、`lastMerge`、`error`，三端同名同义）。错误码在提交交换的基础上多了三个：`stale`（候选不是当前的，或头已经变了，要重新生成）、`state`（`details.problem` 指明哪一种，如 `not_open`、`pull_exists`、`not_approvable`）、`blocked`（`details.reasons` 列出 `conflicts`、`checks_failed`、`changes_requested`、`approvals_missing` 或 `stage_waiting`）。
+Angular / React / Vue 用各自绑定包的 `useTeamPull(session)` 订阅（`status`、`view`、`can`、`blockers`、`lastMerge`、`error`，三端同名同义）。错误码在提交交换的基础上多了三个：`stale`（候选不是当前的，或头已经变了，要重新生成）、`state`（`details.problem` 指明哪一种，如 `not_open`、`pull_exists`、`not_approvable`、`source_merged`、`nothing_to_squash`）、`blocked`（`details.reasons` 列出 `conflicts`、`checks_failed`、`changes_requested`、`approvals_missing` 或 `stage_waiting`）。
 
 `@aiao/rx-plugin-team/testing` 交出内存里的命令入口（`memoryTeamServer()`：真的领域引擎与处理函数，存储在内存里、令牌是 `memory:<用户>`）与造提交的 `teamTestCommit()`，应用与三端绑定的用例不起 Supabase 也能跑通成员矩阵与服务端结果。
 
 ### 部署
 
-参考 SQL `sql/07-pulls.sql` 在 `06` 之后执行：工作台、schema 历史、主干内容、主干上的提交、PR、候选、审核、审计与 PR 回执九张表（`rx_team`，客户端没有任何权限；命令入口的角色对候选、审核与审计只能读与追加），以及命令入口锁团队行、读成员与发通知用的三个定义者函数。命令入口与提交交换是同一个（上文「部署命令入口」），接口都在 `<入口>/teams/:teamId/apps/:appId` 之下：`GET workbench`、`POST workbench/schema`、`POST workbench/policy`、`GET pulls`、`POST pulls`、`GET pulls/:pullId`、`POST pulls/:pullId/{candidates,reviews,merge,close,reopen}`。
+参考 SQL `sql/07-pulls.sql` 在 `06` 之后执行：工作台、schema 历史、主干内容、主干上的提交、PR、候选、审核、审计与 PR 回执九张表（`rx_team`，客户端没有任何权限；命令入口的角色对候选、审核与审计只能读与追加），以及命令入口锁团队行、读成员与发通知用的三个定义者函数，和 `rx_team_commit_page()` 在主干上转给的 `rx_team.trunk_page()`（US-336，客户端不能直接调用；早先装的库重跑 `07` 时补记侧枝的主干序号，重跑不改任何东西）。命令入口与提交交换是同一个（上文「部署命令入口」），接口都在 `<入口>/teams/:teamId/apps/:appId` 之下：`GET workbench`、`POST workbench/schema`、`POST workbench/policy`、`GET pulls`、`POST pulls`、`GET pulls/:pullId`、`POST pulls/:pullId/{candidates,reviews,merge,close,reopen}`。
 
 ## 服务端扩展点
 
@@ -352,4 +367,4 @@ Deno.serve(teamCommitHandlerFromEnv(Deno.env.toObject(), { database, extension, 
 
 ## 验收
 
-`pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，分三组跑：先在回滚的事务里比较拆分授权文件前后装出来的目录（US-335）；再只装 `01`～`07`、加一个测试用的应用授权函数，跑平台读取、频道与应用自己的 RLS 都可读、重跑 `02` 不碰应用函数的用例（US-335）；最后全部照装，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例，把命令入口以 Node 与 Edge Function 两种形态部署进栈的网络，用真实的 AiaoRx 设备跑上传、下载、分叉与授权的用例，以及数据 PR 的候选、审核、合并、回滚、幂等与 schema 登记的用例，跑完删掉入口容器、整栈删除。`pnpm nx run rx-plugin-team:test-runtimes` 把命令入口的用例（提交交换与数据 PR）打包之后在 Node 与 Supabase Edge Runtime 里各跑一遍。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03`、`08` 三份（参数在 `scripts/team-sql.mjs`）。
+`pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，分三组跑：先在回滚的事务里比较拆分授权文件前后装出来的目录（US-335）；再只装 `01`～`07`、加一个测试用的应用授权函数，跑平台读取、频道与应用自己的 RLS 都可读、重跑 `02` 不碰应用函数的用例（US-335）；最后全部照装，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例，把命令入口以 Node 与 Edge Function 两种形态部署进栈的网络，用真实的 AiaoRx 设备跑上传、下载、分叉与授权的用例，以及数据 PR 的候选、审核、合并、回滚、幂等、schema 登记与压缩合并（US-336：单父版本、按主干序号下载与执行计划、设备落地、来源终态、两种形状混存）的用例，跑完删掉入口容器、整栈删除。`pnpm nx run rx-plugin-team:test-runtimes` 把命令入口的用例（提交交换与数据 PR）打包之后在 Node 与 Supabase Edge Runtime 里各跑一遍。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03`、`08` 三份（参数在 `scripts/team-sql.mjs`）。

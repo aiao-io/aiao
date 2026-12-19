@@ -1,7 +1,7 @@
 ---
 id: US-336
 title: 团队工作台可选压缩合并：主干只写单父版本，下载按主干序号分页，客户端落地单父的合并
-status: Backlog
+status: Done
 priority: High
 epic: epic-017-pr-only-team-data
 created: 2026-12-19
@@ -58,20 +58,36 @@ Admin [D-42](../../../rx-admin-template/requirements/decisions.md#d-42协作服�
 
 | #   | 前置条件                                                                 | 操作                                        | 预期结果                                                                                                                                                                   | 状态 |
 | --- | ------------------------------------------------------------------------ | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | 工作台设为压缩合并；任务分支在起点之后有 3 个提交，PR 已批准、候选无冲突 | 合并                                        | 主干多 1 个提交：只有一个父（合并前的主干头）、作者是合并人、单元是候选结果相对主干头的增量、带候选引用；从新主干头沿父回溯不经过那 3 个分支提交；合并审计记下来源头与候选 | ⬜   |
-| 2   | 同 AC#1，另一台空设备                                                    | 经 `TeamCommitSync` 拉主干                  | 只下发主干上的提交，分支提交不下发；导入成功，本机主干头与服务端相同，数据与候选结果逐字段一致                                                                             | ⬜   |
-| 3   | 同 AC#1，作者设备停在来源分支上，没有未推送修改；另一份设备有未推送修改  | 两台设备各拉取一次                          | 前者认出这次合并，回到主干并快进，本机分支标为已合并；后者的未推送修改保留，落地结果写明还有未推送修改                                                                     | ⬜   |
-| 4   | 同 AC#1，合并已完成                                                      | 向来源引用再上传；以它为来源建 PR           | 都被拒，错误写明来源已由哪个 PR 合并；主干与引用不变                                                                                                                       | ⬜   |
-| 5   | 两个 PR 都已批准，第二个的候选基于第一个合并之前的主干                   | 先合并第一个，再刷新第二个的候选并合并      | 第一个合并后第二个的候选过期；重算后合并，主干依次多出 2 个单父版本，第二个的父是第一个，第一个带来的数据没有被覆盖                                                        | ⬜   |
-| 6   | 主干上有 1000 个压缩合并版本，设备停在第 990 个                          | 拉取；看下载函数的执行计划                  | 按主干序号取到剩下的 10 个，父先于子；执行计划没有递归展开祖先，成本与主干之外的历史无关                                                                                   | ⬜   |
-| 7   | 工作台先用双父合并了一次，再改为压缩合并又合并一次                       | 空设备拉主干；读两次合并的 PR 与审计        | 两种形状都下载、导入成功，旧的双父提交原样不变；两个 PR 都能追溯到各自的来源头与作者                                                                                       | ⬜   |
-| 8   | 默认配置（未设压缩）                                                     | 跑 US-321、US-322 的单测与真栈用例          | 不改断言通过，合并仍写双父提交                                                                                                                                             | ⬜   |
-| 9   | Angular / React / Vue                                                    | 经三端 `useTeamCommitSync` 拉取一次压缩合并 | 落地结果（回到主干、分支已合并、未推送修改）同名同断言                                                                                                                     | ⬜   |
-| 10  | 一次性 Supabase 栈，Node 与 Edge Function 两个入口                       | 两个入口各跑一遍 AC#1～#7                   | 结论一致                                                                                                                                                                   | ⬜   |
+| 1   | 工作台设为压缩合并；任务分支在起点之后有 3 个提交，PR 已批准、候选无冲突 | 合并                                        | 主干多 1 个提交：只有一个父（合并前的主干头）、作者是合并人、单元是候选结果相对主干头的增量、带候选引用；从新主干头沿父回溯不经过那 3 个分支提交；合并审计记下来源头与候选 | ✅   |
+| 2   | 同 AC#1，另一台空设备                                                    | 经 `TeamCommitSync` 拉主干                  | 只下发主干上的提交，分支提交不下发；导入成功，本机主干头与服务端相同，数据与候选结果逐字段一致                                                                             | ✅   |
+| 3   | 同 AC#1，作者设备停在来源分支上，没有未推送修改；另一份设备有未推送修改  | 两台设备各拉取一次                          | 前者认出这次合并，回到主干并快进，本机分支标为已合并；后者的未推送修改保留，落地结果写明还有未推送修改                                                                     | ✅   |
+| 4   | 同 AC#1，合并已完成                                                      | 向来源引用再上传；以它为来源建 PR           | 都被拒，错误写明来源已由哪个 PR 合并；主干与引用不变                                                                                                                       | ✅   |
+| 5   | 两个 PR 都已批准，第二个的候选基于第一个合并之前的主干                   | 先合并第一个，再刷新第二个的候选并合并      | 第一个合并后第二个的候选过期；重算后合并，主干依次多出 2 个单父版本，第二个的父是第一个，第一个带来的数据没有被覆盖                                                        | ✅   |
+| 6   | 主干上有 1000 个压缩合并版本，设备停在第 990 个                          | 拉取；看下载函数的执行计划                  | 按主干序号取到剩下的 10 个，父先于子；执行计划没有递归展开祖先，成本与主干之外的历史无关                                                                                   | ✅   |
+| 7   | 工作台先用双父合并了一次，再改为压缩合并又合并一次                       | 空设备拉主干；读两次合并的 PR 与审计        | 两种形状都下载、导入成功，旧的双父提交原样不变；两个 PR 都能追溯到各自的来源头与作者                                                                                       | ✅   |
+| 8   | 默认配置（未设压缩）                                                     | 跑 US-321、US-322 的单测与真栈用例          | 不改断言通过，合并仍写双父提交                                                                                                                                             | ✅   |
+| 9   | Angular / React / Vue                                                    | 经三端 `useTeamCommitSync` 拉取一次压缩合并 | 落地结果（回到主干、分支已合并、未推送修改）同名同断言                                                                                                                     | ✅   |
+| 10  | 一次性 Supabase 栈，Node 与 Edge Function 两个入口                       | 两个入口各跑一遍 AC#1～#7                   | 结论一致                                                                                                                                                                   | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：待实现。复验入口：`pnpm nx test rx-plugin-team`、`pnpm nx run rx-plugin-team:test-runtimes`、`pnpm nx run rx-plugin-team:test-stack`，三端 `pnpm nx test rx-plugin-team-angular`、`rx-plugin-team-react`、`rx-plugin-team-vue`。Admin 一侧由 ADMIN-US-290 AC#6 验收。
+验收证据（复验入口：`pnpm nx test rx-plugin-team`、`pnpm nx run rx-plugin-team:test-runtimes`、`pnpm nx run rx-plugin-team:test-stack`，三端 `pnpm nx test rx-plugin-team-angular`、`rx-plugin-team-react`、`rx-plugin-team-vue`；内存里的服务端用例在 `src/__tests__/squash-merge.spec.ts`，PostgreSQL 存储的语句在 `pg-squash-store.spec.ts`，客户端下载与落地在 `commit-sync-landing.spec.ts`，真栈用例在 `src/__tests__/stack/squash.stack.spec.ts`，两个入口经 `describe.each` 跑同一组。Admin 一侧由 ADMIN-US-290 AC#6 验收）：
+
+- **AC#1**：`squash-merge.spec.ts`：压缩合并的回执带 `squash`（主干上的版本、PR、候选引用、来源引用 `tasks/t`、来源头 `t-3`）；主干上的版本 `kind: 'normal'`、父只有合并前的主干头、作者是合并人、单元是候选结果相对主干头的两条新增（改过金额的 A 与 B），从新主干头沿全部父回溯只经过它与根；`trunk_commits` 里它带候选引用、三个分支提交记作压进序号 1（`squashed`）；合并审计记下候选、来源头、`mergeMethod: 'squash'`、来源作者与 PR 作者；候选相对主干没有改动时以 `state`（`nothing_to_squash`）拒绝、什么都不写；`recordMerge` 失败整笔回滚。合并形状经改规则的命令修改：要 manage、规则版本加一、写审计、读工作台带着它，进行中的候选随之过期；`mergeMethod` 只收 `merge` / `squash`，应用的 `defaultPolicy` 可以带它（不合规时建处理函数就拒绝）。真栈 AC#1 两个入口：库里合并提交是 `normal`、作者是合并人、父是根，变更是 `insert:A:2,insert:B:5`，主干引用指向它，沿父回溯只有它与根，`trunk_commits` 的行与审计的候选、来源头、`mergeMethod` 逐项相符。
+- **AC#2**：真栈 AC#2 两个入口：另一台空设备的 `download` 首页只有根与主干上的版本（分支上的 3 个提交不下发），`squashes` 等于合并回执里的 `squash`；经 `TeamCommitSync` 拉主干导入 2 个提交、本机主干头等于服务端，本机价目表的 `id`、`sku`、`amount`、`currency` 与 `rx_team.records` 逐字段一致。
+- **AC#3**：`commit-sync-landing.spec.ts`：带 `landing` 的拉取把主干导入非激活的主干分支（`importCommitsToBranch`，带它的头修订号），作者停在来源分支、没有未推送修改时切回主干，`landing` 写明 `branchId: 'main'` 与被合并的分支（`unpushed: false`、`returned: true`）；分支上有未提交条目、或分支头不是 `remoteHead` 时不切换，写明 `unpushed: true`；当前分支就是主干分支时直接导入、不切换；来源引用对不上本机分支时只快进主干分支；本机拒绝导入时不切换、不交落地结果；没给本机分支操作就要落地时在下载之前报错；不带 `landing` 的拉取与之前相同。真栈 AC#3 两个入口用真实设备：作者干净的设备拉取之后当前分支是 `main`、本机主干头是合并版本、价目表是合并后的数据；作者另一台改了一处不提交的设备留在 `task-x`、工作树不干净、那处修改仍在，本机主干分支同样快进到合并版本。
+- **AC#4**：`squash-merge.spec.ts`：向来源引用再上传与以它为来源建 PR 都以 `state`（`source_merged`，带 `ref` 与合并它的 `pullId`）拒绝，存储状态前后逐项相同；从压缩合并过的提交另开引用照样能上传，生成候选时以 `ancestry`（`already_merged`）拒绝。真栈 AC#4 两个入口：那台设备提交之后推送与建 PR 都回同样的错误，库里 `main` 与 `tasks/x` 的头、`tasks/x` 的 `squashed_by` 前后不变。
+- **AC#5**：`squash-merge.spec.ts`：第一个合并后第二个 PR 的阻塞是 `stale`、合并回 `stale`；重新生成候选、批准之后合并，两个版本都是 `normal`，第二个的父是第一个，沿父回溯只有两个版本与根，主干内容含两个 PR 的全部记录。真栈 AC#5 两个入口结论相同，空设备拉主干导入 3 个提交、看到两个 PR 的数据。
+- **AC#6**：真栈 AC#6 两个入口：第 1 个版本经合并命令写下，第 2～1000 个按合并命令写下的形状直接写进库（提交、变更、PR、候选、主干序号与候选引用）。设备在第 990 个时从空库拉主干导入 991 个提交；再写下最后 10 个之后，`download` 从第 990 个之后取到恰好那 10 个（`more: false`、`remaining: 10`，每个的父是前一个，`squashes` 列出这 10 个），设备再拉取导入 10 个、本机有 1000 项价格。以可读成员身份调 `rx_team_commit_page()`、经 `auto_explain` 读出函数里每条语句的执行计划：读到 `trunk_commits` 上的区间，没有 `Recursive Union` / `WorkTable Scan`——主干的下载不展开任何祖先，成本只与要下发的主干提交有关。
+- **AC#7**：`squash-merge.spec.ts`：先双父合并（回执不带 `squash`、提交是 `merge` 且父是根与来源头），改为压缩合并后再合并，旧的双父提交逐字段不变，新版本的父是它；侧枝记下序号 1、压进去的分支提交记作序号 2 且 `squashed`；读两个 PR 都带各自的候选（来源头、来源作者）与 PR 作者，两条合并审计的来源头与 PR 作者都在，只有后一条带 `mergeMethod: 'squash'`。真栈 AC#7 两个入口：空设备的首页是根、双父合并带进来的侧枝、双父合并提交与压缩合并版本，`squashes` 只列后者；拉主干导入 4 个提交、数据齐全；库里旧的合并提交前后逐字段相同；两个 PR 与审计都能追溯到来源头与作者。
+- **AC#8**：默认配置下合并仍写双父提交、回执只有原来的五项、审计不带 `mergeMethod`、`trunk_commits` 的合并行不带候选引用、来源引用照常收上传（`squash-merge.spec.ts` AC#8）；US-321、US-322 的单测（`pull-engine.spec.ts`、`pull-handler.spec.ts`、`commit-engine.spec.ts`、`commit-sync.spec.ts`、`commits.spec.ts`、`pg-pull-store.spec.ts` 等）与 US-334 的存储调用序列契约 `extension-placement.contract.spec.ts` 不改断言全部通过（终态的检查不在默认配置下多读存储：上传读的是锁引用时本来就读的那一行，建 PR 只在压缩合并的工作台上读引用状态）；同一次 `test-stack` 的 `commits.stack.spec.ts`、`pulls.stack.spec.ts`（主干下载改走 `rx_team.trunk_page()`，页与顺序与之前相同）及其余真栈用例不改断言通过；`test-runtimes` 在 Node 与 Supabase Edge Runtime 上通过。
+- **AC#9**：三端 `use-team-commit-sync-landing.spec.ts` 同名同断言：真的 `TeamCommitSync` 配桩传输与桩工作树拉一次压缩合并，`landing` 在挂载时为 `null`，拉取之后是 `{ branchId: 'main', merged: [{ …, unpushed: false, returned: true }] }` 且与 `lastPull.landing` 相同；有未推送修改时是 `{ branchId: 'task-x', merged: [{ …, unpushed: true, returned: false }] }`；不带 `landing` 的拉取为 `null`。三端都按主入口的 `teamCommitLandingOf()` 从 `lastPull` 推出。
+- **AC#10**：`squash.stack.spec.ts` 的 AC#1～#7 在 Node（`node:26-slim`）与 Edge Function（`supabase/edge-runtime` v1.74）两个入口上结论一致；同一次 `test-stack` 里 fresh（目录比较）、app-owned（各文件装两遍）与 full 三组全部通过。
+
+保留：
+
+- 工作台从压缩合并改回双父合并之后，建 PR 不再查来源是否已被压缩合并（上传照样拒绝，生成候选以 `already_merged` 拒绝）；重开一个早先关闭、来源随后被另一个 PR 压缩合并的 PR 不在锁里拒绝，同样在生成候选时拒绝。两者都是为了默认配置下命令对存储的读取序列不变（US-334 的契约）。
+- 自动归档已合并的分支、分支登记与合并后的通知不在范围内（Admin 经 US-334 的扩展做）。
 
 ## 技术笔记
 
@@ -80,6 +96,12 @@ Admin [D-42](../../../rx-admin-template/requirements/decisions.md#d-42协作服�
   2. 压缩之后的合并基：来源分支终态之后，新分支一定从主干开，共同起点就是主干上的提交，现有「沿第一父往回碰到的第一个主干提交」的推导不用改；要核对的只是终态的拒绝在上传与建 PR 两处都在锁里判。
 - **要改的文件**：`src/pull-protocol.ts`（合并形状的配置与 `TeamMergeReceipt`）、`src/server/pull-engine.ts`（`writeMergeCommit()` 按形状写；终态拒绝）、`src/server/commit-engine.ts`（上传到已合并来源的拒绝）、`src/server/pull-candidate.ts`、`src/server/pg-pull-store.ts`、`sql/07-pulls.sql`（单父合并登记进 `trunk_commits`，PR 记来源头）、`sql/06-commits.sql`（`rx_team_commit_page()` 按主干序号分页）、`src/commit-sync.ts`（落地）、`src/commits.ts`、`rx-plugin-team-{angular,react,vue}/src/use-team-commit-sync.ts`、`src/testing/memory-team-database.ts`、`README.md` 与 `website/docs/adapters/supabase.md`（及英文版）。
 - 新增导出登记进 `requirements/api-baseline/`（只新增）。
+- **实现时定下的**：
+  1. 单父合并版本沿用 `kind: 'normal'`（工作树导入与交换格式不改）。候选引用记在 `rx_team.trunk_commits.candidate_id` 上，合并回执的 `squash` 与主干下载页的 `squashes` 带着它连同 PR、来源引用与合并时的来源头（候选的 `source`）；PR 经它当前的候选（合并之后不变）记下合并时的来源头，`TeamPull` 不加字段。
+  2. 合并形状放在合并规则里（`TeamMergePolicy.mergeMethod`，不带即 `merge`）：改它天然要 manage、规则版本加一并写审计，候选绑定规则版本，合并时的形状就是生成候选时的那一种；旧请求不带它时解析结果与指纹不变。
+  3. 终态：合并在持着来源引用的锁时把 `rx_team.refs.squashed_by` 写成 PR；上传在锁住引用之后读到它即拒绝（与合并同一把锁），建 PR 在压缩合并的工作台上读引用状态（持着团队行，与合并同一把锁）。
+  4. 主干下载：`rx_team_commit_page()` 在 `p_ref` 是工作台的主干时转给 `rx_team.trunk_page()`（`07`）。侧枝记下把它带进主干的合并的序号（`merge_seq`），压缩合并压进去的分支提交另标 `squashed`（不下发，候选从它们往回走照样认出已合并）；早先装的库重跑 `07` 时从各个双父合并的第二父往回补记 `merge_seq`。两条下载路径共用 `rx_team.commit_records()` 组装交换记录。
+  5. 客户端落地：`TeamCommitSync.pull` 带 `landing`（本机主干分支与本机分支 → 远端引用、远端头）；本机分支操作（`importCommitsToBranch`、`branchSummary`、`switchBranch`）由 `team.commitSync()` 在装了历史插件时给出。「未推送修改」= 分支上有未提交条目，或分支头不是应用记下的远端头。
 
 ## References
 

@@ -90,6 +90,10 @@
         "kind": "value"
       },
       {
+        "name": "TeamCommitCheckout",
+        "kind": "type"
+      },
+      {
         "name": "TeamCommitClient",
         "kind": "both"
       },
@@ -111,6 +115,22 @@
       },
       {
         "name": "TeamCommitHead",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitLanding",
+        "kind": "type"
+      },
+      {
+        "name": "teamCommitLandingOf",
+        "kind": "value"
+      },
+      {
+        "name": "TeamCommitLandingOptions",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitMergedBranch",
         "kind": "type"
       },
       {
@@ -163,6 +183,10 @@
       },
       {
         "name": "TeamCommitSyncStatus",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitTrackedBranch",
         "kind": "type"
       },
       {
@@ -224,6 +248,14 @@
       {
         "name": "TeamMergeBlocker",
         "kind": "type"
+      },
+      {
+        "name": "TeamMergeMethod",
+        "kind": "type"
+      },
+      {
+        "name": "teamMergeMethodOf",
+        "kind": "value"
       },
       {
         "name": "TeamMergePolicy",
@@ -351,6 +383,10 @@
       },
       {
         "name": "TeamSession",
+        "kind": "type"
+      },
+      {
+        "name": "TeamSquashMerge",
         "kind": "type"
       },
       {
@@ -729,6 +765,10 @@
       },
       {
         "name": "TeamSqlResult",
+        "kind": "type"
+      },
+      {
+        "name": "TeamSquashRecord",
         "kind": "type"
       },
       {
