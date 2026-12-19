@@ -143,8 +143,12 @@ const workbenchOf = (stored: TeamStoredWorkbench): TeamWorkbench => ({
   protection: teamProtectionOf(stored.policy)
 });
 
-/** 调用者的有效成员状态（锁住成员行）；不是有效成员即 `forbidden`。 */
-async function callerOf<X>(store: TeamPullStore, context: TeamPullContext<X>): Promise<TeamMemberState> {
+/**
+ * 调用者的有效成员状态（锁住成员行）；不是有效成员即 `forbidden`。只读查询（US-342，`read-engine.ts`）共用。
+ *
+ * @internal
+ */
+export async function callerOf<X>(store: TeamPullStore, context: TeamPullContext<X>): Promise<TeamMemberState> {
   const [caller] = await store.members(context.partition.teamId, [context.userId]);
   demandCommit(caller, 'forbidden', '不是这个团队的有效成员');
   return caller;
@@ -181,8 +185,12 @@ async function fingerprintOf(
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** 一条命令在事务里的身份：调用者、当前时刻与操作 ID（读 PR 没有操作 ID）。 */
-interface CommandIdentity {
+/**
+ * 一条命令在事务里的身份：调用者、当前时刻与操作 ID（读 PR 没有操作 ID）。
+ *
+ * @internal
+ */
+export interface CommandIdentity {
   readonly caller: TeamMemberState;
   readonly now: number;
   readonly operationId: string | null;
@@ -190,8 +198,11 @@ interface CommandIdentity {
 
 /**
  * 一条 PR 命令在事务里调扩展钩子的入口：工作台在一个事务里只读一次；不装扩展（或没有对应的钩子）时什么都不做、不读存储。
+ * 只读查询（US-342）的列表与收件箱也用它推导入口，与读 PR 同一份推导。
+ *
+ * @internal
  */
-class PullHooks<X> {
+export class PullHooks<X> {
   readonly #context: TeamPullContext<X>;
   readonly #store: TeamPullStore;
   readonly #app: TeamAppBinding<X>;

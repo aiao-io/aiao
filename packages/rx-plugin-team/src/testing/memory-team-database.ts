@@ -9,17 +9,29 @@
 import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import type { TeamCommitPartition } from '../commit-protocol.js';
 import { teamUniqueValueOf } from '../pull-checks.js';
-import type { TeamCandidate, TeamPull, TeamRecordKey, TeamReview, TeamSchemaField } from '../pull-protocol.js';
+import type {
+  TeamCandidate,
+  TeamPull,
+  TeamRecordKey,
+  TeamReview,
+  TeamSchemaField,
+  TeamSchemaManifest
+} from '../pull-protocol.js';
 import { canonicalJson, teamRecordKeyText, type TeamRecord } from '../pull-records.js';
 import type { TeamMemberState } from '../pull-rules.js';
+import type { TeamAuditRecord } from '../read-protocol.js';
 import type { TeamCommitRefState, TeamCommitStoredReceipt } from '../server/commit-store.js';
 import { hookReadsOf, type TeamHookReads } from '../server/extension.js';
 import type {
   TeamAppBinding,
   TeamAppMode,
   TeamAuditEntry,
+  TeamAuditFilter,
   TeamChainCommit,
+  TeamChainTo,
+  TeamPullCursor,
   TeamPullDatabase,
+  TeamPullFilter,
   TeamPullStore,
   TeamPullStoredReceipt,
   TeamSquashRecord,
@@ -79,6 +91,8 @@ export interface MemoryTeamState<S = undefined> {
   receipts: Record<string, TeamCommitStoredReceipt & { at: number }>;
   workbenches: Record<string, TeamStoredWorkbench>;
   schemaVersions: Record<string, { version: number; by: string }[]>;
+  /** 登记过的 schema 清单（US-342，读旧候选用），键是 `团队|应用|版本` */
+  schemaManifests: Record<string, TeamSchemaManifest>;
   records: Record<string, TeamRecord>;
   /**
    * 主干上的提交：合并提交带主干序号（压缩合并的带候选引用，US-336）；侧枝的主干序号为 `null`，带把它带进来（或压缩进去）的
@@ -89,6 +103,8 @@ export interface MemoryTeamState<S = undefined> {
   candidates: Record<string, TeamCandidate>;
   reviews: Record<string, TeamReview[]>;
   audit: Record<string, (TeamAuditEntry & { seq: number })[]>;
+  /** 审计记下的时刻（US-342，审计页按它筛），键是审计的序号；与 PostgreSQL 的 `now()` 一样取记下时的时钟 */
+  auditTimes: Record<string, string>;
   pullReceipts: Record<string, TeamPullStoredReceipt & { at: number }>;
   teams: Record<string, { revision: number }>;
   members: Record<string, TeamMemberState & { active: boolean; verified: boolean }>;
@@ -105,12 +121,14 @@ const emptyState = <S>(extension: S): MemoryTeamState<S> => ({
   receipts: {},
   workbenches: {},
   schemaVersions: {},
+  schemaManifests: {},
   records: {},
   trunk: {},
   pulls: {},
   candidates: {},
   reviews: {},
   audit: {},
+  auditTimes: {},
   pullReceipts: {},
   teams: {},
   members: {},
@@ -134,6 +152,29 @@ const valuesIn = <T>(table: Record<string, T>, partition: TeamCommitPartition): 
   Object.entries(table)
     .filter(([stored]) => inPartition(partition)(stored))
     .map(([, value]) => value);
+
+/** 按字符编码单元比较（与 PostgreSQL 的 `COLLATE "C"` 同序）。 */
+const codeOrder = (a: string, b: string) =>
+  a < b ? -1
+  : a > b ? 1
+  : 0;
+
+/** PR 列表的顺序（US-342）：更新时间新的在前（ISO 8601 文本同长，按文本比较即按时刻），同一时刻按标识倒序。 */
+const pullListOrder = (a: Pick<TeamPull, 'updatedAt' | 'pullId'>, b: Pick<TeamPull, 'updatedAt' | 'pullId'>) =>
+  codeOrder(b.updatedAt, a.updatedAt) || codeOrder(b.pullId, a.pullId);
+
+/** PR 是否符合列表的筛选。 */
+const pullMatches = (pull: TeamPull, filter: TeamPullFilter) =>
+  (filter.state === undefined || pull.state === filter.state) &&
+  (filter.authorId === undefined || pull.authorId === filter.authorId) &&
+  (filter.sourceRef === undefined || pull.sourceRef === filter.sourceRef);
+
+/** 审计是否符合筛选。 */
+const auditMatches = (entry: TeamAuditRecord, filter: TeamAuditFilter) =>
+  (filter.kinds === undefined || filter.kinds.includes(entry.kind)) &&
+  (filter.pullId === undefined || entry.pullId === filter.pullId) &&
+  (filter.from === undefined || Date.parse(entry.createdAt) >= Date.parse(filter.from)) &&
+  (filter.to === undefined || Date.parse(entry.createdAt) < Date.parse(filter.to));
 
 /** 存储接口的方法名。 */
 type StoreMethod = keyof TeamPullStore;
@@ -413,6 +454,7 @@ class MemoryStore<S> implements TeamPullStore {
     if (!schemaChanged) return;
     const history = (this.#state.schemaVersions[key(partition)] ??= []);
     history.push({ version: workbench.schema.version, by: userId });
+    this.#state.schemaManifests[key(partition, String(workbench.schema.version))] = structuredClone(workbench.schema);
   }
 
   async readHead(partition: TeamCommitPartition, ref: string): Promise<string | null> {
@@ -527,6 +569,18 @@ class MemoryStore<S> implements TeamPullStore {
     return valuesIn(this.#state.pulls, partition).reverse().slice(0, limit);
   }
 
+  async pagePulls(
+    partition: TeamCommitPartition,
+    filter: TeamPullFilter,
+    after: TeamPullCursor | null,
+    limit: number
+  ): Promise<TeamPull[]> {
+    return valuesIn(this.#state.pulls, partition)
+      .filter(pull => pullMatches(pull, filter) && (after === null || pullListOrder(after, pull) < 0))
+      .sort(pullListOrder)
+      .slice(0, limit);
+  }
+
   async updatePull(partition: TeamCommitPartition, pull: TeamPull): Promise<void> {
     this.#state.pulls[key(partition, pull.pullId)] = structuredClone(pull);
   }
@@ -552,6 +606,51 @@ class MemoryStore<S> implements TeamPullStore {
   async insertAudit(partition: TeamCommitPartition, entry: TeamAuditEntry): Promise<void> {
     const seq = ++this.#state.sequence;
     (this.#state.audit[prefixOf(partition)] ??= []).push({ ...structuredClone(entry), seq });
+    this.#state.auditTimes[String(seq)] = new Date().toISOString();
+  }
+
+  async pageAudit(
+    partition: TeamCommitPartition,
+    filter: TeamAuditFilter,
+    beforeSeq: number | null,
+    limit: number
+  ): Promise<TeamAuditRecord[]> {
+    const entries = (this.#state.audit[prefixOf(partition)] ?? []).map((entry): TeamAuditRecord => ({
+      ...entry,
+      createdAt: this.#state.auditTimes[String(entry.seq)]
+    }));
+    return entries
+      .filter(entry => auditMatches(entry, filter) && (beforeSeq === null || entry.seq < beforeSeq))
+      .sort((a, b) => b.seq - a.seq)
+      .slice(0, limit);
+  }
+
+  async readChainTo(
+    partition: TeamCommitPartition,
+    head: string,
+    base: string,
+    limit: number
+  ): Promise<TeamChainTo | null> {
+    const commits: TeamChainCommit[] = [];
+    let current: CommitExchangeRecord | undefined = this.#state.commits[key(partition, head)]?.record;
+    while (current !== undefined && current.commitId !== base && commits.length < limit) {
+      const record: CommitExchangeRecord = current;
+      commits.push({
+        commitId: record.commitId,
+        parentIds: record.parentIds,
+        authorId: record.authorId,
+        units: record.units
+      });
+      const [parent] = record.parentIds;
+      current = parent === undefined ? undefined : this.#state.commits[key(partition, parent)]?.record;
+    }
+    if (current?.commitId !== base) return null;
+    const seq = current.parentIds.length === 0 ? 0 : this.#state.trunk[key(partition, base)]?.mainlineSeq;
+    return typeof seq === 'number' ? { seq, commits: commits.reverse() } : null;
+  }
+
+  async readSchemaVersion(partition: TeamCommitPartition, version: number): Promise<TeamSchemaManifest | null> {
+    return this.#state.schemaManifests[key(partition, String(version))] ?? null;
   }
 
   async readPullReceipt(partition: TeamCommitPartition, actorId: string, operationId: string, notBefore: Date) {

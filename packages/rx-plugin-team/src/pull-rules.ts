@@ -136,6 +136,20 @@ function counts(review: TeamReview, input: TeamReviewAggregateInput): boolean {
   );
 }
 
+/**
+ * 某名审核者此刻有没有一份还算数的批准（US-342 审核收件箱里的「已批准」）：他在这个 PR 上最新的结论（撤销别人的不算）是批准，
+ * 且按 {@link aggregateTeamReviews} 的同一条件计数——针对当前候选（开了「保留已有批准」时也可以是批准归属相同的旧候选）、他此刻
+ * 仍是带 review 的有效成员、权限代次与批准时相同、不在回避名单上。阶段已满时多出来的批准不归入阶段，但照样算他批准过。
+ *
+ * @param input - 见 {@link TeamReviewAggregateInput}
+ * @param userId - 审核者
+ * @returns 有还算数的批准时为 `true`
+ */
+export function teamApprovedBy(input: TeamReviewAggregateInput, userId: string): boolean {
+  const latest = input.reviews.filter(review => review.verdict !== 'dismiss' && review.reviewerId === userId).at(-1);
+  return latest !== undefined && counts(latest, input);
+}
+
 /** 每名审核者最新的结论里，还算数的批准者，按接受的先后。 */
 function validApprovers(input: TeamReviewAggregateInput): string[] {
   const latest = new Map<string, TeamReview>();

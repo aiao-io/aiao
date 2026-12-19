@@ -46,6 +46,30 @@
         "kind": "type"
       },
       {
+        "name": "TeamAuditKind",
+        "kind": "type"
+      },
+      {
+        "name": "teamAuditKinds",
+        "kind": "value"
+      },
+      {
+        "name": "TeamAuditPage",
+        "kind": "type"
+      },
+      {
+        "name": "teamAuditPageLimit",
+        "kind": "value"
+      },
+      {
+        "name": "TeamAuditQuery",
+        "kind": "type"
+      },
+      {
+        "name": "TeamAuditRecord",
+        "kind": "type"
+      },
+      {
         "name": "TeamAutoMerge",
         "kind": "type"
       },
@@ -60,6 +84,22 @@
       {
         "name": "teamCandidateRecordLimit",
         "kind": "value"
+      },
+      {
+        "name": "TeamCandidateChange",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCandidateChangePage",
+        "kind": "type"
+      },
+      {
+        "name": "teamCandidateChangePageLimit",
+        "kind": "value"
+      },
+      {
+        "name": "TeamCandidateChangeQuery",
+        "kind": "type"
       },
       {
         "name": "TeamCandidateSummary",
@@ -338,6 +378,22 @@
         "kind": "type"
       },
       {
+        "name": "TeamPullListItem",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullPage",
+        "kind": "type"
+      },
+      {
+        "name": "teamPullPageLimit",
+        "kind": "value"
+      },
+      {
+        "name": "TeamPullPageQuery",
+        "kind": "type"
+      },
+      {
         "name": "TeamPullRaiseRequest",
         "kind": "type"
       },
@@ -379,6 +435,22 @@
       },
       {
         "name": "TeamReview",
+        "kind": "type"
+      },
+      {
+        "name": "TeamReviewInbox",
+        "kind": "both"
+      },
+      {
+        "name": "TeamReviewInboxOptions",
+        "kind": "type"
+      },
+      {
+        "name": "TeamReviewInboxState",
+        "kind": "type"
+      },
+      {
+        "name": "TeamReviewInboxStatus",
         "kind": "type"
       },
       {
@@ -520,11 +592,27 @@
         "kind": "value"
       },
       {
+        "name": "pageTeamAudit",
+        "kind": "value"
+      },
+      {
+        "name": "pageTeamPulls",
+        "kind": "value"
+      },
+      {
         "name": "parseTeamApproveMergeCommand",
         "kind": "value"
       },
       {
+        "name": "parseTeamAuditQuery",
+        "kind": "value"
+      },
+      {
         "name": "parseTeamAutoMergeCommand",
+        "kind": "value"
+      },
+      {
+        "name": "parseTeamCandidateChangeQuery",
         "kind": "value"
       },
       {
@@ -564,6 +652,10 @@
         "kind": "value"
       },
       {
+        "name": "parseTeamPullPageQuery",
+        "kind": "value"
+      },
+      {
         "name": "parseTeamPullStateCommand",
         "kind": "value"
       },
@@ -592,7 +684,23 @@
         "kind": "value"
       },
       {
+        "name": "readTeamCandidate",
+        "kind": "value"
+      },
+      {
+        "name": "readTeamCommitReceipt",
+        "kind": "value"
+      },
+      {
         "name": "readTeamPull",
+        "kind": "value"
+      },
+      {
+        "name": "readTeamPullReceipt",
+        "kind": "value"
+      },
+      {
+        "name": "readTeamReviewInbox",
         "kind": "value"
       },
       {
@@ -640,6 +748,10 @@
         "kind": "type"
       },
       {
+        "name": "TeamAuditFilter",
+        "kind": "type"
+      },
+      {
         "name": "TeamAutoMergeCommand",
         "kind": "type"
       },
@@ -653,6 +765,10 @@
       },
       {
         "name": "TeamChainCommit",
+        "kind": "type"
+      },
+      {
+        "name": "TeamChainTo",
         "kind": "type"
       },
       {
@@ -820,6 +936,10 @@
         "kind": "type"
       },
       {
+        "name": "TeamPullCursor",
+        "kind": "type"
+      },
+      {
         "name": "TeamPullDatabase",
         "kind": "type"
       },
@@ -833,6 +953,10 @@
       },
       {
         "name": "TeamPullRetargetCommand",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullFilter",
         "kind": "type"
       },
       {

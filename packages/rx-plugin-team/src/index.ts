@@ -9,11 +9,15 @@
  * - {@link TeamPullClient} / {@link TeamPullSession}：仅经 PR 写入（US-322）——工作台（schema 清单与合并规则）、数据 PR、
  *   不可变的合并候选、审核与原子合并，全部经命令入口；{@link teamSchemaOf} 由实体声明生成 schema 清单；合并规则可以设为
  *   压缩合并（US-336，{@link TeamMergeMethod}），主干只写单父版本，拉主干时 `TeamCommitSync` 带 `landing` 落地；
+ * - 只读查询（US-342）：{@link TeamCommitClient.receipt} 与 {@link TeamPullClient.receipt} 按操作 ID 查自己的回执（确认待确认
+ *   请求不必重发），{@link TeamPullClient.listPage} 分页筛选的 PR 列表，{@link TeamPullClient.inbox} 与 {@link TeamReviewInbox}
+ *   审核收件箱，{@link TeamPullClient.candidate} 候选的结果增量与旧候选，{@link TeamPullClient.audit} 给 manage 成员的审计页；
  * - {@link aiaoRxPluginTeam}：插件，收到撤权事件时重读授权快照，`commitSync()` 把本库的工作树接到服务端的提交图，
- *   `prOnly` 声明仅经 PR 的实体（推送到主干在发出之前就被拒），`pull()` 给出数据 PR 的会话；
+ *   `prOnly` 声明仅经 PR 的实体（推送到主干在发出之前就被拒），`pull()` 给出数据 PR 的会话，`inbox()` 给出审核收件箱；
  * - 参考 SQL 随包发布在 `sql/`，服务端用的部分（领域引擎与命令入口）在 `@aiao/rx-plugin-team/server`。
  *
- * Angular / React / Vue 绑定见 `@aiao/rx-plugin-team-{angular,react,vue}` 的 `useTeamChannel`、`useTeamCommitSync` 与 `useTeamPull`。
+ * Angular / React / Vue 绑定见 `@aiao/rx-plugin-team-{angular,react,vue}` 的 `useTeamChannel`、`useTeamCommitSync`、`useTeamPull`
+ * 与 `useTeamReviewInbox`。
  *
  * @packageDocumentation
  */
@@ -132,6 +136,28 @@ export {
   type TeamPullSessionState,
   type TeamPullSessionStatus
 } from './pulls.js';
+export {
+  teamAuditKinds,
+  teamAuditPageLimit,
+  teamCandidateChangePageLimit,
+  teamPullPageLimit,
+  type TeamAuditKind,
+  type TeamAuditPage,
+  type TeamAuditQuery,
+  type TeamAuditRecord,
+  type TeamCandidateChange,
+  type TeamCandidateChangePage,
+  type TeamCandidateChangeQuery,
+  type TeamPullListItem,
+  type TeamPullPage,
+  type TeamPullPageQuery
+} from './read-protocol.js';
+export {
+  TeamReviewInbox,
+  type TeamReviewInboxOptions,
+  type TeamReviewInboxState,
+  type TeamReviewInboxStatus
+} from './review-inbox.js';
 export {
   teamPermissions,
   type TeamChangeEvent,

@@ -8,6 +8,7 @@ import type {
   TeamCandidate,
   TeamMergePolicy,
   TeamPull,
+  TeamPullState,
   TeamRecordKey,
   TeamReview,
   TeamSchemaField,
@@ -15,6 +16,7 @@ import type {
 } from '../pull-protocol.js';
 import type { TeamChangeUnit, TeamRecord } from '../pull-records.js';
 import type { TeamMemberState } from '../pull-rules.js';
+import type { TeamAuditKind, TeamAuditRecord } from '../read-protocol.js';
 import type { TeamCommitRefState, TeamCommitStore } from './commit-store.js';
 
 /**
@@ -84,12 +86,55 @@ export interface TeamSquashRecord {
 }
 
 /**
+ * 从来源头沿第一父走到候选的共同起点（US-342，读旧候选）：共同起点的主干序号（分区的根为 0）与它之后到来源头的提交，父先于子。
+ *
+ * @public
+ */
+export interface TeamChainTo {
+  readonly seq: number;
+  readonly commits: readonly TeamChainCommit[];
+}
+
+/**
+ * PR 列表的筛选（US-342）：不给的条件不筛。
+ *
+ * @public
+ */
+export interface TeamPullFilter {
+  readonly state?: TeamPullState;
+  readonly authorId?: string;
+  readonly sourceRef?: string;
+}
+
+/**
+ * PR 列表里的位置（US-342）：上一页最后一个 PR 的更新时间（ISO 8601）与标识，下一页只取排在它之后的。
+ *
+ * @public
+ */
+export interface TeamPullCursor {
+  readonly updatedAt: string;
+  readonly pullId: string;
+}
+
+/**
+ * 审计的筛选（US-342）：不给的条件不筛；时刻是 ISO 8601，`from` 含、`to` 不含。
+ *
+ * @public
+ */
+export interface TeamAuditFilter {
+  readonly kinds?: readonly TeamAuditKind[];
+  readonly pullId?: string;
+  readonly from?: string;
+  readonly to?: string;
+}
+
+/**
  * 一条审计记录：合并、规则与 schema 的变更、撤销阻塞意见、改指来源（US-339）。
  *
  * @public
  */
 export interface TeamAuditEntry {
-  readonly kind: 'merge' | 'policy' | 'schema' | 'dismiss' | 'retarget';
+  readonly kind: TeamAuditKind;
   readonly pullId: string | null;
   readonly candidateId: string | null;
   readonly commitId: string | null;
@@ -190,6 +235,16 @@ export interface TeamPullStore extends TeamCommitStore {
   openPullOf(partition: TeamCommitPartition, sourceRef: string): Promise<TeamPull | null>;
   /** 分区里的 PR，新的在前，至多 `limit` 个。 */
   listPulls(partition: TeamCommitPartition, limit: number): Promise<TeamPull[]>;
+  /**
+   * 分区里符合筛选的 PR（US-342）：按更新时间新的在前，同一时刻按 PR 标识的字节序倒序；给了 `after` 时只取排在它之后的，
+   * 至多 `limit` 个。不加锁。
+   */
+  pagePulls(
+    partition: TeamCommitPartition,
+    filter: TeamPullFilter,
+    after: TeamPullCursor | null,
+    limit: number
+  ): Promise<TeamPull[]>;
   /** 改 PR（调用方已锁住它）：状态、修订号、候选、合并、自动合并，以及来源引用、标题、描述与草稿（US-339）。 */
   updatePull(partition: TeamCommitPartition, pull: TeamPull): Promise<void>;
   /** 记下一个候选（只追加，之后不改）。 */
@@ -202,6 +257,20 @@ export interface TeamPullStore extends TeamCommitStore {
   readReviews(partition: TeamCommitPartition, pullId: string): Promise<TeamReview[]>;
   /** 记一条审计（只追加）。 */
   insertAudit(partition: TeamCommitPartition, entry: TeamAuditEntry): Promise<void>;
+  /** 分区里符合筛选的审计（US-342）：按序号新的在前；给了 `beforeSeq` 时只取序号比它小的，至多 `limit` 条。 */
+  pageAudit(
+    partition: TeamCommitPartition,
+    filter: TeamAuditFilter,
+    beforeSeq: number | null,
+    limit: number
+  ): Promise<TeamAuditRecord[]>;
+  /**
+   * 从 `head` 沿第一父往回走到 `base`（US-342，读旧候选）：不看途经的提交此刻是不是已经随合并进了主干，交回 `base` 的主干序号与
+   * 它之后到 `head` 的提交（父先于子）；`base` 不在主干第一父链上、或走了 `limit` 步还没走到它为 `null`。
+   */
+  readChainTo(partition: TeamCommitPartition, head: string, base: string, limit: number): Promise<TeamChainTo | null>;
+  /** 登记过的某个版本的 schema 清单（US-342，读旧候选按它生成时的系统字段重算）；没登记过为 `null`。 */
+  readSchemaVersion(partition: TeamCommitPartition, version: number): Promise<TeamSchemaManifest | null>;
   /**
    * 读 `actorId` 以 `operationId` 记下的、不早于 `notBefore` 的 PR 命令回执；没有或已过期为 `null`。
    *

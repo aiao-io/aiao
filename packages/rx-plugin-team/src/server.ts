@@ -22,7 +22,11 @@
  * - 预览生命周期（US-339）：审核者刷新过期的候选（{@link generateTeamCandidate}）、改标题与描述 {@link editTeamPull}、转草稿或待审核
  *   {@link setTeamPullDraft}、改指来源 {@link retargetTeamPull}、关闭而未合并的 PR 上撤销要求修改（{@link reviewTeamPull}），
  *   命令入口的 `regenerateOnPush` 让上传当场重算正在审核的 PR 的候选；候选改动超过 {@link teamCandidateRecordLimit} 条记录以
- *   `limit` 拒绝，没有改动的合并以 `empty` 拒绝。
+ *   `limit` 拒绝，没有改动的合并以 `empty` 拒绝；
+ * - 只读查询（US-342）：按操作 ID 查调用者自己的回执 {@link readTeamCommitReceipt} / {@link readTeamPullReceipt}（不执行任何东西）、
+ *   分页筛选的 PR 列表 {@link pageTeamPulls}、审核收件箱 {@link readTeamReviewInbox}、按标识读候选与结果增量
+ *   {@link readTeamCandidate}、给 manage 成员的审计页 {@link pageTeamAudit}，以及命令入口解析查询串用的
+ *   {@link parseTeamPullPageQuery} / {@link parseTeamAuditQuery} / {@link parseTeamCandidateChangeQuery}。
  *
  * @packageDocumentation
  */
@@ -179,15 +183,30 @@ export type {
   TeamAppBinding,
   TeamAppMode,
   TeamAuditEntry,
+  TeamAuditFilter,
   TeamChainCommit,
+  TeamChainTo,
   TeamMainlineMerge,
+  TeamPullCursor,
   TeamPullDatabase,
+  TeamPullFilter,
   TeamPullStore,
   TeamPullStoredReceipt,
   TeamSquashRecord,
   TeamStoredWorkbench,
   TeamTaskChain
 } from './server/pull-store.js';
+export {
+  pageTeamAudit,
+  pageTeamPulls,
+  parseTeamAuditQuery,
+  parseTeamCandidateChangeQuery,
+  parseTeamPullPageQuery,
+  readTeamCandidate,
+  readTeamCommitReceipt,
+  readTeamPullReceipt,
+  readTeamReviewInbox
+} from './server/read-engine.js';
 
 /**
  * 平台默认的授权快照 `public.rx_caller_grants()`（作用域键 `team:<团队>`，另有调用者自己的 `user:<uid>`），相对包根；

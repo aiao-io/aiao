@@ -17,7 +17,9 @@ import {
   type TeamCandidateSummary,
   type TeamCheckFinding,
   type TeamConflict,
-  type TeamResolution
+  type TeamRecordKey,
+  type TeamResolution,
+  type TeamSchemaManifest
 } from '../pull-protocol.js';
 import {
   applyTeamUnits,
@@ -246,4 +248,66 @@ export async function computeTeamCandidate(
     findings,
     targetContent: target
   };
+}
+
+/** 文本键还原成记录位置。 */
+function keyOfText(text: string): TeamRecordKey {
+  const [namespace, entity, entityId] = JSON.parse(text) as [string, string, string];
+  return { namespace, entity, entityId };
+}
+
+/** 候选的历史与存储对不上：不猜、不交回别的内容。 */
+const inconsistent = (candidate: TeamCandidate, reason: string) =>
+  new TeamCommitError('ancestry', '候选的历史与存储对不上，无法重算它的结果', {
+    problem: 'candidate_inconsistent',
+    candidateId: candidate.candidateId,
+    reason
+  });
+
+/**
+ * 重算一个已经生成的候选的结果增量（US-342，按标识读候选，含旧候选）：候选不可变，由它绑定的 B / S / T 与冲突选择重算的结果唯一。
+ *
+ * - 来源：从 S 沿第一父走到 B（{@link TeamPullStore.readChainTo}，不看途经的提交此刻是否已经随合并进了主干，PR 合并之后照样读得到）；
+ * - 目标 T：主干内容撤掉 T 之后各个合并提交的单元；B 是 T 再撤掉 B 到 T 之间的合并；S 是 B 加上任务提交；
+ * - 按候选的冲突选择与生成时 schema 的系统字段三方合并，增量与生成时的摘要指纹必须相同。
+ *
+ * 成本与两侧的改动、以及 T 之后主干改到的记录有关，与共享数据的量无关。
+ *
+ * @param store - 事务里的存储
+ * @param partition - 分区
+ * @param schema - 候选生成时的 schema 清单（`candidate.schemaVersion` 那一版）
+ * @param candidate - 候选
+ * @returns 结果相对 T 的增量
+ * @throws {@link TeamCommitError} `ancestry`（`candidate_inconsistent`：走不到 B、T 不在 B 之后的主干上，或重算的摘要指纹与生成时
+ *   不同）、`ancestry`（`unit_not_applicable`）
+ */
+export async function teamCandidateDeltaOf(
+  store: TeamPullStore,
+  partition: TeamCommitPartition,
+  schema: TeamSchemaManifest,
+  candidate: TeamCandidate
+): Promise<TeamRecordDelta> {
+  const chain = await store.readChainTo(partition, candidate.source, candidate.base, chainLimit);
+  if (chain === null) throw inconsistent(candidate, 'source_chain');
+  const merges = await store.readMainlineAfter(partition, chain.seq);
+  const end =
+    candidate.target === candidate.base ? 0 : merges.findIndex(merge => merge.commitId === candidate.target) + 1;
+  if (end === 0 && candidate.target !== candidate.base) throw inconsistent(candidate, 'target_not_on_trunk');
+  const targetUnits = merges.slice(0, end).flatMap(merge => merge.units);
+  const laterUnits = merges.slice(end).flatMap(merge => merge.units);
+  const taskUnits = chain.commits.flatMap(commit => commit.units);
+  const keys = [...new Set([...teamTouchedKeys(taskUnits), ...teamTouchedKeys(targetUnits)])];
+  const wanted = [...new Set([...keys, ...teamTouchedKeys(laterUnits)])];
+  const stored = await store.readRecords(partition, wanted.map(keyOfText));
+  const target = new Map(stored.map(record => [teamRecordKeyText(record), record]));
+  revertTeamUnits(target, laterUnits);
+  const base = new Map(target);
+  revertTeamUnits(base, targetUnits);
+  const source = new Map(base);
+  applyTeamUnits(source, taskUnits);
+  const system = teamSystemFieldsOf(schema);
+  const merged = mergeTeamRecords({ base, source, target, keys, resolutions: candidate.resolutions, system });
+  const delta = teamDeltaOf(target, merged.result, keys);
+  if ((await teamDigestOf(delta)) !== candidate.digest) throw inconsistent(candidate, 'digest');
+  return delta;
 }

@@ -222,7 +222,7 @@ if (landed.ok) console.log(landed.landing?.merged); // [{ branchId: 'tasks-42', 
 
 带 `landing` 的拉取（US-336）按页里的 `squashes` 认出本机被合并的分支（来源引用对上 `branches` 里的一条）：分支上有未提交的条目、或分支头不是 `remoteHead` 即「还有未推送修改」，修改留在分支上、不切换；没有未推送修改且是当前分支时切回 `trunkBranch`（它已经快进到这次合并）。结果的 `landing` 写明拉取之后的当前分支与每条被合并的本机分支（`pullId`、候选引用、主干上的版本、合并时的来源头、`unpushed`、`returned`），三端绑定的 `landing` 是同一份（`teamCommitLandingOf(lastPull)`）。切换分支用历史插件的 `rx.versionManager.switchBranch`：`team.commitSync()` 在本库装了历史插件时给出本机的分支操作，没装时带 `landing` 的拉取直接报错。
 
-只要上传与下载、不经工作树时直接用 `TeamCommitClient`（`team.commits`）：`upload()`、`download()` 与读头的 `head()`（只读投影 `rx_team_refs`）。失败抛 `TeamCommitError`，`code` 是固定的错误码：`unauthenticated`、`forbidden`、`invalid`（`details.problem` 指明哪一种，如 `fingerprint_mismatch`）、`limit`、`not_found`、`ancestry`、`conflict`、`idempotency`、`unavailable`（按原请求、同一个操作 ID 重试）、`internal`；`diverged` 不抛，是 `upload()` 的 `{ ok: false, head }`。细节只带枚举、位置与 ID，不带提交内容。
+只要上传与下载、不经工作树时直接用 `TeamCommitClient`（`team.commits`）：`upload()`、`download()`、读头的 `head()`（只读投影 `rx_team_refs`），以及按操作 ID 查自己上传回执的 `receipt()`（US-342，见下文「只读查询」）。失败抛 `TeamCommitError`，`code` 是固定的错误码：`unauthenticated`、`forbidden`、`invalid`（`details.problem` 指明哪一种，如 `fingerprint_mismatch`）、`limit`、`not_found`、`ancestry`、`conflict`、`idempotency`、`unavailable`（按原请求、同一个操作 ID 重试）、`internal`；`diverged` 不抛，是 `upload()` 的 `{ ok: false, head }`。细节只带枚举、位置与 ID，不带提交内容。
 
 ### 部署命令入口
 
@@ -414,6 +414,35 @@ Angular / React / Vue 用各自绑定包的 `useTeamPull(session)` 订阅（`sta
 
 `@aiao/rx-plugin-team/testing` 交出内存里的命令入口（`memoryTeamServer()`：真的领域引擎与处理函数，存储在内存里、令牌是 `memory:<用户>`）与造提交的 `teamTestCommit()`，应用与三端绑定的用例不起 Supabase 也能跑通成员矩阵与服务端结果。
 
+### 只读查询
+
+US-342：几种只读查询，都经同一个命令入口的 `GET` 接口，在一个只读事务里按成员表裁决（不是有效成员即 `forbidden`），不锁团队行、不写回执、不发通知，查询前后各表行数不变。参考 SQL 不为它们新增任何函数与授权，客户端角色照旧碰不到 `rx_team` 的表。
+
+- **按操作 ID 查回执**（`GET receipts/commits/:operationId`、`GET receipts/pulls/:operationId`；客户端 `team.commits.receipt()`、`team.pulls.receipt()`）：交回调用者自己那条请求成功时的原回执（逐字段相同，装了扩展时带当时的 `extension`），或 `null`。别的成员的操作 ID、过了 30 天保留期的都是 `null`；不执行任何东西，所以确认一条不知道结果的请求不必重发：`null` 即那条请求没有生效。只要 read：失去 edit 的成员照样确认得了自己之前的上传，失去 read 即 `forbidden`。
+- **分页筛选的 PR 列表**（`GET pull-page?state=&authorId=&sourceRef=&cursor=&limit=`；`team.pulls.listPage()`）：按更新时间新的在前、同一时刻按 PR 标识的字节序倒序，`limit` 1～100（缺省 100），游标翻页；每条是 `{ pull, can }`，`can` 与读 PR 的 `viewer.can` 同一推导（装了扩展时掌舵人、回避名单与合并阻塞一并计入）。游标记下一页最后一个 PR 的更新时间与标识，翻页过程中新建或改动的 PR 排到最前面，后面的页不重不漏。旧的 `GET pulls`（`list()`，至多 100 个、新的在前）不变。
+- **审核收件箱**（`GET inbox`；`team.pulls.inbox()`，给三端订阅的 `team.inbox(partition)`）：调用者此刻能批准（即读 PR 时的 `can.approve`）、尚未批准（他没有一份还算数的批准：针对当前候选、或保留已有批准时批准归属相同的旧候选，代次未变）的打开着的 PR，一次请求交回、按列表的顺序。批准过旧候选、候选重新生成之后 PR 回到收件箱；要求修改过的审核者仍看得到它（他可以批准来解除）。收件箱是读模型，能不能批准仍由服务端在批准时裁决。
+- **候选的结果增量与旧候选**（`GET pulls/:pullId/candidates/:candidateId?cursor=&limit=`；`team.pulls.candidate()`）：按标识读一个 PR 的候选（当前的或旧的），交回候选本身与结果相对目标头的改动（每条记录的位置、`insert` / `update` / `delete` 与字段的新旧值 `before` / `after`），按记录位置排序，`limit` 1～1000（缺省 1000）。结果增量不存储，读时由候选绑定的 B / S / T、冲突选择与生成时的 schema 版本重算：主干之后前进、PR 合并或关闭都不影响旧候选的内容，重算的摘要指纹必须与生成时相同，不同即 `ancestry`（`candidate_inconsistent`），不交回别的内容。成本与两侧的改动、以及目标头之后主干改到的记录有关。
+- **审计页**（`GET audit?kind=&kind=&pullId=&from=&to=&cursor=&limit=`；`team.pulls.audit()`）：只有持有 `manage` 的成员能读（否则 `forbidden`，`needs_manage`）；平台审计（`merge`、`policy`、`schema`、`dismiss`，以及 US-339 改指来源的 `retarget`）按类别（`kind` 可以出现多次）、PR 与时间范围（ISO 8601，`from` 含、`to` 不含）筛，按序号新的在前，`limit` 1～100。应用自己的审计（成员、邀请、分支、讨论等）在应用的表里，不在这里。
+
+查询串只认上面列出的参数，别的参数、重复的参数（`kind` 除外）与不合规的取值都是 `invalid`（`details.field` 指明哪一个）。服务端的函数在 `./server`：`readTeamCommitReceipt`、`readTeamPullReceipt`、`pageTeamPulls`、`readTeamReviewInbox`、`readTeamCandidate`、`pageTeamAudit`，命令入口解析查询串用 `parseTeamPullPageQuery`、`parseTeamAuditQuery`、`parseTeamCandidateChangeQuery`。存储接口 `TeamPullStore` 因此多了 `pagePulls`、`pageAudit`、`readChainTo` 与 `readSchemaVersion`，换别的数据库驱动时一并实现。
+
+```ts
+// 断网恢复：确认一条待确认的合并，不重发
+const receipt = await team.pulls?.receipt(partition, pendingOperationId);
+if (receipt === null) markNotApplied(pendingOperationId);
+
+// 打开着的、作者是我的 PR，每页 50 条
+let page = await team.pulls?.listPage(partition, { state: 'open', authorId: me, limit: 50 });
+while (page?.nextCursor)
+  page = await team.pulls?.listPage(partition, { state: 'open', authorId: me, limit: 50, cursor: page.nextCursor });
+
+// 审核收件箱：三端用 useTeamReviewInbox(inbox) 订阅
+const inbox = team.inbox(partition);
+await inbox.refresh();
+```
+
+Angular / React / Vue 用各自绑定包的 `useTeamReviewInbox(inbox)` 订阅收件箱（`status`、`items`、`error`，三端同名同义）；什么时候重读由应用决定（比如团队频道的 `changed` 带 `pulls` 时调 `inbox.refresh()`）。回执查询、分页列表、候选与审计是一次性的读取，三端直接调客户端，不进绑定。
+
 ### schema 由部署登记
 
 US-340：schema 可以只由部署脚本登记，成员会话（持有 `manage` 的管理员也一样）一律不能登记。
@@ -434,7 +463,7 @@ const { changed } = await deployTeamSchema({ ...target, deployId: `deploy:${rele
 
 ### 部署
 
-参考 SQL `sql/07-pulls.sql` 在 `06` 之后执行：工作台、schema 历史、主干内容、主干上的提交、PR、候选、审核、审计与 PR 回执九张表（`rx_team`，客户端没有任何权限；命令入口的角色对候选、审核与审计只能读与追加），以及命令入口锁团队行、读成员与发通知用的三个定义者函数，和 `rx_team_commit_page()` 在主干上转给的 `rx_team.trunk_page()`（US-336，客户端不能直接调用；早先装的库重跑 `07` 时补记侧枝的主干序号，重跑不改任何东西）。PR 行上的自动合并四列（`auto_merge_by`、`auto_merge_generation`、`auto_merge_source`、`auto_merge_at`，同在同缺、只在打开着的 PR 上，US-338）、描述与草稿两列（`description`、`draft`，已合并的 PR 不是草稿）与审计类别 `retarget`（US-339）对早先装的库照样补上，重跑不改任何东西；US-339 没有新增函数。命令入口与提交交换是同一个（上文「部署命令入口」），接口都在 `<入口>/teams/:teamId/apps/:appId` 之下：`GET workbench`、`POST workbench/schema`、`POST workbench/policy`、`GET pulls`、`POST pulls`、`POST pulls/submit`、`POST pulls/merge-branch`、`GET pulls/:pullId`、`POST pulls/:pullId/{candidates,reviews,merge,close,reopen,approve-merge,auto-merge,edit,draft,retarget}`。
+参考 SQL `sql/07-pulls.sql` 在 `06` 之后执行：工作台、schema 历史、主干内容、主干上的提交、PR、候选、审核、审计与 PR 回执九张表（`rx_team`，客户端没有任何权限；命令入口的角色对候选、审核与审计只能读与追加），以及命令入口锁团队行、读成员与发通知用的三个定义者函数，和 `rx_team_commit_page()` 在主干上转给的 `rx_team.trunk_page()`（US-336，客户端不能直接调用；早先装的库重跑 `07` 时补记侧枝的主干序号，重跑不改任何东西）。PR 行上的自动合并四列（`auto_merge_by`、`auto_merge_generation`、`auto_merge_source`、`auto_merge_at`，同在同缺、只在打开着的 PR 上，US-338）、描述与草稿两列（`description`、`draft`，已合并的 PR 不是草稿）与审计类别 `retarget`（US-339）对早先装的库照样补上，重跑不改任何东西；US-339 没有新增函数。命令入口与提交交换是同一个（上文「部署命令入口」），接口都在 `<入口>/teams/:teamId/apps/:appId` 之下：`GET workbench`、`POST workbench/schema`、`POST workbench/policy`、`GET pulls`、`POST pulls`、`POST pulls/submit`、`POST pulls/merge-branch`、`GET pulls/:pullId`、`POST pulls/:pullId/{candidates,reviews,merge,close,reopen,approve-merge,auto-merge,edit,draft,retarget}`，以及只读查询的 `GET receipts/{commits,pulls}/:operationId`、`GET pull-page`、`GET inbox`、`GET pulls/:pullId/candidates/:candidateId`、`GET audit`（US-342；`07` 为它们加了 PR 列表与审计的索引 `pulls_updated`、`pulls_state_updated`、`audit_kind_seq`、`audit_time`，没有新函数与授权，重跑不改任何东西）。
 
 ## 服务端扩展点
 
@@ -494,4 +523,4 @@ Deno.serve(teamCommitHandlerFromEnv(Deno.env.toObject(), { database, extension, 
 
 ## 验收
 
-`pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，分三组跑：先在回滚的事务里比较拆分授权文件前后装出来的目录（US-335）；再只装 `01`～`07`、加一个测试用的应用授权函数，跑平台读取、频道与应用自己的 RLS 都可读、重跑 `02` 不碰应用函数的用例（US-335）；最后全部照装，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例（含 US-343 的上传之后广播、可扩展的在线信息、命令入口的角色发应用事件与撤权写明是否失去 read，两个入口各跑一遍），把命令入口以 Node 与 Edge Function 两种形态部署进栈的网络，用真实的 AiaoRx 设备跑上传、下载、分叉与授权的用例，以及数据 PR 的候选、审核、合并、回滚、幂等、schema 登记（含部署登记、预演与关掉成员会话登记，US-340）、压缩合并（US-336：单父版本、按主干序号下载与执行计划、设备落地、来源终态、两种形状混存）的用例、组合命令（一步送审、一键合并、批准并合并与自动合并，US-338）与预览生命周期（审核者刷新、审核中推送与合并并发、关闭后撤销、草稿、改指来源、记录数上限与空合并，US-339）的用例，跑完删掉入口容器、整栈删除。`pnpm nx run rx-plugin-team:test-runtimes` 把命令入口的用例（提交交换与数据 PR）打包之后在 Node 与 Supabase Edge Runtime 里各跑一遍。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03`、`08` 三份（参数在 `scripts/team-sql.mjs`）。
+`pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，分三组跑：先在回滚的事务里比较拆分授权文件前后装出来的目录（US-335）；再只装 `01`～`07`、加一个测试用的应用授权函数，跑平台读取、频道与应用自己的 RLS 都可读、重跑 `02` 不碰应用函数的用例（US-335）；最后全部照装，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例（含 US-343 的上传之后广播、可扩展的在线信息、命令入口的角色发应用事件与撤权写明是否失去 read，两个入口各跑一遍），把命令入口以 Node 与 Edge Function 两种形态部署进栈的网络，用真实的 AiaoRx 设备跑上传、下载、分叉与授权的用例，以及数据 PR 的候选、审核、合并、回滚、幂等、schema 登记（含部署登记、预演与关掉成员会话登记，US-340）、压缩合并（US-336：单父版本、按主干序号下载与执行计划、设备落地、来源终态、两种形状混存）的用例、组合命令（一步送审、一键合并、批准并合并与自动合并，US-338）与预览生命周期（审核者刷新、审核中推送与合并并发、关闭后撤销、草稿、改指来源、记录数上限与空合并，US-339）的用例、只读查询（按操作 ID 查回执、250 个 PR 的分页筛选、审核收件箱、旧候选的结果增量与审计页，US-342，`reads.stack.spec.ts`）的用例，跑完删掉入口容器、整栈删除。`pnpm nx run rx-plugin-team:test-runtimes` 把命令入口的用例（提交交换、数据 PR、扩展点与只读查询）打包之后在 Node 与 Supabase Edge Runtime 里各跑一遍。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03`、`08` 三份（参数在 `scripts/team-sql.mjs`）。

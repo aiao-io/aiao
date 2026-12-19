@@ -290,7 +290,7 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - ✅ [US-339 数据 PR 的预览生命周期：审核者刷新过期预览、审核中推送当场重算、关闭后仍可撤销阻塞、描述与草稿、改指来源与记录数上限](stories/collaboration/US-339-team-pull-preview-lifecycle.md)
 - ✅ [US-340 团队 schema 由部署登记：部署身份的幂等登记、可关掉的成员会话登记、导出的预演与可扩展的记录检查](stories/collaboration/US-340-team-schema-deploy-registration-checks.md)
 - ✅ [US-341 团队成员规则可配：最后一名管理员须保留的权限、邀请可授予的权限组合，以及给 manage 成员的邀请列表](stories/collaboration/US-341-team-member-rules-invitation-list.md)
-- ⬜ [US-342 团队协作的只读查询：按操作 ID 查回执、分页筛选的 PR 列表与审核收件箱、候选的结果与旧候选、给 manage 成员的审计](stories/collaboration/US-342-team-read-receipts-pull-pages-audit.md)
+- ✅ [US-342 团队协作的只读查询：按操作 ID 查回执、分页筛选的 PR 列表与审核收件箱、候选的结果与旧候选、给 manage 成员的审计](stories/collaboration/US-342-team-read-receipts-pull-pages-audit.md)
 - ✅ [US-343 团队实时补齐：上传之后广播、在线信息可由应用扩展、扩展角色可发事件、撤权事件写明是否失去 read](stories/collaboration/US-343-team-realtime-upload-broadcast-presence.md)
 
 ### [服务端公共包（open-core 上游）](epics/epic-018-server-public-packages.md)

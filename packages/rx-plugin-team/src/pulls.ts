@@ -7,7 +7,8 @@ import {
   TeamCommitError,
   teamCommitErrorCodes,
   type TeamCommitErrorCode,
-  type TeamCommitPartition
+  type TeamCommitPartition,
+  type TeamJsonObject
 } from './commit-protocol.js';
 import type {
   TeamApproveMergeResult,
@@ -26,6 +27,15 @@ import type {
   TeamSubmitResult,
   TeamWorkbench
 } from './pull-protocol.js';
+import type {
+  TeamAuditPage,
+  TeamAuditQuery,
+  TeamCandidateChangePage,
+  TeamCandidateChangeQuery,
+  TeamPullListItem,
+  TeamPullPage,
+  TeamPullPageQuery
+} from './read-protocol.js';
 
 /**
  * {@link TeamPullClient} 的选项。
@@ -51,6 +61,14 @@ export interface TeamPullCommandOptions {
 }
 
 const isErrorCode = (value: unknown): value is TeamCommitErrorCode => teamCommitErrorCodes.some(code => code === value);
+
+/** 查询串：按给定的顺序编码，取值为 `undefined` 的参数不带；没有参数时为空串。 */
+function searchOf(entries: readonly (readonly [string, string | number | undefined])[]): string {
+  const params = new URLSearchParams();
+  for (const [name, value] of entries) if (value !== undefined) params.append(name, String(value));
+  const text = params.toString();
+  return text === '' ? '' : `?${text}`;
+}
 
 /** 读错误响应：服务端给了错误码就照用，否则按暂不可用（网关错误页等）。 */
 async function failureOf(response: Response): Promise<TeamCommitError> {
@@ -133,6 +151,68 @@ export class TeamPullClient {
   /** 读一个数据 PR：当前候选、审核历史、阶段进度、阻塞原因与调用者的入口。 */
   read(partition: TeamCommitPartition, pullId: string): Promise<TeamPullView> {
     return this.#send(partition, 'GET', `pulls/${encodeURIComponent(pullId)}`);
+  }
+
+  /**
+   * 按操作 ID 查自己发的数据 PR 命令的回执（US-342）：确认一次不知道结果的命令（断网、超时）时用，不执行任何东西、不重发。
+   * 服务端没有这个操作 ID 的回执（命令没落库、是别人的操作 ID、过了 30 天保留期）即 `null`，这时可以确定那条命令没有生效。
+   */
+  receipt(partition: TeamCommitPartition, operationId: string): Promise<TeamJsonObject | null> {
+    return this.#send(partition, 'GET', `receipts/pulls/${encodeURIComponent(operationId)}`);
+  }
+
+  /**
+   * 分页筛选的 PR 列表（US-342）：按状态、作者与来源引用筛，按更新时间新的在前、游标翻页，每条带调用者的入口（与 {@link TeamPullClient.read}
+   * 的 `viewer.can` 同一推导）。翻页过程中新建的 PR 不打乱后面的页。
+   */
+  listPage(partition: TeamCommitPartition, query: TeamPullPageQuery = {}): Promise<TeamPullPage> {
+    const search = searchOf([
+      ['state', query.state],
+      ['authorId', query.authorId],
+      ['sourceRef', query.sourceRef],
+      ['cursor', query.cursor],
+      ['limit', query.limit]
+    ]);
+    return this.#send(partition, 'GET', `pull-page${search}`);
+  }
+
+  /**
+   * 审核收件箱（US-342）：调用者此刻能批准、尚未批准的打开着的 PR，一次请求交回；每条带调用者的入口。给三端订阅的见
+   * `TeamReviewInbox`。
+   */
+  inbox(partition: TeamCommitPartition): Promise<TeamPullListItem[]> {
+    return this.#send(partition, 'GET', 'inbox');
+  }
+
+  /**
+   * 按标识读一个 PR 的候选与它的结果增量（US-342）：当前候选与旧候选都可以，内容与生成时相同；改动（每条记录的位置与字段新旧值）
+   * 按记录位置排序、分页。
+   */
+  candidate(
+    partition: TeamCommitPartition,
+    pullId: string,
+    candidateId: string,
+    query: TeamCandidateChangeQuery = {}
+  ): Promise<TeamCandidateChangePage> {
+    const search = searchOf([
+      ['cursor', query.cursor],
+      ['limit', query.limit]
+    ]);
+    const path = `pulls/${encodeURIComponent(pullId)}/candidates/${encodeURIComponent(candidateId)}${search}`;
+    return this.#send(partition, 'GET', path);
+  }
+
+  /** 给 manage 成员分页读本分区的平台审计（US-342）：按类别、PR 与时间范围筛，新的在前；没有 manage 即 `forbidden`。 */
+  audit(partition: TeamCommitPartition, query: TeamAuditQuery = {}): Promise<TeamAuditPage> {
+    const search = searchOf([
+      ...(query.kinds ?? []).map(kind => ['kind', kind] as const),
+      ['pullId', query.pullId],
+      ['from', query.from],
+      ['to', query.to],
+      ['cursor', query.cursor],
+      ['limit', query.limit]
+    ]);
+    return this.#send(partition, 'GET', `audit${search}`);
   }
 
   /**

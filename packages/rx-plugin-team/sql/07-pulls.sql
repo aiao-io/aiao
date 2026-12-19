@@ -7,6 +7,8 @@
 --     只由命令入口（@aiao/rx-plugin-team/server 的 TypeScript 引擎，角色 rx_team_commands）在合并等命令的事务里写；
 --   - 客户端（authenticated / anon）对本文件的表没有任何权限，也没有任何直写共享数据的函数：推送、直写 RPC 与离线重放都碰不到它们。
 --     PR 的读取经命令入口（它按成员资格裁决、在一个事务里推导审核聚合与入口），合并的共享提交经 06 的 rx_team_commit_page() 下载。
+--     只读查询（US-342：按操作 ID 查回执、PR 分页与审核收件箱、候选的结果增量、给 manage 成员的审计页）同样只经命令入口，本文件不为
+--     它们新增任何函数与授权，只加列表与审计的索引。
 -- 候选与审核只追加：命令入口的角色对它们只有 SELECT 与 INSERT，改不了已经生成的候选（Admin 协作契约 C04 的不可变）。
 -- 锁顺序（Admin D-09 第 2 条）：团队行 FOR NO KEY UPDATE（rx_team.pull_lock）→ 成员行 FOR SHARE（rx_team.pull_members）→ PR 行
 -- FOR NO KEY UPDATE → 引用（06 的事务级咨询锁）。成员与邀请命令（03、04）同样先锁团队行，与批准、合并按同一把锁裁决。团队行不用 FOR UPDATE：
@@ -172,6 +174,11 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- PR 列表（US-342）：按更新时间新的在前、同一时刻按 PR 标识（字节序，COLLATE "C"）倒序的键集翻页，可按状态筛（审核收件箱取打开着的）。
+CREATE INDEX IF NOT EXISTS pulls_updated ON rx_team.pulls (team_id, app_id, updated_at DESC, pull_id COLLATE "C" DESC);
+CREATE INDEX IF NOT EXISTS pulls_state_updated
+  ON rx_team.pulls (team_id, app_id, state, updated_at DESC, pull_id COLLATE "C" DESC);
+
 -- 合并候选：服务端生成、不可变（命令入口的角色只有 SELECT 与 INSERT）。绑定共同起点 B、来源头 S、目标头 T、冲突选择、
 -- 结果摘要与摘要指纹、检查发现、schema 版本与规则版本；approval_base 是批准归属（保留已有批准时沿用旧候选的）。
 CREATE TABLE IF NOT EXISTS rx_team.candidates (
@@ -247,6 +254,9 @@ DO $$ BEGIN
       CHECK (kind IN ('merge', 'policy', 'schema', 'dismiss', 'retarget'));
   END IF;
 END $$;
+-- 审计页（US-342）：按序号倒序翻页（主键），可按类别、时间范围筛。
+CREATE INDEX IF NOT EXISTS audit_kind_seq ON rx_team.audit (team_id, app_id, kind, seq DESC);
+CREATE INDEX IF NOT EXISTS audit_time ON rx_team.audit (team_id, app_id, created_at);
 
 -- PR 命令的幂等回执：同一分区里同一调用者以同一操作 ID 在保留期（30 天）内重发时原样返回 receipt；request_fingerprint 拒绝他换参数
 -- 复用同一 ID。操作 ID 按调用者区分（主键带 actor_id）：合并的操作 ID 由 PR 与候选决定、团队里谁都推得出，别的成员先用它发了别的命令

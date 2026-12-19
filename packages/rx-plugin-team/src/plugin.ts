@@ -8,6 +8,7 @@ import { TeamCommitSync, type TeamCommitCheckout } from './commit-sync.js';
 import { TeamCommitClient } from './commits.js';
 import { TeamMembersClient } from './members.js';
 import { TeamPullClient, TeamPullSession } from './pulls.js';
+import { TeamReviewInbox } from './review-inbox.js';
 import type { TeamSession } from './types.js';
 
 /**
@@ -204,6 +205,18 @@ export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin 
   pull(partition: TeamCommitPartition, pullId: string | null): TeamPullSession {
     if (!this.pulls) throw new Error('aiaoRxPluginTeam needs { commands: { url } } for data pull requests');
     return new TeamPullSession({ client: this.pulls, partition, pullId });
+  }
+
+  /**
+   * 一个分区里当前用户的审核收件箱（US-342）：能批准、尚未批准的打开着的 PR，状态流给三端的 `useTeamReviewInbox` 订阅。
+   *
+   * @param partition - 分区：团队 × 应用
+   * @returns 收件箱（还没读，调 `refresh()` 读）
+   * @throws Error 没配命令入口（`commands`）
+   */
+  inbox(partition: TeamCommitPartition): TeamReviewInbox {
+    if (!this.pulls) throw new Error('aiaoRxPluginTeam needs { commands: { url } } for the review inbox');
+    return new TeamReviewInbox({ client: this.pulls, partition });
   }
 
   /** 本机的分支操作：工作树的导入与汇总，加上历史插件的切换分支；没装历史插件时不给。 */

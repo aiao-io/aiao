@@ -14,7 +14,10 @@
  *   批准并合并、`POST pulls/:pullId/auto-merge` 开启或关闭自动合并；
  * - 预览生命周期（US-339）：`POST pulls/:pullId/edit` 改标题与描述、`POST pulls/:pullId/draft` 转草稿或待审核、
  *   `POST pulls/:pullId/retarget` 改指来源（审核者刷新过期的候选走 `candidates`，`regenerateOnPush` 打开时上传当场重算正在审核的
- *   PR 的候选）。
+ *   PR 的候选）；
+ * - 只读查询（US-342，`read-engine.ts`）：`GET receipts/commits/:operationId` 与 `GET receipts/pulls/:operationId` 按操作 ID 查
+ *   调用者自己的回执（不执行任何东西），`GET pull-page` 分页筛选的 PR 列表，`GET inbox` 审核收件箱，
+ *   `GET pulls/:pullId/candidates/:candidateId` 按标识读候选与结果增量，`GET audit` 给 manage 成员的审计页。
  *
  * 下载不经这里：客户端经 PostgREST 调只读函数 `rx_team_commit_page()`，授权由 RLS 投影的成员资格条件裁决。身份来自每个请求
  * 本地验签的 Supabase access token（`@aiao/supabase-jwt`，稳态不访问 Auth）；成员资格与权限在命令的事务里按成员表裁决，
@@ -76,6 +79,17 @@ import {
   parseTeamSubmitCommand
 } from './pull-parse.js';
 import type { TeamPullDatabase } from './pull-store.js';
+import {
+  pageTeamAudit,
+  pageTeamPulls,
+  parseTeamAuditQuery,
+  parseTeamCandidateChangeQuery,
+  parseTeamPullPageQuery,
+  readTeamCandidate,
+  readTeamCommitReceipt,
+  readTeamPullReceipt,
+  readTeamReviewInbox
+} from './read-engine.js';
 
 /**
  * fetch 风格的处理函数。
@@ -286,6 +300,51 @@ function upload<X>(context: TeamPullContext<X>, body: unknown, regenerateOnPush:
   return uploadTeamCommits(database, userId, command, { now, extension });
 }
 
+/** 请求的查询串。 */
+const searchOf = (request: Request) => new URL(request.url).searchParams;
+
+/** 不收查询参数的只读接口：带了即 `invalid`，`field` 是第一个参数名。 */
+function demandNoQuery(request: Request): void {
+  const [name] = [...searchOf(request).keys()];
+  demandCommit(name === undefined, 'invalid', '请求字段不合法', { problem: 'invalid_request', field: name });
+}
+
+/** 按操作 ID 查回执（US-342）：`receipts/commits/:operationId` 与 `receipts/pulls/:operationId`。 */
+function receiptEndpoint<X>(kind: string | undefined, operationId: string): Endpoint<X> | null {
+  if (kind === 'commits')
+    return async (context, request) => {
+      demandNoQuery(request);
+      return readTeamCommitReceipt(context, operationId);
+    };
+  if (kind === 'pulls')
+    return async (context, request) => {
+      demandNoQuery(request);
+      return readTeamPullReceipt(context, operationId);
+    };
+  return null;
+}
+
+/** 只读查询（US-342）的 `GET` 接口；不是它们即 `null`（交给原来的路由）。 */
+function readEndpoint<X>(route: Route): Endpoint<X> | null {
+  if (route.method !== 'GET') return null;
+  const [head, second = '', third = '', fourth = ''] = route.rest;
+  const size = route.rest.length;
+  if (size === 1 && head === 'pull-page')
+    return (context, request) => pageTeamPulls(context, parseTeamPullPageQuery(searchOf(request)));
+  if (size === 1 && head === 'audit')
+    return (context, request) => pageTeamAudit(context, parseTeamAuditQuery(searchOf(request)));
+  if (size === 1 && head === 'inbox')
+    return async (context, request) => {
+      demandNoQuery(request);
+      return readTeamReviewInbox(context);
+    };
+  if (size === 3 && head === 'receipts') return receiptEndpoint(second, third);
+  if (size === 4 && head === 'pulls' && third === 'candidates')
+    return (context, request) =>
+      readTeamCandidate(context, second, fourth, parseTeamCandidateChangeQuery(searchOf(request)));
+  return null;
+}
+
 /** 关掉成员会话登记时的 `POST workbench/schema`（US-340）：验签之后一律拒绝，不读请求体、不碰存储。 */
 const deployOnly = async (): Promise<never> => {
   throw new TeamCommitError('forbidden', 'schema 只由部署登记', { problem: 'schema_deploy_only' });
@@ -293,6 +352,8 @@ const deployOnly = async (): Promise<never> => {
 
 /** 按方法与路径找接口；没有即 `not_found`。 */
 function endpointOf<X>(options: TeamCommitHandlerOptions<X>, route: Route): Endpoint<X> {
+  const read = readEndpoint<X>(route);
+  if (read !== null) return read;
   const [head, second, third, ...extra] = route.rest;
   const post = route.method === 'POST';
   const shape = `${route.method} ${[head, second === undefined ? '' : '*', third ?? ''].join('/')}`;

@@ -17,10 +17,12 @@ import type {
   TeamRecordKey,
   TeamReview,
   TeamReviewVerdict,
-  TeamSchemaField
+  TeamSchemaField,
+  TeamSchemaManifest
 } from '../pull-protocol.js';
 import { canonicalJson, type TeamChangeUnit, type TeamRecord } from '../pull-records.js';
 import type { TeamMemberState } from '../pull-rules.js';
+import type { TeamAuditKind, TeamAuditRecord } from '../read-protocol.js';
 import {
   PgCommitStore,
   pgTeamTransaction,
@@ -32,9 +34,13 @@ import {
 import type {
   TeamAppMode,
   TeamAuditEntry,
+  TeamAuditFilter,
   TeamChainCommit,
+  TeamChainTo,
   TeamMainlineMerge,
+  TeamPullCursor,
   TeamPullDatabase,
+  TeamPullFilter,
   TeamPullStore,
   TeamPullStoredReceipt,
   TeamSquashRecord,
@@ -129,6 +135,17 @@ const reviewOf = (row: Row): TeamReview => ({
   generation: Number(row['generation']),
   dismissedReviewerId: textOrNull(row['dismissed_reviewer_id']),
   reason: String(row['reason']),
+  createdAt: isoOf(row['created_at'])
+});
+
+const auditOf = (row: Row): TeamAuditRecord => ({
+  seq: Number(row['seq']),
+  kind: row['kind'] as TeamAuditKind,
+  pullId: textOrNull(row['pull_id']),
+  candidateId: textOrNull(row['candidate_id']),
+  commitId: textOrNull(row['commit_id']),
+  actorId: String(row['actor_id']),
+  details: row['details'] as Readonly<Record<string, unknown>>,
   createdAt: isoOf(row['created_at'])
 });
 
@@ -469,6 +486,39 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
     return rows.map(pullOf);
   }
 
+  /**
+   * 按 `(updated_at, pull_id)` 倒序的键集分页（US-342）：PR 标识按 `COLLATE "C"`（字节序）比较与排序，与 `sql/07-pulls.sql` 的
+   * `pulls_updated` / `pulls_state_updated` 两个索引同一顺序。
+   */
+  async pagePulls(
+    partition: TeamCommitPartition,
+    filter: TeamPullFilter,
+    after: TeamPullCursor | null,
+    limit: number
+  ): Promise<TeamPull[]> {
+    const { rows } = await this.client.query(
+      `SELECT ${pullColumns} FROM rx_team.pulls
+       WHERE team_id = $1 AND app_id = $2
+         AND ($3::text IS NULL OR state = $3::text)
+         AND ($4::text IS NULL OR author_id = $4::text)
+         AND ($5::text IS NULL OR source_ref = $5::text)
+         AND ($6::timestamptz IS NULL OR (updated_at, pull_id COLLATE "C") < ($6::timestamptz, $7::text COLLATE "C"))
+       ORDER BY updated_at DESC, pull_id COLLATE "C" DESC
+       LIMIT $8`,
+      [
+        partition.teamId,
+        partition.appId,
+        filter.state ?? null,
+        filter.authorId ?? null,
+        filter.sourceRef ?? null,
+        after?.updatedAt ?? null,
+        after?.pullId ?? null,
+        limit
+      ]
+    );
+    return rows.map(pullOf);
+  }
+
   async updatePull(partition: TeamCommitPartition, pull: TeamPull): Promise<void> {
     await this.client.query(
       `UPDATE rx_team.pulls SET state = $4, revision = $5, candidate_id = $6, merge_commit_id = $7, merged_by = $8,
@@ -580,6 +630,87 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
         JSON.stringify(entry.details)
       ]
     );
+  }
+
+  async pageAudit(
+    partition: TeamCommitPartition,
+    filter: TeamAuditFilter,
+    beforeSeq: number | null,
+    limit: number
+  ): Promise<TeamAuditRecord[]> {
+    const { rows } = await this.client.query(
+      `SELECT seq, kind, pull_id, candidate_id, commit_id, actor_id, details, created_at FROM rx_team.audit
+       WHERE team_id = $1 AND app_id = $2
+         AND ($3::text[] IS NULL OR kind = ANY ($3::text[]))
+         AND ($4::text IS NULL OR pull_id = $4::text)
+         AND ($5::timestamptz IS NULL OR created_at >= $5::timestamptz)
+         AND ($6::timestamptz IS NULL OR created_at < $6::timestamptz)
+         AND ($7::bigint IS NULL OR seq < $7::bigint)
+       ORDER BY seq DESC
+       LIMIT $8`,
+      [
+        partition.teamId,
+        partition.appId,
+        filter.kinds === undefined ? null : [...filter.kinds],
+        filter.pullId ?? null,
+        filter.from ?? null,
+        filter.to ?? null,
+        beforeSeq,
+        limit
+      ]
+    );
+    return rows.map(auditOf);
+  }
+
+  /** 沿第一父的递归在走到 `base` 时停下，与 `readTaskChain` 不同：不看途经的提交是不是已经在主干上。 */
+  async readChainTo(
+    partition: TeamCommitPartition,
+    head: string,
+    base: string,
+    limit: number
+  ): Promise<TeamChainTo | null> {
+    const { rows } = await this.client.query(
+      `WITH RECURSIVE chain AS (
+         SELECT c.commit_id, c.parent_ids, 0 AS depth
+         FROM rx_team.commits c
+         WHERE c.team_id = $1 AND c.app_id = $2 AND c.commit_id = $3
+         UNION ALL
+         SELECT p.commit_id, p.parent_ids, ch.depth + 1
+         FROM chain ch
+         JOIN rx_team.commits p ON p.team_id = $1 AND p.app_id = $2 AND p.commit_id = ch.parent_ids[1]
+         WHERE ch.commit_id <> $4 AND cardinality(ch.parent_ids) > 0 AND ch.depth < $5
+       )
+       SELECT ch.commit_id, cardinality(ch.parent_ids) AS parents, t.mainline_seq
+       FROM chain ch
+       LEFT JOIN rx_team.trunk_commits t ON t.team_id = $1 AND t.app_id = $2 AND t.commit_id = ch.commit_id
+       ORDER BY ch.depth`,
+      [partition.teamId, partition.appId, head, base, limit]
+    );
+    const last = rows.at(-1);
+    if (last === undefined || String(last['commit_id']) !== base) return null;
+    const seq = Number(last['parents']) === 0 ? 0 : last['mainline_seq'];
+    if (seq === null || seq === undefined) return null;
+    const ids = rows
+      .slice(0, -1)
+      .map(row => String(row['commit_id']))
+      .reverse();
+    const records = await this.readCommitRecords(partition, ids);
+    const commits: TeamChainCommit[] = records.map(({ commitId, parentIds, authorId, units }) => ({
+      commitId,
+      parentIds,
+      authorId,
+      units
+    }));
+    return { seq: Number(seq), commits };
+  }
+
+  async readSchemaVersion(partition: TeamCommitPartition, version: number): Promise<TeamSchemaManifest | null> {
+    const { rows } = await this.client.query(
+      'SELECT schema FROM rx_team.schema_versions WHERE team_id = $1 AND app_id = $2 AND version = $3',
+      [partition.teamId, partition.appId, version]
+    );
+    const [row] = rows;
+    return row ? (row['schema'] as TeamSchemaManifest) : null;
   }
 
   async readPullReceipt(

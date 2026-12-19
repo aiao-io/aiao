@@ -26,6 +26,14 @@
         "kind": "type"
       },
       {
+        "name": "TeamReviewInboxResource",
+        "kind": "type"
+      },
+      {
+        "name": "TeamReviewInboxSource",
+        "kind": "type"
+      },
+      {
         "name": "useTeamChannel",
         "kind": "value"
       },
@@ -35,6 +43,10 @@
       },
       {
         "name": "useTeamPull",
+        "kind": "value"
+      },
+      {
+        "name": "useTeamReviewInbox",
         "kind": "value"
       }
     ]

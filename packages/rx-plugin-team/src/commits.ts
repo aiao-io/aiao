@@ -15,7 +15,8 @@ import {
   type TeamCommitErrorCode,
   type TeamCommitPartition,
   type TeamCommitReceipt,
-  type TeamCommitUploadBody
+  type TeamCommitUploadBody,
+  type TeamWithExtension
 } from './commit-protocol.js';
 import type { TeamSquashMerge } from './pull-protocol.js';
 
@@ -166,7 +167,8 @@ function squashesOf(json: unknown): Pick<TeamCommitPage, 'squashes'> {
 
 /**
  * 提交交换的客户端：上传经命令入口（`POST <url>/teams/:teamId/apps/:appId/commits`），下载经只读函数
- * `rx_team_commit_page()`，读头经只读投影 `rx_team_refs`。三处都只认当前会话的身份，权限在服务端按成员表裁决。
+ * `rx_team_commit_page()`，读头经只读投影 `rx_team_refs`，按操作 ID 查回执经命令入口（`GET .../receipts/commits/:operationId`，
+ * US-342）。都只认当前会话的身份，权限在服务端按成员表裁决。
  *
  * @example
  * ```ts
@@ -204,7 +206,7 @@ export class TeamCommitClient {
       expectedHead: request.expectedHead,
       commits: request.commits.map(serializeCommitExchangeRecord)
     };
-    const target = `${this.#options.url.replace(/\/+$/, '')}/teams/${encodeURIComponent(partition.teamId)}/apps/${encodeURIComponent(partition.appId)}/commits`;
+    const target = this.#endpoint(partition, 'commits');
     const send = this.#options.fetch ?? ((input, init) => fetch(input, init));
     const response = await send(target, {
       method: 'POST',
@@ -271,6 +273,36 @@ export class TeamCommitClient {
     if (error) throw new TeamCommitError('internal', error.message, { code: error.code });
     const row = data as { head: string; revision: number | string } | null;
     return row && { head: row.head, revision: Number(row.revision) };
+  }
+
+  /**
+   * 按操作 ID 查自己上传的回执（US-342）：确认一次不知道结果的上传（断网、超时）时用，不执行任何东西、不重发。服务端没有这个操作 ID
+   * 的回执（上传没落库、是别人的操作 ID、过了保留期 `teamCommitReceiptRetentionMs`）即 `null`，这时可以确定那次上传没有生效。
+   *
+   * @param partition - 分区
+   * @param operationId - 上传时的操作 ID
+   * @returns 上传成功时的原回执（装了扩展时带当时的 `extension`）；没有为 `null`
+   * @throws {@link TeamCommitError} 没有会话（`unauthenticated`）、网络或网关错误（`unavailable`）、不是该团队的可读成员
+   *   （`forbidden`）、操作 ID 不合规（`invalid`）
+   */
+  async receipt(
+    partition: TeamCommitPartition,
+    operationId: string
+  ): Promise<TeamWithExtension<TeamCommitReceipt> | null> {
+    const token = await this.#accessToken();
+    const target = this.#endpoint(partition, `receipts/commits/${encodeURIComponent(operationId)}`);
+    const send = this.#options.fetch ?? ((input, init) => fetch(input, init));
+    const response = await send(target, { method: 'GET', headers: { authorization: `Bearer ${token}` } }).catch(() => {
+      throw new TeamCommitError('unavailable', '连不上命令入口，请稍后再查');
+    });
+    if (!response.ok) throw await failureOf(response);
+    return (await response.json()) as TeamWithExtension<TeamCommitReceipt> | null;
+  }
+
+  /** 命令入口上一个分区的接口地址。 */
+  #endpoint(partition: TeamCommitPartition, path: string): string {
+    const base = this.#options.url.replace(/\/+$/, '');
+    return `${base}/teams/${encodeURIComponent(partition.teamId)}/apps/${encodeURIComponent(partition.appId)}/${path}`;
   }
 
   async #accessToken(): Promise<string> {
