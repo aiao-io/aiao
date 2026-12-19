@@ -373,6 +373,34 @@ describe('全量重跑不回退（AC#10）', () => {
   }, 180_000);
 });
 
+describe('读平台成员表与邀请表的读取路径（ADMIN-US-290 阶段 M，M19）', () => {
+  it('Admin 建的、客户端调得到的函数读 rx_team.members 却不核对邮箱验证：核对报出；只给专用角色的 lock_members、兼容视图与平台自己的 rx_team_* 函数不算', async () => {
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`CREATE FUNCTION public.admin_scratch_team_emails(p_team_id text) RETURNS SETOF text
+        LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+          SELECT m.email FROM rx_team.members m WHERE m.team_id = p_team_id $$`);
+      await client.query('GRANT EXECUTE ON FUNCTION public.admin_scratch_team_emails(text) TO authenticated');
+      await client.query(`CREATE FUNCTION admin_private.scratch_invitations(p_team_id text) RETURNS bigint
+        LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+          SELECT count(*) FROM rx_team.invitations i WHERE i.team_id = p_team_id $$`);
+      await client.query(
+        'REVOKE ALL ON FUNCTION admin_private.scratch_invitations(text) FROM PUBLIC, anon, authenticated'
+      );
+      const { rows } = await client.query<{ path: string }>('SELECT admin_private.unverified_read_paths() AS path');
+      expect(rows.map(row => row.path)).toEqual(['function public.admin_scratch_team_emails']);
+      const lock = await client.query<{ found: string | null }>(
+        "SELECT to_regprocedure('admin_private.lock_members(text)')::text AS found"
+      );
+      expect(lock.rows[0].found).toBe('admin_private.lock_members(text)');
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+});
+
 describe('邮箱通过验证之后（AC#4）', () => {
   it('验证前读不到；验证后读得到，成员行、权限与授权代次都没有变化', async () => {
     const before = await membershipOf(unverified);

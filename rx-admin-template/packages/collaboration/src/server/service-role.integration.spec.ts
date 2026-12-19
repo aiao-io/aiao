@@ -340,10 +340,10 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
   });
   it('改不了表结构与行级策略，不能建表，也不能借用别的角色的身份', async () => {
     for (const sql of [
-      'ALTER TABLE admin_private.memberships DISABLE ROW LEVEL SECURITY',
+      'ALTER TABLE admin_private.member_usage DISABLE ROW LEVEL SECURITY',
       'ALTER TABLE public.shared_records NO FORCE ROW LEVEL SECURITY',
-      'CREATE POLICY open ON admin_private.memberships USING (true)',
-      'DROP POLICY admin_collaboration_service ON admin_private.memberships',
+      'CREATE POLICY open ON admin_private.member_usage USING (true)',
+      'DROP POLICY admin_collaboration_service ON admin_private.member_usage',
       'ALTER TABLE admin_private.prs ADD COLUMN extra text',
       'DROP TABLE public.admin_audit',
       'CREATE TABLE public.leak(id int)',
@@ -364,6 +364,48 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
       ).rows[0]
     ).toEqual({ anon: false, authenticated: false });
   });
+  it('成员表变成兼容视图（ADMIN-US-290 阶段 M）：专用角色只读 admin_private.memberships，对成员份额表 member_usage 只有 SELECT、INSERT、UPDATE；anon 与 authenticated 都没有；admin_private.invitations 不在了；单独重跑 202611180001 后授权不变', async () => {
+    const privileges = async () =>
+      (
+        await owner.query<{ relation: string; kind: string; role: string; granted: string[] }>(
+          `SELECT r.relation, c.relkind::text AS kind, g.role,
+             ARRAY(SELECT p FROM unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) AS p
+               WHERE has_table_privilege(g.role, c.oid, p)) AS granted
+           FROM unnest(ARRAY['admin_private.memberships', 'admin_private.member_usage']) AS r(relation)
+           JOIN pg_class c ON c.oid = r.relation::regclass
+           CROSS JOIN unnest(ARRAY['admin_collaboration', 'anon', 'authenticated']) AS g(role)
+           ORDER BY 1, 3`
+        )
+      ).rows;
+    const expected = [
+      {
+        relation: 'admin_private.member_usage',
+        kind: 'r',
+        role: 'admin_collaboration',
+        granted: ['SELECT', 'INSERT', 'UPDATE']
+      },
+      { relation: 'admin_private.member_usage', kind: 'r', role: 'anon', granted: [] },
+      { relation: 'admin_private.member_usage', kind: 'r', role: 'authenticated', granted: [] },
+      { relation: 'admin_private.memberships', kind: 'v', role: 'admin_collaboration', granted: ['SELECT'] },
+      { relation: 'admin_private.memberships', kind: 'v', role: 'anon', granted: [] },
+      { relation: 'admin_private.memberships', kind: 'v', role: 'authenticated', granted: [] }
+    ];
+    expect(await privileges()).toEqual(expected);
+    expect((await owner.query("SELECT to_regclass('admin_private.invitations') AS found")).rows[0]).toEqual({
+      found: null
+    });
+    // 视图读得到初始管理员（团队成员 × 团队的工作区），专用角色经它读，按行级策略对成员份额表读写
+    expect(
+      await asService(
+        `SELECT 1 FROM admin_private.memberships WHERE team_id = '${workspace.teamId}' AND app_id = '${workspace.appId}'`
+      )
+    ).toBe('ok');
+    const migration = (await readMigrations()).find(item => item.name === '202611180001_service_role.sql');
+    if (!migration) throw new Error('202611180001_service_role.sql is missing');
+    await owner.query(migration.sql);
+    expect(await privileges()).toEqual(expected);
+  });
+
   it('接替比对表（ADMIN-US-257 步骤三）：专用角色只有 SELECT、INSERT，不能改写与删除；anon 与 authenticated 没有任何权限；单独重跑 202611180001 后授权不变', async () => {
     const grants = () =>
       owner.query<{ grantee: string; privilege_type: string }>(

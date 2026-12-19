@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { roleIds, rolePresets } from '../roles.js';
 import {
+  adminTeamTriggers,
   checkedRoles,
-  closedTeamWriters,
+  clientTeamFunctions,
+  compareAdminTeamTriggers,
   compareInstallSet,
+  compareTeamClientFunctions,
+  compareTeamMemberRules,
   installRoles,
+  memberGuardDeviations,
+  openTeamCommands,
   readInstallBaseline,
   type InstallSnapshot,
   type RegistrationEntry,
@@ -139,25 +146,11 @@ describe('安装集核对：团队 SQL 的模式与角色（ADMIN-US-290 AC#1）
 });
 
 /**
- * 阶段 A 只有 Admin 的命令入口写成员与邀请（ADMIN-US-290 阶段 A 复核）：团队 SQL 03、04 授给 authenticated 的平台成员与邀请命令，安装
- * 步骤在这两个文件自己的事务里收回，迁移 202611290001_team_grants.sql 也收回。登记的基线里它们谁都不能执行；平台 SQL 绕过安装步骤
- * 重跑、把执行权授回去时，核对逐个报出并提示重走安装步骤。
+ * 阶段 M 起成员与邀请只经平台的 `rx_team_*` RPC 写（ADMIN-US-290 阶段 M）：六个成员与邀请命令开给登录账号，Admin 的成员规则写在平台的
+ * 团队行上，审计、通知、修订号与广播由 Admin 挂在平台成员表与邀请表上的触发器写。安装集核对逐条报出：客户端能执行的团队函数不是允许的
+ * 那一份、Admin 的五个触发器缺了或不生效、团队行上的成员规则不是 Admin 的版本，以及命令开着而守卫缺了的组合。
  */
-describe('安装集核对：阶段 A 关着的平台成员与邀请命令（ADMIN-US-290 阶段 A 复核）', () => {
-  const reason =
-    '(Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran outside the install step? Run the install step again)';
-
-  it('关着的是团队 SQL 03、04 里写成员表与邀请表的六个命令', () => {
-    expect(closedTeamWriters.map(signature => signature.slice(0, signature.indexOf('(')))).toEqual([
-      'rx_team_invite',
-      'rx_team_invitation_revoke',
-      'rx_team_invitation_accept',
-      'rx_team_invitation_decline',
-      'rx_team_set_permissions',
-      'rx_team_leave'
-    ]);
-  });
-
+describe('安装集核对：阶段 M 开放的平台成员与邀请命令（ADMIN-US-290 阶段 M）', () => {
   /** 团队 SQL 建的函数（`public` 的 `rx_team_*` 与 `rx_team` 模式里的）里，这几个角色中有人能执行的，写成「名称: 角色, …」。 */
   const teamFunctionHolders = (functions: InstallSnapshot['functions'], roles: readonly string[]) =>
     Object.entries(functions)
@@ -170,19 +163,31 @@ describe('安装集核对：阶段 A 关着的平台成员与邀请命令（ADMI
       .map(({ name, holders }) => `${name}: ${holders.join(', ')}`)
       .sort();
 
-  it('登记的基线：这六个命令谁都不能执行；访客与登录账号能执行的团队函数只剩读取（成员列表、邀请列表、邀请预览与提交分页），rx_team 模式里的一个都不能', async () => {
-    const baseline = await readInstallBaseline();
-    for (const signature of closedTeamWriters)
-      expect(baseline.functions[signature], signature).toEqual({ executableBy: [], securityDefiner: true });
-    expect(teamFunctionHolders(baseline.functions, ['anon', 'authenticated'])).toEqual([
-      'rx_team_commit_page: authenticated',
-      'rx_team_invitation_preview: authenticated',
-      'rx_team_invitations: authenticated',
-      'rx_team_members: authenticated'
+  it('开放的是团队 SQL 03、04 里写成员表与邀请表的六个命令', () => {
+    expect(openTeamCommands.map(signature => signature.slice(0, signature.indexOf('(')))).toEqual([
+      'rx_team_invite',
+      'rx_team_invitation_revoke',
+      'rx_team_invitation_accept',
+      'rx_team_invitation_decline',
+      'rx_team_set_permissions',
+      'rx_team_leave'
     ]);
   });
 
-  it('登记的基线：平台命令入口的角色能执行的团队函数，专用角色经继承同样能执行（含平台第二批的事件函数，阶段 A 接受）；下载的两个内部函数只给迁移所有者', async () => {
+  it('登记的基线：访客与登录账号能执行的团队函数恰好是允许的十个，只给登录账号；rx_team 模式里的一个都不能', async () => {
+    const baseline = await readInstallBaseline();
+    for (const signature of clientTeamFunctions)
+      expect(baseline.functions[signature], signature).toEqual({
+        executableBy: ['authenticated'],
+        securityDefiner: true
+      });
+    expect(teamFunctionHolders(baseline.functions, ['anon', 'authenticated'])).toEqual(
+      clientTeamFunctions.map(signature => `${signature.slice(0, signature.indexOf('('))}: authenticated`).sort()
+    );
+    expect(compareTeamClientFunctions(baseline)).toEqual([]);
+  });
+
+  it('登记的基线：平台命令入口的角色能执行的团队函数，专用角色经继承同样能执行；下载的两个内部函数只给迁移所有者', async () => {
     const baseline = await readInstallBaseline();
     expect(teamFunctionHolders(baseline.functions, ['admin_collaboration', 'rx_team_commands'])).toEqual([
       'rx_team.commit_event: admin_collaboration, rx_team_commands',
@@ -201,27 +206,75 @@ describe('安装集核对：阶段 A 关着的平台成员与邀请命令（ADMI
     });
   });
 
-  it('平台 SQL 把执行权授回去：逐个命令报出，并提示重走安装步骤；别的函数多出执行权照旧是普通的偏差', () => {
-    const closed = { executableBy: [], securityDefiner: true };
-    const baseline: InstallSnapshot = {
+  it('客户端能执行的团队函数与允许的那一份不同：多出来的、访客也能执行的、登录账号失去执行权的、缺了的，逐个报出（失败关闭）', () => {
+    const open = { executableBy: ['authenticated'], securityDefiner: true };
+    const allowed = Object.fromEntries(clientTeamFunctions.map(signature => [signature, open]));
+    const drifted: InstallSnapshot = {
       ...snapshot({}),
       functions: {
-        ...Object.fromEntries(closedTeamWriters.map(signature => [signature, closed])),
-        'rx_team_members(p_team_id text)': { executableBy: ['authenticated'], securityDefiner: true }
+        ...allowed,
+        [clientTeamFunctions[0]]: { executableBy: ['anon', 'authenticated'], securityDefiner: true },
+        [clientTeamFunctions[1]]: { executableBy: [], securityDefiner: true },
+        'rx_team_invite(p_team_id text, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint)':
+          open,
+        'rx_team_broadcast(p_team_id text, p_event text, p_payload jsonb)': {
+          executableBy: ['admin_collaboration', 'rx_team_commands'],
+          securityDefiner: true
+        }
       }
     };
-    const regranted: InstallSnapshot = {
-      ...baseline,
-      functions: {
-        ...Object.fromEntries(
-          closedTeamWriters.map(signature => [signature, { executableBy: ['authenticated'], securityDefiner: true }])
-        ),
-        'rx_team_members(p_team_id text)': { executableBy: ['anon', 'authenticated'], securityDefiner: true }
-      }
-    };
-    expect(compareInstallSet(baseline, regranted, [])).toEqual([
-      ...closedTeamWriters.map(signature => `function ${signature} gained execute for authenticated ${reason}`),
-      'function rx_team_members(p_team_id text) gained execute for anon'
+    delete drifted.functions[clientTeamFunctions[9]];
+    expect(compareTeamClientFunctions(drifted)).toEqual([
+      `client team function ${clientTeamFunctions[0]} is executable by anon`,
+      `client team function ${clientTeamFunctions[1]} lost execute for authenticated`,
+      `missing client team function ${clientTeamFunctions[9]}`,
+      'unexpected client-executable team function rx_team_invite(p_team_id text, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint) (executable by authenticated; not in clientTeamFunctions)'
     ]);
+  });
+
+  it('Admin 挂在平台成员表与邀请表上的五个触发器：缺了、调用的函数不对或不是 O（只在 replica 下触发、停用）都报出', () => {
+    const ok = adminTeamTriggers.map(trigger => ({ key: trigger.key, function: trigger.function, enabled: 'O' }));
+    expect(adminTeamTriggers.map(trigger => trigger.key)).toEqual([
+      'rx_team.invitations.admin_invitations_decline_usable',
+      'rx_team.invitations.admin_invitations_events',
+      'rx_team.invitations.admin_invitations_order',
+      'rx_team.members.admin_members_events',
+      'rx_team.members.admin_members_leave_verified'
+    ]);
+    expect(compareAdminTeamTriggers(ok)).toEqual([]);
+    const [first, second, third, ...rest] = ok;
+    expect(
+      compareAdminTeamTriggers([{ ...first, enabled: 'R' }, { ...second, function: 'admin_private.other()' }, ...rest])
+    ).toEqual([
+      `Admin team trigger ${first.key} is not enabled for ordinary sessions (tgenabled R instead of O)`,
+      `Admin team trigger ${second.key} calls admin_private.other() instead of ${second.function}`,
+      `missing Admin team trigger ${third.key}`
+    ]);
+  });
+
+  it('团队行上的成员规则：最后一名管理员要持有六项权限，邀请只能授予五个角色预设（按词表顺序）；不是这一份的团队逐个报出', () => {
+    const presets = roleIds.map(id => [...rolePresets[id]]);
+    const six = [...rolePresets.admin];
+    expect(compareTeamMemberRules([{ teamId: 't1', lastAdmin: six, sets: presets }])).toEqual([]);
+    expect(
+      compareTeamMemberRules([
+        { teamId: 't1', lastAdmin: ['manage'], sets: presets },
+        { teamId: 't2', lastAdmin: six, sets: null },
+        { teamId: 't3', lastAdmin: six, sets: presets.slice(0, 4) }
+      ])
+    ).toEqual([
+      'team t1 member rules: last admin holds manage instead of read, edit, comment, review, merge, manage',
+      'team t2 member rules: invitations may grant any permission set instead of the five role presets',
+      'team t3 member rules: invitation permission sets differ from the five role presets'
+    ]);
+  });
+
+  it('命令开着而守卫缺了（触发器或成员规则有偏差）：另报一条「成员命令开着却没有 Admin 的守卫」；命令关着或守卫齐全时不报', () => {
+    const guards = ['missing Admin team trigger rx_team.members.admin_members_events'];
+    expect(memberGuardDeviations(true, guards)).toEqual([
+      'member commands open without Admin guards: missing Admin team trigger rx_team.members.admin_members_events'
+    ]);
+    expect(memberGuardDeviations(false, guards)).toEqual([]);
+    expect(memberGuardDeviations(true, [])).toEqual([]);
   });
 });
