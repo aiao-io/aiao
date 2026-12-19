@@ -38,14 +38,14 @@ owner: jimmy
 - [x] 团队成员、邀请与协作实时：六项权限的授予与撤回、邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员（[US-239](../stories/adapter/US-239-supabase-team-membership-realtime.md)）
 - [ ] 应用规则进得了平台的事务：上传、建 PR、审核与合并的事务内扩展点，约束错误映射，导出按连接的存储（[US-334](../stories/collaboration/US-334-team-server-extension-seam.md)）
 - [x] 应用可以独占授权函数：授权快照拆成成员表与作用域、默认授权函数两部分（[US-335](../stories/collaboration/US-335-team-grants-split-app-owned.md)）
-- [ ] 合并形状可选压缩：主干只写单父版本、按主干序号分页下载、客户端落地单父的合并（[US-336](../stories/collaboration/US-336-team-squash-merge-trunk-paging.md)）
+- [x] 合并形状可选压缩：主干只写单父版本、按主干序号分页下载、客户端落地单父的合并（[US-336](../stories/collaboration/US-336-team-squash-merge-trunk-paging.md)）
 - [ ] 审批阶段带前置：按 `after` 并行、人数上限 100、指定审核人须持有 review（[US-337](../stories/collaboration/US-337-team-policy-stage-prerequisites.md)）
 - [x] 组合命令全有或全无：一步送审、一键合并、批准并合并与自动合并（[US-338](../stories/collaboration/US-338-team-composite-commands-auto-merge.md)）
 - [ ] 预览生命周期：审核者刷新、审核中推送当场重算、关闭后撤销阻塞、描述与草稿、改指来源、记录数上限（[US-339](../stories/collaboration/US-339-team-pull-preview-lifecycle.md)）
 - [x] schema 由部署登记：部署身份的幂等登记、可关掉的成员会话登记、预演与更强的检查（[US-340](../stories/collaboration/US-340-team-schema-deploy-registration-checks.md)）
 - [x] 成员规则可配：最后一名管理员须保留的权限、邀请可授予的组合、邀请列表（[US-341](../stories/collaboration/US-341-team-member-rules-invitation-list.md)）
 - [ ] 只读查询：回执、分页筛选的 PR 列表与审核收件箱、候选结果与旧候选、审计（[US-342](../stories/collaboration/US-342-team-read-receipts-pull-pages-audit.md)）
-- [ ] 实时补齐：上传之后广播、可扩展的在线信息、扩展角色发事件、撤权写明是否失去 read（[US-343](../stories/collaboration/US-343-team-realtime-upload-broadcast-presence.md)）
+- [x] 实时补齐：上传之后广播、可扩展的在线信息、扩展角色发事件、撤权写明是否失去 read（[US-343](../stories/collaboration/US-343-team-realtime-upload-broadcast-presence.md)）
 
 ## 故事
 
