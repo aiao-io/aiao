@@ -18,11 +18,14 @@
  *   没有平台默认的授权函数；结构导出与数据摘要都含 `rx_team`，两次安装同样逐字节相同、数据不变；
  * - 初始管理员的授权快照同时含 `team:<团队>` 与 `team:<团队>:app:<应用>`，读得到自己的订单与购物车、团队的成员列表与引用投影；
  * - 第二次安装（升级）期间以初始管理员身份不停读那张订单：没有一次被拒或读到空（读的一方不等锁，撞上迁移的锁时那一次不算）；
- * - 平台的成员与邀请命令（团队 SQL 03、04 授给 authenticated 的六个写命令）在阶段 A 关着：初始管理员、非成员与访客调用都被拒，
- *   访客与登录账号都没有执行权；两次安装期间不停查目录，没有一次看到访客或登录账号能执行它们（安装在团队 SQL 每个文件自己的事务里、
- *   提交之前收回）；
- * - 篡改演练：直接重跑团队 SQL 01～07，授权函数不变，核对只报出六个写命令重新获得 authenticated 的执行权；再装平台默认的授权函数（08），
- *   核对指出授权函数不是产品的版本，重走安装步骤恢复成 Admin 的版本、六个写命令重新关上。
+ * - 篡改演练：直接重跑团队 SQL 01～07，授权函数不变、安装集核对没有任何偏差；再装平台默认的授权函数（08），核对指出授权函数不是产品的
+ *   版本，重走安装步骤恢复成 Admin 的版本。
+ * 成员与邀请改走平台 SQL（ADMIN-US-290 阶段 M，AC#3、AC#4）：
+ * - 客户端能执行的 `public.rx_team_*` 函数恰好是允许名单：六个成员与邀请命令与四个读取函数，都只给登录账号，访客一个都不能执行；
+ * - 部署的工作台所在的团队，团队行上存的是 Admin 的成员规则（最后一名管理员持六项权限，邀请只能授予五个角色预设）；
+ * - 两次安装期间不停查目录：只要六个命令开着、库里有团队，Admin 挂在平台成员表与邀请表上的五个触发器与成员规则就都在；
+ * - 经 PostgREST 走一遍邀请、接受、降级、退出，另发一份自定义权限的邀请被拒：Admin 审计依次多四条且不含明文邮箱，受邀人收到
+ *   「角色变更」通知，修订号与审计数各加四。
  * 安装集的演练（ADMIN-US-281，同在这个干净栈上）：
  * - AC#12：第一次安装之前，在平台四份脚本的每一份之后注入失败（`ADMIN_INSTALL_FAIL_AFTER`），断言整个事务回滚、库仍是空库、
  *   访客与登录角色在 `public` 里没有多出表权限、产品迁移没有执行；
@@ -350,83 +353,113 @@ async function pollOrdersDuring(owner, ownerId, orderId, work) {
 }
 
 /**
- * ADMIN-US-290 阶段 A 复核：平台的成员与邀请命令（团队 SQL 03、04）在阶段 A 关着，安装步骤在这两个文件自己的事务里收回它们的执行权，
- * 迁移 202611290001_team_grants.sql 也收回。
- * 以初始管理员（工作台的 manage）与一个非成员的身份、再以访客身份逐个调用（发自定义权限的邀请、接受、拒绝、撤销、调权限、退出），
- * 每一次都要被拒，错误是 `permission denied for function <命令>`；另查目录，访客与登录账号对它们都没有执行权。
+ * ADMIN-US-290 阶段 M：客户端（访客与登录账号）能执行的 `public.rx_team_*` 函数恰好是允许名单（六个成员与邀请命令与四个读取函数，
+ * 都只给登录账号），访客一个都不能执行，名单里的都在。返回偏差（「角色 签名」）与登录账号能执行的成员与邀请命令。
  */
-async function teamWritersClosed(owner, ownerId) {
-  const team = deployedWorkspace.teamId;
-  const callers = { owner: ownerId, outsider: randomUUID(), anon: 'anon' };
-  const attempts = [
-    [
-      'owner',
-      'rx_team_invite',
-      "SELECT public.rx_team_invite($1, 'migration-check-probe', 'outsider@example.com', ARRAY['read', 'manage'], $2, 0)",
-      [team, Date.now() + 3600000]
-    ],
-    [
-      'outsider',
-      'rx_team_invitation_accept',
-      "SELECT public.rx_team_invitation_accept($1, 'migration-check-probe', 'probe-token')",
-      [team]
-    ],
-    [
-      'outsider',
-      'rx_team_invitation_decline',
-      "SELECT public.rx_team_invitation_decline($1, 'migration-check-probe', 'probe-token')",
-      [team]
-    ],
-    [
-      'owner',
-      'rx_team_invitation_revoke',
-      "SELECT public.rx_team_invitation_revoke($1, 'migration-check-probe', 1)",
-      [team]
-    ],
-    [
-      'owner',
-      'rx_team_set_permissions',
-      "SELECT public.rx_team_set_permissions($1, $2, ARRAY['read', 'manage'], 1)",
-      [team, callers.outsider]
-    ],
-    ['owner', 'rx_team_leave', 'SELECT public.rx_team_leave($1)', [team]]
-  ];
-  const open = [];
-  for (const [who, name, sql, values] of attempts)
-    for (const caller of [who, 'anon']) {
-      const { error } = await asCaller(owner, callers[caller], sql, values);
-      if (error !== `permission denied for function ${name}`) open.push(`${caller} ${name}: ${error ?? 'succeeded'}`);
-    }
-  const { rows } = await owner.query(
-    `SELECT p.proname AS name FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY ($1::text[])
-       AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))
-     ORDER BY 1`,
-    [attempts.map(([, name]) => name)]
+async function memberCommandsOpen(owner, installer) {
+  const { rows } = await owner.query(clientTeamGrantsSql);
+  const drift = [];
+  for (const row of rows) {
+    const allowed = installer.clientTeamFunctions.includes(row.signature);
+    if (row.anon) drift.push(`anon can execute ${row.signature}`);
+    if (row.authenticated !== allowed)
+      drift.push(`${allowed ? 'authenticated cannot execute' : 'authenticated can execute'} ${row.signature}`);
+  }
+  const present = rows.map(row => row.signature);
+  for (const signature of installer.clientTeamFunctions)
+    if (!present.includes(signature)) drift.push(`missing ${signature}`);
+  const open = installer.openTeamCommands.filter(signature =>
+    rows.some(row => row.signature === signature && row.authenticated && !row.anon)
   );
-  return { closed: !open.length && !rows.length, open, executable: rows.map(row => row.name) };
+  return { exact: drift.length === 0, drift, open };
 }
 
-/** 六个平台成员与邀请命令里访客或登录账号能执行的（一行一个命令与角色；只读目录，不等锁）。 */
-const openWritersSql = `
-  SELECT p.proname AS name, r.role
-  FROM pg_proc p CROSS JOIN unnest(ARRAY['anon', 'authenticated']) AS r(role)
-  WHERE p.pronamespace = 'public'::regnamespace
-    AND p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' = ANY ($1::text[])
-    AND has_function_privilege(r.role, p.oid, 'EXECUTE')`;
+/** 访客与登录账号对 `public.rx_team_*` 函数的实际执行权（一行一个函数，只读目录）。 */
+const clientTeamGrantsSql = `
+  SELECT p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS signature,
+    has_function_privilege('anon', p.oid, 'EXECUTE') AS anon,
+    has_function_privilege('authenticated', p.oid, 'EXECUTE') AS authenticated
+  FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND left(p.proname, 8) = 'rx_team_' ORDER BY 1`;
+
+/** Admin 挂在平台成员表与邀请表上的触发器（名字以 `admin_` 开头），与 `install-check.ts` 读的是同一组。 */
+const adminTeamTriggersSql = `
+  SELECT n.nspname || '.' || c.relname || '.' || t.tgname AS key, t.tgfoid::regprocedure::text AS function,
+    t.tgenabled::text AS enabled
+  FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'rx_team' AND c.relname IN ('members', 'invitations') AND NOT t.tgisinternal
+    AND left(t.tgname, 6) = 'admin_'
+  ORDER BY 1`;
+
+/** 有工作区的团队在团队行上存的成员规则；平台的团队表或 Admin 的工作区表还不在时没有。 */
+async function memberRulesRows(client) {
+  const { rows: present } = await client.query(
+    "SELECT to_regclass('rx_team.teams') IS NOT NULL AND to_regclass('admin_private.workspaces') IS NOT NULL AS present"
+  );
+  if (!present[0].present) return { teams: 0, rules: [] };
+  const { rows } = await client.query(
+    `SELECT t.team_id, t.last_admin_permissions AS last_admin, t.invitation_permission_sets AS sets,
+       EXISTS (SELECT 1 FROM admin_private.workspaces w WHERE w.team_id = t.team_id) AS deployed
+     FROM rx_team.teams t ORDER BY 1`
+  );
+  return {
+    teams: rows.length,
+    rules: rows
+      .filter(row => row.deployed)
+      .map(row => ({ teamId: row.team_id, lastAdmin: row.last_admin, sets: row.sets }))
+  };
+}
 
 /**
- * ADMIN-US-290 阶段 A 复核：`work`（一次安装）进行期间不停查六个平台成员与邀请命令的执行权。安装在团队 SQL 03、04 自己的事务里、
- * 提交之前收回它们，任何一次都不该看到访客或登录账号能执行；看到的记下「角色 命令」。
+ * ADMIN-US-290 阶段 M：团队行上存的成员规则是 Admin 的版本（最后一名管理员持六项权限、邀请只能授予五个角色预设），按安装集核对的
+ * `compareTeamMemberRules` 判定；部署的工作台所在的团队要有这一行。
  */
-async function pollWritersDuring(owner, installer, work) {
-  const opened = new Set();
+async function teamMemberRulesAdmin(owner, installer) {
+  const { rules } = await memberRulesRows(owner);
+  const deviations = installer.compareTeamMemberRules(rules);
+  return {
+    admin: rules.some(row => row.teamId === deployedWorkspace.teamId) && deviations.length === 0,
+    rules,
+    deviations
+  };
+}
+
+/**
+ * ADMIN-US-290 阶段 M 的安装窗口（G8）：`work`（一次安装）进行期间不停查目录，只要六个成员与邀请命令登录账号都能执行、库里又有团队，
+ * Admin 的五个触发器与团队行上的成员规则就都要在（按安装集核对的 `compareAdminTeamTriggers`、`compareTeamMemberRules` 判定）。每次查询在
+ * 自己的只读事务里、不等锁（撞上安装持有的锁时那一次不算）；看到的偏差记下来。
+ */
+async function pollMemberGuardsDuring(owner, installer, work) {
+  const unguarded = new Set();
   let checks = 0;
+  let guardedChecks = 0;
   let running = true;
   const poll = (async () => {
     while (running) {
-      const { rows } = await owner.query(openWritersSql, [installer.closedTeamWriters]);
-      checks++;
-      for (const row of rows) opened.add(`${row.role} ${row.name}`);
+      const client = await owner.connect();
+      try {
+        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        await client.query("SET LOCAL lock_timeout = '50ms'");
+        const { rows } = await client.query(clientTeamGrantsSql);
+        const open = installer.openTeamCommands.every(signature =>
+          rows.some(row => row.signature === signature && row.authenticated)
+        );
+        const { teams, rules } = await memberRulesRows(client);
+        const triggers = (await client.query(adminTeamTriggersSql)).rows;
+        checks++;
+        if (open && teams > 0) {
+          guardedChecks++;
+          const deviations = [
+            ...installer.compareAdminTeamTriggers(triggers),
+            ...installer.compareTeamMemberRules(rules)
+          ];
+          for (const deviation of deviations) unguarded.add(deviation);
+        }
+      } catch (error) {
+        if (error.code !== '55P03') throw error;
+      } finally {
+        await client.query('ROLLBACK').catch(() => undefined);
+        client.release();
+      }
     }
   })();
   try {
@@ -435,23 +468,131 @@ async function pollWritersDuring(owner, installer, work) {
     running = false;
     await poll;
   }
-  return { checks, opened: [...opened].sort() };
+  return { checks, guardedChecks, unguarded: [...unguarded].sort() };
 }
 
-/** 平台 SQL 绕过安装步骤重跑之后核对报出的偏差：团队 SQL 03、04 把阶段 A 关着的六个命令授回 authenticated（按基线的键序）。 */
-const writersReopened = installer =>
-  [...installer.closedTeamWriters]
-    .sort()
-    .map(
-      signature =>
-        `function ${signature} gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran outside the install step? Run the install step again)`
-    );
+/** 以某个账号经本地预演栈的 PostgREST 调一个平台 RPC（公开 key 加账号本人的令牌，与浏览器同一条路径），返回状态与正文。 */
+async function restRpc(secrets, token, fn, args) {
+  const response = await fetch(`${local.supabaseUrl}/rest/v1/rpc/${fn}`, {
+    method: 'POST',
+    headers: { apikey: secrets.ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify(args)
+  });
+  const text = await response.text();
+  return { status: response.status, body: text ? JSON.parse(text) : null };
+}
 
 /**
- * ADMIN-US-290 AC#2 的篡改演练：直接重跑团队 SQL 01～07（授权函数不变；核对只报出团队 SQL 重新开放的六个平台成员与邀请命令），再装
- * 平台默认的授权函数 08（核对指出授权函数不是产品的版本），重走安装步骤恢复（授权函数回到 Admin 的版本，六个命令重新关上）。
+ * ADMIN-US-290 AC#3、AC#4：在部署的工作台上经 PostgREST 走一遍成员与邀请命令——初始管理员邀请一个新账号当编辑者、对方接受、管理员把他
+ * 降成只读成员、他退出；另发一份自定义权限（查看加成员管理）的邀请，服务端以 `invalid` 拒绝、不留下邀请。之后核对：Admin 审计依次多了
+ * invite、accept_invite、member、leave 四条且都不含受邀人的明文邮箱，受邀人收到一条「角色变更」通知，修订号与审计数各加四。
+ * 演练的账号最后从 Auth 删掉（成员行与审计留在库里）。
  */
-async function teamSqlDrill(owner, ownerEnv, installer, ownerId) {
+async function memberCommandsAudited(owner, secrets, ownerEmail, ownerId) {
+  const { adminClient, signIn } = await import('./lib/clients.mjs');
+  const workspace = [deployedWorkspace.teamId, deployedWorkspace.appId];
+  const counters = async () =>
+    (
+      await owner.query(
+        `SELECT v.revision::int, v.audit_count::int, (SELECT coalesce(max(a.seq), 0)::bigint FROM public.admin_audit a
+           WHERE a.team_id = v.team_id AND a.app_id = v.app_id) AS audit_seq
+         FROM public.admin_workspace_versions v WHERE v.team_id = $1 AND v.app_id = $2`,
+        workspace
+      )
+    ).rows[0];
+  const email = `migration-check-${randomUUID().slice(0, 8)}@example.test`;
+  const created = await adminClient(secrets).auth.admin.createUser({ email, email_confirm: true });
+  if (created.error) throw created.error;
+  const inviteeId = created.data.user.id;
+  try {
+    const admin = await signIn(secrets, ownerEmail);
+    const invitee = await signIn(secrets, email);
+    const before = await counters();
+    const id = `migration-check-${randomUUID().slice(0, 8)}`;
+    const invite = (invitationId, permissions) =>
+      restRpc(secrets, admin.token, 'rx_team_invite', {
+        p_team_id: deployedWorkspace.teamId,
+        p_invitation_id: invitationId,
+        p_email: email,
+        p_permissions: permissions,
+        p_expires_at: Date.now() + 7 * 86_400_000 - 3_600_000,
+        p_expected_version: 0
+      });
+    const custom = await invite(`${id}-custom`, ['read', 'manage']);
+    const issued = await invite(id, ['read', 'edit', 'comment']);
+    const accepted = await restRpc(secrets, invitee.token, 'rx_team_invitation_accept', {
+      p_team_id: deployedWorkspace.teamId,
+      p_invitation_id: id,
+      p_token: issued.body?.token
+    });
+    const { rows: member } = await owner.query(
+      'SELECT generation FROM rx_team.members WHERE team_id = $1 AND user_id = $2',
+      [deployedWorkspace.teamId, inviteeId]
+    );
+    const demoted = await restRpc(secrets, admin.token, 'rx_team_set_permissions', {
+      p_team_id: deployedWorkspace.teamId,
+      p_user_id: inviteeId,
+      p_permissions: ['read'],
+      p_expected_generation: member[0]?.generation
+    });
+    const left = await restRpc(secrets, invitee.token, 'rx_team_leave', { p_team_id: deployedWorkspace.teamId });
+    const after = await counters();
+    const { rows: audit } = await owner.query(
+      'SELECT action, actor_id, details FROM public.admin_audit WHERE team_id = $1 AND app_id = $2 AND seq > $3 ORDER BY seq',
+      [...workspace, before.audit_seq]
+    );
+    const { rows: notices } = await owner.query(
+      `SELECT kind, user_id FROM admin_private.notifications WHERE team_id = $1 AND app_id = $2 AND user_id = $3 ORDER BY at`,
+      [...workspace, inviteeId]
+    );
+    const { rows: customRows } = await owner.query(
+      'SELECT count(*)::int AS n FROM rx_team.invitations WHERE team_id = $1 AND id = $2',
+      [deployedWorkspace.teamId, `${id}-custom`]
+    );
+    const actions = audit.map(row => row.action);
+    const result = {
+      statuses: {
+        custom: custom.status,
+        invite: issued.status,
+        accept: accepted.status,
+        demote: demoted.status,
+        leave: left.status
+      },
+      customRefusal: custom.body,
+      actions,
+      actors: audit.map(row =>
+        row.actor_id === ownerId ? 'owner'
+        : row.actor_id === inviteeId ? 'invitee'
+        : row.actor_id
+      ),
+      notices: notices.map(row => row.kind),
+      revisionDelta: after.revision - before.revision,
+      auditDelta: after.audit_count - before.audit_count,
+      emailInAudit: audit.some(row => JSON.stringify(row.details).includes(email)),
+      customInvitationStored: customRows[0].n > 0
+    };
+    result.audited =
+      custom.status === 400 &&
+      custom.body?.message === 'invalid' &&
+      !result.customInvitationStored &&
+      [issued, accepted, demoted, left].every(response => response.status === 200) &&
+      JSON.stringify(actions) === JSON.stringify(['invite', 'accept_invite', 'member', 'leave']) &&
+      JSON.stringify(result.actors) === JSON.stringify(['owner', 'invitee', 'owner', 'invitee']) &&
+      JSON.stringify(result.notices) === JSON.stringify(['role-changed']) &&
+      result.revisionDelta === 4 &&
+      result.auditDelta === 4 &&
+      !result.emailInAudit;
+    return result;
+  } finally {
+    await adminClient(secrets).auth.admin.deleteUser(inviteeId);
+  }
+}
+
+/**
+ * ADMIN-US-290 AC#2 的篡改演练：直接重跑团队 SQL 01～07（授权函数不变；阶段 M 起六个成员与邀请命令本来就开着、Admin 的触发器不被团队 SQL
+ * 删掉，核对没有任何偏差），再装平台默认的授权函数 08（核对指出授权函数不是产品的版本），重走安装步骤恢复（授权函数回到 Admin 的版本）。
+ */
+async function teamSqlDrill(owner, ownerEnv, installer) {
   const before = await grantsDefinition(owner);
   for (const script of installer.teamScripts) await owner.query(await teamSql(script));
   const afterRerun = { definition: await grantsDefinition(owner), deviations: await installer.verifyInstallSet(owner) };
@@ -459,20 +600,17 @@ async function teamSqlDrill(owner, ownerEnv, installer, ownerId) {
   const tampered = await installer.verifyInstallSet(owner);
   await nx(['run', 'admin-collaboration:install'], ownerEnv);
   const restored = { definition: await grantsDefinition(owner), deviations: await installer.verifyInstallSet(owner) };
-  const writersAfterRestore = await teamWritersClosed(owner, ownerId);
   return {
-    rerunKeepsAdminGrants: JSON.stringify(afterRerun.definition) === JSON.stringify(before),
-    rerunReopenedWritersDetected: JSON.stringify(afterRerun.deviations) === JSON.stringify(writersReopened(installer)),
+    rerunKeepsAdminGrants:
+      JSON.stringify(afterRerun.definition) === JSON.stringify(before) && afterRerun.deviations.length === 0,
     tamperDetected: tampered.includes(
       'rx_caller_grants() is not the product migration version (platform SQL ran again without the product migrations?)'
     ),
     restoredToAdminGrants:
       JSON.stringify(restored.definition) === JSON.stringify(before) && !restored.deviations.length,
-    writersClosedAfterRestore: writersAfterRestore.closed,
     afterRerun: afterRerun.deviations,
     tampered,
-    restored: restored.deviations,
-    writersAfterRestore
+    restored: restored.deviations
   };
 }
 
@@ -515,7 +653,7 @@ async function injectedFailures(owner, ownerEnv, scripts) {
 async function main() {
   const secrets = await loadEnv();
   const release = (await linkedRelease(siteRoot, 'functions')) ?? 'none';
-  // 第二次安装期间同时有两个查询循环（读订单、查六个命令的执行权），各占一个连接
+  // 第二次安装期间同时有两个查询循环（读订单、查成员命令的守卫），各占一个连接
   const owner = new pg.Pool({ connectionString: ownerDatabaseUrl(secrets), max: 3 });
   const ownerEnv = { ADMIN_OWNER_DATABASE_URL: ownerDatabaseUrl(secrets) };
   try {
@@ -537,9 +675,10 @@ async function main() {
     const platformDirectory = await installer.platformSqlDirectory();
     const injectionLeaks = await injectedFailures(owner, ownerEnv, installer.platformScripts.first);
     console.info(`第一次安装（平台的日志同步 SQL，再 ${migrations.length} 个产品迁移，最后安装集核对）`);
-    const firstInstallWriters = await pollWritersDuring(owner, installer, () =>
+    const firstInstallGuards = await pollMemberGuardsDuring(owner, installer, () =>
       nx(['run', 'admin-collaboration:install'], ownerEnv)
     );
+    const firstClients = await memberCommandsOpen(owner, installer);
     const firstDump = await fullDump(secrets, release);
     const firstProduct = await productDump(secrets, release);
     const firstCatalog = await catalog(owner);
@@ -560,15 +699,15 @@ async function main() {
     const { logIds: seededLogs, orderId } = await seedWorkspaceLogs(owner, stack.ownerId);
     const firstStart = await installer.detectStartPoint(owner);
     const access = await ownerAccess(owner, stack.ownerId, orderId);
-    const writers = await teamWritersClosed(owner, stack.ownerId);
+    const rules = await teamMemberRulesAdmin(owner, installer);
     const dataBefore = await dataDigest(owner);
     console.info(
-      '第二次安装（已装好的库走升级），期间以初始管理员身份不停读那张订单（ADMIN-US-290 AC#2），并不停查六个平台成员与邀请命令的执行权'
+      '第二次安装（已装好的库走升级），期间以初始管理员身份不停读那张订单（ADMIN-US-290 AC#2），并不停查成员命令开着时 Admin 的守卫在不在（阶段 M）'
     );
     let secondRun = 'ok';
-    let upgradeWriters = { checks: 0, opened: [] };
+    let upgradeGuards = { checks: 0, guardedChecks: 0, unguarded: [] };
     const upgradeReads = await pollOrdersDuring(owner, stack.ownerId, orderId, async () => {
-      upgradeWriters = await pollWritersDuring(owner, installer, async () => {
+      upgradeGuards = await pollMemberGuardsDuring(owner, installer, async () => {
         try {
           await nx(['run', 'admin-collaboration:install'], ownerEnv);
         } catch (error) {
@@ -580,9 +719,10 @@ async function main() {
     const secondProduct = await productDump(secrets, release);
     const secondCatalog = await catalog(owner);
     const dataAfter = await dataDigest(owner);
+    const secondClients = await memberCommandsOpen(owner, installer);
 
     console.info('演练：直接重跑团队 SQL，再装平台默认的授权函数，重走安装步骤恢复（ADMIN-US-290 AC#2）');
-    const teamDrill = await teamSqlDrill(owner, ownerEnv, installer, stack.ownerId);
+    const teamDrill = await teamSqlDrill(owner, ownerEnv, installer);
     console.info('演练：只执行平台升级的那一半（ADMIN-US-281 AC#5）');
     await platformTransaction(owner, platformDirectory, installer.platformScripts.upgrade);
     const halfUpgrade = await installer.verifyInstallSet(owner);
@@ -597,6 +737,8 @@ async function main() {
     const recovered = await installer.verifyInstallSet(owner);
     const afterRecovery = await dataDigestWithoutLogTimes(owner);
     const outsiderLeaks = await outsidersShutOut(owner, seededLogs);
+    console.info('演练：经 PostgREST 走一遍成员与邀请命令，核对 Admin 的审计、通知与修订号（ADMIN-US-290 阶段 M）');
+    const memberDrill = await memberCommandsAudited(owner, secrets, stack.ownerEmail, stack.ownerId);
 
     await writeFile(path.join(directory, 'schema-first.sql'), firstDump);
     await writeFile(path.join(directory, 'schema-second.sql'), secondDump);
@@ -627,18 +769,20 @@ async function main() {
       ordersAndCartReadable: access.ordersReadable && access.cartReadable,
       teamReadsReadable: access.teamRefsReadable && access.teamMembersListed,
       noOrderDenialDuringUpgrade: upgradeReads.denials.length === 0 && upgradeReads.completed > 10,
+      // 直接重跑团队 SQL：授权函数不变，安装集核对没有任何偏差（阶段 M 起六个成员与邀请命令本来就开着）
       teamSqlRerunKeepsAdminGrants: teamDrill.rerunKeepsAdminGrants,
       teamTamperDetectedAndRestored: teamDrill.tamperDetected && teamDrill.restoredToAdminGrants,
-      // ADMIN-US-290 阶段 A 复核：平台的成员与邀请命令关着（被拒、没有执行权）；直接重跑团队 SQL 把它们授回去时核对逐个报出，
-      // 重走安装步骤之后重新关上
-      teamWriterRpcsClosed:
-        writers.closed && teamDrill.rerunReopenedWritersDetected && teamDrill.writersClosedAfterRestore,
-      // 团队 SQL 03、04 授回的执行权在它们自己的事务里收回：两次安装期间一次都没看到访客或登录账号能执行这六个命令
-      teamWritersClosedDuringInstall:
-        firstInstallWriters.checks > 10 &&
-        upgradeWriters.checks > 10 &&
-        !firstInstallWriters.opened.length &&
-        !upgradeWriters.opened.length,
+      // ADMIN-US-290 阶段 M：客户端能执行的团队函数恰好是允许名单（六个成员与邀请命令开着，只给登录账号），两次安装之后都是
+      memberCommandsOpen:
+        firstClients.exact && secondClients.exact && secondClients.open.length === installer.openTeamCommands.length,
+      teamMemberRulesAdmin: rules.admin,
+      // 成员命令开着、库里有团队时，Admin 的五个触发器与成员规则一直在；升级期间库里有团队，要真的查到过
+      memberCommandsGuardedDuringInstall:
+        firstInstallGuards.checks > 10 &&
+        upgradeGuards.guardedChecks > 10 &&
+        !firstInstallGuards.unguarded.length &&
+        !upgradeGuards.unguarded.length,
+      memberCommandsAudited: memberDrill.audited,
       // 下面几项比对的数据里要有真的日志行，否则比的是两张空表
       workspaceLogsSeeded: seededLogs.length > 0 && dataBefore['public.rx_change'].rows >= seededLogs.length,
       upgradeHalfDetected: installer.productOverrides.every(notProductVersion),
@@ -684,10 +828,14 @@ async function main() {
         startPoint: firstStart,
         role: teamRole,
         access,
-        writers,
-        writersDuringInstall: { first: firstInstallWriters, upgrade: upgradeWriters },
         upgradeReads,
         drill: teamDrill
+      },
+      members: {
+        clients: { first: firstClients, second: secondClients },
+        rules,
+        guardsDuringInstall: { first: firstInstallGuards, upgrade: upgradeGuards },
+        drill: memberDrill
       },
       dumps: {
         full: { sha256: sha256(firstDump), bytes: Buffer.byteLength(firstDump), lines: firstDump.split('\n').length },
