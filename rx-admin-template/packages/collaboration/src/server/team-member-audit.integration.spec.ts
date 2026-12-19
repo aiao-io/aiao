@@ -1,0 +1,577 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { taskCommit } from '../commit.testing.js';
+import type { Command, Identity, Permission } from '../model.js';
+import { rolePresets, type RoleId } from '../roles.js';
+import { assetSchema, diffAssets } from '../schema.testing.js';
+import { CollaborationRepository } from './repository.js';
+import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
+
+/**
+ * 成员与邀请命令写下的审计、通知、修订号与 `collab:` 广播的金样（ADMIN-US-290 阶段 M 的 AC#4 判据，构建计划 T1）。
+ *
+ * 金样在阶段 M 改动任何东西之前，经当时的命令入口（Admin 引擎，`repository.operation()`）录下：邀请、重发、撤销；邀请后接受；两名管理者时
+ * 邀请后拒绝；另一名管理者改角色；同样的权限再提交一次；移出名下有分支与进行中变更请求的成员；移出已停用的成员；名下有遗留时自己退出；
+ * 重复接受与重复拒绝；自己把权限清空。每一步记下它写进审计的事件、写进通知表的通知（类别、收件人、详情）、版本行的修订号与审计条数的
+ * 增量、回执条数的增量，以及从 `realtime.messages` 读到的 `collab:` 广播。标识、操作 ID、时刻与序号换成占位，人换成角色名。
+ *
+ * - 录制：`ADMIN_CAPTURE_MEMBER_GOLDEN=1` 运行本文件，重写 `team-member-audit.golden.json`；
+ * - 核对（默认）：按金样逐项比对。
+ */
+const goldenFile = new URL('./team-member-audit.golden.json', import.meta.url);
+const capturing = process.env['ADMIN_CAPTURE_MEMBER_GOLDEN'] === '1';
+
+let db: TestDatabase;
+let pool: pg.Pool;
+let repository: CollaborationRepository;
+
+/** 用例里的一个人：角色名（金样里的占位）与登录身份。 */
+interface Person extends Identity {
+  readonly name: string;
+}
+/** 一个工作台：团队、应用与其中的人。 */
+interface Bench {
+  readonly teamId: string;
+  readonly appId: string;
+  readonly people: Map<string, Person>;
+  /** 金样里换成占位的取值：标识与有效期。 */
+  readonly labels: Map<string, string>;
+}
+
+/**
+ * 成员与邀请动作的执行方式：阶段 M 之前经 Admin 的命令入口，之后经平台的 `rx_team_*` RPC（T5）。场景只经这一层调用，两种执行方式
+ * 跑的是同一组场景。
+ */
+interface MemberDriver {
+  invite(
+    bench: Bench,
+    actor: Person,
+    input: { id: string; email: string; role: RoleId; expectedVersion: number }
+  ): Promise<void>;
+  revoke(bench: Bench, actor: Person, id: string, expectedVersion: number): Promise<void>;
+  accept(bench: Bench, user: Person, id: string): Promise<void>;
+  decline(bench: Bench, user: Person, id: string): Promise<void>;
+  setMember(
+    bench: Bench,
+    actor: Person,
+    userId: string,
+    permissions: readonly Permission[],
+    generation: number
+  ): Promise<void>;
+  leave(bench: Bench, user: Person): Promise<void>;
+}
+
+/** 邀请的有效期：七天减一小时（客户端的写法）。 */
+const lifetime = 7 * 86_400_000 - 3_600_000;
+const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+
+/** 经 Admin 的命令入口执行（阶段 M 之前）：令牌由客户端生成，命令带它的摘要。 */
+function engineDriver(): MemberDriver {
+  const tokens = new Map<string, string>();
+  const op = (bench: Bench, who: Person, data: Record<string, unknown>) =>
+    repository.operation(who, bench.teamId, bench.appId, { operationId: randomUUID(), ...data } as Command);
+  return {
+    async invite(bench, actor, input) {
+      const token = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '');
+      tokens.set(`${bench.teamId}/${input.id}`, token);
+      const expiresAt = Date.now() + lifetime;
+      bench.labels.set(String(expiresAt), '<expiresAt>');
+      await op(bench, actor, {
+        type: 'invite',
+        id: input.id,
+        email: input.email,
+        permissions: [...rolePresets[input.role]],
+        tokenHash: sha256(token),
+        expiresAt,
+        expectedVersion: input.expectedVersion
+      });
+    },
+    async revoke(bench, actor, id, expectedVersion) {
+      await op(bench, actor, { type: 'revoke_invite', id, expectedVersion });
+    },
+    async accept(bench, user, id) {
+      await op(bench, user, { type: 'accept_invite', id, tokenHash: sha256(tokenOf(tokens, bench, id)) });
+    },
+    async decline(bench, user, id) {
+      await op(bench, user, { type: 'decline_invite', id, tokenHash: sha256(tokenOf(tokens, bench, id)) });
+    },
+    async setMember(bench, actor, userId, permissions, generation) {
+      await op(bench, actor, {
+        type: 'member',
+        userId,
+        permissions: [...permissions],
+        active: permissions.length > 0,
+        expectedGeneration: generation
+      });
+    },
+    async leave(bench, user) {
+      await op(bench, user, { type: 'leave' });
+    }
+  };
+}
+function tokenOf(tokens: Map<string, string>, bench: Bench, id: string): string {
+  const token = tokens.get(`${bench.teamId}/${id}`);
+  if (token === undefined) throw new Error(`No token was issued for invitation ${id}`);
+  return token;
+}
+
+const driver = engineDriver();
+
+/** 新工作台：初始管理员 `admin`，其余人按 `others` 的角色经邀请与接受加入（加入不录进金样）。 */
+async function workbench(
+  others: readonly [name: string, role: RoleId, mailbox?: readonly [local: string, domain: string]][] = []
+): Promise<Bench> {
+  const teamId = `golden-${randomUUID()}`;
+  const admin = person('admin');
+  const people = new Map<string, Person>([['admin', admin]]);
+  for (const [name, , mailbox] of others) people.set(name, person(name, ...(mailbox ?? [])));
+  const labels = new Map<string, string>([[teamId, '<team>']]);
+  for (const who of people.values()) label(labels, who);
+  await registerUsers(db, [...people.values()]);
+  await repository.initialize({
+    teamId,
+    appId: 'assets',
+    name: 'Golden',
+    bootstrapKey: randomUUID(),
+    admin,
+    schema: assetSchema
+  });
+  const bench: Bench = { teamId, appId: 'assets', people, labels };
+  for (const [name, role] of others) {
+    const who = of(bench, name);
+    await driver.invite(bench, admin, { id: `join-${name}`, email: who.email, role, expectedVersion: 0 });
+    await driver.accept(bench, who, `join-${name}`);
+  }
+  return bench;
+}
+/**
+ * 一个人：邮箱的本地部分带一段随机的加号后缀（认证服务的邮箱唯一，各场景的人互不相同），脱敏之后只剩首字母与域名，与后缀无关。
+ */
+function person(name: string, local = name, domain = 'example.test'): Person {
+  return { id: randomUUID(), email: `${local}+${randomUUID().slice(0, 8)}@${domain}`, verified: true, name };
+}
+/** 金样里人的占位：标识换成角色名，邮箱换成 `<email:角色>`，邮箱带大写时它的小写写法另记成 `<email-lower:角色>`。 */
+function label(labels: Map<string, string>, who: Person): void {
+  labels.set(who.id, `<${who.name}>`);
+  labels.set(who.email, `<email:${who.name}>`);
+  if (who.email !== who.email.toLowerCase()) labels.set(who.email.toLowerCase(), `<email-lower:${who.name}>`);
+}
+/** 工作台之外的一个人（受邀而尚未加入）：登记账号与占位。 */
+async function outsider(bench: Bench, name: string): Promise<Person> {
+  const who = person(name);
+  bench.people.set(name, who);
+  label(bench.labels, who);
+  await registerUsers(db, [who]);
+  return who;
+}
+function of(bench: Bench, name: string): Person {
+  const who = bench.people.get(name);
+  if (!who) throw new Error(`No person ${name} in this workbench`);
+  return who;
+}
+const scope = (bench: Bench) => [bench.teamId, bench.appId];
+async function generation(bench: Bench, name: string): Promise<number> {
+  const { rows } = await pool.query<{ generation: number }>(
+    'SELECT generation FROM admin_private.memberships WHERE team_id = $1 AND app_id = $2 AND user_id = $3',
+    [...scope(bench), of(bench, name).id]
+  );
+  if (!rows[0]) throw new Error(`${name} has no membership row`);
+  return rows[0].generation;
+}
+
+/** 以成员身份建一条分支并推送一个版本，返回分支标识。 */
+async function pushedBranch(bench: Bench, who: Person, name: string): Promise<string> {
+  const id = randomUUID();
+  bench.labels.set(id, `<branch:${name}>`);
+  const op = (data: Record<string, unknown>) =>
+    repository.operation(who, bench.teamId, bench.appId, { operationId: randomUUID(), ...data } as Command);
+  const parent = await sharedHead(bench);
+  await op({ type: 'task', id, name, expectedHead: parent });
+  await op({
+    type: 'upload',
+    register: null,
+    taskId: id,
+    expectedHead: parent,
+    commits: [
+      taskCommit({
+        id: randomUUID(),
+        parent,
+        authorId: who.id,
+        message: name,
+        changes: diffAssets(
+          {},
+          { [randomUUID()]: { entity: 'AssetCategory', fields: { name: `${name}-${randomUUID()}` } } }
+        )
+      })
+    ]
+  });
+  return id;
+}
+/** 送审一条已推送的分支（进行中的变更请求）。 */
+async function submittedRequest(bench: Bench, who: Person, taskId: string): Promise<void> {
+  const id = randomUUID();
+  bench.labels.set(id, '<request>');
+  const { rows } = await pool.query<{ head: string }>(
+    'SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+    [...scope(bench), `tasks/${taskId}`]
+  );
+  await repository.operation(who, bench.teamId, bench.appId, {
+    operationId: randomUUID(),
+    type: 'submit',
+    id,
+    taskId,
+    title: 'leftover',
+    description: '',
+    expectedSource: rows[0].head
+  } as Command);
+}
+async function sharedHead(bench: Bench): Promise<string> {
+  const { rows } = await pool.query<{ head: string }>(
+    "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+    scope(bench)
+  );
+  return rows[0].head;
+}
+
+/** 一步写下的东西（金样里的一项）。 */
+interface StepRecord {
+  step: string;
+  revision: number;
+  auditCount: number;
+  receipts: number;
+  audit: unknown[];
+  notifications: unknown[];
+  broadcasts: unknown[];
+}
+/** 一步之前的读数。 */
+interface Mark {
+  auditSeq: number;
+  noticeSeq: number;
+  revision: number;
+  auditCount: number;
+  receipts: number;
+  messages: Set<string>;
+}
+
+async function mark(bench: Bench): Promise<Mark> {
+  const { rows } = await pool.query<{
+    audit_seq: string;
+    notice_seq: string;
+    revision: string;
+    audit_count: string;
+    receipts: string;
+    messages: string[];
+  }>(
+    `SELECT
+       (SELECT coalesce(max(seq), 0) FROM public.admin_audit WHERE team_id = $1 AND app_id = $2) AS audit_seq,
+       (SELECT coalesce(max(seq), 0) FROM admin_private.notifications WHERE team_id = $1 AND app_id = $2) AS notice_seq,
+       (SELECT revision FROM public.admin_workspace_versions WHERE team_id = $1 AND app_id = $2) AS revision,
+       (SELECT audit_count FROM public.admin_workspace_versions WHERE team_id = $1 AND app_id = $2) AS audit_count,
+       (SELECT count(*) FROM admin_private.operations WHERE team_id = $1 AND app_id = $2) AS receipts,
+       ARRAY(SELECT id::text FROM realtime.messages WHERE topic = $3) AS messages`,
+    [...scope(bench), topicOf(bench)]
+  );
+  const row = rows[0];
+  return {
+    auditSeq: Number(row.audit_seq),
+    noticeSeq: Number(row.notice_seq),
+    revision: Number(row.revision),
+    auditCount: Number(row.audit_count),
+    receipts: Number(row.receipts),
+    messages: new Set(row.messages)
+  };
+}
+const topicOf = (bench: Bench) => `collab:${bench.teamId}:${bench.appId}`;
+
+/** 深度替换：标识与有效期换成占位。 */
+function relabel(value: unknown, labels: Map<string, string>): unknown {
+  if (typeof value === 'string') return labels.get(value) ?? value;
+  if (typeof value === 'number') return labels.get(String(value)) ?? value;
+  if (Array.isArray(value)) return value.map(item => relabel(item, labels));
+  if (value && typeof value === 'object')
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, relabel(item, labels)]));
+  return value;
+}
+
+/** 按 JSON 文本排序：同一步里的通知与广播没有先后之分，换成占位之后按内容排。 */
+const byJson = (a: unknown, b: unknown) => JSON.stringify(a).localeCompare(JSON.stringify(b));
+
+/** 执行一步并读出它写下的东西；一步里的审计事件共用同一个操作 ID（之后换成占位）。 */
+async function record(bench: Bench, step: string, work: () => Promise<void>): Promise<StepRecord> {
+  const before = await mark(bench);
+  await work();
+  const after = await mark(bench);
+  const audit = await pool.query<{
+    id: string;
+    actor_id: string;
+    action: string;
+    details: Record<string, unknown>;
+    created_at: Date;
+    pr_id: string | null;
+    thread_id: string | null;
+  }>(
+    `SELECT id, actor_id, action, details, created_at, pr_id, thread_id FROM public.admin_audit
+     WHERE team_id = $1 AND app_id = $2 AND seq > $3 ORDER BY seq`,
+    [...scope(bench), before.auditSeq]
+  );
+  const operations = new Set<unknown>();
+  const events = audit.rows.map(row => {
+    const event = row.details;
+    const details = event['details'] as Record<string, unknown>;
+    // 审计行的列与事件对象一致；事件的操作 ID 与详情里的一致；时刻是毫秒数，与 created_at 相同
+    expect(event['id']).toBe(row.id);
+    expect(event['actorId']).toBe(row.actor_id);
+    expect(event['action']).toBe(row.action);
+    expect(details['operationId']).toBe(event['operationId']);
+    expect(event['at']).toBe(row.created_at.getTime());
+    operations.add(event['operationId']);
+    return relabel(
+      {
+        actor: row.actor_id,
+        action: row.action,
+        prId: row.pr_id,
+        threadId: row.thread_id,
+        event: {
+          ...event,
+          id: '<event>',
+          at: '<at>',
+          operationId: '<operation>',
+          details: { ...details, operationId: '<operation>' }
+        }
+      },
+      bench.labels
+    );
+  });
+  expect(operations.size).toBeLessThanOrEqual(1);
+  const notices = await pool.query<{
+    user_id: string;
+    kind: string;
+    pr_id: string | null;
+    thread_id: string | null;
+    candidate_id: string | null;
+    read: boolean;
+    at: string;
+    details: Record<string, unknown>;
+  }>(
+    `SELECT user_id, kind, pr_id, thread_id, candidate_id, read, at, details FROM admin_private.notifications
+     WHERE team_id = $1 AND app_id = $2 AND seq > $3 ORDER BY seq`,
+    [...scope(bench), before.noticeSeq]
+  );
+  const notifications = notices.rows
+    .map(row => {
+      expect(Number(row.at)).toBeGreaterThan(0);
+      return relabel(
+        {
+          recipient: row.user_id,
+          kind: row.kind,
+          prId: row.pr_id,
+          threadId: row.thread_id,
+          candidateId: row.candidate_id,
+          read: row.read,
+          details: row.details
+        },
+        bench.labels
+      );
+    })
+    .sort(byJson);
+  const messages = await pool.query<{ id: string; event: string; payload: Record<string, unknown> }>(
+    `SELECT id::text, event, payload FROM realtime.messages WHERE topic = $1 AND extension = 'broadcast'`,
+    [topicOf(bench)]
+  );
+  const broadcasts = messages.rows
+    .filter(row => !before.messages.has(row.id))
+    .map(row => {
+      // realtime.send() 给载荷补的消息标识不比
+      const payload = Object.fromEntries(
+        Object.entries(row.payload).filter(([key]) => key !== 'id' && key !== 'revision')
+      );
+      const relabelled = relabel(payload, bench.labels) as Record<string, unknown>;
+      // 收件人与撤权的成员按标识排序：换成角色名之后重新排，金样与标识的随机值无关
+      for (const key of ['noticeUserIds', 'userIds'])
+        if (Array.isArray(relabelled[key])) relabelled[key] = [...(relabelled[key] as string[])].sort();
+      return {
+        event: row.event,
+        payload: { ...relabelled, revision: Number(row.payload['revision']) - before.revision }
+      };
+    })
+    .sort(byJson);
+  return {
+    step,
+    revision: after.revision - before.revision,
+    auditCount: after.auditCount - before.auditCount,
+    receipts: after.receipts - before.receipts,
+    audit: events,
+    notifications,
+    broadcasts
+  };
+}
+
+/** 一个场景：名字与录下的各步。 */
+type Scenario = readonly [name: string, run: () => Promise<StepRecord[]>];
+
+const scenarios: readonly Scenario[] = [
+  [
+    'invite, resend, revoke',
+    async () => {
+      const bench = await workbench();
+      const admin = of(bench, 'admin');
+      const email = (await outsider(bench, 'invitee')).email;
+      return [
+        await record(bench, 'invite', () =>
+          driver.invite(bench, admin, { id: 'inv', email, role: 'editor', expectedVersion: 0 })
+        ),
+        await record(bench, 'resend', () =>
+          driver.invite(bench, admin, { id: 'inv', email, role: 'editor', expectedVersion: 1 })
+        ),
+        await record(bench, 'revoke', () => driver.revoke(bench, admin, 'inv', 2))
+      ];
+    }
+  ],
+  [
+    'invite then accept',
+    async () => {
+      const bench = await workbench();
+      const admin = of(bench, 'admin');
+      const invitee = await outsider(bench, 'newcomer');
+      return [
+        await record(bench, 'invite', () =>
+          driver.invite(bench, admin, { id: 'inv', email: invitee.email, role: 'reviewer', expectedVersion: 0 })
+        ),
+        await record(bench, 'accept', () => driver.accept(bench, invitee, 'inv'))
+      ];
+    }
+  ],
+  [
+    'invite then decline with two managers',
+    async () => {
+      const bench = await workbench([['manager', 'admin']]);
+      const decliner = await outsider(bench, 'decliner');
+      await driver.invite(bench, of(bench, 'admin'), {
+        id: 'inv',
+        email: decliner.email,
+        role: 'viewer',
+        expectedVersion: 0
+      });
+      return [await record(bench, 'decline', () => driver.decline(bench, decliner, 'inv'))];
+    }
+  ],
+  [
+    'role change by another manager',
+    async () => {
+      const bench = await workbench([
+        ['manager', 'admin'],
+        ['editor', 'editor']
+      ]);
+      const target = of(bench, 'editor').id;
+      const current = await generation(bench, 'editor');
+      return [
+        await record(bench, 'member', () =>
+          driver.setMember(bench, of(bench, 'manager'), target, rolePresets.reviewer, current)
+        )
+      ];
+    }
+  ],
+  [
+    'same permissions resent',
+    async () => {
+      const bench = await workbench([['editor', 'editor']]);
+      const current = await generation(bench, 'editor');
+      return [
+        await record(bench, 'member', () =>
+          driver.setMember(bench, of(bench, 'admin'), of(bench, 'editor').id, rolePresets.editor, current)
+        )
+      ];
+    }
+  ],
+  [
+    'removal of a member who owns a branch and an open request',
+    async () => {
+      const bench = await workbench([
+        ['manager', 'admin'],
+        ['editor', 'editor']
+      ]);
+      const editor = of(bench, 'editor');
+      await submittedRequest(bench, editor, await pushedBranch(bench, editor, 'open'));
+      await pushedBranch(bench, editor, 'draft');
+      const current = await generation(bench, 'editor');
+      return [await record(bench, 'member', () => driver.setMember(bench, of(bench, 'admin'), editor.id, [], current))];
+    }
+  ],
+  [
+    'removal of an already inactive member',
+    async () => {
+      const bench = await workbench([['viewer', 'viewer']]);
+      const admin = of(bench, 'admin');
+      const viewer = of(bench, 'viewer').id;
+      await driver.setMember(bench, admin, viewer, [], await generation(bench, 'viewer'));
+      const current = await generation(bench, 'viewer');
+      return [await record(bench, 'member', () => driver.setMember(bench, admin, viewer, [], current))];
+    }
+  ],
+  [
+    'self leave with leftovers',
+    async () => {
+      // 离开者的邮箱带大写：遗留通知的详情里记的是存下的邮箱
+      const bench = await workbench([
+        ['manager', 'admin'],
+        ['leaver', 'editor', ['Leaver.Mixed', 'Example.test']]
+      ]);
+      const leaver = of(bench, 'leaver');
+      await pushedBranch(bench, leaver, 'leftover');
+      return [await record(bench, 'leave', () => driver.leave(bench, leaver))];
+    }
+  ],
+  [
+    'repeated accept and decline',
+    async () => {
+      const bench = await workbench([['joined', 'editor']]);
+      const admin = of(bench, 'admin');
+      const declined = await outsider(bench, 'declined');
+      await driver.invite(bench, admin, {
+        id: 'inv-declined',
+        email: declined.email,
+        role: 'viewer',
+        expectedVersion: 0
+      });
+      await driver.decline(bench, declined, 'inv-declined');
+      return [
+        await record(bench, 'accept again', () => driver.accept(bench, of(bench, 'joined'), 'join-joined')),
+        await record(bench, 'decline again', () => driver.decline(bench, declined, 'inv-declined'))
+      ];
+    }
+  ],
+  [
+    'self set_permissions([])',
+    async () => {
+      const bench = await workbench([['manager', 'admin']]);
+      const manager = of(bench, 'manager');
+      const current = await generation(bench, 'manager');
+      return [await record(bench, 'member', () => driver.setMember(bench, manager, manager.id, [], current))];
+    }
+  ]
+];
+
+beforeAll(async () => {
+  db = await startTestDatabase({ name: 'admin-member-golden' });
+  pool = db.pool;
+  repository = new CollaborationRepository(pool);
+}, 120_000);
+
+afterAll(async () => {
+  await db?.stop();
+});
+
+describe('成员与邀请动作的审计、通知、修订号与广播金样（ADMIN-US-290 阶段 M，T1）', () => {
+  it(capturing ? '录制金样' : '与金样逐项相同', { timeout: 120_000 }, async () => {
+    const recorded: Record<string, StepRecord[]> = {};
+    for (const [name, run] of scenarios) recorded[name] = await run();
+    if (capturing) {
+      await writeFile(goldenFile, `${JSON.stringify(recorded, null, 2)}\n`);
+      return;
+    }
+    const golden = JSON.parse(await readFile(goldenFile, 'utf8')) as Record<string, StepRecord[]>;
+    expect(recorded).toEqual(golden);
+  });
+});
