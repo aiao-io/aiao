@@ -3,7 +3,7 @@ import { roleLabel } from '../roles.js';
 import type { SpaceFeatureKey } from '../space-features.js';
 import { changeRequestPath } from './change-request-path.js';
 import type { CollaborationController } from './controller.js';
-import { element, userElement, type Perform } from './elements.js';
+import { adopt, element, keepChildren, sameChildren, steadyButton, userElement, type Perform } from './elements.js';
 import { dateTime, personName, shortId } from './format.js';
 import { icon } from './icons.js';
 import { noticeRow } from './notifications-view.js';
@@ -149,6 +149,7 @@ export interface NotificationBellOptions {
  * 渲染（`notification-row`，`data-notice-kind`、`data-unread`）：点一条先标为已读，再到达去向（{@link noticeDestination}）——无权跳转的
  * 在面板里展开详情。离线时显示上次读到的列表并写明读取时间，点开不标为已读；离线冷启动没有团队页时不显示数字、写明联网后显示。
  * 未读数变化经不打断的读屏区域读出。Esc 收起面板、焦点回到按钮；点在面板外收起。只挂在工作台的页面上（宿主槽位按位置信号挂卸）。
+ * 铃铛与读屏区域常驻、随每次发布就地更新，不在按下与松开之间被换掉；面板仍随每次发布重建。
  *
  * @param host - 容器元素（外壳顶栏 `headerEnd`，同步组之后、账号菜单之前）
  * @param options - 内核、翻译、语言订阅与导航
@@ -168,6 +169,14 @@ export function mountNotifications(host: HTMLElement, options: NotificationBellO
   const live = element('span', '', 'sr-only');
   live.setAttribute('aria-live', 'polite');
   live.dataset['testid'] = 'notification-live';
+  // 常驻的铃铛：只建一次、不离开文档，之后每次重绘就地更新（`adopt`）。内核与控制器随变化频繁发布，按下与松开之间换掉的按钮
+  // 收不到这次点击
+  const wrapper = element('div', '', 'relative flex items-center');
+  const bell = steadyButton(() => {
+    open = !open;
+    render();
+    if (open) host.querySelector<HTMLElement>('[data-testid="notification-filter"][aria-pressed="true"]')?.focus();
+  });
 
   const perform: Perform = async work => {
     const current = controller;
@@ -192,11 +201,10 @@ export function mountNotifications(host: HTMLElement, options: NotificationBellO
     const shown = shownNotices(current);
     const unread = shown?.unread ?? 0;
     announce(shown ? unread : null);
-    const wrapper = element('div', '', 'relative flex items-center');
-    wrapper.append(bellButton(shown ? unread : null));
-    if (open) wrapper.append(panel(current, shown));
+    adopt(bell, bellButton(shown ? unread : null));
     const focused = (host.ownerDocument.activeElement as HTMLElement | null)?.dataset?.['focusKey'];
-    host.replaceChildren(wrapper, live);
+    keepChildren(wrapper, open ? [bell, panel(current, shown)] : [bell]);
+    if (!sameChildren(host, [wrapper, live])) host.replaceChildren(wrapper, live);
     if (focused) host.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focused)}"]`)?.focus();
   };
   /** 跟上内核持有的控制器：换了控制器（换账号）时改听新的那个。 */
@@ -215,6 +223,7 @@ export function mountNotifications(host: HTMLElement, options: NotificationBellO
       live.textContent = tx('{v0} 条未读通知', { v0: unread });
     announced = unread;
   };
+  /** 铃铛此刻的样子：未读数徽标、可访问名称与展开状态；点击由常驻的铃铛处理。 */
   const bellButton = (unread: number | null): HTMLButtonElement => {
     const node = element(
       'button',
@@ -240,11 +249,6 @@ export function mountNotifications(host: HTMLElement, options: NotificationBellO
           true
         )
       );
-    node.addEventListener('click', () => {
-      open = !open;
-      render();
-      if (open) host.querySelector<HTMLElement>('[data-testid="notification-filter"][aria-pressed="true"]')?.focus();
-    });
     return node;
   };
   const panel = (current: CollaborationController, shown: ReturnType<typeof shownNotices>): HTMLElement => {

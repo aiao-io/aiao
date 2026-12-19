@@ -1,6 +1,7 @@
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  adopt,
   button,
   checkbox,
   checkControl,
@@ -8,9 +9,11 @@ import {
   element,
   input,
   isChecked,
+  keepChildren,
   modal,
   modalActions,
   select,
+  steadyButton,
   tabList,
   tabPanel,
   textarea,
@@ -54,6 +57,58 @@ describe('按钮', () => {
     finish();
     await vi.waitFor(() => expect(node.disabled).toBe(false));
     expect(node.querySelector('.loading')).toBeNull();
+  });
+});
+
+describe('常驻部件的就地更新（发布落在按下与松开之间不吞掉点击）', () => {
+  it('keepChildren：摘掉不再需要的、按槽位补上缺的，留下来的元素不离开文档', async () => {
+    const parent = element('div');
+    document.body.append(parent);
+    const [first, middle, last] = ['a', 'b', 'c'].map(name => element('span', name, '', true));
+    keepChildren(parent, [first, last]);
+    const removed: Node[] = [];
+    const observer = new window.MutationObserver(records => {
+      for (const record of records) removed.push(...(record.removedNodes as unknown as Node[]));
+    });
+    observer.observe(parent as unknown as Parameters<typeof observer.observe>[0], { childList: true });
+    keepChildren(parent, [first, middle, last]);
+    expect([...parent.children]).toEqual([first, middle, last]);
+    keepChildren(parent, [first, last]);
+    expect([...parent.children]).toEqual([first, last]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    observer.disconnect();
+    expect(removed).toEqual([middle]);
+  });
+
+  it('adopt：属性照新建的增删改，子节点不同才换；元素与监听器都是原来的', () => {
+    const clicks = vi.fn();
+    const target = steadyButton(clicks);
+    adopt(
+      target,
+      button('推送', () => undefined, false, { icon: 'cloud-upload' })
+    );
+    target.setAttribute('aria-busy', 'true');
+    const icon = target.firstElementChild;
+    const next = button('推送', () => undefined, false, { icon: 'cloud-upload', tone: 'ghost' });
+    next.dataset['action'] = 'push';
+    adopt(target, next);
+    expect(target.hasAttribute('aria-busy')).toBe(false);
+    expect(target.dataset['action']).toBe('push');
+    expect(target.classList.contains('btn-ghost')).toBe(true);
+    expect(target.firstElementChild).toBe(icon);
+    adopt(
+      target,
+      button('拉取', () => undefined, false, { icon: 'cloud-download' })
+    );
+    expect(target.textContent).toBe('拉取');
+    expect(target.firstElementChild).not.toBe(icon);
+    const group = element('div');
+    group.append(target);
+    adopt(group, element('div', '', 'flex'), false);
+    expect(group.className).toBe('flex');
+    expect(group.firstElementChild).toBe(target);
+    target.click();
+    expect(clicks).toHaveBeenCalledOnce();
   });
 });
 
