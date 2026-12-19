@@ -271,10 +271,17 @@ test(
     await syncAction(other).click();
     await expect(other.getByTestId('sync-result')).toContainText(t('另一个标签页正在推送'));
     expect(commands()).toBe(sent);
-    // 乙的切换：芯片下拉里选「补货」被拒，位置不变
+    // 乙的切换：芯片下拉里选「补货」被拒，位置不变。先关掉推送被拒时留下的同一句提示：否则断言被旧提示满足，
+    // 切换还在途（openTask 先重读团队页与授权、之后才试锁）就放行了上传，锁到那时已空出来、切换照常成功。
+    // 被拒的提示在切换整个结束（已重挂「调价」）之后才出现，等到它就说明试锁时上传还停着
+    const refusal = other
+      .getByRole('status')
+      .filter({ has: other.getByText(t('另一个标签页正在推送'), { exact: true }) });
+    await refusal.getByRole('button', { name: t('关闭提示') }).click();
+    await expect(refusal).toHaveCount(0);
     await branchChip(other).click();
     await branchMenuItem(other, '补货').click();
-    await expect(other.getByText(t('另一个标签页正在推送')).first()).toBeVisible();
+    await expect(refusal).toBeVisible({ timeout: 15_000 });
     await expect(branchChip(other)).toContainText(branchText('调价'));
     expect(commands()).toBe(sent);
     release();
