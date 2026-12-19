@@ -96,6 +96,13 @@ export interface TeamCommitStore {
   ): Promise<void>;
   /** 清理一批早于 `before` 的回执（有界，每次至多若干条）。 */
   sweepReceipts(partition: TeamCommitPartition, before: Date): Promise<void>;
+  /**
+   * 向团队频道发「引用推进了」（US-343）：`changed`，类别 `refs`、标识是引用名，不带团队修订号；随事务提交才发、回滚不发。
+   *
+   * @remarks
+   * 不锁团队行（团队修订号加一要锁它，所以不带修订号）：上传照旧不与成员命令、合并在团队行上串行。
+   */
+  announceRef(teamId: string, ref: string): Promise<void>;
 }
 
 /**

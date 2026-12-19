@@ -21,13 +21,13 @@ import { toSignal } from '@angular/core/rxjs-interop';
 export interface TeamChannelResource {
   /** 加入状态。 */
   readonly status: Signal<TeamChannelStatus>;
-  /** 在线会话的全集。 */
+  /** 在线会话的全集：失去 read 的成员已去掉；频道登记了在线字段时每个会话带 `fields`（US-343）。 */
   readonly presence: Signal<readonly TeamPresence[]>;
-  /** 最近一次变更通知。 */
+  /** 最近一次变更通知（上传之后的 `refs` 不带修订号，`revision` 为 null）。 */
   readonly lastChange: Signal<TeamChangeEvent | null>;
-  /** 最近一次撤权事件。 */
+  /** 最近一次撤权事件（`keepsRead` 写明其中仍持有 read 的成员）。 */
   readonly lastRevocation: Signal<TeamRevokeEvent | null>;
-  /** 收到过点名本会话成员的撤权事件。 */
+  /** 收到过点名本会话成员、且他失去了 read 的撤权事件（只被降级不算，US-343）。 */
   readonly revoked: Signal<boolean>;
 }
 

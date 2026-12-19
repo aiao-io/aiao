@@ -13,7 +13,8 @@
  *    （有就原样返回；锁住之后才读，与原请求重叠的重试等原请求提交，拿到的是原回执而不是 `diverged`）→ 引用是不是受保护的主干
  *    （US-322：登记了工作台的分区，主干只经合并推进）→ 引用是不是被压缩合并过的来源（US-336：终态，不再收上传）→ 预期头是不是
  *    当前头（不是即 `diverged`，带回当前头）→ 链首接不接得上（新引用要接在服务端已有的提交上，或者是分区的第一个根；已有引用要接在
- *    当前头上）→ 已有的提交按指纹判同一性、新提交的作者必须是调用者 → 写提交、推进引用、记回执。
+ *    当前头上）→ 已有的提交按指纹判同一性、新提交的作者必须是调用者 → 写提交、推进引用、向团队频道发 `changed`（`refs`、引用名，
+ *    不带团队修订号、不锁团队行，US-343；随事务提交才发）→ 记回执。
  *
  * 读的只有这一批提交与链首的父，成本与历史长度无关。任一步被拒都在写入之前，整个事务回滚、服务端没有任何写入。
  */
@@ -336,7 +337,7 @@ const noHooks: UploadHooks = {
   after: async () => undefined
 };
 
-/** 一次上传的事务体：核对成员资格、回执、预期头、父链与作者，写入新提交、推进引用、记下回执。 */
+/** 一次上传的事务体：核对成员资格、回执、预期头、父链与作者，写入新提交、推进引用、通知团队频道、记下回执。 */
 async function uploadIn(
   store: TeamCommitStore,
   userId: string,
@@ -368,6 +369,7 @@ async function uploadIn(
   const base: TeamCommitReceipt = { ref, head: last, revision, created: fresh.length };
   const output = await hooks.after(current, fresh, base);
   const receipt = output === undefined ? base : { ...base, extension: output };
+  await store.announceRef(partition.teamId, ref);
   const stored = { actorId: userId, requestFingerprint: receipts.fingerprint, receipt };
   await store.writeReceipt(partition, command.operationId, stored, new Date(receipts.now));
   await store.sweepReceipts(partition, expired);
@@ -409,7 +411,8 @@ function uploadHooks<X>(
 }
 
 /**
- * 在一个事务里执行一次上传：核对成员资格、回执、预期头、父链与作者，写入新提交、推进引用、记下回执。
+ * 在一个事务里执行一次上传：核对成员资格、回执、预期头、父链与作者，写入新提交、推进引用、向团队频道发 `changed`
+ * （`refs`、引用名，不带团队修订号，US-343）、记下回执。
  *
  * @param database - 存储
  * @param userId - 调用者（本地验签得到的 `sub`）

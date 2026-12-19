@@ -3,8 +3,10 @@
 -- ============================================
 -- 每个团队一个 Realtime 私有频道 rx:team:<团队>（private: true）。授权只看授权快照：频道名去掉 rx: 前缀就是作用域键 team:<团队>，
 -- 调用者在它上面有 read（成员启用、带 read、邮箱已验证）才能加入，所以授权快照、成员读取与频道授权三处同口径。
---   - 广播：changed（变更通知）与 revoked（撤权）。载荷只含修订号、类别与 ID（revision、kinds、ids、userIds），不含业务内容；
---     只由服务端写入：成员表上的触发器在同一个事务里发，服务端命令经 public.rx_team_broadcast()（只授给 service_role）发，
+--   - 广播：changed（变更通知）与 revoked（撤权）。载荷只含修订号、类别与 ID（revision、kinds、ids、userIds，revoked 另带
+--     其中仍持有 read 的成员 keepsRead），不含业务内容；只由服务端写入：成员表上的触发器在同一个事务里发，服务端命令经
+--     public.rx_team_broadcast() 发（授给 service_role；命令入口的角色 rx_team_commands 的授权在 06 里，应用自己的服务端角色
+--     由应用授予执行权，重跑本文件不收回），上传之后的 refs 通知经 06 的 rx_team.commit_event()（不带修订号、不锁团队行）；
 --     客户端没有 broadcast 的写策略，发不了伪造通知；
 --   - Presence：频道成员自己上报在线状态（会话、成员与正在看的记录标识），不写库、不授予任何权限。
 -- 没有 Realtime 的库（realtime.send 或 realtime.messages 还不存在）上照样能执行：不发广播、不建频道策略，装好 Realtime 之后重跑本文件。
@@ -25,7 +27,8 @@ $$;
 REVOKE ALL ON FUNCTION rx_team.send(text, text, jsonb) FROM PUBLIC, anon, authenticated;
 
 -- 服务端命令的广播入口：只接受 changed / revoked 两类事件，载荷只能有 revision（正整数）与 kinds、ids、userIds（字符串数组），
--- 其余一律报错。与调用方的事务同一个事务，回滚则不发。
+-- 其余一律报错。与调用方的事务同一个事务，回滚则不发。执行权授给 service_role 与命令入口的角色（US-343，后者在 06 里授予）；
+-- 应用自己的服务端角色要发事件时由应用授予执行权（GRANT EXECUTE … TO 应用的角色），客户端角色一律没有。
 CREATE OR REPLACE FUNCTION public.rx_team_broadcast(p_team_id text, p_event text, p_payload jsonb)
 RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
@@ -53,7 +56,9 @@ REVOKE ALL ON FUNCTION public.rx_team_broadcast(text, text, jsonb) FROM PUBLIC, 
 GRANT EXECUTE ON FUNCTION public.rx_team_broadcast(text, text, jsonb) TO service_role;
 
 -- 成员变动的广播：任何一条路径（成员命令、接受邀请、部署方直接改表）改了成员行，团队修订号加一并在同一个事务里发 changed；
--- 原来可读的成员少了任何一项权限（含移出与退出）另发 revoked，带上他的标识——他的客户端据此重读授权快照、离开频道。
+-- 原来可读的成员少了任何一项权限（含移出与退出）另发 revoked，带上他的标识，并在 keepsRead 里写明他是否仍持有 read（US-343：
+-- 只被降级的成员仍在 keepsRead 里，失去 read 的不在）——他的客户端据此重读授权快照，失去 read 时锁定；其他成员的客户端把
+-- 失去 read 的成员立即从在线列表去掉。
 CREATE OR REPLACE FUNCTION rx_team.members_changed()
 RETURNS trigger
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
@@ -75,7 +80,9 @@ BEGIN
   RETURNING t.revision INTO v_revision;
   IF v_revoked THEN
     PERFORM rx_team.send(v_row.team_id, 'revoked',
-      jsonb_build_object('revision', v_revision, 'userIds', jsonb_build_array(v_row.user_id)));
+      jsonb_build_object('revision', v_revision, 'userIds', jsonb_build_array(v_row.user_id),
+        'keepsRead', CASE WHEN TG_OP = 'UPDATE' AND v_row.can_read THEN jsonb_build_array(v_row.user_id)
+          ELSE '[]'::jsonb END));
   END IF;
   PERFORM rx_team.send(v_row.team_id, 'changed',
     jsonb_build_object('revision', v_revision, 'kinds', jsonb_build_array('members'), 'ids', jsonb_build_array(v_row.user_id)));

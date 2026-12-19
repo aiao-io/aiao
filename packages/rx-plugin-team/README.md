@@ -5,7 +5,7 @@
 - **成员与六项权限**（`read / edit / comment / review / merge / manage`）：授予不能超出授予者自己的权限，也不能调整权限比自己多的成员；团队里至少留一名「最后一名管理员」——有效且持有团队配置的权限集合的成员，默认集合只有 `manage`（让这样的成员从一名变成零名的改权限、移出与退出都被拒，见下文「成员规则」）；每次改权限，成员的权限代次加一。
 - **授权快照**：`rx_caller_grants()` / `rx_caller_scopes()` 从成员表派生（作用域键 `team:<团队>`，另有调用者自己的 `user:<uid>`），只交出邮箱已验证的有效成员的作用域；Supabase 适配器连接与 `rx.grants.refresh()` 读的就是它。平台默认的 `rx_caller_grants()` 单独一个文件，应用有自己的授权口径时可以不装、在成员表上定义自己的（见「[应用独占授权函数](#应用独占授权函数)」）。
 - **邀请**：创建、重发（换令牌、旧链接失效）、撤销、预览、接受、拒绝；表里只存令牌摘要，只有服务端确认的已验证邮箱与邀请目标一致的登录用户能接受，一次性消费。团队可以把邀请能授予的权限限定为几个组合（角色预设）；持有 `manage` 的成员能读本团队的邀请列表（US-341）。
-- **团队私有频道** `rx:team:<团队>`：只有团队的可读成员能加入（频道策略按授权快照判定）；服务端在事务里发 `changed`（修订号、类别与标识）与 `revoked`（被撤权的成员），成员变动由触发器自动发；频道上的 Presence 显示谁在线、正在看哪条记录。
+- **团队私有频道** `rx:team:<团队>`：只有团队的可读成员能加入（频道策略按授权快照判定）；服务端在事务里发 `changed`（修订号、类别与标识）与 `revoked`（被撤权的成员，写明其中谁仍持有 read），成员变动由触发器自动发，上传成功之后发 `refs`（US-343）；频道上的 Presence 显示谁在线、正在看哪条记录，以及应用登记的在线字段（如在看的 PR 与所在分支）。
 - **提交图的远端交换**（US-321）：提交、提交变更与引用存在服务端、按分区（团队 × 应用）隔离；上传经命令入口按预期头比较交换，校验父链、作者与内容指纹，同一操作 ID 幂等；下载经只读函数按页、父先于子，与工作树的 `exportCommits()` / `importCommits()` 直接对接，跨设备保留提交身份（ID、父链、作者、指纹）。
 - **仅经 PR 写入**（US-322）：分区登记工作台（schema 清单与合并规则）之后，清单里的实体只经数据 PR 改变共享数据——主干只经合并命令推进；服务端生成不可变的合并候选（绑定 B / S / T、冲突选择、结果摘要、schema 版本与规则版本），三方字段级合并与冲突裁决、按清单检查（必填、唯一、引用、取值，以及类型、格式、范围与步长）、审核聚合（要求修改阻塞、不能自审、批准随权限代次失效、审批阶段），一个事务原子合并并写审计；合并提交经提交交换下载回各端。合并的形状按工作台配置：默认双父合并提交，可设为压缩合并（US-336），主干只写单父版本、下载按主干序号分页、客户端落地单父的合并。
 
@@ -29,8 +29,8 @@ pnpm add @aiao/rx-plugin-working-tree @aiao/rx-plugin-history
 | `02-members-scopes.sql` | 成员表 `rx_team.members` 与 `rx_caller_scopes()`（模板生成）；不创建、不替换 `rx_caller_grants()`                                                                                                                                  |
 | `03-invitations.sql`    | 邀请表、`rx_team_invitation_preview()` 与邀请命令（模板生成）                                                                                                                                                                      |
 | `04-members.sql`        | `rx_team.ensure_team()`（部署方建团队与第一名管理员）、`rx_team.set_member_rules()`（部署方设成员规则）、`rx_team_members()`、`rx_team_set_permissions()`、`rx_team_leave()`；邀请的权限组合检查与邀请列表 `rx_team_invitations()` |
-| `05-realtime.sql`       | 团队频道的广播与频道策略、成员变动触发器、服务端广播入口 `rx_team_broadcast()`（只授给 `service_role`）                                                                                                                            |
-| `06-commits.sql`        | 提交、提交变更、引用与幂等回执四张表；命令入口的角色 `rx_team_commands`；只读投影 `rx_team_refs` 与 `rx_team_commit_page()`                                                                                                        |
+| `05-realtime.sql`       | 团队频道的广播与频道策略、成员变动触发器（撤权写明是否失去 read）、服务端广播入口 `rx_team_broadcast()`（授给 `service_role`，命令入口的角色在 `06` 里授予）                                                                       |
+| `06-commits.sql`        | 提交、提交变更、引用与幂等回执四张表；命令入口的角色 `rx_team_commands`（也能执行 `rx_team_broadcast()`）与上传之后的通知 `rx_team.commit_event()`；只读投影 `rx_team_refs` 与 `rx_team_commit_page()`                             |
 | `07-pulls.sql`          | 仅经 PR 写入：工作台、主干内容、PR、候选、审核、审计与回执；命令入口锁团队行、读成员与发通知的定义者函数（US-322）                                                                                                                 |
 | `08-default-grants.sql` | 平台默认的 `rx_caller_grants()`（模板生成）：作用域键 `team:<团队>` 与 `user:<uid>`。**可以不装**：应用定义自己的授权函数时跳过，前提是它给出 `team:<团队>`                                                                        |
 
@@ -121,7 +121,24 @@ channel.view({ recordId: 'order-42' });
 channel.state$.subscribe(state => render(state.status, state.presence));
 ```
 
-`TeamChannel` 也可以不经插件直接用（`new TeamChannel(supabase, { teamId, session, onRevoked })`）。Angular / React / Vue 用各自的绑定包订阅同一个频道：`@aiao/rx-plugin-team-angular`、`@aiao/rx-plugin-team-react`、`@aiao/rx-plugin-team-vue` 的 `useTeamChannel(channel)`，三端字段同名同义。
+`TeamChannel` 也可以不经插件直接用（`new TeamChannel(supabase, { teamId, session, onRevoked, presenceFields })`）。Angular / React / Vue 用各自的绑定包订阅同一个频道：`@aiao/rx-plugin-team-angular`、`@aiao/rx-plugin-team-react`、`@aiao/rx-plugin-team-vue` 的 `useTeamChannel(channel)`，三端字段同名同义。
+
+### 频道上的事件与在线信息（US-343）
+
+- **上传之后广播**：每次上传成功提交，频道收到 `changed`（`kinds: ['refs']`、`ids: [引用名]`），**不带团队修订号**（`revision` 为 `null`）——上传不锁团队行，拿不到修订号；客户端按「去读一下」处理，不靠修订号去重。上传被拒、重发同一操作 ID 都不发。
+- **撤权写明是否失去 read**：`revoked` 带 `keepsRead`（其中仍持有 read、只被降级的成员）。`TeamChannel` 只在本会话的成员失去 read 时置 `revoked`；只被降级时不置，但照样调 `onRevoked`（插件据此重读授权快照，实体随快照变成只读）。别的成员失去 read 时，他的会话立即从 `presence` 去掉，不等在线超时；他的会话都离开频道之后不再记着他，重新加入的照常显示。不带 `keepsRead` 的事件（服务端经 `teamEventStatement` 发的、旧版参考 SQL 发的）按都失去了 read 算，与之前相同。
+- **可扩展的在线信息**：应用在插件选项（或 `TeamChannel` 选项）里登记在线字段，`view()` 带上它们一并上报，`presence` 的每个会话带 `fields`（登记过的每个字段一项，没上报的为 `null`）。字段名至多 16 个、不重复，以字母开头、只含字母数字与下划线；取值是 `null` 或 1～256 个字符的字符串。发送前与接收后都按登记过滤：`view()` 带了未登记的字段或不合规的值直接报错、不上报；收到的在线信息里有未登记的字段或不合规的值，整条丢弃。不登记时与之前相同（`presence` 不带 `fields`）。
+
+```ts
+rx.use(aiaoRxPluginTeam, { supabase, presenceFields: ['prId', 'branchId'] });
+const channel = team.channel('acme', { userId, sessionId: crypto.randomUUID() });
+channel.join();
+channel.view({ recordId: 'order-42', fields: { prId: 'pr-7', branchId: 'tasks/42' } });
+channel.state$.subscribe(state => {
+  if (state.revoked) lock(); // 失去了 read；只被降级时 lastRevocation.keepsRead 里有自己，不锁
+  render(state.presence.map(session => [session.userId, session.fields?.['prId']]));
+});
+```
 
 断开连接时插件离开它打开的全部频道：频道只离开、不结束（状态回到 `idle`，状态流照常），重新连接后可以再 `join()`。`channel.dispose()` 结束三条流，之后 `join()` 报错，要再加入就新开一个频道；已结束的频道交给三端的 `useTeamChannel` 时都停在最后的快照。
 
@@ -147,6 +164,8 @@ await client.query(text, values); // 提交才发，回滚不发
 await client.query('COMMIT');
 ```
 
+这条语句调 `public.rx_team_broadcast()`：`service_role` 与命令入口的角色 `rx_team_commands`（及其成员，US-343）能执行，应用自己的类别（如 `notices`）照样经它发，载荷照旧只有修订号、类别与标识；客户端角色执行不了。应用另有自己的服务端角色时，由应用的迁移授予执行权（`GRANT EXECUTE ON FUNCTION public.rx_team_broadcast(text, text, jsonb) TO <应用的角色>`，或让它成为 `rx_team_commands` 的成员），重跑参考 SQL 不收回。
+
 `./server` 不导入 `node:` 模块与数据库驱动，Node 与 Edge Function（Deno）都能导入；它依赖 `@aiao/supabase-jwt`（验签）、`@aiao/error-reporting`（错误上报）与 `@aiao/rx-plugin-working-tree/exchange`（交换记录的解析与指纹）。前端产物不引入它。
 
 ## 提交图的远端交换
@@ -159,6 +178,7 @@ working-tree 只交付了本地一半（`exportCommits()` / `importCommits()`）
 - **根**：每个分区至多一个根（没有父的提交）。第一台设备上传的根就是这个分区的根（`exportCommits()` 不给 `afterCommitId` 时交出整条历史，含启用时写下的基线）；其余设备在**空库**上启用之后先拉取（`importCommits()` 把本机的基线换成服务端那一份），再提交、上传。
 - **上传**：一批至多 100 个提交、请求体至多 4 MiB，父先于子，最后一个是新头。引用不存在时 `expectedHead` 为 `null`，链首要接在服务端已有的提交上（或是分区的第一个根）；引用存在时链首的父必须是 `expectedHead`，且它就是当前头，否则 `diverged` 并带回当前头。新提交的作者必须是调用者；内容指纹按平台规则（`@aiao/rx-plugin-working-tree/exchange`）复算；同一个提交 ID 已经存了另一份内容是 `conflict`。合并提交只由服务端写（US-322），上传里不收。
 - **幂等**：同一操作 ID 在 30 天内重发返回原回执、不重复写；同一个 ID 配了别的请求或别的调用者是 `idempotency`。过期之后同一 ID 按新请求处理，提交仍按提交 ID 去重。
+- **通知**（US-343）：上传成功提交时向团队频道发 `changed`（`refs`、引用名，不带团队修订号），经 `rx_team.commit_event()`，与上传同一个事务，回滚不发；不锁团队行，上传照旧不与成员命令、合并在团队行上串行。存储接口 `TeamCommitStore` 因此多了 `announceRef(teamId, ref)`，换别的数据库驱动时一并实现。
 - **下载**：`rx_team_commit_page(团队, 应用, 引用, 已知提交, 每页个数)` 交出已知提交之后到头为止的一页（至多 100 个），父先于子，可以原样交给 `importCommits()`；返回一个 jsonb，不受 PostgREST `max-rows` 截断。已知提交要在这条引用的第一父链上（本机只从这条引用导入时恒成立），否则报 `ancestry`。合并提交与它带进来的侧枝在同一页、侧枝在前。不是可读成员时返回 `null`（客户端报 `forbidden`）。
 - **工作台的主干按主干序号下载**（US-336）：引用是登记了工作台的分区的主干时，按 `rx_team.trunk_commits` 的主干序号取已知提交之后的合并提交，双父合并另带它的侧枝（按写入顺序在前），压缩合并压进去的分支提交不下发；页里的压缩合并另列在 `squashes`（主干上的版本、PR、候选引用、来源引用与合并时的来源头），页里没有时不带这一项。双父与单父的合并混存时照样成组下发。
 - **成本**：上传只读这一批与链首的父，与历史长度无关；主干的下载只走主干序号与侧枝序号两个索引的区间、不展开祖先，成本只与要下发的主干提交有关；任务分支的下载每页从头沿第一父链走到已知提交，成本与「已知提交之后的提交数」成正比（见 US-321「已知边界」）。
@@ -422,13 +442,13 @@ Deno.serve(teamCommitHandlerFromEnv(Deno.env.toObject(), { database, extension, 
 - **钩子**：`beforeUpload`（引用锁、回执与主干种子检查之后，`diverged` 之前）、`beforeOpenPull`（建与重开，`pull_exists` 之前）、`pullSteward`（谁掌舵：代替 PR 作者生成候选、关闭与重开，仍要 `edit`，掌舵人也不能审核）、`excludedReviewers`（另外的回避名单，回 `excluded_reviewer`；平台自己的回避仍是 `self_review`）、`mergeBlockers`（视图的 `blockers` 以 `extension` 结尾、细节在 `extensionBlockers`，合并回 `blocked` 并带 `details.extension`）、`beforeReplay`（重放之前再确认授权）、`afterCommand`（唯一写的钩子，平台写完之后、通知与回执之前；`output` 进结果的 `extension` 并随回执保存，`announce` 并进这条命令唯一的一次通知，上传不收）与 `mapError`。
 - **幂等**：钩子只在新请求上运行，重发同一操作 ID 只调 `beforeReplay`、原样交回回执（含 `extension`）。上传与建 PR 的请求体可带不透明的 `meta`（JSON 对象，至多 16 KiB），计入请求指纹（键序不影响）；不装扩展时带它回 `invalid`（`field: meta`）。
 - **错误**：扩展的拒绝用 `teamExtensionError()`，错误码不能是 `unauthenticated`、`idempotency`、`internal`、`diverged`、`unavailable`，`details.problem` 要带 `ext:` 前缀；不合规的错误与交回值、在只读存储上写入都是 `TeamExtensionFault`（500，交给 `onError`）。平台可重试的 SQLSTATE 一律 `unavailable`，扩展改不了；应用表上的唯一约束不再算可重试，交给 `mapError`（给拒绝、`transient` 或 `null`）。
-- **锁顺序**：团队行 → 成员行 → PR 行（`FOR NO KEY UPDATE`：扩展插入外键指向 PR 的行不会与合并死锁）→ 引用 → 根 → 应用的行。上传的钩子不能发通知、不能锁团队行、成员行与 PR 行，应用的表不要设外键到 `rx_team.members`。应用自己的命令用 `pgTeamTransaction(pool, {}, client => …)` 与 `pgTeamStore(client)` 按同一顺序加锁：改了阻塞或回避输入的命令先锁团队行，改了上传检查输入的命令另锁那条分支的引用。
+- **锁顺序**：团队行 → 成员行 → PR 行（`FOR NO KEY UPDATE`：扩展插入外键指向 PR 的行不会与合并死锁）→ 引用 → 根 → 应用的行。上传的钩子不能发通知（上传之后的 `refs` 通知由平台自己发，US-343）、不能锁团队行、成员行与 PR 行，应用的表不要设外键到 `rx_team.members`。应用自己的命令用 `pgTeamTransaction(pool, {}, client => …)` 与 `pgTeamStore(client)` 按同一顺序加锁：改了阻塞或回避输入的命令先锁团队行，改了上传检查输入的命令另锁那条分支的引用。
 - **测试**：`memoryTeamServer({ database: new MemoryTeamDatabase<AppTx, AppState>({ extension: { state, attach } }), extension })` 用同一个处理函数跑钩子；应用状态随事务提交与回滚，读模式拿冻结的副本，`lockLog` 给出钩子相对平台锁的位置，`serialize: true` 让并发的同一操作 ID 只执行一次。
 
 ## 网络中断
 
-关掉页面或离开频道，其他成员立即收到离开；网络中断（没有 FIN）时，在线状态由 Realtime 的空闲超时移除（约一分钟）。
+关掉页面或离开频道，其他成员立即收到离开；网络中断（没有 FIN）时，在线状态由 Realtime 的空闲超时移除（约一分钟）。被撤销（失去 read）的成员不等这个超时：其他成员的 `TeamChannel` 收到撤权事件就把他的会话从在线列表去掉（US-343）。
 
 ## 验收
 
-`pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，分三组跑：先在回滚的事务里比较拆分授权文件前后装出来的目录（US-335）；再只装 `01`～`07`、加一个测试用的应用授权函数，跑平台读取、频道与应用自己的 RLS 都可读、重跑 `02` 不碰应用函数的用例（US-335）；最后全部照装，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例，把命令入口以 Node 与 Edge Function 两种形态部署进栈的网络，用真实的 AiaoRx 设备跑上传、下载、分叉与授权的用例，以及数据 PR 的候选、审核、合并、回滚、幂等、schema 登记（含部署登记、预演与关掉成员会话登记，US-340）、压缩合并（US-336：单父版本、按主干序号下载与执行计划、设备落地、来源终态、两种形状混存）的用例、组合命令（一步送审、一键合并、批准并合并与自动合并，US-338）的用例，跑完删掉入口容器、整栈删除。`pnpm nx run rx-plugin-team:test-runtimes` 把命令入口的用例（提交交换与数据 PR）打包之后在 Node 与 Supabase Edge Runtime 里各跑一遍。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03`、`08` 三份（参数在 `scripts/team-sql.mjs`）。
+`pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，分三组跑：先在回滚的事务里比较拆分授权文件前后装出来的目录（US-335）；再只装 `01`～`07`、加一个测试用的应用授权函数，跑平台读取、频道与应用自己的 RLS 都可读、重跑 `02` 不碰应用函数的用例（US-335）；最后全部照装，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例（含 US-343 的上传之后广播、可扩展的在线信息、命令入口的角色发应用事件与撤权写明是否失去 read，两个入口各跑一遍），把命令入口以 Node 与 Edge Function 两种形态部署进栈的网络，用真实的 AiaoRx 设备跑上传、下载、分叉与授权的用例，以及数据 PR 的候选、审核、合并、回滚、幂等、schema 登记（含部署登记、预演与关掉成员会话登记，US-340）、压缩合并（US-336：单父版本、按主干序号下载与执行计划、设备落地、来源终态、两种形状混存）的用例、组合命令（一步送审、一键合并、批准并合并与自动合并，US-338）的用例，跑完删掉入口容器、整栈删除。`pnpm nx run rx-plugin-team:test-runtimes` 把命令入口的用例（提交交换与数据 PR）打包之后在 Node 与 Supabase Edge Runtime 里各跑一遍。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03`、`08` 三份（参数在 `scripts/team-sql.mjs`）。

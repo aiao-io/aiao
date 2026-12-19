@@ -2,7 +2,7 @@ import { AiaoRx, AiaoRxPluginBase, getEntityMetadata, IAiaoRxPlugin, Plugin, typ
 import type { WorkingTreeManager } from '@aiao/rx-plugin-working-tree';
 import type { LifecycleScope } from '@aiao/utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { TeamChannel } from './channel.js';
+import { assertTeamPresenceFields, TeamChannel } from './channel.js';
 import type { TeamCommitPartition } from './commit-protocol.js';
 import { TeamCommitSync, type TeamCommitCheckout } from './commit-sync.js';
 import { TeamCommitClient } from './commits.js';
@@ -47,6 +47,12 @@ export interface AiaoRxPluginTeamOptions {
    * （推送与离线重放都不会带上它们）；本库推送到主干在发出之前就被拒，主干只经数据 PR 的合并推进。
    */
   prOnly?: TeamPrOnlyOptions;
+  /**
+   * 应用登记的在线字段（US-343，如 `['prId', 'branchId']`）：交给 {@link AiaoRxPluginTeam.channel} 打开的每个频道，
+   * `view()` 带上它们一并上报，在线列表的每个会话带 `fields`，发送前与接收后都按它过滤（未登记的字段、超长的值整条丢弃）。
+   * 至多 16 个、不重复，每个以字母开头、只含字母数字与下划线。不给时与之前相同。
+   */
+  presenceFields?: readonly string[];
 }
 
 /**
@@ -66,11 +72,12 @@ function assertLocalOnly(rx: AiaoRx, entity: EntityType): string {
  * 团队插件：成员与邀请命令的客户端，以及团队私有频道。
  *
  * @remarks
- * 经 {@link AiaoRxPluginTeam.channel} 打开的频道收到点名本会话成员的撤权事件时，插件立即调 `rx.grants.refresh()` 重读授权快照
- * （Supabase 适配器读 `rx_caller_grants()`，被撤掉的作用域随之消失）；刷新失败（离线等）只记日志，下一次同步进门时核心照常再读。
- * 断开连接时插件离开它打开的全部频道（只离开、不结束：重新连接后可以再 `join()`）。配了命令入口（`commands`）时，
- * {@link AiaoRxPluginTeam.commitSync} 把本库的工作树与服务端的提交图接起来（US-321），{@link AiaoRxPluginTeam.pull} 给出
- * 数据 PR 的会话（US-322）；声明了仅经 PR 的实体时（`prOnly`），推送到主干在发出之前就被拒。拿实例走 `rx.getPlugins('team')`。
+ * 经 {@link AiaoRxPluginTeam.channel} 打开的频道收到点名本会话成员的撤权事件时（只被降级、仍持有 read 的也算），插件立即调
+ * `rx.grants.refresh()` 重读授权快照（Supabase 适配器读 `rx_caller_grants()`，被撤掉的作用域与权限随之消失）；
+ * 刷新失败（离线等）只记日志，下一次同步进门时核心照常再读。断开连接时插件离开它打开的全部频道（只离开、不结束：
+ * 重新连接后可以再 `join()`）。配了命令入口（`commands`）时，{@link AiaoRxPluginTeam.commitSync} 把本库的工作树与
+ * 服务端的提交图接起来（US-321），{@link AiaoRxPluginTeam.pull} 给出数据 PR 的会话（US-322）；声明了仅经 PR 的实体时
+ * （`prOnly`），推送到主干在发出之前就被拒。拿实例走 `rx.getPlugins('team')`。
  *
  * @example
  * ```ts
@@ -84,6 +91,7 @@ export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin 
   readonly #supabase: SupabaseClient;
   readonly #channels = new Set<TeamChannel>();
   readonly #prOnly: ReadonlySet<string>;
+  readonly #presenceFields: readonly string[];
   /** 作用域式生命周期：断开连接时离开打开的频道。 */
   readonly lifecycle = 'scoped' as const;
   /** 插件名。 */
@@ -99,8 +107,8 @@ export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin 
 
   /**
    * @param rx - 宿主实例
-   * @param options - Supabase 客户端、命令入口与仅经 PR 的声明
-   * @throws Error 没有传 Supabase 客户端；仅经 PR 的实体在本库上的生效同步配置有远端
+   * @param options - Supabase 客户端、命令入口、仅经 PR 的声明与登记的在线字段
+   * @throws Error 没有传 Supabase 客户端；仅经 PR 的实体在本库上的生效同步配置有远端；登记的在线字段名不合规
    */
   constructor(rx: AiaoRx, options: AiaoRxPluginTeamOptions | undefined) {
     super(rx);
@@ -118,6 +126,8 @@ export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin 
       : null;
     this.#prOnly = new Set((options.prOnly?.entities ?? []).map(entity => assertLocalOnly(rx, entity)));
     this.trunk = options.prOnly?.trunk ?? 'main';
+    this.#presenceFields = options.presenceFields ?? [];
+    assertTeamPresenceFields(this.#presenceFields);
   }
 
   /** 断开连接时离开本插件打开的全部频道；频道不结束，重新连接后再加入的，下一次断开照样离开。 */
@@ -131,7 +141,8 @@ export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin 
   }
 
   /**
-   * 打开一个团队的私有频道（还没加入，调 `join()` 加入）；收到点名本会话成员的撤权事件时重读授权快照。
+   * 打开一个团队的私有频道（还没加入，调 `join()` 加入），带上插件选项登记的在线字段；收到点名本会话成员的撤权事件时
+   * （只被降级的也算）重读授权快照。
    *
    * @param teamId - 团队标识
    * @param session - 当前用户与本页面的会话标识
@@ -141,6 +152,7 @@ export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin 
     const channel = new TeamChannel(this.#supabase, {
       teamId,
       session,
+      presenceFields: this.#presenceFields,
       onRevoked: () => {
         this.rx.grants.refresh().catch((error: unknown) => {
           console.warn('[AiaoRX] team: refreshing grants after a revocation failed', error);

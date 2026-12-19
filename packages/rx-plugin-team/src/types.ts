@@ -12,11 +12,20 @@ export interface TeamPresence {
   readonly userId: string;
   /** 正在看的记录；没有为 null。 */
   readonly recordId: string | null;
+  /**
+   * 应用登记的在线字段（US-343，频道或插件选项的 `presenceFields`）：登记过的每个字段一项，没上报的为 null；
+   * 没登记字段时不出现。
+   */
+  readonly fields?: Readonly<Record<string, string | null>>;
 }
 
 /** 服务端发的变更通知：只含团队修订号、类别与标识，客户端据此决定重读什么。 */
 export interface TeamChangeEvent {
-  readonly revision: number;
+  /**
+   * 团队修订号。上传之后的通知（`refs`，US-343）不带它、为 null：上传不锁团队行，拿不到修订号，收到时按「去读一下」处理，
+   * 不靠修订号去重。
+   */
+  readonly revision: number | null;
   /** 变了什么，例如 `members`（成员变动）；应用的服务端可以发自己的类别。 */
   readonly kinds: readonly string[];
   /** 相关的标识，例如成员变动时是成员的用户标识。 */
@@ -27,6 +36,11 @@ export interface TeamChangeEvent {
 export interface TeamRevokeEvent {
   readonly revision: number;
   readonly userIds: readonly string[];
+  /**
+   * 其中仍持有 read 的成员（只被降级，US-343）。成员变动的触发器总是写明（都失去了 read 时为空数组）；不带它的事件
+   * （服务端经 `teamEventStatement` 发的、US-343 之前的参考 SQL 发的）按都失去了 read 算。
+   */
+  readonly keepsRead?: readonly string[];
 }
 
 /**
@@ -45,7 +59,7 @@ export interface TeamChannelState {
   readonly presence: readonly TeamPresence[];
   readonly lastChange: TeamChangeEvent | null;
   readonly lastRevocation: TeamRevokeEvent | null;
-  /** 收到过点名本会话成员的撤权事件。 */
+  /** 收到过点名本会话成员、且他失去了 read 的撤权事件（只被降级不算，US-343）。 */
   readonly revoked: boolean;
 }
 
@@ -55,9 +69,13 @@ export interface TeamSession {
   readonly sessionId: string;
 }
 
-/** 本会话上报的位置：正在看的记录，没有为 null。 */
+/** 本会话上报的位置：正在看的记录，没有为 null；以及应用登记的在线字段。 */
 export interface TeamViewContext {
   readonly recordId: string | null;
+  /**
+   * 应用登记的在线字段（US-343）：只能是登记过的字段，值是 1～256 个字符的字符串或 null；没给的字段按 null 上报。
+   */
+  readonly fields?: Readonly<Record<string, string | null>>;
 }
 
 /** 团队的一名有效成员（`rx_team_members()` 的一行）。 */

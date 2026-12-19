@@ -85,6 +85,7 @@ describe('A：不装扩展时的存储调用序列', () => {
         "lockRoot",
         "insertCommits",
         "writeRef",
+        "announceRef",
         "writeReceipt",
         "sweepReceipts",
       ]
@@ -100,6 +101,7 @@ describe('A：不装扩展时的存储调用序列', () => {
         "readCommits",
         "insertCommits",
         "writeRef",
+        "announceRef",
         "writeReceipt",
         "sweepReceipts",
       ]
@@ -114,6 +116,7 @@ describe('A：不装扩展时的存储调用序列', () => {
         "readCommits",
         "insertCommits",
         "writeRef",
+        "announceRef",
         "writeReceipt",
         "sweepReceipts",
       ]
@@ -130,6 +133,7 @@ describe('A：不装扩展时的存储调用序列', () => {
         "lockRoot",
         "insertCommits",
         "writeRef",
+        "announceRef",
         "writeReceipt",
         "sweepReceipts",
       ]
@@ -452,10 +456,14 @@ const writes = new Set([
   'insertReview',
   'insertAudit',
   'announce',
+  'announceRef',
   'writeReceipt',
   'writePullReceipt',
   'sweepReceipts'
 ]);
+
+/** 通知与回执（上传之后的通知 `announceRef` 是 US-343 加的）。 */
+const notices = new Set(['announce', 'announceRef', 'writeReceipt', 'writePullReceipt']);
 
 /** 钩子的位置：检查、推导与重放钩子在回执查找之后；afterCommand 之后只剩通知与回执；重放只有 beforeReplay。 */
 function assertPlacement(calls: readonly string[]): void {
@@ -468,11 +476,9 @@ function assertPlacement(calls: readonly string[]): void {
   if (after < 0) return;
   const tail = calls.slice(after + 1);
   expect(tail).toEqual(
-    calls.includes('readReceipt') ? ['writeReceipt', 'sweepReceipts'] : ['announce', 'writePullReceipt']
+    calls.includes('readReceipt') ? ['announceRef', 'writeReceipt', 'sweepReceipts'] : ['announce', 'writePullReceipt']
   );
-  expect(
-    calls.slice(0, after).filter(call => call === 'announce' || call === 'writeReceipt' || call === 'writePullReceipt')
-  ).toEqual([]);
+  expect(calls.slice(0, after).filter(call => notices.has(call))).toEqual([]);
 }
 
 describe('B：钩子在调用序列里的位置', () => {
@@ -673,6 +679,7 @@ describe('B：钩子在调用序列里的位置', () => {
           "insertCommits",
           "writeRef",
           "▶afterCommand",
+          "announceRef",
           "writeReceipt",
           "sweepReceipts",
         ],

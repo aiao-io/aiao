@@ -92,7 +92,8 @@ export interface MemoryTeamState<S = undefined> {
   pullReceipts: Record<string, TeamPullStoredReceipt & { at: number }>;
   teams: Record<string, { revision: number }>;
   members: Record<string, TeamMemberState & { active: boolean; verified: boolean }>;
-  events: { teamId: string; revision: number; kinds: readonly string[]; ids: readonly string[] }[];
+  /** 发到团队频道的 `changed`：上传之后的（US-343）不带团队修订号，为 `null` */
+  events: { teamId: string; revision: number | null; kinds: readonly string[]; ids: readonly string[] }[];
   sequence: number;
   /** 应用自己的状态（US-334）；不装扩展为 `undefined` */
   extension: S;
@@ -376,6 +377,10 @@ class MemoryStore<S> implements TeamPullStore {
   async sweepReceipts(partition: TeamCommitPartition, before: Date): Promise<void> {
     for (const [stored, receipt] of Object.entries(this.#state.receipts))
       if (inPartition(partition)(stored) && receipt.at < before.getTime()) delete this.#state.receipts[stored];
+  }
+
+  async announceRef(teamId: string, ref: string): Promise<void> {
+    this.#state.events.push({ teamId, revision: null, kinds: ['refs'], ids: [ref] });
   }
 
   async lockTeam(teamId: string): Promise<boolean> {

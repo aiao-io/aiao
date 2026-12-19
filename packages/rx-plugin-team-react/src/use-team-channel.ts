@@ -6,7 +6,9 @@ import { useCallback, useSyncExternalStore } from 'react';
  *
  * @remarks
  * 字段与 `TeamChannelState` 一一对应：`status`、`presence`、`lastChange`、`lastRevocation`、`revoked`，取值就是普通只读值。
- * 状态没变时引用稳定（同一个对象跨 render 复用），可以放进 `useEffect` / `useMemo` 的依赖数组。
+ * 状态没变时引用稳定（同一个对象跨 render 复用），可以放进 `useEffect` / `useMemo` 的依赖数组。US-343 起：`presence` 去掉了
+ * 失去 read 的成员，频道登记了在线字段时每个会话带 `fields`；`lastChange.revision` 在上传之后的 `refs` 通知里为 null；
+ * `lastRevocation.keepsRead` 写明其中仍持有 read 的成员；`revoked` 只在本会话的成员失去 read 时为真（只被降级不算）。
  *
  * 三端等价实现：Angular `useTeamChannel`（每个字段一个 `Signal`）、Vue `useTeamChannel`（每个字段一个 `ComputedRef`），
  * 字段名与语义完全一致，只是容器形态不同。

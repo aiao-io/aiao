@@ -192,3 +192,165 @@ describe('TeamChannel', () => {
     expect(channel.snapshot.status).toBe('idle');
   });
 });
+
+describe('US-343 团队实时补齐', () => {
+  const fields = ['prId', 'branchId'] as const;
+
+  function openWith(presenceFields: readonly string[] = fields, onRevoked = vi.fn()) {
+    const supabase = new FakeSupabase();
+    const channel = new TeamChannel(supabase.client, { teamId: 'acme', session, onRevoked, presenceFields });
+    channel.join();
+    supabase.last.status('SUBSCRIBED');
+    return { supabase, channel, onRevoked };
+  }
+
+  it('AC#1 上传之后的 changed 不带团队修订号：解析为 revision: null，照样进状态与事件流', () => {
+    expect(parseTeamChange({ kinds: ['refs'], ids: ['tasks/a'] })).toEqual({
+      revision: null,
+      kinds: ['refs'],
+      ids: ['tasks/a']
+    });
+    expect(parseTeamChange({ revision: null, kinds: ['refs'], ids: ['tasks/a'] })).toBeUndefined();
+    const { supabase, channel } = openWith([]);
+    const changes: unknown[] = [];
+    channel.changes$.subscribe(event => changes.push(event));
+    supabase.last.emit('broadcast', 'changed', { payload: { kinds: ['refs'], ids: ['tasks/a'] } });
+    expect(channel.snapshot.lastChange).toEqual({ revision: null, kinds: ['refs'], ids: ['tasks/a'] });
+    expect(changes).toEqual([{ revision: null, kinds: ['refs'], ids: ['tasks/a'] }]);
+  });
+
+  it('AC#3 登记了在线字段：view 带上它们一并上报（没给的报 null），其他成员读到', () => {
+    const { supabase, channel } = openWith();
+    expect(supabase.last.tracked).toEqual([
+      { userId: 'user-a', recordId: null, fields: { prId: null, branchId: null } }
+    ]);
+    channel.view({ recordId: 'order-1', fields: { prId: 'pr-7', branchId: 'tasks/a' } });
+    channel.view({ recordId: 'order-1', fields: { branchId: 'tasks/a', prId: 'pr-7' } });
+    channel.view({ recordId: 'order-1', fields: { prId: 'pr-7' } });
+    expect(supabase.last.tracked.slice(1)).toEqual([
+      { userId: 'user-a', recordId: 'order-1', fields: { prId: 'pr-7', branchId: 'tasks/a' } },
+      { userId: 'user-a', recordId: 'order-1', fields: { prId: 'pr-7', branchId: null } }
+    ]);
+    supabase.last.presence = {
+      'session-b': [{ userId: 'user-b', recordId: 'order-1', fields: { prId: 'pr-7', branchId: 'tasks/a' } }]
+    };
+    supabase.last.emit('presence', 'sync');
+    expect(channel.snapshot.presence).toEqual([
+      { sessionId: 'session-b', userId: 'user-b', recordId: 'order-1', fields: { prId: 'pr-7', branchId: 'tasks/a' } }
+    ]);
+  });
+
+  it('AC#3 收到的在线信息带未登记的字段或超长的值：整条丢弃；缺登记的字段按 null；字段不是对象也丢弃', () => {
+    const presence = teamPresenceOf(
+      {
+        'session-a': [{ userId: 'user-a', recordId: null, fields: { prId: 'pr-1', branchId: 'tasks/a' } }],
+        'session-b': [{ userId: 'user-b', recordId: null }],
+        'session-c': [{ userId: 'user-c', recordId: null, fields: { prId: 'pr-1', secret: 'x' } }],
+        'session-d': [{ userId: 'user-d', recordId: null, fields: { prId: 'x'.repeat(257) } }],
+        'session-e': [{ userId: 'user-e', recordId: null, fields: { prId: 7 } }],
+        'session-f': [{ userId: 'user-f', recordId: null, fields: ['pr-1'] }],
+        'session-g': [{ userId: 'user-g', recordId: null, fields: { prId: 'x'.repeat(256), branchId: null } }]
+      },
+      fields
+    );
+    expect(presence).toEqual([
+      { sessionId: 'session-a', userId: 'user-a', recordId: null, fields: { prId: 'pr-1', branchId: 'tasks/a' } },
+      { sessionId: 'session-b', userId: 'user-b', recordId: null, fields: { prId: null, branchId: null } },
+      { sessionId: 'session-g', userId: 'user-g', recordId: null, fields: { prId: 'x'.repeat(256), branchId: null } }
+    ]);
+    // 没登记字段时与之前相同：在线信息里的 fields 不看、也不交出
+    expect(teamPresenceOf({ 'session-c': [{ userId: 'user-c', recordId: null, fields: { secret: 'x' } }] })).toEqual([
+      { sessionId: 'session-c', userId: 'user-c', recordId: null }
+    ]);
+  });
+
+  it('AC#3 发送前按登记过滤：未登记的字段、超长或不是字符串的值报错，不上报', () => {
+    const { supabase, channel } = openWith();
+    expect(() => channel.view({ recordId: null, fields: { secret: 'x' } })).toThrow(/secret/);
+    expect(() => channel.view({ recordId: null, fields: { prId: 'x'.repeat(257) } })).toThrow(/prId/);
+    expect(() => channel.view({ recordId: null, fields: { prId: 7 as unknown as string } })).toThrow(/prId/);
+    expect(supabase.last.tracked).toHaveLength(1);
+    const plain = openWith([]);
+    expect(() => plain.channel.view({ recordId: null, fields: { prId: 'pr-1' } })).toThrow(/prId/);
+    plain.channel.view({ recordId: null, fields: {} });
+    expect(plain.supabase.last.tracked).toEqual([{ userId: 'user-a', recordId: null }]);
+  });
+
+  it('AC#3 登记的字段名要合规、不重复、至多 16 个', () => {
+    const client = new FakeSupabase().client;
+    const make = (presenceFields: readonly string[]) =>
+      new TeamChannel(client, { teamId: 'acme', session, presenceFields });
+    expect(() => make(['pr id'])).toThrow(/presence field/);
+    expect(() => make(['prId', 'prId'])).toThrow(/presence field/);
+    expect(() => make(Array.from({ length: 17 }, (_, index) => `f${index}`))).toThrow(/presence field/);
+    expect(() => make(Array.from({ length: 16 }, (_, index) => `f${index}`))).not.toThrow();
+  });
+
+  it('AC#5 撤权写明是否失去 read：只被降级时不置 revoked、照样回调（刷新授权），失去 read 才置 revoked', () => {
+    expect(parseTeamRevocation({ revision: 4, userIds: ['u1'], keepsRead: ['u1'] })).toEqual({
+      revision: 4,
+      userIds: ['u1'],
+      keepsRead: ['u1']
+    });
+    expect(parseTeamRevocation({ revision: 4, userIds: ['u1'], keepsRead: 'u1' })).toBeUndefined();
+    const { supabase, channel, onRevoked } = openWith([]);
+    supabase.last.emit('broadcast', 'revoked', {
+      payload: { revision: 5, userIds: ['user-a'], keepsRead: ['user-a'] }
+    });
+    expect(channel.snapshot).toMatchObject({
+      revoked: false,
+      lastRevocation: { revision: 5, userIds: ['user-a'], keepsRead: ['user-a'] }
+    });
+    expect(onRevoked).toHaveBeenCalledTimes(1);
+    supabase.last.emit('broadcast', 'revoked', { payload: { revision: 6, userIds: ['user-a'], keepsRead: [] } });
+    expect(channel.snapshot).toMatchObject({ revoked: true, lastRevocation: { revision: 6, keepsRead: [] } });
+    expect(onRevoked).toHaveBeenCalledTimes(2);
+  });
+
+  it('AC#6 别人失去 read：他的会话立即从在线列表去掉；只被降级的照常显示；他的会话没了之后不再记着', () => {
+    const { supabase, channel } = openWith([]);
+    const online = {
+      'session-b': [{ userId: 'user-b', recordId: null }],
+      'session-c': [{ userId: 'user-c', recordId: 'order-1' }],
+      'session-c2': [{ userId: 'user-c', recordId: null }]
+    };
+    supabase.last.presence = online;
+    supabase.last.emit('presence', 'sync');
+    supabase.last.emit('broadcast', 'revoked', {
+      payload: { revision: 7, userIds: ['user-b'], keepsRead: ['user-b'] }
+    });
+    expect(channel.snapshot.presence.map(entry => entry.sessionId)).toEqual(['session-b', 'session-c', 'session-c2']);
+    supabase.last.emit('broadcast', 'revoked', { payload: { revision: 8, userIds: ['user-c'], keepsRead: [] } });
+    expect(channel.snapshot.presence.map(entry => entry.sessionId)).toEqual(['session-b']);
+    expect(channel.snapshot.revoked).toBe(false);
+    // 被撤销者的旧连接还挂着（在线超时之前）：之后的同步照样去掉
+    supabase.last.emit('presence', 'sync');
+    expect(channel.snapshot.presence.map(entry => entry.sessionId)).toEqual(['session-b']);
+    // 旧连接断开之后不再记着他：重新加入团队、重新上线就照常显示
+    supabase.last.presence = { 'session-b': online['session-b'] };
+    supabase.last.emit('presence', 'sync');
+    supabase.last.presence = online;
+    supabase.last.emit('presence', 'sync');
+    expect(channel.snapshot.presence.map(entry => entry.sessionId)).toEqual(['session-b', 'session-c', 'session-c2']);
+  });
+
+  it('AC#6 不带 keepsRead 的撤权（服务端语句、旧版 SQL）按失去 read 算：别人从在线列表去掉，自己置 revoked', () => {
+    const { supabase, channel } = openWith([]);
+    supabase.last.presence = { 'session-b': [{ userId: 'user-b', recordId: null }] };
+    supabase.last.emit('presence', 'sync');
+    supabase.last.emit('broadcast', 'revoked', { payload: { revision: 9, userIds: ['user-b', 'user-a'] } });
+    expect(channel.snapshot).toMatchObject({ presence: [], revoked: true });
+  });
+
+  it('AC#6 离开再加入：还挂着的被撤销会话在新频道的同步里照样去掉', () => {
+    const { supabase, channel } = openWith([]);
+    const online = { 'session-b': [{ userId: 'user-b', recordId: null }] };
+    supabase.last.emit('broadcast', 'revoked', { payload: { revision: 3, userIds: ['user-b'], keepsRead: [] } });
+    channel.leave();
+    channel.join();
+    supabase.last.status('SUBSCRIBED');
+    supabase.last.presence = online;
+    supabase.last.emit('presence', 'sync');
+    expect(channel.snapshot.presence).toEqual([]);
+  });
+});

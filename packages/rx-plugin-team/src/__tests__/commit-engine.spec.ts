@@ -321,3 +321,81 @@ describe('uploadTeamCommits：在一个事务里核对、写入并推进引用',
     expect((await upload(database, bob, uploadBody('main', null, [rootCommit()]))).created).toBe(1);
   });
 });
+
+describe('US-343 上传之后广播', () => {
+  it('AC#1 上传成功：团队频道收到 changed（refs，带引用名，不带团队修订号），团队修订号不动', async () => {
+    const { database } = await seeded();
+    expect(database.state.events).toEqual([{ teamId: 'acme', revision: null, kinds: ['refs'], ids: ['tasks/x'] }]);
+    await upload(database, alice, uploadBody('tasks/x-2', null, chainOf('c2', alice, 1, 'n')));
+    expect(database.state.events.at(-1)).toEqual({
+      teamId: 'acme',
+      revision: null,
+      kinds: ['refs'],
+      ids: ['tasks/x-2']
+    });
+    expect(database.state.teams['acme'].revision).toBe(0);
+  });
+
+  it('AC#1 上传失败或重发同一操作 ID：不发', async () => {
+    const { database } = await seeded();
+    const body = uploadBody('tasks/x', 'c2', chainOf('c2', alice, 1, 'a'), 'op-again');
+    await upload(database, alice, body);
+    const sent = database.state.events.length;
+    await upload(database, alice, body);
+    expect(
+      (await rejection(upload(database, alice, uploadBody('tasks/x', 'c2', chainOf('c2', alice, 1, 'z'))))).code
+    ).toBe('diverged');
+    expect(
+      (await rejection(upload(database, carol, uploadBody('tasks/y', 'c2', chainOf('c2', carol, 1, 'y'))))).code
+    ).toBe('forbidden');
+    expect(database.state.events).toHaveLength(sent);
+  });
+
+  it('AC#1 写下回执之前失败：整笔回滚，事件也不留', async () => {
+    const { database } = await seeded();
+    const sent = database.state.events.length;
+    database.failOn('writeReceipt');
+    await expect(upload(database, alice, uploadBody('tasks/x', 'c2', chainOf('c2', alice, 1, 'f')))).rejects.toThrow(
+      /injected failure/
+    );
+    expect(database.state.events).toHaveLength(sent);
+  });
+
+  it('AC#2 广播不锁团队行：上传的事务只锁成员行与引用（与之前相同），通知排在写引用之后、回执之前', async () => {
+    const { database } = await seeded();
+    const calls: string[] = [];
+    const recorded: TeamCommitDatabase = {
+      transaction: work =>
+        database.transaction(store =>
+          work(
+            new Proxy(store, {
+              get: (target, property, receiver) => {
+                const value: unknown = Reflect.get(target, property, receiver);
+                if (typeof value !== 'function') return value;
+                return (...args: unknown[]) => {
+                  calls.push(String(property));
+                  return (value as (...items: unknown[]) => unknown).apply(target, args);
+                };
+              }
+            })
+          )
+        )
+    };
+    await uploadTeamCommits(
+      recorded,
+      alice,
+      parseTeamCommitUpload(acme, uploadBody('tasks/x', 'c2', chainOf('c2', alice, 1, 'l'))),
+      { now }
+    );
+    expect(database.lockLog.at(-1)).toEqual([
+      { lock: 'member', key: alice },
+      { lock: 'ref', key: 'tasks/x' }
+    ]);
+    expect(calls.slice(calls.indexOf('writeRef'))).toEqual([
+      'writeRef',
+      'announceRef',
+      'writeReceipt',
+      'sweepReceipts'
+    ]);
+  });
+});

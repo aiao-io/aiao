@@ -70,6 +70,16 @@ describe('teamCommitHandler：POST /teams/:teamId/apps/:appId/commits', () => {
     expect(await (await post(handler, firstUpload(), { userId: alice })).json()).toEqual(first);
   });
 
+  it('US-343 AC#1 上传成功之后团队频道收到 changed（refs，带引用名，不带修订号）；重发与被拒的上传不发', async () => {
+    const { handler, database } = setup();
+    await post(handler, firstUpload(), { userId: alice });
+    await post(handler, firstUpload(), { userId: alice });
+    const diverged = await post(handler, uploadBody('tasks/x', 'c1', chainOf('c1', alice, 1, 'a')), { userId: alice });
+    expect(diverged.status).toBe(409);
+    expect((await post(handler, firstUpload(), { userId: carol })).status).toBe(403);
+    expect(database.state.events).toEqual([{ teamId: 'acme', revision: null, kinds: ['refs'], ids: ['tasks/x'] }]);
+  });
+
   it('没有令牌或令牌无效：401，不碰存储', async () => {
     const { handler, database } = setup();
     const missing = await post(handler, firstUpload());

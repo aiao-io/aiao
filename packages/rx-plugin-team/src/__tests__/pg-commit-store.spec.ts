@@ -253,4 +253,12 @@ describe('pgCommitDatabase：存储的读写', () => {
     expect(swept.text).toContain('SKIP LOCKED');
     expect(swept.values).toEqual(['acme', 'notes', at, 100]);
   });
+
+  it('US-343 上传之后的通知：经 rx_team.commit_event()（不锁团队行），参数是团队与引用名', async () => {
+    const pool = new FakePool();
+    await within(pool, store => store.announceRef('acme', 'tasks/x'));
+    expect(pool.sent.slice(3, -1)).toEqual([
+      { text: 'SELECT rx_team.commit_event($1, $2)', values: ['acme', 'tasks/x'] }
+    ]);
+  });
 });

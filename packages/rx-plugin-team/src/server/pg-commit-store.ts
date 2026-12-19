@@ -7,7 +7,8 @@
  * `npm:pg`（经 Supavisor 的 transaction 模式）。连接的数据库角色是 `rx_team_commands` 的成员，不是 postgres 或 service_role。
  *
  * 引用与分区的根各用一把事务级咨询锁：同一条引用上的两次上传排队（第二次看到的是第一次推进之后的头，以 `diverged` 拒绝），
- * 同一个分区里两个设备同时上传各自的根时只有一个成功。成员资格由 `rx_team.commit_writer()` 判定并锁住成员行。
+ * 同一个分区里两个设备同时上传各自的根时只有一个成功。成员资格由 `rx_team.commit_writer()` 判定并锁住成员行；上传之后的
+ * 团队频道通知经 `rx_team.commit_event()`（US-343，不锁团队行）。
  * 可重试的数据库错误（序列化失败、死锁、超时、锁等待超时、同时写同一个提交、连接问题）换成 `unavailable`，
  * 客户端用同一个操作 ID 重发；其余错误原样抛出，由入口按 500 上报。
  */
@@ -343,6 +344,10 @@ export class PgCommitStore implements TeamCommitStore {
          WHERE team_id = $1 AND app_id = $2 AND created_at < $3 ORDER BY created_at LIMIT $4 FOR UPDATE SKIP LOCKED))`,
       [partition.teamId, partition.appId, before, sweepLimit]
     );
+  }
+
+  async announceRef(teamId: string, ref: string): Promise<void> {
+    await this.client.query('SELECT rx_team.commit_event($1, $2)', [teamId, ref]);
   }
 }
 

@@ -54,6 +54,52 @@ describe('AiaoRxPluginTeam', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it('US-343 AC#5 只被降级（撤权事件写明仍持有 read）：照样重读授权快照，频道不置 revoked', async () => {
+    const supabase = new FakeSupabase();
+    const refresh = vi.fn(() => Promise.resolve());
+    const plugin = aiaoRxPluginTeam(rxWith(refresh), { supabase: supabase.client }) as AiaoRxPluginTeam;
+    const channel = plugin.channel('acme', { userId: 'user-a', sessionId: 's' });
+    channel.join();
+    supabase.last.emit('broadcast', 'revoked', {
+      payload: { revision: 1, userIds: ['user-a'], keepsRead: ['user-a'] }
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(channel.snapshot.revoked).toBe(false);
+  });
+
+  it('US-343 AC#3 插件选项登记的在线字段交给它打开的每个频道：上报时带上，读在线列表时按它过滤', () => {
+    const supabase = new FakeSupabase();
+    const plugin = new AiaoRxPluginTeam(
+      rxWith(() => Promise.resolve()),
+      { supabase: supabase.client, presenceFields: ['prId', 'branchId'] }
+    );
+    const channel = plugin.channel('acme', { userId: 'user-a', sessionId: 's' });
+    channel.view({ recordId: null, fields: { prId: 'pr-1' } });
+    channel.join();
+    supabase.last.status('SUBSCRIBED');
+    expect(supabase.last.tracked).toEqual([
+      { userId: 'user-a', recordId: null, fields: { prId: 'pr-1', branchId: null } }
+    ]);
+    supabase.last.presence = {
+      'session-b': [{ userId: 'user-b', recordId: null, fields: { branchId: 'tasks/b' } }],
+      'session-c': [{ userId: 'user-c', recordId: null, fields: { secret: 'x' } }]
+    };
+    supabase.last.emit('presence', 'sync');
+    expect(channel.snapshot.presence).toEqual([
+      { sessionId: 'session-b', userId: 'user-b', recordId: null, fields: { prId: null, branchId: 'tasks/b' } }
+    ]);
+  });
+
+  it('US-343 AC#3 插件选项登记的在线字段不合规：建插件时就报错', () => {
+    expect(
+      () =>
+        new AiaoRxPluginTeam(
+          rxWith(() => Promise.resolve()),
+          { supabase: new FakeSupabase().client, presenceFields: ['pr-id'] }
+        )
+    ).toThrow(/presence fields/);
+  });
+
   it('重读失败（离线等）只记日志', async () => {
     const supabase = new FakeSupabase();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -267,6 +313,23 @@ describe('@aiao/rx-plugin-team/server', () => {
       ...Array.from({ length: 3 }, () => 'sql/04-members.sql NO KEY UPDATE'),
       'sql/07-pulls.sql NO KEY UPDATE'
     ]);
+  });
+
+  it('US-343 上传之后的通知 rx_team.commit_event() 不读不锁团队行；命令入口的角色能执行广播入口；撤权写明是否失去 read', () => {
+    const packageRoot = path.join(import.meta.dirname, '..', '..');
+    const text = (file: string) => readFileSync(path.join(packageRoot, file), 'utf8');
+    const commits = text('sql/06-commits.sql');
+    const start = commits.indexOf('CREATE OR REPLACE FUNCTION rx_team.commit_event(');
+    expect(start).toBeGreaterThan(0);
+    const body = commits.slice(start, commits.indexOf('$$;', start));
+    expect(body).toContain("rx_team.send(p_team_id, 'changed'");
+    expect(body).not.toContain('rx_team.teams');
+    expect(body).not.toContain('revision');
+    expect(commits).toContain('GRANT EXECUTE ON FUNCTION rx_team.commit_event(text, text) TO rx_team_commands;');
+    expect(commits).toContain(
+      'GRANT EXECUTE ON FUNCTION public.rx_team_broadcast(text, text, jsonb) TO rx_team_commands;'
+    );
+    expect(text('sql/05-realtime.sql')).toContain("'keepsRead'");
   });
 
   it('提交交换的引擎与命令入口（US-321）从 ./server 交出', () => {

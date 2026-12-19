@@ -3,7 +3,7 @@
 -- ============================================
 -- 提交、提交变更与引用三张表存 working-tree 的交换记录，按分区（团队 × 应用）隔离；另有一张幂等回执表。
 --   - 写入只经命令入口（@aiao/rx-plugin-team/server 的 TypeScript 引擎）：它以专用角色 rx_team_commands 连库，校验父链、作者与
---     内容指纹之后在一个事务里写提交、按预期头推进引用、记回执。客户端（authenticated）对四张表没有任何权限；
+--     内容指纹之后在一个事务里写提交、按预期头推进引用、通知团队频道（US-343）、记回执。客户端（authenticated）对四张表没有任何权限；
 --   - 读取只经只读投影：public.rx_team_refs（引用与头）与 public.rx_team_commit_page()（某个已知提交之后的提交，按页、父先于子，
 --     形状就是 importCommits() 收的批次；返回一个 jsonb，不受 PostgREST max-rows 截断）。两者都只对该团队的可读成员给出内容
 --     （按 rx_caller_scopes('read') 判定，与授权快照、团队频道同口径），其余调用者读到空。
@@ -148,6 +148,23 @@ END
 $$;
 REVOKE ALL ON FUNCTION rx_team.commit_writer(text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION rx_team.commit_writer(text, text) TO rx_team_commands;
+
+-- 上传之后通知团队频道（US-343）：在上传的事务里发 changed，类别 refs、标识是引用名，随事务提交才发、回滚不发。
+-- 不带团队修订号、不读也不锁团队行（修订号加一要锁它）：上传照旧不与成员命令、合并在团队行上串行，客户端收到时按「去读一下」处理。
+CREATE OR REPLACE FUNCTION rx_team.commit_event(p_team_id text, p_ref text)
+RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  PERFORM rx_team.send(p_team_id, 'changed',
+    jsonb_build_object('kinds', jsonb_build_array('refs'), 'ids', jsonb_build_array(p_ref)));
+END
+$$;
+REVOKE ALL ON FUNCTION rx_team.commit_event(text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION rx_team.commit_event(text, text) TO rx_team_commands;
+
+-- 命令入口的角色也能经服务端的广播入口（05 的 public.rx_team_broadcast()，即 teamEventStatement 的语句）发应用自己的类别（US-343）：
+-- 载荷的规则照旧（修订号、类别与标识），客户端角色照旧没有执行权。
+GRANT EXECUTE ON FUNCTION public.rx_team_broadcast(text, text, jsonb) TO rx_team_commands;
 
 -- 只读投影：可读成员看得到团队里各分区的引用与头（视图以所有者身份读私有表，可见范围写在条件里，
 -- security_barrier 防止调用方的筛选先于条件求值）。

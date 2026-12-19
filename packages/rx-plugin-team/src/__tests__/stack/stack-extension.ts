@@ -3,7 +3,7 @@
  * - 入口路径前缀之下照旧是不装扩展的命令入口（US-239 / US-321 / US-322 的真栈用例原样跑它）；
  * - `<前缀>/ext/...` 是装了 {@link stackExtension} 的命令入口，应用存储经 `pgTeamDatabase` 与平台共用一条连接；
  * - `<前缀>/ext/app/<命令>` 是应用自己的命令（`pgTeamTransaction` + `pgTeamStore`，按平台的锁顺序：团队行 → 成员行 → PR 行 → 引用 →
- *   应用的行），只在一次性栈的 docker 网络里，不验身份。
+ *   应用的行），只在一次性栈的 docker 网络里，不验身份；`announce`（US-343）以命令入口的角色经平台的事件语句发应用类别 `notices`。
  * 钩子只对应用标识以 `ext-` 开头的分区生效。
  */
 import { demandCommit, TeamCommitError, type TeamCommitPartition } from '../../commit-protocol.js';
@@ -13,6 +13,7 @@ import {
   pgTeamStore,
   pgTeamTransaction,
   teamCommitHandlerFromEnv,
+  teamEventStatement,
   teamExtensionError,
   type TeamAppMode,
   type TeamCommandEffects,
@@ -254,6 +255,7 @@ interface AppCommand {
  * - `archive`：归档一条分支（它是上传检查的输入，所以另锁这条分支的引用）。
  */
 async function appCommand(pool: TeamSqlPool, action: string, body: AppCommand): Promise<unknown> {
+  if (action === 'announce') return announce(pool, body);
   const partition = { teamId: body.teamId, appId: body.appId };
   return pgTeamTransaction(pool, {}, async client => {
     const store = pgTeamStore(client);
@@ -268,6 +270,24 @@ async function appCommand(pool: TeamSqlPool, action: string, body: AppCommand): 
       : 'UPDATE rx_team_ext_test.branches SET archived = true WHERE team_id = $1 AND app_id = $2 AND ref = $3';
     const { rowCount } = await client.query(statement, [body.teamId, body.appId, target]);
     return { ok: true, rows: rowCount };
+  });
+}
+
+/**
+ * 应用自己的事件（US-343）：命令入口的角色（`rx_team_commands` 的成员）在自己的事务里经平台的事件语句（`teamEventStatement`，
+ * 即 `public.rx_team_broadcast()`）发应用类别 `notices`，标识是请求里的用户；提交才发。
+ */
+async function announce(pool: TeamSqlPool, body: AppCommand): Promise<unknown> {
+  return pgTeamTransaction(pool, {}, async client => {
+    const statement = teamEventStatement({
+      teamId: body.teamId,
+      event: 'changed',
+      revision: 1,
+      kinds: ['notices'],
+      ids: [body.userId]
+    });
+    await client.query(statement.text, statement.values);
+    return { ok: true };
   });
 }
 

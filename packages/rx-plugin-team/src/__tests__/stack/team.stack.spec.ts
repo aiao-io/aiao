@@ -243,8 +243,10 @@ describe.skipIf(!url || !container)('US-239 团队成员、邀请与协作实时
       await until(channel, state => state.status === 'joined');
       const erinRow = (await membersOf(alice).list(teamId)).find(row => row.userId === erin.id);
       await membersOf(alice).setPermissions(teamId, erin.id, ['read'], erinRow?.generation ?? 0);
-      await until(channel, state => state.revoked);
-      // 降权（去掉 edit）也是撤权：快照里该作用域只剩 read
+      // US-343 改了这一步：降权（去掉 edit）照样发撤权事件，但写明她仍持有 read——频道不置 revoked，插件照样重读授权快照
+      const downgraded = await until(channel, state => state.lastRevocation?.userIds.includes(erin.id) === true);
+      expect(downgraded).toMatchObject({ revoked: false, lastRevocation: { keepsRead: [erin.id] } });
+      // 快照里该作用域只剩 read
       await vi.waitFor(
         () => expect(rx.grants.snapshot.grants).toContainEqual({ scope: `team:${teamId}`, permissions: ['read'] }),
         {
