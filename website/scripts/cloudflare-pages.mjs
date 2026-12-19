@@ -72,7 +72,7 @@ export async function bindDomain(credentials) {
   const payload = await request(credentials, `${base}/${domainName}`, { allowMissing: true });
   if (payload !== null) return payload.result;
   const projects = await listAll(credentials, '', { per_page: projectPageSize });
-  const holder = projects.find(project => project.domains.includes(domainName));
+  const holder = projects.find(project => project.domains.some(domain => domain === domainName));
   if (holder) {
     throw new Error(
       `${domainName} 仍绑定在 Pages 项目 ${holder.name}；同一账号的自定义域名只能属于一个项目。先在 Cloudflare 从 ${holder.name} 移除它再重跑，并把 DNS CNAME 改指 ${projectName} 项目的 pages.dev 子域`

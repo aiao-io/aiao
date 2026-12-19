@@ -70,11 +70,12 @@ test('已关联域名返回实际验证状态，不重复创建', async t => {
 const projectsEndpoint = page => `?per_page=10&page=${page}`;
 const listedProject = { ...project, domains: ['rx-test.pages.dev'] };
 
-test('域名不在任何项目时关联到 Pages 项目', async t => {
+test('域名不在任何项目时关联到 Pages 项目，近似域名不算占用', async t => {
   const domain = { name: 'docs.aiao.io', status: 'pending' };
+  const lookalike = { name: 'other', domains: ['other.pages.dev', 'api.docs.aiao.io', 'docs.aiao.io.example.com'] };
   const calls = apiMock(t, [
     { status: 404, success: false, endpoint: '/rx/domains/docs.aiao.io' },
-    { result: [listedProject], result_info: { total_pages: 1 }, endpoint: projectsEndpoint(1) },
+    { result: [listedProject, lookalike], result_info: { total_pages: 1 }, endpoint: projectsEndpoint(1) },
     { result: domain, endpoint: '/rx/domains' }
   ]);
   assert.deepEqual(await bindDomain(credentials), domain);
