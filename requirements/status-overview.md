@@ -11,9 +11,9 @@
 | ✅ Done        | 165  |
 | 🚧 In Progress | 6    |
 | 👀 In Review   | 3    |
-| 📝 Backlog     | 18   |
+| 📝 Backlog     | 28   |
 | 🚫 Blocked     | 0    |
-| **合计**       | 192  |
+| **合计**       | 202  |
 
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
@@ -285,6 +285,16 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - ✅ [US-239 Supabase 团队成员、邀请与协作实时：邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员](stories/adapter/US-239-supabase-team-membership-realtime.md)
 - ✅ [US-321 Supabase 上的提交图远端交换：服务端存提交与引用，按预期头上传、分页下载，跨设备保留提交身份](stories/collaboration/US-321-supabase-commit-exchange.md)
 - ✅ [US-322 仅经 PR 写入：实体声明写入模式，共享数据只能经绑定候选的审核与原子合并改变](stories/collaboration/US-322-pr-only-write-mode.md)
+- ⬜ [US-334 团队协作服务端的事务内扩展点：应用的检查、合并阻塞与副作用在平台的同一个事务里生效](stories/collaboration/US-334-team-server-extension-seam.md)
+- ⬜ [US-335 团队授权快照拆成两部分：成员表与作用域照装，默认授权函数可以不装，应用独占 rx_caller_grants()](stories/collaboration/US-335-team-grants-split-app-owned.md)
+- ⬜ [US-336 团队工作台可选压缩合并：主干只写单父版本，下载按主干序号分页，客户端落地单父的合并](stories/collaboration/US-336-team-squash-merge-trunk-paging.md)
+- ⬜ [US-337 合并规则的审批阶段带前置：阶段按 after 并行，所需人数上限 100，指定审核人须持有 review](stories/collaboration/US-337-team-policy-stage-prerequisites.md)
+- ⬜ [US-338 数据 PR 的组合命令：一步送审、一键合并、批准并合并与自动合并都在一个事务里，全有或全无](stories/collaboration/US-338-team-composite-commands-auto-merge.md)
+- ⬜ [US-339 数据 PR 的预览生命周期：审核者刷新过期预览、审核中推送当场重算、关闭后仍可撤销阻塞、描述与草稿、改指来源与记录数上限](stories/collaboration/US-339-team-pull-preview-lifecycle.md)
+- ⬜ [US-340 团队 schema 由部署登记：部署身份的幂等登记、可关掉的成员会话登记、导出的预演与可扩展的记录检查](stories/collaboration/US-340-team-schema-deploy-registration-checks.md)
+- ⬜ [US-341 团队成员规则可配：最后一名管理员须保留的权限、邀请可授予的权限组合，以及给 manage 成员的邀请列表](stories/collaboration/US-341-team-member-rules-invitation-list.md)
+- ⬜ [US-342 团队协作的只读查询：按操作 ID 查回执、分页筛选的 PR 列表与审核收件箱、候选的结果与旧候选、给 manage 成员的审计](stories/collaboration/US-342-team-read-receipts-pull-pages-audit.md)
+- ⬜ [US-343 团队实时补齐：上传之后广播、在线信息可由应用扩展、扩展角色可发事件、撤权事件写明是否失去 read](stories/collaboration/US-343-team-realtime-upload-broadcast-presence.md)
 
 ### [服务端公共包（open-core 上游）](epics/epic-018-server-public-packages.md)
 
