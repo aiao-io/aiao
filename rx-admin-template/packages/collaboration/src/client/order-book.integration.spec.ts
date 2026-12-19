@@ -1,10 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Command, Identity } from '../model.js';
+import type { Identity } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
 import { CollaborationRepository } from '../server/repository.js';
+import { joinTeam } from '../server/team-members.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from '../server/test-database.testing.js';
 import { OrderBook, type OrderView } from './order-book.js';
 import { orderCommandSender } from './order-database.js';
@@ -198,24 +199,8 @@ beforeAll(async () => {
   await registerUsers(db, [admin, editor]);
   repository = new CollaborationRepository(db.pool);
   await repository.initialize({ ...workspace, name: 'orders', bootstrapKey: randomUUID(), admin, schema: assetSchema });
-  const id = randomUUID();
-  const invite = {
-    operationId: randomUUID(),
-    type: 'invite',
-    id,
-    email: editor.email,
-    permissions: rolePresets.editor,
-    tokenHash: `t-${id}`,
-    expiresAt: Date.now() + 3600000,
-    expectedVersion: 0
-  };
-  await repository.operation(admin, workspace.teamId, workspace.appId, invite as Command);
-  await repository.operation(editor, workspace.teamId, workspace.appId, {
-    operationId: randomUUID(),
-    type: 'accept_invite',
-    id,
-    tokenHash: `t-${id}`
-  } as Command);
+  // 经平台的邀请与接受 RPC 加入（ADMIN-US-290 阶段 M）
+  await joinTeam(db.pool, workspace.teamId, admin, editor, rolePresets.editor);
 }, 180_000);
 afterAll(async () => {
   await db?.stop();

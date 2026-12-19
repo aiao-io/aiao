@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Command, Identity } from '../model.js';
+import type { Identity } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
+import { joinTeam } from './team-members.testing.js';
 import {
   registerUsers,
   rerunProductMigrationsOn,
@@ -29,9 +30,6 @@ const outsider = person('orders-outsider');
 const own = { teamId: randomUUID(), appId: 'assets' };
 const other = { teamId: randomUUID(), appId: 'assets' };
 const scopeOf = (workspace: typeof own) => `team:${workspace.teamId}:app:${workspace.appId}`;
-
-const op = (actor: Identity, data: Record<string, unknown>, workspace = own) =>
-  repository.operation(actor, workspace.teamId, workspace.appId, { operationId: randomUUID(), ...data } as Command);
 
 /** 以 PostgREST 的方式扮演登录用户或访客执行 SQL；错误变成 { error, detail }。 */
 async function as(who: Identity | 'anon', sql: string, values: unknown[] = []) {
@@ -142,9 +140,8 @@ beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-orders', poolSize: 8 });
   await registerUsers(
     db,
-    [admin, editor, reader, outsider].map(who => ({ ...who, verified: true }))
+    [admin, editor, reader, outsider, unverified].map(who => ({ ...who, verified: true }))
   );
-  await registerUsers(db, [{ ...unverified, verified: false }]);
   repository = new CollaborationRepository(db.pool);
   for (const workspace of [own, other])
     await repository.initialize({
@@ -155,26 +152,15 @@ beforeAll(async () => {
       schema: assetSchema
     });
   const join = async (who: Identity, role: keyof typeof rolePresets, workspace = own) => {
-    const id = randomUUID();
-    await op(
-      admin,
-      {
-        type: 'invite',
-        id,
-        email: who.email,
-        permissions: rolePresets[role],
-        tokenHash: `t-${id}`,
-        expiresAt: Date.now() + 3600000,
-        expectedVersion: 0
-      },
-      workspace
-    );
-    await op(who, { type: 'accept_invite', id, tokenHash: `t-${id}` }, workspace);
+    // 经平台的邀请与接受 RPC 加入（ADMIN-US-290 阶段 M）
+    await joinTeam(db.pool, workspace.teamId, admin, who, rolePresets[role]);
   };
   await join(editor, 'editor');
   await join(editor, 'editor', other);
   await join(reader, 'viewer');
+  // 平台的接受命令只收已验证的邮箱：未验证的成员是加入之后才失去验证的（认证服务里的验证时间被清掉）
   await join(unverified, 'editor');
+  await registerUsers(db, [{ ...unverified, verified: false }]);
 }, 180_000);
 afterAll(async () => {
   await db?.stop();

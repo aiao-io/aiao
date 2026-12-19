@@ -14,6 +14,7 @@ import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { parseCommand } from './input.js';
 import { CollaborationRepository } from './repository.js';
+import { joinTeam, setTeamMember } from './team-members.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -41,19 +42,11 @@ async function workbench(admin: Identity, others: readonly [Identity, readonly P
   await repository.initialize({ ...space, name: 'Auto merge', bootstrapKey: randomUUID(), admin, schema: assetSchema });
   const op = (who: Identity, data: Record<string, unknown>) =>
     repository.operation(who, space.teamId, space.appId, { operationId: randomUUID(), ...data } as Command);
-  for (const [who, permissions] of others) {
-    await op(admin, {
-      type: 'invite',
-      id: `invite-${who.id}`,
-      email: who.email,
-      permissions,
-      tokenHash: `hash-${who.id}`,
-      expiresAt: Date.now() + 3_600_000,
-      expectedVersion: 0
-    });
-    await op(who, { type: 'accept_invite', id: `invite-${who.id}`, tokenHash: `hash-${who.id}` });
-  }
-  return { space, op };
+  // 成员与邀请动作经平台的 RPC（ADMIN-US-290 阶段 M）：管理员邀请、成员接受；调整权限同样经平台
+  for (const [who, permissions] of others) await joinTeam(pool, space.teamId, admin, who, permissions);
+  const member = (userId: string, permissions: readonly Permission[]) =>
+    setTeamMember(pool, space.teamId, admin, userId, permissions);
+  return { space, op, member };
 }
 type Bench = Awaited<ReturnType<typeof workbench>>;
 
@@ -315,13 +308,7 @@ describe('批准并合并与通过后自动合并在 PostgreSQL 上（ADMIN-US-2
 
     const second = await submitted(bench, author, 'auto-second');
     await enable(second.id);
-    await bench.op(admin, {
-      type: 'member',
-      userId: merger.id,
-      permissions: [...rolePresets.editor],
-      active: true,
-      expectedGeneration: 1
-    });
+    await bench.member(merger.id, [...rolePresets.editor]);
     const head = await mainHead(bench.space);
     const kept = await bench.op(reviewer, await conclusion(bench, reviewer, second.id));
     expect(kept['autoMergeLapsed']).toMatchObject({ by: merger.id, reason: 'permission' });
@@ -336,13 +323,7 @@ describe('批准并合并与通过后自动合并在 PostgreSQL 上（ADMIN-US-2
       [merger.id, author.id].sort()
     );
 
-    await bench.op(admin, {
-      type: 'member',
-      userId: merger.id,
-      permissions: [...rolePresets.merger],
-      active: true,
-      expectedGeneration: 2
-    });
+    await bench.member(merger.id, [...rolePresets.merger]);
     const third = await submitted(bench, author, 'auto-third');
     await enable(third.id);
     const source = await branchHead(bench.space, third.taskId);
@@ -377,13 +358,7 @@ describe('批准并合并与通过后自动合并在 PostgreSQL 上（ADMIN-US-2
     const approveMerge = await conclusion(bench, merger, first.id, true);
     const [merged, revoked] = await Promise.allSettled([
       bench.op(merger, approveMerge),
-      bench.op(admin, {
-        type: 'member',
-        userId: merger.id,
-        permissions: [...rolePresets.reviewer],
-        active: true,
-        expectedGeneration: 1
-      })
+      bench.member(merger.id, [...rolePresets.reviewer])
     ]);
     expect(revoked.status).toBe('fulfilled');
     const status = (await prRow(bench.space, first.id)).status;
@@ -395,13 +370,7 @@ describe('批准并合并与通过后自动合并在 PostgreSQL 上（ADMIN-US-2
     }
 
     // 自动合并 × 推送：要么合并的是开启时的来源（批准在先，推送随后因分支已合并被拒），要么推送在先、标记清掉、批准只记下不合并
-    await bench.op(admin, {
-      type: 'member',
-      userId: merger.id,
-      permissions: [...rolePresets.merger],
-      active: true,
-      expectedGeneration: 2
-    });
+    await bench.member(merger.id, [...rolePresets.merger]);
     const second = await submitted(bench, author, 'race-second');
     await bench.op(merger, {
       type: 'auto_merge',
@@ -675,28 +644,9 @@ it('沿用的批准不能跳过授权代次、必须处理讨论与退回修改�
     expectedSource: await branchHead(bench.space, change.taskId),
     expectedTarget: head
   };
-  const generation = async () =>
-    (
-      await one<{ generation: number }>(
-        'SELECT generation FROM admin_private.memberships WHERE team_id = $1 AND app_id = $2 AND user_id = $3',
-        [...scoped(bench.space), reviewer.id]
-      )
-    ).generation;
-  await bench.op(admin, {
-    type: 'member',
-    userId: reviewer.id,
-    permissions: ['read'],
-    active: true,
-    expectedGeneration: await generation()
-  });
+  await bench.member(reviewer.id, ['read']);
   expect((await rejection(bench.op(admin, merge))).code).toBe('approval');
-  await bench.op(admin, {
-    type: 'member',
-    userId: reviewer.id,
-    permissions: rolePresets.reviewer,
-    active: true,
-    expectedGeneration: await generation()
-  });
+  await bench.member(reviewer.id, rolePresets.reviewer);
   expect((await rejection(bench.op(admin, merge))).code).toBe('approval');
   await bench.op(reviewer, { ...(await conclusion(bench, reviewer, change.id)), expectedRevision: 1 });
 

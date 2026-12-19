@@ -16,6 +16,7 @@ import { rolePresets } from '../roles.js';
 import { parseSchemaManifest } from '../schema.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
+import { joinTeam } from './team-members.testing.js';
 import {
   installOn,
   registerUsers,
@@ -199,19 +200,9 @@ beforeAll(async () => {
   // 部署的工作台起始为无需审核（AC#1），需要审核的场景（AC#3）在用例里切换
   for (const workspace of [deployed, second])
     await op(admin, { type: 'policy', stages: [], expectedVersion: 1 }, workspace);
-  const join = async (who: Identity, role: keyof typeof rolePresets) => {
-    const id = randomUUID();
-    await op(admin, {
-      type: 'invite',
-      id,
-      email: who.email,
-      permissions: rolePresets[role],
-      tokenHash: `token-hash-${id}`,
-      expiresAt: Date.now() + 3600000,
-      expectedVersion: 0
-    });
-    await op(who, { type: 'accept_invite', id, tokenHash: `token-hash-${id}` });
-  };
+  // 经平台的邀请与接受 RPC 加入（ADMIN-US-290 阶段 M）
+  const join = (who: Identity, role: keyof typeof rolePresets) =>
+    joinTeam(db.pool, deployed.teamId, admin, who, rolePresets[role]);
   await join(editor, 'editor');
   await join(reviewer, 'reviewer');
   await join(merger, 'merger');

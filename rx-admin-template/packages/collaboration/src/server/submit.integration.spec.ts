@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
-import type { Command, Identity, Records } from '../model.js';
+import type { Command, Identity, Permission, Records } from '../model.js';
 import { CollaborationReader } from '../reader.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
@@ -10,6 +10,7 @@ import { pgReadSource } from './pg-read.js';
 import { PgWorkspaceLoader, type Queryable } from './pg-workspace.js';
 import { CollaborationRepository } from './repository.js';
 import { gather } from './scope.js';
+import { asMember, joinTeam, memberGeneration } from './team-members.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -35,6 +36,14 @@ const outcomeWithin = (pending: Promise<unknown>, ms: number) =>
 const category = (name: string): Records[string] => ({ entity: 'AssetCategory', fields: { name } });
 
 /** 一个只有初始管理员的新工作台，带便捷的命令入口与按表读取的查询（不经只读投影，直接读私有表）。 */
+/**
+ * 登记一个人（认证服务里邮箱已验证）并经平台的邀请与接受 RPC 让他以 `permissions` 加入工作台的团队（ADMIN-US-290 阶段 M：成员与邀请
+ * 动作不经命令入口）。
+ */
+async function enlist(seed: { teamId: string }, who: Identity, permissions: readonly Permission[]) {
+  await registerUsers(db, [who]);
+  await joinTeam(pool, seed.teamId, admin, who, permissions);
+}
 async function freshWorkspace(appId: string) {
   const seed = {
     teamId: randomUUID(),
@@ -260,26 +269,11 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const editor: Identity = { id: randomUUID(), email: 'notice-editor@example.test', verified: true };
     // 两人都经只读投影读本人的通知：登记为已验证（ADMIN-US-280）
     await registerUsers(db, [reviewer, editor]);
-    for (const [id, who, permissions] of [
-      ['reviewer', reviewer, rolePresets.reviewer],
-      ['editor', editor, rolePresets.editor]
-    ] as const) {
-      await op({
-        type: 'invite',
-        id,
-        email: who.email,
-        permissions,
-        tokenHash: `token-${id}`,
-        expiresAt: Date.now() + 3_600_000,
-        expectedVersion: 0
-      });
-      await repository.operation(
-        who,
-        seed.teamId,
-        seed.appId,
-        command({ type: 'accept_invite', id, tokenHash: `token-${id}` })
-      );
-    }
+    for (const [who, permissions] of [
+      [reviewer, rolePresets.reviewer],
+      [editor, rolePresets.editor]
+    ] as const)
+      await enlist(seed, who, permissions);
     const asEditor = (data: Record<string, unknown>) =>
       repository.operation(editor, seed.teamId, seed.appId, command(data));
     const notices = async (who: Identity) =>
@@ -374,18 +368,9 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const ready = await freshWorkspace(appId);
     const merger: Identity = { id: randomUUID(), email: `${appId}-merger@example.test`, verified: true };
     await ready.op({ type: 'policy', stages: [], expectedVersion: 1 });
-    await ready.op({
-      type: 'invite',
-      id: 'merger',
-      email: merger.email,
-      permissions: rolePresets.merger,
-      tokenHash: 'token-merger',
-      expiresAt: Date.now() + 3_600_000,
-      expectedVersion: 0
-    });
+    await enlist(ready.seed, merger, rolePresets.merger);
     const as = (who: Identity, data: Record<string, unknown>, operationId: string = randomUUID()) =>
       repository.operation(who, ready.seed.teamId, ready.seed.appId, { operationId, ...data } as Command);
-    await as(merger, { type: 'accept_invite', id: 'merger', tokenHash: 'token-merger' });
     await as(merger, { type: 'task', id: 'tiaojia', name: '调价', expectedHead: ready.root });
     const source = taskCommit({
       id: `${appId}-v1`,
@@ -479,18 +464,12 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     before = await role.facts();
     const pausedRole = await suspend('pause_role_change', `NEW.action = 'member'`);
     try {
-      const generation = (
-        await role.rows<{ generation: number }>(
-          'SELECT generation FROM admin_private.memberships WHERE team_id = $1 AND app_id = $2 AND user_id = $3',
-          [role.merger.id]
-        )
-      )[0].generation;
-      const demoting = role.op({
-        type: 'member',
-        userId: role.merger.id,
-        permissions: rolePresets.editor,
-        active: true,
-        expectedGeneration: generation
+      // 改角色经平台的 RPC（ADMIN-US-290 阶段 M）：它的审计由平台成员表上的触发器写，写到一半停住时持有成员行的锁
+      const demoting = asMember(pool, admin, 'rx_team_set_permissions', {
+        p_team_id: role.seed.teamId,
+        p_user_id: role.merger.id,
+        p_permissions: [...rolePresets.editor],
+        p_expected_generation: await memberGeneration(pool, role.seed.teamId, role.merger.id)
       });
       await expect(outcomeWithin(demoting, 300)).resolves.toBe('pending');
       const merging = role.merging();
@@ -512,38 +491,10 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const { seed, op, root, head, rows } = await freshWorkspace(appId);
     await op({ type: 'policy', stages: [], expectedVersion: 1 });
     const reviewer: Identity = { id: randomUUID(), email: `${appId}-reviewer@example.test`, verified: true };
-    await op({
-      type: 'invite',
-      id: 'reviewer',
-      email: reviewer.email,
-      permissions: rolePresets.reviewer,
-      tokenHash: 'token-reviewer',
-      expiresAt: Date.now() + 3_600_000,
-      expectedVersion: 0
-    });
-    await repository.operation(
-      reviewer,
-      seed.teamId,
-      seed.appId,
-      command({ type: 'accept_invite', id: 'reviewer', tokenHash: 'token-reviewer' })
-    );
+    await enlist(seed, reviewer, rolePresets.reviewer);
     // 撤销阻塞意见的人不能是变更请求作者（ADMIN-US-263，C05 修订第 ⑥ 项）：变更请求由管理员发起，由第二名管理员撤销
     const manager: Identity = { id: randomUUID(), email: `${appId}-manager@example.test`, verified: true };
-    await op({
-      type: 'invite',
-      id: 'manager',
-      email: manager.email,
-      permissions: rolePresets.admin,
-      tokenHash: 'token-manager',
-      expiresAt: Date.now() + 3_600_000,
-      expectedVersion: 0
-    });
-    await repository.operation(
-      manager,
-      seed.teamId,
-      seed.appId,
-      command({ type: 'accept_invite', id: 'manager', tokenHash: 'token-manager' })
-    );
+    await enlist(seed, manager, rolePresets.admin);
     await op({ type: 'task', id: 'task', name: 'Task', expectedHead: root });
     const commit = taskCommit({
       id: 'task-1',
@@ -652,18 +603,9 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const { seed, op, root, head, prs, rows } = await freshWorkspace('fork-lineage');
     await op({ type: 'policy', stages: [], expectedVersion: 1 });
     const reviewer: Identity = { id: randomUUID(), email: 'fork-lineage-reviewer@example.test', verified: true };
-    await op({
-      type: 'invite',
-      id: 'reviewer',
-      email: reviewer.email,
-      permissions: rolePresets.reviewer,
-      tokenHash: 'token-reviewer',
-      expiresAt: Date.now() + 3_600_000,
-      expectedVersion: 0
-    });
+    await enlist(seed, reviewer, rolePresets.reviewer);
     const asReviewer = (data: Record<string, unknown>) =>
       repository.operation(reviewer, seed.teamId, seed.appId, command(data));
-    await asReviewer({ type: 'accept_invite', id: 'reviewer', tokenHash: 'token-reviewer' });
     await op({ type: 'task', id: 'task', name: 'Task', expectedHead: root });
     const first = { c: category('电脑') };
     await op({
@@ -771,18 +713,9 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const { seed, op, root, head, rows } = await freshWorkspace('deep-lineage');
     await op({ type: 'policy', stages: [], expectedVersion: 1 });
     const reviewer: Identity = { id: randomUUID(), email: 'deep-lineage-reviewer@example.test', verified: true };
-    await op({
-      type: 'invite',
-      id: 'reviewer',
-      email: reviewer.email,
-      permissions: rolePresets.reviewer,
-      tokenHash: 'token-reviewer',
-      expiresAt: Date.now() + 3_600_000,
-      expectedVersion: 0
-    });
+    await enlist(seed, reviewer, rolePresets.reviewer);
     const asReviewer = (data: Record<string, unknown>) =>
       repository.operation(reviewer, seed.teamId, seed.appId, command(data));
-    await asReviewer({ type: 'accept_invite', id: 'reviewer', tokenHash: 'token-reviewer' });
     await op({ type: 'task', id: 'task', name: 'Task', expectedHead: root });
     await op({
       type: 'upload',

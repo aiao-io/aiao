@@ -9,6 +9,7 @@ import type { Identity } from '../src/model.js';
 import { rolePresets } from '../src/roles.js';
 import { parseSchemaManifest } from '../src/schema.js';
 import { CollaborationRepository } from '../src/server/repository.js';
+import { joinTeam } from '../src/server/team-members.testing.js';
 import { postgresImage, registerUsers, type TestDatabase } from '../src/server/test-database.testing.js';
 import { percentile, round, type Role } from './append-lock-stats.js';
 import {
@@ -65,28 +66,11 @@ async function shopper(db: TestDatabase, stack: Pick<Stack, 'stable'>, role: Rol
   });
 }
 
-/** 成员：登记账号、经邀请以编辑者加入部署的工作台。 */
-async function member(
-  db: TestDatabase,
-  repository: CollaborationRepository,
-  admin: Identity,
-  workspace: Workspace,
-  index: number
-): Promise<Account> {
+/** 成员：登记账号、经平台的邀请与接受 RPC 以编辑者加入部署的工作台（ADMIN-US-290 阶段 M）。 */
+async function member(db: TestDatabase, admin: Identity, workspace: Workspace, index: number): Promise<Account> {
   const who = person(`bench-member-${index}`);
   await registerUsers(db, [who]);
-  const id = randomUUID();
-  const invite = {
-    type: 'invite',
-    id,
-    email: who.email,
-    permissions: rolePresets.editor,
-    tokenHash: `t-${id}`,
-    expiresAt: Date.now() + 3600000,
-    expectedVersion: 0
-  };
-  await operation(repository, admin, workspace, invite);
-  await operation(repository, who, workspace, { type: 'accept_invite', id, tokenHash: `t-${id}` });
+  await joinTeam(db.pool, workspace.teamId, admin, who, rolePresets.editor);
   return { who, key: '' };
 }
 
@@ -142,7 +126,7 @@ export async function prepareStack(db: TestDatabase, catalog: Catalog, needed: R
   for (const role of ['cart', 'checkout'] as const)
     for (let index = 0; index < needed[role]; index++) stack.accounts[role].push(await shopper(db, stack, role, index));
   for (let index = 0; index < needed.order; index++)
-    stack.accounts.order.push(await member(db, repository, admin, workspace, index));
+    stack.accounts.order.push(await member(db, admin, workspace, index));
   return stack;
 }
 

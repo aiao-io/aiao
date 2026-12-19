@@ -2,11 +2,12 @@ import { junctionEntityId } from '@aiao/rx';
 import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Command, Identity } from '../model.js';
+import type { Identity } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
+import { joinTeam } from './team-members.testing.js';
 import {
   registerUsers,
   rerunProductMigrationsOn,
@@ -35,9 +36,6 @@ const bob = person('shop-bob');
 const unverified = person('shop-unverified');
 const workspace = { teamId: `0${randomUUID().slice(1)}`, appId: 'assets' };
 const products = { lamp: randomUUID(), bulb: randomUUID(), hidden: randomUUID() };
-
-const op = (actor: Identity, data: Record<string, unknown>) =>
-  repository.operation(actor, workspace.teamId, workspace.appId, { operationId: randomUUID(), ...data } as Command);
 
 type Outcome = { rows: Record<string, unknown>[]; count: number } | { error: string; detail?: string; code?: string };
 async function as(who: Identity | 'anon', sql: string, values: unknown[] = []): Promise<Outcome> {
@@ -184,17 +182,8 @@ beforeAll(async () => {
     [editor, 'editor'],
     [reader, 'viewer']
   ] as const) {
-    const id = randomUUID();
-    await op(admin, {
-      type: 'invite',
-      id,
-      email: who.email,
-      permissions: rolePresets[role],
-      tokenHash: `t-${id}`,
-      expiresAt: Date.now() + 3600000,
-      expectedVersion: 0
-    });
-    await op(who, { type: 'accept_invite', id, tokenHash: `t-${id}` });
+    // 经平台的邀请与接受 RPC 加入（ADMIN-US-290 阶段 M）
+    await joinTeam(db.pool, workspace.teamId, admin, who, rolePresets[role]);
   }
   await putProduct(products.lamp, { name: '台灯', category: '家居', price: 99, cost: 40, visibility: 'public' });
   await putProduct(products.bulb, { name: '灯泡', category: '家居', price: 5, visibility: 'public' });

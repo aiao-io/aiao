@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Audit, AuditPage, AuditQuery, Command, Identity } from '../model.js';
+import type { Audit, AuditPage, AuditQuery, Identity } from '../model.js';
 import { CollaborationReader } from '../reader.js';
 import { assetSchema } from '../schema.testing.js';
 import { archiveAudit } from './audit-archive.js';
@@ -9,6 +9,7 @@ import { readMigrations } from './migrate.js';
 import { pgReadSource } from './pg-read.js';
 import { CollaborationRepository } from './repository.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
+import { joinTeam, setTeamMember } from './team-members.testing.js';
 import {
   registerUsers,
   rerunProductMigrationsOn,
@@ -48,8 +49,6 @@ const day = 1440;
 
 const entry = (target: Workspace) => ({ ...target, name: 'Archive' });
 const reader = (who: Identity) => new CollaborationReader(() => pgReadSource(pool, who.id));
-const op = (actor: Identity, target: Workspace, data: Record<string, unknown>) =>
-  repository.operation(actor, target.teamId, target.appId, { operationId: randomUUID(), ...data } as Command);
 
 /** 以 PostgREST 的方式在一个只读事务里扮演某个身份：登录用户为 authenticated 角色加 JWT 声明，未登录为 anon。 */
 async function as<T>(who: Identity | 'anon', work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
@@ -261,17 +260,9 @@ beforeAll(async () => {
     aged,
     events('aged', 60, index => (60 - index) * day + day / 2, { pr: 3, thread: 4 })
   );
-  await op(admin, aged, {
-    type: 'invite',
-    id: 'revoked',
-    email: revoked.email,
-    permissions: ['read'],
-    tokenHash: 'token-hash-revoked',
-    expiresAt: Date.now() + 3600000,
-    expectedVersion: 0
-  });
-  await op(revoked, aged, { type: 'accept_invite', id: 'revoked', tokenHash: 'token-hash-revoked' });
-  await op(admin, aged, { type: 'member', userId: revoked.id, permissions: [], active: false, expectedGeneration: 1 });
+  // 成员与邀请动作经平台的 RPC（ADMIN-US-290 阶段 M）：加入写邀请与接受两条审计，移出写一条
+  await joinTeam(pool, aged.teamId, admin, revoked, ['read']);
+  await setTeamMember(pool, aged.teamId, admin, revoked.id, []);
   await seed(
     crowded,
     events('crowded', 300, index => 300 - index, { pr: 5, thread: 7 })
