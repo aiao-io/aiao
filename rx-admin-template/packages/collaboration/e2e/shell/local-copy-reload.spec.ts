@@ -250,7 +250,10 @@ test(
     await other.getByRole('button', { name: t('保存'), exact: true }).click();
     await expect(other.getByRole('tab', { name: t('基本信息'), exact: true })).toHaveCount(0);
     await repair(page).getByTestId('repair-precheck-retry').click();
-    await expect(repair(page).getByTestId('repair-confirm-tabs')).toHaveAttribute('data-tabs', '1');
+    // 再试一次同样要走完一遍预检（读工作台列表、确认待确认请求、问其他标签页），与第一次预检一样等足 30 秒
+    await expect(repair(page).getByTestId('repair-confirm-tabs')).toHaveAttribute('data-tabs', '1', {
+      timeout: 30_000
+    });
     await repair(page).getByTestId('repair-start').click();
     await expect(gate(other)).toHaveAttribute('data-reason', 'busy', { timeout: 30_000 });
     await expect(repair(page).getByTestId('repair-done')).toBeVisible({ timeout: 60_000 });
