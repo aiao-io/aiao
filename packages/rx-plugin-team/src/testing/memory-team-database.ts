@@ -2,6 +2,9 @@
  * @fileoverview 内存版的团队存储（US-321、US-322）：实现提交交换与数据 PR 的全部存储接口，事务在状态副本上执行，
  * 正常返回才换上副本、抛错就丢掉——与 PostgreSQL 的回滚同一个效果。供单测、三端绑定的用例与本地演示当可信替身：
  * 领域引擎与命令入口是真的，只有存储在内存里。
+ *
+ * 命令入口的扩展（US-334）在这里同样成立：应用的状态放在同一份副本里，与平台的状态一起提交、一起丢弃；检查与推导钩子拿到的是
+ * 冻结的副本；`lockLog` 记下每个事务依次拿到的锁，`serialize` 让并发的事务排队（与 PostgreSQL 上同一把锁的排队同一个效果）。
  */
 import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import type { TeamCommitPartition } from '../commit-protocol.js';
@@ -9,7 +12,10 @@ import type { TeamCandidate, TeamPull, TeamRecordKey, TeamReview } from '../pull
 import { canonicalJson, teamRecordKeyText, type TeamRecord } from '../pull-records.js';
 import type { TeamMemberState } from '../pull-rules.js';
 import type { TeamCommitRefState, TeamCommitStoredReceipt } from '../server/commit-store.js';
+import { hookReadsOf, type TeamHookReads } from '../server/extension.js';
 import type {
+  TeamAppBinding,
+  TeamAppMode,
   TeamAuditEntry,
   TeamChainCommit,
   TeamPullDatabase,
@@ -20,11 +26,51 @@ import type {
 } from '../server/pull-store.js';
 
 /**
+ * 内存库里应用自己的存储（US-334）：状态 `S` 是普通数据，与平台的状态放在同一份事务副本里。
+ *
+ * @public
+ */
+export interface MemoryTeamExtension<X, S> {
+  /** 应用状态的初值（内存库取它的副本） */
+  readonly state: S;
+  /**
+   * 给一个事务建出应用存储。
+   *
+   * @param draft - 应用状态：写模式下是这个事务的副本，读模式下是冻结的副本（写即抛 TypeError）
+   * @param reads - 同一个事务里的平台读法
+   * @param mode - 模式
+   */
+  attach(draft: S, reads: TeamHookReads, mode: TeamAppMode): X;
+}
+
+/**
+ * 内存库记下的一次加锁（US-334）：团队行、成员行、PR 行、引用或分区的根。
+ *
+ * @public
+ */
+export interface TeamLockEvent {
+  readonly lock: 'team' | 'member' | 'pull' | 'ref' | 'root';
+  /** 团队标识、用户标识、PR 标识、引用名，或分区（`团队|应用`） */
+  readonly key: string;
+}
+
+/**
+ * {@link MemoryTeamDatabase} 的选项：应用存储不是 `void` 时必须给扩展。
+ *
+ * @public
+ */
+export type MemoryTeamDatabaseOptions<X, S> = ([X] extends [void] ? { readonly extension?: never }
+: { readonly extension: MemoryTeamExtension<X, S> }) & {
+  /** 让并发的事务排队：第二个事务等第一个提交或回滚之后才开始（默认不排队） */
+  readonly serialize?: boolean;
+};
+
+/**
  * 内存里的一份存储状态（键是 `团队|应用|…`）。
  *
  * @public
  */
-export interface MemoryTeamState {
+export interface MemoryTeamState<S = undefined> {
   commits: Record<string, { record: CommitExchangeRecord; uploadedBy: string }>;
   refs: Record<string, TeamCommitRefState & { updatedBy: string }>;
   receipts: Record<string, TeamCommitStoredReceipt & { at: number }>;
@@ -41,9 +87,11 @@ export interface MemoryTeamState {
   members: Record<string, TeamMemberState & { active: boolean; verified: boolean }>;
   events: { teamId: string; revision: number; kinds: readonly string[]; ids: readonly string[] }[];
   sequence: number;
+  /** 应用自己的状态（US-334）；不装扩展为 `undefined` */
+  extension: S;
 }
 
-const emptyState = (): MemoryTeamState => ({
+const emptyState = <S>(extension: S): MemoryTeamState<S> => ({
   commits: {},
   refs: {},
   receipts: {},
@@ -59,8 +107,16 @@ const emptyState = (): MemoryTeamState => ({
   teams: {},
   members: {},
   events: [],
-  sequence: 0
+  sequence: 0,
+  extension
 });
+
+/** 冻结一个值的每一层：读模式的应用状态写即抛 TypeError。 */
+function deepFreeze<T>(value: T): T {
+  if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return value;
+  for (const item of Object.values(value)) deepFreeze(item);
+  return Object.freeze(value);
+}
 
 const key = (partition: TeamCommitPartition, ...rest: string[]) =>
   [partition.teamId, partition.appId, ...rest].join('|');
@@ -82,16 +138,40 @@ type StoreMethod = keyof TeamPullStore;
  * const database = new MemoryTeamDatabase()
  *   .member('acme', alice, ['read', 'edit', 'comment', 'review', 'merge', 'manage'])
  *   .member('acme', bob, ['read', 'edit']);
+ * // 装上应用自己的存储（US-334）
+ * const withApp = new MemoryTeamDatabase<AppTx, AppState>({ extension: { state: { tasks: {} }, attach: (draft, reads, mode) => new AppTx(draft, reads, mode) } });
  * ```
  *
  * @public
  */
-export class MemoryTeamDatabase implements TeamPullDatabase {
+export class MemoryTeamDatabase<X = void, S = undefined> implements TeamPullDatabase<X> {
   #failOn: StoreMethod | null = null;
+  readonly #extension: MemoryTeamExtension<X, S> | undefined;
+  readonly #lockLog: TeamLockEvent[][] = [];
+  /** 排队的链：上一个事务结束才开始下一个；不排队（默认）为 `null` */
+  #queue: Promise<unknown> | null;
   /** 当前的状态（事务提交后才换） */
-  state: MemoryTeamState = emptyState();
+  state: MemoryTeamState<S>;
   /** 开过的事务数 */
   transactions = 0;
+
+  /** 每个事务（提交或回滚的都算）依次拿到的锁，按事务开始的顺序；事务进行中也随时追加 */
+  get lockLog(): readonly (readonly TeamLockEvent[])[] {
+    return this.#lockLog;
+  }
+
+  /**
+   * @param args - 选项（见 {@link MemoryTeamDatabaseOptions}）：应用存储不是 `void` 时必须给扩展
+   */
+  constructor(
+    ...args: [X] extends [void] ? [options?: MemoryTeamDatabaseOptions<X, S>]
+    : [options: MemoryTeamDatabaseOptions<X, S>]
+  ) {
+    const [options] = args;
+    this.#extension = options?.extension;
+    this.#queue = options?.serialize === true ? Promise.resolve() : null;
+    this.state = emptyState(structuredClone(this.#extension?.state) as S);
+  }
 
   /**
    * 让某个用户成为团队的有效成员（邮箱已验证），团队不存在时随之建出；再调一次即改权限、代次加一。
@@ -162,17 +242,37 @@ export class MemoryTeamDatabase implements TeamPullDatabase {
     return this.state.audit[prefixOf(partition)] ?? [];
   }
 
-  async transaction<T>(work: (store: TeamPullStore) => Promise<T>): Promise<T> {
+  async transaction<T>(work: (store: TeamPullStore, app: TeamAppBinding<X>) => Promise<T>): Promise<T> {
+    if (this.#queue === null) return this.#run(work);
+    const turn = this.#queue.then(() => this.#run(work));
+    this.#queue = turn.catch(() => undefined);
+    return turn;
+  }
+
+  async #run<T>(work: (store: TeamPullStore, app: TeamAppBinding<X>) => Promise<T>): Promise<T> {
     this.transactions++;
+    const locks: TeamLockEvent[] = [];
+    this.#lockLog.push(locks);
     const draft = structuredClone(this.state);
-    const store = this.#guarded(new MemoryStore(draft));
-    const result = await work(store);
+    const store = this.#guarded(new MemoryStore(draft, locks));
+    const result = await work(store, this.#bound(draft, store));
     this.state = draft;
     return structuredClone(result);
   }
 
+  /** 这个事务里的应用存储：写模式直接改副本，读模式拿冻结的副本；不装扩展时两者都是 `undefined`（此时 `X` 为 `void`）。 */
+  #bound(draft: MemoryTeamState<S>, store: TeamPullStore): TeamAppBinding<X> {
+    const extension = this.#extension;
+    if (extension === undefined) return { read: () => undefined as X, write: () => undefined as X };
+    const reads = hookReadsOf(store);
+    return {
+      read: () => extension.attach(deepFreeze(structuredClone(draft.extension)), reads, 'read'),
+      write: () => extension.attach(draft.extension, reads, 'write')
+    };
+  }
+
   /** 装上一次性的失败注入。 */
-  #guarded(store: MemoryStore): TeamPullStore {
+  #guarded(store: MemoryStore<S>): TeamPullStore {
     const failOn = this.#failOn;
     if (failOn === null) return store;
     return new Proxy(store, {
@@ -190,12 +290,14 @@ export class MemoryTeamDatabase implements TeamPullDatabase {
   }
 }
 
-/** 一个事务里的读写：直接改状态副本。 */
-class MemoryStore implements TeamPullStore {
-  readonly #state: MemoryTeamState;
+/** 一个事务里的读写：直接改状态副本，记下拿到的锁。 */
+class MemoryStore<S> implements TeamPullStore {
+  readonly #state: MemoryTeamState<S>;
+  readonly #locks: TeamLockEvent[];
 
-  constructor(state: MemoryTeamState) {
+  constructor(state: MemoryTeamState<S>, locks: TeamLockEvent[]) {
     this.#state = state;
+    this.#locks = locks;
   }
 
   async canWrite(partition: TeamCommitPartition, userId: string): Promise<boolean> {
@@ -213,6 +315,7 @@ class MemoryStore implements TeamPullStore {
   }
 
   async lockRef(partition: TeamCommitPartition, ref: string) {
+    this.#locks.push({ lock: 'ref', key: ref });
     const stored = this.#state.refs[key(partition, ref)];
     return stored ? { head: stored.head, revision: stored.revision } : null;
   }
@@ -222,6 +325,7 @@ class MemoryStore implements TeamPullStore {
   }
 
   async lockRoot(partition: TeamCommitPartition): Promise<string | null> {
+    this.#locks.push({ lock: 'root', key: key(partition) });
     return (
       valuesIn(this.#state.commits, partition).find(value => value.record.parentIds.length === 0)?.record.commitId ??
       null
@@ -262,15 +366,19 @@ class MemoryStore implements TeamPullStore {
   }
 
   async lockTeam(teamId: string): Promise<boolean> {
-    return this.#state.teams[teamId] !== undefined;
+    const exists = this.#state.teams[teamId] !== undefined;
+    if (exists) this.#locks.push({ lock: 'team', key: teamId });
+    return exists;
   }
 
   async members(teamId: string, userIds: readonly string[]): Promise<TeamMemberState[]> {
-    return userIds.flatMap(userId => {
+    const found = userIds.flatMap(userId => {
       const member = this.#state.members[`${teamId}|${userId}`];
       const valid = member?.active && member.verified && member.permissions.includes('read');
       return valid ? [{ userId, permissions: [...member.permissions], generation: member.generation }] : [];
     });
+    for (const member of found) this.#locks.push({ lock: 'member', key: member.userId });
+    return found;
   }
 
   async readWorkbench(partition: TeamCommitPartition) {
@@ -370,8 +478,10 @@ class MemoryStore implements TeamPullStore {
     this.#state.pulls[key(partition, pull.pullId)] = structuredClone(pull);
   }
 
-  async readPull(partition: TeamCommitPartition, pullId: string): Promise<TeamPull | null> {
-    return this.#state.pulls[key(partition, pullId)] ?? null;
+  async readPull(partition: TeamCommitPartition, pullId: string, lock: boolean): Promise<TeamPull | null> {
+    const pull = this.#state.pulls[key(partition, pullId)] ?? null;
+    if (lock && pull !== null) this.#locks.push({ lock: 'pull', key: pullId });
+    return pull;
   }
 
   async openPullOf(partition: TeamCommitPartition, sourceRef: string): Promise<TeamPull | null> {

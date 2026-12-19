@@ -18,8 +18,16 @@ import type {
 } from '../pull-protocol.js';
 import { canonicalJson, type TeamChangeUnit, type TeamRecord } from '../pull-records.js';
 import type { TeamMemberState } from '../pull-rules.js';
-import { PgCommitStore, pgTransaction, type PgCommitDatabaseOptions, type TeamSqlPool } from './pg-commit-store.js';
+import {
+  PgCommitStore,
+  pgTeamTransaction,
+  readOnlySql,
+  type PgCommitDatabaseOptions,
+  type TeamSqlExecutor,
+  type TeamSqlPool
+} from './pg-commit-store.js';
 import type {
+  TeamAppMode,
   TeamAuditEntry,
   TeamChainCommit,
   TeamMainlineMerge,
@@ -375,7 +383,7 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
 
   async readPull(partition: TeamCommitPartition, pullId: string, lock: boolean): Promise<TeamPull | null> {
     const { rows } = await this.client.query(
-      `SELECT ${pullColumns} FROM rx_team.pulls WHERE team_id = $1 AND app_id = $2 AND pull_id = $3${lock ? ' FOR UPDATE' : ''}`,
+      `SELECT ${pullColumns} FROM rx_team.pulls WHERE team_id = $1 AND app_id = $2 AND pull_id = $3${lock ? ' FOR NO KEY UPDATE' : ''}`,
       [partition.teamId, partition.appId, pullId]
     );
     const [row] = rows;
@@ -561,8 +569,65 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
 }
 
 /**
+ * 一条连接上的团队存储（US-334）：提交交换与数据 PR 的全部读写，只在这条连接的事务里有效。应用自己的命令用它与
+ * {@link pgTeamTransaction} 按平台的锁顺序读写平台的表，不必复制 SQL。
+ *
+ * @param client - 事务里的连接
+ * @returns 存储
+ *
+ * @example
+ * ```ts
+ * await pgTeamTransaction(pool, {}, async client => {
+ *   const store = pgTeamStore(client);
+ *   await store.lockTeam(teamId); // 团队行 → 成员行 → PR 行 → 引用 → 应用的行
+ *   await store.members(teamId, [userId]);
+ *   await store.readPull(partition, pullId, true);
+ *   await client.query('UPDATE app.threads SET resolved = true WHERE id = $1', [threadId]);
+ * });
+ * ```
+ *
+ * @public
+ */
+export function pgTeamStore(client: TeamSqlExecutor): TeamPullStore {
+  return new PgTeamStore(client);
+}
+
+/**
+ * 建出 PostgreSQL 上的团队存储，连同同一条连接上应用自己的存储（US-334）：每个事务取一条连接，`BEGIN`、设时限、执行、`COMMIT`，
+ * 失败即 `ROLLBACK`。应用存储的写模式拿到事务的连接本身；读模式拿到只读的执行器，写入或加锁的语句被拒、不发给数据库。
+ *
+ * @param pool - 连接池，连接的角色要是 `rx_team_commands` 的成员
+ * @param options - 见 {@link PgCommitDatabaseOptions}
+ * @param app - 给一个事务建出应用存储：拿到执行器与模式
+ * @returns 交给 `teamCommitHandler` 的存储
+ *
+ * @example
+ * ```ts
+ * const database = pgTeamDatabase(pool, {}, (sql, mode) => new AppTx(sql, mode));
+ * const handler = teamCommitHandler({ database, extension: appExtension, verifier, origins });
+ * ```
+ *
+ * @public
+ */
+export function pgTeamDatabase<X>(
+  pool: TeamSqlPool,
+  options: PgCommitDatabaseOptions,
+  app: (sql: TeamSqlExecutor, mode: TeamAppMode) => X
+): TeamPullDatabase<X> {
+  return {
+    transaction: work =>
+      pgTeamTransaction(pool, options, client =>
+        work(new PgTeamStore(client), {
+          read: () => app(readOnlySql(client), 'read'),
+          write: () => app(client, 'write')
+        })
+      )
+  };
+}
+
+/**
  * 建出 PostgreSQL 上的团队存储（提交交换与数据 PR 共用）：每个事务取一条连接，`BEGIN`、设语句与等锁的时限、执行、`COMMIT`，
- * 失败即 `ROLLBACK`。
+ * 失败即 `ROLLBACK`。没有应用存储（见 {@link pgTeamDatabase}）。
  *
  * @param pool - 连接池（`new pg.Pool({ connectionString })` 原样可传），连接的角色要是 `rx_team_commands` 的成员
  * @param options - 见 {@link PgCommitDatabaseOptions}
@@ -578,7 +643,5 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
  * @public
  */
 export function pgCommitDatabase(pool: TeamSqlPool, options: PgCommitDatabaseOptions = {}): TeamPullDatabase {
-  return {
-    transaction: work => pgTransaction(pool, options, client => work(new PgTeamStore(client)))
-  };
+  return pgTeamDatabase<void>(pool, options, () => undefined);
 }

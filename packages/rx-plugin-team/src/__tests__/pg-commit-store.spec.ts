@@ -98,6 +98,21 @@ describe('pgCommitDatabase：事务与连接', () => {
     }
   );
 
+  it('US-334 唯一约束：平台的表（没带 schema 或 rx_team）可重试；应用的表上的原样抛出，交给扩展的 mapError', async () => {
+    const unique = (schema?: string) =>
+      Object.assign(new Error('duplicate key'), { code: '23505', ...(schema === undefined ? {} : { schema }) });
+    for (const error of [unique(), unique('rx_team')]) {
+      const pool = new FakePool().answer('commit_writer', error);
+      await expect(within(pool, store => store.canWrite(acme, alice))).rejects.toMatchObject({
+        code: 'unavailable',
+        details: { sqlstate: '23505' }
+      });
+    }
+    const app = unique('app');
+    const pool = new FakePool().answer('commit_writer', app);
+    await expect(within(pool, store => store.canWrite(acme, alice))).rejects.toBe(app);
+  });
+
   it('其余数据库错误原样抛出（由入口按 500 上报）', async () => {
     const failure = sqlError('42P01');
     const pool = new FakePool().answer('commit_writer', failure);

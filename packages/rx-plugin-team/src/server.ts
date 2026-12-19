@@ -11,7 +11,9 @@
  *   `@aiao/error-reporting`；
  * - 数据 PR（US-322）：同一个命令入口上的工作台、PR、候选、审核与合并接口，领域引擎（{@link registerTeamSchema}、
  *   {@link generateTeamCandidate}、{@link reviewTeamPull}、{@link mergeTeamPull} 等）、三方字段级合并 {@link mergeTeamRecords}、
- *   schema 清单驱动的检查 {@link checkTeamRecords} 与审核聚合 {@link aggregateTeamReviews}。
+ *   schema 清单驱动的检查 {@link checkTeamRecords} 与审核聚合 {@link aggregateTeamReviews}；
+ * - 事务内扩展点（US-334）：{@link TeamServerExtension} 的钩子在平台的同一个事务、同一把锁之下运行，应用的存储经
+ *   {@link pgTeamDatabase} 与平台共用一条连接，应用自己的命令用 {@link pgTeamTransaction} 与 {@link pgTeamStore}。
  *
  * @packageDocumentation
  */
@@ -21,11 +23,16 @@ export {
   teamCommitBatchLimit,
   teamCommitBodyLimit,
   teamCommitReceiptRetentionMs,
+  teamExtensionMetaLimit,
+  teamExtensionOutputLimit,
   type TeamCommitErrorBody,
   type TeamCommitErrorCode,
   type TeamCommitPartition,
   type TeamCommitReceipt,
-  type TeamCommitUploadBody
+  type TeamCommitUploadBody,
+  type TeamJsonObject,
+  type TeamJsonValue,
+  type TeamWithExtension
 } from './commit-protocol.js';
 export { assertTeamSchema, checkTeamRecords, type TeamRecordLookup } from './pull-checks.js';
 export {
@@ -33,7 +40,8 @@ export {
   type TeamChangeUnit,
   type TeamMergeInput,
   type TeamMergeOutput,
-  type TeamRecord
+  type TeamRecord,
+  type TeamRecordDelta
 } from './pull-records.js';
 export {
   aggregateTeamReviews,
@@ -46,7 +54,8 @@ export {
   parseTeamCommitUpload,
   uploadTeamCommits,
   type TeamCommitUploadCommand,
-  type TeamCommitUploadOptions
+  type TeamCommitUploadOptions,
+  type TeamExtendedUploadOptions
 } from './server/commit-engine.js';
 export {
   teamCommitHandler,
@@ -65,17 +74,39 @@ export type {
   TeamCommitStoredReceipt
 } from './server/commit-store.js';
 export {
+  TeamExtensionFault,
+  teamExtensionError,
+  type TeamAnnounce,
+  type TeamCommandEffects,
+  type TeamCommandEvent,
+  type TeamCommandHookContext,
+  type TeamCommandName,
+  type TeamExtensionErrorCode,
+  type TeamHookContext,
+  type TeamHookName,
+  type TeamHookReads,
+  type TeamPullHookContext,
+  type TeamPullOpening,
+  type TeamPullStatusView,
+  type TeamReplayEvent,
+  type TeamReplayHookContext,
+  type TeamServerExtension,
+  type TeamUploadHookContext
+} from './server/extension.js';
+export {
   teamCommitNodeListener,
   type TeamCommitNodeRequest,
   type TeamCommitNodeResponse
 } from './server/node-listener.js';
 export {
+  pgTeamTransaction,
   type PgCommitDatabaseOptions,
+  type TeamSqlExecutor,
   type TeamSqlPool,
   type TeamSqlPoolClient,
   type TeamSqlResult
 } from './server/pg-commit-store.js';
-export { pgCommitDatabase } from './server/pg-pull-store.js';
+export { pgCommitDatabase, pgTeamDatabase, pgTeamStore } from './server/pg-pull-store.js';
 export {
   createTeamPull,
   generateTeamCandidate,
@@ -107,6 +138,8 @@ export {
   type TeamSchemaCommand
 } from './server/pull-parse.js';
 export type {
+  TeamAppBinding,
+  TeamAppMode,
   TeamAuditEntry,
   TeamChainCommit,
   TeamMainlineMerge,

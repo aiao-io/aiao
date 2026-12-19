@@ -9,9 +9,10 @@
 --     PR 的读取经命令入口（它按成员资格裁决、在一个事务里推导审核聚合与入口），合并的共享提交经 06 的 rx_team_commit_page() 下载。
 -- 候选与审核只追加：命令入口的角色对它们只有 SELECT 与 INSERT，改不了已经生成的候选（Admin 协作契约 C04 的不可变）。
 -- 锁顺序（Admin D-09 第 2 条）：团队行 FOR NO KEY UPDATE（rx_team.pull_lock）→ 成员行 FOR SHARE（rx_team.pull_members）→ PR 行
--- FOR UPDATE → 引用（06 的事务级咨询锁）。成员与邀请命令（03、04）同样先锁团队行，与批准、合并按同一把锁裁决。团队行不用 FOR UPDATE：
+-- FOR NO KEY UPDATE → 引用（06 的事务级咨询锁）。成员与邀请命令（03、04）同样先锁团队行，与批准、合并按同一把锁裁决。团队行不用 FOR UPDATE：
 -- 上传写提交（以及本文件写工作台）时外键对团队行取 KEY SHARE，FOR UPDATE 与它冲突——上传持着来源引用的咨询锁去写提交、合并持着团队行
--- 去锁来源引用，两边就互相等待成死锁；FOR NO KEY UPDATE 之间照样互斥，与 KEY SHARE 不冲突。
+-- 去锁来源引用，两边就互相等待成死锁；FOR NO KEY UPDATE 之间照样互斥，与 KEY SHARE 不冲突。PR 行同理（US-334）：应用的扩展在上传的
+-- 事务里插入外键指向 PR 的行（如「新版本」通知）时对 PR 行取 KEY SHARE，合并持着 PR 行去锁来源引用，用 FOR UPDATE 就会死锁。
 -- 部署：以迁移所有者在 01～06 之后执行。全部语句幂等，可重复执行。
 BEGIN;
 

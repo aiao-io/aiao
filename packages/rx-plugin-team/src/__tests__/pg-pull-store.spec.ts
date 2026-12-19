@@ -2,9 +2,16 @@
  * 数据 PR 在 PostgreSQL 上的存储（US-322）：用一个按语句关键字作答的桩连接钉住行与参数的对应、锁的写法与来源链的判定。
  * SQL 本身在一次性 Supabase 栈上跑（`stack/pulls.stack.spec.ts`）。
  */
-import type { TeamSqlPool, TeamSqlPoolClient, TeamSqlResult } from '../server/pg-commit-store.js';
-import { pgCommitDatabase } from '../server/pg-pull-store.js';
-import type { TeamPullStore } from '../server/pull-store.js';
+import {
+  pgTeamTransaction,
+  TeamReadOnlyViolation,
+  type TeamSqlExecutor,
+  type TeamSqlPool,
+  type TeamSqlPoolClient,
+  type TeamSqlResult
+} from '../server/pg-commit-store.js';
+import { pgCommitDatabase, pgTeamDatabase, pgTeamStore } from '../server/pg-pull-store.js';
+import type { TeamAppMode, TeamPullStore } from '../server/pull-store.js';
 
 interface Sent {
   readonly text: string;
@@ -15,6 +22,7 @@ interface Sent {
 class FakePool implements TeamSqlPool {
   readonly sent: Sent[] = [];
   readonly answers: [string, TeamSqlResult][] = [];
+  readonly clients: TeamSqlPoolClient[] = [];
 
   answer(keyword: string, rows: Record<string, unknown>[]): this {
     this.answers.push([keyword, { rows, rowCount: rows.length }]);
@@ -22,13 +30,15 @@ class FakePool implements TeamSqlPool {
   }
 
   async connect(): Promise<TeamSqlPoolClient> {
-    return {
+    const client: TeamSqlPoolClient = {
       query: async (text, values = []) => {
         this.sent.push({ text, values });
         return this.answers.find(([keyword]) => text.includes(keyword))?.[1] ?? { rows: [], rowCount: 0 };
       },
       release: () => undefined
     };
+    this.clients.push(client);
+    return client;
   }
 
   statements(keyword: string): Sent[] {
@@ -170,7 +180,8 @@ describe('pgCommitDatabase：数据 PR 的读写', () => {
     ]);
     expect(pool.statements('INSERT INTO rx_team.trunk_commits')).toHaveLength(3);
     expect(pool.statements('pull_event')[0].values).toEqual(['acme', ['refs', 'pulls'], ['main', 'p']]);
-    expect(pool.statements('FROM rx_team.pulls')[0].text).toContain('FOR UPDATE');
+    // US-334：PR 行用 FOR NO KEY UPDATE——PR 命令之间照样互斥，又不挡应用的表经外键对 PR 行取的 KEY SHARE
+    expect(pool.statements('FROM rx_team.pulls')[0].text).toMatch(/FOR NO KEY UPDATE$/);
   });
 
   it('PR 命令的回执按调用者区分：读、写与冲突目标都带上调用者，清理按行删、不按操作 ID 删', async () => {
@@ -199,5 +210,72 @@ describe('pgCommitDatabase：数据 PR 的读写', () => {
     const [swept] = pool.statements('DELETE FROM rx_team.pull_operations');
     expect(swept.text).toContain('ctid = ANY (ARRAY(');
     expect(swept.text).not.toContain('operation_id = ANY');
+  });
+});
+
+describe('US-334 应用存储：pgTeamDatabase、pgTeamStore 与只读执行器', () => {
+  it('写模式拿到事务的同一条连接；读模式的执行器只放行 SELECT / WITH，写入与加锁不发给数据库', async () => {
+    const pool = new FakePool().answer('SELECT 1', [{ one: 1 }]);
+    const seen: { mode: TeamAppMode; sql: TeamSqlExecutor }[] = [];
+    const database = pgTeamDatabase(pool, {}, (sql, mode) => {
+      seen.push({ sql, mode });
+      return { sql, mode };
+    });
+    const rejected = await database.transaction(async (store, app) => {
+      expect(await store.lockTeam('acme')).toBe(false);
+      const write = app.write();
+      await write.sql.query('INSERT INTO app.notes VALUES ($1)', ['n']);
+      const read = app.read();
+      expect((await read.sql.query('SELECT 1')).rows).toEqual([{ one: 1 }]);
+      await read.sql.query("WITH x AS (SELECT 'insert into' AS a) SELECT * FROM x -- update");
+      const statements = [
+        'INSERT INTO app.notes VALUES (1)',
+        'UPDATE app.notes SET a = 1',
+        'SELECT * FROM app.notes FOR SHARE',
+        'SELECT * FROM app.notes FOR NO KEY UPDATE',
+        'SELECT pg_advisory_xact_lock(1)',
+        'SELECT pg_try_advisory_xact_lock(1)',
+        "SELECT pg_notify('x', 'y')",
+        "SELECT nextval('app.seq')",
+        "SELECT set_config('x', 'y', true)",
+        'DELETE FROM app.notes',
+        'LOCK TABLE app.notes'
+      ];
+      return Promise.all(
+        statements.map(text =>
+          read.sql.query(text).then(
+            () => text,
+            (error: unknown) => error
+          )
+        )
+      );
+    });
+    expect(rejected.every(error => error instanceof TeamReadOnlyViolation)).toBe(true);
+    expect(seen.map(entry => entry.mode)).toEqual(['write', 'read']);
+    expect(seen[0].sql).toBe(pool.clients[0]);
+    expect(seen[1].sql).not.toBe(pool.clients[0]);
+    expect(pool.statements('INSERT INTO app.notes')).toHaveLength(1);
+    expect(pool.statements('FOR SHARE')).toHaveLength(0);
+    expect(pool.statements('pg_advisory_xact_lock(1)')).toHaveLength(0);
+    expect(pool.statements('pg_try_advisory_xact_lock(1)')).toHaveLength(0);
+    expect(pool.statements('pg_notify')).toHaveLength(0);
+    expect(pool.statements('WITH x AS')).toHaveLength(1);
+  });
+
+  it('pgTeamStore 在应用自己的事务里按平台的写法读写；pgCommitDatabase 不调应用存储、语句不变', async () => {
+    const pool = new FakePool().answer('pull_lock', [{ ok: true }]);
+    const locked = await pgTeamTransaction(pool, {}, client => pgTeamStore(client).lockTeam('acme'));
+    expect(locked).toBe(true);
+    expect(pool.sent.map(statement => statement.text.split(/\s/)[0])).toEqual([
+      'BEGIN',
+      'SET',
+      'SET',
+      'SELECT',
+      'COMMIT'
+    ]);
+    const plain = new FakePool();
+    const apps = await pgCommitDatabase(plain).transaction(async (_store, app) => [app.read(), app.write()]);
+    expect(apps).toEqual([undefined, undefined]);
+    expect(plain.sent.map(statement => statement.text.split(/\s/)[0])).toEqual(['BEGIN', 'SET', 'SET', 'COMMIT']);
   });
 });

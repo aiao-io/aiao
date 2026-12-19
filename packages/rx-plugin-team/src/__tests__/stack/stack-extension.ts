@@ -1,0 +1,315 @@
+/**
+ * US-334 真栈上的测试应用（`fixtures/extension.sql` 的表），Node 与 Edge Function 两个入口装同一份：
+ * - 入口路径前缀之下照旧是不装扩展的命令入口（US-239 / US-321 / US-322 的真栈用例原样跑它）；
+ * - `<前缀>/ext/...` 是装了 {@link stackExtension} 的命令入口，应用存储经 `pgTeamDatabase` 与平台共用一条连接；
+ * - `<前缀>/ext/app/<命令>` 是应用自己的命令（`pgTeamTransaction` + `pgTeamStore`，按平台的锁顺序：团队行 → 成员行 → PR 行 → 引用 →
+ *   应用的行），只在一次性栈的 docker 网络里，不验身份。
+ * 钩子只对应用标识以 `ext-` 开头的分区生效。
+ */
+import { demandCommit, TeamCommitError, type TeamCommitPartition } from '../../commit-protocol.js';
+import {
+  pgCommitDatabase,
+  pgTeamDatabase,
+  pgTeamStore,
+  pgTeamTransaction,
+  teamCommitHandlerFromEnv,
+  teamExtensionError,
+  type TeamAppMode,
+  type TeamCommandEffects,
+  type TeamCommandEvent,
+  type TeamCommandHookContext,
+  type TeamCommitRequestHandler,
+  type TeamServerExtension,
+  type TeamSqlExecutor,
+  type TeamSqlPool
+} from '../../server.js';
+
+/** 测试应用在一个事务里的存储：同一条连接上读写 `rx_team_ext_test`；读模式拿到的是只读的执行器。 */
+export class ExtTx {
+  readonly sql: TeamSqlExecutor;
+  readonly mode: TeamAppMode;
+
+  constructor(sql: TeamSqlExecutor, mode: TeamAppMode) {
+    this.sql = sql;
+    this.mode = mode;
+  }
+
+  async branch(partition: TeamCommitPartition, ref: string): Promise<{ owner: string; pastOwners: string[] } | null> {
+    const { rows } = await this.sql.query(
+      'SELECT owner, past_owners FROM rx_team_ext_test.branches WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+      [partition.teamId, partition.appId, ref]
+    );
+    const [row] = rows;
+    return row ? { owner: String(row['owner']), pastOwners: (row['past_owners'] as string[]).map(String) } : null;
+  }
+
+  async register(partition: TeamCommitPartition, ref: string, owner: string): Promise<void> {
+    await this.sql.query(
+      'INSERT INTO rx_team_ext_test.branches (team_id, app_id, ref, owner) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
+      [partition.teamId, partition.appId, ref, owner]
+    );
+  }
+
+  async flagged(partition: TeamCommitPartition, name: string): Promise<boolean> {
+    const { rows } = await this.sql.query(
+      'SELECT EXISTS (SELECT 1 FROM rx_team_ext_test.flags WHERE team_id = $1 AND app_id = $2 AND name = $3) AS on',
+      [partition.teamId, partition.appId, name]
+    );
+    return rows[0]?.['on'] === true;
+  }
+
+  async unresolved(partition: TeamCommitPartition, pullId: string): Promise<number> {
+    const { rows } = await this.sql.query(
+      `SELECT count(*)::int AS n FROM rx_team_ext_test.threads
+       WHERE team_id = $1 AND app_id = $2 AND pull_id = $3 AND NOT resolved`,
+      [partition.teamId, partition.appId, pullId]
+    );
+    return Number(rows[0]?.['n'] ?? 0);
+  }
+
+  async notice(
+    partition: TeamCommitPartition,
+    pullId: string,
+    ref: string | null,
+    command: string,
+    operationId: string
+  ) {
+    await this.sql.query(
+      `INSERT INTO rx_team_ext_test.notices (team_id, app_id, pull_id, ref, command, operation_id)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [partition.teamId, partition.appId, pullId, ref, command, operationId]
+    );
+  }
+
+  async audit(
+    partition: TeamCommitPartition,
+    command: string,
+    operationId: string,
+    actor: string,
+    detail: string | null
+  ) {
+    await this.sql.query(
+      `INSERT INTO rx_team_ext_test.audit (team_id, app_id, command, operation_id, actor, detail)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [partition.teamId, partition.appId, command, operationId, actor, detail]
+    );
+  }
+
+  /** 调测试应用的函数：publish（ZA999）、odd（ZA998）、retry（40001）。 */
+  async call(name: 'publish' | 'odd' | 'retry', partition: TeamCommitPartition): Promise<void> {
+    const args = name === 'publish' ? '$1, $2' : '';
+    const values = name === 'publish' ? [partition.teamId, partition.appId] : [];
+    await this.sql.query(`SELECT rx_team_ext_test.${name}(${args})`, values);
+  }
+
+  /** 同一行插两次：撞上唯一约束（SQLSTATE 23505，schema 是 rx_team_ext_test）。 */
+  async insertTwice(table: 'catalog' | 'tags', partition: TeamCommitPartition): Promise<void> {
+    const column = table === 'catalog' ? 'item' : 'tag';
+    for (let round = 0; round < 2; round++)
+      await this.sql.query(
+        `INSERT INTO rx_team_ext_test.${table} (team_id, app_id, ${column}) VALUES ($1, $2, 'dup')`,
+        [partition.teamId, partition.appId]
+      );
+  }
+
+  /** 在只读的执行器上写：应被拒，不发给数据库。 */
+  async sneak(partition: TeamCommitPartition): Promise<void> {
+    await this.audit(partition, 'sneak', 'sneak', 'sneak', null);
+  }
+
+  /** 在只读的执行器上加锁：应被拒。 */
+  async lockRead(partition: TeamCommitPartition): Promise<void> {
+    await this.sql.query('SELECT 1 FROM rx_team_ext_test.branches WHERE team_id = $1 AND app_id = $2 FOR UPDATE', [
+      partition.teamId,
+      partition.appId
+    ]);
+  }
+}
+
+/** 钩子只对应用标识以 `ext-` 开头的分区生效。 */
+const active = (partition: TeamCommitPartition) => partition.appId.startsWith('ext-');
+
+type CommandContext = TeamCommandHookContext<ExtTx>;
+
+/** 上传之后：第一次推送登记所有者；来源上有打开着的 PR 时给它发通知（外键指向 PR 行）。 */
+async function afterUpload(
+  context: CommandContext,
+  event: Extract<TeamCommandEvent, { command: 'upload' }>
+): Promise<TeamCommandEffects> {
+  const { app, partition, userId, operationId, reads } = context;
+  const { ref } = event.input;
+  await app.audit(partition, 'upload', operationId, userId, String(event.fresh.length));
+  if (event.previous === null && (await app.branch(partition, ref)) === null)
+    await app.register(partition, ref, userId);
+  const open = await reads.openPullOf(partition, ref);
+  if (open !== null) await app.notice(partition, open.pullId, ref, 'upload', operationId);
+  return { output: { owner: (await app.branch(partition, ref))?.owner ?? null, fresh: event.fresh.length } };
+}
+
+/** 合并之后按开关出错：每种错误各验一条映射规则。 */
+const mergeFailures: readonly [string, (app: ExtTx, partition: TeamCommitPartition) => Promise<void>][] = [
+  ['za999', (app, partition) => app.call('publish', partition)],
+  ['odd', (app, partition) => app.call('odd', partition)],
+  ['retry', (app, partition) => app.call('retry', partition)],
+  ['catalog_dup', (app, partition) => app.insertTwice('catalog', partition)],
+  ['tag_dup', (app, partition) => app.insertTwice('tags', partition)],
+  [
+    'reserved',
+    async () => {
+      throw new TeamCommitError('unavailable', '扩展不能用平台保留的错误码', { problem: 'ext:reserved' });
+    }
+  ]
+];
+
+/** 合并之后：记下本事务里平台刚推进的主干头（同一个事务、同一条连接），再按开关出错。 */
+async function afterMerge(
+  context: CommandContext,
+  event: Extract<TeamCommandEvent, { command: 'merge' }>
+): Promise<void> {
+  const { app, partition, userId, operationId, reads } = context;
+  await app.audit(partition, 'merge', operationId, userId, await reads.readHead(partition, event.result.trunk));
+  for (const [flag, failure] of mergeFailures) if (await app.flagged(partition, flag)) await failure(app, partition);
+}
+
+/** 每条写命令记一条审计；建 PR 发通知（外键指向刚插入的 PR）、交回登记号与额外的通知，开关打开时写完再抛错。 */
+async function afterCommand(context: CommandContext, event: TeamCommandEvent): Promise<TeamCommandEffects | void> {
+  const { app, partition, userId, operationId } = context;
+  if (event.command === 'upload') return afterUpload(context, event);
+  if (event.command === 'merge') return afterMerge(context, event);
+  await app.audit(partition, event.command, operationId, userId, null);
+  if (event.command !== 'create') return undefined;
+  const { pullId } = event.result;
+  await app.notice(partition, pullId, null, 'create', operationId);
+  if (await app.flagged(partition, 'throw_after_create'))
+    throw teamExtensionError('state', 'ext:create_refused', '写完之后拒绝', { pullId });
+  return { output: { ticket: event.input.meta?.['ticket'] ?? null }, announce: { kinds: ['notices'], ids: [pullId] } };
+}
+
+const fieldOf = (error: unknown, field: string): unknown =>
+  typeof error === 'object' && error !== null ? Reflect.get(error, field) : undefined;
+
+/**
+ * 测试应用的扩展：分支只有所有者能推送（主干除外）；建 PR 要带 `meta.ticket`；掌舵人是分支的现任所有者，前任所有者回避；
+ * 未解决的必需线程阻塞合并；重放上传要仍是所有者；`mapError` 把 ZA999 映射成 conflict、目录的唯一索引映射成 transient
+ * （也试图把 40001 映射成 conflict——平台的可重试错误扩展改不了）。开关 `read_write` / `lock_read` 让检查与推导在只读的执行器上
+ * 写入或加锁。
+ */
+export const stackExtension: TeamServerExtension<ExtTx> = {
+  beforeUpload: async ({ app, partition, userId, command, trunk }) => {
+    if (!active(partition) || command.ref === trunk) return;
+    if (await app.flagged(partition, 'read_write')) await app.sneak(partition);
+    const branch = await app.branch(partition, command.ref);
+    if (branch !== null && branch.owner !== userId)
+      throw teamExtensionError('forbidden', 'ext:not_branch_owner', '只有分支的所有者能推送', {
+        ref: command.ref,
+        owner: branch.owner
+      });
+  },
+  beforeOpenPull: async ({ partition }, opening) => {
+    if (active(partition) && opening.kind === 'create' && typeof opening.meta?.['ticket'] !== 'string')
+      throw teamExtensionError('invalid', 'ext:ticket_required', '建 PR 要带登记号');
+  },
+  pullSteward: async ({ app, partition }, pull) => {
+    if (!active(partition)) return pull.authorId;
+    if (await app.flagged(partition, 'lock_read')) await app.lockRead(partition);
+    return (await app.branch(partition, pull.sourceRef))?.owner ?? pull.authorId;
+  },
+  excludedReviewers: async ({ app, partition }, pull) =>
+    active(partition) ? ((await app.branch(partition, pull.sourceRef))?.pastOwners ?? []) : [],
+  mergeBlockers: async ({ app, partition }, pull) => {
+    if (!active(partition)) return [];
+    const count = await app.unresolved(partition, pull.pullId);
+    return count > 0 ? [{ reason: 'ext:required_threads', details: { count } }] : [];
+  },
+  beforeReplay: async ({ app, partition, userId }, replay) => {
+    if (!active(partition) || replay.command !== 'upload') return;
+    const branch = await app.branch(partition, replay.input.ref);
+    if (branch !== null && branch.owner !== userId)
+      throw teamExtensionError('forbidden', 'ext:not_branch_owner', '分支已经转给别人', { ref: replay.input.ref });
+  },
+  afterCommand: async (context, event) => (active(context.partition) ? afterCommand(context, event) : undefined),
+  mapError: error => {
+    const code = fieldOf(error, 'code');
+    if (code === 'ZA999' || code === '40001')
+      return teamExtensionError('conflict', 'ext:catalog_conflict', '目录里已有这个编号', {
+        detail: String(fieldOf(error, 'detail') ?? '')
+      });
+    return code === '23505' && fieldOf(error, 'constraint') === 'catalog_item_unique' ? 'transient' : null;
+  }
+};
+
+/** 应用自己的命令的请求体。 */
+interface AppCommand {
+  readonly teamId: string;
+  readonly appId: string;
+  readonly userId: string;
+  readonly pullId?: string;
+  readonly threadId?: string;
+  readonly ref?: string;
+}
+
+/**
+ * 应用自己的命令（设计 I5）：先锁团队行、读调用者（成员行 FOR SHARE），再锁 PR 行或引用，最后改应用的行。
+ * - `resolve_thread`：解决一条必需线程（它是合并阻塞的输入，所以锁团队行）；
+ * - `archive`：归档一条分支（它是上传检查的输入，所以另锁这条分支的引用）。
+ */
+async function appCommand(pool: TeamSqlPool, action: string, body: AppCommand): Promise<unknown> {
+  const partition = { teamId: body.teamId, appId: body.appId };
+  return pgTeamTransaction(pool, {}, async client => {
+    const store = pgTeamStore(client);
+    demandCommit(await store.lockTeam(body.teamId), 'forbidden', '团队不存在');
+    demandCommit((await store.members(body.teamId, [body.userId])).length === 1, 'forbidden', '不是团队的有效成员');
+    const target = action === 'resolve_thread' ? (body.threadId ?? '') : (body.ref ?? '');
+    if (action === 'resolve_thread') await store.readPull(partition, body.pullId ?? '', true);
+    else await store.lockRef(partition, target);
+    const statement =
+      action === 'resolve_thread' ?
+        'UPDATE rx_team_ext_test.threads SET resolved = true WHERE team_id = $1 AND app_id = $2 AND thread_id = $3'
+      : 'UPDATE rx_team_ext_test.branches SET archived = true WHERE team_id = $1 AND app_id = $2 AND ref = $3';
+    const { rowCount } = await client.query(statement, [body.teamId, body.appId, target]);
+    return { ok: true, rows: rowCount };
+  });
+}
+
+const json = (body: unknown, status: number) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+
+/** 应用命令的 HTTP 包装：失败交出错误码与细节（并发用例据此确认不是死锁）。 */
+async function appResponse(pool: TeamSqlPool, action: string, request: Request): Promise<Response> {
+  try {
+    return json(await appCommand(pool, action, (await request.json()) as AppCommand), 200);
+  } catch (error) {
+    const code = error instanceof TeamCommitError ? error.code : 'internal';
+    const details = error instanceof TeamCommitError ? error.details : { message: String(error) };
+    return json({ error: code, details }, code === 'unavailable' ? 503 : 500);
+  }
+}
+
+/**
+ * 两个入口共用的处理函数：前缀之下是不装扩展的命令入口，`<前缀>/ext` 之下是装了测试应用的命令入口与应用命令。
+ *
+ * @param env - 部署环境
+ * @param pool - 连接池
+ * @param entry - 入口名
+ * @param basePath - 入口的路径前缀
+ */
+export function stackHandler(
+  env: Readonly<Record<string, string | undefined>>,
+  pool: TeamSqlPool,
+  entry: 'node' | 'edge',
+  basePath: string
+): TeamCommitRequestHandler {
+  const plain = teamCommitHandlerFromEnv(env, { database: pgCommitDatabase(pool), entry, basePath });
+  const extended = teamCommitHandlerFromEnv(env, {
+    database: pgTeamDatabase(pool, {}, (sql, mode) => new ExtTx(sql, mode)),
+    extension: stackExtension,
+    entry,
+    basePath: `${basePath}/ext`
+  });
+  return request => {
+    const { pathname } = new URL(request.url);
+    const action = pathname.startsWith(`${basePath}/ext/app/`) ? pathname.slice(`${basePath}/ext/app/`.length) : null;
+    if (action !== null && request.method === 'POST') return appResponse(pool, action, request);
+    return pathname.startsWith(`${basePath}/ext/`) ? extended(request) : plain(request);
+  };
+}

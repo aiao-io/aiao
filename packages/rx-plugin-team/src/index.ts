@@ -33,9 +33,14 @@ export {
   teamCommitBodyLimit,
   teamCommitPageLimit,
   teamCommitReceiptRetentionMs,
+  teamExtensionMetaLimit,
+  teamExtensionOutputLimit,
   type TeamCommitErrorCode,
   type TeamCommitPartition,
-  type TeamCommitReceipt
+  type TeamCommitReceipt,
+  type TeamJsonObject,
+  type TeamJsonValue,
+  type TeamWithExtension
 } from './commit-protocol.js';
 export {
   TeamCommitSync,
@@ -77,6 +82,7 @@ export {
   type TeamCheckFinding,
   type TeamConflict,
   type TeamConflictLocation,
+  type TeamExtensionBlocker,
   type TeamMergeBlocker,
   type TeamMergePolicy,
   type TeamMergeReceipt,

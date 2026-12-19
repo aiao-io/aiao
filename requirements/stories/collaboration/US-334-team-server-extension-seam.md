@@ -1,7 +1,7 @@
 ---
 id: US-334
 title: 团队协作服务端的事务内扩展点：应用的检查、合并阻塞与副作用在平台的同一个事务里生效
-status: Backlog
+status: Done
 priority: High
 epic: epic-017-pr-only-team-data
 created: 2026-12-19
@@ -36,7 +36,7 @@ Admin 今天只有两条路：保留第二套引擎（两套锁模型写同一�
 ## 现状
 
 1. **装配项没有扩展点。** [`TeamCommitHandlerOptions`](../../../packages/rx-plugin-team/src/server/commit-handler.ts) 只有 `database`、`verifier`、`origins`、`basePath`、`bodyLimit`、`onError`、`now` 与 `defaultPolicy`。
-2. **应用进不了平台的事务。** `./server` 入口导出 [`pgCommitDatabase`](../../../packages/rx-plugin-team/src/server.ts)，没有导出它背后的存储类（`pg-pull-store.ts` 里未导出的 `PgTeamStore`）与事务助手 [`pgTransaction`](../../../packages/rx-plugin-team/src/server/pg-commit-store.ts)。应用要么另开事务（锁顺序对不上），要么改不了平台的写入。
+2. **应用进不了平台的事务。** `./server` 入口导出 [`pgCommitDatabase`](../../../packages/rx-plugin-team/src/server.ts)，没有导出它背后的存储类（`pg-pull-store.ts` 里未导出的 `PgTeamStore`）与事务助手（`pg-commit-store.ts` 里未导出的 `pgTransaction`；本故事把它导出为 `pgTeamTransaction`，另加 `pgTeamStore` 与 `pgTeamDatabase`）。应用要么另开事务（锁顺序对不上），要么改不了平台的写入。
 3. **请求体没有给应用的字段。** 上传命令 [`TeamCommitUploadCommand`](../../../packages/rx-plugin-team/src/server/commit-engine.ts) 只有分区、操作 ID、引用、预期头与提交；建 PR 的 [`TeamPullCreateCommand`](../../../packages/rx-plugin-team/src/server/pull-parse.ts) 只有操作 ID、来源引用与标题。分支的名字、起点这类登记信息带不进来。
 4. **错误映射只认可重试的错误。** [`translated()`](../../../packages/rx-plugin-team/src/server/pg-commit-store.ts) 只把可重试的 SQLSTATE 换成 `unavailable`，其余原样抛出，命令入口回 500。
 5. **锁顺序已经定好。** 数据 PR 的写命令先锁团队行（`FOR NO KEY UPDATE`）、再锁成员行（`FOR SHARE`）、再锁 PR 行、最后锁引用的咨询锁（[US-322](US-322-pr-only-write-mode.md) 技术笔记「锁顺序整合」）。扩展在这把锁之下运行，就与撤权、审核、合并按同一顺序裁决。
@@ -45,12 +45,12 @@ Admin 今天只有两条路：保留第二套引擎（两套锁模型写同一�
 
 ### In Scope
 
-- **扩展接口**：`TeamCommitHandlerOptions` 加一个可选的扩展对象，钩子至少有：上传之前（`beforeUpload`）、建 PR 之前（`beforeCreatePull`）、额外的合并阻塞（`mergeBlockers`）、额外的回避名单（`excludedReviewers`）、写命令成功之后（`afterCommand`）。钩子拿到调用者、分区、命令、平台存储与同一连接上的执行器；名称与签名随实现定。
-- **同一个事务**：钩子在平台加锁之后、提交之前运行；钩子抛出即整笔回滚，平台与扩展的写入都不留。
-- **不透明的应用字段**：上传与建 PR 的请求体可带一个 `meta`（有大小上限），平台不解释，原样交给钩子。
-- **约束错误映射**：应用登记 SQLSTATE（或错误类型）到带类型的错误码与 HTTP 状态；登记过的错误不回 500、不进 `onError`。
-- **导出按连接的存储工厂与事务助手**：应用自己的命令（16 种 Admin 专属命令）能在同一套锁顺序下用平台存储，不必复制 SQL。
-- 不给扩展时行为与今天逐字节一致。
+- **扩展接口**：`TeamCommitHandlerOptions` / `TeamCommitEnvOptions` 加一个可选的扩展对象 `TeamServerExtension<X>`，钩子是 `beforeUpload`、`beforeOpenPull`（即计划里的建 PR 之前，重开时也调）、`pullSteward`、`excludedReviewers`、`mergeBlockers`、`beforeReplay`、`afterCommand` 与 `mapError`。钩子拿到调用者、分区、命令、同一个事务里只读的平台读法（`TeamHookReads`）与绑定在这个事务上的应用存储。
+- **同一个事务**：钩子在平台加锁之后、提交之前运行；钩子抛出即整笔回滚，平台与扩展的写入都不留。检查、推导与重放钩子拿只读的应用存储，`afterCommand` 是唯一写的钩子。
+- **不透明的应用字段**：上传与建 PR 的请求体可带一个 `meta`（JSON 对象，至多 16 KiB），平台不解释，原样交给钩子，计入请求指纹。
+- **约束错误映射**：应用登记 SQLSTATE（或错误类型）到带类型的错误码与 HTTP 状态；登记过的错误不回 500、不进 `onError`；应用表上的唯一约束不再被当成平台的可重试错误。
+- **导出按连接的存储工厂与事务助手**：`pgTeamStore`、`pgTeamTransaction` 与 `pgTeamDatabase`，应用自己的命令（16 种 Admin 专属命令）能在同一套锁顺序下用平台存储，不必复制 SQL。
+- 不给扩展时行为不变：指纹、回执、写命令的响应与错误体、语句顺序都与之前相同，唯一可见的变化是读 PR 多了 `extensionBlockers: []`。
 
 ### Out of Scope
 
@@ -60,30 +60,50 @@ Admin 今天只有两条路：保留第二套引擎（两套锁模型写同一�
 
 ## 验收标准
 
-| #   | 前置条件                                                                                    | 操作                                                     | 预期结果                                                                                                                                                | 状态 |
-| --- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | 命令入口装了一个测试扩展，它的上传前检查拒绝「推送者不是分支登记的所有者」                  | 非所有者向该分支上传；所有者上传                         | 前者整笔拒绝，提交、引用、回执都不写，客户端收到扩展给的错误码与细节（4xx，不是 500）；后者成功                                                         | ⬜   |
-| 2   | 同 AC#1，扩展在检查里读写自己的表                                                           | 上传成功一次；再让平台在写引用时失败一次                 | 扩展读到的是平台加锁之后的状态、用的是同一个连接；平台失败那次扩展写的行一并回滚                                                                        | ⬜   |
-| 3   | 扩展的建 PR 前检查要求 `meta` 里有分支登记号                                                | 带与不带 `meta` 各建一次 PR；`meta` 超过大小上限再建一次 | 不带时被扩展拒绝；带时成功，扩展拿到原样的 `meta`；超限时平台以 `invalid` 拒绝，扩展不被调用                                                            | ⬜   |
-| 4   | 扩展的合并阻塞在「分支上有未解决的必需线程」时给出阻塞                                      | 读 PR；请求合并；并发地另一个会话解决线程                | 阻塞出现在 PR 视图的阻塞原因里，合并以 `blocked` 拒绝；阻塞在平台的合并锁之下求值、与解决线程的命令排队：合并要么排在解决之前而被拒，要么排在之后而成功 | ⬜   |
-| 5   | 扩展的回避名单含分支的前任所有者                                                            | 前任所有者批准                                           | 以 `forbidden` 拒绝，与平台自带的回避名单（作者、来源提交作者、手动取值的人）合并计算                                                                   | ⬜   |
-| 6   | 扩展的命令后钩子在上传、建 PR、审核、合并之后写通知与审计                                   | 各跑一遍；再让钩子在合并之后抛错一次                     | 前者通知与审计与平台写入同一事务提交；钩子抛错那次合并整笔回滚（主干内容、提交、主干修订号、PR 状态、候选、审核、审计与回执的行数不变）                 | ⬜   |
-| 7   | 应用登记 `ZA282` 映射为 `conflict`；`rx_team.records` 上装一个按条件抛 `ZA282` 的触发器     | 合并一个会触发它的 PR                                    | 客户端收到 `conflict` 与登记的细节，HTTP 409；`onError` 不被调用；没登记的 SQLSTATE 照旧回 500                                                          | ⬜   |
-| 8   | 应用用导出的存储工厂与事务助手实现一条自己的命令，按平台锁顺序加锁                          | 与平台的合并、改权限、上传并发执行                       | 没有死锁（不报 `40P01`），各自按锁顺序排队完成                                                                                                          | ⬜   |
-| 9   | 不给扩展                                                                                    | 跑 US-321、US-322、US-239 的单测与真栈用例               | 不改断言全部通过；Node 与 Edge Function 两个入口的用例名单一致                                                                                          | ⬜   |
-| 10  | 一次性 Supabase 栈，命令入口以 Node 与 Edge Function 两种形态部署，各带 AC#1～#7 的测试扩展 | 两个入口各跑一遍 AC#1～#7                                | 两个入口结论一致                                                                                                                                        | ⬜   |
+| #   | 前置条件                                                                          | 操作                                                                                                                                                                                         | 预期结果                                                                                                                                                                                                                               | 状态 |
+| --- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 1   | 测试扩展的 `beforeUpload` 拒绝非分支所有者（`forbidden`，`ext:not_branch_owner`） | 非所有者带过期的预期头上传；所有者上传                                                                                                                                                       | 前者回 403 与扩展的细节，先于 `diverged`；提交、引用、回执与扩展表都不写，`afterCommand` 不被调用；后者成功                                                                                                                            | ✅   |
+| 2   | 扩展在 `afterCommand` 里经同一连接写自己的表                                      | 上传、建 PR、生成候选、审核、合并、关闭、重开、改规则、登记 schema 各一次；再让 `afterCommand` 写完后抛错、让平台写回执失败各一次                                                            | 每条写命令恰好调一次，读得到本事务里平台刚写的行；两次失败都整笔回滚，平台行、扩展行、回执与团队频道事件都不留                                                                                                                         | ✅   |
+| 3   | 同上                                                                              | 同一操作 ID 重发每条命令；上传换了 `meta` 重发；`meta` 键序不同重发                                                                                                                          | 重发不再调用任何钩子（`beforeReplay` 除外），响应与第一次相同（含 `extension`），扩展表行数不变；换 `meta` 回 `idempotency`；键序不同照常重放                                                                                          | ✅   |
+| 4   | 扩展的 `beforeReplay` 要求上传的重放者仍是分支所有者                              | 分支移交之后原所有者重发已成功的上传                                                                                                                                                         | 回 403，回执不变                                                                                                                                                                                                                       | ✅   |
+| 5   | 扩展的建 PR 前检查要求 `meta` 里有登记号                                          | 不带、带、超过 16 KiB 的 `meta` 各建一次 PR；不装扩展时带 `meta` 上传                                                                                                                        | 不带时被扩展拒绝；带时成功，钩子拿到原样的 `meta`；超限与不装扩展时平台回 400 `invalid`（`field: meta`），钩子不被调用；不带 `meta` 的请求指纹与今天逐字节相同                                                                         | ✅   |
+| 6   | 扩展的 `mergeBlockers` 在分支有未解决的必需线程时给出 `ext:required_threads`      | 读 PR；合并；一条按平台锁顺序（团队行 → 成员行 → PR 行）执行的应用命令并发解决线程                                                                                                           | 视图 `blockers` 以 `extension` 结尾，`extensionBlockers` 列出细节，`can.merge` 为假；合并回 409 `blocked`（`reasons` 以 `extension` 结尾，带 `details.extension`）；并发时合并要么先被拒、要么后成功，不出现 `40P01`                   | ✅   |
+| 7   | 扩展的 `excludedReviewers` 含前任所有者，`pullSteward` 返回现任所有者             | 前任所有者批准、要求修改、撤销；现任所有者（带 edit）生成候选、关闭、重开；PR 作者（无 merge）生成候选                                                                                       | 前任所有者回 403 `excluded_reviewer`，他此前的批准不再计入；现任所有者能操作但不能批准；作者回 403 `needs_steer`；`viewer.can` 与裁决一致                                                                                              | ✅   |
+| 8   | 应用的 `mapError`：`ZA999` 映射为 `conflict`；应用表的唯一索引映射为 `transient`  | 合并触发 `ZA999`；触发未登记的 SQLSTATE；触发未登记的应用 23505；触发登记了的 23505；钩子抛 `unauthenticated`、`idempotency`、`internal`、`diverged`、`unavailable` 或不带 `ext:` 问题的错误 | 依次为：409 `conflict`，`onError` 不被调用；500，`onError` 收到原错误；500（不再是无限重试的 503）；503 带 `Retry-After`；500，`onError` 收到 `TeamExtensionFault`（`cause` 是原错误）；平台自己的可重试 SQLSTATE 仍回 503，扩展改不了 | ✅   |
+| 9   | 派生钩子、前置检查与重放检查拿到只读的应用存储                                    | 让它们在内存库里改扩展状态、在 PostgreSQL 上执行写或加锁的语句                                                                                                                               | 都回 500 并上报；`readTeamPull` 之后内存库状态逐字节不变                                                                                                                                                                               | ✅   |
+| 10  | PR 行锁为 `FOR NO KEY UPDATE`                                                     | 上传的 `afterCommand` 插入外键指向 PR 的行，与合并这个 PR 并发 20 轮；另用一条 SQL 会话按同一顺序复现                                                                                        | 不出现 `40P01` 与锁超时；上传成功，合并成功或报 `stale`                                                                                                                                                                                | ✅   |
+| 11  | 应用命令用导出的 `pgTeamTransaction` 与 `pgTeamStore` 按平台锁顺序加锁            | 与合并、改权限、上传并发执行                                                                                                                                                                 | 没有死锁，各自排队完成                                                                                                                                                                                                                 | ✅   |
+| 12  | `./testing` 内存库装上扩展                                                        | 经 `memoryTeamServer({ extension })` 跑 AC#1～#9 的内存版本；`serialize: true` 下并发发同一操作 ID 两次                                                                                      | 结论与 PostgreSQL 一致；扩展状态随事务提交与回滚；`lockLog` 给出钩子相对平台锁的位置；重复请求只执行一次                                                                                                                               | ✅   |
+| 13  | 不装扩展                                                                          | 跑 US-321、US-322、US-239 的单测与真栈用例，以及三端绑定用例                                                                                                                                 | 不改断言全部通过；可见变化只有 PR 视图多了 `extensionBlockers: []`                                                                                                                                                                     | ✅   |
+| 14  | 一次性栈上 Node 与 Edge Function 两个入口装同一个测试扩展                         | 两个入口各跑 AC#1～#11 的真栈用例；`test-runtimes` 跑 `extension-handler.spec.ts`                                                                                                            | 两个入口结论一致                                                                                                                                                                                                                       | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：待实现。复验入口：`pnpm nx test rx-plugin-team`（扩展钩子的单测经 `./testing` 的内存库）、`pnpm nx run rx-plugin-team:test-runtimes`（两个入口）、`pnpm nx run rx-plugin-team:test-stack`（真栈）。Admin 一侧的消费由 ADMIN-US-290 AC#7、AC#9、AC#11 验收。
+验收证据（复验入口：`pnpm nx test rx-plugin-team`、`pnpm nx run rx-plugin-team:test-runtimes`、`pnpm nx run rx-plugin-team:test-stack`；真栈用例在 `src/__tests__/stack/extension.stack.spec.ts`，两个入口经 `describe.each` 跑同一组，`/ext` 之下装着 `stack-extension.ts` 的测试应用与 `fixtures/extension.sql` 的表）：
+
+- **AC#1**：`server-extension-upload.spec.ts`「beforeUpload：在 diverged 之前拒绝」（非所有者带过期的预期头得到 `ext:not_branch_owner` 而不是 `diverged`，内存库状态逐字节不变，钩子记录里只有 `beforeUpload`；主干种子检查仍在钩子之前）；`extension-handler.spec.ts` 经命令入口回 403 与完整的错误体；真栈 AC#1 两个入口都按库里的行数确认提交、引用、回执、扩展的审计与分支表都没有写。
+- **AC#2**：`server-extension-pulls.spec.ts`「afterCommand：每条写命令恰好一次」逐条核对九种命令的事件（候选的 `previous` / `delta` / `sideCommitIds`、审核之后的 `aggregate`、合并写进主干内容的 `records`、规则与 schema 的 `before`），结果与回执带 `extension`、`announce` 并进唯一的一次通知；「抛错即整笔回滚」覆盖写完再抛错与 `failOn('writePullReceipt')`。真栈 AC#2：扩展审计表按顺序是这九种命令，合并的 `afterCommand` 在同一个事务里读到平台刚推进的主干头，建 PR 的通知外键指向刚插入的 PR；`throw_after_create` 与平台记回执时的触发器（`fail-receipt-` 操作 ID 抛 ZA997）两次失败后平台行、扩展行、两种回执与团队修订号都不变。
+- **AC#3**：`server-extension-upload.spec.ts`「重放与 meta 的指纹」、`server-extension-pulls.spec.ts`「同一操作 ID 重发建 PR、审核与合并」（钩子记录为空、通知条数与日志不变、响应含 `extension` 相同）；真栈 AC#3 两个入口重发上传、建 PR、生成候选、审核与合并，响应相同、行数不变，换 `meta` 回 409 `idempotency`，键序不同照常重放。
+- **AC#4**：`server-extension-pulls.spec.ts`「beforeReplay：重放的授权」（上传与 PR 命令的重放都能被拒，钩子看得到回执里的 `extension`）；真栈 AC#4 两个入口分支转手之后原所有者重发回 403，`commit_operations` 里的回执逐字不变。
+- **AC#5**：`extension-meta.spec.ts`（缺省、对象、数组、NUL、超限）；`fingerprint-stability.spec.ts` 钉住不带 `meta` 的上传与建 PR 的请求指纹（金值由落地前的代码算出）；`extension-handler.spec.ts`「不装扩展」在 Node 与 Supabase Edge Runtime 上都回 400 `field: meta` 且一个事务都没开；真栈 AC#5 两个入口：缺登记号回 `ext:ticket_required`，超限回 `invalid` 且行数不变，带了的 `meta` 原样回到 `extension`。
+- **AC#6**：`server-extension-pulls.spec.ts`「合并阻塞」（视图、`can.merge`、409 `details.extension`、审核时与已合并的 PR 不调 `mergeBlockers`）；真栈 AC#6 两个入口：合并先拿到团队行时它先被拒、线程随后解决；解决线程的应用命令先拿到团队行（会话挡住线程行）时合并排在后面并成功，两种先后都没有 `40P01`。
+- **AC#7**：`server-extension-pulls.spec.ts`「推导」；真栈 AC#7 两个入口：前任所有者批准、要求修改、撤销都回 `excluded_reviewer`，他之前的批准不再计入（合并回 `changes_requested`、`approvals_missing`），现任所有者生成候选、关闭、重开都成功但批准被拒，作者回 `needs_steer`，两人的 `viewer.can` 与裁决一致。
+- **AC#8**：`server-extension-errors.spec.ts`（保留错误码与不带 `ext:` 的问题变 `TeamExtensionFault`，平台可重试的 SQLSTATE 不经 `mapError`，`transient` 只对 23 类成立）；`extension-handler.spec.ts` 经命令入口核对 409 不进 `onError`、没映射的 SQLSTATE 回 500 且 `onError` 收到原错误、映射的唯一约束回 503 带 `Retry-After`、保留错误码回 500 且 `onError` 收到带 `cause` 的 `TeamExtensionFault`（Node 与 Edge Runtime 各一遍）；`pg-commit-store.spec.ts` 钉住 23505 按 `schema` 分平台与应用；真栈 AC#8 两个入口依次触发 ZA999（409、主干头与全部行数不变）、ZA998、没映射的应用 23505、保留错误码（都是 500）、映射的唯一索引与 40001（都是 503 带 `Retry-After`，40001 在扩展的 `mapError` 里映射成 `conflict` 也改不了）。
+- **AC#9**：`memory-team-database.spec.ts`（读模式是冻结的副本）、`server-extension-pulls.spec.ts`（读 PR 之后内存库状态逐字节不变，推导钩子改应用状态即 500 的 TypeError）、`pg-pull-store.spec.ts`（只读执行器拒绝 INSERT、UPDATE、DELETE、LOCK、`FOR SHARE`、`FOR NO KEY UPDATE`、`pg_advisory_xact_lock`、`nextval`、`set_config`，放行 SELECT 与 WITH，被拒的语句不发给数据库）；真栈 AC#9 两个入口在 `beforeUpload` 写、在 `pullSteward` 加锁都回 500，行数不变；只读执行器同样拒绝 `pg_try_advisory*` 与 `pg_notify`，读钩子拿不到锁、发不出通知（`pg-pull-store.spec.ts`）。
+- **AC#10**：`pg-pull-store.spec.ts` 钉住 `FOR NO KEY UPDATE`；`pulls.stack.spec.ts`「US-334 AC#10」用一条 SQL 会话持着来源引用、合并停在锁来源引用上时插入外键指向这个 PR 的行——改动之前两个入口都以 `40P01`（合并回 `unavailable`）失败，改动之后插入提交、合并照常；真栈 AC#10 两个入口各 20 轮（工作台表挡住上传与合并，放开后上传的 `afterCommand` 给这个 PR 发通知），每轮上传成功、合并成功或报 `stale`，每个 PR 恰好一条上传通知。
+- **AC#11**：真栈 AC#11 两个入口：归档（团队行 → 成员行 → 引用 → 应用的行）排在持着引用的上传之后、排在持着团队行的合并之后，与 `rx_team_set_permissions` 同时进行，全部完成；AC#6 的解决线程命令同样经 `pgTeamTransaction` + `pgTeamStore`。
+- **AC#12**：`memory-team-database.spec.ts`（扩展状态随提交、抛错与失败注入一起提交或丢弃，`lockLog` 的上传与合并序列，`serialize` 下同一操作 ID 的两个并发请求只执行一次、两个响应相同，不排队时会各建一个 PR）；`server-extension-upload.spec.ts` 用 `lockLog` 确认 `beforeUpload` 运行时只持着成员行与引用；`extension-handler.spec.ts` 经 `memoryTeamServer({ extension })` 走 HTTP；`extension-placement.contract.spec.ts` B 部分钉住每条命令里钩子相对平台读写的位置。
+- **AC#13**：US-321、US-322、US-239 的单测与三端绑定用例不改断言全部通过（`pnpm nx run-many -t lint typecheck build test -p rx-plugin-team rx-plugin-team-angular rx-plugin-team-react rx-plugin-team-vue`）；真栈的 `team`、`commits`、`pulls` 用例跑的是入口前缀之下不装扩展的命令入口；`extension-placement.contract.spec.ts` A 部分在改动之前录下每条命令的存储调用序列，改动之后不变，B 部分另确认给一个空扩展时序列也不变。两个测试辅助类（`pull-engine.spec.ts` 的 `JsonbTeamDatabase`、契约用例的记录库）改成把应用存储原样转交；平台用例里唯一改动的断言是 `pg-pull-store.spec.ts` 的 PR 行锁从 `FOR UPDATE` 改为 `FOR NO KEY UPDATE`，即 AC#10 有意的改动。
+- **AC#14**：`extension.stack.spec.ts` 的 AC#1～#11 在 Node（`node:26-slim`）与 Edge Function（`supabase/edge-runtime` v1.74）两个入口上结论一致；`test-runtimes` 把 `commit-handler.spec.ts`、`pull-handler.spec.ts` 与 `extension-handler.spec.ts` 打包之后在 Node 与 Supabase Edge Runtime 上跑出同一份通过名单。
 
 ## 技术笔记
 
-- **实现前先定两件事。**
-  1. 钩子的形状：一个扩展对象挂多个钩子，还是按命令种类登记；钩子拿到的是平台存储（`TeamPullStore`）加原始执行器，还是只给执行器。前一种让扩展能复用平台的读法，后一种接口面小。
-  2. 合并阻塞与回避名单要进 PR 视图的推导（`teamPullStatus()`），读 PR 时也要调扩展；读 PR 不开写事务，扩展要能在只读事务里求值。
-- **要改的文件**：`src/server/commit-handler.ts`（装配项与错误映射登记）、`src/server/commit-engine.ts`（上传前与上传后钩子）、`src/server/pull-engine.ts`（`withReceipt` 里调命令后钩子；建 PR 前钩子；合并阻塞与回避名单并入审核聚合）、`src/server/pull-view.ts`、`src/pull-rules.ts`（阻塞原因与回避名单加上扩展给的部分）、`src/server/pull-parse.ts`（`meta`）、`src/server/pg-commit-store.ts`（`translated()` 认登记的错误）、`src/server/pg-pull-store.ts` 与 `src/server.ts`（导出存储工厂与事务助手）、`src/testing/memory-team-database.ts`（内存库同样调钩子）、`src/__tests__/stack/`（测试扩展与两个入口的用例）、`README.md` 与 `website/docs/adapters/supabase.md`（及英文版）。
-- 扩展只在服务端，不进前端产物（epic-017 决策 2：前端不引入 `./server`）。
+- **设计取舍**：一个扩展对象挂具名钩子（不是按命令登记，也不是装饰存储）；钩子拿到同一个事务里只读的平台读法（`TeamHookReads`，没有加锁、写入与通知）加应用自己的存储（`TeamAppBinding<X>`：`read()` 给检查、推导与重放，`write()` 只给 `afterCommand`）。`TeamPullDatabase<X>` 的 `transaction` 写成函数类型的属性，数据库与扩展的应用存储类型不一致时编译不过；`teamCommitHandler` / `teamCommitHandlerFromEnv` 分两个重载（不带扩展的非泛型在前），既有的调用写法（如 `{ transaction: () => Promise.reject(...) }` 的替身）照常编译。
+- **钩子的位置**：回执在第一个钩子之前读，钩子只在新请求上运行。上传：引用锁 → 回执 → 主干种子检查 → `beforeUpload` → `diverged` → 写提交与引用 → `afterCommand` → 回执。PR 命令：团队行 → 调用者 → 回执 → PR 行 → 工作台 → 推导钩子 → 平台检查与写入 → `afterCommand` → 一次通知 → 回执。合并阻塞在团队行之下、锁引用之前求值；读 PR 不锁团队行、不写，三种推导都按只读的应用存储算。
+- **锁**：PR 行由 `FOR UPDATE` 改成 `FOR NO KEY UPDATE`（与团队行同理）：PR 命令之间照样互斥，扩展插入外键指向 PR 的行时取的 `KEY SHARE` 不再与持着 PR 行、等来源引用的合并互相等待。上传的钩子不能发通知（`pull_event` 改团队行），应用的表不要设外键到 `rx_team.members`。
+- **错误**：`translated()` 只把平台表上的 23505（没带 `schema` 或 `rx_team`）当成可重试；应用表上的交给 `mapError`。平台可重试的 SQLSTATE 在 `pgTeamTransaction` 里就换成 `unavailable`，扩展改不了。只读执行器按词法拒绝写入与加锁的语句（SELECT 里调用的 VOLATILE 函数挡不住，内存库的冻结副本与读 PR 之后状态不变的用例兜着）。
+- **与设计稿的出入**：`TeamCommitUploadCommand.meta` 与 `TeamPullCreateCommand.meta` 是可选字段（不带时不出现），而不是必填的 `meta: … | null`——必填会改动 US-321 用例对解析结果的 `toEqual` 断言，也会让手写命令对象的调用方编译失败；钩子拿到的 `TeamPullOpening.meta` 仍是 `TeamJsonObject | null`。
+- 扩展只在服务端，不进前端产物（epic-017 决策 2：前端不引入 `./server`）；三端绑定只多了类型上的 `extension` 阻塞原因与 `extensionBlockers`。
 
 ## References
 

@@ -8,10 +8,10 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 167  |
+| ✅ Done        | 168  |
 | 🚧 In Progress | 6    |
 | 👀 In Review   | 3    |
-| 📝 Backlog     | 26   |
+| 📝 Backlog     | 25   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 202  |
 
@@ -285,7 +285,7 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - ✅ [US-239 Supabase 团队成员、邀请与协作实时：邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员](stories/adapter/US-239-supabase-team-membership-realtime.md)
 - ✅ [US-321 Supabase 上的提交图远端交换：服务端存提交与引用，按预期头上传、分页下载，跨设备保留提交身份](stories/collaboration/US-321-supabase-commit-exchange.md)
 - ✅ [US-322 仅经 PR 写入：实体声明写入模式，共享数据只能经绑定候选的审核与原子合并改变](stories/collaboration/US-322-pr-only-write-mode.md)
-- ⬜ [US-334 团队协作服务端的事务内扩展点：应用的检查、合并阻塞与副作用在平台的同一个事务里生效](stories/collaboration/US-334-team-server-extension-seam.md)
+- ✅ [US-334 团队协作服务端的事务内扩展点：应用的检查、合并阻塞与副作用在平台的同一个事务里生效](stories/collaboration/US-334-team-server-extension-seam.md)
 - ✅ [US-335 团队授权快照拆成两部分：成员表与作用域照装，默认授权函数可以不装，应用独占 rx_caller_grants()](stories/collaboration/US-335-team-grants-split-app-owned.md)
 - ⬜ [US-336 团队工作台可选压缩合并：主干只写单父版本，下载按主干序号分页，客户端落地单父的合并](stories/collaboration/US-336-team-squash-merge-trunk-paging.md)
 - ⬜ [US-337 合并规则的审批阶段带前置：阶段按 after 并行，所需人数上限 100，指定审核人须持有 review](stories/collaboration/US-337-team-policy-stage-prerequisites.md)

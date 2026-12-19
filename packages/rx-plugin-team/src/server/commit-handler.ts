@@ -32,6 +32,7 @@ import {
 } from '../commit-protocol.js';
 import { isTeamPullId, type TeamMergePolicy } from '../pull-protocol.js';
 import { parseTeamCommitUpload, uploadTeamCommits } from './commit-engine.js';
+import type { TeamServerExtension } from './extension.js';
 import {
   createTeamPull,
   generateTeamCandidate,
@@ -77,9 +78,11 @@ export interface TeamCommitVerifier {
  *
  * @public
  */
-export interface TeamCommitHandlerOptions {
-  /** 存储（PostgreSQL 见 `pgCommitDatabase()`）：提交交换与数据 PR 共用 */
-  readonly database: TeamPullDatabase;
+export interface TeamCommitHandlerOptions<X = void> {
+  /** 存储（PostgreSQL 见 `pgCommitDatabase()`，装应用存储见 `pgTeamDatabase()`）：提交交换与数据 PR 共用 */
+  readonly database: TeamPullDatabase<X>;
+  /** 事务内扩展（US-334）：应用的检查、推导、合并阻塞与副作用，与平台在同一个事务里；不给时行为与之前相同 */
+  readonly extension?: TeamServerExtension<X>;
   /** 本地验签 */
   readonly verifier: TeamCommitVerifier;
   /** 允许的浏览器来源（含协议与端口）；不带 `Origin` 的请求（服务端调用）不受限 */
@@ -169,16 +172,23 @@ function routeOf(request: Request, basePath: string): Route {
 }
 
 /** 一个接口的处理：拿到调用者与请求，交回响应体。 */
-type Endpoint = (context: TeamPullContext, request: Request) => Promise<unknown>;
+type Endpoint<X> = (context: TeamPullContext<X>, request: Request) => Promise<unknown>;
 
 /** 读 JSON 请求体的接口。 */
 const withBody =
-  (options: TeamCommitHandlerOptions, work: (context: TeamPullContext, body: unknown) => Promise<unknown>): Endpoint =>
+  <X>(
+    options: TeamCommitHandlerOptions<X>,
+    work: (context: TeamPullContext<X>, body: unknown) => Promise<unknown>
+  ): Endpoint<X> =>
   async (context, request) =>
     work(context, await readJson(request, options.bodyLimit ?? teamCommitBodyLimit));
 
 /** 数据 PR 下的接口：`pulls/:pullId/<action>`。 */
-function pullEndpoint(options: TeamCommitHandlerOptions, pullId: string, action: string | undefined): Endpoint | null {
+function pullEndpoint<X>(
+  options: TeamCommitHandlerOptions<X>,
+  pullId: string,
+  action: string | undefined
+): Endpoint<X> | null {
   if (action === 'candidates')
     return withBody(options, (context, body) =>
       generateTeamCandidate(context, pullId, parseTeamCandidateCommand(body))
@@ -198,17 +208,21 @@ function pullEndpoint(options: TeamCommitHandlerOptions, pullId: string, action:
   return null;
 }
 
+/** 上传：装了扩展时把它交给引擎（钩子与 `meta`），否则与之前相同（带 `meta` 被拒）。 */
+function upload<X>(context: TeamPullContext<X>, body: unknown) {
+  const command = parseTeamCommitUpload(context.partition, body);
+  const { database, userId, now, extension } = context;
+  if (extension === undefined) return uploadTeamCommits(database, userId, command, { now });
+  return uploadTeamCommits(database, userId, command, { now, extension });
+}
+
 /** 按方法与路径找接口；没有即 `not_found`。 */
-function endpointOf(options: TeamCommitHandlerOptions, route: Route): Endpoint {
+function endpointOf<X>(options: TeamCommitHandlerOptions<X>, route: Route): Endpoint<X> {
   const [head, second, third, ...extra] = route.rest;
   const post = route.method === 'POST';
   const shape = `${route.method} ${[head, second === undefined ? '' : '*', third ?? ''].join('/')}`;
-  const table: Readonly<Record<string, Endpoint>> = {
-    'POST commits//': withBody(options, async (context, body) =>
-      uploadTeamCommits(context.database, context.userId, parseTeamCommitUpload(context.partition, body), {
-        now: context.now
-      })
-    ),
+  const table: Readonly<Record<string, Endpoint<X>>> = {
+    'POST commits//': withBody(options, upload),
     'GET workbench//': context => readTeamWorkbench(context),
     'GET pulls//': context => listTeamPulls(context),
     'POST pulls//': withBody(options, (context, body) => createTeamPull(context, parseTeamPullCreateCommand(body))),
@@ -285,7 +299,7 @@ async function readJson(request: Request, limit: number): Promise<unknown> {
 /**
  * 处理一个请求：来源与预检、路由、验签，再交给接口（读请求体、解析、执行）。
  */
-async function respond(request: Request, options: TeamCommitHandlerOptions, headers: Headers): Promise<Response> {
+async function respond<X>(request: Request, options: TeamCommitHandlerOptions<X>, headers: Headers): Promise<Response> {
   const origin = request.headers.get('origin');
   demandCommit(!origin || options.origins.includes(origin), 'forbidden', '来源未获授权');
   if (origin) {
@@ -305,8 +319,9 @@ async function respond(request: Request, options: TeamCommitHandlerOptions, head
     problem: 'invalid_request',
     field: 'partition'
   });
-  const context: TeamPullContext = {
+  const context: TeamPullContext<X> = {
     database: options.database,
+    extension: options.extension,
     userId,
     partition: route.partition,
     now: options.now?.(),
@@ -332,7 +347,39 @@ async function respond(request: Request, options: TeamCommitHandlerOptions, head
  *
  * @public
  */
-export function teamCommitHandler(options: TeamCommitHandlerOptions): TeamCommitRequestHandler {
+export function teamCommitHandler(options: TeamCommitHandlerOptions): TeamCommitRequestHandler;
+/**
+ * 装了事务内扩展的命令入口（US-334）：存储交出的应用存储与扩展要的必须是同一种。
+ *
+ * @param options - 见 {@link TeamCommitHandlerOptions}，`extension` 必填
+ * @returns fetch 风格的处理函数
+ *
+ * @example
+ * ```ts
+ * const handler = teamCommitHandler({
+ *   database: pgTeamDatabase(pool, {}, (sql, mode) => new AppTx(sql, mode)),
+ *   extension: appExtension,
+ *   verifier,
+ *   origins: ['https://app.example.com']
+ * });
+ * ```
+ *
+ * @public
+ */
+export function teamCommitHandler<X>(
+  options: TeamCommitHandlerOptions<X> & { readonly extension: TeamServerExtension<X> }
+): TeamCommitRequestHandler;
+export function teamCommitHandler<X>(options: TeamCommitHandlerOptions<X>): TeamCommitRequestHandler {
+  return teamCommitHandlerOf(options);
+}
+
+/**
+ * 命令入口的处理函数（不分重载）：`teamCommitHandler`、`teamCommitHandlerFromEnv` 与内存里的命令入口共用。
+ *
+ * @param options - 见 {@link TeamCommitHandlerOptions}
+ * @returns fetch 风格的处理函数
+ */
+export function teamCommitHandlerOf<X>(options: TeamCommitHandlerOptions<X>): TeamCommitRequestHandler {
   return async request => {
     const headers = baseHeaders();
     try {
@@ -364,9 +411,11 @@ export const teamCommitTokenVariables: SupabaseJwtVariables = Object.freeze({
  *
  * @public
  */
-export interface TeamCommitEnvOptions {
-  /** 存储：部署方按 `RX_TEAM_DATABASE_URL` 建连接池，交给 `pgCommitDatabase()` */
-  readonly database: TeamPullDatabase;
+export interface TeamCommitEnvOptions<X = void> {
+  /** 存储：部署方按 `RX_TEAM_DATABASE_URL` 建连接池，交给 `pgCommitDatabase()`（装应用存储时交给 `pgTeamDatabase()`） */
+  readonly database: TeamPullDatabase<X>;
+  /** 见 {@link TeamCommitHandlerOptions.extension} */
+  readonly extension?: TeamServerExtension<X>;
   /** 入口名，出现在错误报告里 */
   readonly entry: 'node' | 'edge';
   /** 见 {@link TeamCommitHandlerOptions.basePath} */
@@ -396,6 +445,25 @@ export interface TeamCommitEnvOptions {
 export function teamCommitHandlerFromEnv(
   env: Readonly<Record<string, string | undefined>>,
   options: TeamCommitEnvOptions
+): TeamCommitRequestHandler;
+/**
+ * 按部署环境装配装了事务内扩展的命令入口（US-334），Node 与 Edge Function 两个入口共用同一个扩展。
+ *
+ * @param env - 部署环境
+ * @param options - 见 {@link TeamCommitEnvOptions}，`extension` 必填
+ * @returns 处理函数
+ * @throws {@link SupabaseJwtError} 身份校验配置不全或矛盾（只带变量名）
+ * @throws Error 缺少 `RX_TEAM_ALLOWED_ORIGINS`
+ *
+ * @public
+ */
+export function teamCommitHandlerFromEnv<X>(
+  env: Readonly<Record<string, string | undefined>>,
+  options: TeamCommitEnvOptions<X> & { readonly extension: TeamServerExtension<X> }
+): TeamCommitRequestHandler;
+export function teamCommitHandlerFromEnv<X>(
+  env: Readonly<Record<string, string | undefined>>,
+  options: TeamCommitEnvOptions<X>
 ): TeamCommitRequestHandler {
   const rules = supabaseJwtRulesFromEnv(env, teamCommitTokenVariables);
   const allowed = env['RX_TEAM_ALLOWED_ORIGINS'];
@@ -407,8 +475,9 @@ export function teamCommitHandlerFromEnv(
   const release = env['RX_TEAM_RELEASE'] || null;
   const reporter =
     options.reporter ?? createErrorReporter({ collectorUrl: env['RX_TEAM_ERROR_REPORT_URL'], fetch: options.fetch });
-  return teamCommitHandler({
+  return teamCommitHandlerOf({
     database: options.database,
+    extension: options.extension,
     verifier: createSupabaseJwtVerifier({ rules, fetch: options.fetch }),
     origins,
     basePath: options.basePath,

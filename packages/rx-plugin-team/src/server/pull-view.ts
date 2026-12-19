@@ -1,11 +1,13 @@
 /**
  * @fileoverview 数据 PR 此刻的状态（US-322）：当前候选是否仍是当前的、审核聚合、阻塞原因与调用者的入口。
- * 读 PR、批准与合并用同一份推导，三端显示的入口与服务端的裁决一致。
+ * 读 PR、批准与合并用同一份推导，三端显示的入口与服务端的裁决一致。装了扩展时（US-334），掌舵人、扩展的回避名单与合并阻塞
+ * 并进同一份推导。
  */
 import type { TeamCommitPartition } from '../commit-protocol.js';
 import {
   teamProtectionOf,
   type TeamCandidate,
+  type TeamExtensionBlocker,
   type TeamMergeBlocker,
   type TeamPull,
   type TeamPullEntries,
@@ -21,7 +23,20 @@ import {
   type TeamMemberState,
   type TeamReviewAggregate
 } from '../pull-rules.js';
+import type { TeamPullStatusView } from './extension.js';
 import type { TeamPullStore, TeamStoredWorkbench } from './pull-store.js';
+
+/**
+ * 扩展给的推导（US-334）：交回的值都已校验。不装扩展时不给。
+ */
+export interface TeamPullDerivations {
+  /** 掌舵人：代替 PR 作者生成候选、关闭与重开，也不能审核 */
+  steward(pull: TeamPull): Promise<string>;
+  /** 扩展的回避名单 */
+  excluded(pull: TeamPull, candidate: TeamCandidate | null): Promise<readonly string[]>;
+  /** 扩展的合并阻塞：只对打开着的 PR 求值；审核时不求值（`null`） */
+  readonly blockers: ((pull: TeamPull, status: TeamPullStatusView) => Promise<readonly TeamExtensionBlocker[]>) | null;
+}
 
 /**
  * 一个 PR 此刻的状态。
@@ -34,9 +49,21 @@ export interface TeamPullStatus {
   readonly current: boolean;
   readonly reviews: readonly TeamReview[];
   readonly members: ReadonlyMap<string, TeamMemberState>;
+  /** 掌舵人：扩展给的，或 PR 作者 */
+  readonly steward: string;
+  /** 平台自己的回避名单：作者、来源提交的作者、当前候选上手动取值的人 */
+  readonly platformExcluded: ReadonlySet<string>;
+  /** 不能要求修改的人：作者、来源提交的作者、掌舵人与扩展的回避名单 */
+  readonly authored: ReadonlySet<string>;
+  /** 不能批准与撤销、批准不计数的人：平台的回避名单加上 {@link TeamPullStatus.authored} */
   readonly excluded: ReadonlySet<string>;
+  /** 审核记录里出现的候选 → 批准归属（只在保留已有批准时读） */
+  readonly approvalBases: ReadonlyMap<string, string>;
   readonly aggregate: TeamReviewAggregate;
+  /** 阻塞原因；扩展给了阻塞时以 `extension` 结尾 */
   readonly blockers: readonly TeamMergeBlocker[];
+  /** 扩展给的阻塞 */
+  readonly extensionBlockers: readonly TeamExtensionBlocker[];
 }
 
 /** 候选是否仍是当前的。 */
@@ -99,6 +126,7 @@ function blockersOf(
  * @param workbench - 工作台
  * @param pull - PR
  * @param extraMembers - 另外要读的成员（调用者）
+ * @param derive - 扩展给的推导（US-334）；不装扩展时不给，结果与之前相同
  * @returns 见 {@link TeamPullStatus}
  *
  * @public
@@ -108,38 +136,54 @@ export async function teamPullStatus(
   partition: TeamCommitPartition,
   workbench: TeamStoredWorkbench,
   pull: TeamPull,
-  extraMembers: readonly string[] = []
+  extraMembers: readonly string[] = [],
+  derive?: TeamPullDerivations
 ): Promise<TeamPullStatus> {
-  const [candidate] = pull.candidateId === null ? [] : await store.readCandidates(partition, [pull.candidateId]);
-  const current = candidate !== undefined && (await isCurrent(store, partition, workbench, pull, candidate));
+  const [found] = pull.candidateId === null ? [] : await store.readCandidates(partition, [pull.candidateId]);
+  const candidate = found ?? null;
+  const current = candidate !== null && (await isCurrent(store, partition, workbench, pull, candidate));
   const reviews = await store.readReviews(partition, pull.pullId);
   const userIds = [...new Set([...reviews.map(review => review.reviewerId), ...extraMembers])].sort();
   const members = new Map(
     (await store.members(partition.teamId, userIds)).map(member => [member.userId, member] as const)
   );
-  const excluded = teamExcluded(pull, candidate ?? null);
+  const steward = derive === undefined ? pull.authorId : await derive.steward(pull);
+  const extra = derive === undefined ? [] : await derive.excluded(pull, candidate);
+  const platformExcluded = teamExcluded(pull, candidate);
+  const authored = new Set([pull.authorId, ...(candidate?.sourceAuthors ?? []), steward, ...extra]);
+  const excluded = new Set([...platformExcluded, ...authored]);
+  const approvalBases = await approvalBasesOf(store, partition, workbench, reviews);
   const aggregate = aggregateTeamReviews({
     policy: workbench.policy,
     reviews,
     members,
-    candidate: candidate ?? null,
-    approvalBases: await approvalBasesOf(store, partition, workbench, reviews),
+    candidate,
+    approvalBases,
     excluded
   });
+  const platform = blockersOf(pull, candidate, current, aggregate);
+  const derived = pull.state === 'open' ? derive?.blockers : null;
+  const extensionBlockers =
+    derived ? await derived(pull, { candidate, current, reviews, aggregate, blockers: platform }) : [];
   return {
-    candidate: candidate ?? null,
+    candidate,
     current,
     reviews,
     members,
+    steward,
+    platformExcluded,
+    authored,
     excluded,
+    approvalBases,
     aggregate,
-    blockers: blockersOf(pull, candidate ?? null, current, aggregate)
+    blockers: extensionBlockers.length > 0 ? [...platform, 'extension'] : platform,
+    extensionBlockers
   };
 }
 
-/** 调用者是不是 PR 作者且带 edit，或带 merge：能生成候选、关闭与重开。 */
-const canSteer = (pull: TeamPull, caller: TeamMemberState) =>
-  (caller.userId === pull.authorId && caller.permissions.includes('edit')) || caller.permissions.includes('merge');
+/** 调用者是不是掌舵人（PR 作者，或扩展给的）且带 edit，或带 merge：能生成候选、关闭与重开。 */
+const canSteer = (status: TeamPullStatus, caller: TeamMemberState) =>
+  (caller.userId === status.steward && caller.permissions.includes('edit')) || caller.permissions.includes('merge');
 
 /** 候选能不能被批准：当前、没有冲突、检查通过。 */
 export const approvable = (status: TeamPullStatus): boolean =>
@@ -178,20 +222,18 @@ export function teamPullEntries(
     teamListedInStages(workbench.policy, caller.userId) &&
     teamStageWaiting(workbench.policy, status.aggregate.stages, caller.userId).length === 0;
   return {
-    generateCandidate: open && canSteer(pull, caller),
+    generateCandidate: open && canSteer(status, caller),
     approve,
     requestChanges:
-      reviewer &&
-      !authoredBy(pull, status.candidate, caller.userId) &&
-      teamListedInStages(workbench.policy, caller.userId),
+      reviewer && !status.authored.has(caller.userId) && teamListedInStages(workbench.policy, caller.userId),
     dismiss:
       reviewer &&
       caller.permissions.includes('manage') &&
       !status.excluded.has(caller.userId) &&
       status.aggregate.changesRequestedBy.length > 0,
     merge: open && caller.permissions.includes('merge') && status.blockers.length === 0,
-    close: open && canSteer(pull, caller),
-    reopen: pull.state === 'closed' && canSteer(pull, caller)
+    close: open && canSteer(status, caller),
+    reopen: pull.state === 'closed' && canSteer(status, caller)
   };
 }
 
@@ -220,6 +262,7 @@ export function teamPullViewOf(
     stages: status.aggregate.stages,
     changesRequestedBy: status.aggregate.changesRequestedBy,
     blockers: status.blockers,
+    extensionBlockers: status.extensionBlockers,
     protection: teamProtectionOf(workbench.policy),
     viewer: {
       userId: caller.userId,

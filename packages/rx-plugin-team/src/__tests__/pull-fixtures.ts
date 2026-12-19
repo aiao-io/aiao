@@ -8,6 +8,7 @@ import type { TeamMergePolicy, TeamResolution, TeamSchemaManifest } from '../pul
 import type { TeamChangeUnit } from '../pull-records.js';
 import { teamReviewRevision } from '../pull-rules.js';
 import { parseTeamCommitUpload, uploadTeamCommits } from '../server/commit-engine.js';
+import type { TeamServerExtension } from '../server/extension.js';
 import {
   createTeamPull,
   generateTeamCandidate,
@@ -127,21 +128,29 @@ const operation = () => `op-${++operationCount}`;
 
 /**
  * 一个价目表工作台：管理员登记清单、作者建出主干（空的根），之后各步都经领域引擎（与命令入口同一组函数）。
+ * 给了扩展（US-334）时每条命令都带上它，存储要是装了应用存储的内存库。
  */
-export class PriceDesk {
-  readonly database: MemoryTeamDatabase;
+export class PriceDesk<X = void, S = undefined> {
+  readonly database: MemoryTeamDatabase<X, S>;
   readonly partition: TeamCommitPartition;
+  readonly extension: TeamServerExtension<X> | undefined;
 
-  constructor(partition: TeamCommitPartition = prices, database = new MemoryTeamDatabase()) {
+  constructor(
+    partition: TeamCommitPartition = prices,
+    database?: MemoryTeamDatabase<X, S>,
+    extension?: TeamServerExtension<X>
+  ) {
     this.partition = partition;
-    this.database = database;
+    // 不给存储时应用存储是 void：内存库按 void 建
+    this.database = database ?? (new MemoryTeamDatabase() as unknown as MemoryTeamDatabase<X, S>);
+    this.extension = extension;
     for (const [userId, permissions] of Object.entries(matrix))
       this.database.member(partition.teamId, userId, permissions);
   }
 
   /** 以某个用户发命令的上下文。 */
-  as(userId: string): TeamPullContext {
-    return { database: this.database, userId, partition: this.partition, now };
+  as(userId: string): TeamPullContext<X> {
+    return { database: this.database, userId, partition: this.partition, now, extension: this.extension };
   }
 
   /** 登记清单并建主干。 */
@@ -164,8 +173,15 @@ export class PriceDesk {
   }
 
   upload(userId: string, ref: string, expectedHead: string | null, commits: readonly CommitExchangeRecord[]) {
-    const body = uploadBody(ref, expectedHead, commits, operation());
-    return uploadTeamCommits(this.database, userId, parseTeamCommitUpload(this.partition, body), { now });
+    return this.uploadBody(userId, uploadBody(ref, expectedHead, commits, operation()));
+  }
+
+  /** 以某个用户上传一个请求体（可带 `meta`、指定操作 ID）。 */
+  uploadBody(userId: string, body: object) {
+    const command = parseTeamCommitUpload(this.partition, body);
+    const extension = this.extension;
+    if (extension === undefined) return uploadTeamCommits(this.database, userId, command, { now });
+    return uploadTeamCommits(this.database, userId, command, { now, extension });
   }
 
   /** 主干此刻的头。 */
@@ -185,13 +201,18 @@ export class PriceDesk {
     return parent;
   }
 
-  async create(userId: string, sourceRef: string, options: { operationId?: string; title?: string } = {}) {
+  async create(
+    userId: string,
+    sourceRef: string,
+    options: { operationId?: string; title?: string; meta?: Record<string, unknown> } = {}
+  ) {
     return createTeamPull(
       this.as(userId),
       parseTeamPullCreateCommand({
         operationId: options.operationId ?? operation(),
         sourceRef,
-        title: options.title ?? sourceRef
+        title: options.title ?? sourceRef,
+        ...(options.meta === undefined ? {} : { meta: options.meta })
       })
     );
   }

@@ -1,7 +1,13 @@
 /**
  * @fileoverview 数据 PR 命令的请求体解析（US-322）：字段多一个、少一个、类型不对都以 `invalid` 拒绝，不碰存储。
  */
-import { demandCommit, isTeamCommitOperationId, isTeamCommitRef, TeamCommitError } from '../commit-protocol.js';
+import {
+  demandCommit,
+  isTeamCommitOperationId,
+  isTeamCommitRef,
+  TeamCommitError,
+  type TeamJsonObject
+} from '../commit-protocol.js';
 import { assertTeamSchema } from '../pull-checks.js';
 import type {
   TeamApprovalStage,
@@ -10,6 +16,7 @@ import type {
   TeamReviewVerdict,
   TeamSchemaManifest
 } from '../pull-protocol.js';
+import { parseTeamExtensionMeta } from './extension.js';
 
 /** 一个审批规则至多的阶段数与每个阶段至多的人数（与 Admin 相同）。 */
 const stageLimit = 20;
@@ -162,6 +169,8 @@ export interface TeamPullCreateCommand {
   readonly operationId: string;
   readonly sourceRef: string;
   readonly title: string;
+  /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
+  readonly meta?: TeamJsonObject;
 }
 
 /**
@@ -174,11 +183,12 @@ export interface TeamPullCreateCommand {
  * @public
  */
 export function parseTeamPullCreateCommand(body: unknown): TeamPullCreateCommand {
-  const fields = fieldsOf(body, ['operationId', 'sourceRef', 'title']);
+  const fields = fieldsOf(body, ['operationId', 'sourceRef', 'title'], ['meta']);
   const { sourceRef, title } = fields;
   demandField(typeof sourceRef === 'string' && isTeamCommitRef(sourceRef), 'sourceRef');
   demandField(isText(title) && title.trim().length > 0 && title.length <= 200, 'title');
-  return { operationId: fields.operationId, sourceRef, title };
+  const meta = Object.hasOwn(fields, 'meta') ? { meta: parseTeamExtensionMeta(fields['meta']) } : {};
+  return { operationId: fields.operationId, sourceRef, title, ...meta };
 }
 
 const choices = ['source', 'target', 'custom'];

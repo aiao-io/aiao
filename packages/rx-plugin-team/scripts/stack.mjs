@@ -1,5 +1,5 @@
 /**
- * 本包的真栈验收（Nx 目标 `rx-plugin-team:test-stack`，US-239、US-321、US-322、US-335 与 US-341）：起一个与本 checkout 共享测试栈互不相干的
+ * 本包的真栈验收（Nx 目标 `rx-plugin-team:test-stack`，US-239、US-321、US-322、US-334、US-335 与 US-341）：起一个与本 checkout 共享测试栈互不相干的
  * 一次性 Supabase 栈（另一个 SUPABASE_CI_ID，见 docker/supabase-ci-identity.sh），不装平台的参考 SQL（SUPABASE_CI_INIT=none），先装
  * 这套 compose 栈自己的基础设施：Realtime 的 _realtime schema（00），以及 PostgREST 配置里暴露的 shop / p2p 两个空 schema；等 Realtime
  * 建好 realtime.messages（频道策略建在它上面）之后，按三组依次装本包的参考 SQL、跑对应的用例（vitest.stack.config.mts 按组取用例）：
@@ -7,7 +7,7 @@
  *      拆分之前的 02-grants.sql 按 team-sql.mjs 的生成参数渲染到 test-output/stack/pre-split/）；
  *   2. app-owned：装除默认授权文件 08-default-grants.sql 以外的文件（各装两遍，验幂等），跑 src/__tests__/stack/app-owned/
  *      （US-335 AC#1、#2、#4：用例自己装一个应用授权函数）；
- *   3. full：全部文件照装（各装两遍），建命令入口的登录角色 rx_team_api（rx_team_commands 的成员），再把命令入口（提交交换与数据 PR）
+ *   3. full：全部文件照装（各装两遍），再装 US-334 的测试应用 src/__tests__/stack/fixtures/extension.sql（扩展在平台事务里读写的表），建命令入口的登录角色 rx_team_api（rx_team_commands 的成员），再把命令入口（提交交换与数据 PR）
  *      以两种形态部署进栈的 docker 网络（US-321、US-322）：src/__tests__/stack/entries/ 下的两个入口用 esbuild 打包，Node 入口跑在
  *      node:26-slim 容器里，Edge Function 入口跑在 supabase/edge-runtime（与线上同版本）里，都经 db:5432 连库；然后跑
  *      src/__tests__/stack/*.stack.spec.ts（US-239、US-321、US-322、US-341，US-335 AC#3 的「用例不改断言通过」）。
@@ -242,6 +242,11 @@ try {
   await install(files.filter(file => file !== defaultGrants));
   codes.push(await runGroup('app-owned', stack));
   await install(files);
+  console.info('📦 US-334 测试应用：src/__tests__/stack/fixtures/extension.sql');
+  await psql(
+    'postgres',
+    await readFile(path.join(packageRoot, 'src', '__tests__', 'stack', 'fixtures', 'extension.sql'), 'utf8')
+  );
   await psql('postgres', `CREATE ROLE rx_team_api LOGIN PASSWORD '${apiPassword}' IN ROLE rx_team_commands;`);
   console.info('📦 命令入口：Node（node:26-slim）与 Edge Function（supabase/edge-runtime v1.74）');
   const commands = await startCommandEntries(value('JWT_SECRET'));

@@ -1,0 +1,704 @@
+/**
+ * US-334 钩子位置的契约：
+ * - A 部分：不装扩展时每条命令对存储的调用序列（锁、读、写、通知与回执的先后），扩展点落地前后逐条不变；
+ * - B 部分：装上一个只记位置的扩展，钩子在序列里的位置——检查、推导与重放钩子在回执查找之后，`afterCommand` 在平台最后一次写入
+ *   之后、通知与回执之前，重放只带 `beforeReplay`。
+ */
+import { parseTeamCommitUpload, uploadTeamCommits } from '../server/commit-engine.js';
+import type { TeamServerExtension } from '../server/extension.js';
+import { listTeamPulls, readTeamWorkbench } from '../server/pull-engine.js';
+import type { TeamAppBinding, TeamPullStore } from '../server/pull-store.js';
+import { MemoryTeamDatabase } from '../testing/memory-team-database.js';
+import { rootCommit, uploadBody } from './commit-fixtures.js';
+import { deskMemory, type DeskState, type DeskTx } from './extension-fixtures.js';
+import {
+  admin,
+  author,
+  finance,
+  merger,
+  now,
+  PriceDesk,
+  prices,
+  priceSchema,
+  priceUnit,
+  reviewer,
+  taskCommit
+} from './pull-fixtures.js';
+
+/** 记下每个事务里调用了哪些存储方法（引用锁带上名字，PR 读取带上是否加锁）。 */
+class RecordingDatabase extends MemoryTeamDatabase {
+  readonly calls: string[][] = [];
+
+  override transaction<T>(work: (store: TeamPullStore, app: TeamAppBinding<void>) => Promise<T>): Promise<T> {
+    const calls: string[] = [];
+    this.calls.push(calls);
+    return super.transaction((store, app) => work(recording(store, calls), app));
+  }
+
+  /** 最近一个事务的调用序列。 */
+  last(): string[] {
+    return this.calls.at(-1) ?? [];
+  }
+}
+
+/** 一次调用记成的文字。 */
+function callText(name: string, args: readonly unknown[]): string {
+  if (name === 'lockRef') return `lockRef:${String(args[1])}`;
+  if (name === 'readPull') return args[2] === true ? 'readPull:lock' : 'readPull';
+  return name;
+}
+
+function recording(store: TeamPullStore, calls: string[]): TeamPullStore {
+  return new Proxy(store, {
+    get: (target, property, receiver) => {
+      const value: unknown = Reflect.get(target, property, receiver);
+      if (typeof value !== 'function') return value;
+      const method = value as (...args: unknown[]) => unknown;
+      return (...args: unknown[]) => {
+        calls.push(callText(String(property), args));
+        return method.apply(target, args);
+      };
+    }
+  });
+}
+
+/** 一个开好工作台、主干上有一个空根的价目表。 */
+async function desk() {
+  const database = new RecordingDatabase();
+  const opened = await new PriceDesk(undefined, database).open();
+  return { desk: opened, database };
+}
+
+describe('A：不装扩展时的存储调用序列', () => {
+  it('上传：新引用、已有引用、根与主干的种子', async () => {
+    const database = new RecordingDatabase();
+    const fresh = new PriceDesk(undefined, database);
+    await fresh.register(admin, priceSchema);
+    await fresh.upload(author, 'main', null, [rootCommit('root')]);
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "canWrite",
+        "lockRef:main",
+        "readReceipt",
+        "readTrunk",
+        "readCommits",
+        "lockRoot",
+        "insertCommits",
+        "writeRef",
+        "writeReceipt",
+        "sweepReceipts",
+      ]
+    `);
+    const unit = () => [priceUnit('insert', 'p1', { id: 'p1', sku: 'A', amount: 1 })];
+    await fresh.upload(author, 'tasks/a', null, [taskCommit('a-1', 'root', author, unit())]);
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "canWrite",
+        "lockRef:tasks/a",
+        "readReceipt",
+        "readTrunk",
+        "readCommits",
+        "insertCommits",
+        "writeRef",
+        "writeReceipt",
+        "sweepReceipts",
+      ]
+    `);
+    await fresh.upload(author, 'tasks/a', 'a-1', [taskCommit('a-2', 'a-1', author, unit())]);
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "canWrite",
+        "lockRef:tasks/a",
+        "readReceipt",
+        "readTrunk",
+        "readCommits",
+        "insertCommits",
+        "writeRef",
+        "writeReceipt",
+        "sweepReceipts",
+      ]
+    `);
+    const notes = new PriceDesk({ teamId: 'acme', appId: 'notes' }, database);
+    await notes.upload(author, 'main', null, [rootCommit('r2')]);
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "canWrite",
+        "lockRef:main",
+        "readReceipt",
+        "readTrunk",
+        "readCommits",
+        "lockRoot",
+        "insertCommits",
+        "writeRef",
+        "writeReceipt",
+        "sweepReceipts",
+      ]
+    `);
+  });
+
+  it('建 PR、生成候选、三种审核、合并、关闭与重开', async () => {
+    const { desk: d, database } = await desk();
+    await d.task(author, 't', [priceUnit('insert', 'p1', { id: 'p1', sku: 'A', amount: 1 })]);
+    const pull = await d.create(author, 'tasks/t');
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "lockTeam",
+        "members",
+        "readPullReceipt",
+        "readWorkbench",
+        "readHead",
+        "openPullOf",
+        "insertPull",
+        "announce",
+        "writePullReceipt",
+      ]
+    `);
+    await d.candidate(author, pull.pullId);
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "lockTeam",
+        "members",
+        "readPullReceipt",
+        "readPull:lock",
+        "readWorkbench",
+        "readHead",
+        "readHead",
+        "readTaskChain",
+        "readMainlineAfter",
+        "readRecords",
+        "findRecords",
+        "insertCandidate",
+        "updatePull",
+        "announce",
+        "writePullReceipt",
+      ]
+    `);
+    await d.requestChanges(finance, pull.pullId);
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "lockTeam",
+        "members",
+        "readPullReceipt",
+        "readPull:lock",
+        "readWorkbench",
+        "readCandidates",
+        "readHead",
+        "readHead",
+        "readReviews",
+        "members",
+        "insertReview",
+        "announce",
+        "writePullReceipt",
+      ]
+    `);
+    await d.dismiss(admin, pull.pullId, finance);
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "lockTeam",
+        "members",
+        "readPullReceipt",
+        "readPull:lock",
+        "readWorkbench",
+        "readCandidates",
+        "readHead",
+        "readHead",
+        "readReviews",
+        "members",
+        "insertReview",
+        "insertAudit",
+        "announce",
+        "writePullReceipt",
+      ]
+    `);
+    await d.approve(reviewer, pull.pullId);
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "lockTeam",
+        "members",
+        "readPullReceipt",
+        "readPull:lock",
+        "readWorkbench",
+        "readCandidates",
+        "readHead",
+        "readHead",
+        "readReviews",
+        "members",
+        "insertReview",
+        "announce",
+        "writePullReceipt",
+      ]
+    `);
+    await d.merge(merger, pull.pullId);
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "lockTeam",
+        "members",
+        "readPullReceipt",
+        "readPull:lock",
+        "readWorkbench",
+        "readCandidates",
+        "readHead",
+        "readHead",
+        "readReviews",
+        "members",
+        "lockRef:main",
+        "lockRef:tasks/t",
+        "readTaskChain",
+        "readMainlineAfter",
+        "readRecords",
+        "findRecords",
+        "insertCommits",
+        "writeRecords",
+        "recordMerge",
+        "writeRef",
+        "updatePull",
+        "insertAudit",
+        "announce",
+        "writePullReceipt",
+      ]
+    `);
+    await d.task(author, 'u', [priceUnit('insert', 'p2', { id: 'p2', sku: 'B', amount: 2 })]);
+    const other = await d.create(author, 'tasks/u');
+    await d.setState(author, other.pullId, 'closed');
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "lockTeam",
+        "members",
+        "readPullReceipt",
+        "readPull:lock",
+        "updatePull",
+        "announce",
+        "writePullReceipt",
+      ]
+    `);
+    await d.setState(author, other.pullId, 'open');
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "lockTeam",
+        "members",
+        "readPullReceipt",
+        "readPull:lock",
+        "openPullOf",
+        "updatePull",
+        "announce",
+        "writePullReceipt",
+      ]
+    `);
+  });
+
+  it('登记 schema（第一次与之后）、改规则与三种读取', async () => {
+    const database = new RecordingDatabase();
+    const d = new PriceDesk(undefined, database);
+    await d.register(admin, priceSchema);
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "lockTeam",
+        "members",
+        "readPullReceipt",
+        "readWorkbench",
+        "lockRef:main",
+        "allRecords",
+        "writeWorkbench",
+        "insertAudit",
+        "announce",
+        "writePullReceipt",
+      ]
+    `);
+    await d.upload(author, 'main', null, [rootCommit('root')]);
+    await d.register(admin, { ...priceSchema, version: 2 });
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "lockTeam",
+        "members",
+        "readPullReceipt",
+        "readWorkbench",
+        "allRecords",
+        "writeWorkbench",
+        "insertAudit",
+        "announce",
+        "writePullReceipt",
+      ]
+    `);
+    await d.policy(admin, { stages: [], keepApprovals: false });
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "lockTeam",
+        "members",
+        "readPullReceipt",
+        "readWorkbench",
+        "writeWorkbench",
+        "insertAudit",
+        "announce",
+        "writePullReceipt",
+      ]
+    `);
+    await readTeamWorkbench(d.as(reviewer));
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "members",
+        "readWorkbench",
+      ]
+    `);
+    await listTeamPulls(d.as(reviewer));
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "members",
+        "listPulls",
+      ]
+    `);
+    await d.task(author, 't', [priceUnit('insert', 'p1', { id: 'p1', sku: 'A', amount: 1 })]);
+    const pull = await d.create(author, 'tasks/t');
+    await d.view(reviewer, pull.pullId);
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "members",
+        "readPull",
+        "readWorkbench",
+        "readReviews",
+        "members",
+      ]
+    `);
+  });
+
+  it('重放：上传、建 PR 与合并以同一操作 ID 重发', async () => {
+    const { desk: d, database } = await desk();
+    const task = taskCommit('t-1', 'root', author, [priceUnit('insert', 'p1', { id: 'p1', sku: 'A', amount: 1 })]);
+    const body = uploadBody('tasks/t', null, [task], 'op-replay-upload');
+    const upload = () => uploadTeamCommits(d.database, author, parseTeamCommitUpload(d.partition, body), { now });
+    await upload();
+    await upload();
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "canWrite",
+        "lockRef:tasks/t",
+        "readReceipt",
+      ]
+    `);
+    const pull = await d.create(author, 'tasks/t', { operationId: 'op-replay-create' });
+    await d.create(author, 'tasks/t', { operationId: 'op-replay-create' });
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "lockTeam",
+        "members",
+        "readPullReceipt",
+      ]
+    `);
+    await d.candidate(author, pull.pullId);
+    await d.approve(reviewer, pull.pullId);
+    await d.merge(merger, pull.pullId, { operationId: 'op-replay-merge' });
+    await d.merge(merger, pull.pullId, { operationId: 'op-replay-merge' });
+    expect(database.last()).toMatchInlineSnapshot(`
+      [
+        "lockTeam",
+        "members",
+        "readPullReceipt",
+      ]
+    `);
+  });
+});
+
+/** 装了测试应用存储的记录库（B 部分）。 */
+class RecordingDesk extends MemoryTeamDatabase<DeskTx, DeskState> {
+  readonly calls: string[][] = [];
+
+  constructor() {
+    super({ extension: deskMemory });
+  }
+
+  override transaction<T>(work: (store: TeamPullStore, app: TeamAppBinding<DeskTx>) => Promise<T>): Promise<T> {
+    const calls: string[] = [];
+    this.calls.push(calls);
+    return super.transaction((store, app) => work(recording(store, calls), app));
+  }
+
+  last(): string[] {
+    return this.calls.at(-1) ?? [];
+  }
+}
+
+/** 每个钩子都在，只在调用序列里记一个 `▶钩子名`，交回中性的值。 */
+function marking(database: RecordingDesk): TeamServerExtension<DeskTx> {
+  const mark = (hook: string) => database.last().push(`▶${hook}`);
+  return {
+    beforeUpload: async () => void mark('beforeUpload'),
+    beforeOpenPull: async () => void mark('beforeOpenPull'),
+    pullSteward: async (_context, pull) => {
+      mark('pullSteward');
+      return pull.authorId;
+    },
+    excludedReviewers: async () => {
+      mark('excludedReviewers');
+      return [];
+    },
+    mergeBlockers: async () => {
+      mark('mergeBlockers');
+      return [];
+    },
+    beforeReplay: async () => void mark('beforeReplay'),
+    afterCommand: async () => void mark('afterCommand')
+  };
+}
+
+/** 平台的写入（含通知与回执）。 */
+const writes = new Set([
+  'insertCommits',
+  'writeRef',
+  'writeWorkbench',
+  'writeRecords',
+  'recordMerge',
+  'insertPull',
+  'updatePull',
+  'insertCandidate',
+  'insertReview',
+  'insertAudit',
+  'announce',
+  'writeReceipt',
+  'writePullReceipt',
+  'sweepReceipts'
+]);
+
+/** 钩子的位置：检查、推导与重放钩子在回执查找之后；afterCommand 之后只剩通知与回执；重放只有 beforeReplay。 */
+function assertPlacement(calls: readonly string[]): void {
+  const lookup = calls.findIndex(call => call === 'readReceipt' || call === 'readPullReceipt');
+  const hooks = calls.flatMap((call, index) => (call.startsWith('▶') ? [index] : []));
+  for (const index of hooks) expect(index).toBeGreaterThan(lookup);
+  const replayed = lookup >= 0 && !calls.some(call => writes.has(call));
+  if (replayed) expect(calls.filter(call => call.startsWith('▶'))).toEqual(['▶beforeReplay']);
+  const after = calls.indexOf('▶afterCommand');
+  if (after < 0) return;
+  const tail = calls.slice(after + 1);
+  expect(tail).toEqual(
+    calls.includes('readReceipt') ? ['writeReceipt', 'sweepReceipts'] : ['announce', 'writePullReceipt']
+  );
+  expect(
+    calls.slice(0, after).filter(call => call === 'announce' || call === 'writeReceipt' || call === 'writePullReceipt')
+  ).toEqual([]);
+}
+
+describe('B：钩子在调用序列里的位置', () => {
+  it('每条命令：检查与推导在回执查找之后，afterCommand 在最后一次写入之后、通知与回执之前；重放只带 beforeReplay', async () => {
+    const database = new RecordingDesk();
+    const plain = new PriceDesk(prices, database);
+    await plain.register(admin, priceSchema);
+    await plain.upload(author, 'main', null, [rootCommit('root')]);
+    const d = new PriceDesk(prices, database, marking(database));
+    const sequences: Record<string, string[]> = {};
+    const task = taskCommit('t-1', 'root', author, [priceUnit('insert', 'p1', { id: 'p1', sku: 'A', amount: 1 })]);
+    const body = uploadBody('tasks/t', null, [task], 'op-b-upload');
+    await d.uploadBody(author, body);
+    sequences['upload'] = database.last();
+    await d.uploadBody(author, body);
+    sequences['upload replay'] = database.last();
+    const pull = await d.create(author, 'tasks/t', { operationId: 'op-b-create' });
+    sequences['create'] = database.last();
+    await d.create(author, 'tasks/t', { operationId: 'op-b-create' });
+    sequences['create replay'] = database.last();
+    await d.candidate(author, pull.pullId);
+    sequences['candidate'] = database.last();
+    await d.approve(reviewer, pull.pullId);
+    sequences['review'] = database.last();
+    await d.view(reviewer, pull.pullId);
+    sequences['read'] = database.last();
+    await d.merge(merger, pull.pullId, { operationId: 'op-b-merge' });
+    sequences['merge'] = database.last();
+    await d.merge(merger, pull.pullId, { operationId: 'op-b-merge' }).catch(() => undefined);
+    await d.task(author, 'u', [priceUnit('insert', 'p2', { id: 'p2', sku: 'B', amount: 2 })]);
+    const other = await d.create(author, 'tasks/u');
+    await d.setState(author, other.pullId, 'closed');
+    sequences['close'] = database.last();
+    await d.setState(author, other.pullId, 'open');
+    sequences['reopen'] = database.last();
+    await d.policy(admin, { stages: [], keepApprovals: false });
+    sequences['policy'] = database.last();
+    await d.register(admin, { ...priceSchema, version: 2 });
+    sequences['schema'] = database.last();
+    for (const calls of Object.values(sequences)) assertPlacement(calls);
+    expect(sequences).toMatchInlineSnapshot(`
+      {
+        "candidate": [
+          "lockTeam",
+          "members",
+          "readPullReceipt",
+          "readPull:lock",
+          "readWorkbench",
+          "▶pullSteward",
+          "readHead",
+          "readHead",
+          "readTaskChain",
+          "readMainlineAfter",
+          "readRecords",
+          "findRecords",
+          "insertCandidate",
+          "updatePull",
+          "▶afterCommand",
+          "announce",
+          "writePullReceipt",
+        ],
+        "close": [
+          "lockTeam",
+          "members",
+          "readPullReceipt",
+          "readPull:lock",
+          "readWorkbench",
+          "▶pullSteward",
+          "updatePull",
+          "▶afterCommand",
+          "announce",
+          "writePullReceipt",
+        ],
+        "create": [
+          "lockTeam",
+          "members",
+          "readPullReceipt",
+          "readWorkbench",
+          "readHead",
+          "▶beforeOpenPull",
+          "openPullOf",
+          "insertPull",
+          "▶afterCommand",
+          "announce",
+          "writePullReceipt",
+        ],
+        "create replay": [
+          "lockTeam",
+          "members",
+          "readPullReceipt",
+          "▶beforeReplay",
+        ],
+        "merge": [
+          "lockTeam",
+          "members",
+          "readPullReceipt",
+          "readPull:lock",
+          "readWorkbench",
+          "readCandidates",
+          "readHead",
+          "readHead",
+          "readReviews",
+          "members",
+          "▶pullSteward",
+          "▶excludedReviewers",
+          "▶mergeBlockers",
+          "lockRef:main",
+          "lockRef:tasks/t",
+          "readTaskChain",
+          "readMainlineAfter",
+          "readRecords",
+          "findRecords",
+          "insertCommits",
+          "writeRecords",
+          "recordMerge",
+          "writeRef",
+          "updatePull",
+          "insertAudit",
+          "▶afterCommand",
+          "announce",
+          "writePullReceipt",
+        ],
+        "policy": [
+          "lockTeam",
+          "members",
+          "readPullReceipt",
+          "readWorkbench",
+          "writeWorkbench",
+          "insertAudit",
+          "▶afterCommand",
+          "announce",
+          "writePullReceipt",
+        ],
+        "read": [
+          "members",
+          "readPull",
+          "readWorkbench",
+          "readCandidates",
+          "readHead",
+          "readHead",
+          "readReviews",
+          "members",
+          "▶pullSteward",
+          "▶excludedReviewers",
+          "▶mergeBlockers",
+        ],
+        "reopen": [
+          "lockTeam",
+          "members",
+          "readPullReceipt",
+          "readPull:lock",
+          "readWorkbench",
+          "▶pullSteward",
+          "▶beforeOpenPull",
+          "openPullOf",
+          "updatePull",
+          "▶afterCommand",
+          "announce",
+          "writePullReceipt",
+        ],
+        "review": [
+          "lockTeam",
+          "members",
+          "readPullReceipt",
+          "readPull:lock",
+          "readWorkbench",
+          "readCandidates",
+          "readHead",
+          "readHead",
+          "readReviews",
+          "members",
+          "▶pullSteward",
+          "▶excludedReviewers",
+          "insertReview",
+          "▶afterCommand",
+          "announce",
+          "writePullReceipt",
+        ],
+        "schema": [
+          "lockTeam",
+          "members",
+          "readPullReceipt",
+          "readWorkbench",
+          "allRecords",
+          "writeWorkbench",
+          "insertAudit",
+          "▶afterCommand",
+          "announce",
+          "writePullReceipt",
+        ],
+        "upload": [
+          "canWrite",
+          "lockRef:tasks/t",
+          "readReceipt",
+          "readTrunk",
+          "▶beforeUpload",
+          "readCommits",
+          "insertCommits",
+          "writeRef",
+          "▶afterCommand",
+          "writeReceipt",
+          "sweepReceipts",
+        ],
+        "upload replay": [
+          "canWrite",
+          "lockRef:tasks/t",
+          "readReceipt",
+          "▶beforeReplay",
+        ],
+      }
+    `);
+  });
+
+  it('扩展一个钩子都不给：每条命令的调用序列与不装扩展时相同', async () => {
+    const run = async (extension: TeamServerExtension | undefined) => {
+      const database = new RecordingDatabase();
+      const d = new PriceDesk(prices, database, extension);
+      await d.register(admin, priceSchema);
+      await d.upload(author, 'main', null, [rootCommit('root')]);
+      await d.task(author, 't', [priceUnit('insert', 'p1', { id: 'p1', sku: 'A', amount: 1 })]);
+      const pull = await d.create(author, 'tasks/t');
+      await d.candidate(author, pull.pullId);
+      await d.approve(reviewer, pull.pullId);
+      await d.merge(merger, pull.pullId);
+      return database.calls;
+    };
+    expect(await run({})).toEqual(await run(undefined));
+  });
+});

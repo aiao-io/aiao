@@ -42,6 +42,13 @@ export interface TeamSqlPoolClient {
 }
 
 /**
+ * 执行语句的一条连接（只有 `query`）：应用的存储与 {@link pgTeamStore} 拿到的都是它（US-334）。
+ *
+ * @public
+ */
+export type TeamSqlExecutor = Pick<TeamSqlPoolClient, 'query'>;
+
+/**
  * 连接池（`pg` 的 `Pool` 里用到的部分）。
  *
  * @public
@@ -66,21 +73,78 @@ export interface PgCommitDatabaseOptions {
 const sweepLimit = 100;
 
 /**
- * 可重试的 SQLSTATE：序列化失败、死锁、语句超时、锁等待超时、唯一约束（两个上传同时写同一个提交，重试时它已存在）、
- * 连接数耗尽、管理员断开；以及整类的连接异常（`08`）。
+ * 可重试的 SQLSTATE：序列化失败、死锁、语句超时、锁等待超时、连接数耗尽、管理员断开；以及整类的连接异常（`08`）。
+ * 唯一约束（`23505`）另判：见 {@link isPlatformTransient}。
  */
-const transientCodes = new Set(['40001', '40P01', '57014', '55P03', '23505', '53300', '57P01']);
+const transientCodes = new Set(['40001', '40P01', '57014', '55P03', '53300', '57P01']);
 
 export const sqlstateOf = (error: unknown): string | null => {
   const code: unknown = typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : undefined;
   return typeof code === 'string' ? code : null;
 };
 
-/** 可重试的数据库错误换成 `unavailable`（带 SQLSTATE，不带消息）；其余原样。 */
-export function translated(error: unknown): unknown {
+/**
+ * 平台的可重试错误：上面的 SQLSTATE，以及平台的表上的唯一约束（两个上传同时写同一个提交，重试时它已存在）。
+ * 唯一约束出在别的 schema（应用的表，US-334）时不算：它交给扩展的 `mapError`，不会变成无止境重试的 `unavailable`；
+ * 驱动没带 `schema` 时按平台的算（与之前相同）。
+ */
+export function isPlatformTransient(error: unknown): boolean {
   const code = sqlstateOf(error);
-  if (code === null || !(transientCodes.has(code) || code.startsWith('08'))) return error;
-  return new TeamCommitError('unavailable', '服务暂时不可用，请稍后按原请求重试', { sqlstate: code });
+  if (code === null) return false;
+  if (code === '23505') {
+    const schema: unknown = Reflect.get(error as object, 'schema');
+    return typeof schema !== 'string' || schema === 'rx_team';
+  }
+  return transientCodes.has(code) || code.startsWith('08');
+}
+
+/** 换成 `unavailable`（带 SQLSTATE，不带消息）。 */
+export const unavailableOf = (sqlstate: string | null) =>
+  new TeamCommitError('unavailable', '服务暂时不可用，请稍后按原请求重试', { sqlstate });
+
+/** 平台的可重试错误换成 `unavailable`；其余原样。 */
+export function translated(error: unknown): unknown {
+  return isPlatformTransient(error) ? unavailableOf(sqlstateOf(error)) : error;
+}
+
+/**
+ * 只读的应用存储上执行了写入或加锁的语句（US-334）：调钩子的地方把它换成扩展的编程错误。
+ */
+export class TeamReadOnlyViolation extends Error {
+  /**
+   * @param statement - 被拒的语句
+   */
+  constructor(statement: string) {
+    super(`只读的应用存储不能执行写入或加锁的语句：${statement.slice(0, 200)}`);
+    this.name = 'TeamReadOnlyViolation';
+  }
+}
+
+/** 字符串、带引号的标识符、美元引号与注释：判语句之前先去掉，里面的字不算。 */
+const quotedOrComment = /'(?:[^']|'')*'|"(?:[^"]|"")*"|\$([A-Za-z_]*)\$[\s\S]*?\$\1\$|--[^\n]*|\/\*[\s\S]*?\*\//g;
+/** 只读语句以 SELECT 或 WITH 开头。 */
+const readStart = /^\s*(?:SELECT|WITH)\b/i;
+/** 写入、加锁与改会话状态的关键字和函数。 */
+const writeOrLock =
+  /\b(?:INSERT|UPDATE|DELETE|MERGE|TRUNCATE|COPY|LOCK|CALL|DO)\b|\bFOR\s+(?:NO\s+KEY\s+UPDATE|UPDATE|KEY\s+SHARE|SHARE)\b|\bpg_(?:try_)?advisory\w*|\bpg_notify\s*\(|\b(?:nextval|setval|set_config)\s*\(/i;
+
+/**
+ * 只读的执行器（US-334）：只放行以 SELECT / WITH 开头、不含写入与加锁的语句，其余抛 {@link TeamReadOnlyViolation}、不发给数据库。
+ *
+ * @remarks
+ * 按词法判断：SELECT 里调用的 VOLATILE 函数照样能写，应用的读路径不要用它们（内存库的冻结副本与读 PR 之后状态不变的用例兜着）。
+ *
+ * @param client - 事务的连接
+ * @returns 只读的执行器
+ */
+export function readOnlySql(client: TeamSqlExecutor): TeamSqlExecutor {
+  return {
+    query: (text, values) => {
+      const bare = text.replace(quotedOrComment, ' ');
+      if (!readStart.test(bare) || writeOrLock.test(bare)) return Promise.reject(new TeamReadOnlyViolation(text));
+      return client.query(text, values);
+    }
+  };
 }
 
 /** 事务级咨询锁的键：同一个键的事务排队。 */
@@ -89,9 +153,9 @@ export const lockKey = (kind: 'ref' | 'root', partition: TeamCommitPartition, re
 
 /** 一条连接上的提交交换存储：每个方法一两条语句。数据 PR 的部分在 `pg-pull-store.ts` 的子类里。 */
 export class PgCommitStore implements TeamCommitStore {
-  protected readonly client: TeamSqlPoolClient;
+  protected readonly client: TeamSqlExecutor;
 
-  constructor(client: TeamSqlPoolClient) {
+  constructor(client: TeamSqlExecutor) {
     this.client = client;
   }
 
@@ -275,13 +339,26 @@ export class PgCommitStore implements TeamCommitStore {
 }
 
 /**
- * 在一条连接上开一个事务：`BEGIN`、设语句与等锁的时限、执行、`COMMIT`，失败即 `ROLLBACK`；可重试的数据库错误换成 `unavailable`。
+ * 在一条连接上开一个事务：`BEGIN`、设语句与等锁的时限、执行、`COMMIT`，失败即 `ROLLBACK`；平台的可重试错误换成 `unavailable`。
+ * 应用自己的命令（US-334）用它与 {@link pgTeamStore} 在同一套锁顺序下读写平台的表：团队行 → 成员行 → PR 行 → 引用 → 应用的行。
  *
  * @param pool - 连接池
  * @param options - 时限
  * @param work - 事务体，拿到这条连接
+ * @returns 事务体的结果
+ *
+ * @example
+ * ```ts
+ * await pgTeamTransaction(pool, {}, async client => {
+ *   const store = pgTeamStore(client);
+ *   await store.lockTeam(teamId);
+ *   await client.query('UPDATE app.threads SET resolved = true WHERE id = $1', [threadId]);
+ * });
+ * ```
+ *
+ * @public
  */
-export async function pgTransaction<T>(
+export async function pgTeamTransaction<T>(
   pool: TeamSqlPool,
   options: PgCommitDatabaseOptions,
   work: (client: TeamSqlPoolClient) => Promise<T>
@@ -289,9 +366,7 @@ export async function pgTransaction<T>(
   const statementTimeout = options.statementTimeoutMs ?? 10_000;
   const lockTimeout = options.lockTimeoutMs ?? 5_000;
   const client = await pool.connect().catch((error: unknown) => {
-    throw new TeamCommitError('unavailable', '服务暂时不可用，请稍后按原请求重试', {
-      sqlstate: sqlstateOf(error)
-    });
+    throw unavailableOf(sqlstateOf(error));
   });
   try {
     await client.query('BEGIN');

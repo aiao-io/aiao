@@ -102,6 +102,48 @@ export async function holdWorkbenches(): Promise<() => Promise<void>> {
   };
 }
 
+/**
+ * 一条单独的 SQL 会话（超级用户），语句经 `send` 一段段送进去，`finish` 结束输入并交回退出码与输出：并发用例借它在别的命令
+ * 停在某把锁上时，按指定的顺序再取锁、再写，复现两个事务的交错。会话里的语句出错即退出（`ON_ERROR_STOP`）。
+ */
+export function holdSession(): {
+  send(statements: string): void;
+  finish(): Promise<{ readonly code: number | null; readonly output: string }>;
+} {
+  const session = spawn(
+    'docker',
+    [
+      'exec',
+      '-i',
+      container,
+      'psql',
+      '-X',
+      '-q',
+      '-tA',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-U',
+      'supabase_admin',
+      '-d',
+      'postgres'
+    ],
+    { stdio: ['pipe', 'pipe', 'pipe'] }
+  );
+  let output = '';
+  session.stdout.on('data', (chunk: Buffer) => (output += chunk.toString()));
+  session.stderr.on('data', (chunk: Buffer) => (output += chunk.toString()));
+  const closed = new Promise<number | null>(resolve => session.once('close', code => resolve(code)));
+  return {
+    send: statements => {
+      session.stdin.write(`${statements}\n`);
+    },
+    finish: async () => {
+      session.stdin.end();
+      return { code: await closed, output };
+    }
+  };
+}
+
 /** 反复以超级用户执行一条布尔查询（看得到别的会话正在执行的语句），直到它为真；10 秒内等不到即失败。 */
 export async function until(query: string): Promise<void> {
   const deadline = Date.now() + 10_000;

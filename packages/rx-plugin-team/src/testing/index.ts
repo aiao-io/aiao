@@ -1,6 +1,7 @@
 /**
  * `@aiao/rx-plugin-team/testing`：可信替身（US-322）。领域引擎与命令入口是真的，只有存储在内存里、令牌换成一句话，
  * 供应用与三端绑定的用例在不起 Supabase 的情况下跑通成员矩阵、数据 PR 与提交交换的服务端结果。前端产物不引入它。
+ * 命令入口的扩展（US-334）在这里同样成立：应用的状态随事务提交与回滚，`lockLog` 给出钩子相对平台锁的位置。
  *
  * @packageDocumentation
  */
@@ -14,23 +15,32 @@ import {
   TeamCommitError,
   type TeamCommitErrorBody,
   type TeamCommitPartition,
-  type TeamCommitReceipt
+  type TeamCommitReceipt,
+  type TeamJsonObject,
+  type TeamWithExtension
 } from '../commit-protocol.js';
 import type { TeamMergePolicy } from '../pull-protocol.js';
 import type { TeamChangeUnit } from '../pull-records.js';
-import { teamCommitHandler } from '../server/commit-handler.js';
+import { teamCommitHandlerOf } from '../server/commit-handler.js';
+import type { TeamServerExtension } from '../server/extension.js';
 import { MemoryTeamDatabase } from './memory-team-database.js';
 
-export { MemoryTeamDatabase, type MemoryTeamState } from './memory-team-database.js';
+export {
+  MemoryTeamDatabase,
+  type MemoryTeamDatabaseOptions,
+  type MemoryTeamExtension,
+  type MemoryTeamState,
+  type TeamLockEvent
+} from './memory-team-database.js';
 
 /**
  * 内存里的命令入口。
  *
  * @public
  */
-export interface MemoryTeamServer {
+export interface MemoryTeamServer<X = void, S = undefined> {
   /** 它的存储 */
-  readonly database: MemoryTeamDatabase;
+  readonly database: MemoryTeamDatabase<X, S>;
   /** 命令入口的地址（交给 `TeamPullClient` / `TeamCommitClient` 的 `url`） */
   readonly url: string;
   /** 把请求交给命令入口的 fetch（交给客户端的 `fetch`） */
@@ -46,7 +56,7 @@ export interface MemoryTeamServer {
    *
    * @param userId - 上传者
    * @param partition - 分区
-   * @param request - 引用、预期头与提交（{@link teamTestCommit} 造的或工作树导出的）
+   * @param request - 引用、预期头、提交（{@link teamTestCommit} 造的或工作树导出的）与交给扩展的 `meta`（US-334）
    */
   upload(
     userId: string,
@@ -55,8 +65,9 @@ export interface MemoryTeamServer {
       readonly ref: string;
       readonly expectedHead: string | null;
       readonly commits: readonly CommitExchangeRecord[];
+      readonly meta?: TeamJsonObject;
     }
-  ): Promise<TeamCommitReceipt>;
+  ): Promise<TeamWithExtension<TeamCommitReceipt>>;
 }
 
 /**
@@ -87,25 +98,38 @@ export function teamTestCommit(draft: {
 }
 
 /**
- * {@link memoryTeamServer} 的选项。
+ * {@link memoryTeamServer} 的选项：应用存储不是 `void` 时必须给装了扩展的内存库。
  *
  * @public
  */
-export interface MemoryTeamServerOptions {
-  /** 存储，默认新建一个 */
-  readonly database?: MemoryTeamDatabase;
+export type MemoryTeamServerOptions<X = void, S = undefined> = ([X] extends [void] ?
+  {
+    /** 存储，默认新建一个 */
+    readonly database?: MemoryTeamDatabase<X, S>;
+  }
+: {
+    /** 装了应用存储的内存库（US-334） */
+    readonly database: MemoryTeamDatabase<X, S>;
+  }) & {
+  /** 命令入口的扩展（US-334），与 Node、Edge 两个入口装的是同一种 */
+  readonly extension?: TeamServerExtension<X>;
   /** 应用的默认合并规则 */
   readonly defaultPolicy?: TeamMergePolicy;
   /** 当前时刻（毫秒） */
   readonly now?: () => number;
-}
+};
 
 const prefix = 'memory:';
 
+/** 没给存储时新建一个：只在应用存储是 `void` 时走到这里（选项的类型保证）。 */
+const defaultDatabase = <X, S>(): MemoryTeamDatabase<X, S> =>
+  new MemoryTeamDatabase() as unknown as MemoryTeamDatabase<X, S>;
+
 /**
  * 起一个内存里的命令入口：真的领域引擎与 fetch 风格的处理函数，存储是 {@link MemoryTeamDatabase}，令牌是 `memory:<用户>`。
+ * 给了扩展（US-334）就交给同一个 `teamCommitHandler`：钩子的位置、回执、通知与 HTTP 映射都与 Node、Edge 两个入口相同。
  *
- * @param options - 见 {@link MemoryTeamServerOptions}
+ * @param args - 选项（见 {@link MemoryTeamServerOptions}）
  * @returns 见 {@link MemoryTeamServer}
  *
  * @example
@@ -117,13 +141,17 @@ const prefix = 'memory:';
  *
  * @public
  */
-export function memoryTeamServer(options: MemoryTeamServerOptions = {}): MemoryTeamServer {
-  const database = options.database ?? new MemoryTeamDatabase();
-  const handler = teamCommitHandler({
+export function memoryTeamServer<X = void, S = undefined>(
+  ...args: [X] extends [void] ? [options?: MemoryTeamServerOptions<X, S>] : [options: MemoryTeamServerOptions<X, S>]
+): MemoryTeamServer<X, S> {
+  const [options] = args;
+  const database = options?.database ?? defaultDatabase<X, S>();
+  const handler = teamCommitHandlerOf({
     database,
+    extension: options?.extension,
     origins: [],
-    now: options.now,
-    defaultPolicy: options.defaultPolicy,
+    now: options?.now,
+    defaultPolicy: options?.defaultPolicy,
     verifier: {
       verify: async token => {
         if (!token.startsWith(prefix)) throw new SupabaseJwtError('invalid');
@@ -142,7 +170,8 @@ export function memoryTeamServer(options: MemoryTeamServerOptions = {}): MemoryT
         operationId: crypto.randomUUID(),
         ref: request.ref,
         expectedHead: request.expectedHead,
-        commits: request.commits.map(serializeCommitExchangeRecord)
+        commits: request.commits.map(serializeCommitExchangeRecord),
+        ...(request.meta === undefined ? {} : { meta: request.meta })
       };
       const target = `${url}/teams/${encodeURIComponent(partition.teamId)}/apps/${encodeURIComponent(partition.appId)}/commits`;
       const response = await handler(
@@ -152,7 +181,7 @@ export function memoryTeamServer(options: MemoryTeamServerOptions = {}): MemoryT
           body: JSON.stringify(body)
         })
       );
-      if (response.ok) return (await response.json()) as TeamCommitReceipt;
+      if (response.ok) return (await response.json()) as TeamWithExtension<TeamCommitReceipt>;
       const failure = (await response.json()) as TeamCommitErrorBody;
       throw new TeamCommitError(failure.error, failure.message, failure.details);
     }

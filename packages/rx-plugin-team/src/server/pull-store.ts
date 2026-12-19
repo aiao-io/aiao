@@ -101,9 +101,11 @@ export interface TeamPullStoredReceipt {
  *
  * @remarks
  * 锁顺序（与成员命令一致，Admin D-09 第 2 条）：团队行（{@link TeamPullStore.lockTeam}，`FOR NO KEY UPDATE`）→ 成员行
- * （`FOR SHARE`）→ PR 行（`FOR UPDATE`）→ 引用（按名字排序的事务级咨询锁，与上传同一把）。成员命令先锁团队行再锁成员行，所以撤权与
- * 批准、合并要么先提交、要么等对方提交。上传不锁团队行，写提交时外键对团队行取的 `KEY SHARE` 与 `FOR NO KEY UPDATE` 不冲突，
- * 它只与合并在引用上排队、与撤权在成员行上排队，不会与持着团队行的命令互相等待。
+ * （`FOR SHARE`）→ PR 行（`FOR NO KEY UPDATE`）→ 引用（按名字排序的事务级咨询锁，与上传同一把）→ 分区的根（咨询锁）→ 扩展自己的行
+ * （US-334，排在最后）。成员命令先锁团队行再锁成员行，所以撤权与批准、合并要么先提交、要么等对方提交。上传不锁团队行，写提交时外键
+ * 对团队行取的 `KEY SHARE` 与 `FOR NO KEY UPDATE` 不冲突，它只与合并在引用上排队、与撤权在成员行上排队，不会与持着团队行的命令互相等待。
+ * PR 行同理不用 `FOR UPDATE`：PR 命令之间照样互斥，而扩展在上传的事务里插入外键指向 PR 的行（持着来源引用）时取的 `KEY SHARE`
+ * 不被持着 PR 行、等来源引用的合并挡住，两边不会互相等待成死锁。
  *
  * @public
  */
@@ -196,15 +198,38 @@ export interface TeamPullStore extends TeamCommitStore {
 }
 
 /**
- * 数据 PR 的数据库：给一个事务。
+ * 应用存储的模式（US-334）：`read` 给检查、推导与重放钩子（只读，写入或加锁即报错），`write` 只给 `afterCommand`。
  *
  * @public
  */
-export interface TeamPullDatabase {
+export type TeamAppMode = 'read' | 'write';
+
+/**
+ * 一个事务里应用自己的存储（US-334）：与平台的存储在同一个事务、同一条连接上。
+ *
+ * @public
+ */
+export interface TeamAppBinding<X> {
+  /** 只读的应用存储：检查、推导与重放钩子用 */
+  read(): X;
+  /** 可写的应用存储：只有 `afterCommand` 用 */
+  write(): X;
+}
+
+/**
+ * 数据 PR 的数据库：给一个事务，连同同一个事务里应用自己的存储（US-334；不装扩展时 `X` 为 `void`）。
+ *
+ * @remarks
+ * `transaction` 写成函数类型的属性而不是方法：`X` 因此按严格的函数类型检查，应用存储的类型与扩展要的不一致时编译不过。
+ * 它也是提交交换的 `TeamCommitDatabase`。
+ *
+ * @public
+ */
+export interface TeamPullDatabase<X = void> {
   /**
    * 在一个事务里执行 `work`：正常返回即提交，抛错即回滚并把错误原样抛出。
    *
-   * @param work - 事务体
+   * @param work - 事务体，拿到平台的存储与应用的存储
    */
-  transaction<T>(work: (store: TeamPullStore) => Promise<T>): Promise<T>;
+  readonly transaction: <T>(work: (store: TeamPullStore, app: TeamAppBinding<X>) => Promise<T>) => Promise<T>;
 }

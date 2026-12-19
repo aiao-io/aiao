@@ -364,6 +364,30 @@
       {
         "name": "TeamWriteMode",
         "kind": "type"
+      },
+      {
+        "name": "TeamExtensionBlocker",
+        "kind": "type"
+      },
+      {
+        "name": "teamExtensionMetaLimit",
+        "kind": "value"
+      },
+      {
+        "name": "teamExtensionOutputLimit",
+        "kind": "value"
+      },
+      {
+        "name": "TeamJsonObject",
+        "kind": "type"
+      },
+      {
+        "name": "TeamJsonValue",
+        "kind": "type"
+      },
+      {
+        "name": "TeamWithExtension",
+        "kind": "type"
       }
     ],
     "./server": [
@@ -706,6 +730,130 @@
       {
         "name": "uploadTeamCommits",
         "kind": "value"
+      },
+      {
+        "name": "pgTeamDatabase",
+        "kind": "value"
+      },
+      {
+        "name": "pgTeamStore",
+        "kind": "value"
+      },
+      {
+        "name": "pgTeamTransaction",
+        "kind": "value"
+      },
+      {
+        "name": "TeamAnnounce",
+        "kind": "type"
+      },
+      {
+        "name": "TeamAppBinding",
+        "kind": "type"
+      },
+      {
+        "name": "TeamAppMode",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommandEffects",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommandEvent",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommandHookContext",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommandName",
+        "kind": "type"
+      },
+      {
+        "name": "TeamExtendedUploadOptions",
+        "kind": "type"
+      },
+      {
+        "name": "teamExtensionError",
+        "kind": "value"
+      },
+      {
+        "name": "TeamExtensionErrorCode",
+        "kind": "type"
+      },
+      {
+        "name": "TeamExtensionFault",
+        "kind": "both"
+      },
+      {
+        "name": "teamExtensionMetaLimit",
+        "kind": "value"
+      },
+      {
+        "name": "teamExtensionOutputLimit",
+        "kind": "value"
+      },
+      {
+        "name": "TeamHookContext",
+        "kind": "type"
+      },
+      {
+        "name": "TeamHookName",
+        "kind": "type"
+      },
+      {
+        "name": "TeamHookReads",
+        "kind": "type"
+      },
+      {
+        "name": "TeamJsonObject",
+        "kind": "type"
+      },
+      {
+        "name": "TeamJsonValue",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullHookContext",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullOpening",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullStatusView",
+        "kind": "type"
+      },
+      {
+        "name": "TeamRecordDelta",
+        "kind": "type"
+      },
+      {
+        "name": "TeamReplayEvent",
+        "kind": "type"
+      },
+      {
+        "name": "TeamReplayHookContext",
+        "kind": "type"
+      },
+      {
+        "name": "TeamServerExtension",
+        "kind": "type"
+      },
+      {
+        "name": "TeamSqlExecutor",
+        "kind": "type"
+      },
+      {
+        "name": "TeamUploadHookContext",
+        "kind": "type"
+      },
+      {
+        "name": "TeamWithExtension",
+        "kind": "type"
       }
     ],
     "./testing": [
@@ -732,6 +880,18 @@
       {
         "name": "teamTestCommit",
         "kind": "value"
+      },
+      {
+        "name": "MemoryTeamDatabaseOptions",
+        "kind": "type"
+      },
+      {
+        "name": "MemoryTeamExtension",
+        "kind": "type"
+      },
+      {
+        "name": "TeamLockEvent",
+        "kind": "type"
       }
     ]
   }

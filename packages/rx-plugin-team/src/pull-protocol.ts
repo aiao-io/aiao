@@ -7,6 +7,7 @@
  * 合并候选由服务端生成、不可变，绑定共同起点 B、来源头 S、目标头 T、冲突选择、结果摘要、schema 版本与规则版本；
  * 检查、批准与合并都指向同一个候选（Admin 协作契约 C04～C06）。
  */
+import type { TeamJsonObject } from './commit-protocol.js';
 
 /**
  * schema 清单里的一个字段。
@@ -343,12 +344,31 @@ export interface TeamStageProgress {
  * - `conflicts`：候选里有没选择的冲突；
  * - `checks_failed`：合并结果没通过检查；
  * - `changes_requested`：有未解除的要求修改；
- * - `approvals_missing`：审批阶段没凑齐有效批准。
+ * - `approvals_missing`：审批阶段没凑齐有效批准；
+ * - `extension`：命令入口的扩展给出了阻塞（US-334，细节见 {@link TeamPullView.extensionBlockers}），排在最后。
  *
  * @public
  */
 export type TeamMergeBlocker =
-  'closed' | 'no_candidate' | 'stale' | 'conflicts' | 'checks_failed' | 'changes_requested' | 'approvals_missing';
+  | 'closed'
+  | 'no_candidate'
+  | 'stale'
+  | 'conflicts'
+  | 'checks_failed'
+  | 'changes_requested'
+  | 'approvals_missing'
+  | 'extension';
+
+/**
+ * 命令入口的扩展给出的一个合并阻塞（US-334）：原因带 `ext:` 前缀（`ext:` 加小写字母开头的至多 63 位小写字母、数字与下划线），
+ * 细节是 JSON 对象。
+ *
+ * @public
+ */
+export interface TeamExtensionBlocker {
+  readonly reason: `ext:${string}`;
+  readonly details: TeamJsonObject;
+}
 
 /**
  * 调用者此刻在这个 PR 上能用的入口（服务端按同一份规则判定，三端照着显示或隐藏）。
@@ -387,6 +407,8 @@ export interface TeamPullView {
   /** 仍生效的要求修改的审核者 */
   readonly changesRequestedBy: readonly string[];
   readonly blockers: readonly TeamMergeBlocker[];
+  /** 扩展给出的阻塞（US-334）：只对打开着的 PR 求值；关闭的 PR 与没装扩展时为空 */
+  readonly extensionBlockers: readonly TeamExtensionBlocker[];
   readonly protection: TeamProtection;
   readonly viewer: {
     readonly userId: string;

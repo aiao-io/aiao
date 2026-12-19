@@ -32,7 +32,9 @@ import {
   TeamCommitError,
   teamCommitReceiptRetentionMs,
   type TeamCommitPartition,
-  type TeamCommitReceipt
+  type TeamCommitReceipt,
+  type TeamJsonObject,
+  type TeamWithExtension
 } from '../commit-protocol.js';
 import type {
   TeamCommitDatabase,
@@ -40,6 +42,16 @@ import type {
   TeamCommitStore,
   TeamCommitStoredReceipt
 } from './commit-store.js';
+import {
+  callHook,
+  effectsFrom,
+  hookReadsOf,
+  parseTeamExtensionMeta,
+  runExtended,
+  teamMetaPrint,
+  type TeamServerExtension
+} from './extension.js';
+import type { TeamAppBinding, TeamPullDatabase, TeamPullStore } from './pull-store.js';
 
 /**
  * 解析过的一次上传。
@@ -57,6 +69,8 @@ export interface TeamCommitUploadCommand {
   readonly expectedHead: string | null;
   /** 一批提交，父先于子，最后一个是新头；`createdAt` 已还原成 `Date` */
   readonly commits: readonly CommitExchangeRecord[];
+  /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
+  readonly meta?: TeamJsonObject;
 }
 
 /**
@@ -69,8 +83,20 @@ export interface TeamCommitUploadOptions {
   readonly now?: number;
 }
 
-/** 请求体的四个字段：多一个、少一个都拒绝。 */
+/**
+ * 装了扩展的上传选项（US-334）：存储要是带应用存储的 `TeamPullDatabase`，钩子要的平台读法与应用存储都在同一个事务里。
+ *
+ * @public
+ */
+export interface TeamExtendedUploadOptions<X> extends TeamCommitUploadOptions {
+  /** 事务内扩展 */
+  readonly extension: TeamServerExtension<X>;
+}
+
+/** 请求体的四个必填字段：少一个都拒绝。 */
 const requestFields: readonly string[] = ['operationId', 'ref', 'expectedHead', 'commits'];
+/** 请求体可选的字段：交给扩展的 `meta`（US-334）；此外再多一个都拒绝。 */
+const optionalFields: readonly string[] = ['meta'];
 /** 提交 ID 的长度上限（与 `rx_team.commits` 的约束一致）。 */
 const commitIdLimit = 128;
 
@@ -161,9 +187,10 @@ export function parseTeamCommitUpload(partition: TeamCommitPartition, body: unkn
   demandField(isPlainObject(body), 'body');
   const missing = requestFields.find(field => !Object.hasOwn(body, field));
   demandField(missing === undefined, missing ?? '');
-  const extra = Object.keys(body).find(field => !requestFields.includes(field));
+  const extra = Object.keys(body).find(field => !requestFields.includes(field) && !optionalFields.includes(field));
   demandField(extra === undefined, extra ?? '');
   const { operationId, ref, expectedHead, commits } = body;
+  const meta = Object.hasOwn(body, 'meta') ? { meta: parseTeamExtensionMeta(body['meta']) } : {};
   demandField(typeof operationId === 'string' && isTeamCommitOperationId(operationId), 'operationId');
   demandField(typeof ref === 'string' && isTeamCommitRef(ref), 'ref');
   demandField(isExpectedHead(expectedHead), 'expectedHead');
@@ -181,15 +208,19 @@ export function parseTeamCommitUpload(partition: TeamCommitPartition, body: unkn
     });
   records.forEach(assertUploadable);
   records.forEach(assertFingerprint);
-  return { partition, operationId, ref, expectedHead, commits: records };
+  return { partition, operationId, ref, expectedHead, commits: records, ...meta };
 }
 
-/** 请求指纹：引用、预期头与每个提交的 ID 和内容指纹（内容已由指纹担保），SHA-256。 */
+/**
+ * 请求指纹：引用、预期头与每个提交的 ID 和内容指纹（内容已由指纹担保），带 `meta` 时再加它的规范化 JSON，SHA-256。
+ * 不带 `meta` 的指纹与 US-334 之前逐字节相同。
+ */
 async function requestFingerprintOf(command: TeamCommitUploadCommand): Promise<string> {
   const text = JSON.stringify([
     command.ref,
     command.expectedHead,
-    command.commits.map(commit => [commit.commitId, commit.contentFingerprint])
+    command.commits.map(commit => [commit.commitId, commit.contentFingerprint]),
+    ...teamMetaPrint(command.meta ?? null)
   ]);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -267,49 +298,159 @@ function assertTrunkSeed(command: TeamCommitUploadCommand, current: TeamCommitRe
 }
 
 /**
+ * 一次上传在事务里的钩子（US-334）：不装扩展时都不做事。
+ */
+interface UploadHooks {
+  /** 重放之前：平台的调用者与指纹核对已通过 */
+  replay(stored: TeamCommitReceipt, current: TeamCommitRefState | null): Promise<void>;
+  /** 写入之前：主干种子检查之后、`diverged` 之前 */
+  before(current: TeamCommitRefState | null, trunk: string | null): Promise<void>;
+  /** 平台写完之后、回执之前：交回 `output` */
+  after(
+    current: TeamCommitRefState | null,
+    fresh: readonly CommitExchangeRecord[],
+    receipt: TeamCommitReceipt
+  ): Promise<TeamJsonObject | undefined>;
+}
+
+const noHooks: UploadHooks = {
+  replay: async () => undefined,
+  before: async () => undefined,
+  after: async () => undefined
+};
+
+/** 一次上传的事务体：核对成员资格、回执、预期头、父链与作者，写入新提交、推进引用、记下回执。 */
+async function uploadIn(
+  store: TeamCommitStore,
+  userId: string,
+  command: TeamCommitUploadCommand,
+  receipts: { readonly now: number; readonly fingerprint: string },
+  hooks: UploadHooks
+): Promise<TeamWithExtension<TeamCommitReceipt>> {
+  const { partition, ref } = command;
+  const expired = new Date(receipts.now - teamCommitReceiptRetentionMs);
+  demandCommit(await store.canWrite(partition, userId), 'forbidden', '只有团队里带 edit 的成员能上传');
+  // 回执在锁住引用之后读：同一操作 ID 的原请求还在途时，重试在引用锁上等它提交，之后读得到它的回执
+  const current = await store.lockRef(partition, ref);
+  const previous = await store.readReceipt(partition, command.operationId, expired);
+  if (previous) {
+    const stored = replay(previous, userId, receipts.fingerprint);
+    await hooks.replay(stored, current);
+    return stored;
+  }
+  const trunk = await store.readTrunk(partition);
+  if (trunk === ref) assertTrunkSeed(command, current);
+  await hooks.before(current, trunk);
+  const head = current?.head ?? null;
+  demandCommit(head === command.expectedHead, 'diverged', '分支已被推进，请另存为新分支', { head });
+  const fresh = await freshCommits(store, command, head, userId);
+  await store.insertCommits(partition, fresh, userId);
+  const last = command.commits[command.commits.length - 1].commitId;
+  const revision = await store.writeRef(partition, ref, last, current, userId);
+  const base: TeamCommitReceipt = { ref, head: last, revision, created: fresh.length };
+  const output = await hooks.after(current, fresh, base);
+  const receipt = output === undefined ? base : { ...base, extension: output };
+  const stored = { actorId: userId, requestFingerprint: receipts.fingerprint, receipt };
+  await store.writeReceipt(partition, command.operationId, stored, new Date(receipts.now));
+  await store.sweepReceipts(partition, expired);
+  return receipt;
+}
+
+/** 装了扩展的上传钩子：检查与重放拿只读的应用存储，`afterCommand` 拿可写的；上传不收 `announce`。 */
+function uploadHooks<X>(
+  store: TeamPullStore,
+  app: TeamAppBinding<X>,
+  extension: TeamServerExtension<X>,
+  base: { readonly userId: string; readonly command: TeamCommitUploadCommand; readonly now: number }
+): UploadHooks {
+  const { userId, command, now } = base;
+  const reads = hookReadsOf(store);
+  const shared = { reads, partition: command.partition, userId, now, operationId: command.operationId };
+  const { beforeUpload, beforeReplay, afterCommand } = extension;
+  return {
+    replay: async (stored, current) => {
+      if (beforeReplay === undefined) return;
+      const context = { ...shared, app: app.read(), caller: null };
+      await callHook('beforeReplay', () =>
+        beforeReplay(context, { command: 'upload', input: command, current, stored })
+      );
+    },
+    before: async (current, trunk) => {
+      if (beforeUpload === undefined) return;
+      await callHook('beforeUpload', () => beforeUpload({ ...shared, app: app.read(), command, current, trunk }));
+    },
+    after: async (previous, fresh, result) => {
+      if (afterCommand === undefined) return undefined;
+      const context = { ...shared, app: app.write(), caller: null };
+      const effects = await callHook('afterCommand', () =>
+        afterCommand(context, { command: 'upload', input: command, previous, fresh, result })
+      );
+      return effectsFrom(effects, true).output;
+    }
+  };
+}
+
+/**
  * 在一个事务里执行一次上传：核对成员资格、回执、预期头、父链与作者，写入新提交、推进引用、记下回执。
  *
  * @param database - 存储
  * @param userId - 调用者（本地验签得到的 `sub`）
- * @param command - {@link parseTeamCommitUpload} 的结果
+ * @param command - {@link parseTeamCommitUpload} 的结果；不装扩展时不能带 `meta`
  * @param options - 见 {@link TeamCommitUploadOptions}
  * @returns 回执；同一操作 ID 在保留期内重发时是原回执
  * @throws {@link TeamCommitError} `forbidden`（含推进受保护的主干，`details.problem` 为 `protected_ref`）、`idempotency`、
- *   `diverged`（`details.head` 是当前头）、`ancestry`、`conflict`
+ *   `diverged`（`details.head` 是当前头）、`ancestry`、`conflict`、`invalid`（不装扩展时带了 `meta`）
  *
  * @public
  */
-export async function uploadTeamCommits(
+export function uploadTeamCommits(
   database: TeamCommitDatabase,
   userId: string,
   command: TeamCommitUploadCommand,
-  options: TeamCommitUploadOptions = {}
-): Promise<TeamCommitReceipt> {
-  const now = options.now ?? Date.now();
-  const expired = new Date(now - teamCommitReceiptRetentionMs);
-  const fingerprint = await requestFingerprintOf(command);
-  return database.transaction(async store => {
-    const { partition, ref } = command;
-    demandCommit(await store.canWrite(partition, userId), 'forbidden', '只有团队里带 edit 的成员能上传');
-    // 回执在锁住引用之后读：同一操作 ID 的原请求还在途时，重试在引用锁上等它提交，之后读得到它的回执
-    const current = await store.lockRef(partition, ref);
-    const previous = await store.readReceipt(partition, command.operationId, expired);
-    if (previous) return replay(previous, userId, fingerprint);
-    if ((await store.readTrunk(partition)) === ref) assertTrunkSeed(command, current);
-    const head = current?.head ?? null;
-    demandCommit(head === command.expectedHead, 'diverged', '分支已被推进，请另存为新分支', { head });
-    const fresh = await freshCommits(store, command, head, userId);
-    await store.insertCommits(partition, fresh, userId);
-    const last = command.commits[command.commits.length - 1].commitId;
-    const revision = await store.writeRef(partition, ref, last, current, userId);
-    const receipt: TeamCommitReceipt = { ref, head: last, revision, created: fresh.length };
-    await store.writeReceipt(
-      partition,
-      command.operationId,
-      { actorId: userId, requestFingerprint: fingerprint, receipt },
-      new Date(now)
-    );
-    await store.sweepReceipts(partition, expired);
-    return receipt;
+  options?: TeamCommitUploadOptions
+): Promise<TeamCommitReceipt>;
+/**
+ * 装了扩展的上传（US-334）：`beforeUpload` 在引用锁、回执查找与主干种子检查之后、`diverged` 之前运行；`afterCommand` 在写完
+ * 提交与引用之后、回执之前运行，它交回的 `output` 成为回执的 `extension`；重放只调 `beforeReplay`。
+ *
+ * @param database - 带应用存储的存储
+ * @param userId - 调用者
+ * @param command - {@link parseTeamCommitUpload} 的结果
+ * @param options - 见 {@link TeamExtendedUploadOptions}
+ * @returns 回执（带 `extension`）；同一操作 ID 在保留期内重发时是原回执
+ * @throws {@link TeamCommitError} 平台的错误码，扩展的拒绝，`mapError` 映射的错误
+ * @throws {@link TeamExtensionFault} 扩展的编程错误
+ *
+ * @public
+ */
+export function uploadTeamCommits<X>(
+  database: TeamPullDatabase<X>,
+  userId: string,
+  command: TeamCommitUploadCommand,
+  options: TeamExtendedUploadOptions<X>
+): Promise<TeamWithExtension<TeamCommitReceipt>>;
+export async function uploadTeamCommits<X>(
+  database: TeamCommitDatabase | TeamPullDatabase<X>,
+  userId: string,
+  command: TeamCommitUploadCommand,
+  options: TeamCommitUploadOptions & { readonly extension?: TeamServerExtension<X> } = {}
+): Promise<TeamWithExtension<TeamCommitReceipt>> {
+  const { extension } = options;
+  demandCommit(extension !== undefined || command.meta === undefined, 'invalid', '请求字段不合法', {
+    problem: 'invalid_request',
+    field: 'meta'
   });
+  const receipts = { now: options.now ?? Date.now(), fingerprint: await requestFingerprintOf(command) };
+  if (extension === undefined)
+    return database.transaction(store => uploadIn(store, userId, command, receipts, noHooks));
+  // 只有第二个重载带扩展，它的存储是 TeamPullDatabase
+  return runExtended(database as TeamPullDatabase<X>, extension, (store, app) =>
+    uploadIn(
+      store,
+      userId,
+      command,
+      receipts,
+      uploadHooks(store, app, extension, { userId, command, now: receipts.now })
+    )
+  );
 }

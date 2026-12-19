@@ -6,7 +6,7 @@ import { TeamCommitError } from '../commit-protocol.js';
 import type { TeamResolution } from '../pull-protocol.js';
 import { generateTeamCandidate, listTeamPulls, readTeamWorkbench } from '../server/pull-engine.js';
 import { parseTeamCandidateCommand } from '../server/pull-parse.js';
-import type { TeamPullStore } from '../server/pull-store.js';
+import type { TeamAppBinding, TeamPullStore } from '../server/pull-store.js';
 import { MemoryTeamDatabase } from '../testing/memory-team-database.js';
 import { overriding, rootCommit } from './commit-fixtures.js';
 import {
@@ -49,8 +49,8 @@ function jsonbOrder(value: unknown): unknown {
 
 /** 读回候选时像 PostgreSQL 一样换掉 jsonb 列里对象的键序（`pg-pull-store.ts` 的 `candidateOf()` 原样交出），其余与内存库相同。 */
 class JsonbTeamDatabase extends MemoryTeamDatabase {
-  override transaction<T>(work: (store: TeamPullStore) => Promise<T>): Promise<T> {
-    return super.transaction(store =>
+  override transaction<T>(work: (store: TeamPullStore, app: TeamAppBinding<void>) => Promise<T>): Promise<T> {
+    return super.transaction((store, app) =>
       work(
         overriding(store, {
           readCandidates: async (partition, candidateIds) =>
@@ -58,7 +58,8 @@ class JsonbTeamDatabase extends MemoryTeamDatabase {
               ...candidate,
               resolutions: candidate.resolutions.map(item => jsonbOrder(item) as TeamResolution)
             }))
-        })
+        }),
+        app
       )
     );
   }

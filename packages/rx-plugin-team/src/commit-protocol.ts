@@ -90,6 +90,36 @@ export const isTeamCommitRef = (ref: string): boolean => refPattern.test(ref);
 export const isTeamCommitOperationId = (operationId: string): boolean => operationIdPattern.test(operationId);
 
 /**
+ * 一个 JSON 值：有限的数、字符串、布尔、`null`，以及由它们组成的数组与对象；没有 `undefined`、函数与别的对象。
+ *
+ * @public
+ */
+export type TeamJsonValue = null | boolean | number | string | readonly TeamJsonValue[] | TeamJsonObject;
+
+/**
+ * 一个 JSON 对象（见 {@link TeamJsonValue}）。
+ *
+ * @public
+ */
+export interface TeamJsonObject {
+  readonly [key: string]: TeamJsonValue;
+}
+
+/**
+ * 上传与建 PR 的请求体里 `meta` 的上限：规范化 JSON（键排序）至多 16 KiB（US-334）。
+ *
+ * @public
+ */
+export const teamExtensionMetaLimit = 16_384;
+
+/**
+ * 命令入口的扩展在 `afterCommand` 里交回的 `output` 的上限：规范化 JSON 至多 64 KiB，它随回执保存（US-334）。
+ *
+ * @public
+ */
+export const teamExtensionOutputLimit = 65_536;
+
+/**
  * 上传请求体（`POST /teams/:teamId/apps/:appId/commits`）。
  *
  * @public
@@ -103,7 +133,19 @@ export interface TeamCommitUploadBody {
   readonly expectedHead: string | null;
   /** 一批提交，父先于子，最后一个是新头 */
   readonly commits: readonly CommitExchangeRecordJson[];
+  /**
+   * 交给命令入口的扩展的不透明字段（US-334，至多 {@link teamExtensionMetaLimit} 字节）：平台不解释它，计入请求指纹；
+   * 命令入口没装扩展时带它被拒（`invalid`，`field: meta`）
+   */
+  readonly meta?: TeamJsonObject;
 }
+
+/**
+ * 命令的结果加上扩展在 `afterCommand` 里交回的 `output`（US-334）：没有 `output` 时不出现 `extension` 键，与不装扩展时逐字节相同。
+ *
+ * @public
+ */
+export type TeamWithExtension<T> = T & { readonly extension?: TeamJsonObject };
 
 /**
  * 上传成功的回执；同一操作 ID 重发时原样返回。

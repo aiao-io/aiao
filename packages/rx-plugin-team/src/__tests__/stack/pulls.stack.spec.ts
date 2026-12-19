@@ -22,6 +22,7 @@ import {
   account,
   clientOf,
   container,
+  holdSession,
   holdWorkbenches,
   literal,
   member,
@@ -676,5 +677,47 @@ describe.skipIf(!url || !container).each(entries)('US-322 仅经 PR 写入（命
     if (merged.status === 'fulfilled') expect(merged.value).toMatchObject({ candidateId: candidate.candidateId });
     else expect(outcomeOf(merged)).toMatchObject({ code: 'stale' });
     expect(await a.commits.head(partition, 'tasks/t')).toMatchObject({ head: commits[commits.length - 1].commitId });
+  });
+
+  it('US-334 AC#10 合并持着 PR 行等来源引用时，持着来源引用的会话插入外键指向这个 PR 的行：不死锁，插入提交，合并照常', async () => {
+    const { partition, a } = await workbench('fk-race');
+    await task(a, partition, 't', () => insertPrice(a, 'A', 1));
+    const pull = await a.pulls.create(partition, { sourceRef: 'tasks/t', title: 't' });
+    const candidate = await a.pulls.generateCandidate(partition, pull.pullId, { expectedRevision: 1, resolutions: [] });
+    const r = await device(reviewer, commandsUrl);
+    await r.pulls.review(partition, pull.pullId, {
+      verdict: 'approve',
+      candidateId: candidate.candidateId,
+      expectedRevision: 0
+    });
+    // 应用的表：外键指向 PR（Admin 的「新版本」通知就是这样），插入时对 PR 行取 KEY SHARE
+    const table = `public.fk_notes_${partition.appId.replaceAll('-', '_')}`;
+    await sql(`CREATE TABLE ${table} (team_id text, app_id text, pull_id text,
+      FOREIGN KEY (team_id, app_id, pull_id) REFERENCES rx_team.pulls (team_id, app_id, pull_id))`);
+    // 会话模拟一次上传：先拿到来源引用的咨询锁（与命令入口同一把），确认拿到之后再让合并开跑
+    const session = holdSession();
+    const key = ['rx_team', 'ref', teamId, partition.appId, 'tasks/t'].join('/');
+    session.send(`BEGIN;\nSELECT pg_advisory_xact_lock(hashtextextended(${literal(key)}, 0));\nSELECT 'locked';`);
+    await until(`EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid())`);
+    const m = await device(merger, commandsUrl);
+    // 合并锁住团队行与 PR 行，停在锁来源引用上
+    const merging = settle(
+      m.pulls.merge(partition, pull.pullId, {
+        candidateId: candidate.candidateId,
+        expectedSourceHead: candidate.source,
+        expectedTargetHead: candidate.target
+      })
+    );
+    await until(waitingOn('SELECT pg_advisory_xact_lock%'));
+    session.send(
+      `INSERT INTO ${table} VALUES (${literal(teamId)}, ${literal(partition.appId)}, ${literal(pull.pullId)});\nCOMMIT;`
+    );
+    const inserted = await session.finish();
+    const merged = await merging;
+    expect(inserted).toMatchObject({ code: 0 });
+    expect(inserted.output).not.toContain('deadlock');
+    if (merged.status === 'fulfilled') expect(merged.value).toMatchObject({ candidateId: candidate.candidateId });
+    else expect(outcomeOf(merged)).toMatchObject({ code: 'stale' });
+    expect(await sql(`SELECT count(*) FROM ${table}`)).toBe('1');
   });
 });

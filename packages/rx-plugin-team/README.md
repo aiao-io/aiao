@@ -280,6 +280,48 @@ Angular / React / Vue 用各自绑定包的 `useTeamPull(session)` 订阅（`sta
 
 参考 SQL `sql/07-pulls.sql` 在 `06` 之后执行：工作台、schema 历史、主干内容、主干上的提交、PR、候选、审核、审计与 PR 回执九张表（`rx_team`，客户端没有任何权限；命令入口的角色对候选、审核与审计只能读与追加），以及命令入口锁团队行、读成员与发通知用的三个定义者函数。命令入口与提交交换是同一个（上文「部署命令入口」），接口都在 `<入口>/teams/:teamId/apps/:appId` 之下：`GET workbench`、`POST workbench/schema`、`POST workbench/policy`、`GET pulls`、`POST pulls`、`GET pulls/:pullId`、`POST pulls/:pullId/{candidates,reviews,merge,close,reopen}`。
 
+## 服务端扩展点
+
+在平台之上做产品的应用（如 Admin 协作包）把自己的规则挂在命令入口的事务里（US-334）：检查、推导、合并阻塞与副作用与平台在同一个事务、同一把锁之下裁决，钩子抛错即整笔回滚。不装扩展时行为与之前相同（唯一可见的变化是读 PR 多了 `extensionBlockers: []`）。
+
+```ts
+import {
+  pgTeamDatabase,
+  teamCommitHandlerFromEnv,
+  teamExtensionError,
+  type TeamServerExtension
+} from '@aiao/rx-plugin-team/server';
+
+// 应用的存储与平台共用一条连接：写模式拿到事务的连接，读模式拿到只读的执行器（写入或加锁的语句被拒）
+const database = pgTeamDatabase(pool, {}, (sql, mode) => new AppTx(sql, mode));
+const extension: TeamServerExtension<AppTx> = {
+  beforeUpload: async ({ app, userId, command, trunk }) => {
+    if (command.ref === trunk) return;
+    const task = await app.task(command.ref);
+    if (task && task.owner !== userId)
+      throw teamExtensionError('forbidden', 'ext:not_branch_owner', '只有分支的所有者能推送', { ref: command.ref });
+  },
+  mergeBlockers: async ({ app }, pull) =>
+    (await app.openThreads(pull.pullId)) > 0 ? [{ reason: 'ext:required_threads', details: {} }] : [],
+  afterCommand: async ({ app, operationId }, event) => {
+    await app.audit(event.command, operationId);
+    if (event.command === 'create')
+      return { output: { prId: event.result.pullId }, announce: { kinds: ['notices'], ids: [] } };
+  },
+  mapError: error =>
+    Reflect.get(error as object, 'code') === 'ZA282' ?
+      teamExtensionError('invalid', 'ext:catalog', '目录检查没通过')
+    : null
+};
+Deno.serve(teamCommitHandlerFromEnv(Deno.env.toObject(), { database, extension, entry: 'edge', basePath: '/rx-team' }));
+```
+
+- **钩子**：`beforeUpload`（引用锁、回执与主干种子检查之后，`diverged` 之前）、`beforeOpenPull`（建与重开，`pull_exists` 之前）、`pullSteward`（谁掌舵：代替 PR 作者生成候选、关闭与重开，仍要 `edit`，掌舵人也不能审核）、`excludedReviewers`（另外的回避名单，回 `excluded_reviewer`；平台自己的回避仍是 `self_review`）、`mergeBlockers`（视图的 `blockers` 以 `extension` 结尾、细节在 `extensionBlockers`，合并回 `blocked` 并带 `details.extension`）、`beforeReplay`（重放之前再确认授权）、`afterCommand`（唯一写的钩子，平台写完之后、通知与回执之前；`output` 进结果的 `extension` 并随回执保存，`announce` 并进这条命令唯一的一次通知，上传不收）与 `mapError`。
+- **幂等**：钩子只在新请求上运行，重发同一操作 ID 只调 `beforeReplay`、原样交回回执（含 `extension`）。上传与建 PR 的请求体可带不透明的 `meta`（JSON 对象，至多 16 KiB），计入请求指纹（键序不影响）；不装扩展时带它回 `invalid`（`field: meta`）。
+- **错误**：扩展的拒绝用 `teamExtensionError()`，错误码不能是 `unauthenticated`、`idempotency`、`internal`、`diverged`、`unavailable`，`details.problem` 要带 `ext:` 前缀；不合规的错误与交回值、在只读存储上写入都是 `TeamExtensionFault`（500，交给 `onError`）。平台可重试的 SQLSTATE 一律 `unavailable`，扩展改不了；应用表上的唯一约束不再算可重试，交给 `mapError`（给拒绝、`transient` 或 `null`）。
+- **锁顺序**：团队行 → 成员行 → PR 行（`FOR NO KEY UPDATE`：扩展插入外键指向 PR 的行不会与合并死锁）→ 引用 → 根 → 应用的行。上传的钩子不能发通知、不能锁团队行、成员行与 PR 行，应用的表不要设外键到 `rx_team.members`。应用自己的命令用 `pgTeamTransaction(pool, {}, client => …)` 与 `pgTeamStore(client)` 按同一顺序加锁：改了阻塞或回避输入的命令先锁团队行，改了上传检查输入的命令另锁那条分支的引用。
+- **测试**：`memoryTeamServer({ database: new MemoryTeamDatabase<AppTx, AppState>({ extension: { state, attach } }), extension })` 用同一个处理函数跑钩子；应用状态随事务提交与回滚，读模式拿冻结的副本，`lockLog` 给出钩子相对平台锁的位置，`serialize: true` 让并发的同一操作 ID 只执行一次。
+
 ## 网络中断
 
 关掉页面或离开频道，其他成员立即收到离开；网络中断（没有 FIN）时，在线状态由 Realtime 的空闲超时移除（约一分钟）。
