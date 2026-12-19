@@ -117,10 +117,15 @@ export class TeamPullClient {
     return this.#send(partition, 'GET', 'pulls');
   }
 
-  /** 建数据 PR：带 edit 的成员把一条已上传的任务分支提交合并。 */
+  /** 建数据 PR：带 edit 的成员把一条已上传的任务分支提交合并；可带描述、建为草稿（US-339）。 */
   create(
     partition: TeamCommitPartition,
-    request: { readonly sourceRef: string; readonly title: string } & TeamPullCommandOptions
+    request: {
+      readonly sourceRef: string;
+      readonly title: string;
+      readonly description?: string;
+      readonly draft?: boolean;
+    } & TeamPullCommandOptions
   ): Promise<TeamPull> {
     return this.#send(partition, 'POST', 'pulls', request);
   }
@@ -130,7 +135,10 @@ export class TeamPullClient {
     return this.#send(partition, 'GET', `pulls/${encodeURIComponent(pullId)}`);
   }
 
-  /** 生成候选（并提交冲突选择）：PR 作者（带 edit）或带 merge 的成员，带预期的 PR 修订号。 */
+  /**
+   * 生成候选（并提交冲突选择）：PR 作者（带 edit）或带 merge 的成员，带预期的 PR 修订号。只有 review 的成员只能刷新已过期的候选
+   * （US-339）：不带冲突选择、PR 不是草稿，候选仍是当前的时 `state`（`candidate_current`）。
+   */
   generateCandidate(
     partition: TeamCommitPartition,
     pullId: string,
@@ -196,11 +204,7 @@ export class TeamPullClient {
    */
   submit(
     partition: TeamCommitPartition,
-    request: {
-      readonly sourceRef: string;
-      readonly title: string;
-      readonly expectedSourceHead: string;
-    } & TeamPullCommandOptions
+    request: TeamPullRaiseRequest & TeamPullCommandOptions
   ): Promise<TeamSubmitResult> {
     return this.#send(partition, 'POST', 'pulls/submit', request);
   }
@@ -211,11 +215,7 @@ export class TeamPullClient {
    */
   mergeBranch(
     partition: TeamCommitPartition,
-    request: {
-      readonly sourceRef: string;
-      readonly title: string;
-      readonly expectedSourceHead: string;
-    } & TeamPullCommandOptions
+    request: TeamPullRaiseRequest & TeamPullCommandOptions
   ): Promise<TeamMergeBranchResult> {
     return this.#send(partition, 'POST', 'pulls/merge-branch', request);
   }
@@ -242,6 +242,40 @@ export class TeamPullClient {
     request: { readonly enabled: boolean; readonly expectedRevision: number } & TeamPullCommandOptions
   ): Promise<TeamPull> {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/auto-merge`, request);
+  }
+
+  /**
+   * 改标题与描述（US-339）：打开着的 PR，PR 作者（带 edit）或带 merge 的成员，带预期的 PR 修订号；带了的才改，描述改成空串即去掉。
+   */
+  edit(
+    partition: TeamCommitPartition,
+    pullId: string,
+    request: TeamPullEditRequest & { readonly expectedRevision: number } & TeamPullCommandOptions
+  ): Promise<TeamPull> {
+    return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/edit`, request);
+  }
+
+  /**
+   * 转为草稿（`draft: true`）或转为待审核（`false`，US-339）：同上；转为草稿清掉开启着的自动合并。草稿不能审核、不能合并。
+   */
+  setDraft(
+    partition: TeamCommitPartition,
+    pullId: string,
+    request: { readonly draft: boolean; readonly expectedRevision: number } & TeamPullCommandOptions
+  ): Promise<TeamPull> {
+    return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/draft`, request);
+  }
+
+  /**
+   * 改指来源（US-339）：PR 作者（带 edit）或带 manage 的成员把打开着的 PR 改指另一条来源引用，带预期的 PR 修订号；PR 标识与审核历史
+   * 保留，当前候选清空、批准随之过期。新引用已是另一个打开着的 PR 的来源时 `state`（`pull_exists`）。
+   */
+  retarget(
+    partition: TeamCommitPartition,
+    pullId: string,
+    request: { readonly sourceRef: string; readonly expectedRevision: number } & TeamPullCommandOptions
+  ): Promise<TeamPull> {
+    return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/retarget`, request);
   }
 
   async #send<T>(partition: TeamCommitPartition, method: 'GET' | 'POST', path: string, body?: object): Promise<T> {
@@ -293,7 +327,12 @@ const noEntries: TeamPullEntries = Object.freeze({
   reopen: false,
   approveAndMerge: false,
   enableAutoMerge: false,
-  disableAutoMerge: false
+  disableAutoMerge: false,
+  refreshCandidate: false,
+  edit: false,
+  convertToDraft: false,
+  markReady: false,
+  retarget: false
 });
 
 const initialSession: TeamPullSessionState = Object.freeze({
@@ -323,6 +362,9 @@ export interface TeamPullSessionOptions {
     | 'mergeBranch'
     | 'approveAndMerge'
     | 'autoMerge'
+    | 'edit'
+    | 'setDraft'
+    | 'retarget'
   >;
   readonly partition: TeamCommitPartition;
   /** 会话的 PR；`null` 表示还没有，由 {@link TeamPullSession.submit} 或 {@link TeamPullSession.mergeBranch} 建出（US-338） */
@@ -330,7 +372,7 @@ export interface TeamPullSessionOptions {
 }
 
 /**
- * 会话里一步送审与一键合并的请求（US-338）：来源引用、标题与预期的来源头。
+ * 一步送审与一键合并的请求（US-338）：来源引用、标题与预期的来源头，可带描述（US-339）。
  *
  * @public
  */
@@ -338,6 +380,18 @@ export interface TeamPullRaiseRequest {
   readonly sourceRef: string;
   readonly title: string;
   readonly expectedSourceHead: string;
+  /** 描述（US-339） */
+  readonly description?: string;
+}
+
+/**
+ * 改标题与描述的请求（US-339）：至少带一项；描述改成空串即去掉。
+ *
+ * @public
+ */
+export interface TeamPullEditRequest {
+  readonly title?: string;
+  readonly description?: string;
 }
 
 /**
@@ -494,6 +548,37 @@ export class TeamPullSession {
   setAutoMerge(enabled: boolean): Promise<TeamPullView> {
     return this.#run('working', async (view, { client, partition, pullId }) => {
       await client.autoMerge(partition, pullId, { enabled, expectedRevision: view.pull.revision });
+    });
+  }
+
+  /**
+   * 刷新过期的候选（US-339）：不带冲突选择重新生成，只有 review 的成员也能用（入口见 `can.refreshCandidate`）；两人同时刷新时
+   * 后到的得到 `conflict`（错误进状态），{@link TeamPullSession.refresh} 之后读到别人刷新出的候选。
+   */
+  refreshCandidate(): Promise<TeamPullView> {
+    return this.#run('working', async (view, { client, partition, pullId }) => {
+      await client.generateCandidate(partition, pullId, { expectedRevision: view.pull.revision, resolutions: [] });
+    });
+  }
+
+  /** 改标题与描述（US-339）。 */
+  edit(changes: TeamPullEditRequest): Promise<TeamPullView> {
+    return this.#run('working', async (view, { client, partition, pullId }) => {
+      await client.edit(partition, pullId, { ...changes, expectedRevision: view.pull.revision });
+    });
+  }
+
+  /** 转为草稿（`true`）或转为待审核（`false`，US-339）。 */
+  setDraft(draft: boolean): Promise<TeamPullView> {
+    return this.#run('working', async (view, { client, partition, pullId }) => {
+      await client.setDraft(partition, pullId, { draft, expectedRevision: view.pull.revision });
+    });
+  }
+
+  /** 改指来源（US-339）：会话仍跟着同一个 PR。 */
+  retarget(sourceRef: string): Promise<TeamPullView> {
+    return this.#run('working', async (view, { client, partition, pullId }) => {
+      await client.retarget(partition, pullId, { sourceRef, expectedRevision: view.pull.revision });
     });
   }
 

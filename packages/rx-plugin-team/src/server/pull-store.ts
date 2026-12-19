@@ -84,17 +84,17 @@ export interface TeamSquashRecord {
 }
 
 /**
- * 一条审计记录：合并、规则与 schema 的变更、撤销阻塞意见。
+ * 一条审计记录：合并、规则与 schema 的变更、撤销阻塞意见、改指来源（US-339）。
  *
  * @public
  */
 export interface TeamAuditEntry {
-  readonly kind: 'merge' | 'policy' | 'schema' | 'dismiss';
+  readonly kind: 'merge' | 'policy' | 'schema' | 'dismiss' | 'retarget';
   readonly pullId: string | null;
   readonly candidateId: string | null;
   readonly commitId: string | null;
   readonly actorId: string;
-  /** 细节：合并时有规则快照、计入的批准与阶段、来源作者；规则变更时有新旧规则 */
+  /** 细节：合并时有规则快照、计入的批准与阶段、来源作者；规则变更时有新旧规则；改指来源时有新旧来源与新来源的头 */
   readonly details: Readonly<Record<string, unknown>>;
 }
 
@@ -190,7 +190,7 @@ export interface TeamPullStore extends TeamCommitStore {
   openPullOf(partition: TeamCommitPartition, sourceRef: string): Promise<TeamPull | null>;
   /** 分区里的 PR，新的在前，至多 `limit` 个。 */
   listPulls(partition: TeamCommitPartition, limit: number): Promise<TeamPull[]>;
-  /** 改 PR（调用方已锁住它）。 */
+  /** 改 PR（调用方已锁住它）：状态、修订号、候选、合并、自动合并，以及来源引用、标题、描述与草稿（US-339）。 */
   updatePull(partition: TeamCommitPartition, pull: TeamPull): Promise<void>;
   /** 记下一个候选（只追加，之后不改）。 */
   insertCandidate(partition: TeamCommitPartition, candidate: TeamCandidate): Promise<void>;

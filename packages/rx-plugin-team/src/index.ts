@@ -81,6 +81,7 @@ export {
 export {
   isTeamPullId,
   teamApprovalStagesOf,
+  teamCandidateRecordLimit,
   teamDefaultMergePolicy,
   teamMergeMethodOf,
   teamProtectionOf,
@@ -125,6 +126,7 @@ export {
   teamSchemaOf,
   type TeamPullClientOptions,
   type TeamPullCommandOptions,
+  type TeamPullEditRequest,
   type TeamPullRaiseRequest,
   type TeamPullSessionOptions,
   type TeamPullSessionState,

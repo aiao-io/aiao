@@ -177,6 +177,7 @@ export interface TeamCommitReceipt {
  * - `stale`：数据 PR 的候选已经不是当前的，或请求针对的候选、主干头与来源头已经变了（409，US-322）；
  * - `state`：数据 PR 或工作台的状态不允许这个操作（409，`details.problem` 指明哪一种，US-322）；
  * - `blocked`：合并或批准的条件没满足（409，`details.reasons` 列出阻塞原因，US-322）；
+ * - `empty`：合并的候选相对主干没有改动，没有可合并的内容（409，US-339）；这个 PR 可以关闭；
  * - `unavailable`：暂时不可用，按原请求（同一个操作 ID）重试（503）；
  * - `internal`：其余服务端错误（500），不带细节。
  *
@@ -195,6 +196,7 @@ export type TeamCommitErrorCode =
   | 'stale'
   | 'state'
   | 'blocked'
+  | 'empty'
   | 'unavailable'
   | 'internal';
 
@@ -216,6 +218,7 @@ export const teamCommitErrorCodes: readonly TeamCommitErrorCode[] = Object.freez
   'stale',
   'state',
   'blocked',
+  'empty',
   'unavailable',
   'internal'
 ] as const);

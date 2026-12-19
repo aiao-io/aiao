@@ -1,5 +1,5 @@
 /**
- * `useTeamPull` 的 Angular 绑定契约（US-322 AC#8、US-337 AC#9、US-338 AC#10）：同一权限矩阵、同一组用户流程，服务端结果来自内存里的命令入口
+ * `useTeamPull` 的 Angular 绑定契约（US-322 AC#8、US-337 AC#9、US-338 AC#10、US-339 AC#9）：同一权限矩阵、同一组用户流程，服务端结果来自内存里的命令入口
  * （`@aiao/rx-plugin-team/testing`：真的领域引擎与处理函数，只有存储在内存里）。三端同名同断言、逐条对齐：
  * - `packages/rx-plugin-team-vue/src/__tests__/use-team-pull.spec.ts`
  * - `packages/rx-plugin-team-react/src/__tests__/use-team-pull.spec.ts`
@@ -71,7 +71,12 @@ const entries = {
     reopen: false,
     approveAndMerge: false,
     enableAutoMerge: false,
-    disableAutoMerge: false
+    disableAutoMerge: false,
+    refreshCandidate: false,
+    edit: true,
+    convertToDraft: true,
+    markReady: false,
+    retarget: true
   },
   [reviewer]: {
     generateCandidate: false,
@@ -83,7 +88,12 @@ const entries = {
     reopen: false,
     approveAndMerge: false,
     enableAutoMerge: false,
-    disableAutoMerge: false
+    disableAutoMerge: false,
+    refreshCandidate: false,
+    edit: false,
+    convertToDraft: false,
+    markReady: false,
+    retarget: false
   },
   [merger]: {
     generateCandidate: true,
@@ -95,7 +105,12 @@ const entries = {
     reopen: false,
     approveAndMerge: true,
     enableAutoMerge: true,
-    disableAutoMerge: false
+    disableAutoMerge: false,
+    refreshCandidate: false,
+    edit: true,
+    convertToDraft: true,
+    markReady: false,
+    retarget: false
   },
   [reader]: {
     generateCandidate: false,
@@ -107,7 +122,12 @@ const entries = {
     reopen: false,
     approveAndMerge: false,
     enableAutoMerge: false,
-    disableAutoMerge: false
+    disableAutoMerge: false,
+    refreshCandidate: false,
+    edit: false,
+    convertToDraft: false,
+    markReady: false,
+    retarget: false
   }
 };
 
@@ -189,6 +209,57 @@ async function raisedScenario(policy?: TeamMergePolicy) {
   const sessionOf = (userId: string, pullId: string | null = null) =>
     new TeamPullSession({ client: clientOf(userId), partition, pullId });
   return { server, sessionOf };
+}
+
+/** US-339 AC#9：价目表里的一条新增（`sku` 必填）。三端用例里一字不差。 */
+const priceInsert = (unitId: string, entityId: string) => ({
+  unitId,
+  transactionId: null,
+  namespace: 'public',
+  entity: 'Price',
+  entityId,
+  operation: 'insert' as const,
+  patch: { id: entityId, sku: entityId },
+  inversePatch: null,
+  origin: 'local' as const
+});
+
+/**
+ * US-339 AC#9：在「作者建了 PR、生成了候选」之上，另一条任务分支经一步送审、批准并合并进主干（主干前进，PR 的候选随之过期），
+ * 作者再从新主干头推一条接替分支 `tasks/t2`。三端用例里一字不差。
+ */
+async function lifecycleScenario() {
+  const base = await scenario();
+  const { server } = base;
+  const clientOf = (userId: string) =>
+    new TeamPullClient({ url: server.url, fetch: server.fetch, accessToken: async () => server.tokenOf(userId) });
+  const other = teamTestCommit({
+    commitId: 'o-1',
+    parentId: 'root',
+    authorId: author,
+    units: [priceInsert('u-o', 'p2')]
+  });
+  await server.upload(author, partition, { ref: 'tasks/o', expectedHead: null, commits: [other] });
+  const raised = await clientOf(author).submit(partition, {
+    sourceRef: 'tasks/o',
+    title: '另一批',
+    expectedSourceHead: 'o-1'
+  });
+  await clientOf(merger).approveAndMerge(partition, raised.pull.pullId, {
+    candidateId: raised.candidate.candidateId,
+    expectedRevision: 0,
+    expectedSourceHead: raised.candidate.source,
+    expectedTargetHead: raised.candidate.target
+  });
+  const trunk = server.database.ref(partition, 'main')?.head ?? '';
+  const successor = teamTestCommit({
+    commitId: 't2-1',
+    parentId: trunk,
+    authorId: author,
+    units: [priceInsert('u-t2', 'p1')]
+  });
+  await server.upload(author, partition, { ref: 'tasks/t2', expectedHead: null, commits: [successor] });
+  return base;
 }
 
 /** 一个还没读过的会话的状态（会话桩用）。 */
@@ -343,6 +414,37 @@ describe('useTeamPull（Angular）', () => {
     await merging.approveAndMerge('看过了');
     expect(read().view?.pull).toMatchObject({ state: 'merged', mergedBy: merger });
     expect(read().lastMerge?.pullId).toBe(pull.pullId);
+  });
+
+  it('US-339 AC#9 预览生命周期：审核者刷新过期的候选、作者改描述、转草稿、改指来源；入口与结果跟着服务端判定', async () => {
+    const { sessionOf } = await lifecycleScenario();
+    const reviewing = sessionOf(reviewer);
+    const reviewed = await mount(reviewing);
+    expect(reviewed.read().blockers).toEqual(['stale', 'approvals_missing']);
+    expect(reviewed.read().can).toMatchObject({ refreshCandidate: true, approve: false, generateCandidate: false });
+    await reviewing.refreshCandidate();
+    expect(reviewed.read().view).toMatchObject({
+      current: true,
+      pull: { revision: 3 },
+      candidate: { createdBy: reviewer }
+    });
+    expect(reviewed.read().can).toMatchObject({ refreshCandidate: false, approve: true });
+    const authoring = sessionOf(author);
+    const { read } = await mount(authoring);
+    expect(read().can).toMatchObject({ edit: true, convertToDraft: true, markReady: false, retarget: true });
+    await authoring.edit({ description: '新价目的说明' });
+    expect(read().view?.pull).toMatchObject({ description: '新价目的说明', revision: 4 });
+    await authoring.setDraft(true);
+    expect(read().view?.pull).toMatchObject({ draft: true, revision: 5 });
+    expect(read().blockers).toEqual(['draft', 'approvals_missing']);
+    expect(read().can).toMatchObject({ convertToDraft: false, markReady: true, approve: false });
+    await authoring.retarget('tasks/t2');
+    expect(read().view).toMatchObject({ pull: { sourceRef: 'tasks/t2', revision: 6, draft: true }, candidate: null });
+    expect(read().blockers).toEqual(['draft', 'no_candidate', 'approvals_missing']);
+    const reading = sessionOf(reader);
+    const refused = await mount(reading);
+    await expect(reading.retarget('tasks/t')).rejects.toMatchObject({ code: 'forbidden' });
+    expect(refused.read().error?.details).toEqual({ problem: 'needs_retarget' });
   });
 
   it('卸载后退订状态流', () => {

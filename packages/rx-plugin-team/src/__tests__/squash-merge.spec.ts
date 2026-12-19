@@ -197,7 +197,7 @@ describe('AC#1 压缩合并：主干多一个单父版本，分支上的提交�
     expect(await desk.merge(merger, pull.pullId)).toHaveProperty('squash.sourceRef', 'tasks/m');
   });
 
-  it('候选相对主干没有改动（分支上新增又删掉）：压缩合并没有可写的内容，拒绝且什么都不写', async () => {
+  it('候选相对主干没有改动（分支上新增又删掉）：压缩合并没有可写的内容，以 empty 拒绝（US-339）且什么都不写', async () => {
     const desk = await new PriceDesk().open(squash);
     await desk.task(
       author,
@@ -210,7 +210,7 @@ describe('AC#1 压缩合并：主干多一个单父版本，分支上的提交�
     await desk.approve(reviewer, pull.pullId);
     const before = structuredClone(desk.database.state);
     const error = await rejection(desk.merge(merger, pull.pullId));
-    expect(error).toMatchObject({ code: 'state', details: { problem: 'nothing_to_squash' } });
+    expect(error).toMatchObject({ code: 'empty', details: { problem: 'empty_result' } });
     expect(desk.database.state).toEqual(before);
   });
 });

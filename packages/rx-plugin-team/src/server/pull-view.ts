@@ -77,6 +77,25 @@ export const resolvedPolicy = (policy: TeamMergePolicy): TeamMergePolicy => ({
   stages: teamApprovalStagesOf(policy)
 });
 
+/**
+ * 候选按给定的两个头是否仍是当前的：来源头、主干头、schema 版本与规则版本都与生成时相同（纯函数，审核者刷新时按事务里读到的
+ * 两个头判定，US-339）。
+ *
+ * @param candidate - 候选
+ * @param heads - 来源头与主干头（不存在为 `null`）
+ * @param workbench - 工作台
+ * @returns 仍是当前的时为 `true`
+ */
+export const teamCandidateCurrent = (
+  candidate: TeamCandidate,
+  heads: { readonly source: string | null; readonly target: string | null },
+  workbench: TeamStoredWorkbench
+): boolean =>
+  candidate.source === heads.source &&
+  candidate.target === heads.target &&
+  candidate.schemaVersion === workbench.schema.version &&
+  candidate.policyRevision === workbench.policyRevision;
+
 /** 候选是否仍是当前的。 */
 async function isCurrent(
   store: TeamPullStore,
@@ -89,13 +108,15 @@ async function isCurrent(
     store.readHead(partition, pull.sourceRef),
     store.readHead(partition, workbench.trunk)
   ]);
-  return (
-    candidate.source === source &&
-    candidate.target === target &&
-    candidate.schemaVersion === workbench.schema.version &&
-    candidate.policyRevision === workbench.policyRevision
-  );
+  return teamCandidateCurrent(candidate, { source, target }, workbench);
 }
+
+/** 候选相对主干没有改动（US-339）：新增、修改与删除都是零，也没有冲突。 */
+export const teamCandidateEmpty = (candidate: Pick<TeamCandidate, 'conflicts' | 'summary'>): boolean =>
+  candidate.conflicts.length === 0 &&
+  candidate.summary.inserted === 0 &&
+  candidate.summary.updated === 0 &&
+  candidate.summary.deleted === 0;
 
 /** 审核记录里出现的候选的批准归属（只在保留已有批准时要）。 */
 async function approvalBasesOf(
@@ -120,10 +141,12 @@ function blockersOf(
   // 关闭或已合并的 PR 只有这一个原因：别的条件对它没有意义（合并之后主干前进，候选当然不再是当前的）
   if (pull.state !== 'open') return ['closed'];
   const blockers: TeamMergeBlocker[] = [];
+  if (pull.draft === true) blockers.push('draft');
   if (candidate === null) blockers.push('no_candidate');
   if (candidate !== null && !current) blockers.push('stale');
   if (candidate !== null && candidate.conflicts.length > 0) blockers.push('conflicts');
   if (candidate !== null && candidate.findings.length > 0) blockers.push('checks_failed');
+  if (candidate !== null && current && teamCandidateEmpty(candidate)) blockers.push('empty');
   if (aggregate.changesRequestedBy.length > 0) blockers.push('changes_requested');
   if (!aggregate.approved) blockers.push('approvals_missing');
   return blockers;
@@ -196,6 +219,18 @@ export async function teamPullStatus(
 const canSteer = (status: TeamPullStatus, caller: TeamMemberState) =>
   (caller.userId === status.steward && caller.permissions.includes('edit')) || caller.permissions.includes('merge');
 
+/** 调用者是不是掌舵人且带 edit，或带 manage：能改指来源（US-339）。 */
+const canRetarget = (status: TeamPullStatus, caller: TeamMemberState) =>
+  (caller.userId === status.steward && caller.permissions.includes('edit')) || caller.permissions.includes('manage');
+
+/**
+ * 刷新过期的候选（US-339）：有候选且已过期；能掌舵的人随时可以，只有 review 的成员只在 PR 不是草稿时可以。
+ */
+function canRefresh(pull: TeamPull, status: TeamPullStatus, caller: TeamMemberState): boolean {
+  if (pull.state !== 'open' || status.candidate === null || status.current) return false;
+  return canSteer(status, caller) || (pull.draft !== true && caller.permissions.includes('review'));
+}
+
 /** 候选能不能被批准：当前、没有冲突、检查通过。 */
 export const approvable = (status: TeamPullStatus): boolean =>
   status.candidate !== null &&
@@ -254,7 +289,7 @@ function clearAfterApproval(workbench: TeamStoredWorkbench, status: TeamPullStat
 
 /**
  * 调用者此刻在这个 PR 上能用的入口：与批准、要求修改、撤销、合并、生成候选、关闭与重开的服务端裁决同一份条件；批准并合并与开关
- * 自动合并（US-338）同理。
+ * 自动合并（US-338），刷新候选、改标题与描述、转草稿或待审核与改指来源（US-339）同理。
  *
  * @param workbench - 工作台
  * @param pull - PR
@@ -271,7 +306,9 @@ export function teamPullEntries(
   caller: TeamMemberState
 ): TeamPullEntries {
   const open = pull.state === 'open';
-  const reviewer = open && caller.permissions.includes('review');
+  const draft = pull.draft === true;
+  const reviews = caller.permissions.includes('review');
+  const reviewer = open && !draft && reviews;
   const approve =
     reviewer &&
     approvable(status) &&
@@ -280,22 +317,29 @@ export function teamPullEntries(
     teamStageWaiting(workbench.policy, status.aggregate.stages, caller.userId).length === 0;
   const merger = open && caller.permissions.includes('merge');
   const staged = teamProtectionOf(workbench.policy) !== 'direct';
+  const steering = open && canSteer(status, caller);
   return {
-    generateCandidate: open && canSteer(status, caller),
+    generateCandidate: steering,
     approve,
     requestChanges:
       reviewer && !status.authored.has(caller.userId) && teamListedInStages(workbench.policy, caller.userId),
     dismiss:
-      reviewer &&
+      (open || pull.state === 'closed') &&
+      reviews &&
       caller.permissions.includes('manage') &&
       !status.excluded.has(caller.userId) &&
       status.aggregate.changesRequestedBy.length > 0,
     merge: merger && status.blockers.length === 0,
-    close: open && canSteer(status, caller),
+    close: steering,
     reopen: pull.state === 'closed' && canSteer(status, caller),
     approveAndMerge: approve && merger && clearAfterApproval(workbench, status, caller),
-    enableAutoMerge: merger && staged && pull.autoMerge === null,
-    disableAutoMerge: merger && pull.autoMerge !== null
+    enableAutoMerge: merger && !draft && staged && pull.autoMerge === null,
+    disableAutoMerge: merger && pull.autoMerge !== null,
+    refreshCandidate: canRefresh(pull, status, caller),
+    edit: steering,
+    convertToDraft: steering && !draft,
+    markReady: steering && draft,
+    retarget: open && canRetarget(status, caller)
   };
 }
 

@@ -17,6 +17,9 @@
  *    不带团队修订号、不锁团队行，US-343；随事务提交才发）→ 记回执。
  *
  * 读的只有这一批提交与链首的父，成本与历史长度无关。任一步被拒都在写入之前，整个事务回滚、服务端没有任何写入。
+ *
+ * 打开了审核中推送（US-339，`regenerateOnPush`）时，来源引用上有打开着、不是草稿的 PR 就先锁 PR 行、再按名字排序锁来源与主干引用，
+ * 引用推进之后在同一个事务里重算它的候选（`pull-push.ts`）；没有这样的 PR 时加锁与写入与不打开时逐条相同。
  */
 import {
   checkCommitExchangeBatch,
@@ -51,8 +54,10 @@ import {
   parseTeamExtensionMeta,
   runExtended,
   teamMetaPrint,
+  type TeamPushRegeneration,
   type TeamServerExtension
 } from './extension.js';
+import { lockPush, regenerateOnPush } from './pull-push.js';
 import type { TeamAppBinding, TeamPullDatabase, TeamPullStore } from './pull-store.js';
 
 /**
@@ -93,6 +98,22 @@ export interface TeamCommitUploadOptions {
 export interface TeamExtendedUploadOptions<X> extends TeamCommitUploadOptions {
   /** 事务内扩展 */
   readonly extension: TeamServerExtension<X>;
+}
+
+/**
+ * 打开了审核中推送的上传选项（US-339）：存储要是 `TeamPullDatabase`（重算候选要读写 PR），可以同时装扩展。
+ *
+ * @public
+ */
+export interface TeamPullUploadOptions<X = void> extends TeamCommitUploadOptions {
+  /** 事务内扩展（US-334）；不给时与不装扩展相同 */
+  readonly extension?: TeamServerExtension<X>;
+  /**
+   * 审核中推送当场重算（US-339）：上传推进一个打开着、不是草稿的 PR 的来源引用时，在同一个事务里不带冲突选择重算候选（有冲突也
+   * 生成）、旧批准随新候选不再计数、关掉开启着的自动合并、PR 修订号加一，扩展的 `afterCommand` 在上传事件的 `regenerated` 里拿到
+   * 它。上传照旧不锁团队行，按「成员行 → PR 行 → 来源与主干引用」加锁。草稿与已关闭的 PR 只让候选过期
+   */
+  readonly regenerateOnPush: true;
 }
 
 /** 请求体的四个必填字段：少一个都拒绝。 */
@@ -323,12 +344,40 @@ interface UploadHooks {
   replay(stored: TeamCommitReceipt, current: TeamCommitRefState | null): Promise<void>;
   /** 写入之前：主干种子检查之后、`diverged` 之前 */
   before(current: TeamCommitRefState | null, trunk: string | null): Promise<void>;
-  /** 平台写完之后、回执之前：交回 `output` */
+  /** 平台写完之后、回执之前：交回 `output`；审核中推送重算了候选时带着它（US-339） */
   after(
     current: TeamCommitRefState | null,
     fresh: readonly CommitExchangeRecord[],
-    receipt: TeamCommitReceipt
+    receipt: TeamCommitReceipt,
+    regenerated: TeamPushRegeneration | undefined
   ): Promise<TeamJsonObject | undefined>;
+}
+
+/**
+ * 上传在引用锁之下的现场：目标引用的当前状态，以及引用推进之后要做的重算（审核中推送，US-339；没打开或没有正在审核的 PR 时为
+ * `null`）。
+ */
+interface UploadLocks {
+  readonly current: TeamCommitRefState | null;
+  readonly regenerate: ((head: string) => Promise<TeamPushRegeneration>) | null;
+}
+
+/** 只锁目标引用（与 US-339 之前相同）。 */
+const plainLocks = async (store: TeamCommitStore, command: TeamCommitUploadCommand): Promise<UploadLocks> => ({
+  current: await store.lockRef(command.partition, command.ref),
+  regenerate: null
+});
+
+/** 审核中推送的加锁（{@link lockPush}）与重算（{@link regenerateOnPush}）。 */
+async function pushLocks(
+  store: TeamPullStore,
+  command: TeamCommitUploadCommand,
+  base: { readonly userId: string; readonly now: number }
+): Promise<UploadLocks> {
+  const { partition } = command;
+  const { current, pull } = await lockPush(store, partition, command.ref);
+  if (pull === null) return { current, regenerate: null };
+  return { current, regenerate: head => regenerateOnPush(store, partition, { ...base, pull, head }) };
 }
 
 const noHooks: UploadHooks = {
@@ -343,13 +392,14 @@ async function uploadIn(
   userId: string,
   command: TeamCommitUploadCommand,
   receipts: { readonly now: number; readonly fingerprint: string },
-  hooks: UploadHooks
+  hooks: UploadHooks,
+  lock: () => Promise<UploadLocks>
 ): Promise<TeamWithExtension<TeamCommitReceipt>> {
   const { partition, ref } = command;
   const expired = new Date(receipts.now - teamCommitReceiptRetentionMs);
   demandCommit(await store.canWrite(partition, userId), 'forbidden', '只有团队里带 edit 的成员能上传');
   // 回执在锁住引用之后读：同一操作 ID 的原请求还在途时，重试在引用锁上等它提交，之后读得到它的回执
-  const current = await store.lockRef(partition, ref);
+  const { current, regenerate } = await lock();
   const previous = await store.readReceipt(partition, command.operationId, expired);
   if (previous) {
     const stored = replay(previous, userId, receipts.fingerprint);
@@ -366,8 +416,9 @@ async function uploadIn(
   await store.insertCommits(partition, fresh, userId);
   const last = command.commits[command.commits.length - 1].commitId;
   const revision = await store.writeRef(partition, ref, last, current, userId);
+  const regenerated = regenerate === null ? undefined : await regenerate(last);
   const base: TeamCommitReceipt = { ref, head: last, revision, created: fresh.length };
-  const output = await hooks.after(current, fresh, base);
+  const output = await hooks.after(current, fresh, base, regenerated);
   const receipt = output === undefined ? base : { ...base, extension: output };
   await store.announceRef(partition.teamId, ref);
   const stored = { actorId: userId, requestFingerprint: receipts.fingerprint, receipt };
@@ -399,11 +450,12 @@ function uploadHooks<X>(
       if (beforeUpload === undefined) return;
       await callHook('beforeUpload', () => beforeUpload({ ...shared, app: app.read(), command, current, trunk }));
     },
-    after: async (previous, fresh, result) => {
+    after: async (previous, fresh, result, regenerated) => {
       if (afterCommand === undefined) return undefined;
       const context = { ...shared, app: app.write(), caller: null };
+      const pushed = regenerated === undefined ? {} : { regenerated };
       const effects = await callHook('afterCommand', () =>
-        afterCommand(context, { command: 'upload', input: command, previous, fresh, result })
+        afterCommand(context, { command: 'upload', input: command, previous, fresh, result, ...pushed })
       );
       return effectsFrom(effects, true).output;
     }
@@ -451,28 +503,51 @@ export function uploadTeamCommits<X>(
   command: TeamCommitUploadCommand,
   options: TeamExtendedUploadOptions<X>
 ): Promise<TeamWithExtension<TeamCommitReceipt>>;
+/**
+ * 打开了审核中推送的上传（US-339）：加锁、核对与写入同上；来源引用上有打开着、不是草稿的 PR 时，先锁 PR 行再按名字排序锁来源与
+ * 主干引用，引用推进之后在同一个事务里不带冲突选择重算候选（见 {@link TeamPullUploadOptions.regenerateOnPush}），装了扩展时
+ * `afterCommand` 的上传事件带 `regenerated`。重算失败（如改动超过记录数上限）整笔上传回滚。
+ *
+ * @param database - 带数据 PR 的存储
+ * @param userId - 调用者
+ * @param command - {@link parseTeamCommitUpload} 的结果；不装扩展时不能带 `meta`
+ * @param options - 见 {@link TeamPullUploadOptions}
+ * @returns 回执（装了扩展时可能带 `extension`）；同一操作 ID 在保留期内重发时是原回执
+ * @throws {@link TeamCommitError} 上传的错误码，以及重算候选的错误（`limit`、`ancestry` 等）
+ *
+ * @public
+ */
+export function uploadTeamCommits<X>(
+  database: TeamPullDatabase<X>,
+  userId: string,
+  command: TeamCommitUploadCommand,
+  options: TeamPullUploadOptions<X>
+): Promise<TeamWithExtension<TeamCommitReceipt>>;
 export async function uploadTeamCommits<X>(
   database: TeamCommitDatabase | TeamPullDatabase<X>,
   userId: string,
   command: TeamCommitUploadCommand,
-  options: TeamCommitUploadOptions & { readonly extension?: TeamServerExtension<X> } = {}
+  options: TeamCommitUploadOptions & {
+    readonly extension?: TeamServerExtension<X>;
+    readonly regenerateOnPush?: boolean;
+  } = {}
 ): Promise<TeamWithExtension<TeamCommitReceipt>> {
   const { extension } = options;
   demandCommit(extension !== undefined || command.meta === undefined, 'invalid', '请求字段不合法', {
     problem: 'invalid_request',
     field: 'meta'
   });
-  const receipts = { now: options.now ?? Date.now(), fingerprint: await requestFingerprintOf(command) };
-  if (extension === undefined)
-    return database.transaction(store => uploadIn(store, userId, command, receipts, noHooks));
-  // 只有第二个重载带扩展，它的存储是 TeamPullDatabase
-  return runExtended(database as TeamPullDatabase<X>, extension, (store, app) =>
-    uploadIn(
-      store,
-      userId,
-      command,
-      receipts,
-      uploadHooks(store, app, extension, { userId, command, now: receipts.now })
-    )
-  );
+  const now = options.now ?? Date.now();
+  const receipts = { now, fingerprint: await requestFingerprintOf(command) };
+  const push = options.regenerateOnPush === true;
+  if (extension === undefined && !push)
+    return database.transaction(store =>
+      uploadIn(store, userId, command, receipts, noHooks, () => plainLocks(store, command))
+    );
+  // 带扩展或打开了审核中推送的只有后两个重载，它们的存储是 TeamPullDatabase
+  return runExtended(database as TeamPullDatabase<X>, extension, (store, app) => {
+    const hooks = extension === undefined ? noHooks : uploadHooks(store, app, extension, { userId, command, now });
+    const lock = push ? () => pushLocks(store, command, { userId, now }) : () => plainLocks(store, command);
+    return uploadIn(store, userId, command, receipts, hooks, lock);
+  });
 }

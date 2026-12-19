@@ -9,11 +9,19 @@
  * - **三方内容**只推导任一侧改到的记录：目标 T 读主干内容；B 是 T 倒着撤掉 B 之后各个合并提交的单元；来源 S 是 B 加上
  *   B 之后各个任务提交的单元。成本与两侧的改动有关，与共享数据的量和历史长度无关。
  */
-import { TeamCommitError, type TeamCommitPartition } from '../commit-protocol.js';
+import { demandCommit, TeamCommitError, type TeamCommitPartition } from '../commit-protocol.js';
 import { checkTeamRecords, teamRecordLookupOf, teamSystemFieldsOf, type TeamRecordLookup } from '../pull-checks.js';
-import type { TeamCandidateSummary, TeamCheckFinding, TeamConflict, TeamResolution } from '../pull-protocol.js';
+import {
+  teamCandidateRecordLimit,
+  type TeamCandidate,
+  type TeamCandidateSummary,
+  type TeamCheckFinding,
+  type TeamConflict,
+  type TeamResolution
+} from '../pull-protocol.js';
 import {
   applyTeamUnits,
+  canonicalJson,
   mergeTeamRecords,
   revertTeamUnits,
   teamDeltaOf,
@@ -48,10 +56,89 @@ export interface TeamCandidateComputation {
   readonly targetContent: ReadonlyMap<string, TeamRecord>;
 }
 
+/**
+ * 增量改动的记录数：新增、修改与删除合计。
+ *
+ * @param delta - 合并结果相对主干头的增量
+ * @returns 记录数
+ */
+export const teamDeltaSize = (delta: TeamRecordDelta): number =>
+  delta.inserts.length + delta.updates.length + delta.deletes.length;
+
 /** 来源与目标两个头。 */
 export interface TeamCandidateHeads {
   readonly source: string;
   readonly target: string;
+}
+
+/** 生成一个候选要的现场（生成候选、一步送审、一键合并与审核中推送共用，US-339）。 */
+export interface TeamCandidateDraft {
+  readonly pullId: string;
+  readonly workbench: TeamStoredWorkbench;
+  readonly heads: TeamCandidateHeads;
+  readonly resolutions: readonly TeamResolution[];
+  readonly computed: TeamCandidateComputation;
+  /** 生成者 */
+  readonly createdBy: string;
+  /** 生成时刻（毫秒） */
+  readonly now: number;
+  /** 之前的当前候选；第一次生成为 `undefined` */
+  readonly previous: TeamCandidate | undefined;
+}
+
+/**
+ * 保留已有批准（Admin 协作契约 C04 修订 ②）：新旧候选的 schema 版本、规则版本、共同起点、来源头与冲突选择都相同、只有主干头
+ * 不同，两份都没有冲突且检查通过，且相对各自主干头的修改逐项相同（摘要指纹相同）时，沿用旧候选的批准归属；否则是自己。
+ * 冲突选择按规范化的 JSON 逐字段比较、不看对象的键序：旧候选从 PostgreSQL 读回时 jsonb 已经把键重新排过序。
+ */
+function approvalBaseOf(
+  workbench: TeamStoredWorkbench,
+  previous: TeamCandidate | undefined,
+  next: Omit<TeamCandidate, 'approvalBase'>
+): string {
+  if (!workbench.policy.keepApprovals || previous === undefined) return next.candidateId;
+  const clean = (candidate: Pick<TeamCandidate, 'conflicts' | 'findings'>) =>
+    candidate.conflicts.length === 0 && candidate.findings.length === 0;
+  const carried =
+    previous.schemaVersion === next.schemaVersion &&
+    previous.policyRevision === next.policyRevision &&
+    previous.base === next.base &&
+    previous.source === next.source &&
+    previous.target !== next.target &&
+    canonicalJson(previous.resolutions) === canonicalJson(next.resolutions) &&
+    clean(previous) &&
+    clean(next) &&
+    previous.digest === next.digest;
+  return carried ? previous.approvalBase : next.candidateId;
+}
+
+/**
+ * 由一次候选计算组装候选：绑定共同起点、两个头、冲突选择、结果与检查、schema 版本与规则版本；批准归属按「保留已有批准」推出。
+ * 纯函数，不碰存储。
+ *
+ * @param draft - 见 {@link TeamCandidateDraft}
+ * @returns 候选（新的候选标识）
+ */
+export function teamCandidateOf(draft: TeamCandidateDraft): TeamCandidate {
+  const { computed, heads, workbench } = draft;
+  const next: Omit<TeamCandidate, 'approvalBase'> = {
+    candidateId: crypto.randomUUID(),
+    pullId: draft.pullId,
+    base: computed.base,
+    source: heads.source,
+    target: heads.target,
+    resolutions: draft.resolutions,
+    conflicts: computed.conflicts,
+    summary: computed.summary,
+    digest: computed.digest,
+    findings: computed.findings,
+    schemaVersion: workbench.schema.version,
+    policyRevision: workbench.policyRevision,
+    sourceAuthors: computed.sourceAuthors,
+    createdBy: draft.createdBy,
+    createdAt: new Date(draft.now).toISOString()
+  };
+  return { ...next, approvalBase: approvalBaseOf(workbench, draft.previous, next) };
 }
 
 /** 合并结果的视图：改到的记录取合并结果，其余取主干内容。 */
@@ -100,7 +187,8 @@ async function taskChainOf(store: TeamPullStore, partition: TeamCommitPartition,
  * @param heads - 来源头与主干头
  * @param resolutions - 冲突选择
  * @returns 见 {@link TeamCandidateComputation}
- * @throws {@link TeamCommitError} `ancestry`（已经合并过的提交、历史不一致）、`limit`、`state`（没有要合并的提交）、
+ * @throws {@link TeamCommitError} `ancestry`（已经合并过的提交、历史不一致）、`limit`（来源离主干太远 `task_too_long`；
+ *   改动的记录超过 {@link teamCandidateRecordLimit} 条 `too_many_records`，US-339）、`state`（没有要合并的提交）、
  *   `invalid`（冲突选择不合规或指向的位置不是冲突）
  *
  * @public
@@ -135,6 +223,14 @@ export async function computeTeamCandidate(
   const system = teamSystemFieldsOf(workbench.schema);
   const merged = mergeTeamRecords({ base, source, target, keys, resolutions, system });
   const delta = teamDeltaOf(target, merged.result, keys);
+  // 记录数上限（US-339）：改动的记录数在三方合并之后就知道，超限当场拒绝，不再跑检查、不写候选
+  const count = teamDeltaSize(delta);
+  demandCommit(
+    count <= teamCandidateRecordLimit,
+    'limit',
+    `候选改动 ${count} 条记录，超过上限 ${teamCandidateRecordLimit} 条`,
+    { problem: 'too_many_records', count, limit: teamCandidateRecordLimit }
+  );
   const lookup = resultLookup(store, partition, new Set(keys), merged.result);
   const changed = [...delta.inserts, ...delta.updates.map(update => update.after)];
   const findings = await checkTeamRecords(workbench.schema, changed, delta.deletes, lookup);

@@ -11,7 +11,10 @@
  * - `GET pulls`、`POST pulls`：列出与新建数据 PR；`GET pulls/:pullId`：读一个 PR（候选、审核、阻塞原因与调用者的入口）；
  * - `POST pulls/:pullId/candidates`、`reviews`、`merge`、`close`、`reopen`：生成候选、审核、合并、关闭与重开；
  * - 组合命令（US-338）：`POST pulls/submit` 一步送审、`POST pulls/merge-branch` 一键合并、`POST pulls/:pullId/approve-merge`
- *   批准并合并、`POST pulls/:pullId/auto-merge` 开启或关闭自动合并。
+ *   批准并合并、`POST pulls/:pullId/auto-merge` 开启或关闭自动合并；
+ * - 预览生命周期（US-339）：`POST pulls/:pullId/edit` 改标题与描述、`POST pulls/:pullId/draft` 转草稿或待审核、
+ *   `POST pulls/:pullId/retarget` 改指来源（审核者刷新过期的候选走 `candidates`，`regenerateOnPush` 打开时上传当场重算正在审核的
+ *   PR 的候选）。
  *
  * 下载不经这里：客户端经 PostgREST 调只读函数 `rx_team_commit_page()`，授权由 RLS 投影的成员资格条件裁决。身份来自每个请求
  * 本地验签的 Supabase access token（`@aiao/supabase-jwt`，稳态不访问 Auth）；成员资格与权限在命令的事务里按成员表裁决，
@@ -39,6 +42,7 @@ import type { TeamServerExtension } from './extension.js';
 import {
   approveAndMergeTeamPull,
   createTeamPull,
+  editTeamPull,
   generateTeamCandidate,
   listTeamPulls,
   mergeTeamBranch,
@@ -46,9 +50,11 @@ import {
   readTeamPull,
   readTeamWorkbench,
   registerTeamSchema,
+  retargetTeamPull,
   reviewTeamPull,
   setTeamAutoMerge,
   setTeamMergePolicy,
+  setTeamPullDraft,
   setTeamPullState,
   submitTeamPull,
   type TeamPullContext
@@ -61,6 +67,9 @@ import {
   parseTeamMergePolicy,
   parseTeamPolicyCommand,
   parseTeamPullCreateCommand,
+  parseTeamPullDraftCommand,
+  parseTeamPullEditCommand,
+  parseTeamPullRetargetCommand,
   parseTeamPullStateCommand,
   parseTeamReviewCommand,
   parseTeamSchemaCommand,
@@ -118,6 +127,12 @@ export interface TeamCommitHandlerOptions<X = void> {
    * 登记。不打开时与之前相同：持有 manage 的成员可以登记
    */
   readonly deployOnlySchema?: boolean;
+  /**
+   * 审核中推送当场重算（US-339，默认关）：打开后上传推进一个打开着、不是草稿的 PR 的来源引用时，在上传的同一个事务里不带冲突选择
+   * 重算候选、旧批准随之不再计数、关掉开启着的自动合并，扩展在上传事件的 `regenerated` 里拿到它（见 `uploadTeamCommits()` 的
+   * `regenerateOnPush`）。不打开时与之前相同：推送只让候选过期
+   */
+  readonly regenerateOnPush?: boolean;
 }
 
 const statusOf: Readonly<Record<TeamCommitErrorCode, number>> = {
@@ -133,6 +148,7 @@ const statusOf: Readonly<Record<TeamCommitErrorCode, number>> = {
   stale: 409,
   state: 409,
   blocked: 409,
+  empty: 409,
   unavailable: 503,
   internal: 500
 };
@@ -232,6 +248,21 @@ function pullEndpoint<X>(
     );
   if (action === 'auto-merge')
     return withBody(options, (context, body) => setTeamAutoMerge(context, pullId, parseTeamAutoMergeCommand(body)));
+  return lifecycleEndpoint(options, pullId, action);
+}
+
+/** 预览生命周期的接口（US-339）：`pulls/:pullId/edit`、`draft` 与 `retarget`。 */
+function lifecycleEndpoint<X>(
+  options: TeamCommitHandlerOptions<X>,
+  pullId: string,
+  action: string | undefined
+): Endpoint<X> | null {
+  if (action === 'edit')
+    return withBody(options, (context, body) => editTeamPull(context, pullId, parseTeamPullEditCommand(body)));
+  if (action === 'draft')
+    return withBody(options, (context, body) => setTeamPullDraft(context, pullId, parseTeamPullDraftCommand(body)));
+  if (action === 'retarget')
+    return withBody(options, (context, body) => retargetTeamPull(context, pullId, parseTeamPullRetargetCommand(body)));
   return null;
 }
 
@@ -244,10 +275,13 @@ function raiseEndpoint<X>(options: TeamCommitHandlerOptions<X>, name: string): E
   return null;
 }
 
-/** 上传：装了扩展时把它交给引擎（钩子与 `meta`），否则与之前相同（带 `meta` 被拒）。 */
-function upload<X>(context: TeamPullContext<X>, body: unknown) {
+/**
+ * 上传：装了扩展时把它交给引擎（钩子与 `meta`），打开了审核中推送时（US-339）连同重算一起交给引擎，否则与之前相同（带 `meta` 被拒）。
+ */
+function upload<X>(context: TeamPullContext<X>, body: unknown, regenerateOnPush: boolean) {
   const command = parseTeamCommitUpload(context.partition, body);
   const { database, userId, now, extension } = context;
+  if (regenerateOnPush) return uploadTeamCommits(database, userId, command, { now, extension, regenerateOnPush });
   if (extension === undefined) return uploadTeamCommits(database, userId, command, { now });
   return uploadTeamCommits(database, userId, command, { now, extension });
 }
@@ -263,7 +297,7 @@ function endpointOf<X>(options: TeamCommitHandlerOptions<X>, route: Route): Endp
   const post = route.method === 'POST';
   const shape = `${route.method} ${[head, second === undefined ? '' : '*', third ?? ''].join('/')}`;
   const table: Readonly<Record<string, Endpoint<X>>> = {
-    'POST commits//': withBody(options, upload),
+    'POST commits//': withBody(options, (context, body) => upload(context, body, options.regenerateOnPush === true)),
     'GET workbench//': context => readTeamWorkbench(context),
     'GET pulls//': context => listTeamPulls(context),
     'POST pulls//': withBody(options, (context, body) => createTeamPull(context, parseTeamPullCreateCommand(body))),
@@ -475,6 +509,8 @@ export interface TeamCommitEnvOptions<X = void> {
   readonly defaultPolicy?: TeamMergePolicy;
   /** 见 {@link TeamCommitHandlerOptions.deployOnlySchema} */
   readonly deployOnlySchema?: boolean;
+  /** 见 {@link TeamCommitHandlerOptions.regenerateOnPush} */
+  readonly regenerateOnPush?: boolean;
 }
 
 /**
@@ -532,6 +568,7 @@ export function teamCommitHandlerFromEnv<X>(
     basePath: options.basePath,
     defaultPolicy: options.defaultPolicy,
     deployOnlySchema: options.deployOnlySchema,
+    regenerateOnPush: options.regenerateOnPush,
     onError: (error, request) =>
       reporter.report(errorReport(error, { entry: options.entry, release, source: 'request', request }))
   });

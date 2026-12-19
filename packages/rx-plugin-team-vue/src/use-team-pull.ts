@@ -40,7 +40,9 @@ export type TeamPullSource = Pick<TeamPullSession, 'state$' | 'snapshot'>;
 
 /**
  * 订阅一个数据 PR 的会话（US-322）：读到的 PR、调用者的入口、阻塞原因、上一次合并的回执与错误。命令（生成候选、批准、
- * 要求修改、撤销、合并、关闭、重开，以及 US-338 的一步送审、一键合并、批准并合并与开关自动合并）由应用直接调会话的方法。
+ * 要求修改、撤销、合并、关闭、重开，US-338 的一步送审、一键合并、批准并合并与开关自动合并，以及 US-339 的刷新过期的候选、
+ * 改标题与描述、转草稿或待审核与改指来源）由应用直接调会话的方法；对应的入口在 `can` 里（`refreshCandidate`、`edit`、
+ * `convertToDraft`、`markReady`、`retarget`）。
  *
  * @param session - 数据 PR 的会话（`team.pull({ teamId, appId }, pullId)`）
  * @returns 见 {@link TeamPullResource}

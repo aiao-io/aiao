@@ -18,7 +18,11 @@
  *   {@link pgTeamDatabase} 与平台共用一条连接，应用自己的命令用 {@link pgTeamTransaction} 与 {@link pgTeamStore}；
  * - 组合命令（US-338）：一步送审 {@link submitTeamPull}、一键合并 {@link mergeTeamBranch}、批准并合并
  *   {@link approveAndMergeTeamPull} 与自动合并的开关 {@link setTeamAutoMerge}（最后一个批准在 {@link reviewTeamPull} 的事务里
- *   触发合并），各在一个事务里全有或全无。
+ *   触发合并），各在一个事务里全有或全无；
+ * - 预览生命周期（US-339）：审核者刷新过期的候选（{@link generateTeamCandidate}）、改标题与描述 {@link editTeamPull}、转草稿或待审核
+ *   {@link setTeamPullDraft}、改指来源 {@link retargetTeamPull}、关闭而未合并的 PR 上撤销要求修改（{@link reviewTeamPull}），
+ *   命令入口的 `regenerateOnPush` 让上传当场重算正在审核的 PR 的候选；候选改动超过 {@link teamCandidateRecordLimit} 条记录以
+ *   `limit` 拒绝，没有改动的合并以 `empty` 拒绝。
  *
  * @packageDocumentation
  */
@@ -40,6 +44,7 @@ export {
   type TeamWithExtension
 } from './commit-protocol.js';
 export { assertTeamSchema, checkTeamRecords, type TeamRecordLookup } from './pull-checks.js';
+export { teamCandidateRecordLimit } from './pull-protocol.js';
 export {
   mergeTeamRecords,
   type TeamChangeUnit,
@@ -60,7 +65,8 @@ export {
   uploadTeamCommits,
   type TeamCommitUploadCommand,
   type TeamCommitUploadOptions,
-  type TeamExtendedUploadOptions
+  type TeamExtendedUploadOptions,
+  type TeamPullUploadOptions
 } from './server/commit-engine.js';
 export {
   teamCommitHandler,
@@ -93,6 +99,7 @@ export {
   type TeamPullHookContext,
   type TeamPullOpening,
   type TeamPullStatusView,
+  type TeamPushRegeneration,
   type TeamReplayEvent,
   type TeamReplayHookContext,
   type TeamServerExtension,
@@ -118,6 +125,7 @@ export {
   approveAndMergeTeamPull,
   createTeamPull,
   deployTeamSchema,
+  editTeamPull,
   generateTeamCandidate,
   listTeamPulls,
   mergeTeamBranch,
@@ -126,9 +134,11 @@ export {
   readTeamPull,
   readTeamWorkbench,
   registerTeamSchema,
+  retargetTeamPull,
   reviewTeamPull,
   setTeamAutoMerge,
   setTeamMergePolicy,
+  setTeamPullDraft,
   setTeamPullState,
   submitTeamPull,
   type TeamPullContext,
@@ -144,6 +154,9 @@ export {
   parseTeamMergePolicy,
   parseTeamPolicyCommand,
   parseTeamPullCreateCommand,
+  parseTeamPullDraftCommand,
+  parseTeamPullEditCommand,
+  parseTeamPullRetargetCommand,
   parseTeamPullStateCommand,
   parseTeamReviewCommand,
   parseTeamSchemaCommand,
@@ -154,6 +167,9 @@ export {
   type TeamMergeCommand,
   type TeamPolicyCommand,
   type TeamPullCreateCommand,
+  type TeamPullDraftCommand,
+  type TeamPullEditCommand,
+  type TeamPullRetargetCommand,
   type TeamPullStateCommand,
   type TeamReviewCommand,
   type TeamSchemaCommand,

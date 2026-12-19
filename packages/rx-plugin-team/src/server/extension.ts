@@ -16,6 +16,7 @@ import {
 } from '../commit-protocol.js';
 import type {
   TeamApproveMergeResult,
+  TeamAutoMerge,
   TeamAutoMergeLapse,
   TeamCandidate,
   TeamExtensionBlocker,
@@ -38,6 +39,9 @@ import type {
   TeamAutoMergeCommand,
   TeamCandidateCommand,
   TeamPullCreateCommand,
+  TeamPullDraftCommand,
+  TeamPullEditCommand,
+  TeamPullRetargetCommand,
   TeamReviewCommand,
   TeamSubmitCommand
 } from './pull-parse.js';
@@ -189,11 +193,43 @@ export type TeamCommandName =
   | 'submit'
   | 'merge_branch'
   | 'approve_merge'
-  | 'auto_merge';
+  | 'auto_merge'
+  | 'edit'
+  | 'draft'
+  | 'retarget';
+
+/**
+ * 审核中推送（US-339）：打开了「审核中推送当场重算」的命令入口上，上传推进了一个打开着、不是草稿的 PR 的来源引用，在上传的同一个
+ * 事务里不带冲突选择重算了候选（有冲突也生成）。上传事件的 `regenerated` 带着它，扩展据它写「有新版本」之类的通知。
+ *
+ * @public
+ */
+export interface TeamPushRegeneration {
+  /** 重算之前的 PR */
+  readonly before: TeamPull;
+  /** 重算之后的 PR：指向新候选、修订号加一、自动合并已关闭 */
+  readonly pull: TeamPull;
+  /** 之前的当前候选；还没有候选时为 `null` */
+  readonly previous: TeamCandidate | null;
+  /** 新候选：生成者是上传者，没有冲突选择 */
+  readonly candidate: TeamCandidate;
+  /**
+   * 已批准的审核者：最新结论是批准、且批准的是之前的当前候选（开了「保留已有批准」时也算批准归属与它相同的旧候选）的审核者，
+   * 按接受的先后；他们的批准随新候选不再计数。不核对此刻的成员资格（上传不锁这些成员行），收件人由扩展自己过滤
+   */
+  readonly approvedBy: readonly string[];
+  /** 被关掉的自动合并；之前没开启为 `null` */
+  readonly autoMerge: TeamAutoMerge | null;
+  /** 新候选的结果相对主干头的增量 */
+  readonly delta: TeamRecordDelta;
+  /** 共同起点之后到新来源头的任务提交 */
+  readonly sideCommitIds: readonly string[];
+}
 
 /**
  * 交给 `afterCommand` 的事件：命令的输入、写之前的状态与结果。开放的联合，之后的平台故事会加成员。组合命令（US-338：一步送审、
- * 一键合并、批准并合并）是一条命令、一次 `afterCommand`，`steps` 依次带着它执行的单步的事件。
+ * 一键合并、批准并合并）是一条命令、一次 `afterCommand`，`steps` 依次带着它执行的单步的事件。US-339 加了改标题与描述、转草稿或
+ * 待审核与改指来源三条命令，上传事件在审核中推送重算了候选时多带 `regenerated`。
  *
  * @public
  */
@@ -206,6 +242,8 @@ export type TeamCommandEvent =
       /** 这次新写入的提交（服务端已有的不在其中） */
       readonly fresh: readonly CommitExchangeRecord[];
       readonly result: TeamCommitReceipt;
+      /** 审核中推送重算了候选（US-339）；没有重算时不出现 */
+      readonly regenerated?: TeamPushRegeneration;
     }
   | { readonly command: 'create'; readonly input: TeamPullCreateCommand; readonly result: TeamPull }
   | {
@@ -271,6 +309,25 @@ export type TeamCommandEvent =
       readonly command: 'auto_merge';
       readonly before: TeamPull;
       readonly input: TeamAutoMergeCommand;
+      readonly result: TeamPull;
+    }
+  | {
+      readonly command: 'edit';
+      readonly before: TeamPull;
+      readonly input: TeamPullEditCommand;
+      readonly result: TeamPull;
+    }
+  | {
+      readonly command: 'draft';
+      readonly before: TeamPull;
+      readonly input: TeamPullDraftCommand;
+      readonly result: TeamPull;
+    }
+  | {
+      readonly command: 'retarget';
+      readonly before: TeamPull;
+      readonly input: TeamPullRetargetCommand;
+      /** 改指之后的 PR：新的来源、没有当前候选、自动合并已关闭 */
       readonly result: TeamPull;
     }
   | { readonly command: 'policy'; readonly before: TeamStoredWorkbench; readonly result: TeamWorkbench }

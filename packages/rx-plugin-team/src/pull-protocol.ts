@@ -318,6 +318,15 @@ export interface TeamCheckFinding extends TeamRecordKey {
 }
 
 /**
+ * 一个候选至多改动的记录数（US-339）：候选结果相对主干头新增、修改与删除的记录合计超过它时，生成候选、一步送审、一键合并与合并的
+ * 重算都以 `limit`（`too_many_records`，`details.count` 是条数、`details.limit` 是上限）拒绝，不写候选；取值同 Admin 单个版本的
+ * 变更数上限。
+ *
+ * @public
+ */
+export const teamCandidateRecordLimit = 10_000;
+
+/**
  * 候选结果的摘要：相对目标头新增、修改与删除的记录数。
  *
  * @public
@@ -398,13 +407,23 @@ export interface TeamAutoMerge {
  */
 export interface TeamPull {
   readonly pullId: string;
-  /** 来源引用 */
+  /** 来源引用：建 PR 时定下，可由改指来源的命令换成另一条（US-339，PR 标识与审核历史保留） */
   readonly sourceRef: string;
   readonly title: string;
+  /** 描述（US-339）：建 PR 时可带、掌舵人可以改；没有描述时不出现 */
+  readonly description?: string;
   /** 作者：建 PR 的成员 */
   readonly authorId: string;
   readonly state: TeamPullState;
-  /** PR 修订号：生成候选、关闭、重开、合并与开关自动合并（US-338）各加一；改动 PR 时带预期值 */
+  /**
+   * 草稿（US-339）：打开着的 PR 可以是草稿，草稿不能审核、不能合并、不能开启自动合并，审核中推送也不为它重算候选；转为待审核之后
+   * 照常。不是草稿时不出现
+   */
+  readonly draft?: true;
+  /**
+   * PR 修订号：生成候选、关闭、重开、合并、开关自动合并（US-338）、改标题与描述、转草稿或待审核、改指来源与审核中推送重算候选
+   * （US-339）各加一；改动 PR 时带预期值
+   */
   readonly revision: number;
   /** 当前候选；还没生成时为 `null` */
   readonly candidateId: string | null;
@@ -471,10 +490,12 @@ export interface TeamStageProgress {
 /**
  * 合并的阻塞原因：
  * - `closed`：PR 不是打开状态（关闭或已合并；这时只有这一个原因）；
+ * - `draft`：PR 是草稿（US-339），转为待审核之前不能审核、不能合并；
  * - `no_candidate`：还没有候选；
  * - `stale`：当前候选已过期（来源头、主干头、schema 版本或规则版本变了），要重新生成；
  * - `conflicts`：候选里有没选择的冲突；
  * - `checks_failed`：合并结果没通过检查；
+ * - `empty`：当前候选相对主干没有改动（US-339），合并以 `empty` 拒绝，这个 PR 可以关闭；
  * - `changes_requested`：有未解除的要求修改；
  * - `approvals_missing`：审批阶段没凑齐有效批准；
  * - `extension`：命令入口的扩展给出了阻塞（US-334，细节见 {@link TeamPullView.extensionBlockers}），排在最后。
@@ -483,10 +504,12 @@ export interface TeamStageProgress {
  */
 export type TeamMergeBlocker =
   | 'closed'
+  | 'draft'
   | 'no_candidate'
   | 'stale'
   | 'conflicts'
   | 'checks_failed'
+  | 'empty'
   | 'changes_requested'
   | 'approvals_missing'
   | 'extension';
@@ -510,11 +533,13 @@ export interface TeamExtensionBlocker {
 export interface TeamPullEntries {
   /** 生成候选、提交冲突选择：PR 作者（有 edit）或有 merge 的成员 */
   readonly generateCandidate: boolean;
-  /** 批准当前候选：有 review、不在回避名单上、候选可批准，且他合格的阶段里有前置都已凑齐的（US-337） */
+  /** 批准当前候选：不是草稿、有 review、不在回避名单上、候选可批准，且他合格的阶段里有前置都已凑齐的（US-337） */
   readonly approve: boolean;
-  /** 要求修改：有 review、不是作者或来源提交的作者 */
+  /** 要求修改：不是草稿、有 review、不是作者或来源提交的作者 */
   readonly requestChanges: boolean;
-  /** 撤销别人的要求修改：有 manage 与 review、不在回避名单上，且有未解除的要求修改 */
+  /**
+   * 撤销别人的要求修改：PR 打开着或已关闭（未合并，US-339）、有 manage 与 review、不在回避名单上，且有未解除的要求修改
+   */
   readonly dismiss: boolean;
   /** 合并：有 merge，且没有任何阻塞原因 */
   readonly merge: boolean;
@@ -524,10 +549,23 @@ export interface TeamPullEntries {
   readonly reopen: boolean;
   /** 批准并合并（US-338）：能批准、有 merge，且记下这份批准之后没有任何阻塞原因 */
   readonly approveAndMerge: boolean;
-  /** 开启自动合并（US-338）：打开着的 PR、有 merge、主干保护不是 `direct`、还没开启 */
+  /** 开启自动合并（US-338）：打开着、不是草稿的 PR，有 merge、主干保护不是 `direct`、还没开启 */
   readonly enableAutoMerge: boolean;
   /** 关闭自动合并（US-338）：打开着的 PR、有 merge、已开启 */
   readonly disableAutoMerge: boolean;
+  /**
+   * 刷新过期的候选（US-339，不带冲突选择）：当前候选已过期，调用者能生成候选；或者 PR 不是草稿、调用者持有 review（只有 review
+   * 的成员只能这样刷新，候选仍是当前的时被拒）
+   */
+  readonly refreshCandidate: boolean;
+  /** 改标题与描述（US-339）：打开着的 PR，掌舵人（PR 作者，或扩展给的；带 edit）或带 merge 的成员 */
+  readonly edit: boolean;
+  /** 转为草稿（US-339）：同上，PR 还不是草稿 */
+  readonly convertToDraft: boolean;
+  /** 转为待审核（US-339）：同上，PR 是草稿 */
+  readonly markReady: boolean;
+  /** 改指来源（US-339）：打开着的 PR，掌舵人（带 edit）或持有 manage 的成员 */
+  readonly retarget: boolean;
 }
 
 /**

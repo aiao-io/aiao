@@ -36,6 +36,11 @@ const isToken = (value: unknown): value is string =>
 /** 说明文字：至多 2000 字，不含 NUL。 */
 const isText = (value: unknown): value is string =>
   typeof value === 'string' && value.length <= 2000 && !value.includes('\u0000');
+/** PR 的标题：不是空白，至多 200 字，不含 NUL。 */
+const isTitle = (value: unknown): value is string => isText(value) && value.trim().length > 0 && value.length <= 200;
+/** PR 的描述（US-339）：至多 10000 字，不含 NUL；空串即没有描述。 */
+const isDescription = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= 10_000 && !value.includes('\u0000');
 
 const invalidRequest = (field: string) =>
   new TeamCommitError('invalid', '请求字段不合法', { problem: 'invalid_request', field });
@@ -218,26 +223,46 @@ export interface TeamPullCreateCommand {
   readonly operationId: string;
   readonly sourceRef: string;
   readonly title: string;
+  /** 描述（US-339，至多 10000 字）；请求体里不带时不出现 */
+  readonly description?: string;
+  /** 建为草稿（US-339）；请求体里不带时不出现 */
+  readonly draft?: boolean;
   /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
   readonly meta?: TeamJsonObject;
 }
 
+/** 请求体里带了的描述（US-339）：不带时什么都不加，请求指纹与之前相同。 */
+function descriptionOf(fields: Record<string, unknown>): { readonly description?: string } {
+  if (!Object.hasOwn(fields, 'description')) return {};
+  const { description } = fields;
+  demandField(isDescription(description), 'description');
+  return { description };
+}
+
+/** 请求体里带了的草稿开关（US-339）：不带时什么都不加。 */
+function draftOf(fields: Record<string, unknown>): { readonly draft?: boolean } {
+  if (!Object.hasOwn(fields, 'draft')) return {};
+  const { draft } = fields;
+  demandField(typeof draft === 'boolean', 'draft');
+  return { draft };
+}
+
 /**
- * 解析建数据 PR的请求体。
+ * 解析建数据 PR的请求体：可带描述与草稿（US-339）。
  *
  * @param body - `JSON.parse` 之后的请求体
- * @returns 解析过的请求
+ * @returns 解析过的请求（没带描述、草稿与 `meta` 时不出现这几项）
  * @throws {@link TeamCommitError} `invalid`（`details.field` 指明哪个字段）
  *
  * @public
  */
 export function parseTeamPullCreateCommand(body: unknown): TeamPullCreateCommand {
-  const fields = fieldsOf(body, ['operationId', 'sourceRef', 'title'], ['meta']);
+  const fields = fieldsOf(body, ['operationId', 'sourceRef', 'title'], ['description', 'draft', 'meta']);
   const { sourceRef, title } = fields;
   demandField(typeof sourceRef === 'string' && isTeamCommitRef(sourceRef), 'sourceRef');
-  demandField(isText(title) && title.trim().length > 0 && title.length <= 200, 'title');
+  demandField(isTitle(title), 'title');
   const meta = Object.hasOwn(fields, 'meta') ? { meta: parseTeamExtensionMeta(fields['meta']) } : {};
-  return { operationId: fields.operationId, sourceRef, title, ...meta };
+  return { operationId: fields.operationId, sourceRef, title, ...descriptionOf(fields), ...draftOf(fields), ...meta };
 }
 
 const choices = ['source', 'target', 'custom'];
@@ -394,7 +419,7 @@ export function parseTeamPullStateCommand(body: unknown): TeamPullStateCommand {
 }
 
 /**
- * 一步送审与一键合并的请求（US-338）：来源引用、标题与预期的来源头；交给扩展的 `meta` 同建 PR。
+ * 一步送审与一键合并的请求（US-338）：来源引用、标题与预期的来源头；描述（US-339）与交给扩展的 `meta` 同建 PR。
  *
  * @public
  */
@@ -402,6 +427,8 @@ export interface TeamSubmitCommand {
   readonly operationId: string;
   readonly sourceRef: string;
   readonly title: string;
+  /** 描述（US-339）；请求体里不带时不出现 */
+  readonly description?: string;
   /** 预期的来源头：与事务里读到的来源头不同即 `stale`，什么都不建 */
   readonly expectedSourceHead: string;
   /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
@@ -412,19 +439,20 @@ export interface TeamSubmitCommand {
  * 解析一步送审或一键合并的请求体（两个命令同一个形状）。
  *
  * @param body - `JSON.parse` 之后的请求体
- * @returns 解析过的请求
+ * @returns 解析过的请求（没带描述与 `meta` 时不出现这两项）
  * @throws {@link TeamCommitError} `invalid`（`details.field` 指明哪个字段）
  *
  * @public
  */
 export function parseTeamSubmitCommand(body: unknown): TeamSubmitCommand {
-  const fields = fieldsOf(body, ['operationId', 'sourceRef', 'title', 'expectedSourceHead'], ['meta']);
+  const fields = fieldsOf(body, ['operationId', 'sourceRef', 'title', 'expectedSourceHead'], ['description', 'meta']);
   const { sourceRef, title, expectedSourceHead } = fields;
   demandField(typeof sourceRef === 'string' && isTeamCommitRef(sourceRef), 'sourceRef');
-  demandField(isText(title) && title.trim().length > 0 && title.length <= 200, 'title');
+  demandField(isTitle(title), 'title');
   demandField(isToken(expectedSourceHead), 'expectedSourceHead');
+  const description = descriptionOf(fields);
   const meta = Object.hasOwn(fields, 'meta') ? { meta: parseTeamExtensionMeta(fields['meta']) } : {};
-  return { operationId: fields.operationId, sourceRef, title, expectedSourceHead, ...meta };
+  return { operationId: fields.operationId, sourceRef, title, ...description, expectedSourceHead, ...meta };
 }
 
 /**
@@ -500,4 +528,95 @@ export function parseTeamAutoMergeCommand(body: unknown): TeamAutoMergeCommand {
   demandField(typeof enabled === 'boolean', 'enabled');
   demandField(isRevision(expectedRevision), 'expectedRevision');
   return { operationId: fields.operationId, enabled, expectedRevision };
+}
+
+/**
+ * 改标题与描述的请求（US-339）：预期的 PR 修订号，标题与描述至少带一项。
+ *
+ * @public
+ */
+export interface TeamPullEditCommand {
+  readonly operationId: string;
+  readonly expectedRevision: number;
+  /** 新标题；不改时不出现 */
+  readonly title?: string;
+  /** 新描述（空串即去掉描述）；不改时不出现 */
+  readonly description?: string;
+}
+
+/**
+ * 解析改标题与描述的请求体（US-339）。
+ *
+ * @param body - `JSON.parse` 之后的请求体
+ * @returns 解析过的请求
+ * @throws {@link TeamCommitError} `invalid`（`details.field` 指明哪个字段；标题与描述都没带时为 `title`）
+ *
+ * @public
+ */
+export function parseTeamPullEditCommand(body: unknown): TeamPullEditCommand {
+  const fields = fieldsOf(body, ['operationId', 'expectedRevision'], ['title', 'description']);
+  const { expectedRevision } = fields;
+  demandField(isRevision(expectedRevision), 'expectedRevision');
+  const hasTitle = Object.hasOwn(fields, 'title');
+  demandField(hasTitle || Object.hasOwn(fields, 'description'), 'title');
+  demandField(!hasTitle || isTitle(fields['title']), 'title');
+  const title = hasTitle ? { title: fields['title'] as string } : {};
+  return { operationId: fields.operationId, expectedRevision, ...title, ...descriptionOf(fields) };
+}
+
+/**
+ * 转草稿或待审核的请求（US-339）：开关与预期的 PR 修订号。
+ *
+ * @public
+ */
+export interface TeamPullDraftCommand {
+  readonly operationId: string;
+  /** `true` 转为草稿，`false` 转为待审核 */
+  readonly draft: boolean;
+  readonly expectedRevision: number;
+}
+
+/**
+ * 解析转草稿或待审核的请求体（US-339）。
+ *
+ * @param body - `JSON.parse` 之后的请求体
+ * @returns 解析过的请求
+ * @throws {@link TeamCommitError} `invalid`（`details.field` 指明哪个字段）
+ *
+ * @public
+ */
+export function parseTeamPullDraftCommand(body: unknown): TeamPullDraftCommand {
+  const fields = fieldsOf(body, ['operationId', 'draft', 'expectedRevision']);
+  const { draft, expectedRevision } = fields;
+  demandField(typeof draft === 'boolean', 'draft');
+  demandField(isRevision(expectedRevision), 'expectedRevision');
+  return { operationId: fields.operationId, draft, expectedRevision };
+}
+
+/**
+ * 改指来源的请求（US-339）：新的来源引用与预期的 PR 修订号。
+ *
+ * @public
+ */
+export interface TeamPullRetargetCommand {
+  readonly operationId: string;
+  readonly sourceRef: string;
+  readonly expectedRevision: number;
+}
+
+/**
+ * 解析改指来源的请求体（US-339）。
+ *
+ * @param body - `JSON.parse` 之后的请求体
+ * @returns 解析过的请求
+ * @throws {@link TeamCommitError} `invalid`（`details.field` 指明哪个字段）
+ *
+ * @public
+ */
+export function parseTeamPullRetargetCommand(body: unknown): TeamPullRetargetCommand {
+  const fields = fieldsOf(body, ['operationId', 'sourceRef', 'expectedRevision']);
+  const { sourceRef, expectedRevision } = fields;
+  demandField(typeof sourceRef === 'string' && isTeamCommitRef(sourceRef), 'sourceRef');
+  demandField(isRevision(expectedRevision), 'expectedRevision');
+  return { operationId: fields.operationId, sourceRef, expectedRevision };
 }

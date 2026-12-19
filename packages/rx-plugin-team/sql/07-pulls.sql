@@ -118,8 +118,8 @@ FROM owner o
 WHERE s.team_id = o.team_id AND s.app_id = o.app_id AND s.commit_id = o.commit_id
   AND s.mainline_seq IS NULL AND s.merge_seq IS NULL;
 
--- 数据 PR：来源引用（任务分支）合进主干。revision 是 PR 修订号（生成候选、关闭、重开、合并与开关自动合并各加一）；
--- 同一条来源引用同时至多一个打开着的 PR。
+-- 数据 PR：来源引用（任务分支）合进主干。revision 是 PR 修订号（生成候选、关闭、重开、合并、开关自动合并、改标题与描述、
+-- 转草稿或待审核、改指来源与审核中推送重算候选各加一）；同一条来源引用同时至多一个打开着的 PR（草稿也算）。
 CREATE TABLE IF NOT EXISTS rx_team.pulls (
   team_id text NOT NULL,
   app_id text NOT NULL,
@@ -158,6 +158,17 @@ DO $$ BEGIN
       AND (auto_merge_by IS NULL) = (auto_merge_source IS NULL)
       AND (auto_merge_by IS NULL) = (auto_merge_at IS NULL)
       AND (auto_merge_by IS NULL OR state = 'open'));
+  END IF;
+END $$;
+-- 描述与草稿（US-339）：description 为空串即没有描述；draft 是打开着的 PR 的草稿标记（草稿不能审核、不能合并，关闭之后保留、重开
+-- 仍是草稿），已合并的 PR 不是草稿。source_ref 可由改指来源的命令改写（PR 标识与审核历史保留）。早先装的表照样补上（幂等）。
+ALTER TABLE rx_team.pulls
+  ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS draft boolean NOT NULL DEFAULT false;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'rx_team.pulls'::regclass AND conname = 'pulls_draft') THEN
+    ALTER TABLE rx_team.pulls ADD CONSTRAINT pulls_draft CHECK (NOT draft OR state <> 'merged');
   END IF;
 END $$;
 
@@ -210,7 +221,8 @@ CREATE TABLE IF NOT EXISTS rx_team.reviews (
   )
 );
 
--- 审计：合并（规则快照、计入的批准与阶段、来源作者、真实合并人）、规则与 schema 的变更、撤销阻塞意见。只追加。
+-- 审计：合并（规则快照、计入的批准与阶段、来源作者、真实合并人）、规则与 schema 的变更、撤销阻塞意见、改指来源（US-339：新旧来源与
+-- 新来源的头）。只追加。
 CREATE TABLE IF NOT EXISTS rx_team.audit (
   team_id text NOT NULL,
   app_id text NOT NULL,
@@ -223,8 +235,18 @@ CREATE TABLE IF NOT EXISTS rx_team.audit (
   details jsonb NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (team_id, app_id, seq),
-  CONSTRAINT audit_kind CHECK (kind IN ('merge', 'policy', 'schema', 'dismiss'))
+  CONSTRAINT audit_kind CHECK (kind IN ('merge', 'policy', 'schema', 'dismiss', 'retarget'))
 );
+-- 早先装的表的类别约束不含改指来源（US-339）：换成含它的约束（已经换过时什么都不做，重跑不改任何东西）
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'rx_team.audit'::regclass AND conname = 'audit_kind'
+        AND pg_get_constraintdef(oid) LIKE '%retarget%') THEN
+    ALTER TABLE rx_team.audit DROP CONSTRAINT IF EXISTS audit_kind;
+    ALTER TABLE rx_team.audit ADD CONSTRAINT audit_kind
+      CHECK (kind IN ('merge', 'policy', 'schema', 'dismiss', 'retarget'));
+  END IF;
+END $$;
 
 -- PR 命令的幂等回执：同一分区里同一调用者以同一操作 ID 在保留期（30 天）内重发时原样返回 receipt；request_fingerprint 拒绝他换参数
 -- 复用同一 ID。操作 ID 按调用者区分（主键带 actor_id）：合并的操作 ID 由 PR 与候选决定、团队里谁都推得出，别的成员先用它发了别的命令

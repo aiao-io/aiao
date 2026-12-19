@@ -3,10 +3,13 @@
  * - 入口路径前缀之下照旧是不装扩展的命令入口（US-239 / US-321 / US-322 的真栈用例原样跑它）；
  * - `<前缀>/ext/...` 是装了 {@link stackExtension} 的命令入口，应用存储经 `pgTeamDatabase` 与平台共用一条连接；
  * - `<前缀>/ext/app/<命令>` 是应用自己的命令（`pgTeamTransaction` + `pgTeamStore`，按平台的锁顺序：团队行 → 成员行 → PR 行 → 引用 →
- *   应用的行），只在一次性栈的 docker 网络里，不验身份；`announce`（US-343）以命令入口的角色经平台的事件语句发应用类别 `notices`。
- * 钩子只对应用标识以 `ext-` 开头的分区生效。
+ *   应用的行），只在一次性栈的 docker 网络里，不验身份；`announce`（US-343）以命令入口的角色经平台的事件语句发应用类别 `notices`；
+ * - `<前缀>/push/...` 是打开了审核中推送当场重算（US-339 `regenerateOnPush`）的命令入口，装 {@link previewExtension}：上传重算了
+ *   候选时记「有新版本」的通知与已批准的审核者，按分支延续的要求修改由它算成合并阻塞。
+ * `/ext` 的钩子只对应用标识以 `ext-` 开头的分区生效。
  */
 import { demandCommit, TeamCommitError, type TeamCommitPartition } from '../../commit-protocol.js';
+import type { TeamPull } from '../../pull-protocol.js';
 import {
   pgCommitDatabase,
   pgTeamDatabase,
@@ -20,6 +23,7 @@ import {
   type TeamCommandEvent,
   type TeamCommandHookContext,
   type TeamCommitRequestHandler,
+  type TeamPullHookContext,
   type TeamServerExtension,
   type TeamSqlExecutor,
   type TeamSqlPool
@@ -239,6 +243,44 @@ export const stackExtension: TeamServerExtension<ExtTx> = {
   }
 };
 
+/** 同一来源上别的 PR（含已关闭的）里仍生效的要求修改：按记录顺序，要求修改成为阻塞者，本人的批准或针对他的撤销解除。 */
+async function branchChangesRequested(context: TeamPullHookContext<ExtTx>, pull: TeamPull): Promise<string[]> {
+  const { reads, partition } = context;
+  const others = (await reads.listPulls(partition, 100)).filter(
+    other => other.sourceRef === pull.sourceRef && other.pullId !== pull.pullId
+  );
+  const blocking: string[] = [];
+  for (const other of others) {
+    const active = new Set<string>();
+    for (const review of await reads.readReviews(partition, other.pullId)) {
+      if (review.verdict === 'request_changes') active.add(review.reviewerId);
+      else active.delete(review.dismissedReviewerId ?? review.reviewerId);
+    }
+    blocking.push(...active);
+  }
+  return blocking;
+}
+
+/**
+ * US-339 的测试应用（`/push` 之下，命令入口打开了 `regenerateOnPush`）：上传重算了候选时给 PR 记一条「有新版本」的通知（外键指向
+ * PR 行，与上传同一个事务），审计记下已批准的审核者；上传带 `meta.fail` 时写完再拒绝，验重算随上传一起回滚。按分支延续的要求修改
+ * （Admin C12）算成合并阻塞 `ext:branch_changes_requested`。
+ */
+export const previewExtension: TeamServerExtension<ExtTx> = {
+  mergeBlockers: async (context, pull) => {
+    const reviewers = await branchChangesRequested(context, pull);
+    return reviewers.length > 0 ? [{ reason: 'ext:branch_changes_requested', details: { reviewers } }] : [];
+  },
+  afterCommand: async ({ app, partition, userId, operationId }, event) => {
+    if (event.command !== 'upload' || event.regenerated === undefined) return;
+    const { pull, approvedBy } = event.regenerated;
+    await app.notice(partition, pull.pullId, event.input.ref, 'new_version', operationId);
+    await app.audit(partition, 'new_version', operationId, userId, approvedBy.join(','));
+    if (event.input.meta?.['fail'] === true)
+      throw teamExtensionError('state', 'ext:push_refused', '写完之后拒绝', { pullId: pull.pullId });
+  }
+};
+
 /** 应用自己的命令的请求体。 */
 interface AppCommand {
   readonly teamId: string;
@@ -306,7 +348,8 @@ async function appResponse(pool: TeamSqlPool, action: string, request: Request):
 }
 
 /**
- * 两个入口共用的处理函数：前缀之下是不装扩展的命令入口，`<前缀>/ext` 之下是装了测试应用的命令入口与应用命令。
+ * 两个入口共用的处理函数：前缀之下是不装扩展的命令入口，`<前缀>/ext` 之下是装了测试应用的命令入口与应用命令，`<前缀>/push` 之下是
+ * 打开了审核中推送的命令入口（US-339）。
  *
  * @param env - 部署环境
  * @param pool - 连接池
@@ -326,10 +369,18 @@ export function stackHandler(
     entry,
     basePath: `${basePath}/ext`
   });
+  const pushed = teamCommitHandlerFromEnv(env, {
+    database: pgTeamDatabase(pool, {}, (sql, mode) => new ExtTx(sql, mode)),
+    extension: previewExtension,
+    entry,
+    basePath: `${basePath}/push`,
+    regenerateOnPush: true
+  });
   return request => {
     const { pathname } = new URL(request.url);
     const action = pathname.startsWith(`${basePath}/ext/app/`) ? pathname.slice(`${basePath}/ext/app/`.length) : null;
     if (action !== null && request.method === 'POST') return appResponse(pool, action, request);
+    if (pathname.startsWith(`${basePath}/push/`)) return pushed(request);
     return pathname.startsWith(`${basePath}/ext/`) ? extended(request) : plain(request);
   };
 }

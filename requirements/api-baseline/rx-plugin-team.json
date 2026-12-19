@@ -58,6 +58,10 @@
         "kind": "type"
       },
       {
+        "name": "teamCandidateRecordLimit",
+        "kind": "value"
+      },
+      {
         "name": "TeamCandidateSummary",
         "kind": "type"
       },
@@ -326,6 +330,10 @@
         "kind": "type"
       },
       {
+        "name": "TeamPullEditRequest",
+        "kind": "type"
+      },
+      {
         "name": "TeamPullEntries",
         "kind": "type"
       },
@@ -488,6 +496,10 @@
         "kind": "value"
       },
       {
+        "name": "editTeamPull",
+        "kind": "value"
+      },
+      {
         "name": "generateTeamCandidate",
         "kind": "value"
       },
@@ -540,6 +552,18 @@
         "kind": "value"
       },
       {
+        "name": "parseTeamPullDraftCommand",
+        "kind": "value"
+      },
+      {
+        "name": "parseTeamPullEditCommand",
+        "kind": "value"
+      },
+      {
+        "name": "parseTeamPullRetargetCommand",
+        "kind": "value"
+      },
+      {
         "name": "parseTeamPullStateCommand",
         "kind": "value"
       },
@@ -580,6 +604,10 @@
         "kind": "value"
       },
       {
+        "name": "retargetTeamPull",
+        "kind": "value"
+      },
+      {
         "name": "reviewTeamPull",
         "kind": "value"
       },
@@ -589,6 +617,10 @@
       },
       {
         "name": "setTeamMergePolicy",
+        "kind": "value"
+      },
+      {
+        "name": "setTeamPullDraft",
         "kind": "value"
       },
       {
@@ -614,6 +646,10 @@
       {
         "name": "TeamCandidateCommand",
         "kind": "type"
+      },
+      {
+        "name": "teamCandidateRecordLimit",
+        "kind": "value"
       },
       {
         "name": "TeamChainCommit",
@@ -788,6 +824,18 @@
         "kind": "type"
       },
       {
+        "name": "TeamPullDraftCommand",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullEditCommand",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullRetargetCommand",
+        "kind": "type"
+      },
+      {
         "name": "TeamPullStateCommand",
         "kind": "type"
       },
@@ -797,6 +845,14 @@
       },
       {
         "name": "TeamPullStoredReceipt",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullUploadOptions",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPushRegeneration",
         "kind": "type"
       },
       {

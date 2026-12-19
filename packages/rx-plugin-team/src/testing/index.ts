@@ -117,6 +117,8 @@ export type MemoryTeamServerOptions<X = void, S = undefined> = ([X] extends [voi
   readonly defaultPolicy?: TeamMergePolicy;
   /** 关掉成员会话登记 schema（US-340），与 Node、Edge 两个入口的同名选项相同；登记改经 `deployTeamSchema()` 直接对 `database` */
   readonly deployOnlySchema?: boolean;
+  /** 审核中推送当场重算（US-339），与 Node、Edge 两个入口的同名选项相同 */
+  readonly regenerateOnPush?: boolean;
   /** 当前时刻（毫秒） */
   readonly now?: () => number;
 };
@@ -155,6 +157,7 @@ export function memoryTeamServer<X = void, S = undefined>(
     now: options?.now,
     defaultPolicy: options?.defaultPolicy,
     deployOnlySchema: options?.deployOnlySchema,
+    regenerateOnPush: options?.regenerateOnPush,
     verifier: {
       verify: async token => {
         if (!token.startsWith(prefix)) throw new SupabaseJwtError('invalid');
