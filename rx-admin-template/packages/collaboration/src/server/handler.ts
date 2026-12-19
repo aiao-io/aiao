@@ -1,7 +1,7 @@
 import type { RequestContext } from '@aiao/error-reporting';
 import { requestBodyLimit } from '../commit.js';
 import type { QuotaSettings } from '../model.js';
-import { CollaborationError, demand, type Command, type Identity } from '../model.js';
+import { CollaborationError, demand, errorStatus, type Command, type Identity } from '../model.js';
 import {
   catalogManifest,
   catalogSnapshot,
@@ -53,11 +53,6 @@ export const bodyLimit = requestBodyLimit;
 /** 可重试的不可用（503）没有给出等待时间时，客户端至少等待的秒数。 */
 const defaultRetryAfter = 1;
 
-const statusOf = (code: string) =>
-  code === 'unauthenticated' ? 401
-  : code === 'forbidden' ? 403
-  : code === 'unavailable' ? 503
-  : 409;
 /** 每个响应都带的头：不缓存、JSON、禁止内容嗅探。 */
 function baseHeaders(): Headers {
   return new Headers({
@@ -84,7 +79,7 @@ export function errorResponse(error: unknown, headers: Headers = baseHeaders()):
   if (!(error instanceof CollaborationError))
     return json({ error: 'internal', message: '服务暂时不可用，请稍后按原请求重试', details: {} }, 500, headers);
   if (error.code === 'unavailable') headers.set('Retry-After', String(retryAfterOf(error)));
-  return json({ error: error.code, message: error.message, details: error.details }, statusOf(error.code), headers);
+  return json({ error: error.code, message: error.message, details: error.details }, errorStatus(error.code), headers);
 }
 
 /** 去掉路径开头的前缀（只按整段匹配）。 */

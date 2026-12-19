@@ -1146,6 +1146,18 @@ export class CollaborationError extends Error {
     this.name = 'CollaborationError';
   }
 }
+/**
+ * 协作错误码对应的 HTTP 状态：未登录 401、无权 403、暂时不可用 503，其余（状态冲突、参数不合规、版本已变化等）409。命令入口按它回响应
+ * （`server/handler.ts`），e2e 的支持层把平台成员命令的错误改写成命令入口的形状时用同一张表（`client/member-errors.ts`）。
+ *
+ * @param code - 协作错误码
+ * @returns HTTP 状态
+ */
+export function errorStatus(code: string): number {
+  if (code === 'unauthenticated') return 401;
+  if (code === 'forbidden') return 403;
+  return code === 'unavailable' ? 503 : 409;
+}
 /** 断言条件成立，否则抛出 {@link CollaborationError}；`message` 必须是 `collaborationEnglish` 里的词条。 */
 export function demand(
   condition: unknown,

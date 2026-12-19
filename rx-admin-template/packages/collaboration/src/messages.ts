@@ -1161,6 +1161,12 @@ export const collaborationEnglish: Record<string, string> = {
   接受工作台邀请: 'Accept a workbench invitation',
   '邀请链接由工作台管理员创建，只对受邀邮箱有效；接受后即进入工作台':
     'Invitation links are created by workbench administrators and work only for the invited email. Accepting opens the workbench',
+  // 成员与邀请改走平台的 RPC（ADMIN-US-290 阶段 M）：平台拒绝了这次请求、原因不在已知的说明里（函数没有执行权、平台改了说明）
+  '操作没有完成：服务端拒绝了这次请求，原因不明，请联系管理员':
+    'The action did not complete: the server refused the request for an unknown reason. Contact an administrator',
+  // 成员与邀请动作的结果不确定、重读之后仍核对不出（ADMIN-US-290 阶段 M）：没有待确认记录，用户按原参数重试
+  '结果未确认：重新读取之后仍看不出这次修改是否已生效，可以重试':
+    'Result not confirmed: reloading still does not show whether this change took effect. You can retry',
   // 邀请：按角色、落地卡片一键加入（ADMIN-US-245）
   '邀请已失效，请管理员重新邀请': 'This invitation is no longer valid. Ask an administrator to invite you again',
   '邀请已过期，请管理员重发邀请': 'This invitation has expired. Ask an administrator to resend it',
