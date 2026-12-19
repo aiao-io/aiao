@@ -103,7 +103,9 @@ Admin 开库停在「正在打开」。按 SQLite 的语义，`COMMIT` 报 `SQLI
   该用例的浏览器上下文里只有一个页面，不是「别的标签页读得久」那种情形。频率从「同一提交 4 轮挂 3 轮」降到 2 轮 1 例，没有清零。
   两轮里其余失败（`acceptance-base.spec.ts:57` 退出清理、`branch-succession.spec.ts:500`、`local-decommission.spec.ts:261`、`protection.spec.ts:569`）
   的页面与 trace 里都没有 `database is locked` / `disk I/O error`，与本故事无关。
-- 剩余：AC#6 待带上 `COMMIT` 退避重发的交付 PR 在 CI 的 Admin 全栈 e2e 各片确认不再出现开库撞锁。
+- AC#6 进展：带上 `COMMIT` 退避重发（`fea35aa4`）之后，交付 PR #12 在提交 `15c6cafe` 上第一轮完整的 CI（[run 50478568411](https://github.com/aiao-io/aiao/actions/runs/50478568411)）Admin 全栈 e2e 的三端、`-en`、店面与整套流程各片全部通过，日志里没有 `database is locked` / `disk I/O error`，也没有靠重试转绿的用例（Admin 全栈配置不重试）。
+  按本条此前「没有清零」的口径，一轮干净不够：修复之前的完整运行里本就有一部分是干净的，要连续几轮完整运行（不算只重跑失败任务的那种）都没有开库撞锁才算通过。
+- 剩余：AC#6 待之后几轮完整的 PR CI 与合入后的 main CI 在 Admin 全栈 e2e 各片都确认不再出现开库撞锁。
   Admin 全栈 e2e 登录时在页面上记下每次 Web Locks 请求（锁名、模式与请求、批下、放开的时刻），`enterWorkbench` 等不到同步组或分支芯片时
   连同 `navigator.locks.query()` 的快照附进 Playwright 报告的 `web-locks.json`（[web-locks.ts](../../../rx-admin-template/packages/collaboration/e2e/support/web-locks.ts)），
   CI 的 `playwright-<矩阵键>` 产物里带着报告。父类锁名里 `##rx-private-` 后缀有几种，同一库文件就开了几条连接（正常开库只有一种）；
