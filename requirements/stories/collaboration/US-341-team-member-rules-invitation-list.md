@@ -81,6 +81,7 @@ Admin [D-42](../../../rx-admin-template/requirements/decisions.md#d-42协作服�
 - **设置函数的校验**：集合必含 manage（否则规则保证不了还有人能管成员）；组合每项必含 read、不能是空表；设置时团队里须已有一名有效成员持有整个集合，否则 `state`。`ensure_team` 建的第一名管理员六项俱全，但按默认规则运行一段时间后可能已无人六项俱全，这时直接设成六项会让规则从一开始就不成立。
 - **规则在锁里判**：成员命令今天先锁团队行（US-322 的锁顺序整合），「从至少一名变成零名」的计数在同一把锁下读，并发的两次降级不会都通过。
 - **要改的文件**：`sql/01-teams.sql`（配置列）、`sql/03-invitations.sql` 与 `sql/04-members.sql`（或其生成脚本 `scripts/generate-sql.mjs` 与 `packages/supabase-sql` 的模板）、`src/members.ts`、`src/types.ts`、`scripts/stack.mjs`、`src/__tests__/stack/`、`README.md` 与 `website/docs/adapters/supabase.md`（及英文版）；新增导出登记进 `requirements/api-baseline/`。
+- **后续（ADMIN-US-290 构建计划 M10，纯增量）**：Admin 改走平台的成员与邀请命令之后，`TeamCommandError` 加了 `status`（HTTP 状态，0 表示没有收到响应）与 `sqlState`（PostgREST 错误体的 `code`，没有时为空串），本故事的错误码与规则不变；见 [US-239](../adapter/US-239-supabase-team-membership-realtime.md) 技术笔记的同一条。
 
 ## References
 
