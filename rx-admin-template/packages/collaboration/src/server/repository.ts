@@ -12,6 +12,7 @@ import {
   type Workspace
 } from '../model.js';
 import { nearLimitRatio, quotaLimits } from '../quota-limits.js';
+import { roleIds, rolePresets } from '../roles.js';
 import { unavailable, unavailableReason } from './availability.js';
 import { bootstrap, type EngineOptions } from './engine.js';
 import { setQuotaAction } from './input.js';
@@ -21,6 +22,16 @@ import { defaultQuota } from './quota.js';
 import { RetryCommand } from './scope.js';
 import { runCommand } from './service.js';
 import type { CommandStore } from './store.js';
+
+/**
+ * Admin 写进平台团队行的成员规则（ADMIN-US-290 阶段 M，M2；平台 US-341）：「最后一名管理员」要持有全部六项权限（不是平台默认的只有
+ * manage：只持有成员管理的成员授予不了合并与审核，主干会永久无人能合并），邀请只能授予五个角色预设（按 `roleIds` 的顺序）。平台的成员
+ * 命令在自己的事务里按它裁决，绕过界面也绕不过。
+ */
+export const memberRules = Object.freeze({
+  lastAdmin: [...rolePresets.admin],
+  invitationSets: roleIds.map(id => [...rolePresets[id]])
+});
 
 /** 服务端生成的标识（审计事件、候选、合并提交等）一律用 UUIDv7，按生成时间有序。 */
 const newId = () => uuidv7();
@@ -94,9 +105,12 @@ export class CollaborationRepository {
     private readonly options: EngineOptions = {}
   ) {}
   /**
-   * 初始化工作区（可信服务端部署命令调用）：同一事务里建出治理行、第一版策略、初始管理员、第一个数据模式版本，
-   * 以及共享分支的根（`baseline` 提交，共享头的初值）。参数与已有团队的稳定键一致时返回既有团队，
-   * 不重置策略、权限与数据模式，也不再写根（新版本经 `schema` 命令登记）。
+   * 初始化工作区（可信服务端部署命令调用，以迁移所有者连接）：同一事务里经 `rx_team.ensure_team()` 建出平台的团队行与初始管理员
+   * （六项权限俱全的平台成员），经 `rx_team.set_member_rules()` 写下 Admin 的成员规则（{@link memberRules}：最后一名管理员要持有六项
+   * 权限、邀请只能授予五个角色预设，ADMIN-US-290 阶段 M），再建出治理行、第一版策略、第一个数据模式版本，以及共享分支的根（`baseline`
+   * 提交，共享头的初值）。成员只在平台的成员表里（`admin_private.memberships` 是兼容视图），这里不写成员行。
+   * 参数与已有团队的稳定键一致时返回既有团队，不重置策略、权限与数据模式，也不再写根（新版本经 `schema` 命令登记）；成员规则照样
+   * 再写一次（与库里相同时平台不改团队行），部署重跑初始化即可把规则校正回 Admin 的版本。
    */
   async initialize(input: Parameters<typeof bootstrap>[0]) {
     return this.transaction(async client => {
@@ -116,9 +130,17 @@ export class CollaborationRepository {
           'idempotency',
           '初始化参数与已有工作台归属不一致'
         );
+        await this.setMemberRules(client, input.teamId);
         return { teamId: input.teamId, appId: input.appId };
       }
       const { state, root } = bootstrap(input, { now: Date.now(), id: newId });
+      await client.query('SELECT rx_team.ensure_team($1, $2, $3, $4)', [
+        input.teamId,
+        input.name,
+        input.admin.id,
+        input.admin.email
+      ]);
+      await this.setMemberRules(client, input.teamId);
       await this.create(client, state, root);
       return { teamId: input.teamId, appId: input.appId };
     });
@@ -266,6 +288,17 @@ export class CollaborationRepository {
     }
   }
   /**
+   * 写下 Admin 的成员规则（{@link memberRules}）：平台按词表顺序规整之后存，与库里相同时不改团队行、返回 false。团队里没有一名有效成员
+   * 持有六项权限时平台以 `state` 拒绝，规则从一开始就不成立，初始化整笔回滚。
+   */
+  private async setMemberRules(client: Queryable, teamId: string): Promise<void> {
+    await client.query('SELECT rx_team.set_member_rules($1, $2, $3)', [
+      teamId,
+      memberRules.lastAdmin,
+      JSON.stringify(memberRules.invitationSets)
+    ]);
+  }
+  /**
    * 部署命令调低配额使某一项越过 80% 时同样写「用量接近上限」（ADMIN-US-248 AC#4，技术笔记「接近上限的通知」）：用量不变，按改前与改后
    * 生效的配额判定（没有覆盖值时取部署级默认值），由低于 80% 变为不低于 80% 的项给持有 manage 的有效成员各写一条；提高配额不发。
    *
@@ -312,7 +345,7 @@ export class CollaborationRepository {
     return runCommand(store, user, command, { now: Date.now(), id: newId }, this.options);
   }
   /**
-   * 新建工作区的全部初始行：治理行、第一版策略、第一个数据模式版本、初始管理员、共享分支的根提交、指向根的共享引用与共享头投影、
+   * 新建工作区的全部初始行：治理行、第一版策略、第一个数据模式版本、共享分支的根提交、指向根的共享引用与共享头投影、
    * 版本行（修订号 0、一条审计）和初始化审计事件，同一个事务里落地，任一步失败整体回滚。
    */
   private async create(client: Queryable, state: Workspace, root: Commit): Promise<void> {
@@ -331,12 +364,6 @@ export class CollaborationRepository {
       'INSERT INTO admin_private.schemas(team_id, app_id, version, manifest) VALUES ($1, $2, $3, $4)',
       [...scope, state.schemaVersion, JSON.stringify(state.schema)]
     );
-    for (const member of Object.values(state.members))
-      await client.query(
-        `INSERT INTO admin_private.memberships(team_id, app_id, user_id, email, permissions, generation, active)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [...scope, member.id, member.email, member.permissions, member.generation, member.active]
-      );
     await new PgCommitStore(client, state.teamId, state.appId).append([{ record: root, candidateId: null }]);
     await client.query(`INSERT INTO admin_private.refs(team_id, app_id, ref, head) VALUES ($1, $2, 'shared', $3)`, [
       ...scope,
