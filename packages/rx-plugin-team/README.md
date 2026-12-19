@@ -449,6 +449,16 @@ Deno.serve(teamCommitHandlerFromEnv(Deno.env.toObject(), { database, extension, 
 
 关掉页面或离开频道，其他成员立即收到离开；网络中断（没有 FIN）时，在线状态由 Realtime 的空闲超时移除（约一分钟）。被撤销（失去 read）的成员不等这个超时：其他成员的 `TeamChannel` 收到撤权事件就把他的会话从在线列表去掉（US-343）。
 
+## 自定义存储要实现的接口
+
+本包还没有发布过；自己实现 `@aiao/rx-plugin-team/server` 存储接口（不用随包的 `pgTeamDatabase`、`MemoryTeamDatabase`）的应用，除了早先的方法，还要实现压缩合并、组合命令与上传之后广播带来的下面三项，否则编译不过；随包的两个存储已经实现。
+
+- `TeamPullStore.readRefState(partition, ref)`（US-336）：读引用的状态（不加锁），连同把它压缩合并进主干的 PR（`squashedBy`）；压缩合并的工作台据它拒绝以终态的引用作 PR 的来源。
+- `TeamCommitStore.announceRef(teamId, ref)`（US-343）：上传成功时在上传的事务里向团队频道发 `changed`（`kinds: ['refs']`、`ids: [引用名]`，不带团队修订号），回滚不发。
+- `TeamPull.autoMerge`（US-338）：存储读出的 PR 要带开启着的自动合并（`TeamAutoMerge`，没开启为 `null`）；合并与关闭 PR 时由引擎经 `updatePull` 传 `autoMerge: null`，存储照存即可。
+
+另有两个新增的可选参数，不影响编译，但自定义存储不处理就会静默出错：`recordMerge()` 的 `squash`（US-336，压缩合并时记下候选引用、把来源引用标为终态）与 `findRecords()` 的 `type`（US-340，唯一检查按字段类型规范化之后比较）。
+
 ## 验收
 
 `pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，分三组跑：先在回滚的事务里比较拆分授权文件前后装出来的目录（US-335）；再只装 `01`～`07`、加一个测试用的应用授权函数，跑平台读取、频道与应用自己的 RLS 都可读、重跑 `02` 不碰应用函数的用例（US-335）；最后全部照装，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例（含 US-343 的上传之后广播、可扩展的在线信息、命令入口的角色发应用事件与撤权写明是否失去 read，两个入口各跑一遍），把命令入口以 Node 与 Edge Function 两种形态部署进栈的网络，用真实的 AiaoRx 设备跑上传、下载、分叉与授权的用例，以及数据 PR 的候选、审核、合并、回滚、幂等、schema 登记（含部署登记、预演与关掉成员会话登记，US-340）、压缩合并（US-336：单父版本、按主干序号下载与执行计划、设备落地、来源终态、两种形状混存）的用例、组合命令（一步送审、一键合并、批准并合并与自动合并，US-338）的用例，跑完删掉入口容器、整栈删除。`pnpm nx run rx-plugin-team:test-runtimes` 把命令入口的用例（提交交换与数据 PR）打包之后在 Node 与 Supabase Edge Runtime 里各跑一遍。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03`、`08` 三份（参数在 `scripts/team-sql.mjs`）。
