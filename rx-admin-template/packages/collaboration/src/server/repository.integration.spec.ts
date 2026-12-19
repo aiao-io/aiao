@@ -11,9 +11,11 @@ import {
   type Command,
   type Commit,
   type Identity,
+  type Permission,
   type Records
 } from '../model.js';
 import { planningNamespaces, planningSchema } from '../planning.testing.js';
+import { roleIds, rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { schemaExitCode } from './bootstrap-task.js';
 import { rootMessage } from './engine.js';
@@ -25,6 +27,7 @@ import { noEffects } from './plan.js';
 import { pgReads } from './reads.testing.js';
 import { CollaborationRepository } from './repository.js';
 import { stateChanges } from './state-changes.js';
+import { asMember, inviteLifetime, joinTeam, memberGeneration, setTeamMember } from './team-members.testing.js';
 import {
   registerUsers,
   rerunProductMigrationsOn,
@@ -50,7 +53,9 @@ const input = {
 /** admin_private 下的全部表：普通登录用户一律不能读写。 */
 const privateTables = [
   'workspaces',
+  // 成员的兼容视图（ADMIN-US-290 阶段 M）与成员份额表
   'memberships',
+  'member_usage',
   'policies',
   'tasks',
   // 分支的可变状态（ADMIN-US-253，202612050253）
@@ -64,7 +69,6 @@ const privateTables = [
   'threads',
   'comments',
   'notifications',
-  'invitations',
   'operations',
   'commits',
   'commit_changes',
@@ -72,6 +76,16 @@ const privateTables = [
   'record_keys'
 ];
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
+/** 一个新成员：邮箱带上标识的前缀（认证服务的邮箱唯一），在认证服务里登记为邮箱已验证。 */
+const newcomer = (name: string): Identity => {
+  const id = randomUUID();
+  return { id, email: `${name}-${id.slice(0, 8)}@example.test`, verified: true };
+};
+/** 经平台的成员与邀请命令让 `who` 加入工作台所在的团队（ADMIN-US-290 阶段 M），先在认证服务里登记他。 */
+async function joinWorkbench(seed: { teamId: string }, who: Identity, permissions: readonly Permission[]) {
+  await registerUsers(db, [who]);
+  return joinTeam(pool, seed.teamId, admin, who, permissions);
+}
 /** 时限内的结果：成功、失败或仍在等待；用于断言某个调用是否被行锁挡住。 */
 const outcomeWithin = (pending: Promise<unknown>, ms: number) =>
   Promise.race([
@@ -116,11 +130,11 @@ const workspaceTables = [
   'admin_private.tasks',
   'admin_private.commit_changes',
   'admin_private.commits',
-  'admin_private.invitations',
   'admin_private.operations',
   'admin_private.policies',
   'admin_private.schemas',
-  'admin_private.memberships',
+  // 成员的分支用量（ADMIN-US-290 阶段 M）；成员与邀请在平台的 rx_team 表里，删最后一个工作区时随团队行一起删
+  'admin_private.member_usage',
   'admin_private.workspaces'
 ];
 /** 删除测试自建的工作区及其全部行，避免影响按行数断言的 RLS 用例。 */
@@ -152,6 +166,38 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       [input.teamId, input.appId]
     );
     expect(roots.rows).toEqual([{ id: root }]);
+  });
+  it('初始化把 Admin 的成员规则写进平台的团队（ADMIN-US-290 阶段 M，M2）：团队行与初始管理员经 rx_team.ensure_team() 建出，最后一名管理员要持有六项权限、邀请只能授予五个角色预设；再次初始化不改团队行；成员只在平台的成员表里', async () => {
+    const team = async () =>
+      (
+        await pool.query<{ name: string; last: string[]; sets: string[][]; xmin: string }>(
+          `SELECT name, last_admin_permissions AS last, invitation_permission_sets AS sets, xmin::text
+           FROM rx_team.teams WHERE team_id = $1`,
+          [input.teamId]
+        )
+      ).rows;
+    const first = await team();
+    expect(first).toEqual([
+      {
+        name: input.name,
+        last: [...rolePresets.admin],
+        sets: roleIds.map(id => [...rolePresets[id]]),
+        xmin: expect.any(String)
+      }
+    ]);
+    const members = await pool.query(
+      'SELECT user_id, email, permissions, active FROM rx_team.members WHERE team_id = $1',
+      [input.teamId]
+    );
+    expect(members.rows).toEqual([
+      { user_id: admin.id, email: admin.email, permissions: [...rolePresets.admin], active: true }
+    ]);
+    await repository.initialize(input);
+    expect(await team()).toEqual(first);
+    const relkind = await pool.query(
+      "SELECT relkind::text FROM pg_class WHERE oid = 'admin_private.memberships'::regclass"
+    );
+    expect(relkind.rows).toEqual([{ relkind: 'v' }]);
   });
   it('writes the shared branch root at initialization: one baseline commit without parents, author or units', async () => {
     const root = await rootOf(input);
@@ -521,6 +567,9 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       for (const table of [
         'admin_private.workspaces',
         'admin_private.memberships',
+        // 平台的团队行与初始管理员（ADMIN-US-290 阶段 M：初始化经 rx_team.ensure_team() 建，同一个事务）
+        'rx_team.teams',
+        'rx_team.members',
         'admin_private.policies',
         'admin_private.refs',
         'admin_private.commits',
@@ -544,57 +593,68 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     expect(state.policy.stages).toMatchObject([{ minimum: 1 }]);
     expect(state.members).toMatchObject([{ id: admin.id, permissions: expect.arrayContaining(['manage']) }]);
   });
+  // ADMIN-US-290 阶段 M：接受、撤销与重发是平台的 RPC，按团队行的锁串行
   it('serializes invitation acceptance against revocation and replacement without reviving membership', async () => {
     for (const replacement of [false, true]) {
       const seed = { ...input, teamId: randomUUID(), bootstrapKey: randomUUID() };
       await repository.initialize(seed);
-      const user = { id: randomUUID(), email: 'invited@example.test', verified: true };
-      const op = (data: Record<string, unknown>, actor = admin) =>
-        repository.operation(actor, seed.teamId, seed.appId, command(data));
-      const invite = {
-        type: 'invite',
-        id: 'invite',
-        email: user.email,
-        permissions: ['read'],
-        tokenHash: 'old',
-        expiresAt: Date.now() + 60000,
-        expectedVersion: 0
-      };
-      await op(invite);
+      const user = newcomer('invited');
+      await registerUsers(db, [user]);
+      const invite = (expectedVersion: number) =>
+        asMember<{ token: string }>(pool, admin, 'rx_team_invite', {
+          p_team_id: seed.teamId,
+          p_invitation_id: 'invite',
+          p_email: user.email,
+          p_permissions: ['read'],
+          p_expires_at: Date.now() + inviteLifetime,
+          p_expected_version: expectedVersion
+        });
+      const { token } = await invite(0);
+      const accept = () =>
+        asMember(pool, user, 'rx_team_invitation_accept', {
+          p_team_id: seed.teamId,
+          p_invitation_id: 'invite',
+          p_token: token
+        });
       const results = await Promise.allSettled([
-        op({ type: 'accept_invite', id: 'invite', tokenHash: 'old' }, user),
-        op(
-          replacement ?
-            { ...invite, tokenHash: 'new', expectedVersion: 1 }
-          : { type: 'revoke_invite', id: 'invite', expectedVersion: 1 }
-        )
+        accept(),
+        replacement ?
+          invite(1)
+        : asMember(pool, admin, 'rx_team_invitation_revoke', {
+            p_team_id: seed.teamId,
+            p_invitation_id: 'invite',
+            p_expected_version: 1
+          })
       ]);
       expect(results.filter(value => value.status === 'fulfilled')).toHaveLength(1);
       const state = await projected.read(admin, seed.teamId, seed.appId);
       expect(state.members.some(member => member.id === user.id && member.active)).toBe(
         results[0].status === 'fulfilled'
       );
-      if (results[0].status === 'fulfilled')
-        await op({ type: 'member', userId: user.id, active: false, permissions: [], expectedGeneration: 1 });
-      await expect(op({ type: 'accept_invite', id: 'invite', tokenHash: 'old' }, user)).rejects.toThrow();
+      if (results[0].status === 'fulfilled') await setTeamMember(pool, seed.teamId, admin, user.id, []);
+      await expect(accept()).rejects.toThrow();
     }
   });
   it('re-declining an already declined invitation is a pure read: no audit, receipt, version bump or broadcast (RV-01a23558153a7b788b7716c64697eb6b)', async () => {
     const seed = { ...input, teamId: randomUUID(), bootstrapKey: randomUUID() };
     await repository.initialize(seed);
-    const user = { id: randomUUID(), email: 'declined@example.test', verified: true };
-    const op = (data: Record<string, unknown>, actor = admin) =>
-      repository.operation(actor, seed.teamId, seed.appId, command(data));
-    await op({
-      type: 'invite',
-      id: 'invite',
-      email: user.email,
-      permissions: ['read'],
-      tokenHash: 'token',
-      expiresAt: Date.now() + 60000,
-      expectedVersion: 0
+    const user = newcomer('declined');
+    await registerUsers(db, [user]);
+    const { token } = await asMember<{ token: string }>(pool, admin, 'rx_team_invite', {
+      p_team_id: seed.teamId,
+      p_invitation_id: 'invite',
+      p_email: user.email,
+      p_permissions: ['read'],
+      p_expires_at: Date.now() + inviteLifetime,
+      p_expected_version: 0
     });
-    const first = await op({ type: 'decline_invite', id: 'invite', tokenHash: 'token' }, user);
+    const decline = () =>
+      asMember(pool, user, 'rx_team_invitation_decline', {
+        p_team_id: seed.teamId,
+        p_invitation_id: 'invite',
+        p_token: token
+      });
+    const first = await decline();
     const where = [seed.teamId, seed.appId];
     const snapshot = async () => ({
       revision: (
@@ -611,37 +671,20 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         .rowCount
     });
     const before = await snapshot();
-    for (let round = 0; round < 3; round++)
-      expect(await op({ type: 'decline_invite', id: 'invite', tokenHash: 'token' }, user)).toEqual(first);
+    for (let round = 0; round < 3; round++) expect(await decline()).toEqual(first);
     expect(await snapshot()).toEqual(before);
   });
   it('orders merge races with revocation, change requests, reopened threads, source edits and target merges', async () => {
     for (const race of ['revoke', 'review', 'thread', 'source', 'target']) {
       const seed = { ...input, teamId: randomUUID(), bootstrapKey: randomUUID() };
       await repository.initialize(seed);
-      const user = { id: randomUUID(), email: 'reviewer@example.test', verified: true };
+      const user = newcomer('reviewer');
       const op = (data: Record<string, unknown>, actor = admin) =>
         repository.operation(actor, seed.teamId, seed.appId, command(data));
-      await op({
-        type: 'invite',
-        id: 'invite',
-        email: user.email,
-        permissions: ['read', 'review', 'comment'],
-        tokenHash: 'token',
-        expiresAt: Date.now() + 60000,
-        expectedVersion: 0
-      });
-      await op({ type: 'accept_invite', id: 'invite', tokenHash: 'token' }, user);
+      await joinWorkbench(seed, user, ['read', 'comment', 'review']);
       await op({ type: 'policy', stages: [], expectedVersion: 1 });
       // 唯一六项俱全的管理员不能降级自己（ADMIN-US-241）：撤销管理员合并权的是另一名六项俱全的管理员
-      if (race === 'revoke')
-        await op({
-          type: 'member',
-          userId: user.id,
-          permissions: ['read', 'edit', 'comment', 'review', 'merge', 'manage'],
-          active: true,
-          expectedGeneration: 1
-        });
+      if (race === 'revoke') await setTeamMember(pool, seed.teamId, admin, user.id, [...allPermissions]);
       const root = await rootOf(seed);
       const readyPr = async (suffix: string) => {
         await op({ type: 'task', id: suffix, name: suffix, expectedHead: root });
@@ -695,14 +738,10 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         {},
         'Update'
       );
+      // 撤销管理员的合并权经平台的成员命令（ADMIN-US-290 阶段 M），审计里按动作与被调整的成员认它（操作 ID 由服务端生成）
+      const adminGeneration = await memberGeneration(pool, seed.teamId, admin.id);
       const changes: Record<string, Record<string, unknown>> = {
-        revoke: {
-          type: 'member',
-          userId: admin.id,
-          permissions: ['read', 'edit', 'review', 'comment', 'manage'],
-          active: true,
-          expectedGeneration: 1
-        },
+        revoke: {},
         review: {
           type: 'review',
           prId: 'main',
@@ -725,17 +764,23 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const blocker = command(changes[race]);
       const merger = command(merge);
       const results = await Promise.allSettled([
-        repository.operation(
-          ['review', 'thread', 'revoke'].includes(race) ? user : admin,
-          seed.teamId,
-          seed.appId,
-          blocker
-        ),
+        race === 'revoke' ?
+          asMember(pool, user, 'rx_team_set_permissions', {
+            p_team_id: seed.teamId,
+            p_user_id: admin.id,
+            p_permissions: ['read', 'edit', 'comment', 'review', 'manage'],
+            p_expected_generation: adminGeneration
+          })
+        : repository.operation(['review', 'thread'].includes(race) ? user : admin, seed.teamId, seed.appId, blocker),
         repository.operation(admin, seed.teamId, seed.appId, merger)
       ]);
       const state = await projected.read(admin, seed.teamId, seed.appId);
       const mergeIndex = state.audit.findIndex(event => event.operationId === merger.operationId);
-      const blockerIndex = state.audit.findIndex(event => event.operationId === blocker.operationId);
+      const blockerIndex = state.audit.findIndex(event =>
+        race === 'revoke' ?
+          event.action === 'member' && event.details['userId'] === admin.id
+        : event.operationId === blocker.operationId
+      );
       expect(mergeIndex >= 0).toBe(results[1].status === 'fulfilled');
       expect(blockerIndex >= 0).toBe(results[0].status === 'fulfilled');
       if (mergeIndex >= 0 && blockerIndex >= 0) expect(mergeIndex).toBeLessThan(blockerIndex);
@@ -751,7 +796,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
          VALUES ('admin_private','workspaces'),('admin_private','memberships'),('admin_private','commits'),
            ('admin_private','commit_changes'),('admin_private','policies'),('admin_private','tasks'),('admin_private','refs'),
            ('admin_private','prs'),('admin_private','candidates'),('admin_private','reviews'),('admin_private','threads'),
-           ('admin_private','comments'),('admin_private','notifications'),('admin_private','invitations'),
+           ('admin_private','comments'),('admin_private','notifications'),('admin_private','member_usage'),
            ('admin_private','operations'),('admin_private','schemas'),('admin_private','record_keys'),
            ('admin_private','task_states'),('admin_private','task_comparisons'),
            ('public','admin_task_comparisons'),
@@ -877,7 +922,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       ].map(column => `admin_private.workspaces.${column}`)
     );
     for (const index of [
-      'admin_private.memberships_user',
+      'admin_private.member_usage_pkey',
       'admin_private.prs_task',
       'admin_private.reviews_pr',
       'admin_private.threads_pr',
@@ -890,7 +935,8 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       'admin_private.record_keys_value'
     ])
       expect(before, index).toContainEqual(expect.objectContaining({ kind: 'index', name: index }));
-    for (const table of privateTables)
+    // 成员的兼容视图（ADMIN-US-290 阶段 M）不是表、没有行级安全开关：它只授给专用角色，以所有者身份读平台的成员表
+    for (const table of privateTables.filter(table => table !== 'memberships'))
       expect(before, table).toContainEqual({ kind: 'rls', name: `admin_private.${table}`, detail: 'true' });
     // 接替关系（ADMIN-US-256，202612040256）：两列、两个外键、另存与接替只占其一的检查、每条分支只被接替一次的唯一部分索引，
     // 投影末尾的三列——倒序重跑时 202611170004 不再按最初的样子重建投影，这三列留着
@@ -1500,18 +1546,9 @@ describe('PostgreSQL transaction and RLS boundary', () => {
 
   it('makes a revocation wait for an in-flight approval, and rejects approvals and comments that wait behind a revocation', async () => {
     const { seed, op } = await freshWorkspace('governance-locks');
-    const reviewer = { id: randomUUID(), email: 'locks-reviewer@example.test', verified: true };
+    const reviewer = newcomer('locks-reviewer');
     try {
-      await op({
-        type: 'invite',
-        id: 'invite',
-        email: reviewer.email,
-        permissions: ['read', 'review', 'comment'],
-        tokenHash: 'token',
-        expiresAt: Date.now() + 60000,
-        expectedVersion: 0
-      });
-      await op({ type: 'accept_invite', id: 'invite', tokenHash: 'token' }, reviewer);
+      await joinWorkbench(seed, reviewer, ['read', 'comment', 'review']);
       const source = await seededTask(seed, op, 'task');
       await op({ type: 'pr', id: 'pr', taskId: 'task', title: 'PR', description: '', target: 'shared' });
       await op({ type: 'pr_state', prId: 'pr', status: 'review', expectedRevision: 0 });
@@ -1529,10 +1566,16 @@ describe('PostgreSQL transaction and RLS boundary', () => {
           },
           reviewer
         );
+      // 调权限经平台的成员命令（ADMIN-US-290 阶段 M）：它锁成员行，引擎命令经 lock_members() 共享锁全部成员行
       const grant = (permissions: string[], expectedGeneration: number) =>
-        op({ type: 'member', userId: reviewer.id, permissions, active: true, expectedGeneration });
+        asMember(pool, admin, 'rx_team_set_permissions', {
+          p_team_id: seed.teamId,
+          p_user_id: reviewer.id,
+          p_permissions: permissions,
+          p_expected_generation: expectedGeneration
+        });
 
-      // 1. 批准停在事务中途（持有治理行共享锁）：撤权要排他锁，必须等批准提交
+      // 1. 批准停在事务中途（持有成员行的共享锁）：撤权要锁那一行成员，必须等批准提交
       const reviews = await suspend('pause_review', `NEW.action = 'review'`);
       try {
         const approval = approve(0);
@@ -1553,7 +1596,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         op({ type: 'merge', prId: 'pr', candidateId, expectedSource: source, expectedTarget: root })
       ).rejects.toMatchObject({ code: 'approval' });
 
-      // 2. 撤权停在事务中途（持有治理行排他锁）：等在它后面的批准与评论，按撤权后的成员关系裁决，一律拒绝
+      // 2. 撤权停在事务中途（持有成员行的排他锁）：等在它后面的批准与评论，按撤权后的成员关系裁决，一律拒绝
       await grant(['read', 'review', 'comment'], 2);
       const members = await suspend('pause_member', `NEW.action = 'member'`);
       try {
@@ -1582,38 +1625,24 @@ describe('PostgreSQL transaction and RLS boundary', () => {
   });
 
   it('两名全权管理员同时把对方降为编辑者：后到的一条等在治理行上，按先到者提交后的成员关系裁决而被拒，工作台始终留有一名全权管理员（ADMIN-US-241 AC#5 第二场景，契约 C13「全权管理员」）', async () => {
-    const { seed, op } = await freshWorkspace('admin-race');
+    const { seed } = await freshWorkspace('admin-race');
     try {
-      const second: Identity = { id: randomUUID(), email: 'second-admin@example.test', verified: true };
+      const second = newcomer('second-admin');
       const full = [...allPermissions];
-      await op({
-        type: 'invite',
-        id: 'invite',
-        email: second.email,
-        permissions: ['read'],
-        tokenHash: 'token',
-        expiresAt: Date.now() + 60000,
-        expectedVersion: 0
-      });
-      await op({ type: 'accept_invite', id: 'invite', tokenHash: 'token' }, second);
-      await op({ type: 'member', userId: second.id, permissions: full, active: true, expectedGeneration: 1 });
+      await joinWorkbench(seed, second, full);
       const members = async () => (await projected.read(admin, seed.teamId, seed.appId)).members;
       const generationOf = async (id: string) => (await members()).find(member => member.id === id)?.generation;
       const demote = (actor: Identity, target: Identity, expectedGeneration: number | undefined) =>
-        op(
-          {
-            type: 'member',
-            userId: target.id,
-            permissions: ['read', 'edit', 'comment'],
-            active: true,
-            expectedGeneration
-          },
-          actor
-        );
+        asMember(pool, actor, 'rx_team_set_permissions', {
+          p_team_id: seed.teamId,
+          p_user_id: target.id,
+          p_permissions: ['read', 'edit', 'comment'],
+          p_expected_generation: expectedGeneration
+        });
       const adminGeneration = await generationOf(admin.id);
       const secondGeneration = await generationOf(second.id);
 
-      // 先到的降级停在事务末尾（持有治理行排他锁），后到的必须等它提交，再按提交后的成员关系裁决
+      // 先到的降级停在事务末尾（持有团队行的锁），后到的必须等它提交，再按提交后的成员关系裁决
       const paused = await suspend('pause_admin_race', `NEW.action = 'member'`);
       try {
         const first = demote(admin, second, secondGeneration);
@@ -1622,7 +1651,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         await expect(outcomeWithin(late, 300)).resolves.toBe('pending');
         await paused.release();
         await expect(first).resolves.toMatchObject({ generation: (secondGeneration ?? 0) + 1 });
-        await expect(late).rejects.toMatchObject({ code: 'forbidden' });
+        await expect(late).rejects.toMatchObject({ message: 'forbidden', code: '42501' });
       } finally {
         await paused.drop();
       }
@@ -1637,22 +1666,13 @@ describe('PostgreSQL transaction and RLS boundary', () => {
 
   it('改档与合并、批准并发：按提交先后裁决，被拒的一方不留下只提交了一半的状态（ADMIN-US-243 AC#12）', async () => {
     const { seed, op } = await freshWorkspace('policy-race');
-    const reviewer: Identity = { id: randomUUID(), email: 'policy-race-reviewer@example.test', verified: true };
+    const reviewer = newcomer('policy-race-reviewer');
     const twoStages = [
       { id: 'first', name: '初审', minimum: 1, reviewers: [], after: [] },
       { id: 'second', name: '复核', minimum: 1, reviewers: [], after: ['first'] }
     ];
     try {
-      await op({
-        type: 'invite',
-        id: 'invite',
-        email: reviewer.email,
-        permissions: ['read', 'review', 'comment'],
-        tokenHash: 'token',
-        expiresAt: Date.now() + 60000,
-        expectedVersion: 0
-      });
-      await op({ type: 'accept_invite', id: 'invite', tokenHash: 'token' }, reviewer);
+      await joinWorkbench(seed, reviewer, ['read', 'comment', 'review']);
       const policyVersion = async () => (await projected.read(admin, seed.teamId, seed.appId)).policy.version;
       const headOf = async () => (await projected.read(admin, seed.teamId, seed.appId)).head;
       const prStatus = async (prId: string) =>
@@ -2269,17 +2289,8 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         { [taskId]: { entity: 'AssetCategory', fields: { name: id } } }
       );
     try {
-      const yi: Identity = { id: randomUUID(), email: 'yi@example.test', verified: true };
-      await op({
-        type: 'invite',
-        id: 'invite',
-        email: yi.email,
-        permissions: ['read', 'edit', 'comment'],
-        tokenHash: 'token',
-        expiresAt: Date.now() + 60000,
-        expectedVersion: 0
-      });
-      await op({ type: 'accept_invite', id: 'invite', tokenHash: 'token' }, yi);
+      const yi = newcomer('yi');
+      await joinWorkbench(seed, yi, ['read', 'edit', 'comment']);
       // 1. 名单：触发器写下历任所有者；上传追加版本作者，状态修订号不变
       const first = await seededTask(seed, op, 'first');
       expect(await transferOf(seed, 'first')).toEqual({
@@ -2644,7 +2655,8 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       // 「我的工作区」从本人的成员行出发，只按用户索引读，不扫其他团队
       const listPlan = await planOf(listing[0].sql, listing[0].params);
       expect(listPlan.filter(node => node['Node Type'] === 'Seq Scan').map(node => node['Relation Name'])).toEqual([]);
-      expect(listPlan.map(node => node['Index Name'])).toContain('memberships_user');
+      // 成员在平台的 rx_team.members（ADMIN-US-290 阶段 M），按用户的索引 members_user
+      expect(listPlan.map(node => node['Index Name'])).toContain('members_user');
 
       statements.length = 0;
       await recording.read(admin, seed.teamId, seed.appId);
@@ -2652,10 +2664,10 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       expect(members.length).toBeGreaterThan(1);
       for (const statement of members) {
         const plan = await planOf(statement.sql, statement.params);
-        expect(
-          plan.filter(node => node['Node Type'] === 'Seq Scan' && node['Relation Name'] === 'memberships')
-        ).toEqual([]);
-        expect(plan.some(node => node['Index Name']?.startsWith('memberships_'))).toBe(true);
+        expect(plan.filter(node => node['Node Type'] === 'Seq Scan' && node['Relation Name'] === 'members')).toEqual(
+          []
+        );
+        expect(plan.some(node => node['Index Name']?.startsWith('members_'))).toBe(true);
       }
     } finally {
       await removeWorkspace(seed);
@@ -2788,20 +2800,11 @@ describe('PostgreSQL transaction and RLS boundary', () => {
 
   it('walks the whole flow on a non-asset schema: the schema finds the violations, the fixed candidate is approved and merged (AC#7)', async () => {
     const { seed, op } = await planningWorkspace('planning-flow');
-    const reviewer = { id: randomUUID(), email: 'planning-reviewer@example.test', verified: true };
+    const reviewer = newcomer('planning-reviewer');
     try {
       expect(await projected.readSchema(admin, seed.teamId, seed.appId, 1)).toEqual(planningSchema);
-      await op({
-        type: 'invite',
-        id: 'invite',
-        email: reviewer.email,
-        // 邀请只接受预设角色（ADMIN-US-245）：审核者
-        permissions: ['read', 'comment', 'review'],
-        tokenHash: 'token',
-        expiresAt: Date.now() + 60000,
-        expectedVersion: 0
-      });
-      await op({ type: 'accept_invite', id: 'invite', tokenHash: 'token' }, reviewer);
+      // 邀请只接受预设角色（ADMIN-US-245）：审核者
+      await joinWorkbench(seed, reviewer, ['read', 'comment', 'review']);
       const root = await rootOf(seed);
       await op({ type: 'task', id: 'plan', name: 'Plan', expectedHead: root });
       const broken: Records = {
