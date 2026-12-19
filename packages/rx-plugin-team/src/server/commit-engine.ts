@@ -111,7 +111,9 @@ export interface TeamPullUploadOptions<X = void> extends TeamCommitUploadOptions
   /**
    * 审核中推送当场重算（US-339）：上传推进一个打开着、不是草稿的 PR 的来源引用时，在同一个事务里不带冲突选择重算候选（有冲突也
    * 生成）、旧批准随新候选不再计数、关掉开启着的自动合并、PR 修订号加一，扩展的 `afterCommand` 在上传事件的 `regenerated` 里拿到
-   * 它。上传照旧不锁团队行，按「成员行 → PR 行 → 来源与主干引用」加锁。草稿与已关闭的 PR 只让候选过期
+   * 它。上传照旧不锁团队行，按「成员行 → PR 行 → 来源与主干引用」加锁。草稿与已关闭的 PR 只让候选过期。候选计算的任一拒绝
+   * （`limit` 的 `too_many_records` 与 `task_too_long`、`ancestry`）让整笔上传以同一个错误失败：分支超限之后向它的推送一直失败，
+   * 直到 PR 转为草稿、关闭或改指别的来源。每次上传各重算一次：客户端把一次推送分成几批时，中间批次的候选是过渡状态
    */
   readonly regenerateOnPush: true;
 }

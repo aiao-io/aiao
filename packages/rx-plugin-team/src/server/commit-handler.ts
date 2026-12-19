@@ -144,7 +144,8 @@ export interface TeamCommitHandlerOptions<X = void> {
   /**
    * 审核中推送当场重算（US-339，默认关）：打开后上传推进一个打开着、不是草稿的 PR 的来源引用时，在上传的同一个事务里不带冲突选择
    * 重算候选、旧批准随之不再计数、关掉开启着的自动合并，扩展在上传事件的 `regenerated` 里拿到它（见 `uploadTeamCommits()` 的
-   * `regenerateOnPush`）。不打开时与之前相同：推送只让候选过期
+   * `regenerateOnPush`）。重算的拒绝（`limit`、`ancestry`）让整笔上传失败，客户端分批推送时每批各重算一次。不打开时与之前相同：
+   * 推送只让候选过期
    */
   readonly regenerateOnPush?: boolean;
 }
