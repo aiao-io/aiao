@@ -7,14 +7,14 @@
 
 | 状态           | 数量   |
 | :------------- | :----- |
-| ✅ Done        | 171    |
-| 🚧 In Progress | 6      |
+| ✅ Done        | 172    |
+| 🚧 In Progress | 5      |
 | 👀 In Review   | 1      |
 | 📝 Backlog     | 24     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **31** |
+| **未完成合计** | **30** |
 
-仓库还剩 **31 条**未关闭故事（6 In Progress + 1 In Review + 24 Backlog + 0 Blocked）。
+仓库还剩 **30 条**未关闭故事（5 In Progress + 1 In Review + 24 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -45,7 +45,7 @@
 | [US-105](stories/framework/US-105-form-field-error-feedback.md)                                                                                                                                                                                                                                                                           | 📝 Backlog     | 字段内联错误、保存失败归因、摘要定位与三端状态一致；方案待评审，AC 待实现与验收                                                                                                                                                                                                                                                                                                                                                                                                                                         | 需求评审                  |
 | [US-018](stories/core/US-018-generator-default-serialization.md)                                                                                                                                                                                                                                                                          | ✅ Done        | 已交付：原 PR 描述补注 BREAKING CHANGE 与迁移表，`v0.0.26` Release 文本已有该条                                                                                                                                                                                                                                                                                                                                                                                                                                         | 批次 3                    |
 | [US-211](stories/adapter/US-211-multi-miniprogram-platforms.md)                                                                                                                                                                                                                                                                           | 🚧 In Progress | 按平台矩阵核对剩余设备验证、demo 走查与公开支持边界                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | 批次 3                    |
-| [US-403](stories/ui/US-403-entity-components-headless.md)                                                                                                                                                                                                                                                                                 | 🚧 In Progress | 默认列表 / 详情已改用列表与详情控制器（列表控制器以活查询取数）；剩 AC#14 的三端生产构建 e2e 复跑，由 PR #12 的 CI 验证                                                                                                                                                                                                                                                                                                                                                                                                 | 批次 3                    |
+| [US-403](stories/ui/US-403-entity-components-headless.md)                                                                                                                                                                                                                                                                                 | ✅ Done        | 已交付：默认列表 / 详情改用列表与详情控制器（列表控制器以活查询取数）；默认组件兼容由三端真实组件用例、生产构建 e2e（弹窗拖动、缩放与全屏还原，选择模式勾选跨筛选保留）与默认主题对照验证                                                                                                                                                                                                                                                                                                                               | 批次 3                    |
 | [US-219](stories/adapter/US-219-taro-plugin.md)                                                                                                                                                                                                                                                                                           | 👀 In Review   | 当前 Taro 版本的外部安装与开发者工具验收证据                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 批次 3                    |
 | [US-528](stories/domain/US-528-admin-consumer-example.md)                                                                                                                                                                                                                                                                                 | 📝 Backlog     | 由 React Admin 模板承接公开包消费与成本验证；仓外闭环和实际业务增量均待验，本轮仅仓内孵化                                                                                                                                                                                                                                                                                                                                                                                                                               | 批次 5                    |
 | [US-537](stories/domain/US-537-board-backup-restore.md)                                                                                                                                                                                                                                                                                   | ✅ Done        | 已交付：配额错误在 VFS 子类映射成 `SQLITE_FULL`，失败清理整库删除；真实配额下的恢复 e2e 通过                                                                                                                                                                                                                                                                                                                                                                                                                            | 批次 6                    |
@@ -130,11 +130,11 @@ owner 2026-12-18 要求下一步重点完成 Admin 协作包（`rx-admin-templat
 
 ### 批次 3：能力补齐（可并行开 PR）
 
-| 顺序     | 范围            | 关闭条件                                                        |
-| -------- | --------------- | --------------------------------------------------------------- |
-| 并行收尾 | US-018          | 已交付：原 PR 补注与 Release 文本均就位                         |
-| 并行收尾 | US-211 / US-219 | 当前构建/工具/设备矩阵可复验，未验证的设备与平台不扩大支持声明  |
-| 并行收尾 | US-403          | 默认组件已改用控制器；AC#14 的三端 e2e 复跑经 PR #12 的 CI 通过 |
+| 顺序     | 范围            | 关闭条件                                                       |
+| -------- | --------------- | -------------------------------------------------------------- |
+| 并行收尾 | US-018          | 已交付：原 PR 补注与 Release 文本均就位                        |
+| 并行收尾 | US-211 / US-219 | 当前构建/工具/设备矩阵可复验，未验证的设备与平台不扩大支持声明 |
+| 并行收尾 | US-403          | 已交付：默认组件改用控制器，AC#14 的兼容证据补齐               |
 
 US-211/219 有人工宿主验收，不用单元测试通过替代。
 

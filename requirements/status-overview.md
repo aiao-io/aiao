@@ -8,8 +8,8 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 171  |
-| 🚧 In Progress | 6    |
+| ✅ Done        | 172  |
+| 🚧 In Progress | 5    |
 | 👀 In Review   | 1    |
 | 📝 Backlog     | 24   |
 | 🚫 Blocked     | 0    |
@@ -18,11 +18,10 @@
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
 
-## 进行中（6 条）
+## 进行中（5 条）
 
 - [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)：未通过 AC#9、#14、#16、#18（4/21）
 - [US-249 sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理](stories/adapter/US-249-idb-lock-late-grant.md)：未通过 AC#6（1/9）
-- [US-403 实体组件 Headless API 与可定制展示层](stories/ui/US-403-entity-components-headless.md)：未通过 AC#14（1/21）
 - [US-704 文件清单与 P2P 发现](stories/future/US-704-p2p-manifest-discovery.md)：未通过 AC#4、#7、#8（3/9）
 - [US-705 P2P 字节传输](stories/future/US-705-p2p-byte-transfer.md)：未通过 AC#7（1/8）
 - [US-707 跨运行时 demo 与多实例 e2e](stories/future/US-707-p2p-cross-runtime-e2e.md)：未通过 AC#4～#8（5/8）
@@ -70,7 +69,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 ### [UI 组件与开发者工具](epics/epic-003-ui-developer-tools.md)
 
 - ✅ [US-402 代码编辑器组件](stories/ui/US-402-code-editor.md)
-- 🚧 [US-403 实体组件 Headless API 与可定制展示层](stories/ui/US-403-entity-components-headless.md)
+- ✅ [US-403 实体组件 Headless API 与可定制展示层](stories/ui/US-403-entity-components-headless.md)
 - ✅ [US-902 DevTools 面板](stories/future/US-902-devtools-panel.md)
 - ✅ [US-904 DevTools 原生本地存储调试](stories/future/US-904-devtools-native-storage-contract.md)
 - ✅ [US-905 Tauri DevTools 调试窗口、transport 与原生存储集成](stories/future/US-905-tauri-native-devtools.md)

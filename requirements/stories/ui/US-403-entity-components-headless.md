@@ -1,11 +1,11 @@
 ---
 id: US-403
 title: 实体组件 Headless API 与可定制展示层
-status: In Progress
+status: Done
 priority: Medium
 epic: epic-003-ui-developer-tools
 created: 2026-10-26
-updated: 2026-12-18
+updated: 2026-12-19
 tags: [ui, headless, rx-model, cross-framework, customization]
 ---
 
@@ -43,10 +43,10 @@ tags: [ui, headless, rx-model, cross-framework, customization]
 | ---- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------ | ---- |
 | A    | 共享契约、稳定公开入口、EntityForm headless 与三框架绑定                                | 用自己的控件完成实体表单，复用解析、校验、提交与取消             | 无           | ✅   |
 | B    | QueryBuilder 已有 service 的独立消费与三框架绑定、默认展示复用                          | 自定义分组、规则行和控件，生成与默认组件等价的查询               | A 的共享契约 | ✅   |
-| C    | EntityList / EntityDetail / EntityDialog / QueryTable 的状态与动作边界，VTable 可选装配 | 自定义列表工具栏、详情布局、弹窗外壳和数据展示，继续复用数据操作 | A、B         | ⚠️   |
+| C    | EntityList / EntityDetail / EntityDialog / QueryTable 的状态与动作边界，VTable 可选装配 | 自定义列表工具栏、详情布局、弹窗外壳和数据展示，继续复用数据操作 | A、B         | ✅   |
 | D    | 独立消费示例、依赖边界验证与文档                                                        | 三框架消费方按文档接入自己的样式，并能继续使用默认组件           | A、B、C      | ✅   |
 
-当前已具备公开控制器和三框架绑定，默认表单、默认 QueryBuilder、默认 EntityList / QueryTable 与默认 EntityDetail 都已消费同一套控制器（列表控制器以活查询取数，数据仍实时更新），三框架无样式管线的最小示例已在仓外安装的消费者里跑通（AC#18）。阶段 C 剩 AC#14 的三端生产构建 e2e 复跑，由 PR #12 的 CI 验证。
+当前已具备公开控制器和三框架绑定，默认表单、默认 QueryBuilder、默认 EntityList / QueryTable 与默认 EntityDetail 都已消费同一套控制器（列表控制器以活查询取数，数据仍实时更新），三框架无样式管线的最小示例已在仓外安装的消费者里跑通（AC#18）。默认组件的兼容（AC#14）由三端真实组件用例、生产构建 e2e 与默认主题对照共同验证，A～D 全部验收通过。
 
 三个演示应用（`apps/dev-rx-{angular,react,vue}` 的 `/headless` 页）已用自有控件与普通 CSS 走通表单、筛选、列表和详情弹窗，三端共用 `headless-entity.spec.ts` 在开发服务器与生产构建上各跑通，并核对到该页面的静态依赖闭包不含 VTable。这些页面运行在带 Tailwind / daisyUI 管线的应用里；无管线的独立示例与仓外安装分别见 AC#18 与 AC#13。该验证补齐了查询构建器所需的字段、操作符、能力与文案入口，并把基线、国际化和各框架接入要点写入[接入文档](../../../website/docs/entity-model/headless.md)。
 
@@ -102,7 +102,7 @@ tags: [ui, headless, rx-model, cross-framework, customization]
 | 11  | 配置已有能力约束、历史插件或手动排序实体                                              | 经 headless API 执行受限动作、撤销/重做及排序                        | 可用性状态可读取；执行结果与默认组件及已有权限/能力契约一致，不新增授权规则或绕过已有约束                  | ✅   |
 | 12  | headless EntityDetail 使用自定义布局和弹窗                                            | 切换 Tab / 关系视图，创建实体并分别取消、保存                        | 可读取所需状态并调用公开动作；创建草稿仅在保存时持久化，取消不留下实体；关闭结果与资源清理可接入消费方弹窗 | ✅   |
 | 13  | 消费方只使用 headless 表单、查询、列表或详情，未安装 VTable                           | 安装公开包、导入 headless 入口并构建最小应用                         | 安装与运行不要求 VTable；该入口的运行时依赖图不引入默认 UI、VTable 或其编辑器，表格渲染保持可选装配        | ✅   |
-| 14  | 使用现有 EntityTable / QueryTable / EntityList / EntityDetail / EntityDialog 默认组件 | 执行原有查询、编辑、弹窗、选择、拖拽、缩放及键盘操作                 | 原有公开入口、默认主题、可访问性交互和功能保持兼容，VTable 渲染路径仍可用                                  | ⚠️   |
+| 14  | 使用现有 EntityTable / QueryTable / EntityList / EntityDetail / EntityDialog 默认组件 | 执行原有查询、编辑、弹窗、选择、拖拽、缩放及键盘操作                 | 原有公开入口、默认主题、可访问性交互和功能保持兼容，VTable 渲染路径仍可用                                  | ✅   |
 
 ### 阶段 D：消费证明与质量门禁
 
@@ -142,7 +142,11 @@ tags: [ui, headless, rx-model, cross-framework, customization]
   - 默认 EntityDetail / EntityDialog：页签、表单草稿与保存会话（保存中、失败原因、迟到结果作废）都在详情控制器里；默认 EntityForm 新增三端同名的 `controller` 输入，默认详情把详情控制器的 `form` 交给它，草稿只有一份。详情控制器为此新增 `setTabs`（内容变了回到第一个页签）、`onSave` 返回 `false` 表示没有写入（写入冲突待选：不记错误、保持打开）与 `saveEntityDetail`（给出 saved / invalid / declined / superseded 结局），草稿变化或开新会话时作废上一次的失败原因。从库加载实例、草稿实体、写入守卫与冲突区仍在组件里；EntityDialog 是弹窗外壳（拖拽、八向缩放、全屏），只关闭结果经详情控制器的会话判定。核心用例 [headless-detail-default.spec.ts](../../../packages/rx-model/src/__tests__/entity-detail/headless-detail-default.spec.ts)，三端表单接宿主控制器的用例（如 [React](../../../packages/rx-model-react/src/__tests__/entity-form/entity-form.hosted.spec.tsx)）。
   - 选择模式的勾选跨筛选与排序保留，与改用控制器之前一致：列表控制器新增 `retainSelection`（缺省仍是换查询即清空），默认列表打开它，换筛选或排序不清掉已选的 id，确认时输出当前列表里勾选的实体。核心用例 [headless-live.spec.ts](../../../packages/rx-model/src/__tests__/entity-list/headless-live.spec.ts) 与 [repository-list.spec.ts](../../../packages/rx-model/src/__tests__/entity-list/repository-list.spec.ts)，三端默认列表各一条「换筛选条件不清空已勾选的项」（如 [React](../../../packages/rx-model-react/src/__tests__/entity-list/entity-list.real.spec.tsx)）。
   - 修复（唯一保留的行为变化）：在详情弹窗里点保存后、落库完成前继续改草稿。原行为：保存照常收尾，弹窗关闭，落库的是点保存那一刻的内容，之后的输入随弹窗一起丢掉。新行为：这次保存仍然落库，但会话作废，弹窗保持打开并保留新输入，不发保存成功的事件，用户可以再保存一次。
-  - 复验：`pnpm nx run-many -t lint typecheck test build --projects=rx-model,rx-model-angular,rx-model-react,rx-model-vue`，其中三端默认组件的真实组件用例（`entity-list.real.spec`、`entity-detail.*.spec`、`entity-form.*.spec`、`entity-dialog.real.spec`、`headless-*.real.spec`）未改断言即通过；`pnpm audit:api-surface` 只有新增导出。三端生产构建上 `entity-model.spec.ts`、`entity-model-parity.spec.ts`、`entity-list-keyboard.a11y.spec.ts`、`entity-form-ui-sdk-controls.a11y.spec.ts`、`entity-list-sort.spec.ts` 与 `headless-entity.spec.ts` 的复跑由 PR #12 的 CI 验证。
+  - 弹窗外壳的拖动、缩放与全屏（单元）：三端 `entity-dialog.real.spec`（Angular 的 `entity-dialog.real.spec.ts`、React 的 `entity-dialog.real.spec.tsx`、Vue 的 `entity-dialog.real.spec.ts`）都覆盖：按住标题栏拖动整个弹窗、松开后不再跟随（Angular 走 `CdkDrag` + `cdkDragHandle`，断言面板的 `transform`；React / Vue 断言 `left` / `top`），拖动限制在视口内；四边与四角共八个手柄各拉一次，面板尺寸与起点用桩值（happy-dom 不排版），断言宽高与起点的实际增量，最小尺寸下限另有用例；拖动、缩放后全屏再还原，回到全屏前的位置与尺寸；全屏时拖动与缩放都不生效；关闭输出关闭请求并关掉弹窗。
+  - 修复（Angular）：拖动过的弹窗全屏再还原会跳回拖动前的位置。全屏时把 `CdkDrag` 的位移清零，还原只恢复了 `left` / `top` 与宽高，没有放回位移；React / Vue 还原的是 `left` / `top`，没有这个问题。现在全屏前记下 `getFreeDragPosition()`，还原时放回。Angular 单测与下面的 e2e 在修复前都是红的，修复后转绿；React / Vue 的同一用例本来就通过。
+  - 弹窗与选择模式（生产构建 e2e）：三端同一份 [entity-default-ui.spec.ts](../../../apps/dev-rx-react-e2e/src/entity-default-ui.spec.ts)（登记在 `scripts/audit/e2e-spec-copies.mjs`）。默认详情弹窗：拖下边缘缩短、按住标题栏移动、拉左上角放大，每一步按包围盒核对位置与尺寸；全屏铺满视口，退出全屏回到全屏前的位置与尺寸；Esc 关闭。默认列表的选择模式（演示应用实体列表页带 `?mode=select`，确认后在页面上列出所选实体的 id）：勾选一条，再换筛选条件把它筛掉，「已选」计数不变；换回能命中它的条件，它仍勾着；「确认添加」输出的正是这一条。复验：`pnpm nx run dev-rx-angular-e2e:e2e -- entity-default-ui`，React / Vue 同理。Angular 跑在 `dev-rx-angular:build:production` 与 `e2e-static-server` 上，React / Vue 跑 `vite preview`。
+  - 默认主题：`pnpm audit:default-theme`（[default-theme-classes.mjs](../../../scripts/audit/default-theme-classes.mjs)）把三端绑定包里默认组件的类名（模板与源码，按多重集）、各包样式表与 Vue `<style>` 块、表格主题 [`table-theme.ts`](../../../packages/rx-model/src/entity-table/vtable/table-theme.ts) 与本故事开工前 main 上的提交 `6388f7c4` 逐文件比较（`node scripts/audit/default-theme-classes.mjs --base 6388f7c4`；合入之后 `pnpm audit:default-theme` 缺省的 `git merge-base main HEAD` 就是自身，复验要带这个固定基准），报告没有改动并以 0 退出；有增减的类名或改动的样式会逐文件列出并以 1 退出。默认组件的可访问性见 AC#19。
+  - 复验（单元与 CI）：`pnpm nx run-many -t lint typecheck test build --projects=rx-model,rx-model-angular,rx-model-react,rx-model-vue`。三端默认组件的真实组件用例（`entity-list.real.spec`、`entity-detail.*.spec`、表单的 `entity-form.*.spec` 与 Angular 的 `rx-entity-form-angular.real.spec.ts`、`entity-dialog.real.spec`、`headless-*.real.spec`）只有新增用例与导入调整，原有断言没有改；`pnpm audit:api-surface` 只有新增导出。[PR #12 的 CI](https://github.com/aiao-io/aiao/actions/runs/50478568411)（提交 15c6cafe）：`ci / e2e (angular)`、`ci / e2e (react)`、`ci / e2e (vue)` 在生产构建上首次运行即通过，没有 flaky 与重试，其中的 `entity-model.spec.ts`、`entity-model-parity.spec.ts`、`entity-list-keyboard.a11y.spec.ts`、`entity-form-ui-sdk-controls.a11y.spec.ts`、`entity-list-sort.spec.ts`、`headless-entity.spec.ts` 与 `headless-entity.a11y.spec.ts` 相对 main 没有改动；单元测试在 `ci / test (rx-adapter-electron +23)`（`rx-model:test`）、`ci / test (rx-model-angular +25)`（`rx-model-angular:test`、`rx-model-react:test`）与 `ci / test (admin-collaboration +22)`（`rx-model-vue:test`）里通过，`ci / lint + typecheck` 含 `audit:api-surface`。该次运行的 `ci / gate` 只因 `ci / benchmarks` 而红，与本条无关。弹窗外壳的单元用例、Angular 修复与 `entity-default-ui.spec.ts` 在该提交之后加入，按上面的命令在本地复跑通过（e2e 跑在三端生产构建上）。
 - **AC#18**：三个最小示例在 [scripts/examples/headless-ui/](../../../scripts/examples/headless-ui/)：React（JSX）、Vue（渲染函数，不需要 SFC 编译）、Angular（JIT，组件输入输出用装饰器）各一个入口，共用一份普通 CSS 与内存数据源；数据源的筛选与排序用 `@aiao/rx` 的 `isEntityMatchWhere` / `calculateOrderBy`，与 SQL 适配器同一套查询语义。发布消费门禁的 `model-headless` 组合（[headless-ui-examples.mjs](../../../scripts/audit/headless-ui-examples.mjs)，复验：`pnpm nx run @aiao/source:release-consumers -- --combo=model-headless`）在 npm 与 pnpm 各装一次真实 tgz 的消费者里：消费端 `tsc` 检查三个示例源码，esbuild 打成浏览器产物且依赖闭包不含图标库、输入控件库与 VTable，再在 Chromium 里逐个走完同一场景：空标题提交被拒、焦点落到出错控件、错误关联到控件；新建一篇；把条件换成「浏览量 >= 25」后筛出两行；在详情弹窗里改标题保存后列表更新；页面只有示例自己的样式表、axe 零违规、没有页面错误。查询输出与默认查询构建器对同样编辑的输出一致（默认构建器与示例用的是同一个控制器和同一组联动函数，门禁断言输出为 `{"combinator":"and","rules":[{"field":"views","operator":">=","value":25}]}`）。CI 的 extras job 为此装上 chromium。
 - **AC#21**：[接入文档](../../../website/docs/entity-model/headless.md)（及英文版）给出：三框架等价用法与「三框架对照」表；表单、查询构建器、列表、详情、弹窗的状态 / 动作 / 事件契约（含联动、拖放、错误定位、关系页签、撤销 / 重做与手动排序、未保存输入、列表取数时机）；样式与依赖要求（headless 入口独立构建、VTable 可选 peer、默认组件的样式接线链到[样式接入](../../../website/docs/entity-model/styling.md)）；库与消费方的可访问性接线分工；分四步的渐进迁移，并指向无管线的最小示例与仓外验证命令。
 
