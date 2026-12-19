@@ -158,6 +158,26 @@ describe('主线程 IndexedDB 的锁等待超时之后（US-249）', () => {
     await expectNoHeldLocks(dbName);
   });
 
+  it('提交时的独占门锁晚于等待上限才回调：这笔事务退避后重发 COMMIT 照常提交，不报 database is locked', async () => {
+    const dbName = `late-commit-gate-${uuid().slice(0, 12)}`;
+    const adapter = await open(dbName);
+    // 开库之后后台的变更查询还要提交；事务体写完才装推迟，下一次独占门锁就是这笔事务的 COMMIT（事务串行，插不进别的）
+    let armed = false;
+    const delayed = delayFirstGrant(
+      (name, options) => armed && name.endsWith('##gate') && options.mode === 'exclusive'
+    );
+
+    await adapter.transaction(async executor => {
+      const entity = adapter.rx.entityManager.createEntityRef(ConformanceNote, { id: uuid(), title: '甲', body: null });
+      await executor.getRepository(ConformanceNote).create(entity);
+      armed = true;
+    });
+    expect(delayed.intercepted).toBe(true);
+    expect(await delayed.releasedOnGrant).toBe(true);
+    expect(await titles(adapter)).toEqual(['甲']);
+    await expectNoHeldLocks(dbName);
+  });
+
   it('另一条连接一直占着写事务：等过上限以 lock_timeout 失败，放开之后照常写入', async () => {
     const dbName = `held-writer-${uuid().slice(0, 12)}`;
     const first = await open(dbName);

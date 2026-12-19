@@ -158,7 +158,7 @@ export class AiaoRxAdapterSqlite extends AiaoRxAdapterSqliteBase {
     return this.#transport.sharedWorker ? `rx-sqlite-shared-client:${ADAPTER_NAME}:${this.#dbName}` : undefined;
   }
 
-  /** 主线程 IndexedDB 的写事务耗尽序幕退避时，交回可以重试的类型化超时。 */
+  /** 主线程 IndexedDB 的写事务耗尽序幕或 `COMMIT` 的退避时，交回可以重试的类型化超时。 */
   protected override transactionBusyError(error: unknown): unknown {
     if (!this.#mainThreadIdb()) return error;
     return new AiaoRxAdapterSqliteError('等待 SQLite 跨连接写锁超时', { cause: error, code: 'lock_timeout' });

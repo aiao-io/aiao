@@ -355,6 +355,7 @@ const ensureBranchActiveKey = async (client: SqliteClientLike): Promise<void> =>
 /**
  * 事务序幕撞上写锁时的退避（毫秒）：同一个库文件的另一条连接（浏览器里另一个标签页）正在写时，`idb` 等 VFS 拿不到锁会立即报
  * `database is locked`、不排队。序幕在事务体之前，一行没写，回滚之后重来是安全的；全部用完仍拿不到锁时照原错误失败。
+ * `COMMIT` 撞上写锁用同一份退避，但不回滚、只重发 `COMMIT`：此刻事务仍开着（US-249）。
  */
 export const PRELUDE_BUSY_BACKOFF_MS = [25, 50, 100, 200, 400, 800, 1200] as const;
 
@@ -1717,7 +1718,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
     return undefined;
   }
 
-  /** 写事务序幕的 SQLite 忙重试耗尽时，由适配器提供对应的错误。 */
+  /** 写事务序幕或 `COMMIT` 的 SQLite 忙重试耗尽时，由适配器提供对应的错误。 */
   protected transactionBusyError(error: unknown): unknown {
     return error;
   }
@@ -2300,7 +2301,9 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
       // 传 executor 而非裸 client：持有它才算「在本事务内」。executor 保留 execute() 透传，
       // 既有的 `transaction(async tx => tx.execute(sql))` 写法不受影响。
       const result = await transactionFun(executor);
-      await client.execute(`${log_commit}\nCOMMIT;`);
+      // 收尾装回触发器与 COMMIT 分开发：装触发器那批自己报忙时不接着发 COMMIT，照原错误回滚
+      if (log_commit) await client.execute(log_commit);
+      await this.#commit_with_busy_retry(client);
       committed = true;
       // 提交已成功落库，事务到此结束。监听器抛错属于监听器自身的缺陷，就地记录并继续 ——
       // 让它冒泡会触发下面的 ROLLBACK、并把已提交的事务报成失败（与 sqlite-wasm
@@ -2349,6 +2352,31 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
       // 而不是静默落到一个已提交/已回滚的连接上继续写。
       executor?.settle(committed ? 'committed' : 'rolled-back');
       if (executor) this.settleRepositoryTransaction(executor, committed);
+    }
+  }
+
+  /**
+   * 提交写事务；撞上写锁（`SQLITE_BUSY`）时按 {@link PRELUDE_BUSY_BACKOFF_MS} 退避，只重发 `COMMIT`（US-249）。
+   *
+   * @param client - 事务所在的客户端（事务已开、事务体与收尾触发器都已执行）
+   * @throws 退避用尽时抛 {@link AiaoRxAdapterSqliteBase.transactionBusyError} 交回的错误；不是忙的错误原样抛出
+   *
+   * @remarks
+   * SQLite 的 `COMMIT` 报 `SQLITE_BUSY` 时事务仍开着，重发 `COMMIT` 即可，事务体不重跑。
+   * 主线程 IndexedDB 的跨连接锁等待有上限，主线程被长任务占住时，提交要的独占门锁会在上限之后才回调，`COMMIT` 因此报忙。
+   * 抛错之后由调用方回滚：事务仍开着，`ROLLBACK` 有事务可回滚。
+   */
+  async #commit_with_busy_retry(client: SqliteClientLike): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await client.execute('COMMIT;');
+        return;
+      } catch (error: unknown) {
+        const delay = PRELUDE_BUSY_BACKOFF_MS[attempt];
+        if (!is_sqlite_busy(error)) throw error;
+        if (delay === undefined) throw this.transactionBusyError(error);
+        await new Promise(resolve => setTimeout(resolve, delay));
+      }
     }
   }
 

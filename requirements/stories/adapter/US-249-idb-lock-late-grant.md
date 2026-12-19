@@ -5,18 +5,18 @@ status: In Progress
 priority: High
 epic: epic-006-working-tree-commits
 created: 2026-12-17
-updated: 2026-12-18
+updated: 2026-12-19
 tags: [adapter, sqlite-wasm, indexeddb, web-locks, flaky-ci, admin]
 ---
 
 <!--
 INVEST 检查清单:
-- [x] Independent: 只换 `idb` 档 VFS 的锁逻辑，协议与锁名不变，不动 sqlite-core 的重试与 Admin 代码
-- [x] Negotiable: 接管方式（子类 + 父类锁空转）与留在范围外的提交重试在技术笔记里定案
+- [x] Independent: 换 `idb` 档 VFS 的锁逻辑（协议与锁名不变），sqlite-core 的 `COMMIT` 撞上写锁时退避重发；不动 Admin 代码
+- [x] Negotiable: 接管方式（子类 + 父类锁空转）与提交重试的做法在技术笔记里定案
 - [x] Valuable: Admin 工作台开库时偶发卡在「正在打开」，CI 全栈 e2e 同一提交 4 轮挂 3 轮
-- [x] Estimable: 一个锁协议模块、一个 VFS 子类、存储加载器换 `vfsFn`
+- [x] Estimable: 一个锁协议模块、一个 VFS 子类、存储加载器换 `vfsFn`，sqlite-core 提交一处
 - [x] Small: 一个 PR 内完成
-- [x] Testable: 在真实 Chromium 里推迟锁的批下复现两种报错；协议单测覆盖三种策略的每一步
+- [x] Testable: 在真实 Chromium 里推迟锁的批下复现两种报错与提交时的超时；协议单测覆盖三种策略的每一步
 -->
 
 # 用户故事：主线程 IndexedDB 的锁等待超时之后
@@ -45,6 +45,10 @@ INVEST 检查清单:
   `PRAGMA write_hint; BEGIN IMMEDIATE;` 的 `disk I/O error`；第 2 轮 angular-en 2/3（`orders.spec.ts:662`）装变更触发器的 `COMMIT;` 报 `database is locked`。
 - #306 的 [run 49756106040](https://github.com/aiao-io/rxdb/actions/runs/49756106040) 第 1 轮 angular-en 2/3 同一条 `review-comments.spec.ts:126`。
 
+两处缺陷修掉之后还剩一处：**`COMMIT` 撞上的超时没有重试。** 主线程被长任务占住时，提交要的独占门锁同样会在等待上限之后才回调，
+VFS 交回 `SQLITE_BUSY`，`COMMIT` 报 `database is locked`。sqlite-core 只给序幕退避重试，`COMMIT` 一报错就回滚、整笔事务失败，
+Admin 开库停在「正在打开」。按 SQLite 的语义，`COMMIT` 报 `SQLITE_BUSY` 时事务仍开着，重发 `COMMIT` 即可。
+
 ## 范围边界
 
 ### In Scope
@@ -54,24 +58,29 @@ INVEST 检查清单:
 - 等待超时之后批下的锁当场放开；每一步取锁都看结果，没拿到交回 `SQLITE_BUSY` 并退回原级别，交给 sqlite-core 已有的序幕退避
 - 父类刷新或同步 IndexedDB 出错时，语句以 `disk I/O error` 失败而不挂住，跨连接的锁照样放开
 - 主线程与 Worker 传输走同一个存储加载器，一起换
+- sqlite-core 的 `COMMIT` 撞上写锁（`SQLITE_BUSY`）时按序幕同一组退避只重发 `COMMIT`，不回滚、不重跑事务体；
+  收尾装回触发器那一批与 `COMMIT` 分开发，那一批自己报忙时不接着发 `COMMIT`，照原错误回滚；
+  退避用尽交回 `transactionBusyError`（主线程 `idb` 为 `lock_timeout`）并回滚。SQLite 家族各适配器共用这段基类代码
 
 ### Out of Scope
 
-- 提交时等读者超过上限的重试：别的标签页读得久时，`COMMIT` 照旧交回 `database is locked`，sqlite-core 不重试提交
+- Admin 开库流程把 `lock_timeout` 当成可以重试的错误：属于 Admin 侧的加固
 - 其他 VFS（`opfs`、`idb-memory`、`fs-handle`、内存）与其他后端
 - 向上游提交修复：做法与范围先在本仓库验证
 
 ## 验收标准
 
-| #   | 前置条件                                                | 操作                                                                               | 预期结果                                                                                                                                                                            | 状态 |
-| --- | ------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | 主线程 `idb`，开读时的共享访问锁迟于等待上限才批下      | 写一笔事务                                                                         | 照常提交，不报 `disk I/O error`；空闲之后这个库文件不留任何 VFS 锁                                                                                                                  | ✅   |
-| 2   | 门锁在连接空闲时迟于等待上限批下                        | 之后再写两笔                                                                       | 都提交，不报 `database is locked`；空闲之后不留锁                                                                                                                                   | ✅   |
-| 3   | 写提示锁在连接空闲时迟于等待上限批下                    | 之后再写一笔                                                                       | 照常提交，不卡住；空闲之后不留锁                                                                                                                                                    | ✅   |
-| 4   | 同一个库的另一条连接一直占着写事务                      | 写入                                                                               | 等过上限以 `lock_timeout` 失败；放开之后照常写入，空闲之后不留锁（US-241 AC#3 的语义不变）                                                                                          | ✅   |
-| 5   | 锁协议单元用例，真实 `navigator.locks` 与迟到批下的替身 | 三种策略各级升降、提交时等读者、热日志回滚、查保留锁、文件关闭、`LockManager` 报错 | 每一步占着的锁与 wa-sqlite 相同；等过上限交回 `SQLITE_BUSY` 且不留锁；迟到的锁当场放开；升级途中没拿到或 `LockManager` 报错时退回原级别，回滚热日志没拿到独占访问锁时仍持共享访问锁 | ✅   |
-| 6   | 本仓库交付 PR 的 CI                                     | Admin 全栈 e2e 各片                                                                | 不再出现开库撞锁（`database is locked` / `disk I/O error`）导致的 `branch-chip` 超时                                                                                                | ⚠️   |
-| 7   | 主线程 `idb`，开读时刷新 IndexedDB 元数据出错           | 写一笔事务                                                                         | 以 `disk I/O error` 失败而不挂住；跨连接的锁全部放开，同库的另一条连接照常写入                                                                                                      | ✅   |
+| #   | 前置条件                                                | 操作                                                                               | 预期结果                                                                                                                                                                                 | 状态 |
+| --- | ------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 1   | 主线程 `idb`，开读时的共享访问锁迟于等待上限才批下      | 写一笔事务                                                                         | 照常提交，不报 `disk I/O error`；空闲之后这个库文件不留任何 VFS 锁                                                                                                                       | ✅   |
+| 2   | 门锁在连接空闲时迟于等待上限批下                        | 之后再写两笔                                                                       | 都提交，不报 `database is locked`；空闲之后不留锁                                                                                                                                        | ✅   |
+| 3   | 写提示锁在连接空闲时迟于等待上限批下                    | 之后再写一笔                                                                       | 照常提交，不卡住；空闲之后不留锁                                                                                                                                                         | ✅   |
+| 4   | 同一个库的另一条连接一直占着写事务                      | 写入                                                                               | 等过上限以 `lock_timeout` 失败；放开之后照常写入，空闲之后不留锁（US-241 AC#3 的语义不变）                                                                                               | ✅   |
+| 5   | 锁协议单元用例，真实 `navigator.locks` 与迟到批下的替身 | 三种策略各级升降、提交时等读者、热日志回滚、查保留锁、文件关闭、`LockManager` 报错 | 每一步占着的锁与 wa-sqlite 相同；等过上限交回 `SQLITE_BUSY` 且不留锁；迟到的锁当场放开；升级途中没拿到或 `LockManager` 报错时退回原级别，回滚热日志没拿到独占访问锁时仍持共享访问锁      | ✅   |
+| 6   | 本仓库交付 PR 的 CI                                     | Admin 全栈 e2e 各片                                                                | 不再出现开库撞锁（`database is locked` / `disk I/O error`）导致的 `branch-chip` 超时                                                                                                     | ⚠️   |
+| 7   | 主线程 `idb`，开读时刷新 IndexedDB 元数据出错           | 写一笔事务                                                                         | 以 `disk I/O error` 失败而不挂住；跨连接的锁全部放开，同库的另一条连接照常写入                                                                                                           | ✅   |
+| 8   | 主线程 `idb`，提交时的独占门锁迟于等待上限才批下        | 写一笔事务                                                                         | 退避后重发 `COMMIT`，照常提交，不报 `database is locked`；迟到的锁当场放开，空闲之后不留锁                                                                                               | ✅   |
+| 9   | sqlite-core 事务单元用例，替身客户端                    | `COMMIT` 第一次报忙、一直报忙、收尾装回触发器时报忙、报的不是忙                    | 第一次报忙只重发 `COMMIT`，不回滚、事务体只跑一次；一直报忙时退避用尽交回 `transactionBusyError` 并回滚，连接照常可用；收尾那一批报忙不接着发 `COMMIT`；不是忙的错误不重发，照原错误回滚 | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
@@ -81,15 +90,20 @@ INVEST 检查清单:
   把存储加载器换回上游的 `vfsFn` 跑同一份用例，AC#1～#3 三条都红，AC#4 照常通过。
   AC#1～#3 还断言推迟确实发生、迟到的锁批下时回调当场放开它，推迟落空时不会空过。
 - AC#5：[`idb-vfs-locks.spec.ts`](../../../packages/rx-adapter-sqlite-wasm/src/__tests__/idb-vfs-locks.spec.ts)。
-- 验收入口：`pnpm nx test rx-adapter-sqlite-wasm`。
+- AC#8：同在 [`idb-lock-late-grant.spec.ts`](../../../packages/rx-adapter-sqlite-wasm/src/__tests__/idb-lock-late-grant.spec.ts)，推迟的是提交时的独占 `gate`。
+  sqlite-core 换回一次发出 `${log_commit}\nCOMMIT;`、不重试的写法跑这条用例，事务以 `COMMIT;` 报 `database is locked` 失败。
+  推迟在事务体写完之后才装：开库之后后台的变更查询还要提交，装早了推迟会落在那笔事务上，被测的写入照常提交，用例空过。
+- AC#9：[`AiaoRxAdapterSqliteBase.spec.ts`](../../../packages/rx-adapter-sqlite-core/src/__tests__/AiaoRxAdapterSqliteBase.spec.ts) 的「COMMIT 撞上写锁（US-249）」一组；
+  换回旧写法时，前三条（第一次报忙、一直报忙、收尾那一批报忙）都红。SQLite 家族各适配器跑共享套件的 `test` 目标照常通过。
+- 验收入口：`pnpm nx test rx-adapter-sqlite-wasm`、`pnpm nx test rx-adapter-sqlite-core`。
 - AC#6（未通过）：本仓库两轮带本故事改动的 CI，各 32 片 Admin 全栈 e2e。
   PR #9 末轮 [run 50095625956](https://github.com/aiao-io/aiao/actions/runs/50095625956) 没有开库撞锁；
   根提交的 main [run 50112672179](https://github.com/aiao-io/aiao/actions/runs/50112672179) 里 angular-en 1/3 的
   `conflict-merge.spec.ts:28` 仍在开库时等不到 `branch-chip`，页面技术详情是装变更触发器那一批的 `COMMIT;` 报 `database is locked`。
-  该用例的浏览器上下文里只有一个页面，不是「别的标签页读得久」那种范围外情形。频率从「同一提交 4 轮挂 3 轮」降到 2 轮 1 例，没有清零。
+  该用例的浏览器上下文里只有一个页面，不是「别的标签页读得久」那种情形。频率从「同一提交 4 轮挂 3 轮」降到 2 轮 1 例，没有清零。
   两轮里其余失败（`acceptance-base.spec.ts:57` 退出清理、`branch-succession.spec.ts:500`、`local-decommission.spec.ts:261`、`protection.spec.ts:569`）
   的页面与 trace 里都没有 `database is locked` / `disk I/O error`，与本故事无关。
-- 剩余：撞上的是跨连接的独占 `gate`，持有者是本页自己但不在申请记录里；申请它的代码路径待下一例 CI 的 `stack` / `viaPrototype` 记录确认。
+- 剩余：AC#6 待带上 `COMMIT` 退避重发的交付 PR 在 CI 的 Admin 全栈 e2e 各片确认不再出现开库撞锁。
   Admin 全栈 e2e 登录时在页面上记下每次 Web Locks 请求（锁名、模式与请求、批下、放开的时刻），`enterWorkbench` 等不到同步组或分支芯片时
   连同 `navigator.locks.query()` 的快照附进 Playwright 报告的 `web-locks.json`（[web-locks.ts](../../../rx-admin-template/packages/collaboration/e2e/support/web-locks.ts)），
   CI 的 `playwright-<矩阵键>` 产物里带着报告。父类锁名里 `##rx-private-` 后缀有几种，同一库文件就开了几条连接（正常开库只有一种）；
@@ -116,6 +130,12 @@ INVEST 检查清单:
   - 本页记录里此前的共享 `access` 已在升级到 RESERVED 时放开，独占 `access` 只有这一次申请：中止之后抓的快照看到的，很可能就是这次请求自己在中止时迟到批下的锁，
     真正挡住它的持有者在快照之前已经放开。中止之后的快照因此认不出挡路的客户端。
   - 再补的诊断：跨连接的锁等了 50 毫秒还没批下，记录器在等待期间每 25 毫秒抓一次同名锁的持有者与排队者，最近一次记在那条请求的 `waiting` 上；下一例看等待期间是谁拿着。
+- 第四例（[run 50456319346](https://github.com/aiao-io/aiao/actions/runs/50456319346) 的 angular-en 第一片，`leave-workbench.spec.ts:211` 的 `enterWorkbench` 等不到 `branch-chip`）：
+  - 页面技术详情同样是装触发器那一批的 `COMMIT;` 报 `database is locked`；本页仍只有一条连接，记录里此前的跨连接 `gate` 都已放开，之前每笔提交的独占 `gate` 都在几毫秒内批下。
+  - 提交要的独占 `gate` 一直没回调，按上限中止；随后「退回原级别」重新申请共享 `access`，没有任何持有者，也等了一百多毫秒才批下。
+  - 等待期间的 `waiting` 快照一次都没写出：它和锁回调跑在同一个主线程上，主线程被占住时两者一起排队。`blockers.held` 里的 `self` 是这次请求自己在中止时迟到批下的锁。
+  - 结论：挡住提交的不是别的持有者，而是主线程被长任务占住，锁在浏览器里已批下、回调排在超时之后。这几例的共同点都是同一页面上 `COMMIT` 升级超时，
+    于是把 `COMMIT` 撞上写锁的退避重发纳入范围（AC#8、#9，见技术笔记「提交撞上写锁」）。
 
 ## 技术笔记
 
@@ -131,15 +151,22 @@ INVEST 检查清单:
 - **异步 VFS 方法不能拒绝**：wa-sqlite 的 `handleAsync` 只接 `then`，`jLock` / `jUnlock` 的 Promise 一拒绝，这次 SQLite 调用永远不返回，
   连接挂住，已拿的跨连接锁也一直占着。父类刷新或同步 IndexedDB 出错时，`AiaoRxIdbVfs` 记下 `lastError`、交回 `SQLITE_IOERR_LOCK` /
   `SQLITE_IOERR_UNLOCK`，加锁失败时跨连接的锁退回原级别。IndexedDB 出错之后这条连接的父类状态坏掉，之后的语句都以 `disk I/O error` 失败，要重连。
+- **提交撞上写锁**：SQLite 的 `COMMIT` 报 `SQLITE_BUSY` 时事务仍开着，[`AiaoRxAdapterSqliteBase`](../../../packages/rx-adapter-sqlite-core/src/AiaoRxAdapterSqliteBase.ts)
+  按序幕同一组退避（`PRELUDE_BUSY_BACKOFF_MS`）只重发 `COMMIT`，事务体不重跑；用尽抛 `transactionBusyError`，由事务的收尾回滚——事务仍开着，`ROLLBACK` 有事务可回滚。
+  收尾装回触发器（`log_commit`）与 `COMMIT` 分两次发：合在一起发时，报忙的若是装触发器那一批，重发裸 `COMMIT` 会把烙着本事务 id、或装到一半的触发器提交出去，
+  之后的写入记错变更日志。代价是每笔记日志的事务多一次 `execute` 往返。不是忙的错误（推迟到提交的外键检查报 `FOREIGN KEY constraint failed`）照原错误回滚，不重发。
+  VFS 侧可以重试：升级没成时这一轮新拿的独占 `gate` 放开，级别仍是 RESERVED，写提示锁与保留锁仍持有，重发的 `COMMIT` 从同一处再升一次。
 - **复现手法**：用例把第一条匹配的锁请求推迟到等待上限之后再发、且不带请求方的中止信号，等同「请求方放弃之后锁又批下来」；
   门锁与写提示锁推迟到连接空闲之后，下一笔事务开头再取同一把锁，上游的状态覆盖就会把迟到的锁永远漏掉。
+  提交时的独占门锁在事务体写完之后才开始推迟，事务串行，下一次独占门锁一定是这笔事务的 `COMMIT`。
 
 ## 实现文件
 
 - `packages/rx-adapter-sqlite-wasm/src/idb-vfs-locks.ts` — 锁协议：取锁超时之后迟到的锁当场放开，每一步看结果，没升上去退回原级别
 - `packages/rx-adapter-sqlite-wasm/src/idb-vfs.ts` — `IDBBatchAtomicVFS` 子类，接上锁协议；出错交回错误码，不让 Promise 拒绝
 - `packages/rx-adapter-sqlite-wasm/src/vfs-storage-loaders.ts` — `idb` 档的 `vfsFn` 换成 `AiaoRxIdbVfs.create`
-- `packages/rx-adapter-sqlite-wasm/README.md` — 多连接写入一节写明锁由适配器实现
+- `packages/rx-adapter-sqlite-wasm/README.md` — 多连接写入一节写明锁由适配器实现、`COMMIT` 撞上写锁时退避重发
+- `packages/rx-adapter-sqlite-core/src/AiaoRxAdapterSqliteBase.ts` — `COMMIT` 撞上写锁时退避只重发 `COMMIT`；收尾装回触发器与 `COMMIT` 分开发
 
 ## References
 
