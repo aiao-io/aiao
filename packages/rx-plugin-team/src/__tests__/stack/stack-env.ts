@@ -57,6 +57,24 @@ export async function sql(query: string, user = 'postgres'): Promise<string> {
 }
 export const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
+/** 在一条连接上执行一段多语句 SQL（经 stdin，出错即停，事务由 SQL 自己写），交出标准输出（不对齐、不带表头）。 */
+export async function script(text: string, user = 'postgres'): Promise<string> {
+  const child = spawn(
+    'docker',
+    ['exec', '-i', container, 'psql', '-X', '-q', '-tA', '-v', 'ON_ERROR_STOP=1', '-U', user, '-d', 'postgres'],
+    { stdio: ['pipe', 'pipe', 'pipe'] }
+  );
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+  child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+  const closed = new Promise<number | null>(resolve => child.once('close', resolve));
+  child.stdin.end(text);
+  const code = await closed;
+  if (code !== 0) throw new Error(`psql as ${user} exited with ${String(code)}:\n${stderr}`);
+  return stdout;
+}
+
 /**
  * 在一条单独的连接上开事务、锁住工作台表（ACCESS EXCLUSIVE）不放，等交回的函数被调用才回滚：模拟一个挡在中间的在途事务。
  * 并发用例借它让命令停在读工作台表的那一步（上传读主干名、PR 命令读工作台），之前拿到的锁一直拿着。确认锁已拿到才交回。

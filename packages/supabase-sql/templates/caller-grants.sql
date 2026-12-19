@@ -68,6 +68,11 @@ GRANT EXECUTE ON FUNCTION {{grants_function}}() TO {{executors}};
 -- {{/grants}}
 -- {{#scopes}}
 
+-- {{#scopes_without_grants}}
+-- 授权函数 {{grants_function}}() 不在本文件里（由别的文件或应用自己定义，可以晚于本文件装）：作用域函数的函数体推迟到
+-- 第一次调用时再解析，授权函数装上之前调用它报函数不存在。SET LOCAL 只在本事务里生效，不影响本事务之外的语句。
+SET LOCAL check_function_bodies = off;
+-- {{/scopes_without_grants}}
 -- 调用者带有某项权限的全部作用域键，按键排序。RLS 里写成 `= ANY((SELECT {{scopes_function}}('edit'))::text[])`：
 -- 外层的 (SELECT …) 让它每条语句只求值一次。它只读授权快照，与快照同口径。
 CREATE OR REPLACE FUNCTION {{scopes_function}}(p_permission text)

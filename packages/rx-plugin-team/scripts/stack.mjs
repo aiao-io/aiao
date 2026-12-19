@@ -1,19 +1,25 @@
 /**
- * 本包的真栈验收（Nx 目标 `rx-plugin-team:test-stack`，US-239、US-321、US-322 与 US-341）：起一个与本 checkout 共享测试栈互不相干的一次性
- * Supabase 栈（另一个 SUPABASE_CI_ID，见 docker/supabase-ci-identity.sh），不装平台的参考 SQL（SUPABASE_CI_INIT=none），只装：
- *   - 这套 compose 栈自己的基础设施：Realtime 的 _realtime schema（00），以及 PostgREST 配置里暴露的 shop / p2p 两个空 schema；
- *   - 本包的参考 SQL sql/01～07（频道策略要等 Realtime 建好 realtime.messages 之后再装一遍 05）；
- *   - 命令入口的登录角色 rx_team_api（rx_team_commands 的成员）。
- * 再把命令入口（提交交换与数据 PR）以两种形态部署进栈的 docker 网络（US-321、US-322）：src/__tests__/stack/entries/ 下的两个入口用 esbuild 打包，
- * Node 入口跑在 node:26-slim 容器里，Edge Function 入口跑在 supabase/edge-runtime（与线上同版本）里，都经 db:5432 连库。
- * 然后对它跑 src/__tests__/stack/*.stack.spec.ts，最后删掉两个入口容器、整栈 down -v。无论成败、收到 SIGINT / SIGTERM
- * 都只清理自己起的容器与栈，不碰别的。退出码非 0 = 验收失败。
+ * 本包的真栈验收（Nx 目标 `rx-plugin-team:test-stack`，US-239、US-321、US-322、US-335 与 US-341）：起一个与本 checkout 共享测试栈互不相干的
+ * 一次性 Supabase 栈（另一个 SUPABASE_CI_ID，见 docker/supabase-ci-identity.sh），不装平台的参考 SQL（SUPABASE_CI_INIT=none），先装
+ * 这套 compose 栈自己的基础设施：Realtime 的 _realtime schema（00），以及 PostgREST 配置里暴露的 shop / p2p 两个空 schema；等 Realtime
+ * 建好 realtime.messages（频道策略建在它上面）之后，按三组依次装本包的参考 SQL、跑对应的用例（vitest.stack.config.mts 按组取用例）：
+ *   1. fresh：什么都不装，跑 src/__tests__/stack/fresh/（US-335 AC#3：在回滚的事务里分别装拆分之前的一套与现在的清单、比较目录；
+ *      拆分之前的 02-grants.sql 按 team-sql.mjs 的生成参数渲染到 test-output/stack/pre-split/）；
+ *   2. app-owned：装除默认授权文件 08-default-grants.sql 以外的文件（各装两遍，验幂等），跑 src/__tests__/stack/app-owned/
+ *      （US-335 AC#1、#2、#4：用例自己装一个应用授权函数）；
+ *   3. full：全部文件照装（各装两遍），建命令入口的登录角色 rx_team_api（rx_team_commands 的成员），再把命令入口（提交交换与数据 PR）
+ *      以两种形态部署进栈的 docker 网络（US-321、US-322）：src/__tests__/stack/entries/ 下的两个入口用 esbuild 打包，Node 入口跑在
+ *      node:26-slim 容器里，Edge Function 入口跑在 supabase/edge-runtime（与线上同版本）里，都经 db:5432 连库；然后跑
+ *      src/__tests__/stack/*.stack.spec.ts（US-239、US-321、US-322、US-341，US-335 AC#3 的「用例不改断言通过」）。
+ * 一组失败照样跑完后面的组；最后删掉两个入口容器、整栈 down -v。无论成败、收到 SIGINT / SIGTERM 都只清理自己起的容器与栈，不碰别的。
+ * 退出码非 0 = 验收失败。命令行参数原样交给每一组的 vitest（按文件名过滤时，没有匹配用例的组不算失败）。
  */
 import { build } from 'esbuild';
 import { execFile, spawn } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { preSplitGrantsSql } from './team-sql.mjs';
 
 const run = promisify(execFile);
 const packageRoot = path.join(import.meta.dirname, '..');
@@ -23,16 +29,20 @@ const id = `us239-team-${process.pid}`;
 const env = { ...process.env, SUPABASE_CI_ID: id, SUPABASE_CI_INIT: 'none' };
 const project = `rx-supabase-${id}`;
 const dbContainer = `rx-supabase-db-${id}`;
+/** 与 teamMigrationFiles 同序；最后一个是平台默认的授权函数（teamDefaultGrantsFile），应用独占授权函数时不装。 */
 const files = [
   '01-teams.sql',
-  '02-grants.sql',
+  '02-members-scopes.sql',
   '03-invitations.sql',
   '04-members.sql',
   '05-realtime.sql',
   '06-commits.sql',
-  '07-pulls.sql'
+  '07-pulls.sql',
+  '08-default-grants.sql'
 ];
+const defaultGrants = '08-default-grants.sql';
 const output = path.join(packageRoot, 'test-output', 'stack');
+const preSplitGrants = path.join(output, 'pre-split', '02-grants.sql');
 const entryContainers = { node: `rx-team-commands-node-${process.pid}`, edge: `rx-team-commands-edge-${process.pid}` };
 const edgeRuntimeImage = 'supabase/edge-runtime:v1.74.0';
 const nodeImage = 'node:26-slim';
@@ -106,7 +116,6 @@ async function ready(base, container) {
 
 /** 起两个命令入口容器，交出各自的地址。 */
 async function startCommandEntries(jwtSecret) {
-  await rm(output, { recursive: true, force: true });
   await mkdir(path.join(output, 'node'), { recursive: true });
   await mkdir(path.join(output, 'edge'), { recursive: true });
   await bundle('node-entry.ts', path.join(output, 'node', 'commands.mjs'), false);
@@ -173,8 +182,37 @@ for (const signal of ['SIGINT', 'SIGTERM'])
     void down().then(() => process.exit(130));
   });
 
+/** 按顺序把一组参考 SQL 各装两遍（验幂等）。 */
+async function install(names) {
+  console.info(`📦 参考 SQL：${names.join('、')}（各装两遍，验幂等）`);
+  for (const file of [...names, ...names])
+    await psql('postgres', await readFile(path.join(packageRoot, 'sql', file), 'utf8'));
+}
+
+/** 跑一组真栈用例，交出 vitest 的退出码。 */
+async function runGroup(group, variables) {
+  const filters = process.argv.slice(2);
+  console.info(`🧪 用例组 ${group}`);
+  const vitest = spawn(
+    'npx',
+    [
+      'vitest',
+      'run',
+      '--config',
+      'vitest.stack.config.mts',
+      ...(filters.length ? ['--passWithNoTests'] : []),
+      ...filters
+    ],
+    { cwd: packageRoot, stdio: 'inherit', env: { ...process.env, ...variables, TEAM_STACK_GROUP: group } }
+  );
+  return new Promise(resolve => vitest.on('close', resolve));
+}
+
 let exitCode = 1;
 try {
+  await rm(output, { recursive: true, force: true });
+  await mkdir(path.dirname(preSplitGrants), { recursive: true });
+  await writeFile(preSplitGrants, preSplitGrantsSql());
   console.info(`🚀 一次性栈 ${id}`);
   await run(path.join(dockerDir, 'supabase-ci-up.sh'), [], { env, maxBuffer: 64 * 1024 * 1024 });
   const state = await readFile(path.join(dockerDir, `.supabase-ci-state.${id}.env`), 'utf8');
@@ -191,28 +229,30 @@ try {
     if (Date.now() > deadline) throw new Error('Realtime 在 180 秒内没有建出 realtime.messages');
     await sleep(2000);
   }
-  console.info(`📦 参考 SQL：${files.join('、')}（各装两遍，验幂等）`);
-  for (const file of [...files, ...files])
-    await psql('postgres', await readFile(path.join(packageRoot, 'sql', file), 'utf8'));
+  const stack = {
+    TEAM_STACK_URL: `http://127.0.0.1:${port}`,
+    TEAM_STACK_ANON_KEY: value('SUPABASE_ANON_KEY'),
+    TEAM_STACK_SERVICE_KEY: value('SUPABASE_SERVICE_KEY'),
+    TEAM_STACK_JWT_SECRET: value('JWT_SECRET'),
+    TEAM_STACK_DB_CONTAINER: dbContainer,
+    TEAM_STACK_PROJECT: project
+  };
+  const codes = [];
+  codes.push(await runGroup('fresh', { ...stack, TEAM_STACK_PRE_SPLIT_GRANTS: preSplitGrants }));
+  await install(files.filter(file => file !== defaultGrants));
+  codes.push(await runGroup('app-owned', stack));
+  await install(files);
   await psql('postgres', `CREATE ROLE rx_team_api LOGIN PASSWORD '${apiPassword}' IN ROLE rx_team_commands;`);
   console.info('📦 命令入口：Node（node:26-slim）与 Edge Function（supabase/edge-runtime v1.74）');
   const commands = await startCommandEntries(value('JWT_SECRET'));
-  const vitest = spawn('npx', ['vitest', 'run', '--config', 'vitest.stack.config.mts', ...process.argv.slice(2)], {
-    cwd: packageRoot,
-    stdio: 'inherit',
-    env: {
-      ...process.env,
-      TEAM_STACK_URL: `http://127.0.0.1:${port}`,
-      TEAM_STACK_ANON_KEY: value('SUPABASE_ANON_KEY'),
-      TEAM_STACK_SERVICE_KEY: value('SUPABASE_SERVICE_KEY'),
-      TEAM_STACK_JWT_SECRET: value('JWT_SECRET'),
-      TEAM_STACK_DB_CONTAINER: dbContainer,
-      TEAM_STACK_PROJECT: project,
+  codes.push(
+    await runGroup('full', {
+      ...stack,
       TEAM_STACK_COMMANDS_NODE: commands.node,
       TEAM_STACK_COMMANDS_EDGE: commands.edge
-    }
-  });
-  exitCode = await new Promise(resolve => vitest.on('close', resolve));
+    })
+  );
+  exitCode = codes.find(code => code !== 0) ?? 0;
 } catch (error) {
   console.error('🔴', error instanceof Error ? error.message : error);
 } finally {

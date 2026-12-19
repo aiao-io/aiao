@@ -27,6 +27,22 @@ describe('callerGrantsSql', () => {
     expect(sql).toContain('CREATE OR REPLACE FUNCTION public.rx_caller_scopes(p_permission text)');
     expect(sql).toContain('COMMIT;');
     expect(sql).not.toContain('{{');
+    // 授权函数在同一个文件里、先于作用域函数建：作用域函数照常在建时校验函数体
+    expect(sql).not.toContain('check_function_bodies');
+  });
+
+  it('US-335 只要成员表与作用域：不建、不授权授权函数；作用域函数的函数体推迟到调用时解析，授权函数可以晚于本文件装', () => {
+    const sql = callerGrantsSql({ members, scope: 'team:{team_id}', parts: ['members-table', 'scopes'] });
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS team_private.members (');
+    expect(sql).not.toMatch(/FUNCTION public\.rx_caller_grants\(/);
+    const scopes = sql.indexOf('CREATE OR REPLACE FUNCTION public.rx_caller_scopes(p_permission text)');
+    const deferred = sql.indexOf('SET LOCAL check_function_bodies = off;');
+    expect(scopes).toBeGreaterThan(0);
+    // 只在本事务里生效（SET LOCAL），放在成员表之后、作用域函数之前：成员表的语句照常校验
+    expect(deferred).toBeGreaterThan(sql.indexOf('REVOKE ALL ON team_private.members'));
+    expect(deferred).toBeLessThan(scopes);
+    expect(sql.indexOf('BEGIN;')).toBeLessThan(deferred);
+    expect(sql).toContain('FROM public.rx_caller_grants() AS caller');
   });
 
   it('只要授权函数：个人分区、不核邮箱、换函数名与执行角色', () => {
@@ -47,6 +63,7 @@ describe('callerGrantsSql', () => {
     expect(sql).not.toContain('u.email_confirmed_at IS NOT NULL');
     expect(sql).toContain("SELECT 'user:' || auth.uid()::text, ARRAY['read', 'edit']::text[]");
     expect(sql).toContain('GRANT EXECUTE ON FUNCTION app.caller_grants() TO authenticated, service_role;');
+    expect(sql).not.toContain('check_function_bodies');
   });
 
   it('参数不合规时报错', () => {

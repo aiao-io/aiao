@@ -588,6 +588,10 @@
         "kind": "type"
       },
       {
+        "name": "teamDefaultGrantsFile",
+        "kind": "value"
+      },
+      {
         "name": "teamEventStatement",
         "kind": "value"
       },

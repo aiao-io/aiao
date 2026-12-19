@@ -38,7 +38,13 @@ export interface CallerGrantsOptions {
   members: MembersTable;
   /** 作用域键模式，花括号里是分区列，例如 `'team:{team_id}:app:{app_id}'`。 */
   scope: string;
-  /** 输出哪些部分，按模板里的顺序输出；默认 `['members-table', 'grants', 'scopes']`。 */
+  /**
+   * 输出哪些部分，按模板里的顺序输出；默认 `['members-table', 'grants', 'scopes']`。
+   *
+   * 取 `scopes` 不取 `grants` 时（例如 `['members-table', 'scopes']`：授权函数由应用自己定义），作用域函数之前加一句
+   * `SET LOCAL check_function_bodies = off`：作用域函数的函数体推迟到第一次调用时解析，授权函数可以晚于这份 SQL 装。
+   * `SET LOCAL` 只在事务里生效：`transaction: false` 时由调用方包事务。
+   */
   parts?: readonly CallerGrantsPart[];
   /** 授权函数，默认 `public.rx_caller_grants`（Supabase 适配器按这个名字读）。 */
   grantsFunction?: string;
@@ -121,6 +127,7 @@ export function callerGrantsSql(options: CallerGrantsOptions): string {
     members_table: parts.includes('members-table'),
     grants: parts.includes('grants'),
     scopes: parts.includes('scopes'),
+    scopes_without_grants: parts.includes('scopes') && !parts.includes('grants'),
     members: table.qualified,
     members_name: table.name,
     partition_columns_ddl: partitionColumnsDdl(partition),

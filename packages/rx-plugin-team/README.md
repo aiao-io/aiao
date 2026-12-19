@@ -3,7 +3,7 @@
 团队成员、邀请与协作实时的平台参考实现（Supabase）。规则取自 Admin 协作包的现行版本，做成可复用的一份：
 
 - **成员与六项权限**（`read / edit / comment / review / merge / manage`）：授予不能超出授予者自己的权限，也不能调整权限比自己多的成员；团队里至少留一名「最后一名管理员」——有效且持有团队配置的权限集合的成员，默认集合只有 `manage`（让这样的成员从一名变成零名的改权限、移出与退出都被拒，见下文「成员规则」）；每次改权限，成员的权限代次加一。
-- **授权快照**：`rx_caller_grants()` / `rx_caller_scopes()` 从成员表派生（作用域键 `team:<团队>`，另有调用者自己的 `user:<uid>`），只交出邮箱已验证的有效成员的作用域；Supabase 适配器连接与 `rx.grants.refresh()` 读的就是它。
+- **授权快照**：`rx_caller_grants()` / `rx_caller_scopes()` 从成员表派生（作用域键 `team:<团队>`，另有调用者自己的 `user:<uid>`），只交出邮箱已验证的有效成员的作用域；Supabase 适配器连接与 `rx.grants.refresh()` 读的就是它。平台默认的 `rx_caller_grants()` 单独一个文件，应用有自己的授权口径时可以不装、在成员表上定义自己的（见「[应用独占授权函数](#应用独占授权函数)」）。
 - **邀请**：创建、重发（换令牌、旧链接失效）、撤销、预览、接受、拒绝；表里只存令牌摘要，只有服务端确认的已验证邮箱与邀请目标一致的登录用户能接受，一次性消费。团队可以把邀请能授予的权限限定为几个组合（角色预设）；持有 `manage` 的成员能读本团队的邀请列表（US-341）。
 - **团队私有频道** `rx:team:<团队>`：只有团队的可读成员能加入（频道策略按授权快照判定）；服务端在事务里发 `changed`（修订号、类别与标识）与 `revoked`（被撤权的成员），成员变动由触发器自动发；频道上的 Presence 显示谁在线、正在看哪条记录。
 - **提交图的远端交换**（US-321）：提交、提交变更与引用存在服务端、按分区（团队 × 应用）隔离；上传经命令入口按预期头比较交换，校验父链、作者与内容指纹，同一操作 ID 幂等；下载经只读函数按页、父先于子，与工作树的 `exportCommits()` / `importCommits()` 直接对接，跨设备保留提交身份（ID、父链、作者、指纹）。
@@ -23,17 +23,53 @@ pnpm add @aiao/rx-plugin-working-tree @aiao/rx-plugin-history
 
 参考 SQL 随包发布在 `sql/`，按顺序以迁移所有者执行（每个文件自带事务、可重复执行）：
 
-| 文件                 | 内容                                                                                                                                                                                                                               |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `01-teams.sql`       | `rx_team` schema 与团队表（团队标识只用字母、数字、下划线与连字符；团队的两项成员规则配置）                                                                                                                                        |
-| `02-grants.sql`      | 成员表、`rx_caller_grants()` 与 `rx_caller_scopes()`（模板生成）                                                                                                                                                                   |
-| `03-invitations.sql` | 邀请表、`rx_team_invitation_preview()` 与邀请命令（模板生成）                                                                                                                                                                      |
-| `04-members.sql`     | `rx_team.ensure_team()`（部署方建团队与第一名管理员）、`rx_team.set_member_rules()`（部署方设成员规则）、`rx_team_members()`、`rx_team_set_permissions()`、`rx_team_leave()`；邀请的权限组合检查与邀请列表 `rx_team_invitations()` |
-| `05-realtime.sql`    | 团队频道的广播与频道策略、成员变动触发器、服务端广播入口 `rx_team_broadcast()`（只授给 `service_role`）                                                                                                                            |
-| `06-commits.sql`     | 提交、提交变更、引用与幂等回执四张表；命令入口的角色 `rx_team_commands`；只读投影 `rx_team_refs` 与 `rx_team_commit_page()`                                                                                                        |
-| `07-pulls.sql`       | 仅经 PR 写入：工作台、主干内容、PR、候选、审核、审计与回执；命令入口锁团队行、读成员与发通知的定义者函数（US-322）                                                                                                                 |
+| 文件                    | 内容                                                                                                                                                                                                                               |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `01-teams.sql`          | `rx_team` schema 与团队表（团队标识只用字母、数字、下划线与连字符；团队的两项成员规则配置）                                                                                                                                        |
+| `02-members-scopes.sql` | 成员表 `rx_team.members` 与 `rx_caller_scopes()`（模板生成）；不创建、不替换 `rx_caller_grants()`                                                                                                                                  |
+| `03-invitations.sql`    | 邀请表、`rx_team_invitation_preview()` 与邀请命令（模板生成）                                                                                                                                                                      |
+| `04-members.sql`        | `rx_team.ensure_team()`（部署方建团队与第一名管理员）、`rx_team.set_member_rules()`（部署方设成员规则）、`rx_team_members()`、`rx_team_set_permissions()`、`rx_team_leave()`；邀请的权限组合检查与邀请列表 `rx_team_invitations()` |
+| `05-realtime.sql`       | 团队频道的广播与频道策略、成员变动触发器、服务端广播入口 `rx_team_broadcast()`（只授给 `service_role`）                                                                                                                            |
+| `06-commits.sql`        | 提交、提交变更、引用与幂等回执四张表；命令入口的角色 `rx_team_commands`；只读投影 `rx_team_refs` 与 `rx_team_commit_page()`                                                                                                        |
+| `07-pulls.sql`          | 仅经 PR 写入：工作台、主干内容、PR、候选、审核、审计与回执；命令入口锁团队行、读成员与发通知的定义者函数（US-322）                                                                                                                 |
+| `08-default-grants.sql` | 平台默认的 `rx_caller_grants()`（模板生成）：作用域键 `team:<团队>` 与 `user:<uid>`。**可以不装**：应用定义自己的授权函数时跳过，前提是它给出 `team:<团队>`                                                                        |
 
-频道策略建在 `realtime.messages` 上：Realtime 首次连库建出它之后再执行（或重跑）`05-realtime.sql`。`02-grants.sql` 覆盖平台默认的 `rx_caller_grants()`，与平台日志同步 SQL 一起装时放在平台脚本之后。`@aiao/rx-plugin-team/server` 的 `teamMigrationFiles` 按顺序列出这七个文件。
+频道策略建在 `realtime.messages` 上：Realtime 首次连库建出它之后再执行（或重跑）`05-realtime.sql`。`08-default-grants.sql` 覆盖平台日志同步 SQL 里的 `rx_caller_grants()`，两套一起装时放在平台脚本之后。`@aiao/rx-plugin-team/server` 的 `teamMigrationFiles` 按顺序列出这八个文件，最后一个就是 `teamDefaultGrantsFile`。
+
+### 应用独占授权函数
+
+同一个库里既装团队 SQL、又有自己授权口径的应用（例如一个工作区既按团队、又按团队 × 应用授权）装 `01`～`07`，**不装** `08-default-grants.sql`，在它们之后用自己的迁移定义 `public.rx_caller_grants()`：
+
+- **签名与返回列不变**：`RETURNS TABLE (scope text, permissions text[])`，一个作用域一行，`authenticated` 执行；读 `rx_team.members`（`can_read` 为真的行）。
+- **必须给出 `team:<团队>`**：平台的读取函数（`rx_team_refs`、`rx_team_commit_page()`、`rx_team_members()`）与团队私有频道的策略都按 `'team:' || 团队 = ANY(rx_caller_scopes('read'))` 判读权，缺这一行时它们对该成员都读不到。另给的作用域键（例如 `team:<团队>:app:<应用>`）照样出现在 `rx_caller_scopes()` 里，应用自己的 RLS 按它写。
+- **安装顺序**：`01`～`07` → 应用的授权函数。`02-members-scopes.sql` 建 `rx_caller_scopes()` 时不要求授权函数已经存在（函数体推迟到第一次调用时解析）；授权函数装上之前调 `rx_caller_scopes()` 报函数不存在，不会当成空授权。
+- **升级与重跑**：重跑 `01`～`07` 不创建、不替换、不改授权函数的定义与执行权，应用的版本一直生效；只是不要把 `08-default-grants.sql` 放进应用的安装集，否则它会把应用的函数换回平台默认。
+
+```sql
+-- 应用的迁移：在 01～07 之后执行
+CREATE OR REPLACE FUNCTION public.rx_caller_grants()
+RETURNS TABLE (scope text, permissions text[])
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+#variable_conflict use_column
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = auth.uid() AND u.email_confirmed_at IS NOT NULL) THEN
+    RETURN;
+  END IF;
+  RETURN QUERY
+    SELECT s.scope, s.permissions FROM (
+      SELECT 'team:' || m.team_id AS scope, m.permissions            -- 平台按它判读权
+      FROM rx_team.members m WHERE m.user_id = auth.uid()::text AND m.can_read
+      UNION ALL
+      SELECT 'team:' || m.team_id || ':app:' || a.app_id, m.permissions  -- 应用自己的 RLS 按它判读写
+      FROM rx_team.members m JOIN app.team_apps a ON a.team_id = m.team_id
+      WHERE m.user_id = auth.uid()::text AND m.can_read
+    ) s
+    ORDER BY 1;
+END
+$$;
+REVOKE ALL ON FUNCTION public.rx_caller_grants() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.rx_caller_grants() TO authenticated;
+```
 
 团队由部署方建立（自助建团队不在范围内）：
 
@@ -250,4 +286,4 @@ Angular / React / Vue 用各自绑定包的 `useTeamPull(session)` 订阅（`sta
 
 ## 验收
 
-`pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例；再把命令入口以 Node 与 Edge Function 两种形态部署进栈的网络，用真实的 AiaoRx 设备跑上传、下载、分叉与授权的用例，以及数据 PR 的候选、审核、合并、回滚、幂等与 schema 登记的用例，跑完删掉入口容器、整栈删除。`pnpm nx run rx-plugin-team:test-runtimes` 把命令入口的用例（提交交换与数据 PR）打包之后在 Node 与 Supabase Edge Runtime 里各跑一遍。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03` 两份。
+`pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，分三组跑：先在回滚的事务里比较拆分授权文件前后装出来的目录（US-335）；再只装 `01`～`07`、加一个测试用的应用授权函数，跑平台读取、频道与应用自己的 RLS 都可读、重跑 `02` 不碰应用函数的用例（US-335）；最后全部照装，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例，把命令入口以 Node 与 Edge Function 两种形态部署进栈的网络，用真实的 AiaoRx 设备跑上传、下载、分叉与授权的用例，以及数据 PR 的候选、审核、合并、回滚、幂等与 schema 登记的用例，跑完删掉入口容器、整栈删除。`pnpm nx run rx-plugin-team:test-runtimes` 把命令入口的用例（提交交换与数据 PR）打包之后在 Node 与 Supabase Edge Runtime 里各跑一遍。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03`、`08` 三份（参数在 `scripts/team-sql.mjs`）。

@@ -2,7 +2,8 @@
  * `@aiao/rx-plugin-team/server`：服务端用的部分，Node 与 Edge Function（Deno）都能导入，不导入任何 `node:` 模块与数据库驱动；
  * 前端产物不引入它。
  *
- * - {@link teamMigrationFiles}：随包发布的参考 SQL（包内 `sql/`），按顺序装；
+ * - {@link teamMigrationFiles}：随包发布的参考 SQL（包内 `sql/`），按顺序装；最后一个 {@link teamDefaultGrantsFile} 是平台默认的
+ *   授权函数，应用独占 `rx_caller_grants()` 时不装；
  * - {@link teamEventStatement}：服务端命令在自己的事务里向团队频道发业务事件的语句（经 `public.rx_team_broadcast()`，只授给 service_role）；
  * - 提交交换（US-321，epic-017 决策 1）：领域引擎 {@link parseTeamCommitUpload} / {@link uploadTeamCommits}、fetch 风格的命令入口
  *   {@link teamCommitHandler} / {@link teamCommitHandlerFromEnv}（Edge Function 与 Node 共用）、Node 适配
@@ -116,15 +117,32 @@ export type {
   TeamTaskChain
 } from './server/pull-store.js';
 
-/** 随包发布的参考 SQL，相对包根，按顺序装（每个文件自带事务、可重复执行）。 */
+/**
+ * 平台默认的授权快照 `public.rx_caller_grants()`（作用域键 `team:<团队>`，另有调用者自己的 `user:<uid>`），相对包根；
+ * {@link teamMigrationFiles} 的最后一个。
+ *
+ * **可以不装**（US-335）：应用在 `rx_team.members` 上定义自己的 `rx_caller_grants()`（签名与返回列不变）时跳过本文件，前提是
+ * 应用的函数对团队的可读成员给出 `team:<团队>` 这一行——平台的读取函数（`rx_team_refs`、`rx_team_commit_page()`、
+ * `rx_team_members()`）与团队私有频道的策略都按 `rx_caller_scopes('read')` 里有没有它判读权。其余文件不创建、不替换、
+ * 不授权这个函数，可以反复执行；应用的函数在它们之后装，没装之前调 `rx_caller_scopes()` 报函数不存在。
+ */
+export const teamDefaultGrantsFile = 'sql/08-default-grants.sql';
+
+/**
+ * 随包发布的参考 SQL，相对包根，按顺序装（每个文件自带事务、可重复执行）。
+ *
+ * `sql/02-members-scopes.sql` 建成员表与 `rx_caller_scopes()`；最后一个 {@link teamDefaultGrantsFile} 是平台默认的
+ * `rx_caller_grants()`，应用独占授权函数时不装（不装的前提见该常量）。
+ */
 export const teamMigrationFiles = Object.freeze([
   'sql/01-teams.sql',
-  'sql/02-grants.sql',
+  'sql/02-members-scopes.sql',
   'sql/03-invitations.sql',
   'sql/04-members.sql',
   'sql/05-realtime.sql',
   'sql/06-commits.sql',
-  'sql/07-pulls.sql'
+  'sql/07-pulls.sql',
+  teamDefaultGrantsFile
 ] as const);
 
 /** 服务端发的团队事件：`changed` 带类别与标识，`revoked` 带被撤权的成员。载荷只有修订号、类别与标识，不含业务内容。 */

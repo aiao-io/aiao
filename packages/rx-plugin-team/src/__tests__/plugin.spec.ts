@@ -1,7 +1,7 @@
 import { AiaoRx } from '@aiao/rx';
 import type { LifecycleScope } from '@aiao/utils';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { TeamCommitSync } from '../commit-sync.js';
 import { AiaoRxPluginTeam, aiaoRxPluginTeam } from '../plugin.js';
@@ -12,6 +12,7 @@ import {
   teamCommitHandlerFromEnv,
   teamCommitNodeListener,
   teamCommitTokenVariables,
+  teamDefaultGrantsFile,
   teamEventStatement,
   teamMigrationFiles,
   uploadTeamCommits
@@ -204,20 +205,52 @@ describe('@aiao/rx-plugin-team/server', () => {
     );
   });
 
-  it('参考 SQL 按顺序列出，02 与 03 是 @aiao/supabase-sql 按团队参数生成的（生成物与参数一致）', () => {
+  it('参考 SQL 按顺序列出、与包内 sql/ 一一对应；02、03 与 08 是 @aiao/supabase-sql 按团队参数生成的（生成物与参数一致）', () => {
     expect(teamMigrationFiles).toEqual([
       'sql/01-teams.sql',
-      'sql/02-grants.sql',
+      'sql/02-members-scopes.sql',
       'sql/03-invitations.sql',
       'sql/04-members.sql',
       'sql/05-realtime.sql',
       'sql/06-commits.sql',
-      'sql/07-pulls.sql'
+      'sql/07-pulls.sql',
+      'sql/08-default-grants.sql'
     ]);
     const packageRoot = path.join(import.meta.dirname, '..', '..');
+    const shipped = readdirSync(path.join(packageRoot, 'sql')).map(name => `sql/${name}`);
+    expect(shipped.sort()).toEqual([...teamMigrationFiles]);
     expect(() =>
       execFileSync('node', ['scripts/generate-sql.mjs', '--check'], { cwd: packageRoot, stdio: 'pipe' })
     ).not.toThrow();
+  });
+
+  it('US-335 平台默认的 rx_caller_grants() 单独一个文件、排在最后、可以不装：其余文件都不创建、不替换、不授权它', () => {
+    const packageRoot = path.join(import.meta.dirname, '..', '..');
+    const text = (file: string) => readFileSync(path.join(packageRoot, file), 'utf8');
+    const functionsOf = (file: string) =>
+      [...text(file).matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\(/g)].map(match => match[1]);
+    expect(teamDefaultGrantsFile).toBe('sql/08-default-grants.sql');
+    expect(teamMigrationFiles.at(-1)).toBe(teamDefaultGrantsFile);
+    // 建、替换、收回或授予执行权都写作 `… FUNCTION public.rx_caller_grants(`：只出现在默认授权文件里
+    expect(teamMigrationFiles.filter(file => /FUNCTION public\.rx_caller_grants\(/.test(text(file)))).toEqual([
+      teamDefaultGrantsFile
+    ]);
+    expect(functionsOf(teamDefaultGrantsFile)).toEqual(['public.rx_caller_grants']);
+    expect(text(teamDefaultGrantsFile)).not.toContain('CREATE TABLE');
+    // 成员表与作用域那个文件：成员表与 rx_caller_scopes()，作用域函数的函数体推迟到调用时解析（授权函数可以晚于它装）
+    expect(text('sql/02-members-scopes.sql')).toContain('CREATE TABLE IF NOT EXISTS rx_team.members (');
+    expect(functionsOf('sql/02-members-scopes.sql')).toEqual(['public.rx_caller_scopes']);
+    expect(text('sql/02-members-scopes.sql')).toContain('SET LOCAL check_function_bodies = off;');
+  });
+
+  it('US-335 README 的参考 SQL 表与清单一一对应，标明默认授权文件可以不装与不装的前提', () => {
+    const packageRoot = path.join(import.meta.dirname, '..', '..');
+    const readme = readFileSync(path.join(packageRoot, 'README.md'), 'utf8');
+    const rows = [...readme.matchAll(/^\| `(\d{2}-[\w-]+\.sql)`/gm)].map(match => `sql/${match[1]}`);
+    expect(rows).toEqual([...teamMigrationFiles]);
+    const row = readme.split('\n').find(line => line.startsWith('| `08-default-grants.sql`'));
+    expect(row).toMatch(/可以不装/);
+    expect(row).toContain('`team:<团队>`');
   });
 
   it('串行在团队行上的命令一律 FOR NO KEY UPDATE：上传写提交时外键对团队行取的 KEY SHARE 不与它冲突', () => {

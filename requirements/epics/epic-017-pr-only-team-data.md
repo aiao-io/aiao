@@ -37,7 +37,7 @@ owner: jimmy
 - [x] 仅经 PR 写入：实体声明写入模式；数据 PR、绑定候选的检查与审核、三方字段合并、原子合并与审计（[US-322](../stories/collaboration/US-322-pr-only-write-mode.md)）
 - [x] 团队成员、邀请与协作实时：六项权限的授予与撤回、邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员（[US-239](../stories/adapter/US-239-supabase-team-membership-realtime.md)）
 - [ ] 应用规则进得了平台的事务：上传、建 PR、审核与合并的事务内扩展点，约束错误映射，导出按连接的存储（[US-334](../stories/collaboration/US-334-team-server-extension-seam.md)）
-- [ ] 应用可以独占授权函数：授权快照拆成成员表与作用域、默认授权函数两部分（[US-335](../stories/collaboration/US-335-team-grants-split-app-owned.md)）
+- [x] 应用可以独占授权函数：授权快照拆成成员表与作用域、默认授权函数两部分（[US-335](../stories/collaboration/US-335-team-grants-split-app-owned.md)）
 - [ ] 合并形状可选压缩：主干只写单父版本、按主干序号分页下载、客户端落地单父的合并（[US-336](../stories/collaboration/US-336-team-squash-merge-trunk-paging.md)）
 - [ ] 审批阶段带前置：按 `after` 并行、人数上限 100、指定审核人须持有 review（[US-337](../stories/collaboration/US-337-team-policy-stage-prerequisites.md)）
 - [ ] 组合命令全有或全无：一步送审、一键合并、批准并合并与自动合并（[US-338](../stories/collaboration/US-338-team-composite-commands-auto-merge.md)）

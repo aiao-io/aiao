@@ -40,7 +40,7 @@ await writeFile(
 );
 ```
 
-每个渲染函数都接受 `parts`（只输出其中几部分，例如已有成员表时只要 `['grants']`）、`transaction`（默认包一层 `BEGIN` / `COMMIT`）与 `header`（文件开头的注释行）。参数里的表名与函数名必须带 schema、只用小写字母数字下划线；不合规时抛 `SqlTemplateError`，不会生成半截 SQL。
+每个渲染函数都接受 `parts`（只输出其中几部分，例如已有成员表时只要 `['grants']`；授权函数归应用、只要成员表与作用域时取 `['members-table', 'scopes']`，作用域函数前加一句 `SET LOCAL check_function_bodies = off`，授权函数可以晚于它装）、`transaction`（默认包一层 `BEGIN` / `COMMIT`）与 `header`（文件开头的注释行）。参数里的表名与函数名必须带 schema、只用小写字母数字下划线；不合规时抛 `SqlTemplateError`，不会生成半截 SQL。
 
 ### 作用域键与成员表
 
