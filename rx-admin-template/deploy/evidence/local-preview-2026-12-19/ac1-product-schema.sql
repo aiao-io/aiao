@@ -728,8 +728,13 @@ BEGIN
     INSERT INTO rx_team.teams (team_id, name) VALUES (NEW.team_id, NEW.name) ON CONFLICT (team_id) DO NOTHING;
     RETURN NULL;
   END IF;
-  DELETE FROM rx_team.teams t
-  WHERE t.team_id = OLD.team_id AND NOT EXISTS (SELECT 1 FROM admin_private.workspaces w WHERE w.team_id = OLD.team_id);
+  IF EXISTS (SELECT 1 FROM admin_private.workspaces w WHERE w.team_id = OLD.team_id) THEN
+    RETURN NULL;
+  END IF;
+  PERFORM 1 FROM rx_team.teams t WHERE t.team_id = OLD.team_id FOR UPDATE;
+  DELETE FROM rx_team.invitations i WHERE i.team_id = OLD.team_id;
+  DELETE FROM rx_team.members t WHERE t.team_id = OLD.team_id;
+  DELETE FROM rx_team.teams t WHERE t.team_id = OLD.team_id;
   RETURN NULL;
 END
 $$;
@@ -749,7 +754,7 @@ DECLARE
   v_vocabulary constant text[] := ARRAY['read', 'edit', 'comment', 'review', 'merge', 'manage'];
   v_keys text[];
   v_key text[];
-  v_active boolean;
+  v_tier integer;
   v_generation integer;
   v_email text;
   v_permissions text[];
@@ -768,20 +773,22 @@ BEGIN
     IF NOT FOUND THEN
       RAISE EXCEPTION 'team mirror: rx_team.teams has no row for team %', v_key[1] USING ERRCODE = '23503';
     END IF;
-    SELECT bool_or(m.active), max(m.generation), (pg_catalog.array_agg(m.email ORDER BY m.app_id COLLATE "C"))[1]
-      INTO v_active, v_generation, v_email
+    SELECT max(CASE WHEN m.can_read THEN 2 WHEN m.active THEN 1 ELSE 0 END), max(m.generation),
+        (pg_catalog.array_agg(m.email ORDER BY m.app_id COLLATE "C"))[1]
+      INTO v_tier, v_generation, v_email
       FROM admin_private.memberships m WHERE m.team_id = v_key[1] AND m.user_id = v_key[2];
-    IF v_active IS NULL THEN
+    IF v_tier IS NULL THEN
       DELETE FROM rx_team.members t WHERE t.team_id = v_key[1] AND t.user_id = v_key[2];
       CONTINUE;
     END IF;
     v_permissions := ARRAY(
       SELECT v.permission FROM pg_catalog.unnest(v_vocabulary) WITH ORDINALITY AS v(permission, position)
       WHERE EXISTS (SELECT 1 FROM admin_private.memberships m
-        WHERE m.team_id = v_key[1] AND m.user_id = v_key[2] AND m.active = v_active AND v.permission = ANY (m.permissions))
+        WHERE m.team_id = v_key[1] AND m.user_id = v_key[2] AND v.permission = ANY (m.permissions)
+          AND (CASE WHEN m.can_read THEN 2 WHEN m.active THEN 1 ELSE 0 END) = v_tier)
       ORDER BY v.position);
     INSERT INTO rx_team.members AS t (team_id, user_id, email, permissions, generation, active)
-    VALUES (v_key[1], v_key[2], v_email, v_permissions, v_generation, v_active)
+    VALUES (v_key[1], v_key[2], v_email, v_permissions, v_generation, v_tier > 0)
     ON CONFLICT (team_id, user_id) DO UPDATE
       SET email = EXCLUDED.email, permissions = EXCLUDED.permissions, generation = EXCLUDED.generation, active = EXCLUDED.active
       WHERE (t.email, t.permissions, t.generation, t.active)
@@ -11625,7 +11632,6 @@ GRANT ALL ON FUNCTION public.rx_team_commit_page(p_team_id text, p_app_id text, 
 --
 
 REVOKE ALL ON FUNCTION public.rx_team_invitation_accept(p_team_id text, p_invitation_id text, p_token text) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.rx_team_invitation_accept(p_team_id text, p_invitation_id text, p_token text) TO authenticated;
 GRANT ALL ON FUNCTION public.rx_team_invitation_accept(p_team_id text, p_invitation_id text, p_token text) TO service_role;
 
 
@@ -11634,7 +11640,6 @@ GRANT ALL ON FUNCTION public.rx_team_invitation_accept(p_team_id text, p_invitat
 --
 
 REVOKE ALL ON FUNCTION public.rx_team_invitation_decline(p_team_id text, p_invitation_id text, p_token text) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.rx_team_invitation_decline(p_team_id text, p_invitation_id text, p_token text) TO authenticated;
 GRANT ALL ON FUNCTION public.rx_team_invitation_decline(p_team_id text, p_invitation_id text, p_token text) TO service_role;
 
 
@@ -11652,7 +11657,6 @@ GRANT ALL ON FUNCTION public.rx_team_invitation_preview(p_team_id text, p_invita
 --
 
 REVOKE ALL ON FUNCTION public.rx_team_invitation_revoke(p_team_id text, p_invitation_id text, p_expected_version integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.rx_team_invitation_revoke(p_team_id text, p_invitation_id text, p_expected_version integer) TO authenticated;
 GRANT ALL ON FUNCTION public.rx_team_invitation_revoke(p_team_id text, p_invitation_id text, p_expected_version integer) TO service_role;
 
 
@@ -11670,7 +11674,6 @@ GRANT ALL ON FUNCTION public.rx_team_invitations(p_team_id text) TO service_role
 --
 
 REVOKE ALL ON FUNCTION public.rx_team_invite(p_team_id text, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint, p_expected_version integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.rx_team_invite(p_team_id text, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint, p_expected_version integer) TO authenticated;
 GRANT ALL ON FUNCTION public.rx_team_invite(p_team_id text, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint, p_expected_version integer) TO service_role;
 
 
@@ -11679,7 +11682,6 @@ GRANT ALL ON FUNCTION public.rx_team_invite(p_team_id text, p_invitation_id text
 --
 
 REVOKE ALL ON FUNCTION public.rx_team_leave(p_team_id text) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.rx_team_leave(p_team_id text) TO authenticated;
 GRANT ALL ON FUNCTION public.rx_team_leave(p_team_id text) TO service_role;
 
 
@@ -11697,7 +11699,6 @@ GRANT ALL ON FUNCTION public.rx_team_members(p_team_id text) TO service_role;
 --
 
 REVOKE ALL ON FUNCTION public.rx_team_set_permissions(p_team_id text, p_user_id text, p_permissions text[], p_expected_generation integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.rx_team_set_permissions(p_team_id text, p_user_id text, p_permissions text[], p_expected_generation integer) TO authenticated;
 GRANT ALL ON FUNCTION public.rx_team_set_permissions(p_team_id text, p_user_id text, p_permissions text[], p_expected_generation integer) TO service_role;
 
 

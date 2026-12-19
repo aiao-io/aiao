@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkedRoles,
+  closedTeamWriters,
   compareInstallSet,
   installRoles,
+  readInstallBaseline,
   type InstallSnapshot,
   type RegistrationEntry,
   type RoleEntry
@@ -132,6 +134,66 @@ describe('安装集核对：团队 SQL 的模式与角色（ADMIN-US-290 AC#1）
       'missing function rx_team.ensure_team(p_team_id text, p_name text, p_admin_user_id text, p_admin_email text)',
       'missing table or view rx_team.members',
       'extra table or view rx_team.extra (not in the install set: test fixtures, demo SQL or made by hand)'
+    ]);
+  });
+});
+
+/**
+ * 阶段 A 只有 Admin 的命令入口写成员与邀请（ADMIN-US-290 阶段 A 复核）：团队 SQL 03、04 授给 authenticated 的平台成员与邀请命令由迁移
+ * 202611290001_team_grants.sql 收回。登记的基线里它们谁都不能执行；平台 SQL 绕过安装步骤重跑、把执行权授回去时，核对逐个报出并提示
+ * 重走安装步骤。
+ */
+describe('安装集核对：阶段 A 关着的平台成员与邀请命令（ADMIN-US-290 阶段 A 复核）', () => {
+  const reason =
+    '(Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)';
+
+  it('关着的是团队 SQL 03、04 里写成员表与邀请表的六个命令', () => {
+    expect(closedTeamWriters.map(signature => signature.slice(0, signature.indexOf('(')))).toEqual([
+      'rx_team_invite',
+      'rx_team_invitation_revoke',
+      'rx_team_invitation_accept',
+      'rx_team_invitation_decline',
+      'rx_team_set_permissions',
+      'rx_team_leave'
+    ]);
+  });
+
+  it('登记的基线：这六个命令谁都不能执行；public 里登录账号能执行的团队函数只剩读取（成员列表、邀请列表、邀请预览与提交分页）', async () => {
+    const baseline = await readInstallBaseline();
+    for (const signature of closedTeamWriters)
+      expect(baseline.functions[signature], signature).toEqual({ executableBy: [], securityDefiner: true });
+    const open = Object.entries(baseline.functions)
+      .filter(([signature, entry]) => signature.startsWith('rx_team_') && entry.executableBy.length)
+      .map(([signature, entry]) => `${signature.slice(0, signature.indexOf('('))}: ${entry.executableBy.join(', ')}`);
+    expect(open).toEqual([
+      'rx_team_commit_page: authenticated',
+      'rx_team_invitation_preview: authenticated',
+      'rx_team_invitations: authenticated',
+      'rx_team_members: authenticated'
+    ]);
+  });
+
+  it('平台 SQL 把执行权授回去：逐个命令报出，并提示重走安装步骤；别的函数多出执行权照旧是普通的偏差', () => {
+    const closed = { executableBy: [], securityDefiner: true };
+    const baseline: InstallSnapshot = {
+      ...snapshot({}),
+      functions: {
+        ...Object.fromEntries(closedTeamWriters.map(signature => [signature, closed])),
+        'rx_team_members(p_team_id text)': { executableBy: ['authenticated'], securityDefiner: true }
+      }
+    };
+    const regranted: InstallSnapshot = {
+      ...baseline,
+      functions: {
+        ...Object.fromEntries(
+          closedTeamWriters.map(signature => [signature, { executableBy: ['authenticated'], securityDefiner: true }])
+        ),
+        'rx_team_members(p_team_id text)': { executableBy: ['anon', 'authenticated'], securityDefiner: true }
+      }
+    };
+    expect(compareInstallSet(baseline, regranted, [])).toEqual([
+      ...closedTeamWriters.map(signature => `function ${signature} gained execute for authenticated ${reason}`),
+      'function rx_team_members(p_team_id text) gained execute for anon'
     ]);
   });
 });

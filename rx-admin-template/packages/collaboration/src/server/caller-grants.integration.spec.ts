@@ -47,6 +47,35 @@ const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(),
 const op = (actor: Identity, data: Record<string, unknown>, workspace = own) =>
   repository.operation(actor, workspace.teamId, workspace.appId, command(data));
 
+/**
+ * 经 Admin 的命令入口加入一个工作区。邀请只接受五个预设角色（ADMIN-US-245）：不是预设的权限组合，先以只读成员加入，再由管理员用成员
+ * 命令改成所需的权限（改完成员的代数是 2）。
+ */
+async function join(who: Identity, granted: string[], workspace = own): Promise<void> {
+  const id = randomUUID();
+  const custom = roleOf(granted as Permission[]) === 'custom';
+  await op(
+    admin,
+    {
+      type: 'invite',
+      id,
+      email: who.email,
+      permissions: custom ? ['read'] : granted,
+      tokenHash: `token-hash-${id}`,
+      expiresAt: Date.now() + 3600000,
+      expectedVersion: 0
+    },
+    workspace
+  );
+  await op(who, { type: 'accept_invite', id, tokenHash: `token-hash-${id}` }, workspace);
+  if (custom)
+    await op(
+      admin,
+      { type: 'member', userId: who.id, permissions: granted, active: true, expectedGeneration: 1 },
+      workspace
+    );
+}
+
 /** 以 PostgREST 的方式在一个只读事务里扮演某个登录用户（同 read-projections.integration.spec.ts 的 `as`） */
 async function as<T>(who: Identity | 'anon', work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
@@ -141,32 +170,6 @@ beforeAll(async () => {
       schema: assetSchema
     });
   }
-  // 邀请只接受五个预设角色（ADMIN-US-245）：矩阵里不是预设的权限组合，先以只读成员加入，再由管理员用成员命令改成所需的权限
-  // （改完成员的代数是 2）
-  const join = async (who: Identity, granted: string[], workspace = own) => {
-    const id = randomUUID();
-    const custom = roleOf(granted as Permission[]) === 'custom';
-    await op(
-      admin,
-      {
-        type: 'invite',
-        id,
-        email: who.email,
-        permissions: custom ? ['read'] : granted,
-        tokenHash: `token-hash-${id}`,
-        expiresAt: Date.now() + 3600000,
-        expectedVersion: 0
-      },
-      workspace
-    );
-    await op(who, { type: 'accept_invite', id, tokenHash: `token-hash-${id}` }, workspace);
-    if (custom)
-      await op(
-        admin,
-        { type: 'member', userId: who.id, permissions: granted, active: true, expectedGeneration: 1 },
-        workspace
-      );
-  };
   await join(editor, ['read', 'edit']);
   await join(reviewer, ['read', 'comment', 'review']);
   await join(reader, ['read']);
@@ -338,7 +341,43 @@ describe('团队的作用域与成员表的镜像（ADMIN-US-290 AC#2，阶段 A
     expect(await grantsOf(editor)).not.toContainEqual(expect.objectContaining({ scope: teamAccessScope(own) }));
   });
 
-  it('删掉一个团队的全部工作区（测试与演练的清理）：镜像的成员行与团队行一起删掉', async () => {
+  // 复核：并集只取能读的工作区行。没有 read 的有效行（只能直接改表得到，Admin 的成员命令要求有效成员带 read）在 authorize() 里什么都
+  // 不放行，它的权限不能进团队的作用域
+  it('团队的并集只取能读的工作区：A 里 {read}、B 里 {edit, manage} 没有 read 时团队只有 {read}；B 补回 read 之后取两边的并集', async () => {
+    const split = person('grants-split');
+    await registerUsers(db, [split]);
+    await join(split, ['read']);
+    await join(split, ['read', 'edit', 'manage'], otherApp);
+    const setOther = (granted: string[]) =>
+      pool.query(
+        'UPDATE admin_private.memberships SET permissions = $4 WHERE team_id = $1 AND app_id = $2 AND user_id = $3',
+        [otherApp.teamId, otherApp.appId, split.id, granted]
+      );
+    const engineUnion = async () => {
+      const identity = await identityOf(split);
+      const allowsIn = await Promise.all(
+        workspaces.map(async workspace => engineAllows(await membersOf(workspace), workspace))
+      );
+      return permissions.filter(permission =>
+        allowsIn.some(allows => allows(identity, 'read') && allows(identity, permission))
+      );
+    };
+    const teamOf = async () => (await grantsOf(split)).find(row => row.scope === `team:${teamId}`)?.permissions;
+
+    await setOther(['edit', 'manage']);
+    expect(await engineUnion()).toEqual(['read']);
+    expect((await mirrorOf())[split.id]).toMatchObject({ permissions: ['read'], active: true });
+    expect(await teamOf()).toEqual(['read']);
+
+    await setOther(['read', 'edit', 'manage']);
+    expect(await engineUnion()).toEqual(['read', 'edit', 'manage']);
+    expect((await mirrorOf())[split.id]).toMatchObject({ permissions: ['read', 'edit', 'manage'], active: true });
+    expect(await teamOf()).toEqual(['read', 'edit', 'manage']);
+  });
+
+  // 复核：平台的成员与邀请命令重新开放的那段时间（只在平台团队 SQL 绕过安装步骤重跑之后）可能留下镜像之外的成员行与平台邀请；
+  // 邀请对团队行有外键，删最后一个工作区时要连同它们一起删，否则团队行删不掉、清理失败
+  it('删掉一个团队的全部工作区（测试与演练的清理）：镜像的成员行与团队行一起删掉，镜像之外的成员行与平台邀请也一起删掉', async () => {
     const lone = { teamId: randomUUID(), appId: 'assets' };
     await repository.initialize({ ...lone, name: 'lone', bootstrapKey: randomUUID(), admin, schema: assetSchema });
     expect(
@@ -346,18 +385,225 @@ describe('团队的作用域与成员表的镜像（ADMIN-US-290 AC#2，阶段 A
         'n'
       ]
     ).toBe(1);
+    await pool.query(
+      "INSERT INTO rx_team.members (team_id, user_id, email, permissions, generation, active) VALUES ($1, $2, $3, ARRAY['read'], 1, true)",
+      [lone.teamId, outsider.id, outsider.email]
+    );
+    await pool.query(
+      `INSERT INTO rx_team.invitations (team_id, id, email, permissions, inviter_id, token_hash, version, expires_at, state)
+       VALUES ($1, 'stray', $2, ARRAY['read'], $3, repeat('0', 64), 1, $4, 'pending')`,
+      [lone.teamId, outsider.email, admin.id, Date.now() + 3600000]
+    );
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
       for (const table of workspaceTables) await client.query(`DELETE FROM ${table} WHERE team_id = $1`, [lone.teamId]);
       await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
     } finally {
       client.release();
     }
     const { rows } = await pool.query(
-      'SELECT (SELECT count(*)::int FROM rx_team.members WHERE team_id = $1) AS members, (SELECT count(*)::int FROM rx_team.teams WHERE team_id = $1) AS teams',
+      `SELECT (SELECT count(*)::int FROM rx_team.members WHERE team_id = $1) AS members,
+        (SELECT count(*)::int FROM rx_team.invitations WHERE team_id = $1) AS invitations,
+        (SELECT count(*)::int FROM rx_team.teams WHERE team_id = $1) AS teams`,
       [lone.teamId]
     );
-    expect(rows[0]).toEqual({ members: 0, teams: 0 });
+    expect(rows[0]).toEqual({ members: 0, invitations: 0, teams: 0 });
+  });
+});
+
+/** 以 PostgREST 的方式扮演某个登录用户或访客执行一条语句，成功就提交（被拒时回滚）：被拒的写入不能留下任何东西。 */
+async function committed(who: Identity | 'anon', sql: string, values: unknown[]): Promise<{ error?: string }> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    if (who === 'anon') await client.query('SET LOCAL ROLE anon');
+    else {
+      await client.query('SET LOCAL ROLE authenticated');
+      await client.query(
+        "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
+        [JSON.stringify({ sub: who.id, role: 'authenticated', aud: 'authenticated' }), who.id]
+      );
+    }
+    await client.query(sql, values);
+    await client.query('COMMIT');
+    return {};
+  } catch (error) {
+    await client.query('ROLLBACK');
+    return { error: (error as Error).message };
+  } finally {
+    client.release();
+  }
+}
+
+/** 团队一侧的状态：rx_team 的成员行与邀请、Admin 的成员与邀请行数，以及每个人的授权快照。 */
+async function teamSideState() {
+  const { rows: members } = await pool.query(
+    'SELECT team_id, user_id, email, permissions, generation, active FROM rx_team.members ORDER BY team_id, user_id'
+  );
+  const { rows: counts } = await pool.query(`SELECT
+    (SELECT count(*)::int FROM rx_team.invitations) AS team_invitations,
+    (SELECT count(*)::int FROM admin_private.memberships) AS memberships,
+    (SELECT count(*)::int FROM admin_private.invitations) AS invitations`);
+  return { members, counts: counts[0], grants: await Promise.all(people.map(grantsOf)) };
+}
+
+/**
+ * 阶段 A 只有 Admin 的命令入口写成员与邀请（复核）：团队 SQL 03、04 把平台的成员与邀请命令授给了 authenticated，它们直接写
+ * rx_team.members / invitations，而授权函数的 team:<团队> 读 rx_team.members。迁移 202611290001_team_grants.sql 收回这几个命令的
+ * 执行权，阶段 M 改走平台的成员命令时再开放。
+ */
+describe('阶段 A 平台的成员与邀请命令不对客户端开放（ADMIN-US-290 阶段 A 复核）', () => {
+  const writers = [
+    'rx_team_invite',
+    'rx_team_invitation_revoke',
+    'rx_team_invitation_accept',
+    'rx_team_invitation_decline',
+    'rx_team_set_permissions',
+    'rx_team_leave'
+  ];
+
+  it('访客与登录账号都不能执行这几个命令，其余平台读取照旧开放', async () => {
+    const { rows } = await pool.query<{ name: string; anon: boolean; authenticated: boolean }>(`
+      SELECT p.proname AS name, has_function_privilege('anon', p.oid, 'EXECUTE') AS anon,
+        has_function_privilege('authenticated', p.oid, 'EXECUTE') AS authenticated
+      FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE 'rx\\_team\\_%' ORDER BY 1`);
+    expect(rows.filter(row => row.anon).map(row => row.name)).toEqual([]);
+    expect(rows.filter(row => row.authenticated).map(row => row.name)).toEqual([
+      'rx_team_commit_page',
+      'rx_team_invitation_preview',
+      'rx_team_invitations',
+      'rx_team_members'
+    ]);
+    expect(rows.filter(row => !row.authenticated).map(row => row.name)).toEqual(
+      expect.arrayContaining(['rx_team_broadcast', ...writers])
+    );
+  });
+
+  it('绕过 Admin 的命令入口：管理员发自定义权限的平台邀请、受邀人接受与拒绝、撤销邀请、调权限、退出都被拒（permission denied），授权快照与 rx_team 的成员行不变', async () => {
+    const before = await teamSideState();
+    const reviewerGeneration = Number(
+      (
+        await pool.query('SELECT generation FROM rx_team.members WHERE team_id = $1 AND user_id = $2', [
+          teamId,
+          reviewer.id
+        ])
+      ).rows[0]['generation']
+    );
+    const attempts: [Identity | 'anon', string, string, unknown[]][] = [
+      [
+        admin,
+        'rx_team_invite',
+        "SELECT public.rx_team_invite($1, 'probe-inv-1', $2, ARRAY['read', 'manage'], $3, 0)",
+        [teamId, outsider.email, Date.now() + 3600000]
+      ],
+      [
+        outsider,
+        'rx_team_invitation_accept',
+        "SELECT public.rx_team_invitation_accept($1, 'probe-inv-1', 'probe-token')",
+        [teamId]
+      ],
+      [
+        outsider,
+        'rx_team_invitation_decline',
+        "SELECT public.rx_team_invitation_decline($1, 'probe-inv-1', 'probe-token')",
+        [teamId]
+      ],
+      [admin, 'rx_team_invitation_revoke', "SELECT public.rx_team_invitation_revoke($1, 'probe-inv-1', 1)", [teamId]],
+      [
+        admin,
+        'rx_team_set_permissions',
+        "SELECT public.rx_team_set_permissions($1, $2, ARRAY['read', 'manage'], $3)",
+        [teamId, reviewer.id, reviewerGeneration]
+      ],
+      [reader, 'rx_team_leave', 'SELECT public.rx_team_leave($1)', [teamId]]
+    ];
+    const refusals: string[] = [];
+    for (const [who, name, sql, values] of attempts)
+      for (const caller of [who, 'anon' as const]) {
+        const { error } = await committed(caller, sql, values);
+        if (error !== `permission denied for function ${name}`)
+          refusals.push(`${caller === 'anon' ? 'anon' : caller.email} ${name}: ${error ?? 'succeeded'}`);
+      }
+
+    expect(refusals).toEqual([]);
+    expect(await teamSideState()).toEqual(before);
+  });
+
+  it('镜像照旧随 Admin 的命令入口改：邀请与撤销邀请不碰 rx_team，接受之后有镜像行，调权限、移出、再加回、退出都跟着改；平台邀请表一直是空的', async () => {
+    const flow = person('grants-flow');
+    await registerUsers(db, [flow]);
+    const mirrorRow = async () => (await mirrorOf())[flow.id];
+    const teamOf = async () => (await grantsOf(flow)).find(row => row.scope === `team:${teamId}`)?.permissions;
+    const teamInvitations = async () =>
+      Number((await pool.query('SELECT count(*)::int AS n FROM rx_team.invitations')).rows[0]['n']);
+    const generation = async () =>
+      Number(
+        (
+          await pool.query(
+            'SELECT generation FROM admin_private.memberships WHERE team_id = $1 AND app_id = $2 AND user_id = $3',
+            [own.teamId, own.appId, flow.id]
+          )
+        ).rows[0]['generation']
+      );
+    const invite = (id: string) =>
+      op(admin, {
+        type: 'invite',
+        id,
+        email: flow.email,
+        permissions: ['read'],
+        tokenHash: `token-hash-${id}`,
+        expiresAt: Date.now() + 3600000,
+        expectedVersion: 0
+      });
+
+    const revokedId = randomUUID();
+    await invite(revokedId);
+    expect(await mirrorRow()).toBeUndefined();
+    await op(admin, { type: 'revoke_invite', id: revokedId, expectedVersion: 1 });
+    expect(await mirrorRow()).toBeUndefined();
+
+    const acceptedId = randomUUID();
+    await invite(acceptedId);
+    await op(flow, { type: 'accept_invite', id: acceptedId, tokenHash: `token-hash-${acceptedId}` });
+    expect(await mirrorRow()).toEqual({ permissions: ['read'], active: true, email: flow.email });
+    expect(await teamOf()).toEqual(['read']);
+
+    await op(admin, {
+      type: 'member',
+      userId: flow.id,
+      permissions: ['read', 'comment'],
+      active: true,
+      expectedGeneration: await generation()
+    });
+    expect(await mirrorRow()).toMatchObject({ permissions: ['read', 'comment'], active: true });
+    expect(await teamOf()).toEqual(['read', 'comment']);
+
+    await op(admin, {
+      type: 'member',
+      userId: flow.id,
+      permissions: ['read', 'comment'],
+      active: false,
+      expectedGeneration: await generation()
+    });
+    expect(await mirrorRow()).toMatchObject({ permissions: ['read', 'comment'], active: false });
+    expect(await teamOf()).toBeUndefined();
+
+    await op(admin, {
+      type: 'member',
+      userId: flow.id,
+      permissions: ['read'],
+      active: true,
+      expectedGeneration: await generation()
+    });
+    expect(await teamOf()).toEqual(['read']);
+
+    await op(flow, { type: 'leave' });
+    expect(await mirrorRow()).toMatchObject({ permissions: [], active: false });
+    expect(await teamOf()).toBeUndefined();
+    expect(await teamInvitations()).toBe(0);
   });
 });

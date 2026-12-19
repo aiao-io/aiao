@@ -310,11 +310,11 @@
       "securityDefiner": true
     },
     "rx_team_invitation_accept(p_team_id text, p_invitation_id text, p_token text)": {
-      "executableBy": ["authenticated"],
+      "executableBy": [],
       "securityDefiner": true
     },
     "rx_team_invitation_decline(p_team_id text, p_invitation_id text, p_token text)": {
-      "executableBy": ["authenticated"],
+      "executableBy": [],
       "securityDefiner": true
     },
     "rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text)": {
@@ -322,7 +322,7 @@
       "securityDefiner": true
     },
     "rx_team_invitation_revoke(p_team_id text, p_invitation_id text, p_expected_version integer)": {
-      "executableBy": ["authenticated"],
+      "executableBy": [],
       "securityDefiner": true
     },
     "rx_team_invitations(p_team_id text)": {
@@ -330,11 +330,11 @@
       "securityDefiner": true
     },
     "rx_team_invite(p_team_id text, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint, p_expected_version integer)": {
-      "executableBy": ["authenticated"],
+      "executableBy": [],
       "securityDefiner": true
     },
     "rx_team_leave(p_team_id text)": {
-      "executableBy": ["authenticated"],
+      "executableBy": [],
       "securityDefiner": true
     },
     "rx_team_members(p_team_id text)": {
@@ -342,7 +342,7 @@
       "securityDefiner": true
     },
     "rx_team_set_permissions(p_team_id text, p_user_id text, p_permissions text[], p_expected_generation integer)": {
-      "executableBy": ["authenticated"],
+      "executableBy": [],
       "securityDefiner": true
     },
     "rx_update_timestamp_trigger()": {

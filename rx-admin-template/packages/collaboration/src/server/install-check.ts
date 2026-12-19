@@ -10,7 +10,8 @@ import type { InstallConnection } from './install.js';
  * （`public` 的对象照旧不带模式名，`rx_team` 的对象带 `rx_team.` 前缀）：
  * - 平台对象齐全、没有多出来的表与函数（测试夹具、demo 的 SQL 都会多出对象）；
  * - 授权函数 `rx_caller_grants()`、分区函数 `rx_caller_buckets()` 与变更历史的编辑判定 `rx_caller_can_edit()` 是产品迁移的版本；
- * - 访客、登录账号与专用角色能执行的函数、对每张表与视图的权限与基线一致；
+ * - 访客、登录账号与专用角色能执行的函数、对每张表与视图的权限与基线一致；阶段 A 关着的平台成员与邀请命令
+ *   （{@link closedTeamWriters}）被平台 SQL 授回执行权时，偏差里附上原因；
  * - 每张表与视图上的触发器（含产品挂在平台日志表上的 `admin_reject_branch_log`、`admin_guard_pushed_log`）在、生效、调用的函数
  *   与触发时机不变；
  * - 每张表的行级安全开关与策略（含 Realtime 消息表上的频道策略）与基线一致；
@@ -40,6 +41,24 @@ export const productOverrides = Object.freeze([
   'rx_caller_buckets()',
   'rx_caller_can_edit(p_namespace text, p_entity text, p_row jsonb)'
 ]);
+
+/**
+ * 阶段 A 关着的平台成员与邀请命令（ADMIN-US-290 阶段 A 复核）：团队 SQL 03、04 把它们授给 authenticated，它们直接写 `rx_team.members`
+ * 与 `rx_team.invitations`，而授权函数的 `team:<团队>` 读 `rx_team.members`。阶段 A 只有 Admin 的命令入口写成员（经镜像），迁移
+ * `202611290001_team_grants.sql` 收回这六个命令的执行权，阶段 M 改走平台的成员命令时再开放。基线里它们谁都不能执行；平台 SQL 绕过
+ * 安装步骤重跑、把执行权授回去时，核对逐个报出并提示原因。
+ */
+export const closedTeamWriters = Object.freeze([
+  'rx_team_invite(p_team_id text, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint, p_expected_version integer)',
+  'rx_team_invitation_revoke(p_team_id text, p_invitation_id text, p_expected_version integer)',
+  'rx_team_invitation_accept(p_team_id text, p_invitation_id text, p_token text)',
+  'rx_team_invitation_decline(p_team_id text, p_invitation_id text, p_token text)',
+  'rx_team_set_permissions(p_team_id text, p_user_id text, p_permissions text[], p_expected_generation integer)',
+  'rx_team_leave(p_team_id text)'
+]);
+/** 关着的命令重新获得执行权时偏差里附的原因。 */
+const closedWriterReason =
+  '(Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)';
 
 const tablePrivileges = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 const sequencePrivileges = ['USAGE', 'SELECT', 'UPDATE'];
@@ -299,8 +318,9 @@ function compareFunctions(baseline: InstallSnapshot, actual: InstallSnapshot, ou
       out.push(`missing function ${signature}`);
       continue;
     }
+    const reason = closedTeamWriters.includes(signature) ? ` ${closedWriterReason}` : '';
     for (const role of missing(found.executableBy, expected.executableBy))
-      out.push(`function ${signature} gained execute for ${role}`);
+      out.push(`function ${signature} gained execute for ${role}${reason}`);
     for (const role of missing(expected.executableBy, found.executableBy))
       out.push(`function ${signature} lost execute for ${role}`);
     if (found.securityDefiner !== expected.securityDefiner)

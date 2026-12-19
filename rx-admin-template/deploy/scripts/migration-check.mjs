@@ -18,8 +18,10 @@
  *   没有平台默认的授权函数；结构导出与数据摘要都含 `rx_team`，两次安装同样逐字节相同、数据不变；
  * - 初始管理员的授权快照同时含 `team:<团队>` 与 `team:<团队>:app:<应用>`，读得到自己的订单与购物车、团队的成员列表与引用投影；
  * - 第二次安装（升级）期间以初始管理员身份不停读那张订单：没有一次被拒或读到空（读的一方不等锁，撞上迁移的锁时那一次不算）；
- * - 篡改演练：直接重跑团队 SQL 01～07，授权函数不变、核对通过；再装平台默认的授权函数（08），核对指出授权函数不是产品的版本，
- *   重走安装步骤恢复成 Admin 的版本。
+ * - 平台的成员与邀请命令（团队 SQL 03、04 授给 authenticated 的六个写命令）在阶段 A 关着：初始管理员、非成员与访客调用都被拒，
+ *   访客与登录账号都没有执行权；
+ * - 篡改演练：直接重跑团队 SQL 01～07，授权函数不变，核对只报出六个写命令重新获得 authenticated 的执行权；再装平台默认的授权函数（08），
+ *   核对指出授权函数不是产品的版本，重走安装步骤恢复成 Admin 的版本、六个写命令重新关上。
  * 安装集的演练（ADMIN-US-281，同在这个干净栈上）：
  * - AC#12：第一次安装之前，在平台四份脚本的每一份之后注入失败（`ADMIN_INSTALL_FAIL_AFTER`），断言整个事务回滚、库仍是空库、
  *   访客与登录角色在 `public` 里没有多出表权限、产品迁移没有执行；
@@ -347,10 +349,75 @@ async function pollOrdersDuring(owner, ownerId, orderId, work) {
 }
 
 /**
- * ADMIN-US-290 AC#2 的篡改演练：直接重跑团队 SQL 01～07（授权函数与核对都不变），再装平台默认的授权函数 08（核对指出授权函数不是产品的
- * 版本），重走安装步骤恢复。
+ * ADMIN-US-290 阶段 A 复核：平台的成员与邀请命令（团队 SQL 03、04）在阶段 A 关着，迁移 202611290001_team_grants.sql 收回它们的执行权。
+ * 以初始管理员（工作台的 manage）与一个非成员的身份、再以访客身份逐个调用（发自定义权限的邀请、接受、拒绝、撤销、调权限、退出），
+ * 每一次都要被拒，错误是 `permission denied for function <命令>`；另查目录，访客与登录账号对它们都没有执行权。
  */
-async function teamSqlDrill(owner, ownerEnv, installer) {
+async function teamWritersClosed(owner, ownerId) {
+  const team = deployedWorkspace.teamId;
+  const callers = { owner: ownerId, outsider: randomUUID(), anon: 'anon' };
+  const attempts = [
+    [
+      'owner',
+      'rx_team_invite',
+      "SELECT public.rx_team_invite($1, 'migration-check-probe', 'outsider@example.com', ARRAY['read', 'manage'], $2, 0)",
+      [team, Date.now() + 3600000]
+    ],
+    [
+      'outsider',
+      'rx_team_invitation_accept',
+      "SELECT public.rx_team_invitation_accept($1, 'migration-check-probe', 'probe-token')",
+      [team]
+    ],
+    [
+      'outsider',
+      'rx_team_invitation_decline',
+      "SELECT public.rx_team_invitation_decline($1, 'migration-check-probe', 'probe-token')",
+      [team]
+    ],
+    [
+      'owner',
+      'rx_team_invitation_revoke',
+      "SELECT public.rx_team_invitation_revoke($1, 'migration-check-probe', 1)",
+      [team]
+    ],
+    [
+      'owner',
+      'rx_team_set_permissions',
+      "SELECT public.rx_team_set_permissions($1, $2, ARRAY['read', 'manage'], 1)",
+      [team, callers.outsider]
+    ],
+    ['owner', 'rx_team_leave', 'SELECT public.rx_team_leave($1)', [team]]
+  ];
+  const open = [];
+  for (const [who, name, sql, values] of attempts)
+    for (const caller of [who, 'anon']) {
+      const { error } = await asCaller(owner, callers[caller], sql, values);
+      if (error !== `permission denied for function ${name}`) open.push(`${caller} ${name}: ${error ?? 'succeeded'}`);
+    }
+  const { rows } = await owner.query(
+    `SELECT p.proname AS name FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY ($1::text[])
+       AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))
+     ORDER BY 1`,
+    [attempts.map(([, name]) => name)]
+  );
+  return { closed: !open.length && !rows.length, open, executable: rows.map(row => row.name) };
+}
+
+/** 平台 SQL 绕过安装步骤重跑之后核对报出的偏差：团队 SQL 03、04 把阶段 A 关着的六个命令授回 authenticated（按基线的键序）。 */
+const writersReopened = installer =>
+  [...installer.closedTeamWriters]
+    .sort()
+    .map(
+      signature =>
+        `function ${signature} gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)`
+    );
+
+/**
+ * ADMIN-US-290 AC#2 的篡改演练：直接重跑团队 SQL 01～07（授权函数不变；核对只报出团队 SQL 重新开放的六个平台成员与邀请命令），再装
+ * 平台默认的授权函数 08（核对指出授权函数不是产品的版本），重走安装步骤恢复（授权函数回到 Admin 的版本，六个命令重新关上）。
+ */
+async function teamSqlDrill(owner, ownerEnv, installer, ownerId) {
   const before = await grantsDefinition(owner);
   for (const script of installer.teamScripts) await owner.query(await teamSql(script));
   const afterRerun = { definition: await grantsDefinition(owner), deviations: await installer.verifyInstallSet(owner) };
@@ -358,17 +425,20 @@ async function teamSqlDrill(owner, ownerEnv, installer) {
   const tampered = await installer.verifyInstallSet(owner);
   await nx(['run', 'admin-collaboration:install'], ownerEnv);
   const restored = { definition: await grantsDefinition(owner), deviations: await installer.verifyInstallSet(owner) };
+  const writersAfterRestore = await teamWritersClosed(owner, ownerId);
   return {
-    rerunKeepsAdminGrants:
-      JSON.stringify(afterRerun.definition) === JSON.stringify(before) && !afterRerun.deviations.length,
+    rerunKeepsAdminGrants: JSON.stringify(afterRerun.definition) === JSON.stringify(before),
+    rerunReopenedWritersDetected: JSON.stringify(afterRerun.deviations) === JSON.stringify(writersReopened(installer)),
     tamperDetected: tampered.includes(
       'rx_caller_grants() is not the product migration version (platform SQL ran again without the product migrations?)'
     ),
     restoredToAdminGrants:
       JSON.stringify(restored.definition) === JSON.stringify(before) && !restored.deviations.length,
+    writersClosedAfterRestore: writersAfterRestore.closed,
     afterRerun: afterRerun.deviations,
     tampered,
-    restored: restored.deviations
+    restored: restored.deviations,
+    writersAfterRestore
   };
 }
 
@@ -453,6 +523,7 @@ async function main() {
     const { logIds: seededLogs, orderId } = await seedWorkspaceLogs(owner, stack.ownerId);
     const firstStart = await installer.detectStartPoint(owner);
     const access = await ownerAccess(owner, stack.ownerId, orderId);
+    const writers = await teamWritersClosed(owner, stack.ownerId);
     const dataBefore = await dataDigest(owner);
     console.info('第二次安装（已装好的库走升级），期间以初始管理员身份不停读那张订单（ADMIN-US-290 AC#2）');
     let secondRun = 'ok';
@@ -469,7 +540,7 @@ async function main() {
     const dataAfter = await dataDigest(owner);
 
     console.info('演练：直接重跑团队 SQL，再装平台默认的授权函数，重走安装步骤恢复（ADMIN-US-290 AC#2）');
-    const teamDrill = await teamSqlDrill(owner, ownerEnv, installer);
+    const teamDrill = await teamSqlDrill(owner, ownerEnv, installer, stack.ownerId);
     console.info('演练：只执行平台升级的那一半（ADMIN-US-281 AC#5）');
     await platformTransaction(owner, platformDirectory, installer.platformScripts.upgrade);
     const halfUpgrade = await installer.verifyInstallSet(owner);
@@ -516,6 +587,10 @@ async function main() {
       noOrderDenialDuringUpgrade: upgradeReads.denials.length === 0 && upgradeReads.completed > 10,
       teamSqlRerunKeepsAdminGrants: teamDrill.rerunKeepsAdminGrants,
       teamTamperDetectedAndRestored: teamDrill.tamperDetected && teamDrill.restoredToAdminGrants,
+      // ADMIN-US-290 阶段 A 复核：平台的成员与邀请命令关着（被拒、没有执行权）；直接重跑团队 SQL 把它们授回去时核对逐个报出，
+      // 重走安装步骤之后重新关上
+      teamWriterRpcsClosed:
+        writers.closed && teamDrill.rerunReopenedWritersDetected && teamDrill.writersClosedAfterRestore,
       // 下面几项比对的数据里要有真的日志行，否则比的是两张空表
       workspaceLogsSeeded: seededLogs.length > 0 && dataBefore['public.rx_change'].rows >= seededLogs.length,
       upgradeHalfDetected: installer.productOverrides.every(notProductVersion),
@@ -561,6 +636,7 @@ async function main() {
         startPoint: firstStart,
         role: teamRole,
         access,
+        writers,
         upgradeReads,
         drill: teamDrill
       },

@@ -10,6 +10,7 @@ import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
 import {
   captureInstallSet,
+  closedTeamWriters,
   installBaselineFile,
   productOverrides,
   readInstallBaseline,
@@ -170,6 +171,16 @@ const verify = async (connection: InstallConnection = main.pool) =>
   );
 const grantsOf = (who: Identity) =>
   as(who, async client => (await client.query('SELECT scope, permissions FROM public.rx_caller_grants()')).rows);
+/**
+ * 团队 SQL 重跑之后、产品迁移重跑之前核对报出的偏差（ADMIN-US-290 阶段 A 复核）：团队 SQL 03、04 把阶段 A 关着的六个平台成员与邀请
+ * 命令授回 authenticated，按基线的键序逐个报出。
+ */
+const writersReopened = [...closedTeamWriters]
+  .sort()
+  .map(
+    signature =>
+      `function ${signature} gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)`
+  );
 
 beforeAll(async () => {
   [main, productOnly, partial] = await Promise.all([
@@ -590,14 +601,54 @@ describe('团队的作用域、团队 SQL 重跑与篡改演练、升级过程�
     }
   });
 
-  it('重跑团队 SQL 01～07：授权函数不变（OID、定义与执行权），每个人的授权不变，核对通过；篡改（装平台默认的 08）之后工作台的作用域没了、核对指出授权函数不是产品的版本，重走安装步骤恢复', async () => {
+  it('重跑团队 SQL 01～07：授权函数不变（OID、定义与执行权），每个人的授权不变，核对只报出平台的成员与邀请命令重新开放；这段时间里绕过 Admin 写进 rx_team 的成员与邀请，重走安装步骤之后撤掉；篡改（装平台默认的 08）之后工作台的作用域没了、核对指出授权函数不是产品的版本，重走安装步骤恢复', async () => {
     const people = [admin, editor, reader, unverified, outsider];
     const snapshot = async () => ({
       definition: await grantsDefinition(),
-      grants: await Promise.all(people.map(grantsOf))
+      grants: await Promise.all(people.map(grantsOf)),
+      teamInvitations: Number((await main.pool.query('SELECT count(*)::int AS n FROM rx_team.invitations')).rows[0].n)
     });
     const before = await snapshot();
     for (const script of teamScripts) await main.pool.query(await teamSql(script));
+    expect(await snapshot()).toEqual(before);
+    // 平台的团队 SQL 03、04 把成员与邀请命令重新授给 authenticated（阶段 A 由 Admin 的命令入口写成员）：核对逐个报出
+    expect(await verify()).toEqual(writersReopened);
+    // 这段时间里管理员绕过 Admin 给只读成员加上 manage、发一份自定义权限的平台邀请：授权快照的 team:<团队> 跟着变
+    const generation = Number(
+      (
+        await main.pool.query('SELECT generation FROM rx_team.members WHERE team_id = $1 AND user_id = $2', [
+          workspace.teamId,
+          reader.id
+        ])
+      ).rows[0].generation
+    );
+    const client = await main.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE authenticated');
+      await client.query(
+        "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
+        [JSON.stringify({ sub: admin.id, role: 'authenticated', aud: 'authenticated' }), admin.id]
+      );
+      await client.query("SELECT public.rx_team_set_permissions($1, $2, ARRAY['read', 'manage'], $3)", [
+        workspace.teamId,
+        reader.id,
+        generation
+      ]);
+      await client.query("SELECT public.rx_team_invite($1, 'window', $2, ARRAY['read', 'manage'], $3, 0)", [
+        workspace.teamId,
+        outsider.email,
+        Date.now() + 3600000
+      ]);
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+    expect(await grantsOf(reader)).toContainEqual({
+      scope: `team:${workspace.teamId}`,
+      permissions: ['read', 'manage']
+    });
+    expect(await installOn(main.pool)).toMatchObject({ mode: 'upgrade', team: teamScripts });
     expect(await snapshot()).toEqual(before);
     expect(await verify()).toEqual([]);
 
@@ -763,7 +814,7 @@ describe('重跑（AC#8）、只做了平台升级的一半（AC#5）与核对�
     expect(await verify()).toEqual([]);
   });
 
-  it('安装步骤的升级：平台脚本与产品的三个覆盖同一个事务提交，产品迁移重跑之前没有任何账号多出或失去权限，核对通过', async () => {
+  it('安装步骤的升级：平台脚本与产品的三个覆盖同一个事务提交，产品迁移重跑之前没有任何账号多出或失去授权与分区，核对只报出团队 SQL 重新开放的平台成员与邀请命令；产品迁移重跑之后核对通过', async () => {
     const people = [admin, editor, reader, unverified, outsider];
     const access = () =>
       Promise.all(people.map(async who => ({ grants: await grantsOf(who), buckets: await bucketsOf(who) })));
@@ -777,7 +828,9 @@ describe('重跑（AC#8）、只做了平台升级的一半（AC#5）与核对�
       await rm(none, { recursive: true, force: true });
     }
     expect(await access()).toEqual(before);
-    expect(await verify()).toEqual([]);
+    // 团队 SQL 03、04 重跑时把平台的成员与邀请命令授回 authenticated，产品迁移 202611290001_team_grants.sql 再收回、并撤掉这段时间里
+    // 绕过 Admin 写进 rx_team 的成员与邀请（见上面「重跑团队 SQL」用例）
+    expect(await verify()).toEqual(writersReopened);
     await rerunProductMigrations(main.pool);
     expect(await verify()).toEqual([]);
   }, 180_000);

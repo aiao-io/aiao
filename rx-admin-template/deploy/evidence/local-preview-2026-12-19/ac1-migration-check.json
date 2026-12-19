@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-19T11:46:32.099Z",
+  "at": "2026-12-19T14:32:34.348Z",
   "catalog": {
     "columnGrants": 550,
     "functions": 84,
@@ -45,6 +45,7 @@
     "teamSqlInstalled": true,
     "teamSqlRerunKeepsAdminGrants": true,
     "teamTamperDetectedAndRestored": true,
+    "teamWriterRpcsClosed": true,
     "upgradeHalfDetected": true,
     "workspaceLogsHiddenAfterRecovery": true,
     "workspaceLogsSeeded": true
@@ -87,7 +88,7 @@
       "rows": 0
     },
     "admin_private.commits": {
-      "md5": "4e6ae78f13ad59aff7f92295e67e5ef6",
+      "md5": "afdb6e9f418bc3cd4175b08a9a9df9e2",
       "rows": 1
     },
     "admin_private.invitations": {
@@ -95,7 +96,7 @@
       "rows": 0
     },
     "admin_private.memberships": {
-      "md5": "064377d73543c8d15156d7e0f6893f37",
+      "md5": "647c1c582872dfd6d7a761e6fad73760",
       "rows": 1
     },
     "admin_private.notifications": {
@@ -111,7 +112,7 @@
       "rows": 1
     },
     "admin_private.order_receipts": {
-      "md5": "efdc4138e058fc4a7b4d691b4b8b42d9",
+      "md5": "e55e0ca35d412a90c14e88f6a52dfdc4",
       "rows": 1
     },
     "admin_private.policies": {
@@ -127,7 +128,7 @@
       "rows": 0
     },
     "admin_private.refs": {
-      "md5": "1113bd933100b693f1062b7773e838d8",
+      "md5": "8902dcddfb5bfdc857ffbc3e9b0f2d6b",
       "rows": 1
     },
     "admin_private.reviews": {
@@ -135,7 +136,7 @@
       "rows": 0
     },
     "admin_private.schemas": {
-      "md5": "c3780ef21174607ad39fbf1294e1b2cd",
+      "md5": "3217d922f9ddc9eb5b441c619abcc544",
       "rows": 1
     },
     "admin_private.task_comparisons": {
@@ -155,11 +156,11 @@
       "rows": 0
     },
     "admin_private.workspaces": {
-      "md5": "7779ee43a5620a8ace4e3e4e60830143",
+      "md5": "e10a6c4aa11a0ca475bebb9d6740ab4d",
       "rows": 1
     },
     "public.admin_audit": {
-      "md5": "b8d018488e58d84654b43179b0a05e46",
+      "md5": "905aa8b111a7f4b323c1886a00bae5c0",
       "rows": 1
     },
     "public.admin_changes": {
@@ -167,15 +168,15 @@
       "rows": 0
     },
     "public.admin_order_items": {
-      "md5": "1e3375a2120ec0337444564cff694c46",
+      "md5": "c25a4aae1e2c3e3113df4a918a654a52",
       "rows": 1
     },
     "public.admin_orders": {
-      "md5": "67ad7150c9231904274715fe7fb928a2",
+      "md5": "715b297bbaf5d16ed2ebf0000867cb84",
       "rows": 1
     },
     "public.admin_shared": {
-      "md5": "c8014dba097963d414913ddb9f8665b4",
+      "md5": "eb51317ea6fd30d977297dd6127da4b7",
       "rows": 1
     },
     "public.admin_workspace_versions": {
@@ -183,23 +184,23 @@
       "rows": 1
     },
     "public.rx_backend": {
-      "md5": "edee214e7eb6cebf2e9df46f3b969f8c",
+      "md5": "2a930a6eb298c9205f6e5b74a504ca03",
       "rows": 1
     },
     "public.rx_branch": {
-      "md5": "f91cb647542917c8c6020e58a34bf887",
+      "md5": "c810669dcde68ef80fd6f6979118d00e",
       "rows": 1
     },
     "public.rx_change": {
-      "md5": "2b9abb20ccb024268b4c254ef2c389cf",
+      "md5": "6bfc86a1c564b1a2fbef507a3990808b",
       "rows": 2
     },
     "public.rx_change_history": {
-      "md5": "a716624c47e534fe118ab87520ab833f",
+      "md5": "50ff253b3c354067d2f9c2856a4c2a5e",
       "rows": 2
     },
     "public.rx_sync_entity": {
-      "md5": "7c3279b0e59479bab1c902d6d8291974",
+      "md5": "01a392f62d54b66edf2a08b49cdbe3ee",
       "rows": 5
     },
     "public.shared_records": {
@@ -231,7 +232,7 @@
       "rows": 0
     },
     "rx_team.members": {
-      "md5": "68b4e15651286cd5b70299df3ef8a01b",
+      "md5": "0497ee981e4b9e9f449cf81747e14fe3",
       "rows": 1
     },
     "rx_team.pull_operations": {
@@ -259,7 +260,7 @@
       "rows": 0
     },
     "rx_team.teams": {
-      "md5": "4570df3f7ede29e0f57ed99bd64d4192",
+      "md5": "c9cf8c6b57596ca0cec7738983879743",
       "rows": 1
     },
     "rx_team.trunk_commits": {
@@ -271,16 +272,16 @@
       "rows": 0
     }
   },
-  "directory": "acceptance/migration-check-20261219T114554",
+  "directory": "acceptance/migration-check-20261219T142938",
   "dumps": {
     "full": {
-      "bytes": 634626,
-      "lines": 17259,
-      "sha256": "caeb41463d3d3d9b966e512b37f74a09ecc0461b7189603528cfcbea8cb9b812"
+      "bytes": 634162,
+      "lines": 17260,
+      "sha256": "67bea30afc1a2b1846057d18c2c2b433c4a61f233c56416b813e84b0b1ee2119"
     },
     "product": {
-      "bytes": 473957,
-      "sha256": "22080e37e6131ad283148faedc228d0da5d6d64d45372969bd9298a30e1244a3"
+      "bytes": 473493,
+      "sha256": "438647c80535c2c0514ffa972487e9fe7635d75087f59318aaaeaf59b8441fee"
     }
   },
   "installDrills": {
@@ -438,7 +439,7 @@
     },
     {
       "name": "202611290001_team_grants.sql",
-      "sha256": "099097fc1d843d70ccc50c69bfcb1de81e75953c6ec847f5f14861cf09cd6fc8"
+      "sha256": "48163006182b9fb534eacec2afbba037ccc80be17b0f7015eb5d96979f1b33e6"
     },
     {
       "name": "202612010001_normalize_unique_keys.sql",
@@ -572,21 +573,41 @@
       "scopes": [
         "team:admin-template-local",
         "team:admin-template-local:app:assets",
-        "user:556dab81-9d06-4dd5-83b9-aa21d91645d8"
+        "user:871fe0d9-b5ec-4a75-8704-041ed39cec2c"
       ],
       "teamMembersListed": true,
       "teamRefsReadable": true
     },
     "drill": {
-      "afterRerun": [],
+      "afterRerun": [
+        "function rx_team_invitation_accept(p_team_id text, p_invitation_id text, p_token text) gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)",
+        "function rx_team_invitation_decline(p_team_id text, p_invitation_id text, p_token text) gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)",
+        "function rx_team_invitation_revoke(p_team_id text, p_invitation_id text, p_expected_version integer) gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)",
+        "function rx_team_invite(p_team_id text, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint, p_expected_version integer) gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)",
+        "function rx_team_leave(p_team_id text) gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)",
+        "function rx_team_set_permissions(p_team_id text, p_user_id text, p_permissions text[], p_expected_generation integer) gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)"
+      ],
       "rerunKeepsAdminGrants": true,
+      "rerunReopenedWritersDetected": true,
       "restored": [],
       "restoredToAdminGrants": true,
       "tamperDetected": true,
       "tampered": [
         "function rx_caller_grants() gained execute for anon",
+        "function rx_team_invitation_accept(p_team_id text, p_invitation_id text, p_token text) gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)",
+        "function rx_team_invitation_decline(p_team_id text, p_invitation_id text, p_token text) gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)",
+        "function rx_team_invitation_revoke(p_team_id text, p_invitation_id text, p_expected_version integer) gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)",
+        "function rx_team_invite(p_team_id text, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint, p_expected_version integer) gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)",
+        "function rx_team_leave(p_team_id text) gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)",
+        "function rx_team_set_permissions(p_team_id text, p_user_id text, p_permissions text[], p_expected_generation integer) gained execute for authenticated (Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran again without the product migrations?)",
         "rx_caller_grants() is not the product migration version (platform SQL ran again without the product migrations?)"
-      ]
+      ],
+      "writersAfterRestore": {
+        "closed": true,
+        "executable": [],
+        "open": []
+      },
+      "writersClosedAfterRestore": true
     },
     "role": {
       "collaboration_inherits": true,
@@ -614,8 +635,13 @@
       "kind": "installed"
     },
     "upgradeReads": {
-      "completed": 1143,
+      "completed": 645,
       "denials": []
+    },
+    "writers": {
+      "closed": true,
+      "executable": [],
+      "open": []
     }
   }
 }

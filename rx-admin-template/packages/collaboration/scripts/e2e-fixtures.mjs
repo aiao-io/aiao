@@ -111,9 +111,32 @@ WHERE s.team_id = ANY($1::text[]) AND s.entity = 'CatalogItem'
 /** 一个栈上同时只有一轮用例接管部署的工作台：会话级咨询锁的键。 */
 const takeoverLock = 'admin-e2e-deployed-workbench';
 
+/** 团队标识的上限（ADMIN-US-290 阶段 A：工作区镜像到 `rx_team.teams`，平台约束 `teams_topic_safe` 至多 64 个字符）。 */
+const teamIdLimit = 64;
+/** 团队标识可用的字符（字母、数字、下划线与连字符），按码点（`COLLATE "C"`）从小到大。 */
+const teamIdAlphabet = '-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz';
+
 /**
- * 已部署目标新建团队的标识：以栈上部署的那一个工作台（按团队标识与应用标识排序的第一个工作区，契约 C12）的团队标识开头，按码点排在
- * 它之后。用例的工作台因此不会变成部署的那一个（商品只发布它的、用户下的订单落进它，ADMIN-US-282、ADMIN-US-286）。库里还没有工作区时
+ * 排在 `first` 之后（按码点）的新团队标识，带 `-e2e-` 与 16 位随机十六进制：放得下时就是 `first` 加这段后缀；`first` 太长、加上后缀
+ * 超过 64 个字符时，保留 `first` 的前缀，把前缀之后的那个字符换成码点更大的一个，再接后缀（那个字符已是 `z` 时往前挪一位）。
+ * `first` 的前 43 个字符全是 `z` 时没有这样的标识，抛错。
+ * @param {string} first 部署的那一个工作台的团队标识（合法的平台团队标识）
+ * @returns {string}
+ */
+function teamIdAfter(first) {
+  const suffix = `-e2e-${randomUUID().replaceAll('-', '').slice(0, 16)}`;
+  if (first.length + suffix.length <= teamIdLimit) return `${first}${suffix}`;
+  for (let at = teamIdLimit - suffix.length - 1; at >= 0; at--) {
+    const next = teamIdAlphabet[teamIdAlphabet.indexOf(first[at]) + 1];
+    if (next) return `${first.slice(0, at)}${next}${suffix}`;
+  }
+  throw new Error(`No fixture team id within ${teamIdLimit} characters sorts after the deployed team ${first}`);
+}
+
+/**
+ * 已部署目标新建团队的标识：按码点排在栈上部署的那一个工作台（按团队标识与应用标识排序的第一个工作区，契约 C12）的团队标识之后，
+ * 通常就以它开头（{@link teamIdAfter}）。用例的工作台因此不会变成部署的那一个（商品只发布它的、用户下的订单落进它，ADMIN-US-282、
+ * ADMIN-US-286）；标识不超过平台团队标识的 64 个字符（ADMIN-US-290 阶段 A），部署的团队标识再长也建得出工作区。库里还没有工作区时
  * 是随机 UUID。直接按工作区表排序（与 `admin_private.deployed_workspace()` 同一个次序），不依赖 202612130282 之后才有的函数。
  * @param {import('pg').Pool} pool 迁移所有者的连接池
  * @returns {Promise<string>}
@@ -122,7 +145,7 @@ export async function teamAfterDeployed(pool) {
   const { rows } = await pool.query(
     'SELECT team_id FROM admin_private.workspaces ORDER BY team_id COLLATE "C", app_id COLLATE "C" LIMIT 1'
   );
-  return rows.length ? `${rows[0].team_id}-e2e-${randomUUID()}` : randomUUID();
+  return rows.length ? teamIdAfter(rows[0].team_id) : randomUUID();
 }
 
 /**
