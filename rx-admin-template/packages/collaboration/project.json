@@ -240,6 +240,18 @@
         "description": "ADMIN-US-226 V6: direct-push composite command (branch, upload, change request, preview with checks, merge) inside one Edge Function request on 10k records / 1000 commits, measured with a measurement-only entry"
       }
     },
+    "benchmark-append-lock": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["^build"],
+      "options": {
+        "cwd": "rx-admin-template/packages/collaboration",
+        "command": "vitest run --config vitest.bench.config.mts"
+      },
+      "metadata": {
+        "description": "根 roadmap 批次 23 副线「全库咨询锁的并发基准」：一次性库上并发跑购物车推送、结算与取消、成员建单与发布合并，按并发数逐档记吞吐、耗时分位与排日志锁（rx_change_serialize_append）的时间；参数见 bench/append-lock.bench.ts，不进 test / test-integration"
+      }
+    },
     "e2e": {
       "dependsOn": ["build-server"]
     },
