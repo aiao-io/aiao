@@ -294,13 +294,17 @@ export function useBoard(rx: AiaoRx, options?: UseBoardOptions): UseBoardReturn 
   );
   subs.add(restoring$.subscribe(value => void (restoring.value = value)));
 
+  let fellBack = false;
   subs.add(
     boards$.subscribe({
       next: list => {
         const selected = boardId$.value;
-        if (list.some(board => board.id === selected)) return;
-        const target = list.find(board => board.id === storage.get(LAST_BOARD_KEY)) ?? list[0];
-        const next = target?.id ?? null;
+        const stored = storage.get(LAST_BOARD_KEY);
+        const remembered = list.find(board => board.id === stored);
+        // 首个快照可能早于记下的那块板的写入：当时落到了第一块（fellBack），它一出现就换过去；用户自己选过就不再换
+        if (list.some(board => board.id === selected) && !(fellBack && remembered)) return;
+        const next = (remembered ?? list[0])?.id ?? null;
+        fellBack = remembered === undefined && stored !== null;
         if (next === selected) return;
         boardId$.next(next);
         currentBoardId.value = next;
@@ -342,6 +346,7 @@ export function useBoard(rx: AiaoRx, options?: UseBoardOptions): UseBoardReturn 
   };
 
   const selectBoard = (boardId: UUID): void => {
+    fellBack = false;
     storage.set(LAST_BOARD_KEY, boardId);
     boardId$.next(boardId);
     currentBoardId.value = boardId;

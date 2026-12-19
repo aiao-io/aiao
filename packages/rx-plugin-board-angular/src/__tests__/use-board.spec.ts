@@ -181,6 +181,25 @@ describe('useBoard（Angular 桥接）', () => {
     expect(reopened.currentBoardId()).toBe(second.id);
   });
 
+  it('记下的板在首个快照里还没有时先落到第一块，它出现后换过去；用户自己选过就不再换', async () => {
+    let last: string | null = 'not-yet-created';
+    const storage = { get: () => last, set: (_key: string, value: string) => void (last = value) };
+    const first = await board.actions.createBoard({ title: '第一块' });
+    const bound = TestBed.runInInjectionContext(() => useBoard(rx, { storage }));
+    await waitFor(() => bound.currentBoardId() === first.id, '先落到第一块');
+    const remembered = await board.actions.createBoard({ title: '记下的板' });
+    last = remembered.id;
+    await board.actions.createBoard({ title: '再一块' });
+    await waitFor(() => bound.currentBoardId() === remembered.id, '记下的板出现后换过去');
+
+    bound.selectBoard(first.id);
+    const other = await board.actions.createBoard({ title: '别处记下的' });
+    last = other.id;
+    await board.actions.createBoard({ title: '又一块' });
+    await waitFor(() => bound.boards().length === 5, '五块板');
+    expect(bound.currentBoardId()).toBe(first.id);
+  });
+
   it('恢复中撤销重做均拒绝，退出恢复后历史仍完整', async () => {
     const created = await board.actions.createBoard({ title: '板' });
     await waitFor(() => board.currentBoardId() === created.id, '选板');

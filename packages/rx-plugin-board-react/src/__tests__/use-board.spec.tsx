@@ -73,6 +73,29 @@ describe('useBoard（React 桥接）', () => {
     await waitFor(() => board().currentBoardId === next.id, '选中新板');
   });
 
+  it('记下的板在首个快照里还没有时先落到第一块，它出现后换过去；用户自己选过就不再换', async () => {
+    let last: string | null = 'not-yet-created';
+    const storage = { get: () => last, set: (_key: string, value: string) => void (last = value) };
+    const first = await run(() => board().actions.createBoard({ title: '第一块' }));
+    const bound = renderHook(() => useBoard(rx, { storage }));
+    try {
+      await waitFor(() => bound.result.current.currentBoardId === first.id, '先落到第一块');
+      const remembered = await run(() => board().actions.createBoard({ title: '记下的板' }));
+      last = remembered.id;
+      await run(() => board().actions.createBoard({ title: '再一块' }));
+      await waitFor(() => bound.result.current.currentBoardId === remembered.id, '记下的板出现后换过去');
+
+      act(() => bound.result.current.selectBoard(first.id));
+      const other = await run(() => board().actions.createBoard({ title: '别处记下的' }));
+      last = other.id;
+      await run(() => board().actions.createBoard({ title: '又一块' }));
+      await waitFor(() => bound.result.current.boards.length === 5, '五块板');
+      expect(bound.result.current.currentBoardId).toBe(first.id);
+    } finally {
+      bound.unmount();
+    }
+  });
+
   it('自定义存储绕过被浏览器禁止访问的本地存储', async () => {
     rendered.unmount();
     const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
