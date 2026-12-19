@@ -2124,7 +2124,7 @@ export class TeamTasks {
   }
   /**
    * 主干落地（拉取与合并之后的落地共用，在独占段内）：把云端主干导入非激活的主干镜像（给了 `until` 时只到它，{@link importMain}），
-   * 全程停在原位置、不切换（US-332）；停在「主干」位置时从新的本机主干头另建一条分支、切过去（唯一的一次切换）、删掉旧的。下载或导入
+   * 全程停在原位置、不切换（US-332）；导入之后停在「主干」位置时在新的本机主干头重建它（{@link followTrunk}）。下载或导入
    * 中途失败时原位置不动，已落地的版本不回退。主干镜像上有本机修改（误写）时停到镜像上再抛出（{@link strandOnMirror}）。
    */
   private async landMain(
@@ -2135,18 +2135,36 @@ export class TeamTasks {
     const database = this.databaseOf(context);
     const entry = this.entryOf(context);
     const scope = scopeOf(context);
-    const trunk = entry.nameSource === 'unnamed' && !(await this.branchStatus(database, context)).entryCount;
+    // 未命名的位置落地后可能要重建：先核对库还停在它上面（其他页面切走了时零变化拒绝）；重不重建等导入之后再判定
+    if (entry.nameSource === 'unnamed') await this.branchStatus(database, context);
     await reachTestPoint('pull-landing');
     const { summary, head, failed } = await this.importMain(database, scope, entry.branchId, download, until);
     if (failed) throw failed.error;
-    if (trunk && head !== entry.base) {
-      const branchId = taskBranchId(context.taskId);
-      await this.branchAt(database, branchId, head, { sourceBranchId: sharedBranchId });
-      await database.switchBranch(branchId);
-      await database.removeBranch(entry.branchId);
-      this.ledger.write(context, current => ({ ...current!, branchId, base: head, remoteHead: head }));
-    }
+    await this.followTrunk(database, context, head);
     return { summary, view: await this.read(database, context) };
+  }
+  /**
+   * 拉取落地之后停在「主干」位置（未命名、没有修改）时在新的本机主干头重建它：从镜像的新头另建一条分支、切过去（唯一的一次切换）、
+   * 删掉旧的。是否停在「主干」位置在导入之后按此刻的本机记录与工作树判定，不用拉取开始时的：拉取不切换（US-332），下载与导入期间本页
+   * 或另一个标签页的保存照常落在这条分支上，有了修改就按停在分支上落地，修改原样保留、可推送。有修改的分支一律不删（ADMIN-US-249）：
+   * 切过去之后旧分支不再可写，删之前从分支汇总再核对一次，建分支与切换的间隙里仍有保存落进旧分支时切回它、删掉新建的空分支。
+   *
+   * @param head - 落地后的本机主干头
+   */
+  private async followTrunk(database: TeamDatabase, context: Context, head: string): Promise<void> {
+    const entry = this.entryOf(context);
+    if (entry.nameSource !== 'unnamed' || head === entry.base) return;
+    if ((await this.branchStatus(database, context)).entryCount) return;
+    const branchId = taskBranchId(context.taskId);
+    await this.branchAt(database, branchId, head, { sourceBranchId: sharedBranchId });
+    await database.switchBranch(branchId);
+    if (await entryCountOf(database, entry.branchId)) {
+      await database.switchBranch(entry.branchId);
+      await database.removeBranch(branchId);
+      return;
+    }
+    await database.removeBranch(entry.branchId);
+    this.ledger.write(context, () => ({ ...this.entryOf(context), branchId, base: head, remoteHead: head }));
   }
   /**
    * 把云端主干在本机主干头之后的版本导入非激活的主干镜像（拉取、合并之后的落地与更新分支的第一段共用，在独占段内、停在 `origin` 上，

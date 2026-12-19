@@ -2285,6 +2285,9 @@ export class CollaborationController extends EventTarget {
     }
     const { summary, view } = landed;
     if (this.task?.context.taskId === open.context.taskId) this.task = view;
+    // 拉取不切换（US-332）：落地期间有保存写进了「主干」位置（遮罩下不得名），内核保留修改、不重建，这里补上保存即得名（ADMIN-US-249，同 showTask）
+    if (this.task === view && view.nameSource === 'unnamed' && (view.saved > 0 || view.unpushed > 0))
+      void this.afterWrite().catch(error => this.failure(error));
     await this.followMergedPull(view);
     await this.followSucceeded(view, epoch);
     this.changed();

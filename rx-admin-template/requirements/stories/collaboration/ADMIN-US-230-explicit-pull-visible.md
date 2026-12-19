@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: ADMIN-EPIC-006
 created: 2026-11-29
-updated: 2026-12-18
+updated: 2026-12-19
 tags: [admin, sync, pull, collaboration]
 dependsOn: [ADMIN-US-206, ADMIN-US-219, ADMIN-US-226, ADMIN-US-227, ADMIN-US-249, ADMIN-US-250]
 capabilities: [rx:US-319, rx:US-306, rx:US-314]
@@ -192,7 +192,7 @@ ADMIN-US-227 交付时内核的 `pull` 执行今天的 `refresh(true)`，云端�
 
 - 主干落地（`client/team-tasks.ts` 的 `landMain()` / `importMain()`，拉取与合并之后的落地共用）不再「切到主干镜像 → 导入 → 切回」：逐页 `importCommitsToBranch('main', commits, { expectedHeadRevision })` 导入非激活的主干镜像（`mirrorLanding()`），头修订号先从分支汇总（根 US-330 `branchSummary()`）读，之后换成每页交回的那一个；全程停在原位置，拉取期间经普通写入口的保存落在这条分支上。逐页导入的公共例程 `pull()` 改为由调用方交入导入的那一步（`land`），首次载入与新设备打开任务仍停在主干镜像或任务分支上导入当前分支（`intoCurrent()`）。
 - 拉取摘要不再切到镜像读 `exportCommits()`：落地的各页原样记下，`summarizePull()` 按它们走第一父链；落地后的本机主干头从分支汇总读。
-- 停在「主干」位置时从镜像的新头另建一条分支：平台的 `createBranchFromCommit()` 原本只认当前分支历史里的提交，本轮在平台补了 `sourceBranchId`（三端对称，证据在根 US-332），不切到镜像就能建，之后切到新分支（这是唯一的一次切换）、删掉旧的。
+- 停在「主干」位置时从镜像的新头另建一条分支：平台的 `createBranchFromCommit()` 原本只认当前分支历史里的提交，本轮在平台补了 `sourceBranchId`（三端对称，证据在根 US-332），不切到镜像就能建，之后切到新分支（这是唯一的一次切换）、删掉旧的。是否停在「主干」位置在导入之后、同一独占段里按此刻的本机记录与工作树判定，不用拉取开始时的（`landMain()` / `followTrunk()`）：拉取不切换，落地期间本页或另一个标签页的保存照常写进这条未命名分支，它有了修改就按停在分支上落地（不重建、不删，修改原样保留、计入 ↑N、可推送）；切到新分支之后、删旧分支之前再从分支汇总核对一次，建分支与切换的间隙里仍有保存落进旧分支时切回它、删掉新建的空分支，有修改的分支一律不删。遮罩期间本页不得名，拉取结束后控制器补上保存即得名（`client/controller.ts` 的 `pullMain()`，同进入时的补名）。单测：`src/client/team-tasks.spec.ts` 的「停在「主干」位置拉取、下载期间保存落在这条未命名分支上……」「停在「主干」位置拉取、重建时保存落进旧分支……」，`src/client/controller.spec.ts` 的「停在「主干」位置拉取、遮罩期间有保存写进这条分支……」。
 - 更新分支第一段（ADMIN-US-256）的「在线时先取回云端主干」挪到切到镜像之前、走同一个 `importMain()`；读主干一侧的取值仍要停在镜像上（按标识读只读当前分支）。
 - 注入点 `pull-landing` 的位置不变（开始落地、尚未导入），此刻库仍在原位置；注入点 `mirror-import` 照旧交回平台的拒绝，归类表不变（`client/local-copy-repair.ts`，目标仍按主干镜像归类）。拉取落地期间另一个标签页带预期分支的写入照常写进这条分支，不再被写入前置条件拒绝（ADMIN-US-250 AC#8、AC#9 的用例随之改写）。
 

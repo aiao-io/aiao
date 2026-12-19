@@ -4521,6 +4521,40 @@ describe('多标签页的锁与跟随（ADMIN-US-250）', () => {
     expect(order).toEqual(['gate', 'begin']);
     expect(controller.gate).toBeNull();
   });
+  it('停在「主干」位置拉取、遮罩期间有保存写进这条分支（拉取不切换，US-332）：落地保留修改、不重建，结束后补上保存即得名、不再停在「主干」位置（ADMIN-US-249）', async () => {
+    const locks = new MemoryLocks();
+    const hub = new MemoryChannelHub();
+    const { controller, space, database, ledger, exchange } = await setup(
+      scope => new SpaceLock(JSON.stringify([scope.userId, scope.teamId, scope.appId]), 'tab-a', locks, hub.open())
+    );
+    ledger.markSpaceLoaded({ userId: 'alice', teamId: 'team', appId: 'assets' });
+    live(controller, space);
+    await database.switchBranch(sharedBranchId);
+    await controller.selectWorkspace({ teamId: 'team', appId: 'assets', name: 'Team' });
+    const trunk = await database.currentBranch();
+    expect(controller.task).toMatchObject({ branchId: trunk, nameSource: 'unnamed', saved: 0 });
+    await mergedShared(space);
+    await controller.refresh();
+    const download = memoryDownload(space);
+    let saved = false;
+    exchange.mockImplementation(async (_workspace, branch, known) => {
+      // 下载途中、遮罩已起：库仍停在这条分支上，一次保存照常写进它（遮罩期间本页不得名）
+      if (!saved && controller.gate?.reason === 'busy') database.edit('saved-during-pull');
+      saved = true;
+      return download(branch, known);
+    });
+    await controller.pullMain();
+    expect(database.branches.get(trunk)?.entries.map(entry => entry.entityId)).toEqual(['saved-during-pull']);
+    await vi.waitFor(() =>
+      expect(controller.task).toMatchObject({
+        branchId: trunk,
+        name: `${alice.email.split('@')[0]}的修改`,
+        nameSource: 'system',
+        saved: 1
+      })
+    );
+    expect(controller.gate).toBeNull();
+  });
   it('首次载入期间不叠遮罩：载入页已挡住页面并写明正在载入，本页的进入与另一个标签页的进入都不起遮罩（ADMIN-US-250 AC#14）', async () => {
     const locks = new MemoryLocks();
     const hub = new MemoryChannelHub();

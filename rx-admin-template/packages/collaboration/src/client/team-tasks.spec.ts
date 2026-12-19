@@ -2709,6 +2709,74 @@ describe('团队库桩的注入：导入被拒与版本图损坏（ADMIN-US-236�
     expect(pulled.summary.versions.map(version => version.id)).toEqual([second.commitId]);
   });
 
+  /** 停在「主干」位置（未命名、没有修改）；云端主干上多了一个版本。 */
+  async function onTrunk() {
+    const { database, tasks } = await memoryDevice();
+    await tasks.enterSpace(scope, async () => ({ head: database.branch().head, more: false, commits: [] }));
+    const trunk = await tasks.locate(scope);
+    const root = database.branch().head;
+    const record = exchangeRecordOf(
+      taskCommit({ id: uuidv7(), parent: root, authorId: admin.id, message: '云端', changes: [] })
+    );
+    return { database, tasks, trunk, root, record };
+  }
+
+  it('停在「主干」位置拉取、下载期间保存落在这条未命名分支上（拉取不切换，US-332）：导入之后按此刻重新判定，有修改就不重建、不删分支，记录还在、计入 ↑N，随后照常保存即得名（ADMIN-US-249）', async () => {
+    const { database, tasks, trunk, root, record } = await onTrunk();
+    let saved = false;
+    database.log.length = 0;
+    const pulled = await tasks.pullMain(trunk.context, async () => {
+      // 下载途中：库仍停在这条分支上、可写，本页或另一个标签页的保存照常写进它
+      if (!saved) database.edit('saved-during-pull');
+      saved = true;
+      return { head: record.commitId, more: false, commits: [record] };
+    });
+    expect(database.branches.get(sharedBranchId)!.head).toBe(record.commitId);
+    expect(tasks.ledger.mainHead(scope)).toBe(record.commitId);
+    // 按停在分支上的落地：一次都不切、不建也不删，保存的记录留在原分支上
+    expect(database.log.filter(line => /^(switch|branch|remove):/.test(line))).toEqual([]);
+    expect(await database.currentBranch()).toBe(trunk.branchId);
+    expect(database.branches.get(trunk.branchId)?.entries.map(entry => entry.entityId)).toEqual(['saved-during-pull']);
+    expect(pulled.view).toMatchObject({ branchId: trunk.branchId, base: root, saved: 1 });
+    expect(await tasks.nameOnSave(trunk.context, 'admin')).toMatchObject({
+      name: 'admin的修改',
+      nameSource: 'system',
+      branchId: trunk.branchId,
+      saved: 1
+    });
+  });
+
+  it('停在「主干」位置拉取、重建时保存落进旧分支（建新分支与切过去的间隙里）：删之前核对出旧分支有修改，切回旧分支、删掉新建的空分支，有修改的分支不删', async () => {
+    const { database, tasks, trunk, root, record } = await onTrunk();
+    const create = database.tree.createBranchFromCommit;
+    vi.spyOn(database.tree, 'createBranchFromCommit').mockImplementationOnce(async (...args) => {
+      // 重新判定之后、切到新分支之前：库仍停在旧分支上，另一个标签页的保存还能写进它
+      database.edit('saved-while-branching');
+      return create(...args);
+    });
+    database.log.length = 0;
+    const pulled = await tasks.pullMain(trunk.context, async () => ({
+      head: record.commitId,
+      more: false,
+      commits: [record]
+    }));
+    const moves = database.log.filter(line => /^(switch|branch|remove):/.test(line));
+    const fresh = moves[0].replace(/^branch:/, '').replace(/@.*$/, '');
+    expect(moves).toEqual([
+      `branch:${fresh}@${record.commitId}`,
+      `switch:${fresh}`,
+      `switch:${trunk.branchId}`,
+      `remove:${fresh}`
+    ]);
+    expect(await database.branchIds()).not.toContain(fresh);
+    expect(await database.currentBranch()).toBe(trunk.branchId);
+    expect(database.branches.get(trunk.branchId)?.entries.map(entry => entry.entityId)).toEqual([
+      'saved-while-branching'
+    ]);
+    expect(pulled.view).toMatchObject({ branchId: trunk.branchId, base: root, saved: 1 });
+    expect(tasks.ledger.read(trunk.context)).toMatchObject({ branchId: trunk.branchId, base: root });
+  });
+
   it('注入版本图损坏（corrupt）：损坏分支上存版本、放弃与导出都抛平台的 commit_graph_corrupted（带分支与版本），归需要重新载入；读状态与差异、切离照常，切回被拒', async () => {
     const { database, tasks, branch } = await onBranch();
     const head = database.branch().head;
