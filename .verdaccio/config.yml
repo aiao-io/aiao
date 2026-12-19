@@ -1,6 +1,10 @@
 # path to a directory with all packages
 storage: ../tmp/local-registry/storage
 
+# verdaccio's default request limit is 10mb; @aiao/rx-adapter-pglite ships the
+# pglite browser worker (~50mb), which npm accepts but the default rejects with 413
+max_body_size: 100mb
+
 # a list of other known repositories we can talk to
 uplinks:
   npmjs:
