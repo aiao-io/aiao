@@ -110,6 +110,9 @@ describe('rxClientGeneratorVitePlugin integration', () => {
       root: fixture.root,
       logLevel: 'silent',
       resolve: { alias: { '@aiao/rx': rxEntry } },
+      // 用例只看插件的重新生成与整页刷新：依赖预构建在后台往 .vite/deps_temp_* 写，关服务器不等它，
+      // 拆夹具时删目录会撞上 ENOTEMPTY。关掉自动发现、不列 include 即整个关掉预构建
+      optimizeDeps: { noDiscovery: true },
       plugins: [
         rxClientGeneratorVitePlugin({
           entities: [fixture.entityFile],
