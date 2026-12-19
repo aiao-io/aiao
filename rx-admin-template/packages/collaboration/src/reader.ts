@@ -775,19 +775,19 @@ export class CollaborationReader {
   }
   /**
    * 邀请预览（读取函数 `admin_invitation_preview`，ADMIN-US-245）：受邀人还不是成员，工作区投影读不到，这是第一个对非成员开放的
-   * 读面。入参是令牌摘要（SHA-256 的十六进制小写，由浏览器求出；摘要不能用来加入，加入要明文令牌）。
+   * 读面。ADMIN-US-290 阶段 M 起邀请属于团队（平台的邀请表），预览按团队读，不带应用。入参是令牌摘要（SHA-256 的十六进制小写，由浏览器
+   * 求出；摘要不能用来加入，加入要明文令牌）。
    * 身份不满足（邀请标识或令牌不对、登录邮箱与受邀邮箱不同或未验证）时返回 null，不区分原因；其余按
    * {@link InvitationPreview} 的状态返回，只有可加入与已是成员两种带内容。
    *
-   * @param workspace - 邀请所属的工作区
+   * @param teamId - 邀请所属的团队
    * @param id - 邀请标识
    * @param tokenDigest - 令牌的 SHA-256 摘要
    * @returns 预览；身份不满足时为 null
    */
-  invitationPreview(workspace: WorkspaceEntry, id: string, tokenDigest: string): Promise<InvitationPreview | null> {
+  invitationPreview(teamId: string, id: string, tokenDigest: string): Promise<InvitationPreview | null> {
     return this.source().call<InvitationPreview>('admin_invitation_preview', {
-      p_team_id: workspace.teamId,
-      p_app_id: workspace.appId,
+      p_team_id: teamId,
       p_invitation_id: id,
       p_token_hash: tokenDigest
     });

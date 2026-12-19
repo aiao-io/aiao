@@ -96,14 +96,14 @@ describe('可加入的邀请（AC#2）', () => {
     expect(actions.preview).toHaveBeenCalledWith(ticket);
   });
 
-  it('点「加入」：用同一份令牌与一个幂等键发加入命令，成功后卡片收起、令牌随之离开内存', async () => {
+  it('点「加入」：用同一份令牌经平台接受（没有幂等键，ADMIN-US-290 阶段 M），成功后卡片收起、令牌随之离开内存', async () => {
     const { card, actions, click } = setup();
     card.open(link);
     await vi.waitFor(() => expect(stateOf(card)).toBe('joinable'));
     click('invite-join');
     await vi.waitFor(() => expect(card.visible()).toBe(false));
     expect(actions.join).toHaveBeenCalledTimes(1);
-    expect(actions.join).toHaveBeenCalledWith(ticket, expect.stringMatching(/^[0-9a-f-]{36}$/));
+    expect(actions.join.mock.calls).toEqual([[ticket]]);
     expect(actions.decline).not.toHaveBeenCalled();
     expect(card.node.hidden).toBe(true);
     expect(card.node.innerHTML).toBe('');
@@ -126,7 +126,7 @@ describe('拒绝（AC#3）', () => {
     await vi.waitFor(() => expect(find('invite-decline-confirm')).not.toBeNull());
     click('invite-decline-confirm');
     await vi.waitFor(() => expect(stateOf(card)).toBe('declined'));
-    expect(actions.decline).toHaveBeenCalledWith(ticket, expect.any(String));
+    expect(actions.decline.mock.calls).toEqual([[ticket]]);
     expect(actions.leave).toHaveBeenCalledTimes(1);
     expect(text()).toContain('这份邀请已被拒绝，如需加入请管理员重发邀请');
     expect(find('invite-join')).toBeNull();
@@ -261,7 +261,7 @@ describe('回执丢失、结果不确定（AC#11）', () => {
     expect(actions.join).toHaveBeenCalledTimes(1);
   });
 
-  it('加入核对不出：写明结果未确认并给出「重试」，重试用原幂等键与令牌，成功后收起', async () => {
+  it('加入核对不出：写明结果未确认并给出「重试」，重试再用同一份令牌接受（平台按邀请的状态返回原结果），成功后收起', async () => {
     const { card, actions, click, text } = setup();
     actions.join.mockRejectedValueOnce(lost());
     card.open(link);
@@ -276,7 +276,7 @@ describe('回执丢失、结果不确定（AC#11）', () => {
     expect(actions.join.mock.calls[1]).toEqual(actions.join.mock.calls[0]);
   });
 
-  it('拒绝：重读预览，状态为已拒绝即已生效；核对不出时给出「重试」，重试沿用原幂等键', async () => {
+  it('拒绝：重读预览，状态为已拒绝即已生效；核对不出时给出「重试」，重试再用同一份令牌拒绝', async () => {
     const effective = setup([joinable, { status: 'declined' }]);
     effective.actions.decline.mockRejectedValueOnce(lost());
     effective.card.open(link);

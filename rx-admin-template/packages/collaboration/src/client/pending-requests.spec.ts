@@ -2,11 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   branchCommands,
   commandName,
-  declareUnrecorded,
   operationIdOf,
   pendingRecord,
   reconcilesBefore,
-  recordsPending,
   uncertainItem,
   type PendingRequest
 } from './pending-requests.js';
@@ -120,10 +118,9 @@ describe('待确认请求（ADMIN-US-232）', () => {
     expect(fork.command).not.toHaveProperty('commits');
   });
 
-  it('声明为不落盘的命令类型（请求体带明文令牌）不写记录；命令的说法有兜底的统称', () => {
-    declareUnrecorded('fixture-token-command');
-    expect(recordsPending('fixture-token-command')).toBe(false);
-    expect(recordsPending('thread')).toBe(true);
+  it('成员与邀请动作不进待确认记录（ADMIN-US-290 阶段 M），没有它们的说法；命令的说法有兜底的统称', () => {
+    for (const type of ['invite', 'revoke_invite', 'accept_invite', 'decline_invite', 'member', 'leave'])
+      expect(commandName(type), type).toBe('云端操作');
     expect(commandName('merge')).toBe('合并');
     expect(commandName('something-new')).toBe('云端操作');
   });

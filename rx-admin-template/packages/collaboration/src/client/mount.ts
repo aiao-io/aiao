@@ -368,21 +368,28 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
   };
   /**
    * 邀请的落地卡片（ADMIN-US-245）：不经 `perform`——命令被拒与结果不确定都由卡片自己按预览、成员投影核对并换呈现，
-   * 不弹全局的失败提示。令牌与幂等键只在卡片的内存里，不写任何本机存储。
+   * 不弹全局的失败提示。令牌只在卡片的内存里，不写任何本机存储；接受与拒绝经平台的 RPC（ADMIN-US-290 阶段 M），没有幂等键。
    */
+  /**
+   * 平台确定失败的拒绝（`failed`：函数没有执行权等，ADMIN-US-290 阶段 M）照实提示：卡片随后重读预览换呈现，提示写明这次没有完成。
+   */
+  const shownIfFailed = (work: Promise<void>) =>
+    work.catch((error: unknown) => {
+      if (error instanceof CollaborationError && error.code === 'failed') void controller.failure(error);
+      throw error;
+    });
   const landingActions: InvitationCardActions = {
     preview: ticket => controller.previewInvitation(ticket),
-    join: async (ticket, operationId) => {
+    join: async ticket => {
       accepting = true;
       try {
-        await controller.acceptInvitation(ticket.teamId, ticket.appId, ticket.id, ticket.token, operationId);
+        await shownIfFailed(controller.acceptInvitation(ticket.teamId, ticket.appId, ticket.id, ticket.token));
       } finally {
         accepting = false;
       }
       afterJoin();
     },
-    decline: (ticket, operationId) =>
-      controller.declineInvitation(ticket.teamId, ticket.appId, ticket.id, ticket.token, operationId),
+    decline: ticket => shownIfFailed(controller.declineInvitation(ticket.teamId, ticket.id, ticket.token)),
     joined: async ticket => {
       accepting = true;
       try {

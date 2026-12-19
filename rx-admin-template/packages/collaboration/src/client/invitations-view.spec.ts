@@ -65,9 +65,15 @@ function setup(invitations: InvitationSummary[], options: { online?: boolean; he
     user: { id: 'alice', email: 'alice@example.test', verified: true },
     online: options.online ?? true,
     snapshot,
-    run: vi.fn<(command: Record<string, unknown>, operationId?: string) => Promise<Record<string, unknown>>>(
-      async () => ({})
-    ),
+    // 撤销与重发经平台的 RPC（ADMIN-US-290 阶段 M）：重发的令牌由平台生成
+    revokeInvitation: vi.fn<(id: string, expectedVersion: number) => Promise<void>>(async () => undefined),
+    inviteMember: vi.fn<
+      (target: Parameters<CollaborationController['inviteMember']>[0]) => Promise<{
+        invitationId: string;
+        version: number;
+        token: string;
+      }>
+    >(async target => ({ invitationId: target.id, version: target.expectedVersion + 1, token: 'e'.repeat(64) })),
     refresh: vi.fn(async () => undefined)
   };
   const view = invitationsView(controller as unknown as CollaborationController, strict);
@@ -140,12 +146,11 @@ describe('五种状态与可用的操作（AC#3）', () => {
     ]);
   });
 
-  it('撤销：按行上的标识与版本发命令', async () => {
+  it('撤销：按行上的标识与版本经平台撤销', async () => {
     const { controller, row, click } = setup([invitation('i2', 'b@example.test', 'pending', { version: 3 })]);
     click(row('i2'), 'invitation-revoke');
-    await vi.waitFor(() =>
-      expect(controller.run).toHaveBeenCalledWith({ type: 'revoke_invite', id: 'i2', expectedVersion: 3 })
-    );
+    await vi.waitFor(() => expect(controller.revokeInvitation).toHaveBeenCalledWith('i2', 3));
+    expect(controller.inviteMember).not.toHaveBeenCalled();
   });
 
   it('重发已拒绝的邀请：沿用标识与版本、同一个邮箱与角色，结果框给出新链接（旧链接随之失效）', async () => {
@@ -154,9 +159,8 @@ describe('五种状态与可用的操作（AC#3）', () => {
     ]);
     click(row('i5'), 'invitation-resend');
     await vi.waitFor(() => expect(document.querySelector('[data-testid="invite-result"]')).not.toBeNull());
-    expect(controller.run).toHaveBeenCalledTimes(1);
-    expect(controller.run.mock.calls[0][0]).toMatchObject({
-      type: 'invite',
+    expect(controller.inviteMember).toHaveBeenCalledTimes(1);
+    expect(controller.inviteMember.mock.calls[0][0]).toMatchObject({
       id: 'i5',
       email: 'e@example.test',
       permissions: rolePresets.merger,
@@ -164,6 +168,7 @@ describe('五种状态与可用的操作（AC#3）', () => {
     });
     const link = document.querySelector<HTMLInputElement>('[data-testid="invite-link"]')!;
     expect(link.value).toContain('#join=');
+    expect(decodeURIComponent(link.value)).toContain('e'.repeat(64));
     expect(document.querySelector<HTMLTextAreaElement>('[data-testid="invite-text"]')!.value).toContain('合并者');
   });
 });
@@ -198,14 +203,13 @@ describe('自定义组合的邀请重发时须改选角色（AC#1）', () => {
     click(row('i1'), 'invitation-resend');
     const dialog = document.querySelector<HTMLElement>('[data-testid="invitation-role-dialog"]')!;
     expect(dialog).not.toBeNull();
-    expect(controller.run).not.toHaveBeenCalled();
+    expect(controller.inviteMember).not.toHaveBeenCalled();
     const select = dialog.querySelector<SelectControl>('[data-testid="invitation-role-select"]')!;
     expect(select.value).toBe('editor');
     select.value = 'reviewer';
     dialog.querySelector<HTMLElement>('[data-testid="invitation-role-confirm"]')!.click();
-    await vi.waitFor(() => expect(controller.run).toHaveBeenCalledTimes(1));
-    expect(controller.run.mock.calls[0][0]).toMatchObject({
-      type: 'invite',
+    await vi.waitFor(() => expect(controller.inviteMember).toHaveBeenCalledTimes(1));
+    expect(controller.inviteMember.mock.calls[0][0]).toMatchObject({
       id: 'i1',
       permissions: rolePresets.reviewer,
       expectedVersion: 1
@@ -250,7 +254,8 @@ describe('离线停用并写明原因（AC#15）', () => {
     click(row('i1'), 'invitation-resend');
     click(row('i1'), 'invitation-revoke');
     click(row('i2'), 'invitation-resend');
-    expect(controller.run).not.toHaveBeenCalled();
+    expect(controller.inviteMember).not.toHaveBeenCalled();
+    expect(controller.revokeInvitation).not.toHaveBeenCalled();
     expect(document.querySelector('ui-dialog')).toBeNull();
   });
 

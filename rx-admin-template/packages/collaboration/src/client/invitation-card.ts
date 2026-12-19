@@ -5,8 +5,9 @@
  * @remarks
  * 卡片的状态判定只信预览函数的返回，裁决只信命令：卡片据预览显示可加入、已是成员、已过期、已拒绝、已失效、无效或不属于当前邮箱，
  * 只有可加入与已是成员两种显示工作台名；点加入或拒绝后命令被拒，卡片重读一次预览换成对应呈现，不按错误消息拼文案。
- * 明文令牌只在地址片段、本模块的内存与加入或拒绝命令的请求体里，不写任何本机存储：结果不确定时（回执丢了）按成员投影或预览
- * 核对，核对不出时写明结果未确认并给出「重试」，重试用内存里的原幂等键与令牌，服务端按幂等返回原结果。
+ * 明文令牌只在地址片段、本模块的内存与加入或拒绝的平台 RPC 的请求体里，不写任何本机存储：结果不确定时（应答丢了）按成员投影或预览
+ * 核对，核对不出时写明结果未确认并给出「重试」。ADMIN-US-290 阶段 M 起加入与拒绝没有幂等键，重试再调一次平台的命令，平台按邀请的状态
+ * 返回原结果（同一人重复接受、重复拒绝都不再写），成员关系至多一条、拒绝只生效一次。
  * 卡片是协作包的一份原生 DOM，三端同一份；各状态的 `data-state` 与按钮的 `data-testid` 是三端对称的契约。
  */
 import { CollaborationError, type InvitationPreview } from '../model.js';
@@ -30,10 +31,10 @@ export type InvitationCardState =
 export interface InvitationCardActions {
   /** 读邀请预览（令牌摘要由挂载方求，明文令牌不进请求地址）；身份不满足时为 null。 */
   readonly preview: (ticket: InvitationTicket) => Promise<InvitationPreview | null>;
-  /** 用邀请加入工作台：成功即已进入工作台；`operationId` 是这一次尝试的幂等键，重试时沿用。 */
-  readonly join: (ticket: InvitationTicket, operationId: string) => Promise<void>;
-  /** 拒绝邀请；幂等键同上。 */
-  readonly decline: (ticket: InvitationTicket, operationId: string) => Promise<void>;
+  /** 用邀请加入工作台：成功即已进入工作台；重复调用由平台按邀请的状态返回原结果。 */
+  readonly join: (ticket: InvitationTicket) => Promise<void>;
+  /** 拒绝邀请；重复调用同上。 */
+  readonly decline: (ticket: InvitationTicket) => Promise<void>;
   /** 重读成员投影核对加入是否已生效（结果不确定时）：已是有效成员即进入工作台并返回 true。 */
   readonly joined: (ticket: InvitationTicket) => Promise<boolean>;
   /** 进入工作台（已是成员时，只导航、不发加入命令）。 */
@@ -64,15 +65,14 @@ export interface InvitationCard {
   readonly dispose: () => void;
 }
 
-/** 结果不确定的错误码：回执可能丢了，命令可能已经生效。 */
+/** 结果不确定的错误码：应答可能丢了，命令可能已经生效（确定失败的 `failed` 不在其中，ADMIN-US-290 阶段 M）。 */
 const uncertainCodes = ['uncertain', 'unavailable', 'internal', 'network'];
 const isUncertain = (error: unknown): boolean =>
   error instanceof CollaborationError ? uncertainCodes.includes(error.code) : true;
 
-/** 一次还没有定论的尝试：哪条命令（或预览读取）与它的幂等键。 */
+/** 一次还没有定论的尝试：哪条命令（或预览读取）。 */
 interface Attempt {
   readonly kind: 'join' | 'decline' | 'preview';
-  readonly operationId: string;
 }
 type Presentable = Extract<InvitationPreview, { status: 'joinable' | 'member' }>;
 
@@ -131,7 +131,7 @@ export function mountInvitationCard(actions: InvitationCardActions): InvitationC
       show(result ? result.status : 'invalid');
     } catch {
       if (mine !== sequence || disposed) return;
-      attempt = { kind: 'preview', operationId: '' };
+      attempt = { kind: 'preview' };
       show(actions.online() ? 'uncertain' : 'offline');
     }
   }
@@ -143,12 +143,11 @@ export function mountInvitationCard(actions: InvitationCardActions): InvitationC
   async function run(kind: 'join' | 'decline'): Promise<void> {
     if (!ticket) return;
     const mine = ++sequence;
-    // 重试沿用上一次的幂等键：服务端按它返回原结果，成员关系至多一条、拒绝只生效一次
-    const operationId = attempt?.kind === kind ? attempt.operationId : crypto.randomUUID();
-    attempt = { kind, operationId };
+    // 重试再调一次平台的命令：平台按邀请的状态返回原结果，成员关系至多一条、拒绝只生效一次
+    attempt = { kind };
     confirming = false;
     try {
-      await (kind === 'join' ? actions.join(ticket, operationId) : actions.decline(ticket, operationId));
+      await (kind === 'join' ? actions.join(ticket) : actions.decline(ticket));
     } catch (error) {
       if (mine !== sequence || disposed) return;
       if (isUncertain(error)) await reconcile(kind);

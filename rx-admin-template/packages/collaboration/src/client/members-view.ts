@@ -655,19 +655,14 @@ async function startRemoval(ctx: Context, member: Member): Promise<void> {
 }
 
 /**
- * 发 `member` 命令。成功后草稿作废；另一名管理员先改了同一成员（`stale`）时不覆盖：重读成员表，保留用户刚才的选择作为草稿，
- * 这一行显示最新角色并提示。其余失败原样抛出，交给执行入口提示。
+ * 调整或移出一名成员（ADMIN-US-290 阶段 M 起经平台的 `rx_team_set_permissions`：移出即给空的权限集合），带读到的权限代次。成功后草稿作废；
+ * 另一名管理员先改了同一成员（`stale`）时不覆盖：重读成员表，保留用户刚才的选择作为草稿，这一行显示最新角色并提示。其余失败原样抛出，
+ * 交给执行入口提示。
  */
 async function saveMember(ctx: Context, member: Member, next: MemberOutcome): Promise<void> {
   const state = ctx.states.get(member.id);
   try {
-    await ctx.controller.run({
-      type: 'member',
-      userId: member.id,
-      permissions: [...next.permissions],
-      active: next.active,
-      expectedGeneration: member.generation
-    });
+    await ctx.controller.setMember(member.id, next.active ? [...next.permissions] : [], member.generation);
   } catch (error) {
     if (!(error instanceof CollaborationError) || error.code !== 'stale') throw error;
     if (state) state.conflict = true;

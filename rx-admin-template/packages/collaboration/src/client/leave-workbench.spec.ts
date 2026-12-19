@@ -111,7 +111,7 @@ function controllerOf(members: readonly Member[] = [admin, editor], userId = 'ed
       if (accepted) requests.splice(index, 1);
       return accepted ? ('accepted' as const) : ('missing' as const);
     }),
-    run: vi.fn().mockResolvedValue({}),
+    setMember: vi.fn().mockResolvedValue(undefined),
     leaveWorkbench: vi.fn().mockResolvedValue(undefined)
   };
   return { controller, requests, typed: controller as unknown as LeaveController };
@@ -373,7 +373,7 @@ describe('退出之前的拦截与核对（ADMIN-US-272 AC#1、AC#4、AC#8）', 
     expect(dialog()).toBeNull();
   });
 
-  it('确认退出：先在本机记下主动退出（其他标签页按退出显示），退出没有成功时清掉；接任者按管理员预设与他当前的代次设置', async () => {
+  it('确认退出：先在本机记下主动退出（其他标签页按退出显示），退出没有成功时清掉；接任者经平台按管理员预设与他当前的代次设置，之后再退出', async () => {
     const storage = memoryStorage();
     const ledger = new TaskLedger(storage);
     const { controller, typed } = controllerOf([admin, editor], 'admin');
@@ -389,18 +389,15 @@ describe('退出之前的拦截与核对（ADMIN-US-272 AC#1、AC#4、AC#8）', 
     await vi.waitFor(() => expect(controller.leaveWorkbench).toHaveBeenCalledOnce());
     await settle();
     expect(ledger.leftWorkbench('admin')).toBe(false);
-    expect(controller.run).toHaveBeenCalledWith({
-      type: 'member',
-      userId: 'editor',
-      permissions: rolePresets.admin,
-      active: true,
-      expectedGeneration: 3
-    });
+    expect(controller.setMember).toHaveBeenCalledWith('editor', rolePresets.admin, 3);
+    expect(controller.setMember.mock.invocationCallOrder[0]).toBeLessThan(
+      controller.leaveWorkbench.mock.invocationCallOrder[0]
+    );
     find('leave-confirm-submit')!.click();
     await vi.waitFor(() => expect(dialog()).toBeNull());
     expect(ledger.leftWorkbench('admin')).toBe(true);
-    const [first, second] = controller.leaveWorkbench.mock.calls.map(call => call[0]);
-    expect(first).toBe(second);
+    // 退出没有幂等键（ADMIN-US-290 阶段 M）：两次都不带参数，平台按状态裁决
+    expect(controller.leaveWorkbench.mock.calls).toEqual([[], []]);
   });
 
   it('只剩本人：说明里的「邀请成员」前往邀请页', async () => {

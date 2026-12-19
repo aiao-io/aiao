@@ -11,12 +11,14 @@ import {
   type CommitPage,
   type CommitSummary,
   type Identity,
+  type Permission,
   type PullRequest,
   type PullRequestDetail,
   type Records,
   type WorkspaceSummary
 } from '../model.js';
 import { CollaborationReader, type WorkspaceEntry } from '../reader.js';
+import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { legacyMerge } from '../server/legacy-merge.testing.js';
 import { MemoryWorkspace } from '../server/memory.testing.js';
@@ -752,21 +754,20 @@ describe('client concurrency and recovery', () => {
     expect(controller.user).toBeNull();
   });
 
-  it('accepts an invitation without reading the members-only receipt before membership exists', async () => {
+  it('accepts an invitation through the platform RPC without the command entry or a receipt (ADMIN-US-290 phase M)', async () => {
     const { controller } = await setup();
     const workspace = { teamId: 'new-team', appId: 'assets', name: 'new-team' };
     controller.workspace = null;
     controller.snapshot = null;
-    // 回执接口要求读权限，受邀者在接受之前还不是成员，读回执必然被拒
-    vi.mocked(controller.reader.receipt).mockRejectedValue(new CollaborationError('forbidden', '当前用户没有操作权限'));
-    const send = vi.spyOn(controller.api, 'command').mockResolvedValue({});
+    const command = vi.spyOn(controller.api, 'command');
+    const accept = vi
+      .spyOn(controller.members, 'acceptInvitation')
+      .mockResolvedValue({ teamId: 'new-team', userId: 'alice' });
     vi.spyOn(controller.reader, 'workspaces').mockResolvedValue([workspace]);
     await controller.acceptInvitation('new-team', 'assets', 'invite', 'token');
+    expect(accept).toHaveBeenCalledWith('new-team', 'invite', 'token');
+    expect(command).not.toHaveBeenCalled();
     expect(controller.reader.receipt).not.toHaveBeenCalled();
-    expect(send).toHaveBeenCalledWith(
-      workspace,
-      expect.objectContaining({ type: 'accept_invite', id: 'invite', tokenHash: 'token' })
-    );
     expect(controller.workspace).toEqual(workspace);
     expect(controller.pendingRequests()).toEqual([]);
   });
@@ -3447,20 +3448,23 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(controller.pendingRequests()).toEqual([expect.objectContaining({ missing: true })]);
   });
-  it('带明文令牌的命令（邀请的创建、加入与拒绝）不写待确认记录', async () => {
+  it('成员与邀请动作不进待确认记录（ADMIN-US-290 阶段 M）：结果不确定时没有记录、不经命令入口', async () => {
     const { controller } = await setup();
-    vi.spyOn(controller.api, 'command').mockRejectedValue(new CollaborationError('uncertain', '请求结果不确定'));
+    const command = vi.spyOn(controller.api, 'command');
+    vi.spyOn(controller.members, 'invite').mockRejectedValue(
+      new CollaborationError('unavailable', '服务暂时不可用，请稍后按原请求重试')
+    );
     await expect(
-      controller.run({
-        type: 'invite',
+      controller.inviteMember({
+        id: 'invite',
         email: 'b@example.test',
         permissions: ['read'],
-        tokenHash: 'secret',
-        expiresAt: 1
-      } as never)
-    ).rejects.toMatchObject({ code: 'uncertain' });
+        expiresAt: 1,
+        expectedVersion: 0
+      })
+    ).rejects.toMatchObject({ code: 'unavailable' });
     expect(controller.pendingRequests()).toEqual([]);
-    expect(JSON.stringify(controller.pendingRequests())).not.toContain('tokenHash');
+    expect(command).not.toHaveBeenCalled();
   });
   it('放弃本机修改并跟上：不发任何变更命令；本机分支在云端头另起、导入云端新版本，修改与未推送的版本都不在了（AC#3）', async () => {
     const { controller, database, space, ledger } = await setup();
@@ -4879,16 +4883,15 @@ describe('多标签页的锁与跟随（ADMIN-US-250）', () => {
   });
 });
 
-describe('带明文令牌的命令不落盘（ADMIN-US-245）', () => {
+describe('成员与邀请动作经平台的 RPC（ADMIN-US-245、ADMIN-US-290 阶段 M）', () => {
   const secret = 'plain-secret-token-0123456789';
   const workspace = { teamId: 'new-team', appId: 'assets', name: 'new-team' };
-  const lost = () => new CollaborationError('uncertain', '请求结果不确定，请确认或重试原请求');
+  const lost = () => new CollaborationError('unavailable', '服务暂时不可用，请稍后按原请求重试');
   /** 受邀人：还不是成员，没有工作台；记下两个本机存储的全部写入。 */
   async function invitee() {
     const { controller } = await setup();
     controller.workspace = null;
     controller.snapshot = null;
-    vi.mocked(controller.reader.receipt).mockRejectedValue(new CollaborationError('forbidden', '当前用户没有操作权限'));
     vi.spyOn(controller.reader, 'workspaces').mockResolvedValue([workspace]);
     const writes = [vi.spyOn(localStorage, 'setItem'), vi.spyOn(sessionStorage, 'setItem')];
     /** 两个本机存储里被写入过的全部内容（键与值）。 */
@@ -4896,41 +4899,38 @@ describe('带明文令牌的命令不落盘（ADMIN-US-245）', () => {
     return { controller, written };
   }
 
-  it('加入：成功、被拒与结果不确定三种路径，令牌都不进本机存储，也没有待确认记录；请求体里照常带明文令牌', async () => {
+  it('加入：成功、被拒与结果不确定三种路径都经平台接受（团队、邀请标识与令牌），令牌不进本机存储，没有待确认记录，不经命令入口', async () => {
     const { controller, written } = await invitee();
-    const send = vi.spyOn(controller.api, 'command');
-    send.mockRejectedValueOnce(lost());
-    await expect(controller.acceptInvitation('new-team', 'assets', 'invite', secret, 'op-1')).rejects.toMatchObject({
-      code: 'uncertain'
+    const command = vi.spyOn(controller.api, 'command');
+    const accept = vi.spyOn(controller.members, 'acceptInvitation');
+    accept.mockRejectedValueOnce(lost());
+    await expect(controller.acceptInvitation('new-team', 'assets', 'invite', secret)).rejects.toMatchObject({
+      code: 'unavailable'
     });
     expect(controller.pendingRequests()).toEqual([]);
-    send.mockRejectedValueOnce(new CollaborationError('voided', '邀请已失效，请管理员重新邀请'));
-    await expect(controller.acceptInvitation('new-team', 'assets', 'invite', secret, 'op-1')).rejects.toMatchObject({
+    accept.mockRejectedValueOnce(new CollaborationError('voided', '邀请已失效，请管理员重新邀请'));
+    await expect(controller.acceptInvitation('new-team', 'assets', 'invite', secret)).rejects.toMatchObject({
       code: 'voided'
     });
-    send.mockResolvedValueOnce({});
-    await controller.acceptInvitation('new-team', 'assets', 'invite', secret, 'op-1');
+    accept.mockResolvedValueOnce({ teamId: 'new-team', userId: 'alice' });
+    await controller.acceptInvitation('new-team', 'assets', 'invite', secret);
     expect(controller.workspace).toEqual(workspace);
     expect(controller.pendingRequests()).toEqual([]);
     expect(written()).not.toContain(secret);
-    expect(send.mock.calls.map(call => call[1])).toEqual(
-      Array(3).fill({ type: 'accept_invite', id: 'invite', tokenHash: secret, operationId: 'op-1' })
-    );
+    expect(accept.mock.calls).toEqual(Array(3).fill(['new-team', 'invite', secret]));
+    expect(command).not.toHaveBeenCalled();
   });
 
-  it('拒绝：同一个幂等键重试，令牌不进本机存储；不读回执、不选工作台、不刷新团队页', async () => {
+  it('拒绝：经平台拒绝，重试再拒一次；令牌不进本机存储；不读回执、不选工作台、不刷新团队页', async () => {
     const { controller, written } = await invitee();
-    const send = vi.spyOn(controller.api, 'command');
+    const decline = vi.spyOn(controller.members, 'declineInvitation');
     const teamReads = vi.mocked(controller.reader.team).mock.calls.length;
-    send.mockRejectedValueOnce(lost()).mockResolvedValueOnce({ invitationId: 'invite' });
-    await expect(controller.declineInvitation('new-team', 'assets', 'invite', secret, 'op-2')).rejects.toMatchObject({
-      code: 'uncertain'
+    decline.mockRejectedValueOnce(lost()).mockResolvedValueOnce({ invitationId: 'invite' });
+    await expect(controller.declineInvitation('new-team', 'invite', secret)).rejects.toMatchObject({
+      code: 'unavailable'
     });
-    expect(controller.pendingRequests()).toEqual([]);
-    await controller.declineInvitation('new-team', 'assets', 'invite', secret, 'op-2');
-    expect(send.mock.calls.map(call => call[1])).toEqual(
-      Array(2).fill({ type: 'decline_invite', id: 'invite', tokenHash: secret, operationId: 'op-2' })
-    );
+    await controller.declineInvitation('new-team', 'invite', secret);
+    expect(decline.mock.calls).toEqual(Array(2).fill(['new-team', 'invite', secret]));
     expect(controller.reader.receipt).not.toHaveBeenCalled();
     expect(vi.mocked(controller.reader.team).mock.calls).toHaveLength(teamReads);
     expect(controller.workspace).toBeNull();
@@ -4938,47 +4938,83 @@ describe('带明文令牌的命令不落盘（ADMIN-US-245）', () => {
     expect(written()).not.toContain(secret);
   });
 
-  it('管理员创建与重发邀请：结果不确定时同样没有待确认记录，也不阻塞之后的命令', async () => {
+  it('管理员邀请：经平台邀请，交回平台生成的令牌并刷新团队页；刷新失败只提示，令牌照常交回', async () => {
     const { controller } = await setup();
-    const writes = [vi.spyOn(localStorage, 'setItem'), vi.spyOn(sessionStorage, 'setItem')];
-    const invite = (operationId: string) =>
-      controller.run(
-        {
-          type: 'invite',
-          id: 'invite',
-          email: 'new@example.test',
-          permissions: ['read'],
-          tokenHash: secret,
-          expiresAt: Date.now() + 3_600_000,
-          expectedVersion: 0
-        },
-        operationId
-      );
-    const send = vi.spyOn(controller.api, 'command').mockRejectedValueOnce(lost());
-    await expect(invite('op-3')).rejects.toMatchObject({ code: 'uncertain' });
+    const issued = { invitationId: 'invite', version: 1, token: 'c'.repeat(64) };
+    const invite = vi.spyOn(controller.members, 'invite').mockResolvedValue(issued);
+    const refresh = vi.spyOn(controller, 'refresh').mockResolvedValueOnce(undefined);
+    const target = {
+      id: 'invite',
+      email: 'b@example.test',
+      permissions: rolePresets.editor,
+      expiresAt: 9,
+      expectedVersion: 0
+    };
+    await expect(controller.inviteMember(target)).resolves.toEqual(issued);
+    expect(invite).toHaveBeenCalledWith('team', { ...target, permissions: [...rolePresets.editor] });
+    expect(refresh).toHaveBeenCalledWith(true);
+    refresh.mockRejectedValueOnce(new CollaborationError('unavailable', '读取工作台数据失败，请稍后重试'));
+    await expect(controller.inviteMember(target)).resolves.toEqual(issued);
+    expect(controller.message).toBe('读取工作台数据失败，请稍后重试');
     expect(controller.pendingRequests()).toEqual([]);
-    send.mockResolvedValueOnce({ invitationId: 'invite', version: 1 });
-    await invite('op-3');
-    expect(send.mock.calls.at(-1)![1]).toMatchObject({ operationId: 'op-3', tokenHash: secret });
-    expect(JSON.stringify(writes.flatMap(spy => spy.mock.calls))).not.toContain(secret);
   });
 
-  it('其余变更类命令仍写待确认记录：只有带明文令牌的三条不写', async () => {
+  it('撤销：结果不确定时重读邀请记录，已撤销且版本前进即已生效；核对不出以 uncertain 拒绝，用户按原版本重试', async () => {
     const { controller } = await setup();
-    vi.spyOn(controller.api, 'command').mockRejectedValueOnce(lost());
-    await expect(
-      controller.run({ type: 'revoke_invite', id: 'invite', expectedVersion: 1 }, 'op-4')
-    ).rejects.toMatchObject({ code: 'uncertain' });
-    expect(controller.pendingRequests()).toEqual([
-      expect.objectContaining({
-        type: 'revoke_invite',
-        operationId: 'op-4',
-        command: { type: 'revoke_invite', id: 'invite', expectedVersion: 1 }
-      })
+    const revoke = vi.spyOn(controller.members, 'revokeInvitation').mockRejectedValue(lost());
+    const invitation = (state: 'pending' | 'revoked', version: number) => ({
+      id: 'invite',
+      email: 'b@example.test',
+      permissions: ['read' as const],
+      inviterId: 'alice',
+      version,
+      expiresAt: 9,
+      state,
+      acceptedBy: null
+    });
+    const settled = (row: ReturnType<typeof invitation>) =>
+      vi.spyOn(controller, 'refresh').mockImplementationOnce(async () => {
+        controller.snapshot = { ...controller.snapshot!, invitations: [row] };
+      });
+    settled(invitation('revoked', 2));
+    await controller.revokeInvitation('invite', 1);
+    settled(invitation('pending', 1));
+    await expect(controller.revokeInvitation('invite', 1)).rejects.toMatchObject({
+      code: 'uncertain',
+      message: '结果未确认：重新读取之后仍看不出这次修改是否已生效，可以重试'
+    });
+    expect(revoke.mock.calls).toEqual([
+      ['team', 'invite', 1],
+      ['team', 'invite', 1]
     ]);
+    revoke.mockRejectedValueOnce(new CollaborationError('stale', '版本已变化，请刷新后重试'));
+    await expect(controller.revokeInvitation('invite', 1)).rejects.toMatchObject({ code: 'stale' });
   });
 
-  it('预览只带令牌的 SHA-256 摘要，不带明文令牌；身份不满足时返回空；没有登录时拒绝', async () => {
+  it('调整成员：结果不确定时重读成员表——代次前进且权限就是这次要的即已生效；代次没变是 uncertain；代次变了、权限不同是 stale', async () => {
+    const { controller } = await setup();
+    vi.spyOn(controller.members, 'setPermissions').mockRejectedValue(lost());
+    const settled = (generation: number, permissions: Permission[]) =>
+      vi.spyOn(controller, 'refresh').mockImplementationOnce(async () => {
+        controller.snapshot = {
+          ...controller.snapshot!,
+          members: [{ id: 'bob', email: 'bob@example.test', permissions, generation, active: true }]
+        };
+      });
+    settled(2, ['read', 'edit']);
+    await controller.setMember('bob', ['edit', 'read'], 1);
+    settled(1, ['read']);
+    await expect(controller.setMember('bob', ['read', 'edit'], 1)).rejects.toMatchObject({ code: 'uncertain' });
+    settled(2, ['read', 'comment']);
+    await expect(controller.setMember('bob', ['read', 'edit'], 1)).rejects.toMatchObject({ code: 'stale' });
+    // 移出：重读时他已不在有效成员里即已生效
+    vi.spyOn(controller, 'refresh').mockImplementationOnce(async () => {
+      controller.snapshot = { ...controller.snapshot!, members: [] };
+    });
+    await controller.setMember('bob', [], 1);
+  });
+
+  it('预览只带团队、邀请标识与令牌的 SHA-256 摘要，不带明文令牌；身份不满足时返回空；没有登录时拒绝', async () => {
     const { controller } = await setup();
     const preview = {
       status: 'joinable' as const,
@@ -4995,7 +5031,7 @@ describe('带明文令牌的命令不落盘（ADMIN-US-245）', () => {
     expect(await controller.previewInvitation(ticket)).toEqual(preview);
     expect(await controller.previewInvitation(ticket)).toBeNull();
     const digest = await tokenDigest(secret);
-    expect(read.mock.calls[0]).toEqual([workspace, 'invite', digest]);
+    expect(read.mock.calls[0]).toEqual(['new-team', 'invite', digest]);
     expect(JSON.stringify(read.mock.calls)).not.toContain(secret);
     controller.user = null;
     await expect(controller.previewInvitation(ticket)).rejects.toMatchObject({ code: 'locked' });
@@ -5018,13 +5054,15 @@ describe('带明文令牌的命令不落盘（ADMIN-US-245）', () => {
 
 describe('退出工作台（ADMIN-US-272）', () => {
   const team = { teamId: 'team', appId: 'assets', name: 'Team' };
-  it('发出退出命令，不预读回执、不写待确认记录；成功后按被撤权的同一套处理锁定，账号保持登录', async () => {
+  it('经平台退出（ADMIN-US-290 阶段 M），不经命令入口、不读回执、不写待确认记录；成功后按被撤权的同一套处理锁定，账号保持登录', async () => {
     const { controller } = await setup();
-    const send = vi.spyOn(controller.api, 'command').mockResolvedValue({ userId: 'alice' });
+    const command = vi.spyOn(controller.api, 'command');
+    const send = vi.spyOn(controller.members, 'leave').mockResolvedValue({ generation: 2 });
     const lockTeam = vi.spyOn(controller, 'lockTeam');
     vi.spyOn(controller.reader, 'workspaces').mockResolvedValue([]);
-    await controller.leaveWorkbench('op-leave');
-    expect(send).toHaveBeenCalledWith(team, { type: 'leave', operationId: 'op-leave' });
+    await controller.leaveWorkbench();
+    expect(send).toHaveBeenCalledWith(team.teamId);
+    expect(command).not.toHaveBeenCalled();
     expect(controller.reader.receipt).not.toHaveBeenCalled();
     expect(lockTeam).toHaveBeenCalledWith(true);
     expect(controller.workspace).toBeNull();
@@ -5032,28 +5070,25 @@ describe('退出工作台（ADMIN-US-272）', () => {
     expect(controller.pendingRequests()).toEqual([]);
   });
 
-  it('结果不确定：重读成员投影，读不到这个工作台即已退出并锁定；仍是成员时以 uncertain 拒绝、不锁定，重试沿用原幂等键', async () => {
+  it('结果不确定：重读成员投影，读不到这个工作台即已退出并锁定；仍是成员时以 uncertain 拒绝、不锁定；重试时平台以 forbidden 回答（上一次已生效）按已退出处理', async () => {
     const { controller } = await setup();
     const send = vi
-      .spyOn(controller.api, 'command')
+      .spyOn(controller.members, 'leave')
       .mockRejectedValueOnce(new CollaborationError('unavailable', '服务暂时不可用，请稍后重试'))
       .mockRejectedValueOnce(new CollaborationError('forbidden', '当前用户没有操作权限'));
     const listing = vi.spyOn(controller.reader, 'workspaces').mockResolvedValueOnce([team]);
     const lockTeam = vi.spyOn(controller, 'lockTeam');
-    await expect(controller.leaveWorkbench('op-leave')).rejects.toMatchObject({
+    await expect(controller.leaveWorkbench()).rejects.toMatchObject({
       code: 'uncertain',
       message: '退出的结果未确认：你仍是工作台的成员，可以重试'
     });
     expect(lockTeam).not.toHaveBeenCalled();
     expect(controller.workspace).toEqual(team);
     expect(controller.pendingRequests()).toEqual([]);
-    // 重试：上一次其实已生效，同一幂等键重发得到 forbidden；成员投影里已没有这个工作台，按已退出处理
+    // 重试：上一次其实已生效，平台以 forbidden 回答；成员投影里已没有这个工作台，按已退出处理
     listing.mockResolvedValue([]);
-    await controller.leaveWorkbench('op-leave');
-    expect(send.mock.calls.map(call => call[1])).toEqual([
-      { type: 'leave', operationId: 'op-leave' },
-      { type: 'leave', operationId: 'op-leave' }
-    ]);
+    await controller.leaveWorkbench();
+    expect(send.mock.calls).toEqual([['team'], ['team']]);
     expect(lockTeam).toHaveBeenCalledWith(true);
     expect(controller.workspace).toBeNull();
   });
@@ -5061,9 +5096,9 @@ describe('退出工作台（ADMIN-US-272）', () => {
   it('明确的拒绝（只剩本人、没有接任者）原样抛出，不重读成员投影、不锁定；离线与有未保存的输入时不发出', async () => {
     const { controller } = await setup();
     const send = vi
-      .spyOn(controller.api, 'command')
+      .spyOn(controller.members, 'leave')
       .mockRejectedValue(
-        new CollaborationError('state', '工作台里只剩你一名成员，不能退出：先邀请一名成员并让他接任管理员')
+        new CollaborationError('state', '退出之后工作台里不再有管理员（六项权限俱全）：先指定一名成员接任管理员')
       );
     const listing = vi.spyOn(controller.reader, 'workspaces');
     await expect(controller.leaveWorkbench()).rejects.toMatchObject({ code: 'state' });
@@ -5081,16 +5116,16 @@ describe('退出工作台（ADMIN-US-272）', () => {
   it('退出在途时收到自己的撤权事件不当作被移出；同一浏览器的另一个标签页刚退出（本机记录有退出标记）时照常锁定、不报被移出', async () => {
     const { controller, revoke } = await joined();
     vi.mocked(controller.reader.workspaces).mockResolvedValue([]);
-    let release: (value: Record<string, unknown>) => void = () => undefined;
-    vi.spyOn(controller.api, 'command').mockImplementation(
-      () => new Promise<Record<string, unknown>>(resolve => (release = resolve))
-    );
+    let release: (value: { generation: number }) => void = () => undefined;
+    const leave = vi
+      .spyOn(controller.members, 'leave')
+      .mockImplementation(() => new Promise<{ generation: number }>(resolve => (release = resolve)));
     const lockTeam = vi.spyOn(controller, 'lockTeam');
-    const leaving = controller.leaveWorkbench('op-leave');
-    await vi.waitFor(() => expect(controller.api.command).toHaveBeenCalled());
+    const leaving = controller.leaveWorkbench();
+    await vi.waitFor(() => expect(leave).toHaveBeenCalled());
     revoke(['alice']);
     expect(lockTeam).not.toHaveBeenCalled();
-    release({ userId: 'alice' });
+    release({ generation: 2 });
     await leaving;
     expect(lockTeam).toHaveBeenCalledTimes(1);
     expect(controller.message).not.toBe('你已不是工作台的成员，工作台里的修改已锁定');

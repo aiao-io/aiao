@@ -1566,7 +1566,7 @@ describe('成员名下进行中的分支与变更请求（ADMIN-US-241 移除成
 });
 
 describe('邀请预览（ADMIN-US-245）', () => {
-  it('以令牌摘要调读取函数：入参只有工作区、邀请标识与摘要，原样返回函数的结果；身份不满足时为 null', async () => {
+  it('以令牌摘要调读取函数：入参只有团队、邀请标识与摘要（ADMIN-US-290 阶段 M 起不带应用），原样返回函数的结果；身份不满足时为 null', async () => {
     const joinable = {
       status: 'joinable',
       workbench: '资产工作台',
@@ -1579,8 +1579,8 @@ describe('邀请预览（ADMIN-US-245）', () => {
       { admin_invitation_preview: args => (args['p_token_hash'] === 'digest' ? joinable : null) }
     );
     const reader = new CollaborationReader(() => source);
-    expect(await reader.invitationPreview(workspace, 'invite', 'digest')).toEqual(joinable);
-    expect(await reader.invitationPreview(workspace, 'invite', 'other')).toBeNull();
+    expect(await reader.invitationPreview('team', 'invite', 'digest')).toEqual(joinable);
+    expect(await reader.invitationPreview('team', 'invite', 'other')).toBeNull();
     expect(queries.map(item => item.view)).toEqual(['admin_invitation_preview', 'admin_invitation_preview']);
   });
 
@@ -1595,13 +1595,12 @@ describe('邀请预览（ADMIN-US-245）', () => {
       }
     });
     const reader = new CollaborationReader(() => supabaseReadSource(client));
-    expect(await reader.invitationPreview(workspace, 'invite', 'a'.repeat(64))).toEqual({ status: 'voided' });
+    expect(await reader.invitationPreview('team', 'invite', 'a'.repeat(64))).toEqual({ status: 'voided' });
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({ method: 'POST' });
     expect(requests[0].url).toBe('https://project.supabase.test/rest/v1/rpc/admin_invitation_preview');
     expect(JSON.parse(requests[0].body)).toEqual({
       p_team_id: 'team',
-      p_app_id: 'assets',
       p_invitation_id: 'invite',
       p_token_hash: 'a'.repeat(64)
     });

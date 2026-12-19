@@ -45,7 +45,7 @@ export type LeaveController = Pick<
   | 'ensureSaved'
   | 'pendingRequests'
   | 'confirmRequest'
-  | 'run'
+  | 'setMember'
   | 'leaveWorkbench'
 >;
 
@@ -386,7 +386,6 @@ export async function startLeave(deps: LeaveWorkbenchDeps, context: LeaveContext
     return tx(readableError(error).message);
   }
   const ledger = new TaskLedger(deps.storage);
-  const operationId = crypto.randomUUID();
   openLeaveConfirm(
     {
       members: snapshot.members,
@@ -400,19 +399,12 @@ export async function startLeave(deps: LeaveWorkbenchDeps, context: LeaveContext
       unsent
     },
     {
-      promote: async successor => {
-        await controller.run({
-          type: 'member',
-          userId: successor.id,
-          permissions: [...rolePresets.admin],
-          active: true,
-          expectedGeneration: successor.generation
-        });
-      },
+      // 接任经平台的调整权限命令（ADMIN-US-290 阶段 M）：接任者设为管理员预设，带读到的代次
+      promote: successor => controller.setMember(successor.id, rolePresets.admin, successor.generation),
       leave: async () => {
         // 先记下主动退出：退出生效的那一刻其他标签页收到撤权事件，按退出（不是被移出）显示无权访问页；没有成功时清掉
         ledger.markLeft(user.id);
-        await controller.leaveWorkbench(operationId).catch((error: unknown) => {
+        await controller.leaveWorkbench().catch((error: unknown) => {
           ledger.forgetLeft(user.id);
           throw error;
         });

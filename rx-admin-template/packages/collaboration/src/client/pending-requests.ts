@@ -5,9 +5,10 @@
  * @remarks
  * - D-29（契约 C13「待确认请求不停用命令」）：待确认请求不停用任何命令，需要处理里的条目只作提示。拉取与同一条分支的下一条云端命令
  *   发出之前先按原幂等键核对这条分支上带分支的写命令（{@link reconcilesBefore}），以云端状态为准；不带分支的记录（评论、审核结论、
- *   成员与设置）不参与核对，先后由服务端已有的预期修订号裁决。
+ *   主干保护）不参与核对，先后由服务端已有的预期修订号裁决。
  * - 带版本的命令（推送、另存）不存版本内容，只存幂等键与版本范围，重试时从本机库重新导出，避免 4 MiB 的请求体写进 `localStorage`。
- * - 请求体带明文令牌的命令不写记录（{@link declareUnrecorded}，ADMIN-US-245 声明邀请的四类）。
+ * - 成员与邀请动作不进这里（ADMIN-US-290 阶段 M）：它们由浏览器直接调用平台的 RPC，不经命令入口、没有幂等键，结果不确定时由发起它的
+ *   页面按读回核对（`team-members.ts`）。请求体带明文令牌的命令因此不再有。
  * - 需要处理条目（`uncertain`）由记录现算（{@link uncertainItem}），不另存一份。
  */
 import { attentionActions, type AttentionDetail, type AttentionItem } from './attention.js';
@@ -67,29 +68,6 @@ export const branchCommands: readonly string[] = [
 /** 带版本的命令：记录里不存版本内容。接替登记（ADMIN-US-256）的版本链同样从本机库重新导出。 */
 export const versionedCommands: readonly string[] = ['upload', 'fork', 'succeed'];
 
-/** 声明为不落盘的命令类型。 */
-const unrecorded = new Set<string>();
-
-/**
- * 声明某些命令类型不写待确认记录、也不产生 `uncertain` 条目（请求体带明文令牌，ADMIN-US-245）：结果不确定时由发起它的对话框或卡片
- * 在内存里核对与重试。
- *
- * @param types - 命令类型
- */
-export function declareUnrecorded(...types: readonly string[]): void {
-  for (const type of types) unrecorded.add(type);
-}
-
-/**
- * 某个命令类型是否写待确认记录。
- *
- * @param type - 命令类型
- * @returns 声明为不落盘的类型为 false
- */
-export function recordsPending(type: string): boolean {
-  return !unrecorded.has(type);
-}
-
 /**
  * 拉取或某条分支上的下一条云端命令发出之前，要不要先按原幂等键核对这条待确认记录（D-29，契约 C13）：同一条分支上带分支的写命令，且
  * 没超过自动重试期限（超过回执保留期、按原幂等键已查不到结果的条目不参与，出路照旧是重新发送与放弃）。
@@ -121,10 +99,8 @@ const commandNames: Readonly<Record<string, string>> = {
   resolve_thread: '讨论的处理',
   review: '审核结论',
   dismiss: '审核结论的撤销',
-  member: '成员的修改',
   policy: '主干保护的修改',
   schema: '数据模式的修改',
-  revoke_invite: '撤回邀请',
   pr: '创建变更请求',
   submit: '送审',
   merge_branch: '合并到主干',

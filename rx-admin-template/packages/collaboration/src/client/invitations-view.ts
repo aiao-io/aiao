@@ -165,9 +165,8 @@ export function invitationsView(controller: CollaborationController, perform: Pe
         '撤销邀请',
         async () => {
           if (offline) return;
-          await perform(() =>
-            controller.run({ type: 'revoke_invite', id: invitation.id, expectedVersion: invitation.version })
-          );
+          // 撤销经平台的 RPC（ADMIN-US-290 阶段 M），带读到的版本
+          await perform(() => controller.revokeInvitation(invitation.id, invitation.version));
         },
         false,
         { tone: 'ghost', size: 'xs', icon: 'x' }

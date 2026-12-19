@@ -151,12 +151,10 @@ const h = vi.hoisted(() => {
       this.workspace = { teamId: space.teamId, appId: space.appId, name: space.teamId };
       this.changed();
     });
-    acceptInvitation = vi.fn<
-      (teamId: string, appId: string, id: string, token: string, operationId?: string) => Promise<void>
-    >(async (teamId, appId) => this.selectWorkspace({ teamId, appId, name: teamId }));
-    declineInvitation = vi.fn<
-      (teamId: string, appId: string, id: string, token: string, operationId?: string) => Promise<void>
-    >(async () => undefined);
+    acceptInvitation = vi.fn<(teamId: string, appId: string, id: string, token: string) => Promise<void>>(
+      async (teamId, appId) => this.selectWorkspace({ teamId, appId, name: teamId })
+    );
+    declineInvitation = vi.fn<(teamId: string, id: string, token: string) => Promise<void>>(async () => undefined);
     previewInvitation = vi.fn<(ticket: unknown) => Promise<InvitationPreview | null>>(async () => null);
     enterIfMember = vi.fn<(teamId: string, appId: string) => Promise<boolean>>(async () => false);
     logout = vi.fn(async () => undefined);
@@ -1096,7 +1094,25 @@ describe('邀请的落地卡片', () => {
     expect(controller.workspace).toBeNull();
   });
 
-  it('加入成功：令牌与幂等键交给控制器，清掉地址里的邀请、进入工作台并回到站点根，卡片随之收起', async () => {
+  it('平台确定失败的加入与拒绝（failed，ADMIN-US-290 阶段 M）照实提示，卡片随后重读预览换呈现；平台明确的拒绝只换呈现、不提示', async () => {
+    const { controller, host } = setup(outsider);
+    await settle();
+    h.openInvitation!(link);
+    await vi.waitFor(() => expect(card(host).dataset['state']).toBe('joinable'));
+    const failed = new CollaborationError('failed', '操作没有完成：服务端拒绝了这次请求，原因不明，请联系管理员');
+    controller.acceptInvitation.mockRejectedValueOnce(failed);
+    action(host, 'invite-join').click();
+    await vi.waitFor(() => expect(controller.failure).toHaveBeenCalledWith(failed));
+    await vi.waitFor(() => expect(card(host).dataset['state']).toBe('joinable'));
+    controller.failure.mockClear();
+    controller.previewInvitation.mockResolvedValue({ status: 'voided' });
+    controller.acceptInvitation.mockRejectedValueOnce(new CollaborationError('voided', '邀请已失效，请管理员重新邀请'));
+    action(host, 'invite-join').click();
+    await vi.waitFor(() => expect(card(host).dataset['state']).toBe('voided'));
+    expect(controller.failure).not.toHaveBeenCalled();
+  });
+
+  it('加入成功：令牌交给控制器（经平台接受，没有幂等键），清掉地址里的邀请、进入工作台并回到站点根，卡片随之收起', async () => {
     const { controller, host, route } = setup(outsider);
     await settle();
     h.openInvitation!(link);
@@ -1107,7 +1123,7 @@ describe('邀请的落地卡片', () => {
     });
     action(host, 'invite-join').click();
     await vi.waitFor(() => expect(route.navigate).toHaveBeenLastCalledWith('/'));
-    expect(controller.acceptInvitation).toHaveBeenCalledWith('b', 'app', 'i', 'secret-token', expect.any(String));
+    expect(controller.acceptInvitation.mock.calls).toEqual([['b', 'app', 'i', 'secret-token']]);
     // 接受期间清单还没重读：不能因此离开工作台（否则接受被静默取消）
     expect(controller.leaveWorkspace).not.toHaveBeenCalled();
     expect(location.hash).toBe('');
@@ -1130,7 +1146,7 @@ describe('邀请的落地卡片', () => {
     expect(route.navigate.mock.calls).toEqual([['/']]);
   });
 
-  it('拒绝：命令带令牌与幂等键，卡片显示已拒绝，仍停在「还不是成员」页，不选工作台', async () => {
+  it('拒绝：经平台拒绝（团队、邀请标识与令牌），卡片显示已拒绝，仍停在「还不是成员」页，不选工作台', async () => {
     const { controller, host } = setup(outsider);
     await settle();
     h.openInvitation!(link);
@@ -1139,7 +1155,7 @@ describe('邀请的落地卡片', () => {
     await vi.waitFor(() => expect(action(host, 'invite-decline-confirm')).not.toBeNull());
     action(host, 'invite-decline-confirm').click();
     await vi.waitFor(() => expect(card(host).dataset['state']).toBe('declined'));
-    expect(controller.declineInvitation).toHaveBeenCalledWith('b', 'app', 'i', 'secret-token', expect.any(String));
+    expect(controller.declineInvitation.mock.calls).toEqual([['b', 'i', 'secret-token']]);
     expect(controller.selectWorkspace).not.toHaveBeenCalled();
     expect(host.querySelector('[data-testid="space-unavailable"]')).not.toBeNull();
     expect(location.hash).toBe('');
