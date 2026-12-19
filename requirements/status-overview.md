@@ -8,9 +8,9 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 163  |
+| ✅ Done        | 164  |
 | 🚧 In Progress | 6    |
-| 👀 In Review   | 5    |
+| 👀 In Review   | 4    |
 | 📝 Backlog     | 18   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 192  |
@@ -27,10 +27,9 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - [US-705 P2P 字节传输](stories/future/US-705-p2p-byte-transfer.md)：未通过 AC#7（1/8）
 - [US-707 跨运行时 demo 与多实例 e2e](stories/future/US-707-p2p-cross-runtime-e2e.md)：未通过 AC#4～#8（5/8）
 
-## 待评审（5 条）
+## 待评审（4 条）
 
 - [US-219 Taro 插件一行接入小程序 adapter 的构建配置](stories/adapter/US-219-taro-plugin.md)：未通过 AC#9、#10、#17（3/17）
-- [US-603 手工发布入口的提交与校验结果一致性](stories/tooling/US-603-manual-release-preflight.md)：未通过 AC#5（1/6）
 - [US-913 Supabase JWT 本地验签包：@aiao/supabase-jwt](stories/future/US-913-supabase-jwt-package.md)：未通过 AC#7（1/7）
 - [US-914 脱敏错误上报包：@aiao/error-reporting](stories/future/US-914-error-reporting-package.md)：未通过 AC#6（1/6）
 - [US-916 Supabase 开发配套包：@aiao/supabase-dev](stories/future/US-916-supabase-dev-package.md)：未通过 AC#4～#6（3/6）
@@ -169,7 +168,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 
 - ✅ [US-601 子路径入口纳入 API 表面基线](stories/tooling/US-601-subpath-api-surface-baseline.md)
 - ✅ [US-602 发布产物面向 AI 的可理解性](stories/tooling/US-602-ai-comprehensible-artifacts.md)
-- 👀 [US-603 手工发布入口的提交与校验结果一致性](stories/tooling/US-603-manual-release-preflight.md)
+- ✅ [US-603 手工发布入口的提交与校验结果一致性](stories/tooling/US-603-manual-release-preflight.md)
 - ✅ [US-604 站点全文按包分片](stories/tooling/US-604-llms-api-shards.md)
 
 ### [生命周期作用域](epics/epic-008-lifecycle-scope.md)

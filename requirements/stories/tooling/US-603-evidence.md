@@ -21,4 +21,17 @@ Verdaccio 用仓库的 `.verdaccio/config.yml` 起在 4874 端口，npm 用户�
 （在不可达的 registry 上以 dry-run 验证：目标地址与 dry-run 都生效），所以文档里的两种写法都对。
 `pnpm publish:sequential -- --registry=<url>` 则报「未知参数：--」退出，不发包；该入口的参数直接写在脚本名后面。
 
-未做：AC#5 两条入口对替身 registry 的真实发包。
+## AC#5 两条入口的真实发包
+
+2026-12-19，独立 worktree，Node 26、pnpm 12.16.1，Verdaccio 用仓库的 `.verdaccio/config.yml` 起在 4874（`@aiao/rx` 查询回 404，没有代理到 npm），
+npm 用户配置只含替身令牌、去掉 `NODE_AUTH_TOKEN` / `NPM_TOKEN`；每轮在工作分支的提交上再加一条只改 `rx-adapter-http/src/config.ts` 注释的临时提交作源码标记。
+
+| 入口                                           | 结果                                                                                                                     |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `CI=true pnpm run publish -- --registry=…`     | 前置全绿后 `nx release publish` 对 73 个项目全部成功；存储里 73 个公开包、版本都是 0.0.30、标记在重建的 `config.d.ts` 里 |
+| `CI=true pnpm publish:sequential --registry=…` | 重启替身、清空存储后再跑：前置全绿，逐包发布「发布 73，跳过 0」；核对结果同上                                            |
+
+达到这一步之前，前置几轮都停在全量包校验，各是一处负载下的假红（见对应提交）：看板三端绑定与 Electron 备份用例的固定上限、
+42 个包没设上限沿用 Vitest 默认 5 秒、生成器 Vite 插件用例拆夹具与依赖预构建相撞、wa-sqlite 跨上下文挂起用例的前提不稳；
+还有一处真问题：三端看板绑定在记下的板晚于首个快照出现时不再恢复它。发包阶段 Verdaccio 默认 10mb 的请求体上限以 413 挡住约 50mb 的
+`@aiao/rx-adapter-pglite`，配置放到 100mb；核对 tarball 时发现两个包带着没被引用的测试夹具声明，库构建改为排除 `__tests__`。

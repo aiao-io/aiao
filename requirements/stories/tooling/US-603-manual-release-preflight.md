@@ -1,11 +1,11 @@
 ---
 id: US-603
 title: 手工发布入口的提交与校验结果一致性
-status: In Review
+status: Done
 priority: Medium
 epic: epic-007-public-api-gates
 created: 2026-10-28
-updated: 2026-12-18
+updated: 2026-12-19
 tags: [tooling, release, preflight]
 ---
 
@@ -46,7 +46,7 @@ tags: [tooling, release, preflight]
 | 2   | 提交 A 通过校验，之后改动工作区或切到提交 B | 使用受支持发布入口                     | 不复用 A 的证据，要求验证当前待发布内容                |      | ✅  |
 | 3   | 当前提交通过校验，但版本/迁移清单不符       | 使用受支持发布入口                     | 现有对应门禁失败即停止，不能继续发包                   |      | ✅  |
 | 4   | 产物构建或打包之后又修改源码                | 使用受支持发布入口                     | 拒绝过期产物，或从已验证内容重新构建打包               |      | ✅  |
-| 5   | 当前提交、校验、版本清单与产物全部一致      | 使用受支持发布入口的可控 registry 替身 | 允许执行发布步骤，两条入口遵守同一前置规则             |      | ⚠️  |
+| 5   | 当前提交、校验、版本清单与产物全部一致      | 使用受支持发布入口的可控 registry 替身 | 允许执行发布步骤，两条入口遵守同一前置规则             |      | ✅  |
 | 6   | 阅读发布文档                                | 对照支持范围                           | 明确手工入口及绕过路径边界，不宣称能约束仓库外发布命令 |      | ✅  |
 
 ## 实现文件
@@ -83,8 +83,13 @@ tags: [tooling, release, preflight]
   内联 `release.version … does not match packages/rx/package.json version …`，构建与全量校验都不跑。
 - **AC#4**：先构建，再往每个包的发布产物根目录（`packages/*/dist`，Angular 包是 `dist/packages/*`）放一个多余文件，并提交一处会进 `.d.ts` 的源码注释改动；
   `pnpm run release:preflight` 跳过 Nx 缓存重建全部发布包后，多余文件全部消失，新注释出现在重建的 `.d.ts` 里，发布前比对的产物摘要按重建后的产物计算。
-- **AC#5**：两条入口对替身 registry 的真实发包还没有跑。做法同上：在通过前置的提交上 `pnpm run publish -- --registry=http://localhost:4874` 与
-  `pnpm publish:sequential --registry=http://localhost:4874` 各发一轮（两轮之间清空存储），核对存储里每个发布包都有当前版本、tarball 不含多余文件、带最新提交的源码标记。
+- **AC#5**：在通过前置的提交上 `CI=true pnpm run publish -- --registry=http://localhost:4874` 与
+  `CI=true pnpm publish:sequential --registry=http://localhost:4874` 各发一轮（两轮之间重启替身、清空存储；`CI=true` 让 Nx 用流式输出、各包用 CI 的用例上限，
+  与 CI 跑全量包校验同一口径），两条入口都先跑完前置（清单门禁、跳过缓存的全量构建与 `pnpm test-packages`）才发包。
+  存储里 73 个公开包都在、版本都是当前版本、没有多出来的包；`rx-adapter-http` 发布包里重建的 `dist/config.d.ts` 带着最新提交加的源码标记；
+  逐个列 tarball 内容，除 `rx-plugin-storage` 的 `testing` 入口引用的夹具声明外，没有用例、`__tests__`、构建信息或本机杂项文件。
+  替身发包时查到并修正的两处：Verdaccio 默认 10mb 的请求体上限挡住约 50mb 的 `@aiao/rx-adapter-pglite`（`.verdaccio/config.yml` 的 `max_body_size` 放到 100mb）；
+  `rx-client-generator` 与 `rx-plugin-working-tree` 的发布包带着没有任何声明引用的测试夹具 `.d.ts`（库构建与其余包一样排除 `__tests__`）。
 - **AC#6**：[CONTRIBUTING.zh-CN.md「正式发布入口」](../../../CONTRIBUTING.zh-CN.md#正式发布入口)与 [CONTRIBUTING.md「Releasing」](../../../CONTRIBUTING.md#releasing)：
   两个入口与前置步骤、`--dry-run` 与 `--registry` 的作用、`pnpm publish-local` 不走前置，以及直接执行 `npm publish`、`pnpm -r publish` 或 `nx release publish` 会绕过前置、仓库拦不住。
 
