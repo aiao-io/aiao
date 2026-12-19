@@ -41,7 +41,7 @@ owner: jimmy
 - [x] 合并形状可选压缩：主干只写单父版本、按主干序号分页下载、客户端落地单父的合并（[US-336](../stories/collaboration/US-336-team-squash-merge-trunk-paging.md)）
 - [ ] 审批阶段带前置：按 `after` 并行、人数上限 100、指定审核人须持有 review（[US-337](../stories/collaboration/US-337-team-policy-stage-prerequisites.md)）
 - [x] 组合命令全有或全无：一步送审、一键合并、批准并合并与自动合并（[US-338](../stories/collaboration/US-338-team-composite-commands-auto-merge.md)）
-- [ ] 预览生命周期：审核者刷新、审核中推送当场重算、关闭后撤销阻塞、描述与草稿、改指来源、记录数上限（[US-339](../stories/collaboration/US-339-team-pull-preview-lifecycle.md)）
+- [x] 预览生命周期：审核者刷新、审核中推送当场重算、关闭后撤销阻塞、描述与草稿、改指来源、记录数上限（[US-339](../stories/collaboration/US-339-team-pull-preview-lifecycle.md)）
 - [x] schema 由部署登记：部署身份的幂等登记、可关掉的成员会话登记、预演与更强的检查（[US-340](../stories/collaboration/US-340-team-schema-deploy-registration-checks.md)）
 - [x] 成员规则可配：最后一名管理员须保留的权限、邀请可授予的组合、邀请列表（[US-341](../stories/collaboration/US-341-team-member-rules-invitation-list.md)）
 - [ ] 只读查询：回执、分页筛选的 PR 列表与审核收件箱、候选结果与旧候选、审计（[US-342](../stories/collaboration/US-342-team-read-receipts-pull-pages-audit.md)）

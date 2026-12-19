@@ -8,10 +8,10 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 176  |
+| ✅ Done        | 177  |
 | 🚧 In Progress | 5    |
 | 👀 In Review   | 1    |
-| 📝 Backlog     | 20   |
+| 📝 Backlog     | 19   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 202  |
 
@@ -287,7 +287,7 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - ✅ [US-336 团队工作台可选压缩合并：主干只写单父版本，下载按主干序号分页，客户端落地单父的合并](stories/collaboration/US-336-team-squash-merge-trunk-paging.md)
 - ✅ [US-337 合并规则的审批阶段带前置：阶段按 after 并行，所需人数上限 100，指定审核人须持有 review](stories/collaboration/US-337-team-policy-stage-prerequisites.md)
 - ✅ [US-338 数据 PR 的组合命令：一步送审、一键合并、批准并合并与自动合并都在一个事务里，全有或全无](stories/collaboration/US-338-team-composite-commands-auto-merge.md)
-- ⬜ [US-339 数据 PR 的预览生命周期：审核者刷新过期预览、审核中推送当场重算、关闭后仍可撤销阻塞、描述与草稿、改指来源与记录数上限](stories/collaboration/US-339-team-pull-preview-lifecycle.md)
+- ✅ [US-339 数据 PR 的预览生命周期：审核者刷新过期预览、审核中推送当场重算、关闭后仍可撤销阻塞、描述与草稿、改指来源与记录数上限](stories/collaboration/US-339-team-pull-preview-lifecycle.md)
 - ✅ [US-340 团队 schema 由部署登记：部署身份的幂等登记、可关掉的成员会话登记、导出的预演与可扩展的记录检查](stories/collaboration/US-340-team-schema-deploy-registration-checks.md)
 - ✅ [US-341 团队成员规则可配：最后一名管理员须保留的权限、邀请可授予的权限组合，以及给 manage 成员的邀请列表](stories/collaboration/US-341-team-member-rules-invitation-list.md)
 - ⬜ [US-342 团队协作的只读查询：按操作 ID 查回执、分页筛选的 PR 列表与审核收件箱、候选的结果与旧候选、给 manage 成员的审计](stories/collaboration/US-342-team-read-receipts-pull-pages-audit.md)
