@@ -434,7 +434,13 @@ function customArea(
     wrapper.append(check, element('span', permissionLabels[permission]));
     list.append(wrapper);
   }
-  details.append(element('summary', '自定义权限', 'cursor-pointer text-sm font-medium'), list);
+  const summary = element('summary', '自定义权限', 'cursor-pointer text-sm font-medium');
+  // 浏览器把 toggle 排成异步任务：点开之后、toggle 到达之前若有一次重绘，重绘会按旧状态把折叠区收起。
+  // 摘要的点击（鼠标与键盘激活都经过它）在默认动作切换之前同步记下切换后的状态；toggle 照旧同步程序化的开合
+  summary.addEventListener('click', () => {
+    state.open = !details.open;
+  });
+  details.append(summary, list);
   return details;
 }
 

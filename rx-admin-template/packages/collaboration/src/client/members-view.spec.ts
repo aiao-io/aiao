@@ -342,6 +342,31 @@ describe('成员与权限：自定义', () => {
     expect(box(row, 'read').disabled).toBe(true);
   });
 
+  it('点开折叠区之后紧跟着一次重绘（toggle 事件还没派发）：重绘出来的折叠区仍是展开的', async () => {
+    const { render, view } = custom();
+    // 浏览器按规范把 toggle 排成异步任务；happy-dom 同步派发。点击期间在窗口的捕获阶段拦下 toggle，模拟它晚于重绘到达
+    const held: Event[] = [];
+    const hold = (event: Event) => {
+      event.stopImmediatePropagation();
+      held.push(event);
+    };
+    const clickHeld = (summary: HTMLElement) => {
+      window.addEventListener('toggle', hold, true);
+      summary.click();
+      window.removeEventListener('toggle', hold, true);
+    };
+    const summaryOf = (root: ParentNode) =>
+      pick<HTMLDetailsElement>(rowOf(root, 'cam'), 'member-custom').querySelector('summary')!;
+    clickHeld(summaryOf(view));
+    // 与数据无关的重绘排在 toggle 之前：重绘取到的展开状态要已经是展开
+    const next = render();
+    expect(pick<HTMLDetailsElement>(rowOf(next, 'cam'), 'member-custom').open).toBe(true);
+    clickHeld(summaryOf(next));
+    const closed = render();
+    expect(pick<HTMLDetailsElement>(rowOf(closed, 'cam'), 'member-custom').open).toBe(false);
+    expect(held.length).toBeGreaterThan(0);
+  });
+
   it('补勾编辑与审核后保存：发出的权限按六项的顺序排列，确认框写明角色从「自定义」改为「合并者」（AC#2）', async () => {
     const { view, controller } = custom();
     await tick(view, 'cam', 'edit');
