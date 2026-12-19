@@ -41,7 +41,7 @@ import {
 
 const OWNER = 5;
 
-beforeAll(preparePgliteTemplate, 60_000);
+beforeAll(preparePgliteTemplate, PGLITE_TEST_TIMEOUT);
 afterAll(removePgliteTemplate);
 
 const hosts: BackupHost[] = [];

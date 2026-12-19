@@ -132,9 +132,9 @@ export const preparePgliteTemplate = async (): Promise<void> => {
  *
  * @remarks
  * 一条恢复用例要起好几个 PGlite 实例（探测、私有实例、重新打开），与其他套件并行时单个实例启动就要数秒，
- * 默认的 10 秒不够。
+ * 默认的 10 秒不够。CI（含发布前置的全量包校验，全部包在一台机器上并行）再放宽：60 秒在负载下仍会撞上。
  */
-export const PGLITE_TEST_TIMEOUT = 60_000;
+export const PGLITE_TEST_TIMEOUT = process.env['CI'] ? 180_000 : 60_000;
 
 /** 删掉模板；放进 `afterAll`。 */
 export const removePgliteTemplate = (): void => {
