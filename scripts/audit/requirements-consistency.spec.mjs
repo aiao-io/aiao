@@ -970,6 +970,19 @@ test('AC 表的状态格必须以 ✅ / ⚠️ / ⬜ 开头：空着或写别的
   assert.deepEqual(checkAcStatusCells([evidenceOnly]), []);
 });
 
+test('AC 表的行与表头格数不一致时被抓出：多出的格在 GitHub 上会把状态挤出状态列', () => {
+  const header = '## 验收标准\n\n| #   | 前置条件 | 操作 | 预期结果 | 状态 |\n| --- | --- | --- | --- | --- |\n';
+  const story = rows => ({ rel: 'US-003.md', fm: { status: 'Done' }, text: `${header}${rows}` });
+  assert.deepEqual(checkAcStatusCells([story('| 1   | 有 | 做 | 成 | ✅   |\n')]), []);
+  const offenders = checkAcStatusCells([
+    story('| 1   | 有 | 做 | 成 | ✅   |\n| 2   | 有 | 做 | 成 |      | ✅  |\n| 3   | 有 | 做 | ✅ |\n')
+  ]);
+  assert.deepEqual(offenders, [
+    'US-003.md: AC#2 这一行有 6 格，表头是 5 格（多出或缺少的格会让状态不在状态列里）',
+    'US-003.md: AC#3 这一行有 4 格，表头是 5 格（多出或缺少的格会让状态不在状态列里）'
+  ]);
+});
+
 test('--update 重新生成进行中 / 待评审 / 阻塞三段与按 Epic 索引，手写的说明文字原样保留', async t => {
   const repo = await freshRepo(t);
   const put = (name, text) => writeFile(path.join(repo, 'requirements/stories/core', name), text);

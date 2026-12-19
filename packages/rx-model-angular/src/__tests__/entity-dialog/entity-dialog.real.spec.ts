@@ -1,7 +1,7 @@
 import { DialogRef } from '@angular/cdk/dialog';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntityDialogComponent } from '../../entity-dialog/entity-dialog.component';
 
 /**
@@ -248,6 +248,11 @@ describe('EntityDialogComponent（拖动、八向缩放与全屏还原）', () =
     });
   });
 
+  // 本组往 body 挂面板与视口容器，用完摘掉，免得后面的用例按 closest() 找到上一个用例的节点
+  afterEach(() => {
+    document.body.querySelectorAll('.cdk-overlay-pane, .cdk-overlay-container').forEach(node => node.remove());
+  });
+
   /** 宿主先挂进 .cdk-overlay-pane 再首次渲染：CdkDrag 在首次渲染后按 rootElementSelector 找到面板。 */
   async function renderInPane() {
     const pane = document.createElement('div');
@@ -355,15 +360,23 @@ describe('EntityDialogComponent（拖动、八向缩放与全屏还原）', () =
     se.dispatchEvent(new MouseEvent('mousedown', { clientX: 500, clientY: 300, bubbles: true }));
     document.dispatchEvent(new MouseEvent('mousemove', { clientX: 540, clientY: 330 }));
     document.dispatchEvent(new MouseEvent('mouseup', {}));
-    const before = { transform: pane.style.transform, width: pane.style.width, height: pane.style.height };
+    const snapshot = () => ({
+      transform: pane.style.transform,
+      left: pane.style.left,
+      top: pane.style.top,
+      width: pane.style.width,
+      height: pane.style.height
+    });
+    const before = snapshot();
     expect(before.transform).toMatch(/^translate3d\(40px, 30px, 0(px)?\)$/);
 
     component.toggleFullscreen();
     expect(pane.style.transform).toMatch(/^translate3d\(0px, 0px, 0(px)?\)$/);
     expect(pane.style.width).toBe('100vw');
 
+    // 还原要同时回到拖动位移与缩放写下的起点与尺寸
     component.toggleFullscreen();
-    expect({ transform: pane.style.transform, width: pane.style.width, height: pane.style.height }).toEqual(before);
+    expect(snapshot()).toEqual(before);
   });
 
   it('全屏时拖动与缩放不生效', async () => {

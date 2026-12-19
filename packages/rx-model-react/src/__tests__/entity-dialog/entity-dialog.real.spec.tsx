@@ -314,6 +314,8 @@ describe('EntityDialog（八向缩放与全屏还原）', () => {
     fireEvent.pointerDown(title, { pointerId: 1, clientX: 100, clientY: 100, button: 0 });
     fireEvent.pointerMove(title, { pointerId: 1, clientX: 140, clientY: 130 });
     fireEvent.pointerUp(title, { pointerId: 1 });
+    // 拖动本身写下起点：(100, 50) + (40, 30)；之后按新起点重设布局桩，再从 se 角缩放
+    expect({ left: pane.style.left, top: pane.style.top }).toEqual({ left: '140px', top: '80px' });
     stubPaneLayout(pane, 140, 80);
     fireEvent.mouseDown(pane.querySelector('.resize-se') as HTMLElement, { clientX: 500, clientY: 300 });
     fireEvent.mouseMove(document, { clientX: 540, clientY: 330 });

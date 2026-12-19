@@ -352,6 +352,8 @@ describe('EntityDialog（拖动、八向缩放与全屏还原）', () => {
     const { wrapper, dialog, pane, title } = await renderDialog();
     stubPaneLayout(pane);
     dragTitle(title, 40, 30);
+    // 拖动本身写下起点：(100, 50) + (40, 30)；之后按新起点重设布局桩，再从 se 角缩放
+    expect({ left: pane.style.left, top: pane.style.top }).toEqual({ left: '140px', top: '80px' });
     stubPaneLayout(pane, 140, 80);
     const se = dialog.element.querySelector('.resize-se') as HTMLElement;
     se.dispatchEvent(new MouseEvent('mousedown', { clientX: 500, clientY: 300, bubbles: true }));
