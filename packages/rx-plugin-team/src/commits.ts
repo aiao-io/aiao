@@ -277,7 +277,9 @@ export class TeamCommitClient {
 
   /**
    * 按操作 ID 查自己上传的回执（US-342）：确认一次不知道结果的上传（断网、超时）时用，不执行任何东西、不重发。服务端没有这个操作 ID
-   * 的回执（上传没落库、是别人的操作 ID、过了保留期 `teamCommitReceiptRetentionMs`）即 `null`，这时可以确定那次上传没有生效。
+   * 的回执（上传没落库、是别人的操作 ID、过了保留期 `teamCommitReceiptRetentionMs`）即 `null`。`null` 只说明查询那一刻服务端没有
+   * 这条回执：客户端超时之后那次上传可能仍在服务端执行、稍后才落库，据 `null` 判定它没有生效之前要确认请求已经结束（例如隔一会儿
+   * 再查一次）。
    *
    * @param partition - 分区
    * @param operationId - 上传时的操作 ID

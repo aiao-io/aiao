@@ -155,7 +155,9 @@ export class TeamPullClient {
 
   /**
    * 按操作 ID 查自己发的数据 PR 命令的回执（US-342）：确认一次不知道结果的命令（断网、超时）时用，不执行任何东西、不重发。
-   * 服务端没有这个操作 ID 的回执（命令没落库、是别人的操作 ID、过了 30 天保留期）即 `null`，这时可以确定那条命令没有生效。
+   * 服务端没有这个操作 ID 的回执（命令没落库、是别人的操作 ID、过了 30 天保留期）即 `null`。`null` 只说明查询那一刻服务端没有这条
+   * 回执：客户端超时之后那条命令可能仍在服务端执行、稍后才落库，据 `null` 判定它没有生效之前要确认请求已经结束（例如隔一会儿再查
+   * 一次）。
    */
   receipt(partition: TeamCommitPartition, operationId: string): Promise<TeamJsonObject | null> {
     return this.#send(partition, 'GET', `receipts/pulls/${encodeURIComponent(operationId)}`);

@@ -418,7 +418,7 @@ Angular / React / Vue 用各自绑定包的 `useTeamPull(session)` 订阅（`sta
 
 US-342：几种只读查询，都经同一个命令入口的 `GET` 接口，在一个只读事务里按成员表裁决（不是有效成员即 `forbidden`），不锁团队行、不写回执、不发通知，查询前后各表行数不变。参考 SQL 不为它们新增任何函数与授权，客户端角色照旧碰不到 `rx_team` 的表。
 
-- **按操作 ID 查回执**（`GET receipts/commits/:operationId`、`GET receipts/pulls/:operationId`；客户端 `team.commits.receipt()`、`team.pulls.receipt()`）：交回调用者自己那条请求成功时的原回执（逐字段相同，装了扩展时带当时的 `extension`），或 `null`。别的成员的操作 ID、过了 30 天保留期的都是 `null`；不执行任何东西，所以确认一条不知道结果的请求不必重发：`null` 即那条请求没有生效。只要 read：失去 edit 的成员照样确认得了自己之前的上传，失去 read 即 `forbidden`。
+- **按操作 ID 查回执**（`GET receipts/commits/:operationId`、`GET receipts/pulls/:operationId`；客户端 `team.commits.receipt()`、`team.pulls.receipt()`）：交回调用者自己那条请求成功时的原回执（逐字段相同，装了扩展时带当时的 `extension`），或 `null`。别的成员的操作 ID、过了 30 天保留期的都是 `null`；不执行任何东西，所以确认一条不知道结果的请求不必重发。`null` 只说明查询那一刻服务端没有这条回执：客户端超时之后，那条请求可能仍在服务端执行、稍后才落库，据 `null` 判定它没有生效之前要确认请求已经结束（例如隔一会儿再查一次）。只要 read：失去 edit 的成员照样确认得了自己之前的上传，失去 read 即 `forbidden`。
 - **分页筛选的 PR 列表**（`GET pull-page?state=&authorId=&sourceRef=&cursor=&limit=`；`team.pulls.listPage()`）：按更新时间新的在前、同一时刻按 PR 标识的字节序倒序，`limit` 1～100（缺省 100），游标翻页；每条是 `{ pull, can }`，`can` 与读 PR 的 `viewer.can` 同一推导（装了扩展时掌舵人、回避名单与合并阻塞一并计入）。游标记下一页最后一个 PR 的更新时间与标识，翻页过程中新建或改动的 PR 排到最前面，后面的页不重不漏。旧的 `GET pulls`（`list()`，至多 100 个、新的在前）不变。
 - **审核收件箱**（`GET inbox`；`team.pulls.inbox()`，给三端订阅的 `team.inbox(partition)`）：调用者此刻能批准（即读 PR 时的 `can.approve`）、尚未批准（他没有一份还算数的批准：针对当前候选、或保留已有批准时批准归属相同的旧候选，代次未变）的打开着的 PR，一次请求交回、按列表的顺序。批准过旧候选、候选重新生成之后 PR 回到收件箱；要求修改过的审核者仍看得到它（他可以批准来解除）。收件箱是读模型，能不能批准仍由服务端在批准时裁决。
 - **候选的结果增量与旧候选**（`GET pulls/:pullId/candidates/:candidateId?cursor=&limit=`；`team.pulls.candidate()`）：按标识读一个 PR 的候选（当前的或旧的），交回候选本身与结果相对目标头的改动（每条记录的位置、`insert` / `update` / `delete` 与字段的新旧值 `before` / `after`），按记录位置排序，`limit` 1～1000（缺省 1000）。结果增量不存储，读时由候选绑定的 B / S / T、冲突选择与生成时的 schema 版本重算：主干之后前进、PR 合并或关闭都不影响旧候选的内容，重算的摘要指纹必须与生成时相同，不同即 `ancestry`（`candidate_inconsistent`），不交回别的内容。成本与两侧的改动、以及目标头之后主干改到的记录有关。
@@ -427,9 +427,9 @@ US-342：几种只读查询，都经同一个命令入口的 `GET` 接口，在�
 查询串只认上面列出的参数，别的参数、重复的参数（`kind` 除外）与不合规的取值都是 `invalid`（`details.field` 指明哪一个）。服务端的函数在 `./server`：`readTeamCommitReceipt`、`readTeamPullReceipt`、`pageTeamPulls`、`readTeamReviewInbox`、`readTeamCandidate`、`pageTeamAudit`，命令入口解析查询串用 `parseTeamPullPageQuery`、`parseTeamAuditQuery`、`parseTeamCandidateChangeQuery`。存储接口 `TeamPullStore` 因此多了 `pagePulls`、`pageAudit`、`readChainTo` 与 `readSchemaVersion`，换别的数据库驱动时一并实现。
 
 ```ts
-// 断网恢复：确认一条待确认的合并，不重发
+// 断网恢复：确认一条待确认的合并，不重发（null 只说明此刻还没有这条回执，请求可能仍在路上：隔一会儿再查）
 const receipt = await team.pulls?.receipt(partition, pendingOperationId);
-if (receipt === null) markNotApplied(pendingOperationId);
+if (receipt === null) recheckLater(pendingOperationId);
 
 // 打开着的、作者是我的 PR，每页 50 条
 let page = await team.pulls?.listPage(partition, { state: 'open', authorId: me, limit: 50 });
