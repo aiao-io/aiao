@@ -1,0 +1,2500 @@
+{
+  "config": {
+    "levels": [1, 2, 4, 8, 16, 32, 64],
+    "mix": [
+      {
+        "role": "cart",
+        "weight": 2
+      },
+      {
+        "role": "checkout",
+        "weight": 1
+      },
+      {
+        "role": "order",
+        "weight": 1
+      }
+    ],
+    "warmupMs": 3000,
+    "durationMs": 20000,
+    "soloMs": 10000,
+    "publishers": 1,
+    "publishIntervalMs": 1000,
+    "publishItems": 20,
+    "vacuum": true,
+    "sampleIntervalMs": 0,
+    "label": "full-sweep",
+    "out": "/private/tmp/claude-501/s/485229582602/scratchpad/append-lock-full.json",
+    "catalog": {
+      "stable": 20,
+      "published": 80,
+      "publishItems": 20
+    }
+  },
+  "environment": {
+    "commit": "f495f6152c5d2c48eeb88822085064a374e6f7b0",
+    "host": {
+      "platform": "darwin 27.2.0 arm64",
+      "cpus": 8,
+      "cpuModel": "Apple M1",
+      "memoryGiB": 16,
+      "node": "v26.13.1"
+    },
+    "docker": {
+      "version": "29.9.3",
+      "os": "Docker Desktop",
+      "cpus": 8,
+      "memoryGiB": 7.7,
+      "containerCpus": 8
+    },
+    "postgres": {
+      "image": "supabase/postgres:17.6.1.136",
+      "version": "17.6",
+      "settings": {
+        "commit_delay": "0",
+        "fsync": "on",
+        "max_connections": "100",
+        "shared_buffers": "16384 8kB",
+        "synchronous_commit": "on",
+        "wal_sync_method": "fdatasync"
+      }
+    },
+    "probes": {
+      "roundTripMs": {
+        "p50": 0.33,
+        "p95": 0.37
+      },
+      "commitMs": {
+        "p50": 0.34,
+        "p95": 0.64
+      }
+    }
+  },
+  "generatedAt": "2026-12-19T01:52:47.924Z",
+  "label": "full-sweep",
+  "levels": [
+    {
+      "label": "c1",
+      "clients": 1,
+      "roles": {
+        "cart": 1,
+        "checkout": 0,
+        "order": 0
+      },
+      "publishers": 1,
+      "publishIntervalMs": 1000,
+      "windowMs": 20000,
+      "rxChangeRowsBefore": 34732,
+      "sampler": {
+        "samples": 28080,
+        "meanIntervalMs": 0.71,
+        "p95IntervalMs": 1.07
+      },
+      "lock": {
+        "occupancy": 0.287,
+        "meanQueue": 0.01
+      },
+      "containerCores": 1.18,
+      "eventLoopUtilization": 0.23,
+      "writes": {
+        "ops": 6946,
+        "errors": 0,
+        "errorCodes": {},
+        "throughput": 347.3,
+        "latencyMs": {
+          "mean": 2.9,
+          "p50": 2.6,
+          "p95": 3.9,
+          "p99": 6.8,
+          "max": 35.3
+        },
+        "appendWaitMs": {
+          "mean": 0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0
+        },
+        "holdMs": {
+          "mean": 0.8,
+          "p95": 1.4
+        },
+        "holdShare": {
+          "appendWait": 0,
+          "otherLock": 0,
+          "io": 0.224,
+          "cpu": 0.399,
+          "client": 0.377
+        },
+        "share": {
+          "appendWait": 0.011,
+          "otherLock": 0,
+          "io": 0.066,
+          "cpu": 0.436,
+          "client": 0.343,
+          "unsampled": 0.144
+        }
+      },
+      "merges": {
+        "count": 20,
+        "statements": 31,
+        "underLock": 11
+      },
+      "types": {
+        "cart": {
+          "ops": 6926,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 346.3,
+          "latencyMs": {
+            "mean": 2.9,
+            "p50": 2.6,
+            "p95": 3.8,
+            "p99": 6,
+            "max": 19.4
+          },
+          "appendWaitMs": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "holdMs": {
+            "mean": 0.8,
+            "p95": 1.4
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.234,
+            "cpu": 0.386,
+            "client": 0.38
+          },
+          "share": {
+            "appendWait": 0.011,
+            "otherLock": 0,
+            "io": 0.068,
+            "cpu": 0.436,
+            "client": 0.338,
+            "unsampled": 0.147
+          }
+        },
+        "publish": {
+          "ops": 20,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 1,
+          "latencyMs": {
+            "mean": 28.4,
+            "p50": 28.2,
+            "p95": 32.2,
+            "p99": 35.3,
+            "max": 35.3
+          },
+          "appendWaitMs": {
+            "mean": 0.2,
+            "p50": 0,
+            "p95": 0.8,
+            "p99": 0.8
+          },
+          "holdMs": {
+            "mean": 12.8,
+            "p95": 13.8
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.021,
+            "cpu": 0.659,
+            "client": 0.32
+          },
+          "share": {
+            "appendWait": 0.008,
+            "otherLock": 0,
+            "io": 0.009,
+            "cpu": 0.453,
+            "client": 0.517,
+            "unsampled": 0.013
+          }
+        },
+        "publish-prep": {
+          "ops": 20,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 1,
+          "latencyMs": {
+            "mean": 65.7,
+            "p50": 66.3,
+            "p95": 72.7,
+            "p99": 73.2,
+            "max": 73.2
+          },
+          "appendWaitMs": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "holdMs": {
+            "mean": 0,
+            "p95": 0
+          },
+          "holdShare": null,
+          "share": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.015,
+            "cpu": 0.215,
+            "client": 0.764,
+            "unsampled": 0.006
+          }
+        }
+      },
+      "errorMessages": {}
+    },
+    {
+      "label": "c2",
+      "clients": 2,
+      "roles": {
+        "cart": 1,
+        "checkout": 1,
+        "order": 0
+      },
+      "publishers": 1,
+      "publishIntervalMs": 1000,
+      "windowMs": 20000,
+      "rxChangeRowsBefore": 43189,
+      "sampler": {
+        "samples": 25359,
+        "meanIntervalMs": 0.79,
+        "p95IntervalMs": 1.36
+      },
+      "lock": {
+        "occupancy": 0.698,
+        "meanQueue": 0.23
+      },
+      "containerCores": 1.7,
+      "eventLoopUtilization": 0.245,
+      "writes": {
+        "ops": 9545,
+        "errors": 0,
+        "errorCodes": {},
+        "throughput": 477.2,
+        "latencyMs": {
+          "mean": 4.2,
+          "p50": 3.7,
+          "p95": 6.2,
+          "p99": 9.3,
+          "max": 98.2
+        },
+        "appendWaitMs": {
+          "mean": 0.5,
+          "p50": 0,
+          "p95": 2.5,
+          "p99": 3.2
+        },
+        "holdMs": {
+          "mean": 1.5,
+          "p95": 3
+        },
+        "holdShare": {
+          "appendWait": 0,
+          "otherLock": 0.013,
+          "io": 0.19,
+          "cpu": 0.562,
+          "client": 0.234
+        },
+        "share": {
+          "appendWait": 0.113,
+          "otherLock": 0.005,
+          "io": 0.067,
+          "cpu": 0.456,
+          "client": 0.257,
+          "unsampled": 0.102
+        }
+      },
+      "merges": {
+        "count": 20,
+        "statements": 31,
+        "underLock": 11
+      },
+      "types": {
+        "cancel": {
+          "ops": 1576,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 78.8,
+          "latencyMs": {
+            "mean": 3,
+            "p50": 2.7,
+            "p95": 4.3,
+            "p99": 6,
+            "max": 16.7
+          },
+          "appendWaitMs": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0.7
+          },
+          "holdMs": {
+            "mean": 1.5,
+            "p95": 2.3
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.003,
+            "io": 0.135,
+            "cpu": 0.65,
+            "client": 0.212
+          },
+          "share": {
+            "appendWait": 0.013,
+            "otherLock": 0.001,
+            "io": 0.069,
+            "cpu": 0.398,
+            "client": 0.348,
+            "unsampled": 0.171
+          }
+        },
+        "cart": {
+          "ops": 6374,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 318.7,
+          "latencyMs": {
+            "mean": 4.1,
+            "p50": 3.7,
+            "p95": 6,
+            "p99": 8.2,
+            "max": 98.2
+          },
+          "appendWaitMs": {
+            "mean": 0.7,
+            "p50": 0,
+            "p95": 2.7,
+            "p99": 3.4
+          },
+          "holdMs": {
+            "mean": 1.1,
+            "p95": 2.3
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.025,
+            "io": 0.237,
+            "cpu": 0.433,
+            "client": 0.305
+          },
+          "share": {
+            "appendWait": 0.165,
+            "otherLock": 0.006,
+            "io": 0.064,
+            "cpu": 0.409,
+            "client": 0.252,
+            "unsampled": 0.104
+          }
+        },
+        "checkout": {
+          "ops": 1575,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 78.7,
+          "latencyMs": {
+            "mean": 5.6,
+            "p50": 5.2,
+            "p95": 6.9,
+            "p99": 11.2,
+            "max": 97.2
+          },
+          "appendWaitMs": {
+            "mean": 0.1,
+            "p50": 0,
+            "p95": 0,
+            "p99": 1.5
+          },
+          "holdMs": {
+            "mean": 2.8,
+            "p95": 3.8
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.002,
+            "io": 0.156,
+            "cpu": 0.711,
+            "client": 0.131
+          },
+          "share": {
+            "appendWait": 0.02,
+            "otherLock": 0.001,
+            "io": 0.079,
+            "cpu": 0.632,
+            "client": 0.2,
+            "unsampled": 0.068
+          }
+        },
+        "publish": {
+          "ops": 20,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 1,
+          "latencyMs": {
+            "mean": 30.9,
+            "p50": 30.7,
+            "p95": 34,
+            "p99": 34.3,
+            "max": 34.3
+          },
+          "appendWaitMs": {
+            "mean": 0.6,
+            "p50": 0,
+            "p95": 2.5,
+            "p99": 2.6
+          },
+          "holdMs": {
+            "mean": 13.2,
+            "p95": 15.2
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.003,
+            "io": 0.024,
+            "cpu": 0.641,
+            "client": 0.332
+          },
+          "share": {
+            "appendWait": 0.019,
+            "otherLock": 0.001,
+            "io": 0.01,
+            "cpu": 0.409,
+            "client": 0.547,
+            "unsampled": 0.013
+          }
+        },
+        "publish-prep": {
+          "ops": 19,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 0.9,
+          "latencyMs": {
+            "mean": 79,
+            "p50": 70.8,
+            "p95": 134.7,
+            "p99": 134.7,
+            "max": 134.7
+          },
+          "appendWaitMs": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "holdMs": {
+            "mean": 0,
+            "p95": 0
+          },
+          "holdShare": null,
+          "share": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.064,
+            "cpu": 0.207,
+            "client": 0.724,
+            "unsampled": 0.005
+          }
+        }
+      },
+      "errorMessages": {}
+    },
+    {
+      "label": "c4",
+      "clients": 4,
+      "roles": {
+        "cart": 2,
+        "checkout": 1,
+        "order": 1
+      },
+      "publishers": 1,
+      "publishIntervalMs": 1000,
+      "windowMs": 20000,
+      "rxChangeRowsBefore": 67475,
+      "sampler": {
+        "samples": 21804,
+        "meanIntervalMs": 0.92,
+        "p95IntervalMs": 1.71
+      },
+      "lock": {
+        "occupancy": 1,
+        "meanQueue": 1.64
+      },
+      "containerCores": 2.02,
+      "eventLoopUtilization": 0.284,
+      "writes": {
+        "ops": 12411,
+        "errors": 0,
+        "errorCodes": {},
+        "throughput": 620.5,
+        "latencyMs": {
+          "mean": 6.5,
+          "p50": 6,
+          "p95": 9.5,
+          "p99": 16.6,
+          "max": 100.4
+        },
+        "appendWaitMs": {
+          "mean": 2.6,
+          "p50": 2.4,
+          "p95": 4.6,
+          "p99": 8.1
+        },
+        "holdMs": {
+          "mean": 1.6,
+          "p95": 3.3
+        },
+        "holdShare": {
+          "appendWait": 0,
+          "otherLock": 0.033,
+          "io": 0.182,
+          "cpu": 0.537,
+          "client": 0.248
+        },
+        "share": {
+          "appendWait": 0.405,
+          "otherLock": 0.008,
+          "io": 0.046,
+          "cpu": 0.278,
+          "client": 0.186,
+          "unsampled": 0.077
+        }
+      },
+      "merges": {
+        "count": 20,
+        "statements": 31,
+        "underLock": 11
+      },
+      "types": {
+        "cancel": {
+          "ops": 986,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 49.3,
+          "latencyMs": {
+            "mean": 6,
+            "p50": 5.5,
+            "p95": 8.5,
+            "p99": 13.4,
+            "max": 25.3
+          },
+          "appendWaitMs": {
+            "mean": 2.6,
+            "p50": 2.4,
+            "p95": 4,
+            "p99": 6.4
+          },
+          "holdMs": {
+            "mean": 1.8,
+            "p95": 3
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.031,
+            "io": 0.139,
+            "cpu": 0.669,
+            "client": 0.161
+          },
+          "share": {
+            "appendWait": 0.441,
+            "otherLock": 0.009,
+            "io": 0.043,
+            "cpu": 0.238,
+            "client": 0.173,
+            "unsampled": 0.095
+          }
+        },
+        "cart": {
+          "ops": 7211,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 360.5,
+          "latencyMs": {
+            "mean": 6.4,
+            "p50": 6,
+            "p95": 9.3,
+            "p99": 15,
+            "max": 100.4
+          },
+          "appendWaitMs": {
+            "mean": 2.7,
+            "p50": 2.4,
+            "p95": 4.8,
+            "p99": 8.5
+          },
+          "holdMs": {
+            "mean": 1.3,
+            "p95": 2.7
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.041,
+            "io": 0.217,
+            "cpu": 0.394,
+            "client": 0.348
+          },
+          "share": {
+            "appendWait": 0.421,
+            "otherLock": 0.008,
+            "io": 0.045,
+            "cpu": 0.267,
+            "client": 0.19,
+            "unsampled": 0.068
+          }
+        },
+        "checkout": {
+          "ops": 986,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 49.3,
+          "latencyMs": {
+            "mean": 8.2,
+            "p50": 7.9,
+            "p95": 11,
+            "p99": 16.1,
+            "max": 24.2
+          },
+          "appendWaitMs": {
+            "mean": 2,
+            "p50": 1.7,
+            "p95": 4.4,
+            "p99": 7.5
+          },
+          "holdMs": {
+            "mean": 2.9,
+            "p95": 4.4
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.018,
+            "io": 0.113,
+            "cpu": 0.748,
+            "client": 0.121
+          },
+          "share": {
+            "appendWait": 0.243,
+            "otherLock": 0.006,
+            "io": 0.04,
+            "cpu": 0.513,
+            "client": 0.138,
+            "unsampled": 0.06
+          }
+        },
+        "order": {
+          "ops": 3208,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 160.4,
+          "latencyMs": {
+            "mean": 6.2,
+            "p50": 5.9,
+            "p95": 9,
+            "p99": 13.7,
+            "max": 100.3
+          },
+          "appendWaitMs": {
+            "mean": 2.7,
+            "p50": 2.4,
+            "p95": 4.5,
+            "p99": 7.3
+          },
+          "holdMs": {
+            "mean": 1.8,
+            "p95": 3.2
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.029,
+            "io": 0.178,
+            "cpu": 0.619,
+            "client": 0.174
+          },
+          "share": {
+            "appendWait": 0.435,
+            "otherLock": 0.008,
+            "io": 0.053,
+            "cpu": 0.216,
+            "client": 0.187,
+            "unsampled": 0.101
+          }
+        },
+        "publish": {
+          "ops": 20,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 1,
+          "latencyMs": {
+            "mean": 38.4,
+            "p50": 37.3,
+            "p95": 47.6,
+            "p99": 47.7,
+            "max": 47.7
+          },
+          "appendWaitMs": {
+            "mean": 3.7,
+            "p50": 3.3,
+            "p95": 5.8,
+            "p99": 8.1
+          },
+          "holdMs": {
+            "mean": 14.1,
+            "p95": 16.7
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.01,
+            "io": 0.03,
+            "cpu": 0.664,
+            "client": 0.295
+          },
+          "share": {
+            "appendWait": 0.096,
+            "otherLock": 0.004,
+            "io": 0.012,
+            "cpu": 0.385,
+            "client": 0.491,
+            "unsampled": 0.012
+          }
+        },
+        "publish-prep": {
+          "ops": 19,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 0.9,
+          "latencyMs": {
+            "mean": 90.3,
+            "p50": 82.3,
+            "p95": 145.5,
+            "p99": 145.5,
+            "max": 145.5
+          },
+          "appendWaitMs": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "holdMs": {
+            "mean": 0,
+            "p95": 0
+          },
+          "holdShare": null,
+          "share": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.019,
+            "cpu": 0.214,
+            "client": 0.761,
+            "unsampled": 0.006
+          }
+        }
+      },
+      "errorMessages": {}
+    },
+    {
+      "label": "c8",
+      "clients": 8,
+      "roles": {
+        "cart": 4,
+        "checkout": 2,
+        "order": 2
+      },
+      "publishers": 1,
+      "publishIntervalMs": 1000,
+      "windowMs": 20000,
+      "rxChangeRowsBefore": 97679,
+      "sampler": {
+        "samples": 13372,
+        "meanIntervalMs": 1.47,
+        "p95IntervalMs": 3.86
+      },
+      "lock": {
+        "occupancy": 1,
+        "meanQueue": 5.76
+      },
+      "containerCores": 1.69,
+      "eventLoopUtilization": 0.263,
+      "writes": {
+        "ops": 7821,
+        "errors": 0,
+        "errorCodes": {},
+        "throughput": 391.1,
+        "latencyMs": {
+          "mean": 20.7,
+          "p50": 13.4,
+          "p95": 57.4,
+          "p99": 139.6,
+          "max": 310.3
+        },
+        "appendWaitMs": {
+          "mean": 14.4,
+          "p50": 9.5,
+          "p95": 41.6,
+          "p99": 97.8
+        },
+        "holdMs": {
+          "mean": 2.5,
+          "p95": 6.6
+        },
+        "holdShare": {
+          "appendWait": 0,
+          "otherLock": 0.039,
+          "io": 0.222,
+          "cpu": 0.453,
+          "client": 0.286
+        },
+        "share": {
+          "appendWait": 0.698,
+          "otherLock": 0.005,
+          "io": 0.027,
+          "cpu": 0.116,
+          "client": 0.098,
+          "unsampled": 0.056
+        }
+      },
+      "merges": {
+        "count": 20,
+        "statements": 31,
+        "underLock": 11
+      },
+      "types": {
+        "cancel": {
+          "ops": 630,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 31.5,
+          "latencyMs": {
+            "mean": 19.4,
+            "p50": 12.4,
+            "p95": 55.9,
+            "p99": 113.8,
+            "max": 265.6
+          },
+          "appendWaitMs": {
+            "mean": 14.1,
+            "p50": 9,
+            "p95": 40.8,
+            "p99": 85.7
+          },
+          "holdMs": {
+            "mean": 2.8,
+            "p95": 6.3
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.045,
+            "io": 0.208,
+            "cpu": 0.507,
+            "client": 0.24
+          },
+          "share": {
+            "appendWait": 0.725,
+            "otherLock": 0.006,
+            "io": 0.03,
+            "cpu": 0.091,
+            "client": 0.094,
+            "unsampled": 0.053
+          }
+        },
+        "cart": {
+          "ops": 4561,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 228.1,
+          "latencyMs": {
+            "mean": 20.4,
+            "p50": 13.2,
+            "p95": 56.3,
+            "p99": 138.6,
+            "max": 264.8
+          },
+          "appendWaitMs": {
+            "mean": 14.5,
+            "p50": 9.6,
+            "p95": 41.8,
+            "p99": 97.8
+          },
+          "holdMs": {
+            "mean": 2,
+            "p95": 5.6
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.047,
+            "io": 0.267,
+            "cpu": 0.334,
+            "client": 0.351
+          },
+          "share": {
+            "appendWait": 0.711,
+            "otherLock": 0.005,
+            "io": 0.027,
+            "cpu": 0.106,
+            "client": 0.094,
+            "unsampled": 0.056
+          }
+        },
+        "checkout": {
+          "ops": 629,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 31.5,
+          "latencyMs": {
+            "mean": 23.2,
+            "p50": 15.6,
+            "p95": 59.6,
+            "p99": 139.6,
+            "max": 252
+          },
+          "appendWaitMs": {
+            "mean": 13.9,
+            "p50": 8.8,
+            "p95": 41.2,
+            "p99": 103.7
+          },
+          "holdMs": {
+            "mean": 4,
+            "p95": 9
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.022,
+            "io": 0.144,
+            "cpu": 0.662,
+            "client": 0.172
+          },
+          "share": {
+            "appendWait": 0.599,
+            "otherLock": 0.004,
+            "io": 0.025,
+            "cpu": 0.241,
+            "client": 0.084,
+            "unsampled": 0.048
+          }
+        },
+        "order": {
+          "ops": 1981,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 99.1,
+          "latencyMs": {
+            "mean": 20.2,
+            "p50": 13,
+            "p95": 57.3,
+            "p99": 140.4,
+            "max": 310.3
+          },
+          "appendWaitMs": {
+            "mean": 14.4,
+            "p50": 9.6,
+            "p95": 40.6,
+            "p99": 93.4
+          },
+          "holdMs": {
+            "mean": 2.8,
+            "p95": 7.3
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.035,
+            "io": 0.205,
+            "cpu": 0.534,
+            "client": 0.226
+          },
+          "share": {
+            "appendWait": 0.713,
+            "otherLock": 0.005,
+            "io": 0.029,
+            "cpu": 0.094,
+            "client": 0.098,
+            "unsampled": 0.061
+          }
+        },
+        "publish": {
+          "ops": 20,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 1,
+          "latencyMs": {
+            "mean": 93,
+            "p50": 45.5,
+            "p95": 233.6,
+            "p99": 241.8,
+            "max": 241.8
+          },
+          "appendWaitMs": {
+            "mean": 26.6,
+            "p50": 11.1,
+            "p95": 89.1,
+            "p99": 112.8
+          },
+          "holdMs": {
+            "mean": 25.3,
+            "p95": 60.9
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.005,
+            "io": 0.018,
+            "cpu": 0.521,
+            "client": 0.457
+          },
+          "share": {
+            "appendWait": 0.286,
+            "otherLock": 0.001,
+            "io": 0.005,
+            "cpu": 0.252,
+            "client": 0.424,
+            "unsampled": 0.032
+          }
+        },
+        "publish-prep": {
+          "ops": 19,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 1,
+          "latencyMs": {
+            "mean": 178,
+            "p50": 109.9,
+            "p95": 591.6,
+            "p99": 591.6,
+            "max": 591.6
+          },
+          "appendWaitMs": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "holdMs": {
+            "mean": 0,
+            "p95": 0
+          },
+          "holdShare": null,
+          "share": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.046,
+            "cpu": 0.174,
+            "client": 0.77,
+            "unsampled": 0.01
+          }
+        }
+      },
+      "errorMessages": {}
+    },
+    {
+      "label": "c16",
+      "clients": 16,
+      "roles": {
+        "cart": 8,
+        "checkout": 4,
+        "order": 4
+      },
+      "publishers": 1,
+      "publishIntervalMs": 1000,
+      "windowMs": 20001,
+      "rxChangeRowsBefore": 118116,
+      "sampler": {
+        "samples": 10477,
+        "meanIntervalMs": 1.82,
+        "p95IntervalMs": 4.02
+      },
+      "lock": {
+        "occupancy": 1,
+        "meanQueue": 13.87
+      },
+      "containerCores": 1.66,
+      "eventLoopUtilization": 0.312,
+      "writes": {
+        "ops": 5523,
+        "errors": 0,
+        "errorCodes": {},
+        "throughput": 276.1,
+        "latencyMs": {
+          "mean": 58.7,
+          "p50": 46.9,
+          "p95": 121.4,
+          "p99": 290.5,
+          "max": 629.1
+        },
+        "appendWaitMs": {
+          "mean": 48,
+          "p50": 40.3,
+          "p95": 98.6,
+          "p99": 186.3
+        },
+        "holdMs": {
+          "mean": 3.5,
+          "p95": 10
+        },
+        "holdShare": {
+          "appendWait": 0,
+          "otherLock": 0.047,
+          "io": 0.243,
+          "cpu": 0.442,
+          "client": 0.269
+        },
+        "share": {
+          "appendWait": 0.818,
+          "otherLock": 0.003,
+          "io": 0.015,
+          "cpu": 0.055,
+          "client": 0.045,
+          "unsampled": 0.065
+        }
+      },
+      "merges": {
+        "count": 20,
+        "statements": 31,
+        "underLock": 11
+      },
+      "types": {
+        "cancel": {
+          "ops": 452,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 22.6,
+          "latencyMs": {
+            "mean": 56.4,
+            "p50": 45.7,
+            "p95": 113.1,
+            "p99": 265.8,
+            "max": 379.4
+          },
+          "appendWaitMs": {
+            "mean": 47.1,
+            "p50": 39.7,
+            "p95": 98,
+            "p99": 162.9
+          },
+          "holdMs": {
+            "mean": 4.1,
+            "p95": 12.2
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.031,
+            "io": 0.216,
+            "cpu": 0.494,
+            "client": 0.26
+          },
+          "share": {
+            "appendWait": 0.835,
+            "otherLock": 0.002,
+            "io": 0.016,
+            "cpu": 0.045,
+            "client": 0.049,
+            "unsampled": 0.053
+          }
+        },
+        "cart": {
+          "ops": 3209,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 160.4,
+          "latencyMs": {
+            "mean": 58,
+            "p50": 46.4,
+            "p95": 120.6,
+            "p99": 276.4,
+            "max": 612
+          },
+          "appendWaitMs": {
+            "mean": 48.1,
+            "p50": 40.2,
+            "p95": 99.3,
+            "p99": 185.4
+          },
+          "holdMs": {
+            "mean": 2.8,
+            "p95": 8
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.058,
+            "io": 0.286,
+            "cpu": 0.331,
+            "client": 0.325
+          },
+          "share": {
+            "appendWait": 0.829,
+            "otherLock": 0.003,
+            "io": 0.014,
+            "cpu": 0.05,
+            "client": 0.043,
+            "unsampled": 0.061
+          }
+        },
+        "checkout": {
+          "ops": 454,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 22.7,
+          "latencyMs": {
+            "mean": 64.3,
+            "p50": 50.9,
+            "p95": 121.4,
+            "p99": 405.7,
+            "max": 629.1
+          },
+          "appendWaitMs": {
+            "mean": 47.6,
+            "p50": 40.5,
+            "p95": 87.8,
+            "p99": 191.7
+          },
+          "holdMs": {
+            "mean": 5.5,
+            "p95": 13
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.036,
+            "io": 0.189,
+            "cpu": 0.611,
+            "client": 0.164
+          },
+          "share": {
+            "appendWait": 0.741,
+            "otherLock": 0.003,
+            "io": 0.017,
+            "cpu": 0.114,
+            "client": 0.038,
+            "unsampled": 0.086
+          }
+        },
+        "order": {
+          "ops": 1388,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 69.4,
+          "latencyMs": {
+            "mean": 57.9,
+            "p50": 46.2,
+            "p95": 121.2,
+            "p99": 290.5,
+            "max": 594
+          },
+          "appendWaitMs": {
+            "mean": 48,
+            "p50": 40.4,
+            "p95": 100.1,
+            "p99": 186.6
+          },
+          "holdMs": {
+            "mean": 3.7,
+            "p95": 9.9
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.042,
+            "io": 0.231,
+            "cpu": 0.516,
+            "client": 0.211
+          },
+          "share": {
+            "appendWait": 0.829,
+            "otherLock": 0.003,
+            "io": 0.015,
+            "cpu": 0.042,
+            "client": 0.043,
+            "unsampled": 0.067
+          }
+        },
+        "publish": {
+          "ops": 20,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 1,
+          "latencyMs": {
+            "mean": 153.8,
+            "p50": 100.7,
+            "p95": 554.7,
+            "p99": 627.3,
+            "max": 627.3
+          },
+          "appendWaitMs": {
+            "mean": 68.1,
+            "p50": 43.7,
+            "p95": 225.9,
+            "p99": 251.8
+          },
+          "holdMs": {
+            "mean": 30.4,
+            "p95": 57.2
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.004,
+            "io": 0.023,
+            "cpu": 0.584,
+            "client": 0.389
+          },
+          "share": {
+            "appendWait": 0.443,
+            "otherLock": 0.001,
+            "io": 0.008,
+            "cpu": 0.174,
+            "client": 0.235,
+            "unsampled": 0.14
+          }
+        },
+        "publish-prep": {
+          "ops": 19,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 0.9,
+          "latencyMs": {
+            "mean": 179.3,
+            "p50": 122.3,
+            "p95": 466.6,
+            "p99": 466.6,
+            "max": 466.6
+          },
+          "appendWaitMs": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "holdMs": {
+            "mean": 0,
+            "p95": 0
+          },
+          "holdShare": null,
+          "share": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.044,
+            "cpu": 0.169,
+            "client": 0.698,
+            "unsampled": 0.088
+          }
+        }
+      },
+      "errorMessages": {}
+    },
+    {
+      "label": "c32",
+      "clients": 32,
+      "roles": {
+        "cart": 16,
+        "checkout": 8,
+        "order": 8
+      },
+      "publishers": 1,
+      "publishIntervalMs": 1000,
+      "windowMs": 20006,
+      "rxChangeRowsBefore": 133262,
+      "sampler": {
+        "samples": 9913,
+        "meanIntervalMs": 2,
+        "p95IntervalMs": 3.86
+      },
+      "lock": {
+        "occupancy": 1,
+        "meanQueue": 29.93
+      },
+      "containerCores": 1.85,
+      "eventLoopUtilization": 0.212,
+      "writes": {
+        "ops": 5637,
+        "errors": 0,
+        "errorCodes": {},
+        "throughput": 281.8,
+        "latencyMs": {
+          "mean": 114.9,
+          "p50": 102.8,
+          "p95": 182,
+          "p99": 393,
+          "max": 730.4
+        },
+        "appendWaitMs": {
+          "mean": 105.4,
+          "p50": 95.3,
+          "p95": 168,
+          "p99": 303.1
+        },
+        "holdMs": {
+          "mean": 3.5,
+          "p95": 10.3
+        },
+        "holdShare": {
+          "appendWait": 0,
+          "otherLock": 0.047,
+          "io": 0.268,
+          "cpu": 0.468,
+          "client": 0.217
+        },
+        "share": {
+          "appendWait": 0.917,
+          "otherLock": 0.001,
+          "io": 0.009,
+          "cpu": 0.029,
+          "client": 0.02,
+          "unsampled": 0.023
+        }
+      },
+      "merges": {
+        "count": 20,
+        "statements": 31,
+        "underLock": 11
+      },
+      "types": {
+        "cancel": {
+          "ops": 464,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 23.2,
+          "latencyMs": {
+            "mean": 117.3,
+            "p50": 105.1,
+            "p95": 174.6,
+            "p99": 385.9,
+            "max": 672.2
+          },
+          "appendWaitMs": {
+            "mean": 108,
+            "p50": 98.4,
+            "p95": 166.5,
+            "p99": 283
+          },
+          "holdMs": {
+            "mean": 3.9,
+            "p95": 10.9
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.043,
+            "io": 0.235,
+            "cpu": 0.539,
+            "client": 0.183
+          },
+          "share": {
+            "appendWait": 0.921,
+            "otherLock": 0.001,
+            "io": 0.008,
+            "cpu": 0.023,
+            "client": 0.019,
+            "unsampled": 0.027
+          }
+        },
+        "cart": {
+          "ops": 3279,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 163.9,
+          "latencyMs": {
+            "mean": 113.5,
+            "p50": 102,
+            "p95": 174.9,
+            "p99": 387,
+            "max": 724
+          },
+          "appendWaitMs": {
+            "mean": 104.6,
+            "p50": 94.8,
+            "p95": 165.4,
+            "p99": 292.1
+          },
+          "holdMs": {
+            "mean": 2.8,
+            "p95": 7.5
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.058,
+            "io": 0.322,
+            "cpu": 0.364,
+            "client": 0.256
+          },
+          "share": {
+            "appendWait": 0.922,
+            "otherLock": 0.001,
+            "io": 0.008,
+            "cpu": 0.026,
+            "client": 0.019,
+            "unsampled": 0.023
+          }
+        },
+        "checkout": {
+          "ops": 464,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 23.2,
+          "latencyMs": {
+            "mean": 121.9,
+            "p50": 107.4,
+            "p95": 207.5,
+            "p99": 533.4,
+            "max": 730.4
+          },
+          "appendWaitMs": {
+            "mean": 107.5,
+            "p50": 93.9,
+            "p95": 184.7,
+            "p99": 427.4
+          },
+          "holdMs": {
+            "mean": 6.2,
+            "p95": 13.8
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.03,
+            "io": 0.215,
+            "cpu": 0.596,
+            "client": 0.159
+          },
+          "share": {
+            "appendWait": 0.881,
+            "otherLock": 0.002,
+            "io": 0.011,
+            "cpu": 0.068,
+            "client": 0.02,
+            "unsampled": 0.018
+          }
+        },
+        "order": {
+          "ops": 1410,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 70.5,
+          "latencyMs": {
+            "mean": 114.3,
+            "p50": 102.2,
+            "p95": 187.7,
+            "p99": 388.5,
+            "max": 661
+          },
+          "appendWaitMs": {
+            "mean": 105.7,
+            "p50": 95.9,
+            "p95": 171.2,
+            "p99": 285.2
+          },
+          "holdMs": {
+            "mean": 4,
+            "p95": 9.7
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.042,
+            "io": 0.235,
+            "cpu": 0.535,
+            "client": 0.188
+          },
+          "share": {
+            "appendWait": 0.925,
+            "otherLock": 0.001,
+            "io": 0.008,
+            "cpu": 0.023,
+            "client": 0.019,
+            "unsampled": 0.023
+          }
+        },
+        "publish": {
+          "ops": 20,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 1,
+          "latencyMs": {
+            "mean": 174.7,
+            "p50": 137.2,
+            "p95": 258,
+            "p99": 508.8,
+            "max": 508.8
+          },
+          "appendWaitMs": {
+            "mean": 113.6,
+            "p50": 93.6,
+            "p95": 201.8,
+            "p99": 279
+          },
+          "holdMs": {
+            "mean": 25.9,
+            "p95": 30
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.098,
+            "cpu": 0.62,
+            "client": 0.282
+          },
+          "share": {
+            "appendWait": 0.65,
+            "otherLock": 0,
+            "io": 0.015,
+            "cpu": 0.139,
+            "client": 0.156,
+            "unsampled": 0.04
+          }
+        },
+        "publish-prep": {
+          "ops": 19,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 0.9,
+          "latencyMs": {
+            "mean": 153.1,
+            "p50": 123.7,
+            "p95": 671.1,
+            "p99": 671.1,
+            "max": 671.1
+          },
+          "appendWaitMs": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "holdMs": {
+            "mean": 0,
+            "p95": 0
+          },
+          "holdShare": null,
+          "share": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.066,
+            "cpu": 0.188,
+            "client": 0.689,
+            "unsampled": 0.057
+          }
+        }
+      },
+      "errorMessages": {}
+    },
+    {
+      "label": "c64",
+      "clients": 64,
+      "roles": {
+        "cart": 32,
+        "checkout": 16,
+        "order": 16
+      },
+      "publishers": 1,
+      "publishIntervalMs": 1000,
+      "windowMs": 20002,
+      "rxChangeRowsBefore": 147428,
+      "sampler": {
+        "samples": 1558,
+        "meanIntervalMs": 10.71,
+        "p95IntervalMs": 20
+      },
+      "lock": {
+        "occupancy": 1,
+        "meanQueue": 62.37
+      },
+      "containerCores": 1.07,
+      "eventLoopUtilization": 0.445,
+      "writes": {
+        "ops": 932,
+        "errors": 0,
+        "errorCodes": {},
+        "throughput": 46.6,
+        "latencyMs": {
+          "mean": 1347.7,
+          "p50": 1279.8,
+          "p95": 2059.9,
+          "p99": 2266.3,
+          "max": 2344.7
+        },
+        "appendWaitMs": {
+          "mean": 1098.4,
+          "p50": 1079.7,
+          "p95": 1488.2,
+          "p99": 1677.5
+        },
+        "holdMs": {
+          "mean": 17.4,
+          "p95": 40
+        },
+        "holdShare": {
+          "appendWait": 0,
+          "otherLock": 0.034,
+          "io": 0.335,
+          "cpu": 0.256,
+          "client": 0.376
+        },
+        "share": {
+          "appendWait": 0.815,
+          "otherLock": 0,
+          "io": 0.004,
+          "cpu": 0.008,
+          "client": 0.013,
+          "unsampled": 0.159
+        }
+      },
+      "merges": {
+        "count": 8,
+        "statements": 31,
+        "underLock": 11
+      },
+      "types": {
+        "cancel": {
+          "ops": 73,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 3.6,
+          "latencyMs": {
+            "mean": 1323.1,
+            "p50": 1192.4,
+            "p95": 1910.2,
+            "p99": 1978.5,
+            "max": 1978.5
+          },
+          "appendWaitMs": {
+            "mean": 1091.6,
+            "p50": 1073.8,
+            "p95": 1419.1,
+            "p99": 1440.6
+          },
+          "holdMs": {
+            "mean": 14.9,
+            "p95": 32.2
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.03,
+            "io": 0.352,
+            "cpu": 0.181,
+            "client": 0.437
+          },
+          "share": {
+            "appendWait": 0.825,
+            "otherLock": 0,
+            "io": 0.004,
+            "cpu": 0.005,
+            "client": 0.013,
+            "unsampled": 0.153
+          }
+        },
+        "cart": {
+          "ops": 547,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 27.3,
+          "latencyMs": {
+            "mean": 1326,
+            "p50": 1268.4,
+            "p95": 2052.1,
+            "p99": 2267.6,
+            "max": 2344.7
+          },
+          "appendWaitMs": {
+            "mean": 1087,
+            "p50": 1068.5,
+            "p95": 1511.4,
+            "p99": 1692
+          },
+          "holdMs": {
+            "mean": 15.3,
+            "p95": 35.8
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.042,
+            "io": 0.369,
+            "cpu": 0.192,
+            "client": 0.397
+          },
+          "share": {
+            "appendWait": 0.82,
+            "otherLock": 0,
+            "io": 0.004,
+            "cpu": 0.008,
+            "client": 0.012,
+            "unsampled": 0.156
+          }
+        },
+        "checkout": {
+          "ops": 79,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 3.9,
+          "latencyMs": {
+            "mean": 1512.1,
+            "p50": 1453.4,
+            "p95": 2237.3,
+            "p99": 2323.5,
+            "max": 2323.5
+          },
+          "appendWaitMs": {
+            "mean": 1186.5,
+            "p50": 1220,
+            "p95": 1672.5,
+            "p99": 1727.9
+          },
+          "holdMs": {
+            "mean": 27,
+            "p95": 54.4
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.032,
+            "io": 0.229,
+            "cpu": 0.492,
+            "client": 0.247
+          },
+          "share": {
+            "appendWait": 0.785,
+            "otherLock": 0.001,
+            "io": 0.004,
+            "cpu": 0.015,
+            "client": 0.011,
+            "unsampled": 0.185
+          }
+        },
+        "order": {
+          "ops": 225,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 11.2,
+          "latencyMs": {
+            "mean": 1346.8,
+            "p50": 1332.7,
+            "p95": 1991.4,
+            "p99": 2123.8,
+            "max": 2266.3
+          },
+          "appendWaitMs": {
+            "mean": 1099.6,
+            "p50": 1108.5,
+            "p95": 1475.2,
+            "p99": 1528.5
+          },
+          "holdMs": {
+            "mean": 17.8,
+            "p95": 35.8
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0.024,
+            "io": 0.354,
+            "cpu": 0.268,
+            "client": 0.354
+          },
+          "share": {
+            "appendWait": 0.816,
+            "otherLock": 0,
+            "io": 0.005,
+            "cpu": 0.005,
+            "client": 0.012,
+            "unsampled": 0.161
+          }
+        },
+        "publish": {
+          "ops": 8,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 0.4,
+          "latencyMs": {
+            "mean": 1462.3,
+            "p50": 1391.8,
+            "p95": 2185,
+            "p99": 2185,
+            "max": 2185
+          },
+          "appendWaitMs": {
+            "mean": 1041.3,
+            "p50": 1024.5,
+            "p95": 1456.4,
+            "p99": 1456.4
+          },
+          "holdMs": {
+            "mean": 76.4,
+            "p95": 100.8
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.07,
+            "cpu": 0.366,
+            "client": 0.564
+          },
+          "share": {
+            "appendWait": 0.712,
+            "otherLock": 0,
+            "io": 0.004,
+            "cpu": 0.035,
+            "client": 0.115,
+            "unsampled": 0.134
+          }
+        },
+        "publish-prep": {
+          "ops": 9,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 0.4,
+          "latencyMs": {
+            "mean": 964.5,
+            "p50": 917.5,
+            "p95": 1561.2,
+            "p99": 1561.2,
+            "max": 1561.2
+          },
+          "appendWaitMs": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "holdMs": {
+            "mean": 0,
+            "p95": 0
+          },
+          "holdShare": null,
+          "share": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.05,
+            "cpu": 0.084,
+            "client": 0.651,
+            "unsampled": 0.216
+          }
+        }
+      },
+      "errorMessages": {}
+    }
+  ],
+  "note": "采样一次接一次（BENCH_SAMPLE_INTERVAL_MS=0）的全量扫描，机器空闲（1 分钟负载约 3）。读 pg_locks 本身拖慢放锁与授锁，8 个客户端起的吞吐与耗时被采样压低，只作「采样本身的影响」的证据；当时的估计在采样间隔里按操作开始时间截短，之后的提交改成无偏估计。",
+  "solo": [
+    {
+      "label": "solo-cart",
+      "clients": 1,
+      "roles": {
+        "cart": 1,
+        "checkout": 0,
+        "order": 0
+      },
+      "publishers": 0,
+      "publishIntervalMs": 0,
+      "windowMs": 10000,
+      "rxChangeRowsBefore": 196,
+      "sampler": {
+        "samples": 14243,
+        "meanIntervalMs": 0.7,
+        "p95IntervalMs": 0.89
+      },
+      "lock": {
+        "occupancy": 0.337,
+        "meanQueue": 0
+      },
+      "containerCores": 1.2,
+      "eventLoopUtilization": 0.204,
+      "writes": {
+        "ops": 3192,
+        "errors": 0,
+        "errorCodes": {},
+        "throughput": 319.2,
+        "latencyMs": {
+          "mean": 3.1,
+          "p50": 2.9,
+          "p95": 4,
+          "p99": 5.4,
+          "max": 84.1
+        },
+        "appendWaitMs": {
+          "mean": 0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0
+        },
+        "holdMs": {
+          "mean": 1,
+          "p95": 1.5
+        },
+        "holdShare": {
+          "appendWait": 0,
+          "otherLock": 0,
+          "io": 0.182,
+          "cpu": 0.548,
+          "client": 0.27
+        },
+        "share": {
+          "appendWait": 0,
+          "otherLock": 0,
+          "io": 0.063,
+          "cpu": 0.494,
+          "client": 0.302,
+          "unsampled": 0.141
+        }
+      },
+      "merges": null,
+      "types": {
+        "cart": {
+          "ops": 3192,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 319.2,
+          "latencyMs": {
+            "mean": 3.1,
+            "p50": 2.9,
+            "p95": 4,
+            "p99": 5.4,
+            "max": 84.1
+          },
+          "appendWaitMs": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "holdMs": {
+            "mean": 1,
+            "p95": 1.5
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.182,
+            "cpu": 0.548,
+            "client": 0.27
+          },
+          "share": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.063,
+            "cpu": 0.494,
+            "client": 0.302,
+            "unsampled": 0.141
+          }
+        }
+      },
+      "errorMessages": {}
+    },
+    {
+      "label": "solo-checkout",
+      "clients": 1,
+      "roles": {
+        "cart": 0,
+        "checkout": 1,
+        "order": 0
+      },
+      "publishers": 0,
+      "publishIntervalMs": 0,
+      "windowMs": 10000,
+      "rxChangeRowsBefore": 4410,
+      "sampler": {
+        "samples": 14687,
+        "meanIntervalMs": 0.68,
+        "p95IntervalMs": 0.86
+      },
+      "lock": {
+        "occupancy": 0.51,
+        "meanQueue": 0
+      },
+      "containerCores": 1.29,
+      "eventLoopUtilization": 0.177,
+      "writes": {
+        "ops": 2491,
+        "errors": 0,
+        "errorCodes": {},
+        "throughput": 249.1,
+        "latencyMs": {
+          "mean": 4,
+          "p50": 4,
+          "p95": 5.3,
+          "p99": 6.5,
+          "max": 54
+        },
+        "appendWaitMs": {
+          "mean": 0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0
+        },
+        "holdMs": {
+          "mean": 2,
+          "p95": 3.1
+        },
+        "holdShare": {
+          "appendWait": 0,
+          "otherLock": 0,
+          "io": 0.107,
+          "cpu": 0.728,
+          "client": 0.164
+        },
+        "share": {
+          "appendWait": 0,
+          "otherLock": 0,
+          "io": 0.057,
+          "cpu": 0.596,
+          "client": 0.253,
+          "unsampled": 0.095
+        }
+      },
+      "merges": null,
+      "types": {
+        "cancel": {
+          "ops": 830,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 83,
+          "latencyMs": {
+            "mean": 3,
+            "p50": 2.8,
+            "p95": 3.9,
+            "p99": 4.9,
+            "max": 10.1
+          },
+          "appendWaitMs": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "holdMs": {
+            "mean": 1.4,
+            "p95": 2.1
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.124,
+            "cpu": 0.676,
+            "client": 0.2
+          },
+          "share": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.064,
+            "cpu": 0.494,
+            "client": 0.315,
+            "unsampled": 0.127
+          }
+        },
+        "cart": {
+          "ops": 831,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 83.1,
+          "latencyMs": {
+            "mean": 4.9,
+            "p50": 4.7,
+            "p95": 5.8,
+            "p99": 7.3,
+            "max": 54
+          },
+          "appendWaitMs": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "holdMs": {
+            "mean": 2.1,
+            "p95": 2.9
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.133,
+            "cpu": 0.693,
+            "client": 0.174
+          },
+          "share": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.059,
+            "cpu": 0.647,
+            "client": 0.221,
+            "unsampled": 0.073
+          }
+        },
+        "checkout": {
+          "ops": 830,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 83,
+          "latencyMs": {
+            "mean": 4.1,
+            "p50": 4,
+            "p95": 5.1,
+            "p99": 6.5,
+            "max": 11.9
+          },
+          "appendWaitMs": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "holdMs": {
+            "mean": 2.6,
+            "p95": 3.3
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.077,
+            "cpu": 0.787,
+            "client": 0.136
+          },
+          "share": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.048,
+            "cpu": 0.608,
+            "client": 0.246,
+            "unsampled": 0.098
+          }
+        }
+      },
+      "errorMessages": {}
+    },
+    {
+      "label": "solo-order",
+      "clients": 1,
+      "roles": {
+        "cart": 0,
+        "checkout": 0,
+        "order": 1
+      },
+      "publishers": 0,
+      "publishIntervalMs": 0,
+      "windowMs": 9999,
+      "rxChangeRowsBefore": 15580,
+      "sampler": {
+        "samples": 14537,
+        "meanIntervalMs": 0.69,
+        "p95IntervalMs": 1
+      },
+      "lock": {
+        "occupancy": 0.533,
+        "meanQueue": 0
+      },
+      "containerCores": 1.15,
+      "eventLoopUtilization": 0.201,
+      "writes": {
+        "ops": 4081,
+        "errors": 0,
+        "errorCodes": {},
+        "throughput": 408.1,
+        "latencyMs": {
+          "mean": 2.4,
+          "p50": 2.3,
+          "p95": 3.2,
+          "p99": 4.3,
+          "max": 40.7
+        },
+        "appendWaitMs": {
+          "mean": 0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0
+        },
+        "holdMs": {
+          "mean": 1.3,
+          "p95": 1.8
+        },
+        "holdShare": {
+          "appendWait": 0,
+          "otherLock": 0,
+          "io": 0.16,
+          "cpu": 0.631,
+          "client": 0.209
+        },
+        "share": {
+          "appendWait": 0,
+          "otherLock": 0,
+          "io": 0.082,
+          "cpu": 0.398,
+          "client": 0.354,
+          "unsampled": 0.166
+        }
+      },
+      "merges": null,
+      "types": {
+        "order": {
+          "ops": 4081,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 408.1,
+          "latencyMs": {
+            "mean": 2.4,
+            "p50": 2.3,
+            "p95": 3.2,
+            "p99": 4.3,
+            "max": 40.7
+          },
+          "appendWaitMs": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "holdMs": {
+            "mean": 1.3,
+            "p95": 1.8
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.16,
+            "cpu": 0.631,
+            "client": 0.209
+          },
+          "share": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.082,
+            "cpu": 0.398,
+            "client": 0.354,
+            "unsampled": 0.166
+          }
+        }
+      },
+      "errorMessages": {}
+    },
+    {
+      "label": "solo-publish",
+      "clients": 0,
+      "roles": {
+        "cart": 0,
+        "checkout": 0,
+        "order": 0
+      },
+      "publishers": 1,
+      "publishIntervalMs": 0,
+      "windowMs": 10000,
+      "rxChangeRowsBefore": 31612,
+      "sampler": {
+        "samples": 13324,
+        "meanIntervalMs": 0.75,
+        "p95IntervalMs": 1.23
+      },
+      "lock": {
+        "occupancy": 0.159,
+        "meanQueue": 0
+      },
+      "containerCores": 0.93,
+      "eventLoopUtilization": 0.342,
+      "writes": {
+        "ops": 118,
+        "errors": 0,
+        "errorCodes": {},
+        "throughput": 11.8,
+        "latencyMs": {
+          "mean": 29.4,
+          "p50": 28.6,
+          "p95": 37.3,
+          "p99": 39,
+          "max": 40.1
+        },
+        "appendWaitMs": {
+          "mean": 0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0
+        },
+        "holdMs": {
+          "mean": 13.4,
+          "p95": 16.4
+        },
+        "holdShare": {
+          "appendWait": 0,
+          "otherLock": 0,
+          "io": 0.03,
+          "cpu": 0.63,
+          "client": 0.339
+        },
+        "share": {
+          "appendWait": 0,
+          "otherLock": 0,
+          "io": 0.018,
+          "cpu": 0.501,
+          "client": 0.469,
+          "unsampled": 0.012
+        }
+      },
+      "merges": {
+        "count": 118,
+        "statements": 31,
+        "underLock": 11
+      },
+      "types": {
+        "publish": {
+          "ops": 118,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 11.8,
+          "latencyMs": {
+            "mean": 29.4,
+            "p50": 28.6,
+            "p95": 37.3,
+            "p99": 39,
+            "max": 40.1
+          },
+          "appendWaitMs": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "holdMs": {
+            "mean": 13.4,
+            "p95": 16.4
+          },
+          "holdShare": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.03,
+            "cpu": 0.63,
+            "client": 0.339
+          },
+          "share": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.018,
+            "cpu": 0.501,
+            "client": 0.469,
+            "unsampled": 0.012
+          }
+        },
+        "publish-prep": {
+          "ops": 118,
+          "errors": 0,
+          "errorCodes": {},
+          "throughput": 11.8,
+          "latencyMs": {
+            "mean": 55.1,
+            "p50": 54.3,
+            "p95": 67.5,
+            "p99": 76.4,
+            "max": 81.2
+          },
+          "appendWaitMs": {
+            "mean": 0,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0
+          },
+          "holdMs": {
+            "mean": 0,
+            "p95": 0
+          },
+          "holdShare": null,
+          "share": {
+            "appendWait": 0,
+            "otherLock": 0,
+            "io": 0.022,
+            "cpu": 0.251,
+            "client": 0.72,
+            "unsampled": 0.007
+          }
+        }
+      },
+      "errorMessages": {}
+    }
+  ]
+}
