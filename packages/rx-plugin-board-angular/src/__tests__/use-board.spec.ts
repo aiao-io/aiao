@@ -172,12 +172,12 @@ describe('useBoard（Angular 桥接）', () => {
     const first = await board.actions.createBoard({ title: '第一块' });
     const second = await board.actions.createBoard({ title: '第二块' });
     const mounted = TestBed.runInInjectionContext(() => useBoard(rx));
-    // 两次各起一套新的活查询，coverage 并发下冷启动慢：等待预算与用例超时对齐
-    await waitFor(() => mounted.currentBoardId() === first.id, '首次选板', 12000);
+    // 两次各起一套新的活查询，coverage 并发下冷启动慢：等待预算用统一的收敛上限
+    await waitFor(() => mounted.currentBoardId() === first.id, '首次选板');
     mounted.selectBoard(second.id);
     expect(values.get(LAST_BOARD_KEY)).toBe(second.id);
     const reopened = TestBed.runInInjectionContext(() => useBoard(rx));
-    await waitFor(() => reopened.currentBoardId() === second.id, '重建绑定保留选板', 12000);
+    await waitFor(() => reopened.currentBoardId() === second.id, '重建绑定保留选板');
     expect(reopened.currentBoardId()).toBe(second.id);
   });
 

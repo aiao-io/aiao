@@ -99,7 +99,7 @@ describe('BoardShellComponent（Angular 外壳）', () => {
 
   it('启动选择：三个入口；新建空看板进入看板阶段，工具栏有重置与恢复', async () => {
     const { fixture, $ } = mount();
-    await waitFor(fixture, () => $('startup-page') !== null, '启动选择', 15_000);
+    await waitFor(fixture, () => $('startup-page') !== null, '启动选择');
     expect($('start-empty')).not.toBeNull();
     expect($('start-seed')).not.toBeNull();
     expect($('start-restore')).not.toBeNull();
