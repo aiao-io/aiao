@@ -2760,6 +2760,26 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
   });
 });
 
+describe('本页自己的推送被拒、上传留下（ADMIN-US-232 AC#6）', () => {
+  it('推送进行中控制器派发变化时上传已记下、请求已结束：不当作「上次没完成的上传」另计一轮，只有这一轮推送的结果', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, ['a']);
+    controller.uploadVersions.mockImplementationOnce(async () => {
+      const task = controller.task as NonNullable<typeof controller.task>;
+      controller.task = { ...task, uploads: [{ operationId: 'up-op' }] };
+      controller.changed();
+      throw new CollaborationError('forbidden', '你在工作台是只读成员，没有编辑权。需要修改时联系管理员');
+    });
+
+    await pushNow(workbench);
+
+    expect(workbench.state.round).toBe(1);
+    expect(workbench.state.lastResult?.message).not.toContain('上次推送没有完成');
+  });
+});
+
 describe('本机副本需要修复（ADMIN-US-236）', () => {
   const mirror = (count: number, at: number) => localCopyItem({ subkind: 'mirror', cause: 'mirror-write', at, count });
   /** 需要重新载入：`current` 给出时是当前分支的版本图损坏（挂在它上面、拦它的命令），否则是导入被拒（零写入）。 */

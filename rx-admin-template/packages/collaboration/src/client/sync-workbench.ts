@@ -1628,6 +1628,8 @@ export class SyncWorkbench {
     const generation = this.#generation;
     const branch = this.#state.branch;
     this.#running = command;
+    // 「上次没完成的上传」只在本页第一轮之前提示：本页自己的一轮开始了，它被拒时留下的上传由这一轮的结果说明，不再另计一轮
+    this.#announced = true;
     this.#landing = null;
     this.#branchUpdate = null;
     this.#publish();
