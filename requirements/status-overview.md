@@ -8,10 +8,10 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 177  |
+| ✅ Done        | 178  |
 | 🚧 In Progress | 5    |
 | 👀 In Review   | 1    |
-| 📝 Backlog     | 19   |
+| 📝 Backlog     | 18   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 202  |
 

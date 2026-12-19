@@ -7,14 +7,14 @@
 
 | 状态           | 数量   |
 | :------------- | :----- |
-| ✅ Done        | 177    |
+| ✅ Done        | 178    |
 | 🚧 In Progress | 5      |
 | 👀 In Review   | 1      |
-| 📝 Backlog     | 19     |
+| 📝 Backlog     | 18     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **25** |
+| **未完成合计** | **24** |
 
-仓库还剩 **25 条**未关闭故事（5 In Progress + 1 In Review + 19 Backlog + 0 Blocked）。
+仓库还剩 **24 条**未关闭故事（5 In Progress + 1 In Review + 18 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
