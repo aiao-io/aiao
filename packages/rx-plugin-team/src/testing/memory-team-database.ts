@@ -411,8 +411,8 @@ class MemoryStore implements TeamPullStore {
     (this.#state.audit[prefixOf(partition)] ??= []).push({ ...structuredClone(entry), seq });
   }
 
-  async readPullReceipt(partition: TeamCommitPartition, operationId: string, notBefore: Date) {
-    const stored = this.#state.pullReceipts[key(partition, operationId)];
+  async readPullReceipt(partition: TeamCommitPartition, actorId: string, operationId: string, notBefore: Date) {
+    const stored = this.#state.pullReceipts[key(partition, actorId, operationId)];
     return stored && stored.at >= notBefore.getTime() ? stored : null;
   }
 
@@ -425,7 +425,10 @@ class MemoryStore implements TeamPullStore {
   ): Promise<void> {
     for (const [stored, value] of Object.entries(this.#state.pullReceipts))
       if (inPartition(partition)(stored) && value.at < expired.getTime()) delete this.#state.pullReceipts[stored];
-    this.#state.pullReceipts[key(partition, operationId)] = { ...structuredClone(receipt), at: at.getTime() };
+    this.#state.pullReceipts[key(partition, receipt.actorId, operationId)] = {
+      ...structuredClone(receipt),
+      at: at.getTime()
+    };
   }
 
   async announce(teamId: string, kinds: readonly string[], ids: readonly string[]): Promise<void> {

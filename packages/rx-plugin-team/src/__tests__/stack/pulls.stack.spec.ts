@@ -22,12 +22,17 @@ import {
   account,
   clientOf,
   container,
+  holdWorkbenches,
   literal,
   member,
+  outcomeOf,
   runId,
+  settle,
   sql,
   team,
+  until,
   url,
+  waitingOn,
   type Account
 } from './stack-env.js';
 
@@ -543,5 +548,133 @@ describe.skipIf(!url || !container).each(entries)('US-322 仅经 PR 写入（命
     expect(await rejection(merge(c2.candidateId))).toMatchObject({ details: { reasons: ['approvals_missing'] } });
     await approve(f, c2.candidateId, 1);
     expect(await merge(c2.candidateId)).toMatchObject({ candidateId: c2.candidateId, trunk: 'main' });
+  });
+
+  it('AC#9 保留已有批准：旧候选的冲突选择从 jsonb 读回、键序变了，主干前进之后同样选择的新候选照样沿用批准', async () => {
+    const twoStages: TeamMergePolicy = {
+      stages: [
+        { name: 'business', minimum: 1, reviewers: [reviewer.id, admin.id] },
+        { name: 'finance', minimum: 1, reviewers: [finance.id] }
+      ],
+      keepApprovals: true
+    };
+    const { partition, raise, at, m, r } = await regression('keep', twoStages);
+    const f = await device(finance, commandsUrl);
+    const resolutions: TeamResolution[] = [{ ...at, choice: 'source' }];
+    const c1 = await m.pulls.generateCandidate(partition, raise.pullId, {
+      expectedRevision: raise.revision,
+      resolutions
+    });
+    for (const who of [r, f])
+      await who.pulls.review(partition, raise.pullId, {
+        verdict: 'approve',
+        candidateId: c1.candidateId,
+        expectedRevision: 0
+      });
+    // 主干前进：管理员另一条只新增价格的任务合并，来源要改的内容（p1 改成 120）不变
+    const b = await device(admin, commandsUrl);
+    await pullTrunk(b, partition, null);
+    await task(b, partition, 'more', () => insertPrice(b, 'B', 5));
+    await land(partition, b, 'more');
+    const c2 = await m.pulls.generateCandidate(partition, raise.pullId, {
+      expectedRevision: raise.revision + 1,
+      resolutions
+    });
+    expect(c2.target).not.toBe(c1.target);
+    expect(c2.approvalBase).toBe(c1.candidateId);
+    expect((await m.pulls.read(partition, raise.pullId)).blockers).toEqual([]);
+    expect(
+      await m.pulls.merge(partition, raise.pullId, {
+        candidateId: c2.candidateId,
+        expectedSourceHead: c2.source,
+        expectedTargetHead: c2.target
+      })
+    ).toMatchObject({ candidateId: c2.candidateId });
+  });
+
+  it('PR 回执按调用者区分：别的成员先用合并的操作 ID 发了别的命令，合并照常；同一调用者换请求复用同一 ID 报 idempotency', async () => {
+    const { partition, a } = await workbench('receipts');
+    await task(a, partition, 't', () => insertPrice(a, 'A', 1));
+    const pull = await a.pulls.create(partition, { sourceRef: 'tasks/t', title: 't' });
+    const candidate = await a.pulls.generateCandidate(partition, pull.pullId, { expectedRevision: 1, resolutions: [] });
+    const r = await device(reviewer, commandsUrl);
+    await r.pulls.review(partition, pull.pullId, {
+      verdict: 'approve',
+      candidateId: candidate.candidateId,
+      expectedRevision: 0
+    });
+    // 会话合并用的操作 ID 由 PR 与候选决定，两者团队里谁都读得到：作者抢先拿它建另一个 PR
+    const claimed = `merge-${pull.pullId}-${candidate.candidateId}`;
+    await task(a, partition, 'other', () => insertPrice(a, 'B', 2));
+    const squatted = await a.pulls.create(partition, {
+      operationId: claimed,
+      sourceRef: 'tasks/other',
+      title: 'other'
+    });
+    const m = await device(merger, commandsUrl);
+    const session = m.team.pull(partition, pull.pullId);
+    await session.refresh();
+    const merged = await session.merge();
+    expect(merged.pull).toMatchObject({ state: 'merged', mergedBy: merger.id });
+    const where = `team_id = ${literal(teamId)} AND app_id = ${literal(partition.appId)}`;
+    expect(
+      await sql(`SELECT string_agg(actor_id, ',' ORDER BY actor_id) FROM rx_team.pull_operations
+        WHERE ${where} AND operation_id = ${literal(claimed)}`)
+    ).toBe([author.id, merger.id].sort().join(','));
+    expect(await a.pulls.create(partition, { operationId: claimed, sourceRef: 'tasks/other', title: 'other' })).toEqual(
+      squatted
+    );
+    const reused = await rejection(
+      a.pulls.create(partition, { operationId: claimed, sourceRef: 'tasks/other', title: '换了标题' })
+    );
+    expect(reused.code).toBe('idempotency');
+  });
+
+  it('往 PR 的来源引用上传与合并这个 PR 同时进行：不死锁，上传成功，合并按来源头已变报 stale', async () => {
+    const { partition, a } = await workbench('merge-race');
+    await task(a, partition, 't', () => insertPrice(a, 'A', 1));
+    const pull = await a.pulls.create(partition, { sourceRef: 'tasks/t', title: 't' });
+    const candidate = await a.pulls.generateCandidate(partition, pull.pullId, { expectedRevision: 1, resolutions: [] });
+    const r = await device(reviewer, commandsUrl);
+    await r.pulls.review(partition, pull.pullId, {
+      verdict: 'approve',
+      candidateId: candidate.candidateId,
+      expectedRevision: 0
+    });
+    await setAmount(a, 2);
+    const commits = (await a.rx.workingTree.exportCommits({ afterCommitId: candidate.source })).commits;
+    const m = await device(merger, commandsUrl);
+    const release = await holdWorkbenches();
+    // 上传已经锁住来源引用（事务级咨询锁），停在读主干名上；之后写提交时外键要对团队行取 KEY SHARE
+    const uploading = settle(
+      a.commits.upload(partition, {
+        operationId: `op-${randomUUID()}`,
+        ref: 'tasks/t',
+        expectedHead: candidate.source,
+        commits
+      })
+    );
+    // 上传停住之后再合并：合并先锁团队行（rx_team.pull_lock）与 PR 行，停在读工作台上；之后要锁来源引用
+    const merging = settle(
+      until(waitingOn('SELECT trunk FROM rx_team.workbenches%')).then(() =>
+        m.pulls.merge(partition, pull.pullId, {
+          candidateId: candidate.candidateId,
+          expectedSourceHead: candidate.source,
+          expectedTargetHead: candidate.target
+        })
+      )
+    );
+    try {
+      await until(waitingOn('SELECT trunk, schema, policy, policy_revision FROM rx_team.workbenches%'));
+    } finally {
+      await release();
+    }
+    const [uploaded, merged] = await Promise.all([uploading, merging]);
+    expect(outcomeOf(uploaded)).toBe('ok');
+    expect(uploaded).toMatchObject({ value: { ok: true, receipt: { ref: 'tasks/t', created: 1 } } });
+    // 合并要么排在上传之前完成，要么排在之后、按来源头已变报 stale；不能是死锁这类别的失败
+    if (merged.status === 'fulfilled') expect(merged.value).toMatchObject({ candidateId: candidate.candidateId });
+    else expect(outcomeOf(merged)).toMatchObject({ code: 'stale' });
+    expect(await a.commits.head(partition, 'tasks/t')).toMatchObject({ head: commits[commits.length - 1].commitId });
   });
 });

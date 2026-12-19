@@ -6,7 +6,9 @@ import { TeamCommitError } from '../commit-protocol.js';
 import type { TeamResolution } from '../pull-protocol.js';
 import { generateTeamCandidate, listTeamPulls, readTeamWorkbench } from '../server/pull-engine.js';
 import { parseTeamCandidateCommand } from '../server/pull-parse.js';
-import { rootCommit } from './commit-fixtures.js';
+import type { TeamPullStore } from '../server/pull-store.js';
+import { MemoryTeamDatabase } from '../testing/memory-team-database.js';
+import { overriding, rootCommit } from './commit-fixtures.js';
 import {
   admin,
   author,
@@ -37,9 +39,34 @@ const amountAt = { namespace: 'public', entity: 'Price', entityId: 'p1', field: 
 const pick = (choice: TeamResolution['choice'], value?: unknown): TeamResolution =>
   choice === 'custom' ? { ...amountAt, choice, value } : { ...amountAt, choice };
 
+/** PostgreSQL 的 jsonb 读回对象时，键按长度、再按字节排序，与写入时的顺序无关。 */
+function jsonbOrder(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(jsonbOrder);
+  if (typeof value !== 'object' || value === null) return value;
+  const entries = Object.entries(value).sort(([a], [b]) => a.length - b.length || (a < b ? -1 : Number(a > b)));
+  return Object.fromEntries(entries.map(([key, item]) => [key, jsonbOrder(item)]));
+}
+
+/** 读回候选时像 PostgreSQL 一样换掉 jsonb 列里对象的键序（`pg-pull-store.ts` 的 `candidateOf()` 原样交出），其余与内存库相同。 */
+class JsonbTeamDatabase extends MemoryTeamDatabase {
+  override transaction<T>(work: (store: TeamPullStore) => Promise<T>): Promise<T> {
+    return super.transaction(store =>
+      work(
+        overriding(store, {
+          readCandidates: async (partition, candidateIds) =>
+            (await store.readCandidates(partition, candidateIds)).map(candidate => ({
+              ...candidate,
+              resolutions: candidate.resolutions.map(item => jsonbOrder(item) as TeamResolution)
+            }))
+        })
+      )
+    );
+  }
+}
+
 /** 主干上已有 p1（金额 100），作者开了把它改成 120 的 PR，另一条已合并的任务把它改成了 110。 */
-async function regression(policy?: typeof twoStages) {
-  const desk = await new PriceDesk().open(policy);
+async function regression(policy?: typeof twoStages, database?: MemoryTeamDatabase) {
+  const desk = await new PriceDesk(undefined, database).open(policy);
   await desk.land(author, 'seed', [priceUnit('insert', 'p1', { id: 'p1', sku: 'A', amount: 100, currency: 'CNY' })]);
   await desk.task(author, 'raise', [priceUnit('update', 'p1', { amount: 120 }, { amount: 100 })]);
   const pull = await desk.create(author, 'tasks/raise');
@@ -335,7 +362,27 @@ describe('AC#6 合并的幂等', () => {
     expect(desk.database.commitIds(desk.partition)).toHaveLength(commits);
     const error = await rejection(desk.merge(merger, pull.pullId, { operationId: 'merge-once', candidateId: 'other' }));
     expect(error.code).toBe('idempotency');
-    expect((await rejection(desk.merge(admin, pull.pullId, { operationId: 'merge-once' }))).code).toBe('idempotency');
+    // 操作 ID 按调用者区分：别人用同一个 ID 是他自己的新请求，不会拿到合并者的回执
+    const other = await rejection(desk.merge(admin, pull.pullId, { operationId: 'merge-once' }));
+    expect(other.details['problem']).toBe('not_open');
+  });
+
+  it('别的成员先用合并的操作 ID 发了别的命令：合并照常；同一调用者换请求复用同一 ID 报 idempotency', async () => {
+    const desk = await new PriceDesk().open();
+    await desk.task(author, 't', [priceUnit('insert', 'p1', { id: 'p1', sku: 'A', amount: 1 })]);
+    const pull = await desk.create(author, 'tasks/t');
+    const candidate = await desk.candidate(author, pull.pullId);
+    await desk.approve(reviewer, pull.pullId);
+    // TeamPullSession.merge() 的操作 ID 由 PR 与候选决定，两者团队里谁都读得到
+    const claimed = `merge-${pull.pullId}-${candidate.candidateId}`;
+    await desk.task(author, 'other', [priceUnit('insert', 'p2', { id: 'p2', sku: 'B', amount: 2 })]);
+    const squatted = await desk.create(author, 'tasks/other', { operationId: claimed });
+    const receipt = await desk.merge(merger, pull.pullId, { operationId: claimed });
+    expect(receipt).toMatchObject({ pullId: pull.pullId, candidateId: candidate.candidateId, trunk: 'main' });
+    expect(await desk.create(author, 'tasks/other', { operationId: claimed })).toEqual(squatted);
+    const reused = await rejection(desk.create(author, 'tasks/other', { operationId: claimed, title: '换了标题' }));
+    expect(reused.code).toBe('idempotency');
+    expect(await desk.merge(merger, pull.pullId, { operationId: claimed })).toEqual(receipt);
   });
 });
 
@@ -400,6 +447,18 @@ describe('AC#9 两个审批阶段 + 保留已有批准', () => {
     await desk.approve(finance, pull.pullId);
     await desk.land(admin, 'other', [priceUnit('insert', 'p2', { id: 'p2', sku: 'B', amount: 5 })]);
     expect((await desk.view(merger, pull.pullId)).blockers).toEqual(['stale']);
+    const fresh = await desk.candidate(merger, pull.pullId, [pick('source')]);
+    expect(fresh.approvalBase).not.toBe(fresh.candidateId);
+    expect((await desk.view(merger, pull.pullId)).blockers).toEqual([]);
+    expect(await desk.merge(merger, pull.pullId)).toMatchObject({ candidateId: fresh.candidateId });
+  });
+
+  it('冲突选择按字段比较：旧候选的选择经 PostgreSQL 读回时键序变了（jsonb），新候选照样沿用批准', async () => {
+    const { desk, pull } = await regression(twoStages, new JsonbTeamDatabase());
+    await desk.candidate(merger, pull.pullId, [pick('source')]);
+    await desk.approve(reviewer, pull.pullId);
+    await desk.approve(finance, pull.pullId);
+    await desk.land(admin, 'other', [priceUnit('insert', 'p2', { id: 'p2', sku: 'B', amount: 5 })]);
     const fresh = await desk.candidate(merger, pull.pullId, [pick('source')]);
     expect(fresh.approvalBase).not.toBe(fresh.candidateId);
     expect((await desk.view(merger, pull.pullId)).blockers).toEqual([]);

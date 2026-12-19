@@ -24,13 +24,18 @@ import {
   account,
   clientOf,
   container,
+  holdWorkbenches,
   literal,
   member,
+  outcomeOf,
   runId,
+  settle,
   sql,
   team,
+  until,
   url,
   verified,
+  waitingOn,
   type Account
 } from './stack-env.js';
 
@@ -376,6 +381,49 @@ describe.skipIf(!url || !container).each(entries)('US-321 提交图远端交换�
       'forbidden'
     );
     expect(await rowsOf(partition)).toBe(rows);
+  });
+
+  it('上传与撤掉同一个人的 edit 同时进行：不死锁，上传先完成，撤权排在它之后生效', async () => {
+    const partition = partitionOf('revoke-race');
+    const writer = await account(`c-writer-${partition.appId}`);
+    await member(teamId, writer, ['read', 'edit']);
+    const w = await device(writer, commandsUrl);
+    await write(w, '撤权之前');
+    const commits = await exportOf(w);
+    const manager = await device(alice, commandsUrl);
+    const [current] = (await manager.team.members.list(teamId)).filter(item => item.userId === writer.id);
+    const release = await holdWorkbenches();
+    // 上传已经锁住他的成员行（FOR SHARE），停在读主干名上；之后写提交时外键要对团队行取 KEY SHARE
+    const uploading = settle(
+      w.client.upload(partition, { operationId: `op-${randomUUID()}`, ref: 'main', expectedHead: null, commits })
+    );
+    // 上传停住之后再撤权：撤权先锁团队行，再等那一行成员
+    const revoking = settle(
+      until(waitingOn('SELECT trunk FROM rx_team.workbenches%')).then(() =>
+        manager.team.members.setPermissions(teamId, writer.id, ['read'], current.generation)
+      )
+    );
+    try {
+      await until(waitingOn('%rx_team_set_permissions%'));
+    } finally {
+      await release();
+    }
+    const [uploaded, revoked] = await Promise.all([uploading, revoking]);
+    expect([uploaded, revoked].map(outcomeOf)).toEqual(['ok', 'ok']);
+    expect(uploaded).toMatchObject({ value: { ok: true, receipt: { ref: 'main', created: 2 } } });
+    expect(revoked).toMatchObject({ value: { generation: current.generation + 1 } });
+    expect(await rowsOf(partition)).toBe('2/1/1/1');
+    const head = commits[commits.length - 1].commitId;
+    await write(w, '撤权之后');
+    const after = await rejection(
+      w.client.upload(partition, {
+        operationId: `op-${randomUUID()}`,
+        ref: 'main',
+        expectedHead: head,
+        commits: await exportOf(w, head)
+      })
+    );
+    expect(after.code).toBe('forbidden');
   });
 });
 

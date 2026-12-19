@@ -9,8 +9,9 @@
  *    服务端收下的批次原样下发给别的设备时不会在形状上被拒），再按平台的 `computeCommitExchangeRecordFingerprint()` 逐个复算内容指纹。
  *    另有服务端自己的两条：合并提交只由服务端写（US-322），上传里不收；存不进 PostgreSQL 的值（字符串里的 NUL、过长的 ID、
  *    四位数之外的年份）在这里拒绝，而不是等写库时报 500。
- * 2. **核对与写入**（{@link uploadTeamCommits}，一个事务）：调用者是不是团队里带 edit 的成员 → 同一操作 ID 的回执（有就原样返回）
- *    → 锁住引用、它是不是受保护的主干（US-322：登记了工作台的分区，主干只经合并推进）→ 预期头是不是当前头（不是即 `diverged`，带回当前头）→ 链首接不接得上（新引用要接在服务端已有的提交上，或者是
+ * 2. **核对与写入**（{@link uploadTeamCommits}，一个事务）：调用者是不是团队里带 edit 的成员 → 锁住引用 → 同一操作 ID 的回执
+ *    （有就原样返回；锁住之后才读，与原请求重叠的重试等原请求提交，拿到的是原回执而不是 `diverged`）→ 引用是不是受保护的主干
+ *    （US-322：登记了工作台的分区，主干只经合并推进）→ 预期头是不是当前头（不是即 `diverged`，带回当前头）→ 链首接不接得上（新引用要接在服务端已有的提交上，或者是
  *    分区的第一个根；已有引用要接在当前头上）→ 已有的提交按指纹判同一性、新提交的作者必须是调用者 → 写提交、推进引用、记回执。
  *
  * 读的只有这一批提交与链首的父，成本与历史长度无关。任一步被拒都在写入之前，整个事务回滚、服务端没有任何写入。
@@ -290,9 +291,10 @@ export async function uploadTeamCommits(
   return database.transaction(async store => {
     const { partition, ref } = command;
     demandCommit(await store.canWrite(partition, userId), 'forbidden', '只有团队里带 edit 的成员能上传');
+    // 回执在锁住引用之后读：同一操作 ID 的原请求还在途时，重试在引用锁上等它提交，之后读得到它的回执
+    const current = await store.lockRef(partition, ref);
     const previous = await store.readReceipt(partition, command.operationId, expired);
     if (previous) return replay(previous, userId, fingerprint);
-    const current = await store.lockRef(partition, ref);
     if ((await store.readTrunk(partition)) === ref) assertTrunkSeed(command, current);
     const head = current?.head ?? null;
     demandCommit(head === command.expectedHead, 'diverged', '分支已被推进，请另存为新分支', { head });

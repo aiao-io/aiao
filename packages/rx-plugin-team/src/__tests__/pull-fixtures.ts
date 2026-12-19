@@ -129,11 +129,12 @@ const operation = () => `op-${++operationCount}`;
  * 一个价目表工作台：管理员登记清单、作者建出主干（空的根），之后各步都经领域引擎（与命令入口同一组函数）。
  */
 export class PriceDesk {
-  readonly database = new MemoryTeamDatabase();
+  readonly database: MemoryTeamDatabase;
   readonly partition: TeamCommitPartition;
 
-  constructor(partition: TeamCommitPartition = prices) {
+  constructor(partition: TeamCommitPartition = prices, database = new MemoryTeamDatabase()) {
     this.partition = partition;
+    this.database = database;
     for (const [userId, permissions] of Object.entries(matrix))
       this.database.member(partition.teamId, userId, permissions);
   }
@@ -184,10 +185,14 @@ export class PriceDesk {
     return parent;
   }
 
-  async create(userId: string, sourceRef: string) {
+  async create(userId: string, sourceRef: string, options: { operationId?: string; title?: string } = {}) {
     return createTeamPull(
       this.as(userId),
-      parseTeamPullCreateCommand({ operationId: operation(), sourceRef, title: sourceRef })
+      parseTeamPullCreateCommand({
+        operationId: options.operationId ?? operation(),
+        sourceRef,
+        title: options.title ?? sourceRef
+      })
     );
   }
 

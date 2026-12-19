@@ -104,7 +104,9 @@ $$;
 REVOKE ALL ON FUNCTION public.rx_team_invitation_preview(text, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.rx_team_invitation_preview(text, text, text) TO authenticated;
 
--- 邀请命令（创建与重发、撤销、接受、拒绝）：都是定义者函数，同一分区的成员与邀请命令先锁分区行（FOR UPDATE）再读写，按同一把锁串行。
+-- 邀请命令（创建与重发、撤销、接受、拒绝）：都是定义者函数，同一分区的成员与邀请命令先锁分区行再读写，按同一把锁串行。
+-- 分区行锁 FOR NO KEY UPDATE（不是 FOR UPDATE）：命令之间照样互斥，又不挡别的表（邀请表就是一张）引用分区行的外键——外键检查对
+-- 分区行取 KEY SHARE，FOR UPDATE 与它冲突，持着别的锁去写引用表的事务就会与命令互相等待成死锁。
 -- 失败以异常报出：消息是固定的错误码（forbidden、invalid、exists、conflict、state、not_found、declined、voided、expired），
 -- 细节在 DETAIL 里；异常回滚整个调用，邀请不被消耗。版本过期（conflict）不用 40001：那是序列化失败，连接池与 PostgREST 会自动重试。
 
@@ -124,7 +126,7 @@ DECLARE
   v_token text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
   v_version integer;
 BEGIN
-  PERFORM 1 FROM rx_team.teams w WHERE w.team_id = p_team_id FOR UPDATE;
+  PERFORM 1 FROM rx_team.teams w WHERE w.team_id = p_team_id FOR NO KEY UPDATE;
   SELECT m.* INTO v_actor
   FROM rx_team.members m
   WHERE m.team_id = p_team_id AND m.user_id = auth.uid()::text AND m.can_read AND 'manage' = ANY (m.permissions)
@@ -174,7 +176,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_invitation rx_team.invitations%ROWTYPE;
 BEGIN
-  PERFORM 1 FROM rx_team.teams w WHERE w.team_id = p_team_id FOR UPDATE;
+  PERFORM 1 FROM rx_team.teams w WHERE w.team_id = p_team_id FOR NO KEY UPDATE;
   PERFORM 1
   FROM rx_team.members m
   WHERE m.team_id = p_team_id AND m.user_id = auth.uid()::text AND m.can_read AND 'manage' = ANY (m.permissions)
@@ -216,7 +218,7 @@ DECLARE
 BEGIN
   SELECT lower(btrim(u.email)) INTO v_email
   FROM auth.users u WHERE u.id = auth.uid() AND u.email_confirmed_at IS NOT NULL;
-  PERFORM 1 FROM rx_team.teams w WHERE w.team_id = p_team_id FOR UPDATE;
+  PERFORM 1 FROM rx_team.teams w WHERE w.team_id = p_team_id FOR NO KEY UPDATE;
   SELECT i.* INTO v_invitation
   FROM rx_team.invitations i
   WHERE i.team_id = p_team_id AND i.id = p_invitation_id AND i.token_hash = encode(sha256(convert_to(p_token, 'UTF8')), 'hex') AND i.email = v_email
@@ -269,7 +271,7 @@ DECLARE
   v_invitation rx_team.invitations%ROWTYPE;
   v_now bigint := (extract(epoch FROM now()) * 1000)::bigint;
 BEGIN
-  PERFORM 1 FROM rx_team.teams w WHERE w.team_id = p_team_id FOR UPDATE;
+  PERFORM 1 FROM rx_team.teams w WHERE w.team_id = p_team_id FOR NO KEY UPDATE;
   SELECT i.* INTO v_invitation
   FROM rx_team.invitations i
   WHERE i.team_id = p_team_id AND i.id = p_invitation_id AND i.token_hash = encode(sha256(convert_to(p_token, 'UTF8')), 'hex')

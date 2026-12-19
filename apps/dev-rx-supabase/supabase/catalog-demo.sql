@@ -139,7 +139,8 @@ GRANT EXECUTE ON FUNCTION public.rx_caller_scopes(text) TO anon, authenticated;
 --   - 有效成员必须有 read（read 是其余权限的前提）；权限清空即移出（停用，成员行保留，代次加一）；
 --   - 分区里至少留一名有效的 manage 成员：撤掉最后一名的 manage、移出他、他自己退出都拒绝；
 --   - 每次改权限，成员的权限代次加一（依赖代次的批准等随之失效）；带预期的代次，过期即拒。
--- 同一分区的成员命令先锁分区行（FOR UPDATE）再读写，与邀请模板的命令按同一把锁串行。失败以异常报出，消息是固定的错误码
+-- 同一分区的成员命令先锁分区行（FOR NO KEY UPDATE）再读写，与邀请模板的命令按同一把锁串行；不用 FOR UPDATE：它与别的表引用分区行的
+-- 外键检查取的 KEY SHARE 冲突，持着成员行锁再去写引用表的事务会与改权限、退出互相等待成死锁。失败以异常报出，消息是固定的错误码
 -- （forbidden、invalid、conflict、state、not_found），细节在 DETAIL 里。列成员按作用域键（tenant:{tenant_id}）判调用者能不能读这个分区。
 -- 全部语句幂等，可重复执行。
 
@@ -173,7 +174,7 @@ BEGIN
   -- 按词表顺序去重，存下来的权限与授权快照里的一样有序
   v_permissions := ARRAY(SELECT v.p FROM unnest(v_vocabulary) WITH ORDINALITY AS v(p, i)
     WHERE v.p = ANY (p_permissions) ORDER BY v.i);
-  PERFORM 1 FROM public.demo_tenants w WHERE w.id = p_tenant_id FOR UPDATE;
+  PERFORM 1 FROM public.demo_tenants w WHERE w.id = p_tenant_id FOR NO KEY UPDATE;
   SELECT m.* INTO v_actor
   FROM public.demo_tenant_members m
   WHERE m.tenant_id = p_tenant_id AND m.user_id = auth.uid()::text AND m.can_read AND 'manage' = ANY (m.permissions);
@@ -221,7 +222,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_member public.demo_tenant_members%ROWTYPE;
 BEGIN
-  PERFORM 1 FROM public.demo_tenants w WHERE w.id = p_tenant_id FOR UPDATE;
+  PERFORM 1 FROM public.demo_tenants w WHERE w.id = p_tenant_id FOR NO KEY UPDATE;
   SELECT m.* INTO v_member
   FROM public.demo_tenant_members m
   WHERE m.tenant_id = p_tenant_id AND m.user_id = auth.uid()::text AND m.can_read

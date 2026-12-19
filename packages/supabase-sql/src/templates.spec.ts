@@ -70,7 +70,8 @@ describe('membersSql', () => {
     expect(sql).toContain("AND ('team:' || p_team_id) = ANY (public.rx_caller_scopes('read'))");
     expect(sql).toContain('CREATE OR REPLACE FUNCTION public.rx_member_set_permissions(');
     expect(sql).toContain('  p_team_id text, p_user_id text, p_permissions text[], p_expected_generation integer)');
-    expect(sql).toContain('PERFORM 1 FROM team_private.teams w WHERE w.team_id = p_team_id FOR UPDATE;');
+    expect(sql).toContain('PERFORM 1 FROM team_private.teams w WHERE w.team_id = p_team_id FOR NO KEY UPDATE;');
+    expect(sql).not.toMatch(/FROM team_private\.teams w WHERE [^;]* FOR UPDATE;/);
     expect(sql).toContain('v_actor team_private.members%ROWTYPE;');
     expect(sql).toContain(
       "  WHERE m.team_id = p_team_id AND m.user_id = auth.uid()::text AND m.can_read AND 'manage' = ANY (m.permissions)\n" +
@@ -108,7 +109,7 @@ describe('membersSql', () => {
     expect(sql).not.toContain('team');
     expect(sql).not.toContain('email_confirmed_at');
     expect(sql).toContain("AND ('tenant:' || p_tenant_id) = ANY (public.rx_caller_scopes('read'))");
-    expect(sql).toContain('PERFORM 1 FROM public.demo_tenants w WHERE w.id = p_tenant_id FOR UPDATE;');
+    expect(sql).toContain('PERFORM 1 FROM public.demo_tenants w WHERE w.id = p_tenant_id FOR NO KEY UPDATE;');
     expect(sql).toContain('CREATE OR REPLACE FUNCTION demo_private.tenant_set_permissions(');
     expect(sql).toContain("RETURN jsonb_build_object('tenantId', p_tenant_id, 'userId', p_user_id,");
     expect(sql).toContain('GRANT EXECUTE ON FUNCTION demo_private.tenant_leave(text) TO authenticated;');
@@ -129,7 +130,7 @@ describe('membersSql', () => {
       '  p_org_id text, p_unit_id text, p_user_id text, p_permissions text[], p_expected_generation integer)'
     );
     expect(sql).toContain(
-      'PERFORM 1 FROM org_core.units w WHERE w.org_id = p_org_id AND w.unit_id = p_unit_id FOR UPDATE;'
+      'PERFORM 1 FROM org_core.units w WHERE w.org_id = p_org_id AND w.unit_id = p_unit_id FOR NO KEY UPDATE;'
     );
     expect(sql).toContain("RETURN jsonb_build_object('orgId', p_org_id, 'unitId', p_unit_id, 'userId', p_user_id,");
     expect(sql).toContain(
@@ -253,6 +254,13 @@ describe('invitationsSql', () => {
     expect(sql).toContain('CREATE OR REPLACE FUNCTION public.rx_invitation_accept(');
     expect(sql).toContain("jsonb_build_object('teamId', p_team_id, 'userId', auth.uid()::text)");
     expect(sql).not.toContain('{{');
+  });
+
+  it('四条命令都以 FOR NO KEY UPDATE 锁分区行：邀请表等外键引用它时取的 KEY SHARE 不与它冲突', () => {
+    const sql = invitationsSql(base);
+    const lock = 'PERFORM 1 FROM team_private.teams w WHERE w.team_id = p_team_id FOR NO KEY UPDATE;';
+    expect(sql.split(lock)).toHaveLength(5);
+    expect(sql).not.toMatch(/FROM team_private\.teams w WHERE [^;]* FOR UPDATE;/);
   });
 
   it('只要状态约束与预览、调用方传摘要、换函数名', () => {

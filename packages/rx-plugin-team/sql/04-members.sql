@@ -6,8 +6,10 @@
 --   - 有效成员必须有 read（read 是其余权限的前提）；权限清空即移出（停用，成员行保留，代次加一）；
 --   - 团队里至少留一名有效的 manage 成员：撤掉最后一名的 manage、移出他、他自己退出都拒绝；
 --   - 每次改权限，成员的权限代次加一（依赖代次的批准等随之失效）；带预期的代次，过期即拒。
--- 同一团队的成员与邀请命令先锁团队行（FOR UPDATE）再读写，按同一把锁串行。失败以异常报出，消息是固定的错误码（forbidden、
--- invalid、conflict、state、not_found），细节在 DETAIL 里。成员变动的广播由 05 的触发器发出，命令本身不发。
+-- 同一团队的成员、邀请与 PR 命令先锁团队行再读写，按同一把锁串行。团队行锁 FOR NO KEY UPDATE（不是 FOR UPDATE）：命令之间照样互斥，
+-- 又不挡外键——06 的上传写提交时外键对团队行取 KEY SHARE，FOR UPDATE 与它冲突；上传持着成员行（FOR SHARE）去写提交、改权限持着团队行
+-- 去锁那一行成员，两边就互相等待成死锁。失败以异常报出，消息是固定的错误码（forbidden、invalid、conflict、state、not_found），
+-- 细节在 DETAIL 里。成员变动的广播由 05 的触发器发出，命令本身不发。
 -- 全部语句幂等，可重复执行。
 BEGIN;
 
@@ -51,7 +53,7 @@ BEGIN
   -- 按词表顺序去重，存下来的权限与授权快照里的一样有序
   v_permissions := ARRAY(SELECT v.p FROM unnest(v_vocabulary) WITH ORDINALITY AS v(p, i)
     WHERE v.p = ANY (p_permissions) ORDER BY v.i);
-  PERFORM 1 FROM rx_team.teams t WHERE t.team_id = p_team_id FOR UPDATE;
+  PERFORM 1 FROM rx_team.teams t WHERE t.team_id = p_team_id FOR NO KEY UPDATE;
   SELECT m.* INTO v_actor
   FROM rx_team.members m
   WHERE m.team_id = p_team_id AND m.user_id = auth.uid()::text AND m.can_read AND 'manage' = ANY (m.permissions)
@@ -98,7 +100,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_member rx_team.members%ROWTYPE;
 BEGIN
-  PERFORM 1 FROM rx_team.teams t WHERE t.team_id = p_team_id FOR UPDATE;
+  PERFORM 1 FROM rx_team.teams t WHERE t.team_id = p_team_id FOR NO KEY UPDATE;
   SELECT m.* INTO v_member
   FROM rx_team.members m
   WHERE m.team_id = p_team_id AND m.user_id = auth.uid()::text AND m.can_read

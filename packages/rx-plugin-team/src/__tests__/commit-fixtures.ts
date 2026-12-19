@@ -85,3 +85,17 @@ export const uploadBody = (
 
 /** 交换记录的 JSON 形态（可以改字段造坏记录）。 */
 export const jsonOf = (commit: CommitExchangeRecord): CommitExchangeRecordJson => serializeCommitExchangeRecord(commit);
+
+/**
+ * 换掉存储的几个方法，其余原样转给它：模拟并发事务交错、PostgreSQL 读回的形状等。
+ * 方法绑回原对象——内存存储的私有字段经代理读不到。
+ */
+export function overriding<S extends object>(store: S, overrides: Partial<S>): S {
+  return new Proxy(store, {
+    get: (target, property, receiver) => {
+      if (Object.hasOwn(overrides, property)) return Reflect.get(overrides, property);
+      const value: unknown = Reflect.get(target, property, receiver);
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    }
+  });
+}

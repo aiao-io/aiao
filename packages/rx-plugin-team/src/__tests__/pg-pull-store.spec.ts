@@ -172,4 +172,32 @@ describe('pgCommitDatabase：数据 PR 的读写', () => {
     expect(pool.statements('pull_event')[0].values).toEqual(['acme', ['refs', 'pulls'], ['main', 'p']]);
     expect(pool.statements('FROM rx_team.pulls')[0].text).toContain('FOR UPDATE');
   });
+
+  it('PR 命令的回执按调用者区分：读、写与冲突目标都带上调用者，清理按行删、不按操作 ID 删', async () => {
+    const at = new Date('2026-12-18T00:00:00.000Z');
+    const expired = new Date('2026-11-18T00:00:00.000Z');
+    const pool = new FakePool().answer('SELECT actor_id, request_fingerprint, receipt', [
+      { actor_id: 'u1', request_fingerprint: 'f', receipt: { pullId: 'p' } }
+    ]);
+    const read = await within(pool, async store => {
+      await store.writePullReceipt(
+        prices,
+        'op-1',
+        { actorId: 'u1', requestFingerprint: 'f', receipt: {} },
+        at,
+        expired
+      );
+      return store.readPullReceipt(prices, 'u1', 'op-1', expired);
+    });
+    expect(read).toEqual({ actorId: 'u1', requestFingerprint: 'f', receipt: { pullId: 'p' } });
+    const [lookup] = pool.statements('SELECT actor_id, request_fingerprint, receipt');
+    expect(lookup.text).toMatch(/actor_id = \$3 AND operation_id = \$4/);
+    expect(lookup.values).toEqual(['acme', 'prices', 'u1', 'op-1', expired]);
+    const [inserted] = pool.statements('INSERT INTO rx_team.pull_operations');
+    expect(inserted.text).toContain('ON CONFLICT (team_id, app_id, actor_id, operation_id)');
+    expect(inserted.values.slice(0, 4)).toEqual(['acme', 'prices', 'op-1', 'u1']);
+    const [swept] = pool.statements('DELETE FROM rx_team.pull_operations');
+    expect(swept.text).toContain('ctid = ANY (ARRAY(');
+    expect(swept.text).not.toContain('operation_id = ANY');
+  });
 });

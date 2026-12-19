@@ -1,6 +1,7 @@
 import { AiaoRx } from '@aiao/rx';
 import type { LifecycleScope } from '@aiao/utils';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { TeamCommitSync } from '../commit-sync.js';
 import { AiaoRxPluginTeam, aiaoRxPluginTeam } from '../plugin.js';
@@ -217,6 +218,22 @@ describe('@aiao/rx-plugin-team/server', () => {
     expect(() =>
       execFileSync('node', ['scripts/generate-sql.mjs', '--check'], { cwd: packageRoot, stdio: 'pipe' })
     ).not.toThrow();
+  });
+
+  it('串行在团队行上的命令一律 FOR NO KEY UPDATE：上传写提交时外键对团队行取的 KEY SHARE 不与它冲突', () => {
+    const packageRoot = path.join(import.meta.dirname, '..', '..');
+    const locks = teamMigrationFiles.flatMap(file => {
+      const text = readFileSync(path.join(packageRoot, file), 'utf8');
+      return [...text.matchAll(/FROM rx_team\.teams \w+ WHERE [^;]*? FOR ([A-Z ]+);/g)].map(
+        match => `${file} ${match[1]}`
+      );
+    });
+    // 成员命令两条（改权限、退出）、邀请命令四条（发、撤销、接受、拒绝）、PR 命令一条（rx_team.pull_lock）
+    expect(locks).toEqual([
+      ...Array.from({ length: 4 }, () => 'sql/03-invitations.sql NO KEY UPDATE'),
+      ...Array.from({ length: 2 }, () => 'sql/04-members.sql NO KEY UPDATE'),
+      'sql/07-pulls.sql NO KEY UPDATE'
+    ]);
   });
 
   it('提交交换的引擎与命令入口（US-321）从 ./server 交出', () => {

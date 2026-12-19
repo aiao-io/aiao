@@ -509,13 +509,14 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
 
   async readPullReceipt(
     partition: TeamCommitPartition,
+    actorId: string,
     operationId: string,
     notBefore: Date
   ): Promise<TeamPullStoredReceipt | null> {
     const { rows } = await this.client.query(
       `SELECT actor_id, request_fingerprint, receipt FROM rx_team.pull_operations
-       WHERE team_id = $1 AND app_id = $2 AND operation_id = $3 AND created_at >= $4`,
-      [partition.teamId, partition.appId, operationId, notBefore]
+       WHERE team_id = $1 AND app_id = $2 AND actor_id = $3 AND operation_id = $4 AND created_at >= $5`,
+      [partition.teamId, partition.appId, actorId, operationId, notBefore]
     );
     const [row] = rows;
     if (!row) return null;
@@ -526,7 +527,10 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
     };
   }
 
-  /** 先清一批过期回执（与上传同一写法：ID 先收进数组，`SKIP LOCKED`），再记下这一条。 */
+  /**
+   * 先清一批过期回执（与上传同一写法：先收进数组，`SKIP LOCKED`），再记下这一条（键是调用者 × 操作 ID）。
+   * 清理按行（`ctid`）删：同一个操作 ID 可能属于好几名调用者，按 ID 删会删到别人没过期的回执，也会去等别的清理锁住的行。
+   */
   async writePullReceipt(
     partition: TeamCommitPartition,
     operationId: string,
@@ -537,15 +541,15 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
     const { teamId, appId } = partition;
     await this.client.query(
       `DELETE FROM rx_team.pull_operations
-       WHERE team_id = $1 AND app_id = $2 AND operation_id = ANY (ARRAY(
-         SELECT operation_id FROM rx_team.pull_operations
+       WHERE team_id = $1 AND app_id = $2 AND ctid = ANY (ARRAY(
+         SELECT ctid FROM rx_team.pull_operations
          WHERE team_id = $1 AND app_id = $2 AND created_at < $3 ORDER BY created_at LIMIT $4 FOR UPDATE SKIP LOCKED))`,
       [teamId, appId, expired, sweepLimit]
     );
     await this.client.query(
       `INSERT INTO rx_team.pull_operations (team_id, app_id, operation_id, actor_id, request_fingerprint, receipt, created_at)
        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
-       ON CONFLICT (team_id, app_id, operation_id) DO UPDATE SET actor_id = EXCLUDED.actor_id,
+       ON CONFLICT (team_id, app_id, actor_id, operation_id) DO UPDATE SET
          request_fingerprint = EXCLUDED.request_fingerprint, receipt = EXCLUDED.receipt, created_at = EXCLUDED.created_at`,
       [teamId, appId, operationId, receipt.actorId, receipt.requestFingerprint, JSON.stringify(receipt.receipt), at]
     );

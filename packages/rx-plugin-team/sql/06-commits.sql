@@ -125,8 +125,9 @@ DROP POLICY IF EXISTS commit_operations_commands ON rx_team.commit_operations;
 CREATE POLICY commit_operations_commands ON rx_team.commit_operations TO rx_team_commands USING (true) WITH CHECK (true);
 
 -- 命令入口问「这个用户能不能往这个团队上传」：团队的有效成员、带 read 与 edit、邮箱已验证（与授权快照同口径）。
--- 命中时以 FOR SHARE 锁住成员行到事务结束：撤权的成员命令（先锁团队行、再锁成员行）等这次上传提交之后再改，
--- 上传不锁团队行，两边不会互等。用户标识不是 uuid 时直接为 false（auth.users.id 是 uuid）。
+-- 命中时以 FOR SHARE 锁住成员行到事务结束：撤权的成员命令（先锁团队行、再锁成员行）等这次上传提交之后再改。上传不显式锁团队行，
+-- 但写提交时 commits.team_id 的外键对团队行取 KEY SHARE；成员、邀请与 PR 命令锁团队行用 FOR NO KEY UPDATE（04、07），与 KEY SHARE
+-- 不冲突，两边不会互等。用户标识不是 uuid 时直接为 false（auth.users.id 是 uuid）。
 CREATE OR REPLACE FUNCTION rx_team.commit_writer(p_team_id text, p_user_id text)
 RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$

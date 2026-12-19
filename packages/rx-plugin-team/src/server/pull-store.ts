@@ -90,6 +90,7 @@ export interface TeamAuditEntry {
  * @public
  */
 export interface TeamPullStoredReceipt {
+  /** 发命令的人：回执按他与操作 ID 存取 */
   readonly actorId: string;
   readonly requestFingerprint: string;
   readonly receipt: unknown;
@@ -99,9 +100,10 @@ export interface TeamPullStoredReceipt {
  * 一个事务里的读写：在提交交换的读写（{@link TeamCommitStore}）之上加数据 PR 要的部分。
  *
  * @remarks
- * 锁顺序（与成员命令一致，Admin D-09 第 2 条）：团队行（{@link TeamPullStore.lockTeam}，`FOR UPDATE`）→ 成员行（`FOR SHARE`）
- * → PR 行（`FOR UPDATE`）→ 引用（按名字排序的事务级咨询锁，与上传同一把）。成员命令先锁团队行再锁成员行，所以撤权与批准、
- * 合并要么先提交、要么等对方提交；上传不锁团队行，只与合并在引用上排队。
+ * 锁顺序（与成员命令一致，Admin D-09 第 2 条）：团队行（{@link TeamPullStore.lockTeam}，`FOR NO KEY UPDATE`）→ 成员行
+ * （`FOR SHARE`）→ PR 行（`FOR UPDATE`）→ 引用（按名字排序的事务级咨询锁，与上传同一把）。成员命令先锁团队行再锁成员行，所以撤权与
+ * 批准、合并要么先提交、要么等对方提交。上传不锁团队行，写提交时外键对团队行取的 `KEY SHARE` 与 `FOR NO KEY UPDATE` 不冲突，
+ * 它只与合并在引用上排队、与撤权在成员行上排队，不会与持着团队行的命令互相等待。
  *
  * @public
  */
@@ -166,13 +168,22 @@ export interface TeamPullStore extends TeamCommitStore {
   readReviews(partition: TeamCommitPartition, pullId: string): Promise<TeamReview[]>;
   /** 记一条审计（只追加）。 */
   insertAudit(partition: TeamCommitPartition, entry: TeamAuditEntry): Promise<void>;
-  /** 读一条不早于 `notBefore` 的 PR 命令回执；没有或已过期为 `null`。 */
+  /**
+   * 读 `actorId` 以 `operationId` 记下的、不早于 `notBefore` 的 PR 命令回执；没有或已过期为 `null`。
+   *
+   * @remarks
+   * 操作 ID 按调用者区分：别的调用者用同一个 ID 记下的回执不出现（合并的操作 ID 由 PR 与候选决定，团队里谁都推得出，
+   * 不能让别人抢先占住它）。
+   */
   readPullReceipt(
     partition: TeamCommitPartition,
+    actorId: string,
     operationId: string,
     notBefore: Date
   ): Promise<TeamPullStoredReceipt | null>;
-  /** 记下 PR 命令的回执（同一个 ID 的过期回执被覆盖），顺带清理一批早于 `expired` 的回执。 */
+  /**
+   * 记下 PR 命令的回执，键是 `receipt.actorId` × `operationId`（同一个键的过期回执被覆盖），顺带清理一批早于 `expired` 的回执。
+   */
   writePullReceipt(
     partition: TeamCommitPartition,
     operationId: string,

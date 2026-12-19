@@ -22,7 +22,7 @@ export interface InvitationsOptions {
   members: MembersTable;
   /** 邀请表，带 schema，例如 `team_private.invitations`。 */
   invitationsTable: string;
-  /** 分区表（例如团队表，主键是成员表的分区列）：命令按它的行加锁，预览取它的名称列。 */
+  /** 分区表（例如团队表，主键是成员表的分区列）：命令按它的行加锁（FOR NO KEY UPDATE），预览取它的名称列。 */
   partitionTable: { table: string; titleColumn: string; titleKey: string };
   /** 输出哪些部分，默认全部。 */
   parts?: readonly InvitationsPart[];

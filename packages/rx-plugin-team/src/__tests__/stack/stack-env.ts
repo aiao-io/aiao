@@ -5,7 +5,7 @@
  * Realtime 与命令入口都据它认人；团队与成员以迁移所有者在库里建（自助建团队不在范围内）。
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { TeamPermission } from '../../types.js';
@@ -56,6 +56,54 @@ export async function sql(query: string, user = 'postgres'): Promise<string> {
   return stdout.trim();
 }
 export const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
+
+/**
+ * 在一条单独的连接上开事务、锁住工作台表（ACCESS EXCLUSIVE）不放，等交回的函数被调用才回滚：模拟一个挡在中间的在途事务。
+ * 并发用例借它让命令停在读工作台表的那一步（上传读主干名、PR 命令读工作台），之前拿到的锁一直拿着。确认锁已拿到才交回。
+ */
+export async function holdWorkbenches(): Promise<() => Promise<void>> {
+  const holder = spawn(
+    'docker',
+    ['exec', '-i', container, 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-U', 'supabase_admin', '-d', 'postgres'],
+    { stdio: ['pipe', 'ignore', 'inherit'] }
+  );
+  const closed = new Promise<void>(resolve => holder.once('close', () => resolve()));
+  holder.stdin.write('BEGIN;\nLOCK TABLE rx_team.workbenches IN ACCESS EXCLUSIVE MODE;\n');
+  await until(`EXISTS (SELECT 1 FROM pg_locks
+    WHERE relation = 'rx_team.workbenches'::regclass AND mode = 'AccessExclusiveLock' AND granted)`);
+  return async () => {
+    holder.stdin.end('ROLLBACK;\n');
+    await closed;
+  };
+}
+
+/** 反复以超级用户执行一条布尔查询（看得到别的会话正在执行的语句），直到它为真；10 秒内等不到即失败。 */
+export async function until(query: string): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while ((await sql(`SELECT (${query})::text`, 'supabase_admin')) !== 'true') {
+    if (Date.now() > deadline) throw new Error(`10 秒内等不到：${query}`);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+}
+
+/** 立刻接住一条并发命令的结果（成功、失败都变成值）：它在断言之前就失败时不会成为未处理的拒绝。 */
+export const settle = <T>(work: Promise<T>): Promise<PromiseSettledResult<T>> =>
+  work.then(
+    value => ({ status: 'fulfilled' as const, value }),
+    (reason: unknown) => ({ status: 'rejected' as const, reason })
+  );
+
+/** 并发用例里一条命令的结果：成功记作 `ok`，失败交出错误码、消息与细节（断言失败时看得到是不是死锁、哪个 SQLSTATE）。 */
+export function outcomeOf(result: PromiseSettledResult<unknown>): unknown {
+  if (result.status === 'fulfilled') return 'ok';
+  const reason: unknown = result.reason;
+  return reason instanceof Error ? { ...reason, message: reason.message } : reason;
+}
+
+/** 布尔查询：有一个后端在等锁，它当前的语句匹配 `LIKE` 模式 `pattern`——并发用例据此确认命令停在了哪一步。 */
+export const waitingOn = (pattern: string) =>
+  `EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND wait_event_type = 'Lock'
+    AND query LIKE ${literal(pattern)})`;
 
 export interface Account {
   id: string;

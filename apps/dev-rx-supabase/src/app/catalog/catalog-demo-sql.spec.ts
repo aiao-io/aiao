@@ -35,7 +35,7 @@ describe('catalog-demo.sql 的成员与授权（US-239）', () => {
     expect(generated).toContain('CREATE OR REPLACE FUNCTION public.rx_caller_grants()');
     expect(generated).toContain('CREATE OR REPLACE FUNCTION public.rx_caller_scopes(p_permission text)');
     expect(generated).toContain('CREATE OR REPLACE FUNCTION demo_private.tenant_set_permissions(');
-    expect(generated).toContain('PERFORM 1 FROM public.demo_tenants w WHERE w.id = p_tenant_id FOR UPDATE;');
+    expect(generated).toContain('PERFORM 1 FROM public.demo_tenants w WHERE w.id = p_tenant_id FOR NO KEY UPDATE;');
     expect(handWritten).not.toMatch(/FUNCTION\s+public\.rx_caller_(grants|scopes)\s*\(/);
     expect(handWritten).not.toMatch(/CREATE TABLE IF NOT EXISTS public\.demo_tenant_members\b/);
     // 演示专用入口是薄包装：改权限与退出交给生成的成员命令，最后一个管理员的规则不在手写部分另写一份

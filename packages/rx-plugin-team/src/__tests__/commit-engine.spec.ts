@@ -1,6 +1,18 @@
 import { TeamCommitError, teamCommitReceiptRetentionMs, type TeamCommitPartition } from '../commit-protocol.js';
 import { parseTeamCommitUpload, uploadTeamCommits } from '../server/commit-engine.js';
-import { acme, alice, bob, carol, chainOf, noteCommit, rootCommit, sealed, uploadBody } from './commit-fixtures.js';
+import type { TeamCommitDatabase, TeamCommitStore } from '../server/commit-store.js';
+import {
+  acme,
+  alice,
+  bob,
+  carol,
+  chainOf,
+  noteCommit,
+  overriding,
+  rootCommit,
+  sealed,
+  uploadBody
+} from './commit-fixtures.js';
 import { MemoryCommitDatabase } from './memory-commit-database.js';
 
 const now = Date.parse('2026-12-18T12:00:00.000Z');
@@ -28,6 +40,22 @@ function parseFailure(body: unknown, partition: TeamCommitPartition = acme): Tea
   }
   expect(error).toBeInstanceOf(TeamCommitError);
   return error as TeamCommitError;
+}
+
+/**
+ * 与原请求重叠的重试看到的存储：锁住引用之前读的回执是原请求提交之前的（读不到），锁到引用时原请求已经提交——
+ * 读已提交级别下，等锁之后的语句才看得到原请求写下的回执与新头。
+ */
+function lockedBeforeCommit(store: TeamCommitStore): TeamCommitStore {
+  let locked = false;
+  return overriding(store, {
+    lockRef: (partition, ref) => {
+      locked = true;
+      return store.lockRef(partition, ref);
+    },
+    readReceipt: async (partition, operationId, notBefore) =>
+      locked ? store.readReceipt(partition, operationId, notBefore) : null
+  });
 }
 
 /** 已经有 `tasks/x: root → c1 → c2`（alice 上传）的库。 */
@@ -145,6 +173,19 @@ describe('uploadTeamCommits：在一个事务里核对、写入并推进引用',
     await upload(database, bob, uploadBody('tasks/x', 'a1', chainOf('a1', bob, 1, 'b')));
     const count = database.commitIds(acme).length;
     expect(await upload(database, alice, body)).toEqual(first);
+    expect(database.commitIds(acme)).toHaveLength(count);
+  });
+
+  it('AC#2 重叠的重试：原请求在重试等引用锁期间提交，重试拿到原回执，不按 diverged 拒绝', async () => {
+    const { database } = await seeded();
+    const body = uploadBody('tasks/x', 'c2', chainOf('c2', alice, 1, 'a'), 'op-overlap');
+    const first = await upload(database, alice, body);
+    const count = database.commitIds(acme).length;
+    const overlapped: TeamCommitDatabase = {
+      transaction: work => database.transaction(store => work(lockedBeforeCommit(store)))
+    };
+    const retry = await uploadTeamCommits(overlapped, alice, parseTeamCommitUpload(acme, body), { now });
+    expect(retry).toEqual(first);
     expect(database.commitIds(acme)).toHaveLength(count);
   });
 

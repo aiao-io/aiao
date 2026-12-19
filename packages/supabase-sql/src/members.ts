@@ -31,7 +31,8 @@ export interface MembersOptions {
   /** 成员表（形状见 {@link MembersTable}，由授权快照模板建）。 */
   members: MembersTable;
   /**
-   * 分区表（例如团队表）：命令先锁它的行（FOR UPDATE），同一分区的成员命令与邀请命令按同一把锁串行。
+   * 分区表（例如团队表）：命令先锁它的行（FOR NO KEY UPDATE），同一分区的成员命令与邀请命令按同一把锁串行；
+   * 不挡别的表引用它的外键（外键检查取 KEY SHARE）。
    * `columns` 是它的键列，按成员表分区列的顺序一一对应；默认与分区列同名。
    */
   partitionTable: { table: string; columns?: readonly string[] };

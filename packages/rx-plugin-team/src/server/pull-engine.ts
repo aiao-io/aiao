@@ -25,7 +25,7 @@ import {
   type TeamReview,
   type TeamWorkbench
 } from '../pull-protocol.js';
-import { applyTeamUnits, teamRecordKeyText, teamUnitsOf } from '../pull-records.js';
+import { applyTeamUnits, canonicalJson, teamRecordKeyText, teamUnitsOf } from '../pull-records.js';
 import { teamListedInStages, teamReviewRevision, teamStageWaiting, type TeamMemberState } from '../pull-rules.js';
 import { computeTeamCandidate, type TeamCandidateComputation } from './pull-candidate.js';
 import type {
@@ -97,7 +97,8 @@ async function fingerprintOf(command: string, target: string, body: object): Pro
 
 /**
  * 一条有回执的命令：锁团队行、确认调用者是有效成员；同一调用者以同一操作 ID 发同一请求时原样返回回执
- * （先确认他此刻仍能读，Admin 协作契约 C06）；否则执行 `work`、记下回执。
+ * （先确认他此刻仍能读，Admin 协作契约 C06），换了请求即 `idempotency`；否则执行 `work`、记下回执。
+ * 回执按调用者区分：别人用过同一个操作 ID 不算数（合并的操作 ID 团队里谁都推得出，不能让别人抢先占住）。
  */
 async function withReceipt<T>(
   context: TeamPullContext,
@@ -113,7 +114,7 @@ async function withReceipt<T>(
     const { partition, userId } = context;
     demandCommit(await store.lockTeam(partition.teamId), 'forbidden', '不是这个团队的有效成员');
     const caller = await callerOf(store, context);
-    const previous = await store.readPullReceipt(partition, body.operationId, expired);
+    const previous = await store.readPullReceipt(partition, userId, body.operationId, expired);
     if (previous) {
       demandCommit(
         previous.actorId === userId && previous.requestFingerprint === fingerprint,
@@ -300,6 +301,7 @@ async function headsOf(store: TeamPullStore, partition: TeamCommitPartition, pul
 /**
  * 保留已有批准（Admin 协作契约 C04 修订 ②）：新旧候选的 schema 版本、规则版本、共同起点、来源头与冲突选择都相同、只有主干头
  * 不同，两份都没有冲突且检查通过，且相对各自主干头的修改逐项相同（摘要指纹相同）时，沿用旧候选的批准归属；否则是自己。
+ * 冲突选择按规范化的 JSON 逐字段比较、不看对象的键序：旧候选从 PostgreSQL 读回时 jsonb 已经把键重新排过序。
  */
 function approvalBaseOf(
   workbench: TeamStoredWorkbench,
@@ -315,7 +317,7 @@ function approvalBaseOf(
     previous.base === next.base &&
     previous.source === next.source &&
     previous.target !== next.target &&
-    JSON.stringify(previous.resolutions) === JSON.stringify(next.resolutions) &&
+    canonicalJson(previous.resolutions) === canonicalJson(next.resolutions) &&
     clean(previous) &&
     clean(next) &&
     previous.digest === next.digest;

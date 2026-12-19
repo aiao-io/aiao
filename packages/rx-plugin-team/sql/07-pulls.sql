@@ -8,8 +8,10 @@
 --   - 客户端（authenticated / anon）对本文件的表没有任何权限，也没有任何直写共享数据的函数：推送、直写 RPC 与离线重放都碰不到它们。
 --     PR 的读取经命令入口（它按成员资格裁决、在一个事务里推导审核聚合与入口），合并的共享提交经 06 的 rx_team_commit_page() 下载。
 -- 候选与审核只追加：命令入口的角色对它们只有 SELECT 与 INSERT，改不了已经生成的候选（Admin 协作契约 C04 的不可变）。
--- 锁顺序（Admin D-09 第 2 条）：团队行 FOR UPDATE（rx_team.pull_lock）→ 成员行 FOR SHARE（rx_team.pull_members）→ PR 行 FOR UPDATE
--- → 引用（06 的事务级咨询锁）。成员命令（04）先锁团队行再锁成员行，与批准、合并按同一把锁裁决。
+-- 锁顺序（Admin D-09 第 2 条）：团队行 FOR NO KEY UPDATE（rx_team.pull_lock）→ 成员行 FOR SHARE（rx_team.pull_members）→ PR 行
+-- FOR UPDATE → 引用（06 的事务级咨询锁）。成员与邀请命令（03、04）同样先锁团队行，与批准、合并按同一把锁裁决。团队行不用 FOR UPDATE：
+-- 上传写提交（以及本文件写工作台）时外键对团队行取 KEY SHARE，FOR UPDATE 与它冲突——上传持着来源引用的咨询锁去写提交、合并持着团队行
+-- 去锁来源引用，两边就互相等待成死锁；FOR NO KEY UPDATE 之间照样互斥，与 KEY SHARE 不冲突。
 -- 部署：以迁移所有者在 01～06 之后执行。全部语句幂等，可重复执行。
 BEGIN;
 
@@ -163,7 +165,9 @@ CREATE TABLE IF NOT EXISTS rx_team.audit (
   CONSTRAINT audit_kind CHECK (kind IN ('merge', 'policy', 'schema', 'dismiss'))
 );
 
--- PR 命令的幂等回执：同一分区里同一操作 ID 在保留期（30 天）内重发时原样返回 receipt；request_fingerprint 拒绝换参数复用同一 ID。
+-- PR 命令的幂等回执：同一分区里同一调用者以同一操作 ID 在保留期（30 天）内重发时原样返回 receipt；request_fingerprint 拒绝他换参数
+-- 复用同一 ID。操作 ID 按调用者区分（主键带 actor_id）：合并的操作 ID 由 PR 与候选决定、团队里谁都推得出，别的成员先用它发了别的命令
+-- 也只是他自己的回执，挡不住合并人。
 CREATE TABLE IF NOT EXISTS rx_team.pull_operations (
   team_id text NOT NULL,
   app_id text NOT NULL,
@@ -172,8 +176,18 @@ CREATE TABLE IF NOT EXISTS rx_team.pull_operations (
   request_fingerprint text NOT NULL,
   receipt jsonb NOT NULL,
   created_at timestamptz NOT NULL,
-  PRIMARY KEY (team_id, app_id, operation_id)
+  PRIMARY KEY (team_id, app_id, actor_id, operation_id)
 );
+-- 早先装的表主键不带调用者：换成带调用者的主键（已经换过时什么都不做，重跑不改任何东西）
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'rx_team.pull_operations'::regclass AND contype = 'p'
+        AND pg_get_constraintdef(oid) = 'PRIMARY KEY (team_id, app_id, actor_id, operation_id)') THEN
+    ALTER TABLE rx_team.pull_operations DROP CONSTRAINT pull_operations_pkey;
+    ALTER TABLE rx_team.pull_operations ADD CONSTRAINT pull_operations_pkey
+      PRIMARY KEY (team_id, app_id, actor_id, operation_id);
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS pull_operations_age ON rx_team.pull_operations (team_id, app_id, created_at);
 
 -- 客户端没有任何权限；命令入口的角色只拿到最小权限：候选、审核、审计、schema 历史与主干提交只读只追加，
@@ -197,12 +211,13 @@ BEGIN
   END LOOP;
 END $$;
 
--- 锁住团队行到事务结束（锁顺序的第一把）：成员命令也先锁它，撤权与批准、合并因此按同一把锁串行。团队不存在时为 false。
+-- 锁住团队行到事务结束（锁顺序的第一把，FOR NO KEY UPDATE）：成员命令也先锁它，撤权与批准、合并因此按同一把锁串行；
+-- 不挡上传写提交时外键取的 KEY SHARE。团队不存在时为 false。
 CREATE OR REPLACE FUNCTION rx_team.pull_lock(p_team_id text)
 RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
-  PERFORM 1 FROM rx_team.teams t WHERE t.team_id = p_team_id FOR UPDATE;
+  PERFORM 1 FROM rx_team.teams t WHERE t.team_id = p_team_id FOR NO KEY UPDATE;
   RETURN FOUND;
 END
 $$;
