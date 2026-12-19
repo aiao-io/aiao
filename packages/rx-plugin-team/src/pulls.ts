@@ -85,7 +85,7 @@ export class TeamPullClient {
     this.#options = options;
   }
 
-  /** 读工作台；没登记为 `null`。 */
+  /** 读工作台；没登记为 `null`。规则的每个阶段都带标识与前置（旧形状按先后推出，US-337）。 */
   workbench(partition: TeamCommitPartition): Promise<TeamWorkbench | null> {
     return this.#send(partition, 'GET', 'workbench');
   }
@@ -98,7 +98,10 @@ export class TeamPullClient {
     return this.#send(partition, 'POST', 'workbench/schema', request);
   }
 
-  /** 修改合并规则：只有 manage 成员能改，带预期的规则版本。 */
+  /**
+   * 修改合并规则：只有 manage 成员能改，带预期的规则版本。阶段带标识与 `after` 时按前置并行（US-337），所需人数 1～100，指定的
+   * 审核人必须都是持有 review 的有效成员（否则 `invalid`，`details.reviewers` 逐个列出）；交回的规则与请求同形。
+   */
   setPolicy(
     partition: TeamCommitPartition,
     request: { readonly expectedRevision: number; readonly policy: TeamMergePolicy } & TeamPullCommandOptions

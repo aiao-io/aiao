@@ -74,15 +74,36 @@ export const teamSystemFields: readonly string[] = Object.freeze([
 /**
  * 一个审批阶段：至少 `minimum` 名合格审核者批准当前候选。
  *
+ * @remarks
+ * 标识与前置（US-337）要么都带、要么都不带。都不带的是旧形状（US-337 之前登记的规则，平台默认规则也是）：按先后推出，
+ * 标识取阶段名、前置是前一个阶段（{@link teamApprovalStagesOf}），行为与之前相同。
+ *
  * @public
  */
 export interface TeamApprovalStage {
+  /** 阶段标识（规则里唯一，1～128 位、不含 NUL）；旧形状不带 */
+  readonly id?: string;
   /** 阶段名（工作台里唯一） */
   readonly name: string;
-  /** 所需的批准人数（1～20） */
+  /** 所需的批准人数（1～100） */
   readonly minimum: number;
-  /** 指定的审核人；空数组表示有审核权的成员都合格 */
+  /**
+   * 指定的审核人；空数组表示有审核权的成员都合格。经改规则的命令设定时必须都是持有 review 的有效成员；之后失去 review 的人
+   * 批准不计数，规则本身不失效
+   */
   readonly reviewers: readonly string[];
+  /** 前置阶段的标识：只能引用排在它前面的阶段、不重复；空数组表示不等任何阶段（与别的阶段同时入座）。旧形状不带 */
+  readonly after?: readonly string[];
+}
+
+/**
+ * 读出的审批阶段（US-337）：标识与前置都在；旧形状的由 {@link teamApprovalStagesOf} 推出。
+ *
+ * @public
+ */
+export interface TeamResolvedApprovalStage extends TeamApprovalStage {
+  readonly id: string;
+  readonly after: readonly string[];
 }
 
 /**
@@ -97,7 +118,10 @@ export interface TeamApprovalStage {
  * @public
  */
 export interface TeamMergePolicy {
-  /** 审批阶段，按先后排列：后一阶段要等前一阶段凑齐才能批准。零个阶段即「直接合并」档 */
+  /**
+   * 审批阶段（至多 20 个）：一份批准只能归入前置都已凑齐的阶段，没有前置的阶段同时入座（US-337）；旧形状按先后排列，后一阶段要等
+   * 前一阶段凑齐。零个阶段即「直接合并」档
+   */
   readonly stages: readonly TeamApprovalStage[];
   /**
    * 保留已有批准（默认关）：主干前进而来源要改的内容逐项不变时，新候选沿用旧候选上的批准。
@@ -123,6 +147,32 @@ export const teamDefaultMergePolicy: TeamMergePolicy = Object.freeze({
   stages: Object.freeze([Object.freeze({ name: 'review', minimum: 1, reviewers: Object.freeze([]) })]),
   keepApprovals: false
 });
+
+/**
+ * 审批阶段的读出形状（US-337）：带了标识与前置的阶段原样交回；旧形状的阶段按先后推出——标识取阶段名，前置是前一个阶段
+ * （第一个阶段没有前置），与之前「后一阶段等前一阶段」的行为相同。
+ *
+ * @param policy - 合并规则
+ * @returns 每个阶段都带标识与前置，按规则里的顺序
+ *
+ * @example
+ * ```ts
+ * teamApprovalStagesOf(teamDefaultMergePolicy);
+ * // [{ id: 'review', name: 'review', minimum: 1, reviewers: [], after: [] }]
+ * ```
+ *
+ * @public
+ */
+export function teamApprovalStagesOf(policy: TeamMergePolicy): TeamResolvedApprovalStage[] {
+  const resolved: TeamResolvedApprovalStage[] = [];
+  for (const stage of policy.stages) {
+    const previous = resolved.at(-1);
+    const derived = previous === undefined ? [] : [previous.id];
+    const { name, minimum, reviewers } = stage;
+    resolved.push({ id: stage.id ?? name, name, minimum, reviewers, after: stage.after ?? derived });
+  }
+  return resolved;
+}
 
 /**
  * 由审批阶段推出主干保护档位。
@@ -326,14 +376,24 @@ export interface TeamReview {
 /**
  * 一个审批阶段此刻的进度。
  *
+ * @remarks
+ * 标识、前置与在等的阶段（US-337）跟着规则：规则的阶段带标识时才有。服务端读 PR 时按读出形状（{@link teamApprovalStagesOf}）
+ * 聚合，所以 {@link TeamPullView.stages} 总是带着它们。
+ *
  * @public
  */
 export interface TeamStageProgress {
+  /** 阶段标识 */
+  readonly id?: string;
   readonly name: string;
   readonly minimum: number;
+  /** 前置阶段的标识 */
+  readonly after?: readonly string[];
   /** 计入这个阶段的批准者，按接受顺序 */
   readonly approverIds: readonly string[];
   readonly complete: boolean;
+  /** 在等的阶段：直接或间接的前置里还没凑齐的，按规则里的顺序；为空即批准可以归入这个阶段 */
+  readonly waiting?: readonly string[];
 }
 
 /**
@@ -378,7 +438,7 @@ export interface TeamExtensionBlocker {
 export interface TeamPullEntries {
   /** 生成候选、提交冲突选择：PR 作者（有 edit）或有 merge 的成员 */
   readonly generateCandidate: boolean;
-  /** 批准当前候选：有 review、不在回避名单上、候选可批准、轮到他所在的阶段 */
+  /** 批准当前候选：有 review、不在回避名单上、候选可批准，且他合格的阶段里有前置都已凑齐的（US-337） */
   readonly approve: boolean;
   /** 要求修改：有 review、不是作者或来源提交的作者 */
   readonly requestChanges: boolean;
@@ -403,6 +463,7 @@ export interface TeamPullView {
   /** 当前候选是否仍是当前的（来源头、主干头、schema 版本与规则版本都没变） */
   readonly current: boolean;
   readonly reviews: readonly TeamReview[];
+  /** 各阶段的进度，按规则里的顺序：总带标识、前置与在等的阶段（旧形状的规则按先后推出，US-337） */
   readonly stages: readonly TeamStageProgress[];
   /** 仍生效的要求修改的审核者 */
   readonly changesRequestedBy: readonly string[];

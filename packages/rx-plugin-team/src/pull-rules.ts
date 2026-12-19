@@ -7,16 +7,19 @@
  *   审核者失去审核权之后它照样阻塞（C05：遗留的要求修改仍待显式解除）。
  * - 批准只在这些条件都成立时计数：针对当前候选（开了「保留已有批准」时，也可以针对批准归属相同的旧候选）；审核者此刻仍是带
  *   review 的有效成员、权限代次与批准时相同；不在回避名单上（作者、来源提交的作者、当前候选上手动填写取值的人）。
- * - 有效批准按服务端接受的先后逐条归入阶段：前一阶段凑齐之后才能进后一阶段；在合格、未满员的阶段里，名单指定了本人的优先，
- *   其次是最靠前的一个；一人只计一个阶段。归入是推导，不写在审核记录上。
+ * - 有效批准按服务端接受的先后逐条归入阶段（US-337，与 Admin `approval.ts` 的 `seatFor` 同一顺序）：只能进前置都已凑齐的阶段，
+ *   没有前置的阶段同时入座；在合格、未满员的阶段里，名单指定了本人的优先，其次是最靠前的一个；一人只计一个阶段。归入是推导，
+ *   不写在审核记录上。旧形状的规则按先后推出前置（{@link teamApprovalStagesOf}），即前一阶段凑齐之后才能进后一阶段。
  */
-import type {
-  TeamApprovalStage,
-  TeamCandidate,
-  TeamMergePolicy,
-  TeamPull,
-  TeamReview,
-  TeamStageProgress
+import {
+  teamApprovalStagesOf,
+  type TeamApprovalStage,
+  type TeamCandidate,
+  type TeamMergePolicy,
+  type TeamPull,
+  type TeamResolvedApprovalStage,
+  type TeamReview,
+  type TeamStageProgress
 } from './pull-protocol.js';
 
 /**
@@ -147,15 +150,45 @@ function validApprovers(input: TeamReviewAggregateInput): string[] {
 const qualifies = (stage: TeamApprovalStage, userId: string) =>
   stage.reviewers.length === 0 || stage.reviewers.includes(userId);
 
-/** 一份批准此刻能进的阶段：前面的阶段都凑齐、本人合格、未满员；名单指定了本人的优先，其次最靠前的。 */
-function seatFor(stages: readonly TeamApprovalStage[], seated: readonly string[][], userId: string): number {
-  const open: number[] = [];
+/**
+ * 每个阶段直接或间接的前置，以阶段下标表示、按规则里的顺序。`after` 只引用排在前面的阶段，所以按顺序一遍就能算完；
+ * 引用了不在它前面的标识（解析会拒绝这样的规则）不算前置。
+ */
+function prerequisitesOf(stages: readonly TeamResolvedApprovalStage[]): number[][] {
+  const result: number[][] = [];
   for (const [index, stage] of stages.entries()) {
-    const full = seated[index].length >= stage.minimum;
-    if (!full && qualifies(stage, userId)) open.push(index);
-    if (!full) break;
+    const direct = stages.slice(0, index).flatMap((earlier, at) => (stage.after.includes(earlier.id) ? [at] : []));
+    const all = new Set(direct.flatMap(at => [...result[at], at]));
+    result.push([...all].sort((a, b) => a - b));
   }
+  return result;
+}
+
+/** 一份批准此刻能进的阶段：前置都已凑齐、本人合格、未满员；名单指定了本人的优先，其次最靠前的。没有时为 -1。 */
+function seatFor(
+  stages: readonly TeamResolvedApprovalStage[],
+  prerequisites: readonly (readonly number[])[],
+  seated: readonly string[][],
+  userId: string
+): number {
+  const full = stages.map((stage, index) => seated[index].length >= stage.minimum);
+  const open = stages.flatMap((stage, index) =>
+    !full[index] && qualifies(stage, userId) && prerequisites[index].every(at => full[at]) ? [index] : []
+  );
   return open.find(index => stages[index].reviewers.includes(userId)) ?? open[0] ?? -1;
+}
+
+/** 一个阶段的进度：规则的阶段带标识时连同标识、前置与在等的阶段（US-337），旧形状照旧只有名字、人数、批准者与是否凑齐。 */
+function progressOf(
+  given: TeamApprovalStage,
+  stage: TeamResolvedApprovalStage,
+  approverIds: string[],
+  waiting: string[]
+): TeamStageProgress {
+  const complete = approverIds.length >= stage.minimum;
+  const { id, name, minimum, after } = stage;
+  if (given.id === undefined) return { name, minimum, approverIds, complete };
+  return { id, name, minimum, after, approverIds, complete, waiting };
 }
 
 /**
@@ -167,26 +200,26 @@ function seatFor(stages: readonly TeamApprovalStage[], seated: readonly string[]
  * @public
  */
 export function aggregateTeamReviews(input: TeamReviewAggregateInput): TeamReviewAggregate {
-  const { stages } = input.policy;
+  const stages = teamApprovalStagesOf(input.policy);
+  const prerequisites = prerequisitesOf(stages);
   const seated = stages.map((): string[] => []);
   const pending = validApprovers(input);
   let changed = true;
   while (changed) {
     changed = false;
     for (const userId of [...pending]) {
-      const index = seatFor(stages, seated, userId);
+      const index = seatFor(stages, prerequisites, seated, userId);
       if (index < 0) continue;
       seated[index].push(userId);
       pending.splice(pending.indexOf(userId), 1);
       changed = true;
     }
   }
-  const progress = stages.map((stage, index) => ({
-    name: stage.name,
-    minimum: stage.minimum,
-    approverIds: seated[index],
-    complete: seated[index].length >= stage.minimum
-  }));
+  const full = stages.map((stage, index) => seated[index].length >= stage.minimum);
+  const progress = stages.map((stage, index) => {
+    const waiting = prerequisites[index].filter(at => !full[at]).map(at => stages[at].id);
+    return progressOf(input.policy.stages[index], stage, seated[index], waiting);
+  });
   return {
     changesRequestedBy: changesRequested(input.reviews),
     stages: progress,
@@ -195,12 +228,15 @@ export function aggregateTeamReviews(input: TeamReviewAggregateInput): TeamRevie
 }
 
 /**
- * 批准的门：成员要在某个「前面的阶段都已凑齐」的阶段合格才能批准；否则交回他在等的阶段名。零个阶段时不用等。
+ * 批准的门：成员要在某个「前置都已凑齐」的阶段合格才能批准（阶段已满时批准照常接受、暂不计入，所以只看前置）；否则交回他在等的
+ * 阶段——他合格的第一个阶段直接或间接的前置里还没凑齐的，按规则里的顺序（US-337）。旧形状的规则按先后推出前置，交回的就是从第一个
+ * 没凑齐的阶段到他合格的第一个阶段之前的那几个阶段名，与之前相同。零个阶段、或他不在任何名单里时不用等（后者由
+ * {@link teamListedInStages} 另行拒绝）。
  *
  * @param policy - 合并规则
- * @param progress - 此刻的阶段进度（{@link aggregateTeamReviews}）
+ * @param progress - 此刻的阶段进度（{@link aggregateTeamReviews}），按规则里的顺序
  * @param userId - 要批准的成员
- * @returns 在等的阶段名；可以批准时为空
+ * @returns 在等的阶段标识（旧形状即阶段名）；可以批准时为空
  *
  * @public
  */
@@ -209,13 +245,13 @@ export function teamStageWaiting(
   progress: readonly TeamStageProgress[],
   userId: string
 ): string[] {
-  const reachable = progress.findIndex(stage => !stage.complete);
-  const open = reachable < 0 ? policy.stages.length : reachable + 1;
-  const listed = policy.stages
-    .map((stage, index) => ({ stage, index }))
-    .filter(({ stage }) => qualifies(stage, userId));
-  if (policy.stages.length === 0 || listed.some(({ index }) => index < open)) return [];
-  return policy.stages.slice(reachable, listed[0]?.index ?? reachable).map(stage => stage.name);
+  const stages = teamApprovalStagesOf(policy);
+  const prerequisites = prerequisitesOf(stages);
+  const waitingOf = (index: number) => prerequisites[index].filter(at => !progress[at].complete);
+  const listed = stages.flatMap((stage, index) => (qualifies(stage, userId) ? [index] : []));
+  const [first] = listed;
+  if (first === undefined || listed.some(index => waitingOf(index).length === 0)) return [];
+  return waitingOf(first).map(at => stages[at].id);
 }
 
 /**

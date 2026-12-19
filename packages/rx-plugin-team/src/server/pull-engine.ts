@@ -80,6 +80,7 @@ import type { TeamAppBinding, TeamPullDatabase, TeamPullStore, TeamStoredWorkben
 import {
   approvable,
   authoredBy,
+  resolvedPolicy,
   teamPullStatus,
   teamPullViewOf,
   type TeamPullDerivations,
@@ -392,12 +393,34 @@ export function registerTeamSchema<X = void>(
 }
 
 /**
- * 修改合并规则：只有 manage 成员能改，带预期的规则版本；每次修改规则版本加一并写审计，进行中的候选与批准随之全部过期。
+ * 指定审核人（US-337）：都必须是持有 review 的有效成员；不合格的按在规则里第一次出现的顺序逐个列出（`not_member`：不在团队里、
+ * 已停用、邮箱未验证或没有 read；`needs_review`：有效成员但没有 review），整笔拒绝。成员行经 {@link TeamPullStore.members}
+ * 以 `FOR SHARE` 锁住（团队行之后、与读调用者同一种锁）；没有指定审核人时不读。
+ */
+async function assertStageReviewers(store: TeamPullStore, teamId: string, policy: TeamMergePolicy): Promise<void> {
+  const named = [...new Set(policy.stages.flatMap(stage => stage.reviewers))];
+  if (named.length === 0) return;
+  const found = new Map((await store.members(teamId, [...named].sort())).map(member => [member.userId, member]));
+  const reviewers = named.flatMap(userId => {
+    const member = found.get(userId);
+    if (member === undefined) return [{ userId, problem: 'not_member' }];
+    return member.permissions.includes('review') ? [] : [{ userId, problem: 'needs_review' }];
+  });
+  demandCommit(reviewers.length === 0, 'invalid', '指定的审核人必须是持有 review 的有效成员', {
+    problem: 'invalid_reviewers',
+    reviewers
+  });
+}
+
+/**
+ * 修改合并规则：只有 manage 成员能改，带预期的规则版本；指定的审核人必须都是持有 review 的有效成员（US-337）。每次修改规则版本
+ * 加一并写审计，进行中的候选与批准随之全部过期。规则按请求原样存下、原样交回（旧形状不补标识与前置）。
  *
  * @param context - 见 {@link TeamPullContext}
  * @param command - 解析过的请求
  * @returns 修改之后的工作台（装了扩展时带 `extension`）
- * @throws {@link TeamCommitError} `forbidden`、`state`（`no_workbench`）、`conflict`（规则版本已变）
+ * @throws {@link TeamCommitError} `forbidden`、`state`（`no_workbench`）、`conflict`（规则版本已变）、
+ *   `invalid`（`invalid_reviewers`：`details.reviewers` 逐个列出不合格的审核人与原因）
  *
  * @public
  */
@@ -412,6 +435,7 @@ export function setTeamMergePolicy<X = void>(
     demandCommit(current.policyRevision === command.expectedRevision, 'conflict', '合并规则已经被别人改过', {
       policyRevision: current.policyRevision
     });
+    await assertStageReviewers(store, partition.teamId, command.policy);
     const workbench = { ...current, policy: command.policy, policyRevision: current.policyRevision + 1 };
     await store.writeWorkbench(partition, workbench, context.userId, false);
     await store.insertAudit(partition, {
@@ -432,7 +456,8 @@ export function setTeamMergePolicy<X = void>(
 }
 
 /**
- * 读工作台：团队的有效成员能读；没登记为 `null`。
+ * 读工作台：团队的有效成员能读；没登记为 `null`。规则按读出形状交回（US-337）：每个阶段都带标识与前置，旧形状的按先后推出
+ * （标识取阶段名，前置是前一个阶段）。
  *
  * @param context - 见 {@link TeamPullContext}
  * @returns 工作台
@@ -443,7 +468,7 @@ export function readTeamWorkbench<X = void>(context: TeamPullContext<X>): Promis
   return context.database.transaction(async store => {
     await callerOf(store, context);
     const workbench = await store.readWorkbench(context.partition);
-    return workbench && workbenchOf(workbench);
+    return workbench && workbenchOf({ ...workbench, policy: resolvedPolicy(workbench.policy) });
   });
 }
 
@@ -626,7 +651,10 @@ export function generateTeamCandidate<X = void>(
 /** 回避的问题名：平台自己的回避（作者、来源提交的作者、手动取值的人）是 `self_review`，只因扩展回避的是 `excluded_reviewer`。 */
 const exclusionOf = (platform: boolean) => ({ problem: platform ? 'self_review' : 'excluded_reviewer' });
 
-/** 批准：候选必须是当前的、可批准的；调用者有 review、不在回避名单上、列在某个阶段里且轮到他。 */
+/**
+ * 批准：候选必须是当前的、可批准的；调用者有 review、不在回避名单上、列在某个阶段里，且他合格的阶段里有前置都已凑齐的
+ * （否则 `stage_waiting`，`details.waiting` 是他合格的第一个阶段在等的阶段标识，US-337）。
+ */
 function assertApproval(
   workbench: TeamStoredWorkbench,
   pull: TeamPull,
@@ -655,7 +683,7 @@ function assertApproval(
     problem: 'not_a_stage_reviewer'
   });
   const waiting = teamStageWaiting(workbench.policy, status.aggregate.stages, caller.userId);
-  demandCommit(waiting.length === 0, 'blocked', '前面的审批阶段还没凑齐', { reasons: ['stage_waiting'], waiting });
+  demandCommit(waiting.length === 0, 'blocked', '前置的审批阶段还没凑齐', { reasons: ['stage_waiting'], waiting });
 }
 
 /** 要求修改：调用者有 review、列在某个阶段里，不是作者、来源提交的作者、掌舵人，也不在扩展的回避名单上。 */
@@ -702,7 +730,7 @@ function aggregateAfter(
   review: TeamReview
 ): TeamReviewAggregate {
   return aggregateTeamReviews({
-    policy: workbench.policy,
+    policy: resolvedPolicy(workbench.policy),
     reviews: [...status.reviews, review],
     members: new Map([...status.members, [caller.userId, caller]]),
     candidate: status.candidate,

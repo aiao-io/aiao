@@ -38,6 +38,10 @@
         "kind": "type"
       },
       {
+        "name": "teamApprovalStagesOf",
+        "kind": "value"
+      },
+      {
         "name": "TeamCandidate",
         "kind": "type"
       },
@@ -307,6 +311,10 @@
       },
       {
         "name": "TeamResolution",
+        "kind": "type"
+      },
+      {
+        "name": "TeamResolvedApprovalStage",
         "kind": "type"
       },
       {

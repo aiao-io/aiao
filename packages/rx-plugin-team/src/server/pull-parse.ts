@@ -18,8 +18,10 @@ import type {
 } from '../pull-protocol.js';
 import { parseTeamExtensionMeta } from './extension.js';
 
-/** 一个审批规则至多的阶段数与每个阶段至多的人数（与 Admin 相同）。 */
+/** 一个审批规则至多的阶段数（与 Admin 相同）。 */
 const stageLimit = 20;
+/** 一个阶段至多的所需人数（与 Admin 相同，US-337）。 */
+const minimumLimit = 100;
 /** 一次至多提交的冲突选择数（与单个提交的单元上限同一量级）。 */
 const resolutionLimit = 10_000;
 
@@ -85,31 +87,69 @@ export function parseTeamSchemaCommand(body: unknown): TeamSchemaCommand {
   return { operationId: fields.operationId, schema: fields['schema'], trunk };
 }
 
+/** 标识列表。 */
+const isTokens = (value: unknown): value is string[] => Array.isArray(value) && value.every(isToken);
+/** 不重复的标识列表。 */
+const isTokenList = (value: unknown): value is string[] => isTokens(value) && new Set(value).size === value.length;
+
+const stageKeys = ['id', 'name', 'minimum', 'reviewers', 'after'];
+
+/** 一个阶段：旧形状（不带标识与 after）原样交回同样的键，请求指纹因此与 US-337 之前相同；带了其中一项就两项都要带。 */
 function parseStage(value: unknown, index: number): TeamApprovalStage {
   const path = `policy.stages[${index}]`;
-  demandField(
-    isPlainObject(value) && Object.keys(value).every(key => ['name', 'minimum', 'reviewers'].includes(key)),
-    path
-  );
+  demandField(isPlainObject(value) && Object.keys(value).every(key => stageKeys.includes(key)), path);
   const { name, minimum, reviewers } = value;
   demandField(typeof name === 'string' && name.trim().length > 0 && name.length <= 64, `${path}.name`);
   demandField(
-    typeof minimum === 'number' && Number.isSafeInteger(minimum) && minimum >= 1 && minimum <= stageLimit,
+    typeof minimum === 'number' && Number.isSafeInteger(minimum) && minimum >= 1 && minimum <= minimumLimit,
     `${path}.minimum`
   );
-  demandField(
-    Array.isArray(reviewers) && reviewers.every(isToken) && new Set(reviewers).size === reviewers.length,
-    `${path}.reviewers`
-  );
-  return { name, minimum, reviewers: [...(reviewers as string[])] };
+  demandField(isTokenList(reviewers), `${path}.reviewers`);
+  const stage = { name, minimum, reviewers: [...reviewers] };
+  if (!Object.hasOwn(value, 'id') && !Object.hasOwn(value, 'after')) return stage;
+  const { id, after } = value;
+  demandField(isToken(id), `${path}.id`);
+  demandField(isTokens(after), `${path}.after`);
+  return { id, ...stage, after: [...after] };
+}
+
+/** 出问题的阶段：字段路径指到具体的项，`stage` 是这个阶段的标识。 */
+function demandStage(condition: boolean, index: number, part: string, stage: string): void {
+  if (condition) return;
+  throw new TeamCommitError('invalid', '审批阶段的标识或前置不合法', {
+    problem: 'invalid_request',
+    field: `policy.stages[${index}].${part}`,
+    stage
+  });
 }
 
 /**
- * 解析合并规则：阶段名不重复、所需人数 1～20、指定的审核人不重复；零个阶段时不能打开「保留已有批准」。
+ * 阶段标识与前置（US-337）：要么每个阶段都带（新形状）、要么都不带（旧形状，按先后推出）；标识不重复；前置只引用排在它前面的
+ * 阶段（因此不会成环、不能引用自身）、不重复。
+ */
+function assertStageGraph(stages: readonly TeamApprovalStage[]): void {
+  const legacy = stages[0]?.id === undefined;
+  const odd = stages.findIndex(stage => (stage.id === undefined) !== legacy);
+  demandField(odd < 0, `policy.stages[${odd}].id`);
+  const seen: string[] = [];
+  for (const [index, { id, after }] of stages.entries()) {
+    // 旧形状（parseStage 已保证标识与 after 同在同缺）：没有要查的
+    if (id === undefined || after === undefined) return;
+    demandStage(!seen.includes(id), index, 'id', id);
+    const wrong = after.findIndex((item, at) => !seen.includes(item) || after.indexOf(item) !== at);
+    demandStage(wrong < 0, index, `after[${wrong}]`, id);
+    seen.push(id);
+  }
+}
+
+/**
+ * 解析合并规则：至多 20 个阶段，阶段名不重复、所需人数 1～100、指定的审核人不重复；阶段的标识与前置要么都带、要么都不带，
+ * 标识不重复、前置只引用排在前面的阶段（US-337）；零个阶段时不能打开「保留已有批准」。指定的审核人是不是持有 review 的有效成员
+ * 由改规则的命令在事务里核对。
  *
  * @param value - `JSON.parse` 之后的规则
- * @returns 规则
- * @throws {@link TeamCommitError} `invalid`
+ * @returns 规则（旧形状原样，不补标识与前置）
+ * @throws {@link TeamCommitError} `invalid`（`details.field` 指明哪个字段；阶段的标识或前置不合法时 `details.stage` 是那个阶段的标识）
  *
  * @public
  */
@@ -123,6 +163,7 @@ export function parseTeamMergePolicy(value: unknown): TeamMergePolicy {
   demandField(typeof keepApprovals === 'boolean', 'policy.keepApprovals');
   const parsed = stages.map(parseStage);
   demandField(new Set(parsed.map(stage => stage.name)).size === parsed.length, 'policy.stages');
+  assertStageGraph(parsed);
   demandCommit(!keepApprovals || parsed.length > 0, 'invalid', '零个审批阶段时不能保留已有批准', {
     problem: 'keep_approvals_without_stages'
   });

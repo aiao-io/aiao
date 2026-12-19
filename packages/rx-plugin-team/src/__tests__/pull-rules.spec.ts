@@ -1,7 +1,13 @@
 /**
  * 审核聚合（US-322，Admin 协作契约 C05）：要求修改阻塞、批准的有效性、回避名单、阶段归入与保留已有批准。
  */
-import { teamDefaultMergePolicy, teamProtectionOf, type TeamMergePolicy, type TeamReview } from '../pull-protocol.js';
+import {
+  teamApprovalStagesOf,
+  teamDefaultMergePolicy,
+  teamProtectionOf,
+  type TeamMergePolicy,
+  type TeamReview
+} from '../pull-protocol.js';
 import {
   aggregateTeamReviews,
   teamExcluded,
@@ -164,6 +170,149 @@ describe('阶段归入', () => {
       approvalBases: new Map([['c0', 'c0']])
     });
     expect(aggregateTeamReviews({ ...fresh, policy: kept }).approved).toBe(false);
+  });
+});
+
+/** US-337：业务与财务两个阶段并行，法务等两者都凑齐；各阶段指定审核人。 */
+const parallel: TeamMergePolicy = {
+  stages: [
+    { id: 'business', name: '业务', minimum: 1, reviewers: ['carol'], after: [] },
+    { id: 'finance', name: '财务', minimum: 1, reviewers: ['erin'], after: [] },
+    { id: 'legal', name: '法务', minimum: 1, reviewers: ['frank'], after: ['business', 'finance'] }
+  ],
+  keepApprovals: false
+};
+
+describe('US-337 阶段前置：按 after 并行', () => {
+  it('AC#1 两个没有前置的阶段：财务先批、业务后批，都被接受、各归入自己的阶段，两者凑齐即凑齐', () => {
+    const two: TeamMergePolicy = { stages: parallel.stages.slice(0, 2), keepApprovals: false };
+    const empty = aggregateTeamReviews(input({ policy: two })).stages;
+    expect(teamStageWaiting(two, empty, 'erin')).toEqual([]);
+    expect(teamStageWaiting(two, empty, 'carol')).toEqual([]);
+    const financeFirst = aggregateTeamReviews(input({ policy: two, reviews: [review('erin', 'approve')] }));
+    expect(financeFirst.stages.map(stage => stage.approverIds)).toEqual([[], ['erin']]);
+    expect(teamStageWaiting(two, financeFirst.stages, 'carol')).toEqual([]);
+    const both = aggregateTeamReviews(
+      input({ policy: two, reviews: [review('erin', 'approve'), review('carol', 'approve')] })
+    );
+    expect(both.stages.map(stage => stage.approverIds)).toEqual([['carol'], ['erin']]);
+    expect(both.approved).toBe(true);
+  });
+
+  it('AC#2 法务等业务与财务：只有业务凑齐时在等财务，财务也凑齐之后可以批准', () => {
+    const businessOnly = aggregateTeamReviews(input({ policy: parallel, reviews: [review('carol', 'approve')] }));
+    expect(teamStageWaiting(parallel, businessOnly.stages, 'frank')).toEqual(['finance']);
+    const early = aggregateTeamReviews(
+      input({ policy: parallel, reviews: [review('frank', 'approve'), review('carol', 'approve')] })
+    );
+    expect(early.stages.map(stage => stage.approverIds)).toEqual([['carol'], [], []]);
+    const ready = aggregateTeamReviews(
+      input({ policy: parallel, reviews: [review('carol', 'approve'), review('erin', 'approve')] })
+    );
+    expect(teamStageWaiting(parallel, ready.stages, 'frank')).toEqual([]);
+    const all = aggregateTeamReviews(
+      input({
+        policy: parallel,
+        reviews: [review('frank', 'approve'), review('carol', 'approve'), review('erin', 'approve')]
+      })
+    );
+    expect(all.stages.map(stage => stage.approverIds)).toEqual([['carol'], ['erin'], ['frank']]);
+    expect(all.approved).toBe(true);
+  });
+
+  it('AC#9 阶段进度带标识、前置与在等的阶段（直接或间接的前置里还没凑齐的，按规则里的顺序）', () => {
+    const businessOnly = aggregateTeamReviews(input({ policy: parallel, reviews: [review('carol', 'approve')] }));
+    expect(businessOnly.stages).toEqual([
+      { id: 'business', name: '业务', minimum: 1, after: [], approverIds: ['carol'], complete: true, waiting: [] },
+      { id: 'finance', name: '财务', minimum: 1, after: [], approverIds: [], complete: false, waiting: [] },
+      {
+        id: 'legal',
+        name: '法务',
+        minimum: 1,
+        after: ['business', 'finance'],
+        approverIds: [],
+        complete: false,
+        waiting: ['finance']
+      }
+    ]);
+    const chain: TeamMergePolicy = {
+      stages: [
+        { id: 'a', name: 'A', minimum: 1, reviewers: ['carol'], after: [] },
+        { id: 'b', name: 'B', minimum: 1, reviewers: ['erin'], after: ['a'] },
+        { id: 'c', name: 'C', minimum: 1, reviewers: ['frank'], after: ['b'] }
+      ],
+      keepApprovals: false
+    };
+    const none = aggregateTeamReviews(input({ policy: chain })).stages;
+    expect(none.map(stage => stage.waiting)).toEqual([[], ['a'], ['a', 'b']]);
+    expect(teamStageWaiting(chain, none, 'frank')).toEqual(['a', 'b']);
+  });
+
+  it('AC#6 指定审核人失去 review：他的批准不计数，阶段仍缺人', () => {
+    const reviews = [review('carol', 'approve'), review('erin', 'approve')];
+    const revoked = membersOf(reviewer('carol'), reviewer('erin', 2, ['read']), reviewer('frank'));
+    const result = aggregateTeamReviews(input({ policy: parallel, reviews, members: revoked }));
+    expect(result.stages.map(stage => stage.complete)).toEqual([true, false, false]);
+    expect(result.stages[2].waiting).toEqual(['finance']);
+    expect(result.approved).toBe(false);
+  });
+
+  it('AC#8 保留已有批准：并行阶段沿用旧候选上的批准，各自的归属照旧', () => {
+    const kept = { ...parallel, keepApprovals: true };
+    const reviews = [
+      review('erin', 'approve', { candidateId: 'c0' }),
+      review('carol', 'approve', { candidateId: 'c0' }),
+      review('frank', 'approve', { candidateId: 'c0' })
+    ];
+    const carried = aggregateTeamReviews(
+      input({
+        policy: kept,
+        reviews,
+        candidate: { candidateId: 'c1', approvalBase: 'c0' },
+        approvalBases: new Map([['c0', 'c0']])
+      })
+    );
+    expect(carried.stages.map(stage => stage.approverIds)).toEqual([['carol'], ['erin'], ['frank']]);
+    expect(carried.approved).toBe(true);
+    const financeOnly = aggregateTeamReviews(
+      input({
+        policy: kept,
+        reviews: [review('erin', 'approve', { candidateId: 'c0' })],
+        candidate: { candidateId: 'c1', approvalBase: 'c0' },
+        approvalBases: new Map([['c0', 'c0']])
+      })
+    );
+    expect(financeOnly.stages.map(stage => stage.approverIds)).toEqual([[], ['erin'], []]);
+  });
+
+  it('AC#7 旧形状（阶段没有标识与 after）按先后推出：标识取阶段名，每个阶段等前一个；等的阶段与今天相同', () => {
+    expect(teamApprovalStagesOf(twoStages)).toEqual([
+      { id: 'business', name: 'business', minimum: 1, reviewers: [], after: [] },
+      { id: 'finance', name: 'finance', minimum: 1, reviewers: ['erin'], after: ['business'] }
+    ]);
+    expect(teamApprovalStagesOf(parallel)).toEqual(parallel.stages);
+    expect(teamApprovalStagesOf(teamDefaultMergePolicy)).toEqual([
+      { id: 'review', name: 'review', minimum: 1, reviewers: [], after: [] }
+    ]);
+    const three: TeamMergePolicy = {
+      stages: [
+        { name: 'A', minimum: 1, reviewers: ['carol'] },
+        { name: 'B', minimum: 1, reviewers: ['erin'] },
+        { name: 'C', minimum: 1, reviewers: ['frank'] }
+      ],
+      keepApprovals: false
+    };
+    const empty = aggregateTeamReviews(input({ policy: three })).stages;
+    expect(empty).toEqual([
+      { name: 'A', minimum: 1, approverIds: [], complete: false },
+      { name: 'B', minimum: 1, approverIds: [], complete: false },
+      { name: 'C', minimum: 1, approverIds: [], complete: false }
+    ]);
+    expect(teamStageWaiting(three, empty, 'frank')).toEqual(['A', 'B']);
+    const early = aggregateTeamReviews(
+      input({ policy: three, reviews: [review('frank', 'approve'), review('erin', 'approve')] })
+    );
+    expect(early.stages.map(stage => stage.approverIds)).toEqual([[], [], []]);
   });
 });
 

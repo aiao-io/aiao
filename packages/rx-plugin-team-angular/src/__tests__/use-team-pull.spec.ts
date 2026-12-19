@@ -1,10 +1,10 @@
 /**
- * `useTeamPull` 的 Angular 绑定契约（US-322 AC#8）：同一权限矩阵、同一组用户流程，服务端结果来自内存里的命令入口
+ * `useTeamPull` 的 Angular 绑定契约（US-322 AC#8、US-337 AC#9）：同一权限矩阵、同一组用户流程，服务端结果来自内存里的命令入口
  * （`@aiao/rx-plugin-team/testing`：真的领域引擎与处理函数，只有存储在内存里）。三端同名同断言、逐条对齐：
  * - `packages/rx-plugin-team-vue/src/__tests__/use-team-pull.spec.ts`
  * - `packages/rx-plugin-team-react/src/__tests__/use-team-pull.spec.ts`
  */
-import { TeamPullClient, TeamPullSession } from '@aiao/rx-plugin-team';
+import { TeamPullClient, TeamPullSession, type TeamMergePolicy } from '@aiao/rx-plugin-team';
 import { memoryTeamServer, teamTestCommit } from '@aiao/rx-plugin-team/testing';
 import { createEnvironmentInjector, EnvironmentInjector, runInInjectionContext } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -19,13 +19,44 @@ const merger = 'aaaaaaaa-0000-4000-8000-000000000004';
 const reader = 'aaaaaaaa-0000-4000-8000-000000000006';
 const admin = 'aaaaaaaa-0000-4000-8000-000000000001';
 
+/** US-337 AC#9：业务与财务两个阶段的指定审核人之外，另有财务与法务两名只带 review 的成员。三端用例里一字不差。 */
+const finance = 'aaaaaaaa-0000-4000-8000-000000000005';
+const legal = 'aaaaaaaa-0000-4000-8000-000000000007';
+
+/** US-337 AC#9 的规则：业务与财务并行，法务等两者都凑齐。三端用例里一字不差。 */
+const stagedPolicy: TeamMergePolicy = {
+  stages: [
+    { id: 'business', name: '业务', minimum: 1, reviewers: [reviewer], after: [] },
+    { id: 'finance', name: '财务', minimum: 1, reviewers: [finance], after: [] },
+    { id: 'legal', name: '法务', minimum: 1, reviewers: [legal], after: ['business', 'finance'] }
+  ],
+  keepApprovals: false
+};
+
+/** 业务凑齐之后的阶段进度：标识、前置与在等的阶段。三端用例里一字不差。 */
+const stagedProgress = [
+  { id: 'business', name: '业务', minimum: 1, after: [], approverIds: [reviewer], complete: true, waiting: [] },
+  { id: 'finance', name: '财务', minimum: 1, after: [], approverIds: [], complete: false, waiting: [] },
+  {
+    id: 'legal',
+    name: '法务',
+    minimum: 1,
+    after: ['business', 'finance'],
+    approverIds: [],
+    complete: false,
+    waiting: ['finance']
+  }
+];
+
 /** 同一权限矩阵：三端用例里一字不差。 */
 const matrix: Record<string, string[]> = {
   [admin]: ['read', 'edit', 'comment', 'review', 'merge', 'manage'],
   [author]: ['read', 'edit'],
   [reviewer]: ['read', 'review'],
   [merger]: ['read', 'edit', 'review', 'merge'],
-  [reader]: ['read']
+  [reader]: ['read'],
+  [finance]: ['read', 'review'],
+  [legal]: ['read', 'review']
 };
 
 /** 每名成员在「作者建了 PR、生成了候选」之后看到的入口：三端用例里一字不差。 */
@@ -68,8 +99,11 @@ const entries = {
   }
 };
 
-/** 内存里的命令入口（真的引擎与处理函数）：工作台已登记、主干已建，作者上传了一条任务分支、建了 PR 并生成了候选。 */
-async function scenario() {
+/**
+ * 内存里的命令入口（真的引擎与处理函数）：工作台已登记（给了规则时管理员随即改规则）、主干已建，作者上传了一条任务分支、
+ * 建了 PR 并生成了候选。
+ */
+async function scenario(policy?: TeamMergePolicy) {
   const server = memoryTeamServer();
   for (const [userId, permissions] of Object.entries(matrix)) server.database.member('acme', userId, permissions);
   const clientOf = (userId: string) =>
@@ -79,6 +113,7 @@ async function scenario() {
     entities: [{ namespace: 'public', entity: 'Price', fields: [{ name: 'sku', required: true }] }]
   };
   await clientOf(admin).registerSchema(partition, { schema });
+  if (policy) await clientOf(admin).setPolicy(partition, { expectedRevision: 1, policy });
   const root = teamTestCommit({ commitId: 'root', parentId: null, authorId: null });
   await server.upload(author, partition, { ref: 'main', expectedHead: null, commits: [root] });
   const unit = {
@@ -180,6 +215,20 @@ describe('useTeamPull（Angular）', () => {
     expect(authoring.read().view?.pull.state).toBe('merged');
     expect(authoring.read().blockers).toEqual(['closed']);
     expect(authoring.read().can).toEqual({ ...entries[reader] });
+  });
+
+  it('US-337 AC#9 阶段进度带标识、前置与在等的阶段：业务凑齐之后，法务在等财务，批准被拒（blocked）', async () => {
+    const { sessionOf } = await scenario(stagedPolicy);
+    const reviewing = sessionOf(reviewer);
+    await mount(reviewing);
+    await reviewing.approve();
+    const legalSession = sessionOf(legal);
+    const { read } = await mount(legalSession);
+    expect(read().view?.stages).toEqual(stagedProgress);
+    expect(read().can.approve).toBe(false);
+    expect(read().blockers).toEqual(['approvals_missing']);
+    await expect(legalSession.approve()).rejects.toMatchObject({ code: 'blocked' });
+    expect(read().error?.details).toEqual({ reasons: ['stage_waiting'], waiting: ['finance'] });
   });
 
   it('卸载后退订状态流', () => {

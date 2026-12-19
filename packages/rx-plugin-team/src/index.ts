@@ -73,6 +73,7 @@ export {
 } from './plugin.js';
 export {
   isTeamPullId,
+  teamApprovalStagesOf,
   teamDefaultMergePolicy,
   teamProtectionOf,
   teamSystemFields,
@@ -93,6 +94,7 @@ export {
   type TeamPullView,
   type TeamRecordKey,
   type TeamResolution,
+  type TeamResolvedApprovalStage,
   type TeamReview,
   type TeamReviewVerdict,
   type TeamSchemaEntity,

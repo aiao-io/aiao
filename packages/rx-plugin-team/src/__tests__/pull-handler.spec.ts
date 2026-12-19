@@ -154,6 +154,51 @@ describe('teamCommitHandler：数据 PR 的接口', () => {
     expect(response.body).toMatchObject({ error: 'invalid', details: { field: 'extra' } });
   });
 
+  it('US-337 审批阶段：前置引用排在后面的阶段、人数 101、指定审核人没有 review 都回 400；合格的规则读出带标识与前置', async () => {
+    const { call } = setup();
+    expect((await call(admin, 'POST', '/workbench/schema', { schema: priceSchema })).status).toBe(200);
+    const stage = { id: 'a', name: 'A', minimum: 1, reviewers: [], after: [] };
+    const later = await call(admin, 'POST', '/workbench/policy', {
+      expectedRevision: 1,
+      policy: {
+        stages: [
+          { ...stage, after: ['b'] },
+          { ...stage, id: 'b', name: 'B' }
+        ],
+        keepApprovals: false
+      }
+    });
+    expect(later.status).toBe(400);
+    expect(later.body).toMatchObject({ error: 'invalid', details: { field: 'policy.stages[0].after[0]', stage: 'a' } });
+    const hundredOne = await call(admin, 'POST', '/workbench/policy', {
+      expectedRevision: 1,
+      policy: { stages: [{ ...stage, minimum: 101 }], keepApprovals: false }
+    });
+    expect(hundredOne.body).toMatchObject({ error: 'invalid', details: { field: 'policy.stages[0].minimum' } });
+    const unqualified = await call(admin, 'POST', '/workbench/policy', {
+      expectedRevision: 1,
+      policy: { stages: [{ ...stage, reviewers: [author] }], keepApprovals: false }
+    });
+    expect(unqualified.status).toBe(400);
+    expect(unqualified.body).toMatchObject({
+      error: 'invalid',
+      details: { problem: 'invalid_reviewers', reviewers: [{ userId: author, problem: 'needs_review' }] }
+    });
+    const parallel = [
+      { ...stage, reviewers: [reviewer] },
+      { ...stage, id: 'b', name: 'B', minimum: 100 },
+      { ...stage, id: 'c', name: 'C', after: ['a', 'b'] }
+    ];
+    const accepted = await call(admin, 'POST', '/workbench/policy', {
+      expectedRevision: 1,
+      policy: { stages: parallel, keepApprovals: false }
+    });
+    expect(accepted.status).toBe(200);
+    const read = (await call(reader, 'GET', '/workbench')).body as unknown as TeamWorkbench;
+    expect(read.policy.stages).toEqual(parallel);
+    expect(read.policyRevision).toBe(2);
+  });
+
   it('不是团队成员：403；没有工作台时读 PR 报 404', async () => {
     const { call } = setup();
     const stranger = await call('bbbbbbbb-0000-4000-8000-000000000009', 'GET', '/pulls');

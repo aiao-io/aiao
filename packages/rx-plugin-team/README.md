@@ -245,14 +245,31 @@ createServer(teamCommitNodeServerOptions, teamCommitNodeListener(handler)).liste
 一个分区（团队 × 应用）一个工作台：主干名（默认 `main`）、schema 清单与合并规则。清单列出「仅经 PR」的实体与它们的字段规则（`required`、`unique`、`references`、`values`；系统字段默认 `id` 与审计字段），可以用 `teamSchemaOf([Price, Category], 版本)` 由实体声明生成。登记与改规则只有 `manage` 成员能做：
 
 - **登记 schema 版本**（`registerSchema`）：版本号只增不减；现有共享数据（主干内容）必须全部通过新版本的检查，否则以 `invalid`（`schema_violations`）拒绝并列出不合法的记录（至多 100 条，带总数）。第一次登记即建工作台，那时主干还不能有不经合并写下的提交。
-- **合并规则**（`setPolicy`，带预期的规则版本）：`stages` 是先后排列的审批阶段（名字、所需人数、可选的指定审核人），`keepApprovals` 是「保留已有批准」的开关（默认关，零个阶段时不能开）。主干保护档位由阶段推出：零个阶段是 `direct`（合并仍要候选、检查与无阻塞意见，只是不要批准）、一个阶段一人不指定是 `review`（平台默认）、其余是 `staged`。每次修改规则版本加一、写审计，进行中的候选与批准随之过期。应用也可以在命令入口上给 `defaultPolicy`，作为工作台第一次登记时的规则。
+- **合并规则**（`setPolicy`，带预期的规则版本）：`stages` 是审批阶段（至多 20 个；名字、所需人数 1～100、可选的指定审核人，以及标识 `id` 与前置 `after`），`keepApprovals` 是「保留已有批准」的开关（默认关，零个阶段时不能开）。主干保护档位由阶段推出：零个阶段是 `direct`（合并仍要候选、检查与无阻塞意见，只是不要批准）、一个阶段一人不指定是 `review`（平台默认）、其余是 `staged`。每次修改规则版本加一、写审计，进行中的候选与批准随之过期。应用也可以在命令入口上给 `defaultPolicy`，作为工作台第一次登记时的规则。
+  - **阶段前置**（US-337）：`after` 列出前置阶段的 `id`，只能引用排在它前面的阶段（不成环、不引用自身、不重复），`id` 在规则里不重复；不合格时以 `invalid` 拒绝，`details.field` 指到出问题的项（如 `policy.stages[2].after[0]`）、`details.stage` 是那个阶段的标识。没有前置的阶段同时入座：业务与财务可以同时审，法务写 `after: ['business', 'finance']` 等两者都凑齐。
+  - **指定审核人**：设规则时必须都是持有 `review` 的有效成员（命令在事务里以 `FOR SHARE` 读他们的成员行），否则以 `invalid`（`invalid_reviewers`）拒绝，`details.reviewers` 按在规则里第一次出现的顺序逐个列出（`not_member`：不在团队里、已停用、邮箱未验证或没有 `read`；`needs_review`：没有 `review`）。之后审核人失去 `review`，他的批准随权限代次不再计数，规则本身照样有效。
+  - **旧形状**：`id` 与 `after` 要么每个阶段都带、要么都不带。都不带的规则（本故事之前登记的，平台默认规则也是）原样存下，命令也原样交回；读工作台与读 PR 时按先后推出（`teamApprovalStagesOf()`：标识取阶段名、前置是前一个阶段），行为与之前相同，`stage_waiting` 照旧列出阶段名。
+
+```ts
+await pulls.setPolicy(partition, {
+  expectedRevision: workbench.policyRevision,
+  policy: {
+    stages: [
+      { id: 'business', name: '业务', minimum: 1, reviewers: [], after: [] },
+      { id: 'finance', name: '财务', minimum: 1, reviewers: [financeLead], after: [] },
+      { id: 'legal', name: '法务', minimum: 1, reviewers: [counsel], after: ['business', 'finance'] }
+    ],
+    keepApprovals: false
+  }
+});
+```
 
 ### 数据 PR 的生命周期
 
 1. **任务分支**：设备在本地任务分支上提交，经提交交换推到 `tasks/...` 之类的引用（推到主干在本机与服务端都被拒，`forbidden` / `protected_ref`；只有主干还不存在时能以一个空的根建出它）。
 2. **建 PR**（`create`，要 `edit`）：同一条来源引用同时至多一个打开着的 PR；之后往来源引用追加提交即追加到 PR。
 3. **生成候选**（`generateCandidate`，PR 作者带 `edit` 或带 `merge` 的成员，带预期的 PR 修订号）：服务端从来源头往回找共同起点 B（主干第一父链上的提交）、推出三方内容、三方字段级合并（与 Admin `mergeRecords()` 同一规则，系统字段从不冲突），按冲突选择（`source` / `target` / `custom`）裁决，再按清单检查合并结果。候选不可变，记下 B / S / T、冲突选择、剩下的冲突、结果摘要与摘要指纹、检查发现、schema 版本与规则版本。在已经合并过的任务分支上继续提交找不到可信的共同起点（`ancestry` / `already_merged`），要从主干头开新分支。
-4. **审核**（`review`）：`approve` 只对当前、没有冲突、检查通过的候选接受；`request_changes` 阻塞合并，直到他本人批准或有 `manage` 与 `review` 的成员 `dismiss`（写理由、留审计）。PR 作者、来源提交的作者与当前候选上手动填写取值的人不能批准（`self_review`）。批准按服务端接受的先后归入阶段（前一阶段凑齐才进后一阶段，一人只计一个阶段，名单指定本人的阶段优先），批准人的权限代次变了即不再计数。
+4. **审核**（`review`）：`approve` 只对当前、没有冲突、检查通过的候选接受；`request_changes` 阻塞合并，直到他本人批准或有 `manage` 与 `review` 的成员 `dismiss`（写理由、留审计）。PR 作者、来源提交的作者与当前候选上手动填写取值的人不能批准（`self_review`）。批准按服务端接受的先后归入阶段（只能进前置都已凑齐的阶段，没有前置的阶段同时入座；一人只计一个阶段，名单指定本人的阶段优先），批准人的权限代次变了即不再计数。审核人合格的阶段里没有一个前置都已凑齐时，批准以 `blocked`（`stage_waiting`）拒绝，`details.waiting` 是他合格的第一个阶段直接或间接的前置里还没凑齐的阶段标识。读 PR 的 `stages` 每项带 `id`、`after` 与 `waiting`（这个阶段在等的阶段）。
 5. **合并**（`merge`，要 `merge`，带候选、预期的来源头与主干头和幂等键）：一个事务里锁团队行 → 成员行 → PR 行 → 引用（与成员命令、上传同一组锁），重算候选并与摘要指纹比对，聚合审核；然后写合并提交（第一父原主干头、第二父来源头、单元是相对原主干头的增量、作者是合并人）、改主干内容、推进主干、改 PR、写审计与回执、向团队频道发 `changed`（`refs`、`pulls`）。任何一步失败整笔回滚；同一幂等键重试返回原回执。幂等键按调用者区分：别的成员用过同一个键不影响你（会话合并的键由 PR 与候选决定，团队里谁都推得出），同一个人以同一个键换了请求才是 `idempotency`。
 6. **回到各端**：其他设备 `commitSync(...).pull({ ref: 'main', ... })` 把合并提交连同它带进来的侧枝导入本地主干（US-321）。
 

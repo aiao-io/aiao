@@ -1,14 +1,16 @@
 /**
- * @fileoverview 数据 PR 此刻的状态（US-322）：当前候选是否仍是当前的、审核聚合、阻塞原因与调用者的入口。
+ * @fileoverview 数据 PR 此刻的状态（US-322）：当前候选是否仍是当前的、审核聚合（阶段按 US-337 的前置并行）、阻塞原因与调用者的入口。
  * 读 PR、批准与合并用同一份推导，三端显示的入口与服务端的裁决一致。装了扩展时（US-334），掌舵人、扩展的回避名单与合并阻塞
  * 并进同一份推导。
  */
 import type { TeamCommitPartition } from '../commit-protocol.js';
 import {
+  teamApprovalStagesOf,
   teamProtectionOf,
   type TeamCandidate,
   type TeamExtensionBlocker,
   type TeamMergeBlocker,
+  type TeamMergePolicy,
   type TeamPull,
   type TeamPullEntries,
   type TeamPullView,
@@ -65,6 +67,15 @@ export interface TeamPullStatus {
   /** 扩展给的阻塞 */
   readonly extensionBlockers: readonly TeamExtensionBlocker[];
 }
+
+/**
+ * 规则的读出形状（US-337）：每个阶段都带标识与前置，旧形状按先后推出。读工作台与聚合审核都用它，阶段进度因此总带标识、前置
+ * 与在等的阶段；存着的规则与命令交回的规则不变。
+ */
+export const resolvedPolicy = (policy: TeamMergePolicy): TeamMergePolicy => ({
+  ...policy,
+  stages: teamApprovalStagesOf(policy)
+});
 
 /** 候选是否仍是当前的。 */
 async function isCurrent(
@@ -154,7 +165,7 @@ export async function teamPullStatus(
   const excluded = new Set([...platformExcluded, ...authored]);
   const approvalBases = await approvalBasesOf(store, partition, workbench, reviews);
   const aggregate = aggregateTeamReviews({
-    policy: workbench.policy,
+    policy: resolvedPolicy(workbench.policy),
     reviews,
     members,
     candidate,
