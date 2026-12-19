@@ -41,6 +41,7 @@
     "@aiao/rx-model": "workspace:*",
     "@aiao/rx-plugin-history": "workspace:*",
     "@aiao/rx-plugin-sync": "workspace:*",
+    "@aiao/rx-plugin-team": "workspace:*",
     "@aiao/rx-plugin-working-tree": "workspace:*",
     "@aiao/supabase-dev": "workspace:*",
     "@aiao/supabase-sql": "workspace:*",

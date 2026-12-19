@@ -1,3 +1,4 @@
+import { teamDefaultGrantsFile } from '@aiao/rx-plugin-team/server';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -22,6 +23,8 @@ import {
   platformScripts,
   platformSqlDirectory,
   rerunProductMigrations,
+  teamScripts,
+  teamSqlDirectory,
   type InstallConnection
 } from './install.js';
 // 夹具「只装了产品迁移的库」故意绕过安装清单（入口核对放行的唯一一处，见 tests/install-entries.spec.ts）
@@ -93,21 +96,24 @@ const attempt = (who: Identity | 'anon', sql: string, values: unknown[] = []) =>
 async function fingerprint(pool: pg.Pool) {
   const objects = await pool.query<{ kind: string; name: string }>(`
     SELECT 'relation' AS kind, n.nspname || '.' || c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname IN ('public', 'admin_private')
+      WHERE n.nspname IN ('public', 'admin_private', 'rx_team')
     UNION ALL
     SELECT 'function', n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' || md5(pg_get_functiondef(p.oid))
-      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname IN ('public', 'admin_private')
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname IN ('public', 'admin_private', 'rx_team')
     UNION ALL
-    SELECT 'policy', schemaname || '.' || tablename || ':' || policyname FROM pg_policies WHERE schemaname IN ('public', 'admin_private', 'realtime')
+    SELECT 'policy', schemaname || '.' || tablename || ':' || policyname FROM pg_policies WHERE schemaname IN ('public', 'admin_private', 'rx_team', 'realtime')
     ORDER BY 1, 2`);
   return { set: await captureInstallSet(pool), objects: objects.rows, data: await dataDigest(pool, true) };
 }
 
-/** 产品表、平台登记表与日志表的数据摘要（含时间戳）；`includeLogTimes` 为 false 时日志行不计更新时间（AC#6）。 */
+/**
+ * 产品表、团队 SQL 的表（ADMIN-US-290：团队与成员的镜像、团队修订号）、平台登记表与日志表的数据摘要（含时间戳）；
+ * `includeLogTimes` 为 false 时日志行不计更新时间（AC#6）。
+ */
 async function dataDigest(pool: pg.Pool, includeLogTimes: boolean) {
   const { rows: tables } = await pool.query<{ name: string }>(`
     SELECT n.nspname || '.' || c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE c.relkind IN ('r', 'p') AND (n.nspname = 'admin_private' OR (n.nspname = 'public' AND c.relname NOT LIKE 'rx\\_change%'))
+    WHERE c.relkind IN ('r', 'p') AND (n.nspname IN ('admin_private', 'rx_team') OR (n.nspname = 'public' AND c.relname NOT LIKE 'rx\\_change%'))
     ORDER BY 1`);
   const digest: Record<string, string> = {};
   for (const { name } of tables) {
@@ -130,10 +136,11 @@ async function dataDigest(pool: pg.Pool, includeLogTimes: boolean) {
 async function structure(pool: pg.Pool) {
   const { rows } = await pool.query<{ item: string }>(`
     SELECT n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || '):' || md5(pg_get_functiondef(p.oid)) || ':' || coalesce(array_to_string(p.proacl, ','), '') AS item
-      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname IN ('public', 'admin_private')
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname IN ('public', 'admin_private', 'rx_team')
     UNION ALL
     SELECT c.relname || '.' || t.tgname || ':' || t.tgtype || ':' || t.tgenabled::text || ':' || t.tgfoid::regprocedure::text
-      FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal AND c.relnamespace IN ('public'::regnamespace, 'admin_private'::regnamespace)
+      FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal
+        AND c.relnamespace IN (SELECT oid FROM pg_namespace WHERE nspname IN ('public', 'admin_private', 'rx_team'))
     ORDER BY 1`);
   return { set: await captureInstallSet(pool), items: rows.map(row => row.item) };
 }
@@ -171,12 +178,13 @@ beforeAll(async () => {
     startTestDatabase({ name: 'admin-install-partial', install: false, poolSize: 2 })
   ]);
   emptySnapshot = await captureInstallSet(main.pool);
-  // 只装了产品迁移的库：ADMIN-US-281 之前的部署形态
-  // 只装了产品迁移的库：ADMIN-US-281 之前的部署形态，产品迁移停在 202612120279（之后的迁移要用平台的日志函数）
+  // 只装了产品迁移的库：ADMIN-US-281 之前的部署形态，产品迁移停在 202612120279（之后的迁移要用平台的日志函数）。
+  // ADMIN-US-290 的 202611290001_team_grants.sql 按名排在前面，但那时的部署没有它（它要团队 SQL 建的角色与表），不放进来
   const legacy = await mkdtemp(path.join(tmpdir(), 'admin-product-only-'));
   try {
     for (const migration of await readMigrations())
-      if (migration.name < '202612130280') await writeFile(path.join(legacy, migration.name), migration.sql);
+      if (migration.name < '202612130280' && migration.name !== '202611290001_team_grants.sql')
+        await writeFile(path.join(legacy, migration.name), migration.sql);
     await applyProductMigrationsOnly(productOnly.pool, legacy);
   } finally {
     await rm(legacy, { recursive: true, force: true });
@@ -240,11 +248,13 @@ describe('起点判定（AC#11）', () => {
     expect((await detectStartPoint(partial.pool)).evidence.join('；')).toContain('row level security disabled');
   });
 
-  it('平台对象齐全、还没有 admin_private 也没有别的对象（首次安装的平台事务提交、产品迁移失败）：判为已装好，接着装', async () => {
+  // ADMIN-US-290 起团队 SQL 排在平台日志同步 SQL 之后：只有平台对象的库是团队阶段之前就停下的库，判为团队 SQL 没装齐、照样接着装
+  it('平台对象齐全、还没有 admin_private、团队 SQL 也没有（首次安装的平台事务提交之后中断）：判为团队 SQL 没装齐，接着装', async () => {
     await runPlatformScripts(partial.pool, ['production/rx-change-grants.sql']);
     const point = await detectStartPoint(partial.pool);
-    expect(point.kind).toBe('installed');
+    expect(point.kind).toBe('team-partial');
     expect(point.evidence).toContain('no admin_private');
+    expect(point.evidence).toContain('no team SQL');
   });
 
   it('按平台的整套初始化链装过（含测试夹具 03）、没有 admin_private 的库：判为 occupied，在执行任何平台脚本之前停止，授权函数与分区函数不变（评审）', async () => {
@@ -277,15 +287,40 @@ describe('首次安装：平台四份脚本同一个事务（AC#12），安装�
   );
 
   it('去掉注入之后：先装平台 SQL 再装产品迁移，安装集核对通过（平台对象齐全、没有夹具与 demo、三个覆盖是产品的版本）', async () => {
-    const report = await installOn(main.pool);
+    const lines: string[] = [];
+    const report = await installOn(main.pool, { log: line => lines.push(line) });
     expect(report.mode).toBe('first');
     expect(report.platform).toEqual(platformScripts.first);
+    // ADMIN-US-290 AC#1：平台日志同步 SQL → 团队 SQL 01～07（逐个文件，不装平台默认的授权函数）→ 产品迁移
+    expect(report.team).toEqual(teamScripts);
+    const order = ['platform SQL', 'team SQL', 'product migrations'].map(head =>
+      lines.findIndex(line => line.startsWith(head))
+    );
+    expect(order.every(index => index >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(report.migrations.length).toBeGreaterThan(20);
     expect((await detectStartPoint(main.pool)).kind).toBe('installed');
+    // 团队 SQL 的模式、平台命令入口的角色；协作专用角色（NOINHERIT）经 WITH INHERIT TRUE 的成员资格继承它
+    const { rows: team } = await main.pool.query(`
+      SELECT to_regnamespace('rx_team') IS NOT NULL AS schema,
+        EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rx_team_commands') AS role,
+        (SELECT rolinherit FROM pg_roles WHERE rolname = 'admin_collaboration') AS collaboration_inherits,
+        EXISTS (SELECT 1 FROM pg_auth_members a WHERE a.roleid = 'rx_team_commands'::regrole
+          AND a.member = 'admin_collaboration'::regrole AND a.inherit_option) AS member_inherits,
+        has_table_privilege('admin_collaboration', 'rx_team.commits', 'INSERT') AS commands_write,
+        to_regprocedure('public.rx_team_commit_page(text, text, text, text, integer)') IS NOT NULL AS functions`);
+    expect(team[0]).toEqual({
+      schema: true,
+      role: true,
+      collaboration_inherits: false,
+      member_inherits: true,
+      commands_write: true,
+      functions: true
+    });
     if (process.env['ADMIN_UPDATE_INSTALL_BASELINE']) {
       const baseline: InstallBaseline = {
         $comment:
-          'ADMIN-US-281 安装集核对的基线：一次干净安装（平台 01、02、04 与生产权限脚本，再全部产品迁移）之后 public 的函数、表与视图、触发器、策略、三个产品覆盖与平台登记表里的同步登记。由 install.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异',
+          'ADMIN-US-281、ADMIN-US-290 安装集核对的基线：一次干净安装（平台 01、02、04 与生产权限脚本，再团队 SQL 01～07，再全部产品迁移）之后 public 与 rx_team 的函数、表与视图、触发器、策略，三个产品覆盖、平台登记表里的同步登记与安装集建的两个角色。由 install.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异',
         ...(await captureInstallSet(main.pool))
       };
       await writeFile(await installBaselineFile(), `${JSON.stringify(baseline, null, 2)}\n`);
@@ -458,9 +493,23 @@ describe('分区函数与授权函数（AC#3），工作台分区的日志与快
     const own = (who: Identity) => ({ scope: `user:${who.id}`, permissions: ['read', 'edit'] });
     expect(await grantsOf(outsider)).toEqual([own(outsider)]);
     expect(await grantsOf(unverified)).toEqual([]);
-    expect(await grantsOf(admin)).toEqual([{ scope, permissions: [...rolePresets.admin] }, own(admin)]);
-    expect(await grantsOf(editor)).toEqual([{ scope, permissions: [...rolePresets.editor] }, own(editor)]);
-    expect(await grantsOf(reader)).toEqual([{ scope, permissions: [...rolePresets.viewer] }, own(reader)]);
+    // ADMIN-US-290 AC#2：成员另得到团队的作用域 team:<团队>（平台的读取函数与团队私有频道认它），与工作台的作用域同时给出
+    const team = `team:${workspace.teamId}`;
+    expect(await grantsOf(admin)).toEqual([
+      { scope: team, permissions: [...rolePresets.admin] },
+      { scope, permissions: [...rolePresets.admin] },
+      own(admin)
+    ]);
+    expect(await grantsOf(editor)).toEqual([
+      { scope: team, permissions: [...rolePresets.editor] },
+      { scope, permissions: [...rolePresets.editor] },
+      own(editor)
+    ]);
+    expect(await grantsOf(reader)).toEqual([
+      { scope: team, permissions: [...rolePresets.viewer] },
+      { scope, permissions: [...rolePresets.viewer] },
+      own(reader)
+    ]);
   });
 
   it('非成员、邮箱未验证的成员与访客请求这个工作台分区的日志与快照：被拒，原因是分区未授权，不返回任何行；成员读得到', async () => {
@@ -474,6 +523,152 @@ describe('分区函数与授权函数（AC#3），工作台分区的日志与快
     }
     expect((await attempt(reader, pull, [scope])).rows).toHaveLength(2);
   });
+});
+
+/** 团队 SQL 的一个文件（相对 `@aiao/rx-plugin-team` 的包根）。 */
+const teamSql = async (script: string) => readFile(path.join(await teamSqlDirectory(), script), 'utf8');
+/** 授权函数此刻的定义：OID、定义的摘要与执行权。 */
+const grantsDefinition = async () =>
+  (
+    await main.pool.query(
+      "SELECT p.oid::int AS oid, md5(pg_get_functiondef(p.oid)) AS body, p.proacl::text AS acl FROM pg_proc p WHERE p.oid = 'public.rx_caller_grants()'::regprocedure"
+    )
+  ).rows[0];
+
+describe('团队的作用域、团队 SQL 重跑与篡改演练、升级过程中的订单读取（ADMIN-US-290 AC#2）', () => {
+  /** 在一个回滚的事务里以迁移所有者写一个团队分区的根提交与分支引用，再扮演某人读团队的只读投影 `rx_team_refs`。 */
+  async function refsSeenBy(who: Identity): Promise<string[]> {
+    const client = await main.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO rx_team.commits (team_id, app_id, commit_id, parent_ids, kind, message, author_id, created_at, content_fingerprint, uploaded_by)
+         VALUES ($1, $2, 'us290-root', '{}', 'baseline', 'root', NULL, now(), repeat('0', 64), 'deploy')`,
+        [workspace.teamId, workspace.appId]
+      );
+      await client.query(
+        "INSERT INTO rx_team.refs (team_id, app_id, ref, head, revision, updated_by) VALUES ($1, $2, 'main', 'us290-root', 1, 'deploy')",
+        [workspace.teamId, workspace.appId]
+      );
+      await client.query('SET LOCAL ROLE authenticated');
+      await client.query(
+        "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
+        [JSON.stringify({ sub: who.id, role: 'authenticated', aud: 'authenticated' }), who.id]
+      );
+      const { rows } = await client.query<{ ref: string }>('SELECT ref FROM public.rx_team_refs WHERE team_id = $1', [
+        workspace.teamId
+      ]);
+      return rows.map(row => row.ref);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  }
+
+  it('成员经团队的作用域读得到平台的团队读取（成员列表、引用投影），作用域函数同时给出两种键；非成员与邮箱未验证的成员读不到', async () => {
+    const team = `team:${workspace.teamId}`;
+    const listed = await attempt(reader, 'SELECT user_id, permissions FROM public.rx_team_members($1)', [
+      workspace.teamId
+    ]);
+    expect(listed.rows).toEqual([
+      { user_id: admin.id, permissions: [...rolePresets.admin] },
+      { user_id: editor.id, permissions: [...rolePresets.editor] },
+      { user_id: reader.id, permissions: [...rolePresets.viewer] },
+      { user_id: unverified.id, permissions: [...rolePresets.editor] }
+    ]);
+    expect(await refsSeenBy(reader)).toEqual(['main']);
+    const scopes = await as(
+      reader,
+      async client => (await client.query<{ s: string[] }>("SELECT public.rx_caller_scopes('read') AS s")).rows[0].s
+    );
+    expect(scopes).toEqual(expect.arrayContaining([team, scope]));
+    for (const who of [outsider, unverified]) {
+      expect((await attempt(who, 'SELECT user_id FROM public.rx_team_members($1)', [workspace.teamId])).rows).toEqual(
+        []
+      );
+      expect(await refsSeenBy(who), who.email).toEqual([]);
+    }
+  });
+
+  it('重跑团队 SQL 01～07：授权函数不变（OID、定义与执行权），每个人的授权不变，核对通过；篡改（装平台默认的 08）之后工作台的作用域没了、核对指出授权函数不是产品的版本，重走安装步骤恢复', async () => {
+    const people = [admin, editor, reader, unverified, outsider];
+    const snapshot = async () => ({
+      definition: await grantsDefinition(),
+      grants: await Promise.all(people.map(grantsOf))
+    });
+    const before = await snapshot();
+    for (const script of teamScripts) await main.pool.query(await teamSql(script));
+    expect(await snapshot()).toEqual(before);
+    expect(await verify()).toEqual([]);
+
+    await main.pool.query(await teamSql(teamDefaultGrantsFile));
+    expect(await grantsOf(editor)).not.toContainEqual(expect.objectContaining({ scope }));
+    expect(await verify()).toContain(
+      'rx_caller_grants() is not the product migration version (platform SQL ran again without the product migrations?)'
+    );
+    const report = await installOn(main.pool);
+    expect(report).toMatchObject({ mode: 'upgrade', team: teamScripts });
+    expect(await snapshot()).toEqual(before);
+    expect(await verify()).toEqual([]);
+  }, 180_000);
+
+  it('升级过程中（平台事务、团队 SQL、产品迁移逐个提交）成员一直读得到工作台的订单：没有一次被拒或读到空', async () => {
+    const orderId = randomUUID();
+    const writer = await main.pool.connect();
+    try {
+      await writer.query('BEGIN');
+      await writer.query('SET LOCAL ROLE authenticated');
+      await writer.query(
+        "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
+        [JSON.stringify({ sub: admin.id, role: 'authenticated', aud: 'authenticated' }), admin.id]
+      );
+      const { rows } = await writer.query<{ receipt: { status: string } }>(
+        'SELECT public.admin_order_command($1::jsonb) AS receipt',
+        [
+          JSON.stringify({
+            key: randomUUID(),
+            initiator: admin.id,
+            type: 'create',
+            ...workspace,
+            order: { id: orderId, number: 'US290-1', amount: 1 },
+            items: [{ id: randomUUID(), name: '螺丝', unitPrice: 1, quantity: 1 }]
+          })
+        ]
+      );
+      expect(rows[0].receipt.status).toBe('applied');
+      await writer.query('COMMIT');
+    } finally {
+      writer.release();
+    }
+    // 读的一方不等锁（lock_timeout）：撞上迁移持有的锁时这一次不算数，只数真正读完的那些；等锁的读不会与迁移成环、让安装失败
+    const denials: string[] = [];
+    let completed = 0;
+    let installing = true;
+    const poll = (async () => {
+      while (installing) {
+        const result = await as(reader, async client => {
+          await client.query("SET LOCAL lock_timeout = '50ms'");
+          try {
+            return { rows: (await client.query('SELECT id FROM public.admin_orders WHERE id = $1', [orderId])).rows };
+          } catch (error) {
+            return { error: error as Error & { code?: string } };
+          }
+        });
+        if (result.error?.code === '55P03') continue;
+        completed++;
+        if (result.error) denials.push(result.error.message);
+        else if (result.rows?.length !== 1) denials.push(`read ${result.rows?.length ?? 0} rows`);
+      }
+    })();
+    try {
+      expect((await installOn(main.pool)).mode).toBe('upgrade');
+    } finally {
+      installing = false;
+      await poll;
+    }
+    expect(denials).toEqual([]);
+    expect(completed).toBeGreaterThan(10);
+  }, 180_000);
 });
 
 describe('登记同步的辅助步骤（AC#14）', () => {
@@ -697,5 +892,34 @@ describe('按回滚说明撤销之后重新部署（评审：回滚要连同日�
       ]);
       expect(rows[0].r, entity).toBe('unchanged');
     }
+  }, 180_000);
+});
+
+describe('团队 SQL 装到一半（ADMIN-US-290 技术笔记）', () => {
+  let half: TestDatabase;
+  beforeAll(async () => {
+    half = await startTestDatabase({ name: 'admin-install-team-half', install: false, poolSize: 2 });
+  }, 120_000);
+  afterAll(async () => {
+    await half?.stop();
+  });
+
+  it('首次安装在团队 SQL 06 之后中断：起点是团队 SQL 没装齐（public 里团队的只读投影不算安装集之外的对象），只重跑产品迁移被拒；重走安装步骤接着装完，核对通过', async () => {
+    const failAfter = teamScripts[5];
+    const failed = await installOn(half.pool, { failAfter }).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(InjectedInstallFailure);
+    const { rows } = await half.pool.query(
+      "SELECT to_regclass('public.rx_team_refs') IS NOT NULL AS refs, to_regclass('rx_team.pulls') IS NULL AS no_pulls, to_regnamespace('admin_private') IS NULL AS no_product"
+    );
+    expect(rows[0]).toEqual({ refs: true, no_pulls: true, no_product: true });
+    const point = await detectStartPoint(half.pool);
+    expect(point.kind).toBe('team-partial');
+    expect(point.evidence).toContain(`team SQL 6/${teamScripts.length}`);
+    expect(point.evidence).toContain(`missing team SQL: ${teamScripts[6]}`);
+    await expect(rerunProductMigrations(half.pool)).rejects.toBeInstanceOf(InstallRefused);
+    const report = await installOn(half.pool);
+    expect(report).toMatchObject({ mode: 'upgrade', team: teamScripts });
+    expect((await detectStartPoint(half.pool)).kind).toBe('installed');
+    expect(await verifyInstallSet(half.pool)).toEqual([]);
   }, 180_000);
 });

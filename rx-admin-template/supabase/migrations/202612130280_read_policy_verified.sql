@@ -12,6 +12,7 @@
 -- 202612070248、202612080265、202612090264），重跑到任何一个文件、或在任何一个文件之后中止，判定都是加固后的版本。
 -- 本迁移只做核对：admin_private.unverified_read_paths() 列出读成员行却没有核对邮箱验证的函数与视图，迁移在有遗漏时失败，
 -- 迁移核对也读它。新增直接读成员行来放行读取的函数或视图，要么经 can_read() / can_manage() 判定，要么调用 caller_verified()。
+-- 触发器函数不算读取路径：客户端调不到它们（只能由触发器调用），例如成员表镜像到 rx_team.members 的触发器（ADMIN-US-290 阶段 A）。
 -- 可重复执行。
 BEGIN;
 
@@ -22,6 +23,7 @@ LANGUAGE sql STABLE SET search_path = '' AS $$
     SELECT 'function ' || n.nspname || '.' || p.proname AS name, pg_catalog.pg_get_functiondef(p.oid) AS body
     FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname IN ('public', 'admin_private') AND p.prokind = 'f'
+      AND p.prorettype <> 'pg_catalog.trigger'::pg_catalog.regtype
       AND p.proname NOT IN ('caller_verified', 'unverified_read_paths')
     UNION ALL
     SELECT 'view ' || n.nspname || '.' || c.relname, pg_catalog.pg_get_viewdef(c.oid)

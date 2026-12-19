@@ -630,6 +630,12 @@ export function fixtureService(options) {
       "DELETE FROM realtime.messages WHERE topic LIKE 'collab:%' AND split_part(topic, ':', 2) = ANY($1::text[])",
       [teams]
     );
+    // 成员表镜像到 rx_team.members（ADMIN-US-290 阶段 A）时，平台的触发器在团队私有频道 rx:team:<团队> 上发成员变动的广播；
+    // 镜像的团队行与成员行随上面删工作区与成员行一起删掉
+    await client.query(
+      "DELETE FROM realtime.messages WHERE topic = ANY (SELECT 'rx:team:' || t FROM unnest($1::text[]) AS t)",
+      [teams]
+    );
     if (catalog) for (const sql of publishedCatalogRepair) await client.query(sql);
     await client.query('COMMIT');
   }

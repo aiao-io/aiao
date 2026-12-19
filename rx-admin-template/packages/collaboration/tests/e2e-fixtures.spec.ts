@@ -142,6 +142,12 @@ describe('清理（removeRows）', () => {
     );
     expect(repair[0]).toBeGreaterThan(index(cleanup, 'DELETE FROM admin_private.workspaces'));
     expect(index(cleanup, 'COMMIT')).toBeGreaterThan(repair[1]);
+    // ADMIN-US-290 阶段 A：成员表的镜像在团队私有频道 rx:team:<团队> 上发的成员变动广播随团队一起删
+    const teamTopics = cleanup.queries.find(
+      query => query.sql.startsWith('DELETE FROM realtime.messages') && query.sql.includes("'rx:team:'")
+    );
+    expect(teamTopics?.values).toEqual([[workbench.teamId]]);
+    expect(cleanup.queries.indexOf(teamTopics as Query)).toBeLessThan(index(cleanup, 'COMMIT'));
     expect(lock.queries.at(-1)?.sql).toContain('pg_advisory_unlock');
     expect(lock.released).toBe(1);
   });

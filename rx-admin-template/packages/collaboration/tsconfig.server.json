@@ -45,6 +45,9 @@
     },
     {
       "path": "../../../packages/supabase-sql/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-plugin-team/tsconfig.lib.json"
     }
   ]
 }

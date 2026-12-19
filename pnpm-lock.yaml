@@ -3395,6 +3395,9 @@ importers:
       '@aiao/rx-plugin-sync':
         specifier: workspace:*
         version: link:../../../packages/rx-plugin-sync
+      '@aiao/rx-plugin-team':
+        specifier: workspace:*
+        version: link:../../../packages/rx-plugin-team
       '@aiao/rx-plugin-working-tree':
         specifier: workspace:*
         version: link:../../../packages/rx-plugin-working-tree

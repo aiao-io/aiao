@@ -3,7 +3,8 @@
 -- ============================================
 -- Admin 的库按安装清单先装平台的日志同步 SQL（docker/sql 的 01、02、04 与生产权限脚本），再装全部产品迁移
 -- （协作包 src/server/install.ts）。库里只有 Admin 一个部署方，所以按平台的扩展方式覆盖三个函数，各只有一处定义：
--- - 授权函数 rx_caller_grants()：在 202611290001 里（ADMIN-US-224），不另起迁移覆盖；
+-- - 授权函数 rx_caller_grants()：在 202611290001 里（ADMIN-US-224 生成团队 × 应用的作用域，ADMIN-US-290 阶段 A 紧随其后的
+--   202611290001_team_grants.sql 另加团队的作用域）；
 -- - 分区函数 rx_caller_buckets()：在本迁移里。平台的分区日志、快照与私有频道都按它判定调用者能读哪些分区；
 -- - 变更历史的编辑判定 rx_caller_can_edit()：在 202612130286 里（订单副本的变更历史不对用户开放）。
 --
@@ -12,7 +13,8 @@
 -- 订单副本的变更历史交给用户，看得到处理订单的成员。所以安装步骤升级时在平台 SQL 的同一个事务里按原样重建这三个函数
 -- （install.ts），提交之后不会出现平台默认的版本，之后再全量重跑产品迁移；手工只跑平台 SQL 的部署方要紧接着重跑产品迁移。
 --
--- 分区键就是作用域键 team:<团队 ID>:app:<应用 ID>，与授权函数同口径（成员启用、带 read、邮箱已验证）。
+-- 分区键就是作用域键 team:<团队 ID>:app:<应用 ID>，与授权函数同口径（成员启用、带 read、邮箱已验证）。授权函数另给的团队作用域
+-- team:<团队>（ADMIN-US-290 阶段 A，平台的团队读取与团队私有频道认它）不是日志同步的分区，不列进来：分区只取团队 × 应用的键。
 -- 必须用 plpgsql 并让访客先返回：授权函数不给访客执行权，写成 SQL 函数时访客调用分区函数会直接得到权限错误，
 -- 分区日志的读策略随之对访客报错，访客连 public 分区也读不到。可重复执行。
 BEGIN;
@@ -26,7 +28,7 @@ BEGIN
   END IF;
   RETURN ARRAY['public', 'user:' || auth.uid()::text]::text[] || ARRAY(
     SELECT g.scope FROM public.rx_caller_grants() AS g
-    WHERE g.scope LIKE 'team:%' AND 'read' = ANY(g.permissions) ORDER BY 1
+    WHERE g.scope LIKE 'team:%:app:%' AND 'read' = ANY(g.permissions) ORDER BY 1
   );
 END
 $$;

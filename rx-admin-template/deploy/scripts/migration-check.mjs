@@ -6,13 +6,20 @@
  * 1. 前提：库是空库（没有 `admin_private`，也没有任何平台对象，即干净的 Supabase 项目）；否则提示先 `local-down -- --volumes` 再 `local-up`；
  * 2. 第一次安装（与发布流水线第 1 步同一个命令 `admin-collaboration:install`，迁移所有者连接；安装集核对不通过时这一步就失败）；
  * 3. 导出结构 A：`pg_dump --schema-only` 整库（含 RLS 策略、授权、函数、Realtime publication；去掉 Realtime 按天建的消息分区，
- *    它们由 Realtime 的定时任务增删，与迁移无关），以及只含产品对象的导出（`public`、`admin_private` 与 `realtime.messages`
+ *    它们由 Realtime 的定时任务增删，与迁移无关），以及只含产品对象的导出（`public`、`admin_private`、团队 SQL 的 `rx_team` 与 `realtime.messages`
  *    上的策略），另查目录得到 RLS 开关、策略、授权、publication 成员与专用角色属性；
  * 4. 写入一份数据（初始化一个工作区，与流水线第 4 步相同；初始管理员再经订单命令建一张订单，日志表里因此有这个工作台分区的日志行，
  *    后面的比对比的是真的日志而不是两张空表），记下产品各表与平台的同步登记表、日志表、远端身份表的行数与内容摘要（含时间戳）；
  * 5. 第二次安装；导出结构 B 与数据摘要；
  * 6. 断言：两次导出逐字节相同、目录查询结果相同、数据摘要相同；产品表全部开着 RLS，产品表都不在 publication 里（失效通知走 Broadcast）；
  *    `public` 里每个 `admin_*` 视图恰好有一个生效的拒写触发器（ADMIN-US-279），否则列出视图名。
+ * 团队 SQL 与 Admin 独占的授权函数（ADMIN-US-290 阶段 A，AC#1、AC#2）：
+ * - 安装集里有团队 SQL 01～07（`rx_team` 模式、`rx_team_*` 函数、`rx_team_commands` 角色，协作专用角色经继承的成员资格加入它），
+ *   没有平台默认的授权函数；结构导出与数据摘要都含 `rx_team`，两次安装同样逐字节相同、数据不变；
+ * - 初始管理员的授权快照同时含 `team:<团队>` 与 `team:<团队>:app:<应用>`，读得到自己的订单与购物车、团队的成员列表与引用投影；
+ * - 第二次安装（升级）期间以初始管理员身份不停读那张订单：没有一次被拒或读到空（读的一方不等锁，撞上迁移的锁时那一次不算）；
+ * - 篡改演练：直接重跑团队 SQL 01～07，授权函数不变、核对通过；再装平台默认的授权函数（08），核对指出授权函数不是产品的版本，
+ *   重走安装步骤恢复成 Admin 的版本。
  * 安装集的演练（ADMIN-US-281，同在这个干净栈上）：
  * - AC#12：第一次安装之前，在平台四份脚本的每一份之后注入失败（`ADMIN_INSTALL_FAIL_AFTER`），断言整个事务回滚、库仍是空库、
  *   访客与登录角色在 `public` 里没有多出表权限、产品迁移没有执行；
@@ -36,7 +43,8 @@ import {
   schemaFile,
   siteRoot,
   stackFile,
-  stateRoot
+  stateRoot,
+  teamSqlRoot
 } from './lib/paths.mjs';
 import { compose, nx } from './lib/process.mjs';
 import { linkedRelease } from './lib/releases.mjs';
@@ -54,18 +62,31 @@ const productRelations = `
   WHERE c.relkind IN ('r', 'v', 'p')
     AND (n.nspname = 'admin_private' OR (n.nspname = 'public' AND (c.relname LIKE 'admin\\_%' OR c.relname = 'shared_records')))
   ORDER BY 1, 2`;
-/** 目录快照：策略、授权、publication 成员、专用角色属性与产品函数（定义的摘要；含团队库的授权快照来源 `public.rx_caller_grants()`）。 */
+/** 团队 SQL 的表（ADMIN-US-290 阶段 A）：团队与成员的镜像、团队修订号，阶段 C 起团队数据也在这里。 */
+const teamRelations = `
+  SELECT n.nspname AS schema, c.relname AS name, c.relkind AS kind
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relkind IN ('r', 'p') AND n.nspname = 'rx_team'
+  ORDER BY 1, 2`;
+/**
+ * 目录快照：策略、授权、publication 成员、专用角色与平台命令入口角色的属性与成员资格、产品与团队 SQL 的函数（定义的摘要；含团队库的
+ * 授权快照来源 `public.rx_caller_grants()`）。
+ */
 const catalogQueries = {
   policies: `SELECT schemaname, tablename, policyname, permissive, roles::text, cmd, qual, with_check FROM pg_policies
-    WHERE schemaname IN ('admin_private', 'public') OR (schemaname = 'realtime' AND tablename = 'messages') ORDER BY 1, 2, 3`,
+    WHERE schemaname IN ('admin_private', 'public', 'rx_team') OR (schemaname = 'realtime' AND tablename = 'messages') ORDER BY 1, 2, 3`,
   grants: `SELECT table_schema, table_name, grantee, privilege_type FROM information_schema.role_table_grants
-    WHERE (table_schema = 'admin_private' OR (table_schema = 'public' AND (table_name LIKE 'admin\\_%' OR table_name = 'shared_records')))
-      AND grantee IN ('anon', 'authenticated', 'service_role', 'admin_collaboration', 'PUBLIC') ORDER BY 1, 2, 3, 4`,
+    WHERE (table_schema IN ('admin_private', 'rx_team') OR (table_schema = 'public' AND (table_name LIKE 'admin\\_%' OR table_name = 'shared_records' OR table_name LIKE 'rx\\_team\\_%')))
+      AND grantee IN ('anon', 'authenticated', 'service_role', 'admin_collaboration', 'rx_team_commands', 'PUBLIC') ORDER BY 1, 2, 3, 4`,
   columnGrants: `SELECT table_schema, table_name, column_name, grantee, privilege_type FROM information_schema.column_privileges
     WHERE table_schema IN ('admin_private', 'public') AND grantee = 'admin_collaboration' ORDER BY 1, 2, 3, 4, 5`,
   publication: `SELECT pubname, schemaname, tablename FROM pg_publication_tables WHERE pubname = 'supabase_realtime' ORDER BY 2, 3`,
   role: `SELECT rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls FROM pg_roles
     WHERE rolname = 'admin_collaboration'`,
+  /** 平台命令入口的角色与协作专用角色加入它的成员资格（ADMIN-US-290：专用角色 NOINHERIT，成员资格要带继承）。 */
+  teamRole: `SELECT r.rolname, r.rolinherit, r.rolbypassrls, r.rolcanlogin,
+      (SELECT a.inherit_option FROM pg_auth_members a WHERE a.roleid = r.oid AND a.member = 'admin_collaboration'::regrole) AS collaboration_inherits
+    FROM pg_roles r WHERE r.rolname = 'rx_team_commands'`,
   triggers: `SELECT c.relname, t.tgname, t.tgtype, t.tgenabled, t.tgfoid::regprocedure::text AS function
     FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
     WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal
@@ -78,9 +99,9 @@ const catalogQueries = {
   functions: `SELECT n.nspname, p.proname, pg_get_function_identity_arguments(p.oid) AS args, p.prosecdef, md5(pg_get_functiondef(p.oid)) AS definition,
       coalesce(array_to_string(p.proacl, ','), '') AS acl
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'admin_private'
-      OR (n.nspname = 'public' AND (p.proname LIKE 'admin\\_%'
-        OR p.proname IN ('rx_caller_grants', 'rx_caller_buckets', 'rx_caller_can_edit'))) ORDER BY 1, 2, 3`
+    WHERE n.nspname IN ('admin_private', 'rx_team')
+      OR (n.nspname = 'public' AND (p.proname LIKE 'admin\\_%' OR p.proname LIKE 'rx\\_team\\_%'
+        OR p.proname IN ('rx_caller_grants', 'rx_caller_buckets', 'rx_caller_can_edit', 'rx_caller_scopes'))) ORDER BY 1, 2, 3`
 };
 
 async function catalog(owner) {
@@ -96,10 +117,14 @@ const platformDataTables = ['rx_sync_entity', 'rx_change', 'rx_change_history', 
     name
   })
 );
-/** 产品各表与平台登记表、日志表的行数与内容摘要（按整行文本排序后取 md5，含时间戳），用来证明第二次安装不改数据。 */
+/**
+ * 产品各表、团队 SQL 的表（ADMIN-US-290：团队与成员的镜像、团队修订号）与平台登记表、日志表的行数与内容摘要（按整行文本排序后取 md5，
+ * 含时间戳），用来证明第二次安装不改数据。
+ */
 async function dataDigest(owner) {
   const tables = [
     ...(await owner.query(`${productRelations}`)).rows.filter(row => row.kind !== 'v'),
+    ...(await owner.query(teamRelations)).rows,
     ...platformDataTables
   ];
   const digest = {};
@@ -132,9 +157,9 @@ async function dump(secrets, release, args) {
 }
 /** 整库结构，去掉 Realtime 按天建的消息分区。 */
 const fullDump = (secrets, release) => dump(secrets, release, ['--exclude-table=realtime.messages_2*']);
-/** 只含产品对象：public 与 admin_private 两个 schema，加上 realtime.messages 上的策略（取 CREATE POLICY 语句）。 */
+/** 只含产品对象：public、admin_private 与团队 SQL 的 rx_team 三个 schema，加上 realtime.messages 上的策略（取 CREATE POLICY 语句）。 */
 async function productDump(secrets, release) {
-  const schemas = await dump(secrets, release, ['--schema=public', '--schema=admin_private']);
+  const schemas = await dump(secrets, release, ['--schema=public', '--schema=admin_private', '--schema=rx_team']);
   const messages = await dump(secrets, release, ['--table=realtime.messages']);
   return productSchemaFromDumps(schemas, messages);
 }
@@ -206,7 +231,7 @@ async function asCaller(owner, who, sql, values = []) {
 
 /**
  * AC#6、AC#8 的日志夹具：初始管理员经订单命令在部署的工作台建一张订单，订单与订单项各写一条这个工作台分区的日志。
- * 返回这几条日志的标识（之后核对访客与非成员读不到它们）。
+ * 返回这几条日志的标识（之后核对访客与非成员读不到它们）与订单标识（ADMIN-US-290 AC#2：升级过程中一直读它）。
  */
 async function seedWorkspaceLogs(owner, ownerId) {
   const command = {
@@ -240,7 +265,111 @@ async function seedWorkspaceLogs(owner, ownerId) {
   const { rows } = await owner.query('SELECT id FROM public.rx_change WHERE bucket = $1 ORDER BY id', [
     `team:${deployedWorkspace.teamId}:app:${deployedWorkspace.appId}`
   ]);
-  return rows.map(row => Number(row.id));
+  return { logIds: rows.map(row => Number(row.id)), orderId: command.order.id };
+}
+
+/** 团队 SQL 的一个文件（相对 `@aiao/rx-plugin-team` 的包根）。 */
+const teamSql = script => readFile(path.join(teamSqlRoot, script), 'utf8');
+/** 授权函数此刻的定义：OID、定义的摘要与执行权。 */
+const grantsDefinition = async owner =>
+  (
+    await owner.query(
+      "SELECT p.oid::int AS oid, md5(pg_get_functiondef(p.oid)) AS body, p.proacl::text AS acl FROM pg_proc p WHERE p.oid = 'public.rx_caller_grants()'::regprocedure"
+    )
+  ).rows[0];
+
+/**
+ * ADMIN-US-290 AC#2：初始管理员的授权快照与读取——同时含团队与团队 × 应用两种作用域键；读得到自己的订单与购物车（购物车行级安全按
+ * 个人分区，这里只要读不被拒）、团队的成员列表（经团队的作用域）与引用投影。
+ */
+async function ownerAccess(owner, ownerId, orderId) {
+  const team = `team:${deployedWorkspace.teamId}`;
+  const workbench = `${team}:app:${deployedWorkspace.appId}`;
+  const grants = await asCaller(owner, ownerId, 'SELECT scope, permissions FROM public.rx_caller_grants()');
+  const orders = await asCaller(owner, ownerId, 'SELECT id FROM public.admin_orders WHERE id = $1', [orderId]);
+  const cart = await asCaller(owner, ownerId, 'SELECT count(*)::int AS n FROM public.storefront_cart_items');
+  const refs = await asCaller(owner, ownerId, 'SELECT count(*)::int AS n FROM public.rx_team_refs');
+  const members = await asCaller(owner, ownerId, 'SELECT user_id FROM public.rx_team_members($1)', [
+    deployedWorkspace.teamId
+  ]);
+  const scopes = (grants.rows ?? []).map(row => row.scope);
+  return {
+    scopes,
+    bothScopes: scopes.includes(team) && scopes.includes(workbench),
+    ordersReadable: (orders.rows ?? []).length === 1,
+    cartReadable: Array.isArray(cart.rows),
+    teamRefsReadable: Array.isArray(refs.rows),
+    teamMembersListed: (members.rows ?? []).some(row => row.user_id === ownerId),
+    errors: [grants, orders, cart, refs, members].map(result => result.error).filter(Boolean)
+  };
+}
+
+/**
+ * ADMIN-US-290 AC#2：`work` 进行期间以初始管理员身份不停读那张订单。读的一方不等锁（lock_timeout）：撞上迁移持有的锁时那一次不算，
+ * 只数真正读完的；被拒或读到空都记下来。
+ */
+async function pollOrdersDuring(owner, ownerId, orderId, work) {
+  const denials = [];
+  let completed = 0;
+  let running = true;
+  const poll = (async () => {
+    while (running) {
+      const client = await owner.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query("SET LOCAL lock_timeout = '50ms'");
+        await client.query('SET LOCAL ROLE authenticated');
+        await client.query(
+          "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
+          [JSON.stringify({ sub: ownerId, role: 'authenticated', aud: 'authenticated' }), ownerId]
+        );
+        const { rows } = await client.query('SELECT id FROM public.admin_orders WHERE id = $1', [orderId]);
+        completed++;
+        if (rows.length !== 1) denials.push(`read ${rows.length} rows`);
+      } catch (error) {
+        if (error.code !== '55P03') {
+          completed++;
+          denials.push(error.message);
+        }
+      } finally {
+        await client.query('ROLLBACK').catch(() => undefined);
+        client.release();
+      }
+    }
+  })();
+  try {
+    await work();
+  } finally {
+    running = false;
+    await poll;
+  }
+  return { completed, denials };
+}
+
+/**
+ * ADMIN-US-290 AC#2 的篡改演练：直接重跑团队 SQL 01～07（授权函数与核对都不变），再装平台默认的授权函数 08（核对指出授权函数不是产品的
+ * 版本），重走安装步骤恢复。
+ */
+async function teamSqlDrill(owner, ownerEnv, installer) {
+  const before = await grantsDefinition(owner);
+  for (const script of installer.teamScripts) await owner.query(await teamSql(script));
+  const afterRerun = { definition: await grantsDefinition(owner), deviations: await installer.verifyInstallSet(owner) };
+  await owner.query(await teamSql('sql/08-default-grants.sql'));
+  const tampered = await installer.verifyInstallSet(owner);
+  await nx(['run', 'admin-collaboration:install'], ownerEnv);
+  const restored = { definition: await grantsDefinition(owner), deviations: await installer.verifyInstallSet(owner) };
+  return {
+    rerunKeepsAdminGrants:
+      JSON.stringify(afterRerun.definition) === JSON.stringify(before) && !afterRerun.deviations.length,
+    tamperDetected: tampered.includes(
+      'rx_caller_grants() is not the product migration version (platform SQL ran again without the product migrations?)'
+    ),
+    restoredToAdminGrants:
+      JSON.stringify(restored.definition) === JSON.stringify(before) && !restored.deviations.length,
+    afterRerun: afterRerun.deviations,
+    tampered,
+    restored: restored.deviations
+  };
 }
 
 /** AC#6：访客与登录的非成员读不到工作台分区的日志、改不了远端身份（每一项都要读到 0 行或被拒）。 */
@@ -286,11 +415,11 @@ async function main() {
   const ownerEnv = { ADMIN_OWNER_DATABASE_URL: ownerDatabaseUrl(secrets) };
   try {
     const { rows } = await owner.query(
-      "SELECT 1 FROM pg_namespace WHERE nspname = 'admin_private' UNION ALL SELECT 1 FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname LIKE 'rx\\_%'"
+      "SELECT 1 FROM pg_namespace WHERE nspname IN ('admin_private', 'rx_team') UNION ALL SELECT 1 FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname LIKE 'rx\\_%'"
     );
     if (rows.length)
       throw new Error(
-        '库里已有 admin_private 或平台的日志同步对象：AC#1 要在干净的栈上做。先 pnpm nx run rx-admin-template:local-down -- --volumes，再 local-up'
+        '库里已有 admin_private、rx_team 或平台的日志同步对象：AC#1 要在干净的栈上做。先 pnpm nx run rx-admin-template:local-down -- --volumes，再 local-up'
       );
     const migrations = await migrationManifest();
     const stamp = new Date().toISOString().replace(/[-:.]/g, '').slice(0, 15);
@@ -321,20 +450,26 @@ async function main() {
       ADMIN_SCHEMA_FILE: schemaFile
     });
     console.info('写入一份数据：初始管理员经订单命令建一张订单（工作台分区的日志）');
-    const seededLogs = await seedWorkspaceLogs(owner, stack.ownerId);
+    const { logIds: seededLogs, orderId } = await seedWorkspaceLogs(owner, stack.ownerId);
+    const firstStart = await installer.detectStartPoint(owner);
+    const access = await ownerAccess(owner, stack.ownerId, orderId);
     const dataBefore = await dataDigest(owner);
-    console.info('第二次安装（已装好的库走升级）');
+    console.info('第二次安装（已装好的库走升级），期间以初始管理员身份不停读那张订单（ADMIN-US-290 AC#2）');
     let secondRun = 'ok';
-    try {
-      await nx(['run', 'admin-collaboration:install'], ownerEnv);
-    } catch (error) {
-      secondRun = error.message;
-    }
+    const upgradeReads = await pollOrdersDuring(owner, stack.ownerId, orderId, async () => {
+      try {
+        await nx(['run', 'admin-collaboration:install'], ownerEnv);
+      } catch (error) {
+        secondRun = error.message;
+      }
+    });
     const secondDump = await fullDump(secrets, release);
     const secondProduct = await productDump(secrets, release);
     const secondCatalog = await catalog(owner);
     const dataAfter = await dataDigest(owner);
 
+    console.info('演练：直接重跑团队 SQL，再装平台默认的授权函数，重走安装步骤恢复（ADMIN-US-290 AC#2）');
+    const teamDrill = await teamSqlDrill(owner, ownerEnv, installer);
     console.info('演练：只执行平台升级的那一半（ADMIN-US-281 AC#5）');
     await platformTransaction(owner, platformDirectory, installer.platformScripts.upgrade);
     const halfUpgrade = await installer.verifyInstallSet(owner);
@@ -361,9 +496,26 @@ async function main() {
     );
     const notProductVersion = name =>
       halfUpgrade.some(line => line.startsWith(`${name} is not the product migration version`));
+    const teamRole = firstCatalog.teamRole[0];
     const checks = {
       injectedFailuresRolledBack: injectionLeaks.length === 0,
       secondRunSucceeded: secondRun === 'ok',
+      // ADMIN-US-290 AC#1：团队 SQL 01～07 都装了，平台命令入口的角色在，专用角色经继承的成员资格加入它，没有装平台默认的授权函数
+      teamSqlInstalled:
+        firstStart.kind === 'installed' &&
+        firstStart.evidence.includes(`team SQL ${installer.teamScripts.length}/${installer.teamScripts.length}`),
+      teamRoleInherited:
+        teamRole !== undefined &&
+        teamRole.collaboration_inherits === true &&
+        !teamRole.rolbypassrls &&
+        !teamRole.rolcanlogin,
+      // ADMIN-US-290 AC#2：两种作用域键、订单与购物车、团队读取；升级过程中订单读取没有拒绝窗口；篡改之后恢复为 Admin 的版本
+      callerGrantsBothScopes: access.bothScopes,
+      ordersAndCartReadable: access.ordersReadable && access.cartReadable,
+      teamReadsReadable: access.teamRefsReadable && access.teamMembersListed,
+      noOrderDenialDuringUpgrade: upgradeReads.denials.length === 0 && upgradeReads.completed > 10,
+      teamSqlRerunKeepsAdminGrants: teamDrill.rerunKeepsAdminGrants,
+      teamTamperDetectedAndRestored: teamDrill.tamperDetected && teamDrill.restoredToAdminGrants,
       // 下面几项比对的数据里要有真的日志行，否则比的是两张空表
       workspaceLogsSeeded: seededLogs.length > 0 && dataBefore['public.rx_change'].rows >= seededLogs.length,
       upgradeHalfDetected: installer.productOverrides.every(notProductVersion),
@@ -380,10 +532,13 @@ async function main() {
       dataUnchanged: JSON.stringify(dataBefore) === JSON.stringify(dataAfter),
       rlsOnEveryProductTable: productTables.every(relation => relation.rls),
       noProductTableInRealtimePublication: published.length === 0,
-      // 产品的两条频道策略加平台生产权限脚本的日志通知策略 rx_changes_receive（ADMIN-US-281）
+      // 产品的两条频道策略、平台生产权限脚本的日志通知策略 rx_changes_receive（ADMIN-US-281）与团队 SQL 05 的团队频道两条策略
+      // rx_team_receive、rx_team_presence（ADMIN-US-290）
       realtimeMessagePolicies:
-        firstCatalog.policies.filter(row => row.schemaname === 'realtime').length === 3 &&
-        firstCatalog.policies.some(row => row.schemaname === 'realtime' && row.policyname === 'rx_changes_receive'),
+        firstCatalog.policies.filter(row => row.schemaname === 'realtime').length === 5 &&
+        ['rx_changes_receive', 'rx_team_receive', 'rx_team_presence'].every(name =>
+          firstCatalog.policies.some(row => row.schemaname === 'realtime' && row.policyname === name)
+        ),
       readChecksVerifyEmail:
         firstCatalog.unverifiedReadPaths.length === 0 && secondCatalog.unverifiedReadPaths.length === 0,
       readOnlyGuardOnEveryProjection:
@@ -401,6 +556,14 @@ async function main() {
       secondRun,
       checks,
       installDrills: { injectionLeaks, seededLogs, halfUpgrade, afterHalfUpgrade, mistaken, recovered, outsiderLeaks },
+      team: {
+        scripts: installer.teamScripts,
+        startPoint: firstStart,
+        role: teamRole,
+        access,
+        upgradeReads,
+        drill: teamDrill
+      },
       dumps: {
         full: { sha256: sha256(firstDump), bytes: Buffer.byteLength(firstDump), lines: firstDump.split('\n').length },
         product: { sha256: sha256(firstProduct), bytes: Buffer.byteLength(firstProduct) }

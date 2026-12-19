@@ -8,7 +8,10 @@ import { permissions } from '../model.js';
  * `pnpm nx run admin-collaboration:generate-sql` 重写它们；`sql-templates.spec.ts` 核对磁盘上的文件与按参数渲染的结果逐字相同。
  * 模板只覆盖四份迁移里通用的那一部分；Admin 独有的部分各拆成紧随其后的一份手写迁移：
  * - 通知的类别与详情（原在邀请预览那一份里）→ `202612020245_notification_kinds.sql`；
- * - 配额用量的存量回填与工作区投影追加的四列 → `202612070248_quota_usage_backfill.sql`。
+ * - 配额用量的存量回填与工作区投影追加的四列 → `202612070248_quota_usage_backfill.sql`；
+ * - 团队的作用域 `team:<团队>`（读 `rx_team.members`）、Admin 成员表到 `rx_team` 的镜像与平台命令入口角色的成员资格
+ *   （ADMIN-US-290 阶段 A）→ `202611290001_team_grants.sql`：它重新定义 `rx_caller_grants()`，同时给出团队与团队 × 应用两种作用域键，
+ *   模板只有一张成员表、一种作用域，渲染不出这一份。
  * 邀请的命令（接受、拒绝、重发）在 Admin 由领域引擎执行（`membership.ts`），所以邀请模板只取状态约束与预览两部分，
  * 令牌入参按引擎的口径取摘要（客户端算好 SHA-256 再传）。
  */

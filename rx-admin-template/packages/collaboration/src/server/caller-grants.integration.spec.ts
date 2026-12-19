@@ -10,6 +10,13 @@ import { CollaborationRepository } from './repository.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
+ * 夹具服务里按外键从叶到根排的工作区表（纯 JS 的 Node 脚本，没有类型声明）：清理一个团队的全部行用的就是这一张清单。
+ */
+const { workspaceTables } = (await import(new URL('../../scripts/e2e-fixtures.mjs', import.meta.url).href)) as {
+  workspaceTables: string[];
+};
+
+/**
  * ADMIN-US-224 AC#7：团队库的授权快照来源 `public.rx_caller_grants()` 与领域引擎的 `authorize()` 同口径。
  *
  * 平台的 Supabase 适配器在团队库连接、刷新时读这个函数（平台 US-029），本机写判定与三端显隐都按它；服务端命令按 `authorize()` 裁决。
@@ -211,10 +218,13 @@ describe('rx_caller_grants() 与 authorize() 同口径（ADMIN-US-224 AC#7）', 
     expect(granted).toBe(6 + 6 + 2 + 1 + 3 + 1);
   });
 
-  // ADMIN-US-285 起，邮箱已验证的账号另得到自己的个人分区 user:<id>（read 与 edit），不属于任何工作台；邮箱未验证的什么都没有
-  it('作用域键是团队库的库级作用域；只交出调用者自己的成员行，被撤、没有 read、邮箱未验证与非成员都没有工作台的授权', async () => {
+  // ADMIN-US-285 起，邮箱已验证的账号另得到自己的个人分区 user:<id>（read 与 edit），不属于任何工作台；邮箱未验证的什么都没有。
+  // ADMIN-US-290 AC#2 起另有团队的作用域 team:<团队>（平台的读取函数与团队私有频道认它）：读 rx_team.members，阶段 A 里它是 Admin
+  // 成员表的镜像，同一个人在一个团队几个工作区里的有效成员行，权限取并集
+  it('作用域键是团队库的库级作用域与团队；只交出调用者自己的成员行，被撤、没有 read、邮箱未验证与非成员都没有工作台与团队的授权', async () => {
     const personal = (who: Identity) => ({ scope: `user:${who.id}`, permissions: ['read', 'edit'] });
     expect(await grantsOf(editor)).toEqual([
+      { scope: `team:${teamId}`, permissions: ['read', 'edit'] },
       { scope: teamAccessScope(own), permissions: ['read', 'edit'] },
       { scope: teamAccessScope(otherApp), permissions: ['read'] },
       personal(editor)
@@ -231,5 +241,123 @@ describe('rx_caller_grants() 与 authorize() 同口径（ADMIN-US-224 AC#7）', 
     );
 
     expect(String(error)).toMatch(/permission denied/);
+  });
+});
+
+/** 团队的镜像行（ADMIN-US-290 阶段 A）：rx_team.members 里这个团队的全部成员行。 */
+async function mirrorOf(): Promise<Record<string, { permissions: string[]; active: boolean; email: string }>> {
+  const { rows } = await pool.query<{ user_id: string; permissions: string[]; active: boolean; email: string }>(
+    'SELECT user_id, permissions, active, email FROM rx_team.members WHERE team_id = $1',
+    [teamId]
+  );
+  return Object.fromEntries(
+    rows.map(row => [row.user_id, { permissions: row.permissions, active: row.active, email: row.email }])
+  );
+}
+const revisionOf = async () =>
+  Number((await pool.query('SELECT revision FROM rx_team.teams WHERE team_id = $1', [teamId])).rows[0]?.revision);
+
+describe('团队的作用域与成员表的镜像（ADMIN-US-290 AC#2，阶段 A 成员仍由 Admin 的成员表写）', () => {
+  it('团队的作用域 ⇔ 至少一个工作区里 authorize() 放行 read；权限是各工作区放行的权限的并集', async () => {
+    const mismatches: string[] = [];
+    const allowsIn = await Promise.all(
+      workspaces.map(async workspace => engineAllows(await membersOf(workspace), workspace))
+    );
+    for (const who of people) {
+      const identity = await identityOf(who);
+      const team = (await grantsOf(who)).find(row => row.scope === `team:${teamId}`);
+      const union = permissions.filter(permission =>
+        allowsIn.some(allows => allows(identity, 'read') && allows(identity, permission))
+      );
+      if (JSON.stringify(team?.permissions ?? []) !== JSON.stringify(union))
+        mismatches.push(
+          `${who.email}: team=${JSON.stringify(team?.permissions ?? null)} engine=${JSON.stringify(union)}`
+        );
+    }
+    expect(mismatches).toEqual([]);
+  });
+
+  it('镜像：团队行随第一个工作区建出；每名成员一行，邮箱照抄，有效成员行的权限取并集、全部停用时照抄停用的权限', async () => {
+    expect(
+      (await pool.query('SELECT name FROM rx_team.teams WHERE team_id = $1', [teamId])).rows.map(row => row['name'])
+    ).toEqual(['assets']);
+    const mirror = await mirrorOf();
+    expect(Object.keys(mirror).sort()).toEqual(
+      [admin, editor, reviewer, reader, revoked, noRead, unverified].map(who => who.id).sort()
+    );
+    expect(mirror[admin.id]).toEqual({ permissions: [...permissions], active: true, email: admin.email });
+    expect(mirror[editor.id]).toEqual({ permissions: ['read', 'edit'], active: true, email: editor.email });
+    expect(mirror[revoked.id]).toEqual({ permissions: ['read', 'edit'], active: false, email: revoked.email });
+    // 只有 edit、没有 read：镜像照抄，can_read 为假，授权函数照样不交出团队
+    expect(mirror[noRead.id]).toEqual({ permissions: ['edit'], active: true, email: noRead.email });
+  });
+
+  it('改成员（调权限、移出、再加回）镜像随之改，团队修订号加一；只改配额用量的成员行写入不碰镜像、不加修订号', async () => {
+    const revision = await revisionOf();
+    await pool.query(
+      'UPDATE admin_private.memberships SET branch_versions = branch_versions + 1, branch_bytes = branch_bytes + 10 WHERE team_id = $1 AND user_id = $2',
+      [teamId, editor.id]
+    );
+    expect(await revisionOf()).toBe(revision);
+    const generation = Number(
+      (
+        await pool.query(
+          'SELECT generation FROM admin_private.memberships WHERE team_id = $1 AND app_id = $2 AND user_id = $3',
+          [own.teamId, own.appId, reader.id]
+        )
+      ).rows[0]['generation']
+    );
+    await op(admin, {
+      type: 'member',
+      userId: reader.id,
+      permissions: ['read', 'comment'],
+      active: true,
+      expectedGeneration: generation
+    });
+    expect((await mirrorOf())[reader.id]).toMatchObject({ permissions: ['read', 'comment'], active: true });
+    expect(await revisionOf()).toBe(revision + 1);
+    expect(await grantsOf(reader)).toContainEqual({ scope: `team:${teamId}`, permissions: ['read', 'comment'] });
+    // 另一个工作区里的编辑者只读：在本工作区移出之后团队的权限只剩另一个工作区的 read
+    const editorGeneration = Number(
+      (
+        await pool.query(
+          'SELECT generation FROM admin_private.memberships WHERE team_id = $1 AND app_id = $2 AND user_id = $3',
+          [own.teamId, own.appId, editor.id]
+        )
+      ).rows[0]['generation']
+    );
+    await op(admin, {
+      type: 'member',
+      userId: editor.id,
+      permissions: ['read', 'edit'],
+      active: false,
+      expectedGeneration: editorGeneration
+    });
+    expect((await mirrorOf())[editor.id]).toMatchObject({ permissions: ['read'], active: true });
+    expect(await grantsOf(editor)).toContainEqual({ scope: `team:${teamId}`, permissions: ['read'] });
+    expect(await grantsOf(editor)).not.toContainEqual(expect.objectContaining({ scope: teamAccessScope(own) }));
+  });
+
+  it('删掉一个团队的全部工作区（测试与演练的清理）：镜像的成员行与团队行一起删掉', async () => {
+    const lone = { teamId: randomUUID(), appId: 'assets' };
+    await repository.initialize({ ...lone, name: 'lone', bootstrapKey: randomUUID(), admin, schema: assetSchema });
+    expect(
+      (await pool.query('SELECT count(*)::int AS n FROM rx_team.members WHERE team_id = $1', [lone.teamId])).rows[0][
+        'n'
+      ]
+    ).toBe(1);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      for (const table of workspaceTables) await client.query(`DELETE FROM ${table} WHERE team_id = $1`, [lone.teamId]);
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+    const { rows } = await pool.query(
+      'SELECT (SELECT count(*)::int FROM rx_team.members WHERE team_id = $1) AS members, (SELECT count(*)::int FROM rx_team.teams WHERE team_id = $1) AS teams',
+      [lone.teamId]
+    );
+    expect(rows[0]).toEqual({ members: 0, teams: 0 });
   });
 });

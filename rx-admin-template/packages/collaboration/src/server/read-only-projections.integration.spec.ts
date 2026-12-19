@@ -266,12 +266,13 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
       [own.teamId, own.appId]
     );
     expect(audit.rows[0].count).toBe(0);
-    // 工作台的授权仍只有 read（ADMIN-US-285 之后另有调用者自己的个人分区 user:<id>，不属于工作台）
+    // 工作台的授权仍只有 read（ADMIN-US-285 之后另有调用者自己的个人分区 user:<id>，不属于工作台）；ADMIN-US-290 阶段 A 起另有团队的
+    // 作用域 team:<团队>，读成员表的镜像，同样只有 read
     const grants = await read<{ permissions: string[] }>(
       reader,
       "SELECT permissions FROM public.rx_caller_grants() WHERE scope LIKE 'team:%'"
     );
-    expect(grants.map(row => row.permissions)).toEqual([['read']]);
+    expect(grants.map(row => row.permissions)).toEqual([['read'], ['read']]);
   });
 
   it('AC#2: every admin_* view rejects inserts, updates and deletes from a read-only member and a visitor', async () => {

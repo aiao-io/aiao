@@ -1,13 +1,20 @@
+import { teamDefaultGrantsFile, teamMigrationFiles } from '@aiao/rx-plugin-team/server';
 import { readFile, stat } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { productOverrides } from './install-check.js';
 import { applyMigrations } from './migrate.js';
 
 /**
- * Admin 的安装清单（ADMIN-US-281）：一个部署只有一种安装集，按固定顺序装——平台的日志同步 SQL 在前，产品迁移在后。
+ * Admin 的安装清单（ADMIN-US-281、ADMIN-US-290 阶段 A）：一个部署只有一种安装集，按固定顺序装——平台的日志同步 SQL 在前，
+ * 平台的团队 SQL 居中，产品迁移在后。
  *
  * - 平台 SQL 直接读仓库根 `docker/sql` 里的同一份文件，不复制；不装测试夹具（03）与任何 demo 的 SQL，也不用 `docker/init-db.sh`。
+ * - 团队 SQL 直接读 `@aiao/rx-plugin-team` 随包发布的参考 SQL（{@link teamScripts}，01～07），同样不复制。每个文件自带事务，
+ *   逐个执行、各自提交；平台默认的授权函数（`08-default-grants.sql`）不装：`rx_caller_grants()` 由 Admin 独占（D-42 第 3 项，
+ *   平台 US-335），在产品迁移里同时给出 `team:<团队>` 与 `team:<团队>:app:<应用>`。团队 SQL 不创建、不替换授权函数，重跑它
+ *   不会出现拒绝窗口。
  * - 首次安装只面向空库：系统表、同步函数、工具函数与生产权限四份脚本放在同一个事务里，任一份失败整体回滚。系统表脚本末尾的整库授权
  *   与关掉日志表、分支表、远端身份表行级安全的那一段，由同一事务里随后的生产权限脚本收回，别的连接看不到这段宽松的状态。
  * - 已按本安装集装好的库走升级：平台的增量脚本、同步函数、工具函数与生产权限脚本同一个事务（平台的升级指引，不重跑系统表脚本）。
@@ -43,6 +50,40 @@ export const platformScripts = Object.freeze({
     'production/rx-change-grants.sql'
   ])
 });
+
+/**
+ * 团队 SQL：`@aiao/rx-plugin-team` 随包发布的参考 SQL，相对包根（{@link teamSqlDirectory}），按顺序装（每个文件自带事务、可以重复执行）。
+ * 取平台的清单 `teamMigrationFiles`、去掉平台默认的授权函数 `teamDefaultGrantsFile`：Admin 独占 `rx_caller_grants()`。
+ */
+export const teamScripts: readonly string[] = Object.freeze(
+  teamMigrationFiles.filter(file => file !== teamDefaultGrantsFile)
+);
+
+/**
+ * 判定团队 SQL 装到哪一个文件用的标志：每个文件各取一个只由它建出的对象（每个文件一个事务，对象在就是整个文件已提交）。
+ * 平台的清单多了文件而这里没有标志时，起点判定直接报错（见 {@link teamMarkerSql}）。
+ */
+const teamMarkers: Readonly<Record<string, string>> = Object.freeze({
+  'sql/01-teams.sql': "pg_catalog.to_regclass('rx_team.teams')",
+  'sql/02-members-scopes.sql': "pg_catalog.to_regclass('rx_team.members')",
+  'sql/03-invitations.sql': "pg_catalog.to_regclass('rx_team.invitations')",
+  'sql/04-members.sql': "pg_catalog.to_regprocedure('public.rx_team_invitations(text)')",
+  'sql/05-realtime.sql': "pg_catalog.to_regprocedure('rx_team.members_changed()')",
+  'sql/06-commits.sql': "pg_catalog.to_regclass('rx_team.commits')",
+  'sql/07-pulls.sql': "pg_catalog.to_regprocedure('rx_team.pull_event(text, text[], text[])')"
+});
+/** 团队 SQL 建在 `public` 里的表与视图（团队函数都以 `rx_` 开头，本来就不算安装集之外的对象）。 */
+const teamPublicRelations = Object.freeze(['rx_team_refs']);
+
+/** 起点判定里列出已装的团队 SQL 文件的那一段 SQL；清单里有文件没有标志时抛错（平台加了文件，这里要跟着补标志）。 */
+function teamMarkerSql(): string {
+  const rows = teamScripts.map(script => {
+    const marker = teamMarkers[script];
+    if (!marker) throw new Error(`No start point marker for team SQL ${script}: add one to teamMarkers in install.ts`);
+    return `('${script}', ${marker} IS NOT NULL)`;
+  });
+  return `ARRAY(SELECT m.script FROM (VALUES ${rows.join(', ')}) AS m(script, present) WHERE m.present ORDER BY 1)`;
+}
 
 /** 平台的系统表（01）：判定起点与安装集核对都按这六张。 */
 export const platformTables = Object.freeze([
@@ -89,10 +130,23 @@ export async function platformSqlDirectory(
 }
 
 /**
- * 库的起点：空库、已按本安装集装好、只装了产品迁移、平台对象装到一半，或 `public` 里已有安装集之外的对象（平台系统表脚本末尾的
- * 整库授权会落到它们上面；库里已经有平台对象时，升级还会把别的应用对授权函数与分区函数的覆盖换掉）。
+ * 团队 SQL 的根目录：`@aiao/rx-plugin-team` 的包根（{@link teamScripts} 相对它）。从本模块所在目录起按 Node 的包解析找，直接运行源码
+ * 与运行编译产物都能找到同一个包；找不到时抛错（协作包没有依赖它、或模板脱离仓库单独分发时要先解决团队 SQL 的来源）。
  */
-export type StartPointKind = 'empty' | 'installed' | 'product-only' | 'partial' | 'occupied';
+export async function teamSqlDirectory(from: string = path.dirname(fileURLToPath(import.meta.url))): Promise<string> {
+  try {
+    return path.dirname(createRequire(path.join(from, 'noop.js')).resolve('@aiao/rx-plugin-team/package.json'));
+  } catch (error) {
+    throw new Error(`Cannot resolve @aiao/rx-plugin-team above ${from}`, { cause: error });
+  }
+}
+
+/**
+ * 库的起点：空库、已按本安装集装好、平台对象齐全而团队 SQL 没装齐（ADMIN-US-290）、只装了产品迁移、平台对象装到一半，或 `public`
+ * 里已有安装集之外的对象（平台系统表脚本末尾的整库授权会落到它们上面；库里已经有平台对象时，升级还会把别的应用对授权函数与分区函数
+ * 的覆盖换掉）。
+ */
+export type StartPointKind = 'empty' | 'installed' | 'team-partial' | 'product-only' | 'partial' | 'occupied';
 
 /** 起点判定的结果：类型与判定依据（给运维看的逐条事实）。 */
 export interface StartPoint {
@@ -107,8 +161,10 @@ interface Inventory {
   unguarded: string[];
   bucketPolicy: boolean;
   realtime: boolean;
-  /** `public` 里不属于扩展、也不是平台系统表的对象（表、视图、序列与函数）。 */
+  /** `public` 里不属于扩展、也不是平台系统表或团队 SQL 的对象（表、视图、序列与函数）。 */
   others: string[];
+  /** 已装的团队 SQL 文件（按 {@link teamScripts} 的写法）。 */
+  team: string[];
 }
 
 async function inventory(connection: InstallConnection): Promise<Inventory> {
@@ -129,14 +185,15 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
       ARRAY(
         SELECT c.relname::text FROM pg_catalog.pg_class c
         WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'v', 'm', 'p', 'S', 'f')
-          AND c.relname NOT IN (${quote(platformTables)}, 'rx_change_id_seq', 'rx_change_history_id_seq')
+          AND c.relname NOT IN (${quote(platformTables)}, ${quote(teamPublicRelations)}, 'rx_change_id_seq', 'rx_change_history_id_seq')
           AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
         UNION ALL
         SELECT p.proname::text || '()' FROM pg_catalog.pg_proc p
         WHERE p.pronamespace = 'public'::regnamespace AND p.proname NOT LIKE 'rx\\_%' AND p.proname <> 'update_updated_at_column'
           AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
         ORDER BY 1
-      ) AS others`);
+      ) AS others,
+      ${teamMarkerSql()} AS team`);
   const row = rows[0] as {
     admin: boolean;
     tables: string[];
@@ -145,6 +202,7 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
     bucket_policy: boolean;
     realtime: boolean;
     others: string[];
+    team: string[];
   };
   return {
     admin: row.admin,
@@ -153,7 +211,8 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
     unguarded: row.unguarded,
     bucketPolicy: row.bucket_policy,
     realtime: row.realtime,
-    others: row.others
+    others: row.others,
+    team: row.team
   };
 }
 
@@ -161,30 +220,34 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
 const productEvidence = 'admin_private exists (product migrations installed)';
 
 /**
- * 判定库的起点（AC#11）：空库走首次安装，已按本安装集装好的库走升级；只装了产品迁移的库、平台对象装到一半的库与 `public` 里
- * 有安装集之外的对象的库停止。还没有 `admin_private` 时，`public` 里除了平台对象不能有别的对象：首次安装的平台事务提交之后、
- * 产品迁移失败留下的库只有平台对象，照常接着装；按平台的整套初始化链（含测试夹具与 demo）装过的库、别的应用在用的库都停止。
+ * 判定库的起点（ADMIN-US-281 AC#11，ADMIN-US-290 阶段 A）：空库走首次安装，已按本安装集装好的库走升级；平台对象齐全而团队 SQL
+ * 没装齐（0～6 个文件：首次安装在平台事务提交之后、团队阶段中途中断，或阶段 A 之前装的库）接着装，同样走升级；只装了产品迁移的库、
+ * 平台对象装到一半的库与 `public` 里有安装集之外的对象的库停止。还没有 `admin_private` 时，`public` 里除了平台对象与团队 SQL 的
+ * 对象不能有别的对象：首次安装中途失败留下的库照常接着装；按平台的整套初始化链（含测试夹具与 demo）装过的库、别的应用在用的库都停止。
  * 只读目录，不改库。
  */
 export async function detectStartPoint(connection: InstallConnection): Promise<StartPoint> {
   const found = await inventory(connection);
   const missingTables = platformTables.filter(name => !found.tables.includes(name));
   const missingFunctions = platformMarkers.filter(name => !found.functions.includes(name));
+  const missingTeam = teamScripts.filter(script => !found.team.includes(script));
   const evidence = [
     found.admin ? productEvidence : 'no admin_private',
     found.tables.length ? `platform tables ${found.tables.length}/${platformTables.length}` : 'no platform tables',
     found.functions.length ?
       `platform marker functions ${found.functions.length}/${platformMarkers.length}`
-    : 'no platform functions'
+    : 'no platform functions',
+    found.team.length ? `team SQL ${found.team.length}/${teamScripts.length}` : 'no team SQL'
   ];
-  if (!found.admin && !found.tables.length && !found.functions.length) {
+  if (!found.admin && !found.tables.length && !found.functions.length && !found.team.length) {
     if (!found.others.length) return { kind: 'empty', evidence };
     evidence.push(
       `public already has other objects: ${found.others.slice(0, 10).join(', ')}${found.others.length > 10 ? ', …' : ''}`
     );
     return { kind: 'occupied', evidence };
   }
-  if (found.admin && !found.tables.length && !found.functions.length) return { kind: 'product-only', evidence };
+  if (found.admin && !found.tables.length && !found.functions.length && !found.team.length)
+    return { kind: 'product-only', evidence };
   if (!found.admin && found.others.length) {
     evidence.push(
       `public has objects outside the install set: ${found.others.slice(0, 10).join(', ')}${found.others.length > 10 ? ', …' : ''}`
@@ -198,9 +261,14 @@ export async function detectStartPoint(connection: InstallConnection): Promise<S
       `row level security disabled on: ${found.unguarded.join(', ')} (the production grants never ran, or the system tables script ran again)`
     );
   if (!found.bucketPolicy) evidence.push('rx_change has no bucket read policy (the production grants never ran)');
+  if (found.team.length && missingTeam.length) evidence.push(`missing team SQL: ${missingTeam.join(', ')}`);
   const complete = !missingTables.length && !missingFunctions.length && !found.unguarded.length && found.bucketPolicy;
-  return { kind: complete ? 'installed' : 'partial', evidence };
+  if (!complete) return { kind: 'partial', evidence };
+  return { kind: missingTeam.length ? 'team-partial' : 'installed', evidence };
 }
+
+/** 起点允许安装：空库首次安装；已装好的库、团队 SQL 没装齐的库升级（团队 SQL 每个文件都可以重复执行，重跑全部就接着装完）。 */
+const installable = (kind: StartPointKind) => kind === 'empty' || kind === 'installed' || kind === 'team-partial';
 
 /** 起点不允许安装时抛出：带着判定依据与处置办法，库里没有任何变化。 */
 export class InstallRefused extends Error {
@@ -210,6 +278,8 @@ export class InstallRefused extends Error {
         'public is not empty: it holds objects outside the Admin install set (another app, the platform test fixtures or demo SQL); the system tables script grants every table and sequence in public to anon and authenticated, and the upgrade replaces the caller functions; install into an empty Supabase project'
       : startPoint.kind === 'product-only' ?
         'This database only has the product migrations: the platform SQL is not added in place (the system tables script would grant on the existing Admin objects); rebuild from an empty database (D-31)'
+      : startPoint.kind === 'team-partial' || startPoint.kind === 'empty' ?
+        'This database is not fully installed: run the install step (admin-collaboration:install), it installs or resumes the team SQL before the product migrations'
       : 'The platform objects are half installed: the system tables script is not run again; rebuild from an empty database, or recover a database where the system tables script ran again by mistake in the handbook order (production grants first, then the product migrations, then compare the data)';
     super(
       `Install stopped: the start point is "${startPoint.kind}". Evidence: ${startPoint.evidence.join('; ')}. ${remedy}`
@@ -224,7 +294,12 @@ export interface InstallOptions {
   migrations?: string;
   /** 平台 SQL 目录，默认仓库根 `docker/sql`。 */
   platform?: string;
-  /** 夹具（AC#12）：执行完这份平台脚本之后注入失败，验证整个事务回滚、产品迁移不执行。 */
+  /** 团队 SQL 的根目录（{@link teamScripts} 相对它），默认 `@aiao/rx-plugin-team` 的包根。 */
+  team?: string;
+  /**
+   * 夹具：执行完这份脚本之后注入失败。平台脚本（ADMIN-US-281 AC#12）：整个平台事务回滚、之后的都不执行；团队 SQL（ADMIN-US-290）：
+   * 之前的文件已各自提交，之后的文件与产品迁移都不执行。
+   */
   failAfter?: string;
   log?: (line: string) => void;
 }
@@ -234,13 +309,15 @@ export interface InstallReport {
   startPoint: StartPoint;
   mode: 'first' | 'upgrade';
   platform: string[];
+  /** 执行的团队 SQL（ADMIN-US-290），按执行顺序。 */
+  team: string[];
   migrations: string[];
 }
 
 /** 注入的失败（AC#12）：与真实失败走同一条回滚路径，消息里标明是注入的。 */
 export class InjectedInstallFailure extends Error {
   constructor(script: string) {
-    super(`Injected failure after platform script ${script}`);
+    super(`Injected failure after ${teamScripts.includes(script) ? 'team SQL' : 'platform script'} ${script}`);
     this.name = 'InjectedInstallFailure';
   }
 }
@@ -322,13 +399,28 @@ async function runPlatform(
 }
 
 /**
- * 按安装清单安装或升级（AC#1、AC#5、AC#11、AC#12）：先判定起点，空库走首次安装，已装好的库走升级，其余停止；
- * 平台脚本同一个事务，提交之后再全量执行产品迁移（每个迁移文件自带事务，不能再包一层）。
+ * 逐个执行团队 SQL（ADMIN-US-290 阶段 A）：每个文件原样执行、自带事务各自提交，不再包一层（文件里的 `BEGIN; … COMMIT;` 与
+ * `SET LOCAL` 要求如此）。中途失败时之前的文件已经提交，起点判定为团队 SQL 没装齐，重走安装步骤接着装。
+ */
+async function runTeam(connection: InstallConnection, options: InstallOptions): Promise<string[]> {
+  const directory = options.team ?? (await teamSqlDirectory());
+  const bodies = await Promise.all(teamScripts.map(script => readFile(path.join(directory, script), 'utf8')));
+  for (const [index, script] of teamScripts.entries()) {
+    await connection.query(bodies[index]);
+    if (options.failAfter === script) throw new InjectedInstallFailure(script);
+  }
+  return [...teamScripts];
+}
+
+/**
+ * 按安装清单安装或升级（ADMIN-US-281 AC#1、AC#5、AC#11、AC#12，ADMIN-US-290 AC#1）：先判定起点，空库走首次安装，已装好的库与
+ * 团队 SQL 没装齐的库走升级，其余停止；平台脚本同一个事务，提交之后逐个执行团队 SQL（每个文件各自的事务），最后全量执行产品迁移
+ * （每个迁移文件自带事务，不能再包一层）。
  * 生产权限脚本在 Realtime 的消息表上建频道策略，所以要等 Realtime 建好 `realtime.messages` 之后才能安装。
  *
  * @param connection - 迁移所有者（Supabase 的 postgres 角色）的单个连接
- * @returns 起点、模式、执行的平台脚本与产品迁移
- * @throws InstallRefused 起点是只装了产品迁移或平台对象装到一半
+ * @returns 起点、模式、执行的平台脚本、团队 SQL 与产品迁移
+ * @throws InstallRefused 起点是只装了产品迁移、平台对象装到一半或 `public` 里有安装集之外的对象
  */
 export async function installAdmin(
   connection: InstallConnection,
@@ -337,7 +429,7 @@ export async function installAdmin(
   const log = options.log ?? (() => undefined);
   const startPoint = await detectStartPoint(connection);
   log(`start point: ${startPoint.kind} (${startPoint.evidence.join('; ')})`);
-  if (startPoint.kind !== 'empty' && startPoint.kind !== 'installed') throw new InstallRefused(startPoint);
+  if (!installable(startPoint.kind)) throw new InstallRefused(startPoint);
   const { realtime } = await inventory(connection);
   if (!realtime)
     throw new Error(
@@ -353,17 +445,22 @@ export async function installAdmin(
         `; product overrides kept in the same transaction: ${platform.carried.join(', ')}`
       : '')
   );
+  const team = await runTeam(connection, options);
+  log(`team SQL (one transaction per file, Admin owns rx_caller_grants()): ${team.join(', ')}`);
   const migrations = await applyMigrations(connection, options.migrations);
   log(`product migrations: ${migrations.length} files`);
-  return { startPoint, mode, platform: platform.scripts, migrations };
+  return { startPoint, mode, platform: platform.scripts, team, migrations };
 }
 
 /**
- * 在已按本安装集装好的库上只重跑产品迁移（迁移幂等的用例与逐文件重跑的夹具用）：起点不是「已装好」时拒绝，
- * 所以不能用它在空库或只装了产品迁移的库上绕过安装清单。
+ * 在已按本安装集装好的库上只重跑产品迁移（迁移幂等的用例与逐文件重跑的夹具用），一并先重跑团队 SQL（ADMIN-US-290：产品迁移
+ * 依赖团队 SQL 建的角色与表）：起点不是「已装好」时拒绝，所以不能用它在空库、团队 SQL 没装齐或只装了产品迁移的库上绕过安装清单。
+ *
+ * @returns 执行的产品迁移
  */
 export async function rerunProductMigrations(connection: InstallConnection, directory?: string): Promise<string[]> {
   const startPoint = await detectStartPoint(connection);
   if (startPoint.kind !== 'installed') throw new InstallRefused(startPoint);
+  await runTeam(connection, {});
   return applyMigrations(connection, directory);
 }

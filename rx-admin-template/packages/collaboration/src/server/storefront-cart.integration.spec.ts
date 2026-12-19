@@ -1106,9 +1106,10 @@ describe('探不出别人的购物车（AC#17）', () => {
     const [alice, bob] = [person('probe-alice'), person('probe-bob')];
     const [admin, editor] = [person('probe-admin'), person('probe-editor')];
     await registerUsers(db, [alice, bob, admin, editor]);
-    // 成员：工作台的编辑者，授权函数交出工作台的 edit（另有自己的个人分区）
+    // 成员：工作台的编辑者，授权函数交出工作台的 edit（另有自己的个人分区；ADMIN-US-290 阶段 A 起另有团队的作用域，权限相同）
     const workbench = await workbenchWithEditor(admin, editor);
     expect(rows(await as(editor, 'SELECT scope, permissions FROM public.rx_caller_grants()'))).toEqual([
+      { scope: workbench.slice(0, workbench.lastIndexOf(':app:')), permissions: [...rolePresets.editor] },
       { scope: workbench, permissions: [...rolePresets.editor] },
       { scope: `user:${editor.id}`, permissions: ['read', 'edit'] }
     ]);

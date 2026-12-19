@@ -4,15 +4,18 @@ import { fileURLToPath } from 'node:url';
 import type { InstallConnection } from './install.js';
 
 /**
- * 安装集核对（ADMIN-US-281 AC#2、AC#5、AC#6、AC#9），取代原来「public 里 AiaoRX 的对象只有授权函数」的核对。
+ * 安装集核对（ADMIN-US-281 AC#2、AC#5、AC#6、AC#9，ADMIN-US-290 AC#1），取代原来「public 里 AiaoRX 的对象只有授权函数」的核对。
  *
- * 把库里的 `public` 与登记的基线（`supabase/install-baseline.json`，由一次干净的安装生成）逐项比对：
+ * 把库里的 `public` 与团队 SQL 的 `rx_team` 模式同登记的基线（`supabase/install-baseline.json`，由一次干净的安装生成）逐项比对
+ * （`public` 的对象照旧不带模式名，`rx_team` 的对象带 `rx_team.` 前缀）：
  * - 平台对象齐全、没有多出来的表与函数（测试夹具、demo 的 SQL 都会多出对象）；
  * - 授权函数 `rx_caller_grants()`、分区函数 `rx_caller_buckets()` 与变更历史的编辑判定 `rx_caller_can_edit()` 是产品迁移的版本；
  * - 访客、登录账号与专用角色能执行的函数、对每张表与视图的权限与基线一致；
  * - 每张表与视图上的触发器（含产品挂在平台日志表上的 `admin_reject_branch_log`、`admin_guard_pushed_log`）在、生效、调用的函数
  *   与触发时机不变；
  * - 每张表的行级安全开关与策略（含 Realtime 消息表上的频道策略）与基线一致；
+ * - 安装集建的两个角色（ADMIN-US-290）：协作专用角色与平台命令入口的角色在、继承与绕过行级安全的属性不变，专用角色经继承的
+ *   成员资格加入平台命令入口的角色（登录权由部署步骤设置，不核对）；
  * - 种子数据（AC#2）：平台登记表 `rx_sync_entity` 里的同步登记与基线一致，多出来的登记（测试夹具与 demo 的 SQL 登记的实体）
  *   逐个报出；没被安装集登记的实体在平台日志表与变更历史表里留下的行（demo 的种子数据经同步触发器写进去的）逐表、逐实体报出行数。
  *   夹具与 demo 的表删掉之后这些行仍在平台的系统表里，所以单独核对。这一类偏差以 `seed ` 开头。
@@ -22,8 +25,15 @@ import type { InstallConnection } from './install.js';
  * 带 `ADMIN_UPDATE_INSTALL_BASELINE=1` 运行），评审时逐行看差异。
  */
 
-/** 核对的角色：访客、登录账号与协作专用角色。 */
-export const checkedRoles = Object.freeze(['anon', 'authenticated', 'admin_collaboration']);
+/** 核对权限的角色：访客、登录账号、协作专用角色与平台命令入口的角色（ADMIN-US-290：团队 SQL 06 建的 `rx_team_commands`）。 */
+export const checkedRoles = Object.freeze(['anon', 'authenticated', 'admin_collaboration', 'rx_team_commands']);
+/** 安装集自己建的角色：核对它们在不在、属性与成员资格（访客与登录账号由 Supabase 建，成员关系随服务变化，不核对）。 */
+export const installRoles = Object.freeze(['admin_collaboration', 'rx_team_commands']);
+/** 核对的模式：`public` 与团队 SQL 的 `rx_team`。 */
+const checkedSchemas = Object.freeze(['public', 'rx_team']);
+/** 模式里对象的键：`public` 的照旧不带模式名，其余带 `<模式>.` 前缀（`n` 是 pg_namespace 的别名）。 */
+const schemaPrefix = "CASE WHEN n.nspname = 'public' THEN '' ELSE n.nspname || '.' END";
+const schemaList = checkedSchemas.map(schema => `'${schema}'`).join(', ');
 /** 产品迁移覆盖的平台函数：核对它们的定义是产品的版本（授权函数、分区函数与变更历史的编辑判定）。 */
 export const productOverrides = Object.freeze([
   'rx_caller_grants()',
@@ -44,6 +54,16 @@ export interface RelationEntry {
   kind: string;
   rls: boolean;
   privileges: Record<string, string[]>;
+}
+/**
+ * 安装集建的一个角色：是否继承成员资格、能否绕过行级安全、是否超级用户，与它直接加入的角色（`<角色>`，成员资格带继承时写成
+ * `<角色> (inherit)`，按名称排序）。登录权由部署步骤设置（`--service-password`），不在这里。
+ */
+export interface RoleEntry {
+  inherit: boolean;
+  bypassRls: boolean;
+  superuser: boolean;
+  memberOf: string[];
 }
 /** 一个触发器：调用的函数、触发时机（`pg_trigger.tgtype`）与是否生效。 */
 export interface TriggerEntry {
@@ -75,6 +95,8 @@ export interface InstallSnapshot {
   overrides: Record<string, string>;
   /** 平台登记表 `rx_sync_entity` 里的同步登记，键是「命名空间.实体」：安装集登记的就是产品迁移经辅助步骤登记的那几个实体。 */
   registrations: Record<string, RegistrationEntry>;
+  /** 安装集建的角色（{@link installRoles}），键是角色名；不存在的角色不出现。 */
+  roles: Record<string, RoleEntry>;
 }
 /**
  * 种子行：一个没被安装集登记的实体在平台日志表或变更历史表里留下的行数（测试夹具、demo 的 SQL 或手工写进去的数据）。
@@ -105,7 +127,7 @@ async function platformTable(connection: InstallConnection, table: string): Prom
 /** 按实体记行的平台表：同步日志与远端变更历史。 */
 const entityRowTables = Object.freeze(['rx_change', 'rx_change_history']);
 
-/** 读取库里 `public` 的安装集快照（以迁移所有者连接执行，只读目录）。 */
+/** 读取库里 `public` 与 `rx_team` 的安装集快照（以迁移所有者连接执行，只读目录）。 */
 export async function captureInstallSet(connection: InstallConnection): Promise<InstallSnapshot> {
   const roles = (
     await connection.query(
@@ -114,11 +136,11 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
   ).rows.map(row => String(row['rolname']));
   const functions: Record<string, FunctionEntry> = {};
   const functionRows = await connection.query(`
-    SELECT p.oid, p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS signature,
+    SELECT p.oid, ${schemaPrefix} || p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS signature,
       p.prosecdef AS definer,
       ${roles.map(role => `pg_catalog.has_function_privilege('${role}', p.oid, 'EXECUTE') AS "${role}"`).join(', ')}
-    FROM pg_catalog.pg_proc p
-    WHERE p.pronamespace = 'public'::regnamespace
+    FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname IN (${schemaList})
       AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')`);
   for (const row of functionRows.rows)
     functions[String(row['signature'])] = {
@@ -127,9 +149,9 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
     };
   const relations: Record<string, RelationEntry> = {};
   const relationRows = await connection.query(`
-    SELECT c.oid, c.relname, c.relkind::text AS kind, c.relrowsecurity AS rls
-    FROM pg_catalog.pg_class c
-    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'v', 'p', 'm', 'S', 'f')
+    SELECT c.oid, ${schemaPrefix} || c.relname AS relname, c.relkind::text AS kind, c.relrowsecurity AS rls
+    FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname IN (${schemaList}) AND c.relkind IN ('r', 'v', 'p', 'm', 'S', 'f')
       AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')`);
   for (const row of relationRows.rows) {
     const kind = String(row['kind']);
@@ -146,10 +168,11 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
   }
   const triggers: Record<string, TriggerEntry> = {};
   const triggerRows = await connection.query(`
-    SELECT c.relname || '.' || t.tgname AS key, t.tgfoid::regprocedure::text AS function, t.tgtype AS type,
+    SELECT ${schemaPrefix} || c.relname || '.' || t.tgname AS key, t.tgfoid::regprocedure::text AS function, t.tgtype AS type,
       t.tgenabled <> 'D' AS enabled
     FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
-    WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal`);
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname IN (${schemaList}) AND NOT t.tgisinternal`);
   for (const row of triggerRows.rows)
     triggers[String(row['key'])] = {
       function: String(row['function']),
@@ -162,7 +185,7 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
       CASE WHEN qual IS NULL THEN NULL ELSE pg_catalog.md5(qual) END AS using,
       CASE WHEN with_check IS NULL THEN NULL ELSE pg_catalog.md5(with_check) END AS "check"
     FROM pg_catalog.pg_policies
-    WHERE schemaname = 'public' OR (schemaname = 'realtime' AND tablename = 'messages')`);
+    WHERE schemaname IN (${schemaList}) OR (schemaname = 'realtime' AND tablename = 'messages')`);
   for (const row of policyRows.rows)
     policies[String(row['key'])] = {
       command: String(row['cmd']),
@@ -197,8 +220,32 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
     triggers: sortKeys(triggers),
     policies: sortKeys(policies),
     overrides,
-    registrations: sortKeys(registrations)
+    registrations: sortKeys(registrations),
+    roles: await captureRoles(connection)
   };
+}
+
+/** 读安装集建的角色（{@link installRoles}）：属性与直接加入的角色（成员资格的继承选项，PostgreSQL 16 起按成员资格记）。 */
+async function captureRoles(connection: InstallConnection): Promise<Record<string, RoleEntry>> {
+  const { rows } = await connection.query(`
+    SELECT r.rolname, r.rolinherit AS inherit, r.rolbypassrls AS bypass_rls, r.rolsuper AS superuser,
+      ARRAY(SELECT g.rolname::text || CASE WHEN a.inherit_option THEN ' (inherit)' ELSE '' END
+        FROM pg_catalog.pg_auth_members a JOIN pg_catalog.pg_roles g ON g.oid = a.roleid
+        WHERE a.member = r.oid ORDER BY 1) AS member_of
+    FROM pg_catalog.pg_roles r
+    WHERE r.rolname IN (${installRoles.map(role => literal(role)).join(', ')})
+    ORDER BY 1`);
+  return Object.fromEntries(
+    rows.map(row => [
+      String(row['rolname']),
+      {
+        inherit: row['inherit'] === true,
+        bypassRls: row['bypass_rls'] === true,
+        superuser: row['superuser'] === true,
+        memberOf: row['member_of'] as string[]
+      }
+    ])
+  );
 }
 
 /**
@@ -315,6 +362,29 @@ function comparePolicies(baseline: InstallSnapshot, actual: InstallSnapshot, out
   for (const key of Object.keys(actual.policies)) if (!baseline.policies[key]) out.push(`extra policy ${key}`);
 }
 
+/** 角色属性的名称（偏差消息里用 PostgreSQL 的写法）。 */
+const roleAttributes: readonly (readonly [keyof Omit<RoleEntry, 'memberOf'>, string])[] = [
+  ['inherit', 'inherit'],
+  ['bypassRls', 'bypassrls'],
+  ['superuser', 'superuser']
+];
+
+function compareRoles(baseline: InstallSnapshot, actual: InstallSnapshot, out: string[]): void {
+  for (const [name, expected] of Object.entries(baseline.roles)) {
+    const found = actual.roles[name];
+    if (!found) {
+      out.push(`missing role ${name}`);
+      continue;
+    }
+    for (const membership of missing(found.memberOf, expected.memberOf))
+      out.push(`role ${name} gained membership ${membership}`);
+    for (const membership of missing(expected.memberOf, found.memberOf))
+      out.push(`role ${name} lost membership ${membership}`);
+    for (const [key, attribute] of roleAttributes)
+      if (found[key] !== expected[key]) out.push(`role ${name} is now ${found[key] ? '' : 'no'}${attribute}`);
+  }
+}
+
 const describeRegistration = (entry: RegistrationEntry) =>
   `table ${entry.table}, bucket column ${entry.bucketColumn ?? 'none'}${entry.bucketScope ? `, scope ${entry.bucketScope}` : ''}`;
 
@@ -352,6 +422,7 @@ export function compareInstallSet(
   compareTriggers(baseline, actual, out);
   comparePolicies(baseline, actual, out);
   compareRegistrations(baseline, actual, out);
+  compareRoles(baseline, actual, out);
   for (const seed of seeds)
     out.push(
       `seed rows in ${seed.table} for ${seed.entity}: ${seed.rows} (entity not registered by the install set: test fixtures, demo SQL or made by hand)`

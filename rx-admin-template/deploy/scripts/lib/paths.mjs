@@ -35,6 +35,8 @@ export const collaborationRoot = path.join(productRoot, 'packages', 'collaborati
 export const functionSource = path.join(productRoot, 'supabase', 'functions', 'admin-collaboration');
 export const schemaFile = path.join(productRoot, 'schema', 'collaboration-schema.json');
 export const migrationsRoot = path.join(productRoot, 'supabase', 'migrations');
+/** 团队 SQL 的根目录（ADMIN-US-290 阶段 A）：`@aiao/rx-plugin-team` 的包根，安装清单按它的 `sql/` 装 01～07。 */
+export const teamSqlRoot = path.join(workspaceRoot, 'packages', 'rx-plugin-team');
 /** 三端的构建产物目录（Nx 目标 `build` 的输出）。 */
 export const webBuilds = {
   react: path.join(productRoot, 'apps', 'react', 'dist'),

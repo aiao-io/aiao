@@ -1,6 +1,69 @@
 {
-  "$comment": "每个产品迁移的回滚说明（ADMIN-US-217 AC#8）：能否回滚、对数据的影响与前向修复办法。新增迁移必须在这里登记，deploy-test 会核对；回滚脚本按发布清单列出目标发布之后新加的迁移与这里的说明。迁移只向前执行，不在回滚时撤销。",
+  "$comment": "安装集里每个迁移的回滚说明（ADMIN-US-217 AC#8）：团队 SQL 01～07（ADMIN-US-290 阶段 A，名称带 rx-plugin-team/ 前缀，按安装顺序排在前面）与每个产品迁移：能否回滚、对数据的影响与前向修复办法。新增迁移必须在这里登记，deploy-test 会核对；回滚脚本按发布清单列出目标发布之后新加的迁移与这里的说明。迁移只向前执行，不在回滚时撤销。",
   "migrations": [
+    {
+      "name": "rx-plugin-team/sql/01-teams.sql",
+      "summary": "团队 SQL 1/7（平台 US-239、US-341，ADMIN-US-290 阶段 A 并装）：rx_team 模式与团队表 rx_team.teams（含成员规则两列）",
+      "reversible": false,
+      "previousRelease": "阶段 A 之前的发布不装团队 SQL；它只新增 rx_team 模式、public 下的团队函数与只读投影 rx_team_refs、角色 rx_team_commands 与 Realtime 消息表上的团队频道策略，上一版代码不读它们",
+      "dataImpact": "团队行在阶段 A 是 Admin 工作区的镜像（202611290001_team_grants），删除即丢镜像，Admin 自己的工作区与成员不受影响",
+      "rollback": "不回滚：安装清单每次发布都重跑团队 SQL，回到上一版代码不需要撤销它；平台默认的授权函数 08 不装（D-42 第 3 项）",
+      "forwardFix": "团队 SQL 随 @aiao/rx-plugin-team 发布，每个文件幂等：修正在平台包里改、重新发布之后重走安装步骤（admin-collaboration:install）即可；不要在 Admin 的迁移里改团队 SQL 的对象"
+    },
+    {
+      "name": "rx-plugin-team/sql/02-members-scopes.sql",
+      "summary": "团队 SQL 2/7（平台 US-239、US-335）：成员表 rx_team.members 与 public.rx_caller_scopes()；不创建、不替换 rx_caller_grants()（Admin 独占）",
+      "reversible": false,
+      "previousRelease": "阶段 A 之前的发布不装团队 SQL；它只新增 rx_team 模式、public 下的团队函数与只读投影 rx_team_refs、角色 rx_team_commands 与 Realtime 消息表上的团队频道策略，上一版代码不读它们",
+      "dataImpact": "成员行在阶段 A 是 Admin 成员表的镜像；删除成员表会让 Admin 的授权函数报错（它读成员表给出 team:<团队>）",
+      "rollback": "不回滚：安装清单每次发布都重跑团队 SQL，回到上一版代码不需要撤销它；平台默认的授权函数 08 不装（D-42 第 3 项）",
+      "forwardFix": "团队 SQL 随 @aiao/rx-plugin-team 发布，每个文件幂等：修正在平台包里改、重新发布之后重走安装步骤（admin-collaboration:install）即可；不要在 Admin 的迁移里改团队 SQL 的对象"
+    },
+    {
+      "name": "rx-plugin-team/sql/03-invitations.sql",
+      "summary": "团队 SQL 3/7（平台 US-239）：邀请表 rx_team.invitations 与 public.rx_team_invite / rx_team_invitation_* 定义者函数",
+      "reversible": false,
+      "previousRelease": "阶段 A 之前的发布不装团队 SQL；它只新增 rx_team 模式、public 下的团队函数与只读投影 rx_team_refs、角色 rx_team_commands 与 Realtime 消息表上的团队频道策略，上一版代码不读它们",
+      "dataImpact": "阶段 A 没有写入（邀请仍走 Admin 的命令入口）；阶段 M 起邀请存在这里",
+      "rollback": "不回滚：安装清单每次发布都重跑团队 SQL，回到上一版代码不需要撤销它；平台默认的授权函数 08 不装（D-42 第 3 项）",
+      "forwardFix": "团队 SQL 随 @aiao/rx-plugin-team 发布，每个文件幂等：修正在平台包里改、重新发布之后重走安装步骤（admin-collaboration:install）即可；不要在 Admin 的迁移里改团队 SQL 的对象"
+    },
+    {
+      "name": "rx-plugin-team/sql/04-members.sql",
+      "summary": "团队 SQL 4/7（平台 US-239、US-341）：rx_team.ensure_team()、rx_team.set_member_rules()、public.rx_team_members / rx_team_set_permissions / rx_team_leave / rx_team_invitations 与邀请权限组合的触发器",
+      "reversible": false,
+      "previousRelease": "阶段 A 之前的发布不装团队 SQL；它只新增 rx_team 模式、public 下的团队函数与只读投影 rx_team_refs、角色 rx_team_commands 与 Realtime 消息表上的团队频道策略，上一版代码不读它们",
+      "dataImpact": "只有函数与触发器，不存数据",
+      "rollback": "不回滚：安装清单每次发布都重跑团队 SQL，回到上一版代码不需要撤销它；平台默认的授权函数 08 不装（D-42 第 3 项）",
+      "forwardFix": "团队 SQL 随 @aiao/rx-plugin-team 发布，每个文件幂等：修正在平台包里改、重新发布之后重走安装步骤（admin-collaboration:install）即可；不要在 Admin 的迁移里改团队 SQL 的对象"
+    },
+    {
+      "name": "rx-plugin-team/sql/05-realtime.sql",
+      "summary": "团队 SQL 5/7（平台 US-239）：团队私有频道 rx:team:<团队> 的广播函数、成员表上的广播触发器与 realtime.messages 上的 rx_team_receive / rx_team_presence 策略",
+      "reversible": false,
+      "previousRelease": "阶段 A 之前的发布不装团队 SQL；它只新增 rx_team 模式、public 下的团队函数与只读投影 rx_team_refs、角色 rx_team_commands 与 Realtime 消息表上的团队频道策略，上一版代码不读它们",
+      "dataImpact": "不存数据；成员表的镜像改动时触发器在团队频道上发 changed / revoked 广播（写进 realtime.messages，按天分区清理）",
+      "rollback": "不回滚：安装清单每次发布都重跑团队 SQL，回到上一版代码不需要撤销它；平台默认的授权函数 08 不装（D-42 第 3 项）",
+      "forwardFix": "团队 SQL 随 @aiao/rx-plugin-team 发布，每个文件幂等：修正在平台包里改、重新发布之后重走安装步骤（admin-collaboration:install）即可；不要在 Admin 的迁移里改团队 SQL 的对象"
+    },
+    {
+      "name": "rx-plugin-team/sql/06-commits.sql",
+      "summary": "团队 SQL 6/7（平台 US-321）：角色 rx_team_commands、提交与引用表 rx_team.commits / commit_changes / refs / commit_operations、只读投影 public.rx_team_refs 与下发函数 public.rx_team_commit_page()",
+      "reversible": false,
+      "previousRelease": "阶段 A 之前的发布不装团队 SQL；它只新增 rx_team 模式、public 下的团队函数与只读投影 rx_team_refs、角色 rx_team_commands 与 Realtime 消息表上的团队频道策略，上一版代码不读它们",
+      "dataImpact": "阶段 A 没有写入；阶段 C 起团队的提交与引用存在这里",
+      "rollback": "不回滚：安装清单每次发布都重跑团队 SQL，回到上一版代码不需要撤销它；平台默认的授权函数 08 不装（D-42 第 3 项）",
+      "forwardFix": "团队 SQL 随 @aiao/rx-plugin-team 发布，每个文件幂等：修正在平台包里改、重新发布之后重走安装步骤（admin-collaboration:install）即可；不要在 Admin 的迁移里改团队 SQL 的对象"
+    },
+    {
+      "name": "rx-plugin-team/sql/07-pulls.sql",
+      "summary": "团队 SQL 7/7（平台 US-322）：工作台、schema 版本、记录、主干、PR、候选、审核、审计与回执表与命令入口用的锁、成员与事件函数",
+      "reversible": false,
+      "previousRelease": "阶段 A 之前的发布不装团队 SQL；它只新增 rx_team 模式、public 下的团队函数与只读投影 rx_team_refs、角色 rx_team_commands 与 Realtime 消息表上的团队频道策略，上一版代码不读它们",
+      "dataImpact": "阶段 A 没有写入；阶段 C 起团队数据与 PR 存在这里",
+      "rollback": "不回滚：安装清单每次发布都重跑团队 SQL，回到上一版代码不需要撤销它；平台默认的授权函数 08 不装（D-42 第 3 项）",
+      "forwardFix": "团队 SQL 随 @aiao/rx-plugin-team 发布，每个文件幂等：修正在平台包里改、重新发布之后重走安装步骤（admin-collaboration:install）即可；不要在 Admin 的迁移里改团队 SQL 的对象"
+    },
     {
       "name": "202611160001_collaboration.sql",
       "summary": "首版协作结构：admin_private schema、治理行、成员、共享头、审计、逐记录变更日志、版本行与 can_read() 及读取策略（热表 admin_audit 的直读策略自 202612100259 起在那里定义）",
@@ -81,6 +144,15 @@
       "dataImpact": "不存数据；删除后团队库连接报 SupabaseConfigError（没有授权函数），团队任务打不开",
       "rollback": "可以回滚（DROP FUNCTION public.rx_caller_grants()），前提是前端已回到团队库不连适配器的发布；通常不需要",
       "forwardFix": "函数是 CREATE OR REPLACE，修正后重跑迁移即可"
+    },
+    {
+      "name": "202611290001_team_grants.sql",
+      "summary": "团队的作用域与成员表的镜像（ADMIN-US-290 阶段 A，D-42 第 3 项）：Admin 独占的 public.rx_caller_grants() 同时给出 team:<团队>（读 rx_team.members，平台的团队读取与团队私有频道认它）与 team:<团队>:app:<应用>（照旧读 admin_private.memberships，订单、购物车与日志同步分区认它）；admin_private.workspaces / memberships 上的触发器把工作区与成员镜像到 rx_team.teams / rx_team.members（有效行权限取并集，内容没变不写），补齐阶段 A 之前的工作区与成员；GRANT rx_team_commands TO admin_collaboration WITH INHERIT TRUE。紧随生成的 202611290001_rx_caller_grants.sql",
+      "reversible": true,
+      "previousRelease": "兼容：上一版代码只认团队 × 应用的作用域，多出的 team:<团队> 与镜像它不读；授权函数里团队 × 应用那一部分与上一版相同",
+      "dataImpact": "镜像行（rx_team.teams、rx_team.members）由 Admin 的工作区与成员行算出，删掉可以由本迁移的补齐重建；Admin 自己的数据不变",
+      "rollback": "可以回滚：在一个事务里执行 `DROP TRIGGER IF EXISTS memberships_team_mirror ON admin_private.memberships; DROP TRIGGER IF EXISTS workspaces_team_mirror ON admin_private.workspaces; DROP FUNCTION IF EXISTS admin_private.mirror_team_member(), admin_private.mirror_team(); REVOKE rx_team_commands FROM admin_collaboration;`，再重跑 202611290001_rx_caller_grants.sql（授权函数回到只给团队 × 应用的版本）。镜像行留在 rx_team 里不影响 Admin；只在回到阶段 A 之前的代码时才需要",
+      "forwardFix": "函数与触发器都是 CREATE OR REPLACE / 先删后建，修正后重走安装步骤即可；建工作区报 teams_topic_safe 时团队标识不符合平台的写法（字母、数字、下划线与连字符，至多 64 个字符），换一个团队标识"
     },
     {
       "name": "202612010001_normalize_unique_keys.sql",
@@ -291,7 +363,7 @@
     },
     {
       "name": "202612130280_read_policy_verified.sql",
-      "summary": "读策略与授权函数同口径（ADMIN-US-280）：读取判定 can_read() / can_manage() / can_read_topic()、admin_workspaces 视图与审核收件箱都要求调用者邮箱已验证（admin_private.caller_verified()，读 auth.users.email_confirmed_at），加固后的定义直接写在定义它们的旧迁移里（全量重跑不回退）；本迁移新增核对函数 admin_private.unverified_read_paths()（列出读成员行却没有核对邮箱验证的函数与视图）并在有遗漏时失败",
+      "summary": "读策略与授权函数同口径（ADMIN-US-280）：读取判定 can_read() / can_manage() / can_read_topic()、admin_workspaces 视图与审核收件箱都要求调用者邮箱已验证（admin_private.caller_verified()，读 auth.users.email_confirmed_at），加固后的定义直接写在定义它们的旧迁移里（全量重跑不回退）；本迁移新增核对函数 admin_private.unverified_read_paths()（列出读成员行却没有核对邮箱验证的函数与视图）并在有遗漏时失败；触发器函数客户端调不到，不算读取路径（ADMIN-US-290 阶段 A 的成员表镜像触发器）",
       "reversible": true,
       "previousRelease": "兼容：上一版前端只读得到自己有权读的工作台；收紧之后邮箱未验证的成员读不到，与授权函数、命令入口的口径一致",
       "dataImpact": "不改数据：只替换判定函数与视图条件、新建两个私有函数",
@@ -300,7 +372,7 @@
     },
     {
       "name": "202612130281_caller_buckets.sql",
-      "summary": "安装集加入平台的日志同步 SQL（ADMIN-US-281）：覆盖平台的分区函数 public.rx_caller_buckets()（plpgsql，访客先返回 public；登录账号得到 public、自己的 user: 区与自己持有 read 的工作台，分区键就是作用域键，与授权函数同口径），新增登记同步的辅助步骤 admin_private.ensure_sync_registration(表, 实体)（没登记过才调平台的登记函数，一致时什么都不做，有偏差时失败并指出映射、分区列或触发器）与显式修复 admin_private.repair_sync_registration(表, 实体)；在平台日志表 public.rx_change 上挂两个触发器：admin_reject_branch_log（admin_private.reject_branch_log()，拒绝非主干分支的日志）与 admin_guard_pushed_log（admin_private.guard_pushed_log()，推送期间写下的日志只收调用者自己的购物车，空删除计入购物车的写入次数）",
+      "summary": "安装集加入平台的日志同步 SQL（ADMIN-US-281）：覆盖平台的分区函数 public.rx_caller_buckets()（plpgsql，访客先返回 public；登录账号得到 public、自己的 user: 区与自己持有 read 的工作台，分区键就是团队 × 应用的作用域键，与授权函数同口径；授权函数另给的团队作用域 team:<团队>（ADMIN-US-290）不是分区），新增登记同步的辅助步骤 admin_private.ensure_sync_registration(表, 实体)（没登记过才调平台的登记函数，一致时什么都不做，有偏差时失败并指出映射、分区列或触发器）与显式修复 admin_private.repair_sync_registration(表, 实体)；在平台日志表 public.rx_change 上挂两个触发器：admin_reject_branch_log（admin_private.reject_branch_log()，拒绝非主干分支的日志）与 admin_guard_pushed_log（admin_private.guard_pushed_log()，推送期间写下的日志只收调用者自己的购物车，空删除计入购物车的写入次数）",
       "reversible": true,
       "previousRelease": "兼容：上一版没有分区实体，分区函数只被平台的分区日志与私有频道读；平台默认版本只交出 public 与调用者自己的 user: 区",
       "dataImpact": "不改数据：替换一个函数，新建四个私有函数，在平台日志表上挂两个触发器",

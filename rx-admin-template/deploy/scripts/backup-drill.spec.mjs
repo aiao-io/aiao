@@ -39,9 +39,9 @@ const lineOf = (script, predicate) => {
 };
 
 describe('摘要 SQL', () => {
-  it('逐表摘要覆盖两个 schema 与 Auth 的两张表，只算父表与非扩展的表，整行文本按 "C" 排序后取 md5，用 \\gexec 逐表执行', () => {
+  it('逐表摘要覆盖三个 schema（含团队 SQL 的 rx_team，ADMIN-US-290）与 Auth 的两张表，只算父表与非扩展的表，整行文本按 "C" 排序后取 md5，用 \\gexec 逐表执行', () => {
     const sql = tableDigestSql();
-    assert.match(sql, /n\.nspname IN \('public', 'admin_private'\)/);
+    assert.match(sql, /n\.nspname IN \('public', 'admin_private', 'rx_team'\)/);
     assert.match(sql, /IN \('auth\.users', 'auth\.identities'\)/);
     assert.match(sql, /c\.relkind IN \('r', 'p'\) AND NOT c\.relispartition/);
     assert.match(sql, /d\.deptype = 'e'/);
@@ -57,9 +57,9 @@ describe('摘要 SQL', () => {
     assert.throws(() => tableDigestSql({ schemas: ['public'], tables: ["auth.users') OR (true"] }), /<schema>\.<表>/);
     assert.throws(() => sequenceDigestSql({ schemas: [], tables: [] }), /至少要有一个 schema/);
   });
-  it('序列取两个 schema 里非扩展序列的当前值（转成文本，大数不丢精度）', () => {
+  it('序列取三个 schema 里非扩展序列的当前值（转成文本，大数不丢精度）', () => {
     const sql = sequenceDigestSql();
-    assert.match(sql, /c\.relkind = 'S' AND n\.nspname IN \('public', 'admin_private'\)/);
+    assert.match(sql, /c\.relkind = 'S' AND n\.nspname IN \('public', 'admin_private', 'rx_team'\)/);
     assert.match(sql, /pg_sequence_last_value\(c\.oid\)::text/);
     assert.match(sql, /d\.deptype = 'e'/);
   });
@@ -207,13 +207,16 @@ describe('摘要输出的解析与比对', () => {
   it('摘要要覆盖每个 schema 与每张额外的表，备份里要有数据与 Auth 用户', () => {
     const tables = parseDigestOutput(output).tables;
     assert.equal(digestCoversScope(tables), false, '缺 auth.identities');
-    assert.equal(digestCoversScope({ ...tables, 'auth.identities': { rows: 3, md5: 'c' } }), true);
+    // ADMIN-US-290 阶段 A：团队 SQL 的 rx_team 模式（团队与成员的镜像）同在比对范围里
+    const team = { 'rx_team.members': { rows: 2, md5: 'd' } };
+    assert.equal(digestCoversScope({ ...tables, 'auth.identities': { rows: 3, md5: 'c' } }), false, '缺 rx_team');
+    assert.equal(digestCoversScope({ ...tables, ...team, 'auth.identities': { rows: 3, md5: 'c' } }), true);
     assert.equal(
       digestCoversScope({ 'public.a': {}, 'auth.users': {}, 'auth.identities': {} }),
       false,
       '缺 admin_private'
     );
-    assert.deepEqual(digestScope.schemas, ['public', 'admin_private']);
+    assert.deepEqual(digestScope.schemas, ['public', 'admin_private', 'rx_team']);
     assert.equal(backupHasData(tables), true);
     assert.equal(backupHasData({ ...tables, 'auth.users': { rows: 0, md5: null } }), false);
     assert.equal(backupHasData({ 'public.a': { rows: 0, md5: null } }), false);

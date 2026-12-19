@@ -35,6 +35,9 @@
       "path": "../../../packages/rx-plugin-history/tsconfig.lib.json"
     },
     {
+      "path": "../../../packages/rx-plugin-team/tsconfig.lib.json"
+    },
+    {
       "path": "../../../packages/rx-adapter-pglite/tsconfig.lib.json"
     },
     {

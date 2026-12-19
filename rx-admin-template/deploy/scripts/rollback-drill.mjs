@@ -34,6 +34,8 @@ async function removeFixture(owner, auth, teamId, accountId) {
     await client.query('BEGIN');
     for (const table of workspaceTables) await client.query(`DELETE FROM ${table} WHERE team_id = $1`, [teamId]);
     await client.query("DELETE FROM realtime.messages WHERE topic = 'collab:' || $1 || ':assets'", [teamId]);
+    // 成员表镜像（ADMIN-US-290 阶段 A）在团队私有频道上发的成员变动广播；镜像的团队行与成员行随工作区与成员行一起删掉
+    await client.query("DELETE FROM realtime.messages WHERE topic = 'rx:team:' || $1", [teamId]);
     await client.query('COMMIT');
   } finally {
     client.release();

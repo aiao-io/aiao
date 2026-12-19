@@ -24,6 +24,8 @@ describe('模板生成的迁移（US-915）', () => {
       names.indexOf('202612020245_invitation_preview_decline.sql') + 1
     );
     expect(names.indexOf('202612070248_quota_usage_backfill.sql')).toBe(names.indexOf('202612070248_quota.sql') + 1);
+    // ADMIN-US-290 阶段 A：团队的作用域与成员表的镜像紧随生成的授权快照，重跑时团队作用域的空窗只在这两个文件之间
+    expect(names.indexOf('202611290001_team_grants.sql')).toBe(names.indexOf('202611290001_rx_caller_grants.sql') + 1);
   });
 
   it('生成物里没有残留的占位符，开头写明来源与重新生成的命令', () => {
