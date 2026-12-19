@@ -228,10 +228,10 @@ describe('@aiao/rx-plugin-team/server', () => {
         match => `${file} ${match[1]}`
       );
     });
-    // 成员命令两条（改权限、退出）、邀请命令四条（发、撤销、接受、拒绝）、PR 命令一条（rx_team.pull_lock）
+    // 邀请命令四条（发、撤销、接受、拒绝）、成员规则的设置一条（US-341）、成员命令两条（改权限、退出）、PR 命令一条（rx_team.pull_lock）
     expect(locks).toEqual([
       ...Array.from({ length: 4 }, () => 'sql/03-invitations.sql NO KEY UPDATE'),
-      ...Array.from({ length: 2 }, () => 'sql/04-members.sql NO KEY UPDATE'),
+      ...Array.from({ length: 3 }, () => 'sql/04-members.sql NO KEY UPDATE'),
       'sql/07-pulls.sql NO KEY UPDATE'
     ]);
   });

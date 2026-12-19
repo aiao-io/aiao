@@ -194,11 +194,19 @@
         "kind": "type"
       },
       {
+        "name": "TeamInvitation",
+        "kind": "type"
+      },
+      {
         "name": "TeamInvitationIssued",
         "kind": "type"
       },
       {
         "name": "TeamInvitationPreview",
+        "kind": "type"
+      },
+      {
+        "name": "TeamInvitationState",
         "kind": "type"
       },
       {

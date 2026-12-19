@@ -19,6 +19,67 @@ describe('TeamMembersClient：调用参考 SQL 的定义者函数', () => {
     expect(supabase.calls).toEqual([{ fn: 'rx_team_members', args: { p_team_id: 'acme' } }]);
   });
 
+  it('US-341 列邀请：调 rx_team_invitations，行改成驼峰，状态原样交出（含服务端算出的已过期）', async () => {
+    const { supabase, members } = client();
+    supabase.next = {
+      data: [
+        {
+          invitation_id: 'i1',
+          email: 'x@a.test',
+          permissions: ['read', 'edit', 'comment'],
+          state: 'expired',
+          inviter_id: 'u1',
+          expires_at: 10,
+          version: 2,
+          accepted_by: null
+        },
+        {
+          invitation_id: 'i2',
+          email: 'y@a.test',
+          permissions: ['read'],
+          state: 'accepted',
+          inviter_id: 'u1',
+          expires_at: 20,
+          version: 1,
+          accepted_by: 'u9'
+        }
+      ],
+      error: null
+    };
+    expect(await members.listInvitations('acme')).toEqual([
+      {
+        id: 'i1',
+        email: 'x@a.test',
+        permissions: ['read', 'edit', 'comment'],
+        state: 'expired',
+        inviterId: 'u1',
+        expiresAt: 10,
+        version: 2,
+        acceptedBy: null
+      },
+      {
+        id: 'i2',
+        email: 'y@a.test',
+        permissions: ['read'],
+        state: 'accepted',
+        inviterId: 'u1',
+        expiresAt: 20,
+        version: 1,
+        acceptedBy: 'u9'
+      }
+    ]);
+    expect(supabase.calls).toEqual([{ fn: 'rx_team_invitations', args: { p_team_id: 'acme' } }]);
+  });
+
+  it('US-341 列邀请被拒（服务端未部署等）：同样换成 TeamCommandError', async () => {
+    const { supabase, members } = client();
+    supabase.next = { data: null, error: { message: 'Could not find the function public.rx_team_invitations' } };
+    await expect(members.listInvitations('acme')).rejects.toMatchObject({
+      code: 'unknown',
+      detail: 'Could not find the function public.rx_team_invitations'
+    });
+  });
+
   it('改权限、退出、邀请、撤销、预览、接受、拒绝：函数名与参数', async () => {
     const { supabase, members } = client();
     supabase.next = { data: { ok: true }, error: null };
@@ -75,11 +136,11 @@ describe('TeamMembersClient：调用参考 SQL 的定义者函数', () => {
     const { supabase, members } = client();
     supabase.next = {
       data: null,
-      error: { message: 'state', details: 'the team needs at least one member with manage' }
+      error: { message: 'state', details: 'the team needs at least one member holding manage' }
     };
     const error = await members.leave('acme').catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(TeamCommandError);
-    expect(error).toMatchObject({ code: 'state', detail: 'the team needs at least one member with manage' });
+    expect(error).toMatchObject({ code: 'state', detail: 'the team needs at least one member holding manage' });
     expect(String(error)).toContain('state: the team needs');
   });
 

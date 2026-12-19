@@ -43,7 +43,7 @@ owner: jimmy
 - [ ] 组合命令全有或全无：一步送审、一键合并、批准并合并与自动合并（[US-338](../stories/collaboration/US-338-team-composite-commands-auto-merge.md)）
 - [ ] 预览生命周期：审核者刷新、审核中推送当场重算、关闭后撤销阻塞、描述与草稿、改指来源、记录数上限（[US-339](../stories/collaboration/US-339-team-pull-preview-lifecycle.md)）
 - [ ] schema 由部署登记：部署身份的幂等登记、可关掉的成员会话登记、预演与更强的检查（[US-340](../stories/collaboration/US-340-team-schema-deploy-registration-checks.md)）
-- [ ] 成员规则可配：最后一名管理员须保留的权限、邀请可授予的组合、邀请列表（[US-341](../stories/collaboration/US-341-team-member-rules-invitation-list.md)）
+- [x] 成员规则可配：最后一名管理员须保留的权限、邀请可授予的组合、邀请列表（[US-341](../stories/collaboration/US-341-team-member-rules-invitation-list.md)）
 - [ ] 只读查询：回执、分页筛选的 PR 列表与审核收件箱、候选结果与旧候选、审计（[US-342](../stories/collaboration/US-342-team-read-receipts-pull-pages-audit.md)）
 - [ ] 实时补齐：上传之后广播、可扩展的在线信息、扩展角色发事件、撤权写明是否失去 read（[US-343](../stories/collaboration/US-343-team-realtime-upload-broadcast-presence.md)）
 

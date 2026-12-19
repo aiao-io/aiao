@@ -47,7 +47,7 @@
         "command": "node scripts/stack.mjs"
       },
       "metadata": {
-        "description": "US-239 AC#1-#7 and US-321 AC#1-#6: start a throwaway Supabase stack (its own SUPABASE_CI_ID, never this checkout's shared test stack) with no reference SQL, install sql/01-06, deploy the commit command entry twice on the stack network (Node in node:26-slim, Edge Function in supabase/edge-runtime v1.74), run src/__tests__/stack/*.stack.spec.ts against it (members and invitations over PostgREST, the private team channel, revoke events and presence over Realtime, commit upload through both entries and paged download through PostgREST with real AiaoRx devices), then remove the entry containers and tear the stack down with down -v"
+        "description": "US-239 AC#1-#7, US-321 AC#1-#6 and US-341 AC#1-#8 (member rules and the invitation list): start a throwaway Supabase stack (its own SUPABASE_CI_ID, never this checkout's shared test stack) with no reference SQL, install sql/01-06, deploy the commit command entry twice on the stack network (Node in node:26-slim, Edge Function in supabase/edge-runtime v1.74), run src/__tests__/stack/*.stack.spec.ts against it (members and invitations over PostgREST, the private team channel, revoke events and presence over Realtime, commit upload through both entries and paged download through PostgREST with real AiaoRx devices), then remove the entry containers and tear the stack down with down -v"
       }
     }
   }

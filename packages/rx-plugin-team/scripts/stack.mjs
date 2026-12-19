@@ -1,5 +1,5 @@
 /**
- * 本包的真栈验收（Nx 目标 `rx-plugin-team:test-stack`，US-239、US-321 与 US-322）：起一个与本 checkout 共享测试栈互不相干的一次性
+ * 本包的真栈验收（Nx 目标 `rx-plugin-team:test-stack`，US-239、US-321、US-322 与 US-341）：起一个与本 checkout 共享测试栈互不相干的一次性
  * Supabase 栈（另一个 SUPABASE_CI_ID，见 docker/supabase-ci-identity.sh），不装平台的参考 SQL（SUPABASE_CI_INIT=none），只装：
  *   - 这套 compose 栈自己的基础设施：Realtime 的 _realtime schema（00），以及 PostgREST 配置里暴露的 shop / p2p 两个空 schema；
  *   - 本包的参考 SQL sql/01～07（频道策略要等 Realtime 建好 realtime.messages 之后再装一遍 05）；

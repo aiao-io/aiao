@@ -1,7 +1,7 @@
 ---
 id: US-341
 title: 团队成员规则可配：最后一名管理员须保留的权限、邀请可授予的权限组合，以及给 manage 成员的邀请列表
-status: Backlog
+status: Done
 priority: High
 epic: epic-017-pr-only-team-data
 created: 2026-12-19
@@ -53,22 +53,32 @@ Admin [D-42](../../../rx-admin-template/requirements/decisions.md#d-42协作服�
 
 | #   | 前置条件                                                                         | 操作                                                               | 预期结果                                                                    | 状态 |
 | --- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------- | ---- |
-| 1   | 团队配置最后一名管理员须持有六项权限；甲持六项，乙只持 read 与 manage            | 乙把甲降为 read 与 manage；甲自己退出；乙移出甲                    | 三次都以 `state` 拒绝，细节写明配置的权限集合；甲的权限、代次与有效状态不变 | ⬜   |
-| 2   | 同 AC#1，另有丙也持六项                                                          | 乙把甲降为 read 与 manage                                          | 成功：持六项的成员从两名变成一名，不触发规则                                | ⬜   |
-| 3   | 默认配置（未设）                                                                 | 跑 US-239 的成员与邀请用例                                         | 不改断言通过：只要求至少一名有效的 manage 成员                              | ⬜   |
-| 4   | 团队配置邀请只能授予五个组合（Admin 的管理员、合并者、编辑者、审核者、只读成员） | 绕过界面发一个 `read` + `merge` 的邀请；发一个「编辑者」组合的邀请 | 前者以 `invalid` 拒绝，细节列出允许的组合；后者成功                         | ⬜   |
-| 5   | 团队里有待接受、已接受、已拒绝、已撤销、已过期的邀请各一条                       | manage 成员读邀请列表；只读成员读；非成员读                        | manage 成员看到五条与各自的状态，没有令牌摘要；只读成员与非成员读不到       | ⬜   |
-| 6   | 客户端调用者没有 owner 或服务端连接                                              | 以成员会话经 PostgREST 改团队的两项配置                            | 被拒，配置不变                                                              | ⬜   |
-| 7   | 部署脚本重复设置同一份配置                                                       | 连跑两遍                                                           | 第二遍无变化                                                                | ⬜   |
-| 8   | 一次性 Supabase 栈                                                               | 跑 AC#1～#7；`TeamMembersClient` 读邀请列表                        | 全部成立；客户端方法返回与 SQL 函数一致的形状                               | ⬜   |
+| 1   | 团队配置最后一名管理员须持有六项权限；甲持六项，乙只持 read 与 manage            | 乙把甲降为 read 与 manage；甲自己退出；乙移出甲                    | 三次都以 `state` 拒绝，细节写明配置的权限集合；甲的权限、代次与有效状态不变 | ✅   |
+| 2   | 同 AC#1，另有丙也持六项                                                          | 丙把甲降为 read 与 manage（实现时更正：原写乙，见技术笔记）        | 成功：持六项的成员从两名变成一名，不触发规则                                | ✅   |
+| 3   | 默认配置（未设）                                                                 | 跑 US-239 的成员与邀请用例                                         | 不改断言通过：只要求至少一名有效的 manage 成员                              | ✅   |
+| 4   | 团队配置邀请只能授予五个组合（Admin 的管理员、合并者、编辑者、审核者、只读成员） | 绕过界面发一个 `read` + `merge` 的邀请；发一个「编辑者」组合的邀请 | 前者以 `invalid` 拒绝，细节列出允许的组合；后者成功                         | ✅   |
+| 5   | 团队里有待接受、已接受、已拒绝、已撤销、已过期的邀请各一条                       | manage 成员读邀请列表；只读成员读；非成员读                        | manage 成员看到五条与各自的状态，没有令牌摘要；只读成员与非成员读不到       | ✅   |
+| 6   | 客户端调用者没有 owner 或服务端连接                                              | 以成员会话经 PostgREST 改团队的两项配置                            | 被拒，配置不变                                                              | ✅   |
+| 7   | 部署脚本重复设置同一份配置                                                       | 连跑两遍                                                           | 第二遍无变化                                                                | ✅   |
+| 8   | 一次性 Supabase 栈                                                               | 跑 AC#1～#7；`TeamMembersClient` 读邀请列表                        | 全部成立；客户端方法返回与 SQL 函数一致的形状                               | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：待实现。复验入口：`pnpm nx run rx-plugin-team:generate-sql`（邀请 SQL 来自 US-915 的模板时同步改模板）、`pnpm nx test rx-plugin-team`、`pnpm nx run rx-plugin-team:test-stack`。Admin 一侧由 ADMIN-US-290 AC#3 验收。
+验收证据：
+
+- 实现：`sql/01-teams.sql` 给团队表加两列配置 `last_admin_permissions`（默认 `{manage}`，必含 manage）与 `invitation_permission_sets`（jsonb，NULL 不限）；`sql/04-members.sql` 加部署方的设置函数 `rx_team.set_member_rules()`（只给迁移所有者；规整后与库里相同时不写团队行、返回 false），`rx_team_set_permissions()` 与 `rx_team_leave()` 改按配置的集合判「从至少一名变成零名」，邀请表上的触发器 `invitations_permission_sets` 判邀请组合，读取函数 `rx_team_invitations()` 给 manage 成员列邀请。客户端 `TeamMembersClient.listInvitations()` 与类型 `TeamInvitation`、`TeamInvitationState` 只在主入口一份，登记进 `requirements/api-baseline/rx-plugin-team.json`；三端绑定不包装成员客户端，没有改动。
+- AC#1～#7：真栈用例 `src/__tests__/stack/member-rules.stack.spec.ts`，按 AC 编号各有一条；另有「两名持六项的成员同时互相降级，只有一个成功」（规则在团队行的锁下判）与设置函数的校验（集合缺 manage、未知权限、组合缺 read、空表、无人持有的集合、团队不存在）。AC#2 同时断言乙做同一改动仍是 US-239 的 `forbidden`。AC#6 以成员会话经 PostgREST 试了 `rx_team` 下的设置函数、`public` 下的同名函数与直接改团队表，都被拒；库里 `authenticated` / `anon` 没有设置函数的执行权，也没有团队表的写权；配置不变。AC#7 断言第二遍返回 false、团队行的 `xmin` 不变，换个写法（权限乱序、重复，组合重复）的同一份配置同样返回 false。
+- AC#3：同一次 `test-stack` 里 `team.stack.spec.ts`（US-239 AC#1～#7）不改断言通过；`member-rules.stack.spec.ts` 的 AC#3 一条确认未设时两项配置是 `{manage}` 与不限，持六项的唯一成员可以降成 read 与 manage，最后一名 manage 成员退出时细节写明默认集合，邀请组合不限。
+- AC#8：AC#5 一条经 `TeamMembersClient.listInvitations()` 读列表，再以同一会话直接调 `rx_team_invitations` 比对：列逐一对应（驼峰），没有令牌与摘要；单测 `src/__tests__/members.spec.ts` 核对函数名、参数与行的映射。
+- 复验：`pnpm nx run-many -t lint test build typecheck -p rx-plugin-team rx-plugin-team-angular rx-plugin-team-react rx-plugin-team-vue`、`pnpm nx run rx-plugin-team:test-stack`、`pnpm nx run rx-plugin-team:generate-sql --args=--check`（02、03 仍与模板一致，本故事没动公共模板）。Admin 一侧由 ADMIN-US-290 AC#3 验收。
 
 ## 技术笔记
 
-- **邀请 SQL 是生成的**：`sql/03-invitations.sql` 由 `@aiao/supabase-sql` 的邀请模板生成（US-915），权限组合的白名单与邀请列表要么进模板（加参数），要么放进 `04-members.sql` 之后的平台自有 SQL；前者让 Admin 以外的使用方也能用，后者不动公共包。实现前定。
+- **邀请 SQL 是生成的**：`sql/03-invitations.sql` 由 `@aiao/supabase-sql` 的邀请模板生成（US-915），权限组合的白名单与邀请列表要么进模板（加参数），要么放进 `04-members.sql` 之后的平台自有 SQL；前者让 Admin 以外的使用方也能用，后者不动公共包。
+- **定案：放平台自有 SQL（`04-members.sql`），不动公共模板。** 理由：配置存在 `rx_team.teams` 上，是平台的表，模板不知道它；邀请模板的另一个使用方是 Admin，而 ADMIN-US-290 阶段 M 起 Admin 的邀请改走平台 SQL、删掉自己的邀请模板，模板加的参数不会有别的使用方；不动模板，也就不牵动 `admin-collaboration:sql-templates-parity`、`dev-rx-supabase` 的生成物与 `@aiao/supabase-sql` 的公开面。做法：邀请组合检查是邀请表上的 `BEFORE INSERT OR UPDATE OF permissions` 触发器（写邀请的只有 03 的几个定义者函数，它们已先锁团队行，触发器读到的配置与命令同在一把锁下；创建与重发检查，撤销、接受、拒绝不改权限、不检查，配置之前发出的待接受邀请照常可用）；邀请列表是 `public.rx_team_invitations()`（按授权快照的 `team:<团队>` manage 作用域，其余调用者得到空表，与 `rx_team_members()` 同一做法）。以后若有第二个使用方要同样的规则，再把触发器与列表函数上移进模板。
+- **最后一名管理员的检查排在「不能调整权限比自己多的成员」之前**：AC#1 要求乙（read + manage）改甲（六项）时报 `state` 而不是 `forbidden`。默认配置下这一顺序不改变结果：持有 manage 的操作者本身就持有默认集合，规则只会在他改自己时触发，那时「权限比自己多」不成立；只有最后一名管理员改自己、同时违反两条规则时（例如把自己降成不含 read 的组合），错误码才从 `forbidden` / `invalid` 变成 `state`。
+- **AC#2 的操作者更正为丙**：原文写「乙把甲降为 read 与 manage」，但乙只持 read 与 manage，按 US-239 AC#1「不能调整权限比自己多的成员」恒为 `forbidden`，与 AC#3（US-239 用例不改断言）冲突。AC#2 要验的是「从两名变成一名不触发规则」，改由同样持六项的丙来做；用例同时断言乙做同一改动仍是 `forbidden`。
+- **设置函数的校验**：集合必含 manage（否则规则保证不了还有人能管成员）；组合每项必含 read、不能是空表；设置时团队里须已有一名有效成员持有整个集合，否则 `state`。`ensure_team` 建的第一名管理员六项俱全，但按默认规则运行一段时间后可能已无人六项俱全，这时直接设成六项会让规则从一开始就不成立。
 - **规则在锁里判**：成员命令今天先锁团队行（US-322 的锁顺序整合），「从至少一名变成零名」的计数在同一把锁下读，并发的两次降级不会都通过。
 - **要改的文件**：`sql/01-teams.sql`（配置列）、`sql/03-invitations.sql` 与 `sql/04-members.sql`（或其生成脚本 `scripts/generate-sql.mjs` 与 `packages/supabase-sql` 的模板）、`src/members.ts`、`src/types.ts`、`scripts/stack.mjs`、`src/__tests__/stack/`、`README.md` 与 `website/docs/adapters/supabase.md`（及英文版）；新增导出登记进 `requirements/api-baseline/`。
 

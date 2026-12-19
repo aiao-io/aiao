@@ -69,6 +69,31 @@ export interface TeamMember {
   readonly generation: number;
 }
 
+/**
+ * 邀请在列表里的状态（`rx_team_invitations()`）：待接受、已接受、已拒绝、已撤销，以及服务端按有效期算出的已过期
+ * （待接受且已过有效期）。
+ */
+export type TeamInvitationState = 'pending' | 'accepted' | 'declined' | 'revoked' | 'expired';
+
+/** 团队的一条邀请（`rx_team_invitations()` 的一行，US-341）：只给持有 manage 的成员，不含令牌与令牌摘要。 */
+export interface TeamInvitation {
+  /** 邀请标识，重发、撤销时传回。 */
+  readonly id: string;
+  /** 受邀邮箱（小写）。 */
+  readonly email: string;
+  /** 邀请授予的权限。 */
+  readonly permissions: readonly TeamPermission[];
+  readonly state: TeamInvitationState;
+  /** 邀请人（最近一次发出或重发的成员）的用户标识。 */
+  readonly inviterId: string;
+  /** 有效期截止时刻（毫秒）。 */
+  readonly expiresAt: number;
+  /** 版本号：每次重发、撤销加一，重发与撤销时作为预期值传回。 */
+  readonly version: number;
+  /** 接受者的用户标识；没被接受为 null。 */
+  readonly acceptedBy: string | null;
+}
+
 /** 邀请预览（`rx_team_invitation_preview()`）：身份不满足时为 null。 */
 export type TeamInvitationPreview =
   | {

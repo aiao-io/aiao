@@ -1,7 +1,8 @@
 /**
  * `@aiao/rx-plugin-team`：团队成员、邀请与协作实时（US-239，epic-017 决策 2 的插件包）。
  *
- * - {@link TeamMembersClient}：成员与邀请命令（六项权限的授予与撤回、退出、邀请的创建 / 重发 / 撤销 / 预览 / 接受 / 拒绝）；
+ * - {@link TeamMembersClient}：成员与邀请命令（六项权限的授予与撤回、退出、邀请的创建 / 重发 / 撤销 / 预览 / 接受 / 拒绝），
+ *   以及给 manage 成员的邀请列表（US-341）；
  * - {@link TeamChannel}：团队私有频道 `rx:team:<团队>` 的框架无关订阅接口（变更通知、撤权事件、在线成员）；
  * - {@link TeamCommitClient} / {@link TeamCommitSync}：提交图的远端交换（US-321）——上传经命令入口按预期头比较交换，
  *   下载经只读函数按页、父先于子，与工作树的 `exportCommits()` / `importCommits()` 直接对接；
@@ -109,7 +110,9 @@ export {
   type TeamChangeEvent,
   type TeamChannelState,
   type TeamChannelStatus,
+  type TeamInvitation,
   type TeamInvitationPreview,
+  type TeamInvitationState,
   type TeamMember,
   type TeamPermission,
   type TeamPresence,

@@ -2,9 +2,9 @@
 
 团队成员、邀请与协作实时的平台参考实现（Supabase）。规则取自 Admin 协作包的现行版本，做成可复用的一份：
 
-- **成员与六项权限**（`read / edit / comment / review / merge / manage`）：授予不能超出授予者自己的权限，也不能调整权限比自己多的成员；团队里至少留一名有效的 `manage` 成员（撤掉最后一名的 `manage`、移出他、他自己退出都被拒）；每次改权限，成员的权限代次加一。
+- **成员与六项权限**（`read / edit / comment / review / merge / manage`）：授予不能超出授予者自己的权限，也不能调整权限比自己多的成员；团队里至少留一名「最后一名管理员」——有效且持有团队配置的权限集合的成员，默认集合只有 `manage`（让这样的成员从一名变成零名的改权限、移出与退出都被拒，见下文「成员规则」）；每次改权限，成员的权限代次加一。
 - **授权快照**：`rx_caller_grants()` / `rx_caller_scopes()` 从成员表派生（作用域键 `team:<团队>`，另有调用者自己的 `user:<uid>`），只交出邮箱已验证的有效成员的作用域；Supabase 适配器连接与 `rx.grants.refresh()` 读的就是它。
-- **邀请**：创建、重发（换令牌、旧链接失效）、撤销、预览、接受、拒绝；表里只存令牌摘要，只有服务端确认的已验证邮箱与邀请目标一致的登录用户能接受，一次性消费。
+- **邀请**：创建、重发（换令牌、旧链接失效）、撤销、预览、接受、拒绝；表里只存令牌摘要，只有服务端确认的已验证邮箱与邀请目标一致的登录用户能接受，一次性消费。团队可以把邀请能授予的权限限定为几个组合（角色预设）；持有 `manage` 的成员能读本团队的邀请列表（US-341）。
 - **团队私有频道** `rx:team:<团队>`：只有团队的可读成员能加入（频道策略按授权快照判定）；服务端在事务里发 `changed`（修订号、类别与标识）与 `revoked`（被撤权的成员），成员变动由触发器自动发；频道上的 Presence 显示谁在线、正在看哪条记录。
 - **提交图的远端交换**（US-321）：提交、提交变更与引用存在服务端、按分区（团队 × 应用）隔离；上传经命令入口按预期头比较交换，校验父链、作者与内容指纹，同一操作 ID 幂等；下载经只读函数按页、父先于子，与工作树的 `exportCommits()` / `importCommits()` 直接对接，跨设备保留提交身份（ID、父链、作者、指纹）。
 - **仅经 PR 写入**（US-322）：分区登记工作台（schema 清单与合并规则）之后，清单里的实体只经数据 PR 改变共享数据——主干只经合并命令推进；服务端生成不可变的合并候选（绑定 B / S / T、冲突选择、结果摘要、schema 版本与规则版本），三方字段级合并与冲突裁决、按清单检查（必填、唯一、引用、取值）、审核聚合（要求修改阻塞、不能自审、批准随权限代次失效、审批阶段），一个事务原子合并并写审计；合并提交经提交交换下载回各端。
@@ -23,15 +23,15 @@ pnpm add @aiao/rx-plugin-working-tree @aiao/rx-plugin-history
 
 参考 SQL 随包发布在 `sql/`，按顺序以迁移所有者执行（每个文件自带事务、可重复执行）：
 
-| 文件                 | 内容                                                                                                                        |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `01-teams.sql`       | `rx_team` schema 与团队表（团队标识只用字母、数字、下划线与连字符）                                                         |
-| `02-grants.sql`      | 成员表、`rx_caller_grants()` 与 `rx_caller_scopes()`（模板生成）                                                            |
-| `03-invitations.sql` | 邀请表、`rx_team_invitation_preview()` 与邀请命令（模板生成）                                                               |
-| `04-members.sql`     | `rx_team.ensure_team()`（部署方建团队与第一名管理员）、`rx_team_members()`、`rx_team_set_permissions()`、`rx_team_leave()`  |
-| `05-realtime.sql`    | 团队频道的广播与频道策略、成员变动触发器、服务端广播入口 `rx_team_broadcast()`（只授给 `service_role`）                     |
-| `06-commits.sql`     | 提交、提交变更、引用与幂等回执四张表；命令入口的角色 `rx_team_commands`；只读投影 `rx_team_refs` 与 `rx_team_commit_page()` |
-| `07-pulls.sql`       | 仅经 PR 写入：工作台、主干内容、PR、候选、审核、审计与回执；命令入口锁团队行、读成员与发通知的定义者函数（US-322）          |
+| 文件                 | 内容                                                                                                                                                                                                                               |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `01-teams.sql`       | `rx_team` schema 与团队表（团队标识只用字母、数字、下划线与连字符；团队的两项成员规则配置）                                                                                                                                        |
+| `02-grants.sql`      | 成员表、`rx_caller_grants()` 与 `rx_caller_scopes()`（模板生成）                                                                                                                                                                   |
+| `03-invitations.sql` | 邀请表、`rx_team_invitation_preview()` 与邀请命令（模板生成）                                                                                                                                                                      |
+| `04-members.sql`     | `rx_team.ensure_team()`（部署方建团队与第一名管理员）、`rx_team.set_member_rules()`（部署方设成员规则）、`rx_team_members()`、`rx_team_set_permissions()`、`rx_team_leave()`；邀请的权限组合检查与邀请列表 `rx_team_invitations()` |
+| `05-realtime.sql`    | 团队频道的广播与频道策略、成员变动触发器、服务端广播入口 `rx_team_broadcast()`（只授给 `service_role`）                                                                                                                            |
+| `06-commits.sql`     | 提交、提交变更、引用与幂等回执四张表；命令入口的角色 `rx_team_commands`；只读投影 `rx_team_refs` 与 `rx_team_commit_page()`                                                                                                        |
+| `07-pulls.sql`       | 仅经 PR 写入：工作台、主干内容、PR、候选、审核、审计与回执；命令入口锁团队行、读成员与发通知的定义者函数（US-322）                                                                                                                 |
 
 频道策略建在 `realtime.messages` 上：Realtime 首次连库建出它之后再执行（或重跑）`05-realtime.sql`。`02-grants.sql` 覆盖平台默认的 `rx_caller_grants()`，与平台日志同步 SQL 一起装时放在平台脚本之后。`@aiao/rx-plugin-team/server` 的 `teamMigrationFiles` 按顺序列出这七个文件。
 
@@ -40,6 +40,23 @@ pnpm add @aiao/rx-plugin-working-tree @aiao/rx-plugin-history
 ```sql
 SELECT rx_team.ensure_team('acme', 'Acme', '<管理员的 auth.users.id>', 'admin@acme.test');
 ```
+
+### 成员规则
+
+每个团队有两项成员规则（US-341），只由部署方以迁移所有者经 `rx_team.set_member_rules()` 设置，客户端没有写它们的入口：
+
+- **最后一名管理员须持有的权限集合**（默认 `{manage}`，必含 `manage`）：改权限、移出与退出时，这次改动让「有效且持有整个集合的成员」从至少一名变成零名就以 `state` 拒绝，细节写明这个集合；从两名变成一名不受影响。这一条排在「不能调整权限比自己多的成员」之前判。
+- **邀请可授予的权限组合**（默认不限：邀请人权限之内、含 `read` 的任意组合）：邀请（创建与重发）的权限按集合不等于其中任何一组时以 `invalid` 拒绝，细节列出允许的组合。每个组合都须含 `read`。
+
+```sql
+-- 至少留一名六项俱全的管理员；邀请只能是五个角色预设之一
+SELECT rx_team.set_member_rules('acme',
+  ARRAY['read', 'edit', 'comment', 'review', 'merge', 'manage'],
+  '[["read","edit","comment","review","merge","manage"], ["read","edit","comment","review","merge"],
+    ["read","edit","comment"], ["read","comment","review"], ["read"]]'::jsonb);
+```
+
+函数把两项配置规整成按词表顺序、去重之后再存，与库里一样时不写团队行、返回 `false`（部署脚本重跑无变化），改了返回 `true`；设置时团队里须已有一名有效成员持有整个集合（否则 `state`），团队不存在为 `not_found`。第三个参数给 `NULL` 即不限邀请组合。邀请组合只在创建与重发时检查，配置之前发出、还未接受的邀请照常可用。
 
 ## 客户端
 
@@ -58,6 +75,8 @@ const { token } = await team.members.invite('acme', {
   permissions: ['read', 'edit'],
   expiresAt: Date.now() + 7 * 86_400_000
 });
+// 邀请列表：只有持有 manage 的成员读得到（其余调用者得到空表），不含令牌；状态 pending / accepted / declined / revoked / expired
+const invitations = await team.members.listInvitations('acme');
 
 // 团队私有频道：收到点名本会话成员的撤权事件时插件重读授权快照
 const channel = team.channel('acme', { userId, sessionId: crypto.randomUUID() });
@@ -72,7 +91,7 @@ channel.state$.subscribe(state => render(state.status, state.presence));
 
 ### 错误码
 
-`forbidden`（没有这项权限、授予超出自己的权限、邀请身份不满足）、`invalid`、`exists`、`conflict`（预期的代次或版本号已过期）、`state`（会失去最后一名 manage 成员，或邀请状态不允许）、`not_found`、`declined`、`voided`、`expired`；其余为 `unknown`，原始消息在 `detail`。
+`forbidden`（没有这项权限、授予超出自己的权限、邀请身份不满足）、`invalid`（参数不合规，或邀请的权限不在团队允许的组合里）、`exists`、`conflict`（预期的代次或版本号已过期）、`state`（会失去最后一名持有「最后一名管理员」集合的成员，或邀请状态不允许）、`not_found`、`declined`、`voided`、`expired`；其余为 `unknown`，原始消息在 `detail`。
 
 ## 服务端
 

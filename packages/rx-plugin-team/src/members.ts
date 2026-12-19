@@ -1,13 +1,21 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { TeamInvitationPreview, TeamMember, TeamPermission } from './types.js';
+import type {
+  TeamInvitation,
+  TeamInvitationPreview,
+  TeamInvitationState,
+  TeamMember,
+  TeamPermission
+} from './types.js';
 
 /**
  * 成员与邀请命令的错误码（参考 SQL 抛出的异常消息就是它）：
  * - `forbidden`：调用者没有这项权限、授予超出自己的权限、调整权限比自己多的成员；邀请的身份不满足（不区分原因，不消耗邀请）；
- * - `invalid`：参数不合规（未知权限、有效成员缺 read、有效期超限、邮箱格式）；
+ * - `invalid`：参数不合规（未知权限、有效成员缺 read、有效期超限、邮箱格式），或邀请的权限不在团队允许的组合里（US-341，
+ *   细节列出允许的组合）；
  * - `exists`：对方已是有效成员；
  * - `conflict`：预期的代次或版本号已过期；
- * - `state`：会让团队失去最后一名 manage 成员，或已接受的邀请不能重发、撤销；
+ * - `state`：会让团队失去最后一名持有「最后一名管理员」权限集合的有效成员（集合按团队配置，默认只有 manage，US-341；
+ *   细节写明这个集合），或已接受的邀请不能重发、撤销；
  * - `not_found`：成员或邀请不存在；
  * - `declined` / `voided` / `expired`：邀请已被拒绝、已失效（撤销、邀请人失权、已被使用）、已过期；
  * - `unknown`：其余错误（网络、服务端没有部署参考 SQL 等），原始消息在 `detail` 里。
@@ -73,8 +81,9 @@ export interface TeamInvitationIssued {
  * 成员与邀请命令的客户端：调用参考 SQL 的定义者函数（PostgREST RPC），失败抛 {@link TeamCommandError}。
  *
  * @remarks
- * 规则都在服务端：授予不能超出授予者自己的权限、团队里至少留一名 manage 成员、邀请只给已验证的目标邮箱且只能消费一次。
- * 客户端不做本地判定，任何一项都以服务端的结果为准。
+ * 规则都在服务端：授予不能超出授予者自己的权限、团队里至少留一名持有「最后一名管理员」权限集合的成员（默认只有 manage）、
+ * 邀请只能授予团队允许的权限组合（默认不限）、邀请只给已验证的目标邮箱且只能消费一次。两项团队配置由部署方经
+ * `rx_team.set_member_rules()` 设置，客户端没有写它的入口（US-341）。客户端不做本地判定，任何一项都以服务端的结果为准。
  *
  * @example
  * ```ts
@@ -133,7 +142,7 @@ export class TeamMembersClient {
   }
 
   /**
-   * 退出团队（最后一名 manage 成员不能退出）。
+   * 退出团队（最后一名持有「最后一名管理员」权限集合的成员不能退出）。
    *
    * @param teamId - 团队标识
    * @returns 停用后的代次
@@ -167,6 +176,38 @@ export class TeamMembersClient {
       p_expires_at: invitation.expiresAt,
       p_expected_version: invitation.expectedVersion ?? 0
     });
+  }
+
+  /**
+   * 团队的邀请（US-341）：只有持有 manage 的成员读得到，其余调用者（只读成员、非成员）得到空表。不含令牌与令牌摘要；
+   * 待接受且已过有效期的邀请状态是 `expired`。
+   *
+   * @param teamId - 团队标识
+   * @returns 按创建顺序的邀请
+   */
+  async listInvitations(teamId: string): Promise<TeamInvitation[]> {
+    const rows = await this.#call<
+      {
+        invitation_id: string;
+        email: string;
+        permissions: TeamPermission[];
+        state: TeamInvitationState;
+        inviter_id: string;
+        expires_at: number;
+        version: number;
+        accepted_by: string | null;
+      }[]
+    >('rx_team_invitations', { p_team_id: teamId });
+    return rows.map(row => ({
+      id: row.invitation_id,
+      email: row.email,
+      permissions: row.permissions,
+      state: row.state,
+      inviterId: row.inviter_id,
+      expiresAt: row.expires_at,
+      version: row.version,
+      acceptedBy: row.accepted_by
+    }));
   }
 
   /**
