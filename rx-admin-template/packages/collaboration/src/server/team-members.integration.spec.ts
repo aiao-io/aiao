@@ -1,0 +1,451 @@
+import { createHash, randomUUID } from 'node:crypto';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Identity, Permission } from '../model.js';
+import { roleIds, rolePresets } from '../roles.js';
+import { assetSchema } from '../schema.testing.js';
+import { CollaborationRepository } from './repository.js';
+import {
+  asMember,
+  inviteLifetime,
+  joinTeam,
+  memberGeneration,
+  rowsAsMember,
+  rpcFailure,
+  setTeamMember
+} from './team-members.testing.js';
+import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
+
+const { workspaceTables } = (await import(new URL('../../scripts/e2e-fixtures.mjs', import.meta.url).href)) as {
+  workspaceTables: string[];
+};
+
+/**
+ * 成员与邀请改走平台 SQL 之后的规则（ADMIN-US-290 阶段 M，AC#3；构建计划 T4，移植自 `invitations.spec.ts`、`invitation-preview.spec.ts`、
+ * `leave.spec.ts` 与 `engine.spec.ts` 里成员的用例）。全部经平台的 `rx_team_*` RPC，以登录用户身份调用（PostgREST 的写法）：
+ *
+ * - 六个成员与邀请命令登录账号能执行、访客不能；
+ * - Admin 的成员规则在初始化时写进平台（`rx_team.set_member_rules()`）：最后一名持有六项权限的成员不能降级、移出或退出（唯一成员同理），
+ *   邀请只能授予五个角色预设之一（重复的权限按预设去重存下），持 read + manage 的管理者降级唯一的管理员同样以 `state` 拒绝（构建计划
+ *   M16 第 4 项）；
+ * - Admin 补的三条：邀请人失权之后拒绝邀请以 `voided` 拒绝，邮箱未验证的成员退出以 `forbidden` 拒绝，邀请权限按词表顺序去重；
+ * - 重复接受、重复拒绝什么都不写；接受时邮箱存小写；邀请列表超过一千条照样按序号分页读完，只有管理者读得到；预览只收令牌摘要。
+ */
+let db: TestDatabase;
+let pool: pg.Pool;
+let repository: CollaborationRepository;
+
+const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+const person = (name: string, domain = 'example.test'): Identity => ({
+  id: randomUUID(),
+  email: `${name}+${randomUUID().slice(0, 8)}@${domain}`,
+  verified: true
+});
+const full = rolePresets.admin;
+
+/** 一个新工作台：初始管理员与它的团队。 */
+async function workbench(name = 'team') {
+  const admin = person(`${name}-admin`);
+  const teamId = `${name}-${randomUUID()}`;
+  await registerUsers(db, [admin]);
+  await repository.initialize({
+    teamId,
+    appId: 'assets',
+    name,
+    bootstrapKey: randomUUID(),
+    admin,
+    schema: assetSchema
+  });
+  return { teamId, appId: 'assets', admin };
+}
+type Bench = Awaited<ReturnType<typeof workbench>>;
+
+/** 认证服务里登记几个人，再按权限加入团队。 */
+async function join(bench: Bench, members: readonly [Identity, readonly Permission[]][]) {
+  await registerUsers(
+    db,
+    members.map(([who]) => who)
+  );
+  for (const [who, permissions] of members) await joinTeam(pool, bench.teamId, bench.admin, who, permissions);
+}
+
+/** 发一份邀请，返回服务端给的令牌。 */
+async function invite(bench: Bench, inviter: Identity, id: string, email: string, permissions: readonly string[]) {
+  const issued = await asMember<{ token: string; version: number }>(pool, inviter, 'rx_team_invite', {
+    p_team_id: bench.teamId,
+    p_invitation_id: id,
+    p_email: email,
+    p_permissions: [...permissions],
+    p_expires_at: Date.now() + inviteLifetime,
+    p_expected_version: 0
+  });
+  return issued.token;
+}
+
+/** 版本行：修订号与审计条数。 */
+async function versions(bench: Bench) {
+  const { rows } = await pool.query<{ revision: string; audit_count: string }>(
+    'SELECT revision, audit_count FROM public.admin_workspace_versions WHERE team_id = $1 AND app_id = $2',
+    [bench.teamId, bench.appId]
+  );
+  return { revision: Number(rows[0].revision), auditCount: Number(rows[0].audit_count) };
+}
+
+async function teamMember(bench: Bench, userId: string) {
+  const { rows } = await pool.query<{ email: string; permissions: string[]; active: boolean }>(
+    'SELECT email, permissions, active FROM rx_team.members WHERE team_id = $1 AND user_id = $2',
+    [bench.teamId, userId]
+  );
+  return rows[0];
+}
+
+beforeAll(async () => {
+  db = await startTestDatabase({ name: 'admin-team-members' });
+  pool = db.pool;
+  repository = new CollaborationRepository(pool);
+}, 120_000);
+
+afterAll(async () => {
+  await db?.stop();
+});
+
+/** 阶段 M 开放的六个成员与邀请命令（签名同 `install-check.ts` 的 `openTeamCommands`）。 */
+const commands = [
+  'public.rx_team_invite(text, text, text, text[], bigint, integer)',
+  'public.rx_team_invitation_revoke(text, text, integer)',
+  'public.rx_team_invitation_accept(text, text, text)',
+  'public.rx_team_invitation_decline(text, text, text)',
+  'public.rx_team_set_permissions(text, text, text[], integer)',
+  'public.rx_team_leave(text)'
+];
+
+describe('成员与邀请命令的执行权（ADMIN-US-290 阶段 M，AC#3）', () => {
+  it('六个命令登录账号能执行、访客不能；访客调用以 permission denied 拒绝', async () => {
+    const { rows } = await pool.query<{ signature: string; authenticated: boolean; anon: boolean }>(
+      `SELECT s AS signature, has_function_privilege('authenticated', s, 'EXECUTE') AS authenticated,
+         has_function_privilege('anon', s, 'EXECUTE') AS anon
+       FROM unnest($1::text[]) AS s`,
+      [commands]
+    );
+    expect(rows).toEqual(commands.map(signature => ({ signature, authenticated: true, anon: false })));
+    const bench = await workbench('grants');
+    const refused = await rpcFailure(asMember(pool, null, 'rx_team_leave', { p_team_id: bench.teamId }));
+    expect(refused.sqlState).toBe('42501');
+    expect(refused.code).toMatch(/permission denied for function rx_team_leave/);
+  });
+});
+
+describe('Admin 的成员规则写进平台（ADMIN-US-290 阶段 M，M2）', () => {
+  it('初始化写下规则：最后一名管理员要持有六项权限，邀请只能授予五个角色预设；再次初始化不改团队行', async () => {
+    const bench = await workbench('rules');
+    const read = async () =>
+      (
+        await pool.query<{ last: string[]; sets: string[][]; xmin: string }>(
+          `SELECT last_admin_permissions AS last, invitation_permission_sets AS sets, xmin::text FROM rx_team.teams
+           WHERE team_id = $1`,
+          [bench.teamId]
+        )
+      ).rows[0];
+    const first = await read();
+    expect(first.last).toEqual([...full]);
+    expect(first.sets).toEqual(roleIds.map(id => [...rolePresets[id]]));
+    await repository
+      .initialize({
+        teamId: bench.teamId,
+        appId: bench.appId,
+        name: 'rules',
+        bootstrapKey: randomUUID(),
+        admin: bench.admin,
+        schema: assetSchema
+      })
+      .catch(() => undefined);
+    expect(await read()).toEqual(first);
+  });
+
+  it('绕过界面发自定义权限的邀请：invalid，邀请表没有这一行', async () => {
+    const bench = await workbench('custom');
+    const refused = await rpcFailure(invite(bench, bench.admin, 'custom', 'x@example.test', ['read', 'edit']));
+    expect(refused).toMatchObject({ code: 'invalid', sqlState: '22023' });
+    const { rows } = await pool.query('SELECT 1 FROM rx_team.invitations WHERE team_id = $1', [bench.teamId]);
+    expect(rows).toEqual([]);
+  });
+
+  it('邀请的权限重复或乱序：按预设去重、按词表顺序存下，接受之后成员的权限同样去重', async () => {
+    const bench = await workbench('dedupe');
+    const invitee = person('dedupe-invitee');
+    await registerUsers(db, [invitee]);
+    const token = await invite(bench, bench.admin, 'dup', invitee.email, ['comment', 'read', 'read', 'edit']);
+    const { rows } = await pool.query<{ permissions: string[] }>(
+      'SELECT permissions FROM rx_team.invitations WHERE team_id = $1 AND id = $2',
+      [bench.teamId, 'dup']
+    );
+    expect(rows[0].permissions).toEqual([...rolePresets.editor]);
+    await asMember(pool, invitee, 'rx_team_invitation_accept', {
+      p_team_id: bench.teamId,
+      p_invitation_id: 'dup',
+      p_token: token
+    });
+    expect((await teamMember(bench, invitee.id)).permissions).toEqual([...rolePresets.editor]);
+  });
+
+  it('最后一名持有六项权限的成员不能降级、移出或退出（另有一名 read + manage 的成员也一样）', async () => {
+    const bench = await workbench('last');
+    const manager = person('last-manager');
+    await join(bench, [[manager, ['read', 'manage']]]);
+    const generation = await memberGeneration(pool, bench.teamId, bench.admin.id);
+    for (const permissions of [rolePresets.merger, []]) {
+      const refused = await rpcFailure(
+        asMember(pool, bench.admin, 'rx_team_set_permissions', {
+          p_team_id: bench.teamId,
+          p_user_id: bench.admin.id,
+          p_permissions: [...permissions],
+          p_expected_generation: generation
+        })
+      );
+      expect(refused).toMatchObject({ code: 'state', sqlState: '22023' });
+    }
+    expect(await rpcFailure(asMember(pool, bench.admin, 'rx_team_leave', { p_team_id: bench.teamId }))).toMatchObject({
+      code: 'state'
+    });
+    // 持 read + manage 的管理者降级唯一的管理员：最后一名管理员的检查排在「不能调整权限比自己多的成员」之前（M16 第 4 项）
+    const demoted = await rpcFailure(
+      asMember(pool, manager, 'rx_team_set_permissions', {
+        p_team_id: bench.teamId,
+        p_user_id: bench.admin.id,
+        p_permissions: [...rolePresets.viewer],
+        p_expected_generation: generation
+      })
+    );
+    expect(demoted).toMatchObject({ code: 'state' });
+    expect((await teamMember(bench, bench.admin.id)).permissions).toEqual([...full]);
+  });
+
+  it('唯一的成员不能退出：state', async () => {
+    const bench = await workbench('alone');
+    expect(await rpcFailure(asMember(pool, bench.admin, 'rx_team_leave', { p_team_id: bench.teamId }))).toMatchObject({
+      code: 'state',
+      sqlState: '22023'
+    });
+    expect((await teamMember(bench, bench.admin.id)).active).toBe(true);
+  });
+
+  it('先让编辑者接任管理员再退出：两步依次生效', async () => {
+    const bench = await workbench('handover');
+    const editor = person('handover-editor');
+    await join(bench, [[editor, rolePresets.editor]]);
+    await setTeamMember(pool, bench.teamId, bench.admin, editor.id, full);
+    await asMember(pool, bench.admin, 'rx_team_leave', { p_team_id: bench.teamId });
+    expect(await teamMember(bench, bench.admin.id)).toMatchObject({ active: false, permissions: [] });
+    expect((await teamMember(bench, editor.id)).permissions).toEqual([...full]);
+  });
+});
+
+describe('Admin 补在平台成员命令上的三条规则（ADMIN-US-290 阶段 M，M12）', () => {
+  it('邀请人失权之后拒绝邀请：voided（与接受同一个错误码与说明），邀请仍待接受', async () => {
+    const bench = await workbench('voided');
+    const manager = person('voided-manager');
+    const invitee = person('voided-invitee');
+    await join(bench, [[manager, full]]);
+    await registerUsers(db, [invitee]);
+    const token = await invite(bench, manager, 'inv', invitee.email, rolePresets.editor);
+    await setTeamMember(pool, bench.teamId, bench.admin, manager.id, rolePresets.viewer);
+    const args = { p_team_id: bench.teamId, p_invitation_id: 'inv', p_token: token };
+    const declined = await rpcFailure(asMember(pool, invitee, 'rx_team_invitation_decline', args));
+    const accepted = await rpcFailure(asMember(pool, invitee, 'rx_team_invitation_accept', args));
+    expect(declined).toEqual(accepted);
+    expect(declined).toMatchObject({ code: 'voided', sqlState: 'P0001' });
+    const { rows } = await pool.query<{ state: string }>(
+      'SELECT state FROM rx_team.invitations WHERE team_id = $1 AND id = $2',
+      [bench.teamId, 'inv']
+    );
+    expect(rows[0].state).toBe('pending');
+  });
+
+  it('邮箱未验证的成员退出：forbidden，成员行不变', async () => {
+    const bench = await workbench('unverified');
+    const editor = person('unverified-editor');
+    await join(bench, [[editor, rolePresets.editor]]);
+    await registerUsers(db, [{ ...editor, verified: false }]);
+    expect(await rpcFailure(asMember(pool, editor, 'rx_team_leave', { p_team_id: bench.teamId }))).toMatchObject({
+      code: 'forbidden',
+      sqlState: '42501'
+    });
+    expect(await teamMember(bench, editor.id)).toMatchObject({ active: true, permissions: [...rolePresets.editor] });
+  });
+});
+
+describe('邀请的接受、拒绝、列表与预览（ADMIN-US-290 阶段 M，AC#3）', () => {
+  it('重复接受与重复拒绝什么都不写：修订号与审计条数不变', async () => {
+    const bench = await workbench('replay');
+    const joined = person('replay-joined');
+    const declined = person('replay-declined');
+    await registerUsers(db, [joined, declined]);
+    const joinToken = await invite(bench, bench.admin, 'join', joined.email, rolePresets.editor);
+    const declineToken = await invite(bench, bench.admin, 'decline', declined.email, rolePresets.viewer);
+    const accept = () =>
+      asMember(pool, joined, 'rx_team_invitation_accept', {
+        p_team_id: bench.teamId,
+        p_invitation_id: 'join',
+        p_token: joinToken
+      });
+    const decline = () =>
+      asMember(pool, declined, 'rx_team_invitation_decline', {
+        p_team_id: bench.teamId,
+        p_invitation_id: 'decline',
+        p_token: declineToken
+      });
+    const first = [await accept(), await decline()];
+    const before = await versions(bench);
+    expect([await accept(), await decline()]).toEqual(first);
+    expect(await versions(bench)).toEqual(before);
+  });
+
+  it('接受时成员的邮箱存小写', async () => {
+    const bench = await workbench('lower');
+    const mixed = person('Mixed.Case', 'Example.test');
+    await join(bench, [[mixed, rolePresets.viewer]]);
+    expect((await teamMember(bench, mixed.id)).email).toBe(mixed.email.toLowerCase());
+  });
+
+  it('邀请列表：超过一千条照样按序号分页读完，与平台的邀请列表同一份；只读成员读不到', async () => {
+    const bench = await workbench('paging');
+    const viewer = person('paging-viewer');
+    await join(bench, [[viewer, rolePresets.viewer]]);
+    // 夹具以迁移所有者直接写平台的邀请表（审计触发器只记登录用户的动作，这里不写审计）
+    await pool.query(
+      `INSERT INTO rx_team.invitations (team_id, id, email, permissions, inviter_id, token_hash, version, expires_at, state)
+       SELECT $1, 'bulk-' || lpad(n::text, 4, '0'), 'bulk' || n || '@example.test', $2::text[], $3, md5(n::text), 1, $4, 'pending'
+       FROM generate_series(1, 1005) AS n`,
+      [bench.teamId, [...rolePresets.viewer], bench.admin.id, Date.now() + inviteLifetime]
+    );
+    const paged: { id: string; email: string; permissions: string[]; version: number; state: string }[] = [];
+    for (let after = 0; ;) {
+      const page = await rowsAsMemberView(bench.admin, bench.teamId, after);
+      paged.push(
+        ...page.map(row => ({
+          id: row.id,
+          email: row.email,
+          permissions: row.permissions,
+          version: row.version,
+          state: row.state
+        }))
+      );
+      if (page.length < 1000) break;
+      after = Number(page.at(-1)?.seq);
+    }
+    const viewerJoin = paged.find(row => row.email === viewer.email.toLowerCase());
+    expect(viewerJoin?.state).toBe('accepted');
+    expect(paged).toHaveLength(1006);
+    const platform = await rowsAsMember<{
+      invitation_id: string;
+      email: string;
+      permissions: string[];
+      version: number;
+      state: string;
+    }>(pool, bench.admin, 'rx_team_invitations', { p_team_id: bench.teamId });
+    expect(paged).toEqual(
+      platform.map(row => ({
+        id: row.invitation_id,
+        email: row.email,
+        permissions: row.permissions,
+        version: row.version,
+        state: row.state
+      }))
+    );
+    expect(await rowsAsMemberView(viewer, bench.teamId, 0)).toEqual([]);
+  });
+
+  it('预览只收令牌摘要：摘要读到可加入，原始令牌读不到', async () => {
+    const bench = await workbench('preview');
+    const invitee = person('preview-invitee');
+    await registerUsers(db, [invitee]);
+    const token = await invite(bench, bench.admin, 'inv', invitee.email, rolePresets.reviewer);
+    const preview = (secret: string) =>
+      asMember<Record<string, unknown> | null>(pool, invitee, 'admin_invitation_preview', {
+        p_team_id: bench.teamId,
+        p_invitation_id: 'inv',
+        p_token_hash: secret
+      });
+    expect(await preview(sha256(token))).toMatchObject({
+      status: 'joinable',
+      workbench: 'preview',
+      permissions: [...rolePresets.reviewer]
+    });
+    expect(await preview(token)).toBeNull();
+  });
+});
+
+describe('工作区删除时清理团队（ADMIN-US-290 阶段 M，M15）', () => {
+  it('删掉团队的最后一个工作区：平台的邀请、成员与团队行一起删；团队没有工作区时登录用户的成员命令报错', async () => {
+    const bench = await workbench('cleanup');
+    const editor = person('cleanup-editor');
+    await join(bench, [[editor, rolePresets.editor]]);
+    // 团队行在、工作区不在（夹具绕过外键之外的路径直接删工作区相关的行）：成员命令找不到可以审计的工作区，报错而不是悄悄跳过
+    await pool.query('ALTER TABLE admin_private.workspaces DISABLE TRIGGER USER');
+    try {
+      await deleteWorkspace(bench);
+    } finally {
+      await pool.query('ALTER TABLE admin_private.workspaces ENABLE TRIGGER USER');
+    }
+    const orphaned = await rpcFailure(setTeamMember(pool, bench.teamId, bench.admin, editor.id, rolePresets.viewer));
+    expect(orphaned.code).toMatch(/workspace/);
+    const second = await workbench('cleanup-2');
+    await join(second, [[person('cleanup-2-editor'), rolePresets.editor]]);
+    await invite(second, second.admin, 'pending', 'pending@example.test', rolePresets.viewer);
+    await deleteWorkspace(second);
+    const { rows } = await pool.query<{ teams: number; members: number; invitations: number }>(
+      `SELECT (SELECT count(*)::int FROM rx_team.teams WHERE team_id = $1) AS teams,
+         (SELECT count(*)::int FROM rx_team.members WHERE team_id = $1) AS members,
+         (SELECT count(*)::int FROM rx_team.invitations WHERE team_id = $1) AS invitations`,
+      [second.teamId]
+    );
+    expect(rows[0]).toEqual({ teams: 0, members: 0, invitations: 0 });
+  });
+});
+
+/** 以登录用户身份读 `public.admin_invitations` 的一页（按序号，`after` 之后的一千条）。 */
+async function rowsAsMemberView(who: Identity, teamId: string, after: number) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SET LOCAL ROLE authenticated');
+    await client.query(
+      "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
+      [JSON.stringify({ sub: who.id, role: 'authenticated', aud: 'authenticated' }), who.id]
+    );
+    const { rows } = await client.query<{
+      id: string;
+      email: string;
+      permissions: string[];
+      version: number;
+      state: string;
+      seq: string;
+    }>(
+      `SELECT id, email, permissions, version,
+         CASE WHEN state = 'pending' AND expires_at <= (extract(epoch FROM now()) * 1000)::bigint THEN 'expired' ELSE state END
+           AS state, seq
+       FROM public.admin_invitations WHERE team_id = $1 AND seq > $2 ORDER BY seq LIMIT 1000`,
+      [teamId, after]
+    );
+    return rows;
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+}
+
+/** 删掉一个工作区连同引用它的行（夹具：产品没有删工作区的入口，按全栈夹具的清理顺序删）。 */
+async function deleteWorkspace(bench: Bench): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const table of workspaceTables)
+      await client.query(`DELETE FROM ${table} WHERE team_id = $1 AND app_id = $2`, [bench.teamId, bench.appId]);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
